@@ -133,6 +133,7 @@ head, compressed, and what the rule forbids is in the body (instance — head of
 55. A factor that cancels in a RELATIVE reading does not cancel in ABSOLUTE bounds on the same field — and two such bounds bind at OPPOSITE extremes of it — a verdict that skips them says «isothermal», its estimate names every input
 56. A stochastic acceptance test is judged over SEEDS, never on one noise draw
 57. A sequence you will order is a pinned FILE, never memory
+58. Before you edit a script, grep `00_07` for a leg deferred to ITS next edit — your edit is the event that leg waits for
 
 <!-- /INSILICO-MODIFYING-INDEX -->
 
