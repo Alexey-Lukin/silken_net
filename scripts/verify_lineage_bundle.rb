@@ -3,59 +3,61 @@
 # frozen_string_literal: true
 
 #
-# scripts/verify_lineage_bundle.rb — офлайн-верифікатор ISO lineage-bundle
-# (ARCH.12/MRV.1). Pure Ruby, БЕЗ Rails/БД/мережі — аудитор ганяє його на
-# власній машині проти bundle-файлу і довіряє лише on-chain кореням.
+# scripts/verify_lineage_bundle.rb — офлайн-верифікатор lineage-бандла організації
+# (ARCH.12, схема `silken.mrv.windows.v1`). Pure Ruby, БЕЗ Rails/БД/мережі — аудитор ганяє його
+# на власній машині проти bundle-файлу і довіряє лише on-chain кореням.
 #
+# Бандл — вікна (якір, кластер): усе листя кластера в тижневому вікні якоря [DOC-T.131].
 # Крипто-перевірки (все — з самого файлу):
 #   1. leaf_cid == CidGenerator.cidv1(canonical payload)  (цілісність вмісту)
-#   2. payload.device_uid == tx.tree_did і payload.telemetry_log_id == leaf-id
-#      (лист не «переїхав» з чужого дерева/запису)
-#   3. sealed-кредит: MerkleTree.root(own-window листя) == telemetry_merkle_root
-#      (набір і порядок листя прив'язані до кредиту, не issuer-asserted)
-#   4. tier1: leaf_cid + path → ПЕРЕРАХОВАНИЙ субкорінь == заявленому
-#   5. tier2: субкорінь + path → state_root якоря
-#   6. форма листа за версією (lib/leaf_payload_shape.rb): точні ключі v1/v2, у v2 — DID у перших
+#   2. payload.telemetry_log_id == leaf-id (лист не «переїхав» з чужого запису)
+#   3. субкорінь вікна ПЕРЕРАХОВАНО з усього його листя в порядку масиву: збіг зі збереженим —
+#      `anchored`; розбіжність або субкореня в якорі немає — `subroot_diverged`, і це ЛІЧБА, не
+#      падіння (⚖️ ARCH.70: причину — переїзд, ретеншн чи підміну — емітент не ізолює); мітка
+#      статусу з файлу виводиться, а не приймається — розбіжна мітка = відмова
+#   4. збережений субкорінь + tier2-шлях → state_root якоря
+#   5. форма листа за версією (lib/leaf_payload_shape.rb): точні ключі v1/v2, у v2 — DID у перших
 #      4 байтах сирого кадру = device_uid; невідома версія — відмова; той самий сирий кадр під
-#      РІЗНИМИ листами — відмова (той самий лист легально стоїть у кількох кредитах; ловить
-#      ДОСЛІВНИЙ повтор — кадр, що виглядає унікальним, власник ключа вигадає)
-#   7. версія: схема v1 не несе листя v2, схема v2 — несе; мітка sealed-кредиту lineage_version =
-#      найвища версія його own-window листя
-#   8. один telemetry_log_id на весь бандл — один leaf_cid (рядок незмінний, тож спільний лист
-#      завжди той самий); у межах кредиту лист не повторюється; «sealed» виводиться з наявності
-#      кореня, а мітка `seal`, що з ним розходиться, — відмова (інакше «unsealed» минав би 3 і 7)
-#   9. [FW.66 (Б) · S8b] вміст листа v2 понад кадр: бали = 0 або формула v2 від ema_delta_t_s
+#      РІЗНИМИ листами — відмова (ловить ДОСЛІВНИЙ повтор — кадр, що виглядає унікальним, власник
+#      ключа вигадає)
+#   6. один telemetry_log_id на весь бандл — один leaf_cid (той самий лист легально стоїть під
+#      двома якорями з перекритими вікнами); у межах вікна лист не повторюється; якір не
+#      повторюється; у межах якоря вікно кластера, запис і збережений субкорінь — по одному разу
+#      (бандл групує за поточною приналежністю — дерево зараз в одному кластері), а мітка
+#      кластера — з набору `cluster_ids`
+#   7. [FW.66 (Б) · S8b] вміст листа v2 понад кадр: бали = 0 або формула v2 від ema_delta_t_s
 #      (заморожена разом із версією листа; нуль при додатній формулі — «утримано», рахується);
-#      конверти QATT (секція `qatt_envelopes`, лише схема v2): sha256 = хеш байтів, рамка конверта,
-#      Ed25519-підпис Королеви над ним і її UID (OpenSSL, строгий S < L — самоперевірка на векторі
-#      RFC 8032 перед першим конвертом); кожен v2-лист із хешем знаходить свій конверт, зайвий
-#      конверт — відмова; запис реєстрації ключа (якщо є) — той самий ключ і до прийому конверта
-#  10. [ARCH.122] печатка ланцюга організації: голова → корінь голів (поле ланцюга в рядку
-#      агрегату), SHA256(рядок агрегату) = leaf0 → tier2-шлях → state_root якоря
+#      конверти QATT: sha256 = хеш байтів, рамка конверта, Ed25519-підпис Королеви над ним і її
+#      UID (OpenSSL, строгий S < L — самоперевірка на векторі RFC 8032 перед першим конвертом);
+#      кожен v2-лист із хешем знаходить свій конверт, зайвий конверт — відмова; запис реєстрації
+#      ключа (якщо є) — той самий ключ і до прийому конверта
+#   8. [ARCH.122] печатка ланцюга організації на КОЖНОМУ якорі бандла й лише на них: голова →
+#      корінь голів (поле ланцюга в рядку агрегату), SHA256(рядок агрегату) = leaf0 → tier2-шлях →
+#      state_root якоря
 #
-# Межа довіри (свідома, задекларована): amount, ПОВНОТА набору кредитів/листя і
-# континуїтет вікон — issuer-asserted (backstop = org AuditLog-ланцюг; leaf0 якоря запечатує голови
-# УСІХ ланцюгів, і бандл несе шлях від голови своєї організації — крок 10, ARCH.122). Лист v2
-# зобовʼязує щодо ІДЕНТИЧНОСТІ кадру ефіру, не щодо виміру: кадр — шифртекст сесійним
-# ключем вузла, який ратчет знищує, тож MIC і вміст перевіряє лише власник ключа, поки той живий.
-# Підпис конверта доводить, що його підписав ключ, НАЗВАНИЙ у бандлі; що це ключ Королеви — звір
-# `key_registration` з експортом AuditLog організації: голову її ланцюга на мить якоря крок 10
-# перевіряє з файлу, а що запис реєстрації — предок цієї голови, бачить лише експорт.
-# Що кадр листа лежить усередині конверта — issuer-asserted: шифртекст під ключем Королеви.
-# [DOC-T.89] `insurance_payouts` — емісія за ЗБИТОК, НЕ вуглецеві кредити: крипто під
-# нею немає за конструкцією (немає листя), тож тут вона лише ПЕРЕЛІЧУЄТЬСЯ вголос.
-# Мовчазна секція гірша за відсутню: аудитор прийняв би її за перевірену.
-# On-chain звірка state_root — людина: tx МУСИТЬ таргетити канонічний
-# StateRootAnchor-контракт; адресу `anchor_contract` звіряй з НЕЗАЛЕЖНИМ
-# джерелом (канон проєкту / офіційний сайт), не з цим файлом.
+# Межа довіри (свідома, задекларована): повнота — лише В МЕЖАХ поданих вікон. Які кластери
+# організації й які якорі (тижні) подано — issuer-asserted: звʼязок кластер → організація живе в
+# БД емітента, межі вікна в leaf0 не входять, а мітка `cluster_id` вікна в корінь не хешується
+# (tier2-листя — голі субкорені), тож файл доводить, ЯКИЙ субкорінь складає листя, а не чий він.
+# Листя перегруповано за ПОТОЧНОЮ приналежністю дерев: переїзд дерева, ретеншн чи знищення дерева
+# дають `subroot_diverged` легітимно, а кластер, переданий іншій організації, розбіжності не дає —
+# його минулі вікна їдуть у бандл нового власника (дрейф атрибуції). Сум токенів бандл не несе
+# (лист v2 лишається з балами кадру до зважування). Лист v2 зобовʼязує щодо
+# ІДЕНТИЧНОСТІ кадру ефіру, не щодо виміру: кадр — шифртекст сесійним ключем вузла, який ратчет
+# знищує, тож MIC і вміст перевіряє лише власник ключа, поки той живий. Підпис конверта доводить,
+# що його підписав ключ, НАЗВАНИЙ у бандлі; що це ключ Королеви — звір `key_registration` з
+# експортом AuditLog організації: голову її ланцюга на мить якоря крок 8 перевіряє з файлу, а що
+# запис реєстрації — предок цієї голови, бачить лише експорт. Що кадр листа лежить усередині
+# конверта — issuer-asserted: шифртекст під ключем Королеви. On-chain звірка state_root — людина:
+# tx МУСИТЬ таргетити канонічний StateRootAnchor-контракт; адресу `anchor_contract` звіряй з
+# НЕЗАЛЕЖНИМ джерелом (канон проєкту / офіційний сайт), не з цим файлом.
 #
 # Usage: ruby scripts/verify_lineage_bundle.rb bundle.json
-# Exit: 0 = всі крипто-перевірки пройшли; 1 = будь-який mismatch.
+# Exit: 0 = всі перевірки пройшли; 1 = будь-яка відмова, крім розбіжності субкореня вікна (вона лічиться).
 #
 
 require "json"
 require "digest"
-require "bigdecimal"
 require "time"
 require_relative "../lib/merkle_tree"
 require_relative "../lib/cid_generator"
@@ -84,133 +86,108 @@ begin
 rescue JSON::ParserError => e
   abort "✗ Bundle відхилено: #{e.message}"
 end
-SCHEMAS = %w[silken.mrv.lineage.v1 silken.mrv.lineage.v2].freeze
-abort "Невідома схема: #{bundle['schema']}" unless SCHEMAS.include?(bundle["schema"])
+SCHEMA = "silken.mrv.windows.v1"
+abort "Невідома схема: #{bundle['schema']} (цей верифікатор читає #{SCHEMA})" unless bundle["schema"] == SCHEMA
 
 failures = []
-anchored = 0
-pending = 0
-regrouped = 0
-diverged = 0
+anchored_windows = 0
+diverged_windows = 0
+anchored_leaves = 0
 total_leaves = 0
-sealed_credits = 0
-unsealed_credits = 0
+trees = {}
 roots_to_check = {}
 raw_seen = {}
 id_cid = {}
-max_seen = nil
-v2_payloads = {} # leaf_cid → payload: той самий лист у кількох кредитах рахується раз
+v2_payloads = {} # leaf_cid → payload: той самий лист під двома якорями рахується раз
+cluster_ids = Array(bundle["cluster_ids"])
+anchor_roots = []
+anchor_ids = []
 
-bundle.fetch("credits").each do |credit|
-  tx_id = credit.dig("tx", "id")
-  tree_did = credit.dig("tx", "tree_did")
+bundle.fetch("anchors").each do |anchor|
+  state_root = anchor.fetch("state_root")
+  label = "якір ##{anchor['id']}"
+  failures << "#{label}: якір повторюється в бандлі" if anchor_roots.include?(state_root) || anchor_ids.include?(anchor["id"])
+  anchor_roots << state_root
+  anchor_ids << anchor["id"]
+  seen_clusters = {}
+  seen_logs = {}
+  seen_subroots = {}
 
-  credit.fetch("leaves").each do |leaf|
-    total_leaves += 1
-    log_id = leaf.fetch("telemetry_log_id")
-    payload = leaf.fetch("payload")
+  anchor.fetch("windows").each do |window|
+    cluster_id = window["cluster_id"]
+    wlabel = "#{label} / кластер #{cluster_id.inspect}"
+    failures << "#{wlabel}: вікно кластера повторюється в межах якоря" if seen_clusters.key?(cluster_id)
+    seen_clusters[cluster_id] = true
+    failures << "#{wlabel}: кластера немає в поданому наборі cluster_ids" unless cluster_ids.include?(cluster_id)
 
-    # 1. Цілісність payload → CID
-    recomputed_cid = CidGenerator.cidv1(payload)
-    unless recomputed_cid == leaf.fetch("leaf_cid")
-      failures << "tx #{tx_id} / log #{log_id}: payload → CID mismatch (#{recomputed_cid} ≠ #{leaf['leaf_cid']})"
+    cids = []
+    window.fetch("leaves").each do |leaf|
+      total_leaves += 1
+      log_id = leaf.fetch("telemetry_log_id")
+      payload = leaf.fetch("payload")
+      cids << leaf["leaf_cid"]
+
+      # 1. Цілісність payload → CID
+      recomputed_cid = CidGenerator.cidv1(payload)
+      unless recomputed_cid == leaf.fetch("leaf_cid")
+        failures << "#{wlabel} / log #{log_id}: payload → CID mismatch (#{recomputed_cid} ≠ #{leaf['leaf_cid']})"
+        next
+      end
+
+      # 2. Лист прив'язаний до власного запису
+      unless payload["telemetry_log_id"] == log_id
+        failures << "#{wlabel} / log #{log_id}: payload.telemetry_log_id #{payload['telemetry_log_id'].inspect} ≠ leaf-id"
+      end
+      trees[payload["device_uid"]] = true
+      # Вікно, скопійоване під іншою міткою, несе ті самі записи, а бандл групує за поточною
+      # приналежністю — дерево зараз в одному кластері, тож запис стоїть в одному вікні якоря
+      failures << "#{wlabel} / log #{log_id}: запис уже стоїть у цьому якорі" if seen_logs.key?(log_id)
+      seen_logs[log_id] = true
+      # 5. Форма за версією й повтор сирого кадру під РІЗНИМИ листами
+      shape_errors = LeafPayloadShape.errors(payload)
+      shape_errors.each { |err| failures << "#{wlabel} / log #{log_id}: #{err}" }
+      v2_payloads[leaf["leaf_cid"]] = payload if LeafPayloadShape.version_of(payload) == 2 && shape_errors.empty?
+      # 6. Той самий запис — завжди той самий лист
+      first_cid_for_id = (id_cid[log_id] ||= leaf["leaf_cid"])
+      failures << "#{wlabel} / log #{log_id}: той самий запис стоїть під іншим листом" unless first_cid_for_id == leaf["leaf_cid"]
+      if (raw = payload["raw_record"])
+        first_cid = (raw_seen[raw] ||= leaf["leaf_cid"])
+        failures << "#{wlabel} / log #{log_id}: сирий кадр уже стоїть під іншим листом — повтор кадру" unless first_cid == leaf["leaf_cid"]
+      end
+    end
+
+    repeated = cids.tally.select { |_cid, n| n > 1 }.keys
+    failures << "#{wlabel}: лист повторюється в межах вікна (#{repeated.size})" if repeated.any?
+
+    # 3. Субкорінь з УСЬОГО листя вікна проти збереженого; статус виводиться, мітка судиться
+    stored = window["stored_subroot"]
+    failures << "#{wlabel}: збережений субкорінь уже стоїть під іншою міткою цього якоря" if !stored.nil? && seen_subroots.key?(stored)
+    seen_subroots[stored] = true unless stored.nil?
+    derived = !stored.nil? && MerkleTree.root(cids) == stored ? "anchored" : "subroot_diverged"
+    unless window["status"] == derived
+      failures << "#{wlabel}: мітка #{window['status'].inspect} розходиться з перерахунком (#{derived})"
+    end
+    # 4. Збережений субкорінь → state_root (і для розбіжного вікна: заява емітента про якір мусить бути заякорена)
+    if !stored.nil? && !MerkleTree.verify(stored, Array(window["tier2_path"]), state_root)
+      failures << "#{wlabel}: tier2 path не веде від збереженого субкореня до state_root якоря"
       next
     end
-
-    # 2. Лист прив'язаний до дерева кредиту і до власного запису
-    unless payload["device_uid"] == tree_did
-      failures << "tx #{tx_id} / log #{log_id}: payload.device_uid #{payload['device_uid'].inspect} ≠ tx.tree_did #{tree_did.inspect}"
-    end
-    unless payload["telemetry_log_id"] == log_id
-      failures << "tx #{tx_id} / log #{log_id}: payload.telemetry_log_id #{payload['telemetry_log_id'].inspect} ≠ leaf-id"
-    end
-    # 6. Форма за версією й повтор сирого кадру (той самий лист легально стоїть у кількох кредитах —
-    # повтор це той самий КАДР під РІЗНИМИ листами, тобто під іншим leaf_cid)
-    LeafPayloadShape.errors(payload).each { |err| failures << "tx #{tx_id} / log #{log_id}: #{err}" }
-    version = LeafPayloadShape.version_of(payload)
-    max_seen = [ max_seen, version ].compact.max if version.is_a?(Integer)
-    v2_payloads[leaf["leaf_cid"]] = payload if version == 2 && LeafPayloadShape.errors(payload).empty?
-    # 8. Той самий запис — завжди той самий лист
-    first_cid_for_id = (id_cid[log_id] ||= leaf["leaf_cid"])
-    failures << "tx #{tx_id} / log #{log_id}: той самий запис стоїть під іншим листом" unless first_cid_for_id == leaf["leaf_cid"]
-    if (raw = payload["raw_record"])
-      first_cid = (raw_seen[raw] ||= leaf["leaf_cid"])
-      failures << "tx #{tx_id} / log #{log_id}: сирий кадр уже стоїть під іншим листом — повтор кадру" unless first_cid == leaf["leaf_cid"]
-    end
-
-    proof = leaf.fetch("anchor_proof")
-    case proof.fetch("status")
-    when "pending_anchor" then pending += 1
-    when "unprovable_regrouped" then regrouped += 1
-    when "subroot_diverged"
-      # [ARCH.70 ⚖️ 2026-08-29] Окремий рахунок, але НЕ падіння — і це присуд,
-      # не поблажливість. Розбіжність субкореня однаково настає від легітимного
-      # переїзду дерева між кластерами і від підміни payload'а; емітент причину
-      # не ізолює (стеля названа в `Mrv::LineageReportService`). Падати на
-      # неоднозначному факті означало б стверджувати tamper без доказу — рівно
-      # той клас, проти якого будувався весь тракт.
-      diverged += 1
-    when "anchored"
-      # 4. tier1: перерахований субкорінь МУСИТЬ збігтись із заявленим (анти-підміна ярусу)
-      claimed_subroot = proof.dig("tier1", "subroot")
-      unless MerkleTree.verify(leaf["leaf_cid"], proof.dig("tier1", "path"), claimed_subroot)
-        failures << "tx #{tx_id} / log #{log_id}: tier1 path не веде до заявленого субкореня"
-        next
-      end
-      # 5. tier2: субкорінь → state_root
-      state_root = proof.dig("anchor", "state_root")
-      unless MerkleTree.verify(claimed_subroot, proof.dig("tier2", "path"), state_root)
-        failures << "tx #{tx_id} / log #{log_id}: tier2 path не веде до state_root якоря"
-        next
-      end
-      anchored += 1
-      roots_to_check[state_root] = proof.dig("anchor", "etherscan_url")
+    roots_to_check[state_root] = anchor["etherscan_url"] unless stored.nil?
+    if derived == "anchored"
+      anchored_windows += 1
+      anchored_leaves += cids.size
     else
-      failures << "tx #{tx_id} / log #{log_id}: невідомий proof-статус #{proof['status']}"
+      # [ARCH.70 ⚖️ 2026-08-29] Окремий рахунок, але НЕ падіння — і це присуд, не поблажливість:
+      # розбіжність однаково настає від легітимного переїзду дерева чи ретеншну й від підміни
+      # payload'а; падати на неоднозначному факті означало б стверджувати tamper без доказу.
+      diverged_windows += 1
     end
-  end
-
-  # 3. Sealed-кредит: mint-root перераховується з own-window листя (канонічний порядок
-  # = порядок масиву; підміна набору/порядку/листа → mismatch)
-  # 8. Лист не повторюється в межах кредиту; «sealed» — це наявний корінь, а не мітка з файлу
-  repeated = credit["leaves"].map { |l| l["leaf_cid"] }.tally.select { |_cid, n| n > 1 }.keys
-  failures << "tx #{tx_id}: лист повторюється в межах кредиту (#{repeated.size})" if repeated.any?
-  sealed = !credit["telemetry_merkle_root"].nil?
-  unless credit["seal"] == (sealed ? "sealed" : "unsealed")
-    failures << "tx #{tx_id}: мітка seal #{credit['seal'].inspect} розходиться з коренем (#{sealed ? 'є' : 'немає'})"
-  end
-  if sealed
-    sealed_credits += 1
-    own = credit["leaves"].select { |l| l["window_source"] == tx_id }
-    own_cids = own.map { |l| l["leaf_cid"] }
-    # 7. Мітка кредиту — найвища версія ЙОГО листя (не константа емітента)
-    own_max = own.map { |l| LeafPayloadShape.version_of(l.fetch("payload")) }.grep(Integer).max
-    unless credit["lineage_version"] == own_max
-      failures << "tx #{tx_id}: lineage_version #{credit['lineage_version'].inspect} ≠ найвища версія own-window листя #{own_max.inspect}"
-    end
-    recomputed_root = MerkleTree.root(own_cids)
-    unless recomputed_root == credit["telemetry_merkle_root"]
-      failures << "tx #{tx_id}: mint-root mismatch (перераховано #{recomputed_root.inspect}, " \
-                  "заявлено #{credit['telemetry_merkle_root'].inspect}) — набір/порядок листя " \
-                  "підмінено АБО пізній commit/ретеншн-дроп (05_04 GRACE-residual)"
-    end
-  else
-    unsealed_credits += 1
   end
 end
 
-# 7. Схема бандла ⟷ версії листя: v1-схема без v2-листя, v2-схема — з ним
-if (bundle["schema"] == "silken.mrv.lineage.v2") != (max_seen == 2)
-  failures << "схема #{bundle['schema']} не відповідає листю (найвища версія листа #{max_seen.inspect})"
-end
-
-# 9. Конверти QATT: лише схема v2 їх несе, і несе рівно ті, на які посилається її листя
+# 7. Конверти QATT: секція несе рівно ті, на які посилається v2-листя
 envelopes = bundle["qatt_envelopes"]
-if bundle["schema"] == "silken.mrv.lineage.v2"
-  failures << "схема v2 без масиву qatt_envelopes" unless envelopes.is_a?(Array)
-elsif !envelopes.nil?
-  failures << "схема #{bundle['schema']} несе qatt_envelopes"
-end
+failures << "бандл без масиву qatt_envelopes" unless envelopes.is_a?(Array)
 envelopes = [] unless envelopes.is_a?(Array)
 if envelopes.any? && !QattEnvelopeSignature.self_test
   abort "✗ Самоперевірка Ed25519 не пройшла (вектор RFC 8032 і відмова мутації S + L) — " \
@@ -281,12 +258,11 @@ referenced = leaves_by_envelope.keys
 without_envelope = v2_payloads.values.count { |p| p["qatt_envelope_sha256"].nil? }
 held = v2_payloads.values.count { |p| LeafPayloadShape.v2_points_held?(p) }
 
-# 10. [ARCH.122] Печатка ланцюга організації на кожному якорі, на який спирається бандл:
-# голова її ланцюга → корінь голів (поле ланцюга в рядку агрегату), SHA256(рядок) = leaf0,
-# leaf0 → state_root. Що key_registration — предок цієї голови, файл не несе: звір експорт AuditLog.
+# 8. [ARCH.122] Печатка ланцюга організації на кожному якорі бандла: голова її ланцюга → корінь голів
+# (поле ланцюга в рядку агрегату), SHA256(рядок) = leaf0, leaf0 → state_root. Що key_registration —
+# предок цієї голови, файл не несе: звір експорт AuditLog.
 chains_sealed = 0
 chains_absent = 0
-anchored_roots = roots_to_check.keys # лише ті, на які спираються листи (печатки додаються нижче)
 seal_roots = []
 Array(bundle["audit_chain_seals"]).each do |seal|
   seal_roots << seal["state_root"]
@@ -313,16 +289,25 @@ Array(bundle["audit_chain_seals"]).each do |seal|
     failures << "#{label}: невідомий статус #{seal['status'].inspect}"
   end
 end
-# Печатка — на КОЖЕН якір, на який спираються листи, і лише на них: інакше емітент пропустив би
-# печатку чи підклав чужу, а ✓ однаково обіцяв би «ланцюг запечатано».
-(anchored_roots - seal_roots).each { |root| failures << "якір #{root.to_s[0, 16]}…: листи на нього спираються, а печатки ланцюга в бандлі немає" }
-(seal_roots - anchored_roots).uniq.each { |root| failures << "печатка ланцюга для якоря #{root.to_s[0, 16]}…, на який не спирається жоден лист" }
+# Печатка — на КОЖЕН якір бандла й лише на них: інакше емітент пропустив би печатку чи підклав
+# чужу, а ✓ однаково обіцяв би «ланцюг запечатано».
+(anchor_roots - seal_roots).uniq.each { |root| failures << "якір #{root.to_s[0, 16]}…: печатки ланцюга в бандлі немає" }
+(seal_roots - anchor_roots).uniq.each { |root| failures << "печатка ланцюга для якоря #{root.to_s[0, 16]}…, якого бандл не несе" }
 failures << "audit_chain_seals: на один якір — одна печатка" if seal_roots.size != seal_roots.uniq.size
 
-puts "── Lineage bundle: #{bundle['credits'].size} credits " \
+puts "── Lineage bundle: #{bundle['anchors'].size} якор(і) · кластерів подано=#{cluster_ids.size} " \
      "(org #{bundle.dig('organization', 'id')}, #{bundle.dig('period', 'from')}..#{bundle.dig('period', 'to')})"
-puts "   leaves anchored=#{anchored} pending_anchor=#{pending} unprovable_regrouped=#{regrouped} subroot_diverged=#{diverged} · " \
-     "credits sealed=#{sealed_credits} unsealed=#{unsealed_credits}"
+puts "   вікна anchored=#{anchored_windows} subroot_diverged=#{diverged_windows} · " \
+     "листя=#{total_leaves} (у заякорених вікнах #{anchored_leaves}) · дерев=#{trees.size}"
+puts "   ⚠️  Повнота — лише В МЕЖАХ поданих вікон: які кластери й які якорі (тижні) подано, — на слові " \
+     "емітента (звʼязок кластер → організація живе в його БД, межі вікна в leaf0 не входять), і мітка " \
+     "кластера вікна теж: tier2-листя — голі субкорені. subroot_diverged дає й легітимна причина " \
+     "(переїзд дерева, ретеншн, знищення дерева) — верифікатор її від підміни не відрізняє; кластер, " \
+     "переданий іншій організації, лишається anchored у бандлі нового власника. Сум токенів бандл не несе."
+if (tail = bundle["pending_anchor"])
+  puts "   ⚠️  pending_anchor: листів після останнього підтвердженого якоря (#{tail['after'] || 'підтверджених якорів ще немає'}) до " \
+       "#{tail['until']} — #{tail['leaf_count']}; під підтвердженим якорем їх немає, і бандл їх не несе."
+end
 if chains_sealed.positive? || chains_absent.positive?
   puts "   ланцюг AuditLog організації: запечатано якорями=#{chains_sealed} · без ланцюга на мить якоря=#{chains_absent}. " \
        "⚠️ Що key_registration — предок запечатаної голови, звір з експортом AuditLog (ланцюга файл не несе); " \
@@ -342,32 +327,8 @@ if v2_payloads.any?
   end
 end
 
-# [DOC-T.89] Страхові виплати: НЕ верифікуються (нічого верифікувати) — але й НЕ
-# замовчуються. М'яке читання замість `fetch` свідомо: bundle без секції (старіший
-# випуск) лишається валідним, а не падає на відсутньому ключі.
-payouts = bundle["insurance_payouts"]
-payouts = [] unless payouts.is_a?(Array)
-if payouts.any?
-  # 💰 Сума ГРУПУЄТЬСЯ за `token_type` і друкується З ОДИНИЦЕЮ: рядки різних токенів —
-  # різні шкали, і зведення їх в одне число тут було б тим самим класом дефекту, який
-  # ця секція лікує ярусом вище. BigDecimal, а не Float: це аудиторський артефакт.
-  totals = payouts.group_by { |p| p.dig("tx", "token_type") }
-                  .map { |token, rows| "#{rows.sum { |r| BigDecimal(r.dig('tx', 'amount').to_s) }.to_s('F')} #{token}" }
-                  .join(" + ")
-  puts "   ⚠️  insurance_payouts=#{payouts.size} (Σ #{totals}): емісія за ЗБИТОК, НЕ вуглецеві " \
-       "кредити — lineage під ними НЕМАЄ за конструкцією, крипто-перевірок тут НУЛЬ. " \
-       "On-chain вони несуть префікс `INS_`; звіряй суму з subgraph " \
-       "`ProtocolFinancials.totalMintedInsurance`."
-end
-
-if unsealed_credits.positive?
-  puts "   ⚠️  #{unsealed_credits} unsealed-кредит(и): mint-root-binding для них НЕ перевірявся " \
-       "(nil-root = легітимний fail-open, але аудит мусить це БАЧИТИ, не пропустити мовчки)."
-end
-
-if anchored.zero? && total_leaves.positive?
-  puts "   ⚠️  ЖОДЕН лист не заякорений — ланцюг до on-chain кореня НЕ перевірявся " \
-       "(pending/regrouped-статуси легітимні для свіжих даних, але аудит без якоря неповний)."
+if anchored_windows.zero? && total_leaves.positive?
+  puts "   ⚠️  ЖОДНЕ вікно не збіглося з якорем — ланцюг листя до on-chain кореня НЕ доведено."
 end
 
 unless roots_to_check.empty?
@@ -379,13 +340,13 @@ unless roots_to_check.empty?
 end
 
 if failures.any?
-  puts "✗ CRYPTO MISMATCH (#{failures.size}):"
+  puts "✗ ВІДМОВА (#{failures.size}):"
   failures.each { |f| puts "   · #{f}" }
   exit 1
 end
 
-envelope_claim = envelopes.any? ? " + підписи конвертів QATT" : ""
-envelope_claim += " + печатка ланцюга AuditLog" if chains_sealed.positive?
-envelope_claim += " (#{unregistered} — без дати реєстрації ключа)" if unregistered.positive?
-puts "✓ Всі крипто-перевірки пройшли (leaf-CID + did-binding + mint-root + tier1 + tier2#{envelope_claim})."
+claim = envelopes.any? ? " + підписи конвертів QATT" : ""
+claim += " + печатка ланцюга AuditLog" if chains_sealed.positive?
+claim += " (#{unregistered} — без дати реєстрації ключа)" if unregistered.positive?
+puts "✓ Перевірки пройшли (leaf-CID + субкорені: збіглись=#{anchored_windows}, розбіжні=#{diverged_windows} (не доведені) + tier2#{claim})."
 exit 0

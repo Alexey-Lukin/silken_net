@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 namespace :mrv do
-  desc "ISO lineage-bundle (ARCH.12/MRV.1): mrv:lineage_bundle[org_id,from_iso,to_iso] → JSON на stdout"
+  desc "Lineage-бандл вікон дерев організації (ARCH.12, DOC-T.131): mrv:lineage_bundle[org_id,from_iso,to_iso] → JSON на stdout"
   task :lineage_bundle, [ :organization_id, :from, :to ] => :environment do |_t, args|
     org = Organization.find(args.fetch(:organization_id))
     # Без зони Time.iso8601 бере ЛОКАЛЬНИЙ час сервера — межі ISO-звіту тихо

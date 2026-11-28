@@ -6,7 +6,8 @@ module Mrv
   # 🪟 MRV LINEAGE WINDOW (вікно вимірів mint-інтенту — MRV.1)
   # ==========================================================================
   # ОДИН дім запиту «логи вікна tx»: юзають fail-open обчислення кореня при мінті
-  # (Wallet#attach_lineage_root) і lineage-bundle (аудиторський перерахунок).
+  # (Wallet#attach_lineage_root) і архів-батч Ф1б (TelemetryArchiveBatchService) — обидва
+  # мінтові, тож модуль іде із зрізом W1 (DOC-T.131); lineage-бандл стоїть на вікнах якоря.
   # Вікно = tuple-діапазон `(from_at, from_id) < (created_at, id) <= (to_at, to_id)`
   # — суміжні вікна гаманця не перетинаються і не лишають дір; порожнє вікно
   # (from == to або to NULL) чесно дає нуль рядків.

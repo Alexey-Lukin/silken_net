@@ -49,7 +49,7 @@ Rails.application.routes.draw do
   #
   # `v2` тут не планується (⚖️ founder 2026-08-01 — won't-do): при потребі
   # версіонують ФОРМАТ (як CoAP-тракт: `QATT_VERSION_2`, `wire-rev2.1`,
-  # `silken.mrv.lineage.v1`), а не переписують дерево маршрутів.
+  # `silken.mrv.windows.v1`), а не переписують дерево маршрутів.
   namespace :api do
     namespace :v1 do
       # M2M Auth (Machine-to-Machine — Gateway/Device authentication via Ed25519)
