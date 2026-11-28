@@ -348,7 +348,7 @@ Solana `Solana::MintingService` використовує `sendTransaction` з Ed
 | **RPC** | `ALCHEMY_ETHEREUM_RPC_URL` |
 | **Спека** | `spec/services/ethereum/state_anchor_service_spec.rb` |
 
-**Формула `state_root` + флоу** — §4 нижче (6-польова версія [ARCH.97]: `total_growth_points|total_sfc|active_tree_count|chain_hash|anchored_at|total_scc_supply` — перше поле це БАЛИ офчейн-леджера, останнє чинний SCC-supply; доти обидві ролі ніс один `total_scc`); SSOT-дім формули — [`05_04`](05_04_Ethereum_L1_State_Anchor).
+**Формула `state_root` + флоу** — §4 нижче (3-польова версія [DOC-T.131]: `active_tree_count|chain_hash|anchored_at` — грошових сум у leaf0 немає); SSOT-дім формули — [`05_04`](05_04_Ethereum_L1_State_Anchor).
 
 **Економіка:** 32 байти раз на тиждень. Мінімальний газ, але рівень безпеки мережі Ethereum вартістю в сотні мільярдів доларів.
 
@@ -390,11 +390,11 @@ Solana `Solana::MintingService` використовує `sendTransaction` з Ed
 
 ```ruby
 # Формула — дзеркало SSOT (owner [`05_04`](05_04_Ethereum_L1_State_Anchor)), правити ТАМ.
-# Роздільник `|` (pipe), не `:`. [E.53/E.54] + total_sfc, active_tree_count; [ARCH.97] + total_scc_supply — разом ШІСТЬ полів (дім і гейт — [`05_04 §3`](05_04_Ethereum_L1_State_Anchor)).
-state_root = Digest::SHA256.hexdigest("#{total_growth_points}|#{total_sfc}|#{active_tree_count}|#{chain_hash}|#{timestamp.iso8601}|#{total_scc_supply}")
+# Роздільник `|` (pipe), не `:`. Три поля, грошових сум немає [DOC-T.131] (дім і гейт — [`05_04 §3`](05_04_Ethereum_L1_State_Anchor)); це leaf0, корінь — Merkle над [leaf0] + субкорені кластерів.
+leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp.iso8601}")
 ```
 
-Цей `bytes32` хеш записується в смарт-контракт на Ethereum Mainnet раз на тиждень. Рівень безпеки Ethereum (сотні мільярдів $) за мінімальну плату за газ.
+Записується не leaf0, а Merkle-корінь (`bytes32`) — у смарт-контракт на Ethereum Mainnet раз на тиждень. Рівень безпеки Ethereum (сотні мільярдів $) за мінімальну плату за газ.
 
 ---
 

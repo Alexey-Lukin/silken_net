@@ -761,7 +761,6 @@ ALTER SEQUENCE public.device_calibrations_id_seq OWNED BY public.device_calibrat
 CREATE TABLE public.ethereum_anchors (
     id bigint NOT NULL,
     state_root character varying(64) NOT NULL,
-    total_growth_points numeric(30,6) NOT NULL,
     chain_hash character varying NOT NULL,
     anchored_at timestamp(6) without time zone NOT NULL,
     tx_hash character varying(66),
@@ -771,15 +770,13 @@ CREATE TABLE public.ethereum_anchors (
     error_message character varying(500),
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    total_sfc numeric(30,6) DEFAULT 0.0,
     active_tree_count integer DEFAULT 0,
     nonce bigint,
     window_from timestamp without time zone,
     leaf_count integer DEFAULT 0,
-    root_version integer DEFAULT 0 NOT NULL,
+    root_version integer DEFAULT 1 NOT NULL,
     subtree_roots jsonb,
-    window_to timestamp without time zone,
-    total_scc_supply numeric(30,6) DEFAULT 0.0 NOT NULL
+    window_to timestamp without time zone
 );
 
 
@@ -5439,6 +5436,7 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261128200000'),
 ('20261104120000'),
 ('20261026150100'),
 ('20261026150000'),

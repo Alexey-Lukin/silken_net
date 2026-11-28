@@ -20,8 +20,8 @@
 |--------|------|
 | [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) | Мультичейн (L1 у стеку фіналізації) |
 | [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) | Pipeline (джерело state даних) |
-| [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Токеноміка (`total_scc_supply`/`total_sfc` у root) |
-| [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | Slashing/burn змінює total_supply між anchor-вікнами |
+| [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Токеноміка; грошових сум у root більше немає ([DOC-T.131], §3) |
+| [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | Грошових сум у якорі немає ([DOC-T.131], §3) — slash/burn його не рухає |
 | [`05_06` — Governance and DAO](05_06_Governance_and_DAO) | Timelock керує `ANCHOR_ROLE`-ротацією (admin=Timelock) |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Open backlog (Mainnet deploy, gas) |
 
@@ -50,7 +50,7 @@
 
 Ethereum L1 State Anchor — це **фінальна печатка** всього стану системи SilkenNet. Один раз на тиждень (щопонеділка о 03:00 UTC) `EthereumAnchorWorker` запускає `Ethereum::StateAnchorService`, який:
 
-1. Збирає глобальний стан системи з PostgreSQL (бали росту всіх гаманців + чинний SCC-supply + кумулятивні SFC-мінтинги + кількість активних дерев + корінь голів УСІХ ланцюгів AuditLog [ARCH.122] + timestamp)
+1. Збирає стан із PostgreSQL: кількість активних дерев + корінь голів УСІХ ланцюгів AuditLog [ARCH.122] + timestamp → leaf0; корінь = Merkle над [leaf0] + субкорені кластерів (грошових сум немає — [DOC-T.131])
 2. Стискає його в 32-байтний SHA-256 хеш (`state_root`)
 3. Записує `bytes32` хеш у смарт-контракт `StateRootAnchor` на **Ethereum Mainnet** через Alchemy RPC
 
@@ -157,103 +157,52 @@ end
 ### Формула
 
 ```
-state_root = SHA256("#{total_growth_points}|#{total_sfc}|#{active_tree_count}|#{chain_hash}|#{anchored_at.iso8601}|#{total_scc_supply}")
+leaf0      = SHA256("#{active_tree_count}|#{chain_hash}|#{anchored_at.iso8601}")
+state_root = MerkleTree.root([leaf0] + cluster-субкорені вікна)
 ```
 
-> 🔴 **[ARCH.97] Дві грошові величини — РІЗНІ, і плутати їх не можна.** Доти тут стояло одне поле `total_scc` = `Wallet.sum(:scc_balance)`, тобто **бали росту** під іменем монети (`scc_balance` — це `alias_attribute` на колонку `balance`; дім величини — [`04_01 §6`](04_01_Data_Models_and_Entities)), тоді як сусідній `total_sfc` того самого дайджесту ніс справжні confirmed-мінти. Одна криптографічна обіцянка змішувала дві одиниці, а верифікація цього не бачила **за побудовою**: `aggregate_payload` — свідомий One-Home для generate І verify, тож обидві сторони рахували однаково й ідеально збігались. Нове поле стоїть **у хвості** payload'а, бо порядок тут = порядок історії розширень (E.53/E.54 теж додавали в хвіст).
+> 🔴 **[DOC-T.131] Грошових сум у leaf0 немає** (⚖️ founder 2026-11-28, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — розшивання»): якір свідчить про дерева й ланцюги AuditLog, а не про емісію. Три грошові поля — бали гаманців, чинний SCC-supply ([ARCH.97]) і Σ SFC-мінтів ([E.53]) — знято на місці, у відкритому вікні нижче (`anchorCount = 0` на Sepolia й Amoy, переміряно 2026-11-28); інваріант шкали decimal-колонок і пастка E-нотації `BigDecimal#to_s` пішли разом із ними — decimal-полів у рядку більше немає.
 
 де:
 
 | Поле | Джерело | Тип | Приклад |
 |------|---------|-----|---------|
-| `total_growth_points` | `Wallet.sum(:balance)` | Decimal — **офчейн-леджер балів росту**, НЕ монети. Єдине його криптографічне засвідчення: `Wallet` не має `Auditable`, а `credit!` — голий `increment!` без сліду, тож саме тут воно й потрібне | `"1250000.5"` |
-| `total_scc_supply` | `BlockchainTransaction.net_minted_supply(:carbon_coin)` | Decimal — **чинний** monetary supply (Σmints − Σburns), дзеркало on-chain `totalSupply()`. Ім'я каже «supply», а не «minted»: величина не кумулятивна, slash її зменшує | `"48.0"` |
-| `total_sfc` | `BlockchainTransaction.where(token_type: :forest_coin, status: :confirmed).sum(:amount)` | Decimal (сума підтверджених SFC мінтингів) — **сира кумулятивна Σ**, свідомо не `net_minted_supply`: бекенд SFC не палить. ⚠️ Але `SilkenForestCoin.sol` має `slash()`/`slashUpTo()`, тож перший DAO-слеш розведе це поле з on-chain `totalSupply()` | `"500.0"` |
 | `active_tree_count` | `Tree.active.count` | Integer (кількість активних дерев у екосистемі) | `"4250"` |
 | `chain_hash` | `EthereumAnchor.chain_heads_root(AuditLog.chain_heads)` — ⚖️ [ARCH.122, founder 2026-10-24] `MerkleTree.root` листів «`<organization_id\|NULL>`\|`<chain_hash>`» голів УСІХ ланцюгів (голова — останній за `id` у межах організації, як у писачів; NULL першим, далі за id). Доти — голова ГЛОБАЛЬНО останнього рядка, тож якір запечатував ланцюг лише організації, що писала останньою. Самі голови їдуть у `aggregate`-клітинці `subtree_roots` (`chain_heads`), тож корінь перевіряється з якоря | String (64 hex) або `"GENESIS"`, якщо AuditLog порожній | `"a3f8c2..."` |
 | `anchored_at` | `Time.current.utc` | UTC DateTime (зберігається в `EthereumAnchor.anchored_at`) | `2026-03-23T03:00:01Z` |
 
-> 🔴 **[ARCH.97] Інваріант ШКАЛИ: кожна decimal-колонка якоря = `numeric(30,6)`, бо шкала її ДЖЕРЕЛА = 6.** `wallets.balance` і `blockchain_transactions.amount` — обидва `numeric(24,6)`. `generate_state_root` хешує **необроблене** значення в `leaf0`, а `verify_state_root` перераховує payload зі **збереженої** колонки — тож колонка, вужча за джерело, робить чесний якір таким, що не сходиться САМ ІЗ СОБОЮ, і «зовнішній аудитор відтворить хеш» стає хибним арифметично, а не концептуально. Виміряно SQL: `SELECT 3.000003::numeric(30,4)` → `3.0000`. ⚠️ **І знай, як цей дефект вижив пів дня ПІСЛЯ власного фіксу:** шкалу звели на двох полях із трьох, а `total_sfc` лишився `(30,4)` — захищений не інваріантом, а **збігом** (mint пише ціле `tokens_to_mint`). Збіг не тримає: SFC приходить у транзакції ще й страховим трактом (`InsurancePayoutWorker` → `payout_amount`, голий `numeric` — ⚠️ **СТАТИЧНА колонка полісу, а не похідна величина**: формули `damage_ratio × insured_value` у дереві немає жодною половиною, і `insured_value` не існує як колонка, метод чи змінна — розбір у [`05_05 §4`](05_05_Slashing_and_Risk_Policy), переміряно 2026-08-26). Регресійний носій — `spec/models/ethereum_anchor_spec.rb`, і він мусить подавати КОЖНОМУ decimal-полю власне 6-значне значення: на нулі розходження шкал не виразиме за побудовою.
+### Покроковий алгоритм
 
-### Покроковий алгоритм (Ruby)
-
-```ruby
-def generate_state_root
-  # [SNAPSHOT ISOLATION]: REPEATABLE READ гарантує consistent snapshot
-  # між паралельними MintCarbonCoinWorker / AuditLogWorker записами
-  ActiveRecord::Base.transaction(isolation: :repeatable_read) do
-    # 1. [ARCH.97] Офчейн-леджер БАЛІВ росту (НЕ монети). Читається `balance` НАПРЯМУ,
-    #    не через alias `scc_balance`: доказовий шлях не має залежати від імені, що
-    #    обіцяє монети. `.to_d` нормалізує до BigDecimal (sum() віддає Integer 0 на
-    #    порожній множині) — Float дав би e-нотацію в хешованому рядку.
-    total_growth_points = Wallet.sum(:balance).to_d
-
-    # 1b. [ARCH.97] ЧИННИЙ monetary supply — One-Home `net_minted_supply`
-    #     (Σmints − Σburns, дискримінатор — колонка `direction` [ARCH.95]), спільний
-    #     із ChainAudit. ⛔ НЕ деривувати напрямок із `sourceable_type`: та форма
-    #     рахує емісією будь-яке вилучення без `sourceable`, завищуючи саме `leaf0`
-    #     якоря і базу слешингу — заборона стоїть у самій моделі.
-    total_scc_supply = BlockchainTransaction.net_minted_supply(:carbon_coin).to_d
-
-    # 2. [E.53] Сума підтверджених SFC мінтингів (governance token supply)
-    #    ⚠️ СВІДОМО сира Σ, тобто КУМУЛЯТИВНА, а не supply: бекенд SFC не палить.
-    #    Але `SilkenForestCoin.sol` має `slash()`/`slashUpTo()` — перший DAO-слеш
-    #    зробить її розбіжною з `totalSupply()`, і тоді вона мусить перейти на
-    #    `net_minted_supply(:forest_coin)`. Семантики двох сусідніх полів РІЗНІ навмисно.
-    total_sfc = BlockchainTransaction.where(token_type: :forest_coin, status: :confirmed).sum(:amount).to_d
-
-    # 3. [E.54] Кількість активних дерев (ecosystem coverage metric)
-    active_tree_count = Tree.active.count
-
-    # 4. [ARCH.122] Корінь голів УСІХ ланцюгів AuditLog (по одній на організацію, NULL — системний);
-    #    дім форми — EthereumAnchor.chain_heads_root, голови — AuditLog.chain_heads
-    latest_chain_hash = EthereumAnchor.chain_heads_root(AuditLog.chain_heads)
-
-    # 5. Timestamp моменту формування хешу (зберігається в EthereumAnchor.anchored_at)
-    timestamp = Time.current.utc
-
-    # 6. Конкатенація через | роздільник (One-Home рядка = EthereumAnchor.aggregate_payload)
-    payload = "#{total_growth_points}|#{total_sfc}|#{active_tree_count}|" \
-              "#{latest_chain_hash}|#{timestamp.iso8601}|#{total_scc_supply}"
-
-    # 7. SHA-256 хешування → 64-символьний hex рядок (256 bits / 32 bytes)
-    state_root = Digest::SHA256.hexdigest(payload)
-
-    # 8. Повернути всі компоненти для збереження в EthereumAnchor (BLOCKER-6)
-    { state_root: state_root, total_growth_points: total_growth_points,
-      total_scc_supply: total_scc_supply, total_sfc: total_sfc,
-      active_tree_count: active_tree_count, chain_hash: latest_chain_hash, anchored_at: timestamp }
-  end
-end
-```
+Код — `Ethereum::StateAnchorService#generate_state_root`; копії методу тут свідомо немає (вона протухала б від кожної правки сервісу). Кроки, усе в одній транзакції `REPEATABLE READ` (лічильник дерев, голови ланцюгів і листя телеметрії бачать один знімок):
+1. `active_tree_count = Tree.active.count` ([E.54]).
+2. `chain_hash = EthereumAnchor.chain_heads_root(AuditLog.chain_heads)` ([ARCH.122]).
+3. `anchored_at = Time.current.utc`.
+4. `leaf0 = SHA256(EthereumAnchor.aggregate_payload(...))` — One-Home рядка, спільний із `verify_state_root`.
+5. `state_root = MerkleTree.root([leaf0] + субкорені кластерів вікна (window_from, window_to])` — механіка вікна й листя — §Merkle нижче.
+6. Компоненти (`state_root`, три поля leaf0, межі вікна, `leaf_count`, `subtree_roots`, `root_version: 1`) зберігаються в `EthereumAnchor` для незалежної верифікації (BLOCKER-6).
 
 ### Приклад payload та результату
 
 **Приклад ВІДТВОРЮВАНИЙ** — це його призначення, а не оздоба: скопіюй рядок `Payload` і візьми від нього SHA-256, отримаєш рівно `Result`. Значення взяті з колонки «Приклад» таблиці полів вище.
 
 ```
-Payload:  "0.12500005e7|0.5e3|4250|a3f8c2d1e4b7f9a0c2e5d8b1f4a7e0d3c6b9e2a5f8c1d4e7b0a3f6c9d2e5b8f4|2026-03-23T03:00:01Z|0.48e2"
-Result:   "977da85c20383e4660e72e0047515966d6934b7fc0d614e4130c4614a3aafcc9"  (64 hex chars = 32 bytes)
+Payload (leaf0):  "4250|a3f8c2d1e4b7f9a0c2e5d8b1f4a7e0d3c6b9e2a5f8c1d4e7b0a3f6c9d2e5b8f4|2026-03-23T03:00:01Z"
+Result  (leaf0):  "3c4781cfd646a79ed06e57646c2f681ef6f86abb49c4a1d6fd93123f96c210a8"  (64 hex chars = 32 bytes)
 ```
-
-> 🔴 **Decimal-поля входять у хеш у формі `BigDecimal#to_s`, тобто в E-НОТАЦІЇ — `1 250 000.5` стає `0.12500005e7`, а не `1250000.5`.** Це не стиль запису прикладу, а те, що реально хешується: `aggregate_payload` інтерполює BigDecimal (`Wallet.sum(:balance).to_d` при generate, decimal-колонка при verify), і Ruby серіалізує його саме так. Три decimal-поля з шести — `total_growth_points`, `total_sfc`, `total_scc_supply`. **Аудитор, що підставить десяткову форму, отримає корінь, який не збіжиться з жодним якорем в Ethereum, і прочитає це як tamper** — тому приклад показує байти, а не людяне число. ⊕ Round-trip перевірено окремо й тримає: `to_s` нормалізує хвостові нулі, тож `numeric(30,6)` повертає з БД той самий рядок, що дав `sum().to_d` при генерації (`1250000.5` ⟷ `1250000.500000` → обидва `0.12500005e7`) — цілі й нуль так само. Тобто наша власна верифікація сходиться; розходився лише цей приклад. ⚠️ **Історія дефекту, бо вона називає його справжній рід [ARCH.117]:** тут стояв payload на **пʼять** полів (до-[ARCH.97]-ера, без хвостового `total_scc_supply`), із `chain_hash` на 60 hex і `Result` на 63 — тобто ні те, ні те не було валідним SHA-256, і жоден гейт цього не бачив: крок 18 смуги пінить дзеркала ФОРМУЛИ, ніколи приклад. **Правити цей блок — означає перерахувати `Result`, а не лише дописати поле.**
 
 ### Що включено / що відсутнє
 
 | Включено ✅ | Відсутнє ⚠️ |
 |------------|------------|
-| **Бали росту всіх гаманців** (офчейн-леджер, НЕ монети) [ARCH.97] — leaf0 | Lorenz Z-value статистика (агрегатна) |
-| **Чинний SCC supply** (Σmints − Σburns, дзеркало `totalSupply()`) [ARCH.97] — leaf0 | |
-| Кумулятивні SFC-мінтинги [E.53] — leaf0 (⚠️ не supply: burn'и не віднімаються) | |
-| Кількість активних дерев [E.54] — leaf0 | |
-| Корінь голів усіх ланцюгів AuditLog [ARCH.122] — leaf0 | |
+| Кількість активних дерев [E.54] — leaf0 | Lorenz Z-value статистика (агрегатна) |
+| Корінь голів усіх ланцюгів AuditLog [ARCH.122] — leaf0 | Грошові суми (бали гаманців, SCC/SFC supply) — знято [DOC-T.131] |
 | Timestamp виконання (збережений в БД) — leaf0 | |
 | **Per-record телеметрія-листя вікна** (cluster-субкорені; leaf = `Mrv::TelemetryLeaf`) [ARCH.12 Фаза 1а] | |
 | `REPEATABLE READ` snapshot isolation | |
 
-> **Примітка [ARCH.12 Фаза 1а, 2026-07-19]:** Агрегат-формула вище тепер = **`leaf0`** Merkle-дерева, а `state_root = MerkleTree.root([leaf0] + cluster-субкорені)` (`root_version: 1`; One-Home рядка-формули = `EthereumAnchor.aggregate_payload` — юзають і generate, і verify). Legacy-якорі (`root_version: 0`) — flat commitment. Незалежна верифікація: `EthereumAnchor#verify_state_root` version-route — v0 відтворює хеш зі збережених колонок; v1 звіряє leaf0 з тих самих колонок І перераховує корінь зі збережених `subtree_roots` (самодостатньо O(#кластерів), переживає ретеншн). ⊕ [ARCH.122, ⚖️ founder 2026-10-24] v1 ще й перераховує корінь голів зі збережених `chain_heads` і звіряє його з `chain_hash`; v1 без голів — `false`. Формулу перевизначено НА МІСЦІ, без `root_version: 2`: підтверджених якорів у мережах не було (`anchorCount = 0` на Sepolia й Amoy, прецедент E.53/E.54), а друга версія у верифікаторі була б кодом без жодного рядка. Lineage-бандл несе `audit_chain_seals` — шлях від голови ланцюга своєї організації до цього кореня, рядок агрегату й tier2-шлях `leaf0 → state_root`, а верифікатор вимагає печатку на кожен якір, на який спираються листи; найслабша ланка — голова засвідчує ланцюг лише до мітки якоря, тож запис після неї чекає наступного тижня. Механіка вікна/листя — §Merkle нижче.
+> **Примітка [ARCH.12 Фаза 1а, 2026-07-19]:** Агрегат-формула вище тепер = **`leaf0`** Merkle-дерева, а `state_root = MerkleTree.root([leaf0] + cluster-субкорені)` (`root_version: 1`; One-Home рядка-формули = `EthereumAnchor.aggregate_payload` — юзають і generate, і verify). Legacy flat-гілку (`root_version: 0`) знято разом із грошовими колонками [DOC-T.131] — рядків v0 не було. Незалежна верифікація: `EthereumAnchor#verify_state_root` звіряє leaf0 зі збережених колонок І перераховує корінь зі збережених `subtree_roots` (самодостатньо O(#кластерів), переживає ретеншн). ⊕ [ARCH.122, ⚖️ founder 2026-10-24] v1 ще й перераховує корінь голів зі збережених `chain_heads` і звіряє його з `chain_hash`; v1 без голів — `false`. Формулу перевизначено НА МІСЦІ, без `root_version: 2`: підтверджених якорів у мережах не було (`anchorCount = 0` на Sepolia й Amoy, прецедент E.53/E.54), а друга версія у верифікаторі була б кодом без жодного рядка. Lineage-бандл несе `audit_chain_seals` — шлях від голови ланцюга своєї організації до цього кореня, рядок агрегату й tier2-шлях `leaf0 → state_root`, а верифікатор вимагає печатку на кожен якір, на який спираються листи; найслабша ланка — голова засвідчує ланцюг лише до мітки якоря, тож запис після неї чекає наступного тижня. Механіка вікна/листя — §Merkle нижче.
 >
-> 🔴 **ПОПРАВКА [ARCH.97]: тут стояло «верифікуються старою формулою НАЗАВЖДИ», і це звужено.** `root_version` версіонує **структуру** commitment'а (flat ⊥ Merkle), а не заморожує СКЛАД полів: обидві гілки читають один `aggregate_payload`, тож зміна складу міняє обидві. Формулу вже розширювали на місці — E.53/E.54 (3→5 полів) і [ARCH.97] (5→6), — і це легально рівно **до першого підтвердженого якоря**: продовий письменник один і завжди ставить `root_version: 1`, рядків у БД нуль, контракт на mainnet не задеплоєно ([`SEC.1`](00_07_Action_Plan_Tracker)), а на Sepolia й Amoy `anchorCount = 0` (ARCH.122, 2026-10-24), тож обіцянка «назавжди» квантифікувалась по ПОРОЖНІЙ множині. **Після першого confirmed-якоря склад полів заморожується, і будь-яке розширення вимагає нової версії кореня** — разом із двома хардкодженими фільтрами `root_version: 1` (window-chaining в `StateAnchorService`, `covering_anchors` у `Mrv::LineageReportService`), які інакше зроблять v2-якорі невидимими для lineage-бандлів.
+> 🔴 **ПОПРАВКА [ARCH.97]: тут стояло «верифікуються старою формулою НАЗАВЖДИ», і це звужено.** `root_version` версіонує **структуру** commitment'а (flat ⊥ Merkle), а не заморожує СКЛАД полів: гілки читали один `aggregate_payload` (flat-гілку знято [DOC-T.131]), тож зміна складу міняла обидві. Формулу вже змінювали на місці — E.53/E.54 (3→5 полів), [ARCH.97] (5→6) і [DOC-T.131] (6→3, грошові суми знято, 2026-11-28), — і це легально рівно **до першого підтвердженого якоря**: продовий письменник один і завжди ставить `root_version: 1`, рядків у БД нуль, контракт на mainnet не задеплоєно ([`SEC.1`](00_07_Action_Plan_Tracker)), а на Sepolia й Amoy `anchorCount = 0` (ARCH.122, 2026-10-24), тож обіцянка «назавжди» квантифікувалась по ПОРОЖНІЙ множині. **Після першого confirmed-якоря склад полів заморожується, і будь-яке розширення вимагає нової версії кореня** — разом із двома хардкодженими фільтрами `root_version: 1` (window-chaining в `StateAnchorService`, `covering_anchors` у `Mrv::LineageReportService`), які інакше зроблять v2-якорі невидимими для lineage-бандлів.
 
 ---
 
@@ -268,10 +217,10 @@ Result:   "977da85c20383e4660e72e0047515966d6934b7fc0d614e4130c4614a3aafcc9"  (6
 generate_state_root()
        │
        ▼
-generate_state_root()  →  { state_root, total_growth_points, total_scc_supply, total_sfc, active_tree_count, chain_hash, anchored_at }
+generate_state_root()  →  { state_root, active_tree_count, chain_hash, anchored_at, window_from, window_to, leaf_count, subtree_roots, root_version }
        │
        ▼
-EthereumAnchor.create!(state_root:, total_growth_points:, total_scc_supply:, total_sfc:, active_tree_count:, chain_hash:, anchored_at:, status: :pending)
+EthereumAnchor.create!(state_root:, active_tree_count:, chain_hash:, anchored_at:, window_from:, window_to:, leaf_count:, subtree_roots:, root_version:, status: :pending)
        │ Crash recovery: запис існує до TX (якщо процес впаде — запис залишиться в :pending)
        │
        ▼
@@ -478,7 +427,7 @@ Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 | Тест | Що перевіряє |
 |------|-------------|
 | `returns a 64-character SHA256 hex string` | Формат `state_root` |
-| `incorporates total scc_balance from all wallets` | `Wallet.sum(:scc_balance)` впливає на результат |
+| `does NOT move the root when wallet balances change` | баланс гаманця корінь не рухає [DOC-T.131] |
 | `incorporates chain_hash from latest AuditLog` | AuditLog chain_hash впливає на результат |
 | `uses GENESIS fallback when no AuditLog exists` | Порожній AuditLog → `"GENESIS"` fallback |
 | `creates EthereumAnchor with status: pending before TX` | Crash recovery: запис до TX |
@@ -507,13 +456,13 @@ Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 
 | Тест | Що перевіряє |
 |------|-------------|
-| validations (presence, uniqueness, format) | state_root, tx_hash, total_growth_points, total_scc_supply, chain_hash |
+| validations (presence, uniqueness, format) | state_root, tx_hash, chain_hash, root_version (лише 1) |
 | `verify_state_root` | Відтворення хешу з компонентів (незалежна верифікація) |
 | `etherscan_url` | URL генерація для confirmed TX + **слідування оголошеній родині чейну** (`WEB3_CHAIN_ENV` → `sepolia.etherscan.io` на testnet-слоті) [INF.27] |
 | scopes: `recent`, `successful`, `latest_confirmed`, `stuck_sent` [ARCH.66] | AR scopes |
 | enum status | pending/sent/confirmed/failed/**manual_review** [ARCH.66] |
 | `confirm!` / `mark_failed!` / `escalate_to_review!` [ARCH.66] | guarded lifecycle transitions (`with_lock`, idempotent from `:sent`) |
-| describe `verify_state_root` version-route [ARCH.12] | v0 = flat-хеш спільного `aggregate_payload` (ПОПРАВКА [ARCH.97] §3); v1 = leaf0-звірка + корінь зі збережених `subtree_roots` (самодостатньо, tamper → false) |
+| describe `verify_state_root` [ARCH.12] | leaf0-звірка + корінь зі збережених `subtree_roots` (самодостатньо, tamper → false); гілки v0 немає [DOC-T.131] |
 
 > [ARCH.12] Merkle-примітив має власний дім-спек `spec/lib/merkle_tree_spec.rb` (golden-vectors + mutation-verified, pure — без Rails); mrv-споживачі (`spec/services/mrv/*`) — інвентар біля своєї підсистеми ([`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline) + карти [`04_02`](04_02_Business_Logic_and_Services)).
 
@@ -531,7 +480,7 @@ Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 ║                                                                      ║
 ║  Понеділок 02:00 UTC                                                 ║
 ║    ClusterHealthCheckWorker → Slashing Protocol (якщо потрібно)     ║
-║    SCC-supply може змінитись (slash палить on-chain)                ║
+║    (якір від слешингу не залежить — грошових сум немає)             ║
 ║                                                                      ║
 ║  Понеділок 03:00 UTC ← ТОЧКА ФІНАЛІЗАЦІЇ                            ║
 ║    EthereumAnchorWorker (web3_low, cron: '0 3 * * 1', retry: 5)     ║
@@ -539,13 +488,10 @@ Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 ║       ▼                                                              ║
 ║    generate_state_root():                                            ║
 ║      [REPEATABLE READ transaction]                                   ║
-║      total_growth_points = Wallet.sum(:balance)      [PostgreSQL]   ║
-║      total_scc_supply    = net_minted_supply(:scc)   [PostgreSQL]   ║
-║      total_sfc           = BlockchainTx(SFC).sum     [PostgreSQL]   ║
 ║      active_tree_count   = Tree.where(...).count     [PostgreSQL]   ║
-║      chain_hash          = AuditLog.last.chain_hash  [PostgreSQL]   ║
+║      chain_hash          = chain_heads_root(heads)   [PostgreSQL]   ║
 ║      anchored_at         = Time.current.utc          [Runtime]      ║
-║      state_root          = SHA256(scc|sfc|trees|hash|ts) [CPU]      ║
+║      leaf0 = SHA256(trees|hash|ts); root = Merkle    [CPU]          ║
 ║       │                                                              ║
 ║       ▼                                                              ║
 ║    EthereumAnchor.create!(status: :pending)          [PostgreSQL]   ║
@@ -586,9 +532,8 @@ L5  Rails Backend  ← Telemetry, Services, Workers (04_xx)
 | Модуль | Воркер | Час | Що надає |
 |--------|--------|-----|---------|
 | 05_02 Proof of Growth | `DailyAggregationWorker` | 01:00 UTC | Оновлені `AuditLog.chain_hash` за добу |
-| 05_03 Tokenomics | `ClusterHealthCheckWorker` + `BurnCarbonTokensWorker` | 02:00 UTC | Фінальний **SCC-supply** після slashing (burn зменшує `net_minted_supply`) |
 
-> 🔴 **[ARCH.97] Залежність — від SCC-supply, а не від балової `Wallet.scc_balance`.** Slashing колонки `wallets.balance` не торкається взагалі — переміряно 2026-10-29: письменників у дереві рівно два (`credit!` → `increment!`, без продового викликача, і телеметрійний `credit_telemetry!` → `update_columns` з невідʼємним `grant`, [`E.64`](00_07_Action_Plan_Tracker)), і жоден сьогодні не зменшує (`credit!` знака не гардить; [`ARCH.95`](00_07_Action_Plan_Tracker)), тож балова величина монотонно росте й від 02:00-воркерів не залежить. Залежність стала СПРАВЖНЬОЮ лише тепер, коли якір несе `total_scc_supply`: burn зменшує саме його. **Урок ширший за рядок: увесь цей документ міркував про якорену величину як про монетний supply — і в такому прочитанні був НЕСУПЕРЕЧЛИВИЙ, тож перечитування дрейфу не ловило, бо шукало конфлікт між реченнями, а конфлікт був між узгодженим документом і реальністю.**
+> ⊕ **[DOC-T.131] Від 02:00-воркерів слешингу якір більше не залежить:** leaf0 не несе SCC-supply (§3), тож порядок відносно `BurnCarbonTokensWorker` значення не має.
 
 ### Низхідні (Blocks)
 
@@ -650,7 +595,7 @@ bin/rspec spec/services/ethereum/ spec/workers/ethereum_anchor_worker_spec.rb sp
 
 ### Merkle state_root [ARCH.12 — Фаза 1а SHIPPED 2026-07-19]
 
-Перший inclusion-proof-споживач визначено founder-присудом 2026-07-19 (**ISO-звіт/MRV.1** — офлайн-verifiable lineage-bundle) → Фаза 1а реалізована. `state_root` = Merkle-корінь (`root_version: 1`): `tier2 = [leaf0-агрегат] + cluster-субкорені`, де `leaf0` = SHA-256 старої агрегат-формули (§3 — supply-finality збережена), а листя = per-record телеметрія (leaf-формула One-Home [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline), код-дім `Mrv::TelemetryLeaf`; **НЕ** `TelemetryLog.chain_hash` — такої колонки немає, агрегатний AuditLog `chain_hash` лишається всередині leaf0).
+Перший inclusion-proof-споживач визначено founder-присудом 2026-07-19 (**ISO-звіт/MRV.1** — офлайн-verifiable lineage-bundle) → Фаза 1а реалізована. `state_root` = Merkle-корінь (`root_version: 1`): `tier2 = [leaf0-агрегат] + cluster-субкорені`, де `leaf0` = SHA-256 агрегат-рядка §3, а листя = per-record телеметрія (leaf-формула One-Home [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline), код-дім `Mrv::TelemetryLeaf`; **НЕ** `TelemetryLog.chain_hash` — такої колонки немає, агрегатний AuditLog `chain_hash` лишається всередині leaf0).
 
 ```
                 state_root = MerkleTree.root(tier2)
@@ -667,9 +612,9 @@ bin/rspec spec/services/ethereum/ spec/workers/ethereum_anchor_worker_spec.rb sp
 - `[transitional]` стеля: один процес сканує все тижневе вікно в одному снапшоті (~10⁶ листя межа; довга repeatable_read-транзакція ще й тримає vacuum-горизонт БД на час скану) — ієрархія тут дає форму, масштаб ще ні; upgrade-path = per-cluster субкорінь-воркери поверх збережених `subtree_roots` + винесення телеметрія-скану за межі RR-транзакції (листя обмежені персистованими межами, агрегат-снапшоту не потребують) → [`00_07`](00_07_Action_Plan_Tracker) ARCH.52. Тижневий скан фільтрує вікно голою `created_at`-межею (свідома асиметрія з tuple-`(created_at, id)` у `Mrv::LineageWindow` — глобальне вікно без per-owner курсора tie-break не потребує, а гола межа зберігає partition-pruning).
 - **Ops-застереження ре-кластеризації:** переїзд дерева між кластерами робить tier1-пруфи всього старого кластера `subroot_diverged` для ВСІХ минулих якорів (збережений субкорінь без leaf-list), а листя самого переїхалого дерева дістає `unprovable_regrouped` — але лише якщо нового кластера в якорі не було [ARCH.70 ⚖️ 2026-08-29] — **генеруй/архівуй lineage-bundle ПЕРЕД ре-кластеризацією**.
 
-**Верифікація (два рівні, `verify_state_root` version-route):** (1) **агрегат-фінальність** — самодостатня назавжди: leaf0 з 6 збережених колонок + корінь зі збереженого `subtree_roots` (O(#кластерів), переживає ретеншн; `subtree_roots` також фіксує групування-як-було — `cluster_id` мутабельний); (2) **per-leaf inclusion-proof** — поки живуть телеметрія-партиції, з БД; довгостроково — через самодостатній lineage-bundle (несе листя+пруфи). Ретеншн-дроп партицій сьогодні НЕ реалізований (`PartitionMaintenanceWorker` лише створює) — ширину ухвалено (⚖️ 2026-11-04, 24 міс., [`04_01`](04_01_Data_Models_and_Entities) DOC.8), майбутній лише механізм; bundle = довгостроковий носій верифіковності.
+**Верифікація (два рівні, `verify_state_root`):** (1) **агрегат-фінальність** — самодостатня назавжди: leaf0 з 3 збережених колонок + корінь зі збереженого `subtree_roots` (O(#кластерів), переживає ретеншн; `subtree_roots` також фіксує групування-як-було — `cluster_id` мутабельний); (2) **per-leaf inclusion-proof** — поки живуть телеметрія-партиції, з БД; довгостроково — через самодостатній lineage-bundle (несе листя+пруфи). Ретеншн-дроп партицій сьогодні НЕ реалізований (`PartitionMaintenanceWorker` лише створює) — ширину ухвалено (⚖️ 2026-11-04, 24 міс., [`04_01`](04_01_Data_Models_and_Entities) DOC.8), майбутній лише механізм; bundle = довгостроковий носій верифіковності.
 
-**Контракт НЕ змінився:** `storeStateRoot(bytes32)` приймає Merkle-корінь так само, як flat-хеш; legacy-якорі (`root_version: 0`) верифікуються flat-маршрутом зі спільним `aggregate_payload` (склад полів — ПОПРАВКА [ARCH.97] §3).
+**Контракт НЕ змінився:** `storeStateRoot(bytes32)` приймає Merkle-корінь так само, як flat-хеш; legacy flat-маршрут (`root_version: 0`) знято [DOC-T.131] — v0-рядків не було (склад полів — ПОПРАВКА [ARCH.97] §3).
 
 **Паралель E.60, не вкладеність:** цей Eth-L1 weekly state-root і Polygon per-batch `archive_root` ([`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline)) — два незалежні якорі, що ділять ОДИН `MerkleTree` primitive (`lib/merkle_tree.rb`: sha256, RFC-6962 domain-sep 0x00/0x01, promotion непарного вузла — НЕ дублювання, анти-CVE-2012-2459; hash-of-hex; двоярусність = композиція verify×2 у споживачах); Polygon-нога = **✅ Фаза 1б SHIPPED 2026-07-19** (mint-anchored батч → `mint(bytes32)`; механіка — [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline), стан — [`00_07`](00_07_Action_Plan_Tracker) E.60). keccak / OZ-`MerkleProof` — upgrade-path лише за on-chain-verify споживача (YAGNI).
 

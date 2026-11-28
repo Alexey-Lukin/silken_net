@@ -7,9 +7,10 @@ RSpec.describe EthereumAnchor, type: :model do
   subject(:anchor) do
     described_class.new(
       state_root: "a" * 64,
-      total_growth_points: 1000.0,
       chain_hash: "abc123",
-      anchored_at: Time.current
+      anchored_at: Time.current,
+      window_to: 5.minutes.ago,
+      subtree_roots: [ { "kind" => "aggregate", "root" => "c" * 64, "chain_heads" => [] } ]
     )
   end
 
@@ -30,11 +31,6 @@ RSpec.describe EthereumAnchor, type: :model do
       expect(anchor.errors[:state_root]).to include("must be a 64-char hex SHA-256")
     end
 
-    it "requires total_growth_points" do
-      anchor.total_growth_points = nil
-      expect(anchor).not_to be_valid
-    end
-
     it "requires chain_hash" do
       anchor.chain_hash = nil
       expect(anchor).not_to be_valid
@@ -49,7 +45,6 @@ RSpec.describe EthereumAnchor, type: :model do
       anchor.save!
       duplicate = described_class.new(
         state_root: anchor.state_root,
-        total_growth_points: 2000.0,
         chain_hash: "def456",
         anchored_at: Time.current
       )
@@ -112,208 +107,99 @@ RSpec.describe EthereumAnchor, type: :model do
   end
 
   describe "#verify_state_root" do
-    it "returns true when state_root matches recomputed hash" do
-      freeze_time do
-        now = Time.current.utc
-        # [ARCH.97] Payload виписаний РУКОПИСНО й навмисно — це незалежне твердження
-        # про контракт, а не переграш `aggregate_payload`; інакше пін не міг би впасти
-        # від зміни формули. Дві грошові величини свідомо РІЗНІ: збіг чисел зробив би
-        # пін сліпим до того, яка з них куди пішла.
-        total_growth_points = BigDecimal("1000.5")
-        total_scc_supply = BigDecimal("7.25")
-        total_sfc = BigDecimal("0")
-        active_tree_count = 0
-        chain_hash = "test_chain_hash"
-        expected_payload = "#{total_growth_points}|#{total_sfc}|#{active_tree_count}|#{chain_hash}|" \
-                           "#{now.iso8601}|#{total_scc_supply}"
-        expected_root = Digest::SHA256.hexdigest(expected_payload)
-
-        record = described_class.new(
-          state_root: expected_root,
-          total_growth_points: total_growth_points,
-          total_scc_supply: total_scc_supply,
-          chain_hash: chain_hash,
-          anchored_at: now
-        )
-
-        expect(record.verify_state_root).to be true
-      end
+    let(:now) { Time.current.utc }
+    # [ARCH.122] Поле ланцюга агрегату — корінь голів усіх ланцюгів, голови — поруч у клітинці.
+    let(:heads) { [ [ nil, "system_head" ], [ 3, "org3_head" ], [ 9, "org9_head" ] ] }
+    let(:chains_root) { described_class.chain_heads_root(heads) }
+    let(:leaf0) do
+      Digest::SHA256.hexdigest(described_class.aggregate_payload(active_tree_count: 4, chain_hash: chains_root, anchored_at: now))
+    end
+    let(:cluster_root) { MerkleTree.root([ "bafkrei-leaf-1", "bafkrei-leaf-2" ]) }
+    let(:tier2) do
+      [ { "kind" => "aggregate", "root" => leaf0, "chain_heads" => heads },
+        { "cluster_id" => 7, "root" => cluster_root } ]
     end
 
-    # [ARCH.97] Регресійний носій ПРОТИ мовчазного повернення шкали.
-    #
-    # Доказові величини приходять із `numeric(24,6)`-джерел (`wallets.balance`,
-    # `blockchain_transactions.amount`), а колонки якоря були `numeric(30,4)`.
-    # Generate хешує НЕокруглене значення в leaf0, verify перераховує зі ЗБЕРЕЖЕНОЇ
-    # колонки — тож при 6-знаковому джерелі якір не сходився САМ ІЗ СОБОЮ, і
-    # «зовнішній аудитор відтворить хеш» було хибним арифметично, а не концептуально.
-    # Виміряно до фіксу: 1000.123456 → 1000.1235 → verify_state_root == false.
-    # Приклад падає, щойно шкалу БУДЬ-ЯКОЇ доказової колонки опустять нижче за джерело.
-    #
-    # 🔴 Перша редакція цього піна подавала `total_sfc: 0` — і саме тому не побачила,
-    # що третє поле лишилось на `numeric(30,4)` ще пів дня після «фіксу»: на нулі
-    # розходження шкал НЕ ВИРАЗИМЕ за жодної шкали. Тож кожне decimal-поле payload'а
-    # мусить нести тут ВЛАСНЕ 6-значне значення, інакше приклад доводить менше, ніж
-    # твердить його ім'я (`04_06 §B.2` BP #14 — фікстура ховає поверхню, не значення).
-    # ⚠️ Живого SFC-писача під цим полем сьогодні НЕМАЄ: `total_sfc` — Σ confirmed
-    # `forest_coin`, а страхова виплата SFC не пише ні в якому режимі (enum поліса — лише
-    # `carbon_coin`, DOC-T.89; Etherisc-гілка — `:usdc`, INS.1). Власне 6-знакове значення
-    # тут стереже ШКАЛУ колонки якоря проти джерела `blockchain_transactions.amount`.
-    it "round-trips EVERY evidence value at SOURCE precision (6dp) so verify stays true" do
+    def build_merkle_record(state_root:, subtree_roots: tier2)
+      described_class.new(
+        state_root: state_root, active_tree_count: 4, chain_hash: chains_root, anchored_at: now,
+        root_version: 1, subtree_roots: subtree_roots, window_to: now - 5.minutes
+      )
+    end
+
+    # [DOC-T.131] Рядок агрегату виписаний РУКОПИСНО й навмисно — незалежне твердження про
+    # контракт, а не переграш `aggregate_payload`; інакше пін не міг би впасти від зміни формули.
+    it "returns true when leaf0 matches the handwritten three-field payload and the root matches tier2" do
       freeze_time do
-        now = Time.current.utc
-        gp = BigDecimal("1000.123456")
-        supply = BigDecimal("7.654321")
-        sfc = BigDecimal("42.135791")
-        heads = [ [ nil, "h" ] ]
-        chains_root = described_class.chain_heads_root(heads)
-        leaf0 = Digest::SHA256.hexdigest(
-          described_class.aggregate_payload(
-            total_growth_points: gp, total_scc_supply: supply, total_sfc: sfc,
-            active_tree_count: 0, chain_hash: chains_root, anchored_at: now
-          )
-        )
-
-        record = described_class.create!(
-          state_root: MerkleTree.root([ leaf0 ]), total_growth_points: gp,
-          total_scc_supply: supply, total_sfc: sfc, active_tree_count: 0,
-          chain_hash: chains_root, anchored_at: now, root_version: 1,
-          subtree_roots: [ { "kind" => "aggregate", "root" => leaf0, "chain_heads" => heads } ], window_to: now
-        ).reload
-
-        expect(record.total_growth_points).to eq(gp)
-        expect(record.total_scc_supply).to eq(supply)
-        expect(record.total_sfc).to eq(sfc)
+        handwritten = "4|#{chains_root}|#{now.iso8601}"
+        record = build_merkle_record(state_root: MerkleTree.root([ Digest::SHA256.hexdigest(handwritten), cluster_root ]))
         expect(record.verify_state_root).to be true
       end
     end
 
     it "returns false when state_root does not match" do
-      record = described_class.new(
-        state_root: "b" * 64,
-        total_growth_points: 1000.0,
-        chain_hash: "abc",
-        anchored_at: Time.current
-      )
-
-      expect(record.verify_state_root).to be false
+      freeze_time do
+        expect(build_merkle_record(state_root: "b" * 64).verify_state_root).to be false
+      end
     end
 
-    describe "root_version: 1 (Merkle) [ARCH.12]" do
-      let(:now) { Time.current.utc }
-      # [ARCH.122] Поле ланцюга агрегату — корінь голів усіх ланцюгів, голови — поруч у клітинці.
-      let(:heads) { [ [ nil, "system_head" ], [ 3, "org3_head" ], [ 9, "org9_head" ] ] }
-      let(:chains_root) { described_class.chain_heads_root(heads) }
-      let(:leaf0) do
-        Digest::SHA256.hexdigest(
-          described_class.aggregate_payload(
-            total_growth_points: BigDecimal("1000.5"), total_scc_supply: BigDecimal("7.25"),
-            total_sfc: BigDecimal("0"),
-            active_tree_count: 0, chain_hash: chains_root, anchored_at: now
-          )
-        )
-      end
-      let(:cluster_root) { MerkleTree.root([ "bafkrei-leaf-1", "bafkrei-leaf-2" ]) }
-      let(:tier2) do
-        [ { "kind" => "aggregate", "root" => leaf0, "chain_heads" => heads },
-          { "cluster_id" => 7, "root" => cluster_root } ]
-      end
-
-      def build_merkle_record(state_root:, subtree_roots: tier2)
-        described_class.new(
-          state_root: state_root, total_growth_points: BigDecimal("1000.5"),
-          total_scc_supply: BigDecimal("7.25"),
-          chain_hash: chains_root, anchored_at: now,
-          root_version: 1, subtree_roots: subtree_roots, window_to: now - 5.minutes
-        )
-      end
-
-      # 🔴 [ARCH.122] Корінь голів перевіряється з самого якоря: підмінена голова будь-якої
-      # організації (чи відсутній перелік) — false, навіть коли leaf0 і корінь самоузгоджені.
-      it "returns false when a stored chain head is tampered" do
-        freeze_time do
-          forged = [ tier2.first.merge("chain_heads" => [ [ nil, "system_head" ], [ 3, "FORGED" ], [ 9, "org9_head" ] ]), tier2.last ]
-          record = build_merkle_record(state_root: MerkleTree.root([ leaf0, cluster_root ]), subtree_roots: forged)
-          expect(record.verify_state_root).to be false
-        end
-      end
-
-      it "returns false when the aggregate entry carries no chain heads" do
-        freeze_time do
-          bare = [ tier2.first.except("chain_heads"), tier2.last ]
-          record = build_merkle_record(state_root: MerkleTree.root([ leaf0, cluster_root ]), subtree_roots: bare)
-          expect(record.verify_state_root).to be false
-        end
-      end
-
-      it "verifies leaf0 against the aggregate formula AND the root against stored subtree_roots" do
-        freeze_time do
-          record = build_merkle_record(state_root: MerkleTree.root([ leaf0, cluster_root ]))
-          expect(record.verify_state_root).to be true
-        end
-      end
-
-      it "returns false when a stored subtree root is tampered" do
-        freeze_time do
-          tampered = [ tier2.first, { "cluster_id" => 7, "root" => "f" * 64 } ]
-          record = build_merkle_record(
-            state_root: MerkleTree.root([ leaf0, cluster_root ]), subtree_roots: tampered
-          )
-          expect(record.verify_state_root).to be false
-        end
-      end
-
-      it "returns false when leaf0 does not match the aggregate components (supply tamper)" do
-        freeze_time do
-          record = build_merkle_record(state_root: MerkleTree.root([ leaf0, cluster_root ]))
-          record.total_growth_points = BigDecimal("9999.9")
-          expect(record.verify_state_root).to be false
-        end
-      end
-
-      # [ARCH.97] Дзеркало вище на ДРУГІЙ величині — доказ, що SCC-supply реально
-      # входить у leaf0, а не доданий декоративно. Без цього прикладу поле можна було б
-      # забути прокинути в payload, і жоден інший пін не почервонів би.
-      it "returns false when the SCC supply is tampered (second quantity is load-bearing)" do
-        freeze_time do
-          record = build_merkle_record(state_root: MerkleTree.root([ leaf0, cluster_root ]))
-          record.total_scc_supply = BigDecimal("9999.9")
-          expect(record.verify_state_root).to be false
-        end
-      end
-
-      # [ARCH.97] Дві величини мусять лишатись РІЗНИМИ доданками: якщо колись їх
-      # зведуть назад в одну, payload перестане розрізняти «бали» й «монети», а
-      # верифікація цього не побачить (обидві сторони рахують однаково).
-      it "keeps growth points and minted supply as distinct payload fields" do
-        freeze_time do
-          payload = described_class.aggregate_payload(
-            total_growth_points: BigDecimal("1000.5"), total_scc_supply: BigDecimal("7.25"),
-            total_sfc: BigDecimal("0"), active_tree_count: 0,
-            chain_hash: "h", anchored_at: now
-          )
-
-          expect(payload).to include("1000.5")
-          expect(payload).to include("7.25")
-          expect(payload.split("|").size).to eq(6)
-        end
-      end
-
-      it "returns false on blank subtree_roots" do
-        record = build_merkle_record(state_root: "a" * 64, subtree_roots: nil)
+    # 🔴 [ARCH.122] Корінь голів перевіряється з самого якоря: підмінена голова будь-якої
+    # організації (чи відсутній перелік) — false, навіть коли leaf0 і корінь самоузгоджені.
+    it "returns false when a stored chain head is tampered" do
+      freeze_time do
+        forged = [ tier2.first.merge("chain_heads" => [ [ nil, "system_head" ], [ 3, "FORGED" ], [ 9, "org9_head" ] ]), tier2.last ]
+        record = build_merkle_record(state_root: MerkleTree.root([ leaf0, cluster_root ]), subtree_roots: forged)
         expect(record.verify_state_root).to be false
       end
+    end
 
-      it "validates subtree_roots + window_to presence for merkle, not for legacy" do
-        merkle = described_class.new(root_version: 1)
-        legacy = described_class.new(root_version: 0)
-        merkle.validate
-        legacy.validate
-        expect(merkle.errors[:subtree_roots]).to be_present
-        expect(merkle.errors[:window_to]).to be_present
-        expect(legacy.errors[:subtree_roots]).to be_blank
-        expect(legacy.errors[:window_to]).to be_blank
+    it "returns false when the aggregate entry carries no chain heads" do
+      freeze_time do
+        bare = [ tier2.first.except("chain_heads"), tier2.last ]
+        record = build_merkle_record(state_root: MerkleTree.root([ leaf0, cluster_root ]), subtree_roots: bare)
+        expect(record.verify_state_root).to be false
       end
+    end
+
+    it "returns false when a stored subtree root is tampered" do
+      freeze_time do
+        tampered = [ tier2.first, { "cluster_id" => 7, "root" => "f" * 64 } ]
+        record = build_merkle_record(state_root: MerkleTree.root([ leaf0, cluster_root ]), subtree_roots: tampered)
+        expect(record.verify_state_root).to be false
+      end
+    end
+
+    it "returns false when leaf0 does not match the stored components (tree-count tamper)" do
+      freeze_time do
+        record = build_merkle_record(state_root: MerkleTree.root([ leaf0, cluster_root ]))
+        record.active_tree_count = 5
+        expect(record.verify_state_root).to be false
+      end
+    end
+
+    # [DOC-T.131] Якір свідчить про дерева, не про емісію: грошових сум у рядку немає.
+    it "builds the aggregate from exactly three fields — trees, chain root, time — and no money" do
+      freeze_time do
+        payload = described_class.aggregate_payload(active_tree_count: 4, chain_hash: "h", anchored_at: now)
+        expect(payload).to eq("4|h|#{now.iso8601}")
+        expect(described_class.column_names).not_to include("total_growth_points", "total_scc_supply", "total_sfc")
+      end
+    end
+
+    it "returns false on blank subtree_roots" do
+      expect(build_merkle_record(state_root: "a" * 64, subtree_roots: nil).verify_state_root).to be false
+    end
+
+    it "requires subtree_roots + window_to and accepts only root_version 1" do
+      merkle = described_class.new(root_version: 1)
+      merkle.validate
+      expect(merkle.errors[:subtree_roots]).to be_present
+      expect(merkle.errors[:window_to]).to be_present
+      expect(merkle.errors[:root_version]).to be_blank
+
+      legacy = described_class.new(root_version: 0)
+      legacy.validate
+      expect(legacy.errors[:root_version]).to be_present
     end
   end
 
@@ -345,7 +231,8 @@ RSpec.describe EthereumAnchor, type: :model do
     before do
       described_class.create!(
         state_root: "a" * 64,
-        total_growth_points: 100.0,
+        subtree_roots: [ { "root" => "0" * 64 } ],
+        window_to: Time.current,
         chain_hash: "hash1",
         anchored_at: 2.days.ago,
         status: :confirmed,
@@ -353,7 +240,8 @@ RSpec.describe EthereumAnchor, type: :model do
       )
       described_class.create!(
         state_root: "b" * 64,
-        total_growth_points: 200.0,
+        subtree_roots: [ { "root" => "0" * 64 } ],
+        window_to: Time.current,
         chain_hash: "hash2",
         anchored_at: 1.day.ago,
         status: :failed,
@@ -373,14 +261,16 @@ RSpec.describe EthereumAnchor, type: :model do
     it ".in_flight returns only pending/sent anchors from the last week" do
       pending_anchor = described_class.create!(
         state_root: "c" * 64,
-        total_growth_points: 300.0,
+        subtree_roots: [ { "root" => "0" * 64 } ],
+        window_to: Time.current,
         chain_hash: "hash3",
         anchored_at: 1.hour.ago,
         status: :pending
       )
       sent_anchor = described_class.create!(
         state_root: "d" * 64,
-        total_growth_points: 400.0,
+        subtree_roots: [ { "root" => "0" * 64 } ],
+        window_to: Time.current,
         chain_hash: "hash4",
         anchored_at: 2.hours.ago,
         status: :sent,

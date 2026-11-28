@@ -4,13 +4,11 @@
 FactoryBot.define do
   factory :ethereum_anchor do
     state_root { SecureRandom.hex(32) }
-    # [ARCH.97] Дві РІЗНІ величини, і діапазони свідомо не перетинаються: бали
-    # офчейн-леджера ⊥ змінтований supply. Однакові числа зробили б будь-який пін
-    # сліпим до джерела (04_06 §B.2 BP #14, одинадцята вісь).
-    total_growth_points { rand(100_000.0..1_000_000.0).round(2) }
-    total_scc_supply { rand(1.0..99.0).round(2) }
     chain_hash { SecureRandom.hex(16) }
     anchored_at { Time.current }
+    # Merkle-якір (`root_version` 1 — єдина версія): tier2 мусить мати клітинку агрегату.
+    window_to { anchored_at - Mrv::WINDOW_GRACE }
+    subtree_roots { [ { "kind" => "aggregate", "root" => SecureRandom.hex(32), "chain_heads" => [] } ] }
     status { :pending }
 
     trait :sent do

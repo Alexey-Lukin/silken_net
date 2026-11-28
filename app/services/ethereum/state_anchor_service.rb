@@ -64,44 +64,24 @@ module Ethereum
     # НЕ залежать від значення — обидві межі персистуються. One-Home значення = Mrv.
     WINDOW_GRACE = Mrv::WINDOW_GRACE
 
-    # Генерує State Root — SHA256 дайджест, що об'єднує:
-    # 1. Сумарний scc_balance усіх гаманців (SCC supply)
-    # 2. Сумарний SFC balance усіх гаманців (SFC supply) — [E.53]
-    # 3. Кількість активних дерев у екосистемі — [E.54]
-    # 4. chain_hash останнього AuditLog
-    # 5. Поточний timestamp (UTC)
+    # Генерує State Root. leaf0 = SHA256 агрегат-рядка з трьох полів:
+    # 1. Кількість активних дерев — [E.54] метрика покриття: різка зміна без відповідних
+    #    audit events вказує на маніпуляцію або системну помилку
+    # 2. Корінь голів усіх ланцюгів AuditLog — [ARCH.122]
+    # 3. Поточний timestamp (UTC)
+    # [DOC-T.131] Грошових сум у leaf0 немає: якір свідчить про дерева, не про емісію.
     #
     # [BLOCKER-6] Повертає Hash з усіма компонентами для збереження в EthereumAnchor.
     #
-    # [E.53] SFC supply включено до state root для повноти верифікації токеноміки.
-    # SFC (SilkenForestCoin) є governance-токеном, його supply впливає на quorum та
-    # voting power в DAO. Виключення з state root дозволяло б непомітну маніпуляцію.
-    #
-    # [E.54] Active tree count включено як метрика покриття екосистеми.
-    # Різка зміна кількості активних дерев без відповідних audit events
-    # може вказувати на маніпуляцію або системну помилку.
-    #
-    # [SNAPSHOT ISOLATION]: Обчислення state_root відбувається всередині транзакції
-    # з рівнем ізоляції REPEATABLE READ. Це гарантує, що Wallet.sum(:scc_balance)
-    # та AuditLog.pick(:chain_hash) бачать один і той самий "заморожений" знімок БД,
-    # навіть якщо паралельний воркер (MintCarbonCoinWorker, AuditLogWorker) записує
-    # дані між цими двома SQL-запитами.
+    # [SNAPSHOT ISOLATION]: усе читається в транзакції REPEATABLE READ — лічильник дерев,
+    # голови ланцюгів і телеметрія-листя бачать один «заморожений» знімок БД, навіть якщо
+    # паралельний воркер (AuditLogWorker, інтейк) пише між запитами.
     # [ARCH.12 Фаза 1а] state_root = Merkle-корінь: tier2-листя = [leaf0-агрегат] + cluster-субкорені.
-    # leaf0 = SHA256 тієї САМОЇ агрегат-формули (EthereumAnchor.aggregate_payload — One-Home з
-    # verify), тож supply-finality і незалежна верифікація з 6 збережених колонок живуть далі;
-    # per-record телеметрія-листя (Mrv::TelemetryLeaf) дають inclusion-proof для ISO-звіту.
+    # leaf0 = SHA256 агрегат-формули (EthereumAnchor.aggregate_payload — One-Home з verify), тож
+    # незалежна верифікація зі збережених колонок живе далі; per-record телеметрія-листя
+    # (Mrv::TelemetryLeaf) дають inclusion-proof для lineage-бандла.
     def generate_state_root
       ActiveRecord::Base.transaction(isolation: :repeatable_read) do
-        # [ARCH.97] ДВІ РІЗНІ ВЕЛИЧИНИ, і плутати їх не можна — доти якір ніс лише першу
-        # під іменем другої. `balance` читається НАПРЯМУ, не через alias `scc_balance`:
-        # доказовий шлях не має залежати від імені, що обіцяє монети (ARCH.88).
-        total_growth_points = Wallet.sum(:balance).to_d
-        total_scc_supply    = BlockchainTransaction.net_minted_supply(:carbon_coin).to_d
-        # ⚠️ SFC — СИРА сума confirmed-мінтів (без віднімання burn'ів), і це коректно рівно
-        # доти, доки SFC не палиться: `BlockchainBurningService` жорстко ставить
-        # `carbon_coin`. Зʼявиться SFC-burn — цей рядок дістане ту саму ваду й мусить
-        # перейти на `net_minted_supply(:forest_coin)`.
-        total_sfc = BlockchainTransaction.where(token_type: :forest_coin, status: :confirmed).sum(:amount).to_d
         active_tree_count = Tree.active.count
         # [ARCH.122, ⚖️ founder 2026-10-24] Корінь голів УСІХ ланцюгів, не голова глобально
         # останнього рядка (та запечатувала ланцюг лише організації, що писала останньою).
@@ -111,9 +91,7 @@ module Ethereum
 
         leaf0 = Digest::SHA256.hexdigest(
           EthereumAnchor.aggregate_payload(
-            total_growth_points: total_growth_points, total_scc_supply: total_scc_supply,
-            total_sfc: total_sfc, active_tree_count: active_tree_count,
-            chain_hash: latest_chain_hash, anchored_at: timestamp
+            active_tree_count: active_tree_count, chain_hash: latest_chain_hash, anchored_at: timestamp
           )
         )
 
@@ -129,9 +107,6 @@ module Ethereum
 
         {
           state_root: state_root,
-          total_growth_points: total_growth_points,
-          total_scc_supply: total_scc_supply,
-          total_sfc: total_sfc,
           active_tree_count: active_tree_count,
           chain_hash: latest_chain_hash,
           anchored_at: timestamp,
@@ -184,9 +159,6 @@ module Ethereum
         # а DB unique index на state_root забезпечує додатковий захист.
         anchor = EthereumAnchor.create!(
           state_root: state_root,
-          total_growth_points: root_data[:total_growth_points],
-          total_scc_supply: root_data[:total_scc_supply],
-          total_sfc: root_data[:total_sfc],
           active_tree_count: root_data[:active_tree_count],
           chain_hash: root_data[:chain_hash],
           anchored_at: root_data[:anchored_at],

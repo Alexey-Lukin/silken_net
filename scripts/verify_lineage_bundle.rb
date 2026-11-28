@@ -297,11 +297,11 @@ Array(bundle["audit_chain_seals"]).each do |seal|
   when "sealed"
     payload = seal["aggregate_payload"].to_s
     fields = payload.split("|", -1)
-    if fields.size != 6 || fields[3] !~ /\A(?:\h{64}|GENESIS)\z/
-      failures << "#{label}: рядок агрегату не тієї форми (6 полів, поле ланцюга — 64 hex)"
+    if fields.size != 3 || fields[1] !~ /\A(?:\h{64}|GENESIS)\z/
+      failures << "#{label}: рядок агрегату не тієї форми (3 поля, поле ланцюга — друге, 64 hex)"
     elsif seal["organization_id"] != bundle.dig("organization", "id")
       failures << "#{label}: печатка іншої організації (#{seal['organization_id'].inspect})"
-    elsif !MerkleTree.verify("#{seal['organization_id']}|#{seal['chain_head']}", Array(seal["chain_path"]), fields[3])
+    elsif !MerkleTree.verify("#{seal['organization_id']}|#{seal['chain_head']}", Array(seal["chain_path"]), fields[1])
       failures << "#{label}: голова ланцюга не веде до кореня голів у рядку агрегату"
     elsif !MerkleTree.verify(Digest::SHA256.hexdigest(payload), Array(seal["tier2_path"]), seal["state_root"])
       failures << "#{label}: рядок агрегату не веде до state_root якоря"

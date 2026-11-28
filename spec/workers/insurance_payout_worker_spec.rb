@@ -531,7 +531,7 @@ RSpec.describe InsurancePayoutWorker, type: :worker do
 
       # ⛔ [INS.1, SEC.36-свіп 2026-11-04] Зовнішній USDC — не наша емісія: рядок несе власну
       # валюту, тож навіть ПІДТВЕРДЖЕНИЙ він не рухає `net_minted_supply(:carbon_coin)` —
-      # базу слешингу і `total_scc_supply` L1-якоря (вісь ARCH.120, скіл `web3-pipeline` #34).
+      # базу слешингу (вісь ARCH.120, скіл `web3-pipeline` #34).
       it "records the external payout in its own currency — confirmed, it stays out of SCC supply" do
         described_class.new.perform(etherisc_insurance.id)
 

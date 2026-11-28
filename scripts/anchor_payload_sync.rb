@@ -19,20 +19,13 @@
 # first — a kwarg accepted and never interpolated is a field the caller believes
 # it anchored and did not (silent evidence loss, the worst direction).
 #
-# ── CHECK B — SCALE parity ──────────────────────────────────────────────────
-# Every decimal column of the payload must be `numeric(30,6)`, because the
-# SOURCES (`wallets.balance`, `blockchain_transactions.amount`) are `(24,6)`:
-# generate hashes the UNROUNDED value while verify recomputes from the STORED
-# column, so a narrower column makes an HONEST anchor fail its own verification.
-# This axis is here rather than in a spec because it is what actually leaked:
-# the scale fix landed on two of three fields, the third stayed `(30,4)` for
-# half a day, protected not by an invariant but by the COINCIDENCE that mint
-# writes whole `tokens_to_mint`. Coincidence broke on the insurance tract
-# (`payout_amount` is a bare `numeric`). Two axes, declared separately —
-# §Guard-craft #8: a gate owning one axis over a surface launders the others.
+# ⛔ CHECK B (шкала decimal-колонок, ARCH.97) знято [DOC-T.131]: грошових сум у payload'і більше
+# немає, numeric-колонок у DDL якоря — нуль, тож вісь лишилась без предмета й на порожній множині
+# могла б лише abort-ити. Відбудовувати — лише разом із поверненням decimal-поля в leaf0, а це вже
+# нова версія кореня (`05_04 §3`).
 #
 # ── CEILING (declared, per §Guard-craft #3) ─────────────────────────────────
-# • Sees only the PIPE form. The kwarg form (`create!(total_growth_points:, …)`,
+# • Sees only the PIPE form. The kwarg form (`create!(active_tree_count:, …)`,
 #   the return hash) was measured and deliberately EXCLUDED: it enumerates
 #   COLUMNS, not the hashed string — it legitimately carries `state_root` and
 #   legitimately orders fields differently. Including it produced a confident
@@ -46,10 +39,9 @@
 # • Prose describing the payload in words does not exist for this gate.
 # • Judges COMPOSITION and ORDER, never APPROPRIATENESS — a field that should
 #   not be anchored at all passes, as long as all mirrors agree on it.
-# • CHECK B judges the DECLARED scale in `db/structure.sql`, not the live DB.
-# • A mirror that stops matching the extraction ABORTS as a dead-mirror
-#   tripwire, never passes vacuously (§Guard-craft #10 — announcing failure and
-#   exiting 0 is worse than silence, because it asserts health).
+# • A mirror whose sequence count drifts from MIRRORS goes RED with both causes named
+#   (a dropped field ⊥ a mention added/removed or a changed form), never passes vacuously
+#   (§Guard-craft #10 — announcing failure and exiting 0 is worse than silence).
 #
 # Mutation-verified ×5 (2026-08-23), each class in isolation with a revert between: a field
 # dropped from the NatSpec (the literal E.53/E.54 defect) · two fields swapped in
@@ -57,6 +49,10 @@
 # an interpolation slot · a mirror's form erased entirely (must ABORT, not pass).
 # Base and post-revert runs both exit 0. There is no spec for this script; this
 # header is the only record that the proof was done.
+# ⊕ Re-verified ×4 after the 3-field narrowing and CHECK B removal [DOC-T.131]: a field
+# DROPPED from 05_01 and from 05_04 (the class a first ×2 run missed — silent GREEN in
+# 05_01 until the per-mirror count) → RED naming the file; fields swapped in 05_04 → RED;
+# a kwarg without a slot → RED; reverts byte-identical, post-revert exit 0.
 #
 # Pure Ruby, stdlib only, no Rails boot (UI.1 — every `docs_check` step must run
 # without the app). Run: `ruby scripts/anchor_payload_sync.rb`
@@ -65,15 +61,18 @@
 ROOT  = File.expand_path("..", __dir__)
 MODEL = File.join(ROOT, "app/models/ethereum_anchor.rb")
 
-# Mirrors: every file that spells the composition out. A file listed here MUST
-# yield at least one parsed sequence, or the gate aborts — that is the whole
-# point of naming them rather than globbing.
+# Mirrors: every file that spells the composition out, with the number of parsed
+# sequences it must yield. The count is load-bearing, not bookkeeping: with a
+# 3-field canon the extraction minimum (3 segments) EQUALS the canon size, so a
+# mirror that DROPS a field yields a 2-segment run that is never extracted — the
+# literal E.53/E.54 defect would pass silently without the count [DOC-T.131].
+# Price: a new spelling of the formula in a mirror needs its count bumped here.
 MIRRORS = {
-  "docs/05_04_Ethereum_L1_State_Anchor.md" => "канон-дім формули",
-  "docs/05_01_Multichain_Architecture.md"  => "дзеркало §4",
-  "docs/04_01_Data_Models_and_Entities.md" => "картка EthereumAnchor",
-  "docs/04_02_Business_Logic_and_Services.md" => "картка StateAnchorService",
-  "contracts/StateRootAnchor.sol"          => "NatSpec контракту"
+  "docs/05_04_Ethereum_L1_State_Anchor.md" => [ "канон-дім формули", 1 ],
+  "docs/05_01_Multichain_Architecture.md"  => [ "дзеркало §4", 2 ],
+  "docs/04_01_Data_Models_and_Entities.md" => [ "картка EthereumAnchor", 1 ],
+  "docs/04_02_Business_Logic_and_Services.md" => [ "картка StateAnchorService", 1 ],
+  "contracts/StateRootAnchor.sol"          => [ "NatSpec контракту", 1 ]
 }.freeze
 
 errors = []
@@ -130,16 +129,17 @@ def pipe_sequences(text, canon)
 end
 
 # ── CHECK A — every mirror agrees on composition AND order ───────────────────
-MIRRORS.each do |rel, label|
+MIRRORS.each do |rel, (label, expected)|
   path = File.join(ROOT, rel)
   abort("anchor_payload_sync: дзеркало #{rel} не існує (перейменовано?)") unless File.exist?(path)
 
   text = normalise(File.read(path))
   seqs = pipe_sequences(text, CANON)
 
-  if seqs.empty?
-    abort("anchor_payload_sync: у #{rel} (#{label}) не знайдено ЖОДНОЇ послідовності полів payload'а — " \
-          "форма дзеркала змінилась, гейт осліп (dead-mirror tripwire, не тихий пропуск)")
+  if seqs.size != expected
+    errors << "#{rel} (#{label}): послідовностей полів #{seqs.size}, очікувалось #{expected} — " \
+              "або з дзеркала ВИКИНУТО поле (коротша послідовність не витягується), або згадку " \
+              "додано/знято чи форма змінилась (dead-mirror tripwire). Звір дзеркало; лічба — у MIRRORS"
   end
 
   seqs.uniq.each do |seq|
@@ -165,29 +165,11 @@ MIRRORS.each do |rel, label|
   end
 end
 
-# ── CHECK B — decimal columns of the payload carry the SOURCE scale ──────────
-structure = File.read(File.join(ROOT, "db/structure.sql"))
-anchors_ddl = structure[/CREATE TABLE public\.ethereum_anchors \((.*?)^\);/m, 1] or
-  abort("anchor_payload_sync: DDL `ethereum_anchors` не розпарсено у structure.sql (форма змінилась?)")
-
-decimal_cols = anchors_ddl.scan(/^\s*(\w+)\s+numeric\((\d+),(\d+)\)/)
-abort("anchor_payload_sync: у DDL `ethereum_anchors` нема numeric-колонок (форма змінилась?)") if decimal_cols.empty?
-
-decimal_cols.each do |name, precision, scale|
-  next unless CANON.include?(name)
-  next if scale.to_i >= 6
-
-  errors << "колонка `ethereum_anchors.#{name}` = numeric(#{precision},#{scale}), а джерела доказових " \
-            "величин — numeric(24,6): generate хешує НЕокруглене, verify читає ОКРУГЛЕНЕ → " \
-            "`verify_state_root` віддає false для ЧЕСНОГО якоря (ARCH.97, `05_04 §3`)"
-end
-
 if errors.empty?
-  puts "✅ anchor_payload_sync: склад payload'а (#{CANON.size} полів) і шкали узгоджені " \
-       "у #{MIRRORS.size} дзеркалах + DDL"
+  puts "✅ anchor_payload_sync: склад payload'а (#{CANON.size} полів) узгоджений у #{MIRRORS.size} дзеркалах"
   exit 0
 end
 
-warn "❌ anchor_payload_sync: розходження складу/шкали payload'а L1-якоря"
+warn "❌ anchor_payload_sync: розходження складу payload'а L1-якоря"
 errors.each { |e| warn "   • #{e}" }
 exit 1

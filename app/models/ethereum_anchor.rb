@@ -3,13 +3,9 @@
 
 # [BLOCKER-2] Модель для зберігання L1 Ethereum state root anchoring записів.
 # Забезпечує аудит-трейл: { state_root, tx_hash, anchored_at, block_number }.
-# [BLOCKER-6] Зберігає компоненти state_root (total_growth_points, total_scc_supply,
-# total_sfc, active_tree_count, chain_hash, anchored_at) для незалежної верифікації
-# зовнішнім аудитором. [ARCH.97] Дві перші — РІЗНІ величини: бали офчейн-леджера
-# ⊥ чинний monetary supply (Σmints − Σburns, дзеркало on-chain `totalSupply()`);
-# доти перша стояла тут під іменем другої. ⚠️ Ім'я каже «supply», а НЕ «minted»:
-# величина не кумулятивна — slash її зменшує, тож «змінтоване» брехало б після
-# першого ж спалення.
+# [BLOCKER-6] Зберігає компоненти leaf0 (active_tree_count, chain_hash, anchored_at) для
+# незалежної верифікації зовнішнім аудитором. [DOC-T.131] Грошових сум у якорі немає: він
+# свідчить про дерева й ланцюги AuditLog, а не про емісію (`01_03 §4` ⊕ «П4 — розшивання»).
 class EthereumAnchor < ApplicationRecord
   # --- СТАТУСИ ---
   enum :status, {
@@ -23,8 +19,6 @@ class EthereumAnchor < ApplicationRecord
   # --- ВАЛІДАЦІЇ ---
   validates :state_root, presence: true, uniqueness: true,
             format: { with: /\A[a-f0-9]{64}\z/, message: "must be a 64-char hex SHA-256" }
-  validates :total_growth_points, presence: true, numericality: { greater_than_or_equal_to: 0 }
-  validates :total_scc_supply, presence: true, numericality: { greater_than_or_equal_to: 0 }
   validates :chain_hash, presence: true
   validates :anchored_at, presence: true
   validates :tx_hash, uniqueness: true, allow_nil: true,
@@ -41,13 +35,12 @@ class EthereumAnchor < ApplicationRecord
   # той самий слот (same-nonce, не N+1). Nil доти, доки anchor не дійшов до broadcast.
   validates :nonce, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validates :error_message, length: { maximum: 500 }, allow_nil: true
-  # [ARCH.12 Фаза 1а] Merkle-якір: version-умовні (legacy flat-рядки root_version=0 лишаються
-  # валідними на resume-update!). window_from nullable і для v1 — перший merkle-якір =
-  # from-genesis вікно (prev confirmed v1 ще не існує).
-  validates :root_version, inclusion: { in: [ 0, 1 ] }
+  # [ARCH.12 Фаза 1а] Лише Merkle-якір (`root_version` 1). window_from nullable — перший
+  # merkle-якір = from-genesis вікно (попереднього confirmed ще не існує).
+  validates :root_version, inclusion: { in: [ 1 ] }
   validates :leaf_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
-  validates :subtree_roots, presence: true, if: -> { root_version == 1 }
-  validates :window_to, presence: true, if: -> { root_version == 1 }
+  validates :subtree_roots, presence: true
+  validates :window_to, presence: true
 
   # --- СКОУПИ ---
   scope :recent, -> { order(created_at: :desc) }
@@ -67,21 +60,10 @@ class EthereumAnchor < ApplicationRecord
 
   # [ARCH.12] One-Home агрегат-формули: ЄДИНЕ місце рядка-payload'а — юзають і
   # generate_state_root (leaf0), і verify нижче. Розійтись їм більше нема як.
-  # [ARCH.97] Порядок полів = порядок історії формули (E.53/E.54 додавали в хвіст),
-  # тож нове поле теж іде В ХВІСТ — інакше payload перестав би читатись як
-  # накопичувальний журнал розширень. `total_growth_points` — офчейн-леджер балів
-  # (єдине його криптографічне засвідчення: `Wallet` не має `Auditable`, а `credit!`
-  # це голий `increment!` без сліду); `total_scc_supply` — чинний monetary supply.
-  # ⚠️ `total_sfc` СВІДОМО лишається сирою Σ confirmed-мінтів, тобто кумулятивною, а
-  # не supply: бекенд SFC не палить (`BlockchainBurningService` хардкодить
-  # `carbon_coin`). Але `SilkenForestCoin.sol` МАЄ `slash()`/`slashUpTo()`, тож
-  # перший же DAO-слеш зробить цю величину розбіжною з `totalSupply()` — тоді вона
-  # мусить перейти на `net_minted_supply(:forest_coin)`. Різні семантики двох
-  # сусідніх полів названі тут навмисно, щоб наступний читач не вивів симетрію.
-  def self.aggregate_payload(total_growth_points:, total_sfc:, active_tree_count:, chain_hash:, anchored_at:,
-                             total_scc_supply:)
-    "#{total_growth_points}|#{total_sfc}|#{active_tree_count}|#{chain_hash}|" \
-      "#{anchored_at.utc.iso8601}|#{total_scc_supply}"
+  # Склад полів легально міняти лише до першого підтвердженого якоря (`05_04 §3`); після
+  # нього зміна складу = нова версія кореня.
+  def self.aggregate_payload(active_tree_count:, chain_hash:, anchored_at:)
+    "#{active_tree_count}|#{chain_hash}|#{anchored_at.utc.iso8601}"
   end
 
   # [ARCH.122, ⚖️ founder 2026-10-24] Поле `chain_hash` агрегату — КОРІНЬ голів усіх ланцюгів
@@ -100,24 +82,18 @@ class EthereumAnchor < ApplicationRecord
     MerkleTree.root(heads.map { |org, hash| chain_head_leaf(org, hash) }) || AuditLog::GENESIS_HASH
   end
 
-  # Перевіряє, чи можна незалежно відтворити state_root з збережених компонентів.
-  # Дозволяє зовнішньому аудитору верифікувати хеш без доступу до PostgreSQL.
-  # [E.53/E.54] Формула оновлена: включає total_sfc та active_tree_count.
-  # [ARCH.12] Версіонування: 0 = legacy flat SHA-256 над тим самим `aggregate_payload` (ПОПРАВКА [ARCH.97], 05_04);
-  # 1 = Merkle — leaf0 звіряється з агрегат-формулою, корінь перераховується зі збережених
-  # subtree_roots (самодостатньо O(#кластерів), переживає ретеншн-дроп телеметрія-партицій).
+  # Перевіряє, чи можна незалежно відтворити state_root зі збережених компонентів — без
+  # доступу до PostgreSQL. [ARCH.12] leaf0 звіряється з агрегат-формулою, корінь
+  # перераховується зі збережених subtree_roots (O(#кластерів), переживає ретеншн-дроп
+  # телеметрія-партицій).
   def verify_state_root
-    root_version.to_i >= 1 ? verify_merkle_root : verify_flat_root
+    verify_merkle_root
   end
 
   # Рядок агрегату зі ЗБЕРЕЖЕНИХ колонок — його хеш і є leaf0. Публічний, бо lineage-бандл везе
   # саме його: верифікатор тоді не відтворює форматування чисел, а лише хешує рядок.
   def components_payload
-    self.class.aggregate_payload(
-      total_growth_points: total_growth_points, total_scc_supply: total_scc_supply,
-      total_sfc: total_sfc, active_tree_count: active_tree_count,
-      chain_hash: chain_hash, anchored_at: anchored_at
-    )
+    self.class.aggregate_payload(active_tree_count: active_tree_count, chain_hash: chain_hash, anchored_at: anchored_at)
   end
 
   # Etherscan URL для L1 транзакції. 🔴 [INF.27] Дзеркало `BlockchainTransaction#explorer_url`
@@ -180,10 +156,6 @@ class EthereumAnchor < ApplicationRecord
   end
 
   private
-
-  def verify_flat_root
-    Digest::SHA256.hexdigest(components_payload) == state_root
-  end
 
   def verify_merkle_root
     return false if subtree_roots.blank?
