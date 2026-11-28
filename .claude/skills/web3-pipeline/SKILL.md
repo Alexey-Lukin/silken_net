@@ -5,6 +5,8 @@ description: "Use when working on the silken_net Web3 / on-chain surface — the
 
 # Web3 Pipeline
 
+> ⚖️ **2026-11-28 — грошовий шлях ріжеться блоками, атестація лишається** (`01_03 §4` ⊕ «П4 — перегляд»; ноги — `00_07` DOC-T.131). До зрізу свого блоку код живий і гочі нижче чинні; нової роботи в грошовий шлях не кладемо (П4).
+
 ## SSOT Documents — Read These First
 
 | Document | What it covers |
