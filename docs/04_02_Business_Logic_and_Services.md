@@ -404,8 +404,8 @@ peaq_node_url: "https://peaq-node.example.com"
 |---|---|
 | **Файл** | `app/services/mrv/telemetry_leaf.rb` |
 | **Вхід** | `log` (TelemetryLog AR instance) |
-| **Що робить** | Код-дім canonical leaf-формули Merkle-дерев (leaf-контент канонізовано у [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline)): будує **пінений** payload `{telemetry_log_id, device_uid = tree.did (attr_readonly — лист не «переїжджає»), z_value = BigDecimal#to_s("F") (plain fixed-point, НЕ scientific; NULL → JSON null — рядок ніколи не виключається з дерева), bio_status = сирий enum-integer (rename-proof), created_at = utc.iso8601(6)}` → `Filecoin::CidGenerator.cidv1`. Версія — на РЯДКУ (`telemetry_logs.leaf_version`; [FW.66 (Б) · S8]): v1 — payload вище, v2 (CCM) — `{leaf_version: 2, telemetry_log_id, device_uid, raw_record (нижній hex кадру ефіру), qatt_envelope_sha256 (нижній hex | null — батч не атестовано), ema_delta_t_s (ціле | null — паніка), growth_points (ціле), created_at}` (вміст понад кадр — ⚖️ S8b, 2026-10-11; формулу балів v2 заморожено в `LeafPayloadShape::V2_POINTS`, тож калібрування E.63 = лист v3); невідома версія — `ArgumentError` (неможливий стан під CHECK бази). Тож свіп-воркер, тижневий L1, lineage й архів успадковують диспетчер, нічого не знаючи про версії. Споживачі: тижневий Eth-L1 `state_root` (ARCH.12 Фаза 1а), mint-lineage вікна (MRV.1), Polygon `archive_root` (E.60 Фаза 1б — `Mrv::TelemetryArchiveBatchService`). Golden-vector spec пінить CID. |
-| **Зовнішні виклики** | — (pure; лише `Filecoin::CidGenerator`) |
+| **Що робить** | Код-дім canonical leaf-формули Merkle-дерев (leaf-контент канонізовано у [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline)): будує **пінений** payload `{telemetry_log_id, device_uid = tree.did (attr_readonly — лист не «переїжджає»), z_value = BigDecimal#to_s("F") (plain fixed-point, НЕ scientific; NULL → JSON null — рядок ніколи не виключається з дерева), bio_status = сирий enum-integer (rename-proof), created_at = utc.iso8601(6)}` → `CidGenerator.cidv1`. Версія — на РЯДКУ (`telemetry_logs.leaf_version`; [FW.66 (Б) · S8]): v1 — payload вище, v2 (CCM) — `{leaf_version: 2, telemetry_log_id, device_uid, raw_record (нижній hex кадру ефіру), qatt_envelope_sha256 (нижній hex | null — батч не атестовано), ema_delta_t_s (ціле | null — паніка), growth_points (ціле), created_at}` (вміст понад кадр — ⚖️ S8b, 2026-10-11; формулу балів v2 заморожено в `LeafPayloadShape::V2_POINTS`, тож калібрування E.63 = лист v3); невідома версія — `ArgumentError` (неможливий стан під CHECK бази). Тож свіп-воркер, тижневий L1, lineage й архів успадковують диспетчер, нічого не знаючи про версії. Споживачі: тижневий Eth-L1 `state_root` (ARCH.12 Фаза 1а), mint-lineage вікна (MRV.1), Polygon `archive_root` (E.60 Фаза 1б — `Mrv::TelemetryArchiveBatchService`). Golden-vector spec пінить CID. |
+| **Зовнішні виклики** | — (pure; лише `CidGenerator` — `lib/cid_generator.rb`, чистий Ruby, який вантажать і офлайн-верифікатори) |
 | **Вихід** | `payload_for(log)` → Hash · `cid_for(log)` → CIDv1 String (`bafkrei…`) |
 
 ### `Mrv::LineageWindow` [MRV.1]
@@ -802,15 +802,6 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | **Що робить** | Верифікує цілісність: завантажує JSON з IPFS за `ipfs_cid`, порівнює `chain_hash` з локальним. |
 | **Зовнішні виклики** | `Web3::HttpClient.get` → `FILECOIN_GATEWAY_URL/{cid}` |
 | **Вихід** | `{ verified: Boolean, cid:, chain_hash: }` або `{ verified: false, local_hash:, remote_hash: }`. |
-
-### `Filecoin::CidGenerator`
-
-| | |
-|---|---|
-| **Файл** | `app/services/filecoin/cid_generator.rb` |
-| **Що робить** | Детермінований self-verifying **CIDv1** (multiformats: `raw 0x55` + `sha2-256` multihash) для довільного payload **без** звернення до IPFS-шлюзу — той самий вміст завжди дає той самий CID (`bafkrei…`), тож архів неможливо ex-post підмінити непомітно (верифікатор перераховує CID локально й порівнює з тим, що пінилося). Leaf-рівень E.60 ([`05_02`](05_02_Proof_of_Growth_Pipeline)). |
-| **Зовнішні виклики** | — (in-memory: SHA-256 + multiformats) |
-| **Вихід** | CIDv1-рядок (`"bafkrei…"`). |
 
 ### `TheGraph::QueryService`
 

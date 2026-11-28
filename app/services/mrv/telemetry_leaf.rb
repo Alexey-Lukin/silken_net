@@ -66,7 +66,7 @@ module Mrv
     end
 
     def cid_for(log)
-      Filecoin::CidGenerator.cidv1(payload_for(log))
+      CidGenerator.cidv1(payload_for(log))
     end
   end
 end

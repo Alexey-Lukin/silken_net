@@ -58,7 +58,7 @@ require "digest"
 require "bigdecimal"
 require "time"
 require_relative "../lib/merkle_tree"
-require_relative "../app/services/filecoin/cid_generator"
+require_relative "../lib/cid_generator"
 require_relative "../lib/leaf_payload_shape"
 require_relative "../lib/qatt_envelope_signature"
 
@@ -111,7 +111,7 @@ bundle.fetch("credits").each do |credit|
     payload = leaf.fetch("payload")
 
     # 1. Цілісність payload → CID
-    recomputed_cid = Filecoin::CidGenerator.cidv1(payload)
+    recomputed_cid = CidGenerator.cidv1(payload)
     unless recomputed_cid == leaf.fetch("leaf_cid")
       failures << "tx #{tx_id} / log #{log_id}: payload → CID mismatch (#{recomputed_cid} ≠ #{leaf['leaf_cid']})"
       next

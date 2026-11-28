@@ -234,7 +234,7 @@ RSpec.describe TelemetryArchiveBatchWorker do
       foreign_payload = { "telemetry_log_id" => 999_999, "device_uid" => "SNET-FFFFFFFF",
                           "z_value" => "1.0", "bio_status" => 0,
                           "created_at" => "2020-01-01T00:00:00.000000Z" }
-      foreign_cid = Filecoin::CidGenerator.cidv1(foreign_payload)
+      foreign_cid = CidGenerator.cidv1(foreign_payload)
       tampered["leaves"] << { "payload" => foreign_payload, "leaf_cid" => foreign_cid }
       tampered["archive_root"] = MerkleTree.root(tampered["leaves"].map { |l| l["leaf_cid"] })
       out, ok = run_verifier(tampered)
@@ -259,7 +259,7 @@ RSpec.describe TelemetryArchiveBatchWorker do
       artifact = captured_artifact!
       v2 = ->(a) { a["leaves"].each_index.select { |i| a["leaves"][i]["payload"]["leaf_version"] == 2 } }
       reseal = lambda do |a|
-        a["leaves"].each { |l| l["leaf_cid"] = Filecoin::CidGenerator.cidv1(l["payload"]) }
+        a["leaves"].each { |l| l["leaf_cid"] = CidGenerator.cidv1(l["payload"]) }
         a["archive_root"] = MerkleTree.root(a["leaves"].map { |l| l["leaf_cid"] })
         a
       end
@@ -312,7 +312,7 @@ RSpec.describe TelemetryArchiveBatchWorker do
 
       leaf = artifact["leaves"].find { |l| l["payload"]["leaf_version"] == 2 && l["payload"]["growth_points"] == 10 }
       leaf["payload"]["growth_points"] = 11
-      leaf["leaf_cid"] = Filecoin::CidGenerator.cidv1(leaf["payload"])
+      leaf["leaf_cid"] = CidGenerator.cidv1(leaf["payload"])
       artifact["archive_root"] = MerkleTree.root(artifact["leaves"].map { |l| l["leaf_cid"] })
       expect(run_verifier(artifact)).to match([ a_string_including("growth_points 11 ∉ {0, 10}"), false ])
     end

@@ -50,7 +50,7 @@ module Filecoin
     # будь-який hash (символьні чи рядкові ключі) — зрізає лише CONTENT_DIGEST_KEYS.
     def self.content_cid(source)
       digest = source.transform_keys(&:to_s).slice(*CONTENT_DIGEST_KEYS)
-      Filecoin::CidGenerator.cidv1(digest)
+      CidGenerator.cidv1(digest)
     end
 
     def initialize(audit_log)

@@ -45,7 +45,7 @@
 require "json"
 require "digest"
 require_relative "../lib/merkle_tree"
-require_relative "../app/services/filecoin/cid_generator"
+require_relative "../lib/cid_generator"
 require_relative "../lib/leaf_payload_shape"
 
 abort "Usage: ruby scripts/verify_archive_bundle.rb <artifact.json>" if ARGV.empty?
@@ -81,7 +81,7 @@ id_seen = {}
 leaf_cids = leaves.each_with_index.map do |leaf, i|
   payload = leaf.fetch("payload")
   log_id = payload["telemetry_log_id"]
-  recomputed = Filecoin::CidGenerator.cidv1(payload)
+  recomputed = CidGenerator.cidv1(payload)
   unless recomputed == leaf.fetch("leaf_cid")
     failures << "leaf ##{i} (log #{log_id}): payload → CID mismatch (#{recomputed} ≠ #{leaf['leaf_cid']})"
   end

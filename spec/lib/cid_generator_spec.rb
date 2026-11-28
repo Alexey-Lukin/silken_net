@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # frozen_string_literal: true
 
-require "rails_helper"
+require "spec_helper"
+require_relative "../../lib/cid_generator"
 
-RSpec.describe Filecoin::CidGenerator do
+RSpec.describe CidGenerator do
   describe ".cidv1" do
     # Golden-вектори: збігаються з `ipfs add --raw-leaves --cid-version 1`
     # (raw codec 0x55 + sha2-256). Це зовнішня правда, не self-check.

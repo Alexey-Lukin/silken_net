@@ -101,7 +101,7 @@ RSpec.describe Mrv::LineageReportService do
 
     leaf = result["credits"][0]["leaves"][0]
     leaf["payload"]["raw_record"] = "ffffffff" + leaf["payload"]["raw_record"][8..]
-    leaf["leaf_cid"] = Filecoin::CidGenerator.cidv1(leaf["payload"])
+    leaf["leaf_cid"] = CidGenerator.cidv1(leaf["payload"])
     File.write(path, JSON.generate(result))
     out, status = Open3.capture2e(RbConfig.ruby, verifier, path.to_s)
     expect(status.success?).to be(false)
@@ -205,13 +205,13 @@ RSpec.describe Mrv::LineageReportService do
     other = shared.call(JSON.parse(JSON.generate(clean)))
     leaf = other["credits"][1]["leaves"][0]
     leaf["payload"]["raw_record"] = leaf["payload"]["raw_record"][0, 8] + "00" * 26
-    leaf["leaf_cid"] = Filecoin::CidGenerator.cidv1(leaf["payload"])
+    leaf["leaf_cid"] = CidGenerator.cidv1(leaf["payload"])
     expect(run_lineage_verifier(other)).to match([ false, a_string_including("той самий запис стоїть під іншим листом") ])
 
     reframed = shared.call(JSON.parse(JSON.generate(clean)))
     leaf = reframed["credits"][1]["leaves"][0]
     leaf["payload"]["telemetry_log_id"] = leaf["telemetry_log_id"] = 424_242
-    leaf["leaf_cid"] = Filecoin::CidGenerator.cidv1(leaf["payload"])
+    leaf["leaf_cid"] = CidGenerator.cidv1(leaf["payload"])
     expect(run_lineage_verifier(reframed)).to match([ false, a_string_including("сирий кадр уже стоїть під іншим листом") ])
 
     doubled = JSON.parse(JSON.generate(clean)).tap { |b| b["credits"][0]["leaves"] *= 2 }
@@ -253,7 +253,7 @@ RSpec.describe Mrv::LineageReportService do
     def releafed(data)
       leaf = data["credits"][0]["leaves"][0]
       yield leaf["payload"]
-      leaf["leaf_cid"] = Filecoin::CidGenerator.cidv1(leaf["payload"])
+      leaf["leaf_cid"] = CidGenerator.cidv1(leaf["payload"])
       data["credits"][0]["telemetry_merkle_root"] = MerkleTree.root([ leaf["leaf_cid"] ])
       data
     end

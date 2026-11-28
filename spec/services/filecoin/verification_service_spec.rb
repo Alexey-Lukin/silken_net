@@ -49,7 +49,7 @@ RSpec.describe Filecoin::VerificationService do
 
       it "flags a self-inconsistent archive (embedded CID ≠ its own content)" do
         attrs = Filecoin::ArchiveService.content_attrs(audit_log)
-        forged = JSON.parse(attrs.merge(content_cid: Filecoin::CidGenerator.cidv1("not-the-real-content")).to_json)
+        forged = JSON.parse(attrs.merge(content_cid: CidGenerator.cidv1("not-the-real-content")).to_json)
         allow(Web3::HttpClient).to receive(:get).and_return(Web3::HttpClient::Response.new(forged.to_json))
 
         result = described_class.new(audit_log).verify!
