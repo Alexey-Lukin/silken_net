@@ -284,8 +284,8 @@ SELF=${BASH_SOURCE[0]:-$0}
 # ⊕ 25860 → 26102 (+242) — стояча вказівка founder-а 2026-11-18 («якщо у нашого проекту нема майбутнього, то напишеш») стала
 #   рядком завжди-завантаженої преамбули: її мить — будь-яка сесія, де приходить лаб-звіт чи польові дані, тож носій у файлі,
 #   який відкривають за подією, її не доніс би. Тіло (три умови, зобовʼязання машини) — `user_solo_founder`. Облік податку (1).
-# ⊕ 26102 → 26307 (+205) — рядок присуду (`feedback_verdict_lifecycle`) доповнено правилами #44 (маятник подання) і #45
-#   (недозріле окремо = облік, не півприсуд), 2026-11-29, сесія подання «радіо з дерева»; записано тоді без обліку, облік
+# ⊕ 26102 → 26307 (+205) — рядок присуду (`feedback_verdict_lifecycle`) доповнено правилами 49 (маятник подання) і 50
+#   (недозріле окремо = облік, не півприсуд) — записаними спершу як #44/#45 і перенумерованими через колізію з наявними 44/45, 2026-11-29, сесія подання «радіо з дерева»; записано тоді без обліку, облік
 #   податку (1) — тут, тим самим днем, разом із правкою нижче.
 # ⊕ 26307 → 26405 (+98) — маршрут до нового дому `project_product_funnel_2026_11` (воронка продуктів 1232 → 29 → 11, BIZ.27),
 #   вписаний під хаб ПЕРЕКОРІНЕННЯ замість окремого рядка; гачок англійською. Облік податку (1).
@@ -1241,6 +1241,31 @@ RUBY
 # anthology genre the form exists to prevent; precision 24/24, base zero after the fix.
 # Marker forms counted: `**(N)**` · `**(N) ⊕` · `**(N⊕)` · `**(N) <text>**` — the exact-form
 # regex the first count used invented two findings, so the variants are pinned (33f).
+#
+# The pair's OTHER direction, carried by nothing until 2026-11-29 (33g-33p). A number is the
+# address both halves share, and a session appending at the end of some other task takes the
+# next number from the half it happens to have open. Three forms, all measured that day:
+#   TWINROWLESS  — a body opens a paragraph in the twin, its hub has no row N: written, never
+#               indexed, so the rule fires for nobody (one twin held six such bodies);
+#   TWINCLASH — two bodies on one number in one section, neither a ⊕-continuation (the same
+#               twin: two pairs), OR two hub rows on one number — that one hides from TWINLESS
+#               itself, because the later row is credited with the earlier row's body (a second
+#               hub, since 2026-10-22, the later row bodiless);
+#   TWINFORM  — a numbered lesson written in the hub as a `**#N` paragraph, outside the row
+#               form (the third hub that morning: `**#44`/`**#45` on numbers rows already held).
+# In THIS direction only a marker that opens its paragraph counts as a body — bare, as a list item
+# `- **(N)` or as a numbered-list item `M. **(N)` (ten twins write bodies that way, 33p), optionally
+# indented or led by `🔴 `; a mid-line `**(N)**` is a citation (33n). TWINLESS keeps accepting ANY
+# marker on purpose: inline sub-bodies are bodies there (log_dedup_id_search (5)-(8) live inside
+# body (4)). A body clash is scoped to a section, so a narrative section's own (1)/(2) list is no
+# series (33k). The joint continuation `**(N)/(M) ⊕` is pinned (33j): the prototype's regex called it
+# a clash; and the `#` of `**#N` is pinned (33o), without it every dated `**2026-…` paragraph
+# would read as a numbered lesson. Zero findings on the corpus once the three hubs were repaired
+# (feedback_verdict_lifecycle, feedback_adversarial_review, feedback_verdict_vs_its_grounds — 2026-11-29).
+# CEILING (#75): the numbering
+# spellings judged are the row `N. ` and the paragraph `**#N`; a lesson numbered any other way
+# in a hub is invisible here, so is a twin body led by any prefix other than those above, and so
+# is a clash between bodies under two different headings.
 twin_parity_check() {
   [ -n "$RB" ] || return 0
   "$RB" - "$MEM_DIR" <<'RUBY'
@@ -1250,11 +1275,48 @@ Dir[File.join(dir, "log_*.md")].sort.each do |lf|
   m = t.match(/Тіла рядків хаба `?\[\[([a-zA-Z0-9_-]+)\]\]/) or next
   hub = File.join(dir, "#{m[1]}.md")
   next unless File.exist?(hub)
+  twin = File.basename(lf, ".md")
+  ht = File.read(hub)
+  all_rows = ht.lines.grep(/\A(\d+[a-z]?)\. /) { $1 }
+  rows = all_rows.uniq
   bodies = t.scan(/\*\*\((\d+[a-z]?)\s*⊕?\s*\)/).flatten.uniq
-  File.read(hub).lines.grep(/\A(\d+[a-z]?)\. /) { $1 }.uniq.each do |n|
+  rows.each do |n|
     next if bodies.include?(n)
-    puts "TWINLESS #{m[1]}.md ##{n} — this row has no body (#{n}) in its declared twin [[#{File.basename(lf, '.md')}]]: " \
+    puts "TWINLESS #{m[1]}.md ##{n} — this row has no body (#{n}) in its declared twin [[#{twin}]]: " \
          "DOC-T.120 puts the body in the twin VERBATIM and keeps the hub row an index line — body first, then the row"
+  end
+  all_rows.tally.each do |n, c|
+    next if c < 2
+    puts "TWINCLASH #{m[1]}.md row #{n} ×#{c} — two hub rows share one number, so TWINLESS credits the later row with the " \
+         "earlier row's body: keep #{n} on the row whose body (#{n}) [[#{twin}]] carries, renumber the other above both " \
+         "maxima with its text moved VERBATIM into the twin as that body (note «записано спершу як #{n}»)"
+  end
+  ht.each_line.with_index(1) do |l, i|
+    k = l[/\A\*\*#(\d+[a-z]?)\b/, 1] or next
+    puts "TWINFORM #{m[1]}.md:#{i} **##{k} — a numbered lesson written as a hub paragraph, outside the row form" \
+         "#{rows.include?(k) ? ", on a number row #{k} already holds" : ''}: make it the next free row, its text VERBATIM " \
+         "as that body in [[#{twin}]]"
+  end
+  sec = 0
+  rowless = []
+  seen = Hash.new { |h, k| h[k] = [] }
+  t.each_line.with_index(1) do |l, i|
+    sec = i if l.start_with?("#")
+    b = l.match(%r{\A\s*(?:\d+[a-z]?\. |- )?(?:🔴 )?\*\*\((\d+[a-z]?)\s*(⊕)?\s*\)(?:/\(\d+[a-z]?\))*(?:\*\*)?\s*(⊕)?}) or next
+    rowless << b[1] unless rows.include?(b[1]) || rowless.include?(b[1])
+    seen[[sec, b[1]]] << i unless b[2] || b[3]
+  end
+  rowless.each do |n|
+    puts "TWINROWLESS #{twin}.md (#{n}) — a body opens a paragraph here but [[#{m[1]}]] has no row #{n}: the rule is " \
+         "written and never indexed, so it fires for nobody — hang row #{n} in the hub from the body's OWN head (not a " \
+         "paraphrase), or renumber it as (M) ⊕ under the rule M it instances — ⊕ on a number no row holds stays rowless"
+  end
+  seen.each do |(_, n), ls|
+    next if ls.size < 2
+    puts "TWINCLASH #{twin}.md (#{n}) lines #{ls.join(', ')} — two bodies claim (#{n}) in one section and neither opens " \
+         "with ⊕: an append took a number without reading the twin's last one — keep (#{n}) on the body hub row #{n} " \
+         "names (no row #{n}: on the earlier body in the file), renumber the other above both maxima and note " \
+         "«записано спершу як (#{n})»"
   end
 end
 RUBY
@@ -3129,6 +3191,34 @@ _st_build "$d"; printf -- "$_st_hubp" >"$d/feedback_hubp.md"; printf -- "$_st_lo
 _st_check "a hub whose twin carries every body is silent (no TWINLESS)" reject 'TWINLESS'
 _st_build "$d"; printf -- "$_st_hubp" >"$d/feedback_hubp.md"; printf -- "$_st_logp" >"$d/log_hubp.md"; printf '\n**(2) ⊕** Addendum-form body two.\n' >>"$d/log_hubp.md"
 _st_check "a variant marker (N) ⊕ counts as the body (no TWINLESS)" reject 'TWINLESS'
+
+# 33g-33p [DOC-T.120 parity, the other direction] A body with no hub row is ROWLESS; two bodies on
+# one number in one section, or two hub rows on one number, CLASH; a `**#N` hub paragraph is
+# outside the row form. 33j pins the joint continuation `(N)/(M) ⊕`, 33k the section scope,
+# 33n the paragraph anchor, 33o the `#` of TWINFORM, 33p the list-item body forms — each a false hit
+# the prototype produced or invites, or a miss a reviewer measured on the corpus.
+_st_build "$d"; printf -- "$_st_hubp" >"$d/feedback_hubp.md"; printf -- "$_st_logp" >"$d/log_hubp.md"; printf '\n**(2)** Body two.\n' >>"$d/log_hubp.md"
+_st_check "a healthy hub/twin pair is silent on the other direction (no TWINROWLESS/CLASH/FORM)" reject 'TWIN[RCF]'
+_st_build "$d"; printf -- "$_st_hubp" >"$d/feedback_hubp.md"; printf -- "$_st_logp" >"$d/log_hubp.md"; printf '\n**(2)** Body two.\n\n**(3)** A rule nobody indexed.\n' >>"$d/log_hubp.md"
+_st_check "TWINROWLESS on a twin body whose number has no hub row" expect 'TWINROWLESS log_hubp.md (3)'
+_st_build "$d"; printf -- "$_st_hubp" >"$d/feedback_hubp.md"; printf -- "$_st_logp" >"$d/log_hubp.md"; printf '\n**(2)** Body two.\n\n**(2)** Another rule on the same number.\n' >>"$d/log_hubp.md"
+_st_check "TWINCLASH on two non-continuation bodies with one number in one section" expect 'TWINCLASH log_hubp.md (2)'
+_st_build "$d"; printf -- "$_st_hubp" >"$d/feedback_hubp.md"; printf -- "$_st_logp" >"$d/log_hubp.md"; printf '\n**(2)** Body two.\n\n**(2) ⊕** Recurrence.\n\n**(2)** ⊕ Another recurrence.\n\n**(1)/(2) ⊕** Joint recurrence.\n' >>"$d/log_hubp.md"
+_st_check "continuations (N) ⊕ · (N)** ⊕ · (N)/(M) ⊕ are no clash" reject 'TWINCLASH'
+_st_build "$d"; printf -- "$_st_hubp" >"$d/feedback_hubp.md"; printf -- "$_st_logp" >"$d/log_hubp.md"; printf '\n**(2)** Body two.\n\n## A narrative section\n\n**(1)** A local list item.\n' >>"$d/log_hubp.md"
+_st_check "the same number under another heading is a local list, no clash" reject 'TWINCLASH'
+_st_build "$d"; printf -- '---\nname: feedback_hubp\ndescription: "H"\nmetadata:\n  type: feedback\n---\n\n1. **One:** x.\n2. **Two:** y.\n2. **Other:** z.\n' >"$d/feedback_hubp.md"; printf -- "$_st_logp" >"$d/log_hubp.md"; printf '\n**(2)** Body two.\n' >>"$d/log_hubp.md"
+_st_check "TWINCLASH on two hub rows with one number (TWINLESS cannot see it)" expect 'TWINCLASH feedback_hubp.md row 2'
+_st_build "$d"; printf -- "$_st_hubp" >"$d/feedback_hubp.md"; printf '\n**#2 A lesson written as a paragraph.** Text.\n' >>"$d/feedback_hubp.md"; printf -- "$_st_logp" >"$d/log_hubp.md"; printf '\n**(2)** Body two.\n' >>"$d/log_hubp.md"
+_st_check "TWINFORM on a numbered **#N paragraph in a twin-declared hub" expect 'TWINFORM feedback_hubp.md'
+_st_build "$d"; printf -- "$_st_hubp" >"$d/feedback_hubp.md"; printf -- "$_st_logp" >"$d/log_hubp.md"; printf '\n**(2)** Body two.\n\nA later paragraph cites **(9)** of another hub.\n' >>"$d/log_hubp.md"
+_st_check "a marker mid-paragraph is a citation, not a body (no TWINROWLESS)" reject 'TWINROWLESS'
+_st_build "$d"; printf -- "$_st_hubp" >"$d/feedback_hubp.md"; printf '\n**2026-11-29 — a dated bold note.** Text.\n' >>"$d/feedback_hubp.md"; printf -- "$_st_logp" >"$d/log_hubp.md"; printf '\n**(2)** Body two.\n' >>"$d/log_hubp.md"
+_st_check "a dated bold paragraph in a hub is not a numbered lesson (no TWINFORM)" reject 'TWINFORM'
+_st_build "$d"; printf -- "$_st_hubp" >"$d/feedback_hubp.md"; printf -- "$_st_logp" >"$d/log_hubp.md"; printf '\n**(2)** Body two.\n\n3. **(3)** A list-form rule nobody indexed.\n' >>"$d/log_hubp.md"
+_st_check "TWINROWLESS sees a body written as a numbered-list item M. **(N)**" expect 'TWINROWLESS log_hubp.md (3)'
+# Leave a healthy pair behind: the lantern cases below read $d as they find it, and grep the whole output.
+_st_build "$d"; printf -- "$_st_hubp" >"$d/feedback_hubp.md"; printf -- "$_st_logp" >"$d/log_hubp.md"; printf '\n**(2)** Body two.\n' >>"$d/log_hubp.md"
 
   # RUBY RESOLUTION. The class these pin is not "a check is wrong" but "a check
   # did not run and the battery said OK" — the failure that hid for weeks
