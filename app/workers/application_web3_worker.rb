@@ -11,6 +11,12 @@
 # - Загальні хелпери (partition-pruned TelemetryLog lookup)
 # - Дефолтні Sidekiq-опції для Web3 черг
 #
+# ⛔ Модуль не лише грошовий: на ньому стоять воркери тижневого якоря
+# `EthereumAnchorWorker` і `EthereumAnchorConfirmationWorker` — вони беруть звідси
+# `RPC_TRANSIENT_ERRORS`, `with_web3_error_handling`, `within_rpc_limit` (а з ними те,
+# на що вони спираються тут: `WEB3_RPC_LIMITER`, `log_web3_error`) і сам
+# `include Sidekiq::Job`. Зріз грошового шляху їх не зносить.
+#
 # Використання:
 #   class MyCryptoWorker
 #     include ApplicationWeb3Worker

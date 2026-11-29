@@ -50,7 +50,7 @@ module Web3
         LocalEnvSigner.new(env_private_key(role))
       end
 
-      # The read-only consumer's form (`Treasury::MonitorService`): `nil` when a role has
+      # The read-only consumers' form (balance sweeps and the operator probe): `nil` when a role has
       # NEITHER backend — there «not activated» is a state, not a failure — else the address
       # the money path would sign from (an HSM role answers from its PUBLIC key, so the
       # balance sweep never becomes the last plaintext reader).

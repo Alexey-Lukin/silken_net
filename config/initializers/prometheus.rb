@@ -490,6 +490,9 @@ module SilkenNet
     # 💰 TREASURY / ORACLE WALLET METRICS (Multi-chain balance monitoring)
     # -----------------------------------------------------------------------
     # Відстежує баланси Oracle wallets на всіх мережах.
+    # ⛔ Секція не лише грошова: `ORACLE_BALANCE`, `ORACLE_BALANCE_RATIO` і
+    # `TREASURY_CHECK_ERRORS_TOTAL` пише й семплер тижневого якоря (пара ethereum/anchor) —
+    # зріз грошового шляху цих трьох не зносить.
     # Критично для масштабування: при мільйонах дерев витрати газу зростають пропорційно.
 
     # Oracle wallet balance in native currency (MATIC, SOL, CELO, ETH).
@@ -537,10 +540,10 @@ module SilkenNet
     )
 
     # 🔴 [S2.4, 2026-09-06] СВІДОК ЗАВЕРШЕНОГО money-path проходу — і він накриває
-    # ВІСІМ алертованих ґейджів, які без нього замерзали нечутно.
+    # алертовані ґейджі проходу, які без нього замерзали нечутно.
     #
-    # Класифікація приладів під алертами (`06_03 §2.9`) дала не 13 сторожів, а 4
-    # писачі, і `Treasury::MonitorService` несе девʼять із тринадцяти. Смертей у
+    # Класифікація приладів під алертами (`06_03 §2.9`) дала не окремих сторожів, а
+    # кількох писачів, і найбільше ґейджів несе `Treasury::MonitorService`. Смертей у
     # писача ДВІ, і жоден запит їх не розводить:
     #   (А) метод кинув, а `rescue` ковтнув — тут це не гіпотеза: три підпроходи
     #       (`update_money_path_metrics`, `update_payout_float_metrics`,
@@ -561,13 +564,13 @@ module SilkenNet
     # в `TREE_SWEEP_TIMESTAMP` / `PARTITION_SAMPLE_TIMESTAMP`).
     # ⚠️ Оголошена стеля, і межа проведена ОДНИМ питанням — «чи нога пише ґейдж, на
     # який дивиться правило». Тому поза гардом ДВІ: `update_payout_float_metrics`
-    # (її `PAYOUT_FLOAT_BALANCE` алерту не має) і `update_metrics` (девʼятий ґейдж
+    # (її `PAYOUT_FLOAT_BALANCE` алерту не має) і `update_metrics` (ґейдж
     # `oracle_balance_ratio` теж може замерзнути, але його тишу вже озвучує
     # `TREASURY_CHECK_ERRORS_TOTAL` + `sn-alert-treasury-check-errors`, INF.26).
     # Втягнути будь-яку з них означало б платити другим свідченням за вже засвідчене.
     TREASURY_MONITOR_TIMESTAMP = REGISTRY.gauge(
       :silkennet_treasury_monitor_timestamp_seconds,
-      docstring: "Unix time of the last COMPLETED treasury monitor pass (freshness witness for the eight alerted money-path gauges it writes; the ninth, oracle_balance_ratio, is voiced by treasury_check_errors_total instead)"
+      docstring: "Unix time of the last COMPLETED treasury monitor pass (freshness witness for the alerted money-path gauges it writes; oracle_balance_ratio is voiced by treasury_check_errors_total instead)"
     )
 
     # -----------------------------------------------------------------------
@@ -662,8 +665,8 @@ module SilkenNet
     # sn-alert-anchor-stalled (той бачить лише «чи БУВ спробуваний broadcast за 8д», НЕ «чи хоч
     # один підтвердився»). Рахує stuck-предикат (EthereumAnchor.stuck_sent), НЕ весь :sent —
     # інакше здоровий anchor у вікні підтвердження тримав би gauge>0 і пейджив щотижня.
-    # Семплить Treasury::MonitorService (15-хв — freshness проти restart-обнулення in-process
-    # gauge; sweeper-repair окремо hourly). reverted = storeStateRoot revert on-chain
+    # Семплить `EthereumAnchorSamplerWorker` (15-хв — freshness проти restart-обнулення
+    # in-process gauge; sweeper-repair окремо hourly). reverted = storeStateRoot revert on-chain
     # (детермінований contract-revert «фінальної печатки» = аномалія, інакше видима лише
     # через 8-денний missed-weeks-лаг).
     ETHEREUM_ANCHOR_STUCK_SENT_DEPTH = REGISTRY.gauge(
@@ -680,6 +683,15 @@ module SilkenNet
     ETHEREUM_ANCHOR_REVERTED_TOTAL = REGISTRY.counter(
       :silkennet_ethereum_anchor_reverted_total,
       docstring: "EthereumAnchor storeStateRoot txs that reverted on-chain (ARCH.66)"
+    )
+    # Свідок СВІЖОСТІ двох глибин вище — форма `TREE_SWEEP_TIMESTAMP`. Обидві в нормі
+    # нуль, тож мертвий семплер заморожує їх саме на значенні, яке правила читають як
+    # здоровʼя. Пишеться ПІСЛЯ зрізу обох глибин: не просувається ні коли семплер не біг,
+    # ні коли кинув на зрізі глибин. ⚠️ Збій ЧИТАННЯ газу гаманця якоря штамп не засвідчує — його голос
+    # `TREASURY_CHECK_ERRORS_TOTAL`; коли ж семплер не біжить зовсім, застигає й газ.
+    ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP = REGISTRY.gauge(
+      :silkennet_ethereum_anchor_sample_timestamp_seconds,
+      docstring: "Unix time of the last completed depth sample of the L1 anchor (freshness witness for the stuck-sent and manual-review depth gauges)"
     )
     # [SLASH-1, ⚖️ founder 2026-09-23] Сестра рядка вище для ГРОШОВИХ рядків: revert-квитанція
     # `BlockchainConfirmationWorker` доти лише писала лог. Несуче для слешу — revert лишає договір

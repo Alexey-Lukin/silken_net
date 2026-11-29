@@ -14,8 +14,6 @@ RSpec.describe Treasury::MonitorService do
     # ⚖️ [2026-08-31] Був мертвий `alfajores-forno` — фікстура моделювала хост, що віддає
     # NXDOMAIN, як нормальний стан. Тепер приклад-хост, як у сусідів цього ж блоку.
     ENV["CELO_RPC_URL"] ||= "https://celo-mainnet.example.com"
-    ENV["ALCHEMY_ETHEREUM_RPC_URL"] ||= "https://eth-mainnet.example.com"
-    ENV["ETHEREUM_ANCHOR_PRIVATE_KEY"] ||= "0x" + "b" * 64
     # aux activation-gated (etherisc/puro) СВІДОМО не сетяться — дормантний default
 
     # Стаб Eth::Key для EVM мереж
@@ -52,12 +50,13 @@ RSpec.describe Treasury::MonitorService do
         allow(mock_evm_client).to receive(:get_balance).and_return(healthy_balance)
       end
 
-      it "returns results for all 5 required wallets (per-signer, INF.22)" do
+      # Гаманця тижневого якоря серед них немає: його газ знімає `EthereumAnchorSamplerWorker`.
+      it "returns results for all 4 required wallets (per-signer, INF.22)" do
         results = described_class.call
-        expect(results.size).to eq(5)
+        expect(results.size).to eq(4)
         expect(results.map { |r| [ r[:network], r[:signer] ] }).to contain_exactly(
           [ "polygon", "minter" ], [ "polygon", "slasher" ],
-          [ "solana", "fee_payer" ], [ "celo", "rewards" ], [ "ethereum", "anchor" ]
+          [ "solana", "fee_payer" ], [ "celo", "rewards" ]
         )
       end
 
@@ -86,7 +85,7 @@ RSpec.describe Treasury::MonitorService do
         described_class.call
 
         [ %w[polygon minter], %w[polygon slasher], %w[solana fee_payer],
-          %w[celo rewards], %w[ethereum anchor] ].each do |network, signer|
+          %w[celo rewards] ].each do |network, signer|
           expect(
             SilkenNet::Metrics::ORACLE_BALANCE.get(labels: { network: network, signer: signer })
           ).to be_positive
@@ -139,7 +138,7 @@ RSpec.describe Treasury::MonitorService do
       end
 
       # [G1/G2] money-path limbo + drift видимість (той самий 15-хв прохід).
-      it "sets manual_review depth, limbo-locked, chain-audit delta, filecoin-unarchived, and anchor confirmation gauges" do
+      it "sets manual_review depth, limbo-locked, chain-audit delta and filecoin-unarchived gauges" do
         allow(ChainAuditService).to receive(:call).and_return(
           ChainAuditService::Result.new(db_total: 100.0, chain_total: 97.5, delta: 2.5, critical: true, checked_at: Time.current)
         )
@@ -153,10 +152,6 @@ RSpec.describe Treasury::MonitorService do
         create(:audit_log, archive_requested_at: 40.days.ago, ipfs_cid: nil) # поза reconcile LOOKBACK, але у depth-плато
         create(:audit_log, archive_requested_at: 1.hour.ago, ipfs_cid: "bafyarch") # archived → excluded
         create(:audit_log, archive_requested_at: nil, ipfs_cid: nil) # no outbox marker (factory/console) → excluded
-        # [ARCH.66] anchor confirmation-lifecycle backlog
-        create(:ethereum_anchor, :sent).update_column(:updated_at, 7.hours.ago) # stuck >6h → stuck_sent_depth
-        create(:ethereum_anchor, :sent).update_column(:status, EthereumAnchor.statuses[:manual_review]) # → manual_review_depth
-        create(:ethereum_anchor, :sent) # fresh :sent → NOT stuck (excluded)
 
         described_class.call
 
@@ -164,8 +159,6 @@ RSpec.describe Treasury::MonitorService do
         expect(SilkenNet::Metrics::BLOCKCHAIN_LIMBO_LOCKED_TOTAL.get).to eq(800) # 500 + 300 (aged sent/review only)
         expect(SilkenNet::Metrics::CHAIN_AUDIT_DELTA.get).to eq(2.5)
         expect(SilkenNet::Metrics::FILECOIN_UNARCHIVED_DEPTH.get).to eq(2) # marker+no-cid, incl. beyond-LOOKBACK хвіст
-        expect(SilkenNet::Metrics::ETHEREUM_ANCHOR_STUCK_SENT_DEPTH.get).to eq(1) # stuck :sent only (fresh excluded)
-        expect(SilkenNet::Metrics::ETHEREUM_ANCHOR_MANUAL_REVIEW_DEPTH.get).to eq(1)
       end
 
       it "does not let a money-path metrics failure break the monitor cycle (rescue)" do
@@ -278,6 +271,22 @@ RSpec.describe Treasury::MonitorService do
         end
       end
 
+      # 🔴 Збій читання — не одужання. `check_balance` на RPC-помилці віддає `:error`, а
+      # резолвер, що закриває все «не критичне», гасив би аутеджем провайдера живу тривогу
+      # про порожній гаманець — із записом «баланс відновлено» і балансом `ERROR`.
+      context "when the balance could not be read" do
+        before { allow(mock_evm_client).to receive(:get_balance).and_raise(IOError, "rpc down") }
+
+        it "лишає висячий алерт активним — прочитати не вдалося, отже нічого не одужало" do
+          alert = hanging_oracle_alert(network: "polygon", signer: "minter")
+
+          results = described_class.call
+
+          expect(results.find { |r| r[:signer] == "minter" }[:status]).to eq(:error)
+          expect(alert.reload.status).to eq("active")
+        end
+      end
+
       context "when one pair is still critical" do
         before do
           allow(mock_evm_client).to receive(:get_balance).and_return(healthy_balance)
@@ -288,8 +297,6 @@ RSpec.describe Treasury::MonitorService do
             .with("ALCHEMY_POLYGON_RPC_URL").and_return(polygon_client)
           allow(Web3::RpcConnectionPool).to receive(:client_for)
             .with("CELO_RPC_URL").and_return(mock_evm_client)
-          allow(Web3::RpcConnectionPool).to receive(:client_for)
-            .with("ALCHEMY_ETHEREUM_RPC_URL").and_return(mock_evm_client)
         end
 
         # 🔴 Найважливіший напрямок: резолвер, що закриває ВСЕ, гірший за його відсутність —
@@ -305,7 +312,7 @@ RSpec.describe Treasury::MonitorService do
         end
       end
 
-      context "when NOTHING recovered — усі п'ять пар лишились критичними" do
+      context "when NOTHING recovered — усі пари лишились критичними" do
         before do
           allow(mock_evm_client).to receive(:get_balance).and_return(critical_balance)
           # Solana має власний тракт (HTTP RPC, не Eth::Client) — без нього прохід
@@ -396,9 +403,9 @@ RSpec.describe Treasury::MonitorService do
 
       it "does not fail the entire service" do
         results = described_class.call
-        expect(results.size).to eq(5)
+        expect(results.size).to eq(4)
         healthy_results = results.select { |r| r[:status] == :healthy }
-        expect(healthy_results.size).to eq(4)
+        expect(healthy_results.size).to eq(3)
       end
     end
 
@@ -632,7 +639,7 @@ end
 
     # ⚖️ [2026-08-31] Приклад звався «uses fallback RPC for Celo» — його предмет ЗНИК разом
     # із hardcoded-фолбеком. Перецілено, а не видалено: тепер він пінить НОВИЙ інваріант —
-    # Celo йде тим самим безфолбековим шляхом, що й шість сусідів, тож повернення `fallback:`
+    # Celo йде тим самим безфолбековим шляхом, що й сусіди, тож повернення `fallback:`
     # зробить цей `.with` невідповідним і приклад почервоніє. Саме така форма піна тут і
     # потрібна: він стереже ВІДСУТНІСТЬ дефолту на money-шляху.
     it "resolves Celo through the plain no-fallback path, like every other EVM network" do
@@ -879,8 +886,8 @@ end
   end
 
   # 🔴 [S2.4, 2026-09-06] ШТАМП СВІЖОСТІ — і піни тут стережуть не наявність запису, а
-  # його ПРАВДИВІСТЬ. Prometheus-ґейдж замерзає, а не зникає, тож вісім алертованих
-  # money-path ґейджів, які пише цей прохід, після смерті писача читаються своїми
+  # його ПРАВДИВІСТЬ. Prometheus-ґейдж замерзає, а не зникає, тож алертовані
+  # money-path ґейджі, які пише цей прохід, після смерті писача читаються своїми
   # правилами як здорові. Штамп це знімає — але ЛИШЕ якщо він свідчить про «прохід
   # дійшов до кінця», а не про «воркер стартував»: підпроходи мають власний ковтальний
   # `rescue`, тож безумовний `set` у кінці `perform` брехав би переконливіше за
@@ -935,7 +942,7 @@ end
     # 🔴 ЛІХТАР ПРОТИ ХИБНОЇ ЗАСТОЙНОСТІ — і він стереже МЕЖУ гарду, а не його наявність.
     # `update_payout_float_metrics` пише рівно `PAYOUT_FLOAT_BALANCE`, у якого алерт-правила
     # НЕМА (діагностичний ярус). Втягни цю ногу в кон'юнкцію «щоб було повніше» — і збій
-    # читання ґейджа, на який ніхто не дивиться, заморозить свідка ВОСЬМИ ґейджів, на які
+    # читання ґейджа, на який ніхто не дивиться, заморозить свідка ґейджів, на які
     # дивляться, тобто вироблятиме рівно те подвійне свідчення, яке оголошена стеля
     # обіцяє не робити. ⛔ Решта пінів цього блоку негативні — цю регресію бачить лише цей.
     it "штампує попри збій читання payout-флоату — у того каналу власний голос" do

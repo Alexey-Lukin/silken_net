@@ -51,6 +51,13 @@ module Ethereum
     # [INF.22] Default value — fallback if SystemParameter not seeded yet.
     DEFAULT_MIN_ANCHOR_BALANCE_ETH = 0.01
 
+    # One-Home порога газу гаманця якоря: гард перед відправкою нижче і
+    # `EthereumAnchorSamplerWorker` читають одне число, а не кожен свій дефолт.
+    def self.min_balance_wei
+      min_eth = (SystemParameter.current(:oracle_min_balance_eth, default: DEFAULT_MIN_ANCHOR_BALANCE_ETH) || DEFAULT_MIN_ANCHOR_BALANCE_ETH).to_f
+      (min_eth * (10**18)).to_i
+    end
+
     # [ARCH.66 companion] Node-помилки, що доводять: tx під нашим nonce уже досяг мережі (mined
     # або мемпул), тож same-nonce re-broadcast відхилено. На resume (`:pending` з персистованим
     # nonce) → перший broadcast landed, tx_hash втрачено у crash → escalate людині, не blind-retry.
@@ -177,8 +184,7 @@ module Ethereum
 
       # [BLOCKER-4] Inline guard clause — перевірка балансу ETH перед відправленням.
       # [INF.22] Threshold configurable через SystemParameter (governance-aware, 24h cache).
-      min_eth = (SystemParameter.current(:oracle_min_balance_eth, default: DEFAULT_MIN_ANCHOR_BALANCE_ETH) || DEFAULT_MIN_ANCHOR_BALANCE_ETH).to_f
-      min_balance_wei = (min_eth * (10**18)).to_i
+      min_balance_wei = self.class.min_balance_wei
       balance = client.get_balance(signer.address)
       # 🔴 [ВИМІРЯНО 2026-09-06] НУЛЬ ≠ ВИЧЕРПАННЯ — четверта нога вже ратифікованого
       # присуду. 09-05 цей розкол відвантажили на Polygon, Celo й Solana, а L1-якір

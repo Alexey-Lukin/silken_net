@@ -98,6 +98,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-anchor-stalled | anchor_missed_weeks increase[8d] > 0 (broadcast-liveness; 1 з 4 anchor-сигналів ARCH.66) | warning | 1h |
 | sn-alert-ethereum-anchor-stuck-sent | ethereum_anchor_stuck_sent_depth min_over_time[2h] > 0 (:sent не досяг :confirmed; ARCH.66) | warning | 1h |
 | sn-alert-ethereum-anchor-manual-review | ethereum_anchor_manual_review_depth > 0 (seal чекає людської звірки; ARCH.66) | warning | 1h |
+| sn-alert-ethereum-anchor-sample-stale | time() − ethereum_anchor_sample_timestamp > 2h (обидві глибини якоря вище читають ЗАМЕРЗЛЕ значення) | warning | 30m |
 | sn-alert-ethereum-anchor-reverted | ethereum_anchor_reverted_total increase[1w] > 0 (storeStateRoot revert on-chain; ARCH.66) | info | 5m |
 | sn-alert-filecoin-verification-failed | filecoin_verification_failures increase[24h] > 0 (E.60 ex-post swap) | warning | 5m |
 | sn-alert-oracle-balance-warning | oracle_balance_ratio < 1.0 | info | 15m |

@@ -118,7 +118,7 @@
       class: EthereumAnchorWorker
 
     # --- ЦИКЛ КАЗНАЧЕЙСТВА (The Treasury Guardian) ---
-    # Моніторинг балансів Oracle-гаманців на всіх 4 мережах.
+    # Моніторинг балансів Oracle-гаманців грошового шляху.
     # 15-хвилинний інтервал — баланси змінюються рідко, але критично
     # відслідковувати падіння нижче порогу перед наступним мінтингом.
     treasury_monitor:
@@ -256,6 +256,14 @@
     ethereum_anchor_reconcile:
       cron: '40 * * * *' # Щогодини о :40
       class: StuckSentAnchorSweeperWorker
+
+    # --- ЗРІЗ ЯКОРЯ (The L1 Anchor Sampler) ---
+    # Глибини завислих печаток і газ гаманця якоря. Чверть години, а не годинний
+    # reconcile вище: ґейджі живуть у памʼяті процесу й обнуляються на рестарті, а правило
+    # stuck-sent читає двогодинне вікно. Якір — не грошовий шлях, тож і зріз у нього свій.
+    ethereum_anchor_sample:
+      cron: '*/15 * * * *' # Кожні 15 хвилин
+      class: EthereumAnchorSamplerWorker
 
     # --- ЗРІЗ ЗАСТРЯГЛОЇ ЕМІСІЇ (The Mint Stall Probe) [ARCH.94 / ARCH.59] ---
     # Знімає `MINT_ELIGIBLE_UNMINTED_DEPTH` — скільки гаманців стоять над порогом,

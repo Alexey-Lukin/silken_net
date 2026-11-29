@@ -41,7 +41,11 @@ namespace :treasury do
     puts "💰 Oracle wallets · slot=#{slot} · chain_env=#{ENV.fetch('WEB3_CHAIN_ENV', 'mainnet')}"
     puts "=" * 78
 
-    Treasury::MonitorService::WALLETS.each do |key, wallet|
+    # Гаманець тижневого якоря живе у власному домі (його знімає семплер якоря, не
+    # грошовий монітор), але оператор питає про всі oracle-гаманці одним зондом.
+    wallets = Treasury::MonitorService::WALLETS.merge(ethereum_anchor: EthereumAnchorSamplerWorker::WALLET)
+
+    wallets.each do |key, wallet|
       # ⚠️ Реєстр НЕ однорідний: Solana стоїть поза seam'ом `OracleSigner` (адреса —
       # ПУБЛІЧНИЙ ключ із `env_public_key`, підпис — `SOLANA_WALLET_KEYPAIR`), тож
       # `role` там `nil`, а `resolvable?(nil)` чесно кидає. Зонд свідомо лишається

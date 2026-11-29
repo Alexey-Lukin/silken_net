@@ -8,12 +8,13 @@ module Treasury
   # =========================================================================
   # 💰 TREASURY MONITOR SERVICE (Централізований моніторинг Oracle Wallets)
   # =========================================================================
-  # Перевіряє баланси ВСІХ живих Oracle-підписантів (per-signer після INF.22 key-спліту):
+  # Перевіряє баланси Oracle-підписантів ГРОШОВОГО шляху (per-signer після INF.22 key-спліту):
   #   - Polygon (MATIC) → MINTER (мінт SCC/SFC) + SLASHER (слешинг) + activation-gated
   #     aux (etherisc/puro — дормантні шляхи пропускаються, поки ключ не інжектнуто)
   #   - Solana (SOL) → fee-payer мікро-винагород USDC
   #   - Celo (CELO) → community rewards cUSD
-  #   - Ethereum L1 (ETH) → state root anchoring (щотижня)
+  # ⛔ Гаманця тижневого якоря (Ethereum L1) тут немає свідомо: його газ і глибини
+  # завислих печаток знімає `EthereumAnchorSamplerWorker` — якір переживає грошовий шлях.
   #
   # Повертає структурований звіт для Prometheus gauges та EWS alerts.
   # Підтримує пороги (мінімальні баланси) per-wallet.
@@ -58,19 +59,12 @@ module Treasury
         env_rpc_key: "CELO_RPC_URL",
         role: :celo,
         # ⚖️ [2026-08-31] `fallback_rpc` знято разом із мертвою `DEFAULT_RPC_URL`. Celo був
-        # ЄДИНОЮ мережею цього реєстру з фолбеком; тепер він тотожний шістьом сусідам, і
+        # ЄДИНОЮ мережею цього реєстру з фолбеком; тепер він тотожний сусідам, і
         # незадана змінна дає `KeyError` → `check_balance`'s `rescue` → `status: :error`
         # + `TREASURY_CHECK_ERRORS_TOTAL` + алерт. Тобто помилка стала ВИДИМОЮ замість
         # тихого запиту в хост, що віддає NXDOMAIN.
         min_balance: 0.05, currency: "CELO", decimals: 18,
         param_key: "oracle_min_balance_celo"
-      },
-      ethereum_anchor: {
-        network: "ethereum", signer: "anchor",
-        env_rpc_key: "ALCHEMY_ETHEREUM_RPC_URL",
-        role: :anchor,
-        min_balance: 0.01, currency: "ETH", decimals: 18,
-        param_key: "oracle_min_balance_eth"
       },
       polygon_etherisc: {
         network: "polygon", signer: "etherisc", activation_gated: true,
@@ -127,7 +121,7 @@ module Treasury
       # окремий воркер додав би розклад без жодної нової відповіді.
       # ⛔ [S2.4] СВІДОМО ПОЗА штампом свіжості нижче, і це не недогляд: ця нога пише
       # рівно `PAYOUT_FLOAT_BALANCE`, у якого алерт-правила НЕМА (діагностичний ярус —
-      # поріг ще не ратифіковано). Тримати її в гарді означало б морозити свідка ВОСЬМИ
+      # поріг ще не ратифіковано). Тримати її в гарді означало б морозити свідка всіх
       # алертованих ґейджів через збій читання ґейджа, на який ніхто не дивиться — і це
       # рівно те подвійне свідчення, яке оголошена стеля обіцяє не робити (у цього каналу
       # вже є власний голос: `TREASURY_CHECK_ERRORS_TOTAL{signer:"fee_payer_ata"}`).
@@ -147,13 +141,13 @@ module Treasury
       # 🔴 [S2.4, 2026-09-06] ШТАМП СВІЖОСТІ — ставиться ЛИШЕ тут і ЛИШЕ коли обидва
       # ковтальні підпроходи, що пишуть АЛЕРТОВАНІ ґейджі, доповіли завершення. Без цього
       # гарду він свідчив би «воркер СТАРТУВАВ», а не «прохід ДІЙШОВ ДО КІНЦЯ» — а саме
-      # друге тримає ВІСІМ ґейджів (7 money-path + `mint_volume_window_scc`), які інакше
+      # друге тримає алертовані ґейджі проходу (money-path + `mint_volume_window_scc`), які інакше
       # замерзають на останньому значенні й читаються своїми правилами як здорові
       # (`06_03 §2.9`; взірці — tree-sweep, partition-sampler).
       # ⚠️ Гард свідомо ВУЖЧИЙ за прохід, і межа проведена по одному питанню: «чи ця нога
       # пише ґейдж, на який дивиться правило». Тому поза ним лишились ДВІ:
       #   · `update_payout_float_metrics` — її ґейдж алерту не має (див. вище);
-      #   · `update_metrics` — оракульний `oracle_balance_ratio` ДЕВʼЯТИЙ і теж може
+      #   · `update_metrics` — оракульний `oracle_balance_ratio` теж може
       #     замерзнути, але його тишу вже озвучує `TREASURY_CHECK_ERRORS_TOTAL` +
       #     `sn-alert-treasury-check-errors` (INF.26). Втягнути його сюди означало б
       #     морозити штамп на кожному провайдер-аутеджі — тобто платити другим свідченням
@@ -249,18 +243,11 @@ module Treasury
       SilkenNet::Metrics::TELEMETRY_ARCHIVE_UNPINNED_DEPTH.set(
         TelemetryArchiveBatch.where(status: [ :pending, :build_failed ]).count
       )
-
-      # [ARCH.66] Anchor stuck-:sent backlog — той самий 15-хв money-path прохід (freshness
-      # проти restart-обнулення in-process gauge; sweeper-repair окремо hourly). `stuck_sent`
-      # (scope: :sent AND updated_at > поріг) — здоровий anchor підтверджується за хвилини,
-      # тож 0 у нормі, >0 лише реально-завислий (рахувати весь :sent пейджив би щотижня).
-      SilkenNet::Metrics::ETHEREUM_ANCHOR_STUCK_SENT_DEPTH.set(EthereumAnchor.stuck_sent.count)
-      SilkenNet::Metrics::ETHEREUM_ANCHOR_MANUAL_REVIEW_DEPTH.set(EthereumAnchor.status_manual_review.count)
       true
     rescue StandardError => e
       # Спостережуваність не сміє валити monitor-цикл (баланси важливіші). ⚠️ Але
       # проковтнутий збій ТЕПЕР МАЄ НАСЛІДОК: `false` не дає поставити штамп свіжості,
-      # тож сім ґейджів вище перестають виглядати свіжими [S2.4]. Доти цей `rescue` був
+      # тож ґейджі вище перестають виглядати свіжими [S2.4]. Доти цей `rescue` був
       # німим — сусідній `check_balance` голосив лічильником, а цей лише логував.
       Rails.logger.error "🛑 [Treasury] update_money_path_metrics: #{e.message}"
       false
@@ -457,7 +444,7 @@ module Treasury
       end
     end
 
-    # EVM-мережі (Polygon, Celo, Ethereum): eth_getBalance через eth gem
+    # EVM-мережі (Polygon, Celo): eth_getBalance через eth gem
     def fetch_evm_balance(config)
       # ⚖️ [2026-08-31] Розвилка `if config[:fallback_rpc]` знята як МЕРТВА: Celo був її
       # єдиним споживачем, і з його зняттям жодна мережа реєстру ключа не несе. Тепер
@@ -550,69 +537,45 @@ module Treasury
                           "below threshold #{result[:min_threshold_human]} #{result[:currency]} " \
                           "(ratio: #{result[:ratio]}x)"
 
-        # Dedup — дзеркало `active_mint_volume_alert?` у цьому ж файлі, і асиметрія була
-        # реальна: сусідній детектор мав гард із порахованою ціною («~4/год/токен → флуд
-        # ops-черги»), а цей не мав жодного. Порожній гаманець тримається годинами, крон
-        # ходить `*/15`, підписантів вісім — тобто до 32 нових `active` critical-рядків на
-        # годину, безстроково. Ідентичність тут — ПАРА (мережа, підписант): різні
-        # підписанти порожніють незалежно, тож глушити їх одним рядком не можна.
-        next if active_oracle_balance_alert?(result[:network], result[:signer])
-
-        # Створюємо EwsAlert для оперативного реагування (system_fault — загальний тип для інфраструктурних проблем)
-        EwsAlert.create(
-          alert_type: :system_fault,
-          severity: :critical,
-          message_key: "oracle_balance_low",
-          message_params: { network: result[:network], signer: result[:signer],
-                            balance: result[:balance_human], currency: result[:currency],
-                            min_threshold: result[:min_threshold_human], ratio: result[:ratio] }
+        # EwsAlert для оперативного реагування. Дедуп за ПАРОЮ (мережа, підписант) тримає
+        # дім алерту: порожній гаманець стоїть годинами, а крон ходить `*/15` — без дедупу
+        # це нові critical-рядки щочверть години на кожного підписанта, безстроково.
+        EwsAlert.oracle_balance_low!(
+          network: result[:network], signer: result[:signer],
+          balance: result[:balance_human], currency: result[:currency],
+          min_threshold: result[:min_threshold_human], ratio: result[:ratio]
         )
       end
     end
 
-    # [ARCH.82] Закриває oracle-balance-алерти пар, які цього проходу вже НЕ критичні.
+    # [ARCH.82] Закриває oracle-balance-алерти пар, чий баланс цього проходу виміряно над порогом.
     # ⚖️ founder 2026-08-14: безкластерний алерт закривається автоматично, бо людського
     # шляху до нього не існує — орг-поверхні його не бачать за побудовою.
     #
     # Ключ одужання — той самий, що й ключ дедупу: ПАРА (мережа, підписник). Інакше
-    # поповнення одного гаманця гасило б тривогу про сім інших.
+    # поповнення одного гаманця гасило б тривогу про решту.
     #
     # ⚠️ Стеля названа: `results` містить лише гаманці, ПЕРЕВІРЕНІ цього проходу, тож
     # activation-gated гаманець, у якого зняли ключ, випадає з переліку — його алерт
     # лишиться висіти. Це свідомо: «ключ зник» не означає «баланс поповнено», і мовчазно
     # закривати тривогу про гаманець, якого ми більше не бачимо, було б гірше за висячий
     # рядок. Спостережуваність тієї підмножини тримає Grafana (`oracle_balance_ratio`).
+    #
+    # 🔴 Одужав — це `:healthy`, а не «не критичний»: `check_balance` на збої читання
+    # віддає `:error`, і закривати ним тривогу означало б писати «баланс відновлено» з
+    # балансом `ERROR` саме тоді, коли гаманця не видно.
     def resolve_recovered_balance_alerts!(results)
-      recovered = results.reject { |r| r[:status] == :critical }
-      return if recovered.empty?
-
-      recovered.each do |result|
-        alert = EwsAlert.unresolved
-                        .where(alert_type: :system_fault, message_key: "oracle_balance_low")
-                        .where("message_params ->> 'network' = ? AND message_params ->> 'signer' = ?",
-                               result[:network].to_s, result[:signer].to_s)
-                        .first
+      results.select { |r| r[:status] == :healthy }.each do |result|
+        alert = EwsAlert.oracle_balance_recovered!(
+          network: result[:network], signer: result[:signer],
+          balance: result[:balance_human], threshold: result[:min_threshold_human],
+          currency: result[:currency]
+        )
         next if alert.nil?
 
-        alert.resolve!(
-          key: "oracle_balance_recovered",
-          params: { network: result[:network].to_s, signer: result[:signer].to_s,
-                    balance: result[:balance_human], threshold: result[:min_threshold_human],
-                    currency: result[:currency] }
-        )
         Rails.logger.info "✅ [ARCH.82] oracle_balance_low (#{result[:network]}/#{result[:signer]}) " \
                           "закрито автоматично — баланс відновлено."
       end
-    end
-
-    # Активний oracle-balance-алерт для цієї пари вже висить? (dedup — див. `generate_alerts`).
-    # Ключуємось на `message_key` + двох параметрах, НІКОЛИ на рендереному тексті: та сама
-    # пастка, що вже ламала дедуп сусіда тихо — запит просто переставав щось знаходити.
-    def active_oracle_balance_alert?(network, signer)
-      EwsAlert.where(alert_type: :system_fault, status: :active, message_key: "oracle_balance_low")
-              .where("message_params ->> 'network' = ? AND message_params ->> 'signer' = ?",
-                     network.to_s, signer.to_s)
-              .exists?
     end
 
     # Конвертує wei/lamports у людський формат

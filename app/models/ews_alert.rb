@@ -522,6 +522,38 @@ class EwsAlert < ApplicationRecord
     tree.ews_alerts.status_active.alert_type_field_audit.first
   end
 
+  # One-Home алерту «газ оракульного гаманця нижче порогу». Ідентичність — ПАРА
+  # (мережа, підписант) у `message_params`, ніколи рендерений текст: різні підписанти
+  # порожніють незалежно, тож ні дедуп, ні одужання не сміють бути ширшими за пару.
+  # Продюсери — грошовий монітор і семплер якоря, кожен зі своїми парами.
+  ORACLE_BALANCE_LOW_KEY = "oracle_balance_low"
+
+  # Піднімає алерт, якщо для пари ще не висить активний. Повертає алерт або nil (дубль).
+  def self.oracle_balance_low!(network:, signer:, **params)
+    return nil if active_oracle_balance_low(network, signer).exists?
+
+    create(alert_type: :system_fault, severity: :critical, message_key: ORACLE_BALANCE_LOW_KEY,
+           message_params: { network: network, signer: signer, **params })
+  end
+
+  # Закриває активний алерт пари. ⛔ Кликати лише на ВИМІРЯНОМУ балансі над порогом:
+  # збій читання — не одужання, і закрита ним тривога гасла б саме тоді, коли гаманця
+  # не видно. Повертає закритий алерт або nil (закривати нічого).
+  def self.oracle_balance_recovered!(network:, signer:, **params)
+    alert = active_oracle_balance_low(network, signer).first
+    return nil if alert.nil?
+
+    alert.resolve!(key: "oracle_balance_recovered",
+                   params: { network: network.to_s, signer: signer.to_s, **params })
+    alert
+  end
+
+  def self.active_oracle_balance_low(network, signer)
+    status_active.where(alert_type: :system_fault, message_key: ORACLE_BALANCE_LOW_KEY)
+                 .where("message_params ->> 'network' = ? AND message_params ->> 'signer' = ?",
+                        network.to_s, signer.to_s)
+  end
+
   # =========================================================================
   # МЕТОДИ (The Lens of Truth)
   # =========================================================================

@@ -4,11 +4,11 @@
 # = ===================================================================
 # 💰 TREASURY MONITOR WORKER (Scheduled Oracle Wallet Health Check)
 # = ===================================================================
-# Періодично перевіряє баланси всіх живих Oracle-підписантів (per-signer, INF.22):
+# Періодично перевіряє баланси Oracle-підписантів грошового шляху (per-signer, INF.22;
+# гаманець тижневого якоря знімає `EthereumAnchorSamplerWorker`):
 #   - Polygon (MATIC) — MINTER (мінт SCC/SFC) + SLASHER + activation-gated aux
 #   - Solana (SOL) — fee-payer мікро-винагород USDC
 #   - Celo (CELO) — community rewards cUSD
-#   - Ethereum L1 (ETH) — state root anchoring
 #
 # Оновлює Prometheus gauges та створює EwsAlert при критичних балансах.
 # Запускається кожні 15 хвилин через Sidekiq scheduler.

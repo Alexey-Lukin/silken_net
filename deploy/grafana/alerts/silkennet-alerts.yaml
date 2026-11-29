@@ -1161,6 +1161,9 @@ groups:
 
       # -----------------------------------------------------------------------
       # P1: Treasury probe cannot READ — distinct from «oracle is empty» [INF.26]
+      # ⛔ Правило не лише грошове: той самий лічильник пише семплер якоря для пари
+      # ethereum/anchor (як і ґейджі правил `sn-alert-oracle-balance-*`) — зріз грошового
+      # шляху ні цього правила, ні тих не зносить.
       # -----------------------------------------------------------------------
       - uid: sn-alert-treasury-check-errors
         title: "🛑 Treasury balance probe failing (cannot read)"
@@ -1202,12 +1205,12 @@ groups:
           team: ops
 
       # -----------------------------------------------------------------------
-      # P1: Treasury monitor pass has not COMPLETED — свідок свіжості девʼяти ґейджів
+      # P1: Treasury monitor pass has not COMPLETED — свідок свіжості ґейджів проходу
       # -----------------------------------------------------------------------
       # 🔴 Правило-сусід вище ловить «не змогли ПРОЧИТАТИ баланс» — тобто смерть
       # ОДНОГО каналу, і лише того, що йде через `check_balance`. Воно СЛІПЕ до другої
-      # половини: `Treasury::MonitorService` пише девʼять алертованих ґейджів
-      # (7× money-path + mint-volume + oracle-ratio), і три його підпроходи мають
+      # половини: `Treasury::MonitorService` пише алертовані ґейджі трьох родів
+      # (money-path · mint-volume · oracle-ratio), і три його підпроходи мають
       # ВЛАСНИЙ ковтальний `rescue`, який свідомо не валить monitor-цикл. Проковтнув —
       # ґейджі застигають на останньому значенні, а їхні правила читають ЗАМЕРЗЛЕ
       # число як здорове. Плюс друга смерть: воркер не біг узагалі (черга `web3_low`
@@ -1249,7 +1252,7 @@ groups:
       # його ре-тріпнути. Сьогодні детектор вимкнено, тож наслідок латентний.
       # -----------------------------------------------------------------------
       - uid: sn-alert-treasury-monitor-stale
-        title: "⚠️ Treasury monitor pass has not completed for 2h (8 money-path gauges are frozen)"
+        title: "⚠️ Treasury monitor pass has not completed for 2h (money-path gauges are frozen)"
         condition: C
         data:
           - refId: A
@@ -1280,8 +1283,8 @@ groups:
         execErrState: Error
         for: 30m
         annotations:
-          summary: "Прохід treasury-monitor не ЗАВЕРШУВАВСЯ {{ $values.B.Value | printf \"%.0f\" }} с (>2 год) — вісім money-path ґейджів показують ОСТАННЄ ВІДОМЕ, не поточне."
-          description: "TreasuryMonitorWorker (cron */15, config/sidekiq.yml, черга web3_low) не доходить до штампа: або не запускається, або один із трьох підпроходів падає в свій ковтальний rescue. Наслідок ТИХИЙ і саме тому дорогий — замерзають silkennet_blockchain_manual_review_depth · _limbo_locked_total · chain_audit_delta · filecoin_unarchived_depth · telemetry_archive_unpinned_depth · ethereum_anchor_stuck_sent_depth · _manual_review_depth · mint_volume_window_scc, а їхні власні правила лишаються зеленими над старим числом. ⚠️ ДЕВʼЯТИЙ ґейдж проходу — oracle_balance_ratio — сюди СВІДОМО не входить: його тишу вже озвучує sn-alert-treasury-check-errors (INF.26), і подвійне свідчення зробило б із кожного провайдер-аутеджу ще й stale-тривогу. Дії: sidekiq-cron, глибина черги web3_low, потім лог '🛑 [Treasury]' — він називає, який саме підпрохід проковтнув. 00_07 S2.4 / 06_03 §2.9."
+          summary: "Прохід treasury-monitor не ЗАВЕРШУВАВСЯ {{ $values.B.Value | printf \"%.0f\" }} с (>2 год) — money-path ґейджі показують ОСТАННЄ ВІДОМЕ, не поточне."
+          description: "TreasuryMonitorWorker (cron */15, config/sidekiq.yml, черга web3_low) не доходить до штампа: або не запускається, або один із трьох підпроходів падає в свій ковтальний rescue. Наслідок ТИХИЙ і саме тому дорогий — замерзають silkennet_blockchain_manual_review_depth · _limbo_locked_total · chain_audit_delta · filecoin_unarchived_depth · telemetry_archive_unpinned_depth · mint_volume_window_scc, а їхні власні правила лишаються зеленими над старим числом. Глибини якоря сюди НЕ входять — їх знімає окремий семплер зі своїм правилом sn-alert-ethereum-anchor-sample-stale. ⚠️ Ще один ґейдж проходу — oracle_balance_ratio — сюди СВІДОМО не входить: його тишу вже озвучує sn-alert-treasury-check-errors (INF.26), і подвійне свідчення зробило б із кожного провайдер-аутеджу ще й stale-тривогу. Дії: sidekiq-cron, глибина черги web3_low, потім лог '🛑 [Treasury]' — він називає, який саме підпрохід проковтнув. 00_07 S2.4 / 06_03 §2.9."
         labels:
           severity: warning
           component: treasury
@@ -1731,6 +1734,62 @@ groups:
         annotations:
           summary: "Ethereum L1 anchor у :manual_review — «фінальна печатка» не підтверджена, чекає ручної звірки."
           description: "storeStateRoot broadcast'нуто, але poller вичерпав ~3год і receipt усе ще pending → escalate_to_review!. Доля tx ambiguous (мемпул/dropped). Дія: звір storeStateRoot на etherscan — якщо замайнено, консольно `confirm!`; якщо dropped, gas-bump same-nonce або дай наступному weekly-anchor піти. Термінальний стан, авто-resolve немає (ARCH.66). 05_04 §5.1."
+          runbook_url: "docs/05_04_Ethereum_L1_State_Anchor.md"
+        labels:
+          severity: warning
+          component: web3
+          team: ops
+
+      # -----------------------------------------------------------------------
+      # P1: L1 anchor sampler has not COMPLETED — свідок свіжості двох глибин якоря.
+      # Обидві глибини вище (stuck-sent · manual-review) у нормі НУЛЬ, тож мертвий
+      # `EthereumAnchorSamplerWorker` заморожує їх саме на значенні, яке їхні правила
+      # читають як здоровʼя: зависла печатка лишалась би невидимою до 8-денного
+      # missed-weeks-лагу. Смертей у писача дві — не біг (черга `web3_low` голодна, крон не
+      # піднявся) і кинув на зрізі глибин; штамп ставиться ПІСЛЯ обох глибин і накриває обидві.
+      # Поріг 2 год = вікно `min_over_time[2h]` правила stuck-sent: довше за нього те правило
+      # читає вже лише замерзле. `for: 30m` довший за крон `*/15`, тож здоровий рестарт
+      # job-процесу (штамп = 0 до першого прогону) розвʼязується в Pending.
+      # ⛔ Фільтр `> 0` НЕ ставити — форма й підстава ті самі, що в
+      # `sn-alert-treasury-monitor-stale`: після смерті job лишається нульова web-серія,
+      # і саме вона дає правилу голос. ⚠️ Збій ЧИТАННЯ газу гаманця якоря сюди не
+      # входить — його голос `sn-alert-treasury-check-errors`; а коли семплер не біжить
+      # зовсім, разом із глибинами застигає й газ, і свідок тоді — це правило.
+      # -----------------------------------------------------------------------
+      - uid: sn-alert-ethereum-anchor-sample-stale
+        title: "⚠️ L1 anchor sampler has not completed for 2h (anchor depth gauges are frozen)"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: ${DATASOURCE_UID}
+            model:
+              expr: time() - max by (slot) (silkennet_ethereum_anchor_sample_timestamp_seconds)
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              refId: B
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              refId: C
+              expression: B
+              conditions:
+                - evaluator: { params: [7200], type: gt }
+                  operator: { type: and }
+                  query: { params: [B] }
+                  reducer: { params: [], type: last }
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        annotations:
+          summary: "Семплер якоря не завершувався {{ $values.B.Value | printf \"%.0f\" }} с (>2 год) — глибини stuck-sent і manual-review показують ОСТАННЄ ВІДОМЕ, не поточне."
+          description: "EthereumAnchorSamplerWorker (cron */15, config/sidekiq.yml, черга web3_low) не доходить до штампа: або не запускається, або кидає на зрізі глибин (газова нога штампа не тримає). Наслідок тихий: silkennet_ethereum_anchor_stuck_sent_depth і _manual_review_depth замерзають, найчастіше на нулі, а sn-alert-ethereum-anchor-stuck-sent і -manual-review лишаються зеленими над старим числом — зависла печатка L1 невидима. Дії: sidekiq-cron, глибина й latency черги web3_low, лог '⚠️ [ARCH.66] Глибини якоря не знято'. Збій читання газу гаманця якоря сюди не входить (його голос — sn-alert-treasury-check-errors); якщо ж семплер не біжить зовсім, застигає й газ якоря."
           runbook_url: "docs/05_04_Ethereum_L1_State_Anchor.md"
         labels:
           severity: warning

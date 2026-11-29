@@ -1141,4 +1141,52 @@ RSpec.describe EwsAlert, type: :model do
       end
     end
   end
+
+  # Дім алерту про газ оракульного гаманця: ідентичність — ПАРА (мережа, підписант).
+  # Продюсери — грошовий монітор і семплер якоря, тож і дедуп, і одужання мусять
+  # бути рівно завширшки з парою — ні вужчі, ні ширші.
+  describe "газ оракульного гаманця — .oracle_balance_low! / .oracle_balance_recovered!" do
+    let(:pair) { { network: "ethereum", signer: "anchor" } }
+    let(:low) { { balance: "0.001000", currency: "ETH", min_threshold: "0.010000", ratio: 0.1 } }
+
+    it "піднімає один активний алерт на пару і мовчить на дублі" do
+      first = described_class.oracle_balance_low!(**pair, **low)
+
+      expect(first).to be_persisted
+      expect(first.message_params).to include("network" => "ethereum", "signer" => "anchor", "ratio" => 0.1)
+      expect(described_class.oracle_balance_low!(**pair, **low)).to be_nil
+      expect(described_class.where(message_key: "oracle_balance_low").count).to eq(1)
+    end
+
+    it "тримає пари нарізно — чужий алерт дедупом не є" do
+      described_class.oracle_balance_low!(network: "polygon", signer: "minter", **low)
+
+      expect(described_class.oracle_balance_low!(**pair, **low)).to be_persisted
+    end
+
+    it "закриває лише алерт своєї пари" do
+      mine = described_class.oracle_balance_low!(**pair, **low)
+      other = described_class.oracle_balance_low!(network: "polygon", signer: "minter", **low)
+
+      closed = described_class.oracle_balance_recovered!(**pair, balance: "0.500000", threshold: "0.010000",
+                                                                 currency: "ETH")
+
+      expect(closed).to eq(mine)
+      expect(mine.reload.status).to eq("resolved")
+      expect(mine.resolution_log.last["key"]).to eq("oracle_balance_recovered")
+      expect(other.reload.status).to eq("active")
+    end
+
+    it "повертає nil, коли закривати нічого" do
+      expect(described_class.oracle_balance_recovered!(**pair, balance: "0.5", threshold: "0.01", currency: "ETH"))
+        .to be_nil
+    end
+
+    it "після закриття дозволяє підняти наступний" do
+      described_class.oracle_balance_low!(**pair, **low)
+      described_class.oracle_balance_recovered!(**pair, balance: "0.5", threshold: "0.01", currency: "ETH")
+
+      expect(described_class.oracle_balance_low!(**pair, **low)).to be_persisted
+    end
+  end
 end

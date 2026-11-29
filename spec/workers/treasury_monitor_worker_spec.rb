@@ -30,7 +30,7 @@ RSpec.describe TreasuryMonitorWorker, type: :worker do
         { network: "polygon", status: :healthy, ratio: 20.0 },
         { network: "solana", status: :healthy, ratio: 20.0 },
         { network: "celo", status: :critical, ratio: 0.2 },
-        { network: "ethereum", status: :error, ratio: 0.0 }
+        { network: "polygon", status: :error, ratio: 0.0 }
       ]
     end
 

@@ -1,0 +1,215 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# frozen_string_literal: true
+
+require "rails_helper"
+
+# Спостережуваність тижневого якоря у власному домі: глибини завислих печаток, газ
+# гаманця, штамп свіжості. Предмет спеки — не «чи пишуться ґейджі», а чи прилад каже
+# правду на станах, де брехати найлегше: рестарт, збій читання, порожній гаманець.
+RSpec.describe EthereumAnchorSamplerWorker, type: :worker do
+  let(:metrics) { SilkenNet::Metrics }
+  let(:gas_labels) { { network: "ethereum", signer: "anchor" } }
+  let(:client) { instance_double(Eth::Client) }
+  let(:threshold) { Ethereum::StateAnchorService.min_balance_wei }
+
+  before do
+    allow(Web3::OracleSigner).to receive(:address_for).with(:anchor).and_return("0x" + "d" * 40)
+    allow(Web3::RpcConnectionPool).to receive(:client_for).with("ALCHEMY_ETHEREUM_RPC_URL").and_return(client)
+    allow(client).to receive(:get_balance).and_return(threshold * 10)
+
+    silence_broadcasts!(:alert_notify)
+    silence_side_effects!(:satellite_verification)
+    silence_broadcasts!(:alert_new, :alert_update)
+  end
+
+  def hanging_alert
+    EwsAlert.create!(
+      alert_type: :system_fault, severity: :critical, status: :active, message_key: "oracle_balance_low",
+      message_params: { network: "ethereum", signer: "anchor", balance: "0.001000",
+                        currency: "ETH", min_threshold: "0.010000", ratio: 0.1 }
+    )
+  end
+
+  describe "глибини завислих печаток" do
+    # Різні числа навмисно: з однаковими переплутані джерела двох ґейджів лишились би зеленими.
+    it "рахує прострочений :sent і :manual_review нарізно, а свіжий :sent — ні" do
+      create(:ethereum_anchor, :sent).update_column(:updated_at, 7.hours.ago)
+      2.times { create(:ethereum_anchor, :sent).update_column(:status, EthereumAnchor.statuses[:manual_review]) }
+      create(:ethereum_anchor, :sent) # у вікні підтвердження — не завислий
+
+      allow(metrics::ETHEREUM_ANCHOR_STUCK_SENT_DEPTH).to receive(:set)
+      allow(metrics::ETHEREUM_ANCHOR_MANUAL_REVIEW_DEPTH).to receive(:set)
+
+      described_class.new.perform
+
+      expect(metrics::ETHEREUM_ANCHOR_STUCK_SENT_DEPTH).to have_received(:set).with(1)
+      expect(metrics::ETHEREUM_ANCHOR_MANUAL_REVIEW_DEPTH).to have_received(:set).with(2)
+    end
+  end
+
+  describe "штамп свіжості" do
+    it "ставиться після завершеного зрізу глибин" do
+      allow(metrics::ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP).to receive(:set)
+
+      freeze_time do
+        described_class.new.perform
+
+        expect(metrics::ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP).to have_received(:set).with(Time.current.to_i)
+      end
+    end
+
+    # Штамп, що просунувся над незнятою глибиною, свідчив би вимір, якого не було —
+    # на котрій із двох глибин зріз не кинув би. Газ при цьому не заручник: читається.
+    %i[stuck_sent status_manual_review].each do |scope|
+      it "не просувається, коли кинув зріз #{scope}, воркер не падає, а газ читається" do
+        allow(EthereumAnchor).to receive(scope).and_raise(StandardError, "db down")
+        allow(metrics::ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP).to receive(:set)
+
+        expect { described_class.new.perform }.not_to raise_error
+
+        expect(metrics::ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP).not_to have_received(:set)
+        expect(client).to have_received(:get_balance)
+      end
+    end
+
+    # Межа гарду: газ має власний голос (лічильник помилок), тож збій читання балансу
+    # штампа глибин не морозить — інакше кожен аутедж провайдера дзвонив би двічі.
+    it "ставиться і тоді, коли баланс прочитати не вдалося" do
+      allow(client).to receive(:get_balance).and_raise(IOError, "rpc down")
+      allow(metrics::ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP).to receive(:set)
+
+      described_class.new.perform
+
+      expect(metrics::ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP).to have_received(:set)
+    end
+  end
+
+  describe "газ гаманця якоря" do
+    it "пише баланс і відношення до порога під парою ethereum/anchor" do
+      allow(metrics::ORACLE_BALANCE).to receive(:set)
+      allow(metrics::ORACLE_BALANCE_RATIO).to receive(:set)
+
+      described_class.new.perform
+
+      expect(metrics::ORACLE_BALANCE).to have_received(:set).with(threshold * 10, labels: gas_labels)
+      expect(metrics::ORACLE_BALANCE_RATIO).to have_received(:set).with(10.0, labels: gas_labels)
+    end
+
+    it "піднімає один алерт нижче порога і не дублює його на наступному зрізі" do
+      allow(client).to receive(:get_balance).and_return(threshold / 10)
+
+      expect { 2.times { described_class.new.perform } }
+        .to change { EwsAlert.where(message_key: "oracle_balance_low").count }.by(1)
+
+      # Усі параметри, які інтерполює шаблон алерту: загублений ключ ламав би текст мовчки.
+      alert = EwsAlert.find_by!(message_key: "oracle_balance_low")
+      expect(alert.message_params).to include(
+        "network" => "ethereum", "signer" => "anchor", "currency" => "ETH",
+        "balance" => "0.001000", "min_threshold" => "0.010000", "ratio" => 0.1
+      )
+    end
+
+    it "закриває висячий алерт, коли баланс повернувся над поріг" do
+      alert = hanging_alert
+
+      described_class.new.perform
+
+      expect(alert.reload.status).to eq("resolved")
+      expect(alert.resolution_log.last["key"]).to eq("oracle_balance_recovered")
+    end
+
+    it "не чіпає алерт іншої пари" do
+      other = EwsAlert.create!(
+        alert_type: :system_fault, severity: :critical, status: :active, message_key: "oracle_balance_low",
+        message_params: { network: "polygon", signer: "minter", balance: "0.010000",
+                          currency: "MATIC", min_threshold: "0.050000", ratio: 0.2 }
+      )
+
+      described_class.new.perform
+
+      expect(other.reload.status).to eq("active")
+    end
+
+    # 🔴 Збій читання — не вимір. Нуль у ґейджі читався б як «гаманець порожній», а
+    # закритий алерт — як «баланс відновлено»; жодного з двох ми не міряли.
+    context "when the balance could not be read" do
+      before { allow(client).to receive(:get_balance).and_raise(IOError, "rpc down") }
+
+      it "не пише ґейджів і подає власний голос лічильником" do
+        allow(metrics::ORACLE_BALANCE).to receive(:set)
+        allow(metrics::ORACLE_BALANCE_RATIO).to receive(:set)
+        allow(metrics::TREASURY_CHECK_ERRORS_TOTAL).to receive(:increment)
+
+        described_class.new.perform
+
+        expect(metrics::ORACLE_BALANCE).not_to have_received(:set)
+        expect(metrics::ORACLE_BALANCE_RATIO).not_to have_received(:set)
+        expect(metrics::TREASURY_CHECK_ERRORS_TOTAL)
+          .to have_received(:increment).with(labels: gas_labels.merge(error_type: "IOError"))
+      end
+
+      it "лишає висячий алерт про порожній гаманець активним" do
+        alert = hanging_alert
+
+        described_class.new.perform
+
+        expect(alert.reload.status).to eq("active")
+      end
+    end
+
+    # Лічильник «не прочитано» — про читання й лише про нього: збій запису алерту під цим
+    # іменем слав би оператора перевіряти RPC, коли баланс якраз прочитано. Такий збій
+    # не ковтається: він летить у Sidekiq, і голосом стає сама джоба.
+    it "збій запису алерту летить із воркера і не рахується збоєм читання" do
+      allow(client).to receive(:get_balance).and_return(threshold / 10)
+      allow(EwsAlert).to receive(:oracle_balance_low!).and_raise(ActiveRecord::StatementInvalid, "db down")
+      allow(metrics::TREASURY_CHECK_ERRORS_TOTAL).to receive(:increment)
+      allow(metrics::ORACLE_BALANCE).to receive(:set)
+      allow(metrics::ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP).to receive(:set)
+
+      expect { described_class.new.perform }.to raise_error(ActiveRecord::StatementInvalid)
+
+      # Штамп глибин уже стоїть: газ іде ПІСЛЯ нього, тож його збій штампа не забирає.
+      expect(metrics::ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP).to have_received(:set)
+      expect(metrics::TREASURY_CHECK_ERRORS_TOTAL).not_to have_received(:increment)
+      expect(metrics::ORACLE_BALANCE).to have_received(:set).with(threshold / 10, labels: gas_labels)
+    end
+
+    # Поріг, виставлений у нуль, — «мінімуму не задано»: відношення до порога не існує
+    # (і ділити нема на що), а будь-який виміряний баланс закриває висячу тривогу.
+    it "без порога пише лише баланс і закриває висячий алерт" do
+      allow(Ethereum::StateAnchorService).to receive(:min_balance_wei).and_return(0)
+      allow(client).to receive(:get_balance).and_return(1)
+      allow(metrics::ORACLE_BALANCE).to receive(:set)
+      allow(metrics::ORACLE_BALANCE_RATIO).to receive(:set)
+      alert = hanging_alert
+
+      described_class.new.perform
+
+      expect(metrics::ORACLE_BALANCE).to have_received(:set).with(1, labels: gas_labels)
+      expect(metrics::ORACLE_BALANCE_RATIO).not_to have_received(:set)
+      expect(alert.reload.status).to eq("resolved")
+    end
+
+    # Роль без жодного бекенду підпису — якір на цьому слоті не активовано: серії немає,
+    # тривоги немає. Порожній гаманець і відсутній гаманець — різні стани.
+    it "мовчить, коли якір на слоті не активовано" do
+      allow(Web3::OracleSigner).to receive(:address_for).with(:anchor).and_return(nil)
+      allow(metrics::ORACLE_BALANCE).to receive(:set)
+
+      expect { described_class.new.perform }.not_to change(EwsAlert, :count)
+
+      expect(metrics::ORACLE_BALANCE).not_to have_received(:set)
+      expect(client).not_to have_received(:get_balance)
+    end
+  end
+
+  it "стоїть у розкладі кожні 15 хвилин у черзі якоря" do
+    schedule = YAML.load_file(Rails.root.join("config/sidekiq.yml"), permitted_classes: [ Symbol ], aliases: true)
+                   .dig(:scheduler, :schedule)
+    entry = schedule.values.find { |job| job["class"] == described_class.name }
+
+    expect(entry).to include("cron" => "*/15 * * * *")
+    expect(described_class.sidekiq_options["queue"]).to eq("web3_low")
+  end
+end

@@ -65,6 +65,7 @@ Ethereum L1 State Anchor — це **фінальна печатка** всьог
 | `EthereumAnchorWorker` | `app/workers/ethereum_anchor_worker.rb` | ✅ Real |
 | `EthereumAnchorConfirmationWorker` [ARCH.66] | `app/workers/ethereum_anchor_confirmation_worker.rb` | ✅ Real |
 | `StuckSentAnchorSweeperWorker` [ARCH.66] | `app/workers/stuck_sent_anchor_sweeper_worker.rb` | ✅ Real |
+| `EthereumAnchorSamplerWorker` | `app/workers/ethereum_anchor_sampler_worker.rb` | ✅ Real |
 | `Ethereum::StateAnchorService` | `app/services/ethereum/state_anchor_service.rb` | ✅ Real |
 | `EthereumAnchor` | `app/models/ethereum_anchor.rb` | ✅ Real |
 | Міграція (base) | `db/migrate/20260415140000_create_ethereum_anchors.rb` | ✅ Applied |
@@ -395,9 +396,13 @@ Backstop, коли САМ поллер загинув до вичерпання 
 
 ### Observability
 
-- `silkennet_ethereum_anchor_stuck_sent_depth` (gauge) — рахує scope `stuck_sent` (НЕ весь `:sent` — здоровий anchor у вікні підтвердження давав би хибний щотижневий page). Семплить `Treasury::MonitorService` (15-хв, freshness проти restart-обнулення in-process gauge). Alert `sn-alert-ethereum-anchor-stuck-sent` (P1, `min_over_time[2h] > 0`).
-- `silkennet_ethereum_anchor_manual_review_depth` (gauge) — anchor, ескальований у `:manual_review` (термінальний, поза sweeper/detect_missed → без gauge невидимий — лише 8-денний missed-weeks-лаг ловив би). Семплить `Treasury::MonitorService`. Alert `sn-alert-ethereum-anchor-manual-review` (P1).
+- `silkennet_ethereum_anchor_stuck_sent_depth` (gauge) — рахує scope `stuck_sent` (НЕ весь `:sent` — здоровий anchor у вікні підтвердження давав би хибний щотижневий page). Семплить `EthereumAnchorSamplerWorker` (15-хв, freshness проти restart-обнулення in-process gauge). Alert `sn-alert-ethereum-anchor-stuck-sent` (P1, `min_over_time[2h] > 0`).
+- `silkennet_ethereum_anchor_manual_review_depth` (gauge) — anchor, ескальований у `:manual_review` (термінальний, поза sweeper/detect_missed → без gauge невидимий — лише 8-денний missed-weeks-лаг ловив би). Семплить той самий семплер. Alert `sn-alert-ethereum-anchor-manual-review` (P1).
 - `silkennet_ethereum_anchor_reverted_total` (counter) — детермінований contract-revert = аномалія. Alert `sn-alert-ethereum-anchor-reverted` (P2-info).
+- `silkennet_ethereum_anchor_sample_timestamp_seconds` (gauge) — свідок свіжості двох глибин вище: обидві в нормі нуль, тож мертвий семплер заморожував би їх на значенні, яке правила читають як здоровʼя. Alert `sn-alert-ethereum-anchor-sample-stale` (P1, 2 год). Механіка штампа — [`06_03 §2.8`](06_03_Prometheus_Observability).
+- **Газ гаманця якоря** знімає той самий семплер: `silkennet_oracle_balance` і `silkennet_oracle_balance_ratio` під парою `ethereum`/`anchor`, алерт `oracle_balance_low` нижче порога й закриття на виміряному одужанні. Поріг семплера й гарда перед відправкою має один дім — `Ethereum::StateAnchorService.min_balance_wei`. Збій читання балансу ґейджів не обнуляє й алерту не закриває — його голос `silkennet_treasury_check_errors_total`; збій порога чи запису алерту під це імʼя не потрапляє — він летить у Sidekiq.
+
+⛔ **Спостережуваність якоря живе в якорі, не в грошовому моніторі** (⚖️ founder 2026-11-28, «П4 — розшивання» — [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)): тижневий якір переживає зріз грошового шляху, тож семплер, його штамп і правило не залежать від `Treasury::MonitorService`. Спільне з грошовим шляхом, яке якір тримає й зріз не зносить: зі спільної бази Web3-воркерів — `RPC_TRANSIENT_ERRORS`, `with_web3_error_handling`, `within_rpc_limit` разом із тим, на що вони спираються в `ApplicationWeb3Worker`, і `Mrv::WINDOW_GRACE`; з газу — ґейджі `silkennet_oracle_balance` · `silkennet_oracle_balance_ratio`, лічильник `silkennet_treasury_check_errors_total` і правила на них, ключі алерту `oracle_balance_low` · `oracle_balance_recovered`, параметр `oracle_min_balance_eth`, черга `web3_low`. ⚠️ Перелік — те, що знайдено, не доведена повнота; і окремо — операторський зонд `rake treasury:balances`: він перебирає `Treasury::MonitorService::WALLETS` і домішує гаманець якоря, тож зріз монітора мусить лишити зонд із самим гаманцем якоря.
 
 > **Активація gated на деплой контракту** (SEC.1): `ETHEREUM_ANCHOR_CONTRACT`/`_PRIVATE_KEY` не задані → anchor-path структурно неактивний, тож `:sent` не досягається і обидва воркери natural-inert. Код pre-deploy готовий. F2a double-send закрито nonce-persist (↑ окремий під-розділ).
 
@@ -451,6 +456,15 @@ Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 | `uses the web3_low queue` | Правильна черга |
 | `has retry set to 5` | Кількість retry |
 | `re-raises errors after logging` | Error propagation для Sidekiq retry |
+
+### `spec/workers/ethereum_anchor_sampler_worker_spec.rb`
+
+| Тест | Що перевіряє |
+|------|-------------|
+| describe «глибини завислих печаток» | прострочений `:sent` і `:manual_review` рахуються нарізно, свіжий `:sent` — ні |
+| describe «штамп свіжості» | ставиться після зрізу глибин; не просувається, коли кинув зріз будь-якої з двох глибин (газ при цьому читається); збій читання балансу його не морозить |
+| describe «газ гаманця якоря» | ґейджі під парою ethereum/anchor · один алерт нижче порога без дубля, з усіма параметрами шаблону · закриття на одужанні лише своєї пари · на збої читання — без ґейджів, з лічильником помилок і без закриття алерту · збій запису алерту летить із воркера й збоєм читання не рахується, штамп глибин уже стоїть · без порога — лише баланс, висячий алерт закривається · неактивований якір мовчить |
+| `стоїть у розкладі кожні 15 хвилин у черзі якоря` | запис у `config/sidekiq.yml` і черга `web3_low` |
 
 ### `spec/models/ethereum_anchor_spec.rb`
 
