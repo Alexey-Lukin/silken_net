@@ -284,7 +284,12 @@ SELF=${BASH_SOURCE[0]:-$0}
 # ⊕ 25860 → 26102 (+242) — стояча вказівка founder-а 2026-11-18 («якщо у нашого проекту нема майбутнього, то напишеш») стала
 #   рядком завжди-завантаженої преамбули: її мить — будь-яка сесія, де приходить лаб-звіт чи польові дані, тож носій у файлі,
 #   який відкривають за подією, її не доніс би. Тіло (три умови, зобовʼязання машини) — `user_solo_founder`. Облік податку (1).
-IDX_BASELINE=${MEMORY_GATE_IDX_BASELINE:-26102}
+# ⊕ 26102 → 26307 (+205) — рядок присуду (`feedback_verdict_lifecycle`) доповнено правилами #44 (маятник подання) і #45
+#   (недозріле окремо = облік, не півприсуд), 2026-11-29, сесія подання «радіо з дерева»; записано тоді без обліку, облік
+#   податку (1) — тут, тим самим днем, разом із правкою нижче.
+# ⊕ 26307 → 26405 (+98) — маршрут до нового дому `project_product_funnel_2026_11` (воронка продуктів 1232 → 29 → 11, BIZ.27),
+#   вписаний під хаб ПЕРЕКОРІНЕННЯ замість окремого рядка; гачок англійською. Облік податку (1).
+IDX_BASELINE=${MEMORY_GATE_IDX_BASELINE:-26405}
 # The OUTER wall is not ours: Claude Code loads only the first 200 lines / 25 KB of MEMORY.md at session start and drops
 # the rest WITHOUT a sign (docs: code.claude.com/docs/en/memory). Unit measured 2026-10-17: NOT bytes (26 805 B loaded
 # whole, no «over its read limit» error in any transcript); characters and UTF-16 units cannot be told apart here
@@ -511,7 +516,9 @@ rb_dark() {
 # `feedback_external_sources`: дім за три тижні виріс на 12.7 kB і став за 200 B до стелі файлу, а росла в ньому карта сайтів).
 # 2026-11-19: 189 → 190 — журнал-двійник `log_rfq_scoring` (тіла підстав RFQ-шкал: провенанс судів, ціни, найслабші ланки;
 # виселила сесія HW.5, коли новий примірник шкали для неферментних хімічних ТЗ пробив стелю `project_02c_rfq_scoring`).
-CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-190}
+# 2026-11-29: 190 → 191 — дім `project_product_funnel_2026_11` (воронка продуктів 1232 → 29 → 11, BIZ.27: метод, присуди
+# founder-а, структурні висновки; дані — у корпусі естафет); підлога за ним.
+CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-191}
 
 # Index reach — DERIVED, never a constant, and the reason is a correction to an
 # earlier draft of this very block. Reach and corpus size count different
@@ -659,7 +666,9 @@ index_reach_expected() {
 # «ймовірно назавжди» (переказ зрізав слово-обмеження, +18); опис `project_vilize_03b_edge_crypto` казав «відкрите лише в
 # 00_07 §03b», а тіло шле відкриті ноги ще в §03a і §06 (−11).
 # 2026-11-18: 40961 → 41009 (+48) — опис нового дому `log_letter_threads` (стан тредів листування), один тригер англійською.
-DESC_BASELINE=${MEMORY_GATE_DESC_BASELINE:-41009}
+# 2026-11-29: 41009 → 41148 (+139) — опис нового дому `project_product_funnel_2026_11` (воронка продуктів), англійською
+# (написано ≈ 225 B, стиснуто до 139); чужих тригерів не різали.
+DESC_BASELINE=${MEMORY_GATE_DESC_BASELINE:-41148}
 
 # Content-overlap between two files. The corpus has ONE structural failure mode
 # no other check can see: a class written into two homes, where every link
