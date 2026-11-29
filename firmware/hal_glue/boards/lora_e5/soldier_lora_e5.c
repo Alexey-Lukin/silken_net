@@ -14,6 +14,8 @@
  * ⊕ [FW.70 ⚖️ 2026-11-26] Цей TU лінкують три образи — набір дефайнів у firmware/CMakeLists.txt:
  * логер пілота soldier_lora_e5 (без бенч-POST-ів), образ-самотест soldier_lora_e5_selftest
  * (CCM_SELFTEST · BME280_SELFTEST, без логера) і доказ лінку гейтованих гілок soldier_lora_e5_gated.
+ * ⊕ [FW.70 ⚖️ 2026-11-29] Четвертий — soldier_lora_e5_radio: доказ лінку зі справжнім SubGHz-драйвером
+ * (гілка SILKEN_REAL_RADIO нижче, конфігурація — radio/radio_conf.h). Не для прошивки.
  *
  * Межі першого зрізу — свідомі, не дефекти:
  *  · такт — MSI 48 МГц без LSE: клок-дерево вузла з LSE — board-freeze, а армінг WUT —
@@ -26,7 +28,8 @@
  *    (RUNBOOK 1.2). Результат POST переживає скид — його читають SWD-ом у режимі під
  *    скидом, до startup (RUNBOOK 2.1);
  *  · радіо — заглушка: radio.c без radio_conf.h не компілюється (board-freeze), а зрізам
- *    без радіо воно не потрібне. Send віддає OK, решта нічого не робить;
+ *    без радіо воно не потрібне. Send віддає OK, решта нічого не робить (у четвертому образі —
+ *    справжній драйвер, але з пасткою до першого звернення: факти модуля не звірені);
  *  · GPIO не налаштовано: цикл до сну пінів не торкається — окрім BME280: ключ на PB10 і
  *    I2C2 (HW.32, нижче) для CCM-кадру, бенч-POST BME280_SELFTEST (RUNBOOK 2.2б) і логера; і ще
  *    два споживачі логера (FW.70, нижче): консоль USART2 на PA2/PA3 лише у вікні на старті та
@@ -58,6 +61,9 @@
 #define POT_EXC_ADC_CHANNEL   ADC_CHANNEL_3
 #include "../../../soldier/main.c"
 #include <errno.h>
+#ifdef SILKEN_REAL_RADIO
+#include "radio_conf.h"   /* образ-доказ лінку зі справжнім драйвером — hal_glue/boards/lora_e5/radio/ */
+#endif
 
 /* ── Такт ────────────────────────────────────────────────────────────────── */
 void SystemClock_Config(void)
@@ -219,7 +225,21 @@ static void MX_RTC_Init(void)
     if (HAL_RTC_Init(&hrtc) != HAL_OK) Error_Handler();
 }
 
+#ifndef SILKEN_REAL_RADIO
 static void MX_SUBGHZ_Init(void) { /* радіо — заглушка нижче */ }
+#else
+/* [FW.70 ⚖️ founder 2026-11-29] Образ-доказ лінку soldier_lora_e5_radio: справжній SubGHz-
+ * драйвер замість заглушки. Не для прошивки — факти модуля не звірені (radio/radio_conf.h),
+ * тож до першого звернення до радіо образ падає в Error_Handler. Читання volatile, а не
+ * #if: інакше компілятор викинув би решту тіла, і лінк міряв би менше, ніж несе драйвер. */
+static volatile const uint8_t lora_e5_radio_facts_verified = LORA_E5_RADIO_FACTS_VERIFIED;
+static void MX_SUBGHZ_Init(void)
+{
+    if (!lora_e5_radio_facts_verified) Error_Handler();
+    hsubghz.Init.BaudratePrescaler = SUBGHZSPI_BAUDRATEPRESCALER_4;
+    if (HAL_SUBGHZ_Init(&hsubghz) != HAL_OK) Error_Handler();
+}
+#endif
 
 /* ── MSP: такти периферії, яких main.c не вмикає ─────────────────────────── */
 // Вектор PVD і його NVIC тут СВІДОМО відсутні: обидва тримає main.c (FW.69).
@@ -332,6 +352,47 @@ void *_sbrk(int incr)
     return prev;
 }
 
+#ifdef SILKEN_REAL_RADIO
+/* ── Радіо — справжній драйвер (образ-доказ лінку, шапка radio/radio_conf.h) ─────────── */
+void Silken_Radio_Subghz_Init(void) { MX_SUBGHZ_Init(); }
+
+/* Затримка, безпечна в перериванні (гоча firmware #21 ⊕): у потоці — HAL_Delay, у перериванні
+ * чи з вимкненими перериваннями SysTick не тікає, тож рахуємо такти. Число тактів на оберт — оцінка, не вимір. */
+void Silken_Radio_Delay_Ms(uint32_t ms)
+{
+    if (__get_IPSR() == 0u && __get_PRIMASK() == 0u) { HAL_Delay(ms); return; }
+    for (volatile uint32_t n = ms * (SystemCoreClock / 8000u); n != 0u; n--) { }
+}
+
+/* Джерело часу мʼякого таймера драйвера (queen/lorawan_glue/soft_timer). Диспетчера ніхто не
+ * кличе: програмні TX/RX-таймаути драйвера в цьому образі не спрацьовують — вузол чекає кінця
+ * ефіру сам (Lora_Phy_Send, гоча firmware #20), а таймаути — нога bring-up на кремнії. */
+uint32_t Soft_Timer_Now_Ms(void) { return HAL_GetTick(); }
+
+void HAL_SUBGHZ_MspInit(SUBGHZ_HandleTypeDef *h)
+{
+    (void)h;
+    __HAL_RCC_SUBGHZSPI_CLK_ENABLE();
+    /* Пріоритет і маскування переривання радіо перед сном (гочі firmware #24 · #26) — bring-up; там само:
+     * PVD із вищим пріоритетом може витіснити HAL_SUBGHZ_IRQHandler посеред транзакції, і тоді
+     * Radio.Standby()/Sleep() рятівника відпадуть через HAL_BUSY. */
+    HAL_NVIC_SetPriority(SUBGHZ_Radio_IRQn, 1, 0);
+    HAL_NVIC_EnableIRQ(SUBGHZ_Radio_IRQn);
+}
+void SUBGHZ_Radio_IRQHandler(void) { HAL_SUBGHZ_IRQHandler(&hsubghz); }
+
+/* Хуки плати. ЗАГЛУШКА-ФАКТ на кожному, що несе факт модуля: піни RF-перемикача, плече PA і
+ * DCDC для варіанта LE не звірені (пін-мапа mini рядка перемикача не має — docs/03_01). */
+int32_t RBI_Init(void) { return 0; }
+int32_t RBI_ConfigRFSwitch(RBI_Switch_TypeDef config) { (void)config; return 0; } /* ЗАГЛУШКА-ФАКТ: пінів не рухає */
+int32_t RBI_GetTxConfig(void) { return RBI_CONF_RFO_HP; }                          /* ЗАГЛУШКА-ФАКТ: LoRa-E5 — лише RFO_HP, LE схожа на LP; судить стенд (гоча #16) */
+int32_t RBI_IsTCXO(void) { return 1; }                                             /* TCXO в модулі — docs/03_01, пін-мапа mini */
+int32_t RBI_IsDCDC(void) { return 0; }                                             /* ЗАГЛУШКА-ФАКТ: SMPS модуля не звірено */
+int32_t RBI_GetRFOMaxPowerConfig(RBI_RFOMaxPowerConfig_TypeDef config)
+{
+    return (config == RBI_RFO_LP_MAXPOWER) ? 15 : 22;                              /* стелі кристала, не плати */
+}
+#else
 /* ── Радіо — заглушка: усі поля Radio_s, бо порожнє поле — виклик за NULL ── */
 static void           Stub_Init(RadioEvents_t *e) { (void)e; }
 static RadioState_t   Stub_GetStatus(void) { return RF_IDLE; }
@@ -396,3 +457,4 @@ const struct Radio_s Radio = {
     .TransmitLongPacket = Stub_TxLong, .ReceiveLongPacket = Stub_RxLong,
     .LrFhssSetCfg = Stub_LrFhssSetCfg, .LrFhssGetTimeOnAirInMs = Stub_LrFhssToa,
 };
+#endif /* SILKEN_REAL_RADIO */

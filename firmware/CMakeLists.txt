@@ -95,7 +95,8 @@ if(CMAKE_CROSSCOMPILING)
   # компілятором у CI. Уже зловив: __HAL_RCC_CRYP_* (F4-стиль) ≠ WL
   # __HAL_RCC_AES_*. [Шлях A] radio.h тепер СПРАВЖНІЙ Semtech-header із
   # stm32-mw-subghz-phy @v1.5.0 (owned-стаб hal_glue/radio.h видалено);
-  # radio.c/radio_driver.c НЕ компілюються (потребують radio_conf.h — .ioc).
+  # radio.c/radio_driver.c НЕ компілюються (потребують radio_conf.h — .ioc) — крім образу-доказу
+  # лінку soldier_lora_e5_radio нижче (⚖️ 2026-11-29: власний radio_conf.h для mini).
   # Повний link (startup/ld/radio middleware .c) — HAL-фаза. docs/03_01 §12.4.
   option(SILKEN_WITH_HAL "HAL compile-lane: soldier/queen main.c vs vendored WL HAL" OFF)
   if(SILKEN_WITH_HAL)
@@ -239,7 +240,7 @@ if(CMAKE_CROSSCOMPILING)
     # лінкують, тож посилання без дефініції (клас link-бомби ARCH.26) бачить лише цей
     # таргет. Рукописна плата hal_glue/boards/lora_e5/ (тіла MX_* і MSP, заглушка
     # радіо, newlib _sbrk) + вендорний startup і system + модулі WL-HAL, яких торкається
-    # цикл. Образів три — спільне в foreach нижче, різниця — набір дефайнів після нього. Межі зрізу (MSI без LSE, RTC на LSI, без WUT, радіо-заглушка) —
+    # цикл. Образів чотири — спільне в foreach нижче, різниця — набір дефайнів після нього. Межі зрізу (MSI без LSE, RTC на LSI, без WUT, радіо-заглушка) —
     # шапка soldier_lora_e5.c і docs/03_01 §12.4. ⚠️ Локально на darwin-тулчейні лінк
     # просить libssp (скіл firmware #7 (4)); CI-тулчейн її має.
     if(NOT DEFINED SILKEN_MRUBY_ARM_LIB)
@@ -289,8 +290,9 @@ if(CMAKE_CROSSCOMPILING)
     #    відкриє фліп (CCM, Standby, MPU, CAD/TDMA, ratchet, mesh), лінкується вже сьогодні. Доказ
     #    лінку, не образ для прошивки: радіо — та сама заглушка. Пару «POST + гейти» не лінкує ніхто —
     #    свідомо: гейтованих гілок POST не має.
-    # Лінкер-карта одна на всі три (FLASH 208 КБ під журналом), тож переповнення будь-якого валить лінк.
-    foreach(_img soldier_lora_e5 soldier_lora_e5_selftest soldier_lora_e5_gated)
+    #  · soldier_lora_e5_radio — четвертий (⚖️ 2026-11-29): той самий список + справжній SubGHz-драйвер, доказ лінку — блок після циклу.
+    # Лінкер-карта одна на всі чотири (FLASH 208 КБ під журналом), тож переповнення будь-якого валить лінк.
+    foreach(_img soldier_lora_e5 soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_radio)
       add_executable(${_img} ${SOLDIER_LORA_E5_SRC})
       target_include_directories(${_img} PRIVATE
         hal_glue common
@@ -321,6 +323,24 @@ if(CMAKE_CROSSCOMPILING)
     target_compile_definitions(soldier_lora_e5 PRIVATE FW70_LOGGER_ENABLED=1)
     target_compile_definitions(soldier_lora_e5_selftest PRIVATE CCM_SELFTEST BME280_SELFTEST)
     target_compile_definitions(soldier_lora_e5_gated PRIVATE FW70_LOGGER_ENABLED=1 ${SILKEN_GATED_DEFS})
+    # [FW.70 ⚖️ founder 2026-11-29] soldier_lora_e5_radio — образ-доказ лінку зі СПРАВЖНІМ SubGHz-
+    # драйвером замість заглушки: без логера й без POST-ів, щоб число було ціною самого драйвера.
+    # Не для прошивки: факти модуля — позначені заглушки (hal_glue/boards/lora_e5/radio/radio_conf.h),
+    # і образ падає в Error_Handler до першого звернення до радіо. Мʼякий таймер і no-op лог —
+    # owned-шими Королеви (queen/lorawan_glue), яких вимагає той самий драйвер.
+    target_sources(soldier_lora_e5_radio PRIVATE
+      ${SILKEN_EXTERN}/subghz-phy/radio_driver/radio.c
+      ${SILKEN_EXTERN}/subghz-phy/radio_driver/radio_driver.c
+      ${SILKEN_EXTERN}/subghz-phy/radio_driver/radio_fw.c
+      queen/lorawan_glue/soft_timer.c
+      ${WL_HAL_SRC}/stm32wlxx_hal_subghz.c)
+    target_include_directories(soldier_lora_e5_radio PRIVATE ${LORA_E5_DIR}/radio queen/lorawan_glue)
+    target_compile_definitions(soldier_lora_e5_radio PRIVATE SILKEN_REAL_RADIO=1)
+    set_source_files_properties(
+      ${SILKEN_EXTERN}/subghz-phy/radio_driver/radio.c
+      ${SILKEN_EXTERN}/subghz-phy/radio_driver/radio_driver.c
+      ${SILKEN_EXTERN}/subghz-phy/radio_driver/radio_fw.c
+      PROPERTIES COMPILE_OPTIONS "-w")
     # Вендорні TU (HAL, startup, system) — не наш код: їхні попередження не чистимо.
     set_source_files_properties(
       ${SILKEN_EXTERN}/cmsis-device-wl/Source/Templates/system_stm32wlxx.c
