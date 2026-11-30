@@ -151,7 +151,7 @@ RSpec.describe "filter_parameter_logging initializer" do # rubocop:disable RSpec
         # гейт і почервонів: `users.locale` був у списку наперед, `organizations`
         # — ні, і асиметрія вилізла рівно на міграції [I18N.1].
         "organizations" => %w[name registry_id data_region hadron_kyc_status
-                              crypto_public_address solana_public_address locale]
+                              crypto_public_address locale]
       }
     end
 

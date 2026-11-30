@@ -4,7 +4,7 @@
 # [SEC.36, ⚖️ founder 2026-10-24] `peaq_did` не віддається: жодна сторінка його не друкує, а стеля
 # JSON — те, що вже показує HTML (прецедент `AiInsightBlueprint`). Знято за ФОРМОЮ, не за
 # чутливістю: DID публічний за побудовою (peaq-реєстр), тож «він і так публічний» — не підстава
-# повертати.
+# повертати. ⊕ [DOC-T.131 · W5] Саму колонку знято міграцією `RemoveW5VendorColumns`.
 class TreeBlueprint < Blueprinter::Base
   identifier :id
 

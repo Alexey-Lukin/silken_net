@@ -305,9 +305,7 @@ CREATE TABLE public.audit_logs (
     ip_address character varying,
     user_agent character varying,
     chain_hash character varying,
-    ipfs_cid character varying,
-    l1_anchor_tx_hash character varying,
-    archive_requested_at timestamp(6) without time zone
+    l1_anchor_tx_hash character varying
 );
 
 
@@ -1095,10 +1093,7 @@ CREATE TABLE public.maintenance_records (
     latitude numeric(10,6),
     longitude numeric(10,6),
     biomass_yield_kg numeric(10,2),
-    biomass_passport_tx_hash character varying,
-    puro_earth_corc_ref character varying,
     system_generated boolean DEFAULT false NOT NULL,
-    biomass_passport_status character varying,
     attested_by_id bigint,
     attested_at timestamp(6) without time zone
 );
@@ -1138,8 +1133,7 @@ CREATE TABLE public.naas_contracts (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     cancellation_terms jsonb DEFAULT '{}'::jsonb,
-    cancelled_at timestamp(6) without time zone,
-    hadron_asset_id character varying
+    cancelled_at timestamp(6) without time zone
 );
 
 
@@ -1175,7 +1169,6 @@ CREATE TABLE public.organizations (
     billing_email character varying,
     ai_sensitivity numeric(3,2) DEFAULT 0.7,
     data_region character varying DEFAULT 'eu-west'::character varying,
-    solana_public_address character varying,
     hadron_kyc_status character varying DEFAULT 'pending'::character varying NOT NULL,
     locale character varying,
     stream_epoch integer DEFAULT 1 NOT NULL
@@ -1893,7 +1886,6 @@ CREATE TABLE public.trees (
     firmware_version character varying,
     latest_voltage_mv integer,
     firmware_update_status integer DEFAULT 0 NOT NULL,
-    peaq_did character varying,
     peaq_did_compromised boolean DEFAULT false NOT NULL,
     latest_stress_index numeric(4,3),
     silicon_uid_hex character varying,
@@ -1977,7 +1969,6 @@ CREATE TABLE public.wallets (
     updated_at timestamp(6) without time zone NOT NULL,
     organization_id bigint,
     locked_balance numeric(24,6) DEFAULT 0.0 NOT NULL,
-    solana_public_address character varying,
     hadron_kyc_status character varying DEFAULT 'pending'::character varying,
     lineage_cursor_at timestamp without time zone,
     lineage_cursor_log_id bigint,
@@ -3484,13 +3475,6 @@ CREATE INDEX index_audit_logs_on_user_id ON public.audit_logs USING btree (user_
 
 
 --
--- Name: index_audit_logs_pending_archive; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_audit_logs_pending_archive ON public.audit_logs USING btree (archive_requested_at) WHERE ((archive_requested_at IS NOT NULL) AND (ipfs_cid IS NULL));
-
-
---
 -- Name: index_bio_contract_firmwares_on_is_active; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3708,13 +3692,6 @@ CREATE INDEX index_naas_contracts_on_cluster_id_and_status ON public.naas_contra
 
 
 --
--- Name: index_naas_contracts_on_hadron_asset_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_naas_contracts_on_hadron_asset_id ON public.naas_contracts USING btree (hadron_asset_id);
-
-
---
 -- Name: index_naas_contracts_on_organization_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3918,13 +3895,6 @@ CREATE UNIQUE INDEX index_trees_on_did ON public.trees USING btree (did);
 
 
 --
--- Name: index_trees_on_peaq_did; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX index_trees_on_peaq_did ON public.trees USING btree (peaq_did);
-
-
---
 -- Name: index_trees_on_silicon_uid_hex; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3950,13 +3920,6 @@ CREATE INDEX index_trees_on_tiny_ml_model_id ON public.trees USING btree (tiny_m
 --
 
 CREATE INDEX index_trees_on_tree_family_id ON public.trees USING btree (tree_family_id);
-
-
---
--- Name: index_trees_pending_peaq_did; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_trees_pending_peaq_did ON public.trees USING btree (id) WHERE (peaq_did IS NULL);
 
 
 --
@@ -5436,6 +5399,7 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261130210000'),
 ('20261128200000'),
 ('20261104120000'),
 ('20261026150100'),

@@ -20,17 +20,18 @@ RSpec.describe AuditLogWorker, type: :worker do
     end
   end
 
-  # [DOC-T.131 · W5] Джоби, поставлені в чергу до деплою зрізу, несуть другий аргумент —
-  # колишній прапор архіву. Арність лишається на один реліз: такий джоб мусить записати
-  # лог і не поставити жодного outbox-маркера.
+  # [DOC-T.131 · W5] Двоаргументний джоб (колишній прапор архіву) приходить лише зі старого образу,
+  # тобто з id старої бази — і мусить ПАДАТИ, а не писати незнімний рядок аудиту (шапка воркера).
+  # Пін стереже, щоб терпиму арність не повернули «для сумісності».
   describe "#perform with the legacy archive flag" do
-    it "creates the log and ignores the flag" do
+    it "refuses loudly and writes nothing" do
       user = create(:user)
       attrs = { "user_id" => user.id, "organization_id" => user.organization_id,
                 "action" => "blockchain_tx_confirm" }
 
-      expect { described_class.new.perform(attrs, true) }.to change(AuditLog, :count).by(1)
-      expect(AuditLog.last.archive_requested_at).to be_nil
+      before_count = AuditLog.count
+      expect { described_class.new.perform(attrs, true) }.to raise_error(ArgumentError)
+      expect(AuditLog.count).to eq(before_count)
     end
   end
 

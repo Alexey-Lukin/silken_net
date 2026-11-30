@@ -40,7 +40,7 @@ class AuditLog < ApplicationRecord
   # механічний `updated_at`. delete_all/update_all обходять колбеки — org-каскад
   # закрито restrict_with_error. [DOC-T.131 · W5] Архівні колонки (`ipfs_cid`,
   # `archive_requested_at`) писала лише нога Filecoin, знята зрізом W5; самі колонки
-  # ідуть міграцією W5.
+  # знято міграцією `RemoveW5VendorColumns`.
   MUTABLE_COLUMNS = %w[updated_at].freeze
 
   before_update :forbid_business_field_mutation!

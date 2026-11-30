@@ -108,13 +108,6 @@ RSpec.describe AuditLog, type: :model do
       expect { log.save! }.not_to raise_error
     end
 
-    # [DOC-T.131 · W5] Архівні колонки писала лише нога Filecoin; після зрізу вони не
-    # мутабельні, як і решта бізнес-полів.
-    it "forbids the former archival fields" do
-      expect { log.update!(ipfs_cid: "bafybeigdyrzt5example") }
-        .to raise_error(ActiveRecord::ReadOnlyRecord, /ipfs_cid/)
-    end
-
     it "raises on destroy" do
       expect { log.destroy! }.to raise_error(ActiveRecord::ReadOnlyRecord, /append-only/)
     end
