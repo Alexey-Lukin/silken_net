@@ -73,14 +73,6 @@
 #       boots roles per host, so a role with no hosts never runs; carrier: B3 again (a canopy
 #       coap WITH hosts is red).
 #
-# 🔴 HADRON: this role carries NO `HADRON_API_KEY` by construction — the quintet array IS the
-# whole of `job.env.secret` (B3 pins the exact set), and that key is Console-injected at
-# activation (06_04 §5.7), never a deploy-surface name. Measured 2026-09-02:
-# `api.hadron.polygon.technology` has NO DNS record and NO archived snapshot ever (00_07
-# ARCH.118), so the hazard this comment used to name — staging submitting personas to a
-# vendor's PRODUCTION KYC — has no vendor to reach. A blank key still makes
-# `Polygon::HadronComplianceService` RAISE under `Rails.env.production?`: loud. Keep it so.
-#
 # Connection budget: the two canopy rows and the 266/400 total live in ONE home, 06_01
 # §Розрахунок max_connections — not here. `-c 4` and `DB_POOL: 6` are ONE decision (the pool
 # must exceed Sidekiq concurrency, 06_05); carrier: `spec/deploy/kamal_config_validity_spec.rb`

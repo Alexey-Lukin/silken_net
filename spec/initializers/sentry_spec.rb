@@ -86,8 +86,7 @@ RSpec.describe Sentry do
     it "excludes domain-specific handled errors" do
       expect(excluded).to include(
         "HardwareKeyService::RotationPendingError",
-        "BioContractFirmware::IntegrityError",
-        "Polygon::HadronComplianceService::ComplianceError"
+        "BioContractFirmware::IntegrityError"
       )
     end
   end

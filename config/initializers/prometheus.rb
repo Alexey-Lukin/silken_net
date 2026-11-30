@@ -81,8 +81,8 @@ module SilkenNet
     #     селектор, знятий cron, помилковий фільтр), лишає лічильник у нулі —
     #     нуль спроб для SLO-відношення невідрізненний від спокою, бо алерт
     #     `sn-alert-mint-slo-breach` несе гард `and attempts > 0`. Форма —
-    #     глибина застряглої популяції, за прецедентом `hadron_kyc_pending_depth`
-    #     [ARCH.65]: «нуль подій» лікується лічильником СТАНУ, не подій.
+    #     глибина застряглої популяції: «нуль подій» лікується лічильником СТАНУ,
+    #     не подій.
     MINT_CHUNK_ERRORS_TOTAL = REGISTRY.counter(
       :silkennet_mint_chunk_errors_total,
       docstring: "Per-wallet mint failures swallowed by EvaluateTreeBatchWorker (job still reports success)"
@@ -345,16 +345,6 @@ module SilkenNet
     BLOCKCHAIN_LIMBO_LOCKED_TOTAL = REGISTRY.gauge(
       :silkennet_blockchain_limbo_locked_total,
       docstring: "Sum of locked_points on unsettled (:sent/:manual_review) tx older than 1h (funds in limbo)"
-    )
-    # [ARCH.65] Hadron-KYC backlog видимість. `HadronKycVerificationWorker` exhaust →
-    # `hadron_kyc_status` "pending" → тихий mint-skip бенефіціара. 🔴 [ARCH.118] це НЕ
-    # «застрягло під час простою вендора»: продукту Polygon Hadron не існує, писач
-    # approved не має адресата, тож ґейдж рахує бенефіціарів, яких мінт скіпає ЩОЦИКЛ,
-    # доки провайдера не обрано (00_07 BIZ.20). Семплить `HadronKycReverifyWorker`
-    # (:50 щогодини). 06_03 §2.8 money-path SLO.
-    HADRON_KYC_PENDING_DEPTH = REGISTRY.gauge(
-      :silkennet_hadron_kyc_pending_depth,
-      docstring: "Count of Wallet+Organization rows with hadron_kyc_status=pending (KYC backlog gating mint)"
     )
     # [G2] db↔on-chain drift — ChainAuditService рахує |Σmints−Σburns − totalSupply|; без gauge
     # drift невидимий, поки хтось не відкриє сторінку аудиту.

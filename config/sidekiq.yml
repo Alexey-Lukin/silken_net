@@ -44,7 +44,7 @@
   - web3_critical
   # [WEB3 СТАНДАРТ]: Стандартні Web3 операції — Celo, Solana, peaq DID.
   - web3      
-  # [WEB3 НИЗЬКИЙ]: Некритичні Web3 задачі — L1 anchoring (раз/тиждень), Hadron.
+  # [WEB3 НИЗЬКИЙ]: Некритичні Web3 задачі — L1 anchoring (раз/тиждень).
   - web3_low
   # [ЕМІСІЯ — ГОЛОВА МІНТ-DAG]: TokenomicsEvaluator → EvaluateTreeBatch → `lock_and_mint!`
   # + MintStallProbe. Найнижча черга ГРОШОВОГО процесу (⚖️ ARCH.59, founder 2026-11-04):
@@ -236,16 +236,6 @@
     celo_reward_reconcile:
       cron: '25,55 * * * *' # Кожні 30 хв (:25/:55, зміщено від stuck_sent :05/:35 та insurance :15/:45)
       class: CeloRewardReconcileWorker
-
-    # --- ЦИКЛ HADRON-KYC ВІДНОВЛЕННЯ (The Stuck-KYC Net) [ARCH.65] ---
-    # HadronKycVerificationWorker enqueue'иться разово (after_commit на адресі) без
-    # exhausted-hook — вичерпані 5 retry → KYC "pending" → тихий mint-скіп.
-    # 🔴 [ARCH.118] модель «вендор лежить» СПРОСТОВАНО: продукту Polygon Hadron не
-    # існує, писач approved не має адресата, тож auto-heal неможливий за побудовою —
-    # сітка переозброює драбину в нікуди. Доля цього крону — ⚖️ 00_07 ARCH.119.
-    hadron_kyc_reverify:
-      cron: '50 * * * *' # Щогодини о :50
-      class: HadronKycReverifyWorker
 
     # --- ЦИКЛ АНКОР-ВІДНОВЛЕННЯ (The L1 Confirmation Net) [ARCH.66] ---
     # Backstop для EthereumAnchorConfirmationWorker: якщо поллер загинув до вичерпання

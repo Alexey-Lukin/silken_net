@@ -57,15 +57,13 @@ class Wallet < ApplicationRecord
   validates_eth_address :crypto_public_address, allow_blank: true
 
   # [KYC.1] KYC чіпляється до адреси-бенефіціара: власна адреса → власний статус;
-  # зміна адреси = новий суб'єкт → скидання у pending + ре-верифікація.
-  # rubocop:disable Rails/ActiveRecordCallbacksOrder -- обидві позиції свідомі:
+  # зміна адреси = новий суб'єкт → скидання у pending. Рантайм-писача `approved` після
+  # зрізу W5 немає (⚖️ 01_03 §4 ⊕ «П4 — W5»), статус ставлять лише сіди — гейт іде з W1.
+  # rubocop:disable Rails/ActiveRecordCallbacksOrder -- позиція свідома:
   # `before_destroy` стоїть одразу за `dependent:`-асоціаціями (його `prepend: true`
-  # читається лише поруч із ними), а ця пара `before_update`+`after_commit` є
-  # ОДНИМ механізмом KYC.1 і розлучати її заради канонічного порядку — втрата.
+  # читається лише поруч із ними), а скидання KYC.1 стоїть біля гейта, який воно стереже.
   before_update :reset_hadron_kyc_on_address_change
   # rubocop:enable Rails/ActiveRecordCallbacksOrder
-  after_commit :enqueue_hadron_kyc_verification,
-               if: -> { saved_change_to_crypto_public_address? && crypto_public_address.present? }
 
   # [KYC.1] Ефективний KYC-гейт мінтингу — статус БЕНЕФІЦІАРА адреси призначення
   # (дзеркало lock_and_mint!: власна адреса АБО custodial-адреса організації).
@@ -378,19 +376,11 @@ class Wallet < ApplicationRecord
     throw :abort
   end
 
-  # [KYC.1] Явний одночасний сет статусу (verify-воркер / seeds) має пріоритет.
+  # [KYC.1] Явний одночасний сет статусу (seeds) має пріоритет.
   def reset_hadron_kyc_on_address_change
     return unless will_save_change_to_crypto_public_address?
     return if will_save_change_to_hadron_kyc_status?
 
     self.hadron_kyc_status = "pending"
-  end
-
-  # [ARCH.119 ⚖️ 2026-09-04] Дім гейта — `verification_reachable?` (сервіс);
-  # несконфігурована нога є retry-драбиною, не гардом.
-  def enqueue_hadron_kyc_verification
-    return unless Polygon::HadronComplianceService.verification_reachable?
-
-    HadronKycVerificationWorker.perform_async("Wallet", id)
   end
 end

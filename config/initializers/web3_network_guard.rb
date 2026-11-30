@@ -17,7 +17,7 @@
 
 Rails.application.config.after_initialize do
   # Enforce in production/canopy, or anywhere WEB3_STRICT_MODE=true (the same
-  # gate IoTeX / Hadron fail-closed under).
+  # gate the money-path services fail closed under).
   next unless Rails.env.production? || ENV["WEB3_STRICT_MODE"] == "true"
 
   # Dockerfile `assets:precompile` boots production with no secrets on purpose;

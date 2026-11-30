@@ -79,12 +79,12 @@ class Organization < ApplicationRecord
 
   # [KYC.1] KYC чіпляється до АДРЕСИ-бенефіціара (custodial-мінт іде сюди, коли
   # wallet без власної адреси): зміна адреси = новий суб'єкт верифікації →
-  # статус скидається у pending і верифікація йде заново (Hadron / dev-simulate).
+  # статус скидається у pending; рантайм-писача `approved` після зрізу W5 немає
+  # (⚖️ 01_03 §4 ⊕ «П4 — W5») — гейт мінту читає цю колонку до W1.
   HADRON_KYC_STATUSES = %w[pending approved rejected].freeze
   validates :hadron_kyc_status, inclusion: { in: HADRON_KYC_STATUSES }
 
   before_update :reset_hadron_kyc_on_address_change
-  after_commit :enqueue_hadron_kyc_verification, if: :saved_change_to_crypto_public_address?
 
   # AI-чутливість (The Brain Map)
   validates :ai_sensitivity, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 1 }, allow_nil: true
@@ -255,18 +255,11 @@ class Organization < ApplicationRecord
 
   private
 
-  # [KYC.1] Явний одночасний сет статусу (verify-воркер / seeds) має пріоритет.
+  # [KYC.1] Явний одночасний сет статусу (seeds) має пріоритет.
   def reset_hadron_kyc_on_address_change
     return unless will_save_change_to_crypto_public_address?
     return if will_save_change_to_hadron_kyc_status?
 
     self.hadron_kyc_status = "pending"
-  end
-
-  # [ARCH.119 ⚖️ 2026-09-04] Дзеркало гарда Wallet — дім у сервісі.
-  def enqueue_hadron_kyc_verification
-    return unless Polygon::HadronComplianceService.verification_reachable?
-
-    HadronKycVerificationWorker.perform_async("Organization", id)
   end
 end

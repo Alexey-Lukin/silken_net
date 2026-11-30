@@ -297,11 +297,10 @@ end
     expect(paging).to be_empty, "Регекс `#{source}` пейджить холодний шлях: #{paging.join(', ')}"
   end
 
-  it "the three INF.22 observability metrics are wired to an alert" do
+  it "the INF.22 observability metrics are wired to an alert" do
     %w[
       silkennet_anchor_missed_weeks_total
       silkennet_filecoin_unarchived_depth
-      silkennet_hadron_kyc_pending_depth
     ].each do |name|
       expect(referenced).to include(name), "#{name} втратив alert-правило (INF.22 регресія)"
     end

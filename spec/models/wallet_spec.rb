@@ -643,18 +643,15 @@ RSpec.describe Wallet, type: :model do
     end
   end
 
-  describe "KYC re-verification on address change (KYC.1)" do
+  describe "KYC reset on address change (KYC.1)" do
     let(:wallet) { create(:tree).wallet }
 
-    it "resets status to pending and enqueues verification when the address changes" do
+    it "resets status to pending when the address changes" do
       wallet.update!(crypto_public_address: "0x" + "b" * 40, hadron_kyc_status: "approved")
 
-      expect {
-        wallet.update!(crypto_public_address: "0x" + "c" * 40)
-      }.to change { HadronKycVerificationWorker.jobs.size }.by(1)
+      wallet.update!(crypto_public_address: "0x" + "c" * 40)
 
       expect(wallet.reload.hadron_kyc_status).to eq("pending")
-      expect(HadronKycVerificationWorker.jobs.last["args"]).to eq([ "Wallet", wallet.id ])
     end
 
     it "keeps an explicitly-set status when address and status change together" do

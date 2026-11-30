@@ -28,8 +28,7 @@
 #      `servers.job.env.secret` is an OWN array EXACTLY equal to the quintet (an own array
 #      replaces the inherited one, and those five names are what B4 remaps from the CANOPY_*
 #      twins) with the inherited `coap` role neutralised (`hosts: []`, never a second 5683/udp
-#      publisher on the shared host). Exactness doubles as the Hadron carrier: an extra name in
-#      that array is a deploy surface the slot must never carry.
+#      publisher on the shared host).
 #   B4. .kamal/secrets.canopy must remap EVERY shared external resource from its CANOPY_* twin
 #      with a LOUD placeholder fallback — NEVER a silent fall-through to the production name.
 #      🔴 The fallback's FORM is `$(printf '%s' "\${TWIN:-MARKER}")`, not `${TWIN:-MARKER}`: this
@@ -321,8 +320,7 @@ failures << "#{KAMAL_BASE}: signing quintet missing from servers.job env.secret:
 #     `.kamal/secrets.canopy` remaps from the CANOPY_* twins — B4), AND a declared `coap` role
 #     carries NO hosts (deep_merge cannot delete the base coap role, and a second `5683/udp`
 #     publisher on the shared host would collide with production's dormant fallback the day
-#     production deploys). Exactness is the Hadron carrier too: an extra name in that array
-#     (`HADRON_API_KEY`) is a deploy surface this slot must never have.
+#     production deploys).
 canopy_servers = configs[KAMAL_CANOPY]["servers"]
 if canopy_servers.is_a?(Hash)
   canopy_job = canopy_servers["job"]

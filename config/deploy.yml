@@ -340,7 +340,7 @@ env:
     #   WEB3_STRICT_MODE — "hardened runtime": no stubs, fail-closed guards. ON everywhere.
     #   WEB3_CHAIN_ENV   — "which chain may this slot touch": mainnet ⊥ testnet.
     #
-    # Web3 fail-closed: Hadron KYC raises on missing creds + oracle-callback HMAC fail-fast (SEC.5), not silent stub (INF.11).
+    # Web3 fail-closed: oracle-callback HMAC fail-fast (SEC.5), not silent stub (INF.11).
     # ⚠️ This line used to add "they check ONLY this flag, not Rails.env" — false since the
     # INF.11 hardening (2026-07-10) made both read `flag || Rails.env.production?`; it is the
     # belt-and-suspenders form, and a forgotten flag is NOT a fake-KYC mint.
