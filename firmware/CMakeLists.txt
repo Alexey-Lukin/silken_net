@@ -325,7 +325,7 @@ if(CMAKE_CROSSCOMPILING)
     target_compile_definitions(soldier_lora_e5_gated PRIVATE FW70_LOGGER_ENABLED=1 ${SILKEN_GATED_DEFS})
     # [FW.70 ⚖️ founder 2026-11-29] soldier_lora_e5_radio — образ-доказ лінку зі СПРАВЖНІМ SubGHz-
     # драйвером замість заглушки: без логера й без POST-ів, щоб число було ціною самого драйвера.
-    # Не для прошивки: факти модуля — позначені заглушки (hal_glue/boards/lora_e5/radio/radio_conf.h),
+    # Не для прошивки: факти модуля звірені лише за столом (hal_glue/boards/lora_e5/radio/radio_conf.h),
     # і образ падає в Error_Handler до першого звернення до радіо. Мʼякий таймер і no-op лог —
     # owned-шими Королеви (queen/lorawan_glue), яких вимагає той самий драйвер.
     target_sources(soldier_lora_e5_radio PRIVATE

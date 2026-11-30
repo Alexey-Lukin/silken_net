@@ -29,11 +29,12 @@
  *    скидом, до startup (RUNBOOK 2.1);
  *  · радіо — заглушка: radio.c без radio_conf.h не компілюється (board-freeze), а зрізам
  *    без радіо воно не потрібне. Send віддає OK, решта нічого не робить (у четвертому образі —
- *    справжній драйвер, але з пасткою до першого звернення: факти модуля не звірені);
+ *    справжній драйвер, але з пасткою до першого звернення: факти модуля звірені лише за столом);
  *  · GPIO не налаштовано: цикл до сну пінів не торкається — окрім BME280: ключ на PB10 і
  *    I2C2 (HW.32, нижче) для CCM-кадру, бенч-POST BME280_SELFTEST (RUNBOOK 2.2б) і логера; і ще
  *    два споживачі логера (FW.70, нижче): консоль USART2 на PA2/PA3 лише у вікні на старті та
- *    датчик дендрометра — ключ збудження PA0 і входи АЦП PB3/PB4 (образ-самотест логера не несе).
+ *    датчик дендрометра — ключ збудження PA0 і входи АЦП PB3/PB4 (образ-самотест логера не несе);
+ *    у четвертому образі — ще RF-перемикач модуля на PA4/PA5 (хуки RBI_* нижче).
  *
  * ⊕ [FW.70 ⚖️ 2026-11-25] Образ — носій логера П3: журнал на сторінках 104-121 (тому FLASH
  * лінкер-карти кінчається перед сторінкою 104), консоль UART на старті, MPU-розкладка
@@ -229,7 +230,7 @@ static void MX_RTC_Init(void)
 static void MX_SUBGHZ_Init(void) { /* радіо — заглушка нижче */ }
 #else
 /* [FW.70 ⚖️ founder 2026-11-29] Образ-доказ лінку soldier_lora_e5_radio: справжній SubGHz-
- * драйвер замість заглушки. Не для прошивки — факти модуля не звірені (radio/radio_conf.h),
+ * драйвер замість заглушки. Не для прошивки — факти модуля звірені лише за столом (radio/radio_conf.h),
  * тож до першого звернення до радіо образ падає в Error_Handler. Читання volatile, а не
  * #if: інакше компілятор викинув би решту тіла, і лінк міряв би менше, ніж несе драйвер. */
 static volatile const uint8_t lora_e5_radio_facts_verified = LORA_E5_RADIO_FACTS_VERIFIED;
@@ -354,7 +355,10 @@ void *_sbrk(int incr)
 
 #ifdef SILKEN_REAL_RADIO
 /* ── Радіо — справжній драйвер (образ-доказ лінку, шапка radio/radio_conf.h) ─────────── */
-void Silken_Radio_Subghz_Init(void) { MX_SUBGHZ_Init(); }
+#include "radio_driver.h"   /* SUBGRF_*Register · SUBGRF_*DeviceErrors · SUBGHZ_SMPSC0R · SMPS_CLK_DET_ENABLE */
+/* RADIO_INIT: перший виклик SUBGRF_Init. Помилки радіо чистимо ДО SetTcxoMode — з TCXO XoscStart
+ * защіпається вже при скиді (свідок lora_e5_radio_dev_errors нижче). */
+void Silken_Radio_Subghz_Init(void) { MX_SUBGHZ_Init(); SUBGRF_ClearDeviceErrors(); }
 
 /* Затримка, безпечна в перериванні (гоча firmware #21 ⊕): у потоці — HAL_Delay, у перериванні
  * чи з вимкненими перериваннями SysTick не тікає, тож рахуємо такти. Число тактів на оберт — оцінка, не вимір. */
@@ -381,16 +385,89 @@ void HAL_SUBGHZ_MspInit(SUBGHZ_HandleTypeDef *h)
 }
 void SUBGHZ_Radio_IRQHandler(void) { HAL_SUBGHZ_IRQHandler(&hsubghz); }
 
-/* Хуки плати. ЗАГЛУШКА-ФАКТ на кожному, що несе факт модуля: піни RF-перемикача, плече PA і
- * DCDC для варіанта LE не звірені (пін-мапа mini рядка перемикача не має — docs/03_01). */
-int32_t RBI_Init(void) { return 0; }
-int32_t RBI_ConfigRFSwitch(RBI_Switch_TypeDef config) { (void)config; return 0; } /* ЗАГЛУШКА-ФАКТ: пінів не рухає */
-int32_t RBI_GetTxConfig(void) { return RBI_CONF_RFO_HP; }                          /* ЗАГЛУШКА-ФАКТ: LoRa-E5 — лише RFO_HP, LE схожа на LP; судить стенд (гоча #16) */
-int32_t RBI_IsTCXO(void) { return 1; }                                             /* TCXO в модулі — docs/03_01, пін-мапа mini */
-int32_t RBI_IsDCDC(void) { return 0; }                                             /* ЗАГЛУШКА-ФАКТ: SMPS модуля не звірено */
+/* Хуки плати для модуля Wio-E5-LE (кошик пілота — 00_07 FW.70). ФАКТ-ЗА-СТОЛОМ (2026-11-30): кожен
+ * значенням зі свого джерела, але стенд radio-phy (00_07 FW.61) їх ще не приймав — тому пастка
+ * в radio/radio_conf.h стоїть. Джерела й сила кожного — docs/03_01, пін-мапа mini, абзац «RF-тракт».
+ *  · перемикач: PA4 = CTRL1, PA5 = CTRL2, усередині модуля (назовні паспорт Wio-E5-LE V1.1 їх не
+ *    виводить); стани OFF 00 · RX 10 · RFO_LP 11 · RFO_HP 01 — BSP Seeed для LoRa-E5 mini;
+ *  · плече RFO_LP зі стелею 14 дБм: паспорт LE — «14dBm max» і 26 мА на 14 дБм разом із MCU, тобто
+ *    LP зі SMPS (DS13105 табл. 29: 23.5 мА радіо); стан `11` для LP-плеча LE розрізнив ефірний
+ *    тест спільноти (форум MySensors), а що HP на LE не розведено — лише слово спільноти (HP на LE
+ *    ніхто не пробував);
+ *  · DCDC є: паспорт LE — прийом 6.7 мА разом із MCU, а саме радіо на LDO бере 8.90 мА. */
+#define LORA_E5_RF_SW_CTRL1_Pin GPIO_PIN_4   /* GPIOA */
+#define LORA_E5_RF_SW_CTRL2_Pin GPIO_PIN_5   /* GPIOA */
+/* CLKDE до старту SMPS: DS13105 §3.9.1 «Danger: Before enabling the SMPS, the SMPS clock detection
+ * must be enabled» (RM0461 §4.10.57 звужує — docs/protocols/hardware/rf_frontend_forks.md §5 п. 4).
+ * Драйвер макроса не кличе. SetRegulatorMode (RadioInit, після RBI_Init) лише ВИБИРАЄ DCDC: SMPS
+ * працює в XOSC/FS/RX/TX, тобто вперше — після теплого сну, яким RadioInit закінчується, а чи
+ * переживає SMPSC0R теплий сон, у дереві не сказано. Тому CLKDE — і в RBI_Init, і в RBI_ConfigRFSwitch
+ * на кожному RX/LP: драйвер кличе його перед SetRx/SetTx/SetCad, а якщо радіо спить, це читання
+ * регістра його й будить (HAL перевіряє готовність). Калібрування образу на першому SetChannel
+ * цим не покрите. */
+/* Свідки для стенда radio-phy — читаються по SWD під скидом, як POST (RUNBOOK 2.1 і §6); сентинел
+ * 0xFFFF = «не записано» (жодне справжнє значення його не дає — у RadioError_t біти 9..15 порожні,
+ * регістр восьмибітний):
+ *  · помилки радіо після калібрування в SUBGRF_Init. З TCXO прапорець XoscStart защіпається вже при
+ *    скиді живлення радіо й тримається до ClearDeviceErrors, тож Silken_Radio_Subghz_Init чистить
+ *    помилки ДО SetTcxoMode — і знімок у RBI_Init бачить лише старт TCXO. Fields.XoscStart = 1
+ *    (біт 5 значення, 0x0020) — TCXO не стартував за RF_WAKEUP_TIME при TCXO_CTRL_VOLTAGE;
+ *  · SMPSC0R, прочитаний ДО повторного CLKDE, — лише ПЕРШЕ таке читання після першого теплого сну
+ *    (сон приходить через RBI_ConfigRFSwitch(OFF) — його кличе тільки SUBGRF_SetSleep). Біт 6 —
+ *    регістр сон пережив, і повторний запис лише пояс. */
+volatile RadioError_t lora_e5_radio_dev_errors = { .Value = 0xFFFF };
+volatile uint16_t     lora_e5_smpsc0r_seen     = 0xFFFF;
+static volatile uint8_t lora_e5_slept;
+static void Lora_E5_Smps_Clock_Detect(void)
+{
+    if (RBI_IsDCDC() == 1) {
+        uint8_t v = SUBGRF_ReadRegister(SUBGHZ_SMPSC0R);
+        if (lora_e5_slept && lora_e5_smpsc0r_seen == 0xFFFF) lora_e5_smpsc0r_seen = v;
+        SUBGRF_WriteRegister(SUBGHZ_SMPSC0R, v | SMPS_CLK_DET_ENABLE);
+    }
+}
+int32_t RBI_Init(void)
+{
+    GPIO_InitTypeDef g = {0};
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    /* ODR — ДО перемикання в вихід: перемикач не бачить жодного проміжного стану. */
+    HAL_GPIO_WritePin(GPIOA, LORA_E5_RF_SW_CTRL1_Pin | LORA_E5_RF_SW_CTRL2_Pin, GPIO_PIN_RESET);
+    g.Pin   = LORA_E5_RF_SW_CTRL1_Pin | LORA_E5_RF_SW_CTRL2_Pin;
+    g.Mode  = GPIO_MODE_OUTPUT_PP;
+    g.Pull  = GPIO_NOPULL;
+    g.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(GPIOA, &g);
+    lora_e5_radio_dev_errors.Value = SUBGRF_GetDeviceErrors().Value;
+    lora_e5_slept = 0;   /* OFF до RBI_Init (PVD на старті) — ще не той сон, після якого міряємо */
+    Lora_E5_Smps_Clock_Detect();
+    return 0;
+}
+int32_t RBI_ConfigRFSwitch(RBI_Switch_TypeDef config)
+{
+    uint32_t set = 0;   /* OFF 00 */
+    int32_t ret = 0;
+    switch (config) {
+    case RBI_SWITCH_RX:     set = LORA_E5_RF_SW_CTRL1_Pin;                           break;
+    case RBI_SWITCH_RFO_LP: set = LORA_E5_RF_SW_CTRL1_Pin | LORA_E5_RF_SW_CTRL2_Pin; break;
+    case RBI_SWITCH_RFO_HP: ret = -1;                    break;  /* HP на LE, за спільнотою, не розведено — лишити OFF */
+    default:                                             break;
+    }
+    if (set != 0) Lora_E5_Smps_Clock_Detect();
+    else if (config == RBI_SWITCH_OFF) lora_e5_slept = 1;   /* OFF — лише з SUBGRF_SetSleep */
+    /* Один запис BSRR: обидва піни міняються разом, тож LP 11 → OFF 00 не проходить крізь 01. */
+    const uint32_t both = LORA_E5_RF_SW_CTRL1_Pin | LORA_E5_RF_SW_CTRL2_Pin;
+    GPIOA->BSRR = set | ((both & ~set) << 16);
+    return ret;
+}
+int32_t RBI_GetTxConfig(void) { return RBI_CONF_RFO_LP; }
+int32_t RBI_IsTCXO(void) { return 1; }   /* TCXO в LE — за спільнотою й аналогією з LoRa-E5 (паспорт LE малює «XTAL»); напруга й час старту — radio/radio_conf.h */
+int32_t RBI_IsDCDC(void) { return 1; }
 int32_t RBI_GetRFOMaxPowerConfig(RBI_RFOMaxPowerConfig_TypeDef config)
 {
-    return (config == RBI_RFO_LP_MAXPOWER) ? 15 : 22;                              /* стелі кристала, не плати */
+    /* LP: стеля модуля LE 14 дБм — з нею драйвер бере свою гілку SetPaConfig(0x04, 0x00, 0x01, 0x01)
+     * (radio_driver.c, SUBGRF_SetTxParams). HP: при RBI_CONF_RFO_LP драйвер цієї гілки не кличе;
+     * 22 — стеля кристала, не модуля. */
+    return (config == RBI_RFO_LP_MAXPOWER) ? 14 : 22;
 }
 #else
 /* ── Радіо — заглушка: усі поля Radio_s, бо порожнє поле — виклик за NULL ── */
