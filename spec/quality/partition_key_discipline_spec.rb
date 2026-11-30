@@ -147,7 +147,7 @@ RSpec.describe "partition-key discipline [S6.16]" do # rubocop:disable RSpec/Des
       expect(found.keys).to match_array(reload_declarations.keys),
                             "Незадекларований `.reload`. Питання не «чи він працює», а «чи ця модель " \
                             "партиційована». Якщо так — делегуй в One-Home (прецедент: " \
-                            "CeloRewardReconcileWorker). Якщо ні — додай запис у `reload_declarations`."
+                            "StuckSentTransactionSweeperWorker). Якщо ні — додай запис у `reload_declarations`."
     end
 
     it "notices the count changing inside an already-declared file" do

@@ -99,7 +99,6 @@ SilkenNet не обирає один блокчейн. Система викор
 |---|--------|--------|--------|----------|
 | 5 | Polygon | `BlockchainMintingService` + `BlockchainBurningService` | ✅ Real | Eth::Client → Alchemy RPC |
 | 7 | Solana | `Solana::MintingService` | ✅ Real | Ed25519-signed `sendTransaction` (base64). Balance guard: 0.05 SOL |
-| 8 | Celo | `Celo::CommunityRewardService` | ✅ Real | ERC-20 transfer cUSD через Celo RPC |
 | 10 | Ethereum L1 | `Ethereum::StateAnchorService` | ✅ Real | `storeStateRoot(bytes32)` через Alchemy Ethereum RPC |
 
 **Легенда:** ✅ Real = Бойова імплементація з реальними RPC-викликами · ⚠️ Hybrid = Працює в реальному режимі з credentials, fallback до симуляції без них · ⚠️ Devnet = Бойова логіка, але транзакції йдуть на Devnet (simulateTransaction)
@@ -162,7 +161,7 @@ SilkenNet не покладається на один блокчейн. Для �
 | **Воркер** | `SolanaMicroRewardWorker` (per-event) · `SolanaBatchPayoutWorker` (batch payout [E.61]) |
 | **Черга** | `web3` (пріоритет 7) |
 | **Retry** | 3 |
-| **ENV** | `SOLANA_RPC_URL` (⚠️ code-side fallback = **Devnet**, тобто ТРЕТЯ змінна цього класу поряд із Celo/Polygon — судиться не boot-guard'ом, а власним read-сайтом `Solana::MintingService#solana_rpc_urls`, і з [OPS.37] за віссю `WEB3_CHAIN_ENV`, не за `Rails.env`), `SOLANA_FEE_PAYER_PUBKEY`, `SOLANA_MINT_AUTHORITY_PUBKEY`, `SOLANA_USDC_MINT_ADDRESS`, `SOLANA_WALLET_KEYPAIR` |
+| **ENV** | `SOLANA_RPC_URL` (⚠️ code-side fallback = **Devnet**, тобто ТРЕТЯ змінна цього класу поряд із Celo/Polygon (Celo знято зрізом W5) — судиться не boot-guard'ом, а власним read-сайтом `Solana::MintingService#solana_rpc_urls`, і з [OPS.37] за віссю `WEB3_CHAIN_ENV`, не за `Rails.env`), `SOLANA_FEE_PAYER_PUBKEY`, `SOLANA_MINT_AUTHORITY_PUBKEY`, `SOLANA_USDC_MINT_ADDRESS`, `SOLANA_WALLET_KEYPAIR` |
 | **Спека** | `spec/services/solana/minting_service_spec.rb` |
 
 **Trustless Requirements (Guard Clauses):**
@@ -180,26 +179,7 @@ Solana `Solana::MintingService` використовує `sendTransaction` з Ed
 
 #### 8. Celo (ReFi Community Rewards)
 
-Мережа регенеративних фінансів. Інтеграція стейблкоїна cUSD для грантів та підтримки локальних громад, які доглядають за лісом.
-
-| Параметр | Значення |
-|----------|----------|
-| **Сервіс** | `Celo::CommunityRewardService` |
-| **Воркер** | `CeloRewardWorker` |
-| **Черга** | `web3` (пріоритет 7) |
-| **Retry** | 3 |
-| **Тригер** | `ClusterHealthCheckWorker` (щоденно о 02:00 UTC) — для здорових кластерів |
-| **ENV** | `CELO_RPC_URL` — **ОБОВʼЯЗКОВИЙ, фолбека немає** (⚖️ founder 2026-08-31). Доти порожня змінна сідала на `alfajores-forno.celo-testnet.org`, який віддає **NXDOMAIN**; ⚖️ розвʼязано ЗНЯТТЯМ, а не переціленням, і підстава портативна: **фолбек існує щоб пережити брак конфіга, а на грошовому шляху це і є небезпека, не зручність** — тож правило E.49, збудоване її поліціювати, стало непотрібним, а не переобґрунтованим. Тепер порожня змінна дає `KeyError` на КОЖНОМУ Celo-виклику (виплата · підтвердження · відкат мінту), а boot-гард E.49 вижив на третій підставі: він переносить цей `KeyError` із першої продової події на `kamal deploy`. ⛔ Не повертати дефолт у жодній формі — код-сайд-константа, що тихо підставляє інший чейн, обходить саме питання, задля якого існує вісь `WEB3_CHAIN_ENV`. ⚠️ Маркер-скан порожню змінну не бачить — це не змінилось. **[ARCH.50]** `ORACLE_CELO_PRIVATE_KEY` (dedicated Celo-підписант, no fallback — ізолює blast-radius від Polygon-флоту), `CELO_CUSD_CONTRACT_ADDRESS` |
-| **Спека** | `spec/services/celo/community_reward_service_spec.rb` |
-
-**Умови нарахування:**
-- `stress_index ≤ 0.2` (кластер здоровий; `nil` — «не виміряно» — виплату тримає)
-- `fraud_detected == false`
-- Організація має зареєстровану crypto-адресу
-
-**Сума:** 5 cUSD на здоровий кластер на день. ⚖️ [E.64 (Б), 2026-10-10] **Сьогодні на ПАУЗІ для всіх кластерів:** без прямого сигналу `stress_index` = `nil` на кожній добі, а гейт тримає виплату на `nil` — ратифікована ціна присуду, [`05_05 §7`](05_05_Slashing_and_Risk_Policy); оживає з першим прямим сигналом.
-
-**Особливості:** **[ARCH.50]** Money-path-hardened — durable `:pending` intent ПЕРЕД broadcast + dedup на ЛОГІЧНИЙ `reward_date` ВСЕРЕДИНІ chain-prefix Kredis-lock (`lock:web3:celo:oracle:`) + Celo-aware reconcile (`CeloConfirmationWorker`, бо `BlockchainConfirmationWorker` хардкоднутий на Polygon) + deterministic-vs-transient rescue split (dedicated `ORACLE_CELO_PRIVATE_KEY`). Закрив детермінований daily double-pay (логічний ключ ≠ `created_at`-партиція). **[ARCH.64]** Той reconcile покриває лише `:sent`; застрягле `:pending` без tx_hash (transient-timeout → dedup-skip, self-masking retry) підбирає `CeloRewardReconcileWorker` cron (:25/:55) → `:manual_review` (money-safe, не blind re-pay; раніше — тиха недоплата cUSD, дім [`06_08 §2.2`](06_08_Resilience_and_Failover_Policy)).
+⚫ **Знято зрізом W5** ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131; присуд — [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W5»): сервіс винагород cUSD, три воркери, підписант `ORACLE_CELO_PRIVATE_KEY`, каскад RPC і бут-правила E.49. Рядки `blockchain_transactions` мережі `celo` (`cusd`) і їхні експлорер-лінки лишаються до W1. Тіла — тег `pre-web3-cut-2026-11-30`.
 
 ---
 
@@ -235,7 +215,7 @@ Solana `Solana::MintingService` використовує `sendTransaction` з Ed
 | Збір і обчислення на краю | — (LoRa · STM32 · mruby) | поза ланцюгами: сенсор, Lorenz, пакування | [`05_02`](05_02_Proof_of_Growth_Pipeline) Фази 1–3 |
 | Аудит особи | — | KYC-гейт бенефіціара читає `hadron_kyc_status`; рантайм-писача після зрізу W5 немає (⚖️ «П4 — W5», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)) — гейт іде з W1 | [`05_02 §Крок E`](05_02_Proof_of_Growth_Pipeline) |
 | Емісія | **Polygon** | mint SCC — два шляхи, гарди РІЗНІ | [`05_02 §DOC.7`](05_02_Proof_of_Growth_Pipeline) |
-| Паралельні рейки (post-mint) | **Solana** · **Celo** | мікро-винагорода · community-винагорода | [`05_02`](05_02_Proof_of_Growth_Pipeline) Крок F |
+| Паралельні рейки (post-mint) | **Solana** | мікро-винагорода | [`05_02`](05_02_Proof_of_Growth_Pipeline) Крок F |
 | Фіналізація | **Ethereum L1** | щотижневий state-root якір | [`05_04`](05_04_Ethereum_L1_State_Anchor) |
 
 ⛔ **Не відтворювати тут покрокову механіку — виміряно й відкинуто 2026-09-04 (DOC-T.98).** Копія мала НУЛЬ вхідних рефів і розійшлася з домом на чотирьох осях одразу, з них дві грошові: вигаданий поріг «`TreeFamily` (напр. 20.0)», якого немає ані в моделі, ані в каноні · до-[E.63] модель «гомеостаз → нараховуються `growth_points`» (магнітуда GP є метаболічною `m(delta_t)`, [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor)) · названий не той воркер у KYC-кроці · і сам KYC-гейт поданий прохідним, тоді як картка №6 за 190 рядків вище вже казала протилежне. **Кроки конвеєра нарощують у [`05_02`](05_02_Proof_of_Growth_Pipeline); ця таблиця нарощується лише коли зʼявляється НОВА МЕРЕЖА.**
@@ -281,14 +261,13 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 |----------|--------|
 | `ALCHEMY_POLYGON_RPC_URL` | Polygon |
 | `ALCHEMY_ETHEREUM_RPC_URL` | Ethereum L1 |
-| `CELO_RPC_URL` | Celo |
 | `SOLANA_RPC_URL` | Solana |
-| `ORACLE_MINTER_PRIVATE_KEY` / `ORACLE_SLASHER_PRIVATE_KEY` / `ORACLE_CELO_PRIVATE_KEY` | Dedicated EVM signer wallets (legacy shared key retired — INF.22) |
+| `ORACLE_MINTER_PRIVATE_KEY` / `ORACLE_SLASHER_PRIVATE_KEY` | Dedicated EVM signer wallets (legacy shared key retired — INF.22) |
 | `ETHEREUM_ANCHOR_PRIVATE_KEY` | L1 anchoring wallet |
 | `CARBON_COIN_CONTRACT_ADDRESS` | SCC contract |
 | `SOLANA_USDC_MINT_ADDRESS` | Solana USDC |
 
-> **Boot guard:** `Security::Web3NetworkGuard` ([`04_02 §8`](04_02_Business_Logic_and_Services)) fail-closes at boot у production / `WEB3_STRICT_MODE`, якщо будь-який `*_RPC_URL` вище **суперечить ОГОЛОШЕНІЙ чейн-родині слоту** (`WEB3_CHAIN_ENV` ∈ `mainnet`/`testnet`, відсутнє → `mainnet`; на `mainnet` падає testnet-маркер Amoy/devnet/Sepolia…, на `testnet` — навпаки mainnet-ендпоінт: обидва значення є твердженнями, жодне не є послабленням — [OPS.37]) чи порожній `CELO_RPC_URL` при ОЗБРОЄНОМУ Celo-шляху (`armed_path_violations`; зашитих code-side фолбеків у дереві **нуль** з 2026-09-03 — Celo знято ⚖️ 08-31, Polygon `polygon-rpc.com` ⚖️ 09-03 як недосяжний за побудовою після presence-правила `[rpc]`; правило E.49 живе на новій підставі: переносить `KeyError` із першої продової події на деплой (§9)), `ORACLE_*` signer-ключ відсутній/malformed, або silent-address ENV (`DAO_TREASURY_ADDRESS`/SCC/SFC-адреси — use-сайти маскують config-баг під RPC-збій: tax тихо off, chain-audit хибне «clean», fallback-ціна) відсутній/malformed, або Solana signer-четвірка неповна (batch-payout без escalation-шляху) — розширює runtime E.47 Solana-guard (`SOLANA_RPC_URL` за замовчуванням = Devnet) на EVM + boot-time. Live `eth_chainId`-probe свідомо не робиться (нуль RPC-залежності на boot).
+> **Boot guard:** `Security::Web3NetworkGuard` ([`04_02 §8`](04_02_Business_Logic_and_Services)) fail-closes at boot у production / `WEB3_STRICT_MODE`, якщо будь-який `*_RPC_URL` вище **суперечить ОГОЛОШЕНІЙ чейн-родині слоту** (`WEB3_CHAIN_ENV` ∈ `mainnet`/`testnet`, відсутнє → `mainnet`; на `mainnet` падає testnet-маркер Amoy/devnet/Sepolia…, на `testnet` — навпаки mainnet-ендпоінт: обидва значення є твердженнями, жодне не є послабленням — [OPS.37]) (правило ОЗБРОЄНОГО Celo-шляху E.49 знято з рейкою Celo зрізом W5; зашитих code-side фолбеків у дереві **нуль** з 2026-09-03), `ORACLE_*` signer-ключ відсутній/malformed, або silent-address ENV (`DAO_TREASURY_ADDRESS`/SCC/SFC-адреси — use-сайти маскують config-баг під RPC-збій: tax тихо off, chain-audit хибне «clean», fallback-ціна) відсутній/malformed, або Solana signer-четвірка неповна (batch-payout без escalation-шляху) — розширює runtime E.47 Solana-guard (`SOLANA_RPC_URL` за замовчуванням = Devnet) на EVM + boot-time. Live `eth_chainId`-probe свідомо не робиться (нуль RPC-залежності на boot).
 
 ---
 
@@ -310,7 +289,6 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 |---|--------|-----------|--------|
 | 5 | Polygon | `MintCarbonCoinWorker` · `BurnCarbonTokensWorker` · `MintBatchCollectorWorker` | §1 Рівень 3 |
 | 7 | Solana | `SolanaMicroRewardWorker` · `SolanaBatchPayoutWorker` [E.61] | §1 Рівень 3 |
-| 8 | Celo | `CeloRewardWorker` + ре-арм `CeloRewardReconcileWorker` | §1 Рівень 3 |
 | 10 | Ethereum L1 | `EthereumAnchorWorker` + `EthereumAnchorConfirmationWorker` + `StuckSentAnchorSweeperWorker` + `EthereumAnchorSamplerWorker` | §1 Рівень 4 |
 | — | Cross-chain | `TreasuryMonitorWorker` | [`04_02 §11`](04_02_Business_Logic_and_Services) |
 

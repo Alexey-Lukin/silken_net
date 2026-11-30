@@ -208,7 +208,7 @@ jobs:
           # Runtime (lazy): feature degraded until provisioned, not a boot crash. Warn only.
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           CARTO_API_KEY: ${{ secrets.CARTO_API_KEY }}
-          # 🔴 [INF.27 move (3), 2026-09-02] Canopy is a TESTNET slot: the four RPCs it boots on
+          # 🔴 [INF.27 move (3), 2026-09-02] Canopy is a TESTNET slot: the RPCs it boots on
           # are the CANOPY_* twins, and they are BOOT-CRITICAL here, not RUNTIME. An unset twin
           # resolves to the overlay's loud placeholder (`.kamal/secrets.canopy`), which the chain
           # guard reads as a non-testnet endpoint and REFUSES — so "skip clean" here is the honest
@@ -217,21 +217,19 @@ jobs:
           CANOPY_ALCHEMY_POLYGON_RPC_URL: ${{ secrets.CANOPY_ALCHEMY_POLYGON_RPC_URL }}
           CANOPY_ALCHEMY_ETHEREUM_RPC_URL: ${{ secrets.CANOPY_ALCHEMY_ETHEREUM_RPC_URL }}
           CANOPY_SOLANA_RPC_URL: ${{ secrets.CANOPY_SOLANA_RPC_URL }}
-          CANOPY_CELO_RPC_URL: ${{ secrets.CANOPY_CELO_RPC_URL }}
           # 🔴 [OPS.37 ⚖️ founder 2026-09-02] Canopy carries its own `job:` role, so it needs a
           # TESTNET signer set of its own — the `CANOPY_*` twins below (repo-level; the
-          # production quintet stays Environment-scoped and unreadable here). ALL EIGHT are
+          # production quintet stays Environment-scoped and unreadable here). ALL SEVEN are
           # JOB-critical and none is "lazy" — adversarial review 2026-09-02: every twinned name
           # passes through `.kamal/secrets.canopy`, which turns an ABSENT twin into a PRESENT
-          # `…_NOT_SET` placeholder, and the guard refuses that at boot even for the anchor/Celo
-          # keys production may leave unset (key FORMAT for the EVM four, the `_NOT_SET`
+          # `…_NOT_SET` placeholder, and the guard refuses that at boot even for the anchor
+          # key production may leave unset (key FORMAT for the EVM three, the `_NOT_SET`
           # tripwire for the Solana set). A missing twin therefore drops the JOB ROLE ONLY
           # (`roles=web`, below) — the web half has no signer and no Solana dependency and keeps
           # deploying — never a boot on the placeholder, never a slot-wide skip for a role's need.
           CANOPY_ORACLE_MINTER_PRIVATE_KEY: ${{ secrets.CANOPY_ORACLE_MINTER_PRIVATE_KEY }}
           CANOPY_ORACLE_SLASHER_PRIVATE_KEY: ${{ secrets.CANOPY_ORACLE_SLASHER_PRIVATE_KEY }}
           CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY: ${{ secrets.CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY }}
-          CANOPY_ORACLE_CELO_PRIVATE_KEY: ${{ secrets.CANOPY_ORACLE_CELO_PRIVATE_KEY }}
           CANOPY_SOLANA_WALLET_KEYPAIR: ${{ secrets.CANOPY_SOLANA_WALLET_KEYPAIR }}
           CANOPY_SOLANA_FEE_PAYER_PUBKEY: ${{ secrets.CANOPY_SOLANA_FEE_PAYER_PUBKEY }}
           CANOPY_SOLANA_FEE_PAYER_TOKEN_ACCOUNT: ${{ secrets.CANOPY_SOLANA_FEE_PAYER_TOKEN_ACCOUNT }}
@@ -256,8 +254,8 @@ jobs:
           # container" — the exact class BOOT_CRITICAL exists to kill. Membership of all three
           # lists is compared with production's modulo the CANOPY_ prefix by
           # spec/deploy/deploy_workflow_parity_spec.rb.
-          BOOT_CRITICAL="SECRET_KEY_BASE PROVISIONING_MASTER_KEY ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT GCP_PROJECT_ID POSTGRES_PASSWORD CANOPY_REDIS_URL TLS_ORIGIN_CERT_PEM TLS_ORIGIN_KEY_PEM CANOPY_ALCHEMY_POLYGON_RPC_URL CANOPY_ALCHEMY_ETHEREUM_RPC_URL CANOPY_SOLANA_RPC_URL CANOPY_CELO_RPC_URL"
-          JOB_CRITICAL="CANOPY_ORACLE_MINTER_PRIVATE_KEY CANOPY_ORACLE_SLASHER_PRIVATE_KEY CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY CANOPY_ORACLE_CELO_PRIVATE_KEY CANOPY_SOLANA_WALLET_KEYPAIR CANOPY_SOLANA_FEE_PAYER_PUBKEY CANOPY_SOLANA_FEE_PAYER_TOKEN_ACCOUNT CANOPY_SOLANA_USDC_MINT_ADDRESS"
+          BOOT_CRITICAL="SECRET_KEY_BASE PROVISIONING_MASTER_KEY ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT GCP_PROJECT_ID POSTGRES_PASSWORD CANOPY_REDIS_URL TLS_ORIGIN_CERT_PEM TLS_ORIGIN_KEY_PEM CANOPY_ALCHEMY_POLYGON_RPC_URL CANOPY_ALCHEMY_ETHEREUM_RPC_URL CANOPY_SOLANA_RPC_URL"
+          JOB_CRITICAL="CANOPY_ORACLE_MINTER_PRIVATE_KEY CANOPY_ORACLE_SLASHER_PRIVATE_KEY CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY CANOPY_SOLANA_WALLET_KEYPAIR CANOPY_SOLANA_FEE_PAYER_PUBKEY CANOPY_SOLANA_FEE_PAYER_TOKEN_ACCOUNT CANOPY_SOLANA_USDC_MINT_ADDRESS"
           RUNTIME="SENTRY_DSN CARTO_API_KEY HELIUM_WEBHOOK_SECRET TURBO_SIGNED_STREAM_KEY GRAFANA_REMOTE_WRITE_URL GRAFANA_REMOTE_WRITE_USERNAME GRAFANA_REMOTE_WRITE_TOKEN"
 
           missing=""
@@ -583,13 +581,11 @@ jobs:
           CANOPY_ORACLE_SLASHER_PRIVATE_KEY: ${{ secrets.CANOPY_ORACLE_SLASHER_PRIVATE_KEY }}
           ETHEREUM_ANCHOR_PRIVATE_KEY: ${{ secrets.CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY }}
           CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY: ${{ secrets.CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY }}
-          ORACLE_CELO_PRIVATE_KEY: ${{ secrets.CANOPY_ORACLE_CELO_PRIVATE_KEY }}
-          CANOPY_ORACLE_CELO_PRIVATE_KEY: ${{ secrets.CANOPY_ORACLE_CELO_PRIVATE_KEY }}
           SOLANA_WALLET_KEYPAIR: ${{ secrets.CANOPY_SOLANA_WALLET_KEYPAIR }}
           CANOPY_SOLANA_WALLET_KEYPAIR: ${{ secrets.CANOPY_SOLANA_WALLET_KEYPAIR }}
           # --- RPC endpoints (Web3::RpcConnectionPool; chain-family boot guard) — TESTNET ---
           # 🔴 [INF.27 move (3), 2026-09-02] Canopy declares `WEB3_CHAIN_ENV: testnet`
-          # (config/deploy.canopy.yml), so these four resolve to the CANOPY_* twins — under
+          # (config/deploy.canopy.yml), so these resolve to the CANOPY_* twins — under
           # BOTH names, exactly as REDIS_URL/CANOPY_REDIS_URL above: `.kamal/secrets.canopy`
           # remaps the bare name FROM the twin (so the twin must exist in this shell), and the
           # bare name is exported under the SAME canopy value so that even a run that somehow
@@ -602,8 +598,6 @@ jobs:
           CANOPY_ALCHEMY_ETHEREUM_RPC_URL: ${{ secrets.CANOPY_ALCHEMY_ETHEREUM_RPC_URL }}
           SOLANA_RPC_URL: ${{ secrets.CANOPY_SOLANA_RPC_URL }}
           CANOPY_SOLANA_RPC_URL: ${{ secrets.CANOPY_SOLANA_RPC_URL }}
-          CELO_RPC_URL: ${{ secrets.CANOPY_CELO_RPC_URL }}
-          CANOPY_CELO_RPC_URL: ${{ secrets.CANOPY_CELO_RPC_URL }}
           # --- Solana public identifiers of the DEVNET fee-payer — twins, both spellings [OPS.37] ---
           SOLANA_FEE_PAYER_PUBKEY: ${{ secrets.CANOPY_SOLANA_FEE_PAYER_PUBKEY }}
           CANOPY_SOLANA_FEE_PAYER_PUBKEY: ${{ secrets.CANOPY_SOLANA_FEE_PAYER_PUBKEY }}

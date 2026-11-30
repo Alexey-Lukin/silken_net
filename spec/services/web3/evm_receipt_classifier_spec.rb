@@ -3,9 +3,9 @@
 
 require "rails_helper"
 
-# [ARCH.50] Pure tri-state classifier, shared by MintingRollbackService (Polygon/Celo
-# rollback reconcile) and CeloConfirmationWorker. Covered transitively by both, but
-# B.2#1 requires a dedicated spec — the envelope/legacy/status matrix lives here directly.
+# [ARCH.50] Pure tri-state classifier read by MintingRollbackService (Polygon rollback
+# reconcile); CeloConfirmationWorker, its second reader, left with the W5 cut. Covered
+# transitively by the rollback spec, but B.2#1 requires a dedicated spec — the envelope/legacy/status matrix lives here directly.
 RSpec.describe Web3::EvmReceiptClassifier do
   describe ".classify" do
     context "when the tx is still in the mempool (→ :pending)" do

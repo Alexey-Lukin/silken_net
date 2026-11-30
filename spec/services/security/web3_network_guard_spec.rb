@@ -87,40 +87,8 @@ RSpec.describe Security::Web3NetworkGuard do
       expect(described_class.violations(env)).to be_empty
     end
 
-    # [E.49] ⚖️ 2026-08-31: hardcoded-фолбек знято, тож unset більше не «тихо сідає на
-    # Alfajores» — він RAISE'ить на кожному Celo-виклику. Правило вижило, ПІДСТАВА змінилась:
-    # воно переносить той `KeyError` із першої (рідкісної, продової) події на `kamal deploy`.
-    # Пін цілиться в fail-closed, а не в імʼя мертвого хоста — саме тому він і почервонів,
-    # коли підстава змінилась, і це правильна поведінка піна.
-    it "flags a blank CELO_RPC_URL when the Celo signer key is present (path is fail-closed)" do
-      env = clean_env.merge("ORACLE_CELO_PRIVATE_KEY" => "d" * 64)
-      expect(described_class.violations(env))
-        .to include(a_string_matching(/\[chain\].*CELO_RPC_URL.*fail-closed.*KeyError/))
-    end
-
-    it "does not demand CELO_RPC_URL while the Celo path is unarmed (no signer key)" do
-      expect(described_class.violations(clean_env)).not_to include(a_string_matching(/CELO_RPC_URL/))
-    end
-
-    it "accepts an armed Celo path with a mainnet RPC and a checksummed cUSD address" do
-      env = clean_env.merge("ORACLE_CELO_PRIVATE_KEY" => "d" * 64, "CELO_RPC_URL" => "https://forno.celo.org",
-                            "CELO_CUSD_CONTRACT_ADDRESS" => "0x765DE816845861e75A25fCA122bb6898B8B1282a")
-      expect(described_class.violations(env)).to be_empty
-    end
-
-    # [OPS.37 review 2026-09-02] E.49's sibling: the armed path needs TWO values, and the second
-    # was judged by nobody — canopy inherited the base placeholder for two days and paid with a
-    # daily CheckSumError ×4 per healthy cluster into Sentry while the guard stayed green.
-    it "refuses the deploy placeholder in CELO_CUSD_CONTRACT_ADDRESS when the Celo path is armed" do
-      env = clean_env.merge("ORACLE_CELO_PRIVATE_KEY" => "d" * 64, "CELO_RPC_URL" => "https://forno.celo.org",
-                            "CELO_CUSD_CONTRACT_ADDRESS" => "REQUIRED_SECRET_NOT_SET")
-      expect(described_class.violations(env))
-        .to include(a_string_matching(/\[address\] CELO_CUSD_CONTRACT_ADDRESS.*CheckSumError/))
-    end
-
-    it "does not demand CELO_CUSD_CONTRACT_ADDRESS while the Celo path is unarmed" do
-      expect(described_class.violations(clean_env)).not_to include(a_string_matching(/CELO_CUSD_CONTRACT_ADDRESS/))
-    end
+    # ⊕ [DOC-T.131 · W5] Приклади armed-path Celo (E.49 · OPS.37) знято разом із правилами,
+    # які вони пінили: рейку Celo знято зрізом W5.
 
     # --- declared chain family [OPS.37 — the `production` split] ----------
     #
@@ -168,8 +136,8 @@ RSpec.describe Security::Web3NetworkGuard do
       end
 
       it "flags a TESTNET fallback on a mainnet slot" do
-        expect(described_class.violations(clean_env.merge("CELO_RPC_URL_FALLBACK_2" => "https://celo-sepolia.drpc.org")))
-          .to include(a_string_matching(/\[chain\].*CELO_RPC_URL_FALLBACK_2.*TESTNET/))
+        expect(described_class.violations(clean_env.merge("POLYGON_RPC_URL_FALLBACK_2" => "https://polygon-amoy-bor-rpc.publicnode.com")))
+          .to include(a_string_matching(/\[chain\].*POLYGON_RPC_URL_FALLBACK_2.*TESTNET/))
       end
 
       # The blank-skip is load-bearing only on a TESTNET slot: a mainnet slot skips a blank
@@ -188,7 +156,6 @@ RSpec.describe Security::Web3NetworkGuard do
         env = clean_env.merge(testnet_rpcs).merge(
           "WEB3_CHAIN_ENV" => "testnet",
           "POLYGON_RPC_URL_FALLBACK_1" => "https://polygon-amoy-bor-rpc.publicnode.com",
-          "CELO_RPC_URL_FALLBACK_1" => "https://forno.celo-sepolia.celo-testnet.org",
           "SOLANA_RPC_URL_FALLBACK_1" => "https://api.devnet.solana.com"
         )
         expect(described_class.violations(env)).to be_empty
@@ -220,19 +187,6 @@ RSpec.describe Security::Web3NetworkGuard do
         env = clean_env.merge("WEB3_CHAIN_ENV" => "staging")
         expect(described_class.violations(env))
           .to include(a_string_matching(/\[chain\].*WEB3_CHAIN_ENV is "staging".*not one of/))
-      end
-
-      # [E.49] ⚖️ 2026-08-31: the rule is one-sided, and its GROUND changed while the verdict
-      # stood. It used to read "on a testnet slot the Alfajores fallback is the CORRECT
-      # landing" — that premise died twice over: the host went NXDOMAIN, then the fallback was
-      # REMOVED entirely. What survives is narrower and still right: the boot rule is armed on
-      # the MAINNET side only, so a testnet slot is not asked for the var here. ⚠️ It is asked
-      # at CALL time now (`ENV.fetch` → KeyError), which is a different surface, not an
-      # exemption — see the mainnet sibling above for the rule's live ground.
-      it "does not demand CELO_RPC_URL on a testnet slot (the boot rule is mainnet-only)" do
-        env = clean_env.merge(testnet_rpcs).merge("WEB3_CHAIN_ENV" => "testnet",
-                                                  "ORACLE_CELO_PRIVATE_KEY" => "d" * 64)
-        expect(described_class.violations(env)).not_to include(a_string_matching(/CELO_RPC_URL/))
       end
 
       # ⚖️ [ARCH.118, 2026-09-03] The Polygon mirror rule is GONE with the literal it policed:

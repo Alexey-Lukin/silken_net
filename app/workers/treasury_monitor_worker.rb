@@ -8,7 +8,6 @@
 # гаманець тижневого якоря знімає `EthereumAnchorSamplerWorker`):
 #   - Polygon (MATIC) — MINTER (мінт SCC/SFC) + SLASHER + activation-gated aux
 #   - Solana (SOL) — fee-payer мікро-винагород USDC
-#   - Celo (CELO) — community rewards cUSD
 #
 # Оновлює Prometheus gauges та створює EwsAlert при критичних балансах.
 # Запускається кожні 15 хвилин через Sidekiq scheduler.

@@ -9,10 +9,6 @@
       "note": "Kredis.lock is a Redis distributed lock, not SQL. String interpolation is used for the Redis key name in blockchain minting service; the key derives from Eth::Key.address, never user input. [ARCH.106] The TTL now lives in the MINT_LOCK_TTL constant rather than a literal — deliberately no number here: this fingerprint is keyed on the expression, so a note that restates the value goes stale in exactly the pass that re-fingerprints it (the previous note still said '30s to 120s' after the value moved). [SEC.17] Re-fingerprinted again when the signer moved behind the Web3::OracleSigner seam — this is the second refactor to invalidate these five entries, and both times the breach surfaced only in CI, since no local hook runs brakeman."
     },
     {
-      "fingerprint": "5491eff8051a01293f4c9b63079b4a7788e87cb672680521d74759f15fabad50",
-      "note": "Kredis.lock is a Redis distributed lock, not SQL. String interpolation is the Redis key name in Celo reward service (ARCH.50: chain-prefixed lock; INF.22: fallback chain removed, dedicated ORACLE_CELO_PRIVATE_KEY only; the key derives from Eth::Key.address, never user input). [SEC.17] The fingerprint moved because the address now comes through the Web3::OracleSigner seam instead of a direct Eth::Key call — the expression changed, the grounds for the ignore did not."
-    },
-    {
       "fingerprint": "c4a3e2bb3ffbea7d31691399123b3ea7b2128dc61dcf6c56cad8a23dd79525cb",
       "note": "Kredis.lock is a Redis distributed lock, not SQL. String interpolation is the Redis key name in Etherisc claim service (ARCH.49 nonce-serialization; INF.22: dedicated ORACLE_ETHERISC_PRIVATE_KEY replaced the shared base-EOA; the key derives from Eth::Key.address, never user input). [SEC.17] The fingerprint moved because the address now comes through the Web3::OracleSigner seam instead of a direct Eth::Key call — the expression changed, the grounds for the ignore did not."
     }

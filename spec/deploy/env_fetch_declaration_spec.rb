@@ -228,7 +228,7 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
       expect(steps.keys.sort).to eq(expected.keys.sort), "deploy-step parser drift: #{steps.keys.inspect}"
       expect(global_secret.size).to be > 10
       # Composition pin, not just cardinality: "5 members" is green on five WRONG names.
-      expect(quintet.sort).to eq(%w[ETHEREUM_ANCHOR_PRIVATE_KEY ORACLE_CELO_PRIVATE_KEY
+      expect(quintet.sort).to eq(%w[ETHEREUM_ANCHOR_PRIVATE_KEY
                                     ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY
                                     SOLANA_WALLET_KEYPAIR].sort),
                                  "the job-only signer set moved — re-read config/deploy.yml servers.job"
@@ -253,11 +253,13 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
   # are judged separately because a local `kamal deploy -d canopy` never sees this file.
   it "canopy's deploy step reads every twinned resource from its CANOPY_* twin, production from the bare name" do
     twinned = deploy_env(:secret, scope: :roles) - deploy_env(:secret, scope: :global) # the quintet
-    twinned += %w[REDIS_URL ALCHEMY_POLYGON_RPC_URL ALCHEMY_ETHEREUM_RPC_URL SOLANA_RPC_URL CELO_RPC_URL
+    twinned += %w[REDIS_URL ALCHEMY_POLYGON_RPC_URL ALCHEMY_ETHEREUM_RPC_URL SOLANA_RPC_URL
                   SOLANA_FEE_PAYER_PUBKEY SOLANA_FEE_PAYER_TOKEN_ACCOUNT SOLANA_USDC_MINT_ADDRESS]
     values = deploy_step_env_values
     aggregate_failures do
-      expect(twinned.size).to be >= 13, "twinned set collapsed (#{twinned.size}) — parser drift?"
+      # [DOC-T.131 · W5] 13 → 11: Celo-підписант і Celo-RPC зникли з рейкою Celo — свідома зміна
+      # популяції, не колапс парсера.
+      expect(twinned.size).to be >= 11, "twinned set collapsed (#{twinned.size}) — parser drift?"
       wrong = twinned.reject { |k| values.fetch("deploy.yml")[k].to_s.match?(/\A\$\{\{\s*secrets\.CANOPY_#{k}\s*\}\}\z/) }
       expect(wrong).to be_empty,
                        "canopy's deploy step does not read these from `secrets.CANOPY_<NAME>`: #{wrong.join(', ')} — " \

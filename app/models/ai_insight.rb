@@ -74,7 +74,7 @@ class AiInsight < ApplicationRecord
   # [ARCH.84] Покриття КЛАСТЕРНОГО агрегату — скільки живих дерев сектора реально
   # заговорило за цю добу. Без нього `stress_index` кластера з одним виміряним
   # деревом із пʼяти невідрізнимий від виміряного повністю на КОЖНОМУ машинному
-  # читачі (`health_index` → комерційний `backing_asset.cluster_health`, Celo-виплата),
+  # читачі (`health_index` → комерційний `backing_asset.cluster_health`),
   # а дискримінатор жив лише в прозі `summary`. Дзеркало
   # `Cluster.health_coverage` поверхом вище й `measurement_coverage` у в'ю.
   # ⚠️ На TREE-рядку обидва `nil` за побудовою — там пара безпредметна (дерево не

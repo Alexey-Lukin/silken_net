@@ -28,7 +28,7 @@ require "kamal"
 RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # rubocop:disable RSpec/DescribeClass
   # Family filter: prefixes and suffixes that mark a chain/money var on the deploy surface.
   let(:web3_family) do
-    /\A(?:ORACLE_|SOLANA_|CELO_|ETHEREUM_|ALCHEMY_|POLYGON_|WEB3_|DAO_)|_CONTRACT(?:_ADDRESS)?\z|_RPC_URL\z/
+    /\A(?:ORACLE_|SOLANA_|ETHEREUM_|ALCHEMY_|POLYGON_|WEB3_|DAO_)|_CONTRACT(?:_ADDRESS)?\z|_RPC_URL\z/
   end
 
   let(:declared) do
@@ -47,7 +47,6 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
   # the worker layer re-raises → Sidekiq retry → DeadSet, visible).
   let(:loud) do
     {
-      "CELO_CUSD_CONTRACT_ADDRESS"           => "Celo::CommunityRewardService ENV.fetch outside rescue; CeloRewardWorker re-raises",
       "ETHERISC_DIP_CONTRACT_ADDRESS"        => "Etherisc::ClaimService ENV.fetch outside rescue; InsurancePayoutWorker re-raises"
     }
   end
@@ -94,7 +93,7 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
       # set from CANOPY_* twins; `deploy_secret_scan` judges the FORM of each remap, this
       # pins that the two lists are the SAME list (the script is stdlib and cannot read here).
       expect(g::RPC_URL_ENVS)
-        .to match_array(%w[ALCHEMY_ETHEREUM_RPC_URL ALCHEMY_POLYGON_RPC_URL CELO_RPC_URL SOLANA_RPC_URL])
+        .to match_array(%w[ALCHEMY_ETHEREUM_RPC_URL ALCHEMY_POLYGON_RPC_URL SOLANA_RPC_URL])
       expect(g::SOLANA_SIGNER_ENVS)
         .to match_array(%w[SOLANA_WALLET_KEYPAIR SOLANA_FEE_PAYER_PUBKEY SOLANA_FEE_PAYER_TOKEN_ACCOUNT
                            SOLANA_USDC_MINT_ADDRESS])
@@ -107,7 +106,7 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
       expect(g::CHAIN_ENV_VAR).to eq("WEB3_CHAIN_ENV")
       expect(g::CHAIN_ENVS).to match_array(%w[mainnet testnet])
       expect(g::DEFAULT_CHAIN_ENV).to eq("mainnet")
-      expect(g::RPC_URL_ENVS).to include("CELO_RPC_URL", "SOLANA_RPC_URL", "ALCHEMY_POLYGON_RPC_URL")
+      expect(g::RPC_URL_ENVS).to include("SOLANA_RPC_URL", "ALCHEMY_POLYGON_RPC_URL")
       expect(g::ORACLE_KEY_ENVS)
         .to include("ORACLE_MINTER_PRIVATE_KEY", "ORACLE_SLASHER_PRIVATE_KEY", "ETHEREUM_ANCHOR_PRIVATE_KEY")
     end

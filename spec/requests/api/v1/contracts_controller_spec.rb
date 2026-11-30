@@ -299,8 +299,8 @@ RSpec.describe Api::V1::ContractsController, type: :request do
 
       # [SEC.36-свіп 2026-11-04] Приклад вище судить вісь КЛАСТЕРА, а «та сама множина,
       # що герой» — це ВЕСЬ предикат `net_minted_supply(:carbon_coin)`: ще ВАЛЮТА і СТАТУС.
-      # Celo-винагорода кластера (форма єдиного писача —
-      # `Celo::CommunityRewardService#create_reward_intent!`) проходить `for_cluster` і
+      # Celo-винагорода кластера (форма її єдиного писача — `Celo::CommunityRewardService`,
+      # знятого зрізом W5; рядки `cusd` живуть до W1) проходить `for_cluster` і
       # `confirmed`, а рядок локалі підписує суму «SCC». Тут по рядку на кожну вісь:
       # поіменно — хто Є і кого НЕМАЄ; слеш — щоб гілка знаку в сумі справді виконалась.
       # Рівність підписаної суми з героєм — ДОДАТКОВА перевірка, не доказ рівності
@@ -317,7 +317,7 @@ RSpec.describe Api::V1::ContractsController, type: :request do
                                                     token_type: :carbon_coin, status: :sent)
         celo_reward = create(:blockchain_transaction, wallet: nil, cluster: own_cluster,
                                                       sourceable: own_cluster,
-                                                      amount: Celo::CommunityRewardService::REWARD_AMOUNT,
+                                                      amount: 5, # колишня ставка винагороди Celo (рейку знято зрізом W5; рядки cusd — до W1)
                                                       token_type: :cusd, blockchain_network: "celo",
                                                       reward_date: Date.current, status: :confirmed)
 

@@ -485,7 +485,7 @@ module SilkenNet
     # зріз грошового шляху цих трьох не зносить.
     # Критично для масштабування: при мільйонах дерев витрати газу зростають пропорційно.
 
-    # Oracle wallet balance in native currency (MATIC, SOL, CELO, ETH).
+    # Oracle wallet balance in native currency (MATIC, SOL, ETH).
     # `signer`-вимір [INF.22]: на одній мережі кілька dedicated-підписантів (Polygon:
     # minter/slasher/aux) — без нього два записи колізять на спільному network-лейблі.
     ORACLE_BALANCE = REGISTRY.gauge(
@@ -681,7 +681,7 @@ module SilkenNet
     # `:breached` без спалення, машинного повтору свідомо немає (рецепт `06_08 §4.6`), тож без
     # лічильника людина про нього не дізнається. Один інкремент на КВИТАНЦІЮ, не на рядок батчу.
     # Писачів ДВА — поллер і `MintingRollbackService` (revert, знайдений після вичерпання
-    # ретраїв поллера); ⚠️ Celo-рядки сюди не рахуються — власний шлях.
+    # ретраїв поллера); ⚠️ рядки інших мереж (Solana) сюди не рахуються — власний шлях.
     BLOCKCHAIN_TX_REVERTED_TOTAL = REGISTRY.counter(
       :silkennet_blockchain_tx_reverted_total,
       docstring: "Polygon money txs (mint/burn) whose receipt reverted on-chain, one per receipt (SLASH-1)",

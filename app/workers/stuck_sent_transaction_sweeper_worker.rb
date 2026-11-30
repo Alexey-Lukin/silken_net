@@ -17,8 +17,8 @@
 #
 # Covers the rails that actually persist a `BlockchainTransaction` row: mint /
 # burn / insurance.
-# Celo has its own CeloConfirmationWorker; Solana/anchor reconcile via their own
-# crons — out of scope here (see 00_07 ARCH.55).
+# Solana/anchor reconcile via their own crons — out of scope here (see 00_07 ARCH.55);
+# Celo's own poller left with the Celo rail (W5 cut).
 #
 # [sent_at, NOT created_at] The threshold keys on broadcast time (sent_at),
 # because a tx can sit :pending for a long time before it is broadcast (KYC skip,
@@ -63,8 +63,8 @@ class StuckSentTransactionSweeperWorker
   def perform
     cutoff = STUCK_THRESHOLD.ago
 
-    # [P2-3] ТІЛЬКИ EVM: BlockchainConfirmationWorker полить Polygon RPC. Solana/Celo теж ставлять
-    # `sent_at` (mark_as_sent!) + мають ВЛАСНІ reconcile-крони (solana_batch_payout / CeloConfirmationWorker)
+    # [P2-3] ТІЛЬКИ EVM: BlockchainConfirmationWorker полить Polygon RPC. Solana теж ставить
+    # `sent_at` (mark_as_sent!) + має ВЛАСНИЙ reconcile-крон (solana_batch_payout; Celo знято зрізом W5)
     # → без цього фільтра Solana-payout летів би у Polygon-поллер → 15-20хв wasted RPC + передчасний
     # manual_review (Polygon не має Solana-signature).
     stuck = BlockchainTransaction.status_sent
@@ -126,7 +126,7 @@ class StuckSentTransactionSweeperWorker
       # деградує лише в зайвий manual_review (безпечний напрямок), не в double-act.
       # [S6.16] Через One-Home, не голим `.reload`: той б'є по самому PK і сканує ВСІ
       # партиції — до BATCH_LIMIT разів за прогін, хоч `created_at` уже в пам'яті
-      # з SELECT'а вище. Прецедент форми — CeloRewardReconcileWorker.
+      # з SELECT'а вище. Прецедент форми — CeloRewardReconcileWorker (знятий зрізом W5).
       fresh = BlockchainTransaction.find_with_partition_pruning(tx.id, tx.created_at)
       next unless fresh.status_processing?
 

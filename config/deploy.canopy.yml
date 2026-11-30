@@ -97,10 +97,9 @@ servers:
         # pool > concurrency (4) — one decision with the `-c 4` above.
         DB_POOL: 6
       secret:
-        # The same five NAMES as the base job role — each resolved by `.kamal/secrets.canopy`
+        # The same NAMES as the base job role — each resolved by `.kamal/secrets.canopy`
         # from its CANOPY_* twin (testnet keys, repo-level secrets), never from the
         # production-scoped originals. Own array ⇒ nothing inherited (see (1) above).
-        - ORACLE_CELO_PRIVATE_KEY
         - ORACLE_MINTER_PRIVATE_KEY
         - ORACLE_SLASHER_PRIVATE_KEY
         - ETHEREUM_ANCHOR_PRIVATE_KEY
@@ -201,9 +200,9 @@ env:
     # mainnet endpoint refuses the boot as loudly as the reverse. It is TRUE only because four
     # other moves hold it up, and each has a CARRIER — read the carriers, not this comment:
     #   (2) testnet RPC URLs in `.kamal/secrets.canopy` (CANOPY_* twins, loud placeholder,
-    #       never a fall-through) — `deploy_secret_scan` invariant B4 judges all four names;
+    #       never a fall-through) — `deploy_secret_scan` invariant B4 judges all of them;
     #   (3) the SAME names exported under BOTH spellings in the `Kamal Deploy to Canopy` step
-    #       of `.github/workflows/deploy.yml`, and the four `CANOPY_*` secrets in its
+    #       of `.github/workflows/deploy.yml`, and the `CANOPY_*` RPC secrets in its
     #       BOOT_CRITICAL set (unset → canopy skips clean, never boots on a placeholder);
     #   (4) the testnet contract addresses right below;
     #   (5) deploy ORDER — contracts BEFORE the slot's first raise (06_01 DEPLOY-DAY Фаза 2t).
@@ -223,8 +222,6 @@ env:
     # devnet endpoint answered (dRPC 403, PublicNode 403), so FALLBACK_2 stays ABSENT, never empty.
     POLYGON_RPC_URL_FALLBACK_1: "https://polygon-amoy-bor-rpc.publicnode.com"
     POLYGON_RPC_URL_FALLBACK_2: "https://polygon-amoy.drpc.org"
-    CELO_RPC_URL_FALLBACK_1: "https://forno.celo-sepolia.celo-testnet.org"
-    CELO_RPC_URL_FALLBACK_2: "https://celo-sepolia.drpc.org"
     SOLANA_RPC_URL_FALLBACK_1: "https://api.devnet.solana.com"
     # [INF.27 move (4)] Polygon Amoy (chainId 80002) — outputs of the `Deploy.s.sol` broadcast
     # of 2026-09-01 (DEPLOY-1 Фаза 2t), verified by bytecode + live calls + the SEC.1 role
@@ -242,12 +239,6 @@ env:
     # (`REQUIRE_SAFE_ADMIN` stays false, so the script warned instead of reverting).
     DAO_TREASURY_ADDRESS: "0x6FEa1cAFd4371e159cFF9c1232368339166C365b"
     PROTOCOL_PARAMETERS_CONTRACT_ADDRESS: "0x1F20032142C98BBcfD3DcB115f62Ae1230802Be2"
-    # cUSD on Celo Sepolia (chain 11142220) — docs.celo.org/contract-addresses, and accepted
-    # on-chain 2026-09-02: `cast call <addr> "symbol()(string)"` via forno.celo-sepolia → "cUSD".
-    # Without this line canopy inherited the base placeholder (deep_merge = keys-UNION) and
-    # `CeloRewardWorker` raised CheckSumError ×4 into Sentry per healthy cluster per day; the
-    # boot guard now refuses an ARMED Celo path with a placeholder here (E.49's sibling).
-    CELO_CUSD_CONTRACT_ADDRESS: "0xEF4d55D6dE8e8d73232827Cd1e9b2F2dBb45bC80"
     # ⛔ Never "fill" ETHEREUM_ANCHOR_CONTRACT with the Amoy StateRootAnchor: a well-formed
     # address on the WRONG chain is the silent class INF.27 Q2 names, and it would ride straight
     # into an MRV lineage report (Mrv::LineageReportService reads it from the web container).

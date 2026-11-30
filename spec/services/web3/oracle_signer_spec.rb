@@ -13,7 +13,6 @@ RSpec.describe Web3::OracleSigner do
     {
       minter:   "ORACLE_MINTER_PRIVATE_KEY",
       slasher:  "ORACLE_SLASHER_PRIVATE_KEY",
-      celo:     "ORACLE_CELO_PRIVATE_KEY",
       etherisc: "ORACLE_ETHERISC_PRIVATE_KEY",
       anchor:   "ETHEREUM_ANCHOR_PRIVATE_KEY"
     }.freeze

@@ -39,8 +39,8 @@ module Web3
   # ENV-число, якщо задане, б'є вимір — оператор, що пінить cap, робить це
   # свідомо і його рішення сильніше за миттєвий стан мережі. Мережа без ENV
   # ПИТАЄТЬСЯ, а не лишається на gem-дефолті. Ethereum несе ратифіковані L1-числа
-  # дефолтами `ENV.fetch`, тож поведінка якоря НЕ змінюється; Polygon і Celo
-  # ENV не мають ніде — саме вони й переходять на вимір.
+  # дефолтами `ENV.fetch`, тож поведінка якоря НЕ змінюється; Polygon (доти й Celo)
+  # ENV не має ніде — він і перейшов на вимір.
   #
   # 📐 ЧОМУ ВЗАГАЛІ ВИМІР, А НЕ ЧИСЛО — це не «краще», а ЄДИНЕ чесне, і показав
   # це один прогін проти живих нод 2026-09-05:
@@ -50,6 +50,9 @@ module Web3
   # не покриває обидві мережі, а спільного числа не існує в принципі. І та сама
   # проба винесла вирок статус-кво: gem-cap 42.69 Gwei нижчий за потрібне на
   # ОБОХ (`includable = false`), тобто дефект був не гіпотезою, а станом.
+  # ⊕ [DOC-T.131 · W5] Celo-політику знято разом із рейкою Celo, тож аргумент «форми
+  # інверсні» тепер історичний; вимір лишається на другій нозі тієї ж проби — gem-cap
+  # нижчий за потрібне й на самому Polygon, тобто gem-дефолт хибний і без Celo.
   #
   # 🔒 СТЕЛІ, названі явно:
   #   · ЦЕЙ клас відповідає на «яке fee», ніколи на «коли його перечитати». Вимір
@@ -139,7 +142,6 @@ module Web3
       def network_for(rpc_url_env_key)
         key = rpc_url_env_key.to_s.upcase
         return :polygon  if key.include?("POLYGON")
-        return :celo     if key.include?("CELO")
         return :ethereum if key.include?("ETHEREUM")
 
         nil
@@ -205,7 +207,7 @@ module Web3
       # множини, а разом із тим — з усякої можливості звірити деплой-поверхню очима.
       #
       # Ethereum несе успадковані числа (вони вже стояли на L1 і ратифіковані
-      # там); Polygon і Celo дефолту в коді НЕ мають — див. стелю в шапці.
+      # там); Polygon дефолту в коді НЕ має — див. стелю в шапці.
       def for_network(network)
         case network
         when :ethereum # L1 anchor
@@ -213,8 +215,6 @@ module Web3
             ENV.fetch("ETHEREUM_PRIORITY_FEE_GWEI", 2).to_i ]
         when :polygon # увесь money-path (mint/burn/claim)
           pair(ENV.fetch("POLYGON_MAX_FEE_GWEI", nil), ENV.fetch("POLYGON_PRIORITY_FEE_GWEI", nil))
-        when :celo # community rewards
-          pair(ENV.fetch("CELO_MAX_FEE_GWEI", nil), ENV.fetch("CELO_PRIORITY_FEE_GWEI", nil))
         end
       end
 

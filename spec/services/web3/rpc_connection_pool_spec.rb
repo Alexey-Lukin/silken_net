@@ -68,18 +68,21 @@ RSpec.describe Web3::RpcConnectionPool do
 
     it "creates separate clients for different RPC URLs" do
       allow(ENV).to receive(:fetch).with("ALCHEMY_POLYGON_RPC_URL").and_return("https://polygon-rpc.example.com")
-      allow(ENV).to receive(:fetch).with("CELO_RPC_URL").and_return("https://celo-rpc.example.com")
+      allow(ENV).to receive(:fetch).with("ALCHEMY_ETHEREUM_RPC_URL").and_return("https://eth-rpc.example.com")
 
       polygon_client = instance_double(Eth::Client, "polygon")
-      celo_client = instance_double(Eth::Client, "celo")
+      ethereum_client = instance_double(Eth::Client, "ethereum")
+      # Ethereum несе ENV-дефолти fee (FeePolicy), тож пул ставить їх на клієнта при народженні.
+      allow(ethereum_client).to receive(:max_fee_per_gas=)
+      allow(ethereum_client).to receive(:max_priority_fee_per_gas=)
 
       allow(Eth::Client).to receive(:create).with("https://polygon-rpc.example.com").and_return(polygon_client)
-      allow(Eth::Client).to receive(:create).with("https://celo-rpc.example.com").and_return(celo_client)
+      allow(Eth::Client).to receive(:create).with("https://eth-rpc.example.com").and_return(ethereum_client)
 
       result_polygon = described_class.client_for("ALCHEMY_POLYGON_RPC_URL")
-      result_celo = described_class.client_for("CELO_RPC_URL")
+      result_ethereum = described_class.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 
-      expect(result_polygon).not_to equal(result_celo)
+      expect(result_polygon).not_to equal(result_ethereum)
     end
 
     it "uses fallback URL when ENV variable is not set" do
@@ -231,10 +234,10 @@ RSpec.describe Web3::RpcConnectionPool do
     end
 
     it "keeps an explicit kwarg working as an override" do
-      allow(ENV).to receive(:[]).with("CELO_RPC_URL_FALLBACK_1").and_return("https://celo-alt.example.com")
+      allow(ENV).to receive(:[]).with("POLYGON_RPC_URL_FALLBACK_2").and_return("https://polygon-alt.example.com")
 
       client = described_class.client_for("ALCHEMY_POLYGON_RPC_URL",
-                                          fallback_env_keys: [ "CELO_RPC_URL_FALLBACK_1" ])
+                                          fallback_env_keys: [ "POLYGON_RPC_URL_FALLBACK_2" ])
       expect(client).to be_a(Web3::ResilientClient)
     end
   end

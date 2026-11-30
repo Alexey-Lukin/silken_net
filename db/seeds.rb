@@ -125,8 +125,6 @@ system_params = [
     min_value: 0.001, max_value: 10.0, description: "Minimum MATIC balance for Polygon SLASHER Oracle wallet" },
   { key: "oracle_min_balance_sol", value: "0.05", value_type: "float", category: "minting",
     min_value: 0.001, max_value: 10.0, description: "Minimum SOL balance for Solana Oracle wallet" },
-  { key: "oracle_min_balance_celo", value: "0.05", value_type: "float", category: "minting",
-    min_value: 0.001, max_value: 10.0, description: "Minimum CELO balance for Celo Oracle wallet" },
   { key: "oracle_min_balance_eth", value: "0.01", value_type: "float", category: "minting",
     min_value: 0.001, max_value: 1.0, description: "Minimum ETH balance for Ethereum L1 anchoring" },
 
@@ -727,7 +725,7 @@ PINE_SHARE_IN_MIX = 0.69
     target_date: AiInsight.reporting_date,
     average_temperature: is_anomaly ? 38.0 : 21.0,
     # ⚖️ [E.64 (Б)] Без прямого сигналу генератор стресу не виміряє — сід пише те саме, бо
-    # він і є даними canopy: число тут показувало б «здоровʼя» й Celo-придатність, яких код
+    # він і є даними canopy: число тут показувало б «здоровʼя», якого код
     # не народжує. Аномальну історію несуть телеметрія й алерти, не вигаданий стрес.
     stress_index: nil,
     summary: is_anomaly ? "Критично: Виявлено аномальний тепловий фон." : "Стабільно: Вузол у стані гомеостазу.",
@@ -1129,7 +1127,7 @@ puts "🧠 Генерація AI інсайтів для кластерів..."
 # `measured_trees`/`total_trees` (форма `InsightGeneratorService#aggregate_cluster!`).
 # Без цієї пари `stress_index` кластера, порахований по двох деревах зі ста, машинному
 # читачеві невідрізнимий від порахованого повністю — а читачі тут не косметичні
-# (`health_index` → комерційний `backing_asset.cluster_health`, Celo-виплата).
+# (`health_index` → комерційний `backing_asset.cluster_health`).
 # Числа беруться з реального прогону сіда, не з голови: дві мовчунки §7 у добовий агрегат
 # не входять, тож пара тут ЩОСЬ розрізняє, а не декорує рівністю 100/100.
 AiInsight.create!(

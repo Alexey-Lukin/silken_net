@@ -42,7 +42,7 @@
   # [WEB3 КРИТИЧНИЙ]: Час-чутливі blockchain операції — підтвердження TX, мінтинг,
   # Oracle dispatch, ZK верифікація. Обробляється перед стандартними Web3 задачами.
   - web3_critical
-  # [WEB3 СТАНДАРТ]: Стандартні Web3 операції — Celo, Solana.
+  # [WEB3 СТАНДАРТ]: Стандартні Web3 операції — Solana.
   - web3      
   # [WEB3 НИЗЬКИЙ]: Некритичні Web3 задачі — L1 anchoring (раз/тиждень).
   - web3_low
@@ -85,10 +85,8 @@
     # west of UTC-2 the two enqueues resolved to different days and the later
     # one clobbered a real measurement with a fabricated one. Both paths now
     # anchor on AiInsight.reporting_date, which is what makes them idempotent.
-    # The Celo reward half was and remains true —
-    # CommunityRewardService#reward_community! short-circuits via
-    # reward_already_sent? (per cluster+date BlockchainTransaction ledger),
-    # so a healthy cluster is paid cUSD once per day, not twice.
+    # (The Celo reward half — paid once per cluster+date — left with the Celo
+    # rail in the W5 cut, DOC-T.131.)
     cluster_health_arbitration:
       cron: '0 2 * * *' # 02:00 UTC щодня (одразу після агрегації)
       class: ClusterHealthCheckWorker
@@ -201,15 +199,6 @@
     actuator_safety_sweep:
       cron: '12,42 * * * *'
       class: ActuatorSafetySweepWorker
-
-    # --- ЦИКЛ CELO-ВІДНОВЛЕННЯ (The Silent Underpay Net) [ARCH.64] ---
-    # Celo reward-intent, що застряг у :pending (transient RPC-timeout → dedup-skip
-    # на Sidekiq-retry, job "успішний"), не озброює жодного reconcile (CeloConfirmationWorker
-    # дивиться лише :sent; evm-sweeper'и Celo не бачать) → тиха недоплата cUSD. Цей sweep
-    # ескалює стале :pending → :manual_review (money-safe: tx_hash невідомий → людська звірка).
-    celo_reward_reconcile:
-      cron: '25,55 * * * *' # Кожні 30 хв (:25/:55, зміщено від stuck_sent :05/:35 та insurance :15/:45)
-      class: CeloRewardReconcileWorker
 
     # --- ЦИКЛ АНКОР-ВІДНОВЛЕННЯ (The L1 Confirmation Net) [ARCH.66] ---
     # Backstop для EthereumAnchorConfirmationWorker: якщо поллер загинув до вичерпання

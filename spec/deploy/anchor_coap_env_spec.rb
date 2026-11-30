@@ -69,7 +69,7 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
     # would auto-cover it — kept explicit for now since the quintet is architecturally frozen).
     forbidden = %w[
       PROVISIONING_MASTER_KEY ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY
-      ORACLE_CELO_PRIVATE_KEY ETHEREUM_ANCHOR_PRIVATE_KEY SOLANA_WALLET_KEYPAIR
+      ETHEREUM_ANCHOR_PRIVATE_KEY SOLANA_WALLET_KEYPAIR
       RAILS_MASTER_KEY
     ]
     expect(coap_env_vars & forbidden).to be_empty

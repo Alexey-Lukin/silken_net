@@ -121,6 +121,7 @@
 #   B3/no-own-array canopy job `env.secret` key renamed (inherits the base)   → RED naming "without an OWN"
 #   B4/signer       the ORACLE_MINTER_PRIVATE_KEY remap deleted from overlay  → RED naming the inheritance
 #   B4/rpc-fallback CELO_RPC_URL rewritten to ${CELO_RPC_URL}       → RED naming file + value
+#     (⊕ CELO_RPC_URL left with the W5 cut — reproduce this mutation on SOLANA_RPC_URL)
 # Both restored byte-identically (`cmp`); GREEN before and after.
 # ⊕ 2026-09-02 (second pass, after the first canopy boot): B4's accepted FORM changed and B5 was
 # born, both mutated on the live files:
@@ -215,10 +216,14 @@ INTERP      = /\A\$\{[^}]+\}\z/         # ${terraform.interpolation} / "${RELEAS
 SUBJECT_FLOOR = 35
 # F's own lantern: 5 fallback slots in the base manifest + 5 canopy overrides on 2026-09-02 = 10,
 # and the floor IS that count — losing one override reddens it (it sat at 8 until review).
-FALLBACK_FLOOR = 10
+# ⊕ [DOC-T.131 · W5] Re-measured 2026-11-30: the Celo pair left both manifests with the Celo rail,
+# so 3 base slots + 3 canopy overrides = 6 — a deliberate population change, not a collapse.
+FALLBACK_FLOOR = 6
 
+# [DOC-T.131 · W5] ORACLE_CELO_PRIVATE_KEY знято зрізом W5 (Celo), SOLANA_WALLET_KEYPAIR піде
+# наступним зрізом — імʼя «quintet» (тут, у гейтах і каноні) перегляне фінальний свіп W5.
 SIGNING_QUINTET = %w[
-  ORACLE_CELO_PRIVATE_KEY ORACLE_MINTER_PRIVATE_KEY
+  ORACLE_MINTER_PRIVATE_KEY
   ORACLE_SLASHER_PRIVATE_KEY ETHEREUM_ANCHOR_PRIVATE_KEY SOLANA_WALLET_KEYPAIR
 ].freeze
 
@@ -375,10 +380,10 @@ failures << "fallback subject set collapsed: #{fallback_subjects} *_RPC_URL_FALL
 failures << "subject set collapsed: #{secret_subjects} secret-named vars scanned, floor is #{SUBJECT_FLOOR} — the parser, not the tree, is the likely change" if secret_subjects < SUBJECT_FLOOR
 
 # B4 — canopy isolation is STRUCTURAL, not CI-only. Every shared external resource the base
-# secrets-common names (production Redis; the four mainnet RPCs) must be remapped here from its
+# secrets-common names (production Redis; the mainnet RPCs) must be remapped here from its
 # CANOPY_* twin with the loud placeholder fallback — never a silent fall-through to the base
 # name, which would put staging on production Redis / a mainnet endpoint exactly on the local
-# `kamal deploy -d canopy` path DEPLOY-DAY Phase 3 names. The four RPC names are the guard's
+# `kamal deploy -d canopy` path DEPLOY-DAY Phase 3 names. The RPC names are the guard's
 # `RPC_URL_ENVS` [INF.27 move (2)]; the list is spelled out rather than read from the guard so
 # this stdlib script stays Rails-free — a divergence reds `web3_env_loudness_spec`, not here.
 # [OPS.37 ⚖️ 2026-09-02] + the testnet signer set behind canopy's own job role and the Devnet
@@ -386,8 +391,8 @@ failures << "subject set collapsed: #{secret_subjects} secret-named vars scanned
 # "" on this slot) — a missing remap here is either a refused boot or, on a local run with
 # production keys in the shell, staging signing real value.
 CANOPY_REMAPS = %w[
-  REDIS_URL ALCHEMY_POLYGON_RPC_URL ALCHEMY_ETHEREUM_RPC_URL SOLANA_RPC_URL CELO_RPC_URL
-  ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY ORACLE_CELO_PRIVATE_KEY
+  REDIS_URL ALCHEMY_POLYGON_RPC_URL ALCHEMY_ETHEREUM_RPC_URL SOLANA_RPC_URL
+  ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY
   ETHEREUM_ANCHOR_PRIVATE_KEY SOLANA_WALLET_KEYPAIR
   SOLANA_FEE_PAYER_PUBKEY SOLANA_FEE_PAYER_TOKEN_ACCOUNT SOLANA_USDC_MINT_ADDRESS
 ].freeze

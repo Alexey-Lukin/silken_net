@@ -154,10 +154,10 @@ RSpec.describe Web3::KeySigner, "#transact" do
     # 🔑 НЕСУЧИЙ ПІН УСЬОГО ГЕЙТА, і він не про гард, а про його ЧИТАЧІВ.
     # Наш вирок мусить читатись рівно так само, як вирок ноди, — інакше ми самі
     # почнемо виробляти `manual_review`, тобто лімб, з якого виходу немає.
-    # ⚠️ Три ЧИТАЧІ звірено ПОІМЕННО (мінт і Celo з [ARCH.62] ділять дім `Web3::NodeAnswer`,
-    # але входи в нього різні): докстрінг, що НАЗИВАЄ споживачів, гниє тихіше за код,
-    # тож звʼязок доводиться прогоном, а не абзацом.
-    it "текст вироку читається як PRE-BROADCAST усіма ТРЬОМА читачами" do
+    # ⚠️ Читачів звірено ПОІМЕННО: докстрінг, що НАЗИВАЄ споживачів, гниє тихіше за код,
+    # тож звʼязок доводиться прогоном, а не абзацом. [DOC-T.131 · W5] Третій читач — Celo
+    # (`REJECTED_PATTERNS`) — зник разом із рейкою Celo; лишились два.
+    it "текст вироку читається як PRE-BROADCAST обома читачами" do
       allow(real_client).to receive(:get_balance).and_return(0)
 
       message = begin
@@ -173,9 +173,7 @@ RSpec.describe Web3::KeySigner, "#transact" do
         expect(
           BlockchainMintingService.new([]).send(:transact_error_pre_broadcast?, StandardError.new(message))
         ).to be true
-        # (2) Celo: нода ВІДХИЛИЛА — інтент безпечно перевиплатити наступним циклом
-        expect(Celo::CommunityRewardService::REJECTED_PATTERNS).to match(message)
-        # (3) Код, що їде в append-only аудит-ланцюг: названий клас, ніколи `:unknown`
+        # (2) Код, що їде в append-only аудит-ланцюг: названий клас, ніколи `:unknown`
         expect(Web3::TransactionErrorClassifier.classify(message)).to eq(:insufficient_funds)
       end
     end
@@ -209,7 +207,7 @@ RSpec.describe Web3::KeySigner, "#transact" do
   #
   # 🔑 ЧОМУ НЕ TTL: TTL є проксі для «щось змінилось», а пускач тут відомий точно —
   # мить перед підписом. Заразом це знімає потребу в ЧИСЛІ порога, якого не існує:
-  # форми Polygon і Celo інверсні (tip домінує ⊥ база домінує).
+  # форми Polygon і Celo були інверсні (tip домінує ⊥ база домінує; Celo знято зрізом W5).
   describe "освіження fee перед підписом" do
     let(:stale_cap)   { 1_000_000 }          # виміряне колись і відтоді протухле
     let(:fresh_tip)   { 100_000_000_000 }    # 100 Gwei — чайова, яку нода каже ЗАРАЗ

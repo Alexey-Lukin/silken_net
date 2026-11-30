@@ -43,8 +43,6 @@ RSpec.describe Web3::FeePolicy do
       aggregate_failures do
         expect(described_class.network_for("ALCHEMY_POLYGON_RPC_URL")).to eq(:polygon)
         expect(described_class.network_for("POLYGON_RPC_URL_FALLBACK_1")).to eq(:polygon)
-        expect(described_class.network_for("CELO_RPC_URL")).to eq(:celo)
-        expect(described_class.network_for("CELO_RPC_URL_FALLBACK_1")).to eq(:celo)
         expect(described_class.network_for("ALCHEMY_ETHEREUM_RPC_URL")).to eq(:ethereum)
       end
     end
@@ -107,6 +105,8 @@ RSpec.describe Web3::FeePolicy do
     # 2.5. Тобто одностороння евристика («бери tip» ⊥ «бери base×N») промахнулась
     # би рівно на одній із двох, а спільного ЧИСЛА не існує в принципі — саме це
     # й робить вимір єдиним чесним ходом, а не просто кращим.
+    # ⊕ [DOC-T.131 · W5] Celo-політику знято з рейкою Celo — приклад його форми зник разом
+    # із нею; вимір тримається на тому, що gem-cap нижчий за потрібне й на Polygon (нижче).
     it "виміряний Polygon (чайова домінує): cap = base×2 + tip" do
       measuring("0x172ed80aa1", "0x3f") # 99.570158241 Gwei · 63 wei — живі числа Amoy
 
@@ -116,14 +116,6 @@ RSpec.describe Web3::FeePolicy do
         expect(real_client).to have_received(:max_priority_fee_per_gas=).with(99_570_158_241)
         expect(real_client).to have_received(:max_fee_per_gas=).with((63 * 2) + 99_570_158_241)
       end
-    end
-
-    it "виміряний Celo (база домінує): та сама формула, інша форма мережі" do
-      measuring("0x9502f900", "0x2e90edd000") # 2.5 Gwei · 200 Gwei — живі числа forno
-
-      described_class.apply!(real_client, "CELO_RPC_URL")
-
-      expect(real_client).to have_received(:max_fee_per_gas=).with((200 * (10**9) * 2) + (2_500_000_000))
     end
 
     it "ENV-пін БʼЄ вимір: оператор, що зафіксував cap, зробив це свідомо" do
@@ -195,7 +187,7 @@ RSpec.describe Web3::FeePolicy do
   describe "периметр" do
     it "кожен RPC-ключ, яким дерево створює клієнт, впізнається політикою" do
       # ⚠️ Збирач НЕ прив'язаний до `client_for(` у тому ж рядку, і це виміряна
-      # правка: у `Celo::CommunityRewardService` виклик багаторядковий, тож
+      # правка: у `Celo::CommunityRewardService` (знятому зрізом W5) виклик був багаторядковий, тож
       # per-line греп бачив 2 ключі з наявних п'яти — ліхтар був ЗЕЛЕНИЙ на
       # вужчій множині, ніж стверджує. Беремо надмножину: кожен `*_RPC_URL*`
       # літерал дерева. Ширше за потрібне — але помилка тут коштує тиші.

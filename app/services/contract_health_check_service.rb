@@ -22,7 +22,7 @@ class ContractHealthCheckService < ApplicationService
     @target_date = target_date || AiInsight.reporting_date
   end
 
-  # Повертає verdict-символ для крона (`ClusterHealthCheckWorker` гілкує Celo-винагороду
+  # Повертає verdict-символ для крона (`ClusterHealthCheckWorker` гілкує флаги
   # за verdict, а НЕ за `status_breached?` — breach тепер асинхронний, лише на реальному
   # слешингу у `BlockchainBurningService`): `:skipped` · `:blackout` · `:degraded`
   # (>20% → чокпоінт слешингу, cause-gate вирішить slash/freeze) · `:healthy`.

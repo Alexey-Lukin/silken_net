@@ -35,7 +35,7 @@ class MintingRollbackService < ApplicationService
     # входах — телеметричному й явному `transactions:`: у чужого рядка `locked_points`
     # завжди `nil`, і legacy-гілка `perform_safe_rollback` зняла б `amount × 10 000`
     # балів зі спільного холду гаманця, тобто чужі живі мінти. Його долю вирішує
-    # власний тракт (Solana · Celo · Etherisc), не відкат мінту.
+    # власний тракт (Solana · Etherisc), не відкат мінту.
     txs = resolve_transactions.to_a.select(&:own_currency?)
     return if txs.blank?
 
@@ -154,7 +154,7 @@ class MintingRollbackService < ApplicationService
     :unknown
   end
 
-  # EVM-мережі (Polygon, Celo): eth_getTransactionReceipt
+  # EVM (Polygon): eth_getTransactionReceipt
   # [BUGFIX]: Eth gem (0.5.x) returns the full JSON-RPC envelope:
   # `{ "id" => ..., "jsonrpc" => "2.0", "result" => { "status" => "0x1", ... } }`.
   # Previously this method read `receipt["status"]` directly, which always
@@ -163,9 +163,10 @@ class MintingRollbackService < ApplicationService
   # mint had already landed on-chain. That is the exact double-spend window
   # the service was supposed to close.
   def fetch_evm_transaction_receipt(tx)
-    # [E.49] Celo has its OWN cascade, never Polygon's (the pre-2026 bug pointed Celo receipts at
-    # polygon-rpc.com). In BOTH branches a blank primary var is a `KeyError` on the money path:
-    # ⚖️ 2026-08-31 Celo (`DEFAULT_RPC_URL` removed, not repointed) · ⚖️ 2026-09-03 Polygon.
+    # A blank primary var is a `KeyError` on the money path (⚖️ 2026-09-03 Polygon; Celo's
+    # `DEFAULT_RPC_URL` went the same way 2026-08-31). [DOC-T.131 · W5] The Celo branch is gone
+    # with the Celo rail: this service takes only OWN-currency rows (`perform`), and the only
+    # writer of `celo`-network rows wrote `cusd` — the branch was unreachable by construction.
     # 🔑 The Polygon literal (`https://polygon-rpc.com`, 401 «API key disabled» on JSON-RPC since
     # 2026-08-30 — ARCH.118) was UNREACHABLE by construction before it was deleted: since
     # 2026-09-02 `Security::Web3NetworkGuard` demands `ALCHEMY_POLYGON_RPC_URL` PRESENT on every
@@ -173,14 +174,9 @@ class MintingRollbackService < ApplicationService
     # could ever fall through to it. Deleting it removed dead code plus the guard's mirror rule
     # that policed it; the KEYLESS cascade below (`POLYGON_RPC_URL_FALLBACK_1/2`, ARCH.114) stays —
     # it switches endpoints WITHIN the declared chain, never across it (web3-pipeline skill #32).
-    rpc_env_key, fallback_env_keys =
-      if tx.celo_network?
-        [ "CELO_RPC_URL", Celo::CommunityRewardService::RPC_FALLBACK_ENV_KEYS ]
-      else
-        [ "ALCHEMY_POLYGON_RPC_URL", %w[POLYGON_RPC_URL_FALLBACK_1 POLYGON_RPC_URL_FALLBACK_2] ]
-      end
-
-    client = Web3::RpcConnectionPool.client_for(rpc_env_key, fallback_env_keys: fallback_env_keys)
+    client = Web3::RpcConnectionPool.client_for(
+      "ALCHEMY_POLYGON_RPC_URL", fallback_env_keys: %w[POLYGON_RPC_URL_FALLBACK_1 POLYGON_RPC_URL_FALLBACK_2]
+    )
     envelope = client.eth_get_transaction_receipt(tx.tx_hash)
     # [ARCH.50] tri-state classification extracted to the shared One-Home classifier.
     Web3::EvmReceiptClassifier.classify(envelope)

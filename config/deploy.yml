@@ -57,7 +57,6 @@ servers:
         # that name (zombie-config tripwire). Every signer has a dedicated key;
         # aux signer (ORACLE_ETHERISC_PRIVATE_KEY) is an activation-gated
         # lazy key — injected when its path goes live, never mapped here.
-        - ORACLE_CELO_PRIVATE_KEY
         - ORACLE_MINTER_PRIVATE_KEY
         - ORACLE_SLASHER_PRIVATE_KEY
         - ETHEREUM_ANCHOR_PRIVATE_KEY
@@ -238,8 +237,6 @@ env:
     - ALCHEMY_POLYGON_RPC_URL
     - ALCHEMY_ETHEREUM_RPC_URL
     - SOLANA_RPC_URL
-    # Celo rewards (CELO_RPC_URL) — separate from ALCHEMY_*.
-    - CELO_RPC_URL
     # --- Solana public identifiers (the signing keypair is job-only) ---
     - SOLANA_FEE_PAYER_PUBKEY
     - SOLANA_FEE_PAYER_TOKEN_ACCOUNT
@@ -346,8 +343,6 @@ env:
     # account vendor (Infura/QuickNode) — 00_07 ARCH.114.
     POLYGON_RPC_URL_FALLBACK_1: "https://polygon-bor-rpc.publicnode.com"
     POLYGON_RPC_URL_FALLBACK_2: "https://polygon.drpc.org"
-    CELO_RPC_URL_FALLBACK_1: "https://celo-rpc.publicnode.com"
-    CELO_RPC_URL_FALLBACK_2: "https://celo.drpc.org"
     SOLANA_RPC_URL_FALLBACK_1: "https://api.mainnet-beta.solana.com"
 
     # --- Web3 contract addresses (post-`forge deploy`; fill before first mint) ---
@@ -358,7 +353,6 @@ env:
     DAO_TREASURY_ADDRESS: REQUIRED_SECRET_NOT_SET
     ETHEREUM_ANCHOR_CONTRACT: REQUIRED_SECRET_NOT_SET
     PROTOCOL_PARAMETERS_CONTRACT_ADDRESS: REQUIRED_SECRET_NOT_SET
-    CELO_CUSD_CONTRACT_ADDRESS: REQUIRED_SECRET_NOT_SET
     ETHERISC_DIP_CONTRACT_ADDRESS: REQUIRED_SECRET_NOT_SET
 
     # Log everything from Rails

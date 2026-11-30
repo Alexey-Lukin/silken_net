@@ -398,7 +398,8 @@ class InsightGeneratorService < ApplicationService
   # не було) і vm_error (SLASH-1: софт-збій ≠ стрес).
   # 💰 Ціна ратифікована разом із присудом: Celo-винагорода спільноти стоїть на паузі
   # для всіх кластерів (`Celo::CommunityRewardService` тримає виплату на `nil`) до
-  # першого прямого сигналу. Слешинг (0.83) і страховий Trigger-1 (0.8) NULL не беруть —
+  # першого прямого сигналу [⊕ рейку Celo знято зрізом W5 — ця ціна більше нічого не
+  # тримає]. Слешинг (0.83) і страховий Trigger-1 (0.8) NULL не беруть —
   # недосяжні так само, як були під колишньою стелею 0.6.
   # 🔓 Член повертається лише на ПРЯМОМУ вимірі (TWD дендрометра · еталонний sap-flow,
   # `05_05 §7`), не з новою
@@ -422,9 +423,9 @@ class InsightGeneratorService < ApplicationService
   # із пʼяти давав той самий `stress_index`, той самий `clusters.health_index` і те
   # саме `Cluster.health_coverage(measured: 1, total: 1)`, що й кластер, виміряний
   # повністю — виміряно рантаймом, обидва кінці діапазону дали ІДЕНТИЧНИЙ машинний
-  # вивід. А читачі цього числа несучі: `Cluster#recalculate_health_index!` (звідти в
-  # комерційний `backing_asset.cluster_health`) і `Celo::CommunityRewardService` (реальна
-  # виплата); третій, пін Filecoin, знято зрізом W5 (DOC-T.131).
+  # вивід. А читач цього числа несучий: `Cluster#recalculate_health_index!` (звідти в
+  # комерційний `backing_asset.cluster_health`); два інші — виплату Celo й пін Filecoin —
+  # знято зрізом W5 (DOC-T.131).
   # ⊕ Форма ліку НЕ нова: `ApplicationComponent#measurement_coverage` уже несе це
   # правило дослівно, а `Cluster.health_coverage` — його ратифікований зразок ПОВЕРХОМ
   # ВИЩЕ (`04_01 §3`). Бракувало саме кластерного члена родини.

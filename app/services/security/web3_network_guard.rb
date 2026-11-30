@@ -105,7 +105,6 @@ module Security
     RPC_URL_ENVS = %w[
       ALCHEMY_ETHEREUM_RPC_URL
       ALCHEMY_POLYGON_RPC_URL
-      CELO_RPC_URL
       SOLANA_RPC_URL
     ].freeze
 
@@ -124,8 +123,6 @@ module Security
     RPC_FALLBACK_URL_ENVS = %w[
       POLYGON_RPC_URL_FALLBACK_1
       POLYGON_RPC_URL_FALLBACK_2
-      CELO_RPC_URL_FALLBACK_1
-      CELO_RPC_URL_FALLBACK_2
       SOLANA_RPC_URL_FALLBACK_1
       SOLANA_RPC_URL_FALLBACK_2
     ].freeze
@@ -173,7 +170,7 @@ module Security
 
     # Every dedicated secp256k1 signer key (format-checked when present).
     ORACLE_KEY_ENVS = %w[
-      ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY ORACLE_CELO_PRIVATE_KEY
+      ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY
       ORACLE_ETHERISC_PRIVATE_KEY
       ETHEREUM_ANCHOR_PRIVATE_KEY
     ].freeze
@@ -182,8 +179,8 @@ module Security
     RETIRED_KEY_ENV = "ORACLE_PRIVATE_KEY"
 
     # Boot-critical signer roles (mint/slash money path) — presence-checked in
-    # the signer process. The aux signers (Celo/Etherisc) are
-    # activation-gated lazy keys: absent until their path goes live (06_04 §2.1).
+    # the signer process. The aux signer (Etherisc) is an
+    # activation-gated lazy key: absent until its path goes live (06_04 §2.1).
     SIGNER_KEYS = {
       "minting"  => "ORACLE_MINTER_PRIVATE_KEY",
       "slashing" => "ORACLE_SLASHER_PRIVATE_KEY"
@@ -312,17 +309,15 @@ module Security
         end
       end
 
-      out + armed_path_violations(env, testnet: testnet)
+      out
     end
 
     # A blank RPC var is skipped above: an absent URL raises `KeyError` at use, on every money
     # path, because NO read-site carries a hardcoded fallback any more — Celo's was removed
     # 2026-08-31 (⚖️ founder) and Polygon's `polygon-rpc.com` 2026-09-03 (⚖️ delegated, ARCH.118).
-    # The Polygon one had been UNREACHABLE since A5 `[rpc]` (2026-09-02) demanded
-    # `ALCHEMY_POLYGON_RPC_URL` present on every process class that reads it, so the testnet
-    # mirror rule that policed it guarded an event that could no longer happen — both the literal
-    # and its rule are gone. What survives below is a rule of a different KIND: the values an
-    # ARMED path needs, judged at boot instead of at its first production event.
+    # ⊕ [DOC-T.131 · W5] The armed-path rules that stood here (Celo RPC and cUSD address while
+    # `ORACLE_CELO_PRIVATE_KEY` is present — E.49, OPS.37) left with the Celo rail; no armed path
+    # remains to judge at boot.
     # ⚠️ Solana is the one read-site with a code-side default (Devnet), and it is deliberately
     # absent here — `Solana::MintingService#solana_rpc_urls` raises on a blank var when the slot
     # declares `mainnet` and `Treasury::MonitorService#fetch_solana_balance` skips+warns on the
@@ -330,53 +325,6 @@ module Security
     # ⛔ Adding a fallback back? Ask first whether the path is a MONEY path: there, "works
     # without config" is the hazard, not the convenience — each removed literal had bought
     # itself a boot rule to police it, and each rule died with its literal.
-    def armed_path_violations(env, testnet:)
-      out = []
-
-      # [E.49] Unset CELO_RPC_URL while the Celo path is ARMED.
-      # ⚖️ GROUND REWRITTEN 2026-08-31 (founder), and this is the third ground this rule has
-      # had — worth naming, because each replacement was a real change of subject:
-      #   (1) "real cUSD pays out on a throwaway chain"  → died when Alfajores went NXDOMAIN;
-      #   (2) "the payout path resolves to nothing"      → died when the fallback was REMOVED;
-      #   (3) TODAY: there is no fallback at all, so a blank var is a `KeyError` at CALL time —
-      #       on the payout, the confirmation and the mint-rollback alike. This rule buys
-      #       exactly one thing, and it is worth a boot: it moves that failure from the first
-      #       Celo event (rare, event-driven, in production) to `kamal deploy` (immediate).
-      # 🔑 The trigger is ARMING, not usage: `ORACLE_CELO_PRIVATE_KEY` present means the path
-      # is live, and arming a payout path without its RPC must never reach production. Armed
-      # conditionally for that reason (the signer key lives only on the job surface, so
-      # web/coap boot clean without it).
-      # ⛔ Do NOT "fix" this by restoring a default URL — that is the removed hazard, not a
-      # convenience; see the note on the deleted constant in `Celo::CommunityRewardService`.
-      if !testnet && env["ORACLE_CELO_PRIVATE_KEY"].present? && env["CELO_RPC_URL"].blank?
-        out << "[chain] CELO_RPC_URL is not set while ORACLE_CELO_PRIVATE_KEY is present — " \
-               "the Celo path is fail-closed (E.49, no hardcoded fallback since 2026-08-31), " \
-               "so every reward payout, confirmation and mint-rollback would raise KeyError " \
-               "at call time. Set a mainnet Celo RPC."
-      end
-
-      # [OPS.37 review 2026-09-02] The SECOND value the ARMED Celo path needs — and the guard
-      # judged only the first. `CELO_CUSD_CONTRACT_ADDRESS` is a bare `ENV.fetch` in
-      # `Celo::CommunityRewardService` (LOUD, hence not in SILENT_ADDRESS_ENVS) — but loud only
-      # on the first healthy cluster of the day: a slot that inherits the base manifest's deploy
-      # placeholder (canopy did, for two days) raises `Eth::Address::CheckSumError` ×4 attempts
-      # into Sentry per cluster per day, and the guard stayed green. Same trigger as E.49
-      # (arming), same one thing bought: the failure moves from the first reward event to
-      # `kamal deploy`. Chain-blind on purpose — an address carries no chain marker; the
-      # address's CHAIN is judged by the `cast call symbol()` acceptance recorded beside the
-      # value in the manifest, not here.
-      if env["ORACLE_CELO_PRIVATE_KEY"].present?
-        cusd = env["CELO_CUSD_CONTRACT_ADDRESS"]
-        if cusd.blank? || !cusd.match?(EthAddressValidatable::ETH_ADDRESS_FORMAT) || !EthAddressValidatable.eip55_valid?(cusd)
-          out << "[address] CELO_CUSD_CONTRACT_ADDRESS is unset, still the deploy placeholder or not a " \
-                 "checksummed 0x-address while ORACLE_CELO_PRIVATE_KEY is present (value not echoed) — " \
-                 "every reward payout would raise Eth::Address::CheckSumError at call time; fill the cUSD " \
-                 "address of the chain family this slot declares via #{CHAIN_ENV_VAR} (06_04 §2.1)."
-        end
-      end
-
-      out
-    end
 
     def oracle_violations(env, signer_process: true)
       out = ORACLE_KEY_ENVS.filter_map do |var|

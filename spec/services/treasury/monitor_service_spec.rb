@@ -8,12 +8,8 @@ RSpec.describe Treasury::MonitorService do
     ENV["ALCHEMY_POLYGON_RPC_URL"] ||= "https://polygon-rpc.example.com"
     ENV["ORACLE_MINTER_PRIVATE_KEY"] ||= "0x" + "a" * 64
     ENV["ORACLE_SLASHER_PRIVATE_KEY"] ||= "0x" + "e" * 64
-    ENV["ORACLE_CELO_PRIVATE_KEY"] ||= "0x" + "c" * 64
     ENV["SOLANA_RPC_URL"] ||= "https://api.devnet.solana.com"
     ENV["SOLANA_FEE_PAYER_PUBKEY"] = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"
-    # ⚖️ [2026-08-31] Був мертвий `alfajores-forno` — фікстура моделювала хост, що віддає
-    # NXDOMAIN, як нормальний стан. Тепер приклад-хост, як у сусідів цього ж блоку.
-    ENV["CELO_RPC_URL"] ||= "https://celo-mainnet.example.com"
     # aux activation-gated (etherisc) СВІДОМО не сетиться — дормантний default
 
     # Стаб Eth::Key для EVM мереж
@@ -51,12 +47,12 @@ RSpec.describe Treasury::MonitorService do
       end
 
       # Гаманця тижневого якоря серед них немає: його газ знімає `EthereumAnchorSamplerWorker`.
-      it "returns results for all 4 required wallets (per-signer, INF.22)" do
+      it "returns results for all 3 required wallets (per-signer, INF.22)" do
         results = described_class.call
-        expect(results.size).to eq(4)
+        expect(results.size).to eq(3)
         expect(results.map { |r| [ r[:network], r[:signer] ] }).to contain_exactly(
           [ "polygon", "minter" ], [ "polygon", "slasher" ],
-          [ "solana", "fee_payer" ], [ "celo", "rewards" ]
+          [ "solana", "fee_payer" ]
         )
       end
 
@@ -84,8 +80,7 @@ RSpec.describe Treasury::MonitorService do
       it "updates Prometheus ORACLE_BALANCE gauges per network+signer" do
         described_class.call
 
-        [ %w[polygon minter], %w[polygon slasher], %w[solana fee_payer],
-          %w[celo rewards] ].each do |network, signer|
+        [ %w[polygon minter], %w[polygon slasher], %w[solana fee_payer] ].each do |network, signer|
           expect(
             SilkenNet::Metrics::ORACLE_BALANCE.get(labels: { network: network, signer: signer })
           ).to be_positive
@@ -177,8 +172,6 @@ RSpec.describe Treasury::MonitorService do
         allow(Web3::RpcConnectionPool).to receive(:client_for).and_call_original
         allow(Web3::RpcConnectionPool).to receive(:client_for)
           .with("ALCHEMY_POLYGON_RPC_URL").and_return(polygon_client)
-        allow(Web3::RpcConnectionPool).to receive(:client_for)
-          .with("CELO_RPC_URL").and_return(mock_evm_client)
         allow(Web3::RpcConnectionPool).to receive(:client_for)
           .with("ALCHEMY_ETHEREUM_RPC_URL").and_return(mock_evm_client)
       end
@@ -289,15 +282,18 @@ RSpec.describe Treasury::MonitorService do
           allow(Web3::RpcConnectionPool).to receive(:client_for).and_call_original
           allow(Web3::RpcConnectionPool).to receive(:client_for)
             .with("ALCHEMY_POLYGON_RPC_URL").and_return(polygon_client)
-          allow(Web3::RpcConnectionPool).to receive(:client_for)
-            .with("CELO_RPC_URL").and_return(mock_evm_client)
+          # Одужала сусідня пара — Solana fee-payer (1 SOL понад поріг 0.05).
+          allow(Web3::HttpClient).to receive(:post).and_return(
+            instance_double(Web3::HttpClient::Response,
+                            parsed_body: { "result" => { "value" => 1_000_000_000 } })
+          )
         end
 
         # 🔴 Найважливіший напрямок: резолвер, що закриває ВСЕ, гірший за його відсутність —
         # він гасить живу тривогу. Ключ одужання = ПАРА (мережа, підписник), як і ключ дедупу.
         it "лишає її алерт активним, закриваючи лише одужалу сусідню мережу" do
           still_critical = hanging_oracle_alert(network: "polygon", signer: "minter")
-          recovered = hanging_oracle_alert(network: "celo", signer: "rewards")
+          recovered = hanging_oracle_alert(network: "solana", signer: "fee_payer")
 
           described_class.call
 
@@ -323,12 +319,12 @@ RSpec.describe Treasury::MonitorService do
         # найгірший стан (усі оракули порожні) виглядав би як загальне одужання.
         it "не закриває жодного висячого алерта — резолверу нічого закривати" do
           minter = hanging_oracle_alert(network: "polygon", signer: "minter")
-          rewards = hanging_oracle_alert(network: "celo", signer: "rewards")
+          fee_payer = hanging_oracle_alert(network: "solana", signer: "fee_payer")
 
           described_class.call
 
           expect(minter.reload.status).to eq("active")
-          expect(rewards.reload.status).to eq("active")
+          expect(fee_payer.reload.status).to eq("active")
         end
       end
 
@@ -397,9 +393,9 @@ RSpec.describe Treasury::MonitorService do
 
       it "does not fail the entire service" do
         results = described_class.call
-        expect(results.size).to eq(4)
+        expect(results.size).to eq(3)
         healthy_results = results.select { |r| r[:status] == :healthy }
-        expect(healthy_results.size).to eq(3)
+        expect(healthy_results.size).to eq(2)
       end
     end
 
@@ -629,24 +625,6 @@ end
 
       result = service.send(:fetch_evm_balance, config)
       expect(result).to eq(0)
-    end
-
-    # ⚖️ [2026-08-31] Приклад звався «uses fallback RPC for Celo» — його предмет ЗНИК разом
-    # із hardcoded-фолбеком. Перецілено, а не видалено: тепер він пінить НОВИЙ інваріант —
-    # Celo йде тим самим безфолбековим шляхом, що й сусіди, тож повернення `fallback:`
-    # зробить цей `.with` невідповідним і приклад почервоніє. Саме така форма піна тут і
-    # потрібна: він стереже ВІДСУТНІСТЬ дефолту на money-шляху.
-    it "resolves Celo through the plain no-fallback path, like every other EVM network" do
-      allow(Web3::RpcConnectionPool).to receive(:client_for)
-        .with("CELO_RPC_URL")
-        .and_return(mock_evm_client)
-      allow(mock_evm_client).to receive(:get_balance).and_return(healthy_balance)
-
-      service = described_class.new
-      config = described_class::WALLETS[:celo_rewards].merge(min_balance_wei: 50_000_000_000_000_000)
-
-      result = service.send(:fetch_evm_balance, config)
-      expect(result).to eq(healthy_balance)
     end
   end
 

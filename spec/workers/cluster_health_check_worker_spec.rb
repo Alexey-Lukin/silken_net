@@ -127,9 +127,7 @@ RSpec.describe ClusterHealthCheckWorker, type: :worker do
     end
 
     context "when branching on the health verdict (SLASH-1)" do
-      before { allow(CeloRewardWorker).to receive(:perform_async) }
-
-      it "counts a flagged (:degraded) contract and does NOT reward it" do
+      it "counts a flagged (:degraded) contract" do
         allow_any_instance_of(NaasContract).to receive(:check_cluster_health!).and_return(:degraded)
         allow(Rails.logger).to receive(:info).and_call_original
         allow(Rails.logger).to receive(:warn).and_call_original
@@ -138,23 +136,17 @@ RSpec.describe ClusterHealthCheckWorker, type: :worker do
 
         expect(Rails.logger).to have_received(:warn).with(/ФЛАГОВАНО/).at_least(:once)
         expect(Rails.logger).to have_received(:info).with(/Флаговано: 1/)
-        expect(CeloRewardWorker).not_to have_received(:perform_async)
       end
 
-      it "rewards a :healthy cluster via CeloRewardWorker" do
+      # [DOC-T.131 · W5] Доти `:healthy` ставив у чергу винагороду Celo; рейку знято —
+      # здоровий вердикт лишається без дії й не флагується.
+      it "does not flag a :healthy contract" do
         allow_any_instance_of(NaasContract).to receive(:check_cluster_health!).and_return(:healthy)
+        allow(Rails.logger).to receive(:info).and_call_original
 
         described_class.new.perform
 
-        expect(CeloRewardWorker).to have_received(:perform_async).with(cluster.id, anything)
-      end
-
-      it "does NOT reward a :blackout cluster (force-majeure under audit)" do
-        allow_any_instance_of(NaasContract).to receive(:check_cluster_health!).and_return(:blackout)
-
-        described_class.new.perform
-
-        expect(CeloRewardWorker).not_to have_received(:perform_async)
+        expect(Rails.logger).to have_received(:info).with(/Флаговано: 0/)
       end
     end
 

@@ -10,7 +10,7 @@
 # деградує до тижневого таймера (завислий :sent після 7д випадає з guard → ризик подвійного
 # state_root, якщо старий tx приземлиться).
 #
-# Цей поллер довершує lifecycle (дзеркало CeloConfirmationWorker, L1-специфіка):
+# Цей поллер довершує lifecycle (дзеркало CeloConfirmationWorker — знятого зрізом W5, L1-специфіка):
 #   :confirmed + finalized       → confirm!(block, gas)
 #   :confirmed + shallow/no-block → «ще не готово» (raise на normal / escalate на final)
 #   :reverted                    → mark_failed! (+ reverted-counter лише для переможця гонки)

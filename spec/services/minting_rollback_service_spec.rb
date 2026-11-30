@@ -634,23 +634,6 @@ RSpec.describe MintingRollbackService do
     end
   end
 
-  describe "Celo network routing" do
-    it "uses CELO_RPC_URL for Celo network transactions" do
-      wallet.update!(balance: 20_000, locked_balance: 10_000)
-      tx = create(:blockchain_transaction, wallet: wallet, status: :sent,
-                  tx_hash: "0x" + SecureRandom.hex(32), locked_points: 10_000,
-                  blockchain_network: "celo")
-
-      mock_client = instance_double(Eth::Client)
-      allow(Web3::RpcConnectionPool).to receive(:client_for).and_return(mock_client)
-      allow(mock_client).to receive(:eth_get_transaction_receipt).and_return(nil)
-
-      described_class.call(transactions: BlockchainTransaction.where(id: tx.id))
-
-      expect(Web3::RpcConnectionPool).to have_received(:client_for).with("CELO_RPC_URL", anything)
-    end
-  end
-
   describe "Polygon network routing [ARCH.118 ⚖️ 2026-09-03]" do
     # No hardcoded fallback: a blank ALCHEMY_POLYGON_RPC_URL must reach `ENV.fetch` without a
     # default (KeyError on the money path), and the cascade is the KEYLESS registry pair only.

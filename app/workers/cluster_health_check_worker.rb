@@ -35,23 +35,19 @@ class ClusterHealthCheckWorker
       begin
         # [SLASH-1] Гілкуємо за VERDICT сервісу, а не за status_breached? — breach тепер
         # асинхронний (ставиться лише на реальному positive-A слешингу в чокпоінті).
-        # Celo-винагорода йде ЛИШЕ здоровому кластеру: деградований/blackout (на адъюдикації
-        # cause-gate) винагороди не отримує — закриває reward-leak деградованому кластеру.
         verdict = contract.check_cluster_health!(target_date)
 
         case verdict
         # `:insufficient_sample` [SLASH-1] іде сюди свідомо: кластер ФЛАГОВАНО (Field Audit
         # створено), просто адъюдикація людська, а не автоматична. Якби він падав у
         # default-гілку, малий кластер із критичним деревом зник би зі зведення — і виглядав
-        # би як «нічого не сталось». Celo-винагороди він при цьому не дістає (не `:healthy`).
+        # би як «нічого не сталось».
         when :degraded, :blackout, :insufficient_sample
           summary[:flagged] += 1
           Rails.logger.warn "🚨 [D-MRV] Контракт ##{contract.id} (Кластер: #{contract.cluster.name}) ФЛАГОВАНО (#{verdict}) за станом на #{target_date} — на адъюдикацію слешингу."
-        when :healthy
-          # [Celo ReFi]: Позитивний зворотний зв'язок — здоровому кластеру cUSD через Celo.
-          CeloRewardWorker.perform_async(contract.cluster_id, target_date.to_s)
         end
-        # :skipped (неактивний / без активних дерев) — без дії
+        # :healthy · :skipped — без дії. [DOC-T.131 · W5] Здоровому кластеру доти йшла
+        # винагорода cUSD через Celo; рейку знято зрізом W5.
 
       rescue StandardError => e
         summary[:errors] += 1

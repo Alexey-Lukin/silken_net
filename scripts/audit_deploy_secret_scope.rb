@@ -32,8 +32,9 @@
 # admin token + set secrets); presence stays owned by `verify-secrets`.
 
 # Env-scoped money/signing quintet (docs/06_04 §1; = deploy_secret_scan.rb SIGNING_QUINTET).
+# [DOC-T.131 · W5] Celo знято зрізом W5; імʼя «quintet» перегляне фінальний свіп W5.
 SIGNING_QUINTET = %w[
-  ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY ORACLE_CELO_PRIVATE_KEY
+  ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY
   ETHEREUM_ANCHOR_PRIVATE_KEY SOLANA_WALLET_KEYPAIR
 ].freeze
 

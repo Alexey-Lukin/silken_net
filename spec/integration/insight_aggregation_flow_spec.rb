@@ -56,9 +56,10 @@ RSpec.describe "Insight generation and daily aggregation flow" do
     end
 
     # ⚖️ [E.64 (Б)] Ратифікована ціна наскрізь, без стабів: генератор → стрес кластера `nil`
-    # → `health_index` «не виміряно» → Celo-гейт тримає виплату. Розірве будь-яку ланку
-    # (повернений член, `avg.to_f`, `nil.to_f` у здоровʼї) — червоніє тут.
-    it "carries «not measured» from the generator to cluster health and the Celo hold" do
+    # → `health_index` «не виміряно». Розірве будь-яку ланку (повернений член, `avg.to_f`,
+    # `nil.to_f` у здоровʼї) — червоніє тут. [DOC-T.131 · W5] Третю ланку — Celo-гейт, що
+    # тримав виплату, — знято разом із рейкою Celo.
+    it "carries «not measured» from the generator to cluster health" do
       InsightGeneratorService.call(yesterday)
 
       cluster_insight = AiInsight.find_by(analyzable: cluster, target_date: yesterday)
@@ -66,7 +67,6 @@ RSpec.describe "Insight generation and daily aggregation flow" do
       expect(cluster_insight.measured_trees).to eq(2)
       expect(cluster.recalculate_health_index!(yesterday)).to be_nil
       expect(cluster.reload.health_index).to be_nil
-      expect(Celo::CommunityRewardService.new(cluster, yesterday).send(:eligible_for_reward?, cluster_insight)).to be(false)
     end
 
     it "is idempotent — re-running clears old insights" do

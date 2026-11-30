@@ -12,7 +12,6 @@ module Treasury
   #   - Polygon (MATIC) → MINTER (мінт SCC/SFC) + SLASHER (слешинг) + activation-gated
   #     aux (etherisc — дормантний шлях пропускається, поки ключ не інжектнуто)
   #   - Solana (SOL) → fee-payer мікро-винагород USDC
-  #   - Celo (CELO) → community rewards cUSD
   # ⛔ Гаманця тижневого якоря (Ethereum L1) тут немає свідомо: його газ і глибини
   # завислих печаток знімає `EthereumAnchorSamplerWorker` — якір переживає грошовий шлях.
   #
@@ -53,18 +52,6 @@ module Treasury
         env_public_key: "SOLANA_FEE_PAYER_PUBKEY",
         min_balance: 0.05, currency: "SOL", decimals: 9,
         param_key: "oracle_min_balance_sol"
-      },
-      celo_rewards: {
-        network: "celo", signer: "rewards",
-        env_rpc_key: "CELO_RPC_URL",
-        role: :celo,
-        # ⚖️ [2026-08-31] `fallback_rpc` знято разом із мертвою `DEFAULT_RPC_URL`. Celo був
-        # ЄДИНОЮ мережею цього реєстру з фолбеком; тепер він тотожний сусідам, і
-        # незадана змінна дає `KeyError` → `check_balance`'s `rescue` → `status: :error`
-        # + `TREASURY_CHECK_ERRORS_TOTAL` + алерт. Тобто помилка стала ВИДИМОЮ замість
-        # тихого запиту в хост, що віддає NXDOMAIN.
-        min_balance: 0.05, currency: "CELO", decimals: 18,
-        param_key: "oracle_min_balance_celo"
       },
       polygon_etherisc: {
         network: "polygon", signer: "etherisc", activation_gated: true,
@@ -426,11 +413,11 @@ module Treasury
       end
     end
 
-    # EVM-мережі (Polygon, Celo): eth_getBalance через eth gem
+    # EVM (Polygon): eth_getBalance через eth gem
     def fetch_evm_balance(config)
-      # ⚖️ [2026-08-31] Розвилка `if config[:fallback_rpc]` знята як МЕРТВА: Celo був її
-      # єдиним споживачем, і з його зняттям жодна мережа реєстру ключа не несе. Тепер
-      # форма одна для всіх — `ENV.fetch` без дефолту, тобто fail-loud у rescue нижче.
+      # ⚖️ [2026-08-31] Розвилка `if config[:fallback_rpc]` знята як МЕРТВА (її єдиним
+      # споживачем був Celo — гаманець знято зрізом W5); форма одна для всіх — `ENV.fetch`
+      # без дефолту, тобто fail-loud у rescue нижче.
       client = Web3::RpcConnectionPool.client_for(config[:env_rpc_key])
 
       # [SEC.17] «Signer resolvable», not «key present»: the address comes from the seam
@@ -542,6 +529,9 @@ module Treasury
     # лишиться висіти. Це свідомо: «ключ зник» не означає «баланс поповнено», і мовчазно
     # закривати тривогу про гаманець, якого ми більше не бачимо, було б гірше за висячий
     # рядок. Спостережуваність тієї підмножини тримає Grafana (`oracle_balance_ratio`).
+    # ⊕ [DOC-T.131 · W5] Те саме спіткало `celo_rewards`, знятий із реєстру зрізом W5, і там
+    # гірше: серії в Grafana теж більше немає. Його висячий алерт (баланс 0 з 2026-09-06), якщо
+    # є, закривають разово руками на підйомі стеку — нога поповнення в DEPLOY-1.
     #
     # 🔴 Одужав — це `:healthy`, а не «не критичний»: `check_balance` на збої читання
     # віддає `:error`, і закривати ним тривогу означало б писати «баланс відновлено» з

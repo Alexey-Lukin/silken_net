@@ -76,8 +76,7 @@ module Web3
     # раніше вистачало мока на `ENV.fetch` — приклади, що каскаду не судять, мусять
     # явно занулювати ці ключі (див. `before` у `rpc_connection_pool_spec`).
     NETWORK_FALLBACK_ENV_KEYS = {
-      "ALCHEMY_POLYGON_RPC_URL" => %w[POLYGON_RPC_URL_FALLBACK_1 POLYGON_RPC_URL_FALLBACK_2].freeze,
-      "CELO_RPC_URL" => %w[CELO_RPC_URL_FALLBACK_1 CELO_RPC_URL_FALLBACK_2].freeze
+      "ALCHEMY_POLYGON_RPC_URL" => %w[POLYGON_RPC_URL_FALLBACK_1 POLYGON_RPC_URL_FALLBACK_2].freeze
     }.freeze
 
     class << self
