@@ -15,8 +15,8 @@
 2. 🧰 **`gcloud` — передумова ШЕСТИ кроків дня, а не першого: Фаза −1 перелічує АКАУНТИ, а рунбук говорить із CLI.**
   Шість залежних кроків — [`06_01 §DEPLOY-DAY`](../../../docs/06_01_Deployment_Kamal_Terraform.md) Фаза −1а. 🔑 **І логінів ДВА, вони НЕ дубль:**
   `gcloud auth login` кладе user-credentials (їх уживає сам gcloud), `gcloud auth
-  application-default login` кладе **ADC** — і terraform читає ЛИШЕ другий (`bootstrap.sh` пінить обидва окремо). Перелік тулчейну (+ ланки з ВЛАСНИМ: `solana`/
-  `spl-token` для Devnet, `arm-none-eabi`/`STM32_Programmer_CLI` для Фази 6) —
+  application-default login` кладе **ADC** — і terraform читає ЛИШЕ другий (`bootstrap.sh` пінить обидва окремо). Перелік тулчейну (+ ланки з ВЛАСНИМ: ~~`solana`/
+  `spl-token` для Devnet~~ (знято зрізом W5), `arm-none-eabi`/`STM32_Programmer_CLI` для Фази 6) —
   [`06_01 §DEPLOY-DAY`](../../../docs/06_01_Deployment_Kamal_Terraform.md) Фаза −1а.
 3. ⛔ **`§Quickstart` у `06_01` БІЛЬШЕ НЕ ІСНУЄ — не шли туди нікого** (⚖️ 2026-08-31). Це була
   ТРЕТЯ копія процедури, і саме вона протухла, при цьому читалась першою (розбір — `06_01`, секція «Перший деплой»).
@@ -275,13 +275,13 @@
   гарда несуть `_NOT_SET`-tripwire (`PLACEHOLDER_SUFFIX`), скоуплений як сама presence-вимога; форматну
   перевірку див. `.claude/skills/ssot-maintenance/guard-craft.md` #58. 🔴 **Двійникове імʼя ніколи не lazy:**
   оверлей `.kamal/secrets.canopy` перетворює ВІДСУТНІЙ `CANOPY_*` на ПРИСУТНІЙ плейсхолдер, тож «warn і
-  деплой» для нього = зелений verify + мертвий job-контейнер — усі вісім = `JOB_CRITICAL`, і гейт per-ROLE
+  деплой» для нього = зелений verify + мертвий job-контейнер — усі живі (три після зрізу W5) = `JOB_CRITICAL`, і гейт per-ROLE
   (`roles=web|web,job` → `kamal deploy --roles`), не per-slot: вимога ролі не блокує web. 🔴 **«kamal deploy
   зелений» для non-proxy ролі = 7-с poll `.State.Status`** (HEALTHCHECK в образі нема) — crash-loop після
   ~10-с буту Rails проходить; носій = пост-деплойна 45-с uptime-проба job-ролі в ОБОХ воркфлоу, і на
   canopy вона була єдиною до 2026-09-03 (слот скрейпиться з 2026-09-03 — `06_03 §2.9`).
-24. **Money/signing-п'ятірка = JOB-ONLY: ключі підпису живуть лише в job-ролі, ніколи в глобальному `env.secret`** (`ORACLE_MINTER/SLASHER` + ~~`CELO`~~ (знято зрізом W5) + `ETHEREUM_ANCHOR` +
-  `SOLANA_WALLET_KEYPAIR`) — least-privilege, і post-`OPS.37` підстава ширша: `config/deploy.yml`
+24. **Money/signing-п'ятірка = JOB-ONLY: ключі підпису живуть лише в job-ролі, ніколи в глобальному `env.secret`** (`ORACLE_MINTER/SLASHER` + ~~`CELO`~~ + `ETHEREUM_ANCHOR` +
+  ~~`SOLANA_WALLET_KEYPAIR`~~; Celo й Solana знято зрізом W5 — набір тепер трійка, імʼя «п'ятірка» перегляне фінальний свіп) — least-privilege, і post-`OPS.37` підстава ширша: `config/deploy.yml`
   глобальний `env.secret` успадковують УСІ ролі (включно з `coap`), тож квінтет живе ЛИШЕ в
   `servers.job.env.secret`, ніколи в глобальному блоці (`scripts/deploy_secret_scan.rb`
   інваріант B). legacy `ORACLE_PRIVATE_KEY` **RETIRED** (guard-tripwire). Web/coap keyless
