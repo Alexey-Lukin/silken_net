@@ -10,11 +10,6 @@ RSpec.describe "Reports, dashboard, and settings API" do
   let(:cluster) { create(:cluster, organization: organization) }
   let(:tree_family) { create(:tree_family) }
 
-  before do
-    allow_any_instance_of(TheGraph::QueryService).to receive(:fetch_protocol_financials)
-      .and_return(total_minted: 500_000, total_burned: 150_000)
-  end
-
   # ---------------------------------------------------------------------------
   # ReportsController
   # ---------------------------------------------------------------------------

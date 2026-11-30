@@ -363,7 +363,7 @@ class BlockchainBurningService < ApplicationService
         # transact_and_wait, який блокує Sidekiq-потік нескінченно при перевантаженні Polygon.
         # Підтвердження транзакції делеговано BlockchainConfirmationWorker (як у BlockchainMintingService).
         # [SLASH.2] slashUpTo (не slash): on-chain clamp до balanceOf → без тихого revert/evasion.
-        # [CONTRACT.1] contextHash = bytes32(intent tx id) — subgraph/аудитор атрибутує
+        # [CONTRACT.1] contextHash = bytes32(intent tx id) — аудитор атрибутує
         # on-chain подію прямо до BlockchainTransaction (manual DAO-slash емітить нуль).
         context_hash = "0x" + audit.id.to_i.to_s(16).rjust(64, "0")
         tx_hash = signer.transact(

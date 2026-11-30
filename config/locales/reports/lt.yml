@@ -33,12 +33,6 @@ lt:
         title: Blokų grandinės sandorių suskirstymas
         total_transactions: Iš viso sandorių
       decoration: FIN
-      emission:
-        disclaimer: Viso protokolo on-chain rodikliai — ne šios organizacijos.
-        net_deflation: Grynoji defliacija (SCC)
-        title: Tinklo emisija (DePIN/ReFi)
-        total_burned: Iš viso sudeginta (SCC)
-        total_minted: Iš viso sukurta (SCC)
       footer: Ataskaita sugeneruota %{at} %{org}
       generated: 'Sugeneruota: %{at}'
       metrics:

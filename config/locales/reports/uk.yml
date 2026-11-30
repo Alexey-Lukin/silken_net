@@ -33,12 +33,6 @@ uk:
         title: Розподіл блокчейн-транзакцій
         total_transactions: Всього транзакцій
       decoration: FIN
-      emission:
-        disclaimer: Загальнопротокольні on-chain показники — не цієї організації.
-        net_deflation: Чиста дефляція (SCC)
-        title: Емісія мережі (DePIN/ReFi)
-        total_burned: Всього спалено (SCC)
-        total_minted: Всього змінтовано (SCC)
       footer: Звіт згенеровано %{at} для %{org}
       generated: 'Згенеровано: %{at}'
       metrics:

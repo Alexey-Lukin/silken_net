@@ -13,7 +13,6 @@ module Reports
         header_section
         render_metrics
         render_blockchain_breakdown
-        render_network_emission
         render_footer
       end
     end
@@ -39,38 +38,6 @@ module Reports
         # [ARCH.90] Внесок ЦІЄЇ організації у страховий пул. Підпис несе одиницю
         # (USDC), бо сусіди в цьому ж звіті деноміновані інакше — вісь ARCH.88.
         render Views::Shared::UI::StatCard.new(label: t(".metrics.insurance_premiums"), value: @data[:insurance_premiums_paid_usdc], sub: t(".metrics.insurance_premiums_sub"))
-      end
-    end
-
-    # [ARCH.90, присуд founder 2026-08-13] Блок існував у CSV/PDF/JSON і НЕ існував
-    # тут — при тому, що кожен HTML-запит за нього платив (GraphQL-раундтрип у
-    # subgraph будувався в спільному `@data` і викидався). Тепер він рендериться, і
-    # 🔴 несе ЯВНЕ застереження, що числа протокольні: доти єдиною підказкою було
-    # слово «Network» у заголовку, а поруч у тій самій секції стояла премія —
-    # платформенний агрегат, який читався як власний. Премія звідси пішла нагору,
-    # у метрики, вже скоупленою.
-    def render_network_emission
-      ne = @data[:network_emission]
-      return if ne.blank?
-
-      div(class: "space-y-4") do
-        h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".emission.title") }
-        p(class: "text-mini text-gaia-text-muted font-mono") { t(".emission.disclaimer") }
-        div(class: "border border-gaia-border bg-gaia-surface overflow-x-auto w-full") do
-          table(role: "table", class: "w-full text-left font-mono text-compact") do
-            thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-mini tracking-widest") do
-              tr do
-                th(scope: "col", class: "p-4") { t(".breakdown.category") }
-                th(scope: "col", class: "p-4 text-right") { t(".breakdown.count") }
-              end
-            end
-            tbody(class: "divide-y divide-gaia-border") do
-              tx_row(t(".emission.total_minted"), ne[:total_minted_scc])
-              tx_row(t(".emission.total_burned"), ne[:total_burned_scc])
-              tx_row(t(".emission.net_deflation"), ne[:net_deflation])
-            end
-          end
-        end
       end
     end
 
@@ -101,9 +68,8 @@ module Reports
     def tx_row(label, count, color_class = nil)
       tr(class: "hover:bg-gaia-surface-sunken") do
         td(class: tokens("p-4", color_class || "text-gaia-primary-strong")) { label }
-        # [ARCH.103] `.to_s` на `nil` дає ПОРОЖНЮ комірку під підписом «Total Minted» —
-        # мовчання, яке читається як нуль. `nil` тут приходить із fallback'у subgraph
-        # (`NETWORK_EMISSION_DEFAULTS`) і означає «не виміряно», а не «нуль подій».
+        # [ARCH.103] `.to_s` на `nil` дав би ПОРОЖНЮ комірку — мовчання, яке читається
+        # як нуль; `nil` означає «не виміряно», а не «нуль подій».
         td(class: tokens("p-4 text-right font-bold", color_class || "text-gaia-text-subtle")) do
           count.nil? ? t("ui.measurement.not_measured") : count.to_s
         end

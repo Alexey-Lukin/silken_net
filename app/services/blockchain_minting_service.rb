@@ -757,15 +757,10 @@ class BlockchainMintingService < ApplicationService
   # вимір» від «намінтили за збиток». Для `MRV.1` це гірше за незручність: lineage
   # payout-мінта веде до вимірів, яких не було.
   #
-  # ✅ Споживач префікса ІСНУЄ з того ж проходу — `subgraph/src/mapping.ts` класифікує
-  # подію (`mintKindOf`) і веде три лічильники з перевірним інваріантом
-  # `totalMinted == totalMintedGrowth + totalMintedInsurance + totalMintedTax`.
-  # ⚠️ Цей абзац доти казав «subgraph … БЕЗ гілкування» і називав серед потерпілих
-  # `chain_audit_delta` — обидві половини хибні, виправлено 2026-08-28. Друга гірша за
-  # першу, бо вигадувала дефект: `ChainAuditService` звіряє СУПЛАЙ (Σmint − Σburn проти
-  # on-chain `totalSupply()`), і розводити там природи не треба — саме тому `totalMinted`
-  # у схемі свідомо лишили сумою всіх трьох, як supply-бік тотожності з `totalBurned`.
-  # Паритет літералів префіксів тримає `spec/quality/mint_prefix_parity_spec.rb` [OPS.36].
+  # Зовнішній споживач префікса — субграф — знято зі зрізом W5 (DOC-T.131); префікс лишається
+  # розрізненням у самому `identifier` on-chain події, яке читає будь-який аудитор події.
+  # `ChainAuditService` природ не розводить і не мусить: він звіряє СУПЛАЙ (Σmint − Σburn
+  # проти on-chain `totalSupply()`).
   #
   # Форма запозичена в податку (`TAX_BATCH_…`) — префікс на тому самому полі, без зміни
   # ABI. ⏳ Ціна рішення асиметрична в ЧАСІ, тож робиться ЗАРАЗ, а не «коли знадобиться»:
@@ -778,10 +773,9 @@ class BlockchainMintingService < ApplicationService
   # змінилось те, чим він тримається [E.64].
   INSURANCE_MINT_PREFIX = "INS_"
   # Той самий клас, що `INSURANCE_MINT_PREFIX`, і доти він жив ГОЛИМ ЛІТЕРАЛОМ усередині
-  # `build_batch_arrays` [OPS.36, 2026-08-27]. Ім'я потрібне не для краси: обидва префікси
-  # продубльовані в `subgraph/src/mapping.ts`, а наш пін-двигун ключується на `NAME = value`
-  # (§Guard-craft #97), тож незіменований літерал сидить поза БУДЬ-ЯКИМ гейтом за побудовою.
-  # Паритет двох боків тепер стереже `spec/quality/mint_prefix_parity_spec.rb`.
+  # `build_batch_arrays` [OPS.36, 2026-08-27]. Ім'я потрібне не для краси: наш пін-двигун
+  # ключується на `NAME = value` (§Guard-craft #97), тож незіменований літерал сидить поза
+  # БУДЬ-ЯКИМ гейтом за побудовою.
   TAX_BATCH_PREFIX = "TAX_BATCH_"
 
   def identifier_for(tx)

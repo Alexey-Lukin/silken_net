@@ -14,7 +14,6 @@
 - **Аудит-зміцнення:** ✅ Явна перевірка балансу в `slash()`, валідація нульових значень у `mint()`/`slash()`, перевірка порожнього батчу у `batchMint()`, NatSpec, захист від The Graph DoS (`treeDid`/`clusterId` length ≤256 bytes), per-element string validation у `batchMint()` для обох контрактів
 - **Внутрішній аудит-розбір (self-review — НЕ платний зовнішній; Hacken/Hashlock ще 👤 TODO ↓):** ✅ знахідки самоаудиту опрацьовано — частину виправлено on-chain (slash-bypass-pause, admin-protection, auto-delegate, batch-size, anchor-interval, locked-pragma, mint-dedup, rootHistory, timestamp-NatSpec), решту задокументовано як operational/by-design (деталі → §Smart Contract Audit Roadmap)
 - **Backend інтеграція:** ✅ `BlockchainMintingService` + `BlockchainBurningService`
-- **The Graph subgraph:** ✅ `TokenSlashed` виправлено, `treeDidHash` (bytes32) додано. ✅ SFC: `ForestMintEvent` + `GovernanceSlashEvent` + handlers додано (S3.5). ✅ Три dataSource (SCC · SFC · ProtocolParameters) стоять на живих Amoy-адресах броадкасту 2026-09-01 зі `startBlock` = блок деплою; mainnet-cutover (`network: polygon` + адреси Фази 2 + `graph deploy` у Studio) — [`00_07`](00_07_Action_Plan_Tracker) DEPLOY-1 Фаза 2 (ex-S3.5).
 - **Відкрите:** mainnet-cutover субграфа й контрактів (DEPLOY-1 Фаза 2, гейт SEC.1); зовнішній аудит execution → [`00_07`](00_07_Action_Plan_Tracker).
 
 ---
@@ -41,7 +40,6 @@
 - [Потік Мінтингу — контрактний ВХІД (backend-гейти → (05_02_Proof_of_Growth_Pipeline))](#-потік-мінтингу--контрактний-вхід-backend-гейти--05_02-doc7)
 - [Потік Slashing (Поточний Стан)](#-потік-slashing-поточний-стан)
 - [Зв'язок з Rails Backend](#-звязок-з-rails-backend)
-- [Subgraph (The Graph)](#-subgraph-the-graph)
 - [Зовнішні Залежності — токеномічні (ростер мереж → (05_01_Multichain_Architecture))](#-зовнішні-залежності--токеномічні-ростер-мереж--05_01-1)
 - [Структура Файлів (File Map)](#-структура-файлів-file-map)
 - [Governance DAO (Законодавча Гілка Влади) → 05_06](#-governance-dao-законодавча-гілка-влади--05_06)
@@ -68,7 +66,6 @@
 | **Slash / Burn** | ✅ `slash()` + `slashUpTo()` [SLASH.2] через `SLASHER_ROLE` | ✅ `slash()` + `slashUpTo()` [SLASH.2] через `SLASHER_ROLE` (B-06 виправлено) |
 | **Gasless approvals** | ✅ EIP-2612 / EIP-712 (PR #253) | ✅ EIP-2612 / EIP-712 |
 | **DAO голосування** | ❌ | ✅ `ERC20Votes` |
-| **Subgraph індексація** | ✅ `CarbonMinted`, ✅ `TokenSlashed` | ✅ `ForestMintEvent`, ✅ `GovernanceSlashEvent` (Amoy-адреса з 2026-09-01; mainnet — DEPLOY-1 Фаза 2) |
 
 ---
 
@@ -555,21 +552,17 @@ function nonces(address owner)
 
 ### SCC
 
-| Подія | Сигнатура | Indexed поля | Subgraph |
-|---|---|---|---|
-| `CarbonMinted` | `CarbonMinted(address indexed investor, uint256 amount, bytes32 indexed treeDidHash, string treeDid, bytes32 indexed archiveRoot)` | `investor`, `treeDidHash`, `archiveRoot` | ✅ `handleCarbonMinted` |
-| `TokenSlashed` | `TokenSlashed(address indexed investor, uint256 amount, bytes32 contextHash)` | `investor` | ✅ `handleTokenSlashed` (пише `contextHash` — CONTRACT.1) |
+| Подія | Сигнатура | Indexed поля |
+|---|---|---|
+| `CarbonMinted` | `CarbonMinted(address indexed investor, uint256 amount, bytes32 indexed treeDidHash, string treeDid, bytes32 indexed archiveRoot)` | `investor`, `treeDidHash`, `archiveRoot` |
+| `TokenSlashed` | `TokenSlashed(address indexed investor, uint256 amount, bytes32 contextHash)` | `investor` |
 
 ### SFC
 
-| Подія | Сигнатура | Indexed поля | Subgraph |
-|---|---|---|---|
-| `ForestMinted` | `ForestMinted(address indexed investor, uint256 amount, bytes32 indexed clusterIdHash, string clusterId, bytes32 indexed archiveRoot)` | `investor`, `clusterIdHash` (bytes32 keccak256), `archiveRoot` | ✅ `handleForestMinted` (Amoy-адреса з 2026-09-01; mainnet — DEPLOY-1 Фаза 2) |
-| `GovernanceSlashed` | `GovernanceSlashed(address indexed investor, uint256 amount, bytes32 contextHash)` | `investor` | ✅ `handleGovernanceSlashed` (пише `contextHash`; Amoy-адреса з 2026-09-01) |
-
-### Subgraph vs Контракт
-
-> 🏠 **«Повна Матриця» живе в оголошеному домі субграфної поверхні — [`05_02 §Subgraph`](05_02_Proof_of_Growth_Pipeline) (⚖️ OPS.36, 2026-08-30).** Тут лишається токеномічна половина зв'язку — природа мінта і префікси ідентифікатора (§ нижче), бо їх визначає емісія, а субграф лише споживає.
+| Подія | Сигнатура | Indexed поля |
+|---|---|---|
+| `ForestMinted` | `ForestMinted(address indexed investor, uint256 amount, bytes32 indexed clusterIdHash, string clusterId, bytes32 indexed archiveRoot)` | `investor`, `clusterIdHash` (bytes32 keccak256), `archiveRoot` |
+| `GovernanceSlashed` | `GovernanceSlashed(address indexed investor, uint256 amount, bytes32 contextHash)` | `investor` |
 
 ### 🏷️ Префікси ідентифікатора мінта — що саме несе `treeDid`/`clusterId`
 
@@ -581,9 +574,9 @@ function nonces(address owner)
 | `INS_<база>` | мінт за страховою виплатою (`sourceable_type == "ParametricInsurance"`) | емісія **за збиток**, не за вимір. `MRV.1`-lineage для такого мінта веде до вимірів, яких не було, — тому префікс і потрібен |
 | `TAX_BATCH_<база>` | агрегований елемент Dynamic Tax у батчі (отримувач = `DAO_TREASURY_ADDRESS`) | не мінт для дерева взагалі, а N+1-й елемент батча — див. §Dynamic Tax |
 
-🏠 **Обидва префікси — One-Home-константи `BlockchainMintingService`** (`INSURANCE_MINT_PREFIX` · `TAX_BATCH_PREFIX`), і другу з них витягнуто з голого літерала 2026-08-28 [OPS.36] саме тому, що наш пін-двигун ключується на `NAME = value`: незіменований літерал сидів **поза будь-яким гейтом за побудовою**. Дзеркало в `subgraph/src/mapping.ts` тримає `spec/quality/mint_prefix_parity_spec.rb`.
+🏠 **Обидва префікси — One-Home-константи `BlockchainMintingService`** (`INSURANCE_MINT_PREFIX` · `TAX_BATCH_PREFIX`), і другу з них витягнуто з голого літерала 2026-08-28 [OPS.36] саме тому, що наш пін-двигун ключується на `NAME = value`: незіменований літерал сидів **поза будь-яким гейтом за побудовою**.
 
-✅ **Префікс СПОЖИВАЄТЬСЯ субграфом.** `subgraph/src/mapping.ts` класифікує подію за префіксом (`mintKindOf` → `MintKind`), кладе природу в `CarbonMintEvent.kind` і веде ТРИ окремі лічильники, тож зовнішній читач має **перевірний інваріант**: `totalMinted == totalMintedGrowth + totalMintedInsurance + totalMintedTax`. Хто питає «скільки намінтовано за ВИМІРЯНИЙ РІСТ» (ESG-покупець, ISO 14064/Verra) читає `totalMintedGrowth` і **лише** його; семантику самого `totalMinted` свідомо не змінено — воно лишається supply-боком тотожності з `totalBurned` (дзеркало Rails-One-Home `BlockchainTransaction.net_minted_supply`). 🛡️ **Паритет двох боків гейтований** — `spec/quality/mint_prefix_parity_spec.rb` [OPS.36] звіряє літерали префіксів Rails ⟷ `mapping.ts` побайтово, бо `GROWTH` є **ВІДСУТНІСТЮ мітки**, а не власною міткою: будь-який нерозпізнаний субграфом префікс мовчки падає в «це вуглецевий клейм», тобто помилка завищує саме те число, яке читає покупець. ⚠️ **І одразу межа, щоб її не прочитали як діру:** `chain_audit_delta` природ НЕ розводить — і не мусить. `ChainAuditService` звіряє **СУПЛАЙ** (Σmint − Σburn проти on-chain `totalSupply()`), тож розкладка за природою там була б не покращенням, а зламаною тотожністю — рівно тією, задля збереження якої `totalMinted` у схемі свідомо лишили сумою всіх трьох. Хто питає про природу, читає `totalMintedGrowth`; хто питає про суплай — `chain_audit_delta`. Це два різні питання й два різні прилади. 🔑 **Ціна рішення асиметрична в ЧАСІ:** доки [`SEC.1`](00_07_Action_Plan_Tracker) не задеплоєний, формат ідентифікатора коштує один рядок; після mainnet це міграція формату on-chain події з розривом історії.
+Префікс — розрізнення в самому `identifier` on-chain події: зовнішній споживач, що розводив природи емісії (субграф), знято зі зрізом W5 (⚖️ «П4 — W5», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)), і аудитор події читає префікс напряму. Семантику `totalSupply` це не зачіпає — supply-бік тотожності тримає Rails-One-Home `BlockchainTransaction.net_minted_supply`.
 
 ---
 
@@ -701,8 +694,6 @@ SCC: slashUpTo(investor, maxAmount, contextHash)  ← SLASHER_ROLE (`ORACLE_SLAS
         ↓
 emit TokenSlashed(...)
         ↓
-The Graph індексує `TokenSlashed` → `ProtocolFinancials.totalBurned` оновлюється
-        ↓
 EwsAlert + MaintenanceRecord + AuditLog
         ↓
 FilecoinArchiveWorker → IPFS/Filecoin permanent record
@@ -721,20 +712,9 @@ FilecoinArchiveWorker → IPFS/Filecoin permanent record
 | `SCC.slashUpTo()` (бекенд `slash()` не кличе) | `BlockchainBurningService` | `BurnCarbonTokensWorker` | `critical` | 5 |
 | TX підтвердження | — | `BlockchainConfirmationWorker` | `web3_critical` | 10 |
 | Tokenomics eval | — | `TokenomicsEvaluatorWorker` | `web3_emission` | — |
-| Events indexing | `TheGraph::QueryService` | — | — | — |
 | Rollback | `MintingRollbackService` | — | — | — |
 
 **Rollback:** `MintingRollbackService.call(transactions:)` при вичерпанні 10 retry `BlockchainConfirmationWorker` через `sidekiq_retries_exhausted` (~15-20 хвилин поллінгу мемпулу).
-
----
-
-## 🌐 Subgraph (The Graph)
-
-**Файли (ОДИН дім — самі файли, канон їх не копіює):** `subgraph/subgraph.yaml` (три dataSource — `SilkenCarbonCoin` · `SilkenForestCoin` · `ProtocolParameters` — на живих Amoy-адресах броадкасту 2026-09-01, `startBlock` = блок деплою; адреси також у [`06_01 §DEPLOY-DAY`](06_01_Deployment_Kamal_Terraform) Фаза 2t) · `subgraph/schema.graphql` (сутності) · `subgraph/src/mapping.ts` (обробники). **Мережа:** `polygon-amoy` до mainnet-cutover ([`00_07`](00_07_Action_Plan_Tracker) DEPLOY-1 Фаза 2 — `network: polygon` + три MAINNET-адреси з їхнім блоком деплою; ⛔ Amoy-значення замінити, не «бампати»). Гейти: `subgraph/validate_addresses.sh` (нульова адреса = fail, крок `CI · Subgraph` з 2026-09-03) · `graph codegen` + `build` + matchstick-тести · `spec/quality/subgraph_{entity_completeness,abi_parity}_spec.rb`.
-
-🔴 **Доти тут стояла ВБУДОВАНА копія маніфесту й схеми, і вона брехала тричі**: адреса `0x0000…` «TODO після деплою» через два дні після живого деплою; `CarbonMintEvent` без полів `treeDidHash`/`kind`/`subjectDid`/`archiveRoot`, які реальна схема має; `ProtocolFinancials` із вигаданими `totalForestMinted`/`totalGovernanceSlashed` замість реальних `totalMintedGrowth`/`totalMintedInsurance`/`totalMintedTax`/`totalBurned`. Копія коду в каноні є drift-поверхнею ЗА ПОБУДОВОЮ — читай файли.
-
-> **⚠️ The Graph = off-chain analytics, НЕ realtime (нот.2).** Subgraph має **eventual consistency** (indexing-lag секунди–хвилини, більше при reorg на Polygon). UI-баланс гаманця читається з **Rails DB** (`wallets.balance`, One-Home), субграф — для історії/аналітики; індекс порожній до ПЕРШОЇ емісії, а не «до mainnet» (шапка `subgraph.yaml`).
 
 ---
 
@@ -771,11 +751,6 @@ app/workers/
 ├── tokenomics_evaluator_worker.rb    # cron: 0 * * * *, queue: web3_emission (ARCH.59 «(a1)», 06_08 §2.5)
 └── governance/
     └── parameter_sync_worker.rb      # ✅ [ARCH.4] queue: web3_low, cron: 30 3 * * *, sync on-chain → SystemParameter
-
-subgraph/
-├── schema.graphql                    # CarbonMintEvent (treeDidHash), SlashingEvent, ProtocolFinancials
-├── subgraph.yaml                     # SCC: CarbonMinted + TokenSlashed; SFC: ForestMinted + GovernanceSlashed
-└── src/mapping.ts                    # handleCarbonMinted, handleTokenSlashed (+ SFC handlers)
 
 spec/services/
 ├── blockchain_minting_service_spec.rb

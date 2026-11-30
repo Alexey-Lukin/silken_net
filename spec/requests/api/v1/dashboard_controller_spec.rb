@@ -11,18 +11,8 @@ RSpec.describe Api::V1::DashboardController, type: :request do
 
   let!(:cluster) { create(:cluster, organization: organization) }
 
-  # [ARCH.119] Нога The Graph оголошено ЖИВА для всього файлу. Без цього activation-гейт
-  # короткозамикає ДО інстанціювання сервісу, тож `allow_any_instance_of` не досягається
-  # ніколи — і приклади нижче, включно з «The Graph лежить», мовчки доводили б гейт
-  # замість того, що названо в їхніх `it`. Сам гейт має власний контекст у кінці файлу.
-  before { allow(TheGraph::QueryService).to receive(:configured?).and_return(true) }
-
   describe "GET /dashboard" do
     context "when as JSON" do
-      before do
-        allow_any_instance_of(TheGraph::QueryService).to receive(:fetch_total_carbon_minted).and_return(0)
-      end
-
       it "returns dashboard stats" do
         get "/dashboard", headers: headers, as: :json
         expect(response).to have_http_status(:ok)
@@ -32,7 +22,7 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         expect(body).to have_key("economy")
         expect(body).to have_key("security")
         expect(body).to have_key("energy")
-        expect(body).to have_key("global_onchain_carbon")
+        expect(body).not_to have_key("global_onchain_carbon")
       end
 
       it "returns correct tree stats" do
@@ -82,10 +72,6 @@ RSpec.describe Api::V1::DashboardController, type: :request do
     end
 
     context "when as HTML" do
-      before do
-        allow_any_instance_of(TheGraph::QueryService).to receive(:fetch_total_carbon_minted).and_return(0)
-      end
-
       it "renders the dashboard page" do
         get "/dashboard", headers: headers
         expect(response).to have_http_status(:ok)
@@ -217,49 +203,6 @@ RSpec.describe Api::V1::DashboardController, type: :request do
       end
     end
 
-    context "with global_onchain_carbon from The Graph" do
-      it "returns the minted amount from The Graph" do
-        allow_any_instance_of(TheGraph::QueryService).to receive(:fetch_total_carbon_minted).and_return(1_450_000)
-
-        get "/dashboard", headers: headers, as: :json
-
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body["global_onchain_carbon"]).to eq(1_450_000)
-      end
-
-      # 🔴 [ARCH.103] Доти цей приклад ВИМАГАВ фабрикації, і казав це у власній
-      # назві («falls back to 0»): недоступний subgraph друкувався як «протокол
-      # намінтував нуль» — найспокійніший можливий стан, невідрізнимий від справжнього.
-      it "reports the platform figure as unmeasured when The Graph service raises an error" do
-        allow_any_instance_of(TheGraph::QueryService).to receive(:fetch_total_carbon_minted)
-          .and_raise(TheGraph::QueryService::QueryError, "The Graph node is syncing")
-
-        get "/dashboard", headers: headers, as: :json
-
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body).to have_key("global_onchain_carbon")
-        expect(response.parsed_body["global_onchain_carbon"]).to be_nil
-      end
-
-      # [ARCH.119] Сусід приклада вище на ІНШІЙ осі: там нога жива й ВІДМОВИЛА, тут її
-      # не заведено взагалі. Назовні обидва дають «не виміряно» — і саме тому вони мусять
-      # розрізнятись у ЛОГАХ, інакше оператор не знає, чи чекати на вендора, чи заводити
-      # ключ. ⚠️ Пін на `not_to receive(:new)` несе другу половину: гейт стоїть ДО
-      # інстанціювання, тож марного винятку на кожен запит більше немає.
-      it "reports the figure as unmeasured and NAMES the unconfigured leg when the subgraph has no URL" do
-        allow(TheGraph::QueryService).to receive(:configured?).and_return(false)
-        allow(TheGraph::QueryService).to receive(:new)
-        allow(Rails.logger).to receive(:warn)
-
-        get "/dashboard", headers: headers, as: :json
-
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body["global_onchain_carbon"]).to be_nil
-        expect(TheGraph::QueryService).not_to have_received(:new)
-        expect(Rails.logger).to have_received(:warn).with(/не сконфігуровано/)
-      end
-    end
-
     it "returns 401 without authentication" do
       get "/dashboard", as: :json
       expect(response).to have_http_status(:unauthorized)
@@ -275,10 +218,6 @@ RSpec.describe Api::V1::DashboardController, type: :request do
     # ⚠️ Найгірший був перший: він вимагав «LOW_RESERVE» на ПОРОЖНІЙ базі, тобто
     # цементував вердикт про запас енергії там, де телеметрії немає взагалі.
     context "with the energy diagnostic" do
-      before do
-        allow_any_instance_of(TheGraph::QueryService).to receive(:fetch_total_carbon_minted).and_return(0)
-      end
-
       it "не віддає вердикту про запас енергії — його нічим виміряти" do
         get "/dashboard", headers: headers, as: :json
 

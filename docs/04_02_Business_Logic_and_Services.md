@@ -26,7 +26,7 @@
 ### Конвенція впорядкування розділів
 
 1. **Spine** (§1–§9): Service Objects, згруповані за **доменом відповідальності** (Telemetry → AI/Analytics → Polygon → Verification → Contracts → Emergency → Hardware/Security → Finance Oracles). Усередині домену — за порядком виконання у Proof-of-Growth pipeline (раніше зустрічається у потоці → раніше у документі).
-2. **Multi-chain rails** (§10): сервіси для не-Polygon мереж (Solana, Celo, Ethereum L1, Filecoin, The Graph, dClimate, Hadron) — окремою секцією, бо вони побудовані по тому ж API-патерну (`Web3::RpcConnectionPool` + `Eth::Contract` / `Web3::HttpClient`).
+2. **Multi-chain rails** (§10): сервіси для не-Polygon мереж (Solana, Celo, Ethereum L1, Filecoin, dClimate) — окремою секцією, бо вони побудовані по тому ж API-патерну (`Web3::RpcConnectionPool` + `Eth::Contract` / `Web3::HttpClient`).
 3. **Workers Registry** (§11): з групуванням за **чергами Sidekiq** у строгому порядку дренування (uplink → … → low), а не за доменом. Це навмисне — спрощує діагностику hot path.
 4. **Call Chains, External Deps, Planned, Math/Security** (§12–кінець): horizontal cross-cuts і RFC-секції.
 
@@ -700,17 +700,6 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | **Що робить** | Верифікує цілісність: завантажує JSON з IPFS за `ipfs_cid`, порівнює `chain_hash` з локальним. |
 | **Зовнішні виклики** | `Web3::HttpClient.get` → `FILECOIN_GATEWAY_URL/{cid}` |
 | **Вихід** | `{ verified: Boolean, cid:, chain_hash: }` або `{ verified: false, local_hash:, remote_hash: }`. |
-
-### `TheGraph::QueryService`
-
-| | |
-|---|---|
-| **Файл** | `app/services/the_graph/query_service.rb` |
-| **Вхід** | — (no args, class instance methods) |
-| **Що робить** | GraphQL запити до The Graph subgraph (Polygon). `fetch_total_carbon_minted` — сума `carbonMintEvents.amount`. `fetch_protocol_financials` — `totalMinted`, `totalBurned` (премії — off-chain USDC з БД, `NaasContract.total_insurance_premiums`, не subgraph). |
-| **Зовнішні виклики** | `Web3::HttpClient.post` → `the_graph_api_url` |
-| **Активація** | **ACTIVATION-GATED [ARCH.119]** — `configured?` (`THE_GRAPH_API_URL`, ENV-first) є одним домом «чи нога жива»; гейт стоїть у ОБОХ контролерних сайтах, **усередині** `Rails.cache.fetch`. ⚠️ Підстава розміщення виміряна: виняток у блоці `fetch` **не кешується взагалі**, тож несконфігурована нога рейзила на КОЖЕН запит — гейт, що повертає значення, дає деградації ту саму 5-хв стелю, що й успіху. ⛔ Outbox/ре-арм сюди не переносити (⊥ peaq/Filecoin): read-only шлях відновлювати нема чого |
-| **Вихід** | `fetch_total_carbon_minted → Integer`. `fetch_protocol_financials → { total_minted:, total_burned: }`. ⚠️ Форми фолбеку в двох споживачів РІЗНІ й «симетричним ліком» не є: дашборд — скаляр `nil` (`global_onchain_carbon`), звіт — три ключі `NETWORK_EMISSION_DEFAULTS`. |
 
 ### `Dclimate::VerificationService`
 
@@ -1562,7 +1551,6 @@ Privileged action (money-tx / contract / actuator / role / param / rotate / verd
 | **peaq Network** | HTTPS REST | `peaq_node_url`, `peaq_signing_key` | Peaq::DidRegistryService |
 | **dClimate API** | HTTPS REST | `DCLIMATE_BASE_URL` (default: `https://api.dclimate.net` — ⚠️ [ARCH.118, виміряно 2026-09-02] dangling hostname: CNAME у Vercel, A-записи резолвляться, TLS НЕ встановлюється, перевимір з другого мережевого шляху дав те саме; CNAME-сусід `alpha.marketplace.dclimate.net` на тих самих IP віддає 200. Компанія жива (Aegis + Marketplace), але «одна dClimate-wide база» більше не існує — база й ключ ПЕР-ПРОВАЙДЕРНІ; чинну базу дає лише канал вендора — [`00_07`](00_07_Action_Plan_Tracker) S3.2; клас — ARCH.118 §🗄️), `DCLIMATE_FIRMS_DATASET` (default: `firms_nrt_global-area_v2`), `Rails.credentials.dclimate.api_key` (Bearer) | Dclimate::VerificationService |
 | **Filecoin/IPFS** (Pinata) | HTTPS REST | `filecoin_api_key` / `FILECOIN_PINNING_API_URL` | Filecoin::ArchiveService, VerificationService |
-| **The Graph** | GraphQL | `the_graph_api_url` | TheGraph::QueryService |
 | **Etherisc DIP** | On-chain (Polygon) | `ETHERISC_DIP_CONTRACT_ADDRESS` | Etherisc::ClaimService |
 | **CoAP Gateway** | CoAP/UDP | `gateway.ip_address` (dynamic) | `Downlink::PendingQueueService` (poll-тракт); push-доставки немає ([FW.60](00_07_Action_Plan_Tracker)) — `ActuatorCommandWorker` лишився статичним броадкастом статусу наказу |
 

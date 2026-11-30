@@ -261,7 +261,7 @@ fi
 #
 # 🔒 Стеля та сама, що в скрипті: `bash -n` судить СИНТАКСИС, ніколи семантику. Зелене
 # тут не є твердженням «шелл коректний» — лише «bash його розбирає».
-if printf '%s\n' "$_changed" | grep -qE '(\.sh$|^bin/|^\.kamal/hooks/|^\.githooks/|^\.claude/hooks/|^terraform/|^firmware/scripts/|^tools/|^subgraph/|^scripts/shell_parse_check\.rb$)'; then
+if printf '%s\n' "$_changed" | grep -qE '(\.sh$|^bin/|^\.kamal/hooks/|^\.githooks/|^\.claude/hooks/|^terraform/|^firmware/scripts/|^tools/|^scripts/shell_parse_check\.rb$)'; then
   if [ -f "$root/scripts/shell_parse_check.rb" ]; then
     # Battery first — two of the gate's transforms have NO witness in the live
     # corpus, so a corpus-only run is green while they are broken (measured: both
@@ -456,8 +456,8 @@ fi
 #   позитиви (мусять запускати) — шість входів, серед них `spec/**/*_spec.rb`, тобто
 #     рівно та форма файлу, чия поява в середині сесії й дала інцидент, заради якого
 #     блок існує;
-#   негативні контролі (мусять МОВЧАТИ) — `docs/` · `firmware/` · `.github/` ·
-#     `subgraph/`: жоден не піднімає rubocop, тож ціна звичайного docs-пушу нульова.
+#   негативні контролі (мусять МОВЧАТИ) — `docs/` · `firmware/` · `.github/`:
+#     жоден не піднімає rubocop, тож ціна звичайного docs-пушу нульова.
 # 🔑 Без негативної половини «фільтр працює» означало б лише «він пропускає потрібне» —
 # а блок, що біжить на КОЖНОМУ пуші, зникає з бюджету хука тихо й назавжди.
 if printf '%s\n' "$_changed" | grep -qE '\.rb$|^\.rubocop|^Gemfile|^Rakefile'; then

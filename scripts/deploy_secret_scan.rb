@@ -280,10 +280,10 @@ end
 # (the order 00_05 §5 demands) — 15 `*_URL` names on the deploy surface, 11 already
 # covered, and of the 4 new hits three are out of scope (two CI-only, one already in
 # env.secret). So a name rule would buy ONE real subject at 25 % precision — the same
-# order as two gates already refused. The shape rule instead costs NOTHING today
-# (exactly one `*_URL` literal lives in clear, `THE_GRAPH_API_URL`, and it is keyless)
-# and closes the named future hole: publishing the subgraph to the decentralised
-# network yields `gateway.thegraph.com/api/<32-hex key>/…`, which `keyed_url_value?` matches.
+# order as two gates already refused. The shape rule instead costs NOTHING today (no
+# `*_URL` literal lives in clear since the W5 cut took the keyless `THE_GRAPH_API_URL`)
+# and closes the future hole: a keyed vendor URL landing in clear under a bare `*_URL`
+# name (`…/api/<32-hex key>/…`) is what `keyed_url_value?` matches.
 # ⚠️ Ceiling: SHAPE only — a vendor that keys by hostname passes. The predicate is F2's own
 # (`keyed_url_value?`), NOT F's KEYED_URL: see the measurement at its definition.
 # ⛔ No subject FLOOR here, and that is a decision, not an omission: the prescribed fix for a

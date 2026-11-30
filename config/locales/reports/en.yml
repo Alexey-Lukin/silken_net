@@ -33,12 +33,6 @@ en:
         title: Blockchain Transactions Breakdown
         total_transactions: Total Transactions
       decoration: FIN
-      emission:
-        disclaimer: Protocol-wide on-chain figures — not this organization's.
-        net_deflation: Net Deflation (SCC)
-        title: Network Emission (DePIN/ReFi)
-        total_burned: Total Burned (SCC)
-        total_minted: Total Minted (SCC)
       footer: Report generated at %{at} for %{org}
       generated: 'Generated: %{at}'
       metrics:

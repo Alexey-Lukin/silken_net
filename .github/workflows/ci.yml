@@ -136,7 +136,6 @@ jobs:
               - 'terraform/**'
               - 'firmware/scripts/**'
               - 'tools/**'
-              - 'subgraph/**'
               - 'scripts/shell_parse_check.rb'
             js:
               - 'config/importmap.rb'

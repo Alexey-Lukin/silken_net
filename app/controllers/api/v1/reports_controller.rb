@@ -131,8 +131,7 @@ module Api
             confirmed: by_status.fetch("confirmed", 0),
             pending: by_status.fetch("pending", 0),
             failed: by_status.fetch("failed", 0)
-          },
-          network_emission: fetch_network_emission
+          }
         }
 
         respond_to do |format|
@@ -166,59 +165,6 @@ module Api
 
       private
 
-      # [ARCH.90] `total_premiums_usdc` звідси знято разом із самим полем: блок
-      # тепер суто on-chain, тож `.except(...)` на кожному rescue-шляху більше не
-      # потрібен — форма fallback'у збігається з формою успіху, і розійтись їм ніде.
-      # 🔴 [ARCH.103] Fallback віддає `nil`, а НЕ нулі: збій subgraph — це «не
-      # виміряно», і жодна з трьох величин на ньому не стає нулем. Доти недоступність
-      # зовнішнього джерела друкувалась у фінзвіті як «намінтовано 0 / спалено 0 /
-      # дефляція 0» — тобто найспокійніший можливий стан протоколу, невідрізнимий
-      # від справжнього. ⚠️ Форма fallback'у й далі збігається з формою успіху
-      # (ті самі три ключі) — змінилось лише те, що вони більше нічого не СТВЕРДЖУЮТЬ.
-      NETWORK_EMISSION_DEFAULTS = { total_minted_scc: nil, total_burned_scc: nil, net_deflation: nil }.freeze
-
-      # [SEC.1] Премія — off-chain USDC-факт (`NaasContract`), НЕ on-chain подія:
-      # доти `total_premiums_usdc` читав ніколи-не-емітовану `PremiumPaid` → вічний 0
-      # (знято, канон `05_03`). [ARCH.90] А тепер вона й фізично не тут: блок містить
-      # ЛИШЕ on-chain протокольні величини (публічні дані subgraph, кеш 5 хв), а
-      # премія живе в org-секції `@data` скоупленою на організацію. Наслідок для
-      # читача цього методу: збій subgraph більше не має що «обнуляти» повз премію —
-      # вони роз'єднані, і кожна відповідає рівно за свій домен.
-      def fetch_network_emission
-        cached_subgraph_network_emission
-      end
-
-      # SCC-показники з subgraph (minted/burned/net_deflation), кеш 5 хв — щоб не блокувати
-      # HTTP-запит GraphQL-раундтрипом. Премії тут НЕ беруться (DB-джерело — див. вище).
-      def cached_subgraph_network_emission
-        Rails.cache.fetch("reports_real_yield", expires_in: 5.minutes) do
-          # [ARCH.119] Гейт усередині блоку — щоб деградація кешувалась (виняток не
-          # кешується, тож доти несконфігурована нога рейзила на кожен запит). Форма
-          # фолбеку тут ВЛАСНА (три ключі), а не спільна з дашбордом: сусідній сайт
-          # повертає скаляр, тож «симетричний лік» на обидва був би хибним.
-          unless TheGraph::QueryService.configured?
-            Rails.logger.warn("[The Graph] subgraph не сконфігуровано (THE_GRAPH_API_URL) — " \
-                              "network-emission блок лишається «не виміряно» до активації (06_04 §2.2).")
-            next NETWORK_EMISSION_DEFAULTS
-          end
-
-          financials = Timeout.timeout(10) do
-            TheGraph::QueryService.new.fetch_protocol_financials
-          end
-          {
-            total_minted_scc: financials[:total_minted],
-            total_burned_scc: financials[:total_burned],
-            net_deflation: financials[:total_burned] - financials[:total_minted]
-          }
-        end
-      rescue TheGraph::QueryService::QueryError => e
-        Rails.logger.warn("Real yield fetch failed: #{e.message}")
-        NETWORK_EMISSION_DEFAULTS
-      rescue StandardError => e
-        Rails.logger.warn("Real yield fetch timeout: #{e.message}")
-        NETWORK_EMISSION_DEFAULTS
-      end
-
       def generate_carbon_csv_enum(org, data)
         Enumerator.new do |yielder|
           yielder << CSV.generate_line([ "Carbon Absorption Report" ])
@@ -235,7 +181,6 @@ module Api
 
       def generate_financial_csv_enum(org, data)
         tx = data[:blockchain_transactions]
-        ry = data[:network_emission]
 
         Enumerator.new do |yielder|
           yielder << CSV.generate_line([ "Financial Summary Report" ])
@@ -257,11 +202,6 @@ module Api
           yielder << CSV.generate_line([ "Confirmed", tx[:confirmed] ])
           yielder << CSV.generate_line([ "Pending", tx[:pending] ])
           yielder << CSV.generate_line([ "Failed", tx[:failed] ])
-          yielder << CSV.generate_line([])
-          yielder << CSV.generate_line([ "Network Emission (DePIN/ReFi) — protocol-wide, not this organization" ])
-          yielder << CSV.generate_line([ "Total Minted SCC", ry[:total_minted_scc] ])
-          yielder << CSV.generate_line([ "Total Burned SCC", ry[:total_burned_scc] ])
-          yielder << CSV.generate_line([ "Net Deflation", ry[:net_deflation] ])
         end
       end
 
@@ -300,7 +240,6 @@ module Api
 
       def generate_financial_pdf(org, data)
         tx = data[:blockchain_transactions]
-        ry = data[:network_emission]
 
         Prawn::Document.new do |pdf|
           pdf.text "Financial Summary Report", size: 20, style: :bold
@@ -338,28 +277,6 @@ module Api
               [ "Confirmed", tx[:confirmed].to_s ],
               [ "Pending", tx[:pending].to_s ],
               [ "Failed", tx[:failed].to_s ]
-            ],
-            header: true,
-            width: pdf.bounds.width,
-            cell_style: { size: 10, padding: 8 }
-          ) do |t|
-            t.row(0).font_style = :bold
-            t.row(0).background_color = SilkenNet::Brand::PRIMARY_PRAWN
-            t.row(0).text_color = "ffffff"
-          end
-
-          pdf.move_down 20
-          pdf.text "Network Emission (DePIN/ReFi)", size: 14, style: :bold
-          pdf.move_down 4
-          pdf.text "Protocol-wide on-chain figures — not this organization's.", size: 9, color: "666666"
-          pdf.move_down 10
-
-          pdf.table(
-            [
-              [ "Metric", "Value" ],
-              [ "Total Minted SCC", ry[:total_minted_scc].to_s ],
-              [ "Total Burned SCC", ry[:total_burned_scc].to_s ],
-              [ "Net Deflation", ry[:net_deflation].to_s ]
             ],
             header: true,
             width: pdf.bounds.width,

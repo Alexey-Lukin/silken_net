@@ -27,7 +27,7 @@
 require_relative "../lib/tracker/dashboard"
 
 ROOT  = File.expand_path("..", __dir__)
-# `deploy` + `terraform` + `subgraph` joined 2026-08-27 (DOC-T.92 · OPS.36). All three
+# `deploy` + `terraform` joined 2026-08-27 (DOC-T.92 · OPS.36; `subgraph` too, until W5 cut it). Both
 # cite tracker IDs in prose a human reads at 3am — the Grafana alert `description:`
 # fields route the on-call to an item by ID — and none was supervised by anything.
 # Price was MEASURED before enabling (00_05 §5): zero hits, so the widening is free.
@@ -65,7 +65,7 @@ ROOT  = File.expand_path("..", __dir__)
 # (00_05 §5 — a refusal has no red to remind anyone of it): a dead ID cited in canon
 # prose, in the form `(S5.1)` rather than a link, stays uncaught. The 7 above were
 # found by hand, and the next batch will need the same hand.
-TREES = %w[app lib firmware contracts spec scripts tools bin config db deploy terraform subgraph .claude].freeze
+TREES = %w[app lib firmware contracts spec scripts tools bin config db deploy terraform .claude].freeze
 EXTS  = "{rb,c,h,sol,py,sh,rake,erb,yml,yaml,md,json}"
 
 # The tracker parser + its spec fixtures legitimately carry ID-shaped tokens

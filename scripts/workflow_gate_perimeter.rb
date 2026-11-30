@@ -4,9 +4,9 @@
 
 # Gate-perimeter meta-guard (OPS.14).
 #
-# `main`'s branch protection requires all nine deterministic PR-gates —
+# `main`'s branch protection requires all eight deterministic PR-gates —
 # `CI passed` (ci-ok), `Docs passed` (docs-ok), `Solidity passed` (money-path
-# SCC/SFC/Governor), `Subgraph passed`, and the `CAD passed` / `ML passed` /
+# SCC/SFC/Governor), and the `CAD passed` / `ML passed` /
 # `In-silico passed` / `IaC passed` smokes + `DCO passed`. Only `ssot_guard.yml`
 # stays advisory-by-design (path-gated red-X informs, does not block).
 # 🔴 On the flip-pending bucket, trust only the run's own output, never a prose
@@ -90,19 +90,7 @@ module WorkflowGatePerimeter
     # protection is a founder action this repo's CI token cannot perform, and
     # claiming :required early would be exactly the "canon says gating, nothing
     # gates" drift this guard exists to catch.
-    "dco.yml"             => [ :required,           "DCO passed" ],
-    # [OPS.34] Компіляція субграфа — поверхні, з якої ЗОВНІШНІЙ читач бере нашу
-    # емісію. Девʼятий required-контекст (фліп 2026-08-30). Форма несуча, не
-    # стилістична: `pull_request:` мусить лишатись ГОЛИМ — path-filtered
-    # required-чек блокує чужі PR назавжди («Expected — waiting for status»:
-    # воркфлоу без збігу шляхів не СТАРТУЄ, check-run не народжується, і
-    # aggregate безсилий за побудовою — він не може відзвітувати з прогону,
-    # якого не було). Фільтр тому живе в джобі `changes` (dorny/paths-filter),
-    # `build` гейтиться на її вихід, а `Subgraph passed` (if: always()) несе
-    # обидва гарди — провал/скасування + власний результат `changes` (перевірка
-    # (f)). Та сама форма, що ci.yml/docs.yml; переносити фільтр назад у
-    # `on.pull_request.paths` = повернути пастку, яку цей фліп знімав.
-    "subgraph.yml"        => [ :required,           "Subgraph passed" ]
+    "dco.yml"             => [ :required,           "DCO passed" ]
   }.freeze
 
   CLASSES = %i[required advisory_by_design flip_pending].freeze

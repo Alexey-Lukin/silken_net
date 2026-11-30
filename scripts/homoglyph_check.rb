@@ -72,7 +72,7 @@ WORD     = /[A-Za-zА-Яа-яІіЇїЄєҐґЁё]{3,}/
 GLOBS = %w[
   docs/**/*.md .claude/**/*.md CLAUDE.md AGENTS.md README.md
   app/**/*.rb lib/**/*.rb config/**/*.rb config/**/*.yml spec/**/*.rb scripts/*.rb
-  contracts/**/*.sol subgraph/src/**/*.ts .github/workflows/*.yml terraform/*.tf
+  contracts/**/*.sol .github/workflows/*.yml terraform/*.tf
   firmware/soldier/**/*.{c,h} firmware/queen/**/*.{c,h} firmware/common/**/*.h
   firmware/bio_contracts/**/*.rb
 ].freeze

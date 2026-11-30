@@ -98,7 +98,6 @@ SilkenNet не обирає один блокчейн. Система викор
 | # | Мережа | Сервіс | Статус | Примітка |
 |---|--------|--------|--------|----------|
 | 1 | Filecoin/IPFS | `Filecoin::ArchiveService` + `VerificationService` | ⚠️ Activation-gated | Pinata IPFS gateway. **[ARCH.118] З 2026-09-03 без ключа `configured?` = false і enqueue не робиться зовсім** — доти кожен `AuditLog` палив retry:5 у нікуди (97 подій Sentry за 4 хв). Дім механіки — [`06_08 §2.2`](06_08_Resilience_and_Failover_Policy), запис Filecoin/IPFS |
-| 4 | The Graph | `TheGraph::QueryService` | ⚠️ Activation-gated | GraphQL-запити до subgraph. **[ARCH.119] Без `THE_GRAPH_API_URL` обидва контролерні сайти віддають «не виміряно» й НАЗИВАЮТЬ ногу в логах; гейт стоїть усередині `Rails.cache.fetch`, бо виняток у блоці не кешується взагалі.** ⛔ Ре-арму немає й не треба — read-only |
 | 5 | Polygon | `BlockchainMintingService` + `BlockchainBurningService` | ✅ Real | Eth::Client → Alchemy RPC |
 | 7 | Solana | `Solana::MintingService` | ✅ Real | Ed25519-signed `sendTransaction` (base64). Balance guard: 0.05 SOL |
 | 8 | Celo | `Celo::CommunityRewardService` | ✅ Real | ERC-20 transfer cUSD через Celo RPC |
@@ -139,32 +138,6 @@ SilkenNet не покладається на один блокчейн. Для �
 ---
 
 ### Рівень 2: Довіра та Верифікація (Verification)
-
-#### 4. The Graph (Decentralized Indexing)
-
-Децентралізований індексатор. Спеціальний сабграф (Subgraph) слухає події `CarbonMinted` і будує GraphQL API для глобальних дашбордів екологічних організацій.
-
-| Параметр | Значення |
-|----------|----------|
-| **Сервіс** | `TheGraph::QueryService` |
-| **Воркер** | — (read-only, немає окремого воркера) |
-| **Черга** | — |
-| **Тригер** | Викликається on-demand з контролерів та дашбордів |
-| **Активація** | **ACTIVATION-GATED [ARCH.119]** — `TheGraph::QueryService.configured?` на ОБОХ контролерних сайтах, усередині `Rails.cache.fetch`. Без `THE_GRAPH_API_URL` виклику не робиться взагалі, і кожен сайт НАЗИВАЄ несконфігуровану ногу в логах, відрізняючи її від «вендор лежить». ⚠️ Фолбеки РІЗНІ за типом: скаляр `nil` (дашборд) ⊥ три ключі `NETWORK_EMISSION_DEFAULTS` (звіт) |
-| **Credentials** | `the_graph_api_url` (Rails encrypted credentials) |
-| **Subgraph** | `subgraph/schema.graphql`, `subgraph/subgraph.yaml`, `subgraph/src/mapping.ts` |
-| **Мережа Subgraph** | `polygon-amoy` (Polygon testnet) |
-| **Спека** | `spec/services/the_graph/query_service_spec.rb` |
-
-**Методи:**
-- `fetch_total_carbon_minted` — останні 100 `CarbonMintEvent`, сума `amount`
-- `fetch_protocol_financials` — singleton `ProtocolFinancials` entity
-
-**Entities (GraphQL) — SSOT у `subgraph/schema.graphql`, тут НЕ дзеркалимо.** 🔴 Доти на цьому місці стояла **часткова копія**, і вона протухла саме так, як протухає копія схеми: `CarbonMintEvent` перелічувався без `treeDidHash`/`kind`/`subjectDid`/`archiveRoot`, а `ProtocolFinancials` — двома лічильниками з семи, тобто без тих трьох, що несуть усю доказову поставу (`totalMintedGrowth`/`Insurance`/`Tax`). Копію знято [OPS.36]: перелік полів тут не стереже ніщо, а сама схема гейтована з двох боків — `spec/quality/subgraph_abi_parity_spec.rb` (події ⟷ `contracts/*.sol`) і `spec/quality/subgraph_entity_completeness_spec.rb` (кожне не-nullable поле присвоєне в мапінгу).
-
-Що варто знати ЧИТАЧЕВІ ЦІЄЇ сторінки, не відкриваючи схему: індекс покриває **емісію і спалення** обох токенів плюс `ParameterUpdated` (арифметична передумова опублікованої податкової суми); межа предмета оголошена в шапці `subgraph/subgraph.yaml`. Для питання «скільки намінтовано за виміряний ріст» читають `ProtocolFinancials.totalMintedGrowth`, а не `totalMinted` — розкладка й підстава живуть у [`05_03 §Префікси ідентифікатора мінта`](05_03_Tokenomics_SCC_and_SFC).
-
----
 
 ### Рівень 3: Фінанси та Економіка (Primary Chain & Parallel Rails)
 
@@ -281,7 +254,7 @@ Solana `Solana::MintingService` використовує `sendTransaction` з Ed
 | Збір і обчислення на краю | — (LoRa · STM32 · mruby) | поза ланцюгами: сенсор, Lorenz, пакування | [`05_02`](05_02_Proof_of_Growth_Pipeline) Фази 1–3 |
 | Аудит особи | — | KYC-гейт бенефіціара читає `hadron_kyc_status`; рантайм-писача після зрізу W5 немає (⚖️ «П4 — W5», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)) — гейт іде з W1 | [`05_02 §Крок E`](05_02_Proof_of_Growth_Pipeline) |
 | Емісія | **Polygon** | mint SCC — два шляхи, гарди РІЗНІ | [`05_02 §DOC.7`](05_02_Proof_of_Growth_Pipeline) |
-| Паралельні рейки (post-mint) | **Solana** · **Celo** · **The Graph** · **Filecoin** | мікро-винагорода · community-винагорода · індексація · CID-архів | [`05_02`](05_02_Proof_of_Growth_Pipeline) Крок F |
+| Паралельні рейки (post-mint) | **Solana** · **Celo** · **Filecoin** | мікро-винагорода · community-винагорода · індексація · CID-архів | [`05_02`](05_02_Proof_of_Growth_Pipeline) Крок F |
 | Фіналізація | **Ethereum L1** | щотижневий state-root якір | [`05_04`](05_04_Ethereum_L1_State_Anchor) |
 
 ⛔ **Не відтворювати тут покрокову механіку — виміряно й відкинуто 2026-09-04 (DOC-T.98).** Копія мала НУЛЬ вхідних рефів і розійшлася з домом на чотирьох осях одразу, з них дві грошові: вигаданий поріг «`TreeFamily` (напр. 20.0)», якого немає ані в моделі, ані в каноні · до-[E.63] модель «гомеостаз → нараховуються `growth_points`» (магнітуда GP є метаболічною `m(delta_t)`, [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor)) · названий не той воркер у KYC-кроці · і сам KYC-гейт поданий прохідним, тоді як картка №6 за 190 рядків вище вже казала протилежне. **Кроки конвеєра нарощують у [`05_02`](05_02_Proof_of_Growth_Pipeline); ця таблиця нарощується лише коли зʼявляється НОВА МЕРЕЖА.**
@@ -322,7 +295,6 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 | Ключ (vault-імʼя) | Сервіс |
 |------------|--------|
 | `filecoin_api_key` | Filecoin/Pinata |
-| `the_graph_api_url` | The Graph |
 
 ### Environment Variables
 
@@ -359,7 +331,6 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 | # | Мережа | Воркер(и) | Картка |
 |---|--------|-----------|--------|
 | 1 | Filecoin | `FilecoinArchiveWorker` + ре-арм `FilecoinReconcileWorker` | §1 Рівень 1 |
-| 4 | The Graph | — (синхронне читання з контролерів, воркера немає) | §1 Рівень 2 |
 | 5 | Polygon | `MintCarbonCoinWorker` · `BurnCarbonTokensWorker` · `MintBatchCollectorWorker` | §1 Рівень 3 |
 | 7 | Solana | `SolanaMicroRewardWorker` · `SolanaBatchPayoutWorker` [E.61] | §1 Рівень 3 |
 | 8 | Celo | `CeloRewardWorker` + ре-арм `CeloRewardReconcileWorker` | §1 Рівень 3 |

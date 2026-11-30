@@ -71,12 +71,11 @@ jobs:
               - '.rvmrc'
               - 'Dockerfile'
               - '.ruby-version'
-              # SPDX-header gate (UNI.3) scopes these three too. Without them a PR that
-              # touches ONLY terraform/subgraph/deploy would skip docs_check entirely —
+              # SPDX-header gate (UNI.3) scopes these two too. Without them a PR that
+              # touches ONLY terraform/deploy would skip docs_check entirely —
               # i.e. the gate would sleep on exactly the diffs most able to add an
               # untagged file there. Same decorative-guard class as the bio_contract.rb hole.
               - 'terraform/**'
-              - 'subgraph/**'
               - 'deploy/**'
               # Vendored third-party bytes we actually redistribute (UNI.3). Neither
               # instrument saw them before: the inventory is built from MANIFESTS and
@@ -143,7 +142,7 @@ jobs:
         # першому наступному ruby-коміті — тобто дефект спіймало чуже дерево,
         # випадково. «Декоративний» тут не про охайність: рахунок уже виставляли.
         # Фільтр ЦЬОГО workflow покриває всі чотири дерева й був розширений саме
-        # проти цього класу («a PR that touches ONLY terraform/subgraph/deploy
+        # проти цього класу («a PR that touches ONLY terraform/deploy
         # would skip docs_check entirely»), тож дім гейтів — тут.
         #
         # Rails тут НЕМАЄ за побудовою (жоден крок цієї джоби не тягне
@@ -167,7 +166,7 @@ jobs:
         # тобто PR, що ВИДАЛЯЄ alert-правило (єдиного споживача метрики), не
         # запускав рівно той гейт, який це стереже. Гейт був би зелений не тому,
         # що дерево здорове, а тому, що він не біг.
-        run: COVERAGE=0 bin/rspec spec/quality/claude_prose_path_refs_spec.rb spec/quality/skill_gotcha_numbering_spec.rb spec/quality/structure_sql_pg_portability_spec.rb spec/quality/no_future_dated_claims_spec.rb spec/lib/workflow_gate_perimeter_spec.rb spec/deploy/terraform_workflow_var_parity_spec.rb spec/deploy/coap_host_consistency_spec.rb spec/deploy/env_fetch_declaration_spec.rb spec/deploy/alloy_scrape_topology_spec.rb spec/deploy/anchor_coap_env_spec.rb spec/deploy/database_dr_posture_spec.rb spec/deploy/grafana_alerts_spec.rb spec/quality/metric_registry_doc_sync_spec.rb spec/quality/mint_prefix_parity_spec.rb spec/quality/subgraph_abi_parity_spec.rb spec/quality/subgraph_entity_completeness_spec.rb spec/quality/vendored_component_inventory_spec.rb spec/deploy/deployment_slot_axis_spec.rb spec/deploy/kamal_config_validity_spec.rb spec/quality/ruby_filter_perimeter_spec.rb spec/deploy/deploy_workflow_parity_spec.rb
+        run: COVERAGE=0 bin/rspec spec/quality/claude_prose_path_refs_spec.rb spec/quality/skill_gotcha_numbering_spec.rb spec/quality/structure_sql_pg_portability_spec.rb spec/quality/no_future_dated_claims_spec.rb spec/lib/workflow_gate_perimeter_spec.rb spec/deploy/terraform_workflow_var_parity_spec.rb spec/deploy/coap_host_consistency_spec.rb spec/deploy/env_fetch_declaration_spec.rb spec/deploy/alloy_scrape_topology_spec.rb spec/deploy/anchor_coap_env_spec.rb spec/deploy/database_dr_posture_spec.rb spec/deploy/grafana_alerts_spec.rb spec/quality/metric_registry_doc_sync_spec.rb spec/quality/vendored_component_inventory_spec.rb spec/deploy/deployment_slot_axis_spec.rb spec/deploy/kamal_config_validity_spec.rb spec/quality/ruby_filter_perimeter_spec.rb spec/deploy/deploy_workflow_parity_spec.rb
 
       - name: 04_01 model↔code sync (replaces the §12 manual drift-register invariants)
         # Pure Ruby, no Rails — model files ⟷ `### `Model`` headings, concerns,
@@ -375,7 +374,7 @@ jobs:
         # SSOT. A NEW deterministic PR-gate born outside the required set → RED
         # "classify it" (the class that let the money-path Solidity audit stay
         # merge-advisory while canon claimed "all gating"). The required set is
-        # nine PR-gates; the flip-pending bucket is whatever the run prints (a
+        # eight PR-gates; the flip-pending bucket is whatever the run prints (a
         # prose "empty" claim rotted here once, 2026-08-27→30). The script also
         # cross-checks the count against every prose home (DOC-T.51) — so this
         # very comment is gated. Input `.github/**` already in the changes-filter,

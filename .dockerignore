@@ -79,7 +79,6 @@
 /firmware
 /tools
 /contracts
-/subgraph
 /.claude
 
 # Local-only artifacts. Gitignored, so a CI fresh-checkout never has them — but a

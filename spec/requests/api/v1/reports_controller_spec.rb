@@ -54,15 +54,6 @@ RSpec.describe Api::V1::ReportsController, type: :request do
   end
 
   describe "GET /reports/financial_summary" do
-    before do
-      # [ARCH.119] Нога оголошено ЖИВА — інакше activation-гейт короткозамикає ДО
-      # інстанціювання, `allow_any_instance_of` не досягається, і три «TheGraph лежить»-
-      # контексти нижче доводили б гейт замість вендорського збою, який вони називають.
-      allow(TheGraph::QueryService).to receive(:configured?).and_return(true)
-      allow_any_instance_of(TheGraph::QueryService).to receive(:fetch_protocol_financials)
-        .and_return(total_minted: 500_000, total_burned: 150_000)
-    end
-
     it "returns a financial summary report as JSON" do
       get "/reports/financial_summary", headers: headers, as: :json
       expect(response).to have_http_status(:ok)
@@ -94,19 +85,12 @@ RSpec.describe Api::V1::ReportsController, type: :request do
       expect(tx["total"]).to eq(4)
     end
 
-    it "keeps network_emission strictly on-chain (no off-chain premium mixed in)" do
+    # Протокольні цифри емісії приходили з субграфа; його знято зі зрізом W5 (DOC-T.131).
+    it "carries no protocol-wide emission block" do
       get "/reports/financial_summary", headers: headers, as: :json
       expect(response).to have_http_status(:ok)
 
-      ry = response.parsed_body.dig("data", "network_emission")
-      expect(ry).to include(
-        "total_minted_scc" => 500_000,
-        "total_burned_scc" => 150_000,
-        "net_deflation" => -350_000
-      )
-      # [ARCH.90] Негативна половина: премія — off-chain USDC-факт і в мережевому
-      # блоці їй не місце. Без цього піна повернення старої форми зелене.
-      expect(ry).not_to have_key("total_premiums_usdc")
+      expect(response.parsed_body["data"]).not_to have_key("network_emission")
     end
 
     # 🔴 [ARCH.90] Найважливіший пін цього фіксу: премія в звіті організації мусить
@@ -144,19 +128,12 @@ RSpec.describe Api::V1::ReportsController, type: :request do
       expect(rows[5][0]).to eq("Total Contracted")
     end
 
-    it "includes network_emission data in CSV response" do
+    it "labels the premium with its owner in the CSV response" do
       get "/reports/financial_summary.csv", headers: headers
 
       csv_text = response.body
-      expect(csv_text).to include("Network Emission (DePIN/ReFi)")
-      expect(csv_text).to include("Total Minted SCC")
-      expect(csv_text).to include("Total Burned SCC")
-      expect(csv_text).to include("Net Deflation")
-      # [ARCH.90] Заголовок мережевої секції мусить САМ казати, чиї це числа —
-      # доти єдиною підказкою було слово «Network», а поруч у тій самій секції
-      # стояла премія платформи.
-      expect(csv_text).to include("not this organization")
-      # Премія переїхала в org-секцію під власником у підписі.
+      expect(csv_text).not_to include("Network Emission")
+      # [ARCH.90] Премія живе в org-секції під власником у підписі.
       expect(csv_text).to include("Insurance Premiums Paid by This Organization (USDC)")
       expect(csv_text).not_to include("Total Premiums USDC")
     end
@@ -168,86 +145,9 @@ RSpec.describe Api::V1::ReportsController, type: :request do
       expect(response.body).to start_with("%PDF")
     end
 
-    context "when TheGraph service is unavailable" do
-      before do
-        allow_any_instance_of(TheGraph::QueryService).to receive(:fetch_protocol_financials)
-          .and_raise(TheGraph::QueryService::QueryError, "connection refused")
-      end
-
-      # 🔴 [ARCH.103] «zero defaults» було не описом поведінки, а ВИМОГОЮ до неї.
-      it "reports all three network figures as unmeasured" do
-        get "/reports/financial_summary", headers: headers, as: :json
-        expect(response).to have_http_status(:ok)
-
-        ry = response.parsed_body.dig("data", "network_emission")
-        expect(ry).to include("total_minted_scc", "total_burned_scc", "net_deflation")
-        expect(ry.values_at("total_minted_scc", "total_burned_scc", "net_deflation")).to all(be_nil)
-      end
-    end
-
     # [ARCH.119] Третя вісь поруч із двома «вендор відмовив» контекстами: ноги немає
     # взагалі. Форма фолбеку тут ВЛАСНА (три ключі) і не збігається з дашбордним скаляром —
     # «симетричний лік» на обидва сайти був би хибним.
-    context "when the subgraph is not configured at all" do
-      before do
-        allow(TheGraph::QueryService).to receive(:configured?).and_return(false)
-        allow(TheGraph::QueryService).to receive(:new)
-      end
-
-      it "reports all three as unmeasured without ever building the client" do
-        allow(Rails.logger).to receive(:warn)
-
-        get "/reports/financial_summary", headers: headers, as: :json
-        expect(response).to have_http_status(:ok)
-
-        ry = response.parsed_body.dig("data", "network_emission")
-        expect(ry.values_at("total_minted_scc", "total_burned_scc", "net_deflation")).to all(be_nil)
-        expect(TheGraph::QueryService).not_to have_received(:new)
-        expect(Rails.logger).to have_received(:warn).with(/не сконфігуровано/)
-      end
-    end
-
-    context "when network emission fetch raises a generic StandardError" do
-      before do
-        allow_any_instance_of(TheGraph::QueryService).to receive(:fetch_protocol_financials)
-          .and_raise(StandardError, "network timeout")
-      end
-
-      it "reports all three network figures as unmeasured on generic error" do
-        get "/reports/financial_summary", headers: headers, as: :json
-        expect(response).to have_http_status(:ok)
-
-        ry = response.parsed_body.dig("data", "network_emission")
-        expect(ry).to include("total_minted_scc", "total_burned_scc", "net_deflation")
-        expect(ry.values_at("total_minted_scc", "total_burned_scc", "net_deflation")).to all(be_nil)
-      end
-    end
-
-    context "when TheGraph is down but NaaS premiums exist (DB-sourced)" do
-      before do
-        allow_any_instance_of(TheGraph::QueryService).to receive(:fetch_protocol_financials)
-          .and_raise(TheGraph::QueryService::QueryError, "connection refused")
-      end
-
-      it "still reports DB premiums while the subgraph figures stay unmeasured" do
-        # [SEC.1] Premiums are DB-sourced, decoupled from the subgraph — a GraphQL
-        # outage zeroes minted/burned/net_deflation but NOT a known premium.
-        # [ARCH.90] Розв'язка тепер СТРУКТУРНА, а не мерджем: премія живе окремим
-        # org-ключем, тож збою subgraph нічим її зачепити — і саме це пінить пара
-        # тверджень нижче (блок обнулився ⊥ премія ціла).
-        create(:naas_contract, status: :active, organization: organization,
-                               cluster: create(:cluster, organization: organization), total_service_fee: 200_000)
-
-        get "/reports/financial_summary", headers: headers, as: :json
-        expect(response).to have_http_status(:ok)
-
-        expect(response.parsed_body.dig("data", "insurance_premiums_paid_usdc")).to eq(10_000)
-
-        ry = response.parsed_body.dig("data", "network_emission")
-        expect(ry).to include("total_minted_scc", "total_burned_scc", "net_deflation")
-        expect(ry.values_at("total_minted_scc", "total_burned_scc", "net_deflation")).to all(be_nil)
-      end
-    end
   end
 
   context "with format.html responses" do

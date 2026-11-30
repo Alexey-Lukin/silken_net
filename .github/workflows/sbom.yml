@@ -111,8 +111,10 @@ jobs:
       #   · Price measured BEFORE enabling (00_05 §5): deduped aggregate 419 → 887 (+468, of
       #     which 467 npm). conda/gem/nuget counts do not move at all — the flag is npm-scoped
       #     in effect. `sbom_merge --assert` is clean on both (no dedup-key collisions).
+      # ⊕ The measured surface (`subgraph/`) left with the W5 cut (DOC-T.131, 2026-11-30); the
+      #   consistency argument stands for the npm lock that remains (`contracts/`), so the flag stays.
       # ⛔ Scoped to THIS step on purpose: image_cve_scan.yml and iac_scan.yml keep the default,
-      # because the shipped image contains no subgraph tooling — widening them would add CVE
+      # because the shipped image contains no npm dev tooling — widening them would add CVE
       # noise for packages that never reach a runtime.
       # 🔴 Unrelated tripwire, armed and worth knowing before you bump the action: local trivy
       # already emits CycloneDX **1.7**, and sbom_merge asserts 1.6 on every input. The next

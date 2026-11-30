@@ -78,8 +78,7 @@ module Api
               # ⚠️ `&.to_i`, не `.to_i`: голий виклик на `nil` віддає 0 — тобто
               # повертав би зняту щойно підстановку через кастинг.
               avg_voltage: avg_voltage&.to_i
-            },
-            global_onchain_carbon: fetch_global_onchain_carbon
+            }
           }
         end
 
@@ -138,34 +137,6 @@ module Api
       # арифметика, якою сусідній коментар боронив `.size` замість `.count`.
       def map_node_total(org, shown)
         shown.size < MAP_NODE_LIMIT ? shown.size : org.trees.geolocated.count
-      end
-
-      # [ВИПРАВЛЕНО: Sync RPC Trap]: Кешуємо GraphQL результат з TheGraph на 5 хвилин,
-      # щоб не блокувати кожен запит дашборду на 2-10 секунд.
-      def fetch_global_onchain_carbon
-        Rails.cache.fetch("global_onchain_carbon", expires_in: 5.minutes) do
-          # [ARCH.119] Гейт СТОЇТЬ УСЕРЕДИНІ блоку свідомо: повернуте значення кешується,
-          # тож і рядок логу, і сама перевірка дістають ту саму 5-хвилинну стелю, що й
-          # успіх. Виняток натомість не кешується взагалі — доти несконфігурована нога
-          # рейзила на кожен запит, а беззвучний `rescue` нижче не лишав про це сліду.
-          if TheGraph::QueryService.configured?
-            Timeout.timeout(10) do
-              TheGraph::QueryService.new.fetch_total_carbon_minted
-            end
-          else
-            Rails.logger.warn("[The Graph] subgraph не сконфігуровано (THE_GRAPH_API_URL) — " \
-                              "global_onchain_carbon лишається «не виміряно» до активації (06_04 §2.2).")
-            nil
-          end
-        end
-      # 🔴 [ARCH.103] `nil`, а не `0`: недоступний subgraph — це «не виміряно», і
-      # мовчазний нуль тут стверджував би, що протокол не намінтував нічого. ⚠️ Ключ
-      # `global_onchain_carbon` живе в org-скоупленому `@stats`, хоча величина
-      # PLATFORM-WIDE — сусіднє `minted_scc` поруч рахує ЦЮ організацію з нашої БД.
-      # Три різні відповіді на близькі питання (org-DB · protocol-subgraph · контрактна)
-      # → `00_07` ARCH.103; підпис кожної мусить називати, що саме вона рахує.
-      rescue StandardError
-        nil
       end
 
       def fetch_recent_events

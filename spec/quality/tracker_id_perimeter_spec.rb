@@ -21,7 +21,7 @@ require "rails_helper"
 module TrackerIdPerimeter
   SOURCE    = Rails.root.join("scripts/code_tracker_id_check.rb")
   EXTS_GLOB = "{rb,c,h,sol,py,sh,rake,erb,yml,yaml,md,json}"
-  WIDENED   = %w[deploy terraform subgraph].freeze
+  WIDENED   = %w[deploy terraform].freeze
 
   def self.trees
     literal = SOURCE.read[/^TREES\s*=\s*%w\[([^\]]*)\]/, 1]

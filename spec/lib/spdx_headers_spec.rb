@@ -43,7 +43,6 @@ RSpec.describe SpdxHeaders do
         "tools/ml/src/silken_ml/dsp/contract.py" => agpl,
         "tools/cad/src/SilkenCad/TiCoin.cs" => agpl,
         "terraform/main.tf" => agpl,
-        "subgraph/src/mapping.ts" => agpl,
         "deploy/grafana/import.rb" => agpl,
         # 🔴 Extensionless and named-by-basename files. The first of these is the one that
         # matters: it was written as `%w[.rb .rake ""]`, where `""` is a two-character
@@ -58,9 +57,7 @@ RSpec.describe SpdxHeaders do
         "firmware/cmake/arm-none-eabi.cmake" => agpl,
         "firmware/sim/wle5_bench/stm32wle5.ld" => agpl,
         "app/assets/tailwind/application.css" => agpl,
-        "lib/canonical_block_pins.yml" => agpl,
-        "subgraph/schema.graphql" => agpl,
-        "subgraph/subgraph.yaml" => agpl
+        "lib/canonical_block_pins.yml" => agpl
       }.each { |path, want| expect(described_class.licence_for(path)).to eq(want), "#{path} should be #{want}" }
     end
 
@@ -519,8 +516,7 @@ RSpec.describe SpdxHeaders do
 
       it "мовчить, коли маніфест і зона згодні" do
         with_repo(
-          "contracts/package.json" => %({\n  "license": "MIT"\n}),
-          "subgraph/package.json" => %({\n  "license": "#{described_class::AGPL}"\n})
+          "contracts/package.json" => %({\n  "license": "MIT"\n})
         ) { |root| expect(described_class.manifest_licences(root)).to be_empty }
       end
 

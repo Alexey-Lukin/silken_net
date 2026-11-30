@@ -1371,16 +1371,12 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
     "active_contracts": 12,
     "total_contracts": 15,
     "insurance_premiums_paid_usdc": 12500,
-    "blockchain_transactions": { "total": 480, "confirmed": 455, "pending": 20, "failed": 5 },
-    "network_emission": {
-      "total_minted_scc": 1200, "total_burned_scc": 40, "net_deflation": 40
-      // ↑ будь-яке з трьох = null при недоступному subgraph (ARCH.103)
-    }
+    "blockchain_transactions": { "total": 480, "confirmed": 455, "pending": 20, "failed": 5 }
   }
 }
 ```
 
-> ✅ **[ARCH.90 — ЗАКРИТО, присуд founder 2026-08-13 «розвести»] Чотири формати нарешті кажуть ОДНЕ** — блок `network_emission` тепер у кожному форматі (таблиця й нота (1) вище; HTML-рендер — `Reports::FinancialSummary#render_network_emission`, subgraph-раундтрип за ним кешовано 5 хв), а переїзд премії в org-секцію як `insurance_premiums_paid_usdc` — нота (2) над прикладом. ⚠️ **Що лишається несучим для читача цієї таблиці:** блок містить ЛИШЕ protocol-wide величини з subgraph, тобто НЕ скоуплені на організацію, чий звіт ви читаєте — підпис кожної мусить називати власника числа ([`00_07` ARCH.103](00_07_Action_Plan_Tracker)). 🔴 **І всі три ключі NULLABLE:** збій subgraph віддає `null`, а не нулі — недоступність джерела не є твердженням «намінтовано нуль».
+> ✅ **[ARCH.90 — ЗАКРИТО, присуд founder 2026-08-13 «розвести»] Чотири формати кажуть ОДНЕ.** Протокольного блоку `network_emission` більше немає в жодному форматі: його джерело, субграф, знято зі зрізом W5 (⚖️ «П4 — W5», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); премія організації живе окремим org-скоупленим ключем `insurance_premiums_paid_usdc`.
 >
 > 🔴 **[ARCH.98] Множина транзакцій тут — `BlockchainTransaction.for_organization(org.id)`, а НЕ `joins(wallet: …)`.** Доти INNER JOIN викидав cluster-sourced рухи (`wallet_id IS NULL`: Celo-винагорода кластеру, слеш останнього дерева), тобто фінансовий звіт мовчки не рахував частину власних грошей організації. Дім резолюції — [`04_01 §6`](04_01_Data_Models_and_Entities).
 
