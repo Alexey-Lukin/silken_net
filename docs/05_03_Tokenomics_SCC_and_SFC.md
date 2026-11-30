@@ -682,7 +682,7 @@ NaasContract#check_cluster_health!
         ↓
 > 20% дерев з stress_index >= 0.83?
         ↓
-flag_degradation! → verdict :degraded (БЕЗ pre-breach; крон гейтить Celo за verdict)
+flag_degradation! → verdict :degraded (БЕЗ pre-breach; Celo-гейт за verdict знято зрізом W5)
         ↓
 BurnCarbonTokensWorker [queue: critical]
         ↓
@@ -694,9 +694,8 @@ SCC: slashUpTo(investor, maxAmount, contextHash)  ← SLASHER_ROLE (`ORACLE_SLAS
         ↓
 emit TokenSlashed(...)
         ↓
-EwsAlert + MaintenanceRecord + AuditLog
-        ↓
-FilecoinArchiveWorker → IPFS/Filecoin permanent record
+EwsAlert + MaintenanceRecord + AuditLog   (пін AuditLog у IPFS/Filecoin знято зрізом W5;
+                                          цілісність — hash-ланцюг + тижневий якір L1)
 ```
 
 ---
@@ -862,6 +861,8 @@ medusa fuzz --config medusa-scc.json && medusa fuzz --config medusa-sfc.json
 
 ## ♻️ Посмертна Економіка (Puro.earth Biochar) — дім [`04_02`](04_02_Business_Logic_and_Services), тут НЕ описується
 
-> 🏠 **One-Home.** Тракт біомас-паспорта не робить ЖОДНОГО виклику SCC/SFC — він іде `MaintenanceRecord` → `PuroEarthPassportWorker` → `PuroEarth::PassportService` → окремий D-MRV Registry контракт, тобто поза периметром цієї сторінки («стандарти токенів, ієрархія ролей, ключові функції, Dynamic Tax, звʼязок з бекендом»). Картки сервісів і воркерів — [`04_02`](04_02_Business_Logic_and_Services); колонки й деривації (`biomass_passport_*`, `biomass_yield_kg`, `puro_earth_corc_ref`) — [`04_01`](04_01_Data_Models_and_Entities); юридична подія «смерть дерева» — [`00_04 §2`](00_04_Nature_as_a_Service_Contracts).
+> ⚫ **Тракт біомас-паспорта Puro знято зрізом W5** ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131, `632515b24`): заявку CORC звужено до маркера «чекає підпису» (E.20), воркера паспорта й реєстру більше немає; нижче — запис того, як він стояв.
+>
+> 🏠 **One-Home.** Тракт біомас-паспорта не робив ЖОДНОГО виклику SCC/SFC — він іде `MaintenanceRecord` → `PuroEarthPassportWorker` → `PuroEarth::PassportService` → окремий D-MRV Registry контракт, тобто поза периметром цієї сторінки («стандарти токенів, ієрархія ролей, ключові функції, Dynamic Tax, звʼязок з бекендом»). Картки сервісів і воркерів — [`04_02`](04_02_Business_Logic_and_Services); колонки й деривації (`biomass_passport_*`, `biomass_yield_kg`, `puro_earth_corc_ref`) — [`04_01`](04_01_Data_Models_and_Entities); юридична подія «смерть дерева» — [`00_04 §2`](00_04_Nature_as_a_Service_Contracts).
 >
 > ⛔ **Не відтворювати тут ланцюг — виміряно й відкинуто 2026-09-04 (DOC-T.98).** Копія мала нуль вхідних рефів і несла **скасовану стрілку**: вона казала «`EcosystemHealingWorker` → статус `:deceased` → `PuroEarthPassportWorker`», тоді як присуд [E.20] (⚖️ founder 2026-08-24) переніс тригер на **`MaintenanceRecord#attest!`** — заявку подає незалежний ПІДПИС, не зцілення. Читач, що діяв би з копії, ставив би в чергу воркер, який тепер кидає `MissingEvidence` (без фото) або `MissingAttestation` (без другої пари очей) ще ДО Phase 1 — і про ці ворота копія мовчала взагалі.

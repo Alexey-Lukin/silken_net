@@ -533,7 +533,7 @@ Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 ```
 L8  Ethereum L1    ← ТИЖНЕВА ФІНАЛІЗАЦІЯ (цей модуль)
 L7  Polygon + DeFi ← SCC/SFC minting (05_03)
-L6  Verification   ← peaq, IoTeX, Filecoin (05_02)
+L6  Verification   ← (peaq, IoTeX, Filecoin — знято зрізом W5; 05_02)
 L5  Rails Backend  ← Telemetry, Services, Workers (04_xx)
 ```
 
@@ -597,7 +597,7 @@ bin/rspec spec/services/ethereum/ spec/workers/ethereum_anchor_worker_spec.rb sp
 - **Admin = Timelock [SEC.1]:** Для production `DEFAULT_ADMIN_ROLE` призначається `SilkenTimelock` (48h), а не Gnosis Safe / EOA — `StateRootAnchor` не має `pause()`, тож видача `ANCHOR_ROLE` (oracle-rotation) = management-влада → governance-gated (правило «admin=Timelock, окрім pause»; деталі — [`05_03`](05_03_Tokenomics_SCC_and_SFC)). Recovery: Safe = PROPOSER Timelock'а (планова rotation за 48h); 6-денний `MIN_ANCHOR_INTERVAL` + off-chain root-верифікація роблять повільніше відкликання некритичним
 - **Admin Protection:** Контракт блокує видалення останнього `DEFAULT_ADMIN_ROLE` через `_adminCount` лічильник — `renounceRole()` та `revokeRole()` ревертять якщо залишився один адмін
 - **Anti-Spam:** `MIN_ANCHOR_INTERVAL = 6 days` запобігає спаму фейковими state roots компрометованим oracle
-- **Roles & Events:** запис авторизується роллю `ANCHOR_ROLE` (oracle-гаманець); кожен запис емітує `StateRootStored(bytes32 indexed root, uint256 timestamp, uint256 anchorIndex)` — джерело для subgraph-індексації
+- **Roles & Events:** запис авторизується роллю `ANCHOR_ROLE` (oracle-гаманець); кожен запис емітує `StateRootStored(bytes32 indexed root, uint256 timestamp, uint256 anchorIndex)` — джерело для індексації подій (субграф знято зрізом W5 — читати через `eth_getLogs`)
 - **Timestamp:** `block.timestamp` може відрізнятись від реального часу до ~12 секунд (Ethereum PoS). Для compliance-звітності крос-референс з `EthereumAnchor.anchored_at` в PostgreSQL
 
 ---
