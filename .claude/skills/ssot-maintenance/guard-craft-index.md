@@ -264,6 +264,7 @@ Mutation-verify proves it catches the INTENDED — nothing about what it cannot 
 184. A new guard must prove it is ALIVE before it is allowed to silence anything — a first resident, two reviewers with different lenses, two read-only checks before a false-positive class is muted, and a state machine that resets at the section boundary
 185. A restructure's cut SURFACES stale claims about gates, and they are INVERTED — the canon describes a gate as WEAKER than it is, so a registry read before a restructure overstates the debt
 186. ГЕЙТ, ЩО ЗАШИВ ЗНАК АБО НАПРЯМОК ВИМІРЯНОЇ ВЕЛИЧИНИ У ВЛАСНИЙ ШАБЛОН, читає переворот знака як «речення зникло», а не як «вимір змінився» — і шле автора лагодити ФОРМУ там, де рушив СВІТ
+187. A pair of examples that differs on TWO axes attests the key on NEITHER — a mutant keyed on either axis alone passes it green
 
 <!-- /GUARD-CRAFT-INDEX -->
 
