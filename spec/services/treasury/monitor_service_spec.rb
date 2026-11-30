@@ -8,8 +8,6 @@ RSpec.describe Treasury::MonitorService do
     ENV["ALCHEMY_POLYGON_RPC_URL"] ||= "https://polygon-rpc.example.com"
     ENV["ORACLE_MINTER_PRIVATE_KEY"] ||= "0x" + "a" * 64
     ENV["ORACLE_SLASHER_PRIVATE_KEY"] ||= "0x" + "e" * 64
-    ENV["SOLANA_RPC_URL"] ||= "https://api.devnet.solana.com"
-    ENV["SOLANA_FEE_PAYER_PUBKEY"] = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"
     # aux activation-gated (etherisc) СВІДОМО не сетиться — дормантний default
 
     # Стаб Eth::Key для EVM мереж
@@ -17,9 +15,6 @@ RSpec.describe Treasury::MonitorService do
 
     # Стаб RpcConnectionPool для EVM
     allow(Web3::RpcConnectionPool).to receive(:client_for).and_return(mock_evm_client)
-
-    # Стаб Solana HTTP RPC
-    allow(Web3::HttpClient).to receive(:post).and_return(mock_solana_response)
 
     # Не створювати реальні EWS алерти з побічними ефектами
     silence_broadcasts!(:alert_notify)
@@ -35,9 +30,16 @@ RSpec.describe Treasury::MonitorService do
   let(:healthy_balance) { (1.0 * 10**18).to_i } # 1.0 нативної валюти
   let(:critical_balance) { (0.01 * 10**18).to_i } # 0.01 нативної валюти
 
-  # Solana RPC response: healthy balance (1 SOL = 1_000_000_000 lamports)
-  let(:mock_solana_response) do
-    instance_double(Web3::HttpClient::Response, parsed_body: { "result" => { "value" => 1_000_000_000 } })
+  # Дві пари на ОДНОМУ клієнті (Polygon) різняться лише адресою — нею й розводимо їх у
+  # прикладах, де одна пара мусить поводитись інакше за сусідню (до зрізу W5 цю роль
+  # грала Solana, бо мала власний тракт).
+  let(:minter_address) { "0x" + "1" * 40 }
+  let(:slasher_address) { "0x" + "2" * 40 }
+
+  def stub_signer_addresses!
+    allow(Web3::OracleSigner).to receive(:address_for).and_call_original
+    allow(Web3::OracleSigner).to receive(:address_for).with(:minter).and_return(minter_address)
+    allow(Web3::OracleSigner).to receive(:address_for).with(:slasher).and_return(slasher_address)
   end
 
   describe ".call" do
@@ -47,12 +49,11 @@ RSpec.describe Treasury::MonitorService do
       end
 
       # Гаманця тижневого якоря серед них немає: його газ знімає `EthereumAnchorSamplerWorker`.
-      it "returns results for all 3 required wallets (per-signer, INF.22)" do
+      it "returns results for both required wallets (per-signer, INF.22)" do
         results = described_class.call
-        expect(results.size).to eq(3)
+        expect(results.size).to eq(2)
         expect(results.map { |r| [ r[:network], r[:signer] ] }).to contain_exactly(
-          [ "polygon", "minter" ], [ "polygon", "slasher" ],
-          [ "solana", "fee_payer" ]
+          [ "polygon", "minter" ], [ "polygon", "slasher" ]
         )
       end
 
@@ -80,7 +81,7 @@ RSpec.describe Treasury::MonitorService do
       it "updates Prometheus ORACLE_BALANCE gauges per network+signer" do
         described_class.call
 
-        [ %w[polygon minter], %w[polygon slasher], %w[solana fee_payer] ].each do |network, signer|
+        [ %w[polygon minter], %w[polygon slasher] ].each do |network, signer|
           expect(
             SilkenNet::Metrics::ORACLE_BALANCE.get(labels: { network: network, signer: signer })
           ).to be_positive
@@ -276,24 +277,18 @@ RSpec.describe Treasury::MonitorService do
 
       context "when one pair is still critical" do
         before do
-          allow(mock_evm_client).to receive(:get_balance).and_return(healthy_balance)
-          polygon_client = instance_double(Eth::Client)
-          allow(polygon_client).to receive(:get_balance).and_return(critical_balance)
-          allow(Web3::RpcConnectionPool).to receive(:client_for).and_call_original
-          allow(Web3::RpcConnectionPool).to receive(:client_for)
-            .with("ALCHEMY_POLYGON_RPC_URL").and_return(polygon_client)
-          # Одужала сусідня пара — Solana fee-payer (1 SOL понад поріг 0.05).
-          allow(Web3::HttpClient).to receive(:post).and_return(
-            instance_double(Web3::HttpClient::Response,
-                            parsed_body: { "result" => { "value" => 1_000_000_000 } })
-          )
+          stub_signer_addresses!
+          allow(mock_evm_client).to receive(:get_balance).with(minter_address).and_return(critical_balance)
+          # Одужала сусідня пара — slasher на тому самому клієнті (1.0 понад поріг 0.05).
+          allow(mock_evm_client).to receive(:get_balance).with(slasher_address).and_return(healthy_balance)
         end
 
         # 🔴 Найважливіший напрямок: резолвер, що закриває ВСЕ, гірший за його відсутність —
         # він гасить живу тривогу. Ключ одужання = ПАРА (мережа, підписник), як і ключ дедупу.
-        it "лишає її алерт активним, закриваючи лише одужалу сусідню мережу" do
+        # Сусід тут ділить із критичною парою МЕРЕЖУ, тож ключ «лише мережа» червонить цей приклад.
+        it "лишає її алерт активним, закриваючи лише одужалу сусідню пару" do
           still_critical = hanging_oracle_alert(network: "polygon", signer: "minter")
-          recovered = hanging_oracle_alert(network: "solana", signer: "fee_payer")
+          recovered = hanging_oracle_alert(network: "polygon", signer: "slasher")
 
           described_class.call
 
@@ -305,12 +300,6 @@ RSpec.describe Treasury::MonitorService do
       context "when NOTHING recovered — усі пари лишились критичними" do
         before do
           allow(mock_evm_client).to receive(:get_balance).and_return(critical_balance)
-          # Solana має власний тракт (HTTP RPC, не Eth::Client) — без нього прохід
-          # мав би одну НЕкритичну пару, і резолвер увійшов би в тіло циклу.
-          allow(Web3::HttpClient).to receive(:post).and_return(
-            instance_double(Web3::HttpClient::Response,
-                            parsed_body: { "result" => { "value" => 1_000_000 } })
-          )
         end
 
         # 🔦 Дзеркало ліхтаря «не ширший за ключ дедупу», але з іншого боку: там
@@ -319,12 +308,12 @@ RSpec.describe Treasury::MonitorService do
         # найгірший стан (усі оракули порожні) виглядав би як загальне одужання.
         it "не закриває жодного висячого алерта — резолверу нічого закривати" do
           minter = hanging_oracle_alert(network: "polygon", signer: "minter")
-          fee_payer = hanging_oracle_alert(network: "solana", signer: "fee_payer")
+          slasher = hanging_oracle_alert(network: "polygon", signer: "slasher")
 
           described_class.call
 
           expect(minter.reload.status).to eq("active")
-          expect(fee_payer.reload.status).to eq("active")
+          expect(slasher.reload.status).to eq("active")
         end
       end
 
@@ -369,51 +358,35 @@ RSpec.describe Treasury::MonitorService do
       end
     end
 
-    context "when Solana RPC fails" do
+    # Збій ОДНОГО підписанта не валить прохід: його рядок `:error`, сусід лишається здоровим.
+    context "when one signer's balance read fails" do
       before do
-        allow(mock_evm_client).to receive(:get_balance).and_return(healthy_balance)
-        allow(Web3::HttpClient).to receive(:post).and_raise(Timeout::Error, "Solana RPC timeout")
+        stub_signer_addresses!
+        allow(mock_evm_client).to receive(:get_balance).with(minter_address).and_return(healthy_balance)
+        allow(mock_evm_client).to receive(:get_balance).with(slasher_address).and_raise(Timeout::Error, "RPC timeout")
       end
 
-      it "marks Solana as error" do
+      it "marks that signer as error" do
         results = described_class.call
-        solana_result = results.find { |r| r[:network] == "solana" }
-        expect(solana_result[:status]).to eq(:error)
-        expect(solana_result[:error]).to include("timeout")
+        slasher_result = results.find { |r| r[:signer] == "slasher" }
+        expect(slasher_result[:status]).to eq(:error)
+        expect(slasher_result[:error]).to include("timeout")
       end
 
       it "increments TREASURY_CHECK_ERRORS_TOTAL metric" do
         described_class.call
         expect(
           SilkenNet::Metrics::TREASURY_CHECK_ERRORS_TOTAL.get(
-            labels: { network: "solana", signer: "fee_payer", error_type: "Timeout::Error" }
+            labels: { network: "polygon", signer: "slasher", error_type: "Timeout::Error" }
           )
         ).to be_positive
       end
 
       it "does not fail the entire service" do
         results = described_class.call
-        expect(results.size).to eq(3)
+        expect(results.size).to eq(2)
         healthy_results = results.select { |r| r[:status] == :healthy }
-        expect(healthy_results.size).to eq(2)
-      end
-    end
-
-    context "when credentials are missing" do
-      before do
-        allow(mock_evm_client).to receive(:get_balance).and_return(healthy_balance)
-        ENV.delete("SOLANA_FEE_PAYER_PUBKEY")
-      end
-
-      after do
-        ENV["SOLANA_FEE_PAYER_PUBKEY"] = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"
-      end
-
-      it "returns zero balance when pubkey is missing" do
-        results = described_class.call
-        solana_result = results.find { |r| r[:network] == "solana" }
-        expect(solana_result[:balance_raw]).to eq(0)
-        expect(solana_result[:status]).to eq(:critical)
+        expect(healthy_results.size).to eq(1)
       end
     end
   end
@@ -550,12 +523,6 @@ end
       expect(result).to eq("0.050000")
     end
 
-    it "converts lamports to SOL correctly" do
-      service = described_class.new
-      result = service.send(:humanize_balance, 50_000_000, 9)
-      expect(result).to eq("0.050000")
-    end
-
     it "handles zero balance" do
       service = described_class.new
       result = service.send(:humanize_balance, 0, 18)
@@ -628,74 +595,12 @@ end
     end
   end
 
-  describe "fetch_solana_balance" do
-    let(:solana_config) { described_class::WALLETS[:solana_fee_payer].merge(min_balance_wei: 50_000_000) }
-
-    it "returns 0 when fee_payer pubkey is blank" do
-      stub_const("ENV", ENV.to_h.except("SOLANA_FEE_PAYER_PUBKEY"))
-
-      result = described_class.new.send(:fetch_solana_balance, solana_config)
-      expect(result).to eq(0)
-    end
-
-    it "handles nil parsed_body gracefully" do
-      allow(Web3::HttpClient).to receive(:post).and_return(
-        instance_double(Web3::HttpClient::Response, parsed_body: nil)
-      )
-
-      result = described_class.new.send(:fetch_solana_balance, solana_config)
-      expect(result).to eq(0)
-    end
-
-    it "returns 0 and logs a warning on a mainnet slot when RPC URL ENV is not set [E.47]" do
-      stub_const("ENV", ENV.to_h.except(solana_config[:env_rpc_key].to_s))
-      allow(Rails).to receive(:env).and_return(ActiveSupport::StringInquirer.new("production"))
-
-      allow(Rails.logger).to receive(:warn).with(/not set on a mainnet slot/)
-
-      result = described_class.new.send(:fetch_solana_balance, solana_config)
-
-      expect(Rails.logger).to have_received(:warn).with(/not set on a mainnet slot/)
-      expect(result).to eq(0)
-    end
-
-    # [OPS.37] Discriminator for the split: RAILS_ENV stays production, only the chain
-    # declaration changes — the skip must NOT fire, because Devnet is the correct landing
-    # for a testnet slot. Without this the example above is green against either axis.
-    it "does NOT skip on a slot declared testnet, even under RAILS_ENV=production" do
-      stub_const("ENV", ENV.to_h.except(solana_config[:env_rpc_key].to_s)
-                           .merge("WEB3_CHAIN_ENV" => "testnet"))
-      allow(Rails).to receive(:env).and_return(ActiveSupport::StringInquirer.new("production"))
-      allow(Web3::HttpClient).to receive(:post).and_return(
-        instance_double(Web3::HttpClient::Response, parsed_body: { "result" => { "value" => 2_000_000_000 } })
-      )
-
-      # Non-zero is the whole point: the skip branch returns 0, so a raw lamport balance
-      # proves the RPC call actually happened against the Devnet fallback.
-      expect(described_class.new.send(:fetch_solana_balance, solana_config)).to eq(2_000_000_000)
-    end
-
-    it "handles malformed response (missing result key)" do
-      allow(Web3::HttpClient).to receive(:post).and_return(
-        instance_double(Web3::HttpClient::Response, parsed_body: { "error" => { "message" => "bad request" } })
-      )
-
-      result = described_class.new.send(:fetch_solana_balance, solana_config)
-      expect(result).to eq(0)
-    end
-  end
-
   describe "generate_alerts" do
     before do
       allow(mock_evm_client).to receive(:get_balance).and_return(critical_balance)
     end
 
-    it "creates EwsAlerts for multiple critical networks" do
-      # Make Solana critical too
-      allow(Web3::HttpClient).to receive(:post).and_return(
-        instance_double(Web3::HttpClient::Response, parsed_body: { "result" => { "value" => 100 } })
-      )
-
+    it "creates EwsAlerts for multiple critical signers" do
       expect { described_class.call }.to change(EwsAlert, :count).by_at_least(2)
     end
 
@@ -762,101 +667,6 @@ end
     end
   end
 
-  # 🔴 [SEC.22] Прилад на ФЛОАТ виплат — те, що справді обмежує вибух payout-ключа.
-  # Присуд прийняв резидентний Solana-ключ як bounded-blast на підставі «вибух =
-  # флоат гаманця», а монітор міряв лише SOL на ГАЗ — тобто підстава не мала
-  # вимірювача. Піни нижче тримають ТРИ окремі властивості, і третя найважливіша.
-  describe "payout float gauge (SEC.22)" do
-    let(:gauge) { SilkenNet::Metrics::PAYOUT_FLOAT_BALANCE }
-    let(:ata_labels) { { network: "solana", token: "USDC" } }
-
-    before do
-      allow(mock_evm_client).to receive(:get_balance).and_return(healthy_balance)
-      ENV["SOLANA_FEE_PAYER_TOKEN_ACCOUNT"] = "AtaAddress1111111111111111111111111111111"
-    end
-
-    after { ENV.delete("SOLANA_FEE_PAYER_TOKEN_ACCOUNT") }
-
-    it "records the ATA float in TOKEN units, not base units" do
-      allow(Web3::HttpClient).to receive(:post).and_return(
-        instance_double(Web3::HttpClient::Response,
-                        parsed_body: { "result" => { "value" => { "amount" => "1250000",
-                                                                  "decimals" => 6,
-                                                                  "uiAmountString" => "1.25" } } })
-      )
-
-      described_class.call
-
-      expect(gauge.get(labels: ata_labels)).to eq(1.25)
-    end
-
-    # ⛔ Найдорожчий пін із трьох: нуль флоату означає «гаманець порожній», і плутати
-    # його з «не змогли прочитати» — рівно той дефект, який ORACLE_BALANCE_RATIO уже
-    # купив (INF.26: `rescue` писав 0.0, і один RPC-таймаут пейджив на повному гаманці).
-    #
-    # 🔴 **Перша редакція цього піна була ВАКУУМНА, і мутація це показала** (2026-08-29):
-    # вона брала `before_value` на НЕВСТАНОВЛЕНОМУ гейджі, а той віддає `0.0` — тобто
-    # «лишили невстановленим» і «записали нуль» були для неї тотожні, і підсаджений
-    # `set(0)` у `rescue` проходив зеленим. Пін мусить стартувати з НЕПОРОЖНЬОГО стану:
-    # спершу здоровий прохід кладе реальне число, і лише тоді збій має його НЕ стерти.
-    it "keeps the last known float on a read failure instead of overwriting it with zero" do
-      allow(Web3::HttpClient).to receive(:post).and_return(
-        instance_double(Web3::HttpClient::Response,
-                        parsed_body: { "result" => { "value" => { "amount" => "4200000",
-                                                                  "decimals" => 6,
-                                                                  "uiAmountString" => "4.2" } } })
-      )
-      described_class.call
-      expect(gauge.get(labels: ata_labels)).to eq(4.2), "фікстура не наповнила гейдж — пін був би вакуумним"
-
-      allow(Web3::HttpClient).to receive(:post).and_raise(StandardError, "rpc down")
-
-      expect { described_class.call }.not_to raise_error
-      expect(gauge.get(labels: ata_labels)).to eq(4.2)
-    end
-
-    it "skips silently when the ATA is not provisioned" do
-      ENV.delete("SOLANA_FEE_PAYER_TOKEN_ACCOUNT")
-
-      expect { described_class.call }.not_to raise_error
-    end
-
-    # ⊕ Гілки «не змогли прочитати» — кожна веде в ТОЙ САМИЙ інваріант (гейдж не
-    # чіпаємо), але шляхи до нього різні, і без пінів вони лишились би непокритими,
-    # тобто інваріант тримався б на одному з трьох входів.
-    it "does not set the gauge when SOLANA_RPC_URL is absent" do
-      original = ENV.delete("SOLANA_RPC_URL")
-      before_value = gauge.get(labels: ata_labels)
-
-      expect { described_class.call }.not_to raise_error
-      expect(gauge.get(labels: ata_labels)).to eq(before_value)
-    ensure
-      ENV["SOLANA_RPC_URL"] = original
-    end
-
-    it "does not set the gauge when the RPC returns an empty result" do
-      allow(Web3::HttpClient).to receive(:post).and_return(
-        instance_double(Web3::HttpClient::Response, parsed_body: { "result" => { "value" => nil } })
-      )
-      before_value = gauge.get(labels: ata_labels)
-
-      expect { described_class.call }.not_to raise_error
-      expect(gauge.get(labels: ata_labels)).to eq(before_value)
-    end
-
-    it "does not set the gauge when uiAmountString is blank" do
-      allow(Web3::HttpClient).to receive(:post).and_return(
-        instance_double(Web3::HttpClient::Response,
-                        parsed_body: { "result" => { "value" => { "amount" => "0", "decimals" => 6,
-                                                                  "uiAmountString" => "" } } })
-      )
-      before_value = gauge.get(labels: ata_labels)
-
-      expect { described_class.call }.not_to raise_error
-      expect(gauge.get(labels: ata_labels)).to eq(before_value)
-    end
-  end
-
   # 🔴 [S2.4, 2026-09-06] ШТАМП СВІЖОСТІ — і піни тут стережуть не наявність запису, а
   # його ПРАВДИВІСТЬ. Prometheus-ґейдж замерзає, а не зникає, тож алертовані
   # money-path ґейджі, які пише цей прохід, після смерті писача читаються своїми
@@ -912,30 +722,25 @@ end
     end
 
     # 🔴 ЛІХТАР ПРОТИ ХИБНОЇ ЗАСТОЙНОСТІ — і він стереже МЕЖУ гарду, а не його наявність.
-    # `update_payout_float_metrics` пише рівно `PAYOUT_FLOAT_BALANCE`, у якого алерт-правила
-    # НЕМА (діагностичний ярус). Втягни цю ногу в кон'юнкцію «щоб було повніше» — і збій
-    # читання ґейджа, на який ніхто не дивиться, заморозить свідка ґейджів, на які
-    # дивляться, тобто вироблятиме рівно те подвійне свідчення, яке оголошена стеля
-    # обіцяє не робити. ⛔ Решта пінів цього блоку негативні — цю регресію бачить лише цей.
-    it "штампує попри збій читання payout-флоату — у того каналу власний голос" do
-      ENV["SOLANA_FEE_PAYER_TOKEN_ACCOUNT"] = "AtaAddress1111111111111111111111111111111"
-      allow(Web3::HttpClient).to receive(:post) do |_url, **kwargs|
-        raise StandardError, "ATA read failed" if kwargs[:body].to_s.include?("getTokenAccountBalance")
-
-        mock_solana_response
-      end
+    # `update_metrics` пише `oracle_balance_ratio`, чию тишу вже озвучує
+    # `TREASURY_CHECK_ERRORS_TOTAL` (INF.26). Втягни цю ногу в кон'юнкцію «щоб було повніше» —
+    # і аутедж провайдера заморозить свідка money-path ґейджів, тобто вироблятиме рівно те
+    # подвійне свідчення, яке оголошена стеля обіцяє не робити. ⛔ Решта пінів цього блоку
+    # негативні — цю регресію бачить лише цей. (Перша редакція стерегла ногу флоату виплат —
+    # SEC.22, Solana; вона пішла зрізом W5, межа лишилась на цій нозі.)
+    it "штампує попри збій читання балансу оракула — у того каналу власний голос" do
+      allow(mock_evm_client).to receive(:get_balance).and_raise(IOError, "rpc down")
+      errors = SilkenNet::Metrics::TREASURY_CHECK_ERRORS_TOTAL
+      labels = { network: "polygon", signer: "minter", error_type: "IOError" }
+      # Лічильник процес-глобальний, і цю серію інкрементує й сусідній приклад — тож лише
+      # ДЕЛЬТА доводить, що чутним став саме ЦЕЙ прохід (абсолютне `be_positive` було вакуумним).
+      before_errors = errors.get(labels: labels)
 
       described_class.call
 
       expect(stamp.get).to be_within(60).of(Time.current.to_i)
       # ⊥ І та сама подія мусить бути ЧУТНОЮ — інакше ми просто оглухли на неї.
-      expect(
-        SilkenNet::Metrics::TREASURY_CHECK_ERRORS_TOTAL.get(
-          labels: { network: "solana", signer: "fee_payer_ata", error_type: "StandardError" }
-        )
-      ).to be_positive
-    ensure
-      ENV.delete("SOLANA_FEE_PAYER_TOKEN_ACCOUNT")
+      expect(errors.get(labels: labels)).to be > before_errors
     end
   end
 end

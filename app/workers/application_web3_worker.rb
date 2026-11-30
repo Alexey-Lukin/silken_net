@@ -67,7 +67,7 @@ module ApplicationWeb3Worker
   # [RATE LIMITED]: Автоматично обмежує частоту RPC-запитів через Enterprise Limiter.
   # Забезпечує уніфіковане логування та гарантує re-raise для Sidekiq retry.
   #
-  # @param chain_name [String] назва мережі для логування (e.g., "Polygon", "Celo", "Solana")
+  # @param chain_name [String] назва мережі для логування (e.g., "Polygon", "Ethereum")
   # @param resource_info [String, nil] опціональний контекст ресурсу (e.g., "TX #123", "Wallet #456")
   # @yield блок з RPC-операціями
   def with_web3_error_handling(chain_name, resource_info = nil)
@@ -112,11 +112,11 @@ module ApplicationWeb3Worker
   end
 
   # [COMPOSITE PK]: Уніфікований пошук TelemetryLog з partition pruning.
-  # Використовується воркерами, що обробляють телеметрію (Solana, Mint).
+  # Використовується воркерами, що обробляють телеметрію (Mint).
   #
   # @param telemetry_log_id [Integer] ID запису телеметрії
   # @param created_at_iso [String, nil] ISO 8601 timestamp для partition pruning
-  # @param log_prefix [String] префікс для логування (e.g., "[Solana]", "[Mint]")
+  # @param log_prefix [String] префікс для логування (e.g., "[Mint]")
   # @return [TelemetryLog, nil]
   def find_telemetry_log_with_pruning(telemetry_log_id, created_at_iso, log_prefix: "[Web3]")
     # [S6.16] pruning-логіка (1с-вікно + degraded-облік) — One-Home

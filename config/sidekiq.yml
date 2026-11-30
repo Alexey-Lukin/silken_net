@@ -42,7 +42,7 @@
   # [WEB3 КРИТИЧНИЙ]: Час-чутливі blockchain операції — підтвердження TX, мінтинг,
   # Oracle dispatch, ZK верифікація. Обробляється перед стандартними Web3 задачами.
   - web3_critical
-  # [WEB3 СТАНДАРТ]: Стандартні Web3 операції — Solana.
+  # [WEB3 СТАНДАРТ]: Стандартні Web3 операції — збір мінт-батчів, свіп завислих TX, базовий web3-воркер.
   - web3      
   # [WEB3 НИЗЬКИЙ]: Некритичні Web3 задачі — L1 anchoring (раз/тиждень).
   - web3_low
@@ -130,14 +130,6 @@
     mint_batch_collector:
       cron: '*/5 * * * *' # Кожні 5 хвилин
       class: MintBatchCollectorWorker
-
-    # --- ЦИКЛ SOLANA BATCH (The Micro-Reward Aggregator) [E.61] ---
-    # Виплачує акумульовані Solana мікро-винагороди одним TransferChecked на
-    # гаманець (коли поріг > 0; інакше воркер — no-op). Зміщено від :00-піку
-    # (tokenomics + mint_batch). Обґрунтування + поріг — канон 05_01 §1, врізка «Scale (нот.4)».
-    solana_batch_payout:
-      cron: '20 * * * *' # Щогодини о :20
-      class: SolanaBatchPayoutWorker
 
     # --- ЦИКЛ GOVERNANCE (The DAO Sync) ---
     # Синхронізує on-chain параметри протоколу (ProtocolParameters.sol)

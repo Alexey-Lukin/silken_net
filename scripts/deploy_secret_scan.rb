@@ -26,7 +26,7 @@
 #      role): until then the rule banned the HASH FORM outright, and declared that ceiling
 #      itself. Two shapes are legal now — the ARRAY form (web-only canopy), or a HASH whose
 #      `servers.job.env.secret` is an OWN array EXACTLY equal to the quintet (an own array
-#      replaces the inherited one, and those five names are what B4 remaps from the CANOPY_*
+#      replaces the inherited one, and those names — three since the W5 cut — are what B4 remaps from the CANOPY_*
 #      twins) with the inherited `coap` role neutralised (`hosts: []`, never a second 5683/udp
 #      publisher on the shared host).
 #   B4. .kamal/secrets.canopy must remap EVERY shared external resource from its CANOPY_* twin
@@ -38,7 +38,8 @@
 #   B5. No bare `${VAR:-…}` / `${VAR:=…}` in either shell-form secrets file (the anchor heredoc is
 #      terraform-interpolated and exempt). The same defect delivered RAILS_MASTER_KEY as `<key>:-}`.
 #      REDIS_URL first (2026-08-31: canopy talking to PRODUCTION Redis); the RPC quartet
-#      ALCHEMY_POLYGON / ALCHEMY_ETHEREUM / SOLANA / CELO joined 2026-09-02 [INF.27 move (2)]:
+#      ALCHEMY_POLYGON / ALCHEMY_ETHEREUM / SOLANA / CELO joined 2026-09-02 [INF.27 move (2)]
+#      (Solana and Celo left with their rails — DOC-T.131 · W5; two RPC names remain):
 #      a testnet slot handed a mainnet endpoint is what the chain axis REFUSES, and a refusal
 #      is a detector, not an isolation — this overlay is the isolation. Structural, not
 #      CI-only: a local `kamal deploy -d canopy` resolves secrets from the operator's own
@@ -121,7 +122,7 @@
 #   B3/no-own-array canopy job `env.secret` key renamed (inherits the base)   → RED naming "without an OWN"
 #   B4/signer       the ORACLE_MINTER_PRIVATE_KEY remap deleted from overlay  → RED naming the inheritance
 #   B4/rpc-fallback CELO_RPC_URL rewritten to ${CELO_RPC_URL}       → RED naming file + value
-#     (⊕ CELO_RPC_URL left with the W5 cut — reproduce this mutation on SOLANA_RPC_URL)
+#     (⊕ CELO_RPC_URL and SOLANA_RPC_URL left with the W5 cut — reproduce on ALCHEMY_POLYGON_RPC_URL)
 # Both restored byte-identically (`cmp`); GREEN before and after.
 # ⊕ 2026-09-02 (second pass, after the first canopy boot): B4's accepted FORM changed and B5 was
 # born, both mutated on the live files:
@@ -129,6 +130,11 @@
 #   A/literal-printf RAILS_MASTER_KEY → $(printf '%s' "deadbeef")           → RED naming A (LOUD_REF admits markers and master.key only)
 #   B4/rpc-absent    SOLANA_RPC_URL remap deleted (re-run on the new form) → RED naming the inheritance
 # All restored byte-identically (`cmp`); GREEN before and after.
+# ⊕ [DOC-T.131 · W5] 2026-11-30, after the Solana cut took the member both B4/rpc-absent rows
+# proved on: the same loop re-proved on a LIVE member, plus the floor on the new population —
+#   B4/rpc-absent    ALCHEMY_POLYGON_RPC_URL remap deleted from the overlay  → RED naming the inheritance
+#   floor/one-file   every assignment in secrets.canopy dropped (26 < 31)    → RED naming the collapse
+# Both restored byte-identically (`cmp`); GREEN before and after.
 # ⊕ F and F2 got their FIRST mutation rows on 2026-09-06 [DEPLOY-1] — F had shipped 09-02 and
 # F2 earlier the same day, so the two invariants standing between a provider key and a PUBLIC repo
 # had never been shown to discriminate on ANY branch. Same shape as the C row above, and found
@@ -213,18 +219,23 @@ INTERP      = /\A\$\{[^}]+\}\z/         # ${terraform.interpolation} / "${RELEAS
 # narrower ones and caught TURBO_SIGNED_STREAM_KEY, which none of them matched. Zero false
 # positives on the live tree — a var named `*_KEY` on an env surface is a secret by name.
 # A parse that breaks returns [] and the gate prints ✓ — so assert the set is still there.
-SUBJECT_FLOOR = 35
+# ⊕ [DOC-T.131 · W5] Re-measured 2026-11-30 after the Solana cut: 19 (secrets-common) + 6
+# (secrets.canopy) + 7 (COAP_ENV heredoc) = 32 — the Solana RPC and keypair left both shell files.
+# The largest one-file residue is 26 (secrets.canopy lost), so 31 still reddens the loss of ANY
+# one file, with the same one-name slack the old 35-at-36 carried. A deliberate population change.
+SUBJECT_FLOOR = 31
 # F's own lantern: 5 fallback slots in the base manifest + 5 canopy overrides on 2026-09-02 = 10,
 # and the floor IS that count — losing one override reddens it (it sat at 8 until review).
 # ⊕ [DOC-T.131 · W5] Re-measured 2026-11-30: the Celo pair left both manifests with the Celo rail,
 # so 3 base slots + 3 canopy overrides = 6 — a deliberate population change, not a collapse.
-FALLBACK_FLOOR = 6
+# ⊕ Same day, Solana cut: SOLANA_RPC_URL_FALLBACK_1 left both manifests → 2 + 2 = 4.
+FALLBACK_FLOOR = 4
 
-# [DOC-T.131 · W5] ORACLE_CELO_PRIVATE_KEY знято зрізом W5 (Celo), SOLANA_WALLET_KEYPAIR піде
-# наступним зрізом — імʼя «quintet» (тут, у гейтах і каноні) перегляне фінальний свіп W5.
+# [DOC-T.131 · W5] ORACLE_CELO_PRIVATE_KEY (Celo) і SOLANA_WALLET_KEYPAIR (Solana) знято зрізом W5 —
+# набір тепер трійка; імʼя «quintet» (тут, у гейтах і каноні) перегляне фінальний свіп W5.
 SIGNING_QUINTET = %w[
   ORACLE_MINTER_PRIVATE_KEY
-  ORACLE_SLASHER_PRIVATE_KEY ETHEREUM_ANCHOR_PRIVATE_KEY SOLANA_WALLET_KEYPAIR
+  ORACLE_SLASHER_PRIVATE_KEY ETHEREUM_ANCHOR_PRIVATE_KEY
 ].freeze
 
 RETIRED_NAME = "ORACLE_PRIVATE_KEY"
@@ -321,7 +332,7 @@ failures << "#{KAMAL_BASE}: signing quintet missing from servers.job env.secret:
 #   · the ARRAY form (web-only canopy): replaces the base hash wholesale;
 #   · the HASH form (canopy with its OWN job role — ⚖️ founder 2026-09-02, 00_07 OPS.37): legal
 #     ONLY when `servers.job.env.secret` is declared THERE as an array EQUAL to the quintet (an
-#     own array REPLACES the inherited one, and those five names are exactly what
+#     own array REPLACES the inherited one, and those names (three since the W5 cut) are exactly what
 #     `.kamal/secrets.canopy` remaps from the CANOPY_* twins — B4), AND a declared `coap` role
 #     carries NO hosts (deep_merge cannot delete the base coap role, and a second `5683/udp`
 #     publisher on the shared host would collide with production's dormant fallback the day
@@ -386,15 +397,14 @@ failures << "subject set collapsed: #{secret_subjects} secret-named vars scanned
 # `kamal deploy -d canopy` path DEPLOY-DAY Phase 3 names. The RPC names are the guard's
 # `RPC_URL_ENVS` [INF.27 move (2)]; the list is spelled out rather than read from the guard so
 # this stdlib script stays Rails-free — a divergence reds `web3_env_loudness_spec`, not here.
-# [OPS.37 ⚖️ 2026-09-02] + the testnet signer set behind canopy's own job role and the Devnet
-# fee-payer's public trio: the base names resolve to the PRODUCTION quintet (Environment-scoped,
+# [OPS.37 ⚖️ 2026-09-02] + the testnet signer set behind canopy's own job role (the Devnet
+# fee-payer's public trio left with the Solana rail — W5): the base names resolve to the PRODUCTION quintet (Environment-scoped,
 # "" on this slot) — a missing remap here is either a refused boot or, on a local run with
 # production keys in the shell, staging signing real value.
 CANOPY_REMAPS = %w[
-  REDIS_URL ALCHEMY_POLYGON_RPC_URL ALCHEMY_ETHEREUM_RPC_URL SOLANA_RPC_URL
+  REDIS_URL ALCHEMY_POLYGON_RPC_URL ALCHEMY_ETHEREUM_RPC_URL
   ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY
-  ETHEREUM_ANCHOR_PRIVATE_KEY SOLANA_WALLET_KEYPAIR
-  SOLANA_FEE_PAYER_PUBKEY SOLANA_FEE_PAYER_TOKEN_ACCOUNT SOLANA_USDC_MINT_ADDRESS
+  ETHEREUM_ANCHOR_PRIVATE_KEY
 ].freeze
 canopy_pairs = dotenv_pairs(File.read(SECRETS_CANOPY)).to_h
 CANOPY_REMAPS.each do |name|

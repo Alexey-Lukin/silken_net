@@ -196,16 +196,15 @@ RSpec.describe Web3::FeePolicy do
                                 .flatten.uniq.sort
       end
 
-      expect(keys.size).to be >= 4, "ліхтар зібрав лише #{keys.size} ключів (#{keys.join(', ')}) — " \
+      # ⊕ [DOC-T.131 · W5] Популяція впала 2026-11-30 свідомо (знято Solana-ключі): 3 ключі —
+      # ALCHEMY_POLYGON · ALCHEMY_ETHEREUM · POLYGON_RPC_URL_FALLBACK_1. Підлога = рахунок.
+      expect(keys.size).to be >= 3, "ліхтар зібрав лише #{keys.size} ключів (#{keys.join(', ')}) — " \
                                     "збирач звузився й пін став вакуумним"
 
-      # ⛔ Не-EVM ключі виключено ОГОЛОШЕНО, а не звуженням збирача. Solana не має
-      # ні EIP-1559, ні `Eth::Client`: `SOLANA_RPC_URL` живе в конфізі
-      # `Treasury::MonitorService`, але споживає його окрема гілка
-      # `fetch_solana_balance` (сирий JSON-RPC), а не `RpcConnectionPool`.
-      # Виняток тут, а не в `FeePolicy`, бо це властивість ПЕРИМЕТРА, не політики.
-      non_evm = keys.grep(/\ASOLANA_/)
-      unmapped = (keys - non_evm).reject { |k| described_class.network_for(k) }
+      # ⊕ Оголошений виняток не-EVM ключів (`SOLANA_*` — сирий JSON-RPC, не `RpcConnectionPool`)
+      # знято разом із Solana-ногою (W5): не-EVM ключа в дереві більше немає, тож кожен
+      # зібраний ключ мусить впізнаватись політикою. Новий не-EVM ключ — оголоси виняток знову.
+      unmapped = keys.reject { |k| described_class.network_for(k) }
       expect(unmapped).to be_empty,
                           "RPC-ключі без мережі в FeePolicy: #{unmapped.join(', ')}. " \
                           "Клієнт із такого ключа народиться з gem-дефолтами 42.69/1.01 Gwei " \

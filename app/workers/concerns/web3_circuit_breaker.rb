@@ -51,7 +51,7 @@ module Web3CircuitBreaker
 
   # Обгортка з Circuit Breaker для Web3-викликів.
   #
-  # @param service_name [String] унікальний ідентифікатор сервісу (e.g., "polygon_rpc", "solana_spl")
+  # @param service_name [String] унікальний ідентифікатор сервісу (e.g., "polygon_rpc")
   # @yield блок з RPC-операціями
   # @raise [CircuitOpenError] якщо circuit відкритий
   def with_circuit_breaker(service_name)

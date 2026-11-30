@@ -200,8 +200,8 @@ class InsurancePayoutWorker
         # pre-broadcast revert), і доти лічильника не рухали — дефект вибірковий
         # саме на ТИХИХ відмовах, тобто на тих, про які нема кому доповісти.
         #
-        # Дискримінатор той самий, що в трьох сиблінгів SLO (`MINT_SUCCESS_TOTAL`,
-        # `SLASH_SUCCESS_TOTAL`, `SOLANA_PAYOUT_SUCCESS_TOTAL`): чисельник = BROADCAST,
+        # Дискримінатор той самий, що в сиблінгів SLO (`MINT_SUCCESS_TOTAL`,
+        # `SLASH_SUCCESS_TOTAL`; третій, Solana-виплати, знято зрізом W5): чисельник = BROADCAST,
         # тобто status→sent. Insurance був єдиним, чий докстрінг казав «mint
         # initiated» — чесний опис хибної поведінки, не інша семантика.
         # [S6.16] Пере-читання через One-Home: голий `.reload` сканує ВСІ партиції.

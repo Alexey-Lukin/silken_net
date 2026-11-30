@@ -229,8 +229,7 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
       expect(global_secret.size).to be > 10
       # Composition pin, not just cardinality: "5 members" is green on five WRONG names.
       expect(quintet.sort).to eq(%w[ETHEREUM_ANCHOR_PRIVATE_KEY
-                                    ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY
-                                    SOLANA_WALLET_KEYPAIR].sort),
+                                    ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY].sort),
                                  "the job-only signer set moved — re-read config/deploy.yml servers.job"
       steps.each do |label, keys|
         expect(keys.size).to be > 15, "#{label}: deploy-step env block looks empty (#{keys.size} keys) — parser drift?"
@@ -244,8 +243,8 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
   end
 
   # 🔒 The SECURITY half of the delivery example, and the one axis the KEY-based examples
-  # cannot see: every shared external resource canopy maps (Redis · the RPC quartet · the
-  # signing quintet · the Solana public trio) must be read FROM ITS `CANOPY_*` TWIN — and
+  # cannot see: every shared external resource canopy maps (Redis · the RPC names · the
+  # signing set; the Solana public trio left with the Solana rail, W5) must be read FROM ITS `CANOPY_*` TWIN — and
   # production must never reference a twin. A canopy step whose `ORACLE_MINTER_PRIVATE_KEY`
   # reads `secrets.ORACLE_MINTER_PRIVATE_KEY` is staging signing with a production key (the
   # Environment scope hides it as "" only for as long as nobody widens that scope). This is
@@ -253,13 +252,13 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
   # are judged separately because a local `kamal deploy -d canopy` never sees this file.
   it "canopy's deploy step reads every twinned resource from its CANOPY_* twin, production from the bare name" do
     twinned = deploy_env(:secret, scope: :roles) - deploy_env(:secret, scope: :global) # the quintet
-    twinned += %w[REDIS_URL ALCHEMY_POLYGON_RPC_URL ALCHEMY_ETHEREUM_RPC_URL SOLANA_RPC_URL
-                  SOLANA_FEE_PAYER_PUBKEY SOLANA_FEE_PAYER_TOKEN_ACCOUNT SOLANA_USDC_MINT_ADDRESS]
+    twinned += %w[REDIS_URL ALCHEMY_POLYGON_RPC_URL ALCHEMY_ETHEREUM_RPC_URL]
     values = deploy_step_env_values
     aggregate_failures do
       # [DOC-T.131 · W5] 13 → 11: Celo-підписант і Celo-RPC зникли з рейкою Celo — свідома зміна
-      # популяції, не колапс парсера.
-      expect(twinned.size).to be >= 11, "twinned set collapsed (#{twinned.size}) — parser drift?"
+      # популяції, не колапс парсера. ⊕ Того ж дня 11 → 6: Solana-підписант, Solana-RPC і
+      # публічна трійка платника пішли з рейкою Solana (3 підписанти + Redis + 2 RPC).
+      expect(twinned.size).to be >= 6, "twinned set collapsed (#{twinned.size}) — parser drift?"
       wrong = twinned.reject { |k| values.fetch("deploy.yml")[k].to_s.match?(/\A\$\{\{\s*secrets\.CANOPY_#{k}\s*\}\}\z/) }
       expect(wrong).to be_empty,
                        "canopy's deploy step does not read these from `secrets.CANOPY_<NAME>`: #{wrong.join(', ')} — " \

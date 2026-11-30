@@ -123,8 +123,6 @@ system_params = [
   # Aux (etherisc) свідомо НЕ сіється — activation-gated, параметр створюється при активації.
   { key: "oracle_min_balance_matic_slasher", value: "0.05", value_type: "float", category: "minting",
     min_value: 0.001, max_value: 10.0, description: "Minimum MATIC balance for Polygon SLASHER Oracle wallet" },
-  { key: "oracle_min_balance_sol", value: "0.05", value_type: "float", category: "minting",
-    min_value: 0.001, max_value: 10.0, description: "Minimum SOL balance for Solana Oracle wallet" },
   { key: "oracle_min_balance_eth", value: "0.01", value_type: "float", category: "minting",
     min_value: 0.001, max_value: 1.0, description: "Minimum ETH balance for Ethereum L1 anchoring" },
 
@@ -149,7 +147,8 @@ system_params = [
     description: "[INS.1] Kill-switch дуального оракула: false → Trigger-1 нікого не озброює й payout-воркер no-op" },
   # ⊕ Три сусіди того самого класу, виміряні разом із INS.1-прапором (2026-08-25):
   # живий читач у коді ⊥ жодного рядка в seeds. Усі три — ІНЕРТНІ ВАЖЕЛІ, чий фліп є
-  # подією (DAO-активація uplift'у · перехід Solana на батчі · калібрування тиші), тож
+  # подією (DAO-активація uplift'у · перехід Solana на батчі · калібрування тиші; поріг Solana —
+  # знято зрізом W5, DOC-T.131), тож
   # «немає рядка» означало «фліп = створення запису з консолі», з тією самою
   # 24-годинною пасткою кешованого промаху. Значення дослівно дорівнюють кодовим
   # дефолтам — поведінка не змінюється, змінюється ДОСЯЖНІСТЬ важеля.
@@ -163,8 +162,6 @@ system_params = [
     description: "[SLASH-1] Строк дії доказу Кат-A від його запису. Ворота не знають, ЯКИЙ інцидент довів доказ, тож без строку він відчиняв би незворотний слеш на будь-якому пізнішому, не повʼязаному тригері. Рецепт 06_08 §4.6 проганяє вирок інциденту одразу після ескалації." },
   { key: "slash_cause_uplift_enabled", value: "false", value_type: "boolean", category: "alerts",
     description: "[SLASH-1] DAO-активація penalty_factor-uplift; false → комбінатор причин інертний" },
-  { key: "solana_batch_threshold_usdc", value: "0", value_type: "decimal", category: "minting",
-    min_value: 0, max_value: 1_000_000, description: "Поріг переходу Solana-виплат з per-event на погодинні батчі (0=per-event)" },
   { key: "tree_silence_threshold_hours", value: "24", value_type: "integer", category: "alerts",
     min_value: 1, max_value: 720, description: "Скільки годин тиші дерева до field_audit-ескалації (дзеркало Tree::SILENCE_THRESHOLD)" }
 ]

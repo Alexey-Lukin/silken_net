@@ -93,19 +93,16 @@
 #   CI classifies the var RUNTIME (warn-only), so before this row canopy deployed
 #   GREEN with no Polygon RPC at all.
 #
-# Solana signer set [E.61]. No stub mode exists; absence self-reveals only
-#   per-event (a DeadSet job), while the batch-payout loop swallows per-wallet
-#   errors with no escalation path — accumulated forester rewards would
-#   silently never pay out. The signer process must hold the full set.
+# ⊕ [DOC-T.131 · W5] The Solana signer set (E.61 — presence of the payout keypair and its
+#   public trio at signer boot) left with the Solana rail; no non-EVM chain remains to judge.
 module Security
   module Web3NetworkGuard
     module_function
 
-    # EVM + Solana RPC vars whose URL must be a mainnet endpoint in a strict deploy.
+    # EVM RPC vars whose URL must be a mainnet endpoint in a strict deploy.
     RPC_URL_ENVS = %w[
       ALCHEMY_ETHEREUM_RPC_URL
       ALCHEMY_POLYGON_RPC_URL
-      SOLANA_RPC_URL
     ].freeze
 
     # Keyless PUBLIC fallbacks behind the primaries above [ARCH.114, ⚖️ founder 2026-09-02:
@@ -116,15 +113,12 @@ module Security
     # mainnet fallback on a testnet slot is «staging able to sign real value», one outage
     # later. Judged by `chain_violations` exactly like the primaries (blank → skipped;
     # presence is never demanded — the cascade is optional by design). EVM names must match
-    # `Web3::RpcConnectionPool::NETWORK_FALLBACK_ENV_KEYS` (pinned in the guard spec);
-    # Solana's pair is read by `Solana::MintingService#execute_rpc_call`.
+    # `Web3::RpcConnectionPool::NETWORK_FALLBACK_ENV_KEYS` (pinned in the guard spec).
     # ⛔ A KEYED URL does not belong under these names: it would be a committed secret the
     # scan cannot see — keyed fallbacks go through `env.secret` under a `_RPC_URL`-suffixed name.
     RPC_FALLBACK_URL_ENVS = %w[
       POLYGON_RPC_URL_FALLBACK_1
       POLYGON_RPC_URL_FALLBACK_2
-      SOLANA_RPC_URL_FALLBACK_1
-      SOLANA_RPC_URL_FALLBACK_2
     ].freeze
 
     # Testnet host/path markers, alnum-boundary-anchored so a mainnet URL can't
@@ -245,13 +239,6 @@ module Security
                                            "Eth::Client.create(\"\") land in the same rescue as an RPC outage" }
     }.freeze
 
-    # Solana money-path credentials [E.61] — presence-checked at signer boot
-    # (no stub mode; the batch-payout loop has no escalation path).
-    SOLANA_SIGNER_ENVS = %w[
-      SOLANA_WALLET_KEYPAIR SOLANA_FEE_PAYER_PUBKEY
-      SOLANA_FEE_PAYER_TOKEN_ACCOUNT SOLANA_USDC_MINT_ADDRESS
-    ].freeze
-
     # `env` defaults to ENV but is injectable for tests.
     # `signer_process:` scopes the key-PRESENCE requirement to processes that
     # actually sign (Sidekiq). The web/coap containers never hold money keys
@@ -268,8 +255,7 @@ module Security
       chain_violations(env) +
         oracle_violations(env, signer_process: signer_process) +
         address_violations(env, signer_process: signer_process, web_process: web_process) +
-        rpc_violations(env, signer_process: signer_process, web_process: web_process) +
-        solana_violations(env, signer_process: signer_process)
+        rpc_violations(env, signer_process: signer_process, web_process: web_process)
     end
 
     # The declared chain family, normalised. Absent → the fail-closed default.
@@ -317,11 +303,8 @@ module Security
     # 2026-08-31 (⚖️ founder) and Polygon's `polygon-rpc.com` 2026-09-03 (⚖️ delegated, ARCH.118).
     # ⊕ [DOC-T.131 · W5] The armed-path rules that stood here (Celo RPC and cUSD address while
     # `ORACLE_CELO_PRIVATE_KEY` is present — E.49, OPS.37) left with the Celo rail; no armed path
-    # remains to judge at boot.
-    # ⚠️ Solana is the one read-site with a code-side default (Devnet), and it is deliberately
-    # absent here — `Solana::MintingService#solana_rpc_urls` raises on a blank var when the slot
-    # declares `mainnet` and `Treasury::MonitorService#fetch_solana_balance` skips+warns on the
-    # same conjunction; a boot rule would be a second home for one decision.
+    # remains to judge at boot. The Solana read-sites — the last code-side default (Devnet) —
+    # left with the Solana rail the same way.
     # ⛔ Adding a fallback back? Ask first whether the path is a MONEY path: there, "works
     # without config" is the hazard, not the convenience — each removed literal had bought
     # itself a boot rule to police it, and each rule died with its literal.
@@ -441,20 +424,6 @@ module Security
 
         "[rpc] #{var} is not set — this would NOT crash: #{spec.fetch(:cost)}. Set the " \
           "endpoint for the chain family this slot declares via #{CHAIN_ENV_VAR}."
-      end
-    end
-
-    # Solana presence: absence self-reveals only per-event (DeadSet); the batch
-    # path loses the payment entirely — so demand the full set at signer boot.
-    def solana_violations(env, signer_process: true)
-      return [] unless signer_process
-
-      SOLANA_SIGNER_ENVS.filter_map do |var|
-        next placeholder_violation("solana", var, env[var]) if placeholder?(env[var])
-        next if env[var].present?
-
-        "[solana] #{var} is not set — per-event rewards would DeadSet and batch " \
-          "payouts would silently skip every wallet (no escalation path, E.61)."
       end
     end
 

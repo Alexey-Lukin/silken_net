@@ -133,7 +133,7 @@ RSpec.describe "deploy workflow mechanism parity [S1.1]" do # rubocop:disable RS
   # `.kamal/secrets.canopy`, not by drift. Anything else that differs is drift.
   describe "verify-secrets membership modulo the CANOPY_ prefix" do
     let(:overlay_fatal) do
-      %w[ETHEREUM_ANCHOR_PRIVATE_KEY ALCHEMY_ETHEREUM_RPC_URL SOLANA_RPC_URL]
+      %w[ETHEREUM_ANCHOR_PRIVATE_KEY ALCHEMY_ETHEREUM_RPC_URL] # SOLANA_RPC_URL left with the Solana rail (W5)
     end
     let(:lists) do
       workflows.to_h do |path|

@@ -52,9 +52,8 @@ module Web3
     # тож будь-який гард у сервісі — там, де живе поріг, — фізично не має другого
     # множника й на питання «чи проїде ЦЯ транзакція» відповісти не може.
     # ⊕ Наслідок для периметра: гейт покриває УСІ EVM-ланцюги одним домом (Polygon ·
-    # Ethereum-якір ідуть через цей шов; Celo знято зрізом W5). ⛔ **Solana ПОЗА ним за побудовою** —
-    # `Solana::MintingService` не є `Eth::Client` і лампорти тут не рахуються; вдавати
-    # покриття було б гірше за відмову.
+    # Ethereum-якір ідуть через цей шов; Celo й Solana — не-EVM виняток, який шов не покривав, —
+    # знято зрізом W5).
     #
     # 🔑 **Текст винятку НЕСЕ англійський маркер `insufficient funds`, і це КОНТРАКТ,
     # не стиль.** Два доми класифікують саме цей рядок, і обидва мусять прочитати наш
@@ -191,8 +190,9 @@ module Web3
       return unless max_fee.is_a?(Numeric) && max_fee.positive?
 
       reserve = (gas_limit.to_i * max_fee).to_i + value.to_i
+      # `get_balance` (eth 0.5.18) = `["result"].to_i 16`: Integer або виняток — не-числа не буває,
+      # а виняток веде в fail-OPEN `rescue` нижче. Гард `is_a?(Numeric)` тут був мертвою гілкою.
       balance = client.get_balance(address)
-      return unless balance.is_a?(Numeric)
       return if balance >= reserve
 
       raise InsufficientGasReserve,

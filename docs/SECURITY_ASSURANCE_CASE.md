@@ -249,16 +249,19 @@ An assurance case is credible because it states what is **not** yet fully closed
   (credentials→ENV shipped 2026-07; the Phase-2 drop shipped 2026-09-02 — `SEC.22`), and both master keys are effectively
   un-rotatable today. Until those land they are provider-visible; bounded-blast operational credentials
   (`REDIS_URL`, the DB-access credential, per-vendor API keys, webhook HMACs) stay resident by design.
-  **The Solana Ed25519 payout key sits deliberately in the bounded-blast class, not the KMS class — a
+  ⊕ [DOC-T.131 · W5, 2026-11-30] The Solana rail is cut, so the key below no longer exists; the verdict is
+  kept as the grounds that wake with the rail if it ever returns (its float instrument and its name in
+  `anchor_coap_env_spec` left with it).
+  **The Solana Ed25519 payout key sat deliberately in the bounded-blast class, not the KMS class — a
   ratified won't-do (⚖️ founder 2026-08-29, `SEC.22`), grounded in construction, not deferral:** it is not a
   mint authority — it authorizes SPL transfers from a pre-funded ATA, so the blast ceiling equals the wallet
   FLOAT (≈0.01–0.02 USDC per event), not the emission; both named alternatives measured WORSE — Vault-Transit
   adds a new Art.28 vendor plus a network call on an otherwise offline in-process hot path while the secret
   merely moves one level (the Vault token lives in the same `/proc/environ`), and pinning the key to the
   Ingress Anchor would CONCENTRATE a money key next to the master key on a deploy-SA host while reversing a
-  HARD-gated invariant (`anchor_coap_env_spec` forbids it by name). The KMS path ([`06_04 §5.5`](06_04_Secrets_Checklist.md)) is
-  secp256k1-only by construction and does not reach Ed25519. The float itself is now measured, not assumed:
-  `silkennet_payout_float_balance` (declared diagnostic tier; threshold = a deploy-day decision, `SEC.22`).
+  HARD-gated invariant (`anchor_coap_env_spec` forbade it by name). The KMS path ([`06_04 §5.5`](06_04_Secrets_Checklist.md)) is
+  secp256k1-only by construction and does not reach Ed25519. The float was measured, not assumed, by
+  `silkennet_payout_float_balance` (declared diagnostic tier) until the W5 cut removed it with the key.
   ⚠️ [OPS.37] Retiring the decentralized-compute target did NOT close this residual, and saying so matters:
   the earlier wording blamed one platform's lack of Workload Identity Federation, which reads as if a different
   host would fix it. It would not — on a self-managed VM the same variables sit in the same container environ,

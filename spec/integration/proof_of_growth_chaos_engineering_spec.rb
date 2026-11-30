@@ -87,28 +87,9 @@ RSpec.describe "Chaos Engineering: Proof of Growth Pipeline" do
   # Сценарій 4: Мультичейн каскадний збій
   # ---------------------------------------------------------------
   describe "when multiple chains fail simultaneously" do
-    it "Solana failure does not block Polygon minting" do
-      # Solana та Polygon мінтинг запускаються паралельно через окремі воркери
-      # (SolanaMicroRewardWorker та MintCarbonCoinWorker)
-      # Збій одного не повинен блокувати інший
-
-      log = create(:telemetry_log, tree: tree,
-        verified_by_iotex: true,
-        oracle_status: "fulfilled",
-        zk_proof_ref: "zk-proof-ok",
-        chainlink_request_id: "chainlink-req-ok")
-
-      # MintCarbonCoinWorker → web3_critical, SolanaMicroRewardWorker → web3
-      # Вони в різних чергах — повна ізоляція
-      expect {
-        MintCarbonCoinWorker.perform_async(log.id_value, log.created_at.iso8601(6))
-      }.to change(Sidekiq::Queues["web3_critical"], :size).by(1)
-
-      expect {
-        SolanaMicroRewardWorker.perform_async(log.id_value, log.created_at.iso8601(6))
-      }.to change(Sidekiq::Queues["web3"], :size).by(1)
-    end
-
+    # ⊕ [DOC-T.131 · W5] Приклад «Solana failure does not block Polygon minting» (ізоляція
+    # черг SolanaMicroRewardWorker ⊥ MintCarbonCoinWorker) знято разом із Solana-ногою.
+    # Мітка «solana_rpc» нижче — довільне імʼя брейкера, предмет приклад не втратив.
     it "independent Circuit Breakers per chain" do
       # Солана може бути down, але Polygon працює
       # Circuit Breaker для "solana_rpc" не впливає на "polygon_rpc"

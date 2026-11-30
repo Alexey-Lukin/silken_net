@@ -11,7 +11,7 @@ module Treasury
   # Перевіряє баланси Oracle-підписантів ГРОШОВОГО шляху (per-signer після INF.22 key-спліту):
   #   - Polygon (MATIC) → MINTER (мінт SCC/SFC) + SLASHER (слешинг) + activation-gated
   #     aux (etherisc — дормантний шлях пропускається, поки ключ не інжектнуто)
-  #   - Solana (SOL) → fee-payer мікро-винагород USDC
+  #   ⊕ [DOC-T.131 · W5] Celo (cUSD) і Solana (SOL fee-payer + флоат USDC) знято зрізом W5.
   # ⛔ Гаманця тижневого якоря (Ethereum L1) тут немає свідомо: його газ і глибини
   # завислих печаток знімає `EthereumAnchorSamplerWorker` — якір переживає грошовий шлях.
   #
@@ -45,13 +45,6 @@ module Treasury
         role: :slasher,
         min_balance: 0.05, currency: "MATIC", decimals: 18,
         param_key: "oracle_min_balance_matic_slasher"
-      },
-      solana_fee_payer: {
-        network: "solana", signer: "fee_payer",
-        env_rpc_key: "SOLANA_RPC_URL",
-        env_public_key: "SOLANA_FEE_PAYER_PUBKEY",
-        min_balance: 0.05, currency: "SOL", decimals: 9,
-        param_key: "oracle_min_balance_sol"
       },
       polygon_etherisc: {
         network: "polygon", signer: "etherisc", activation_gated: true,
@@ -96,16 +89,8 @@ module Treasury
       # [G1/G2] Money-path limbo + drift видимість (той самий 15-хв прохід).
       money_path_ok = update_money_path_metrics
 
-      # [SEC.22] Флоат виплат — те, що СПРАВДІ обмежує вибух скомпрометованого
-      # payout-ключа. Той самий прохід, бо предмет той самий (гарячі гаманці), а
-      # окремий воркер додав би розклад без жодної нової відповіді.
-      # ⛔ [S2.4] СВІДОМО ПОЗА штампом свіжості нижче, і це не недогляд: ця нога пише
-      # рівно `PAYOUT_FLOAT_BALANCE`, у якого алерт-правила НЕМА (діагностичний ярус —
-      # поріг ще не ратифіковано). Тримати її в гарді означало б морозити свідка всіх
-      # алертованих ґейджів через збій читання ґейджа, на який ніхто не дивиться — і це
-      # рівно те подвійне свідчення, яке оголошена стеля обіцяє не робити (у цього каналу
-      # вже є власний голос: `TREASURY_CHECK_ERRORS_TOTAL{signer:"fee_payer_ata"}`).
-      update_payout_float_metrics
+      # ⊕ [DOC-T.131 · W5] Нога флоату виплат (SEC.22 — USDC на ATA Solana-платника, стеля
+      # збитку резидентного payout-ключа) пішла разом із Solana: ні ключа, ні флоату.
 
       # [ARCH.62] Агрегатна mint-volume аномалія (той самий money-path прохід).
       mint_volume_ok = detect_mint_volume_anomaly!
@@ -125,10 +110,8 @@ module Treasury
       # замерзають на останньому значенні й читаються своїми правилами як здорові
       # (`06_03 §2.9`; взірці — tree-sweep, partition-sampler).
       # ⚠️ Гард свідомо ВУЖЧИЙ за прохід, і межа проведена по одному питанню: «чи ця нога
-      # пише ґейдж, на який дивиться правило». Тому поза ним лишились ДВІ:
-      #   · `update_payout_float_metrics` — її ґейдж алерту не має (див. вище);
-      #   · `update_metrics` — оракульний `oracle_balance_ratio` теж може
-      #     замерзнути, але його тишу вже озвучує `TREASURY_CHECK_ERRORS_TOTAL` +
+      # пише ґейдж, на який дивиться правило». Тому поза ним лишилась `update_metrics`:
+      #     оракульний `oracle_balance_ratio` теж може замерзнути, але його тишу вже озвучує `TREASURY_CHECK_ERRORS_TOTAL` +
       #     `sn-alert-treasury-check-errors` (INF.26). Втягнути його сюди означало б
       #     морозити штамп на кожному провайдер-аутеджі — тобто платити другим свідченням
       #     за те, що вже засвідчено.
@@ -139,56 +122,6 @@ module Treasury
     end
 
     private
-
-    # 🔴 [SEC.22] ФЛОАТ ВИПЛАТ ≠ ГАЗ, і доти монітор міряв лише газ.
-    #
-    # Присуд SEC.22 (⚖️ 2026-08-29) прийняв резидентний Solana-ключ як bounded-blast
-    # саме тому, що він не є mint-authority: він авторизує SPL-`transfer` із
-    # передфінансованого ATA, тож стеля збитку = **флоат того ATA**. Але міряли ми
-    # `getBalance` fee-payer'а, тобто SOL на газ — величину, яка про стелю збитку не
-    # каже НІЧОГО. Підстава присуду не мала вимірювача.
-    #
-    # ⛔ Тиша тут не мовчазна: відсутній `SOLANA_FEE_PAYER_TOKEN_ACCOUNT` → просто
-    # немає серії (гейдж не ставиться), а RPC-збій піднімає той самий
-    # `TREASURY_CHECK_ERRORS_TOTAL`, що й решта проходу. Ставити `0` на збої
-    # ЗАБОРОНЕНО: нуль флоату означає «гаманець порожній», і плутати його з «не змогли
-    # прочитати» — рівно той дефект, який `ORACLE_BALANCE_RATIO` уже купив (INF.26).
-    def update_payout_float_metrics
-      ata = ENV["SOLANA_FEE_PAYER_TOKEN_ACCOUNT"]
-      return if ata.blank?
-
-      amount = fetch_spl_token_balance(ata)
-      return if amount.nil?
-
-      SilkenNet::Metrics::PAYOUT_FLOAT_BALANCE.set(amount, labels: { network: "solana", token: "USDC" })
-    rescue StandardError => e
-      SilkenNet::Metrics::TREASURY_CHECK_ERRORS_TOTAL.increment(
-        labels: { network: "solana", signer: "fee_payer_ata", error_type: e.class.name }
-      )
-      Rails.logger.warn "[Treasury] payout-float read failed: #{e.class}: #{e.message}"
-    end
-
-    # `getTokenAccountBalance` віддає `{ amount, decimals, uiAmountString }`.
-    # Беремо `uiAmountString` (десятковий рядок), бо сира `amount` — це base-units, а
-    # питання гейджа людське: «скільки USDC лежить». `nil` = не змогли прочитати, і
-    # викликач цей стан НЕ конвертує в нуль.
-    def fetch_spl_token_balance(token_account)
-      rpc_url = ENV["SOLANA_RPC_URL"]
-      return nil if rpc_url.blank?
-
-      response = Web3::HttpClient.post(rpc_url,
-        body: { jsonrpc: "2.0", id: SecureRandom.uuid, method: "getTokenAccountBalance",
-                params: [ token_account, { commitment: "confirmed" } ] },
-        open_timeout: 10,
-        read_timeout: RPC_TIMEOUT,
-        service_name: "Solana"
-      )
-
-      value = response.parsed_body&.dig("result", "value")
-      return nil if value.blank?
-
-      value["uiAmountString"].presence&.to_f
-    end
 
     # [G1] manual_review-глибина + limbo-locked + [G2] chain-audit drift → Prometheus.
     # Без цих gauge стан «кошти застрягли/розійшлися» невидимий до ручної перевірки.
@@ -403,14 +336,9 @@ module Treasury
       }
     end
 
-    # Отримує баланс гаманця (диспетч за мережею)
+    # Отримує баланс гаманця (лише EVM — Celo й Solana знято зрізом W5)
     def fetch_balance(config)
-      Timeout.timeout(RPC_TIMEOUT) do
-        case config[:network]
-        when "solana" then fetch_solana_balance(config)
-        else fetch_evm_balance(config)
-        end
-      end
+      Timeout.timeout(RPC_TIMEOUT) { fetch_evm_balance(config) }
     end
 
     # EVM (Polygon): eth_getBalance через eth gem
@@ -431,38 +359,6 @@ module Treasury
       return 0 if address.nil?
 
       client.get_balance(address)
-    end
-
-    # Solana: getBalance через JSON RPC
-    def fetch_solana_balance(config)
-      # [OPS.37] BOTH axes: a deployed slot (`Rails.env.production?`) AND one that declares
-      # itself `mainnet`. The hardcoded fallback below is Devnet, so refusing it is wrong in
-      # dev/test and wrong on canopy-testnet alike — see the sibling note in
-      # `Solana::MintingService#solana_rpc_urls` for why this is a conjunction, not a swap.
-      if ENV[config[:env_rpc_key]].blank? && Rails.env.production? &&
-         Security::Web3NetworkGuard.chain_env(ENV) == "mainnet"
-        Rails.logger.warn "[Treasury] #{config[:env_rpc_key]} not set on a mainnet slot — Solana balance check skipped"
-        return 0
-      end
-      rpc_url = ENV.fetch(config[:env_rpc_key], "https://api.devnet.solana.com")
-      fee_payer = ENV[config[:env_public_key]]
-      return 0 if fee_payer.blank?
-
-      payload = {
-        jsonrpc: "2.0",
-        id: SecureRandom.uuid,
-        method: "getBalance",
-        params: [ fee_payer, { commitment: "confirmed" } ]
-      }
-
-      response = Web3::HttpClient.post(rpc_url,
-        body: payload,
-        open_timeout: 10,
-        read_timeout: RPC_TIMEOUT,
-        service_name: "Solana"
-      )
-
-      response.parsed_body&.dig("result", "value").to_i
     end
 
     # Оновлює Prometheus gauges з поточними балансами
@@ -529,9 +425,10 @@ module Treasury
     # лишиться висіти. Це свідомо: «ключ зник» не означає «баланс поповнено», і мовчазно
     # закривати тривогу про гаманець, якого ми більше не бачимо, було б гірше за висячий
     # рядок. Спостережуваність тієї підмножини тримає Grafana (`oracle_balance_ratio`).
-    # ⊕ [DOC-T.131 · W5] Те саме спіткало `celo_rewards`, знятий із реєстру зрізом W5, і там
-    # гірше: серії в Grafana теж більше немає. Його висячий алерт (баланс 0 з 2026-09-06), якщо
-    # є, закривають разово руками на підйомі стеку — нога поповнення в DEPLOY-1.
+    # ⊕ [DOC-T.131 · W5] Те саме спіткало `celo_rewards` і `solana_fee_payer`, зняті з реєстру
+    # зрізом W5, і там гірше: серії в Grafana теж більше немає. Їхні висячі алерти, якщо є
+    # (celo — баланс 0 з 2026-09-06; solana — не міряно), закривають разово руками на підйомі
+    # стеку — нога поповнення в DEPLOY-1.
     #
     # 🔴 Одужав — це `:healthy`, а не «не критичний»: `check_balance` на збої читання
     # віддає `:error`, і закривати ним тривогу означало б писати «баланс відновлено» з
@@ -550,7 +447,7 @@ module Treasury
       end
     end
 
-    # Конвертує wei/lamports у людський формат
+    # Конвертує wei у людський формат
     def humanize_balance(raw_balance, decimals)
       format("%.6f", (BigDecimal(raw_balance.to_s) / 10**decimals))
     end

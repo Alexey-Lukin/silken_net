@@ -40,7 +40,7 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
   let(:guard_sets) do
     g = Security::Web3NetworkGuard
     g::RPC_URL_ENVS + g::RPC_FALLBACK_URL_ENVS + g::ORACLE_KEY_ENVS + g::SIGNER_KEYS.values + g::SIGNER_KMS_KEYS.values +
-      g::SILENT_ADDRESS_ENVS.keys + g::SILENT_RPC_ENVS.keys + g::SOLANA_SIGNER_ENVS + [ g::CHAIN_ENV_VAR ]
+      g::SILENT_ADDRESS_ENVS.keys + g::SILENT_RPC_ENVS.keys + [ g::CHAIN_ENV_VAR ]
   end
 
   # Unset raises past every rescue on the real read-site (verified by reading 2026-07-12;
@@ -93,10 +93,7 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
       # set from CANOPY_* twins; `deploy_secret_scan` judges the FORM of each remap, this
       # pins that the two lists are the SAME list (the script is stdlib and cannot read here).
       expect(g::RPC_URL_ENVS)
-        .to match_array(%w[ALCHEMY_ETHEREUM_RPC_URL ALCHEMY_POLYGON_RPC_URL SOLANA_RPC_URL])
-      expect(g::SOLANA_SIGNER_ENVS)
-        .to match_array(%w[SOLANA_WALLET_KEYPAIR SOLANA_FEE_PAYER_PUBKEY SOLANA_FEE_PAYER_TOKEN_ACCOUNT
-                           SOLANA_USDC_MINT_ADDRESS])
+        .to match_array(%w[ALCHEMY_ETHEREUM_RPC_URL ALCHEMY_POLYGON_RPC_URL])
       expect(g::SIGNER_KEYS.values).to match_array(%w[ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY])
       # [SEC.17] The KMS twins are GUARD-class (key-version format + zombie rule in the signer
       # process), so their arrival on the job surface at activation needs no LOUD/SOFT entry.
@@ -106,7 +103,7 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
       expect(g::CHAIN_ENV_VAR).to eq("WEB3_CHAIN_ENV")
       expect(g::CHAIN_ENVS).to match_array(%w[mainnet testnet])
       expect(g::DEFAULT_CHAIN_ENV).to eq("mainnet")
-      expect(g::RPC_URL_ENVS).to include("SOLANA_RPC_URL", "ALCHEMY_POLYGON_RPC_URL")
+      expect(g::RPC_URL_ENVS).to include("ALCHEMY_POLYGON_RPC_URL")
       expect(g::ORACLE_KEY_ENVS)
         .to include("ORACLE_MINTER_PRIVATE_KEY", "ORACLE_SLASHER_PRIVATE_KEY", "ETHEREUM_ANCHOR_PRIVATE_KEY")
     end
@@ -172,7 +169,9 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
       aggregate_failures do
         expect(guard.violations(canopy, signer_process: false, web_process: true).grep(/\[chain\]/)).to be_empty
         expect(guard.violations(base, signer_process: false, web_process: true).grep(/\[chain\]/)).to be_empty
-        expect(guard::RPC_FALLBACK_URL_ENVS.count { |k| canopy[k].present? }).to be >= 3
+        # ⊕ [DOC-T.131 · W5] 3 → 2 on 2026-11-30: SOLANA_RPC_URL_FALLBACK_1 left with the Solana rail;
+        # both Polygon twins remain. A deliberate population change, not a lost override.
+        expect(guard::RPC_FALLBACK_URL_ENVS.count { |k| canopy[k].present? }).to be >= 2
       end
     end
 
@@ -182,7 +181,7 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
     # side of the chain axis. Key PRESENCE is deliberately not resolved here (secrets); the
     # overlay that supplies the testnet twins is judged by `kamal_secrets_parse_spec`.
     # ⚠️ Declared ceiling, sharpened by review 2026-09-02: because `env.clear` carries no
-    # secret, the `[oracle-key]`/`[solana]`/`[rpc]` families are OUTSIDE this grep by
+    # secret, the `[oracle-key]`/`[rpc]` families are OUTSIDE this grep by
     # construction — the placeholder tripwire on those families is proven in the guard's own
     # spec. `web_process: false` mirrors the initializer (`!signer && !coap`).
     it "raises canopy's job role as a testnet SIGNER with no address or chain violation (OPS.37)" do

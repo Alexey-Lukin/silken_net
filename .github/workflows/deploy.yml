@@ -216,24 +216,19 @@ jobs:
           # this slot any more (they would only warn about secrets canopy never uses).
           CANOPY_ALCHEMY_POLYGON_RPC_URL: ${{ secrets.CANOPY_ALCHEMY_POLYGON_RPC_URL }}
           CANOPY_ALCHEMY_ETHEREUM_RPC_URL: ${{ secrets.CANOPY_ALCHEMY_ETHEREUM_RPC_URL }}
-          CANOPY_SOLANA_RPC_URL: ${{ secrets.CANOPY_SOLANA_RPC_URL }}
           # 🔴 [OPS.37 ⚖️ founder 2026-09-02] Canopy carries its own `job:` role, so it needs a
           # TESTNET signer set of its own — the `CANOPY_*` twins below (repo-level; the
-          # production quintet stays Environment-scoped and unreadable here). ALL SEVEN are
+          # production quintet stays Environment-scoped and unreadable here). ALL THREE are
           # JOB-critical and none is "lazy" — adversarial review 2026-09-02: every twinned name
           # passes through `.kamal/secrets.canopy`, which turns an ABSENT twin into a PRESENT
           # `…_NOT_SET` placeholder, and the guard refuses that at boot even for the anchor
-          # key production may leave unset (key FORMAT for the EVM three, the `_NOT_SET`
-          # tripwire for the Solana set). A missing twin therefore drops the JOB ROLE ONLY
-          # (`roles=web`, below) — the web half has no signer and no Solana dependency and keeps
+          # key production may leave unset (key FORMAT; the Solana set and its `_NOT_SET` tripwire
+          # left with the Solana rail, DOC-T.131 · W5). A missing twin therefore drops the JOB ROLE ONLY
+          # (`roles=web`, below) — the web half has no signer and keeps
           # deploying — never a boot on the placeholder, never a slot-wide skip for a role's need.
           CANOPY_ORACLE_MINTER_PRIVATE_KEY: ${{ secrets.CANOPY_ORACLE_MINTER_PRIVATE_KEY }}
           CANOPY_ORACLE_SLASHER_PRIVATE_KEY: ${{ secrets.CANOPY_ORACLE_SLASHER_PRIVATE_KEY }}
           CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY: ${{ secrets.CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY }}
-          CANOPY_SOLANA_WALLET_KEYPAIR: ${{ secrets.CANOPY_SOLANA_WALLET_KEYPAIR }}
-          CANOPY_SOLANA_FEE_PAYER_PUBKEY: ${{ secrets.CANOPY_SOLANA_FEE_PAYER_PUBKEY }}
-          CANOPY_SOLANA_FEE_PAYER_TOKEN_ACCOUNT: ${{ secrets.CANOPY_SOLANA_FEE_PAYER_TOKEN_ACCOUNT }}
-          CANOPY_SOLANA_USDC_MINT_ADDRESS: ${{ secrets.CANOPY_SOLANA_USDC_MINT_ADDRESS }}
           TURBO_SIGNED_STREAM_KEY: ${{ secrets.TURBO_SIGNED_STREAM_KEY }}
           GRAFANA_REMOTE_WRITE_URL: ${{ secrets.GRAFANA_REMOTE_WRITE_URL }}
           GRAFANA_REMOTE_WRITE_USERNAME: ${{ secrets.GRAFANA_REMOTE_WRITE_USERNAME }}
@@ -246,16 +241,16 @@ jobs:
           # Runtime = lazy-fail on first use (warn, don't block). Canon: docs/06_04 §1+§2.
           # The PRODUCTION quintet is EXCLUDED from every set (INF.22 — Environment-scoped,
           # unreadable here). The job role boots on the TESTNET twin set [OPS.37], and that set
-          # is a list of its OWN because it gates the ROLE, not the slot: web has no signer and
-          # no Solana dependency, so a missing twin must not stop the web deploy (as first
+          # is a list of its OWN because it gates the ROLE, not the slot: web has no signer, so a
+          # missing twin must not stop the web deploy (as first
           # shipped it did — the whole slot skipped until a Devnet SPL mint; review 2026-09-02).
           # ⛔ No twinned name is ever RUNTIME here: the overlay turns absence into a present
           # placeholder the guard refuses, so "lazy" would mean "green verify, dead job
           # container" — the exact class BOOT_CRITICAL exists to kill. Membership of all three
           # lists is compared with production's modulo the CANOPY_ prefix by
           # spec/deploy/deploy_workflow_parity_spec.rb.
-          BOOT_CRITICAL="SECRET_KEY_BASE PROVISIONING_MASTER_KEY ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT GCP_PROJECT_ID POSTGRES_PASSWORD CANOPY_REDIS_URL TLS_ORIGIN_CERT_PEM TLS_ORIGIN_KEY_PEM CANOPY_ALCHEMY_POLYGON_RPC_URL CANOPY_ALCHEMY_ETHEREUM_RPC_URL CANOPY_SOLANA_RPC_URL"
-          JOB_CRITICAL="CANOPY_ORACLE_MINTER_PRIVATE_KEY CANOPY_ORACLE_SLASHER_PRIVATE_KEY CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY CANOPY_SOLANA_WALLET_KEYPAIR CANOPY_SOLANA_FEE_PAYER_PUBKEY CANOPY_SOLANA_FEE_PAYER_TOKEN_ACCOUNT CANOPY_SOLANA_USDC_MINT_ADDRESS"
+          BOOT_CRITICAL="SECRET_KEY_BASE PROVISIONING_MASTER_KEY ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT GCP_PROJECT_ID POSTGRES_PASSWORD CANOPY_REDIS_URL TLS_ORIGIN_CERT_PEM TLS_ORIGIN_KEY_PEM CANOPY_ALCHEMY_POLYGON_RPC_URL CANOPY_ALCHEMY_ETHEREUM_RPC_URL"
+          JOB_CRITICAL="CANOPY_ORACLE_MINTER_PRIVATE_KEY CANOPY_ORACLE_SLASHER_PRIVATE_KEY CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY"
           RUNTIME="SENTRY_DSN CARTO_API_KEY HELIUM_WEBHOOK_SECRET TURBO_SIGNED_STREAM_KEY GRAFANA_REMOTE_WRITE_URL GRAFANA_REMOTE_WRITE_USERNAME GRAFANA_REMOTE_WRITE_TOKEN"
 
           missing=""
@@ -568,9 +563,9 @@ jobs:
           # DEPLOY STEP, per workflow. ---
           TURBO_SIGNED_STREAM_KEY: ${{ secrets.TURBO_SIGNED_STREAM_KEY }}
           # --- Web3 money/signing keys: TESTNET twins [OPS.37 ⚖️ founder 2026-09-02] ---
-          # Canopy's `job:` role declares the five quintet NAMES (config/deploy.canopy.yml) and
+          # Canopy's `job:` role declares the quintet NAMES (config/deploy.canopy.yml) and
           # `.kamal/secrets.canopy` remaps each FROM its CANOPY_* twin (B4). Exported under BOTH
-          # spellings, exactly like REDIS_URL and the RPC quartet: the twin feeds the overlay,
+          # spellings, exactly like REDIS_URL and the RPC pair: the twin feeds the overlay,
           # the bare name feeds secrets-common's lookup with the SAME canopy value — so even a
           # run that bypassed the overlay could not hand staging a production key. The
           # production quintet is Environment-scoped and is NOT read on this slot; the RHS of
@@ -581,8 +576,6 @@ jobs:
           CANOPY_ORACLE_SLASHER_PRIVATE_KEY: ${{ secrets.CANOPY_ORACLE_SLASHER_PRIVATE_KEY }}
           ETHEREUM_ANCHOR_PRIVATE_KEY: ${{ secrets.CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY }}
           CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY: ${{ secrets.CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY }}
-          SOLANA_WALLET_KEYPAIR: ${{ secrets.CANOPY_SOLANA_WALLET_KEYPAIR }}
-          CANOPY_SOLANA_WALLET_KEYPAIR: ${{ secrets.CANOPY_SOLANA_WALLET_KEYPAIR }}
           # --- RPC endpoints (Web3::RpcConnectionPool; chain-family boot guard) — TESTNET ---
           # 🔴 [INF.27 move (3), 2026-09-02] Canopy declares `WEB3_CHAIN_ENV: testnet`
           # (config/deploy.canopy.yml), so these resolve to the CANOPY_* twins — under
@@ -596,15 +589,6 @@ jobs:
           CANOPY_ALCHEMY_POLYGON_RPC_URL: ${{ secrets.CANOPY_ALCHEMY_POLYGON_RPC_URL }}
           ALCHEMY_ETHEREUM_RPC_URL: ${{ secrets.CANOPY_ALCHEMY_ETHEREUM_RPC_URL }}
           CANOPY_ALCHEMY_ETHEREUM_RPC_URL: ${{ secrets.CANOPY_ALCHEMY_ETHEREUM_RPC_URL }}
-          SOLANA_RPC_URL: ${{ secrets.CANOPY_SOLANA_RPC_URL }}
-          CANOPY_SOLANA_RPC_URL: ${{ secrets.CANOPY_SOLANA_RPC_URL }}
-          # --- Solana public identifiers of the DEVNET fee-payer — twins, both spellings [OPS.37] ---
-          SOLANA_FEE_PAYER_PUBKEY: ${{ secrets.CANOPY_SOLANA_FEE_PAYER_PUBKEY }}
-          CANOPY_SOLANA_FEE_PAYER_PUBKEY: ${{ secrets.CANOPY_SOLANA_FEE_PAYER_PUBKEY }}
-          SOLANA_FEE_PAYER_TOKEN_ACCOUNT: ${{ secrets.CANOPY_SOLANA_FEE_PAYER_TOKEN_ACCOUNT }}
-          CANOPY_SOLANA_FEE_PAYER_TOKEN_ACCOUNT: ${{ secrets.CANOPY_SOLANA_FEE_PAYER_TOKEN_ACCOUNT }}
-          SOLANA_USDC_MINT_ADDRESS: ${{ secrets.CANOPY_SOLANA_USDC_MINT_ADDRESS }}
-          CANOPY_SOLANA_USDC_MINT_ADDRESS: ${{ secrets.CANOPY_SOLANA_USDC_MINT_ADDRESS }}
           # --- Webhook HMAC (Helium SOS, ARCH.34) ---
           HELIUM_WEBHOOK_SECRET: ${{ secrets.HELIUM_WEBHOOK_SECRET }}
 

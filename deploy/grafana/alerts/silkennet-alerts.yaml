@@ -898,7 +898,7 @@ groups:
 
       # -----------------------------------------------------------------------
       # P1: Sidekiq DeadSet non-empty — job exhausted all retries [ARCH.45].
-      # Money-path job (mint/slash/Solana payout/insurance) у DeadSet = stranded
+      # Money-path job (mint/slash/insurance) у DeadSet = stranded
       # funds/tx без авто-відновлення (in-flight guard не діє — job уже не в черзі)
       # → потребує ручної звірки. 06_03 §2.8 money-path SLO.
       # -----------------------------------------------------------------------
@@ -936,7 +936,7 @@ groups:
         for: 5m
         annotations:
           summary: "Sidekiq DeadSet = {{ $values.B.Value | printf \"%.0f\" }} job(s) вичерпали retry."
-          description: "Job(и) вичерпали всі retry і осіли в DeadSet. Money-path (mint/slash/Solana payout/insurance) тут = можливі stranded funds/tx без авто-відновлення (in-flight guard не діє — job не в черзі). Перевір Sidekiq Web UI → Dead, звір money-path tx у :pending/:sent. ARCH.45 / 06_03 §2.8."
+          description: "Job(и) вичерпали всі retry і осіли в DeadSet. Money-path (mint/slash/insurance) тут = можливі stranded funds/tx без авто-відновлення (in-flight guard не діє — job не в черзі). Перевір Sidekiq Web UI → Dead, звір money-path tx у :pending/:sent. ARCH.45 / 06_03 §2.8."
           runbook_url: "docs/05_02_Proof_of_Growth_Pipeline.md"
         labels:
           severity: warning
@@ -1242,7 +1242,7 @@ groups:
         for: 30m
         annotations:
           summary: "Прохід treasury-monitor не ЗАВЕРШУВАВСЯ {{ $values.B.Value | printf \"%.0f\" }} с (>2 год) — money-path ґейджі показують ОСТАННЄ ВІДОМЕ, не поточне."
-          description: "TreasuryMonitorWorker (cron */15, config/sidekiq.yml, черга web3_low) не доходить до штампа: або не запускається, або один із трьох підпроходів падає в свій ковтальний rescue. Наслідок ТИХИЙ і саме тому дорогий — замерзають silkennet_blockchain_manual_review_depth · _limbo_locked_total · chain_audit_delta · mint_volume_window_scc, а їхні власні правила лишаються зеленими над старим числом. Глибини якоря сюди НЕ входять — їх знімає окремий семплер зі своїм правилом sn-alert-ethereum-anchor-sample-stale. ⚠️ Ще один ґейдж проходу — oracle_balance_ratio — сюди СВІДОМО не входить: його тишу вже озвучує sn-alert-treasury-check-errors (INF.26), і подвійне свідчення зробило б із кожного провайдер-аутеджу ще й stale-тривогу. Дії: sidekiq-cron, глибина черги web3_low, потім лог '🛑 [Treasury]' — він називає, який саме підпрохід проковтнув. 00_07 S2.4 / 06_03 §2.9."
+          description: "TreasuryMonitorWorker (cron */15, config/sidekiq.yml, черга web3_low) не доходить до штампа: або не запускається, або один із двох алертованих підпроходів (money-path · mint-volume) падає в свій ковтальний rescue. Наслідок ТИХИЙ і саме тому дорогий — замерзають silkennet_blockchain_manual_review_depth · _limbo_locked_total · chain_audit_delta · mint_volume_window_scc, а їхні власні правила лишаються зеленими над старим числом. Глибини якоря сюди НЕ входять — їх знімає окремий семплер зі своїм правилом sn-alert-ethereum-anchor-sample-stale. ⚠️ Ще один ґейдж проходу — oracle_balance_ratio — сюди СВІДОМО не входить: його тишу вже озвучує sn-alert-treasury-check-errors (INF.26), і подвійне свідчення зробило б із кожного провайдер-аутеджу ще й stale-тривогу. Дії: sidekiq-cron, глибина черги web3_low, потім лог '🛑 [Treasury]' — він називає, який саме підпрохід проковтнув. 00_07 S2.4 / 06_03 §2.9."
         labels:
           severity: warning
           component: treasury
@@ -2264,8 +2264,7 @@ groups:
       # Для слешу це не «пізніше повторить»: договір лишається `:breached` без спалення, а
       # машинного повтору свідомо немає — людина мусить усунути причину (SLASHER_ROLE · газ;
       # нульовий баланс = ухиляння) і пройти рецепт 06_08 §4.6. Пауза слеш НЕ блокує [B-07].
-      # ⚠️ Стеля: Polygon-рядки поллера й MintingRollbackService — Solana має власні
-      # шляхи й сюди не рахуються.
+      # ⚠️ Стеля: Polygon-рядки поллера й MintingRollbackService; рядки інших мереж сюди не рахуються.
       # -----------------------------------------------------------------------
       - uid: sn-alert-money-tx-reverted
         title: "⚠️ Money tx reverted on-chain (mint / slash)"

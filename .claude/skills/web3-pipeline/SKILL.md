@@ -41,9 +41,9 @@ unit/direction trap, the minting guard-clauses, SLASH-1 positive-A — are inlin
 2. `manual_review` — не черга на розгляд, а DOUBLE-SPEND GUARD: tx_hash є, результат невідомий, кошти заблоковані до ручної перевірки
 3. `batchMint` bisects a reverting batch to isolate the poisoned record — never bypass the dry-run, and bisect only WITHIN one archive-root subgroup
 4. Dynamic tax is governance-read, applies to `batchMint` ONLY, and is on from genesis — a single `mint()` never taxes, and an RPC failure fails to `false`
-5. Solana reward is `10,000 + growth_points * 100` lamports, signed Ed25519 — not secp256k1 — with the ATA resolved by owner
+5. Знято зі зрізом W5 (DOC-T.131, 2026-11-30): Solana-мікровинагороди (лампорти, Ed25519-підпис, ATA за власником) більше не існують
 6. The partition helper depends on CARDINALITY — one known row versus a SET — and a `status`-scan deliberately stays unbounded
-7. Solana payouts flip from per-event to hourly batching the moment `solana_batch_threshold_usdc` rises above zero
+7. Знято зі зрізом W5 (DOC-T.131, 2026-11-30): батч-виплат Solana з порогом `solana_batch_threshold_usdc` більше немає
 8. Slashing fires ONLY on positive Cat-A [SLASH-1 §3.2]
 9. Slashing uplift combines CORRELATED signals with `max()`, never a sum — and its two predicates have OPPOSITE defaults (whitelist ⊥ blacklist)
 10. Persist the `:pending` intent BEFORE the on-chain call, and treat `:manual_review` as age-UNBOUNDED — a windowed re-fire is a calendar bug, not a race

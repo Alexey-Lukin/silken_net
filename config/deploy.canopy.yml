@@ -52,7 +52,7 @@
 #       REPLACES arrays and UNIONS hash keys, so an omitted `job:` (or a `job:` without its own
 #       `env.secret`) would INHERIT the base role's quintet — whose values are production-
 #       environment-scoped (INF.22) and arrive present-empty "" on this slot. Declaring the
-#       same five NAMES here makes `.kamal/secrets.canopy` remap each from its `CANOPY_*`
+#       same NAMES here makes `.kamal/secrets.canopy` remap each from its `CANOPY_*`
 #       twin (invariant B4), so the job container signs with TESTNET keys and nothing else.
 #       Carrier: `scripts/deploy_secret_scan.rb` invariant B3 (hash form ⇒ own quintet array).
 #   (2) The aliases are DISJOINT from the production ones (`silken-*`) — and since 2026-09-03
@@ -103,7 +103,6 @@ servers:
         - ORACLE_MINTER_PRIVATE_KEY
         - ORACLE_SLASHER_PRIVATE_KEY
         - ETHEREUM_ANCHOR_PRIVATE_KEY
-        - SOLANA_WALLET_KEYPAIR
   coap:
     # No hosts ⇒ Kamal never boots it on this destination — see (3) above.
     hosts: []
@@ -208,9 +207,8 @@ env:
     #   (5) deploy ORDER — contracts BEFORE the slot's first raise (06_01 DEPLOY-DAY Фаза 2t).
     #       Machine witness that it held: `spec/deploy/web3_env_loudness_spec.rb` resolves this
     #       role through Kamal and asserts the web container carries no address placeholder.
-    # ⚠️ EVM from `Deploy.s.sol` (Amoy + Sepolia); there is no Solana program in this repo, so
-    # the Devnet leg is an SPL mint + fee-payer ATA by hand — its four identifiers ride the
-    # `CANOPY_SOLANA_*` twins through `.kamal/secrets.canopy`, job-only. ✅ Canopy's own `job:`
+    # ⚠️ EVM from `Deploy.s.sol` (Amoy + Sepolia) — the only chain family left on this slot (the
+    # Solana Devnet leg left with the Solana rail, DOC-T.131 · W5). ✅ Canopy's own `job:`
     # role and testnet SIGNER keys are settled (⚖️ founder 2026-09-02, keys first, role second
     # — see the `servers:` block above); this line is what makes those keys legal here.
     WEB3_CHAIN_ENV: testnet
@@ -218,11 +216,9 @@ env:
     # declares must be overridden here (deep_merge = keys-UNION), or canopy inherits a MAINNET
     # fallback and the cascade lands staging on real value one outage later; the boot guard's
     # chain axis (`RPC_FALLBACK_URL_ENVS`) refuses that boot, which is the machine witness.
-    # Measured live from the app VM 2026-09-02. Solana: one twin only — no second keyless
-    # devnet endpoint answered (dRPC 403, PublicNode 403), so FALLBACK_2 stays ABSENT, never empty.
+    # Measured live from the app VM 2026-09-02.
     POLYGON_RPC_URL_FALLBACK_1: "https://polygon-amoy-bor-rpc.publicnode.com"
     POLYGON_RPC_URL_FALLBACK_2: "https://polygon-amoy.drpc.org"
-    SOLANA_RPC_URL_FALLBACK_1: "https://api.devnet.solana.com"
     # [INF.27 move (4)] Polygon Amoy (chainId 80002) — outputs of the `Deploy.s.sol` broadcast
     # of 2026-09-01 (DEPLOY-1 Фаза 2t), verified by bytecode + live calls + the SEC.1 role
     # matrix; EIP-55 exactly as printed, which is what the boot guard checks. Public on-chain

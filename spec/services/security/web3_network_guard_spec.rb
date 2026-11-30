@@ -9,17 +9,16 @@ RSpec.describe Security::Web3NetworkGuard do
     let(:mainnet_rpcs) do
       {
         "ALCHEMY_POLYGON_RPC_URL"  => "https://polygon-mainnet.g.alchemy.com/v2/key",
-        "ALCHEMY_ETHEREUM_RPC_URL" => "https://eth-mainnet.g.alchemy.com/v2/key",
-        "SOLANA_RPC_URL"           => "https://api.mainnet-beta.solana.com"
+        "ALCHEMY_ETHEREUM_RPC_URL" => "https://eth-mainnet.g.alchemy.com/v2/key"
       }
     end
 
     # [E.2 / ARCH.47] A clean strict env uses PHYSICALLY SEPARATE minter + slasher keys.
     # A bare-ORACLE_PRIVATE_KEY-only env is NOT clean — both roles would resolve to one
     # address and collide on a single oracle lock (the canon 00_04 §6 rule, now boot-enforced).
-    # The silent-address set (treasury + SCC/SFC + the L1 anchor) and the Solana signer set are part of a
-    # clean signer env: their read-sites fail SILENT (rescue umbrellas / no-escalation batch
-    # loop), so boot presence is the only loud gate they have.
+    # The silent-address set (treasury + SCC/SFC + the L1 anchor) is part of a clean signer env:
+    # its read-sites fail SILENT (rescue umbrellas), so boot presence is the only loud gate it has.
+    # (The Solana signer set left with the Solana rail — DOC-T.131 · W5.)
     let(:clean_env) do
       mainnet_rpcs.merge(
         "ORACLE_MINTER_PRIVATE_KEY"      => "b" * 64,
@@ -27,11 +26,7 @@ RSpec.describe Security::Web3NetworkGuard do
         "DAO_TREASURY_ADDRESS"           => "0x#{'a' * 40}",
         "CARBON_COIN_CONTRACT_ADDRESS"   => "0x#{'b' * 40}",
         "FOREST_COIN_CONTRACT_ADDRESS"   => "0x#{'c' * 40}",
-        "ETHEREUM_ANCHOR_CONTRACT"       => "0x#{'d' * 40}",
-        "SOLANA_WALLET_KEYPAIR"          => "keypair",
-        "SOLANA_FEE_PAYER_PUBKEY"        => "pubkey",
-        "SOLANA_FEE_PAYER_TOKEN_ACCOUNT" => "token-account",
-        "SOLANA_USDC_MINT_ADDRESS"       => "usdc-mint"
+        "ETHEREUM_ANCHOR_CONTRACT"       => "0x#{'d' * 40}"
       )
     end
 
@@ -46,21 +41,9 @@ RSpec.describe Security::Web3NetworkGuard do
     end
 
     # [OPS.37 review 2026-09-02] The canopy overlay (`.kamal/secrets.canopy`, B4) turns an
-    # ABSENT twin into a PRESENT `…_NOT_SET` placeholder, and presence is exactly what the
-    # Solana branch tests — measured blind: `"CANOPY_SOLANA_WALLET_KEYPAIR_NOT_SET".present?`
-    # is true, so a job role booted on eight placeholders passed the guard and would have
-    # surfaced per-event as `Invalid Base58 character '_'` in a DeadSet nothing scrapes.
-    # The tripwire is scoped like the presence rule it sits in (a non-signer never sees it).
-    it "refuses the deploy placeholder on the Solana signer set — presence alone is blind to it" do
-      env = clean_env.merge("SOLANA_WALLET_KEYPAIR" => "CANOPY_SOLANA_WALLET_KEYPAIR_NOT_SET")
-      aggregate_failures do
-        expect(described_class.violations(env))
-          .to include(a_string_matching(/\[solana\] SOLANA_WALLET_KEYPAIR carries the deploy placeholder/))
-        expect(described_class.violations(env, signer_process: false)).to be_empty
-      end
-    end
-
-    # A URL placeholder is the same shape one family over: present, not a testnet marker,
+    # ABSENT twin into a PRESENT `…_NOT_SET` placeholder, and `"…_NOT_SET".present?` is true —
+    # first measured on the Solana signer set (that example left with the Solana rail, W5).
+    # A URL placeholder is the same shape: present, not a testnet marker,
     # so on a mainnet slot it passed both the presence and the chain scan and would have
     # failed silently inside ChainAuditService's RPC rescue.
     it "refuses the deploy placeholder on the silent Polygon RPC" do
@@ -73,11 +56,6 @@ RSpec.describe Security::Web3NetworkGuard do
 
     it "flags a Polygon Amoy testnet RPC" do
       env = clean_env.merge("ALCHEMY_POLYGON_RPC_URL" => "https://polygon-amoy.g.alchemy.com/v2/key")
-      expect(described_class.violations(env)).to include(a_string_matching(/\[chain\].*TESTNET/))
-    end
-
-    it "flags a Solana devnet RPC" do
-      env = clean_env.merge("SOLANA_RPC_URL" => "https://api.devnet.solana.com")
       expect(described_class.violations(env)).to include(a_string_matching(/\[chain\].*TESTNET/))
     end
 
@@ -99,8 +77,7 @@ RSpec.describe Security::Web3NetworkGuard do
       let(:testnet_rpcs) do
         {
           "ALCHEMY_POLYGON_RPC_URL"  => "https://polygon-amoy.g.alchemy.com/v2/key",
-          "ALCHEMY_ETHEREUM_RPC_URL" => "https://eth-sepolia.g.alchemy.com/v2/key",
-          "SOLANA_RPC_URL"           => "https://api.devnet.solana.com"
+          "ALCHEMY_ETHEREUM_RPC_URL" => "https://eth-sepolia.g.alchemy.com/v2/key"
         }
       end
 
@@ -143,32 +120,31 @@ RSpec.describe Security::Web3NetworkGuard do
       # The blank-skip is load-bearing only on a TESTNET slot: a mainnet slot skips a blank
       # value whether or not the branch exists ("" carries no marker either way), whereas on
       # testnet a blank judged as an endpoint reads as MAINNET. Dropping `next if url.blank?`
-      # reddens THIS example, not its mainnet twin — canopy deliberately leaves
-      # SOLANA_RPC_URL_FALLBACK_2 absent (PublicNode/dRPC answer 403 for Solana).
-      it "skips a blank fallback slot on a testnet slot (presence is optional, the canopy shape)" do
+      # reddens THIS example, not its mainnet twin. (Its first subject — canopy's absent
+      # SOLANA_RPC_URL_FALLBACK_2 — left with the Solana rail, W5; the cascade stays optional.)
+      it "skips a blank fallback slot on a testnet slot (presence is optional by design)" do
         env = clean_env.merge(testnet_rpcs).merge("WEB3_CHAIN_ENV" => "testnet",
-                                                 "SOLANA_RPC_URL_FALLBACK_1" => "https://api.devnet.solana.com",
-                                                 "SOLANA_RPC_URL_FALLBACK_2" => "")
-        expect(described_class.violations(env).grep(/SOLANA_RPC_URL_FALLBACK_2/)).to be_empty
+                                                 "POLYGON_RPC_URL_FALLBACK_1" => "https://polygon-amoy-bor-rpc.publicnode.com",
+                                                 "POLYGON_RPC_URL_FALLBACK_2" => "")
+        expect(described_class.violations(env).grep(/POLYGON_RPC_URL_FALLBACK_2/)).to be_empty
       end
 
       it "passes a testnet slot whose fallbacks are testnet twins (the canopy shape)" do
         env = clean_env.merge(testnet_rpcs).merge(
           "WEB3_CHAIN_ENV" => "testnet",
           "POLYGON_RPC_URL_FALLBACK_1" => "https://polygon-amoy-bor-rpc.publicnode.com",
-          "SOLANA_RPC_URL_FALLBACK_1" => "https://api.devnet.solana.com"
+          "POLYGON_RPC_URL_FALLBACK_2" => "https://polygon-amoy.drpc.org"
         )
         expect(described_class.violations(env)).to be_empty
       end
 
-      # Registry parity: every cascade key EITHER reader can land on is chain-judged here —
-      # a fallback registered in one file and not the other would be judged by nobody. Two
-      # readers, not one: the EVM pool registry and Solana's own list (its cascade is read by
-      # `Solana::MintingService#execute_rpc_call`, not by the pool).
-      it "chain-judges every fallback key the RPC pool registry and the Solana cascade can land on" do
-        pool_keys   = Web3::RpcConnectionPool::NETWORK_FALLBACK_ENV_KEYS.values.flatten.uniq
-        solana_keys = Solana::MintingService::RPC_FALLBACK_ENV_KEYS
-        expect(described_class::RPC_FALLBACK_URL_ENVS).to include(*(pool_keys + solana_keys).uniq)
+      # Registry parity: every cascade key the reader can land on is chain-judged here — a
+      # fallback registered in one file and not the other would be judged by nobody. ONE reader
+      # since the W5 cut (Solana's own cascade left with its rail), so the sets must be EQUAL:
+      # a key the guard judges but no reader uses is a stale entry, not extra safety.
+      it "chain-judges exactly the fallback keys the RPC pool registry can land on" do
+        pool_keys = Web3::RpcConnectionPool::NETWORK_FALLBACK_ENV_KEYS.values.flatten.uniq
+        expect(described_class::RPC_FALLBACK_URL_ENVS).to match_array(pool_keys)
       end
 
       it "still flags a testnet endpoint when no chain family is declared (fail-closed default)" do
@@ -343,14 +319,6 @@ RSpec.describe Security::Web3NetworkGuard do
       expect(described_class.violations(env).join).not_to include("deadbeef")
     end
 
-    # --- Solana signer set: presence (no stub mode; batch loop has no escalation) ---
-
-    it "flags a missing Solana credential in the signer process" do
-      env = clean_env.except("SOLANA_WALLET_KEYPAIR")
-      expect(described_class.violations(env))
-        .to include(a_string_matching(/\[solana\].*SOLANA_WALLET_KEYPAIR.*not set/))
-    end
-
     # --- process scoping: THREE classes, not two ---------------------------
     #
     # 🔴 This block used to be one context named "(web / coap containers)" asserting
@@ -387,7 +355,7 @@ RSpec.describe Security::Web3NetworkGuard do
       end
 
       it "still flags a testnet RPC" do
-        env = mainnet_rpcs.merge("SOLANA_RPC_URL" => "https://api.devnet.solana.com")
+        env = mainnet_rpcs.merge("ALCHEMY_ETHEREUM_RPC_URL" => "https://eth-sepolia.g.alchemy.com/v2/key")
         expect(described_class.violations(env, **kwargs))
           .to include(a_string_matching(/\[chain\].*TESTNET/))
       end
@@ -395,7 +363,6 @@ RSpec.describe Security::Web3NetworkGuard do
       it "demands NO address — coap.env carries none (observation, not a gated invariant)" do
         violations = described_class.violations(mainnet_rpcs, **kwargs)
         expect(violations).not_to include(a_string_matching(/\[address\]/))
-        expect(violations).not_to include(a_string_matching(/\[solana\]/))
       end
 
       # [INF.27 Q3 ⚖️ 2026-09-01] Format is scoped like presence: a class that reads no
@@ -441,10 +408,9 @@ RSpec.describe Security::Web3NetworkGuard do
         expect(described_class.violations(env, **kwargs)).to be_empty
       end
 
-      it "does not demand signer keys or the Solana set" do
+      it "does not demand signer keys" do
         violations = described_class.violations(mainnet_rpcs, **kwargs)
         expect(violations).not_to include(a_string_matching(/\[oracle-key\]/))
-        expect(violations).not_to include(a_string_matching(/\[solana\]/))
       end
 
       # [INF.27 Q3] Format follows the same per-variable scope as presence, so on a web-only
@@ -533,7 +499,7 @@ RSpec.describe Security::Web3NetworkGuard do
     #     subject (§Guard-craft #65). A mutant must be checked IN PLACE before its colour
     #     means anything.
     # ⛔ Still not evidence for this block, and kept for other reasons: "does not demand
-    # signer keys or the Solana set" (pins the older signer scoping of OTHER axes) and
+    # signer keys" (pins the older signer scoping of OTHER axes) and
     # "demands ALL FOUR addresses" (green under every mutant here; it is the only example
     # covering the production job combination and reds only when BOTH kwargs are required
     # at once). Two examples surviving all four mutants is the honest count.

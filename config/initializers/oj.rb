@@ -7,7 +7,7 @@
 # Oj замінює стандартний Ruby JSON парсер на надшвидкий C-модуль.
 #
 # Чому це критично для SilkenNet:
-# 1. Blockchain RPC (Polygon, Ethereum, Solana) повертають великі JSON-відповіді,
+# 1. Blockchain RPC (Polygon, Ethereum) повертають великі JSON-відповіді,
 #    які парсяться у Web3::HttpClient — Oj прискорює це у 3–10×.
 # 2. Blueprinter серіалізує API-відповіді для 26 контролерів — Oj пришвидшує
 #    генерацію JSON-відповідей для кожного запиту.

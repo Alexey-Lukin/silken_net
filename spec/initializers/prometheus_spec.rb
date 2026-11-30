@@ -251,14 +251,12 @@ RSpec.describe SilkenNet::Metrics do
   end
 
   # -----------------------------------------------------------------------
-  # ARCH.45: money-path idempotency observability (slash/payout SLO + DeadSet)
+  # ARCH.45: money-path idempotency observability (slash SLO + DeadSet; Solana payout SLO — знято W5)
   # -----------------------------------------------------------------------
   describe "ARCH.45 — money-path idempotency observability" do
     %i[
       silkennet_slash_attempts_total
       silkennet_slash_success_total
-      silkennet_solana_payout_attempts_total
-      silkennet_solana_payout_success_total
     ].each do |name|
       it "registers #{name} counter" do
         expect(described_class::REGISTRY.get(name)).to be_a(Prometheus::Client::Counter)
@@ -271,14 +269,6 @@ RSpec.describe SilkenNet::Metrics do
 
     it "increments slash attempts/success counters" do
       [ described_class::SLASH_ATTEMPTS_TOTAL, described_class::SLASH_SUCCESS_TOTAL ].each do |m|
-        before_val = m.get
-        m.increment
-        expect(m.get).to eq(before_val + 1.0)
-      end
-    end
-
-    it "increments Solana payout attempts/success counters" do
-      [ described_class::SOLANA_PAYOUT_ATTEMPTS_TOTAL, described_class::SOLANA_PAYOUT_SUCCESS_TOTAL ].each do |m|
         before_val = m.get
         m.increment
         expect(m.get).to eq(before_val + 1.0)

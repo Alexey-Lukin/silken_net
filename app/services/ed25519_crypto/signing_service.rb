@@ -5,11 +5,10 @@ require "ed25519"
 
 module Ed25519Crypto
   # =========================================================================
-  # 🔐 ED25519 SIGNING SERVICE (Криптографічний модуль для non-EVM мереж)
+  # 🔐 ED25519 SIGNING SERVICE (Ed25519 поза EVM: атестація й машинна автентифікація)
   # =========================================================================
-  # Надає Ed25519-криптографію для підпису транзакцій у мережах, що не використовують
-  # secp256k1 (EVM). Гем `eth` покриває лише EVM-мережі (Polygon, Ethereum),
-  # тоді як Solana та peaq (Substrate) потребують Ed25519.
+  # Надає Ed25519-криптографію там, де secp256k1 (гем `eth`, лише EVM) не годиться:
+  # підписи пристроїв і шлюзів та машинна автентифікація.
   #
   # Використання:
   #   # Генерація нової пари ключів
@@ -21,9 +20,10 @@ module Ed25519Crypto
   #   # Верифікація підпису
   #   valid = Ed25519Crypto::SigningService.verify(public_key_hex, signature_hex, message)
   #
-  # Мережі:
-  #   - Solana: підпис транзакцій мікро-винагород (USDC SPL Token Transfer)
-  #   - peaq: підпис DID-документів для Machine Identity Passport
+  # Споживачі: M2M-автентифікація шлюзу (`M2mAuthController`), QATT-атестація Королеви
+  # (`UnpackTelemetryWorker`, `QattEnvelopeSignature`), підписані події пристрою
+  # (`DeviceEventWorker`), заводське провіжування голосу шлюзу (`FactoryFlashing::Session`).
+  # ⊕ [DOC-T.131 · W5] Мережеві споживачі — peaq (DID) і Solana (виплати USDC) — зняті зрізом W5.
   # =========================================================================
   class SigningService
     SEED_BYTES = 32

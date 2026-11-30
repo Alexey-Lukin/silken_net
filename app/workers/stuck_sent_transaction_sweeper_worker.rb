@@ -17,8 +17,8 @@
 #
 # Covers the rails that actually persist a `BlockchainTransaction` row: mint /
 # burn / insurance.
-# Solana/anchor reconcile via their own crons — out of scope here (see 00_07 ARCH.55);
-# Celo's own poller left with the Celo rail (W5 cut).
+# The anchor reconciles via its own crons — out of scope here (see 00_07 ARCH.55);
+# Celo's poller and Solana's reconcile cron left with their rails (W5 cut).
 #
 # [sent_at, NOT created_at] The threshold keys on broadcast time (sent_at),
 # because a tx can sit :pending for a long time before it is broadcast (KYC skip,
@@ -63,10 +63,10 @@ class StuckSentTransactionSweeperWorker
   def perform
     cutoff = STUCK_THRESHOLD.ago
 
-    # [P2-3] ТІЛЬКИ EVM: BlockchainConfirmationWorker полить Polygon RPC. Solana теж ставить
-    # `sent_at` (mark_as_sent!) + має ВЛАСНИЙ reconcile-крон (solana_batch_payout; Celo знято зрізом W5)
-    # → без цього фільтра Solana-payout летів би у Polygon-поллер → 15-20хв wasted RPC + передчасний
-    # manual_review (Polygon не має Solana-signature).
+    # [P2-3] ТІЛЬКИ EVM: BlockchainConfirmationWorker полить Polygon RPC. Рядки `solana`/`celo`
+    # (до W1; писачів і їхні reconcile-крони знято зрізом W5) теж мають `sent_at` — без фільтра
+    # вони летіли б у Polygon-поллер → марний RPC + передчасний manual_review (у Polygon їхньої
+    # signature немає). Без поллера вони лишаються у :sent, і це названа ціна зрізу.
     stuck = BlockchainTransaction.status_sent
                                  .where(blockchain_network: "evm")
                                  .where("sent_at < ?", cutoff)

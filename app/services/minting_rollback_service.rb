@@ -35,7 +35,7 @@ class MintingRollbackService < ApplicationService
     # входах — телеметричному й явному `transactions:`: у чужого рядка `locked_points`
     # завжди `nil`, і legacy-гілка `perform_safe_rollback` зняла б `amount × 10 000`
     # балів зі спільного холду гаманця, тобто чужі живі мінти. Його долю вирішує
-    # власний тракт (Solana · Etherisc), не відкат мінту.
+    # власний тракт (Etherisc), не відкат мінту.
     txs = resolve_transactions.to_a.select(&:own_currency?)
     return if txs.blank?
 
@@ -141,14 +141,13 @@ class MintingRollbackService < ApplicationService
   # Перевіряємо стан транзакції на блокчейні через RPC.
   # Повертає :confirmed, :reverted, :pending або :unknown
   #
-  # [MULTICHAIN]: Solana використовує інший RPC-метод (getTransaction),
-  # тому обробка відрізняється від EVM-мереж (eth_getTransactionReceipt).
+  # ⊕ [DOC-T.131 · W5] Гілку Solana (`getTransaction`) знято разом із Solana-ногою, як і
+  # гілку Celo: сервіс бере лише рядки ВЛАСНОЇ валюти (`perform`), а рядки мережі solana
+  # писав лише сервіс виплат у `usdc` — жоден писач рядка `solana` + власна валюта не виробляв.
+  # Якщо такий рядок колись зʼявиться, EVM-запит квитанції на base58-хеш дасть :pending/:unknown
+  # → manual_review, тобто fail-safe, не відкат.
   def fetch_transaction_receipt(tx)
-    if tx.solana_network?
-      fetch_solana_transaction_status(tx)
-    else
-      fetch_evm_transaction_receipt(tx)
-    end
+    fetch_evm_transaction_receipt(tx)
   rescue StandardError => e
     Rails.logger.error "🛑 [Web3] Не вдалося отримати receipt для TX ##{tx.id}: #{e.message}"
     :unknown
@@ -180,30 +179,6 @@ class MintingRollbackService < ApplicationService
     envelope = client.eth_get_transaction_receipt(tx.tx_hash)
     # [ARCH.50] tri-state classification extracted to the shared One-Home classifier.
     Web3::EvmReceiptClassifier.classify(envelope)
-  end
-
-  # Solana: JSON-RPC getTransaction
-  # Solana не використовує eth gem, тому робимо HTTP-запит напряму.
-  def fetch_solana_transaction_status(tx)
-    solana_url = ENV.fetch("SOLANA_RPC_URL", nil)
-    return :unknown unless solana_url
-
-    response = Web3::HttpClient.post(solana_url,
-      body: {
-        jsonrpc: "2.0", id: 1, method: "getTransaction",
-        params: [ tx.tx_hash, { encoding: "json", commitment: "confirmed" } ]
-      },
-      service_name: "Solana"
-    )
-
-    result = response.parsed_body&.dig("result")
-    return :pending if result.nil?
-
-    if result.dig("meta", "err").nil?
-      :confirmed
-    else
-      :reverted
-    end
   end
 
   # Безпечний rollback: тільки коли tx_hash ВІДСУТНІЙ (транзакція не покинула бекенд).

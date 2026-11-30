@@ -60,7 +60,6 @@ servers:
         - ORACLE_MINTER_PRIVATE_KEY
         - ORACLE_SLASHER_PRIVATE_KEY
         - ETHEREUM_ANCHOR_PRIVATE_KEY
-        - SOLANA_WALLET_KEYPAIR
   # CoAP/UDP telemetry intake daemon (INF.17) — dormant fallback to the anchor systemd daemon.
   # kamal-proxy is HTTP-only, so UDP bypasses it: the container publishes 5683/udp
   # directly on the host (NOT via boot.proxy.publish — that would park the port on
@@ -236,11 +235,7 @@ env:
     # --- RPC endpoints (SSOT names expected by Web3::RpcConnectionPool) ---
     - ALCHEMY_POLYGON_RPC_URL
     - ALCHEMY_ETHEREUM_RPC_URL
-    - SOLANA_RPC_URL
-    # --- Solana public identifiers (the signing keypair is job-only) ---
-    - SOLANA_FEE_PAYER_PUBKEY
-    - SOLANA_FEE_PAYER_TOKEN_ACCOUNT
-    - SOLANA_USDC_MINT_ADDRESS
+    # ⊕ [DOC-T.131 · W5] Solana RPC + public identifiers (and Celo's) left with their rails.
     # --- Webhook HMAC: Helium SOS (ARCH.34; HeliumSosController raises SecurityError
     #     per-request under WEB3_STRICT_MODE without it) ---
     - HELIUM_WEBHOOK_SECRET
@@ -343,7 +338,6 @@ env:
     # account vendor (Infura/QuickNode) — 00_07 ARCH.114.
     POLYGON_RPC_URL_FALLBACK_1: "https://polygon-bor-rpc.publicnode.com"
     POLYGON_RPC_URL_FALLBACK_2: "https://polygon.drpc.org"
-    SOLANA_RPC_URL_FALLBACK_1: "https://api.mainnet-beta.solana.com"
 
     # --- Web3 contract addresses (post-`forge deploy`; fill before first mint) ---
     # Public on-chain addresses (not secrets) but unknown until contracts deploy → placeholder.

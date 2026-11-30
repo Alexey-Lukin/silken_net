@@ -247,7 +247,7 @@ RSpec.configure do |config|
   end
 
   # [TEST.2] Snapshot + restore ENV around every example. Чимало спеків мутують
-  # ENV напряму (feature-флаги, ORACLE-ключі, SOLANA_*, STRESS_*…) без restore
+  # ENV напряму (feature-флаги, ORACLE-ключі, STRESS_*…) без restore
   # або з restore через `after`/inline — а той біжить РАНІШЕ за тіардаун
   # `stub_const("ENV", …)`, тож чистить стаблений Hash, а реальна змінна тече в
   # наступні приклади (саме так утік TELEMETRY_CCM_ENABLED → chunk_size 29 → 21-

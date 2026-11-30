@@ -32,10 +32,10 @@
 # admin token + set secrets); presence stays owned by `verify-secrets`.
 
 # Env-scoped money/signing quintet (docs/06_04 §1; = deploy_secret_scan.rb SIGNING_QUINTET).
-# [DOC-T.131 · W5] Celo знято зрізом W5; імʼя «quintet» перегляне фінальний свіп W5.
+# [DOC-T.131 · W5] Celo й Solana знято зрізом W5 (набір — трійка); імʼя «quintet» перегляне фінальний свіп W5.
 SIGNING_QUINTET = %w[
   ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY
-  ETHEREUM_ANCHOR_PRIVATE_KEY SOLANA_WALLET_KEYPAIR
+  ETHEREUM_ANCHOR_PRIVATE_KEY
 ].freeze
 
 RETIRED    = %w[ORACLE_PRIVATE_KEY].freeze                                # INF.22 retired
@@ -115,7 +115,7 @@ def self_test
     [ "clean",          { repo_secrets: [], env_secrets: q, variables: WIF_VARS },                             0, 0 ],
     [ "money at repo",  { repo_secrets: [ "ORACLE_MINTER_PRIVATE_KEY" ], env_secrets: q, variables: WIF_VARS }, 1, 0 ],
     [ "money at org",   { repo_secrets: [], env_secrets: q, variables: WIF_VARS, org_secrets: [ "ORACLE_MINTER_PRIVATE_KEY" ] }, 1, 0 ],
-    [ "money miss env", { repo_secrets: [], env_secrets: q - [ "SOLANA_WALLET_KEYPAIR" ], variables: WIF_VARS }, 0, 1 ],
+    [ "money miss env", { repo_secrets: [], env_secrets: q - [ "ETHEREUM_ANCHOR_PRIVATE_KEY" ], variables: WIF_VARS }, 0, 1 ],
     [ "retired zombie", { repo_secrets: [ "ORACLE_PRIVATE_KEY" ], env_secrets: q, variables: WIF_VARS },        0, 1 ],
     [ "wif as secret",  { repo_secrets: WIF_VARS, env_secrets: q, variables: [] },                             0, 4 ],
     [ "kredis footgun", { repo_secrets: [ "KREDIS_REDIS_URL" ], env_secrets: q, variables: WIF_VARS },          0, 1 ]

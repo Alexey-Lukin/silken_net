@@ -160,12 +160,12 @@ class BlockchainTransaction < ApplicationRecord
   # `net_minted_supply` питає валюту й мережі не бачить за побудовою, тож рядок,
   # чия сума виражена в чужій валюті, доданий сюди під `:carbon_coin`, підсумується
   # намінтованим SCC. Саме так і сталося: Solana-мікровинагороди писались у USDC
-  # під `:carbon_coin` ([ARCH.120]) — див. `Solana::MintingService`.
+  # під `:carbon_coin` ([ARCH.120]; сервіс знято зрізом W5, DOC-T.131).
   enum :token_type, { carbon_coin: 0, forest_coin: 1, cusd: 2, usdc: 3 }, prefix: true
 
   # 💰 [INS.1 · ARCH.120-сиблінг, 2026-11-04] Валюти, які ЕМІТУЮТЬ наші контракти, — і лише
   # їхні рядки мають право входити в мінт-воронку та в її відкат. `cusd`/`usdc` — чужі
-  # гроші (Celo-винагорода, Solana-виплата, Etherisc-USDC), і їхні рядки теж народжуються
+  # гроші (Etherisc-USDC; Celo-винагорода й Solana-виплата — писачів знято зрізом W5, рядки до W1), і їхні рядки теж народжуються
   # `:pending`: auto-discovery мережі не фільтрує, а claim фільтрує мережу, не валюту, тож
   # Etherisc-рядок (`evm`, `direction: :mint` за дефолтом) під `carbon_coin` ЗМІНТИВСЯ б
   # як SCC поверх зовнішньої виплати, а під власною валютою падав на «Невідомий тип
@@ -455,15 +455,14 @@ class BlockchainTransaction < ApplicationRecord
   # партицію, тож `created_at` лишається самим лише `Filter` (EXPLAIN 2026-08-07: 9 із 9 листів
   # у плані). Доти цей рядок стверджував протилежне — і три call-site-коментарі успадкували
   # заяву звідси. Ціна прийнятна свідомо (обґрунтування нижче), але вона Є. Покриває всю
-  # родину (burn 2h · Solana payout / insurance /
-  # Etherisc 7d); `:manual_review` + configurable window роблять його суворо потужнішим за колишній
+  # родину (burn 2h · insurance / Etherisc 7d; Solana payout 7d — знято зрізом W5); `:manual_review` + configurable window роблять його суворо потужнішим за колишній
   # flat `in_flight`-scope (видалено в ARCH.51 як dead code — 0 callerів). DRY-джерело lookup-патерну
-  # для BatchPayoutService + InsurancePayoutWorker + BurningService. Anchor має власний
+  # для InsurancePayoutWorker + BurningService (BatchPayoutService знято зрізом W5). Anchor має власний
   # `EthereumAnchor.in_flight` (окремий live scope, 1-week вікно).
   #
   # [ARCH.45 fix] `:manual_review` — БЕЗ часової межі (лише pending/sent зв'язані `window`). Ambiguous
   # possibly-landed slash/payout переживає re-fire cron через ДНІ: щоденний slash-cron (02:00) і
-  # погодинний Solana-payout інакше re-fire-ять ПІСЛЯ спливу вузького вікна (burn 2h, Solana 7d) →
+  # погодинний Solana-payout (знятий зрізом W5) re-fire-ли б ПІСЛЯ спливу вузького вікна (burn 2h, Solana 7d) →
   # детермінований double-burn / double-pay (не гонка — календар). manual_review надрідкісний
   # (потребує людської звірки) + `sourceable`/`wallet_id` індекси звужують lookup, тож втрата
   # created_at-prune не б'є по гарячому шляху. ⚠️ Втрата ця — на ВСЬОМУ запиті, не «на цій гілці»:
@@ -501,7 +500,7 @@ class BlockchainTransaction < ApplicationRecord
   # персистенції — rollback переходу (deadlock/validation у save-вікні) лишав би
   # фантомний money-audit рядок (Sidekiq-push у Redis не відкочується).
   # ⚠️ Стеля: два переходи одного instance в ОДНІЙ AR-транзакції злилися б в один
-  # рядок (last-save saved_changes) — таких шляхів нема (Solana-пари йдуть під
+  # рядок (last-save saved_changes) — таких шляхів нема (Solana-пари, зняті зрізом W5, ішли під
   # Kredis.lock окремими комітами); не загортай послідовні transitions у transaction.
   after_update_commit :record_money_audit_trail, if: :saved_change_to_status?
 

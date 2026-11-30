@@ -43,8 +43,9 @@
 # existed to orphan. It is NOT automatically safe on a self-hosted Redis (a local
 # stand, or any deploy that predates this change): there the old keys survive,
 # invisible. If that ever applies, `Kredis::Migration` exists in the gem; the
-# blast radius to check first is the pending-payout counters (no TTL), the mint
-# circuit-breaker flag (fail-OPEN when lost) and the QATT replay nonces.
+# blast radius to check first is the mint circuit-breaker flag (fail-OPEN when lost)
+# and the QATT replay nonces (the pending-payout counters left with the Solana rail —
+# DOC-T.131 · W5; any that survive on an old self-hosted Redis are inert, nothing reads them).
 Kredis.global_namespace = "silken"
 
 module Kredis

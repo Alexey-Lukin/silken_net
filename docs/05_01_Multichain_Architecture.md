@@ -98,7 +98,6 @@ SilkenNet не обирає один блокчейн. Система викор
 | # | Мережа | Сервіс | Статус | Примітка |
 |---|--------|--------|--------|----------|
 | 5 | Polygon | `BlockchainMintingService` + `BlockchainBurningService` | ✅ Real | Eth::Client → Alchemy RPC |
-| 7 | Solana | `Solana::MintingService` | ✅ Real | Ed25519-signed `sendTransaction` (base64). Balance guard: 0.05 SOL |
 | 10 | Ethereum L1 | `Ethereum::StateAnchorService` | ✅ Real | `storeStateRoot(bytes32)` через Alchemy Ethereum RPC |
 
 **Легенда:** ✅ Real = Бойова імплементація з реальними RPC-викликами · ⚠️ Hybrid = Працює в реальному режимі з credentials, fallback до симуляції без них · ⚠️ Devnet = Бойова логіка, але транзакції йдуть на Devnet (simulateTransaction)
@@ -153,29 +152,7 @@ SilkenNet не покладається на один блокчейн. Для �
 
 #### 7. Solana (Micro-Rewards)
 
-Використовується для мікро-транзакцій. Забезпечує миттєві виплати USDC у якості винагород власникам дерев (або арбористам) за підтримання гомеостазу.
-
-| Параметр | Значення |
-|----------|----------|
-| **Сервіс** | `Solana::MintingService` |
-| **Воркер** | `SolanaMicroRewardWorker` (per-event) · `SolanaBatchPayoutWorker` (batch payout [E.61]) |
-| **Черга** | `web3` (пріоритет 7) |
-| **Retry** | 3 |
-| **ENV** | `SOLANA_RPC_URL` (⚠️ code-side fallback = **Devnet**, тобто ТРЕТЯ змінна цього класу поряд із Celo/Polygon (Celo знято зрізом W5) — судиться не boot-guard'ом, а власним read-сайтом `Solana::MintingService#solana_rpc_urls`, і з [OPS.37] за віссю `WEB3_CHAIN_ENV`, не за `Rails.env`), `SOLANA_FEE_PAYER_PUBKEY`, `SOLANA_MINT_AUTHORITY_PUBKEY`, `SOLANA_USDC_MINT_ADDRESS`, `SOLANA_WALLET_KEYPAIR` |
-| **Спека** | `spec/services/solana/minting_service_spec.rb` |
-
-**Trustless Requirements (Guard Clauses):**
-1. `verified_by_iotex? == true`
-2. `oracle_status_fulfilled?` (enum method)
-3. `verify_oracle_balance!` — баланс SOL ≥ 0.05 (50M lamports)
-
-**Мікро-винагорода:** Base reward + bonus per growth\_point, конвертовано в lamports → USDC
-
-🔴 **Виплата пишеться `token_type: :usdc` — і це ВАЛЮТА рядка, а не його мережа** [ARCH.120]. Розрізнення несуче, бо агрегат «скільки SCC існує» (`BlockchainTransaction.net_minted_supply`, дім [`05_05 §3`](05_05_Slashing_and_Risk_Policy)) фільтрує по `token_type` і `blockchain_network` **не читає за побудовою**. Доти обидва писачі (`record_event_intent!`, `record_batch_intent!`) клали суму в USDC під `:carbon_coin`, тож підтверджена мікровинагорода підсумовувалась намінтованим SCC і роздувала базу слешингу, L1-якір, ESG-запас і кожну дашборд-поверхню. ⚠️ Фантом при цьому **переважав справжній заробіток того самого пакета на порядок**: винагорода має ненульову БАЗУ (10 000 lamports), тоді як SCC за той самий аплінк = `growth_points / 10 000`. Дефект був латентний (єдиний enqueue — гілка `fulfilled` оракул-колбека, PATH 1 unwired; `totalSupply()` = 0), тобто емісії не спотворив жодного разу.
-
-> **⚠️ Scale (нот.4):** per-event Solana tx на КОЖЕН fulfilled telemetry на planetary-scale (мільйони verified-подій/добу) зрівнює fees з винагородою + RPC-навантаження. **Закрито batch payouts [E.61]:** при ненульовому порозі `solana_batch_threshold_usdc` (governance-aware `SystemParameter`, в USDC) `SolanaMicroRewardWorker` акумулює винагороду per-wallet у Kredis замість окремої tx; годинний `SolanaBatchPayoutWorker` (`Solana::BatchPayoutService`) виплачує накопичене одним `transferChecked` ATA→ATA, щойно сума перетне поріг. **[ARCH.45] idempotency:** durable intent-marker (signature обчислено до broadcast) + `reconcile_in_flight` (on-chain звірка `unsettled_within`) + **confirm-gated** Kredis-settle (decrement лише після on-chain confirm, за сумою самої tx → concurrent надбавки виживають) закривають double-pay crash-window — наступний годинний цикл звіряє on-chain замість сліпої повторної виплати. **Backward-compat:** поріг 0 → миттєва per-event виплата (поведінка за замовчуванням).
-
-Solana `Solana::MintingService` використовує `sendTransaction` з Ed25519-підписом. ATA отримувача резолюється динамічно через `getTokenAccountsByOwner`.
+⚫ **Знято зрізом W5** ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131; присуд — [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W5»): сервіс мікровинагород USDC і сервіс батч-виплат (E.61), два воркери, годинний крон, гаманець SOL-платника й флоат USDC у `Treasury::MonitorService`, бут-правило A4 (`solana_violations`) і каскад RPC. Пускач стояв лише в колбеку Chainlink (PATH 1, ніколи не підключений) — нога не стріляла жодного разу. Рядки `blockchain_transactions` мережі `solana` (`usdc`), їхні експлорер-лінки й колонки `solana_public_address` лишаються до W1 / міграції W5. Урок цієї ноги, що переживає її, — **валюта рядка ⊥ його транспорт** [ARCH.120]: дім правила — картка `token_type` у [`04_01`](04_01_Data_Models_and_Entities) і база слешингу [`05_05 §3`](05_05_Slashing_and_Risk_Policy), інстанс — §🗄️ ARCH.120. Тіла — тег `pre-web3-cut-2026-11-30`.
 
 #### 8. Celo (ReFi Community Rewards)
 
@@ -215,7 +192,7 @@ Solana `Solana::MintingService` використовує `sendTransaction` з Ed
 | Збір і обчислення на краю | — (LoRa · STM32 · mruby) | поза ланцюгами: сенсор, Lorenz, пакування | [`05_02`](05_02_Proof_of_Growth_Pipeline) Фази 1–3 |
 | Аудит особи | — | KYC-гейт бенефіціара читає `hadron_kyc_status`; рантайм-писача після зрізу W5 немає (⚖️ «П4 — W5», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)) — гейт іде з W1 | [`05_02 §Крок E`](05_02_Proof_of_Growth_Pipeline) |
 | Емісія | **Polygon** | mint SCC — два шляхи, гарди РІЗНІ | [`05_02 §DOC.7`](05_02_Proof_of_Growth_Pipeline) |
-| Паралельні рейки (post-mint) | **Solana** | мікро-винагорода | [`05_02`](05_02_Proof_of_Growth_Pipeline) Крок F |
+| Паралельні рейки (post-mint) | — | ⚫ знято зрізом W5 (Solana-мікровинагороди й Celo cUSD); рядки цих мереж — до W1 | [`05_02`](05_02_Proof_of_Growth_Pipeline) Крок F |
 | Фіналізація | **Ethereum L1** | щотижневий state-root якір | [`05_04`](05_04_Ethereum_L1_State_Anchor) |
 
 ⛔ **Не відтворювати тут покрокову механіку — виміряно й відкинуто 2026-09-04 (DOC-T.98).** Копія мала НУЛЬ вхідних рефів і розійшлася з домом на чотирьох осях одразу, з них дві грошові: вигаданий поріг «`TreeFamily` (напр. 20.0)», якого немає ані в моделі, ані в каноні · до-[E.63] модель «гомеостаз → нараховуються `growth_points`» (магнітуда GP є метаболічною `m(delta_t)`, [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor)) · названий не той воркер у KYC-кроці · і сам KYC-гейт поданий прохідним, тоді як картка №6 за 190 рядків вище вже казала протилежне. **Кроки конвеєра нарощують у [`05_02`](05_02_Proof_of_Growth_Pipeline); ця таблиця нарощується лише коли зʼявляється НОВА МЕРЕЖА.**
@@ -261,13 +238,11 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 |----------|--------|
 | `ALCHEMY_POLYGON_RPC_URL` | Polygon |
 | `ALCHEMY_ETHEREUM_RPC_URL` | Ethereum L1 |
-| `SOLANA_RPC_URL` | Solana |
 | `ORACLE_MINTER_PRIVATE_KEY` / `ORACLE_SLASHER_PRIVATE_KEY` | Dedicated EVM signer wallets (legacy shared key retired — INF.22) |
 | `ETHEREUM_ANCHOR_PRIVATE_KEY` | L1 anchoring wallet |
 | `CARBON_COIN_CONTRACT_ADDRESS` | SCC contract |
-| `SOLANA_USDC_MINT_ADDRESS` | Solana USDC |
 
-> **Boot guard:** `Security::Web3NetworkGuard` ([`04_02 §8`](04_02_Business_Logic_and_Services)) fail-closes at boot у production / `WEB3_STRICT_MODE`, якщо будь-який `*_RPC_URL` вище **суперечить ОГОЛОШЕНІЙ чейн-родині слоту** (`WEB3_CHAIN_ENV` ∈ `mainnet`/`testnet`, відсутнє → `mainnet`; на `mainnet` падає testnet-маркер Amoy/devnet/Sepolia…, на `testnet` — навпаки mainnet-ендпоінт: обидва значення є твердженнями, жодне не є послабленням — [OPS.37]) (правило ОЗБРОЄНОГО Celo-шляху E.49 знято з рейкою Celo зрізом W5; зашитих code-side фолбеків у дереві **нуль** з 2026-09-03), `ORACLE_*` signer-ключ відсутній/malformed, або silent-address ENV (`DAO_TREASURY_ADDRESS`/SCC/SFC-адреси — use-сайти маскують config-баг під RPC-збій: tax тихо off, chain-audit хибне «clean», fallback-ціна) відсутній/malformed, або Solana signer-четвірка неповна (batch-payout без escalation-шляху) — розширює runtime E.47 Solana-guard (`SOLANA_RPC_URL` за замовчуванням = Devnet) на EVM + boot-time. Live `eth_chainId`-probe свідомо не робиться (нуль RPC-залежності на boot).
+> **Boot guard:** `Security::Web3NetworkGuard` ([`04_02 §8`](04_02_Business_Logic_and_Services)) fail-closes at boot у production / `WEB3_STRICT_MODE`, якщо будь-який `*_RPC_URL` вище **суперечить ОГОЛОШЕНІЙ чейн-родині слоту** (`WEB3_CHAIN_ENV` ∈ `mainnet`/`testnet`, відсутнє → `mainnet`; на `mainnet` падає testnet-маркер Amoy/devnet/Sepolia…, на `testnet` — навпаки mainnet-ендпоінт: обидва значення є твердженнями, жодне не є послабленням — [OPS.37]) (правило ОЗБРОЄНОГО Celo-шляху E.49 знято з рейкою Celo зрізом W5; зашитих code-side фолбеків у дереві **нуль** з 2026-09-03), `ORACLE_*` signer-ключ відсутній/malformed, або silent-address ENV (`DAO_TREASURY_ADDRESS`/SCC/SFC-адреси — use-сайти маскують config-баг під RPC-збій: tax тихо off, chain-audit хибне «clean», fallback-ціна) відсутній/malformed (Solana signer-четвірку й runtime E.47 Solana-guard, з якого гард виріс, знято зрізом W5). Live `eth_chainId`-probe свідомо не робиться (нуль RPC-залежності на boot).
 
 ---
 
@@ -288,7 +263,6 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 | # | Мережа | Воркер(и) | Картка |
 |---|--------|-----------|--------|
 | 5 | Polygon | `MintCarbonCoinWorker` · `BurnCarbonTokensWorker` · `MintBatchCollectorWorker` | §1 Рівень 3 |
-| 7 | Solana | `SolanaMicroRewardWorker` · `SolanaBatchPayoutWorker` [E.61] | §1 Рівень 3 |
 | 10 | Ethereum L1 | `EthereumAnchorWorker` + `EthereumAnchorConfirmationWorker` + `StuckSentAnchorSweeperWorker` + `EthereumAnchorSamplerWorker` | §1 Рівень 4 |
 | — | Cross-chain | `TreasuryMonitorWorker` | [`04_02 §11`](04_02_Business_Logic_and_Services) |
 

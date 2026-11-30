@@ -380,83 +380,6 @@ RSpec.describe MintingRollbackService do
     end
   end
 
-  describe "Solana transaction handling" do
-    let!(:telemetry_log) { create(:telemetry_log, :verified_telemetry, tree: tree) }
-    let(:solana_address) { "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM" }
-
-    before { ENV["SOLANA_RPC_URL"] ||= "https://api.devnet.solana.com" }
-
-    # Helper: wraps a Hash into Web3::HttpClient::Response (as real HttpClient.post returns)
-    def solana_response(hash)
-      Web3::HttpClient::Response.new(JSON.generate(hash))
-    end
-
-    it "checks Solana RPC for transaction status when network is solana" do
-      wallet.update!(balance: 20_000, locked_balance: 10_000)
-      tx = create(:blockchain_transaction, wallet: wallet, status: :sent,
-                  tx_hash: "5abc" + SecureRandom.hex(30), locked_points: 10_000,
-                  blockchain_network: "solana", to_address: solana_address)
-
-      # Mock Solana getTransaction response — confirmed (no error)
-      allow(Web3::HttpClient).to receive(:post).and_return(
-        solana_response("result" => { "meta" => { "err" => nil }, "slot" => 12345 })
-      )
-
-      described_class.call(transactions: BlockchainTransaction.where(id: tx.id))
-
-      tx.reload
-      expect(tx.status).to eq("confirmed")
-    end
-
-    it "escalates Solana transaction to manual_review when result is nil (pending)" do
-      wallet.update!(balance: 20_000, locked_balance: 10_000)
-      tx = create(:blockchain_transaction, wallet: wallet, status: :sent,
-                  tx_hash: "5def" + SecureRandom.hex(30), locked_points: 10_000,
-                  blockchain_network: "solana", to_address: solana_address)
-
-      allow(Web3::HttpClient).to receive(:post).and_return(
-        solana_response("result" => nil)
-      )
-
-      described_class.call(transactions: BlockchainTransaction.where(id: tx.id))
-
-      tx.reload
-      expect(tx.status).to eq("manual_review")
-    end
-
-    it "rolls back Solana transaction when meta.err is present (reverted)" do
-      wallet.update!(balance: 20_000, locked_balance: 10_000)
-      tx = create(:blockchain_transaction, wallet: wallet, status: :sent,
-                  tx_hash: "5ghi" + SecureRandom.hex(30), locked_points: 10_000,
-                  blockchain_network: "solana", to_address: solana_address)
-
-      allow(Web3::HttpClient).to receive(:post).and_return(
-        solana_response("result" => { "meta" => { "err" => { "InstructionError" => [ 0, "Custom" ] } } })
-      )
-
-      described_class.call(transactions: BlockchainTransaction.where(id: tx.id))
-
-      tx.reload
-      wallet.reload
-      expect(tx.status).to eq("failed")
-      expect(wallet.locked_balance).to eq(0)
-    end
-
-    it "returns :unknown when SOLANA_RPC_URL is not set" do
-      wallet.update!(balance: 20_000, locked_balance: 10_000)
-      tx = create(:blockchain_transaction, wallet: wallet, status: :sent,
-                  tx_hash: "5jkl" + SecureRandom.hex(30), locked_points: 10_000,
-                  blockchain_network: "solana", to_address: solana_address)
-
-      stub_const("ENV", ENV.to_h.except("SOLANA_RPC_URL"))
-
-      described_class.call(transactions: BlockchainTransaction.where(id: tx.id))
-
-      tx.reload
-      expect(tx.status).to eq("manual_review")
-    end
-  end
-
   describe "receipt edge cases" do
     it "treats empty hash receipt as pending" do
       wallet.update!(balance: 20_000, locked_balance: 10_000)
@@ -677,29 +600,6 @@ RSpec.describe MintingRollbackService do
       # exercises the elsif status.nil? branch deliberately.
       allow(mock_client).to receive(:eth_get_transaction_receipt)
         .and_return({ "blockNumber" => "0x123", "transactionHash" => tx.tx_hash })
-
-      described_class.call(transactions: BlockchainTransaction.where(id: tx.id))
-
-      expect(tx.reload.status).to eq("manual_review")
-    end
-  end
-
-  describe "Solana parsed_body nil safe-navigation" do
-    let!(:telemetry_log) { create(:telemetry_log, :verified_telemetry, tree: tree) }
-    let(:solana_address) { "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM" }
-
-    before { ENV["SOLANA_RPC_URL"] ||= "https://api.devnet.solana.com" }
-
-    it "treats Solana RPC nil parsed_body as pending → manual_review" do
-      wallet.update!(balance: 20_000, locked_balance: 10_000)
-      tx = create(:blockchain_transaction, wallet: wallet, status: :sent,
-                  tx_hash: "5xyz" + SecureRandom.hex(30), locked_points: 10_000,
-                  blockchain_network: "solana", to_address: solana_address)
-
-      # Response whose parsed_body is nil (e.g. blank body / non-JSON) — safe-nav
-      # on .dig must skip and return :pending.
-      nil_body_response = instance_double(Web3::HttpClient::Response, parsed_body: nil)
-      allow(Web3::HttpClient).to receive(:post).and_return(nil_body_response)
 
       described_class.call(transactions: BlockchainTransaction.where(id: tx.id))
 

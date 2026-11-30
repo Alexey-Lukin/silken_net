@@ -46,18 +46,8 @@ namespace :treasury do
     wallets = Treasury::MonitorService::WALLETS.merge(ethereum_anchor: EthereumAnchorSamplerWorker::WALLET)
 
     wallets.each do |key, wallet|
-      # ⚠️ Реєстр НЕ однорідний: Solana стоїть поза seam'ом `OracleSigner` (адреса —
-      # ПУБЛІЧНИЙ ключ із `env_public_key`, підпис — `SOLANA_WALLET_KEYPAIR`), тож
-      # `role` там `nil`, а `resolvable?(nil)` чесно кидає. Зонд свідомо лишається
-      # EVM-ним і каже це ВГОЛОС замість тихого пропуску: nonce у Solana немає
-      # взагалі, тобто дискримінатор «не провіжинено ⊥ вичерпано» тут інший, і
-      # вдавати, що ми його дали, було б гірше за відмову.
-      if wallet[:role].nil?
-        puts format("%-18s ⏭  ПОЗА ЗОНДОМ — не-EVM підписант (%s, адреса з %s); nonce-дискримінатора немає",
-                    key, wallet[:network], wallet[:env_public_key])
-        next
-      end
-
+      # ⊕ [DOC-T.131 · W5] Гілка «не-EVM підписант поза зондом» пішла разом із Solana —
+      # кожен гаманець реєстру тепер має `role` у seam'і `OracleSigner`.
       unless Web3::OracleSigner.resolvable?(wallet[:role])
         puts format("%-18s ⚪ ДОРМАНТНИЙ — бекенда підпису не заведено (role=%s)", key, wallet[:role])
         next

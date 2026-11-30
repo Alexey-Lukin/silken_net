@@ -126,19 +126,8 @@ module SilkenNet
       docstring: "Slash transactions successfully broadcast — status→sent (SLO numerator)"
     )
 
-    # [ARCH.45] Solana batch payout attempts vs successes → payout success-rate SLO (06_03 §2.8).
-    SOLANA_PAYOUT_ATTEMPTS_TOTAL = REGISTRY.counter(
-      :silkennet_solana_payout_attempts_total,
-      docstring: "Solana batch payouts attempted by BatchPayoutService (SLO denominator)"
-    )
-
-    SOLANA_PAYOUT_SUCCESS_TOTAL = REGISTRY.counter(
-      :silkennet_solana_payout_success_total,
-      docstring: "Solana batch payouts successfully broadcast — status→sent (SLO numerator)"
-    )
-
     # [INS.1] Insurance payout attempts vs successes → insurance payout success-rate SLO (06_03 §2.8).
-    # Закриває observability-діру: на відміну від slash/Solana, страхова виплата раніше SLO не мала.
+    # Закриває observability-діру: на відміну від slash, страхова виплата раніше SLO не мала.
     INSURANCE_PAYOUT_ATTEMPTS_TOTAL = REGISTRY.counter(
       :silkennet_insurance_payout_attempts_total,
       docstring: "Parametric insurance payouts attempted by InsurancePayoutWorker (SLO denominator)"
@@ -485,12 +474,12 @@ module SilkenNet
     # зріз грошового шляху цих трьох не зносить.
     # Критично для масштабування: при мільйонах дерев витрати газу зростають пропорційно.
 
-    # Oracle wallet balance in native currency (MATIC, SOL, ETH).
+    # Oracle wallet balance in native currency (MATIC, ETH).
     # `signer`-вимір [INF.22]: на одній мережі кілька dedicated-підписантів (Polygon:
     # minter/slasher/aux) — без нього два записи колізять на спільному network-лейблі.
     ORACLE_BALANCE = REGISTRY.gauge(
       :silkennet_oracle_balance,
-      docstring: "Oracle wallet balance in native currency (wei/lamports)",
+      docstring: "Oracle wallet balance in native currency (wei)",
       labels: [ :network, :signer ]
     )
 
@@ -501,26 +490,8 @@ module SilkenNet
       labels: [ :network, :signer ]
     )
 
-    # 🔴 [SEC.22] ФЛОАТ ВИПЛАТ — окрема метрика, і окремість тут НЕСУЧА, не стильова.
-    # `ORACLE_BALANCE` оголошений «in native currency (wei/lamports)», а це SPL-токен
-    # із власними decimals (USDC = 6): покласти їх на одну серію означало б змішати дві
-    # шкали під спільним іменем — рівно клас «один токен, два домени».
-    #
-    # 🔑 Чому вона взагалі існує: присуд SEC.22 прийняв Solana-ключ як bounded-blast
-    # («вибух дорівнює ФЛОАТУ гаманця, а не емісії»), але саме ФЛОАТ ніхто не міряв —
-    # монітор стежив лише SOL-баланс, тобто ГАЗ. Тобто підстава присуду не мала
-    # вимірювача, а «bounded» без числа є твердженням про надію.
-    #
-    # ⚠️ ЯРУС — ДІАГНОСТИЧНИЙ, і це ОГОЛОШЕНО, а не пропущено [INF.26, ⚖️ 2026-08-29]:
-    # алерт-правила тут свідомо немає, бо ПОРІГ («скільки флоату прийнятно тримати»)
-    # є deploy-day присудом разом із сусідніми INS.2-числами. Прилад мусить стояти
-    # РАНІШЕ за число — інакше присуд про поріг ухвалюватимуть без величини, яку він
-    # обмежує. Дротування правила = момент, коли число ратифіковано.
-    PAYOUT_FLOAT_BALANCE = REGISTRY.gauge(
-      :silkennet_payout_float_balance,
-      docstring: "Hot-wallet payout float in token units (SPL/ERC-20) — the actual blast ceiling of a compromised payout key, NOT gas [SEC.22; diagnostic tier: no alert until the threshold is ratified]",
-      labels: [ :network, :token ]
-    )
+    # ⊕ [DOC-T.131 · W5] `PAYOUT_FLOAT_BALANCE` (SEC.22 — флоат USDC Solana-платника, діагностичний
+    # ярус) і SLO-пара Solana-виплат знято разом із Solana-ногою.
 
     # Treasury monitor errors (network unreachable, RPC timeout)
     TREASURY_CHECK_ERRORS_TOTAL = REGISTRY.counter(
@@ -535,9 +506,9 @@ module SilkenNet
     # Класифікація приладів під алертами (`06_03 §2.9`) дала не окремих сторожів, а
     # кількох писачів, і найбільше ґейджів несе `Treasury::MonitorService`. Смертей у
     # писача ДВІ, і жоден запит їх не розводить:
-    #   (А) метод кинув, а `rescue` ковтнув — тут це не гіпотеза: три підпроходи
-    #       (`update_money_path_metrics`, `update_payout_float_metrics`,
-    #       `detect_mint_volume_anomaly!`) мають власний `rescue`, який СВІДОМО не
+    #   (А) метод кинув, а `rescue` ковтнув — тут це не гіпотеза: обидва підпроходи
+    #       (`update_money_path_metrics`, `detect_mint_volume_anomaly!`; третій,
+    #       флоат виплат, знято зрізом W5) мають власний `rescue`, який СВІДОМО не
     #       валить monitor-цикл (баланси важливіші за спостережність). Наслідок —
     #       ґейджі застигають на останньому значенні, а їхні правила читають
     #       ЗАМЕРЗЛЕ число як здорове.
@@ -548,16 +519,15 @@ module SilkenNet
     # `prometheus-client` реєструє зі значенням 0.0 від старту процесу, тож фільтр
     # зробив би алерт сліпим рівно до (Б). Виміряно 2026-09-06 (`values={{}=>0.0}`).
     # 🔑 Штамп накриває ОБИДВІ однією величиною — саме тому він ставиться ЛИШЕ коли
-    # всі три підпроходи доповіли завершення, і ЛИШЕ в кінці `perform`.
+    # обидва підпроходи доповіли завершення, і ЛИШЕ в кінці `perform`.
     # ⛔ Ставити його на старті або поза гардом завершення ЗАБОРОНЕНО: свіжий штамп
     # над застиглим числом бреше переконливіше за відсутність (та сама підстава, що
     # в `TREE_SWEEP_TIMESTAMP` / `PARTITION_SAMPLE_TIMESTAMP`).
     # ⚠️ Оголошена стеля, і межа проведена ОДНИМ питанням — «чи нога пише ґейдж, на
-    # який дивиться правило». Тому поза гардом ДВІ: `update_payout_float_metrics`
-    # (її `PAYOUT_FLOAT_BALANCE` алерту не має) і `update_metrics` (ґейдж
+    # який дивиться правило». Тому поза гардом `update_metrics` (ґейдж
     # `oracle_balance_ratio` теж може замерзнути, але його тишу вже озвучує
     # `TREASURY_CHECK_ERRORS_TOTAL` + `sn-alert-treasury-check-errors`, INF.26).
-    # Втягнути будь-яку з них означало б платити другим свідченням за вже засвідчене.
+    # Втягнути її означало б платити другим свідченням за вже засвідчене.
     TREASURY_MONITOR_TIMESTAMP = REGISTRY.gauge(
       :silkennet_treasury_monitor_timestamp_seconds,
       docstring: "Unix time of the last COMPLETED treasury monitor pass (freshness witness for the alerted money-path gauges it writes; oracle_balance_ratio is voiced by treasury_check_errors_total instead)"
@@ -681,7 +651,7 @@ module SilkenNet
     # `:breached` без спалення, машинного повтору свідомо немає (рецепт `06_08 §4.6`), тож без
     # лічильника людина про нього не дізнається. Один інкремент на КВИТАНЦІЮ, не на рядок батчу.
     # Писачів ДВА — поллер і `MintingRollbackService` (revert, знайдений після вичерпання
-    # ретраїв поллера); ⚠️ рядки інших мереж (Solana) сюди не рахуються — власний шлях.
+    # ретраїв поллера); ⚠️ рядки інших мереж сюди не рахуються.
     BLOCKCHAIN_TX_REVERTED_TOTAL = REGISTRY.counter(
       :silkennet_blockchain_tx_reverted_total,
       docstring: "Polygon money txs (mint/burn) whose receipt reverted on-chain, one per receipt (SLASH-1)",
