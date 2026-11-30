@@ -99,7 +99,7 @@ jobs:
 
       # bin/coap_smoke is stdlib-only (socket/optparse) — no bundle install.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1
         with:
           bundler-cache: false
 
