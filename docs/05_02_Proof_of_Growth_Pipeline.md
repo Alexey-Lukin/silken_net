@@ -2,7 +2,7 @@
 
 ## 🎯 Мета
 
-Зафіксувати повний trustless консенсусний пайплайн SilkenNet — від сигналів вузла на дереві (`delta_t` — зонд стану комірки, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell); Lorenz Z як DCI/anti-fraud сигнал ECB-ери — ⚖️ 2026-10-05 гілка (Б): Лоренц іде з пристрою, [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor); гомеостаз-інтерпретація — недоведена гіпотеза, ⚠️ нижче) до on-chain облікових одиниць (SilkenCarbonCoin / SCC). Включає опис прошивок Солдата й Королеви, всіх кроків верифікації (peaq DID → IoTeX ZK → Chainlink → Polygon + Solana) та відкритих блокерів.
+Зафіксувати повний trustless консенсусний пайплайн SilkenNet — від сигналів вузла на дереві (`delta_t` — зонд стану комірки, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell); Lorenz Z як DCI/anti-fraud сигнал ECB-ери — ⚖️ 2026-10-05 гілка (Б): Лоренц іде з пристрою, [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor); гомеостаз-інтерпретація — недоведена гіпотеза, ⚠️ нижче) до on-chain облікових одиниць (SilkenCarbonCoin / SCC). Включає опис прошивок Солдата й Королеви, кроків верифікації (peaq DID → IoTeX ZK → Chainlink → Solana знято зрізом W5 — надгробки кроків A–D, F; живі — Крок E на Polygon і тижневий якір L1) та відкритих блокерів.
 
 > **⚠️ [Lorenz de-risk]** Інтерпретація «Z-координата = гомеостаз/здоров'я» — **не просто недоведена, а емпірично degenerate + temp-confounded** (E.64 paired-ensemble; вирок + докази = дім [`03_04 §4`](03_04_mruby_Lorenz_Attractor), НЕ дублюю): `stress` (z<2) на cold-start не трапився (0 з 5 000; теплий ланцюг дає його рідко й холодом — [`03_04 §5.3`](03_04_mruby_Lorenz_Attractor)), `anomaly` (z>45) тригерився теплим днем. **[E.63] growth_points БІЛЬШЕ не Z-похідні** (магнітуда = `m(delta_t)` — потужність комірки, `[transitional]` до свідка росту); Лоренц лишився **status-гейтом** (anomaly-поріг ρ-відносний після E.64-фіксу) + **DCI (anti-fraud) валідний незалежно** (⊕ 2026-10-05: виміряно сліпим до фальсифікатора homeostasis — P0 знято, FW.66 нога 1; під (Б) Лоренц іде з пристрою). Ground-truth-протокол Z↔health → [`05_05 §8`](05_05_Slashing_and_Risk_Policy); slashing вимагає ≥1 прямого сигналу (сьогодні набір порожній; VPD — конфаундер, не сигнал), не лише Z ([`05_05 §7`](05_05_Slashing_and_Risk_Policy)). Пайплайн нижче коректний як механіка — роль Z уже демоутнута до status+DCI.
 
@@ -11,7 +11,7 @@
 ## ✅ Статус
 
 - **Поточний TRL:** TRL 8 — Пайплайн повністю імплементовано.
-- **Відкрите:** прямих блокерів немає (пайплайн імплементовано); залежні інтеграції (Hadron/Chainlink hybrid) трекаються в [`00_07`](00_07_Action_Plan_Tracker).
+- **Відкрите:** прямих блокерів немає (пайплайн імплементовано); залежні інтеграції Hadron/Chainlink знято зрізом W5, а сам грошовий шлях ріжеться блоками далі — [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131.
 
 ---
 
@@ -52,16 +52,17 @@ on-chain активи (SilkenCarbonCoin / SCC). Пайплайн складає�
 
 1. **Firmware (Залізо + mruby)** — STM32WLE5CC Солдат обчислює Z-координату
    і пакує `status_byte` з `growth_points` на рівні дерева.
-2. **Backend (Rails 8.1 + Sidekiq)** — сервер розпаковує, перевіряє, надсилає
-   до peaq / IoTeX / Chainlink і мінтить токени на Polygon та Solana.
+2. **Backend (Rails 8.1 + Sidekiq)** — сервер розпаковує, перевіряє й мінтить SCC на Polygon
+   (ноги peaq / IoTeX / Chainlink / Solana знято зрізом W5 — DOC-T.131; сам грошовий шлях
+   ріжеться блоками далі, W3 → W1).
 
 ### Модель довіри пайплайну (trust model)
 
-> **Чесна рамка** (verify-by-data 2026-06-28 → [`00_07`](00_07_Action_Plan_Tracker) ARCH.53). Мінт SCC **оптимістичний**: `growth_points` зараховуються при розпакуванні телеметрії (`credit_telemetry!` — у межах відра ліміту дерева, [`05_03`](05_03_Tokenomics_SCC_and_SFC) E.64), а pending-мінт створює tokenomics-шлях за порогом `available_balance ≥ EMISSION_THRESHOLD` (PATH 2, §DOC.7 нижче; **NET, не gross** — [ARCH.94]: сконвертоване лишається в `locked_balance` назавжди, тож поріг по `balance` після першого ж мінту переобирав гаманець, який змінтувати вже нічого не може). IoTeX-ZK + Chainlink-DON — це **асинхронна anti-fraud-провенанс-перевірка** (Lorenz Z = anti-fraud-сигнал, не health/gate — E.63), а **НЕ** синхронний gate перед кожним мінтом. Enforcement проти фроду = **ex-post reconcile + clawback** (device-Merkle-корінь ↔ намінтоване → `slash()`; політика [`05_05 §3.3`](05_05_Slashing_and_Risk_Policy)) — **наразі не збудований** (energy-gated L2). Trust-origin per-packet — драбина **L0** (приймається беззастережно) / **L1** (Queen-attest = soft-marker, не gate) / **L2** (per-tree device-voice, North-Star).
+> **Чесна рамка** (verify-by-data 2026-06-28 → [`00_07`](00_07_Action_Plan_Tracker) ARCH.53). Мінт SCC **оптимістичний**: `growth_points` зараховуються при розпакуванні телеметрії (`credit_telemetry!` — у межах відра ліміту дерева, [`05_03`](05_03_Tokenomics_SCC_and_SFC) E.64), а pending-мінт створює tokenomics-шлях за порогом `available_balance ≥ EMISSION_THRESHOLD` (PATH 2, §DOC.7 нижче; **NET, не gross** — [ARCH.94]: сконвертоване лишається в `locked_balance` назавжди, тож поріг по `balance` після першого ж мінту переобирав гаманець, який змінтувати вже нічого не може). IoTeX-ZK + Chainlink-DON (обидва знято зрізом W5) були **асинхронною anti-fraud-провенанс-перевіркою** (Lorenz Z = anti-fraud-сигнал, не health/gate — E.63), а **НЕ** синхронним gate перед кожним мінтом. Enforcement проти фроду = **ex-post reconcile + clawback** (device-Merkle-корінь ↔ намінтоване → `slash()`; політика [`05_05 §3.3`](05_05_Slashing_and_Risk_Policy)) — **наразі не збудований** (energy-gated L2). Trust-origin per-packet — драбина **L0** (приймається беззастережно) / **L1** (Queen-attest = soft-marker, не gate) / **L2** (per-tree device-voice, North-Star).
 
 > **[ARCH.62] Interim defense-in-depth (поки clawback — North-Star).** Оскільки живий PATH 2 мінтить оптимістично, а ex-post clawback ще не збудований, агрегатний mint-volume detector (`Treasury::MonitorService` → gauge `silkennet_mint_volume_window_scc` + per-token inert circuit-break) обмежує blast-radius над-мінту **у вікні детекції**: per-tx guards + `MAX_SUPPLY` ловлять поодинокі аномалії, ARCH.62 — агрегатний сплеск обсягу (firmware/pipeline-баг чи зловжитий MINTER-ключ), який `chain_audit_delta` не бачить, коли DB↔chain згодні на аномальному числі, — а `mint-slo-breach` міряє ЧАСТКУ успіху, не обсяг, і `scc_minted_total` лишався лічильником без алерта. **Комплемент, не заміна** clawback (той лишається North-Star). Пороги inert-default → [`00_07` ARCH.62](00_07_Action_Plan_Tracker) + [`06_03 §2.8`](06_03_Prometheus_Observability).
 
-**Oracle-driven gate (PATH 1) — повний trustless-ланцюг, що діє ЛИШЕ на цьому шляху (з `telemetry_log`):**
+**Oracle-driven gate (PATH 1) — колишній trustless-ланцюг (⚫ мертвий із зрізу W5: peaq, IoTeX, Chainlink і Solana знято; гард у мінті й колонки — до W1):**
 
 ```
 tree.peaq_did ≠ nil                        ← peaq Machine Identity
@@ -77,6 +78,8 @@ tree.peaq_did ≠ nil                        ← peaq Machine Identity
 ---
 
 ## Повна Архітектурна Схема
+
+> ⊕ **[DOC-T.131 · W5, 2026-11-30] Схема нижче малює конвеєр ДО зрізу W5** і не перемальовується: ноги peaq · IoTeX/W3bstream · Chainlink · Solana · Celo · The Graph · Filecoin знято, а живий шлях сьогодні — Солдат → Королева → CoAP-інтейк → `TelemetryUnpackerService` → `Wallet#credit_telemetry!` → `lock_and_mint!` → `MintCarbonCoinWorker` (PATH 2) → Polygon, плюс тижневий якір L1. Сам грошовий шлях ріжеться блоками далі (W3 → W1), а що лишиться продуктом — ⚖️-нога «фасад проєкту» DOC-T.131; перемальовувати до того — робота, яку W1 зітре.
 
 ```
 ╔══════════════════════════════════════════════════════════════════════╗
@@ -366,100 +369,13 @@ Soldier:
 
 ### Крок A: peaq DID Provisioning
 
-**[ARCH.77]** Тригер — форестерська POST-форма в браузері (не фабрика, не пристрій): межа проходить не за форматом відповіді, а за тим, хто відвантажує клієнта.
 
-**Тригер:** `POST /provisioning` → `ProvisioningController#register`
-
-**Файли:**
-- `app/controllers/api/v1/provisioning_controller.rb`
-- `app/workers/peaq_registration_worker.rb` — queue: `web3` (prio 7), retry: 5
-- `app/services/peaq/did_registry_service.rb`
-- `app/services/ed25519_crypto/signing_service.rb`
-
-**Генерація DID:**
-```ruby
-hex_hash = SHA256("#{tree.did}:#{tree.id}:#{tree.created_at.to_i}")
-peaq_did = "did:peaq:0x#{hex_hash[0, 40]}"
-# Приклад: "did:peaq:0xa3f8...1e2c" (51 символ)
-```
-
-**HTTP-запит до peaq Substrate node:**
-```
-POST {credentials.peaq_node_url}/did/register
-Content-Type: application/json
-Timeout: connect=10s, read=30s
-
-Body:
-{
-  "did": "did:peaq:0x{40hex}",
-  "device_id": "SNET-XXXXXXXX",
-  "metadata": { "type": "tree", "tree_id": ..., "cluster_id": ..., "registered_at": "ISO8601" },
-  "proof": {                    ← опціонально (лише якщо peaq_signing_key є)
-    "type": "Ed25519Signature2020",
-    "verification_method": "did:peaq:0x...#key-1",
-    "signature": "Ed25519::sign(peaq_signing_key, did_string)",
-    "public_key": "Ed25519::public_key_from_seed(peaq_signing_key)"
-  }
-}
-```
-
-**Результат:** `tree.peaq_did` збережено в БД (UNIQUE index).
-**Ідемпотентність:** `return if tree.peaq_did.present?` + `tree.with_lock`.
-
----
+⚫ **Знято зрізом W5 (peaq, `305d56423`)** — реєстрацію DID і колонку `trees.peaq_did` знято (міграція `RemoveW5VendorColumns`); прапор `peaq_did_compromised` і гард SEC.13 мінту — до W1. Тіло кроку — тег `pre-web3-cut-2026-11-30`.
 
 ### Крок B: IoTeX W3bstream ZK-Верифікація
 
-**Тригер:** `IotexVerificationWorker.perform_async(log.id_value, created_at_iso)`
-з `TelemetryUnpackerService#commit_telemetry`
 
-**Файли:**
-- `app/workers/iotex_verification_worker.rb` — queue: `web3_critical` (prio 6), retry: 5
-- `app/services/iotex/w3bstream_verification_service.rb`
-
-**Статус (Wiki 05_01):** ✅ Real — HTTP POST через W3bstream API
-
-🔑 **ACTIVATION-GATED з 2026-09-02 [OPS.37/ARCH.118]:** тригер вище стоїть під `if Iotex::W3bstreamVerificationService.configured?` (обидва значення `IOTEX_W3BSTREAM_URL`/`IOTEX_API_KEY`, ENV-first + credentials-фолбек — один дім «чи нога жива»); обидва воркери (`IotexVerificationWorker`, `IotexBackfillWorker`) виходять WARN-ом без raise, коли нога не сконфігурована (backfill називає лічбу неверифікованих у вікні). Підстава — трейс canopy з симулятором: кожен `TelemetryLog` купував 6 падаючих виконань + щогодинний ре-арм 200 — ~85 % джоб і Redis-команд слоту, невидимих Sentry (`VerificationError` в `excluded_exceptions`); жодна deploy-поверхня значень не несе, а хост із `.env.example` (`w3bstream-api.iotex.io`) не має DNS-запису (ARCH.118). ⚠️ «✅ Real» вище — про КОД (HTTP POST існує), не про живу ногу: у проді вона активується лише провіжном обох значень, і `verified_by_iotex` доти чесно `false` — це не mint-гейт (PATH 2 оптимістичний, «Чесна рамка»).
-
-**Payload до W3bstream:**
-```json
-{
-  "device_id":        "SNET-XXXXXXXX",
-  "peaq_did":         "did:peaq:0x{40hex}",
-  "telemetry_log_id": 12345,
-  "timestamp":        1720000000,
-  "hardware_signature": "Ed25519(derive_iotex_seed(did), '{did}:{log_id}:{created_at.to_i}')",
-  "chaotic_data": {
-    "z_value":        23.4521,
-    "temperature_c":  22.5,
-    "acoustic_events": 0,
-    "voltage_mv":     4200,
-    "bio_status":     "homeostasis"
-  }
-}
-```
-
-**HTTP-запит:**
-```
-POST {credentials.iotex_w3bstream_url}/verify
-Authorization: Bearer {credentials.iotex_api_key}
-Content-Type: application/json
-Timeout: connect=10s, read=30s
-```
-
-**Обробка відповіді:**
-```ruby
-zk_proof_ref = body["proof_id"] || body["receipt_id"]
-raise VerificationError if zk_proof_ref.blank?
-log.update!(verified_by_iotex: true, zk_proof_ref: zk_proof_ref)
-ChainlinkDispatchWorker.perform_async(telemetry_log_id, created_at_iso)
-```
-
-**Ідемпотентність:** `return if log.verified_by_iotex?` в воркері.
-
-> **`hardware_signature` чесно:** primary = **Ed25519** окремим Iotex-seed (HKDF `derive_iotex_seed`, domain separation від AES/K_seed) — це **master-backed** (L0 custodial у ladder нижче), не device-bound. SHA256-fallback існує лише для legacy/dev і **fail-closed** у production / `WEB3_STRICT_MODE` (метрика `W3BSTREAM_SIGNATURE_FALLBACK_TOTAL`, S6.13).
-
----
+⚫ **Знято зрізом W5 (IoTeX + Chainlink, `da4e3acae`)** — верифікацію W3bstream, backfill і `HardwareKeyService.derive_iotex_seed` знято; колонки `verified_by_iotex` · `zk_proof_ref` — мертві до W1. Урок кроку — нога, що без конфігу ставить джоби в чергу, палить слот (activation-gate `configured?`, ARCH.118/119) — живе в скілі `web3-pipeline` (гочі 1c–1e). Тіло — тег `pre-web3-cut-2026-11-30`.
 
 ### Trust-origin ladder — L0 → L1 → L2 [📐 КАНОН trust-походження]
 
@@ -469,7 +385,7 @@ ChainlinkDispatchWorker.perform_async(telemetry_log_id, created_at_iso)
 
 | Рунг | Хто підписує | Що доводить | Чого НЕ доводить | Гейт | Статус |
 |------|--------------|-------------|------------------|------|--------|
-| **L0** custodial | backend (HKDF-derived seed — `w3bstream_verification_service`) | цілісність pipeline + прив'язка до on-chain peaq DID (master-backed) | фізичне походження (backend сам генерує підпис) | — | **зараз** |
+| **L0** custodial | backend (підписанта W3bstream і прив'язку до peaq DID знято зрізом W5) | цілісність pipeline | фізичне походження (backend сам генерує підпис) | — | **зараз** |
 | **L1** Queen-attestation | Королева (software-Ed25519, Monocypher; сім'я `EDSK` у Protected Flash — генерується фабричним хостом, **НЕ HKDF-від-master**, інакше backend міг би підробити; backend-verify проти `HardwareKey.ed25519_public_key_hex` — той самий ключ-реєстр, що M2M-auth) | crypto gateway-origin: дані пройшли крізь **реальну** Королеву, не підроблені backend'ом / injection; + integrity CBC-батча (до L1 він був malleable — без MAC) + anti-replay у nonce-вікні | per-tree authenticity (оператор контролює Королеву); replay після nonce-TTL-вікна | — (не gated на анкер/енергію/SE; Queen на LiFePO4) | 🟡 **shipped 2026-06-07** (firmware sign + backend verify + host/RSpec golden-parity; wire-дім [`03_05 §2.2`](03_05_Hardware_Symmetric_Crypto_and_Security)) **+ HIL e2e soft-verified 2026-07-02** (`queen_simulator` signed-режим → повний worker-ланцюг до БД-маркерів, `spec/integration/qatt_hil_e2e_spec.rb`). **Той самий механізм атестує й окремий device-event canary-канал** (SEC.21, тег `SLKN-QEVT1` — [`03_05 §2.2а`](03_05_Hardware_Symmetric_Crypto_and_Security)), не лише телеметрійний батч. 👤 bench-residual: EDSK-flash + e2e на кремнії |
 | **L2** per-tree device-voice | **дерево саме** (SE050 non-extractable Ed25519, щотижневий Merkle-корінь) | повне device-origin, **операторо-непідробне** («голос дерева») | — | анкер-TRL + енергія (1 TX ≈ 12.8 мДж SF9 +14 dBm `RFO_LP` — ⚠️ **ECB-ера, payload 16 Б**; CCM-кадр 30 Б ≈ 17.6 мДж; Scenario C з обраним фронтендом — **беззапасна точка**, тож weekly Merkle-корінь (підпис + ≈ 5 LoRa-кадрів на тиждень — [`00_07`](00_07_Action_Plan_Tracker) SE050-MIGRATION) у запас уже не «влазить»: його ціну — довший Δt або дефіцит на тій самій каденції — міряє перерахунок [`ARCH.8`](00_07_Action_Plan_Tracker), а не переписування тут; daily-cadence = відкритий energy-⚖️ — не «39 мДж→Scenario D» [deprecated +22dBm], бо cold-boot/headroom поза цим числом; повний бюджет [`02_03 §9.6`](02_03_BQ25570_MPPT_Nano_Power)) + SE050 populate | **North-Star** (механізм = §E.60 + [`03_05 §3.7`](03_05_Hardware_Symmetric_Crypto_and_Security)) |
 
@@ -480,6 +396,8 @@ ChainlinkDispatchWorker.perform_async(telemetry_log_id, created_at_iso)
 ---
 
 ### 🔬 E.60 — Merkle CID-witness: bidirectional integrity bridge Polygon ↔ Filecoin
+
+> ⊕ **[DOC-T.131 · W5, 2026-11-30] Filecoin-ногу цієї секції знято зрізом Filecoin (`b5457e736`):** пін і стемп листя, `TelemetryArchiveBatchWorker`, `FilecoinReconcileWorker`, `FilecoinVerificationSweepWorker`, офлайн-верифікатор `scripts/verify_archive_bundle.rb` і архівну ногу `AuditLog` (колонки — міграцією `RemoveW5VendorColumns`). Живі до W1: leaf-формула, `lib/merkle_tree.rb` (його ж споживають тижневий якір і lineage-звіт), `archive_root` у мінті й `Mrv::TelemetryArchiveBatchService` (архів-батч Ф1б іде з W1, разом із межею «Що лишається неархівованим» — нога W5 DOC-T.131). Текст нижче, що описує пін і верифікацію як живі, — стан ДО зрізу; тіла — тег `pre-web3-cut-2026-11-30`.
 
 > **Статус:** ✅ leaf-рівень (2026-06-03) — `CidGenerator` (детермінований CIDv1: codec raw + sha2-256 → base32 multibase, golden-vector проти `ipfs add --raw-leaves --cid-version 1`) + content-CID guard у потоці архівації AuditLog: `ArchiveService` вбудовує самоописовий `content_cid`, `VerificationService` незалежно перераховує його (локально vs віддалено) і fail-fast при розбіжності → детект ex-post підміни архіву. ✅ **Фаза 1б SHIPPED 2026-07-19** — Polygon `archive_root`-нога жива (mint-anchored батч → `mint(bytes32)` → пін артефакту → стемп листя; механіка нижче). Трекер: [`00_07` — E.60](00_07_Action_Plan_Tracker).
 > ⚖️ **Лист v2 — сирий CCM-запис: ратифіковано founder 2026-10-10 за рекомендацією (реалізація — нога [`00_07`](00_07_Action_Plan_Tracker) FW.66).** **Присуд:** лист v2 = сирий CCM-запис (DID ‖ FC ‖ шифртекст ‖ MIC) + хеш QATT-конверта, як велить ратифікована печатка (Б) — «якір сирих записів E.60» ([`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)); версія листа — на рядку, не глобальна (ECB-рядки лишаються v1, мінти до фліпу не дістають хибної мітки); диспетчер версій — у свіп-воркері й офлайн-верифікаторі; підйом версії — у день фліпу FW.2. **Підстава:** під (Б) CCM-рядок z не має, тож лист v1 (`{id, did, z_value, bio_status, created_at}`) не комітив би для нього жодного виміру; сирий запис із публічною формулою робить amount виводимим краще, ніж GP у листі. **Ціна:** bytea ≈ 26–31 Б на рядок партиційованої `telemetry_logs`, два читачі вчаться версій, більший lineage-бандл; присуд 2026-07-19 «leaf-v2 (growth_points у листі) чекає фідбеку реєстру» поглинуто. **Найслабша ланка:** чи CCM-шлях зберігає QATT-конверт так, щоб хеш прив'язався до рядка, — не зміряно. ⊕ **2026-10-11 — застосовано, крім хеша QATT (FW.66 (Б) · S8):** версія на рядку, сирий кадр, диспетчер версій (`Mrv::TelemetryLeaf` — його успадковують свіп-воркер, тижневий L1, lineage й архів), обидва верифікатори (форма вище). Уточнення тексту присуду: сирий запис — повний кадр ефіру з байтом gossip (він в AAD CCM; без нього MIC не перевірити), 30 Б. «Підйом у день фліпу» виконує сам прапорець `TELEMETRY_CCM_ENABLED`: v2-рядки народжуються лише на CCM-шляху. ⚖️ **Повернуто founder-у дві ціни, знайдені застосуванням** ([`00_07`](00_07_Action_Plan_Tracker) FW.66): (1) **найслабшу ланку зміряно — конверт НЕ зберігається** (`UnpackTelemetryWorker` перевіряє підпис і відрізає конверт; у рядок доїжджає лише `gateway_attested`, `SHA256(sig)` живе 30 діб nonce'ом у Redis), тож хеш у листі зобовʼязував би щодо об'єкта, якого ніхто не тримає; (2) **підставу «amount виводимий із сирого запису» виправлено:** кадр — шифртекст сесійним ключем, який ратчет знищує (backward secrecy), тож після ротації MIC і вимір із кадру не відтворить ніхто — лист v2 зобовʼязує щодо ІДЕНТИЧНОСТІ кадру, не щодо виміру. ⛔ Вміст v2 — до фліпу FW.2: після першого заякореного v2-листа зміна = v3. ⚠️ Стеля публікації: артефакт архіву пінить кадри назавжди — шифртекст і DID; вміст розкриється лише разом зі злитим ключем сесії.
@@ -513,63 +431,13 @@ ChainlinkDispatchWorker.perform_async(telemetry_log_id, created_at_iso)
 
 ### Крок C: Oracle-маркування (Chainlink demoted — ARCH.53)
 
-**Тригер:** `ChainlinkDispatchWorker.perform_async` з `IotexVerificationWorker`
 
-**Файли:**
-- `app/workers/chainlink_dispatch_worker.rb` — queue: `web3_critical` (prio 6), retry: 5
-- `app/services/chainlink/oracle_dispatch_service.rb`
-
-**Статус:** ⚪ Demoted **[ARCH.53]** — on-chain `sendRequest` вилучено (LINK-cost за callback, що не прилетить: DON-нога unwired, tx_hash≠requestId). `dispatch!` = local correlation-marker, без RPC; єдиний ENV Chainlink-родини = `CHAINLINK_HMAC_SECRET` (callback-endpoint). On-chain гілка (Router ABI registry + bytecode probe + payload-builder) воскресає з git при замиканні PATH 1. Огляд моделі довіри — «Чесна рамка» вище + [`05_01` картка №9](05_01_Multichain_Architecture).
-
-**Guard-перевірка:**
-```ruby
-raise DispatchError unless @log.verified_by_iotex?
-```
-
-**Що робить:**
-```ruby
-request_id = "chainlink-req-#{SecureRandom.hex(16)}"  # local correlation-marker
-# oracle_status — enum з prefix (oracle_status_dispatched?, oracle_status_fulfilled? тощо)
-log.update!(chainlink_request_id: request_id, oracle_status: "dispatched")
-```
-
-Маркер — dedup-ключ Solana-винагород ([ARCH.51]) + idempotency-guard dispatch/callback-шляхів; тому колонка жива й після демоуту. Демоут-інваріант пінить тест: dispatch не торкається `Web3::RpcConnectionPool`.
-
-**Ідемпотентність:** `return if log.chainlink_request_id.present?` в воркері.
-
----
+⚫ **Знято зрізом W5 (`da4e3acae`)** — диспетчер Chainlink (local marker) і ґейдж `TELEMETRY_ORACLE_DISPATCHED_ROWS` знято; колонки `chainlink_request_id` · `oracle_status` — мертві до W1. Тіло — тег `pre-web3-cut-2026-11-30`.
 
 ### Крок D: Oracle Callback — ⚪ latent [ARCH.53]
 
-**Тригер:** `POST /api/v1/oracle_callbacks` (сьогодні не прилітає — DON unwired, dispatch = local marker; endpoint live для майбутнього PATH 1 / manual-fulfillment)
 
-**Файл:** `app/controllers/api/v1/oracle_callbacks_controller.rb`
-
-**Авторизація:** `skip_before_action :authenticate_user!`
-— машинний ендпоінт (без сесійної автентифікації).
-
-**Пошук TelemetryLog з partition pruning** — делегуванням у One-Home, не власною арифметикою:
-```ruby
-log = TelemetryLog.where(chainlink_request_id: params[:chainlink_request_id])
-                  .partition_pruned(params[:created_at], metric_caller: "OracleCallbacksController")
-                  .order(created_at: :desc).first!
-```
-
-> 🔴 **⛔ Точна рівність** (`where(created_at: Time.iso8601(params[:created_at]))`) — саме та форма, яку [`S6.16`](04_01_Data_Models_and_Entities) винищив із коду 2026-08-07: ISO-8601 несе СЕКУНДИ, колонка — мікросекунди, тож збіг можливий лише випадково, і промах на цьому шляху ТИХИЙ. Прунити вона таки прунить — не знаходить. Клас на майбутнє (S6.16): коли правило винищує форму, свіп мусить іти й по ПРИКЛАДАХ у доках, а не лише по `app/` — канонічний приклад учить копіювати дефект.
-
-**Успішний callback:**
-```ruby
-log.update!(oracle_status: "fulfilled")
-MintCarbonCoinWorker.perform_async(log.id_value, log.created_at.iso8601(6))
-SolanaMicroRewardWorker.perform_async(log.id_value, log.created_at.iso8601(6))
-```
-
-**Невдалий callback:**
-```ruby
-log.update!(oracle_status: "failed")
-```
-
----
+⚫ **Знято зрізом W5 (`da4e3acae`)** — ендпоінт `POST /api/v1/oracle_callbacks` (маршрут, throttle, HMAC) знято; PATH 1 входив у мінт лише звідси, тож його гард (Крок E, §DOC.7) мертвий до W1. Заборона «точна рівність по `created_at`», яку крок ілюстрував, живе в `CLAUDE.md §6` і [`04_01`](04_01_Data_Models_and_Entities) (S6.16). Тіло — тег `pre-web3-cut-2026-11-30`.
 
 ### Крок E: EVM Мінтинг SCC/SFC на Polygon
 
@@ -635,30 +503,8 @@ Sidekiq::Limiter.window("web3_rpc", 50, :second, wait: 5)  # 50 RPC/sec global
 
 ### Крок F: Solana Мікро-Винагорода (паралельно з EVM)
 
-**Файли:**
-- `app/workers/solana_micro_reward_worker.rb` — queue: `web3` (prio 7), retry: 3
-- `app/services/solana/minting_service.rb`
 
-**Статус (Wiki 05_01):** ✅ Real — `sendTransaction` з Ed25519 підписом.
-
-**Oracle Balance Guard:**
-```ruby
-verify_oracle_balance!(fee_payer_pubkey)
-# raises при balance < MIN_ORACLE_BALANCE_LAMPORTS (0.05 SOL = 50M lamports)
-```
-
-**Розрахунок:**
-```ruby
-base  = 10_000          # 0.01 USDC у lamports
-bonus = growth_points * 100   # 100 lamports / growth_point = 0.0001 USDC
-total = base + bonus    # max: 10_000 + 62×100 = 16_200 lamports = 0.0162 USDC
-# Stored max = 62 (Wire 5-bit max 31 × backend ×2 upscale, FW.29-PACK).
-# Solana::MintingService ОЧІКУЄ growth_points у stored-діапазоні 10..62.
-```
-
-**Trustless Guards:** Ідентичні до EVM (`verified_by_iotex?` + `oracle_status_fulfilled?` — enum method).
-
----
+⚫ **Знято зрізом W5 (Solana, `2620c0f4b`)** — мікровинагороди USDC, батч-виплати (E.61), гаманець SOL і флоат USDC у treasury; пускач стояв лише в колбеку Кроку D, тож нога не стріляла жодного разу. Рядки `solana`/`usdc` — до W1. Урок ноги, що переживає її, — валюта рядка ⊥ транспорт (ARCH.120): [`04_01`](04_01_Data_Models_and_Entities) картка `token_type`, [`05_05 §3`](05_05_Slashing_and_Risk_Policy). Тіло — тег `pre-web3-cut-2026-11-30`.
 
 ## Усі Шляхи до `Wallet#lock_and_mint!` (Guard Inventory) [DOC.7]
 
@@ -741,16 +587,16 @@ total = base + bonus    # max: 10_000 + 62×100 = 16_200 lamports = 0.0162 USDC
 
 ```
 trees
-  └─ peaq_did             :string  UNIQUE    "did:peaq:0x{40hex}"
+  └─ (peaq_did знято міграцією RemoveW5VendorColumns — зріз W5)
 
 telemetry_logs  [PARTITION BY RANGE(created_at)]
   ├─ z_value              :decimal           Lorenz Z (BigDecimal 18 precision)
   ├─ growth_points        :integer           [FW.29-PACK] stored 0..62 = wire bits [4:0] (0..31) × 2 backend upscale; CCM — 2 × серверний перерахунок (FW.66 (Б))
   ├─ bio_status           :integer enum      0=homeostasis|1=stress|2=anomaly|3=vm_error
-  ├─ verified_by_iotex    :boolean  NOT NULL DEFAULT false
+  ├─ verified_by_iotex    :boolean  NOT NULL DEFAULT false   ⚫ писача немає з W5 (IoTeX) — колонка до W1
   ├─ zk_proof_ref         :string            "proof_id" або "receipt_id" від W3bstream
-  ├─ chainlink_request_id :string  INDEX     TX hash або stub request ID
-  └─ oracle_status        :enum(string)  DEFAULT "pending"
+  ├─ chainlink_request_id :string  INDEX     TX hash або stub request ID   ⚫ писача немає з W5 — до W1
+  └─ oracle_status        :enum(string)  DEFAULT "pending"   ⚫ писача немає з W5 (Chainlink) — до W1
                                    pending → dispatched → fulfilled | failed
                                    Rails enum з prefix: oracle_status_pending?, oracle_status_dispatched?, oracle_status_fulfilled?, oracle_status_failed?
 
@@ -773,7 +619,7 @@ blockchain_transactions
 >
 > ⛔ **Виміряно й відкинуто 2026-09-04 (DOC-T.98) — копія була хибна на ДВОХ осях одразу, і обидві ведуть у той самий бік «є запобіжник, якого нема».**
 > (а) Вона іменувала ключі як `credentials.<x>`, тобто подавала vault **живим домом**. Це спростовано [SEC.22 Phase-2, 2026-09-02]: живий шлях кожного рядка є `ENV["X"].presence || credentials.x`, а `credentials.yml.enc` образ узагалі не несе — перелік у [`06_04`](06_04_Secrets_Checklist) є **локальним фолбеком, не продовим домом**.
-> (б) Колонка «Обовʼязкова» стверджувала `✅ Так` для peaq/IoTeX, а рядок peaq додавав «raises при відсутності». Після [ARCH.118 · ARCH.119] обидві ноги **activation-gated**: без обох значень не робиться ані enqueue, ані виконання — воркер виходить WARN-ом, `peaq_did` чесно лишається `nil`, `verified_by_iotex` чесно `false`. **Несконфігурована зовнішня нога тут не гард, а вимкнений канал** — і сам цей файл документує гейт IoTeX за 340 рядків вище, тобто копія розходилась із власним доком.
+> (б) Колонка «Обовʼязкова» стверджувала `✅ Так` для peaq/IoTeX, а рядок peaq додавав «raises при відсутності». Після [ARCH.118 · ARCH.119] обидві ноги стали **activation-gated** (а зрізом W5 — знятими): без обох значень не робиться ані enqueue, ані виконання — воркер виходить WARN-ом, `peaq_did` чесно лишається `nil`, `verified_by_iotex` чесно `false`. **Несконфігурована зовнішня нога тут не гард, а вимкнений канал** — і сам цей файл документує гейт IoTeX за 340 рядків вище, тобто копія розходилась із власним доком.
 >
 > Що лишається несучим ТУТ і живе в кроках конвеєра вище: **[ARCH.47]** `ORACLE_MINTER_PRIVATE_KEY` і `ORACLE_SLASHER_PRIVATE_KEY` мусять резолвитись у РІЗНІ адреси ([E.2] — фізичний розділ blast-radius; мінтер не палить, слешер не емітує).
 
@@ -872,9 +718,8 @@ telemetry_log.update!(
 | **Стан пулу / податковий предикат** (`Web3::Erc20Reader`) | **ми** | МОМЕНТ семплювання балансу скарбниці: значення кешоване вікном, тож предикат `taxing?` судить не «зараз», а «коли впало перше читання у вікні» | ✅ тут; одну правду на диспатч тримає memo `taxing?` ([`05_03 §Dynamic Tax`](05_03_Tokenomics_SCC_and_SFC)) |
 | **Детектор обсягу мінту** (`Treasury::MonitorService`) | **ми** | ширина ковзного вікна `MINT_VOLUME_WINDOW`. ⚠️ Отже детектор відповідає на «чи була ГОДИНА з обсягом понад стелю», ніколи на «скільки СУМАРНО»: рівномірна над-емісія трохи нижче стелі невиразна для нього **назавжди**, хоч би якою була сума | ✅ тут (дві сусідні стелі — prune-межа й самореферентність вікна — оголошені в коді) |
 | **MRV-бандл** (`Mrv::LineageReportService`) | **ми** | `from`/`to` викликача + набір кластерів організації (ПОТОЧНА приналежність) + якорі (тижні), чиє вікно перетинає період, + мітка кластера кожного вікна (у корінь не хешується). ⚠️ У межах поданого вікна видавець кадру НЕПОМІТНО не викине: викинутий кадр робить вікно `subroot_diverged` — лічба, не відмова, і ту саму розбіжність дають ретеншн, переїзд чи знищення дерева [DOC-T.131] | ✅ `VERIFICATION_INSTRUCTIONS` називає issuer-asserted половину поіменно |
-| **Архів-бандл** (`TelemetryArchiveBatchWorker`) | **ми** | множина tx диспатчу (N:1 — вікна незамінчених tx присутні легально) | ✅ `VERIFICATION_INSTRUCTIONS` |
-| **IoTeX / W3bstream** | — | вибірки немає: предмет — один лог, множини не обирає ніхто | н/д (латентний тракт) |
-| **Chainlink** | — | dispatch = локальний маркер [ARCH.53], callback не підключений | н/д (латентний тракт) |
+| **Архів-бандл** (`Mrv::TelemetryArchiveBatchService`; пін-воркер знято зрізом W5, сам батч — до W1) | **ми** | множина tx диспатчу (N:1 — вікна незамінчених tx присутні легально) | ✅ `VERIFICATION_INSTRUCTIONS` |
+| ~~IoTeX / W3bstream~~ · ~~Chainlink~~ | — | ⚫ знято зрізом W5 (DOC-T.131); вибірки вони й не мали | — |
 
 🔑 **Як читати колонку «стеля»:** ✅ означає, що вибір **оголошений** — у константі з підставою, в `VERIFICATION_INSTRUCTIONS` або в цьому рядку, — а не що він правильний. Оголошення — це все, що можна зробити машинно; **винесення вибору з-під власного контролю є присудом**, і два перші ратифіковано 2026-08-27 (`ARCH.111` §🗄️): вікно FIRMS лишається нашим, але їде В ЗАПИСІ (`dclimate_ref` несе останнім сегментом те саме вікно, яким питали), а набір `eventHandlers` винесено з-під дискреції й звужено до арифметично необхідного. ⛔ **Найспокусливіша хибна відповідь названа там же: другий оракул із ТИМ САМИМ контролером вибірки незалежності не додає** — він рахує одного птаха двічі. Нові рядки цієї таблиці судяться тим самим критерієм.
 
