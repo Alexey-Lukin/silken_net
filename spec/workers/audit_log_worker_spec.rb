@@ -4,11 +4,6 @@
 require "rails_helper"
 
 RSpec.describe AuditLogWorker, type: :worker do
-  # [ARCH.118-клас] Нога Filecoin ACTIVATION-GATED: без ключа enqueue не робиться ЗОВСІМ.
-  # Ці приклади про ПОВЕДІНКУ enqueue, не про гейт, тож нога тут оголошено жива;
-  # сам гейт пінить негативний приклад нижче.
-  before { allow(Filecoin::ArchiveService).to receive(:configured?).and_return(true) }
-
   describe "sidekiq_options" do
     it "uses the low queue" do
       expect(described_class.sidekiq_options["queue"]).to eq("low")
@@ -25,19 +20,16 @@ RSpec.describe AuditLogWorker, type: :worker do
     end
   end
 
-  # [ARCH.57] archive=false → chain-only: без outbox-маркера і без Filecoin-піна
-  # (security-метадані привілейованих дій не течуть на публічний IPFS).
-  describe "#perform with archive=false" do
-    it "creates the log without the outbox marker and without FilecoinArchiveWorker" do
+  # [DOC-T.131 · W5] Джоби, поставлені в чергу до деплою зрізу, несуть другий аргумент —
+  # колишній прапор архіву. Арність лишається на один реліз: такий джоб мусить записати
+  # лог і не поставити жодного outbox-маркера.
+  describe "#perform with the legacy archive flag" do
+    it "creates the log and ignores the flag" do
       user = create(:user)
       attrs = { "user_id" => user.id, "organization_id" => user.organization_id,
-                "action" => "hardware_key_rotated" }
+                "action" => "blockchain_tx_confirm" }
 
-      expect { described_class.new.perform(attrs, false) }
-        .to change(AuditLog, :count).by(1)
-      expect { described_class.new.perform(attrs, false) }
-        .not_to change { FilecoinArchiveWorker.jobs.size }
-
+      expect { described_class.new.perform(attrs, true) }.to change(AuditLog, :count).by(1)
       expect(AuditLog.last.archive_requested_at).to be_nil
     end
   end
@@ -66,24 +58,6 @@ RSpec.describe AuditLogWorker, type: :worker do
       expect(log.metadata).to eq("source" => "api")
     end
 
-    it "enqueues FilecoinArchiveWorker after creating the audit log" do
-      user = create(:user)
-      attrs = {
-        "user_id" => user.id,
-        "organization_id" => user.organization_id,
-        "action" => "login",
-        "ip_address" => "203.0.113.42",
-        "user_agent" => "Mozilla/5.0",
-        "metadata" => { "source" => "api" }
-      }
-
-      described_class.new.perform(attrs)
-
-      log = AuditLog.last
-      expect(FilecoinArchiveWorker.jobs.size).to eq(1)
-      expect(FilecoinArchiveWorker.jobs.first["args"]).to eq([ log.id ])
-    end
-
     it "logs error for invalid attributes without raising" do
       attrs = { "action" => nil, "user_id" => 0, "organization_id" => 0 }
 
@@ -92,15 +66,6 @@ RSpec.describe AuditLogWorker, type: :worker do
       expect { described_class.new.perform(attrs) }.not_to raise_error
 
       expect(Rails.logger).to have_received(:error).with(/Невалідний запис/)
-    end
-
-    it "does not enqueue FilecoinArchiveWorker on failure" do
-      attrs = { "action" => nil, "user_id" => 0, "organization_id" => 0 }
-
-      allow(Rails.logger).to receive(:error)
-      described_class.new.perform(attrs)
-
-      expect(FilecoinArchiveWorker.jobs).to be_empty
     end
 
     it "sets correct user_id on the audit log" do
@@ -133,25 +98,6 @@ RSpec.describe AuditLogWorker, type: :worker do
 
         expect { described_class.new.perform(attrs) }.to change(AuditLog, :count).by(1)
       end
-    end
-  end
-
-
-  # [ARCH.118-клас, 2026-09-03] Пін САМОГО гейта. Без нього гейт зелений на порожній
-  # множині: стаб на початку файлу робить ногу живою в КОЖНОМУ іншому прикладі.
-  describe "activation gate (ARCH.118-клас)" do
-    it "НЕ ставить FilecoinArchiveWorker у чергу без ключа — але outbox-маркер лишає" do
-      user = create(:user)
-      allow(Filecoin::ArchiveService).to receive(:configured?).and_return(false)
-      allow(FilecoinArchiveWorker).to receive(:perform_async)
-
-      described_class.new.perform({
-        "user_id" => user.id, "organization_id" => user.organization_id,
-        "action" => "login", "ip_address" => "203.0.113.42", "user_agent" => "Mozilla/5.0"
-      }, true)
-
-      expect(FilecoinArchiveWorker).not_to have_received(:perform_async)
-      expect(AuditLog.last.archive_requested_at).to be_present
     end
   end
 end

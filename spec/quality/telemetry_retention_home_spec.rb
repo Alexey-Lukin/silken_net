@@ -25,6 +25,8 @@ require "rails_helper"
 # чинна у слабшій формі: тракт не відрізняє ретеншн від підміни payload'а.
 # А пін архівного батча їде чергою `low` — видалення встигало б його
 # випередити, лишивши on-chain `archiveRoot` без офчейн-свідка.
+# ⊕ [DOC-T.131 · W5, 2026-11-30] Обидві ноги з архів-батчем упали: писача `retention_expired`
+# і пін знято зрізом W5. Заборона тримається на нозі lineage-бандла (`subroot_diverged`).
 #
 # 🔒 **Порожня множина тут — МЕТА, а не провал** (`ssot-maintenance` §Guard-craft #61),
 # тож живість доводить не популяція, а детектор: мутація «додати `delete_all` над
@@ -71,7 +73,7 @@ RSpec.describe "raw telemetry retention has exactly one mechanism" do # rubocop:
       "прямий delete-шлях над `telemetry_logs` повернувся у " \
       "#{offenders.map { |f| f.sub("#{Rails.root}/", '') }.join(', ')}. " \
       "Ретеншн сирої телеметрії робить ВИКЛЮЧНО дроп місячних партицій (`00_07` ARCH.59 ⚖️ 2026-08-21): " \
-      "другий механізм зникнення рядків робить `TelemetryArchiveBatch.retention_expired` неоднозначним, " \
-      "тобто псує єдиний прилад, яким ми відрізняємо ретеншн від підміни"
+      "другий механізм зникнення рядків lineage-бандл не відрізнить від підміни payload'а " \
+      "(`Mrv::LineageReportService` дасть `subroot_diverged` — наслідок без причини)"
   end
 end

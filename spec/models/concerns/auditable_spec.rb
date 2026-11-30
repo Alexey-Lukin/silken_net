@@ -4,7 +4,7 @@
 require "rails_helper"
 
 # [ARCH.57] Контракт концерну: актор-резолюція (людський → системний → WARN-skip),
-# auditable-обробка (AR-сутність або nil для безсуб'єктних дій), archive-флаг.
+# auditable-обробка (AR-сутність або nil для безсуб'єктних дій).
 RSpec.describe Auditable do
   let(:host) do
     Class.new do

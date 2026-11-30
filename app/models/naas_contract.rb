@@ -168,8 +168,6 @@ class NaasContract < ApplicationRecord
   private
 
   # [ARCH.57] Імена state-based (raw update!-шляхи breach/cancel не мають AASM-події).
-  # Chain-only (без IPFS): total_service_fee комерційно чутливий — публічний IPFS-периметр
-  # лишається за money-tx переходами MRV.1.
   def record_contract_audit_trail
     from, to = saved_change_to_status
     record_audit_trail!(

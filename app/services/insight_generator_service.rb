@@ -144,6 +144,9 @@ class InsightGeneratorService < ApplicationService
   # рядків лишається забороненим;
   # а пін архівного батча їде чергою `low`, тож видалення встигало б випередити його —
   # і `archiveRoot`, уже записаний on-chain, лишався б без офчейн-свідка.
+  # ⊕ [DOC-T.131 · W5, 2026-11-30] Дві ноги з трьох упали: писача `retention_expired` і пін
+  # архів-батча (пін-воркер) знято зрізом W5, тож «єдиний прилад» вище більше нічого не міряє.
+  # Заборону тримає нога lineage-бандла (`subroot_diverged` — наслідок без причини), слабша, але чинна.
   # Механізм дропу — `00_07` ARCH.70; носій цієї заборони — `spec/quality/telemetry_retention_home_spec.rb`.
 
   private
@@ -419,9 +422,9 @@ class InsightGeneratorService < ApplicationService
   # із пʼяти давав той самий `stress_index`, той самий `clusters.health_index` і те
   # саме `Cluster.health_coverage(measured: 1, total: 1)`, що й кластер, виміряний
   # повністю — виміряно рантаймом, обидва кінці діапазону дали ІДЕНТИЧНИЙ машинний
-  # вивід. А читачів цього числа троє, і всі несучі: `Cluster#recalculate_health_index!`
-  # (звідти в комерційний `backing_asset.cluster_health`), `Celo::CommunityRewardService`
-  # (реальна виплата) і `Filecoin::ArchiveService` (незмінний D-MRV доказ в IPFS).
+  # вивід. А читачі цього числа несучі: `Cluster#recalculate_health_index!` (звідти в
+  # комерційний `backing_asset.cluster_health`) і `Celo::CommunityRewardService` (реальна
+  # виплата); третій, пін Filecoin, знято зрізом W5 (DOC-T.131).
   # ⊕ Форма ліку НЕ нова: `ApplicationComponent#measurement_coverage` уже несе це
   # правило дослівно, а `Cluster.health_coverage` — його ратифікований зразок ПОВЕРХОМ
   # ВИЩЕ (`04_01 §3`). Бракувало саме кластерного члена родини.
@@ -444,10 +447,12 @@ class InsightGeneratorService < ApplicationService
   # вона більше нічого не тримає — розходження знято В КОДІ, а не відкладено до тригера.
   #
   # 🔑 Чому не «дочекатись першого писача поза сервісом»: розходження осідало б у
-  # НЕЗВОРОТНОМУ артефакті (`Filecoin::ArchiveService` пінить кластерний рядок в IPFS як
+  # НЕЗВОРОТНОМУ артефакті (`Filecoin::ArchiveService` пінив кластерний рядок в IPFS як
   # доказ), тобто ціна помилки тут не «неточний екран», а «доказ, що бреше про власне
   # покриття» — при тому, що `measured_trees` лежить у тому самому об'єкті й робить
   # розходження видимим аудиторові. Для такої поверхні латентність не є пом'якшенням.
+  # ⊕ [DOC-T.131 · W5] Пін, на якому стояла ця підстава, знято зрізом W5; розходження
+  # вже знято в коді, тож рішення від цього не зрушує.
   def aggregate_cluster!(cluster)
     active_tree_ids = cluster.trees.active.select(:id)
 
@@ -467,10 +472,10 @@ class InsightGeneratorService < ApplicationService
     # Сусідні лічильники (`measured_trees`, `fraud_trees`) цю вісь уже тримали через
     # `.distinct` — тобто загроза була відома репо, а числові поля лишались відкритими.
     #
-    # ⚠️ Ціна не «клієнтське число на екрані»: цей рядок пінується в IPFS ЯК ДОКАЗ
-    # (`Filecoin::ArchiveService` кладе `stress_index` + `total_growth_points` поруч із
-    # `measured_trees`), тобто артефакт стверджував би «середнє по N деревах», рахуючи
-    # по M ≥ N рядках — і саме `measured_trees` робить розходження видимим аудиторові.
+    # ⚠️ Ціна не «клієнтське число на екрані»: рядок читають `health_index` і виплата
+    # (доти ще й пін IPFS ЯК ДОКАЗ — знятий зрізом W5), тобто він стверджував би «середнє
+    # по N деревах», рахуючи по M ≥ N рядках — і саме `measured_trees` робить розходження
+    # видимим.
     #
     # 🔑 Агрегати РІЗНІ, бо семантика різна:
     #   • `stress_index` — ОЦІНКА: кілька джерел про одне дерево зводяться СЕРЕДНІМ;
@@ -484,8 +489,8 @@ class InsightGeneratorService < ApplicationService
     measured_trees = per_tree.size
     return if measured_trees.zero?
 
-    # ⚖️ [E.64 (Б)] Середнє стверджує про ВСІХ `measured_trees` — пара покриття їде поруч і
-    # пінується в IPFS, — тож рахується лише тоді, коли стрес виміряно в КОЖНОГО свідка,
+    # ⚖️ [E.64 (Б)] Середнє стверджує про ВСІХ `measured_trees` — пара покриття їде поруч, —
+    # тож рахується лише тоді, коли стрес виміряно в КОЖНОГО свідка,
     # інакше `nil`. Доти тут стояв `avg.to_f`, і NULL-стрес дерева ставав виміряним
     # нулем: кластер, якого ніхто не міряв, діставав «здоровʼя 100 %» (backend #64).
     # ⚠️ Фрод-дерево (1.0) серед невиміряних теж дає `nil`: фрод-сигнал кластера живе в
@@ -510,8 +515,8 @@ class InsightGeneratorService < ApplicationService
       total_growth_points: per_tree.sum { |_, gp| gp.to_i },
       summary: summary,
       # [SEC.18] `fraud_trees` тут, а не лише в прозі `summary`: саме ця магнітуда
-      # їхала в IPFS-доказ ВСЕРЕДИНІ речення, разом із `cluster.name`. Проза з піна
-      # знята — число лишається структурним, тож доказ не збіднів.
+      # їхала в IPFS-доказ ВСЕРЕДИНІ речення, разом із `cluster.name` (пін знято
+      # зрізом W5). Число лишається структурним.
       reasoning: { measured_trees: measured_trees, total_trees: total_trees, fraud_trees: fraud_trees }
     )
   end

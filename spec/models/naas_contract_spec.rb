@@ -528,7 +528,7 @@ RSpec.describe NaasContract, type: :model do
     end
   end
 
-  # [ARCH.57] Кожна зміна статусу контракту → audit-ланцюг організації, chain-only.
+  # [ARCH.57] Кожна зміна статусу контракту → audit-ланцюг організації.
   # Хук = saved_change_to_status? — МУСИТЬ ловити і raw update!-шляхи (breach у
   # BlockchainBurningService, cancel у ContractTerminationService йдуть повз AASM).
   describe "contract audit-trail [ARCH.57]" do
@@ -538,7 +538,7 @@ RSpec.describe NaasContract, type: :model do
     end
     let(:contract) { create(:naas_contract, status: :draft) }
 
-    it "records an AASM transition into the org chain, chain-only" do
+    it "records an AASM transition into the org chain" do
       expect { contract.activate! }.to change { AuditLogWorker.jobs.size }.by(1)
 
       job = AuditLogWorker.jobs.last
@@ -546,7 +546,6 @@ RSpec.describe NaasContract, type: :model do
       expect(attrs["action"]).to eq("naas_contract_to_active")
       expect(attrs["organization_id"]).to eq(contract.organization_id)
       expect(attrs["metadata"]).to include("from" => "draft", "to" => "active")
-      expect(job["args"][1]).to be false
     end
 
     it "records a raw update!(status:) that bypasses AASM (the production breach/cancel path)" do

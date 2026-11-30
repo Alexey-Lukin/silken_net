@@ -350,7 +350,7 @@ RSpec.describe InsightGeneratorService, type: :service do
     # 🔴 [ARCH.84] Кластерне середнє німе про дерева, що мовчали, тож поруч мусить
     # їхати підстава — і саме ДАНИМИ, а не прозою. Доти дискримінатор існував лише
     # в `summary` («Оброблено N вузлів»), тобто жоден машинний читач (health_index →
-    # комерційний `backing_asset.cluster_health`, Celo-виплата, IPFS-доказ) не
+    # комерційний `backing_asset.cluster_health`, Celo-виплата) не
     # відрізняв кластер, виміряний на пʼяту частину, від виміряного повністю.
     it "records HOW MANY of the sector's living trees the cluster average actually speaks for" do
       loud = tree
@@ -414,8 +414,8 @@ RSpec.describe InsightGeneratorService, type: :service do
       end
     end
 
-    # ⚖️ [E.64 (Б)] Середнє стверджує про ВСІХ `measured_trees` (пара покриття пінується в
-    # IPFS поруч), тож свідок без стресу робить середнє `nil`, а не нулем у сумі: доти
+    # ⚖️ [E.64 (Б)] Середнє стверджує про ВСІХ `measured_trees` (пара покриття їде
+    # поруч), тож свідок без стресу робить середнє `nil`, а не нулем у сумі: доти
     # `avg.to_f` давав тут (0.2 + 0) / 2 = 0.1 — число про двох, виміряне в одного.
     it "writes a nil cluster stress when any witnessing tree has no stress verdict" do
       service = described_class.new(date)

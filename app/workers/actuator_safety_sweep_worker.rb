@@ -78,7 +78,7 @@ class ActuatorSafetySweepWorker
       recover!(actuator, newest)
       recovered += 1
     rescue ActiveRecord::ActiveRecordError, AASM::InvalidTransition => e
-      # Rescue НА ЗАПИС (дзеркало StuckSentAnchorSweeper/FilecoinVerificationSweep):
+      # Rescue НА ЗАПИС (дзеркало StuckSentAnchorSweeper):
       # один проблемний актуатор не сміє обірвати прохід для решти флоту.
       # Транзакція вище вже відкотила ВЕСЬ набір по цьому актуатору (STOP теж
       # не персистувався), тож наступний прохід починає з чистого стуку —

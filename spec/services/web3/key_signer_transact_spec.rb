@@ -175,7 +175,7 @@ RSpec.describe Web3::KeySigner, "#transact" do
         ).to be true
         # (2) Celo: нода ВІДХИЛИЛА — інтент безпечно перевиплатити наступним циклом
         expect(Celo::CommunityRewardService::REJECTED_PATTERNS).to match(message)
-        # (3) Код, що їде в НЕЗВОРОТНИЙ IPFS-пін: названий клас, ніколи `:unknown`
+        # (3) Код, що їде в append-only аудит-ланцюг: названий клас, ніколи `:unknown`
         expect(Web3::TransactionErrorClassifier.classify(message)).to eq(:insufficient_funds)
       end
     end

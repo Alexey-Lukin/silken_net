@@ -323,8 +323,7 @@ class BlockchainBurningService < ApplicationService
     # [ARCH.57] Slash-вердикт (ПРИЧИНА) в audit-ланцюг: MRV.1 логує лише tx-переходи (РУХ
     # коштів), а тут фіксується ЧОМУ — contractual vs positive-A + розміри. ДО broadcast:
     # вирок зафіксований незалежно від долі транзакції (її життя доскаже MRV.1).
-    # Chain-only (без IPFS): source_tree_did + fraud-attribution + detection-пороги
-    # на публічному сховищі = INF.22 over-exposure клас; tamper-evidence дає сам ланцюг.
+    # Tamper-evidence дає сам ланцюг.
     record_audit_trail!(
       action: "slash_verdict_burn",
       organization_id: @naas_contract.organization_id,
@@ -517,8 +516,8 @@ class BlockchainBurningService < ApplicationService
     )
 
     # [ARCH.57] Freeze — теж привілейований вирок (кошти утримано без burn) → ланцюг.
-    # Chain-only; щоденний re-freeze незакритого інциденту пише новий рядок — кожен
-    # істинний факт «на цю дату», без IPFS-піна це прийнятний append-шум.
+    # Щоденний re-freeze незакритого інциденту пише новий рядок — кожен
+    # істинний факт «на цю дату», тож це прийнятний append-шум.
     record_audit_trail!(
       action: "slash_verdict_frozen",
       organization_id: @naas_contract.organization_id,

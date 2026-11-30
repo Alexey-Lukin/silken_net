@@ -9,8 +9,7 @@ module Web3
   # 🌐 HTTP CLIENT (Shared HTTP Utility for External API Services)
   # = ===================================================================
   # Централізована утиліта для всіх HTTP-запитів до зовнішніх API:
-  # IPFS/Filecoin, IoTeX W3bstream, Polygon Hadron, The Graph,
-  # peaq DID, Solana JSON RPC.
+  # Solana JSON RPC, dClimate, Google Cloud KMS.
   #
   # Використовує HTTPX замість Net::HTTP для:
   # - Persistent connections (TCP з'єднання перевикористовуються)
@@ -31,7 +30,7 @@ module Web3
   #     headers: { "Authorization" => "Bearer #{api_key}" },
   #     open_timeout: 10,
   #     read_timeout: 30,
-  #     service_name: "Filecoin"
+  #     service_name: "dClimate"
   #   )
   #   data = response.parsed_body # parsed JSON
   module HttpClient
@@ -148,7 +147,7 @@ module Web3
 
       # Thread-safe persistent HTTPX session.
       # Кожен Sidekiq thread отримує власну сесію з persistent connections.
-      # З'єднання перевикористовуються для всіх origins (Pinata, Solana тощо).
+      # З'єднання перевикористовуються для всіх origins (Solana, dClimate тощо).
       def session
         Thread.current[THREAD_KEY] ||= HTTPX.plugin(:persistent)
       end

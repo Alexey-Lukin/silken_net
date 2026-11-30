@@ -686,14 +686,14 @@ RSpec.describe ActuatorCommand, type: :model do
     end
   end
 
-  # [ARCH.57] Фізична дія в лісі (сирена/клапан) → chain-only audit (без IPFS-піна).
+  # [ARCH.57] Фізична дія в лісі (сирена/клапан) → audit-ланцюг.
   describe "actuator audit-trail [ARCH.57]" do
     let!(:oracle) do
       create(:user, :super_admin, email_address: "oracle.executioner@system.silkennet.com",
                                   first_name: "Oracle", last_name: "Executioner")
     end
 
-    it "records dispatch into the chain, chain-only" do
+    it "records dispatch into the chain" do
       command = create(:actuator_command, status: :issued)
 
       expect { command.dispatch! }.to change { AuditLogWorker.jobs.size }.by(1)
@@ -702,7 +702,6 @@ RSpec.describe ActuatorCommand, type: :model do
       attrs = job["args"].first
       expect(attrs["action"]).to eq("actuator_to_sent")
       expect(attrs["metadata"]).to include("from" => "issued", "to" => "sent")
-      expect(job["args"][1]).to be false
     end
 
     it "records a bulk override-cancellation as one aggregate row (update_all bypasses callbacks)" do

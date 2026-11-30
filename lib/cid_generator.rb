@@ -19,7 +19,7 @@ require "json"
 # `ipfs add --raw-leaves --cid-version 1`.
 #
 # Живе в `lib/`, а не в просторі вендора: це чистий Ruby без Rails, бо його вантажать
-# і офлайн-верифікатори (`scripts/verify_lineage_bundle.rb`, `scripts/verify_archive_bundle.rb`),
+# і офлайн-верифікатор (`scripts/verify_lineage_bundle.rb`),
 # а CID листа потрібен якорю незалежно від того, куди архівують.
 # =========================================================================
 module CidGenerator

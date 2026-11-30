@@ -684,7 +684,7 @@ RSpec.describe Wallet, type: :model do
     end
 
     # [E.60 Фаза 1б] Стемпнутий tx = член archive-батчу: root міг поїхати on-chain,
-    # видалення стерло б вікна → хибний mismatch у pin-воркера.
+    # видалення стерло б вікна, з яких відтворюється корінь.
     it "aborts destroy when a pending tx is archive-batch-stamped [E.60]" do
       batch = TelemetryArchiveBatch.create!(archive_root: "e" * 64, token_type: :carbon_coin)
       wallet.blockchain_transactions.create!(

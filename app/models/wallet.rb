@@ -364,8 +364,8 @@ class Wallet < ApplicationRecord
 
   # [MRV.1] Абортить destroy за наявності settled/in-flight money-tx (докази MRV).
   # [E.60 Фаза 1б] + tx із archive_batch_id: стемпнутий tx = член archive-батчу
-  # (root міг поїхати on-chain / артефакт запінено) — видалення wallet стерло б
-  # вікна і дало pin-воркеру ХИБНИЙ mismatch на легальну операцію.
+  # (root міг поїхати on-chain) — видалення wallet стерло б вікна, з яких цей
+  # корінь відтворюється.
   def guard_mrv_evidence!
     evidence = blockchain_transactions.where(status: [ :confirmed, :sent, :manual_review ])
                                       .or(blockchain_transactions.where.not(archive_batch_id: nil))

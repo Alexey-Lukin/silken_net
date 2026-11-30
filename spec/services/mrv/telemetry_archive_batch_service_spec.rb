@@ -7,14 +7,10 @@ require "rails_helper"
 # create_or_find_by-конвергенція · батч-завжди (size-1 ≡ telemetry_merkle_root) ·
 # windowless → zero32 БЕЗ рядка · build_failed NULL-root слід без біндингу.
 RSpec.describe Mrv::TelemetryArchiveBatchService do
-  # [ARCH.118-клас] Нога Filecoin ACTIVATION-GATED: без ключа enqueue не робиться ЗОВСІМ.
-  # Ці приклади про ПОВЕДІНКУ enqueue, не про гейт, тож нога тут оголошено жива;
-  # сам гейт пінить негативний приклад нижче.
-  before { allow(Filecoin::ArchiveService).to receive(:configured?).and_return(true)
-allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to)
+  before do
+    allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to)
     silence_broadcasts!(:wallet_balance, :tree_map)
-    TelemetryArchiveBatchWorker.clear
-   }
+  end
 
   let(:organization) { create(:organization) }
   let(:cluster) { create(:cluster, organization: organization) }
@@ -39,7 +35,7 @@ allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to)
   end
 
   describe "свіжа windowed-група" do
-    it "створює батч, бінди всіх tx, root = union у глобальному порядку, первинний enqueue" do
+    it "створює батч, бінди всіх tx, root = union у глобальному порядку" do
       tx = windowed_tx!
       groups = described_class.group([ tx ], token_type: "carbon_coin", tax_rate: 0.02)
 
@@ -50,7 +46,6 @@ allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to)
       expect(tx.reload.archive_batch_id).to eq(batch.id)
       expect(batch.leaf_count).to eq(1)
       expect(batch.tax_rate_applied).to eq(0.02)
-      expect(TelemetryArchiveBatchWorker.jobs.size).to eq(1)
     end
 
     it "size-1 root бітово = telemetry_merkle_root (батч-завжди)" do
@@ -126,7 +121,6 @@ allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to)
       expect(trace.archive_root).to be_nil
       expect(trace.tx_ids).to eq([ tx.id ])
       expect(trace.error_message).to include("bind boom")
-      expect(TelemetryArchiveBatchWorker.jobs).to be_empty
     end
   end
 

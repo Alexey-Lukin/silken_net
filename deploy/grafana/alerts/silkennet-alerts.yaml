@@ -1242,7 +1242,7 @@ groups:
         for: 30m
         annotations:
           summary: "Прохід treasury-monitor не ЗАВЕРШУВАВСЯ {{ $values.B.Value | printf \"%.0f\" }} с (>2 год) — money-path ґейджі показують ОСТАННЄ ВІДОМЕ, не поточне."
-          description: "TreasuryMonitorWorker (cron */15, config/sidekiq.yml, черга web3_low) не доходить до штампа: або не запускається, або один із трьох підпроходів падає в свій ковтальний rescue. Наслідок ТИХИЙ і саме тому дорогий — замерзають silkennet_blockchain_manual_review_depth · _limbo_locked_total · chain_audit_delta · filecoin_unarchived_depth · telemetry_archive_unpinned_depth · mint_volume_window_scc, а їхні власні правила лишаються зеленими над старим числом. Глибини якоря сюди НЕ входять — їх знімає окремий семплер зі своїм правилом sn-alert-ethereum-anchor-sample-stale. ⚠️ Ще один ґейдж проходу — oracle_balance_ratio — сюди СВІДОМО не входить: його тишу вже озвучує sn-alert-treasury-check-errors (INF.26), і подвійне свідчення зробило б із кожного провайдер-аутеджу ще й stale-тривогу. Дії: sidekiq-cron, глибина черги web3_low, потім лог '🛑 [Treasury]' — він називає, який саме підпрохід проковтнув. 00_07 S2.4 / 06_03 §2.9."
+          description: "TreasuryMonitorWorker (cron */15, config/sidekiq.yml, черга web3_low) не доходить до штампа: або не запускається, або один із трьох підпроходів падає в свій ковтальний rescue. Наслідок ТИХИЙ і саме тому дорогий — замерзають silkennet_blockchain_manual_review_depth · _limbo_locked_total · chain_audit_delta · mint_volume_window_scc, а їхні власні правила лишаються зеленими над старим числом. Глибини якоря сюди НЕ входять — їх знімає окремий семплер зі своїм правилом sn-alert-ethereum-anchor-sample-stale. ⚠️ Ще один ґейдж проходу — oracle_balance_ratio — сюди СВІДОМО не входить: його тишу вже озвучує sn-alert-treasury-check-errors (INF.26), і подвійне свідчення зробило б із кожного провайдер-аутеджу ще й stale-тривогу. Дії: sidekiq-cron, глибина черги web3_low, потім лог '🛑 [Treasury]' — він називає, який саме підпрохід проковтнув. 00_07 S2.4 / 06_03 §2.9."
         labels:
           severity: warning
           component: treasury
@@ -1755,50 +1755,6 @@ groups:
           team: ops
 
       # -----------------------------------------------------------------------
-      # P1: Filecoin archive integrity fail — ex-post підміна вмісту (cid_mismatch)
-      # або chain_hash-розбіжність. MRV-докази під загрозою (E.60 sweep-детект).
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-filecoin-verification-failed
-        title: "⚠️ Filecoin archive integrity fail (ex-post swap?)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 86400, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: sum by (slot) (increase(silkennet_filecoin_verification_failures_total[24h]))
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 5m
-        annotations:
-          summary: "{{ $values.B.Value | printf \"%.0f\" }} Filecoin archive-верифікацій провалилось за 24h (можлива ex-post підміна)."
-          description: "FilecoinVerificationSweepWorker (E.60) виявив cid_mismatch або chain_hash-розбіжність між IPFS-архівом і локальним AuditLog — ознака ex-post підміни вмісту вічної памʼяті. Integrity-fail НЕ лікується retry. Звір AuditLog на IPFS-gateway проти БД; ескалюй як security-інцидент. 05_02 §E.60 / 06_08 §2.2."
-          runbook_url: "docs/05_02_Proof_of_Growth_Pipeline.md"
-        labels:
-          severity: warning
-          component: web3
-          team: ops
-
-      # -----------------------------------------------------------------------
       # P1: CCM Frame-Counter не строго зростає (FW.2). ДЗЕРКАЛО асиметрії, яку
       # INF.26 уже закривав для сусіда: докстрінг цієї метрики роками НІС готовий
       # вираз правила («rising rate > 0.1% of all CCM packets/min → attacker
@@ -2003,62 +1959,6 @@ groups:
           team: ops
 
       # -----------------------------------------------------------------------
-      # P1: Архів-батч телеметрії — розбіжність кореня при ЖИВИХ логах [E.60].
-      # `mismatch` = перерахований Merkle-корінь ≠ збережений, і листя на місці:
-      # тобто не ретеншн, не fail-open, а ЗМІНА вмісту під уже виданим доказом.
-      # ⚠️ Лейбл звужено до ДОКАЗІВ МУТАЦІЇ, і межа кожного сусіда названа окремо,
-      # бо `06_08 §4.7` приписує алерти ДВОМ різним reason, а не одному:
-      #   · `build` → має ВЛАСНЕ правило нижче (гроші течуть із zero32); канон
-      #     називає його поіменно, і зливати їх не можна — приписи дії протилежні
-      #     («лагодити тракт, НЕ зупиняти мінт» ⊥ «інцидент цілісності БД»);
-      #   · `pin` → інкремент стоїть ВСЕРЕДИНІ `sidekiq_retries_exhausted`, тобто
-      #     фіксує момент, коли ретраї вже ВИЧЕРПАНО; читач — `sn-alert-sidekiq-deadset`;
-      #   · `retention_expired` → штатний (листя поїхали з дропнутими партиціями);
-      #   · `dispatch_drift` → advisory за власним докстрінгом.
-      # ⛔ Доти тут стояло «`build`/`pin` лікуються retry» — обидві половини хибні,
-      # і `06_08 §4.7` спростовує їх дослівно. Не відновлювати.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-telemetry-archive-integrity
-        title: "⚠️ Telemetry archive root mismatch (доказ MRV розійшовся з логами)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 86400, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: "sum by (slot) (increase(silkennet_telemetry_archive_batch_failures_total{reason=~\"mismatch|leaf_stamp_drift\"}[24h]))"
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 5m
-        annotations:
-          summary: "{{ $values.B.Value | printf \"%.0f\" }} архів-батчів із розбіжним коренем за 24h (integrity)."
-          description: "Перерахований Merkle-корінь батча ≠ збережений при ЖИВИХ telemetry-логах (mismatch), або перерахований CID ≠ стемп merkle_leaf (leaf_stamp_drift, sweeper-семпл). Жодна з двох не є ретеншном і жодна не лікується retry: обидві означають, що дані під уже виданим MRV-доказом змінились — raw-SQL мутація або ex-post підміна. Рунбук 06_08 §4.7; ескалюй як security-інцидент, НЕ як збій пайплайна. E.60 Фаза 1б."
-          runbook_url: "docs/06_08_Resilience_and_Failover_Policy.md"
-        labels:
-          severity: warning
-          component: telemetry
-          team: security
-
-      # -----------------------------------------------------------------------
       # P1: MRV-lineage корінь не обчислився [MRV.1/ARCH.12]. `attach_lineage_root`
       # ловить ВСЕ в `rescue StandardError` і лишає `telemetry_merkle_root` NULL —
       # мінт при цьому проходить (fail-open СВІДОМИЙ: witness-фіча ніколи не
@@ -2172,9 +2072,8 @@ groups:
       # `record_build_failure` — це `rescue`, який пише `build_failed`-рядок і
       # пропускає мінт далі з нульовим коренем; ретраю на цьому шляху НЕМАЄ, тож
       # без цього правила подія не має жодного каналу.
-      # ⊥ Окремо від `sn-alert-telemetry-archive-integrity` СВІДОМО: там доказ
-      # мутації (розслідування БД), тут — зламаний тракт при живих грошах, і
-      # канон дає їм протилежні приписи дії.
+      # Сусіднє правило про доказ мутації (`mismatch`/`leaf_stamp_drift`) знято
+      # зрізом W5 разом із пін-воркером і свіпом, що ці причини писали (DOC-T.131).
       # -----------------------------------------------------------------------
       - uid: sn-alert-telemetry-archive-build-zero32
         title: "🟠 zero32-мінт при непорожніх вікнах (тракт доказу зламано, гроші течуть)"
@@ -2210,58 +2109,6 @@ groups:
         annotations:
           summary: "{{ $values.B.Value | printf \"%.0f\" }} архів-батчів не зібрались за 6h — мінт поїхав із zero32-коренем."
           description: "Побудова Merkle-кореня батча впала при НЕПОРОЖНІХ персистованих вікнах: мінт пройшов із zero32 (fail-open за дизайном — witness ніколи не блокує гроші), тобто кредит виданий без witness-клейму. Припис канону однозначний: лагодити ТРАКТ, НЕ зупиняти мінт. Вікна персистовані, тож пізній `repair!` ще може відновити доказ; якщо repair неможливий (`abandon_repair!` → `superseded`), доказ невиправний назавжди. Рунбук 06_08 §4.7."
-          runbook_url: "docs/06_08_Resilience_and_Failover_Policy.md"
-        labels:
-          severity: warning
-          component: telemetry
-          team: ops
-
-      # -----------------------------------------------------------------------
-      # P1: незапінені архів-батчі тримаються довго [E.60 Фаза 1б]. Форма — точна
-      # копія близнюка `sn-alert-filecoin-unarchived-backlog`, і це не аналогія:
-      # обидва гейджі семпляться СУСІДНІМИ рядками `Treasury::MonitorService`, а
-      # коментар другого дослівно каже «той самий freshness-паттерн».
-      # 🔑 Чому `min_over_time[6h]`, а не поріг: SLO-межа тут («молодше за горизонт
-      # ретеншну партицій») ще НЕ ратифікована — але стійке ПЛАТО її не потребує.
-      # Транзієнтний батч осідає за хвилини; той, що тримається шість годин, уже
-      # рухається до точки, після якої листя поїдуть із дропнутими партиціями і
-      # доказ не відбудується НІКОЛИ. Правило міряє відстань до незворотності,
-      # а не порушення SLO — тому воно можливе ДО калібрування числа.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-archive-unpinned-backlog
-        title: "🟠 Незапінені архів-батчі тримаються (доказ їде до незворотної втрати)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 21600, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: max by (slot) (min_over_time(silkennet_telemetry_archive_unpinned_depth[6h]))
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 10m
-        annotations:
-          summary: "{{ $values.B.Value | printf \"%.0f\" }} архів-батчів незапінені щонайменше 6h поспіль."
-          description: "Батчі в `pending`/`build_failed` не доїжджають до піна. Годинник тут НЕЗВОРОТНИЙ: коли вік незапіненого батча перевищить горизонт ретеншну партицій, telemetry-листя поїдуть разом із дропнутими партиціями, rebuild втратить вхід, і MRV-доказ не відновиться нічим. `min_over_time` бере ПЛАТО, не сплеск: транзієнтний батч осідає за хвилини. ⚫ [2026-09-07] ⚠️ ЦЕЙ ГОДИННИК ЗАПУЩЕНО СВІДОМО: нога Filecoin activation-gated (FILECOIN_API_KEY знято, ⚖️ founder), тож `configured?`=false і TelemetryArchiveBatchWorker НЕ enqueue-иться — батчі створюються й лишаються `pending` за побудовою. ⛔ НЕ заводь ключ у відповідь на тривогу — рішення ратифіковане; на canopy цей годинник біжить над СИМУЛЯТОРНОЮ телеметрією (INF.17), тож втрата номінальна, і ціну прийнято вголос. 🔴 Але на production вона НЕ номінальна, і саме це кодує названий тригер: гейт має бути знятий ДО того, як почнуть будуватись батчі з реальних money-tx — інакше перший же справжній MRV-доказ поїде в те саме вікно незворотності. Звір Pinata-креденшли й чергу TelemetryArchiveBatchWorker ЛИШЕ якщо гейт уже знято. E.60 Фаза 1б / 00_07 INF.22 / 06_08 §4.7."
           runbook_url: "docs/06_08_Resilience_and_Failover_Policy.md"
         labels:
           severity: warning
@@ -2411,53 +2258,6 @@ groups:
           severity: info
           component: gateway
           team: ops
-
-      # -----------------------------------------------------------------------
-      # P2: Filecoin archive-outbox backlog — money/MRV AuditLog'и, застряглі без
-      # ipfs_cid (Pinata-exhaustion). Durable Postgres тримає джерело-правди → не
-      # втрата, лише «ще не на IPFS»; FilecoinReconcileWorker (:48) авто-дренажить.
-      # Поріг = placeholder, калібрується live (нуль трафіку на TRL-3).
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-filecoin-unarchived-backlog
-        title: "ℹ️ Filecoin archive backlog stuck (sustained)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 21600, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: max by (slot) (min_over_time(silkennet_filecoin_unarchived_depth[6h]))
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [50], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 1h
-        annotations:
-          summary: "Filecoin archive backlog = {{ $values.B.Value | printf \"%.0f\" }} логів без ipfs_cid (sustained ≥6h)."
-          description: "⚫ [2026-09-07] ЧИТАЙ ЦЕ ПЕРШИМ: нога Filecoin ВИМКНЕНА СВІДОМО (activation-gate, ⚖️ founder) — FILECOIN_API_KEY знято, `Filecoin::ArchiveService.configured?`=false, тож enqueue не відбувається на жодному з трьох сайтів і reconcile НЕ дренажить. ⛔ НЕ заводь ключ у відповідь на цю тривогу: це скасувало б рішення, а не полагодило б інцидент. Поки гейт стоїть, число тут не є збоєм — це ГЛИБИНА ВІДКЛАДЕНОГО БОРГУ, тобто рівно та черга, яку доведеться ре-армити при реактивації. ⏳ Тригер реактивації: перші реальні money-tx (не демо), і формою E.60 (батчі з Merkle-коренем), не поштучним піном. ⚠️ Ре-арм ОБМЕЖЕНИЙ: FilecoinReconcileWorker::LOOKBACK=30 діб, тож усе, старше за вікно на момент реактивації, потребує РАЗОВОГО ручного ре-арму ширшим прольотом — число в цій тривозі і є його розміром. 🔴 Якщо гейт уже знято (ключ заведено), тоді читай по-старому: ArchiveWorker не встигає пінити money/MRV AuditLog'и (Pinata down / quota / rate-limit); джерело-правди в durable Postgres — НЕ втрата, лише «ще не на IPFS»; перевір Pinata API status + квоту плану. Поріг калібрується з перших live-вікон (placeholder). 00_07 INF.22 / 06_04 §D.3 / 06_08 §2.2 крок 11."
-          runbook_url: "docs/06_08_Resilience_and_Failover_Policy.md"
-        labels:
-          severity: info
-          component: web3
-          team: ops
-
 
       # -----------------------------------------------------------------------
       # P2: EVM MONEY tx (mint / burn-slash) REVERTED on-chain. [SLASH-1, ⚖️ founder 2026-09-23]

@@ -97,7 +97,6 @@ SilkenNet не обирає один блокчейн. Система викор
 
 | # | Мережа | Сервіс | Статус | Примітка |
 |---|--------|--------|--------|----------|
-| 1 | Filecoin/IPFS | `Filecoin::ArchiveService` + `VerificationService` | ⚠️ Activation-gated | Pinata IPFS gateway. **[ARCH.118] З 2026-09-03 без ключа `configured?` = false і enqueue не робиться зовсім** — доти кожен `AuditLog` палив retry:5 у нікуди (97 подій Sentry за 4 хв). Дім механіки — [`06_08 §2.2`](06_08_Resilience_and_Failover_Policy), запис Filecoin/IPFS |
 | 5 | Polygon | `BlockchainMintingService` + `BlockchainBurningService` | ✅ Real | Eth::Client → Alchemy RPC |
 | 7 | Solana | `Solana::MintingService` | ✅ Real | Ed25519-signed `sendTransaction` (base64). Balance guard: 0.05 SOL |
 | 8 | Celo | `Celo::CommunityRewardService` | ✅ Real | ERC-20 transfer cUSD через Celo RPC |
@@ -115,25 +114,7 @@ SilkenNet не покладається на один блокчейн. Для �
 
 > ⚫ **Streamr знято 2026-09-03** (⚖️ founder, [`00_07`](00_07_Action_Plan_Tracker) ARCH.118 — won't-do роду КОНСТРУКЦІЯ, не дефект): у Streamr 1.0 центрального REST-хоста немає (`brubeck` data-api мертвий з 2026-08-30), публікація лише через ВЛАСНИЙ broker-вузол або SDK — тобто ціна утримання = ще один вузол у стеку заради спостерігача, що нічого не гейтить, а під критерієм місії ([`00_01 §1.1`](00_01_Vision_Mission_and_Roadmap)) він дублював наше ж свідчення (Postgres + Turbo-стрічка + Prometheus) і не додавав незалежного. Знято тим самим комітом: сервіс, воркер, метрика `silkennet_streamr_broadcast_failures_total`, `PF_STREAMR_GAP` (guarded hook, що завжди віддавав 0 — [`05_05 §6`](05_05_Slashing_and_Risk_Policy)), креденшели й ENV; §7-матриця та цей перелік перенумеровано.
 
-#### 1. Filecoin / IPFS (Immutable Archive)
-
-Вічне, незмінне сховище (Immutable Archive). Сюди записуються аудит-логи разом з їхніми CID (Content Identifiers), щоб будь-який аудитор міг перевірити історію дерева за 10 років.
-
-| Параметр | Значення |
-|----------|----------|
-| **Сервіси** | `Filecoin::ArchiveService`, `Filecoin::VerificationService` |
-| **Воркер** | `FilecoinArchiveWorker` |
-| **Черга** | `low` (пріоритет 10) |
-| **Retry** | 5 |
-| **Активація** | **ACTIVATION-GATED [ARCH.118-клас]** — `Filecoin::ArchiveService.configured?` (`FILECOIN_API_KEY`, ENV-first із credentials-фолбеком) стоїть на ТРЬОХ enqueue-сайтах: `AuditLogWorker` · `Mrv::TelemetryArchiveBatchService` · `FilecoinReconcileWorker` (ре-арм). ⛔ `raise` всередині `pin_json!` гардом НЕ є — він retry-драбина: джоба не може ані виконатись, ані здатись. ⚫ **Ключ ЗНЯТО 2026-09-07 (⚖️ founder — activation-gate, не демонтаж):** нога інертна, маркер `archive_requested_at` і далі ставиться атомарно з `create!`, тож ніщо не губиться; тригер повернення й ціни — [`00_07`](00_07_Action_Plan_Tracker) INF.22 |
-| **Тригер** | `AuditLogWorker` (після створення AuditLog запису) — **лише** за `configured?`; інакше жодного enqueue |
-| **Credentials** | `filecoin_api_key` (Rails encrypted credentials) |
-| **ENV** | `FILECOIN_GATEWAY_URL` (default: `https://gateway.pinata.cloud/ipfs`), `FILECOIN_PINNING_API_URL` (default: `https://api.pinata.cloud/pinning/pinJSONToIPFS`) |
-| **Спеки** | `spec/services/filecoin/archive_service_spec.rb`, `spec/services/filecoin/verification_service_spec.rb` |
-
-**Два потоки:**
-- `archive!` — пінить JSON payload на IPFS через Pinata API → повертає CID → зберігає в `audit_log.ipfs_cid`
-- `verify!` — завантажує дані з IPFS gateway за CID → порівнює `chain_hash` з локальною копією
+⚫ **Filecoin / IPFS знято зрізом W5** ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131; присуд — [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W5»): архівна нога `AuditLog` і пін архів-батчів телеметрії; доказом лишаються hash-ланцюг `AuditLog` і тижневий якір L1 ([`05_04`](05_04_Ethereum_L1_State_Anchor)). Тіла — тег `pre-web3-cut-2026-11-30`.
 
 ---
 
@@ -254,7 +235,7 @@ Solana `Solana::MintingService` використовує `sendTransaction` з Ed
 | Збір і обчислення на краю | — (LoRa · STM32 · mruby) | поза ланцюгами: сенсор, Lorenz, пакування | [`05_02`](05_02_Proof_of_Growth_Pipeline) Фази 1–3 |
 | Аудит особи | — | KYC-гейт бенефіціара читає `hadron_kyc_status`; рантайм-писача після зрізу W5 немає (⚖️ «П4 — W5», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)) — гейт іде з W1 | [`05_02 §Крок E`](05_02_Proof_of_Growth_Pipeline) |
 | Емісія | **Polygon** | mint SCC — два шляхи, гарди РІЗНІ | [`05_02 §DOC.7`](05_02_Proof_of_Growth_Pipeline) |
-| Паралельні рейки (post-mint) | **Solana** · **Celo** · **Filecoin** | мікро-винагорода · community-винагорода · індексація · CID-архів | [`05_02`](05_02_Proof_of_Growth_Pipeline) Крок F |
+| Паралельні рейки (post-mint) | **Solana** · **Celo** | мікро-винагорода · community-винагорода | [`05_02`](05_02_Proof_of_Growth_Pipeline) Крок F |
 | Фіналізація | **Ethereum L1** | щотижневий state-root якір | [`05_04`](05_04_Ethereum_L1_State_Anchor) |
 
 ⛔ **Не відтворювати тут покрокову механіку — виміряно й відкинуто 2026-09-04 (DOC-T.98).** Копія мала НУЛЬ вхідних рефів і розійшлася з домом на чотирьох осях одразу, з них дві грошові: вигаданий поріг «`TreeFamily` (напр. 20.0)», якого немає ані в моделі, ані в каноні · до-[E.63] модель «гомеостаз → нараховуються `growth_points`» (магнітуда GP є метаболічною `m(delta_t)`, [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor)) · названий не той воркер у KYC-кроці · і сам KYC-гейт поданий прохідним, тоді як картка №6 за 190 рядків вище вже казала протилежне. **Кроки конвеєра нарощують у [`05_02`](05_02_Proof_of_Growth_Pipeline); ця таблиця нарощується лише коли зʼявляється НОВА МЕРЕЖА.**
@@ -292,9 +273,7 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 
 🔴 **Заголовок цієї таблиці казав «Rails Encrypted Credentials», і це СПРОСТОВАНО виміром** ([`06_04 §5`](06_04_Secrets_Checklist), SEC.22 Phase-2 ✅ 2026-09-02): образ не несе `credentials.yml.enc` (`.dockerignore`, інваріант C `deploy_secret_scan`), тож credentials-половина в контейнері була `nil` **із першого буту**, а `RAILS_MASTER_KEY` знято з усіх пʼяти deploy-поверхонь. Живий шлях КОЖНОГО рядка нижче — `ENV["X"].presence || credentials.x`; імена ENV — `.env.example` + [`06_04 §2.1`](06_04_Secrets_Checklist), гейт парності — `spec/deploy/credentials_env_fallback_spec.rb`. **Читати колонку як «де лежить секрет» означає шукати його там, де його не буває.** ⚠️ Одиниця тут не «сервіс»: `iotex` і `peaq` несуть по дві змінні, тож інжект іде за ПЕРЕЛІКОМ, не за числом ([`S1.1`](00_07_Action_Plan_Tracker)).
 
-| Ключ (vault-імʼя) | Сервіс |
-|------------|--------|
-| `filecoin_api_key` | Filecoin/Pinata |
+⊕ [DOC-T.131 · W5] Останній рядок таблиці (`filecoin_api_key`, Filecoin/Pinata) знято зрізом W5 — таблиця порожня.
 
 ### Environment Variables
 
@@ -308,7 +287,6 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 | `ETHEREUM_ANCHOR_PRIVATE_KEY` | L1 anchoring wallet |
 | `CARBON_COIN_CONTRACT_ADDRESS` | SCC contract |
 | `SOLANA_USDC_MINT_ADDRESS` | Solana USDC |
-| `FILECOIN_PINNING_API_URL` | Pinata |
 
 > **Boot guard:** `Security::Web3NetworkGuard` ([`04_02 §8`](04_02_Business_Logic_and_Services)) fail-closes at boot у production / `WEB3_STRICT_MODE`, якщо будь-який `*_RPC_URL` вище **суперечить ОГОЛОШЕНІЙ чейн-родині слоту** (`WEB3_CHAIN_ENV` ∈ `mainnet`/`testnet`, відсутнє → `mainnet`; на `mainnet` падає testnet-маркер Amoy/devnet/Sepolia…, на `testnet` — навпаки mainnet-ендпоінт: обидва значення є твердженнями, жодне не є послабленням — [OPS.37]) чи порожній `CELO_RPC_URL` при ОЗБРОЄНОМУ Celo-шляху (`armed_path_violations`; зашитих code-side фолбеків у дереві **нуль** з 2026-09-03 — Celo знято ⚖️ 08-31, Polygon `polygon-rpc.com` ⚖️ 09-03 як недосяжний за побудовою після presence-правила `[rpc]`; правило E.49 живе на новій підставі: переносить `KeyError` із першої продової події на деплой (§9)), `ORACLE_*` signer-ключ відсутній/malformed, або silent-address ENV (`DAO_TREASURY_ADDRESS`/SCC/SFC-адреси — use-сайти маскують config-баг під RPC-збій: tax тихо off, chain-audit хибне «clean», fallback-ціна) відсутній/malformed, або Solana signer-четвірка неповна (batch-payout без escalation-шляху) — розширює runtime E.47 Solana-guard (`SOLANA_RPC_URL` за замовчуванням = Devnet) на EVM + boot-time. Live `eth_chainId`-probe свідомо не робиться (нуль RPC-залежності на boot).
 
@@ -330,7 +308,6 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 
 | # | Мережа | Воркер(и) | Картка |
 |---|--------|-----------|--------|
-| 1 | Filecoin | `FilecoinArchiveWorker` + ре-арм `FilecoinReconcileWorker` | §1 Рівень 1 |
 | 5 | Polygon | `MintCarbonCoinWorker` · `BurnCarbonTokensWorker` · `MintBatchCollectorWorker` | §1 Рівень 3 |
 | 7 | Solana | `SolanaMicroRewardWorker` · `SolanaBatchPayoutWorker` [E.61] | §1 Рівень 3 |
 | 8 | Celo | `CeloRewardWorker` + ре-арм `CeloRewardReconcileWorker` | §1 Рівень 3 |

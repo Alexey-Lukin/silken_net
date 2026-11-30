@@ -36,7 +36,7 @@ class ActuatorCommand < ApplicationRecord
   # ЖИТТЄВИЙ ЦИКЛ КОМАНДИ (AASM State Machine)
   # =========================================================================
   # [ARCH.57] Актуатор = фізична дія в лісі (сирена/клапан) — кожна зміна статусу
-  # у audit-ланцюг; chain-only (не IPFS), ініціатор-людина зберігається як актор.
+  # у audit-ланцюг; ініціатор-людина зберігається як актор.
   # after_update_commit, НЕ AASM after_all_transitions: той файрить ДО персистенції —
   # rollback переходу лишав би фантомний рядок (Sidekiq-push не відкочується);
   # saved_change-guard заразом глушить self-loop failed→failed (no-op write).

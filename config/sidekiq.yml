@@ -149,22 +149,6 @@
       cron: '30 3 * * *' # Щодня о 03:30 UTC
       class: Governance::ParameterSyncWorker
 
-    # --- ЦИКЛ ВІЧНОЇ ПАМ'ЯТІ (The Archive Witness) [E.60] ---
-    # Звіряє Filecoin/IPFS-архіви з локальним hash-ланцюгом: свіжі (24h) +
-    # випадкова вибірка старших (ex-post підміна можлива будь-коли).
-    # Mismatch → ERROR + silkennet_filecoin_verification_failures_total.
-    filecoin_verification_sweep:
-      cron: '40 4 * * *' # Щодня о 04:40 UTC, після нічних money-циклів
-      class: FilecoinVerificationSweepWorker
-
-    # --- REPAIR-половина archive-outbox (INF.22 крок 11) ---
-    # Дренажить money/MRV AuditLog'и з виставленим archive_requested_at, застряглі без
-    # ipfs_cid (FilecoinArchiveWorker вичерпав retry → Dead Set). Detect→repair суміжність:
-    # за 8хв після verification_sweep, у тому ж нічному вікні. Дзеркало ARCH.64/65.
-    filecoin_reconcile:
-      cron: '48 4 * * *' # Щодня о 04:48 UTC, після sweep; :48 вільна (не колізить)
-      class: FilecoinReconcileWorker
-
     # --- ЦИКЛ ВІДНОВЛЕННЯ ВИПЛАТ (The Safety Net) [S6.20] ---
     # Підбирає страховки, що залипли у :triggered (втрачений подієвий enqueue з
     # Dclimate). Первинний тригер — подієвий; це лише сітка. InsurancePayoutWorker
@@ -232,7 +216,7 @@
     # ретраїв (OOM під час ~3год поллінгу), anchor лишається :sent без escalate → re-arm
     # re-poll. Без цього double-anchor guard деградує до тижневого таймера. Anchor-обсяг
     # мізерний (1/тиждень) → hourly достатньо; :40 вільна від інших hourly recovery-кронів
-    # (щодобовий filecoin_verification_sweep о 04:40 та */5-крони — інші класи/черги, без спільного lock).
+    # (*/5-крони — інші класи/черги, без спільного lock).
     ethereum_anchor_reconcile:
       cron: '40 * * * *' # Щогодини о :40
       class: StuckSentAnchorSweeperWorker

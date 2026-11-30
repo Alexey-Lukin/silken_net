@@ -96,11 +96,6 @@ RSpec.describe "partition-key discipline [S6.16]" do # rubocop:disable RSpec/Des
         calls: 1, model: "EthereumAnchor",
         why: "ethereum_anchors НЕ партиційована (db/structure.sql) — plain .reload тут коректний",
         back: :none
-      },
-      "app/workers/telemetry_archive_batch_worker.rb" => {
-        calls: 1, model: "TelemetryArchiveBatch",
-        why: "telemetry_archive_batches НЕ партиційована — plain .reload коректний",
-        back: :none
       }
     }
   end

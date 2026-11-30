@@ -330,7 +330,6 @@ RSpec.describe SystemParameter, type: :model do
       expect(attrs["action"]).to eq("system_parameter_changed")
       expect(attrs["organization_id"]).to be_nil
       expect(attrs["metadata"]).to include("key" => "audit_probe", "from" => "1", "to" => "2")
-      expect(job["args"][1]).to be false
     end
   end
 end

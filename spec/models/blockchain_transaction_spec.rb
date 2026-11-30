@@ -1026,14 +1026,6 @@ RSpec.describe BlockchainTransaction, type: :model do
         expect(args["metadata"]).to include("from" => "pending", "to" => "processing")
       end
 
-      # [ARCH.57] money/MRV-шлях лишається в IPFS-outbox-периметрі (archive=true),
-      # на відміну від chain-only привілейованих дій.
-      it "passes archive: true (money/MRV IPFS outbox half)" do
-        tx.process!
-
-        expect(AuditLogWorker.jobs.last["args"][1]).to be true
-      end
-
       # [ARCH.57] Raw update!(status:) повз AASM (perform_safe_rollback-шлях) —
       # хук ловить, action = state-based fallback (event-імені нема).
       it "records a raw update!(status:) with the state-based fallback action" do
@@ -1044,8 +1036,8 @@ RSpec.describe BlockchainTransaction, type: :model do
         expect(attrs["metadata"]).to include("from" => "pending", "to" => "failed")
       end
 
-      # [SEC.18 / DPIA M6] Цей рядок їде в ПУБЛІЧНИЙ незворотний IPFS-пін, а
-      # `error_message` несе `e.message` довільного винятку. Пін цілиться саме в
+      # [SEC.18] Цей рядок append-only в аудит-ланцюгу (доти — ще й у публічний пін,
+      # знятий зрізом W5), а `error_message` несе `e.message` довільного винятку. Пін цілиться саме в
       # ЗНАЧЕННЯ, не в наявність ключа: `have_key`-форма була б зелена й на сирому
       # тексті, тобто доводила б форму відповіді й нічого про витік.
       # 🔴 Мутація, що ламає САМЕ його: повернути `error: error_message` у

@@ -45,7 +45,7 @@ RSpec.describe HardwareKeyService, type: :service do
       expect(hardware_key.rotated_at).not_to be_nil
     end
 
-    # [ARCH.57] Ротація → chain-only audit; key-матеріал у metadata НЕ потрапляє.
+    # [ARCH.57] Ротація → audit-ланцюг; key-матеріал у metadata НЕ потрапляє.
     it "records the rotation into the audit chain without key material" do
       create(:user, :super_admin, email_address: "oracle.executioner@system.silkennet.com",
                                   first_name: "Oracle", last_name: "Executioner")
@@ -59,7 +59,6 @@ RSpec.describe HardwareKeyService, type: :service do
       expect(attrs["action"]).to eq("hardware_key_rotated")
       expect(attrs["metadata"]).to include("mode" => "ratchet", "device_uid" => tree.did)
       expect(attrs["metadata"].values.join).not_to include(hardware_key.reload.aes_key_hex)
-      expect(job["args"][1]).to be false
     end
 
     # [FW.17] Tree-шлях — ратчет, не SecureRandom: новий ключ детермінований

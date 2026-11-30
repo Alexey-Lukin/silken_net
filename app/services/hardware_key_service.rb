@@ -220,8 +220,8 @@ class HardwareKeyService
 
   private
 
-  # [ARCH.57] Ротація = привілейований security-акт → chain-only (archive: false —
-  # key-метадані НЕ на публічний IPFS; сам ключ у metadata не потрапляє ніколи).
+  # [ARCH.57] Ротація = привілейований security-акт → запис у ланцюг (сам ключ у
+  # metadata не потрапляє ніколи).
   # Пристрій без кластера → org=nil → глобальний ланцюг (свідомо: краще запис
   # у global-chain, ніж жодного).
   def record_rotation_audit!(key_record)

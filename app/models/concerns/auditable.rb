@@ -4,9 +4,7 @@
 # [ARCH.57] Привілейовані дії → tamper-evident SHA-256 AuditLog-ланцюг (дзеркало MRV.1
 # BlockchainTransaction#record_money_audit_trail). Хуки на model-рівні ловлять УСІ шляхи
 # запису (controller, worker, console). organization_id: nil = глобальний системний
-# ланцюг (org-less дії: SystemParameter). archive: false за замовчуванням — chain-only,
-# без Filecoin/IPFS-піна (публічний IPFS не місце для security-метаданих; INF.22-периметр
-# архівації лишається money/MRV — ті шляхи передають archive: true явно).
+# ланцюг (org-less дії: SystemParameter).
 # Ланцюг вимагає актора (user_id NOT NULL) — без нього WARN-skip, дію НЕ валимо.
 module Auditable
   extend ActiveSupport::Concern
@@ -30,7 +28,7 @@ module Auditable
   # збої — retry/dead-набори). Сьогодні жоден виклик їх сюди не передає; request-
   # контекст пише синхронним `AuditLog.create!` (обидва наявні писачі так і роблять).
   def record_audit_trail!(action:, organization_id:, auditable: self, user_id: nil,
-                          ip_address: nil, user_agent: nil, metadata: {}, archive: false)
+                          ip_address: nil, user_agent: nil, metadata: {})
     actor_id = user_id || Auditable.system_actor_id
     if actor_id.blank?
       Rails.logger.warn "📋 [ARCH.57] AuditLog skip #{action}: актор невідомий " \
@@ -48,8 +46,7 @@ module Auditable
         ip_address: ip_address,
         user_agent: user_agent,
         metadata: with_acting_context(metadata)
-      },
-      archive: archive
+      }
     )
   end
 

@@ -615,7 +615,7 @@ RSpec.describe User, type: :model do
                                   first_name: "Oracle", last_name: "Executioner")
     end
 
-    it "audits a role change, chain-only" do
+    it "audits a role change" do
       user = create(:user, role: :subscriber)
 
       expect { user.update!(role: :admin) }.to change { AuditLogWorker.jobs.size }.by(1)
@@ -624,7 +624,6 @@ RSpec.describe User, type: :model do
       attrs = job["args"].first
       expect(attrs["action"]).to eq("user_role_changed")
       expect(attrs["metadata"]).to include("from" => "subscriber", "to" => "admin")
-      expect(job["args"][1]).to be false
     end
 
     it "does not audit non-role updates" do

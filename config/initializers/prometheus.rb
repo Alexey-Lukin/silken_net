@@ -703,15 +703,6 @@ module SilkenNet
       labels: [ :parameter ]
     )
 
-    # [E.60] Провал звірки archive-цілісності Filecoin/IPFS (sweep-воркер):
-    # cid_mismatch = ex-post підміна вмісту; chain_hash_mismatch = розбіжність
-    # з локальним hash-ланцюгом. Ненульове = MRV-докази під загрозою → Grafana-алерт.
-    FILECOIN_VERIFICATION_FAILURES_TOTAL = REGISTRY.counter(
-      :silkennet_filecoin_verification_failures_total,
-      docstring: "Filecoin archive integrity verification failures (E.60 sweep)",
-      labels: [ :reason ]
-    )
-
     # [MRV.1/ARCH.12] Fail-open обчислення mint-lineage кореня впало (мінт пройшов,
     # telemetry_merkle_root лишився NULL) — witness-фіча ніколи не блокує money-path,
     # але тихо-порожній root = діра в credit→measurements трейсі → видимість тут.
@@ -720,45 +711,15 @@ module SilkenNet
       docstring: "Mint lineage Merkle-root computation failures (fail-open, root left NULL)"
     )
 
-    # [INF.22 крок 11] Filecoin archive-outbox backlog + recovery видимість.
-    # unarchived_depth = archive-requested AuditLog'и без ipfs_cid (money/MRV, які ще не на
-    # IPFS) — семплить Treasury::MonitorService (15-хв, freshness проти restart-обнулення
-    # in-process gauge; daily-семпл reconcile'а давав би ~24h сліпе вікно).
-    # exhausted = FilecoinArchiveWorker вичерпав retry (Pinata down) → архів у Dead Set, ipfs_cid
-    # NULL до reconcile-re-pin (без цього тонув у generic DeadSet — self-masking клас ARCH.64/65).
-    # repin = скільки reconcile re-enqueue'їв за прогін.
-    FILECOIN_UNARCHIVED_DEPTH = REGISTRY.gauge(
-      :silkennet_filecoin_unarchived_depth,
-      docstring: "Count of archive-requested AuditLog rows still missing ipfs_cid (Filecoin archive backlog)"
-    )
-    FILECOIN_ARCHIVE_EXHAUSTED_TOTAL = REGISTRY.counter(
-      :silkennet_filecoin_archive_exhausted_total,
-      docstring: "FilecoinArchiveWorker jobs that exhausted all retries (archive landed in Dead Set) " \
-                 "[E.60; diagnostic tier: no alert while sn-alert-sidekiq-deadset and sn-alert-filecoin-unarchived-backlog already read this same exhaustion]"
-    )
-    FILECOIN_REPIN_TOTAL = REGISTRY.counter(
-      :silkennet_filecoin_repin_total,
-      docstring: "AuditLog archive re-enqueues issued by FilecoinReconcileWorker " \
-                 "[E.60; diagnostic tier: no alert while filecoin_unarchived_depth carries the state question — repin is the VOLUME of self-healing, and a healthy tract repins]"
-    )
-
-    # [E.60 Фаза 1б] Mint-anchored телеметрія-батч-архівація: збої тракту по фазах.
+    # [E.60 Фаза 1б] Mint-anchored телеметрія-батч-архівація: збої побудови батча.
     # reason: build (fail-open → мінт із zero32 при непорожніх вікнах = кандидат-інцидент) ·
-    # pin (Pinata-вичерпання, retries_exhausted-hook) · mismatch (rebuild ≠ stored root при
-    # живих логах = integrity-сигнал, runbook 06_08 §4) · retention_expired (листя зникли з
-    # дропнутими партиціями — НЕ tamper) · dispatch_drift (advisory: size-1 root ≠
-    # telemetry_merkle_root = мутація між lock_and_mint! і диспатчем) · leaf_stamp_drift
-    # (sweeper-семпл: перерахований CID ≠ стемп merkle_leaf — raw-SQL мутація).
+    # dispatch_drift (advisory: size-1 root ≠ telemetry_merkle_root = мутація між
+    # lock_and_mint! і диспатчем). Причини пін-ноги (pin · mismatch · retention_expired ·
+    # leaf_stamp_drift) писали воркери Filecoin, зняті зрізом W5 (DOC-T.131).
     TELEMETRY_ARCHIVE_FAILURES_TOTAL = REGISTRY.counter(
       :silkennet_telemetry_archive_batch_failures_total,
-      docstring: "Telemetry archive-batch tract failures by phase (build/pin/mismatch/retention_expired/dispatch_drift/leaf_stamp_drift)",
+      docstring: "Telemetry archive-batch build failures by phase (build/dispatch_drift)",
       labels: [ :reason ]
-    )
-    # Глибина незапінених батчів (pending/build_failed) — семплить Treasury::MonitorService
-    # (15-хв). SLO: unpinned age < retention-горизонт партицій (інакше rebuild втратить листя).
-    TELEMETRY_ARCHIVE_UNPINNED_DEPTH = REGISTRY.gauge(
-      :silkennet_telemetry_archive_unpinned_depth,
-      docstring: "Count of telemetry archive batches not yet pinned (pending/build_failed)"
     )
 
     # [S6.19]: M2M nonce Redis → DB fallback counter.

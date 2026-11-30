@@ -7,8 +7,8 @@ module Mrv
   # ==========================================================================
   # Будує/реюзає архів-батчі для диспатчу мінта: батч ≔ union lineage-вікон
   # tx'ів (реюз Mrv::LineageWindow 1:1), корінь = MerkleTree.root над
-  # leaf_cid'ами у ГЛОБАЛЬНОМУ порядку (created_at, id) — той самий порядок у
-  # rebuild (pin-воркер) і офлайн-верифікаторі (scripts/verify_archive_bundle.rb).
+  # leaf_cid'ами у ГЛОБАЛЬНОМУ порядку (created_at, id). [DOC-T.131 · W5] Пін
+  # артефакту (Filecoin) знято зрізом W5; рядки батчів і корінь у мінті — до W1.
   #
   # Інваріанти (канон 05_02 §E.60):
   #   • set-once membership: tx.archive_batch_id ставиться РАЗ, атомарно зі
@@ -73,7 +73,6 @@ module Mrv
 
     # One-Home union-запиту: ГЛОБАЛЬНИЙ порядок (created_at, id) по всіх вікнах
     # (вікна різних дерев не діляться логами → total order без дедупу).
-    # Юзають build (тут) і rebuild (pin-воркер) — розійтись їм нема як.
     def self.union_logs(txs)
       txs.select(&:telemetry_window_to_at)
          .flat_map { |tx| Mrv::LineageWindow.logs_for(tx).preload(:tree).to_a }
@@ -92,17 +91,13 @@ module Mrv
       batch = bind_atomically(txs, root, logs.size)
       unless batch
         # Partial-bind: мінт із root'ом над union'ом, якого
-        # прив'язаний набір не відтворює, зламав би witness (rebuild хибно
-        # мітив би retention_expired). Один re-read; повторна гонка → fail-open.
+        # прив'язаний набір не відтворює, зламав би witness. Один re-read;
+        # повторна гонка → fail-open.
         return :bind_race unless final_attempt
 
         record_build_failure(txs, RuntimeError.new("bind-race двічі поспіль — конкурентні диспатчі того ж пулу"))
         return Group.new(root: ZERO_ROOT, txs: txs, batch: nil)
       end
-
-      # Первинний enqueue ПІСЛЯ commit (reconcile = backstop, не первинний шлях);
-      # знайдений-існуючий рядок уже enqueue'нув свій творець.
-      TelemetryArchiveBatchWorker.perform_async(batch.id) if Filecoin::ArchiveService.configured? && batch.previously_new_record?
       Group.new(root: batch.archive_root, txs: txs, batch: batch)
     rescue StandardError => e
       record_build_failure(txs, e)

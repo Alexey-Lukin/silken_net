@@ -19,7 +19,8 @@ require_relative "../support/repo_root"
 # only and were discarded by reading each one — precision 75%, counted by name, not by grep. Two of the
 # twelve guard the offline verifiers an EXTERNAL AUDITOR runs against our evidence bundles
 # (`scripts/verify_lineage_bundle.rb` ← spec/services/mrv/lineage_report_service_spec,
-# `scripts/verify_archive_bundle.rb` ← spec/workers/telemetry_archive_batch_worker_spec), and
+# `scripts/verify_archive_bundle.rb` ← spec/workers/telemetry_archive_batch_worker_spec — both
+# removed by the W5 cut, DOC-T.131), and
 # both boot Rails, so the cheap alternative (add them to the named list in `docs.yml`, whose
 # filter already carries `scripts/**`) could not reach them.
 #

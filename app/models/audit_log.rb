@@ -20,7 +20,7 @@ class AuditLog < ApplicationRecord
   validates :action, presence: true
   # ⚠️ [SEC.18] Стелі довжини на `ip_address` НЕМАЄ свідомо: колонка несе шифротекст
   # (≈64 символи вже для IPv4), і колишні 45 відкидали б КОЖЕН запечатаний рядок на
-  # його архівному `update!(ipfs_cid:)`.
+  # першому ж повторному `save` (валідація бачить уже шифротекст).
 
   # --- КОЛБЕКИ ---
   # ⚖️ [SEC.18 форма B — crypto-shredding, founder 2026-11-04] ip/ua шифруються ключем
@@ -36,34 +36,13 @@ class AuditLog < ApplicationRecord
   before_create :compute_chain_hash
 
   # [ARCH.57] Append-only: мутація бізнес-полів тихо ламає hash-ланцюг
-  # (verify_chain_integrity), тож програмного шляху зміни не існує. Дозволені
-  # лише архівні поля (Filecoin pin ставить ipfs_cid post-create). delete_all/
-  # update_all обходять колбеки — org-каскад закрито restrict_with_error.
-  ARCHIVAL_MUTABLE_COLUMNS = %w[ipfs_cid archive_requested_at updated_at].freeze
+  # (verify_chain_integrity), тож програмного шляху зміни не існує. Мутабельний лише
+  # механічний `updated_at`. delete_all/update_all обходять колбеки — org-каскад
+  # закрито restrict_with_error. [DOC-T.131 · W5] Архівні колонки (`ipfs_cid`,
+  # `archive_requested_at`) писала лише нога Filecoin, знята зрізом W5; самі колонки
+  # ідуть міграцією W5.
+  MUTABLE_COLUMNS = %w[updated_at].freeze
 
-  # [SEC.18 / DPIA захід M6 проти ризику R7] Стеля на вміст `metadata`, що їде в
-  # ПУБЛІЧНИЙ пін: запінене не відкликається, тож персональне поле, потрапивши сюди,
-  # стає нестиральним фізично. Перелік — ДЕКЛАРАЦІЯ людини (той самий принцип, яким
-  # стоїть PII-реєстр `04_01 §11`), а не вивід регексу: чи є значення персональним,
-  # форма ключа не каже. Сьогодні archive-шлях має рівно одного писача —
-  # `BlockchainTransaction#record_money_audit_trail`; `Auditable` дефолтить
-  # `archive: false` свідомо (security/ops-метадані на публічний IPFS не йдуть — INF.22).
-  # ⚠️ Стеля самої стелі лишається: цей перелік судить КЛЮЧІ, ніколи ЗНАЧЕННЯ. Але
-  # єдиний ключ, що ніс ВІЛЬНИЙ текст, звужено на ПИСАЧІ — `error` тепер несе КОД
-  # (`Web3::TransactionErrorClassifier`, ⚖️ 2026-08-27), тож стеля вже не має відомого
-  # каналу витоку. 🔴 Звужено саме на писачі, а не на межі піна, свідомо: пін мусить
-  # бути ВІРНОЮ копією аудит-запису — інакше аудитор, звіряючи пін із рядком, бачив би
-  # розбіжність, і пін перестав би бути доказом. ✅ Другий вільнотекстовий канал того ж
-  # піна — `telemetry_summary` (не `metadata`, тож ПОЗА цим переліком за побудовою) —
-  # закрито 2026-08-27 іншим ліком: `AiInsight#summary` із піна ЗНЯТО зовсім, бо він
-  # інтерполював `cluster.name`, а решта рядка й так несе величини, з яких проза
-  # рендериться (дім — `Filecoin::ArchiveService#build_telemetry_summary`). 🔑 Два
-  # канали, два різні ліки, і різницю робить не смак: `error` є ЄДИНИМ джерелом свого
-  # факту, тож його звужують до коду; `summary` джерелом не був — тому дешевше зняти
-  # поверхню, ніж класифікувати її вміст.
-  ARCHIVED_METADATA_KEYS = %w[
-    from to token_type amount tx_hash error telemetry_merkle_root
-  ].freeze
   before_update :forbid_business_field_mutation!
   before_destroy { raise ActiveRecord::ReadOnlyRecord, "AuditLog append-only [ARCH.57]" }
 
@@ -72,15 +51,6 @@ class AuditLog < ApplicationRecord
   scope :by_action, ->(action) { where(action: action) if action.present? }
   scope :by_user, ->(user_id) { where(user_id: user_id) if user_id.present? }
   scope :for_period, ->(from, to) { where(created_at: from..to) if from.present? && to.present? }
-  scope :archived, -> { where.not(ipfs_cid: nil) }
-  scope :not_archived, -> { where(ipfs_cid: nil) }
-  # [INF.22 крок 11] Outbox-eligibility: archivable = money/MRV-лог, який AuditLogWorker
-  # явно позначив `archive_requested_at` у create-транзакції. Factory/console прямий `create!`
-  # маркер НЕ ставлять → природно поза archive-периметром (без евристики по auditable_type).
-  # pending_archive = archivable, ще не запінене — саме це дренажить FilecoinReconcileWorker
-  # (partial index `index_audit_logs_pending_archive` дзеркалить цей предикат).
-  scope :archivable, -> { where.not(archive_requested_at: nil) }
-  scope :pending_archive, -> { archivable.not_archived }
 
   # [ARCH.122, ⚖️ founder 2026-10-24] Голови ВСІХ ланцюгів, по одній на `organization_id`
   # (NULL — системний), одним `DISTINCT ON`. Голова — за ТИМ САМИМ визначенням, що в обох
@@ -95,22 +65,14 @@ class AuditLog < ApplicationRecord
   # ---------------------------------------------------------------------------
   # Hot-Path: асинхронний запис через Sidekiq (не блокує основну дію користувача)
   # ---------------------------------------------------------------------------
-  # archive: true → AuditLogWorker ставить outbox-маркер `archive_requested_at` +
-  # Filecoin/IPFS-пін (money/MRV-докази). archive: false → chain-only [ARCH.57]:
-  # security/ops-метадані (ключі, ролі, актуатори) НЕ пінити на публічний IPFS
-  # (INF.22 over-exposure клас) — tamper-evidence дає сам hash-ланцюг.
-  def self.record_async!(attrs, archive: true)
-    AuditLogWorker.perform_async(attrs.deep_stringify_keys, archive)
+  def self.record_async!(attrs)
+    AuditLogWorker.perform_async(attrs.deep_stringify_keys)
   end
 
   # ---------------------------------------------------------------------------
   # Hot-Path: масовий запис через insert_all (один INSERT замість N)
   # Chain hashes обчислюються послідовно per organization перед вставкою.
   # ---------------------------------------------------------------------------
-  # ⚠️ [INF.22] bulk_record! НЕ виставляє `archive_requested_at` outbox-маркер і НЕ enqueue'ить
-  # FilecoinArchiveWorker (обходить AuditLogWorker) → ці логи НЕ архівуються на IPFS і невидимі
-  # FilecoinReconcileWorker. 0 prod-callers сьогодні (лише specs); якщо зʼявиться money/MRV
-  # bulk-шлях, що потребує архівації — виставляти маркер тут + enqueue (або йти через record_async!).
   def self.bulk_record!(entries)
     return if entries.blank?
 
@@ -279,7 +241,7 @@ class AuditLog < ApplicationRecord
   end
 
   def forbid_business_field_mutation!
-    illegal = changed - ARCHIVAL_MUTABLE_COLUMNS
+    illegal = changed - MUTABLE_COLUMNS
     return if illegal.empty?
 
     raise ActiveRecord::ReadOnlyRecord,

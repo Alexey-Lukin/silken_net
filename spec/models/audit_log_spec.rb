@@ -101,11 +101,18 @@ RSpec.describe AuditLog, type: :model do
         .to raise_error(ActiveRecord::ReadOnlyRecord, /append-only/)
     end
 
-    # ⊕ [SEC.18] Фабричний рядок несе ip/ua, тобто ЗАПЕЧАТАНИЙ (≈64+ символи), тож цей
-    # приклад заразом пінить відсутність колишньої 45-символьної стелі на `ip_address`:
-    # повернена, вона відкидала б архівний `update!` кожного запечатаного рядка.
-    it "allows the Filecoin archival fields" do
-      expect { log.update!(ipfs_cid: "bafybeigdyrzt5example") }.not_to raise_error
+    # ⊕ [SEC.18] Фабричний рядок несе ip/ua, тобто ЗАПЕЧАТАНИЙ (≈64+ символи), тож повторний
+    # `save!` пінить відсутність колишньої 45-символьної стелі на `ip_address`: повернена,
+    # вона відкидала б на валідації кожен запечатаний рядок.
+    it "re-saves a sealed row (no length ceiling on ip_address)" do
+      expect { log.save! }.not_to raise_error
+    end
+
+    # [DOC-T.131 · W5] Архівні колонки писала лише нога Filecoin; після зрізу вони не
+    # мутабельні, як і решта бізнес-полів.
+    it "forbids the former archival fields" do
+      expect { log.update!(ipfs_cid: "bafybeigdyrzt5example") }
+        .to raise_error(ActiveRecord::ReadOnlyRecord, /ipfs_cid/)
     end
 
     it "raises on destroy" do
@@ -208,28 +215,6 @@ RSpec.describe AuditLog, type: :model do
         log = create(:audit_log)
         expect(described_class.for_period(nil, nil)).to include(log)
         expect(described_class.for_period("", "")).to include(log)
-      end
-    end
-
-    describe ".archived" do
-      it "returns only logs with ipfs_cid" do
-        archived_log = create(:audit_log)
-        archived_log.update_column(:ipfs_cid, "QmTestCid")
-        unarchived_log = create(:audit_log)
-
-        expect(described_class.archived).to include(archived_log)
-        expect(described_class.archived).not_to include(unarchived_log)
-      end
-    end
-
-    describe ".not_archived" do
-      it "returns only logs without ipfs_cid" do
-        archived_log = create(:audit_log)
-        archived_log.update_column(:ipfs_cid, "QmTestCid")
-        unarchived_log = create(:audit_log)
-
-        expect(described_class.not_archived).to include(unarchived_log)
-        expect(described_class.not_archived).not_to include(archived_log)
       end
     end
   end
@@ -339,6 +324,9 @@ RSpec.describe AuditLog, type: :model do
 
       expect { described_class.record_async!(attrs) }
         .to change(AuditLogWorker.jobs, :size).by(1)
+      # [DOC-T.131 · W5] Новий джоб несе рівно один аргумент — колишнього прапора архіву
+      # немає; його арність у воркері лишається лише для джобів, поставлених до деплою.
+      expect(AuditLogWorker.jobs.last["args"].size).to eq(1)
     end
   end
 

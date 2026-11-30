@@ -21,7 +21,7 @@ class AuditLogBlueprint < Blueprinter::Base
     # Ціна названа: ключ будь-якого МАЙБУТНЬОГО писача поїде сюди без ревʼю. Іменований
     # виняток із #58a — там же.
     fields :action, :auditable_type, :auditable_id, :metadata,
-           :chain_hash, :ipfs_cid, :created_at
+           :chain_hash, :created_at
     # [SEC.18 форма B] ip/ua — ЧИТАЧЕМ, не сирою колонкою: колонка несе шифротекст під
     # ключем субʼєкта, а після стирання (ключ знищено) поле віддає `null`. Ключі JSON ті самі.
     field(:ip_address) { |log, _options| log.readable_ip_address }

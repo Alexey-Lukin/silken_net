@@ -3,9 +3,10 @@
 
 # [E.60 Фаза 1б] Реєстр телеметрія-батчів mint-anchored архівації: один рядок =
 # один archive_root (Merkle-корінь union'а lineage-вікон tx'ів одного диспатчу),
-# що їде в mint(bytes32) і піниться JSON-артефактом (Pinata IPFS pinning — чесно
-# НЕ Filecoin-deal). Membership = set-once: tx.archive_batch_id ставиться раз,
-# атомарно з create (root-set ≡ bind-set); re-dispatch реюзає stored root.
+# що їде в mint(bytes32). [DOC-T.131 · W5] Пін артефакту (Pinata) і його воркер
+# знято зрізом W5; рядки й корінь у мінті живуть до W1. Membership = set-once:
+# tx.archive_batch_id ставиться раз, атомарно з create (root-set ≡ bind-set);
+# re-dispatch реюзає stored root.
 # zero32 on-chain = «без witness-клейму», derived-only — у реєстрі НІКОЛИ:
 # windowless-диспатч рядка не створює; збій побудови → build_failed (NULL-root,
 # reason, tx_ids-слід) БЕЗ біндингу tx (інакше set-once навічно прирік би їх
@@ -14,13 +15,9 @@ class TelemetryArchiveBatch < ApplicationRecord
   # Дзеркало BlockchainTransaction.token_type (mint-able підмножина — cusd не мінтиться).
   enum :token_type, { carbon_coin: 0, forest_coin: 1 }, prefix: true
 
-  # Термінали (лише з pending, CAS нижче): pinned · mismatch (rebuild ≠ root при
-  # живих логах = integrity-алерт, runbook 06_08 §4) · retention_expired (листя <
-  # leaf_count через дропнуті партиції — НЕ tamper) · superseded (жодного tx —
-  # defensive, досяжний лише в обхід Wallet#guard_mrv_evidence!). build_failed =
-  # створюється напряму (не перехід); reconcile може відремонтувати → repair!.
-  # pin-вичерпання СВІДОМО без окремого стану: лишається pending + error_message
-  # з retries_exhausted-hook (документована стеля, прецедент FilecoinReconcileWorker).
+  # Стани `pinned`/`mismatch`/`retention_expired`/`superseded` писав пін-воркер, знятий
+  # зрізом W5; enum лишається, бо рядки в цих станах можуть існувати. Новий рядок
+  # народжується `pending` або `build_failed` (`Mrv::TelemetryArchiveBatchService`).
   enum :status, {
     pending: 0, pinned: 1, build_failed: 2,
     mismatch: 3, retention_expired: 4, superseded: 5
@@ -37,66 +34,4 @@ class TelemetryArchiveBatch < ApplicationRecord
             unless: -> { status_build_failed? || status_superseded? }
   validates :leaf_count, :tx_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
   validates :error_message, length: { maximum: 500 }, allow_nil: true
-
-  # Reconcile-скоуп (дзеркало AuditLog.pending_archive): недопінені + ремонтопридатні.
-  STALE_THRESHOLD = 2.hours
-  scope :reconcilable, -> {
-    where(status: [ :pending, :build_failed ]).where(updated_at: ...STALE_THRESHOLD.ago)
-  }
-
-  # --- CAS-гардовані переходи (прецедент EthereumAnchor ARCH.66) ---
-  # with_lock + status-гард → перехід рівно-раз проти конкурентної pin-копії
-  # (первинний enqueue × reconcile re-enqueue): stale-копія no-op'иться,
-  # mismatch/superseded не перетираються pinned.
-
-  def mark_pinned!(cid)
-    cas_from_pending! { update!(status: :pinned, ipfs_cid: cid, error_message: nil) }
-  end
-
-  def mark_mismatch!(reason)
-    cas_from_pending! { update!(status: :mismatch, error_message: reason.to_s.truncate(450)) }
-  end
-
-  def mark_retention_expired!(reason)
-    cas_from_pending! { update!(status: :retention_expired, error_message: reason.to_s.truncate(450)) }
-  end
-
-  def mark_superseded!
-    cas_from_pending! { update!(status: :superseded) }
-  end
-
-  # Ремонт build_failed (reconcile: пізній rebuild вдався) → pending + root; далі
-  # звичайний пін. Chain на той мінт уже поїхав zero32 — root off-chain-only,
-  # легально за семантикою «zero32 = без клейму» (runbook 06_08 §4).
-  def repair!(root, leaf_count:, tx_count:)
-    with_lock do
-      return false unless status_build_failed?
-
-      update!(status: :pending, archive_root: root, leaf_count: leaf_count,
-              tx_count: tx_count, error_message: nil)
-      true
-    end
-  end
-
-  # Невиправний build_failed (усі tx розібрані іншими батчами /
-  # вікна порожні) → superseded: виходить із .reconcilable, daily-шум зникає.
-  def abandon_repair!(reason)
-    with_lock do
-      return false unless status_build_failed?
-
-      update!(status: :superseded, error_message: reason.to_s.truncate(450))
-      true
-    end
-  end
-
-  private
-
-  def cas_from_pending!
-    with_lock do
-      return false unless status_pending?
-
-      yield
-      true
-    end
-  end
 end

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # frozen_string_literal: true
 
-# LeafPayloadShape — форма payload'а листа Меркла за версією (`05_02 §E.60`), яку судять ОФЛАЙН
-# обидва верифікатори (`scripts/verify_lineage_bundle.rb` · `scripts/verify_archive_bundle.rb`).
+# LeafPayloadShape — форма payload'а листа Меркла за версією (`05_02 §E.60`), яку судить ОФЛАЙН
+# верифікатор lineage-бандла (`scripts/verify_lineage_bundle.rb`).
 # Без Rails і залежностей. Формулу будує `Mrv::TelemetryLeaf`; що вона дає рівно ці ключі, пінить
 # його спека проти цього модуля, тож набір ключів має один дім.
 #

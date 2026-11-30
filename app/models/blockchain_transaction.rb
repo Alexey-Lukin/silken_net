@@ -499,7 +499,7 @@ class BlockchainTransaction < ApplicationRecord
   # [MRV.1] Кожен money-перехід → tamper-evident AuditLog-ланцюг (compliance-trail).
   # [ARCH.57] after_update_commit, НЕ AASM after_all_transitions: той файрить ДО
   # персистенції — rollback переходу (deadlock/validation у save-вікні) лишав би
-  # фантомний money-audit рядок + IPFS-пін (Sidekiq-push у Redis не відкочується).
+  # фантомний money-audit рядок (Sidekiq-push у Redis не відкочується).
   # ⚠️ Стеля: два переходи одного instance в ОДНІЙ AR-транзакції злилися б в один
   # рядок (last-save saved_changes) — таких шляхів нема (Solana-пари йдуть під
   # Kredis.lock окремими комітами); не загортай послідовні transitions у transaction.
@@ -697,11 +697,12 @@ class BlockchainTransaction < ApplicationRecord
           from: from.to_s, to: to.to_s,
           token_type: token_type, amount: amount.to_s,
           tx_hash: tx_hash,
-          # [SEC.18 / DPIA M6] КОД, ніколи сирий текст: цей рядок їде в публічний
-          # незворотний IPFS-пін, а `error_message` несе `e.message` довільного
-          # винятку (чуже RPC-тіло, URL, Kredis). Класифікатор fail-CLOSED —
-          # невідоме стає `:unknown` і не виносить назовні жодного байта.
-          # Повний текст лишається в `blockchain_transactions.error_message`.
+          # [SEC.18] КОД, ніколи сирий текст: рядок аудиту append-only і хешується в
+          # ланцюг, тож вільного тексту в ньому не стерти (крипто-шредінг накриває лише
+          # ip/ua), а `error_message` несе `e.message` довільного винятку (чуже RPC-тіло,
+          # URL, Kredis). Класифікатор fail-CLOSED — невідоме стає `:unknown`. Повний
+          # текст лишається в `blockchain_transactions.error_message`. Доти підставою був
+          # ще й публічний пін Filecoin — знятий зрізом W5 (DOC-T.131).
           error: Web3::TransactionErrorClassifier.classify(error_message).to_s,
           # [MRV.1/ARCH.12] транзитивна печатка: корінь вікна → AuditLog-ланцюг →
           # leaf0 наступного тижневого якоря (nil = unsealed, bundle покаже чесно).

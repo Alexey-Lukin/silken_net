@@ -115,17 +115,18 @@ class TelemetryLog < ApplicationRecord
 
   # [E.60 Фаза 1б] Seal-guard стемпнутого листа: merkle_leaf = персистований CID
   # leaf-payload'а (Mrv::TelemetryLeaf); мутація payload-поля після стемпу зламала б
-  # відповідність лист ↔ запінений артефакт ↔ on-chain root. Свідома пара захистів:
-  # guard тримає AR-шлях (update/save), sweeper-нога FilecoinVerificationSweepWorker
-  # ловить raw-SQL-шлях семпл-перерахунком CID. Сам стемп пише pin-воркер raw-SQL'ем
-  # (колбек не стріляє) і nil→value проходить guard (merkle_leaf_was порожній).
+  # відповідність лист ↔ on-chain root. [DOC-T.131 · W5] Писача стемпу (пін-воркер) і
+  # raw-SQL-половину пари (свіп) знято зрізом W5: нових стемпів немає, guard стереже вже
+  # стемпнуті рядки до W1, де йдуть і колонки. nil→value проходить guard
+  # (merkle_leaf_was порожній).
   # KENOSIS недоторканий: intake — `create!` (TelemetryUnpackerService), а before_update на INSERT не стріляє.
   # Прецедент: AuditLog#forbid_business_field_mutation! (ARCH.57).
   LEAF_PAYLOAD_COLUMNS = %w[z_value bio_status created_at tree_id raw_record leaf_version
                             qatt_envelope_sha256 ema_delta_t_s growth_points].freeze
   before_update :forbid_sealed_leaf_mutation!
   # ⚖️ [FW.66 (Б) · S8] Версія листа й сирий кадр ефіру CCM-рядка законного писача після INSERT не
-  # мають, а в корені (мінт, тижневий L1) рядок потрапляє раніше, ніж його стемпне pin-воркер, —
+  # мають, а в корені (мінт, тижневий L1) рядок потрапляє раніше за будь-який стемп (писача стемпу
+  # знято зрізом W5), —
   # тож гард пломби вище для них запізно. Форму пари тримає CHECK `telemetry_logs_leaf_version_shape`
   # (v1 — без кадру, v2 — рівно 30 Б); диспетчер версій — `Mrv::TelemetryLeaf`.
   # S8b: так само поля, що їх лист v2 несе понад кадр, — конверт, вхід формули й бали (жоден писач
