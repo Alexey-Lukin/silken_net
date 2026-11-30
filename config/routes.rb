@@ -56,11 +56,8 @@ Rails.application.routes.draw do
       post "auth/m2m_token", to: "m2m_auth#create", as: :m2m_token
       post "auth/m2m_token/refresh", to: "m2m_auth#refresh", as: :m2m_token_refresh
 
-      # 🔗 CHAINLINK ORACLE — DON callback (HMAC `X-Chainlink-Signature`)
-      resources :oracle_callbacks, only: [ :create ]
-
       # 🆘 HELIUM SOS (ARCH.34 L3 — Королева кричить через чужі hotspot'и)
-      # Webhook Helium Console HTTP Integration; HMAC-патерн oracle_callbacks.
+      # Webhook Helium Console HTTP Integration; HMAC над сирим тілом.
       # ⚠️ Адреса їде у ЧУЖУ консоль (Helium Console HTTP Integration, канон
       # 06_04) — міняти лише разом із нею.
       post "telemetry/helium", to: "helium_sos#create"

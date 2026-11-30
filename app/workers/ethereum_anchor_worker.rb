@@ -5,7 +5,7 @@ class EthereumAnchorWorker
   include ApplicationWeb3Worker
 
   # Web3 Low черга — повільні L1 Ethereum транзакції (1 раз на тиждень).
-  # Retry: 5 спроб з автоматичним backoff (вирівняно з іншими Web3 воркерами: IoTeX, peaq, Filecoin).
+  # Retry: 5 спроб з автоматичним backoff (вирівняно з іншими Web3 воркерами).
   # ⚠️ [UNIQUE_FOR] — НА OSS-SIDEKIQ ЦЕ NO-OP, і рядок лишено СВІДОМО як точку
   # озброєння при купівлі Enterprise (`04_02 §11` DOC-R.10). `unique_for` є
   # КЛЮЧЕМ `sidekiq_options`, а не класом, тож шима для нього не існує й

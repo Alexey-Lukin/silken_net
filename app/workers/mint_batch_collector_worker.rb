@@ -10,7 +10,7 @@
 # Gas savings: batchMint(100) ≈ 30-40% дешевше ніж 100 × mint()
 #
 # Працює ПАРАЛЕЛЬНО з MintCarbonCoinWorker:
-#   - MintCarbonCoinWorker: oracle-driven мінтинг (негайно після Chainlink callback)
+#   - MintCarbonCoinWorker: мінтинг одного виклику (oracle-гілка PATH 1 без входу після W5)
 #   - MintBatchCollectorWorker: планова оптимізація (зібрати та відправити пакетом)
 #
 # Запускається кожні 5 хвилин через Sidekiq scheduler.

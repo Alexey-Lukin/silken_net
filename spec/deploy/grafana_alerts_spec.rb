@@ -264,7 +264,7 @@ end
   # ⚠️ Стеля: судить лише цю метрику (єдину з caller-фільтром у yaml); викликача, що передає
   # `metric_caller:` не літералом, екстрактор не бачить — тоді множина не зійдеться з присудом.
   it "the telemetry unpruned-lookup alert's caller filter pages exactly the hot callers" do
-    hot  = %w[ApplicationWeb3Worker OracleCallbacksController]
+    hot  = %w[ApplicationWeb3Worker]
     cold = %w[MintingRollbackService]
 
     suffixes = File.read(REPO_ROOT.join("app/models/telemetry_log.rb"))

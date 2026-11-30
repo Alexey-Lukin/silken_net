@@ -304,30 +304,6 @@ RSpec.describe "Rack::Attack", type: :request do
   end
 
   # -----------------------------------------------------------------------
-  # ORACLE CALLBACKS THROTTLE (60 req / 1 min)
-  # -----------------------------------------------------------------------
-  describe "oracle callbacks throttle (oracle_callbacks/ip)" do
-    it "registers the oracle_callbacks throttle rule" do
-      throttle = Rack::Attack.throttles["oracle_callbacks/ip"]
-      expect(throttle).to be_present
-    end
-
-    # 🔴 [TEST.10] Той самий розчеп, що й для m2m: ліміт 60 проти порогу Fail2Ban 15
-    # на тому самому IP-ключі — отже сканера відсікає бан, а не це правило.
-    it "bans an unauthenticated callback flood by Fail2Ban, not by the oracle throttle" do
-      61.times do
-        post "/api/v1/oracle_callbacks",
-          params: { chainlink_request_id: SecureRandom.uuid, success: true },
-          headers: { "REMOTE_ADDR" => "203.0.113.50" },
-          as: :json
-      end
-
-      expect(response).to have_http_status(:forbidden)
-      expect(JSON.parse(response.body)).to eq("error" => "Forbidden")
-    end
-  end
-
-  # -----------------------------------------------------------------------
   # FAIL2BAN
   # -----------------------------------------------------------------------
   describe "fail2ban (401/404 scanner detection)" do
@@ -425,12 +401,12 @@ RSpec.describe "Rack::Attack", type: :request do
     # під усі три умови (30 ≥ 15, IP-keyed, невдалий HMAC → 401), а список без
     # нього суперечив власній назві «every» — рівно той розрив назви й твердження,
     # який цей пункт і полює.
-    let(:shadowed_by_fail2ban) { %w[m2m_auth/ip oracle_callbacks/ip helium_sos/ip] }
+    let(:shadowed_by_fail2ban) { %w[m2m_auth/ip helium_sos/ip] }
 
     it "registers all expected throttle rules" do
       # Order doesn't matter — `contain_exactly` is set-equality.
       expect(Rack::Attack.throttles.keys).to contain_exactly(
-        "req/ip", "telemetry/uid", "logins/ip", "m2m_auth/ip", "oracle_callbacks/ip",
+        "req/ip", "telemetry/uid", "logins/ip", "m2m_auth/ip",
         "helium_sos/ip", "account_security/ip"
       )
     end

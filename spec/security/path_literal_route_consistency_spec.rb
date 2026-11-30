@@ -69,7 +69,6 @@ THROTTLE_PATH_REGISTRY = {
     paths: %w[/api/v1/auth/m2m_token /api/v1/auth/m2m_token/refresh],
     verbs: %w[POST]
   },
-  "oracle_callbacks/ip" => { paths: %w[/api/v1/oracle_callbacks], verbs: %w[POST] },
   "helium_sos/ip" => { paths: %w[/api/v1/telemetry/helium], verbs: %w[POST] }
 }.freeze
 

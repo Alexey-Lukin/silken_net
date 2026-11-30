@@ -111,9 +111,9 @@ groups:
       # -----------------------------------------------------------------------
       # P0: CCM MIC verification failure (FW.2) — метрика роками НОСИЛА заяву
       # «any nonzero rate in production is a security signal worth paging on»
-      # у власному докстрінгу й не мала жодного споживача, тоді як сусід
-      # `w3bstream_signature_fallback_total` алертився. Асиметрію названо
-      # поіменно в INF.26; закривається дротуванням споживача, не ремонтом.
+      # у власному докстрінгу й не мала жодного споживача, тоді як сусідня метрика
+      # безпеки алертилась. Асиметрію названо поіменно в INF.26; закривається
+      # дротуванням споживача, не ремонтом.
       # Ненульовий rate = чужий ключ, підмінений ciphertext, покалічений AAD
       # або хибна пара DID/FrameCounter — жоден не лікується retry.
       # Поріг `gt 0` не шумить ЗА ПОБУДОВОЮ: CCM-шлях gated (TELEMETRY_CCM_ENABLED
@@ -620,7 +620,7 @@ groups:
             relativeTimeRange: { from: 300, to: 0 }
             datasourceUid: ${DATASOURCE_UID}
             model:
-              expr: "rate(silkennet_telemetry_log_unpruned_lookups_total{caller=~\"(Oracle.*|.*Worker):.*\"}[5m])"
+              expr: "rate(silkennet_telemetry_log_unpruned_lookups_total{caller=~\".*Worker:.*\"}[5m])"
               refId: A
           - refId: B
             datasourceUid: "__expr__"
@@ -645,7 +645,7 @@ groups:
         for: 5m
         annotations:
           summary: "Гарячий викликач читає TelemetryLog без партиційного прунінгу ({{ $values.B.Value }}/s)."
-          description: "Викликач із oracle-/Worker-класу звертається до партиційованої `telemetry_logs` без `created_at_iso` (або з невалідним ISO8601) → повний скан замість однієї партиції. Знайди викликача за міткою `caller` і передай ключ через One-Home `TelemetryLog.partition_pruned(iso, metric_caller:)`. CLAUDE.md §6 / 04_01 §0."
+          description: "Викликач із Worker-класу звертається до партиційованої `telemetry_logs` без `created_at_iso` (або з невалідним ISO8601) → повний скан замість однієї партиції. Знайди викликача за міткою `caller` і передай ключ через One-Home `TelemetryLog.partition_pruned(iso, metric_caller:)`. CLAUDE.md §6 / 04_01 §0."
           runbook_url: "docs/04_01_Data_Models_and_Entities.md"
         labels:
           severity: warning
@@ -1115,48 +1115,6 @@ groups:
         labels:
           severity: warning
           component: slashing
-          team: ops
-
-      # -----------------------------------------------------------------------
-      # P2: Sustained IoTeX outage — backfill is doing real work [INF.22]
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-iotex-backfill-active
-        title: "🔁 IoTeX backfill re-arming logs (sustained outage)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 21600, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: sum by (slot) (increase(silkennet_iotex_backfill_rearmed_total[6h]))
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 0m
-        annotations:
-          summary: "IoTeX backfill ре-армував {{ $values.B.Value }} логів за 6 год — верифікація походження відстає."
-          description: "[INF.22] У здоровому тракті цей лічильник стоїть на нулі ЗА ПОБУДОВОЮ: per-uplink enqueue верифікує лог одразу, і backfill-проходу нема що підбирати. Ненульове означає, що джоби вичерпують retry — тобто IoTeX-API недоступний довше за retry-горизонт. ⚠️ НЕ money-блокер: PATH 2-мінт IoTeX не гейтить (ARCH.53), тож емісія триває — відстає ДОКАЗ походження, і саме тому severity warning, а не critical. Дій: перевірити IOTEX_W3BSTREAM_URL і стан circuit-breaker'а iotex_w3bstream."
-        labels:
-          severity: warning
-          component: web3
           team: ops
 
       # -----------------------------------------------------------------------
@@ -2405,48 +2363,6 @@ groups:
           severity: info
           component: database
           team: backend
-
-      # -----------------------------------------------------------------------
-      # P2: W3bstream signature fallback (security degradation)
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-w3bstream-fallback
-        title: "ℹ️ W3bstream using SHA256 fallback (not Ed25519)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 300, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: "rate(silkennet_w3bstream_signature_fallback_total[5m])"
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 5m
-        annotations:
-          summary: "W3bstream підписує SHA256 замість Ed25519 ({{ $labels.reason }})."
-          description: "IoTeX W3bstream verification не може використати апаратний Ed25519 ключ. В production (WEB3_STRICT_MODE=true) це raise VerificationError — перевір, чому цей counter ненульовий: або HardwareKey не provisioned, або WEB3_STRICT_MODE=false."
-        labels:
-          severity: info
-          component: web3
-          team: security
 
       # -----------------------------------------------------------------------
       # P2: Gateway offline↔online flapping (ARCH.54). silkennet_gateways_offline_total

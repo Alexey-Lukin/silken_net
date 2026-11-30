@@ -32,7 +32,7 @@ module Dclimate
     # лишається fail-closed заявкою, не робочим фолбеком.
     DCLIMATE_BASE_URL = ENV.fetch("DCLIMATE_BASE_URL", "https://api.dclimate.net")
 
-    # 🛰️ ONE HOME «ЧИ НОГА ЖИВА» — дзеркало `Iotex::W3bstreamVerificationService.configured?`
+    # 🛰️ ONE HOME «ЧИ НОГА ЖИВА» — activation-gate `configured?`
     # [ARCH.118-клас, застосовано до dClimate 2026-09-05].
     #
     # 🔴 **Урок був ратифікований для СЕСТРИ й не свіпнутий сюди — і ціна виміряна:**

@@ -11,7 +11,7 @@
 ## ✅ Статус
 
 - **Поточний TRL:** TRL 8 (System Qualified / Production Ready). Впроваджено Zero-Trust (HKDF, Ed25519, HMAC), асинхронну розшифровку телеметрії та Rate Limiting (Rack::Attack).
-- **Два контури [ARCH.77]:** браузерний (кореневі шляхи — Dashboard, форми, Turbo) і машинний (`/api/v1` — рівно 5 маршрутів: M2M auth + refresh, `oracle_callbacks`, Helium SOS webhook, HTTP telemetry uplink). Межа — ХТО відвантажує клієнта, НЕ формат відповіді (обидва контури віддають і HTML, і JSON). Критерій + детальний список → §1; повний перелік обох контурів → §4.
+- **Два контури [ARCH.77]:** браузерний (кореневі шляхи — Dashboard, форми, Turbo) і машинний (`/api/v1` — рівно 4 маршрути: M2M auth + refresh, Helium SOS webhook, HTTP telemetry uplink). Межа — ХТО відвантажує клієнта, НЕ формат відповіді (обидва контури віддають і HTML, і JSON). Критерій + детальний список → §1; повний перелік обох контурів → §4.
 - **Ендпоінти:** повний канонічний перелік — §4 (таблиця ендпоінтів, дві підсекції: браузерний контур §4.1 + машинний контур §4.2).
 - **Базовий URL:** браузерний контур — `https://<host>` (корінь); машинний контур — `https://<host>/api/v1`.
 - **Формат відповідей:** JSON (якщо не вказано інше)
@@ -55,7 +55,7 @@ API підтримує **два паралельні механізми** авт
 
 > **[ARCH.77] Два контури, один `BaseController`.** Маршрутизація розведена на браузерний контур
 > (кореневі шляхи — `/login`, `/dashboard`, `/trees/:id`…) і машинний контур (`/api/v1` — рівно
-> п'ять маршрутів: M2M auth + refresh, `oracle_callbacks`, Helium SOS webhook, HTTP-uplink телеметрії).
+> чотири маршрути: M2M auth + refresh, Helium SOS webhook, HTTP-uplink телеметрії).
 > Критерій поділу — **ХТО відвантажує клієнта**, не формат відповіді (браузерний контур теж рясно
 > віддає JSON): браузерний клієнт приходить із кожною відповіддю сервера — синхронізований за
 > побудовою, версія в шляху нічого не версіонує; машинний клієнт — прошивка в полі або чужа
@@ -110,7 +110,6 @@ Authorization: Bearer <token>
 | `/logout` | DELETE | Вихід |
 | `/forgot_password` | GET, POST | Запит скидання пароля |
 | `/reset_password` | GET, PATCH | Форма та обробка нового пароля |
-| `/api/v1/oracle_callbacks` | POST | **[ARCH.77 машинний контур]** Chainlink DON callback (HMAC-SHA256 валідація через `X-Chainlink-Signature`) |
 | `/api/v1/telemetry/helium` | POST | **[ARCH.77 машинний контур]** [ARCH.34 L3] Helium SOS webhook (HMAC-SHA256 через `X-Helium-Signature`, ENV `HELIUM_WEBHOOK_SECRET`; той самий SEC.5-патерн: dev-пропуск з warn, `WEB3_STRICT_MODE=true` → fail-fast) → `HeliumSosWorker` → `EwsAlert(queen_uplink_lost)`. Wire 12B — [`06_08 §1.2`](06_08_Resilience_and_Failover_Policy) |
 | `/api/v1/auth/m2m_token` | POST | **[ARCH.77 машинний контур]** M2M автентифікація (Ed25519-підпис, без Bearer token) |
 | `/locale` | POST | Переключення локалі сесії (`I18n.locale`, Thread-local) |
@@ -119,7 +118,6 @@ Authorization: Bearer <token>
 
 > 🧱 **Ця таблиця ВИЧЕРПНА, і тримає її явний перелік railtie [ARCH.79].** `rails/all` вантажить десять railtie пакетом, і три з них ніхто не вмикав рішенням — `action_mailbox/engine` публікував **14** ingress-маршрутів (Postmark/SendGrid/Mandrill/Mailgun/Relay + `rails/conductor`) плюс модель `InboundEmail`, що пише блоб у НАШЕ сховище на кожен вхідний лист, при повній відсутності `app/mailboxes/`; `action_text/engine` — при нулі `has_rich_text`; `rails/test_unit/railtie` — при сюїті на RSpec. Відтоді `config/application.rb` перелічує railtie поіменно (порядок збережено — він несучий: argon2id мусить зайти до vips), і зміряно прямо: **161 → 147 маршрутів**, тобто зникло рівно 14. 🔴 **Клас окремий і найтихіший: поверхня, що існує без рішення когось її створити** — її не бачить ані аудит «чи всі наші ендпоінти захищені» (вона не наша), ані аудит мертвого коду (коду нема). Носій проти повернення (`rails app:update` переписує `application.rb` мовчки) — `spec/security/unmounted_engine_surface_spec.rb`, і він пінить ПОВЕРХНЮ, а не текст конфігу; ⚠️ його названа стеля — судить завантаження engine, ніколи Gemfile.
 
-> **Примітка:** `/api/v1/oracle_callbacks` виключено з `authenticate_user!`, але захищено `before_action :verify_chainlink_signature!` — HMAC-SHA256 валідація заголовку `X-Chainlink-Signature` (ENV `CHAINLINK_HMAC_SECRET`). Якщо змінна не встановлена — HMAC пропускається з попередженням (dev/test). **При `WEB3_STRICT_MODE=true` (production) — відсутність `CHAINLINK_HMAC_SECRET` викликає `SecurityError` (fail-fast).**
 
 #### 1.3а Машинний вхід = ДВА зняття, не одне [SEC.30]
 
@@ -166,7 +164,7 @@ POST /api/v1/auth/m2m_token
 - Бекенд перевіряє підпис та timestamp (±5 хвилин) перед видачею токена.
 - **Replay-захист (nonce):** SHA256-дайджест підпису зберігається в Redis із TTL 10 хв (`SET NX`). Повторне використання тієї ж `signature` повертає `401 Unauthorized` із повідомленням `"Replay attack detected"`. **[S6.1]** При Redis outage: fallback на Postgres (`ReplayNonce`, атомарна unique-вставка — SEC.39) — шлюзи не отримують `503`; `503` — лише коли впав і Postgres.
 - Токен дійсний 30 днів. Для оновлення: `POST /api/v1/auth/m2m_token/refresh` з поточним Bearer token (§5.15.1), або повторний `POST /api/v1/auth/m2m_token` з Ed25519-підписом.
-- ✅ **[SEC.16] Scope звужено 2026-08-15.** Доти виданий токен був `:api_access` першого org-admin'а — **нерозрізнимий від людського** admin-Bearer, тобто компрометована польова Королева відкривала повний admin-API організації (2-га ланка cross-tenant-takeover з аудиту §04). Тепер видається окремий purpose **`:m2m_access`**, а `BaseController::M2M_ALLOWED_ACTIONS` тримає стелю поверхні: `m2m_auth#refresh` + `telemetry#gateway_uplink` — і це **весь** Bearer-периметр машини, бо решта машинних маршрутів автентифікується не токеном (`m2m_auth#create` — Ed25519 у тілі; `oracle_callbacks` і `helium_sos` — HMAC). Поза allowlist'ом — **403 `code: "m2m_scope"`, свідомо не 401**: токен валідний, просто не для цих дверей, а 401 послав би прошивку крутити Ed25519-цикл перевидачі проти дверей, які не відчиняться ніколи.
+- ✅ **[SEC.16] Scope звужено 2026-08-15.** Доти виданий токен був `:api_access` першого org-admin'а — **нерозрізнимий від людського** admin-Bearer, тобто компрометована польова Королева відкривала повний admin-API організації (2-га ланка cross-tenant-takeover з аудиту §04). Тепер видається окремий purpose **`:m2m_access`**, а `BaseController::M2M_ALLOWED_ACTIONS` тримає стелю поверхні: `m2m_auth#refresh` + `telemetry#gateway_uplink` — і це **весь** Bearer-периметр машини, бо решта машинних маршрутів автентифікується не токеном (`m2m_auth#create` — Ed25519 у тілі; `helium_sos` — HMAC). Поза allowlist'ом — **403 `code: "m2m_scope"`, свідомо не 401**: токен валідний, просто не для цих дверей, а 401 послав би прошивку крутити Ed25519-цикл перевидачі проти дверей, які не відчиняться ніколи.
   🔴 **Purpose мусить перевидаватись ТОЙ САМИЙ, інакше звуження живе рівно один refresh-цикл:** `refresh` стоїть у машинному allowlist'і, тож видача звідти `:api_access` дозволила б машині **підвищити саму себе** до повного scope одним запитом. Форма — **allowlist, ніколи denylist**: нових admin-екшенів зʼявляється більше, ніж машинних, тож denylist роздавав би доступ кожному, кого забули дописати; тут забудькуватість коштує гучного 403 на машинному шляху.
   ⚠️ **Виміряна межа, яку варто знати, плануючи цей тракт:** прошивка сьогодні **не робить HTTP узагалі** — увесь трафік Королеви це CoAP/UDP :5683 повз Rails (`telemetry/batch`, `device/event`, `poll`, `ota`), автентифікований підписом у payload'і, а не Bearer'ом; описаний тут refresh-цикл у `firmware/queen/` не реалізований. Тобто allowlist сьогодні описує **потенційну** поверхню машини, а не спостережуваний трафік — і саме тому його звуження нічого в полі не ламає.
 - Детальний опис: §5.15.
@@ -175,9 +173,8 @@ POST /api/v1/auth/m2m_token
 
 > Конвенції/методологія написання цих спек — [`04_06`](04_06_Testing_Guide_and_Coverage) (Testing Guide). Нижче — security-специфічний інвентар (One-Home: біля API-безпеки; example-counts навмисно не фіксуються — volatile).
 
-- `spec/initializers/rack_attack_spec.rb` — throttle правила `m2m_auth/ip` та `oracle_callbacks/ip`
+- `spec/initializers/rack_attack_spec.rb` — throttle правило `m2m_auth/ip`
 - `spec/requests/api/v1/m2m_auth_controller_spec.rb` — некоректний Ed25519 підпис → 401; nonce replay → 401; Redis unavailable → DB fallback (Postgres `ReplayNonce`, SEC.39); падає й він → 503
-- `spec/requests/api/v1/oracle_callbacks_controller_spec.rb` — replay callback → 409 Conflict; state machine guard
 - `spec/requests/api/v1/actuators_controller_spec.rb` — відсутній `Idempotency-Key` → 400; ідемпотентний повтор → 202; `command_status` 404 для cross-org команди; forester-guard
 - `spec/requests/api/v1/account_security_controller_spec.rb` — **MFA disable step-up** (wrong password / missing password); **[S6.21] MFA enable через toggle → 409 у setup-флоу** (прапорець не піднімається, коди не генеруються — сліпого увімкнення не існує); **session revocation на password change** (keeps current IP+UA / fallback на newest row); **[SEC.16] salt-bound cookie** (stale cookie після чужого password-change → 401; ініціатор зміни лишається залогіненим)
 - `spec/requests/api/v1/mfa_flow_spec.rb` — **[S6.21] наскрізний TOTP-контур**: setup (провижн → QR → активація лише свіжим кодом, rotation recovery-набору) ⊥ verify-on-login (пароль сам сесії НЕ дає; валідний TOTP завершує вхід; анти-replay того самого коду; recovery спалюється рівно раз; TTL pending-мітки; JSON-логін → 401 `mfa_required` без токена) ⊥ reveal/rotation набору (повний набір показується рівно раз — другий GET редиректить; ротація за step-up видає ПОВНІСТЮ новий набір, хибний пароль лишає його недоторканим; JSON дістає набір у відповіді активації/ротації)
@@ -653,7 +650,6 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 8a | POST | `/api/v1/auth/m2m_token/refresh` | `m2m_auth#refresh` | 🔑 Auth (Bearer) | **M2M Refresh:** Оновлення Bearer token без Ed25519 re-auth |
 | 38 | POST | `/api/v1/gateways/:id/telemetry` | `telemetry#gateway_uplink` | 🔑 Auth | **HTTP Uplink:** передати зашифрований батч телеметрії від Gateway. ⚠️ Той самий шлях, інший метод: `GET` цього ж `/gateways/:id/telemetry` — браузерне читання, §4.1 row 37. |
 | 38a | POST | `/api/v1/telemetry/helium` | `helium_sos#create` | 🌐 Public (HMAC) | **[ARCH.34 L3]** Helium SOS webhook (`X-Helium-Signature` HMAC-SHA256, ENV `HELIUM_WEBHOOK_SECRET`) → `HeliumSosWorker` → `EwsAlert(queen_uplink_lost)`. Wire 12B — [`06_08 §1.2`](06_08_Resilience_and_Failover_Policy) |
-| 72 | POST | `/api/v1/oracle_callbacks` | `oracle_callbacks#create` | 🌐 Public (HMAC) | Chainlink Oracle callback — захищено `X-Chainlink-Signature` HMAC-SHA256 |
 
 **Легенда:**
 
@@ -1133,68 +1129,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 
 ### 5.9 POST `/api/v1/oracle_callbacks` — Chainlink Oracle Callback
 
-**Доступ:** 🌐 Публічний (без Bearer token — machine-to-machine, захищено HMAC-SHA256).
-
-> **⚪ Latent [ARCH.53]:** сьогодні callback не прилітає (Chainlink dispatch демоутнуто до local correlation-marker — DON-нога unwired; [`05_01` картка №9](05_01_Multichain_Architecture)). Endpoint лишається live як двері для майбутнього PATH 1 / manual-fulfillment — контракт нижче незмінний.
-
-> **Безпека:** `OracleCallbacksController` має `before_action :verify_chainlink_signature!` — перевіряє `HMAC-SHA256(raw_body, CHAINLINK_HMAC_SECRET)` та порівнює з `X-Chainlink-Signature` через `ActiveSupport::SecurityUtils.secure_compare` (timing-safe). Якщо `CHAINLINK_HMAC_SECRET` не встановлено — HMAC пропускається з попередженням у логах (dev/test mode).
->
-> **🔴 SECURITY REQUIREMENT (SEC.5):** При `WEB3_STRICT_MODE=true` (production) відсутність `CHAINLINK_HMAC_SECRET` викликає `SecurityError` (fail-fast). Це запобігає ситуації, коли misconfigured production залишає oracle callback endpoint без HMAC-захисту, що дозволило б зловмиснику фальсифікувати `oracle_status_fulfilled?` та ініціювати неавторизований мінтинг SCC. Перед mainnet deploy **обов'язково** встановити `CHAINLINK_HMAC_SECRET` та `WEB3_STRICT_MODE=true` в ENV.
-
-**Request Headers:**
-
-| Заголовок | Обов'язковий | Опис |
-|---|---|---|
-| `X-Chainlink-Signature` | ✅ (Production) | HMAC-SHA256(raw_body, `CHAINLINK_HMAC_SECRET`) — підпис від Chainlink DON |
-
-**Request Body:**
-
-```json
-{
-  "chainlink_request_id": "0xabc123def456...",
-  "success": true,
-  "created_at": "2026-03-22T15:30:00.000000Z"
-}
-```
-
-| Параметр | Тип | Опис |
-|---|---|---|
-| `chainlink_request_id` | String | Унікальний ID запиту Chainlink (обов'язковий) |
-| `success` | Boolean | Результат верифікації Oracle |
-| `created_at` | ISO8601 | Час створення TelemetryLog (оптимізація партиційного pruning) |
-| `error` | String | Повідомлення про помилку (якщо `success: false`) |
-
-**Success Response `200 OK` (fulfilled):**
-
-```json
-{
-  "status": "fulfilled",
-  "telemetry_log_id": 98765
-}
-```
-
-При успіху автоматично запускаються:
-- `MintCarbonCoinWorker` — мінтинг SCC/SFC на Polygon
-- `SolanaMicroRewardWorker` — миттєва мікро-винагорода власнику дерева
-
-**Можливі помилки:**
-
-| HTTP Status | Умова |
-|---|---|
-| `401 Unauthorized` | Відсутній або невалідний `X-Chainlink-Signature` |
-| `404 Not Found` | `chainlink_request_id` не знайдено у `TelemetryLog` |
-
-**Success Response `200 OK` (failed):**
-
-```json
-{
-  "status": "failed",
-  "telemetry_log_id": 98765,
-  "error": "Oracle verification timeout"
-}
-```
-
----
+⛔ **Ендпоінт знято разом із ногою Chainlink — зріз W5** (⚖️ founder 2026-11-30, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W5»): колбек оновлював лише рядки з `oracle_status = dispatched`, а цей стан писав тільки диспетчер Chainlink, тож легітимно кликати ендпоінт стало нікому; тіло секції — тег `pre-web3-cut-2026-11-30`. HMAC-патерн, який він започаткував (підпис над сирим тілом, fail-closed без секрета в проді — SEC.5, `skip_forgery_protection` — SEC.30), живе далі у вебхуку Helium SOS (маршрут 38a, §4.2).
 
 ### 5.9b GET `/oracle_visions` — AI Прогнози (Oracle Visions Index)
 
@@ -1651,11 +1586,6 @@ if (days_until_token_expiry() < 7) {
    [Fallback] POST /api/v1/gateways/:id/telemetry
    → Base64-encoded бінарний батч у тілі запиту (якщо CoAP/UDP недоступний).
    → НЕ використовувати GET для передачі телеметрії.
-
-4. [Автоматично] POST /api/v1/oracle_callbacks
-   → Chainlink викликає цей endpoint після on-chain верифікації.
-   → Авторизація через HMAC-SHA256 підпис в заголовку X-Chainlink-Signature.
-   → Встановіть CHAINLINK_HMAC_SECRET в ENV для Production режиму.
 ```
 
 ---
@@ -1667,5 +1597,4 @@ if (days_until_token_expiry() < 7) {
 | `Authorization` | ✅ (для захищених ендпоінтів) | `Bearer <token>` |
 | `Content-Type` | ✅ (для POST/PATCH з body) | `application/json` або `multipart/form-data` |
 | `Accept` | Опційно | `application/json` (за замовчуванням) |
-| `X-Chainlink-Signature` | ✅ (Production) для `/api/v1/oracle_callbacks` (машинний контур) | `HMAC-SHA256(raw_body, CHAINLINK_HMAC_SECRET)` — підпис від Chainlink DON |
 | `Idempotency-Key` | ✅ (JSON) для `POST /actuators/:id/execute` **і** `POST /maintenance_records` | Унікальний клієнтський ключ (UUID рекомендовано). Запобігає дублюванню фізичних команд та доменних мутацій при retry. Replay JSON-запиту з тим самим ключем повертає закешовану відповідь (TTL 24 год). Турбо-стрім і **браузерний HTML-контур виключені** — форма дашборда заголовка не шле й слати не може, тож гард звужено до `request.format.json?`. ⚠️ **Статус повтору РІЗНИЙ, і це присуд, а не недогляд:** актуатор віддає `202 Accepted` (наказ виконується асинхронно, робота ще ТРИВАЄ), запис обслуговування — `200 OK` (робота вже завершена; `201 Created` брехав би, бо цим запитом не створено нічого). Протокол — один дім, `IdempotentRequest`; різняться лише скоуп ключа, текст відмови й цей статус. |

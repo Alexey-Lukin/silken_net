@@ -18,8 +18,8 @@
 #     include Web3CircuitBreaker
 #
 #     def perform(...)
-#       with_circuit_breaker("iotex_w3bstream") do
-#         with_web3_error_handling("IoTeX", "...") { ... }
+#       with_circuit_breaker("polygon_rpc") do
+#         with_web3_error_handling("Polygon", "...") { ... }
 #       end
 #     end
 #   end
@@ -51,7 +51,7 @@ module Web3CircuitBreaker
 
   # Обгортка з Circuit Breaker для Web3-викликів.
   #
-  # @param service_name [String] унікальний ідентифікатор сервісу (e.g., "iotex_w3bstream", "chainlink_functions")
+  # @param service_name [String] унікальний ідентифікатор сервісу (e.g., "polygon_rpc", "solana_spl")
   # @yield блок з RPC-операціями
   # @raise [CircuitOpenError] якщо circuit відкритий
   def with_circuit_breaker(service_name)

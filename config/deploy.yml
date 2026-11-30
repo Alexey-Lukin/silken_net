@@ -207,8 +207,8 @@ env:
     # ⚫ [2026-09-07] Pinata-JWT для IPFS-піну аудит-логів. ІМʼЯ ЛИШАЄТЬСЯ, ЗНАЧЕННЯ
     # ЗНЯТО — це activation-gate, а не демонтаж: проводка всіма пʼятьма поверхнями ціла,
     # реактивація = завести секрет + редеплой, без жодного рядка коду. Ім'я без значення
-    # тут не є новим станом — три сусіди по `RUNTIME` (CHAINLINK_HMAC_SECRET ·
-    # HELIUM_WEBHOOK_SECRET · TURBO_SIGNED_STREAM_KEY) живуть так само, і canopy на них
+    # тут не є новим станом — два сусіди по `RUNTIME` (HELIUM_WEBHOOK_SECRET ·
+    # TURBO_SIGNED_STREAM_KEY) живуть так само, і canopy на них
     # деплоїться зеленим (verify трактує RUNTIME як warn, не block).
     # ⚖️ Підстава ⊕ вимір: квота Pinata вичерпалась за два дні демо-трафіку — але вимір
     # показав гірше, ніж ціну. Нога не працює вже З ключем:
@@ -269,9 +269,8 @@ env:
     - SOLANA_FEE_PAYER_PUBKEY
     - SOLANA_FEE_PAYER_TOKEN_ACCOUNT
     - SOLANA_USDC_MINT_ADDRESS
-    # --- Webhook HMACs: Chainlink callback (dispatch removed — ARCH.53) + Helium SOS (ARCH.34;
-    #     HeliumSosController raises SecurityError per-request under WEB3_STRICT_MODE without it) ---
-    - CHAINLINK_HMAC_SECRET
+    # --- Webhook HMAC: Helium SOS (ARCH.34; HeliumSosController raises SecurityError
+    #     per-request under WEB3_STRICT_MODE without it) ---
     - HELIUM_WEBHOOK_SECRET
   clear:
     # 🎰 WHICH DEPLOY IS THIS — the only var that discriminates the two slots, because both

@@ -47,14 +47,6 @@ module BrowserContourRegistry
         back: "зʼявиться клієнт, що ходить машинним токеном І має UI (напр. installable " \
               "guild-PWA з device-credential) — тоді ця відмова потребує людського обличчя"
       },
-      "app/controllers/api/v1/oracle_callbacks_controller.rb#create" => {
-        why:  "Chainlink DON, HMAC-SHA256; браузерного шляху не існує за визначенням",
-        back: :none
-      },
-      "app/controllers/api/v1/oracle_callbacks_controller.rb#verify_chainlink_signature!" => {
-        why:  "приватний guard того ж вебхука — не екшен, тож власного контуру не має",
-        back: :none
-      },
       "app/controllers/api/v1/helium_sos_controller.rb#create" => {
         why:  "Helium Console webhook, HMAC-SHA256; клієнт — чужий оркестратор",
         back: :none
@@ -176,11 +168,6 @@ module BrowserContourRegistry
     # весь цей файл декларує, — і жоден ліхтар цього не бачив, бо `ALL` зібрано з
     # чотирьох ІНШИХ мап, а ця в нього не входить.
     MACHINE_ENTRIES = {
-      "Api::V1::OracleCallbacksController" => {
-        unguarded: :all,
-        why: "Chainlink DON, HMAC-SHA256 у тілі; браузерного шляху не існує за визначенням, " \
-             "тож ambient authority тут не буває — cookie в цьому контурі не ходить"
-      },
       "Api::V1::HeliumSosController" => {
         unguarded: :all,
         why: "Helium Console webhook, HMAC-SHA256; клієнт — чужий оркестратор, не браузер"

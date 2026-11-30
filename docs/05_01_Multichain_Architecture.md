@@ -98,12 +98,10 @@ SilkenNet не обирає один блокчейн. Система викор
 | # | Мережа | Сервіс | Статус | Примітка |
 |---|--------|--------|--------|----------|
 | 1 | Filecoin/IPFS | `Filecoin::ArchiveService` + `VerificationService` | ⚠️ Activation-gated | Pinata IPFS gateway. **[ARCH.118] З 2026-09-03 без ключа `configured?` = false і enqueue не робиться зовсім** — доти кожен `AuditLog` палив retry:5 у нікуди (97 подій Sentry за 4 хв). Дім механіки — [`06_08 §2.2`](06_08_Resilience_and_Failover_Policy), запис Filecoin/IPFS |
-| 3 | IoTeX W3bstream | `Iotex::W3bstreamVerificationService` | ⚠️ Activation-gated | HTTP POST до W3bstream (хост із `.env.example` не має DNS-запису — [`00_07`](00_07_Action_Plan_Tracker) ARCH.118) |
 | 4 | The Graph | `TheGraph::QueryService` | ⚠️ Activation-gated | GraphQL-запити до subgraph. **[ARCH.119] Без `THE_GRAPH_API_URL` обидва контролерні сайти віддають «не виміряно» й НАЗИВАЮТЬ ногу в логах; гейт стоїть усередині `Rails.cache.fetch`, бо виняток у блоці не кешується взагалі.** ⛔ Ре-арму немає й не треба — read-only |
 | 5 | Polygon | `BlockchainMintingService` + `BlockchainBurningService` | ✅ Real | Eth::Client → Alchemy RPC |
 | 7 | Solana | `Solana::MintingService` | ✅ Real | Ed25519-signed `sendTransaction` (base64). Balance guard: 0.05 SOL |
 | 8 | Celo | `Celo::CommunityRewardService` | ✅ Real | ERC-20 transfer cUSD через Celo RPC |
-| 9 | Chainlink | `Chainlink::OracleDispatchService` | ⚪ Demoted | **[ARCH.53]** On-chain `sendRequest` ВИЛУЧЕНО (LINK-cost за callback, що не прилетить: DON-нога unwired — нема Functions JS-source / consumer / relayer, tx_hash≠requestId). `dispatch!` = internal correlation-marker (`chainlink_request_id` живе dedup-ключем Solana + idempotency-guard'ом); мінт іде PATH 2 tokenomics. Callback-endpoint (`/oracle_callbacks`, HMAC) лишається live для майбутнього PATH 1 / manual-fulfillment |
 | 10 | Ethereum L1 | `Ethereum::StateAnchorService` | ✅ Real | `storeStateRoot(bytes32)` через Alchemy Ethereum RPC |
 
 **Легенда:** ✅ Real = Бойова імплементація з реальними RPC-викликами · ⚠️ Hybrid = Працює в реальному режимі з credentials, fallback до симуляції без них · ⚠️ Devnet = Бойова логіка, але транзакції йдуть на Devnet (simulateTransaction)
@@ -141,22 +139,6 @@ SilkenNet не покладається на один блокчейн. Для �
 ---
 
 ### Рівень 2: Довіра та Верифікація (Verification)
-
-#### 3. IoTeX W3bstream (ZK-Proofs)
-
-Генерація Zero-Knowledge доказів цілісності pipeline + прив'язки до peaq DID (W3bstream — **НЕ** TEE). ⚠️ **Чесно про trust:** поточний рівень = L0 custodial (`hardware_signature` = backend-HKDF-derived — підтверджує цілісність шляху, але **не** доводить кремнієве походження); hardware-origin — true-DePIN North-Star (L2 trust-ladder → [`05_02`](05_02_Proof_of_Growth_Pipeline)). ZK ускладнює підробку скриптом, але origin-гарантію дає лише L2.
-
-| Параметр | Значення |
-|----------|----------|
-| **Сервіс** | `Iotex::W3bstreamVerificationService` |
-| **Воркер** | `IotexVerificationWorker` |
-| **Черга** | `web3_critical` (пріоритет 6) |
-| **Retry** | 5 |
-| **Тригер** | `TelemetryUnpackerService` — лише коли `Iotex::W3bstreamVerificationService.configured?` [ARCH.118/OPS.37, 2026-09-02]; незаведена пара = жодної джоби й жодного ре-арму |
-| **Credentials** | `IOTEX_W3BSTREAM_URL`/`IOTEX_API_KEY` (ENV-first, credentials-фолбек — SEC.22); хост `w3bstream-api.iotex.io` з `.env.example` не має DNS-запису (2026-09-02) |
-| **Спека** | `spec/services/iotex/w3bstream_verification_service_spec.rb` |
-
-**Guard Clause:** Chainlink dispatch ЗАБОРОНЕНО без підтвердження від IoTeX (`verified_by_iotex? == true`).
 
 #### 4. The Graph (Decentralized Indexing)
 
@@ -208,6 +190,7 @@ SilkenNet не покладається на один блокчейн. Для �
 **Guard Clauses (BlockchainMintingService):**
 1. `verified_by_iotex? == true` — ZK-proof з IoTeX (**лише Path 1**, oracle-driven з `telemetry_log`)
 2. `oracle_status_fulfilled?` (enum method, prefix) — Chainlink Oracle підтвердив (**лише Path 1**)
+   ⚫ Обидва гарди мертві після зрізу W5: писачів (IoTeX, диспетчер і колбек Chainlink) знято, вхід у Path 1 — теж; гарди йдуть із W1 ([`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W5»).
 3. `wallet.kyc_approved_for_minting?` [KYC.1] — KYC бенефіціара адреси (власна → власний статус; custodial → успадковує org), **усі шляхи**; non-approved → per-tx SKIP
 4. Oracle balance ≥ `0.05 MATIC` (default; `oracle_min_balance_matic` — governance-aware [INF.22]) — достатньо газу
 5. Kredis distributed lock `lock:web3:oracle:<addr>` (`MINT_LOCK_TTL`, стеля `Kredis::MAX_LOCK_TTL` [S6.5]) — серіалізує nonce підписанта. Від подвійного мінту рядка захищає НЕ TTL, а claim під `FOR UPDATE` [ARCH.62]: найгірший легальний прохід не обмежений жодним TTL
@@ -268,26 +251,6 @@ Solana `Solana::MintingService` використовує `sendTransaction` з Ed
 
 ### Рівень 4: Мости та Фіналізація (Bridging & Finality)
 
-#### 9. Chainlink (DON) — ⚪ demoted до internal correlation-marker [ARCH.53]
-
-**Чесна модель довіри:** on-chain `sendRequest` **вилучено** — DON-нога (Functions JS-source / consumer `fulfillRequest` / relayer) ніколи не існувала, тож кожен on-chain запит платив би LINK за callback, що не прилетить (ба більше, повертався `tx_hash`, а callback-lookup шукає `requestId` — вони б не збіглись). Мінт іде **PATH 2 tokenomics** (оптимістичний, L0-custodial + ex-post clawback — [`05_02` — Trust-origin ladder](05_02_Proof_of_Growth_Pipeline)). Замикання PATH 1 справжньою DON-інженерією = свідомо відкинуто при TRL-3; on-chain гілка (Router ABI registry + bytecode probe) воскресає з git.
-
-| Параметр | Значення |
-|----------|----------|
-| **Сервіс** | `Chainlink::OracleDispatchService` — local correlation-marker (без RPC) |
-| **Воркер** | `ChainlinkDispatchWorker` |
-| **Черга** | `web3_critical` (пріоритет 6) |
-| **Retry** | 5 |
-| **Тригер** | Після успішної IoTeX ZK-верифікації |
-| **ENV** | `CHAINLINK_HMAC_SECRET` (лише callback-endpoint) |
-| **Спека** | `spec/services/chainlink/oracle_dispatch_service_spec.rb` |
-
-**Guard Clause:** `validate_iotex_verification!` — dispatch ЗАБОРОНЕНО якщо `verified_by_iotex? == false`.
-
-**Що робить `dispatch!`:** генерує `chainlink-req-<hex>` маркер + `oracle_status: "dispatched"`. Маркер = dedup-ключ Solana-винагород ([ARCH.51] `unsettled_event_tx`) та idempotency-guard dispatch/callback-шляхів — тому колонка `chainlink_request_id` жива й після демоуту. Демоут-інваріант закріплено тестом: dispatch не сміє торкатись `Web3::RpcConnectionPool` (regression-guard проти воскресіння LINK-cost).
-
-**Callback-endpoint** (`POST /api/v1/oracle_callbacks`, HMAC-SHA256) лишається live — це двері для майбутнього PATH 1 або manual-fulfillment (§8.3).
-
 #### 10. Ethereum L1 (State Root Anchoring)
 
 Абсолютна істина. Раз на тиждень весь стан лісу та економіки хешується (SHA-256) і записується в Mainnet Ethereum.
@@ -316,8 +279,6 @@ Solana `Solana::MintingService` використовує `sendTransaction` з Ed
 | Крок конвеєра | Мережа / протокол | Роль тут | Дім кроку |
 |---|---|---|---|
 | Збір і обчислення на краю | — (LoRa · STM32 · mruby) | поза ланцюгами: сенсор, Lorenz, пакування | [`05_02`](05_02_Proof_of_Growth_Pipeline) Фази 1–3 |
-| Крипто-доказ | **IoTeX** W3bstream | ZK-верифікація телеметрії (activation-gated) | [`05_02`](05_02_Proof_of_Growth_Pipeline) Крок B |
-| Oracle-маркування | **Chainlink** ⚪ demoted | latent-шлях; DON unwired [ARCH.53] | [`05_02`](05_02_Proof_of_Growth_Pipeline) Крок C |
 | Аудит особи | — | KYC-гейт бенефіціара читає `hadron_kyc_status`; рантайм-писача після зрізу W5 немає (⚖️ «П4 — W5», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)) — гейт іде з W1 | [`05_02 §Крок E`](05_02_Proof_of_Growth_Pipeline) |
 | Емісія | **Polygon** | mint SCC — два шляхи, гарди РІЗНІ | [`05_02 §DOC.7`](05_02_Proof_of_Growth_Pipeline) |
 | Паралельні рейки (post-mint) | **Solana** · **Celo** · **The Graph** · **Filecoin** | мікро-винагорода · community-винагорода · індексація · CID-архів | [`05_02`](05_02_Proof_of_Growth_Pipeline) Крок F |
@@ -361,7 +322,6 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 | Ключ (vault-імʼя) | Сервіс |
 |------------|--------|
 | `filecoin_api_key` | Filecoin/Pinata |
-| `iotex_w3bstream_url`, `iotex_api_key` | IoTeX |
 | `the_graph_api_url` | The Graph |
 
 ### Environment Variables
@@ -375,7 +335,6 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 | `ORACLE_MINTER_PRIVATE_KEY` / `ORACLE_SLASHER_PRIVATE_KEY` / `ORACLE_CELO_PRIVATE_KEY` | Dedicated EVM signer wallets (legacy shared key retired — INF.22) |
 | `ETHEREUM_ANCHOR_PRIVATE_KEY` | L1 anchoring wallet |
 | `CARBON_COIN_CONTRACT_ADDRESS` | SCC contract |
-| `CHAINLINK_HMAC_SECRET` | Oracle-callback endpoint (dispatch-секрети вилучено — ARCH.53) |
 | `SOLANA_USDC_MINT_ADDRESS` | Solana USDC |
 | `FILECOIN_PINNING_API_URL` | Pinata |
 
@@ -400,12 +359,10 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 | # | Мережа | Воркер(и) | Картка |
 |---|--------|-----------|--------|
 | 1 | Filecoin | `FilecoinArchiveWorker` + ре-арм `FilecoinReconcileWorker` | §1 Рівень 1 |
-| 3 | IoTeX | `IotexVerificationWorker` + ре-арм `IotexBackfillWorker` | §1 Рівень 2 |
 | 4 | The Graph | — (синхронне читання з контролерів, воркера немає) | §1 Рівень 2 |
 | 5 | Polygon | `MintCarbonCoinWorker` · `BurnCarbonTokensWorker` · `MintBatchCollectorWorker` | §1 Рівень 3 |
 | 7 | Solana | `SolanaMicroRewardWorker` · `SolanaBatchPayoutWorker` [E.61] | §1 Рівень 3 |
 | 8 | Celo | `CeloRewardWorker` + ре-арм `CeloRewardReconcileWorker` | §1 Рівень 3 |
-| 9 | Chainlink ⚪ | `ChainlinkDispatchWorker` (demoted [ARCH.53]) | §1 Рівень 4 |
 | 10 | Ethereum L1 | `EthereumAnchorWorker` + `EthereumAnchorConfirmationWorker` + `StuckSentAnchorSweeperWorker` + `EthereumAnchorSamplerWorker` | §1 Рівень 4 |
 | — | Cross-chain | `TreasuryMonitorWorker` | [`04_02 §11`](04_02_Business_Logic_and_Services) |
 

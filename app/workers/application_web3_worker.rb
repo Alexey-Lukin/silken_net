@@ -112,11 +112,11 @@ module ApplicationWeb3Worker
   end
 
   # [COMPOSITE PK]: Уніфікований пошук TelemetryLog з partition pruning.
-  # Використовується воркерами, що обробляють телеметрію (Solana, Chainlink, IoTeX, Mint).
+  # Використовується воркерами, що обробляють телеметрію (Solana, Mint).
   #
   # @param telemetry_log_id [Integer] ID запису телеметрії
   # @param created_at_iso [String, nil] ISO 8601 timestamp для partition pruning
-  # @param log_prefix [String] префікс для логування (e.g., "[Solana]", "[Chainlink]")
+  # @param log_prefix [String] префікс для логування (e.g., "[Solana]", "[Mint]")
   # @return [TelemetryLog, nil]
   def find_telemetry_log_with_pruning(telemetry_log_id, created_at_iso, log_prefix: "[Web3]")
     # [S6.16] pruning-логіка (1с-вікно + degraded-облік) — One-Home

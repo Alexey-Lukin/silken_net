@@ -1167,7 +1167,7 @@ class TelemetryUnpackerService < ApplicationService
     # найгірший випадок — пропущений алерт (acceptable), а не phantom job (небезпечно).
     #
     # 🔴 СПОВІЩЕННЯ ⊥ ГРОШІ. «Найгірший випадок — пропущений алерт» доти був неправдою:
-    # виняток dispatch летів у `rescue` чанка й виносив IoTeX-ногу та кредит нижче, тож
+    # виняток dispatch летів у `rescue` чанка й виносив кредит нижче, тож
     # бали вже закоміченого рядка не доїжджали до гаманця НІКОЛИ (ретраю й звірки немає).
     # Ловимо ЛИШЕ довкола dispatch — гроші свого винятку не ковтають. ⚠️ `RecordInvalid`/
     # `RecordNotUnique` Sentry відсіює конфігом (`excluded_exceptions`): їхній слід — лише цей лог.
@@ -1175,24 +1175,10 @@ class TelemetryUnpackerService < ApplicationService
       AlertDispatchService.analyze_and_trigger!(log, fw_report_id_mask: id_mask)
     rescue StandardError => e
       Rails.logger.error "🛑 [Alert Dispatch] DID #{tree.did}: #{e.class}: #{e.message} — " \
-                         "рядок закомічено, IoTeX і кредит ідуть далі; сповіщення кадру втрачено.\n" \
+                         "рядок закомічено, кредит іде далі; сповіщення кадру втрачено.\n" \
                          "#{Array(e.backtrace).first(5).join("\n")}"
       Sentry.capture_exception(e, extra: { did: tree.did })
     end
-
-    # [P1-7 FIX: Phantom Sidekiq Jobs — Wiki 04_02 Audit §14]
-    # perform_async виклики перенесено ПОЗА транзакцію. Якщо транзакція відкотиться
-    # (напр., `check_firmware_mismatch!` кине) — jobs НЕ
-    # потраплять до Redis, бо виконання не дійде до цих рядків.
-    # Раніше: jobs ставились у чергу всередині transaction — при rollback TelemetryLog
-    # запис не існував, але IotexVerificationWorker вже був у Redis (5 марних ретраїв
-    # на web3_critical чергу).
-    # [OPS.37 / ARCH.118] The external leg is ACTIVATION-GATED (`configured?` — one home):
-    # unconfigured ⇒ no job at all, because a job that can only raise buys executions (6) and
-    # ~30 Redis commands per record for nothing (Upstash bills per command, INF.28). Streamr's
-    # twin leg stood here until ⚖️ 2026-09-03 — REMOVED, not gated (05_01 §1): an observer that
-    # gates nothing and needs its own broker node in the stack duplicates our witness, adds none.
-    IotexVerificationWorker.perform_async(log.id_value, log.created_at.iso8601(6)) if Iotex::W3bstreamVerificationService.configured?
 
     # [BLOCKER FIX: Database Locking — Wiki 04_01]
     # Нарахування балів у гаманець Солдата ПОЗА основною транзакцією.

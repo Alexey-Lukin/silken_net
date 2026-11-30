@@ -195,8 +195,6 @@ Sentry.init do |config|
     "HardwareKeyService::RotationPendingError",
     "BioContractFirmware::IntegrityError",
     "Dclimate::VerificationService::OrbitalLagError",
-    "Chainlink::OracleDispatchService::DispatchError",
-    "Iotex::W3bstreamVerificationService::VerificationError",
     "TheGraph::QueryService::QueryError",
     "Ed25519Crypto::SigningService::SigningError"
   ]

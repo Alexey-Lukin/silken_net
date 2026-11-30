@@ -65,7 +65,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 |--------|---------|-----------|
 | Telemetry Ingest + Fraud | processed_total, fraud_total, panic_replay, coap_packets by status (acoustic_overflow і tinyml_threshold_invalid_reports знято з HW.30 — пʼєзо й TinyML на Солдаті немає) | Telemetry ingest rate + fraud detection |
 | Sidekiq Queues | queue_size × черга, queue_latency × черга | Sidekiq queues (усі черги `config/sidekiq.yml`, size + latency) |
-| Web3 RPC | rpc_errors by network/type, circuit_breaker_open, scc_minted, oracle_dispatch latency | Web3 RPC errors by network |
+| Web3 RPC | rpc_errors by network/type, circuit_breaker_open, scc_minted | Web3 RPC errors by network |
 | Treasury / Oracle | oracle_balance_ratio, oracle_balance by network+signer (INF.22 per-signer: Polygon minter/slasher + activation-gated aux) | Treasury / Oracle balance monitoring |
 | Database Pool | db_pool_connections / db_pool_size, db_pool_waiting | Database connection pool stats |
 | 🗂️ Partition Growth [ARCH.70] | partitions by table, partitioned_table_bytes by table, partition_sample_timestamp_seconds (свіжість), partition_default_occupied (поломка, не ріст) | Крива росту під ухвалене вікно дропу (24 міс., 04_01 DOC.8; сам дроп ще не збудовано — ARCH.70) — читати з поправкою 06_03 §2.8 |
@@ -103,7 +103,6 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-filecoin-verification-failed | filecoin_verification_failures increase[24h] > 0 (E.60 ex-post swap) | warning | 5m |
 | sn-alert-oracle-balance-warning | oracle_balance_ratio < 1.0 | info | 15m |
 | sn-alert-db-pool-saturation | db_pool_waiting > 5 | info | 2m |
-| sn-alert-w3bstream-fallback | w3bstream SHA256 fallback > 0 | info | 5m |
 | sn-alert-gateway-flapping | gateways_offline_total increase > 2 за 30хв (нестабільний зв'язок, ARCH.54) | info | 5m |
 | sn-alert-filecoin-unarchived-backlog | filecoin_unarchived_depth sustained (Pinata-exhaustion backlog; INF.22 крок 11) | info | 1h |
 | sn-alert-m2m-nonce-fallback | m2m_nonce_fallback increase[1h] > 0 (Redis→DB, S6.1) | info | 0m |

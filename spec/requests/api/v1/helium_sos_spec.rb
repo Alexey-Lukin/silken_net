@@ -3,7 +3,7 @@
 
 require "rails_helper"
 
-# [ARCH.34 L3] Helium SOS webhook — auth-клон oracle_callbacks-патерну:
+# [ARCH.34 L3] Helium SOS webhook — HMAC над сирим тілом:
 # публічний POST + HMAC-SHA256(raw_body) у X-Helium-Signature +
 # WEB3_STRICT_MODE fail-fast. Тонкий контролер: валідне → 202 + enqueue.
 RSpec.describe "POST /telemetry/helium", type: :request do

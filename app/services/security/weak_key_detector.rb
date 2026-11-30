@@ -30,7 +30,7 @@ require "base64"
 # *Long-lived symmetric secrets only.* The current call site is
 # `PROVISIONING_MASTER_KEY` (HKDF root for both `HardwareKeyService` and
 # `OtaSealKeyService`). The same detector can be re-used for any future
-# static master (e.g. Chainlink HMAC root).
+# static master (e.g. a webhook HMAC root).
 #
 # How interpretations are checked
 # -------------------------------

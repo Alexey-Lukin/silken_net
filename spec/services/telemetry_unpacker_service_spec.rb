@@ -30,10 +30,6 @@ RSpec.describe TelemetryUnpackerService, type: :service do
     # assertions are stable. Returns [z, x, y, z_final] tuple.
     allow(SilkenNet::Attractor).to receive(:calculate_z_from_state)
       .and_return([ 0.5, 0.1, 0.2, 0.5 ])
-    allow(IotexVerificationWorker).to receive(:perform_async)
-    # [OPS.37 / ARCH.118] The W3bstream leg is activation-gated; the enqueue pins below assume a
-    # LIVE leg. The gate has its own negative example further down.
-    allow(Iotex::W3bstreamVerificationService).to receive(:configured?).and_return(true)
   end
 
 # 🔴 [ARCH.41] Доба cold-start деривації мусить іти з моменту ПРИЙОМУ, а не
@@ -247,45 +243,7 @@ end
       .with(an_instance_of(TelemetryLog), fw_report_id_mask: TelemetryLog::FW_REPORT_ID_MASK)
   end
 
-  it "triggers IotexVerificationWorker after telemetry commit" do
-    chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
-
-    described_class.call(chunk)
-
-    expect(IotexVerificationWorker).to have_received(:perform_async).with(an_instance_of(Integer), an_instance_of(String))
-  end
-
-  # [OPS.37 / ARCH.118] An UNCONFIGURED W3bstream leg enqueues nothing — measured shape before
-  # the gate: every record bought 6 failing executions and ~30 Redis commands, none visible to
-  # Sentry. The record still commits.
-  it "does not enqueue IotexVerificationWorker when W3bstream is not configured (activation gate)" do
-    allow(Iotex::W3bstreamVerificationService).to receive(:configured?).and_return(false)
-    chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
-
-    expect { described_class.call(chunk) }.to change(TelemetryLog, :count).by(1)
-
-    expect(IotexVerificationWorker).not_to have_received(:perform_async)
-  end
-
   context "when transaction rolls back (P1-7 phantom job prevention)" do
-    it "does not enqueue IotexVerificationWorker" do
-      chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
-
-      # [ARCH.84] Seam перецілено: доти збій ін'єктувався через
-      # `update_health_streak!`, знятий разом із anti-flapping-петлею. Приклад
-      # НЕ про той метод — він про P1-7 (enqueue поза транзакцією), тож будь-який
-      # крок ВСЕРЕДИНІ `commit_telemetry` після `create!` слугує так само.
-      # `check_firmware_mismatch!` — останній такий крок, і він лишається живим.
-      allow_any_instance_of(described_class).to receive(:check_firmware_mismatch!).and_raise(ActiveRecord::RecordInvalid)
-
-      allow(Rails.logger).to receive(:error).with(/Telemetry Error/)
-      expect { described_class.call(chunk) }.not_to raise_error
-
-      expect(Rails.logger).to have_received(:error).with(/Telemetry Error/)
-      # The key assertion: workers must NOT be enqueued when transaction rolls back
-      expect(IotexVerificationWorker).not_to have_received(:perform_async)
-    end
-
     # [INF.26] Та сама межа, лише для лічильника: Prometheus-реєстр не транзакційний,
     # тож інкремент, зроблений усередині блоку, ПЕРЕЖИВАЄ rollback — і метрика з
     # докстрінгом «processed» звітувала б чанки, яких у БД немає. Пін цілиться в
@@ -2418,20 +2376,19 @@ end
   end
 
   # 🔴 СПОВІЩЕННЯ ⊥ ГРОШІ. Коли кличеться dispatch, рядок уже закомічено й пораховано,
-  # тож його збій не сміє виносити IoTeX-ногу й кредит, що стоять ПІСЛЯ нього: доти
+  # тож його збій не сміє виносити кредит, що стоїть ПІСЛЯ нього: доти
   # виняток ковтав `rescue` чанка, і бали рядка не доїжджали до гаманця ніколи (ретраю
   # й звірки немає). `commit_telemetry` спільний для ECB і CCM — ECB-приклад пінить обидві ери.
   describe "notification ⊥ money around the alert dispatch" do
     let(:gp_frame) { build_chunk(did_hex, -70, 3500, 25, 0, 100, 10, 3) } # wire gp=10 → 20
 
-    it "still credits the wallet and enqueues IoTeX when the dispatch raises; the failure is logged and reported" do
+    it "still credits the wallet when the dispatch raises; the failure is logged and reported" do
       allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_raise(StandardError, "dispatch down")
       allow(Rails.logger).to receive(:error).and_call_original
       allow(Sentry).to receive(:capture_exception)
 
       expect { described_class.call(gp_frame) }.to change { tree.wallet.reload.balance }.by(20)
 
-      expect(IotexVerificationWorker).to have_received(:perform_async)
       expect(Rails.logger).to have_received(:error).with(/#{extracted_did}.*StandardError: dispatch down/)
       expect(Sentry).to have_received(:capture_exception)
         .with(an_instance_of(StandardError), extra: { did: extracted_did })

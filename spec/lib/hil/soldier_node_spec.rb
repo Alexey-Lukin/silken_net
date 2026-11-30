@@ -34,7 +34,6 @@ RSpec.describe Hil::SoldierNode do
     allow(AlertDispatchService).to receive(:analyze_and_trigger!)
     allow(AlertNotificationWorker).to receive(:perform_async)
     allow(EmergencyResponseService).to receive(:call)
-    allow(IotexVerificationWorker).to receive(:perform_async)
     allow(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to receive(:increment)
     allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
   end

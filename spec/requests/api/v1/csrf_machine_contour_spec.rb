@@ -12,9 +12,9 @@ require "rails_helper"
 # пропускає лише Bearer — тож машинний запит із HMAC/Ed25519 у ТІЛІ падав
 # `InvalidAuthenticityToken` → `rescue_from StandardError` → 500 ще до свого гарда.
 #
-# Уражені були ТРИ входи, і третій знайшовся лише свіпом класу: `oracle_callbacks`
-# (mint-money-path), `helium_sos` (аварійний крик Королеви) і `m2m_auth#create`
-# (видача токенів шлюзам — без нього M2M не працювала взагалі).
+# Уражені були ТРИ входи, і третій знайшовся лише свіпом класу; живими лишились два —
+# `helium_sos` (аварійний крик Королеви) і `m2m_auth#create` (видача токенів шлюзам —
+# без нього M2M не працювала взагалі).
 #
 # ⚠️ Тому цей файл САМ вмикає прапорець. Пін на «доходить до гарда» (401/404),
 # а не на «не 500»: перше падає при знятті `skip_forgery_protection`, друге
@@ -26,28 +26,6 @@ RSpec.describe "CSRF на машинному контурі", type: :request do
     example.run
   ensure
     ActionController::Base.allow_forgery_protection = original
-  end
-
-  describe "POST /api/v1/oracle_callbacks" do
-    let(:body) { { chainlink_request_id: "req-1", success: true }.to_json }
-
-    around do |example|
-      old = ENV["CHAINLINK_HMAC_SECRET"]
-      ENV["CHAINLINK_HMAC_SECRET"] = "oracle-shared-secret"
-      example.run
-    ensure
-      ENV["CHAINLINK_HMAC_SECRET"] = old
-    end
-
-    it "доходить до HMAC-гарда, а не падає на CSRF" do
-      post "/api/v1/oracle_callbacks",
-           params: body,
-           headers: { "CONTENT_TYPE" => "application/json", "X-Chainlink-Signature" => "0" * 64 }
-
-      # 401 = відповів ГАРД. 500 означало б, що CSRF перехопив раніше.
-      expect(response).to have_http_status(:unauthorized)
-      expect(response.parsed_body["error"]).to eq("Invalid HMAC signature")
-    end
   end
 
   describe "POST /api/v1/telemetry/helium" do

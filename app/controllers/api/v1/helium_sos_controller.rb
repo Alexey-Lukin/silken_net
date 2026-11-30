@@ -9,19 +9,24 @@ module Api
     # КРИЧИТЬ). Транспорт: LoRaWAN → Helium LNS → HTTP Integration webhook
     # сюди. Канон: 06_08 §1.2 L3 (wire 12B) + 02_05 §6.1.
     #
-    # Auth = клон перевіреного патерну oracle_callbacks: публічний POST +
-    # HMAC-SHA256 над сирим тілом у заголовку + strict-mode fail-fast +
-    # Rack::Attack throttle. Тонкий контролер: розбір/алерт — у воркері
+    # Auth: публічний POST + HMAC-SHA256 над сирим тілом у заголовку +
+    # fail-closed без секрета в проді + Rack::Attack throttle. Тонкий контролер: розбір/алерт — у воркері
     # (черга alerts — SOS і Є алерт).
     class HeliumSosController < BaseController
       # Helium Console webhook — machine-to-machine, без сесії користувача.
       skip_before_action :authenticate_user!
 
-      # 🔴 [SEC.30] Дзеркало `oracle_callbacks` — і клон патерну успадкував його ж
-      # дірку: без цього рядка `verify_authenticity_token` лишається в ланцюгу й
-      # валить SOS-крик Королеви у 500 ще до HMAC-перевірки. Тобто канал, який існує
-      # рівно для випадку «впали ВСІ інші uplink'и», був мертвий саме в проді.
-      # Механізм і чому сюїта сліпа — див. `oracle_callbacks_controller`.
+      # 🔴 [SEC.30] Зняти `authenticate_user!` — ПОЛОВИНА роботи: `protect_from_forgery
+      # with: :exception` (BaseController) лишає `verify_authenticity_token` у ланцюгу,
+      # а `handle_unverified_request` пропускає ЛИШЕ Bearer. Вебхук несе HMAC-заголовок,
+      # не Bearer і не CSRF-токен, тож без цього рядка SOS-крик Королеви падав
+      # `InvalidAuthenticityToken` → 500 ще ДО HMAC-перевірки — канал, який існує рівно
+      # для випадку «впали ВСІ інші uplink'и», був мертвий саме в проді. CSRF стереже
+      # ambient authority (cookie), якої тут немає за побудовою: автентифікація
+      # криптографічна й у тілі запиту.
+      # ⚠️ Сюїта сліпа СТРУКТУРНО — `config/environments/test.rb` вимикає
+      # `allow_forgery_protection`, тобто рівно той прапорець, що створює дефект; пін
+      # мусить УВІМКНУТИ прапорець сам → `spec/requests/api/v1/csrf_machine_contour_spec.rb`.
       skip_forgery_protection
 
       before_action :verify_helium_signature!
@@ -51,16 +56,15 @@ module Api
       private
 
       # HMAC-SHA256(raw_body, HELIUM_WEBHOOK_SECRET) у X-Helium-Signature —
-      # Console шле кастомний заголовок зі спільним секретом. Той самий
-      # життєвий цикл, що verify_chainlink_signature! (SEC.5-патерн):
-      # секрет відсутній → dev/test пропуск з попередженням, у
-      # WEB3_STRICT_MODE — SecurityError (endpoint без HMAC не живе в prod).
+      # Console шле кастомний заголовок зі спільним секретом. Життєвий цикл
+      # секрета (SEC.5): відсутній → dev/test пропуск з попередженням; у проді
+      # чи під WEB3_STRICT_MODE — SecurityError (endpoint без HMAC не живе в prod).
       def verify_helium_signature!
         hmac_secret = ENV["HELIUM_WEBHOOK_SECRET"]
 
         if hmac_secret.blank?
-          # [SEC.5]: fail-closed і в prod (не лише під прапором) — mint/SOS
-          # endpoint без HMAC не сміє жити, якщо WEB3_STRICT_MODE забули виставити.
+          # [SEC.5]: fail-closed і в prod (не лише під прапором) — SOS-endpoint
+          # без HMAC не сміє жити, якщо WEB3_STRICT_MODE забули виставити.
           if ENV["WEB3_STRICT_MODE"] == "true" || Rails.env.production?
             raise SecurityError,
                   "HELIUM_WEBHOOK_SECRET обов'язковий у production / WEB3_STRICT_MODE. " \

@@ -32,9 +32,10 @@ RSpec.describe "04_02 worker cards ⟷ the queue the code runs them in" do # rub
   end
 
   # Підлога проти колапсу парсера: зміна форми заголовка картки дала б нуль карток і
-  # зелений прогін над порожньою множиною.
+  # зелений прогін над порожньою множиною. Підлога ловить КОЛАПС, не розмір: зріз
+  # грошового шляху блоками (DOC-T.131, W5 → W1) свідомо зменшує множину воркерів.
   it "finds the card population at all" do
-    expect(cards.size).to be >= 50
+    expect(cards.size).to be >= 30
   end
 
   it "states, for every job card, the queue the code runs it in" do

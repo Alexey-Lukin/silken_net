@@ -27,17 +27,10 @@ class HardwareKeyService
   BROADCAST_KEY_SIZE_BYTES = 16
   BROADCAST_HKDF_INFO      = "silken-aes-128-broadcast-key"
 
-  # Iotex W3bstream Ed25519 attestation seed (post-ARCH.42). Окремий 32-byte seed
-  # для підпису telemetry attestation, derived через HKDF з різним info-string
-  # для domain separation з AES (LoRa) та Lorenz K_seed. До ARCH.42 використовував
-  # ту саму змінну, що AES-256 ключ (key-reuse антипаттерн, тепер виправлено).
-  IOTEX_SEED_SIZE_BYTES = 32
-  IOTEX_HKDF_INFO       = "silken-ed25519-iotex-v1"
-
   # ⛔ [SEC.34] Тут стояли compat-аліаси `KEY_SIZE_BYTES`/`HKDF_INFO` = CoAP-пара,
   # позначені «поточний default до повного code-side rollout». Rollout відбувся:
   # вимір 2026-08-23 дав НУЛЬ споживачів обох — усі сайти вже звуться явно
-  # (`COAP_*`/`LORA_*`/`BROADCAST_*`/`IOTEX_*`). Не відбудовувати: голе імʼя
+  # (`COAP_*`/`LORA_*`/`BROADCAST_*`). Не відбудовувати: голе імʼя
   # `HKDF_INFO` існує ще й у `OtaSealKeyService` з ІНШИМ значенням
   # (`silken-ota-ed25519-v1`), тож нова деривація, написана як `info: HKDF_INFO`,
   # мовчки підхопила б те, що опинилось у лексичному скоупі — і при
@@ -128,23 +121,6 @@ class HardwareKeyService
 
     hkdf_derive("cluster:#{cluster_id}", info: BROADCAST_HKDF_INFO,
                 length: BROADCAST_KEY_SIZE_BYTES, master_key: master_key)
-  end
-
-  # Iotex W3bstream Ed25519 seed (post-ARCH.42) — signed on EVERY uplink by
-  # W3bstreamVerificationService (via IotexVerificationWorker, up to 5× on retry),
-  # so each call re-touched the PROVISIONING_MASTER_KEY crown-jewel through HKDF.
-  # [SEC.22] Memoize the ENV-path derivation in-process (mirror
-  # HardwareKey#cached_binary_key): a cache hit touches no master key. Safe because
-  # the ENV master key is boot-immutable — rotation = fleet re-flash + redeploy →
-  # restart clears DERIVED_KEY_CACHE, so a cached seed never diverges from a fresh
-  # one. An explicit master_key: (SEC.3 DI / factory) bypasses the cache — it must
-  # not share the (info, uid) slot with a different root, and is never a hot path.
-  # Returns 64-char HEX (32 bytes). Domain-separated from AES/Lorenz keys.
-  def self.derive_iotex_seed(device_uid, master_key: nil)
-    derive = -> { hkdf_derive(device_uid, info: IOTEX_HKDF_INFO, length: IOTEX_SEED_SIZE_BYTES, master_key: master_key) }
-    return derive.call unless master_key.nil?
-
-    DERIVED_KEY_CACHE.getset("#{IOTEX_HKDF_INFO}\x00#{device_uid}", &derive)
   end
 
   # Gateway CoAP AES-256 key — без змін після ARCH.42 (32 bytes).

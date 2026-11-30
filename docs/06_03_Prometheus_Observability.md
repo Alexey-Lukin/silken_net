@@ -136,7 +136,7 @@ Gem `sentry-sidekiq` автоматично додає Sentry middleware до Si
 | CoAP/IoT transient | `CoapClient::Error`, `CoapClient::NetworkError` |
 | Web3 transient (Sidekiq retries обробляють) | `HTTPX::TimeoutError`, `Errno::ECONNREFUSED` |
 | Sidekiq Enterprise rate limiting | `Sidekiq::Limiter::OverLimit` |
-| Domain-specific handled errors | `Peaq::DidRegistryService::RegistrationError`, `Chainlink::OracleDispatchService::DispatchError`, та ін. |
+| Domain-specific handled errors | `HardwareKeyService::RotationPendingError`, `Dclimate::VerificationService::OrbitalLagError`, та ін. |
 
 **Принцип:** Sentry отримує лише **невідомі збої** (справжні 5xx), а не очікувані операційні виключення.
 
@@ -238,7 +238,6 @@ end
 | `silkennet_slashing_events_total` | Counter | `BurnCarbonTokensWorker` | `reason` |
 | `silkennet_ota_chunks_sent_total` | Counter | `Downlink::PendingQueueService` (chunk-server [FW.60]) | `firmware_version` |
 | `silkennet_ews_alerts_total` | Counter | `EwsAlert` (`after_create_commit`) — [INF.26] дім переїхав із `DclimateVerificationWorker`, який лічив лише супутниково верифіковану підмножину | `alert_type` |
-| `silkennet_oracle_dispatch_duration_seconds` | Histogram | `ChainlinkDispatchWorker` | — |
 | `silkennet_coap_packets_received_total` | Counter | `UnpackTelemetryWorker` | `status` |
 
 ### 2.4.1 RSpec покриття нових метрик (S2.4 — Виконано)
@@ -251,17 +250,15 @@ end
 | `spec/workers/burn_carbon_tokens_worker_spec.rb` | `SLASHING_EVENTS_TOTAL` | Інкремент по reason — міток **ТРИ**: `contractual_forfeiture` ⊥ `tree_death` ⊥ `cluster_degradation` ([SLASH-1] 2026-08-29: доти добровільний вихід замовника йшов на панель як `cluster_degradation`, тобто як провина оператора — дискримінатор існував у сервісі й сюди не доїжджав). |
 | `spec/services/downlink/pending_queue_service_spec.rb` | `OTA_CHUNKS_SENT_TOTAL` | Інкремент на виданому чанку, не інкрементується на відхиленому запиті |
 | `spec/workers/dclimate_verification_worker_spec.rb` | `EWS_ALERTS_TOTAL` | Інкремент при успішній верифікації, не інкрементується при falsey/verified/not found |
-| `spec/workers/chainlink_dispatch_worker_spec.rb` | `ORACLE_DISPATCH_DURATION` | Histogram observation, не observe при skip/not found |
 | `spec/workers/unpack_telemetry_worker_spec.rb` | `COAP_PACKETS_RECEIVED_TOTAL` | Статуси: success, unknown_device, decrypt_error; ізоляція між статусами |
 
 ### 2.5 Додаткові метрики
 
 | Metric Name | Тип | Файл | Buckets |
 |-------------|-----|------|---------|
-| `silkennet_oracle_dispatch_duration_seconds` | Histogram | `ChainlinkDispatchWorker` | 0.5, 1, 2.5, 5, 10, 30, 60 |
 | `silkennet_lorenz_computation_duration_seconds` | Histogram | `SilkenNet::Attractor` | 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5 |
 
-Обидві метрики зареєстровані в `config/initializers/prometheus.rb` та інструментовані у відповідних класах. `ORACLE_DISPATCH_DURATION` вимірює повний цикл dispatch (від виклику до отримання request_id). `LORENZ_COMPUTATION_DURATION` вимірює час серверного розрахунку 250 ітерацій Лоренца (Float арифметика).
+Метрика зареєстрована в `config/initializers/prometheus.rb` та інструментована у своєму класі. `LORENZ_COMPUTATION_DURATION` вимірює час серверного розрахунку 250 ітерацій Лоренца (Float арифметика).
 
 ### 2.6 Entropy Monitor Metric — ⛔ ЗНЯТО 2026-09-05
 
@@ -358,7 +355,6 @@ end
 | `silkennet_insurance_payout_attempts_total` | алертна | — | Parametric insurance payouts attempted by InsurancePayoutWorker (SLO denominator) |
 | `silkennet_insurance_payout_success_total` | алертна | — | Parametric insurance payouts BROADCAST — Etherisc claim sent / internal mint status→sent (SLO numerator) |
 | `silkennet_insurance_reserve_hold_total` | алертна | `reason` | Internal-mode виплати, зупинені reserve-gate [INS.2]. ⚖️ ARCH.82: **ЄДИНИЙ канал** — парний `EwsAlert` пишеться без кластера, тож орг-поверхні його не бачать за побудовою. Окремо від `manual_review_depth` навмисно: той не розрізняє казначейську політику від double-spend-лімбо, а відповіді протилежні. ⚠️ Штатно нуль до калібрування порогів INS.2; `:eval_error` сюди НЕ рахується (transient RPC → Sidekiq-retry) |
-| `silkennet_iotex_backfill_rearmed_total` | алертна | — | TelemetryLogs re-armed for IoTeX verification by the backfill sweep (sustained-outage recovery; a healthy tract leaves this at zero) |
 | `silkennet_lineage_root_failures_total` | алертна | — | Mint lineage Merkle-root computation failures (fail-open, root left NULL) |
 | `silkennet_m2m_nonce_fallback_total` | алертна | — | Total M2M nonce checks falling back from Redis to the Postgres nonce table (Redis outage indicator; SEC.39) |
 | `silkennet_mint_attempts_total` | алертна | `token_type` | Mint transactions attempted by BlockchainMintingService (SLO denominator) |
@@ -387,7 +383,6 @@ end
 | `silkennet_telemetry_processed_total` | алертна | — | Total telemetry chunks processed by TelemetryUnpackerService |
 | `silkennet_treasury_check_errors_total` | алертна | `network`, `signer`, `error_type` | Total treasury monitoring RPC errors |
 | `silkennet_tree_silence_total` | діагностична | — | Total tree silence transitions detected by the staleness sweeper (per-tree field_audit escalations) |
-| `silkennet_w3bstream_signature_fallback_total` | алертна | `reason` | Telemetry with no usable HardwareKey — SHA256 fallback in dev, fail-closed rejection in production. ⚠️ [INF.26] Лічильник міряє ПЕРЕДУМОВУ, не наслідок: інкремент стоїть ДО розвилки prod/dev, тож ім'я (`_fallback_`) вужче за подію — у проді той самий рядок означає ВІДМОВУ. Перенести інкремент у dev-гілку не можна: осліпли б саме там, де сигнал найпотрібніший |
 **Gauges:**
 
 | Metric | Ярус | Labels | Призначення |
@@ -430,7 +425,6 @@ end
 | `silkennet_sidekiq_queue_latency_seconds` | алертна | `queue` | Latency (age of oldest job) in a Sidekiq queue |
 | `silkennet_sidekiq_queue_size` | алертна | `queue` | Current size of a Sidekiq queue |
 | `silkennet_telemetry_archive_unpinned_depth` | алертна | — | [E.60 Фаза 1б] незапінені архів-батчі (pending/build_failed); семплить `Treasury::MonitorService` (15-хв). SLO-поріг «unpinned age < ретеншн-горизонт партицій» = 👤 калібрування ([`00_07`](00_07_Action_Plan_Tracker) E.60-residual) |
-| `silkennet_telemetry_oracle_dispatched_rows` | діагностична | — | **[ARCH.70] ТРЕТІЙ вимір ретеншну — РЯДКИ** (місяці дає `silkennet_partitions`, байти — `silkennet_partitioned_table_bytes`; а рядки визначають, що зітре майбутнє вікно). ⛔⛔ **Це НЕ беклог, і підпис тут є присудом** (⚖️ 2026-08-29): `ChainlinkDispatchWorker` ставить `dispatched` локальним маркером без RPC, callback unwired, PATH 1 демоутовано ([`00_07`](00_07_Action_Plan_Tracker) ARCH.53) — закривача не існує ЗА ПОБУДОВОЮ, тож популяція монотонна не через затор, а через відсутність другої половини тракту. Назвати її «скільки чекає на callback» означало б вигадати число. 🔒 **Ярус діагностичний:** алерт-правила немає, бо для монотонної-за-побудовою величини «скільки прийнятно» не визначене — законна форма це операторська стеля-дедлайн, і вона ратифікується РАЗОМ із шириною вікна ретеншну. ⊕ **Ширину ратифіковано 2026-11-04 БЕЗ цієї стелі, і чесно це так:** вимір `dispatched` тепер живе в [`04_01`](04_01_Data_Models_and_Entities) DOC.8 — маркер без закривача, тож будь-яке кінцеве вікно стирає його однаково, і мінімуму вікну ця вісь не задає; стеля-дедлайн лишається неухваленою, ярус — діагностичним, а подію його кінця в докстрінгу переписано на ратифікацію самої стелі. ⊕ Ціна лічби виміряна: партіальний `idx_telemetry_logs_oracle_dispatched` дає `Index Only Scan` по кожній партиції, тож це не скан ([ARCH.52]); ⛔ не розширювати на `group(:oracle_status)` — решта станів індексу не має |
 | `silkennet_treasury_monitor_timestamp_seconds` | алертна | — | **[S2.4, 2026-09-06]** Unix-час ЗАВЕРШЕНОГО проходу `Treasury::MonitorService` — свідок свіжості алертованих ґейджів цього проходу (money-path + `mint_volume_window_scc`; дві глибини якоря мають власного свідка — `silkennet_ethereum_anchor_sample_timestamp_seconds`). 🔴 Без нього вони замерзали на останньому значенні, а їхні власні правила читали замерзле число як здорове. ⛔ **Ставиться ЛИШЕ коли ОБИДВА ковтальні підпроходи, що пишуть алертовані ґейджі, доповіли завершення** (`update_money_path_metrics` · `detect_mint_volume_anomaly!` — кожен має власний `rescue`, що СВІДОМО не валить monitor-цикл): штамп у кінці `perform` без цього гарду свідчив би «воркер стартував», а не «прохід дійшов до кінця», і брехав би переконливіше за відсутність. ⚠️ **Оголошена стеля, і межа проведена ОДНИМ питанням — «чи нога пише ґейдж, на який дивиться правило»:** поза гардом свідомо лишились `update_payout_float_metrics` (у її `payout_float_balance` алерту НЕМА — діагностичний ярус) і `update_metrics` (ґейдж `oracle_balance_ratio` озвучує `silkennet_treasury_check_errors_total`, INF.26). Втягнути будь-яку означало б платити другим свідченням за вже засвідчене. ⛔ **І правило НЕ сміє нести `> 0`:** безлейблову серію `prometheus-client` реєструє зі значенням 0.0 від старту процесу (виміряно 2026-09-06), тож фільтр зробив би алерт сліпим рівно до «воркер не біг ЖОДНОГО разу після рестарту». Фільтр виправданий лише там, де каденс писача ДОВШИЙ за вікно `for` (добовий `partition_sample_timestamp_seconds` — так; `*/5` і `*/15` — ні, і з `tree_sweep` його знято тим самим виміром). 📐 **І нульова серія тут РЕАЛЬНА, не артефакт:** реєстр у кожного процесу свій, а штамп пише job — тож `{process="web"}` тримає 0 від бута назавжди (виміряно на живому canopy поруч зі здоровим job-штампом). ⛔ Не «лагодь» цей нуль фільтром: його роботу вже робить `max by (slot)`, яке бере справжній штамп слоту (виміряно: застій 67 с, правило тихе), а коли job помирає — лишається саме той нуль, і правило нарешті ГОВОРИТЬ. `max` дає і тишу в нормі, і голос у дефекті; `> 0` забирав друге, не додаючи першого. Правило — `sn-alert-treasury-monitor-stale` (поріг 2 год із ПРЕДМЕТА: `limbo_locked_total` рахує кошти, застряглі понад годину; ⚠️ впаде до 1 год, щойно увімкнуть ARCH.62-детектор — `MINT_CIRCUIT_TTL` рівно година, і мертвий монітор ТИХО роззброює circuit-breaker) |
 | `silkennet_tree_sweep_timestamp_seconds` | алертна | — | **[S2.4 · SILENCE-1, 2026-09-05]** Unix-час ЗАВЕРШЕНОГО проходу tree-staleness — свідок свіжості гейджа вище. 🔴 Без нього в dead-man switch не було ВЛАСНОГО dead-man'а: помер `TreeStalenessSweepWorker` → `trees_silent` замерзає → `sn-alert-trees-silent` мовчить у зелене, тобто механізм, що ловить тишу, сам стає тихим. ⛔ Штамп ставиться ПІСЛЯ обох операцій проходу, не на старті: інакше падіння на середині лишало б свіжий штамп над застиглим числом і брехало б переконливіше за відсутність. Форма — та сама, що `silkennet_partition_sample_timestamp_seconds` (ратифікована ARCH.70), і взята свідомо замість `noDataState: NoData` (⚖️ У-ВЕЙ 09-05) |
 | `silkennet_trees_silent` | алертна | — | Current number of active trees silent beyond the silence threshold (set on each staleness sweep). ⚠️ **Свідок свіжості — рядок нижче:** без нього застигле число читалось би як «тиші немає» |
@@ -439,7 +433,6 @@ end
 | Metric | Ярус | Labels | Призначення |
 |---|---|---|---|
 | `silkennet_lorenz_computation_duration_seconds` | діагностична | — | Lorenz attractor server-side computation time (Float IEEE-754, 250 iterations) |
-| `silkennet_oracle_dispatch_duration_seconds` | алертна | — | Chainlink oracle dispatch ATTEMPT latency in seconds — successful and failed alike [INF.26]; circuit-open refusals are excluded on purpose (our own breaker answers in microseconds and would drag p99 down) |
 | `silkennet_telemetry_delta_t_coverage_ratio` | діагностична | — | SEC.42 (b): sum of a tree's raw delta_t over the time since its previous reception [SEC.42; diagnostic tier: no alert until a strictness verdict picks the threshold from this field distribution — frame loss, frost-deferred TX and a KEYL forger all pull it down] |
 | `silkennet_telemetry_ema_recurrence_deviation_seconds` | діагностична | `side` | SEC.42 (b), second axis: how far a CCM frame's wire EMA delta_t sits from the firmware EMA recurrence predicted from the previous frame of the same tree, seconds; side=short means the EMA is shorter than allowed, i.e. towards more points [SEC.42; diagnostic tier: no alert until a strictness verdict picks the threshold from this field distribution — a frost-deferred TX moves the EMA without a frame (either side), a reset before the save loses one EMA step (near zero), a KEYL forger holding the EMA below the raw stream reads short on every judged pair] |
 **Регенерація таблиць** (після зміни реєстру метрик у коді):

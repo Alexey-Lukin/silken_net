@@ -55,9 +55,9 @@ module Api
 
       # [SEC.16] Allowlist машинного токена — ВЕСЬ периметр, який прошивка має
       # право торкатись Bearer'ом. Свідомо крихітний, і це не обережність, а
-      # вимір: машинних маршрутів [ARCH.77] пʼять, але три з них автентифікуються
-      # НЕ токеном (`m2m_auth#create` — Ed25519 у тілі, `oracle_callbacks` і
-      # `helium_sos` — HMAC, обидва `skip_before_action :authenticate_user!`).
+      # вимір: машинних маршрутів [ARCH.77] чотири, але два з них автентифікуються
+      # НЕ токеном (`m2m_auth#create` — Ed25519 у тілі, `helium_sos` — HMAC,
+      # `skip_before_action :authenticate_user!`).
       # Тобто Bearer-поверхня машини — рівно ці два екшени.
       #
       # 🔴 Форма — ALLOWLIST, ніколи denylist: новий admin-екшен зʼявляється

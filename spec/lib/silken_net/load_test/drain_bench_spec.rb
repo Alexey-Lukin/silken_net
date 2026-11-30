@@ -36,9 +36,6 @@ RSpec.describe SilkenNet::LoadTest::DrainBench do
   describe "згенерований батч реально проходить каскад (валідний вхід → commit)" do
     it "UnpackTelemetryWorker декриптить + комітить рядок на кожне дерево" do
       result = SilkenNet::LoadTest::Provisioning.provision(trees: 3)
-      # web3-downstream (real HTTPX) поза скоупом intake→commit виміру
-      allow(IotexVerificationWorker).to receive(:perform_async)
-
       key     = result.gateway.hardware_key.binary_key
       dids    = result.trees.map { |t| t.did.delete_prefix("SNET-").to_i(16) }
       payload = SilkenNet::LoadTest::TelemetryBatchFactory.encrypted_batch(key: key, dids: dids)

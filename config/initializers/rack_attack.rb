@@ -217,15 +217,6 @@ Rack::Attack.throttle("m2m_auth/ip", limit: 15, period: 1.minute) do |request|
 end
 
 # ---------------------------------------------------------------------------
-# 5b. ORACLE CALLBACKS THROTTLE — limit Chainlink DON callback rate
-# ---------------------------------------------------------------------------
-Rack::Attack.throttle("oracle_callbacks/ip", limit: 60, period: 1.minute) do |request|
-  if request.path == "/api/v1/oracle_callbacks" && request.post?
-    request.ip
-  end
-end
-
-# ---------------------------------------------------------------------------
 # 5b'. HELIUM SOS THROTTLE — [ARCH.34 L3] webhook Helium Console.
 # Легітимний трафік = поодинокі SOS-ретрансміти аварійної Королеви (частки
 # кадру/хв на шлюз); 30/хв на IP душить flood ще до HMAC-перевірки.

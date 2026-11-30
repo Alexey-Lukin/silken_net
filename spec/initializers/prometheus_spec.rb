@@ -88,11 +88,6 @@ RSpec.describe SilkenNet::Metrics do
       expect(metric).to be_a(Prometheus::Client::Counter)
     end
 
-    it "registers oracle_dispatch_duration_seconds histogram" do
-      metric = described_class::REGISTRY.get(:silkennet_oracle_dispatch_duration_seconds)
-      expect(metric).to be_a(Prometheus::Client::Histogram)
-    end
-
     it "registers coap_packets_received_total counter with status label" do
       metric = described_class::REGISTRY.get(:silkennet_coap_packets_received_total)
       expect(metric).to be_a(Prometheus::Client::Counter)
@@ -132,11 +127,6 @@ RSpec.describe SilkenNet::Metrics do
       expect(metric.get(labels: { alert_type: "fire_detected" })).to eq(before_val + 1.0)
     end
 
-    it "observes oracle_dispatch_duration_seconds histogram" do
-      metric = described_class::ORACLE_DISPATCH_DURATION
-      expect { metric.observe(1.5) }.not_to raise_error
-    end
-
     it "increments coap_packets_received_total by status" do
       metric = described_class::COAP_PACKETS_RECEIVED_TOTAL
       before_val = metric.get(labels: { status: "success" })
@@ -168,10 +158,6 @@ RSpec.describe SilkenNet::Metrics do
 
     it "exposes EWS_ALERTS_TOTAL" do
       expect(described_class::EWS_ALERTS_TOTAL).to be_a(Prometheus::Client::Counter)
-    end
-
-    it "exposes ORACLE_DISPATCH_DURATION" do
-      expect(described_class::ORACLE_DISPATCH_DURATION).to be_a(Prometheus::Client::Histogram)
     end
 
     it "exposes COAP_PACKETS_RECEIVED_TOTAL" do

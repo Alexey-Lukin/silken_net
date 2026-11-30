@@ -344,7 +344,7 @@ dormant ──reactivate──► active
 > `health_coverage(measured: 1, total: 1)`, що й виміряний повністю. Середнє
 > залежить від покриття не менше за суму — і подає себе переконливіше, бо
 > читається як властивість цілого. Споживачів покриття тому **два**: прогноз
-> емісії ([`04_03 §5.9`](04_03_REST_API_v1_Reference)) і кластерний денний
+> емісії ([`04_03 §5.9b`](04_03_REST_API_v1_Reference)) і кластерний денний
 > агрегат (`AiInsight` §7 — `measured_trees`/`total_trees`).
 >
 > ⛔ Бекфілу немає свідомо: єдиний доступний дискримінатор («дерево має AiInsight
@@ -682,7 +682,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `mesh_ttl` | integer | Time-To-Live пакету в mesh-мережі (на прибутті; стартовий — 3 normal / 5 panic, дзеркало firmware `DEFAULT_TTL`/`PANIC_TTL`) |
 | `panic` | boolean | **[FW.29]** Панічний пакет (PanicFlag, біт 7 StatusByte; default `false`). Єдина надійна wire-ознака паніки — `acoustic_events=255` колізував з FW.22-сатурацією. ⊕ З HW.30 писача PANIC_FLAG у Солдата немає: panic-рядок — аномалія прошивки чи підробка, алерту не піднімає ([`04_02 §2`](04_02_Business_Logic_and_Services)). **Panic-рядок не є рядком виміру [ARCH.102]:** кадр пристрій шле ДО кроку Лоренца, а його vcap/temp/dt — legacy-нулі, тож `voltage_mv` · `temperature_c` · `metabolism_s` · `acoustic_events` · `z_value` · `lorenz_state_*` тут NULL («не виміряно»), і агрегати пропускають рядок самі |
 | `queen_uid` | string | UID Королеви-ретранслятора |
-| `oracle_status` | enum | **[BLOCKER-12 FIX]** `pending / dispatched / fulfilled / failed` (string-backed Rails enum з prefix `oracle_status_`). Забезпечує type safety, валідацію та автоматичні scope-методи (`oracle_status_dispatched`, `oracle_status_fulfilled` тощо). Default: `pending`. |
+| `oracle_status` | enum | **[BLOCKER-12 FIX]** `pending / dispatched / fulfilled / failed` (string-backed Rails enum з prefix `oracle_status_`). Забезпечує type safety, валідацію та автоматичні scope-методи (`oracle_status_dispatched`, `oracle_status_fulfilled` тощо). Default: `pending`. ⚫ Після зрізу W5 стани `dispatched`/`fulfilled`/`failed` писачів не мають (диспетчер і колбек Chainlink знято); колонка — до W1 |
 | `firmware_version_id` | integer | Версія прошивки з padding-байтів |
 | `growth_points` | numeric | Нараховані бали зростання (raw — до коефіцієнта породи й денного відра E.64). **[FW.66 (Б) · S8b]** `attr_readonly` (база мінту і поле листа v2); на CCM-рядку — 0 або формула v2 від `ema_delta_t_s` × масштаб, і CHECK `telemetry_logs_leaf_version_shape` тримає їх цілими й не NULL |
 | `metabolism_s` | integer | `delta_t`, с — за задумом час перезаряду комірки, зонд її стану ([`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); імʼя історичне |
@@ -691,10 +691,10 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `humidity` | numeric | **[HW.32]** Відносна вологість повітря (% RH, BME280) — climate frame, nullable |
 | `pressure` | numeric | **[HW.32]** Атмосферний тиск (hPa, BME280) — nullable; барометр → раннє попередження про шторм |
 | `vpd` | numeric | **[HW.32]** Vapor Pressure Deficit (kPa) — прямий confounder сокоруху (False-Slashing guard, [`05_05 §6/§7`](05_05_Slashing_and_Risk_Policy)). Hot-path: device шле VPD-індекс; nullable. ⚠️ НЕ входить у Lorenz-Z (DCI-guard) |
-| `verified_by_iotex` | boolean | Підтверджено IoTeX W3bstream ZK-proof |
-| `zk_proof_ref` | string | Посилання на ZK-proof IoTeX |
+| `verified_by_iotex` | boolean | Підтверджено IoTeX W3bstream ZK-proof. ⚫ Писача після зрізу W5 немає (⚖️ «П4 — W5»); читач — мертвий гард PATH 1 до W1 |
+| `zk_proof_ref` | string | Посилання на ZK-proof IoTeX. ⚫ Писача після зрізу W5 немає (⚖️ «П4 — W5»); читач — мертвий гард PATH 1 до W1 |
 | `gateway_attested` | boolean | **[L1 QATT]** Рядок приїхав під валідним Ed25519-підписом Королеви (default `false`; wire-дім [`03_05 §2.2`](03_05_Hardware_Symmetric_Crypto_and_Security), ladder [`05_02`](05_02_Proof_of_Growth_Pipeline)) |
-| `chainlink_request_id` | string | ID запиту Chainlink Oracle |
+| `chainlink_request_id` | string | ID запиту Chainlink Oracle. ⚫ Писача після зрізу W5 немає (⚖️ «П4 — W5»); читач — мертвий гард PATH 1 до W1 |
 | `tamper_detected` | boolean | ⚠️ **DEAD-колонка** — жоден код не читає і не пише (tamper-семантика живе в алертах: лише ручний `vandalism_breach` — авто-писача немає, бо panic-кадр з HW.30 лише логується, а `chainsaw_detected` лишився без писача); кандидат на прибирання або майбутній HW tamper-канал (tamper-switch — на цій ревізії плати не закладено, PA0 зарезервовано, [`02_01 §6`](02_01_Hardware_Architecture_and_BOM); датчик нахилу — [`00_07`](00_07_Action_Plan_Tracker) HW.52; зовнішніх tamper-входів SE05x не має) |
 | `archive_root` / `merkle_leaf` | string(64) ×2 | **[E.60]** стемп архів-батчу (пише pin-воркер raw-SQL'ем ПІСЛЯ звірки кореня): `archive_root` = корінь батчу-власника (join-ключ до `TelemetryArchiveBatch`), `merkle_leaf` = CID листа. Partial index `WHERE merkle_leaf IS NOT NULL` (sweeper-семпл). **Seal-guard** `before_update` (перший AR-колбек моделі; прецедент `AuditLog#forbid_business_field_mutation!`): мутація leaf-payload-поля (`z_value`/`bio_status`/`created_at`/`tree_id`/`raw_record`/`leaf_version`) стемпнутого рядка = raise; пара захистів — guard тримає AR-шлях, sweeper-нога ловить raw-SQL. KENOSIS недоторканий (intake = `create!`, а `before_update` на INSERT не стріляє) |
 | `leaf_version` · `raw_record` | smallint NOT NULL (без дефолту) · bytea | **[FW.66 (Б) · S8]** Версія листа Меркла — на рядку: `1` — ECB (Z), `2` — CCM (сирий кадр ефіру 30 Б: DID ‖ gossip ‖ FC ‖ шифртекст ‖ MIC). Версію називає кожен писач (дефолт схеми знято тим самим кроком — тихий дефолт дав би CCM-рядку хибну мітку). CHECK `telemetry_logs_leaf_version_shape`: v1 — без кадру, v2 — рівно 30 Б (`raw_record IS NOT NULL` у v2-гілці несучий: CHECK приймає NULL-вираз). `attr_readonly` обох: у корені (мінт, тижневий L1) рядок буває раніше за стемп, тож пломби запізно. Формула — [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline) |
@@ -747,17 +747,13 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 >
 > | Читач | Файл | Шлях pruning | Source `created_at` |
 > |-------|------|--------------|---------------------|
-> | `IotexVerificationWorker` | `app/workers/iotex_verification_worker.rb` | ✅ через `ApplicationWeb3Worker#find_telemetry_log_with_pruning` | sidekiq arg `created_at_iso` |
-> | `ChainlinkDispatchWorker` | `app/workers/chainlink_dispatch_worker.rb` | ✅ через `ApplicationWeb3Worker#find_telemetry_log_with_pruning` | sidekiq arg `created_at_iso` |
 > | `MintCarbonCoinWorker#find_telemetry_log` | `app/workers/mint_carbon_coin_worker.rb` | ✅ через `ApplicationWeb3Worker#find_telemetry_log_with_pruning` | sidekiq arg |
 > | `SolanaMicroRewardWorker` | `app/workers/solana_micro_reward_worker.rb` | ✅ через `ApplicationWeb3Worker#find_telemetry_log_with_pruning` | sidekiq arg |
-> | `Api::V1::OracleCallbacksController#find_telemetry_log` | `app/controllers/api/v1/oracle_callbacks_controller.rb` | ⚠️ pruning якщо `params[:created_at]` присутній; інакше degraded scan | Chainlink DON callback param |
 > | `MintingRollbackService#find_telemetry_log` | `app/services/minting_rollback_service.rb` | ⚠️ pruning якщо `@created_at_iso` присутній; інакше degraded scan | admin tool / cold path |
 > | `DailyAggregationWorker` | `app/workers/daily_aggregation_worker.rb` | ✅ `created_at: day_range` — 1-2 партиції | scheduled cron |
 >
 > **Observability (degraded path detector):** Counter `silkennet_telemetry_log_unpruned_lookups_total{caller}` інкрементується у трьох точках, де `created_at` може бути відсутнім або malformed:
 > - `ApplicationWeb3Worker:missing_created_at_iso` / `:invalid_iso8601` — sidekiq worker не передав argument; **hot path → ALERT**.
-> - `OracleCallbacksController:missing_created_at_iso` / `:invalid_iso8601` — Chainlink DON callback без `created_at` query param; **hot path → ALERT** (виправити Chainlink Functions JS source).
 > - `MintingRollbackService:missing_created_at_iso` / `:invalid_iso8601` — admin manual rollback; **cold path, acceptable**, але трекати для прозорості.
 >
 > ⚠️ Суфікс `_iso` несе КОЖНА мітка blank-гілки — вона деривується одним рядком у `TelemetryLog.partition_pruned` (`"#{metric_caller}:missing_created_at_iso"`), тож точний PromQL по мітці без суфікса нічого не знайде. Фільтр `caller` правила нижче звіряє саме з цими мітками `spec/deploy/grafana_alerts_spec.rb`: PromQL `=~` якориться на обидва кінці, тож регекс без суфікса мовчить.

@@ -612,13 +612,6 @@ module SilkenNet
       labels: [ :alert_type ]
     )
 
-    # Chainlink oracle dispatch latency (histogram for percentile analysis)
-    ORACLE_DISPATCH_DURATION = REGISTRY.histogram(
-      :silkennet_oracle_dispatch_duration_seconds,
-      docstring: "Chainlink oracle dispatch ATTEMPT latency in seconds — successful and failed alike [INF.26]; circuit-open refusals are excluded on purpose (our own breaker answers in microseconds and would drag p99 down)",
-      buckets: [ 0.5, 1, 2.5, 5, 10, 30, 60 ]
-    )
-
     # CoAP UDP packets received by the daemon. Status values split by owner
     # process and never overlap: daemon-level (coap container — enqueued /
     # malformed / unknown_route / oversized) vs worker-level (job container —
@@ -749,15 +742,6 @@ module SilkenNet
                  "[E.60; diagnostic tier: no alert while filecoin_unarchived_depth carries the state question — repin is the VOLUME of self-healing, and a healthy tract repins]"
     )
 
-    # [INF.22] Скільки логів ре-армовано backfill-проходом. ⚠️ Рахує ЛОГИ (`by:`),
-    # не проходи — прецедент `FILECOIN_REPIN_TOTAL` вище, де батч подій теж лічиться
-    # величиною. Стійке ненульове = sustained IoTeX-outage, а не разовий блип: у
-    # здоровому тракті per-uplink enqueue не лишає роботи цьому воркеру.
-    IOTEX_BACKFILL_REARMED_TOTAL = REGISTRY.counter(
-      :silkennet_iotex_backfill_rearmed_total,
-      docstring: "TelemetryLogs re-armed for IoTeX verification by the backfill sweep (sustained-outage recovery; a healthy tract leaves this at zero)"
-    )
-
     # [E.60 Фаза 1б] Mint-anchored телеметрія-батч-архівація: збої тракту по фазах.
     # reason: build (fail-open → мінт із zero32 при непорожніх вікнах = кандидат-інцидент) ·
     # pin (Pinata-вичерпання, retries_exhausted-hook) · mismatch (rebuild ≠ stored root при
@@ -775,27 +759,6 @@ module SilkenNet
     TELEMETRY_ARCHIVE_UNPINNED_DEPTH = REGISTRY.gauge(
       :silkennet_telemetry_archive_unpinned_depth,
       docstring: "Count of telemetry archive batches not yet pinned (pending/build_failed)"
-    )
-
-    # [S6.13]: W3bstream Ed25519 → SHA256 hardware-signature fallback counter.
-    # `Iotex::W3bstreamVerificationService#hardware_signature` падає з Ed25519
-    # (provisioned hardware key) на SHA256 fallback коли HardwareKey відсутній.
-    # SHA256 НЕ підтверджує апаратне походження. У production / WEB3_STRICT_MODE=true
-    # сервіс fail-closed: інкрементує counter та одразу raise VerificationError
-    # (counter все одно інкрементується для observability). Поза production —
-    # warn-and-continue (legacy/dev). Grafana alert: > 0 у production = bug
-    # (бо raise вже спрацював) АБО legacy fallback використовується у не-prod.
-    W3BSTREAM_SIGNATURE_FALLBACK_TOTAL = REGISTRY.counter(
-      :silkennet_w3bstream_signature_fallback_total,
-      # [INF.26] Рахує ПЕРЕДУМОВУ — telemetry без придатного `HardwareKey`, — а не
-      # результат: інкремент стоїть ДО розвилки prod/dev, тож у dev за ним справді йде
-      # SHA256-fallback, а в production / WEB3_STRICT_MODE той самий рядок означає
-      # ВІДМОВУ (fail-closed raise). Так і має бути: перенести інкремент у dev-гілку
-      # означало б осліпнути на проді саме там, де сигнал найпотрібніший. Тому докстрінг
-      # називає подію, а не наслідок — ім'я метрики (`_fallback_`) лишається вужчим за
-      # неї, і перейменування тут коштувало б дорожче за уточнення (алерт+серії).
-      docstring: "Telemetry with no usable HardwareKey — SHA256 fallback in dev, fail-closed rejection in production",
-      labels: [ :reason ]
     )
 
     # [S6.19]: M2M nonce Redis → DB fallback counter.
@@ -972,34 +935,6 @@ module SilkenNet
     # залежить від кількості рядків — будь-який один уже блокує місяць, — а
     # `count(*)` над розрослим DEFAULT коштував би сканування саме тоді, коли
     # прилад найпотрібніший. 0 тут = здоровʼя, і воно ОЧІКУВАНЕ значення.
-    # 🔴 [ARCH.70] ТРЕТІЙ ВИМІР РЕТЕНШНУ — РЯДКИ. Реєстр мав місяці (`silkennet_partitions`)
-    # і байти (`silkennet_partitioned_table_bytes`), а скільки РЯДКІВ ми тримаємо — ні,
-    # і саме рядки визначають, що саме зітре майбутнє вікно ретеншну.
-    #
-    # ⛔⛔ ПІДПИС ТУТ І Є ПРИСУДОМ, І ВІН НАВМИСНО НЕ КАЖЕ «БЕКЛОГ». Спокуса назвати це
-    # «скільки рядків чекає на callback» вигадала б число: `ChainlinkDispatchWorker`
-    # ставить `dispatched` як ЛОКАЛЬНИЙ маркер без RPC, callback unwired, PATH 1
-    # демоутовано ([ARCH.53]) — тобто закривача не існує ЗА ПОБУДОВОЮ, і популяція
-    # монотонна не через затор, а через відсутність другої половини тракту. Величина
-    # чесно означає «скільки верифікованих рядків ми ТРИМАЄМО», і рівно в цьому вона
-    # корисна: вона є ціною майбутнього вікна ретеншну, а не сигналом інциденту.
-    # ⚠️ Тому й алерт-порога тут бути НЕ МОЖЕ у звичайній формі: «скільки прийнятно»
-    # для монотонної-за-побудовою величини не визначене. Законна форма — операторська
-    # стеля-дедлайн (як `> 24` у сусіда), і вона ратифікується РАЗОМ із шириною вікна.
-    # 🔒 Ярус — ДІАГНОСТИЧНИЙ (оголошено, [INF.26]): правила немає, доки немає стелі.
-    # ⊕ Ширину ратифіковано 2026-11-04 (24 міс., `04_01` DOC.8) БЕЗ цієї стелі: маркер
-    # без закривача, будь-яке кінцеве вікно стирає його однаково — мінімуму вікну ця
-    # вісь не задає; стеля-дедлайн лишається неухваленою.
-    # ⊕ Ціна лічби виміряна, не припущена: партіальний `idx_telemetry_logs_oracle_dispatched`
-    # дає `Index Only Scan` по кожній партиції (EXPLAIN, 2026-08-29) — тобто це не скан
-    # партицій, і важіль [ARCH.52] на місці. ⛔ Не розширювати на `group(:oracle_status)`:
-    # решта станів партіального індексу не має, і розбивка перетворила б дешеву лічбу
-    # на seq scan усіх партицій.
-    TELEMETRY_ORACLE_DISPATCHED_ROWS = REGISTRY.gauge(
-      :silkennet_telemetry_oracle_dispatched_rows,
-      docstring: "Retained telemetry rows carrying oracle_status=dispatched — the RETENTION cost of verified rows, NOT a backlog: the callback closing this state is unwired by construction (PATH 1 demoted, ARCH.53), so the population is monotonic by design [ARCH.70; diagnostic tier: no alert until an operator ceiling-deadline is ratified]"
-    )
-
     PARTITION_DEFAULT_OCCUPIED = REGISTRY.gauge(
       :silkennet_partition_default_occupied,
       docstring: "1 when a table's DEFAULT partition holds any row — that row permanently blocks CREATE PARTITION for its month (no self-heal)",

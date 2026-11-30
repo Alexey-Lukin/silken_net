@@ -37,7 +37,9 @@ RSpec.describe "HKDF domain separation [SEC.34]" do # rubocop:disable RSpec/Desc
       "HardwareKeyService::COAP_HKDF_INFO" => HardwareKeyService::COAP_HKDF_INFO,
       "HardwareKeyService::LORA_HKDF_INFO" => HardwareKeyService::LORA_HKDF_INFO,
       "HardwareKeyService::BROADCAST_HKDF_INFO" => HardwareKeyService::BROADCAST_HKDF_INFO,
-      "HardwareKeyService::IOTEX_HKDF_INFO" => HardwareKeyService::IOTEX_HKDF_INFO,
+      # Зарезервовано: деривацію IoTeX знято з W5 (⚖️ «П4 — W5»), але ключ, виданий під цим
+      # info-рядком, міг лишитись у полі — новий домен його не займає.
+      "retired: HardwareKeyService::IOTEX_HKDF_INFO" => "silken-ed25519-iotex-v1",
       "OtaSealKeyService::HKDF_INFO" => OtaSealKeyService::HKDF_INFO,
       "SilkenNet::SeedDerivation::HKDF_INFO_PREFIX" => SilkenNet::SeedDerivation::HKDF_INFO_PREFIX
     }

@@ -38,7 +38,7 @@ class MintCarbonCoinWorker
   end
 
   # [TRUSTLESS]: perform тепер приймає telemetry_log_id як основний аргумент
-  # для oracle-driven flow (OracleCallbacksController передає log.id_value + created_at).
+  # для oracle-driven flow (PATH 1 — його вхід, колбек Chainlink, знято з W5; гілка мертва до W1).
   # [COMPOSITE PK]: telemetry_logs партиціоновано по created_at, тому передаємо обидва
   # поля для ефективного partition pruning (O(log N) замість O(P × log N)).
   # Без аргументів — auto-discovery pending транзакцій (fallback/cron).

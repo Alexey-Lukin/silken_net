@@ -312,8 +312,7 @@ class Wallet < ApplicationRecord
 
     # 5. ЛОГУВАННЯ ТА ОНОВЛЕННЯ UI
     # [TRUSTLESS]: MintCarbonCoinWorker тепер працює з telemetry_log_id (oracle-driven flow).
-    # Фактичний мінтинг запускається через OracleCallbacksController після верифікації
-    # IoTeX + Chainlink, або через TokenomicsEvaluatorWorker → BlockchainMintingService.call_batch.
+    # Фактичний мінтинг запускається через TokenomicsEvaluatorWorker → BlockchainMintingService.call_batch.
     Rails.logger.info "💎 [Wallet] Створено запит на мінтинг #{tx.amount} #{token_type} для #{target_address}."
 
     broadcast_balance_update

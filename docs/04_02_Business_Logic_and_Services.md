@@ -43,7 +43,7 @@
 - [2. Домен: Телеметрія (Telemetry)](#-2-домен-телеметрія-telemetry) — `TelemetryUnpackerService`, `AlertDispatchService`
 - [3. Домен: AI та Аналітика (AI & Analytics)](#-3-домен-ai-та-аналітика-ai--analytics) — Insights, Attractor, SeedDerivation, GeoUtils, Chronicle
 - [4. Домен: Блокчейн — Polygon (Primary Chain)](#-4-домен-блокчейн--polygon-primary-chain) — Minting, Burning, Audit, Rollback, Puro.earth, Etherisc
-- [5. Домен: Верифікація та Ідентичність (Verification & Identity)](#-5-домен-верифікація-та-ідентичність-verification--identity) — IoTeX, peaq, Chainlink, Ed25519
+- [5. Домен: Верифікація та Ідентичність (Verification & Identity)](#-5-домен-верифікація-та-ідентичність-verification--identity) — Ed25519, MRV-листок і батч
 - [6. Домен: NaaS Контракти (Contract Management)](#-6-домен-naas-контракти-contract-management) — Contract health/termination
 - [7. Домен: Надзвичайне Реагування (Emergency Response)](#-7-домен-надзвичайне-реагування-emergency-response) — `EmergencyResponseService`
 - [8. Домен: Апаратне Забезпечення та Безпека (Hardware, IoT & Security)](#-8-домен-апаратне-забезпечення-та-безпека-hardware-iot--security) — HardwareKey, OTA-печатка, OtaPackager, **WeakKeyDetector**, **Web3NetworkGuard**, **EncryptionKeyGuard**
@@ -337,16 +337,6 @@
 | **Вихід** | `Symbol` — рівно один із `RULES` ∪ `{:none, :unknown}` |
 | **⚖️ Чому класифікація, а не truncate/redaction** | Присуд 2026-08-27 (делеговано founder'ом). Дискримінатор — **напрямок дефолту на незворотній поверхні**: `truncate` ріже довжину, не природу (і він там уже стояв); redaction за патернами **fail-OPEN за побудовою** — що не збіглося з патерном, те їде; класифікація єдина **fail-CLOSED**. Прецеденти тієї ж форми: `Web3::EvmReceiptClassifier` (невідомий status → `:reverted`) і `InsurancePayoutWorker` (`message_key` від машинного символу замість готового англійського речення чужого сервісу). 🔴 Звужено на **ПИСАЧІ**, не на межі піна: пін мусить бути ВІРНОЮ копією аудит-рядка, інакше він перестає бути доказом. Повний текст лишається в `blockchain_transactions.error_message` під retention/erasure — діагностику переадресовано, не втрачено. ⚠️ Стеля: код каже «якого РОДУ відмова», ніколи «що саме сталось». Дім переліку ключів піна — [`04_01 §11`](04_01_Data_Models_and_Entities) |
 
-### `Iotex::W3bstreamVerificationService`
-
-| | |
-|---|---|
-| **Файл** | `app/services/iotex/w3bstream_verification_service.rb` |
-| **Вхід** | `telemetry_log` (TelemetryLog AR instance) |
-| **Що робить** | Відправляє телеметрію до IoTeX W3bstream для генерації ZK-proof. Payload: `device_id`, `peaq_did`, `hardware_signature`, `chaotic_data` (z_value, temp, acoustic, voltage, bio_status). **[BLOCKER-06]** `hardware_signature` = Ed25519-підпис payload'у; seed = `HardwareKeyService.derive_iotex_seed(tree.did)` (HKDF з master — **не** `binary_key`: post-ARCH.42 Tree AES=16B недосить для Ed25519) над `message = "#{tree.did}:#{log.id_value}:#{log.created_at.to_i}"`. **Чесно:** seed деривує backend (master-holder) → підпис доводить **цілісність pipeline + DID-binding**, а НЕ криптопоходження «саме цей STM32» (custodial). Device-bound origin = true-DePIN ladder ([`05_02` — Trust-origin ladder](05_02_Proof_of_Growth_Pipeline)). **[S6.13] Fallback-режим:** при відсутності `HardwareKey` (legacy/dev, TRL ≤ 5) сервіс інкрементує `silkennet_w3bstream_signature_fallback_total{reason}` counter. У production OR `WEB3_STRICT_MODE=true` fallback **fail-closed** — raise `VerificationError` без виклику W3bstream (SHA256-хеш доступний будь-кому хто знає `tree.did`, тому не еквівалентний Ed25519). У dev/test без strict-mode — warn-log + SHA256 fallback (для лабораторних benches без provisioned ключів). Шлях відновлення продакшн-deploy після alert: `POST /provisioning/register` для дерева, що тригернуло fallback. **[BLOCKER-07]** Валідація формату `zk_proof_ref` через regex: `/\A[0-9a-zA-Z\-_]{8,128}\z/` — захист від injection довільних рядків. |
-| **Зовнішні виклики** | `Web3::HttpClient.post` → `iotex_w3bstream_url/verify` |
-| **Вихід** | `zk_proof_ref` (String — `proof_id` або `receipt_id`). Raises `VerificationError` при помилці. |
-
 ### `Mrv::TelemetryLeaf` [ARCH.12/E.60]
 
 | | |
@@ -392,16 +382,6 @@
 | **Що робить** | Групує диспатч у архів-підгрупи для transact-циклу («один batchMint = один root» фізично). Наявне членство (`archive_batch_id`) → реюз stored root; nil-група → union вікон (`Mrv::LineageWindow` 1:1, глобальний порядок `(created_at, id)`) → `MerkleTree.root` → **одна транзакція** {`create_or_find_by(archive_root, token_type)` + set-once bind усіх tx, звірений `member_count == txs.size`} (root-set ≡ bind-set — crash АБО **partial-bind race** (конкурент забрав частину tx) відкочує ВСЕ через Rollback; конкурентні build'и конвергують у той самий рядок) + первинний enqueue pin-воркера. Partial-bind → до двох проходів перечитування членства; друга гонка поспіль → `build_failed`. Windowless-диспатч → `ZERO_ROOT` БЕЗ рядка; збій → `build_failed`-слід (NULL-root, tx_ids, created_at-межі) БЕЗ біндингу + zero32 (fail-open). Advisory-assert: size-1 root ≠ `telemetry_merkle_root` → метрика `dispatch_drift`, мінт не блокує. Викликається ПОЗА oracle-локом (`BlockchainMintingService#process_token_group`). Семантика — One-Home [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline). |
 | **Зовнішні виклики** | — (AR + `MerkleTree`/`Mrv::TelemetryLeaf`/`Mrv::LineageWindow`) |
 | **Вихід** | масив `Group(root:, txs:, batch:)` |
-
-### `Chainlink::OracleDispatchService`
-
-| | |
-|---|---|
-| **Файл** | `app/services/chainlink/oracle_dispatch_service.rb` |
-| **Вхід** | `telemetry_log` (TelemetryLog AR instance) |
-| **Що робить** | **⚪ Demoted [ARCH.53]:** генерує local correlation-marker `chainlink-req-<hex>` + `oracle_status: "dispatched"` — БЕЗ RPC. Guard clause: `verified_by_iotex? == true`. On-chain `sendRequest` вилучено (DON-нога unwired — нема Functions JS-source / consumer / relayer; повертався tx_hash, а callback-lookup ключить requestId → не збіглись би; кожен запит = LINK-cost без відповіді). Маркер = dedup-ключ Solana [ARCH.51] + idempotency-guard dispatch/callback-шляхів; демоут-інваріант (жодного `Web3::RpcConnectionPool`) закріплено спеком. Вилучена on-chain машинерія (S6.15 `Web3::ChainlinkRouterVersion` ABI-registry + bytecode probe · BLOCKER-04/09 strict-raise + Router-параметри · ARCH.49 nonce-lock цього шляху) воскресає з git при замиканні PATH 1. |
-| **Зовнішні виклики** | — (local-only) |
-| **Вихід** | `request_id` (String). Оновлює `TelemetryLog.chainlink_request_id`, `oracle_status = "dispatched"`. |
 
 ### `Ed25519Crypto::SigningService`
 
@@ -578,7 +558,7 @@
 | **Файл** | `config/initializers/master_key_strength_check.rb` |
 | **Що робить** | У `Rails.env.production?` (включно з canopy) після `after_initialize` перевіряє `ENV["PROVISIONING_MASTER_KEY"]`: (1) blank → raise `SecurityError` з посиланням на `docs/03_06 §2`; (2) непустий, але `Security::WeakKeyDetector.detect` повертає reason → raise `SecurityError` з cause. У dev/test guard вимкнений (там зафіксований стабільний non-secret fixture у `spec/rails_helper.rb` — інакше весь suite не завантажиться). |
 | **Bypass** | `SILKENNET_SKIP_MASTER_KEY_STRENGTH_CHECK=1` — для one-off rescue-boot при флеші zaжатого кластера. Логується гучно, не може стати рутиною. |
-| **Зв'язок з HKDF tree** | Captured-критично: master-ключ є коренем для **шести** info-strings (post-FW.2 (в)): `HardwareKeyService.derive_lora_key` (Tree session AES-128, info `"silken-aes-128-lora-key"`), `derive_broadcast_key` (cluster KEYB AES-128, info `"silken-aes-128-broadcast-key"`), `derive_device_key` (Gateway AES-256 CoAP, info `"silken-aes-256-device-key"`), `derive_iotex_seed` (IoTeX Ed25519-seed, info `"silken-ed25519-iotex-v1"`, domain-separation post-ARCH.42), `OtaSealKeyService` (seed Ed25519-печатки OTA, info `silken-ota-ed25519-v1`), `SilkenNet::SeedDerivation` (Lorenz `K_seed`, info `silken-lorenz-seed`). Компрометація master = каскадна компрометація всіх шести — тому guard працює fail-closed до запуску HTTP-сервера. |
+| **Зв'язок з HKDF tree** | Captured-критично: master-ключ є коренем для **пʼяти** живих info-strings (post-FW.2 (в)): `HardwareKeyService.derive_lora_key` (Tree session AES-128, info `"silken-aes-128-lora-key"`), `derive_broadcast_key` (cluster KEYB AES-128, info `"silken-aes-128-broadcast-key"`), `derive_device_key` (Gateway AES-256 CoAP, info `"silken-aes-256-device-key"`), `OtaSealKeyService` (seed Ed25519-печатки OTA, info `silken-ota-ed25519-v1`), `SilkenNet::SeedDerivation` (Lorenz `K_seed`, info `silken-lorenz-seed`). Шостий рядок, `silken-ed25519-iotex-v1`, після зрізу IoTeX (W5) зарезервовано у спеці доменного розділення. Компрометація master = каскадна компрометація всіх деривованих — тому guard працює fail-closed до запуску HTTP-сервера. |
 
 ### `Security::Web3NetworkGuard` 🔐
 
@@ -598,7 +578,7 @@
 | | |
 |---|---|
 | **Файл** | `config/initializers/web3_network_guard.rb` |
-| **Що робить** | У `Rails.env.production?`/canopy АБО `WEB3_STRICT_MODE=true` (той самий gate, що IoTeX/Hadron) після `after_initialize` викликає `Security::Web3NetworkGuard.violations(ENV, signer_process: Sidekiq.server?, web_process: !Sidekiq.server? && !$PROGRAM_NAME.include?("coap_listener"))`; будь-яке порушення → raise `SecurityError` fail-closed ДО прийому трафіку. ⚠️ Другий kwarg тут — це рівно те, що ІНІЦІАЛІЗАТОР зобовʼязаний обчислити, бо гард процесу не бачить; форма `$PROGRAM_NAME` не вигадана, а позичена в `master_key_strength_check.rb`, який тим самим виразом звільняє coap від власної перевірки. 🔑 **Цей тригер — половина «загартований рантайм», і він свідомо НЕ отримав вісь середовища: стейджинг хоче його УВІМКНЕНИМ.** Питання «до якого чейну слот має право торкатись» — інша половина, оголошена в `WEB3_CHAIN_ENV` і присуджена всередині гарда (OPS.37). Читати `Rails.env` як відповідь на друге питання — та сама злитість, яку розщеплення й знімає. Повідомлення raise echo-їть **ПʼЯТЬ** координат (`slot` · `process` · `RAILS_ENV` · `WEB3_STRICT_MODE` · `WEB3_CHAIN_ENV`), бо `[chain]`-порушення без чейн-осі нечитабельне (вона є половиною твердження), а `[address] … is not set` нечитабельне без `process`: presence тепер скоуплена пер-змінною по трьох класах, тож наступний хід оператора залежить від того, ЯКИЙ контейнер відмовив. ⚠️ Число тут уже одного разу протухло тихо — рядок казав «ТРИ», коли код друкував чотири (`slot` додано [INF.27] і в цьому переліку не відбилось); тож звіряй його з самим `raise`, а не з памʼяттю. Presence-вимога **ключів** діє лише в signer-процесі (job) — відсутній ключ усе одно падає гучно на job-boot, ДО DeadSet; web/coap бутяться keyless by design. Presence **адрес** — інша вісь: див. картку гарда вище. У dev/test без strict-mode — вимкнений. Asset-build skip через `SECRET_KEY_BASE_DUMMY`. |
+| **Що робить** | У `Rails.env.production?`/canopy АБО `WEB3_STRICT_MODE=true` (той самий gate, що й у грошових сервісів) після `after_initialize` викликає `Security::Web3NetworkGuard.violations(ENV, signer_process: Sidekiq.server?, web_process: !Sidekiq.server? && !$PROGRAM_NAME.include?("coap_listener"))`; будь-яке порушення → raise `SecurityError` fail-closed ДО прийому трафіку. ⚠️ Другий kwarg тут — це рівно те, що ІНІЦІАЛІЗАТОР зобовʼязаний обчислити, бо гард процесу не бачить; форма `$PROGRAM_NAME` не вигадана, а позичена в `master_key_strength_check.rb`, який тим самим виразом звільняє coap від власної перевірки. 🔑 **Цей тригер — половина «загартований рантайм», і він свідомо НЕ отримав вісь середовища: стейджинг хоче його УВІМКНЕНИМ.** Питання «до якого чейну слот має право торкатись» — інша половина, оголошена в `WEB3_CHAIN_ENV` і присуджена всередині гарда (OPS.37). Читати `Rails.env` як відповідь на друге питання — та сама злитість, яку розщеплення й знімає. Повідомлення raise echo-їть **ПʼЯТЬ** координат (`slot` · `process` · `RAILS_ENV` · `WEB3_STRICT_MODE` · `WEB3_CHAIN_ENV`), бо `[chain]`-порушення без чейн-осі нечитабельне (вона є половиною твердження), а `[address] … is not set` нечитабельне без `process`: presence тепер скоуплена пер-змінною по трьох класах, тож наступний хід оператора залежить від того, ЯКИЙ контейнер відмовив. ⚠️ Число тут уже одного разу протухло тихо — рядок казав «ТРИ», коли код друкував чотири (`slot` додано [INF.27] і в цьому переліку не відбилось); тож звіряй його з самим `raise`, а не з памʼяттю. Presence-вимога **ключів** діє лише в signer-процесі (job) — відсутній ключ усе одно падає гучно на job-boot, ДО DeadSet; web/coap бутяться keyless by design. Presence **адрес** — інша вісь: див. картку гарда вище. У dev/test без strict-mode — вимкнений. Asset-build skip через `SECRET_KEY_BASE_DUMMY`. |
 | **Bypass** | `SILKENNET_SKIP_WEB3_NETWORK_GUARD=1` — для one-off rescue-boot. Логується гучно, не може стати рутиною. |
 
 ### `Security::EncryptionKeyGuard` 🔐 [SEC.22]
@@ -777,7 +757,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | `critical` | 3 | Slashing, страхові виплати, реанімація екосистеми |
 | `downlink` | 4 | команди актуаторів |
 | `default` | 5 | Агрегація, перевірка контрактів, **усі ActiveJob-джоби** (Turbo-броадкасти · ActiveStorage · `PasswordMailer`) |
-| `web3_critical` | 6 | Blockchain confirmation, мінтинг, IoTeX, Chainlink |
+| `web3_critical` | 6 | Blockchain confirmation, мінтинг |
 | `web3` | 7 | peaq DID, Celo, Solana, Puro.earth |
 | `web3_low` | 8 | Ethereum L1, Governance Parameter Sync |
 | `web3_emission` | 9 | Голова мінт-DAG: `TokenomicsEvaluator` → `EvaluateTreeBatch` (`lock_and_mint!`) + зонд `MintStallProbe` — найнижча черга грошового процесу (ARCH.59, ⚖️ 2026-11-04 — межа й підстава в [`06_08 §2.5`](06_08_Resilience_and_Failover_Policy)) |
@@ -1196,46 +1176,11 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | **Черга** | `web3_critical` |
 | **Retry** | 5 |
 | **Includes** | `Web3CircuitBreaker` — `with_circuit_breaker("polygon_rpc")` |
-| **Тригер** | `OracleCallbacksController#create` (Chainlink DON webhook) або `TokenomicsEvaluatorWorker` (cron fallback) або `TokenomicsBatchCallbacks#on_success` |
+| **Тригер** | `TokenomicsEvaluatorWorker` (cron fallback) або `TokenomicsBatchCallbacks#on_success`; oracle-гілка з `telemetry_log_id` входу більше не має — колбек Chainlink знято з W5 (⚖️ «П4 — W5», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)), гілка мертва до W1 |
 | **Вхід** | `telemetry_log_id` (опціонально), `created_at_iso` (опціонально) |
 | **Сервіси** | `BlockchainMintingService.call_batch` або `.call` |
 | **Side Effects** | При вичерпанні ретраїв (`sidekiq_retries_exhausted`): з `telemetry_log_id` → таргетований `MintingRollbackService.call` (розблоковує `locked_balance`); БЕЗ аргументу (напр. `TokenomicsBatchCallbacks#on_success`) → глобальний sweep `BlockchainTransaction.where(status: [:pending, :processing]).limit(1000)` по ВСІХ гаманцях → `MintingRollbackService.call(transactions:)`. |
 | **Idempotency** | `process_batch` повторно фільтрує `where(status: :pending)` отримані `batch_ids` ПЕРЕД `call_batch` — записи, що паралельний воркер уже перевів у `:processing`/`:sent` між pluck і викликом, тихо відкидаються (не доходять до RPC); порожній набір → достроковий вихід. Окремий шар ідемпотентності від Kredis-lock у сервісі. |
-
-#### `IotexVerificationWorker`
-
-| Параметр | Значення |
-|----------|----------|
-| **Черга** | `web3_critical` |
-| **Retry** | 5 |
-| **Includes** | `Web3CircuitBreaker` — `with_circuit_breaker("iotex_w3bstream")` |
-| **Тригер** | `TelemetryUnpackerService` (після `commit_telemetry`) |
-| **Вхід** | `telemetry_log_id`, `created_at_iso` (ISO8601 6 decimals) |
-| **Сервіси** | `Iotex::W3bstreamVerificationService.new(log).verify!` |
-| **Side Effects** | `log.update!(verified_by_iotex: true, zk_proof_ref:)`. → `ChainlinkDispatchWorker.perform_async`. |
-
-
-#### `IotexBackfillWorker`
-
-| Параметр | Значення |
-|----------|----------|
-| **Черга** | `low` · cron `7 * * * *` (`iotex_backfill`) |
-| **Retry** | 1 — пропущений прохід не втрачає даних (наступний за годину), наполегливий ретрай купував би шум на тлі того самого зовнішнього збою |
-| **Чому окремий воркер** | **[INF.22]** `IotexVerificationWorker` мав слід вичерпаних ретраїв, але спосіб відновлення був РУЧНИЙ re-enqueue — недосяжний рівно при sustained-outage. Клас «механізм ⟷ пускач»: механізм справний, слід справний, бракувало пускача; канон [`06_08 §2.2`](06_08_Resilience_and_Failover_Policy) крок 5 роками називав імʼя цього класу, якого не існувало |
-| **Вхід** | — (свіп) |
-| **Стелі** | `LOOKBACK_WINDOW` + `BATCH_LIMIT` — визначення ПРЕДМЕТА, не оптимізація: лог, незверифікований довше за вікно, є предметом ретеншену, а не recovery (прецедент `PERF.1` — «дешевший запит» не сміє міняти ВІДПОВІДЬ). Стеля проходу тримає `web3_critical` від заливання після довгого простою |
-| **Side Effects** | `IotexVerificationWorker.perform_async(id_value, created_at.iso8601(6))` — ОБИДВІ координати обовʼязкові (`telemetry_logs` партиційований). Метрика `IOTEX_BACKFILL_REARMED_TOTAL` рахує ЛОГИ (`by:`), не проходи; у здоровому тракті нуль за побудовою → алерт `sn-alert-iotex-backfill-active`. ⚠️ НЕ money-блокер: PATH 2-мінт IoTeX не гейтить ([ARCH.53]), тож відстає ДОКАЗ походження, не емісія |
-#### `ChainlinkDispatchWorker`
-
-| Параметр | Значення |
-|----------|----------|
-| **Черга** | `web3_critical` |
-| **Retry** | 5 |
-| **Includes** | `Web3CircuitBreaker` — `with_circuit_breaker("chainlink_functions")` |
-| **Тригер** | `IotexVerificationWorker` |
-| **Вхід** | `telemetry_log_id`, `created_at_iso` |
-| **Сервіси** | `Chainlink::OracleDispatchService.new(log).dispatch!` |
-| **Side Effects** | `log.update!(chainlink_request_id:, oracle_status: "dispatched")`. |
 
 ---
 
@@ -1270,7 +1215,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | **Черга** | `web3` |
 | **Retry** | 3 |
 | **Includes** | `Web3CircuitBreaker` — `with_circuit_breaker("solana_spl")` |
-| **Тригер** | `OracleCallbacksController#create` (Chainlink DON fulfillment callback, при `oracle_status == "fulfilled"`) |
+| **Тригер** | ⛔ жодного після зрізу IoTeX/Chainlink — єдиним enqueue-сайтом був колбек Chainlink; воркер іде з Solana (W5) |
 | **Вхід** | `telemetry_log_id`, `created_at_iso` (опціонально) |
 | **Сервіси** | `Solana::MintingService.new(log).mint_micro_reward!` |
 
@@ -1524,17 +1469,10 @@ CoAP UDP (port 5683)
         │     │     └─ cold: SilkenNet::SeedDerivation.initial_state(K_seed, epoch_day)
         │     ├─→ SilkenNet::Attractor.calculate_z_from_state
         │     │     └─ persist log.lorenz_state_x/y/z + cold_start_flag
-        │     ├─→ AlertDispatchService.analyze_and_trigger!
-        │     │     └─→ EmergencyResponseService.call
-        │     │           └─ insert_all у чергу ActuatorCommand; доставляє poll-тракт
-        │     │              Downlink::PendingQueueService, Reset планує луна ?cmd= [FW.60/FW.63]
-        │     └─→ IotexVerificationWorker [web3_critical]
-        │           └─→ Iotex::W3bstreamVerificationService
-        │                 └─→ ChainlinkDispatchWorker [web3_critical]
-        │                       └─→ Chainlink::OracleDispatchService
-        │                             [Callback] → MintCarbonCoinWorker [web3_critical]
-        │                                             └─→ BlockchainMintingService
-        │                                                   └─→ BlockchainConfirmationWorker [web3_critical]
+        │     └─→ AlertDispatchService.analyze_and_trigger!
+        │           └─→ EmergencyResponseService.call
+        │                 └─ insert_all у чергу ActuatorCommand; доставляє poll-тракт
+        │                    Downlink::PendingQueueService, Reset планує луна ?cmd= [FW.60/FW.63]
         └─→ GatewayTelemetryWorker [uplink] (пульс з QATT-v2 header'а — ARCH.54; DID=0 retired)
               └─→ (AlertNotificationWorker [alerts] — через EwsAlert.after_create_commit при critical_fault)
 ```
@@ -1631,18 +1569,6 @@ Sidekiq Cron */5 * * * *
               └─→ BlockchainMintingService.call_batch(ids) ×N (per 100 batch)
 ```
 
-### ⚡ Oracle Callback (Chainlink DON → Workers)
-
-```
-POST /api/v1/oracle_callbacks
-  └─→ OracleCallbacksController#create
-        ├─→ MintCarbonCoinWorker [web3_critical]  (при oracle_status == "fulfilled")
-        │     └─→ BlockchainMintingService
-        │           └─→ BlockchainConfirmationWorker [web3_critical]
-        └─→ SolanaMicroRewardWorker [web3]        (паралельно, той самий callback)
-              └─→ Solana::MintingService
-```
-
 ### 🛰️ Страховий Ланцюг (EWS → DIP → Payout)
 
 ```
@@ -1676,9 +1602,7 @@ Privileged action (money-tx / contract / actuator / role / param / rotate / verd
 | **Ethereum L1 RPC** | EVM JSON-RPC | `ALCHEMY_ETHEREUM_RPC_URL` | StateAnchorService |
 | **Solana RPC** | JSON-RPC 2.0 | `SOLANA_RPC_URL` + опц. `SOLANA_RPC_URL_FALLBACK_1/2` (INF.22 cascade), `SOLANA_WALLET_KEYPAIR` (mandatory), `SOLANA_FEE_PAYER_PUBKEY`, `SOLANA_FEE_PAYER_TOKEN_ACCOUNT`, `SOLANA_USDC_MINT_ADDRESS` | Solana::MintingService |
 | **Celo RPC** | EVM JSON-RPC | `CELO_RPC_URL` (primary) + опц. `CELO_RPC_URL_FALLBACK_1`, `CELO_RPC_URL_FALLBACK_2` (E.49 cascade через `Web3::ResilientClient`) | Celo::CommunityRewardService, MintingRollbackService |
-| **IoTeX W3bstream** | HTTPS REST | `iotex_w3bstream_url`, `iotex_api_key` | Iotex::W3bstreamVerificationService |
 | **peaq Network** | HTTPS REST | `peaq_node_url`, `peaq_signing_key` | Peaq::DidRegistryService |
-| **Chainlink callback** | Webhook (HMAC-SHA256) | `CHAINLINK_HMAC_SECRET` (dispatch-секрети вилучено — ARCH.53) | Api::V1::OracleCallbacksController |
 | **dClimate API** | HTTPS REST | `DCLIMATE_BASE_URL` (default: `https://api.dclimate.net` — ⚠️ [ARCH.118, виміряно 2026-09-02] dangling hostname: CNAME у Vercel, A-записи резолвляться, TLS НЕ встановлюється, перевимір з другого мережевого шляху дав те саме; CNAME-сусід `alpha.marketplace.dclimate.net` на тих самих IP віддає 200. Компанія жива (Aegis + Marketplace), але «одна dClimate-wide база» більше не існує — база й ключ ПЕР-ПРОВАЙДЕРНІ; чинну базу дає лише канал вендора — [`00_07`](00_07_Action_Plan_Tracker) S3.2; клас — ARCH.118 §🗄️), `DCLIMATE_FIRMS_DATASET` (default: `firms_nrt_global-area_v2`), `Rails.credentials.dclimate.api_key` (Bearer) | Dclimate::VerificationService |
 | **Filecoin/IPFS** (Pinata) | HTTPS REST | `filecoin_api_key` / `FILECOIN_PINNING_API_URL` | Filecoin::ArchiveService, VerificationService |
 | **The Graph** | GraphQL | `the_graph_api_url` | TheGraph::QueryService |
@@ -1734,8 +1658,8 @@ $$\begin{cases} \dot{x} = \sigma(y - x) \\ \dot{y} = x(\rho - z) - y \\ \dot{z} 
 2. **Idempotency (шарова):** Фінансові воркери захищені від повторного виконання — status guards + pessimistic lock (concurrent) **+ [ARCH.45]** durable intent-marker + reconcile-guard на on-chain↔DB crash-window. Живі guard'и: **воркер-рівневий settled-intent** (`BurnCarbonTokensWorker` — наявність улагодженого burn-інтенту замість `status_breached?`; ⛔ вікна тут свідомо НЕМАЄ, бо питання «чи вже палили» горизонту не має, а `status`-скан партиційної таблиці лишається unbounded — [SLASH-1] 2026-08-29) + `BlockchainTransaction.unsettled_within(window)` (burn 2h · Solana payout / insurance / Etherisc 7d; включає `:manual_review`) + `EthereumAnchor.in_flight` (anchor — DOUBLE-ANCHOR pattern) + `reconcile_in_flight` (Solana batch on-chain звірка). Політика: mint/anchor DOUBLE-ANCHOR; Solana batch / burn / Etherisc / insurance — reconcile/escalate замість сліпого повтору. **[ARCH.51]** flat `BlockchainTransaction.in_flight`-scope видалено як dead code (`unsettled_within` суворо потужніший — `:manual_review` + configurable window). **[ARCH.45→QATT]** Перший не-money різновид патерну: uplink QATT-nonce (`UnpackTelemetryWorker`) = двофазний owner-nonce у Redis (claim `jid` → finalize `"done"` після успішного unpack) — crash-retry = resume замість втрати атестованого батча; семантика [`03_05 §2.2`](03_05_Hardware_Symmetric_Crypto_and_Security). **[ARCH.53]** Окрема shape — *enqueue-after-commit*: worker `update!(state)` ПОТІМ `Worker.perform_async`; краш між → guard `state?` на retry робить early-return → enqueue **загублено**. Фікс за залежністю downstream: **reorder** enqueue-перед-commit (коли downstream не залежить від state — Dclimate slash) · **smart-guard** re-enqueue на retry (downstream залежить — Iotex→Chainlink) · **recovery-cron** (малі таблиці — InsurancePayoutRecovery; НЕ firehose-scale без partial-index) · **idempotency-guard + enqueue-поза-guard** (PuroEarth). Таксономія → [`00_07`](00_07_Action_Plan_Tracker) ARCH.53.
 3. **Resilience:** Система підтримує 10+ ретраїв для Web3 операцій та 3–5 для апаратних команд.
 4. **Float Determinism:** Розрахунки Атрактора виконуються з Float (IEEE 754 double) ідентично firmware mruby для Dual Computation Integrity (BigDecimal вилучено — давав розбіжність Z після 250 ітерацій хаотичної системи).
-5. **ZK-Proof Guard (Path 1):** на oracle-driven шляху (з `telemetry_log`) мінт гейтиться `verified_by_iotex?`; tokenomics-шлях (Path 2) мінтить **оптимістично** на накопичених growth_points БЕЗ цього gate (модель довіри: [`05_02`](05_02_Proof_of_Growth_Pipeline) + [`00_07`](00_07_Action_Plan_Tracker) ARCH.53; DOC.7 guard-inventory вище).
-6. **Chainlink Guard (Path 1):** на тому ж шляху — `oracle_status_fulfilled?`; PATH 1 oracle-callback наразі unwired → мінт іде Path 2 ([`00_07`](00_07_Action_Plan_Tracker) ARCH.53). Anti-fraud усіх шляхів = ex-post clawback ([`05_05 §3.3`](05_05_Slashing_and_Risk_Policy)), не pre-mint-gate.
+5. **ZK-Proof Guard (Path 1):** на oracle-driven шляху (з `telemetry_log`) мінт гейтиться `verified_by_iotex?` — після зрізу IoTeX/Chainlink (W5) писача й входу в PATH 1 немає, гард мертвий до W1; tokenomics-шлях (Path 2) мінтить **оптимістично** на накопичених growth_points БЕЗ цього gate (модель довіри: [`05_02`](05_02_Proof_of_Growth_Pipeline) + [`00_07`](00_07_Action_Plan_Tracker) ARCH.53; DOC.7 guard-inventory вище).
+6. **Chainlink Guard (Path 1):** на тому ж шляху — `oracle_status_fulfilled?`; колбек Chainlink знято з W5 → мінт іде лише Path 2 ([`00_07`](00_07_Action_Plan_Tracker) ARCH.53). Anti-fraud усіх шляхів = ex-post clawback ([`05_05 §3.3`](05_05_Slashing_and_Risk_Policy)), не pre-mint-gate.
 7. **KYC бенефіціара [KYC.1]:** мінт іде лише на адресу, чий статус `approved`; рантайм-писача статусу після зрізу W5 немає (⚖️ «П4 — W5», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)), тож проходять лише гаманці, яким статус ставлять сіди, — гейт іде з W1.
 8. **L1 Finality:** Щотижневий state root на Ethereum Mainnet — незнищенний якір усієї економіки.
 9. **Immutable Archive:** SHA-256 chain_hash per organization → Filecoin/IPFS (CID) — дані доступні навіть після знищення серверів.
@@ -1752,5 +1676,3 @@ Guard clauses повністю покриті RSpec тестами. Тести �
 | Batch emission: bypass guards | `spec/services/blockchain_minting_service_spec.rb` | (no telemetry_log → no guards → mint) |
 | Hadron KYC: always enforced | `spec/services/blockchain_minting_service_spec.rb` | (pending/rejected в обох flows, approved pass) |
 | Prometheus guard interaction | `spec/services/blockchain_minting_service_spec.rb` | (metrics NOT incremented on guard rejection) |
-| IoTeX worker guards | `spec/workers/iotex_verification_worker_spec.rb` | (already-verified skip, pipeline ordering, failure isolation) |
-| Chainlink worker guards | `spec/workers/chainlink_dispatch_worker_spec.rb` | (idempotency, oracle_status tracking) |
