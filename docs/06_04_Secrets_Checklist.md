@@ -180,7 +180,6 @@
 
 - [ ] `aws.access_key_id` / `aws.secret_access_key` — S3 Active Storage (`config/storage.yml` `amazon`; `credentials.dig(:aws, …)`)
 - [ ] `gcs` — GCS keyfile JSON-hash (Active Storage mirror, `config/storage.yml` `google`; `credentials.dig(:gcs)`)
-- [ ] `peaq_signing_key` / `peaq_node_url` — Ed25519 ключ + RPC для peaq DID (ротація 90д → §5.4). **ACTIVATION-GATED [ARCH.119]:** відсутність БУДЬ-ЯКОГО з двох = нога чесно вимкнена (`Peaq::DidRegistryService.configured?`), а не збій: enqueue не робиться, воркер виходить WARN'ом, `trees.peaq_did` лишається `nil`. Заведення ключів **самé по собі нічого не наздоганяє** — дренаж робить `PeaqBackfillWorker` (cron `56 4 * * *`), вікна ре-арму немає, тож backlog будь-якого віку підбирається
 - [x] `the_graph_api_url` — GraphQL-endpoint субграфа. ✅ **Заведено 2026-09-05 на canopy як `THE_GRAPH_API_URL` у `env.clear`** (`config/deploy.canopy.yml`): субграф `silkennet-amoy` задеплоєно в Studio, три data-source на Amoy-адресах, `_meta.hasIndexingErrors = false`. Доти `TheGraph::QueryService.configured?` віддавав false, і обидва контролерні сайти чесно казали «не виміряно» [ARCH.119] — тобто це наповнення чесної порожнечі, не фікс дефекту. 🔴 **Значення несе `version/latest`, а НЕ `/v0.0.1`** — пін на версію робить кожен майбутній `graph deploy` ТИХО НЕДІЄВИМ (стара версія лишається живою й віддає 200, тож ніщо не червоніє); гола форма без `/version/…` віддає `Not found`. ⛔ **Keyless Studio-endpoint законно стоїть у clear, а публікація в ДЕЦЕНТРАЛІЗОВАНУ мережу дасть URL із ключем під ТИМ САМИМ іменем** (`gateway.thegraph.com/api/<key>/…`) — і тоді червоніє інваріант F2 `deploy_secret_scan` (форма ключа в будь-якому голому `*_URL`; `SECRET_NAME` за імʼям такого не ловить). Тоді змінна мусить переїхати в `env.secret` під `_TOKEN`/`_API_KEY`-суфіксом, а не лишитись у clear «бо вже стояла». ⊕ **Read-only, тож ре-арму немає й не потрібно** — наступний cache-miss спитає заново, тобто заведення ключа лікує саме́ по собі (≤5 хв, TTL кеша). ⚠️ **PRODUCTION-слот НЕ заведено** — там `configured?` і далі false, і це чесна порожнеча, не дефект. 🔴 Цей рядок стояв у файлі ДВІЧІ з протилежними чекбоксами (`[x]` тут і `[ ]` нижче) до 2026-09-06: оператор, що провіжить згори вниз, діставав суперечливу інструкцію про ОДИН ключ — дублікат згорнуто сюди [SEC.23-прохід].
 - [ ] `iotex_w3bstream_url` / `iotex_api_key` — IoTeX W3bStream верифікація
 - [x] ⚫ ~~`hadron_api_key` — Hadron KYC compliance~~ — **НЕ провіжнити** (`ARCH.118` §🗄️, виміряно 2026-09-02): `api.hadron.polygon.technology` не має A-запису на двох незалежних DoH-резолверах і НЕ МАВ жодного Wayback-знімка за всю історію, тобто продукту не існує. ⚠️ Рядок лишається як **щеплення**, не як робота: чеклист провіжну читає людина, і незакреслений `[ ]` тут наказував би заводити ключ до фантома. Живий шлях — `HADRON_API_KEY` інжектиться Console-ом ПРИ АКТИВАЦІЇ провайдера ([`config/deploy.canopy.yml`](../config/deploy.canopy.yml) · `env_fetch_declaration_spec`), а вибір самого провайдера — [`00_07`](00_07_Action_Plan_Tracker) `BIZ.20`
@@ -226,7 +225,6 @@
 - **Redis (Upstash) URL/token**: rotate в Upstash Console → оновити `REDIS_URL` → redeploy (production); canopy з 09-03 — новий hex → `gh secret set CANOPY_REDIS_URL` + той самий рядок у `coap.env` анкера → `gh workflow run deploy.yml -f redis=reboot` ([`06_06 §5.4`](06_06_Disaster_Recovery_and_Backup)). ✅ Canopy-токен РОТОВАНО 2026-09-02 після витоку в stdout (Puma `before_fork` надрукував повний `REDIS_URL` на скаліченому значенні, [`06_05`](06_05_Puma_Configuration); `docker logs` живуть довше за контейнер) — `CANOPY_REDIS_URL` перезаведено, редеплой перевірено `/ready` → `redis:true`.
 - **Chainlink HMAC**: координовано з backend deploy (зміна на льоту викличе rejected callbacks).
 - **Oracle/Anchor private keys**: deploy новий гаманець → revoke старий → перевести залишок газу → redeploy.
-- **peaq_signing_key** (Ed25519 DID signing): планова ротація кожні 90 днів або при зміні персоналу. Dual-Key Grace Period 72 години (див. §5.4 нижче та [`04_02 §S6.14`](04_02_Business_Logic_and_Services)).
 
 ### 5.3. Аудит виконання
 
@@ -253,125 +251,7 @@ grep -E "^[A-Z][A-Z0-9_]*=" .kamal/secrets-common | cut -d= -f1 | sort -u
 
 ### 5.4. Emergency Revocation Runbook — `peaq_signing_key` (S6.14)
 
-> **Threat Model:** Компрометація `peaq_signing_key` дозволяє зловмиснику реєструвати фейкові DIDs на peaq network від імені SilkenNet. Кожен фейковий DID може бути прив'язаний до неіснуючого дерева → фейковий Proof of Growth → несанкціонований мінтинг SCC.
-
-#### Крок 1: Detection (моніторинг)
-
-Ознаки компрометації:
-- Аномальні `POST /provisioning/register` запити без відповідного hardware provisioning flow
-- DIDs зареєстровані в peaq мережі, які не мають відповідних `Tree` записів у БД
-- Незвичні патерни: масова реєстрація DIDs, реєстрація з невідомих IP
-
-```bash
-# Аудит DID реєстрацій за останні 24 години
-bin/rails runner "
-  recent = Tree.where('peaq_did IS NOT NULL AND created_at > ?', 24.hours.ago)
-  puts \"DIDs registered last 24h: #{recent.count}\"
-  recent.find_each { |t| puts \"  #{t.did} -> #{t.peaq_did} at #{t.created_at}\" }
-"
-```
-
-#### Крок 2: Containment (< 15 хвилин)
-
-**2a. Негайна заміна ключа в credentials:**
-
-> ⚠️ **ENV-first (SEC.22, §5.7/§5.8):** сервіс читає `ENV["PEAQ_SIGNING_KEY"].presence || credentials.peaq_signing_key` — якщо ключ заведено в deploy-ENV (GitHub Secret / Kamal), `credentials:edit` **НЕ ротує активне значення** (ENV перемагає). Спочатку перевір і ротуй ENV-поверхні, credentials — другим.
-
-```bash
-RAILS_CREDENTIALS_EDITOR=vim bin/rails credentials:edit
-# 1. Скопіювати поточний peaq_signing_key → peaq_signing_key_previous
-# 2. Згенерувати новий ключ:
-#    ruby -e "require 'securerandom'; puts SecureRandom.hex(32)"
-# 3. Замінити peaq_signing_key на новий ключ
-# 4. Зберегти та вийти
-```
-
-**2b. Негайний redeploy:**
-
-```bash
-# Zero-downtime deploy через Kamal
-kamal deploy
-
-# АБО якщо потрібен лише перезапуск додатку (без нового Docker image):
-kamal app boot
-```
-
-**2c. (Опціонально) Тимчасова зупинка реєстрації:**
-
-Якщо масштаб компрометації невідомий — тимчасово заблокувати provisioning endpoint:
-
-```bash
-# Додати feature flag або ENV
-# В production console:
-bin/rails runner "Rails.cache.write('provisioning_suspended', true, expires_in: 24.hours)"
-```
-
-#### Крок 3: Investigation (аудит)
-
-```bash
-# Визначити часовий діапазон компрометації
-bin/rails runner "
-  # Всі DID реєстрації за останній тиждень (або з моменту підозри)
-  compromise_start = Time.parse('2025-XX-XXTXX:XX:XXZ')  # замінити на estimated time
-  compromise_end   = Time.current
-
-  suspect_trees = Tree.where(
-    'peaq_did IS NOT NULL AND created_at BETWEEN ? AND ?',
-    compromise_start, compromise_end
-  )
-  puts \"Potentially compromised DIDs: #{suspect_trees.count}\"
-  suspect_trees.find_each do |t|
-    puts \"  Tree ##{t.id}: did=#{t.did}, peaq_did=#{t.peaq_did}, org=#{t.organization_id}\"
-  end
-"
-```
-
-Перевірити:
-- Чи є відповідний `HardwareKey` для кожного підозрілого `Tree`
-- Чи є `TelemetryLog` записи від цих пристроїв
-- Чи збігається `peaq_did` з тим, що зареєстровано на peaq chain (cross-reference через `peaq_node_url`)
-
-#### Крок 4: Recovery
-
-> ✅ **Реалізовано (SEC.13, 2026-05-29):** колонка `trees.peaq_did_compromised` (structure.sql) + skip-guard у `BlockchainMintingService` (мінтинг **пропускає** flagged-дерева, не валить весь батч) + spec. Команди нижче робочі. Defense-in-depth під час інциденту: додатково Крок 2c (suspend provisioning) + ротація `ORACLE_MINTER_PRIVATE_KEY`.
-
-```bash
-# Позначити потенційно компрометовані DIDs
-bin/rails runner "
-  compromise_start = Time.parse('2025-XX-XXTXX:XX:XXZ')
-  compromise_end   = Time.parse('2025-XX-XXTXX:XX:XXZ')
-
-  affected = Tree.where(
-    'peaq_did IS NOT NULL AND created_at BETWEEN ? AND ?',
-    compromise_start, compromise_end
-  )
-  affected.update_all(peaq_did_compromised: true)
-  puts \"Flagged #{affected.count} trees as peaq_did_compromised\"
-"
-```
-
-- Заблокувати мінтинг для compromised DIDs (guard clause в `BlockchainMintingService`)
-- За необхідності — повторно зареєструвати легітимні DIDs з новим ключем
-
-#### Крок 5: Post-Incident
-
-1. **Ротація пов'язаних секретів:**
-   - M2M tokens (якщо gateway використовував той самий credentials файл)
-   - API keys, якщо є підозра на ширшу компрометацію credentials
-   - `RAILS_MASTER_KEY` (якщо вектор атаки — витік master key)
-
-2. **Документація інциденту:**
-   - Timeline компрометації
-   - Кількість affected DIDs
-   - Root cause analysis
-   - Corrective actions
-
-3. **Превентивні заходи:**
-   - Увімкнути scheduled rotation (кожні 90 днів) — [`04_02 §S6.14`](04_02_Business_Logic_and_Services)
-   - Налаштувати alerting на аномальні provisioning патерни
-   - Money-mint-key custody: **GCP-KMS remote-signer** — custody-поріг вирішено (§5.5)
-
-> **Зв'язок:** Key Rotation Policy → [`04_02 §S6.14`](04_02_Business_Logic_and_Services)
+⛔ **Ранбук відставлено разом із ногою peaq — зріз W5** (⚖️ founder 2026-11-30, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W5»): ключа `peaq_signing_key` і реєстрації DID більше немає, тож відкликати нічого; тіло ранбука — тег `pre-web3-cut-2026-11-30`. Його форма (Detection → Containment → Recovery → Post-Incident) лишається прецедентом для §5.8 · §5.9 і `gdpr_runbook`. Прапор `trees.peaq_did_compromised`, який ставив крок відкликання, писача більше не має; гард SEC.13 у мінті читає його до зрізу W1.
 
 ### 5.5. Money-mint-key custody — GCP-KMS remote-signer (SEC.17)
 
@@ -428,7 +308,7 @@ Cross-ref: [`00_07`](00_07_Action_Plan_Tracker) SEC.22, §5.2 (rotation entangle
 
 ### 5.8. Rotation-on-compromise Runbook — crown-jewels `PROVISIONING_MASTER_KEY` + `RAILS_MASTER_KEY` (SEC.22)
 
-> **Threat model + чесна рамка.** Обидва ключі — effectively **un-rotatable сьогодні** (§5.2): цей runbook = впорядкована деградація й пріоритети, НЕ «заміна за 15 хв» (контраст: `peaq_signing_key` §5.4 — повністю rotatable). Структура дзеркалить §5.4 (Detection → Containment → Recovery → Post-Incident). Справжній latch (ключ не покидає HSM) = pre-mainnet GCP-KMS-MAC / KMS-signing — §5.5/§5.7. ⚠️ **ENV-first пастка (стосується КОЖНОГО кроку будь-якого runbook'а):** після SEC.22 credentials→ENV `bin/rails credentials:edit` НЕ ротує значення, якщо той самий ключ заведено в deploy-ENV (`ENV[..].presence ||` перемагає) — **перевіряй ENV-поверхні першими** (GitHub Secrets / Kamal / tfvars / `coap.env`).
+> **Threat model + чесна рамка.** Обидва ключі — effectively **un-rotatable сьогодні** (§5.2): цей runbook = впорядкована деградація й пріоритети, НЕ «заміна за 15 хв». Структура — та сама, що в прецеденту §5.4: Detection → Containment → Recovery → Post-Incident. Справжній latch (ключ не покидає HSM) = pre-mainnet GCP-KMS-MAC / KMS-signing — §5.5/§5.7. ⚠️ **ENV-first пастка (стосується КОЖНОГО кроку будь-якого runbook'а):** після SEC.22 credentials→ENV `bin/rails credentials:edit` НЕ ротує значення, якщо той самий ключ заведено в deploy-ENV (`ENV[..].presence ||` перемагає) — **перевіряй ENV-поверхні першими** (GitHub Secrets / Kamal / tfvars / `coap.env`).
 
 **A. `PROVISIONING_MASTER_KEY` compromised** (HKDF-корінь **6** класів ключів — §5.2; blast-radius вищий за minter-ключ):
 

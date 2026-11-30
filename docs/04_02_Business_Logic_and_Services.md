@@ -347,57 +347,6 @@
 | **Зовнішні виклики** | `Web3::HttpClient.post` → `iotex_w3bstream_url/verify` |
 | **Вихід** | `zk_proof_ref` (String — `proof_id` або `receipt_id`). Raises `VerificationError` при помилці. |
 
-### `Peaq::DidRegistryService`
-
-| | |
-|---|---|
-| **Файл** | `app/services/peaq/did_registry_service.rb` |
-| **Вхід** | `tree` (Tree AR instance) |
-| **Що робить** | Генерує peaq DID: `did:peaq:0x{SHA256[tree.did:tree.id:created_at][0:40]}`. **[BLOCKER-08]** `peaq_signing_key` обов'язковий (W3C DID Core compliance). Підписує DID-документ Ed25519 та додає `proof: { type: "Ed25519Signature2020", verification_method, signature, public_key }` до payload. Raises `RegistrationError` при відсутності `peaq_signing_key`. |
-| **Зовнішні виклики** | `Ed25519Crypto::SigningService.sign`, `Web3::HttpClient.post` → `peaq_node_url/did/register` |
-| **Вихід** | `did_string` (String, напр. `did:peaq:0x8a9b...`). Raises `RegistrationError`. |
-
-#### S6.14 — Key Rotation Policy for `peaq_signing_key`
-
-`peaq_signing_key` — Ed25519 seed (32 bytes hex) що зберігається в Rails encrypted credentials. Використовується виключно в `Peaq::DidRegistryService` для підпису W3C DID-документів при реєстрації дерев на peaq network. Компрометація цього ключа дозволяє зловмиснику реєструвати фейкові DIDs від імені платформи.
-
-**1. Overlap Window (Dual-Key Grace Period)**
-
-При ротації ключа необхідно забезпечити безперервність реєстрації:
-
-1. Згенерувати новий Ed25519 keypair: `ruby -e "require 'securerandom'; puts SecureRandom.hex(32)"`
-2. В credentials зберігати ОБА ключі:
-   - `peaq_signing_key` — новий ключ (використовується для всіх нових реєстрацій)
-   - `peaq_signing_key_previous` — старий ключ (**rollback-safety**; код його НЕ читає — це ручний відкат, якщо новий ключ дав збій)
-3. Нові реєстрації одразу підписуються новим `peaq_signing_key`; старі DID лишаються валідними самі по собі (Migration Strategy нижче). **72-годинне вікно** — час на безпечний відкат, а не «прийом обох ключів»: бекенд лише **підписує**, верифікацію peaq-підписів робить мережа peaq, не наш код
-4. Після закінчення overlap window: видалити `peaq_signing_key_previous` з credentials
-
-**2. Migration Strategy**
-
-- Усі нові DID реєстрації під час overlap використовують **новий** ключ
-- Існуючі DIDs зберігають оригінальні підписи (immutable on peaq chain)
-- Повторна реєстрація **НЕ** потрібна — DID-документи є append-only на peaq
-- Старі DID лишаються валідними бо кожне дерево має **власний імутабельний DID-документ** на peaq (його `#key-1` тримає pubkey саме тієї реєстрації) — **НЕ** через #key-N версіонування. ⚠️ **Код-стан:** `Peaq::DidRegistryService` емітить `verification_method = <tree_did>#key-1` (хардкод; для НОВИХ реєстрацій коректно — кожне дерево незалежне). Єдиний випадок, де знадобився б свіжий key-id (`#key-2`) — **повторна** реєстрація вже-існуючого DID новим ключем (recovery-крок [`06_04 §5.4`](06_04_Secrets_Checklist)), який наразі не автоматизований у коді
-
-**3. Scheduled Rotation**
-
-| Тригер | Інтервал |
-|--------|----------|
-| Планова ротація | Кожні **90 днів** |
-| Зміна персоналу | Негайно (при звільненні/зміні ролі інженера з доступом до credentials) |
-| Підозра на компрометацію | Негайно (див. Emergency Revocation Runbook у [`06_04 §5.4`](06_04_Secrets_Checklist)) |
-
-**4. Credentials Layout (після ротації)**
-
-```yaml
-# config/credentials.yml.enc (decrypted view)
-peaq_signing_key: "new_key_hex_64_chars"
-peaq_signing_key_previous: "old_key_hex_64_chars"  # видалити через 72 години
-peaq_node_url: "https://peaq-node.example.com"
-```
-
-> **Зв'язок:** Emergency Revocation Runbook → [`06_04 §5.4`](06_04_Secrets_Checklist)
-
 ### `Mrv::TelemetryLeaf` [ARCH.12/E.60]
 
 | | |
@@ -1291,29 +1240,6 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 ---
 
 ### 🌐 Web3 — Стандартні Мультичейн
-
-#### `PeaqRegistrationWorker`
-
-| Параметр | Значення |
-|----------|----------|
-| **Черга** | `web3` |
-| **Retry** | 5 |
-| **Тригер** | При реєстрації нового дерева — **ОДИН** enqueue-сайт (`ProvisioningController#register`, після коміту [ARCH.59]). Фабричний шлях (`FactoryFlashing::TreeResolver`) enqueue СВІДОМО не робить (offline-хост) |
-| **Вхід** | `tree_id` (Integer) |
-| **Сервіси** | `Peaq::DidRegistryService.new(tree).register!` |
-| **Активація** | **ACTIVATION-GATED [ARCH.119]** — `Peaq::DidRegistryService.configured?` гейтить і enqueue-сайт, і сам `perform`. Два гейти не дубль: перший стереже майбутні джоби, другий дренажить ті, що вже лежать у Redis із доби до гейта; воркер виходить WARN'ом, ніколи raise'ом |
-| **Side Effects** | `tree.update!(peaq_did:)` під `with_lock` + повторна перевірка всередині. Ідемпотентний guard. ⚠️ На провалі НЕ пишеться нічого — `peaq_did` лишається `nil`, і саме він є outbox-маркером для `PeaqBackfillWorker` |
-
-#### `PeaqBackfillWorker`
-
-| Параметр | Значення |
-|----------|----------|
-| **Черга** | `low` · cron `56 4 * * *` (`peaq_backfill`) |
-| **Retry** | 1 — пропущений прохід не втрачає даних (наступний завтра); наполегливий ретрай купував би шум на тлі того самого зовнішнього збою |
-| **Чому окремий воркер** | **[ARCH.119]** У `PeaqRegistrationWorker` рівно ОДИН enqueue-сайт, тож вичерпані 5 ретраїв означали `peaq_did = nil` **назавжди** — другої нагоди не наставало, бо провіжн трапляється один раз. Клас «механізм ⟷ пускач»: реєстрація справна, ідемпотентність справна, пускача не існувало. |
-| **Вхід** | — (свіп) |
-| **Стелі** | `BATCH_LIMIT` 500 — стеля проходу тримає чергу `web3` від заливання після пізньої активації. ⚠️ **Вікна ре-арму НЕМА свідомо** (⊥ `IotexBackfillWorker::LOOKBACK_WINDOW`): DID є ПОСТІЙНОЮ ідентичністю, а не предметом ретеншену, тож дерево без нього лишається кандидатом скільки б не минуло. Скан тримає партіальний індекс `index_trees_pending_peaq_did` — виміряно, що без нього планувальник іде по всьому `trees_pkey` із фільтром, тобто O(флоту) щоночі |
-| **Side Effects** | `PeaqRegistrationWorker.perform_async(id)` на кожне `trees.peaq_did IS NULL`. Метрика `PEAQ_BACKFILL_REARMED_TOTAL` рахує ДЕРЕВА (`by:`), не проходи; у здоровому тракті нуль за побудовою (реєстрація стається раз на провіжн) |
 
 #### `CeloRewardWorker`
 

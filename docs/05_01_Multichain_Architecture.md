@@ -98,7 +98,6 @@ SilkenNet не обирає один блокчейн. Система викор
 | # | Мережа | Сервіс | Статус | Примітка |
 |---|--------|--------|--------|----------|
 | 1 | Filecoin/IPFS | `Filecoin::ArchiveService` + `VerificationService` | ⚠️ Activation-gated | Pinata IPFS gateway. **[ARCH.118] З 2026-09-03 без ключа `configured?` = false і enqueue не робиться зовсім** — доти кожен `AuditLog` палив retry:5 у нікуди (97 подій Sentry за 4 хв). Дім механіки — [`06_08 §2.2`](06_08_Resilience_and_Failover_Policy), запис Filecoin/IPFS |
-| 2 | peaq | `Peaq::DidRegistryService` | ⚠️ Activation-gated | Ed25519-підписані DID через Substrate HTTP. **[ARCH.119] З 2026-09-04 без обох значень (`PEAQ_NODE_URL`+`PEAQ_SIGNING_KEY`) `configured?` = false: enqueue не робиться, воркер виходить WARN'ом; ре-арм — `PeaqBackfillWorker`** |
 | 3 | IoTeX W3bstream | `Iotex::W3bstreamVerificationService` | ⚠️ Activation-gated | HTTP POST до W3bstream (хост із `.env.example` не має DNS-запису — [`00_07`](00_07_Action_Plan_Tracker) ARCH.118) |
 | 4 | The Graph | `TheGraph::QueryService` | ⚠️ Activation-gated | GraphQL-запити до subgraph. **[ARCH.119] Без `THE_GRAPH_API_URL` обидва контролерні сайти віддають «не виміряно» й НАЗИВАЮТЬ ногу в логах; гейт стоїть усередині `Rails.cache.fetch`, бо виняток у блоці не кешується взагалі.** ⛔ Ре-арму немає й не треба — read-only |
 | 5 | Polygon | `BlockchainMintingService` + `BlockchainBurningService` | ✅ Real | Eth::Client → Alchemy RPC |
@@ -142,27 +141,6 @@ SilkenNet не покладається на один блокчейн. Для �
 ---
 
 ### Рівень 2: Довіра та Верифікація (Verification)
-
-#### 2. peaq network (Machine DID)
-
-Кожен "Солдат" (дерево) отримує тут цифровий паспорт (наприклад, `did:peaq:0x...`). **Чесно (TRL):** паспорт ідентифікує пристрій, але його автентичності не доводить — DID підписує один backend-ключ (`PEAQ_SIGNING_KEY`), тобто це L0 custodial; доказ фізичного походження = true-DePIN North-Star по ladder ([`05_02` — Trust-origin ladder](05_02_Proof_of_Growth_Pipeline)).
-
-| Параметр | Значення |
-|----------|----------|
-| **Сервіс** | `Peaq::DidRegistryService` |
-| **Воркер** | `PeaqRegistrationWorker` + ре-арм `PeaqBackfillWorker` (черга `low`, cron `56 4 * * *`, `BATCH_LIMIT` 500) |
-| **Черга** | `web3` (пріоритет 7) |
-| **Retry** | 5 |
-| **Активація** | **ACTIVATION-GATED [ARCH.119]** — `Peaq::DidRegistryService.configured?` (обидва: `PEAQ_NODE_URL` + `PEAQ_SIGNING_KEY`, ENV-first із credentials-фолбеком). Без них ані enqueue, ані виконання; `peaq_did` чесно лишається `nil`, і саме він є маркером ре-арму (окремої outbox-колонки не заведено — форма IoTeX) |
-| **Тригер** | При реєстрації нового дерева в системі (ОДИН enqueue-сайт: провіжн-контролер, після коміту) |
-| **Credentials** | `peaq_node_url`, `peaq_signing_key` (Rails encrypted credentials) |
-| **Криптографія** | Ed25519 (через `Ed25519Crypto::SigningService`) — peaq використовує Substrate |
-| **Спека** | `spec/services/peaq/did_registry_service_spec.rb` |
-
-**Формат DID:**
-```
-did:peaq:0x{SHA256("<hardware_identifier>:<tree_id>:<created_at.to_i>")[0:40]}   # роздільник `:` несучий
-```
 
 #### 3. IoTeX W3bstream (ZK-Proofs)
 
@@ -338,7 +316,6 @@ Solana `Solana::MintingService` використовує `sendTransaction` з Ed
 | Крок конвеєра | Мережа / протокол | Роль тут | Дім кроку |
 |---|---|---|---|
 | Збір і обчислення на краю | — (LoRa · STM32 · mruby) | поза ланцюгами: сенсор, Lorenz, пакування | [`05_02`](05_02_Proof_of_Growth_Pipeline) Фази 1–3 |
-| Паспорт вузла | **peaq** | машинна ідентичність дерева (DID) | [`05_02`](05_02_Proof_of_Growth_Pipeline) Крок A |
 | Крипто-доказ | **IoTeX** W3bstream | ZK-верифікація телеметрії (activation-gated) | [`05_02`](05_02_Proof_of_Growth_Pipeline) Крок B |
 | Oracle-маркування | **Chainlink** ⚪ demoted | latent-шлях; DON unwired [ARCH.53] | [`05_02`](05_02_Proof_of_Growth_Pipeline) Крок C |
 | Аудит особи | — | KYC-гейт бенефіціара читає `hadron_kyc_status`; рантайм-писача після зрізу W5 немає (⚖️ «П4 — W5», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)) — гейт іде з W1 | [`05_02 §Крок E`](05_02_Proof_of_Growth_Pipeline) |
@@ -384,7 +361,6 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 | Ключ (vault-імʼя) | Сервіс |
 |------------|--------|
 | `filecoin_api_key` | Filecoin/Pinata |
-| `peaq_node_url`, `peaq_signing_key` | peaq |
 | `iotex_w3bstream_url`, `iotex_api_key` | IoTeX |
 | `the_graph_api_url` | The Graph |
 
@@ -424,7 +400,6 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 | # | Мережа | Воркер(и) | Картка |
 |---|--------|-----------|--------|
 | 1 | Filecoin | `FilecoinArchiveWorker` + ре-арм `FilecoinReconcileWorker` | §1 Рівень 1 |
-| 2 | peaq | `PeaqRegistrationWorker` + ре-арм `PeaqBackfillWorker` | §1 Рівень 2 |
 | 3 | IoTeX | `IotexVerificationWorker` + ре-арм `IotexBackfillWorker` | §1 Рівень 2 |
 | 4 | The Graph | — (синхронне читання з контролерів, воркера немає) | §1 Рівень 2 |
 | 5 | Polygon | `MintCarbonCoinWorker` · `BurnCarbonTokensWorker` · `MintBatchCollectorWorker` | §1 Рівень 3 |

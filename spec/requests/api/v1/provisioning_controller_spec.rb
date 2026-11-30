@@ -21,10 +21,6 @@ RSpec.describe Api::V1::ProvisioningController, type: :request do
       key_derivation_salt: "test-salt-value-for-derivation-ok"
     )
     allow(HardwareKeyService).to receive(:provision).and_return(SecureRandom.hex(32).upcase)
-    allow(PeaqRegistrationWorker).to receive(:perform_async)
-    # [ARCH.119] Leg declared live: these examples are about device-type routing, not
-    # about the activation gate — the gate has its own example below.
-    allow(Peaq::DidRegistryService).to receive(:configured?).and_return(true)
     silence_broadcasts!(:tree_map)
   end
 
@@ -161,47 +157,6 @@ RSpec.describe Api::V1::ProvisioningController, type: :request do
         expect(tree.silicon_uid_hex).to eq("0039002F3138511538323634")
       end
 
-      it "enqueues PeaqRegistrationWorker for tree registration" do
-        post "/provisioning/register", params: tree_params, headers: headers, as: :json
-
-        expect(response).to have_http_status(:created)
-        expect(PeaqRegistrationWorker).to have_received(:perform_async).with(Tree.last.id)
-      end
-
-      # [ARCH.119] Activation gate. Несконфігурована нога дала б 6 гарантовано провальних
-      # виконань на КОЖНЕ дерево, і Sentry цього не показав би (`RegistrationError` в
-      # `excluded_exceptions`). Пропуск нічого не губить — `peaq_did IS NULL` і є маркером,
-      # який дренажить `PeaqBackfillWorker`; саме тому пін тримає ОБИДВА твердження.
-      it "provisions the tree but enqueues NOTHING when the peaq leg is unconfigured" do
-        allow(Peaq::DidRegistryService).to receive(:configured?).and_return(false)
-
-        expect {
-          post "/provisioning/register", params: tree_params, headers: headers, as: :json
-        }.to change(Tree, :count).by(1)
-
-        expect(response).to have_http_status(:created)
-        expect(PeaqRegistrationWorker).not_to have_received(:perform_async)
-        expect(Tree.last.peaq_did).to be_nil # маркер лишається — ре-арм має що знайти
-      end
-
-      # [ARCH.59] Єдиний носій межі транзакції на цьому сайті: enqueue стоїть
-      # ПІСЛЯ коміту, тож мертвий Redis більше не скасовує вже провіжінений
-      # вузол разом із записом монтажу. Мутація «повернути `perform_async`
-      # усередину транзакції» червонить рівно цей приклад — сусіди її не бачать,
-      # бо їхня точка збою (`HardwareKeyService.provision`) стоїть ДО enqueue.
-      it "keeps the provisioned tree committed when the peaq enqueue fails" do
-        allow(PeaqRegistrationWorker).to receive(:perform_async)
-          .and_raise(StandardError.new("Redis unavailable"))
-
-        expect {
-          post "/provisioning/register", params: tree_params, headers: headers, as: :json
-        }.to change(Tree, :count).by(1)
-
-        expect(response).to have_http_status(:internal_server_error)
-        # Уся транзакція закомічена, не лише сам вузол.
-        expect(MaintenanceRecord.where(maintainable: Tree.last).count).to eq(1)
-      end
-
       it "відкидає не-24-hex hardware_uid (422, жодних рядків)" do
         bad = tree_params.deep_merge(provisioning: { hardware_uid: "AABB11223344CCDD" })
 
@@ -254,7 +209,7 @@ RSpec.describe Api::V1::ProvisioningController, type: :request do
     end
 
     context "when registering a gateway" do
-      it "does not enqueue PeaqRegistrationWorker" do
+      it "registers the gateway" do
         gateway_params = {
           provisioning: {
             hardware_uid: "SNET-Q-BB22CC33",
@@ -268,7 +223,6 @@ RSpec.describe Api::V1::ProvisioningController, type: :request do
         post "/provisioning/register", params: gateway_params, headers: headers, as: :json
 
         expect(response).to have_http_status(:created)
-        expect(PeaqRegistrationWorker).not_to have_received(:perform_async)
       end
     end
 

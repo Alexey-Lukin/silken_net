@@ -13,10 +13,6 @@
 #   • є, паспорт == uid → re-flash того самого чипа (ідемпотентний no-op).
 #   • є, паспорт інший → CollisionError: birthday-колізія 32-біт DID або
 #     чужа плата на джизі — юніт у quarantine (03_01 §7), жодних записів.
-#
-# Peaq-реєстрація тут СВІДОМО не enqueue'иться [transitional]: фабричний
-# хост offline-friendly (web3-черг нема); peaq — за польовим
-# `ProvisioningController#register`.
 module FactoryFlashing
   class TreeResolver
     class CollisionError < StandardError; end

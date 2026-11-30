@@ -23,8 +23,6 @@ require "rails_helper"
 #     to a 32-byte binary key ready for AES-256 CRYP init on STM32).
 #   * MaintenanceRecord(installation) is created with DID + hardware_uid
 #     embedded in notes, providing an immutable audit trail.
-#   * `PeaqRegistrationWorker` is enqueued for trees and NOT for gateways
-#     (Tree is the only entity with a peaq DID).
 #   * TRL4 lab mode (no `PROVISIONING_MASTER_KEY`) returns `aes_key` in the
 #     response; HKDF production mode does NOT (Zero-Trust: key never leaves
 #     the backend over the wire).
@@ -63,19 +61,6 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
     allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to)
     allow(Turbo::StreamsChannel).to receive(:broadcast_prepend_to)
     allow(ActionCable.server).to receive(:broadcast)
-
-    # PeaqRegistrationWorker is the only worker we stub — we assert on
-    # `perform_async` calls instead of actually executing the worker
-    # (which would hit the peaq RPC mock layer and is covered separately).
-    allow(PeaqRegistrationWorker).to receive(:perform_async)
-
-    # [ARCH.119] The peaq leg is ACTIVATION-GATED: unconfigured, the controller enqueues
-    # NOTHING. Declaring it live here is load-bearing in BOTH directions — without it the
-    # positive pins fail (dotenv is dev-only and CI ships no RAILS_MASTER_KEY, so
-    # `configured?` is false in test), and the NEGATIVE pins below would go green while
-    # proving the gate instead of the device-type / rollback behaviour they name.
-    # The gate itself is pinned in spec/requests/api/v1/provisioning_controller_spec.rb.
-    allow(Peaq::DidRegistryService).to receive(:configured?).and_return(true)
   end
 
   # ---------------------------------------------------------------------------
@@ -124,12 +109,11 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
         expect(body).not_to have_key("warning")
       end
 
-      it "enqueues PeaqRegistrationWorker and records the installation MaintenanceRecord" do
+      it "records the installation MaintenanceRecord" do
         post "/provisioning/register", params: tree_params, headers: headers, as: :json
         expect(response).to have_http_status(:created)
 
         tree = Tree.find_by!(did: expected_did)
-        expect(PeaqRegistrationWorker).to have_received(:perform_async).with(tree.id)
 
         record = MaintenanceRecord.find_by!(maintainable: tree)
         expect(record.action_type).to eq("installation")
@@ -186,7 +170,7 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
         }
       end
 
-      it "creates Gateway + HardwareKey, persists Ed25519 key, and does NOT enqueue PeaqRegistrationWorker" do
+      it "creates Gateway + HardwareKey and persists the Ed25519 key" do
         expect {
           post "/provisioning/register", params: gateway_params, headers: headers, as: :json
         }.to change(Gateway, :count).by(1)
@@ -201,9 +185,6 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
 
         hw_key = HardwareKey.find_by!(device_uid: gateway_uid)
         expect(hw_key.ed25519_public_key_hex).to eq(ed25519_key_hex)
-
-        # Tree-only: gateways have no peaq DID, no worker enqueued.
-        expect(PeaqRegistrationWorker).not_to have_received(:perform_async)
       end
     end
   end
@@ -237,8 +218,7 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
       # SecurityError inherits from Exception (NOT StandardError), so the
       # controller's `rescue StandardError` does NOT catch it. The critical
       # guarantee we assert here is that the Active Record transaction is
-      # rolled back: no Tree, no HardwareKey, no MaintenanceRecord rows,
-      # no peaq enqueue.
+      # rolled back: no Tree, no HardwareKey, no MaintenanceRecord rows.
       expect {
         expect {
           post "/provisioning/register", params: tree_params, headers: headers, as: :json
@@ -246,8 +226,6 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
       }.to not_change(Tree, :count)
        .and not_change(HardwareKey, :count)
        .and not_change(MaintenanceRecord, :count)
-
-      expect(PeaqRegistrationWorker).not_to have_received(:perform_async)
     end
   end
 
@@ -283,7 +261,6 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
        .and change(HardwareKey, :count).by(1)
 
       expect(response).to have_http_status(:created)
-      expect(PeaqRegistrationWorker).to have_received(:perform_async)
     end
   end
 
@@ -329,7 +306,6 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
 
       expect(response).to have_http_status(:conflict)
       expect(response.parsed_body["error"]).to include("already registered")
-      expect(PeaqRegistrationWorker).not_to have_received(:perform_async)
     end
   end
 end

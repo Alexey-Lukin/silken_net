@@ -155,14 +155,6 @@ module Api
           end
         end
 
-        # РЕЄСТРАЦІЯ PEAQ DID (Machine Identity) — ПІСЛЯ коміту [ARCH.59].
-        # [ARCH.119] Activation-gated: несконфігурована нога дала б 6 гарантовано
-        # провальних виконань на кожне дерево. Пропуск нічого не губить — `peaq_did IS NULL`
-        # і є маркером, а `PeaqBackfillWorker` дренажить його після активації.
-        if @device.is_a?(Tree) && Peaq::DidRegistryService.configured?
-          PeaqRegistrationWorker.perform_async(@device.id)
-        end
-
         respond_to do |format|
           format.json do
             # [P0 BLOCKER FIX] [SEC.11] Neither the AES key nor the
@@ -179,7 +171,7 @@ module Api
           # [SEC.25] 🔴 Тут був НАЙДОРОЖЧИЙ екземпляр класу: успіх провізії
           # рендерився як `200` без редиректу, а Turbo такі відповіді на сабміт
           # викидає мовчки. Тобто лісник тиснув «Provision», пристрій
-          # створювався, `HardwareKey` писався, `PeaqRegistrationWorker` летів —
+          # створювався, `HardwareKey` писався —
           # і сторінка не ворушилась. Найгірша форма німоти в дереві: не «дія не
           # вдалась», а «дія вдалась, і про це не сказано».
           #

@@ -139,9 +139,9 @@ class BlockchainMintingService < ApplicationService
     end
     return if @wallet_mapping.empty?
 
-    # [SEC.13]: Skip minting for trees flagged `peaq_did_compromised` (emergency
-    # revocation runbook, 06_04 §5.4) — a forged peaq signing key could mint for a
-    # fake DID. SKIP (not raise) so one compromised tree never aborts the whole
+    # [SEC.13]: Skip minting for trees flagged `peaq_did_compromised`. Its only writer was the
+    # revocation runbook 06_04 §5.4, retired with the peaq leg (W5) — the flag has no writer
+    # until this guard leaves with W1. SKIP (not raise) so one compromised tree never aborts the whole
     # batch; the rest mints normally. Org/cluster txs (no tree) are never flagged.
     # `tx.wallet&.` else dead: wallet-nil txs уже вилучені вище (missing_wallet-фільтр) →
     # тут wallet non-nil; `&.` = defensive-дубль (Wallet.tree теж NOT NULL) (§B.4 leave).
