@@ -49,42 +49,6 @@ RSpec.describe MaintenanceRecord, type: :model do
     end
   end
 
-  # [PERF.1(д)] Гардовані переходи Puro-анкера (прецедент EthereumAnchor):
-  # with_lock + status-гард = перехід рівно-раз; false = програна гонка, не помилка.
-  describe "biomass passport lifecycle transitions" do
-    let(:record) do
-      create(:maintenance_record, :biomass_extraction, :with_evidence,
-             maintainable: create(:tree, status: :deceased),
-             biomass_passport_tx_hash: "0x#{"ab" * 32}", biomass_passport_status: :sent)
-    end
-
-    it "confirms from :sent and refuses a second confirm (race loser gets false)" do
-      expect(record.confirm_biomass_passport!).to be(true)
-      expect(record.reload).to be_biomass_passport_confirmed
-      expect(record.confirm_biomass_passport!).to be(false)
-    end
-
-    it "allows confirm/fail from :manual_review (guarded operator exit after console-звірки)" do
-      record.update!(biomass_passport_status: :manual_review)
-
-      expect(record.confirm_biomass_passport!).to be(true)
-    end
-
-    it "escalates only from :sent — a terminal :failed anchor is not re-escalated" do
-      record.update!(biomass_passport_status: :failed)
-
-      expect(record.escalate_biomass_passport!).to be(false)
-      expect(record.reload).to be_biomass_passport_failed
-    end
-
-    it "never resurrects a terminal :confirmed anchor via fail!" do
-      record.update!(biomass_passport_status: :confirmed)
-
-      expect(record.fail_biomass_passport!).to be(false)
-      expect(record.reload).to be_biomass_passport_confirmed
-    end
-  end
-
   # =========================================================================
   # VALIDATIONS — базові
   # =========================================================================
@@ -207,7 +171,7 @@ RSpec.describe MaintenanceRecord, type: :model do
     end
 
     # -----------------------------------------------------------------------
-    # Afterlife Economy: biomass_yield_kg (Puro.earth D-MRV)
+    # Afterlife Economy: biomass_yield_kg
     # -----------------------------------------------------------------------
     describe "biomass_yield_kg" do
       it "is required for biomass_extraction" do
@@ -294,9 +258,9 @@ RSpec.describe MaintenanceRecord, type: :model do
 
       # 🔴 [E.20, ⚖️ founder 2026-08-24] Пін ПЕРЕВЕРНУТО: доти цей приклад стверджував,
       # що biomass фото НЕ вимагає, і саме на цьому трималась заявка-самозвіт. Тепер
-      # доказ вимагається від дверей — заявка на вилучення біомаси незворотно виходить
-      # у ЗОВНІШНІЙ реєстр (Puro.earth CORC).
-      it "DOES require a photo for :biomass_extraction (claim leaves for an external registry)" do
+      # доказ вимагається від дверей — підпис під заявкою на вилучення біомаси
+      # незворотно оголошує дерево загиблим.
+      it "DOES require a photo for :biomass_extraction (its attestation declares the tree dead)" do
         record = build(:maintenance_record, :biomass_extraction)
 
         expect(record).not_to be_valid
@@ -331,13 +295,13 @@ RSpec.describe MaintenanceRecord, type: :model do
         expect(record.errors[:photos]).to be_present
       end
 
-      # Дзеркало: пізніші `update!` (їх роблять ОБИДВА Puro-воркери) типу не міняють,
-      # тож валідація на них мовчить — інакше паспорт завис би в `:sent` назавжди.
+      # Дзеркало: пізніші системні `update` (як `verify`) типу не міняють,
+      # тож валідація на них мовчить.
       it "stays silent on later updates that do not touch action_type" do
         record = create(:maintenance_record, :biomass_extraction, :with_evidence)
         record.photos.purge
 
-        expect(record.reload.update(biomass_passport_status: :sent)).to be true
+        expect(record.reload.update(hardware_verified: true)).to be true
       end
 
       # [ARCH.91] Виняток мусить пережити reload: валідація біжить на кожен
@@ -590,7 +554,7 @@ RSpec.describe MaintenanceRecord, type: :model do
   # Межа несуча в ОБИДВА боки: пульс ДО не рахується (ефір міг бути до втручання),
   # відсутній пульс — тим паче.
   # =========================================================================
-  # [E.20] СТАН ЗАЯВКИ НА CORC — дім питання «де вона зараз і хто ходить далі»
+  # [E.20] СТАН ЗАЯВКИ НА БІОМАСУ — дім питання «чи чекає вона підпису»
   # =========================================================================
   describe "#biomass_claim_state" do
     let(:organization) { create(:organization) }
@@ -606,25 +570,11 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(biomass.biomass_claim_state).to eq(:awaiting_attestation)
     end
 
-    # 🔴 Ядро пункту: `biomass_passport_status` сам по собі на це не відповідає —
-    # його `nil` однаковий у двох станах із РІЗНИМИ адресатами (інший лісник ⊥
-    # оператор платформи). Саме тому стан є деривацією, а не колонкою.
-    it "reports :not_filed when the signature exists but the claim never left" do
-      allow(PuroEarthPassportWorker).to receive(:perform_async)
+    # Підписана заявка стану не має: заявку CORC у зовнішній реєстр знято (W5).
+    it "is nil once the second forester has signed" do
       biomass.attest!(auditor)
 
-      expect(biomass.reload.biomass_passport_status).to be_nil
-      expect(biomass.biomass_claim_state).to eq(:not_filed)
-    end
-
-    it "surfaces the passport lifecycle once the anchor exists" do
-      allow(PuroEarthPassportWorker).to receive(:perform_async)
-      biomass.attest!(auditor)
-      biomass.update!(biomass_passport_status: :sent, biomass_passport_tx_hash: "0x#{'ab' * 32}")
-
-      expect(biomass.biomass_claim_state).to eq(:sent)
-      expect(biomass.confirm_biomass_passport!).to be_truthy
-      expect(biomass.biomass_claim_state).to eq(:confirmed)
+      expect(biomass.biomass_claim_state).to be_nil
     end
   end
 
@@ -748,26 +698,6 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(record.attestor).to be_nil
     end
 
-    # 🔴 [E.20] Підпис — ПУСКАЧ незворотної заявки. Пін несе не зручність, а
-    # підставу присуду: доти паспорт ставив у чергу healing-воркер безумовно, тож
-    # «вікно для атестатора» фактично дорівнювало життю джоби (≈8 хв до DeadSet).
-    it "files the biomass passport claim at the moment of attestation" do
-      biomass = create(:maintenance_record, :biomass_extraction, :with_evidence, user: author)
-      allow(PuroEarthPassportWorker).to receive(:perform_async)
-
-      biomass.attest!(auditor)
-
-      expect(PuroEarthPassportWorker).to have_received(:perform_async).with(biomass.id)
-    end
-
-    it "does not file a claim when the attested record is not a biomass extraction" do
-      allow(PuroEarthPassportWorker).to receive(:perform_async)
-
-      record.attest!(auditor)
-
-      expect(PuroEarthPassportWorker).not_to have_received(:perform_async)
-    end
-
     # ⚖️ [E.20, 2026-08-25] Друга незворотна ланка переїхала сюди ж: смерть
     # дерева оголошує ПІДПИС. Доти її виконувала одна людина одним рядком форми,
     # без жодної передумови, і відкату `deceased` не має.
@@ -775,7 +705,6 @@ RSpec.describe MaintenanceRecord, type: :model do
       tree = create(:tree, status: :active)
       biomass = create(:maintenance_record, :biomass_extraction, :with_evidence,
                        user: author, maintainable: tree)
-      allow(PuroEarthPassportWorker).to receive(:perform_async)
 
       expect { biomass.attest!(auditor) }
         .to change { tree.reload.status }.from("active").to("deceased")
@@ -795,7 +724,6 @@ RSpec.describe MaintenanceRecord, type: :model do
       tree = create(:tree, status: :active)
       biomass = create(:maintenance_record, :biomass_extraction, :with_evidence,
                        user: author, maintainable: tree)
-      allow(PuroEarthPassportWorker).to receive(:perform_async)
       allow_any_instance_of(Tree).to receive(:declare_deceased!).and_raise(ActiveRecord::Rollback)
 
       biomass.attest!(auditor)
@@ -820,7 +748,7 @@ RSpec.describe MaintenanceRecord, type: :model do
   end
 
   # 🔒 [SEC.37, ⚖️ founder 2026-10-24] Засвідчений запис незмінний: помилку виправляє
-  # новий запис. Пише після підпису лише СИСТЕМА — Puro-тракт і `verify`.
+  # новий запис. Пише після підпису лише СИСТЕМА — `verify`.
   describe "attested record is frozen" do
     let(:author) { create(:user, :forester) }
     let(:auditor) { create(:user, :forester, organization: author.organization) }
@@ -846,9 +774,8 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(record.reload.photos).to be_empty
     end
 
-    it "keeps the system writers open — Puro passport fields and the hardware pulse flag" do
-      expect(record.update(biomass_passport_tx_hash: "0xabc", biomass_passport_status: :sent,
-                           puro_earth_corc_ref: "CORC-1", hardware_verified: true)).to be true
+    it "keeps the system writer open — the hardware pulse flag" do
+      expect(record.update(hardware_verified: true)).to be true
     end
 
     it "locks the photos of any attested record, not only of the evidence types" do

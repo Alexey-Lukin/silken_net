@@ -10,19 +10,14 @@ lv:
       repair: Remonts
     biomass_claim_states:
       awaiting_attestation: Gaida apliecinājumu
-      confirmed: Pieteikums apstiprināts
-      failed: Tīkls noraidīja enkuru
-      manual_review: Nepieciešama manuāla saskaņošana
-      not_filed: Pieteikums nav iesniegts
-      sent: Enkurs nosūtīts, kvīts vēl nav pierādīta
     create_error_title: Kļūda rituālā
     edit_title: 'Rediģēt ierakstu // #%{id}'
     form:
       action_prompt: "— Izvēlēties iejaukšanās veidu —"
       action_type: Darbības veids
       afterlife:
-        heading: Afterlife Economy // Puro.earth
-        hint: Tikai «Biomasas izņemšanai». Pēc otra mežsarga apliecinājuma šāds ieraksts pasludina koku par mirušu un iesniedz NEATGRIEZENISKU CORC pieteikumu ārējā reģistrā — nevienu no abām darbībām vairs atsaukt nevar.
+        heading: Afterlife Economy
+        hint: Tikai «Biomasas izņemšanai». Pēc otra mežsarga apliecinājuma šāds ieraksts pasludina koku par mirušu — to vairs atsaukt nevar.
         yield_kg: Izņemtā biomasa (kg)
       cancel: Atcelt
       evidence:
@@ -93,6 +88,11 @@ lv:
         one: "%{count} fotogrāfija"
         other: "%{count} fotogrāfijas"
     show:
+      biomass_claim:
+        action:
+          awaiting_attestation: Gaida otra mežsarga parakstu — tāda, kas šo darbu nav veicis. Paraksts pasludinās koku par mirušu.
+        heading: Biomasas izņemšanas pieteikums
+        yield_label: Izņemtā biomasa (kg)
       cost:
         heading: OpEx sadalījums
         labor_label: Darbs
@@ -148,17 +148,4 @@ lv:
         updated: Atjaunināts
       notes:
         heading: Lauka piezīmes
-      passport:
-        action:
-          awaiting_attestation: Pieteikums vēl nav iesniegts. To iesniedz otra mežsarga paraksts — tāda, kas šo darbu nav veicis.
-          confirmed: Pierādījums apstiprināts, pieteikums nodots Puro.earth reģistram.
-          failed: Tīkls noraidīja enkuru. Atkārtota enkurošana ir operatora lēmums.
-          manual_review: Enkura liktenis nav noskaidrots. Nepieciešama operatora manuāla saskaņošana.
-          not_filed: Paraksts ir, bet pieteikums nesasniedza reģistru. Nepieciešama platformas operatora iejaukšanās.
-          sent: Enkurs tīklā; kvīts apstiprinājums pienāks automātiski.
-        corc_label: CORC reģistra numurs
-        heading: CORC pieteikums // Puro.earth
-        none: nav
-        tx_label: Enkurs tīklā (TX)
-        yield_label: Izņemtā biomasa (kg)
     show_title: 'Ieraksts // #%{id}'

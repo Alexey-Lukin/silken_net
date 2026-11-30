@@ -97,8 +97,8 @@ system_params = [
   { key: "insurance_pool_threshold", value: "100000", value_type: "integer", category: "insurance",
     min_value: 10_000, max_value: 1_000_000, description: "SCC threshold for dynamic tax activation" },
   # [BIZ.1] CO2 equivalence: 2000 SCC = 1 tonne CO2 absorbed (D-MRV, 1 SCC = 0.5 kg CO2).
-  # ⚠️ ЧИТАЧІВ У ПРОД-КОДІ НЕМА (переміряно 2026-08-26): ані Puro.earth-паспорт, ані ESG-звіт
-  # цей ключ не споживають.
+  # ⚠️ ЧИТАЧІВ У ПРОД-КОДІ НЕМА (переміряно 2026-08-26): ESG-звіт цей ключ
+  # не споживає.
   # Ключ легальний як DAO-ручка без коду — прод-споживач прийде з carbon-registry (05_06 §7,
   # 00_07 BIZ.1). Доти голос за нього НЕ змінює нічого.
   { key: "scc_per_tonne_co2", value: "2000", value_type: "integer", category: "tokenomics",
@@ -120,7 +120,7 @@ system_params = [
   { key: "oracle_min_balance_matic", value: "0.05", value_type: "float", category: "minting",
     min_value: 0.001, max_value: 10.0, description: "Minimum MATIC balance for Polygon MINTER Oracle wallet" },
   # [INF.22] SLASHER = окремий required-підписант з власним газ-профілем (slash ≠ mint cadence).
-  # Aux (etherisc/puro) свідомо НЕ сіються — activation-gated, параметр створюється при активації.
+  # Aux (etherisc) свідомо НЕ сіється — activation-gated, параметр створюється при активації.
   { key: "oracle_min_balance_matic_slasher", value: "0.05", value_type: "float", category: "minting",
     min_value: 0.001, max_value: 10.0, description: "Minimum MATIC balance for Polygon SLASHER Oracle wallet" },
   { key: "oracle_min_balance_sol", value: "0.05", value_type: "float", category: "minting",

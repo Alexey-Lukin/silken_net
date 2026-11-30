@@ -29,7 +29,7 @@ lv:
               attested_record_frozen: Apstiprinātu ierakstu nevar mainīt — kļūdu labojiet ar jaunu ierakstu.
             photos:
               required_for_action_type: nepieciešamas 'repair' un 'installation' darbību veidiem (Uzticības protokols)
-              required_for_biomass_claim: nepieciešamas biomasas izņemšanas pieteikumam — tas neatgriezeniski aiziet uz ārēju reģistru (Uzticības protokols)
+              required_for_biomass_claim: nepieciešamas biomasas izņemšanas pieteikumam — tā apliecinājums neatgriezeniski pasludina koku par mirušu (Uzticības protokols)
         naas_contract:
           attributes:
             end_date:

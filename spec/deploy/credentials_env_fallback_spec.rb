@@ -26,7 +26,7 @@ RSpec.describe "every Rails.application.credentials read is ENV-first (SEC.22)" 
   # Count credential reads NOT guarded by an ENV-first fallback. Whole-line comments are stripped
   # (doc examples like production.rb's `#   password: Rails.application.credentials...` and the
   # `# Credentials:` note must not count), then whitespace is collapsed so a multi-line
-  # `ENV[..].presence ||\n  Rails.application.credentials` (puro_earth) still matches the good form.
+  # `ENV[..].presence ||\n  Rails.application.credentials` still matches the good form.
   def unguarded_reads(path)
     code    = File.readlines(path).reject { |l| l.strip.start_with?("#") }.join.gsub(/\s+/, " ")
     total   = code.scan(/Rails\.application\.credentials/).size

@@ -55,8 +55,8 @@ servers:
         # ORACLE_PRIVATE_KEY (legacy shared fallback) is fully RETIRED (INF.22):
         # no code reads it, and Security::Web3NetworkGuard refuses a value under
         # that name (zombie-config tripwire). Every signer has a dedicated key;
-        # aux signers (ORACLE_ETHERISC/PURO_PRIVATE_KEY) are activation-gated
-        # lazy keys — injected when their path goes live, never mapped here.
+        # aux signer (ORACLE_ETHERISC_PRIVATE_KEY) is an activation-gated
+        # lazy key — injected when its path goes live, never mapped here.
         - ORACLE_CELO_PRIVATE_KEY
         - ORACLE_MINTER_PRIVATE_KEY
         - ORACLE_SLASHER_PRIVATE_KEY
@@ -385,7 +385,6 @@ env:
     PROTOCOL_PARAMETERS_CONTRACT_ADDRESS: REQUIRED_SECRET_NOT_SET
     CELO_CUSD_CONTRACT_ADDRESS: REQUIRED_SECRET_NOT_SET
     ETHERISC_DIP_CONTRACT_ADDRESS: REQUIRED_SECRET_NOT_SET
-    PURO_EARTH_REGISTRY_CONTRACT_ADDRESS: REQUIRED_SECRET_NOT_SET
 
     # Log everything from Rails
     # RAILS_LOG_LEVEL: debug

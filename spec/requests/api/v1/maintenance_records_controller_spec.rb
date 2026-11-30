@@ -930,8 +930,7 @@ describe "GET /maintenance_records?pending_attestation=1" do
     body = response.parsed_body
     expect(body["biomass_claim_state"]).to eq("awaiting_attestation")
     expect(body["biomass_yield_kg"].to_f).to eq(12.0)
-    expect(body).to have_key("biomass_passport_tx_hash")
-    expect(body).to have_key("puro_earth_corc_ref")
+    expect(body).not_to have_key("biomass_passport_tx_hash")
   end
 end
 

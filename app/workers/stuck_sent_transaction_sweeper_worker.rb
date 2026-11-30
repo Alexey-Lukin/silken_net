@@ -16,11 +16,7 @@
 # (which now releases locked_points, M2) exactly as the original poll would have.
 #
 # Covers the rails that actually persist a `BlockchainTransaction` row: mint /
-# burn / insurance. ⚠️ NOT puro — its hash lives on `MaintenanceRecord`, never in
-# `blockchain_transactions`, and it has its OWN lifecycle+poller
-# (PuroEarthConfirmationWorker) — the THIRD form of that lifecycle; its
-# stuck-:sent sweep is deliberately deferred until path activation
-# (`ORACLE_PURO_PRIVATE_KEY`) and lives at `00_07` ARCH.66.
+# burn / insurance.
 # Celo has its own CeloConfirmationWorker; Solana/anchor reconcile via their own
 # crons — out of scope here (see 00_07 ARCH.55).
 #

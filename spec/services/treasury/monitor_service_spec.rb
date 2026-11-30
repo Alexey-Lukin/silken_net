@@ -14,7 +14,7 @@ RSpec.describe Treasury::MonitorService do
     # ⚖️ [2026-08-31] Був мертвий `alfajores-forno` — фікстура моделювала хост, що віддає
     # NXDOMAIN, як нормальний стан. Тепер приклад-хост, як у сусідів цього ж блоку.
     ENV["CELO_RPC_URL"] ||= "https://celo-mainnet.example.com"
-    # aux activation-gated (etherisc/puro) СВІДОМО не сетяться — дормантний default
+    # aux activation-gated (etherisc) СВІДОМО не сетиться — дормантний default
 
     # Стаб Eth::Key для EVM мереж
     allow(Eth::Key).to receive(:new).and_return(mock_key)
@@ -62,7 +62,7 @@ RSpec.describe Treasury::MonitorService do
 
       it "skips dormant activation-gated aux signers (no result, no gauge, no alert)" do
         results = described_class.call
-        expect(results.map { |r| r[:signer] }).not_to include("etherisc", "puro")
+        expect(results.map { |r| r[:signer] }).not_to include("etherisc")
       end
 
       it "marks all wallets as healthy" do

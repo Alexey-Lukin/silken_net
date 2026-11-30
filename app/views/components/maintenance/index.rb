@@ -180,26 +180,15 @@ module Maintenance
       end
     end
 
-    # [E.20] Маркер стану заявки на CORC у самому рядку — БЕЗ жодного запиту
+    # [E.20] Маркер «чекає підпису» у самому рядку — БЕЗ жодного запиту
     # (`biomass_claim_state` читає лише колонки вже завантаженого рядка).
     # 🔴 Він стоїть тут, а не за фільтром, свідомо: фільтр знаходить того, хто вже
-    # ШУКАЄ, а подавач заявки не шукає — він вважає, що подав. Мовчить лише
-    # `confirmed`: доти заявки в реєстрі НЕМА, хай яка причина.
+    # ШУКАЄ, а подавач заявки не шукає — він вважає, що подав.
     def claim_marker(record)
-      state = record.biomass_claim_state
-      return if state.nil? || state == :confirmed
+      return if record.biomass_claim_state.nil?
 
-      div(class: tokens("text-micro mt-1", claim_marker_color(state))) do
+      div(class: "text-micro mt-1 text-status-warning-accent") do
         record.biomass_claim_state_label
-      end
-    end
-
-    # Колір — з ТОГО САМОГО `state`, що й текст (frontend #25).
-    def claim_marker_color(state)
-      case state
-      when :sent then "text-status-info-accent"
-      when :awaiting_attestation, :manual_review then "text-status-warning-accent"
-      else "text-status-danger-accent"
       end
     end
 

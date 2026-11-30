@@ -41,7 +41,7 @@ FactoryBot.define do
     # [E.20] Фотодоказ. Споживачів ТРИ, і межі в них РІЗНІ — плутати їх дорого:
     #   • `evidence_backed?`  — repair/installation, валідація на КОЖЕН save;
     #   • `photo_required_for_biomass_claim` — biomass, валідація `on: :create`
-    #     (⛔ every-save форма вбила б Puro-тракт: обидва воркери роблять `update!`);
+    #     (⛔ every-save форма зачепила б системний `update` після підпису — `verify`);
     #   • `evidence_locked?`  — замок на видалення (усі три типи).
     # ⚠️ Цей коментар до 2026-08-24 стверджував, що на моделі гейта для biomass
     # ⛔ немає взагалі — присуд founder-а того ж дня зробив його хибним.
@@ -62,7 +62,7 @@ FactoryBot.define do
 
     trait :biomass_extraction do
       action_type      { :biomass_extraction }
-      notes            { "Extracted dead wood biomass for Puro.earth Biochar CORC certification." }
+      notes            { "Extracted dead wood biomass after the tree was found dead." }
       biomass_yield_kg { 125.50 }
     end
   end

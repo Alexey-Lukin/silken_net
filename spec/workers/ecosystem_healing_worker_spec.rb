@@ -200,16 +200,15 @@ RSpec.describe EcosystemHealingWorker, type: :worker do
     end
 
     # -----------------------------------------------------------------
-    # Afterlife Economy — Biomass Extraction (Puro.earth)
+    # Afterlife Economy — Biomass Extraction
     # -----------------------------------------------------------------
     context "when target is a Tree with biomass_extraction" do
-      # ⚖️ [E.20, 2026-08-25] Заявка більше НЕ вбиває дерево — обидві незворотні
-      # дії (смерть + CORC-паспорт) переїхали за підпис другої пари очей.
+      # ⚖️ [E.20, 2026-08-25] Заявка більше НЕ вбиває дерево — незворотна дія
+      # переїхала за підпис другої пари очей.
       it "лишає дерево живим — смерть оголошує підпис, не заявка" do
         tree = create(:tree, status: :active)
         record = create(:maintenance_record, :biomass_extraction, :with_evidence, maintainable: tree)
 
-        allow(PuroEarthPassportWorker).to receive(:perform_async)
 
         described_class.new.perform(record.id)
 
@@ -220,48 +219,12 @@ RSpec.describe EcosystemHealingWorker, type: :worker do
         tree = create(:tree, status: :deceased)
         record = create(:maintenance_record, :biomass_extraction, :with_evidence, maintainable: tree)
 
-        allow(PuroEarthPassportWorker).to receive(:perform_async)
 
         expect { described_class.new.perform(record.id) }.not_to raise_error
 
         tree.reload
         expect(tree.status).to eq("deceased")
       end
-
-  # 🔴 [E.20, ⚖️ founder 2026-08-24] Контракт ЗМІНЕНО: пускачем незворотної заявки
-  # є ПІДПИС, а не зцілення — цей воркер її більше не ставить у чергу ВЗАГАЛІ.
-  # Доти enqueue був безумовним, і атестатор мав рівно стільки часу, скільки живе
-  # джоба (`retry: 5` без власного `sidekiq_retry_in` ≈ 7–10 хв до DeadSet) —
-  # дедлайн, що селектує підпис не дивлячись, тобто рівно ту профанацію, проти
-  # якої правило «атестатор ≠ бенефіціар» і стоїть.
-  it "не оголошує смерті й не подає заявки — обидва пускачі переїхали в підпис" do
-    tree = create(:tree, status: :active)
-    record = create(:maintenance_record, :biomass_extraction, :with_evidence, maintainable: tree)
-
-    allow(PuroEarthPassportWorker).to receive(:perform_async)
-
-    described_class.new.perform(record.id)
-
-    # ⚖️ [E.20, 2026-08-25] Присуд ухвалено: гейт стереже ОБИДВІ незворотні ланки,
-    # тож і смерть дерева тепер за підписом. Заявка сама по собі не робить нічого,
-    # чого не можна відкликати.
-    expect(tree.reload.status).to eq("active")
-    expect(PuroEarthPassportWorker).not_to have_received(:perform_async)
-  end
-
-  # ⚠️ І для ЗААТЕСТОВАНОГО запису теж — інакше заявка подавалась би двічі
-  # (вдруге вже з `attest!`). Пін мусить бути саме тут: «не ставить нікому»
-  # відрізняється від «не ставить неатестованому» рівно цим прикладом.
-  it "files no claim even for an already attested record (single trigger)" do
-    tree = create(:tree, status: :active)
-    record = create(:maintenance_record, :biomass_extraction, :with_evidence, :attested, maintainable: tree)
-
-    allow(PuroEarthPassportWorker).to receive(:perform_async)
-
-    described_class.new.perform(record.id)
-
-    expect(PuroEarthPassportWorker).not_to have_received(:perform_async)
-  end
 end
 
 # -----------------------------------------------------------------

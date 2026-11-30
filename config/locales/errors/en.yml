@@ -29,7 +29,7 @@ en:
               attested_record_frozen: An attested record cannot be changed — correct a mistake with a new record.
             photos:
               required_for_action_type: required for 'repair' and 'installation' action types (Trust Protocol)
-              required_for_biomass_claim: required for a biomass-extraction claim — it leaves for an external registry irreversibly (Trust Protocol)
+              required_for_biomass_claim: required for a biomass-extraction claim — its attestation irreversibly declares the tree dead (Trust Protocol)
         naas_contract:
           attributes:
             end_date:

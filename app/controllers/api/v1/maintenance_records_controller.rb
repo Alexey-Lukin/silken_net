@@ -461,7 +461,7 @@ module Api
           # лісник дістає 422 про величину, яку ввести нічим. ⚠️ Безпечно лише
           # ПОВЕРХ інваріантів заявки (`photo_required_for_biomass_claim` +
           # `biomass_claim_is_one_way`): без них це відкривало б подання
-          # незворотної CORC-заявки без жодного доказу.
+          # незворотного оголошення загибелі дерева без жодного доказу.
           :biomass_yield_kg,
           # ⛔ `:hardware_verified` сюди НЕ повертати [UI.7]. Дім критерію —
           # `MaintenanceRecord#hardware_pulse_confirmed?`, і його сенс у тому, що

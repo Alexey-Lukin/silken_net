@@ -292,7 +292,7 @@ RSpec.describe BlockchainConfirmationWorker, type: :worker do
       expect(scope).to include(transaction, newer_sibling)
     end
 
-    it "falls back to unscoped tx_hash lookup when created_at_iso is nil (legacy/puro enqueue)" do
+    it "falls back to unscoped tx_hash lookup when created_at_iso is nil (legacy enqueue)" do
       out = create(:blockchain_transaction, wallet: wallet, tx_hash: tx_hash, status: :sent, created_at: 3.hours.ago)
 
       expect(described_class.confirmation_scope(tx_hash, nil)).to include(transaction, out)

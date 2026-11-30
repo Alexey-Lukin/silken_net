@@ -27,7 +27,7 @@ class BlockchainConfirmationWorker
   # broadcast]. `created_at >= earliest-1h` покриває ВСІ рядки батчу (всі ≥ earliest) і прунить
   # партиції, старші за earliest-1h. ⚠️ Симетричне ±1h ВИКЛЮЧИЛО б рядки >1h новіші за earliest →
   # stuck :sent. Дзеркало CeloConfirmationWorker/ARCH.50 (по tx_hash, не id — batch ділить хеш;
-  # lower-bound, не 1-sec — batch span). Fallback (created_at_iso=nil) → unscoped (legacy/puro).
+  # lower-bound, не 1-sec — batch span). Fallback (created_at_iso=nil) → unscoped (legacy).
   # 🔴 [ARCH.115] `:manual_review` ВИКЛЮЧЕНО зі скоупу, і саме тут тепер стоїть
   # double-spend guard. Подія `confirm` віднедавна приймає `:manual_review` — це дає
   # ОПЕРАТОРОВІ гардований вихід зі стану, який доти був безвихідним (монети, що

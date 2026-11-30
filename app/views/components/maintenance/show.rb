@@ -157,45 +157,30 @@ module Maintenance
     end
 
     # =========================================================================
-    # ЗАЯВКА НА CORC (Afterlife Economy) — де вона зараз і хто наступний ходить
+    # ЗАЯВКА НА ВИЛУЧЕННЯ БІОМАСИ — чи чекає вона підпису і хто ходить наступним
     # =========================================================================
-    # [E.20] Доти стан заявки не рендерився НІДЕ (`app/views` — нуль входжень) і не
-    # віддавався блупринтом, тож єдиною поверхнею провалу лишався Sidekiq DeadSet —
-    # тобто платформа адресувала оператора числом, а лісника, який ще МОЖЕ підписати,
-    # не адресувала взагалі. Заявка могла мовчки не подаватись, і подавач цього не
-    # дізнавався.
+    # [E.20] Стан, що чекає підпису, несе НАСТУПНИЙ ХІД, а не лише назву: лісник, який
+    # ще МОЖЕ підписати, мусить бути адресований тут, а не лише фільтром реєстру.
     def render_biomass_claim_panel
+      return unless @record.action_type_biomass_extraction?
+
       state = @record.biomass_claim_state
-      return if state.nil?
 
       div(class: "p-8 border border-gaia-border bg-gaia-surface space-y-4") do
-        h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".passport.heading") }
+        h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".biomass_claim.heading") }
 
-        p(class: tokens("text-lg font-light", claim_state_color(state))) do
-          MaintenanceRecord.biomass_claim_state_label(state)
+        if state
+          p(class: "text-lg font-light text-status-warning-accent") do
+            MaintenanceRecord.biomass_claim_state_label(state)
+          end
+          p(class: "text-micro text-gaia-text-muted") { t(".biomass_claim.action.#{state}") }
         end
-        # Кожен стан несе НАСТУПНИЙ ХІД, а не лише назву: стан без адресата — це
-        # рівно те, чим був DeadSet (`00_05 §7`: механізм із повісткою й без пристава).
-        p(class: "text-micro text-gaia-text-muted") { t(".passport.action.#{state}") }
 
         div(class: "space-y-3 text-tiny font-mono pt-2 border-t border-gaia-border") do
           # Одиниця живе в МІТЦІ (`yield_label` несе «(кг)»), не склеюється тут:
           # зашитий суфікс лишався б українським у всіх чотирьох локалях.
-          meta_row(t(".passport.yield_label"), @record.biomass_yield_kg&.to_s || t("ui.measurement.not_measured"))
-          meta_row(t(".passport.tx_label"), @record.biomass_passport_tx_hash.presence || t(".passport.none"))
-          meta_row(t(".passport.corc_label"), @record.puro_earth_corc_ref.presence || t(".passport.none"))
+          meta_row(t(".biomass_claim.yield_label"), @record.biomass_yield_kg&.to_s || t("ui.measurement.not_measured"))
         end
-      end
-    end
-
-    # [UI.1 + frontend #25] Колір деривується З ТОГО САМОГО `state`, що й текст —
-    # інакше він стає другим, власним прочитанням поля й бреше окремо від підпису.
-    def claim_state_color(state)
-      case state
-      when :confirmed          then "text-gaia-primary-strong"
-      when :sent               then "text-status-info-accent"
-      when :awaiting_attestation, :manual_review then "text-status-warning-accent"
-      else "text-status-danger-accent"
       end
     end
 

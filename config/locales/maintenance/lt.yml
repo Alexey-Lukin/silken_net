@@ -10,19 +10,14 @@ lt:
       repair: Remontas
     biomass_claim_states:
       awaiting_attestation: Laukia patvirtinimo
-      confirmed: Paraiška patvirtinta
-      failed: Tinklas atmetė inkarą
-      manual_review: Reikalingas rankinis sutikrinimas
-      not_filed: Paraiška nepateikta
-      sent: Inkaras išsiųstas, kvitas dar neįrodytas
     create_error_title: Klaida rituale
     edit_title: 'Redaguoti įrašą // #%{id}'
     form:
       action_prompt: "— Pasirinkite įsikišimo tipą —"
       action_type: Veiksmo tipas
       afterlife:
-        heading: Afterlife Economy // Puro.earth
-        hint: Tik «Biomasės išgavimui». Kitam eiguliui patvirtinus, toks įrašas paskelbia medį negyvu ir pateikia NEGRĮŽTAMĄ CORC paraišką išoriniam registrui — nė vieno iš šių veiksmų atšaukti nebegalima.
+        heading: Afterlife Economy
+        hint: Tik «Biomasės išgavimui». Kitam eiguliui patvirtinus, toks įrašas paskelbia medį negyvu — to atšaukti nebegalima.
         yield_kg: Išgauta biomasė (kg)
       cancel: Atšaukti
       evidence:
@@ -95,6 +90,11 @@ lt:
         one: "%{count} nuotrauka"
         other: "%{count} nuotraukų"
     show:
+      biomass_claim:
+        action:
+          awaiting_attestation: Laukia kito eigulio parašo — to, kuris šio darbo neatliko. Parašas paskelbs medį negyvu.
+        heading: Biomasės išgavimo paraiška
+        yield_label: Išgauta biomasė (kg)
       cost:
         heading: OpEx suskirstymas
         labor_label: Darbas
@@ -150,17 +150,4 @@ lt:
         updated: Atnaujinta
       notes:
         heading: Lauko pastabos
-      passport:
-        action:
-          awaiting_attestation: Paraiška dar nepateikta. Ją pateikia kito eigulio parašas — to, kuris šio darbo neatliko.
-          confirmed: Įrodymas patvirtintas, paraiška perduota Puro.earth registrui.
-          failed: Tinklas atmetė inkarą. Pakartotinis inkaravimas — operatoriaus sprendimas.
-          manual_review: Inkaro likimas nenustatytas. Reikalingas operatoriaus rankinis sutikrinimas.
-          not_filed: Parašas yra, bet paraiška nepasiekė registro. Reikalingas platformos operatoriaus įsikišimas.
-          sent: Inkaras tinkle; kvito patvirtinimas ateis automatiškai.
-        corc_label: CORC registro numeris
-        heading: CORC paraiška // Puro.earth
-        none: nėra
-        tx_label: Inkaras tinkle (TX)
-        yield_label: Išgauta biomasė (kg)
     show_title: 'Įrašas // #%{id}'

@@ -15,9 +15,8 @@ class MaintenanceRecordBlueprint < Blueprinter::Base
     # упевнений `0.0`. Інтегратор не мав жодного способу відрізнити «візит нічого
     # не коштував» від «вартість не вводили».
     field(:total_cost) { |r| r.total_cost&.round(2) }
-    # [E.20] Стан заявки на CORC — ДЕРИВАЦІЯ, не сира колонка: `biomass_passport_status`
-    # сам по собі не розрізняє «підпису ще немає» від «підпис є, заявка не пішла»,
-    # а це два різні адресати. `nil` для не-biomass записів — питання до них не стоїть.
+    # [E.20] Стан заявки на біомасу — ДЕРИВАЦІЯ: `awaiting_attestation` або `nil`
+    # (підписана заявка й не-biomass записи стану не мають).
     field(:biomass_claim_state) { |r| r.biomass_claim_state }
     field(:attested_at)
     field(:photo_count) { |r| r.photos.size }
@@ -31,8 +30,7 @@ class MaintenanceRecordBlueprint < Blueprinter::Base
 
     # Показові поля заявки — лише на картці запису: у списку вони шум, а їхня
     # відсутність доти робила JSON-споживача сліпим рівно там само, де UI.
-    fields :biomass_yield_kg, :biomass_passport_status,
-           :biomass_passport_tx_hash, :puro_earth_corc_ref
+    fields :biomass_yield_kg
 
     field(:photo_urls) do |r, options|
       r.photos.map do |photo|

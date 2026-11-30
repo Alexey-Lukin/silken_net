@@ -15,7 +15,7 @@ module Web3
   #
   # До цього класу присвоєння в усьому `app/` існувало РІВНО ОДНЕ —
   # `Ethereum::StateAnchorService` (L1). Кожен Polygon/Celo-transact грошового
-  # шляху (`mint` · `batchMint` · `slashUpTo` · Etherisc · Puro · Celo-reward) їхав на
+  # шляху (`mint` · `batchMint` · `slashUpTo` · Etherisc · Celo-reward) їхав на
   # gem-дефолтах.
   #
   # ⚠️ НАПРЯМОК РИЗИКУ ІНВЕРСНИЙ ДО ІНТУЇЦІЇ: 42.69 Gwei — не стеля ВИТРАТ, а

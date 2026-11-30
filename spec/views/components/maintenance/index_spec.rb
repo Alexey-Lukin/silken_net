@@ -68,15 +68,14 @@ RSpec.describe Maintenance::Index do
   let(:html) { render_component(records: [ record ], pagy: mock_pagy) }
 
   # =========================================================================
-  # [E.20] МАРКЕР ЗАСТРЯГЛОЇ ЗАЯВКИ У САМОМУ РЯДКУ
+  # [E.20] МАРКЕР «ЧЕКАЄ ПІДПИСУ» У САМОМУ РЯДКУ
   # Він стоїть у рядку, а не лише за фільтром, свідомо: фільтр знаходить того, хто
   # вже ШУКАЄ, а подавач заявки не шукає — він вважає, що подав.
   # =========================================================================
   describe "biomass claim marker" do
-    def biomass_row(attested_by_id: nil, passport: nil)
+    def biomass_row(attested_by_id: nil)
       r = build_record(id: 42, action_type: :biomass_extraction, notes: "Biomass extraction")
       r.biomass_yield_kg = 125.5
-      r.biomass_passport_status = passport
       r.attested_by_id = attested_by_id
       r
     end
@@ -90,17 +89,9 @@ RSpec.describe Maintenance::Index do
       expect(out).to include("Awaiting attestation")
     end
 
-    it "відрізняє «підписано, але не подано»" do
+    it "мовчить на підписаній заявці" do
       out = render_component(records: [ biomass_row(attested_by_id: 99) ], pagy: mock_pagy)
-      expect(out).to include("Claim not filed")
-    end
-
-    # Єдиний стан, що мовчить: доти заявки в реєстрі НЕМА, хай яка причина.
-    it "мовчить лише на підтвердженій заявці" do
-      out = render_component(records: [ biomass_row(attested_by_id: 99, passport: "confirmed") ], pagy: mock_pagy)
-
-      expect(out).not_to include("Claim confirmed")
-      expect(out).not_to include("Claim not filed")
+      expect(out).not_to include("Awaiting attestation")
     end
 
     it "пропонує чергу «чекають засвідчення» у смузі фільтрів" do

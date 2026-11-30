@@ -55,16 +55,16 @@ class MaintenanceRecord < ApplicationRecord
   end
 
   # --- ТИПИ РОБІТ (The Intervention) ---
-  # biomass_extraction (5) — Afterlife Economy: extraction of dead wood for
-  # Puro.earth Biochar CORC certification. Triggers D-MRV "Biomass Passport"
-  # generation via PuroEarthPassportWorker, anchoring provenance on-chain.
+  # biomass_extraction (5) — вилучення мертвої деревини; підпис другого лісника
+  # (`attest!`) оголошує дерево загиблим. Заявку CORC у Puro.earth знято зі зрізом
+  # W5 (⚖️ 01_03 §4 ⊕ «П4 — W5»).
   enum :action_type, {
     installation: 0,      # Монтаж
     inspection: 1,        # Огляд
     cleaning: 2,          # Очищення (панелі/датчики)
     repair: 3,            # Ремонт заліза
     decommissioning: 4,   # Демонтаж
-    biomass_extraction: 5  # Вилучення біомаси (Puro.earth Biochar)
+    biomass_extraction: 5  # Вилучення біомаси
   }, prefix: true
 
   # [I18N.1] Людська назва ДІЇ обслуговування — найбільша enum-родина дерева.
@@ -85,49 +85,6 @@ class MaintenanceRecord < ApplicationRecord
 
   def action_type_label
     self.class.action_type_label(action_type)
-  end
-
-  # [PERF.1(д)] Lifecycle Puro-анкера — «третя форма» (присуд founder 2026-08-20):
-  # власні стани на носії хеша за прецедентом EthereumAnchor, БЕЗ грошової таблиці
-  # (`blockchain_transactions` — про рух коштів; втискати туди анкер означало б
-  # або отруїти `net_minted_supply`, або завести 4-й token_type на 4 доми).
-  # nil = анкер не broadcast'ився. Phase 2 (REST у Puro) гейтована на :confirmed —
-  # on_chain_proof не віддається в зовнішній реєстр, доки receipt не доведено.
-  enum :biomass_passport_status, {
-    sent: "sent",                  # broadcast пішов, receipt ще не доведено
-    confirmed: "confirmed",        # receipt success — доказ справжній, Phase 2 відкрито
-    failed: "failed",              # EVM revert — термінал; re-anchor = console-рішення
-    manual_review: "manual_review" # poll вичерпано, доля невідома — людина на polygonscan
-  }, prefix: :biomass_passport
-
-  # Гардовані переходи (прецедент EthereumAnchor ARCH.66): with_lock + status-гард =
-  # перехід рівно-раз проти гонки двох поллерів (retry-after-redeploy). confirm/fail
-  # приймають і :manual_review — гардований людський вихід після console-звірки;
-  # escalate лише з :sent (не ре-ескалює вже-ескальоване). block/gas НЕ зберігаємо
-  # свідомо: споживача немає, доказ живе в реєстрі Puro (⊥ EthereumAnchor, де
-  # компоненти читає зовнішній аудитор L1-якоря).
-  def confirm_biomass_passport!
-    with_lock do
-      return false unless biomass_passport_sent? || biomass_passport_manual_review?
-
-      update!(biomass_passport_status: :confirmed)
-    end
-  end
-
-  def fail_biomass_passport!
-    with_lock do
-      return false unless biomass_passport_sent? || biomass_passport_manual_review?
-
-      update!(biomass_passport_status: :failed)
-    end
-  end
-
-  def escalate_biomass_passport!
-    with_lock do
-      return false unless biomass_passport_sent?
-
-      update!(biomass_passport_status: :manual_review)
-    end
   end
 
   # --- ВАЛІДАЦІЇ ---
@@ -154,16 +111,13 @@ class MaintenanceRecord < ApplicationRecord
   # невалідним після першого ж `find` [ARCH.91].
   validate :photos_required_for_critical_actions
   # [E.20, ⚖️ founder 2026-08-24] Заявка на вилучення біомаси веде до
-  # `declare_deceased!` (→ слешинг-тракт) і до НЕЗВОРОТНОЇ CORC-заявки в
-  # зовнішній реєстр — тож вона мусить приходити з доказом ВІД ДВЕРЕЙ, а не
-  # ловитись за три ланки звідси.
+  # `declare_deceased!` (→ слешинг-тракт, незворотний) — тож вона мусить приходити
+  # з доказом ВІД ДВЕРЕЙ, а не ловитись за три ланки звідси.
   #
   # 🔴 Умова спрацювання — «ТИП щойно став biomass», і кожна з трьох альтернатив
-  # виміряно гірша. (а) Every-save форма (як у сусіда вище) зламала б Puro-тракт:
-  # обидва воркери роблять `update!` на вже-створеному записі, а
-  # `sidekiq_retries_exhausted` поллера кличе `escalate_biomass_passport!`
-  # усередині `rescue` — `RecordInvalid` полетів би незловленим і запис завис би в
-  # `:sent` назавжди. (б) `on: :create` лишає ОБХІД: `maintenance_records#update`
+  # виміряно гірша. (а) Every-save форма (як у сусіда вище) зачепила б системного
+  # писача після підпису: `verify` робить `update(hardware_verified: true)` на
+  # вже-створеному записі, і запис без фото провалив би пульс вузла. (б) `on: :create` лишає ОБХІД: `maintenance_records#update`
   # пермітить `:action_type`, тож запис створюють як `inspection` (фото не
   # потрібні) і переводять у biomass наступним запитом. (в) Заборона міняти тип
   # узагалі — ширше рішення, ніж вимагає предмет. ⊥ ARCH.91 відкинув `on: :create`
@@ -173,20 +127,17 @@ class MaintenanceRecord < ApplicationRecord
   validate :photo_required_for_biomass_claim
   # 🔴 [E.20] ОДНОСТОРОННІ двері, і без них замок доказу знімається одним
   # enum-полем: `biomass → inspection` вимикає і presence `biomass_yield_kg`, і
-  # `evidence_locked?` — після чого фото, на якому стоїть виданий у зовнішньому
-  # реєстрі CORC, знищується `purge_later` (незворотно) ТИМ САМИМ актором, проти
+  # `evidence_locked?` — після чого фото, на якому стоїть оголошена загибель
+  # дерева, знищується `purge_later` (незворотно) ТИМ САМИМ актором, проти
   # якого гейт і будувався. `action_type` клієнт-керований (`maintenance_params`),
   # `attr_readonly` на ньому немає, політики теж — тож єдиний носій правила тут.
   validate :biomass_claim_is_one_way
   # 🔒 [SEC.37, ⚖️ founder 2026-10-24] Засвідчений запис НЕЗМІННИЙ: помилку виправляє
   # НОВИЙ запис, не правка під чужим підписом. Форма fail-closed — перелічено те, що
-  # після підпису ще ПИШЕТЬСЯ, тож нова колонка замерзає сама. Писачі винятку —
-  # системні, не людські: Puro-воркери (паспорт → CORC) і `verify` (пульс вузла,
-  # `#hardware_pulse_confirmed?`). Фото — ті самі двері: кадр, доданий після підпису,
+  # після підпису ще ПИШЕТЬСЯ, тож нова колонка замерзає сама. Писач винятку —
+  # системний, не людський: `verify` (пульс вузла, `#hardware_pulse_confirmed?`). Фото — ті самі двері: кадр, доданий після підпису,
   # підписаним не є. ⚠️ Звʼязку «цей запис виправляє N» немає — новий стоїть поруч.
-  WRITABLE_AFTER_ATTESTATION = %w[
-    biomass_passport_tx_hash biomass_passport_status puro_earth_corc_ref hardware_verified
-  ].freeze
+  WRITABLE_AFTER_ATTESTATION = %w[hardware_verified].freeze
   validate :attested_record_is_frozen, on: :update
 
   # Тип вкладень — тільки зображення, max 20 МБ кожне, max 10 фото на запис
@@ -300,9 +251,8 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
   #   • `evidence_backed?` — «чи фото обовʼязкові на КОЖЕН save» (валідація);
   #   • `evidence_locked?` — «чи фото цього запису НЕЗНИЩЕННІ» (гард + кнопка).
   # ⛔ Не зливати назад і ⛔ не додавати `biomass_extraction` у предикат вище:
-  # валідація там оголошена БЕЗ `on:`, а обидва Puro-воркери роблять `update!` на
-  # вже-створеному записі — вимога поїхала б на кожен їхній save і завісила б
-  # паспорт у `:sent` назавжди (механіка — [ARCH.91] + картка воркера `04_02 §11`).
+  # валідація там оголошена БЕЗ `on:`, а системний писач `verify` робить `update` на
+  # вже-створеному записі — вимога поїхала б на кожен його save (механіка — [ARCH.91]).
   # Для biomass доказ вимагається ОДИН раз, на створенні (`on: :create` вище).
   # ⚠️ Власного `system_generated`-гарда тут НЕ ТРЕБА: `evidence_backed?` уже його
   # несе, а biomass-заявка системною бути не може за побудовою (валідація нижче не
@@ -357,8 +307,6 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
       maintainable.declare_deceased! if action_type_biomass_extraction? && !maintainable.deceased?
     end
 
-    # Поза транзакцією СВІДОМО: enqueue до коміту дає джобу, яка не бачить рядка.
-    PuroEarthPassportWorker.perform_async(id) if action_type_biomass_extraction?
     true
   end
 
@@ -366,23 +314,14 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
     attested_by_id.present?
   end
 
-  # [E.20] Дім питання «де зараз заявка на CORC», і він ОДИН, бо читачів троє:
-  # сторінка запису, рядок реєстру й блупринт. `biomass_passport_status` сам по
-  # собі на це не відповідає — його `nil` не розрізняє «підпису ще немає» від
-  # «підпис є, а заявка не пішла», а це два РІЗНІ адресати: перше лікує інший
-  # лісник, друге — оператор.
-  #
-  # 🔴 Порожній паспорт при наявному підписі НЕ є транзієнтним станом «джоба в
-  # дорозі», і поріг тут не потрібен: `PuroEarthPassportWorker` вичерпує ретраї за
-  # ≈7–10 хв і осідає в DeadSet, після чого `biomass_passport_status` не зміниться
-  # НІКОЛИ без консольного re-enqueue. Тобто «не подано» правдиве в обох випадках,
-  # і вигаданий таймер лише додав би третю відповідь на те саме питання.
+  # [E.20] Дім питання «чи чекає заявка на біомасу підпису другого лісника», і він
+  # ОДИН, бо читачів троє: сторінка запису, рядок реєстру й блупринт. Стан один —
+  # `:awaiting_attestation`; підписана заявка стану не має (nil), бо заявку CORC у
+  # зовнішній реєстр знято зі зрізом W5 (⚖️ 01_03 §4 ⊕ «П4 — W5»).
   def biomass_claim_state
     return nil unless action_type_biomass_extraction?
-    return :awaiting_attestation unless attested?
-    return :not_filed if biomass_passport_status.blank?
 
-    biomass_passport_status.to_sym
+    :awaiting_attestation unless attested?
   end
 
   # [I18N.1] Мітка стану заявки — дзеркало `ACTION_TYPE_LABEL_SCOPE`, і з тієї ж
@@ -496,14 +435,12 @@ end
   # колонкою, що й сусід: платформа камери не має.
   # ⛔ Винятку для `system_generated` тут НЕМА, і це не пропуск, а протилежність
   # сусідові: платформа камери не має (тому її записи звільнені від Evidence
-  # Protocol) — отже вона й НЕ МОЖЕ подавати заявку, що виходить у зовнішній
-  # реєстр. Скопійований виняток був би дірою з виглядом однорідності: гейт
-  # паспортного воркера системних записів не звільняє, тож звільнений тут запис
-  # усе одно помер би там — лише пізніше й тихіше.
+  # Protocol) — отже вона й НЕ МОЖЕ подавати заявку, що оголошує дерево загиблим.
+  # Скопійований виняток був би дірою з виглядом однорідності.
   def photo_required_for_biomass_claim
     return unless action_type_biomass_extraction?
     # Лише в мить, коли запис СТАЄ заявкою на біомасу — на створенні або на зміні
-    # типу. Пізніші `update!` Puro-воркерів сюди не входять за побудовою.
+    # типу. Пізніші системні `update` (як `verify`) сюди не входять за побудовою.
     return unless new_record? || action_type_changed?
     return if photos.any?
 
