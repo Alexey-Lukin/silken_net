@@ -126,9 +126,10 @@ the guard that enforces it.
 
 ### Boundary C — Telemetry → integrity check and anchored record
 *Crosses:* the device Z-value + DID + chaotic data.
-*Trust shift:* backend-unpacked data → a record committed by the weekly L1 anchor. The external IoTeX W3bstream
-attestation was removed by the W5 cut ([`00_07`](00_07_Action_Plan_Tracker.md) DOC-T.131); no third party
-attests the telemetry today.
+*Trust shift:* backend-unpacked data → a record committed by the weekly L1 anchor once its contract is deployed
+([`05_04`](05_04_Ethereum_L1_State_Anchor.md)). The IoTeX W3bstream verification leg — never activated (no
+endpoint provisioned) — was removed by the W5 cut ([`00_07`](00_07_Action_Plan_Tracker.md) DOC-T.131); no
+third party has attested the telemetry.
 *Guard:* **Dual-Computation Integrity** — backend (`SilkenNet::Attractor`, IEEE-754 double) and device
 (mruby Float) compute Z from the same persisted state with identical Lorenz constants (owned in
 [`03_04`](03_04_mruby_Lorenz_Attractor.md)); a divergence beyond tolerance was meant to flag tampering — ⚠️ measured blind to the homeostasis forger (FW.66 leg 1, 2026-10-05): it woke honest trees with a desynchronised chain and never a forger who always claims homeostasis, so it now feeds its own counter, not the fraud P0; under the ratified branch (Б) Lorenz leaves the device, and this boundary is guarded by the CCM MIC + the replay bound SEC.40 + QATT + the E.60 raw-record anchor — ⚠️ leaf v2 landed 2026-10-11 (FW.66 S8) and commits to the IDENTITY of the raw CCM air frame, not to a measurement: the frame is ciphertext under a session key the ratchet destroys, so its MIC and contents are checkable only by the key holder while that key lives. Since FW.66 S8b (ratified 2026-10-11) the v2 leaf also carries what the server DERIVED from the frame — the EMA input of the points formula (the server's statement) and the frame's points before weighting (0 or the v2 formula of that input, frozen with the leaf version; their consistency is checked offline, not the input) — plus the sha256 of the Queen-signed QATT envelope of its batch; the lineage bundle carries those envelopes and the offline verifier checks their Ed25519 signatures (strict, S < L — SEC.43) under a key whose registration is recorded in the org AuditLog chain (the weekly anchor's leaf0 seals the heads of ALL AuditLog chains, and the bundle carries the path from its own organization's head — ARCH.122). The measurement itself stays issuer-asserted (the issuer holds the session keys), and since DOC-T.131 the bundle carries no tx amounts — it is built from anchor windows, not mints (the family coefficient and the E.64 bucket that turn leaf points into an amount apply outside the leaf) (DCI, SEC.11 in
@@ -149,7 +150,8 @@ pattern lives on in `app/controllers/api/v1/helium_sos_controller.rb` (the Queen
   `oracle_status_fulfilled?` (the guard still stands in code, but since the W5 cut Path 1 is unreachable —
   Boundary D); the KYC gate applies to **ALL paths**: `Wallet#kyc_approved_for_minting?`
   (beneficiary of the destination address — own status, or the custodial organization's; KYC.1) —
-  non-approved wallets are per-tx SKIPPED (stay `:pending`); a compromised peaq DID is skipped (the flag has
+  non-approved wallets are per-tx SKIPPED (stay `:pending`); since the W5 cut removed the KYC provider there is
+  no runtime writer of `approved`, so only seeded statuses pass; a compromised peaq DID is skipped (the flag has
   had no writer since the W5 cut removed its runbook step).
 - **Signer separation** — minting uses a different secp256k1 key from slashing (E.2); a leaked minter key
   does not enable slashing.
@@ -236,8 +238,7 @@ An assurance case is credible because it states what is **not** yet fully closed
 - **Pre-mainnet.** No PRODUCTION deployment of the application has run yet (infrastructure provisioned 2026-08-31); the staging slot `canopy` has deployed through `kamal deploy` since 2026-09-02 on testnet twins, so the deploy-time guards (`verify-secrets`, force_ssl,
   HSTS) are CI-verified AND exercised live there — not yet on production.
 - **External-trust assumptions.** The argument assumes that the chains finalize honestly and that a hostile
-  host operator cannot defeat container attestation — defended where code can (HMAC on the inbound SOS webhook,
-  signed images, multi-RPC fallback — which, measured, does not yet cascade on a transport-level failure: open
+  host operator cannot defeat container attestation — defended where code can (signed images, multi-RPC fallback — which, measured, does not yet cascade on a transport-level failure: open
   item INF.22) but not eliminated.
 - **Secrets live in a running process on a host we do not physically control (at-rest ≠ runtime).** Anyone with
   root on that host reads `/proc/<pid>/environ`, so at-rest encryption cannot hide a secret that must be live
@@ -250,7 +251,7 @@ An assurance case is credible because it states what is **not** yet fully closed
   forges sessions and every `generates_token_for` token; its *runtime* need was dissolved on 2026-09-02 (Phase-2 shipped: no process carries it; the vault holds only `secret_key_base`, which travels as its own secret — so the irreplaceable key is now `SECRET_KEY_BASE`)
   (credentials→ENV shipped 2026-07; the Phase-2 drop shipped 2026-09-02 — `SEC.22`), and both master keys are effectively
   un-rotatable today. Until those land they are provider-visible; bounded-blast operational credentials
-  (`REDIS_URL`, the DB-access credential, per-vendor API keys, webhook HMACs) stay resident by design.
+  (`REDIS_URL`, the DB-access credential, per-vendor API keys, the webhook HMAC secret) stay resident by design.
   ⊕ [DOC-T.131 · W5, 2026-11-30] The Solana rail is cut, so the key below no longer exists; the verdict is
   kept as the grounds that wake with the rail if it ever returns (its float instrument and its name in
   `anchor_coap_env_spec` left with it).
