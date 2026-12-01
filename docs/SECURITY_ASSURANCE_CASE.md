@@ -9,7 +9,7 @@
 > **Scope.** The software produced by the project: the Rails backend (`app/`, `lib/`, `config/`), the STM32
 > firmware (`firmware/`), the Solidity contracts (`contracts/`), and the CI/CD + deploy configuration
 > (`.github/`, `deploy/`, `terraform/`). It excludes third-party infrastructure operated by others
-> (Postgres, Redis, the chains, Chainlink DON, the operator of whatever host runs the backend) except where SilkenNet code defends against
+> (Postgres, Redis, the chains, the operator of whatever host runs the backend) except where SilkenNet code defends against
 > their misbehaviour.
 >
 > **Status.** Living document — last reviewed 2026-07-16. This is a *synthesis*: it argues and points to the
@@ -124,32 +124,33 @@ the guard that enforces it.
   validation home is `valid_sensor_data?` in the unpacker service (`CLAUDE.md`,
   [`05_02`](05_02_Proof_of_Growth_Pipeline.md)).
 
-### Boundary C — Telemetry → IoTeX W3bstream verification
+### Boundary C — Telemetry → integrity check and anchored record
 *Crosses:* the device Z-value + DID + chaotic data.
-*Trust shift:* backend-unpacked data → externally attested proof.
+*Trust shift:* backend-unpacked data → a record committed by the weekly L1 anchor. The external IoTeX W3bstream
+attestation was removed by the W5 cut ([`00_07`](00_07_Action_Plan_Tracker.md) DOC-T.131); no third party
+attests the telemetry today.
 *Guard:* **Dual-Computation Integrity** — backend (`SilkenNet::Attractor`, IEEE-754 double) and device
 (mruby Float) compute Z from the same persisted state with identical Lorenz constants (owned in
 [`03_04`](03_04_mruby_Lorenz_Attractor.md)); a divergence beyond tolerance was meant to flag tampering — ⚠️ measured blind to the homeostasis forger (FW.66 leg 1, 2026-10-05): it woke honest trees with a desynchronised chain and never a forger who always claims homeostasis, so it now feeds its own counter, not the fraud P0; under the ratified branch (Б) Lorenz leaves the device, and this boundary is guarded by the CCM MIC + the replay bound SEC.40 + QATT + the E.60 raw-record anchor — ⚠️ leaf v2 landed 2026-10-11 (FW.66 S8) and commits to the IDENTITY of the raw CCM air frame, not to a measurement: the frame is ciphertext under a session key the ratchet destroys, so its MIC and contents are checkable only by the key holder while that key lives. Since FW.66 S8b (ratified 2026-10-11) the v2 leaf also carries what the server DERIVED from the frame — the EMA input of the points formula (the server's statement) and the frame's points before weighting (0 or the v2 formula of that input, frozen with the leaf version; their consistency is checked offline, not the input) — plus the sha256 of the Queen-signed QATT envelope of its batch; the lineage bundle carries those envelopes and the offline verifier checks their Ed25519 signatures (strict, S < L — SEC.43) under a key whose registration is recorded in the org AuditLog chain (the weekly anchor's leaf0 seals the heads of ALL AuditLog chains, and the bundle carries the path from its own organization's head — ARCH.122). The measurement itself stays issuer-asserted (the issuer holds the session keys), and since DOC-T.131 the bundle carries no tx amounts — it is built from anchor windows, not mints (the family coefficient and the E.64 bucket that turn leaf points into an amount apply outside the leaf) (DCI, SEC.11 in
 [`05_02`](05_02_Proof_of_Growth_Pipeline.md)). Per-device signing strengthens along the trust-origin ladder
 (L0 custodial → L1 gateway → L2 SE050 device).
 
-### Boundary D — Chainlink callback → minting trigger
-*Crosses:* the oracle result + `request_id`.
-*Trust shift:* off-chain oracle computation → on-chain trigger.
-*Guards:*
-- **HMAC-SHA256 signature verification** — `app/controllers/api/v1/oracle_callbacks_controller.rb`
-  (`verify_chainlink_signature!`); under `WEB3_STRICT_MODE` a missing secret fails closed.
-- **Atomic, idempotent state machine** — the callback transitions `oracle_status` only `WHERE
-  oracle_status = 'dispatched'`; a replayed callback updates zero rows → 409 (no double-trigger).
+### Boundary D — Chainlink callback → minting trigger (removed)
+*Removed by the W5 cut* (`da4e3acae`, [`00_07`](00_07_Action_Plan_Tracker.md) DOC-T.131): the callback endpoint,
+its route, throttle and HMAC check are gone, and Path 1 entered minting only through it — so this boundary
+no longer exists. Its guards' code is on the restore tag `pre-web3-cut-2026-11-30`; the inbound-webhook HMAC
+pattern lives on in `app/controllers/api/v1/helium_sos_controller.rb` (the Queen's SOS beacon webhook).
 
 ### Boundary E — Minting gate (verified telemetry → on-chain mint)
 *Crosses:* growth_points, recipient, amount.
 *Trust shift:* backend-verified data → irreversible token issuance.
 *Guards* (`app/services/blockchain_minting_service.rb`):
 - **Guard clauses** — Path 1 (telemetry-driven) refuses unless `verified_by_iotex?` **and**
-  `oracle_status_fulfilled?`; the KYC gate applies to **ALL paths**: `Wallet#kyc_approved_for_minting?`
+  `oracle_status_fulfilled?` (the guard still stands in code, but since the W5 cut Path 1 is unreachable —
+  Boundary D); the KYC gate applies to **ALL paths**: `Wallet#kyc_approved_for_minting?`
   (beneficiary of the destination address — own status, or the custodial organization's; KYC.1) —
-  non-approved wallets are per-tx SKIPPED (stay `:pending`); a compromised peaq DID is skipped.
+  non-approved wallets are per-tx SKIPPED (stay `:pending`); a compromised peaq DID is skipped (the flag has
+  had no writer since the W5 cut removed its runbook step).
 - **Signer separation** — minting uses a different secp256k1 key from slashing (E.2); a leaked minter key
   does not enable slashing.
 - **Double-spend guard** — `BlockchainTransaction` AASM `manual_review` state freezes funds when a tx state
@@ -234,9 +235,10 @@ An assurance case is credible because it states what is **not** yet fully closed
   phishing-proof factor remains unclaimed.
 - **Pre-mainnet.** No PRODUCTION deployment of the application has run yet (infrastructure provisioned 2026-08-31); the staging slot `canopy` has deployed through `kamal deploy` since 2026-09-02 on testnet twins, so the deploy-time guards (`verify-secrets`, force_ssl,
   HSTS) are CI-verified AND exercised live there — not yet on production.
-- **External-trust assumptions.** The argument assumes the Chainlink DON behaves per its own fraud-proof
-  model, that the chains finalize honestly, and that a hostile host operator cannot defeat container attestation —
-  defended where code can (HMAC on callbacks, signed images, multi-RPC fallback) but not eliminated.
+- **External-trust assumptions.** The argument assumes that the chains finalize honestly and that a hostile
+  host operator cannot defeat container attestation — defended where code can (HMAC on the inbound SOS webhook,
+  signed images, multi-RPC fallback — which, measured, does not yet cascade on a transport-level failure: open
+  item INF.22) but not eliminated.
 - **Secrets live in a running process on a host we do not physically control (at-rest ≠ runtime).** Anyone with
   root on that host reads `/proc/<pid>/environ`, so at-rest encryption cannot hide a secret that must be live
   in the process. The *unbounded-fraud* keys are being moved out of process memory — EVM signing → GCP-KMS
