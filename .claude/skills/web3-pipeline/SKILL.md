@@ -13,7 +13,7 @@ description: "Use when working on the silken_net Web3 / on-chain surface — the
 |----------|---------------|
 | `CLAUDE.md §1` + `§6` | overview (§1); web3 gotchas (§6: manual_review, mint guards, partition-pruning) |
 | `docs/05_01_Multichain_Architecture.md` | the stack (W5 removed eight external chains — Polygon and the L1 anchor remain), WEB3_STRICT_MODE (§5 boot-guard + per-service cards) |
-| `docs/05_02_Proof_of_Growth_Pipeline.md` | Minting sequence, oracle callbacks, `[DOC.7]` guard inventory, trust-origin ladder L0/L1/L2 |
+| `docs/05_02_Proof_of_Growth_Pipeline.md` | Minting sequence, `[DOC.7]` guard inventory (the PATH 1 oracle callback — a W5 tombstone, its guard dead until W1), trust-origin ladder L0/L1/L2 |
 | `docs/05_03_Tokenomics_SCC_and_SFC.md` | Solidity contracts (SCC ERC-20, SFC), roles, batchMint, **Dynamic Tax** (S6.17 governance-aware — home) |
 | `docs/05_04_Ethereum_L1_State_Anchor.md` | Weekly SHA-256 state-root → Ethereum L1; `StateRootAnchor` + the DOUBLE-ANCHOR intent-marker pattern that ARCH.45 idempotency reuses; **§5.1 confirmation-lifecycle [ARCH.66]** (`EthereumAnchorConfirmationWorker` poll→confirm/fail/manual_review + `StuckSentAnchorSweeperWorker` + reorg-gate); ARCH.13 EigenLayer-AVS cost-opt |
 | `docs/05_05_Slashing_and_Risk_Policy.md` | Slashing/risk: cause A/B/C, positive-A evidence gate, convex penalty formula + `penalty_factor` de-correlation, insurance |
@@ -32,10 +32,10 @@ unit/direction trap, the minting guard-clauses, SLASH-1 positive-A — are inlin
 
 <!-- WEB3-GOTCHAS-INDEX:AUTO — generated from gotchas.md by `ruby scripts/guard_craft_index.rb --write`; edit rules THERE, never here -->
 
-1. `WEB3_STRICT_MODE` is belt-and-suspenders, not the switch — the Hadron stub, the callback HMAC and the IoTeX fallback all fail-closed in prod REGARDLESS of the flag
+1. `WEB3_STRICT_MODE` is belt-and-suspenders, not the switch — the live hardened readers (the `Web3NetworkGuard` boot guard and the Helium-webhook HMAC) fail-closed in prod REGARDLESS of the flag
 1a. A monitoring read that MUTATES what it reports is not a probe — and both circuit breakers in this tree had exactly that
 1b. `WEB3_STRICT_MODE` is not the switch — but a switch now EXISTS, for the other half of what `production` used to mean
-1c. IoTeX/W3bstream is ACTIVATION-GATED since 2026-09-02 — an unconfigured leg enqueues NOTHING, and the «fail-closed raise at call» that gotcha 1 still describes was the shape that burned ~85 % of a slot's jobs
+1c. An unconfigured external leg is gated on ENQUEUE, never on the call — its «fail-closed raise at call» is a retry ladder, not a guard, and on IoTeX/W3bstream that shape burned ~85 % of a slot's jobs
 1d. The reflex of 1c had a SIBLING it never reached, and the sibling was found by the first live traffic rather than by the sweep that ratified the rule
 1e. Правило 1d ПРОГНАНО по всьому дереву 2026-09-04, і воно недорахувало себе: негейтованих ніг лишалось ТРИ, а не одна — але лік у них РІЗНИЙ, бо різнить не форма виразу, а ТРАНСПОРТ
 2. `manual_review` — не черга на розгляд, а DOUBLE-SPEND GUARD: tx_hash є, результат невідомий, кошти заблоковані до ручної перевірки
@@ -48,7 +48,7 @@ unit/direction trap, the minting guard-clauses, SLASH-1 positive-A — are inlin
 9. Slashing uplift combines CORRELATED signals with `max()`, never a sum — and its two predicates have OPPOSITE defaults (whitelist ⊥ blacklist)
 10. Persist the `:pending` intent BEFORE the on-chain call, and treat `:manual_review` as age-UNBOUNDED — a windowed re-fire is a calendar bug, not a race
 11. The whole economic parameter set is DAO-live through `SystemParameter` — a hardcoded constant on that path is already wrong
-12. The mint KYC-gate reads the BENEFICIARY — and in the PRODUCTION SLOT it is TODAY a closed door, not a filter: the vendor does not exist, so `pending` never lifts on EITHER branch and every beneficiary is dropped each cycle (canopy: only seed-approved wallets pass; dev/test: fake-approve)
+12. The mint KYC-gate reads the BENEFICIARY — and in the PRODUCTION SLOT it is TODAY a closed door, not a filter: no runtime writer of `approved` exists (the Hadron leg left with W5), so `pending` never lifts on EITHER branch and every beneficiary is dropped each cycle (canopy, dev and test alike: only seed- or factory-approved wallets pass)
 13. Every `BlockchainTransaction` status change enqueues `AuditLogWorker` [MRV.1 2026-07-04; hook re-based ARCH.57 2026-07-13]
 14. `slashUpTo` clamps to the live balance instead of reverting, and its `contextHash` is the only thing tying an on-chain burn back to the backend intent
 15. Two systemic stop-losses sit inert at zero by default and HOLD a batch rather than fail it — per-tx guards do not cover aggregate runaway
@@ -58,7 +58,7 @@ unit/direction trap, the minting guard-clauses, SLASH-1 positive-A — are inlin
 19. «Скільки SCC існує» has exactly ONE home — `BlockchainTransaction.net_minted_supply` — and it is NOT `sum(:amount)`
 20. A money row carries TWO units in adjacent columns; the DIRECTION gap is CLOSED — the unit one is not
 21. A device-side "neutral" fallback constant landed on the MAXIMUM of the money output — a shipped latent defect (no fleet, no incident), and the fix leaves a NEW wire pair every money consumer must know
-22. «Скільки намінтовано» рахують ТРИ незалежні поверхні, вони НЕ взаємозамінні, і дві з них подаються на одному екрані
+22. «Скільки намінтовано» рахували ТРИ незалежні поверхні, вони НЕ були взаємозамінні, і дві з них подавались на одному екрані — сьогодні жива одна (#19)
 23. SFC не мінтиться взагалі — заборона стоїть у ДВОХ місцях, і друге з них ПЕРЕЇХАЛО з гарда в ЕНУМ
 24. Третя вісь грошового рядка — не одиниця й не напрямок, а ВИБІРКА: хто обирає, які дані оракул узагалі побачить
 25. Приватний ключ оракула береться ЛИШЕ через seam `Web3::OracleSigner` — інлайновий `Eth::Key.new(priv: ENV[...])` є дефектом, навіть якщо поведінка тотожна
