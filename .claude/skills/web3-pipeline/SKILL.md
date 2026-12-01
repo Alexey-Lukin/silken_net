@@ -35,7 +35,7 @@ unit/direction trap, the minting guard-clauses, SLASH-1 positive-A — are inlin
 1. `WEB3_STRICT_MODE` is belt-and-suspenders, not the switch — the live hardened readers (the `Web3NetworkGuard` boot guard and the Helium-webhook HMAC) fail-closed in prod REGARDLESS of the flag
 1a. A monitoring read that MUTATES what it reports is not a probe — and both circuit breakers in this tree had exactly that
 1b. `WEB3_STRICT_MODE` is not the switch — but a switch now EXISTS, for the other half of what `production` used to mean
-1c. An unconfigured external leg is gated on ENQUEUE, never on the call — its «fail-closed raise at call» is a retry ladder, not a guard, and on IoTeX/W3bstream that shape burned ~85 % of a slot's jobs
+1c. An unconfigured external leg whose «fail-closed raise at call» fires on every event is a retry ladder, not a guard — gate the leg on ACTIVATION, and on IoTeX/W3bstream that shape burned ~85 % of a slot's jobs (which remedy fits depends on the transport — 1e)
 1d. The reflex of 1c had a SIBLING it never reached, and the sibling was found by the first live traffic rather than by the sweep that ratified the rule
 1e. Правило 1d ПРОГНАНО по всьому дереву 2026-09-04, і воно недорахувало себе: негейтованих ніг лишалось ТРИ, а не одна — але лік у них РІЗНИЙ, бо різнить не форма виразу, а ТРАНСПОРТ
 2. `manual_review` — не черга на розгляд, а DOUBLE-SPEND GUARD: tx_hash є, результат невідомий, кошти заблоковані до ручної перевірки

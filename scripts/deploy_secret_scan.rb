@@ -26,7 +26,7 @@
 #      role): until then the rule banned the HASH FORM outright, and declared that ceiling
 #      itself. Two shapes are legal now — the ARRAY form (web-only canopy), or a HASH whose
 #      `servers.job.env.secret` is an OWN array EXACTLY equal to the signing set (an own array
-#      replaces the inherited one, and those names — three since the W5 cut — are what B4 remaps from the CANOPY_*
+#      replaces the inherited one, and those names are what B4 remaps from the CANOPY_*
 #      twins) with the inherited `coap` role neutralised (`hosts: []`, never a second 5683/udp
 #      publisher on the shared host).
 #   B4. .kamal/secrets.canopy must remap EVERY shared external resource from its CANOPY_* twin
@@ -232,8 +232,8 @@ SUBJECT_FLOOR = 31
 FALLBACK_FLOOR = 4
 
 # [DOC-T.131 · W5] ORACLE_CELO_PRIVATE_KEY (Celo) і SOLANA_WALLET_KEYPAIR (Solana) знято зрізом W5;
-# імʼя набору — без числа (доти SIGNING_QUINTET): склад рухається з кожним блоком зрізу, тож
-# його несуть члени нижче, а не лічильник в імені (docs/00_06 §1).
+# імʼя набору — без числа (доти SIGNING_QUINTET): склад рухається (W5 зняв двох членів, W1 і
+# активація SEC.17 знімуть ще), тож його несуть члени нижче, а не лічильник в імені (docs/00_06 §1).
 SIGNING_SET = %w[
   ORACLE_MINTER_PRIVATE_KEY
   ORACLE_SLASHER_PRIVATE_KEY ETHEREUM_ANCHOR_PRIVATE_KEY
@@ -333,7 +333,7 @@ failures << "#{KAMAL_BASE}: signing set missing from servers.job env.secret: #{m
 #   · the ARRAY form (web-only canopy): replaces the base hash wholesale;
 #   · the HASH form (canopy with its OWN job role — ⚖️ founder 2026-09-02, 00_07 OPS.37): legal
 #     ONLY when `servers.job.env.secret` is declared THERE as an array EQUAL to the signing set (an
-#     own array REPLACES the inherited one, and those names (three since the W5 cut) are exactly what
+#     own array REPLACES the inherited one, and those names are exactly what
 #     `.kamal/secrets.canopy` remaps from the CANOPY_* twins — B4), AND a declared `coap` role
 #     carries NO hosts (deep_merge cannot delete the base coap role, and a second `5683/udp`
 #     publisher on the shared host would collide with production's dormant fallback the day
