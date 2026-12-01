@@ -42,7 +42,7 @@ Then **`FactoryFlashing::Session.run`** (after **supervisor-approved**). One `Ac
 | Component | Role |
 |-----------|------|
 | `app/services/factory_flashing/session.rb` | Orchestrator (`run`, `preflight!`, `verify_silicon_uid!` wrong-board guard, AASM start!/complete!/fail_with!) |
-| `app/services/factory_flashing/tree_resolver.rb` | [FW.54] UID→DID→Tree: create / re-flash / bind / collision→quarantine; deliberately does NOT enqueue peaq (offline factory) |
+| `app/services/factory_flashing/tree_resolver.rb` | [FW.54] UID→DID→Tree: create / re-flash / bind / collision→quarantine; never enqueued peaq (offline factory; the peaq leg itself left with W5) |
 | `app/services/factory_flashing/uid_readout.rb` | [FW.54] tolerant `-r32` stdout parser (keyed on `1FFF7590`); live format = bench-confirm (RUNBOOK 1.3) |
 | `app/services/factory_flashing/command_builder.rb` | `STM32_Programmer_CLI` emission (`preflight_commands` class-method: `-c`+UID-read in one invocation; `flash_commands` per гілка, `block_words` → `flash_write_commands` (page erase + whole doublewords), `rdp_command`) |
 | `app/services/factory_flashing/secure_element_provisioner.rb` | ATECC608B data-zone provisioning (Гілка B) |
