@@ -111,7 +111,7 @@
 
 Puro **НЕ покриває** живий-ліс ARR/IFM — це engineered/durable-CDR стандарт. **АЛЕ** для Puro в SilkenNet існує ІНШИЙ трек: смерть дерева засвідчує ДРУГИЙ підписант (`MaintenanceRecord#attest!` запису `biomass_extraction` → `Tree.status = :deceased`, [`00_04 §2`](../../00_04_Nature_as_a_Service_Contracts.md), рядок «Смерть дерева»), а заявку на **biochar CORC**, яку видає Puro.earth, з нього готував `PuroEarthPassportWorker` — його знято зрізом W5 ([`00_07`](../../00_07_Action_Plan_Tracker.md) DOC-T.131), тож CORC сьогодні — можливий другий продукт без коду. Тобто:
 - Живий ліс (carbon-sink, поглинання) → Verra/GS/Isometric-клас (§2, з metrology-gap §1).
-- Мертве дерево → biochar → Puro CORC (durable removal; код заявки, позначений `[MAINNET READY]`, знято зрізом W5 — акаунта Puro немає (ключі в деплої були порожні до зрізу), наскрізного прогону не було жодного).
+- Мертве дерево → biochar → Puro CORC (durable removal; код заявки, позначений `[MAINNET READY]`, знято зрізом W5 — акаунта Puro немає (до зрізу ключі в `deploy.yml` не були підключені), наскрізного прогону не було жодного).
 Це **не конфлікт, а два різні продукти** з одного лісу. Puro-експорт знято зрізом W5 (ARCH.5 — greenfield), а обслуговував би він лише death-path.
 
 ---
@@ -199,7 +199,7 @@ PAM (passive acoustic monitoring) дав ~70× детекцій за найни�
 
 ### 6.1 Трек ЗАРАЗ (pre-revenue, solo, TRL 3 anchor/EBFC)
 
-**Позиціювання = MRV-Data-Provider / Permanence-Monitor, НЕ власний реєстр-мінт.** Це обходить metrology-gap повністю: продаємо continuous ground-truth моніторинг із permanence через тишу вузла (§1.3; реального часу немає), а не carbon-quantification. Registry-export-surface у коді немає (єдиний написаний, Puro-тракт, знято зрізом W5 — ARCH.5 greenfield; lineage-бандл MRV.1 живий); гейт = методолог + buyer, не код (код експорту — після PDD).
+**Позиціювання = MRV-Data-Provider / Permanence-Monitor, НЕ власний реєстр-мінт.** Це обходить metrology-gap повністю: продаємо continuous ground-truth моніторинг із permanence через тишу вузла (§1.3; реального часу немає), а не carbon-quantification. Registry-export-surface у коді немає (єдиний написаний, Puro-тракт, знято зрізом W5 — ARCH.5 greenfield; lineage-бандл MRV.1 написаний, проти реєстру не проганявся); гейт = методолог + buyer, не код (код експорту — після PDD).
 
 ### 6.2 Коли з'явиться buyer / реальний ліс (⚖️ founder-вибір реєстру)
 
