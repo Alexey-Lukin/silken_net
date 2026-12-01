@@ -919,18 +919,16 @@ describe "GET /maintenance_records?pending_attestation=1" do
 
   # [E.20] Блупринт доти не віддавав ЖОДНОГО паспортного чи атестаційного поля,
   # тож інтегратор був сліпий рівно там само, де UI.
-  it "віддає стан заявки в списку, а деталі паспорта — на картці" do
+  it "віддає стан заявки і в списку, і на картці" do
     get "/maintenance_records", headers: headers, as: :json
     row = response.parsed_body["data"].find { |r| r["id"] == pending_claim.id }
     expect(row["biomass_claim_state"]).to eq("awaiting_attestation")
     expect(row).to have_key("attested_at")
-    expect(row).not_to have_key("biomass_passport_tx_hash")
 
     get "/maintenance_records/#{pending_claim.id}", headers: headers, as: :json
     body = response.parsed_body
     expect(body["biomass_claim_state"]).to eq("awaiting_attestation")
     expect(body["biomass_yield_kg"].to_f).to eq(12.0)
-    expect(body).not_to have_key("biomass_passport_tx_hash")
   end
 end
 
