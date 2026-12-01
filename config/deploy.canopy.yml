@@ -50,11 +50,11 @@
 # hash is SAFE only because of three things written out below, each with a carrier:
 #   (1) `job.env.secret` is DECLARED HERE as its own array. Kamal's destination deep_merge
 #       REPLACES arrays and UNIONS hash keys, so an omitted `job:` (or a `job:` without its own
-#       `env.secret`) would INHERIT the base role's quintet — whose values are production-
+#       `env.secret`) would INHERIT the base role's signing set — whose values are production-
 #       environment-scoped (INF.22) and arrive present-empty "" on this slot. Declaring the
 #       same NAMES here makes `.kamal/secrets.canopy` remap each from its `CANOPY_*`
 #       twin (invariant B4), so the job container signs with TESTNET keys and nothing else.
-#       Carrier: `scripts/deploy_secret_scan.rb` invariant B3 (hash form ⇒ own quintet array).
+#       Carrier: `scripts/deploy_secret_scan.rb` invariant B3 (hash form ⇒ own signing set array).
 #   (2) The aliases are DISJOINT from the production ones (`silken-*`) — and since 2026-09-03
 #       they are SCRAPED under their own names: `config.alloy` targets `canopy-web:80` and
 #       `canopy-job:9394` with `slot = "canopy"` carried ON THE TARGET (a target label wins over

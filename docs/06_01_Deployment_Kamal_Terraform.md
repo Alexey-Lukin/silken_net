@@ -997,9 +997,9 @@ GitHub Secrets **Batch B** — ДВА доми [INF.22]: repo-level = `REDIS_URL
 `ETHEREUM_ANCHOR_PRIVATE_KEY`; Celo й Solana знято зрізом W5) = ЛИШЕ environment
 `production`** (`gh secret set <NAME> --env production`; environment уже створений API з
 wait-timer + ref-policy — [`06_04 §1`](06_04_Secrets_Checklist)). ⚠️ Пастка wrong-home:
-покладеш п'ятірку repo-level — деплой лишиться ЗЕЛЕНИМ (environment-jobs бачать
+покладеш набір ключів підпису repo-level — деплой лишиться ЗЕЛЕНИМ (environment-jobs бачать
 repo-секрети як fallback), але ізоляція тихо знульована, а реверс = ручне повторне
-введення значень (GitHub секретів назад не віддає) → **verify scope ДО деплою:** `ruby scripts/audit_deploy_secret_scope.rb` (S1.1 — read-only `gh`-preflight: money-квінтет ∈ env `production` ТІЛЬКИ (не repo), WIF-ids = Variables, retired ∉; ловить wrong-home перш ніж деплой його замаскує) → DNS: `api.silkennet.com` **A → ingress_ip
+введення значень (GitHub секретів назад не віддає) → **verify scope ДО деплою:** `ruby scripts/audit_deploy_secret_scope.rb` (S1.1 — read-only `gh`-preflight: money-набір ключів підпису ∈ env `production` ТІЛЬКИ (не repo), WIF-ids = Variables, retired ∉; ловить wrong-home перш ніж деплой його замаскує) → DNS: `api.silkennet.com` **A → ingress_ip
 (DNS-only, сіра хмарка!)** + `silkennet.app` → **ingress_ip** (proxied, після Фази 3)
 + **`canopy.silkennet.app` → ingress_ip** (proxied — Фаза 3 підіймає canopy першим, а без цього
 запису `proxy.host` не резолвиться й репетиція основного шляху тихо не відбувається). 🔴 **Тут
@@ -1169,7 +1169,7 @@ fund deployer wallet → export 6 ENV (`DEPLOYER_PRIVATE_KEY`/`ADMIN_ADDRESS`/`M
 `contracts/foundry.toml` немає) ·
 (ordered SCC→SFC→Anchor→Timelock→Governor→ProtocolParameters — [`05_03`](05_03_Tokenomics_SCC_and_SFC)) →
 зібрати 9 адрес → вписати у `config/deploy.yml` env.clear (INF.12) → redeploy job.
-🔴 **І ДРУГИЙ `forge script` — на Ethereum mainnet, бо `StateRootAnchor` L1 живе ТАМ, а не на Polygon:** `cd contracts && forge script script/Deploy.s.sol --rpc-url "$ALCHEMY_ETHEREUM_RPC_URL" --broadcast` (той самий скрипт без гілок по чейнах деплоїть усі шість; бекенд читає звідти лише `StateRootAnchor`, решта — надлишок, як у Фазі 2t на Sepolia) → адреса → `ETHEREUM_ANCHOR_CONTRACT` у `config/deploy.yml` env.clear. З 2026-09-02 ця змінна — член `SILENT_ADDRESS_ENVS` гарда з `web: true`, тож **без L1-якоря production-рендер Фази 5 не стартує** (web і job відмовляють на плейсхолдері). ⛔ **Polygon-якір у цю змінну — заборонена дія:** добре сформована адреса на ХИБНОМУ чейні є тихим класом INF.27 Q2 і поїде прямо в MRV-lineage бандл аудиторові; жоден гейт цього не побачить (EIP-55 чейну не знає). Ціна: тижневий якір коштує газ Ethereum mainnet — бюджет і ключ `ETHEREUM_ANCHOR_PRIVATE_KEY` (квінтет, Environment `production`) мають бути заведені ДО цього кроку ([`05_04`](05_04_Ethereum_L1_State_Anchor)).
+🔴 **І ДРУГИЙ `forge script` — на Ethereum mainnet, бо `StateRootAnchor` L1 живе ТАМ, а не на Polygon:** `cd contracts && forge script script/Deploy.s.sol --rpc-url "$ALCHEMY_ETHEREUM_RPC_URL" --broadcast` (той самий скрипт без гілок по чейнах деплоїть усі шість; бекенд читає звідти лише `StateRootAnchor`, решта — надлишок, як у Фазі 2t на Sepolia) → адреса → `ETHEREUM_ANCHOR_CONTRACT` у `config/deploy.yml` env.clear. З 2026-09-02 ця змінна — член `SILENT_ADDRESS_ENVS` гарда з `web: true`, тож **без L1-якоря production-рендер Фази 5 не стартує** (web і job відмовляють на плейсхолдері). ⛔ **Polygon-якір у цю змінну — заборонена дія:** добре сформована адреса на ХИБНОМУ чейні є тихим класом INF.27 Q2 і поїде прямо в MRV-lineage бандл аудиторові; жоден гейт цього не побачить (EIP-55 чейну не знає). Ціна: тижневий якір коштує газ Ethereum mainnet — бюджет і ключ `ETHEREUM_ANCHOR_PRIVATE_KEY` (набір ключів підпису, Environment `production`) мають бути заведені ДО цього кроку ([`05_04`](05_04_Ethereum_L1_State_Anchor)).
 (`WEB3_CHAIN_ENV` у базовому манифесті лишається `mainnet` — це і є та вісь, яку testnet-слот
 перевизначає, і жодна з двох сторін не «вимикає» гард: обидві є твердженнями.)
 ⊕ **Третього кроку (cutover субграфа на mainnet) більше немає** — The Graph знято зрізом W5 ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131); тіло — тег `pre-web3-cut-2026-11-30`.
@@ -1208,7 +1208,7 @@ canopy сідає на невалідний Redis. Гучним він є для
 ✅ **Canopy має ВЛАСНУ роль `job` з 2026-09-02** (⚖️ founder; порядок «спершу testnet-ключі
 формою B4, потім роль» — ратифікований 09-01 — виконано того ж дня, бо приватники трьох
 оракулів Amoy знайшлись у робочому каталозі сесії 09-01, а не в руках власника): hash-форма
-`servers:` у `config/deploy.canopy.yml` з ВЛАСНИМ `env.secret`-масивом квінтету — ті самі
+`servers:` у `config/deploy.canopy.yml` з ВЛАСНИМ `env.secret`-масивом набору ключів підпису — ті самі
 ІМЕНА (пʼять 2026-09-02, три після зрізу W5), кожне ремаплено overlay-ем `.kamal/secrets.canopy` з `CANOPY_*`-двійника (testnet-підписанти,
 що тримають ролі MINTER/SLASHER/ANCHOR з деплоїв Фази 2t; Celo-Sepolia-підписант і Devnet
 fee-payer — до зрізу W5; repo-level, бо throwaway — [`06_04 §1`](06_04_Secrets_Checklist)); Sidekiq `-c 4` при
@@ -1217,7 +1217,7 @@ fee-payer — до зрізу W5; repo-level, бо throwaway — [`06_04 §1`](0
 не потрапляють на продові панелі (ONE-Alloy інваріант); `coap` нейтралізовано `hosts: []` +
 `allow_empty_roles: true` (deep_merge ролі не видаляє, а другий publisher `5683/udp` на спільному
 хості зіткнувся б із продовим дормантним fallback-ом у день деплою production). Носії:
-`deploy_secret_scan` B3 (hash-форма легальна ЛИШЕ з власним квінтет-масивом точного складу й
+`deploy_secret_scan` B3 (hash-форма легальна ЛИШЕ з власним масивом набору ключів підпису точного складу й
 безхостовим `coap`) · B4 (13 ремапів) · `env_fetch_declaration_spec` (RHS кроку деплою canopy =
 `secrets.CANOPY_*`, production без двійників) · `alloy_scrape_topology_spec` (аліаси дизʼюнктні) ·
 `web3_env_loudness_spec` (job-роль canopy як SIGNER на testnet) · `kamal_config_validity_spec`

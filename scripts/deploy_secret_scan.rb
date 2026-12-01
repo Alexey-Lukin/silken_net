@@ -7,7 +7,7 @@
 #   A. No real secret LITERAL committed on any env surface — a secret-named var must stay a
 #      REQUIRED_SECRET_NOT_SET placeholder, a shell reference ($VAR), or a ${terraform} interp.
 #      A committed key on a PUBLIC repo is an irreversible leak.
-#   B. The money-signing quintet is JOB-ONLY — never on the internet-facing web/coap surface,
+#   B. The money-signing set is JOB-ONLY — never on the internet-facing web/coap surface,
 #      and never in the GLOBAL env.secret. Security::Web3NetworkGuard enforces PRESENCE in the
 #      signer process at runtime; this is the CI gate on PLACEMENT.
 #      🔴 The global half has no ancestor and is the sharper one: the retired Akash SDL gave
@@ -16,16 +16,16 @@
 #      So retargeting this gate off the SDL made it judge MORE, not less [OPS.37].
 #   B2. The retired ORACLE_PRIVATE_KEY [INF.22] must not resurface as a STRUCTURAL key
 #      (a key/name, never a grep — the name legitimately appears in prose comments).
-#   B3. config/deploy.canopy.yml must not INHERIT the base `job` role's quintet. Kamal's
+#   B3. config/deploy.canopy.yml must not INHERIT the base `job` role's signing set. Kamal's
 #      destination deep_merge REPLACES an array but UNIONS hash keys, so a bare hash `servers:`
-#      would silently inherit the base `job` role — quintet included — into a leg whose secrets
+#      would silently inherit the base `job` role — signing set included — into a leg whose secrets
 #      are production-scoped → present-empty inject → Web3NetworkGuard raise on boot. This is
 #      the one live Kamal instance of the "role declared but not where you think" class that
 #      the retired sdl_consistency_check carried [OPS.37].
 #      ✅ NARROWED TO ITS OWN GROUND 2026-09-02 (⚖️ founder, 00_07 OPS.37 — keys first, then the
 #      role): until then the rule banned the HASH FORM outright, and declared that ceiling
 #      itself. Two shapes are legal now — the ARRAY form (web-only canopy), or a HASH whose
-#      `servers.job.env.secret` is an OWN array EXACTLY equal to the quintet (an own array
+#      `servers.job.env.secret` is an OWN array EXACTLY equal to the signing set (an own array
 #      replaces the inherited one, and those names — three since the W5 cut — are what B4 remaps from the CANOPY_*
 #      twins) with the inherited `coap` role neutralised (`hosts: []`, never a second 5683/udp
 #      publisher on the shared host).
@@ -79,8 +79,8 @@
 # proof over a dead input is the most expensive form of a lying gate):
 #   A/shell   literal instead of $VAR in secrets-common      → RED naming file+var+truncated value
 #   A/interp  literal instead of the placeholder in COAP_ENV → RED
-#   B/global  quintet member added to the GLOBAL env.secret  → RED (the new, sharper half)
-#   B/missing quintet member removed from servers.job        → RED naming the member
+#   B/global  signing set member added to the GLOBAL env.secret  → RED (the new, sharper half)
+#   B/missing signing set member removed from servers.job        → RED naming the member
 #   B2        ORACLE_PRIVATE_KEY as a structural key         → RED
 #   B3        canopy servers: array → hash                   → RED
 #   D ×2      present-empty in COAP_ENV and in env.clear     → RED
@@ -118,7 +118,7 @@
 # shape (one battery, each mutation restored byte-identically — md5 of all three files equal
 # before and after; the old "array → hash" row above is superseded by these):
 #   B3/coap-hosts   canopy `coap.hosts: []` → `[silken-net-app]`             → RED naming the second 5683/udp publisher
-#   B3/extra-name   `HADRON_API_KEY` appended to canopy job.env.secret        → RED naming EXACTLY the quintet
+#   B3/extra-name   `HADRON_API_KEY` appended to canopy job.env.secret        → RED naming EXACTLY the signing set
 #   B3/no-own-array canopy job `env.secret` key renamed (inherits the base)   → RED naming "without an OWN"
 #   B4/signer       the ORACLE_MINTER_PRIVATE_KEY remap deleted from overlay  → RED naming the inheritance
 #   B4/rpc-fallback CELO_RPC_URL rewritten to ${CELO_RPC_URL}       → RED naming file + value
@@ -231,9 +231,10 @@ SUBJECT_FLOOR = 31
 # ⊕ Same day, Solana cut: SOLANA_RPC_URL_FALLBACK_1 left both manifests → 2 + 2 = 4.
 FALLBACK_FLOOR = 4
 
-# [DOC-T.131 · W5] ORACLE_CELO_PRIVATE_KEY (Celo) і SOLANA_WALLET_KEYPAIR (Solana) знято зрізом W5 —
-# набір тепер трійка; імʼя «quintet» (тут, у гейтах і каноні) перегляне фінальний свіп W5.
-SIGNING_QUINTET = %w[
+# [DOC-T.131 · W5] ORACLE_CELO_PRIVATE_KEY (Celo) і SOLANA_WALLET_KEYPAIR (Solana) знято зрізом W5;
+# імʼя набору — без числа (доти SIGNING_QUINTET): склад рухається з кожним блоком зрізу, тож
+# його несуть члени нижче, а не лічильник в імені (docs/00_06 §1).
+SIGNING_SET = %w[
   ORACLE_MINTER_PRIVATE_KEY
   ORACLE_SLASHER_PRIVATE_KEY ETHEREUM_ANCHOR_PRIVATE_KEY
 ].freeze
@@ -314,24 +315,24 @@ end
     # B2 — retired name as a structural key.
     failures << "#{file}: retired #{RETIRED_NAME} in #{scope} — INF.22 retired it; use the dedicated keys" if clear.key?(RETIRED_NAME) || secret_names.include?(RETIRED_NAME)
 
-    # B — quintet allow-list: only servers.job may carry it. Global env.secret is inherited by
+    # B — signing set allow-list: only servers.job may carry it. Global env.secret is inherited by
     # EVERY role, so it is the widest leak of all and is judged here too.
     next if scope == "servers.job"
 
-    leaked = SIGNING_QUINTET & secret_names
-    failures << "#{file}: signing quintet #{leaked} in #{scope} — must be servers.job ONLY (global env.secret is inherited by every role, coap included)" if leaked.any?
+    leaked = SIGNING_SET & secret_names
+    failures << "#{file}: signing set #{leaked} in #{scope} — must be servers.job ONLY (global env.secret is inherited by every role, coap included)" if leaked.any?
   end
 end
 
 # B — the completeness half, base config only (canopy's own job role is judged by B3).
 job_secrets = Array(configs[KAMAL_BASE].dig("servers", "job", "env", "secret"))
-missing = SIGNING_QUINTET - job_secrets
-failures << "#{KAMAL_BASE}: signing quintet missing from servers.job env.secret: #{missing}" if missing.any?
+missing = SIGNING_SET - job_secrets
+failures << "#{KAMAL_BASE}: signing set missing from servers.job env.secret: #{missing}" if missing.any?
 
-# B3 — canopy must not INHERIT the base job role's quintet. Two legal shapes:
+# B3 — canopy must not INHERIT the base job role's signing set. Two legal shapes:
 #   · the ARRAY form (web-only canopy): replaces the base hash wholesale;
 #   · the HASH form (canopy with its OWN job role — ⚖️ founder 2026-09-02, 00_07 OPS.37): legal
-#     ONLY when `servers.job.env.secret` is declared THERE as an array EQUAL to the quintet (an
+#     ONLY when `servers.job.env.secret` is declared THERE as an array EQUAL to the signing set (an
 #     own array REPLACES the inherited one, and those names (three since the W5 cut) are exactly what
 #     `.kamal/secrets.canopy` remaps from the CANOPY_* twins — B4), AND a declared `coap` role
 #     carries NO hosts (deep_merge cannot delete the base coap role, and a second `5683/udp`
@@ -342,9 +343,9 @@ if canopy_servers.is_a?(Hash)
   canopy_job = canopy_servers["job"]
   own = canopy_job.is_a?(Hash) && canopy_job.dig("env", "secret").is_a?(Array) ? canopy_job.dig("env", "secret") : nil
   if own.nil?
-    failures << "#{KAMAL_CANOPY}: hash-form `servers:` without an OWN `job.env.secret` array — deep_merge is a keys-UNION, so the base job role's quintet (production-scoped secrets) is inherited silently → present-empty inject → Web3NetworkGuard raise (B3)"
-  elsif own.sort != SIGNING_QUINTET.sort
-    failures << "#{KAMAL_CANOPY}: canopy job.env.secret must be EXACTLY the signing quintet (got #{own.inspect}) — each name is remapped from its CANOPY_* twin by secrets.canopy (B4); an extra name is a deploy surface the slot must not carry (B3)"
+    failures << "#{KAMAL_CANOPY}: hash-form `servers:` without an OWN `job.env.secret` array — deep_merge is a keys-UNION, so the base job role's signing set (production-scoped secrets) is inherited silently → present-empty inject → Web3NetworkGuard raise (B3)"
+  elsif own.sort != SIGNING_SET.sort
+    failures << "#{KAMAL_CANOPY}: canopy job.env.secret must be EXACTLY the signing set (got #{own.inspect}) — each name is remapped from its CANOPY_* twin by secrets.canopy (B4); an extra name is a deploy surface the slot must not carry (B3)"
   end
   coap = canopy_servers["coap"]
   if !coap.is_a?(Hash) || !coap.key?("hosts")
@@ -398,7 +399,7 @@ failures << "subject set collapsed: #{secret_subjects} secret-named vars scanned
 # `RPC_URL_ENVS` [INF.27 move (2)]; the list is spelled out rather than read from the guard so
 # this stdlib script stays Rails-free — a divergence reds `web3_env_loudness_spec`, not here.
 # [OPS.37 ⚖️ 2026-09-02] + the testnet signer set behind canopy's own job role (the Devnet
-# fee-payer's public trio left with the Solana rail — W5): the base names resolve to the PRODUCTION quintet (Environment-scoped,
+# fee-payer's public trio left with the Solana rail — W5): the base names resolve to the PRODUCTION signing set (Environment-scoped,
 # "" on this slot) — a missing remap here is either a refused boot or, on a local run with
 # production keys in the shell, staging signing real value.
 CANOPY_REMAPS = %w[
@@ -451,7 +452,7 @@ GITIGNORE_MUST = [ "gha-creds-*.json" ].freeze
 end
 
 if failures.empty?
-  puts "✓ Deploy-secret scan: #{secret_subjects} secret-named vars carry references only (#{fallback_subjects} keyless fallback slots, #{bare_url_subjects} bare *_URL literals); quintet job-only (global env.secret clean); canopy job role inherits nothing (B3); canopy overlay remaps all #{CANOPY_REMAPS.size} shared resources"
+  puts "✓ Deploy-secret scan: #{secret_subjects} secret-named vars carry references only (#{fallback_subjects} keyless fallback slots, #{bare_url_subjects} bare *_URL literals); signing set job-only (global env.secret clean); canopy job role inherits nothing (B3); canopy overlay remaps all #{CANOPY_REMAPS.size} shared resources"
 else
   puts "DEPLOY-SECRET SCAN FAILED:"
   failures.each { |f| puts "  ✗ #{f}" }

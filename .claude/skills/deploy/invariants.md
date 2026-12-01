@@ -59,7 +59,7 @@
   незмінний. ⚖️ Адресація — per-role `network-alias` у спільній docker-мережі `kamal` [OPS.37]; canopy —
   під ВЛАСНИМИ `canopy-*` аліасами, дизʼюнктними з production. ⛔ Відхилено з виміром: `options.publish`
   (зламав роллінг) ⊥ docker-socket прямий чи через socket-proxy (inspect із `Config.Env` = env-read
-  money-квінтета job-ролі). Топологія, аліаси й пускач accessory — [`06_03 §2.9`](../../../docs/06_03_Prometheus_Observability.md);
+  money-набору ключів підпису job-ролі). Топологія, аліаси й пускач accessory — [`06_03 §2.9`](../../../docs/06_03_Prometheus_Observability.md);
   пін — `spec/deploy/alloy_scrape_topology_spec.rb`; зміна `config.alloy` → свідомий reboot через dispatch-вхід
   `gh workflow run deploy.yml -f alloy=reboot` (локальний `kamal accessory reboot alloy` з ноутбука падає
   на posix-акаунті SA).
@@ -238,7 +238,7 @@
   дописує `sa_<unique_id>` у `/etc/group`, бо акаунта до першого OS Login ще НЕ ІСНУЄ, а
   `usermod`/`gpasswd` відмовляють невідомому користувачу. ⛔ **Підвищення SA до `osAdminLogin`
   відхилено виміром, не смаком:** воно дало б CI root на хості, де в ENV job-ролі лежить
-  money-квінтет (`/proc/environ`), і скасувало б підставу, з якою docker передвстановлено.
+  money-набір ключів підпису (`/proc/environ`), і скасувало б підставу, з якою docker передвстановлено.
   (1)+(2): `ssh.user` = `sa_<unique_id>` + `proxy_command` через `start-iap-tunnel`. ⚠️ **Імя ДЕРИВОВАНЕ,
   не прочитане:** `os-login describe-profile` через імперсонацію віддає PERMISSION_DENIED
   (власник не має TokenCreator на цьому SA), тож узято ту саму формулу, що й
@@ -257,7 +257,7 @@
   deploy-воркфлоу (`deploy.yml` canopy + `deploy-production.yml`) → кожен Kamal-роль+accessory
   env-блок (`servers.{web,job,coap}` + `accessories.alloy` у `config/deploy.yml`, `accessories.redis` у `config/deploy.canopy.yml`) і його
   `config/deploy.canopy.yml`-оверрайд (B3, звужено 09-02: `servers:` там — hash-форма з ВЛАСНИМ
-  квінтет-масивом job-ролі; заборонена лише форма, що успадкувала б продовий квінтет через deep_merge) → ⚠️ **terraform `variables.tf` — але вже НЕ як крок того самого воркфлоу**: [INF.22] зняв джобу `terraform` із деплою (apply founder-local), тож `TF_VAR_` у `deploy*.yml` більше не додають — інакше повертаєш рівно те, що коміт зняв, і оживляєш `terraform_workflow_var_parity` на воркфлоу, який terraform не запускає. Ланцюг закінчується Kamal-поверхнями; tf-змінні заводить founder локально +
+  масивом набору ключів підпису job-ролі; заборонена лише форма, що успадкувала б продовий набір через deep_merge) → ⚠️ **terraform `variables.tf` — але вже НЕ як крок того самого воркфлоу**: [INF.22] зняв джобу `terraform` із деплою (apply founder-local), тож `TF_VAR_` у `deploy*.yml` більше не додають — інакше повертаєш рівно те, що коміт зняв, і оживляєш `terraform_workflow_var_parity` на воркфлоу, який terraform не запускає. Ланцюг закінчується Kamal-поверхнями; tf-змінні заводить founder локально +
   `main.tf`/`compute.tf` templatefile-мапа. Ланцюг секретів енфорсить `spec/deploy/env_fetch_declaration_spec.rb`
   — ⚠️ але **лише для `ENV.fetch("X")` БЕЗ дефолту в `app/`+`lib/`**, тож змінна, прочитана в
   `config/environments/*.rb` або з дефолтом, для нього **не існує**.
@@ -280,9 +280,9 @@
   зелений» для non-proxy ролі = 7-с poll `.State.Status`** (HEALTHCHECK в образі нема) — crash-loop після
   ~10-с буту Rails проходить; носій = пост-деплойна 45-с uptime-проба job-ролі в ОБОХ воркфлоу, і на
   canopy вона була єдиною до 2026-09-03 (слот скрейпиться з 2026-09-03 — `06_03 §2.9`).
-24. **Money/signing-п'ятірка = JOB-ONLY: ключі підпису живуть лише в job-ролі, ніколи в глобальному `env.secret`** (`ORACLE_MINTER/SLASHER` + ~~`CELO`~~ + `ETHEREUM_ANCHOR` +
-  ~~`SOLANA_WALLET_KEYPAIR`~~; Celo й Solana знято зрізом W5 — набір тепер трійка, імʼя «п'ятірка» перегляне фінальний свіп) — least-privilege, і post-`OPS.37` підстава ширша: `config/deploy.yml`
-  глобальний `env.secret` успадковують УСІ ролі (включно з `coap`), тож квінтет живе ЛИШЕ в
+24. **Money/signing-набір = JOB-ONLY: ключі підпису живуть лише в job-ролі, ніколи в глобальному `env.secret`** (`ORACLE_MINTER/SLASHER` + ~~`CELO`~~ + `ETHEREUM_ANCHOR` +
+  ~~`SOLANA_WALLET_KEYPAIR`~~; Celo й Solana знято зрізом W5; імʼя — без числа (доти «пʼятірка»), бо склад рухається з кожним блоком зрізу) — least-privilege, і post-`OPS.37` підстава ширша: `config/deploy.yml`
+  глобальний `env.secret` успадковують УСІ ролі (включно з `coap`), тож набір живе ЛИШЕ в
   `servers.job.env.secret`, ніколи в глобальному блоці (`scripts/deploy_secret_scan.rb`
   інваріант B). legacy `ORACLE_PRIVATE_KEY` **RETIRED** (guard-tripwire). Web/coap keyless
   (guard scoped `signer_process: Sidekiq.server?` — ⚠️ **це вірно про КЛЮЧІ й хибно як узагальнення
@@ -308,7 +308,7 @@
 26. **Secrets-at-rest = ISOLATED KMS-keyring'и з key-level IAM, НЕ generic keyring (merge-trap); які живі, а які лише спроєктовані — таблиця `06_04 §5.6`, не число тут.**
   Живі — `silken-disk-ew1` (boot-disk CMEK) і `silken-tfstate-ew1` (bootstrap-owned); спроєктовані —
   `silken-sign-ew1` (money-signing SEC.17; у `terraform/kms.tf` — `count` за `enable_oracle_signing_keys`,
-  дефолт `false`) і `silken-mac-ew1` (`provisioning-mac` для crown-jewel `PROVISIONING`: SEC.22, тір 2 у `03_06 §5`). ⚠️ Money-квінтет лишається plaintext у deploy-ENV до АКТИВАЦІЇ `SEC.17` (`KmsSigner` ✅ код 09-03; provision KMS + `ORACLE_*_KMS_KEY_VERSION` — 👤 pre-mainnet, `06_04 §5.5` крок 3) — поточний масштаб цієї
+  дефолт `false`) і `silken-mac-ew1` (`provisioning-mac` для crown-jewel `PROVISIONING`: SEC.22, тір 2 у `03_06 §5`). ⚠️ Money-набір ключів підпису лишається plaintext у deploy-ENV до АКТИВАЦІЇ `SEC.17` (`KmsSigner` ✅ код 09-03; provision KMS + `ORACLE_*_KMS_KEY_VERSION` — 👤 pre-mainnet, `06_04 §5.5` крок 3) — поточний масштаб цієї
   діри пост-`OPS.37` переоцінює сам `SEC.17`, тут не вгадуємо. Grantee/purpose/boot-dep → `06_04 §5.6`.
 27. **Deploy/release ланцюг: Canopy = continuous push у `main` після CI; Production = GitHub Release**
   (release-please: semver+CHANGELOG); GHCR-mirror пушить SLSA provenance+SBOM. `main` branch-protected
@@ -320,7 +320,7 @@
   ⊕ З 2026-10-24 `Ops · Release` біжить за РОЗКЛАДОМ (щогодини + dispatch), не на пуш (⚖️ `00_07` OPS.44):
   реліз після мерджу release-PR народжується на найближчому тику, тож і після ліку DEPLOY-1 production
   відстає від мерджу до години — квапить `workflow_dispatch` дії, а не пуш.
-28. **GH Environment `production` = дім money-п'ятірки (INF.22) — environment-scoped, НЕ repo-level**;
+28. **GH Environment `production` = дім money/signing-набору (INF.22) — environment-scoped, НЕ repo-level**;
   Canopy ПРОДОВІ money-ключі не споживає структурно: з 2026-09-02 (OPS.37) його власна `job`-роль
   читає repo-level testnet-двійники `CANOPY_*` через overlay `.kamal/secrets.canopy` (B4), а RHS
   кроку деплою пінить `env_fetch_declaration_spec`. Wait-timer-per-job / Kamal-secrets-chain (`.kamal/secrets-common`) → `06_04 §1` / `06_07 §1`.

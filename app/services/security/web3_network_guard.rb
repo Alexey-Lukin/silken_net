@@ -61,7 +61,7 @@
 #   that "aligns coap.env with deploy.yml" and (b) an operator editing the live file by hand
 #   on the anchor both reach it — and only (a) is visible to anything in this repository.
 #   Nor is there a gate: `spec/deploy/anchor_coap_env_spec.rb` denylists PROVISIONING plus
-#   the money quintet and judges the HEREDOC, never the live file. An unconditional demand
+#   the money signing set and judges the HEREDOC, never the live file. An unconditional demand
 #   here would refuse the telemetry intake's boot.
 #   Hence three process classes, not two. ⛔ Adding a fourth address var? The map
 #   makes you answer `web:` — do not default it by copying a neighbour; grep the

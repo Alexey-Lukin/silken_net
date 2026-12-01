@@ -19,7 +19,7 @@ require_relative "../support/repo_root"
 #     switch DEPLOYMENT_SLOT · POSTGRES_DATABASE · REDIS_URL (OPS.37 — one daemon, one slot
 #     at a time; a template without all three lines leaves the switch without a home);
 #   • absent:  PROVISIONING_MASTER_KEY (master_key_strength_check skips coap_listener) and
-#     the signing quintet (job-only) — a re-added crown-jewel would sit in the anchor's
+#     the signing set (job-only) — a re-added crown-jewel would sit in the anchor's
 #     plaintext /proc/environ for nothing.
 RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec/DescribeClass
   subject(:coap_env_vars) do
@@ -61,12 +61,12 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
     expect(kamal).to include([ values["DEPLOYMENT_SLOT"], values["POSTGRES_DATABASE"] ])
   end
 
-  it "omits PROVISIONING (coap-guard skips it), the signing quintet (job-only) and RAILS_MASTER_KEY (Phase-2)" do
+  it "omits PROVISIONING (coap-guard skips it), the signing set (job-only) and RAILS_MASTER_KEY (Phase-2)" do
     # Denylist = the current job-only signers + PROVISIONING (stable, E.2 key-split) +
     # RAILS_MASTER_KEY (SEC.22 Phase-2, 2026-09-02: decrypts nothing in a container, and a
     # re-added line is the runtime vault dependency the latch dissolves). A NEW
-    # ORACLE_*_PRIVATE_KEY added to the quintet must be added here too (a derive-from-SDL form
-    # would auto-cover it — kept explicit for now since the quintet is architecturally frozen).
+    # ORACLE_*_PRIVATE_KEY added to the signing set must be added here too (a derive-from-SDL form
+    # would auto-cover it — kept explicit: the set moves only with a cut block — W5 took two members).
     forbidden = %w[
       PROVISIONING_MASTER_KEY ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY
       ETHEREUM_ANCHOR_PRIVATE_KEY

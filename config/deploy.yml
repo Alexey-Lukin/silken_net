@@ -49,7 +49,7 @@ servers:
         # worker; web/coap boot keyless (Security::Web3NetworkGuard scopes the
         # presence check via signer_process: Sidekiq.server? for KEYS -- addresses are
         # scoped PER-VARIABLE across three process classes since 2026-09-01). This is the ONLY
-        # home of the quintet — scripts/deploy_secret_scan.rb invariant B fails if a
+        # home of the signing set — scripts/deploy_secret_scan.rb invariant B fails if a
         # member appears in any other role OR in the global env.secret below (which
         # every role inherits, coap included).
         # ORACLE_PRIVATE_KEY (legacy shared fallback) is fully RETIRED (INF.22):
@@ -388,7 +388,7 @@ aliases:
 #   (б) `discovery.docker` по мітках Kamal — вимагає монтування docker-сокета, тобто грант,
 #       рівносильний root на хості (і навіть через socket-proxy: haproxy-шаблон гейтить увесь
 #       префікс `/containers` ОДНИМ regex, тож inspect із `Config.Env` нероздільний від list —
-#       це env-read money-квінтета job-ролі). Рішення про безпеку, не про конфіг.
+#       це env-read money-набору ключів підпису job-ролі). Рішення про безпеку, не про конфіг.
 accessories:
   alloy:
     image: grafana/alloy:v1.16.3
@@ -443,7 +443,7 @@ builder:
 #       `sa_<unique_id>` to the docker line of /etc/group, because the account does not
 #       exist until the first OS Login and both usermod and gpasswd refuse an unknown user.
 #       ⛔ Raising the SA to `osAdminLogin` was REJECTED by measurement, not taste: it hands
-#       CI sudo on the host whose job-role ENV carries the money quintet, and voids the very
+#       CI sudo on the host whose job-role ENV carries the money signing set, and voids the very
 #       reason docker is pre-installed;
 #   (4) `roles/iap.tunnelResourceAccessor` ON THE DEPLOY SA — SHIPPED 2026-08-31 as
 #       `google_project_iam_member.deploy_iap_tunnel` (terraform/iam.tf), the NARROW role:

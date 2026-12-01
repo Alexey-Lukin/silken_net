@@ -23,7 +23,7 @@ jobs:
   verify-secrets:
     name: Verify Required Secrets [SEC.11]
     runs-on: ubuntu-latest
-    # [INF.22] GH Environment `production` scopes the money/signing quintet: those
+    # [INF.22] GH Environment `production` scopes the money/signing set: those
     # secrets live ONLY at environment level (any other workflow reads ""), and the
     # environment carries a wait-timer (solo-substitute for human approval,
     # bus_factor=1) + ref policy (v* tags + main). Wait-timer fires PER JOB that
@@ -168,7 +168,7 @@ jobs:
     name: Kamal Deploy (Production)
     needs: verify-secrets
     runs-on: ubuntu-latest
-    # [INF.22] Second (and last) environment gate — the quintet is only readable
+    # [INF.22] Second (and last) environment gate — the signing set is only readable
     # here and in verify-secrets; see the note on verify-secrets.
     environment: production
 
@@ -281,10 +281,10 @@ jobs:
       - name: Kamal Deploy to Production
         run: kamal deploy
         # ⚠️ Drift guard: this env: block MUST mirror config/deploy.yml env.secret — global
-        # AND the servers.job quintet (which .kamal/secrets-common reads as $VAR from THIS
+        # AND the servers.job signing set (which .kamal/secrets-common reads as $VAR from THIS
         # shell). Any env.secret entry missing here is injected EMPTY → boot crash
         # (SECRET_KEY_BASE / PROVISIONING_MASTER_KEY guard) or web3-strict raise.
-        # The quintet values resolve from the `production` environment scope (this job
+        # The signing set values resolve from the `production` environment scope (this job
         # references it). KREDIS_REDIS_URL is intentionally omitted — Kredis reads
         # REDIS_URL as-is (one logical database, keys separated by prefix [INF.22]);
         # set it only to point Kredis at a separate instance. Canon: docs/06_04 §1 + §2.

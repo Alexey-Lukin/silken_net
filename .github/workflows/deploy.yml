@@ -201,7 +201,7 @@ jobs:
           # Neither list carried them before, so there was not even a ::warning:: (06_04 §1).
           TLS_ORIGIN_CERT_PEM: ${{ secrets.TLS_ORIGIN_CERT_PEM }}
           TLS_ORIGIN_KEY_PEM: ${{ secrets.TLS_ORIGIN_KEY_PEM }}
-          # The PRODUCTION money/signing quintet stays ABSENT (INF.22): environment-scoped
+          # The PRODUCTION money/signing set stays ABSENT (INF.22): environment-scoped
           # to `production`, unreadable here, and never read on this slot. What canopy
           # boots its own `job:` role on is the TESTNET twin set further down [OPS.37].
           HELIUM_WEBHOOK_SECRET: ${{ secrets.HELIUM_WEBHOOK_SECRET }}
@@ -218,7 +218,7 @@ jobs:
           CANOPY_ALCHEMY_ETHEREUM_RPC_URL: ${{ secrets.CANOPY_ALCHEMY_ETHEREUM_RPC_URL }}
           # 🔴 [OPS.37 ⚖️ founder 2026-09-02] Canopy carries its own `job:` role, so it needs a
           # TESTNET signer set of its own — the `CANOPY_*` twins below (repo-level; the
-          # production quintet stays Environment-scoped and unreadable here). ALL THREE are
+          # production signing set stays Environment-scoped and unreadable here). ALL THREE are
           # JOB-critical and none is "lazy" — adversarial review 2026-09-02: every twinned name
           # passes through `.kamal/secrets.canopy`, which turns an ABSENT twin into a PRESENT
           # `…_NOT_SET` placeholder, and the guard refuses that at boot even for the anchor
@@ -239,7 +239,7 @@ jobs:
           # verify (false safety). Boot-critical = crashes boot (master-key decrypt /
           # PROVISIONING guard / oracle KeyError per web3_network_guard) or blocks kamal.
           # Runtime = lazy-fail on first use (warn, don't block). Canon: docs/06_04 §1+§2.
-          # The PRODUCTION quintet is EXCLUDED from every set (INF.22 — Environment-scoped,
+          # The PRODUCTION signing set is EXCLUDED from every set (INF.22 — Environment-scoped,
           # unreadable here). The job role boots on the TESTNET twin set [OPS.37], and that set
           # is a list of its OWN because it gates the ROLE, not the slot: web has no signer, so a
           # missing twin must not stop the web deploy (as first
@@ -504,7 +504,7 @@ jobs:
         # ⚠️ Drift guard: this env: block MUST mirror the GLOBAL config/deploy.yml env.secret
         # (which .kamal/secrets-common reads as $VAR from THIS shell). Any global env.secret
         # entry missing here is injected EMPTY → boot crash (SECRET_KEY_BASE /
-        # PROVISIONING_MASTER_KEY guard). The servers.job quintet IS mirrored since 2026-09-02 —
+        # PROVISIONING_MASTER_KEY guard). The servers.job signing set IS mirrored since 2026-09-02 —
         # canopy has its own job role, fed by CANOPY_* twins [OPS.37]. KREDIS_REDIS_URL is intentionally omitted — Kredis reads
         # REDIS_URL as-is (one logical database, keys separated by prefix [INF.22]);
         # set it only to point Kredis at a separate instance. Canon: docs/06_04 §1 + §2.
@@ -563,12 +563,12 @@ jobs:
           # DEPLOY STEP, per workflow. ---
           TURBO_SIGNED_STREAM_KEY: ${{ secrets.TURBO_SIGNED_STREAM_KEY }}
           # --- Web3 money/signing keys: TESTNET twins [OPS.37 ⚖️ founder 2026-09-02] ---
-          # Canopy's `job:` role declares the quintet NAMES (config/deploy.canopy.yml) and
+          # Canopy's `job:` role declares the signing set NAMES (config/deploy.canopy.yml) and
           # `.kamal/secrets.canopy` remaps each FROM its CANOPY_* twin (B4). Exported under BOTH
           # spellings, exactly like REDIS_URL and the RPC pair: the twin feeds the overlay,
           # the bare name feeds secrets-common's lookup with the SAME canopy value — so even a
           # run that bypassed the overlay could not hand staging a production key. The
-          # production quintet is Environment-scoped and is NOT read on this slot; the RHS of
+          # production signing set is Environment-scoped and is NOT read on this slot; the RHS of
           # every line below is pinned to `secrets.CANOPY_*` by env_fetch_declaration_spec.
           ORACLE_MINTER_PRIVATE_KEY: ${{ secrets.CANOPY_ORACLE_MINTER_PRIVATE_KEY }}
           CANOPY_ORACLE_MINTER_PRIVATE_KEY: ${{ secrets.CANOPY_ORACLE_MINTER_PRIVATE_KEY }}

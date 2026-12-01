@@ -12,10 +12,10 @@
 # GitHub deploy-secret SCOPE auditor (S1.1 verify-half). Read-only preflight over
 # the LIVE GitHub secret surface via `gh` — asserts the scope invariants that
 # `verify-secrets` (CI, presence-only) structurally CANNOT:
-#   1. Money-signing quintet lives in Environment `production` ONLY. A copy at
+#   1. Money-signing set lives in Environment `production` ONLY. A copy at
 #      repo-level is visible to EVERY workflow (deploy stays green — the R3c
 #      wrong-home isolation trap). Mirror of scripts/deploy_secret_scan.rb's
-#      SIGNING_QUINTET; env-scoped per docs/06_04 §1 header.
+#      SIGNING_SET; env-scoped per docs/06_04 §1 header.
 #   2. Retired ORACLE_PRIVATE_KEY is gone everywhere (INF.22 — runtime guard
 #      refuses it; here it is a plaintext zombie to remove).
 #   3. Keyless-WIF ids are repo VARIABLES, not Secrets — `verify-secrets` reads
@@ -31,9 +31,9 @@
 # Exit 0 = clean · 1 = scope breach · 2 = gh/setup error. NOT a CI gate (needs
 # admin token + set secrets); presence stays owned by `verify-secrets`.
 
-# Env-scoped money/signing quintet (docs/06_04 §1; = deploy_secret_scan.rb SIGNING_QUINTET).
-# [DOC-T.131 · W5] Celo й Solana знято зрізом W5 (набір — трійка); імʼя «quintet» перегляне фінальний свіп W5.
-SIGNING_QUINTET = %w[
+# Env-scoped money/signing set (docs/06_04 §1; = deploy_secret_scan.rb SIGNING_SET).
+# [DOC-T.131 · W5] Celo й Solana знято зрізом W5; імʼя без числа (доти SIGNING_QUINTET) — підстава в deploy_secret_scan.rb.
+SIGNING_SET = %w[
   ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY
   ETHEREUM_ANCHOR_PRIVATE_KEY
 ].freeze
@@ -54,7 +54,7 @@ def audit(repo_secrets:, env_secrets:, variables:, org_secrets: [])
   errors = []
   warnings = []
 
-  SIGNING_QUINTET.each do |k|
+  SIGNING_SET.each do |k|
     if repo_secrets.include?(k)
       errors << "#{k} = REPO-level secret — money-ключі мусять бути Environment `production`-scoped ТІЛЬКИ " \
                 "(repo-level видимий кожному workflow = R3c isolation breach). Перенеси: " \
@@ -110,7 +110,7 @@ end
 
 # --- self-test (offline; one runnable check per CLAUDE.md §4) -----------------
 def self_test
-  q = SIGNING_QUINTET
+  q = SIGNING_SET
   cases = [
     [ "clean",          { repo_secrets: [], env_secrets: q, variables: WIF_VARS },                             0, 0 ],
     [ "money at repo",  { repo_secrets: [ "ORACLE_MINTER_PRIVATE_KEY" ], env_secrets: q, variables: WIF_VARS }, 1, 0 ],
@@ -139,7 +139,7 @@ repo = gh_names!("secret list")
 vars = gh_names!("variable list")
 env  = gh_names_soft("secret list --env production")
 if env.nil?
-  puts "⚠ Environment `production` не знайдено/недоступне — money-квінтет ще не можна скоупити (створи env: 06_04 §1)."
+  puts "⚠ Environment `production` не знайдено/недоступне — money-набір ключів підпису ще не можна скоупити (створи env: 06_04 §1)."
   env = []
 end
 
@@ -170,7 +170,7 @@ errors, warnings = audit(repo_secrets: repo, env_secrets: env, variables: vars, 
 warnings.each { |w| puts "⚠ #{w}" }
 
 if errors.empty?
-  puts "✓ Scope-audit clean: money-квінтет env-scoped (не repo) · WIF = Variables · retired ∅. #{warnings.size} warn."
+  puts "✓ Scope-audit clean: money-набір ключів підпису env-scoped (не repo) · WIF = Variables · retired ∅. #{warnings.size} warn."
   exit 0
 else
   puts "SCOPE-AUDIT FAILED (#{errors.size}):"

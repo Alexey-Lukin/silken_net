@@ -32,7 +32,7 @@ require_relative "../support/repo_root"
 #     until ITS first real deploy — OPS.36); the step name carries the policy and is normalised;
 #   · verify-secrets SEVERITY — canopy skips clean, production hard-fails. That asymmetry is
 #     ratified, not drift;
-#   · the money/signing quintet's SOURCE: both slots map the same KEYS since 2026-09-02 (canopy
+#   · the money/signing set's SOURCE: both slots map the same KEYS since 2026-09-02 (canopy
 #     has its own job role, OPS.37), but production reads Environment secrets and canopy reads
 #     the `CANOPY_*` testnet twins — RHS, which `env_fetch_declaration_spec` judges per slot;
 #   · comment prose — canopy carries the long measured rationale, production an abridged
@@ -58,11 +58,11 @@ RSpec.describe "deploy workflow mechanism parity [S1.1]" do # rubocop:disable RS
   end
 
   # The ONE step whose env: legitimately diverges — BOTH ways: production carries the
-  # money/signing quintet, canopy carries `CANOPY_REDIS_URL`. 🔴 The exemption is safe ONLY
+  # money/signing set, canopy carries `CANOPY_REDIS_URL`. 🔴 The exemption is safe ONLY
   # because the sibling `env_fetch_declaration_spec` judges that step with PER-SLOT expected
-  # sets (global+TLS on canopy, global+quintet+TLS on production, plus a negative that canopy
-  # must NOT map the quintet). Until 2026-09-01 it did not — it demanded the global set on both
-  # and deferred here, while this gate deferred there, so the quintet's and the TLS pair's
+  # sets (global+TLS on canopy, global+signing set+TLS on production, plus a negative that canopy
+  # must NOT map the signing set). Until 2026-09-01 it did not — it demanded the global set on both
+  # and deferred here, while this gate deferred there, so the signing set's and the TLS pair's
   # delivery were gated by NOTHING. ⛔ Do not widen this exemption without re-reading what the
   # sibling actually asserts today.
   # ⚠️ `start_with?` below, so any future step whose normalised name BEGINS with this joins the

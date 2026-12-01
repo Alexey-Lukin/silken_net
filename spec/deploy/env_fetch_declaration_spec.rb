@@ -56,7 +56,7 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
   #
   # 🔑 THREE SCOPES, because the examples below ask DIFFERENT questions of one word:
   #   :global — ONLY the top-level `env`, i.e. what EVERY role on EVERY slot inherits. The
-  #            deploy-STEP example adds the job quintet on top of it PER SLOT (both slots carry
+  #            deploy-STEP example adds the job signing set on top of it PER SLOT (both slots carry
   #            a job role since 2026-09-02 — canopy's reads CANOPY_* twins, OPS.37), while every
   #            global entry must be mapped on both.
   #   :roles — what an APP PROCESS can see (top-level `env` + `servers.*.env`). Accessories
@@ -197,8 +197,8 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
   # live in different jobs — so a var mapped only in the checker is injected "" by
   # secrets-common at deploy time. Judged PER WORKFLOW: the union is what hid this.
   #
-  # Scope is the GLOBAL `env.secret` plus the job quintet PER SLOT — since 2026-09-02 both
-  # slots carry a job role (canopy's own, fed by CANOPY_* twins — OPS.37), so the quintet is
+  # Scope is the GLOBAL `env.secret` plus the job signing set PER SLOT — since 2026-09-02 both
+  # slots carry a job role (canopy's own, fed by CANOPY_* twins — OPS.37), so the signing set is
   # demanded on both, and the RHS example below is what keeps the two sources apart. Every
   # global entry is inherited by every role on BOTH slots and must be mapped on both.
   #
@@ -207,30 +207,30 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
   # existing LHS-capture example above, which is why both stay.
   it "every secret the slot NEEDS reaches its `kamal deploy` STEP — per workflow (B1, delivery half)" do
     global_secret = deploy_env(:secret, scope: :global)
-    quintet       = deploy_env(:secret, scope: :roles) - global_secret
+    signing_set   = deploy_env(:secret, scope: :roles) - global_secret
     tls_pair      = %w[TLS_ORIGIN_CERT_PEM TLS_ORIGIN_KEY_PEM]
     # Expected set is PER SLOT, and that is the whole point of this rewrite. An earlier
     # version demanded only the GLOBAL set on both, and justified exempting the rest by
     # saying the parity gate covered it — while the parity gate exempts this very step and
     # pointed BACK here. Two gates each deferring to the other is the same mutual-deferral
-    # shape this session was fixing, one level up: the quintet's delivery to production and
+    # shape this session was fixing, one level up: the signing set's delivery to production and
     # the TLS pair's delivery to either slot were gated by NOTHING. Caught by adversarial
     # review of the commit that introduced it, not by any instrument.
     # [OPS.37 ⚖️ founder 2026-09-02] Canopy has its OWN job role, so BOTH slots now need the
-    # quintet delivered — the isolation moved from "canopy maps none of it" to "canopy maps ALL
+    # signing set delivered — the isolation moved from "canopy maps none of it" to "canopy maps ALL
     # of it from the CANOPY_* testnet twins" (the RHS example below).
     expected = {
-      "deploy.yml"            => global_secret + quintet + tls_pair,  # canopy: own job role, testnet twins
-      "deploy-production.yml" => global_secret + quintet + tls_pair   # production: carries the signer
+      "deploy.yml"            => global_secret + signing_set + tls_pair,  # canopy: own job role, testnet twins
+      "deploy-production.yml" => global_secret + signing_set + tls_pair   # production: carries the signer
     }
     steps = deploy_step_envs
     aggregate_failures do
       expect(steps.keys.sort).to eq(expected.keys.sort), "deploy-step parser drift: #{steps.keys.inspect}"
       expect(global_secret.size).to be > 10
-      # Composition pin, not just cardinality: "5 members" is green on five WRONG names.
-      expect(quintet.sort).to eq(%w[ETHEREUM_ANCHOR_PRIVATE_KEY
-                                    ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY].sort),
-                                 "the job-only signer set moved — re-read config/deploy.yml servers.job"
+      # Composition pin, not just cardinality: a member COUNT is green on as many WRONG names.
+      expect(signing_set.sort).to eq(%w[ETHEREUM_ANCHOR_PRIVATE_KEY
+                                        ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY].sort),
+                                     "the job-only signer set moved — re-read config/deploy.yml servers.job"
       steps.each do |label, keys|
         expect(keys.size).to be > 15, "#{label}: deploy-step env block looks empty (#{keys.size} keys) — parser drift?"
         missing = expected.fetch(label) - keys
@@ -251,7 +251,7 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
   # the workflow surface of the overlay's isolation (`.kamal/secrets.canopy`, B4) — the two
   # are judged separately because a local `kamal deploy -d canopy` never sees this file.
   it "canopy's deploy step reads every twinned resource from its CANOPY_* twin, production from the bare name" do
-    twinned = deploy_env(:secret, scope: :roles) - deploy_env(:secret, scope: :global) # the quintet
+    twinned = deploy_env(:secret, scope: :roles) - deploy_env(:secret, scope: :global) # the signing set
     twinned += %w[REDIS_URL ALCHEMY_POLYGON_RPC_URL ALCHEMY_ETHEREUM_RPC_URL]
     values = deploy_step_env_values
     aggregate_failures do

@@ -80,8 +80,8 @@ resource "google_kms_crypto_key" "anchor_boot" {
 # than assumed (kamal 2.12, lib/kamal/cli/app/boot.rb): booting a role runs
 #   upload! role.secrets_io(host), role.secrets_path, mode: "0600"
 # and `secrets_path` resolves to .kamal/apps/<service>-<dest>/env/roles/<role>.env
-# on the HOST. So the money/signing quintet (ORACLE_MINTER/SLASHER/CELO +
-# ETHEREUM_ANCHOR + SOLANA_WALLET_KEYPAIR) lands as PLAINTEXT on this disk under
+# on the HOST. So the money/signing set (ORACLE_MINTER/SLASHER +
+# ETHEREUM_ANCHOR; Celo and Solana left with the W5 cut) lands as PLAINTEXT on this disk under
 # the `job` role — exactly the class the Anchor got CMEK for (/etc/silkennet/
 # coap.env). At-rest ≠ runtime [SEC.22]: this does not seal anything (the real
 # seal is SEC.17 KMS-signing), it buys key-lifecycle control — disable, rotate,

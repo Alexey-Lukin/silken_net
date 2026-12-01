@@ -171,7 +171,7 @@ jobs:
               # The finding and the fix live in INF.27 (archived 2026-09-02 — read its
               # §🗄️ row); OPS.37 remains the cause of the
               # subject set, which is a different sentence.)
-              # so a config-only diff (money-quintet placement, canopy `servers:` array
+              # so a config-only diff (money-signing set placement, canopy `servers:` array
               # form, the COAP_ENV heredoc) skipped the job entirely and `CI passed` went
               # green having judged nothing. Note the shape: the block above reasons
               # carefully about a SECONDARY subject while the four the scan exists for
@@ -775,10 +775,10 @@ jobs:
             grafana/alloy:v1.16.3 fmt /cfg/config.alloy > /dev/null
           echo "✅ config.alloy parses (River syntax valid)"
 
-      - name: Deploy-secret scan (Kamal chain + anchor env — no literals; quintet job-only)
+      - name: Deploy-secret scan (Kamal chain + anchor env — no literals; signing set job-only)
         # Never-drift secrets gate over config/deploy.yml + canopy + .kamal/secrets-common
         # + the compute.tf COAP_ENV heredoc: no committed key literal, and the money-signing
-        # QUINTET stays JOB-ONLY — including out of the global env.secret every role inherits
+        # SIGNING SET stays JOB-ONLY — including out of the global env.secret every role inherits
         # (web3_network_guard enforces presence at runtime; this is the CI gate on PLACEMENT).
         # Pure ruby+yaml, no bundle.
         run: ruby scripts/deploy_secret_scan.rb

@@ -5,7 +5,7 @@
 # the new containers are up, and executes the idempotent task INSIDE a one-off container of
 # the `web` role on the target host:
 #   * `web` is the role EVERY deploy carries (canopy deploys web-only while a job-critical twin
-#     is missing), it holds the DB credentials, and it carries none of the signing quintet — so a
+#     is missing), it holds the DB credentials, and it carries none of the signing set — so a
 #     runner started here never boots as a signer process (Web3NetworkGuard class axis).
 #   * Idempotent by construction (find_or_create / UPSERT): a re-run after a half-failed
 #     deploy converges instead of duplicating. `db:prepare` is NOT atomic (06_06 §5.6) — a

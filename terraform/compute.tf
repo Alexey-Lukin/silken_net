@@ -500,7 +500,7 @@ resource "google_compute_instance" "app" {
       size = 30
       type = "pd-ssd"
     }
-    # CMEK — the disk holds the money quintet in plaintext under
+    # CMEK — the disk holds the money signing set in plaintext under
     # .kamal/…/env/roles/job.env (kamal uploads it 0600 at boot). Rationale and
     # the source citation live on the key itself, terraform/kms.tf.
     kms_key_self_link = google_kms_crypto_key.app_boot.id
