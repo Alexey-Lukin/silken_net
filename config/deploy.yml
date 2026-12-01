@@ -307,8 +307,8 @@ env:
     #   WEB3_CHAIN_ENV   — "which chain may this slot touch": mainnet ⊥ testnet.
     #
     # Web3 fail-closed in prod regardless of the flag: the Web3NetworkGuard boot guard and the
-    # Helium-webhook HMAC (SEC.5) both read `flag || Rails.env.production?` (INF.11, 2026-07-10) —
-    # belt-and-suspenders: a forgotten flag never softens a production process.
+    # Helium-webhook HMAC (SEC.5) both read `flag || Rails.env.production?` — the belt-and-suspenders
+    # form canonized as INF.11 (06_04 §2.1): a forgotten flag never softens a production process.
     WEB3_STRICT_MODE: "true"
 
     # Declared chain family of this slot; absent → mainnet (fail-closed default).
