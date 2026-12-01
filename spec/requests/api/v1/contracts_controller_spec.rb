@@ -223,7 +223,7 @@ RSpec.describe Api::V1::ContractsController, type: :request do
 
       # [SEC.36 ⚖️ 2026-11-04] Рівність МНОЖИНИ: `hadron_asset_id`/`cancelled_at` не друкує
       # жодна сторінка будь-якого глядача, тож у JSON їх немає — і нова колонка теж не
-      # проскочить сюди мовчки.
+      # проскочить сюди мовчки. ⊕ [W5] `hadron_asset_id` зі схеми знято (`RemoveW5VendorColumns`).
       it "returns exactly the contract fields some page of this viewer already shows" do
         get "/contracts/#{own_contract.id}", headers: headers, as: :json
         expect(response.parsed_body["contract"].keys).to match_array(
