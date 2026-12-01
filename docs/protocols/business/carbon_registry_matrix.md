@@ -64,7 +64,7 @@
 - Вузол кожного дерева періодично виходить на звʼязок, тож утрату дерева платформа бачить як його ТИШУ — із затримкою свіпу (тиша → повідомлення → польовий аудит), а подію встановлює польовий аудит, не сенсор. Тиша — сигнал до перевірки, не доказ події.
 - **Реального часу немає:** пʼєзо з вузла зрізано ⚖️ 2026-09-29 ([`02_01 §6`](../../02_01_Hardware_Architecture_and_BOM.md)) — звук є властивістю ділянки, а не дерева. Датчик нахилу на вузлі (буревій теж валить, тож сам по собі він не доказ рубки) і мікрофон на Королеві — лише далека опція на випадок, якщо реальний час знадобиться покупцеві ([`00_07`](../../00_07_Action_Plan_Tracker.md) HW.52), не план і не value-prop.
 
-**Технічний registry-integration-surface написаний і покритий** (⚠️ «доведений» тут = про КОД; наскрізного прогону в живий реєстр не було): `PuroEarth::PassportService`/`PuroEarth::RegistryApiService` (`[MAINNET READY]` — мітка про наш код, не про досяжність каналу; ARCH.5) — transform → canonical JSON → SHA-256 → on-chain anchor → IPFS → REST submit. Тобто плагін у ЧУЖИЙ реєстр = **format-адаптери × N поверх доведеного патерну**, не greenfield. Твердий гейт — не код, а BIZ.9-методолог (methodology-ID) + institutional buyer.
+**Технічного registry-integration-surface у коді немає:** єдиний написаний — Puro-тракт `PuroEarth::PassportService`/`PuroEarth::RegistryApiService` (`[MAINNET READY]` — мітка про наш код, не про досяжність каналу; наскрізного прогону в живий реєстр не було; transform → canonical JSON → SHA-256 → on-chain anchor → IPFS → REST submit) — знято зрізом W5 ([`00_07`](../../00_07_Action_Plan_Tracker.md) DOC-T.131; тіло — тег `pre-web3-cut-2026-11-30`). Тобто плагін у ЧУЖИЙ реєстр — greenfield (ARCH.5), а знятий тракт — лише зразок форми. Твердий гейт — не код, а BIZ.9-методолог (methodology-ID) + institutional buyer.
 
 ### 1.4 🔴 Що це означає для SCC-наративу (пряма відповідь)
 
@@ -109,10 +109,10 @@
 
 ### 2.2 Puro.earth — важлива both/and-корекція (death-path, не living-carbon)
 
-Puro **НЕ покриває** живий-ліс ARR/IFM — це engineered/durable-CDR стандарт. **АЛЕ** у SilkenNet Puro вже живе на ІНШОМУ треку: коли смерть дерева засвідчує ДРУГИЙ підписант (`MaintenanceRecord#attest!` запису `biomass_extraction` → `Tree.status = :deceased`), `PuroEarthPassportWorker` готує заявку на **biochar CORC**, яку видає Puro.earth ([`00_04 §2`](../../00_04_Nature_as_a_Service_Contracts.md), рядок «Смерть дерева»). Тобто:
+Puro **НЕ покриває** живий-ліс ARR/IFM — це engineered/durable-CDR стандарт. **АЛЕ** для Puro в SilkenNet існує ІНШИЙ трек: смерть дерева засвідчує ДРУГИЙ підписант (`MaintenanceRecord#attest!` запису `biomass_extraction` → `Tree.status = :deceased`, [`00_04 §2`](../../00_04_Nature_as_a_Service_Contracts.md), рядок «Смерть дерева»), а заявку на **biochar CORC**, яку видає Puro.earth, з нього готував `PuroEarthPassportWorker` — його знято зрізом W5 ([`00_07`](../../00_07_Action_Plan_Tracker.md) DOC-T.131), тож CORC сьогодні — можливий другий продукт без коду. Тобто:
 - Живий ліс (carbon-sink, поглинання) → Verra/GS/Isometric-клас (§2, з metrology-gap §1).
-- Мертве дерево → biochar → Puro CORC (durable removal; **КОД** під це написаний і позначений `[MAINNET READY]` — ⚠️ мітка про наш код, не про канал: акаунта Puro немає, `ORACLE_PURO_PRIVATE_KEY` activation-gated, наскрізного прогону не було жодного).
-Це **не конфлікт, а два різні продукти** з одного лісу. Puro-експорт — уже доведений патерн (ARCH.5), що обслуговує лише death-path.
+- Мертве дерево → biochar → Puro CORC (durable removal; код заявки, позначений `[MAINNET READY]`, знято зрізом W5 — акаунта Puro не заводили, наскрізного прогону не було жодного).
+Це **не конфлікт, а два різні продукти** з одного лісу. Puro-експорт — знятий зразок форми (ARCH.5), що обслуговував би лише death-path.
 
 ---
 
@@ -199,7 +199,7 @@ PAM (passive acoustic monitoring) дав ~70× детекцій за найни�
 
 ### 6.1 Трек ЗАРАЗ (pre-revenue, solo, TRL 3 anchor/EBFC)
 
-**Позиціювання = MRV-Data-Provider / Permanence-Monitor, НЕ власний реєстр-мінт.** Це обходить metrology-gap повністю: продаємо continuous ground-truth моніторинг із permanence через тишу вузла (§1.3; реального часу немає), а не carbon-quantification. Технічний surface доведений (Puro-патерн ARCH.5); гейт = методолог + buyer, не код.
+**Позиціювання = MRV-Data-Provider / Permanence-Monitor, НЕ власний реєстр-мінт.** Це обходить metrology-gap повністю: продаємо continuous ground-truth моніторинг із permanence через тишу вузла (§1.3; реального часу немає), а не carbon-quantification. Технічного surface у коді немає (єдиний написаний, Puro-тракт, знято зрізом W5 — ARCH.5 greenfield); гейт = методолог + buyer, не код.
 
 ### 6.2 Коли з'явиться buyer / реальний ліс (⚖️ founder-вибір реєстру)
 
