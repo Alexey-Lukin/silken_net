@@ -2,7 +2,7 @@
 
 ## 🎯 Мета
 
-Канонічний дім тест-**методології** SilkenNet: (а) конвенції RSpec для Phlex-компонентів (Частина A) + карта покриття view-шару (§A.10); (б) gap-аналіз ризиків покриття всіх шарів — RSpec, Firmware C, Foundry Solidity, AssemblyScript-мапінг субграфа (Частина B). **One-Home-межа (за типом):** методологія/гейт/тріаж/cross-cutting-ризики + view-coverage — тут; per-subsystem spec-інвентарі («який spec що верифікує» для конкретної підсистеми) живуть БІЛЯ своєї підсистеми (Ethereum — [`05_04 §7`](05_04_Ethereum_L1_State_Anchor), Queen-firmware — [`03_02 §11`](03_02_Queen_Gateway_Firmware), crypto — [`03_05 §8`](03_05_Hardware_Symmetric_Crypto_and_Security), метрики — [`06_03`](06_03_Prometheus_Observability) тощо), посилаючись сюди за методом.
+Канонічний дім тест-**методології** SilkenNet: (а) конвенції RSpec для Phlex-компонентів (Частина A) + карта покриття view-шару (§A.10); (б) gap-аналіз ризиків покриття всіх шарів — RSpec, Firmware C, Foundry Solidity (Частина B; AssemblyScript-мапінг субграфа — знято зрізом W5). **One-Home-межа (за типом):** методологія/гейт/тріаж/cross-cutting-ризики + view-coverage — тут; per-subsystem spec-інвентарі («який spec що верифікує» для конкретної підсистеми) живуть БІЛЯ своєї підсистеми (Ethereum — [`05_04 §7`](05_04_Ethereum_L1_State_Anchor), Queen-firmware — [`03_02 §11`](03_02_Queen_Gateway_Firmware), crypto — [`03_05 §8`](03_05_Hardware_Symmetric_Crypto_and_Security), метрики — [`06_03`](06_03_Prometheus_Observability) тощо), посилаючись сюди за методом.
 
 ---
 

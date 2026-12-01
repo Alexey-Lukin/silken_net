@@ -95,7 +95,7 @@
            # KPUB, бо в кожного MCU-споживач (CRYP · Lorenz-VM · OTA-печатка)
        - Зберігає (DID → HardwareKey, silicon_uid_hex → Tree; tamper-detect:
          підміна чіпа → wrong-board guard / паспорт-mismatch)
-       - ECC keypair + X.509 device cert (peaq DID signing, ARCH.27 evolution)
+       - ECC keypair + X.509 device cert (ARCH.27 evolution; peaq DID — знято зрізом W5)
      Жоден ключ не летить мережею — runtime-ключі йдуть SWD -w32 (крок 4,
      як Гілка A), а ATCA-транскрипт (SecureElementProvisioner) несе лише
      ідентичність і копію KPUB у Slot 3 під відкриту post-TRL-7 міграцію
@@ -287,7 +287,7 @@ STEP 2: Factory Flashing (конвеєр на заводі)
   # [ARCH.77] Польова альтернатива — БРАУЗЕРНИЙ контур (forester, НЕ фабрика;
   # межа = хто відвантажує клієнта, не формат відповіді):
   # POST /provisioning/register (04_03 §5.2) — той самий wire_did
-  # від 24-hex UID; координати + peaq DID заводяться там.
+  # від 24-hex UID; координати заводяться там (peaq DID — знято зрізом W5).
 
 ═══════════════════════════════════════════════════════════════════════
 STEP 3: Runtime — Soldier читає свій LoRa AES-128 ключ

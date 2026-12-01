@@ -27,7 +27,7 @@ _Read-first мета-лінза проєкту: **НАВІЩО** (візія, м
 
 ## 🗺️ Системна Карта: 8 Рівнів Кіберфізики (The Constitution)
 
-_Top-down конституція системи: дані течуть знизу вгору — від біохімії дерева до фіналізації в Ethereum L1. Кожен рівень розгортається у профільному модулі Tier I (01–06). Повний **Proof-of-Growth конвеєр** (кроки A–F) — канонічно [`05_02`](05_02_Proof_of_Growth_Pipeline) (операційний потік) + [`05_01 §1–2`](05_01_Multichain_Architecture) (ролі 10 мереж); політика resilience/failover — [`06_08`](06_08_Resilience_and_Failover_Policy). Методологія/процес, а віднедавна й економіка з партнерствами — цей Модуль 00 (Фундамент, сторінки нижче); BOM-рол-ап і юніт-економіка — при залізі, [`02_06`](02_06_Unit_Economics_and_BOM)._
+_Top-down конституція системи: дані течуть знизу вгору — від біохімії дерева до фіналізації в Ethereum L1. Кожен рівень розгортається у профільному модулі Tier I (01–06). Повний **Proof-of-Growth конвеєр** (кроки A–F) — канонічно [`05_02`](05_02_Proof_of_Growth_Pipeline) (операційний потік) + [`05_01 §1–2`](05_01_Multichain_Architecture) (ролі мереж; після зрізу W5 — Polygon і тижневий якір L1); політика resilience/failover — [`06_08`](06_08_Resilience_and_Failover_Policy). Методологія/процес, а віднедавна й економіка з партнерствами — цей Модуль 00 (Фундамент, сторінки нижче); BOM-рол-ап і юніт-економіка — при залізі, [`02_06`](02_06_Unit_Economics_and_BOM)._
 
 | Рівень | Сутність | Канон |
 |--------|----------|-------|
@@ -36,7 +36,7 @@ _Top-down конституція системи: дані течуть зниз�
 | **3. Прошивка / Edge AI (The Brain)** | STM32WLE5 (вузол — CC на платі, Королева й стенд — JC у модулі), сон (🟡 **300 nA — таргет класу Standby, не вимір; відвантажений STOP2 за паспортом — 1.07 µA**; ціль ⚖️ 2026-10-05 — [`02_03 §9.8`](02_03_BQ25570_MPPT_Nano_Power), фліп прошивки — [`00_07`](00_07_Action_Plan_Tracker) FW.54), mruby Lorenz-атрактор, апаратний AES-128 (LoRa-payload), factory provisioning ключів; TinyML (тиша/вітер/пилка) — актив без носія на вузлі, паркований з HW.30 | [`03_01`](03_01_Firmware_Lifecycle_and_DMA) · [`03_03`](03_03_TinyML_Acoustic_Inference) · [`03_04`](03_04_mruby_Lorenz_Attractor) · [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security) · [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning) |
 | **4. Мережа (The Veins)** | LoRa 868 МГц, **star-only** (ухвала FW.2 (а) — TTL-flood mesh гейтовано в CCM-ері; повернення = wire-rev3, [`00_07`](00_07_Action_Plan_Tracker) ARCH.43); Queen-шлюз агрегує пакети → CoAP-батч (**AES-256-CBC**) у хмару (опц. Starlink D2C); 🟡 Helium-fallback + Q2Q backhaul — **target, не в польоті** (ARCH.34 / ARCH.10) | [`02_05`](02_05_Queen_Hardware_and_Starlink) · [`03_02`](03_02_Queen_Gateway_Firmware) · failover [`06_08`](06_08_Resilience_and_Failover_Policy) |
 | **5. Серверне ядро (The Engine)** | Rails 8.1 Omakase + PostgreSQL + Sidekiq: декодування L3, REST API, бізнес-логіка NaaS-контрактів | Модуль 04 ([`04_01`](04_01_Data_Models_and_Entities) · [`04_02`](04_02_Business_Logic_and_Services)) |
-| **6. Верифікація (The Truth)** | L1-атестація Королеви (QATT-v2) і Merkle-lineage тижневого якоря (+ гомеостаз Лоренца в ECB-ері); peaq DID, IoTeX W3bstream і Filecoin — знято зрізом W5 ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131) | [`05_01`](05_01_Multichain_Architecture) · [`05_02`](05_02_Proof_of_Growth_Pipeline) |
+| **6. Верифікація (The Truth)** | Драбина довіри [`05_02`](05_02_Proof_of_Growth_Pipeline): сьогодні L0 (custodial, приймається беззастережно); рунг L1 — атестація Королеви (QATT-v2) — soft-marker, не гейт, і живих Королев із ключами немає; Merkle-lineage тижневого якоря несе родовід даних, а hardware-origin — North-Star, не доведено; DCI Лоренца в ECB-ері — anti-fraud, не свідчення здоровʼя. peaq DID, IoTeX W3bstream і Filecoin — знято зрізом W5 ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131) | [`05_01`](05_01_Multichain_Architecture) · [`05_02`](05_02_Proof_of_Growth_Pipeline) |
 | **7. Фінанси (The Ledger)** | Polygon EVM — mint SCC/SFC; Chainlink DON oracle, Solana/Celo мікро-рейки й Polygon Hadron KYC — знято зрізом W5 | [`05_01`](05_01_Multichain_Architecture) · [`05_03`](05_03_Tokenomics_SCC_and_SFC) |
 | **7.5 Governance (The Parliament)** | On-chain: `SilkenGovernor` + `SilkenTimelock` (48h) + `ProtocolParameters` (registry параметрів), Flash-Loan-захист | [`05_06`](05_06_Governance_and_DAO) |
 | **8. Фіналізація (The Anchor)** | Ethereum L1 — щотижневий SHA-256 state root усієї економіки (rollup-стиль гарантія від збоїв сайдчейнів) | [`05_04`](05_04_Ethereum_L1_State_Anchor) |
@@ -55,7 +55,7 @@ Soldier (Tree)         Soldier (Tree)         Soldier (Tree)
    │  CoAP Listener + Sidekiq                       │
    │                                                │
    │  ┌── Verification ─────────────────────────┐  │
-   │  │ QATT-v2 (L1) → Merkle lineage           │  │
+   │  │ QATT-v2 (рунг L1) → Merkle lineage      │  │
    │  └─────────────────────────────────────────┘  │
    └──────────────────┬───────────────────────────┘
                       │ Multi-RPC
@@ -131,8 +131,8 @@ _Rails 8.1 Omakase: моделі даних, бізнес-логіка, REST API
 
 _DePIN-стек, Proof of Growth pipeline, токеноміка SCC/SFC, slashing/governance та фіналізація в Ethereum L1._
 
-- [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) (після зрізу W5 — Polygon і тижневий якір L1; вісім зовнішніх ланцюгів знято, [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131)
-- [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) (Повний uplink → oracle → mint flow + Dynamic Tax)
+- [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) (після зрізу W5 — Polygon і тижневий якір L1; вісім зовнішніх постачальників знято, [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131)
+- [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) (мінт — крок E, і Dynamic Tax; кроки A–D/F знято зрізом W5)
 - [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) (SCC ERC-20 + SFC governance-токен + Dynamic Tax)
 - [`05_04` — Ethereum L1 State Anchor](05_04_Ethereum_L1_State_Anchor) (Щотижневий Merkle state root — leaf0-агрегат + телеметрія-субкорені — в Ethereum mainnet)
 - [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) (Політика штрафів: negligence/force-majeure/indeterminate + формула + insurance + anti-fraud)
