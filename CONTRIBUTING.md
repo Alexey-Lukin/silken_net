@@ -1,9 +1,9 @@
 # Contributing to Silken Net
 
-Thanks for your interest in **Silken Net** — a trustless D-MRV platform for
-planetary-scale forest-health monitoring. Contributions of every kind are
-welcome: bug reports, fixes, documentation, firmware, smart contracts, and
-in-silico research.
+Thanks for your interest in **Silken Net** — an open radio node, still in
+design, through which sampled witness trees are to report on their own
+growth. Contributions of every kind are welcome: bug reports, fixes,
+documentation, firmware, smart contracts, and in-silico research.
 
 This is a polyglot monorepo — Rails/Ruby · STM32 firmware-C · mruby · Solidity
 (Foundry) · Python (in-silico/ML) · .NET (PicoGK CAD). Most contributions touch
