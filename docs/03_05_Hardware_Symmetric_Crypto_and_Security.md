@@ -1032,7 +1032,7 @@ STM32_Programmer_CLI -c port=SWD mode=UR -ob RDP=0xCC
 
 **Cross-ref:** [`00_07` — SEC.6](00_07_Action_Plan_Tracker), [`00_07` — ARCH.42](00_07_Action_Plan_Tracker), [`00_07` — SE050-MIGRATION](00_07_Action_Plan_Tracker) — **SE = SE05x (SEC.6 RESOLVED 2026-06-07; baseline SE051C2 — founder 2026-07-02)**, §3.2 «Secure Element після ARCH.42».
 
-> ✅ **SE = NXP EdgeLock SE050 (SEC.6 RESOLVED 2026-06-07; supersedes the 2026-05-23 ATECC608B pick):** коли SilkenNet зобов'язався дати деревам **власний криптографічний голос** (true-DePIN: дерево підписує свої дані ключем, що не покидає кремній і якого не підробить навіть оператор), SE-частина мусила вміти **non-extractable Ed25519** (крива peaq/Solana). **ATECC608B (P-256 only) цього не вміє** → SE = **SE050** (Ed25519/EdDSA + AES-128/256 + monotonic counters + secure storage — суперсет ATECC). Trust-напрям + ladder — у SEC.6 ADR нижче.
+> ✅ **SE = NXP EdgeLock SE050 (SEC.6 RESOLVED 2026-06-07; supersedes the 2026-05-23 ATECC608B pick):** коли SilkenNet зобов'язався дати деревам **власний криптографічний голос** (true-DePIN: дерево підписує свої дані ключем, що не покидає кремній і якого не підробить навіть оператор), SE-частина мусила вміти **non-extractable Ed25519** (крива peaq/Solana). ⊕ [DOC-T.131 · W5, 2026-11-30] peaq і Solana знято зрізом W5 — упала половина «крива ланцюгів», а підставою вибору лишається «голос дерева»: non-extractable Ed25519 для L2-підпису. **ATECC608B (P-256 only) цього не вміє** → SE = **SE050** (Ed25519/EdDSA + AES-128/256 + monotonic counters + secure storage — суперсет ATECC). Trust-напрям + ladder — у SEC.6 ADR нижче.
 >
 > ✅ **Baseline-uplift усередині SE05x-family (founder 2026-07-02): baseline = SE051C2, SE050C2 = fallback.** SE-family рішення (SEC.6) стоїть; уточнено покоління: SE051 = та сама кремнієва платформа (струми/корпус HX2QFN20/I²C 0x48/T1oI2C — **ідентичні**, datasheet-verify нижче) + superset зверху: **AES-CCM/GCM on-chip** (наш FW.2-wire нативно; SE050 має лише CBC/ECB/CTR) · **SEMS Lite** польова applet-оновлюваність (для 20–25-річного пристрою = страховка; security-upgrades частково commercial-agreement) · **PERSO** applet (видалення невикористаних crypto-модулів → credential-пам'ять 45→101 kB) · TRNG NIST SP800-90B · IEC62443. Міграційна вартість = 0 (прод/залізо відсутні), спільний footprint → перемикання SE051↔SE050 безболісне до BOM-freeze. Eval-пара: SE051-кіт + OM-SE050ARD-E companion.
 >
@@ -1042,7 +1042,7 @@ STM32_Programmer_CLI -c port=SWD mode=UR -ob RDP=0xCC
 >
 > **AES-128 для LoRa лишається — але це тепер ВИБІР, не constraint:** ATECC мав HW-максимум 128; SE050 вміє 128/256. Тримаємо **AES-128-CCM** свідомо — golden-standard constrained-IoT (LoRaWAN/Zigbee/Thread/BLE), сумісність з LoRaWAN-fallback (ARCH.34) і **freeze-contract FW.2** (28-byte CCM packet, wire-rev2). CoAP-магістраль Queen↔Rails — AES-256-CBC (ключ у Queen Protected Flash, не в SE). **ARCH.42 AES-128-рішення СТОЇТЬ — змінилась лише SE-частина (ATECC→SE050).** Глобальний AES-128-патч (ARCH.42) чинний: `CRYP_KEYSIZE_128B`, `HardwareKey.aes_key_hex` (Tree=32 hex / Gateway=64 hex), HKDF info `"silken-aes-128-lora-key"`.
 >
-> **Чому НЕ ATECC (реверс рішення 2026-05-23):** ATECC обрали за ціною ($0.85 vs SE050 ~$2.40–3.25) під припущення **кастодіального** trust. True-DePIN перевертає логіку: ECDSA-рушій ATECC — **P-256 (secp256r1)**, не збігається з жодним ланцюгом (EVM=secp256k1, Solana/peaq=Ed25519) → не може тримати голос дерева. Ціна (founder: не проблема) поступається vision. **SE050 datasheet-verify** (Ed25519/EdDSA + monotonic counters + AES-128) → [`00_07` — SE050-MIGRATION](00_07_Action_Plan_Tracker).
+> **Чому НЕ ATECC (реверс рішення 2026-05-23):** ATECC обрали за ціною ($0.85 vs SE050 ~$2.40–3.25) під припущення **кастодіального** trust. True-DePIN перевертає логіку: ECDSA-рушій ATECC — **P-256 (secp256r1)**, не збігається з жодним ланцюгом (EVM=secp256k1, Solana/peaq=Ed25519; ⊕ Solana й peaq знято зрізом W5) → не може тримати голос дерева. Ціна (founder: не проблема) поступається vision. **SE050 datasheet-verify** (Ed25519/EdDSA + monotonic counters + AES-128) → [`00_07` — SE050-MIGRATION](00_07_Action_Plan_Tracker).
 
 > ✅ **SEC.6 ADR (2026-06-07) — SE050 soft-freeze + true-DePIN ladder.**
 >
@@ -1101,7 +1101,7 @@ STM32_Programmer_CLI -c port=SWD mode=UR -ob RDP=0xCC
 | Slot | Тип | Призначення | Read | Write |
 |------|-----|-------------|------|-------|
 | 0 | AES-128 key | ⚫ **RESERVED, НЕ пишеться** — post-SEC.14 (provisioning-only, 2026-07-03) KEYL лишається у Protected Flash в **обох** фабричних гілках; slot тримається під urban-варіант. Емісію Slot-0 з `SecureElementProvisioner` знято (присуд «Набір ключів Гілки B», [`03_06 §1`](03_06_Factory_Flashing_and_Key_Provisioning)) | ❌ never | ⛔ не мусить писатись (дзеркало з ✂️ — [`03_06 §1`](03_06_Factory_Flashing_and_Key_Provisioning) крок 4) |
-| 1 | **Ed25519 private (SE050)** | **Голос дерева** — device-held non-extractable ключ, що підписує власну телеметрію (L2, Merkle-корінь — E.60); та сама крива покриває peaq/Solana DID-підпис. SE050 генерує keypair **на чипі**, експортує лише pubkey (backend не знає private → непідробно). Раніше P-256 (ATECC) — не міг (інша крива) | ❌ never | On-chip keygen (factory) |
+| 1 | **Ed25519 private (SE050)** | **Голос дерева** — device-held non-extractable ключ, що підписує власну телеметрію (L2, Merkle-корінь — E.60); та сама крива покривала peaq/Solana DID-підпис (⊕ обидва знято зрізом W5). SE050 генерує keypair **на чипі**, експортує лише pubkey (backend не знає private → непідробно). Раніше P-256 (ATECC) — не міг (інша крива) | ❌ never | On-chip keygen (factory) |
 | 2 | Public key cert | X.509 device cert | ✅ open | Factory |
 | 3 | Ed25519 public key | Копія публічного ключа печатки OTA кластера (FW.23, з 2026-10-06; доти — HMAC-ключ `K_ota`); runtime-перевірка бере ключ із Protected Flash (KPUB, [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning)), не з SE | ✅ open (не секрет) | One-time |
 | 4–15 | Reserved | Future use (key rotation, new chains) | — | — |
@@ -1186,7 +1186,7 @@ atca_status_t status = atcab_aes_encrypt(
 | **OPTIGA Trust M** | Infineon | TPM 2.0 features, X.509 PKI heavy; P-256/384 | Overkill + без Ed25519 |
 | **NXP A71CH** | NXP | EOL announced 2024 | ❌ Не використовувати |
 
-**Обрано: SE050** — true-DePIN вимагає non-extractable Ed25519 («голос дерева», крива peaq/Solana), і лише SE050 його вміє (решта — P-256-only). ATECC slot-provisioning-механіка лишається reusable для SE050 (SE05x = object-model замість 16 slots — §3.7 callout угорі). Deep SE05x-механіка (повне API-переписування) + final BOM — **eval-kit-gated** → [`00_07` — SE050-MIGRATION](00_07_Action_Plan_Tracker); paper-половина datasheet-verify закрита нижче.
+**Обрано: SE050** — true-DePIN вимагає non-extractable Ed25519 («голос дерева», крива peaq/Solana; ⊕ peaq/Solana знято зрізом W5 — лишився «голос дерева»), і лише SE050 його вміє (решта — P-256-only). ATECC slot-provisioning-механіка лишається reusable для SE050 (SE05x = object-model замість 16 slots — §3.7 callout угорі). Deep SE05x-механіка (повне API-переписування) + final BOM — **eval-kit-gated** → [`00_07` — SE050-MIGRATION](00_07_Action_Plan_Tracker); paper-половина datasheet-verify закрита нижче.
 
 #### SE050 datasheet-verify — paper-половина (2026-07-02) [📐 paper-verified · silicon-confirm → eval-kit]
 
@@ -1480,7 +1480,7 @@ HAL_CRYP_Init(&hcryp);
 
 ## 🛡️ 10. PQC Migration Roadmap (TRL-Stratified Post-Quantum Layering)
 
-> **Cross-ref:** [ARCH.42](00_07_Action_Plan_Tracker) (ARCH-decision цього документа), [FW.17](00_07_Action_Plan_Tracker) (Hash Ratchet KDF — Perfect Forward Secrecy bridge), [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) (peaq DID + IoTeX W3bstream рівні), [INF.4](00_07_Action_Plan_Tracker) (Cloudflare TLS termination).
+> **Cross-ref:** [ARCH.42](00_07_Action_Plan_Tracker) (ARCH-decision цього документа), [FW.17](00_07_Action_Plan_Tracker) (Hash Ratchet KDF — Perfect Forward Secrecy bridge), [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) (рівні peaq DID + IoTeX W3bstream — знято зрізом W5), [INF.4](00_07_Action_Plan_Tracker) (Cloudflare TLS termination).
 
 ### 10.1 Чому це **не** аварійне питання, але **обов'язково** має план
 
@@ -1492,7 +1492,7 @@ HAL_CRYP_Init(&hcryp);
 |------------|----------------------------|----------------------|
 | **Симетричне (AES)** | Лише **квадратний корінь** ослаблення через Гровера (Grover's algorithm). AES-128 → ефективна стійкість $2^{64}$; AES-256 → $2^{128}$. | LoRa AES-128 — `[FW.17]` Hash Ratchet KDF знижує per-key accumulated ciphertext до сотень пакетів; CoAP AES-256 — повний імунітет ($2^{128}$ під Grover'ом — більше енергії ніж є у всесвіті) |
 | **Хеш-функції (SHA-256, HMAC-SHA256)** | Гровер ослаблює аналогічно, але NIST SP 800-208 (LMS/XMSS) вже стандартизує stateful hash-based signatures для довгого життя | HMAC-SHA256 лишається в симетричних ролях (seed FW.30, ratchet FW.17, CoAP-IV SEC.12, poll-MAC SEC.38). OTA-печатка `[FW.23]` з 2026-10-06 — Ed25519 (рядок нижче): доти HMAC-SHA256 тут був Grover-стійким, але ключ перевірки дорівнював ключу підпису на кожному вузлі |
-| **Асиметричне (ECC P-256, Ed25519, RSA)** | **Повний злам Шор'ом за хвилини** на квантовому комп'ютері достатнього розміру | peaq DID (Ed25519), IoTeX ZK-proof, Chainlink ECDSA — usual асиметрія, мігрує через стандарти L1/L2 networks; **OTA-печатка `[FW.23]` (Ed25519, з 2026-10-06) — наша власна, мігрує НАШИМ кроком** (Етап 3) |
+| **Асиметричне (ECC P-256, Ed25519, RSA)** | **Повний злам Шор'ом за хвилини** на квантовому комп'ютері достатнього розміру | Polygon і якір L1 (ECDSA secp256k1; peaq DID, IoTeX ZK-proof і Chainlink — знято зрізом W5) — usual асиметрія, мігрує через стандарти L1/L2 networks; **OTA-печатка `[FW.23]` (Ed25519, з 2026-10-06) — наша власна, мігрує НАШИМ кроком** (Етап 3) |
 
 ### 10.2 Триетапна міграція (TRL-stratified)
 
@@ -1504,13 +1504,13 @@ HAL_CRYP_Init(&hcryp);
 | Queen ↔ Rails (CoAP magistral) | **AES-256-CBC** | Повний квантовий імунітет ($2^{128}$ під Grover'ом) |
 | Queen ↔ Rails (TLS layer, INF.4) | **TLS 1.3 X25519** [поточний] → **X25519 + Kyber-768 hybrid** [Cloudflare default 2024+] | Cloudflare Edge Network вже proxies TLS handshake з гібридним PQC за замовчуванням — 0 коду для нас |
 | OTA Firmware Verification | **Ed25519** (FW.23 dual-gate, з 2026-10-06; доти HMAC-SHA256) | ⚠️ Шор-уразлива — ціна будь-якої асиметрії (ECDSA подання 2026-10-05 теж), названа при застосуванні 2026-10-06: симетричний HMAC був Grover-стійким, але його ключ лежав на кожному вузлі й підписував контракт для кластера; асиметрія закриває витягнутий вузол сьогодні ціною PQ-горизонту (міграція — Етап 3, [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning)) |
-| peaq DID (machine identity) | **Ed25519** | Делегуємо peaq Substrate (мережа сама мігрує на ML-DSA коли стандарт буде native у Substrate) |
+| ~~peaq DID (machine identity)~~ | — | ⚫ Знято зрізом W5 ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131); тіло — тег `pre-web3-cut-2026-11-30` |
 | Polygon SCC mint | **ECDSA secp256k1** | Делегуємо Polygon L2 (EVM-стек мігрує синхронно з Ethereum) |
 
 **Що ми НЕ робимо у TRL 4–6:**
 - ❌ НЕ пишемо жодного рядка PQC коду на Soldier (Dilithium підпис — 2420 байт, не вміщається у 30B LoRa packet; Kyber публічний ключ — 1184 байти, не вміщається у LoRa airtime budget)
 - ❌ НЕ міняємо STM32WLE5JC на чіп з апаратним Kyber acceleration (такі чіпи ще не існують у TRL 9 silicon @ low-power profile)
-- ❌ НЕ форсуємо peaq/Polygon DID міграцію — це залежить від upstream blockchain ecosystems
+- ❌ НЕ форсуємо PQC-міграцію Polygon (peaq DID — знято зрізом W5) — це залежить від upstream blockchain ecosystems
 
 #### **Етап 2 (TRL 7–8, 2028–2030)** — Hybrid Layering на Edge
 
@@ -1518,8 +1518,8 @@ HAL_CRYP_Init(&hcryp);
 |-------|--------|--------|
 | **Cloudflare PQC TLS** | Queen ↔ Rails (вже активно) | Нічого не робимо — Cloudflare auto-rolls hybrid Kyber-768 + X25519. Документація у [`06_01 §TLS`](06_01_Deployment_Kamal_Terraform) (INF.4) |
 | **Hash Ratchet KDF** | LoRa AES-128 | `[FW.17]` — ротація за адресною командою `0x9E`: `K_{v+1}` = HMAC-KDF(`K_v`) (NIST SP 800-108, §3.8). Backward secrecy: витік поточного ключа не розкриває минулих пакетів |
-| **W3bstream PQC anchoring** | IoTeX ZK-proof | Якщо IoTeX мігрує на PQC-friendly proving system (zk-STARK замість Groth16) — оновимо `Iotex::W3bstreamVerificationService` через RPC bump |
-| **Hybrid signature на provisioning** | peaq DID Ed25519 + Dilithium-2 | Подвійний підпис під час provisioning: Ed25519 (compat з peaq Substrate сьогодні) + Dilithium-2 (forward compat). При злам Ed25519 — Dilithium залишається валідним |
+| ~~**W3bstream PQC anchoring**~~ | — | ⚫ Знято зрізом W5 ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131); тіло — тег `pre-web3-cut-2026-11-30` |
+| ~~**Hybrid signature на provisioning**~~ (peaq DID) | — | ⚫ Знято зрізом W5 ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131); тіло — тег `pre-web3-cut-2026-11-30` |
 
 #### **Етап 3 (TRL 9+, 2032–2035)** — Кристалічні Ґратки на Edge
 
@@ -1530,7 +1530,7 @@ HAL_CRYP_Init(&hcryp);
 | **Заміна STM32WLE5JC на STM32 серії з апаратним Kyber** | Нова revision PCB Soldier; завдяки Blind-Mate [`02_02`](02_02_Blind_Mate_Pogo_Pin_Interface) ліснику достатньо replace PEEK-капсулу — титановий анкер у заболоні залишається у дереві |
 | **AES-128 LoRa → AES-256 (post-Grover margin)** | SE050 (чинний SE, §3.7) вже підтримує AES-128/192/256 hardware — апгрейд = key-size flip без заміни SE (AES-128 наразі свідомий вибір, не constraint) |
 | **OTA Ed25519 → LMS/XMSS (stateful hash-based signature)** | NIST SP 800-208 стандарт; для billion-tree fleet — wholesale upgrade через factory re-flash під час planned maintenance windows. ⚠️ Stateful-підпис не відтворюється між пакуваннями (кожен підпис палить новий одноразовий лист) — печатку тоді рахувати РАЗ на кампанію й зберігати, а не перераховувати при кожному `prepare` (детермінізм несучий — [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning)) |
-| **peaq DID Ed25519 → ML-DSA (Dilithium)** | peaq Substrate-нативний; ми оновлюємо лише `Peaq::DidRegistryService` RPC bibilio через Gemfile bump |
+| ~~**peaq DID Ed25519 → ML-DSA (Dilithium)**~~ | ⚫ Знято зрізом W5 ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131); тіло — тег `pre-web3-cut-2026-11-30` |
 
 ### 10.3 Чому **не** робимо arithmetic compression / ASCON / повний PQC у Soldier зараз
 
@@ -1548,9 +1548,9 @@ HAL_CRYP_Init(&hcryp);
 | Чому AES-128 LoRa достатньо на 25-річний горизонт | Цей §10 + ARCH.42 у [`00_07`](00_07_Action_Plan_Tracker) |
 | Як Cloudflare hybrid Kyber+X25519 інтегровано | [`06_01 §TLS`](06_01_Deployment_Kamal_Terraform) (INF.4) |
 | Hash Ratchet KDF дизайн | §3.8 (активація — `[FW.17]` у [`00_07`](00_07_Action_Plan_Tracker)) |
-| peaq DID міграція на Substrate-PQC | `05_01 Multichain Architecture` §peaq |
+| ~~peaq DID міграція на Substrate-PQC~~ | ⚫ Знято зрізом W5 ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131); тіло — тег `pre-web3-cut-2026-11-30` |
 | OTA-печатка Ed25519 (dual-gate) | [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning) + `[FW.23]` у [`00_07`](00_07_Action_Plan_Tracker) |
-| Chainlink HMAC vs ECDSA migration | `04_02 ChainlinkOracleService` (delegated до Chainlink DON) |
+| ~~Chainlink HMAC vs ECDSA migration~~ | ⚫ Знято зрізом W5 ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131); тіло — тег `pre-web3-cut-2026-11-30` |
 
 ### 10.5 Висновок
 
@@ -1567,7 +1567,7 @@ HAL_CRYP_Init(&hcryp);
 > [Cloudflare PQC TLS + Hash Ratchet PFS] ─── ✅ Edge-side post-quantum шар без firmware change.
 >                      │
 >                      ▼ [TRL 9+ silicon evolution, 2032+]
-> [STM32 PQC + LMS OTA + ML-DSA peaq DID] ─── ✅ Wholesale crypto refresh via PCB revision.
+> [STM32 PQC + LMS OTA] ─── ✅ Wholesale crypto refresh via PCB revision.
 > ```
 >
 > ARCH.42 (AES-128 baseline) + FW.2 (CCM upgrade) + §10 PQC layering plan разом утворюють криптографічну дорожню карту, яка **не зачіпає поточної прошивки**, але **гарантує квантовий імунітет** до 2046+.
