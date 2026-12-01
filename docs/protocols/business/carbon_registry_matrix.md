@@ -64,7 +64,7 @@
 - Вузол кожного дерева періодично виходить на звʼязок, тож утрату дерева платформа бачить як його ТИШУ — із затримкою свіпу (тиша → повідомлення → польовий аудит), а подію встановлює польовий аудит, не сенсор. Тиша — сигнал до перевірки, не доказ події.
 - **Реального часу немає:** пʼєзо з вузла зрізано ⚖️ 2026-09-29 ([`02_01 §6`](../../02_01_Hardware_Architecture_and_BOM.md)) — звук є властивістю ділянки, а не дерева. Датчик нахилу на вузлі (буревій теж валить, тож сам по собі він не доказ рубки) і мікрофон на Королеві — лише далека опція на випадок, якщо реальний час знадобиться покупцеві ([`00_07`](../../00_07_Action_Plan_Tracker.md) HW.52), не план і не value-prop.
 
-**Технічного registry-integration-surface у коді немає:** єдиний написаний — Puro-тракт `PuroEarth::PassportService`/`PuroEarth::RegistryApiService` (`[MAINNET READY]` — мітка про наш код, не про досяжність каналу; наскрізного прогону в живий реєстр не було; transform → canonical JSON → SHA-256 → on-chain anchor → IPFS → REST submit) — знято зрізом W5 ([`00_07`](../../00_07_Action_Plan_Tracker.md) DOC-T.131; тіло — тег `pre-web3-cut-2026-11-30`). Тобто плагін у ЧУЖИЙ реєстр — greenfield (ARCH.5), а знятий тракт — лише зразок форми. Твердий гейт — не код, а BIZ.9-методолог (methodology-ID) + institutional buyer.
+**Технічного registry-integration-surface у коді немає:** єдиний написаний — Puro-тракт `PuroEarth::PassportService`/`PuroEarth::RegistryApiService` (`[MAINNET READY]` — мітка про наш код, не про досяжність каналу; наскрізного прогону в живий реєстр не було; ABI-кодування полів → SHA-256 → якір у Polygon → receipt → REST submit) — знято зрізом W5 ([`00_07`](../../00_07_Action_Plan_Tracker.md) DOC-T.131; тіло — тег `pre-web3-cut-2026-11-30`). Тобто плагін у ЧУЖИЙ реєстр — greenfield (ARCH.5; код — після PDD). Твердий гейт — не код, а BIZ.9-методолог (methodology-ID) + institutional buyer.
 
 ### 1.4 🔴 Що це означає для SCC-наративу (пряма відповідь)
 
@@ -96,7 +96,7 @@
 | **Gold Standard** (full) | ARR/AR + LUF smallholder | ~$20k VVB-сертифікація + PDD окремо 🟡 | Порівнювано з Verra (full-scale) | Наявний, менш агресивний dMRV-push | ✅ Так | Висока, особливо SDG/co-benefit buyers | SDG-premium-трек; солідна альтернатива Verra |
 | **GS Microscale** (<10k tCO₂e/рік) | ARR/LUF, спрощена **self-verification** замість повного VVB-циклу | Суттєво дешевше (внутрішня V/V) 🟡 | Швидше за full-scale | Як GS-parent | ✅ (через GS-parent) | Висока (GS-бренд) | ⭐ **Найкращий fallback без anchor-buyer** для малого пілоту |
 | **Isometric** | Reforestation v1.0→1.2 (Pachama LiDAR/AI canopy-height, dynamic baseline) | **Buyer платить** (per-tonne $30→$3/t за обсягом); near-zero upfront для supplier 🟡 | **~1 міс** verification cycle, continuous tonne-by-tonne, без batching | **Найкращий** (MRV-first з нуля) — та все ж canopy-height/LiDAR, не ground | ✅ Так | Швидко зростає; молодий track record у reforestation | ⭐ **Найкращий структурний fit — ЯКЩО anchor buyer наперед** |
-| **Puro.earth** | ❌ **НЕМАЄ forestry/ARR** — лише engineered/durable (biochar, DACCS, ERW, BiCRS) | N/A для живого лісу | N/A | Puro dMRV Connect API (2025) | ✅ (durable-CDR) | Висока в durable-CDR ніші | ❌ **НЕ fit для живого лісу**; АЛЕ = **death-path** (biochar CORC, вже shipped, див. нижче) |
+| **Puro.earth** | ❌ **НЕМАЄ forestry/ARR** — лише engineered/durable (biochar, DACCS, ERW, BiCRS) | N/A для живого лісу | N/A | Puro dMRV Connect API (2025) | ✅ (durable-CDR) | Висока в durable-CDR ніші | ❌ **НЕ fit для живого лісу**; АЛЕ = **death-path** (biochar CORC; код знято зрізом W5, див. §2.2) |
 | **Rainbow** (ex-Riverse) | ❌ **7 методологій, усі industrial** (battery/biochar/ERW/biogas/e-waste); forestry немає | N/A | N/A | dMRV-first | ✅ (9-й CCP-eligible, бер-2026) | Висока для своєї ніші | ❌ **ВИКЛЮЧИТИ** — «engineered ≠ farming», afforestation excluded |
 | **Cercarbono** | CM-LU-002 (reforestation+restoration+agroforestry, dynamic + GIS) | Заявлено дешевше за Verra (не перевірено) 🔴 | Порівнювано з Verra | GIS/remote sensing (та сама структура, не ground-native) | ❌ **НЕ в CCP-списку** | **Суттєво нижча** (no CCP → ESG-buyers дисконтують) | Радар, не primary; **АЛЕ** = єдиний biodiversity-реєстр з acoustic (§4) |
 | **BioCarbon** | REDD v5.0 (лип-2025) — REDD-focus ⚠️ | Не знайдено 🔴 | Не знайдено 🔴 | Заявлений dMRV-фокус (деталі не дослідж.) | ❌ Не в CCP-списку | Нижча (no CCP) | Deep-dive якщо серйозно; REDD-focus = репутаційно ризикова категорія |
@@ -111,8 +111,8 @@
 
 Puro **НЕ покриває** живий-ліс ARR/IFM — це engineered/durable-CDR стандарт. **АЛЕ** для Puro в SilkenNet існує ІНШИЙ трек: смерть дерева засвідчує ДРУГИЙ підписант (`MaintenanceRecord#attest!` запису `biomass_extraction` → `Tree.status = :deceased`, [`00_04 §2`](../../00_04_Nature_as_a_Service_Contracts.md), рядок «Смерть дерева»), а заявку на **biochar CORC**, яку видає Puro.earth, з нього готував `PuroEarthPassportWorker` — його знято зрізом W5 ([`00_07`](../../00_07_Action_Plan_Tracker.md) DOC-T.131), тож CORC сьогодні — можливий другий продукт без коду. Тобто:
 - Живий ліс (carbon-sink, поглинання) → Verra/GS/Isometric-клас (§2, з metrology-gap §1).
-- Мертве дерево → biochar → Puro CORC (durable removal; код заявки, позначений `[MAINNET READY]`, знято зрізом W5 — акаунта Puro не заводили, наскрізного прогону не було жодного).
-Це **не конфлікт, а два різні продукти** з одного лісу. Puro-експорт — знятий зразок форми (ARCH.5), що обслуговував би лише death-path.
+- Мертве дерево → biochar → Puro CORC (durable removal; код заявки, позначений `[MAINNET READY]`, знято зрізом W5 — акаунта Puro немає (ключі в деплої були порожні до зрізу), наскрізного прогону не було жодного).
+Це **не конфлікт, а два різні продукти** з одного лісу. Puro-експорт знято зрізом W5 (ARCH.5 — greenfield), а обслуговував би він лише death-path.
 
 ---
 
@@ -199,7 +199,7 @@ PAM (passive acoustic monitoring) дав ~70× детекцій за найни�
 
 ### 6.1 Трек ЗАРАЗ (pre-revenue, solo, TRL 3 anchor/EBFC)
 
-**Позиціювання = MRV-Data-Provider / Permanence-Monitor, НЕ власний реєстр-мінт.** Це обходить metrology-gap повністю: продаємо continuous ground-truth моніторинг із permanence через тишу вузла (§1.3; реального часу немає), а не carbon-quantification. Технічного surface у коді немає (єдиний написаний, Puro-тракт, знято зрізом W5 — ARCH.5 greenfield); гейт = методолог + buyer, не код.
+**Позиціювання = MRV-Data-Provider / Permanence-Monitor, НЕ власний реєстр-мінт.** Це обходить metrology-gap повністю: продаємо continuous ground-truth моніторинг із permanence через тишу вузла (§1.3; реального часу немає), а не carbon-quantification. Registry-export-surface у коді немає (єдиний написаний, Puro-тракт, знято зрізом W5 — ARCH.5 greenfield; lineage-бандл MRV.1 живий); гейт = методолог + buyer, не код (код експорту — після PDD).
 
 ### 6.2 Коли з'явиться buyer / реальний ліс (⚖️ founder-вибір реєстру)
 
@@ -208,7 +208,7 @@ PAM (passive acoustic monitoring) дав ~70× детекцій за найни�
 | Anchor-buyer готовий комітитись наперед | **Isometric** | buyer-pays, ~1 міс, continuous, CCP-eligible, reforestation-протокол+Pachama baseline готові |
 | Малий пілот (<10k tCO₂e/рік), buyer ще нема | **GS Microscale** | спрощена self-verification, менший cash-burn |
 | Є зовнішнє фінансування/партнер, треба max recognition | **Verra** (ARR/IFM, НЕ REDD+) | 98% ринку, CCP; ціною $100k+ / 2–3 роки |
-| Death-path (мертве дерево → biochar) | **Puro.earth** | окремий продукт; КОД написаний (`[MAINNET READY]` = про наш код), канал ще не відкривали |
+| Death-path (мертве дерево → biochar) | **Puro.earth** | окремий продукт; код знято зрізом W5 (тіло — тег `pre-web3-cut-2026-11-30`), канал не відкривали |
 | — | ❌ Rainbow (no forestry) · ⚠️ Cercarbono/BioCarbon (no CCP → низька інституц-довіра) | тримати на радарі, не primary |
 
 ### 6.3 Що це означає для SCC-наративу (стисло)
