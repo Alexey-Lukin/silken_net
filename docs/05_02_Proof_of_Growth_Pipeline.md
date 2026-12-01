@@ -79,7 +79,7 @@ tree.peaq_did ≠ nil                        ← peaq Machine Identity
 
 ## Повна Архітектурна Схема
 
-> ⊕ **[DOC-T.131 · W5, 2026-11-30] Схема нижче малює конвеєр ДО зрізу W5** і не перемальовується: ноги peaq · IoTeX/W3bstream · Chainlink · Solana · Celo · The Graph · Filecoin знято, а живий шлях сьогодні — Солдат → Королева → CoAP-інтейк → `TelemetryUnpackerService` → `Wallet#credit_telemetry!` → `lock_and_mint!` → `MintCarbonCoinWorker` (PATH 2) → Polygon, плюс тижневий якір L1. Сам грошовий шлях ріжеться блоками далі (W3 → W1), а що лишиться продуктом — ⚖️-нога «фасад проєкту» DOC-T.131; перемальовувати до того — робота, яку W1 зітре.
+> ⊕ **[DOC-T.131 · W5, 2026-11-30] Схема нижче малює конвеєр ДО зрізу W5** і не перемальовується: ноги peaq · IoTeX/W3bstream · Chainlink · Solana · Celo · The Graph · Filecoin знято, а живий шлях сьогодні — Солдат → Королева → CoAP-інтейк → `TelemetryUnpackerService` → `Wallet#credit_telemetry!` → `lock_and_mint!` → `MintCarbonCoinWorker` (PATH 2) → Polygon, плюс тижневий якір L1. Сам грошовий шлях ріжеться блоками далі (W3 → W1), а що лишиться продуктом — ⚖️-нога «фасад проєкту» DOC-T.131 (⊕ 2026-12-01: присуджено — «Свідок без токена», токенна економіка йде з місії й фасаду); перемальовувати до того — робота, яку W1 зітре.
 
 ```
 ╔══════════════════════════════════════════════════════════════════════╗
