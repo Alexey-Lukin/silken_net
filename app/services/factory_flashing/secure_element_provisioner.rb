@@ -19,7 +19,7 @@
 #            key is KEYL in Protected Flash (⚖️ delegated 2026-09-27, 00_07
 #            SE050-MIGRATION); this was the only emitted row with no SE05x
 #            counterpart — it disappears, it does not migrate
-#   Slot 1 → Ed25519 private key        (32B, tree-voice L2 + peaq/Solana; SE05x on-chip keygen)
+#   Slot 1 → Ed25519 private key        (32B, tree-voice L2; SE05x on-chip keygen — peaq/Solana left with W5)
 #   Slot 2 → X.509 device certificate   (≤64B, DER)
 #   Slot 3 → OTA seal public key       (32B, Ed25519 — FW.23; a copy, the MCU verifies with KPUB)
 #
@@ -78,7 +78,7 @@ module FactoryFlashing
       if @ecc_priv_hex
         out << "atcab_write_zone(ATCA_ZONE_DATA, 1, 0, 0, #{wrap(@ecc_priv_hex)}, 32) # Slot 1 Ed25519 priv (LEGACY write; SE050 → on-chip keygen)"
       else
-        out << "# Slot 1 Ed25519 priv — TODO SE050 on-chip keygen (tree-voice L2 + peaq/Solana; key never exported)"
+        out << "# Slot 1 Ed25519 priv — TODO SE050 on-chip keygen (tree-voice L2; key never exported)"
       end
 
       if @cert_der_hex

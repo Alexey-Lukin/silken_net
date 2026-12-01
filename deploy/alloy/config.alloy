@@ -105,7 +105,7 @@ prometheus.relabel "cardinality_budget" {
   // is a standing guardrail, not a migration.
   rule {
     action = "labeldrop"
-    regex  = "did|tree_id|peaq_did|wallet_address|tx_hash"
+    regex  = "did|tree_id|wallet_address|tx_hash"
   }
 
   forward_to = [prometheus.remote_write.grafanacloud.receiver]
