@@ -975,7 +975,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `name` | string | Унікальна назва |
 | `billing_email` | string | Нормалізований (lowercase) |
 | `crypto_public_address` | string | Ethereum/Polygon-адреса (EIP-55, strip without downcase) |
-| `hadron_kyc_status` | string | [KYC.1] KYC бенефіціара custodial-мінту (default `pending`; успадковується гаманцями без власної адреси через `Wallet#kyc_approved_for_minting?`); біндинг/зміна адреси → reset у `pending` + enqueue `HadronKycVerificationWorker` |
+| `hadron_kyc_status` | string | [KYC.1] KYC бенефіціара custodial-мінту (default `pending`; успадковується гаманцями без власної адреси через `Wallet#kyc_approved_for_minting?`); біндинг/зміна адреси → reset у `pending`; рантайм-писача `approved` немає (Hadron знято зрізом W5), колонка й гейт — до W1 |
 | `data_region` | string | `eu-west / eu-central / us-east / us-west / ap-southeast` (GDPR sharding) |
 | `ai_sensitivity` | decimal | Чутливість AI (0..1) |
 | `locale` | string | [I18N.1] Мова, якою організація отримує **пошту** (`AlertMailer` → `billing_email`). Не дубль `users.locale`: за цією скринькою може не стояти жоден User. `nil` = «не обрано» → базова локаль; валідація деривує перелік з `available_locales` ([`04_04 §12.8`](04_04_Phlex_UI_and_Tailwind)) |
@@ -1103,7 +1103,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `balance` | decimal | Основний баланс growth_points (≥ 0) |
 | `locked_balance` | decimal | NET-позначка points, уже СКОНВЕРТОВАНИХ у SCC: ставить її `lock_and_mint!`; після успішного мінту не звільняється, повертається лише на провалі mint-tx (`BlockchainTransaction#release_locked_points_on_fail!`, `MintingRollbackService`) (семантика RESERVE, не ескроу — визначення й наслідки в блоці «Семантика трьох величин» нижче, [ARCH.94]). Невідомий стан mint-tx (tx_hash є, receipt немає) тримає `manual_review`, і бали тоді лишаються в `locked_balance`, бо fail-release не відбувається ([`06_08 §2.1`](06_08_Resilience_and_Failover_Policy) п. 4); reorg уже-`confirmed` мінту на Polygon код не обробляє (перший receipt = вердикт): `:confirmed`-рядок ніхто не перепитує, тож розбіжність автоматично не виявляється — лог зʼявиться лише якщо повторний прогін побачить revert-квитанцію. |
 | `crypto_public_address` | string | Polygon/Ethereum-адреса гаманця (EIP-55) |
-| `hadron_kyc_status` | string | KYC статус Polygon Hadron (default: `pending`); [KYC.1] зміна `crypto_public_address` скидає у `pending` + enqueue `HadronKycVerificationWorker` (KYC чіпляється до адреси) |
+| `hadron_kyc_status` | string | KYC-статус бенефіціара (default: `pending`); [KYC.1] зміна `crypto_public_address` скидає у `pending` (KYC чіпляється до адреси); рантайм-писача `approved` немає (Hadron знято зрізом W5), колонка й гейт — до W1 |
 | `lineage_cursor_at` / `lineage_cursor_log_id` | timestamp / bigint | **[MRV.1]** watermark-курсор lineage: позиція останнього TelemetryLog, спожитого mint-вікном (`lock_and_mint!` рухає монотонно — clock-regression clamp: верхня межа ≤ курсора → порожнє вікно, курсор стоїть — і лише разом зі створенням tx). NULL = мінтів ще не було → перше вікно чесно атрибутує всю історію дерева. Ціна: mint-лок тепер несе 1 indexed telemetry-SELECT (pick позиції) |
 | `credit_allowance_points` / `credit_allowance_at` | decimal(24,6) / timestamp | **[E.64, ⚖️ founder 2026-10-05/06]** відро ліміту зарахування телеметрії: залишок ліміту в **БАЛАХ** і мить, до якої його нараховано (лише вперед). NULL = гаманець ще не отримував бал телеметрії. Ставка й відро — [`05_03`](05_03_Tokenomics_SCC_and_SFC) E.64 |
 
@@ -1159,8 +1159,8 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `nonce` | bigint | EVM nonce |
 | `sent_at` | timestamp | Час відправлення в мемпул |
 | `confirmed_at` | timestamp | Час підтвердження в блокчейні |
-| `chainlink_request_id` | string | ID запиту Chainlink Oracle |
-| `zk_proof_ref` | string | Посилання на ZK-proof IoTeX |
+| `chainlink_request_id` | string | ID запиту Chainlink Oracle — PATH 1 мертвий з W5, колонка — до W1 |
+| `zk_proof_ref` | string | Посилання на ZK-proof IoTeX — PATH 1 мертвий з W5, колонка — до W1 |
 | `locked_points` | bigint | Заблоковані growth_points при мінтингу |
 | `cumulative_gas_cost` | numeric | Накопичені витрати на газ |
 | `telemetry_window_from_at/from_id` · `telemetry_window_to_at/to_id` | timestamp/bigint | **[MRV.1]** lineage-вікно вимірів mint-інтенту (від watermark-курсора Wallet до нового; пишеться в `lock_and_mint!` під wallet-локом). NULL = pre-lineage tx або non-mint |
@@ -1381,7 +1381,7 @@ active/draft ──cancel──► cancelled
 **Читальну половину закрито НЕ видимістю, а каналом:** оператор бачить усі три роди в Grafana (`oracle_balance_ratio` ×2 · `mint_volume_window_scc` · `insurance_reserve_hold_total` — останній заведено тим же присудом), тож розширювати id-set-форму на запис не знадобилось — [`04_03 §3.1`](04_03_REST_API_v1_Reference).
 | `coordinates` | `[lat, lng]` через `tree` або `cluster.geo_center` — інакше **`nil`** [ARCH.82]. 🔴 Доти віддавав `[0.0, 0.0]` «щоб не ламати Leaflet.js», але це не відсутність, а **вигадана географія** (Гвінейська затока), і стан досяжний: `trees.latitude/longitude` nullable (тому й існує скоуп `geolocated`), а `geo_center` деривується з опційного полігона. Ціна була доказова, не косметична — єдиний споживач (`Dclimate::VerificationService`) годує координати в запит про пожежу, і його вердикт лягає на алерт як `satellite_status`. ⚠️ Споживач мусить розрізняти ЗАТРИМКУ і ВИРОК: `nil` дає **термінальний** `inconclusive` (без orbital-ретраю, бо координати чеканням не зʼявляться), для критичних — той самий негайний Field Audit, що при затемненні |
 | `actionable?` | Чи можна автоматично відреагувати |
-| `requires_satellite_consensus?` | fire або drought → IoTeX ZK-верифікація |
+| `requires_satellite_consensus?` | `fire_detected` · `severe_drought` · `chainsaw_detected` → супутникова Trigger-2-перевірка dClimate/FIRMS (`schedule_satellite_verification!`, INS.1) |
 | `dispatch_notifications!` | Поставити тривогу в чергу (`AlertNotificationWorker`); оперативний канал сьогодні лише `:push`, email — на critical |
 | `schedule_satellite_verification!` | Поставити в чергу Worker |
 | `broadcast_new_alert` | Turbo Stream |
