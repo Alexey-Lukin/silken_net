@@ -265,6 +265,7 @@ Mutation-verify proves it catches the INTENDED — nothing about what it cannot 
 185. A restructure's cut SURFACES stale claims about gates, and they are INVERTED — the canon describes a gate as WEAKER than it is, so a registry read before a restructure overstates the debt
 186. ГЕЙТ, ЩО ЗАШИВ ЗНАК АБО НАПРЯМОК ВИМІРЯНОЇ ВЕЛИЧИНИ У ВЛАСНИЙ ШАБЛОН, читає переворот знака як «речення зникло», а не як «вимір змінився» — і шле автора лагодити ФОРМУ там, де рушив СВІТ
 187. A pair of examples that differs on TWO axes attests the key on NEITHER — a mutant keyed on either axis alone passes it green
+188. Свіп, що відкидає хіт, бо на ТОМУ САМОМУ РЯДКУ стоїть позначка («знято» · ⊕ · ⚫), у каноні сліпий: рядок канону — це абзац, і позначка СУСІДА в ньому ховає непозначений хіт поруч
 
 <!-- /GUARD-CRAFT-INDEX -->
 
