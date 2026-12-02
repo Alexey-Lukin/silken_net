@@ -94,8 +94,8 @@ RSpec.describe Api::V1::ReportsController, type: :request do
     end
 
     # [DOC-T.131 · W3] Премію знято зрізом W3 (⚖️ «П4 — W3», Р2, 2026-12-02): звітна
-    # величина без руху грошей. Фікстура несе АКТИВНИЙ договір — без нього ключа не було б
-    # і за старого коду, тож приклад не відрізняв би «знято» від «нічого рахувати».
+    # величина без руху грошей. Старий код віддавав ключ завжди (0 без договорів), тож пін
+    # `not_to have_key` червоніє на будь-якому поверненні; активний договір — щоб і значення було ненульовим.
     it "carries no insurance-premium figure" do
       create(:naas_contract, status: :active, organization: organization,
                              cluster: create(:cluster, organization: organization), total_service_fee: 600_000)

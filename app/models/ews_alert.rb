@@ -339,6 +339,13 @@ class EwsAlert < ApplicationRecord
   # посухи знято (`AlertDispatchService`), тип `severe_drought` лишився без авто-писача.
   # ⛔ [FW.50] Так само `alerts.messages.power_loss`: гілку знято (її єдиним пускачем був нуль
   # відмови АЦП), а рядки з нею лишали panic-кадри з vcap = 0 до гарда SLASH-1. Не видаляти.
+  # ⛔ [W3] Так само `alerts.messages.{non_fire_peril, obscured_critical_fire}` і
+  # `alerts.resolutions.{non_fire_peril, obscured_critical_fire, orbital_exhausted}`: писача
+  # (dClimate) знято зрізом W3 2026-12-02, а до гейта 2026-09-05 він біг — `non_fire_peril`
+  # ставився ДО HTTP на кожну не-пожежну тривогу, `orbital_exhausted` — після вичерпаних
+  # ретраїв; `obscured_critical_fire` лишено, бо «не міг писати ніколи» для нього не доведено.
+  # Не видаляти. Ключі `insurance_*` пішли з механізмом за межею нижче: kill-switch оракула
+  # засіяний `false` і жодна деплой-поверхня його не перемикала, тож рядків із ними не існує.
   # **Ключ рендера переживає свій механізм — це не борг, а память.**
   # ⊥ Межа: правило несе ІСТОРИЧНИЙ рядок. Ключі, чий писач не міг писати НІКОЛИ, знімають
   # разом із механізмом — так пішли `lorenz_band_not_applied` / `lorenz_band_applied` [FW.66]:

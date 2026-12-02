@@ -46,6 +46,8 @@ en:
       hardware_decay: 'Hardware Decay: node %{did} requires replacement.'
       hydrological_stress: "💧 DROUGHT: Hydrological stress."
       mint_volume_anomaly: 'Mint-volume anomaly [ARCH.62] %{token_type}: %{volume} minted in the last %{window} exceeds the configured ceiling (%{ceiling}). Possible firmware/pipeline bug or misused MINTER key. Verify recent mint tx before topping the ceiling.'
+      non_fire_peril: 'The peril behind alert #%{alert_id} cannot be adjudicated by the fire satellite (FIRMS sees fire only) — neither confirmed nor refuted. Payout and verdict stay frozen until physical inspection: a site visit is required.'
+      obscured_critical_fire: "🔥 Critical fire alert #%{alert_id} is obscured by cloud/canopy — the satellite can neither confirm nor refute it. IMMEDIATE physical inspection required: waiting 48 h for an orbital pass is unacceptable here (life-safety)."
       oracle_balance_low: "%{network} %{signer} Oracle wallet balance (%{balance} %{currency}) is below the minimum threshold (%{min_threshold} %{currency}). Ratio: %{ratio}x. Blockchain transactions will fail without a top-up."
       power_loss: "🚨 CRITICAL: Power loss (%{voltage_mv} mV)! DID: %{did}"
       queen_ota_stuck: "👑 Queen %{uid} was stuck mid-OTA for %{stuck_for_h} h (firmware #%{firmware_id}). The campaign has been withdrawn and the gateway released, so it can receive future updates again; the firmware version is unchanged. Re-deploy manually after checking the link."
@@ -68,8 +70,11 @@ en:
       maintenance_restored: 'Restored by maintenance (record #%{record_id}).'
       mint_volume_detector_disabled: The mint-volume detector is disabled (`mint_volume_hourly_max_scc` = 0) — the alert is closed as moot, not as remedied.
       mint_volume_recovered: Mint volume of %{token_type} is back under the ceiling (%{volume} <= %{max} SCC).
+      non_fire_peril: The FIRMS fire satellite does not adjudicate a non-fire peril — Field Audit (Cat-C); no real drought oracle exists yet.
+      obscured_critical_fire: Critical fire alert obscured (cloud/canopy) — immediate Field Audit instead of the 48h orbital retry (life-safety).
       operator_closed: Closed by the operator.
       oracle_balance_recovered: 'Balance %{network}/%{signer} recovered: %{balance} %{currency} (threshold %{threshold} %{currency}).'
+      orbital_exhausted: Orbital verification failed after prolonged canopy/cloud cover. Manual DAO audit required.
       system_closed: Closed by the system.
       tree_left_active: Node %{did} left active (%{status}) — a human/slashing case owns it now; silence is no longer anomalous.
       tree_returned: Node %{did} is back on the air (%{seen_at}).

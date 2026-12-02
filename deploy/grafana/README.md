@@ -66,7 +66,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | Telemetry Ingest + Fraud | processed_total, fraud_total, panic_replay, coap_packets by status (acoustic_overflow і tinyml_threshold_invalid_reports знято з HW.30 — пʼєзо й TinyML на Солдаті немає) | Telemetry ingest rate + fraud detection |
 | Sidekiq Queues | queue_size × черга, queue_latency × черга | Sidekiq queues (усі черги `config/sidekiq.yml`, size + latency) |
 | Web3 RPC | rpc_errors by network/type, circuit_breaker_open, scc_minted | Web3 RPC errors by network |
-| Treasury / Oracle | oracle_balance_ratio, oracle_balance by network+signer (INF.22 per-signer: Polygon minter/slasher + activation-gated aux) | Treasury / Oracle balance monitoring |
+| Treasury / Oracle | oracle_balance_ratio, oracle_balance by network+signer (INF.22 per-signer: Polygon minter/slasher; aux etherisc знято зрізом W3) | Treasury / Oracle balance monitoring |
 | Database Pool | db_pool_connections / db_pool_size, db_pool_waiting | Database connection pool stats |
 | 🗂️ Partition Growth [ARCH.70] | partitions by table, partitioned_table_bytes by table, partition_sample_timestamp_seconds (свіжість), partition_default_occupied (поломка, не ріст) | Крива росту під ухвалене вікно дропу (24 міс., 04_01 DOC.8; сам дроп ще не збудовано — ARCH.70) — читати з поправкою 06_03 §2.8 |
 | 💰 Money-Path Reliability [ARCH.45] | mint/slash success-rate (SLO ratio; solana-payout знято зрізом W5, insurance-payout — W3), sidekiq_dead_set_size, manual_review_depth, limbo_locked_total, chain_audit_delta [G1/G2] | Money-path SLO + DeadSet + manual-review/limbo/chain-audit gauges |

@@ -334,9 +334,8 @@ module Treasury
       # [SEC.17] «Signer resolvable», not «key present»: the address comes from the seam
       # (`address_for`), so a role sealed into Cloud KMS (`ORACLE_*_KMS_KEY`) is read from the
       # HSM's PUBLIC key and this stays the read-only consumer it is — never the last plaintext
-      # reader in the tree. `nil` means the role has NEITHER backend, and here that is «wallet
-      # not provisioned on this surface», not a failure (a slot without signer keys): the
-      # sweep continues with 0 instead of the
+      # reader in the tree. `nil` means the role has NEITHER backend: it reads as an EMPTY wallet (0 → `:critical`,
+      # an `oracle_balance_low` alert and a paging gauge) instead of the
       # fail-loud `KeyError` that `OracleSigner.for` rightly raises on the money path.
       address = Web3::OracleSigner.address_for(config[:role])
       return 0 if address.nil?

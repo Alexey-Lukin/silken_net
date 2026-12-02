@@ -9,7 +9,7 @@ module Web3
   # 🌐 HTTP CLIENT (Shared HTTP Utility for External API Services)
   # = ===================================================================
   # Централізована утиліта для всіх HTTP-запитів до зовнішніх API:
-  # dClimate, Google Cloud KMS.
+  # Google Cloud KMS (dClimate знято зрізом W3).
   #
   # Використовує HTTPX замість Net::HTTP для:
   # - Persistent connections (TCP з'єднання перевикористовуються)
@@ -30,7 +30,7 @@ module Web3
   #     headers: { "Authorization" => "Bearer #{api_key}" },
   #     open_timeout: 10,
   #     read_timeout: 30,
-  #     service_name: "dClimate"
+  #     service_name: "ExampleAPI"
   #   )
   #   data = response.parsed_body # parsed JSON
   module HttpClient
@@ -147,7 +147,7 @@ module Web3
 
       # Thread-safe persistent HTTPX session.
       # Кожен Sidekiq thread отримує власну сесію з persistent connections.
-      # З'єднання перевикористовуються для всіх origins (dClimate, KMS тощо).
+      # З'єднання перевикористовуються для всіх origins (KMS тощо).
       def session
         Thread.current[THREAD_KEY] ||= HTTPX.plugin(:persistent)
       end

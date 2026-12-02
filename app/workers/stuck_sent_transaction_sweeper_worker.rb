@@ -16,7 +16,7 @@
 # (which now releases locked_points, M2) exactly as the original poll would have.
 #
 # Covers the rails that actually persist a `BlockchainTransaction` row: mint /
-# burn / insurance.
+# burn (insurance — до зрізу W3).
 # The anchor reconciles via its own crons — out of scope here (see 00_07 ARCH.55);
 # Celo's poller and Solana's reconcile cron left with their rails (W5 cut).
 #

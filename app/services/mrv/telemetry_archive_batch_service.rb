@@ -16,7 +16,7 @@ module Mrv
   #     NULL); повторний диспатч реюзає stored root готової групи.
   #   • Детермінізм (вікна персистовані, верхня межа фіксована) +
   #     create_or_find_by → конкурентні build'и КОНВЕРГУЮТЬ у той самий рядок.
-  #   • windowless-диспатч (insurance/celo/burn) → ZERO_ROOT БЕЗ рядка;
+  #   • windowless-диспатч (burn; insurance і celo знято зрізами W3/W5) → ZERO_ROOT БЕЗ рядка;
   #     zero32 on-chain = «без witness-клейму», derived-only.
   #   • збій build → build_failed-рядок (NULL root, reason, tx_ids-слід) БЕЗ
   #     біндингу (bind прирік би tx на zero32 назавжди через set-once) + мінт

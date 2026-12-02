@@ -13,7 +13,7 @@ class BurnCarbonTokensWorker
   # ⚠️ `stress_threshold` — 6-й позиційний, і ІМʼЯ параметра тут єдиний носій семантики:
   # Sidekiq-аргументи позиційні, kwarg сервісу сюди не дотягується (той самий урок, що
   # ARCH.95 купив на одиниці). `nil` для тригерів, які розміру з вибірки не питають
-  # (tree-death / dClimate / contractual), і для джоб, поставлених у чергу до цієї зміни.
+  # (tree-death / contractual; dClimate знято W3), і для джоб, поставлених у чергу до цієї зміни.
   #   `stress_threshold` · `slash_gamma` · `penalty_factor_max`. [DOC-T.89]
   #   Один хеш, а не три позиційні аргументи: воркер уже ніс шість, а формула
   #   вироку множить ТРИ DAO-параметри — кожен новий як окремий слот перетворив би
@@ -61,7 +61,7 @@ class BurnCarbonTokensWorker
         source_tree: source_tree,
         contractual: contractual,
         # [ARCH.46] target_date прокинутий від ContractHealthCheckService (Sidekiq → String ISO8601);
-        # nil/blank → сервіс дефолтить на `AiInsight.reporting_date` (tree-death/dClimate/contractual).
+        # nil/blank → сервіс дефолтить на `AiInsight.reporting_date` (tree-death/contractual; dClimate знято W3).
         target_date: (Date.parse(target_date) if target_date.present?),
         # [SLASH-1 / DOC-T.89] Закон вироку, зафіксований тригером — координати 2-4
         # того самого інваріанта «тригер ≡ розмір» (перша — дата, ARCH.46).

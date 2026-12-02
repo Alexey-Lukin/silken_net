@@ -46,6 +46,8 @@ uk:
       hardware_decay: 'Hardware Decay: Вузол %{did} вимагає заміни.'
       hydrological_stress: "💧 ПОСУХА: Гідрологічний стрес."
       mint_volume_anomaly: 'Mint-volume anomaly [ARCH.62] %{token_type}: %{volume} намінтовано за %{window}, що перевищує стелю (%{ceiling}). Можливий баг прошивки/пайплайну або зловжитий MINTER-ключ. Звір останні mint-tx перед підняттям стелі.'
+      non_fire_peril: 'Перил алерту #%{alert_id} не адьюдикує fire-супутник (FIRMS бачить лише пожежу) — ані підтвердити, ані спростувати. Виплата й вирок заморожені до фізичного огляду: потрібен виїзд.'
+      obscured_critical_fire: "🔥 Критичний fire-алерт #%{alert_id} затемнений хмарою/кронопокривом — супутник не підтвердить і не спростує. Потрібен НЕГАЙНИЙ фізичний огляд: чекати 48 год на орбіту тут неприйнятно (life-safety)."
       oracle_balance_low: "%{network} %{signer}: баланс гаманця Оракула (%{balance} %{currency}) нижчий за мінімальний поріг (%{min_threshold} %{currency}). Ratio: %{ratio}x. Блокчейн-транзакції провалюватимуться без поповнення."
       power_loss: "🚨 КРИТИЧНО: Втрата живлення (%{voltage_mv} мВ)! DID: %{did}"
       queen_ota_stuck: "👑 Королева %{uid} зависла посеред OTA на %{stuck_for_h} год (прошивка #%{firmware_id}). Кампанію знято, шлюз звільнено — майбутні оновлення знову доступні; версія прошивки лишилась старою. Повторний деплой — вручну, перевіривши звʼязок."
@@ -68,8 +70,11 @@ uk:
       maintenance_restored: 'Відновлено обслуговуванням (запис #%{record_id}).'
       mint_volume_detector_disabled: Детектор mint-volume вимкнено (`mint_volume_hourly_max_scc` = 0) — алерт закрито як безпредметний, а не як усунутий.
       mint_volume_recovered: Обсяг мінтингу %{token_type} повернувся під стелю (%{volume} <= %{max} SCC).
+      non_fire_peril: FIRMS fire-супутник не верифікує не-пожежний перил — Field Audit (Кат-C); реального drought-оракула ще немає.
+      obscured_critical_fire: Критичний fire-алерт затемнений (хмара/кронопокрив) — негайний Field Audit замість 48h orbital retry (life-safety).
       operator_closed: Закрито оператором.
       oracle_balance_recovered: 'Баланс %{network}/%{signer} відновлено: %{balance} %{currency} (поріг %{threshold} %{currency}).'
+      orbital_exhausted: Орбітальна верифікація не вдалась через тривалий кронопокрив/хмарність. Потрібен ручний DAO-аудит.
       system_closed: Закрито системою.
       tree_left_active: Вузол %{did} покинув active (%{status}) — кейс веде людина/slashing, тиша більше не аномальна.
       tree_returned: Вузол %{did} знову в ефірі (%{seen_at}).

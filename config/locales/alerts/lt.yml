@@ -46,6 +46,8 @@ lt:
       hardware_decay: 'Aparatūros nusidėvėjimas: mazgą %{did} reikia pakeisti.'
       hydrological_stress: "💧 SAUSRA: Hidrologinis stresas."
       mint_volume_anomaly: 'Mint-volume anomaly [ARCH.62] %{token_type}: %{volume} nukalta per %{window}, o tai viršija nustatytas lubas (%{ceiling}). Galimas programinės įrangos/konvejerio gedimas arba piktnaudžiavimas MINTER raktu. Patikrink naujausias mint tx prieš keliant lubas.'
+      non_fire_peril: 'Įspėjimo #%{alert_id} rizikos negali įvertinti gaisro palydovas (FIRMS mato tik gaisrą) — nei patvirtinti, nei paneigti. Išmoka ir sprendimas lieka įšaldyti iki fizinės apžiūros: būtinas išvykimas į vietą.'
+      obscured_critical_fire: "🔥 Kritinį gaisro įspėjimą #%{alert_id} užstoja debesys/lajos — palydovas negali nei patvirtinti, nei paneigti. Būtina NEDELSIANT atlikti fizinę apžiūrą: laukti 48 val. orbitos praskridimo čia nepriimtina (gyvybės sauga)."
       oracle_balance_low: "%{network} %{signer}: Orakulo piniginės likutis (%{balance} %{currency}) žemiau minimalaus slenksčio (%{min_threshold} %{currency}). Ratio: %{ratio}x. Blokų grandinės operacijos nepavyks be papildymo."
       power_loss: "🚨 KRITIŠKA: Maitinimo praradimas (%{voltage_mv} mV)! DID: %{did}"
       queen_ota_stuck: "👑 Queen %{uid} užstrigo OTA viduryje %{stuck_for_h} val. (mikroprograminė įranga #%{firmware_id}). Kampanija atšaukta, vartai atlaisvinti — būsimi atnaujinimai vėl galimi; mikroprograminės įrangos versija nepakeista. Pakartotinai diekite rankiniu būdu, patikrinę ryšį."
@@ -68,8 +70,11 @@ lt:
       maintenance_restored: 'Atkurta atlikus priežiūrą (įrašas #%{record_id}).'
       mint_volume_detector_disabled: Mint-volume detektorius išjungtas (`mint_volume_hourly_max_scc` = 0) — įspėjimas uždarytas kaip netekęs pagrindo, o ne kaip pašalintas.
       mint_volume_recovered: "%{token_type} kalimo apimtis vėl žemiau lubų (%{volume} <= %{max} SCC)."
+      non_fire_peril: FIRMS gaisrų palydovas nevertina ne gaisro pavojaus — Field Audit (C kat.); tikro sausros orakulo dar nėra.
+      obscured_critical_fire: Kritinis gaisro įspėjimas uždengtas (debesys/laja) — neatidėliotinas Field Audit vietoj 48 val. orbitinio bandymo (gyvybės sauga).
       operator_closed: Uždarė operatorius.
       oracle_balance_recovered: 'Balansas %{network}/%{signer} atkurtas: %{balance} %{currency} (riba %{threshold} %{currency}).'
+      orbital_exhausted: Orbitinė patikra nepavyko dėl ilgai trukusios lajos/debesų dangos. Reikalingas rankinis DAO auditas.
       system_closed: Uždarė sistema.
       tree_left_active: Mazgas %{did} nebe aktyvus (%{status}) — atvejį tvarko žmogus/slashing; tyla nebėra anomalija.
       tree_returned: Mazgas %{did} vėl eteryje (%{seen_at}).

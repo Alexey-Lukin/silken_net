@@ -128,8 +128,8 @@ RSpec.describe EwsAlert, type: :model do
                                                    message_key: "slash_frozen_no_evidence_cluster")).to be_nil
     end
 
-    # Програна unique-гонка МУСИТЬ гаситись SAVEPOINT'ом: викликач (arm_candidate!)
-    # тримає відкриту транзакцію — без requires_new PG-абортована транзакція тихо
+    # Програна unique-гонка МУСИТЬ гаситись SAVEPOINT'ом: викликач, що тримає відкриту
+    # транзакцію (таким був `arm_candidate!`, знятий зрізом W3; форма лишається) — без requires_new PG-абортована транзакція тихо
     # перетворює імпліцитний COMMIT на ROLLBACK і trigger! зникає без ексепшена.
     it "does not poison an enclosing transaction when losing the unique race (savepoint)" do
       described_class.escalate_field_audit!(cluster: cluster, message_key: "cluster_data_blackout")

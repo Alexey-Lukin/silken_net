@@ -29,14 +29,14 @@ class ContractHealthCheckService < ApplicationService
   def perform
     return :skipped unless @contract.status_active?
 
-    # [SLASH-1] Спільне денне читання (DRY з insurance-шляхом B) + blackout-рішення в ОДНОМУ домі.
+    # [SLASH-1] Спільне денне читання (доти DRY з insurance-шляхом B, знятим зрізом W3) + blackout-рішення в ОДНОМУ домі.
     router = DailyHealthRouter.new(@cluster, @target_date)
     return :skipped if router.skipped?
 
     # [SLASH-1 / 05_05 §6] Cluster-wide data blackout (нуль інсайтів на ВЕСЬ кластер) — сигнатура
     # gateway-fault / force-majeure (вкрадений/знищений шлюз, Starlink-блекаут, шторм), НЕ per-tree
     # недбалість. НІКОЛИ авто-burn на відсутність даних → Field Audit / peer-review (Категорія C);
-    # людина класифікує A (недбалість → slash) vs B (форс-мажор → insurance).
+    # людина класифікує A (недбалість → slash) vs B (форс-мажор — без slash; страхової виплати з W3 немає).
     return flag_data_blackout! if router.blackout?
 
     # Математична межа порушення — частка активної біомаси (default 20%).

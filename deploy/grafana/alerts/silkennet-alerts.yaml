@@ -2194,7 +2194,7 @@ groups:
         for: 0m
         annotations:
           summary: "Грошова tx ({{ $labels.direction }}) ревертнулась on-chain ({{ $values.B.Value | printf \"%.0f\" }} за годину)."
-          description: "Квитанція money-tx прийшла зі статусом revert, рядки → :failed. direction=burn: рецепт 06_08 §4.6 — ЛИШЕ для договору :breached (слеш positive-A): причина — відкликана SLASHER_ROLE або газ (пауза слеш НЕ блокує; нульовий баланс у мить включення = ухиляння, повторний прохід сам піде в escalate_evasion!); повтору машина свідомо не робить. Форфейтура (договір :cancelled) — перезапуск з contractual=true, статус не чіпати; ESG-погашення договору не має. direction=mint: бали росту повертаються й перемінчуються НОВИМ рядком наступним циклом (лише active-дерева); страхова виплата (sourceable ParametricInsurance) сама НЕ повторюється — повтори вручну. error_message причини не несе — дивись квитанцію (gasUsed/gasLimit) або replay tx. SLASH-1 / 06_08 §4.6."
+          description: "Квитанція money-tx прийшла зі статусом revert, рядки → :failed. direction=burn: рецепт 06_08 §4.6 — ЛИШЕ для договору :breached (слеш positive-A): причина — відкликана SLASHER_ROLE або газ (пауза слеш НЕ блокує; нульовий баланс у мить включення = ухиляння, повторний прохід сам піде в escalate_evasion!); повтору машина свідомо не робить. Форфейтура (договір :cancelled) — перезапуск з contractual=true, статус не чіпати; ESG-погашення договору не має. direction=mint: бали росту повертаються й перемінчуються НОВИМ рядком наступним циклом (лише active-дерева). error_message причини не несе — дивись квитанцію (gasUsed/gasLimit) або replay tx. SLASH-1 / 06_08 §4.6."
           runbook_url: "docs/06_08_Resilience_and_Failover_Policy.md"
         labels:
           severity: warning
