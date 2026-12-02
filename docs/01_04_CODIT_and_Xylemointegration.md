@@ -7,7 +7,7 @@
 
 ## ✅ Статус
 
-- **Поточний TRL:** TRL 3 — in-silico pipeline L1-L4 ✅ (аналітичний PoC); xylem sap sweep: структура ферменту тримається в шести pH-профілях соку 4.2–6.0 на ≈ 100 пс (тривалість — дефолт скрипта `14`, кеш її не записує) — толерантність до pH, не живучість і не «шість видів» ([`SUMMARY.md`](protocols/ebfc/in_silico/SUMMARY.md)). Фізичний **TRL 4 = in-vitro Ti-coin** (Stage 2, pending) — канон [`00_03 §1`](00_03_TRL_Matrix_HIL_and_Beyond). Відкриті: resin-barrier + Flush Mount drilling (HW.6), біоміметичні анти-CODIT покриття (HW.40 — відколото від HW.6 2026-07-16), split-cycle стерилізація — EtO лише для гілки B (HW.22), PTFE-GDL мембрана (HW.25), anti-overgrowth польовий тест (HW.28), польові випробування → [`00_07`](00_07_Action_Plan_Tracker).
+- **Поточний TRL:** TRL 3 — in-silico pipeline L1-L4 ✅ (аналітичний PoC); xylem sap sweep: структура ферменту тримається в шести pH-профілях соку 4.2–6.0 на ≈ 100 пс (тривалість — дефолт скрипта `14`, кеш її не записує) — толерантність до pH, не живучість і не «шість видів» ([`SUMMARY.md`](protocols/ebfc/in_silico/SUMMARY.md)). Фізичний **TRL 4 = in-vitro Ti-coin** (Stage 2, pending) [⊕ 2026-12-02: подію зрізав П1; нова подія 3 → 4 модуля 01 не визначена до кроку 3 — ⚖️ founder, [`00_03 §4.1`](00_03_TRL_Matrix_HIL_and_Beyond)] — канон [`00_03 §1`](00_03_TRL_Matrix_HIL_and_Beyond). Відкриті: resin-barrier + Flush Mount drilling (HW.6), біоміметичні анти-CODIT покриття (HW.40 — відколото від HW.6 2026-07-16), split-cycle стерилізація — EtO лише для гілки B (HW.22), PTFE-GDL мембрана (HW.25), anti-overgrowth польовий тест (HW.28), польові випробування → [`00_07`](00_07_Action_Plan_Tracker).
 
 ---
 

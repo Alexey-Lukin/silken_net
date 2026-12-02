@@ -6,7 +6,7 @@
 
 Відкритий радіо-вузол для дерев-свідків (⚖️ фасад 2026-12-01 — токена в місії немає, `00_07` DOC-T.131): дендрометр на Ti-стрижні + первинний елемент (⚖️ 2026-11-22 **перекорінення**: EBFC знято; чинне — `00_07` DOC-T.131) → STM32 **«Soldier»** (sense→Lorenz→encrypt→LoRa 868) → **«Queen»** gateway (CoAP) → Rails 8.1 / Ruby 4.0.10 / Postgres / Sidekiq → Web3 **Proof-of-Growth** (⚖️ 2026-11-28 грошовий шлях ріжеться блоками — `00_07` DOC-T.131; W5 зовнішніх ланцюгів знято, лишились Polygon-мінт і тижневий якір L1) → mint SCC (**10 000 growth_points = 1 SCC**, Polygon ERC-20; слешинг — §6 SLASH-1).
 
-**Чесний стан: System TRL = 3** — 🔴 **in-silico ≠ TRL 4 за NASA/ISO**, хоч би яким зеленим був Zero-Lab; найближча віха (не TRL-гейт) — польовий свідок (`00_07` 🚦). Per-module TRL — `docs/00_03 §1` (друкує `doc_structure_map.rb`). **Polyglot:** Rails (Ruby) · firmware-C (STM32) · mruby (`bio_contract`) · Solidity (Foundry) · in-silico Python (DFT/MD) · .NET C# (PicoGK CAD).
+**Чесний стан: System TRL = 3** — 🔴 **in-silico ≠ TRL 4 за NASA/ISO**, хоч би яким зеленим був Zero-Lab; найближча віха — польовий свідок (`00_07` 🚦). Per-module TRL — `docs/00_03 §1` (друкує `doc_structure_map.rb`). **Polyglot:** Rails (Ruby) · firmware-C (STM32) · mruby (`bio_contract`) · Solidity (Foundry) · in-silico Python (DFT/MD) · .NET C# (PicoGK CAD).
 
 ## 2. Як тут працювати
 
