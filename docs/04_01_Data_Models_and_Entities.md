@@ -1533,7 +1533,7 @@ active/draft ──cancel──► cancelled
 | `updated_by_id` | bigint | FK → User (хто оновив) |
 
 **Публічний API:**
-- `SystemParameter.current(:lorenz_sigma, default: 10.0)` — кешований lookup (TTL 24h), повертає typed value або default
+- `SystemParameter.current(:lorenz_sigma, default: 10.0)` — кешований lookup (TTL 24h), повертає typed value або default. 🔴 Міняти значення — ЛИШЕ через модель (`update!`): кеш гасить `after_commit :invalidate_cache`, а raw-SQL лишає кешоване значення — і кешований ПРОМАХ (`MISS_SENTINEL`) — до 24 год (урок фліпу kill-switch INS.1, §🗄️ [`00_07`](00_07_Action_Plan_Tracker))
 - `SystemParameter.current_values(lorenz_sigma: 10.0, lorenz_rho: 28.0)` — batch lookup кількох параметрів
 - `SystemParameter.set("lorenz_sigma", "12.0", updated_by: admin, source: "governance")` — оновлення з аудит-трейлом: окрім row-колонок (`updated_by`/`source`), **[ARCH.57]** value-мутація (`after_update_commit if: :saved_change_to_value?`, концерн `Auditable`) пише tamper-evident рядок `system_parameter_changed` у **глобальний (org=nil) hash-ланцюг** AuditLog; bootstrap-create (seeds) свідомо не аудитується
 

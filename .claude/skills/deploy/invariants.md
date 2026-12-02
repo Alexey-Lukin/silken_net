@@ -289,7 +289,7 @@
   з 2026-09-01:** гард тепер рахує ТРИ процес-класи, і presence **АДРЕС** скоуплена пер-змінною
   (`web:` у `SILENT_ADDRESS_ENVS`), тож web-контейнер вимагає `web: true`-членів `SILENT_ADDRESS_ENVS`/`SILENT_RPC_ENVS`.
   Дім — [`04_02 §Web3NetworkGuard`](../../../docs/04_02_Business_Logic_and_Services.md)).
-  Mitigation/aux-gated → `06_04 §1.1`.
+  Mitigation → `06_04 §1.1` (клас aux-gated порожній з W3: останнього, Etherisc, знято).
 25. **SEC.22 latch: at-rest ≠ runtime — провайдер читає `/proc/environ`, тож жоден секрет не сміє
   жити лише за `RAILS_MASTER_KEY`-vault у runtime.** credentials→ENV (сервіси + `storage.yml` — перелік `06_04 §5.7`);
   AR-encryption ключі = ENV (boot-guard fail-closed, були DEAD-in-prod). ✅ Phase-2 drop
