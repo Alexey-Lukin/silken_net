@@ -1509,7 +1509,16 @@ exempt = {
   # «де щось БУЛО ⊥ де воно Є»: FW.62 від народження був про тіло в §5.3 (запис про ID),
   # а `03_03 §5` у log_parallel_edit — зразок токена в історії зламаної лінкіфікації (навчальна цитата).
   "log_portfolio_surgery.md" => ["08_03 §9", "08_03 §15", "03_03 §5.3"],
-  "log_parallel_edit.md" => ["03_03 §5"]
+  "log_parallel_edit.md" => ["03_03 §5"],
+  # Розкол 00_05 (DOC-T.132, 2026-12-02) переніс §4–§6 у 00_08 під тими самими номерами.
+  # Три записи — ДОСЛІВНІ цитати рядків хаба до виселення 2026-11-19 (субʼєкт — текст, яким
+  # рядок БУВ; кожен несе «[ред. 2026-12-02: …]» з новою адресою), четвертий — заголовок
+  # провенансу «евакуйовано з 00_05 §6 2026-09-18» (де тіло БУЛО). Перенаведення зробило б
+  # цитату недослівною, а провенанс — хибним (guard-craft #29). Живі вказівники перенаведено.
+  "log_founder_push_signals.md" => ["00_05 §5"],
+  "log_verdict_lifecycle.md" => ["00_05 §5"],
+  "log_verify_before_commit.md" => ["00_05 §6"],
+  "log_subagent_craft.md" => ["00_05 §6"]
 }
 # Test seam, same shape as the MEMORY_GATE_* overrides elsewhere: the curated
 # table names a real corpus file, which no fixture repo has, so the self-test
@@ -3625,7 +3634,7 @@ end
 
 puts "ПАКЕТ ПАМʼЯТІ · #{keys.join(' + ')}   — #{dir}/"
 notes.each { puts "  #{_1}" }
-block.("ЧЕРГА 1 · core — читай цілком одразу після 00_05", core, :start)
+block.("ЧЕРГА 1 · core — читай цілком одразу після 00_05 і 00_08", core, :start)
 block.("ЧЕРГА 2 · пакет секцій — читай цілком", start, :start)
 nums = keys.drop(1).map { _1[0, 2] }.uniq
 unless nums.empty?

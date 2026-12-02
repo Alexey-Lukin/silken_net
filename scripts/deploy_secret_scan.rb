@@ -138,7 +138,7 @@
 # ⊕ F and F2 got their FIRST mutation rows on 2026-09-06 [DEPLOY-1] — F had shipped 09-02 and
 # F2 earlier the same day, so the two invariants standing between a provider key and a PUBLIC repo
 # had never been shown to discriminate on ANY branch. Same shape as the C row above, and found
-# by asking the closing-sweep question of 00_05 §4 about a gate we had just built.
+# by asking the closing-sweep question of 00_08 §4 about a gate we had just built.
 # The battery also RE-AIMED F2: it had inherited F's KEYED_URL, whose `/vN/` branch is earned
 # over bare-hostname RPC slots (all ten measured) and fires FALSELY over an ordinary versioned
 # API — telling the author to move a NON-secret into env.secret.
@@ -294,7 +294,7 @@ if var.to_s =~ FALLBACK_NAME
 end
 # F2 — a shape test on ANY bare `*_URL` literal in clear [DEPLOY-1, 2026-09-06].
 # 🔑 Why shape and not NAME: widening SECRET_NAME to a bare `_URL` was MEASURED first
-# (the order 00_05 §5 demands) — 15 `*_URL` names on the deploy surface, 11 already
+# (the order 00_08 §5 demands) — 15 `*_URL` names on the deploy surface, 11 already
 # covered, and of the 4 new hits three are out of scope (two CI-only, one already in
 # env.secret). So a name rule would buy ONE real subject at 25 % precision — the same
 # order as two gates already refused. The shape rule instead costs NOTHING today (no

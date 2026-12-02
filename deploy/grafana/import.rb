@@ -343,7 +343,7 @@ if ARGV.include?("--verify")
   # тривалість (`0m` у IaC приїжджає назад як `0s`), тож наївна рівність рядків
   # червонила б на ЧЕСНОМУ дереві. Спіймано першим же прогоном цієї осі: 9 правил
   # «розійшлись по `for`» при побайтово однаковій семантиці — класика гейта, що
-  # падає на КОРЕКТНОМУ вжитку ([`00_05 §4`](../../docs/00_05_AI_Native_Operating_Model.md)).
+  # падає на КОРЕКТНОМУ вжитку ([`00_08 §4`](../../docs/00_08_Execution_Discipline.md)).
   # Решта полів — енуми (`OK`/`NoData`/`Error`), там нормалізації немає.
   ANNOTATION_KEYS = %w[summary description runbook_url].freeze
   ENUM_KEYS       = %w[noDataState execErrState].freeze

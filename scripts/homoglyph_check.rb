@@ -15,7 +15,7 @@
 # 🔴 It also SPREADS: `зашироко` was found in two files, one copied from the
 # other, so a single mistyped character propagates by quotation.
 #
-# MEASURED BEFORE BUILDING (00_05 §5 — enumerate every candidate first):
+# MEASURED BEFORE BUILDING (00_08 §5 — enumerate every candidate first):
 #   · Latin-inside-Cyrillic: 8 hits, 7 distinct words, **8 of 8 genuine** —
 #     100% precision. The legitimate hybrids this corpus writes on purpose
 #     (`callerів`, `guardами`, `legalізовано`, `specмапу`) are excluded by

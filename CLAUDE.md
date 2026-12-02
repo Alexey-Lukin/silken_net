@@ -10,7 +10,7 @@
 
 ## 2. Як тут працювати
 
-**Операційна модель — [`00_05`](docs/00_05_AI_Native_Operating_Model.md)** (яруси інструкцій і межа кожного, хребет задачі, свіп, перевірка, агенти); цей файл — її верхній ярус.
+**Операційна модель — [`00_05`](docs/00_05_AI_Native_Operating_Model.md) + [`00_08`](docs/00_08_Execution_Discipline.md)** (яруси й межа кожного, хребет задачі · свіп, перевірка, агенти); цей файл — її верхній ярус.
 
 **Скіл вантажить ЗАПИТ, не файл: правиш домен (і побічно) — виклич скіл ДО першої правки; після компакції маршрут — ця таблиця.** Карта канону (`--heads` — голови 🎯/✅): `ruby scripts/doc_structure_map.rb`.
 
@@ -35,7 +35,7 @@
 
 **SSOT one-home (`00_06 §2`):** `docs/NN_NN_*.md` = canon; **`docs/00_07` = дім УСІХ відкритих робіт і блокерів** — не вважай «resolved» без реального code+canon (TODO/коментарю не вір). Тоншаючи чи архівуючи пункт — ПЕРШ прочитай повну канон-секцію: **grep-hit ≠ канонізовано** (гейти самі grep-based, тож тиха втрата факту проходить зеленою). Беручи пункт у роботу — читай тіло ЦІЛКОМ: ⛔/⚖️ всередині = гейт, не примітка (`00_05 §3`). Канон / drift / wiki — через `ssot-maintenance`.
 
-**Verify / commit:** тести (§3) перед комітом, full-suite перед push; гейт судиться exit-кодом, не хвостом (`00_05 §5`). 🔴 **Покриття судиться ПО ГРУПАХ** (`Workers`/`Services`/…, кожна з власною підлогою), тож зелена локальна сюїта штатно кладе `CI · Code` рядком `Branch coverage by group (…) is below the expected minimum … in <Group>` при `0 failures` — читай саме той рядок. `db/structure.sql` (НЕ `schema.rb`); dump — **pg17 `pg_dump`** (PATH віддає 16 → `POSTGRES_BIN_PATH=/opt/homebrew/opt/postgresql@17/bin`); `transaction_timeout` не стрипати (CI на pg17, OPS.27). Гілка від `main` — лише якщо просять. Перед edit широко-вживаного символу — простеж викликачів (auth/money = критичний шлях); перед commit — звір scope діфу з очікуваним.
+**Verify / commit:** тести (§3) перед комітом, full-suite перед push; гейт судиться exit-кодом, не хвостом (`00_08 §5`). 🔴 **Покриття судиться ПО ГРУПАХ** (`Workers`/`Services`/…, кожна з власною підлогою), тож зелена локальна сюїта штатно кладе `CI · Code` рядком `Branch coverage by group (…) is below the expected minimum … in <Group>` при `0 failures` — читай саме той рядок. `db/structure.sql` (НЕ `schema.rb`); dump — **pg17 `pg_dump`** (PATH віддає 16 → `POSTGRES_BIN_PATH=/opt/homebrew/opt/postgresql@17/bin`); `transaction_timeout` не стрипати (CI на pg17, OPS.27). Гілка від `main` — лише якщо просять. Перед edit широко-вживаного символу — простеж викликачів (auth/money = критичний шлях); перед commit — звір scope діфу з очікуваним.
 
 ## 3. Середовище
 

@@ -30,7 +30,7 @@ ROOT  = File.expand_path("..", __dir__)
 # `deploy` + `terraform` joined 2026-08-27 (DOC-T.92 · OPS.36; `subgraph` too, until W5 cut it). Both
 # cite tracker IDs in prose a human reads at 3am — the Grafana alert `description:`
 # fields route the on-call to an item by ID — and none was supervised by anything.
-# Price was MEASURED before enabling (00_05 §5): zero hits, so the widening is free.
+# Price was MEASURED before enabling (00_08 §5): zero hits, so the widening is free.
 # ⛔ `docs/` stays OUT — REFUSED by measurement 2026-08-28, not omitted. The leg
 # prescribing it (DOC-T.92) said «read the candidates, fix the real ones, THEN gate»;
 # all of them were read, and the split is what kills the widening:
@@ -62,7 +62,7 @@ ROOT  = File.expand_path("..", __dir__)
 # So the widening costs five separate exemption mechanisms, two of which trade away
 # real sensitivity, to supervise a surface whose LINK form is already gated on the
 # other side (`Tracker::Dashboard::INBOUND_LABEL_REF_RE`). Named price of refusing
-# (00_05 §5 — a refusal has no red to remind anyone of it): a dead ID cited in canon
+# (00_08 §5 — a refusal has no red to remind anyone of it): a dead ID cited in canon
 # prose, in the form `(S5.1)` rather than a link, stays uncaught. The 7 above were
 # found by hand, and the next batch will need the same hand.
 TREES = %w[app lib firmware contracts spec scripts tools bin config db deploy terraform .claude].freeze
@@ -127,7 +127,7 @@ KNOWN_BENIGN = %w[E.164].to_set # ITU-T phone-number format
 # Price measured before the change: zero `ID/NN_NN` sites in TREES, one in
 # `docs/` — i.e. the gate was green only because the base was empty, and the
 # first legitimate such citation in a code comment would have reddened on
-# CORRECT prose (00_05 §4, «гейт, який ти щойно збудував»).
+# CORRECT prose (00_08 §4, «гейт, який ти щойно збудував»).
 TOKEN_RE = %r{(?<![A-Za-z0-9_])[A-Z][A-Za-z0-9]*(?:-[A-Z][A-Za-z0-9]*)*[.\-]\d[0-9A-Za-z.]*(?:-[A-Z0-9.]+)*(?:/\d+(?![\d_]))*}
 
 tracker_md     = File.read(Tracker::Dashboard::DEFAULT_PATH)

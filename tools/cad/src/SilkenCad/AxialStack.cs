@@ -151,7 +151,7 @@ internal static class AxialStack
     // vacuously. Pure boolean finding (CEM-only → xUnit).
     //
     // ⛔ DECLARED CEILINGS — two, and both are the kind that stay green while the assembly does not go
-    //    together, so read them as the hand-check list after any change here (00_05 §4).
+    //    together, so read them as the hand-check list after any change here (00_08 §4).
     //  1. WALL COATING IS INVISIBLE. This judges the rod side only; a coating applied to the CHANNEL
     //     (anodised TiO₂, Parylene) physically narrows the bore and this gate never learns of it.
     //     ⚖️ Widening it was MEASURED and REFUSED 2026-09-11 (00_07 HW.34): the CEM schema carries no

@@ -16,7 +16,7 @@
 #     xUnit staying green. ⚠️ Its illustration is HISTORICAL and must not be read as a live finding:
 #     MechanicalLockTests.MkCem once pinned the OFF-SPEC groove 0.8×0.6 against the shipped DIN-471
 #     1.1×0.25, and THIS COMMIT (c52b03b7) repaired it — the test now pins 1.1/0.25, as does canon
-#     §4.3. Re-measured 2026-09-09 (HW.45): the motive died, the ground did not (00_05 §5).
+#     §4.3. Re-measured 2026-09-09 (HW.45): the motive died, the ground did not (00_08 §5).
 #   • the same axis has a THIRD home this guard does NOT reach: where a manifest omits a field, the
 #     EFFECTIVE geometry is the C#-record default in Cem.cs, bound to canon by nothing. Measured
 #     2026-09-09: 14 such fields, all in the assembly-level manifests, and the sharpest are the ones
@@ -31,7 +31,7 @@
 #     field's ADDRESS (does §5.3 exist and speak about this) and never its CLAUSE (does §5.3 require
 #     this number). The same miss is why the in-silico half carries the identical 12.
 #     ⛔ The REFUSAL still stands and is NOT overturned here — it is ⚖️ founder-ratified (00_07 §🗄️
-#     HW.45), and one wrong field is an instance to fix, not a class to gate (00_05 §5: when the
+#     HW.45), and one wrong field is an instance to fix, not a class to gate (00_08 §5: when the
 #     measurement shrinks a «class» to one or two instances, treat the instances). Do not rebuild the
 #     pin on this note alone. What DID change is the price: it is no longer «a hypothetical future
 #     copy reds nothing» but «a live one already did», so the carriers (picogk + in-silico skills,
@@ -59,7 +59,7 @@ C22 = "02_02_Blind_Mate_Pogo_Pin_Interface.md"
 # The FEA/Prony calibration case (UA + EN twins — Додаток 3 of the request to the FEA contractor) and the
 # PEEK-CNC RFQ restate the Zone-2 sleeve geometry in prose a contractor EXECUTES. Their only guard was a
 # «⚠️ звірити перед відправкою» line in the document head — a human-executed check that fires once, on
-# dispatch day (00_05 §4: executed artefacts first). Same pin as the canon rows: context-anchored regex on
+# dispatch day (00_08 §4: executed artefacts first). Same pin as the canon rows: context-anchored regex on
 # the sentence, the manifest is the value's home. The OD Ø15 is DERIVED (bore + 2·wall) — pinned through a
 # Proc, so the row still reads ONE manifest and cannot drift from the two fields it is made of.
 # ⛔ NOT pinned here, by ⚖️ founder 2026-11-07 (00_07 HW.26, on recommendation): the BRIEF's own letter

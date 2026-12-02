@@ -1480,7 +1480,7 @@ internal static class Program
     //     layout. Which number is the acceptance floor a mock-up measurement settles (⚖️ 2026-09-17,
     //     02_01 §5.3) — so this stays a working floor on the CEM dimension, not an RF claim.
     //  ⊕ Same mirror family as Cem.RfClearanceMinMm and 52_z_stack_tolerance.RF_ANT_TI_CLEARANCE_MIN;
-    //     all three cite one canon row, and one date is ONE witness (00_05 §5).
+    //     all three cite one canon row, and one date is ONE witness (00_08 §5).
     private static int ReportRadome(RadomeCem cem, Voxels voxRadome)
     {
         ReportResolution(Resolution.Features(cem, cem.VoxelSizeMm));

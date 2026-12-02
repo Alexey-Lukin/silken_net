@@ -183,7 +183,7 @@ if graded.size >= 5
 
   # 🔑 The two ALTERNATIVES' figures are the submission's estimates. While the verdict was OPEN they lived in the
   #    tracker leg (`00_06 §2`: open work in `00_07`) and this layer read that file; the application closed 2026-10-23,
-  #    the verdict's full form migrated to canon (`00_05 §5`, third half) and the figures are a dated record in §5.5 —
+  #    the verdict's full form migrated to canon (`00_08 §5`, third half) and the figures are a dated record in §5.5 —
   #    the gate follows the fact to its home. ⚠️ A verdict's figures move house TWICE (leg → canon); re-aim, never drop.
   [ [ "z_origin_mid", /член уполовину \(DA ([0-9.]+)–([0-9.]+), λmin ([0-9.]+)–([0-9.]+), S_V пласка ([0-9.]+)–([0-9.]+), найгірша комірка підлоги ≤ ([0-9.]+) %\)/ ],
    [ "in_plane_only", /ОДНИМ осьовим періодом — DA ([0-9.]+)–([0-9.]+), λmin ([0-9.]+)–([0-9.]+), S_V пласка ([0-9.]+)–([0-9.]+), найгірша комірка підлоги ≤ ([0-9.]+) %/ ] ].each do |name, re|

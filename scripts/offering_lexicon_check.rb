@@ -139,12 +139,12 @@
 #       to 00_07 is a ceiling nobody reads at the moment of writing a term.
 #   (5) ✅ CLOSED 2026-09-22 — the HARD code tier now covers app/**, db/seeds.rb and
 #       lib/**. This entry stays because the way it closed corrects its own prediction.
-#       Priced first (00_05 §5, «ціна периметра міряється ДО вмикання»): the wider globs
+#       Priced first (00_08 §5, «ціна периметра міряється ДО вмикання»): the wider globs
 #       carried **14 OFFERING hits**, most of them legitimate, so the extension was work
 #       first and a gate second. The work was done, the perimeter re-measured at **3 new
 #       hits** (7 including the already-exempt fee sites), and the globs widened.
 #       🔴 What the prediction got WRONG, stated because a guessed cause reads exactly
-#       like a measured one (00_05 §4): it named ONE lever — «rename `verify_investor!`,
+#       like a measured one (00_08 §4): it named ONE lever — «rename `verify_investor!`,
 #       after which the service trees drop to the ABI shadows alone». Renaming that one
 #       method would have moved 2 hits of 14. Three renames were needed, and each was an
 #       ACCURACY fix before it was a lexicon fix — which is why they were safe to make:
@@ -262,7 +262,7 @@ module OfferingLexicon
   #     merely SHADOWED that noun was renamed away 2026-09-22, so what is left here is the
   #     contract's own signature and nothing else.
   # A DEAD entry here is FATAL, not tidied away: an exemption that outlives its verdict is
-  # how a gate goes quietly green over work nobody re-read (00_05 §4, «гейт, який ти щойно
+  # how a gate goes quietly green over work nobody re-read (00_08 §4, «гейт, який ти щойно
   # збудував: на чому він упаде хибно»).
   RATIFIED_CODE_SITES = {
     "app/views/components/contracts/show.rb"          => [ "early-exit fee framing" ],

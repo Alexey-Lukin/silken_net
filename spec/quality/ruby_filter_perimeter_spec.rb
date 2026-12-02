@@ -24,7 +24,7 @@ require_relative "../support/repo_root"
 # both boot Rails, so the cheap alternative (add them to the named list in `docs.yml`, whose
 # filter already carries `scripts/**`) could not reach them.
 #
-# 💰 Perimeter priced BEFORE switching on (00_05 §5): the widening fires on ≤4.2% of commits
+# 💰 Perimeter priced BEFORE switching on (00_08 §5): the widening fires on ≤4.2% of commits
 # (58/1393 over 30d; 111/3157 over 90d — "≤" because CI filters on the PUSH diff and a push
 # batches commits), at ~6 min wall / 10.4 min runner. This spec itself costs one
 # `--list-target-files` run.

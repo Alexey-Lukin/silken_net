@@ -443,9 +443,10 @@ jobs:
         # Сіблінг-half = docker_smoke у ci.yml (повний build без push).
         run: ruby scripts/ruby_version_sync.rb
 
-      - name: CLAUDE.md byte ceiling (prepend layer — every byte is paid on every prompt)
+      - name: CLAUDE.md + 00_05/00_08 byte ceilings (read whole every time — every byte is paid each time)
         # ⚖️ founder 2026-09-19: an addition to the prepend must EVICT something (criterion —
-        # CLAUDE.md §6 header). Judges BYTES, never truth; ceiling and its ground — script header.
+        # CLAUDE.md §6 header); ⚖️ 2026-12-02 (DOC-T.132): both operating-model pages, read whole by
+        # the start ritual, each under the harness single-read cap. Judges BYTES, never truth.
         run: ruby scripts/claude_md_ceiling.rb
 
       - name: Phantom tracker-ID gate (code ⟷ 00_07 ID-set)

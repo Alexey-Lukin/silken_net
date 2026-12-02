@@ -66,7 +66,7 @@ RSpec.describe "external links carry rel=noopener", type: :model do
 
   # Лантерна популяції: пін на порожній множині зелений завжди, тож множина
   # предметів мусить бути НЕПОРОЖНЬОЮ — інакше «всі несуть rel» правдиве й
-  # порожнє водночас (00_05 §5).
+  # порожнє водночас (00_08 §5).
   it "actually has subjects to judge" do
     count = Dir.glob(Rails.root.join("app/views/**/*.rb")).sum do |path|
       File.read(path).scan('target: "_blank"').size

@@ -23,7 +23,7 @@ require_relative "../support/repo_root"
 # asks the TOOL. A config can be valid YAML, pass every regex, mirror every secret — and
 # still be rejected by the only consumer that matters.
 #
-# 💰 Perimeter priced BEFORE switching on (00_05 §5): `kamal config` needs NO secrets — they
+# 💰 Perimeter priced BEFORE switching on (00_08 §5): `kamal config` needs NO secrets — they
 # resolve lazily, so a bare run exits 0 with an empty environment — and costs ~0.5 s per
 # destination. Zero setup, ~1 s total.
 #

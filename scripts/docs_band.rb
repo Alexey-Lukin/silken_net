@@ -128,7 +128,7 @@ unless untracked.empty?
   warn "     сусідньої сесії (`git add` поклав би його у твій коміт) — їх не стейджать, а смуга йде в чистому worktree:"
   warn "     `git worktree add --detach <tmp> HEAD && git diff --binary HEAD -- <свої шляхи> | git -C <tmp> apply --index`"
   warn "     (сусідка в дереві — лише СВОЇ шляхи: повний `git diff HEAD` повіз би й її ханки; але СПІЛЬНИЙ файл із її ханками"
-  warn "     так не відділити — спершу закоміть своє блобом від HEAD (00_05 §6) і жени на голому HEAD),"
+  warn "     так не відділити — спершу закоміть своє блобом від HEAD (00_08 §6) і жени на голому HEAD),"
   warn "     там `ruby scripts/docs_band.rb`, потім `git worktree remove --force <tmp>` (untracked туди не потрапляє за побудовою)."
   warn "     (`--index` — бо без нього НОВІ файли діфу лягають у worktree untracked, і ця сама відмова повторюється вже там.)"
   exit 1 unless list_only

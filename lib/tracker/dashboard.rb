@@ -173,7 +173,7 @@ module Tracker
     # 🔴 00_07 is deliberately NOT skipped for this dialect, unlike the directory form: a
     # tracker item citing a SIBLING item makes the same claim a foreign doc does, and it is
     # the LARGER population by 2:1 (190 inside vs 99 outside when this shipped, zero broken
-    # on either side — the perimeter was priced before it was switched on, 00_05 §5).
+    # on either side — the perimeter was priced before it was switched on, 00_08 §5).
     INBOUND_LABEL_REF_RE = /\[`([A-Z][A-Za-z0-9]*(?:-[A-Z][A-Za-z0-9]*)*[.\-][0-9A-Za-z.\-]+)`\]\(00_07/
 
     def self.all_item_ids(markdown)

@@ -7360,7 +7360,7 @@ CHECKS += [
                          ("REFeB_sintered", 1, rf"температурний коефіцієнт Br \(REFeB −[\d.]+…−{N} %/°C"),
                          ("RECo5", 1, rf"RECo₅ −{N} %/°C, RE₂Co₁₇"), ("RE2Co17", 1, rf"RE₂Co₁₇ −{N} %/°C — типові"))],
     # ⛔ no TRACKER pin on these numbers: 00_07 HW.54's desk leg points to 01_03 §4 (в), and the EBFC pins above hold
-    # the same cache fields — a tracker leg carries pointers, not mirrors (00_05 §5)
+    # the same cache fields — a tracker leg carries pointers, not mirrors (00_08 §5)
     ("magnet temperature unread editions → 01_03 §4 → 114", EBFC, rf"Це нижче {N} Тл, яких потребує несприятливий кут клітинки",
      DEN, lambda d: _ceil(d[_MT]["cells"]["t2:g3"]["need_T"]["REFeB_sintered:adverse"], 3), 0.0),
 ]
