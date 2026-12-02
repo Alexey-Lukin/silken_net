@@ -16,14 +16,14 @@ description: "Use when working on the silken_net Web3 / on-chain surface — the
 | `docs/05_02_Proof_of_Growth_Pipeline.md` | Minting sequence, `[DOC.7]` guard inventory (the PATH 1 oracle callback — a W5 tombstone, its guard dead until W1), trust-origin ladder L0/L1/L2 |
 | `docs/05_03_Tokenomics_SCC_and_SFC.md` | Solidity contracts (SCC ERC-20, SFC), roles, batchMint, **Dynamic Tax** (S6.17 governance-aware — home) |
 | `docs/05_04_Ethereum_L1_State_Anchor.md` | Weekly SHA-256 state-root → Ethereum L1; `StateRootAnchor` + the DOUBLE-ANCHOR intent-marker pattern that ARCH.45 idempotency reuses; **§5.1 confirmation-lifecycle [ARCH.66]** (`EthereumAnchorConfirmationWorker` poll→confirm/fail/manual_review + `StuckSentAnchorSweeperWorker` + reorg-gate); ARCH.13 EigenLayer-AVS cost-opt |
-| `docs/05_05_Slashing_and_Risk_Policy.md` | Slashing/risk: cause A/B/C, positive-A evidence gate, convex penalty formula + `penalty_factor` de-correlation, insurance |
+| `docs/05_05_Slashing_and_Risk_Policy.md` | Slashing/risk: cause A/B/C, positive-A evidence gate, convex penalty formula + `penalty_factor` de-correlation (insurance — §4 tombstone, W3) |
 | `docs/05_06_Governance_and_DAO.md` | DAO Treasury, SilkenGovernor / Timelock, ProtocolParameters |
 | `docs/03_05_Hardware_Symmetric_Crypto_and_Security.md` | Edge AES key management / HKDF; AES channel table (§6) |
 
 ## Gotchas Not Obvious From Docs
 
 **Bodies live in `gotchas.md` — open it before touching the money path** (minting, slashing,
-payouts, the L1 anchor, governance parameters, insurance, anything that moves a balance).
+payouts, the L1 anchor, governance parameters, anything that moves a balance).
 Below is one generated line per gotcha: the line is the CARRIER, meant to stop you mid-action;
 the mechanism, the incident and the bounds are in the companion. Numbering is append-only
 (`1a` = suffix insert). ⚠️ The invariants you must have without opening anything — the
@@ -51,15 +51,15 @@ unit/direction trap, the minting guard-clauses, SLASH-1 positive-A — are inlin
 12. The mint KYC-gate reads the BENEFICIARY — and in the PRODUCTION SLOT it is TODAY a closed door, not a filter: no runtime writer of `approved` exists (the Hadron leg left with W5), so `pending` never lifts on EITHER branch and every beneficiary is dropped each cycle (canopy, dev and test alike: only seed- or factory-approved wallets pass)
 13. Every `BlockchainTransaction` status change enqueues `AuditLogWorker` [MRV.1 2026-07-04; hook re-based ARCH.57 2026-07-13]
 14. `slashUpTo` clamps to the live balance instead of reverting, and its `contextHash` is the only thing tying an on-chain burn back to the backend intent
-15. Two systemic stop-losses sit inert at zero by default and HOLD a batch rather than fail it — per-tx guards do not cover aggregate runaway
+15. A systemic stop-loss sits inert at zero by default and HOLDs a batch rather than failing it — per-tx guards do not cover aggregate runaway
 16. The L1 anchor is no longer fire-and-forget, and its poller gates on FINALITY (64 confirmations), not on first receipt like the money path
-17. An insurance payout needs TWO independent triggers — our own AI alone once produced a simultaneous slash and payout
+17. Знято зі зрізом W3 (DOC-T.131, 2026-12-02): параметричної страхової виплати (Trigger-1 — наш AI, Trigger-2 — незалежне підтвердження) більше немає
 18. `wallets.balance` is a GROSS lifetime counter — the mint never debits it, and anything deciding "how much can be minted" must read `available_balance`
 19. «Скільки SCC існує» has exactly ONE home — `BlockchainTransaction.net_minted_supply` — and it is NOT `sum(:amount)`
 20. A money row carries TWO units in adjacent columns; the DIRECTION gap is CLOSED — the unit one is not
 21. A device-side "neutral" fallback constant landed on the MAXIMUM of the money output — a shipped latent defect (no fleet, no incident), and the fix leaves a NEW wire pair every money consumer must know
 22. «Скільки намінтовано» рахували ТРИ незалежні поверхні, вони НЕ були взаємозамінні, і дві з них подавались на одному екрані — сьогодні жива одна (#19)
-23. SFC не мінтиться взагалі — заборона стоїть у ДВОХ місцях, і друге з них ПЕРЕЇХАЛО з гарда в ЕНУМ
+23. SFC не мінтиться взагалі — заборона стоїть в ОДНОМУ місці: друге, енум полісу, пішло зрізом W3 разом з єдиним писачем, який воно стерегло
 24. Третя вісь грошового рядка — не одиниця й не напрямок, а ВИБІРКА: хто обирає, які дані оракул узагалі побачить
 25. Приватний ключ оракула береться ЛИШЕ через seam `Web3::OracleSigner` — інлайновий `Eth::Key.new(priv: ENV[...])` є дефектом, навіть якщо поведінка тотожна
 26. Вирок судиться правом ПОДІЇ, а не правом ВИКОНАННЯ — і знаменник шкоди рахує тих, хто СВІДЧИВ
