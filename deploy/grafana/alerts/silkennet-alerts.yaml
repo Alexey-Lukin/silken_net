@@ -357,62 +357,6 @@ groups:
           team: ops
 
       # -----------------------------------------------------------------------
-      # P0: Insurance reserve-gate HOLD [INS.2/ARCH.82]
-      #
-      # ⚖️ founder 2026-08-14: цей рід алертів має ОДИН канал, і це Grafana — HOLD
-      # означає «емісія зупинена казначейською політикою», тобто читач тут оператор,
-      # а не орендар. Причина, чому канал потрібен окремо: сам `EwsAlert` пишеться БЕЗ
-      # кластера, а `Organization has_many :ews_alerts, through: :clusters` — це INNER
-      # JOIN, тож на орг-поверхнях рядок не існує; а `manual_review`-gauge, куди HOLD
-      # теж потрапляє, не розрізняє його від double-spend-лімбо (ARCH.45), і відповіді
-      # на ці два стани протилежні.
-      #
-      # ⚠️ Тракт інертний до калібрування порогів INS.2 (обидва `SystemParameter`
-      # default 0 → gate завжди :ok), тож правило штатно мовчить. Заведене НАПЕРЕД
-      # навмисно: інакше перший же HOLD у деплой-день SEC.1 став би невидимим і
-      # незакриваним одночасно.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-insurance-reserve-hold
-        title: "🔴 Insurance payout held by the reserve gate"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 3600, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: increase(silkennet_insurance_reserve_hold_total[1h])
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 0m
-        annotations:
-          summary: "{{ $values.B.Value | printf \"%.0f\" }} страхових виплат зупинено reserve-gate за годину (причина: {{ $labels.reason }})."
-          description: "Internal-mode виплата мінтить НОВИЙ SCC, тож gate спинив емісію: aggregate 24h correlated stop-loss або reserve-adequacy проти DAO_TREASURY. Заявки лежать у manual_review — звір подію ПЕРЕД ручним резолвом; це не збій, а спрацювання політики. Поріг transient-RPC (:eval_error) сюди НЕ потрапляє — той шлях іде в Sidekiq-retry."
-          runbook_url: "docs/00_04_Nature_as_a_Service_Contracts.md#-7-параметричне-страхування-insurance-layer"
-        labels:
-          severity: critical
-          component: web3
-          team: ops
-
-      # -----------------------------------------------------------------------
       # P0: Panic replay attack spike
       # -----------------------------------------------------------------------
       - uid: sn-alert-panic-replay
@@ -898,7 +842,7 @@ groups:
 
       # -----------------------------------------------------------------------
       # P1: Sidekiq DeadSet non-empty — job exhausted all retries [ARCH.45].
-      # Money-path job (mint/slash/insurance) у DeadSet = stranded
+      # Money-path job (mint/slash) у DeadSet = stranded
       # funds/tx без авто-відновлення (in-flight guard не діє — job уже не в черзі)
       # → потребує ручної звірки. 06_03 §2.8 money-path SLO.
       # -----------------------------------------------------------------------
@@ -936,7 +880,7 @@ groups:
         for: 5m
         annotations:
           summary: "Sidekiq DeadSet = {{ $values.B.Value | printf \"%.0f\" }} job(s) вичерпали retry."
-          description: "Job(и) вичерпали всі retry і осіли в DeadSet. Money-path (mint/slash/insurance) тут = можливі stranded funds/tx без авто-відновлення (in-flight guard не діє — job не в черзі). Перевір Sidekiq Web UI → Dead, звір money-path tx у :pending/:sent. ARCH.45 / 06_03 §2.8."
+          description: "Job(и) вичерпали всі retry і осіли в DeadSet. Money-path (mint/slash) тут = можливі stranded funds/tx без авто-відновлення (in-flight guard не діє — job не в черзі). Перевір Sidekiq Web UI → Dead, звір money-path tx у :pending/:sent. ARCH.45 / 06_03 §2.8."
           runbook_url: "docs/05_02_Proof_of_Growth_Pipeline.md"
         labels:
           severity: warning
@@ -1252,7 +1196,7 @@ groups:
       # P1: Mint SLO breach — «≥80% mint success during a single chain outage»
       # (канонічна ціль 06_08 §2.4; вимірювання = success/attempts за 1h вікно).
       # PromQL-guard `and (attempts > 0)`: без спроб вираз порожній → NoData →
-      # OK (тихий ліс без мінтів ≠ SLO-порушення). Slash/payout/insurance
+      # OK (тихий ліс без мінтів ≠ SLO-порушення). Slash/payout
       # ratios канонічної цілі ще не мають — пороги калібруються з перших
       # live-вікон (00_07 S2.4), тут свідомо не вигадуються.
       # -----------------------------------------------------------------------
@@ -1503,55 +1447,6 @@ groups:
         annotations:
           summary: "Slash виконано ({{ $labels.reason }}): {{ $values.B.Value | printf \"%.0f\" }} за годину."
           description: "Незворотний burn пройшов positive-A gate (Кат-A, прямий доказ) — freeze сюди не рахується. Звір вердикт: BlockchainTransaction зі sourceable NaasContract, MaintenanceRecord-надгробок, contextHash on-chain. reason=tree_death — загибель конкретного дерева; cluster_degradation — частка стресованих понад поріг. 05_05 §3.2."
-          runbook_url: "docs/05_05_Slashing_and_Risk_Policy.md"
-        labels:
-          severity: warning
-          component: web3
-          team: ops
-
-      # -----------------------------------------------------------------------
-      # [INF.26] Супутник виніс вердикт `rejected_fraud` — єдина гілка dClimate, що
-      # ставить у чергу НЕЗВОРОТНЕ спалення (`BurnCarbonTokensWorker`). Поріг `gt 0`
-      # не шумить із тієї самої підстави, що в sn-alert-slashing-event вище: поки
-      # флоту немає, таких вердиктів нуль ЗА ПОБУДОВОЮ, отже перший же справжній.
-      # ⛔ Свідомо НЕ алертимо на `inconclusive`: це спроєктований fail-safe HOLD на
-      # хмарність (>48 год орбітального вікна), тобто нормальна погода — алерт на
-      # нього був би шумом. Його видимість дає панель/запит по мітці `result`.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-satellite-fraud-verdict
-        title: "🟠 Супутник виніс вердикт fraud (черга на незворотне спалення)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 3600, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: sum by (slot) (increase(silkennet_dclimate_verification_total{result="rejected_fraud"}[1h]))
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 0m
-        annotations:
-          summary: "dClimate: {{ $values.B.Value | printf \"%.0f\" }} вердикт(ів) rejected_fraud за годину."
-          description: "Ясне небо при заявленій пожежі — алерт визнано фродом і слешинг поставлено в чергу. Звір EwsAlert.satellite_status=rejected_fraud проти вердикту BlockchainBurningService ПЕРШ ніж підтверджувати."
           runbook_url: "docs/05_05_Slashing_and_Risk_Policy.md"
         labels:
           severity: warning

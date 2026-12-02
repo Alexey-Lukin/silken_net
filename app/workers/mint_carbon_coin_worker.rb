@@ -99,7 +99,7 @@ class MintCarbonCoinWorker
   # `created_at`-span далі.
   def process_pending_transactions
     # ⛔ [INS.1, 2026-11-04] Лише НАШІ валюти (`own_currency`): `:pending` — спільна черга
-    # трактів (Etherisc-USDC; рядки Solana-USDC і Celo-cUSD — до W1, писачів знято W5), і без фільтра чужі рядки
+    # трактів (рядки Etherisc-USDC, Solana-USDC і Celo-cUSD — до W1, писачів знято W3/W5), і без фільтра чужі рядки
     # займали б вікно `limit(1000)`, а сервіс відсіяв би їх уже ПІСЛЯ — SCC сюди не дійшли б.
     rows = BlockchainTransaction.status_pending.own_currency.limit(1000).pluck(:id, :created_at)
     return if rows.empty?

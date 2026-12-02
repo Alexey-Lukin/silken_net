@@ -48,16 +48,13 @@ module Dashboard
     end
 
     # Один грошовий рядок несе ТРИ властивості, і жодна не видна з імені колонки:
-    # ТІКЕР (`token_type` має три значення — дім `#ticker`), НАПРЯМОК (деривація з
-    # `sourceable_type`, дім `#burn?` — знак `amount` його НЕ видає, slash-інтент
+    # ТІКЕР (`token_type` має три значення — дім `#ticker`), НАПРЯМОК (колонка
+    # `direction` [ARCH.95], дім `#burn?` — знак `amount` його НЕ видає, slash-інтент
     # пишеться додатним) і ДЖЕРЕЛО (гаманцеве дерево АБО кластер). Доти всі три
     # були зашиті в одне речення, тож спалення друкувалось емісією, cUSD-винагорода
     # — «SCC», а кластерне джерело — «System».
     def blockchain_transaction_summary
-      sourceable = @event.sourceable
-      if sourceable.is_a?(ParametricInsurance) && sourceable.uses_etherisc?
-        t(".etherisc_claim", amount: @event.amount, address: short_address(@event.to_address))
-      elsif @event.burn?
+      if @event.burn?
         t(".burned", amount: @event.amount, ticker: @event.ticker, target: event_target)
       else
         t(".minted", amount: @event.amount, ticker: @event.ticker, target: event_target)
@@ -71,12 +68,6 @@ module Dashboard
     # `for_organization` не бачить, тож на цьому екрані вона недосяжна.
     def event_target
       @event.wallet&.tree&.did || @event.cluster&.name || t(".system_user")
-    end
-
-    def short_address(address)
-      return t(".pool") unless address.present? && address.length > 10
-
-      "#{address[0..5]}…#{address[-4..]}"
     end
   end
 end

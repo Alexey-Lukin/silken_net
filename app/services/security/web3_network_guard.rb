@@ -165,7 +165,6 @@ module Security
     # Every dedicated secp256k1 signer key (format-checked when present).
     ORACLE_KEY_ENVS = %w[
       ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY
-      ORACLE_ETHERISC_PRIVATE_KEY
       ETHEREUM_ANCHOR_PRIVATE_KEY
     ].freeze
 
@@ -173,8 +172,8 @@ module Security
     RETIRED_KEY_ENV = "ORACLE_PRIVATE_KEY"
 
     # Boot-critical signer roles (mint/slash money path) — presence-checked in
-    # the signer process. The aux signer (Etherisc) is an
-    # activation-gated lazy key: absent until its path goes live (06_04 §2.1).
+    # the signer process. (The activation-gated aux signer, Etherisc, left with the W3 cut,
+    # DOC-T.131, 2026-12-02.)
     SIGNER_KEYS = {
       "minting"  => "ORACLE_MINTER_PRIVATE_KEY",
       "slashing" => "ORACLE_SLASHER_PRIVATE_KEY"
@@ -200,6 +199,8 @@ module Security
     # whole point — only one of the three leaves the money path:
     #   · CARBON_COIN  6 sites, ONE of them web-reachable (chain_audit_service.rb)
     #   · DAO_TREASURY 3 sites, all job (blockchain_minting_service, insurance/reserve_gate)
+    #                 ⊕ 2026-12-02: reserve_gate left with the W3 cut — 2 sites, both in
+    #                 blockchain_minting_service.
     #   · FOREST_COIN  1 site,  job     (blockchain_minting_service)
     #   · ANCHOR       2 sites, ONE web-reachable — Mrv::LineageReportService via lib/tasks/mrv.rake
     #                 (a rake in the web container writes ENV[] straight into the MRV-lineage
@@ -357,8 +358,8 @@ module Security
       # share one Kredis lock `lock:web3:oracle:<addr>` → a 120s mint stalls a time-sensitive
       # slash (whose LockTimeout then silently aborts the burn, ARCH.48). Compare key strings —
       # same hex ⇒ same address; distinct hex ⇒ distinct address — so no Eth::Key derivation is
-      # needed at boot. Scope = the mint↔slash pair (the time-sensitive collision); an
-      # aux-vs-mint collision (e.g. Etherisc key == minter) is a deploy-checklist concern
+      # needed at boot. Scope = the mint↔slash pair (the time-sensitive collision); any
+      # other collision (e.g. anchor key == minter) is a deploy-checklist concern
       # (distinct keys — INF.19/S1.1), not flagged here.
       # [SEC.17] The KMS name stands in for the key it seals: two roles on ONE key version
       # are one address — the same lock — exactly like two identical plaintext keys.

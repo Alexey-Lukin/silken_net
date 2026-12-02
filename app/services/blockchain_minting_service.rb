@@ -5,8 +5,9 @@ require "eth"
 require "bigdecimal"
 
 class BlockchainMintingService < ApplicationService
-  # [HYBRID PROTOCOL GAIA]: Dynamic Minting Tax для фінансування DAO Treasury / Parametric Insurance Pool.
-  # 2% від кожного карбонового мінтингу направляється до DAO Treasury, якщо страховий пул потребує фінансування.
+  # [HYBRID PROTOCOL GAIA]: Dynamic Minting Tax для фінансування DAO Treasury.
+  # 2% від кожного карбонового мінтингу направляється до DAO Treasury, якщо пул нижчий за поріг
+  # (ключ досі зветься `insurance_pool_threshold`; страхування знято зрізом W3 2026-12-02).
   # [S6.17]: Ставка тепер читається з SystemParameter (governance-aware, synced from on-chain ProtocolParameters.sol).
   DEFAULT_DYNAMIC_TAX_RATE = BigDecimal("0.02")
 
@@ -30,8 +31,8 @@ class BlockchainMintingService < ApplicationService
   MINT_CIRCUIT_FLAG_PREFIX = "mint:circuit_broken:"
 
   # Кеш-ключ та TTL для on-chain балансу DAO Treasury (balanceOf через Web3::Erc20Reader).
-  # 15 хв — стан пулу змінюється рідко (лише при страхових виплатах); RPC ≤ 4/год замість тисяч.
-  # [One-Home] той самий ключ читає Insurance::ReserveGate → один RPC на вікно на обидві фічі.
+  # 15 хв — стан пулу змінюється рідко; RPC ≤ 4/год замість тисяч. (Доти той самий ключ читав
+  # ще `Insurance::ReserveGate`, знятий зрізом W3 2026-12-02.)
   TREASURY_BALANCE_CACHE_KEY = "dao_treasury_balance_wei"
   TREASURY_CACHE_TTL = 15.minutes
   TREASURY_RPC_TIMEOUT = 10
@@ -70,7 +71,9 @@ class BlockchainMintingService < ApplicationService
     }
   ].to_json
 
-  # Поштучний виклик — делегується через ApplicationService.call → new.perform
+  # Поштучний виклик — делегується через ApplicationService.call → new.perform.
+  # ⊕ [DOC-T.131 · W3] Єдиного викликача (`InsurancePayoutWorker`) знято зрізом W3 2026-12-02;
+  # точка входу лишається до W1 (модель і мінт — W1), позначена, а не мертва за намиром.
   def self.call(blockchain_transaction_id, telemetry_log: nil, created_at_span: nil)
     new([ blockchain_transaction_id ], telemetry_log: telemetry_log, created_at_span: created_at_span).perform
   end
@@ -337,7 +340,7 @@ class BlockchainMintingService < ApplicationService
       # Одиночний мінтинг (Fire-and-Forget): root ПІДГРУПИ — для генуїнно-1-tx
       # батчу бітово = telemetry_merkle_root; після dispatchable-відсіву сусідів
       # одинак далі несе batch-root (N:1); ZERO_ROOT для windowless —
-      # insurance/celo/burn мінти чесно їдуть «без witness-клейму».
+      # службові мінти чесно їдуть «без witness-клейму».
       # [ВИПРАВЛЕНО]: Використовуємо transact ЗАМІСТЬ transact_and_wait
       tx = txs.first
       tx_hash = signer.transact(
@@ -348,7 +351,7 @@ class BlockchainMintingService < ApplicationService
       Rails.logger.info "🛰️ [Web3] Одиночний мінт у мемпулі. TX: #{tx_hash}"
     else
       # 💎 ПАКЕТНИЙ МІНТИНГ (Gas Saving Mode)
-      # [HYBRID PROTOCOL GAIA]: Для carbon_coin при недофінансованому страховому пулі
+      # [HYBRID PROTOCOL GAIA]: Для carbon_coin при пулі DAO Treasury нижче порогу
       # застосовується Dynamic Tax — 2% від суми кожної транзакції до DAO Treasury.
       recipients, amounts, identifiers, tax_total = build_batch_arrays(txs, token_type)
 
@@ -474,7 +477,7 @@ class BlockchainMintingService < ApplicationService
     end
   end
 
-  # `:pending` — вільний. `:failed` — лише БЕЗ балів (страхова / службова емісія):
+  # `:pending` — вільний. `:failed` — лише БЕЗ балів (службова емісія):
   # `fail` уже повернув `locked_points` гаманцеві, тож повторний мінт такого рядка
   # мінтить бали, що знову мінтабельні, — подвійна емісія. Одужання growth-рядка —
   # СВІЖА tokenomics-tx, не воскресіння старої.
@@ -750,29 +753,20 @@ class BlockchainMintingService < ApplicationService
     BlockchainConfirmationWorker.perform_in(30.seconds, tx_hash, (confirm_at || tx.created_at).iso8601)
   end
 
-  # 🔴 [DOC-T.89, ⚖️ 2026-08-26] Страхова емісія дістає ВЛАСНИЙ префікс.
+  # [DOC-T.89, ⚖️ 2026-08-26] Природа емісії розрізняється В САМОМУ `identifier` on-chain
+  # події, префіксом на тому самому полі, без зміни ABI. Інстанс, що купив правило, —
+  # страхова емісія з префіксом `INS_`: доти `identifier_for` віддавав той самий
+  # `tree.did` і за вимір вузла, і за страховий випадок, тож аудитор не відділяв
+  # «намінтили за вимір» від «намінтили за збиток», а lineage `MRV.1` payout-мінта вів до
+  # вимірів, яких не було. Страхову виплату мінтом знято зрізом W3 (DOC-T.131,
+  # 2026-12-02) разом із префіксом; живий інстанс форми — `TAX_BATCH_` нижче.
   #
-  # Доти `identifier_for` віддавав той самий `tree.did` і за вимір вузла, і за
-  # страховий випадок, тож зовнішній аудитор і ESG-покупець не відділяли «намінтили за
-  # вимір» від «намінтили за збиток». Для `MRV.1` це гірше за незручність: lineage
-  # payout-мінта веде до вимірів, яких не було.
+  # ⏳ Ціна розрізнення асиметрична в ЧАСІ, і тому правило лишається: поки ЕМІСІЇ не було,
+  # нова природа емісії — один рядок; після неї — міграція формату on-chain події з
+  # розривом історії. Аргументувати ВІДСУТНІСТЮ ЕМІСІЇ (`totalSupply() == 0`), ніколи
+  # відсутністю деплою: шість контрактів живуть на Polygon Amoy з 2026-09-02 [E.64].
   #
-  # Зовнішній споживач префікса — субграф — знято зі зрізом W5 (DOC-T.131); префікс лишається
-  # розрізненням у самому `identifier` on-chain події, яке читає будь-який аудитор події.
-  # `ChainAuditService` природ не розводить і не мусить: він звіряє СУПЛАЙ (Σmint − Σburn
-  # проти on-chain `totalSupply()`).
-  #
-  # Форма запозичена в податку (`TAX_BATCH_…`) — префікс на тому самому полі, без зміни
-  # ABI. ⏳ Ціна рішення асиметрична в ЧАСІ, тож робиться ЗАРАЗ, а не «коли знадобиться»:
-  # поки ЕМІСІЇ не було, це один рядок; після неї — міграція формату on-chain події з
-  # розривом історії.
-  # 🔴 Підстава ЗВУЖЕНА 2026-09-06: тут стояло «сьогодні нічого не задеплоєно», і це вже
-  # неправда — шість контрактів живуть на Polygon Amoy з 2026-09-02. Аргументувати треба
-  # ВІДСУТНІСТЮ ЕМІСІЇ (`totalSupply() == 0`), ніколи відсутністю деплою: перше ще
-  # істинне й перевірне on-chain, друге спростоване. Висновок від правки не змінився —
-  # змінилось те, чим він тримається [E.64].
-  INSURANCE_MINT_PREFIX = "INS_"
-  # Той самий клас, що `INSURANCE_MINT_PREFIX`, і доти він жив ГОЛИМ ЛІТЕРАЛОМ усередині
+  # Префікс природи емісії (форма — блок вище) і доти жив ГОЛИМ ЛІТЕРАЛОМ усередині
   # `build_batch_arrays` [OPS.36, 2026-08-27]. Ім'я потрібне не для краси: наш пін-двигун
   # ключується на `NAME = value` (§Guard-craft #97), тож незіменований літерал сидить поза
   # БУДЬ-ЯКИМ гейтом за побудовою.
@@ -780,21 +774,22 @@ class BlockchainMintingService < ApplicationService
 
   def identifier_for(tx)
     tree = tx.wallet&.tree
-    base = if tx.token_type == "carbon_coin"
+    if tx.token_type == "carbon_coin"
       tree&.did || "ORG_#{tx.wallet&.organization_id}"
     else
       "CLUSTER_#{tree&.cluster_id || 'GLOBAL'}"
     end
-    tx.sourceable_type == "ParametricInsurance" ? "#{INSURANCE_MINT_PREFIX}#{base}" : base
   end
 
   def to_wei(amount)
     Web3::WeiConverter.to_wei(amount)
   end
 
-  # [B-05 FIX]: Cached On-Chain Oracle для перевірки стану Parametric Insurance Pool.
+  # [B-05 FIX]: Cached On-Chain Oracle для перевірки стану пулу Dynamic Tax (DAO Treasury;
+  # ончейн-ключ досі зветься `insurance_pool_threshold`, хоч страхування, з якого пул мав
+  # виплачувати, знято зрізом W3 2026-12-02 — імʼя ключа міняє W1).
   # Виконує eth_call balanceOf на SCC-контракті для адреси DAO Treasury.
-  # Результат кешується на 15 хвилин — стан пулу змінюється рідко (лише при страхових виплатах).
+  # Результат кешується на 15 хвилин — стан пулу змінюється рідко.
   #
   # [E.46 FIX]: При збої RPC повертаємо false — не накладаємо 2% Dynamic Tax під час деградації мережі.
   # Rationale: False negative (пропущений внесок до пулу) безпечніший за false positive
@@ -835,7 +830,7 @@ class BlockchainMintingService < ApplicationService
   end
 
   # Баланс DAO Treasury у wei (Integer). [One-Home] через Web3::Erc20Reader зі спільним
-  # cache-ключем → Insurance::ReserveGate читає той самий баланс (один RPC на 15-хв вікно).
+  # cache-ключем (один RPC на 15-хв вікно).
   def fetch_treasury_balance_wei
     Web3::Erc20Reader.balance_of_wei(
       contract_env_key: "CARBON_COIN_CONTRACT_ADDRESS",

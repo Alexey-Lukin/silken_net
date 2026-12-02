@@ -194,7 +194,6 @@ Sentry.init do |config|
     # --- Domain-specific handled errors (logged, not crash-worthy) ---
     "HardwareKeyService::RotationPendingError",
     "BioContractFirmware::IntegrityError",
-    "Dclimate::VerificationService::OrbitalLagError",
     "Ed25519Crypto::SigningService::SigningError"
   ]
 

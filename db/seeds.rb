@@ -62,7 +62,7 @@ puts "🔥 Очищення старого світу (Кенозис)..."
   Actuator, HardwareKey,
   Tree, TinyMlModel, TreeFamily,
   Gateway,
-  ParametricInsurance, NaasContract,
+  NaasContract,
   BioContractFirmware, EthereumAnchor,
   SystemParameter,
   Cluster, User, Organization
@@ -120,13 +120,12 @@ system_params = [
   { key: "oracle_min_balance_matic", value: "0.05", value_type: "float", category: "minting",
     min_value: 0.001, max_value: 10.0, description: "Minimum MATIC balance for Polygon MINTER Oracle wallet" },
   # [INF.22] SLASHER = окремий required-підписант з власним газ-профілем (slash ≠ mint cadence).
-  # Aux (etherisc) свідомо НЕ сіється — activation-gated, параметр створюється при активації.
   { key: "oracle_min_balance_matic_slasher", value: "0.05", value_type: "float", category: "minting",
     min_value: 0.001, max_value: 10.0, description: "Minimum MATIC balance for Polygon SLASHER Oracle wallet" },
   { key: "oracle_min_balance_eth", value: "0.01", value_type: "float", category: "minting",
     min_value: 0.001, max_value: 1.0, description: "Minimum ETH balance for Ethereum L1 anchoring" },
 
-  # --- Money-path aggregate safety (ARCH.62 / INS.2 — inert за замовчуванням) ---
+  # --- Money-path aggregate safety (ARCH.62 — inert за замовчуванням) ---
   # Усі пороги 0/false = вимкнено: механізм повний у коді, активація/калібрування = 👤 DAO
   # (дзеркало slash_cause_uplift_enabled). LOCAL money-path safety — НЕ входять у on-chain
   # ProtocolParameters-sync (GOV.1 9 economic keys), ParameterSyncWorker їх не тягне.
@@ -134,24 +133,14 @@ system_params = [
     min_value: 0, max_value: 10_000_000_000, description: "[ARCH.62] Rolling-1h minted SCC ceiling; >0 arms the volume-anomaly alert (0=off)" },
   { key: "mint_circuit_breaker_enabled", value: "false", value_type: "boolean", category: "minting",
     description: "[ARCH.62] When true, a volume-anomaly breach holds new mint batches of that token as :pending (re-runnable; auto-releases on the Kredis flag TTL ≤1h)" },
-  { key: "insurance_aggregate_payout_cap_scc", value: "0", value_type: "integer", category: "insurance",
-    min_value: 0, max_value: 10_000_000_000, description: "[INS.2] 24h correlated-event cap on Internal-mint insurance payouts (0=off)" },
-  { key: "insurance_reserve_adequacy_ratio", value: "0", value_type: "decimal", category: "insurance",
-    min_value: 0, max_value: 1000, description: "[INS.2] Max ratio of 30d Internal insurance-mint to DAO_TREASURY reserve (0=off)" },
-  # [INS.1] Майстер-прапор параметричного оракула. Доти рядка НЕ БУЛО, хоча `05_06 §7`
-  # називав його серед seed-параметрів — тобто «фліп» був не тумблером, а створенням
-  # запису з консолі. 🔴 І це не косметика: `SystemParameter.current` кешує ПРОМАХ
-  # (`MISS_SENTINEL`) на 24 год, тож інжект повз модель лишив би прапор мертвим до доби
-  # без жодної помилки. Засіяний `false` робить фліп звичайним `update` з інвалідацією.
-  { key: "parametric_insurance_oracle_enabled", value: "false", value_type: "boolean", category: "insurance",
-    description: "[INS.1] Kill-switch дуального оракула: false → Trigger-1 нікого не озброює й payout-воркер no-op" },
-  # ⊕ Три сусіди того самого класу, виміряні разом із INS.1-прапором (2026-08-25):
-  # живий читач у коді ⊥ жодного рядка в seeds. Усі три — ІНЕРТНІ ВАЖЕЛІ, чий фліп є
-  # подією (DAO-активація uplift'у · перехід Solana на батчі · калібрування тиші; поріг Solana —
-  # знято зрізом W5, DOC-T.131), тож
-  # «немає рядка» означало «фліп = створення запису з консолі», з тією самою
-  # 24-годинною пасткою кешованого промаху. Значення дослівно дорівнюють кодовим
-  # дефолтам — поведінка не змінюється, змінюється ДОСЯЖНІСТЬ важеля.
+  # ⊕ Інертні важелі з живим читачем у коді, але без рядка в seeds (виміряно 2026-08-25
+  # разом із майстер-прапором страхового оракула — його знято зрізом W3, DOC-T.131): фліп
+  # такого важеля є ПОДІЄЮ (DAO-активація uplift'у · калібрування тиші; поріг Solana знято
+  # зрізом W5), і «немає рядка» означало «фліп = створення запису з консолі». 🔴 Не
+  # косметика: `SystemParameter.current` кешує ПРОМАХ (`MISS_SENTINEL`) на 24 год, тож
+  # інжект повз модель лишив би важіль мертвим до доби без жодної помилки. Значення нижче
+  # дослівно дорівнюють кодовим дефолтам — поведінка не змінюється, змінюється ДОСЯЖНІСТЬ
+  # важеля (фліп — звичайний `update` з інвалідацією).
   # ⚠️ Гейт `system_parameter_delivery_spec` цю вісь не бачить за оголошеною стелею:
   # він судить «засіяне → читається», ніколи «читане → засіяне».
   { key: "slash_alert_max_age_hours", value: "0", value_type: "integer", category: "alerts",
@@ -382,9 +371,9 @@ firmware = BioContractFirmware.create!(
 )
 
 # =========================================================================
-# 4. ЮРИДИЧНИЙ ШАР (Контракти та Страхування)
+# 4. ЮРИДИЧНИЙ ШАР (Контракти)
 # =========================================================================
-puts "📜 Підписання NaasContract та ParametricInsurance..."
+puts "📜 Підписання NaasContract..."
 naas_contract = NaasContract.create!(
   organization: eco_future_fund,
   cluster: cherkasy_forest,
@@ -415,32 +404,6 @@ NaasContract.create!(
   start_date: 1.month.ago,
   end_date: 2.years.from_now,
   status: :active
-)
-
-ParametricInsurance.create!(
-  organization: eco_future_fund,
-  cluster: cherkasy_forest,
-  payout_amount: 150_000.0,
-  threshold_value: 20.0,
-  status: :active,
-  trigger_event: :critical_fire
-)
-
-ParametricInsurance.create!(
-  organization: sosnovyi_bir,
-  cluster: amazon_sector,
-  payout_amount: 200_000.0,
-  threshold_value: 15.0,
-  status: :active,
-  trigger_event: :extreme_drought,
-  # ⚖️ [DOC-T.89, 2026-08-26] Було `:forest_coin` — демо роздавало 200k ГОЛОСІВ одній
-  # організації за страховий випадок, і моделювало захоплення DAO як норму.
-  # 🔴 Присуд лишається, але тримає його ТЕПЕР інша, сильніша підстава: вибору більше
-  # немає взагалі — `ParametricInsurance` оголошує `enum :token_type, { carbon_coin: 0 }`,
-  # тобто SFC із цієї моделі вилучено, і `:forest_coin` тут просто не існує як значення.
-  # (Первісна причина — «quorum рахується від `totalSupply`» — мертва з того ж дня:
-  # `SilkenGovernor` рахує quorum від СТЕЛІ емісії `QUORUM_BASE`, не від обігу.)
-  token_type: :carbon_coin
 )
 
 # =========================================================================
@@ -1227,7 +1190,6 @@ puts "   🎛️  Накази актуаторам:   #{ActuatorCommand.count}"
 puts "   🧠 TinyML моделі:       #{TinyMlModel.count}"
 puts "   📐 Калібрування:        #{DeviceCalibration.count}"
 puts "   📜 NaaS контракти:      #{NaasContract.count}"
-puts "   🛡️  Страховки:           #{ParametricInsurance.count}"
 puts "   🚨 EWS тривоги:         #{EwsAlert.count}"
 puts "   🧠 AI інсайти:          #{AiInsight.count}"
 puts "   ⛓️  Блокчейн TX:         #{BlockchainTransaction.count}"

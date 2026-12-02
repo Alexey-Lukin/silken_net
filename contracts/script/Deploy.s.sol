@@ -38,7 +38,7 @@ import "../ProtocolParameters.sol";
  *        MINTER_ORACLE        — backend oracle for minting (BlockchainMintingService)
  *        SLASHER_ORACLE       — backend oracle for slashing (BlockchainBurningService)
  *        ANCHOR_ORACLE        — backend oracle for L1 anchoring (EthereumAnchorWorker)
- *        DAO_TREASURY_ADDRESS — DAO treasury (Dynamic-Tax recipient + INS.2 reserve holder);
+ *        DAO_TREASURY_ADDRESS — DAO treasury (Dynamic-Tax recipient; the INS.2 reserve role left with the W3 cut);
  *                               holds no on-chain role, custody-gated like ADMIN_ADDRESS
  *
  * [SEC.1] Role split: every DEFAULT_ADMIN_ROLE that gates an economic vector = the 48h
@@ -79,9 +79,10 @@ contract DeploySilkenNet is Script {
     function run() external {
         address safe = _envAddr("ADMIN_ADDRESS"); // [SEC.1] Gnosis Safe multisig
         _requireSafeOrWarn(safe, "ADMIN_ADDRESS");
-        // [SEC.1] DAO treasury custody: no on-chain role, but it receives the Dynamic-Tax SCC
-        // and backs the INS.2 insurance reserve — reserve-adequacy against an EOA-held
-        // treasury would be theatre, so the mainnet gate checks its custody too.
+        // [SEC.1] DAO treasury custody: no on-chain role, but it receives the Dynamic-Tax SCC,
+        // and an EOA-held treasury would make that pool a single key — so the mainnet gate
+        // checks its custody too. (The INS.2 reserve it also backed left with the W3 cut,
+        // 2026-12-02; the check stands on the Dynamic Tax alone.)
         _requireSafeOrWarn(_envAddr("DAO_TREASURY_ADDRESS"), "DAO_TREASURY_ADDRESS");
         // [E.2] mint/burn key-split: the token constructors take two oracle params but never
         // assert they differ, and the backend guard (Web3NetworkGuard) only catches identical

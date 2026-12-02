@@ -45,11 +45,9 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
 
   # Unset raises past every rescue on the real read-site (verified by reading 2026-07-12;
   # the worker layer re-raises → Sidekiq retry → DeadSet, visible).
-  let(:loud) do
-    {
-      "ETHERISC_DIP_CONTRACT_ADDRESS"        => "Etherisc::ClaimService ENV.fetch outside rescue; InsurancePayoutWorker re-raises"
-    }
-  end
+  # Порожньо з 2026-12-02: єдиний член (`ETHERISC_DIP_CONTRACT_ADDRESS`) знято зрізом W3
+  # (DOC-T.131); клас лишається для наступної змінної з гучним сайтом читання.
+  let(:loud) { {} }
 
   # Nil-safe skip by design — documented in 06_04 §2.1.
   let(:soft) do

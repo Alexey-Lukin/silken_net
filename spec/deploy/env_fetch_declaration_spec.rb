@@ -21,16 +21,12 @@ require_relative "../support/repo_root"
 # independent SDL declaration is gone with the platform — a narrower SURFACE, not less coverage:
 # the deploy.yml example below already judges the same set.
 #
-# Exception: activation-gated aux signers — path dead until activation, key Console-injected
-# then (never on any deploy surface — SEC.22/INF.22); ENV.fetch-without-default so activating
-# without the key fails LOUD.
 RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.12)" do # rubocop:disable RSpec/DescribeClass
-  let(:activation_gated) { %w[ORACLE_ETHERISC_PRIVATE_KEY] }
   # ENV.fetch("X") NOT followed by "{" (block default); positional-default form never matches.
   let(:code_fetches) do
     Dir[REPO_ROOT.join("app/**/*.rb"), REPO_ROOT.join("lib/**/*.rb")]
       .flat_map { |f| File.read(f).scan(/ENV\.fetch\("([A-Z][A-Z0-9_]{2,})"\)(?!\s*\{)/).flatten }
-      .uniq - activation_gated
+      .uniq
   end
   let(:role_secret) { deploy_env(:secret, scope: :roles) }
   let(:role_clear)  { deploy_env(:clear,  scope: :roles) }
@@ -267,10 +263,5 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
       expect(twins_on_production).to be_empty,
                                      "production's deploy step references canopy twins: #{twins_on_production.inspect}"
     end
-  end
-
-  it "keeps activation-gated aux keys OFF every deploy surface (Console-inject only — SEC.22)" do
-    leaked = activation_gated & (any_secret + any_clear + secrets_common + workflow_env)
-    expect(leaked).to be_empty, "activation-gated aux signer leaked onto a deploy surface: #{leaked.join(', ')}"
   end
 end

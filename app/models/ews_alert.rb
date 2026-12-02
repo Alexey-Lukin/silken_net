@@ -255,15 +255,6 @@ class EwsAlert < ApplicationRecord
   # порядок — тож межа стоїть тим самим комітом, що й розширення.
   GATEWAY_FAULT_TYPES = %i[system_fault comms_fault hardware_fault firmware_fault].freeze
 
-  # [COSMIC EYE]: Статус супутникової верифікації через dClimate.
-  # Подвійний консенсус для запобігання страховому шахрайству.
-  enum :satellite_status, {
-    unverified: 0,      # Очікує перевірки супутником
-    verified: 1,        # Підтверджено супутником (fire_confirmed)
-    rejected_fraud: 2,  # Відхилено — ясне небо, без пожежі (slashing)
-    inconclusive: 3     # Хмарність/кронопокрив — потрібен DAO-аудит
-  }, prefix: :satellite
-
   # =========================================================================
   # ЖИТТЄВИЙ ЦИКЛ ТРИВОГИ (AASM State Machine)
   # =========================================================================
@@ -377,19 +368,11 @@ class EwsAlert < ApplicationRecord
   # Сакральна асинхронність: сповіщення летять лише після COMMIT
   after_create_commit :dispatch_notifications!
 
-  # [COSMIC EYE]: Запуск супутникової верифікації через dClimate
-  after_create_commit :schedule_satellite_verification!
-
   # Real-time: новий алерт з'являється у стрічці кластера миттєво
   after_create_commit :broadcast_new_alert
 
   # Real-time broadcast: оновлюємо дашборди всіх операторів при будь-яких змінах алерту
   after_update_commit :broadcast_alert_update
-
-  # [INF.26] Термінальний супутниковий вердикт → лічильник. Окреме імʼя, як і в
-  # сусідів нижче: два `after_*_commit` з одним filter'ом злипаються в один
-  # недосяжний колбек (див. блок вище).
-  after_update_commit :count_satellite_verdict
 
   # 🔴 [UI.11] Бейдж «Threat Alerts» кешується на хвилину, і TTL там був ПРОКСІ
   # для «щось змінилось» — тимчасом момент зміни ми знаємо ТОЧНО: створення
@@ -434,14 +417,9 @@ class EwsAlert < ApplicationRecord
   # некласифікований ключ тихо випав би з обох списків — і зламав би глушник у той
   # бік, якого ніхто не помітить. Повноту стереже
   # `spec/quality/cluster_field_audit_key_registry_spec.rb`.
-  #
-  # ⚠️ `insurance_no_data` живе САМЕ ТУТ, хоч ім'я й читається як страховий вердикт:
-  # його єдиний пускач — `router.blackout?` (`активні дерева є && інсайтів немає`),
-  # тобто він стверджує рівно нечутність. Класифікувати за іменем ключа — помилка.
   SILENCE_ASSERTING_KEYS = %w[
     cluster_data_blackout
     global_blackout
-    insurance_no_data
   ].freeze
 
   # Вердикт утримано або зовнішня перешкода — про чутність кластера НЕ кажуть нічого,
@@ -456,9 +434,6 @@ class EwsAlert < ApplicationRecord
     slash_frozen_evidence_spent_tree
     slash_evasion_cluster
     slash_evasion_tree
-    insurance_candidate_armed
-    obscured_critical_fire
-    non_fire_peril
   ].freeze
 
   CLUSTER_FIELD_AUDIT_KEYS = (SILENCE_ASSERTING_KEYS + VERDICT_HELD_KEYS).freeze
@@ -486,7 +461,9 @@ class EwsAlert < ApplicationRecord
     end
 
     # SAVEPOINT обов'язковий: викликач може тримати ВІДКРИТУ транзакцію
-    # (ParametricInsurance#arm_candidate! — trigger! + ескалація атомарно). Без
+    # (інстанс, що купив правило, — `ParametricInsurance#arm_candidate!`: trigger! +
+    # ескалація атомарно; знято зрізом W3 2026-12-02, а гарантія про викликача цьому
+    # методу не належить, тож savepoint лишається). Без
     # requires_new програна unique-гонка отруює зовнішню транзакцію на рівні PG —
     # Ruby-rescue її не лікує, імпліцитний COMMIT тихо стає ROLLBACK і trigger!
     # зникає без жодного ексепшена.
@@ -661,8 +638,7 @@ class EwsAlert < ApplicationRecord
     !category_a_evidence? || user&.role_super_admin? || false
   end
 
-  # Додає запис у `resolution_log` (НЕ зберігає — викликач сам робить save/update!,
-  # як обидва dclimate-appendери, що пишуть його разом із `satellite_status`).
+  # Додає запис у `resolution_log` (НЕ зберігає — викликач сам робить save/update!).
   # Час — поле САМОГО запису, тож `[iso8601]`-префікси в прозі більше не потрібні.
   def log_resolution(key: nil, params: {}, text: nil)
     entry = { "at" => Time.current.utc.iso8601 }
@@ -702,25 +678,16 @@ class EwsAlert < ApplicationRecord
     # (`trees.latitude`/`longitude` nullable — тому й існує скоуп `geolocated`;
     # `geo_center` деривується з опційного полігона), тож стан досяжний.
     #
-    # Ціна була не косметична: єдиний споживач — `Dclimate::VerificationService`
-    # — годує ці координати у ЗАПИТ ПРО ПОЖЕЖУ, а його вердикт лягає на алерт
-    # як `satellite_status`, тобто як ДОКАЗ. Супутниковий вирок про іншу
-    # півкулю гірший за відмову верифікувати. Клас — `ARCH.84`: значення, що
+    # Ціна не косметична: координати віддає `AlertBlueprint` — це точка, куди
+    # їде патруль, і (0,0) послала б людей у Гвінейську затоку (до зрізу W3
+    # 2026-12-02 їх годували ще й у запит про пожежу, чий вердикт лягав на алерт
+    # як ДОКАЗ). Клас — `ARCH.84`: значення, що
     # зʼявляється ЗАМІСТЬ виміру.
   end
 
   # Чи потребує цей інцидент негайного втручання актуаторів?
   def actionable?
     severity_critical? && (alert_type_fire_detected? || alert_type_severe_drought?)
-  end
-
-  # [COSMIC EYE / INS.1]: Чи потребує цей алерт НЕЗАЛЕЖНОГО Trigger-2-підтвердження (поза нашим AI)?
-  # Страхові перили (пожежа/посуха) + chainsaw ([SLASH-1] — НЕ страховий,
-  # але критичний детект пилки — з HW.30 без писача — вимагає незалежної перевірки). Маршрут РІЗНИЙ
-  # (Dclimate::VerificationService): fire → dClimate FIRMS-супутник; не-пожежа
-  # (drought/chainsaw) → Field Audit (fire-супутник не адьюдикує).
-  def requires_satellite_consensus?
-    alert_type_fire_detected? || alert_type_severe_drought? || alert_type_chainsaw_detected?
   end
 
   private
@@ -767,35 +734,8 @@ class EwsAlert < ApplicationRecord
     SilkenNet::Metrics::EWS_ALERTS_TOTAL.increment(labels: { alert_type: alert_type.to_s })
   end
 
-  # [INF.26] Дім лічби супутникового вердикту — ТУТ, а не на сайтах
-  # `Dclimate::VerificationService`: термінальних писачів `satellite_status`
-  # чотири, і `sidekiq_retries_exhausted` у `DclimateVerificationWorker` — поза
-  # сервісом. `unverified` не лічимо: це початковий стан, а не вердикт.
-  def count_satellite_verdict
-    return unless saved_change_to_satellite_status?
-    return if satellite_unverified?
-
-    SilkenNet::Metrics::DCLIMATE_VERIFICATION_TOTAL.increment(labels: { result: satellite_status.to_s })
-  end
-
   def dispatch_notifications!
     AlertNotificationWorker.perform_async(self.id)
-  end
-
-  # [COSMIC EYE / INS.1]: Планує незалежну Trigger-2-перевірку з затримкою 1 годину (орбітальний проліт)
-  # для типів `requires_satellite_consensus?`: двох страхових перилів (`fire_detected`,
-  # `severe_drought` — `ParametricInsurance::PERIL_CONFIRMING_ALERT`) і `chainsaw_detected`,
-  # який перилом НЕ є (перевірка без виплати). Сервіс маршрутизує: fire → FIRMS-вердикт;
-  # не-пожежа → Field Audit.
-  def schedule_satellite_verification!
-    return unless requires_satellite_consensus?
-    # 🛰️ [ARCH.118-клас, 2026-09-05] БЕЗ КОНФІГУРАЦІЇ — ЖОДНОГО enqueue, і гейт стоїть
-    # саме ТУТ, а не лише в `perform`: приречена джоба, що потрапила в чергу, все одно
-    # проходить retry-драбину й осідає в DeadSet. Виміряно на canopy — один прогін
-    # симулятора лишив 304 заплановані верифікації в мертвий ендпоінт.
-    return unless Dclimate::VerificationService.configured?
-
-    DclimateVerificationWorker.perform_in(1.hour, self.id)
   end
 
   # [REAL-TIME]: Новий алерт з'являється у стрічці кластера миттєво.
@@ -856,8 +796,9 @@ class EwsAlert < ApplicationRecord
   # заради швидкості — він ГУБИВ сигнал. `should_broadcast?` був leading-edge:
   # перший виклик у 5-секундному вікні проходив, решта ВИКИДАЛИСЬ. Для сигналу
   # «перечитай сторінку» це втрата саме ОСТАННЬОГО оновлення, а останнє на
-  # тривозі — її закриття. Досяжно двома акторами на ОДНІЙ тривозі:
-  # `Dclimate::VerificationService` пише `satellite_status` (ставить ключ),
+  # тривозі — її закриття. Досяжно двома акторами на ОДНІЙ тривозі (інстанс, на якому
+  # це виміряно, — машинний супутниковий вердикт, знятий зрізом W3 2026-12-02; клас
+  # лишається для будь-якого машинного писача): машина пише в алерт (ставить ключ),
   # оператор тисне «закрити» в тому ж вікні — і його сигнал не летить нікуди.
   # Сторінка самого оператора оновлюється редиректом, тож дефект видно лише
   # чужим очам, і скаржитись нема кому.

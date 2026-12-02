@@ -148,15 +148,12 @@ module Api
           # [ARCH.98] One-Home — стрічка подій пропускала cluster-sourced рухи.
           # `:cluster` — не дубль гаманцевої гілки: cluster-sourced рядок гаманця не
           # має ЗА ПОБУДОВОЮ, і саме звідти `EventRow` бере джерело події.
-          # [UI.3] `:sourceable` — не про приналежність, а про НАПРЯМОК і ГІЛКУ:
-          # `EventRow` читає його, щоб відрізнити Etherisc-виплату, і без прелоаду
-          # платив по запиту на рядок (виміряно: три спалення тягли ОДИН і той
-          # самий контракт трьома запитами). Прелоад поліморфної асоціації бере
-          # їх однією вибіркою на тип. ⚠️ Рядок із `sourceable_type IS NULL`
-          # (звичайний мінт) запиту не робив ніколи — тобто дефект бачив лише той,
-          # у чиїй стрічці є спалення чи страховка.
+          # ⊕ [UI.3 → W3] Прелоаду `:sourceable` більше немає: його єдиним читачем
+          # була гілка Etherisc-виплати в `EventRow` (знято зрізом W3, 2026-12-02),
+          # а напрямок `EventRow` бере з колонки `direction` [ARCH.95]. Повертаючи
+          # читання `sourceable` у рядок, поверни й прелоад — інакше запит на рядок.
           BlockchainTransaction.for_organization(org.id)
-                               .includes(:cluster, :sourceable, wallet: { tree: :cluster })
+                               .includes(:cluster, wallet: { tree: :cluster })
                                .order(created_at: :desc).limit(3),
           MaintenanceRecord.joins(:user)
                            .includes(:user)

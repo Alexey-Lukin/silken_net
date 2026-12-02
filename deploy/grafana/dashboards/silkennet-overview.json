@@ -467,7 +467,7 @@
     },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Success-rate SLO (success/attempts) money-path: mint / slash / insurance payout. <1.0 = частина транзакцій не дійшла до мережі (06_03 §2.8). Чисельник→sent після broadcast.",
+      "description": "Success-rate SLO (success/attempts) money-path: mint / slash. <1.0 = частина транзакцій не дійшла до мережі (06_03 §2.8). Чисельник→sent після broadcast.",
       "fieldConfig": {
         "defaults": { "color": { "mode": "palette-classic" }, "unit": "percentunit", "min": 0, "max": 1 },
         "overrides": []
@@ -487,12 +487,6 @@
           "expr": "sum(silkennet_slash_success_total{slot=~\"$slot\"}) / sum(silkennet_slash_attempts_total{slot=~\"$slot\"})",
           "legendFormat": "Slash",
           "refId": "B"
-        },
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum(silkennet_insurance_payout_success_total{slot=~\"$slot\"}) / sum(silkennet_insurance_payout_attempts_total{slot=~\"$slot\"})",
-          "legendFormat": "Insurance payout",
-          "refId": "D"
         }
       ],
       "title": "Money-Path Success Rate (SLO)",

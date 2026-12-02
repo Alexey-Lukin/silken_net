@@ -18,7 +18,6 @@ RSpec.describe EthereumAnchorSamplerWorker, type: :worker do
     allow(client).to receive(:get_balance).and_return(threshold * 10)
 
     silence_broadcasts!(:alert_notify)
-    silence_side_effects!(:satellite_verification)
     silence_broadcasts!(:alert_new, :alert_update)
   end
 

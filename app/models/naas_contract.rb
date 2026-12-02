@@ -44,8 +44,6 @@ class NaasContract < ApplicationRecord
     # [HYBRID PROTOCOL GAIA]: insurance_premium_amount (5% від total_service_fee) — ОБЧИСЛЮВАНА
     # величина: переказу до DAO Treasury в коді немає (activate! без колбека), премія живе
     # як звітний показник (00_04 §1.1).
-    # ⛔ Перелік перилів тут НЕ дублюємо — дім один: `ParametricInsurance#trigger_event`
-    # (сьогодні їх два, і кожен мусить мати вимірювача — 00_04 §7).
     event :activate do
       transitions from: :draft, to: :active
     end

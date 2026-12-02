@@ -28,10 +28,9 @@ class Cluster < ApplicationRecord
   has_many :actuators, through: :gateways
 
   # [ВИПРАВЛЕНО]: Захист Фінансової Історії (Immutable Audit Trail).
-  # Кластер неможливо видалити, поки в ньому є діючі NaaS-контракти чи страховки.
+  # Кластер неможливо видалити, поки в ньому є діючі NaaS-контракти.
   # Це критично для Web3-звітності та довіри замовників і аудиторів.
   has_many :naas_contracts, dependent: :restrict_with_error
-  has_many :parametric_insurances, dependent: :restrict_with_error
 
   # [ARCH.76] `blockchain_transactions.cluster_id` МАЄ справжній DB-FK
   # (`fk_blockchain_transactions_cluster_id`), але асоціації тут не було — тож

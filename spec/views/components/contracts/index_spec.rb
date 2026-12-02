@@ -182,7 +182,7 @@ RSpec.describe Contracts::Index do
     end
   end
 
-  # ⚠️ `expired` — значення ЧУЖОЇ родини (`ParametricInsurance`), тобто для
+  # ⚠️ `expired` — значення ЧУЖОЇ родини (`ParametricInsurance`, знятої зрізом W3), тобто для
   # контракту це справді нерозпізнаний стан; після переходу на спільну мапу він
   # дістає `DEFAULT_STYLE`, а не бурштин попередньої `else`-гілки.
   describe "unrecognised status" do

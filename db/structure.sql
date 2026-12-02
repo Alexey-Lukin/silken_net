@@ -812,8 +812,6 @@ CREATE TABLE public.ews_alerts (
     resolved_at timestamp(6) without time zone,
     status integer,
     resolved_by bigint,
-    satellite_status integer DEFAULT 0 NOT NULL,
-    dclimate_ref character varying,
     message_key character varying,
     message_params jsonb DEFAULT '{}'::jsonb NOT NULL,
     resolution_log jsonb DEFAULT '[]'::jsonb NOT NULL,
@@ -1192,46 +1190,6 @@ CREATE SEQUENCE public.organizations_id_seq
 --
 
 ALTER SEQUENCE public.organizations_id_seq OWNED BY public.organizations.id;
-
-
---
--- Name: parametric_insurances; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.parametric_insurances (
-    id bigint NOT NULL,
-    organization_id bigint NOT NULL,
-    cluster_id bigint NOT NULL,
-    status integer,
-    trigger_event integer,
-    payout_amount numeric,
-    threshold_value numeric,
-    created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL,
-    token_type integer DEFAULT 0 NOT NULL,
-    required_confirmations integer DEFAULT 3 NOT NULL,
-    paid_at timestamp(6) without time zone,
-    etherisc_policy_id character varying
-);
-
-
---
--- Name: parametric_insurances_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.parametric_insurances_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: parametric_insurances_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.parametric_insurances_id_seq OWNED BY public.parametric_insurances.id;
 
 
 --
@@ -2243,13 +2201,6 @@ ALTER TABLE ONLY public.organizations ALTER COLUMN id SET DEFAULT nextval('publi
 
 
 --
--- Name: parametric_insurances id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.parametric_insurances ALTER COLUMN id SET DEFAULT nextval('public.parametric_insurances_id_seq'::regclass);
-
-
---
 -- Name: provisioning_sessions id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2571,14 +2522,6 @@ ALTER TABLE ONLY public.naas_contracts
 
 ALTER TABLE ONLY public.organizations
     ADD CONSTRAINT organizations_pkey PRIMARY KEY (id);
-
-
---
--- Name: parametric_insurances parametric_insurances_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.parametric_insurances
-    ADD CONSTRAINT parametric_insurances_pkey PRIMARY KEY (id);
 
 
 --
@@ -3710,34 +3653,6 @@ CREATE UNIQUE INDEX index_organizations_on_crypto_public_address ON public.organ
 --
 
 CREATE UNIQUE INDEX index_organizations_on_name ON public.organizations USING btree (name);
-
-
---
--- Name: index_parametric_insurances_on_cluster_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_parametric_insurances_on_cluster_id ON public.parametric_insurances USING btree (cluster_id);
-
-
---
--- Name: index_parametric_insurances_on_cluster_id_and_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_parametric_insurances_on_cluster_id_and_status ON public.parametric_insurances USING btree (cluster_id, status);
-
-
---
--- Name: index_parametric_insurances_on_etherisc_policy_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_parametric_insurances_on_etherisc_policy_id ON public.parametric_insurances USING btree (etherisc_policy_id);
-
-
---
--- Name: index_parametric_insurances_on_organization_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_parametric_insurances_on_organization_id ON public.parametric_insurances USING btree (organization_id);
 
 
 --
@@ -5129,14 +5044,6 @@ ALTER TABLE ONLY public.audit_logs
 
 
 --
--- Name: parametric_insurances fk_rails_263c5e6bbe; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.parametric_insurances
-    ADD CONSTRAINT fk_rails_263c5e6bbe FOREIGN KEY (cluster_id) REFERENCES public.clusters(id);
-
-
---
 -- Name: wallets fk_rails_28077d4aa2; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5345,14 +5252,6 @@ ALTER TABLE ONLY public.actuator_commands
 
 
 --
--- Name: parametric_insurances fk_rails_f74e36606e; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.parametric_insurances
-    ADD CONSTRAINT fk_rails_f74e36606e FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
-
-
---
 -- Name: actuator_commands fk_rails_fb2abfc4a2; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5399,6 +5298,7 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261202190000'),
 ('20261130210000'),
 ('20261128200000'),
 ('20261104120000'),

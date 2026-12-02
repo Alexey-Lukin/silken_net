@@ -17,7 +17,7 @@
   #
   # [ARCH.52 ⚠️] Strict НЕ захищає money-черги (`web3_critical`(6) … `critical`-slash(3))
   # від firehose у ВИЩІЙ `uplink`(1): на planetary-обсязі мільйон telemetry в `uplink`
-  # дренажиться ПЕРШИМ → mint/slash/insurance/ConfirmationWorker голодують. Це не
+  # дренажиться ПЕРШИМ → mint/slash/ConfirmationWorker голодують. Це не
   # «інверсія», а коректний strict — money стоїть нижче за intake. Лік = process-рівнева
   # ізоляція (виділений money-path процес), НЕ перестановка черг → [`06_08 §2.5`].
   #
@@ -138,14 +138,6 @@
     governance_parameter_sync:
       cron: '30 3 * * *' # Щодня о 03:30 UTC
       class: Governance::ParameterSyncWorker
-
-    # --- ЦИКЛ ВІДНОВЛЕННЯ ВИПЛАТ (The Safety Net) [S6.20] ---
-    # Підбирає страховки, що залипли у :triggered (втрачений подієвий enqueue з
-    # Dclimate). Первинний тригер — подієвий; це лише сітка. InsurancePayoutWorker
-    # ідемпотентний (lock + status guard + double-spend), тож re-enqueue безпечний.
-    insurance_payout_recovery:
-      cron: '15,45 * * * *' # Кожні 30 хв (:15/:45)
-      class: InsurancePayoutRecoveryWorker
 
     # --- ЦИКЛ ВІДНОВЛЕННЯ ЗАСТРЯГЛИХ TX (The Mempool Limbo Net) [ARCH.55] ---
     # Re-arm BlockchainConfirmationWorker для tx, що застрягли в :sent довше 15 хв

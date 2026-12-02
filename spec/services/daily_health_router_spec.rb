@@ -10,7 +10,7 @@ RSpec.describe DailyHealthRouter do
   let(:router)      { described_class.new(cluster, target_date) }
 
   # active_trees_count — денормалізований лічильник (оновлюється Tree-колбеками);
-  # у тестах виставляємо прямо, як в insurance_payout_flow_spec.
+  # у тестах виставляємо прямо — колбеки тут не предмет.
   def set_active_count(count)
     Cluster.where(id: cluster.id).update_all(active_trees_count: count)
     cluster.reload

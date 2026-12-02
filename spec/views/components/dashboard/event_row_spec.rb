@@ -135,35 +135,6 @@ RSpec.describe Dashboard::EventRow do
     end
   end
 
-  describe "BlockchainTransaction routed through Etherisc" do
-    def etherisc_tx(to_address:)
-      pi = ParametricInsurance.allocate
-      pi.define_singleton_method(:uses_etherisc?) { true }
-      tx = BlockchainTransaction.allocate
-      tx.define_singleton_method(:amount) { "12.50" }
-      tx.define_singleton_method(:to_address) { to_address }
-      tx.define_singleton_method(:sourceable) { pi }
-      # [ARCH.101 → ARCH.95] `event_color` читає НАПРЯМОК, і після ARCH.95 це
-      # колонка `direction`, а не деривація з `sourceable_type`. `.allocate`
-      # вимагає стабити КОЖНЕ читане поле (04_06 §A.2 10б); чесний напрямок
-      # insurance-виплати — мінт, тож `burn?` віддає false.
-      tx.define_singleton_method(:direction) { "mint" }
-      tx.define_singleton_method(:created_at) { 1.minute.ago }
-      tx
-    end
-
-    it "renders an Etherisc DIP claim with a truncated address" do
-      html = render_component(event: etherisc_tx(to_address: "0x1234567890abcdef1234"))
-      expect(html).to include("Etherisc DIP claim")
-      expect(html).to include("0x1234…1234")
-    end
-
-    it "labels the destination as Pool when the address is blank" do
-      html = render_component(event: etherisc_tx(to_address: nil))
-      expect(html).to include("Pool")
-    end
-  end
-
   describe "BlockchainTransaction mint with neither wallet nor cluster" do
     # ⚠️ Fail-open гілка, а НЕ спостережний стан: рядок без обох координат не бачить
     # `for_organization`, тож на цю сторінку він не потрапляє. Пін стереже форму

@@ -8,7 +8,7 @@ module Web3
   # 🔎 ERC-20 READER (One-Home for on-chain balanceOf reads)
   # =========================================================================
   # Колапсує `balanceOf` ABI + client-build + Timeout + cache, що
-  # BlockchainMintingService / Insurance::ReserveGate кожен re-implement-ив
+  # BlockchainMintingService / Insurance::ReserveGate (знятий W3) кожен re-implement-ив
   # (ABI-літерал жив у 4 файлах). ⛔ `BlockchainBurningService` свідомо лишився ПОЗА
   # [SLASH.2]: його pre-read мусить бути СВІЖИМ, а тут — кешоване вікно, тоді як на
   # тому читанні стоять tripwire ухилення й `effective_burn`. Повертає raw wei (Integer) —

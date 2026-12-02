@@ -8,7 +8,6 @@ RSpec.describe Treasury::MonitorService do
     ENV["ALCHEMY_POLYGON_RPC_URL"] ||= "https://polygon-rpc.example.com"
     ENV["ORACLE_MINTER_PRIVATE_KEY"] ||= "0x" + "a" * 64
     ENV["ORACLE_SLASHER_PRIVATE_KEY"] ||= "0x" + "e" * 64
-    # aux activation-gated (etherisc) СВІДОМО не сетиться — дормантний default
 
     # Стаб Eth::Key для EVM мереж
     allow(Eth::Key).to receive(:new).and_return(mock_key)
@@ -18,7 +17,6 @@ RSpec.describe Treasury::MonitorService do
 
     # Не створювати реальні EWS алерти з побічними ефектами
     silence_broadcasts!(:alert_notify)
-    silence_side_effects!(:satellite_verification)
     silence_broadcasts!(:alert_new, :alert_update)
 
     Web3::RpcConnectionPool.reset!
@@ -55,11 +53,6 @@ RSpec.describe Treasury::MonitorService do
         expect(results.map { |r| [ r[:network], r[:signer] ] }).to contain_exactly(
           [ "polygon", "minter" ], [ "polygon", "slasher" ]
         )
-      end
-
-      it "skips dormant activation-gated aux signers (no result, no gauge, no alert)" do
-        results = described_class.call
-        expect(results.map { |r| r[:signer] }).not_to include("etherisc")
       end
 
       it "marks all wallets as healthy" do
@@ -117,20 +110,6 @@ RSpec.describe Treasury::MonitorService do
 
         after_val = SilkenNet::Metrics::TREASURY_CHECK_ERRORS_TOTAL.values.values.sum
         expect(after_val).to be > before_val
-      end
-
-      it "monitors an aux signer once its activation-gated key is injected" do
-        ENV["ORACLE_ETHERISC_PRIVATE_KEY"] = "0x" + "f" * 64
-
-        results = described_class.call
-
-        etherisc = results.find { |r| r[:signer] == "etherisc" }
-        expect(etherisc).to include(network: "polygon", status: :healthy)
-        expect(
-          SilkenNet::Metrics::ORACLE_BALANCE.get(labels: { network: "polygon", signer: "etherisc" })
-        ).to be_positive
-      ensure
-        ENV.delete("ORACLE_ETHERISC_PRIVATE_KEY")
       end
 
       # [G1/G2] money-path limbo + drift видимість (той самий 15-хв прохід).
@@ -207,8 +186,8 @@ RSpec.describe Treasury::MonitorService do
         # ⚠️ Але це ЗБІГ координати, не класифікація: `alert_type` тут спільний
         # `system_fault`, тобто варто комусь дописати `cluster:` «щоб було видно на
         # дашборді» — і наш власний казначейський збій почне садити множник оператора,
-        # мовчки й без жодного червоного. Той самий стан у `mint_volume_anomaly` і
-        # `insurance_reserve_hold_*`. Клас — 00_05 §7 (обмеження без обмежувача:
+        # мовчки й без жодного червоного. Той самий стан у `mint_volume_anomaly`.
+        # Клас — 00_05 §7 (обмеження без обмежувача:
         # «поза периметром ВИПАДКОВО» не є захистом); розкол кошика — 05_05 §6.
         expect(alert.cluster_id).to be_nil
       end
@@ -246,11 +225,11 @@ RSpec.describe Treasury::MonitorService do
           # Ліхтар проти over-broad резолвера. Ціль навмисно НЕ `mint_volume_anomaly`:
           # той самий прохід має ВЛАСНИЙ резолвер для нього, тож він закрився б законно —
           # і приклад пройшов би, нічого не довівши. Беремо ключ, якого не володіє жоден
-          # із двох (HOLD страхового резерву — його канал — Grafana, не резолвер).
+          # із двох (`queen_ota_stuck` — його закриває свіп Королев, не казначейство).
           other = EwsAlert.create!(
             alert_type: :system_fault, severity: :critical, status: :active,
-            message_key: "insurance_reserve_hold_aggregate_cap",
-            message_params: { id: 1, window_scc: "500.0", cap_scc: "100.0" }
+            message_key: "queen_ota_stuck",
+            message_params: {}
           )
 
           described_class.call

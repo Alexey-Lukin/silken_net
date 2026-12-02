@@ -9,8 +9,8 @@ module Treasury
   # 💰 TREASURY MONITOR SERVICE (Централізований моніторинг Oracle Wallets)
   # =========================================================================
   # Перевіряє баланси Oracle-підписантів ГРОШОВОГО шляху (per-signer після INF.22 key-спліту):
-  #   - Polygon (MATIC) → MINTER (мінт SCC/SFC) + SLASHER (слешинг) + activation-gated
-  #     aux (etherisc — дормантний шлях пропускається, поки ключ не інжектнуто)
+  #   - Polygon (MATIC) → MINTER (мінт SCC/SFC) + SLASHER (слешинг)
+  #   ⊕ [DOC-T.131 · W3] Activation-gated aux-підписанта (Etherisc) знято зрізом W3 2026-12-02.
   #   ⊕ [DOC-T.131 · W5] Celo (cUSD) і Solana (SOL fee-payer + флоат USDC) знято зрізом W5.
   # ⛔ Гаманця тижневого якоря (Ethereum L1) тут немає свідомо: його газ і глибини
   # завислих печаток знімає `EthereumAnchorSamplerWorker` — якір переживає грошовий шлях.
@@ -24,13 +24,10 @@ module Treasury
   # =========================================================================
   class MonitorService < ApplicationService
     # [INF.22] Один гаманець = один запис: після key-спліту на мережі живе КІЛЬКА
-    # dedicated-підписантів (Polygon: minter/slasher + activation-gated aux) — моніторимо
+    # dedicated-підписантів (Polygon: minter/slasher) — моніторимо
     # газ КОЖНОГО живого signer'а, не легасі base-EOA (та retired повністю).
     # Пороги (min_balance) — fallback; runtime-значення через SystemParameter
     # (governance: ProtocolParameters.sol + ParameterSyncWorker).
-    # activation_gated: ключ інжектиться Console'ю при активації шляху (06_04 §2.1) —
-    # відсутній ENV = шлях дормантний → запис пропускається (без gauge і без алерту),
-    # present = моніториться нарівні з required-набором.
     WALLETS = {
       polygon_minter: {
         network: "polygon", signer: "minter",
@@ -45,13 +42,6 @@ module Treasury
         role: :slasher,
         min_balance: 0.05, currency: "MATIC", decimals: 18,
         param_key: "oracle_min_balance_matic_slasher"
-      },
-      polygon_etherisc: {
-        network: "polygon", signer: "etherisc", activation_gated: true,
-        env_rpc_key: "ALCHEMY_POLYGON_RPC_URL",
-        role: :etherisc,
-        min_balance: 0.05, currency: "MATIC", decimals: 18,
-        param_key: "oracle_min_balance_matic_etherisc"
       }
     }.freeze
 
@@ -74,14 +64,7 @@ module Treasury
     MINT_CIRCUIT_TTL = 1.hour
 
     def perform
-      results = WALLETS.filter_map do |wallet_key, wallet|
-        if wallet[:activation_gated] && !Web3::OracleSigner.resolvable?(wallet[:role])
-          Rails.logger.debug { "[Treasury] #{wallet_key} dormant (activation-gated, жоден бекенд підпису не заведено) — skip" }
-          next
-        end
-
-        check_balance(build_config(wallet))
-      end
+      results = WALLETS.values.map { |wallet| check_balance(build_config(wallet)) }
 
       # Оновлюємо Prometheus gauges
       update_metrics(results)
@@ -352,8 +335,8 @@ module Treasury
       # (`address_for`), so a role sealed into Cloud KMS (`ORACLE_*_KMS_KEY`) is read from the
       # HSM's PUBLIC key and this stays the read-only consumer it is — never the last plaintext
       # reader in the tree. `nil` means the role has NEITHER backend, and here that is «wallet
-      # not activated», not a failure (the dormant aux signer etherisc is absent on
-      # the deploy surface by construction): the sweep continues with 0 instead of the
+      # not provisioned on this surface», not a failure (a slot without signer keys): the
+      # sweep continues with 0 instead of the
       # fail-loud `KeyError` that `OracleSigner.for` rightly raises on the money path.
       address = Web3::OracleSigner.address_for(config[:role])
       return 0 if address.nil?

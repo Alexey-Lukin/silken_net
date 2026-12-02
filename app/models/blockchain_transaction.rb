@@ -86,8 +86,9 @@ class BlockchainTransaction < ApplicationRecord
   # `Time`/`TimeWithZone` answer it with a ten-element decomposition
   # (`[sec, min, hour, mday, mon, year, wday, yday, isdst, zone]`), so `.min`
   # then raises `ArgumentError: comparison of Integer with false failed` on the
-  # `isdst` boolean. A single scalar caller (`InsurancePayoutWorker`) is enough
-  # to make that every internal insurance payout — caught by adversarial review,
+  # `isdst` boolean. A single scalar caller (`InsurancePayoutWorker`, removed with the W3
+  # cut 2026-12-02 — the form stays supported) was enough to make that every internal
+  # insurance payout — caught by adversarial review,
   # invisible to the suite because every call-site spec stubs the service.
   def self.partition_span_for(span)
     # 🔴 [PERF.1] ЕКСКЛЮЗИВНИЙ Range нормалізується в інклюзивний, бо це ПІДКАЗКА, а не
@@ -165,7 +166,7 @@ class BlockchainTransaction < ApplicationRecord
 
   # 💰 [INS.1 · ARCH.120-сиблінг, 2026-11-04] Валюти, які ЕМІТУЮТЬ наші контракти, — і лише
   # їхні рядки мають право входити в мінт-воронку та в її відкат. `cusd`/`usdc` — чужі
-  # гроші (Etherisc-USDC; Celo-винагорода й Solana-виплата — писачів знято зрізом W5, рядки до W1), і їхні рядки теж народжуються
+  # гроші (Etherisc-USDC — писача знято зрізом W3; Celo-винагорода й Solana-виплата — W5; енуми й рядки до W1), і їхні рядки теж народжуються
   # `:pending`: auto-discovery мережі не фільтрує, а claim фільтрує мережу, не валюту, тож
   # Etherisc-рядок (`evm`, `direction: :mint` за дефолтом) під `carbon_coin` ЗМІНТИВСЯ б
   # як SCC поверх зовнішньої виплати, а під власною валютою падав на «Невідомий тип
@@ -215,8 +216,8 @@ class BlockchainTransaction < ApplicationRecord
   # одній із них лишається зеленою назавжди (обидві сторони «present» для
   # будь-якого parity-гейта). Класовий, бо легенда реєстру рендерить мітки з
   # `token_types.keys`, не маючи жодного запису під рукою.
-  # ⚠️ Сусідні моделі з тим самим іменем enum'а (`ParametricInsurance`,
-  # `TelemetryArchiveBatch` — обидві без `cusd`) цей скоуп можуть ПОЗИЧАТИ; це
+  # ⚠️ Сусідня модель з тим самим іменем enum'а (`TelemetryArchiveBatch`, без `cusd`;
+  # другу, `ParametricInsurance`, знято зрізом W3) цей скоуп може ПОЗИЧАТИ; це
   # свідомо, бо мітка описує токен, а не транзакцію. Заводячи там власні мітки,
   # спершу перетни множини значень — збіг слова в спільному bag'у і є дефектом.
   def self.token_type_label(token_type)
@@ -455,9 +456,9 @@ class BlockchainTransaction < ApplicationRecord
   # партицію, тож `created_at` лишається самим лише `Filter` (EXPLAIN 2026-08-07: 9 із 9 листів
   # у плані). Доти цей рядок стверджував протилежне — і три call-site-коментарі успадкували
   # заяву звідси. Ціна прийнятна свідомо (обґрунтування нижче), але вона Є. Покриває всю
-  # родину (burn 2h · insurance / Etherisc 7d; Solana payout 7d — знято зрізом W5); `:manual_review` + configurable window роблять його суворо потужнішим за колишній
+  # родину (burn 2h; insurance / Etherisc 7d — знято зрізом W3; Solana payout 7d — W5); `:manual_review` + configurable window роблять його суворо потужнішим за колишній
   # flat `in_flight`-scope (видалено в ARCH.51 як dead code — 0 callerів). DRY-джерело lookup-патерну
-  # для InsurancePayoutWorker + BurningService (BatchPayoutService знято зрізом W5). Anchor має власний
+  # для BurningService — єдиного живого викликача (InsurancePayoutWorker знято зрізом W3, BatchPayoutService — W5). Anchor має власний
   # `EthereumAnchor.in_flight` (окремий live scope, 1-week вікно).
   #
   # [ARCH.45 fix] `:manual_review` — БЕЗ часової межі (лише pending/sent зв'язані `window`). Ambiguous

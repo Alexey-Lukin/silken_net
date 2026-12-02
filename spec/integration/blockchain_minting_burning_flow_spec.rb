@@ -464,7 +464,7 @@ RSpec.describe "Blockchain minting and burning pipeline" do
     end
 
     it "allows minting without telemetry_log (legacy batch flow)" do
-      # TokenomicsEvaluatorWorker і InsurancePayoutWorker не передають telemetry_log —
+      # TokenomicsEvaluatorWorker не передає telemetry_log —
       # guard clauses не активуються, мінтинг працює як раніше.
       pending_tx = create(:blockchain_transaction,
         wallet: wallet, status: :pending, amount: 1.0,

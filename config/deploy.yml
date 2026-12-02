@@ -54,9 +54,8 @@ servers:
         # every role inherits, coap included).
         # ORACLE_PRIVATE_KEY (legacy shared fallback) is fully RETIRED (INF.22):
         # no code reads it, and Security::Web3NetworkGuard refuses a value under
-        # that name (zombie-config tripwire). Every signer has a dedicated key;
-        # aux signer (ORACLE_ETHERISC_PRIVATE_KEY) is an activation-gated
-        # lazy key — injected when its path goes live, never mapped here.
+        # that name (zombie-config tripwire). Every signer has a dedicated key
+        # (the activation-gated aux signer left with the W3 cut, DOC-T.131).
         - ORACLE_MINTER_PRIVATE_KEY
         - ORACLE_SLASHER_PRIVATE_KEY
         - ETHEREUM_ANCHOR_PRIVATE_KEY
@@ -346,7 +345,6 @@ env:
     DAO_TREASURY_ADDRESS: REQUIRED_SECRET_NOT_SET
     ETHEREUM_ANCHOR_CONTRACT: REQUIRED_SECRET_NOT_SET
     PROTOCOL_PARAMETERS_CONTRACT_ADDRESS: REQUIRED_SECRET_NOT_SET
-    ETHERISC_DIP_CONTRACT_ADDRESS: REQUIRED_SECRET_NOT_SET
 
     # Log everything from Rails
     # RAILS_LOG_LEVEL: debug

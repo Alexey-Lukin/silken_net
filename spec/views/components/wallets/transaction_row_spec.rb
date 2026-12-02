@@ -168,8 +168,8 @@ RSpec.describe Wallets::TransactionRow do
     end
 
     # Регресійний гард на живий дефект: тікер був ЗАШИТИЙ як «SCC» при трьох
-    # значеннях `token_type`, тож страхова виплата в лісовій монеті (тип береться
-    # з контракту — `insurance_payout_worker.rb`) підписувалась чужою монетою.
+    # значеннях `token_type`, тож страхова виплата в лісовій монеті (тип брався
+    # з контракту — `insurance_payout_worker.rb`, знятий зрізом W3) підписувалась чужою монетою.
     # Негативна половина несуча: без неї пін проходив би й на зашитому рядку.
     it "does not sign a forest_coin transaction with the carbon ticker" do
       forest = render_component(tx: mock_tx(token_type: "forest_coin", amount: "5"))

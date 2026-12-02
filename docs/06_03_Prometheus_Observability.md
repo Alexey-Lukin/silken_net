@@ -136,7 +136,7 @@ Gem `sentry-sidekiq` автоматично додає Sentry middleware до Si
 | CoAP/IoT transient | `CoapClient::Error`, `CoapClient::NetworkError` |
 | Web3 transient (Sidekiq retries обробляють) | `HTTPX::TimeoutError`, `Errno::ECONNREFUSED` |
 | Sidekiq Enterprise rate limiting | `Sidekiq::Limiter::OverLimit` |
-| Domain-specific handled errors | `HardwareKeyService::RotationPendingError`, `Dclimate::VerificationService::OrbitalLagError`, та ін. |
+| Domain-specific handled errors | `HardwareKeyService::RotationPendingError` та ін. |
 
 **Принцип:** Sentry отримує лише **невідомі збої** (справжні 5xx), а не очікувані операційні виключення.
 
@@ -213,8 +213,6 @@ end
 | `silkennet_panic_replay_rejected_total` | `SilkenNet::Metrics::PANIC_REPLAY_REJECTED_TOTAL` | — | `TelemetryUnpackerService` (SEC.10 panic Frame Counter) | **[SEC.10]** Panic-пакети відкинуті як replay через атомарну unique-вставку в Postgres (`ReplayNonce`, ⚖️ [`00_07`](00_07_Action_Plan_Tracker) SEC.39 2026-10-24; доти `unless_exist` у Solid Cache, що не був SET NX). Сторожовий пес панічного каналу — сплеск тут означає legitimate retransmission (LoRa duplicate) АБО replay-attack; збій сховища сюди більше НЕ потрапляє — він гучна втрата кадру в лозі чанка (`🛑 [Telemetry Error]`). Grafana alert при різкому стрибку → DID pattern, тоді attacker injection forged panic packets. |
 | `silkennet_slash_attempts_total` | `SilkenNet::Metrics::SLASH_ATTEMPTS_TOTAL` | — | `BlockchainBurningService` (intent created) | **[ARCH.45]** Спроби slash — знаменник slash success-rate SLO |
 | `silkennet_slash_success_total` | `SilkenNet::Metrics::SLASH_SUCCESS_TOTAL` | — | `BlockchainBurningService` (status→sent) | **[ARCH.45]** Успішні broadcast slash — чисельник того ж SLO |
-| `silkennet_insurance_payout_attempts_total` | `SilkenNet::Metrics::INSURANCE_PAYOUT_ATTEMPTS_TOTAL` | — | `InsurancePayoutWorker` (payout attempt) | **[INS.1]** Спроби страхової виплати — знаменник insurance payout success-rate SLO |
-| `silkennet_insurance_payout_success_total` | `SilkenNet::Metrics::INSURANCE_PAYOUT_SUCCESS_TOTAL` | — | `InsurancePayoutWorker` (Etherisc claim sent / internal mint status→sent [INF.26]) | **[INS.1]** Успішні страхові виплати — чисельник того ж SLO |
 
 #### Gauges (поточне значення — оновлюються при кожному scrape)
 
@@ -235,7 +233,7 @@ end
 |-------------|-----|--------|--------|
 | `silkennet_slashing_events_total` | Counter | `BurnCarbonTokensWorker` | `reason` |
 | `silkennet_ota_chunks_sent_total` | Counter | `Downlink::PendingQueueService` (chunk-server [FW.60]) | `firmware_version` |
-| `silkennet_ews_alerts_total` | Counter | `EwsAlert` (`after_create_commit`) — [INF.26] дім переїхав із `DclimateVerificationWorker`, який лічив лише супутниково верифіковану підмножину | `alert_type` |
+| `silkennet_ews_alerts_total` | Counter | `EwsAlert` (`after_create_commit`) — [INF.26] дім переїхав із `DclimateVerificationWorker` (знятого зрізом W3), який лічив лише супутниково верифіковану підмножину | `alert_type` |
 | `silkennet_coap_packets_received_total` | Counter | `UnpackTelemetryWorker` | `status` |
 
 ### 2.4.1 RSpec покриття нових метрик (S2.4 — Виконано)
@@ -247,7 +245,7 @@ end
 | `spec/initializers/prometheus_spec.rb` | нові метрики | Реєстрація, інкрементування, доступність констант, label validation |
 | `spec/workers/burn_carbon_tokens_worker_spec.rb` | `SLASHING_EVENTS_TOTAL` | Інкремент по reason — міток **ТРИ**: `contractual_forfeiture` ⊥ `tree_death` ⊥ `cluster_degradation` ([SLASH-1] 2026-08-29: доти добровільний вихід замовника йшов на панель як `cluster_degradation`, тобто як провина оператора — дискримінатор існував у сервісі й сюди не доїжджав). |
 | `spec/services/downlink/pending_queue_service_spec.rb` | `OTA_CHUNKS_SENT_TOTAL` | Інкремент на виданому чанку, не інкрементується на відхиленому запиті |
-| `spec/workers/dclimate_verification_worker_spec.rb` | `EWS_ALERTS_TOTAL` | Інкремент при успішній верифікації, не інкрементується при falsey/verified/not found |
+| `spec/models/ews_alert_spec.rb` | `EWS_ALERTS_TOTAL` | Інкремент на створенні (`after_create_commit`), включно з безкластерним `system_fault` — типом, якого старий супутниковий сайт не бачив |
 | `spec/workers/unpack_telemetry_worker_spec.rb` | `COAP_PACKETS_RECEIVED_TOTAL` | Статуси: success, unknown_device, decrypt_error; ізоляція між статусами |
 
 ### 2.5 Додаткові метрики
@@ -338,7 +336,6 @@ end
 | `silkennet_circuit_breaker_rejections_total` | діагностична | `service` | Web3 requests fast-failed because a provider circuit breaker was open |
 | `silkennet_coap_packets_received_total` | алертна | `status` | Total CoAP UDP packets received by the telemetry daemon |
 | `silkennet_dci_categorical_mismatch_total` | алертна | — | FW.66: telemetry packets whose claimed band status disagrees with the server raw z band membership (an observation, mostly an honest Lorenz-chain desync, not a fraud page). ⚖️ founder 2026-10-05: алерту немає свідомо — читач панель «Telemetry Ingest Rate»; ярус «алертна» означає «має читача», не «будить» |
-| `silkennet_dclimate_verification_total` | алертна | `result` | Total dClimate satellite verdicts by terminal result — [INF.26] вісь ГРОШОВА обабіч (`verified` → InsurancePayoutWorker, `rejected_fraud` → BurnCarbonTokensWorker, `inconclusive` → людський/DAO-вердикт); дім лічби — `EwsAlert.after_update_commit`, бо термінальних писачів `satellite_status` чотири й один із них у `sidekiq_retries_exhausted` воркера |
 | `silkennet_dynamic_tax_collected_total` | діагностична | `token_type` | Dynamic Tax actually broadcast to DAO_TREASURY (SCC) — numerator of the EFFECTIVE tax rate |
 | `silkennet_ethereum_anchor_reverted_total` | алертна | — | EthereumAnchor storeStateRoot txs that reverted on-chain (ARCH.66) |
 | `silkennet_ews_alerts_total` | діагностична | `alert_type` | Total EWS alerts created — [INF.26] «created», бо інкремент живе в `after_create_commit`; доставка ([`ARCH.60`](00_07_Action_Plan_Tracker)) — окрема подія й власного лічильника не має |
@@ -347,9 +344,6 @@ end
 | `silkennet_governance_param_rejected_total` | алертна | `parameter` | Governance parameter syncs rejected by bounds validation |
 | `silkennet_gp_conformance_mismatch_total` | алертна | — | FW.66: CCM frames whose device status-byte claim disagreed with the server growth-points recompute; the frame's points were withheld (not a fraud page). ⚖️ founder 2026-10-10 («утримання» GP, [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)): читач — warning-правило `sn-alert-gp-conformance-mismatch`, fraud-лічильника не торкається |
 | `silkennet_helium_sos_received_total` | алертна | `outcome` | Queen SOS frames received via the Helium webhook, by processing outcome |
-| `silkennet_insurance_payout_attempts_total` | алертна | — | Parametric insurance payouts attempted by InsurancePayoutWorker (SLO denominator) |
-| `silkennet_insurance_payout_success_total` | алертна | — | Parametric insurance payouts BROADCAST — Etherisc claim sent / internal mint status→sent (SLO numerator) |
-| `silkennet_insurance_reserve_hold_total` | алертна | `reason` | Internal-mode виплати, зупинені reserve-gate [INS.2]. ⚖️ ARCH.82: **ЄДИНИЙ канал** — парний `EwsAlert` пишеться без кластера, тож орг-поверхні його не бачать за побудовою. Окремо від `manual_review_depth` навмисно: той не розрізняє казначейську політику від double-spend-лімбо, а відповіді протилежні. ⚠️ Штатно нуль до калібрування порогів INS.2; `:eval_error` сюди НЕ рахується (transient RPC → Sidekiq-retry) |
 | `silkennet_lineage_root_failures_total` | алертна | — | Mint lineage Merkle-root computation failures (fail-open, root left NULL) |
 | `silkennet_m2m_nonce_fallback_total` | алертна | — | Total M2M nonce checks falling back from Redis to the Postgres nonce table (Redis outage indicator; SEC.39) |
 | `silkennet_mint_attempts_total` | алертна | `token_type` | Mint transactions attempted by BlockchainMintingService (SLO denominator) |
@@ -470,7 +464,7 @@ ruby scripts/metric_registry_table.rb --write    # застосувати
 | 3 | ✅ **Process/runtime метрики** (2026-05-29) — 9 gauges (RSS · GC count/major/heap_live · ruby_threads · Puma running/max/pool_capacity/backlog), sampled on-scrape (`sample_process_runtime!`) + 13 specs | Закрило сліпоту до memory leak / GC pause / thread saturation. Pure stdlib (GC.stat / Thread / /proc / Puma.stats) | ✅ DONE |
 | 4 | ✅ **Cardinality budget** (2026-06-04) — `prometheus.relabel` `labeldrop` per-identity (`config.alloy`) | `cluster_id` лишається (легітимна growth-вісь; власник — `silkennet_cluster_tree_count_drift`, SLASH-1 — ⛔ НЕ per-forest entropy: той тракт знято 2026-09-05, §2.6); per-DID labels (`did`/`tree_id`/`wallet_address`/`tx_hash`) дропаються до remote_write, щоб майбутня випадкова мітка не підірвала active-series біллінг (Grafana Cloud біллить за series / DPM) | ✅ DONE |
 | 5 | ✅ **`up` scrape-health alert** (IaC 2026-07-04) — `sn-alert-scrape-target-down`: `min by (slot, process) (up{job="silken_net_scraper"})` per-process і per-slot називає, КОТРИЙ з пʼяти таргетів мертвий (три production + два canopy з 2026-09-03); `NoData → Alerting` = сам Alloy впав. ✅ імпортовано (2026-08-29, переімпорт 09-03); правило ГОРИТЬ на трьох production-таргетах `up=0` — під silence з терміном до Фази 5 (S2.4) | ✅ DONE |
-| 6 | 🟡 **SLO + error-budget** — mint-half ✅ (IaC 2026-07-04): `sn-alert-mint-slo-breach` <80%/1h (єдина канон-ціль — [`06_08 §2.4`](06_08_Resilience_and_Failover_Policy); PromQL-guard `and attempts>0`). Slash/insurance ratios (payout-SLO Solana знято зрізом W5) — пороги калібруються з перших live-вікон (00_07 S2.4), не вигадуються. **[ARCH.62]** `sn-alert-mint-volume-anomaly` (agg mint-volume ceiling ~MAX_SUPPLY, operator-калібрований) + per-token inert circuit-break | ops |
+| 6 | 🟡 **SLO + error-budget** — mint-half ✅ (IaC 2026-07-04): `sn-alert-mint-slo-breach` <80%/1h (єдина канон-ціль — [`06_08 §2.4`](06_08_Resilience_and_Failover_Policy); PromQL-guard `and attempts>0`). Slash ratio (payout-SLO Solana знято зрізом W5, insurance — W3) — пороги калібруються з перших live-вікон (00_07 S2.4), не вигадуються. **[ARCH.62]** `sn-alert-mint-volume-anomaly` (agg mint-volume ceiling ~MAX_SUPPLY, operator-калібрований) + per-token inert circuit-break | ops |
 | 7 | Dashboards + alerts + **contact point** import у Grafana Cloud (IaC у `deploy/grafana/`) | S2.2 — IaC готовий; ✅ one-command `deploy/grafana/import.rb` (auto-discovery UID + ідемпотентний upsert + contact point/root notification policy з ENV off-by-default `ALERT_CONTACT_EMAIL`/`_TELEGRAM_*`, `--dry-run` без credentials); ✅ канал задротовано 2026-08-30 через UI (Email; реімпорт його не чіпає — ENV off-by-default); ✅ переімпорт + verify закрито 2026-09-03 (`58/58 evaluated, 0 error`) | ✅ DONE |
 
 **#2 + #4 — імплементовано (2026-06-04) у `deploy/alloy/config.alloy`:** pipeline `prometheus.scrape → prometheus.relabel.cardinality_budget → prometheus.remote_write` (queue_config + явний WAL). Значення живуть у `config.alloy` (SSOT) — тут не дублюються, щоб уникнути drift; rationale — рядки #2/#4 вище. Валідація: CI job `alloy_config_validate` (`grafana/alloy fmt`).

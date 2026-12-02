@@ -208,8 +208,8 @@ RSpec.describe Security::Web3NetworkGuard do
       expect(described_class.violations(env)).to include(a_string_matching(/\[oracle-key\].*RETIRED/))
     end
 
-    it "flags a malformed aux signer key (present but not hex)" do
-      env = clean_env.merge("ORACLE_ETHERISC_PRIVATE_KEY" => "not-a-hex-key")
+    it "flags a malformed non-boot signer key (the anchor's; present but not hex)" do
+      env = clean_env.merge("ETHEREUM_ANCHOR_PRIVATE_KEY" => "not-a-hex-key")
       expect(described_class.violations(env)).to include(a_string_matching(/\[oracle-key\].*hex/))
     end
 

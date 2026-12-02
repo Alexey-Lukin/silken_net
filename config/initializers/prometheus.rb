@@ -126,37 +126,6 @@ module SilkenNet
       docstring: "Slash transactions successfully broadcast — status→sent (SLO numerator)"
     )
 
-    # [INS.1] Insurance payout attempts vs successes → insurance payout success-rate SLO (06_03 §2.8).
-    # Закриває observability-діру: на відміну від slash, страхова виплата раніше SLO не мала.
-    INSURANCE_PAYOUT_ATTEMPTS_TOTAL = REGISTRY.counter(
-      :silkennet_insurance_payout_attempts_total,
-      docstring: "Parametric insurance payouts attempted by InsurancePayoutWorker (SLO denominator)"
-    )
-
-    INSURANCE_PAYOUT_SUCCESS_TOTAL = REGISTRY.counter(
-      :silkennet_insurance_payout_success_total,
-      docstring: "Parametric insurance payouts BROADCAST — Etherisc claim sent / internal mint status→sent (SLO numerator)"
-    )
-
-    # [INS.2/ARCH.82] Reserve-gate HOLD — виплату зупинено казначейською політикою.
-    # ⚖️ founder 2026-08-14: цьому родові алертів дається Grafana-канал (не орг-поверхня) —
-    # HOLD означає «емісія зупинена», і читач цього оператор, не лісник.
-    #
-    # 🔴 Чому окрема метрика, хоча HOLD і так додає рядок у `manual_review`: той gauge
-    # НЕ РОЗРІЗНЯЄ причин, а відповіді на них протилежні — reserve-hold це нормальна
-    # робота політики (звірити подію, можливо підняти поріг), а double-spend-лімбо
-    # (ARCH.45) це підозра на втрачені кошти. Один сигнал на два питання = підміна виміру.
-    #
-    # ⚠️ Тракт сьогодні інертний (обидва пороги `SystemParameter` default 0 → gate завжди
-    # `:ok`), тож лічильник лишатиметься нулем до калібрування [INS.2] у деплой-день SEC.1.
-    # Канал заводиться ПЕРЕД озброєнням навмисно: інакше перший же HOLD став би невидимим
-    # і незакриваним одночасно.
-    INSURANCE_RESERVE_HOLD_TOTAL = REGISTRY.counter(
-      :silkennet_insurance_reserve_hold_total,
-      docstring: "Internal-mode insurance payouts held by the INS.2 reserve gate, by breach reason",
-      labels: [ :reason ]
-    )
-
     # Web3 RPC errors (labeled by network and error type)
     RPC_ERRORS_TOTAL = REGISTRY.counter(
       :silkennet_rpc_errors_total,
@@ -542,21 +511,6 @@ module SilkenNet
       :silkennet_slashing_events_total,
       docstring: "Total slashing (burn) events by reason",
       labels: [ :reason ]
-    )
-
-    # [INF.26] Супутниковий вердикт dClimate за ТЕРМІНАЛЬНИМ результатом. Вісь
-    # грошова обабіч: `verified` веде в `InsurancePayoutWorker`, `rejected_fraud`
-    # ставить у чергу НЕЗВОРОТНЕ спалення (`BurnCarbonTokensWorker`), а
-    # `inconclusive` паркує рішення на людину/DAO. До 2026-08-29 у неї не було
-    # ані метрики, ані алерту, ані панелі.
-    # 🔴 Дім — `EwsAlert.after_update_commit`, НЕ сайт у сервісі: термінальних
-    # писачів `satellite_status` чотири, і один із них (`sidekiq_retries_exhausted`)
-    # живе у воркері, тобто поза сервісом узагалі. Попередня спроба лічити цю вісь
-    # стояла в `DclimateVerificationWorker` і саме тому рахувала ПІДМНОЖИНУ.
-    DCLIMATE_VERIFICATION_TOTAL = REGISTRY.counter(
-      :silkennet_dclimate_verification_total,
-      docstring: "Total dClimate satellite verdicts by terminal result",
-      labels: [ :result ]
     )
 
     # OTA firmware chunks sent to field devices

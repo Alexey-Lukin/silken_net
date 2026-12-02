@@ -60,19 +60,6 @@ RSpec.describe EwsAlert, type: :model do
       expect(alert).to respond_to(:alert_type_field_audit?)
     end
 
-    it "defines satellite_status enum with satellite prefix" do
-      alert = build(:ews_alert)
-      expect(alert).to respond_to(:satellite_unverified?)
-      expect(alert).to respond_to(:satellite_verified?)
-      expect(alert).to respond_to(:satellite_rejected_fraud?)
-      expect(alert).to respond_to(:satellite_inconclusive?)
-    end
-
-    it "defaults satellite_status to unverified" do
-      alert = build(:ews_alert)
-      expect(alert).to be_satellite_unverified
-    end
-
     it "defines firmware_fault alert type (SLASH-1: wire vm_error, NOT vandalism)" do
       alert = build(:ews_alert, alert_type: :firmware_fault)
       expect(alert).to be_alert_type_firmware_fault
@@ -80,7 +67,7 @@ RSpec.describe EwsAlert, type: :model do
   end
 
   # [SLASH-1] Dedup cluster-level Field-Audit ескалацій: одна АКТИВНА на кластер —
-  # щоденні crons (freeze/blackout/insurance no-data) не плодять дубль щодоби.
+  # щоденні crons (freeze/blackout) не плодять дубль щодоби.
   describe ".escalate_field_audit!" do
     let(:cluster) { create(:cluster) }
 
@@ -402,95 +389,19 @@ RSpec.describe EwsAlert, type: :model do
       end
     end
 
-    # 🔴 [INF.26] Дім лічильника переїхав сюди з `DclimateVerificationWorker`, де він
-    # стояв ще й під `if result`. Пін навмисно бере тип, якого СТАРИЙ сайт порахувати не
-    # міг у принципі: `system_fault` не проходить `requires_satellite_consensus?`, тож у
-    # dClimate-тракт не потрапляє — а метрика зветься «total EWS alerts». Плюс рядок без
-    # кластера, бо такі теж лічаться (їх пише монітор скарбниці).
+    # 🔴 [INF.26] Дім лічильника переїхав сюди з `DclimateVerificationWorker` (знятий
+    # зрізом W3, 2026-12-02), де він стояв ще й під `if result`. Пін навмисно бере тип,
+    # якого СТАРИЙ сайт порахувати не міг у принципі: `system_fault` у супутниковий тракт
+    # не потрапляв — а метрика зветься «total EWS alerts». Плюс рядок без кластера, бо
+    # такі теж лічаться (їх пише монітор скарбниці).
     describe "after_create_commit :count_created_alert" do
-      it "counts an alert the satellite tract never sees (cluster-less system_fault)" do
+      it "counts a cluster-less system_fault (the type the old satellite-gated site never saw)" do
         metric = SilkenNet::Metrics::EWS_ALERTS_TOTAL
         before_val = metric.get(labels: { alert_type: "system_fault" })
 
         create(:ews_alert, alert_type: :system_fault, severity: :critical, cluster: nil, tree: nil)
 
         expect(metric.get(labels: { alert_type: "system_fault" }) - before_val).to eq(1)
-      end
-    end
-
-    describe "after_update_commit :count_satellite_verdict" do
-      # [INF.26] Дім лічби — модель, а не сайт у `Dclimate::VerificationService`:
-      # термінальних писачів `satellite_status` чотири, і один із них —
-      # `sidekiq_retries_exhausted` у воркері, тобто ПОЗА сервісом. Пін на ПРИРІСТ,
-      # не на `be > before`: другий зелений і при хибній мітці.
-      it "рахує ТЕРМІНАЛЬНИЙ вердикт під його власною міткою" do
-        metric = SilkenNet::Metrics::DCLIMATE_VERIFICATION_TOTAL
-        alert  = create(:ews_alert, :fire)
-        before_val = metric.get(labels: { result: "rejected_fraud" })
-
-        alert.update!(satellite_status: :rejected_fraud)
-
-        expect(metric.get(labels: { result: "rejected_fraud" }) - before_val).to eq(1)
-      end
-
-      # Початковий стан вердиктом не є — інакше лічильник рахував би СТВОРЕННЯ
-      # алертів під виглядом супутникової відповіді.
-      it "НЕ рахує повернення в `unverified` і зміни, що статусу не торкаються" do
-        metric = SilkenNet::Metrics::DCLIMATE_VERIFICATION_TOTAL
-        alert  = create(:ews_alert, :fire)
-        alert.update!(satellite_status: :verified)
-        before_val = metric.get(labels: { result: "unverified" })
-        verified_before = metric.get(labels: { result: "verified" })
-
-        alert.update!(satellite_status: :unverified)
-        alert.update!(message_params: { "probe" => "no-status-change" })
-
-        expect(metric.get(labels: { result: "unverified" })).to eq(before_val)
-        expect(metric.get(labels: { result: "verified" }) - verified_before).to eq(0)
-      end
-    end
-
-    describe "after_create_commit :schedule_satellite_verification!" do
-      # 🛰️ [ARCH.118-клас] Нога гейтована на конфігурацію — активуємо, бо предмет цих
-      # прикладів МАРШРУТИЗАЦІЯ (які перили планують верифікацію), а не сам гейт.
-      before { allow(Dclimate::VerificationService).to receive(:configured?).and_return(true) }
-
-      it "НЕ ставить у чергу, коли нога не сконфігурована — приречена джоба не мусить існувати" do
-        allow(Dclimate::VerificationService).to receive(:configured?).and_return(false)
-
-        allow(DclimateVerificationWorker).to receive(:perform_in)
-
-        create(:ews_alert, :drought)
-
-        expect(DclimateVerificationWorker).not_to have_received(:perform_in)
-      end
-
-      it "enqueues DclimateVerificationWorker for fire_detected" do
-        allow(DclimateVerificationWorker).to receive(:perform_in).with(1.hour, kind_of(Integer))
-        create(:ews_alert, :fire)
-
-        expect(DclimateVerificationWorker).to have_received(:perform_in).with(1.hour, kind_of(Integer))
-      end
-
-      it "enqueues DclimateVerificationWorker for severe_drought" do
-        allow(DclimateVerificationWorker).to receive(:perform_in).with(1.hour, kind_of(Integer))
-        create(:ews_alert, :drought)
-
-        expect(DclimateVerificationWorker).to have_received(:perform_in).with(1.hour, kind_of(Integer))
-      end
-
-      it "does not enqueue DclimateVerificationWorker for vandalism_breach" do
-        allow(DclimateVerificationWorker).to receive(:perform_in)
-        create(:ews_alert, alert_type: :vandalism_breach)
-
-        expect(DclimateVerificationWorker).not_to have_received(:perform_in)
-      end
-
-      it "does not enqueue DclimateVerificationWorker for system_fault" do
-        allow(DclimateVerificationWorker).to receive(:perform_in)
-        create(:ews_alert, alert_type: :system_fault)
-
-        expect(DclimateVerificationWorker).not_to have_received(:perform_in)
       end
     end
   end
@@ -687,9 +598,9 @@ RSpec.describe EwsAlert, type: :model do
 
     # 🔴 [ARCH.82] Доти тут стояло `[0.0, 0.0]` «щоб не ламати Leaflet.js» — і
     # три піни цементували це як контракт. Нульова точка не є відсутністю: (0,0)
-    # — Гвінейська затока. Ціна не косметична: єдиний споживач
-    # (`Dclimate::VerificationService`) годує координати в ЗАПИТ ПРО ПОЖЕЖУ, а
-    # його вердикт лягає на алерт як `satellite_status`, тобто як ДОКАЗ.
+    # — Гвінейська затока. Ціна не косметична: координати віддає `AlertBlueprint`,
+    # тобто це точка, куди їде патруль (до зрізу W3 їх годували ще й у запит про
+    # пожежу, чий вердикт лягав на алерт як ДОКАЗ).
     it "віддає nil, коли координат немає — вигаданої точки більше нема" do
       cluster = create(:cluster)
       alert = create(:ews_alert, tree: nil, cluster: cluster)
@@ -745,35 +656,6 @@ RSpec.describe EwsAlert, type: :model do
     end
   end
 
-  describe "#requires_satellite_consensus?" do
-    it "returns true for fire_detected" do
-      alert = build(:ews_alert, :fire)
-      expect(alert.requires_satellite_consensus?).to be true
-    end
-
-    it "returns true for severe_drought" do
-      alert = build(:ews_alert, :drought)
-      expect(alert.requires_satellite_consensus?).to be true
-    end
-
-    it "returns false for vandalism_breach" do
-      alert = build(:ews_alert, alert_type: :vandalism_breach)
-      expect(alert.requires_satellite_consensus?).to be false
-    end
-
-    # [SLASH-1] chainsaw — НЕ страховий, але критичний детект пилки (з HW.30 без писача) потребує незалежної
-    # перевірки → non-fire маршрут dClimate веде у Field-Audit (без FIRMS-«ясне небо»-тавра).
-    it "returns true for chainsaw_detected" do
-      alert = build(:ews_alert, alert_type: :chainsaw_detected)
-      expect(alert.requires_satellite_consensus?).to be true
-    end
-
-    it "returns false for system_fault" do
-      alert = build(:ews_alert, alert_type: :system_fault)
-      expect(alert.requires_satellite_consensus?).to be false
-    end
-  end
-
   # =========================================================================
   # THROTTLING
   # =========================================================================
@@ -785,8 +667,8 @@ RSpec.describe EwsAlert, type: :model do
     # Тротл був **leading-edge з ВИКИДАННЯМ**: перший виклик у вікні проходив,
     # решта гинули. Для сигналу «перечитай сторінку» це втрата саме ОСТАННЬОГО
     # оновлення — а останнє на тривозі це закриття. Ланцюг досяжний двома
-    # акторами на ОДНІЙ тривозі: `Dclimate::VerificationService` пише
-    # `satellite_status` (сигнал 1, ставить ключ), оператор тисне «закрити» в
+    # акторами на ОДНІЙ тривозі: машинний писач (виміряно на супутниковому вердикті,
+    # знятому зрізом W3) ставить ключ (сигнал 1), оператор тисне «закрити» в
     # тому ж вікні (сигнал 2 — у нікуди). Власна сторінка оператора оновиться
     # редиректом, а в усіх інших тривога лишиться активною.
     #
@@ -802,7 +684,7 @@ RSpec.describe EwsAlert, type: :model do
       signals = []
       allow(Turbo::StreamsChannel).to receive(:broadcast_refresh_later_to) { |*args| signals << args }
 
-      alert.log_resolution(text: "супутник підтвердив")
+      alert.log_resolution(text: "машинний запис")
       alert.save!
       after_first = signals.size
 

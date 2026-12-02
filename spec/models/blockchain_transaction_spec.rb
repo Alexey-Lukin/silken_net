@@ -648,12 +648,13 @@ RSpec.describe BlockchainTransaction, type: :model do
       expect(as_range.to_a).to match_array(txs)
     end
 
-    # 🔴 Регресія, знайдена adversarial-ревю: `InsurancePayoutWorker` — ЄДИНИЙ
-    # викликач, що передає СКАЛЯР (`tx.created_at`), і `Kernel#Array` розкладав
+    # 🔴 Регресія, знайдена adversarial-ревю: `InsurancePayoutWorker` (знятий зрізом W3,
+    # 2026-12-02; форма лишається підтримуваною) був ЄДИНИМ викликачем, що передавав
+    # СКАЛЯР (`tx.created_at`), і `Kernel#Array` розкладав
     # `TimeWithZone` на десять компонентів → `.min` кидав ArgumentError на кожній
     # внутрішній страховій виплаті. Жодна call-site-спека цього не бачила, бо всі
     # стабили сам сервіс, тож значення не доходило до коду, що на ньому падав.
-    it "accepts a BARE timestamp — the form the only scalar caller passes" do
+    it "accepts a BARE timestamp — the form the (removed) scalar caller passed" do
       one = txs.first
       expect(described_class.where_ids_pruned([ one.id ], one.created_at).to_a).to eq([ one ])
     end

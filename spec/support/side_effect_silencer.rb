@@ -48,7 +48,6 @@ module SideEffectSilencer
   # роботи, каскад по моделі. Той самий механізм, інший предмет.
   SIDE_EFFECTS = {
     actuator_dispatch: [ "ActuatorCommand", :dispatch_to_edge! ],
-    satellite_verification: [ "EwsAlert", :schedule_satellite_verification! ],
     cluster_health_recalc: [ "Cluster", :recalculate_health_index! ],
     naas_health_check: [ "NaasContract", :check_cluster_health! ]
   }.freeze
@@ -73,7 +72,7 @@ module SideEffectSilencer
   # (`allow_any_instance_of(EwsAlert).to receive(:broadcast_alert_update).and_call_original`),
   # тобто пара (клас, метод) дублювалась поза реєстром — і рукописна форма не
   # має ЧИМ сказати, що глушника не існує: чотири такі рядки знімали
-  # `schedule_satellite_verification!` у файлі, який глушить лише броадкасти,
+  # `schedule_satellite_verification!` (метод знято зрізом W3) у файлі, який глушить лише броадкасти,
   # тож не робили нічого й читались як гарантія. Ключ це червонить одразу.
   # ⚠️ Сіблінга `restore_side_effects!` НЕМА свідомо — жоден приклад ще не
   # знімав глушник не-броадкастового ефекту; заводити його наперед означало б

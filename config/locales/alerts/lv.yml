@@ -45,14 +45,7 @@ lv:
       global_blackout: "🛰️ GLOBĀLS PĀRTRAUKUMS: par %{target_date} nav saņemti nekādi telemetrijas dati. Iespējama Starlink avārija vai masveida vārteju atteice — Field Audit (C kat.), slashing NAV piemērots."
       hardware_decay: 'Aparatūras nolietojums: mezglam %{did} nepieciešama nomaiņa.'
       hydrological_stress: "💧 SAUSUMS: Hidroloģiskais stress."
-      insurance_candidate_armed: 'Apdrošināšanas kandidāts #%{id}: AI orākuls redz %{percentage}% kritisku koku — pirms izmaksas nepieciešams NEATKARĪGS apstiprinājums (dClimate satelīts / Field Audit) (dual-trigger, 05_05 §6).'
-      insurance_no_data: 'Apdrošināšanas orākuls #%{id}: par %{target_date} nulle AiInsight, kamēr koki ir aktīvi (iespējama katastrofa / iznīcināti sensori). Izmaksa NAV anulēta — nepieciešams Field Audit (C kategorija, 05_05 §5/§6).'
-      insurance_reserve_hold_aggregate_cap: 'Insurance reserve-gate HOLD [INS.2] priekš #%{id}: 24h iekšējā apdrošināšanas emisija %{window_sum} %{token_type} pārsniedz griestus %{cap}. Izmaksa apturēta — pārbaudi ekspozīciju pirms manuālas atrisināšanas.'
-      insurance_reserve_hold_eval_error: 'Insurance reserve-gate HOLD [INS.2] priekš #%{id}: rezervi neizdevās novērtēt, tāpēc vārti nostrādāja fail-closed. Error: %{error}'
-      insurance_reserve_hold_reserve_inadequate: 'Insurance reserve-gate HOLD [INS.2] priekš #%{id}: 30 dienu iekšējā apdrošināšanas emisija %{outstanding} pārsniedz rezervi %{reserve} × %{ratio}. Izmaksa apturēta — papildini DAO_TREASURY pirms manuālas atrisināšanas.'
       mint_volume_anomaly: 'Mint-volume anomaly [ARCH.62] %{token_type}: %{volume} kalts pēdējās %{window}, kas pārsniedz konfigurēto griestu (%{ceiling}). Iespējama programmaparatūras/konveijera kļūda vai ļaunprātīgi izmantota MINTER atslēga. Pārbaudi nesenos mint tx pirms griestu celšanas.'
-      non_fire_peril: 'Brīdinājuma #%{alert_id} risku nevar izvērtēt ugunsgrēka satelīts (FIRMS redz tikai ugunsgrēku) — ne apstiprināt, ne atspēkot. Izmaksa un lēmums paliek iesaldēti līdz fiziskai pārbaudei: nepieciešams izbraukums.'
-      obscured_critical_fire: "🔥 Kritisko ugunsgrēka brīdinājumu #%{alert_id} aizsedz mākoņi/vainags — satelīts to nevar ne apstiprināt, ne atspēkot. Nepieciešama TŪLĪTĒJA fiziska pārbaude: gaidīt 48 h uz orbītas pārlidojumu šeit nav pieļaujami (dzīvības drošība)."
       oracle_balance_low: "%{network} %{signer}: Orākula maka atlikums (%{balance} %{currency}) ir zem minimālā sliekšņa (%{min_threshold} %{currency}). Ratio: %{ratio}x. Blokķēdes transakcijas neizdosies bez papildināšanas."
       power_loss: "🚨 KRITISKI: Barošanas zudums (%{voltage_mv} mV)! DID: %{did}"
       queen_ota_stuck: "👑 Queen %{uid} iestrēga OTA vidū %{stuck_for_h} h (programmaparatūra #%{firmware_id}). Kampaņa atsaukta, vārteja atbrīvota — nākotnes atjauninājumi atkal iespējami; programmaparatūras versija nav mainīta. Atkārtoti izvietojiet manuāli, pārbaudot savienojumu."
@@ -75,11 +68,8 @@ lv:
       maintenance_restored: 'Atjaunots ar apkopi (ieraksts #%{record_id}).'
       mint_volume_detector_disabled: Mint-volume detektors ir izslēgts (`mint_volume_hourly_max_scc` = 0) — brīdinājums slēgts kā bezpriekšmeta, nevis kā novērsts.
       mint_volume_recovered: "%{token_type} kalšanas apjoms atkal zem griestiem (%{volume} <= %{max} SCC)."
-      non_fire_peril: FIRMS ugunsgrēku satelīts neapstiprina ne-uguns apdraudējumu — Field Audit (C kat.); īsta sausuma orākula vēl nav.
-      obscured_critical_fire: Kritisks ugunsgrēka brīdinājums aizsegts (mākonis/vainags) — tūlītējs Field Audit 48h orbitālās atkārtošanas vietā (dzīvības drošība).
       operator_closed: Slēdzis operators.
       oracle_balance_recovered: 'Bilance %{network}/%{signer} atjaunota: %{balance} %{currency} (slieksnis %{threshold} %{currency}).'
-      orbital_exhausted: Orbitālā verifikācija neizdevās ilgstoša vainaga/mākoņu seguma dēļ. Nepieciešams manuāls DAO audits.
       system_closed: Slēgusi sistēma.
       tree_left_active: Mezgls %{did} vairs nav aktīvs (%{status}) — gadījumu ved cilvēks/slashing; klusums vairs nav anomālija.
       tree_returned: Mezgls %{did} atkal ēterā (%{seen_at}).
@@ -113,7 +103,7 @@ lv:
             cta: Reģistrēt lauka auditu
             title: Lauka audits
           verify:
-            body: Pirms fiziskas rīcības salīdziniet notikumu ar satelīta/klimata datiem (dClimate) — sensors ir viens liecinieks, nevis spriedums.
+            body: Pirms fiziskas rīcības salīdziniet notikumu ar satelīta/klimata datiem — sensors ir viens liecinieks, nevis spriedums.
             title: Pārbaudīt ar neatkarīgu liecinieku
         title: Reaģēšanas protokols
     show_title: 'Brīdinājums #%{id}'

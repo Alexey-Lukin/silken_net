@@ -701,7 +701,8 @@ end
   end
 
   # 💰 [INS.1 · ARCH.120-сиблінг, 2026-11-04] Доти тут стояв пін «невідомий тип → гучний
-  # ArgumentError», і він боронив саме дефект: Etherisc-USDC, Solana-USDC і Celo-cUSD теж
+  # ArgumentError», і він боронив саме дефект: Etherisc-USDC, Solana-USDC і Celo-cUSD (писачів
+  # усіх трьох знято зрізами W5/W3, енуми й рядки — до W1) теж
   # народжуються `:pending`, auto-discovery мережі не фільтрує, тож чужий рядок доходив до
   # `case` і обривав SCC-групи того ж батча (а під `carbon_coin` — мінтився як SCC).
   describe "foreign-currency rows in the funnel" do
@@ -755,32 +756,11 @@ end
     end
   end
 
-  # 🔴 [DOC-T.89, ⚖️ 2026-08-26] Страхова емісія мусить бути ВІДРІЗНЕННОЮ on-chain.
-  # Доти `identifier_for` віддавав той самий tree-DID і за вимір вузла, і за
-  # страховий випадок, а subgraph зберігає поле як є й додає суму до `totalMinted`
-  # без гілкування — тобто аудитор не відділяв «намінтили за вимір» від «намінтили
-  # за збиток», а MRV-lineage payout-мінта вів до вимірів, яких не було.
-  describe "attribution of insurance-sourced mints [DOC-T.89]" do
-    it "префіксує ідентифікатор страхового мінту, лишаючи звичайний недоторканим" do
-      tree = create(:tree)
-      wallet = tree.wallet
-      wallet.update!(crypto_public_address: "0x" + "b" * 40, hadron_kyc_status: "approved")
-      insurance = create(:parametric_insurance, organization: wallet.organization, cluster: tree.cluster)
-
-      growth_tx = wallet.blockchain_transactions.create!(
-        amount: 10, token_type: :carbon_coin, status: :pending,
-        to_address: wallet.crypto_public_address
-      )
-      payout_tx = wallet.blockchain_transactions.create!(
-        amount: 10, token_type: :carbon_coin, status: :pending,
-        to_address: wallet.crypto_public_address, sourceable: insurance
-      )
-
-      service = described_class.new(growth_tx.id)
-      expect(service.send(:identifier_for, growth_tx)).to eq(tree.did)
-      expect(service.send(:identifier_for, payout_tx)).to eq("INS_#{tree.did}")
-    end
-
+  # [DOC-T.89, ⚖️ 2026-08-26] Природа емісії мусить бути ВІДРІЗНЕННОЮ on-chain — у самому
+  # `identifier` події. Інстанс, що купив правило (префікс `INS_` страхової емісії), знято
+  # зрізом W3 (DOC-T.131, 2026-12-02) разом зі страховою виплатою; живий інстанс форми —
+  # `TAX_BATCH_` (пін нижче), а цей блок тримає форму ідентифікатора звичайного мінту.
+  describe "attribution of the mint identifier [DOC-T.89]" do
     # ⚠️ Гілка `ORG_…` досяжна НЕ через гаманець без дерева (`Wallet belongs_to :tree`
     # без `optional`, тож такого не буває), а через транзакцію без ГАМАНЦЯ — це
     # cluster-sourced гроші [ARCH.98]. Пін тримає саме цей шлях, інакше гілка
@@ -2253,7 +2233,7 @@ end
     end
 
     # Позитивний контроль: без нього три приклади вище зелені й на claim, що не бере
-    # НІЧОГО. `:failed` без балів (страхова / службова емісія) лишається диспатчабельним.
+    # НІЧОГО. `:failed` без балів (службова емісія; страхову знято зрізом W3) лишається диспатчабельним.
     it "бере :failed рядок БЕЗ балів — його повторний мінт не подвоює нічого" do
       wallet = create(:tree).wallet
       wallet.update!(crypto_public_address: "0x" + "e" * 40, hadron_kyc_status: "approved")
@@ -2265,6 +2245,20 @@ end
 
       expect(mock_client).to have_received(:transact).once
       expect(tx.reload.status).to eq("sent")
+    end
+
+    # Збій САМОГО claim'у — до того, як узято бодай рядок: `txs` у rescue
+    # `dispatch_archive_group` ще `nil`, і без `raise if txs.nil?` стан-обізнаний розбір
+    # упав би на `nil.each`, тож `NoMethodError` замаскував би справжню причину. Пін — на
+    # КЛАС помилки, що вийшла назовні: саме його Sidekiq-retry і Sentry покажуть людині.
+    it "збій самого claim'у виходить назовні власною помилкою, не NoMethodError" do
+      tx = growth_tx!("d")
+      service = described_class.new([ tx.id ])
+      allow(service).to receive(:claim_for_dispatch).and_raise(ActiveRecord::ConnectionTimeoutError, "pool")
+
+      expect { service.perform }.to raise_error(ActiveRecord::ConnectionTimeoutError, "pool")
+      expect(mock_client).not_to have_received(:transact)
+      expect(tx.reload.status).to eq("pending")
     end
 
     # MRV.1: кожен money-перехід їде в AuditLog-ланцюг через `saved_change_to_status?`,

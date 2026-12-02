@@ -40,8 +40,8 @@ module Views
           # `--status-danger-accent` на цьому фоні дає 2.41 у темній, тобто
           # провалив би 1.4.11.
           "manual_review" => "bg-status-warning text-status-warning-text outline-2 outline-offset-1 outline-current",
-          # Спільний «здоровий» стан п'яти доменів (Tree · Gateway · NaasContract ·
-          # Actuator · ParametricInsurance) — усі п'ять кажуть цим словом «усе гаразд».
+          # Спільний «здоровий» стан чотирьох доменів (Tree · Gateway · NaasContract ·
+          # Actuator; ParametricInsurance знято зрізом W3) — усі кажуть цим словом «усе гаразд».
           # Доти запис належав `EwsAlert` і означав ПРОТИЛЕЖНЕ (відкрита тривога =
           # погано), тож здорове дерево дістало б червоне. Носія тієї колізії немає:
           # `EwsAlert#status` як показане СЛОВО зник разом з `Alerts::Badge`, а решта

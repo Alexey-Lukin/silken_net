@@ -13,7 +13,6 @@ RSpec.describe Web3::OracleSigner do
     {
       minter:   "ORACLE_MINTER_PRIVATE_KEY",
       slasher:  "ORACLE_SLASHER_PRIVATE_KEY",
-      etherisc: "ORACLE_ETHERISC_PRIVATE_KEY",
       anchor:   "ETHEREUM_ANCHOR_PRIVATE_KEY"
     }.freeze
   end
@@ -93,9 +92,9 @@ RSpec.describe Web3::OracleSigner do
 
   describe ".address_for (the read-only consumer's form)" do
     it "returns nil when a role has NEITHER backend — «not activated», not a KeyError" do
-      stub_const("ENV", ENV.to_h.except("ORACLE_ETHERISC_PRIVATE_KEY"))
+      stub_const("ENV", ENV.to_h.except("ETHEREUM_ANCHOR_PRIVATE_KEY"))
 
-      expect(described_class.address_for(:etherisc)).to be_nil
+      expect(described_class.address_for(:anchor)).to be_nil
     end
 
     it "returns the ENV-keyed signer's address verbatim when the key is present" do

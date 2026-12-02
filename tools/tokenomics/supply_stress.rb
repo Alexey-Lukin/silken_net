@@ -84,9 +84,8 @@ PARAMS = {
   slash_gamma_voted: 1.3,
   degradation_rate: 0.0,      # частка флоту/рік, що дає ПІДТВЕРДЖЕНИЙ Кат-A доказ
   damage_ratio_mean: 0.30,    # середня частка стресованих дерев у такій події
-  # ── страхові виплати (00_04 §7 · INS.2) ─────────────────────────────────────
-  payout_rate: 0.0,           # подій/рік на 1000 дерев (baseline: kill-switch off)
-  payout_amount: 1_000.0,     # SCC на подію — СТАТИЧНА колонка поліса, не ∝ шкоді
+  # ⊕ [DOC-T.131 · W3] Доданок страхових виплат (Internal-mode мінтив новий SCC) знято
+  # разом зі страховим трактом зрізом W3 2026-12-02 — емісія лишилась одна: ріст.
   # ── симуляція ───────────────────────────────────────────────────────────────
   n_trials: 2_000,
   seed: 42
@@ -133,20 +132,12 @@ def step(state, prm, rng, month)
     state[:burned] += burn
   end
 
-  # 3. Страхова виплата — Internal-mode МІНТИТЬ новий SCC (інфляція, пул не
-  #    дебетується). Розмір статичний: all-or-nothing, не ∝ шкоді.
-  expected = trees / 1_000.0 * prm[:payout_rate] / MONTHS
-  if expected.positive? && rng.rand < expected
-    state[:supply] += prm[:payout_amount]
-    state[:minted_insurance] += prm[:payout_amount]
-  end
-
   state
 end
 
 # Одна траєкторія. Повертає місяць пробиття cap або nil (не впирається).
 def run_trial(prm, rng)
-  state = { supply: 0.0, treasury: 0.0, burned: 0.0, minted_insurance: 0.0 }
+  state = { supply: 0.0, treasury: 0.0, burned: 0.0 }
   months = prm[:horizon_years] * MONTHS
   months.to_i.times do |m|
     step(state, prm, rng, m)
@@ -167,7 +158,6 @@ def run(prm)
     years_min: breached.empty? ? nil : breached.first / 12.0,
     final_supply: trials.sum { |t| t[:state][:supply] } / trials.size,
     burned: trials.sum { |t| t[:state][:burned] } / trials.size,
-    insurance: trials.sum { |t| t[:state][:minted_insurance] } / trials.size,
     treasury: trials.sum { |t| t[:state][:treasury] } / trials.size
   }
 end
@@ -211,17 +201,15 @@ def report(prm)
     [ "канон-арбітр (50 SCC/дерево/рік)", { scc_per_tree_year: 50.0 } ],
     [ "realistic Δt=1.54h (#{REALISTIC_SCC_PER_TREE_YEAR})", { scc_per_tree_year: REALISTIC_SCC_PER_TREE_YEAR } ], # ECB-ера; CCM → ≈1.81h (ARCH.8)
     [ "фізична стеля Δt=600s (326)",      { scc_per_tree_year: 326.0 } ],
-    [ "realistic + активований slash",    { scc_per_tree_year: REALISTIC_SCC_PER_TREE_YEAR, degradation_rate: 0.05 } ],
-    [ "realistic + страхові виплати",     { scc_per_tree_year: REALISTIC_SCC_PER_TREE_YEAR, payout_rate: 0.5 } ]
+    [ "realistic + активований slash",    { scc_per_tree_year: REALISTIC_SCC_PER_TREE_YEAR, degradation_rate: 0.05 } ]
   ]
 
-  printf("%-34s %14s %8s %12s %12s\n", "сценарій", "cap за", "частка", "спалено", "страх.емісія")
+  printf("%-34s %14s %8s %12s\n", "сценарій", "cap за", "частка", "спалено")
   rows.each do |name, over|
     r = scenario(prm, over)
-    printf("%-34s %14s %7.0f%% %12s %12s\n",
+    printf("%-34s %14s %7.0f%% %12s\n",
            name, fmt_years(r[:years_p50]), r[:breach_share] * 100,
-           r[:burned].positive? ? "#{(r[:burned] / 1e6).round(1)}M" : "—",
-           r[:insurance].positive? ? "#{(r[:insurance] / 1e6).round(1)}M" : "—")
+           r[:burned].positive? ? "#{(r[:burned] / 1e6).round(1)}M" : "—")
   end
 
   puts
@@ -257,13 +245,13 @@ def assert_run(prm)
   # (`horizon_years=5` для звіту) робить канонічні 10 р. недосяжними, і гейт
   # червоніє на КОРЕКТНОМУ коді — а найдешевша реакція на такий гейт послабити його.
   arb = scenario(prm, { trees: 2_000_000, scc_per_tree_year: 50.0, degradation_rate: 0.0,
-                        payout_rate: 0.0, ramp_years: 0, horizon_years: 30 })
+                        ramp_years: 0, horizon_years: 30 })
   if arb[:years_p50].nil? || !(9.5..10.5).cover?(arb[:years_p50])
     errors << "канон-арбітр 05_03 (2M дерев × 50 SCC/рік) дав #{fmt_years(arb[:years_p50])}, " \
               "очікується ≈10 р. — MAX_SUPPLY↔деривація розійшлись"
   end
 
-  # 2. МОНОТОННІСТЬ: без slash і виплат supply не може спадати, тож cap пробивається
+  # 2. МОНОТОННІСТЬ: без slash supply не може спадати, тож cap пробивається
   #    у 100% траєкторій (детерміновано, стохастики немає взагалі).
   errors << "burn=0 дав #{arb[:breached_n]}/#{arb[:n]} пробиттів — supply не монотонний" \
     unless arb[:breached_n] == arb[:n]
@@ -283,7 +271,7 @@ def assert_run(prm)
   #    «supply деномінований у МОНЕТАХ» — клас одиниці, що вже двічі коштував
   #    грошей на живому шляху (ARCH.95; скіл web3-pipeline #20).
   one_year = scenario(prm, { trees: 1_000, scc_per_tree_year: 10.0, horizon_years: 1,
-                             degradation_rate: 0.0, payout_rate: 0.0 })
+                             degradation_rate: 0.0 })
   expected = 10_000.0
   unless (one_year[:final_supply] - expected).abs < expected * 0.02
     errors << "одиниця supply зламана: 1000 дерев × 10 SCC/рік дало " \
