@@ -14,18 +14,14 @@ RSpec.describe Reports::FinancialSummary do
   # був у ній САМЕ ТОМУ, що компонент його не читав (чотири ключі проти пʼяти), а
   # пін на відсутність свідомо не ставився, щоб не зацементувати дірку.
   # Тепер: (1) мережевого блоку немає зовсім — його джерело, субграф, знято зі
-  # зрізом W5 (DOC-T.131); (2) премія з нього ПІШЛА ще до того — вона ані мережева, ані емісія,
-  # а платформенний агрегат у звіті орендаря ще й є pooled-фактором
-  # (`securities_review` F8), тож у `@data` вона живе окремим org-скоупленим
-  # ключем `insurance_premiums_paid_usdc`.
+  # зрізом W5 (DOC-T.131); (2) премія, що з нього пішла окремим org-скоупленим ключем,
+  # знята зрізом W3 (⚖️ «П4 — W3», Р2) — звітна величина без руху грошей.
   def report_data(total_contracted: 75_000.0, active_contracts: 12, total_contracts: 20,
-                  insurance_premiums_paid_usdc: 4_200,
                   blockchain_transactions: nil)
     {
       total_contracted: total_contracted,
       active_contracts: active_contracts,
       total_contracts: total_contracts,
-      insurance_premiums_paid_usdc: insurance_premiums_paid_usdc,
       blockchain_transactions: blockchain_transactions || {
         total: 500, confirmed: 480, pending: 15, failed: 5
       }
@@ -120,16 +116,6 @@ RSpec.describe Reports::FinancialSummary do
       )
     end
   end
-
-# [ARCH.90] Премія — внесок САМЕ цієї організації, і підпис мусить це казати.
-describe "premium" do
-  it "shows the premium as the org's own, never as a platform total" do
-    expect(html).to include("Insurance Premiums Paid")
-    expect(html).to include("4200")
-    expect(html).not_to include("Total Premiums")
-    expect(html).not_to include("Network Emission")
-  end
-end
 
   describe "footer" do
     it "renders generated at footer" do

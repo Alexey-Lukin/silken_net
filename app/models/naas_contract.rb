@@ -5,11 +5,6 @@ class NaasContract < ApplicationRecord
   include AASM
   include Auditable
 
-  # [HYBRID PROTOCOL GAIA]: Ставка корпоративної страхової премії (Corporate Premium).
-  # 5% від total_service_fee кожного NaaS-контракту — обчислювана страхова премія (звітна величина;
-  # переказу до DAO Treasury в коді немає — 00_04 §1.1).
-  INSURANCE_PREMIUM_RATE = BigDecimal("0.05")
-
   # --- ЗВ'ЯЗКИ ---
   belongs_to :organization
   belongs_to :cluster
@@ -41,9 +36,6 @@ class NaasContract < ApplicationRecord
     state :cancelled
 
     # Активація контракту (після підтвердження оплати)
-    # [HYBRID PROTOCOL GAIA]: insurance_premium_amount (5% від total_service_fee) — ОБЧИСЛЮВАНА
-    # величина: переказу до DAO Treasury в коді немає (activate! без колбека), премія живе
-    # як звітний показник (00_04 §1.1).
     event :activate do
       transitions from: :draft, to: :active
     end
@@ -64,31 +56,9 @@ class NaasContract < ApplicationRecord
     end
   end
 
-  # =========================================================================
-  # HYBRID PROTOCOL GAIA: Corporate Premium (Insurance Pool Funding)
-  # =========================================================================
-
-  # Сума страхової премії (5% від total_service_fee) — обчислювана величина; переказу до
-  # DAO Treasury в коді немає (00_04 §1.1).
-  def insurance_premium_amount
-    (total_service_fee * INSURANCE_PREMIUM_RATE).round(2)
-  end
-
-  # Частка total_service_fee, що залишається форестеру після вирахування страхової премії (95%).
-  def forester_share_amount
-    (total_service_fee - insurance_premium_amount).round(2)
-  end
-
-  # [SEC.1] Сукупна страхова премія (5% від плати за послугу) за активованими контрактами —
-  # ОБЧИСЛЕНИЙ показник, не рух грошей (00_04 §1.1); рахуються active/fulfilled/breached,
-  # draft і cancelled виключені. ⚠️ Колишня підстава виключення cancelled («премія
-  # повертається») суперечить присуду «повернення немає» (00_04 §4, Опція 1 MSA), тож чи
-  # рахувати премію скасованого договору — відкрите питання (00_07 ARCH.123). Це DB-джерело правди для premium-показника
-  # Real-Yield звіту: премія — off-chain USDC-факт, НЕ on-chain SCC-подія (знятий
-  # `PremiumPaid` — канон 05_03).
-  def self.total_insurance_premiums
-    (where(status: %i[active fulfilled breached]).sum(:total_service_fee) * INSURANCE_PREMIUM_RATE).round(2)
-  end
+  # ⊕ [DOC-T.131 · W3] Корпоративну страхову премію (5 % від `total_service_fee`, частка
+  # форестера 95 %, агрегат для звіту) знято зрізом W3 2026-12-02 (⚖️ «П4 — W3», Р2): це була
+  # звітна величина без руху грошей і без страхового продукту, за який її нібито сплачено.
 
   # --- ВАЛІДАЦІЇ ---
   validates :total_service_fee, presence: true, numericality: { greater_than: 0 }

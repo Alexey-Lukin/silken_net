@@ -93,26 +93,17 @@ RSpec.describe Api::V1::ReportsController, type: :request do
       expect(response.parsed_body["data"]).not_to have_key("network_emission")
     end
 
-    # 🔴 [ARCH.90] Найважливіший пін цього фіксу: премія в звіті організації мусить
-    # бути ЇЇ внеском, а не агрегатом платформи. Доти контролер кликав КЛАСОВУ
-    # `NaasContract.total_insurance_premiums`, тож замовник бачив суму по ВСІХ
-    # орендарях — саме ту pooled-величину, яку securities_review F8 називає
-    # фактором Howey prong 2. Фікстура навмисно має ДРУГОГО орендаря з БІЛЬШОЮ
-    # сумою: з одним тенантом «своє» і «все» збігаються, і приклад не здатен
-    # виразити дефект (`04_06 §B.2` BP #21).
-    it "scopes insurance premiums to the acting organization, never the whole platform" do
+    # [DOC-T.131 · W3] Премію знято зрізом W3 (⚖️ «П4 — W3», Р2, 2026-12-02): звітна
+    # величина без руху грошей. Фікстура несе АКТИВНИЙ договір — без нього ключа не було б
+    # і за старого коду, тож приклад не відрізняв би «знято» від «нічого рахувати».
+    it "carries no insurance-premium figure" do
       create(:naas_contract, status: :active, organization: organization,
                              cluster: create(:cluster, organization: organization), total_service_fee: 600_000)
-
-      other_org = create(:organization)
-      create(:naas_contract, status: :active, organization: other_org,
-                             cluster: create(:cluster, organization: other_org), total_service_fee: 4_000_000)
 
       get "/reports/financial_summary", headers: headers, as: :json
       expect(response).to have_http_status(:ok)
 
-      # 600_000 × 5% = 30_000 — своє. Платформенне було б 230_000.
-      expect(response.parsed_body.dig("data", "insurance_premiums_paid_usdc")).to eq(30_000)
+      expect(response.parsed_body["data"]).not_to have_key("insurance_premiums_paid_usdc")
     end
 
     it "returns a financial summary report as CSV" do
@@ -128,14 +119,12 @@ RSpec.describe Api::V1::ReportsController, type: :request do
       expect(rows[5][0]).to eq("Total Contracted")
     end
 
-    it "labels the premium with its owner in the CSV response" do
+    it "carries neither the emission block nor a premium row in the CSV response" do
       get "/reports/financial_summary.csv", headers: headers
 
       csv_text = response.body
       expect(csv_text).not_to include("Network Emission")
-      # [ARCH.90] Премія живе в org-секції під власником у підписі.
-      expect(csv_text).to include("Insurance Premiums Paid by This Organization (USDC)")
-      expect(csv_text).not_to include("Total Premiums USDC")
+      expect(csv_text).not_to include("Premium")
     end
 
     it "returns a financial summary report as PDF" do

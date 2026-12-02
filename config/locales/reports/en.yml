@@ -38,8 +38,6 @@ en:
       metrics:
         active_contracts: Active Contracts
         active_contracts_sub: NaaS
-        insurance_premiums: Insurance Premiums Paid
-        insurance_premiums_sub: USDC
         total_contracts: Total Contracts
         total_contracts_sub: Lifetime
         total_invested: Total Contracted

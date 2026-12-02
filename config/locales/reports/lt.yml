@@ -38,8 +38,6 @@ lt:
       metrics:
         active_contracts: Aktyvios sutartys
         active_contracts_sub: NaaS
-        insurance_premiums: Sumokėtos draudimo įmokos
-        insurance_premiums_sub: USDC
         total_contracts: Iš viso sutarčių
         total_contracts_sub: Per visą laiką
         total_invested: Iš viso sutarta

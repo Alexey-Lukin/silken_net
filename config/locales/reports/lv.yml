@@ -38,8 +38,6 @@ lv:
       metrics:
         active_contracts: Aktīvie līgumi
         active_contracts_sub: NaaS
-        insurance_premiums: Samaksātās apdrošināšanas prēmijas
-        insurance_premiums_sub: USDC
         total_contracts: Kopā līgumi
         total_contracts_sub: Mūža laikā
         total_invested: Kopā līgumos

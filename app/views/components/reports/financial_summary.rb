@@ -31,13 +31,10 @@ module Reports
     end
 
     def render_metrics
-      div(class: "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6") do
+      div(class: "grid grid-cols-1 md:grid-cols-3 gap-6") do
         render Views::Shared::UI::StatCard.new(label: t(".metrics.total_invested"), value: @data[:total_contracted], sub: t(".metrics.total_invested_sub"))
         render Views::Shared::UI::StatCard.new(label: t(".metrics.active_contracts"), value: @data[:active_contracts], sub: t(".metrics.active_contracts_sub"))
         render Views::Shared::UI::StatCard.new(label: t(".metrics.total_contracts"), value: @data[:total_contracts], sub: t(".metrics.total_contracts_sub"))
-        # [ARCH.90] Внесок ЦІЄЇ організації у страховий пул. Підпис несе одиницю
-        # (USDC), бо сусіди в цьому ж звіті деноміновані інакше — вісь ARCH.88.
-        render Views::Shared::UI::StatCard.new(label: t(".metrics.insurance_premiums"), value: @data[:insurance_premiums_paid_usdc], sub: t(".metrics.insurance_premiums_sub"))
       end
     end
 

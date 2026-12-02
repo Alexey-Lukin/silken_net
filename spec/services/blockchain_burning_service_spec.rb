@@ -848,10 +848,9 @@ end
   # стану. Доти `ContractTerminationService`-спека пінила `:cancelled`, а ця пінила
   # `:breached`, і ЖОДНА не перетинала шва: сервіс наприкінці contractual-шляху
   # перезаписував чужий термінальний стан, і жоден пін цього не бачив.
-  # 💰 Ціна була не лише реєстровою, а звітною (премія у звіті клієнта під міткою «сплачено»): `NaasContract.total_insurance_premiums` рахує
-  # `[active, fulfilled, breached]` і cancelled виключає, тож перезапис утримував 5%
-  # премії у Real-Yield звіті за договором, який замовник ЗАКОННО скасував (підставу
-  # виключення «премія повертається» спростовано — відкрите питання 00_07 ARCH.123).
+  # 💰 До зрізу W3 ціна була ще й звітною (премія у звіті клієнта рахувала
+  # `[active, fulfilled, breached]`); премію знято, а принцип лишився: чужий термінальний
+  # стан не перезаписують.
   describe "contractual forfeiture does NOT overwrite the customer's own termination" do
     let!(:tree) { create(:tree, cluster: cluster) }
 
@@ -871,12 +870,6 @@ end
       described_class.call(organization.id, naas_contract.id, source_tree: tree, contractual: true)
 
       expect(naas_contract.reload.status).to eq("cancelled")
-    end
-
-    it "keeps the cancelled contract OUT of the insurance-premium base" do
-      described_class.call(organization.id, naas_contract.id, source_tree: tree, contractual: true)
-
-      expect(NaasContract.total_insurance_premiums).to eq(0)
     end
 
     it "labels the money row as forfeiture, not slashing (the customer reads this)" do

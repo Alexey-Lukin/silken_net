@@ -1242,9 +1242,8 @@ active/draft ──cancel──► cancelled
 |-------|------|
 | `check_cluster_health!` | Оцінює здоров'я кластера (Worker); делегує в `ContractHealthCheckService`, повертає verdict `:healthy`/`:degraded`/`:blackout`/`:skipped` (SLASH-1 — breach асинхронний, не тут) |
 | `terminate_early!` | Дострокове розірвання (Опція 1 MSA: cancel + погоджена форфейтура; fee/refund-методи зняті [BIZ.22, ⚖️ 2026-08-30]) |
-| `insurance_premium_amount` | `total_service_fee * INSURANCE_PREMIUM_RATE` (5%) — обчислювальний метод |
-| `forester_share_amount` | `total_service_fee * 0.95` — частка лісника (обчислювальний метод) |
-| `self.total_insurance_premiums` | Σ премій (5%) по активованих (active/fulfilled/breached) контрактах; off-chain USDC-факт, НЕ on-chain подія. 🔴 **Викликається у ДВОХ формах, і вибір форми — рішення про приналежність, не про стиль:** на класі це агрегат **усієї платформи**, на relation (`org.naas_contracts.…`) — внесок однієї організації (`where` чейниться на `current_scope`, як у `BlockchainTransaction.net_minted_supply`). Фінзвіт ([`04_03 §5.14а`](04_03_REST_API_v1_Reference)) бере САМЕ relation-форму: класова клала pooled-агрегат по всіх орендарях у звіт одного, а це ще й securities-фактор F8 ([ARCH.90](00_07_Action_Plan_Tracker)). 💰 **Перелік статусів тут НЕСУЧИЙ, і одного разу він уже коштував грошей:** `BlockchainBurningService` перезаписував `:cancelled` на `:breached` наприкінці contractual-шляху, тож договір, який замовник ЗАКОННО скасував, лишався в цій множині — і 5% премії за ним далі стояли у Real-Yield звіті. Тобто дефект статусу читався не як помилка стану, а як ДОХІД. Шов закрито [SLASH-1, 2026-08-29]; **рефлекс: міняючи цей набір статусів, спитай не «чи він повний», а «чий рядок сюди потрапляє через ЧУЖИЙ дефект»** |
+
+> ⚫ Премію (`INSURANCE_PREMIUM_RATE`, `insurance_premium_amount`, `forester_share_amount`, `self.total_insurance_premiums`) знято зрізом W3 2026-12-02 (⚖️ «П4 — W3», Р2): звітна величина без руху грошей. Урок relation-скоупу агрегату на поверхні орендаря (ARCH.90) — [`04_03`](04_03_REST_API_v1_Reference) `financial_summary`.
 
 **Scopes:** `active`, `pending_completion` (active + end_date < now).
 

@@ -108,24 +108,14 @@ module Api
         # на один HTTP-запит. Ключі `group` — рядкові мітки enum'а.
         by_status = transactions.group(:status).count
 
-        # [ARCH.90, присуд founder 2026-08-13] Премія переїхала СЮДИ, в org-секцію,
-        # і стала скоупленою. Доти в блоці `network_emission` стояв
-        # `NaasContract.total_insurance_premiums` — КЛАСОВА форма, тобто агрегат по
-        # ВСІХ орендарях платформи, надрукований у звіті одного під міткою
-        # «Total Premiums USDC». Дві причини, чому це не косметика: (1) число
-        # відповідало на питання, якого читач не ставив, і виглядало як його
-        # власне; (2) саме pooled-агрегат `protocols/legal/securities_review.md`
-        # F8 називає фактором Howey prong 2 «common enterprise» + AIFMD, тож його
-        # видимість на клієнтській поверхні — рішення з юридичною ціною.
-        # Ключ перейменовано СВІДОМО: семантика змінилась, і тиха підміна значення
-        # під старим іменем була б гіршою за гучний злам (клас «один токен, два
-        # домени»). Скоуп працює тим самим прийомом, що `net_minted_supply` —
-        # метод класу, викликаний на relation, чейнить `where` на неї.
+        # ⊕ [DOC-T.131 · W3] Рядок премії (`insurance_premiums_paid_usdc`) знято зрізом W3
+        # 2026-12-02 (⚖️ «П4 — W3», Р2): звітна величина без руху грошей. Урок, який він
+        # купив, — класова форма агрегату на поверхні орендаря друкує ЧУЖІ гроші як свої
+        # (ARCH.90) — дійсний для кожного рядка цього звіту.
         @data = {
           total_contracted: org.total_contracted,
           active_contracts: org.naas_contracts.active.count,
           total_contracts: org.naas_contracts.count,
-          insurance_premiums_paid_usdc: org.naas_contracts.total_insurance_premiums.to_i,
           blockchain_transactions: {
             total: by_status.values.sum,
             confirmed: by_status.fetch("confirmed", 0),
@@ -191,11 +181,6 @@ module Api
           yielder << CSV.generate_line([ "Total Contracted", data[:total_contracted] ])
           yielder << CSV.generate_line([ "Active Contracts", data[:active_contracts] ])
           yielder << CSV.generate_line([ "Total Contracts", data[:total_contracts] ])
-          # [ARCH.90] Мітка навмисно каже «Paid by This Organization»: доти рядок
-          # звався «Total Premiums USDC» і стояв у мережевій секції, несучи агрегат
-          # по ВСІХ орендарях — тобто підпис не давав читачеві жодного способу
-          # зрозуміти, чиє це число.
-          yielder << CSV.generate_line([ "Insurance Premiums Paid by This Organization (USDC)", data[:insurance_premiums_paid_usdc] ])
           yielder << CSV.generate_line([])
           yielder << CSV.generate_line([ "Blockchain Transactions" ])
           yielder << CSV.generate_line([ "Total", tx[:total] ])
@@ -253,9 +238,7 @@ module Api
               [ "Metric", "Value" ],
               [ "Total Contracted", data[:total_contracted].to_s ],
               [ "Active Contracts", data[:active_contracts].to_s ],
-              [ "Total Contracts", data[:total_contracts].to_s ],
-              # [ARCH.90] Див. CSV-двійник: підпис мусить називати ВЛАСНИКА числа.
-              [ "Insurance Premiums Paid by This Organization (USDC)", data[:insurance_premiums_paid_usdc].to_s ]
+              [ "Total Contracts", data[:total_contracts].to_s ]
             ],
             header: true,
             width: pdf.bounds.width,

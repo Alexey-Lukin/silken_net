@@ -1357,7 +1357,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | `application/pdf` | PDF (Prawn) | ✅ друкується |
 | `text/html` | Phlex-дашборд | ✅ рендериться (з 2026-08-13) |
 
-> ✅ **ARCH.90 закрито 2026-08-13 присудом «розвести», і розходження було НЕ одне, а два.** (1) HTML не рендерив блок, за який сам же платив: `@data` будується ДО `respond_to`, тож кожен HTML-запит виконував GraphQL-раундтрип у subgraph і викидав результат. Тепер блок рендериться, і чотири формати кажуть одне. (2) 🔴 **Всередині блоку жило чуже число:** `total_premiums_usdc` брався КЛАСОВОЮ формою `NaasContract.total_insurance_premiums`, тобто агрегатом по **всіх орендарях платформи**, і друкувався у звіті одного під міткою «Total Premiums USDC». Він переїхав в org-секцію як `insurance_premiums_paid_usdc` (relation-скоуп на `org.naas_contracts` — той самий прийом, що в `net_minted_supply`), а сам блок став суто on-chain. Підстава для (2) не лише «чиє це число»: pooled-агрегат страхового пулу — це фактор **Howey prong 2 «common enterprise» + AIFMD** у `protocols/legal/securities_review.md` F8, тож його видимість на інвестор-facing поверхні є рішенням із юридичною ціною, а не форматуванням. ⚠️ **Ключ перейменовано свідомо** — семантика змінилась, і тиха підміна значення під старим іменем була б гіршою за гучний злам. Мітки в CSV/PDF/HTML тепер називають ВЛАСНИКА числа («…Paid by This Organization», «protocol-wide — not this organization's»).
+> ✅ **ARCH.90 закрито 2026-08-13 присудом «розвести», і розходження було НЕ одне, а два.** (1) HTML не рендерив блок, за який сам же платив: `@data` будується ДО `respond_to`, тож кожен HTML-запит виконував GraphQL-раундтрип у subgraph і викидав результат. Тепер блок рендериться, і чотири формати кажуть одне. (2) 🔴 **Всередині блоку жило чуже число:** `total_premiums_usdc` брався КЛАСОВОЮ формою `NaasContract.total_insurance_premiums`, тобто агрегатом по **всіх орендарях платформи**, і друкувався у звіті одного під міткою «Total Premiums USDC». Він переїхав в org-секцію як `insurance_premiums_paid_usdc` (relation-скоуп на `org.naas_contracts` — той самий прийом, що в `net_minted_supply`), а сам блок став суто on-chain. ⊕ Ключ премії знято зрізом W3 2026-12-02 (⚖️ «П4 — W3», Р2) — урок «класова форма агрегату друкує чужі гроші як свої» лишається чинним для кожного рядка звіту. Підстава для (2) не лише «чиє це число»: pooled-агрегат страхового пулу — це фактор **Howey prong 2 «common enterprise» + AIFMD** у `protocols/legal/securities_review.md` F8, тож його видимість на інвестор-facing поверхні є рішенням із юридичною ціною, а не форматуванням. ⚠️ **Ключ перейменовано свідомо** — семантика змінилась, і тиха підміна значення під старим іменем була б гіршою за гучний злам. Мітки в CSV/PDF/HTML тепер називають ВЛАСНИКА числа («…Paid by This Organization», «protocol-wide — not this organization's»).
 
 **Success Response `200 OK` (JSON):**
 
@@ -1370,13 +1370,12 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
     "total_contracted": 250000.0,
     "active_contracts": 12,
     "total_contracts": 15,
-    "insurance_premiums_paid_usdc": 12500,
     "blockchain_transactions": { "total": 480, "confirmed": 455, "pending": 20, "failed": 5 }
   }
 }
 ```
 
-> ✅ **[ARCH.90 — ЗАКРИТО, присуд founder 2026-08-13 «розвести»] Чотири формати кажуть ОДНЕ.** Протокольного блоку `network_emission` більше немає в жодному форматі: його джерело, субграф, знято зі зрізом W5 (⚖️ «П4 — W5», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); премія організації живе окремим org-скоупленим ключем `insurance_premiums_paid_usdc`.
+> ✅ **[ARCH.90 — ЗАКРИТО, присуд founder 2026-08-13 «розвести»] Чотири формати кажуть ОДНЕ.** Протокольного блоку `network_emission` більше немає в жодному форматі: його джерело, субграф, знято зі зрізом W5 (⚖️ «П4 — W5», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); премії організації (окремий org-скоуплений ключ `insurance_premiums_paid_usdc`) теж немає — знято зрізом W3 (⚖️ «П4 — W3», Р2).
 >
 > 🔴 **[ARCH.98] Множина транзакцій тут — `BlockchainTransaction.for_organization(org.id)`, а НЕ `joins(wallet: …)`.** Доти INNER JOIN викидав cluster-sourced рухи (`wallet_id IS NULL`: Celo-винагорода кластеру, слеш останнього дерева), тобто фінансовий звіт мовчки не рахував частину власних грошей організації. Дім резолюції — [`04_01 §6`](04_01_Data_Models_and_Entities).
 
