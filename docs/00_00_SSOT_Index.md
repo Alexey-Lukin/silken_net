@@ -136,7 +136,7 @@ _DePIN-стек, Proof of Growth pipeline, токеноміка SCC/SFC, slashin
 - [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) (мінт — крок E, і Dynamic Tax; кроки A–D/F знято зрізом W5)
 - [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) (SCC ERC-20 + SFC governance-токен + Dynamic Tax)
 - [`05_04` — Ethereum L1 State Anchor](05_04_Ethereum_L1_State_Anchor) (Щотижневий Merkle state root — leaf0-агрегат + телеметрія-субкорені — в Ethereum mainnet)
-- [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) (Політика штрафів: negligence/force-majeure/indeterminate + формула + insurance + anti-fraud)
+- [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) (Політика штрафів: negligence/force-majeure/indeterminate + формула + anti-fraud; insurance — ⚫ знято W3)
 - [`05_06` — Governance and DAO](05_06_Governance_and_DAO) (On-chain governance: SilkenGovernor/Timelock/ProtocolParameters + Flash-Loan-захист)
 
 ## 🚀 Модуль 06: DevOps та Інфраструктура (The Matrix)

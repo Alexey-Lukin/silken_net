@@ -164,8 +164,8 @@ pattern lives on in `app/controllers/api/v1/helium_sos_controller.rb` (the Queen
 *Guards* (canon [`05_05`](05_05_Slashing_and_Risk_Policy.md), `app/services/slashing/`):
 - **Positive-A-evidence gate (SLASH-1)** — a burn requires proven operator-fault evidence (a critical,
   unresolved tamper alert); absent that, the default-safe action is **freeze** (Field Audit), never burn.
-- **Force-majeure separation** — confirmed natural disasters route to insurance, not
-  slashing.
+- **Force-majeure separation** — confirmed natural disasters are never slashed (category B);
+  the insurance payout they once routed to was removed with the W3 cut (2026-12-02).
 
 ---
 
@@ -322,6 +322,6 @@ The claims above are backed by enforced, automated evidence — not by assertion
 - [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning.md) — per-device key derivation.
 - [`05_02`](05_02_Proof_of_Growth_Pipeline.md) — telemetry → verification → mint, DCI (SEC.11), replay (SEC.10).
 - [`05_03`](05_03_Tokenomics_SCC_and_SFC.md) — token contracts, roles, supply cap.
-- [`05_05`](05_05_Slashing_and_Risk_Policy.md) — slashing categories, positive-A-evidence gate, insurance.
+- [`05_05`](05_05_Slashing_and_Risk_Policy.md) — slashing categories, positive-A-evidence gate (insurance — removed, W3).
 - [`06_07` — CICD and Runbook Index](06_07_CICD_and_Runbook_Index.md) — supply-chain hardening (IaC policy); CI/CD inventory in [`06_07`](06_07_CICD_and_Runbook_Index.md).
 - [`00_07`](00_07_Action_Plan_Tracker.md) — open `SEC.*` / `FW.*` items and their status.

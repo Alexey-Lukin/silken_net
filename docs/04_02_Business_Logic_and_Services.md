@@ -968,7 +968,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | **Файл** | `app/callbacks/insight_batch_callbacks.rb` |
 | **Тип** | Sidekiq Pro Batch callback клас (не Worker; живе у `app/callbacks/`, не `app/workers/`) |
 | **Тригер** | `InsightGeneratorOrchestratorWorker` (реєструє через `batch.on(:success, InsightBatchCallbacks, "date" => ...)`) |
-| **`on_success`** | Спрацьовує тільки якщо **всі** `GenerateClusterInsightWorker` jobs завершились успішно. Запускає РІВНО одне: `ClusterHealthCheckWorker.perform_async(date_string)` — аудит NaaS-контрактів. ⛔ Рядкового cleanup тут БІЛЬШЕ НЕМАЄ (⚖️ 2026-08-21 — ретеншн робить лише дроп партицій, [`04_01 §11`](04_01_Data_Models_and_Entities)); ⛔ fan-out страхового оракула теж — він переїхав ВСЕРЕДИНУ `ClusterHealthCheckWorker` [ARCH.59, 2026-08-25], бо цей колбек у проді не виконується (DOC-R.10 вище), а той воркер має власний cron. Носій обох зняттів — негативні піни у `spec/callbacks/insight_batch_callbacks_spec.rb`. |
+| **`on_success`** | Спрацьовує тільки якщо **всі** `GenerateClusterInsightWorker` jobs завершились успішно. Запускає РІВНО одне: `ClusterHealthCheckWorker.perform_async(date_string)` — аудит NaaS-контрактів. ⛔ Рядкового cleanup тут БІЛЬШЕ НЕМАЄ (⚖️ 2026-08-21 — ретеншн робить лише дроп партицій, [`04_01 §11`](04_01_Data_Models_and_Entities)); ⛔ fan-out страхового оракула теж: [ARCH.59, 2026-08-25] переніс його в `ClusterHealthCheckWorker`, бо цей колбек у проді не виконується (DOC-R.10 вище), а зріз W3 зніс разом з оракулом і його негативний пін. Носій зняття cleanup — `spec/quality/telemetry_retention_home_spec.rb`. |
 
 #### `ClusterHealthCheckWorker`
 

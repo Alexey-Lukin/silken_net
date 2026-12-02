@@ -402,9 +402,9 @@ webhook'и, обидва auth-шляхи, `m2m_auth`, платформені) �
 🔴 **Периметр самого контракту — тобто РЕСУРСИ, до яких він не застосовний** (виміряно
 перебором 2026-08-13, [ARCH.83](00_07_Action_Plan_Tracker) — усі виклики
 `acting_organization!` у дереві; ⚠️ живий лічильник бери грепом, не звідси: присуд того ж
-дня перевів дві поверхні на не-bang форму). Власну колонку `organization_id` несуть **сім** таблиць
-(`actuator_commands` · `audit_logs` · `clusters` · `naas_contracts` · `parametric_insurances`
-· `users` · `wallets`); тенанта **не мають за побудовою** — `bio_contract_firmwares` ·
+дня перевів дві поверхні на не-bang форму). Власну колонку `organization_id` несуть **шість** таблиць
+(`actuator_commands` · `audit_logs` · `clusters` · `naas_contracts`
+· `users` · `wallets`; `parametric_insurances` знято зрізом W3); тенанта **не мають за побудовою** — `bio_contract_firmwares` ·
 `ethereum_anchors` · `system_parameters` · `telemetry_archive_batches` ·
 `tiny_ml_models` · `tree_families`. **Читач такого ресурсу
 `acting_organization!` кликати НЕ повинен** — зразок форми: `tree_families#index`
