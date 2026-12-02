@@ -103,7 +103,7 @@ SilkenNet не покладається на один блокчейн. Для �
 5. Kredis distributed lock `lock:web3:oracle:<addr>` (`MINT_LOCK_TTL`, стеля `Kredis::MAX_LOCK_TTL` [S6.5]) — серіалізує nonce підписанта. Від подвійного мінту рядка захищає НЕ TTL, а claim під `FOR UPDATE` [ARCH.62]: найгірший легальний прохід не обмежений жодним TTL
 6. **[ARCH.62]** per-token circuit-break — `mint_circuit_broken?(token_type)` (Kredis `mint:circuit_broken:<token>`, ставить `Treasury::MonitorService` при volume-аномалії за `:mint_circuit_breaker_enabled`); tripped → HOLD того токена у `:pending` (re-runnable, **НЕ** escalate), fail-open на Redis-збої. Inert default → [`00_07` ARCH.62](00_07_Action_Plan_Tracker)
 
-**HYBRID PROTOCOL GAIA:** 2% Dynamic Tax на carbon\_coin мінтинг, коли insurance pool потребує поповнення: бенефіціар отримує `amount − tax`, а податок їде ОДНИМ агрегованим `DAO_TREASURY`-записом на підбатч (`TAX_BATCH_*`), не по одному запису на транзакцію. ⚠️ Окремого отримувача-форестера в цьому тракті НЕМАЄ — `forester_share_amount` живе на `NaasContract` і диспенс-шляху не має ([`05_05 §3.1`](05_05_Slashing_and_Risk_Policy)).
+**HYBRID PROTOCOL GAIA:** 2% Dynamic Tax на carbon\_coin мінтинг, коли insurance pool потребує поповнення: бенефіціар отримує `amount − tax`, а податок їде ОДНИМ агрегованим `DAO_TREASURY`-записом на підбатч (`TAX_BATCH_*`), не по одному запису на транзакцію. ⚠️ Окремого отримувача-форестера в цьому тракті НЕМАЄ (обчислюваний `forester_share_amount` на `NaasContract` диспенс-шляху не мав ніколи й знятий зрізом W3 разом із премією — [`05_05 §3.1`](05_05_Slashing_and_Risk_Policy)).
 
 #### 7. Solana (Micro-Rewards)
 

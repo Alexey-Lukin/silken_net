@@ -316,7 +316,8 @@ module Security
         # An empty / whitespace value is NOT skipped: `ENV.fetch` returns "" when the KEY
         # exists-but-blank (a known Kamal empty-inject) → `Eth::Key` raises at signing.
         # `nil` = genuinely absent → fine here (the boot-critical pair is presence-checked
-        # below; aux signers are activation-gated lazy keys).
+        # below; the anchor key is read lazily by its own path — the activation-gated aux
+        # signers that also rode here left with the W5/W3 cuts).
         next if key.nil? || key.match?(HEX64)
 
         "[oracle-key] #{var} is set but is not a 32-byte hex secp256k1 key " \

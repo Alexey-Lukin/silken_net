@@ -6,7 +6,8 @@
 # = ===================================================================
 # Періодично перевіряє баланси Oracle-підписантів грошового шляху (per-signer, INF.22;
 # гаманець тижневого якоря знімає `EthereumAnchorSamplerWorker`):
-#   - Polygon (MATIC) — MINTER (мінт SCC/SFC) + SLASHER + activation-gated aux
+#   - Polygon (MATIC) — MINTER (мінт SCC/SFC) + SLASHER (activation-gated aux Etherisc
+#     знято зрізом W3, DOC-T.131)
 #
 # Оновлює Prometheus gauges та створює EwsAlert при критичних балансах.
 # Запускається кожні 15 хвилин через Sidekiq scheduler.
