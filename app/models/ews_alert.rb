@@ -342,10 +342,11 @@ class EwsAlert < ApplicationRecord
   # ⛔ [W3] Так само `alerts.messages.{non_fire_peril, obscured_critical_fire}` і
   # `alerts.resolutions.{non_fire_peril, obscured_critical_fire, orbital_exhausted}`: писача
   # (dClimate) знято зрізом W3 2026-12-02, а до гейта 2026-09-05 він біг — `non_fire_peril`
-  # ставився ДО HTTP на кожну не-пожежну тривогу, `orbital_exhausted` — після вичерпаних
-  # ретраїв; `obscured_critical_fire` лишено, бо «не міг писати ніколи» для нього не доведено.
-  # Не видаляти. Ключі `insurance_*` пішли з механізмом за межею нижче: kill-switch оракула
-  # засіяний `false` і жодна деплой-поверхня його не перемикала, тож рядків із ними не існує.
+  # ставився ДО HTTP на кожну `severe_drought`/`chainsaw_detected`, `obscured_critical_fire` —
+  # на кожну критичну пожежу, бо мертвий хост давав `RequestError` → `:obscured_by_clouds`,
+  # `orbital_exhausted` — після вичерпаних ретраїв. Не видаляти. Ключі `insurance_*` пішли з
+  # механізмом за межею нижче: kill-switch оракула засіяний `false`, тож за кодом і сідами
+  # рядків із ними бути не могло (БД не міряно — межа за прецедентом `lorenz_band_*`).
   # **Ключ рендера переживає свій механізм — це не борг, а память.**
   # ⊥ Межа: правило несе ІСТОРИЧНИЙ рядок. Ключі, чий писач не міг писати НІКОЛИ, знімають
   # разом із механізмом — так пішли `lorenz_band_not_applied` / `lorenz_band_applied` [FW.66]:
