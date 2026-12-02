@@ -32,7 +32,6 @@ RSpec.describe Web3::TransactionErrorClassifier do
       expect(described_class.classify("EVM Revert: Транзакція відхилена мережею")).to eq(:evm_revert)
       expect(described_class.classify("Slash lock-timeout: Kredis::LockTimeout")).to eq(:lock_timeout)
       expect(described_class.classify("Celo rejected: nonce too low")).to eq(:rpc_rejected)
-      expect(described_class.classify("INS.2 reserve-gate hold (aggregate_cap)")).to eq(:reserve_hold)
       expect(described_class.classify("stuck in :sent past 6 hours")).to eq(:stuck_timeout)
       expect(described_class.classify("stale unconfirmed reward")).to eq(:stale_unconfirmed)
     end
@@ -61,8 +60,10 @@ RSpec.describe Web3::TransactionErrorClassifier do
     it "коди — замкнена множина, тож нова гілка не може розширити її мовчки" do
       # Пін на РОЗМІР множини: додавання правила без оновлення цього числа
       # червонить — саме тому, що кожен новий код виходить у незворотний пін.
-      expect(described_class::RULES.size).to eq(8)
-      expect(described_class::RULES.map(&:first).uniq.size).to eq(8)
+      # ⊕ 8 → 7 (DOC-T.131 · W3, 2026-12-02): `:reserve_hold` знято разом із
+      # `Insurance::ReserveGate` — єдиним джерелом тексту, який воно ловило.
+      expect(described_class::RULES.size).to eq(7)
+      expect(described_class::RULES.map(&:first).uniq.size).to eq(7)
     end
   end
 end

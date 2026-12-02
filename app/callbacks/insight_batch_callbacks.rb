@@ -39,8 +39,8 @@ class InsightBatchCallbacks
     Rails.logger.info "✅ [Insight Batch] Батч #{status.bid} завершено успішно. " \
                       "Дата: #{date_string}. Запуск аудиту контрактів..."
 
-    # Аудит NaaS-контрактів (Slashing Protocol) + [INS.1] fan-out
-    # страхового оракула, який живе ВСЕРЕДИНІ цього воркера (шапка вище).
+    # Аудит NaaS-контрактів (Slashing Protocol). Fan-out страхового оракула, що жив
+    # усередині цього воркера, знято зрізом W3 (DOC-T.131, 2026-12-02).
     ClusterHealthCheckWorker.perform_async(date_string)
   end
 end

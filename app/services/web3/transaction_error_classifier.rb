@@ -43,7 +43,6 @@ module Web3
       [ :evm_revert,          /evm revert|execution reverted|reverted/i ],
       [ :lock_timeout,        /lock-?timeout|locktimeout/i ],
       [ :rpc_rejected,        /rejected/i ],
-      [ :reserve_hold,        /reserve-?gate/i ],
       [ :stuck_timeout,       /stuck|завис/i ],
       [ :stale_unconfirmed,   /stale|не підтвердж/i ]
     ].freeze

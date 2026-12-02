@@ -65,10 +65,6 @@ module Web3
     #     append-only аудит-ланцюг, тож клас мусить бути названий, а не `:unknown`).
     # ⚠️ Звʼязок доведено ПІНОМ (`key_signer_transact_spec`), не цим абзацом —
     # докстрінг, що називає споживачів, гниє тихіше за код.
-    # ⛔ Не вживати в тексті токен `reserve-gate` латиницею: у класифікаторі є вужче
-    # правило `:reserve_hold` (`/reserve-?gate/i`), і хоча порядок RULES ставить
-    # `:insufficient_funds` вище, покладатись на ПОРЯДОК замість однозначності —
-    # рівно та крихкість, яку цей коментар і знімає.
     class InsufficientGasReserve < StandardError; end
 
     # @param key [#address, #sign] `Eth::Key` or a duck-typed twin (`Web3::KmsKey`)

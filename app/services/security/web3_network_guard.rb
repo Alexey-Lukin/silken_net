@@ -32,10 +32,10 @@
 # Silent-address ENVs. Not secrets — public addresses whose FAILURE MODE is
 #   the problem: their read-sites sit under rescue-umbrellas written for RPC
 #   degradation, so a missing / placeholder / garbage value never surfaces as
-#   a config bug — the E.46 mint-tax check silently disables the tax, the
+#   a config bug — the E.46 mint-tax check silently disables the tax, and the
 #   ChainAuditService returns a false "delta 0, all clean" (the db<->chain
-#   fraud-detector masked), and the INS.2 reserve gate fail-CLOSES but mislabels
-#   the bug as transient RPC. Boot is the only loud moment this class has.
+#   fraud-detector masked; a third read-site, the INS.2 reserve gate, left with
+#   the W3 cut 2026-12-02). Boot is the only loud moment this class has.
 #   Values are never echoed
 #   into the violation text — a mispasted secret must not leak into logs.
 #   🔴 And "boot is the only loud moment" is a claim about EVERY container that

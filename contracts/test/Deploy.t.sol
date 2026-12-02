@@ -174,10 +174,10 @@ contract DeployWiringTest is Test {
 
     // ─── [SEC.1/E.2] run()-entry mainnet-safety gates under REQUIRE_SAFE_ADMIN ──
     // Pins the pre-broadcast guards so a mainnet deploy cannot silently (1) hand token/
-    // timelock admin custody to an EOA, (2) hand the DAO treasury (Dynamic-Tax recipient +
-    // INS.2 insurance reserve) to an EOA — reserve-adequacy against an EOA-held treasury
-    // would be theatre — or (3) collapse the E.2 mint/burn key-split by granting both oracle
-    // roles to one address. All cases live in ONE test: vm.setEnv is process-global and
+    // timelock admin custody to an EOA, (2) hand the DAO treasury (the Dynamic-Tax recipient;
+    // the INS.2 reserve it also backed left with the W3 cut) to an EOA, or (3) collapse the
+    // E.2 mint/burn key-split by granting both oracle roles to one address. All cases live in
+    // ONE test: vm.setEnv is process-global and
     // Foundry runs a contract's tests in parallel, so separate tests mutating the same ENV
     // names would race each other.
     function testRevert_run_mainnetSafetyGates() public {
