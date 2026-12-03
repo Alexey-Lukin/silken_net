@@ -12,7 +12,7 @@ class AuditLogWorker
   # рядкам, а журнал append-only і хеш-зчеплений — успішний запис був би незнімним рядком із чужим
   # користувачем. ArgumentError → DeadSet, який після перезасіву не ретраять (скіл `deploy` гоча #21).
   # ⚠️ Однаргументні старі джоби несуть ту саму ваду, і арність їх не відсікає — їх знімає чистка
-  # черг до старту job-ролі (`06_01 §DEPLOY-DAY`, пункт «Redis canopy переживає перезасів»).
+  # черг до старту job-ролі (`06_01 §DEPLOY-DAY`, «Порядок дня підйому», крок 2).
   def perform(attrs)
     AuditLog.create!(attrs.deep_stringify_keys)
   rescue ActiveRecord::RecordInvalid => e

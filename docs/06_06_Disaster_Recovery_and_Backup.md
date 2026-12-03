@@ -186,7 +186,7 @@ ALTER TABLE telemetry_logs ATTACH PARTITION telemetry_logs_default DEFAULT;
 
 ⊕ **Швидший шлях, коли крок 1 дав рівно ОДИН місяць:** відчеплений лист можна не переливати, а перейменувати й причепити як місячну партицію (`ALTER TABLE … RENAME TO telemetry_logs_y2026m09` → `ATTACH PARTITION … FOR VALUES FROM … TO …`), тоді ж створивши новий порожній DEFAULT. Дешевше на великому обсязі; на мішанині місяців незастосовне.
 
-**Профілактика — прилад, а не пильність:** `silkennet_partition_default_occupied` світиться ще ДО того, як настане місяць заблокованої партиції, тобто дає вікно на реакцію. Дім гейджа — [`06_03 §2.8`](06_03_Prometheus_Observability), причина існування — [`00_07`](00_07_Action_Plan_Tracker) ARCH.70.
+**Профілактика — прилад, а не пильність:** `silkennet_partition_default_occupied` світиться ще ДО того, як настане місяць заблокованої партиції, тобто дає вікно на реакцію. Дім гейджа — [`06_03 §2.8`](06_03_Prometheus_Observability), причина існування — [`00_07`](00_07_Action_Plan_Tracker) ARCH.70. ⊕ На холодному шляху слотів, де сід доречний (dev · canopy), причину знято в коді: `db/seeds.rb` кличе воркер одразу після Кенозису й перед першим записом (носій позиції — `spec/deploy/seeds_production_guard_spec.rb`); production сіду не має — там порядок лишається кроком рунбука ([`06_01`](06_01_Deployment_Kamal_Terraform) Pre-Flight, кроки 7–8).
 
 ### 5.6 Напівзасіяний слот після впалого `db:prepare` (create → schema:load → seed НЕ атомарні)
 

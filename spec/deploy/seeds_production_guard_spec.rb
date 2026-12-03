@@ -53,6 +53,29 @@ RSpec.describe "db/seeds.rb production guard" do # rubocop:disable RSpec/Describ
     expect(source.index("DeploymentSlot")).to be < first_destructive
   end
 
+# 🗂️ [DEPLOY-1, 2026-12-03] Партиції — після Кенозису й перед першим рядком партиційованої таблиці.
+# `db:prepare` на порожній базі не лишає місця для воркера між `schema:load` і сідом, а дамп несе
+# календар свого дня: виміряно 2026-12-03 — серпень–листопад, тож холодний сід осів би в `_default`
+# і заблокував партицію місяця назавжди (`06_06 §5.5`). Позицію пінимо з обох боків: вище Кенозису
+# воркер упав би на брудному `_default`, нижче першого запису — запізнився б.
+# ⚠️ СТЕЛЯ та сама, що в шапці: судимо ПОЗИЦІЮ виклику в тексті, не поведінку воркера (її несе
+# `spec/workers/partition_maintenance_worker_spec.rb`); імена моделей беремо з його ж константи.
+it "створює партиції після Кенозису й перед першим записом у партиційовану таблицю" do
+  tables = File.read(REPO_ROOT.join("app/workers/partition_maintenance_worker.rb"))[/PARTITIONED_TABLES\s*=\s*%w\[([^\]]+)\]/, 1].to_s.split
+  models = tables.map { |t| t.split("_").map(&:capitalize).join.delete_suffix("s") }
+  call        = source.index(/^PartitionMaintenanceWorker\.new\.perform$/)
+  wipe        = source.index(/^\s*model\.delete_all/)
+  first_write = source.index(/^\s*(?:#{models.join("|")})\.create!/)
+
+  aggregate_failures do
+    expect(models).to contain_exactly("TelemetryLog", "GatewayTelemetryLog", "BlockchainTransaction") # інакше приклад вакуумний
+    expect(call).not_to be_nil
+    expect(first_write).not_to be_nil
+    expect(call).to be > wipe
+    expect(call).to be < first_write
+  end
+end
+
 # 🔴 Демо-пароль — ЛИШЕ локальний. Виміряно на живому canopy 2026-09-02: сід дійшов до кінця,
 # і `admin@silkennet.com` (super_admin) приймав літерал із публічного репо крізь Cloudflare.
 # Пін судить ФОРМУ джерела (жодного літерального `password:` у сіді, константа з

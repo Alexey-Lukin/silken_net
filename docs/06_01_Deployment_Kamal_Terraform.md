@@ -66,7 +66,7 @@
 | **4** | **LoRa-антена підключена** | **КРИТИЧНО.** Ніколи не подавай живлення без антени на SMA/U.FL порту. SX1262 відбиває RF назад у чип (high VSWR) — радіотракт згоряє за мілісекунди. Незворотно. Правило: антена → живлення. |
 | **5** | **HKDF AES-ключів (post-FW.1 + ARCH.42 + FW.2 (в))** | Кожен Soldier має **per-device session AES-128 LoRa ключ** (`aes_key[4]`, 16 bytes) + **cluster control-plane KEYB** (`bcast_key[4]`, 16 bytes — двоключова модель [`03_05 §3.1`](03_05_Hardware_Symmetric_Crypto_and_Security)); Queen — той самий KEYB як єдиний LoRa-ключ + окремий **AES-256 CoAP ключ** (`coap_key[8]`, 32 bytes). Усі деривуються з `PROVISIONING_MASTER_KEY` через HKDF з domain-separated info-strings (`"silken-aes-128-lora-key"` / `"silken-aes-128-broadcast-key"` / `"silken-aes-256-device-key"`). Перевіряй на factory bench, що backend і firmware повертають той самий байтовий ключ за тим самим salt. Симптом mismatch: сміття після декрипту (телеметрія на Rails / downlink на Солдаті). Детальніше: [`03_06 §2`](03_06_Factory_Flashing_and_Key_Provisioning). |
 | **6** | **CoAP UDP smoke test через Ingress Anchor** | **[INF.6]** Перевір end-to-end UDP-шлях `Queen → Ingress Anchor → CoAP daemon` (PRIMARY: демон бере UDP прямо на анкорі — INF.17 2026-07-04; FALLBACK: socat-релей → дормантна Kamal `coap`-роль) ПЕРЕД першим прошиванням Queen. Без цього silent UDP failure не помітний з HTTP-only health checks. **Автоматизовано:** `.github/workflows/coap_smoke.yml` (`workflow_dispatch` для ad-hoc запуску; `workflow_call` — заведений post-deploy gate'ом у `deploy.yml`/`deploy-production.yml`, job `coap-smoke`, активується repo Variable `CANOPY_COAP_HOST`/`PRODUCTION_COAP_HOST`); inputs: `host` / `port` (default `5683`) / `timeout_seconds` (default `10`) / `retries` (default `3`). **Ручна команда (з машини за межами VPC, що імітує Queen; stdlib-only Ruby, без libcoap):** <br>`bin/coap_smoke --host api.silkennet.com` <br>Зонди = freeze-contract FW.56 (точні байти: RST на сміття, `4.04` на невідомий маршрут з 0xFF-MID-піном, `2.04` лише після enqueue батча — НЕ generic liveness; семантика — [`03_02 §4`](03_02_Queen_Gateway_Firmware)). Якщо timeout: перевір (a) GCP firewall `allow-coap` UDP 5683 = `0.0.0.0/0`; (b) на анкорі `systemctl status coap-daemon` (PRIMARY; env-file `/etc/silkennet/coap.env` заповнений?) АБО, у fallback-режимі, `coap-relay` (socat → app-хост) + (c) Kamal `coap`-роль публікує `5683/udp`; (d) rescue-логи демона: `docker logs silkennet-coap`. Швидка перевірка «чи взагалі слухає UDP» через `nc`: `echo -ne '\x40\x02\x00\x01' \| nc -u -w2 api.silkennet.com 5683 \| xxd` — повертає бінарний CoAP response якщо daemon приймає UDP. |
-| **7** | **Schema bootstrap від squashed init_consolidated** | **[INF.7 — Phase 7]** На свіжій базі деплой **НЕ `db:setup`**, а кроки ОКРЕМО: `bin/rails db:create db:schema:load` → **прогін `PartitionMaintenanceWorker` (крок 8)** → bootstrap даних. ⚠️ `db:schema:load` у `:sql`-форматі вантажить `db/structure.sql` І `db/{cache,cable}_structure.sql` — по одному на конфіг (деривація `HashConfig#schema_dump`; носій `spec/db/solid_structure_files_spec.rb`): до 2026-09-02 у репо лежали лише інсталерні `*_schema.rb`, і обидві Solid-бази створювались ПОРОЖНІМИ. ⛔ **І bootstrap на `production` — це НЕ `db:seed`:** [`lib/tasks/governance.rake`](../lib/tasks/governance.rake) від народження каже «db/seeds.rb is destructive … Production must NOT call it under any circumstance», а `db:setup` ВКЛЮЧАЄ `db:seed` у себе. 🔴 Ціна асиметрична, бо захищена НЕ ТА половина: `db:schema:load` оголошено як `task load: [:load_config, :check_protected_environments]` і на продовій базі воно впаде, а `db:seed` оголошено як `task seed: :load_config` — без гарда взагалі (перевірено в `activerecord/lib/active_record/railties/databases.rake`; цитуємо ІМЕНА задач, не рядки — ті їдуть із версією гему) — тобто `delete_all` по 27 моделях пройде без жодного запитання. Слот `canopy` — навпаки, повна сівба доречна (staging із populated UI). Склад продового bootstrap лишається відкритим — дім [`00_07`](00_07_Action_Plan_Tracker). 🔴 **Порядок несучий, і `db:setup` його порушує за побудовою:** він склеює `schema:load` і `seed` в одну команду, не лишаючи місця для воркера між ними, — а `db/seeds.rb` датує «мовчунку» `73.hours.ago`, тож на деплої 1-3 числа цей рядок цілить у ПОПЕРЕДНІЙ місяць. Якщо дамп його вже не несе, рядок тихо осідає в `_default` і незворотно блокує партицію того місяця (виміряно відтворенням 2026-09-01 — `PG::CheckViolation`; рунбук [`06_06 §5.5`](06_06_Disaster_Recovery_and_Backup)). Ми **НЕ** використовуємо `db:migrate` в продакшні до першого деплою — всі pre-launch міграції згорнуті в єдиний `db/migrate/*_init_consolidated.rb` (**timestamp свідомо НЕ називається — бери з `ls db/migrate/`**: він міняється при кожному re-squash), а схема живе в `db/structure.sql` (включно з усіма 3 RANGE-партиційними таблицями + початковими партиціями `_default` + поточним вікном). `schema_migrations` містить анкер **плюс кожну інкрементальну, додану після нього** — рівна кількість тут свідомо не називається, бо вона росте між сквошами; джерело істини — INSERT-блок у кінці `db/structure.sql`. Якщо хтось додає incremental міграцію після цього — `StrongMigrations.start_after` (стоїть на живому анкері — звіряй із `config/initializers/strong_migrations.rb`, ніколи з цього рядка) змусить її пройти всі checks. ⊕ **З 2026-08-23 воно ВИВОДИТЬСЯ з імені файлу анкера** [OPS.24], тож re-squash більше не має кроку «bump start_after» — а разом із ним зник і єдиний мовчазний спосіб зіпсувати процедуру (значення нижче за живий анкер знімало перевірки з уже застосованих міграцій, і ніщо не червоніло). **НЕ** робіть squash повторно після першого деплою (втратите history) без zero-downtime плану. |
+| **7** | **Schema bootstrap від squashed init_consolidated** | **[INF.7 — Phase 7]** На свіжій базі деплой **НЕ `db:setup`**, а кроки ОКРЕМО: `bin/rails db:create db:schema:load` → **прогін `PartitionMaintenanceWorker` (крок 8)** → bootstrap даних. ⚠️ `db:schema:load` у `:sql`-форматі вантажить `db/structure.sql` І `db/{cache,cable}_structure.sql` — по одному на конфіг (деривація `HashConfig#schema_dump`; носій `spec/db/solid_structure_files_spec.rb`): до 2026-09-02 у репо лежали лише інсталерні `*_schema.rb`, і обидві Solid-бази створювались ПОРОЖНІМИ. ⛔ **І bootstrap на `production` — це НЕ `db:seed`:** [`lib/tasks/governance.rake`](../lib/tasks/governance.rake) від народження каже «db/seeds.rb is destructive … Production must NOT call it under any circumstance», а `db:setup` ВКЛЮЧАЄ `db:seed` у себе. 🔴 Ціна асиметрична, бо захищена НЕ ТА половина: `db:schema:load` оголошено як `task load: [:load_config, :check_protected_environments]` і на продовій базі воно впаде, а `db:seed` оголошено як `task seed: :load_config` — без гарда взагалі (перевірено в `activerecord/lib/active_record/railties/databases.rake`; цитуємо ІМЕНА задач, не рядки — ті їдуть із версією гему) — тобто `delete_all` по 27 моделях пройде без жодного запитання. Слот `canopy` — навпаки, повна сівба доречна (staging із populated UI). Склад продового bootstrap лишається відкритим — дім [`00_07`](00_07_Action_Plan_Tracker). 🔴 **Порядок несучий, і `db:setup` його порушує за побудовою:** він склеює `schema:load` і `seed` в одну команду, не лишаючи місця для воркера між ними, — а `db/seeds.rb` датує «мовчунку» `73.hours.ago`, тож на деплої 1-3 числа цей рядок цілить у ПОПЕРЕДНІЙ місяць. Якщо дамп його вже не несе, рядок тихо осідає в `_default` і незворотно блокує партицію того місяця (виміряно відтворенням 2026-09-01 — `PG::CheckViolation`; рунбук [`06_06 §5.5`](06_06_Disaster_Recovery_and_Backup)). ⊕ На слотах, де сід доречний (dev · canopy), порядок тримає сам `db/seeds.rb`: кличе воркер після Кенозису й перед першим записом, тож `db:prepare` entrypoint-а його вже не порушує (виведено з коду, холодним шляхом не звірено; носій позиції — `spec/deploy/seeds_production_guard_spec.rb`); production сіду не має — там порядок лишається кроком рунбука (крок 8). Ми **НЕ** використовуємо `db:migrate` в продакшні до першого деплою — всі pre-launch міграції згорнуті в єдиний `db/migrate/*_init_consolidated.rb` (**timestamp свідомо НЕ називається — бери з `ls db/migrate/`**: він міняється при кожному re-squash), а схема живе в `db/structure.sql` (включно з усіма 3 RANGE-партиційними таблицями + початковими партиціями `_default` + поточним вікном). `schema_migrations` містить анкер **плюс кожну інкрементальну, додану після нього** — рівна кількість тут свідомо не називається, бо вона росте між сквошами; джерело істини — INSERT-блок у кінці `db/structure.sql`. Якщо хтось додає incremental міграцію після цього — `StrongMigrations.start_after` (стоїть на живому анкері — звіряй із `config/initializers/strong_migrations.rb`, ніколи з цього рядка) змусить її пройти всі checks. ⊕ **З 2026-08-23 воно ВИВОДИТЬСЯ з імені файлу анкера** [OPS.24], тож re-squash більше не має кроку «bump start_after» — а разом із ним зник і єдиний мовчазний спосіб зіпсувати процедуру (значення нижче за живий анкер знімало перевірки з уже застосованих міграцій, і ніщо не червоніло). **НЕ** робіть squash повторно після першого деплою (втратите history) без zero-downtime плану. |
 | **8** | **PartitionMaintenanceWorker cron у Sidekiq** | `30 0 * * *` UTC, `PARTITIONED_TABLES = %w[telemetry_logs gateway_telemetry_logs blockchain_transactions]`. 🔴 **Перевіряй НЕ «чи впаде `INSERT`» — він НЕ впаде, і саме тому цей крок небезпечний.** Усі три таблиці мають `_default`-лист, тож рядок місяця без партиції тихо осідає ТУДИ; краху, за яким оператор помітив би проблему, не станеться взагалі. Ціна приходить наступним проходом воркера: `CREATE … PARTITION OF` для того ж місяця падає `PG::CheckViolation` **назавжди** (переміряно 2026-08-28 — [`ARCH.70`](00_07_Action_Plan_Tracker), рунбук [`06_06 §5.5`](06_06_Disaster_Recovery_and_Backup)). ⛔ **Тому на свіжій базі воркера ганяють ДО першого трафіку, а не чекають на cron:** `db/structure.sql` несе календар, застиглий на момент дампу, і якщо деплой-день пізніший за останній місяць у ньому — перший же рядок телеметрії зупиняє обслуговування назавжди, ще до першого спрацювання розкладу. Команда: `bin/rails runner 'PartitionMaintenanceWorker.new.perform'` — **між `db:schema:load` і `db:seed`** (крок 7), і в будь-якому разі ДО впуску трафіку. Вікно воркера накриває попередній місяць саме тому, що сівба туди пише. Аж тоді перевіряй `psql -c "\d+ telemetry_logs"`, що партиція наступного місяця є. Якщо worker silent-fails — перевір Sentry alert (Phase 7 додав `Sentry.capture_exception` у rescue блок). |
 | **9** | **Kamal-цілі → ІМʼЯ інстансу APP-ХОСТА (не IP і не анкер!)** | **[S1.5]** Усі пʼять kamal-SSH-цілей несуть `silken-net-app` — рядок-ІМʼЯ, не адресу: ролі web/job/coap **і** `accessories.alloy.host` у `config/deploy.yml` (одна машина: Alloy дістає таргети через docker-мережу `kamal`) плюс `servers:` у `config/deploy.canopy.yml`; окремо `image:` → повний AR-шлях із `terraform output artifact_registry_url` [INF.15]. 🔴 **IP тут СИНТАКСИЧНО не той тип.** `ssh.proxy_command` годує `%h` у `gcloud compute start-iap-tunnel`, а той першим аргументом приймає ІМʼЯ інстансу: з адресою він віддає `4047: Failed to lookup instance`, тобто `kamal deploy` не досягає хоста ЖОДНОГО разу. Виміряно першим в історії проєкту прогоном (2026-09-01, run 33495882870). ⛔ Тому `terraform output -raw app_host_ip` сюди БІЛЬШЕ НЕ ПІДСТАВЛЯЮТЬ: приватна адреса лишається значенням для `POSTGRES_HOST`-класу й для метадати рядка **10**, але не для kamal. 🔴 **Не `ingress_ip`: це вело б увесь стек на НЕ ТУ МАШИНУ** — застосунок живе на `google_compute_instance.app` ([`OPS.37`](00_07_Action_Plan_Tracker)). Ціна не теоретична: Rails+Sidekiq+coap (~3.5 ГБ у стійкому стані, більше в роллінг-вікні) поїхали б на **e2-small (2 ГБ)**, який уже несе CoAP-демон і HAProxy, а `silken-net-app` не дістав би нічого — при цьому HAProxy анкера проксіював би 80/443 на порожній хост. ⚠️ Анкер лишається адресою для **DNS** (він єдиний має зовнішню IP) — це рядок Фази 1, не цей. Без підстановки `kamal deploy` б'є в приватний RFC-1918 нікуди. |
 | **10** | **`app-host-ip` metadata після провіжну app-хоста** | **[S1.5]** Після того, як app-хост існує: `gcloud compute instances add-metadata silken-net-ingress --metadata app-host-ip=<APP_HOST_IP> --zone <zone>` + `reset`. Живить HAProxy 80/443 → app-хост і socat-**fallback**; PRIMARY CoAP-демон (INF.17) від metadata НЕ залежить. Поки unset — обидва юніти чесно логують skip (sentinel-guard), HAProxy не стартує. ⚠️ **Виміряно 2026-09-02: на живому анкері HAProxy не «не стартував», а НЕ БУВ ВСТАНОВЛЕНИЙ** — startup-script помер на першому рядку (`sysctl net.netfilter.nf_conntrack_max` без завантаженого модуля, `set -e`) і до кроку встановлення не дійшов, а юніт `google-startup-scripts` рапортував `Finished`; CF два дні відповідав `521` за healthy-контейнером. Фікс — `modprobe nf_conntrack` перед sysctl у `compute.tf` ПЛЮС `export DEBIAN_FRONTEND=noninteractive` на початку скрипта: після modprobe він дійшов до `apt-get install iptables-persistent` і завис у whiptail-діалозі debconf (дерево процесів на живому анкері, startup-юніт `activating` 10+ хв). Третя ланка того ж дня — `dpkg --configure -a || true` перед першим apt: reset посеред `dpkg --configure` лишає dpkg «перерваним», і кожен наступний `apt-get` виходить із кодом 100. Потребує `terraform apply` + цього кроку 10 + `reset`; 2026-09-02 живі метадані оновлено тим самим текстом напряму (план після apply — порожній); 2026-09-03 replace анкера (INF.17) стер їх — виставлено знову `add-metadata`, план знову порожній. ⚠️ [OPS.37] App-хост є в `terraform/` з 2026-08-30 (`google_compute_instance.app`), тож крок гейтований уже не його відсутністю, а самим `apply`; IP беруть командою, не очима: `terraform output -raw app_host_ip`. |
@@ -1312,6 +1312,7 @@ Compute $2.72 · Cloud SQL $1.88 · мережа $0.20 · KMS $0.01; «~$106» �
 #   compute_desired_status = "TERMINATED"  # обидві VM: vCPU/RAM не тарифікуються
 #   duty_cycle_review_by   = "YYYY-MM-DD"  # строк повернення — ОБОВʼЯЗКОВИЙ, див. нижче
 terraform apply    # підняття назад — ті самі два значення в ALWAYS/RUNNING, дата → "",
+                   # ⊕ але НЕ одним apply: спершу VM, потім база — «Порядок дня підйому» нижче
                    # і тим самим комітом — `coap_daemon_image` на SHA, який крутить canopy (пін не рухається, поки стек стоїть)
 ```
 
@@ -1339,25 +1340,119 @@ weekly `plan` із рефрешем — джоба стала б щотижня 
 `schema_migrations` проти `ls db/migrate`, а не `git log`: сквош видаляє файли, тож лог показує міграції, яких на слоті не
 буде ніколи.
 
-⚠️ **Виконуваного порядку дня підйому ще НЕМАЄ** — його складає нога [`00_07`](00_07_Action_Plan_Tracker) DEPLOY-1.
-Він мусить розвʼязати пʼять речей, кожну виміряно:
-- **старий код прокидається з VM** — Kamal ставить `unless-stopped` (`Role#restart_policy`), тож Docker піднімає образ
-  останнього справжнього деплою разом із cron, а в ньому testnet-мінт (`tokenomics_evaluation` · `mint_batch_collector`);
-  гасити його треба до всього, а рецепт дропу [`06_06 §5.6`](06_06_Disaster_Recovery_and_Backup) шукає живий
-  `web-canopy` через `docker ps`;
-- **холодний шлях сіє ДО `PartitionMaintenanceWorker`** (`bin/docker-entrypoint`, пункт (б)), а `structure.sql` несе
-  партиції лише на місяці свого дампу — у місяці підйому за їхніми межами сід осяде в `_default` назавжди
-  ([`06_06 §5.5`](06_06_Disaster_Recovery_and_Backup));
-- **push коміту-фліпу posture запускає деплой сам** — крок `decide` у `.github/workflows/deploy.yml` пропускає лише
-  `TERMINATED`, тож `terraform apply` фліпу й перший деплой треба розвести в часі;
-- **Redis canopy переживає перезасів** — AOF на диску хоста (`config/deploy.canopy.yml`), тож старі джоби Sidekiq лишаються
-  в чергах, а id їхніх записів сід видасть іншим рядкам; ⛔ отже черги чистять ДО старту job-ролі: `AuditLogWorker`
-  зі старим id записав би в append-only, хеш-зчеплений журнал незнімний рядок із чужим користувачем (двоаргументні
-  джоби відсікає арність, однаргументні — лише чистка; DeadSet після перезасіву не ретраять — скіл `deploy` §Gotchas #21);
-- **після сіду**: super_admin власника (runner-рецепт `OWNER_EMAIL` вище на цій сторінці), тестові гаманці підписантів до
-  першої money-транзакції (DEPLOY-1), власна дата глушника production-скрейпу (S2.4 — досі спільна з
-  `duty_cycle_review_by`, яку підйом обнуляє), а холодний бут 2026-09-03 тривав ≈ 4.5 хв проти `deploy_timeout: 360`
-  ([`06_06 §6`](06_06_Disaster_Recovery_and_Backup)) — переміряти, якщо сід ріс.
+🌅 **Порядок дня підйому.** Складено 2026-12-03 з коду й сухих прогонів; ЖИВИМ підйомом не звірено — перший підйом і є звіркою, а його розбіжності вертаються сюди ([`00_07`](00_07_Action_Plan_Tracker) DEPLOY-1). Вимоги знайдено 2026-10-26 на ARCH.95. Насухо прогнано вибір піна (на живих прогонах mirror), фільтр імен контейнерів і рядок очищення Redis (на підставних бінарях) та runner кроку 6 (на локальній базі); решту виведено з коду, гема kamal 2.12 і задокументованої поведінки systemd, GitHub Actions та Cloud SQL — не міряно.
+
+Несучий принцип: **старий код прокидається разом із VM, тож VM піднімають ПЕРШОЮ і при ще ВИМКНЕНІЙ базі.** Kamal ставить контейнерам `unless-stopped` (`Role#restart_policy`), тож Docker підніме образ останнього справжнього деплою (`816bcedf8`) разом із cron — а в ньому testnet-мінт (`tokenomics_evaluation` щогодини · `mint_batch_collector` щопʼять хвилин). Без бази той образ нешкідливий за побудовою власного entrypoint-а: web падає на `db:prepare`, job робить 60 спроб дістати `schema_migrations` і виходить — cron не стартує (як саме зупинений Cloud SQL відповідає на зʼєднання і скільки триває спроба — не міряно). Друге правило: **поставу комітять ОСТАННЬОЮ.** Образ її не несе, а ручний запуск `deploy.yml` гард постави оминає, тож деплой іде dispatch-ем ДО коміту: пускач один, і `Deploy · Production` далі бачить `TERMINATED` (знімає реліз він, як і canopy, лише до дати `duty_cycle_review_by`). Рецепт виконує власник; кроки 2 і 4 руйнівні, і після кроку 4 дороги назад немає — лише вперед.
+
+⛔ На час підйому в `main` не пушать і release-PR не мерджать: чужий push — другий пускач деплою (до дати `duty_cycle_review_by` гард постави його ще зніме, з неї — ні).
+
+**0. Напередодні — нічого не вмикає.** Пін демона анкера старіє, поки стек стоїть, тож беруть найновіший образ, який mirror справді ЗІБРАВ: зелений прогін буває пропуском збірки, судять джобу.
+
+```bash
+for id in $(gh run list --workflow mirror-ghcr.yml --limit 30 --json databaseId -q '.[].databaseId'); do
+  sha=$(gh run view "$id" --json headSha,jobs -q 'select([.jobs[] | select(.name == "Build & Push to GHCR" and .conclusion == "success")] | length > 0) | .headSha[0:7]')
+  [ -n "$sha" ] && { echo "ghcr.io/alexey-lukin/silken_net:sha-$sha"; break; }
+done
+ruby scripts/audit_deploy_secret_scope.rb    # exit 0 — імен, що озброюють старі ref-и, серед секретів немає
+```
+
+Тестові гаманці підписантів ([`00_07`](00_07_Action_Plan_Tracker) DEPLOY-1) поповнюють тут же: мережа від стеку не залежить, а cron мінту стартує разом із job-роллю на кроці 5. ⛔ Умову WIF за ref ([`00_07`](00_07_Action_Plan_Tracker) DEPLOY-1) у день підйому не вносять — її `apply` окремий рух до або після: надто вузька умова проявилась би відмовою auth уже після знесення баз.
+
+**1. VM без бази.** У `terraform/posture.auto.tfvars` — локально, без коміту.
+
+```bash
+#   compute_desired_status = "RUNNING"
+#   coap_daemon_image      = "<пін із кроку 0>"
+#   duty_cycle_review_by   = ""
+#   db_activation_policy   лишається "NEVER"
+terraform -chdir=terraform plan     # очікувано: обидві VM → RUNNING і startup-script анкера з новим піном; у Cloud SQL — нічого
+terraform -chdir=terraform apply
+gcloud compute instances list --project silkennet --format='value(name,status)'    # обидві RUNNING; apply упав на нестачі ресурсів зони — повторити, далі не йти
+```
+
+**2. Зупинити демон анкера, прибрати старий код і стару чергу** (база ще вимкнена). Стартовий скрипт анкера сам тягне образ за новим піном і ПЕРЕЗАПУСКАЄ демон, тож спершу дочекатись його кінця.
+
+```bash
+gcloud compute ssh silken-net-ingress --tunnel-through-iap --zone europe-west1-d --project silkennet \
+  --command 'sudo journalctl -b -t ingress-anchor --no-pager | tail -3'
+# чекати рядка «Anchor configured: …» САМЕ цього завантаження (`-b`): доти скрипт ще може перезапустити демон; рядка довго немає — скрипт упав раніше, читати журнал, далі не йти
+gcloud compute ssh silken-net-ingress --tunnel-through-iap --zone europe-west1-d --project silkennet \
+  --command 'sudo systemctl stop coap-daemon; systemctl is-active coap-daemon'
+# очікувано: inactive або failed — аби не active/activating; інакше демон (уже новий образ) після кроку 3 сяде на стару базу
+gcloud compute ssh silken-net-app --tunnel-through-iap --zone europe-west1-d --project silkennet \
+  --command 'sudo docker ps -a --format "{{.Names}}  {{.Status}}"'
+# очікувано: silken_net-web-canopy-… і silken_net-job-canopy-… є (Restarting або Up кілька хвилин — далі entrypoint-а вони не йдуть); kamal-proxy, silken_net-redis, silken_net-alloy — Up
+gcloud compute ssh silken-net-app --tunnel-through-iap --zone europe-west1-d --project silkennet \
+  --command 'sudo docker ps -a --format "{{.Names}}" | grep -E "^silken_net-(web|job)-canopy" | xargs -r sudo docker rm -f'
+gcloud compute ssh silken-net-app --tunnel-through-iap --zone europe-west1-d --project silkennet \
+  --command 'sudo docker exec silken_net-redis sh -c "p=\${REDIS_URL#redis://:}; p=\${p%%@*}; REDISCLI_AUTH=\$p redis-cli FLUSHALL; REDISCLI_AUTH=\$p redis-cli DBSIZE"'
+# очікувано: OK і 0
+```
+
+Redis чистять саме тут, бо він переживає перезасів (AOF на диску хоста, `config/deploy.canopy.yml`): старі джоби лишаються в чергах, а id їхніх записів сід видасть іншим рядкам — `AuditLogWorker` зі старим id записав би в append-only, хеш-зчеплений журнал незнімний рядок із чужим користувачем (двоаргументні джоби відсікає арність, одноаргументні — лише чистка). Job-роль Kamal 2.12 піднімає лише після першого здорового web (барʼєр `Kamal::Cli::Healthcheck::Barrier`: виведено з коду гема адверсарем кроку 2б ARCH.95, перечитано тут, живим деплоєм не звірено), тобто вже після сіду, — тож чистити треба до запуску деплою, а не «до job».
+
+**3. База.** Спершу — демон анкера досі не active і жодного прогону `deploy.yml` у роботі; потім у тому ж файлі `db_activation_policy = "ALWAYS"`.
+
+```bash
+gcloud compute ssh silken-net-ingress --tunnel-through-iap --zone europe-west1-d --project silkennet \
+  --command 'systemctl is-active coap-daemon'     # inactive або failed — аби не active/activating; active — зупинити ще раз, як у кроці 2
+gh run list --workflow deploy.yml --limit 5 --json status,event,createdAt -q '.[] | select(.status != "completed")'    # порожньо: жодного прогону в черзі чи в роботі
+terraform -chdir=terraform plan     # очікувано: лише activation_policy Cloud SQL
+terraform -chdir=terraform apply
+gcloud sql instances describe silken-db --project silkennet --format='value(state,settings.activationPolicy)'   # RUNNABLE ALWAYS
+```
+
+**4. Знести три бази canopy.** Міграціями вперед їх не прокотити (сквош 2026-10-06 поверх деплою `816bcedf8`; останній справжній деплой — 2026-09-13). `db:drop` із [`06_06 §5.6`](06_06_Disaster_Recovery_and_Backup) тут не годиться: він шукає живий `web-canopy`, а його прибрано кроком 2.
+
+```bash
+for db in silken_net_canopy silken_net_canopy_cache silken_net_canopy_cable; do
+  gcloud sql databases delete "$db" --instance silken-db --project silkennet --quiet
+done
+gcloud sql databases list --instance silken-db --project silkennet --format='value(name)'   # жодної silken_net_canopy*
+```
+
+⛔ Лише ці три імені: `silken_net_production*` живуть на тому ж інстансі. Якщо знесення відмовляє через відкриті сесії (чи відмовляє Cloud SQL у такому разі — не міряно), шукати, хто підключений: демон анкера або контейнер, що вцілів. Бази створить entrypoint; якщо до деплою хтось запустить `terraform apply`, він відтворить їх порожніми — це той самий холодний шлях (так ішов перший бут 2026-09-02).
+
+**5. Деплой — dispatch-ем, до коміту постави.**
+
+```bash
+gh run list --workflow ci.yml --branch main --limit 1 --json conclusion,headSha -q '.[0] | "\(.conclusion) \(.headSha[0:9])"'   # success, і SHA той самий, що `git rev-parse --short=9 origin/main`: dispatch деплоїть голову main без власного CI-вердикту
+gh workflow run deploy.yml -f alloy=reboot     # reboot — бо config.alloy змінювався з останнього деплою, а boot наявний контейнер пропускає
+sleep 10; gh run list --workflow deploy.yml --event workflow_dispatch --limit 1 --json databaseId,status,createdAt
+gh run watch <id>                               # лише чекати: його exit-код вердиктом не є
+gh run view <id> --json jobs -q '.jobs[] | "\(.name) → \(.conclusion)"'     # `Kamal Deploy (Canopy) → success`; порожній висновок — джоба ще йде
+```
+
+Холодний шлях: create → `structure.sql` ×3 → партиції → сід → Puma. Партиції створює сам сід одразу після Кенозису (`db/seeds.rb`), бо `db:prepare` не лишає місця між `schema:load` і сідом, а дамп несе календар, застиглий на свій день, — без цього рядок місяця, якого в дампі немає, осідає в `_default` назавжди ([`06_06 §5.5`](06_06_Disaster_Recovery_and_Backup)). Холодний бут 2026-09-03 тривав ≈ 4.5 хв проти `deploy_timeout: 360` ([`06_06 §6`](06_06_Disaster_Recovery_and_Backup)) — якщо сід ріс, переміряти. ⚠️ Зелений деплой повного сіду НЕ доводить: упалий сід перезапускає контейнер, друга спроба `db:prepare` лише мігрує, і слот стає здоровим напівзасіяним (`bin/docker-entrypoint`, пункт (в)) — це судить крок 6. А на «target failed to become healthy» web-контейнера вже немає, тож ПЕРШ НІЖ повторювати деплой, читають лог зупиненого: чи сід дійшов свого останнього рядка.
+
+```bash
+gcloud compute ssh silken-net-app --tunnel-through-iap --zone europe-west1-d --project silkennet \
+  --command 'C=$(sudo docker ps -a --format "{{.Names}}" | grep web-canopy | head -1); sudo docker logs "$C" 2>&1 | grep -c "Екосистему ініціалізовано"'
+# 1 — сід дійшов кінця, бракувало лише часу: повторити цей крок. 0 — сід обірвано посеред: повтор лише змігрує й дасть зелений напівзасіяний слот, тож іти шляхом відновлення з кроку 6
+```
+
+**6. Перевірити** (canopy-половина Фази 4).
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://canopy.silkennet.app/up       # 200
+curl -s -o /dev/null -w '%{http_code}\n' https://canopy.silkennet.app/ready    # 200
+gcloud compute ssh silken-net-app --tunnel-through-iap --zone europe-west1-d --project silkennet \
+  --command 'C=$(sudo docker ps --format "{{.Names}}" | grep web-canopy | head -1); sudo docker ps --filter status=running --format "{{.Names}}" | grep -c job-canopy; sudo docker inspect -f "{{.RestartCount}}" "$C"; sudo docker exec -i "$C" bin/rails runner "m = Time.current.utc.strftime(%(y%Ym%m)); puts %(Session: #{Session.count} · TelemetryLog: #{TelemetryLog.count}); %w[telemetry_logs gateway_telemetry_logs blockchain_transactions].each { |t| puts [t, ActiveRecord::Base.connection.select_value(%(SELECT count(*) FROM #{t}_default)), ActiveRecord::Base.connection.table_exists?(%(#{t}_#{m}))].join(%( · )) }"'
+# очікувано: 1 (job-роль працює) · 0 (цей web-контейнер не перезапускався) · Session і TelemetryLog — не нулі (сесії сід пише ОСТАННІМИ — це свідок його кінця) · три рядки «<таблиця> · 0 · true»
+gcloud compute ssh silken-net-ingress --tunnel-through-iap --zone europe-west1-d --project silkennet \
+  --command 'sudo systemctl restart coap-daemon; sleep 30; systemctl is-active coap-daemon; systemctl show coap-daemon -p NRestarts; sudo docker ps --format "{{.Image}}  {{.Status}}"'
+# очікувано: active · NRestarts=0 · образ із піном кроку 0 — демон стартує останнім, уже на засіяній базі
+```
+
+Якщо `Session` чи `TelemetryLog` — нуль, лічильник перезапусків не нуль або партиції поточного місяця немає, сід не дійшов кінця: це напівзасіяний слот ([`06_06 §5.6`](06_06_Disaster_Recovery_and_Backup)), і сам він не досіється. Шлях відновлення — із кроку 2 прибирання контейнерів і чистка Redis (сід уже поставив у чергу джоби зі своїми id; демон анкера має бути не active) → крок 4 → крок 5. Червона джоба деплою з ІНШИХ причин — post-deploy хук, проба job-ролі, Alloy, auth — бази не стосується: читати лог кроку й лагодити, не зносити; але до кроку 7 іти лише із ЗЕЛЕНОЮ джобою `Kamal Deploy (Canopy)`. UDP-шлях за потреби міряє `gh workflow run coap_smoke.yml -f host=api.silkennet.com`.
+
+**7. Закомітити поставу — тепер репозиторій каже те саме, що інфра.** Закомітити й запушити `terraform/posture.auto.tfvars`. Не відкладати: доти гард постави далі знімає кожен деплой canopy, а тижневий `Ops · TF Drift` червоніє на розбіжності. Другого деплою цей push не запустить — за умови зеленої джоби dispatch-прогону: тоді вона і є базою порівняння детектора, а файл постави деплой-релевантним не є (виведено з кроку `decide`, прогоном не звірено); без зеленої бази детектор деплоїть.
+
+```bash
+gh workflow run terraform_drift.yml     # після push; план читати очима, а не гасити
+```
+
+Далі руками: super_admin власника (runner-рецепт `OWNER_EMAIL` вище на цій сторінці — сід стер користувача) · власна дата глушника production-скрейпу ([`00_07`](00_07_Action_Plan_Tracker) S2.4 — доти спільна з `duty_cycle_review_by`, яку крок 1 обнулив) · DeadSet після перезасіву НЕ ретраїти (скіл `deploy` §Gotchas #21). ⚠️ Від кроку 7 гард `posture` у `Deploy · Production` бачить `RUNNING` і нічого не знімає: реліз дійде до `verify-secrets` і впаде червоним, доки production-набір не заведено ([`00_07`](00_07_Action_Plan_Tracker) S1.1). Зупинка назад — блок вище: ті самі дві змінні в `NEVER`/`TERMINATED` і нова дата.
 
 ---
 
