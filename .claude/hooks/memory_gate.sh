@@ -518,7 +518,9 @@ rb_dark() {
 # виселила сесія HW.5, коли новий примірник шкали для неферментних хімічних ТЗ пробив стелю `project_02c_rfq_scoring`).
 # 2026-11-29: 190 → 191 — дім `project_product_funnel_2026_11` (воронка продуктів 1232 → 29 → 11, BIZ.27: метод, присуди
 # founder-а, структурні висновки; дані — у корпусі естафет); підлога за ним.
-CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-191}
+# 2026-12-03: 191 → 192 — журнал-двійник `log_project_stands_checks` (дослівна хроніка перевірок «чи проєкт стоїть»,
+# виселена з `user_solo_founder`: пункт стоячої вказівки став реєстром подій і тримав старт-члена core над стелею старту).
+CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-192}
 
 # Index reach — DERIVED, never a constant, and the reason is a correction to an
 # earlier draft of this very block. Reach and corpus size count different
