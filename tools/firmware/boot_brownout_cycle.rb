@@ -15,11 +15,7 @@
 #                                                                   # ECB не циклить у sensitivity-блоці за
 #                                                                   # жодного додатного P_gen, а точка, нижче
 #                                                                   # якої циклить CCM, збігається з 02_03 §9.8а
-#                                                                   # (CCM = warn-only, FW.2 ще bench-gated);
-#                                                                   # ⊕ [HW.19] вердикт «активне вікно VOC >
-#                                                                   # буфера» і СТЕЛЯ одного LPTIM-пробудження
-#                                                                   # (02_03 §9.8б); дзеркала вікна й кроку —
-#                                                                   # проти самого `voc_maxhold.h`
+#                                                                   # (CCM = warn-only, FW.2 ще bench-gated)
 #
 # Модель (стелі позначені):
 #   вікно      = E(V_ON) − E(V_OFF), E(V) = ½CV²                    ← чиста ємність, без ADC/резисторної похибки
@@ -91,10 +87,6 @@ PARAMS = {
   eta_boost_winter: 0.65,   # §9.8 "η_boost lower at lower I_IN" — зимова точка паспорта; вимір — §9.1 ⊕
   p_gen_uw: 5.0,            # верхня межа зимового P_gen (HW.44 body: 3-5 µW)
   interval_h: 1.0,          # ПРИПУЩЕННЯ pre-warmup wake-каденції (див. шапку)
-  # ── вікно VOC-діагностики (HW.19) проти ТОГО САМОГО буфера ────────────────
-  # Обидва — дзеркала `voc_maxhold.h` (правити там); `--assert` звіряє їх із самим заголовком.
-  voc_window_s: 16.3,       # щільний збір ≥ 16.3 с — VOC_MAXHOLD_WINDOW_MIN_MS (02_03 §12.4.2)
-  voc_step_s: 0.128,        # крок ≤ 128 мс — VOC_MAXHOLD_STEP_MAX_MS
   i_run_ma: 3.40,           # 48 МГц CoreMark (DS13105) — ЄДИНИЙ run-струм, який несе дерево
   # ── ESR іоністора — лише для прочитання ESR (warn-only), вердикту гейта не рухає ──────────
   # Паспортний максимум ПОЧАТКОВОГО ESR KR-5R5H474-R (Technical Data 4327, 06/2026: ≤ 50 Ω @ 1 kHz, +20 °C;
@@ -165,59 +157,6 @@ def headline_word(margin, win)
   if margin.positive? then format("margin +%.1f мДж — НЕ циклить від самого warmup-сплеску", margin)
   else format("ДЕФІЦИТ %.1f мДж (%.0f%%) — ЦИКЛИТЬ уже на чистій 3-цикловій ціні, без жодного sensitivity-припущення",
               -margin, -margin / win * 100)
-  end
-end
-
-# [HW.19] Вікно VOC-діагностики живиться з ТОГО САМОГО буфера VSTOR, що й цикл, тож
-# питання «активне вікно ⊥ LPTIM-пробудження» (нога HW.19) має арифметичну половину.
-# ⛔ Стеля: вартість LPTIM-гілки тут НЕ рахується — її задає ціна ОДНОГО пробудження,
-# якої дерево не несе; рахується лише ПІДЛОГА тієї гілки (сон крізь усе вікно).
-def voc_window_from_vstor_mj(p) =
-  (p[:i_run_ma] / 1000.0) * p[:v_out] * p[:voc_window_s] * 1000.0 / p[:eta_buck_active]
-
-# Run-струм, за якого активне вікно рівно зʼїдає задану енергію (мА).
-def voc_breakeven_ma(p, budget_mj) =
-  budget_mj * p[:eta_buck_active] / (p[:v_out] * p[:voc_window_s]) * 1000.0 / 1000.0
-
-# Підлога LPTIM-гілки: сам сон крізь вікно, без жодного пробудження.
-def voc_lptim_floor_mj(p) = sleep_drain_uw(p) * p[:voc_window_s] / 1000.0
-
-# Пробуджень на вікно: ⌈вікно / крок⌉.
-def voc_wakes(p) = (p[:voc_window_s] / p[:voc_step_s]).ceil
-
-# СТЕЛЯ одного LPTIM-пробудження (не ціна!): щоб усе вікно коштувало не більше за один
-# цикл ECB, на пробудження лишається (цикл − підлога) / N. ⛔ Ціну міряє стенд (RUNBOOK §3.5);
-# тут лише межа, вище якої вікно стає дорожчим за телеметричний цикл.
-def voc_wake_ceiling_mj(p) = (active_cycle_from_vstor_mj(p, wire: :ecb) - voc_lptim_floor_mj(p)) / voc_wakes(p)
-
-# Та сама стеля в мілісекундах run-струму з VSTOR (потужність run = активне вікно / його тривалість).
-def voc_wake_ceiling_ms(p) = voc_wake_ceiling_mj(p) / (voc_window_from_vstor_mj(p) / p[:voc_window_s]) * 1000.0
-
-# Дзеркала вікна й кроку пінуються проти САМОГО `voc_maxhold.h`: self-check нижче звіряє
-# PARAMS із надрукованою в каноні стелею, тож зміну контракту в заголовку він не побачив би.
-VOC_MAXHOLD_H = File.expand_path("../../firmware/common/voc_maxhold.h", __dir__)
-VOC_MIRRORS = { voc_window_s: "VOC_MAXHOLD_WINDOW_MIN_MS", voc_step_s: "VOC_MAXHOLD_STEP_MAX_MS" }.freeze
-
-# Значення `#define` у мс: літерал `NNNu` або `(ІНШИЙ_DEFINE / Nu)` — ділення цілочисельне,
-# як у C. Будь-яка інша форма дає nil, і гейт червоніє «не розпізнано», а не мовчить.
-def header_ms(text, name)
-  expr = text[%r{^\s*#define\s+#{name}\s+(.+?)\s*(?:/\*.*)?$}, 1].to_s
-  if (m = expr.match(/\A(\d+)u?\z/)) then Integer(m[1])
-  elsif (m = expr.match(%r{\A\(\s*([A-Z_][A-Z0-9_]*)\s*/\s*(\d+)u?\s*\)\z}))
-    base = header_ms(text, m[1])
-    base && (base / Integer(m[2]))
-  end
-end
-
-def voc_mirror_drift(p)
-  text = File.read(VOC_MAXHOLD_H)
-  VOC_MIRRORS.filter_map do |key, name|
-    ms = header_ms(text, name)
-    if ms.nil? then "дзеркало #{key}: #{name} у voc_maxhold.h не розпізнано — форма виразу змінилась, навчи header_ms"
-    elsif ((ms / 1000.0) - p[key]).abs > 1e-9
-      format("дзеркало %s = %.3f с ≠ %s = %d мс у voc_maxhold.h — правити дзеркало (і стелю 02_03 §9.8б)",
-             key, p[key], name, ms)
-    end
   end
 end
 
@@ -315,20 +254,6 @@ def report(p)
   puts "  3. Vcap cold-TX-defer (COLD_TX_DEFER_VCAP_MV=4000) НЕ рятує жодного з двох випадків: `vcap` читає" \
        " VDDA (≈3300 мВ, поки buck живий), ніколи не сягає 4000, тож кон'юнкція вироджена в temp<-15°C" \
        " (ARCH.99/FW.50, вже канонізовано) — вище цієї температури TX не відкладається взагалі."
-  voc = voc_window_from_vstor_mj(p)
-  puts
-  puts "── [HW.19] Вікно VOC-діагностики проти ТОГО САМОГО буфера ──"
-  puts "  активне вікно %.1f с @ %.2f мА (48 МГц CoreMark): %.1f мДж з VSTOR = %.2f× вікна, %.1f× циклу ECB" %
-       [ p[:voc_window_s], p[:i_run_ma], voc, voc / win, voc / active_cycle_from_vstor_mj(p, wire: :ecb) ]
-  puts "  break-even run-струму: %.2f мА зʼїдає ВСЕ вікно · %.2f мА зʼїдає один цикл ECB" %
-       [ voc_breakeven_ma(p, win), voc_breakeven_ma(p, active_cycle_from_vstor_mj(p, wire: :ecb)) ]
-  puts "  підлога LPTIM-гілки (сам сон крізь вікно): %.3f мДж — ціни ОДНОГО пробудження дерево не несе" %
-       voc_lptim_floor_mj(p)
-  puts "  → активне вікно виключене арифметикою (вимір не завершується ні за якої генерації);"
-  puts "    стенд міряє ціну пробудження LPTIM, а не вибір архітектури"
-  puts "  СТЕЛЯ одного пробудження (вікно ≤ одного циклу ECB): %d пробуджень → %.3f мДж ≈ %.1f мс run-струму" %
-       [ voc_wakes(p), voc_wake_ceiling_mj(p), voc_wake_ceiling_ms(p) ]
-  puts "    — межа, не ціна: стабілізація ADC, калібрування й рестарт MSI можуть коштувати більше за run × час (RUNBOOK §3.5)"
   in_band = %i[ecb ccm].select { |w| crossover_uw(p, wire: w) >= P_GEN_SWEEP_UW.min }
   band_note = in_band.empty? ? "уся зимова смуга 3–5 µW над обома точками" \
                              : "нижній край зимової смуги вже за межею для #{in_band.map(&:upcase).join(' і ')}"
@@ -402,15 +327,6 @@ if assert_mode
       (PARAMS[:i_tcxo_ma] * PARAMS[:v_out] * (0.1649 + 0.5) - PARAMS[:tcxo_ecb_mj]).abs < 0.01,
     "ECB не циклить у sensitivity-блоці за жодного P_gen > 0 (§9.8а)" => crossover_uw(PARAMS, wire: :ecb) <= 0.0,
     "точка CCM-циклення в sensitivity-блоці (§9.8а, 1.9 µW)" => (crossover_uw(PARAMS, wire: :ccm) - 1.9).abs < 0.05,
-    # [HW.19] Вердикт, а не лише число: активне вікно мусить ПЕРЕВИЩУВАТИ буфер — інакше
-    # воно перестає бути виключеним, і вибір архітектури повертається у відкриті.
-    "активне вікно VOC > буфера (HW.19, 207.8 мДж проти 138.80)" =>
-      voc_window_from_vstor_mj(PARAMS) > window_mj(PARAMS) &&
-      (voc_window_from_vstor_mj(PARAMS) - 207.8).abs < 0.1,
-    # [HW.19] СТЕЛЯ одного LPTIM-пробудження (02_03 §9.8б) — межа, яку стенд порівнює з виміром.
-    "стеля LPTIM-пробудження (HW.19, 128 × ≤ 0.260 мДж ≈ 20.4 мс)" =>
-      voc_wakes(PARAMS) == 128 && (voc_wake_ceiling_mj(PARAMS) - 0.260).abs < 0.001 &&
-      (voc_wake_ceiling_ms(PARAMS) - 20.4).abs < 0.05,
     # Прочитання ESR (warn-only) друкує межі, які канон цитує: зсув входу рухає їх, і червоніє саме цей рядок.
     "ESR: стеля boot-TX ≈ 2.7 Ω · старт кадру ECB на 50 Ω ≈ 4.77 В · «за жодного заряду» ≈ 52 Ω (02_03 §12.1)" =>
       (boot_esr_ceiling_ohm(PARAMS) - 2.68).abs < 0.01 &&
@@ -418,7 +334,6 @@ if assert_mode
       (esr_ceiling_ohm(PARAMS, VBAT_OV_V, wire: :ccm) - 51.6).abs < 0.1
   }
   checks.each { |name, ok| failures << "self-check провалено: #{name}" unless ok }
-  failures.concat(voc_mirror_drift(PARAMS))
 
   if failures.empty?
     puts "boot_brownout_cycle ✓ — ECB headline margin > 0; у sensitivity-блоці #{crossover_word(params, :ecb)}, " \

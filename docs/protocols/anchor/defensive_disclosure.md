@@ -1,10 +1,10 @@
 # Defensive Disclosure — SilkenNet self-powered tree-health monitor (prior art)
 
 > **Author / discloser:** Oleksii Lukin (SilkenNet) · **Public repository:** `github.com/Alexey-Lukin/silken_net`
-> **First published in the public repository:** 2026-06-07 (commit `b0546460`) · **This revision:** 2026-11-17
+> **First published in the public repository:** 2026-06-07 (commit `b0546460`) · **This revision:** 2026-12-03
 > **First published on 2026-10-04:** §2.1 and §3.1 as they then stood, and every passage or table entry marked
 > «added 2026-10-04» or «corrected 2026-10-04». Passages marked «added 2026-10-12» (§5), «corrected 2026-10-23» (§2.1), «corrected
-> 2026-10-25» (§1 SYNERGY A, §2, §2.1(9)) «corrected 2026-11-15» (§2) and «corrected 2026-11-17» (§2.1(3)) post-date the Technical Disclosure Commons print and are not re-issued there: what was disclosed stays disclosed, and the correction
+> 2026-10-25» (§1 SYNERGY A, §2, §2.1(9)) «corrected 2026-11-15» (§2), «corrected 2026-11-17» (§2.1(3)) and «corrected 2026-12-03» (§2.1(8)) post-date the Technical Disclosure Commons print and are not re-issued there: what was disclosed stays disclosed, and the correction
 > serves the next reader of this repository.
 > **Status:** published on Technical Disclosure Commons on 2026-10-06 (submitted 2026-10-04, printed from
 > commit `5bd8636f5` of this file) — https://www.tdcommons.org/dpubs_series/12006, under CC BY-SA 4.0.
@@ -339,7 +339,10 @@ acquisition arithmetic, which is implemented and host-tested (`firmware/common/v
 acquisition, the frame field and the slashing-layer exclusion are designed but not yet implemented, and the
 physics awaits bench confirmation ([`02_03 §3.2`](../../02_03_BQ25570_MPPT_Nano_Power.md) ·
 [`02_03 §12.4.2`](../../02_03_BQ25570_MPPT_Nano_Power.md) ·
-[`03_05 §2.1`](../../03_05_Hardware_Symmetric_Crypto_and_Security.md)).
+[`03_05 §2.1`](../../03_05_Hardware_Symmetric_Crypto_and_Security.md)). ⚠️ **corrected 2026-12-03:** the file named
+above has been removed from the working tree; the acquisition arithmetic and its host test
+(`firmware/test/test_voc_maxhold.c`) remain in the repository history, as added in commit `3ed055139` and as they
+stood at the printed commit `5bd8636f5`.
 
 **(9) Sealed sensor micro-pocket, vented through an adhesive ePTFE vent mounted inside the radome, as a
 weather gate.** A `delta_t` lengthened during rain or fog, at a relative humidity near 100 %, is weather,

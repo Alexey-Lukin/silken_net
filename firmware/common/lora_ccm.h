@@ -140,9 +140,9 @@
 #define FW2_MESH_FW_NIBBLE_MASK    0x0Fu
 
 /* «Не виміряно» полів wire-rev2.2 — у самому значенні, без окремих біт валідності
- * (ledger 03_05 §2.1, найслабша ланка (1)). Дзеркала: VOC_MV_UNKNOWN (voc_maxhold.h) і
- * BME280_VPD_INDEX_MIN − 1 (bme280.h); рівність пінять test_voc_maxhold.c і test_bme280.c,
- * бекенд читає ті самі нулі (TelemetryUnpackerService). */
+ * (ledger 03_05 §2.1, найслабша ланка (1)). Дзеркало: BME280_VPD_INDEX_MIN − 1 (bme280.h);
+ * рівність пінить test_bme280.c, бекенд читає ті самі нулі (TelemetryUnpackerService).
+ * Слот voc_mv писача не має: зонд V_OC із дерева знято, кадр несе FW2_VOC_MV_UNKNOWN. */
 #define FW2_VOC_MV_UNKNOWN         0u
 #define FW2_VPD_INDEX_NONE         0u
 
