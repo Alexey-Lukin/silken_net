@@ -52,10 +52,10 @@ class ChainAuditService < ApplicationService
     )
   end
 
-  # DB-дзеркало on-chain totalSupply = Σ(mints) − Σ(burns). Slash-інтенти теж `carbon_coin`
-  # і теж доходять до `:confirmed` (BlockchainBurningService#create_slash_intent!), але
-  # on-chain `slash()` ЗМЕНШУЄ totalSupply — тож сумувати їх позитивно роздуває delta на
-  # 2×burn → хибний `critical` після кожного slash. [G4]
+  # DB-дзеркало on-chain totalSupply = Σ(mints) − Σ(burns). Рядки спалення (слеш-інтенти;
+  # писача немає з зрізу W2, історичні рядки — до W1) теж `carbon_coin` і теж доходили до
+  # `:confirmed`, але on-chain `slash()` ЗМЕНШУЄ totalSupply — тож сумувати їх позитивно
+  # роздуває delta на 2×burn → хибний `critical`. [G4]
   #
   # [ARCH.95] Дискримінатор — колонка `direction`, і деривувати його з `sourceable_type`
   # ⛔ ЗАБОРОНЕНО. Стара форма («`NaasContract` = burn, усе інше = емісія») стояла на

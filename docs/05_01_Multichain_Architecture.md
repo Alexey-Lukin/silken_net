@@ -50,7 +50,7 @@
 
 | # | Мережа | Сервіс | Статус | Примітка |
 |---|--------|--------|--------|----------|
-| 5 | Polygon | `BlockchainMintingService` + `BlockchainBurningService` | ✅ Real | Eth::Client → Alchemy RPC |
+| 5 | Polygon | `BlockchainMintingService` (спалення — знято зрізом W2) | ✅ Real | Eth::Client → Alchemy RPC |
 | 10 | Ethereum L1 | `Ethereum::StateAnchorService` | ✅ Real | `storeStateRoot(bytes32)` через Alchemy Ethereum RPC |
 
 **Легенда:** ✅ Real = Бойова імплементація з реальними RPC-викликами · ⚠️ Hybrid = Працює в реальному режимі з credentials, fallback до симуляції без них · ⚠️ Devnet = Бойова логіка, але транзакції йдуть на Devnet (simulateTransaction)
@@ -83,11 +83,11 @@ SilkenNet не покладається на один блокчейн. Для �
 
 | Параметр | Значення |
 |----------|----------|
-| **Сервіси** | `BlockchainMintingService`, `BlockchainBurningService`, `ChainAuditService`, `MintingRollbackService` |
-| **Воркери** | `MintCarbonCoinWorker`, `BurnCarbonTokensWorker`, `BlockchainConfirmationWorker`, `TokenomicsEvaluatorWorker` |
+| **Сервіси** | `BlockchainMintingService`, `ChainAuditService`, `MintingRollbackService` (`BlockchainBurningService` знято зрізом W2, 2026-12-03) |
+| **Воркери** | `MintCarbonCoinWorker`, `BlockchainConfirmationWorker`, `TokenomicsEvaluatorWorker` (`BurnCarbonTokensWorker` знято зрізом W2) |
 | **Черги** | `web3_critical` (мінтинг, підтвердження), `critical` (спалювання), `web3_emission` (токеноміка) |
-| **ENV** | `ALCHEMY_POLYGON_RPC_URL`, `ORACLE_MINTER_PRIVATE_KEY`, `ORACLE_SLASHER_PRIVATE_KEY` (dedicated-only — legacy `ORACLE_PRIVATE_KEY` retired [INF.22]; [E.2] розділені ключі mint/slash, blast-radius), `CARBON_COIN_CONTRACT_ADDRESS` |
-| **Спеки** | `spec/services/blockchain_minting_service_spec.rb`, `spec/services/blockchain_burning_service_spec.rb`, `spec/services/chain_audit_service_spec.rb`, `spec/services/minting_rollback_service_spec.rb` |
+| **ENV** | `ALCHEMY_POLYGON_RPC_URL`, `ORACLE_MINTER_PRIVATE_KEY` (dedicated-only — legacy `ORACLE_PRIVATE_KEY` retired [INF.22]; ключ слешера пішов зі зрізом W2 — бекенд-тримача `SLASHER_ROLE` немає, роль у контракті до W1), `CARBON_COIN_CONTRACT_ADDRESS` |
+| **Спеки** | `spec/services/blockchain_minting_service_spec.rb`, `spec/services/chain_audit_service_spec.rb`, `spec/services/minting_rollback_service_spec.rb` |
 
 **Governance DAO — ⚫ знято зрізом W4** (⚖️ founder 2026-12-03, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W4»; сторінка-залишок [`05_06`](05_06_Governance_and_DAO)): `SilkenGovernor`, `ProtocolParameters` із воркером синку й токен голосу SFC не розгортаються; `SilkenTimelock` (48 год) лишається адміном SCC до W1. Тіло цього абзацу — тег `pre-w4-cut-2026-12-03`.
 
@@ -215,7 +215,7 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 
 | # | Мережа | Воркер(и) | Картка |
 |---|--------|-----------|--------|
-| 5 | Polygon | `MintCarbonCoinWorker` · `BurnCarbonTokensWorker` · `MintBatchCollectorWorker` | §1 Рівень 3 |
+| 5 | Polygon | `MintCarbonCoinWorker` · `MintBatchCollectorWorker` | §1 Рівень 3 |
 | 10 | Ethereum L1 | `EthereumAnchorWorker` + `EthereumAnchorConfirmationWorker` + `StuckSentAnchorSweeperWorker` + `EthereumAnchorSamplerWorker` | §1 Рівень 4 |
 | — | Cross-chain | `TreasuryMonitorWorker` | [`04_02 §11`](04_02_Business_Logic_and_Services) |
 

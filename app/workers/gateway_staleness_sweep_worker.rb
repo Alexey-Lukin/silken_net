@@ -332,9 +332,8 @@ class GatewayStalenessSweepWorker
   # «Королева без uplink» — і обидва спростовує той самий факт: вона знову в ефірі.
   # До цього queen_uplink_lost не мав резолвера ЖОДНОГО (HeliumSosWorker обіцяв
   # «sweeper-recovery після повернення батчів», але sweeper фільтрував лише
-  # queen_offline) → лишався активним вічно й латчив comms_no_ack? назавжди.
-  # resolve! без `user:` — машинний шлях (дискримінатор gap-E: див.
-  # BlockchainBurningService#critical_unmaintained?).
+  # queen_offline) → лишався активним вічно.
+  # resolve! без `user:` — машинний шлях (дискримінатор gap-E: `resolved_by` NULL).
   #
   # 🔴 **Скоуп ТОЙ САМИЙ, що в `create_offline_alert` — і це не симетрія заради
   # краси** [ARCH.54]: поки гард створення був кластерним, кластерний резолвер був

@@ -16,7 +16,7 @@
 #      04_02 (weaker than 1:1 — services/workers spread across prose/§11 queues —
 #      but catches a service/worker file entirely absent from the registry).
 #   5. `EwsAlert` `enum :alert_type` values ⟷ mentioned in 04_01 [SLASH-1] — an
-#      undocumented alert type is an undocumented input to the irreversible slash().
+#      undocumented alert type is an undocumented attribution class (who caused the event).
 #      NAMED CEILING: judges MENTION of the key, never the correctness of its reason.
 #
 # Pure Ruby (no Rails / no bundle). Run: ruby scripts/model_doc_sync.rb
@@ -165,9 +165,9 @@ end
 # `system_fault` за атрибуцією відвантажив `telemetry_divergence(19)` у код, а
 # реєстр 04_01 обірвався на `hardware_fault(18)` — і сюїта лишалась зеленою, бо
 # єдиний наявний гейт над цим enum'ом (`alert_type_family_parity_spec`) судить
-# ops-вісь `GATEWAY_FAULT_TYPES`, а не парність із каноном. Ціна промаху не
-# косметична: значення цього enum'а годують ОБИДВА предикати `penalty_factor`,
-# тож незадокументований тип є незадокументованим впливом на незворотний `slash()`.
+# ops-вісь `GATEWAY_FAULT_TYPES`, а не парність із каноном. Тип несе клас
+# атрибуції («хто породив подію»), тож незадокументований тип — незадокументоване
+# твердження про винуватця (до зрізу W2 — ще й вхід у множник незворотного `slash()`).
 # NAMED CEILING: гейт судить ЗГАДАНІСТЬ ключа в 04_01, ніколи ПРАВИЛЬНІСТЬ його
 # опису — тип, вписаний у реєстр із хибною підставою, лишається на ревʼю.
 alert_model = File.join(ROOT, "app/models/ews_alert.rb")

@@ -101,13 +101,10 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
         I18n.with_locale(:uk) { expect(EwsAlert.last.message).to include("провалених") }
       end
 
-      # [SLASH-1 2026-09-04] Тип виводиться з ключа, і це НЕ косметика: предикати
-      # `penalty_factor` читають `alert_type` і до `message_key` сліпі за побудовою,
-      # тож поки деградований uplink їхав як `system_fault`, він годував ОБИДВА
-      # предикати (1.0 + 0.5 + 0.5 = стеля) — за подію, чийого винуватця встановити
-      # неможливо. Пін тримає ОБИДВІ половини: тип рядка І його невидимість для
-      # `critical_unmaintained?`.
-      it "деградований uplink дістає ВЛАСНИЙ тип і не годує critical_unmaintained? [SLASH-1]" do
+      # [SLASH-1 2026-09-04] Тип виводиться з ключа, і це НЕ косметика: клас атрибуції несе
+      # `alert_type`, а не `message_key`, тож деградований uplink, чийого винуватця встановити
+      # неможливо, мусить їхати власним типом, а не кошиком `system_fault`.
+      it "деградований uplink дістає ВЛАСНИЙ тип [SLASH-1]" do
         stats = valid_stats.merge("coap_fail_count" => 99)
 
         expect {
@@ -117,20 +114,14 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
         alert = EwsAlert.last
         expect(alert.alert_type).to eq("comms_fault")
         expect(alert.message_key).to eq("gateway_uplink_degraded")
-
-        # ⛔ Другу половину (невидимість для `critical_unmaintained?`) пінить
-        # `blockchain_burning_service_spec` ВИКЛИКОМ справжнього предиката —
-        # повторити тут список виключень означало б пінити ПРОКСІ, який
-        # переживе будь-яку зміну самого предиката (guard-craft #133).
       end
 
       # ⛔ Дедуп ПО ТИПУ, не по кошику: спільний глушник ховав би новий тип за
       # стоячим `system_fault` іншого предмета — тобто рівно ту подію, задля
       # видимості якої тип і вирізали.
-      # [SLASH-1 2026-09-04] ДРУГИЙ канальний ключ у тому самому класі: канон
-      # `00_04 §2` уже ратифікував, що «карати лісника за збитий шлюз = false
-      # slash», тож слабкий CSQ теж не є недбалістю оператора — і саме тому тип
-      # названо КЛАСОМ, а не подією.
+      # [SLASH-1 2026-09-04] ДРУГИЙ канальний ключ у тому самому класі: збитий шлюз
+      # не є недбалістю лісника, тож слабкий CSQ теж — і саме тому тип названо
+      # КЛАСОМ, а не подією.
       it "слабкий CSQ їде тим самим класом каналу [SLASH-1]" do
         expect {
           described_class.new.perform(gateway.uid, valid_stats.merge("cellular_signal_csq" => 2))

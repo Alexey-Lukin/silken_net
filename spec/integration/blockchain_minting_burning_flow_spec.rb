@@ -3,7 +3,7 @@
 
 require "rails_helper"
 
-RSpec.describe "Blockchain minting and burning pipeline" do
+RSpec.describe "Blockchain minting pipeline" do
   let(:organization) { create(:organization) }
   let(:cluster) { create(:cluster, organization: organization) }
   let(:tree_family) { create(:tree_family) }
@@ -20,7 +20,6 @@ RSpec.describe "Blockchain minting and burning pipeline" do
   before do
     ENV["ALCHEMY_POLYGON_RPC_URL"] ||= "https://polygon-rpc.example.com"
     ENV["ORACLE_MINTER_PRIVATE_KEY"] ||= "0x" + "a" * 64
-    ENV["ORACLE_SLASHER_PRIVATE_KEY"] ||= "0x" + "c" * 64
     ENV["CARBON_COIN_CONTRACT_ADDRESS"] ||= "0x" + "0" * 40
     ENV["FOREST_COIN_CONTRACT_ADDRESS"] ||= "0x" + "1" * 40
     ENV["DAO_TREASURY_ADDRESS"] ||= "0x" + "2" * 40
@@ -144,97 +143,6 @@ RSpec.describe "Blockchain minting and burning pipeline" do
   end
 
   # ---------------------------------------------------------------------------
-  # BlockchainBurningService
-  # ---------------------------------------------------------------------------
-  describe "BlockchainBurningService" do
-    let!(:confirmed_tx) do
-      create(:blockchain_transaction,
-             wallet: wallet, status: :confirmed, amount: 100.0,
-             token_type: :carbon_coin, to_address: organization.crypto_public_address)
-    end
-
-    let(:mock_client) { instance_double(Eth::Client) }
-    let(:mock_key) { instance_double(Eth::Key, address: "0xOracle") }
-
-    before do
-      allow(Eth::Client).to receive(:create).and_return(mock_client)
-      allow(Eth::Key).to receive(:new).and_return(mock_key)
-      # [SLASH.2] transact + slashUpTo balanceOf pre-read (1000 SCC ≫ burn ≤100, clamp inert).
-      allow(mock_client).to receive_messages(transact: "0xburn_hash", call: 1000 * (10**18))
-      allow(Eth::Contract).to receive(:from_abi).and_return(instance_double(Eth::Contract))
-      allow(BlockchainConfirmationWorker).to receive(:perform_in)
-      # [SLASH-1] Slash-path tests assume direct Category-A evidence (gate passes).
-      allow_any_instance_of(Slashing::CauseEvidence).to receive(:positive_a?).and_return(true)
-    end
-
-    it "burns tokens proportionally to damage ratio" do
-      # Create AiInsight showing critical stress
-      create(:ai_insight,
-             analyzable: tree,
-             insight_type: :daily_health_summary,
-             target_date: AiInsight.reporting_date,
-             stress_index: 1.0)
-
-      expect {
-        BlockchainBurningService.call(organization.id, naas_contract.id, source_tree: tree)
-      }.to change(BlockchainTransaction, :count).by(1)
-
-      naas_contract.reload
-      expect(naas_contract.status).to eq("breached")
-
-      audit_tx = BlockchainTransaction.last
-      expect(audit_tx.tx_hash).to eq("0xburn_hash")
-      expect(audit_tx.notes).to include("SLASHING")
-    end
-
-    it "skips when no minted amount exists" do
-      confirmed_tx.destroy!
-
-      expect {
-        BlockchainBurningService.call(organization.id, naas_contract.id)
-      }.not_to change(BlockchainTransaction, :count)
-    end
-
-    it "creates EWS alert on slashing failure WITHOUT breaching (ARCH.48 — retry can re-execute)" do
-      allow(mock_client).to receive(:transact).and_raise(StandardError, "EVM Failure")
-
-      expect {
-        begin
-          BlockchainBurningService.call(organization.id, naas_contract.id, source_tree: tree)
-        rescue StandardError
-          nil
-        end
-      }.to change(EwsAlert, :count).by(1)
-
-      naas_contract.reload
-      # [ARCH.48] a failed slash must NOT breach — that would make the worker's status_breached?
-      # guard skip every retry (silent burn-abort). The contract stays :active for the retry.
-      expect(naas_contract.status).not_to eq("breached")
-    end
-
-    it "calculates damage ratio from single tree death" do
-      # No AI insights but source_tree provided → proportional to 1/total_trees
-      BlockchainBurningService.call(organization.id, naas_contract.id, source_tree: tree)
-      naas_contract.reload
-      expect(naas_contract.status).to eq("breached")
-    end
-
-    # [SLASH-1 §3.2] End-to-end with the REAL CauseEvidence (not stubbed): no tamper alert →
-    # no Category-A → freeze (Field Audit), never burn. Closes the false-slash on a natural
-    # event (e.g. planned tree-death / drought-as-fraud / natural fire).
-    it "freezes (no burn, no breach) end-to-end when there is no Category-A evidence" do
-      allow_any_instance_of(Slashing::CauseEvidence).to receive(:positive_a?).and_call_original
-      silence_broadcasts!(:alert_new, :alert_notify)
-
-      result = BlockchainBurningService.call(organization.id, naas_contract.id, source_tree: tree)
-
-      expect(result).to eq(:frozen)
-      expect(mock_client).not_to have_received(:transact)
-      expect(naas_contract.reload.status).not_to eq("breached")
-    end
-  end
-
-  # ---------------------------------------------------------------------------
   # MintCarbonCoinWorker
   # ---------------------------------------------------------------------------
   describe "MintCarbonCoinWorker" do
@@ -279,64 +187,6 @@ RSpec.describe "Blockchain minting and burning pipeline" do
       expect {
         MintCarbonCoinWorker.new.perform
       }.to raise_error(StandardError)
-    end
-  end
-
-  # ---------------------------------------------------------------------------
-  # BurnCarbonTokensWorker
-  # ---------------------------------------------------------------------------
-  describe "BurnCarbonTokensWorker" do
-    let!(:naas) { naas_contract }
-    let(:executioner) { create(:user, :admin, organization: organization) }
-
-    before do
-      executioner # ensure user exists
-      # [SLASH-1] outcome :slashed → воркер пише «надгробок». Броадкастів у нього
-      # більше немає (UI.4, 2026-07-27), тож стаби на них теж зняті.
-      allow(BlockchainBurningService).to receive(:call).and_return(:slashed)
-    end
-
-    it "calls burning service and creates maintenance record" do
-      expect {
-        BurnCarbonTokensWorker.new.perform(organization.id, naas.id)
-      }.to change(MaintenanceRecord, :count).by(1)
-
-      expect(BlockchainBurningService).to have_received(:call)
-        .with(organization.id, naas.id, source_tree: nil, contractual: false, target_date: nil, stress_threshold: nil,
-              slash_gamma: nil, penalty_factor_max: nil)
-
-      record = MaintenanceRecord.last
-      expect(record.action_type).to eq("decommissioning")
-      expect(record.notes).to include("SLASHING EXECUTED")
-    end
-
-    it "includes source tree info when tree_id provided" do
-      BurnCarbonTokensWorker.new.perform(organization.id, naas.id, tree.id)
-
-      expect(BlockchainBurningService).to have_received(:call)
-        .with(organization.id, naas.id, source_tree: tree, contractual: false, target_date: nil, stress_threshold: nil,
-              slash_gamma: nil, penalty_factor_max: nil)
-
-      record = MaintenanceRecord.last
-      expect(record.notes).to include(tree.did)
-    end
-
-    # [SLASH-1] Гард ідемпотентності читає settled burn-ІНТЕНТ, а не статус контракту:
-    # `:breached` перестав бути ознакою «вже палили», бо contractual-шлях його свідомо
-    # не ставить (форфейтура ≠ порушення). Фікстура тепер відтворює стан, який продакшн
-    # УМІЄ створити — доти вона ставила самий статус, тобто пінила проксі.
-    it "skips a contract whose burn intent already settled" do
-      create(:blockchain_transaction, sourceable: naas, wallet: wallet,
-                                      direction: :burn, token_type: :carbon_coin, status: :confirmed)
-      BurnCarbonTokensWorker.new.perform(organization.id, naas.id)
-
-      expect(BlockchainBurningService).not_to have_received(:call)
-    end
-
-    it "skips when contract not found" do
-      BurnCarbonTokensWorker.new.perform(organization.id, -1)
-
-      expect(BlockchainBurningService).not_to have_received(:call)
     end
   end
 

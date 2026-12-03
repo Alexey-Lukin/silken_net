@@ -129,7 +129,6 @@ RSpec.describe AlertDispatchService, type: :service do
       expect(alert.severity).to eq("critical")
       expect(alert.message_key).to eq("firmware_reverted")
       I18n.with_locale(:uk) { expect(alert.message).to include("ВІДКАТ ПРОШИВКИ").and include("42") }
-      expect(EwsAlert.alert_type_vandalism_breach).to be_empty
     end
 
     # [FW.65] На CCM дріт несе лише id7: голий залишок («2» замість 130) штовхав би оператора
@@ -149,9 +148,9 @@ RSpec.describe AlertDispatchService, type: :service do
   end
 
   # [SLASH-1 P0] Wire status=3 = BIO_STATUS_VM_ERROR (софт-збій), НЕ tamper:
-  # firmware_fault (ops-тріаж), НІКОЛИ vandalism_breach (positive-A сигнал).
+  # firmware_fault (ops-тріаж), НІКОЛИ tamper-тип.
   describe "firmware fault vs low-voltage logic" do
-    it "raises firmware_fault (NOT vandalism_breach) for a vm_error frame" do
+    it "raises firmware_fault (NOT a tamper type) for a vm_error frame" do
       log = instance_double(TelemetryLog,
         tree: tree,
         bio_status_vm_error?: true,
@@ -173,7 +172,6 @@ RSpec.describe AlertDispatchService, type: :service do
       expect(alert.severity).to eq("critical")
       expect(alert.message_key).to eq("firmware_fault")
       I18n.with_locale(:uk) { expect(alert.message).to include("ЗБІЙ ПРОШИВКИ") }
-      expect(EwsAlert.alert_type_vandalism_breach).to be_empty
     end
 
     it "continues fire analysis after a vm_error (sensor half of the frame is real)" do

@@ -8,9 +8,6 @@ lv:
         factory_flash: Rūpnīcas programmēšana
         hardware_key_rotated: Aparatūras atslēga rotēta
         maintenance_photo_purged: Pierādījuma fotogrāfija dzēsta
-        slash_verdict_burn: 'Slash verdikts: sadedzināšana'
-        slash_verdict_evasion: 'Slash verdikts: izvairīšanās'
-        slash_verdict_frozen: 'Slash verdikts: iesaldēts'
         stream_epoch_rotated: Straumes epohas rotācija
         system_parameter_changed: Sistēmas parametrs mainīts
         user_role_changed: Lietotāja loma mainīta
@@ -32,7 +29,6 @@ lv:
     status:
       active: aktīvs
       aria_label: 'Statuss: %{status}'
-      breached: pārkāpts
       cancelled: atcelts
       confirmed: apstiprināts
       deceased: miris

@@ -159,7 +159,7 @@ class BlockchainMintingService < ApplicationService
     # 1. ПІДКЛЮЧЕННЯ (The Alchemy Link) — Thread-cached RPC client
     client = Web3::RpcConnectionPool.client_for("ALCHEMY_POLYGON_RPC_URL")
     # [E.2 ROLE SEPARATION]: Окремий ключ для MINTER_ROLE зменшує blast radius
-    # при компрометації — slashing залишається під окремим ключем.
+    # при компрометації (E.2; on-chain `SLASHER_ROLE` — інша адреса, бекенд-тримача немає з W2).
     # Легасі-fallback на спільний ORACLE_PRIVATE_KEY retired [INF.22] — ключ dedicated-only.
     # [SEC.17] Деривація живе в seam'і `Web3::OracleSigner` (один дім на 7 сервісів);
     # `LocalEnvSigner` = та сама ENV-поведінка, `KmsSigner` підміняється ТАМ, не тут.
@@ -443,9 +443,9 @@ class BlockchainMintingService < ApplicationService
   # `saved_change_to_status?`, тож сирий UPDATE мовчки вибив би `pending→processing`
   # з аудиту. `clear_attribute_changes` робить from-стан СВІЖИМ, а не застарілим.
   # ⛔ Фільтр `direction: :mint` · `blockchain_network: "evm"` — несучий: колектор відбирає
-  # `pending · evm · to_address`, а слеш-інтент (`create_slash_intent!`) народжується саме
-  # таким — `carbon_coin`, `:pending`, адреса ОРГАНІЗАЦІЇ. Слеш, що впав між інтентом і
-  # `transact`, інакше наступним проходом ЗМІНТИВ би суму вироку тій самій організації;
+  # `pending · evm · to_address`, а рядок спалення (слеш-інтент; писача немає з W2, рядки —
+  # до W1) має саме таку форму — `carbon_coin`, `:pending`, адреса ОРГАНІЗАЦІЇ — і без
+  # фільтра наступний прохід ЗМІНТИВ би його суму тій самій організації;
   # не-EVM рядок (auto-discovery мережі не фільтрує) мінтився б на Polygon.
   # ⚠️ Стеля названа: ОДНА транзакція на групу (один SELECT … FOR UPDATE, без N+1 на
   # знаменнику флоту), тож виняток з `after_update_commit` аудиту (пуш у Sidekiq) пропускає
@@ -742,11 +742,8 @@ class BlockchainMintingService < ApplicationService
     tx.mark_as_sent!(tx_hash)
 
     # [INF.26] `by: tx.amount` — метрика зветься «tokens minted», а голий `.increment`
-    # рахував ТРАНЗАКЦІЇ. Вирішує це не імʼя, а СПОЖИВАЧ: обидві серії живуть на одній
-    # панелі «SCC Minted vs Slashed», на одній осі, і сусідній `SCC_SLASHED_TOTAL` уже
-    # інкрементиться `by: effective_burn` — тобто графік віднімав монети від штук.
-    # Моменти при цьому симетричні (обидва на broadcast, до підтвердження), тож після
-    # вирівнювання одиниці порівняння стає чесним.
+    # рахував ТРАНЗАКЦІЇ: панель «SCC Minted» показувала б штуки під підписом монет.
+    # (Сусідня серія спалень пішла зі зрізом W2 разом із панеллю «vs Slashed».)
     SilkenNet::Metrics::SCC_MINTED_TOTAL.increment(by: tx.amount, labels: { token_type: token_type })
     # SLO numerator (06_08 §2.4) — successful broadcast (status→sent). Тут саме ПОДІЯ,
     # а не сума: знаменник `MINT_ATTEMPTS_TOTAL` теж рахує спроби.

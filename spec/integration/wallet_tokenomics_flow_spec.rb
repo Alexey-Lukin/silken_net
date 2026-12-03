@@ -10,8 +10,6 @@ RSpec.describe "Wallet tokenomics flow end-to-end" do
 
   before do
     silence_broadcasts!(:tree_map, :wallet_balance)
-    allow(BurnCarbonTokensWorker).to receive(:perform_async)
-    allow(BurnCarbonTokensWorker).to receive(:perform_bulk)
     allow(AlertNotificationWorker).to receive(:perform_async)
   end
 
@@ -156,27 +154,6 @@ RSpec.describe "Wallet tokenomics flow end-to-end" do
     end
   end
 
-  describe "tree death triggers slashing protocol" do
-    let!(:tree) { create(:tree, cluster: cluster, tree_family: tree_family) }
-    let!(:contract) { create(:naas_contract, organization: organization, cluster: cluster) }
-
-    it "initiates BurnCarbonTokensWorker when tree is marked deceased" do
-      tree.update!(status: :deceased)
-
-      expect(BurnCarbonTokensWorker).to have_received(:perform_bulk).with(
-        [ [ organization.id, contract.id, tree.id ] ]
-      )
-    end
-
-    it "does not initiate slashing for clusterless trees" do
-      clusterless_tree = create(:tree, cluster: nil, tree_family: tree_family)
-      clusterless_tree.update!(status: :deceased)
-
-      # No cluster means no organization, no contracts to slash
-      expect(BurnCarbonTokensWorker).not_to have_received(:perform_bulk)
-    end
-  end
-
   describe "NaasContract early termination" do
     let!(:contract) do
       create(:naas_contract,
@@ -185,6 +162,8 @@ RSpec.describe "Wallet tokenomics flow end-to-end" do
              total_service_fee: 100_000,
              start_date: 60.days.ago,
              end_date: 300.days.from_now,
+             # Історичний ключ форфейтури лишено в JSON навмисно: після зрізу W2 (⚖️ founder
+             # 2026-12-03, Q1) читача в нього немає, і пін нижче доводить, що він інертний.
              cancellation_terms: {
                early_exit_fee_percent: 10,
                burn_accrued_points: true,
@@ -192,15 +171,14 @@ RSpec.describe "Wallet tokenomics flow end-to-end" do
              })
     end
 
-    # [BIZ.22, ⚖️ 2026-08-30] Опція 1 MSA (§B.6.3): fee/refund зняті — термінація
-    # це cancel + погоджена форфейтура, і результат не сміє нести грошових ключів.
-    it "terminates early and enqueues burning worker without any refund/fee" do
+    # [BIZ.22, ⚖️ 2026-08-30] Опція 1 MSA (§B.6.3): fee/refund зняті; форфейтуру — зрізом W2.
+    # Термінація — це cancel, і результат не сміє нести грошових ключів чи ставити спалення.
+    it "terminates early without refund, fee or forfeiture — even with a legacy forfeiture key" do
       result = contract.terminate_early!
 
-      expect(result).to eq({ burned: true })
+      expect(result).to be(true)
       expect(contract.reload.status).to eq("cancelled")
-      expect(BurnCarbonTokensWorker).to have_received(:perform_async)
-        .with(organization.id, contract.id, nil, true)
+      expect(Sidekiq::Worker.jobs.map { |j| j["class"] } - %w[AuditLogWorker]).to be_empty
     end
 
     it "prevents termination of non-active contract" do

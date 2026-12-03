@@ -10,7 +10,7 @@ class ActionBadgePreview < Lookbook::Preview
   end
 
   # @label Interactive
-  # @param action text "Action token (e.g. user_role_changed, naas_contract_to_active, slash_verdict_burn)"
+  # @param action text "Action token (e.g. user_role_changed, naas_contract_to_active, maintenance_photo_purged)"
   def interactive(action: "user_role_changed")
     render Views::Shared::UI::ActionBadge.new(action: action)
   end

@@ -170,7 +170,6 @@ RSpec.describe TreeChronicle::TextFormatter do
       "fire_detected"     => "🔥",
       "chainsaw_detected" => "🪚",
       "severe_drought"    => "💧",
-      "vandalism_breach"  => "🚨",
       "system_fault"      => "⚠",
       "field_audit"       => "🔍",
       "firmware_fault"    => "⚙"
@@ -194,7 +193,6 @@ RSpec.describe TreeChronicle::TextFormatter do
       "fire_detected"     => "Fire Detected",
       "chainsaw_detected" => "Suspected Logging",
       "severe_drought"    => "Severe Drought",
-      "vandalism_breach"  => "Vandalism Breach",
       "system_fault"      => "System Fault",
       "field_audit"       => "Field Audit",
       "firmware_fault"    => "Firmware Fault"

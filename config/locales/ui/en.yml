@@ -8,9 +8,6 @@ en:
         factory_flash: Factory flash
         hardware_key_rotated: Hardware key rotated
         maintenance_photo_purged: Evidence photo purged
-        slash_verdict_burn: 'Slash verdict: burn'
-        slash_verdict_evasion: 'Slash verdict: evasion'
-        slash_verdict_frozen: 'Slash verdict: frozen'
         stream_epoch_rotated: Stream epoch rotated
         system_parameter_changed: System parameter changed
         user_role_changed: User role changed
@@ -32,7 +29,6 @@ en:
     status:
       active: active
       aria_label: 'Status: %{status}'
-      breached: breached
       cancelled: cancelled
       confirmed: confirmed
       deceased: deceased

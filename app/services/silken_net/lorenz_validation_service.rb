@@ -8,13 +8,13 @@ module SilkenNet
   # truth, to be run once paired (telemetry, ground-truth) observations exist.
   #
   # PURE / READ-ONLY: every method is a pure function over the data passed in —
-  # no DB reads/writes, no slashing side-effects, no global state. Safe to run
+  # no DB reads/writes, no side-effects, no global state. Safe to run
   # anywhere (rake task, console, CI) without touching production records.
   #
   # Primary questions it answers (the live list is 05_05 §8.4 — read it there):
   #   • Does `stress_index` track ground-truth decline?        → spearman
   #   • Does device bio_status agree with expert labels?       → cohens_kappa
-  #   • Is the slashing detector safe (low false positives)?   → binary_metrics[:fpr]
+  #   • Is a stress detector safe (low false positives)?       → binary_metrics[:fpr]
   #
   # ⛔ "Does Z add predictive value over the direct signals" is NOT among them and
   # must not be re-added: Z = DCI-only was settled by the data-processing
@@ -71,8 +71,8 @@ module SilkenNet
     end
 
     # Confusion matrix + rates for a binary stress detector. `predicted` and
-    # `actual` are arrays of truthy/falsy. FPR is the slashing-safety metric:
-    # the rate of healthy trees wrongly flagged as stressed (→ false slashing).
+    # `actual` are arrays of truthy/falsy. FPR is the safety metric: the rate of
+    # healthy trees wrongly flagged as stressed (→ a false verdict against the witness).
     def binary_metrics(predicted, actual)
       tp = fp = tn = fn = 0
       predicted.each_index do |i|
@@ -87,7 +87,7 @@ module SilkenNet
 
       {
         tp: tp, fp: fp, tn: tn, fn: fn,
-        fpr: rate(fp, fp + tn),       # false-positive rate — slashing safety
+        fpr: rate(fp, fp + tn),       # false-positive rate — verdict safety
         tpr: rate(tp, tp + fn),       # recall / sensitivity
         precision: rate(tp, tp + fp)
       }

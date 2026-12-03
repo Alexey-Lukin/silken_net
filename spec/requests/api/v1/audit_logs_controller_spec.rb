@@ -100,16 +100,16 @@ RSpec.describe Api::V1::AuditLogsController, type: :request do
   describe "metadata: список ⊥ показ" do
     let!(:rich_log) do
       create(:audit_log, user: admin_user, organization: organization,
-                         metadata: { "from" => "active", "to" => "breached", "operator_id" => 7 })
+                         metadata: { "from" => "active", "to" => "cancelled", "operator_id" => 7 })
     end
 
     it "віддає в списку лише `to`, а на показі — увесь блоб" do
       get "/audit_logs", headers: admin_headers, as: :json
       row = response.parsed_body["data"].find { |l| l["id"] == rich_log.id }
-      expect(row["metadata"]).to eq("to" => "breached")
+      expect(row["metadata"]).to eq("to" => "cancelled")
 
       get "/audit_logs/#{rich_log.id}", headers: admin_headers, as: :json
-      expect(response.parsed_body["metadata"]).to include("from" => "active", "to" => "breached", "operator_id" => 7)
+      expect(response.parsed_body["metadata"]).to include("from" => "active", "to" => "cancelled", "operator_id" => 7)
     end
   end
 

@@ -71,11 +71,9 @@ module Contracts
       # кластері панель ЗАСТАВИ друкувала «0%» червоним пульсуючим — тобто вигадане
       # число під виглядом виміру, ще й у найгучнішій формі.
       #
-      # 🔴 Але й тиха нейтральна комірка була б дефектом, лише протилежним: арбітражний
-      # шар на ту саму порожнечу піднімає `flag_data_blackout!` → Field Audit (`05_05 §6`,
-      # «absence-of-data → freeze, NEVER slash»), а `BlockchainBurningService` дає
-      # `:frozen`. **UI не сміє бути ТИХІШИМ за шар, який він відображає.** Тому станів
-      # три, і третій — власний: не тривога (її підстава — вимір) і не норма.
+      # 🔴 Але й тиха нейтральна комірка була б дефектом, лише протилежним: порожнеча —
+      # це «не виміряно», а не «здорово» (`00_01 §1.1` — тиша, оголошена процвітанням).
+      # Тому станів три, і третій — власний: не тривога (її підстава — вимір) і не норма.
       measured = !cluster.health_index.nil?
 
       div(class: "p-6 border border-gaia-border bg-gaia-surface") do
@@ -122,9 +120,9 @@ module Contracts
                   @history.each do |tx|
                     tr(class: "hover:bg-gaia-surface-sunken transition-colors") do
                       td(class: "p-4 text-gaia-primary-strong") { tx.tx_hash.present? ? "#{tx.tx_hash.first(12)}…" : t(".ledger.pending_block") }
-                      # 🔴 [ARCH.101] Знак «плюс» був ЗАШИТИЙ у сам рядок локалі, тож слеш
-                      # САМЕ ЦЬОГО контракту (`create_slash_intent!` ставить
-                      # `sourceable: @naas_contract`) друкувався в його ж «Emission History»
+                      # 🔴 [ARCH.101] Знак «плюс» був ЗАШИТИЙ у сам рядок локалі, тож спалення
+                      # САМЕ ЦЬОГО контракту (слеш-рядок несе `sourceable: @naas_contract`;
+                      # писача немає з W2, рядки — до W1) друкувалось у його ж «Emission History»
                       # як надходження — на сторінці, яку читає замовник. Напрямок
                       # деривуємо через `#burn?`; колір іде ПАРОЮ зі знаком, бо самого
                       # мінуса в моноширинному рядку майже не видно.
@@ -176,7 +174,6 @@ module Contracts
                      else
                        "—"
                      end)
-            term_row(t(".legal.burn_points"), @contract.burn_accrued_points ? t(".legal.burn_yes") : t(".legal.burn_no"))
             term_row(t(".legal.min_days"), @contract.min_days_before_exit || "—")
           end
         end

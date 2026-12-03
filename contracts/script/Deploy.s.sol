@@ -33,7 +33,7 @@ import "../SilkenTimelock.sol";
  *        DEPLOYER_PRIVATE_KEY — private key of the deployer account (ends with NO power)
  *        ADMIN_ADDRESS        — Gnosis Safe multisig (SEC.1): token PAUSER + timelock admin
  *        MINTER_ORACLE        — backend oracle for minting (BlockchainMintingService)
- *        SLASHER_ORACLE       — backend oracle for slashing (BlockchainBurningService)
+ *        SLASHER_ORACLE       — holder of SLASHER_ROLE (until W1; no backend signer since block W2)
  *        DAO_TREASURY_ADDRESS — DAO treasury (Dynamic-Tax recipient; the INS.2 reserve role left with the W3 cut);
  *                               holds no on-chain role, custody-gated like ADMIN_ADDRESS
  *

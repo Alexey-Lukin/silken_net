@@ -335,43 +335,19 @@ RSpec.describe SystemParameter, type: :model do
 
   # [W4, 2026-12-03] One home of the bounds of the formerly on-chain-governed keys. These pins
   # moved here from the deleted sync-worker spec together with the map they judged (01_03 §4
-  # ⊕ «П4 — W4»); the E.64 pin had no other carrier in the tree.
+  # ⊕ «П4 — W4»). The four slashing keys, their alerts-category pin and the two E.64 pins on
+  # `stress_threshold` left with block W2 (2026-12-03): no reader, no stress verdict.
   describe "BOUNDS" do
     it "names exactly the formerly on-chain-governed keys with a code reader" do
       expect(described_class::BOUNDS.keys).to contain_exactly(
-        :emission_threshold, :dynamic_tax_rate, :insurance_pool_threshold,
-        :slash_threshold, :stress_threshold, :slash_gamma, :slash_penalty_factor_max
+        :emission_threshold, :dynamic_tax_rate, :insurance_pool_threshold
       )
-    end
-
-    it "keeps the four slashing keys in the alerts category" do
-      alerts = described_class::BOUNDS.select { |_, v| v[:category] == "alerts" }.keys
-      expect(alerts).to contain_exactly(:slash_threshold, :stress_threshold, :slash_gamma, :slash_penalty_factor_max)
     end
 
     it "keeps the declared types and categories of the W1 keys" do
       expect(described_class::BOUNDS[:emission_threshold]).to include(value_type: "integer", category: "tokenomics")
       expect(described_class::BOUNDS[:dynamic_tax_rate]).to include(value_type: "decimal", category: "minting")
       expect(described_class::BOUNDS[:insurance_pool_threshold]).to include(value_type: "integer", category: "insurance")
-    end
-
-    # [E.64 §7] «Z alone never slashes»: the stress_threshold floor must stay ABOVE every output
-    # of the stress seam on every status — otherwise a value below it would let a status (z of our
-    # `K_seed`) cross the threshold and slash on a single Z. The pin reads the LIVE seam, not a literal.
-    # ⚠️ Since 2026-10-10 the seam returns `nil` without a direct signal, so `outputs.compact` is EMPTY
-    # and this example is vacuous until the seam speaks again — the floor VALUE is pinned below.
-    it "keeps stress_threshold floor above every stress-seam output (§7 «Z alone never slashes»)" do
-      day = Struct.new(:max_status, :avg_temp, :max_acoustic, :avg_z)
-      outputs = TelemetryLog.bio_statuses.values.map { |status|
-        InsightGeneratorService.new.send(:calculate_stress_index, day.new(status, 40.0, 0, 3.0))
-      }
-      expect(outputs.compact).to all(be < described_class::BOUNDS[:stress_threshold][:min])
-    end
-
-    # The floor is a MARGIN today (the seam is silent), and moving it is the founder's call (E.64),
-    # not a tidy-up — so the value itself is pinned, not only its relation to a silent seam.
-    it "pins the stress_threshold floor value at 0.65 (E.64 margin)" do
-      expect(described_class::BOUNDS[:stress_threshold][:min]).to eq(0.65)
     end
 
     it "contains NO Lorenz keys (bit-identical with the firmware, FW.7 — not parameters)" do
@@ -387,8 +363,8 @@ RSpec.describe SystemParameter, type: :model do
     end
 
     it "maps a key to row attributes via .bounds_attrs" do
-      expect(described_class.bounds_attrs(:slash_gamma))
-        .to eq(value_type: "float", category: "alerts", min_value: 1.0, max_value: 3.0)
+      expect(described_class.bounds_attrs(:emission_threshold))
+        .to eq(value_type: "integer", category: "tokenomics", min_value: 1_000, max_value: 100_000)
     end
 
     # One home, structurally: db/seeds.rb takes every bounded key's bounds from BOUNDS, so a
@@ -409,11 +385,11 @@ RSpec.describe SystemParameter, type: :model do
     # D1 of the W4 adversary: before W4 the sync worker carried the bounds into every write; the
     # model must now do it itself, or a console create lands with DB defaults (string · general · none).
     it "applies BOUNDS on a console create, and refuses an out-of-bounds value" do
-      row = described_class.set(:slash_gamma, "2.0", source: "admin")
-      expect(row).to have_attributes(value_type: "float", category: "alerts")
-      expect(row.min_value).to eq(1.0)
-      expect(row.max_value).to eq(3.0)
-      expect { described_class.set(:slash_gamma, "9.0", source: "admin") }.to raise_error(ActiveRecord::RecordInvalid)
+      row = described_class.set(:dynamic_tax_rate, "0.05", source: "admin")
+      expect(row).to have_attributes(value_type: "decimal", category: "minting")
+      expect(row.min_value).to eq(0)
+      expect(row.max_value).to eq(0.10)
+      expect { described_class.set(:dynamic_tax_rate, "0.5", source: "admin") }.to raise_error(ActiveRecord::RecordInvalid)
     end
   end
 end

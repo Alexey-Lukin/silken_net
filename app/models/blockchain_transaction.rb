@@ -125,8 +125,8 @@ class BlockchainTransaction < ApplicationRecord
   private_class_method :record_unpruned_lookup
 
   # --- ЗВ'ЯЗКИ ---
-  # optional: true — для аудит-транзакцій slashing, коли весь кластер мертвий
-  # і жодного дерева-носія немає (пастка "Останнього дерева")
+  # optional: true — для кластерних рядків без дерева-носія (Celo-винагорода кластеру;
+  # історичні рядки спалення «останнього дерева» — писача немає з зрізу W2)
   belongs_to :wallet, optional: true
 
   # Запасний власник аудит-запису, коли wallet відсутній
@@ -247,9 +247,9 @@ class BlockchainTransaction < ApplicationRecord
   }
 
   # [ARCH.96] Кластерний сиблінг — та сама двошляхова резолюція, лише вужча координата.
-  # Друга гілка НЕ косметична: slash-інтент при мертвому кластері чіпляється прямо до
-  # `cluster` (`wallet: nil` — «пастка останнього дерева»), тож join лише через гаманець
-  # такі рядки не бачить, і база розміру наступного спалення виходить завищеною.
+  # Друга гілка НЕ косметична: кластерні рядки чіпляються прямо до `cluster`
+  # (`wallet: nil`), тож join лише через гаманець такі рядки не бачить, і кластерний
+  # агрегат виходить хибним.
   scope :for_cluster, lambda { |cluster_id|
     where(wallet_id: Wallet.joins(:tree).where(trees: { cluster_id: cluster_id }).select(:id))
       .or(where(cluster_id: cluster_id))
@@ -257,13 +257,10 @@ class BlockchainTransaction < ApplicationRecord
 
   # Дім ЗНАЧЕННЯ ознаки «цей burn є СЛЕШЕМ». ⚠️ Після [ARCH.95] це вже НЕ
   # дискримінатор напрямку — напрямок носить колонка `direction` нижче. Константа
-  # відповідає на вужче питання: яка ПРИЧИНА вилучення з обігу є слешингом (база
-  # розміру — [`05_05 §3`](../../docs/05_05_Slashing_and_Risk_Policy.md)). Рід
-  # операції ⊥ її причина: сьогодні burn пише лише slash, але друга причина
-  # вилучення з обігу не мусить нести `sourceable: NaasContract` — саме таким було
-  # ESG-погашення, зняте [ARCH.95] (В) 2026-10-26.
-  # Живих споживачів два — інваріант `slash_intent_must_be_a_burn` нижче й межа «одна
-  # шкода — один слеш на кластер» у `Slashing::CauseEvidence`.
+  # відповідає на вужче питання: яка ПРИЧИНА вилучення з обігу була слешингом.
+  # ⊕ [DOC-T.131 · W2] Писача рядків спалення й споживачів константи в коді немає з
+  # зрізу W2 (2026-12-03); вона лишається до W1 разом з історичними рядками спалення,
+  # які несуть `sourceable: NaasContract`.
   BURN_SOURCEABLE_TYPE = "NaasContract"
 
   # [ARCH.95 ⚖️ 2026-08-25] Напрямок руху коштів — ЯВНА колонка, не деривація.
@@ -279,7 +276,7 @@ class BlockchainTransaction < ApplicationRecord
   # властивістю, тож наступна причина вилучення без колонки знову порахувалась би
   # емісією мовчки.
   #
-  # ⛔ Знак `amount` напрямку НЕ несе й нести не буде: slash пишеться ДОДАТНИМ.
+  # ⛔ Знак `amount` напрямку НЕ несе й нести не буде: спалення пишеться ДОДАТНИМ.
   # Читай `direction`, ніколи не вгадуй зі знака.
   enum :direction, { mint: "mint", burn: "burn" }, prefix: true, default: "mint"
 
@@ -308,7 +305,7 @@ class BlockchainTransaction < ApplicationRecord
   # [G4/ARCH.97] One-Home ЧИСТОЇ ЕМІСІЇ: Σ(mints) − Σ(burns).
   #
   # 🔴 **«Дзеркало `totalSupply()`» — правда лише доти, доки кожен burn-рядок є `_burn`
-  # НАШОГО контракту** (сьогодні — лише slash). Вилучення через чужий контракт є
+  # НАШОГО контракту** (історично — лише slash; писача немає з W2). Вилучення через чужий контракт є
   # трансфером: on-chain supply не падає, а тут віднімається, бо рядок несе
   # `direction: :burn` — і `ChainAuditService` (поріг 0.0001) читав би легальну дію як
   # фрод. Так стояло ESG-погашення через KlimaDAO до його зняття ([ARCH.95] (В)); нова
@@ -317,14 +314,14 @@ class BlockchainTransaction < ApplicationRecord
   # 🔴 **Рахує ЛИШЕ `:confirmed`, і межа несуча** [DOC-T.89, названо 2026-08-26]:
   # `:manual_review` канон оголошує age-unbounded BY DESIGN, і саме туди їде
   # ambiguous-broadcast batchMint («міг landed»). Отже монети, що ЙМОВІРНО існують
-  # on-chain, для бази слешингу і org/cluster-поверхонь дорівнюють нулю
+  # on-chain, для аудиту supply і org/cluster-поверхонь дорівнюють нулю
   # НАЗАВЖДИ — доки людина не розсудить. Напрямок помилки безпечний (недо-, не
   # над-облік), але він не нульовий, і жоден дім цього доти не називав.
   #
   # Вилучення з обігу теж `carbon_coin` і теж доходить до `:confirmed`, але on-chain
   # ЗМЕНШУЄ supply — тож сумувати його позитивно роздуває результат на 2×burn.
-  # Причина вилучення сьогодні одна — slash (`BlockchainBurningService#create_slash_intent!`),
-  # і вона несе `direction: :burn`.
+  # Писача вилучення з обігу немає з зрізу W2 (2026-12-03); історичні рядки слешу несуть
+  # `direction: :burn`.
   #
   # 🔴 **[ARCH.95] Дискримінатор — колонка `direction`, а не `sourceable_type`.**
   # Доти тут стояв `IS DISTINCT FROM 'NaasContract'`, і та форма мала ДВІ ціни:
@@ -362,8 +359,9 @@ class BlockchainTransaction < ApplicationRecord
   # `NOT NULL`-колонка цю вісь зняла, тож `= 'mint'` тут достатній і безпечний.
   #
   # 🔴 Координата кластера резолвиться ДВОМА шляхами, і друга гілка не косметична —
-  # рівно як у `for_cluster` [ARCH.96]: slash-інтент «останнього дерева» чіпляється
-  # прямо до `cluster` з `wallet: nil`, тож `LEFT JOIN` через гаманець його не бачить.
+  # рівно як у `for_cluster` [ARCH.96]: кластерний рядок (Celo-винагорода, історичний
+  # слеш «останнього дерева») чіпляється прямо до `cluster` з `wallet: nil`, тож
+  # `LEFT JOIN` через гаманець його не бачить.
   # `COALESCE` зводить обидві координати в одну вісь групування.
   #
   # 🔴 **Нуль ТУТ виміряний, а не фабрикований — і цю межу треба тримати поруч із
@@ -431,50 +429,6 @@ class BlockchainTransaction < ApplicationRecord
 
   # [MULTICHAIN]: blockchain_network визначає мережу транзакції
   validates :blockchain_network, inclusion: { in: %w[evm solana celo] }
-
-  # 🔴 [ARCH.95] Інваріант, а НЕ деривація — і різниця тут несуча.
-  #
-  # Деривація («якщо `sourceable_type` = NaasContract, значить burn») — це рівно те,
-  # що присуд ARCH.95 зняв: вона за побудовою не бачить вилучення без `sourceable`
-  # (таким було ESG-погашення до його зняття), тобто відновила б half-fix. Інваріант
-  # робить зворотне: він НІЧОГО не виводить, а лише не дає slash-інтенту поїхати мінтом.
-  #
-  # Ціна названа: писач, що забуде `direction: :burn` на slash-шляху, дістане ГУЧНУ
-  # відмову замість тихого завищення емісії — а завищення тут годує базу розміру
-  # спалення (L1-якір — до розшивання 2026-11-29, DOC-T.131). Це також один із двох живих споживачів `BURN_SOURCEABLE_TYPE` після
-  # того, як напрямок переїхав у колонку (другий — `Slashing::CauseEvidence`).
-  validate :slash_intent_must_be_a_burn
-
-  def slash_intent_must_be_a_burn
-    return unless sourceable_type == BURN_SOURCEABLE_TYPE
-    return if direction_burn?
-
-    errors.add(:direction, "slash-інтент мусить нести напрямок :burn [ARCH.95]")
-  end
-
-  # [ARCH.45 / ARCH.51] ЄДИНИЙ живий money-path intent-marker guard: незавершена tx у `window`
-  # (включно з `:manual_review` — можливо-landed виплата під ручною звіркою блокує re-pay).
-  # ⚠️ `window`-bound тут НЕ прунить, і це вимір, а не оцінка: `OR` робить кандидатом КОЖНУ
-  # партицію, тож `created_at` лишається самим лише `Filter` (EXPLAIN 2026-08-07: 9 із 9 листів
-  # у плані). Доти цей рядок стверджував протилежне — і три call-site-коментарі успадкували
-  # заяву звідси. Ціна прийнятна свідомо (обґрунтування нижче), але вона Є. Покриває всю
-  # родину (burn 2h; insurance / Etherisc 7d — знято зрізом W3; Solana payout 7d — W5); `:manual_review` + configurable window роблять його суворо потужнішим за колишній
-  # flat `in_flight`-scope (видалено в ARCH.51 як dead code — 0 callerів). DRY-джерело lookup-патерну
-  # для BurningService — єдиного живого викликача (InsurancePayoutWorker знято зрізом W3, BatchPayoutService — W5). Anchor має власний
-  # `EthereumAnchor.in_flight` (окремий live scope, 1-week вікно).
-  #
-  # [ARCH.45 fix] `:manual_review` — БЕЗ часової межі (лише pending/sent зв'язані `window`). Ambiguous
-  # possibly-landed slash/payout переживає re-fire cron через ДНІ: щоденний slash-cron (02:00) і
-  # погодинний Solana-payout (знятий зрізом W5) re-fire-ли б ПІСЛЯ спливу вузького вікна (burn 2h, Solana 7d) →
-  # детермінований double-burn / double-pay (не гонка — календар). manual_review надрідкісний
-  # (потребує людської звірки) + `sourceable`/`wallet_id` індекси звужують lookup, тож втрата
-  # created_at-prune не б'є по гарячому шляху. ⚠️ Втрата ця — на ВСЬОМУ запиті, не «на цій гілці»:
-  # `OR` знімає прунінг цілком, а не лише для manual_review-диз'юнкта. Індекс, а не партиційний
-  # відбір, і є тим, що тримає вартість. SQL: (status=5) OR (status∈{0,4} ∧ у вікні).
-  scope :unsettled_within, ->(window) {
-    where(status: [ :pending, :sent, :manual_review ])
-      .where("status = ? OR created_at > ?", statuses[:manual_review], window.ago)
-  }
 
   # --- РЕЗОЛЮЦІЯ ВЛАСНИКА ---
   # Дім ОДИН, і він мусить відповідати рівно так, як `for_organization` (↑): інакше
@@ -800,8 +754,8 @@ class BlockchainTransaction < ApplicationRecord
   rescue StandardError => e
     # Прикраса екрана НЕ сміє вбити money-шлях. `commit_records` не має `rescue`
     # (лише `ensure`), тож виняток із `after_*_commit` пролітає нагору з `create!`
-    # — а на сайтах створення це коштувало б: slash та Solana осіли б у
-    # `manual_review` через збій кабелю.
+    # — а на сайтах створення це коштувало б: мінт осів би у `manual_review`
+    # через збій кабелю.
     # Стеля названа: втрачений пульс не повторюється — глядач побачить рядок
     # після перезавантаження, бо сама транзакція в БД уже є.
     Rails.logger.warn "📡 [UI.4] broadcast_new_transaction ##{id}: #{e.message}"

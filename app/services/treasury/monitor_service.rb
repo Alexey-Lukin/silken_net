@@ -9,7 +9,8 @@ module Treasury
   # 💰 TREASURY MONITOR SERVICE (Централізований моніторинг Oracle Wallets)
   # =========================================================================
   # Перевіряє баланси Oracle-підписантів ГРОШОВОГО шляху (per-signer після INF.22 key-спліту):
-  #   - Polygon (MATIC) → MINTER (мінт SCC/SFC) + SLASHER (слешинг)
+  #   - Polygon (MATIC) → MINTER (мінт SCC)
+  #   ⊕ [DOC-T.131 · W2] Гаманець слешера знято зрізом W2 2026-12-03 (бекенд-тримача ролі немає).
   #   ⊕ [DOC-T.131 · W3] Activation-gated aux-підписанта (Etherisc) знято зрізом W3 2026-12-02.
   #   ⊕ [DOC-T.131 · W5] Celo (cUSD) і Solana (SOL fee-payer + флоат USDC) знято зрізом W5.
   # ⛔ Гаманця тижневого якоря (Ethereum L1) тут немає свідомо: його газ і глибини
@@ -24,7 +25,7 @@ module Treasury
   # =========================================================================
   class MonitorService < ApplicationService
     # [INF.22] Один гаманець = один запис: після key-спліту на мережі живе КІЛЬКА
-    # dedicated-підписантів (Polygon: minter/slasher) — моніторимо
+    # dedicated-підписантів — моніторимо
     # газ КОЖНОГО живого signer'а, не легасі base-EOA (та retired повністю).
     # Пороги (min_balance) — fallback; runtime-значення через SystemParameter
     # (адмін-параметр; on-chain-синку ці ключі не мали ніколи).
@@ -35,13 +36,6 @@ module Treasury
         role: :minter,
         min_balance: 0.05, currency: "MATIC", decimals: 18,
         param_key: "oracle_min_balance_matic"
-      },
-      polygon_slasher: {
-        network: "polygon", signer: "slasher",
-        env_rpc_key: "ALCHEMY_POLYGON_RPC_URL",
-        role: :slasher,
-        min_balance: 0.05, currency: "MATIC", decimals: 18,
-        param_key: "oracle_min_balance_matic_slasher"
       }
     }.freeze
 
@@ -151,7 +145,7 @@ module Treasury
 
       MINT_TOKEN_TYPES.each do |token_type|
         # 🔴 [ARCH.101] Напрямок ДЕРИВУЄТЬСЯ — інакше цей агрегат рахує спалення
-        # мінт-обсягом (slash пишеться ДОДАТНИМ і теж `carbon_coin`, теж доходить до
+        # мінт-обсягом (спалення пишеться ДОДАТНИМ і теж `carbon_coin`, теж доходить до
         # `:sent`/`:confirmed`). ⚠️ Ціна не косметична й зворотна за знаком до
         # очікуваної: перебравши стелю, детектор смикає `trip_mint_circuit!` — тобто
         # ВЕЛИКЕ СПАЛЕННЯ вимикало б ЛЕГІТИМНИЙ мінтинг того самого токена. Дискримінатор

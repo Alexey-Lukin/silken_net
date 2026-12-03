@@ -165,9 +165,9 @@ RSpec.describe MintingRollbackService do
 
     # 🔴 [ARCH.101] Пін стереже БАЛАНС, не текст. Спалення нічого не блокувало, тож
     # рефанду не має — а без гарда воно падало у legacy-мінт-гілку, бо `locked_points`
-    # у слеш-інтенті `nil` ЗА КОНСТРУКЦІЄЮ (`create_slash_intent!` його не ставить),
-    # тобто той самий `nil` означає тут ДВІ різні речі. Далі гілка множила МОНЕТИ на
-    # курс (`amount × EMISSION_THRESHOLD`) і «повертала» результат як бали.
+    # у рядку спалення `nil` ЗА КОНСТРУКЦІЄЮ, тобто той самий `nil` означає тут ДВІ
+    # різні речі. Далі гілка множила МОНЕТИ на курс (`amount × EMISSION_THRESHOLD`) і
+    # «повертала» результат як бали. Писача спалення немає з W2; рядки й гард — до W1.
     # ⚠️ Числа підібрані так, щоб мутація була ГУЧНОЮ: 2 × 10 000 = 20 000 балів проти
     # 5 000 наявних, тож без гарда спрацював би навіть `elsif`-злив усього залишку в нуль.
     it "does not touch balances when the row is a burn" do
@@ -179,10 +179,7 @@ RSpec.describe MintingRollbackService do
       described_class.call(transactions: BlockchainTransaction.where(id: tx.id))
 
       expect(wallet.reload.locked_balance).to eq(5_000)
-      # [ARCH.62, 2026-09-22] Статус лишається `:pending`: слеш-інтент без хеша тримає
-      # СЛЕШЕР між `create_slash_intent!` і `mark_as_sent!`, а `fail!` під живим слешем
-      # відкрив би in-flight guard для другого спалення. Несуча половина ARCH.101 —
-      # баланс не чіпається — стоїть як стояла.
+      # Рядок спалення відкат мінту не чіпає зовсім — ні баланс, ні статус.
       expect(tx.reload.status).to eq("pending")
     end
 

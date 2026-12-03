@@ -14,13 +14,9 @@ en:
       actuator_stuck: 'Actuator ‘%{name}’ (%{endpoint}) has been recorded active for %{stuck_for_min} min past the window of command #%{command_id}. Rails lost track of it and reset the record. The physical state is unknown — verify the device on site.'
       actuator_stuck_stop_queued: 'Actuator ‘%{name}’ (%{endpoint}) has been recorded active for %{stuck_for_min} min past the window of command #%{command_id}. Rails lost track of it, queued a STOP for the next gateway poll and reset the record. The physical state is unknown — verify the device on site.'
       attractor_destabilised: "🌀 ATTRACTOR: Destabilisation (Z: %{z_value})."
-      burn_failure: 'Critical burn failure for %{amount} SCC. Possible loss of control over the contracted balance. Error: %{error}'
-      burn_failure_ambiguous: 'Critical burn failure for %{amount} SCC — the transaction may have landed; DO NOT retry automatically, reconcile on the explorer first. Possible loss of control over the contracted balance. Error: %{error}'
       canary_trip: "🐦 CANARY: __stack_chk_fail on the node (stack frame overwritten — possible attack on the LoRa/AT parser; the node reincarnated itself). DID: %{did}, seq: %{seq}"
       chainsaw_detected: "🪚 SUSPECTED LOGGING: field check needed. DID: %{did}"
       chainsaw_detected_panic: "🪚 SUSPECTED LOGGING (PANIC-TX): field check needed. DID: %{did}"
-      cluster_data_blackout: 'Cluster-wide data blackout (%{target_date}): possible gateway failure / Starlink blackout (force-majeure). Slashing NOT applied — Field Audit required (Category C, 05_05 §5).'
-      cluster_small_sample_degradation: 'Small-sample degradation (%{target_date}): %{critical_count} of %{total_trees} trees critical. The percentage threshold degenerates below 5 trees — a single tree crosses it — so NO auto-slash; Field Audit decides (Category C, 05_05 §5).'
       emergency_response_all_unavailable: 'Emergency response NOT dispatched: no %{device_type} actuator in this cluster is reachable right now. Installed: %{installed}; behind a silent gateway: %{silent_gateway}; not in a working state: %{out_of_service}. This protocol step was not executed; the other steps are unaffected.'
       emergency_response_expired: 'Emergency command for actuator ‘%{name}’ (%{endpoint}) EXPIRED in the gateway queue before it was issued: its relevance window (%{relevance_min} min) ran out before the gateway asked for it. The command was NOT executed; later commands for this actuator are unaffected.'
       emergency_response_gateway_faulty: 'Emergency response NOT dispatched to actuator ‘%{name}’ (%{endpoint}): its gateway has been declared faulty (uplink lost), even though its liveness window has not yet run out. A command behind such a gateway would only wait for the faulty-gateway sweeper to reap it. The emergency response will not repeat on its own once the gateway recovers; the rest of the cluster is unaffected.'
@@ -31,7 +27,6 @@ en:
       emergency_response_unconfirmed: 'Emergency command for actuator ‘%{name}’ (%{endpoint}) was issued to the gateway, but its delivery was NOT confirmed within its relevance window (%{relevance_min} min): the command was removed from the queue, and whether it was executed is UNKNOWN. Later commands for this actuator are unaffected.'
       emergency_response_unrecorded: 'Emergency command for actuator ‘%{name}’ (%{endpoint}) was RECEIVED by the gateway — its echo confirmed it — but the platform could not record the delivery: the actuator record or the command itself fails validation. The command has been removed from the queue; until the record is fixed, every next command for this actuator will meet the same fate.'
       entropy_pre_stress: "🎲 PRE-STRESS SIGNAL: Z-distribution entropy of cluster %{cluster_name} dropped to %{entropy_score} (threshold: %{threshold}). Analysis of %{sample_count} measurements over the last 24 hours points to homogenisation of tree responses — forest stress may be starting."
-      field_audit_escalated_c_to_a: 'Field Audit %{date}: node %{uid} enclosure breached — act №%{act}, photo %{photo}. Escalation C→A: direct Category-A evidence recorded on site.'
       fire_detected: "🔥 CATASTROPHE: Temperature %{temperature_c}°C (threshold: %{fire_limit}). Fire risk!"
       firmware_fault: "⚙️ FIRMWARE FAULT: mruby VM error / device unprovisioned — re-flash/OTA required. DID: %{did}"
       firmware_reverted: "⏮️ FIRMWARE REVERTED: node on embedded baseline, OTA version %{burned_version} burned by fallback — re-issue only with a version above it. DID: %{did}"
@@ -42,7 +37,7 @@ en:
       gateway_reset_fault: "⚙️ GATEWAY FIRMWARE FAULT: Queen %{uid} rebooted via %{cause} — our own code hung or crashed. Re-flash/OTA required; NOT the operator's fault."
       gateway_uplink_degraded: "📵 UPLINK: Queen %{uid} accumulated %{fail_count} failed flush conversations — LTE/Starlink is degrading, telemetry is holding on retry."
       gateway_weak_signal: "📡 LINK: Weak signal on %{uid} (CSQ: %{csq}). Risk of batch loss."
-      global_blackout: "🛰️ GLOBAL BLACKOUT: no telemetry arrived for %{target_date}. Possible Starlink outage or mass gateway failure — Field Audit (Cat-C), slashing NOT applied."
+      global_blackout: "🛰️ GLOBAL BLACKOUT: no telemetry arrived for %{target_date}. Possible Starlink outage or mass gateway failure, not operator negligence — Field Audit required."
       hardware_decay: 'Hardware Decay: node %{did} requires replacement.'
       hydrological_stress: "💧 DROUGHT: Hydrological stress."
       mint_volume_anomaly: 'Mint-volume anomaly [ARCH.62] %{token_type}: %{volume} minted in the last %{window} exceeds the configured ceiling (%{ceiling}). Possible firmware/pipeline bug or misused MINTER key. Verify recent mint tx before topping the ceiling.'
@@ -54,14 +49,6 @@ en:
       queen_silent: "👑 Queen %{uid} has been silent for %{silent_for_min} min (last contact %{last_seen_at}). Cluster without uplink — tree telemetry is not arriving."
       queen_uplink_lost: "🆘 Queen %{uid} lost ALL uplinks (%{reason}; vcap=%{vcap_mv}, uptime=%{uptime_min}min). The cry arrived via Helium — telemetry is buffering, a visit is required."
       queen_uplink_lost_reported: "🆘 Queen %{uid} lost ALL uplinks (%{reason}; vcap=%{vcap_mv}, uptime=%{uptime_min}min, reported_at=%{reported_at}). The cry arrived via Helium — telemetry is buffering, a visit is required."
-      slash_evasion_cluster: 'Slash evasion (cluster #%{cluster_id}): Category A evidence exists, but the holder moved out all SCC before the verdict was executed (requested %{requested_burn} SCC, on-chain balance ≈0). Burning is impossible — a legal/manual track is required (05_05 §3.2).'
-      slash_evasion_tree: 'Slash evasion (tree %{tree_did}): Category A evidence exists, but the holder moved out all SCC before the verdict was executed (requested %{requested_burn} SCC, on-chain balance ≈0). Burning is impossible — a legal/manual track is required (05_05 §3.2).'
-      slash_frozen_evidence_spent_cluster: 'Slashing blocked (cluster #%{cluster_id}): a burn under another contract of this cluster (a slash or a forfeiture) was recorded after this Category A evidence — one harm, one slash. Nothing burned — Field Audit decides whether this is a separate harm (Category C, 05_05 §3.2/§5).'
-      slash_frozen_evidence_spent_tree: 'Slashing blocked (tree %{tree_did}): a burn under another contract of this cluster (a slash or a forfeiture) was recorded after this Category A evidence — one harm, one slash. Nothing burned — Field Audit decides whether this is a separate harm (Category C, 05_05 §3.2/§5).'
-      slash_frozen_indeterminate_cluster: 'Slashing blocked (cluster #%{cluster_id}): Category A evidence exists, but the MAGNITUDE of the damage is indeterminate (no AiInsight data for the date). Nothing burned — Field Audit required (Category C, 05_05 §3.2/§5).'
-      slash_frozen_indeterminate_tree: 'Slashing blocked (tree %{tree_did}): Category A evidence exists, but the MAGNITUDE of the damage is indeterminate (no AiInsight data for the date). Nothing burned — Field Audit required (Category C, 05_05 §3.2/§5).'
-      slash_frozen_no_evidence_cluster: 'Slashing blocked (cluster #%{cluster_id}): no direct Category A evidence. Nothing burned — Field Audit required (Category C, 05_05 §3.2/§5).'
-      slash_frozen_no_evidence_tree: 'Slashing blocked (tree %{tree_did}): no direct Category A evidence. Nothing burned — Field Audit required (Category C, 05_05 §3.2/§5).'
       soldier_reset_fault: "⚙️ FIRMWARE FAULT: the tree node rebooted via %{cause} — our own code hung or crashed. Re-flash/OTA required; NOT the operator's fault. DID: %{did}"
       telemetry_divergence_detected: "⚠️ DCI DIVERGENCE: device and server Lorenz state disagreed for %{target_date}. A signal to investigate, not a fraud verdict."
       tree_silent: "🌳 Node %{did} has been silent for ~%{silent_for_h} h (last transmission %{last_seen_at}, threshold %{threshold_h} h). Silent health and death/theft are indistinguishable until a heartbeat — go and listen."
@@ -76,11 +63,10 @@ en:
       oracle_balance_recovered: 'Balance %{network}/%{signer} recovered: %{balance} %{currency} (threshold %{threshold} %{currency}).'
       orbital_exhausted: Orbital verification failed after prolonged canopy/cloud cover. Manual DAO audit required.
       system_closed: Closed by the system.
-      tree_left_active: Node %{did} left active (%{status}) — a human/slashing case owns it now; silence is no longer anomalous.
+      tree_left_active: Node %{did} left active (%{status}) — a person set this status; silence is no longer anomalous.
       tree_returned: Node %{did} is back on the air (%{seen_at}).
     row:
       acknowledge: Acknowledge & Resolve →
-      evidence_locked: "🔒 Category A evidence — the platform closes it"
       resolve_confirm: 'Confirm threat localisation for alert #%{id}?'
       resolved: "✓ Resolved"
       severity_aria: 'Severity: %{severity}'
@@ -134,7 +120,5 @@ en:
       queen_offline: Queen Offline
       queen_uplink_lost: Queen Uplink Lost
       severe_drought: Severe Drought
-      slash_dispatch_failed: Slash Dispatch Failed
       system_fault: System Fault
       telemetry_divergence: Telemetry Divergence
-      vandalism_breach: Vandalism Breach

@@ -13,16 +13,15 @@ RSpec.describe Security::Web3NetworkGuard do
       }
     end
 
-    # [E.2 / ARCH.47] A clean strict env uses PHYSICALLY SEPARATE minter + slasher keys.
-    # A bare-ORACLE_PRIVATE_KEY-only env is NOT clean — both roles would resolve to one
-    # address and collide on a single oracle lock (the canon 00_04 §6 rule, now boot-enforced).
+    # [INF.22] A clean strict env carries the dedicated minter key; a bare-ORACLE_PRIVATE_KEY-only
+    # env is NOT clean (retired shared fallback). The slasher key and the mint↔slash lock-collision
+    # check (ARCH.47) left with block W2 (2026-12-03): no backend signer holds the slasher role.
     # The silent-address set (treasury + SCC/SFC + the L1 anchor) is part of a clean signer env:
     # its read-sites fail SILENT (rescue umbrellas), so boot presence is the only loud gate it has.
     # (The Solana signer set left with the Solana rail — DOC-T.131 · W5.)
     let(:clean_env) do
       mainnet_rpcs.merge(
         "ORACLE_MINTER_PRIVATE_KEY"      => "b" * 64,
-        "ORACLE_SLASHER_PRIVATE_KEY"     => "c" * 64,
         "DAO_TREASURY_ADDRESS"           => "0x#{'a' * 40}",
         "CARBON_COIN_CONTRACT_ADDRESS"   => "0x#{'b' * 40}",
         "ETHEREUM_ANCHOR_CONTRACT"       => "0x#{'d' * 40}"
@@ -35,7 +34,7 @@ RSpec.describe Security::Web3NetworkGuard do
       "projects/p/locations/europe-west1/keyRings/silken-sign-ew1/cryptoKeys/oracle-minter/cryptoKeyVersions/1"
     end
 
-    it "passes a clean mainnet env (separate minter + slasher)" do
+    it "passes a clean mainnet env" do
       expect(described_class.violations(clean_env)).to be_empty
     end
 
@@ -241,46 +240,19 @@ RSpec.describe Security::Web3NetworkGuard do
         .to include(a_string_matching(/\[oracle-key\].*ORACLE_MINTER_KMS_KEY_VERSION.*resource name/))
     end
 
-    it "flags minter and slasher sealed into the SAME key version (one address, one lock — ARCH.47)" do
-      env = clean_env.except("ORACLE_MINTER_PRIVATE_KEY", "ORACLE_SLASHER_PRIVATE_KEY")
-                     .merge("ORACLE_MINTER_KMS_KEY_VERSION" => kms_name, "ORACLE_SLASHER_KMS_KEY_VERSION" => kms_name)
-      expect(described_class.violations(env)).to include(a_string_matching(/\[oracle-key\].*SAME signer key/))
-    end
-
     it "does not judge KMS names outside the signer process (a class that reads nothing judges nothing)" do
       env = clean_env.merge("ORACLE_MINTER_KMS_KEY_VERSION" => "garbage")
       expect(described_class.violations(env, signer_process: false)).not_to include(a_string_matching(/KMS/))
     end
 
-    # --- oracle lock-key collision (ARCH.47) ------------------------------
+    # --- retired shared fallback (INF.22) --------------------------------
 
-    it "flags a legacy-only env as retired + both signer keys missing (no silent fallback)" do
+    it "flags a legacy-only env as retired + the signer key missing (no silent fallback)" do
       # Pre-split deploy config: only the shared base key set. The guard must refuse it
-      # loudly on all three counts rather than let the roles silently resolve anywhere.
+      # loudly on both counts rather than let the role silently resolve anywhere.
       violations = described_class.violations(mainnet_rpcs.merge("ORACLE_PRIVATE_KEY" => "a" * 64))
       expect(violations).to include(a_string_matching(/RETIRED/))
       expect(violations).to include(a_string_matching(/minting/))
-      expect(violations).to include(a_string_matching(/slashing/))
-    end
-
-    it "flags identical specific minter + slasher keys" do
-      env = mainnet_rpcs.merge(
-        "ORACLE_MINTER_PRIVATE_KEY"  => "e" * 64,
-        "ORACLE_SLASHER_PRIVATE_KEY" => "e" * 64
-      )
-      expect(described_class.violations(env)).to include(a_string_matching(/\[oracle-key\].*SAME signer key/))
-    end
-
-    it "flags a 0x-vs-bare collision (same secret, different prefix)" do
-      env = mainnet_rpcs.merge(
-        "ORACLE_MINTER_PRIVATE_KEY"  => "0x#{'e' * 64}",
-        "ORACLE_SLASHER_PRIVATE_KEY" => "e" * 64
-      )
-      expect(described_class.violations(env)).to include(a_string_matching(/\[oracle-key\].*SAME signer key/))
-    end
-
-    it "does NOT flag a collision when minter and slasher differ" do
-      expect(described_class.violations(clean_env)).not_to include(a_string_matching(/SAME signer key/))
     end
 
     # --- silent-address set: presence + format (the silent-failure class) ----
@@ -342,15 +314,6 @@ RSpec.describe Security::Web3NetworkGuard do
         env = mainnet_rpcs.merge("ORACLE_MINTER_PRIVATE_KEY" => "not-a-hex-key")
         expect(described_class.violations(env, **kwargs))
           .to include(a_string_matching(/\[oracle-key\].*hex/))
-      end
-
-      it "still flags a lock-key collision when both keys are present" do
-        env = mainnet_rpcs.merge(
-          "ORACLE_MINTER_PRIVATE_KEY"  => "e" * 64,
-          "ORACLE_SLASHER_PRIVATE_KEY" => "e" * 64
-        )
-        expect(described_class.violations(env, **kwargs))
-          .to include(a_string_matching(/SAME signer key/))
       end
 
       it "still flags a testnet RPC" do

@@ -72,10 +72,10 @@ RSpec.describe Views::Shared::UI::ActionBadge do
       expect(badge_html("blockchain_tx_to_sent")).to include("bg-status-warning")
     end
 
-    # Доти підрядкові CRUD-регекси клали slash-вердикти в neutral — найгучніша
+    # Доти підрядкові CRUD-регекси клали деструктивні дії в neutral — найгучніша
     # дія журналу була найтихішим бейджем.
-    it "colours a slash verdict as destructive" do
-      expect(badge_html("slash_verdict_burn")).to include("bg-status-danger")
+    it "colours a destructive literal action as destructive" do
+      expect(badge_html("maintenance_photo_purged")).to include("bg-status-danger")
     end
 
     it "falls open to neutral on an unknown action" do

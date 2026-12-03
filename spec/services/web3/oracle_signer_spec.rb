@@ -7,12 +7,11 @@ require "eth"
 RSpec.describe Web3::OracleSigner do
   # [SEC.17] Пін таблиці role → ENV. Таблиця дублюється тут НАВМИСНО: гейт, що читав би
   # мапу з самого коду, стверджував би ту саму помилку, що й код. Дублікат ловить і
-  # copy-paste (дві ролі на одному ENV → E.2 mint⊥burn тихо колапсує в один ключ), і
+  # copy-paste (дві ролі на одному ENV тихо колапсують в один ключ), і
   # переїзд ролі на чужу змінну.
   def self.role_env_table
     {
       minter:   "ORACLE_MINTER_PRIVATE_KEY",
-      slasher:  "ORACLE_SLASHER_PRIVATE_KEY",
       anchor:   "ETHEREUM_ANCHOR_PRIVATE_KEY"
     }.freeze
   end
@@ -85,8 +84,8 @@ RSpec.describe Web3::OracleSigner do
       expect(described_class.for(:minter)).to be_a(Web3::LocalEnvSigner)
     end
 
-    it "has a KMS axis for the two roles the keyring provisions and no other" do
-      expect(described_class::KMS_KEY_ENVS.keys).to match_array(%i[minter slasher])
+    it "has a KMS axis for the one backend role the keyring provisions and no other" do
+      expect(described_class::KMS_KEY_ENVS.keys).to match_array(%i[minter])
     end
   end
 

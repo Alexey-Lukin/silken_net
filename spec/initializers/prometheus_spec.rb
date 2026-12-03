@@ -13,11 +13,6 @@ RSpec.describe SilkenNet::Metrics do
     expect(metric).to be_a(Prometheus::Client::Counter)
   end
 
-  it "registers scc_slashed_total counter" do
-    metric = described_class::REGISTRY.get(:silkennet_scc_slashed_total)
-    expect(metric).to be_a(Prometheus::Client::Counter)
-  end
-
   it "registers rpc_errors_total counter with network and error_type labels" do
     metric = described_class::REGISTRY.get(:silkennet_rpc_errors_total)
     expect(metric).to be_a(Prometheus::Client::Counter)
@@ -73,11 +68,6 @@ RSpec.describe SilkenNet::Metrics do
   # -----------------------------------------------------------------------
 
   describe "S2.4 — new worker-specific metrics registration" do
-    it "registers slashing_events_total counter with reason label" do
-      metric = described_class::REGISTRY.get(:silkennet_slashing_events_total)
-      expect(metric).to be_a(Prometheus::Client::Counter)
-    end
-
     it "registers ota_chunks_sent_total counter with firmware_version label" do
       metric = described_class::REGISTRY.get(:silkennet_ota_chunks_sent_total)
       expect(metric).to be_a(Prometheus::Client::Counter)
@@ -100,15 +90,6 @@ RSpec.describe SilkenNet::Metrics do
   end
 
   describe "S2.4 — new metrics increment behavior" do
-    it "increments slashing_events_total by reason" do
-      metric = described_class::SLASHING_EVENTS_TOTAL
-      before_val = metric.get(labels: { reason: "tree_death" })
-
-      metric.increment(labels: { reason: "tree_death" })
-
-      expect(metric.get(labels: { reason: "tree_death" })).to eq(before_val + 1.0)
-    end
-
     it "increments ota_chunks_sent_total by firmware_version" do
       metric = described_class::OTA_CHUNKS_SENT_TOTAL
       before_val = metric.get(labels: { firmware_version: "2.0.0" })
@@ -148,10 +129,6 @@ RSpec.describe SilkenNet::Metrics do
   end
 
   describe "metric constants are accessible" do
-    it "exposes SLASHING_EVENTS_TOTAL" do
-      expect(described_class::SLASHING_EVENTS_TOTAL).to be_a(Prometheus::Client::Counter)
-    end
-
     it "exposes OTA_CHUNKS_SENT_TOTAL" do
       expect(described_class::OTA_CHUNKS_SENT_TOTAL).to be_a(Prometheus::Client::Counter)
     end
@@ -251,28 +228,11 @@ RSpec.describe SilkenNet::Metrics do
   end
 
   # -----------------------------------------------------------------------
-  # ARCH.45: money-path idempotency observability (slash SLO + DeadSet; Solana payout SLO — знято W5)
+  # ARCH.45: money-path idempotency observability (DeadSet; slash SLO — знято W2, Solana payout SLO — W5)
   # -----------------------------------------------------------------------
   describe "ARCH.45 — money-path idempotency observability" do
-    %i[
-      silkennet_slash_attempts_total
-      silkennet_slash_success_total
-    ].each do |name|
-      it "registers #{name} counter" do
-        expect(described_class::REGISTRY.get(name)).to be_a(Prometheus::Client::Counter)
-      end
-    end
-
     it "registers sidekiq_dead_set_size gauge" do
       expect(described_class::REGISTRY.get(:silkennet_sidekiq_dead_set_size)).to be_a(Prometheus::Client::Gauge)
-    end
-
-    it "increments slash attempts/success counters" do
-      [ described_class::SLASH_ATTEMPTS_TOTAL, described_class::SLASH_SUCCESS_TOTAL ].each do |m|
-        before_val = m.get
-        m.increment
-        expect(m.get).to eq(before_val + 1.0)
-      end
     end
 
     it "sets the dead_set_size gauge" do

@@ -36,7 +36,11 @@ class MintingRollbackService < ApplicationService
     # завжди `nil`, і legacy-гілка `perform_safe_rollback` зняла б `amount × 10 000`
     # балів зі спільного холду гаманця, тобто чужі живі мінти. Його долю вирішує
     # власний тракт (писачів знято зрізами W5/W3, рядки — до W1), не відкат мінту.
-    txs = resolve_transactions.to_a.select(&:own_currency?)
+    # 🔴 [ARCH.101] І лише МІНТИ: у рядка спалення `locked_points` теж `nil`, і та сама
+    # legacy-гілка помножила б його МОНЕТИ на курс і «повернула» вигадані бали з холду.
+    # Напрямок читаємо з колонки, ніколи зі знака. Писача спалення немає з зрізу W2
+    # (2026-12-03), рядки — до W1; гард стоїть, доки стоїть колонка `direction`.
+    txs = resolve_transactions.to_a.select(&:own_currency?).reject(&:burn?)
     return if txs.blank?
 
     txs.each { |tx| rollback_transaction!(tx) }
@@ -90,8 +94,6 @@ class MintingRollbackService < ApplicationService
   # `:failed` на `:sent`) → подвійне зарахування. Row-lock той самий, яким бере claim
   # (`BlockchainMintingService#claim_for_dispatch`), тож рядок, узятий між нашим SELECT-ом і
   # записом, ми побачимо вже `:processing`. Порядок локів — рядок → гаманець, як у `fail`.
-  # ⛔ Слеш-інтент без хеша — теж не наш: його тримає слешер між `create_slash_intent!` і
-  # `mark_as_sent!`, а сирота такого інтенту однаково «повтор слешингу не автоматизовано».
   # [SLASH-1] Другий писач `silkennet_blockchain_tx_reverted_total`: revert, який поллер не
   # дочитав (вичерпав ретраї), знаходиться тут — і без інкременту алерт його не бачив би.
   # Один раз на хеш у межах проходу: рядки батчу ділять квитанцію.
@@ -105,8 +107,6 @@ class MintingRollbackService < ApplicationService
   end
 
   def rollback_unbroadcast!(tx)
-    return if tx.burn?
-
     ActiveRecord::Base.transaction do
       fresh = BlockchainTransaction.where(id: tx.id, created_at: tx.created_at).lock.pick(:status)
       if fresh == "pending"
@@ -185,16 +185,6 @@ class MintingRollbackService < ApplicationService
   def perform_safe_rollback(tx)
     Rails.logger.fatal "☠️ [Web3] Капітуляція транзакції ##{tx.id}. Запуск протоколу повернення активів..."
 
-    # 🔴 [ARCH.101] СПАЛЕННЯ сюди доходить, і мовчазний дефолт нижче порахував би
-    # його мінтом. `locked_points` у slash-інтенті `nil` ЗА КОНСТРУКЦІЄЮ
-    # (`create_slash_intent!` його просто не ставить), тож `||`-гілка, написана під
-    # legacy-мінти, ловить і його — а далі множить МОНЕТИ на 10 000 і «повертає»
-    # вигадані бали з `locked_balance`. ⚠️ Корінь не в арифметиці, а в тому, що
-    # `locked_points == nil` означає ДВІ різні речі («до нової ери» ⊥ «спалення»),
-    # і дискримінатор написано лише під першу. Напрямок деривуємо, ніколи не
-    # вгадуємо зі знака: slash пишеться ДОДАТНИМ.
-    return rollback_burn_intent!(tx) if tx.burn?
-
     ActiveRecord::Base.transaction do
       tx.wallet.with_lock do
         # Legacy-fallback (rows до locked_points-ери мінтились на 10k-дефолті) —
@@ -235,21 +225,6 @@ class MintingRollbackService < ApplicationService
     # :failed), який файрить і на сирий `update!` вище. Не повертати власний виклик —
     # голий Turbo `broadcast_update` рендерив дефолтний неіснуючий партіал `wallets/_wallet`
     # → MissingTemplate обривав `txs.each`, лишаючи locked_balance решти батчу замороженим.
-  end
-
-  # [ARCH.101] Слеш-інтент, що не покинув бекенд (`tx_hash` відсутній — on-chain НЕ
-  # сталося нічого). Балансів не чіпаємо взагалі: спалення нічого не блокувало, тож
-  # «повертати» нема чого — і саме тут проходила б хибна арифметика мінт-гілки.
-  # ⚠️ Слід гучний свідомо: вилучення БУЛО присуджено і не виконалось, а цей сервіс
-  # переспроби слешингу не веде — тому подія мусить бути видною в логах, доки
-  # повторний тракт не заведено (→ `00_07` ARCH.101).
-  def rollback_burn_intent!(tx)
-    Rails.logger.warn "🔥 [Web3] Слеш-інтент ##{tx.id} не виконано (RPC). Балансів НЕ змінено; повтор слешингу не автоматизовано."
-
-    tx.update!(
-      status: :failed,
-      notes: "Rollback: Постійний збій RPC. Спалення НЕ виконано, балансів не змінено (ARCH.101)."
-    )
   end
 
   # Ескалація до ручної перевірки: кошти залишаються заблокованими,

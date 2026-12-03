@@ -100,7 +100,6 @@ module TreeChronicle
     # missing` інакше змусив би тримати чотири однакові копії кожного емодзі.
     ALERT_ICONS = {
       "severe_drought"       => "\u{1F4A7}",
-      "vandalism_breach"     => "\u{1F6A8}",
       "fire_detected"        => "\u{1F525}",
       "system_fault"         => "\u26A0",
       # ⛔ ІСТОРИЧНИЙ (писача знято 2026-09-05, дім присуду — enum `EwsAlert`): гліф
@@ -117,8 +116,7 @@ module TreeChronicle
       "emergency_response_undeliverable" => "\u{1F6AB}",
       "comms_fault" => "\u{1F4E1}",
       "hardware_fault" => "\u{1F527}",
-      "telemetry_divergence" => "\u{1F500}",
-      "slash_dispatch_failed" => "\u{1F4B8}"
+      "telemetry_divergence" => "\u{1F500}"
     }.freeze
 
     # Fail-open: невідомий тип малює generic-попередження, а не валить сторінку.

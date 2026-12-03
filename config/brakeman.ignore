@@ -1,10 +1,6 @@
 {
   "ignored_warnings": [
     {
-      "fingerprint": "965acb5849720e216bd24db753af56c9366521d4a6a12665f21b038b3b6f1e33",
-      "note": "Kredis.lock is a Redis distributed lock, not SQL. String interpolation is used for the Redis key name in blockchain burning service (INF.22: dedicated ORACLE_SLASHER_PRIVATE_KEY, fallback chain removed; the key derives from Eth::Key.address, never user input). [SEC.17] The fingerprint moved because the address now comes through the Web3::OracleSigner seam instead of a direct Eth::Key call — the expression changed, the grounds for the ignore did not."
-    },
-    {
       "fingerprint": "5b88435adb1e5165d1804612b6bca650e9109d69b60d01b268e493a41d9d0386",
       "note": "Kredis.lock is a Redis distributed lock, not SQL. String interpolation is used for the Redis key name in blockchain minting service; the key derives from Eth::Key.address, never user input. [ARCH.106] The TTL now lives in the MINT_LOCK_TTL constant rather than a literal — deliberately no number here: this fingerprint is keyed on the expression, so a note that restates the value goes stale in exactly the pass that re-fingerprints it (the previous note still said '30s to 120s' after the value moved). [SEC.17] Re-fingerprinted again when the signer moved behind the Web3::OracleSigner seam — this is the second refactor to invalidate these five entries, and both times the breach surfaced only in CI, since no local hook runs brakeman."
     }

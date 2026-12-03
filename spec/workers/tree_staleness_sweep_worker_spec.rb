@@ -111,7 +111,7 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
     end
 
     it "активний cluster-level field_audit (blackout) глушить per-tree fan-out" do
-      EwsAlert.escalate_field_audit!(cluster: cluster, message_key: "cluster_data_blackout")
+      EwsAlert.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
       silent_tree
 
       expect { sweep }
@@ -121,9 +121,10 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
     # 🔴 [ARCH.110] Дзеркало піна вище, і саме воно несе присуд: cluster-level
     # field_audit, що НЕ стверджує нечутності, глушити тишу не сміє. Доти
     # slash-freeze, порожній баланс і озброєний страховий кандидат викидали ВСІ
-    # дерева кластера з dead-man switch'а — тиша гасилась грішми.
-    it "slash-freeze НЕ глушить per-tree fan-out — він про кошти, не про чутність" do
-      EwsAlert.escalate_field_audit!(cluster: cluster, message_key: "slash_frozen_no_evidence_cluster")
+    # дерева кластера з dead-man switch'а — тиша гасилась грішми. Живого такого
+    # продюсера після зрізу W2 немає, тож ключ вигаданий — фільтр лишається.
+    it "cluster-level field_audit поза SILENCE_ASSERTING_KEYS НЕ глушить per-tree fan-out" do
+      EwsAlert.escalate_field_audit!(cluster: cluster, message_key: "probe_other_cause")
       silent_tree
 
       expect { sweep }
@@ -157,7 +158,7 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
     end
 
     it "НЕ резолвить cluster-level field_audit (tree_id nil — не наш сигнал)" do
-      EwsAlert.escalate_field_audit!(cluster: cluster, message_key: "cluster_data_blackout")
+      EwsAlert.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
       tree = create(:tree, cluster: cluster)
       tree.mark_seen! # свіже дерево в кластері ≠ спростування blackout-ескалації
 
@@ -197,7 +198,7 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
       sweep
       alert = EwsAlert.alert_type_field_audit.last
 
-      tree.update_columns(status: :removed) # людське рішення; slashing веде кейс
+      tree.update_columns(status: :removed) # людське рішення: тиша вже не аномалія
       described_class.new.perform
 
       expect(alert.reload.status_resolved?).to be(true)

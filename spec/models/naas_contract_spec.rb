@@ -8,197 +8,6 @@ RSpec.describe NaasContract, type: :model do
     silence_broadcasts!(:tree_map)
   end
 
-  describe "#check_cluster_health!" do
-    let(:organization) { create(:organization) }
-    let(:cluster) { create(:cluster, organization: organization) }
-    let(:contract) { create(:naas_contract, organization: organization, cluster: cluster, status: :active) }
-    let(:target_date) { Time.current.utc.to_date - 1 }
-
-    context "when contract is not active" do
-      it "returns early without checking" do
-        contract.update_column(:status, described_class.statuses[:draft])
-        expect { contract.check_cluster_health!(target_date) }.not_to change { contract.reload.status }
-      end
-    end
-
-    context "when cluster has no active trees" do
-      it "returns early" do
-        expect { contract.check_cluster_health!(target_date) }.not_to change { contract.reload.status }
-      end
-    end
-
-    # [SLASH-1] Cluster-wide blackout = gateway-fault / force-majeure signature,
-    # NOT negligence → must NOT auto-burn (05_05 §6). Route to Field Audit.
-    context "when Oracle is silent (no daily insights) — cluster-wide blackout" do
-      it "does NOT slash (no breach, no burn)" do
-        create(:tree, cluster: cluster, status: :active)
-        cluster.reload
-
-        contract.check_cluster_health!(target_date)
-
-        expect(contract.reload).to be_status_active
-        expect(BurnCarbonTokensWorker.jobs.size).to eq(0)
-      end
-
-      it "raises a :field_audit escalation for the cluster (NOT :system_fault — gap-D)" do
-        create(:tree, cluster: cluster, status: :active)
-        cluster.reload
-
-        expect { contract.check_cluster_health!(target_date) }
-          .to change { EwsAlert.where(cluster: cluster, alert_type: :field_audit).count }.by(1)
-      end
-    end
-
-    context "when health is within threshold" do
-      it "does not trigger slashing" do
-        trees = create_list(:tree, 10, cluster: cluster, status: :active)
-
-        trees.each do |tree|
-          create(:ai_insight, analyzable: tree, target_date: target_date, stress_index: 0.2)
-        end
-
-        cluster.reload
-        contract.check_cluster_health!(target_date)
-
-        expect(contract.reload).to be_status_active
-      end
-    end
-
-    context "when critical anomalies exceed 20% threshold" do
-      it "routes to the chokepoint (:degraded) without pre-breaching [SLASH-1]" do
-        trees = create_list(:tree, 10, cluster: cluster, status: :active)
-
-        # 3 out of 10 trees with stress >= 1.0 (30% > 20% threshold)
-        trees[0..2].each do |tree|
-          create(:ai_insight, analyzable: tree, target_date: target_date, stress_index: 1.0)
-        end
-        trees[3..9].each do |tree|
-          create(:ai_insight, analyzable: tree, target_date: target_date, stress_index: 0.1)
-        end
-
-        cluster.reload
-
-        expect(contract.check_cluster_health!(target_date)).to eq(:degraded)
-        expect(contract.reload).to be_status_active # breach is async (chokepoint), not pre-set
-      end
-    end
-
-    context "when critical anomalies are exactly at 20% threshold" do
-      it "does not trigger slashing" do
-        trees = create_list(:tree, 10, cluster: cluster, status: :active)
-
-        # 2 out of 10 trees (20% = threshold, not exceeded)
-        trees[0..1].each do |tree|
-          create(:ai_insight, analyzable: tree, target_date: target_date, stress_index: 1.0)
-        end
-        trees[2..9].each do |tree|
-          create(:ai_insight, analyzable: tree, target_date: target_date, stress_index: 0.1)
-        end
-
-        cluster.reload
-        contract.check_cluster_health!(target_date)
-
-        expect(contract.reload).to be_status_active
-      end
-    end
-
-    context "when deceased trees are present" do
-      it "ignores deceased trees in calculations (Active Soul Counting)" do
-        active_trees = create_list(:tree, 5, cluster: cluster, status: :active)
-        create_list(:tree, 5, cluster: cluster, status: :deceased)
-
-        active_trees.each do |tree|
-          create(:ai_insight, analyzable: tree, target_date: target_date, stress_index: 0.1)
-        end
-
-        cluster.reload
-        contract.check_cluster_health!(target_date)
-
-        expect(contract.reload).to be_status_active
-      end
-    end
-
-    context "when SQL subquery optimization" do
-      it "uses subquery instead of loading all tree IDs into memory" do
-        create(:tree, cluster: cluster, status: :active)
-        create(:ai_insight,
-          analyzable: cluster.trees.active.first,
-          target_date: target_date,
-          stress_index: 0.1
-        )
-
-        # Verify the query uses a subquery (WHERE analyzable_id IN (SELECT ...))
-        # rather than loading IDs into an array (WHERE analyzable_id IN (1, 2, 3, ...))
-        queries = []
-        callback = ->(_name, _start, _finish, _id, payload) {
-          queries << payload[:sql] if payload[:sql]&.include?("ai_insights")
-        }
-
-        cluster.reload
-        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-          contract.check_cluster_health!(target_date)
-        end
-
-        insight_query = queries.find { |q| q.include?("analyzable_type") }
-        expect(insight_query).to be_present
-        # The subquery should contain SELECT "trees"."id" FROM "trees"
-        expect(insight_query).to include("SELECT")
-        expect(insight_query).to include("trees")
-      end
-    end
-  end
-
-  # [ARCH.100] Доти цей блок звався «cluster timezone integration» і мав ДОВОДИТИ, що пояс
-  # кластера обирає добу аудиту. Він нічого не доводив: єдине його твердження стояло під
-  # `if nz_yesterday != utc_yesterday`, тобто мовчало більшу частину доби, а всередині
-  # умови перевіряло `be_status_active` — стан, у якому контракт і так народжується.
-  # Тепер пін стереже властивість, від якої залежать гроші: пояс НЕ впливає на присуд.
-  describe "reporting-date anchor vs cluster timezone" do
-    let(:organization) { create(:organization) }
-    let(:contract) { create(:naas_contract, organization: organization, cluster: cluster, status: :active) }
-
-    # ⚠️ Час заморожено на реальному моменті крона (02:00 UTC) НАВМИСНО: локальна доба
-    # розходиться з добою звіту лише у вікні `UTC-година < |offset|`, тож без заморозки
-    # обидва приклади дві третини доби були б зелені на зламаному коді.
-    let(:cron_moment) { Time.utc(2026, 8, 13, 2, 0, 0) }
-
-    def seed_healthy_day!
-      tree = create(:tree, cluster: cluster, status: :active)
-      create(:ai_insight, analyzable: tree, insight_type: :daily_health_summary,
-                          target_date: AiInsight.reporting_date, stress_index: 0.05)
-      cluster.reload
-    end
-
-    context "when the cluster sits west of UTC-2 (the whole of the Americas)" do
-      let(:cluster) { create(:cluster, organization: organization, time_zone: "America/Manaus") }
-
-      # 🔴 Регрес ARCH.100. Доти дефолт брав «вчора» в поясі кластера, а інсайт лежав за
-      # UTC-добою агрегатора — і здоровий ліс щоночі діставав `:blackout`, тобто виклик
-      # людини в поле й невиплачену Celo-винагороду.
-      it "returns :healthy on a healthy day instead of a fabricated blackout" do
-        travel_to(cron_moment) do
-          # ліхтар: без розходження дат приклад стеріг би порожнечу
-          expect(Time.use_zone("America/Manaus") { Date.yesterday }).not_to eq(AiInsight.reporting_date)
-          seed_healthy_day!
-
-          expect(contract.check_cluster_health!).to eq(:healthy)
-        end
-      end
-    end
-
-    context "when the cluster sits east of UTC" do
-      let(:cluster) { create(:cluster, organization: organization, time_zone: "Pacific/Auckland") }
-
-      it "returns the same verdict on the same data" do
-        travel_to(cron_moment) do
-          seed_healthy_day!
-
-          expect(contract.check_cluster_health!).to eq(:healthy)
-        end
-      end
-    end
-  end
-
   describe "#terminate_early!" do
     let(:organization) { create(:organization) }
     let(:cluster) { create(:cluster, organization: organization) }
@@ -224,31 +33,16 @@ RSpec.describe NaasContract, type: :model do
       expect { contract.terminate_early! }.to raise_error(RuntimeError, /Мінімальний термін/)
     end
 
-    it "enqueues BurnCarbonTokensWorker when burn_accrued_points is true" do
-      contract.update!(burn_accrued_points: true)
+    # [BIZ.22, ⚖️ 2026-08-30] Опція 1 MSA: refund/fee у результаті НЕ існують, а форфейтуру
+    # знято зрізом W2 (⚖️ founder 2026-12-03, Q1) — розірвання повертає лише `true` і нічого
+    # не ставить у чергу. Негативний пін стереже, щоб redemption-механіка чи спалення не
+    # повернулись у контракт сервісу тихо (offering_lexicon_check перейменовану форму не ловить).
+    it "returns true and enqueues nothing — no refund, fee or forfeiture under MSA Option 1" do
+      contract.update!(early_exit_fee_percent: 10)
 
-      contract.terminate_early!
-
-      expect(BurnCarbonTokensWorker.jobs.size).to eq(1)
-    end
-
-    it "does not enqueue BurnCarbonTokensWorker when burn_accrued_points is false" do
-      contract.update!(burn_accrued_points: false)
-
-      contract.terminate_early!
-
-      expect(BurnCarbonTokensWorker.jobs.size).to eq(0)
-    end
-
-    # [BIZ.22, ⚖️ 2026-08-30] Опція 1 MSA: refund/fee у результаті НЕ існують —
-    # негативний пін стереже, щоб redemption-механіка не повернулась у контракт
-    # сервісу тихо (offering_lexicon_check перейменовану форму не ловить).
-    it "returns burned only — no refund/fee keys exist under MSA Option 1" do
-      contract.update!(early_exit_fee_percent: 10, burn_accrued_points: false)
-
-      result = contract.terminate_early!
-
-      expect(result).to eq({ burned: false })
+      expect(contract.terminate_early!).to be(true)
+      # Єдина джоба — аудит-слід переходу в `:cancelled` [ARCH.57].
+      expect(Sidekiq::Worker.jobs.map { |j| j["class"] } - %w[AuditLogWorker]).to be_empty
     end
   end
 
@@ -261,12 +55,6 @@ RSpec.describe NaasContract, type: :model do
       contract.update!(early_exit_fee_percent: 15)
 
       expect(contract.reload.early_exit_fee_percent).to eq(15)
-    end
-
-    it "reads and writes burn_accrued_points" do
-      contract.update!(burn_accrued_points: true)
-
-      expect(contract.reload.burn_accrued_points).to be(true)
     end
 
     it "reads and writes min_days_before_exit" do
@@ -343,38 +131,6 @@ RSpec.describe NaasContract, type: :model do
     end
   end
 
-  describe "cluster health verdict (via ContractHealthCheckService)" do
-    let(:organization) { create(:organization) }
-    let(:cluster) { create(:cluster, organization: organization) }
-
-    it "routes absence-of-data to Field Audit (:blackout) without enqueuing a burn" do
-      contract = create(:naas_contract, organization: organization, cluster: cluster, status: :active)
-      create(:tree, cluster: cluster, status: :active)
-      cluster.reload
-
-      expect(contract.check_cluster_health!(Time.current.utc.to_date - 1)).to eq(:blackout)
-
-      expect(BurnCarbonTokensWorker.jobs.size).to eq(0)
-      expect(contract.reload).to be_status_active
-    end
-
-    it "enqueues the burn worker (:degraded) on >20% critical stress, without pre-breaching" do
-      contract = create(:naas_contract, organization: organization, cluster: cluster, status: :active)
-      trees = create_list(:tree, 10, cluster: cluster, status: :active)
-      # [SLASH-1] >20% critical stress (data present, NOT a blackout) → chokepoint adjudicates
-      # slash-vs-freeze. Breach is async (set only by a real positive-A slash), so NOT pre-set.
-      target = Time.current.utc.to_date - 1
-      trees[0..2].each { |t| create(:ai_insight, analyzable: t, target_date: target, stress_index: 1.0) }
-      trees[3..9].each { |t| create(:ai_insight, analyzable: t, target_date: target, stress_index: 0.1) }
-      cluster.reload
-
-      expect(contract.check_cluster_health!(target)).to eq(:degraded)
-
-      expect(BurnCarbonTokensWorker.jobs.size).to eq(1)
-      expect(contract.reload).to be_status_active
-    end
-  end
-
   # =========================================================================
   # AASM STATE MACHINE
   # =========================================================================
@@ -410,14 +166,6 @@ RSpec.describe NaasContract, type: :model do
       end
     end
 
-    describe "#breach!" do
-      it "transitions from active to breached" do
-        contract = create(:naas_contract, organization: organization, cluster: cluster, status: :active)
-        contract.breach!
-        expect(contract.reload).to be_status_breached
-      end
-    end
-
     describe "#cancel!" do
       it "transitions from draft to cancelled" do
         contract = create(:naas_contract, organization: organization, cluster: cluster, status: :draft)
@@ -443,8 +191,8 @@ RSpec.describe NaasContract, type: :model do
   end
 
   # [ARCH.57] Кожна зміна статусу контракту → audit-ланцюг організації.
-  # Хук = saved_change_to_status? — МУСИТЬ ловити і raw update!-шляхи (breach у
-  # BlockchainBurningService, cancel у ContractTerminationService йдуть повз AASM).
+  # Хук = saved_change_to_status? — МУСИТЬ ловити і raw update!-шлях (cancel у
+  # ContractTerminationService іде повз AASM).
   describe "contract audit-trail [ARCH.57]" do
     let!(:oracle) do
       create(:user, :super_admin, email_address: "oracle.executioner@system.silkennet.com",
@@ -462,16 +210,16 @@ RSpec.describe NaasContract, type: :model do
       expect(attrs["metadata"]).to include("from" => "draft", "to" => "active")
     end
 
-    it "records a raw update!(status:) that bypasses AASM (the production breach/cancel path)" do
+    it "records a raw update!(status:) that bypasses AASM (the production cancel path)" do
       contract.update!(status: :active)
       AuditLogWorker.jobs.clear
 
-      expect { contract.update!(status: :breached) }
+      expect { contract.update!(status: :cancelled) }
         .to change { AuditLogWorker.jobs.size }.by(1)
 
       attrs = AuditLogWorker.jobs.last["args"].first
-      expect(attrs["action"]).to eq("naas_contract_to_breached")
-      expect(attrs["metadata"]).to include("from" => "active", "to" => "breached")
+      expect(attrs["action"]).to eq("naas_contract_to_cancelled")
+      expect(attrs["metadata"]).to include("from" => "active", "to" => "cancelled")
     end
 
     it "does not record non-status updates" do

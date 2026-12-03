@@ -26,9 +26,8 @@ RSpec.describe "Kamal secrets files through Kamal's own parser [B4 / INF.27]" do
       "ALCHEMY_POLYGON_RPC_URL"  => "CANOPY_ALCHEMY_POLYGON_RPC_URL",
       "ALCHEMY_ETHEREUM_RPC_URL" => "CANOPY_ALCHEMY_ETHEREUM_RPC_URL",
       # [OPS.37 ⚖️ 2026-09-02] the testnet signer set behind canopy's own job role — same overlay,
-      # same parser, same two verdicts (the Solana remaps left with the Solana rail, W5).
+      # same parser, same two verdicts (the Solana remaps left with the Solana rail, W5; the slasher, W2).
       "ORACLE_MINTER_PRIVATE_KEY"      => "CANOPY_ORACLE_MINTER_PRIVATE_KEY",
-      "ORACLE_SLASHER_PRIVATE_KEY"     => "CANOPY_ORACLE_SLASHER_PRIVATE_KEY",
       "ETHEREUM_ANCHOR_PRIVATE_KEY"    => "CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY"
     }
   end

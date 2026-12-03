@@ -37,12 +37,7 @@ class SystemParameter < ApplicationRecord
     # W1 — minting / Dynamic Tax
     emission_threshold:       { value_type: "integer", category: "tokenomics", min: 1_000,  max: 100_000 },
     dynamic_tax_rate:         { value_type: "decimal", category: "minting",    min: 0,      max: 0.10 },
-    insurance_pool_threshold: { value_type: "integer", category: "insurance",  min: 10_000, max: 1_000_000 },
-    # W2 — slashing (05_05 §3)
-    slash_threshold:          { value_type: "float",   category: "alerts",     min: 0.05,   max: 1.0 },
-    stress_threshold:         { value_type: "float",   category: "alerts",     min: 0.65,   max: 1.0 }, # [E.64] floor above every stress-seam output (§7 «Z alone never slashes»)
-    slash_gamma:              { value_type: "float",   category: "alerts",     min: 1.0,    max: 3.0 },
-    slash_penalty_factor_max: { value_type: "float",   category: "alerts",     min: 1.0,    max: 5.0 }
+    insurance_pool_threshold: { value_type: "integer", category: "insurance",  min: 10_000, max: 1_000_000 }
   }.freeze
 
   # Attributes a writer merges into a row for a bounded key.
@@ -81,7 +76,7 @@ class SystemParameter < ApplicationRecord
 
   # Primary API: fetch a parameter with cached lookup and default fallback.
   #
-  #   SystemParameter.current(:slash_gamma, default: 1.3)
+  #   SystemParameter.current(:emission_threshold, default: 10_000)
   #
   # Returns the typed value or the default if the key is not found.
   # Cache TTL: 24 hours (invalidated on update via after_commit).
@@ -107,8 +102,8 @@ class SystemParameter < ApplicationRecord
 
   # Bulk fetch multiple parameters at once. Returns a Hash.
   #
-  #   SystemParameter.current_values(slash_gamma: 1.3, slash_penalty_factor_max: 2.0)
-  #   # => { slash_gamma: 1.3, slash_penalty_factor_max: 2.0 }
+  #   SystemParameter.current_values(emission_threshold: 10_000, dynamic_tax_rate: 0.02)
+  #   # => { emission_threshold: 10_000, dynamic_tax_rate: 0.02 }
   def self.current_values(**defaults)
     defaults.each_with_object({}) do |(key, default_val), result|
       result[key] = current(key, default: default_val)

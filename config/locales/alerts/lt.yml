@@ -14,13 +14,9 @@ lt:
       actuator_stuck: 'Vykdiklis „%{name}“ (%{endpoint}) laikomas aktyviu %{stuck_for_min} min po komandos #%{command_id} lango pabaigos. Rails prarado jo pėdsaką ir grąžino įrašą į ramybės būseną. Fizinė būsena nežinoma — patikrinkite įrenginį vietoje.'
       actuator_stuck_stop_queued: 'Vykdiklis „%{name}“ (%{endpoint}) laikomas aktyviu %{stuck_for_min} min po komandos #%{command_id} lango pabaigos. Rails prarado jo pėdsaką, įtraukė STOP į eilę iki kito šliuzo užklausimo ir grąžino įrašą į ramybės būseną. Fizinė būsena nežinoma — patikrinkite įrenginį vietoje.'
       attractor_destabilised: "🌀 ATRAKTORIUS: Destabilizacija (Z: %{z_value})."
-      burn_failure: 'Kritinis %{amount} SCC sudeginimo gedimas. Galimas sutartinio likučio kontrolės praradimas. Error: %{error}'
-      burn_failure_ambiguous: 'Kritinis %{amount} SCC sudeginimo gedimas — operacija galėjo įvykti; NEKARTOTI automatiškai, pirma patikrink naršyklėje. Galimas sutartinio likučio kontrolės praradimas. Error: %{error}'
       canary_trip: "🐦 KANARĖLĖ: __stack_chk_fail mazge (perrašytas steko kadras — galima ataka prieš LoRa/AT analizatorių; mazgas persikrovė pats). DID: %{did}, seq: %{seq}"
       chainsaw_detected: "🪚 ĮTARIAMAS KIRTIMAS: reikia patikrinti vietoje. DID: %{did}"
       chainsaw_detected_panic: "🪚 ĮTARIAMAS KIRTIMAS (PANIC-TX): reikia patikrinti vietoje. DID: %{did}"
-      cluster_data_blackout: 'Viso klasterio duomenų pertrūkis (%{target_date}): galimas šliuzo gedimas / Starlink pertrūkis (force-majeure). Slashing NETAIKYTAS — reikalingas Field Audit (C kategorija, 05_05 §5).'
-      cluster_small_sample_degradation: 'Mažos imties degradacija (%{target_date}): %{critical_count} iš %{total_trees} medžių kritiniai. Procentinis slenkstis išsigimsta esant mažiau nei 5 medžiams — jį kerta vienas medis — todėl auto-slash NETAIKYTAS; sprendžia Field Audit (C kategorija, 05_05 §5).'
       emergency_response_all_unavailable: 'Avarinis atsakas NEIŠSIŲSTAS: šiuo metu šiame klasteryje nepasiekiama nė viena %{device_type} pavara. Įrengta: %{installed}; už tylinčių vartų: %{silent_gateway}; ne darbinės būsenos: %{out_of_service}. Šis protokolo žingsnis neįvykdytas; kitiems žingsniams tai įtakos neturi.'
       emergency_response_expired: 'Avarinės komandos pavarai „%{name}“ (%{endpoint}) galiojimas baigėsi vartų eilėje, dar prieš ją išduodant: jos prasmingumo langas (%{relevance_min} min.) baigėsi anksčiau, nei vartai jos paprašė. Komanda NEĮVYKDYTA; tolesnių šios pavaros komandų tai neveikia.'
       emergency_response_gateway_faulty: 'Avarinis atsakas NEIŠSIŲSTAS pavarai „%{name}“ (%{endpoint}): jos vartai paskelbti sugedusiais (prarastas ryšys), nors gyvybingumo langas dar nepasibaigė. Komanda už tokių vartų tik lauktų, kol ją pašalins sugedusių vartų valytuvas. Vartams atsigavus, avarinis atsakas savaime nepasikartos; likusios klasterio dalies tai neveikia.'
@@ -31,7 +27,6 @@ lt:
       emergency_response_unconfirmed: 'Avarinė komanda pavarai „%{name}“ (%{endpoint}) išduota vartams, tačiau jos pristatymas NEPATVIRTINTAS per prasmingumo langą (%{relevance_min} min.): komanda pašalinta iš eilės, ir ar ji įvykdyta – NEŽINOMA. Tolesnių šios pavaros komandų tai neveikia.'
       emergency_response_unrecorded: 'Avarinę komandą pavarai „%{name}“ (%{endpoint}) vartai GAVO — tai patvirtino aidas, — tačiau platforma negalėjo užfiksuoti pristatymo: pavaros arba pačios komandos įrašas nepraeina patikros. Komanda pašalinta iš eilės; kol įrašas nepataisytas, tas pats ištiks kiekvieną kitą šios pavaros komandą.'
       entropy_pre_stress: "🎲 PRIEŠSTRESINIS SIGNALAS: klasterio %{cluster_name} Z pasiskirstymo entropija nukrito iki %{entropy_score} (slenkstis: %{threshold}). %{sample_count} matavimų analizė per pastarąsias 24 valandas rodo medžių atsakų homogenizaciją — galima miško streso pradžia."
-      field_audit_escalated_c_to_a: 'Field Audit %{date}: mazgo %{uid} korpusas atplėštas — aktas Nr.%{act}, nuotrauka %{photo}. Eskalavimas C→A: tiesioginis A kategorijos įrodymas, užfiksuotas vietoje.'
       fire_detected: "🔥 KATASTROFA: Temperatūra %{temperature_c}°C (slenkstis: %{fire_limit}). Gaisro rizika!"
       firmware_fault: "⚙️ PROGRAMINĖS ĮRANGOS GEDIMAS: mruby VM klaida / įrenginys neaprūpintas — reikalingas re-flash/OTA. DID: %{did}"
       firmware_reverted: "⏮️ PROGRAMINĖ ĮRANGA ATSTATYTA: mazgas ant embedded bazės, OTA versija %{burned_version} sudeginta per fallback — pakartotinis išleidimas tik su aukštesne versija. DID: %{did}"
@@ -42,7 +37,7 @@ lt:
       gateway_reset_fault: "⚙️ ŠLIUZO PROGRAMINĖS ĮRANGOS GEDIMAS: Queen %{uid} persikrovė dėl %{cause} — pakibo arba lūžo mūsų kodas. Reikalingas re-flash/OTA; tai NE operatoriaus kaltė."
       gateway_uplink_degraded: "📵 RYŠYS AUKŠTYN: Queen %{uid} sukaupė %{fail_count} nepavykusių flush pokalbių — LTE/Starlink degraduoja, telemetrija laikosi ant pakartojimų."
       gateway_weak_signal: "📡 RYŠYS: Silpnas signalas ties %{uid} (CSQ: %{csq}). Partijų praradimo rizika."
-      global_blackout: "🛰️ GLOBALUS PERTRŪKIS: už %{target_date} negauta jokių telemetrijos duomenų. Galima Starlink avarija arba masinis šliuzų gedimas — Field Audit (C kat.), slashing NETAIKYTAS."
+      global_blackout: "🛰️ GLOBALUS PERTRŪKIS: už %{target_date} negauta jokių telemetrijos duomenų. Galima Starlink avarija arba masinis šliuzų gedimas, o ne operatoriaus aplaidumas — reikalingas Field Audit."
       hardware_decay: 'Aparatūros nusidėvėjimas: mazgą %{did} reikia pakeisti.'
       hydrological_stress: "💧 SAUSRA: Hidrologinis stresas."
       mint_volume_anomaly: 'Mint-volume anomaly [ARCH.62] %{token_type}: %{volume} nukalta per %{window}, o tai viršija nustatytas lubas (%{ceiling}). Galimas programinės įrangos/konvejerio gedimas arba piktnaudžiavimas MINTER raktu. Patikrink naujausias mint tx prieš keliant lubas.'
@@ -54,14 +49,6 @@ lt:
       queen_silent: "👑 Queen %{uid} tyli %{silent_for_min} min (paskutinis kontaktas %{last_seen_at}). Klasteris be ryšio aukštyn — medžių telemetrija nepasiekia."
       queen_uplink_lost: "🆘 Queen %{uid} prarado VISUS ryšius aukštyn (%{reason}; vcap=%{vcap_mv}, uptime=%{uptime_min}min). Šauksmas atėjo per Helium — telemetrija buferizuojama, reikalingas išvykimas."
       queen_uplink_lost_reported: "🆘 Queen %{uid} prarado VISUS ryšius aukštyn (%{reason}; vcap=%{vcap_mv}, uptime=%{uptime_min}min, reported_at=%{reported_at}). Šauksmas atėjo per Helium — telemetrija buferizuojama, reikalingas išvykimas."
-      slash_evasion_cluster: 'Slash vengimas (klasteris #%{cluster_id}): A kategorijos įrodymas yra, bet turėtojas išvedė visus SCC prieš nuosprendžio vykdymą (prašyta %{requested_burn} SCC, on-chain likutis ≈0). Sudeginti neįmanoma — reikalingas teisinis/rankinis kelias (05_05 §3.2).'
-      slash_evasion_tree: 'Slash vengimas (medis %{tree_did}): A kategorijos įrodymas yra, bet turėtojas išvedė visus SCC prieš nuosprendžio vykdymą (prašyta %{requested_burn} SCC, on-chain likutis ≈0). Sudeginti neįmanoma — reikalingas teisinis/rankinis kelias (05_05 §3.2).'
-      slash_frozen_evidence_spent_cluster: 'Slashing užblokuotas (klasteris #%{cluster_id}): po šio A kategorijos įrodymo jau užregistruotas deginimas pagal kitą šio klasterio sutartį (slashing arba netesybos) — viena žala, vienas slashing. Nieko nesudeginta — Field Audit sprendžia, ar tai atskira žala (C kategorija, 05_05 §3.2/§5).'
-      slash_frozen_evidence_spent_tree: 'Slashing užblokuotas (medis %{tree_did}): po šio A kategorijos įrodymo jau užregistruotas deginimas pagal kitą šio klasterio sutartį (slashing arba netesybos) — viena žala, vienas slashing. Nieko nesudeginta — Field Audit sprendžia, ar tai atskira žala (C kategorija, 05_05 §3.2/§5).'
-      slash_frozen_indeterminate_cluster: 'Slashing užblokuotas (klasteris #%{cluster_id}): A kategorijos įrodymas yra, bet žalos MASTAS neapibrėžtas (nėra AiInsight duomenų tai datai). Nieko nesudeginta — reikalingas Field Audit (C kategorija, 05_05 §3.2/§5).'
-      slash_frozen_indeterminate_tree: 'Slashing užblokuotas (medis %{tree_did}): A kategorijos įrodymas yra, bet žalos MASTAS neapibrėžtas (nėra AiInsight duomenų tai datai). Nieko nesudeginta — reikalingas Field Audit (C kategorija, 05_05 §3.2/§5).'
-      slash_frozen_no_evidence_cluster: 'Slashing užblokuotas (klasteris #%{cluster_id}): nėra tiesioginio A kategorijos įrodymo. Nieko nesudeginta — reikalingas Field Audit (C kategorija, 05_05 §3.2/§5).'
-      slash_frozen_no_evidence_tree: 'Slashing užblokuotas (medis %{tree_did}): nėra tiesioginio A kategorijos įrodymo. Nieko nesudeginta — reikalingas Field Audit (C kategorija, 05_05 §3.2/§5).'
       soldier_reset_fault: "⚙️ PROGRAMINĖS ĮRANGOS GEDIMAS: medžio mazgas persikrovė dėl %{cause} — pakibo arba lūžo mūsų kodas. Reikalingas re-flash/OTA; tai NE operatoriaus kaltė. DID: %{did}"
       telemetry_divergence_detected: "⚠️ DCI NEATITIKIMAS: įrenginio ir serverio Lorenzo būsena nesutapo už %{target_date}. Tai signalas patikrinti, o ne sukčiavimo verdiktas."
       tree_silent: "🌳 Mazgas %{did} tyli ~%{silent_for_h} h (paskutinis siuntimas %{last_seen_at}, slenkstis %{threshold_h} h). Tyli sveikata ir mirtis/vagystė neatskiriamos iki heartbeat — reikia išvykti klausytis."
@@ -76,11 +63,10 @@ lt:
       oracle_balance_recovered: 'Balansas %{network}/%{signer} atkurtas: %{balance} %{currency} (riba %{threshold} %{currency}).'
       orbital_exhausted: Orbitinė patikra nepavyko dėl ilgai trukusios lajos/debesų dangos. Reikalingas rankinis DAO auditas.
       system_closed: Uždarė sistema.
-      tree_left_active: Mazgas %{did} nebe aktyvus (%{status}) — atvejį tvarko žmogus/slashing; tyla nebėra anomalija.
+      tree_left_active: Mazgas %{did} nebe aktyvus (%{status}) — būseną nustatė žmogus; tyla nebėra anomalija.
       tree_returned: Mazgas %{did} vėl eteryje (%{seen_at}).
     row:
       acknowledge: Patvirtinti ir išspręsti →
-      evidence_locked: "🔒 A kategorijos įrodymas — uždaro platforma"
       resolve_confirm: 'Patvirtinti grėsmės lokalizavimą įspėjimui #%{id}?'
       resolved: "✓ Išspręsta"
       severity_aria: 'Sunkumas: %{severity}'
@@ -134,7 +120,5 @@ lt:
       queen_offline: Queen neprisijungęs
       queen_uplink_lost: Prarastas Queen ryšys
       severe_drought: Didelė sausra
-      slash_dispatch_failed: Slash siuntimas nepavyko
       system_fault: Sistemos gedimas
       telemetry_divergence: Telemetrijos neatitikimas
-      vandalism_breach: Vandalizmo įsilaužimas

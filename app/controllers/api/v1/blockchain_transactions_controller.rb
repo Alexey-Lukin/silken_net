@@ -24,7 +24,7 @@ module Api
       LEDGER_WINDOW_DAYS = 90
 
       # GET /blockchain_transactions
-      # Глобальний аудит блокчейн-подій (Minting/Slashing) для Організації
+      # Глобальний аудит блокчейн-подій (мінт; історичні спалення) для Організації
       def index
         # [ARCH.98] One-Home: INNER JOIN через гаманець ховав cluster-sourced рядки
         # (Celo-винагорода, слеш останнього дерева) з АУДИТ-списку організації.
@@ -41,8 +41,8 @@ module Api
         # Вікно ставиться ДО фільтрів і до пагінації — воно звужує саму множину,
         # а не її зріз. AND на верхньому рівні: `for_organization` несе `OR`, але
         # той `OR` живе на `wallet_id`/`cluster_id`, тож партиційний відбір по
-        # `created_at` він не знімає (виміряно EXPLAIN'ом — на відміну від
-        # `unsettled_within`, де `created_at` сидить УСЕРЕДИНІ `OR` і прунінг гине).
+        # `created_at` він не знімає (виміряно EXPLAIN'ом; прунінг гине лише тоді,
+        # коли `created_at` сидить УСЕРЕДИНІ `OR`).
         @window_start = ledger_window_start
         @transactions = @transactions.where(created_at: @window_start..) if @window_start
 

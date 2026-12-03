@@ -1,90 +1,45 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # frozen_string_literal: true
 
+# Нічний прохід по кластерах: перерахунок кешованого `health_index` за добу звіту і звірка
+# денормалізованого лічильника дерев. ⊕ [DOC-T.131 · W2] Добовий суд договорів NaaS
+# (`NaasContract#check_cluster_health!` → повістка «блекаут кластера») знято зрізом W2
+# (⚖️ founder 2026-12-03, Q2-(А)); його три діри ведуть ноги `00_07` SILENCE-1 і S2.4.
 class ClusterHealthCheckWorker
   include Sidekiq::Job
   # Використовуємо чергу за замовчуванням. 3 ретраї — достатньо для логічних перевірок.
   sidekiq_options queue: "default", retry: 3
 
   def perform(date_string = nil)
-    # 1. СИНХРОНІЗАЦІЯ ДАТИ (The Audit Anchor)
-    # [ARCH.100] Доба аудиту = доба, якою інсайти ЗАПИСАНІ (`AiInsight.reporting_date`),
-    # а не «вчора» в поясі кожного кластера. Доти тут стояв per-tenant якір під обіцянкою
+    # [ARCH.100] Доба = доба, якою інсайти ЗАПИСАНІ (`AiInsight.reporting_date`), а не
+    # «вчора» в поясі кожного кластера. Доти тут стояв per-tenant якір під обіцянкою
     # «система масштабується від Бразилії до Індонезії» — і вимір показав протилежне:
     # Індонезія (UTC+7) збігалась, Бразилія (UTC−3) промахувалась ЩОНОЧІ, бо о 02:00 UTC
     # її локальне «вчора» на добу старше за те, яким агрегатор штампував інсайти.
     target_date = date_string.present? ? Date.parse(date_string) : AiInsight.reporting_date
 
-    Rails.logger.info "🕵️ [D-MRV Audit] Початок перевірки активних NaaS контрактів за #{target_date}"
-
-    # 1.5. ОНОВЛЕННЯ КЕШУ ЗДОРОВ'Я (Cached Health Index)
-    # Перераховуємо health_index для всіх кластерів і зберігаємо в БД — ОДНІЄЮ добою,
-    # тією ж, якою нижче судиться контракт.
+    # Кешований health_index (`Cluster#recalculate_health_index!` — єдиний викликач тут)
+    # і звірка лічильника — одним проходом, однією добою.
     Cluster.find_each do |c|
       c.recalculate_health_index!(target_date)
       audit_active_trees_count!(c)
     end
-
-    summary = { checked: 0, flagged: 0, errors: 0 }
-
-    # 2. ПЕРЕВІРКА ПОРУШЕНЬ (The Slashing Protocol)
-    # find_each захищає пам'ять сервера при великій кількості контрактів
-    NaasContract.status_active.find_each do |contract|
-      summary[:checked] += 1
-
-      begin
-        # [SLASH-1] Гілкуємо за VERDICT сервісу, а не за status_breached? — breach тепер
-        # асинхронний (ставиться лише на реальному positive-A слешингу в чокпоінті).
-        verdict = contract.check_cluster_health!(target_date)
-
-        case verdict
-        # `:insufficient_sample` [SLASH-1] іде сюди свідомо: кластер ФЛАГОВАНО (Field Audit
-        # створено), просто адъюдикація людська, а не автоматична. Якби він падав у
-        # default-гілку, малий кластер із критичним деревом зник би зі зведення — і виглядав
-        # би як «нічого не сталось».
-        when :degraded, :blackout, :insufficient_sample
-          summary[:flagged] += 1
-          Rails.logger.warn "🚨 [D-MRV] Контракт ##{contract.id} (Кластер: #{contract.cluster.name}) ФЛАГОВАНО (#{verdict}) за станом на #{target_date} — на адъюдикацію слешингу."
-        end
-        # :healthy · :skipped — без дії. [DOC-T.131 · W5] Здоровому кластеру доти йшла
-        # винагорода cUSD через Celo; рейку знято зрізом W5.
-
-      rescue StandardError => e
-        summary[:errors] += 1
-        Rails.logger.error "🛑 [D-MRV Error] Помилка аудиту контракту ##{contract.id}: #{e.message}"
-        # Продовжуємо аудит наступних лісів
-        next
-      end
-    end
-
-    Rails.logger.info "✅ [D-MRV Audit] Завершено. Оброблено: #{summary[:checked]}, Флаговано: #{summary[:flagged]}, Помилок: #{summary[:errors]}"
   end
 
   private
 
   # 🔴 [SLASH-1] Звірка денормалізованого `active_trees_count` із живим COUNT.
   #
-  # ⚠️ **Твердження про предмет цієї звірки ЗМІНИЛОСЬ [SLASH-1, ⚖️ 2026-08-26], і
-  # рядок мусить це сказати, бо мовчазна версія читалась би як чинна.** Доти
-  # лічильник годував ТРИГЕР слешингу (`total_active_trees` → поріг і межа
-  # виродження); тепер обидві половини читають `DailyHealthRouter#witnessing_trees`
-  # — тих, хто СПРАВДІ свідчив цієї доби, — бо мовчазне дерево не сміє рахуватись
-  # свідченням про власне виживання. РОЗМІР спалення знято з лічильника ще
-  # [⚖️ 2026-07-30].
+  # Предмет — ПОКАЗ: лічильник (з аліасом `Cluster#total_active_trees`) читають API
+  # договорів і кластерів, блупринт кластера, сторінки кластера, договору й організації,
+  # списки дерев і шлюзів. Без звірки число на екрані дрейфувало б без детектора.
+  # Грошовий вирок цього лічильника не питав і раніше (тригер і розмір слешингу читали
+  # тих, хто свідчив, і живий COUNT); слешинг знято зрізом W2 2026-12-03.
   #
-  # 🔑 Отже звірка більше НЕ стереже money-path — жоден грошовий вирок цього
-  # лічильника вже не питає. Вона лишається чинною на ІНШІЙ підставі: `blackout?`
-  # і `skipped?` читають його далі (обидва — питання «чи є взагалі активні
-  # дерева», де денормалізація доречна), а дрейф там веде до пропущеної або
-  # хибної Field-Audit-повістки. ⛔ Не знімати як «застарілу»: предмет звузився,
-  # не зник.
-  #
-  # ⚖️ Чому ЗВІРКА, а не перехід тригера на живий COUNT: вимір 2026-08-25 показав, що
+  # ⚖️ Чому ЗВІРКА, а не живий COUNT на кожному показі: вимір 2026-08-25 показав, що
   # реалізованих bypass-сайтів **нуль** (єдиний `update_all` по `Tree` пише `last_seen_at`),
-  # а обидва напрямки дрейфу безпечні для ГРОШЕЙ — занижений лічильник веде до
-  # `:insufficient_sample`/freeze, завищений до пропуску, і жоден не збільшує burn, бо
-  # розмір рахується окремо. Отже це сліпота, а не money-діра, і платити за неї щоденним
-  # COUNT по ВСІХ кластерах (саме тому колонка й з'явилась) було б дорожче за неї саму.
+  # тож це сліпота, а не діра, і платити за неї COUNT-ом на кожному рядку списку (саме
+  # тому колонка й з'явилась) було б дорожче за неї саму.
   # ⛔ І гейт на bypass відкинуто виміром: `update_all(sql)` зі змінною статично не
   # читається, тож детектор був би сліпий рівно до найнебезпечнішої форми.
   #
@@ -94,12 +49,12 @@ class ClusterHealthCheckWorker
     live = cluster.trees.active.count
     return if cached == live
 
-    Rails.logger.error "🔢 [SLASH-1 drift] Кластер ##{cluster.id}: active_trees_count=#{cached}, " \
-                       "живий COUNT=#{live} — тригер слешингу міряє хибний знаменник. " \
+    Rails.logger.error "🔢 [tree-count drift] Кластер ##{cluster.id}: active_trees_count=#{cached}, " \
+                       "живий COUNT=#{live} — екрани показують хибне число дерев. " \
                        "Причина завжди одна: писач статусу/кластера в обхід Tree-колбеків."
     SilkenNet::Metrics::CLUSTER_TREE_COUNT_DRIFT.set(live - cached, labels: { cluster_id: cluster.id.to_s })
   rescue StandardError => e
-    # Прилад, не гроші: збій звірки не сміє валити добовий аудит контрактів.
-    Rails.logger.warn "⚠️ [SLASH-1 drift] Звірка лічильника кластера ##{cluster.id} не вдалась: #{e.message}"
+    # Прилад: збій звірки не сміє валити перерахунок решти кластерів.
+    Rails.logger.warn "⚠️ [tree-count drift] Звірка лічильника кластера ##{cluster.id} не вдалась: #{e.message}"
   end
 end

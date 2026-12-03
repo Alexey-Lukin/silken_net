@@ -9,7 +9,7 @@
 #
 # - Sidekiq web3 queue size and latency
 # - Web3 RPC error rates (by network/type)
-# - Financial: SCC minted, locked funds, slashed tokens
+# - Financial: SCC minted, locked funds
 # - IoT: CoAP telemetry ingest rate and fraud detection
 #
 # The /metrics endpoint is secured via PrometheusCollector middleware
@@ -106,24 +106,6 @@ module SilkenNet
     MINT_STALL_PROBE_TIMESTAMP = REGISTRY.gauge(
       :silkennet_mint_stall_probe_timestamp_seconds,
       docstring: "Unix time of the last completed mint stall probe (freshness witness for silkennet_mint_eligible_unminted_depth)"
-    )
-
-    # Total tokens slashed (monotonic counter)
-    SCC_SLASHED_TOTAL = REGISTRY.counter(
-      :silkennet_scc_slashed_total,
-      docstring: "Total tokens slashed (burned due to cluster stress)"
-    )
-
-    # [ARCH.45] Slash attempts vs successes → slash success-rate SLO (06_03 §2.8),
-    # вимірюване як silkennet_slash_success_total / silkennet_slash_attempts_total.
-    SLASH_ATTEMPTS_TOTAL = REGISTRY.counter(
-      :silkennet_slash_attempts_total,
-      docstring: "Slash transactions attempted by BlockchainBurningService (SLO denominator)"
-    )
-
-    SLASH_SUCCESS_TOTAL = REGISTRY.counter(
-      :silkennet_slash_success_total,
-      docstring: "Slash transactions successfully broadcast — status→sent (SLO numerator)"
     )
 
     # Web3 RPC errors (labeled by network and error type)
@@ -444,8 +426,8 @@ module SilkenNet
     # Критично для масштабування: при мільйонах дерев витрати газу зростають пропорційно.
 
     # Oracle wallet balance in native currency (MATIC, ETH).
-    # `signer`-вимір [INF.22]: на одній мережі кілька dedicated-підписантів (Polygon:
-    # minter/slasher/aux) — без нього два записи колізять на спільному network-лейблі.
+    # `signer`-вимір [INF.22]: на одній мережі може жити кілька dedicated-підписантів —
+    # без нього два записи колізять на спільному network-лейблі.
     ORACLE_BALANCE = REGISTRY.gauge(
       :silkennet_oracle_balance,
       docstring: "Oracle wallet balance in native currency (wei)",
@@ -505,13 +487,6 @@ module SilkenNet
     # -----------------------------------------------------------------------
     # 🔥 WORKER-SPECIFIC METRICS (Gap Analysis — S2.4)
     # -----------------------------------------------------------------------
-
-    # Slashing events by reason (contractual_forfeiture · tree_death · cluster_degradation — BurnCarbonTokensWorker)
-    SLASHING_EVENTS_TOTAL = REGISTRY.counter(
-      :silkennet_slashing_events_total,
-      docstring: "Total slashing (burn) events by reason",
-      labels: [ :reason ]
-    )
 
     # OTA firmware chunks sent to field devices
     OTA_CHUNKS_SENT_TOTAL = REGISTRY.counter(
@@ -601,9 +576,10 @@ module SilkenNet
       docstring: "Unix time of the last completed depth sample of the L1 anchor (freshness witness for the stuck-sent and manual-review depth gauges)"
     )
     # [SLASH-1, ⚖️ founder 2026-09-23] Сестра рядка вище для ГРОШОВИХ рядків: revert-квитанція
-    # `BlockchainConfirmationWorker` доти лише писала лог. Несуче для слешу — revert лишає договір
-    # `:breached` без спалення, машинного повтору свідомо немає (рецепт `06_08 §4.6`), тож без
-    # лічильника людина про нього не дізнається. Один інкремент на КВИТАНЦІЮ, не на рядок батчу.
+    # `BlockchainConfirmationWorker` доти лише писала лог. Машинного повтору revert-у свідомо
+    # немає, тож без лічильника людина про нього не дізнається. Один інкремент на КВИТАНЦІЮ,
+    # не на рядок батчу. Мітка `direction=burn` писача не має з зрізу W2 (2026-12-03) — серія
+    # лишається до W1 разом із колонкою `direction`.
     # Писачів ДВА — поллер і `MintingRollbackService` (revert, знайдений після вичерпання
     # ретраїв поллера); ⚠️ рядки інших мереж сюди не рахуються.
     BLOCKCHAIN_TX_REVERTED_TOTAL = REGISTRY.counter(
@@ -612,7 +588,7 @@ module SilkenNet
       labels: [ :direction, :token_type ]
     )
     # Лічильник з мітками не існує до першого інкременту, тож серія народилась би зі значенням 1,
-    # і `increase()` алерту не побачив би ПЕРШОГО revert після рестарту — а для рідкісного слешу
+    # і `increase()` алерту не побачив би ПЕРШОГО revert після рестарту — а для рідкісної події
     # саме він найімовірніший. Серії засіваються нулем.
     %w[mint burn].product(%w[carbon_coin forest_coin]).each do |direction, token_type|
       BLOCKCHAIN_TX_REVERTED_TOTAL.init_label_set(direction: direction, token_type: token_type)
@@ -824,13 +800,13 @@ module SilkenNet
     # іншим ім'ям: кластерний передстресовий сигнал будується на ПРЯМОМУ вимірі.
 
     # [SLASH-1] Розходження денормалізованого active_trees_count із живим COUNT
-    # (live − cached). Ненульове означає, що ЗНАМЕННИК тригера слешингу хибний:
-    # поріг `> N × slash_fraction` і межа виродження `N < 1/slash_fraction` міряють
-    # вигадану популяцію. Нуль тут — стан за побудовою (писачів в обхід колбеків не
-    # існує), тож будь-яке відхилення є подією, а не шумом.
+    # (live − cached). Ненульове означає, що екрани (API й сторінки кластера, договору,
+    # організації, списки дерев і шлюзів) показують хибне число дерев. Нуль тут — стан
+    # за побудовою (писачів в обхід колбеків не існує), тож будь-яке відхилення є подією,
+    # а не шумом.
     CLUSTER_TREE_COUNT_DRIFT = REGISTRY.gauge(
       :silkennet_cluster_tree_count_drift,
-      docstring: "Live active-tree COUNT minus the denormalized active_trees_count (0 = in sync; nonzero means the slashing trigger measures a fabricated denominator)",
+      docstring: "Live active-tree COUNT minus the denormalized active_trees_count (0 = in sync; nonzero means the displayed tree count is wrong)",
       labels: [ :cluster_id ]
     )
 

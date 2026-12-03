@@ -50,7 +50,6 @@ module Views
           # AASM: NaasContract states
           "draft"        => "bg-status-neutral text-status-neutral-text",
           "fulfilled"    => "bg-status-success text-status-success-text",
-          "breached"     => "bg-status-danger text-status-danger-text",
           # 🔴 [UI.3] Доти тут стояла `opacity-50` — і вона була ЄДИНИМ, що
           # відрізняло «cancelled» від «draft», ціною 6.87:1 → **2.25:1** у
           # світлій темі й 5.81:1 → 2.37:1 у темній (поріг 4.5:1 для `text-tiny`).

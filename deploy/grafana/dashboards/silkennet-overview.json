@@ -279,12 +279,10 @@
     },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "SCC minted vs slashed over time.",
+      "description": "SCC minted over time.",
       "fieldConfig": {
         "defaults": { "color": { "mode": "palette-classic" }, "unit": "short" },
-        "overrides": [
-          { "matcher": { "id": "byName", "options": "Slashed" }, "properties": [{ "id": "color", "value": { "fixedColor": "red", "mode": "fixed" } }] }
-        ]
+        "overrides": []
       },
       "gridPos": { "h": 4, "w": 6, "x": 18, "y": 19 },
       "id": 22,
@@ -295,15 +293,9 @@
           "expr": "sum by (token_type) (rate(silkennet_scc_minted_total{slot=~\"$slot\"}[5m]))",
           "legendFormat": "Minted ({{token_type}})",
           "refId": "A"
-        },
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum(rate(silkennet_scc_slashed_total{slot=~\"$slot\"}[5m]))",
-          "legendFormat": "Slashed",
-          "refId": "B"
         }
       ],
-      "title": "SCC Minted vs Slashed",
+      "title": "SCC Minted",
       "type": "timeseries"
     },
     {
@@ -467,7 +459,7 @@
     },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Success-rate SLO (success/attempts) money-path: mint / slash. <1.0 = частина транзакцій не дійшла до мережі (06_03 §2.8). Чисельник→sent після broadcast.",
+      "description": "Success-rate SLO (success/attempts) money-path: mint. <1.0 = частина транзакцій не дійшла до мережі (06_03 §2.8). Чисельник→sent після broadcast.",
       "fieldConfig": {
         "defaults": { "color": { "mode": "palette-classic" }, "unit": "percentunit", "min": 0, "max": 1 },
         "overrides": []
@@ -481,12 +473,6 @@
           "expr": "sum(silkennet_mint_success_total{slot=~\"$slot\"}) / sum(silkennet_mint_attempts_total{slot=~\"$slot\"})",
           "legendFormat": "Mint",
           "refId": "A"
-        },
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum(silkennet_slash_success_total{slot=~\"$slot\"}) / sum(silkennet_slash_attempts_total{slot=~\"$slot\"})",
-          "legendFormat": "Slash",
-          "refId": "B"
         }
       ],
       "title": "Money-Path Success Rate (SLO)",

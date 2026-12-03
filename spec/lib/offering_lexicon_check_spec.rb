@@ -224,17 +224,6 @@ RSpec.describe OfferingLexicon do
         expect(described_class.audit(root)[:hard].size).to eq(3)
       end
     end
-
-    it "exempts the ABI signature but not other offering lexicon in the same file" do
-      with_tree("app/services/blockchain_burning_service.rb" => <<~RB) do |root|
-        "inputs" => [ { "internalType" => "address", "name" => "investor" } ],
-        REFUND_ON_SLASH = false
-      RB
-        hard = described_class.audit(root)[:hard]
-        expect(hard.size).to eq(1)
-        expect(hard.first).to include("refund promise")
-      end
-    end
   end
 
   describe ".dead_exemptions" do

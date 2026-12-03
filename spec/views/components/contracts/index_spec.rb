@@ -155,11 +155,6 @@ RSpec.describe Contracts::Index do
       expect(html).to include("bg-status-success")
     end
 
-    it "colors breached contracts with the danger token" do
-      html = render_component(contracts: [ build_contract(status: "breached") ], stats: mock_stats, pagy: mock_pagy(last: 1))
-      expect(html).to include("bg-status-danger")
-    end
-
     # 🔴 [UI.3] Назва казала «dims», і пін вимагав саме приглушення — `opacity-50`,
     # яка давала 2.25:1 на бейджі `text-tiny` (поріг 4.5:1). Але `bg-status-neutral`
     # тут НЕ дискримінатор: його носять і `draft`, і `idle`, і дефолтний фолбек,

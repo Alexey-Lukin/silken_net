@@ -74,15 +74,12 @@ module Views
           "factory_flash"                => :creative,
           "hardware_key_rotated"         => :mutative,
           "maintenance_photo_purged"     => :destructive,
-          "slash_verdict_burn"           => :destructive,
-          "slash_verdict_evasion"        => :destructive,
-          "slash_verdict_frozen"         => :destructive,
           "stream_epoch_rotated"         => :mutative,
           "system_parameter_changed"     => :mutative,
           "user_role_changed"            => :mutative
         }.freeze
 
-        DESTRUCTIVE_STATES = %w[failed breached cancelled].freeze
+        DESTRUCTIVE_STATES = %w[failed cancelled].freeze
         CREATIVE_STATES    = %w[confirmed fulfilled active].freeze
 
         def initialize(action:, metadata: nil, **attrs)

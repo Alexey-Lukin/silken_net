@@ -14,13 +14,9 @@ lv:
       actuator_stuck: 'Izpildmehānisms “%{name}” (%{endpoint}) ir reģistrēts kā aktīvs %{stuck_for_min} min pēc komandas #%{command_id} loga beigām. Rails zaudēja tā pēdas un atgrieza ierakstu miera stāvoklī. Fiziskais stāvoklis nav zināms — pārbaudiet ierīci uz vietas.'
       actuator_stuck_stop_queued: 'Izpildmehānisms “%{name}” (%{endpoint}) ir reģistrēts kā aktīvs %{stuck_for_min} min pēc komandas #%{command_id} loga beigām. Rails zaudēja tā pēdas, ierindoja STOP uz nākamo vārtejas aptauju un atgrieza ierakstu miera stāvoklī. Fiziskais stāvoklis nav zināms — pārbaudiet ierīci uz vietas.'
       attractor_destabilised: "🌀 ATRAKTORS: Destabilizācija (Z: %{z_value})."
-      burn_failure: 'Kritiska %{amount} SCC sadedzināšanas kļūme. Iespējams kontroles zudums pār līgumā noteikto atlikumu. Error: %{error}'
-      burn_failure_ambiguous: 'Kritiska %{amount} SCC sadedzināšanas kļūme — transakcija varēja tikt izpildīta; NEATKĀRTOT automātiski, vispirms pārbaudi pārlūkā. Iespējams kontroles zudums pār līgumā noteikto atlikumu. Error: %{error}'
       canary_trip: "🐦 KANĀRIJPUTNS: __stack_chk_fail mezglā (pārrakstīts steka kadrs — iespējams uzbrukums LoRa/AT parserim; mezgls pārstartējās pats). DID: %{did}, seq: %{seq}"
       chainsaw_detected: "🪚 AIZDOMAS PAR MEŽIZSTRĀDI: nepieciešama pārbaude uz vietas. DID: %{did}"
       chainsaw_detected_panic: "🪚 AIZDOMAS PAR MEŽIZSTRĀDI (PANIC-TX): nepieciešama pārbaude uz vietas. DID: %{did}"
-      cluster_data_blackout: 'Klastera mēroga datu pārtraukums (%{target_date}): iespējama vārtejas kļūme / Starlink pārtraukums (force-majeure). Slashing NAV piemērots — nepieciešams Field Audit (C kategorija, 05_05 §5).'
-      cluster_small_sample_degradation: 'Maza parauga degradācija (%{target_date}): %{critical_count} no %{total_trees} kokiem kritiski. Procentuālais slieksnis deģenerējas zem 5 kokiem — to šķērso viens vienīgs koks — tāpēc auto-slash NAV piemērots; lemj Field Audit (C kategorija, 05_05 §5).'
       emergency_response_all_unavailable: 'Ārkārtas reakcija NAV nosūtīta: šobrīd šajā klasterī nav sasniedzams neviens %{device_type} aktuators. Uzstādīti: %{installed}; aiz klusējošas vārtejas: %{silent_gateway}; nav darba stāvoklī: %{out_of_service}. Šis protokola solis netika izpildīts; pārējos soļus tas neietekmē.'
       emergency_response_expired: 'Ārkārtas komandai aktuatoram “%{name}” (%{endpoint}) beidzās termiņš vārtejas rindā, pirms tā tika izdota: tās jēgpilnuma logs (%{relevance_min} min) beidzās, pirms vārteja to pieprasīja. Komanda NETIKA izpildīta; turpmākās šī aktuatora komandas tas neietekmē.'
       emergency_response_gateway_faulty: 'Ārkārtas reakcija NAV nosūtīta aktuatoram “%{name}” (%{endpoint}): tā vārteja pasludināta par bojātu (zaudēts savienojums), lai gan dzīvotspējas logs vēl nav beidzies. Komanda aiz šādas vārtejas tikai gaidītu, līdz to noņems bojāto vārteju tīrītājs. Pēc vārtejas atjaunošanās ārkārtas reakcija pati neatkārtosies; pārējo klasteri tas neietekmē.'
@@ -31,7 +27,6 @@ lv:
       emergency_response_unconfirmed: 'Ārkārtas komanda aktuatoram “%{name}” (%{endpoint}) tika izdota vārtejai, taču tās piegāde NETIKA apstiprināta jēgpilnuma logā (%{relevance_min} min): komanda izņemta no rindas, un vai tā izpildīta – NAV ZINĀMS. Turpmākās šī aktuatora komandas tas neietekmē.'
       emergency_response_unrecorded: 'Ārkārtas komandu aktuatoram “%{name}” (%{endpoint}) vārteja SAŅĒMA — to apstiprināja atbalss, — taču platforma nespēja reģistrēt piegādi: aktuatora vai pašas komandas ieraksts neiztur validāciju. Komanda izņemta no rindas; kamēr ieraksts nav izlabots, tas pats piemeklēs katru nākamo šī aktuatora komandu.'
       entropy_pre_stress: "🎲 PIRMSSTRESA SIGNĀLS: klastera %{cluster_name} Z sadalījuma entropija nokritusies līdz %{entropy_score} (slieksnis: %{threshold}). %{sample_count} mērījumu analīze pēdējās 24 stundās norāda uz koku atbilžu homogenizāciju — iespējams meža stresa sākums."
-      field_audit_escalated_c_to_a: 'Field Audit %{date}: mezgla %{uid} korpuss uzlauzts — akts Nr.%{act}, foto %{photo}. Eskalācija C→A: tiešs A kategorijas pierādījums, fiksēts uz vietas.'
       fire_detected: "🔥 KATASTROFA: Temperatūra %{temperature_c}°C (slieksnis: %{fire_limit}). Ugunsgrēka risks!"
       firmware_fault: "⚙️ PROGRAMMAPARATŪRAS KĻŪME: mruby VM kļūda / ierīce nav nodrošināta — nepieciešams re-flash/OTA. DID: %{did}"
       firmware_reverted: "⏮️ PROGRAMMAPARATŪRA ATGRIEZTA: mezgls uz embedded bāzes, OTA versija %{burned_version} sadedzināta ar fallback — atkārtota izdošana tikai ar augstāku versiju. DID: %{did}"
@@ -42,7 +37,7 @@ lv:
       gateway_reset_fault: "⚙️ VĀRTEJAS PROGRAMMAPARATŪRAS KĻŪME: Queen %{uid} pārstartējās %{cause} dēļ — mūsu pašu kods pakārās vai avarēja. Nepieciešams re-flash/OTA; tā NAV operatora vaina."
       gateway_uplink_degraded: "📵 AUGŠUPSAITE: Queen %{uid} uzkrāja %{fail_count} neizdevušās flush sarunas — LTE/Starlink degradē, telemetrija turas uz atkārtotiem mēģinājumiem."
       gateway_weak_signal: "📡 SAKARI: Vājš signāls uz %{uid} (CSQ: %{csq}). Partiju zuduma risks."
-      global_blackout: "🛰️ GLOBĀLS PĀRTRAUKUMS: par %{target_date} nav saņemti nekādi telemetrijas dati. Iespējama Starlink avārija vai masveida vārteju atteice — Field Audit (C kat.), slashing NAV piemērots."
+      global_blackout: "🛰️ GLOBĀLS PĀRTRAUKUMS: par %{target_date} nav saņemti nekādi telemetrijas dati. Iespējama Starlink avārija vai masveida vārteju atteice, nevis operatora nolaidība — nepieciešams Field Audit."
       hardware_decay: 'Aparatūras nolietojums: mezglam %{did} nepieciešama nomaiņa.'
       hydrological_stress: "💧 SAUSUMS: Hidroloģiskais stress."
       mint_volume_anomaly: 'Mint-volume anomaly [ARCH.62] %{token_type}: %{volume} kalts pēdējās %{window}, kas pārsniedz konfigurēto griestu (%{ceiling}). Iespējama programmaparatūras/konveijera kļūda vai ļaunprātīgi izmantota MINTER atslēga. Pārbaudi nesenos mint tx pirms griestu celšanas.'
@@ -54,14 +49,6 @@ lv:
       queen_silent: "👑 Queen %{uid} klusē %{silent_for_min} min (pēdējais kontakts %{last_seen_at}). Klasteris bez augšupsaites — koku telemetrija nepienāk."
       queen_uplink_lost: "🆘 Queen %{uid} zaudēja VISAS augšupsaites (%{reason}; vcap=%{vcap_mv}, uptime=%{uptime_min}min). Sauciens atnāca caur Helium — telemetrija buferizējas, nepieciešams izbraukums."
       queen_uplink_lost_reported: "🆘 Queen %{uid} zaudēja VISAS augšupsaites (%{reason}; vcap=%{vcap_mv}, uptime=%{uptime_min}min, reported_at=%{reported_at}). Sauciens atnāca caur Helium — telemetrija buferizējas, nepieciešams izbraukums."
-      slash_evasion_cluster: 'Slash izvairīšanās (klasteris #%{cluster_id}): A kategorijas pierādījums pastāv, bet turētājs izņēma visus SCC pirms sprieduma izpildes (pieprasīts %{requested_burn} SCC, on-chain atlikums ≈0). Sadedzināšana nav iespējama — nepieciešams juridisks/manuāls ceļš (05_05 §3.2).'
-      slash_evasion_tree: 'Slash izvairīšanās (koks %{tree_did}): A kategorijas pierādījums pastāv, bet turētājs izņēma visus SCC pirms sprieduma izpildes (pieprasīts %{requested_burn} SCC, on-chain atlikums ≈0). Sadedzināšana nav iespējama — nepieciešams juridisks/manuāls ceļš (05_05 §3.2).'
-      slash_frozen_evidence_spent_cluster: 'Slashing bloķēts (klasteris #%{cluster_id}): pēc šī A kategorijas pierādījuma jau reģistrēta sadedzināšana saskaņā ar citu šī klastera līgumu (slashing vai līgumsods) — viens kaitējums, viens slashing. Nekas nav sadedzināts — Field Audit izlemj, vai tas ir atsevišķs kaitējums (C kategorija, 05_05 §3.2/§5).'
-      slash_frozen_evidence_spent_tree: 'Slashing bloķēts (koks %{tree_did}): pēc šī A kategorijas pierādījuma jau reģistrēta sadedzināšana saskaņā ar citu šī klastera līgumu (slashing vai līgumsods) — viens kaitējums, viens slashing. Nekas nav sadedzināts — Field Audit izlemj, vai tas ir atsevišķs kaitējums (C kategorija, 05_05 §3.2/§5).'
-      slash_frozen_indeterminate_cluster: 'Slashing bloķēts (klasteris #%{cluster_id}): A kategorijas pierādījums pastāv, bet kaitējuma APJOMS nav nosakāms (nav AiInsight datu par datumu). Nekas nav sadedzināts — nepieciešams Field Audit (C kategorija, 05_05 §3.2/§5).'
-      slash_frozen_indeterminate_tree: 'Slashing bloķēts (koks %{tree_did}): A kategorijas pierādījums pastāv, bet kaitējuma APJOMS nav nosakāms (nav AiInsight datu par datumu). Nekas nav sadedzināts — nepieciešams Field Audit (C kategorija, 05_05 §3.2/§5).'
-      slash_frozen_no_evidence_cluster: 'Slashing bloķēts (klasteris #%{cluster_id}): nav tieša A kategorijas pierādījuma. Nekas nav sadedzināts — nepieciešams Field Audit (C kategorija, 05_05 §3.2/§5).'
-      slash_frozen_no_evidence_tree: 'Slashing bloķēts (koks %{tree_did}): nav tieša A kategorijas pierādījuma. Nekas nav sadedzināts — nepieciešams Field Audit (C kategorija, 05_05 §3.2/§5).'
       soldier_reset_fault: "⚙️ PROGRAMMAPARATŪRAS KĻŪME: koka mezgls pārstartējās %{cause} dēļ — mūsu pašu kods pakārās vai avarēja. Nepieciešams re-flash/OTA; tā NAV operatora vaina. DID: %{did}"
       telemetry_divergence_detected: "⚠️ DCI NESAKRITĪBA: ierīces un servera Lorenca stāvoklis nesakrita par %{target_date}. Tas ir signāls pārbaudei, nevis krāpšanas spriedums."
       tree_silent: "🌳 Mezgls %{did} klusē ~%{silent_for_h} h (pēdējā pārraide %{last_seen_at}, slieksnis %{threshold_h} h). Klusa veselība un nāve/zādzība nav atšķiramas līdz heartbeat — jāizbrauc klausīties."
@@ -76,11 +63,10 @@ lv:
       oracle_balance_recovered: 'Bilance %{network}/%{signer} atjaunota: %{balance} %{currency} (slieksnis %{threshold} %{currency}).'
       orbital_exhausted: Orbitālā verifikācija neizdevās ilgstoša vainaga/mākoņu seguma dēļ. Nepieciešams manuāls DAO audits.
       system_closed: Slēgusi sistēma.
-      tree_left_active: Mezgls %{did} vairs nav aktīvs (%{status}) — gadījumu ved cilvēks/slashing; klusums vairs nav anomālija.
+      tree_left_active: Mezgls %{did} vairs nav aktīvs (%{status}) — statusu iestatīja cilvēks; klusums vairs nav anomālija.
       tree_returned: Mezgls %{did} atkal ēterā (%{seen_at}).
     row:
       acknowledge: Apstiprināt un atrisināt →
-      evidence_locked: "🔒 A kategorijas pierādījums — to slēdz platforma"
       resolve_confirm: 'Apstiprināt draudu lokalizāciju brīdinājumam #%{id}?'
       resolved: "✓ Atrisināts"
       severity_aria: 'Smagums: %{severity}'
@@ -134,7 +120,5 @@ lv:
       queen_offline: Queen bezsaistē
       queen_uplink_lost: Zaudēta Queen augšupsaite
       severe_drought: Smags sausums
-      slash_dispatch_failed: Slash nosūtīšana neizdevās
       system_fault: Sistēmas kļūme
       telemetry_divergence: Telemetrijas neatbilstība
-      vandalism_breach: Vandālisma ielaušanās

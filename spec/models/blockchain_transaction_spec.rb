@@ -11,27 +11,6 @@ RSpec.describe BlockchainTransaction, type: :model do
       expect(tx.errors[:amount]).to be_present
     end
 
-    # 🔴 [ARCH.95] Валідація існує рівно заради ГУЧНОЇ відмови — а сам момент її
-    # спрацювання не виконувався в сюїті жодного разу (виміряно branch-coverage'ом:
-    # непокритою була гілка «маркер слешу є, напрямок не burn»). Тобто гард, чия
-    # єдина робота — не дати тихо завищити емісію, стояв недоведеним: зняття
-    # `errors.add` лишалось зеленим. Ціна промаху названа в самій моделі — напрямок
-    # годує `net_minted_supply`, а той годує базу розміру спалення (L1-якір — до розшивання 2026-11-29).
-    it "відхиляє slash-інтент, що не несе напрямку :burn (гард ARCH.95 справді кусає)" do
-      tx = build(:blockchain_transaction,
-                 sourceable: create(:naas_contract), direction: :mint)
-
-      expect(tx).not_to be_valid
-      expect(tx.errors[:direction].join).to include("ARCH.95")
-    end
-
-    it "той самий рядок із напрямком :burn валідний — гард не ширший за свій предмет" do
-      tx = build(:blockchain_transaction,
-                 sourceable: create(:naas_contract), direction: :burn)
-
-      expect(tx).to be_valid
-    end
-
     it "rejects zero amount" do
       tx = build(:blockchain_transaction, amount: 0)
       expect(tx).not_to be_valid
@@ -729,35 +708,6 @@ RSpec.describe BlockchainTransaction, type: :model do
 
       expect(SilkenNet::Metrics::BLOCKCHAIN_TRANSACTION_UNPRUNED_LOOKUPS_TOTAL)
         .to have_received(:increment).with(labels: { caller: "Spec:missing_span" })
-    end
-  end
-
-  describe ".unsettled_within" do
-    let(:wallet) { create(:wallet) }
-
-    it "includes pending/sent within the window" do
-      pending_tx = create(:blockchain_transaction, wallet: wallet, status: :pending, created_at: 30.minutes.ago)
-      sent_tx    = create(:blockchain_transaction, wallet: wallet, status: :sent, created_at: 30.minutes.ago)
-      expect(wallet.blockchain_transactions.unsettled_within(2.hours)).to include(pending_tx, sent_tx)
-    end
-
-    it "excludes pending/sent older than the window (partition-prune preserved)" do
-      old_pending = create(:blockchain_transaction, wallet: wallet, status: :pending, created_at: 3.hours.ago)
-      expect(wallet.blockchain_transactions.unsettled_within(2.hours)).not_to include(old_pending)
-    end
-
-    # [ARCH.45 fix — P0-1] The load-bearing regression: an ambiguous possibly-landed slash/payout
-    # escalated to :manual_review must block re-fire FOREVER, not just within the window — else the
-    # daily slash-cron / hourly Solana-payout re-fires days later → deterministic double-burn/double-pay.
-    it "includes :manual_review regardless of age (age-unbounded)" do
-      aged_review = create(:blockchain_transaction, wallet: wallet, status: :manual_review, created_at: 10.days.ago)
-      expect(wallet.blockchain_transactions.unsettled_within(2.hours)).to include(aged_review)
-    end
-
-    it "excludes terminal states (confirmed/failed) at any age" do
-      confirmed = create(:blockchain_transaction, wallet: wallet, status: :confirmed, created_at: 1.minute.ago)
-      failed    = create(:blockchain_transaction, wallet: wallet, status: :failed, created_at: 1.minute.ago)
-      expect(wallet.blockchain_transactions.unsettled_within(2.hours)).not_to include(confirmed, failed)
     end
   end
 

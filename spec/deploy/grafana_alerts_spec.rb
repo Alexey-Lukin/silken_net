@@ -109,7 +109,10 @@ end
 it "no expression reads a raw datasource query — only a reduce may" do
   yaml = YAML.safe_load(File.read(alerts_file), aliases: true)
   rules = yaml.fetch("groups").flat_map { |g| g.fetch("rules") }
-  expect(rules.size).to be > 50, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
+  # ⊕ [DOC-T.131 · W2] Переміряно 2026-12-03: 51 → 50 (`sn-alert-slashing-event` пішов зі
+  # слешингом) — свідома зміна популяції, не колапс парсера; підлога = живий лік, як і була
+  # (`> 50` при 51). Відтворити: `ruby -ryaml -e 'puts YAML.load_file("deploy/grafana/alerts/silkennet-alerts.yaml")["groups"].sum { |g| g["rules"].size }'`.
+  expect(rules.size).to be >= 50, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
 
   offenders = rules.filter_map do |rule|
     data = rule.fetch("data")
@@ -315,8 +318,8 @@ end
     end
   end
 
-  # [SLASH-1, ⚖️ founder 2026-09-23] Revert слешу лишає договір `:breached` без спалення, а
-  # машинного повтору свідомо немає — лічильник без правила означав би, що не будить НІЩО.
+  # [SLASH-1, ⚖️ founder 2026-09-23] Машинного повтору revert-у грошової tx свідомо немає —
+  # лічильник без правила означав би, що не будить НІЩО.
   it "the SLASH-1 money-revert counter is wired to an alert" do
     expect(referenced).to include("silkennet_blockchain_tx_reverted_total"),
       "silkennet_blockchain_tx_reverted_total втратив alert-правило (SLASH-1 регресія)"

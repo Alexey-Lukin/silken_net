@@ -15,7 +15,8 @@ class NaasContract < ApplicationRecord
     draft: 0,      # Підготовка, очікування оплати послуги замовником
     active: 1,     # Контракт у силі (емісія SCC статусу договору НЕ читає — гейт дерево+KYC+баланс)
     fulfilled: 2,  # Успішне завершення (Audit pass)
-    breached: 3,   # ПОРУШЕНО (Slashing Protocol активовано)
+    # ⛔ 3 ЗАРЕЗЕРВОВАНО — W2 (`breached`, писачем був лише сервіс спалення; знято зрізом
+    # 2026-12-03): значення лягає в колонку, тож переприсвоєння мовчки перейменує історичні рядки.
     cancelled: 4   # Достроково розірвано замовником (Early Exit)
   }, prefix: true
 
@@ -23,16 +24,15 @@ class NaasContract < ApplicationRecord
   # ЖИТТЄВИЙ ЦИКЛ КОНТРАКТУ (AASM State Machine)
   # =========================================================================
   # [ARCH.57] Кожна зміна статусу контракту → tamper-evident audit-ланцюг. Хук на
-  # saved_change_to_status?, НЕ на AASM after_all_transitions: prod-шляхи ставлять
-  # статус raw enum-write'ом (breach у BlockchainBurningService, cancel у
-  # ContractTerminationService — обидва update!), який AASM-хук не бачить.
+  # saved_change_to_status?, НЕ на AASM after_all_transitions: prod-шлях ставить
+  # статус raw enum-write'ом (cancel у ContractTerminationService — update!), який
+  # AASM-хук не бачить.
   after_update_commit :record_contract_audit_trail, if: :saved_change_to_status?
 
   aasm column: :status, enum: true, whiny_persistence: true do
     state :draft, initial: true
     state :active
     state :fulfilled
-    state :breached
     state :cancelled
 
     # Активація контракту (після підтвердження оплати)
@@ -43,11 +43,6 @@ class NaasContract < ApplicationRecord
     # Успішне завершення контракту (Audit pass)
     event :fulfill do
       transitions from: :active, to: :fulfilled
-    end
-
-    # Порушення контракту (Slashing Protocol)
-    event :breach do
-      transitions from: :active, to: :breached
     end
 
     # Дострокове розірвання замовником (Early Exit)
@@ -66,15 +61,10 @@ class NaasContract < ApplicationRecord
   validate :end_date_after_start_date
 
   # --- CANCELLATION TERMS (JSONB Accessors) ---
-  # cancellation_terms: { "early_exit_fee_percent" => 15, "burn_accrued_points" => true, "min_days_before_exit" => 30 }
-  # ⚠️ [SLASH-1] `burn_accrued_points` — ІСТОРИЧНА назва: виконавець палить SCC-МОНЕТИ
-  # (`BlockchainTransaction.net_minted_supply(:carbon_coin)` КЛАСТЕРА, `contractual: true`
-  # → damage_ratio 1.0), не бали. Одиниця не видна з імені прапорця — `CLAUDE.md §6`.
-  # Саме ІМʼЯ не чіпаємо: це JSONB-ключ ДАНИХ, тож перейменування = міграція рядків плюс
-  # канон-доми й спек-сайти. ⛔ Підстава — ПОРЯДОК величини роботи, НЕ лічба домів (вона
-  # дрейфує); дім won't-do з повною підставою — `04_01`, картка `NaasContract`,
-  # рядок таблиці `cancellation_terms` (це РЯДОК, не секція — §-рефа тут не існує).
-  store_accessor :cancellation_terms, :early_exit_fee_percent, :burn_accrued_points, :min_days_before_exit
+  # cancellation_terms: { "early_exit_fee_percent" => 15, "min_days_before_exit" => 30 }
+  # Ключа форфейтури (`burn_accrued_points`) немає з зрізу W2 (⚖️ founder 2026-12-03, Q1-(А)):
+  # розірвання нічого не спалює; ключ у старих JSON-рядках інертний (читача немає).
+  store_accessor :cancellation_terms, :early_exit_fee_percent, :min_days_before_exit
 
   # --- СКОУПИ ---
   # [СИНХРОНІЗОВАНО]: Уніфікована назва для системної єдності
@@ -86,16 +76,6 @@ class NaasContract < ApplicationRecord
   scope :pending_completion, -> { active.where("end_date < ?", Time.current.utc.to_date) }
 
   # =========================================================================
-  # THE SLASHING PROTOCOL (D-MRV Арбітраж)
-  # =========================================================================
-
-  # Делегує перевірку здоров'я кластера до ContractHealthCheckService.
-  # [Cluster TZ]: Використовує часовий пояс кластера для детермінованості арбітражу.
-  def check_cluster_health!(target_date = AiInsight.reporting_date)
-    ContractHealthCheckService.call(self, target_date)
-  end
-
-  # =========================================================================
   # EARLY TERMINATION (Дострокове розірвання контракту)
   # =========================================================================
 
@@ -105,8 +85,8 @@ class NaasContract < ApplicationRecord
   # early-exit-fee немає ВЗАГАЛІ. Обидва методи реалізовували bond/fund
   # redemption-механіку (securities-review F5/F6), яку продукт відкинув; код
   # знято, бо as-built fact-pattern читається аудитором ПО ДЕРЕВУ, а не по
-  # досяжності. Термінація за Опцією 1 = cancel + опційна погоджена форфейтура
-  # (`burn_accrued_points`) — її несе ContractTerminationService. Ключ
+  # досяжності. Термінація за Опцією 1 = cancel без форфейтури (її знято зрізом W2,
+  # ⚖️ founder 2026-12-03) — несе ContractTerminationService. Ключ
   # `early_exit_fee_percent` у `cancellation_terms` лишається ДАНИМИ (історичні
   # записи; вʼю рендерить із запису — ARCH.84). Відновлення форми = git.
 
@@ -135,7 +115,7 @@ class NaasContract < ApplicationRecord
 
   private
 
-  # [ARCH.57] Імена state-based (raw update!-шляхи breach/cancel не мають AASM-події).
+  # [ARCH.57] Імена state-based (raw update!-шлях cancel не має AASM-події).
   def record_contract_audit_trail
     from, to = saved_change_to_status
     record_audit_trail!(

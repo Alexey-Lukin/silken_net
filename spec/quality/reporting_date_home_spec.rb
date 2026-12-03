@@ -18,7 +18,7 @@ require "rails_helper"
 # 🔒 Чому саме така форма. Дефект був НЕ в тому, що хтось написав неправильний вираз —
 # обидва вирази були правильні кожен для свого наміру. Дефект був у тому, що їх було
 # ДВА. Тож гейт стереже не значення й не поведінку (їх тримають піни в
-# `cluster_health_check_worker_spec` · `naas_contract_spec` · `cluster_spec`), а
+# `cluster_health_check_worker_spec` · `cluster_spec`), а
 # ЄДИНІСТЬ: будь-яка друга форма вибору «вчорашньої доби» в `app/` червонить тут.
 #
 # ⚠️ Стеля, названа прямо: гейт статичний і бачить лише ці дві форми написання. Він
@@ -63,7 +63,10 @@ RSpec.describe ReportingDateHome, type: :quality do
   it "the home has real consumers — otherwise the two examples above guard emptiness" do
     consumers = described_class.files_matching(described_class::HOME_CALL)
 
-    expect(consumers.size).to be >= 8
+    # ⊕ [DOC-T.131 · W2] Переміряно 2026-12-03: 9 → 6 (пішли сервіс спалення, добовий суд
+    # договорів і `NaasContract#check_cluster_health!`) — свідома зміна популяції; запас той
+    # самий, один файл (було 9 при `>= 8`). Відтворити: `ReportingDateHome.files_matching(HOME_CALL).size`.
+    expect(consumers.size).to be >= 5
     # І сам дім мусить існувати з тією арністю, яку піни викликають обома способами.
     expect(AiInsight.method(:reporting_date).arity).to eq(-1)
   end

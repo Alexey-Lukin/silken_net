@@ -223,7 +223,12 @@ INTERP      = /\A\$\{[^}]+\}\z/         # ${terraform.interpolation} / "${RELEAS
 # (secrets.canopy) + 7 (COAP_ENV heredoc) = 32 — the Solana RPC and keypair left both shell files.
 # The largest one-file residue is 26 (secrets.canopy lost), so 31 still reddens the loss of ANY
 # one file, with the same one-name slack the old 35-at-36 carried. A deliberate population change.
-SUBJECT_FLOOR = 31
+# ⊕ [DOC-T.131 · W2] Re-measured 2026-12-03 after the slasher cut: 18 (secrets-common) + 5
+# (secrets.canopy) + 7 (COAP_ENV heredoc) = 30 — ORACLE_SLASHER_PRIVATE_KEY left both shell files.
+# The largest one-file residue is 25 (secrets.canopy lost), so 29 still reddens the loss of ANY
+# one file with the same one-name slack. Reproduce: count SECRET_NAME-matching non-empty pairs
+# per surface with this file's own dotenv_pairs / anchor_coap_pairs. A deliberate population change.
+SUBJECT_FLOOR = 29
 # F's own lantern: 5 fallback slots in the base manifest + 5 canopy overrides on 2026-09-02 = 10,
 # and the floor IS that count — losing one override reddens it (it sat at 8 until review).
 # ⊕ [DOC-T.131 · W5] Re-measured 2026-11-30: the Celo pair left both manifests with the Celo rail,
@@ -232,11 +237,11 @@ SUBJECT_FLOOR = 31
 FALLBACK_FLOOR = 4
 
 # [DOC-T.131 · W5] ORACLE_CELO_PRIVATE_KEY (Celo) і SOLANA_WALLET_KEYPAIR (Solana) знято зрізом W5;
+# ORACLE_SLASHER_PRIVATE_KEY — зрізом W2 (2026-12-03, бекенд-тримача SLASHER_ROLE немає);
 # імʼя набору — без числа (доти SIGNING_QUINTET): склад рухається (W5 зняв двох членів, W1 і
 # активація SEC.17 знімуть ще), тож його несуть члени нижче, а не лічильник в імені (docs/00_06 §1).
 SIGNING_SET = %w[
-  ORACLE_MINTER_PRIVATE_KEY
-  ORACLE_SLASHER_PRIVATE_KEY ETHEREUM_ANCHOR_PRIVATE_KEY
+  ORACLE_MINTER_PRIVATE_KEY ETHEREUM_ANCHOR_PRIVATE_KEY
 ].freeze
 
 RETIRED_NAME = "ORACLE_PRIVATE_KEY"
@@ -404,8 +409,7 @@ failures << "subject set collapsed: #{secret_subjects} secret-named vars scanned
 # production keys in the shell, staging signing real value.
 CANOPY_REMAPS = %w[
   REDIS_URL ALCHEMY_POLYGON_RPC_URL ALCHEMY_ETHEREUM_RPC_URL
-  ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY
-  ETHEREUM_ANCHOR_PRIVATE_KEY
+  ORACLE_MINTER_PRIVATE_KEY ETHEREUM_ANCHOR_PRIVATE_KEY
 ].freeze
 canopy_pairs = dotenv_pairs(File.read(SECRETS_CANOPY)).to_h
 CANOPY_REMAPS.each do |name|

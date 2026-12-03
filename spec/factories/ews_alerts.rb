@@ -37,7 +37,7 @@ FactoryBot.define do
       severity { :critical }
       alert_type { :field_audit }
       tree { nil }
-      message_key { "cluster_data_blackout" }
+      message_key { "global_blackout" }
       message_params { { target_date: "2026-03-14" } }
     end
   end

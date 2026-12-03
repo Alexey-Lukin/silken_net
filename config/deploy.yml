@@ -57,7 +57,6 @@ servers:
         # that name (zombie-config tripwire). Every signer has a dedicated key
         # (the activation-gated aux signer left with the W3 cut, DOC-T.131).
         - ORACLE_MINTER_PRIVATE_KEY
-        - ORACLE_SLASHER_PRIVATE_KEY
         - ETHEREUM_ANCHOR_PRIVATE_KEY
   # CoAP/UDP telemetry intake daemon (INF.17) — dormant fallback to the anchor systemd daemon.
   # kamal-proxy is HTTP-only, so UDP bypasses it: the container publishes 5683/udp

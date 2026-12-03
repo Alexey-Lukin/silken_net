@@ -12,7 +12,7 @@ module Web3
   #
   # Два бекенди, розвилка живе ТУТ і ніде більше (`06_04 §5.5`):
   #   `KmsSigner`      — коли `ORACLE_<ROLE>_KMS_KEY_VERSION` ролі називає key-version у
-  #                      Cloud KMS (minter/slasher — ролі, що їх провіжить keyring);
+  #                      Cloud KMS (minter — роль, що її провіжить keyring);
   #   `LocalEnvSigner` — інакше: `Eth::Key` із plaintext deploy-ENV (поточна поведінка).
   # KMS-імена читаються `ENV[]`, а не `ENV.fetch`, СВІДОМО: відсутнє імʼя = «цю роль
   # підписує ENV-ключ», не збій; тож fail-loud цієї змінної забезпечує не KeyError, а
@@ -34,12 +34,14 @@ module Web3
   # копія без явного отримувача розпарсилась би як `for`-цикл.
   # =========================================================================
   module OracleSigner
-    # Roles with an HSM key in the keyring (`terraform/kms.tf`): the KMS axis exists for
-    # these two only; the anchor role stays ENV-keyed by construction.
-    KMS_KEY_ENVS = { minter: "ORACLE_MINTER_KMS_KEY_VERSION", slasher: "ORACLE_SLASHER_KMS_KEY_VERSION" }.freeze
+    # Roles with an HSM key in the keyring (`terraform/kms.tf`): the KMS axis exists for the
+    # minter only; the anchor role stays ENV-keyed by construction. The keyring's slasher key
+    # has no backend role since block W2 (2026-12-03) — the key itself goes at the end of the
+    # campaign (DOC-T.131, 👤), the on-chain `SLASHER_ROLE` with W1.
+    KMS_KEY_ENVS = { minter: "ORACLE_MINTER_KMS_KEY_VERSION" }.freeze
 
     class << self
-      # @param role [Symbol] one of :minter, :slasher, :anchor
+      # @param role [Symbol] one of :minter, :anchor
       # @return [Web3::KeySigner] `KmsSigner` when the role is sealed, else `LocalEnvSigner`
       # @raise [KeyError] коли ENV-ключ ролі відсутній на цій поверхні (fail-loud, INF.12)
       # @raise [ArgumentError] на невідому роль
@@ -76,7 +78,6 @@ module Web3
         def env_private_key(role)
           case role
           when :minter   then ENV.fetch("ORACLE_MINTER_PRIVATE_KEY")
-          when :slasher  then ENV.fetch("ORACLE_SLASHER_PRIVATE_KEY")
           when :anchor   then ENV.fetch("ETHEREUM_ANCHOR_PRIVATE_KEY")
           else raise ArgumentError, "Невідома signer-роль: #{role.inspect}"
           end

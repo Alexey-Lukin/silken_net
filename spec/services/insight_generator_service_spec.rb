@@ -434,8 +434,7 @@ RSpec.describe InsightGeneratorService, type: :service do
       expect(insight.total_growth_points).to eq(20)
     end
 
-    # 🔴 [ARCH.84] Популяція середнього = ЖИВИЙ ліс, як у всіх трьох денних читачів
-    # (`DailyHealthRouter`, `BlockchainBurningService#calculate_damage_ratio`). Доти
+    # 🔴 [ARCH.84] Популяція середнього = ЖИВИЙ ліс. Доти
     # писач брав `cluster.trees` цілком, тож інсайт мертвого дерева входив у середнє —
     # те саме «кладовище розбавляло», що ⚖️ 2026-07-30 зняв на слешинг-шляху.
     # ⚠️ Пристрій про смерть дерева не знає, тож телеметрія від нього легітимно є.

@@ -37,10 +37,10 @@ class InsightBatchCallbacks
     date_string = options["date"]
 
     Rails.logger.info "✅ [Insight Batch] Батч #{status.bid} завершено успішно. " \
-                      "Дата: #{date_string}. Запуск аудиту контрактів..."
+                      "Дата: #{date_string}. Запуск перерахунку здоровʼя кластерів..."
 
-    # Аудит NaaS-контрактів (Slashing Protocol). Fan-out страхового оракула, що жив
-    # усередині цього воркера, знято зрізом W3 (DOC-T.131, 2026-12-02).
+    # Перерахунок `health_index` і звірка лічильника дерев. Fan-out страхового оракула
+    # знято зрізом W3, добовий суд договорів — W2 (DOC-T.131).
     ClusterHealthCheckWorker.perform_async(date_string)
   end
 end

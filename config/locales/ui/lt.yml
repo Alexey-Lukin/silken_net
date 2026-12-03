@@ -8,9 +8,6 @@ lt:
         factory_flash: Gamyklinis programavimas
         hardware_key_rotated: Aparatūros raktas rotuotas
         maintenance_photo_purged: Įrodymo nuotrauka ištrinta
-        slash_verdict_burn: 'Slash verdiktas: sudeginimas'
-        slash_verdict_evasion: 'Slash verdiktas: vengimas'
-        slash_verdict_frozen: 'Slash verdiktas: įšaldyta'
         stream_epoch_rotated: Srauto epochos rotacija
         system_parameter_changed: Sistemos parametras pakeistas
         user_role_changed: Naudotojo vaidmuo pakeistas
@@ -32,7 +29,6 @@ lt:
     status:
       active: aktyvus
       aria_label: 'Būsena: %{status}'
-      breached: pažeista
       cancelled: atšaukta
       confirmed: patvirtinta
       deceased: miręs

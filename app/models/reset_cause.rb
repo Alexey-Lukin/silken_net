@@ -12,7 +12,7 @@ module ResetCause
 
   # Vendor-attributable кошик: завис або впав НАШ код. Дзеркало — `Silken_Reset_Cause_Is_Fault`
   # у тому ж заголовку. ⚠️ `power_on` сюди НЕ входить: brownout — це залізо/сонце, не прошивка,
-  # і атрибуція вирішує, кому потім виставить рахунок slashing.
+  # і атрибуція вирішує, чий це збій — наш чи заліза.
   FAULT_CAUSES = %i[iwdg wwdg hardfault low_power].freeze
 
   # Поза 0..7 — «не повідомлено»: `Array#fetch(-1)` віддав би `low_power`, тобто вигадану причину.

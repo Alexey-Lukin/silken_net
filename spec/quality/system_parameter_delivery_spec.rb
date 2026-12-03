@@ -86,10 +86,15 @@ end
 
 RSpec.describe "SystemParameter delivery", type: :model do
   # ── Ліхтарі на ВХОДИ. Без них кожне твердження нижче зелене на порожньому наборі.
+  # ⊕ [DOC-T.131 · W2] Переміряно 2026-12-03: засіяних 16 → 8 (вісім ключів родини слешингу пішли
+  # зі зрізом W2), літерально прочитаних 16 → 9 (вісім живих + `nonexistent_key` із прикладу в шапці
+  # моделі). Свідома зміна популяції, не колапс парсера; підлоги тримають запас у два ключі, як
+  # ліхтар, а не як пін складу. Відтворити: `SystemParameterDeliveryGate.seeded_keys.size` і
+  # `SystemParameterDeliveryGate.literal_read_keys(SystemParameterDeliveryGate.code_sources).size`.
   it "is a live check (the seed file and the read surface are both non-empty)" do
-    expect(SystemParameterDeliveryGate.seeded_keys.size).to be > 10,
+    expect(SystemParameterDeliveryGate.seeded_keys.size).to be > 6,
                                                             "парсер сідів дав замало ключів — форма запису змінилась, гейт осліп"
-    expect(SystemParameterDeliveryGate.literal_read_keys(SystemParameterDeliveryGate.code_sources).size).to be > 10,
+    expect(SystemParameterDeliveryGate.literal_read_keys(SystemParameterDeliveryGate.code_sources).size).to be > 6,
                                                                                                             "скан читачів дав замало ключів — форма виклику змінилась, гейт осліп"
   end
 

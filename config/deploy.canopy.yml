@@ -101,7 +101,6 @@ servers:
         # from its CANOPY_* twin (testnet keys, repo-level secrets), never from the
         # production-scoped originals. Own array ⇒ nothing inherited (see (1) above).
         - ORACLE_MINTER_PRIVATE_KEY
-        - ORACLE_SLASHER_PRIVATE_KEY
         - ETHEREUM_ANCHOR_PRIVATE_KEY
   coap:
     # No hosts ⇒ Kamal never boots it on this destination — see (3) above.

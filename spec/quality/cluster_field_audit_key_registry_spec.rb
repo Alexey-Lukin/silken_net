@@ -20,9 +20,9 @@ require "rails_helper"
 #
 # 🔒 Оголошена СТЕЛЯ, щоб гейт не читався ширше, ніж він є:
 #   (1) Скан бере ЛІТЕРАЛЬНІ `message_key:` у виклик-сайтах `escalate_field_audit!`.
-#       Динамічно склеєні ключі (`"slash_frozen_#{magnitude}_#{subject}"` у
-#       `BlockchainBurningService`) статично не видно — їхні розгортки внесені в
-#       реєстр руками, і саме їх стереже нога (б) через локалі.
+#       Динамічно склеєний ключ статично не видно. Сьогодні таких немає (останні —
+#       розгортки вироку слешингу — пішли зрізом W2, 2026-12-03); зʼявиться такий —
+#       внеси його розгортки в реєстр руками й закрий цю стелю прикладом-переліком.
 #   (2) Гейт судить ПОВНОТУ реєстру, а не ПРАВИЛЬНІСТЬ класифікації: чи ключ
 #       справді стверджує нечутність, вирішує його ПУСКАЧ, і це присуд людини.
 #       Приклад (ключ знято зрізом W3, урок лишився): `insurance_no_data` жив у
@@ -71,15 +71,6 @@ RSpec.describe "Cluster-level field_audit key registry", type: :model do
     expect(found - registry).to be_empty,
       "некласифіковані cluster-level message_key: #{(found - registry).inspect} — " \
       "внеси кожен у SILENCE_ASSERTING_KEYS або VERDICT_HELD_KEYS (ews_alert.rb)"
-  end
-
-  # Стеля (1) гейта вище — динамічні ключі статично не видно — тут закрита ПЕРЕЛІКОМ:
-  # розгортки `BlockchainBurningService#freeze_for_field_audit!` (привід × субʼєкт) і
-  # `#escalate_evasion!` ескалюються на рівні кластера, тож класифіковані мусять бути ВСІ.
-  it "класифікує кожну розгортку динамічних slash-ключів" do
-    frozen = %w[no_evidence indeterminate evidence_spent].product(%w[cluster tree])
-                                                          .map { |magnitude, subject| "slash_frozen_#{magnitude}_#{subject}" }
-    expect(EwsAlert::VERDICT_HELD_KEYS).to include(*frozen, "slash_evasion_cluster", "slash_evasion_tree")
   end
 
   it "кожен ключ реєстру має текст у КОЖНІЙ локалі" do

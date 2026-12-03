@@ -16,7 +16,7 @@ class StatusBadgePreview < Lookbook::Preview
   end
 
   # @label Interactive
-  # @param status select { choices: [pending, processing, sent, confirmed, failed, issued, acknowledged, active, resolved, ignored, triggered, paid, expired, draft, fulfilled, breached, cancelled, idle, updating, maintenance, faulty, dormant, removed, deceased, offline, maintenance_needed] }
+  # @param status select { choices: [pending, processing, sent, confirmed, failed, issued, acknowledged, active, resolved, ignored, triggered, paid, expired, draft, fulfilled, cancelled, idle, updating, maintenance, faulty, dormant, removed, deceased, offline, maintenance_needed] }
   def interactive(status: "pending")
     render Views::Shared::UI::StatusBadge.new(status: status)
   end

@@ -31,10 +31,9 @@ class GatewayTelemetryWorker
     "gateway_freezing"        => :hardware_fault,
     # [FW.59] Пес чи HardFault поклали Королеву — завис або впав НАШ код.
     # Атрибуція та сама, що в Солдатського `vm_error`: vendor-attributable,
-    # ops-тріаж (re-flash / OTA), не A-сет, не `comms_no_ack?` (радіо живе),
-    # виключений з `critical_unmaintained?`. ⛔ Свідомо НЕ `hardware_fault` і
-    # НЕ дефолтний `system_fault`: обидва сидять там, де на день активації
-    # cause-uplift оператор дістав би штраф за НАШ баг.
+    # ops-тріаж (re-flash / OTA), не збій звʼязку (радіо живе). ⛔ Свідомо НЕ
+    # `hardware_fault` і НЕ дефолтний `system_fault`: обидва приписали б НАШ
+    # програмний баг залізу.
     "gateway_reset_fault"     => :firmware_fault,
     "gateway_hardware_fault"  => :hardware_fault
   }.freeze
@@ -114,13 +113,12 @@ class GatewayTelemetryWorker
     # [SLASH-1] Звуження tree_id: nil несуче: tree-scoped system_fault (fraud /
     # hardware-decay) — чужі сигнали без авто-резолвера, і без
     # звуження один стоячий tree-алерт безстроково глушив НОВИЙ gateway-fault.
-    # Стеля: залишковий конфлат з іншими cluster-level писарями (Actuator,
-    # slashing-failure) розкладе типова декомпозиція кошика → 00_07 SLASH-1.
-    # [SLASH-1 2026-09-04] Тип ВИВОДИТЬСЯ з ключа, а не хардкодиться: предикати
-    # penalty_factor читають `alert_type` і до `message_key` сліпі за побудовою,
-    # тож поки всі гілки їхали одним типом, атрибуційно-неоднозначний
+    # Стеля: залишковий конфлат з іншими cluster-level писарями (Actuator)
+    # розкладе типова декомпозиція кошика.
+    # [SLASH-1 2026-09-04] Тип ВИВОДИТЬСЯ з ключа, а не хардкодиться: клас
+    # атрибуції (ХТО ПОРОДИВ подію) несе `alert_type`, а не `message_key` —
     # канальні ключі (лічильник провалених flush-розмов до НАШОГО CoAP —
-    # не розрізняє, чий бік упав) годував ОБИДВА предикати. Класифікація типу —
+    # не розрізняє, чий бік упав) мусять їхати власним типом. Класифікація типу —
     # `EwsAlert` enum. ⛔ Дедуп теж мусить бути ПО ТИПУ: спільний глушник по
     # `system_fault` ховав би новий тип за старим алертом іншого предмета.
     alert_type = ALERT_TYPE_BY_MESSAGE_KEY.fetch(message_key, :system_fault)

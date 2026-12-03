@@ -115,29 +115,16 @@ system_params = [
   # [BIZ.1] Курс SCC↔tCO₂ — дім `00_04 §3`. Сідового ключа немає: читача в коді він не мав,
   # а єдина «ручка» — on-chain-мапа параметрів — пішла зрізом W4 (2026-12-03).
 
-  # --- Slashing (05_05 §3; межі — SystemParameter::BOUNDS) ---
-  { key: "slash_threshold", value: "0.2", **SystemParameter.bounds_attrs(:slash_threshold),
-    description: "Cluster degradation fraction that triggers the slashing checkpoint" },
-  { key: "stress_threshold", value: "0.83", **SystemParameter.bounds_attrs(:stress_threshold),
-    description: "RF-confidence stress threshold for slash trigger + damage sizing (ARCH.46); floor 0.65 above every stress-heuristic output (E.64 §7 «Z alone never slashes»; no verdict without a direct signal since 2026-10-10 — bounds: SystemParameter::BOUNDS)" },
-  { key: "slash_gamma", value: "1.3", **SystemParameter.bounds_attrs(:slash_gamma),
-    description: "Convex slash curve exponent (05_05 §3)" },
-  { key: "slash_penalty_factor_max", value: "2.0", **SystemParameter.bounds_attrs(:slash_penalty_factor_max),
-    description: "Ceiling on the slash penalty multiplier (not final ratio)" },
-
   # --- Oracle Balance Thresholds (INF.22) ---
   # Мінімальні баланси Oracle wallets (у нативній валюті). Нижче — транзакції fail.
   { key: "oracle_min_balance_matic", value: "0.05", value_type: "float", category: "minting",
     min_value: 0.001, max_value: 10.0, description: "Minimum MATIC balance for Polygon MINTER Oracle wallet" },
-  # [INF.22] SLASHER = окремий required-підписант з власним газ-профілем (slash ≠ mint cadence).
-  { key: "oracle_min_balance_matic_slasher", value: "0.05", value_type: "float", category: "minting",
-    min_value: 0.001, max_value: 10.0, description: "Minimum MATIC balance for Polygon SLASHER Oracle wallet" },
   { key: "oracle_min_balance_eth", value: "0.01", value_type: "float", category: "minting",
     min_value: 0.001, max_value: 1.0, description: "Minimum ETH balance for Ethereum L1 anchoring" },
 
   # --- Money-path aggregate safety (ARCH.62 — inert за замовчуванням) ---
-  # Усі пороги 0/false = вимкнено: механізм повний у коді, активація/калібрування = 👤 DAO
-  # (дзеркало slash_cause_uplift_enabled). LOCAL money-path safety — меж у
+  # Усі пороги 0/false = вимкнено: механізм повний у коді, активація/калібрування = 👤 адмін.
+  # LOCAL money-path safety — меж у
   # SystemParameter::BOUNDS не мають (там лише колишні on-chain-ключі; синку немає з W4).
   { key: "mint_volume_hourly_max_scc", value: "0", value_type: "integer", category: "minting",
     min_value: 0, max_value: 10_000_000_000, description: "[ARCH.62] Rolling-1h minted SCC ceiling; >0 arms the volume-anomaly alert (0=off)" },
@@ -145,22 +132,14 @@ system_params = [
     description: "[ARCH.62] When true, a volume-anomaly breach holds new mint batches of that token as :pending (re-runnable; auto-releases on the Kredis flag TTL ≤1h)" },
   # ⊕ Інертні важелі з живим читачем у коді, але без рядка в seeds (виміряно 2026-08-25
   # разом із майстер-прапором страхового оракула — його знято зрізом W3, DOC-T.131): фліп
-  # такого важеля є ПОДІЄЮ (DAO-активація uplift'у · калібрування тиші; поріг Solana знято
-  # зрізом W5), і «немає рядка» означало «фліп = створення запису з консолі». 🔴 Не
+  # такого важеля є ПОДІЄЮ (калібрування тиші; uplift слешингу знято зрізом W2, поріг Solana —
+  # W5), і «немає рядка» означало «фліп = створення запису з консолі». 🔴 Не
   # косметика: `SystemParameter.current` кешує ПРОМАХ (`MISS_SENTINEL`) на 24 год, тож
   # інжект повз модель лишив би важіль мертвим до доби без жодної помилки. Значення нижче
   # дослівно дорівнюють кодовим дефолтам — поведінка не змінюється, змінюється ДОСЯЖНІСТЬ
   # важеля (фліп — звичайний `update` з інвалідацією).
   # ⚠️ Гейт `system_parameter_delivery_spec` цю вісь не бачить за оголошеною стелею:
   # він судить «засіяне → читається», ніколи «читане → засіяне».
-  { key: "slash_alert_max_age_hours", value: "0", value_type: "integer", category: "alerts",
-    min_value: 0, max_value: 8760,
-    description: "[SLASH-1] Нижня межа віку алерту для critical_unmaintained? (0=без межі). Без неї алерт довільної давнини садить penalty_factor на КОЖНОМУ майбутньому вироку — латч, чий один із трьох маршрутів зняв gap-E. Число калібрується разом із вагою repeat-offence." },
-  { key: "slash_evidence_validity_hours", value: "168", value_type: "integer", category: "alerts",
-    min_value: 1, max_value: 8760,
-    description: "[SLASH-1] Строк дії доказу Кат-A від його запису. Ворота не знають, ЯКИЙ інцидент довів доказ, тож без строку він відчиняв би незворотний слеш на будь-якому пізнішому, не повʼязаному тригері. Рецепт 06_08 §4.6 проганяє вирок інциденту одразу після ескалації." },
-  { key: "slash_cause_uplift_enabled", value: "false", value_type: "boolean", category: "alerts",
-    description: "[SLASH-1] DAO-активація penalty_factor-uplift; false → комбінатор причин інертний" },
   { key: "tree_silence_threshold_hours", value: "24", value_type: "integer", category: "alerts",
     min_value: 1, max_value: 720, description: "Скільки годин тиші дерева до field_audit-ескалації (дзеркало Tree::SILENCE_THRESHOLD)" }
 ]
@@ -392,11 +371,8 @@ naas_contract = NaasContract.create!(
   end_date: 1.year.from_now,
   status: :active,
   # ⛔ [BIZ.22] Сід не вмикає того, чого продукт не обіцяє — це стосується ОБОХ умов
-  # дострокового виходу. `burn_accrued_points` лишається `false` (⚖️ 2026-09-10): прапор є
-  # ОПЦІЄЮ контракту, і `ContractTerminationService` ставить burn у чергу лише за ним;
-  # увімкнувши тут «реалістичніші» демо-дані, ти робиш форфейтуру видимою поведінкою
-  # продукту рівно тоді, коли `msa_skeleton §B.6.4` її забороняє як звичайний
-  # termination-remedy. `early_exit_fee_percent` НЕ ставиться взагалі (⚖️ делеговано
+  # дострокового виходу. Форфейтури в продукті немає з зрізу W2 (⚖️ founder 2026-12-03, Q1),
+  # тож і ключа `burn_accrued_points` сід не пише. `early_exit_fee_percent` НЕ ставиться взагалі (⚖️ делеговано
   # 2026-09-22): Опція 1 MSA (`msa_skeleton §B.6.3`, ⚖️ 2026-08-29) каже «early-exit-fee
   # немає взагалі», і `00_04 §3` стверджує це канонічно — тож вписаний тут відсоток
   # рендерився б Клієнтові (`contracts/show`) як чинна умова продукту, якої продукт не має.
@@ -404,7 +380,7 @@ naas_contract = NaasContract.create!(
   # ПИСАЧІ, а не в екрані — а зняття рядка з поверхні дало б гірше (умова в даних, невидима
   # Клієнтові). Без ключа `show` друкує «—» = «умови не задано», що [ARCH.84] свідомо
   # відрізняє від «0%» = «розірвання безкоштовне».
-  cancellation_terms: { "burn_accrued_points" => false, "min_days_before_exit" => 30 }
+  cancellation_terms: { "min_days_before_exit" => 30 }
 )
 
 NaasContract.create!(
@@ -939,33 +915,6 @@ BlockchainTransaction.create!(
   notes: "Очікує підтвердження в мережі Polygon."
 )
 
-# --- ВИЛУЧЕННЯ З ОБІГУ (`direction: :burn`) ---
-# 🔴 [ARCH.95] Напрямок несе КОЛОНКА `direction` — ані `sourceable_type`, ані знак
-# `amount` (слеш пишеться ДОДАТНИМ). ⚠️ Другу гілку `net_minted_supply` (Σ confirmed
-# burn) демо НЕ заходить: єдиний писач вилучення — слеш, а він тут свідомо до broadcast
-# (`:pending`, підстава нижче). Вигадувати confirmed burn без писача сід не стане — гілку
-# тримають приклади «віднімає burn без sourceable …» у `spec/models/blockchain_transaction_spec.rb`.
-
-# SLASH-інтент — форма `BlockchainBurningService#create_slash_intent!`, сьогодні
-# єдиного писача вилучення з обігу.
-# `sourceable: NaasContract` відповідає на ВУЖЧЕ питання «цей burn є СЛЕШЕМ» (база
-# розміру, `05_05 §3`); модельний інваріант `slash_intent_must_be_a_burn` не дасть
-# записати цей `sourceable` без `direction: :burn`.
-# ⚠️ `:pending`, а не `:sent`, і це не дрібниця: контракт переходить у `:breached` рівно
-# тоді, коли інтент дістає `tx_hash`, — а обидва засіяні NaaS-контракти лишаються
-# `:active`. Отже депіктується стан «інтент створено, broadcast ще не було».
-BlockchainTransaction.create!(
-  wallet: sample_wallet,
-  sourceable: naas_contract,
-  amount: 2,
-  token_type: :carbon_coin,
-  direction: :burn,
-  status: :pending,
-  blockchain_network: "evm",
-  to_address: eco_future_fund.crypto_public_address,
-  notes: "🚨 SLASHING: Кошти вилучено. Причина: degradation_checkpoint."
-)
-
 end # Rails.env.local? — фейковий реєстр §9 (див. підставу над `if`)
 
 # =========================================================================
@@ -1077,16 +1026,6 @@ AuditLog.create!(
   ip_address: "10.0.0.1",
   user_agent: "Chrome/120.0",
   metadata: { "from" => "draft", "to" => "active" }
-)
-
-# Системний бот працює без HTTP-запиту, тож `ip_address`/`user_agent` тут порожні —
-# і це стан, а не прогалина: писача-людини в цього рядка немає.
-AuditLog.create!(
-  user: oracle,
-  organization: sosnovyi_bir,
-  action: "slash_verdict_frozen",
-  auditable: naas_contract,
-  metadata: { "source" => "DailyAggregationWorker", "trees_evaluated" => 100 }
 )
 
 # =========================================================================

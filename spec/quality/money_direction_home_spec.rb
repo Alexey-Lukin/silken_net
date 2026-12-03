@@ -11,26 +11,23 @@ require "rails_helper"
 # на передумові «slash — ЄДИНИЙ шлях зменшення обігу». ESG-погашення передумову
 # знімало, доки жило: воно вилучало монети з обігу без `sourceable`, тож деривація
 # зарахувала б погашення ЕМІСІЄЮ. Промах тихий і дорогий одночасно —
-# `net_minted_supply` годує базу розміру спалення. ⛔ Після зняття погашення ([ARCH.95] (В), 2026-10-26) передумова знову
-# правдива, і гейт лишається: «одна причина burn» є фактом про сьогоднішніх писачів,
-# не властивістю, тож наступна причина вилучення без цього гейта знову стала б емісією.
+# `net_minted_supply` годує аудит supply (до зрізу W2 — ще й базу розміру спалення). ⛔ Писачів
+# burn після погашення ([ARCH.95] (В), 2026-10-26) і слешу (W2, 2026-12-03) немає, а гейт
+# лишається: «нуль причин burn» є фактом про сьогоднішніх писачів, не властивістю, тож
+# наступна причина вилучення без цього гейта знову стала б емісією.
 #
-# 🔒 Чому саме така форма. Поведінку стережуть піни: валідація
-# `slash_intent_must_be_a_burn` (писач слешу) і приклади «віднімає burn без sourceable …»
-# у `spec/models/blockchain_transaction_spec.rb` (по одному на кожну форму One-Home).
-# ⚠️ Перше з двох тверджень було НЕТОЧНИМ до 2026-08-27, і поправка варта рядка:
-# валідація ІСНУВАЛА, але її гілка ВІДМОВИ не виконувалась у сюїті жодного разу
-# (виміряно branch-coverage'ом), тобто зняття `errors.add` лишалось зеленим.
-# «Гард є» і «гард доведено» — різні твердження, і саме друге тут несуче;
-# обидва плечі тепер стоять у `spec/models/blockchain_transaction_spec.rb`. Чого не стерегло НІЩО —
+# 🔒 Чому саме така форма. Поведінку стережуть піни — приклади «віднімає burn без
+# sourceable …» у `spec/models/blockchain_transaction_spec.rb` (по одному на кожну форму
+# One-Home; валідацію `slash_intent_must_be_a_burn` знято зрізом W2 разом із писачем слешу).
+# Чого не стерегло НІЩО —
 # це повернення самої ФОРМИ: присуд заборонив деривацію, а заборона жила лише
 # прозою в `CLAUDE.md §6` і в коментарях по сайтах. Клас «відкинута вокабуляра»:
 # те, що робить гейт потрібним, — саме ВІДСУТНІСТЬ терміна в дереві, не його
 # наявність (скіл `ssot-maintenance` §Guard-craft #76).
 #
 # 🔴 Виняток для дому НАВМИСНО вужчий за файл. `BURN_SOURCEABLE_TYPE` лишається
-# живим у моделі — але як ознака «цей burn є слешем» усередині ВАЛІДАЦІЇ, і ніколи
-# як джерело напрямку. Тому HOME судиться не рядками, а ТІЛАМИ агрегатів (через
+# у моделі до W1 — як ознака «цей burn є слешем» (споживачів у коді з зрізу W2 немає), і
+# ніколи як джерело напрямку. Тому HOME судиться не рядками, а ТІЛАМИ агрегатів (через
 # `source_location`) — обох: `net_minted_supply` і `net_minted_by_cluster`. ⚠️ Доти
 # судилось тіло лише першого, і історична форма другого (SQL-CASE по
 # `sourceable_type`, рознесений на два рядки) лишала гейт зеленим (адверсар, 2026-10-26).
@@ -80,10 +77,12 @@ module MoneyDirectionHome
     end.sort
   end
 
+  def self.derives?(line)
+    line.match?(SOURCEABLE_TYPE) && line.match?(BURN_TOKEN) && !line.match?(HASH_KEY_FILTER)
+  end
+
   def self.deriving_files
-    files_where do |line|
-      line.match?(SOURCEABLE_TYPE) && line.match?(BURN_TOKEN) && !line.match?(HASH_KEY_FILTER)
-    end
+    files_where { |line| derives?(line) }
   end
 
   def self.consumer_files
@@ -111,8 +110,17 @@ module MoneyDirectionHome
 end
 
 RSpec.describe MoneyDirectionHome, type: :quality do
-  it "derives mint-vs-burn from `sourceable_type` NOWHERE but the model's own validation" do
-    expect(described_class.deriving_files).to eq([ described_class::HOME ])
+  # ⊕ [DOC-T.131 · W2] Доти єдиним легальним сайтом була валідація моделі
+  # `slash_intent_must_be_a_burn`; вона пішла зі зрізом W2 разом із писачем слешу, тож
+  # множина тепер ПОРОЖНЯ — і живість детектора доводить пара контролів нижче, а не популяція.
+  it "derives mint-vs-burn from `sourceable_type` NOWHERE in app/ or lib/" do
+    expect(described_class.deriving_files).to be_empty
+  end
+
+  it "(controls) the detector sees the forbidden form and spares the hash-key filter" do
+    expect(described_class.derives?("return unless sourceable_type == BURN_SOURCEABLE_TYPE")).to be(true)
+    expect(described_class.derives?(%(where("sourceable_type IS DISTINCT FROM ?", "NaasContract")))).to be(true)
+    expect(described_class.derives?("where(sourceable_type: BURN_SOURCEABLE_TYPE)")).to be(false)
   end
 
   it "keeps the burn marker OUT of every supply aggregate — the column is the discriminator" do
@@ -137,10 +145,12 @@ RSpec.describe MoneyDirectionHome, type: :quality do
   it "the column and its home have real consumers — otherwise the guards guard emptiness" do
     # Виміряно 8 (2026-10-26, після зняття ESG-тракту); поріг нижчий свідомо — ліхтар
     # судить ПОРОЖНЕЧУ, а не лічбу, тож легальне зняття одного читача не мусить червонити.
+    # ⊕ 2026-12-03, зріз W2: 7 → 6 (сервіс спалення) — запас вичерпано; наступне зняття читача
+    # переміряє підлогу свідомо. Відтворити: `MoneyDirectionHome.consumer_files.size`.
     expect(described_class.consumer_files.size).to be >= 6
 
     # Колонка є носієм присуду: обидва значення, NOT NULL, дефолт свідомо `mint`
-    # (тому писач БУРНУ мусить оголосити напрямок явно — див. валідацію моделі).
+    # (тому писач БУРНУ мусив би оголосити напрямок явно; писача немає з зрізу W2).
     expect(BlockchainTransaction.directions.keys).to match_array(%w[mint burn])
     expect(BlockchainTransaction.columns_hash["direction"].null).to be(false)
   end

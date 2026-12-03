@@ -148,8 +148,8 @@ RSpec.describe BlockchainConfirmationWorker, type: :worker do
         expect(transaction.error_message).to include("EVM Revert")
       end
 
-      # [SLASH-1, ⚖️ founder 2026-09-23] Revert слешу лишає договір `:breached` без спалення,
-      # машинного повтору свідомо немає — будить людину саме цей лічильник (один на квитанцію).
+      # [SLASH-1, ⚖️ founder 2026-09-23] Машинного повтору revert-у свідомо немає — будить
+      # людину саме цей лічильник (один на квитанцію).
       it "counts the revert once per receipt, labelled by direction and currency" do
         create(:blockchain_transaction, wallet: wallet, tx_hash: tx_hash, status: :sent)
         allow(SilkenNet::Metrics::BLOCKCHAIN_TX_REVERTED_TOTAL).to receive(:increment)

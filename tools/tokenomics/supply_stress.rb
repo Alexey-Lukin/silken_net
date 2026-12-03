@@ -8,7 +8,7 @@
 # Дзеркало scc_rate.rb (E.63) / queen_energy_budget.rb (HW.39).
 #
 # Pure Ruby (no Rails / no bundle). Виклик:
-#   ruby tools/tokenomics/supply_stress.rb                    # звіт: baseline + активований + стрес
+#   ruby tools/tokenomics/supply_stress.rb                    # звіт: три магнітуди емісії
 #   ruby tools/tokenomics/supply_stress.rb trees=2000000      # override PARAMS-ключа
 #     ⚠️ «будь-якого» тут стояло й було НЕПРАВДОЮ для двох ключів із сімнадцяти —
 #     `scc_per_tree_year` і `slash_gamma_voted` кожен сценарій задає явно, тож їхній
@@ -37,10 +37,9 @@
 # Джерела (де живуть вхідні числа):
 #   MAX_SUPPLY · конверсія GP→SCC · деривація 20M дерево-років — 05_03 (контракт-SSOT
 #     contracts/SilkenCarbonCoin.sol: MAX_SUPPLY = constant, НЕ DAO-параметр)
-#   emission_threshold · dynamic_tax_rate · slash_gamma · bounds — `SystemParameter::BOUNDS`
+#   emission_threshold · dynamic_tax_rate · bounds — `SystemParameter::BOUNDS`
 #     (дім — 04_01; on-chain-шлях параметрів знято зрізом W4, 2026-12-03)
 #   scc_per_tree_year — tools/firmware/scc_rate.rb (E.63, placeholder-пороги [transitional], 03_04 §4.3)
-#   slash-формула damage^gamma × min(pf, pf_max) — 05_05 §3
 #
 # СТЕЛІ [E.67] — що модель НЕ стверджує:
 #   • Ціни й попиту тут немає ЗА ПОБУДОВОЮ: канон їх не має (00_04 «не зафіксовано»,
@@ -53,8 +52,11 @@
 #     а не числом.
 #   • Крива флоту — НАШЕ припущення (канон моделі учасників не має): лінійний ramp
 #     до trees за ramp_years, далі плато.
-#   • Єдиний механізм звільнення cap — slash: іншої причини вилучення з обігу в дереві
-#     немає (ESG-погашення знято, [ARCH.95] (В)).
+#   • Механізму звільнення cap у моделі немає, бо немає його й у бекенді: слешинг знято
+#     зрізом W2 (2026-12-03), ESG-погашення — [ARCH.95] (В). Контрактний `slash()` живе до
+#     W1, але писача в бекенді не має. Тож модель ДЕТЕРМІНОВАНА: стохастичною в ній була
+#     лише подія спалення, і з нею пішли `n_trials`/`seed` — лишені, вони стали б
+#     інертними ключами, яких ця шапка гучно не терпить (`MATRIX_OWNED` наприкінці).
 
 # Realistic SCC/дерево/рік — ДЗЕРКАЛО `tools/firmware/scc_rate.rb` на його дефолтній робочій точці
 # (Variant C, 5533 с — ⚖️ 2026-09-26: = енергомодель). Константа, а не виклик: модель pure-script і
@@ -70,18 +72,11 @@ PARAMS = {
   max_supply: 1_000_000_000.0, # SilkenCarbonCoin.sol MAX_SUPPLY — constant
   # ── dynamic tax (05_03 · 04_01) ─────────────────────────────────────────────
   dynamic_tax_rate: 0.02,          # bounds 0 .. 0.10
-  insurance_pool_threshold: 100_000.0, # SCC; податок ON поки treasury нижче
-  # ── slashing (05_05 §3) ─────────────────────────────────────────────────────
-  slash_gamma: 1.3,           # bounds 1.0 .. 3.0
-  penalty_factor: 1.0,        # відвантажений стан: uplift інертний → рівно 1.0
-  penalty_factor_max: 2.0,    # bounds 1.0 .. 5.0
-  degradation_rate: 0.0,      # частка флоту/рік, що дає ПІДТВЕРДЖЕНИЙ Кат-A доказ
-  damage_ratio_mean: 0.30,    # середня частка стресованих дерев у такій події
+  insurance_pool_threshold: 100_000.0 # SCC; податок ON поки treasury нижче
   # ⊕ [DOC-T.131 · W3] Доданок страхових виплат (Internal-mode мінтив новий SCC) знято
   # разом зі страховим трактом зрізом W3 2026-12-02 — емісія лишилась одна: ріст.
-  # ── симуляція ───────────────────────────────────────────────────────────────
-  n_trials: 2_000,
-  seed: 42
+  # ⊕ [DOC-T.131 · W2] Гілку спалення (формула вироку, частота подій, траєкторії Монте-Карло)
+  # знято зрізом W2 2026-12-03; тіло — тег `pre-w2-cut-2026-12-03`.
 }.freeze
 
 MONTHS = 12
@@ -101,7 +96,7 @@ end
 # (той самий клас, що [ARCH.88]/[ARCH.95]). Тому emission_threshold у крок не
 # входить взагалі — scc_per_tree_year уже виражений у монетах (scc_rate.rb робить
 # конверсію GP→SCC на своєму боці).
-def step(state, prm, rng, month)
+def step(state, prm, month)
   trees = fleet_at(prm, month)
 
   # 1. Емісія. Податок ТЕЖ мінтиться (окремим елементом батча на treasury),
@@ -112,47 +107,19 @@ def step(state, prm, rng, month)
   state[:supply] += gross
   state[:treasury] += tax
 
-  # 2. Slash — ЄДИНИЙ механізм, що зменшує on-chain totalSupply (_burn).
-  #    Гейтований прямим доказом Кат-A [SLASH-1]; degradation_rate і є частотою
-  #    ТАКИХ подій, а не частотою деградації взагалі.
-  events = rng.rand < (prm[:degradation_rate] / MONTHS) ? 1 : 0
-  if events.positive?
-    damage = [ rng.rand * 2 * prm[:damage_ratio_mean], 1.0 ].min
-    pf = [ prm[:penalty_factor], prm[:penalty_factor_max] ].min
-    slash_ratio = [ (damage**prm[:slash_gamma]) * pf, 1.0 ].min
-    burn = state[:supply] * slash_ratio * prm[:damage_ratio_mean]
-    state[:supply] = [ state[:supply] - burn, 0.0 ].max
-    state[:burned] += burn
-  end
-
   state
 end
 
-# Одна траєкторія. Повертає місяць пробиття cap або nil (не впирається).
-def run_trial(prm, rng)
-  state = { supply: 0.0, treasury: 0.0, burned: 0.0 }
-  months = prm[:horizon_years] * MONTHS
-  months.to_i.times do |m|
-    step(state, prm, rng, m)
-    return { month: m + 1, state: state } if state[:supply] >= prm[:max_supply]
-  end
-  { month: nil, state: state }
-end
-
+# Одна траєкторія (модель детермінована). Повертає роки до пробиття cap (nil — не впирається),
+# кінцевий supply і treasury.
 def run(prm)
-  rng = Random.new(prm[:seed].to_i)
-  trials = Array.new(prm[:n_trials].to_i) { run_trial(prm, rng) }
-  breached = trials.filter_map { |t| t[:month] }.sort
-  {
-    n: trials.size,
-    breached_n: breached.size,
-    breach_share: breached.size.to_f / trials.size,
-    years_p50: breached.empty? ? nil : breached[breached.size / 2] / 12.0,
-    years_min: breached.empty? ? nil : breached.first / 12.0,
-    final_supply: trials.sum { |t| t[:state][:supply] } / trials.size,
-    burned: trials.sum { |t| t[:state][:burned] } / trials.size,
-    treasury: trials.sum { |t| t[:state][:treasury] } / trials.size
-  }
+  state = { supply: 0.0, treasury: 0.0 }
+  months = (prm[:horizon_years] * MONTHS).to_i
+  breach_month = months.times.find do |m|
+    step(state, prm, m)
+    state[:supply] >= prm[:max_supply]
+  end
+  { years: breach_month && (breach_month + 1) / 12.0, final_supply: state[:supply], treasury: state[:treasury] }
 end
 
 def scenario(prm, over)
@@ -165,22 +132,18 @@ end
 
 def report(prm)
   puts "SUPPLY-стрес [E.67] — MAX_SUPPLY=#{(prm[:max_supply] / 1e9).round(2)}B SCC · " \
-       "флот=#{prm[:trees]} · #{prm[:n_trials]} траєкторій (seed=#{prm[:seed]})"
+       "флот=#{prm[:trees]}"
   puts
 
   rows = [
     [ "канон-арбітр (50 SCC/дерево/рік)", { scc_per_tree_year: 50.0 } ],
     [ "realistic Δt=1.54h (#{REALISTIC_SCC_PER_TREE_YEAR})", { scc_per_tree_year: REALISTIC_SCC_PER_TREE_YEAR } ], # ECB-ера; CCM → ≈1.81h (ARCH.8)
-    [ "фізична стеля Δt=600s (326)",      { scc_per_tree_year: 326.0 } ],
-    [ "realistic + активований slash",    { scc_per_tree_year: REALISTIC_SCC_PER_TREE_YEAR, degradation_rate: 0.05 } ]
+    [ "фізична стеля Δt=600s (326)",      { scc_per_tree_year: 326.0 } ]
   ]
 
-  printf("%-34s %14s %8s %12s\n", "сценарій", "cap за", "частка", "спалено")
+  printf("%-34s %14s\n", "сценарій", "cap за")
   rows.each do |name, over|
-    r = scenario(prm, over)
-    printf("%-34s %14s %7.0f%% %12s\n",
-           name, fmt_years(r[:years_p50]), r[:breach_share] * 100,
-           r[:burned].positive? ? "#{(r[:burned] / 1e6).round(1)}M" : "—")
+    printf("%-34s %14s\n", name, fmt_years(scenario(prm, over)[:years]))
   end
 
   puts
@@ -188,7 +151,6 @@ def report(prm)
   puts "Treasury (dynamic tax) на кінець realistic-прогону: " \
        "#{(base[:treasury] / 1e3).round(1)}k SCC — поріг вимкнення " \
        "#{(prm[:insurance_pool_threshold] / 1e3).round(0)}k"
-  puts "⚠️ Baseline burn = 0 за конструкцією: A-сет порожній, uplift інертний [SLASH-1]."
 end
 
 def assert_run(prm)
@@ -200,34 +162,24 @@ def assert_run(prm)
   # ⚠️ horizon_years ПРИБИТО явно, не успадковується: інакше легітимний override
   # (`horizon_years=5` для звіту) робить канонічні 10 р. недосяжними, і гейт
   # червоніє на КОРЕКТНОМУ коді — а найдешевша реакція на такий гейт послабити його.
-  arb = scenario(prm, { trees: 2_000_000, scc_per_tree_year: 50.0, degradation_rate: 0.0,
-                        ramp_years: 0, horizon_years: 30 })
-  if arb[:years_p50].nil? || !(9.5..10.5).cover?(arb[:years_p50])
-    errors << "канон-арбітр 05_03 (2M дерев × 50 SCC/рік) дав #{fmt_years(arb[:years_p50])}, " \
+  arb = scenario(prm, { trees: 2_000_000, scc_per_tree_year: 50.0, ramp_years: 0, horizon_years: 30 })
+  if arb[:years].nil? || !(9.5..10.5).cover?(arb[:years])
+    errors << "канон-арбітр 05_03 (2M дерев × 50 SCC/рік) дав #{fmt_years(arb[:years])}, " \
               "очікується ≈10 р. — MAX_SUPPLY↔деривація розійшлись"
   end
 
-  # 2. МОНОТОННІСТЬ: без slash supply не може спадати, тож cap пробивається
-  #    у 100% траєкторій (детерміновано, стохастики немає взагалі).
-  errors << "burn=0 дав #{arb[:breached_n]}/#{arb[:n]} пробиттів — supply не монотонний" \
-    unless arb[:breached_n] == arb[:n]
-
-  # 3. BASELINE BURN = 0: відвантажений стан не палить нічого (A-сет порожній).
-  #    Ловить помилку, де модель почала б палити повз positive-A гейт.
-  #    ⚖️ РАТИФІКОВАНО 2026-08-30 (E.67, делеговано) як ACCEPTANCE-поріг:
-  #    «burn без positive-A неможливий» — червоне тут означає «протокол зламано»,
-  #    не «модель розійшлась». Безпековий род, чисел економіки не називає.
-  base = scenario(prm, { scc_per_tree_year: REALISTIC_SCC_PER_TREE_YEAR, degradation_rate: 0.0 })
-  errors << "baseline спалив #{base[:burned].round(2)} SCC при degradation_rate=0" \
-    unless base[:burned].zero?
+  # 2. ⚫ МОНОТОННІСТЬ і 3. ⚫ BASELINE BURN = 0 — знято зрізом W2 (2026-12-03, `01_03 §4` ⊕
+  #    «П4 — W2»): механізму зменшення supply в моделі більше немає, тож обидва піни стали б
+  #    твердженнями ЗА ПОБУДОВОЮ — зеленими на порожній множині. Ратифікований поріг №3
+  #    («burn без positive-A неможливий», ⚖️ 2026-08-30, E.67, делеговано) втратив предмет разом
+  #    із самим спаленням; тіла асертів — тег `pre-w2-cut-2026-12-03`.
 
   # 4. ОДИНИЦЯ: supply у МОНЕТАХ. Якби модель десь застосувала курс 10 000:1
   #    (бали замість монет), річна емісія розійшлась би на 4 порядки.
   #    ⚖️ РАТИФІКОВАНО 2026-08-30 (E.67, делеговано) як ACCEPTANCE-поріг:
   #    «supply деномінований у МОНЕТАХ» — клас одиниці, що вже двічі коштував
   #    грошей на живому шляху (ARCH.95; скіл web3-pipeline #20).
-  one_year = scenario(prm, { trees: 1_000, scc_per_tree_year: 10.0, horizon_years: 1,
-                             degradation_rate: 0.0 })
+  one_year = scenario(prm, { trees: 1_000, scc_per_tree_year: 10.0, horizon_years: 1 })
   expected = 10_000.0
   unless (one_year[:final_supply] - expected).abs < expected * 0.02
     errors << "одиниця supply зламана: 1000 дерев × 10 SCC/рік дало " \
@@ -246,25 +198,13 @@ def assert_run(prm)
   #    не існує, і пін на його ІСНУВАННЯ був би піном на порожній множині. Ратифікований
   #    поріг («голос поза бекенд-межею не сміє тихо набути чинності», ⚖️ 2026-08-30, E.67,
   #    делеговано) позначено на місці в нозі E.67 (`00_07`); тіло асерта — тег `pre-w4-cut-2026-12-03`.
-  #    Замість нього (адверсар W4: #1–#5 біжать із degradation 0, тож гілку спалення моделі під
-  #    `--assert` не ганяв більше ніхто) — той самий урок знака, але про КРИВУ, без рамки голосу:
-  #    `damage^γ` при damage<1 УБУВАЄ по γ — вища γ ПОМʼЯКШУЄ вирок (05_05 §3); інтуїція
-  #    «більший показник = суворіше» тут хибна, і саме вона вже раз записала знак навпаки.
-  burn_over = { scc_per_tree_year: REALISTIC_SCC_PER_TREE_YEAR, degradation_rate: 0.05 }
-  softer_curve = scenario(prm, burn_over.merge(slash_gamma: 3.0))
-  harder_curve = scenario(prm, burn_over.merge(slash_gamma: 1.3))
-  if harder_curve[:burned] <= 0
-    errors << "гілка спалення не виконалась (degradation 0.05, γ=1.3 → burned=#{harder_curve[:burned].round(2)}) — " \
-              "модель не бачить слешу"
-  elsif !(softer_curve[:burned] < harder_curve[:burned])
-    errors << "знак опуклої кривої перевернувся: γ=3.0 мусить палити МЕНШЕ за γ=1.3 (damage<1); " \
-              "дістали #{softer_curve[:burned].round(2)} / #{harder_curve[:burned].round(2)} — 05_05 §3 зламана"
-  end
+  #    Асерт знаку опуклої кривої вироку, що став на його місце в W4, знято зрізом W2 разом із
+  #    гілкою спалення (тіло — тег `pre-w2-cut-2026-12-03`).
 
   if errors.empty?
-    puts "✅ supply_stress: канон-арбітр=#{fmt_years(arb[:years_p50])} · " \
-         "realistic=#{fmt_years(scenario(prm, { scc_per_tree_year: REALISTIC_SCC_PER_TREE_YEAR })[:years_p50])} · " \
-         "baseline burn=0 · одиниця=монети (magnitude на placeholder-порогах [transitional], 03_04 §4.3, E.63)"
+    puts "✅ supply_stress: канон-арбітр=#{fmt_years(arb[:years])} · " \
+         "realistic=#{fmt_years(scenario(prm, { scc_per_tree_year: REALISTIC_SCC_PER_TREE_YEAR })[:years])} · " \
+         "одиниця=монети (magnitude на placeholder-порогах [transitional], 03_04 §4.3, E.63)"
     exit 0
   end
   warn "❌ supply_stress FAIL:"

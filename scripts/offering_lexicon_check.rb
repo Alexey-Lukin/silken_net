@@ -119,8 +119,9 @@
 #       The Ruby that shadowed it — a compliance method and the locals in the burning
 #       service — was RENAMED 2026-09-22, not exempted (ceiling 5), which is what the
 #       narrowness is FOR. Read "the ABI stays" as being about `.sol`/subgraph/ABI only;
-#       anything else carrying the noun is triaged on its own merits, and today the
-#       triage leaves exactly the ABI blob.
+#       anything else carrying the noun is triaged on its own merits. The ABI blob itself
+#       left the backend with the burning service (block W2, 2026-12-03), so no Ruby site
+#       carries the noun today.
 #   (3) Ruby comments are skipped: internal engineering notes are not what a customer
 #       receives, and they were a third of the first advisory run.
 #   (4) OFFERING matches `early[\s_-]?exit[\s_-]?fee` and therefore does NOT catch
@@ -257,17 +258,12 @@ module OfferingLexicon
   #   · app/models/naas_contract.rb — the `store_accessor` that DECLARES that column. It is
   #     the data source the view above renders, so exempting one without the other would
   #     make the ⛔ unreachable rather than honoured.
-  #   · app/services/blockchain_burning_service.rb — the `slashUpTo(investor, …)` ABI blob.
-  #     ⚖️ won't-do rename 2026-07-25 (a subgraph migration for zero gain); the Ruby that
-  #     merely SHADOWED that noun was renamed away 2026-09-22, so what is left here is the
-  #     contract's own signature and nothing else.
   # A DEAD entry here is FATAL, not tidied away: an exemption that outlives its verdict is
   # how a gate goes quietly green over work nobody re-read (00_08 §4, «гейт, який ти щойно
   # збудував: на чому він упаде хибно»).
   RATIFIED_CODE_SITES = {
     "app/views/components/contracts/show.rb"          => [ "early-exit fee framing" ],
-    "app/models/naas_contract.rb"                     => [ "early-exit fee framing" ],
-    "app/services/blockchain_burning_service.rb"      => [ "investor/investment framing" ]
+    "app/models/naas_contract.rb"                     => [ "early-exit fee framing" ]
   }.freeze
 
   # `hit` is "path:lineno — label: text" as `scan` builds it.

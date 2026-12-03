@@ -127,15 +127,6 @@ class Tree < ApplicationRecord
   validates :silicon_uid_hex, uniqueness: true, allow_nil: true,
             format: { with: SilkenNet::DidDerivation::UID_HEX_FORMAT, allow_nil: true }
 
-  # 🕰️ [SLASH-1] Момент переходу статусу — носій `dead_count` для розміру вироку.
-  # `before_save`, а НЕ commit-хук: колонка мусить лягти ТИМ САМИМ UPDATE, що й
-  # статус, інакше вони розходяться фізично (той самий клас, що денормалізований
-  # `active_trees_count`, який обходять `update_all`/`update_column`).
-  # Пишемо на КОЖНУ зміну статусу, не лише термінальну: ім'я колонки це й означає,
-  # а читач однаково гейтується `status IN (removed, deceased)` — обидва стани
-  # термінальні (в aasm-блоці нижче подій `from:` для них немає), тож після смерті
-  # колонка більше не рухається.
-  before_save :stamp_status_changed_at, if: :will_save_change_to_status?
   # --- КОЛБЕКИ ---
   after_create :build_default_wallet
   after_create :ensure_calibration
@@ -145,9 +136,6 @@ class Tree < ApplicationRecord
   after_create_commit :increment_cluster_active_trees_count, if: -> { active? && cluster_id.present? }
   after_destroy_commit :decrement_cluster_active_trees_count, if: -> { active? && cluster_id.present? }
   after_update_commit :update_cluster_active_trees_count, if: -> { saved_change_to_status? || saved_change_to_cluster_id? }
-
-  # ⚡ [ТРИГЕР СМЕРТІ]: Якщо дерево гине або зникає — ініціюємо фінансову відплату (Slashing)
-  after_update_commit :trigger_slashing_protocol, if: -> { saved_change_to_status? && (removed? || deceased?) }
 
   # ⚡ [ГЕОПРОСТОРОВА МАТРИЦЯ]: Оновлюємо вузол на мапі лише при зміні гео-даних або статусу.
   # [ВИПРАВЛЕНО: Broadcast Storm]: Раніше стріляло на КОЖЕН update (включаючи mark_seen!/voltage),
@@ -177,14 +165,6 @@ class Tree < ApplicationRecord
   # свіжого сигналу не має) для вибірок, що питають «чи почутий вузол» у WHERE. Міняєш
   # предикат — міняй обидва (скіл `backend` #10); згоду пінить `tree_spec`.
   scope :fresh_signal, ->(threshold = SILENCE_THRESHOLD) { where(last_seen_at: threshold.ago..) }
-  # ⛔ [SLASH-1, 2026-08-25] Тут стояв `scope :critical_stress` — знято як мертву гілку
-  # (нуль викликачів поза власною спекою). Ніс ТРИ пастки одночасно, і кожна коштувала б
-  # першому ж читачеві: сирий `0.8` замість адмін-параметра `AiInsight.slash_stress_threshold`
-  # (дефолт `0.83`) · СТРОГЕ `>` там, де обидва живі споживачі порога беруть `>=` ·
-  # `joins(:ai_insights)` без `.distinct`, тож дерево з N інсайтами поверталось би N разів
-  # — рівно та лічба РЯДКІВ замість ДЕРЕВ, яка вже роздувала спалення 813 → 2000 SCC
-  # [ARCH.46]. Дротувати не стали: поверхня без споживача, дотягнута до правильної форми,
-  # лишається без споживача, але вже виглядає санкціонованою.
 
   # --- МЕТОДИ (Intelligence) ---
 
@@ -326,29 +306,6 @@ class Tree < ApplicationRecord
 
   def ensure_calibration
     create_device_calibration! unless device_calibration
-  end
-
-  # [SLASH-1] UTC-час переходу. Час береться UTC свідомо: читач порівнює його з
-  # `AiInsight.reporting_date`, а той — UTC-доба; узяти `Time.zone` означало б
-  # відтворити SLASH-1 («два різні моменти читання того самого якоря»), лише
-  # координатою часового поясу.
-  def stamp_status_changed_at
-    self.status_changed_at = Time.current.utc
-  end
-
-  def trigger_slashing_protocol
-    return unless cluster&.organization
-
-    org_id = cluster.organization_id
-    contract_ids = cluster.naas_contracts.active.pluck(:id)
-    return if contract_ids.empty?
-
-    # Bulk Slashing: один виклик Redis замість N окремих perform_async
-    BurnCarbonTokensWorker.perform_bulk(
-      contract_ids.map { |contract_id| [ org_id, contract_id, id ] }
-    )
-
-    Rails.logger.warn "🚨 [Ecosystem Breach] Дерево #{did} зафіксовано як #{status}. Сигнал на вилучення токенів відправлено."
   end
 
   # =========================================================================

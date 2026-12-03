@@ -52,24 +52,6 @@ solc_pragma:
     бамп на 0.8.35). TOML парситься тим самим `NAME = value`-регексом, що й Ruby —
     рушій не чіпано. On drift: reconcile 05_03 + pragma всіх *.sol, then `rake docs:repin`.'
   repinned: '2026-11-03'
-slashing_curve:
-  source: app/services/blockchain_burning_service.rb
-  consts:
-  - DEFAULT_SLASH_GAMMA
-  - DEFAULT_PENALTY_FACTOR_MAX
-  - DEFAULT_PENALTY_FACTOR
-  - PF_NO_ACK
-  - PF_NO_MAINTENANCE
-  sha256: 8cdd73e541e0427db44ca5013a6d208628b3d4c6b3f0554464ba52fe4af29700
-  mirrors:
-  - docs/05_05_Slashing_and_Risk_Policy.md §3 — slash_ratio formula block (GAMMA /
-    PENALTY_FACTOR_MAX / per-cause uplift weights)
-  note: 'slash() is IRREVERSIBLE — a silent shift here re-sentences every operator.
-    The code already declares this mirror ("дзеркало канону 05_05 §3 — правити ТАМ");
-    the pin makes the declaration binding. GAMMA/PF_MAX are DAO-promotable to SystemParameter
-    — a promotion must reconcile 05_05 §3 in the same commit. On drift: reconcile
-    the mirror + bin/rspec, then `rake docs:repin`.'
-  repinned: '2026-09-03'
 metabolic_gp_core:
   source: firmware/bio_contracts/metabolic_core.rb
   consts:

@@ -155,8 +155,8 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
 
     # [SLASH-1 gap-E] Дискримінатор «машина vs людина» тримається на ДЕФОЛТНОМУ kwarg'у
     # resolve!(user: nil) — майбутній машинний resolve-сайт, що передасть system-user,
-    # мовчки зламав би BlockchainBurningService#critical_unmaintained? (транзієнтна тиша
-    # знову латчила б PF_NO_MAINTENANCE). Піна, щоб ламалось ГУЧНО, тут.
+    # мовчки стер би різницю «закрила машина ⊥ закрила людина» (gap-E). Піна, щоб
+    # ламалось ГУЧНО, тут.
     it "лишає resolved_by NULL — машинний resolve мусить лишатись відрізнимим (gap-E)" do
       gateway = silent_gateway
       sweep

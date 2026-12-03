@@ -24,8 +24,8 @@
 # його за іменем «silence» означало б збрехати про те, що робить рядок.
 #
 # 🔑 ЧОМУ ДВА МЕТОДИ, а не один [OPS.33, 2026-08-24]. Реєстр виріс за межі
-# броадкастів: `dispatch_to_edge!` — це LoRa-відправка, `check_cluster_health!`
-# — каскад по моделі. Скласти їх під імʼя `silence_broadcasts!` означало б дати
+# броадкастів: `dispatch_to_edge!` — це LoRa-відправка, `recalculate_health_index!`
+# — запис у модель. Скласти їх під імʼя `silence_broadcasts!` означало б дати
 # рядкам назву, яка про них бреше. Перейменувати ж єдиний метод коштувало б
 # ~сотні call-site'ів і лишило б протухлий опис в архівному рядку. Тож
 # перейменовано МОДУЛЬ (кілька посилань), а методи розведено за предметом —
@@ -48,8 +48,7 @@ module SideEffectSilencer
   # роботи, каскад по моделі. Той самий механізм, інший предмет.
   SIDE_EFFECTS = {
     actuator_dispatch: [ "ActuatorCommand", :dispatch_to_edge! ],
-    cluster_health_recalc: [ "Cluster", :recalculate_health_index! ],
-    naas_health_check: [ "NaasContract", :check_cluster_health! ]
+    cluster_health_recalc: [ "Cluster", :recalculate_health_index! ]
   }.freeze
 
   # `silence_broadcasts!(:tree_map, :wallet_balance)` — рівно 1:1 із тим, що

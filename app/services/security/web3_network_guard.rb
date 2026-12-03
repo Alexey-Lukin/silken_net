@@ -19,13 +19,10 @@
 # Oracle signer keys. Every signer resolves a DEDICATED key (`ENV.fetch` with
 #   no fallback — the legacy shared ORACLE_PRIVATE_KEY is retired, INF.22). A
 #   missing key raises KeyError deep inside a Sidekiq worker → the job lands in
-#   the DeadSet silently, so the boot-critical pair (minter/slasher) is
-#   presence-checked at boot; every present oracle-family key is format-checked.
-#   A second failure mode (ARCH.47): minting and slashing resolving to the SAME
-#   key — identical MINTER/SLASHER values — collide on one Kredis oracle lock
-#   and serialize mint↔slash, so a 120s mint stalls a time-sensitive slash (and
-#   a LockTimeout there silently aborts the burn, ARCH.48). E.2 (canon 00_04
-#   §6) mandates physically separate keys. The retired legacy name is a
+#   the DeadSet silently, so the boot-critical minter key is presence-checked
+#   at boot; every present oracle-family key is format-checked. (The slasher key
+#   and the mint↔slash collision check, ARCH.47, left with block W2, 2026-12-03:
+#   no backend signer holds the slasher role.) The retired legacy name is a
 #   tripwire: a value under ORACLE_PRIVATE_KEY is a dead plaintext surface no
 #   code reads — refuse it so zombie deploy-config can't linger.
 #
@@ -164,28 +161,26 @@ module Security
 
     # Every dedicated secp256k1 signer key (format-checked when present).
     ORACLE_KEY_ENVS = %w[
-      ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY
+      ORACLE_MINTER_PRIVATE_KEY
       ETHEREUM_ANCHOR_PRIVATE_KEY
     ].freeze
 
     # Retired shared fallback [INF.22] — no code reads it; presence = zombie config.
     RETIRED_KEY_ENV = "ORACLE_PRIVATE_KEY"
 
-    # Boot-critical signer roles (mint/slash money path) — presence-checked in
+    # Boot-critical signer roles (mint money path) — presence-checked in
     # the signer process. (The activation-gated aux signer, Etherisc, left with the W3 cut,
     # DOC-T.131, 2026-12-02.)
     SIGNER_KEYS = {
-      "minting"  => "ORACLE_MINTER_PRIVATE_KEY",
-      "slashing" => "ORACLE_SLASHER_PRIVATE_KEY"
+      "minting" => "ORACLE_MINTER_PRIVATE_KEY"
     }.freeze
 
     # [SEC.17] The Cloud-KMS twin of each boot-critical role: a key-VERSION resource name
     # here switches the role to `Web3::KmsSigner` and RETIRES its plaintext twin — one
     # signer, one home, so both present is a zombie (judged in the signer process below).
-    # The keyring provisions minter and slasher only (`terraform/kms.tf`), hence two.
+    # The minter is the only backend role with a keyring key (`terraform/kms.tf`).
     SIGNER_KMS_KEYS = {
-      "minting"  => "ORACLE_MINTER_KMS_KEY_VERSION",
-      "slashing" => "ORACLE_SLASHER_KMS_KEY_VERSION"
+      "minting" => "ORACLE_MINTER_KMS_KEY_VERSION"
     }.freeze
     # A key VERSION, never a bare key id: `asymmetricSign` is addressed per version.
     KMS_KEY_VERSION = %r{\Aprojects/[^/\s]+/locations/[^/\s]+/keyRings/[^/\s]+/cryptoKeys/[^/\s]+/cryptoKeyVersions/\d+\z}
@@ -349,24 +344,6 @@ module Security
         end
       end
 
-      # [ARCH.47] Lock-key collision. If minting and slashing land on the SAME address they
-      # share one Kredis lock `lock:web3:oracle:<addr>` → a 120s mint stalls a time-sensitive
-      # slash (whose LockTimeout then silently aborts the burn, ARCH.48). Compare key strings —
-      # same hex ⇒ same address; distinct hex ⇒ distinct address — so no Eth::Key derivation is
-      # needed at boot. Scope = the mint↔slash pair (the time-sensitive collision); any
-      # other collision (e.g. anchor key == minter) is a deploy-checklist concern
-      # (distinct keys — INF.19/S1.1), not flagged here.
-      # [SEC.17] The KMS name stands in for the key it seals: two roles on ONE key version
-      # are one address — the same lock — exactly like two identical plaintext keys.
-      minter  = env["ORACLE_MINTER_KMS_KEY_VERSION"].presence  || env["ORACLE_MINTER_PRIVATE_KEY"]
-      slasher = env["ORACLE_SLASHER_KMS_KEY_VERSION"].presence || env["ORACLE_SLASHER_PRIVATE_KEY"]
-      if minter.present? && slasher.present? && normalized_key(minter) == normalized_key(slasher)
-        out << "[oracle-key] minting and slashing resolve to the SAME signer key — identical " \
-               "MINTER/SLASHER keys collide on one Kredis lock 'lock:web3:oracle:<addr>', " \
-               "stalling a time-sensitive slash. Provision distinct " \
-               "ORACLE_MINTER_PRIVATE_KEY ≠ ORACLE_SLASHER_PRIVATE_KEY (E.2; canon 00_04 §6)."
-      end
-
       out
     end
 
@@ -429,12 +406,6 @@ module Security
       "[#{family}] #{var} carries the deploy placeholder #{value} — the value was never " \
         "provisioned (a GitHub secret or CANOPY_* twin is missing) and the overlay made that " \
         "absence look PRESENT; refusing the boot the placeholder exists to make loud."
-    end
-
-    # Normalize a hex private key for equality: drop an optional 0x prefix, downcase.
-    # A shared hex secret ⇒ a shared on-chain address ⇒ a shared oracle lock key.
-    def normalized_key(key)
-      key.sub(/\A0x/i, "").downcase
     end
   end
 end

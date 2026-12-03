@@ -151,77 +151,10 @@ RSpec.describe "Insight generation and daily aggregation flow" do
         .to change(EwsAlert, :count).by(1)
 
       # [SLASH-1 gap-D] :field_audit, НЕ :system_fault — fleet-wide блекаут = force-majeure
-      # (05_05 §6), а :system_fault накручував би penalty_factor обома гілками.
+      # (05_05 §6), не доповідь заліза про власний збій.
       alert = EwsAlert.last
       expect(alert.alert_type).to eq("field_audit")
       I18n.with_locale(:uk) { expect(alert.message).to include("БЛЕКАУТ") }
-    end
-  end
-
-  describe "NaasContract cluster health check (slashing)" do
-    let!(:tree1) { create(:tree, cluster: cluster, tree_family: tree_family) }
-    let!(:tree2) { create(:tree, cluster: cluster, tree_family: tree_family) }
-    let!(:tree3) { create(:tree, cluster: cluster, tree_family: tree_family) }
-    let!(:contract) { create(:naas_contract, organization: organization, cluster: cluster) }
-
-    before do
-      allow(BurnCarbonTokensWorker).to receive(:perform_async)
-    end
-
-    it "activates slashing when >20% trees have critical stress" do
-      yesterday = Time.current.utc.to_date - 1
-
-      # 2 out of 3 trees stressed (66% > 20% threshold)
-      create(:ai_insight, analyzable: tree1, insight_type: :daily_health_summary,
-                          target_date: yesterday, stress_index: 1.0)
-      create(:ai_insight, analyzable: tree2, insight_type: :daily_health_summary,
-                          target_date: yesterday, stress_index: 1.0)
-      create(:ai_insight, analyzable: tree3, insight_type: :daily_health_summary,
-                          target_date: yesterday, stress_index: 0.2)
-
-      # [SLASH-1, ⚖️ 2026-07-30] Кластер мусить бути НЕ МЕНШИМ за поріг виродження
-      # (N ≥ 1/f = 5) — інакше вердикт `:insufficient_sample` (Field Audit), і предмет
-      # цієї спеки, сам слешинг, не перевіряється взагалі. Тому добираємо до 5 дерев:
-      # 2 критичних із 5 = 40% > 20%, тобто те саме твердження, але на валідному семплі.
-      # `Prosopite.pause` — це фікстурна підготовка, а не поведінка під тестом:
-      # `Tree` має `build_default_wallet`/`ensure_calibration` в `after_create`, тож
-      # створення двох дерев поспіль виглядає для детектора як N+1.
-      Prosopite.pause
-      2.times do
-        healthy = create(:tree, cluster: cluster, tree_family: tree_family)
-        create(:ai_insight, analyzable: healthy, insight_type: :daily_health_summary,
-                            target_date: yesterday, stress_index: 0.1)
-      end
-      Prosopite.resume
-
-      # Set counter cache to match actual active trees
-      Cluster.where(id: cluster.id).update_all(active_trees_count: 5)
-
-      # Reload contract so it picks up fresh cluster state
-      contract.reload
-      # [SLASH-1] >20% → :degraded (chokepoint adjudicates slash-vs-freeze); breach is async.
-      expect(contract.check_cluster_health!(yesterday)).to eq(:degraded)
-
-      expect(contract.reload.status).to eq("active")
-      expect(BurnCarbonTokensWorker).to have_received(:perform_async)
-    end
-
-    it "does not slash when stress is below threshold" do
-      yesterday = Time.current.utc.to_date - 1
-
-      # All trees healthy
-      create(:ai_insight, analyzable: tree1, insight_type: :daily_health_summary,
-                          target_date: yesterday, stress_index: 0.2)
-      create(:ai_insight, analyzable: tree2, insight_type: :daily_health_summary,
-                          target_date: yesterday, stress_index: 0.1)
-      create(:ai_insight, analyzable: tree3, insight_type: :daily_health_summary,
-                          target_date: yesterday, stress_index: 0.3)
-
-      Cluster.where(id: cluster.id).update_all(active_trees_count: 3)
-
-      contract.check_cluster_health!(yesterday)
-
-      expect(contract.reload.status).to eq("active")
     end
   end
 end

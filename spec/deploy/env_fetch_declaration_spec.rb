@@ -129,7 +129,10 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
   # examples would all pass while judging nothing at all.
   it "reads a non-empty declaration set on both scopes" do
     aggregate_failures do
-      expect(code_fetches.size).to be > 5
+      # ⊕ [DOC-T.131 · W2] 6 → 5 (2026-12-03): `ORACLE_SLASHER_PRIVATE_KEY` left `Web3::OracleSigner`
+      # with the slasher role — a deliberate population change, not a parser collapse. Floor = the
+      # live count, as before. Reproduce: the `code_fetches` scan above over app/**/*.rb + lib/**/*.rb.
+      expect(code_fetches.size).to be > 4
       expect(role_secret.size).to be > 15
       expect(role_clear.size).to be > 10
       # Named, not counted: `:all` must genuinely be WIDER than `:roles`, and naming the members
@@ -224,8 +227,7 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
       expect(steps.keys.sort).to eq(expected.keys.sort), "deploy-step parser drift: #{steps.keys.inspect}"
       expect(global_secret.size).to be > 10
       # Composition pin, not just cardinality: a member COUNT is green on as many WRONG names.
-      expect(signing_set.sort).to eq(%w[ETHEREUM_ANCHOR_PRIVATE_KEY
-                                        ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY].sort),
+      expect(signing_set.sort).to eq(%w[ETHEREUM_ANCHOR_PRIVATE_KEY ORACLE_MINTER_PRIVATE_KEY].sort),
                                      "the job-only signer set moved — re-read config/deploy.yml servers.job"
       steps.each do |label, keys|
         expect(keys.size).to be > 15, "#{label}: deploy-step env block looks empty (#{keys.size} keys) — parser drift?"
@@ -254,7 +256,9 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
       # [DOC-T.131 · W5] 13 → 11: Celo-підписант і Celo-RPC зникли з рейкою Celo — свідома зміна
       # популяції, не колапс парсера. ⊕ Того ж дня 11 → 6: Solana-підписант, Solana-RPC і
       # публічна трійка платника пішли з рейкою Solana (3 підписанти + Redis + 2 RPC).
-      expect(twinned.size).to be >= 6, "twinned set collapsed (#{twinned.size}) — parser drift?"
+      # ⊕ [DOC-T.131 · W2] 6 → 5 (2026-12-03): підписант слешера пішов зі слешингом (2 підписанти +
+      # Redis + 2 RPC). Відтворити: `twinned` вище — job-only secret-набір ролей мінус глобальний + три.
+      expect(twinned.size).to be >= 5, "twinned set collapsed (#{twinned.size}) — parser drift?"
       wrong = twinned.reject { |k| values.fetch("deploy.yml")[k].to_s.match?(/\A\$\{\{\s*secrets\.CANOPY_#{k}\s*\}\}\z/) }
       expect(wrong).to be_empty,
                        "canopy's deploy step does not read these from `secrets.CANOPY_<NAME>`: #{wrong.join(', ')} — " \

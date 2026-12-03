@@ -134,8 +134,8 @@ class BlockchainConfirmationWorker
         reason = "EVM Revert: Транзакція відхилена мережею (можливо, Gas Limit або логіка контракту)."
         fresh = actionable.reject(&:status_failed?)
         actionable.each { |tx| tx.fail!(reason) }
-        # [SLASH-1, ⚖️ founder 2026-09-23] Revert СЛЕШУ лишає договір `:breached` без спалення, і
-        # повторювати його машина свідомо не вміє — будить людину лічильник, рецепт `06_08 §4.6`.
+        # [SLASH-1, ⚖️ founder 2026-09-23] Revert повторювати машина свідомо не вміє — будить людину
+        # лічильник (`silkennet_blockchain_tx_reverted_total` → `sn-alert-money-tx-reverted`).
         # Один інкремент на квитанцію: батч ділить хеш і ставить по джобі на РЯДОК (`unique_for`
         # у OSS Sidekiq не діє), тож рахує лише прохід, що ЗАСТАВ свіжі рядки.
         if fresh.any?

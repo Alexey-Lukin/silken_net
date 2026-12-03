@@ -15,9 +15,9 @@
   # Жодна задача з низькопріоритетної черги НЕ буде оброблена, поки є завдання вище.
   # Це гарантує, що нижча черга НІКОЛИ не випередить вищу В МЕЖАХ одного процесу.
   #
-  # [ARCH.52 ⚠️] Strict НЕ захищає money-черги (`web3_critical`(6) … `critical`-slash(3))
+  # [ARCH.52 ⚠️] Strict НЕ захищає money-черги (`web3_critical`(6) і нижче)
   # від firehose у ВИЩІЙ `uplink`(1): на planetary-обсязі мільйон telemetry в `uplink`
-  # дренажиться ПЕРШИМ → mint/slash/ConfirmationWorker голодують. Це не
+  # дренажиться ПЕРШИМ → mint/ConfirmationWorker голодують. Це не
   # «інверсія», а коректний strict — money стоїть нижче за intake. Лік = process-рівнева
   # ізоляція (виділений money-path процес), НЕ перестановка черг → [`06_08 §2.5`].
   #
@@ -29,7 +29,7 @@
   # ⚫ Сьогодні його НЕМАЄ: SMS відкинуто ⚖️ 2026-08-20, Telegram знято ⚖️ 2026-09-06,
   # push чекає мобільного клієнта [ARCH.108] — тобто черга несе сам лист.
   - alerts
-  # [КРИТИЧНО]: Протокол вилучення токенів (Slashing).
+  # [КРИТИЧНО]: Ремонт закриває тривогу (EcosystemHealingWorker).
   - critical  
   # [КЕРУВАННЯ]: Команди актуаторам (Downlink).
   - downlink  
@@ -71,8 +71,10 @@
       cron: '0 1 * * *' # 01:00 UTC щодня
       class: DailyAggregationWorker
 
-    # --- ЦИКЛ АРБІТРАЖУ (The Justice Execution) ---
-    # Перевірка NaaS контрактів та запуск Slashing Protocol (BurnCarbonTokens).
+    # --- ПЕРЕРАХУНОК ЗДОРОВʼЯ КЛАСТЕРІВ ---
+    # `health_index` за добу звіту + звірка лічильника дерев (ClusterHealthCheckWorker).
+    # Добовий суд договорів NaaS знято зрізом W2 (DOC-T.131, 2026-12-03); ключ розкладу
+    # `cluster_health_arbitration` лишається — перейменування коштує деплой-дрейфу без користі.
     # NOTE: this 02:00 cron is the ONLY live trigger. The
     # `InsightBatchCallbacks#on_success` enqueue exists in code but never runs
     # in production — `sidekiq-pro` is not in the Gemfile, and the Batch shim

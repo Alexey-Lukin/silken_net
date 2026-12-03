@@ -215,8 +215,8 @@ class InsightGeneratorService < ApplicationService
       # [ARCH.102] Доба, де лежать лише panic-рядки, ВИМІРУ теж не має — вона падає в ту
       # саму гілку, а не лишає вчорашній стрес. ⚠️ [FW.50] Гейт — лічильник не-panic рядків,
       # НЕ `avg_temp`: доба, де застряг лише температурний канал, виміряна (кадр живий), і
-      # прочитана тишею вона випала б зі знаменника свідків слешингу й штовхала кластер у
-      # blackout, тоді як бали за ті самі кадри нараховано.
+      # прочитана тишею вона випала б зі знаменника свідків, тоді як бали за ті самі
+      # кадри нараховано.
       unless measured_day?(stats)
         # [ARCH.84] `update_column` колбеків не пускає, тож броадкаст явний —
         # інакше маркер лишався б учорашнім кольором до перезавантаження.
@@ -246,7 +246,7 @@ class InsightGeneratorService < ApplicationService
     stress_index = is_fraud ? 1.0 : calculate_stress_index(stats)
 
     # [VPD weather-confounder, 05_05 §7] Discount-only weather gate so a humid
-    # spell cannot push a cluster over the slash threshold. STRUCTURALLY inert —
+    # spell cannot inflate a cluster's stress. STRUCTURALLY inert —
     # see #apply_weather_confounder.
     # ⚠️ Друга умова гейта — пряме відхилення стану дерева — виміру не має:
     # `delta_t` (`metabolism_s`) міряє стан комірки, не дерево (01_03 §4), тож
@@ -292,7 +292,7 @@ class InsightGeneratorService < ApplicationService
     tree.update_column(:latest_stress_index, stress_index)
     tree.broadcast_map_update if stress_changed
 
-    # ⚡ [ВИПРАВЛЕНО: Жорсткий Slashing]:
+    # ⚡ [ВИПРАВЛЕНО]:
     # Ми більше не "вбиваємо" дерево миттєво. Створюємо критичну тривогу для перевірки.
     # Це захищає замовника від помилок ШІ, але зупиняє виплати до вердикту людини.
     if is_fraud
@@ -345,7 +345,7 @@ class InsightGeneratorService < ApplicationService
   # here; they described a gate this method no longer is. It returns its input
   # unchanged, and what keeps it shut is STRUCTURAL — reason and trigger (a direct
   # measurement of the tree that weather can mimic, not VPD calibration) are in the comment right above the method
-  # (04_02 §VPD). We still ship NO guessed kPa threshold into the slashing path.
+  # (04_02 §VPD). We still ship NO guessed kPa threshold into any verdict path.
   # The ML-retrain dependency is gone with its subject (00_07 E.52). NB: the
   # heuristic ignores sap entirely (GAP, 05_05 §7), and `delta_t` measures the
   # cell, not the tree — when the trigger lands, the gate's test is a SIGNED
@@ -376,7 +376,7 @@ class InsightGeneratorService < ApplicationService
   # на дроті завжди 0 (`02_01 §6`). `avg_temp`
   # евристика вже відкинула як погодний конфаунд. Модель, натренована зараз,
   # вивчала б шум під іменем здоровʼя — і, на відміну від евристики (вердикту без
-  # прямого сигналу не виносить зовсім), здатна перетнути поріг слешингу.
+  # прямого сигналу не виносить зовсім), здатна винести вердикт.
   # ⛔ Гейт (`kill-switch` / відмова при малій арності) розглянуто й ВІДХИЛЕНО:
   # це процесний шар навколо механізму, який не має підстави існувати —
   # `00_08 §5` / [У-ВЕЙ, ⚖️ 08-09]. Прибрати дешевше, ніж стерегти.
@@ -399,8 +399,8 @@ class InsightGeneratorService < ApplicationService
   # 💰 Ціна ратифікована разом із присудом: Celo-винагорода спільноти стоїть на паузі
   # для всіх кластерів (`Celo::CommunityRewardService` тримає виплату на `nil`) до
   # першого прямого сигналу [⊕ рейку Celo знято зрізом W5 — ця ціна більше нічого не
-  # тримає]. Слешинг (0.83) і страховий Trigger-1 (0.8) NULL не беруть —
-  # недосяжні так само, як були під колишньою стелею 0.6.
+  # тримає]. Вердиктів за стресом після зрізів W3 (страховий Trigger-1) і W2 (слешинг)
+  # не лишилось.
   # 🔓 Член повертається лише на ПРЯМОМУ вимірі (TWD дендрометра · еталонний sap-flow,
   # `05_05 §7`), не з новою
   # калібровкою статусу; хто його задротовує, той і вирішує, що повертати тут.
@@ -430,14 +430,12 @@ class InsightGeneratorService < ApplicationService
   # правило дослівно, а `Cluster.health_coverage` — його ратифікований зразок ПОВЕРХОМ
   # ВИЩЕ (`04_01 §3`). Бракувало саме кластерного члена родини.
   #
-  # ⚠️ Популяція — `trees.active`, як у ВСІХ трьох денних читачів (`DailyHealthRouter#insights`,
-  # `BlockchainBurningService#calculate_damage_ratio`). Доти писач брав `cluster.trees`
+  # ⚠️ Популяція — `trees.active`. Доти писач брав `cluster.trees`
   # цілком, тож інсайт мертвого дерева входив у середнє ЖИВОГО лісу — те саме
   # «кладовище розбавляло», що ⚖️ 2026-07-30 зняв на слешинг-шляху й не зняв тут.
   # ⚠️ `total` іде ЖИВИМ `COUNT`, а не денормалізованим `active_trees_count`: рядок
-  # годує гроші й доказ, а лічильник тримають колбеки, які `update_all`/`update_columns`
-  # обходять — той самий вибір, що в `calculate_damage_ratio` (тригер має право читати
-  # лічильник, розмір — ні).
+  # годує показ і доказ, а лічильник тримають колбеки, які `update_all`/`update_columns`
+  # обходять.
   #
   # ✅ [SLASH-1] Стеля ЗНЯТА 2026-08-25 — усі чотири величини рахують ДЕРЕВА.
   #

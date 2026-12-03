@@ -34,10 +34,9 @@
 # admin token + set secrets); presence stays owned by `verify-secrets`.
 
 # Env-scoped money/signing set (docs/06_04 §1; = deploy_secret_scan.rb SIGNING_SET).
-# [DOC-T.131 · W5] Celo й Solana знято зрізом W5; імʼя без числа (доти SIGNING_QUINTET) — підстава в deploy_secret_scan.rb.
+# [DOC-T.131] Celo й Solana знято зрізом W5, слешер — W2 (2026-12-03); імʼя без числа (доти SIGNING_QUINTET) — підстава в deploy_secret_scan.rb.
 SIGNING_SET = %w[
-  ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY
-  ETHEREUM_ANCHOR_PRIVATE_KEY
+  ORACLE_MINTER_PRIVATE_KEY ETHEREUM_ANCHOR_PRIVATE_KEY
 ].freeze
 
 RETIRED    = %w[ORACLE_PRIVATE_KEY].freeze                                # INF.22 retired

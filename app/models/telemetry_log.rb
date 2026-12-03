@@ -58,7 +58,7 @@ class TelemetryLog < ApplicationRecord
   # PANIC_FLAG (FW.29) — окремий біт, НЕ статус, і з HW.30 (пʼєзо з Солдата зрізано,
   # ⚖️ 2026-09-29) писача не має: panic-кадр тепер — аномалія прошивки, не пилка.
   # Стара назва tamper_detected інвертувала semantics: софт-збій читався «вандалізмом»
-  # (positive-A slash жертви OTA-бага).
+  # (тобто доказом провини жертви OTA-бага).
   enum :bio_status, {
     homeostasis: 0,      # Z у смузі статусу (у ранній моделі — «здоровий хаос»); стану дерева не свідчить [E.64]
     stress: 1,           # Z нижче смуги (у ранній моделі — «посуха»)
@@ -104,7 +104,7 @@ class TelemetryLog < ApplicationRecord
   # --- КЛІМАТ (BME280, HW.32 — ADR 02_01 §3.4) ---
   # humidity (% RH), pressure (hPa), vpd (kPa) — усі nullable/sparse: hot-path шле
   # лише VPD-індекс, raw RH/тиск приходять у періодичному climate frame. `vpd` —
-  # прямий confounder сокоруху (False-Slashing guard, 05_05 §7).
+  # прямий confounder сокоруху (guard хибного стресу, 05_05 §7).
   # ⚠️ DCI-guard: жодне з цих НЕ входить у Lorenz-Z (firmware↔backend bit-identity).
 
   # --- ВАЛІДАЦІЇ ---

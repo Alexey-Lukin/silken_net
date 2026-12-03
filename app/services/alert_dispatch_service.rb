@@ -45,8 +45,8 @@ class AlertDispatchService
     end
 
     # 1. СОФТ-ЗБІЙ ПРОШИВКИ (wire status=3 = BIO_STATUS_VM_ERROR)
-    # [SLASH-1] Раніше status=3 хибно читався «вандалізмом» (vandalism_breach →
-    # positive_a? → необоротний slash жертви OTA-бага). Насправді 0b11 пише лише
+    # [SLASH-1] Раніше status=3 хибно читався «вандалізмом» (доказом провини, тобто
+    # покаранням жертви OTA-бага). Насправді 0b11 пише лише
     # mruby-crash/OOM/unprovisioned. Фізичного tamper-каналу на дроті сьогодні немає:
     # PANIC_FLAG з HW.30 писача не має (гілка 2б нижче лише логує).
     # Сенсорна половина кадру (temp/vcap) виміряна ДО mruby і жива —

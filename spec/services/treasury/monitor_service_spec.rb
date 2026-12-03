@@ -7,7 +7,6 @@ RSpec.describe Treasury::MonitorService do
   before do
     ENV["ALCHEMY_POLYGON_RPC_URL"] ||= "https://polygon-rpc.example.com"
     ENV["ORACLE_MINTER_PRIVATE_KEY"] ||= "0x" + "a" * 64
-    ENV["ORACLE_SLASHER_PRIVATE_KEY"] ||= "0x" + "e" * 64
 
     # Стаб Eth::Key для EVM мереж
     allow(Eth::Key).to receive(:new).and_return(mock_key)
@@ -28,16 +27,13 @@ RSpec.describe Treasury::MonitorService do
   let(:healthy_balance) { (1.0 * 10**18).to_i } # 1.0 нативної валюти
   let(:critical_balance) { (0.01 * 10**18).to_i } # 0.01 нативної валюти
 
-  # Дві пари на ОДНОМУ клієнті (Polygon) різняться лише адресою — нею й розводимо їх у
-  # прикладах, де одна пара мусить поводитись інакше за сусідню (до зрізу W5 цю роль
-  # грала Solana, бо мала власний тракт).
+  # Після зрізу W2 гаманець у мапі один (Polygon minter); сусідню пару на тій самій мережі
+  # приклади нижче дають висячим алертом підписанта, якого монітор не міряє.
   let(:minter_address) { "0x" + "1" * 40 }
-  let(:slasher_address) { "0x" + "2" * 40 }
 
   def stub_signer_addresses!
     allow(Web3::OracleSigner).to receive(:address_for).and_call_original
     allow(Web3::OracleSigner).to receive(:address_for).with(:minter).and_return(minter_address)
-    allow(Web3::OracleSigner).to receive(:address_for).with(:slasher).and_return(slasher_address)
   end
 
   describe ".call" do
@@ -47,12 +43,9 @@ RSpec.describe Treasury::MonitorService do
       end
 
       # Гаманця тижневого якоря серед них немає: його газ знімає `EthereumAnchorSamplerWorker`.
-      it "returns results for both required wallets (per-signer, INF.22)" do
+      it "returns a result for the required wallet (per-signer, INF.22)" do
         results = described_class.call
-        expect(results.size).to eq(2)
-        expect(results.map { |r| [ r[:network], r[:signer] ] }).to contain_exactly(
-          [ "polygon", "minter" ], [ "polygon", "slasher" ]
-        )
+        expect(results.map { |r| [ r[:network], r[:signer] ] }).to contain_exactly([ "polygon", "minter" ])
       end
 
       it "marks all wallets as healthy" do
@@ -74,11 +67,9 @@ RSpec.describe Treasury::MonitorService do
       it "updates Prometheus ORACLE_BALANCE gauges per network+signer" do
         described_class.call
 
-        [ %w[polygon minter], %w[polygon slasher] ].each do |network, signer|
-          expect(
-            SilkenNet::Metrics::ORACLE_BALANCE.get(labels: { network: network, signer: signer })
-          ).to be_positive
-        end
+        expect(
+          SilkenNet::Metrics::ORACLE_BALANCE.get(labels: { network: "polygon", signer: "minter" })
+        ).to be_positive
       end
 
       # 🔴 [INF.26] Підміна виміру: `check_balance`'s rescue віддає `balance_raw: nil`
@@ -156,18 +147,18 @@ RSpec.describe Treasury::MonitorService do
           .with("ALCHEMY_ETHEREUM_RPC_URL").and_return(mock_evm_client)
       end
 
-      it "marks both Polygon signers as critical (shared RPC, both wallets checked)" do
+      it "marks the Polygon minter as critical" do
         results = described_class.call
         polygon_results = results.select { |r| r[:network] == "polygon" }
-        expect(polygon_results.map { |r| r[:signer] }).to contain_exactly("minter", "slasher")
+        expect(polygon_results.map { |r| r[:signer] }).to contain_exactly("minter")
         polygon_results.each do |result|
           expect(result[:status]).to eq(:critical)
           expect(result[:ratio]).to be < 1.0
         end
       end
 
-      it "creates an EwsAlert per critical signer (minter + slasher)" do
-        expect { described_class.call }.to change(EwsAlert, :count).by(2)
+      it "creates an EwsAlert per critical signer" do
+        expect { described_class.call }.to change(EwsAlert, :count).by(1)
       end
 
       it "creates EwsAlert with system_fault type naming the signer" do
@@ -176,19 +167,11 @@ RSpec.describe Treasury::MonitorService do
         expect(alert.alert_type).to eq("system_fault")
         expect(alert.severity).to eq("critical")
         expect(alert.message).to include("polygon")
-        expect(alert.message).to match(/minter|slasher/)
+        expect(alert.message).to include('minter')
         expect(alert.message_key).to eq("oracle_balance_low")
 
-        # 🔴 [SLASH-1 2026-09-04] БЕЗКЛАСТЕРНІСТЬ ТУТ НЕСУЧА — і це ДРУГА її причина,
-        # незалежна від ARCH.82 нижче (там: людського шляху до рядка немає, тож він
-        # закривається машинно). Друга: обидва предикати `penalty_factor` скоуплені
-        # `@cluster.ews_alerts`, тож платформна подія без кластера вироку НЕ годує.
-        # ⚠️ Але це ЗБІГ координати, не класифікація: `alert_type` тут спільний
-        # `system_fault`, тобто варто комусь дописати `cluster:` «щоб було видно на
-        # дашборді» — і наш власний казначейський збій почне садити множник оператора,
-        # мовчки й без жодного червоного. Той самий стан у `mint_volume_anomaly`.
-        # Клас — 00_05 §7 (обмеження без обмежувача:
-        # «поза периметром ВИПАДКОВО» не є захистом); розкол кошика — 05_05 §6.
+        # Безкластерність тут несуча — підстава в ARCH.82 нижче (людського шляху до рядка
+        # немає, тож він закривається машинно).
         expect(alert.cluster_id).to be_nil
       end
     end
@@ -254,25 +237,24 @@ RSpec.describe Treasury::MonitorService do
         end
       end
 
-      context "when one pair is still critical" do
+      context "when a neighbour pair on the same network was not measured" do
         before do
           stub_signer_addresses!
-          allow(mock_evm_client).to receive(:get_balance).with(minter_address).and_return(critical_balance)
-          # Одужала сусідня пара — slasher на тому самому клієнті (1.0 понад поріг 0.05).
-          allow(mock_evm_client).to receive(:get_balance).with(slasher_address).and_return(healthy_balance)
+          allow(mock_evm_client).to receive(:get_balance).with(minter_address).and_return(healthy_balance)
         end
 
         # 🔴 Найважливіший напрямок: резолвер, що закриває ВСЕ, гірший за його відсутність —
         # він гасить живу тривогу. Ключ одужання = ПАРА (мережа, підписник), як і ключ дедупу.
-        # Сусід тут ділить із критичною парою МЕРЕЖУ, тож ключ «лише мережа» червонить цей приклад.
-        it "лишає її алерт активним, закриваючи лише одужалу сусідню пару" do
-          still_critical = hanging_oracle_alert(network: "polygon", signer: "minter")
-          recovered = hanging_oracle_alert(network: "polygon", signer: "slasher")
+        # Сусід тут ділить з одужалою парою МЕРЕЖУ, а його баланс ніхто не міряв, тож ключ
+        # «лише мережа» червонить цей приклад.
+        it "закриває лише одужалу пару, лишаючи сусіда на тій самій мережі активним" do
+          recovered = hanging_oracle_alert(network: "polygon", signer: "minter")
+          neighbour = hanging_oracle_alert(network: "polygon", signer: "unmeasured_probe")
 
           described_class.call
 
-          expect(still_critical.reload.status).to eq("active")
           expect(recovered.reload.status).to eq("resolved")
+          expect(neighbour.reload.status).to eq("active")
         end
       end
 
@@ -287,12 +269,10 @@ RSpec.describe Treasury::MonitorService do
         # найгірший стан (усі оракули порожні) виглядав би як загальне одужання.
         it "не закриває жодного висячого алерта — резолверу нічого закривати" do
           minter = hanging_oracle_alert(network: "polygon", signer: "minter")
-          slasher = hanging_oracle_alert(network: "polygon", signer: "slasher")
 
           described_class.call
 
           expect(minter.reload.status).to eq("active")
-          expect(slasher.reload.status).to eq("active")
         end
       end
 
@@ -337,35 +317,33 @@ RSpec.describe Treasury::MonitorService do
       end
     end
 
-    # Збій ОДНОГО підписанта не валить прохід: його рядок `:error`, сусід лишається здоровим.
-    context "when one signer's balance read fails" do
+    # Збій читання підписанта не валить прохід: його рядок `:error`, прохід доходить до кінця.
+    context "when a signer's balance read fails" do
       before do
         stub_signer_addresses!
-        allow(mock_evm_client).to receive(:get_balance).with(minter_address).and_return(healthy_balance)
-        allow(mock_evm_client).to receive(:get_balance).with(slasher_address).and_raise(Timeout::Error, "RPC timeout")
+        allow(mock_evm_client).to receive(:get_balance).with(minter_address).and_raise(Timeout::Error, "RPC timeout")
       end
 
       it "marks that signer as error" do
         results = described_class.call
-        slasher_result = results.find { |r| r[:signer] == "slasher" }
-        expect(slasher_result[:status]).to eq(:error)
-        expect(slasher_result[:error]).to include("timeout")
+        minter_result = results.find { |r| r[:signer] == "minter" }
+        expect(minter_result[:status]).to eq(:error)
+        expect(minter_result[:error]).to include("timeout")
       end
 
       it "increments TREASURY_CHECK_ERRORS_TOTAL metric" do
         described_class.call
         expect(
           SilkenNet::Metrics::TREASURY_CHECK_ERRORS_TOTAL.get(
-            labels: { network: "polygon", signer: "slasher", error_type: "Timeout::Error" }
+            labels: { network: "polygon", signer: "minter", error_type: "Timeout::Error" }
           )
         ).to be_positive
       end
 
       it "does not fail the entire service" do
-        results = described_class.call
-        expect(results.size).to eq(2)
-        healthy_results = results.select { |r| r[:status] == :healthy }
-        expect(healthy_results.size).to eq(1)
+        results = nil
+        expect { results = described_class.call }.not_to raise_error
+        expect(results.map { |r| r[:status] }).to eq([ :error ])
       end
     end
   end
@@ -416,8 +394,9 @@ end
 # 🔴 [ARCH.101] Напрямок був фільтром БЕЗ ЖОДНОГО ПІНА: фабрика дефолтить
 # `direction: 'mint'`, тож мутація «зняти `.where(direction: :mint)`» лишалась би
 # зеленою на КОЖНІЙ наявній фікстурі. Ціна зворотна до очікуваної — спалення
-# рахувалось би мінт-обсягом, і ВЕЛИКИЙ СЛЕШ вимикав би легітимну емісію.
-it "excludes burns from the mint-volume gauge — a slash must not trip the mint circuit" do
+# рахувалось би мінт-обсягом, і ВЕЛИКЕ СПАЛЕННЯ вимикало б легітимну емісію (писача
+# спалення немає з зрізу W2, але рядки й колонка `direction` живуть до W1).
+it "excludes burns from the mint-volume gauge — a burn must not trip the mint circuit" do
   wallet = create(:wallet)
   create(:blockchain_transaction, :slash_burn, wallet: wallet, token_type: :carbon_coin,
          status: :confirmed, amount: 9_000.0, sent_at: 5.minutes.ago)
@@ -543,16 +522,6 @@ end
       expect(config[:min_balance_wei]).to eq(100_000_000_000_000_000)
     end
 
-    it "gives the slasher wallet its OWN threshold param (slash-gas ≠ mint-gas profile)" do
-      allow(SystemParameter).to receive(:current).and_call_original
-      allow(SystemParameter).to receive(:current)
-        .with("oracle_min_balance_matic_slasher", default: 0.05).and_return("0.2")
-      service = described_class.new
-      config = service.send(:build_config, described_class::WALLETS[:polygon_slasher])
-
-      expect(config[:min_balance_wei]).to eq(200_000_000_000_000_000)
-    end
-
     it "falls back to default when SystemParameter returns nil" do
       allow(SystemParameter).to receive(:current).and_return(nil)
       service = described_class.new
@@ -579,8 +548,8 @@ end
       allow(mock_evm_client).to receive(:get_balance).and_return(critical_balance)
     end
 
-    it "creates EwsAlerts for multiple critical signers" do
-      expect { described_class.call }.to change(EwsAlert, :count).by_at_least(2)
+    it "creates an EwsAlert for the critical signer" do
+      expect { described_class.call }.to change(EwsAlert, :count).by(1)
     end
 
     it "does not create alerts when no networks are critical" do

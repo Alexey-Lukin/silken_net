@@ -283,7 +283,7 @@ RSpec.describe EmergencyResponseService do
   end
 
   describe "unknown alert_type" do
-    let(:alert) { create(:ews_alert, cluster: cluster, tree: tree, alert_type: :vandalism_breach, severity: :critical) }
+    let(:alert) { create(:ews_alert, cluster: cluster, tree: tree, alert_type: :chainsaw_detected, severity: :critical) }
 
     it "logs info but does not create commands" do
       create(:actuator, :water_valve, gateway: gateway, state: :idle)

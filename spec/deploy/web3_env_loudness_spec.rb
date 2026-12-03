@@ -91,10 +91,10 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
       # pins that the two lists are the SAME list (the script is stdlib and cannot read here).
       expect(g::RPC_URL_ENVS)
         .to match_array(%w[ALCHEMY_ETHEREUM_RPC_URL ALCHEMY_POLYGON_RPC_URL])
-      expect(g::SIGNER_KEYS.values).to match_array(%w[ORACLE_MINTER_PRIVATE_KEY ORACLE_SLASHER_PRIVATE_KEY])
+      expect(g::SIGNER_KEYS.values).to match_array(%w[ORACLE_MINTER_PRIVATE_KEY])
       # [SEC.17] The KMS twins are GUARD-class (key-version format + zombie rule in the signer
       # process), so their arrival on the job surface at activation needs no LOUD/SOFT entry.
-      expect(g::SIGNER_KMS_KEYS.values).to match_array(%w[ORACLE_MINTER_KMS_KEY_VERSION ORACLE_SLASHER_KMS_KEY_VERSION])
+      expect(g::SIGNER_KMS_KEYS.values).to match_array(%w[ORACLE_MINTER_KMS_KEY_VERSION])
       # [OPS.37] The chain-family axis is GUARD-class, not SOFT: unlike WEB3_STRICT_MODE
       # (whose absence prod compensates for), an unrecognised value here REFUSES the boot.
       expect(g::CHAIN_ENV_VAR).to eq("WEB3_CHAIN_ENV")
@@ -102,7 +102,7 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
       expect(g::DEFAULT_CHAIN_ENV).to eq("mainnet")
       expect(g::RPC_URL_ENVS).to include("ALCHEMY_POLYGON_RPC_URL")
       expect(g::ORACLE_KEY_ENVS)
-        .to include("ORACLE_MINTER_PRIVATE_KEY", "ORACLE_SLASHER_PRIVATE_KEY", "ETHEREUM_ANCHOR_PRIVATE_KEY")
+        .to include("ORACLE_MINTER_PRIVATE_KEY", "ETHEREUM_ANCHOR_PRIVATE_KEY")
     end
   end
 

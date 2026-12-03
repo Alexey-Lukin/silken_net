@@ -1846,8 +1846,7 @@ CREATE TABLE public.trees (
     firmware_update_status integer DEFAULT 0 NOT NULL,
     peaq_did_compromised boolean DEFAULT false NOT NULL,
     latest_stress_index numeric(4,3),
-    silicon_uid_hex character varying,
-    status_changed_at timestamp(6) without time zone
+    silicon_uid_hex character varying
 );
 
 
@@ -5298,6 +5297,7 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261203200000'),
 ('20261202190000'),
 ('20261130210000'),
 ('20261128200000'),

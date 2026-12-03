@@ -13,7 +13,7 @@ class DailyAggregationWorker
   def perform(date_string = nil)
     # 1. ВИЗНАЧЕННЯ ЦІЛЬОВОЇ ДАТИ (The Project Pulse)
     # [ARCH.100] Якір доби — з One-Home `AiInsight.reporting_date`: цей воркер ПИШЕ добу,
-    # якою потім читатиме весь арбітраж, тож розходження тут коштує найдорожче.
+    # якою потім читають перерахунок здоровʼя кластера й показ, тож розходження тут коштує найдорожче.
     target_date = date_string.present? ? Date.parse(date_string) : AiInsight.reporting_date
 
     Rails.logger.info "🕒 [Хронометрист] Початок великої агрегації за #{target_date}..."
@@ -21,13 +21,13 @@ class DailyAggregationWorker
     # [A-3: Wiki 04_02 §11 — Sidekiq Batch для покластерної обробки]
     # Замість синхронного InsightGeneratorService.call (OOM-ризик при 10M+ дерев),
     # запускаємо батч-оркестратор. Його колбек InsightBatchCallbacks#on_success без
-    # sidekiq-pro у проді не виконується (04_02 §11 DOC-R.10) — арбітраж
+    # sidekiq-pro у проді не виконується (04_02 §11 DOC-R.10) — перерахунок здоровʼя
     # (ClusterHealthCheckWorker) запускає власний cron 02:00 UTC.
     #
     # Перевіряємо наявність телеметрії перед запуском батчу.
     # EDGE CASE: якщо телеметрія існує, але всі дерева неактивні —
     # оркестратор побачить порожній cluster_baselines і поверне nil без запуску батчу.
-    # Батч тоді не стартує; арбітраж (ClusterHealthCheckWorker) однаково прожене
+    # Батч тоді не стартує; перерахунок здоровʼя (ClusterHealthCheckWorker) однаково прожене
     # власний cron 02:00 UTC — від цього батча він не залежить.
     has_telemetry = TelemetryLog.where(created_at: target_date.beginning_of_day..target_date.end_of_day).exists?
 
@@ -39,14 +39,14 @@ class DailyAggregationWorker
       Rails.logger.warn "⚠️ [Хронометрист] За #{target_date} не знайдено даних для агрегації. Ланцюг аудиту зупинено."
 
       # [SLASH-1 gap-D] Робочий день без жодного байта — сигнатура force-majeure
-      # (Starlink-блекаут / масовий відказ шлюзів), НЕ халатність лісника: burn на
-      # ній був би false slash (05_05 §6 «масовий blackout = A ⇒ карати лісника за
-      # вкрадений шлюз»). Тому :field_audit, а НЕ :system_fault — той сидить і в
-      # comms_no_ack?-whitelist, і поза critical_unmaintained?-blacklist, тож
-      # накручував би penalty_factor обома гілками одразу (стеля pf), причому
-      # назавжди: резолвера в system_fault немає. Дзеркалить
-      # ContractHealthCheckService#flag_data_blackout! (той самий факт, той самий
-      # вибір типу); хелпер дедуплікує — багатоденний блекаут не плодить дубль щодоби.
+      # (Starlink-блекаут / масовий відказ шлюзів), НЕ халатність лісника. Тому
+      # :field_audit (причина невизначена — їхати слухати), а НЕ :system_fault: той —
+      # доповідь заліза про власний збій, і резолвера в нього немає, тож повістка
+      # висіла б назавжди. Хелпер дедуплікує — багатоденний блекаут не плодить дубль щодоби.
+      # ⚠️ Скоуп — кластери з ЧИННИМ договором NaaS, і повістка глушить детектор тиші
+      # дерев свого кластера, доки її не закриє людина (`SILENCE_ASSERTING_KEYS`). Доля
+      # скоупу (на всі кластери чи зняти) — окреме подання, нога `00_07` SILENCE-1
+      # (⚖️ founder 2026-12-03, Q2 присуду «П4 — W2»).
       if target_date.on_weekday?
         Cluster.joins(:naas_contracts).merge(NaasContract.status_active).distinct.find_each do |cluster|
           EwsAlert.escalate_field_audit!(

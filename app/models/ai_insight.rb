@@ -2,25 +2,6 @@
 # frozen_string_literal: true
 
 class AiInsight < ApplicationRecord
-  # [ARCH.46] Поріг stress_index, за якого дерево рахується критично стресованим на SLASH-шляху —
-  # спільний для ТРИГЕРА (ContractHealthCheckService: >20% дерев ≥ цього) і РОЗМІРУ
-  # (BlockchainBurningService#calculate_damage_ratio: damage = частка дерев ≥ цього). ⚠️ Інваріант
-  # «тригер ≡ розмір» несе МЕТОД нижче, а не ця константа: константа = лише default-fallback, і
-  # доки damage читав саме її, зміна `:stress_threshold` тихо розводила половини (два баги
-  # поспіль на цьому місці: спершу тригер 0.83 vs damage 1.0 → 100% over-burn, потім метод vs
-  # константа). Правило: обидва споживачі читають МЕТОД; константу чіпає лише `default:`.
-  # Канон-дім порога — 05_05 §3/§7 (рядок таблиці констант 05_06 знято зрізом W4). ⚠️ НЕ плутати з `0.8` —
-  # ширшим UI-концептом (його insurance-половину знято зрізом W3), свідомо окремим від slash-порога (його носії тут, `critical_stress`-scope і
-  # `contract_breach?`, знято — SLASH-1, нижче).
-  SLASH_STRESS_THRESHOLD = 0.83
-
-  # Поріг — SystemParameter(:stress_threshold), адмін-параметр (межі — SystemParameter::BOUNDS;
-  # on-chain-шлях знято зрізом W4). Обидва споживачі (тригер ContractHealthCheckService
-  # + damage-сайзинг BlockchainBurningService, ARCH.46) читають ЦЕЙ метод — спільність збережена.
-  def self.slash_stress_threshold
-    SystemParameter.current(:stress_threshold, default: SLASH_STRESS_THRESHOLD).to_f
-  end
-
   # [ARCH.100] Дім ДОБИ ЗВІТУ — одна доба, один вираз, обабіч запису й читання.
   # Денний інсайт є агрегатом UTC-доби (`InsightGeneratorService` ріже вікно телеметрії
   # в UTC і штампує нею `target_date`), а `for_date` шукає ТОЧНОЮ рівністю — тож писач і
@@ -105,16 +86,6 @@ class AiInsight < ApplicationRecord
   # --- СКОУПИ ---
   scope :highly_probable, -> { where("probability_score > ?", 80.0) }
   scope :upcoming, -> { where("target_date >= ?", Time.current.utc.to_date) }
-  # ⛔ [SLASH-1, 2026-08-25] Тут стояв `scope :critical_stress` із сирим `0.8` — знято,
-  # і саме ЗНЯТО, а не дротовано на DAO-поріг. Викликачів у нього не було ані в проді,
-  # ані в спеках, тобто пастка чекала першого читача: сирий поріг замість
-  # `slash_stress_threshold`, лічба РЯДКІВ замість дерев (`analyzable_type` тут не
-  # фільтрується, а кластерний рядок — АГРЕГАТ, не дерево). Мертву гілку дешевше
-  # знести, ніж дотягувати: дотягнута вона лишилась би поверхнею без споживача, але
-  # вже з виглядом благословенної. Живий поріг читають РІВНО двоє, обидва через метод
-  # `slash_stress_threshold` (тригер `ContractHealthCheckService`, розмір
-  # `BlockchainBurningService`), і саме ця пара несе інваріант «тригер ≡ розмір».
-
   # 🔴 [ARCH.84] Навчальний набір моделі стресу — ЛИШЕ дерев'яні рядки, і це не
   # гігієна. Тренер (`lib/tasks/ai_train.rake` — ⛔ знято з дерева 2026-09-05
   # разом із бекендним ML-шаром; урок про ДАНІ нижче переживає його) будував вектор фіч із
@@ -172,17 +143,6 @@ class AiInsight < ApplicationRecord
   }
 
   # --- МЕТОДИ (The Lens of Truth) ---
-
-  # ⛔ [SLASH-1, 2026-08-25] Тут стояв `contract_breach?` — знято як мертву гілку.
-  # Його докстрінг стверджував «Використовується в Slashing Protocol», і це було
-  # неправдою: нуль викликачів у `app/`/`lib/`/`config/`, живий лише у власній спеці.
-  # Небезпечним його робила саме та неправда — імʼя й коментар із slash-лексики над
-  # порогом `0.8`, який slash-порогом НЕ є (той — адмін-параметр `slash_stress_threshold`,
-  # дефолт `0.83`). Перший читач, що повірив би підпису, дістав би чужий поріг на
-  # грошовому шляху. Ширший UI-концепт `0.8` живий і має власні доми
-  # (`TreeChronicleService`, маркер мапи; страховий дім `ParametricInsurance` знято
-  # зрізом W3 2026-12-02) — сюди він не
-  # повертається під slash-іменем.
 
   # Візуалізація впевненості для Патрульного
   def confidence_level

@@ -60,7 +60,7 @@ RSpec.describe EwsAlert, type: :model do
       expect(alert).to respond_to(:alert_type_field_audit?)
     end
 
-    it "defines firmware_fault alert type (SLASH-1: wire vm_error, NOT vandalism)" do
+    it "defines firmware_fault alert type (SLASH-1: wire vm_error, NOT tamper)" do
       alert = build(:ews_alert, alert_type: :firmware_fault)
       expect(alert).to be_alert_type_firmware_fault
     end
@@ -72,7 +72,7 @@ RSpec.describe EwsAlert, type: :model do
     let(:cluster) { create(:cluster) }
 
     it "creates an active cluster-level field_audit alert" do
-      alert = described_class.escalate_field_audit!(cluster: cluster, message_key: "cluster_data_blackout")
+      alert = described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
 
       expect(alert).to be_persisted
       expect(alert.alert_type).to eq("field_audit")
@@ -81,38 +81,39 @@ RSpec.describe EwsAlert, type: :model do
     end
 
     it "skips (returns nil) while an active cluster field_audit already exists" do
-      described_class.escalate_field_audit!(cluster: cluster, message_key: "cluster_data_blackout")
+      described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
 
       expect {
-        result = described_class.escalate_field_audit!(cluster: cluster, message_key: "cluster_data_blackout")
+        result = described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
         expect(result).to be_nil
       }.not_to change(described_class, :count)
     end
 
     it "creates a fresh escalation after the previous one is resolved" do
-      first = described_class.escalate_field_audit!(cluster: cluster, message_key: "cluster_data_blackout")
+      first = described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
       first.update!(status: :resolved)
 
-      second = described_class.escalate_field_audit!(cluster: cluster, message_key: "cluster_data_blackout")
+      second = described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
       expect(second).to be_persisted
     end
 
     it "does not dedup across different clusters" do
       other_cluster = create(:cluster)
-      described_class.escalate_field_audit!(cluster: cluster, message_key: "cluster_data_blackout")
+      described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
 
-      expect(described_class.escalate_field_audit!(cluster: other_cluster, message_key: "cluster_data_blackout")).to be_persisted
+      expect(described_class.escalate_field_audit!(cluster: other_cluster, message_key: "global_blackout")).to be_persisted
     end
 
     # 🔴 [ARCH.110] Дедуп тепер за (кластер, ПРИЧИНА). Доти продюсер, що приходив
     # другим, діставав `nil`, а виклик-сайти на `nil` не реагують за побудовою —
-    # тобто після slash-freeze справжній blackout не був би записаний НІДЕ, хоч
-    # це протилежні за змістом вироки з різними діями людини.
-    it "не конфлатить РІЗНІ вердикти на одному кластері" do
+    # тобто справжній blackout після іншої причини не був би записаний НІДЕ, хоч
+    # це різні причини з різними діями людини. Друга причина тут — вигаданий ключ: живого
+    # другого cluster-level продюсера після зрізу W2 немає, а правило дедупу лишається.
+    it "не конфлатить РІЗНІ причини на одному кластері" do
       freeze = described_class.escalate_field_audit!(cluster: cluster,
-                                                     message_key: "slash_frozen_no_evidence_cluster")
+                                                     message_key: "probe_other_cause")
       blackout = described_class.escalate_field_audit!(cluster: cluster,
-                                                       message_key: "cluster_data_blackout")
+                                                       message_key: "global_blackout")
 
       expect(freeze).to be_persisted
       expect(blackout).to be_persisted
@@ -120,26 +121,26 @@ RSpec.describe EwsAlert, type: :model do
     end
 
     # Дзеркало, без якого правило вище знімає анти-спам: ТОЙ САМИЙ продюсер
-    # (щоденний cron при тривалій деградації) дедуплікується далі.
-    it "той самий вердикт дедуплікується, як і доти" do
-      described_class.escalate_field_audit!(cluster: cluster, message_key: "slash_frozen_no_evidence_cluster")
+    # (щоденний cron при тривалому блекауті) дедуплікується далі.
+    it "та сама причина дедуплікується, як і доти" do
+      described_class.escalate_field_audit!(cluster: cluster, message_key: "probe_other_cause")
 
       expect(described_class.escalate_field_audit!(cluster: cluster,
-                                                   message_key: "slash_frozen_no_evidence_cluster")).to be_nil
+                                                   message_key: "probe_other_cause")).to be_nil
     end
 
     # Програна unique-гонка МУСИТЬ гаситись SAVEPOINT'ом: викликач, що тримає відкриту
     # транзакцію (таким був `arm_candidate!`, знятий зрізом W3; форма лишається) — без requires_new PG-абортована транзакція тихо
     # перетворює імпліцитний COMMIT на ROLLBACK і trigger! зникає без ексепшена.
     it "does not poison an enclosing transaction when losing the unique race (savepoint)" do
-      described_class.escalate_field_audit!(cluster: cluster, message_key: "cluster_data_blackout")
+      described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
       # Сліпимо dedup-скан → create! реально б'ється об partial unique index.
       allow(described_class).to receive(:active_cluster_field_audit_for).and_return(nil)
 
       sibling = nil
       ActiveRecord::Base.transaction do
         sibling = create(:ews_alert, cluster: cluster, alert_type: :fire_detected, severity: :critical)
-        expect(described_class.escalate_field_audit!(cluster: cluster, message_key: "cluster_data_blackout")).to be_nil
+        expect(described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")).to be_nil
       end
 
       expect(sibling.reload).to be_persisted # зовнішня транзакція КОМІТНУЛАСЬ
@@ -153,7 +154,7 @@ RSpec.describe EwsAlert, type: :model do
     let(:tree) { create(:tree, cluster: cluster) }
 
     it "creates an active per-tree field_audit alert" do
-      alert = described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "cluster_data_blackout")
+      alert = described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
 
       expect(alert).to be_persisted
       expect(alert.alert_type).to eq("field_audit")
@@ -162,38 +163,38 @@ RSpec.describe EwsAlert, type: :model do
     end
 
     it "skips (returns nil) while an active per-tree field_audit already exists" do
-      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "cluster_data_blackout")
+      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
 
       expect {
-        expect(described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "cluster_data_blackout")).to be_nil
+        expect(described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")).to be_nil
       }.not_to change(described_class, :count)
     end
 
     it "coexists with an active cluster-level escalation in BOTH directions (⊥ dedup-скоупи)" do
-      cluster_level = described_class.escalate_field_audit!(cluster: cluster, message_key: "cluster_data_blackout")
-      per_tree = described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "cluster_data_blackout")
+      cluster_level = described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
+      per_tree = described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
 
       expect(cluster_level).to be_persisted
       expect(per_tree).to be_persisted
       # І назад: активний per-tree не блокує новий cluster-level після resolve першого.
       cluster_level.update!(status: :resolved)
-      expect(described_class.escalate_field_audit!(cluster: cluster, message_key: "cluster_data_blackout")).to be_persisted
+      expect(described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")).to be_persisted
     end
 
     it "does not dedup across different trees" do
       other_tree = create(:tree, cluster: cluster)
-      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "cluster_data_blackout")
+      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
 
       expect(
-        described_class.escalate_field_audit!(cluster: cluster, tree: other_tree, message_key: "cluster_data_blackout")
+        described_class.escalate_field_audit!(cluster: cluster, tree: other_tree, message_key: "global_blackout")
       ).to be_persisted
     end
 
     it "creates a fresh escalation after the previous one is resolved" do
-      first = described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "cluster_data_blackout")
+      first = described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
       first.update!(status: :resolved)
 
-      expect(described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "cluster_data_blackout")).to be_persisted
+      expect(described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")).to be_persisted
     end
 
     # 🔴 ДРУГИЙ КІНЕЦЬ ДИСКРИМІНАТОРА. `rescue RecordInvalid` ловить ВУЗЬКО —
@@ -212,12 +213,12 @@ RSpec.describe EwsAlert, type: :model do
       allow(described_class).to receive(:create!).and_raise(ActiveRecord::RecordInvalid.new(invalid))
 
       expect {
-        described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "cluster_data_blackout")
+        described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
       }.to raise_error(ActiveRecord::RecordInvalid)
     end
 
     it "does not poison an enclosing transaction when losing the unique race (savepoint)" do
-      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "cluster_data_blackout")
+      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
       # Сліпимо dedup-скан → create! б'ється об модельну uniqueness-валідацію
       # (committed-переможець видимий її SELECT'у) → вузький RecordInvalid-rescue
       # (:taken) → nil. TOCTOU-шлях повз валідацію (uncommitted-паралель →
@@ -227,7 +228,7 @@ RSpec.describe EwsAlert, type: :model do
       sibling = nil
       ActiveRecord::Base.transaction do
         sibling = create(:ews_alert, cluster: cluster, alert_type: :fire_detected, severity: :critical)
-        expect(described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "cluster_data_blackout")).to be_nil
+        expect(described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")).to be_nil
       end
 
       expect(sibling.reload).to be_persisted # зовнішня транзакція КОМІТНУЛАСЬ
@@ -239,13 +240,13 @@ RSpec.describe EwsAlert, type: :model do
     # unique-index → RecordNotUnique → та сама ковтальна гілка, що в cluster-гонки,
     # але лог мусить назвати ДЕРЕВО. Доти tree-половина цього rescue жила без прогону.
     it "swallows a tree-side duplicate that slips past validation (TOCTOU → index), naming the tree" do
-      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "cluster_data_blackout")
+      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
       allow(described_class).to receive(:active_tree_field_audit_for).and_return(nil)
       allow_any_instance_of(described_class).to receive(:perform_validations).and_return(true)
       allow(Rails.logger).to receive(:info).and_call_original
 
       expect(
-        described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "cluster_data_blackout")
+        described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
       ).to be_nil
       expect(Rails.logger).to have_received(:info).with(/дереву #{Regexp.escape(tree.did)}/)
     end
@@ -450,72 +451,20 @@ RSpec.describe EwsAlert, type: :model do
       expect(alert.resolve!).to be true
     end
 
-    # 🔴 [SLASH-1, ⚖️ делеговано 2026-09-22] Доказ Кат-A звинувачує ОРГАНІЗАЦІЮ-бенефіціара,
-    # тож гасити його не може жоден її актор: `positive_a?` читає лише незакритий доказ, і
-    # «Вирішити» лісника або привʼязка ремонту повертали незворотний `slash()` у freeze.
-    # Відкликання — платформа (`06_08 §4.6`).
-    context "when the alert is Category-A evidence" do
-      let(:tree) { create(:tree) }
-      let(:alert) do
-        create(:ews_alert, cluster: tree.cluster, tree: tree, severity: :critical,
-                           alert_type: :vandalism_breach, status: :active)
-      end
+    # 🔒 [SEC.37, 2026-10-24] Запис обслуговування — факт виконаної роботи без стану, тож
+    # «закривати» в ньому нічого, а колишній `update_all` переписував нотатки лісника й
+    # `performed_at` — момент, із яким `verify` звіряє пульс вузла.
+    it "leaves the linked maintenance records untouched" do
+      tree = create(:tree)
+      alert = create(:ews_alert, cluster: tree.cluster, tree: tree, severity: :critical,
+                                 alert_type: :fire_detected, status: :active)
+      record = create(:maintenance_record, maintainable: tree, ews_alert: alert, notes: "Звіт лісника")
+      performed_at = record.performed_at
 
-      it "refuses a forester of the beneficiary organization — the evidence stays live" do
-        expect { alert.resolve!(user: create(:user, :forester)) }
-          .to raise_error(EwsAlert::EvidenceLocked)
-        expect(alert.reload).not_to be_status_resolved
-      end
+      alert.resolve!(user: create(:user, :forester))
 
-      it "refuses a machine resolve without a user" do
-        expect { alert.resolve! }.to raise_error(EwsAlert::EvidenceLocked)
-        expect(alert.reload).not_to be_status_resolved
-      end
-
-      it "lets the platform (super_admin) withdraw it — the 06_08 §4.6 recipe" do
-        alert.resolve!(user: create(:user, :super_admin), notes: "Акт не підтвердився")
-        expect(alert.reload).to be_status_resolved
-      end
-
-      # Записи, привʼязані до доказу, належать звинуваченій організації — закриття доказу
-      # платформою не сміє переписати її ремонт чи заперечення. ⊕ [SEC.37] З 2026-10-24 не
-      # переписує їх жодне закриття (пін нижче); цей лишається на випадок повернення
-      # каскаду з винятком лише для Кат-A.
-      it "leaves the accused organization's linked records untouched when the platform closes it" do
-        record = create(:maintenance_record, maintainable: tree, ews_alert: alert, notes: "Заперечення лісника")
-
-        alert.resolve!(user: create(:user, :super_admin), notes: "Акт не підтвердився")
-
-        expect(record.reload.notes).to eq("Заперечення лісника")
-      end
-
-      # Замок стоїть на ПЕРСИСТЕНЦІЇ, не лише в `resolve!`: інші переходи з `:active` так
-      # само виводять доказ з-під воріт, і сьогодні їх просто ніхто не кличе.
-      it "refuses ignore! and a bare status write — the backstop covers doors resolve! does not" do
-        expect { alert.ignore! }.to raise_error(ActiveRecord::RecordInvalid, /платформа/)
-        expect { alert.update!(status: :resolved) }.to raise_error(ActiveRecord::RecordInvalid)
-        expect(alert.reload).to be_status_active
-      end
-
-      it "(positive control) ignore! still works on an ordinary alert" do
-        ordinary = create(:ews_alert, :drought)
-        expect { ordinary.ignore! }.to change { ordinary.reload.status }.to("ignored")
-      end
-
-      # 🔒 [SEC.37, 2026-10-24] І звичайна тривога: запис обслуговування — факт виконаної
-      # роботи без стану, тож «закривати» в ньому нічого, а колишній `update_all` переписував
-      # нотатки лісника й `performed_at` — момент, із яким `verify` звіряє пульс вузла.
-      it "leaves the linked records untouched on an ordinary alert too" do
-        ordinary = create(:ews_alert, cluster: tree.cluster, tree: tree, severity: :critical,
-                                      alert_type: :fire_detected, status: :active)
-        record = create(:maintenance_record, maintainable: tree, ews_alert: ordinary, notes: "Звіт лісника")
-        performed_at = record.performed_at
-
-        ordinary.resolve!(user: create(:user, :forester))
-
-        expect(record.reload.notes).to eq("Звіт лісника")
-        expect(record.performed_at).to eq(performed_at)
-      end
+      expect(record.reload.notes).to eq("Звіт лісника")
+      expect(record.performed_at).to eq(performed_at)
     end
 
     it "clears the Redis silence filter" do
@@ -645,8 +594,8 @@ RSpec.describe EwsAlert, type: :model do
       expect(alert).not_to be_actionable
     end
 
-    it "returns false for critical vandalism" do
-      alert = create(:ews_alert, severity: :critical, alert_type: :vandalism_breach)
+    it "returns false for a critical non-actionable type" do
+      alert = create(:ews_alert, severity: :critical, alert_type: :chainsaw_detected)
       expect(alert).not_to be_actionable
     end
 

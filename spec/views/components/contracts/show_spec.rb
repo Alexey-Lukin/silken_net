@@ -26,7 +26,7 @@ RSpec.describe Contracts::Show do
   end
 
   # 🔴 [TEST.12] Тут мок розщепив ОДНЕ сховище на два незалежні поля.
-  # `early_exit_fee_percent` / `burn_accrued_points` / `min_days_before_exit` —
+  # `early_exit_fee_percent` / `min_days_before_exit` —
   # не колонки, а `store_accessor` НАД `cancellation_terms`: на реальному записі
   # заповнити хеш означає заповнити акцесори, і навпаки. `OpenStruct` цього зв'язку
   # не має, тож фікстура з правильними ключами лишала акцесори порожніми, і секція
@@ -138,8 +138,8 @@ RSpec.describe Contracts::Show do
       end
     end
 
-    # 🔴 [ARCH.101] Слеш САМЕ ЦЬОГО контракту потрапляє в його ж «Emission History»
-    # (`create_slash_intent!` ставить `sourceable: @naas_contract`), а знак «плюс»
+    # 🔴 [ARCH.101] Спалення САМЕ ЦЬОГО контракту потрапляло в його ж «Emission History»
+    # (слеш-рядок несе `sourceable: @naas_contract`; писача немає з W2, рядки — до W1), а знак «плюс»
     # був зашитий у сам рядок локалі — тобто вилучення друкувалось надходженням на
     # сторінці для замовника. Пін тримає ОБИДВІ осі, бо самого мінуса в моноширинному
     # рядку майже не видно: знак ⊕ колір. Мутація «прибрати `burn?`-тернар» червонить
@@ -174,6 +174,8 @@ RSpec.describe Contracts::Show do
       let(:contract) do
         build_contract(cancellation_terms: {
           "early_exit_fee_percent" => 15,
+          # Історичний ключ форфейтури — навмисно: після зрізу W2 (⚖️ founder 2026-12-03, Q1)
+          # картка не друкує рядка «спалення нарахованого» навіть тоді, коли ключ лежить у даних.
           "burn_accrued_points" => true,
           "min_days_before_exit" => 30
         })
@@ -193,7 +195,7 @@ RSpec.describe Contracts::Show do
       # питання «скільки стягувати за незаданої умови» більше не має предмета.
       context "when the fee term itself is absent" do
         let(:contract) do
-          build_contract(cancellation_terms: { "burn_accrued_points" => true })
+          build_contract(cancellation_terms: { "min_days_before_exit" => 30 })
         end
 
         it "does not print a fabricated zero percent" do
@@ -214,8 +216,14 @@ RSpec.describe Contracts::Show do
       # другим шляхом. На реальному записі шлях один, тож і контекст один.
       it "renders the values the terms hash itself carries" do
         expect(html).to include(">15%<")
-        expect(html).to include(">Yes<")
         expect(html).to include(">30<")
+      end
+
+      # Клас СЛОВО (`05_05 §3.2`): рядок «спалити нараховане: так» без механізму обіцяв би
+      # клієнтові дію, якої продукт не виконує.
+      it "prints no forfeiture row, even with the legacy key in the data" do
+        expect(html).not_to include("Burn Accrued")
+        expect(html).not_to include(">Yes<")
       end
     end
 

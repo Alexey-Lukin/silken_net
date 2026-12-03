@@ -531,7 +531,7 @@ groups:
         for: 15m
         annotations:
           summary: "SCC drift = {{ $values.B.Value | printf \"%.4f\" }} (DB mints−burns vs on-chain totalSupply)."
-          description: "ChainAuditService виявив розбіжність DB-обліку SCC і on-chain totalSupply понад поріг. Можливий ledger-баг, пропущений confirm/fail, або несанкціонований on-chain mint/burn. Звір ChainAuditService.call, останні confirmed mint/slash tx. 05_02 / 05_03."
+          description: "ChainAuditService виявив розбіжність DB-обліку SCC і on-chain totalSupply понад поріг. Можливий ledger-баг, пропущений confirm/fail, або несанкціонований on-chain mint/burn. Звір ChainAuditService.call, останні confirmed mint/burn tx. 05_02 / 05_03."
           runbook_url: "docs/05_03_Tokenomics_SCC_and_SFC.md"
         labels:
           severity: critical
@@ -676,7 +676,7 @@ groups:
         for: 30m
         annotations:
           summary: "{{ $values.B.Value }} дерев(о) мовчить довше порога тиші."
-          description: "TreeStalenessSweepWorker зафіксував аномальну тишу active-дерев (поріг SystemParameter tree_silence_threshold_hours, 24h transitional) і ескалював per-tree EwsAlert(field_audit). Тиша НІКОЛИ не slash — виїхати слухати (пеньки/крадіжка/розряд). 06_08 §1.3 / SILENCE-1."
+          description: "TreeStalenessSweepWorker зафіксував аномальну тишу active-дерев (поріг SystemParameter tree_silence_threshold_hours, 24h transitional) і ескалював per-tree EwsAlert(field_audit). Тиша — відсутність сигналу, не вирок — виїхати слухати (пеньки/крадіжка/розряд). 06_08 §1.3 / SILENCE-1."
         labels:
           severity: warning
           component: telemetry
@@ -842,7 +842,7 @@ groups:
 
       # -----------------------------------------------------------------------
       # P1: Sidekiq DeadSet non-empty — job exhausted all retries [ARCH.45].
-      # Money-path job (mint/slash) у DeadSet = stranded
+      # Money-path job (mint) у DeadSet = stranded
       # funds/tx без авто-відновлення (in-flight guard не діє — job уже не в черзі)
       # → потребує ручної звірки. 06_03 §2.8 money-path SLO.
       # -----------------------------------------------------------------------
@@ -880,7 +880,7 @@ groups:
         for: 5m
         annotations:
           summary: "Sidekiq DeadSet = {{ $values.B.Value | printf \"%.0f\" }} job(s) вичерпали retry."
-          description: "Job(и) вичерпали всі retry і осіли в DeadSet. Money-path (mint/slash) тут = можливі stranded funds/tx без авто-відновлення (in-flight guard не діє — job не в черзі). Перевір Sidekiq Web UI → Dead, звір money-path tx у :pending/:sent. ARCH.45 / 06_03 §2.8."
+          description: "Job(и) вичерпали всі retry і осіли в DeadSet. Money-path (mint) тут = можливі stranded funds/tx без авто-відновлення (in-flight guard не діє — job не в черзі). Перевір Sidekiq Web UI → Dead, звір money-path tx у :pending/:sent. ARCH.45 / 06_03 §2.8."
           runbook_url: "docs/05_02_Proof_of_Growth_Pipeline.md"
         labels:
           severity: warning
@@ -890,7 +890,7 @@ groups:
       # -----------------------------------------------------------------------
       # P1: BlockchainTransaction stuck in :manual_review [G1]. Double-spend guard
       # queue — tx з невідомим on-chain-станом і заблокованими коштами. Перша ж
-      # грошова аномалія (ambiguous mint/slash/payout broadcast) осідає сюди тихо.
+      # грошова аномалія (ambiguous mint broadcast) осідає сюди тихо.
       # -----------------------------------------------------------------------
       - uid: sn-alert-manual-review-depth
         title: "⚠️ BlockchainTransaction manual_review non-empty (funds locked, needs reconcile)"
@@ -1020,10 +1020,10 @@ groups:
           team: backend
 
       # -----------------------------------------------------------------------
-      # P2: Slashing-trigger denominator drift [SLASH-1]
+      # P2: Displayed tree-count drift [SLASH-1]
       # -----------------------------------------------------------------------
       - uid: sn-alert-cluster-tree-count-drift
-        title: "🔢 Slashing trigger denominator drifted"
+        title: "🔢 Displayed tree count drifted from the live COUNT"
         condition: C
         data:
           - refId: A
@@ -1055,10 +1055,10 @@ groups:
         for: 0m
         annotations:
           summary: "Кластер {{ $labels.cluster_id }} — active_trees_count розійшовся з живим COUNT на {{ $values.B.Value }}."
-          description: "[SLASH-1] Денормалізований лічильник годує ЗНАМЕННИК тригера слешингу (поріг > N × slash_fraction і межу виродження N < 1/slash_fraction), тож розходження означає, що вирок міряє вигадану популяцію. Нуль тут — стан ЗА ПОБУДОВОЮ: писачів статусу/кластера в обхід Tree-колбеків не існує, отже будь-яке відхилення є ПОДІЄЮ, а не шумом, і поріг gt 0 не гуде. Причина завжди одна — новий update_all/update_columns/insert_all по trees.status або trees.cluster_id."
+          description: "[SLASH-1] Денормалізований лічильник показують API й сторінки кластера, договору й організації, списки дерев і шлюзів, тож розходження означає, що екрани друкують хибне число дерев. Нуль тут — стан ЗА ПОБУДОВОЮ: писачів статусу/кластера в обхід Tree-колбеків не існує, отже будь-яке відхилення є ПОДІЄЮ, а не шумом, і поріг gt 0 не гуде. Причина завжди одна — новий update_all/update_columns/insert_all по trees.status або trees.cluster_id."
         labels:
           severity: warning
-          component: slashing
+          component: database
           team: ops
 
       # -----------------------------------------------------------------------
@@ -1196,7 +1196,7 @@ groups:
       # P1: Mint SLO breach — «≥80% mint success during a single chain outage»
       # (канонічна ціль 06_08 §2.4; вимірювання = success/attempts за 1h вікно).
       # PromQL-guard `and (attempts > 0)`: без спроб вираз порожній → NoData →
-      # OK (тихий ліс без мінтів ≠ SLO-порушення). Slash/payout
+      # OK (тихий ліс без мінтів ≠ SLO-порушення). Інші грошові
       # ratios канонічної цілі ще не мають — пороги калібруються з перших
       # live-вікон (00_07 S2.4), тут свідомо не вигадуються.
       # -----------------------------------------------------------------------
@@ -1405,54 +1405,6 @@ groups:
           component: web3
           team: backend
       
-      # -----------------------------------------------------------------------
-      # P1: Незворотне спалення відбулось [SLASH-1]. Лічильник інкрементиться
-      # ВИКЛЮЧНО на `outcome == :slashed` — freeze/no-op сюди не потрапляють, тож
-      # кожна подія тут означає реально спалені кошти оператора. Доти метрика не
-      # мала жодного споживача: писач був, читача не було.
-      # ⚠️ Поки A-сет доказів порожній, авто-slash freeze-only — тобто нуль подій
-      # ЗА ПОБУДОВОЮ, і перша ж подія варта погляду людини негайно (`for: 0m`).
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-slashing-event
-        title: "🟠 Відбулось незворотне спалення (slash)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 3600, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: sum by (slot, reason) (increase(silkennet_slashing_events_total[1h]))
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 0m
-        annotations:
-          summary: "Slash виконано ({{ $labels.reason }}): {{ $values.B.Value | printf \"%.0f\" }} за годину."
-          description: "Незворотний burn пройшов positive-A gate (Кат-A, прямий доказ) — freeze сюди не рахується. Звір вердикт: BlockchainTransaction зі sourceable NaasContract, MaintenanceRecord-надгробок, contextHash on-chain. reason=tree_death — загибель конкретного дерева; cluster_degradation — частка стресованих понад поріг. 05_05 §3.2."
-          runbook_url: "docs/05_05_Slashing_and_Risk_Policy.md"
-        labels:
-          severity: warning
-          component: web3
-          team: ops
-
       # -----------------------------------------------------------------------
       # P1: Ethereum L1 anchor stalled — weekly state-root не приземлявся >8 днів.
       # detect_missed_anchor_weeks! інкрементить лічильник при gap>MISSED_ANCHOR_THRESHOLD (8д).
@@ -2155,14 +2107,13 @@ groups:
           team: ops
 
       # -----------------------------------------------------------------------
-      # P2: EVM MONEY tx (mint / burn-slash) REVERTED on-chain. [SLASH-1, ⚖️ founder 2026-09-23]
-      # Для слешу це не «пізніше повторить»: договір лишається `:breached` без спалення, а
-      # машинного повтору свідомо немає — людина мусить усунути причину (SLASHER_ROLE · газ;
-      # нульовий баланс = ухиляння) і пройти рецепт 06_08 §4.6. Пауза слеш НЕ блокує [B-07].
+      # P2: EVM MONEY tx REVERTED on-chain. [SLASH-1, ⚖️ founder 2026-09-23] Машинного повтору
+      # revert-у свідомо немає — людина мусить усунути причину. Спалення писача не має з зрізу
+      # W2 (2026-12-03): серія `direction=burn` лишається до W1 разом із колонкою.
       # ⚠️ Стеля: Polygon-рядки поллера й MintingRollbackService; рядки інших мереж сюди не рахуються.
       # -----------------------------------------------------------------------
       - uid: sn-alert-money-tx-reverted
-        title: "⚠️ Money tx reverted on-chain (mint / slash)"
+        title: "⚠️ Money tx reverted on-chain"
         condition: C
         data:
           - refId: A
@@ -2194,7 +2145,7 @@ groups:
         for: 0m
         annotations:
           summary: "Грошова tx ({{ $labels.direction }}) ревертнулась on-chain ({{ $values.B.Value | printf \"%.0f\" }} за годину)."
-          description: "Квитанція money-tx прийшла зі статусом revert, рядки → :failed. direction=burn: рецепт 06_08 §4.6 — ЛИШЕ для договору :breached (слеш positive-A): причина — відкликана SLASHER_ROLE або газ (пауза слеш НЕ блокує; нульовий баланс у мить включення = ухиляння, повторний прохід сам піде в escalate_evasion!); повтору машина свідомо не робить. Форфейтура (договір :cancelled) — перезапуск з contractual=true, статус не чіпати; ESG-погашення договору не має. direction=mint: бали росту повертаються й перемінчуються НОВИМ рядком наступним циклом (лише active-дерева). error_message причини не несе — дивись квитанцію (gasUsed/gasLimit) або replay tx. SLASH-1 / 06_08 §4.6."
+          description: "Квитанція money-tx прийшла зі статусом revert, рядки → :failed. direction=burn: писача спалення немає з зрізу W2 — такий рядок не мав би існувати, звір його походження вручну. direction=mint: бали росту повертаються й перемінчуються НОВИМ рядком наступним циклом (лише active-дерева). error_message причини не несе — дивись квитанцію (gasUsed/gasLimit) або replay tx. SLASH-1."
           runbook_url: "docs/06_08_Resilience_and_Failover_Policy.md"
         labels:
           severity: warning
