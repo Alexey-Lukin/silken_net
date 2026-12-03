@@ -922,7 +922,8 @@ RSpec.describe EwsAlert, type: :model do
 
       # 🔴 Найдорожчий пін групи: `update!` на повторі зсунув би `assigned_at`,
       # тобто другий клік по власній кнопці МОВЧКИ покращував би власний SLA —
-      # а саме різниця `assigned_at − created_at` і є Кат-A-сигналом `05_05 §2`.
+      # а саме різниця `assigned_at − created_at` і є мірою «неприєднання Forester'а
+      # до інциденту в SLA» (до зрізу W2 — ще й Кат-A-сигналом слешингу).
       it "is a no-op on re-claim by the same user — the SLA clock must not move" do
         alert.claim!(forester)
         original = alert.reload.assigned_at
