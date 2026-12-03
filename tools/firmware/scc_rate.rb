@@ -73,7 +73,7 @@ def step_note(delta_t_s)
 end
 
 # CO₂-еквівалент (BIZ.1, on-chain): 2000 SCC = 1 tCO₂ = 0.5 kg/SCC — canonical
-# (ProtocolParameters.sol#sccPerTonneCo2() default + SystemParameter + doc 00_04 §3 · 02_06 §7.1).
+# (doc 00_04 §3 · 02_06 §7.1; on-chain дзеркало ProtocolParameters#sccPerTonneCo2 і сідовий ключ знято зрізом W4).
 SCC_PER_TONNE_CO2 = 2000
 
 variant_c_s = VARIANT_C_S

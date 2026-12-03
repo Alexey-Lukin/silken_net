@@ -178,8 +178,8 @@ RSpec.describe ContractHealthCheckService do
       end
     end
 
-    # [GOV.1] Обидва пороги DAO-live через SystemParameter (← ProtocolParameters.sol).
-    context "when governance overrides the thresholds (GOV.1)" do
+    # [GOV.1] Обидва пороги — адмін-параметри через SystemParameter (on-chain-шлях знято W4).
+    context "when an admin overrides the thresholds (GOV.1)" do
       it "respects a raised slash_threshold: 30% critical < 50% → :healthy" do
         create(:system_parameter, key: "slash_threshold", value: "0.5",
                                   value_type: "float", category: "alerts")

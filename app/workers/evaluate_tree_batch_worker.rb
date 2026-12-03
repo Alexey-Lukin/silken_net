@@ -40,7 +40,8 @@ class EvaluateTreeBatchWorker
 
         # [DOC-T.89] Лічимо ЛЕДЖЕР (`tx.amount`), а не власний намір (`tokens_to_mint`).
         # Обидві величини сьогодні тотожні, і тримають це три незалежні примуси:
-        # integer-typed `emission_threshold` (гейт GOV.3), добуток < 2⁵³, і CHECK
+        # integer-typed `emission_threshold` (тип — `SystemParameter::BOUNDS`, запінено в спеці моделі;
+        # читач приводить `.to_i`), добуток < 2⁵³, і CHECK
         # `wallets_balance_invariants` на невідʼємність. Але конверсію рахують ДВІ
         # арифметики — тут BigDecimal, у `lock_and_mint!` Float, — і якщо вони колись
         # розійдуться, намір збреше НА КОРИСТЬ воркера: метрика й лог покажуть, скільки

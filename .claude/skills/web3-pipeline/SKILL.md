@@ -40,7 +40,7 @@ unit/direction trap, the minting guard-clauses, SLASH-1 positive-A — are inlin
 1e. Правило 1d ПРОГНАНО по всьому дереву 2026-09-04, і воно недорахувало себе: негейтованих ніг лишалось ТРИ, а не одна — але лік у них РІЗНИЙ, бо різнить не форма виразу, а ТРАНСПОРТ
 2. `manual_review` — не черга на розгляд, а DOUBLE-SPEND GUARD: tx_hash є, результат невідомий, кошти заблоковані до ручної перевірки
 3. `batchMint` bisects a reverting batch to isolate the poisoned record — never bypass the dry-run, and bisect only WITHIN one archive-root subgroup
-4. Dynamic tax is governance-read, applies to `batchMint` ONLY, and is on from genesis — a single `mint()` never taxes, and an RPC failure fails to `false`
+4. Dynamic tax is admin-set (read from `SystemParameter`), applies to `batchMint` ONLY, and is on from genesis — a single `mint()` never taxes, and an RPC failure fails to `false`
 5. Знято зі зрізом W5 (DOC-T.131, 2026-11-30): Solana-мікровинагороди (лампорти, Ed25519-підпис, ATA за власником) більше не існують
 6. The partition helper depends on CARDINALITY — one known row versus a SET — and a `status`-scan deliberately stays unbounded
 7. Знято зі зрізом W5 (DOC-T.131, 2026-11-30): батч-виплат Solana з порогом `solana_batch_threshold_usdc` більше немає

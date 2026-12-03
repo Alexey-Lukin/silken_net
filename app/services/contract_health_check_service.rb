@@ -42,7 +42,7 @@ class ContractHealthCheckService < ApplicationService
     # Математична межа порушення — частка активної біомаси (default 20%).
     # [ARCH.46] Спільний slash-поріг (= damage-сайзинг у BlockchainBurningService) — одне
     # читання AiInsight.slash_stress_threshold, щоб тригер і розмір не розходились.
-    # [GOV.1] Обидва пороги DAO-live (SystemParameter ← ProtocolParameters.sol); Rational
+    # [GOV.1] Обидва пороги — адмін-параметри (SystemParameter; межі — SystemParameter::BOUNDS); Rational
     # із to_s — точна десяткова частка без IEEE-похибки на межі (спадок Rational(1,5)).
     # [SLASH-1] Поріг читається РІВНО РАЗ і далі подорожує з вироком: те саме число
     # сайзить damage у `BlockchainBurningService`. Доти кожна половина читала DAO-live

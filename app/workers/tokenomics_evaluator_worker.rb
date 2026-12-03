@@ -20,11 +20,11 @@ class TokenomicsEvaluatorWorker
   sidekiq_options queue: "web3_emission", retry: 3, unique_for: 60.minutes
 
   # Дефолт конверсії: 1 SCC (Silken Carbon Coin) = 10,000 балів гомеостазу.
-  # Живе значення DAO-керується → .emission_threshold (GOV.1 read-path).
+  # Живе значення — адмін-параметр → .emission_threshold (GOV.1 read-path).
   EMISSION_THRESHOLD = 10_000
 
-  # [GOV.1] One-Home читання порогу емісії: SystemParameter (адмін-параметр; межі
-  # 1_000..100_000 — SystemParameter::BOUNDS). Не-позитивне значення (мис-скейл
+  # [GOV.1] One-Home читання порогу емісії: SystemParameter (адмін-параметр; межі —
+  # SystemParameter::BOUNDS). Не-позитивне значення (мис-скейл
   # повз bounds) → дефолт: на цей поріг ділить EvaluateTreeBatchWorker.
   def self.emission_threshold
     value = SystemParameter.current(:emission_threshold, default: EMISSION_THRESHOLD).to_i

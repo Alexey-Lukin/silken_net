@@ -22,8 +22,8 @@ module Slashing
   # tamper-входів SE05x не має) — потім; slash() необоротний.
   # `critical_unmaintained?` досі рахує й force-majeure-типи (aged `fire_detected` без
   # maintenance → пропустив би burn на природній пожежі). Розширення A-сету (scoped
-  # unmaintained, HW tamper-канал) — 👤 DAO-ратифікація (`05_05 §3.2`,
-  # рейка `ProtocolParameters` → `SystemParameter`, `05_06`).
+  # unmaintained, HW tamper-канал) — 👤 ратифікація (`05_05 §3.2`; рейка — `SystemParameter`,
+  # адмін-параметр: on-chain-рейку `ProtocolParameters` знято зрізом W4).
   #
   # DCI-divergence / fraud-алерт (`system_fault`) НЕ є самостійним сигналом A — `05_05 §6`
   # (divergence сам ≠ burn; потрібен 2-й некорельований сигнал).

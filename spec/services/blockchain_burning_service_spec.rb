@@ -435,13 +435,13 @@ end
         create(:ai_insight, analyzable: tree, insight_type: :daily_health_summary,
                target_date: AiInsight.reporting_date, stress_index: 0.9)
 
-        # DAO знизив поріг ПІСЛЯ того, як тригер спрацював на 0.95.
-        SystemParameter.set(:stress_threshold, "0.5", value_type: "decimal", source: "governance")
+        # Адмін знизив поріг ПІСЛЯ того, як тригер спрацював на 0.95 (0.7 — у межах BOUNDS 0.65..1.0).
+        SystemParameter.set(:stress_threshold, "0.7", source: "admin")
 
         result = described_class.call(organization.id, naas_contract.id, stress_threshold: 0.95)
 
         # За зафіксованим порогом 0.95 дерево зі стресом 0.9 НЕ критичне → нема шкоди.
-        # Якби сервіс перечитав живий 0.5 — воно стало б критичним і спалило б кошти.
+        # Якби сервіс перечитав живий 0.7 — воно стало б критичним і спалило б кошти.
         expect(result).not_to eq(:slashed)
         expect(mock_client).not_to have_received(:transact)
       end

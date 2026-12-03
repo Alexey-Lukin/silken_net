@@ -125,14 +125,18 @@ RSpec.describe TokenomicsEvaluatorWorker, type: :worker do
       expect(described_class.emission_threshold).to eq(10_000)
     end
 
-    it "reads the governance value from SystemParameter (GOV.1)" do
+    it "reads the value from SystemParameter (GOV.1)" do
       create(:system_parameter, :emission_threshold, value: "12000")
       expect(described_class.emission_threshold).to eq(12_000)
     end
 
-    it "falls back to the default on a non-positive value (mis-scale guard)" do
-      create(:system_parameter, key: "emission_threshold", value: "0",
-                                value_type: "integer", category: "tokenomics")
+    # The model applies SystemParameter::BOUNDS (min 1_000) on every write since W4, so a
+    # non-positive value can only arrive PAST validation (a raw write) — the reader guard is the
+    # second layer for exactly that, and the test builds it that way.
+    it "falls back to the default on a non-positive value that bypassed the bounds (mis-scale guard)" do
+      row = create(:system_parameter, :emission_threshold, value: "12000")
+      row.update_column(:value, "0") # the bypass IS the subject
+      Rails.cache.clear
       expect(described_class.emission_threshold).to eq(10_000)
     end
   end

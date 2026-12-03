@@ -4,10 +4,12 @@
 # SystemParameter — protocol constants store (admin-set).
 #
 # Stores protocol parameters with cached lookups and fallback to default values.
-# Writers: `db/seeds.rb` (dev/test only), the production bootstrap
+# Writers: `db/seeds.rb` (dev/test, and the canopy reseed), the production bootstrap
 # `governance:seed_parameters` (OPS.38 — not DAO, despite the namespace) and the
-# console (`SystemParameter.set(key, value, source: "admin")` — a row left on
-# source "default" is overwritten by the bootstrap on the next deploy). The on-chain
+# console (`SystemParameter.set(key, value, source: "admin")` — the bootstrap overwrites
+# ITS two rows, dynamic_tax_rate and insurance_pool_threshold, on every deploy while they
+# are still on source "default"). Bounded keys take their bounds from BOUNDS on EVERY
+# write (`before_validation`), so a console create cannot land without them. The on-chain
 # DAO path (ProtocolParameters.sol + a sync worker) was cut with block W4
 # (01_03 §4 ⊕ «П4 — W4», 2026-12-03); there is no on-chain writer any more.
 #
@@ -21,9 +23,12 @@ class SystemParameter < ApplicationRecord
   CACHE_KEY_PREFIX = "system_parameter"
 
   # One home of the BOUNDS (value_type · category · min · max) of the keys that were
-  # on-chain-governed until block W4. Both writers that set bounds read it — the
-  # production bootstrap (`governance:seed_parameters`) and `db/seeds.rb` — so there is
-  # no second copy to drift (00_06 §2) and no parity gate is needed. `min`/`max` are
+  # on-chain-governed until block W4. Every write applies it (`before_validation
+  # :apply_declared_bounds` — the console `set`, the bootstrap, the seeds), so the row's
+  # min/max columns are derived, never a second home: no copy to drift (00_06 §2) and no
+  # parity gate needed. Before W4 the sync worker carried the bounds into every write;
+  # without this callback a console create would land with the DB defaults (string ·
+  # general · no bounds) — the hole the W4 adversary caught. `min`/`max` are
   # safety bounds against mis-scale (an 18-decimals slip, a nonsense value): an
   # out-of-bounds write fails validation and the previous value stays in force.
   # ⛔ No Lorenz keys here — the Lorenz constants are bit-identical with the flashed
@@ -50,6 +55,7 @@ class SystemParameter < ApplicationRecord
   CATEGORIES = %w[
     lorenz tokenomics minting alerts hardware insurance general
   ].freeze
+  # "governance" — legacy source of rows synced on-chain before W4; no writer since.
   SOURCES = %w[default admin governance].freeze
 
   belongs_to :updated_by, class_name: "User", optional: true
@@ -61,6 +67,7 @@ class SystemParameter < ApplicationRecord
   validates :category, presence: true, inclusion: { in: CATEGORIES }
   validates :source, presence: true, inclusion: { in: SOURCES }
 
+  before_validation :apply_declared_bounds
   validate :value_within_bounds, if: -> { min_value.present? || max_value.present? }
 
   after_commit :invalidate_cache
@@ -74,7 +81,7 @@ class SystemParameter < ApplicationRecord
 
   # Primary API: fetch a parameter with cached lookup and default fallback.
   #
-  #   SystemParameter.current(:lorenz_sigma, default: 10.0)
+  #   SystemParameter.current(:slash_gamma, default: 1.3)
   #
   # Returns the typed value or the default if the key is not found.
   # Cache TTL: 24 hours (invalidated on update via after_commit).
@@ -100,8 +107,8 @@ class SystemParameter < ApplicationRecord
 
   # Bulk fetch multiple parameters at once. Returns a Hash.
   #
-  #   SystemParameter.current_values(lorenz_sigma: 10.0, lorenz_rho: 28.0)
-  #   # => { lorenz_sigma: 10.0, lorenz_rho: 28.0 }
+  #   SystemParameter.current_values(slash_gamma: 1.3, slash_penalty_factor_max: 2.0)
+  #   # => { slash_gamma: 1.3, slash_penalty_factor_max: 2.0 }
   def self.current_values(**defaults)
     defaults.each_with_object({}) do |(key, default_val), result|
       result[key] = current(key, default: default_val)
@@ -143,6 +150,12 @@ class SystemParameter < ApplicationRecord
       user_id: updated_by_id,
       metadata: { key: key, from: from, to: to, source: source }
     )
+  end
+
+  def apply_declared_bounds
+    return unless key.present? && BOUNDS.key?(key.to_sym)
+
+    assign_attributes(self.class.bounds_attrs(key))
   end
 
   def value_within_bounds

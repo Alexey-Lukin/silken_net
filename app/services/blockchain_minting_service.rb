@@ -8,7 +8,7 @@ class BlockchainMintingService < ApplicationService
   # [HYBRID PROTOCOL GAIA]: Dynamic Minting Tax для фінансування DAO Treasury.
   # 2% від кожного карбонового мінтингу направляється до DAO Treasury, якщо пул нижчий за поріг
   # (ключ досі зветься `insurance_pool_threshold`; страхування знято зрізом W3 2026-12-02).
-  # [S6.17]: Ставка тепер читається з SystemParameter (governance-aware, synced from on-chain ProtocolParameters.sol).
+  # [S6.17]: Ставка читається з SystemParameter (адмін-параметр; межі — SystemParameter::BOUNDS; on-chain-синк знято зрізом W4).
   DEFAULT_DYNAMIC_TAX_RATE = BigDecimal("0.02")
 
   # [B-05 FIX]: Цільовий поріг балансу DAO Treasury (у токенах SCC).
@@ -857,7 +857,7 @@ class BlockchainMintingService < ApplicationService
     @dynamic_tax_rate ||= BigDecimal(SystemParameter.current(:dynamic_tax_rate, default: DEFAULT_DYNAMIC_TAX_RATE).to_s)
   end
 
-  # [S6.17] Governance-aware Insurance Pool Threshold.
+  # [S6.17] Insurance Pool Threshold — admin parameter (the on-chain sync was cut with block W4).
   #
   # ⚠️ [DOC-T.89] На відміну від сусіда вище, це memo сьогодні ІНЕРТНЕ — і різниця
   # названа явно саме тому, що обидва місця роками несли той самий коментар про N+1,

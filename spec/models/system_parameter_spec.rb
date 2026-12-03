@@ -349,7 +349,8 @@ RSpec.describe SystemParameter, type: :model do
       expect(alerts).to contain_exactly(:slash_threshold, :stress_threshold, :slash_gamma, :slash_penalty_factor_max)
     end
 
-    it "keeps dynamic_tax_rate and insurance_pool_threshold in their seeded categories" do
+    it "keeps the declared types and categories of the W1 keys" do
+      expect(described_class::BOUNDS[:emission_threshold]).to include(value_type: "integer", category: "tokenomics")
       expect(described_class::BOUNDS[:dynamic_tax_rate]).to include(value_type: "decimal", category: "minting")
       expect(described_class::BOUNDS[:insurance_pool_threshold]).to include(value_type: "integer", category: "insurance")
     end
@@ -357,12 +358,20 @@ RSpec.describe SystemParameter, type: :model do
     # [E.64 §7] «Z alone never slashes»: the stress_threshold floor must stay ABOVE every output
     # of the stress seam on every status — otherwise a value below it would let a status (z of our
     # `K_seed`) cross the threshold and slash on a single Z. The pin reads the LIVE seam, not a literal.
+    # ⚠️ Since 2026-10-10 the seam returns `nil` without a direct signal, so `outputs.compact` is EMPTY
+    # and this example is vacuous until the seam speaks again — the floor VALUE is pinned below.
     it "keeps stress_threshold floor above every stress-seam output (§7 «Z alone never slashes»)" do
       day = Struct.new(:max_status, :avg_temp, :max_acoustic, :avg_z)
       outputs = TelemetryLog.bio_statuses.values.map { |status|
         InsightGeneratorService.new.send(:calculate_stress_index, day.new(status, 40.0, 0, 3.0))
       }
       expect(outputs.compact).to all(be < described_class::BOUNDS[:stress_threshold][:min])
+    end
+
+    # The floor is a MARGIN today (the seam is silent), and moving it is the founder's call (E.64),
+    # not a tidy-up — so the value itself is pinned, not only its relation to a silent seam.
+    it "pins the stress_threshold floor value at 0.65 (E.64 margin)" do
+      expect(described_class::BOUNDS[:stress_threshold][:min]).to eq(0.65)
     end
 
     it "contains NO Lorenz keys (bit-identical with the firmware, FW.7 — not parameters)" do
@@ -385,12 +394,26 @@ RSpec.describe SystemParameter, type: :model do
     # One home, structurally: db/seeds.rb takes every bounded key's bounds from BOUNDS, so a
     # second literal copy cannot drift back in unnoticed (the class the deleted parity gate held).
     it "is the only source of these bounds in db/seeds.rb" do
-      seeds = File.read(Rails.root.join("db/seeds.rb"))
+      lines = File.readlines(Rails.root.join("db/seeds.rb"))
       described_class::BOUNDS.each_key do |key|
-        line = seeds.lines.find { |l| l.include?(%(key: "#{key}")) }
-        expect(line).not_to be_nil, "#{key}: no seed row"
-        expect(line).to include("bounds_attrs(:#{key})"), "#{key}: seed row restates its bounds literally"
+        start = lines.index { |l| l.include?(%(key: "#{key}")) }
+        expect(start).not_to be_nil, "#{key}: no seed row"
+        # The whole entry, up to its closing brace — a literal on a later line would override the splat.
+        stop  = (start...lines.size).find { |i| lines[i].include?("}") }
+        entry = lines[start..stop].join
+        expect(entry).to include("bounds_attrs(:#{key})"), "#{key}: seed row does not read BOUNDS"
+        expect(entry).not_to match(/\b(min_value|max_value|value_type|category):/), "#{key}: seed row restates its bounds literally"
       end
+    end
+
+    # D1 of the W4 adversary: before W4 the sync worker carried the bounds into every write; the
+    # model must now do it itself, or a console create lands with DB defaults (string · general · none).
+    it "applies BOUNDS on a console create, and refuses an out-of-bounds value" do
+      row = described_class.set(:slash_gamma, "2.0", source: "admin")
+      expect(row).to have_attributes(value_type: "float", category: "alerts")
+      expect(row.min_value).to eq(1.0)
+      expect(row.max_value).to eq(3.0)
+      expect { described_class.set(:slash_gamma, "9.0", source: "admin") }.to raise_error(ActiveRecord::RecordInvalid)
     end
   end
 end

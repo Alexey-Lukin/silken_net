@@ -91,7 +91,7 @@ namespace :governance do
       upserted += 1
     end
 
-    puts "[governance:seed_parameters] upserted=#{upserted} skipped_dao_owned=#{skipped}"
+    puts "[governance:seed_parameters] upserted=#{upserted} skipped_operator_owned=#{skipped}"
   end
 
   # [OPS.38] The production bootstrap COMPOSITION — everything an empty database needs before

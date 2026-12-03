@@ -50,7 +50,7 @@ class BlockchainBurningService < ApplicationService
   # рядковим локом кластера), рівно за присудом ARCH.62 «гарантія — стан, не час».
   SLASH_CLAIM_TTL = 2.minutes
 
-  # [05_05 §3 Slashing curve — DAO-governed via SystemParameter ← ProtocolParameters.sol (05_03)]
+  # [05_05 §3 Slashing curve — admin parameters in SystemParameter; bounds — SystemParameter::BOUNDS (on-chain path cut with W4)]
   DEFAULT_SLASH_GAMMA = 1.3          # convex progressive curve (no dead-zone)
   DEFAULT_PENALTY_FACTOR_MAX = 2.0   # ceiling on the penalty MULTIPLIER (not final slash_ratio)
   DEFAULT_PENALTY_FACTOR = 1.0       # negligence baseline (no cause-driven uplift)
@@ -752,7 +752,7 @@ class BlockchainBurningService < ApplicationService
   # "no dead-zone" property (the old min(…, 0.40) ceiling that flat-lined 40%→100% damage
   # is removed). penalty_factor — baseline; cause-driven uplift із comms-loss DE-correlation
   # будує #calculate_penalty_factor (SLASH-1 §6, INERT за SystemParameter до DAO-confirm).
-  # GAMMA + PENALTY_FACTOR_MAX are DAO-governed (SystemParameter ← ProtocolParameters.sol).
+  # GAMMA + PENALTY_FACTOR_MAX are admin parameters (SystemParameter; bounds — SystemParameter::BOUNDS).
   def calculate_slash_ratio(damage_ratio, penalty_factor = DEFAULT_PENALTY_FACTOR)
     return 0.0 if damage_ratio <= 0.0
 
@@ -917,7 +917,7 @@ class BlockchainBurningService < ApplicationService
     @degeneracy_floor ||= 1 / Rational(SystemParameter.current(:slash_threshold, default: 0.2).to_s)
   end
 
-  # DAO-governed slash curve exponent (SystemParameter ← on-chain ProtocolParameters.sol).
+  # Slash curve exponent — admin parameter (SystemParameter; bounds — SystemParameter::BOUNDS).
   # Memoized per instance. Falls back to the canon default (1.3) when unset.
   def slash_gamma
     @slash_gamma ||= (@frozen_slash_gamma || SystemParameter.current(:slash_gamma, default: DEFAULT_SLASH_GAMMA)).to_f
