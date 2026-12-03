@@ -27,7 +27,7 @@ module Treasury
     # dedicated-підписантів (Polygon: minter/slasher) — моніторимо
     # газ КОЖНОГО живого signer'а, не легасі base-EOA (та retired повністю).
     # Пороги (min_balance) — fallback; runtime-значення через SystemParameter
-    # (governance: ProtocolParameters.sol + ParameterSyncWorker).
+    # (адмін-параметр; on-chain-синку ці ключі не мали ніколи).
     WALLETS = {
       polygon_minter: {
         network: "polygon", signer: "minter",

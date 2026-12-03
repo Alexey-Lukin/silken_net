@@ -1,21 +1,50 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # frozen_string_literal: true
 
-# SystemParameter — Governance-aware protocol constants registry.
+# SystemParameter — protocol constants store (admin-set).
 #
-# Stores protocol parameters that can be updated via DAO governance
-# (on-chain via ProtocolParameters.sol + Governance::ParameterSyncWorker)
-# or admin panel. Provides cached lookups with fallback to default values.
+# Stores protocol parameters with cached lookups and fallback to default values.
+# Writers: `db/seeds.rb` (dev/test only), the production bootstrap
+# `governance:seed_parameters` (OPS.38 — not DAO, despite the namespace) and the
+# console (`SystemParameter.set(key, value, source: "admin")` — a row left on
+# source "default" is overwritten by the bootstrap on the next deploy). The on-chain
+# DAO path (ProtocolParameters.sol + a sync worker) was cut with block W4
+# (01_03 §4 ⊕ «П4 — W4», 2026-12-03); there is no on-chain writer any more.
 #
 # Usage:
-#   SystemParameter.current(:lorenz_sigma, default: 10.0)
 #   SystemParameter.current(:emission_threshold, default: 10_000)
 #   SystemParameter.current(:dynamic_tax_rate, default: 0.02)
 #
-# See: docs/05_03_Tokenomics_SCC_and_SFC.md § Governance-Aware Backend
+# See: docs/04_01_Data_Models_and_Entities.md § SystemParameter
 class SystemParameter < ApplicationRecord
   CACHE_TTL = 24.hours
   CACHE_KEY_PREFIX = "system_parameter"
+
+  # One home of the BOUNDS (value_type · category · min · max) of the keys that were
+  # on-chain-governed until block W4. Both writers that set bounds read it — the
+  # production bootstrap (`governance:seed_parameters`) and `db/seeds.rb` — so there is
+  # no second copy to drift (00_06 §2) and no parity gate is needed. `min`/`max` are
+  # safety bounds against mis-scale (an 18-decimals slip, a nonsense value): an
+  # out-of-bounds write fails validation and the previous value stays in force.
+  # ⛔ No Lorenz keys here — the Lorenz constants are bit-identical with the flashed
+  # firmware (FW.7) and are not parameters at all (03_04 §1.2).
+  BOUNDS = {
+    # W1 — minting / Dynamic Tax
+    emission_threshold:       { value_type: "integer", category: "tokenomics", min: 1_000,  max: 100_000 },
+    dynamic_tax_rate:         { value_type: "decimal", category: "minting",    min: 0,      max: 0.10 },
+    insurance_pool_threshold: { value_type: "integer", category: "insurance",  min: 10_000, max: 1_000_000 },
+    # W2 — slashing (05_05 §3)
+    slash_threshold:          { value_type: "float",   category: "alerts",     min: 0.05,   max: 1.0 },
+    stress_threshold:         { value_type: "float",   category: "alerts",     min: 0.65,   max: 1.0 }, # [E.64] floor above every stress-seam output (§7 «Z alone never slashes»)
+    slash_gamma:              { value_type: "float",   category: "alerts",     min: 1.0,    max: 3.0 },
+    slash_penalty_factor_max: { value_type: "float",   category: "alerts",     min: 1.0,    max: 5.0 }
+  }.freeze
+
+  # Attributes a writer merges into a row for a bounded key.
+  def self.bounds_attrs(key)
+    b = BOUNDS.fetch(key.to_sym)
+    { value_type: b[:value_type], category: b[:category], min_value: b[:min], max_value: b[:max] }
+  end
 
   VALUE_TYPES = %w[integer float decimal string boolean json].freeze
   CATEGORIES = %w[

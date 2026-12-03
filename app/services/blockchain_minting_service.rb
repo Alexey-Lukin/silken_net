@@ -839,16 +839,16 @@ class BlockchainMintingService < ApplicationService
     )
   end
 
-  # [S6.17] Governance-aware Dynamic Tax Rate.
-  # Reads from SystemParameter (synced from on-chain ProtocolParameters.sol via ParameterSyncWorker).
+  # [S6.17] Dynamic Tax Rate — admin parameter.
+  # Reads from SystemParameter (admin-set; the on-chain sync was cut with block W4).
   # Falls back to DEFAULT_DYNAMIC_TAX_RATE if not set.
   #
   # 🔴 [DOC-T.89] Memo тут НЕСУЧЕ, а не «щоб не робити N+1». Читачів ДВА і вони в
   # різних кінцях диспатчу: `tax_rate:`, що їде в архів-артефакт батчу, і суми в
   # `build_batch_arrays` — причому другий біжить на КОЖНОМУ рівні бінарного пошуку.
   # Значення приходить через `SystemParameter.current`, тобто через `Rails.cache`,
-  # який `after_commit` інвалідує при БУДЬ-ЯКОМУ записі параметра. Отже коміт
-  # `Governance::ParameterSyncWorker` посеред диспатчу без memo дав би артефакту одну
+  # який `after_commit` інвалідує при БУДЬ-ЯКОМУ записі параметра. Отже запис параметра
+  # (консоль, бутстрап; до W4 — ще й on-chain-синк) посеред диспатчу без memo дав би артефакту одну
   # ставку, а сумам іншу — той самий клас, що DOC-T.89 закрив на половині СТАНУ
   # (`taxing?`), лише тут на половині ЗАКОНУ. ⛔ Не знімати як «зайву мемоїзацію».
   def dynamic_tax_rate

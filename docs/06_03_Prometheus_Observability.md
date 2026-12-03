@@ -264,20 +264,11 @@ end
 
 🔑 **ЦІНА НАЗВАНА ВГОЛОС:** кластерного передстресового сигналу тепер НЕМАЄ — ні метрики, ні алерту, ні панелі. Порожньо тут означає «ніхто не міряв», НІКОЛИ «стресу немає» ([`00_01 §1.1`](00_01_Vision_Mission_and_Roadmap)). Повний вимір і заборона на відродження живуть у МІСЦІ ДІЇ — над enum-значенням `entropy_anomaly: 6` у `app/models/ews_alert.rb` (саме значення лишене ІСТОРИЧНИМ, бо `EwsAlert#message` є РЕНДЕРОМ архівних рядків); відкрите — [`00_07`](00_07_Action_Plan_Tracker) E.64 (real-signal activation).
 
-### 2.7 Governance Parameter Sync Observability
+### 2.7 Governance Parameter Sync Observability — ⚫ знято зрізом W4
 
-`Governance::ParameterSyncWorker` (queue: `web3_low`, cron: 03:30 UTC щоденно) моніторинг:
-
-| Аспект | Механізм | Деталі |
-|--------|----------|--------|
-| **Sidekiq Queue** | `silkennet_sidekiq_queue_size{queue="web3_low"}` | Gauge, вже покрито `refresh_sidekiq_gauges` |
-| **Sidekiq Latency** | `silkennet_sidekiq_queue_latency_seconds{queue="web3_low"}` | Gauge, вже покрито |
-| **RPC Errors** | `silkennet_rpc_errors_total{network="polygon"}` | Counter, через `ApplicationWeb3Worker` |
-| **Bounds Rejections** | `silkennet_governance_param_rejected_total{parameter}` | Counter [GOV.1]: DAO-значення поза safety-межами → відхилено (чинним лишилось попереднє), потрібен коригувальний голос |
-| **Sync Logging** | `Rails.logger.info` / `.warn` / `.error` | `synced/skipped/rejected` per run + WARN на DCI-locked Lorenz-голос (tripwire) + ERROR на кожен reject |
-| **Failure Alerts** | Sentry + Sidekiq retry exhaustion | 3 retries, unique_for 24h |
-
-> **Перспектива:** Коли обсяг governance-операцій зростатиме, можна додати histogram `silkennet_governance_sync_duration_seconds` (rejected-counter уже live ↑).
+> ⚫ **On-chain-синк параметрів знято цілком 2026-12-03** — воркер `Governance::ParameterSyncWorker`, його крон, лічильник `silkennet_governance_param_rejected_total` і правило `sn-alert-governance-param-rejected` (⚖️ founder «П4 — W4», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell); [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131). Номер секції лишається адресою, щоб §2.8 не переїхала; тіло — тег `pre-w4-cut-2026-12-03`.
+>
+> **Що пережило зріз і де воно живе:** сховище `SystemParameter` і межі колишніх on-chain-ключів (`SystemParameter::BOUNDS`) — [`04_01`](04_01_Data_Models_and_Entities); черга `web3_low` і її ґейджі — §2.3.
 
 ### 2.8 Circuit Breaker метрики (S2.2)
 
@@ -341,7 +332,6 @@ end
 | `silkennet_ews_alerts_total` | діагностична | `alert_type` | Total EWS alerts created — [INF.26] «created», бо інкремент живе в `after_create_commit`; доставка ([`ARCH.60`](00_07_Action_Plan_Tracker)) — окрема подія й власного лічильника не має |
 | `silkennet_fw2_fc_degraded_reports_total` | алертна | — | FW.2 telemetry packets reporting a lost FC high-water invariant (Flash refusing writes; per-DID attribution in logs) |
 | `silkennet_gateways_offline_total` | алертна | — | Total gateway offline transitions detected by the staleness sweeper (queen_offline alerts) |
-| `silkennet_governance_param_rejected_total` | алертна | `parameter` | Governance parameter syncs rejected by bounds validation |
 | `silkennet_gp_conformance_mismatch_total` | алертна | — | FW.66: CCM frames whose device status-byte claim disagreed with the server growth-points recompute; the frame's points were withheld (not a fraud page). ⚖️ founder 2026-10-10 («утримання» GP, [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)): читач — warning-правило `sn-alert-gp-conformance-mismatch`, fraud-лічильника не торкається |
 | `silkennet_helium_sos_received_total` | алертна | `outcome` | Queen SOS frames received via the Helium webhook, by processing outcome |
 | `silkennet_lineage_root_failures_total` | алертна | — | Mint lineage Merkle-root computation failures (fail-open, root left NULL) |

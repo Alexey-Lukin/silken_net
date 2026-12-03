@@ -6,16 +6,16 @@ class AiInsight < ApplicationRecord
   # спільний для ТРИГЕРА (ContractHealthCheckService: >20% дерев ≥ цього) і РОЗМІРУ
   # (BlockchainBurningService#calculate_damage_ratio: damage = частка дерев ≥ цього). ⚠️ Інваріант
   # «тригер ≡ розмір» несе МЕТОД нижче, а не ця константа: константа = лише default-fallback, і
-  # доки damage читав саме її, DAO-голос за `:stress_threshold` тихо розводив половини (два баги
+  # доки damage читав саме її, зміна `:stress_threshold` тихо розводила половини (два баги
   # поспіль на цьому місці: спершу тригер 0.83 vs damage 1.0 → 100% over-burn, потім метод vs
   # константа). Правило: обидва споживачі читають МЕТОД; константу чіпає лише `default:`.
-  # Канон-дім порога — 05_06 (рядок таблиці констант, іменований за ЦІЄЮ константою) + 05_05 §3/§7. ⚠️ НЕ плутати з `0.8` —
+  # Канон-дім порога — 05_05 §3/§7 (рядок таблиці констант 05_06 знято зрізом W4). ⚠️ НЕ плутати з `0.8` —
   # ширшим UI-концептом (його insurance-половину знято зрізом W3), свідомо окремим від slash-порога (його носії тут, `critical_stress`-scope і
   # `contract_breach?`, знято — SLASH-1, нижче).
   SLASH_STRESS_THRESHOLD = 0.83
 
-  # [GOV.1] DAO-live поріг: SystemParameter(:stress_threshold) ← ProtocolParameters.sol
-  # (bounds 0.5..1.0 у ParameterSyncWorker). Обидва споживачі (тригер ContractHealthCheckService
+  # Поріг — SystemParameter(:stress_threshold), адмін-параметр (межі — SystemParameter::BOUNDS;
+  # on-chain-шлях знято зрізом W4). Обидва споживачі (тригер ContractHealthCheckService
   # + damage-сайзинг BlockchainBurningService, ARCH.46) читають ЦЕЙ метод — спільність збережена.
   def self.slash_stress_threshold
     SystemParameter.current(:stress_threshold, default: SLASH_STRESS_THRESHOLD).to_f

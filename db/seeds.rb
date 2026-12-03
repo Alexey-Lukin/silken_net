@@ -38,7 +38,8 @@ end
 # ⛔ Файловий спліт `db/seeds/*.rb` («системне ⊥ демо») ВІДХИЛЕНО виміром 2026-09-01:
 # пʼять гейтів прибиті до шляху `db/seeds.rb` і парсять його як ТЕКСТ
 # (`seeds_production_guard_spec` · `system_parameter_delivery_spec` ·
-# `governance_bounds_sync.rb` · `spdx_headers_spec` · `offering_lexicon_check.rb`), тож
+# `governance_bounds_sync.rb` · `spdx_headers_spec` · `offering_lexicon_check.rb`; ⊕ 2026-12-03:
+# `governance_bounds_sync.rb` знято зрізом W4 разом із мапою, яку він звіряв), тож
 # спліт перетворює просту задачу на мас-кампанію при нульовому виграші — склад
 # продового bootstrap вирішує rake-таска (`00_07` OPS.38), не другий сід-файл.
 
@@ -83,40 +84,35 @@ system_params = [
   # [GOV.1] СВІДОМО НЕ сідируються: константи DCI-locked у SilkenNet::Attractor
   # (FW.7 bit-parity з прошитим firmware; zmin/zmax — per-species у TreeFamily).
   # SystemParameter-запис, якого жоден споживач не читає, був би пасткою —
-  # ParameterSyncWorker ці ключі теж не синхронізує (лише tripwire-WARN).
+  # On-chain-синку параметрів після зрізу W4 немає взагалі (DOC-T.131, 01_03 §4 ⊕ «П4 — W4»).
   # ⚡ [ARCH.104] Це правило тепер ГЕЙТОВАНЕ для всього файлу, не лише для Lorenz:
   # `spec/quality/system_parameter_delivery_spec.rb` червоніє на будь-якому ключі,
-  # якого не читає ні код, ні `PARAMETER_MAP`. Додаєш ручку — додай і того, хто її
+  # якого не читає код. Додаєш ручку — додай і того, хто її
   # крутить, інакше вона не «на майбутнє», а просто не існує.
 
   # --- Tokenomics (05_03) ---
-  { key: "emission_threshold", value: "10000", value_type: "integer", category: "tokenomics",
-    min_value: 1000, max_value: 100_000, description: "Growth points required to mint 1 SCC" },
-  { key: "dynamic_tax_rate", value: "0.02", value_type: "decimal", category: "minting",
-    min_value: 0, max_value: 0.10, description: "DAO Treasury tax rate (2% default)" },
-  { key: "insurance_pool_threshold", value: "100000", value_type: "integer", category: "insurance",
-    min_value: 10_000, max_value: 1_000_000, description: "SCC threshold for dynamic tax activation" },
-  # [BIZ.1] CO2 equivalence: 2000 SCC = 1 tonne CO2 absorbed (D-MRV, 1 SCC = 0.5 kg CO2).
-  # ⚠️ ЧИТАЧІВ У ПРОД-КОДІ НЕМА (переміряно 2026-08-26): ESG-звіт цей ключ
-  # не споживає.
-  # Ключ легальний як DAO-ручка без коду — прод-споживач прийде з carbon-registry (05_06 §7,
-  # 00_07 BIZ.1). Доти голос за нього НЕ змінює нічого.
-  { key: "scc_per_tonne_co2", value: "2000", value_type: "integer", category: "tokenomics",
-    min_value: 100, max_value: 100_000, description: "SCC tokens equivalent to 1 tonne CO2 absorbed (2000 SCC = 1 tCO2)" },
+  # Межі (тип · категорія · min · max) колишніх on-chain-ключів — ОДИН дім, SystemParameter::BOUNDS.
+  { key: "emission_threshold", value: "10000", **SystemParameter.bounds_attrs(:emission_threshold),
+    description: "Growth points required to mint 1 SCC" },
+  { key: "dynamic_tax_rate", value: "0.02", **SystemParameter.bounds_attrs(:dynamic_tax_rate),
+    description: "DAO Treasury tax rate (2% default)" },
+  { key: "insurance_pool_threshold", value: "100000", **SystemParameter.bounds_attrs(:insurance_pool_threshold),
+    description: "SCC threshold for dynamic tax activation" },
+  # [BIZ.1] Курс SCC↔tCO₂ — дім `00_04 §3`. Сідового ключа немає: читача в коді він не мав,
+  # а єдина «ручка» — on-chain-мапа параметрів — пішла зрізом W4 (2026-12-03).
 
-  # --- Slashing (05_05 §3, GOV.1 — DAO-live через ProtocolParameters.sol) ---
-  { key: "slash_threshold", value: "0.2", value_type: "float", category: "alerts",
-    min_value: 0.05, max_value: 1.0, description: "Cluster degradation fraction that triggers the slashing checkpoint" },
-  { key: "stress_threshold", value: "0.83", value_type: "float", category: "alerts",
-    min_value: 0.65, max_value: 1.0, description: "RF-confidence stress threshold for slash trigger + damage sizing (ARCH.46); floor 0.65 above every stress-heuristic output (E.64 §7 «Z alone never slashes»; no verdict without a direct signal since 2026-10-10 — mirror PARAMETER_MAP)" },
-  { key: "slash_gamma", value: "1.3", value_type: "float", category: "alerts",
-    min_value: 1.0, max_value: 3.0, description: "Convex slash curve exponent (05_05 §3)" },
-  { key: "slash_penalty_factor_max", value: "2.0", value_type: "float", category: "alerts",
-    min_value: 1.0, max_value: 5.0, description: "Ceiling on the slash penalty multiplier (not final ratio)" },
+  # --- Slashing (05_05 §3; межі — SystemParameter::BOUNDS) ---
+  { key: "slash_threshold", value: "0.2", **SystemParameter.bounds_attrs(:slash_threshold),
+    description: "Cluster degradation fraction that triggers the slashing checkpoint" },
+  { key: "stress_threshold", value: "0.83", **SystemParameter.bounds_attrs(:stress_threshold),
+    description: "RF-confidence stress threshold for slash trigger + damage sizing (ARCH.46); floor 0.65 above every stress-heuristic output (E.64 §7 «Z alone never slashes»; no verdict without a direct signal since 2026-10-10 — bounds: SystemParameter::BOUNDS)" },
+  { key: "slash_gamma", value: "1.3", **SystemParameter.bounds_attrs(:slash_gamma),
+    description: "Convex slash curve exponent (05_05 §3)" },
+  { key: "slash_penalty_factor_max", value: "2.0", **SystemParameter.bounds_attrs(:slash_penalty_factor_max),
+    description: "Ceiling on the slash penalty multiplier (not final ratio)" },
 
   # --- Oracle Balance Thresholds (INF.22) ---
   # Мінімальні баланси Oracle wallets (у нативній валюті). Нижче — транзакції fail.
-  # Рекомендується зробити configurable через ProtocolParameters для on-chain governance.
   { key: "oracle_min_balance_matic", value: "0.05", value_type: "float", category: "minting",
     min_value: 0.001, max_value: 10.0, description: "Minimum MATIC balance for Polygon MINTER Oracle wallet" },
   # [INF.22] SLASHER = окремий required-підписант з власним газ-профілем (slash ≠ mint cadence).
@@ -127,8 +123,8 @@ system_params = [
 
   # --- Money-path aggregate safety (ARCH.62 — inert за замовчуванням) ---
   # Усі пороги 0/false = вимкнено: механізм повний у коді, активація/калібрування = 👤 DAO
-  # (дзеркало slash_cause_uplift_enabled). LOCAL money-path safety — НЕ входять у on-chain
-  # ProtocolParameters-sync (GOV.1 9 economic keys), ParameterSyncWorker їх не тягне.
+  # (дзеркало slash_cause_uplift_enabled). LOCAL money-path safety — меж у
+  # SystemParameter::BOUNDS не мають (там лише колишні on-chain-ключі; синку немає з W4).
   { key: "mint_volume_hourly_max_scc", value: "0", value_type: "integer", category: "minting",
     min_value: 0, max_value: 10_000_000_000, description: "[ARCH.62] Rolling-1h minted SCC ceiling; >0 arms the volume-anomaly alert (0=off)" },
   { key: "mint_circuit_breaker_enabled", value: "false", value_type: "boolean", category: "minting",

@@ -234,7 +234,6 @@ env:
     # INPUT of the script, not an output: on testnet the treasury is the operator EOA
     # (`REQUIRE_SAFE_ADMIN` stays false, so the script warned instead of reverting).
     DAO_TREASURY_ADDRESS: "0x6FEa1cAFd4371e159cFF9c1232368339166C365b"
-    PROTOCOL_PARAMETERS_CONTRACT_ADDRESS: "0x1F20032142C98BBcfD3DcB115f62Ae1230802Be2"
     # ⛔ Never "fill" ETHEREUM_ANCHOR_CONTRACT with the Amoy StateRootAnchor: a well-formed
     # address on the WRONG chain is the silent class INF.27 Q2 names, and it would ride straight
     # into an MRV lineage report (Mrv::LineageReportService reads it from the web container).

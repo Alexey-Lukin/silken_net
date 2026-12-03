@@ -3,16 +3,22 @@
 
 # = =====================================================================
 # 🏛️  GOVERNANCE — Production-safe protocol parameter bootstrap
+# ⛔ NOT the DAO, despite the namespace: this is the production bootstrap of OPS.38
+#    (money-audit actor `oracle_executioner`, two Dynamic Tax parameters, the first
+#    TreeFamily), run by `.kamal/hooks/post-deploy` on EVERY deploy. The on-chain DAO
+#    left with block W4 (01_03 §4 ⊕ «П4 — W4», 2026-12-03); deleting this file «with the
+#    governance code» breaks every `kamal deploy`. The parameters it seeds are W1 subject —
+#    their fate is the W1 cut's, the actor and the TreeFamily outlive it.
 # = =====================================================================
 # Rationale: db/seeds.rb is destructive (delete_all + reseed) and intended
 # only for development/test bootstrapping. Production must NOT call it
 # under any circumstance.
 #
-# This rake namespace exposes idempotent UPSERTs for governance-aware
-# protocol parameters that *must* exist before the minting / insurance
-# pipelines run. Re-run as many times as you like — each invocation
-# converges to the desired state without touching unrelated rows or any
-# parameter the DAO has subsequently overwritten via on-chain governance.
+# This rake namespace exposes idempotent UPSERTs for protocol parameters
+# that *must* exist before the minting pipeline runs. Re-run as many times
+# as you like — each invocation converges to the desired state without
+# touching unrelated rows or any parameter an operator has since set with
+# a non-default source (`SystemParameter.set(key, value, source: "admin")`).
 #
 # Wiring (2026-09-03, OPS.38): `.kamal/hooks/post-deploy` runs `governance:bootstrap` in a
 # one-off `web`-role container after EVERY `kamal deploy` (both slots); `bootstrap` composes
@@ -22,15 +28,15 @@
 #   * Manual recovery:            `bundle exec rake governance:bootstrap` (or `seed_parameters` alone)
 #
 # 🔴 МЕЖІ ТУТ НЕ ЖИВУТЬ, і це не стиль. Дім `min`/`max`/`value_type`/`category` — один,
-# `Governance::ParameterSyncWorker::PARAMETER_MAP` (канон `05_06 §7`: «One-Home меж =
-# PARAMETER_MAP ↔ db/seeds.rb», гейт `scripts/governance_bounds_sync.rb`). Та пара
-# гейтована ДВОСТОРОННЬО — а третя копія в неї не входила взагалі й не звірялась нічим:
+# `SystemParameter::BOUNDS` (з 2026-12-03, зріз W4: до того — мапа on-chain-синку, звірена
+# з `db/seeds.rb` окремим гейтом); тепер і ця таска, і сіди читають той самий дім, тож
+# другої копії немає. Чому третя копія — не стиль: колись вона не звірялась нічим, і
 # саме так тут дожили `dynamic_tax_rate` з `max 0.5` проти 0.10 в обох дзеркалах і
 # `insurance_pool_threshold` без верхньої межі проти 10_000..1_000_000. Ціна не
 # теоретична — це ПРОДОВИЙ bootstrap, тож прод приймав би DAO-значення, яке dev і
 # синк-воркер відхилили б, і розходження було б видно лише на живих грошах.
-# Локально лишається рівно те, чого в `PARAMETER_MAP` немає за побудовою: bootstrap-ЗНАЧЕННЯ
-# (мапа несе конфіг синку, не дефолти) і людський опис.
+# Локально лишається рівно те, чого в `BOUNDS` немає за побудовою: bootstrap-ЗНАЧЕННЯ
+# (дім несе межі, не дефолти) і людський опис.
 namespace :governance do
   desc "Idempotently UPSERT governance-critical SystemParameter rows (production-safe)"
   task seed_parameters: :environment do
@@ -45,28 +51,28 @@ namespace :governance do
       }
     }
 
-    parameter_map = Governance::ParameterSyncWorker::PARAMETER_MAP
+    bounds = SystemParameter::BOUNDS
 
-    # Fail-closed ПЕРЕД будь-яким записом: ключ, вилучений із `PARAMETER_MAP`, означає,
-    # що DAO ним більше не керує. Мовчазний fallback тут записав би ручку без меж —
-    # тобто гард, що не відрізняє «межі такі» від «я не зміг подивитись».
-    orphans = bootstrap.keys - parameter_map.keys
+    # Fail-closed ПЕРЕД будь-яким записом: ключ без рядка в `SystemParameter::BOUNDS`
+    # не має меж. Мовчазний fallback тут записав би ручку без меж — тобто гард, що не
+    # відрізняє «межі такі» від «я не зміг подивитись».
+    orphans = bootstrap.keys - bounds.keys
     if orphans.any?
-      abort "[governance:seed_parameters] ⛔ #{orphans.join(', ')} — немає в PARAMETER_MAP. " \
-            "Або ключ свідомо знято з governance-синку (тоді зніми його і звідси), " \
-            "або дзеркало розійшлось. Bootstrap без меж не пишемо."
+      abort "[governance:seed_parameters] ⛔ #{orphans.join(', ')} — немає в SystemParameter::BOUNDS. " \
+            "Або ключ свідомо знято (тоді зніми його і звідси), " \
+            "або додай йому межі в модель. Bootstrap без меж не пишемо."
     end
 
     upserted = 0
     skipped  = 0
 
     bootstrap.each do |key, local|
-      config = parameter_map.fetch(key)
+      config = bounds.fetch(key)
       record = SystemParameter.find_or_initialize_by(key: key.to_s)
 
-      # Preserve DAO-authored values: if the parameter has been promoted
-      # from `default` (this seed) to any other source (`dao_governance`,
-      # `admin_panel`, ...) we must NOT clobber it.
+      # Preserve operator-set values: if the parameter has been promoted
+      # from `default` (this seed) to any other source (`admin`, or the
+      # legacy `governance` of rows synced before W4) we must NOT clobber it.
       if record.persisted? && record.source != "default"
         skipped += 1
         next
@@ -96,7 +102,7 @@ namespace :governance do
   #      in the tree: `Auditable#record_money_audit_trail` returns early (WARN) when it is
   #      absent, so every money transition would run without a tamper-evident trail. Never
   #      updated once present (a rotated password or role is an operator act, not ours).
-  #   2. `governance:seed_parameters` — the DAO-aware UPSERT above.
+  #   2. `governance:seed_parameters` — the parameter UPSERT above.
   #   3. `TreeFamily` — the species of the FIRST real deployment (⚖️ 2026-09-03, delegated; the
   #      ground was already canon): 01_01 §6 Stage 4 = Черкаський бір, the anchor is tuned to
   #      *Pinus sylvestris* and oak is a separate SKU, so the first roster is ONE family. Its

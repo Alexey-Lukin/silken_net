@@ -47,7 +47,7 @@ unit/direction trap, the minting guard-clauses, SLASH-1 positive-A — are inlin
 8. Slashing fires ONLY on positive Cat-A [SLASH-1 §3.2]
 9. Slashing uplift combines CORRELATED signals with `max()`, never a sum — and its two predicates have OPPOSITE defaults (whitelist ⊥ blacklist)
 10. Persist the `:pending` intent BEFORE the on-chain call, and treat `:manual_review` as age-UNBOUNDED — a windowed re-fire is a calendar bug, not a race
-11. The whole economic parameter set is DAO-live through `SystemParameter` — a hardcoded constant on that path is already wrong
+11. The economic parameter set lives in `SystemParameter`, admin-set since W4 — a hardcoded constant on that path is already wrong
 12. The mint KYC-gate reads the BENEFICIARY — and in the PRODUCTION SLOT it is TODAY a closed door, not a filter: no runtime writer of `approved` exists (the Hadron leg left with W5), so `pending` never lifts on EITHER branch and every beneficiary is dropped each cycle (canopy, dev and test alike: only seed- or factory-approved wallets pass)
 13. Every `BlockchainTransaction` status change enqueues `AuditLogWorker` [MRV.1 2026-07-04; hook re-based ARCH.57 2026-07-13]
 14. `slashUpTo` clamps to the live balance instead of reverting, and its `contextHash` is the only thing tying an on-chain burn back to the backend intent

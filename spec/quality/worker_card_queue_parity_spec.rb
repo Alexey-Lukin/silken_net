@@ -18,7 +18,7 @@ RSpec.describe "04_02 worker cards ⟷ the queue the code runs them in" do # rub
   let(:lines) { Rails.root.join("docs/04_02_Business_Logic_and_Services.md").readlines }
   let(:cards) do
     lines.each_with_index.filter_map do |line, i|
-      # `[\w:]` — неймспейсні картки (`Governance::ParameterSyncWorker`) теж у периметрі.
+      # `[\w:]` — неймспейсні картки (з `::` в імені) теж у периметрі.
       name = line[/\A#### `([\w:]+Worker)`/, 1] or next
       row = lines[(i + 1)..(i + 12)].find { |l| l.start_with?("| **Черга** |") }
       { name:, line: i + 1, heading: line, queue: row&.[](/\A\| \*\*Черга\*\* \| *`([a-z0-9_]+)`/, 1) }

@@ -898,8 +898,9 @@ class BlockchainBurningService < ApplicationService
   # ⚠️ ДЕФОЛТ `0` = БЕЗ нижньої межі, тобто поведінка не змінюється — форма
   # прецедентна для цього репо (`mint_volume_hourly_max_scc`, `slash_cause_uplift_enabled`):
   # носій ставиться інертним, ЧИСЛО калібрується окремо й разом із вагою
-  # repeat-offence, бо обидва є decay-семантикою однієї шкали. Ключ свідомо НЕ в
-  # `PARAMETER_MAP`: це local money-path safety, як і сусідні (db/seeds.rb).
+  # repeat-offence, бо обидва є decay-семантикою однієї шкали. Ключ свідомо без меж у
+  # `SystemParameter::BOUNDS` (там лише колишні on-chain-ключі): це local money-path safety,
+  # як і сусідні (db/seeds.rb).
   def alert_age_window
     max_age_h = SystemParameter.current(:slash_alert_max_age_hours, default: 0).to_i
     upper = ALERT_REACTION_WINDOW.ago

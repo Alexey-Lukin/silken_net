@@ -381,14 +381,6 @@ jobs:
         # so the gate is not decorative.
         run: ruby scripts/workflow_gate_perimeter.rb
 
-      - name: Governance-key sync (GOV.2 — ProtocolParameters.sol ⟷ ParameterSyncWorker)
-        # Pure Ruby, no Rails — the on-chain↔backend bridge rests entirely on
-        # keccak256(param_key) string equality. Economic and Lorenz sets are
-        # compared SEPARATELY: a Lorenz key MOVED into PARAMETER_MAP leaves the
-        # union unchanged, and that move hands governance the lever to break
-        # FW.7 device↔server parity.
-        run: ruby scripts/governance_key_sync.rb
-
       - name: Anchor payload sync (ARCH.97 — aggregate_payload ⟷ 5 mirrors, composition/order)
         # Pure Ruby, no Rails. The L1 state-root payload's field composition is
         # the instruction an EXTERNAL auditor follows to reproduce the hash, and
@@ -422,18 +414,6 @@ jobs:
         # TimelockController, тож форма «шукати grantRole» була б сліпа саме на ній.
         # Inputs `contracts/**` + `docs/**` уже в changes-filter.
         run: ruby scripts/onchain_role_registry_sync.rb
-
-      - name: Governance-bounds sync (GOV.3 — db/seeds.rb ⟷ PARAMETER_MAP)
-        # Pure Ruby, no Rails — sibling of GOV.2 on the OTHER axis of the same
-        # worker mirror: the bounds/value_type/category the 9 governance-synced
-        # keys write must match their db/seeds.rb defaults (canon 05_06 §7
-        # "One-Home меж = PARAMETER_MAP ↔ db/seeds.rb"). Directional — every
-        # PARAMETER_MAP key needs a seed with identical config. Closes the drift
-        # review caught by hand while working E.64 (stress floor 0.5 seed vs
-        # 0.65 map) — ⚠️ E.64 date-stamps that incident, it is not its home; the
-        # record is the script header + 00_07 GOV.3 §🗄️ (plus CHANGELOG's own
-        # generated lines, which are release history, not a home).
-        run: ruby scripts/governance_bounds_sync.rb
 
       - name: Ruby-version parity across дзеркала (OPS.13)
         # Pure Ruby, no Rails — .ruby-version = SSOT; Gemfile hard-pin / .rvmrc /

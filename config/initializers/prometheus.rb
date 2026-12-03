@@ -618,15 +618,6 @@ module SilkenNet
       BLOCKCHAIN_TX_REVERTED_TOTAL.init_label_set(direction: direction, token_type: token_type)
     end
 
-    # [GOV.1] Governance-параметр відхилено bounds-валідацією sync-воркера
-    # (мис-скейл / нонсенс-голос). Ненульове = DAO проголосував значення поза
-    # safety-межами → чинним лишилось попереднє, потрібен коригувальний голос.
-    GOVERNANCE_PARAM_REJECTED_TOTAL = REGISTRY.counter(
-      :silkennet_governance_param_rejected_total,
-      docstring: "Governance parameter syncs rejected by bounds validation",
-      labels: [ :parameter ]
-    )
-
     # [MRV.1/ARCH.12] Fail-open обчислення mint-lineage кореня впало (мінт пройшов,
     # telemetry_merkle_root лишився NULL) — witness-фіча ніколи не блокує money-path,
     # але тихо-порожній root = діра в credit→measurements трейсі → видимість тут.

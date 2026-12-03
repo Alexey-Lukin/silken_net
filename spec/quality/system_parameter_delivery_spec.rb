@@ -4,9 +4,9 @@
 require "rails_helper"
 
 # Гейт ДОСТАВКИ ручки: кожен `SystemParameter`-ключ, який сіє `db/seeds.rb`, мусить
-# мати бодай ОДИН канал, яким його значення доходить до поведінки — або його читає
-# код (`SystemParameter.current(:key)`), або він стоїть у `PARAMETER_MAP` і його
-# може виставити DAO (`04_01 §7`, `04_02 §11`).
+# мати канал, яким його значення доходить до поведінки, — його читає код
+# (`SystemParameter.current(:key)`). Другого каналу — мапи on-chain-синку, з якої ключ
+# виставляв DAO, — більше немає: його знято зрізом W4 (2026-12-03, 01_03 §4 ⊕ «П4 — W4»).
 #
 # Народився з ARCH.104: сідові рядки з нулем читачів ОБОМА каналами — ручка, яку
 # нікому крутити. ⚠️ Периметр назвав саме цей гейт, а не пункт: трекер перелічував
@@ -18,7 +18,9 @@ require "rails_helper"
 # ПОЗА мапою для нього не існує взагалі. Тобто він чесно відповідає на «чи узгоджені
 # спільні ключі», а читається як «сіди звірені»: класична форма «гейт перевіряє
 # ІСНУВАННЯ там, де дефект у ПОКРИТТІ» (`ssot-maintenance` §Guard-craft #8). Цей гейт
-# закриває саме вісь покриття й GOV.3 не дублює.
+# закриває саме вісь покриття й GOV.3 не дублював. ⊕ 2026-12-03: GOV.3 знято зрізом W4 —
+# межі мають один дім (`SystemParameter::BOUNDS`), який читають і сіди, і продовий
+# bootstrap, тож пари для звірки не лишилось.
 #
 # 🔒 Стелі, названі чесно:
 #   · Судиться ДОСТАВКА, ніколи ДОРЕЧНІСТЬ значення. Прочитаний ключ із безглуздим
@@ -74,12 +76,10 @@ module SystemParameterDeliveryGate
     Treasury::MonitorService::WALLETS.values.map { |w| w[:param_key] }.compact
   end
 
-  def governed_keys = Governance::ParameterSyncWorker::PARAMETER_MAP.keys.map(&:to_s)
-
   def code_sources = CODE_GLOBS.flat_map { |g| Dir[g] }.map { |f| File.read(f) }
 
   def orphans
-    delivered = literal_read_keys(code_sources) + dynamic_read_keys + governed_keys
+    delivered = literal_read_keys(code_sources) + dynamic_read_keys
     seeded_keys - delivered
   end
 end
@@ -118,8 +118,8 @@ RSpec.describe "SystemParameter delivery", type: :model do
     orphans = SystemParameterDeliveryGate.orphans
 
     expect(orphans).to be_empty,
-                       "сідові ключі, яких не читає НІ код, НІ `PARAMETER_MAP` — ручка, яку нікому крутити " \
+                       "сідові ключі, яких не читає код — ручка, яку нікому крутити " \
                        "(ARCH.104): #{orphans.sort.join(', ')}. Присуд по кожному окремо: зняти сід ⊥ дротувати " \
-                       "читача ⊥ додати в `PARAMETER_MAP`, якщо величина справді має бути DAO-керованою."
+                       "читача."
   end
 end

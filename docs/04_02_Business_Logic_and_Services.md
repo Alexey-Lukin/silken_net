@@ -617,7 +617,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 |---|---|
 | **Файл** | `app/services/treasury/monitor_service.rb` |
 | **Вхід** | — (no args) |
-| **Що робить** | Централізований моніторинг газ-балансів **Oracle-підписантів грошового шляху** per-wallet (`WALLETS`, один гаманець = один запис — INF.22 key-спліт): required-набір polygon/minter + polygon/slasher (celo/rewards і solana/fee_payer знято зрізом W5) (гаманець тижневого якоря знімає `EthereumAnchorSamplerWorker`, не цей сервіс) (activation-gated aux-запис polygon/etherisc, що пропускався без ENV-ключа, знято зрізом W3 2026-12-02 — необовʼязкових записів у `WALLETS` більше немає). **[INF.22]** Пороги читаються через `SystemParameter.current` (param_key per-wallet: `oracle_min_balance_{matic,matic_slasher}` (`sol` і `matic_puro` знято зрізом W5, aux `matic_etherisc` — W3), 24h-кеш — без DB-хіту на цикл) і governance-aware (оновлювані через `ProtocolParameters.sol` → `Governance::ParameterSyncWorker`); значення в коді = DEFAULT-fallback, не зафіксовані константи (MATIC 0.05 — minter · slasher; SOL/CELO знято зрізом W5). Адреса — `Web3::OracleSigner.address_for` → `client.get_balance`. `RPC_TIMEOUT = 10с` на кожен гаманець. Результат: масив Hash з `{ network, signer, currency, balance_raw, balance_human, ratio, status (:healthy/:critical/:error) }`. |
+| **Що робить** | Централізований моніторинг газ-балансів **Oracle-підписантів грошового шляху** per-wallet (`WALLETS`, один гаманець = один запис — INF.22 key-спліт): required-набір polygon/minter + polygon/slasher (celo/rewards і solana/fee_payer знято зрізом W5) (гаманець тижневого якоря знімає `EthereumAnchorSamplerWorker`, не цей сервіс) (activation-gated aux-запис polygon/etherisc, що пропускався без ENV-ключа, знято зрізом W3 2026-12-02 — необовʼязкових записів у `WALLETS` більше немає). **[INF.22]** Пороги читаються через `SystemParameter.current` (param_key per-wallet: `oracle_min_balance_{matic,matic_slasher}` (`sol` і `matic_puro` знято зрізом W5, aux `matic_etherisc` — W3), 24h-кеш — без DB-хіту на цикл) і змінні адміном через `SystemParameter` (on-chain-синку вони не мали ніколи — їх не було в мапі синку, знятій зрізом W4); значення в коді = DEFAULT-fallback, не зафіксовані константи (MATIC 0.05 — minter · slasher; SOL/CELO знято зрізом W5). Адреса — `Web3::OracleSigner.address_for` → `client.get_balance`. `RPC_TIMEOUT = 10с` на кожен гаманець. Результат: масив Hash з `{ network, signer, currency, balance_raw, balance_human, ratio, status (:healthy/:critical/:error) }`. |
 | **Зовнішні виклики** | `Web3::RpcConnectionPool.client_for` (Polygon) |
 | **Prometheus** | `ORACLE_BALANCE` (gauge per network+signer), `ORACLE_BALANCE_RATIO` (gauge per network+signer, < 1.0 = critical), `TREASURY_CHECK_ERRORS_TOTAL` (counter per network/signer/error_type) |
 | **Side Effects** | `EwsAlert.oracle_balance_low!` (дім алерту й дедупу — модель) при balance < threshold — **дедуп по ПАРІ (мережа, підписант)** [ARCH.82]: без нього порожній гаманець давав рядок щоцикла, а крон ходить `*/15`. Ключ саме пара, не `message_key`: гаманці порожніють незалежно, тож спільний ключ ховав би аварії сусідів. 🔴 Закриває алерт лише ВИМІРЯНЕ одужання (`:healthy`): збій читання балансу (`:error`) тривоги не гасить. **[G1/G2]** Той самий 15-хв прохід семплить money-path gauges (`BLOCKCHAIN_MANUAL_REVIEW_DEPTH` / `LIMBO_LOCKED` / `CHAIN_AUDIT_DELTA`). **[ARCH.62]** `detect_mint_volume_anomaly!`: gauge `MINT_VOLUME_WINDOW_SCC` (rolling-1h per token_type, partition-pruned) vs `:mint_volume_hourly_max_scc` (inert 0=off; gauge живий завжди) → **dedup'нутий** `system_fault`-алерт (один активний на token_type) + per-token Kredis circuit-trip (`mint:circuit_broken:<token>`, TTL 1h) за `:mint_circuit_breaker_enabled`. 🔴 **[ARCH.82] Обидва роди алертів цей же прохід і ЗАКРИВАЄ** (`resolve_recovered_balance_alerts!` · `resolve_mint_volume_alert!`) — обовʼязково, бо рядок безкластерний і людського шляху до нього не існує (механіка + стелі → [`04_01 §7`](04_01_Data_Models_and_Entities)). Асиметрія, яку це прибрало, була ТУТ: circuit-trip має TTL і сам відпускається, а алерт про той самий сплеск не відпускався ніколи. Порядок у `perform` навмисний — спершу підняти нові, тоді зняти одужалі |
@@ -1104,18 +1104,6 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | **Сервіси** | `Treasury::MonitorService.call` |
 | **Side Effects** | Оновлює Prometheus gauges (`ORACLE_BALANCE`, `ORACLE_BALANCE_RATIO`). Створює `EwsAlert` при критичних балансах. Логує `healthy/critical/error` counts. |
 
-#### `Governance::ParameterSyncWorker`
-
-| Параметр | Значення |
-|----------|----------|
-| **Черга** | `web3_low` |
-| **Retry** | 3, unique_for: 24 hours |
-| **Тригер** | Sidekiq cron: `30 3 * * *` (щоденно 03:30 UTC) |
-| **Вхід** | — |
-| **Сервіси** | `Eth::Contract` (ProtocolParameters ABI) через `Web3::RpcConnectionPool` |
-| **ENV** | `PROTOCOL_PARAMETERS_CONTRACT_ADDRESS`, `ALCHEMY_POLYGON_RPC_URL` |
-| **Side Effects** | [GOV.1] Зчитує 8 економічних on-chain параметрів (tokenomics/minting/insurance + slashing/alerts) з `ProtocolParameters.sol`. Fixed-point conversion (uint256/1e18 → BigDecimal). Порівнює з `SystemParameter` і оновлює змінені (source: `"governance"`, updated_by: `User.oracle_executioner`, `min_value`/`max_value` bounds) — out-of-bounds відхиляється (лог + `silkennet_governance_param_rejected_total`). 8 Lorenz-ключів — DCI-tripwire: WARN на голос, НЕ синхронізуються (FW.7 — [`05_06 §7`](05_06_Governance_and_DAO)). Timeout 10s per RPC call. |
-
 ---
 
 ### 🌱 Web3 Emission — Голова Мінт-DAG
@@ -1257,19 +1245,6 @@ Sidekiq Cron Monday 03:00 UTC
   └─→ EthereumAnchorWorker [web3_low]
         └─→ Ethereum::StateAnchorService
               → state_root (формула — [`05_04 §3`](05_04_Ethereum_L1_State_Anchor)) → Ethereum L1
-```
-
-### ⏰ Щоденний Цикл Governance Sync (03:30 UTC)
-
-```
-Sidekiq Cron 03:30 UTC (щоденно)
-  └─→ Governance::ParameterSyncWorker [web3_low]
-        └─→ Eth::Contract (ProtocolParameters.sol) via Web3::RpcConnectionPool
-              ├─→ isParameterSet(key) × 8 економічних + 8 DCI-tripwire (Timeout 10s per call)
-              ├─→ getParameter(key) для встановлених параметрів
-              ├─→ Fixed-point conversion (uint256 / 1e18 → BigDecimal)
-              ├─→ bounds-clamp: out-of-bounds → reject + governance_param_rejected_total [GOV.1]
-              └─→ SystemParameter.set(key, value, source: "governance", min/max bounds)
 ```
 
 ### ⏰ Цикл Казначейства (кожні 15 хвилин)

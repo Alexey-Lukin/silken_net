@@ -52,8 +52,7 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
   # Nil-safe skip by design — documented in 06_04 §2.1.
   let(:soft) do
     {
-      "WEB3_STRICT_MODE"                     => "boolean mode flag; prod enforces the gates regardless (belt-and-suspenders, INF.11)",
-      "PROTOCOL_PARAMETERS_CONTRACT_ADDRESS" => "ENV[] nil-safe → ParameterSyncWorker self-skips until the governance deploy (GOV.1)"
+      "WEB3_STRICT_MODE" => "boolean mode flag; prod enforces the gates regardless (belt-and-suspenders, INF.11)"
     }
   end
 
