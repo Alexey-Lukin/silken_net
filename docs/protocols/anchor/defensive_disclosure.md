@@ -4,7 +4,7 @@
 > **First published in the public repository:** 2026-06-07 (commit `b0546460`) · **This revision:** 2026-12-03
 > **First published on 2026-10-04:** §2.1 and §3.1 as they then stood, and every passage or table entry marked
 > «added 2026-10-04» or «corrected 2026-10-04». Passages marked «added 2026-10-12» (§5), «corrected 2026-10-23» (§2.1), «corrected
-> 2026-10-25» (§1 SYNERGY A, §2, §2.1(9)) «corrected 2026-11-15» (§2), «corrected 2026-11-17» (§2.1(3)) and «corrected 2026-12-03» (§2.1(8)) post-date the Technical Disclosure Commons print and are not re-issued there: what was disclosed stays disclosed, and the correction
+> 2026-10-25» (§1 SYNERGY A, §2, §2.1(9)) «corrected 2026-11-15» (§2), «corrected 2026-11-17» (§2.1(3)) and «corrected 2026-12-03» (§2.1(8), §2.1(9)) post-date the Technical Disclosure Commons print and are not re-issued there: what was disclosed stays disclosed, and the correction
 > serves the next reader of this repository.
 > **Status:** published on Technical Disclosure Commons on 2026-10-06 (submitted 2026-10-04, printed from
 > commit `5bd8636f5` of this file) — https://www.tdcommons.org/dpubs_series/12006, under CC BY-SA 4.0.
@@ -342,7 +342,9 @@ physics awaits bench confirmation ([`02_03 §3.2`](../../02_03_BQ25570_MPPT_Nano
 [`03_05 §2.1`](../../03_05_Hardware_Symmetric_Crypto_and_Security.md)). ⚠️ **corrected 2026-12-03:** the file named
 above has been removed from the working tree; the acquisition arithmetic and its host test
 (`firmware/test/test_voc_maxhold.c`) remain in the repository history, as added in commit `3ed055139` and as they
-stood at the printed commit `5bd8636f5`.
+stood at the printed commit `5bd8636f5`. ⚠️ **corrected 2026-12-03:** the slashing-decision layer this feature was
+designed for has been removed from the reference design: its backend no longer decides on burning tokens, so the
+exclusion described above has no consumer there.
 
 **(9) Sealed sensor micro-pocket, vented through an adhesive ePTFE vent mounted inside the radome, as a
 weather gate.** A `delta_t` lengthened during rain or fog, at a relative humidity near 100 %, is weather,
@@ -363,7 +365,8 @@ the vent, the pocket and the sensor await bench validation, and no manufacturer 
 adhesive on treated PEEK for long service ([`02_01 §3.4`](../../02_01_Hardware_Architecture_and_BOM.md)).
 ⚠️ **Corrected 2026-10-25:** with `delta_t` no longer read as tree physiology (§1, SYNERGY A), VPD no longer
 explains a `delta_t` excursion; it stays disclosed as the weather confounder for a future direct measurement of
-the tree ([`05_05 §7`](../../05_05_Slashing_and_Risk_Policy.md)).
+the tree ([`05_05 §7`](../../05_05_Slashing_and_Risk_Policy.md)). ⚠️ **corrected 2026-12-03:** the slashing layer named
+above has been removed from the reference design's backend; VPD's role is that of the weather confounder alone.
 
 **(10) Band-set self-attestation of the integrity seal, with a narrowing-only guard.** The node bins the
 attractor's state into its categorical status with a threshold band: a lower and an upper bound on the

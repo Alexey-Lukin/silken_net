@@ -702,7 +702,7 @@ static void FW17_Restore_Key_Version(uint32_t did)
 // антена впала на голову лісника) — Солдатський годинник плавно відстає, а
 // `Derive_Cold_Start_State()` (HKDF за `epoch_day = unix_ts/86400`) перестає
 // синхронізуватися з backend'ом → майбутнє відновлення Lorenz-стану після
-// VBAT-loss піде з неправильної точки → false slashing.
+// VBAT-loss піде з неправильної точки → ризик хибного DCI-мисматчу проти чесного дерева.
 //
 // Сторожовий пес часу: коли тиша від останнього beacon'а перевищує
 // TIME_SYNC_DRIFT_THRESHOLD_WAKEUPS (≈12 год пробуджень — tick мертвий у
@@ -3141,7 +3141,7 @@ void HAL_PWR_PVDCallback(void)
     // 3. [ARCH.21] Зберігаємо стан Лоренца (DR16-DR19) симетрично до
     //    Phase 5. Без цього rescue брауноут = втрата траєкторії =
     //    cold-start через HKDF на наступному boot'і = розрив growth_points
-    //    streak = false slashing проти живого здорового дерева.
+    //    streak і ризик хибного DCI-мисматчу проти живого здорового дерева.
     //    Лише ECB-збірка: у CCM-збірці стану Лоренца немає (FW.66 (Б) · S5).
 #if !FW2_CCM_ENABLED
     if (lorenz_state_valid) {

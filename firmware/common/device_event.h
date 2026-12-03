@@ -19,7 +19,7 @@
  * правильний рівень назавжди, L2-Merkle його не торкнеться.
  *
  * Trust-клас події: L1-observational ops-алерт — НІКОЛИ не money-path (лише
- * EwsAlert; slash-виключення дзеркалять firmware_fault). Реєстр кодів
+ * EwsAlert `firmware_canary_trip`). Реєстр кодів
  * розширюваний: майбутня подія = +1 константа.
  *
  * One-Home: пакування тут (host-тести); L1-конверт дзеркалить DeviceEventWorker.
