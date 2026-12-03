@@ -923,7 +923,6 @@ jobs:
         env:
           RAILS_ENV: test
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/silken_net_test
-          # RAILS_MASTER_KEY: ${{ secrets.RAILS_MASTER_KEY }}
           REDIS_URL: redis://localhost:6379/0
         # [TEST.7] `--exclude-pattern` стоїть саме ТУТ, у команді, а НЕ в
         # `.rspec`: у конфізі він діяв би глобально, і тоді `rspec spec/features`
@@ -1023,7 +1022,6 @@ jobs:
           RAILS_ENV: test
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/silken_net_test
           FEATURE_TEST: "1"
-          # RAILS_MASTER_KEY: ${{ secrets.RAILS_MASTER_KEY }}
           REDIS_URL: redis://localhost:6379/0
         # [TEST.7] ⚠️ `assets:precompile` тут пробували й ЗНЯЛИ того ж дня —
         # не додавай назад без нового виміру. Мотив був «без зібраного Tailwind

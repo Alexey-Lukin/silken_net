@@ -20,6 +20,8 @@
 #      refuses it; here it is a plaintext zombie to remove).
 #   3. Keyless-WIF ids are repo VARIABLES, not Secrets — `verify-secrets` reads
 #      `vars.GCP_*`; a same-named Secret leaves the deploy-gate mis-signalling.
+#   4. No secret exists under a name that ARMS a frozen workflow — the names MEASURED so far
+#      (ARMS_FROZEN_WORKFLOWS), not the class: a ref can read a name nobody has measured.
 #
 # `gh secret list` returns NAMES only (GitHub never exposes secret VALUES), so this
 # tool is value-safe by construction — it complements, not replaces, 06_04 §1.
@@ -39,6 +41,26 @@ SIGNING_SET = %w[
 ].freeze
 
 RETIRED    = %w[ORACLE_PRIVATE_KEY].freeze                                # INF.22 retired
+# 🔴 [DEPLOY-1 · ⚖️ founder 2026-12-03, docs/06_04 §1.1] Names that must NOT exist as GitHub secrets
+# because FROZEN refs still read them. GitHub runs the workflow file of the event's ref, so an old tag
+# or a stale branch executes its own old workflow, and several carry a `terraform` job that ends in
+# `terraform apply -auto-approve`:
+#   · RAILS_MASTER_KEY — in BOOT_CRITICAL of `deploy.yml` and `deploy-production.yml` at tags
+#     v0.4.0–v0.6.0. Absent: the canopy file skips cleanly, the production file refuses. Present: on the
+#     canopy file every other name is provisioned, so the `terraform` job would start. Replayed locally
+#     2026-12-03 — each tag's own verify step, fake values over the NAMES GitHub then held:
+#     configured=true with the name, configured=false without. Deleted that day by the founder's
+#     verdict; no current workflow reads it.
+#   · GCP_SA_KEY — the only credential of the `terraform` job at tags v0.1.0–v0.3.0 and on the stale
+#     `copilot/*` branches (two on 2026-12-03; on one that job has no gate in front of it at all).
+#     Absent today (CI is keyless — INF.22). ⊕ Added by the machine; the verdict named only the first.
+# An ERROR, not a zombie warning — ⊕ the machine's choice (the approved text said «в RETIRED»):
+# a zombie is clutter, this is a trigger.
+# 🔒 Ceiling: guards the ABSENCE OF NAMES, only when someone runs the script, and only the names
+# measured — not the class (deploy skill, gotcha 31). The structural cure for WIF-authenticated refs
+# is the WIF ref condition (00_07 DEPLOY-1); refs that authenticate with an SA key are held by that
+# key not existing, which a list of secret names cannot see.
+ARMS_FROZEN_WORKFLOWS = %w[RAILS_MASTER_KEY GCP_SA_KEY].freeze
 WIF_VARS   = %w[GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT].freeze # repo Variables, not Secrets
 # [INF.22] These are INSTANCE overrides, not auto-derive: Upstash exposes one logical
 # database, so both consumers read REDIS_URL and are separated by key prefix. Setting
@@ -72,6 +94,18 @@ def audit(repo_secrets:, env_secrets:, variables:, org_secrets: [])
   RETIRED.each do |k|
     warnings << "#{k} присутній (repo) — RETIRED [INF.22], прибери зомбі (gh secret delete #{k})" if repo_secrets.include?(k)
     warnings << "#{k} присутній (env production) — RETIRED [INF.22], прибери (gh secret delete #{k} --env production)" if env_secrets.include?(k)
+  end
+
+  ARMS_FROZEN_WORKFLOWS.each do |k|
+    { "repo" => [ repo_secrets, "gh secret delete #{k}" ],
+      "env production" => [ env_secrets, "gh secret delete #{k} --env production" ],
+      "org" => [ org_secrets, "gh secret delete #{k} --org <org>" ] }.each do |scope, (names, fix)|
+      next unless names.include?(k)
+
+      errors << "#{k} присутній (#{scope}) — це імʼя читають воркфлоу ЗАМОРОЖЕНИХ ref-ів (старі теги, давні гілки), " \
+                "де воно стоїть між ручним запуском і джобою `terraform`, що закінчується `apply -auto-approve` " \
+                "(docs/06_04 §1.1). Жоден чинний воркфлоу його не читає — прибери: #{fix}"
+    end
   end
 
   WIF_VARS.each do |k|
@@ -117,6 +151,10 @@ def self_test
     [ "money at org",   { repo_secrets: [], env_secrets: q, variables: WIF_VARS, org_secrets: [ "ORACLE_MINTER_PRIVATE_KEY" ] }, 1, 0 ],
     [ "money miss env", { repo_secrets: [], env_secrets: q - [ "ETHEREUM_ANCHOR_PRIVATE_KEY" ], variables: WIF_VARS }, 0, 1 ],
     [ "retired zombie", { repo_secrets: [ "ORACLE_PRIVATE_KEY" ], env_secrets: q, variables: WIF_VARS },        0, 1 ],
+    [ "arms old refs (repo)", { repo_secrets: [ "RAILS_MASTER_KEY" ], env_secrets: q, variables: WIF_VARS },   1, 0 ],
+    [ "arms old refs (env)",  { repo_secrets: [], env_secrets: q + [ "RAILS_MASTER_KEY" ], variables: WIF_VARS }, 1, 0 ],
+    [ "arms old refs (org)",  { repo_secrets: [], env_secrets: q, variables: WIF_VARS, org_secrets: [ "RAILS_MASTER_KEY" ] }, 1, 0 ],
+    [ "arms old refs (SA key)", { repo_secrets: [ "GCP_SA_KEY" ], env_secrets: q, variables: WIF_VARS },       1, 0 ],
     [ "wif as secret",  { repo_secrets: WIF_VARS, env_secrets: q, variables: [] },                             0, 4 ],
     [ "kredis footgun", { repo_secrets: [ "KREDIS_REDIS_URL" ], env_secrets: q, variables: WIF_VARS },          0, 1 ]
   ]
@@ -170,7 +208,8 @@ errors, warnings = audit(repo_secrets: repo, env_secrets: env, variables: vars, 
 warnings.each { |w| puts "⚠ #{w}" }
 
 if errors.empty?
-  puts "✓ Scope-audit clean: money-набір ключів підпису env-scoped (не repo) · WIF = Variables · retired ∅. #{warnings.size} warn."
+  puts "✓ Scope-audit clean: money-набір ключів підпису env-scoped (не repo) · WIF = Variables · " \
+       "#{ARMS_FROZEN_WORKFLOWS.join(' · ')} відсутні в ПЕРЕВІРЕНИХ scope (що не перевірено — ⚠ вище). #{warnings.size} warn."
   exit 0
 else
   puts "SCOPE-AUDIT FAILED (#{errors.size}):"

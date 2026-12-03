@@ -44,10 +44,11 @@ jobs:
   # 🔴 Ceiling — GitHub runs the workflow FILE of the event's ref. A release or a dispatch on a
   # tag cut BEFORE this job existed (v0.11.0 and older) runs that tag's own file: none has this
   # gate, and v0.6.0 and older still carry a job that runs `terraform apply -auto-approve`
-  # (v0.3.0 and older — outside any Environment). Today each of them dies at its own
-  # `verify-secrets` only because secrets are missing, and for v0.4.0–v0.6.0 the missing ones
-  # are exactly the production set (00_07 DEPLOY-1 holds the open cure).
-  # ⛔ Never dispatch a tag older than this gate.
+  # (v0.3.0 and older — outside any Environment). Each of them dies at its own
+  # `verify-secrets` only because secrets are missing; for v0.4.0–v0.6.0 those are the production
+  # set and RAILS_MASTER_KEY, which was deleted from GitHub on purpose — do not re-add it while
+  # the WIF ref condition is not applied (docs/06_04 §1.1, 00_07 DEPLOY-1).
+  # ⛔ Never dispatch a ref older than this gate — a stale branch runs its own old workflow too.
   # ⚠️ A skipped release is NOT replayed: once the stack is raised, the wanted tag is deployed
   # by dispatch. And the posture is committed INTENT — `terraform apply` is founder-local, so
   # between an apply and the push of its posture commit the gate still reads the old value.

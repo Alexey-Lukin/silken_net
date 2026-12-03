@@ -999,7 +999,7 @@ GitHub Secrets **Batch B** — ДВА доми [INF.22]: repo-level = `REDIS_URL
 wait-timer + ref-policy — [`06_04 §1`](06_04_Secrets_Checklist)). ⚠️ Пастка wrong-home:
 покладеш набір ключів підпису repo-level — деплой лишиться ЗЕЛЕНИМ (environment-jobs бачать
 repo-секрети як fallback), але ізоляція тихо знульована, а реверс = ручне повторне
-введення значень (GitHub секретів назад не віддає) → **verify scope ДО деплою:** `ruby scripts/audit_deploy_secret_scope.rb` (S1.1 — read-only `gh`-preflight: money-набір ключів підпису ∈ env `production` ТІЛЬКИ (не repo), WIF-ids = Variables, retired ∉; ловить wrong-home перш ніж деплой його замаскує) → DNS: `api.silkennet.com` **A → ingress_ip
+введення значень (GitHub секретів назад не віддає) → **verify scope ДО деплою:** `ruby scripts/audit_deploy_secret_scope.rb` (S1.1 — read-only `gh`-preflight: money-набір ключів підпису ∈ env `production` ТІЛЬКИ (не repo), WIF-ids = Variables, retired ∉, імена, що озброюють воркфлоу старих ref-ів, ∉ ([`06_04 §1.1`](06_04_Secrets_Checklist)); ловить wrong-home перш ніж деплой його замаскує) → DNS: `api.silkennet.com` **A → ingress_ip
 (DNS-only, сіра хмарка!)** + `silkennet.app` → **ingress_ip** (proxied, після Фази 3)
 + **`canopy.silkennet.app` → ingress_ip** (proxied — Фаза 3 підіймає canopy першим, а без цього
 запису `proxy.host` не резолвиться й репетиція основного шляху тихо не відбувається). 🔴 **Тут
