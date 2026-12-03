@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * ema_filter.h — [FW.21] Пульс Солдата крізь EMA: delta_t (швидкість перезаряду) і vcap,
+ * ema_filter.h — [FW.21] Пульс Солдата крізь EMA: delta_t (проміжок між пробудженнями) і vcap,
  * α = 2/10, ціла арифметика у фіксованій комі (delta_t × 100, vcap × 10), без FPU.
  *
  * One-Home: фільтр кличе firmware/soldier/main.c, а host-сюїта — цей самий код, не копію
@@ -27,7 +27,7 @@
 
 typedef struct {
     uint32_t delta_t_x100; // EMA delta_t × 100 (0.01 с) — DR10
-    uint32_t vcap_x10;     // EMA vcap × 10 (0.1 мВ), ≤ 55 000 — DR12 [15:0]
+    uint32_t vcap_x10;     // EMA vcap × 10 (0.1 мВ) — DR12 [15:0]; межа — шапка EMA_Update
     uint8_t  valid;        // EMA_VALID_MAGIC після першого зразка — DR12 [31:24]
     uint8_t  count;        // насичений лічильник зразків @ 255 — DR12 [23:16]
 } SilkenEma;
@@ -36,7 +36,8 @@ typedef struct {
  * Один новий зразок. Холодна гілка (немає маркера або нуль зразків) — EMA = зразок;
  * тепла — α-згладжування. Переповнення немає: delta_t, що доходить сюди, не довший за
  * DELTA_T_MAX_PLAUSIBLE_S (7 діб, main.c), тож 2·x100 + 8·x100 ≤ 10 × 60 480 000 < 2³²;
- * vcap обмежує реальний діапазон 0..5500 мВ.
+ * vcap × 10 влазить у 16 біт DR12 до 6553 мВ — VDDA живого МК (до 3900, adc_convert.h) це
+ * тримає; відлік зі збійного VREFINT вікном тут не обмежено — 00_07 FW.50.
  */
 static inline void EMA_Update(SilkenEma *e, uint32_t raw_dt_sec, uint16_t raw_vcap_mv)
 {

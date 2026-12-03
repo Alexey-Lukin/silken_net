@@ -1619,12 +1619,12 @@ TEST(test_tx_defer_boundary_vcap_4001) {
  * Сторожовий пес TX-вирішення повинен прокидатися лише за двома
  * умовами одночасно: cold (T < -15°C) AND vcap < 4000 мВ. Нижче —
  * три край-сценарії, що раніше були неявними:
- *   (1) -40°C + battery-backed vcap (5500 мВ): NOT defer — energy reserve
- *       обходить cold-guard (наприклад, Queen-провізіонер з резервним
- *       аккумулятором, який зимує без EBFC).
+ *   (1) -40°C + vcap 5500 мВ: NOT defer — напруга над порогом обходить
+ *       cold-guard. На шині VDDA такого входу не буває (tx_defer.h): тест
+ *       судить функцію, не поле.
  *   (2) -5°C + low vcap (1000 мВ): NOT defer — поріг температури -15°C,
- *       а -5°C класифікується як warm (метаболізм EBFC активний навіть
- *       при низькому заряді ксилеми).
+ *       а -5°C класифікується як warm (тепліше за поріг — вузол передає
+ *       й при низькій напрузі).
  *   (3) Точний -15°C з нульовим vcap: NOT defer (boundary < strict). Це
  *       freeze-контракт `<` vs `<=` — захищає від випадкової зміни на
  *       `<=` при майбутньому рефакторингу.
@@ -1741,7 +1741,7 @@ TEST(test_ema_count_saturates_at_255) {
 
 TEST(test_ema_zero_inputs_are_valid) {
     /* delta_t = 0 (impossible in practice but defensive) and vcap = 0
-       (cold-boot before EBFC starts) must not crash or produce overflow.
+       (cold-boot, nothing measured yet) must not crash or produce overflow.
        Cold-start with zeros: EMA = 0; subsequent 1000/4000 sample:
          EMA_dt = 0.2·1000 + 0.8·0 = 200
          EMA_vcap = 0.2·4000 + 0.8·0 = 800 */
@@ -1974,7 +1974,7 @@ TEST(test_fw5_extreme_high_vcap_clamped_by_backend_beta) {
 }
 
 TEST(test_fw5_extreme_fast_charge_forwarded) {
-    /* Boundary input: delta_t_s = 1 (EBFC charging in 1 second — much
+    /* Boundary input: delta_t_s = 1 (a one-second wake interval — much
        faster than baseline 60). [E.63] delta_t this fast → max growth_points;
        the firmware-side selection still forwards the raw EMA. */
     SilkenEma ema = {0};
@@ -1987,7 +1987,7 @@ TEST(test_fw5_extreme_fast_charge_forwarded) {
 }
 
 TEST(test_fw5_zero_inputs_after_warmup_still_forwarded) {
-    /* Defensive: even if EBFC reports 0/0 (sensor failure or full
+    /* Defensive: even if the inputs read 0/0 (sensor failure or full
        drain), once EMA is warmed up we MUST forward the actual EMA
        value rather than masking with defaults. Backend/`bio_contract.rb`
        β-clamp will keep the attractor stable, but anomaly visibility
@@ -4018,7 +4018,7 @@ static void Test_Build_Time_Sync_Request_Payload(uint8_t* out, uint32_t did,
     out[8]  = (uint8_t)(secs_since_sync & 0xFFu);
     out[9]  = FW20S2_PANIC_TTL;
     out[10] = FW20S2_SYNC_REQ_MAGIC_BYTE;
-    out[11] = (uint8_t)(vcap_mv >> 8);   /* [ARCH.41-C] здоров'я EDLC у hello */
+    out[11] = (uint8_t)(vcap_mv >> 8);   /* [ARCH.41-C] мВ VDDA у hello */
     out[12] = (uint8_t)(vcap_mv & 0xFFu);
     for (uint8_t i = 13; i < FW20S2_SYNC_REQ_PACKET_SIZE; i++) out[i] = 0;
 }
@@ -4828,7 +4828,7 @@ TEST(test_fw49_delta_normal_interval) {
 }
 
 TEST(test_fw49_delta_small_real_interval_passes) {
-    /* A genuine short wall-delta survives (e.g. vigorous recharge). The bug
+    /* A genuine short wall-delta survives. The bug
      * was reading active-time, NOT clamping small values — 2s wall is valid. */
     ASSERT_EQ(Silken_Wall_Delta_Seconds(1002u, 1000u, TEST_WALL_UNKNOWN, TEST_WALL_MAX_PLAUS), 2u);
 }

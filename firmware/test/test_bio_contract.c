@@ -39,11 +39,11 @@
 #define CRITICAL_Z_MAX   45.0
 #define OPTIMAL_Z_TARGET 29.0
 
-/* [E.63] Metabolic growth — recharge vigor → growth_points (monotonic).
+/* [E.63] Metabolic growth — delta_t (wake interval) → growth_points (monotonic).
  * Frozen placeholders [transitional] — 03_04 §4.3. */
 /* [ARCH.102] Сентинел «метаболізм не виміряно» — дзеркало
- * Attractor::DELTA_T_UNKNOWN_S. Нуль секунд між пробудженнями не є інтервалом
- * перезаряду, тож значення вільне й не забирає жодного досяжного виміру. */
+ * Attractor::DELTA_T_UNKNOWN_S. Нуль секунд між пробудженнями не є виміряним
+ * проміжком, тож значення вільне й не забирає жодного досяжного виміру. */
 #define DELTA_T_UNKNOWN_S 0
 #define DELTA_T_FAST_S   600     /* <= → m = 1.0 (peak vigor) */
 #define DELTA_T_SLOW_S   7200    /* >= → m = 0.0 (minimal)    */
@@ -71,8 +71,8 @@ static int clamp_i(int val, int lo, int hi) {
     return val;
 }
 
-/* [E.63] Monotonic metabolic vigor ∈ [0,1] from recharge time.
- * Mirrors Metabolic.homeostasis_gp (metabolic_core.rb). Faster recharge → higher. */
+/* [E.63] Monotonic metabolic vigor ∈ [0,1] from delta_t (the wake interval).
+ * Mirrors Metabolic.homeostasis_gp (metabolic_core.rb). Shorter interval → higher. */
 static double metabolic_health(uint16_t delta_t_s) {
     double m = ((double)DELTA_T_SLOW_S - (double)delta_t_s) /
                ((double)DELTA_T_SLOW_S - (double)DELTA_T_FAST_S);
@@ -344,7 +344,7 @@ static void test_metabolic_health_clamped_above_slow(void) {
 }
 
 static void test_growth_points_monotonic_in_recharge(void) {
-    /* Faster recharge must never yield fewer points (monotonic, correct sign) */
+    /* A shorter delta_t must never yield fewer points (monotonic, correct sign) */
     int prev = -1;
     int ok = 1;
     /* iterate delta_t from slow → fast; GP must be non-decreasing */
@@ -392,14 +392,14 @@ static void test_status_anomaly_growth_points_is_0(void) {
 
 static void test_z_axis_independent_of_metabolism(void) {
     /* Z is computed WITHOUT delta_t/vcap — metabolism cannot move the chaos.
-     * Same seed/temp/acoustic → identical Z regardless of recharge state. */
+     * Same seed/temp/acoustic → identical Z regardless of delta_t. */
     double z = calculate_z_axis_from_seed(42, 20, 5);
     ASSERT(!isnan(z) && !isinf(z),
            "test_z_axis_metabolism_free_is_finite");
 }
 
 static void test_gp_responds_to_recharge_status_does_not(void) {
-    /* Same chaotic state → SAME status for fast vs slow recharge (Z is
+    /* Same chaotic state → SAME status for a short vs long delta_t (Z is
      * metabolism-free), but DIFFERENT growth_points when in homeostasis. */
     uint8_t fast = evaluate_and_pack(12345, 20, 5, DELTA_T_FAST_S);
     uint8_t slow = evaluate_and_pack(12345, 20, 5, DELTA_T_SLOW_S);
