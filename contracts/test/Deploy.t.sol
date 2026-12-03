@@ -9,9 +9,9 @@ import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol"
  * @title DeployWiringTest
  * @notice [SEC.1] Pins the post-deploy role matrix produced by DeploySilkenNet.deployAll —
  *         a regression guard so a swapped admin/pauser/timelock arg can never silently
- *         re-open the instant-mint (tokens) or instant-param-change (ProtocolParameters)
- *         vector. The last two tests encode the exact bypass that the admin=Timelock fix
- *         closes: under the old `admin=Safe` they would FAIL.
+ *         re-open the instant-mint vector on the token. (The DAO contracts — Governor,
+ *         ProtocolParameters, SFC — and their pins left with block W4; the L1 anchor has its
+ *         own script and pin, test/DeployAnchor.t.sol.)
  * @dev deployAll is ENV-free + param-driven; the test passes `address(deploy)` as the
  *      temporary Timelock admin (deployer) so the in-contract grant/renounce calls
  *      originate from the right sender.
@@ -22,60 +22,30 @@ contract DeployWiringTest is Test {
     address internal safe = makeAddr("safe");
     address internal minter = makeAddr("minter");
     address internal slasher = makeAddr("slasher");
-    address internal anchorOracle = makeAddr("anchorOracle");
 
     DeploySilkenNet.Deployed internal d;
 
     function setUp() public {
         deploy = new DeploySilkenNet();
-        d = deploy.deployAll(safe, address(deploy), minter, slasher, anchorOracle);
+        d = deploy.deployAll(safe, address(deploy), minter, slasher);
     }
 
-    // ─── Tokens: DEFAULT_ADMIN = Timelock, PAUSER = Safe ──────────────
+    // ─── Token: DEFAULT_ADMIN = Timelock, PAUSER = Safe ───────────────
     function test_tokens_adminIsTimelock_notSafe() public view {
         assertTrue(d.scc.hasRole(d.scc.DEFAULT_ADMIN_ROLE(), address(d.timelock)), "SCC admin must be Timelock");
         assertFalse(d.scc.hasRole(d.scc.DEFAULT_ADMIN_ROLE(), safe), "Safe must NOT be SCC admin");
-        assertTrue(d.sfc.hasRole(d.sfc.DEFAULT_ADMIN_ROLE(), address(d.timelock)), "SFC admin must be Timelock");
-        assertFalse(d.sfc.hasRole(d.sfc.DEFAULT_ADMIN_ROLE(), safe), "Safe must NOT be SFC admin");
     }
 
     function test_tokens_pauserIsSafe() public view {
         assertTrue(d.scc.hasRole(d.scc.PAUSER_ROLE(), safe), "SCC pauser must be Safe");
-        assertTrue(d.sfc.hasRole(d.sfc.PAUSER_ROLE(), safe), "SFC pauser must be Safe");
     }
 
     function test_tokens_oracleRoles() public view {
         assertTrue(d.scc.hasRole(d.scc.MINTER_ROLE(), minter));
         assertTrue(d.scc.hasRole(d.scc.SLASHER_ROLE(), slasher));
-        assertTrue(d.sfc.hasRole(d.sfc.MINTER_ROLE(), minter));
-        assertTrue(d.sfc.hasRole(d.sfc.SLASHER_ROLE(), slasher));
     }
 
-    // ─── [SEC.1] ProtocolParameters: admin = Timelock (NOT Safe) ──────
-    function test_protocolParams_adminIsTimelock_notSafe() public view {
-        assertTrue(
-            d.protocolParams.hasRole(d.protocolParams.DEFAULT_ADMIN_ROLE(), address(d.timelock)),
-            "Params admin must be Timelock"
-        );
-        assertFalse(
-            d.protocolParams.hasRole(d.protocolParams.DEFAULT_ADMIN_ROLE(), safe), "Safe must NOT be Params admin"
-        );
-        assertTrue(
-            d.protocolParams.hasRole(d.protocolParams.GOVERNANCE_ROLE(), address(d.timelock)),
-            "Params governance must be Timelock"
-        );
-    }
-
-    // ─── StateRootAnchor: admin = Timelock (uniform rule; ANCHOR_ROLE = oracle) ──────
-    function test_anchor_adminIsTimelock_notSafe() public view {
-        assertTrue(
-            d.anchor.hasRole(d.anchor.DEFAULT_ADMIN_ROLE(), address(d.timelock)), "Anchor admin must be Timelock"
-        );
-        assertFalse(d.anchor.hasRole(d.anchor.DEFAULT_ADMIN_ROLE(), safe), "Safe must NOT be Anchor admin");
-        assertTrue(d.anchor.hasRole(d.anchor.ANCHOR_ROLE(), anchorOracle));
-    }
-
-    // ─── Timelock wiring: deployer renounced; Safe + Governor wired ───
+    // ─── Timelock wiring: deployer renounced; Safe wired ──────────────
     function test_timelock_deployerRenounced() public view {
         assertFalse(
             d.timelock.hasRole(d.timelock.DEFAULT_ADMIN_ROLE(), address(deploy)),
@@ -89,7 +59,7 @@ contract DeployWiringTest is Test {
     // once its 48h delay has matured. This is a STANDING AUTHORITY held by the whole world,
     // and it is deliberate: a closed executor set makes a passed, matured proposal hostage to
     // one keyholder's liveness (and to their censorship), which is the failure the timelock
-    // exists to prevent. The veto that makes it safe is CANCELLER (Safe + Governor), pinned
+    // exists to prevent. The veto that makes it safe is CANCELLER (the Safe), pinned
     // above — so execution being permissionless is only sound while the cancel path is real.
     //
     // Both halves are pinned, and the order matters: the DECLARATION is what a grep finds,
@@ -120,10 +90,8 @@ contract DeployWiringTest is Test {
         assertTrue(d.timelock.isOperationDone(id), "a role-less stranger executed the matured operation");
     }
 
-    function test_timelock_governorAndSafeProposers() public view {
-        assertTrue(d.timelock.hasRole(d.timelock.PROPOSER_ROLE(), address(d.governor)), "Governor PROPOSER");
-        assertTrue(d.timelock.hasRole(d.timelock.CANCELLER_ROLE(), address(d.governor)), "Governor CANCELLER");
-        assertTrue(d.timelock.hasRole(d.timelock.PROPOSER_ROLE(), safe), "Safe bootstrap PROPOSER");
+    function test_timelock_safeProposerAndCanceller() public view {
+        assertTrue(d.timelock.hasRole(d.timelock.PROPOSER_ROLE(), safe), "Safe PROPOSER");
         // [CONTRACT.1] Safe = guardian CANCELLER → the 48h veto window is actionable in 1 tx.
         assertTrue(d.timelock.hasRole(d.timelock.CANCELLER_ROLE(), safe), "Safe guardian CANCELLER");
     }
@@ -132,7 +100,7 @@ contract DeployWiringTest is Test {
     // (a malicious-but-passed proposal OR a compromised proposer) — the property that makes the
     // "48h gives time to organise a veto" NatSpec real.
     function test_safeGuardianCanCancelQueuedOperation() public {
-        // Queue a no-op operation via the Safe (bootstrap PROPOSER).
+        // Queue a no-op operation via the Safe (PROPOSER).
         bytes memory data = "";
         bytes32 salt = keccak256("guardian-veto-test");
         uint256 delay = d.timelock.getMinDelay();
@@ -147,29 +115,6 @@ contract DeployWiringTest is Test {
         vm.prank(safe);
         d.timelock.cancel(id);
         assertFalse(d.timelock.isOperation(id), "cancelled by guardian");
-    }
-
-    // ─── The bypass that #1 closes (would FAIL under the old admin=Safe) ──
-    function testRevert_safeCannotSetParamsDirectly() public {
-        // Safe holds no role on Params → setParameter reverts (AccessControl).
-        // Read the role constant BEFORE the cheatcodes (see the note below).
-        bytes32 govRole = d.protocolParams.GOVERNANCE_ROLE();
-        vm.prank(safe);
-        vm.expectRevert(abi.encodeWithSelector(IAccessControl.AccessControlUnauthorizedAccount.selector, safe, govRole));
-        d.protocolParams.setParameter(keccak256("dynamic_tax_rate"), 1e18);
-    }
-
-    function testRevert_safeCannotGrantItselfGovernance() public {
-        // Safe is NOT Params admin → cannot grant itself GOVERNANCE_ROLE to bypass the 48h Timelock.
-        // Read the role constant BEFORE the cheatcodes — an external call in the args would
-        // otherwise consume the prank/expectRevert (foundry gotcha).
-        bytes32 govRole = d.protocolParams.GOVERNANCE_ROLE();
-        bytes32 adminRole = d.protocolParams.DEFAULT_ADMIN_ROLE(); // grantRole is admin-gated, not governance-gated
-        vm.prank(safe);
-        vm.expectRevert(
-            abi.encodeWithSelector(IAccessControl.AccessControlUnauthorizedAccount.selector, safe, adminRole)
-        );
-        d.protocolParams.grantRole(govRole, safe);
     }
 
     // ─── [SEC.1/E.2] run()-entry mainnet-safety gates under REQUIRE_SAFE_ADMIN ──

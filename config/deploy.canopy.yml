@@ -225,7 +225,6 @@ env:
     # addresses, so committable; the full six-address set (Timelock · Governor · Anchor too)
     # lives in docs/06_01 §DEPLOY-DAY Фаза 2t because `contracts/broadcast/` is gitignored.
     CARBON_COIN_CONTRACT_ADDRESS: "0x18a8A50e0DC0103aA94de51b78f352E2d26E1b22"
-    FOREST_COIN_CONTRACT_ADDRESS: "0x9366a4CbA0461E150A3409CD2767Ff7b8db6d4b7"
     # StateRootAnchor on Sepolia (chain 11155111), Deploy.s.sol broadcast 2026-09-02 — receipts and
     # the other five addresses live in 06_01 Фаза 2t (contracts/broadcast/ is gitignored). Member of
     # SILENT_ADDRESS_ENVS with `web: true` [INF.27]: the base manifest's placeholder would refuse

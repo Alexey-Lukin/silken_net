@@ -3,29 +3,26 @@ pragma solidity 0.8.38;
 
 import "forge-std/Script.sol";
 import "../SilkenCarbonCoin.sol";
-import "../SilkenForestCoin.sol";
-import "../StateRootAnchor.sol";
 import "../SilkenTimelock.sol";
-import "../SilkenGovernor.sol";
-import "../ProtocolParameters.sol";
 
 /**
  * @title DeploySilkenNet
- * @notice Foundry deployment script for all SilkenNet smart contracts on Polygon.
- * @dev Deploys contracts in dependency order:
- *      1. SilkenTimelock — 48h governance delay (deployed FIRST so it can be the
- *         tokens' DEFAULT_ADMIN at genesis; deployer is a TEMP timelock admin)
+ * @notice Foundry deployment script for the Polygon money-path contracts.
+ * @dev Deploys in dependency order:
+ *      1. SilkenTimelock — 48h delay (deployed FIRST so it can be the token's DEFAULT_ADMIN at
+ *         genesis; deployer is a TEMP timelock admin)
  *      2. SilkenCarbonCoin (SCC) — utility token (admin=Timelock, pauser=Safe)
- *      3. SilkenForestCoin (SFC) — governance token (admin=Timelock, pauser=Safe)
- *      4. StateRootAnchor — L1 weekly state finalization (admin=Timelock)
- *      5. SilkenGovernor — DAO governance (depends on SFC + Timelock)
- *      6. ProtocolParameters — on-chain parameter registry (admin=Timelock, governance=Timelock)
- *      7. Post-deploy: wire Timelock roles, then hand timelock admin → Safe + renounce deployer
+ *      3. Post-deploy: wire Timelock roles, then hand timelock admin → Safe + renounce deployer
+ *
+ *      [W4, 2026-12-03 — 01_03 §4 ⊕ «П4 — W4»] The DAO is gone: SilkenGovernor, ProtocolParameters
+ *      and SilkenForestCoin (the voting token) were cut with block W4; the Timelock lives on until
+ *      W1 as the SCC admin and leaves with it. The weekly L1 anchor (StateRootAnchor) has its OWN
+ *      script — script/DeployAnchor.s.sol — with an admin that has no known key (⚖️ «П4 — адмін
+ *      якоря»): it is no longer deployed here, and nothing here holds a role over it.
  *
  *      The deploy + role wiring lives in `deployAll(...)` — param-driven and ENV-free —
  *      so `test/Deploy.t.sol` can assert the exact post-deploy role matrix without ENV
- *      or broadcast. `run()` only reads ENV + wraps it in vm.broadcast. Helpers keep the
- *      stack shallow (the default profile is via_ir=false; CI runs `forge build --sizes`).
+ *      or broadcast. `run()` only reads ENV + wraps it in vm.broadcast.
  *
  *      Usage:
  *        forge script script/Deploy.s.sol --rpc-url $RPC_URL                       # dry-run
@@ -37,43 +34,29 @@ import "../ProtocolParameters.sol";
  *        ADMIN_ADDRESS        — Gnosis Safe multisig (SEC.1): token PAUSER + timelock admin
  *        MINTER_ORACLE        — backend oracle for minting (BlockchainMintingService)
  *        SLASHER_ORACLE       — backend oracle for slashing (BlockchainBurningService)
- *        ANCHOR_ORACLE        — backend oracle for L1 anchoring (EthereumAnchorWorker)
  *        DAO_TREASURY_ADDRESS — DAO treasury (Dynamic-Tax recipient; the INS.2 reserve role left with the W3 cut);
  *                               holds no on-chain role, custody-gated like ADMIN_ADDRESS
  *
- * [SEC.1] Role split: every DEFAULT_ADMIN_ROLE that gates an economic vector = the 48h
- *         Timelock. Tokens: granting any role (incl. MINTER_ROLE) carries a 48h public
- *         delay (closes instant-mint even for the multisig). ProtocolParameters: admin =
- *         Timelock too — so the Safe cannot re-grant itself GOVERNANCE_ROLE and change
- *         economic params (slash curve / dynamic tax / insurance threshold / fallback
- *         price) outside the 48h veto window, i.e. [E.35] holds as stated. PAUSER_ROLE =
- *         the Safe (instant emergency pause). StateRootAnchor admin = Timelock too — no
- *         pause() exists and granting ANCHOR_ROLE is a management power, not an emergency
- *         brake, so it is governance-gated (the 6-day MIN_ANCHOR_INTERVAL + off-chain root
- *         verification make the slower oracle-rotation a non-issue). The
- *         Safe is also a Timelock PROPOSER (bootstrap: it can schedule role grants pre-DAO,
- *         but only with the 48h delay). Production: ADMIN_ADDRESS = Gnosis Safe (3/5 or
- *         2/3) + REQUIRE_SAFE_ADMIN=true.
+ * [SEC.1] Role split: the token's DEFAULT_ADMIN_ROLE = the 48h Timelock, so granting any role
+ *         (incl. MINTER_ROLE) carries a 48h public delay (closes instant-mint even for the
+ *         multisig). PAUSER_ROLE = the Safe (instant emergency pause). The Safe is also the
+ *         Timelock PROPOSER (it can schedule role grants, but only with the 48h delay).
+ *         Production: ADMIN_ADDRESS = Gnosis Safe (3/5 or 2/3) + REQUIRE_SAFE_ADMIN=true.
  * [ARCH.112] EXECUTOR_ROLE is deliberately OPEN — `executors = [address(0)]`, so once the 48h
  *         delay matures ANY address may execute. This is a standing authority held by the whole
- *         world, and it is the SAFER side of the trade: a named executor set makes a passed,
- *         matured proposal hostage to one keyholder's liveness or censorship, which is the very
- *         failure the timelock exists to prevent. The counterweight is that execution is then
- *         NOT discretionary — the only defence inside the window is CANCELLER (Safe + Governor,
+ *         world, and it is the SAFER side of the trade: a named executor set makes a matured
+ *         operation hostage to one keyholder's liveness or censorship, which is the very failure
+ *         the timelock exists to prevent. The counterweight is that execution is then NOT
+ *         discretionary — the only defence inside the window is CANCELLER (the Safe,
  *         [CONTRACT.1]), which is why that role is load-bearing rather than a convenience.
  *         Pinned both ways by `test_timelock_executorIsOpenToAnyone` (Deploy.t.sol): the role
  *         declaration AND a role-less stranger actually executing.
- * [S3.5]  After deployment: update subgraph.yaml with the real SFC contract address.
  */
 contract DeploySilkenNet is Script {
     /// @notice All deployed contract handles — returned by `deployAll` for the wiring test.
     struct Deployed {
         SilkenTimelock timelock;
         SilkenCarbonCoin scc;
-        SilkenForestCoin sfc;
-        StateRootAnchor anchor;
-        SilkenGovernor governor;
-        ProtocolParameters protocolParams;
     }
 
     function run() external {
@@ -84,8 +67,8 @@ contract DeploySilkenNet is Script {
         // checks its custody too. (The INS.2 reserve it also backed left with the W3 cut,
         // 2026-12-02; the check stands on the Dynamic Tax alone.)
         _requireSafeOrWarn(_envAddr("DAO_TREASURY_ADDRESS"), "DAO_TREASURY_ADDRESS");
-        // [E.2] mint/burn key-split: the token constructors take two oracle params but never
-        // assert they differ, and the backend guard (Web3NetworkGuard) only catches identical
+        // [E.2] mint/burn key-split: the token constructor takes two oracle params but never
+        // asserts they differ, and the backend guard (Web3NetworkGuard) only catches identical
         // keys at Sidekiq boot — AFTER the irreversible on-chain grant (48h Timelock to unwind).
         address minter = _envAddr("MINTER_ORACLE");
         address slasher = _envAddr("SLASHER_ORACLE");
@@ -95,52 +78,36 @@ contract DeploySilkenNet is Script {
         address deployer = vm.addr(deployerKey);
 
         vm.startBroadcast(deployerKey);
-        deployAll(safe, deployer, minter, slasher, _envAddr("ANCHOR_ORACLE"));
+        deployAll(safe, deployer, minter, slasher);
         vm.stopBroadcast();
 
         console.log("");
         console.log(
-            "[SEC.1] Verify: tokens+Anchor+Params DEFAULT_ADMIN=Timelock; PAUSER_ROLE=Safe; Safe=Timelock admin+PROPOSER; deployer renounced"
+            "[SEC.1] Verify: SCC DEFAULT_ADMIN=Timelock; PAUSER_ROLE=Safe; Safe=Timelock admin+PROPOSER+CANCELLER; deployer renounced"
         );
-        console.log("Post-deploy: set CARBON/FOREST/ANCHOR contract ENV; update subgraph (S3.5); verify on Polygonscan");
+        console.log(
+            "Post-deploy: set CARBON_COIN_CONTRACT_ADDRESS; verify on Polygonscan. The L1 anchor: script/DeployAnchor.s.sol"
+        );
     }
 
-    /// @notice Deploy + wire all contracts in dependency order. ENV-free + param-driven so
+    /// @notice Deploy + wire the contracts in dependency order. ENV-free + param-driven so
     ///         `test/Deploy.t.sol` can assert the exact post-deploy role matrix. The caller
     ///         (run() under broadcast, or the test) is the temporary Timelock admin
     ///         (`deployer`) and ends with NO roles after `_wireTimelock`.
     /// @return d Handles of every deployed contract.
-    function deployAll(address safe, address deployer, address minter, address slasher, address anchorOracle)
+    function deployAll(address safe, address deployer, address minter, address slasher)
         public
         returns (Deployed memory d)
     {
         // 1. Timelock first (deployer = TEMP admin, handed to the Safe in _wireTimelock).
         d.timelock = _deployTimelock(deployer);
 
-        // 2-3. Tokens: admin = Timelock (grantRole, incl. MINTER, is 48h-delayed); pauser = Safe.
+        // 2. Token: admin = Timelock (grantRole, incl. MINTER, is 48h-delayed); pauser = Safe.
         d.scc = new SilkenCarbonCoin(address(d.timelock), safe, minter, slasher);
         console.log("SCC deployed at:", address(d.scc));
-        d.sfc = new SilkenForestCoin(address(d.timelock), safe, minter, slasher);
-        console.log("SFC deployed at:", address(d.sfc));
 
-        // 4. StateRootAnchor — admin = Timelock (uniform "admin=Timelock except pause": the
-        // contract has no pause(), and granting ANCHOR_ROLE is a management power, not an
-        // emergency brake → governance-gated. The 6-day MIN_ANCHOR_INTERVAL + off-chain root
-        // verification make the slower (48h) oracle-rotation a non-issue; no backend depends
-        // on the admin — only ANCHOR_ROLE, set at construction.)
-        d.anchor = new StateRootAnchor(address(d.timelock), anchorOracle);
-        console.log("StateRootAnchor deployed at:", address(d.anchor));
-
-        // 5-6. Governor + ProtocolParameters. [SEC.1] Params admin = Timelock (NOT the Safe):
-        // setParameter is GOVERNANCE_ROLE=Timelock, and DEFAULT_ADMIN=Timelock too so the Safe
-        // cannot re-grant GOVERNANCE_ROLE to itself and bypass the 48h delay on economic params.
-        d.governor = new SilkenGovernor(IVotes(address(d.sfc)), d.timelock);
-        console.log("SilkenGovernor deployed at:", address(d.governor));
-        d.protocolParams = new ProtocolParameters(address(d.timelock), address(d.timelock));
-        console.log("ProtocolParameters deployed at:", address(d.protocolParams));
-
-        // 7. Wire Timelock roles, then hand admin → Safe + renounce deployer.
-        _wireTimelock(d.timelock, address(d.governor), safe, deployer);
+        // 3. Wire Timelock roles, then hand admin → Safe + renounce deployer.
+        _wireTimelock(d.timelock, safe, deployer);
     }
 
     /// @dev Read a required, non-zero address from ENV (reverts if unset/zero).
@@ -194,25 +161,19 @@ contract DeploySilkenNet is Script {
         console.log("SilkenTimelock deployed at:", address(timelock));
     }
 
-    /// @dev [SEC.1] Governor = PROPOSER+CANCELLER (DAO path). Safe = PROPOSER (bootstrap: can
-    ///      schedule token grantRole(MINTER) with the 48h delay pre-DAO) + CANCELLER (guardian)
-    ///      + timelock admin. Deployer renounces the timelock admin → ends with no power.
+    /// @dev [SEC.1] Safe = PROPOSER (can schedule token grantRole(MINTER) with the 48h delay)
+    ///      + CANCELLER (guardian) + timelock admin. Deployer renounces the timelock admin → ends
+    ///      with no power.
     /// @dev [CONTRACT.1] Safe holds CANCELLER_ROLE so the 48h timelock window is an ACTIONABLE
-    ///      veto: a guardian can cancel a queued (malicious-but-passed OR compromised) operation
-    ///      in one tx. Without it, only Governor could cancel — which needs a fresh DAO cycle
-    ///      (votingDelay+period+timelock ≫ 48h), so the "48h gives time to organise a veto"
-    ///      NatSpec was hollow. Safe is already Timelock admin, so this grants no new ultimate
-    ///      power (it could self-grant CANCELLER anyway) — it just makes the guardian path a
-    ///      documented 1-tx action instead of an undocumented 2-tx one.
-    function _wireTimelock(SilkenTimelock timelock, address governor, address safe, address deployer) internal {
-        timelock.grantRole(timelock.PROPOSER_ROLE(), governor);
-        timelock.grantRole(timelock.CANCELLER_ROLE(), governor);
+    ///      veto: a guardian can cancel a queued (malicious OR compromised) operation in one tx.
+    ///      Safe is already Timelock admin, so this grants no new ultimate power (it could
+    ///      self-grant CANCELLER anyway) — it just makes the guardian path a documented 1-tx
+    ///      action instead of an undocumented 2-tx one.
+    function _wireTimelock(SilkenTimelock timelock, address safe, address deployer) internal {
         timelock.grantRole(timelock.PROPOSER_ROLE(), safe);
         timelock.grantRole(timelock.CANCELLER_ROLE(), safe);
         timelock.grantRole(timelock.DEFAULT_ADMIN_ROLE(), safe);
         timelock.renounceRole(timelock.DEFAULT_ADMIN_ROLE(), deployer);
-        console.log(
-            "Timelock wired: Governor PROPOSER+CANCELLER, Safe PROPOSER(bootstrap)+CANCELLER(guardian)+admin; deployer renounced"
-        );
+        console.log("Timelock wired: Safe PROPOSER+CANCELLER(guardian)+admin; deployer renounced");
     }
 }

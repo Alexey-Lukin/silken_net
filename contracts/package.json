@@ -1,7 +1,7 @@
 {
   "name": "silken-net-contracts",
   "version": "1.0.0",
-  "description": "SilkenNet Solidity smart contracts (SCC, SFC, StateRootAnchor, Governance)",
+  "description": "SilkenNet Solidity smart contracts (SCC, Timelock, StateRootAnchor)",
   "private": true,
   "license": "MIT",
   "dependencies": {

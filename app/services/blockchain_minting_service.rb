@@ -21,7 +21,7 @@ class BlockchainMintingService < ApplicationService
   # Ключі — рівно `BlockchainTransaction::OWN_TOKEN_TYPES`: валюта поза ними сюди не входить.
   CONTRACT_ADDRESS_ENV = {
     "carbon_coin" => "CARBON_COIN_CONTRACT_ADDRESS",
-    "forest_coin" => "FOREST_COIN_CONTRACT_ADDRESS"
+    "forest_coin" => "FOREST_COIN_CONTRACT_ADDRESS" # ⚫ без писача з W4 (SFC знято, адресу з конфігів знято); гард нижче повертає раніше; рядок іде з W1
   }.freeze
 
   # [ARCH.62] One-Home Kredis-прапор money-path circuit-break, per-token (детекція per token_type
@@ -243,6 +243,8 @@ class BlockchainMintingService < ApplicationService
     # `SEC.1`-деплоєм, тим самим заходом, що вмикає governance.
     # ⛔ Не «полагодити» через ENV — це присуд, а не конфіг; зняття = редагування ЦЬОГО
     # блоку разом із записом у `00_07` SEC.1 (той самий деплой, що вмикає governance).
+    # ⊕ 2026-12-03: умову зняття забрав зріз W4 — governance і сам SFC знято (01_03 §4 ⊕ «П4 — W4»),
+    # тож цей гард не знімається вже ніколи; гілка й значення `forest_coin` ідуть із W1.
     # ⛔ Не перецілюй запис назад у `DOC-T.89`: він у §🗄️, тобто резолвиться, але роботи
     # не приймає — протокол зняття ГРОШОВОГО гарда мусить вести в живий дім.
     if token_type == "forest_coin"

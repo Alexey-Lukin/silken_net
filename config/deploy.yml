@@ -341,7 +341,6 @@ env:
     # Public on-chain addresses (not secrets) but unknown until contracts deploy → placeholder.
     # Fail-loud on use until provisioned. Canon docs/06_04 §2.1.
     CARBON_COIN_CONTRACT_ADDRESS: REQUIRED_SECRET_NOT_SET
-    FOREST_COIN_CONTRACT_ADDRESS: REQUIRED_SECRET_NOT_SET
     DAO_TREASURY_ADDRESS: REQUIRED_SECRET_NOT_SET
     ETHEREUM_ANCHOR_CONTRACT: REQUIRED_SECRET_NOT_SET
 

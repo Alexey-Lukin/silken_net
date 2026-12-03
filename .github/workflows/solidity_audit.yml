@@ -115,7 +115,8 @@ jobs:
       # вже досягнутий інваріант, а не worklist.
       # ⚠️ Патерн навмисно БЕЗ префікса `testRevert_`, хоча `04_06 §B.2` його
       # приписує: `ProtocolParameters.t.sol` називає свої два last-admin тести
-      # `test_adminProtection_*`, і вони СПРАВЖНІ (обидва з `vm.expectRevert`).
+      # `test_adminProtection_*`, і вони СПРАВЖНІ (обидва з `vm.expectRevert`) — ⊕ 2026-12-03:
+      # той контракт і тест знято зрізом W4; правило стоїть (гейт стереже інваріант, не імʼя).
       # Гейт стереже ІНВАРІАНТ (тест існує), а не конвенцію імені — змішавши
       # дві осі, він вимагав би перейменування, а імена тестів сидять у
       # `contracts/.gas-snapshot`, тобто косметика імені переписала б baseline
@@ -126,7 +127,7 @@ jobs:
       # residual «перейменувати РАЗОМ з `forge snapshot` regen» і стоїть.
       # ⚠️ Периметр гейта не бачить транзитивного успадкування: `grep -q
       # "AccessControl"` не ловить `SilkenTimelock is TimelockController`.
-      # Транзитивно-сліпий контракт у дереві РІВНО ОДИН (Governor не вживає
+      # Транзитивно-сліпий контракт у дереві РІВНО ОДИН (Governor — знято зрізом W4 — не вживав
       # AccessControl взагалі — у всьому `@openzeppelin/contracts/governance/`
       # його імпортує лише `TimelockController.sol`), і розширювати периметр
       # на нього СВІДОМО не треба — TEST.14, перемір 2026-08-09.
@@ -169,8 +170,10 @@ jobs:
           # (n росте), червонить лише ЗНИКНЕННЯ. ⚠️ Стеля floor'а: він ловить
           # падіння нижче названого числа, не «на один менше, ніж учора» — тож
           # додаючи AccessControl-контракт, підніми поріг ТИМ САМИМ комітом.
+          # ⊕ 2026-12-03, зріз W4: SFC і ProtocolParameters знято — AccessControl-контрактів
+          # два (SilkenCarbonCoin, StateRootAnchor), тож поріг 2 (той самий коміт, що й зріз).
           n=$(grep -l "AccessControl" ./*.sol | wc -l | tr -d ' ')
-          if [ "$n" -lt 4 ]; then
+          if [ "$n" -lt 2 ]; then
             echo "::error::AccessControl scan found only $n contracts — the glob is blind, not the tree clean"
             exit 1
           fi
@@ -214,9 +217,6 @@ jobs:
 
       - name: Run coverage (lcov)
         # --ir-minimum enables viaIR for stack-too-deep avoidance in coverage.
-        # Tests that use getPastVotes must use hardcoded block numbers (not
-        # block.number reads) because Yul CSE can cache block.number across
-        # vm.roll calls. See test/SilkenForestCoin.t.sol for details.
         run: forge coverage --ir-minimum --report lcov --report summary
 
       # CONTRACT.1(8): coverage floor per deployable contract (the lcov Total is
@@ -227,8 +227,7 @@ jobs:
           python3 - <<'EOF'
           import sys
           FLOOR = 90.0
-          TARGETS = {"SilkenCarbonCoin.sol", "SilkenForestCoin.sol", "StateRootAnchor.sol",
-                     "SilkenGovernor.sol", "ProtocolParameters.sol"}
+          TARGETS = {"SilkenCarbonCoin.sol", "StateRootAnchor.sol"}
           seen = {}
           cur = None
           lf = lh = 0
@@ -280,7 +279,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # [DOC-T.64] `fail-on: high` is the GATE; without SARIF the Medium/Low findings on
-    # money-path contracts (SCC/SFC/Governor/ProtocolParameters) left no trace anywhere —
+    # money-path contracts (SCC; before W4 also SFC/Governor/ProtocolParameters) left no trace anywhere —
     # not the build, not the Security tab, not an artifact — i.e. the run's silence about
     # them was indistinguishable from having none. The Aderyn job below already draws this
     # line correctly: gate on high, keep the rest VISIBLE. Mirrored here.
@@ -391,7 +390,8 @@ jobs:
 
       # Symbolic proof of the money-path invariants (test/symbolic/*): `prove_` (shared with the
       # hevm job) + `check_` (halmos-only, named in the test files) — E.32, canon 05_03.
-      # --solver-threads 1 → deterministic CI; --loop 3 bounds ERC20Votes/Governor loops.
+      # --solver-threads 1 → deterministic CI; --loop 3 bounds the token's loops (the
+      # ERC20Votes/Governor loops it was sized for left with W4).
       # An empty match exits 1 (measured 2026-10-24), so this job needs no scope floor of its own.
       - name: Run Halmos symbolic proofs
         run: halmos --function "^(check|prove)_" --solver-threads 1 --loop 3 --statistics
@@ -621,12 +621,6 @@ jobs:
           path: contracts/medusa-corpus-scc
           key: medusa-scc-${{ runner.os }}-${{ hashFiles('contracts/**/*.sol') }}
           restore-keys: medusa-scc-${{ runner.os }}-
-      - name: Restore Medusa corpus (SFC)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: contracts/medusa-corpus-sfc
-          key: medusa-sfc-${{ runner.os }}-${{ hashFiles('contracts/**/*.sol') }}
-          restore-keys: medusa-sfc-${{ runner.os }}-
       - name: Verdict boundary — setup complete
         run: echo "setup complete — every step below carries the verdict (OPS.47)"
 
@@ -634,8 +628,6 @@ jobs:
       # unparseable by crytic-compile 0.4.1); the harnesses import only the token + OZ.
       - name: Medusa — SCC properties
         run: medusa fuzz --config medusa-scc.json
-      - name: Medusa — SFC properties
-        run: medusa fuzz --config medusa-sfc.json
 
       - name: Upload Medusa coverage
         if: always()
@@ -644,7 +636,6 @@ jobs:
           name: medusa-coverage
           path: |
             contracts/medusa-corpus-scc/coverage/
-            contracts/medusa-corpus-sfc/coverage/
           retention-days: 14
 
   solidity-ok:

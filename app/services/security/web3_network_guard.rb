@@ -201,7 +201,8 @@ module Security
     #   · DAO_TREASURY 3 sites, all job (blockchain_minting_service, insurance/reserve_gate)
     #                 ⊕ 2026-12-02: reserve_gate left with the W3 cut — 2 sites, both in
     #                 blockchain_minting_service.
-    #   · FOREST_COIN  1 site,  job     (blockchain_minting_service)
+    #   · FOREST_COIN  1 site,  job     (blockchain_minting_service) — ⊕ 2026-12-03: out of the set
+    #                 with the W4 cut (SFC is gone; its one read stays behind the mint guard until W1).
     #   · ANCHOR       2 sites, ONE web-reachable — Mrv::LineageReportService via lib/tasks/mrv.rake
     #                 (a rake in the web container writes ENV[] straight into the MRV-lineage
     #                 bundle's `anchor_contract`; the weekly StateAnchorService read is LOUD).
@@ -218,13 +219,6 @@ module Security
       # (`grep -n "FOREST\|SFC" app/services/chain_audit_service.rb` → nothing). Inherited prose,
       # carried unchecked through the very pass that re-measured the consumers, and it reached
       # the operator inside a boot refusal — naming the price of a mechanism that does not exist.
-      "FOREST_COIN_CONTRACT_ADDRESS" => { web: false,
-                                          cost: "the one branch that reads it is unreachable behind an " \
-                                                "earlier return, so nothing evaluates it today — and the " \
-                                                "moment SFC minting is armed this stops being silent: the " \
-                                                "read is a bare ENV.fetch with no rescue, i.e. a LOUD " \
-                                                "KeyError, and this variable's membership in the silent " \
-                                                "set expires with it [INF.27]" },
       "ETHEREUM_ANCHOR_CONTRACT"     => { web: true,
                                           cost: "the MRV-lineage bundle (ISO 14064/Verra evidence surface) " \
                                                 "carries a null or FALSE anchor_contract silently — " \

@@ -6,7 +6,6 @@ cache/
 crytic-export/
 .crytic_compile/
 medusa-corpus-scc/
-medusa-corpus-sfc/
 
 # Aderyn generated reports (produced in CI, never committed)
 aderyn-report.json

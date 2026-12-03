@@ -25,7 +25,6 @@ RSpec.describe Security::Web3NetworkGuard do
         "ORACLE_SLASHER_PRIVATE_KEY"     => "c" * 64,
         "DAO_TREASURY_ADDRESS"           => "0x#{'a' * 40}",
         "CARBON_COIN_CONTRACT_ADDRESS"   => "0x#{'b' * 40}",
-        "FOREST_COIN_CONTRACT_ADDRESS"   => "0x#{'c' * 40}",
         "ETHEREUM_ANCHOR_CONTRACT"       => "0x#{'d' * 40}"
       )
     end
@@ -393,7 +392,6 @@ RSpec.describe Security::Web3NetworkGuard do
       it "does NOT demand the job-only addresses (they have no web read-site)" do
         violations = described_class.violations(mainnet_rpcs, **kwargs)
         expect(violations).not_to include(a_string_matching(/DAO_TREASURY_ADDRESS.*not set/))
-        expect(violations).not_to include(a_string_matching(/FOREST_COIN_CONTRACT_ADDRESS.*not set/))
       end
 
       # [INF.27] Since 2026-09-02 the web class reads TWO addresses: SCC (ChainAuditService) and the
@@ -418,7 +416,6 @@ RSpec.describe Security::Web3NetworkGuard do
       # address web actually reads is judged, whatever value it carries.
       it "judges the format only of the address it reads — placeholder treasury passes, placeholder SCC refuses" do
         env = mainnet_rpcs.merge("DAO_TREASURY_ADDRESS"         => "REQUIRED_SECRET_NOT_SET",
-                                 "FOREST_COIN_CONTRACT_ADDRESS" => "REQUIRED_SECRET_NOT_SET",
                                  "CARBON_COIN_CONTRACT_ADDRESS" => "REQUIRED_SECRET_NOT_SET",
                                  "ETHEREUM_ANCHOR_CONTRACT" => "0x" + ("d" * 40))
         violations = described_class.violations(env, **kwargs).grep(/\[address\]/)
@@ -452,9 +449,9 @@ RSpec.describe Security::Web3NetworkGuard do
     context "when the process is job (signs, serves nothing)" do
       let(:kwargs) { { signer_process: true, web_process: false } }
 
-      it "demands ALL FOUR addresses — the signer reads every one of them" do
+      it "demands ALL THREE addresses — the signer reads every one of them" do
         violations = described_class.violations(mainnet_rpcs, **kwargs)
-        %w[DAO_TREASURY_ADDRESS CARBON_COIN_CONTRACT_ADDRESS FOREST_COIN_CONTRACT_ADDRESS ETHEREUM_ANCHOR_CONTRACT].each do |var|
+        %w[DAO_TREASURY_ADDRESS CARBON_COIN_CONTRACT_ADDRESS ETHEREUM_ANCHOR_CONTRACT].each do |var|
           expect(violations).to include(a_string_matching(/\[address\].*#{var}.*not set/))
         end
       end

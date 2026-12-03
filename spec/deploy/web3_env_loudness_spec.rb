@@ -82,7 +82,7 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
     g = Security::Web3NetworkGuard
     aggregate_failures do
       expect(g::SILENT_ADDRESS_ENVS.keys)
-        .to match_array(%w[DAO_TREASURY_ADDRESS CARBON_COIN_CONTRACT_ADDRESS FOREST_COIN_CONTRACT_ADDRESS ETHEREUM_ANCHOR_CONTRACT])
+        .to match_array(%w[DAO_TREASURY_ADDRESS CARBON_COIN_CONTRACT_ADDRESS ETHEREUM_ANCHOR_CONTRACT])
       # [INF.27 Q1] The silent-RPC sister set. A second member is a real decision (which
       # read-site swallows its absence?), so the membership is pinned by NAME, not by count.
       expect(g::SILENT_RPC_ENVS.keys).to eq(%w[ALCHEMY_POLYGON_RPC_URL])
