@@ -20,9 +20,87 @@ permissions:
 # reach the Anchor — until then the kamal step is honestly non-functional.
 
 jobs:
+  # ⏳ [Фаза ∅ · амана — 00_07 DEPLOY-1, 2026-12-03] The production twin of the canopy posture
+  # gate (`decide` in deploy.yml carries the full rationale; 06_01 §Фаза ∅). A deliberately
+  # STOPPED stack is not an incident, and a release published into it should stand down instead
+  # of going red. Measured 2026-11-26: a Release page created with the owner's token started
+  # this workflow against the stopped stack and was cancelled by hand seconds later, inside the
+  # Environment timer. ⚠️ The cancel did not prevent a deploy — left alone, the run would have
+  # died red (the production secret set is not provisioned, and a TERMINATED VM is unreachable).
+  # What this gate buys is the removal of that red noise and of the manual act, and it is the
+  # precondition for ever letting a release start this workflow automatically.
+  # 💰 Price: under Фаза ∅ a loud red becomes a quiet green skip — hence the term below.
+  # What differs from canopy, each a deliberate implementation choice:
+  #   · its OWN job with NO `environment:` — the wait-timer fires per job that references the
+  #     Environment, so a step inside `verify-secrets` would run only AFTER the wait;
+  #   · NO dispatch bypass — a dispatch is the keyless way for automation to start this
+  #     workflow (a release made by GITHUB_TOKEN triggers nothing, 06_07 §1; the open cure is
+  #     00_07 DEPLOY-1), so a bypass would void the gate on exactly that path. The deliberate
+  #     override already has a home: the posture file;
+  #   · it reads the committed posture of the DEFAULT branch, not of the release ref — the
+  #     posture is the owner's current decision about the stack, not a property of the code
+  #     being shipped: a redeploy of an older gate-carrying tag must not obey the TERMINATED
+  #     of that tag's own era.
+  # 🔴 Ceiling — GitHub runs the workflow FILE of the event's ref. A release or a dispatch on a
+  # tag cut BEFORE this job existed (v0.11.0 and older) runs that tag's own file: none has this
+  # gate, and v0.6.0 and older still carry a job that runs `terraform apply -auto-approve`
+  # (v0.3.0 and older — outside any Environment). Today each of them dies at its own
+  # `verify-secrets` only because secrets are missing, and for v0.4.0–v0.6.0 the missing ones
+  # are exactly the production set (00_07 DEPLOY-1 holds the open cure).
+  # ⛔ Never dispatch a tag older than this gate.
+  # ⚠️ A skipped release is NOT replayed: once the stack is raised, the wanted tag is deployed
+  # by dispatch. And the posture is committed INTENT — `terraform apply` is founder-local, so
+  # between an apply and the push of its posture commit the gate still reads the old value.
+  # ⛔ Same term as canopy: it skips only BEFORE `duty_cycle_review_by`; on that date (or with no
+  # well-formed date) the chain runs and fails loudly. Production is not continuous, so the
+  # re-ask itself is forced by canopy's pushes; this side only refuses to stay silent past the
+  # term. An unreadable posture falls through with a warning, and the chain condition below is
+  # `!= 'false'`, so a lost output deploys too — a silent green skip of a real release is the
+  # worse failure.
+  # Both steps are RUN against the same postures by spec/deploy/deploy_relevance_base_spec.rb;
+  # that GitHub skips the jobs behind a skipped `needs:` is asserted there as YAML, not measured.
+  posture:
+    name: Stopped-stack posture gate [Фаза ∅]
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.decide.outputs.deploy }}
+    steps:
+      # `audit`, like every job of this workflow until production's own first deploy (06_07 §1a).
+      - name: Harden runner (egress audit)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      # ⛔ No `if:` and no `continue-on-error:` here: a skipped step leaves the output empty, and
+      # an empty output DEPLOYS (see the chain condition) — that would be a bypass, not a gate.
+      - name: Decide whether the stack is up to receive a production deploy
+        id: decide
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          posture=$(gh api -H "Accept: application/vnd.github.raw" "repos/${{ github.repository }}/contents/terraform/posture.auto.tfvars" 2>/dev/null || true)
+          status=$(printf '%s\n' "$posture" | sed -nE 's/^compute_desired_status[[:space:]]*=[[:space:]]*"([A-Z]+)".*/\1/p')
+          review=$(printf '%s\n' "$posture" | sed -nE 's/^duty_cycle_review_by[[:space:]]*=[[:space:]]*"([0-9]{4}-[0-9]{2}-[0-9]{2})".*/\1/p')
+          if [ -z "$status" ]; then
+            echo "::warning::Фаза ∅ gate found no compute_desired_status in the committed posture (the read failed, or the line is no longer set there) — nothing to judge, proceeding UNGATED."
+          fi
+          if [ "$status" = "TERMINATED" ]; then
+            today=$(date -u +%F)
+            if [ -n "$review" ] && [[ "$today" < "$review" ]]; then
+              echo "::notice::Фаза ∅: compute TERMINATED by the committed posture until review ${review} — production deploy skipped, not failed."
+              echo "deploy=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            echo "::warning::Фаза ∅ posture is TERMINATED but its review date '${review:-<none>}' has passed, is unset or malformed — deploying into a stopped VM WILL fail. Re-ask: raise the stack (RUNNING + apply) or move duty_cycle_review_by."
+          fi
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+
   verify-secrets:
     name: Verify Required Secrets [SEC.11]
     runs-on: ubuntu-latest
+    # A skipped job skips everything that `needs:` it — `deploy` and `coap-smoke` carry no
+    # status function of their own, so the whole chain stands down behind this one condition.
+    # ⛔ `!= 'false'`, never `== 'true'`: only an explicit verdict may skip a release.
+    needs: posture
+    if: ${{ needs.posture.outputs.deploy != 'false' }}
     # [INF.22] GH Environment `production` scopes the money/signing set: those
     # secrets live ONLY at environment level (any other workflow reads ""), and the
     # environment carries a wait-timer (solo-substitute for human approval,
@@ -378,6 +456,8 @@ jobs:
   coap-smoke:
     name: CoAP UDP Smoke [INF.6]
     needs: deploy
+    # The set of job `if:` conditions of this workflow is pinned verbatim by
+    # spec/deploy/deploy_relevance_base_spec.rb (the posture gate) — edit both together.
     if: ${{ vars.PRODUCTION_COAP_HOST != '' }}
     uses: ./.github/workflows/coap_smoke.yml
     with:
