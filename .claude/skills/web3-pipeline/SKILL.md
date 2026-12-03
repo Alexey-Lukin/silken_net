@@ -1,13 +1,13 @@
 ---
 name: web3-pipeline
-description: "Use when working on the silken_net Web3 / on-chain surface — the Proof-of-Growth money path (app/services/ + workers; cut in blocks — DOC-T.131, the W5 external chains are gone): SCC Solidity contracts (SFC removed — W4), batchMint + Binary-Search poisoned-record isolation, the BlockchainTransaction AASM (incl. manual_review double-spend guard), minting guard-clauses (beneficiary KYC; PATH 1 dead since W5), Dynamic Tax, slashing / penalty-factor de-correlation, the SCC Timelock (DAO / Governor / SFC removed — W4), WEB3_STRICT_MODE. The gotchas — WEB3_STRICT_MODE is belt-and-suspenders not the switch, `:manual_review` is age-unbounded by design, the KYC-gate reads the BENEFICIARY, a money row carries two units in adjacent columns — are indexed here one line each and written in full in this skill's gotchas.md, which loads on demand: open it before touching anything that moves a balance. Routes to CLAUDE.md §1 (overview) + §5–§6 (the invariants that must be in EVERY prompt, deliberately not demoted into the companion) + the 05_01..05_06 canon (solc One-Home = 05_03), does not restate. Examples: \"add a chain integration\", \"change the minting threshold\", \"why is a tx stuck in manual_review\", \"batchMint reverts on dry-run\", \"edit the slashing penalty\", \"dynamic SCC pricing / a bonding curve\"."
+description: "Use when working on the silken_net Web3 / on-chain surface — the Proof-of-Growth money path (app/services/ + workers; cut in blocks — DOC-T.131, the W5 external chains are gone): SCC Solidity contracts (SFC removed — W4), batchMint + Binary-Search poisoned-record isolation, the BlockchainTransaction AASM (incl. manual_review double-spend guard), minting guard-clauses (beneficiary KYC; PATH 1 dead since W5), Dynamic Tax, the contract-side `slash()` (backend slashing removed — W2), the SCC Timelock (DAO / Governor / SFC removed — W4), WEB3_STRICT_MODE. The gotchas — WEB3_STRICT_MODE is belt-and-suspenders not the switch, `:manual_review` is age-unbounded by design, the KYC-gate reads the BENEFICIARY, a money row carries two units in adjacent columns — are indexed here one line each and written in full in this skill's gotchas.md, which loads on demand: open it before touching anything that moves a balance. Routes to CLAUDE.md §1 (overview) + §5–§6 (the invariants that must be in EVERY prompt, deliberately not demoted into the companion) + the 05_01..05_06 canon (solc One-Home = 05_03), does not restate. Examples: \"add a chain integration\", \"change the minting threshold\", \"why is a tx stuck in manual_review\", \"batchMint reverts on dry-run\", \"dynamic SCC pricing / a bonding curve\"."
 ---
 
 # Web3 Pipeline
 
 > ⚖️ **2026-11-28 — грошовий шлях ріжеться блоками; тижневий якір і AuditLog лишаються** (`01_03 §4` ⊕ «П4 — перегляд» · «П4 — розшивання»; ноги — `00_07` DOC-T.131). Якір розшито від карбування й від `Treasury::MonitorService`: CID, `leaf0`, lineage-бандл і спостережуваність (`EthereumAnchorSamplerWorker`). ⛔ Спільного з грошовим шляхом у якоря лишилось більше, ніж видно з імен — перелік того, чого зріз блоку не зносить, у `05_04 §5.1` (Observability). До зрізу свого блоку код живий і гочі нижче чинні; нової роботи в грошовий шлях не кладемо (П4).
 
-> ⊕ 2026-12-03 — **W2 (слешинг і спалення) присуджено** (`01_03 §4` ⊕ «П4 — W2»): форфейтура — з W2, щодобова перевірка договорів — геть, одна міграція (`trees.status_changed_at`), `05_05` — залишок. Гочі слешингу й форфейтури (#8 · #9 · #14 · #35 · #38 · #42) чинні до застосування (ноги — `00_07` DOC-T.131); нової роботи в них не кладемо.
+> ⊕ 2026-12-03 — **W2 (слешинг і спалення) застосовано** (`01_03 §4` ⊕ «П4 — W2»; код `e0222c20d` · канон `b18823338` · чернетки `52dde2024` · трекер `e2f8fd704` · шви `580b2fcf2`): бекенд-вироку, воріт positive-A, uplift, форфейтури й щодобової перевірки договорів більше немає, `trees.status_changed_at` знято міграцією, `05_05` — сторінка-залишок. Гочі #8 · #9 · #35 · #38 · #42 — надгробки (уроки переїхали до сусідів, названих у кожному), #14 звужено до контракту. До W1 лишаються контрактні `slash()`/`slashUpTo()`/`SLASHER_ROLE` і рядки спалення в `blockchain_transactions` (`direction`, `burn?`, `BURN_SOURCEABLE_TYPE`, `net_minted_supply`, показ «спалено») — без писача.
 
 ## SSOT Documents — Read These First
 
@@ -18,7 +18,7 @@ description: "Use when working on the silken_net Web3 / on-chain surface — the
 | `docs/05_02_Proof_of_Growth_Pipeline.md` | Minting sequence, `[DOC.7]` guard inventory (the PATH 1 oracle callback — a W5 tombstone, its guard dead until W1), trust-origin ladder L0/L1/L2 |
 | `docs/05_03_Tokenomics_SCC_and_SFC.md` | Solidity contracts (SCC ERC-20, SFC), roles, batchMint, **Dynamic Tax** (S6.17 admin parameter — home) |
 | `docs/05_04_Ethereum_L1_State_Anchor.md` | Weekly SHA-256 state-root → Ethereum L1; `StateRootAnchor` + the DOUBLE-ANCHOR intent-marker pattern that ARCH.45 idempotency reuses; **§5.1 confirmation-lifecycle [ARCH.66]** (`EthereumAnchorConfirmationWorker` poll→confirm/fail/manual_review + `StuckSentAnchorSweeperWorker` + reorg-gate); ARCH.13 EigenLayer-AVS cost-opt |
-| `docs/05_05_Slashing_and_Risk_Policy.md` | Slashing/risk: cause A/B/C, positive-A evidence gate, convex penalty formula + `penalty_factor` de-correlation (insurance — §4 tombstone, W3) |
+| `docs/05_05_Slashing_and_Risk_Policy.md` | Page-remainder since W2: §1 philosophy (don't punish the victim), §3.3 L2 clawback policy (until W1), §7 Lorenz ≠ the only truth (who controls the SAMPLE), §8 ground-truth protocol; the verdict, the positive-A gate, the penalty formula and forfeiture are tombstones (body — tag `pre-w2-cut-2026-12-03`; insurance — §4, W3) |
 | `docs/05_06_Governance_and_DAO.md` | Page-remainder: on-chain DAO (Governor, ProtocolParameters, SFC) removed by W4; §6 (no algorithmic SCC price) lives until W1; standing powers → `05_03` registry |
 | `docs/03_05_Hardware_Symmetric_Crypto_and_Security.md` | Edge AES key management / HKDF; AES channel table (§6) |
 
@@ -29,7 +29,7 @@ payouts, the L1 anchor, governance parameters, anything that moves a balance).
 Below is one generated line per gotcha: the line is the CARRIER, meant to stop you mid-action;
 the mechanism, the incident and the bounds are in the companion. Numbering is append-only
 (`1a` = suffix insert). ⚠️ The invariants you must have without opening anything — the
-unit/direction trap, the minting guard-clauses, SLASH-1 positive-A — are inline in `CLAUDE.md`
+unit/direction trap, the minting guard-clauses (the SLASH-1 positive-A line left with W2) — are inline in `CLAUDE.md`
 §5–§6, prepended to every prompt; this section is the SECOND layer.
 
 <!-- WEB3-GOTCHAS-INDEX:AUTO — generated from gotchas.md by `ruby scripts/guard_craft_index.rb --write`; edit rules THERE, never here -->
@@ -46,13 +46,13 @@ unit/direction trap, the minting guard-clauses, SLASH-1 positive-A — are inlin
 5. Знято зі зрізом W5 (DOC-T.131, 2026-11-30): Solana-мікровинагороди (лампорти, Ed25519-підпис, ATA за власником) більше не існують
 6. The partition helper depends on CARDINALITY — one known row versus a SET — and a `status`-scan deliberately stays unbounded
 7. Знято зі зрізом W5 (DOC-T.131, 2026-11-30): батч-виплат Solana з порогом `solana_batch_threshold_usdc` більше немає
-8. Slashing fires ONLY on positive Cat-A [SLASH-1 §3.2]
-9. Slashing uplift combines CORRELATED signals with `max()`, never a sum — and its two predicates have OPPOSITE defaults (whitelist ⊥ blacklist)
+8. Знято зі зрізом W2 (DOC-T.131, 2026-12-03): вироку слешингу за positive-A — воріт `Slashing::CauseEvidence` і розміру шкоди за чотирма осями — більше немає
+9. Знято зі зрізом W2 (DOC-T.131, 2026-12-03): uplift `penalty_factor` — де-кореляції корельованих сигналів через `max()` і двох предикатів-переліків — більше немає
 10. Persist the `:pending` intent BEFORE the on-chain call, and treat `:manual_review` as age-UNBOUNDED — a windowed re-fire is a calendar bug, not a race
 11. The economic parameter set lives in `SystemParameter`, admin-set since W4 — a hardcoded constant on that path is already wrong
 12. The mint KYC-gate reads the BENEFICIARY — and in the PRODUCTION SLOT it is TODAY a closed door, not a filter: no runtime writer of `approved` exists (the Hadron leg left with W5), so `pending` never lifts on EITHER branch and every beneficiary is dropped each cycle (canopy, dev and test alike: only seed- or factory-approved wallets pass)
 13. Every `BlockchainTransaction` status change enqueues `AuditLogWorker` [MRV.1 2026-07-04; hook re-based ARCH.57 2026-07-13]
-14. `slashUpTo` clamps to the live balance instead of reverting, and its `contextHash` is the only thing tying an on-chain burn back to the backend intent
+14. `slashUpTo` у контракті (до W1) клампить до живого балансу замість revert, а `contextHash` звʼязує on-chain спалення з бекенд-інтентом — якого з W2 немає
 15. A systemic stop-loss sits inert at zero by default and HOLDs a batch rather than failing it — per-tx guards do not cover aggregate runaway
 16. The L1 anchor is no longer fire-and-forget, and its poller gates on FINALITY (64 confirmations), not on first receipt like the money path
 17. Знято зі зрізом W3 (DOC-T.131, 2026-12-02): параметричної страхової виплати (Trigger-1 — наш AI, Trigger-2 — незалежне підтвердження) більше немає
@@ -78,14 +78,14 @@ unit/direction trap, the minting guard-clauses, SLASH-1 positive-A — are inlin
 32a. Знімаючи фолбек, перелічи споживачів за ФОРМОЮ посилання — і не лікуй їх однаково: серед них майже завжди є ЧИТАЛЬНИЙ, якому fail-loud шкідливий
 33. HSM-підпис відрізняється від `Eth::Key#sign` ТРЬОМА речами, і кожну з них робить бекенд, а не HSM
 34. Третя вісь грошового рядка — ВАЛЮТА (`token_type`), і вона ⊥ ТРАНСПОРТУ (`blockchain_network`); агрегат читає лише першу
-35. База контрактної форфейтури несе ВІКНО терміну договору; база слешингу-за-провину — НІ, і це присуд, а не асиметрія-недогляд
+35. Знято зі зрізом W2 (DOC-T.131, 2026-12-03): форфейтури нарахованого при достроковому розірванні — і її бази з вікном терміну договору — більше немає
 36. Балансовий гард має ЧОТИРИ осі, і кожна ламається окремо: ТЕКСТ (нуль ⊥ вичерпання) · ШКАЛА (літерал ⊥ `SystemParameter`) · ЧИТАБЕЛЬНІСТЬ (чи є чим виміряти) · ВЕЛИЧИНА (операторська підлога ⊥ ціна ЦІЄЇ операції)
 37. Батч усередині `ActiveRecord::Base.transaction`: виняток на ОДНОМУ елементі відкочує роботу СУСІДІВ — і природний лік («пом'якшити виклик») лишає дефект живим
-38. Доказ Кат-A закриває ЛИШЕ платформа, а служить він лише чинному договору, у термін якого записаний, і лише строк дії — дві половини одного ліку, і без другої перша відкриває нову діру
+38. Знято зі зрізом W2 (DOC-T.131, 2026-12-03): замка доказу Кат-A (закриває лише платформа, служить лише чинному договору й строку дії) більше немає
 39. Власність грошового рядка встановлює CLAIM під `FOR UPDATE`, а не лок підписанта і не SELECT кандидатів — тож джоб, що рядка не взяв, не чіпає його НІЯК: ні `fail!`, ні reset у `:pending`, ні rollback
 40. Каскад `Web3::ResilientClient` повторює ЗАПИС на КОЖНІЙ JSON-RPC-відповіді-помилці вузла, тож `nonce` закріплюється ДО нього — інакше фолбек дає nonce+1 і ДРУГУ транзакцію з тими самими рядками
 41. Питання «вузол ВІДПОВІВ про наш запит ⊥ провайдер ЗЛАМАВСЯ» має ОДИН дім — `Web3::NodeAnswer`; нова родина відмов, новий класифікатор чи новий breaker читає ЙОГО, а не пише власну регулярку
-42. Одна шкода — один слеш на КЛАСТЕР, і тримає це СТАН: перевірка воріт і створення інтенту — одна транзакція під локом кластера, не TTL-claim
+42. Знято зі зрізом W2 (DOC-T.131, 2026-12-03): гарантії «одна шкода — один слеш на кластер» (`Slashing::CauseEvidence#live_evidence` · `#claim_verdict!`) більше немає — разом зі слешингом
 43. Алгоритмічної ціни SCC НЕМАЄ — bonding curve на «здоровʼї лісу» знято як void за конструкцією, і механізм цінового відкриття, якщо колись знадобиться, є НОВИМ предметом, а не оживленням
 
 <!-- /WEB3-GOTCHAS-INDEX -->

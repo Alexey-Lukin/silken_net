@@ -14,7 +14,7 @@ description: "Use when working on the silken_net telemetry / Proof-of-Growth pip
 | `CLAUDE.md §4` | KENOSIS — the telemetry hot path carries no AR validations |
 | `CLAUDE.md §6` | DCI = categorical match (Float Lorenz) · partitions (One-Home by cardinality) · minting guard-clauses (PATH 1/2, beneficiary KYC) |
 | `docs/05_02_Proof_of_Growth_Pipeline.md` | The full A→F flow (workers + queues) · PATH 1 / PATH 2 trust model |
-| `docs/05_03_Tokenomics_SCC_and_SFC.md` | Growth points, SCC minting (slashing → `05_05`) |
+| `docs/05_03_Tokenomics_SCC_and_SFC.md` | Growth points, SCC minting (backend slashing removed — W2; contract `slash()` until W1) |
 | `docs/03_05_Hardware_Symmetric_Crypto_and_Security.md §2` · `§3.1` · `§6` | Wire + decrypt chain · key source · channel summary table |
 
 ## Gotchas Not Obvious From Docs
