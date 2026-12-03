@@ -6,7 +6,7 @@ uk:
       audit_details: Деталі
       explorer_aria: Переглянути транзакцію в оглядачі блокчейну
       heading: Реєстр блокчейну — глобальний аудит
-      subtitle: Minting, slashing та всі on-chain події вашої Організації.
+      subtitle: Minting та всі on-chain події вашої Організації.
       table:
         amount: Сума
         audit: Аудит

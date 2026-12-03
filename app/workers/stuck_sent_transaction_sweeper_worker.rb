@@ -15,8 +15,8 @@
 # been :sent longer than STUCK_THRESHOLD. It resolves →:confirmed / :failed
 # (which now releases locked_points, M2) exactly as the original poll would have.
 #
-# Covers the rails that actually persist a `BlockchainTransaction` row: mint /
-# burn (insurance — до зрізу W3).
+# Covers the rails that actually persist a `BlockchainTransaction` row: mint (burn — до
+# зрізу W2, insurance — до зрізу W3; історичний burn-рядок у `:sent` — стеля в MintingRollbackService).
 # The anchor reconciles via its own crons — out of scope here (see 00_07 ARCH.55);
 # Celo's poller and Solana's reconcile cron left with their rails (W5 cut).
 #

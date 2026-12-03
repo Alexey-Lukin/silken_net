@@ -8,8 +8,9 @@ module Web3
   # Same surface as `LocalEnvSigner`; the key object is a `Web3::KmsKey`, whose
   # private half never leaves the HSM — only 32-byte digests travel. Selected by
   # `OracleSigner.for` when the role's `ORACLE_*_KMS_KEY_VERSION` names a key VERSION
-  # (`projects/…/cryptoKeyVersions/N`); minter and slasher only, because those
-  # are the roles the keyring provisions (`terraform/kms.tf`, 06_04 §5.5 step 3).
+  # (`projects/…/cryptoKeyVersions/N`); minter only — the keyring also provisions a
+  # slasher key (`terraform/kms.tf`, 06_04 §5.5 step 3), but no backend role signs with
+  # it since the W2 cut (its destroy is a 👤 end-of-campaign step, DOC-T.131).
   # Job-only by construction: the names live on the job surface, and the guard
   # refuses a plaintext twin lingering beside them (zombie after the seal).
   # =========================================================================

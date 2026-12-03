@@ -221,10 +221,10 @@ eco_future_fund = Organization.create!(
 
 puts "👤 Створення Патрульних..."
 
-# [ORACLE EXECUTIONER]: Системний бот для автоматичних операцій (спалювання, мейнтенанс).
+# [ORACLE EXECUTIONER]: Системний бот для автоматичних операцій (мейнтенанс; спалювання знято зрізом W2).
 # Організація не вказана — це глобальний системний агент.
 # [СИНХРОНІЗОВАНО з RBAC]: super_admin → access_level :system (повний доступ до всієї платформи).
-oracle = User.find_or_create_by!(email_address: User::ORACLE_EXECUTIONER_EMAIL) do |u|
+User.find_or_create_by!(email_address: User::ORACLE_EXECUTIONER_EMAIL) do |u|
   u.first_name = "Oracle"
   u.last_name  = "Executioner"
   u.role       = :super_admin

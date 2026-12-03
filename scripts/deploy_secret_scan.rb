@@ -244,7 +244,14 @@ SIGNING_SET = %w[
   ORACLE_MINTER_PRIVATE_KEY ETHEREUM_ANCHOR_PRIVATE_KEY
 ].freeze
 
-RETIRED_NAME = "ORACLE_PRIVATE_KEY"
+# Retired signer names as structural keys. [W2, 2026-12-03] the slasher pair: no backend signs with
+# it, but the key still holds SLASHER_ROLE on SCC until W1 — so on a deploy surface it is a live burn
+# capability, not clutter (the GitHub secret itself stays until W1 by the «П4 — W5» precedent).
+RETIRED_NAMES = {
+  "ORACLE_PRIVATE_KEY" => "INF.22 retired it; use the dedicated keys",
+  "ORACLE_SLASHER_PRIVATE_KEY" => "W2 removed the backend slasher, and the key holds SLASHER_ROLE on-chain until W1",
+  "ORACLE_SLASHER_KMS_KEY_VERSION" => "W2 removed the backend slasher, and the KMS key holds SLASHER_ROLE on-chain until W1"
+}.freeze
 
 failures = []
 secret_subjects = 0
@@ -318,7 +325,9 @@ end
     end
 
     # B2 — retired name as a structural key.
-    failures << "#{file}: retired #{RETIRED_NAME} in #{scope} — INF.22 retired it; use the dedicated keys" if clear.key?(RETIRED_NAME) || secret_names.include?(RETIRED_NAME)
+    RETIRED_NAMES.each do |name, why|
+      failures << "#{file}: retired #{name} in #{scope} — #{why}" if clear.key?(name) || secret_names.include?(name)
+    end
 
     # B — signing set allow-list: only servers.job may carry it. Global env.secret is inherited by
     # EVERY role, so it is the widest leak of all and is judged here too.
@@ -382,7 +391,7 @@ end
     # B5 — bare bash default syntax is not Dotenv (both shell-form files are parsed by Kamal::Secrets).
     failures << "#{file}: #{var} uses bare ${…:-…} — Kamal's Dotenv parser delivers '<value>:-…}'; write $(printf '%s' \"\\${VAR:-MARKER}\") (spec/deploy/kamal_secrets_parse_spec.rb)" if form == :shell && value =~ DOTENV_MANGLED
     # B2 — retired name as a structural key (never a grep: the name appears in prose here).
-    failures << "#{file}: retired #{RETIRED_NAME} declared — INF.22 retired it; use the dedicated keys" if var == RETIRED_NAME
+    RETIRED_NAMES.each { |name, why| failures << "#{file}: retired #{name} declared — #{why}" if var == name }
     next unless var =~ SECRET_NAME
 
     secret_subjects += 1

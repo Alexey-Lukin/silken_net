@@ -45,9 +45,11 @@ RSpec.describe "Cluster-level field_audit key registry", type: :model do
 
   let(:registry) { EwsAlert::CLUSTER_FIELD_AUDIT_KEYS }
 
-  it "розділяє реєстр на дві половини без перетину й без порожнеч" do
-    expect(EwsAlert::SILENCE_ASSERTING_KEYS).to all(be_present)
-    expect(EwsAlert::VERDICT_HELD_KEYS).to all(be_present)
+  it "розділяє реєстр на дві половини без перетину й без порожніх ключів" do
+    expect(EwsAlert::SILENCE_ASSERTING_KEYS).not_to be_empty
+    # VERDICT_HELD_KEYS свідомо порожня з W2 (шапка в ews_alert.rb) — `all(be_present)` на ній
+    # вакуумний; формат її майбутніх членів судить рядок нижче, бо registry несе обидві половини.
+    expect(registry).to all(match(/\A[a-z0-9_]+\z/))
     expect(EwsAlert::SILENCE_ASSERTING_KEYS & EwsAlert::VERDICT_HELD_KEYS).to be_empty
     expect(registry.uniq.size).to eq(registry.size)
   end

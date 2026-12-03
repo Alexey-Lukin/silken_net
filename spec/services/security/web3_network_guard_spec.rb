@@ -201,6 +201,13 @@ RSpec.describe Security::Web3NetworkGuard do
       expect(described_class.violations(env)).to include(a_string_matching(/\[oracle-key\].*RETIRED/))
     end
 
+    it "flags a retired slasher key — W2 removed the backend slasher, the key holds SLASHER_ROLE on-chain until W1" do
+      %w[ORACLE_SLASHER_PRIVATE_KEY ORACLE_SLASHER_KMS_KEY_VERSION].each do |name|
+        env = clean_env.merge(name => "a" * 64)
+        expect(described_class.violations(env)).to include(a_string_matching(/\[oracle-key\] #{name} is RETIRED \(W2\)/))
+      end
+    end
+
     it "flags a retired ORACLE_PRIVATE_KEY that is present-but-empty" do
       env = clean_env.merge("ORACLE_PRIVATE_KEY" => "")
       expect(described_class.violations(env)).to include(a_string_matching(/\[oracle-key\].*RETIRED/))

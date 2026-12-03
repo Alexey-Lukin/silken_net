@@ -165,8 +165,15 @@ module Security
       ETHEREUM_ANCHOR_PRIVATE_KEY
     ].freeze
 
-    # Retired shared fallback [INF.22] — no code reads it; presence = zombie config.
-    RETIRED_KEY_ENV = "ORACLE_PRIVATE_KEY"
+    # Retired signer names — no code reads them; presence = config that must not exist.
+    # [INF.22] the shared fallback. [W2, DOC-T.131, 2026-12-03] the backend slasher: no code
+    # signs with it, but the key still holds SLASHER_ROLE on SCC until W1, so a value under
+    # either slasher name is a live burn capability in a container's environ.
+    RETIRED_KEY_ENVS = {
+      "ORACLE_PRIVATE_KEY" => "RETIRED (INF.22) — no code reads it",
+      "ORACLE_SLASHER_PRIVATE_KEY" => "RETIRED (W2) — no backend slasher, yet the key holds SLASHER_ROLE on-chain until W1",
+      "ORACLE_SLASHER_KMS_KEY_VERSION" => "RETIRED (W2) — no backend slasher, yet the KMS key holds SLASHER_ROLE on-chain until W1"
+    }.freeze
 
     # Boot-critical signer roles (mint money path) — presence-checked in
     # the signer process. (The activation-gated aux signer, Etherisc, left with the W3 cut,
@@ -234,7 +241,7 @@ module Security
     # actually sign (Sidekiq). The web/coap containers never hold money keys
     # (plaintext-ENV exposure of any container's environ), so demanding
     # presence there would force keys BACK onto the widest attack surface.
-    # Format and collision checks still run everywhere a key IS present.
+    # Format checks still run everywhere a key IS present.
     # `web_process:` is the SECOND scoping axis and it is not a duplicate of the
     # first: the three process classes are job (Sidekiq) / web (Puma, and any rake
     # task in that container) / coap (`coap_listener`), and a var can be consumed by
@@ -304,7 +311,7 @@ module Security
         key = env[var]
         # An empty / whitespace value is NOT skipped: `ENV.fetch` returns "" when the KEY
         # exists-but-blank (a known Kamal empty-inject) → `Eth::Key` raises at signing.
-        # `nil` = genuinely absent → fine here (the boot-critical pair is presence-checked
+        # `nil` = genuinely absent → fine here (the boot-critical signer key is presence-checked
         # below; the anchor key is read lazily by its own path — the activation-gated aux
         # signers that also rode here left with the W5/W3 cuts).
         next if key.nil? || key.match?(HEX64)
@@ -316,8 +323,10 @@ module Security
       # Retired-name tripwire [INF.22]: any value (even a valid key, even "") under the
       # legacy name is config that no code reads — a pure plaintext liability on an
       # untrusted provider, and a sign the deploy env predates the dedicated-key split.
-      unless env[RETIRED_KEY_ENV].nil?
-        out << "[oracle-key] #{RETIRED_KEY_ENV} is RETIRED (INF.22) — no code reads it; " \
+      RETIRED_KEY_ENVS.each do |name, why|
+        next if env[name].nil?
+
+        out << "[oracle-key] #{name} is #{why}; " \
                "remove it from the deploy env (dedicated keys: #{ORACLE_KEY_ENVS.join(', ')})."
       end
 

@@ -297,6 +297,13 @@ class EwsAlert < ApplicationRecord
   # разом із механізмом — так пішли `lorenz_band_not_applied` / `lorenz_band_applied` [FW.66]:
   # видачу смуги FW.8 стеріг ENV-гейт, якого не ставила жодна деплой-поверхня, тож рядків
   # із цими ключами не існує.
+  # ⊥ Друга межа [W2, DOC-T.131, 2026-12-03] — БАЗИ З ДАНИМИ немає: ключі вироку й спалення
+  # (`slash_frozen_*`, `slash_evasion_*`, `burn_failure*`), `cluster_data_blackout`,
+  # `cluster_small_sample_degradation`, `field_audit_escalated_c_to_a` і значення `alert_type`
+  # 2/16 знято разом із механізмом, хоча їхні писачі писати МОГЛИ: production не деплоївся, а
+  # canopy на підйомі перезасівають (шапка `RemoveW2TreeStatusChangedAt`), тож історичного
+  # рядка, який вони рендерили б, узятися нізвідки. ⛔ На базі з даними ця межа не діє — там
+  # правило вище: ключ лишити, значення енуму — історичним, як `entropy_anomaly`.
   def message
     return nil if message_key.blank?
 

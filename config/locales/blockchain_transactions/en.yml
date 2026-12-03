@@ -6,7 +6,7 @@ en:
       audit_details: Details
       explorer_aria: View transaction on blockchain explorer
       heading: Blockchain Ledger — Global Audit
-      subtitle: Minting, slashing, and all on-chain events for your Organization.
+      subtitle: Minting and all on-chain events for your Organization.
       table:
         amount: Amount
         audit: Audit
