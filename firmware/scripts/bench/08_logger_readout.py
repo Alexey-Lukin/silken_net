@@ -58,6 +58,8 @@
     дамп відкидає й просить повтор.
 
 Залежність: capture — pip install pyserial; map і --selftest — лише stdlib (Python 3.9 теж).
+Паритет із прошивкою: `make -C firmware/test logger_readout` — цей самотест і розбір справжнього
+виводу консолі образу (firmware/test/logger_readout_parity.py).
 """
 
 from __future__ import annotations

@@ -1383,8 +1383,60 @@ TEST(test_cycle_season_on_ticks_keeps_the_journal_grid_without_a_gap_anchor)
     ASSERT_EQ(M.reprogram_errors, 0);
 }
 
-int main(void)
+/* ── фікстура паритету зі зчитувачем (firmware/scripts/bench/08_logger_readout.py) ──────────────
+ * `--console-visit` друкує те, що плата пілота віддала б у UART за два візити до дерева —
+ * встановлення й зчитування. Кожен візит — скид кнопкою RST: монтування, заряджений якір BOOT,
+ * банер `#S`, дамп `D`, `Q` — тим самим кодом консолі, що й образ (порядок кроків — Logger_Boot
+ * у firmware/soldier/main.c). Рядки «# W,…» кажуть, що саме писали в журнал (вхід LogJ_Record):
+ * перевірка звіряє дамп із записаним, а не з другою копією формату. Читає їх
+ * logger_readout_parity.py (ціль `logger_readout`); зчитувач рядки «# …» пропускає. */
+static void fx_emit(void *io, const char *s, size_t n) { (void)io; fwrite(s, 1u, n, stdout); }
+static const LogCOps FX_OPS = { c_now, NULL, fx_emit, NULL };   /* логер пілота календаря не пише */
+
+static void fx_record(LogJ *j, uint32_t t, uint16_t reading, int8_t temp)
 {
+    (void)LogJ_Record(j, t, reading, temp);
+    printf("# W,%u,", (unsigned)t);
+    if (reading == LOGJ_READING_NONE) printf("NA,"); else printf("%u,", (unsigned)reading);
+    if (temp == LOGJ_TEMP_NONE) printf("NA\n"); else printf("%d\n", (int)temp);
+}
+
+static void fx_visit(LogJ *j, const char *name, uint32_t now)
+{
+    LogCLine l = {0};
+    printf("# FILE,%s\n", name);
+    fflush(stdout);
+    CLK = now;
+    (void)LogJ_Mount(j, &OPS, NULL, PG_DWS, MAX_PG, CAD);
+    LogJ_Arm_Boot(j, 2u /* SILKEN_RESET_PIN */, Silken_Wall_Is_Utc(now));
+    LogC_Status(j, &FX_OPS, NULL);                       /* банер: вікно відкрито */
+    for (const char *c = "D\nQ\n"; *c; c++)
+        if (LogC_Feed(&l, *c)) (void)LogC_Exec(j, &FX_OPS, NULL, &l);
+}
+
+static int console_visit_fixture(void)
+{
+    const uint32_t t0 = CLK_2000 + 120u;   /* календар не виставлено: годинник епохи живлення */
+    LogJ j;
+    uint32_t i = 0;
+    mock_init();
+    (void)LogJ_Mount(&j, &OPS, NULL, PG_DWS, MAX_PG, CAD);
+    LogJ_Arm_Boot(&j, 1u /* SILKEN_RESET_POWER_ON */, Silken_Wall_Is_Utc(t0));
+    for (; i < 4u; i++)
+        fx_record(&j, t0 + i * CAD_S, (uint16_t)(1000u + i), (int8_t)(40 + (int)i));
+    fx_visit(&j, "install", t0 + 3u * CAD_S + 60u);
+    for (; i < 704u; i++) {                 /* сезон: сторінка повертається, є NA й мороз */
+        uint16_t rd = (i == 50u) ? (uint16_t)LOGJ_READING_NONE : (uint16_t)(1000u + i);
+        int8_t   tc = (i == 51u) ? (int8_t)LOGJ_TEMP_NONE : (int8_t)(40 - (int)(i % 90u));
+        fx_record(&j, t0 + i * CAD_S, rd, tc);
+    }
+    fx_visit(&j, "readout", t0 + 703u * CAD_S + 60u);
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1 && strcmp(argv[1], "--console-visit") == 0) return console_visit_fixture();
     printf("\n[FW.70] logger_journal — сторінковий журнал логера П3\n");
     RUN(test_valid_record_is_never_erased_pattern);
     RUN(test_data_pack_layout_roundtrip);
