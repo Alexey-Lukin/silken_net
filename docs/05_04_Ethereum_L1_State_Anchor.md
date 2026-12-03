@@ -21,7 +21,7 @@
 | [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) | Мультичейн (L1 у стеку фіналізації) |
 | [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) | Pipeline (джерело state даних) |
 | [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Токеноміка; грошових сум у root більше немає ([DOC-T.131], §3) |
-| [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | Грошових сум у якорі немає ([DOC-T.131], §3) — slash/burn його не рухає |
+| [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | Політика L2 reconcile/clawback (§3.3, до W1); слешинг знято зрізом W2 — грошових сум у якорі немає ([DOC-T.131], §3) |
 | [`05_06` — Governance and DAO](05_06_Governance_and_DAO) | Сторінка-залишок: DAO знято зрізом W4; адмін якоря — адреса без ключа (§10), не Timelock |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Open backlog (Mainnet deploy, gas) |
 
@@ -493,8 +493,8 @@ Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 ║    AuditLog.chain_hash оновлено                                      ║
 ║                                                                      ║
 ║  Понеділок 02:00 UTC                                                 ║
-║    ClusterHealthCheckWorker → Slashing Protocol (якщо потрібно)     ║
-║    (якір від слешингу не залежить — грошових сум немає)             ║
+║    ClusterHealthCheckWorker → health_index кластера                  ║
+║    (слешинг знято зрізом W2; якір грошових сум не несе)              ║
 ║                                                                      ║
 ║  Понеділок 03:00 UTC ← ТОЧКА ФІНАЛІЗАЦІЇ                            ║
 ║    EthereumAnchorWorker (web3_low, cron: '0 3 * * 1', retry: 5)     ║
@@ -547,7 +547,7 @@ L5  Rails Backend  ← Telemetry, Services, Workers (04_xx)
 |--------|--------|-----|---------|
 | 05_02 Proof of Growth | `DailyAggregationWorker` | 01:00 UTC | Оновлені `AuditLog.chain_hash` за добу |
 
-> ⊕ **[DOC-T.131] Від 02:00-воркерів слешингу якір більше не залежить:** leaf0 не несе SCC-supply (§3), тож порядок відносно `BurnCarbonTokensWorker` значення не має.
+> ⊕ **[DOC-T.131] Від 02:00-воркерів слешингу якір більше не залежить:** leaf0 не несе SCC-supply (§3); самого `BurnCarbonTokensWorker` з W2 немає.
 
 ### Низхідні (Blocks)
 

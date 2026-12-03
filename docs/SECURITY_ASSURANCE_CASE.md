@@ -29,7 +29,7 @@ The argument below justifies these top-level claims:
 2. **Funds cannot be double-minted or double-spent.** A single verified telemetry event mints at most once;
    an ambiguous on-chain state freezes rather than retries.
 3. **Signing keys are appropriately separated.** Release-signing keys are ephemeral and never on the
-   distribution registry; on-chain `mint()` and `slash()` use physically separate keys; the device-key
+   distribution registry; on-chain `mint()` and `slash()` use physically separate keys (since the W2 cut, 2026-12-03, the backend holds no slasher key at all); the device-key
    roadmap targets non-extractable hardware keys.
 4. **The web tier resists the common web-application weakness classes** (OWASP Top 10, 2021).
 5. **Released artifacts are reproducible and cryptographically verifiable** (signed build provenance).
@@ -75,7 +75,7 @@ contracts · the deploy/supply-chain · physical hardware tamper.
 ## 3. Trust boundaries and their guards
 
 A *trust boundary* is where data or execution changes trust level. The pipeline is
-**Soldier → Queen → Rails → chain**, with two on-chain economic gates (mint, slash). Each boundary names
+**Soldier → Queen → Rails → chain**, with one on-chain economic gate (mint; the slashing gate was removed by the W2 cut, 2026-12-03 — Boundary F). Each boundary names
 the guard that enforces it.
 
 ### Boundary A — Soldier → Queen (LoRa)
@@ -153,20 +153,18 @@ pattern lives on in `app/controllers/api/v1/helium_sos_controller.rb` (the Queen
   non-approved wallets are per-tx SKIPPED (stay `:pending`); since the W5 cut removed the KYC provider there is
   no runtime writer of `approved`, so only seeded statuses pass; a compromised peaq DID is skipped (the flag has
   had no writer since the W5 cut removed its runbook step).
-- **Signer separation** — minting uses a different secp256k1 key from slashing (E.2); a leaked minter key
-  does not enable slashing.
+- **Signer separation** — the SCC `SLASHER_ROLE` sits on a different address from the minter (E.2, enforced at
+  deploy), and since the W2 cut the backend holds no slasher key at all; a leaked minter key does not enable slashing.
 - **Double-spend guard** — `BlockchainTransaction` AASM `manual_review` state freezes funds when a tx state
   is ambiguous (reorg/race) for human review, instead of auto-retrying (`app/models/blockchain_transaction.rb`).
 
-### Boundary F — Slashing gate (cluster degradation → irreversible burn)
-*Crosses:* cluster stress signal, locked investor balance.
-*Trust shift:* an unauthenticated stress index → an irreversible burn.
-*Guards* (canon [`05_05`](05_05_Slashing_and_Risk_Policy.md), `app/services/slashing/`):
-- **Positive-A-evidence gate (SLASH-1)** — a burn requires proven operator-fault evidence (a critical,
-  unresolved tamper alert); absent that, the default-safe action is **freeze** (Field Audit), never burn.
-- **Force-majeure separation** — confirmed natural disasters are never slashed (category B);
-  the insurance payout they once routed to was removed with the W3 cut (2026-12-02).
-
+### Boundary F — Slashing gate — removed (W2, 2026-12-03)
+The slashing verdict, its positive-A-evidence gate and the burn executor (`BlockchainBurningService`,
+`Slashing::CauseEvidence`) were removed from the backend by the W2 cut (founder verdict «П4 — W2»,
+[`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)); body — tag `pre-w2-cut-2026-12-03`. No backend path
+reaches an irreversible burn today. The contract's `slash()`/`slashUpTo()` and `SLASHER_ROLE` remain until W1
+(canon [`05_03`](05_03_Tokenomics_SCC_and_SFC.md)); the principle «do not punish the victim» lives in
+[`05_05 §1`](05_05_Slashing_and_Risk_Policy.md).
 ---
 
 ## 4. Secure-design principles applied (Saltzer–Schroeder)
@@ -175,7 +173,7 @@ The principles are implemented in code, not just asserted. This is summarized he
 exact crypto modes and the deployment hardening) in `SECURITY.md` and canon
 [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md):
 
-- **Fail-safe / deny-by-default** — minting and slashing refuse unless every precondition holds (§3 E/F);
+- **Fail-safe / deny-by-default** — minting refuses unless every precondition holds (§3 E; the slashing gate, §3 F, was removed by W2);
   in production `WEB3_STRICT_MODE` turns missing security config into a hard failure rather than a silent
   fallback; `Security::Web3NetworkGuard` refuses to boot against an RPC that contradicts the slot's
   DECLARED chain family (`WEB3_CHAIN_ENV`, absent → `mainnet`) — mainnet refuses a testnet endpoint,
@@ -185,7 +183,7 @@ exact crypto modes and the deployment hardening) in `SECURITY.md` and canon
   (`app/policies/`) cover the predicate surfaces (funds, PII) and role gates guard the
   API base controller; thin controllers and AASM state machines make state changes non-bypassable.
 - **Least privilege / separation of privilege** — on-chain roles gated by `onlyRole(...)`, admin actions
-  on SCC routed through `SilkenTimelock` (48h delay), `mint()`/`slash()` on separate keys; the weekly
+  on SCC routed through `SilkenTimelock` (48h delay), `mint()`/`slash()` on separate keys (`slash()` has no backend holder since W2); the weekly
   anchor's admin is a keyless address from deployment. (The on-chain DAO and its flash-loan defense,
   E.35, were removed by the W4 cut, 2026-12-03.)
 - **Defense in depth** — anomaly/tamper telemetry is zeroed for minting in *both* firmware and backend; the
@@ -205,7 +203,7 @@ with a per-request nonce, a full security-header set, and `httponly`/`secure`/`s
 | **A01** | Broken Access Control | Tenant scope enforced **inside the query** (`acting_organization!.<assoc>.find`); **Pundit** policies on predicate surfaces (funds/PII) + role gates (`authorize_admin!/forester!`); on-chain **AccessControl** roles + 48h **Timelock** | `app/controllers/api/v1/`, `app/policies/`, `app/controllers/api/v1/base_controller.rb`, `contracts/*.sol` |
 | **A02** | Cryptographic Failures | **Argon2id** passwords; AES-256-CBC/AES-128-CCM, HMAC-SHA256, HKDF, **Ed25519**; **no MD5/SHA-1/DES/RC4**; `force_ssl`+HSTS; secret scrubbing | `app/models/concerns/has_argon2_password.rb`, `config/initializers/{filter_parameter_logging,sentry}.rb` |
 | **A03** | Injection | Strong-parameter **allowlists**; ActiveRecord parameterized queries; URI allowlist | `app/controllers/**` |
-| **A04** | Insecure Design | Fail-safe minting guard clauses; `manual_review` double-spend guard; boot-time `Web3NetworkGuard`; positive-A-evidence slashing gate | `app/services/blockchain_minting_service.rb`, `app/services/security/web3_network_guard.rb`, `app/services/slashing/` |
+| **A04** | Insecure Design | Fail-safe minting guard clauses; `manual_review` double-spend guard; boot-time `Web3NetworkGuard` (the positive-A-evidence slashing gate was removed by W2) | `app/services/blockchain_minting_service.rb`, `app/services/security/web3_network_guard.rb` |
 | **A05** | Security Misconfiguration | Strict **CSP** (nonce, `frame-ancestors 'none'`, `object-src 'none'`); `X-Frame-Options: DENY`, nosniff, Referrer/COOP/CORP/Permissions-Policy; secure cookies; HSTS preload; `RAILS_ALLOWED_HOSTS` | `config/initializers/{content_security_policy,session_store}.rb`, `config/application.rb` (security headers — SEC.35: measured live 2026-09-02, pinned by `spec/requests/security_headers_spec.rb`), `config/environments/production.rb` |
 | **A06** | Vulnerable & Outdated Components | **Dependabot** (5 ecosystems), **bundler-audit** + **Brakeman** in CI, **Slither** + **Aderyn**, **OpenSSF Scorecard**, **CodeQL** | `.github/dependabot.yml`, `.github/workflows/{ci,solidity_audit,scorecard}.yml` |
 | **A07** | Identification & Auth Failures | **Argon2id**; M2M **Ed25519** + `SETNX` nonce replay guard; one-time **recovery codes**; Rails 8 token expiry/invalidation; **Rack::Attack** Fail2Ban on 401/404 + per-IP throttle | `app/controllers/api/v1/m2m_auth_controller.rb`, `app/models/user.rb`, `config/initializers/rack_attack.rb` |
@@ -323,6 +321,6 @@ The claims above are backed by enforced, automated evidence — not by assertion
 - [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning.md) — per-device key derivation.
 - [`05_02`](05_02_Proof_of_Growth_Pipeline.md) — telemetry → verification → mint, DCI (SEC.11), replay (SEC.10).
 - [`05_03`](05_03_Tokenomics_SCC_and_SFC.md) — token contracts, roles, supply cap.
-- [`05_05`](05_05_Slashing_and_Risk_Policy.md) — slashing categories, positive-A-evidence gate (insurance — removed, W3).
+- [`05_05`](05_05_Slashing_and_Risk_Policy.md) — residual page after the W2 cut (slashing and its gate removed; insurance — W3): «do not punish the victim», the fabrication taxonomy, Field Audit, ground-truth protocol.
 - [`06_07` — CICD and Runbook Index](06_07_CICD_and_Runbook_Index.md) — supply-chain hardening (IaC policy); CI/CD inventory in [`06_07`](06_07_CICD_and_Runbook_Index.md).
 - [`00_07`](00_07_Action_Plan_Tracker.md) — open `SEC.*` / `FW.*` items and their status.

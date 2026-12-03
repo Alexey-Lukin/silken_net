@@ -13,7 +13,7 @@
 
 **На чому стоїть конструкція** — по рядку на принцип, глибина в його домі:
 - **Свідчення, а не заява.** Тиша вузла читається як відсутність, ніколи як здоровʼя; кожен напис, що щось стверджує, мусить відповісти на питання «а звідки ти це знаєш?» ([`00_01 §1.1`](00_01_Vision_Mission_and_Roadmap)).
-- **Zero-Trust.** Ключ на кожен вузол, шифрування на радіо й на шляху до хмари; незворотний слешинг — лише за прямим доказом, інакше заморожування й польовий аудит ([`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security) · [`05_05 §3.2`](05_05_Slashing_and_Risk_Policy)).
+- **Zero-Trust.** Ключ на кожен вузол, шифрування на радіо й на шляху до хмари; незворотного вироку за немірною категорією немає — слешинг знято зрізом W2, а тиша дає повістку польового аудиту, не вирок ([`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security) · [`05_05 §5`](05_05_Slashing_and_Risk_Policy)).
 - **Асинхронна за задумом.** Вузол спить і прокидається за розкладом RTC та перериванням радіо ([`03_01 §1.10`](03_01_Firmware_Lifecycle_and_DMA)), Королева збирає пакети в батчі, governance чекає 48 годин.
 - **Потрібне — неважким, важке — непотрібним** (Сковорода). Коли лік дорожчає, спершу питаємо, чи він потрібен узагалі, а відмову будувати називаємо разом із її ціною ([`00_05 §7`](00_05_AI_Native_Operating_Model)).
 
@@ -71,7 +71,7 @@ Soldier (Tree)         Soldier (Tree)         Soldier (Tree)
 
 > **Порядок тут — не абетковий і не за важливістю, це ДУГА ЧИТАННЯ, і номери її кодують** (founder-формулювання, ратифіковано 2026-08-22): навіщо → з ким → де ми → за що → як працюємо → як пишемо → що лишилось. `00_01` візія · `00_02` академ-партнери та IP · `00_03` TRL-чесність · `00_04` NaaS і чим платять · `00_05` як ми працюємо · `00_06` як пишемо доки · `00_07` що відкрито. `06_07` слота в дузі не має — це модуль 06, який читається як фундамент, і стоїть він при «як пишемо»; так само `00_08` — друга половина «як працюємо», відколота від `00_05` 2026-12-02 (DOC-T.132), — стоїть при `00_05`. ⚠️ Призначення слотів **виміряне, а не вибране**, тож переставляння рядка тут мовчки ламає дугу — саме так і сталось при заселенні `00_05` 2026-08-22.
 
-- [`00_01` — Vision Mission and Roadmap](00_01_Vision_Mission_and_Roadmap) (Місія й присуд фасаду, проблема дослідницької дендрометрії, вузол і свідок, дорожня карта, як проєкт живе; Slashing і Proof-of-Growth — доки живий їхній код, філософія Slashing → 05_05; IP-постава)
+- [`00_01` — Vision Mission and Roadmap](00_01_Vision_Mission_and_Roadmap) (Місія й присуд фасаду, проблема дослідницької дендрометрії, вузол і свідок, дорожня карта, як проєкт живе; Proof-of-Growth — доки живий його код; філософію Slashing знято зрізом W2 — вказівник на 05_05 §1; IP-постава)
 - [`00_02` — Academic Integration and IP](00_02_Academic_Integration_and_IP) (Реєстр ВНЗ + спільні публікації + IP-постава + бренд-архітектура)
 - [`00_03` — TRL Matrix HIL and Beyond](00_03_TRL_Matrix_HIL_and_Beyond) (Шкала NASA TRL + канон per-module матриці · per-domain TRL · HIL-симулятори · критерій закриття задачі та TRL Gate Events; шкали SRL/MRL за межами TRL 9)
 - [`00_04` — Nature as a Service Contracts](00_04_Nature_as_a_Service_Contracts) (NaaS контракти · параметричне страхування ⚫ знято W3 · фінансові константи · юридичні події → on-chain)
@@ -130,13 +130,13 @@ _Rails 8.1 Omakase: моделі даних, бізнес-логіка, REST API
 
 ## ⛓️ Модуль 05: Web3 та Економіка (The Ledger)
 
-_DePIN-стек, Proof of Growth pipeline, токеноміка SCC/SFC, slashing/governance та фіналізація в Ethereum L1._
+_DePIN-стек, Proof of Growth pipeline, токеноміка SCC (SFC і governance — ⚫ знято W4, slashing — ⚫ знято W2) та фіналізація в Ethereum L1._
 
 - [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) (після зрізу W5 — Polygon і тижневий якір L1; вісім зовнішніх постачальників знято, [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131)
 - [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) (мінт — крок E, і Dynamic Tax; кроки A–D/F знято зрізом W5)
 - [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) (SCC ERC-20 + SFC governance-токен + Dynamic Tax)
 - [`05_04` — Ethereum L1 State Anchor](05_04_Ethereum_L1_State_Anchor) (Щотижневий Merkle state root — leaf0-агрегат + телеметрія-субкорені — в Ethereum mainnet)
-- [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) (Політика штрафів: negligence/force-majeure/indeterminate + формула + anti-fraud; insurance — ⚫ знято W3)
+- [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) (Сторінка-залишок: «не карати жертву», таксономія `СЛОВО` ⊥ `КОЛОНКА` ⊥ `ФОЛБЕК`, Field Audit, роль Лоренца, ground-truth; slashing — ⚫ знято W2, insurance — W3)
 - [`05_06` — Governance and DAO](05_06_Governance_and_DAO) (сторінка-залишок: on-chain DAO знято зрізом W4; Timelock — адмін SCC до W1)
 
 ## 🚀 Модуль 06: DevOps та Інфраструктура (The Matrix)

@@ -13,7 +13,7 @@
 - **SFC контракт:** ✅ Production-ready (MAX_SUPPLY=100M, SLASHER_ROLE + slash(), ReentrancyGuard, NatSpec, slash bypasses pause, auto-delegation, admin protection, locked pragma)
 - **Аудит-зміцнення:** ✅ Явна перевірка балансу в `slash()`, валідація нульових значень у `mint()`/`slash()`, перевірка порожнього батчу у `batchMint()`, NatSpec, захист від The Graph DoS (`treeDid`/`clusterId` length ≤256 bytes), per-element string validation у `batchMint()` для обох контрактів
 - **Внутрішній аудит-розбір (self-review — НЕ платний зовнішній; Hacken/Hashlock ще 👤 TODO ↓):** ✅ знахідки самоаудиту опрацьовано — частину виправлено on-chain (slash-bypass-pause, admin-protection, auto-delegate, batch-size, anchor-interval, locked-pragma, mint-dedup, rootHistory, timestamp-NatSpec), решту задокументовано як operational/by-design (деталі → §Smart Contract Audit Roadmap)
-- **Backend інтеграція:** ✅ `BlockchainMintingService` + `BlockchainBurningService`
+- **Backend інтеграція:** ✅ `BlockchainMintingService`; виконавця спалення `BlockchainBurningService` знято зрізом W2 (⚖️ «П4 — W2», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)) — бекенд не кличе ні `slash()`, ні `slashUpTo()`
 - **Відкрите:** mainnet-cutover субграфа й контрактів (DEPLOY-1 Фаза 2, гейт SEC.1); зовнішній аудит execution → [`00_07`](00_07_Action_Plan_Tracker).
 
 ---
@@ -24,7 +24,7 @@
 |--------|------|
 | [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) | Мультичейн (Polygon у стеку) |
 | [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) | Pipeline (мінтинг-тригер) |
-| [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | `BlockchainMinting`/`BlockchainBurning` сервіси |
+| [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | `BlockchainMinting`-сервіс (виконавця спалення знято зрізом W2) |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Open backlog (Mainnet deploy, audit) |
 
 ## 📑 Зміст
@@ -38,7 +38,7 @@
 - [Dynamic Tax — HYBRID PROTOCOL GAIA](#-dynamic-tax--hybrid-protocol-gaia)
 - [Відро ліміту зарахування телеметрії на дерево](#-відро-ліміту-зарахування-телеметрії-на-дерево-e64)
 - [Потік Мінтингу — контрактний ВХІД (backend-гейти → (05_02_Proof_of_Growth_Pipeline))](#-потік-мінтингу--контрактний-вхід-backend-гейти--05_02-doc7)
-- [Потік Slashing (Поточний Стан)](#-потік-slashing-поточний-стан)
+- [Потік Slashing — ⚫ знято зрізом W2](#-потік-slashing---знято-зрізом-w2)
 - [Зв'язок з Rails Backend](#-звязок-з-rails-backend)
 - [Зовнішні Залежності — токеномічні (ростер мереж → (05_01_Multichain_Architecture))](#-зовнішні-залежності--токеномічні-ростер-мереж--05_01-1)
 - [Структура Файлів (File Map)](#-структура-файлів-file-map)
@@ -53,7 +53,7 @@
 
 > ⊕ **2026-12-03 — SFC знято зрізом W4** (⚖️ founder 2026-12-03, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W4»): SFC-колонки й SFC-розділи цієї сторінки описують знятий контракт (текст не переписано — сторінку переписує зріз W1); значення `forest_coin` у базі й мінт-гард лишаються до W1 «без писача».
 
-> **Чому власний токен (SCC), а не USDC?** USDC представляє **минулу** цінність (фіат); SCC — **облікова одиниця за сигнал вузлів дерева** (Proof of Growth; бали — `GP = m(delta_t)`, `[transitional]` до свідка росту, [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor); не офсет — [`00_04 §3`](00_04_Nature_as_a_Service_Contracts)). Ключове: власний ERC-20 дозволяє **алгоритмічний Slashing** — спалення токенів порушника при стійкому порушенні NaaS-контракту ([`05_05 §3`](05_05_Slashing_and_Risk_Policy)), чого зі стороннім стейблкоїном без централізованого контролю зробити **неможливо**. SCC + Slashing = trustless accountability учасників екосистеми (SFC аналогічно несе `slash()` для governance-порушень).
+> **Чому власний токен (SCC), а не USDC?** USDC представляє **минулу** цінність (фіат); SCC — **облікова одиниця за сигнал вузлів дерева** (Proof of Growth; бали — `GP = m(delta_t)`, `[transitional]` до свідка росту, [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor); не офсет — [`00_04 §3`](00_04_Nature_as_a_Service_Contracts)). Власний ERC-20 давав можливість **алгоритмічного Slashing** — спалення токенів порушника при стійкому порушенні NaaS-контракту, чого зі стороннім стейблкоїном без централізованого контролю зробити неможливо; бекенд-слешинг знято зрізом W2 ([`05_05 §3`](05_05_Slashing_and_Risk_Policy) — надгробок), контрактні `slash()`/`slashUpTo()` лишаються до W1.
 
 | Параметр | SCC — Silken Carbon Coin | SFC — Silken Forest Coin |
 |---|---|---|
@@ -230,7 +230,7 @@ _[SEC.1] PAUSER (Safe) ≠ ADMIN (Timelock): pause — швидко; видач�
 | Timelock `EXECUTOR_ROLE` | **`address(0)` — відкритий** | будь-хто виконує дозрілу операцію. Обрано свідомо: закритий сет робить ухвалену пропозицію заручником liveness'у й доброї волі одного ключа. Ціна — виконання перестає бути дискреційним, тож ЄДИНИЙ захист усередині вікна є CANCELLER (рядок вище) | ⛔ ніколи — це і є властивість |
 | Токени `PAUSER_ROLE` | **Safe** | миттєвий `pause()`/`unpause()` SCC поза Timelock (SFC знято зрізом W4). ⚠️ `slash()` під паузою лишається робочим свідомо ([B-07], інваріант-гейт) | ⛔ ніколи — аварійне гальмо |
 | `MINTER_ROLE` (SCC; SFC знято W4) | **backend-оракул (EOA)** | мінт до `MAX_SUPPLY`. Ключ береться через seam `Web3::OracleSigner`, джерело — plaintext-ENV АБО Cloud-KMS HSM (`Web3::KmsSigner`, код ✅ 2026-09-03; активація 👤 pre-mainnet → [`00_07`](00_07_Action_Plan_Tracker) SEC.17) | ⛔ ні — операційна роль; blast-radius обмежують circuit-breaker + ex-post clawback |
-| `SLASHER_ROLE` (SCC; SFC знято W4) | **backend-оракул (EOA)** | спалити баланс будь-кого (`slashUpTo` клампить до наявного). Фізично інший ключ від MINTER ([E.2], deploy-гейт) | ⛔ ні — операційна роль |
+| `SLASHER_ROLE` (SCC; SFC знято W4) | **адреса `SLASHER_ORACLE` з деплою** (до W2 — backend-оракул EOA) (⚖️ «П4 — W2», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)) | спалити баланс будь-кого (`slashUpTo` клампить до наявного). Фізично інший ключ від MINTER ([E.2], deploy-гейт `Deploy.s.sol` — до W1) | ⛔ ні — операційна роль [⊕ 2026-12-03: бекенд-тримача немає з W2; роль у контракті до W1 — іде разом із токеном] |
 | `ANCHOR_ROLE` | **backend-оракул (EOA)** | записати тижневий state-root (гейт `MIN_ANCHOR_INTERVAL` = 6 діб) | ⛔ ні — операційна роль ⊕ (⚖️ «П4 — адмін якоря»): операційна роль — підпис видавця під власним станом, не влада над іншим; після спалення адміна відкликає лише сам тримач (`renounceRole`); компрометація = запечатати й передеплоїти ([`05_04 §10`](05_04_Ethereum_L1_State_Anchor)) |
 | `StateRootAnchor` адмін (`DEFAULT_ADMIN`) | **адреса без відомого ключа** (`0x…dEaD`, з деплою — власний скрипт `script/DeployAnchor.s.sol`) | нічого | ✅ вже — на деплої (⚖️ «П4 — адмін якоря», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell); пін `test_anchor_adminIsBurnAddressOnly`) |
 | SCC `DEFAULT_ADMIN` | **SilkenTimelock** (48h) | видати будь-яку роль на SCC (MINTER теж) — лише через Timelock: 48 год у публічній черзі, пропонує Safe | ✅ так — іде разом із токеном у W1; строк до того — подання перед продовим деплоєм до W1 (⚖️ «П4 — W4» Р3, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)) |
@@ -266,12 +266,12 @@ cast call $TIMELOCK "hasRole(bytes32,address)(bool)" $(cast keccak "EXECUTOR_ROL
 cast call $TIMELOCK "hasRole(bytes32,address)(bool)" $(cast keccak "CANCELLER_ROLE") $SAFE  # → true  (guardian-вето, ⚖️ ARCH.112; ⊕ 2026-12-03: тригер «post-DAO» без предмета — строк до W1 назве подання)
 
 # On-chain grant ↔ backend signer: деплой грантить ролі адресам X, backend підписує ключами Y —
-# розбіжність self-reveals лише AccessControl-revert'ом на ПЕРШОМУ mint/slash, тому звір явно:
+# розбіжність self-reveals лише AccessControl-revert'ом на ПЕРШОМУ mint, тому звір явно:
 cast call $SCC "hasRole(bytes32,address)(bool)" $(cast keccak "MINTER_ROLE")  $(cast wallet address --private-key $ORACLE_MINTER_PRIVATE_KEY)   # → true
-cast call $SCC "hasRole(bytes32,address)(bool)" $(cast keccak "SLASHER_ROLE") $(cast wallet address --private-key $ORACLE_SLASHER_PRIVATE_KEY)  # → true
+cast call $SCC "hasRole(bytes32,address)(bool)" $(cast keccak "SLASHER_ROLE") $SLASHER_ORACLE  # → true; бекенд-підписанта слешера немає з W2 — звіряти АДРЕСОЮ з деплою
 ```
 
-> `MINTER_ROLE` / `SLASHER_ROLE` належать backend-оракулам (operational, не admin) — нормально. `ProtocolParameters` **повністю** керується `SilkenTimelock` — і `GOVERNANCE_ROLE` (зміна параметрів), і `DEFAULT_ADMIN` (видача ролей) → обидва за 48h (Safe НЕ admin Params). [⊕ 2026-12-03: `ProtocolParameters` знято зрізом W4.]
+> `MINTER_ROLE` належить backend-оракулу, `SLASHER_ROLE` — адресі `SLASHER_ORACLE` без бекенд-тримача з W2 (обидві operational, не admin) — нормально. `ProtocolParameters` **повністю** керується `SilkenTimelock` — і `GOVERNANCE_ROLE` (зміна параметрів), і `DEFAULT_ADMIN` (видача ролей) → обидва за 48h (Safe НЕ admin Params). [⊕ 2026-12-03: `ProtocolParameters` знято зрізом W4.]
 
 ---
 
@@ -382,10 +382,10 @@ function slash(address investor, uint256 amount)
 
 - **Модифікатор:** `onlyRole(SLASHER_ROLE)`, `nonReentrant`
 - **Валідація:** `investor != address(0)`, `amount > 0`, `balanceOf(investor) >= amount` (revert: `"SCC: insufficient balance"`) — явна перевірка замість generic OZ помилки
-- **Тригер:** ⛔ **бекенд цю функцію НЕ кличе — він кличе `slashUpTo` ↓.** Живий шлях: `BurnCarbonTokensWorker → BlockchainBurningService → slashUpTo(investor, maxAmount, contextHash)` (ABI сервісу несе рівно `slashUpTo` + `balanceOf`); health-check `>20%` аномальних дерев лише **ініціює** перевірку, а реальний slash проходить тільки за positive-A-evidence gate ([`05_05 §3.2`](05_05_Slashing_and_Risk_Policy)), інакше `:frozen` + Field Audit. **`slash()` лишається виключно manual Timelock-шляхом** [⊕ 2026-12-03: до W4 тут стояло «DAO/Timelock»; DAO знято зрізом W4, пропонує Safe з 48h-затримкою] — те саме каже рядок «Подія» нижче (`bytes32(0)`). 🔴 **Ціна відкату конкретна, і вона не в стилі:** `slash()` несе `require(balanceOf ≥ amount)`, а бекенд рахує базу з **pre-tax** суми намінтованого, тож переказ 1 wei перед транзакцією Оракула ревертив би ПОВНИЙ slash (evasion), поки бекенд оптимістично ставить контракт у `:breached`.
+- **Тригер:** ⛔ **бекенд цю функцію не кличе — і з W2 не кличе й `slashUpTo` ↓:** виконавця спалення (`BurnCarbonTokensWorker → BlockchainBurningService`) знято зрізом W2 (⚖️ «П4 — W2», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)), функції в контракті лишаються до W1. **`slash()` лишається виключно manual Timelock-шляхом** [⊕ 2026-12-03: до W4 тут стояло «DAO/Timelock»; DAO знято зрізом W4, пропонує Safe з 48h-затримкою] — те саме каже рядок «Подія» нижче (`bytes32(0)`).
 - **Guard on pause:** Слешинг **НЕ блокується** при паузі — `_update` дозволяє `_burn()` (to == address(0)) навіть коли контракт призупинено. Це запобігає governance attack vector де адмін захищає порушників від слешингу.
 - **Подія:** `TokenSlashed(address indexed investor, uint256 amount, bytes32 contextHash)` — manual `slash()` емітить `bytes32(0)`; [CONTRACT.1]-атрибуція живе у `slashUpTo` ↓
-- **[ARCH.45] Idempotency на crash-window:** on-chain `require(balanceOf >= amount)` — лише **латентний частковий** захист (повторний slash на ту саму суму ревертне, якщо перший зменшив баланс; але при `damage_ratio < 1` баланс може лишитись достатнім → частковий double-burn). Exactly-once гарантує backend: durable intent-marker + `BlockchainTransaction.in_flight` guard у `BlockchainBurningService` ([`04_02 §4`](04_02_Business_Logic_and_Services)), не явний on-chain nonce/marker.
+- **[ARCH.45] Idempotency на crash-window:** on-chain `require(balanceOf >= amount)` — лише **латентний частковий** захист (повторний slash на ту саму суму ревертне, якщо перший зменшив баланс; але при `damage_ratio < 1` баланс може лишитись достатнім → частковий double-burn). Exactly-once гарантував бекенд — durable intent-marker + `BlockchainTransaction.in_flight` guard у `BlockchainBurningService`, знятому зрізом W2; явного on-chain nonce/marker немає, тож ручному виклику exactly-once не гарантує ніщо.
 
 #### `slashUpTo(address investor, uint256 maxAmount, bytes32 contextHash) → uint256 slashed` [SLASH.2]
 
@@ -406,10 +406,10 @@ function slashUpTo(address investor, uint256 maxAmount, bytes32 contextHash)
 }
 ```
 
-- **Навіщо (SLASH.2):** бекенд рахує `burn_amount` з **pre-tax** суми намінтованого, а порушник on-chain тримає менше (DynamicTax пішов у treasury; SCC вільно переказуваний). Строгий `slash(amount)` тоді **revert-ив** (`balanceOf < amount`) — покарання тихо не застосовувалось; переказ 1 wei перед транзакцією Оракула скасовував би **повний** slash (evasion). `slashUpTo` палить `min(maxAmount, balanceOf)` **атомарно** — clamp замість revert, TOCTOU-safe (дрейф балансу лише зменшує спалене).
-- **Виконавець (backend):** `BlockchainBurningService` кличе `slashUpTo` (не `slash`) + pre-read `balanceOf` для (1) чесного обліку (`effective_burn = min(burn, balance)` в intent/метриці) і (2) tripwire на **повне** виведення (balance ≈ 0 → `escalate_evasion!` → `:evaded` + Field Audit, юридичний трек, БЕЗ приреченої revert-tx). Дім — [`05_05 §3.2`](05_05_Slashing_and_Risk_Policy).
-- **Валідація:** `investor != address(0)`, `maxAmount > 0`, `balanceOf > 0` (revert: `"SCC: nothing to slash"` — повне виведення бекенд ескалює як evasion). **Пауза не блокує** (той самий `_burn`-bypass, що `slash()`). Подія — `TokenSlashed(investor, slashed, contextHash)` з **фактично** спаленою сумою. Доведено символьно двома рушіями — Halmos і hevm (`prove_slashUpTo_clampsToBalance`) — + Medusa (`property_supplyAccounting`).
-- **[CONTRACT.1] `contextHash`-атрибуція:** `bytes32(intent BlockchainTransaction.id)` — subgraph/аудитор атрибутує on-chain slash-подію прямо до backend-інтенту (ARCH.45 durable marker створюється ДО broadcast, тож id уже існує); manual Timelock `slash()` емітить `bytes32(0)`. Subgraph: `SlashingEvent.contextHash` / `GovernanceSlashEvent.contextHash` (`subgraph/schema.graphql`).
+- **Навіщо (SLASH.2):** бекенд (до зрізу W2) рахував `burn_amount` з **pre-tax** суми намінтованого, а порушник on-chain тримає менше (DynamicTax пішов у treasury; SCC вільно переказуваний). Строгий `slash(amount)` тоді **revert-ив** (`balanceOf < amount`) — покарання тихо не застосовувалось; переказ 1 wei перед транзакцією Оракула скасовував би **повний** slash (evasion). `slashUpTo` палить `min(maxAmount, balanceOf)` **атомарно** — clamp замість revert, TOCTOU-safe (дрейф балансу лише зменшує спалене).
+- **Виконавець (backend):** немає з W2 (⚖️ «П4 — W2», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)) — `BlockchainBurningService` (кликав `slashUpTo` + pre-read `balanceOf` для чесного обліку й tripwire на повне виведення) знято; тіло — тег `pre-w2-cut-2026-12-03`.
+- **Валідація:** `investor != address(0)`, `maxAmount > 0`, `balanceOf > 0` (revert: `"SCC: nothing to slash"`). **Пауза не блокує** (той самий `_burn`-bypass, що `slash()`). Подія — `TokenSlashed(investor, slashed, contextHash)` з **фактично** спаленою сумою. Доведено символьно двома рушіями — Halmos і hevm (`prove_slashUpTo_clampsToBalance`) — + Medusa (`property_supplyAccounting`).
+- **[CONTRACT.1] `contextHash`-атрибуція:** конвенція — `bytes32(intent BlockchainTransaction.id)`, щоб subgraph/аудитор атрибутував on-chain slash-подію прямо до бекенд-інтенту (durable marker [ARCH.45] створювався ДО broadcast); бекенд-писача інтенту з W2 немає, тож виклик поза бекендом несе те, що передасть тримач ролі, а manual Timelock `slash()` емітить `bytes32(0)`. Subgraph: `SlashingEvent.contextHash` / `GovernanceSlashEvent.contextHash` (`subgraph/schema.graphql`).
 
 > ⚫ **Страхову премію знято зрізом W3 2026-12-02** (⚖️ «П4 — W3», Р2, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)): до того вона жила off-chain звітною величиною в БД (5 % від `total_service_fee`, запису руху грошей у коді не було), а on-chain `recordPremiumPaid()` + `PremiumPaid`-event — never-fed і чужорідний (SCC-event для USDC-факту) — зняли ще раніше ([SEC.1], 2026-06-15). Не плутати з **Dynamic-Tax SCC-пулом** — це механіка мінту, що лишається до W1 ([`05_02`](05_02_Proof_of_Growth_Pipeline)); імʼя «страховий пул» у ній тепер хибна мітка: пулу, з якого хтось виплачує, немає.
 
@@ -514,7 +514,7 @@ function slash(address investor, uint256 amount)
 
 - **Модифікатор:** `onlyRole(SLASHER_ROLE)`, `nonReentrant`
 - **Валідація:** `investor != address(0)`, `amount > 0`, `balanceOf(investor) >= amount` (revert: `"SFC: insufficient balance"`)
-- **Тригер:** ⛔ **бекенд-тракту до SFC-слешингу НЕ ІСНУЄ — ані до `slash()`, ані до `slashUpTo()`.** `BlockchainBurningService` резолвить адресу з `CARBON_COIN_CONTRACT_ADDRESS` і пише інтент `token_type: :carbon_coin`; рядків про `forest_coin` у ньому нуль. Отже єдиний шлях сюди — **manual DAO/Timelock** (`bytes32(0)` у події, рядок нижче). ⚠️ Живий шлях SCC-рядка (`BurnCarbonTokensWorker → BlockchainBurningService → slashUpTo`) сюди НЕ копіювати: скопійована з живого сусіда обіцянка виглядає перевіреною, а писача в неї немає [ARCH.117]. Клас і його лік («дати вимір **або зняти поверхню**») — [`05_05 §2`](05_05_Slashing_and_Risk_Policy).
+- **Тригер:** ⛔ **бекенд-тракту до SFC-слешингу НЕ ІСНУЄ — ані до `slash()`, ані до `slashUpTo()`.** `BlockchainBurningService` (знятий зрізом W2) резолвив адресу з `CARBON_COIN_CONTRACT_ADDRESS` і писав інтент `token_type: :carbon_coin`; рядків про `forest_coin` у ньому не було. Отже єдиний шлях сюди — **manual DAO/Timelock** (`bytes32(0)` у події, рядок нижче). ⚠️ Колишній шлях SCC-рядка (`BurnCarbonTokensWorker → BlockchainBurningService → slashUpTo`, знятий зрізом W2) сюди НЕ копіювати: скопійована з живого сусіда обіцянка виглядає перевіреною, а писача в неї немає [ARCH.117]. Клас і його лік («дати вимір **або зняти поверхню**») — [`05_05 §2`](05_05_Slashing_and_Risk_Policy).
 - **Guard on pause:** Слешинг **НЕ блокується** при паузі — `_update` дозволяє `_burn()` навіть коли контракт призупинено. Видалення voting power у порушників має бути завжди можливим.
 - **Подія:** `GovernanceSlashed(address indexed investor, uint256 amount, bytes32 contextHash)` — manual `slash()` емітить `bytes32(0)`
 
@@ -632,7 +632,7 @@ end
 
 > 🔴 **Отже ЕФЕКТИВНА ставка ≠ 2%, і це не оцінка, а інваріант** [DOC-T.89, названо 2026-08-26]. Оголошені 2% стягує лише `batchMint`; в одиночний `mint()` ведуть СІМ живих детермінованих каналів, кожен перевірний у коді (номер (6) — страхова виплата, знята зрізом W3): (1) urgent-група колектора — єдина гілка БЕЗ мінімуму розміру; (2) хвостовий слайс `each_slice(100)`; (3) батч, зрізаний KYC-фільтром до одного; (4) poisoned-одинаки бінарного пошуку; (5) pre-broadcast fallback — там податок уже порахований і ТИХО зникає; (6) ⚫ страхова виплата — знято зрізом W3; (7) existing-група розміром 1 після ретраю архів-групування; (8) fail-open при RPC-збої [E.46] — вимикає податок на ВСЬОМУ флоті одразу. ⊕ **Числа тут не буде до живого флоту** (частка залежить від густини pending-пулу у 5-хв вікні колектора), тож вимірювач стоїть замість оцінки: `silkennet_dynamic_tax_collected_total / silkennet_scc_minted_total` — обидва в СУМАХ, тож відношення і є ставкою ([`06_03`](06_03_Prometheus_Observability)). ⚠️ Наслідок далі за податок: цей приплив — єдине джерело `DAO_TREASURY` (до зрізу W3 проти нього ж міряв reserve-adequacy `Insurance::ReserveGate`).
 
-> ⏱️ **У ЯКИЙ МОМЕНТ читаються обидва параметри — і чому «право ПОДІЇ» сюди НЕ переноситься** [DOC-T.89, виміряно 2026-08-27]. Слешинг заморожує `slash_gamma`/`slash_penalty_factor_max` у мить РІШЕННЯ (`frozen_verdict_law`, [`05_05 §3`](05_05_Slashing_and_Risk_Policy)), бо між рішенням і виконанням лежить черга, а вирок про минулу подію не можна судити законом, ухваленим після неї. Тут обидва податкові параметри читаються навпаки — на **диспатчі**, і це ПРАВИЛЬНО, попри те що розрив існує і виміряний.
+> ⏱️ **У ЯКИЙ МОМЕНТ читаються обидва параметри — і чому «право ПОДІЇ» сюди НЕ переноситься** [DOC-T.89, виміряно 2026-08-27]. Слешинг заморожує `slash_gamma`/`slash_penalty_factor_max` у мить РІШЕННЯ (`frozen_verdict_law`, [`05_05 §3`](05_05_Slashing_and_Risk_Policy)), бо між рішенням і виконанням лежить черга, а вирок про минулу подію не можна судити законом, ухваленим після неї. [⊕ 2026-12-03: слешинг знято зрізом W2 — порівняння лишається підставою, чому податок читає параметри на диспатчі.] Тут обидва податкові параметри читаються навпаки — на **диспатчі**, і це ПРАВИЛЬНО, попри те що розрив існує і виміряний.
 >
 > **Розрив.** Намір мінту (`Wallet#lock_and_mint!` — незворотний інкремент `locked_balance` + рядок `:pending`) і диспатч (`BlockchainMintingService#perform`) розділені: колектор ходить раз на 5 хв, тримає групу до `MIN_BATCH_SIZE`, і форсує відправку лише за `MAX_PENDING_AGE_MINUTES` — тобто **проєктні 5–30 хв**, і **НЕОБМЕЖЕНО** в HOLD-гілці (circuit-break [ARCH.62] або RPC-збій лишають батч `:pending` до наступного циклу). Голос змінює значення рівно раз на добу (`ParameterSyncWorker`, cron `30 3`), тож для звичайного наміру перетин ≈ пів години на добу, а для затриманого — питання часу. [⊕ 2026-12-03: голосу й добового синку більше немає — зрізом W4; значення змінює адмін у довільну мить, тож перетин можливий для будь-якого наміру, що чекає в батчі, і висновок абзацу нижче («читати на диспатчі») від цього не міняється.]
 >
@@ -681,32 +681,9 @@ SCC: mint(to, amount, treeDid, archiveRoot)   ← MINTER_ROLE (`ORACLE_MINTER_PR
 >
 > ⛔ **Не відтворювати тут backend-ланцюг — виміряно й відкинуто 2026-09-04 (DOC-T.98).** Копія мала нуль вхідних рефів і протухла на факті, який **цей самий документ уже виправив в іншому місці**: вона казала «The Graph: `CarbonMintEvent` indexed (**SCC тільки**)», тоді як §Події за ~120 рядків вище несе `ForestMinted` → `handleForestMinted` (S3.5). Тобто розходились не два доки, а дві секції одного файла.
 
-## 🔥 Потік Slashing (Поточний Стан)
+## 🔥 Потік Slashing — ⚫ знято зрізом W2
 
-> **Політика slashing** — коли/чи взагалі палити (cause-classification A/B/C, поріг «>20% дерев stress≥0.83», convex-формула `damage_ratio^GAMMA`, de-risk-інваріант «не лише Z») — канон [`05_05`](05_05_Slashing_and_Risk_Policy) (§3 формула, §7 multi-signal). Нижче — лише контрактно-воркерна механіка потоку (`slash()` — дім цього доку).
-
-```
-ClusterHealthCheckWorker (02:00 UTC) [queue: default]
-        ↓
-NaasContract#check_cluster_health!
-        ↓
-> 20% дерев з stress_index >= 0.83?
-        ↓
-flag_degradation! → verdict :degraded (БЕЗ pre-breach; Celo-гейт за verdict знято зрізом W5)
-        ↓
-BurnCarbonTokensWorker [queue: critical]
-        ↓
-BlockchainBurningService#call → positive-A gate (SLASH-1, 05_05 §3.2):
-   доказ Кат-A є → slash + status = :breached  |  нема → :frozen + Field Audit (no burn)
-        ↓
-SCC: slashUpTo(investor, maxAmount, contextHash)  ← SLASHER_ROLE (`ORACLE_SLASHER_PRIVATE_KEY`)
-     # ⛔ НЕ `slash()` — той є виключно ручним Timelock-шляхом (§Функції Контрактів).
-        ↓
-emit TokenSlashed(...)
-        ↓
-EwsAlert + MaintenanceRecord + AuditLog   (пін AuditLog у IPFS/Filecoin знято зрізом W5;
-                                          цілісність — hash-ланцюг + тижневий якір L1)
-```
+> ⚫ **Бекенд-потік спалення знято цілком 2026-12-03** — добова перевірка кластерів під договором, `BurnCarbonTokensWorker`, `BlockchainBurningService` із воротами positive-A і ключ слешера в бекенді (⚖️ founder «П4 — W2», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell); [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131); тіло — тег `pre-w2-cut-2026-12-03`. Контрактні `slash()`/`slashUpTo()`, `SLASHER_ROLE` і подія `TokenSlashed` лишаються до W1 (§Функції Контрактів, реєстр стоячих повноважень); залишок політики — [`05_05`](05_05_Slashing_and_Risk_Policy).
 
 ---
 
@@ -718,7 +695,6 @@ EwsAlert + MaintenanceRecord + AuditLog   (пін AuditLog у IPFS/Filecoin зн
 | `SCC.batchMint()` | `BlockchainMintingService.call_batch` | `MintBatchCollectorWorker` (cron кожні 5 хв — живий шлях; `MintCarbonCoinWorker` — лише латентний PATH 1) | `web3` | 3 |
 | `SFC.mint()` | `BlockchainMintingService` | — емісії SFC за ріст немає: сервіс блокує SFC-рядки ([`00_04 §1.3`](00_04_Nature_as_a_Service_Contracts)) | — | — |
 | `SFC.batchMint()` | `BlockchainMintingService` | — те саме: живого писача немає | — | — |
-| `SCC.slashUpTo()` (бекенд `slash()` не кличе) | `BlockchainBurningService` | `BurnCarbonTokensWorker` | `critical` | 5 |
 | TX підтвердження | — | `BlockchainConfirmationWorker` | `web3_critical` | 10 |
 | Tokenomics eval | — | `TokenomicsEvaluatorWorker` | `web3_emission` | — |
 | Rollback | `MintingRollbackService` | — | — | — |
@@ -734,7 +710,7 @@ EwsAlert + MaintenanceRecord + AuditLog   (пін AuditLog у IPFS/Filecoin зн
 | **Polygon PoS** | мережа, де живуть SCC/SFC; RPC через `ALCHEMY_POLYGON_RPC_URL` |
 | **OpenZeppelin Contracts** | база `ERC20` · `AccessControl` · `Pausable` · `ERC20Votes` (версія й pragma — §Dual Token System) |
 | **Foundry** | toolchain збірки/тестів; конвенції — `CLAUDE.md §8` |
-| **Oracle-ключі** | `ORACLE_MINTER_PRIVATE_KEY` (MINTER) ⊥ `ORACLE_SLASHER_PRIVATE_KEY` (SLASHER) — фізично розділені [E.2] |
+| **Oracle-ключі** | `ORACLE_MINTER_PRIVATE_KEY` (MINTER); ключа слешера в бекенді немає з W2 — роль тримає адреса `SLASHER_ORACLE` з деплою, фізично інша за мінтера [E.2] (до W1) |
 
 > 🏠 **One-Home:** роль КОЖНОЇ з 10 мереж, її статус і активаційний гейт — картки [`05_01 §1`](05_01_Multichain_Architecture). ⛔ Стиснутого ростера мереж тут більше немає (DOC-T.98): він мав нуль вхідних рефів і ніс два протухлі рядки — Chainlink під знятою номенклатурою «Hybrid mode» (після [ARCH.53] він `⚪ Demoted`, `sendRequest` вилучено) і «Polygon Hadron — KYC/KYB» як робочу залежність, тоді як [ARCH.118] виміряв, що продукту не існує.
 
@@ -747,18 +723,15 @@ contracts/
 └── SilkenTimelock.sol                # TimelockController (48h min delay) — адмін SCC до W1 (DAO-контракти знято W4)
 
 app/services/
-├── blockchain_minting_service.rb     # SCC mint / batchMint + Dynamic Tax (SFC-гілка — без писача до W1)
-└── blockchain_burning_service.rb     # SCC slash
+└── blockchain_minting_service.rb     # SCC mint / batchMint + Dynamic Tax (SFC-гілка — без писача до W1)
 
 app/workers/
 ├── mint_carbon_coin_worker.rb        # queue: web3_critical, retry: 5
-├── burn_carbon_tokens_worker.rb      # queue: critical, retry: 5
 ├── blockchain_confirmation_worker.rb # queue: web3_critical, retry: 10
 └── tokenomics_evaluator_worker.rb    # cron: 0 * * * *, queue: web3_emission (ARCH.59 «(a1)», 06_08 §2.5)
 
 spec/services/
-├── blockchain_minting_service_spec.rb
-└── blockchain_burning_service_spec.rb
+└── blockchain_minting_service_spec.rb
 
 contracts/test/
 ├── SilkenCarbonCoin.t.sol           # ✅ Foundry тести SCC (mint, slash, batchMint, access control, pause)
@@ -853,7 +826,7 @@ medusa fuzz --config medusa-scc.json   # medusa-sfc.json знято зрізом
 - `DEFAULT_ADMIN_ROLE` (SCC) → **SilkenTimelock** (48h) — ✅ `Deploy.s.sol`; видача будь-якої ролі за 48h
 - `PAUSER_ROLE` → **Gnosis Safe** (3/5 або 2/3) — миттєва пауза поза Timelock; 👤 **TODO**: реальний Safe + зовнішні co-signer'и
 - `StateRootAnchor` admin → **адреса без відомого ключа** `0x…dEaD` з деплою, власний скрипт `DeployAnchor.s.sol` (⚖️ «П4 — адмін якоря»; ротація ключа = новий контракт — [`05_04 §10`](05_04_Ethereum_L1_State_Anchor))
-- `MINTER_ROLE` / `SLASHER_ROLE` → окремі Oracle EOA (✅ реалізовано, E.2)
+- `MINTER_ROLE` / `SLASHER_ROLE` → окремі адреси (✅ реалізовано, E.2; бекенд-тримача `SLASHER_ROLE` немає з W2, роль — до W1)
 - `pause()` → без timelock (потрібна миттєва реакція при exploits)
 
 ---

@@ -20,7 +20,7 @@
 | [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) | Proof of Growth (consensus, верифікація) |
 | [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Токеноміка (SCC/SFC контракти) |
 | [`05_04` — Ethereum L1 State Anchor](05_04_Ethereum_L1_State_Anchor) | Ethereum L1 фіналізація (state root) |
-| [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | Slashing/burn-політика (що тригерить вилучення SCC) |
+| [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | Сторінка-залишок: слешинг знято зрізом W2; таксономія `СЛОВО` ⊥ `КОЛОНКА` ⊥ `ФОЛБЕК` (§3.2) |
 | [`05_06` — Governance and DAO](05_06_Governance_and_DAO) | Сторінка-залишок: on-chain DAO знято зрізом W4; Timelock — адмін SCC до W1 |
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | Chain-сервіси (`Blockchain::Orchestrator`) |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Open backlog (DR §8; супутникового свідка знято зрізом W3, деталі вище) |
@@ -50,7 +50,7 @@
 
 | # | Мережа | Сервіс | Статус | Примітка |
 |---|--------|--------|--------|----------|
-| 5 | Polygon | `BlockchainMintingService` (спалення — знято зрізом W2) | ✅ Real | Eth::Client → Alchemy RPC |
+| 5 | Polygon | `BlockchainMintingService` (виконавця спалення знято зрізом W2) | ✅ Real | Eth::Client → Alchemy RPC |
 | 10 | Ethereum L1 | `Ethereum::StateAnchorService` | ✅ Real | `storeStateRoot(bytes32)` через Alchemy Ethereum RPC |
 
 **Легенда:** ✅ Real = Бойова імплементація з реальними RPC-викликами · ⚠️ Hybrid = Працює в реальному режимі з credentials, fallback до симуляції без них · ⚠️ Devnet = Бойова логіка, але транзакції йдуть на Devnet (simulateTransaction)
@@ -85,7 +85,7 @@ SilkenNet не покладається на один блокчейн. Для �
 |----------|----------|
 | **Сервіси** | `BlockchainMintingService`, `ChainAuditService`, `MintingRollbackService` (`BlockchainBurningService` знято зрізом W2, 2026-12-03) |
 | **Воркери** | `MintCarbonCoinWorker`, `BlockchainConfirmationWorker`, `TokenomicsEvaluatorWorker` (`BurnCarbonTokensWorker` знято зрізом W2) |
-| **Черги** | `web3_critical` (мінтинг, підтвердження), `critical` (спалювання), `web3_emission` (токеноміка) |
+| **Черги** | `web3_critical` (мінтинг, підтвердження), `web3_emission` (токеноміка) |
 | **ENV** | `ALCHEMY_POLYGON_RPC_URL`, `ORACLE_MINTER_PRIVATE_KEY` (dedicated-only — legacy `ORACLE_PRIVATE_KEY` retired [INF.22]; ключ слешера пішов зі зрізом W2 — бекенд-тримача `SLASHER_ROLE` немає, роль у контракті до W1), `CARBON_COIN_CONTRACT_ADDRESS` |
 | **Спеки** | `spec/services/blockchain_minting_service_spec.rb`, `spec/services/chain_audit_service_spec.rb`, `spec/services/minting_rollback_service_spec.rb` |
 
@@ -105,7 +105,7 @@ SilkenNet не покладається на один блокчейн. Для �
 
 #### 7. Solana (Micro-Rewards)
 
-⚫ **Знято зрізом W5** ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131; присуд — [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W5»): сервіс мікровинагород USDC і сервіс батч-виплат (E.61), два воркери, годинний крон, гаманець SOL-платника й флоат USDC у `Treasury::MonitorService`, бут-правило A4 (`solana_violations`) і каскад RPC. Пускач стояв лише в колбеку Chainlink (PATH 1, ніколи не підключений) — нога не стріляла жодного разу. Рядки `blockchain_transactions` мережі `solana` (`usdc`), їхні експлорер-лінки лишаються до W1; колонки `solana_public_address` знято міграцією W5 (`RemoveW5VendorColumns`). Урок цієї ноги, що переживає її, — **валюта рядка ⊥ його транспорт** [ARCH.120]: дім правила — картка `token_type` у [`04_01`](04_01_Data_Models_and_Entities) і база слешингу [`05_05 §3`](05_05_Slashing_and_Risk_Policy), інстанс — §🗄️ ARCH.120. Тіла — тег `pre-web3-cut-2026-11-30`.
+⚫ **Знято зрізом W5** ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131; присуд — [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W5»): сервіс мікровинагород USDC і сервіс батч-виплат (E.61), два воркери, годинний крон, гаманець SOL-платника й флоат USDC у `Treasury::MonitorService`, бут-правило A4 (`solana_violations`) і каскад RPC. Пускач стояв лише в колбеку Chainlink (PATH 1, ніколи не підключений) — нога не стріляла жодного разу. Рядки `blockchain_transactions` мережі `solana` (`usdc`), їхні експлорер-лінки лишаються до W1; колонки `solana_public_address` знято міграцією W5 (`RemoveW5VendorColumns`). Урок цієї ноги, що переживає її, — **валюта рядка ⊥ його транспорт** [ARCH.120]: дім правила — картка `token_type` у [`04_01`](04_01_Data_Models_and_Entities) (базу слешингу знято зрізом W2 — [`05_05 §3`](05_05_Slashing_and_Risk_Policy), надгробок), інстанс — §🗄️ ARCH.120. Тіла — тег `pre-web3-cut-2026-11-30`.
 
 #### 8. Celo (ReFi Community Rewards)
 
@@ -157,7 +157,7 @@ SilkenNet не покладається на один блокчейн. Для �
 
 > 🏠 **One-Home: сигнатури функцій, події, ієрархія ролей і матриця дозволів — [`05_03`](05_03_Tokenomics_SCC_and_SFC), і тільки там.** Там вони стоять **під arity-гейтом** (`scripts/solidity_signature_arity_check.rb`, HARD у `docs.yml`), який червонить розходження з `contracts/*.sol`; будь-яка копія поза цим гейтом старіє мовчки — саме те, що тут і сталося.
 >
-> ⛔ **Не відтворювати тут перелік функцій — виміряно й відкинуто 2026-09-04 (DOC-T.98).** Копія мала НУЛЬ вхідних рефів і розійшлася на грошовій осі: вона подавала `slash(address, uint256)` **єдиним живим трактом спалення**, тоді як бекенд його не кличе взагалі — живий шлях є `slashUpTo(address, uint256 maxAmount, bytes32 contextHash)` (атомарний кламп до `balanceOf` замість приреченого реверту), а `slash()` лишається **виключно ручним DAO/Timelock-шляхом** ([`05_03`](05_03_Tokenomics_SCC_and_SFC) · [`05_05`](05_05_Slashing_and_Risk_Policy) SLASH.2). Заразом вона тримала `string memory` там, де контракт має `calldata`.
+> ⛔ **Не відтворювати тут перелік функцій — виміряно й відкинуто 2026-09-04 (DOC-T.98).** Копія мала НУЛЬ вхідних рефів і розійшлася на грошовій осі: вона подавала `slash(address, uint256)` **єдиним живим трактом спалення**, тоді як бекенд його не кличе взагалі — живий шлях є `slashUpTo(address, uint256 maxAmount, bytes32 contextHash)` (атомарний кламп до `balanceOf` замість приреченого реверту), а `slash()` лишається **виключно ручним DAO/Timelock-шляхом** ([`05_03`](05_03_Tokenomics_SCC_and_SFC) · [`05_05`](05_05_Slashing_and_Risk_Policy) SLASH.2) [⊕ 2026-12-03: з W2 бекенд не кличе й `slashUpTo` — виконавця спалення знято (⚖️ «П4 — W2», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell))]. Заразом вона тримала `string memory` там, де контракт має `calldata`.
 
 ## ⚓ 4. Абсолютна Фіналізація (Ethereum State Root Anchoring)
 
@@ -191,7 +191,7 @@ leaf0 = Digest::SHA256.hexdigest("#{active_tree_count}|#{chain_hash}|#{timestamp
 |----------|--------|
 | `ALCHEMY_POLYGON_RPC_URL` | Polygon |
 | `ALCHEMY_ETHEREUM_RPC_URL` | Ethereum L1 |
-| `ORACLE_MINTER_PRIVATE_KEY` / `ORACLE_SLASHER_PRIVATE_KEY` | Dedicated EVM signer wallets (legacy shared key retired — INF.22) |
+| `ORACLE_MINTER_PRIVATE_KEY` | Dedicated EVM signer wallet (legacy shared key retired — INF.22; `ORACLE_SLASHER_PRIVATE_KEY` знято зрізом W2) |
 | `ETHEREUM_ANCHOR_PRIVATE_KEY` | L1 anchoring wallet |
 | `CARBON_COIN_CONTRACT_ADDRESS` | SCC contract |
 
