@@ -520,7 +520,10 @@ rb_dark() {
 # founder-а, структурні висновки; дані — у корпусі естафет); підлога за ним.
 # 2026-12-03: 191 → 192 — журнал-двійник `log_project_stands_checks` (дослівна хроніка перевірок «чи проєкт стоїть»,
 # виселена з `user_solo_founder`: пункт стоячої вказівки став реєстром подій і тримав старт-члена core над стелею старту).
-CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-192}
+# 2026-12-03: 192 → 189 — ЗНИЖЕННЯ, і воно декларує втрату: три епізод-доми блоку Б1 перекорінення (хімія EBFC,
+# монета-купон, плагін Bio Research) злито в роутер-надгробок `project_ebfc_q1_paper_program` (⚖️ founder того ж дня;
+# READ-інвентар 107 клауз і вимір периметра — корпус естафет; повні тексти — тег корпусу pre-reroot-memory-merge-2026-12-03).
+CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-189}
 
 # Index reach — DERIVED, never a constant, and the reason is a correction to an
 # earlier draft of this very block. Reach and corpus size count different
