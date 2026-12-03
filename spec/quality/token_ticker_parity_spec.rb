@@ -61,9 +61,12 @@ RSpec.describe "token ticker parity: Ruby map ⟷ Solidity ERC20 symbol" do # ru
   # підсумовувались у `net_minted_supply`. Обидва carve-out'и — ЗОВНІШНІ токени
   # чужих мереж (Celo cUSD, Solana USDC); власного `.sol` вони не матимуть ніколи,
   # тож рядок тут постійний за побудовою, а не тимчасовий.
-  it "не має тікера без контракту, окрім зовнішніх cUSD і USDC" do
+  # ⊕ 2026-12-03 — список виріс удруге, і підстава ТИМЧАСОВА за побудовою: власний `.sol` SFC знято
+  # зрізом W4 (01_03 §4 ⊕ «П4 — W4», Р2), а значення `forest_coin` і його показ живуть до W1,
+  # позначені «без писача». Рядок «SFC» зникає разом із енумом у W1 — не раніше й не пізніше.
+  it "не має тікера без контракту, окрім зовнішніх cUSD і USDC та SFC без писача (до W1)" do
     expect(BlockchainTransaction::TOKEN_TICKERS.values - declared_symbols)
-      .to contain_exactly("cUSD", "USDC")
+      .to contain_exactly("cUSD", "USDC", "SFC")
   end
 
   it "покриває КОЖНЕ значення enum'а — і не тримає запису для неіснуючого типу" do
@@ -105,9 +108,10 @@ RSpec.describe "token ticker parity: Ruby map ⟷ Solidity ERC20 symbol" do # ru
     # ⚠️ Обидві осі цього гейта — символ і назва — мають ВЛАСНИЙ carve-out, і на
     # [ARCH.120] це коштувало другого проходу: правка символьного списку лишила
     # цей червоним. Заводячи зовнішній токен, оновлюй ОБИДВА, не один.
-    it "не має мітки без контракту, окрім зовнішніх Celo Dollar і USD Coin" do
+    # ⊕ 2026-12-03: «Silken Forest Coin» — та сама тимчасова підстава, що й тікер «SFC» вище (W4 → W1).
+    it "не має мітки без контракту, окрім зовнішніх Celo Dollar і USD Coin та SFC без писача (до W1)" do
       expect(base_labels.values.compact - declared_names)
-        .to contain_exactly("Celo Dollar", "USD Coin")
+        .to contain_exactly("Celo Dollar", "USD Coin", "Silken Forest Coin")
     end
   end
 
