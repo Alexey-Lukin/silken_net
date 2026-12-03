@@ -1774,7 +1774,7 @@ TEST(test_ema_no_overflow_at_max_inputs) {
 /* ---------- RTC DR10+DR12: the two-line HAL glue main.c wraps around the header's pack/restore ----------
  * The glue below mirrors main.c by hand (two reads / two writes); the packing itself is the header's.
  * NOTE: DR11 is owned by the 3rd anti-pingpong slot (mesh DID cache 8→3).
- * EMA vcap_x10 (≤55000 ≤ 2^16) is packed into the LOW 16 bits of DR12.
+ * EMA vcap_x10 (≤39000 ≤ 2^16) is packed into the LOW 16 bits of DR12.
  * DR12 layout: [valid:8 | count:8 | vcap_x10:16] — EMA_Pack_Dr12 / EMA_Restore.
  */
 
@@ -4696,12 +4696,34 @@ TEST(test_adc_vdda_nominal) {
 }
 
 TEST(test_adc_vdda_high_supply) {
-    /* Lower VREFINT_DATA ⇒ higher VDDA: 3300×1500/1200 = 4125 mV. */
-    ASSERT_EQ(Adc_Vdda_Mv(1200, 1500), 4125);
+    /* Lower VREFINT_DATA ⇒ higher VDDA: 3300×1500/1300 = 3807 mV (integer division). */
+    ASSERT_EQ(Adc_Vdda_Mv(1300, 1500), 3807);
 }
 
 TEST(test_adc_vdda_div_by_zero_guard) {
     ASSERT_EQ(Adc_Vdda_Mv(0, 1500), 0);   /* ADC fault → 0, no UB */
+}
+
+TEST(test_adc_vdda_live_window_is_inclusive) {
+    /* The live-MCU window: 1800 and 3900 mV are still measurements. */
+    ASSERT_EQ(Adc_Vdda_Mv(2750, 1500), ADC_VDDA_LIVE_MIN_MV);
+    ASSERT_EQ(Adc_Vdda_Mv(1269, 1500), ADC_VDDA_LIVE_MAX_MV);
+}
+
+TEST(test_adc_vdda_outside_live_window_is_unmeasured) {
+    /* A voltage no living MCU can have is a VREFINT fault, not a reading: 0 = «not measured». */
+    ASSERT_EQ(Adc_Vdda_Mv(1268, 1500), 0);   /* 3903 mV — above the absolute maximum */
+    ASSERT_EQ(Adc_Vdda_Mv(1200, 1500), 0);   /* 4125 mV */
+    ASSERT_EQ(Adc_Vdda_Mv(2751, 1500), 0);   /* 1799 mV — below the operating minimum */
+}
+
+TEST(test_adc_vdda_no_wraparound_into_live_window) {
+    /* 3300×1500/15 = 330 000 mV. A 16-bit cast would wrap it to 2320 mV — inside the window, a
+     * plausible voltage nobody measured. The bound is judged before the cast. */
+    uint32_t wide = 330000u;
+    ASSERT_EQ((uint16_t)wide, 2320);
+    ASSERT_EQ(Adc_Vdda_Mv(15, 1500), 0);
+    ASSERT_EQ(Adc_Vdda_Mv(1, 1500), 0);
 }
 
 TEST(test_adc_pin_full_scale) {
@@ -5572,6 +5594,9 @@ int main(void)
     RUN(test_adc_vdda_nominal);
     RUN(test_adc_vdda_high_supply);
     RUN(test_adc_vdda_div_by_zero_guard);
+    RUN(test_adc_vdda_live_window_is_inclusive);
+    RUN(test_adc_vdda_outside_live_window_is_unmeasured);
+    RUN(test_adc_vdda_no_wraparound_into_live_window);
     RUN(test_adc_pin_full_scale);
     RUN(test_adc_pin_two_thirds);
     RUN(test_adc_temp_wire_failed_read_is_sentinel);

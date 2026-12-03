@@ -34,11 +34,21 @@
 #define ADC_FULL_SCALE_12BIT  4095u          /* 2^12 − 1 */
 #define ADC_VREFINT_CAL_ADDR  0x1FFF75AAUL   /* uint16_t factory cal (firmware-only) */
 
-/* Реальна VDDA (мВ) з відліку каналу VREFINT та його заводської каліброванки. */
+/* VDDA, за якої МК фізично живий: 1.8 В — нижня робоча, 3.9 В — абсолютний максимум (DS13105
+ * Rev 12, Table 26 · Table 22 — за цитатою 01_03 §4 ⊕ Б3). Вимір поза ними — збій VREFINT. */
+#define ADC_VDDA_LIVE_MIN_MV  1800u
+#define ADC_VDDA_LIVE_MAX_MV  3900u
+
+/* Реальна VDDA (мВ) з відліку каналу VREFINT та його заводської каліброванки. 0 = «не виміряно»:
+ * АЦП мовчить (відлік 0) або результат лежить поза вікном живого МК — такої напруги МК мати не
+ * може, тож це збій VREFINT, а не вимір (03_01 §1.4). Межу судимо ДО зведення до 16 біт: відлік,
+ * що дав би понад 65535 мВ, інакше загорнувся б за модулем у правдоподібне число. */
 static inline uint16_t Adc_Vdda_Mv(uint16_t vrefint_raw, uint16_t vrefint_cal)
 {
     if (vrefint_raw == 0u) return 0u;        /* ADC-збій → 0, не ділимо на нуль */
-    return (uint16_t)(((uint32_t)ADC_VREFINT_CAL_MV * vrefint_cal) / vrefint_raw);
+    uint32_t mv = ((uint32_t)ADC_VREFINT_CAL_MV * vrefint_cal) / vrefint_raw;
+    if (mv < ADC_VDDA_LIVE_MIN_MV || mv > ADC_VDDA_LIVE_MAX_MV) return 0u;
+    return (uint16_t)mv;
 }
 
 /* Напруга на піні (мВ) для сирого відліку, за зміряною опорною VDDA. */
@@ -96,11 +106,6 @@ static inline int32_t Adc_Temp_C(uint16_t ts_raw, uint16_t vdda_mv,
     return ((norm - (int32_t)ts_cal1) * (ADC_TS_CAL2_TEMP_C - ADC_TS_CAL1_TEMP_C))
            / ((int32_t)ts_cal2 - (int32_t)ts_cal1) + ADC_TS_CAL1_TEMP_C;
 }
-
-/* VDDA, за якої МК фізично живий: 1.8 В — нижня робоча, 3.9 В — абсолютний максимум (DS13105
- * Rev 12, Table 26 · Table 22 — за цитатою 01_03 §4 ⊕ Б3). Вимір поза ними — збій VREFINT. */
-#define ADC_VDDA_LIVE_MIN_MV  1800u
-#define ADC_VDDA_LIVE_MAX_MV  3900u
 
 /* [Б3 · transitional] Опора для Adc_Temp_C: зміряна VDDA, коли вона в межах живого МК, інакше —
  * давні 3300, як до Б3 (збій VREFINT не стає ні сентинелом, що передає на морозі, ні −274 °C).
