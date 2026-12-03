@@ -51,8 +51,8 @@ RETIRED    = %w[ORACLE_PRIVATE_KEY].freeze                                # INF.
 #     2026-12-03 — each tag's own verify step, fake values over the NAMES GitHub then held:
 #     configured=true with the name, configured=false without. Deleted that day by the founder's
 #     verdict; no current workflow reads it.
-#   · GCP_SA_KEY — the only credential of the `terraform` job at tags v0.1.0–v0.3.0 and on the stale
-#     `copilot/*` branches (two on 2026-12-03; on one that job has no gate in front of it at all).
+#   · GCP_SA_KEY — the only credential of the `terraform` job at tags v0.1.0–v0.3.0 (and of two stale
+#     `copilot/*` branches, one with no gate in front of that job at all — deleted 2026-12-03).
 #     Absent today (CI is keyless — INF.22). ⊕ Added by the machine; the verdict named only the first.
 # An ERROR, not a zombie warning — ⊕ the machine's choice (the approved text said «в RETIRED»):
 # a zombie is clutter, this is a trigger.
