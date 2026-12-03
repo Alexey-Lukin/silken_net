@@ -1338,15 +1338,19 @@ static const SilkenCalendarOps soldier_calendar_ops = { Wall_Seconds_Now, Wall_C
 // [FW.52-г] Запис зібраного OTA-байткоду у contract-сторінку Flash, щоб boot
 // magic-check (RITE @ MRUBY_CONTRACT_FLASH_ADDR) завантажив його наступним reset'ом.
 // Чиста логіка (erase + dw-program + power-cut-safety: magic-dw ОСТАННІМ) живе у
-// flash_ota.c (host-тести test_flash_ota.c, 8/8). Тут — лише HAL-фаза (HAL_FLASH),
+// flash_ota.c (host-тести test_flash_ota.c). Тут — лише HAL-фаза (HAL_FLASH),
 // що компілюється/виконується на STM32 bench. MRUBY_CONTRACT_FLASH_ADDR=0x0803F000
 // = сторінка OTA_CONTRACT_PAGE (126).
+_Static_assert(FLASH_BASE + OTA_CONTRACT_PAGE * FLASH_PAGE_SIZE == MRUBY_CONTRACT_FLASH_ADDR,
+               "OTA_CONTRACT_PAGE (flash_ota.h) мусить бути сторінкою MRUBY_CONTRACT_FLASH_ADDR");
 static int Ota_Hal_Erase(void *io, uint8_t page)
 {
     (void)io;
+    if (page != OTA_CONTRACT_PAGE) return 0;   // ця обв'язка стирає лише сторінку контракту (старт кличе її сам)
     FLASH_EraseInitTypeDef ei = { .TypeErase = FLASH_TYPEERASE_PAGES, .Page = page, .NbPages = 1 };
     uint32_t page_err = 0;
     HAL_FLASH_Unlock();
+    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_SR_ERRORS);   // чужий слід не валить цю операцію (як у журналу логера)
     HAL_StatusTypeDef st = HAL_FLASHEx_Erase(&ei, &page_err);
     HAL_FLASH_Lock();
     return (st == HAL_OK && page_err == 0xFFFFFFFFu) ? 1 : 0;
@@ -1356,6 +1360,7 @@ static int Ota_Hal_Program(void *io, uint32_t byte_off, uint64_t v)
 {
     (void)io;
     HAL_FLASH_Unlock();
+    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_SR_ERRORS);
     HAL_StatusTypeDef st = HAL_FLASH_Program(FLASH_TYPEPROGRAM_DOUBLEWORD,
                                              MRUBY_CONTRACT_FLASH_ADDR + byte_off, v);
     HAL_FLASH_Lock();
@@ -2038,22 +2043,33 @@ int main(void)
   Lora_Phy_Apply_Rx(LORA_PHY_RX_CONTINUOUS_SOLDIER);
 
   // 5. Вибір контракту: Перевіряємо, чи є в Flash-пам'яті оновлений код
-  // Магію читає перевірене читання (flash_eccd.h): нечитабельний dw0 — 0, тобто вбудований контракт.
-  const int contract_rite =
-      (uint32_t)Silken_Flash_Read_Dw(MRUBY_CONTRACT_FLASH_ADDR) == 0x45544952u; // "RITE" у little-endian (ознака mruby байткоду)
-  if (contract_rite) {
+  // Магію "RITE" (ознака mruby-байткоду) читає перевірене читання (flash_eccd.h): нечитабельний
+  // dw0 — 0, тобто вбудований контракт.
+  // [SEC.20] Повний RITE ще не означає ціле тіло: обірване стирання сторінки (fallback-erase чи
+  // стирання перед записом OTA) може лишити його над dw з ECC double error, а VM читає тіло сирим
+  // вказівником — NMI поза перевіреним читанням зациклював би старт до перепрошивки по SWD. Тож
+  // до VM уся сторінка проходить перевіреним читанням: хоч один нечитабельний dw — вбудований
+  // контракт, а сторінку, що не прочиталась двічі поспіль, старт дотирає (чому стирати й ціна — шапка
+  // Flash_Contract_Boot_Usable, flash_ota.h). Кадр каже про це бітом reverted лише за спаленого
+  // припливу (Fw_Report_Compose: без змонтованого KV чи з припливом 0 звіт від живого контракту
+  // не відрізняється). Прохід іде лише під RITE: вузол без OTA його не платить. ⚠️ Тіло, що
+  // читається сміттям БЕЗ ECC-помилки, прохід не бачить, і VM його не ловить напевно (нога 00_07
+  // SEC.20). Сам ECCD на сторінці контракту — стенд, крок OTA-дня (RUNBOOK 2.5).
+  const int contract_live =
+      Flash_Contract_Boot_Usable(&g_ota_flash_ops, (void *)0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits);
+  if (contract_live) {
       current_contract_bytecode = (uint8_t*)MRUBY_CONTRACT_FLASH_ADDR;
   } else {
       current_contract_bytecode = (uint8_t*)SOLDIER_EMBEDDED_CONTRACT;
   }
 
   // [SEC.20] Wire-звіт contract-стану: спалений приплив (0x15) при зниклому
-  // "RITE" = сигнатура auto-fallback — саме той факт, що інакше розчинявся б
+  // "RITE" чи нечитабельній сторінці = сигнатура auto-fallback — саме той факт, що інакше розчинявся б
   // у здоровій baseline-телеметрії. Rails бачить його з кожного кадру.
   fw_contract_report = Fw_Report_Compose(
       soldier_kv_mounted,
       soldier_kv_mounted ? Ota_Version_Load(&soldier_kv) : 0u,
-      contract_rite,
+      contract_live,
       FIRMWARE_VERSION_ID);
 
   // =========================================================================

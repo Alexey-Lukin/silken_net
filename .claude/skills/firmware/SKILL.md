@@ -59,7 +59,7 @@ points, it does not restate (so it can't drift). Verify a fact at its home befor
 28. FEC on LoRa is the code rate, not a new layer: CR 4/5 and 4/6 only DETECT inside a packet, 4/7 and 4/8 correct one bit, and one constant switches them — `LORA_PHY_CR` in `firmware/common/lora_phy.h`
 29. A TX gate that judges the FRAME — dedup of «similar» frames, novelty, importance, utility — is refuted, not pending: it adds no gate over cadence and `m(Δt)`, and it silences the very beat the server reads growth from
 30. A stale error flag in `FLASH->SR` fails the NEXT Flash operation in WL-HAL without executing it — so Flash glue clears `FLASH_FLAG_SR_ERRORS` after unlock, before every program or erase
-31. A dw that a reset or a power loss tore mid-program can read on WL with an ECC double error — `FLASH_ECCR.ECCD` and an NMI — and the vendor `Default_Handler` spins, so the readers of runtime-written pages go through `Silken_Flash_Read_Dw` (`firmware/common/flash_eccd.h`), which returns 0 for it — all but the mruby VM's raw read of the contract body
+31. A dw that a reset or a power loss tore mid-program can read on WL with an ECC double error — `FLASH_ECCR.ECCD` and an NMI — and the vendor `Default_Handler` spins, so the readers of runtime-written pages go through `Silken_Flash_Read_Dw` (`firmware/common/flash_eccd.h`), which returns 0 for it — and the mruby VM reads raw, so boot walks the contract page first
 
 <!-- /FIRMWARE-GOTCHAS-INDEX -->
 
