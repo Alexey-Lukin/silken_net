@@ -18,6 +18,8 @@
 масштаб проходу головкою (аркуш §3 крок 3), а роздільність — 2σ.
 
 Залежність: pip install pyserial (Python 3.9 теж — пряму рахує сам скрипт)
+Суха репетиція циклу проти консолі образу: `make -C firmware/test ktr_stand`
+(firmware/test/ktr_stand_parity.py) — без плати й без pyserial.
 """
 
 from __future__ import annotations

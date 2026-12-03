@@ -1390,7 +1390,7 @@ TEST(test_cycle_season_on_ticks_keeps_the_journal_grid_without_a_gap_anchor)
  * у firmware/soldier/main.c). Рядки «# W,…» кажуть, що саме писали в журнал (вхід LogJ_Record):
  * перевірка звіряє дамп із записаним, а не з другою копією формату. Читає їх
  * logger_readout_parity.py (ціль `logger_readout`); зчитувач рядки «# …» пропускає. */
-static void fx_emit(void *io, const char *s, size_t n) { (void)io; fwrite(s, 1u, n, stdout); }
+static void fx_emit(void *io, const char *s, size_t n) { (void)io; fwrite(s, 1u, n, stdout); fflush(stdout); }
 static const LogCOps FX_OPS = { c_now, NULL, fx_emit, NULL };   /* логер пілота календаря не пише */
 
 static void fx_record(LogJ *j, uint32_t t, uint16_t reading, int8_t temp)
@@ -1434,9 +1434,56 @@ static int console_visit_fixture(void)
     return 0;
 }
 
+/* ── фікстура стенда (firmware/scripts/bench/07_ktr_stand.py) ───────────────────────────────────
+ * `--console-serve` — консоль образу як співрозмовник: банер `#S`, далі байти зі stdin ідуть у
+ * LogC_Feed/LogC_Exec, відповіді — у stdout. Після кожних FX_WINDOW_CMDS команд вікно «закривається»:
+ * плата без ключів скидається й відкриває нове з банером — як на стенді. «# W,…» — секунди годинника
+ * й те, що віддав шов measure (вхід рядка `#M`). `--console-serve-nosensor` — образ без датчика: M → «ERR,M».
+ * Співрозмовник — ktr_stand_parity.py (ціль `ktr_stand`). */
+#define FX_WINDOW_CMDS 4u
+static uint32_t FX_K;
+static void fx_meas(void *io, LogCMeas *m)
+{
+    (void)io;
+    const uint32_t k = FX_K++;
+    if (k == 5u) *m = (LogCMeas){ LOGJ_READING_NONE, -2, 512000u, 0u, LOGC_T_NONE };   /* збій датчика */
+    else *m = (LogCMeas){ (uint16_t)(20000u + 7u * (k % 1000u)), 0, 1024000u, 307200u + k % 1000u,
+                          2150 - 400 * (int32_t)(k % 16u) };
+    printf("# W,%lu,", (unsigned long)CLK);
+    if (m->reading == LOGJ_READING_NONE) printf("NA,"); else printf("%u,", (unsigned)m->reading);
+    printf("%d,%lu,%lu,", (int)m->rc, (unsigned long)m->raw_exc, (unsigned long)m->raw_wiper);
+    if (m->t_centi == LOGC_T_NONE) printf("NA\n"); else printf("%ld\n", (long)m->t_centi);
+}
+
+static int console_serve_fixture(int sensor)
+{
+    const LogCOps ops = { c_now, NULL, fx_emit, sensor ? fx_meas : NULL };
+    LogJ j;
+    LogCLine l = {0};
+    uint32_t in_window = 0;
+    mock_init();
+    CLK = CLK_2000 + 5u;
+    (void)LogJ_Mount(&j, &OPS, NULL, PG_DWS, MAX_PG, CAD);
+    LogC_Status(&j, &ops, NULL);                         /* банер першого вікна */
+    for (int c; (c = getchar()) != EOF; ) {
+        if (!LogC_Feed(&l, (char)c)) continue;
+        if (LogC_Exec(&j, &ops, NULL, &l) == LOGC_QUIT) break;
+        CLK += 2u;
+        if (++in_window == FX_WINDOW_CMDS) {             /* скид: нове вікно, новий банер */
+            in_window = 0;
+            l = (LogCLine){0};
+            (void)LogJ_Mount(&j, &OPS, NULL, PG_DWS, MAX_PG, CAD);
+            LogC_Status(&j, &ops, NULL);
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--console-visit") == 0) return console_visit_fixture();
+    if (argc > 1 && strcmp(argv[1], "--console-serve") == 0) return console_serve_fixture(1);
+    if (argc > 1 && strcmp(argv[1], "--console-serve-nosensor") == 0) return console_serve_fixture(0);
     printf("\n[FW.70] logger_journal — сторінковий журнал логера П3\n");
     RUN(test_valid_record_is_never_erased_pattern);
     RUN(test_data_pack_layout_roundtrip);
