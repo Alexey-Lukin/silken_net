@@ -497,8 +497,8 @@ class EwsAlert < ApplicationRecord
   #
   # 🔴 Повтор ВЛАСНОЇ претензії — no-op, і це не косметика: `update!` тут скинув
   # би `assigned_at`, тобто ЗАМІРЯНИЙ час приєднання, заради якого колонка й
-  # заводилась (Кат-A-сигнал `05_05 §2` «неприєднання Forester'а до інциденту в
-  # SLA»). Другий клік по кнопці мовчки покращував би власний SLA.
+  # заводилась (міра «неприєднання Forester'а до інциденту в SLA»; до зрізу W2
+  # вона ж була Кат-A-сигналом слешингу). Другий клік по кнопці мовчки покращував би власний SLA.
   def claim!(user)
     return true if assigned_to_id == user.id
     raise AlreadyAssigned if assigned_to_id.present?

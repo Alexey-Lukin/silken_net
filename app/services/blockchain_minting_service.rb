@@ -679,7 +679,7 @@ class BlockchainMintingService < ApplicationService
 
     Rails.logger.info "✅ [Web3] Clean sub-batch of #{txs.size} sent via batchMint. TX: #{tx_hash}"
   rescue StandardError => e
-    # [M6/ARCH.45] Розрізняємо збій ДО vs ПІСЛЯ broadcast (дзеркало ARCH.48 3-case для burn).
+    # [M6/ARCH.45] Розрізняємо збій ДО vs ПІСЛЯ broadcast.
     # EVM revert = tx НЕ полетіла (rare dry-run race) → безпечний individual-fallback. Мережева
     # помилка (timeout/connection) = batchMint МІГ полетіти в мемпул до втрати відповіді →
     # сліпий individual re-mint = DOUBLE-MINT. Ескалюємо у manual_review (звір Polygonscan), НЕ

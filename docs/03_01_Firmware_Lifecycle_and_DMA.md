@@ -995,7 +995,7 @@ void HAL_PWR_PVDCallback(void) {
     HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR1, 0u); // [FW.49] сентинел «не виміряно», не база перерваного пробудження
     // [ARCH.21] Сторожовий пес траєкторії — рятуємо Lorenz state симетрично до Phase 5.
     // Без цього rescue брауноут = втрата траєкторії = cold-start через HKDF на наступному
-    // boot'і = розрив growth_points streak = false slashing.
+    // boot'і = розрив growth_points streak і ризик хибного DCI-мисматчу проти живого здорового дерева.
 #if !FW2_CCM_ENABLED                       // [FW.66 (Б) · S5] CCM-збірка Лоренца не має
     if (lorenz_state_valid) {
         HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR16, float_to_uint32(lorenz_x));
