@@ -91,7 +91,7 @@ class DailyHealthRouter
   end
 
   # Кількість критично стресованих дерев за заданим порогом (consumer-specific:
-  # A передає AiInsight.slash_stress_threshold — DAO-live, default 0.83; GOV.1).
+  # A передає AiInsight.slash_stress_threshold — адмін-параметр, default 0.83; GOV.1).
   def critical_count(threshold)
     # 🔴 `.distinct` по `analyzable_id` — рахуємо ДЕРЕВА, а не РЯДКИ. Доти був голий
     # `.count`, і це тихо ламало інваріант «частка дерев»: unique-індекс

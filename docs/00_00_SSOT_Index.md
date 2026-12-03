@@ -38,7 +38,7 @@ _Top-down конституція системи: дані течуть зниз�
 | **5. Серверне ядро (The Engine)** | Rails 8.1 Omakase + PostgreSQL + Sidekiq: декодування L3, REST API, бізнес-логіка NaaS-контрактів | Модуль 04 ([`04_01`](04_01_Data_Models_and_Entities) · [`04_02`](04_02_Business_Logic_and_Services)) |
 | **6. Верифікація (The Truth)** | Драбина довіри [`05_02`](05_02_Proof_of_Growth_Pipeline): сьогодні L0 (custodial, приймається беззастережно); рунг L1 — атестація Королеви (QATT-v2) — soft-marker, не гейт, і живих Королев із ключами немає; Merkle-lineage тижневого якоря несе родовід даних, а hardware-origin — North-Star, не доведено; DCI Лоренца в ECB-ері — anti-fraud, не свідчення здоровʼя. peaq DID, IoTeX W3bstream і Filecoin — знято зрізом W5 ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131) | [`05_01`](05_01_Multichain_Architecture) · [`05_02`](05_02_Proof_of_Growth_Pipeline) |
 | **7. Фінанси (The Ledger)** | Polygon EVM — mint SCC/SFC; Chainlink DON oracle, Solana/Celo мікро-рейки й Polygon Hadron KYC — знято зрізом W5 | [`05_01`](05_01_Multichain_Architecture) · [`05_03`](05_03_Tokenomics_SCC_and_SFC) |
-| **7.5 Governance (The Parliament)** | On-chain: `SilkenGovernor` + `SilkenTimelock` (48h) + `ProtocolParameters` (registry параметрів), Flash-Loan-захист | [`05_06`](05_06_Governance_and_DAO) |
+| **7.5 Governance (The Parliament)** — ⚫ знято W4 | On-chain DAO (`SilkenGovernor`, `ProtocolParameters`, токен голосу SFC) знято зрізом W4 (⚖️ «П4 — W4», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); `SilkenTimelock` (48h) лишається адміном SCC до W1 | [`05_06`](05_06_Governance_and_DAO) — сторінка-залишок |
 | **8. Фіналізація (The Anchor)** | Ethereum L1 — щотижневий SHA-256 state root усієї економіки (rollup-стиль гарантія від збоїв сайдчейнів) | [`05_04`](05_04_Ethereum_L1_State_Anchor) |
 
 ### 🌐 Топологія Мережі (High-Level)
@@ -137,7 +137,7 @@ _DePIN-стек, Proof of Growth pipeline, токеноміка SCC/SFC, slashin
 - [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) (SCC ERC-20 + SFC governance-токен + Dynamic Tax)
 - [`05_04` — Ethereum L1 State Anchor](05_04_Ethereum_L1_State_Anchor) (Щотижневий Merkle state root — leaf0-агрегат + телеметрія-субкорені — в Ethereum mainnet)
 - [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) (Політика штрафів: negligence/force-majeure/indeterminate + формула + anti-fraud; insurance — ⚫ знято W3)
-- [`05_06` — Governance and DAO](05_06_Governance_and_DAO) (On-chain governance: SilkenGovernor/Timelock/ProtocolParameters + Flash-Loan-захист)
+- [`05_06` — Governance and DAO](05_06_Governance_and_DAO) (сторінка-залишок: on-chain DAO знято зрізом W4; Timelock — адмін SCC до W1)
 
 ## 🚀 Модуль 06: DevOps та Інфраструктура (The Matrix)
 

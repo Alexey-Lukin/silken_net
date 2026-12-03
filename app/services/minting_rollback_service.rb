@@ -198,7 +198,7 @@ class MintingRollbackService < ApplicationService
     ActiveRecord::Base.transaction do
       tx.wallet.with_lock do
         # Legacy-fallback (rows до locked_points-ери мінтились на 10k-дефолті) —
-        # свідомо КОНСТАНТА-дефолт, не DAO-live значення (GOV.1): governance-зміна
+        # свідомо КОНСТАНТА-дефолт, не поточне адмін-значення (GOV.1): адмін-зміна
         # порогу не має переоцінювати історичне розблокування.
         owed_points = tx.locked_points || (tx.amount * TokenomicsEvaluatorWorker::EMISSION_THRESHOLD).to_i
 

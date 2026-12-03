@@ -5,6 +5,7 @@
 > **⏳ Станом на 2026-07-24.** Спирається на зовнішнє право/ринок, що рухається незалежно від нас — перед використанням звіряй актуальність.
 > **⚠️ Не юридична / податкова / фінансова порада.** Робочий вхід у платну консультацію з фахівцем, не її заміна.
 > **Дім стану:** [`00_07`](../../00_07_Action_Plan_Tracker.md) — UNI.20 (DCO — §🗄️ 2026-10-12, політика — `00_01 §8`) / BIZ.24 (SBOM/CRA); суміжні BIZ.22 · UNI.16 · BIZ.20 · UNI.3; DOC-T.47 — закритий.
+> ⊕ **2026-12-03 — on-chain DAO, токен голосу SFC і реєстр параметрів знято зрізом W4** (⚖️ «П4 — W4», [`01_03 §4`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)): згадки DAO · SFC · `SilkenGovernor` · `ProtocolParameters` нижче описують знятий механізм; Timelock — адмін SCC до W1. Чернетку переписує крок 3 [`00_07`](../../00_07_Action_Plan_Tracker.md) DOC-T.131 — до того жоден її текст не йде фахівцеві без звірки.
 
 **Дата:** 2026-07-24 · **Тип:** best-practices gap-analysis (web-research 2025-26 + наші артефакти), **НЕ юридична порада**
 **Вхідні артефакти:** [`entity_structure`](../legal/entity_structure.md) (token-контур/фази) · [`securities_review`](../legal/securities_review.md) (securities fact-pattern F1–F15) · [`trademark_brief`](../legal/trademark_brief.md) · [`R2_offshore_token_securities`](../research/R2_offshore_token_securities.md) · [`R5_trademark_ip`](../research/R5_trademark_ip.md)

@@ -5,9 +5,11 @@ decisions are made and who makes them.
 
 > **Not to be confused with the on-chain DAO.** This page is about governance of the
 > *software project* (this repository). The protocol's *on-chain* parameter governance
-> — the SFC DAO / `SilkenGovernor` + 48 h Timelock — is a separate, product-level
-> mechanism that governs the deployed protocol, not the development of this repo. It is
-> documented in [`docs/05_06`](docs/05_06_Governance_and_DAO.md).
+> — the SFC DAO / `SilkenGovernor` — was removed by the W4 cut on 2026-12-03; what stays
+> on-chain is the 48 h `SilkenTimelock` as the SCC admin until the W1 cut
+> ([`docs/05_03`](docs/05_03_Tokenomics_SCC_and_SFC.md), standing-powers registry) and a
+> keyless admin on the weekly L1 anchor ([`docs/05_04`](docs/05_04_Ethereum_L1_State_Anchor.md) §10).
+> [`docs/05_06`](docs/05_06_Governance_and_DAO.md) is now a page-remainder.
 
 ## Model — single maintainer (benevolent dictator)
 

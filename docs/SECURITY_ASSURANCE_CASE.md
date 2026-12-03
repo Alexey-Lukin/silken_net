@@ -185,8 +185,9 @@ exact crypto modes and the deployment hardening) in `SECURITY.md` and canon
   (`app/policies/`) cover the predicate surfaces (funds, PII) and role gates guard the
   API base controller; thin controllers and AASM state machines make state changes non-bypassable.
 - **Least privilege / separation of privilege** — on-chain roles gated by `onlyRole(...)`, admin actions
-  routed through `SilkenTimelock` (48h delay; flash-loan defense, E.35), `mint()`/`slash()` on separate
-  keys.
+  on SCC routed through `SilkenTimelock` (48h delay), `mint()`/`slash()` on separate keys; the weekly
+  anchor's admin is a keyless address from deployment. (The on-chain DAO and its flash-loan defense,
+  E.35, were removed by the W4 cut, 2026-12-03.)
 - **Defense in depth** — anomaly/tamper telemetry is zeroed for minting in *both* firmware and backend; the
   `manual_review` double-spend guard; no weak crypto anywhere (no MD5/SHA-1/DES/RC4).
 - **Economy of mechanism** — the project's explicit YAGNI "lazy-senior" ladder and Ruthless Pruning
@@ -289,8 +290,8 @@ The claims above are backed by enforced, automated evidence — not by assertion
 - **Static analysis (SAST).** Brakeman (Rails) and cppcheck (firmware C) run in `ci.yml`, whose
   `CI passed` aggregate is a merge-required branch-protection check on `main` — a finding blocks the
   merge; cppcheck's MISRA C:2012 addon is opt-in and advisory, not part of the gate. Slither + Aderyn
-  (Solidity, fail-on-high), **Halmos + hevm** symbolic proofs (`test/symbolic/`; seven of the nine carry both engines) and **Foundry + Medusa**
-  property-fuzzing (`test/invariant/`, `test/medusa/`) add depth on the token/governance contracts; they
+  (Solidity, fail-on-high), **Halmos + hevm** symbolic proofs (`test/symbolic/`; all four — SCC-only since the W4 cut — carry both engines) and **Foundry + Medusa**
+  property-fuzzing (`test/invariant/`, `test/medusa/`) add depth on the token contract; they
   run in the separate `solidity_audit.yml`, whose **`Solidity passed` aggregate is a merge-required
   branch-protection check on `main`** (OPS.15, landed 2026-07-19) — each job also fails on its own
   findings, and a red audit now physically blocks the merge. CodeQL (default setup, 6 languages) and

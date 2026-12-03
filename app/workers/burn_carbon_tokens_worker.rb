@@ -19,7 +19,7 @@ class BurnCarbonTokensWorker
   #   вироку множить ТРИ DAO-параметри — кожен новий як окремий слот перетворив би
   #   сигнатуру на власну поверхню дрейфу. Ключі РЯДКОВІ: Sidekiq `strict_args`
   #   пропускає лише JSON-нативне, символи не переживають серіалізацію.
-  #   `nil` → сервіс читає DAO-live сам (див. оголошену стелю в його шапці).
+  #   `nil` → сервіс читає поточний адмін-параметр сам (див. оголошену стелю в його шапці).
   def perform(organization_id, naas_contract_id, tree_id = nil, contractual = false,
               target_date = nil, verdict_params = nil)
     frozen = verdict_params || {}

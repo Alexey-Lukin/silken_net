@@ -14,7 +14,7 @@ class BlockchainMintingService < ApplicationService
   # [B-05 FIX]: Цільовий поріг балансу DAO Treasury (у токенах SCC).
   # Якщо баланс DAO Treasury < порогу — Dynamic Tax активний (2% від емісії).
   # Якщо баланс >= порогу — податок вимикається, бенефіціари емісії отримують 100%.
-  # [S6.17]: Поріг тепер читається з SystemParameter (governance-aware).
+  # [S6.17]: Поріг тепер читається з SystemParameter (адмін-параметр).
   DEFAULT_INSURANCE_POOL_THRESHOLD = 100_000
 
   WEI_MULTIPLIER = 10**18
@@ -166,7 +166,7 @@ class BlockchainMintingService < ApplicationService
     signer = Web3::OracleSigner.for(:minter)
 
     # [SAFETY]: Перевірка балансу Оракула
-    # [INF.22] Threshold configurable через SystemParameter (governance-aware, 24h cache).
+    # [INF.22] Threshold configurable через SystemParameter (адмін-параметр, 24h cache).
     min_oracle_matic = (SystemParameter.current(:oracle_min_balance_matic, default: 0.05) || 0.05).to_f
     balance = client.get_balance(signer.address)
     # 🔴 [ВИМІРЯНО 2026-09-05] НУЛЬ ≠ ВИЧЕРПАННЯ, і формулювання це стверджувало.
@@ -215,6 +215,8 @@ class BlockchainMintingService < ApplicationService
     end
 
     # 🔴 [DOC-T.89, ⚖️ 2026-08-26] SFC-мінт ЗАБЛОКОВАНО до активації governance (SEC.1).
+    # ⊕ 2026-12-03: `SilkenGovernor` і SFC знято зрізом W4 — розбір арифметики Governor'а
+    # нижче описує знятий контракт; гард лишається до W1 «без писача» (позначка нижче).
     #
     # Підстава не «ще не готово», а арифметика Governor'а — але ПЕРЕМІРЯНА, бо перша її
     # редакція пережила власний предмет: quorum рахувався від `totalSupply` ЛИШЕ до

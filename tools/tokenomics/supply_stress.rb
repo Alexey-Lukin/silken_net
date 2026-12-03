@@ -3,7 +3,7 @@
 # frozen_string_literal: true
 
 # [E.67] Стрес-тест СТАБІЛЬНОСТІ SUPPLY протоколу — параметрична модель, single-source.
-# Канон (05_03 · 05_06 §7) ПОСИЛАЄТЬСЯ сюди, не restate'ить magnitude:
+# Канон (05_03 · 04_01 SystemParameter) ПОСИЛАЄТЬСЯ сюди, не restate'ить magnitude:
 # редагуєш число — тут, канон тримає лише висновки.
 # Дзеркало scc_rate.rb (E.63) / queen_energy_budget.rb (HW.39).
 #
@@ -68,7 +68,7 @@ PARAMS = {
   # ── емісія ──────────────────────────────────────────────────────────────────
   scc_per_tree_year: 50.0, # канон-арбітр 05_03; realistic — REALISTIC_SCC_PER_TREE_YEAR, стеля 326 [E.63]
   max_supply: 1_000_000_000.0, # SilkenCarbonCoin.sol MAX_SUPPLY — constant
-  # ── dynamic tax (05_03 · 05_06 §7) ──────────────────────────────────────────
+  # ── dynamic tax (05_03 · 04_01) ─────────────────────────────────────────────
   dynamic_tax_rate: 0.02,          # bounds 0 .. 0.10
   insurance_pool_threshold: 100_000.0, # SCC; податок ON поки treasury нижче
   # ── slashing (05_05 §3) ─────────────────────────────────────────────────────

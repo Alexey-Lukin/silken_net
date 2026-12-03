@@ -48,8 +48,8 @@ PARAMS = {
   u_temp_drift_c: 5.0,    # MAX_TEMP_DRIFT — АПРІОРНА межа (DeviceCalibration)
   temp_span_c: 135.0,     # SAFE_TEMP_RANGE = -45..90 → domain of validity
   u_vcap_coeff: 0.2,      # MAX_VCAP_TOLERANCE — 20%, теж апріорна межа
-  # ── конверсія (05_06 §7 · 05_03) ───────────────────────────────────────────
-  emission_threshold_gp: 10_000.0, # GP на 1 SCC; DAO-live, definitional
+  # ── конверсія (05_03 · 04_01) ──────────────────────────────────────────────
+  emission_threshold_gp: 10_000.0, # GP на 1 SCC; адмін-параметр, definitional
   coverage_k: 2.0                  # k=2 ≈ 95% (GUM §6.2 розширена невизначеність)
 }.freeze
 

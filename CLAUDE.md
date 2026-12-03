@@ -121,8 +121,8 @@ deploy/alloy · terraform                  # infra
 
 Моделі, API, pipeline-кроки, web3-деталі, deploy, активні блокери — **НЕ тут**: відповідний скіл (§2) + `docs/`.
 
-## 8. Solidity / Foundry (контракти SCC/SFC/Governance/Anchor)
+## 8. Solidity / Foundry (контракти SCC/Timelock/Anchor)
 
 **Дім контрактів:** `contracts/*.sol` + парні тести `contracts/test/{Name}.t.sol`; конфіг — `contracts/foundry.toml`. Контракт-спека, ролі й roadmap → [`05_03`](docs/05_03_Tokenomics_SCC_and_SFC.md); **тест-конвенції Foundry** (`test_`/`testRevert_`/`testFuzz_`, `vm.expectRevert` з предметом) та інваріант-гейти → [`04_06 §B.2`](docs/04_06_Testing_Guide_and_Coverage.md) п.6/6а; операційний прогін і CI-аудит → скіл `web3-pipeline`.
 
-💰 **Інлайн — розкол ключів на грошовому шляху:** `slash()` = `SLASHER_ROLE`, `mint()` = `MINTER_ROLE`, **фізично різні ключі** (E.2); решта адмін-ролей — через Timelock, крім `pause`. Рядок про роль пишуть із бекенд- і деплой-сесій, де `web3-pipeline` не інвокується. `Solidity passed` — required-чек branch protection (OPS.15); ⚠️ прямий push власника required-периметр обходить, тож на цьому шляху стоїть лише локальний `pre-push`.
+💰 **Інлайн — розкол ключів на грошовому шляху:** `slash()` = `SLASHER_ROLE`, `mint()` = `MINTER_ROLE`, **фізично різні ключі** (E.2); адмін SCC — Timelock (до W1), крім `pause`; адмін якоря — адреса без ключа (`05_04 §10`). Рядок про роль пишуть із бекенд- і деплой-сесій, де `web3-pipeline` не інвокується. `Solidity passed` — required-чек branch protection (OPS.15); ⚠️ прямий push власника required-периметр обходить, тож на цьому шляху стоїть лише локальний `pre-push`.

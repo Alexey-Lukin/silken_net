@@ -16,7 +16,7 @@ RSpec.describe BlockchainTransaction, type: :model do
     # непокритою була гілка «маркер слешу є, напрямок не burn»). Тобто гард, чия
     # єдина робота — не дати тихо завищити емісію, стояв недоведеним: зняття
     # `errors.add` лишалось зеленим. Ціна промаху названа в самій моделі — напрямок
-    # годує `net_minted_supply`, а той годує L1-якір і базу розміру спалення.
+    # годує `net_minted_supply`, а той годує базу розміру спалення (L1-якір — до розшивання 2026-11-29).
     it "відхиляє slash-інтент, що не несе напрямку :burn (гард ARCH.95 справді кусає)" do
       tx = build(:blockchain_transaction,
                  sourceable: create(:naas_contract), direction: :mint)

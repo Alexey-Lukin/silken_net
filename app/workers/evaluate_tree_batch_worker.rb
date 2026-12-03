@@ -21,7 +21,7 @@ class EvaluateTreeBatchWorker
   def perform(wallet_ids, cycle_id)
     stats = { processed: 0, minted: 0, errors: 0 }
     # [GOV.1] Один поріг на весь чанк (One-Home: TokenomicsEvaluatorWorker.emission_threshold,
-    # DAO-live) — mid-batch governance-зміна не розщеплює чанк на два курси конверсії.
+    # адмін-параметр) — mid-batch адмін-зміна не розщеплює чанк на два курси конверсії.
     threshold = TokenomicsEvaluatorWorker.emission_threshold
 
     Wallet.where(id: wallet_ids).find_each do |wallet|

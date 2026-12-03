@@ -150,7 +150,7 @@ RSpec.describe EvaluateTreeBatchWorker, type: :worker do
   end
 
   describe "emission threshold (GOV.1 one-home)" do
-    it "mints at the DAO-live threshold from TokenomicsEvaluatorWorker" do
+    it "mints at the admin-parameter threshold from TokenomicsEvaluatorWorker" do
       tree = create(:tree, status: :active)
       wallet = create(:wallet, tree: tree, balance: 6_000)
       allow(TokenomicsEvaluatorWorker).to receive(:emission_threshold).and_return(5_000)

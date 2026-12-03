@@ -269,7 +269,7 @@ module Treasury
                          "нові #{token_type} mint-батчі тримаються :pending до TTL-expiry/reset."
     end
 
-    # [INF.22] Resolves the wallet entry into a runtime config with governance-aware thresholds.
+    # [INF.22] Resolves the wallet entry into a runtime config with admin-parameter (SystemParameter) thresholds.
     # SystemParameter.current reads from 24h cache → no DB hit on every monitor cycle.
     def build_config(wallet)
       min_balance = (SystemParameter.current(wallet[:param_key], default: wallet[:min_balance]) || wallet[:min_balance]).to_f

@@ -515,7 +515,7 @@ OtaPackagerService → 512-byte chunks → Queen poll-fetch [FW.60] → LoRa →
 > - **Edge Reinforcement Learning:** tabular Q-learning з 12-state × 4-action lookup для прийняття рішень (sleep_extend / normal / sample_extra / emergency_tx); reward = days-to-next-VBAT_OK. State buffer — Flash-KV ([`03_01 §2.3`](03_01_Firmware_Lifecycle_and_DMA)) / SRAM (RTC-розкладка практично повна; DR20+ не існують на WLE5 — [`03_01 §2`](03_01_Firmware_Lifecycle_and_DMA)).
 > - **Координація з mruby evolutionary algorithms у [`03_04`](03_04_mruby_Lorenz_Attractor)** — спільна `device-side learning loop` між TinyML (perception) і Lorenz contract (decision).
 >
-> **Безпекова прірва:** self-evolution + Web3-economic rewards = attack surface для adversarial reward poisoning. Mitigation — Auto-Immune Sentinel ([`05_06 §5`](05_06_Governance_and_DAO) + [`05_06 §5`](05_06_Governance_and_DAO)).
+> **Безпекова прірва:** self-evolution + Web3-economic rewards = attack surface для adversarial reward poisoning. Mitigation — Auto-Immune Sentinel ([`05_06 §5`](05_06_Governance_and_DAO)). [⊕ 2026-12-03: Sentinel знято зрізом W4 (⚖️ «П4 — W4» Р4) — ідея лише в тегу `pre-w4-cut-2026-12-03`, тож mitigation цієї прірви в каноні зараз немає; повернення — новим поданням.]
 >
 > 🔴 **Compute Budget Paradox — L1 не «self-evolves» фізично, і це не оцінка, а арифметика.** Перелік вище — інвентаризація того, **чому це неможливо** у поточному hardware envelope, а не план запуску на Soldier:
 >

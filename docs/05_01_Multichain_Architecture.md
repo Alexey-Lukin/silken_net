@@ -21,7 +21,7 @@
 | [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Токеноміка (SCC/SFC контракти) |
 | [`05_04` — Ethereum L1 State Anchor](05_04_Ethereum_L1_State_Anchor) | Ethereum L1 фіналізація (state root) |
 | [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | Slashing/burn-політика (що тригерить вилучення SCC) |
-| [`05_06` — Governance and DAO](05_06_Governance_and_DAO) | DAO governance (Governor/Timelock у стеку контрактів) |
+| [`05_06` — Governance and DAO](05_06_Governance_and_DAO) | Сторінка-залишок: on-chain DAO знято зрізом W4; Timelock — адмін SCC до W1 |
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | Chain-сервіси (`Blockchain::Orchestrator`) |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Open backlog (DR §8; супутникового свідка знято зрізом W3, деталі вище) |
 
@@ -79,19 +79,17 @@ SilkenNet не покладається на один блокчейн. Для �
 
 #### 5. Polygon (Primary EVM)
 
-Головна артерія системи. Тут розгорнуті наші ключові смарт-контракти (`SilkenCarbonCoin.sol`, `SilkenForestCoin.sol`, `SilkenGovernor.sol`, `SilkenTimelock.sol`, `ProtocolParameters.sol`). Вибраний через низьку вартість транзакцій та сумісність з EVM.
+Головна артерія системи. Тут розгортаються наші смарт-контракти грошового шляху (`SilkenCarbonCoin.sol`, `SilkenTimelock.sol` — адмін SCC до W1); DAO-контракти (`SilkenGovernor.sol`, `ProtocolParameters.sol`, `SilkenForestCoin.sol`) знято зрізом W4 ([`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W4»). Вибраний через низьку вартість транзакцій та сумісність з EVM.
 
 | Параметр | Значення |
 |----------|----------|
 | **Сервіси** | `BlockchainMintingService`, `BlockchainBurningService`, `ChainAuditService`, `MintingRollbackService` |
 | **Воркери** | `MintCarbonCoinWorker`, `BurnCarbonTokensWorker`, `BlockchainConfirmationWorker`, `TokenomicsEvaluatorWorker` |
-| **Черги** | `web3_critical` (мінтинг, підтвердження), `critical` (спалювання), `web3_emission` (токеноміка), `web3_low` (governance sync) |
-| **ENV** | `ALCHEMY_POLYGON_RPC_URL`, `ORACLE_MINTER_PRIVATE_KEY`, `ORACLE_SLASHER_PRIVATE_KEY` (dedicated-only — legacy `ORACLE_PRIVATE_KEY` retired [INF.22]; [E.2] розділені ключі mint/slash, blast-radius), `CARBON_COIN_CONTRACT_ADDRESS`, `PROTOCOL_PARAMETERS_CONTRACT_ADDRESS` |
+| **Черги** | `web3_critical` (мінтинг, підтвердження), `critical` (спалювання), `web3_emission` (токеноміка) |
+| **ENV** | `ALCHEMY_POLYGON_RPC_URL`, `ORACLE_MINTER_PRIVATE_KEY`, `ORACLE_SLASHER_PRIVATE_KEY` (dedicated-only — legacy `ORACLE_PRIVATE_KEY` retired [INF.22]; [E.2] розділені ключі mint/slash, blast-radius), `CARBON_COIN_CONTRACT_ADDRESS` |
 | **Спеки** | `spec/services/blockchain_minting_service_spec.rb`, `spec/services/blockchain_burning_service_spec.rb`, `spec/services/chain_audit_service_spec.rb`, `spec/services/minting_rollback_service_spec.rb` |
 
-**Governance DAO (✅ ARCH.4) — дім [`05_06`](05_06_Governance_and_DAO), тут лише факт розгортання.**
-
-На Polygon поруч із токенами розгорнуті `SilkenGovernor`, `SilkenTimelock` (48 год) і `ProtocolParameters` (on-chain registry параметрів). ⛔ **Параметри голосування, quorum-база, перелік well-known keys і пʼять захистів від flash-loan тут НЕ дублюються — виміряно й відкинуто 2026-09-04 (DOC-T.98):** оголошений скоуп картки §1 (реєстр [`00_06 §2`](00_06_SSOT_Documentation_Standard)) є `роль · сервіс-клас · воркер · черга · retry · activation-стан`, і governance-параметрів у ньому немає; а сама пара `ProtocolParameters.sol` ⟷ `ParameterSyncWorker` стоїть під HARD-гейтом (`scripts/governance_key_sync.rb`), який цю копію не бачить.
+**Governance DAO — ⚫ знято зрізом W4** (⚖️ founder 2026-12-03, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W4»; сторінка-залишок [`05_06`](05_06_Governance_and_DAO)): `SilkenGovernor`, `ProtocolParameters` із воркером синку й токен голосу SFC не розгортаються; `SilkenTimelock` (48 год) лишається адміном SCC до W1. Тіло цього абзацу — тег `pre-w4-cut-2026-12-03`.
 
 
 **Guard Clauses (BlockchainMintingService):**
@@ -99,7 +97,7 @@ SilkenNet не покладається на один блокчейн. Для �
 2. `oracle_status_fulfilled?` (enum method, prefix) — Chainlink Oracle підтвердив (**лише Path 1**)
    ⚫ Обидва гарди мертві після зрізу W5: писачів (IoTeX, диспетчер і колбек Chainlink) знято, вхід у Path 1 — теж; гарди йдуть із W1 ([`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W5»).
 3. `wallet.kyc_approved_for_minting?` [KYC.1] — KYC бенефіціара адреси (власна → власний статус; custodial → успадковує org), **усі шляхи**; non-approved → per-tx SKIP
-4. Oracle balance ≥ `0.05 MATIC` (default; `oracle_min_balance_matic` — governance-aware [INF.22]) — достатньо газу
+4. Oracle balance ≥ `0.05 MATIC` (default; `oracle_min_balance_matic` — адмін-параметр `SystemParameter` [INF.22]) — достатньо газу
 5. Kredis distributed lock `lock:web3:oracle:<addr>` (`MINT_LOCK_TTL`, стеля `Kredis::MAX_LOCK_TTL` [S6.5]) — серіалізує nonce підписанта. Від подвійного мінту рядка захищає НЕ TTL, а claim під `FOR UPDATE` [ARCH.62]: найгірший легальний прохід не обмежений жодним TTL
 6. **[ARCH.62]** per-token circuit-break — `mint_circuit_broken?(token_type)` (Kredis `mint:circuit_broken:<token>`, ставить `Treasury::MonitorService` при volume-аномалії за `:mint_circuit_breaker_enabled`); tripped → HOLD того токена у `:pending` (re-runnable, **НЕ** escalate), fail-open на Redis-збої. Inert default → [`00_07` ARCH.62](00_07_Action_Plan_Tracker)
 
@@ -155,7 +153,7 @@ SilkenNet не покладається на один блокчейн. Для �
 
 ## 📜 3. Смарт-Контракти на Polygon — де вони живуть (поверхня → [`05_03`](05_03_Tokenomics_SCC_and_SFC))
 
-На Polygon розгорнуто **`SilkenCarbonCoin` (SCC)** — utility-токен емісії, і **`SilkenForestCoin` (SFC)** — governance-токен; поруч із ними `SilkenTimelock`, `SilkenGovernor`, `ProtocolParameters` (дім — [`05_06`](05_06_Governance_and_DAO)) і `StateRootAnchor` на Ethereum L1 (дім — [`05_04`](05_04_Ethereum_L1_State_Anchor)).
+На Polygon — **`SilkenCarbonCoin` (SCC)**, utility-токен емісії, і `SilkenTimelock` (адмін SCC до W1); SFC-токен, `SilkenGovernor` і `ProtocolParameters` знято зрізом W4 ([`05_06`](05_06_Governance_and_DAO) — сторінка-залишок); `StateRootAnchor` — на Ethereum L1 (дім — [`05_04`](05_04_Ethereum_L1_State_Anchor)).
 
 > 🏠 **One-Home: сигнатури функцій, події, ієрархія ролей і матриця дозволів — [`05_03`](05_03_Tokenomics_SCC_and_SFC), і тільки там.** Там вони стоять **під arity-гейтом** (`scripts/solidity_signature_arity_check.rb`, HARD у `docs.yml`), який червонить розходження з `contracts/*.sol`; будь-яка копія поза цим гейтом старіє мовчки — саме те, що тут і сталося.
 >

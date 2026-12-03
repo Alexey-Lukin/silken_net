@@ -80,7 +80,7 @@ class BlockchainBurningService < ApplicationService
   #   (безпечний бік), знизили → burn БІЛЬШИЙ за підставу, на якій тригер спрацював.
   #   ⚖️ Підстава протягування — не «акуратність», а принцип, уже ратифікований для дати:
   #   вирок судиться правом на момент ПОДІЇ, не на момент виконання.
-  #   `nil` → сервіс читає DAO-live сам (tree-death / contractual — dClimate знято зрізом W3 — тригери порога
+  #   `nil` → сервіс читає поточний адмін-параметр сам (tree-death / contractual — dClimate знято зрізом W3 — тригери порога
   #   не мають, бо розміру з вибірки не питають).
   # @param slash_gamma [Numeric, nil] показник опуклої кривої, ЗАФІКСОВАНИЙ тригером
   # @param penalty_factor_max [Numeric, nil] стеля множника, ЗАФІКСОВАНА тригером
@@ -94,7 +94,7 @@ class BlockchainBurningService < ApplicationService
   #   порога вісьмома рядками вище.
   #   ⚠️ **Стеля оголошена: заморожує ЛИШЕ статистичний канал.** Інші тригери
   #   (смерть дерева · contractual; третій, dClimate, знято зрізом W3) параметрів не передають і читають
-  #   DAO-live у момент виконання — і це не половинчастий фікс, а другий ЗВʼЯЗНИЙ
+  #   поточний адмін-параметр у момент виконання — і це не половинчастий фікс, а другий ЗВʼЯЗНИЙ
   #   режим: їхній вирок не виводиться з ВИБІРКИ, тож інваріанта «тригер ≡ розмір»
   #   там нема чому порушувати, а розрив диспатч→виконання в них — один хоп черги.
   def initialize(organization_id, naas_contract_id, source_tree: nil, contractual: false,
@@ -132,7 +132,7 @@ class BlockchainBurningService < ApplicationService
     }
   end
 
-  # [SLASH-1] Поріг вироку: зафіксований тригером, інакше DAO-live на цю мить.
+  # [SLASH-1] Поріг вироку: зафіксований тригером, інакше поточний адмін-параметр на цю мить.
   # Дзеркало `effective_target_date` — та сама форма для тієї самої пари.
   def effective_stress_threshold
     @effective_stress_threshold ||= (@stress_threshold || AiInsight.slash_stress_threshold).to_f
@@ -594,7 +594,7 @@ class BlockchainBurningService < ApplicationService
   #   • дані Є, 0 critical    → ліс здоровий → 0 шкоди → 0 slash
   #   • genuine no-data → nil → magnitude indeterminate → `perform` робить freeze (§3.2 асиметрія,
   #     дзеркало `flag_data_blackout!`), НЕ 100% worst-case
-  # [ARCH.46] Поріг = `AiInsight.slash_stress_threshold` (той САМИЙ DAO-live поріг, що ТРИГЕРИТЬ
+  # [ARCH.46] Поріг = `AiInsight.slash_stress_threshold` (той САМИЙ поріг-адмін-параметр, що ТРИГЕРИТЬ
   # слеш у `ContractHealthCheckService` — GOV.1; раніше хибне `≥ 1.0` → помірний стрес давав
   # critical=0 → 100% over-burn). Дата прокинута від health-check (`effective_target_date`).
   #
@@ -624,7 +624,7 @@ class BlockchainBurningService < ApplicationService
       analyzable_type: "Tree", analyzable_id: @cluster.trees.active.select(:id), target_date: effective_target_date
     )
     # 🔴 Дві осі ОДНОГО інваріанта «тригер ≡ розмір» — міряти ТИМ САМИМ порогом і рахувати
-    # ДЕРЕВА, а не РЯДКИ. (1) Поріг — DAO-live метод, не константа: константа = лише
+    # ДЕРЕВА, а не РЯДКИ. (1) Поріг — метод над адмін-параметром, не константа: константа = лише
     # default-fallback, тож будь-який голос за `:stress_threshold` (bounds 0.5..1.0) розводив
     # поріг спрацювання і поріг розміру, а обидва доми стверджували протилежне.
     # (2) `.distinct` по `analyzable_id`: unique-індекс `idx_ai_insights_unique_report` включає
@@ -923,7 +923,7 @@ class BlockchainBurningService < ApplicationService
     @slash_gamma ||= (@frozen_slash_gamma || SystemParameter.current(:slash_gamma, default: DEFAULT_SLASH_GAMMA)).to_f
   end
 
-  # DAO-governed ceiling on the penalty MULTIPLIER (not the final slash_ratio). Memoized.
+  # Admin-parameter ceiling on the penalty MULTIPLIER (not the final slash_ratio). Memoized.
   def penalty_factor_max
     @penalty_factor_max ||= (@frozen_penalty_factor_max ||
       SystemParameter.current(:slash_penalty_factor_max, default: DEFAULT_PENALTY_FACTOR_MAX)).to_f

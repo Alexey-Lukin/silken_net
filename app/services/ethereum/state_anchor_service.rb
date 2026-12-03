@@ -183,7 +183,7 @@ module Ethereum
       signer = Web3::OracleSigner.for(:anchor)
 
       # [BLOCKER-4] Inline guard clause — перевірка балансу ETH перед відправленням.
-      # [INF.22] Threshold configurable через SystemParameter (governance-aware, 24h cache).
+      # [INF.22] Threshold configurable через SystemParameter (адмін-параметр, 24h cache).
       min_balance_wei = self.class.min_balance_wei
       balance = client.get_balance(signer.address)
       # 🔴 [ВИМІРЯНО 2026-09-06] НУЛЬ ≠ ВИЧЕРПАННЯ — четверта нога вже ратифікованого

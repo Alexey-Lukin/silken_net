@@ -179,7 +179,7 @@ class Tree < ApplicationRecord
   scope :fresh_signal, ->(threshold = SILENCE_THRESHOLD) { where(last_seen_at: threshold.ago..) }
   # ⛔ [SLASH-1, 2026-08-25] Тут стояв `scope :critical_stress` — знято як мертву гілку
   # (нуль викликачів поза власною спекою). Ніс ТРИ пастки одночасно, і кожна коштувала б
-  # першому ж читачеві: сирий `0.8` замість DAO-live `AiInsight.slash_stress_threshold`
+  # першому ж читачеві: сирий `0.8` замість адмін-параметра `AiInsight.slash_stress_threshold`
   # (дефолт `0.83`) · СТРОГЕ `>` там, де обидва живі споживачі порога беруть `>=` ·
   # `joins(:ai_insights)` без `.distinct`, тож дерево з N інсайтами поверталось би N разів
   # — рівно та лічба РЯДКІВ замість ДЕРЕВ, яка вже роздувала спалення 813 → 2000 SCC

@@ -225,7 +225,7 @@ RSpec.describe BlockchainBurningService do
       # 🔴 [⚖️ 2026-07-30 · GOV.1] Поріг РОЗМІРУ мусить рухатись за DAO-голосом так само, як
       # поріг ТРИГЕРА — інакше `AiInsight::SLASH_STRESS_THRESHOLD`-константа тихо розводить
       # половини інваріанта ARCH.46. Дзеркало «respects a raised stress_threshold» на тригер-боці.
-      it "сайзить damage за DAO-live порогом, не за константою (ARCH.46 тригер ≡ розмір)" do
+      it "сайзить damage за поточним порогом-адмін-параметром, не за константою (ARCH.46 тригер ≡ розмір)" do
         create(:system_parameter, key: "stress_threshold", value: "0.9",
                                   value_type: "float", category: "alerts")
         other_tree = create(:tree, cluster: cluster)
@@ -928,28 +928,28 @@ end
       expect(service.send(:calculate_slash_ratio, 1.0, 2.0)).to eq(1.0)
     end
 
-    it "reads GAMMA from SystemParameter (DAO-governed)" do
+    it "reads GAMMA from SystemParameter (admin parameter)" do
       allow(SystemParameter).to receive(:current).and_call_original
       allow(SystemParameter).to receive(:current).with(:slash_gamma, default: 1.3).and_return(2.0)
       # γ=2.0 → 0.5^2 × 1.0 = 0.25
       expect(service.send(:calculate_slash_ratio, 0.5)).to be_within(1e-9).of(0.25)
     end
 
-    # 🔴 [DOC-T.89] Заморожений закон вироку БʼЄ DAO-live. Без цього піна сама
+    # 🔴 [DOC-T.89] Заморожений закон вироку БʼЄ поточний адмін-параметр. Без цього піна сама
     # заморозка не має чим почервоніти: усі приклади вище конструюють сервіс БЕЗ
-    # неї, тож читають DAO-live і лишились би зеленими при повністю знятому каналі.
+    # неї, тож читають поточний адмін-параметр і лишились би зеленими при повністю знятому каналі.
     #
     # Сценарій відтворює реальне вікно: тригер зняв γ=1.3, а між диспатчем і
     # виконанням DAO проголосував за 2.0. Напрямок несучий — `damage^γ` при
-    # damage<1 УБУВАЄ по γ, тож DAO-live дав би МЕНШИЙ burn, ніж підстава, на якій
+    # damage<1 УБУВАЄ по γ, тож поточний адмін-параметр дав би МЕНШИЙ burn, ніж підстава, на якій
     # тригер спрацював. Пін вимагає саме замороженого числа, не «якогось».
-    it "uses the verdict law frozen at the TRIGGER, not the DAO-live value at execution" do
+    it "uses the verdict law frozen at the TRIGGER, not the live admin value at execution" do
       allow(SystemParameter).to receive(:current).and_call_original
       allow(SystemParameter).to receive(:current).with(:slash_gamma, default: 1.3).and_return(2.0)
 
       frozen = described_class.new(organization.id, naas_contract.id, slash_gamma: 1.3)
 
-      # Заморожена γ=1.3 → 0.5^1.3 ≈ 0.4061; DAO-live γ=2.0 дала б 0.25.
+      # Заморожена γ=1.3 → 0.5^1.3 ≈ 0.4061; поточна адмін-γ=2.0 дала б 0.25.
       expect(frozen.send(:calculate_slash_ratio, 0.5)).to be_within(1e-9).of(0.5**1.3)
       expect(frozen.send(:calculate_slash_ratio, 0.5)).not_to be_within(1e-9).of(0.25)
     end
@@ -961,7 +961,7 @@ end
 
       frozen = described_class.new(organization.id, naas_contract.id, penalty_factor_max: 2.0)
 
-      # pf=5.0 клемпиться ЗАМОРОЖЕНОЮ стелею 2.0 → 0.5^1.3 × 2.0; DAO-live дала б ×5.0.
+      # pf=5.0 клемпиться ЗАМОРОЖЕНОЮ стелею 2.0 → 0.5^1.3 × 2.0; поточна адмін-стеля дала б ×5.0.
       expect(frozen.send(:calculate_slash_ratio, 0.5, 5.0)).to be_within(1e-9).of((0.5**1.3) * 2.0)
     end
   end

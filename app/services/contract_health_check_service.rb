@@ -45,7 +45,7 @@ class ContractHealthCheckService < ApplicationService
     # [GOV.1] Обидва пороги — адмін-параметри (SystemParameter; межі — SystemParameter::BOUNDS); Rational
     # із to_s — точна десяткова частка без IEEE-похибки на межі (спадок Rational(1,5)).
     # [SLASH-1] Поріг читається РІВНО РАЗ і далі подорожує з вироком: те саме число
-    # сайзить damage у `BlockchainBurningService`. Доти кожна половина читала DAO-live
+    # сайзить damage у `BlockchainBurningService`. Доти кожна половина читала поточний адмін-параметр
     # у свій момент, тож голос між диспатчем і виконанням розводив тригер і розмір.
     stress_threshold = AiInsight.slash_stress_threshold
     critical_insights_count = router.critical_count(stress_threshold)

@@ -72,6 +72,7 @@ class ChainAuditService < ApplicationService
   #
   # [ARCH.97] Формула переїхала в One-Home `BlockchainTransaction.net_minted_supply`:
   # її другим споживачем став L1-якір, а два доми дискримінатора розійшлися б тихо.
+  # ⊕ З розшивання 2026-11-29 якір грошових сум не читає (DOC-T.131); дім лишається один.
   def fetch_db_scc_total
     BlockchainTransaction.net_minted_supply(:carbon_coin).to_f
   end
