@@ -7,6 +7,8 @@
 
 ---
 
+> ⚫ **Б2 (2026-12-04):** the sections and blocks of scripts 50 · 54 · 56 · 59 · 64 · 66 · 89 · 91 · 92 · 97 · 101 · 104 · 105 · 106 · 108 · 116 · 126 · 127 · 128 · 129 were cut with the scripts (verdict «Б2 — застосування», `01_03 §4`); where a live section below still names one of them, the body is at tag `pre-b2-cut-2026-12-04`.
+
 ## HW.34 — Central Bus Conductor (monolithic; thermal + mechanical)
 
 Spec home and every ratified decision → [`01_01 §1.4`](../../../01_01_Coaxial_Gyroid_Topology_and_PEEK.md); what is still open → `00_07` HW.34.

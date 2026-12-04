@@ -4919,3 +4919,38 @@ def test_thin_rod_dendrometer_support_is_self_consistent():
         "includes their own in-wood rod loop",
     ):
         assert phrase in v, phrase
+
+
+def test_z_stack_residual_rule_and_ratified_rung():
+    """`52`'s residual rule and its ratified rung, held without `104` (cut by Б2, `01_03 §4` ⊕ «Б2 — застосування»).
+
+    These asserts lived inside `104`'s invariants test but read only `52` and `90`, so they outlive it: `52` CARRIES its
+    residual ⌈µm⌉ with the raw RSS beside it (⚖️ founder 2026-11-08, 00_07 HW.43; 02_02 §3.5), its members combine as an
+    RSS, and its L3 rung is the ratified minimal mitigation (⚖️ 2026-10-21).
+
+    CAN catch: the helper sliding back to nearest (0.1111 is where the two rules part); a cached escalation row that
+    disagrees with the helper applied to its own raw (a stale cache); `90`'s input residuals drifting off `52`'s members
+    by the closed form; the ratified rung's label moving in `52`'s cache. CANNOT catch: a writer that bypasses the helper
+    with round(x, 3) on today's rows (nearest and ceiling coincide on all three); whether L3 should stay the pick once the
+    capsule mount is submitted (a verdict, not a number).
+    """
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("s52_rule", REPO / "tools/in_silico/scripts/52_z_stack_tolerance.py")
+    s52 = importlib.util.module_from_spec(spec)
+    sys.modules["s52_rule"] = s52
+    spec.loader.exec_module(s52)
+
+    def c3(x):
+        return math.ceil(round(x * 1000, 9)) / 1000
+    z52 = json.loads((MECHANICAL / "z_stack_tolerance.json").read_text(encoding="utf-8"))
+    res90 = json.loads((MECHANICAL / "pogo_thermal_gap.json").read_text(encoding="utf-8"))["inputs"]["mitigation_residual_mm_52"]
+    cnc, half_step = s52.TOL_PZ["CNC_radome"], s52.SPACER_STEP / 2
+    assert s52.carried_um(0.1111) == 0.112 and s52.carried_um(0.112) == 0.112
+    for m in z52["mitigation_escalation"]:
+        assert m["residual_pz"] == s52.carried_um(m["residual_pz_raw"]), m["label"]
+    assert c3(math.hypot(cnc, half_step)) == res90["L1 spacer only"]
+    assert c3(math.hypot(cnc / 2, half_step)) == res90["L2 spacer + bayonet hard-stop"]
+    l3 = f"L3 spacer {s52.SPACER_STEP_FINE:g} mm + bayonet hard-stop"
+    assert c3(math.hypot(cnc / 2, s52.SPACER_STEP_FINE / 2)) == res90[l3]
+    assert z52["minimal_mitigation_ratified"]["label"] == l3
