@@ -235,8 +235,10 @@ variable "github_repository" {
 }
 
 # [SEC.17] Oracle signing keys (silken-sign-ew1) are created only when this is
-# true — the custody move to Cloud KMS is a founder-local, pre-mainnet act
+# true — the custody move to Cloud KMS was a founder-local, pre-mainnet act
 # (00_07 SEC.17; docs/06_04 §5.5). Default false = `plan` no-op.
+# ⊕ [DOC-T.131 · W1] SEC.17 is archived and §5.5 is a tombstone: the minter these keys
+# were for left with the Polygon mint, so no code consumes them (06_04 §5.6: rent).
 variable "enable_oracle_signing_keys" {
   description = "Create the silken-sign-ew1 keyring with the oracle-minter/oracle-slasher HSM secp256k1 keys (SEC.17)"
   type        = bool

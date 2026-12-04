@@ -14,8 +14,9 @@
 #     адреса бенефіціара custodial-мінту та її KYC-статус (рантайм-писача `approved` не було з W5);
 #   · `trees.peaq_did_compromised` (W5: читав лише мінт-гард);
 #   · колонки PATH 1 на `telemetry_logs` — `verified_by_iotex`, `zk_proof_ref`, `chainlink_request_id`,
-#     `oracle_status`, `merkle_leaf` — з пʼятьма партиційованими індексами (ARCH.53: PATH 1 мертвий
-#     із W5; seal-guard `merkle_leaf` стеріг уже стемпнуті рядки «до W1»);
+#     `oracle_status` — і штамп архів-батчу `merkle_leaf` (E.60, не PATH 1), разом із пʼятьма
+#     партиційованими індексами (ARCH.53: PATH 1 мертвий із W5; seal-guard `merkle_leaf` стеріг уже
+#     стемпнуті рядки «до W1»);
 #   · `tree_families.carbon_sequestration_coefficient` (Q2: вага зарахування балів у гаманець).
 # ⛔ ЛИШАЮТЬСЯ: `telemetry_logs.growth_points` і `leaf_version`/`raw_record`/`ema_delta_t_s`/
 # `qatt_envelope_sha256` (Б4 + лист якоря v2, CHECK `telemetry_logs_leaf_version_shape` недоторканий),
@@ -45,6 +46,11 @@
 # (дописуються в кінець таблиць, тож порядок колонок у дампі інший за анкер), таблиці, партиції,
 # індекси й FK — дослівним DDL з анкера `structure.sql` (той самий стан каталогу, зокрема
 # `blockchain_transactions_default` без власного PK, як в анкері); даних не повертає.
+# ⚠️ Стеля `down`: індекси `ON ONLY telemetry_logs` дістають дочірні лише в партиціях анкера
+# (`_default`, `y2026m08…m11`). Партиція, яку `PartitionMaintenanceWorker` створив пізніше
+# (`y2026m12…`), лишить батьківський індекс INVALID, доки дочірній не створити й не приєднати
+# руками (`CREATE INDEX … ON <партиція>` + `ALTER INDEX … ATTACH PARTITION`). Біжить лише на dev,
+# тож циклу по `pg_inherits` тут свідомо немає.
 class RemoveW1MintData < ActiveRecord::Migration[8.1]
   def up
     safety_assured do

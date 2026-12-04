@@ -5,9 +5,10 @@ module Mrv
   # ==========================================================================
   # 🍃 MRV TELEMETRY LEAF (canonical leaf-формула Merkle-дерев — ARCH.12/E.60)
   # ==========================================================================
-  # ОДИН дім leaf-формули для обох якорів (Eth-L1 state_root · Polygon
-  # archive_root) і mint-lineage вікон: leaf = детермінований CIDv1 канонічного
-  # payload'а запису телеметрії (`05_02 §E.60`). Скаляри пінені явно — бо
+  # ОДИН дім leaf-формули тижневого якоря Eth-L1 (state_root) і його lineage-бандла
+  # (`Mrv::LineageReportService`): leaf = детермінований CIDv1 канонічного payload'а
+  # запису телеметрії (`05_02 §E.60`). ⊕ [DOC-T.131 · W5/W1] Архів-якір Polygon
+  # (`archive_root`) і mint-lineage вікна знято разом із їхніми трактами. Скаляри пінені явно — бо
   # JSON.generate(BigDecimal) дає scientific-notation, JSON.generate(Time) —
   # залежить від бібліотеки, а enum-рядок міняється при rename ключа:
   #   z_value    → BigDecimal#to_s("F") (plain "23.45"; NULL лишається null —

@@ -8,8 +8,8 @@ require "rails_helper"
 #      голою — там вона друкується сирою точністю схеми, а не тим форматом,
 #      який обрав дизайн (`04_04 §2`).
 #   2. рукописна пара `.to_f.round(` у view-дереві — це друга копія формули
-#      дому форматування; формат кличуть домом (`formatted_points` — бали,
-#      `formatted_amount` — гроші), ніколи не пишуть на місці.
+#      дому форматування; формат кличуть домом (`formatted_amount` — гроші; дім балів
+#      `formatted_points` знято зрізом W1), ніколи не пишуть на місці.
 #
 # 🔴 ПІДСТАВА МІНЯЛАСЬ ДВІЧІ — читай, перш ніж посилатись на цей гейт.
 # Народився він як гейт РЕНДЕРОВНОСТІ: Phlex друкував `BigDecimal` ПОРОЖНІМ
@@ -74,14 +74,15 @@ RSpec.describe "Phlex не друкує BigDecimal", type: :model do
   # Конвертори, після яких у блок їде вже НЕ BigDecimal. `\.round\b(?!\()` —
   # саме без аргументу: `round` дає Integer, `round(2)` лишає BigDecimal.
   #
-  # 🔴 `formatted_(points|amount)\(` — це НЕ послаблення, а перенесення ключа
+  # 🔴 `formatted_amount\(` — це НЕ послаблення, а перенесення ключа
   # на ЦЕНТРАЛІЗАТОР (§Guard-craft #23): One-Home зробив `.to_f.round(2)`
-  # внутрішньою справою домів, тож гейт, ключований на літеральній формі,
+  # внутрішньою справою дому, тож гейт, ключований на літеральній формі,
   # червонив би рівно ті вузли, які щойно стали правильними. Ключ на імені
-  # методу строгіший: метод ГАРАНТУЄ тип і має власних носіїв
-  # (`points_precision_home_spec` + пін дому нижче), тоді як `.to_f` посеред
-  # виразу нічого про решту виразу не обіцяє.
-  def safe_conversion = /\.to_f|\.to_i|\.to_s|\.round\b(?!\()|sprintf|format\(|number_|formatted_(points|amount)\(/
+  # методу строгіший: метод ГАРАНТУЄ тип і має власного носія (пін дому нижче),
+  # тоді як `.to_f` посеред виразу нічого про решту виразу не обіцяє.
+  # ⊕ [DOC-T.131 · W1] Другий дім (`formatted_points`) знято з балами гаманця — його імʼя з
+  # ключа прибрано, щоб повернений метод не проходив сюди мовчки без власного носія.
+  def safe_conversion = /\.to_f|\.to_i|\.to_s|\.round\b(?!\()|sprintf|format\(|number_|formatted_amount\(/
 
   def bare_decimal_renders
     re_col = Regexp.union(decimal_names)
@@ -149,8 +150,8 @@ RSpec.describe "Phlex не друкує BigDecimal", type: :model do
 
       #{bare_decimal_renders.join("\n      ")}
 
-      Лік: клич дім формату (`formatted_points` — бали · `formatted_amount` —
-      гроші, `04_04 §2`). Для БЕЗРОЗМІРНОЇ величини (координата, z_value)
+      Лік: клич дім формату (`formatted_amount` — гроші, `04_04 §2`; дому
+      балів після W1 немає). Для БЕЗРОЗМІРНОЇ величини (координата, z_value)
       чесна форма — `.to_f` без округлення. ⚠️ `.round(2)` НЕ рятує — на
       BigDecimal він повертає BigDecimal.
     MSG
@@ -164,8 +165,8 @@ RSpec.describe "Phlex не друкує BigDecimal", type: :model do
 
       #{handwritten_rounding.join("\n      ")}
 
-      Лік: `formatted_points(x)` для балових величин, `formatted_amount(x)` для
-      грошових (SCC/USD) — дім і обґрунтування точності → `04_04 §2`.
+      Лік: `formatted_amount(x)` для грошових (USD) — дім і обґрунтування
+      точності → `04_04 §2`; дім балів (`formatted_points`) знято зрізом W1.
     MSG
   end
 end

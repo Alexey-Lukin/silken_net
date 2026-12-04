@@ -150,8 +150,9 @@ RSpec.describe "filter_parameter_logging initializer" do # rubocop:disable RSpec
         # тут свідомо). Класифікація потрібна ОБОМ таблицям окремо — саме тому
         # гейт і почервонів: `users.locale` був у списку наперед, `organizations`
         # — ні, і асиметрія вилізла рівно на міграції [I18N.1].
-        "organizations" => %w[name registry_id data_region hadron_kyc_status
-                              crypto_public_address locale]
+        # ⊕ [DOC-T.131 · W1] `hadron_kyc_status`/`crypto_public_address` знято з allow-list разом із
+        # колонками: повернена колонка з тим самим імʼям мусить пройти класифікацію заново.
+        "organizations" => %w[name registry_id data_region locale]
       }
     end
 

@@ -954,11 +954,16 @@ RSpec.describe EwsAlert, type: :model do
     end
   end
 
-  # Дім алерту про газ оракульного гаманця: ідентичність — ПАРА (мережа, підписант).
-  # Продюсери — грошовий монітор і семплер якоря, тож і дедуп, і одужання мусять
-  # бути рівно завширшки з парою — ні вужчі, ні ширші.
+  # Дім алерту про газ оракульного гаманця: ідентичність — ПАРА (мережа, підписант), тож і
+  # дедуп, і одужання мусять бути рівно завширшки з парою — ні вужчі, ні ширші. Живий
+  # продюсер один (семплер якоря, ethereum/anchor; грошовий монітор знято зрізом W1).
+  # 🔴 Сусіди нижче — фікстури, і кожен відрізняється від пари РІВНО ОДНІЄЮ віссю
+  # (`ssot-maintenance` guard-craft #187): сусід, що різниться обома осями, пропустив би
+  # мутанта, який ключує лише одну з них.
   describe "газ оракульного гаманця — .oracle_balance_low! / .oracle_balance_recovered!" do
     let(:pair) { { network: "ethereum", signer: "anchor" } }
+    let(:same_network) { { network: "ethereum", signer: "other_signer" } }
+    let(:same_signer) { { network: "other_network", signer: "anchor" } }
     let(:low) { { balance: "0.001000", currency: "ETH", min_threshold: "0.010000", ratio: 0.1 } }
 
     it "піднімає один активний алерт на пару і мовчить на дублі" do
@@ -970,15 +975,17 @@ RSpec.describe EwsAlert, type: :model do
       expect(described_class.where(message_key: "oracle_balance_low").count).to eq(1)
     end
 
-    it "тримає пари нарізно — чужий алерт дедупом не є" do
-      described_class.oracle_balance_low!(network: "polygon", signer: "minter", **low)
+    it "тримає пари нарізно — сусід по одній осі дедупом не є" do
+      described_class.oracle_balance_low!(**same_network, **low)
+      described_class.oracle_balance_low!(**same_signer, **low)
 
       expect(described_class.oracle_balance_low!(**pair, **low)).to be_persisted
     end
 
     it "закриває лише алерт своєї пари" do
       mine = described_class.oracle_balance_low!(**pair, **low)
-      other = described_class.oracle_balance_low!(network: "polygon", signer: "minter", **low)
+      by_signer = described_class.oracle_balance_low!(**same_network, **low)
+      by_network = described_class.oracle_balance_low!(**same_signer, **low)
 
       closed = described_class.oracle_balance_recovered!(**pair, balance: "0.500000", threshold: "0.010000",
                                                                  currency: "ETH")
@@ -986,7 +993,8 @@ RSpec.describe EwsAlert, type: :model do
       expect(closed).to eq(mine)
       expect(mine.reload.status).to eq("resolved")
       expect(mine.resolution_log.last["key"]).to eq("oracle_balance_recovered")
-      expect(other.reload.status).to eq("active")
+      expect(by_signer.reload.status).to eq("active")
+      expect(by_network.reload.status).to eq("active")
     end
 
     it "повертає nil, коли закривати нічого" do

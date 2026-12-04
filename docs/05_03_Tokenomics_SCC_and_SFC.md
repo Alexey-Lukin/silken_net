@@ -195,7 +195,7 @@ contracts/foundry.toml               # ✅ Foundry config: solc 0.8.38, EVM canc
 
 ## 🗳️ Governance DAO (Законодавча Гілка Влади) → 05_06 — ⚫ знято зрізом W4
 
-> ⚫ **On-chain DAO знято цілком 2026-12-03** (⚖️ founder 2026-12-03, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W4»). Сторінка-залишок — [`05_06`](05_06_Governance_and_DAO); тіло цього розділу — тег `pre-w4-cut-2026-12-03`. Що пережило зріз: параметри — адмін-сховище `SystemParameter` (межі — `SystemParameter::BOUNDS`, [`04_01`](04_01_Data_Models_and_Entities)); Timelock — адмін SCC до W1 (реєстр стоячих повноважень вище). ⊕ 2026-12-04: Timelock знято з репо зрізом W1 разом із SCC; його тестнетні ролі — реєстр стоячих повноважень вище.
+> ⚫ **On-chain DAO знято цілком 2026-12-03** (⚖️ founder 2026-12-03, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W4»). Сторінка-залишок — [`05_06`](05_06_Governance_and_DAO); тіло цього розділу — тег `pre-w4-cut-2026-12-03`. Що пережило зріз: параметри — адмін-сховище `SystemParameter` (межі — `SystemParameter::BOUNDS`, [`04_01`](04_01_Data_Models_and_Entities) [⊕ 2026-12-04: `BOUNDS` знято зрізом W1 — межу рядок несе власними `min_value`/`max_value`]); Timelock — адмін SCC до W1 (реєстр стоячих повноважень вище). ⊕ 2026-12-04: Timelock знято з репо зрізом W1 разом із SCC; його тестнетні ролі — реєстр стоячих повноважень вище.
 
 ## 🔍 Smart Contract Audit Roadmap
 

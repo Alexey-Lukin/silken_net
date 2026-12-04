@@ -68,21 +68,23 @@ RSpec.describe Web3::LocalEnvSigner do
 
   # RpcConnectionPool.client_for is a per-thread cache — a signer holding a client would
   # duplicate that cache and survive `reset!`. The client is a per-call parameter.
-  # ⚠️ Без `gas_limit:` навмисно: клієнт-дубль не є `Eth::Client`, тож обидва виміри шва (оцінка
-  # ліміту й резерв газу) мусять його ПРОПУСТИТИ, а kwargs лишитись недоторканими — це й
-  # стверджує рівність `with(…, sender_key:)` без жодного доданого ключа.
+  # ⚠️ Клієнт-дубль не є `Eth::Client`, тож резерв газу мусить його ПРОПУСТИТИ, а kwargs —
+  # лишитись недоторканими: рівність `with(…, sender_key:, gas_limit:)` без жодного доданого
+  # ключа це й стверджує. (`gas_limit:` — обовʼязковий kwarg шва з W1, `KeySigner`.)
   it "takes the client per call rather than holding one" do
     other_client = instance_double(Eth::Client)
     allow(client).to receive(:transact).and_return("0x#{'f' * 64}")
     allow(other_client).to receive(:transact).and_return("0x#{'e' * 64}")
 
     signer = described_class.new(private_key)
-    signer.transact(client, contract, "storeStateRoot")
-    signer.transact(other_client, contract, "storeStateRoot")
+    signer.transact(client, contract, "storeStateRoot", gas_limit: 90_000)
+    signer.transact(other_client, contract, "storeStateRoot", gas_limit: 90_000)
 
     aggregate_failures do
-      expect(client).to have_received(:transact).with(contract, "storeStateRoot", sender_key: key_double)
-      expect(other_client).to have_received(:transact).with(contract, "storeStateRoot", sender_key: key_double)
+      expect(client).to have_received(:transact)
+        .with(contract, "storeStateRoot", sender_key: key_double, gas_limit: 90_000)
+      expect(other_client).to have_received(:transact)
+        .with(contract, "storeStateRoot", sender_key: key_double, gas_limit: 90_000)
     end
   end
 end

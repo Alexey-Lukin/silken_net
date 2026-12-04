@@ -20,14 +20,18 @@ require "rails_helper"
 # ІСНУВАННЯ там, де дефект у ПОКРИТТІ» (`ssot-maintenance` §Guard-craft #8). Цей гейт
 # закриває саме вісь покриття й GOV.3 не дублював. ⊕ 2026-12-03: GOV.3 знято зрізом W4 —
 # межі мають один дім (`SystemParameter::BOUNDS`), який читають і сіди, і продовий
-# bootstrap, тож пари для звірки не лишилось.
+# bootstrap, тож пари для звірки не лишилось. ⊕ 2026-12-04: `BOUNDS` і продовий bootstrap
+# знято зрізом W1 (DOC-T.131) — межу рядок несе лише власними `min_value`/`max_value`.
 #
 # 🔒 Стелі, названі чесно:
 #   · Судиться ДОСТАВКА, ніколи ДОРЕЧНІСТЬ значення. Прочитаний ключ із безглуздим
 #     числом пройде.
-#   · Читачі беруться ЛІТЕРАЛАМИ. Динамічних сайтів у дереві НЕМАЄ: єдиний
-#     (`treasury/monitor_service` — ключ із мапи гаманців) знято зрізом W1
-#     (DOC-T.131). Зʼявиться такий споживач — його треба оголосити в
+#   · Читачі беруться ЛІТЕРАЛАМИ. Динамічних сайтів у периметрі скану (`app/**/*.rb`,
+#     `lib/**/*.rb`) НЕМАЄ: єдиний (`treasury/monitor_service` — ключ із мапи гаманців)
+#     знято зрізом W1 (DOC-T.131). ⚠️ Поза периметром (`.rake` скан не читає) один є —
+#     `lib/tasks/treasury.rake` бере `param_key` гаманця семплера якоря, тобто
+#     `oracle_min_balance_eth`, який і так читає літералом `Ethereum::StateAnchorService`.
+#     Зʼявиться такий споживач у периметрі — його треба оголосити в
 #     `DYNAMIC_READERS` поіменно, і це свідома ціна за те, що статичний скан не
 #     бачить обчисленого ключа.
 #   · Перемога цього гейта — ПОРОЖНЯ множина порушень, тож живість він доводить
@@ -54,10 +58,15 @@ module SystemParameterDeliveryGate
 
   # Ключі, прочитані ЛІТЕРАЛОМ. Дві форми виклику, обидві реальні в дереві:
   # `current(:key…)` і `current_values(key: …)`.
+  # 🔴 Повнорядкові коментарі відкидаються ДО скану: докстрінг `SystemParameter` наводить
+  # приклади рівно на обидва засіяні ключі, тож скан із коментарями «доставляв» їх сам —
+  # прибраний справжній читач лишав гейт зеленим (виміряно мутацією 2026-12-04, адверсар W1).
+  # Стеля: коментар у хвості рядка коду (`x # SystemParameter.current(:k)`) лишається видимим.
   def literal_read_keys(sources)
     sources.flat_map do |src|
-      src.scan(/SystemParameter\.current\(\s*:([a-z0-9_]+)/).flatten +
-        src.scan(/SystemParameter\.current_values\(([^)]*)\)/m).flatten.flat_map { |a| a.scan(/([a-z0-9_]+):/).flatten }
+      code = src.each_line.grep_v(/\A\s*#/).join
+      code.scan(/SystemParameter\.current\(\s*:([a-z0-9_]+)/).flatten +
+        code.scan(/SystemParameter\.current_values\(([^)]*)\)/m).flatten.flat_map { |a| a.scan(/([a-z0-9_]+):/).flatten }
     end.uniq
   end
 
@@ -88,10 +97,13 @@ RSpec.describe "SystemParameter delivery", type: :model do
   # `oracle_min_balance_eth` і `tree_silence_threshold_hours`), прочитаних 9 → 3 (ці два +
   # `nonexistent_key`). Запасу більше немає: підлога = живий лік, і зняття ще одного ключа
   # почервонить ліхтар — так і має бути, бо тоді перевіряти буде нічого.
+  # ⊕ [DOC-T.131 · W1-фікси] Прочитаних 3 → 2: скан більше не читає коментарів, тож `nonexistent_key`
+  # (приклад у шапці моделі) з популяції випав — лишились два справжні читачі
+  # (`Ethereum::StateAnchorService`, `TreeStalenessSweepWorker`). Підлога = живий лік.
   it "is a live check (the seed file and the read surface are both non-empty)" do
     expect(SystemParameterDeliveryGate.seeded_keys.size).to be >= 2,
                                                             "парсер сідів дав замало ключів — форма запису змінилась, гейт осліп"
-    expect(SystemParameterDeliveryGate.literal_read_keys(SystemParameterDeliveryGate.code_sources).size).to be >= 3,
+    expect(SystemParameterDeliveryGate.literal_read_keys(SystemParameterDeliveryGate.code_sources).size).to be >= 2,
                                                                                                             "скан читачів дав замало ключів — форма виклику змінилась, гейт осліп"
   end
 
@@ -112,6 +124,12 @@ RSpec.describe "SystemParameter delivery", type: :model do
     it "counts a literal reader (positive control)" do
       expect(SystemParameterDeliveryGate.literal_read_keys([ "SystemParameter.current(:some_knob, default: 1)" ]))
         .to eq([ "some_knob" ])
+    end
+
+    it "does not count a reader named only in a comment (negative control)" do
+      docstring = "  #   SystemParameter.current(:some_knob, default: 1)\n" \
+                  "  #   SystemParameter.current_values(other_knob: 2)\n"
+      expect(SystemParameterDeliveryGate.literal_read_keys([ docstring ])).to be_empty
     end
   end
 

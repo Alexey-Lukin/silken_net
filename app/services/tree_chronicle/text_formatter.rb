@@ -82,8 +82,9 @@ module TreeChronicle
     SEVERITY_SCOPE = "alerts.severities"
 
     # [I18N.1] Дім міток `Entry#event_type` — синтетичного роду події, який
-    # виробляє САМ сервіс (`:alert`/`:fraud`/`:stress`/`:maintenance`/`:minting`/
-    # `:burning`/`:recovery`/`:homeostasis`). ⚠️ Це НЕ enum моделі, і саме тому клас випав з
+    # виробляє САМ сервіс (`:alert`/`:fraud`/`:stress`/`:maintenance`/`:recovery`/
+    # `:homeostasis`; `:minting`/`:burning` пішли з мінтом і слешингом, W1/W2).
+    # ⚠️ Це НЕ enum моделі, і саме тому клас випав з
     # усіх переліків: гейт парності будується на `Model.enum.keys`, а тут enum'а
     # немає за побудовою — множину дає код сервісу.
     EVENT_TYPE_SCOPE = "trees.chronicle.event_types"

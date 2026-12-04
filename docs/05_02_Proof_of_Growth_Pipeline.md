@@ -383,7 +383,7 @@ Soldier:
 ### Крок F: Solana Мікро-Винагорода (паралельно з EVM)
 
 
-⚫ **Знято зрізом W5 (Solana, `2620c0f4b`)** — мікровинагороди USDC, батч-виплати (E.61), гаманець SOL і флоат USDC у treasury; пускач стояв лише в колбеку Кроку D, тож нога не стріляла жодного разу. Рядки `solana`/`usdc` знято зрізом W1 разом із таблицею `blockchain_transactions` (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)), а з ними й предмет уроку «валюта рядка ⊥ транспорт» (ARCH.120). Тіла — теги `pre-web3-cut-2026-11-30` · `pre-w1-cut-2026-12-04`.
+⚫ **Знято зрізом W5 (Solana, `2620c0f4b`)** — мікровинагороди USDC, батч-виплати (E.61), гаманець SOL і флоат USDC у treasury; пускач стояв лише в колбеку Кроку D, тож нога не стріляла жодного разу. Рядки `solana`/`usdc` знято зрізом W1 разом із таблицею `blockchain_transactions` (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)), а з ними й предмет уроку «валюта рядка ⊥ транспорт» (ARCH.120); сам урок — для наступного грошового рядка — живе в гочі `web3-pipeline` #34. Тіла — теги `pre-web3-cut-2026-11-30` · `pre-w1-cut-2026-12-04`.
 
 ## Усі Шляхи до `Wallet#lock_and_mint!` (Guard Inventory) [DOC.7]
 
@@ -404,7 +404,7 @@ Soldier:
 
 ## Схема Полів БД (Proof of Growth State Machine) — ⚫ стан-машину знято зрізом W1
 
-⚫ Колонки PATH 1 на `telemetry_logs` (`verified_by_iotex`, `zk_proof_ref`, `chainlink_request_id`, `oracle_status` зі станами й частковими індексами, `merkle_leaf`), `trees.peaq_did_compromised` і таблицю `blockchain_transactions` знято зрізом W1 одною міграцією (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); тіло — тег `pre-w1-cut-2026-12-04`. Живі поля запису, які несе цей пайплайн (повна картка — `TelemetryLog` у [`04_01`](04_01_Data_Models_and_Entities)):
+⚫ Колонки PATH 1 на `telemetry_logs` (`verified_by_iotex`, `zk_proof_ref`, `chainlink_request_id`, `oracle_status` зі станами й частковими індексами), штамп архів-батчу `merkle_leaf` (E.60 — CID листа, яким pin-воркер стемпив рядок; парний `archive_root` лишився), `trees.peaq_did_compromised` і таблицю `blockchain_transactions` знято зрізом W1 одною міграцією (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); тіло — тег `pre-w1-cut-2026-12-04`. Живі поля запису, які несе цей пайплайн (повна картка — `TelemetryLog` у [`04_01`](04_01_Data_Models_and_Entities)):
 
 ```
 telemetry_logs  [PARTITION BY RANGE(created_at)]

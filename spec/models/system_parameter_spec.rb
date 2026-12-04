@@ -63,7 +63,7 @@ RSpec.describe SystemParameter, type: :model do
     end
 
     it "accepts all valid categories" do
-      %w[lorenz tokenomics minting alerts hardware insurance general].each do |cat|
+      %w[lorenz minting alerts hardware general].each do |cat|
         param.category = cat
         expect(param).to be_valid, "expected category '#{cat}' to be valid"
       end

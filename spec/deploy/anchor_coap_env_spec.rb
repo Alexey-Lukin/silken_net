@@ -66,7 +66,7 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
     # RAILS_MASTER_KEY (SEC.22 Phase-2, 2026-09-02: decrypts nothing in a container, and a
     # re-added line is the runtime vault dependency the latch dissolves). A NEW
     # ORACLE_*_PRIVATE_KEY added to the signing set must be added here too (a derive-from-SDL form
-    # would auto-cover it — kept explicit: the set moves by deliberate change — W5 took two members, W2 one, SEC.17 activation would take one more). The W2 slasher stays listed: it left the signing set, but its key holds SLASHER_ROLE on-chain until W1.
+    # would auto-cover it — kept explicit: the set moves by deliberate change — W5 took two members, W2 one, SEC.17 activation would take one more). The W2 slasher and the W1 minter stay listed: both left the signing set, but their keys hold SLASHER_ROLE/MINTER_ROLE on the testnet SCC until an operator revokes them at the end of the campaign (DOC-T.131).
     forbidden = %w[
       PROVISIONING_MASTER_KEY ORACLE_MINTER_PRIVATE_KEY
       ETHEREUM_ANCHOR_PRIVATE_KEY

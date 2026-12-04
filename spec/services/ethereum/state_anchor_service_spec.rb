@@ -194,7 +194,7 @@ RSpec.describe Ethereum::StateAnchorService do
     it "executes within a REPEATABLE READ transaction for snapshot isolation" do
       # Verify that generate_state_root wraps SQL queries in a transaction
       # with isolation level :repeatable_read to prevent inconsistent snapshots
-      # when parallel workers (MintCarbonCoinWorker, AuditLogWorker) write between queries.
+      # when parallel workers (AuditLogWorker, the telemetry intake) write between queries.
       allow(ActiveRecord::Base).to receive(:transaction).with(isolation: :repeatable_read).and_call_original
 
       described_class.new.generate_state_root

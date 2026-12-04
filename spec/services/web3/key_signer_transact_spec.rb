@@ -4,7 +4,7 @@
 require "rails_helper"
 require "eth"
 
-# ⛽ Носій оцінки ЛІМІТУ газу на шві підписанта.
+# ⛽ Носій ЛІМІТУ газу на шві підписанта.
 #
 # 🔴 Куплено живим дефектом 2026-09-05: на canopy **44 мінти SCC поспіль** осіли в
 # `manual_review` з `tx_hash = nil` — жодна не пішла в мережу, — а Amoy відповідав
@@ -15,25 +15,24 @@ require "eth"
 # 🔑 Це сестра ARCH.62 з тією ж геометрією: присвоєння в усьому `app/` існувало РІВНО
 # ОДНЕ (L1-якір, `ETHEREUM_GAS_LIMIT`), решта тракту їхала на гем-дефолті. Ми лікували
 # вісь ЦІНИ газу й не подивились на вісь ЛІМІТУ в тому самому виклику.
+#
+# ⊕ [DOC-T.131 · W1-фікси] Лік тоді — оцінка `eth_estimate_gas × HEADROOM` на шві. Її єдиний
+# викликач без ліміту (мінт) пішов зрізом W1, тож оцінку знято, а `gas_limit:` став
+# обовʼязковим kwarg-ом: гем-дефолт недосяжний за побудовою (тіло оцінки й її піни — тег
+# `pre-w1-cut-2026-12-04`).
 RSpec.describe Web3::KeySigner, "#transact" do
-  let(:key)      { instance_double(Eth::Key, address: Eth::Address.new("0x#{'d' * 40}")) }
-  let(:signer)   { described_class.new(key) }
-  let(:function) { instance_double(Eth::Contract::Function, encode_call: "0xdeadbeef") }
-  let(:contract) do
-    instance_double(Eth::Contract, address: "0x#{'c' * 40}").tap do |c|
-      allow(c).to receive(:function).and_return(function)
-    end
-  end
+  let(:key)       { instance_double(Eth::Key, address: Eth::Address.new("0x#{'d' * 40}")) }
+  let(:signer)    { described_class.new(key) }
+  let(:contract)  { instance_double(Eth::Contract, address: "0x#{'c' * 40}") }
+  let(:gas_limit) { 100_000 }
 
-  # ⚠️ СПРАВЖНІЙ `Eth::Client`, не дубль — саме його вимагає `MEASURABLE_CLIENTS`,
-  # і саме тому решта сюїти не мусить стабити цінові RPC (урок 175 падінь того ж дня;
-  # `rescue StandardError` тут не рятує — `MockExpectationError` є `Exception`).
-  # `Eth::Client.create` мережі не чіпає: перший мережевий виклик — `chain_id`.
-  # ⚠️ Баланс і ціна стабляться ТУТ, бо шов тепер несе ще й reserve-перевірку
-  # (`assert_gas_reserve!`): без стабу вона пішла б у мережу на кожному прикладі
-  # й тихо деградувала через fail-open — тобто приклади лишились би зеленими,
-  # а нова гілка не виконувалась би ЖОДНОГО разу. Щедрий баланс = гейт проходить,
-  # тож усі піни нижче судять рівно те, що судили до нього.
+  # ⚠️ СПРАВЖНІЙ `Eth::Client`, не дубль — лише його допитує reserve-перевірка
+  # (`assert_gas_reserve!` → `is_a?(Eth::Client)`), і саме тому решта сюїти не мусить стабити
+  # цінові RPC (урок 175 падінь; `rescue StandardError` тут не рятує — `MockExpectationError`
+  # є `Exception`). `Eth::Client.create` мережі не чіпає: перший мережевий виклик — `chain_id`.
+  # ⚠️ Баланс і ціна стабляться ТУТ: без стабу reserve-перевірка пішла б у мережу на кожному
+  # прикладі й тихо деградувала через fail-open — приклади лишились би зеленими, а гілка не
+  # виконувалась би ЖОДНОГО разу. Щедрий баланс = гейт проходить.
   let(:real_client) do
     Eth::Client.create("http://127.0.0.1:8545").tap do |c|
       allow(c).to receive_messages(transact: "0x#{'f' * 64}", get_balance: 10**18)
@@ -41,72 +40,19 @@ RSpec.describe Web3::KeySigner, "#transact" do
     end
   end
 
-  it "питає мережу й додає запас — 74494 не пройшло б на гем-дефолті 21000" do
-    allow(real_client).to receive(:eth_estimate_gas)
-      .and_return({ "jsonrpc" => "2.0", "id" => 1, "result" => "0x122fe" }) # 74 494
-
-    signer.transact(real_client, contract, "mint", "0x#{'b' * 40}", 1)
+  it "явний `gas_limit:` іде на дріт як є — L1-якір лишається на своєму числі" do
+    signer.transact(real_client, contract, "storeStateRoot", gas_limit: gas_limit)
 
     expect(real_client).to have_received(:transact)
-      .with(contract, "mint", "0x#{'b' * 40}", 1,
-            sender_key: key, gas_limit: (74_494 * described_class::HEADROOM).ceil)
+      .with(contract, "storeStateRoot", sender_key: key, gas_limit: gas_limit)
   end
 
-  # ⛔ Запас не декоративний: оцінка робиться на ПОТОЧНОМУ стані, а між нею й включенням
-  # холодний слот стореджу стає теплим і чужий мінт лягає першим. Занижена на кілька
-  # відсотків оцінка дала б рівно ту відмову, яку цей код знімає.
-  it "запас СТРОГО більший за оцінку" do
-    allow(real_client).to receive(:eth_estimate_gas)
-      .and_return({ "jsonrpc" => "2.0", "id" => 1, "result" => "0x122fe" })
-
-    signer.transact(real_client, contract, "mint")
-
-    expect(real_client).to have_received(:transact)
-      .with(contract, "mint", hash_including(gas_limit: a_value > 74_494))
-  end
-
-  it "явний `gas_limit:` викликача БʼЄ оцінку — L1-якір лишається на своєму числі" do
-    allow(real_client).to receive(:eth_estimate_gas).and_return({ "result" => "0x122fe" })
-
-    signer.transact(real_client, contract, "storeStateRoot", gas_limit: 100_000)
-
-    aggregate_failures do
-      expect(real_client).to have_received(:transact)
-        .with(contract, "storeStateRoot", sender_key: key, gas_limit: 100_000)
-      expect(real_client).not_to have_received(:eth_estimate_gas)
-    end
-  end
-
-  # ⛔ Нода може віддати не-Hash (проксі-помилка, HTML-сторінка 502, `nil`).
-  # `envelope["result"]` на такому впав би `NoMethodError` — тобто оцінка, що мала
-  # деградувати тихо, шуміла б на грошовому шляху при живому фолбеку поруч.
-  it "не-Hash у відповіді ноди не ламає підпис — kwargs лишаються недоторканими" do
-    allow(real_client).to receive(:eth_estimate_gas).and_return("<html>502</html>")
-
-    signer.transact(real_client, contract, "mint")
-
-    expect(real_client).to have_received(:transact).with(contract, "mint", sender_key: key)
-  end
-
-  # ⛔ Не-hex у `result` — НЕ нуль, а НЕВИМІРЯНО. `to_i(16)` на сміттєвому рядку
-  # мовчки дав би 0, тобто `gas_limit: 0`, і транзакція була б відхилена НАЗАВЖДИ
-  # під виглядом успішної оцінки — гірше за пропущений вимір.
-  it "не-hex `result` рахується НЕВИМІРЯНИМ, а не нулем" do
-    allow(real_client).to receive(:eth_estimate_gas).and_return({ "result" => "не-число" })
-
-    signer.transact(real_client, contract, "mint")
-
-    expect(real_client).to have_received(:transact).with(contract, "mint", sender_key: key)
-  end
-
-  # 🔴 Мертва нода не сміє завалити ПІДПИС: без оцінки kwargs проходять НЕДОТОРКАНИМИ
-  # і гем застосовує власний фолбек — рівно як до цієї правки.
-  it "збій оцінки лишає kwargs недоторканими, а не ставить nil" do
-    allow(real_client).to receive(:eth_estimate_gas).and_raise(Net::ReadTimeout)
-
-    expect { signer.transact(real_client, contract, "mint", nonce: 7) }.not_to raise_error
-    expect(real_client).to have_received(:transact)
-      .with(contract, "mint", sender_key: key, nonce: 7)
+  # 🔑 Носій зняття оцінки: забутий ліміт мусить падати ДО підпису, а не їхати на
+  # інтринсику гема — саме той дефект, що дав 44 транзакції в лімбі.
+  it "без `gas_limit:` підпис не стартує — інтринсик гема недосяжний" do
+    expect { signer.transact(real_client, contract, "storeStateRoot") }
+      .to raise_error(ArgumentError, /gas_limit/)
+    expect(real_client).not_to have_received(:transact)
   end
 
   # =======================================================================
@@ -118,19 +64,16 @@ RSpec.describe Web3::KeySigner, "#transact" do
   # зелена (`ratio = 1.00`), money-шлях непрацездатний. Гард міряв «скільки Є»
   # там, де питання було «скільки ТРЕБА на одну операцію» (геометрія ARCH.95).
   describe "резерв газу (`assert_gas_reserve!`)" do
-    let(:estimated_limit) { (74_494 * described_class::HEADROOM).ceil }
-    let(:reserve)         { estimated_limit * 1_000_000 }
+    let(:reserve) { gas_limit * 1_000_000 }
 
-    before do
-      allow(real_client).to receive(:eth_estimate_gas)
-        .and_return({ "jsonrpc" => "2.0", "id" => 1, "result" => "0x122fe" })
+    def call(**kwargs)
+      signer.transact(real_client, contract, "storeStateRoot", gas_limit: gas_limit, **kwargs)
     end
 
     it "відмовляє ДО відправки, коли балансу не вистачає на gasLimit × maxFeePerGas" do
       allow(real_client).to receive(:get_balance).and_return(reserve - 1)
 
-      expect { signer.transact(real_client, contract, "mint") }
-        .to raise_error(described_class::InsufficientGasReserve, /insufficient funds/)
+      expect { call }.to raise_error(described_class::InsufficientGasReserve, /insufficient funds/)
       expect(real_client).not_to have_received(:transact)
     end
 
@@ -140,29 +83,26 @@ RSpec.describe Web3::KeySigner, "#transact" do
     it "рівність балансу й резерву ПРОПУСКАЄ — ланцюг її пропускає теж" do
       allow(real_client).to receive(:get_balance).and_return(reserve)
 
-      expect { signer.transact(real_client, contract, "mint") }.not_to raise_error
+      expect { call }.not_to raise_error
       expect(real_client).to have_received(:transact)
     end
 
     it "`value:` входить у резерв — EVM рахує `gasLimit × maxFeePerGas + value`" do
       allow(real_client).to receive(:get_balance).and_return(reserve)
 
-      expect { signer.transact(real_client, contract, "mint", value: 1) }
-        .to raise_error(described_class::InsufficientGasReserve, /\+ value 1/)
+      expect { call(value: 1) }.to raise_error(described_class::InsufficientGasReserve, /\+ value 1/)
     end
 
-    # 🔑 НЕСУЧИЙ ПІН УСЬОГО ГЕЙТА, і він не про гард, а про його ЧИТАЧІВ.
-    # Наш вирок мусить читатись рівно так само, як вирок ноди, — інакше ми самі
-    # почнемо виробляти `manual_review`, тобто лімб, з якого виходу немає.
-    # ⚠️ Читачів звірено ПОІМЕННО: докстрінг, що НАЗИВАЄ споживачів, гниє тихіше за код,
-    # тож звʼязок доводиться прогоном, а не абзацом. [DOC-T.131 · W5] Третій читач — Celo
-    # (`REJECTED_PATTERNS`) — зник разом із рейкою Celo; [W1] мінт-класифікатор і аудит-код
-    # (`TransactionErrorClassifier`) — разом із мінтом. Лишився дім множини — `Web3::NodeAnswer`.
+    # Маркер `insufficient funds` тримає звʼязок із домом множини: вирок гарда читається
+    # `Web3::NodeAnswer` так само, як вирок ноди. ⊕ [DOC-T.131 · W5/W1] Продових читачів тексту
+    # більше немає — Celo (`REJECTED_PATTERNS`) пішов із рейкою, мінт-класифікатор і аудит-код
+    # (`TransactionErrorClassifier`) — із мінтом (шапка `InsufficientGasReserve`); пін тримає
+    # маркер для наступного класифікатора, а не продовий шлях.
     it "текст вироку читається як PRE-BROADCAST домом множини" do
       allow(real_client).to receive(:get_balance).and_return(0)
 
       message = begin
-        signer.transact(real_client, contract, "mint")
+        call
         nil
       rescue described_class::InsufficientGasReserve => e
         e.message
@@ -175,36 +115,26 @@ RSpec.describe Web3::KeySigner, "#transact" do
       end
     end
 
-    # ⚠️ Оголошена стеля гейта, перевірена обома напрямками: він судить лише те,
-    # що ЗМІГ ПРОЧИТАТИ. Мовчазна деградація тут свідома — блокувати money-path
-    # через RPC-гикавку дорожче за дефект, який гейт стереже.
+    # ⚠️ Оголошена стеля гейта: він судить лише те, що ЗМІГ ПРОЧИТАТИ. Мовчазна деградація
+    # тут свідома — блокувати підпис через RPC-гикавку дорожче за дефект, який гейт стереже.
     it "збій читання балансу вирок НЕ виносить — транзакція йде" do
       allow(real_client).to receive(:get_balance).and_raise(Net::ReadTimeout)
 
-      expect { signer.transact(real_client, contract, "mint") }.not_to raise_error
+      expect { call }.not_to raise_error
       expect(real_client).to have_received(:transact)
     end
 
-    it "без оцінки ліміту балансу навіть НЕ ПИТАЄ — множника немає, вироку немає" do
-      allow(real_client).to receive(:eth_estimate_gas).and_return({ "result" => "не-число" })
-
-      signer.transact(real_client, contract, "mint")
-
-      expect(real_client).not_to have_received(:get_balance)
-    end
-
-    # Друга половина тієї самої стелі: без ЦІНИ (оператор запінив `ETHEREUM_MAX_FEE_GWEI=0`, і
-    # політика наклала нуль) множника теж немає — вирок не виноситься, транзакція йде.
-    # ⊕ [DOC-T.131 · W1] Пін куплено підлогою гілкового покриття Services: гілку доти тримали
-    # спеки мінту, а зріз схуд знаменник групи (скіл `backend` #76: пін на досяжну гілку).
-    it "без ціни (max_fee 0) балансу навіть НЕ ПИТАЄ — множника немає, вироку немає" do
+    # 🔴 Ціна — не прилад, а конфігурація: `Web3::FeePolicy` множить `ETHEREUM_MAX_FEE_GWEI.to_i`,
+    # тож `0` чи «abc» дає нульову стелю. ⊕ [DOC-T.131 · W1-фікси] Доти тут стояв пін «без ціни
+    # балансу не питає — транзакція йде», тобто норма закріплювала tx, яка не майниться;
+    # тепер гард падає гучно й називає змінну.
+    it "непозитивна стеля fee падає ДО підпису й балансу не питає" do
       real_client.max_fee_per_gas = 0
 
-      signer.transact(real_client, contract, "mint")
-
       aggregate_failures do
+        expect { call }.to raise_error(described_class::NonPositiveFeeCap, /ETHEREUM_MAX_FEE_GWEI/)
         expect(real_client).not_to have_received(:get_balance)
-        expect(real_client).to have_received(:transact)
+        expect(real_client).not_to have_received(:transact)
       end
     end
   end
@@ -223,16 +153,15 @@ RSpec.describe Web3::KeySigner, "#transact" do
   # Ethereum-гілка статична (ENV-пін або ратифікований дефолт), тож «свіже» тут = політика,
   # накладена заново поверх числа, яке встигло змінитись на клієнті.
   describe "освіження fee перед підписом" do
-    let(:stale_cap)   { 1_000_000 }                # число, що встигло змінитись на клієнті
-    let(:fresh_tip)   { 2 * (10**9) }              # ETHEREUM_PRIORITY_FEE_GWEI дефолт
-    let(:fresh_cap)   { 100 * (10**9) }            # ETHEREUM_MAX_FEE_GWEI дефолт
-    let(:gas_limit)   { (74_494 * described_class::HEADROOM).ceil }
+    let(:stale_cap)     { 1_000_000 }              # число, що встигло змінитись на клієнті
+    let(:fresh_tip)     { 2 * (10**9) }            # ETHEREUM_PRIORITY_FEE_GWEI дефолт
+    let(:fresh_cap)     { 100 * (10**9) }          # ETHEREUM_MAX_FEE_GWEI дефолт
     let(:stale_reserve) { gas_limit * stale_cap }
 
     # Клієнт, народжений ПУЛОМ, — саме це робить його впізнаваним для освіження.
     let(:pooled_client) do
       Eth::Client.create("http://127.0.0.1:8545").tap do |c|
-        allow(c).to receive_messages(transact: "0x#{'f' * 64}", eth_estimate_gas: { "result" => "0x122fe" })
+        allow(c).to receive(:transact).and_return("0x#{'f' * 64}")
       end
     end
 
@@ -269,7 +198,7 @@ RSpec.describe Web3::KeySigner, "#transact" do
       client = client_with_stale_cap
       allow(client).to receive(:get_balance).and_return(stale_reserve)
 
-      expect { signer.transact(client, contract, "mint") }
+      expect { signer.transact(client, contract, "storeStateRoot", gas_limit: gas_limit) }
         .to raise_error(described_class::InsufficientGasReserve, /insufficient funds/)
       expect(client).not_to have_received(:transact)
     end
@@ -278,7 +207,7 @@ RSpec.describe Web3::KeySigner, "#transact" do
       client = client_with_stale_cap
       allow(client).to receive(:get_balance).and_return(10**18)
 
-      signer.transact(client, contract, "mint")
+      signer.transact(client, contract, "storeStateRoot", gas_limit: gas_limit)
 
       aggregate_failures do
         expect(client.max_fee_per_gas).to eq(fresh_cap)
@@ -287,20 +216,14 @@ RSpec.describe Web3::KeySigner, "#transact" do
       end
     end
 
-    # 🔴 ДРУГИЙ ГАРД, і він окремий від `MEASURABLE_CLIENTS`: клієнт, який НЕ
-    # народився в пулі, не впізнається за ENV-ключем — тож його не допитують
-    # цінових RPC ВЗАГАЛІ. Саме це тримає периметр правки нульовим і закриває
-    # той клас регресії, що вже коштував 175 і 78 падінь сюїти.
-    it "клієнт ПОЗА пулом не допитується й свого числа не втрачає" do
-      allow(real_client).to receive(:eth_estimate_gas).and_return({ "result" => "0x122fe" })
-      allow(real_client).to receive(:eth_max_priority_fee_per_gas)
+    # 🔴 ДРУГИЙ ГАРД освіження — членство В ПУЛІ (`RpcConnectionPool#env_key_for`): клієнт,
+    # який НЕ народився в пулі, не впізнається за ENV-ключем, тож політику на нього не
+    # накладають і свого числа він не втрачає. Саме це тримає периметр правки нульовим і
+    # закриває той клас регресії, що вже коштував 175 і 78 падінь сюїти.
+    it "клієнт ПОЗА пулом не перенакладається й свого числа не втрачає" do
+      signer.transact(real_client, contract, "storeStateRoot", gas_limit: gas_limit)
 
-      signer.transact(real_client, contract, "mint")
-
-      aggregate_failures do
-        expect(real_client).not_to have_received(:eth_max_priority_fee_per_gas)
-        expect(real_client.max_fee_per_gas).to eq(1_000_000)
-      end
+      expect(real_client.max_fee_per_gas).to eq(1_000_000)
     end
   end
 

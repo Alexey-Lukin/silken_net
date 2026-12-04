@@ -408,6 +408,8 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
     # й у батчі рахує її SUCCESS, тобто втрата не лишає сліду ні в retry, ні в
     # DeadSet. Сьогодні опція інертна (гема немає) — саме тому пін дивиться на
     # ОГОЛОШЕННЯ, а не на поведінку: озброїть її крок 1 DOC-R.10, і мовчки.
+    # ⊕ [DOC-T.131 · W1] `Wallet#credit!` знято з гаманцем; дроп тепер губить рядок
+    # `telemetry_logs` (кадр свідчення і його бали для листа якоря) — присуд стоїть (машинне).
     it "declares no expires_in — a stale telemetry job must never be dropped silently" do
       expect(described_class.get_sidekiq_options).not_to have_key("expires_in")
     end

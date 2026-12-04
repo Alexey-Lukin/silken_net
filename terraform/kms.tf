@@ -8,9 +8,14 @@
 #
 #   silken-disk-ew1    (this file)  — ENCRYPT_DECRYPT, disk CMEK.
 #                                      Grantee: Compute Engine Service Agent only.
-#   silken-sign-ew1    (SEC.17, pre-mainnet; keyring-arch §5.6, custody §5.5) — ASYMMETRIC_SIGN,
+#   silken-sign-ew1    (SEC.17, flag-gated, default off; keyring-arch §5.6) — ASYMMETRIC_SIGN,
 #                                      oracle-minter/slasher. Grantee: the job
 #                                      signer SA only. NEVER the compute agent.
+#                                      ⊕ [DOC-T.131 · W1] No backend code signs with
+#                                      these keys since the Polygon mint left
+#                                      (KmsSigner removed; custody §5.5 is a
+#                                      tombstone); the flag-gated HCL waits for
+#                                      the end-of-campaign revocation.
 #   silken-tfstate-ew1 (bootstrap.sh, out-of-band [SEC.22]) — ENCRYPT_DECRYPT,
 #                                      state-bucket CMEK. Chicken-and-egg: the
 #                                      backend bucket needs the key before
@@ -80,9 +85,9 @@ resource "google_kms_crypto_key" "anchor_boot" {
 # than assumed (kamal 2.12, lib/kamal/cli/app/boot.rb): booting a role runs
 #   upload! role.secrets_io(host), role.secrets_path, mode: "0600"
 # and `secrets_path` resolves to .kamal/apps/<service>-<dest>/env/roles/<role>.env
-# on the HOST. So the money/signing set (ORACLE_MINTER/SLASHER +
-# ETHEREUM_ANCHOR; Celo and Solana left with the W5 cut) lands as PLAINTEXT on this disk under
-# the `job` role — exactly the class the Anchor got CMEK for (/etc/silkennet/
+# on the HOST. So the signing set (ETHEREUM_ANCHOR; the minter/slasher keys left with
+# W1/W2 and the boot guard now refuses them as RETIRED, Celo and Solana with W5) lands as
+# PLAINTEXT on this disk under the `job` role — exactly the class the Anchor got CMEK for (/etc/silkennet/
 # coap.env). At-rest ≠ runtime [SEC.22]: this does not seal anything (the real
 # seal is SEC.17 KMS-signing), it buys key-lifecycle control — disable, rotate,
 # audit, crypto-shred — over secret material that otherwise sits on a PD in the

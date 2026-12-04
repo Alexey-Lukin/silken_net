@@ -354,7 +354,8 @@ RSpec.describe SilkenNet::Attractor do
   # 🔴 Чому це money-path: доти guard-и wall-time і непрогріта EMA віддавали
   # `BASELINE_DELTA_T_S = 60`, а `metabolic_health(60)` = 1.08 → clamp 1.0 →
   # GP = `GP_HOMEO_MAX`. Тобто відмова виміряти нараховувала МАКСИМУМ балів,
-  # які йдуть у `Wallet#credit!` (і доти — у `leaf0` тижневого L1-якоря; суми з нього знято 2026-11-29).
+  # які йшли у `Wallet#credit!` (і доти — у `leaf0` тижневого L1-якоря; суми з нього знято 2026-11-29).
+  # ⊕ [DOC-T.131 · W1] Гаманець знято; бали кадру лишаються в `telemetry_logs` і листі якоря.
   describe ".expected_homeostasis_gp" do
     it "credits nothing when the metabolism was not measured" do
       expect(described_class.expected_homeostasis_gp(described_class::DELTA_T_UNKNOWN_S)).to eq(0)

@@ -10,7 +10,8 @@ RSpec.describe Views::Shared::UI::Skeleton do
     # 🔴 Доти тут стояв пін «wraps in a container with design system border and
     # surface background» — тобто спека ЦЕМЕНТУВАЛА власну картку скелетона, яка й
     # не збігалась ні з одним вмістом (Δh до +171, `spec/features/skeleton_box_spec.rb`).
-    # Носія перенесено на протилежне: хром дає власник через свій `PANEL`.
+    # Носія перенесено на протилежне: хром дає власник (після W1 — обгортка фрейма хроніки;
+    # власні `PANEL` гаманця й транзакції знято разом із ними).
     it "renders no border, surface or padding of its own" do
       container = render_component(lines: 3)[/<div[^>]*role="status"[^>]*>/]
 

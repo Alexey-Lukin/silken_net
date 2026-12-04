@@ -20,7 +20,7 @@
 | [`01_03` — EBFC Enzymatic Bio Fuel Cell](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) | Дім присуду «П4 — W4» (§4), що зняв DAO, присуду «П4 — W1», що зняв Timelock разом із SCC, і присуду «П4 — адмін якоря» |
 | [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Реєстр стоячих повноважень: ролі якоря; тестнетні ролі Timelock і SCC — датований запис до відкликання оператором |
 | [`05_04` — Ethereum L1 State Anchor](05_04_Ethereum_L1_State_Anchor) | Адмін якоря — адреса без ключа; ротація ключа = новий контракт (§10) |
-| [`04_01` — Data Models and Entities](04_01_Data_Models_and_Entities) | `SystemParameter` — адмін-сховище параметрів; межі — `SystemParameter::BOUNDS` |
+| [`04_01` — Data Models and Entities](04_01_Data_Models_and_Entities) | `SystemParameter` — адмін-сховище параметрів; межі — `SystemParameter::BOUNDS` [⊕ 2026-12-04: константу знято зрізом W1 — межу рядок несе власними `min_value`/`max_value`] |
 | [`03_04` — mruby Lorenz Attractor](03_04_mruby_Lorenz_Attractor) | Константи Лоренца бітово тотожні з прошивкою (FW.7) — не параметри |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | **Відкрите** (SSOT): застосування W1 і доля сторінки — DOC-T.131 |
 
@@ -88,4 +88,4 @@
 
 > ⚫ **On-chain DAO знято цілком 2026-12-03** (⚖️ founder «П4 — W4», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell); [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131). Номер секції лишається адресою для вхідних рефів; тіло — тег `pre-w4-cut-2026-12-03`.
 >
-> **Що пережило зріз і де воно живе:** сховище параметрів і перелік читачів — картка `SystemParameter` у [`04_01`](04_01_Data_Models_and_Entities): межі колишніх on-chain-ключів мають один дім, `SystemParameter::BOUNDS`, і модель накладає їх на кожен запис; правило DCI-ключів Лоренца (константи бітово тотожні з прошивкою, параметрами не є) — [`03_04 §1.2`](03_04_mruby_Lorenz_Attractor); воркер синку, гейти GOV.2/GOV.3 і тріпвайр голосу за ключ Лоренца — тіло — тег `pre-w4-cut-2026-12-03`.
+> **Що пережило зріз і де воно живе:** сховище параметрів і перелік читачів — картка `SystemParameter` у [`04_01`](04_01_Data_Models_and_Entities): межі колишніх on-chain-ключів мають один дім, `SystemParameter::BOUNDS`, і модель накладає їх на кожен запис [⊕ 2026-12-04: `BOUNDS` знято зрізом W1 разом із ключами емісії й податку, тож оголошених меж більше немає — лише `min_value`/`max_value` самого рядка]; правило DCI-ключів Лоренца (константи бітово тотожні з прошивкою, параметрами не є) — [`03_04 §1.2`](03_04_mruby_Lorenz_Attractor); воркер синку, гейти GOV.2/GOV.3 і тріпвайр голосу за ключ Лоренца — тіло — тег `pre-w4-cut-2026-12-03`.
