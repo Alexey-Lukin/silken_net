@@ -31,7 +31,7 @@ RSpec.describe SystemParameter, type: :model do
     end
 
     it "accepts valid snake_case keys" do
-      param.key = "lorenz_sigma_v2"
+      param.key = "probe_float_v2"
       expect(param).to be_valid
     end
 
@@ -63,9 +63,16 @@ RSpec.describe SystemParameter, type: :model do
     end
 
     it "accepts all valid categories" do
-      %w[lorenz minting alerts hardware general].each do |cat|
+      %w[minting alerts general].each do |cat|
         param.category = cat
         expect(param).to be_valid, "expected category '#{cat}' to be valid"
+      end
+    end
+
+    it "rejects the categories removed without a writer (lorenz — FW.7 constants are not parameters)" do
+      %w[lorenz hardware tokenomics insurance].each do |cat|
+        param.category = cat
+        expect(param).not_to be_valid, "expected category '#{cat}' to be rejected"
       end
     end
 
@@ -147,8 +154,8 @@ RSpec.describe SystemParameter, type: :model do
 
   describe ".current" do
     it "returns typed value for existing parameter" do
-      create(:system_parameter, :lorenz_sigma)
-      expect(described_class.current(:lorenz_sigma)).to eq(10.0)
+      create(:system_parameter, :probe_float)
+      expect(described_class.current(:probe_float)).to eq(10.0)
     end
 
     it "returns default when parameter not found" do
@@ -160,34 +167,34 @@ RSpec.describe SystemParameter, type: :model do
     end
 
     it "accepts string keys" do
-      create(:system_parameter, :lorenz_sigma)
-      expect(described_class.current("lorenz_sigma")).to eq(10.0)
+      create(:system_parameter, :probe_float)
+      expect(described_class.current("probe_float")).to eq(10.0)
     end
 
     it "caches the value" do
-      create(:system_parameter, :lorenz_sigma)
+      create(:system_parameter, :probe_float)
 
       # First call populates cache
-      described_class.current(:lorenz_sigma)
+      described_class.current(:probe_float)
 
       # Second call should use cache (no DB query) and return same value
       allow(described_class).to receive(:find_by)
-      expect(described_class.current(:lorenz_sigma)).to eq(10.0)
+      expect(described_class.current(:probe_float)).to eq(10.0)
 
       expect(described_class).not_to have_received(:find_by)
     end
 
     it "invalidates cache on update" do
-      param = create(:system_parameter, :lorenz_sigma)
+      param = create(:system_parameter, :probe_float)
 
       # Populate cache
-      expect(described_class.current(:lorenz_sigma)).to eq(10.0)
+      expect(described_class.current(:probe_float)).to eq(10.0)
 
       # Update the parameter
       param.update!(value: "15.0")
 
       # Should return new value
-      expect(described_class.current(:lorenz_sigma)).to eq(15.0)
+      expect(described_class.current(:probe_float)).to eq(15.0)
     end
 
     it "correctly caches boolean false values" do
@@ -224,33 +231,33 @@ RSpec.describe SystemParameter, type: :model do
     # на default замість fetch fresh value. Тепер single-shot `Rails.cache.fetch`
     # robust against the race.
     it "does not race between exist? and read (single Rails.cache.fetch call)" do
-      create(:system_parameter, :lorenz_sigma)
-      cache_key = described_class.cache_key_for("lorenz_sigma")
+      create(:system_parameter, :probe_float)
+      cache_key = described_class.cache_key_for("probe_float")
 
       # Перший виклик — fetch блок виконається; cache буде primed.
-      described_class.current(:lorenz_sigma)
+      described_class.current(:probe_float)
       expect(Rails.cache.read(cache_key)).to eq(10.0)
 
       # Без single-call fetch — race window міг повернути default. З fetch —
       # ніколи: fetch атомарно read-or-store у блоці.
-      expect(described_class.current(:lorenz_sigma, default: 999)).to eq(10.0)
+      expect(described_class.current(:probe_float, default: 999)).to eq(10.0)
     end
   end
 
   describe ".current_values" do
     it "returns hash of multiple parameters" do
-      create(:system_parameter, :lorenz_sigma)
-      create(:system_parameter, :lorenz_rho)
+      create(:system_parameter, :probe_float)
+      create(:system_parameter, :probe_float_wide)
 
       result = described_class.current_values(
-        lorenz_sigma: 10.0,
-        lorenz_rho: 28.0,
+        probe_float: 10.0,
+        probe_float_wide: 28.0,
         nonexistent: 99.0
       )
 
       expect(result).to eq({
-        lorenz_sigma: 10.0,
-        lorenz_rho: 28.0,
+        probe_float: 10.0,
+        probe_float_wide: 28.0,
         nonexistent: 99.0
       })
     end
@@ -299,10 +306,10 @@ RSpec.describe SystemParameter, type: :model do
 
   describe "scopes" do
     it ".by_category filters by category" do
-      lorenz = create(:system_parameter, :lorenz_sigma)
-      create(:system_parameter, key: "probe_general", value: "1", value_type: "integer", category: "general")
+      general = create(:system_parameter, :probe_float)
+      create(:system_parameter, key: "probe_alerts", value: "1", value_type: "integer", category: "alerts")
 
-      expect(described_class.by_category("lorenz")).to contain_exactly(lorenz)
+      expect(described_class.by_category("general")).to contain_exactly(general)
     end
   end
 

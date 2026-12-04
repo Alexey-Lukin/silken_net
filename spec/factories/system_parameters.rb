@@ -10,24 +10,24 @@ FactoryBot.define do
     source { "default" }
     description { "Test parameter" }
 
-    trait :lorenz_sigma do
-      key { "lorenz_sigma" }
+    trait :probe_float do
+      key { "probe_float" }
       value { "10.0" }
       value_type { "float" }
-      category { "lorenz" }
+      category { "general" }
       min_value { 5.0 }
       max_value { 30.0 }
-      description { "Lorenz attractor σ (sigma) parameter" }
+      description { "Float probe parameter" }
     end
 
-    trait :lorenz_rho do
-      key { "lorenz_rho" }
+    trait :probe_float_wide do
+      key { "probe_float_wide" }
       value { "28.0" }
       value_type { "float" }
-      category { "lorenz" }
+      category { "general" }
       min_value { 10.0 }
       max_value { 50.0 }
-      description { "Lorenz attractor ρ (rho) parameter" }
+      description { "Float probe parameter (wide bounds)" }
     end
 
     trait :boolean_param do

@@ -1374,7 +1374,7 @@ active/draft ──cancel──► cancelled
 | `key` | string | Унікальний ідентифікатор (`snake_case`, UNIQUE) |
 | `value` | string | Серіалізоване значення параметра |
 | `value_type` | string | Тип: `integer`, `float`, `decimal`, `string`, `boolean`, `json` |
-| `category` | string | Категорія: `lorenz`, `minting`, `alerts`, `hardware`, `general` (`tokenomics`/`insurance` знято зрізами W3/W1 разом із ключами; під `minting` сіється поріг газу якоря `oracle_min_balance_eth`) |
+| `category` | string | Категорія: `minting`, `alerts`, `general` (`tokenomics`/`insurance` знято зрізами W3/W1 разом із ключами; `lorenz` і `hardware` знято 2026-12-04 — писача не мали, а `lorenz` суперечив «констант Лоренца тут немає», FW.7; під `minting` сіється поріг газу якоря `oracle_min_balance_eth`) |
 | `source` | string | Джерело: `default`, `admin`; `governance` — легасі рядків, синкнутих on-chain до W4 (писача немає) |
 | `description` | text | Людський опис параметра |
 | `min_value` | decimal | Мінімальне допустиме значення (опціональне) |
