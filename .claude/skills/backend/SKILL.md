@@ -52,7 +52,7 @@ REST API/auth/RBAC (`04_03`) + MaintenanceRecord. Money-path, телеметрі
 10. Живість пристрою — один дім на кожну ФОРМУ питання, і SQL-двійник рухається разом із предикатом: `Gateway#online?` ⟷ `scope :online`, `Tree#fresh_signal?` ⟷ `scope :fresh_signal`; рукописне вікно на `last_seen_at` — обхід обох
 11. Партиційна модель мусить оголосити `self.primary_key = "id"` — композитний PK лишається в БД, а без цього `.id` віддає МАСИВ
 12. `Auditable` вішай на `after_update_commit` + `saved_change`, НІКОЛИ на AASM `after_all_transitions` — той отруйний для side-effect-хуків [ARCH.57]
-13. Фабрика `Tree` створює гаманець і калібрування САМА — реюзай їх через `initialize_with`, інакше спека мовчки заводить другий
+13. Фабрика `Tree` створює калібрування САМА — реюзай його через `initialize_with`, інакше спека мовчки заводить друге
 14. `EwsAlert#message` — це РЕНДЕР, а не колонка: у БД лежать `message_key` + `message_params`, фраза збирається в момент показу
 15. MaintenanceRecord Evidence Protocol — фото обовʼязкові на КОЖЕН save, і виняток несе КОЛОНКА `system_generated`, а не транзієнтна ознака
 15a. Питань про фото ТРИ, і межі в них РІЗНІ — предикат, що відповідає на два з них, гарантовано бреше про одне
