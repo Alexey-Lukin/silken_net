@@ -241,7 +241,7 @@ An assurance case is credible because it states what is **not** yet fully closed
   the anchor key stays a runtime secret in process]; `PROVISIONING_MASTER_KEY` (the HKDF root that derives every
   device key — higher blast-radius than any chain key; on compromise the derived Lorenz seed breaks the DCI
   anti-fraud invariant for the whole flashed fleet until an SWD re-flash) → GCP-KMS-MAC + an Expand-only KDF
-  (pre-mainnet, firmware-coordinated). **`RAILS_MASTER_KEY` belongs in the same sentence:** it unlocks the
+  (firmware-coordinated; trigger in `SEC.22` — "pre-mainnet" until W1). **`RAILS_MASTER_KEY` belongs in the same sentence:** it unlocks the
   credentials vault and — via the entangled `secret_key_base` ([`06_04 §5.2`](06_04_Secrets_Checklist.md)) —
   forges sessions and every `generates_token_for` token; its *runtime* need was dissolved on 2026-09-02 (Phase-2 shipped: no process carries it; the vault holds only `secret_key_base`, which travels as its own secret — so the irreplaceable key is now `SECRET_KEY_BASE`)
   (credentials→ENV shipped 2026-07; the Phase-2 drop shipped 2026-09-02 — `SEC.22`), and both master keys are effectively

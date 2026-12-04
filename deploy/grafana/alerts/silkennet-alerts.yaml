@@ -289,10 +289,11 @@ groups:
           # «нуль-як-ПОЧАТОК ⊥ нуль-як-НАСЛІДОК»; її дає зонд `rake treasury:balances`
           # (READ-ONLY, не мутує стан — на відміну від семплера `EthereumAnchorSamplerWorker`,
           # який у тому ж проході створює й закриває EwsAlert; грошовий монітор знято зрізом W1). Дискримінатор рівнів
-          # (`balance.zero?` ⊥ `balance < MIN`) живе в ЧОТИРЬОХ Ruby-сервісах —
-          # ethereum-якір дістав його аж 2026-09-06, доти свіп його проминув.
-          description: "Oracle-підписант ({{ $labels.signer }}) НЕ МАЄ достатньо коштів — його web3-шлях заблокується при 0. ⚠️ Розрізни ДВА стани: `ratio = 0` означає баланс РІВНО НУЛЬ, і при `nonce = 0` це НЕ ПРОВІЖИНЕНО (гаманець не поповнювали — не шукай витік); `0 < ratio < 1` означає вичерпання. Обидва вироки одним прогоном: `rake treasury:balances` (read-only, дає адресу, баланс і nonce). Поповнення — через multisig: docs/05_03_Tokenomics_SCC_and_SFC.md"
-          runbook_url: "docs/05_04_Ethereum_L1_State_Anchor.md"
+          # (`balance.zero?` ⊥ `balance < MIN`) жив у ЧОТИРЬОХ Ruby-сервісах —
+          # ethereum-якір дістав його аж 2026-09-06, доти свіп його проминув. Після зрізу W1
+          # лишився один — `Ethereum::StateAnchorService`.
+          description: "Oracle-підписант ({{ $labels.signer }}) НЕ МАЄ достатньо коштів — його web3-шлях заблокується при 0. ⚠️ Розрізни ДВА стани: `ratio = 0` означає баланс РІВНО НУЛЬ, і при `nonce = 0` це НЕ ПРОВІЖИНЕНО (гаманець не поповнювали — не шукай витік); `0 < ratio < 1` означає вичерпання. Обидва вироки одним прогоном: `rake treasury:balances` (read-only, дає адресу, баланс і nonce). Поповнення — переказ ETH на адресу підписанта (її дає той самий зонд); Safe-multisig, через який доти поповнювали, знято зрізом W1 разом із SCC — газ якоря: docs/05_04_Ethereum_L1_State_Anchor.md §5.1"
+          runbook_url: "docs/05_04_Ethereum_L1_State_Anchor.md#51-підтвердження-та-reconcile-arch66"
         labels:
           severity: critical
           component: web3

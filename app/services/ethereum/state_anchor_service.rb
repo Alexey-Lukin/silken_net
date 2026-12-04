@@ -179,7 +179,8 @@ module Ethereum
       end
 
       client = Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
-      # [SEC.17] Деривація — через seam `Web3::OracleSigner` (ENV-дефолт незмінний).
+      # Деривація — через `Web3::OracleSigner` (роль `:anchor`, бекенд `LocalEnvSigner`
+      # над deploy-ENV). [SEC.17] архівовано зрізом W1: KMS-бекенд шва ніс лише мінтера.
       signer = Web3::OracleSigner.for(:anchor)
 
       # [BLOCKER-4] Inline guard clause — перевірка балансу ETH перед відправленням.

@@ -5,11 +5,14 @@
 # Solidity signature-arity gate (DOC-T.89).
 #
 # `contracts/*.sol` is the code-SSOT of every on-chain function and event; the
-# canon RESTATES those signatures — in `05_03` (the declared home: §Функції,
-# §Події and the mint-flow diagram), and, as a short «Ключові функції» summary for a
-# different module's reader, in `05_01`. Both mirrors are WANTED — the same
-# judgement the canonical-pin engine records for the Lorenz block — so the
-# answer is not to delete them but to pin them.
+# canon RESTATES those signatures. Until the W1 cut (2026-12-04) the declared home
+# was `05_03` (§Функції, §Події and the mint-flow diagram), with a short «Ключові
+# функції» summary for a different module's reader in `05_01`; W1 removed the SCC
+# and Timelock contracts, those sections are tombstones now, and the one deployable
+# surface left is `StateRootAnchor` — restated in `05_04` (its «Roles & Events»
+# bullet and the flow diagram). Mirrors are WANTED — the same judgement the
+# canonical-pin engine records for the Lorenz block — so the answer is not to
+# delete them but to pin them.
 #
 # What rotted, and why nothing went red: E.60 Фаза 1б added `bytes32 archiveRoot`
 # to `mint`/`mintForTree`/`_mintSCC`/`batchMint` and to the `CarbonMinted` /
@@ -44,6 +47,8 @@
 #     SCC grows a parameter, SFC does not — is invisible here. The symmetry that
 #     makes the union safe today is a property of E.60, not an invariant; if the
 #     two tokens ever diverge, this ceiling is the thing to revisit first.
+#     ⊕ W1 (2026-12-04) removed both tokens: one contract is left, so the union
+#     is exact until a second contract declares a shared symbol.
 #   * Shorthand (`mint(bytes32)`, `batchMint(+bytes32)`) is deliberately OUT of
 #     scope: it names the CHANGE, not the signature, and admitting it would put
 #     the gate's precision at 27% (measured — 8 of 11 hits outside the two homes
@@ -63,6 +68,8 @@
 #     blind zone is corpus-wide and its size is unknown until swept BY HAND;
 #     when a signature changes, grep the flow diagrams AND the `transact(`
 #     call sites, in every doc, not only the owner.
+#     ⊕ W1 (2026-12-04): all eight sat on the mint surface and left with it; the
+#     anchor's flow diagram in `05_04` is the call-site population that remains.
 #     ⛔ **Widening was MEASURED and REFUSED — do not re-open it.** Dropping the
 #     type-token requirement gives 78 candidates and 12 hits, of which 3 are
 #     real: **25% precision**, i.e. a noisy advisory, which is a disabled gate.
@@ -85,6 +92,8 @@
 #     against `contracts/StateRootAnchor.sol` — the negative is written down so
 #     the next pass does not re-measure it). Widening is not proposed: at two
 #     homes the honest carrier is this line plus the hand-sweep reflex above.
+#     ⊕ W1 (2026-12-04): the `05_02` mint ABI went with the mint (Крок E is a
+#     tombstone), so the shape's live population is the `05_04` pair alone.
 #
 # ── Perimeter ───────────────────────────────────────────────────────────────
 # ALL of `docs/**/*.md`, not a named allow-list. Measured before enabling: 44
@@ -94,9 +103,10 @@
 # already inside the `changes:` filter of docs.yml; without that this gate would
 # be decorative (§Guard-craft #1).
 #
-# Victory here is NOT an empty set (§Guard-craft #61): 24 legitimate
+# Victory here is NOT an empty set (§Guard-craft #61): the legitimate
 # restatements must keep matching, and that live population is what proves the
-# gate is still looking. It prints the green count for exactly that reason — a
+# gate is still looking (24 when written; after the W1 cut removed SCC and Timelock
+# it is the anchor's own — run the script for the number, it prints it). It prints the green count for exactly that reason — a
 # candidate count that silently falls to zero means the extraction broke, not
 # that the corpus got clean.
 #

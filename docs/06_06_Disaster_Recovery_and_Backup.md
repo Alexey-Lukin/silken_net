@@ -161,7 +161,7 @@ gcloud storage cp 'gs://silken-net-terraform-state/terraform/state/default.tfsta
 
 ```sql
 -- 1. Які місяці осіли (partition key = created_at). Повторити для кожної
---    таблиці, чий гейдж = 1: telemetry_logs · gateway_telemetry_logs · blockchain_transactions
+--    таблиці, чий гейдж = 1: telemetry_logs · gateway_telemetry_logs (blockchain_transactions знято зрізом W1)
 SELECT date_trunc('month', created_at) AS month, count(*)
 FROM telemetry_logs_default GROUP BY 1 ORDER BY 1;
 
