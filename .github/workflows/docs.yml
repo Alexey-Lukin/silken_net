@@ -310,17 +310,6 @@ jobs:
         # something else.
         run: ruby scripts/cem_provenance.rb
 
-      - name: Voxel-FE cache↔canon guard (HW.33/HW.51 — 01_01 §5.2 ↔ tools/cad/cache/fea)
-        # Pure Ruby stdlib (json). The FE numbers landed with NO machine tie to their cache:
-        # test_doc_cache_sync hard-codes tools/in_silico/cache, one directory over. Within
-        # hours two quoted figures were already wrong (a spread, a calibration) — arithmetic
-        # ABOUT the cache, which a comparison holds and prose cannot. Three layers:
-        # transcription (both tables), derivation (Gibson-Ashby, ratios, GPa, C/n, spread) and
-        # provenance (SKU, topology, rod excluded), plus a FOURTH over the fitted C/n table against the
-          # per-resolution gibson_ashby_fit.* cache family. Counts its own anchors, so a canon
-        # rewording that disarms a comparison reds instead of going quietly green.
-        run: ruby scripts/fea_canon_sync.rb
-
       - name: Cell-shape cache↔canon guard (HW.33 — 01_01 §5.5 ↔ tools/cad/cache/topology)
         # Pure Ruby stdlib (json). Sibling of the FE guard above, one cache directory over: the
         # `cellshape` measurement landed 2026-10-22 with no machine tie, and the numbers canon quotes

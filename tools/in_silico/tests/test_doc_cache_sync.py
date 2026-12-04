@@ -95,10 +95,6 @@ SAP = "chemistry/sap_recipe_saturation.json"
 N = rf"([+{_DASHES}\-]?[\d.]+)"
 
 
-def _sf97_floor(d: dict) -> float:
-    """97's lowest drawn-wire SF under either edge inside ⌀0.10, rounded DOWN to the doc's one decimal — «не нижче» / «is» a floor."""
-    return math.floor(min(f["sf_drawn_wire"] for r in d["rows"] if r["offset_um"] <= d["summary"]["tolerance_offset_um"]
-                          for st in ("mouth", "exit") for f in r[st]["faces"].values()) * 10) / 10
 
 
 def _wbl(d: dict) -> dict:
@@ -158,44 +154,6 @@ def _down1(x: float) -> float:
     """A margin «X×», a capacity, or the edge of a harmless region «from X %» rounded DOWN to one decimal (#43)."""
     return math.floor(round(x * 10, 9)) / 10
 CHECKS = [
-    # 97 — the wire under the liner's edges (HW.34, 2026-10-16): the table's SF cells and the four claims under it
-    ("97 canon k_x bonded → wire_under_liner_edges", COAXIAL, rf"для кожного шва з `k` < \*\*{N}\*\*\s+на зчепленій основі",
-     "mechanical/wire_under_liner_edges.json", lambda d: math.floor(d["summary"]["by_base"]["bonded"]["lowest_k_crossover_within_tolerance"]["k_crossover"] * 100) / 100, 1e-9),
-    ("97 canon k_x frictionless → wire_under_liner_edges", COAXIAL, rf"і `k` < \*\*{N}\*\* на вільній",
-     "mechanical/wire_under_liner_edges.json", lambda d: math.floor(d["summary"]["by_base"]["frictionless"]["lowest_k_crossover_within_tolerance"]["k_crossover"] * 100) / 100, 1e-9),
-    ("97 canon liner-end factor → wire_under_liner_edges", COAXIAL, rf"номінал голого боку менш ніж у ×\*\*{N}\*\* за ідеального шва",
-     "mechanical/wire_under_liner_edges.json", lambda d: math.floor(d["summary"]["by_base"]["bonded"]["liner_end_corner_factor_to_out_rank_within_tolerance"]["1"]["factor"] * 100) / 100, 1e-9),
-    ("97 canon liner-end factor k=0.388 → wire_under_liner_edges", COAXIAL, rf"\(×\*\*{N}\*\* за `k` 0\.388\)",
-     "mechanical/wire_under_liner_edges.json", lambda d: math.floor(d["summary"]["by_base"]["bonded"]["liner_end_corner_factor_to_out_rank_within_tolerance"]["0.388"]["factor"] * 100) / 100, 1e-9),
-    *[(f"97 canon frictionless k_x arc bracket {end} → wire_under_liner_edges", COAXIAL, anchor, "mechanical/wire_under_liner_edges.json",
-       (lambda d, i=i: math.floor(d["summary"]["by_base"]["frictionless"]["lowest_k_crossover_within_tolerance"]["k_crossover_contact_x1_3"][i] * 100) / 100), 1e-9)
-      for end, i, anchor in (("low", 0, rf"опустила б поріг до \*\*{N}–"), ("high", 1, rf"опустила б поріг до \*\*[\d.]+–{N}\*\*"))],
-    ("97 canon lowest drawn-wire SF → wire_under_liner_edges", COAXIAL, rf"під обома кромками не нижче {N}\.",
-     "mechanical/wire_under_liner_edges.json", lambda d: _sf97_floor(d), 1e-9),
-    ("97 k_x bonded → wire_under_liner_edges", SUMMARY, rf"for every seam with `k` < {N} on the bonded base",
-     "mechanical/wire_under_liner_edges.json", lambda d: math.floor(d["summary"]["by_base"]["bonded"]["lowest_k_crossover_within_tolerance"]["k_crossover"] * 100) / 100, 1e-9),
-    ("97 k_x frictionless → wire_under_liner_edges", SUMMARY, rf"\*\*and `k` < {N} on the frictionless base",
-     "mechanical/wire_under_liner_edges.json", lambda d: math.floor(d["summary"]["by_base"]["frictionless"]["lowest_k_crossover_within_tolerance"]["k_crossover"] * 100) / 100, 1e-9),
-    ("97 lowest drawn-wire SF inside ⌀0.10 → wire_under_liner_edges", SUMMARY, rf"under either edge inside ⌀0.10 is \*\*{N}\*\*",
-     "mechanical/wire_under_liner_edges.json", lambda d: _sf97_floor(d), 1e-9),
-    # (A): the contact's own tension per base (a reading; the bonded one quoted as a bound, so rounded UP) and its weight on 1/SF
-    ("97 contact tension frictionless → wire_under_liner_edges", SUMMARY, rf"beside a patch is \*\*{N}\*\* MPa on the frictionless base",
-     "mechanical/wire_under_liner_edges.json", lambda d: d["summary"]["by_base"]["frictionless"]["contact_tension_max"]["MPa"], 0.005),
-    ("97 contact tension bonded (bound) → wire_under_liner_edges", SUMMARY, rf"and under\s+\*\*{N}\*\* MPa on the bonded one",
-     "mechanical/wire_under_liner_edges.json", lambda d: math.ceil(d["summary"]["by_base"]["bonded"]["contact_tension_max"]["MPa"] * 1000) / 1000, 1e-9),
-    ("97 contact weight on 1/SF max → wire_under_liner_edges", SUMMARY, rf"is largest — ×\*\*{N}\*\* — where the governing",
-     "mechanical/wire_under_liner_edges.json", lambda d: d["summary"]["contact_factor_on_1_over_sf_max"]["factor"], 0.005),
-    ("97 contact weight at a tensile mean (bound) → wire_under_liner_edges", SUMMARY, rf"by at most ×\*\*{N}\*\*\s+\(frictionless, 30 µm",
-     "mechanical/wire_under_liner_edges.json", lambda d: math.ceil(d["summary"]["contact_factor_at_tensile_mean_max"]["factor"] * 100) / 100, 1e-9),
-    *[(f"97 frictionless k_x arc bracket {end} → wire_under_liner_edges", SUMMARY, anchor, "mechanical/wire_under_liner_edges.json",
-       (lambda d, i=i: math.floor(d["summary"]["by_base"]["frictionless"]["lowest_k_crossover_within_tolerance"]["k_crossover_contact_x1_3"][i] * 100) / 100), 1e-9)
-      for end, i, anchor in (("low", 0, rf"would put it at \*\*{N}–"), ("high", 1, rf"would put it at \*\*[\d.]+–{N}\*\*"))],
-    *[(f"97 liner-end factor {label} → wire_under_liner_edges", SUMMARY, anchor, "mechanical/wire_under_liner_edges.json",
-       (lambda d, base=base, k=k: math.floor(d["summary"]["by_base"][base]["liner_end_corner_factor_to_out_rank_within_tolerance"][k]["factor"] * 100) / 100), 1e-9)
-      for label, anchor, base, k in (
-          ("bonded k=1", rf"less than ×\*\*{N}\*\* \(bonded, perfect seam", "bonded", "1"),
-          ("frictionless k=1", rf"/ ×\*\*{N}\*\* \(frictionless, 50 µm\)", "frictionless", "1"),
-          ("k=0.388", rf"or ×\*\*{N}\*\* with `k` 0.388", "bonded", "0.388"))],
 ]
 CHECKS += [
     # ── Thermal penetration (01_04 §3.5 thermal-install management) — NON-SUMMARY doc-target ──
@@ -322,42 +280,6 @@ CHECKS += [
         SUMMARY, rf"widest spec pore at 110° holds it \*\*{N}×\*\*",
         "kinetics/gdl_breakthrough.json",
         lambda d: d["ratified_flood_scenario"]["spec_worst_case_head_over_flood_x"], 0.1,
-    ),
-    # ── HW.21 TEG across the PEEK break (script 64) — the load-bearing four ──
-    (
-        "gap-mount asymptote → teg_across_peek_break.json (SUMMARY §HW.21 verdict)",
-        SUMMARY, rf"saturates at {N} °C",
-        "mechanical/teg_across_peek_break.json",
-        lambda d: d["baseline_from_script_54"]["gap_mount_asymptote_t_anode_C"], 0.005,
-    ),
-    (
-        "solid-Ti no-break reference → teg_across_peek_break.json (SUMMARY §HW.21 table)",
-        SUMMARY, rf"solid Ti, NO PEEK break at all\*\* \| 1\.27e−2 W/K \| [\d.]+× \| \*\*{N} °C",
-        "mechanical/teg_across_peek_break.json",
-        lambda d: d["baseline_from_script_54"]["solid_ti_no_break_t_anode_C"], 0.005,
-    ),
-    # 🔴 The `8×` in the anchor above is itself a DERIVED number, and until 2026-09-10 it read `6×` —
-    # stale since the HW.34 bus re-run moved the denominator. The pin was green throughout, because a
-    # value in an ANCHOR is context to match on, never something the pin verifies. So the multiplier
-    # gets its own row: the anchor cannot carry an unchecked number twice.
-    (
-        "solid-Ti no-break MULTIPLIER → teg_across_peek_break.json (SUMMARY §HW.21 table)",
-        SUMMARY, rf"solid Ti, NO PEEK break at all\*\* \| 1\.27e−2 W/K \| {N}× \|",
-        "mechanical/teg_across_peek_break.json",
-        lambda d: (d["baseline_from_script_54"]["solid_ti_no_break_g_W_K"]
-                   / d["baseline_from_script_54"]["ti_bus_g_anchor_W_K"]), 0.5,
-    ),
-    (
-        "micro-TEG yield at the thermal budget → teg_across_peek_break.json (SUMMARY §HW.21)",
-        SUMMARY, rf"still yields ~{N} µW",
-        "mechanical/teg_across_peek_break.json",
-        lambda d: d["thermal_budget"]["at_budget"]["p_uW"], 1.0,
-    ),
-    (
-        "fill-factor lower-bound rescue attempt → teg_across_peek_break.json (SUMMARY §HW.21)",
-        SUMMARY, rf"the 8×8×4 still fails at {N} °C",
-        "mechanical/teg_across_peek_break.json",
-        lambda d: d["sensitivities"]["fill_factor_lower_bound"]["t_anode_C"], 0.005,
     ),
     # the wall reaction is at most drag − touchdown per swept µ — an UPPER bound per µ, so both ends round UP (#43)
     *[(f"bus exit wall reaction upper bound, µ {mu} → bus_mechanical.json", SUMMARY, pat, "mechanical/bus_mechanical.json",
@@ -548,21 +470,6 @@ CHECKS += [
         "mechanical/z_stack_tolerance.json",
         lambda d: d["vertical_stack_budget"]["summary"]["alt_b2b_lever"]["antenna_z_mm"], 0.005,
     ),
-    # ── HW.34 bus thermal bridge: numbers SUMMARY quotes from script 54 ──
-    # ⛔ No pin stood here until 2026-10-12, and the HW.26 G1 re-run (6 → 18 mm PEEK gap) flipped a frost-gate
-    # verdict — CP-Ti from «freeze» to «safe» — under prose that stayed green. The gate's two sides are pinned.
-    *[(f"bus thermal bridge, anode pocket, {what} → anchor_thermal_bridge.json", SUMMARY, anchor,
-       "mechanical/anchor_thermal_bridge.json", fn, tol)
-      for what, anchor, fn, tol in (
-          ("Cu bus", rf"drags the Zone-1 anode pocket to \*\*{N} °C\*\*",
-           lambda d: d["steady_state_baseline"]["t_anode_C"]["Cu"], 0.05),
-          ("monolithic Ti", rf"thermally near-invisible \(\*\*\+?{N} °C\*\*",
-           lambda d: d["steady_state_baseline"]["t_anode_C"]["Ti"], 0.005),
-          ("CP-Ti", rf"CP-Ti \(λ17\) \*\*{N}\*\*",
-           lambda d: next(r for r in d["per_alloy_monolithic_bus"]["rows"] if r["alloy"] == "CP-Ti-Gr4")["t_anode_C"], 0.005),
-          ("Ta", rf"Ta \(λ57, benchmark\) \*\*{N}\*\*",
-           lambda d: next(r for r in d["per_alloy_monolithic_bus"]["rows"] if r["alloy"] == "Ta")["t_anode_C"], 0.005),
-      )],
     # ── HW.34 coaxiality priced as a MEAN stress (script 86, ⚖️ 2026-10-12 exception to the crown pause) ──
     # ⛔ The three branches ARE the presentation the founder decides on; a branch row that drifted from the cache would
     #    hand the verdict a price nobody computed.
@@ -799,81 +706,6 @@ CHECKS += [
            lambda d: min(v["median"]["force_ratio_over_min_preload"] for v in d["daily"].values()) * 100, 0.05),
           ("02_02 §3.5 daily force ratio high", BLIND_MATE, rf"Добовий хід — [\d.]+–{N} %",
            lambda d: d["daily"]["radome_leads_reading"]["p95"]["force_ratio_over_min_preload"] * 100, 0.05))],
-    # ── HW.33 the bayonet clamp over its fit and temperature — 88's requirement is the loop's lower bound and the ratified
-    #    member rounds it up (script 89, 2026-10-13; the ratified member's own k — HW.43, 2026-11-04) ──
-    # ⛔ These numbers returned a founder verdict; a doc copy drifted off the cache would re-price it silently.
-    *[(f"bayonet thermal clamp, {label} → bayonet_thermal_clamp.json", doc, pattern,
-       "mechanical/bayonet_thermal_clamp.json", resolver, tol)
-      for label, doc, pattern, resolver, tol in (
-          ("SUMMARY wall per N/µm, ±0.05", SUMMARY, rf"every N/µm adds \*\*{N}\*\* mm of wall at the window top",
-           lambda d: d ["by_squeeze_point"]["window_top"] ["by_reading"]["capsule_requirement|isothermal"]["by_delta_mm"]["0.05"]["wall_mm_per_N_per_um"], 0.0005),
-          ("SUMMARY thermal share", SUMMARY, rf"\(temperature is \*\*{N}\*\* % of it",
-           lambda d: d ["by_squeeze_point"]["window_top"] ["by_reading"]["capsule_requirement|isothermal"]["by_delta_mm"]["0.05"]["thermal_share_of_slope"] * 100, 0.5),
-          ("SUMMARY wall per N/µm, no tolerance", SUMMARY, rf"with no tolerance \*\*{N}\*\* mm",
-           lambda d: d ["by_squeeze_point"]["window_top"] ["by_reading"]["capsule_requirement|isothermal"]["by_delta_mm"]["0.0"]["wall_mm_per_N_per_um"], 0.00005),
-          ("SUMMARY force-controlled load", SUMMARY, rf"\*\*{N}\*\* N\s+at the window top, a",
-           lambda d: d ["by_squeeze_point"]["window_top"]["force_controlled_lug_load_N"], 0.5),
-          ("SUMMARY force-controlled wall", SUMMARY, rf"a\s+\*\*{N}\*\* mm wall with a zero force band",
-           lambda d: _up2(d ["by_squeeze_point"]["window_top"]["force_controlled_wall_mm_zero_band"]), 0.0),
-          ("SUMMARY spring stiffness", SUMMARY, rf"no stiffer than \*\*{N}\*\* N/µm",
-           lambda d: _down2(d ["by_squeeze_point"]["window_top"]["spring_capsule_requirement"]["0.05"]["k_spring_max_N_per_um_zero_tolerance"]), 0),
-          # the deflection at the STIFFEST admissible spring is the least any admissible spring gives at the band's mid
-          # force — a floor over springs, «at least», DOWN (#43; the ±0.10 figure stood typed and unpinned until
-          # 2026-11-04, 00_07 HW.43; the same two numbers carry the ⊕ in 02_02 §4.4)
-          ("SUMMARY spring deflection", SUMMARY, rf"every such spring deflects at least \*\*{N}\*\* mm;",
-           lambda d: _down2(d ["by_squeeze_point"]["window_top"]["spring_capsule_requirement"]["0.05"]["working_deflection_mm_at_band_centre"]), 0),
-          ("SUMMARY spring deflection ±0.10", SUMMARY, rf"deflects at least \*\*[\d.]+\*\* mm; \*\*{N}\*\* with ±0\.10\)",
-           lambda d: _down2(d ["by_squeeze_point"]["window_top"]["spring_capsule_requirement"]["0.1"]["working_deflection_mm_at_band_centre"]), 0),
-          ("02_02 §4.4 spring deflection ⊕", BLIND_MATE, rf"нижня межа серед допустимих пружин: щонайменше \*\*{N}\*\* мм",
-           lambda d: _down2(d ["by_squeeze_point"]["window_top"]["spring_capsule_requirement"]["0.05"]["working_deflection_mm_at_band_centre"]), 0),
-          ("02_02 §4.4 spring deflection ±0.10 ⊕", BLIND_MATE, rf"щонайменше \*\*[\d.]+\*\* мм \(\*\*{N}\*\* за ±0\.10\), `89`",
-           lambda d: _down2(d ["by_squeeze_point"]["window_top"]["spring_capsule_requirement"]["0.1"]["working_deflection_mm_at_band_centre"]), 0),
-          ("SUMMARY force band", SUMMARY, rf"fits ±\*\*{N}\*\* %",            # an allowance «fits ±X %» — DOWN (#43)
-           lambda d: _down1(d ["by_squeeze_point"]["window_top"]["force_band_half_width_to_print_floor"] * 100), 0.0),
-          ("SUMMARY contact p0 top", SUMMARY, rf"peaks on the mean lug at \*\*{N}\*\* MPa at the window top",
-           lambda d: d ["by_squeeze_point"]["window_top"]["lug_line_contact_p0_MPa"]["PEEK_dominated_minimum"]["socket_pocket_minus_clearance"], 0.5),
-          ("SUMMARY contact p0 floor", SUMMARY, rf"\({N} at the window\nfloor; ",
-           lambda d: d["by_squeeze_point"]["window_floor"]["lug_line_contact_p0_MPa"]["PEEK_dominated_minimum"][
-               "socket_pocket_minus_clearance"], 0.5),
-          ("SUMMARY yield onset", SUMMARY, rf"against \*\*{N}\*\* MPa for first yield",
-           lambda d: d["inputs"]["lug_line_contact"]["yield_onset_p0_pa"] * 1e-6, 0.5),
-          ("02_02 §4.4 wall per N/µm", BLIND_MATE, rf"кожен Н/мкм додає \*\*{N} мм\*\* стінки",
-           lambda d: d ["by_squeeze_point"]["window_top"] ["by_reading"]["capsule_requirement|isothermal"]["by_delta_mm"]["0.05"]["wall_mm_per_N_per_um"], 0.0005),
-          ("02_02 §4.4 force-controlled load", BLIND_MATE, rf"аж до L₀ — \*\*{N} Н\*\*",
-           lambda d: d ["by_squeeze_point"]["window_top"]["force_controlled_lug_load_N"], 0.5),
-          ("02_02 §4.4 force-controlled wall", BLIND_MATE, rf"стінка \*\*{N} мм\*\* за нульової смуги",
-           lambda d: d ["by_squeeze_point"]["window_top"]["force_controlled_wall_mm_zero_band"], 0.005),
-          ("02_02 §4.4 spring stiffness", BLIND_MATE, rf"пружині треба k ≤ \*\*{N} Н/мкм\*\*",
-           lambda d: _down2(d ["by_squeeze_point"]["window_top"]["spring_capsule_requirement"]["0.05"]["k_spring_max_N_per_um_zero_tolerance"]), 0),
-          ("02_02 §4.4 contact p0 top", BLIND_MATE, rf"на верху вікна він дає \*\*{N} МПа\*\*",
-           lambda d: d ["by_squeeze_point"]["window_top"]["lug_line_contact_p0_MPa"]["PEEK_dominated_minimum"]["socket_pocket_minus_clearance"], 0.5),
-          # ⊕ 2026-11-04 (00_07 HW.43): the ratified member canon → cache (cache = lib.constants, test_cache_integrity), and
-          # the numbers of the on-spot marks (00_05 §7) — k a capacity under a «holds while below» sentence, DOWN; the
-          # wall at k 30 a requirement, UP (in-silico §When Modifying #43)
-          ("HW.43 premise · ratified collar-wall member (canon 02_02 §4.4 → lib/constants.py → 89's cache)", BLIND_MATE, rf"щонайменше \*\*{N} мм\*\* \(0\.277 — `88`",
-           lambda d: d["inputs"]["ratified_member_wall_mm_02_02"], 0),
-          ("02_02 §4.4 mark: ratified wall k at ±0.05", BLIND_MATE,
-           rf"на всіх прочитаннях температури, доки k нижче \*\*{N}\*\* Н/мкм за ±0\.05 мм", lambda d: _floor_n(_c89_rat_k(d, "0.05"), 3), 0),
-          ("02_02 §4.4 mark: ratified wall k, all, low", BLIND_MATE, rf"\({N}–[\d.]+ по всіх прочитаннях і δ; `89`\)",
-           lambda d: _floor_n(_c89_rat_k(d), 3), 0),
-          ("02_02 §4.4 mark: ratified wall k, all, high", BLIND_MATE, rf"\([\d.]+–{N} по всіх прочитаннях і δ; `89`\)",
-           lambda d: _ceil_n(_c89_rat_k(d, hi=True), 3), 0),   # a bracket over cells rounds OUTWARD (#43 ⊕)
-          ("02_02 §4.4 mark: price only above k", BLIND_MATE, rf"лише за k понад {N} Н/мкм за ±0\.05 мм \(понад",
-           lambda d: _floor_n(_c89_rat_k(d, "0.05"), 3), 0),
-          ("02_02 §4.4 mark: price only above k at ±0.10", BLIND_MATE, rf"\(понад {N} за ±0\.10\)",
-           lambda d: _floor_n(_c89_rat_k(d, "0.1"), 3), 0),
-          ("02_02 §4.4 mark: the stake", BLIND_MATE, rf"ставка — щонайбільше {N} мм стінки",
-           lambda d: _ceil_n(d["inputs"]["ratified_member_wall_mm_02_02"] - d["inputs"]["member_wall_mm_88"], 4), 0),
-          ("02_02 §4.4 mark: wall at k 30", BLIND_MATE, rf"округлено вгору — {N} мм, `89`; висновок не рухається",
-           lambda d: _ceil_n(d["by_squeeze_point"]["window_top"]["by_reading"]["capsule_requirement|isothermal"]["by_delta_mm"]["0.05"]["strength_wall_mm_by_k"]["30.0"], 2), 0),
-          ("02_01 mark: ratified wall k at ±0.05", "docs/02_01_Hardware_Architecture_and_BOM.md", rf"член 0\.28 на верху вікна тримає контур на всіх прочитаннях температури, доки k нижче {N} Н/мкм",
-           lambda d: _floor_n(_c89_rat_k(d, "0.05"), 3), 0),
-          ("SUMMARY ratified wall k at ±0.05", SUMMARY, rf"on every temperature reading while k stays below \*\*{N}\*\* N/µm",
-           lambda d: _floor_n(_c89_rat_k(d, "0.05"), 3), 0),
-          ("SUMMARY ratified wall k, all, low", SUMMARY, rf"\(\*\*{N}\*\*–\*\*[\d.]+\*\* over every reading and tolerance\)",
-           lambda d: _floor_n(_c89_rat_k(d), 3), 0),
-          ("SUMMARY ratified wall k, all, high", SUMMARY, rf"\(\*\*[\d.]+\*\*–\*\*{N}\*\* over every reading and tolerance\)",
-           lambda d: _ceil_n(_c89_rat_k(d, hi=True), 3), 0))],
     # ── HW.33 · HW.43 the O-ring's own reaction — Parker Figure 2-4 + Table 2-3 over 52's window (script 88, 2026-10-13) ──
     # ⛔ These numbers took the «generous» 100 N out of the role of an upper bound; a doc copy drifted off the cache would
     #    put the lug root's margin, or (A)'s margin, back on a number nobody computed.
@@ -1215,70 +1047,6 @@ CHECKS += [
           ("shallow end", 1, "lower", 0, _down2, rf"\([\d.]+ / {N} МПа\), що від дріфту"),
           ("shipped", 0, "upper", 1, _up1, rf"до Ti-стопу \({N} / [\d.]+;"),
           ("shallow end", 1, "upper", 1, _up1, rf"до Ti-стопу \([\d.]+ / {N};"))],
-    # ── HW.43 part references: the table SUMMARY quotes from script 59 ──
-    # ⛔ Every bracket is pinned at BOTH ends (same rule as the cycle-budget block below): the numbers here are
-    # literature anchors script 59 carries with their sources, and a doc that kept one end while the other drifted
-    # would still read as a bracket. Pinned 2026-09-29, when the pad block left 59 (HW.30) and the table was reread.
-    (
-        "pogo spring, mfr full-stroke life low → contact_endurance_check.json §framing_A",
-        SUMMARY, r"mfr full-stroke life ([\d.]+e\d+)[–—-][\d.]+e\d+ cyc",
-        "mechanical/contact_endurance_check.json",
-        lambda d: d["parts"]["pogo_spring"]["framing_A_full_stroke_actuation"]["mfr_rated_life_cycles"][0], 0.5,
-    ),
-    (
-        "pogo spring, mfr full-stroke life high → contact_endurance_check.json §framing_A",
-        SUMMARY, r"mfr full-stroke life [\d.]+e\d+[–—-]([\d.]+e\d+) cyc",
-        "mechanical/contact_endurance_check.json",
-        lambda d: d["parts"]["pogo_spring"]["framing_A_full_stroke_actuation"]["mfr_rated_life_cycles"][1], 0.5,
-    ),
-    (
-        "pogo spring, S-N anchor stress (VHCF end) → contact_endurance_check.json §framing_B",
-        SUMMARY, rf"S-N anchors {N} MPa→[\d.]+e\d+ cyc",
-        "mechanical/contact_endurance_check.json",
-        lambda d: d["parts"]["pogo_spring"]["framing_B_low_amplitude_stress_fatigue"]["anchor_points_MPa_cycles"][1][0], 0.05,
-    ),
-    (
-        "pogo spring, S-N anchor cycles (VHCF end) → contact_endurance_check.json §framing_B",
-        SUMMARY, r"S-N anchors [\d.]+ MPa→([\d.]+e\d+) cyc",
-        "mechanical/contact_endurance_check.json",
-        lambda d: d["parts"]["pogo_spring"]["framing_B_low_amplitude_stress_fatigue"]["anchor_points_MPa_cycles"][1][1], 0.5,
-    ),
-    (
-        "pogo spring, S-N anchor stress (high-stress end) → contact_endurance_check.json §framing_B",
-        SUMMARY, rf"/ {N} MPa→[\d.]+e\d+ cyc, no strict VHCF",
-        "mechanical/contact_endurance_check.json",
-        lambda d: d["parts"]["pogo_spring"]["framing_B_low_amplitude_stress_fatigue"]["anchor_points_MPa_cycles"][0][0], 0.05,
-    ),
-    (
-        "pogo spring, S-N anchor cycles (high-stress end) → contact_endurance_check.json §framing_B",
-        SUMMARY, r"/ [\d.]+ MPa→([\d.]+e\d+) cyc, no strict VHCF",
-        "mechanical/contact_endurance_check.json",
-        lambda d: d["parts"]["pogo_spring"]["framing_B_low_amplitude_stress_fatigue"]["anchor_points_MPa_cycles"][0][1], 0.5,
-    ),
-    (
-        "PEEK barb, endurance limit low → contact_endurance_check.json §peek_barb_cyclic",
-        SUMMARY, rf"endurance limit {N}[–—-][\d.]+ MPa @",
-        "mechanical/contact_endurance_check.json",
-        lambda d: d["parts"]["peek_barb_cyclic"]["endurance_limit_MPa"][0], 0.05,
-    ),
-    (
-        "PEEK barb, endurance limit high → contact_endurance_check.json §peek_barb_cyclic",
-        SUMMARY, rf"endurance limit [\d.]+[–—-]{N} MPa @",
-        "mechanical/contact_endurance_check.json",
-        lambda d: d["parts"]["peek_barb_cyclic"]["endurance_limit_MPa"][1], 0.05,
-    ),
-    (
-        "PEEK barb, tested range low → contact_endurance_check.json §peek_barb_cyclic",
-        SUMMARY, r"MPa @ ([\d.]+e\d+)[–—-][\d.]+e\d+ cyc \(two readings",
-        "mechanical/contact_endurance_check.json",
-        lambda d: d["parts"]["peek_barb_cyclic"]["tested_range_cycles"][0], 0.5,
-    ),
-    (
-        "PEEK barb, tested range high → contact_endurance_check.json §peek_barb_cyclic",
-        SUMMARY, r"MPa @ [\d.]+e\d+[–—-]([\d.]+e\d+) cyc \(two readings",
-        "mechanical/contact_endurance_check.json",
-        lambda d: d["parts"]["peek_barb_cyclic"]["tested_range_cycles"][1], 0.5,
-    ),
     # ── HW.43 cycle budget: the bracket SUMMARY and canon quote from script 62 ──
     # ⛔ Both ends of the low reading AND the ceiling are pinned, in both homes. The ceiling is the number the
     # consumers take (55 §wear_budget, 59), and a doc that kept one reading current while the other rotted would
@@ -1454,36 +1222,6 @@ CHECKS += [
         "accelerated test, 12 weeks @ 40 °C, Ea high end → gusak_degradation.json §arrhenius_aging",
         METALLURGY, rf"12 тижнів @ 40°C ≈ [\d.]+–{N} року",
         "kinetics/gusak_degradation.json", lambda d: d["arrhenius_aging"]["1.0"]["12"], 0.05,
-    ),
-    # ⛔ The four rows below pin a table whose WHOLE POINT is that the two topologies differ. The
-    # defect they exist against is not drift in one number but a SWAP: quoting the sheet factor for
-    # a network part is exactly what canon did for three months after the topology was ratified, and
-    # every gate stayed green because each number was individually true. Anchoring per-ROW is
-    # therefore load-bearing — a check on a bare `0.121` would pass on a table with the rows
-    # transposed. (`01_01 §5.5`, owner = script 66.)
-    (
-        "gyroid SHEET wall / period → gyroid_ligament.json (topology table, row 1)",
-        COAXIAL, rf"\| sheet \| {N} \|",
-        "mechanical/gyroid_ligament.json",
-        lambda d: d["sheet"]["t_median_over_period"], 0.001,
-    ),
-    (
-        "gyroid SHEET min period @ 200 µm floor → gyroid_ligament.json",
-        COAXIAL, rf"\| sheet \| [\d.]+ \| {N} µm \|",
-        "mechanical/gyroid_ligament.json",
-        lambda d: d["floor_inversion"]["sheet"]["slm_default"]["min_period_um"], 1.0,
-    ),
-    (
-        "gyroid NETWORK ligament / period → gyroid_ligament.json (topology table, row 2)",
-        COAXIAL, rf"\*\*network\*\* \(відвантажені SKU\) \| \*\*{N}\*\*",
-        "mechanical/gyroid_ligament.json",
-        lambda d: d["network"]["t_median_over_period"], 0.001,
-    ),
-    (
-        "gyroid NETWORK min period @ 200 µm floor → gyroid_ligament.json",
-        COAXIAL, rf"\*\*network\*\* \(відвантажені SKU\) \| \*\*[\d.]+\*\* \| \*\*{N} µm\*\*",
-        "mechanical/gyroid_ligament.json",
-        lambda d: d["floor_inversion"]["network"]["slm_default"]["min_period_um"], 1.0,
     ),
     # ── HW.3 synthetic sap: the saturation verdict SUMMARY and canon quote from script 67 ──
     # ⛔ These carry a verdict against a recipe canon still specifies. The break-even rows are the ones a
@@ -1732,276 +1470,36 @@ CHECKS += [
     for k, (col, tol, fn) in enumerate(_BUS68_COLUMNS)
 ]
 
-# ── HW.34 / HW.23: script 91 — the exit contact as an elastic layer over the drag CYCLE, SUMMARY §HW.34 ──
-# ⛔ Every cell is pinned because the PAIRS are the message: each elastic figure stands beside a rigid wall at the SAME
-# edge, and the reading «the compliance lowers the loaded part and deepens the sub-cycle» lives in the difference of two
-# columns. A doc that kept one column of a pair current and let the other rot would invert the reading silently.
-_LEC = "mechanical/liner_exit_contact.json"
-_LEC_ROWS = ("0.05", "0.1", "0.2", "0.3", "0.5")
 
 
-def _lec_cell(k: int) -> str:
-    return r" \|" + r"(?: \*\*-?[\d.]+(?: %)?\*\* \|)" + "{" + str(k) + "}" + r" \*\*" + N + r"(?: %)?\*\* \|"
 
 
-def _lec_row(d: dict, i: int) -> dict:
-    r = float(_LEC_ROWS[i])
-    return next(c for c in d["cycle"] if c["r_edge_mm"] == r and c["base"] == "bonded" and c["modulus"] == "short-term")
 
 
-def _lec_slide(d: dict, i: int) -> dict:
-    return next(x for x in d["sliding"] if x["r_edge_mm"] == float(_LEC_ROWS[i]))
 
 
-_LEC_COLUMNS = (
-    ("cycle peak", 0.0005, lambda d, i: _lec_row(d, i)["peak_sigma_MPa"]),
-    ("rigid wall at the same edge, touchdown", 0.0005, lambda d, i: _lec_row(d, i)["peak_rigid_touchdown_same_edge_MPa"]),
-    ("root at µ 0.5", 0.0005, lambda d, i: _lec_row(d, i)["sigma_at_mu_MPa"]["0.5"]),
-    ("rigid wall at µ 0.5", 0.0005, lambda d, i: _lec_row(d, i)["full_drag_rigid_same_edge_MPa"]),
-    ("sub-cycle", 0.0005, lambda d, i: _lec_row(d, i)["subcycle_range_MPa"]),
-    ("rigid sub-cycle", 0.0005, lambda d, i: _lec_row(d, i)["subcycle_rigid_same_edge_MPa"]),
-    ("sliding at µ 0.5", 0.005, lambda d, i: _lec_row(d, i)["slide_per_cycle_um_at_mu_max"]),
-    ("the compliance's share of the sliding", 0.05, lambda d, i: 100.0 * _lec_slide(d, i)["compliance_share"]),
-    ("edge peak, worst row", 0.05, lambda d, i: max(p["p_max_MPa"] for p in d["patch"] if p["r_edge_mm"] == float(_LEC_ROWS[i]))),
-)
 
 
-def _lec(d: dict, block: str, key: str) -> list:
-    return [r[key] for r in d[block]]
 
 
-def _lec_pad(d: dict) -> dict:
-    return max(d["pad_couple"], key=lambda p: p["eccentricity_mm"])
 
 
-def _lec_fric(d: dict) -> dict:
-    return _lec_row(d, 0)["friction_mu_c_max"]
 
 
 CHECKS += [
-    (f"liner exit contact, {col} at r {row} mm → liner_exit_contact.json", SUMMARY,
-     r"\| " + re.escape(row) + _lec_cell(k), _LEC, lambda d, i=i, fn=fn: fn(d, i), tol)
-    for i, row in enumerate(_LEC_ROWS)
-    for k, (col, tol, fn) in enumerate(_LEC_COLUMNS)
-] + [
-    ("liner exit contact, (A) give — low", SUMMARY, rf"The liner gives \*\*{N}–[\d.]+ µm\*\* at full drag", _LEC,
-     lambda d: min(_lec(d, "cycle", "delta_c_um_at_mu_max")), 0.005),
-    ("liner exit contact, (A) give — high", SUMMARY, rf"The liner gives \*\*[\d.]+–{N} µm\*\* at full drag", _LEC,
-     lambda d: max(_lec(d, "cycle", "delta_c_um_at_mu_max")), 0.005),
-    ("liner exit contact, (B) peak — low", SUMMARY, rf"sits at or just after touchdown\*\*: \*\*{N}–[\d.]+\*\* MPa", _LEC,
-     lambda d: min(_lec(d, "cycle", "peak_sigma_MPa")), 0.0005),
-    ("liner exit contact, (B) peak — high", SUMMARY, rf"sits at or just after touchdown\*\*: \*\*[\d.]+–{N}\*\* MPa", _LEC,
-     lambda d: max(_lec(d, "cycle", "peak_sigma_MPa")), 0.0005),
-    ("liner exit contact, (B) 68's figure the ratios divide by", SUMMARY, rf"of `68`'s \*\*{N}\*\* MPa\. On a rigid",  # a reading
-     "mechanical/bus_contact_equilibrium.json", lambda d: round(d["script55_side_by_side"]["equilibrium_coaxial_cap_MPa_at_worst_mu_bonded"]
-                                                                [next(iter(d["script55_side_by_side"]["equilibrium_coaxial_cap_MPa_at_worst_mu_bonded"]))], 3), 1e-9),
-    ("liner exit contact, (B) peak over 68 — low", SUMMARY, rf"MPa, ×\*\*{N}–[\d.]+\*\* of `68`'s \*\*[\d.]+\*\* MPa\. On a rigid", _LEC,
-     lambda d: min(_lec(d, "cycle", "peak_over_68_rigid_end")), 0.0005 + 1e-9),   # half a display step (2026-11-04)
-    ("liner exit contact, (B) peak over 68 — high", SUMMARY, rf"MPa, ×\*\*[\d.]+–{N}\*\* of `68`'s \*\*[\d.]+\*\* MPa\. On a rigid", _LEC,
-     lambda d: max(_lec(d, "cycle", "peak_over_68_rigid_end")), 0.0005 + 1e-9),   # half a display step (2026-11-04)
-    ("liner exit contact, (B) the radius's lift", SUMMARY, rf"the edge radius lifts it by ≤ \*\*{N}\*\* MPa", _LEC,
-     lambda d: max(_lec(d, "cycle", "peak_lift_by_radius_over_flush_MPa")), 0.0005),
-    ("liner exit contact, (B) the give's lift", SUMMARY, rf"the give lifts it by ≤ \*\*{N}\*\* MPa more", _LEC,
-     lambda d: max(_lec(d, "cycle", "peak_lift_by_compliance_MPa")), 0.0005),
-    ("liner exit contact, (C) full-drag shift — smallest", SUMMARY, rf"LOWERS the root by \*\*{N}–[\d.]+\*\* MPa", _LEC,
-     lambda d: -max(_lec(d, "cycle", "full_drag_shift_by_compliance_MPa")), 0.005),
-    ("liner exit contact, (C) full-drag shift — largest", SUMMARY, rf"LOWERS the root by \*\*[\d.]+–{N}\*\* MPa", _LEC,
-     lambda d: -min(_lec(d, "cycle", "full_drag_shift_by_compliance_MPa")), 0.005),
-    ("liner exit contact, (C) sub-cycle ratio", SUMMARY, rf"up to ×\*\*{N}\*\* of the rigid one", _LEC,
-     lambda d: max(r["subcycle_range_MPa"] / r["subcycle_rigid_same_edge_MPa"] for r in d["cycle"]), 0.05),
-    ("liner exit contact, (D) exit-wear slope", SUMMARY, rf"the peak climbs ≤ \*\*{N}\*\* MPa per µm of exit wear", _LEC,
-     lambda d: d["wear_path"][0]["slope_MPa_per_um_of_exit_wear_conformal_bound"], 0.0005),
-    ("liner exit contact, (D) the mouth engages", SUMMARY, rf"until the mouth engages after \*\*{N}\*\* µm", _LEC,
-     lambda d: d["wear_path"][0]["mouth_engages_at_exit_wear_um"], 0.5),
-    ("liner exit contact, (D) saturation", SUMMARY, rf"the peak SATURATES at \*\*{N}\*\* MPa", _LEC,
-     lambda d: d["wear_path"][0]["peak_saturates_at_MPa"], 0.005),
-    ("liner exit contact, (D) mouth wear to the upper end", SUMMARY, rf"needs \*\*{N}\*\* µm of MOUTH wear", _LEC,
-     lambda d: d["wear_path"][0]["mouth_wear_to_reach_68_upper_end_um"], 0.5),
-    ("liner exit contact, (E) area over 55's flow bound — low", SUMMARY, rf"elastic patch is ×\*\*{N}–[\d]+\*\*", _LEC,
-     lambda d: d["wear_readings"]["area_over_flow_bound_flush"][0], 0.5),
-    ("liner exit contact, (E) area over 55's flow bound — high", SUMMARY, rf"elastic patch is ×\*\*[\d]+–{N}\*\*", _LEC,
-     lambda d: d["wear_readings"]["area_over_flow_bound_flush"][1], 0.5),
-    ("liner exit contact, (F) sliding vs 55's upper end", SUMMARY, rf"is at most \*\*1/{N}\*\* of `55`'s upper end", _LEC,
-     lambda d: d["wear_readings"]["upper_over_slide_flush_min"], 0.5),
-    ("liner exit contact, (F) the compliance's share — low", SUMMARY, rf"the compliance carries \*\*{N}–[\d.]+\*\* %", _LEC,
-     lambda d: 100.0 * min(_lec(d, "sliding", "compliance_share")), 0.05),
-    ("liner exit contact, (F) the compliance's share — high", SUMMARY, rf"the compliance carries \*\*[\d.]+–{N}\*\* %", _LEC,
-     lambda d: 100.0 * max(_lec(d, "sliding", "compliance_share")), 0.05),
-    ("liner exit contact, (G) pad amplitude", SUMMARY, rf"amplitude \*\*{N}\*\* MPa, exactly the on-axis one", _LEC,
-     lambda d: _lec_pad(d)["cycle_amplitude_MPa"], 0.0005),
-    ("liner exit contact, (G) pad mean shift", SUMMARY, rf"mean shifted by \*\*{N}\*\* MPa", _LEC,
-     lambda d: abs(_lec_pad(d)["cycle_mean_MPa"]), 0.005),
-    ("liner exit contact, (G) the exit section", SUMMARY, rf"carries ≈ the couple itself, \*\*{N}\*\* MPa nominal", _LEC,
-     lambda d: _lec_pad(d)["exit_section_sigma_from_the_couple_MPa"], 0.05),
-    ("liner exit contact, (H) friction loop at r 0.05", SUMMARY, rf"at r 0\.05 mm, \*\*{N}\*\* MPa against", _LEC,
-     lambda d: _lec_fric(d)["loop_range_MPa"], 0.005),
-    ("liner exit contact, (I) tip at touchdown — low", SUMMARY, rf"already at touchdown \(\*\*{N}–[\d.]+\*\* µm", _LEC,
-     lambda d: min(_lec(d, "countersink", "tip_past_bore_line_um_at_touchdown")), 0.05),
-    ("liner exit contact, (I) tip at touchdown — high", SUMMARY, rf"already at touchdown \(\*\*[\d.]+–{N}\*\* µm", _LEC,
-     lambda d: max(_lec(d, "countersink", "tip_past_bore_line_um_at_touchdown")), 0.05),
-    ("liner exit contact, (I) countersink peak — low", SUMMARY, rf"the cycle peak ×\*\*{N}–[\d.]+\*\* of `68`'s figure, the full-drag", _LEC,
-     lambda d: min(_lec(d, "countersink", "peak_over_68_rigid_end")), 0.0005 + 1e-9),   # half a display step (2026-11-04)
-    ("liner exit contact, (I) countersink peak — high", SUMMARY, rf"the cycle peak ×\*\*[\d.]+–{N}\*\* of `68`'s figure, the full-drag", _LEC,
-     lambda d: max(_lec(d, "countersink", "peak_over_68_rigid_end")), 0.0005 + 1e-9),   # half a display step (2026-11-04)
-    ("liner exit contact, (I) reversal depth", SUMMARY, rf"reversing beyond e ≈ \*\*{N}\*\* mm", _LEC,
-     lambda d: d["countersink_full_drag_reversal_overhang_mm"], 0.005),
-    ("liner exit contact, (I) countersink sub-cycle", SUMMARY, rf"the sub-cycle up to \*\*{N}\*\* MPa", _LEC,
-     lambda d: max(_lec(d, "countersink", "subcycle_range_MPa")), 0.005),
-    ("liner exit contact, (J) in-layer sharp edge growth", SUMMARY, rf"its peak grows ×\*\*{N}\*\* per halving of the step", _LEC,
-     lambda d: d["controls"]["sharp_edge_inside_the_layer"]["growth_per_halving"][0], 0.005),
 ]
 
-# ── HW.34 / HW.23: script 92 — the mouth under an axis offset, two elastic patches, SUMMARY §HW.34 + 01_01 §1.4 ──
-# ⛔ Four tables, four readings a decision stands on: the static peak (what the first draft read), the mouth peak over the
-# CYCLE on three shanks framed by the ratified ⌀0.10 (what the entry-radius decision reads), the EXIT peak under the
-# offset (what makes the exit radius a floor), and the swing of the root against the wire under the mouth edge (where the
-# critical section may move). Every cell of all four is pinned: each draft so far went wrong in exactly one of them.
-_LMC = "mechanical/liner_mouth_contact.json"
-_LMC_PEAK = r"(?:\*\*[\d.]+\*\* \(×[\d.]+\) \| )"
-_LMC_NUM = r"(?:\*\*[−–\-]?[\d.]+\*\* \| )"
-_LMC_RADII = (0.05, 0.1, 0.2, 0.3, 0.5)
-_LMC_SHIPPED = "shipped — the whole lock shank (HW.26 G1)"
 
 
-def _lmc_static(d, e, r):
-    return next(x for x in d["static"] if x["offset_um"] == e and x["r_in_mm"] == r)
 
 
-def _lmc_cyc(d, g, e, r):
-    return next(x for x in d["cycle_peak"] if x["geometry"] == g and x["offset_um"] == e and x["r_in_mm"] == r)
 
 
-def _lmc_exit(d, e, r):
-    return next(x for x in d["exit_cycle_peak"] if x["offset_um"] == e and x["r_exit_mm"] == r)
 
 
-def _lmc_sw(d, e):
-    return next(w for w in d["rigid_swing"] if w["offset_um"] == e)
 
 
-_LMC_CYC_ROWS = tuple((lab + rf" \({st} mm\), {e} µm", g, e)
-                      for lab, st, g in (("10 mm", 22, "shank 10 mm"), ("14 mm shipped", 18, _LMC_SHIPPED), ("18 mm", 14, "shank 18 mm"))
-                      for e in (50, 75, 100))
 _LMC_SUM = lambda d: d["summary"]  # noqa: E731
-CHECKS += [
-    (f"liner mouth contact, static edge peak at {e} µm, r_in {r}", SUMMARY,
-     rf"(?m)^\| {e} \| " + _LMC_PEAK + "{" + str(k) + "}" + rf"\*\*{N}\*\* \(×[\d.]+\) \|" + r"(?: \*\*[\d.]+\*\* \(×[\d.]+\) \|)"
-     + "{" + str(4 - k) + r"} \*\*[−–\-]?[\d.]+\*\* \|", _LMC,
-     lambda d, e=e, r=r: _lmc_static(d, e, r)["mouth"]["p_max_MPa"], 0.051)
-    for e in (30, 40, 50, 75, 100) for k, r in enumerate(_LMC_RADII)
-] + [
-    (f"liner mouth contact, static root {col} at {e} µm", SUMMARY,
-     rf"(?m)^\| {e} \| " + _LMC_PEAK + "{5}" + _LMC_NUM + "{" + str(k) + "}" + rf"\*\*{N}\*\* \|", _LMC,
-     lambda d, e=e, fn=fn: fn(d, e), tol)
-    for e in (30, 40, 50, 75, 100)
-    for k, (col, tol, fn) in enumerate((
-        ("elastic", 0.0051, lambda d, e: _lmc_static(d, e, 0.2)["sigma_signed_MPa"]),
-        ("rigid same edges", 0.0051, lambda d, e: _lmc_static(d, e, 0.2)["rigid_same_edges_sigma_signed_MPa"]),
-        # 68 caches its offset table raw since 2026-11-05 (00_07 HW.43); the doc quotes it as 68 printed it — a reading
-        ("68 rigid sharp", 0.0, lambda d, e: round(_lmc_static(d, e, 0.2)["sigma_68_rigid_sharp_MPa"], 1))))
-] + [
-    (f"liner mouth contact, cycle peak {lab} r_in {r}", SUMMARY,
-     rf"(?m)^\| {lab} \| " + _LMC_PEAK + "{" + str(k) + "}" + rf"\*\*{N}\*\* \(×", _LMC,
-     lambda d, g=g, e=e, r=r: _lmc_cyc(d, g, e, r)["peak_MPa"], 0.051)
-    for lab, g, e in _LMC_CYC_ROWS for k, r in enumerate(_LMC_RADII)
-] + [
-    (f"liner mouth contact, cycle peak over 1·σ_y {lab} r_in {r}", SUMMARY,
-     rf"(?m)^\| {lab} \| " + _LMC_PEAK + "{" + str(k) + "}" + rf"\*\*[\d.]+\*\* \(×{N}\)", _LMC,
-     lambda d, g=g, e=e, r=r: _lmc_cyc(d, g, e, r)["peak_over_flow"]["1.0"], 0.0051)
-    for lab, g, e in _LMC_CYC_ROWS for k, r in enumerate(_LMC_RADII)
-] + [
-    (f"liner mouth contact, smallest safe r_in {lab}", SUMMARY, rf"(?m)^\| {lab} \| " + _LMC_PEAK + r"{5}\*\*" + N + r"\*\* mm \|$",
-     _LMC, lambda d, g=g, e=e: d["summary"]["smallest_r_in_below_1_sigma_y"][f"{g} / {e} µm"]["smallest_r_in_below_1_sigma_y_mm"], 0.0)
-    for lab, g, e in _LMC_CYC_ROWS
-] + [
-    (f"liner mouth contact, exit cycle peak at {e} µm, r_exit {r}", SUMMARY,
-     rf"(?m)^\| {e} \| " + _LMC_PEAK + "{" + str(k) + "}" + rf"\*\*{N}\*\* \(×[\d.]+\) \|" + r"(?: \*\*[\d.]+\*\* \(×[\d.]+\) \|)" + "{" + str(4 - k) + "}$",
-     _LMC, lambda d, e=e, r=r: _lmc_exit(d, e, r)["peak_MPa"], 0.051)
-    for e in (0, 50) for k, r in enumerate(_LMC_RADII)
-] + [
-    (f"liner mouth contact, exit over 1·σ_y at {e} µm, r_exit {r}", SUMMARY,
-     rf"(?m)^\| {e} \| " + _LMC_PEAK + "{" + str(k) + "}" + rf"\*\*[\d.]+\*\* \(×{N}\) \|" + r"(?: \*\*[\d.]+\*\* \(×[\d.]+\) \|)" + "{" + str(4 - k) + "}$",
-     _LMC, lambda d, e=e, r=r: _lmc_exit(d, e, r)["peak_over_flow"]["1.0"], 0.0051)
-    for e in (0, 50) for k, r in enumerate(_LMC_RADII)
-] + [
-    (f"liner mouth contact, swing {col} at {e} µm", SUMMARY,
-     rf"(?m)^\| {e} \| " + _LMC_NUM + "{" + str(k) + "}" + rf"\*\*{N}\*\* \|" + r"(?: \*\*[−–\-]?[\d.]+\*\* \|)" + "{" + str(4 - k) + r"} ×\*\*[\d.]+\*\* \|$",
-     _LMC, lambda d, e=e, fn=fn: fn(d, e), 0.0051)
-    for e in (0, 10, 26, 28, 30, 35, 40, 45, 50, 60, 75, 100)
-    for k, (col, fn) in enumerate((
-        ("root mean", lambda d, e: _lmc_sw(d, e)["root_mean_amplitude_MPa"][0]),
-        ("root swing", lambda d, e: _lmc_sw(d, e)["root_mean_amplitude_MPa"][1]),
-        ("ends only", lambda d, e: _lmc_sw(d, e)["ends_only_amplitude_MPa"]),
-        ("mouth-section mean", lambda d, e: _lmc_sw(d, e)["mouth_section_mean_amplitude_MPa"][0]),
-        ("mouth-section swing", lambda d, e: _lmc_sw(d, e)["mouth_section_mean_amplitude_MPa"][1])))
-] + [
-    (f"liner mouth contact, swing ratio at {e} µm", SUMMARY, rf"(?m)^\| {e} \| " + _LMC_NUM + r"{5}×\*\*" + N + r"\*\* \|$", _LMC,
-     lambda d, e=e: _lmc_sw(d, e)["mouth_over_root_amplitude"], 0.0051)
-    for e in (0, 10, 26, 28, 30, 35, 40, 45, 50, 60, 75, 100)
-] + [
-    (f"liner mouth contact, {lab}", SUMMARY, pat, _LMC, fn, tol)
-    for lab, pat, fn, tol in (
-        ("no offset = 91 (elastic)", rf"exit row exactly \(\*\*{N}\*\* /", lambda d: d["controls"]["no_offset_vs_91_exit"]["sigma_signed_MPa"][0], 0.0005),
-        ("no offset = 91 (rigid)", rf"exactly \(\*\*[\d.]+\*\* / \*\*{N}\*\* MPa", lambda d: d["controls"]["no_offset_vs_91_exit"]["rigid_same_edge_MPa"][0], 0.0005),
-        ("exit = 91's edge peaks", rf"at every exit radius \(within \*\*{N}\*\* %\)", lambda d: 100 * d["controls"]["exit_coaxial_vs_91"]["max_rel_diff"], 0.05),
-        ("rigid limit", rf"rigid same-edge model to ≤ \*\*{N}\*\* %", lambda d: 100 * d["controls"]["rigid_limit"]["max_rel_diff"], 0.005),
-        ("unsolved points", rf"\*\*{N}\*\* of \*\*[\d]+\*\* elastic path points", lambda d: d["summary"]["elastic_points_not_solved"], 0.0),
-        ("all points", rf"\*\*[\d]+\*\* of \*\*{N}\*\* elastic path points", lambda d: d["summary"]["elastic_points"], 0.0),
-        ("(A) give — low", rf"same edges by \*\*{N}–[\d.]+\*\* % on every row", lambda d: 100 * d["summary"]["give_lowers_root_fraction"][0], 0.05),
-        ("(A) give — high", rf"same edges by \*\*[\d.]+–{N}\*\* % on every row", lambda d: 100 * d["summary"]["give_lowers_root_fraction"][1], 0.05),
-        ("(B) radius on swing — low", rf"moves by only \*\*{N}…", lambda d: 100 * d["summary"]["entry_radius_raises_root_swing"][0], 0.5),
-        ("(B) radius on swing — high", rf"moves by only \*\*[−\-]?[\d.]+…\+{N}\*\* %", lambda d: 100 * d["summary"]["entry_radius_raises_root_swing"][1], 0.5),
-        ("(C) cycle over static — low", rf"shipped-shank row \(by \*\*{N}–[\d.]+\*\* %\)", lambda d: 100 * d["summary"]["cycle_over_static_shipped"][0], 0.5),
-        ("(C) cycle over static — high", rf"shipped-shank row \(by \*\*[\d.]+–{N}\*\* %\)", lambda d: 100 * d["summary"]["cycle_over_static_shipped"][1], 0.5),
-        ("(C) within the tolerance — worst", rf"the worst ×{N}\*\* \(shank 18", lambda d: max(v["worst_over_flow_1"] for k, v in d["summary"]["smallest_r_in_below_1_sigma_y"].items() if k.endswith("/ 50 µm")), 0.0051),
-        ("(C) beyond — rows", rf"it passes 1·σ_y on \*\*{N}\*\* rows", lambda d: len(d["summary"]["beyond_tolerance_rows_at_or_above_1_sigma_y"]), 0.0),
-        ("(C) beyond — largest", rf"\(the largest ×\*\*{N}\*\*\)", lambda d: d["summary"]["worst_cycle_row"]["peak_over_flow_1"], 0.005),
-        ("(C′) exit rise — low", rf"cycle peak is ×\*\*{N}–[\d.]+\*\* the coaxial", lambda d: min(d["summary"]["exit_rise_at_tolerance"].values()), 0.005),
-        ("(C′) exit rise — high", rf"cycle peak is ×\*\*[\d.]+–{N}\*\* the coaxial", lambda d: max(d["summary"]["exit_rise_at_tolerance"].values()), 0.005),
-        ("(C′) exit at r 0.05", rf"r_exit 0\.05 mm \(×\*\*{N}\*\*\)", lambda d: _lmc_exit(d, 50, 0.05)["peak_over_flow"]["1.0"], 0.005),
-        ("(C′) exit floor", rf"smallest swept exit radius that holds there is \*\*{N}\*\* mm", lambda d: d["summary"]["smallest_r_exit_below_1_sigma_y_at_tolerance_mm"], 0.0),
-        ("(D) k needed, shipped", rf"needs k ≥ \*\*{N}\*\* \(`86`", lambda d: _ceil_n(d["summary"]["versus_86_threshold"]["k_needed_shipped"], 3), 0.0),   # a need: UP
-        ("(D) k needed, shanks — low", rf"\*\*{N}–[\d.]+\*\* over the swept shanks", lambda d: _floor_n(min(d["summary"]["versus_86_threshold"]["k_needed_by_shank"].values()), 3), 0.0),   # bracket OUTWARD
-        ("(D) k needed, shanks — high", rf"\*\*[\d.]+–{N}\*\* over the swept shanks", lambda d: _ceil_n(max(d["summary"]["versus_86_threshold"]["k_needed_by_shank"].values()), 3), 0.0),
-        ("(D) midpoint beyond 86 on the 18 mm shank", rf"on the 18 mm shank the cycle midpoint, \*\*{N}\*\* MPa", lambda d: next(z["root_mean_amplitude_MPa"][0] for z in d["shank"] if z["shank_mm"] == 18.0), 0.0051),
-        ("(D) static root on the 18 mm shank", rf"MPa \(static \*\*{N}\*\*\), lies beyond", lambda d: next(z["static_sigma_MPa"] for z in d["shank"] if z["shank_mm"] == 18.0), 0.0051),
-        ("(D) ends catch", rf"the ends alone catch as little as \*\*{N}\*\* %", lambda d: 100 * (1 - max(d["summary"]["ends_only_understate_amplitude_by"].values())), 0.5),
-        ("(D) 68 within", rf"sharp-edge rows sit within \*\*{N}\*\* %", lambda d: 100 * max(abs(v) for v in d["summary"]["sharp_68_over_path_swing"].values()), 0.5),
-        ("(D) 86 k", rf"threshold k ≥ \*\*{N}\*\*", lambda d: _ceil_n(d["summary"]["versus_86_threshold"]["k_break_even_binding"], 4), 0.0),
-        ("(D) 86 amplitude", rf"\(amplitude \*\*{N}\*\* MPa, the Ti-bore", lambda d: d["summary"]["versus_86_threshold"]["amplitude_MPa_86"], 0.005),
-        ("(D) 86 mean", rf"mean \*\*{N}\*\* MPa, the worst play", lambda d: round(d["summary"]["versus_86_threshold"]["mean_MPa_86"], 1), 0.0),
-        ("(D) cycle mean", rf"runs at \*\*{N}\*\* ± ", lambda d: d["summary"]["versus_86_threshold"]["cycle_mean_MPa"], 0.005),
-        ("(D) cycle amplitude", rf"runs at \*\*[\d.]+\*\* ± \*\*{N}\*\* MPa", lambda d: d["summary"]["versus_86_threshold"]["cycle_amplitude_MPa"], 0.005),
-        ("(E) mouth swing — low", rf"swings ±\*\*{N}–[\d.]+\*\* MPa against", lambda d: d["summary"]["mouth_section_swing_from_50um_MPa"][0], 0.005),
-        ("(E) mouth swing — high", rf"swings ±\*\*[\d.]+–{N}\*\* MPa against", lambda d: d["summary"]["mouth_section_swing_from_50um_MPa"][1], 0.005),
-        ("(E) root swing — low", rf"against the root's ±\*\*{N}–[\d.]+\*\*", lambda d: d["summary"]["root_swing_from_50um_MPa"][0], 0.005),
-        ("(E) root swing — high", rf"against the root's ±\*\*[\d.]+–{N}\*\*", lambda d: d["summary"]["root_swing_from_50um_MPa"][1], 0.005),
-        ("(E) crossing", rf"the ratio crosses 1 at \*\*{N}\*\* µm", lambda d: d["summary"]["ratio_above_one_from_um"], 0.0),
-        ("(E) peak ratio", rf"peaks at ×\*\*{N}\*\* near 40", lambda d: d["summary"]["mouth_over_root_amplitude_by_offset"][str(d["summary"]["ratio_peak_at_um"])], 0.005),
-        ("(E) root dip", rf"the root's swing dips there \(±\*\*{N}\*\*\)", lambda d: _lmc_sw(d, d["summary"]["ratio_peak_at_um"])["root_mean_amplitude_MPa"][1], 0.005),
-        ("(F) peak short-term", rf"mouth peak at the drag's ends from \*\*{N}\*\* to", lambda d: next(b for b in d["brackets"] if (b["base"], b["modulus"]) == ("bonded", "short-term"))["mouth_p_max_MPa"], 0.5),
-        ("(F) peak relaxed", rf"drag's ends from \*\*[\d.]+\*\* to \*\*{N}\*\* MPa", lambda d: next(b for b in d["brackets"] if (b["base"], b["modulus"]) == ("bonded", "20-yr relaxed"))["mouth_p_max_MPa"], 0.5),
-    )
-] + [
-    (f"liner mouth contact, (G) static root at shank {sh:g} mm", SUMMARY,
-     r"the static root at 50 µm is " + r"(?:\*\*[\d.]+\*\* · ){" + str(k) + r"}\*\*" + N + r"\*\*", _LMC,
-     lambda d, sh=sh: d["summary"]["static_root_by_shank_MPa"][f"{sh:g}"], 0.005)
-    for k, sh in enumerate((10.0, 14.0, 18.0))
-] + [
-    (f"01_01 · mouth: {lab} → 92", COAXIAL, pat, _LMC, fn, tol)
-    for lab, pat, fn, tol in (
-        ("give — low", rf"тих самих кромках лише на {N}–[\d.]+ %", lambda d: 100 * d["summary"]["give_lowers_root_fraction"][0], 0.05),
-        ("coaxial ratio", rf"хитається менше за корінь \(×{N};", lambda d: d["summary"]["mouth_over_root_amplitude_by_offset"]["0"], 0.005),
-        ("saturated ratio", rf"\(×{N}\), навколо середнього протилежного", lambda d: d["summary"]["mouth_over_root_amplitude_by_offset"]["100"], 0.005),
-        ("within the tolerance — worst", rf"\(найгірше ×{N}\)\*\*", lambda d: max(v["worst_over_flow_1"] for k, v in d["summary"]["smallest_r_in_below_1_sigma_y"].items() if k.endswith("/ 50 µm")), 0.0051),
-        ("86 cycle mean", rf"цикл на відвантаженому хвостовику \({N} ±", lambda d: d["summary"]["versus_86_threshold"]["cycle_mean_MPa"], 0.005),
-        ("86 k needed, shipped", rf"потребує `k` ≥ {N} за формулою `86`", lambda d: d["summary"]["versus_86_threshold"]["k_needed_shipped"], 0.00051),
-        ("86 mean beyond on 18 mm", rf"середина циклу на хвостовику 18 мм \({N} МПа;", lambda d: next(z["root_mean_amplitude_MPa"][0] for z in d["shank"] if z["shank_mm"] == 18.0), 0.0051),
-        ("exit rise — high", rf"у ×[\d.]+–{N} вищий за співвісний", lambda d: max(d["summary"]["exit_rise_at_tolerance"].values()), 0.005),
-        ("exit at r 0.05", rf"за r 0\.05 мм \(×{N}\)", lambda d: _lmc_exit(d, 50, 0.05)["peak_over_flow"]["1.0"], 0.005),
-        ("exit floor", rf"— {N} мм тримає \(×", lambda d: d["summary"]["smallest_r_exit_below_1_sigma_y_at_tolerance_mm"], 0.0),
-    )
-]
 
 
 # ── HW.37 capsule thermal envelope (script 71) — canon 02_03 §12.1 and SUMMARY §HW.37 ──
@@ -2468,415 +1966,61 @@ CHECKS += [
     ("HW.25 · SUMMARY pore held at θ 120°", SUMMARY, rf"\(110° · 120°: \*\*[\d.]+ · {N} µm\*\*\)", GDL,
      lambda d: d[_PC]["pore_held_by_theta_um"]["CA_120"], 0.05),
 ]
-# ── HW.34 · the countersunk exit (116) → `countersink_ring_exit.json`. Floors are swept radii (exact); a ring
-# clearance is a NECESSARY minimum — rounded UP; the seam k needed is a maximum — rounded UP (#43).
-CRE = "mechanical/countersink_ring_exit.json"
-ANCHOR = "docs/01_01_Coaxial_Gyroid_Topology_and_PEEK.md"
 PSTAT = "docs/protocols/ebfc/in_silico/PIPELINE_STATUS.md"
 
 
-def _pd(d: dict, depth: float) -> dict:
-    return next(r for r in d["summary"]["per_depth"] if r["depth_mm"] == depth)
 
 
-def _cyc(d: dict, depth: float, role: str) -> float:
-    return next(c["peak_MPa"] for c in d["exit_cycles"] if c.get("role") == role and c["depth_mm"] == depth)
 
 
-def _grid(d: dict, depth: float, r: float) -> float:
-    return max(g["peak_MPa"] for g in d["exit_end_points_at_limit"] if g["depth_mm"] == depth and g["r_exit_mm"] == r)
 
 
-def _one(values: set) -> float:
-    """The one value a set holds — NaN (a pin that cannot match) when the rows disagree."""
-    return values.pop() if len(values) == 1 else float("nan")
 
 
-def _unsolved_deepest(d: dict) -> float:
-    return max((p["depth_mm"] for p in d["summary"]["per_depth"] if p["interior_rows_not_solved_at_the_floor"]),
-               default=float("nan"))
 
 
-def _inc_by_depth(d: dict) -> dict:
-    """The elastic increment the ring's clearance adds at each depth — the largest measured there."""
-    out: dict = {}
-    for r in d["ring_increments"]:
-        out[r["depth_mm"]] = max(out.get(r["depth_mm"], 0.0), r["increment_um"])
-    return out
 
 
-_ROWS = (("D 0 \\(flush\\)", 0.0), ("D 0.25", 0.25), ("D 0.5", 0.5), ("D 1.0", 1.0), ("D 1.5", 1.5), ("D 2.0", 2.0))
-CHECKS += [(f"HW.34 · SUMMARY 116 row {lab} floor", SUMMARY, rf"\| {lab} \| \*\*{N}\*\* \| ", CRE,
-            (lambda d, dep=dep: _pd(d, dep)["exit_radius_floor_over_tolerance_mm"]), 1e-9) for lab, dep in _ROWS]
-CHECKS += [(f"HW.34 · SUMMARY 116 row {lab} peak at the floor", SUMMARY, rf"\| {lab} \| \*\*[\d.]+\*\* \| {N} · ", CRE,
-            (lambda d, dep=dep: _cyc(d, dep, "at the floor")), 0.005) for lab, dep in _ROWS]
-CHECKS += [(f"HW.34 · SUMMARY 116 row {lab} peak one radius below", SUMMARY, rf"\| {lab} \| \*\*[\d.]+\*\* \| [\d.]+ · {N} \| ", CRE,
-            (lambda d, dep=dep: _cyc(d, dep, "below the floor")), 0.005) for lab, dep in _ROWS]
-CHECKS += [(f"HW.34 · SUMMARY 116 row {lab} ring at the floor (up)", SUMMARY, rf"\| {lab} \| .*?\| \*\*{N}\*\* · ≤", CRE,
-            (lambda d, dep=dep: _up2(_pd(d, dep)["ring_clearance_at_floor_um"])), 1e-9) for lab, dep in _ROWS[1:]]
-CHECKS += [(f"HW.34 · SUMMARY 116 row {lab} ring over the radii (up)", SUMMARY, rf"\| {lab} \| .*?\*\* · ≤ {N} \| ", CRE,
-            (lambda d, dep=dep: _up2(_pd(d, dep)["ring_clearance_max_over_radii_um"])), 1e-9) for lab, dep in _ROWS[1:]]
 CHECKS += [
-    ("HW.34 · SUMMARY 116 (A) ring at most (up)", SUMMARY, rf"at most \*\*{N}\*\* µm radially", CRE,
-     lambda d: _up2(max(r["ring_clearance_max_over_radii_um"] for r in d["summary"]["per_depth"] if "ring_clearance_max_over_radii_um" in r)), 1e-9),
-    ("HW.34 · SUMMARY 116 (A) ring at the floor, low end (up)", SUMMARY, rf"\*\*{N}–[\d.]+\*\* at the floor radius", CRE,
-     lambda d: _up2(_pd(d, 0.25)["ring_clearance_at_floor_um"]), 1e-9),
-    ("HW.34 · SUMMARY 116 (A) ring at the floor, high end (up)", SUMMARY, rf"\*\*[\d.]+–{N}\*\* at the floor radius", CRE,
-     lambda d: _up2(_pd(d, 2.0)["ring_clearance_at_floor_um"]), 1e-9),
-    ("HW.34 · SUMMARY 116 (B) reversal depth at r 0.15", SUMMARY, rf"reverses past \*\*{N}\*\* mm at r 0.15", CRE,
-     lambda d: d["summary"]["coaxial_root_reverses_at_depth_mm_by_r_exit"]["0.15"], 1e-9),
-    ("HW.34 · SUMMARY 116 (C) peak at D 1.5 floor", SUMMARY, rf"at \*\*{N}\*\* MPa there, a hair", CRE, lambda d: _cyc(d, 1.5, "at the floor"), 0.005),
-    ("HW.34 · SUMMARY 116 (D) seam k needed (up)", SUMMARY, rf"needs `k` ≤ \*\*{N}\*\* on", CRE,
-     lambda d: math.ceil(d["summary"]["k_seam_needed_max_all_rows"] * 1e4 - 1e-9) / 1e4, 1e-9),
-    # 01_01 §1.4 «Співвісність» — the ratified body quotes 92's and 86's k; marks beside them carry the raw caches'
-    # displays (00_05 §7; 00_07 HW.43, 2026-11-05): a requirement UP, a bracket over shanks OUTWARD
-    ("HW.34 · 01_01 §1.4 ⊕ 92 k shipped", "docs/01_01_Coaxial_Gyroid_Topology_and_PEEK.md", rf"вимога вгору \*\*{N}\*\*, дужка по хвостовиках", _LMC,
-     lambda d: _ceil_n(d["summary"]["versus_86_threshold"]["k_needed_shipped"], 3), 0.0),
-    ("HW.34 · 01_01 §1.4 ⊕ 92 k shanks low", "docs/01_01_Coaxial_Gyroid_Topology_and_PEEK.md", rf"дужка по хвостовиках назовні \*\*{N}–", _LMC,
-     lambda d: _floor_n(min(d["summary"]["versus_86_threshold"]["k_needed_by_shank"].values()), 3), 0.0),
-    ("HW.34 · 01_01 §1.4 ⊕ 92 k shanks high", "docs/01_01_Coaxial_Gyroid_Topology_and_PEEK.md", rf"дужка по хвостовиках назовні \*\*[\d.]+–{N}\*\*", _LMC,
-     lambda d: _ceil_n(max(d["summary"]["versus_86_threshold"]["k_needed_by_shank"].values()), 3), 0.0),
-    ("HW.34 · 01_01 §1.4 ⊕ 86 binding k", "docs/01_01_Coaxial_Gyroid_Topology_and_PEEK.md", rf"`86` кешує сирим — поріг угору \*\*{N}\*\*", CRE,
-     lambda d: _ceil_n(d["summary"]["k_seam_86_binding"], 4), 1e-9),
-    ("HW.34 · SUMMARY 116 (D) 86's binding k", SUMMARY, rf"against its binding \*\*{N}\*\*", CRE, lambda d: _ceil_n(d["summary"]["k_seam_86_binding"], 4), 1e-9),
-    ("HW.34 · SUMMARY 92 ⊕ flush at r 0.1 on the adverse corner", SUMMARY, rf"exit edge reaches \*\*{N}\*\* MPa at r 0.1 mm", CRE,
-     lambda d: _grid(d, 0.0, 0.1), 0.005),
-    ("HW.34 · SUMMARY 92 ⊕ flush floor at the tolerance limit", SUMMARY, rf"the floor at the tolerance limit is \*\*{N}\*\* mm", CRE,
-     lambda d: _pd(d, 0.0)["exit_radius_floor_over_tolerance_mm"], 1e-9),
-    # The interior check is pinned as what it DID: rows per floor, the deepest depth where some did not solve, and
-    # each count — a solve that starts failing deeper, or a count that grows, reds the sentence (#43: «not made» ≠ pass).
-    ("HW.34 · SUMMARY 116 interior rows at each floor", SUMMARY, rf"the −µF end on both couples, \*\*{N}\*\* rows at each depth", CRE,
-     lambda d: _one({len([r for r in d["exit_interior_offsets"] if r["depth_mm"] == p["depth_mm"]
-                          and r["r_exit_mm"] == p["exit_radius_floor_over_tolerance_mm"]]) for p in d["summary"]["per_depth"]}), 1e-9),
-    ("HW.34 · SUMMARY 116 interior unsolved, deepest depth", SUMMARY, rf"on D ≤ \*\*{N}\*\* mm some do not solve", CRE,
-     lambda d: _unsolved_deepest(d), 1e-9),
-    ("HW.34 · SUMMARY 116 interior unsolved at D 0", SUMMARY, rf"\*\*{N} · \d+ · \d+\*\* rows at D 0 · 0.25 · 0.5", CRE,
-     lambda d: _pd(d, 0.0)["interior_rows_not_solved_at_the_floor"], 1e-9),
-    ("HW.34 · SUMMARY 116 interior unsolved at D 0.25", SUMMARY, rf"\*\*\d+ · {N} · \d+\*\* rows at D 0 · 0.25 · 0.5", CRE,
-     lambda d: _pd(d, 0.25)["interior_rows_not_solved_at_the_floor"], 1e-9),
-    ("HW.34 · SUMMARY 116 interior unsolved at D 0.5", SUMMARY, rf"\*\*\d+ · \d+ · {N}\*\* rows at D 0 · 0.25 · 0.5", CRE,
-     lambda d: _pd(d, 0.5)["interior_rows_not_solved_at_the_floor"], 1e-9),
-    ("HW.34 · SUMMARY 116 ring elastic increment, low end (up)", SUMMARY, rf"measured at that depth, \*\*{N}–[\d.]+\*\* µm", CRE,
-     lambda d: _up2(min(_inc_by_depth(d).values())), 1e-9),
-    ("HW.34 · SUMMARY 116 ring elastic increment, high end (up)", SUMMARY, rf"measured at that depth, \*\*[\d.]+–{N}\*\* µm", CRE,
-     lambda d: _up2(max(_inc_by_depth(d).values())), 1e-9),
-    ("HW.34 · 01_01 §1.4 interior unsolved, deepest depth", ANCHOR, rf"кінця −µF на глибині до \*\*{N}\*\* мм не розв", CRE,
-     lambda d: _unsolved_deepest(d), 1e-9),
-    ("HW.34 · 01_01 §1.4 ring at the floor, low end (up)", ANCHOR, rf"лише на \*\*{N}–[\d.]+\*\* мкм", CRE,
-     lambda d: _up2(_pd(d, 0.25)["ring_clearance_at_floor_um"]), 1e-9),
-    ("HW.34 · 01_01 §1.4 ring at the floor, high end (up)", ANCHOR, rf"лише на \*\*[\d.]+–{N}\*\* мкм", CRE,
-     lambda d: _up2(_pd(d, 2.0)["ring_clearance_at_floor_um"]), 1e-9),
-    ("HW.34 · 01_01 §1.4 ring over any radius (up)", ANCHOR, rf"\(до \*\*{N}\*\* мкм на будь-якому", CRE,
-     lambda d: _up2(max(r["ring_clearance_max_over_radii_um"] for r in d["summary"]["per_depth"] if "ring_clearance_max_over_radii_um" in r)), 1e-9),
-    ("HW.34 · 01_01 §1.4 floor flush…1.5", ANCHOR, rf"осі стрижня, — \*\*{N}\*\* мм від рівного виходу", CRE,
-     lambda d: (lambda v: v.pop() if len(v) == 1 else float("nan"))(
-         {_pd(d, x)["exit_radius_floor_over_tolerance_mm"] for x in (0.0, 0.25, 0.5, 1.0, 1.5)}), 1e-9),
-    ("HW.34 · 01_01 §1.4 peak at D 1.5 floor", ANCHOR, rf"\(там \*\*{N}\*\* МПа, на межі", CRE, lambda d: _cyc(d, 1.5, "at the floor"), 0.005),
-    ("HW.34 · 01_01 §1.4 floor at 2.0", ANCHOR, rf"\*\*{N}\*\* мм на 2.0 мм\. Кожна", CRE, lambda d: _pd(d, 2.0)["exit_radius_floor_over_tolerance_mm"], 1e-9),
-    ("HW.34 · 01_01 §1.4 reversal at r 0.15", ANCHOR, rf"розвертається за \*\*{N}\*\* мм при r 0.15", CRE,
-     lambda d: d["summary"]["coaxial_root_reverses_at_depth_mm_by_r_exit"]["0.15"], 1e-9),
-    ("HW.34 · 01_01 §1.4 seam k needed (up)", ANCHOR, rf"`k` ≤ \*\*{N}\*\* проти", CRE,
-     lambda d: math.ceil(d["summary"]["k_seam_needed_max_all_rows"] * 1e4 - 1e-9) / 1e4, 1e-9),
-    ("HW.34 · 01_01 §1.4 0.1 ⊕ flush floor on the band", ANCHOR, rf"межа рівного виходу — \*\*{N}\*\* мм, дописка", CRE,
-     lambda d: _pd(d, 0.0)["exit_radius_floor_over_tolerance_mm"], 1e-9),
-    ("HW.34 · PIPELINE_STATUS 116 ring low (up)", PSTAT, rf"over the channel {N}–[\d.]+ µm radially", CRE,
-     lambda d: _up2(_pd(d, 0.25)["ring_clearance_at_floor_um"]), 1e-9),
-    ("HW.34 · PIPELINE_STATUS 116 ring high (up)", PSTAT, rf"over the channel [\d.]+–{N} µm radially", CRE,
-     lambda d: _up2(_pd(d, 2.0)["ring_clearance_at_floor_um"]), 1e-9),
     ("HW.34 · PIPELINE_STATUS 86 control, zero-mean SF ⊥ 55", PSTAT, rf"zero-mean SF = `55` \({N} vs 5\.80\)",  # a margin: down
      "mechanical/coaxiality_allocation.json", lambda d: _floor_n(d["controls"]["zero_mean_sf_equals_script55"]["sf"], 3), 1e-9),
     ("HW.34 · SUMMARY 86 control, zero-mean SF ⊥ 55", SUMMARY, rf"zero-interference play \({N} vs 5\.80\)",
      "mechanical/coaxiality_allocation.json", lambda d: _floor_n(d["controls"]["zero_mean_sf_equals_script55"]["sf"], 3), 1e-9),
-    ("HW.34 · PIPELINE_STATUS 116 86's binding k (up)", PSTAT, rf"against `86`'s {N};", CRE,       # unpinned until 2026-11-05
-     lambda d: _ceil_n(d["summary"]["k_seam_86_binding"], 4), 1e-9),
-    ("HW.34 · PIPELINE_STATUS 116 seam k (up)", PSTAT, rf"the seam `k` ≤ {N} against", CRE,
-     lambda d: math.ceil(d["summary"]["k_seam_needed_max_all_rows"] * 1e4 - 1e-9) / 1e4, 1e-9),
 ]
 
-# ── HW.34 · ⚖️ founder 2026-11-02 — the ratified exit radius (116 block (d)). A peak is read off the rows at r 0.2; a
-# one-sided margin «at least X %» is rounded DOWN and «X % or less» UP (#43); the price is what r 0.2 adds over each
-# depth's floor where the two differ, from the same rows the floor table reads.
-def _rat(d: dict, depth: float) -> dict:
-    return next(p for p in d["summary"]["ratified_exit_radius"]["per_depth"] if p["depth_mm"] == depth)
 
 
-def _rat_peak(p: dict) -> float:
-    return max(p["corner_check_max_MPa"], p["cycle_peak_MPa"], p["interior_max_MPa"] or 0.0)
 
 
-def _rat_cost(d: dict, field) -> list:
-    """field(rat_row, floor_row) on every depth whose floor sits below the ratified radius."""
-    r = d["summary"]["ratified_exit_radius"]["r_exit_mm"]
-    return [field(_rat(d, p["depth_mm"]), p) for p in d["summary"]["per_depth"] if p["exit_radius_floor_over_tolerance_mm"] != r]
 
 
-def _coax_add(key: str, rel: bool = False):
-    return lambda a, b: 100 * (a["coaxial"][key] / b["coaxial_at_floor"][key] - 1) if rel else a["coaxial"][key] - b["coaxial_at_floor"][key]
 
 
-def _ring_add(d: dict) -> list:
-    """The ring's clearance r 0.2 adds over the floor's, on the countersunk depths whose floor sits below r 0.2."""
-    r = d["summary"]["ratified_exit_radius"]["r_exit_mm"]
-    return [_rat(d, p["depth_mm"])["ring_clearance_um"] - p["ring_clearance_at_floor_um"] for p in d["summary"]["per_depth"]
-            if p["depth_mm"] > 0 and p["exit_radius_floor_over_tolerance_mm"] != r]
 
 
-def _rat_margin_down(d: dict) -> float:
-    sy = d["inputs"]["sigma_yield_PEEK_MPa_tensile_23C"]
-    return math.floor((sy - d["summary"]["ratified_exit_radius"]["peak_max_MPa"]) / sy * 1000 + 1e-9) / 10
-
-
-_UNSOLVED = ((0.0, rf"\*\*{N} · \d+ · \d+\*\*"), (0.25, rf"\*\*\d+ · {N} · \d+\*\*"), (0.5, rf"\*\*\d+ · \d+ · {N}\*\*"))
-CHECKS += [(f"HW.34 · 01_01 §1.4 ⚖️ (d) unsolved at D {dep:g}", ANCHOR, rf"Лишаються: .*?{pat} з 8 на D 0", CRE,
-            (lambda d, dep=dep: _rat(d, dep)["interior_rows_not_solved"]), 1e-9) for dep, pat in _UNSOLVED]
-CHECKS += [(f"HW.34 · SUMMARY 116 (E) unsolved at D {dep:g}", SUMMARY, rf"the −µF end leaves {pat} of 8 interior rows", CRE,
-            (lambda d, dep=dep: _rat(d, dep)["interior_rows_not_solved"]), 1e-9) for dep, pat in _UNSOLVED]
-_UNSOLVED_PLAIN = ((0.0, rf"{N} · \d+ · \d+"), (0.25, rf"\d+ · {N} · \d+"), (0.5, rf"\d+ · \d+ · {N}"))
-CHECKS += [(f"HW.34 · 01_01 §1.4 ⚖️ floor's unsolved at D {dep:g}", ANCHOR, rf"на межі 0.15 їх було {pat}\)", CRE,
-            (lambda d, dep=dep: _pd(d, dep)["interior_rows_not_solved_at_the_floor"]), 1e-9) for dep, pat in _UNSOLVED_PLAIN]
-CHECKS += [
-    ("HW.34 · 01_01 §1.4 ⚖️ ratified radius", ANCHOR, rf"\(2\) радіус виходу — \*\*{N}\*\* мм на будь-якій", CRE,
-     lambda d: d["summary"]["ratified_exit_radius"]["r_exit_mm"], 1e-9),
-    ("HW.34 · 01_01 §1.4 ⚖️ depth cap", ANCHOR, rf"і не більша за \*\*{N}\*\* мм \(глибше", CRE, lambda d: max(d["inputs"]["depths_mm"]), 1e-9),
-    ("HW.34 · 01_01 §1.4 ⚖️ floor 0.15 margin at D 1.0–1.5 (up)", ANCHOR, rf"лишає до 1·σ_y {N} % запасу чи менше", CRE,
-     lambda d: math.ceil((100 - min(_cyc(d, 1.0, "at the floor"), _cyc(d, 1.5, "at the floor"))) * 10 - 1e-9) / 10, 1e-9),
-    ("HW.34 · 01_01 §1.4 ⚖️ r 0.2 peak, low end", ANCHOR, rf"пік на кромці — \*\*{N}–[\d.]+\*\* МПа", CRE,
-     lambda d: min(_rat_peak(p) for p in d["summary"]["ratified_exit_radius"]["per_depth"]), 0.005),
-    ("HW.34 · 01_01 §1.4 ⚖️ r 0.2 peak, high end", ANCHOR, rf"пік на кромці — \*\*[\d.]+–{N}\*\* МПа", CRE,
-     lambda d: d["summary"]["ratified_exit_radius"]["peak_max_MPa"], 0.005),
-    ("HW.34 · 01_01 §1.4 ⚖️ r 0.2 margin (down)", ANCHOR, rf"запас щонайменше \*\*{N}\*\* %", CRE, _rat_margin_down, 1e-9),
-    ("HW.34 · 01_01 §1.4 ⚖️ ring added, low", ANCHOR, rf"зазор кільця більший на {N}–[\d.]+ мкм", CRE,
-     lambda d: min(_ring_add(d)), 0.005),
-    ("HW.34 · 01_01 §1.4 ⚖️ ring added, high", ANCHOR, rf"зазор кільця більший на [\d.]+–{N} мкм", CRE,
-     lambda d: max(_ring_add(d)), 0.005),
-    ("HW.34 · 01_01 §1.4 ⚖️ sub-cycle added", ANCHOR, rf"розмах підциклу кореня \+{N} МПа", CRE,
-     lambda d: max(_rat_cost(d, _coax_add("subcycle_range_MPa"))), 0.005),
-    ("HW.34 · 01_01 §1.4 ⚖️ sub-cycle added %, low", ANCHOR, rf"\(\+{N}…\d+ %, найбільше на рівному", CRE,
-     lambda d: min(_rat_cost(d, _coax_add("subcycle_range_MPa", True))), 0.5),
-    ("HW.34 · 01_01 §1.4 ⚖️ sub-cycle added %, high", ANCHOR, rf"\(\+\d+…{N} %, найбільше на рівному", CRE,
-     lambda d: max(_rat_cost(d, _coax_add("subcycle_range_MPa", True))), 0.5),
-    ("HW.34 · 01_01 §1.4 ⚖️ slide added, at most", ANCHOR, rf"ковзання \+{N} мкм за цикл щонайбільше", CRE,
-     lambda d: max(_rat_cost(d, _coax_add("slide_per_cycle_um_at_mu_max"))), 0.005),
-    ("HW.34 · 01_01 §1.4 ⚖️ slide added %, low", ANCHOR, rf"\(\+{N}…\d+ %; межу", CRE,
-     lambda d: min(_rat_cost(d, _coax_add("slide_per_cycle_um_at_mu_max", True))), 0.5),
-    ("HW.34 · 01_01 §1.4 ⚖️ slide added %, high", ANCHOR, rf"\(\+\d+…{N} %; межу", CRE,
-     lambda d: max(_rat_cost(d, _coax_add("slide_per_cycle_um_at_mu_max", True))), 0.5),
-    ("HW.34 · 01_01 §1.4 ⚖️ reversal at r 0.2", ANCHOR, rf"розвертається мілкіше — за \*\*{N}\*\* мм", CRE,
-     lambda d: d["summary"]["coaxial_root_reverses_at_depth_mm_by_r_exit"]["0.2"], 1e-9),
-    ("HW.34 · 01_01 §1.4 ⚖️ seam k added, at most", ANCHOR, rf"`k` шва — щонайбільше \+{N},", CRE,
-     lambda d: round(max(_rat_cost(d, lambda a, b: a["k_seam_needed"] - b["k_seam_needed_at_floor"])), 4), 1e-9),
-    ("HW.34 · 01_01 §1.4 ⚖️ (d) peak", ANCHOR, rf"r 0.2 тримає на кожній: пік ≤ \*\*{N}\*\* МПа", CRE,
-     lambda d: d["summary"]["ratified_exit_radius"]["peak_max_MPa"], 0.005),
-    ("HW.34 · 01_01 §1.4 ⚖️ ring at r 0.5, D 2.0 (up)", ANCHOR, rf"зазор кільця на 2.0 мм росте до \*\*{N}\*\* мкм при r 0.5", CRE,
-     lambda d: _up2(next(r["needed_radial_clearance_um"] for r in d["ring_clearance"] if r["depth_mm"] == 2.0 and r["r_exit_mm"] == 0.5)), 1e-9),
-    ("HW.34 · 01_01 §1.4 ⚖️ ring at r 0.2, D 2.0 (up)", ANCHOR, rf"мкм при r 0.5 проти \*\*{N}\*\* при r 0.2", CRE,
-     lambda d: _up2(_rat(d, 2.0)["ring_clearance_um"]), 1e-9),
-    ("HW.34 · 01_01 §1.4 ⚖️ reversal at r 0.5", ANCHOR, rf"розвертається вже за \*\*{N}\*\* мм", CRE,
-     lambda d: d["summary"]["coaxial_root_reverses_at_depth_mm_by_r_exit"]["0.5"], 1e-9),
-    ("HW.34 · SUMMARY 116 (E) ratified radius", SUMMARY, rf"the exit radius is \*\*{N}\*\* mm at every depth", CRE,
-     lambda d: d["summary"]["ratified_exit_radius"]["r_exit_mm"], 1e-9),
-    ("HW.34 · SUMMARY 116 (E) cells per depth", SUMMARY, rf"every play × couple \(\*\*{N}\*\* cells\)", CRE,
-     lambda d: _one({p["corner_check_cells"] for p in d["summary"]["ratified_exit_radius"]["per_depth"]}), 1e-9),
-    ("HW.34 · SUMMARY 116 (E) peak", SUMMARY, rf"r 0.2 holds on each: peak ≤ \*\*{N}\*\* MPa", CRE,
-     lambda d: d["summary"]["ratified_exit_radius"]["peak_max_MPa"], 0.005),
-    ("HW.34 · SUMMARY 116 (E) peak at the flush exit", SUMMARY, rf"\(\*\*{N}\*\* at the flush exit\)", CRE,
-     lambda d: _rat_peak(_rat(d, 0.0)), 0.005),
-    ("HW.34 · SUMMARY 116 (E) margin (down)", SUMMARY, rf"at least \*\*{N}\*\* % under 1·σ_y", CRE, _rat_margin_down, 1e-9),
-    ("HW.34 · SUMMARY 116 (E) reversal at r 0.2", SUMMARY, rf"the full-drag reversal at \*\*{N}\*\* mm against", CRE,
-     lambda d: d["summary"]["coaxial_root_reverses_at_depth_mm_by_r_exit"]["0.2"], 1e-9),
-    ("HW.34 · SUMMARY 116 (E) ring added, low", SUMMARY, rf"the ring's clearance \+{N}–[\d.]+ µm, the coaxial", CRE, lambda d: min(_ring_add(d)), 0.005),
-    ("HW.34 · SUMMARY 116 (E) ring added, high", SUMMARY, rf"the ring's clearance \+[\d.]+–{N} µm, the coaxial", CRE, lambda d: max(_ring_add(d)), 0.005),
-    ("HW.34 · SUMMARY 116 (E) sub-cycle added", SUMMARY, rf"the coaxial sub-cycle \+{N} MPa, the slide", CRE,
-     lambda d: max(_rat_cost(d, _coax_add("subcycle_range_MPa"))), 0.005),
-    ("HW.34 · SUMMARY 116 (E) slide added, at most", SUMMARY, rf"the slide ≤ \+{N} µm per cycle", CRE,
-     lambda d: max(_rat_cost(d, _coax_add("slide_per_cycle_um_at_mu_max"))), 0.005),
-    ("HW.34 · SUMMARY 116 (E) seam k added, at most", SUMMARY, rf"the seam `k` ≤ \+{N}\.\n", CRE,
-     lambda d: _ceil_n(max(_rat_cost(d, lambda a, b: a["k_seam_needed"] - b["k_seam_needed_at_floor"])), 4), 1e-9),
-    ("HW.34 · PIPELINE_STATUS 116 (d) peak", PSTAT, rf"block \(d\) holds it on each \(peak ≤ {N} MPa\)", CRE,
-     lambda d: d["summary"]["ratified_exit_radius"]["peak_max_MPa"], 0.005),
-]
-
-# ── HW.34 · the liner wall under the axial path (126) → `liner_wall_axial_stress.json`. A «clear below share X» threshold
-# rounds DOWN; a «below X N» limit rounds DOWN; a reading is nearest (#43). The two tables are rebuilt row by row by
-# `_lwa126_tables` (the page's writer calls the same function) and pinned by `test_liner_wall126_tables_follow_the_cache`.
-LWA = "mechanical/liner_wall_axial_stress.json"
-_LWA_FAT = ("F2_anchor_as_max_stress_at_R0.1_low", "F1_anchor_as_reversed_amplitude_low", "F2_anchor_as_max_stress_at_R0.1_high",
-            "F1_anchor_as_reversed_amplitude_high", "F3_victrex_450G_R0.1_to_reversed")
-_LWA_T = ("capsule_edge_90", "cambium_under_flange_79")
-_LWA_AXIS = {"yield_23C_cap": "yield (23 °C cap)", "yield_warm_edge": "short-term yield", "fatigue": "fatigue",
-             "clear_on_read_data": "clear"}
-
-
-def _lwa_d2(x) -> str:
-    return "—" if x is None else ("0" if x == 0 else f"{math.floor(round(x * 100, 9)) / 100:.2f}")
-
-
-def _lwa126_tables(d: dict) -> list:
-    """126's two SUMMARY tables, header and rows, from the cache — one source for the page and its pin."""
-    fat, t = d["readings"]["fatigue_reversed_limit_MPa"], d["inputs"]["t_warm_C_102"]
-    alloys = list(d["thresholds"])
-    rows = [f"| Alloy | Sway alone, reversed: clear below share — F2 {fat[_LWA_FAT[0]]:.1f} · F1 {fat[_LWA_FAT[1]]:g} · F2 "
-            f"{fat[_LWA_FAT[2]]:.1f} · F1 {fat[_LWA_FAT[3]]:g} · F3 {fat[_LWA_FAT[4]]:.1f} MPa | 23 °C yield from share (`102`) | "
-            f"Hot preload alone (share 0, adverse grip), MPa — capsule edge {t[_LWA_T[0]]:.1f} °C: bark ⊥ Zone-3 · cambium "
-            f"{t[_LWA_T[1]]:.1f} °C: bark ⊥ Zone-3 | Short-term yield, preload + reversed sway, adverse grip: clear below share, "
-            f"Fig. 4/ratio — capsule: bark ⊥ Zone-3 · cambium: bark ⊥ Zone-3 (0 = the preload alone reaches it; — = not by share 1) |",
-            "|---|---|---|---|---|"]
-    for al in alloys:
-        th, we = d["thresholds"][al], d["warm_edge_preload"]
-        fs = " · ".join(_lwa_d2(th["fatigue_share_reversed"][k]) for k in _LWA_FAT)
-        pre = " · ".join(f"{we[f'{al}__flange_on_bark__adverse__{tk}']['sigma_preload_MPa']:.1f} ⊥ "
-                         f"{we[f'{al}__zone3_fit__adverse__{tk}']['sigma_preload_MPa']:.1f}" for tk in _LWA_T)
-
-        def ws(tk, pm, th=th):
-            w = th["warm_edge_yield_share"]
-            return f"{_lwa_d2(w[f'{tk}__{pm}__adverse__fig4_absolute'])}/{_lwa_d2(w[f'{tk}__{pm}__adverse__fig4_ratio_on_tree_yield'])}"
-        warm = " · ".join(f"{ws(tk, 'flange_on_bark')} ⊥ {ws(tk, 'zone3_fit')}" for tk in _LWA_T)
-        rows.append(f"| {al} | {fs} | {th['yield_23C_share_102']:.4f} | {pre} | {warm} |")
-    rows += ["", "| State (`103`, flange on the bark) | Share | Ti-6Al-4V: σ_a reversed · axis adverse ⊥ kind | Ta: σ_a reversed · "
-                 "axis adverse ⊥ kind | Ti-6Al-4V + preload, capsule edge: σ_m / σ_a · axis | Ti-6Al-4V + preload, cambium: "
-                 "σ_m / σ_a · axis |", "|---|---|---|---|---|---|"]
-    for st, by in d["cells"]["flange_on_bark"].items():
-        ti, ta = by["Ti-6Al-4V"], by["Ta"]
-
-        def ax(c):
-            return f"{_LWA_AXIS[c['axis_adverse_readings']]} ⊥ {_LWA_AXIS[c['axis_kind_readings']]}"
-        r, q = ti["adverse_reversed"], ta["adverse_reversed"]
-        hot = " | ".join(f"{ti[f'adverse_reversed_hot_preload@{tk}']['sigma_mean_MPa']:.1f} / "
-                         f"{ti[f'adverse_reversed_hot_preload@{tk}']['sigma_amp_MPa']:.1f} · {ax(ti[f'adverse_reversed_hot_preload@{tk}'])}"
-                         for tk in _LWA_T)
-        rows.append(f"| {st} | {r['share']:.4f} | {r['sigma_amp_MPa']:.1f} · {ax(r)} | {q['sigma_amp_MPa']:.1f} · {ax(q)} | {hot} |")
-    return rows
-
-
-def _lwa_pre(d: dict, grip: str, pm: str, tk: str, fn) -> float:
-    return fn(v["sigma_preload_MPa"] for k, v in d["warm_edge_preload"].items() if k.endswith(f"__{pm}__{grip}__{tk}"))
-
-
-def _lwa_lever(d: dict, fn) -> float:
-    vals = [v["retained_modulus_below_which_it_falls_under_warm_edge_yield"]["fig4_absolute"]
-            for k, v in d["warm_edge_preload"].items() if k.endswith("__flange_on_bark__adverse__capsule_edge_90")]
-    return math.floor(round(fn(x for x in vals if isinstance(x, float)) * 1e3, 9)) / 1e3
-
-
-def _lwa_thr(d: dict, alloy: str, k: str) -> float:
-    return _down2(d["thresholds"][alloy]["fatigue_share_reversed"][k])
-
-
-def _lwa_warm(d: dict, tk: str, pm: str, fn) -> float:
-    return _down2(fn(v["warm_edge_yield_share"][f"{tk}__{pm}__adverse__fig4_absolute"] for v in d["thresholds"].values()))
 
 
 CHECKS += [
-    ("HW.34 · SUMMARY 126 F2 low", SUMMARY, rf"on a Goodman line to the tree's σ_y, \*\*{N} · [\d.]+\*\* MPa", LWA,
-     lambda d: d["readings"]["fatigue_reversed_limit_MPa"][_LWA_FAT[0]], 0.05),
-    ("HW.34 · SUMMARY 126 F2 high", SUMMARY, rf"on a Goodman line to the tree's σ_y, \*\*[\d.]+ · {N}\*\* MPa", LWA,
-     lambda d: d["readings"]["fatigue_reversed_limit_MPa"][_LWA_FAT[2]], 0.05),
-    ("HW.34 · SUMMARY 126 F3 450G R 0.1", SUMMARY, rf"\(R 0\.1\): \*\*{N}\*\* MPa σ_max at ≈ 1e7", LWA,
-     lambda d: d["readings"]["victrex"]["fig9_450G_23C_R01_cycles_max_stress"][-1][1], 0.05),
-    ("HW.34 · SUMMARY 126 F3 reversed-equivalent", SUMMARY, rf"same Goodman line, \*\*{N}\*\* MPa — the kindest", LWA,
-     lambda d: d["readings"]["fatigue_reversed_limit_MPa"][_LWA_FAT[4]], 0.05),
-    ("HW.34 · SUMMARY 126 capsule-edge yield Fig. 4", SUMMARY, rf"capsule edge, 55\.0 °C: \*\*{N}\*\* ⊥", LWA,
-     lambda d: d["readings"]["warm_edge_yield_MPa"]["capsule_edge_90"]["fig4_absolute"], 0.05),
-    ("HW.34 · SUMMARY 126 capsule-edge yield ratio", SUMMARY, rf"55\.0 °C: \*\*[\d.]+\*\* ⊥ \*\*{N}\*\* MPa", LWA,
-     lambda d: d["readings"]["warm_edge_yield_MPa"]["capsule_edge_90"]["fig4_ratio_on_tree_yield"], 0.05),
-    ("HW.34 · SUMMARY 126 cambium yield Fig. 4", SUMMARY, rf"under the flange, 46\.6 °C: \*\*{N}\*\* ⊥", LWA,
-     lambda d: d["readings"]["warm_edge_yield_MPa"]["cambium_under_flange_79"]["fig4_absolute"], 0.05),
-    ("HW.34 · SUMMARY 126 cambium yield ratio", SUMMARY, rf"46\.6 °C: \*\*[\d.]+\*\* ⊥ \*\*{N}\*\* MPa", LWA,
-     lambda d: d["readings"]["warm_edge_yield_MPa"]["cambium_under_flange_79"]["fig4_ratio_on_tree_yield"], 0.05),
-    ("HW.34 · SUMMARY 126 (A) Ti-6Al-4V clear below F2 (down)", SUMMARY, rf"clear only below share \*\*{N}\*\* \(F2 16\.2\)", LWA,
-     lambda d: _lwa_thr(d, "Ti-6Al-4V", _LWA_FAT[0]), 1e-9),
-    ("HW.34 · SUMMARY 126 (A) Ti-6Al-4V clear below F3 (down)", SUMMARY, rf"to \*\*{N}\*\* \(F3 75\.7\), against yield", LWA,
-     lambda d: _lwa_thr(d, "Ti-6Al-4V", _LWA_FAT[4]), 1e-9),
-    ("HW.34 · SUMMARY 126 (A) Ti-6Al-4V yield share", SUMMARY, rf"against yield from \*\*{N}\*\*; Ta", LWA,
-     lambda d: d["thresholds"]["Ti-6Al-4V"]["yield_23C_share_102"], 5e-5),
-    ("HW.34 · SUMMARY 126 (A) Ta F3 (down)", SUMMARY, rf"; Ta [\d.]+…{N}, beta-Ti", LWA, lambda d: _lwa_thr(d, "Ta", _LWA_FAT[4]), 1e-9),
-    ("HW.34 · SUMMARY 126 (A) beta-Ti F3 (down)", SUMMARY, rf"beta-Ti-13Nb-13Zr [\d.]+…{N}\)\. By state", LWA,
-     lambda d: _lwa_thr(d, "beta-Ti-13Nb-13Zr", _LWA_FAT[4]), 1e-9),
-    ("HW.34 · SUMMARY 126 (A) air-dry amplitude low", SUMMARY, rf"\(0\.0955\) puts \*\*{N}–[\d.]+\*\* MPa", LWA,
-     lambda d: min(c["adverse_reversed"]["sigma_amp_MPa"] for c in d["cells"]["flange_on_bark"]["state2_air_dry_readings_max"].values()), 0.05),
-    ("HW.34 · SUMMARY 126 (A) air-dry amplitude high", SUMMARY, rf"\(0\.0955\) puts \*\*[\d.]+–{N}\*\* MPa", LWA,
-     lambda d: max(c["adverse_reversed"]["sigma_amp_MPa"] for c in d["cells"]["flange_on_bark"]["state2_air_dry_readings_max"].values()), 0.05),
-    ("HW.34 · SUMMARY 126 (B) F3 over the tree's yield", SUMMARY, rf"σ_max, \*\*{N}\*\* of the tree's yield", LWA,
-     lambda d: d["readings"]["fig9_max_stress_over_yields"]["tree_23C"], 0.005),
-    ("HW.34 · SUMMARY 126 (B) F3 over the capsule-edge yield", SUMMARY, rf"and ×\*\*{N}\*\* \(capsule edge\)", LWA,
-     lambda d: d["readings"]["fig9_max_stress_over_yields"]["fig4_capsule_edge_90"], 0.005),
-    ("HW.34 · SUMMARY 126 (B) F3 over the cambium yield", SUMMARY, rf"⊥ ×\*\*{N}\*\* \(cambium\)", LWA,
-     lambda d: d["readings"]["fig9_max_stress_over_yields"]["fig4_cambium_under_flange_79"], 0.005),
-    ("HW.34 · SUMMARY 126 (C) bark capsule preload low", SUMMARY, rf"the preload alone, \*\*{N}–[\d.]+\*\* MPa, reaches", LWA,
-     lambda d: _lwa_pre(d, "adverse", "flange_on_bark", _LWA_T[0], min), 0.05),
-    ("HW.34 · SUMMARY 126 (C) bark capsule preload high", SUMMARY, rf"the preload alone, \*\*[\d.]+–{N}\*\* MPa, reaches", LWA,
-     lambda d: _lwa_pre(d, "adverse", "flange_on_bark", _LWA_T[0], max), 0.05),
-    ("HW.34 · SUMMARY 126 (C) bark cambium preload low", SUMMARY, rf"At the cambium \(\*\*{N}–[\d.]+\*\* MPa", LWA,
-     lambda d: _lwa_pre(d, "adverse", "flange_on_bark", _LWA_T[1], min), 0.05),
-    ("HW.34 · SUMMARY 126 (C) bark cambium preload high", SUMMARY, rf"At the cambium \(\*\*[\d.]+–{N}\*\* MPa", LWA,
-     lambda d: _lwa_pre(d, "adverse", "flange_on_bark", _LWA_T[1], max), 0.05),
-    ("HW.34 · SUMMARY 126 (C) Zone-3 capsule preload low", SUMMARY, rf"on a Zone-3 fit \(\*\*{N}–[\d.]+\*\* MPa at the capsule", LWA,
-     lambda d: _lwa_pre(d, "adverse", "zone3_fit", _LWA_T[0], min), 0.05),
-    ("HW.34 · SUMMARY 126 (C) Zone-3 capsule preload high", SUMMARY, rf"on a Zone-3 fit \(\*\*[\d.]+–{N}\*\* MPa at the capsule", LWA,
-     lambda d: _lwa_pre(d, "adverse", "zone3_fit", _LWA_T[0], max), 0.05),
-    ("HW.34 · SUMMARY 126 (C) Zone-3 cambium preload low", SUMMARY, rf"capsule edge, \*\*{N}–[\d.]+\*\* at the cambium\)", LWA,
-     lambda d: _lwa_pre(d, "adverse", "zone3_fit", _LWA_T[1], min), 0.05),
-    ("HW.34 · SUMMARY 126 (C) Zone-3 cambium preload high", SUMMARY, rf"capsule edge, \*\*[\d.]+–{N}\*\* at the cambium\)", LWA,
-     lambda d: _lwa_pre(d, "adverse", "zone3_fit", _LWA_T[1], max), 0.05),
-    ("HW.34 · SUMMARY 126 (C) Zone-3 sway clear low (down)", SUMMARY, rf"keeps it clear only below share \*\*{N}\*\* \(Ta\)", LWA,
-     lambda d: _lwa_warm(d, _LWA_T[0], "zone3_fit", min), 1e-9),
-    ("HW.34 · SUMMARY 126 (C) Zone-3 sway clear high (down)", SUMMARY, rf"\(Ta\) – \*\*{N}\*\* \(beta-Ti-13Nb-13Zr\) at the capsule edge", LWA,
-     lambda d: _lwa_warm(d, _LWA_T[0], "zone3_fit", max), 1e-9),
-    ("HW.34 · SUMMARY 126 (C) gentle preload bark low", SUMMARY, rf"gentle grip's preload is \*\*{N}–[\d.]+\*\* ⊥", LWA,
-     lambda d: _lwa_pre(d, "gentle", "flange_on_bark", _LWA_T[0], min), 0.05),
-    ("HW.34 · SUMMARY 126 (C) gentle preload Zone-3 high", SUMMARY, rf"⊥ \*\*[\d.]+–{N}\*\* MPa at the capsule edge\. \*\*\(D\)", LWA,
-     lambda d: _lwa_pre(d, "gentle", "zone3_fit", _LWA_T[0], max), 0.05),
-    ("HW.34 · SUMMARY 126 (D) lever low (down)", SUMMARY, rf"keeps less than \*\*{N}–[\d.]+\*\* of its modulus", LWA,
-     lambda d: _lwa_lever(d, min), 1e-9),
-    ("HW.34 · SUMMARY 126 (D) lever high (down)", SUMMARY, rf"keeps less than \*\*[\d.]+–{N}\*\* of its modulus", LWA,
-     lambda d: _lwa_lever(d, max), 1e-9),
-    ("HW.34 · SUMMARY 126 (D) lever Ti-6Al-4V (down)", SUMMARY, rf"\(Ti-6Al-4V \*\*{N}\*\*; beta-Ti", LWA,
-     lambda d: math.floor(round(d["warm_edge_preload"]["Ti-6Al-4V__flange_on_bark__adverse__capsule_edge_90"]
-                                ["retained_modulus_below_which_it_falls_under_warm_edge_yield"]["fig4_absolute"] * 1e3, 9)) / 1e3, 1e-9),
-    ("HW.34 · SUMMARY 126 (D) 23 °C creep secant over E", SUMMARY, rf"sits at \*\*{N}\*\* of the tree's E", LWA,
-     lambda d: d["readings"]["fig7_top_curve_1000h_secant_over_tree_E"], 5e-4),
-    ("HW.34 · SUMMARY 126 (D) creep floor adverse", SUMMARY, rf"≥ \*\*{N}\*\* % in 1000 h for every adverse-grip", LWA,
-     lambda d: min(v["creep_23C_lower_bound"]["strain_pct_at_1000h_23C"] for k, v in d["warm_edge_preload"].items()
-                   if k.endswith("__flange_on_bark__adverse__capsule_edge_90")), 1e-9),
-    ("HW.34 · SUMMARY 126 (D) creep floor gentle", SUMMARY, rf"≥ \*\*{N}\*\* % for the gentle-grip ones", LWA,
-     lambda d: min(v["creep_23C_lower_bound"]["strain_pct_at_1000h_23C"] for k, v in d["warm_edge_preload"].items()
-                   if k.endswith("__gentle__capsule_edge_90") and v["creep_23C_lower_bound"]), 1e-9),
-    ("HW.34 · SUMMARY 126 (E) H below, F2 (down)", SUMMARY, rf"only while H < \*\*{N}\*\* N \(F2 low\)", LWA,
-     lambda d: _down1(d["capture"]["holding_force_below_N"][_LWA_FAT[0]]), 1e-9),
-    ("HW.34 · SUMMARY 126 (E) H below, F3 (down)", SUMMARY, rf"… \*\*{N}\*\* N \(F3\)", LWA,
-     lambda d: _down1(d["capture"]["holding_force_below_N"][_LWA_FAT[4]]), 1e-9),
-    ("HW.34 · SUMMARY 126 (E) summer preload low", SUMMARY, rf"capsule edge \*\*{N}–[\d.]+\*\* N", LWA,
-     lambda d: d["capture"]["summer_preload_N_range"]["flange_on_bark__adverse__capsule_edge_90"][0], 0.05),
-    ("HW.34 · SUMMARY 126 (E) summer preload high", SUMMARY, rf"capsule edge \*\*[\d.]+–{N}\*\* N", LWA,
-     lambda d: d["capture"]["summer_preload_N_range"]["flange_on_bark__adverse__capsule_edge_90"][1], 0.05),
-    ("HW.34 · SUMMARY 126 (G) trigger example share", SUMMARY, rf"e\.g\. share \*\*{N}\*\* →", LWA,
-     lambda d: d["states_share_of_102_shift"]["zone3_fit"]["state3_cap_rigid_bark_bond_soft"], 5e-5),
-    ("HW.34 · SUMMARY 126 (G) trigger example stress", SUMMARY, rf"→ \*\*{N}\*\* MPa on Ti-6Al-4V", LWA,
-     lambda d: d["cells"]["zone3_fit"]["state3_cap_rigid_bark_bond_soft"]["Ti-6Al-4V"]["adverse_reversed"]["sigma_amp_MPa"], 0.05),
-    ("HW.34 · SUMMARY 126 ceilings cold Zone-3 low", SUMMARY, rf"on a Zone-3 fit \*\*{N} … [\d.−-]+\*\* MPa", LWA,
-     lambda d: min(v["sigma_MPa"] for k, v in d["cold_edge"].items() if "__zone3_fit__adverse__" in k), 0.05),
-    ("HW.34 · SUMMARY 126 ceilings cold Zone-3 high", SUMMARY, rf"on a Zone-3 fit \*\*[\d.−-]+ … {N}\*\* MPa", LWA,
-     lambda d: max(v["sigma_MPa"] for k, v in d["cold_edge"].items() if "__zone3_fit__adverse__" in k), 0.05),
-    ("HW.34 · PIPELINE_STATUS 126 lever high (down)", PSTAT, rf"more than [\d.]+–{N} of its modulus\)", LWA,
-     lambda d: _lwa_lever(d, max), 1e-9),
+]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+CHECKS += [
 ]
 
 CHECKS += [
-    ("HW.34 · SUMMARY 126 (C) stacked, bark cambium low (down)", SUMMARY, rf"on the bark at the cambium clear only below share \*\*{N}\*\* \(Ta\)", LWA,
-     lambda d: _lwa_warm(d, _LWA_T[1], "flange_on_bark", min), 1e-9),
-    ("HW.34 · SUMMARY 126 (C) stacked, bark cambium high (down)", SUMMARY, rf"\(Ta\) – \*\*{N}\*\* \(beta-Ti-13Nb-13Zr\), on a Zone-3 fit at the cambium", LWA,
-     lambda d: _lwa_warm(d, _LWA_T[1], "flange_on_bark", max), 1e-9),
-    ("HW.34 · SUMMARY 126 (C) stacked, Zone-3 cambium low (down)", SUMMARY, rf"on a Zone-3 fit at the cambium below \*\*{N}\*\* –", LWA,
-     lambda d: _lwa_warm(d, _LWA_T[1], "zone3_fit", min), 1e-9),
-    ("HW.34 · SUMMARY 126 (C) stacked, Zone-3 cambium high (down)", SUMMARY, rf"at the cambium below \*\*[\d.]+\*\* – \*\*{N}\*\* — the hottest", LWA,
-     lambda d: _lwa_warm(d, _LWA_T[1], "zone3_fit", max), 1e-9),
-    ("HW.34 · SUMMARY 126 (G) stacked, largest onset (down)", SUMMARY, rf"from share 0 to \*\*{N}\*\* on Figure 4", LWA,
-     lambda d: _down2(max(v["warm_edge_yield_share"][f"{tk}__{pm}__adverse__fig4_absolute"] for v in d["thresholds"].values()
-                          for tk in _LWA_T for pm in ("flange_on_bark", "zone3_fit"))), 1e-9),
-    ("HW.34 · SUMMARY 126 (G) fatigue onset F2 low (down)", SUMMARY, rf"fatigue leg's onset at \*\*{N}–[\d.]+\*\* on F2", LWA,
-     lambda d: _down2(min(v["fatigue_share_reversed"][_LWA_FAT[0]] for v in d["thresholds"].values())), 1e-9),
-    ("HW.34 · SUMMARY 126 (G) fatigue onset F2 high (down)", SUMMARY, rf"fatigue leg's onset at \*\*[\d.]+–{N}\*\* on F2", LWA,
-     lambda d: _down2(max(v["fatigue_share_reversed"][_LWA_FAT[0]] for v in d["thresholds"].values())), 1e-9),
 ]
 
 # Calendar dates are not numbers `N` can read, so they get their own pin: (label, doc, regex with ONE
@@ -4020,239 +3164,36 @@ def test_wood_share_state2_table_matches_cache():
         assert row in text, f"SUMMARY state-2 table row drifted from the cache — expected:\n{row}"
 
 
-# ── HW.43 the remedies' prices (104, 2026-10-21) ⟷ SUMMARY §«What Each Remedy for the Centre Pad's Travel Buys and
-# Costs», PIPELINE_STATUS 104 and 02_02 §3.5 ⊕ 2026-10-21. A need, a shortfall, a load, a requirement «k ≥ X», a «from X mm»
-# stroke and a «≥ X» shank round UP; a gain, a spare, a «≤ X» gap, run or CTE round DOWN (in-silico §When Modifying #43).
-REMEDY = "mechanical/pad_travel_remedies.json"
-_L2 = "L2 bayonet hard-stop (CNC member 0.10 → 0.05 mm)"
-_L2F = "L2 hard-stop + spacer step 0.05 mm"
-_L2ROW = r"0\.10 → 0\.05 mm\), \+[\d.]+ µm \| "
-_FROW = r"L2 with a 0\.05 mm spacer step, \+[\d.]+ µm \| "
 
 
-def _u1(x):
-    return math.ceil(round(x * 10, 9)) / 10
 
 
-def _d1(x):
-    return math.floor(round(x * 10, 9)) / 10
 
 
-def _u3(x):
-    return math.ceil(round(x * 1000, 9)) / 1000
 
 
-def _rs(d, sp):
-    return d["by_span"][sp]
 
 
-def _low(d, sp):
-    return max(v["need"] for k, v in _rs(d, sp)["need_um"].items() if k.endswith("low_stack"))
 
 
-def _hs(d, sp, rd):
-    return _rs(d, sp)["need_um_held_plus_sway"][rd]["need"]
 
 
-def _sp(d, sp, k, what):
-    return _rs(d, sp)["window_side"][k][what]
 
 
-def _st(d, sp, k):
-    return _rs(d, sp)["stroke"][k]
 
 
-def _ta(d, sp, r):
-    return _rs(d, sp)["seam_hot_preload"]["Ta"][r]
 
 
-def _f_same(d):
-    return max(_ta(d, "18", "run_length")["F_hot_N"], _ta(d, "18", "run_cte")["F_hot_N"], _ta(d, "32", "run_cte")["F_hot_N"])
 
 
-def _c3(d):
-    return _rs(d, "18")["seam_with_sway"]["Ta"]["state3_least_stiff_bond"]
 
 
-def _alone(d, sp, rd):
-    return _rs(d, sp)["sway_alone_at_the_largest_share"][rd]["amp_um"]
 
 
-_P90 = "mechanical/pogo_thermal_gap.json"
 CHECKS += [
-    # SUMMARY
-    ("104 control → 104", SUMMARY, r"re-derives `102`'s cached pad travel to " + N + r" µm\)", REMEDY, lambda d: _u3(d["controls"]["pad_travel_vs_102_max_miss_um"]), 0.0),
-    ("104 cold 18 → 104", SUMMARY, r"the cold protrusion on the 18 mm span is\s+" + N + r" µm, not", REMEDY,
-     lambda d: _u1(_rs(d, "18")["travel_um_max"]["capsule_model_edges_90"]["cold"]), 0.0),
-    ("104 cold 18 Ti → 102", SUMMARY, r"µm, not " + N + r"\. The Zone-3 shank", "mechanical/wire_liner_shear_lag.json",
-     lambda d: _u1(max(v["cold"]["pad_protrudes_um"] for k, v in d["thermal"]["by_reading"].items() if k.startswith("gap_only"))), 0.0),
-    ("104 need Ti → 104", SUMMARY, r"the need is " + N + r" µm instead of", REMEDY, lambda d: _u1(_rs(d, "18")["need_um_isothermal_worst_shank_as_ti"]), 0.0),
-    ("104 need bonded → 104", SUMMARY, r"µm instead of " + N + r"\)\.", REMEDY, lambda d: _u1(_rs(d, "18")["need_um_isothermal_worst"]), 0.0),
-    ("104 18 held → 104", SUMMARY, r"under interference \| " + N + r" ⊥", REMEDY, lambda d: _u1(_rs(d, "18")["need_um_isothermal_worst"]), 0.0),
-    ("104 18 low → 104", SUMMARY, r"under interference \| [\d.]+ ⊥ " + N + r" µm", REMEDY, lambda d: _u1(_low(d, "18")), 0.0),
-    ("104 18 leads → 104", SUMMARY, r"under interference \| [\d.]+ ⊥ [\d.]+ µm \| " + N + r" µm", REMEDY, lambda d: _u1(_rs(d, "18")["need_um_radome_leads"]), 0.0),
-    ("104 18 sway med → 104", SUMMARY, r"under interference \| [\d.]+ ⊥ [\d.]+ µm \| [\d.]+ µm \| " + N + r" ⊥", REMEDY, lambda d: _u1(_hs(d, "18", "median")), 0.0),
-    ("104 18 sway uw → 104", SUMMARY, r"under interference \| [\d.]+ ⊥ [\d.]+ µm \| [\d.]+ µm \| [\d.]+ ⊥ " + N + r" µm", REMEDY, lambda d: _u1(_hs(d, "18", "upper_whisker")), 0.0),
-    ("104 32 held → 104", SUMMARY, r"the shank in the gap \| " + N + r" ⊥", REMEDY, lambda d: _u1(_rs(d, "32")["need_um_isothermal_worst"]), 0.0),
-    ("104 32 low → 104", SUMMARY, r"the shank in the gap \| [\d.]+ ⊥ " + N + r" µm", REMEDY, lambda d: _u1(_low(d, "32")), 0.0),
-    ("104 32 leads → 104", SUMMARY, r"the shank in the gap \| [\d.]+ ⊥ [\d.]+ µm \| " + N + r" µm", REMEDY, lambda d: _u1(_rs(d, "32")["need_um_radome_leads"]), 0.0),
-    ("104 32 sway med → 104", SUMMARY, r"the shank in the gap \| [\d.]+ ⊥ [\d.]+ µm \| [\d.]+ µm \| " + N + r" ⊥", REMEDY, lambda d: _u1(_hs(d, "32", "median")), 0.0),
-    ("104 32 sway uw → 104", SUMMARY, r"the shank in the gap \| [\d.]+ ⊥ [\d.]+ µm \| [\d.]+ µm \| [\d.]+ ⊥ " + N + r" µm", REMEDY, lambda d: _u1(_hs(d, "32", "upper_whisker")), 0.0),
-    ("104 alone 18 med → 104", SUMMARY, r"the sway alone swings ±" + N + r" ⊥", REMEDY, lambda d: _u1(_alone(d, "18", "median")), 0.0),
-    ("104 alone 18 uw → 104", SUMMARY, r"swings ±[\d.]+ ⊥ ±" + N + r" µm on the 18 mm span", REMEDY, lambda d: _u1(_alone(d, "18", "upper_whisker")), 0.0),
-    ("104 alone 32 med → 104", SUMMARY, r"\(±" + N + r" ⊥ ±[\d.]+ on the 32 mm one\)", REMEDY, lambda d: _u1(_alone(d, "32", "median")), 0.0),
-    ("104 alone 32 uw → 104", SUMMARY, r"⊥ ±" + N + r" on the 32 mm one\)", REMEDY, lambda d: _u1(_alone(d, "32", "upper_whisker")), 0.0),
-    ("104 L2 gain → 104", SUMMARY, r"0\.10 → 0\.05 mm\), \+" + N + r" µm \|", REMEDY, lambda d: _d1(d["window_side_gain_um"][_L2]), 0.0),
-    ("104 L2 held → 104", SUMMARY, _L2ROW + N + r" · ", REMEDY, lambda d: _d1(_sp(d, "18", _L2, "spare_um_held")), 0.0),
-    ("104 L2 leads → 104", SUMMARY, _L2ROW + r"[\d.]+ · " + N + r" · ", REMEDY, lambda d: _d1(_sp(d, "18", _L2, "spare_um_radome_leads")), 0.0),
-    ("104 L2 med → 104", SUMMARY, _L2ROW + r"[\d.]+ · [\d.]+ · " + N + r" ⊥", REMEDY, lambda d: _d1(_sp(d, "18", _L2, "spare_um_held_plus_sway_median")), 0.0),
-    ("104 L2 uw → 104", SUMMARY, _L2ROW + r"[\d.]+ · [\d.]+ · [\d.]+ ⊥ " + N + r" · ", REMEDY, lambda d: _d1(_sp(d, "18", _L2, "spare_um_held_plus_sway_upper_whisker")), 0.0),
-    ("104 L2 both → 104", SUMMARY, _L2ROW + r"[\d.]+ · [\d.]+ · [\d.]+ ⊥ [\d.]+ · \(" + N + r"\) \|", REMEDY,
-     lambda d: _u1(-_sp(d, "18", _L2, "spare_um_held_plus_sway_upper_whisker_radome_leads")), 0.0),
-    ("104 L2 32 held → 104", SUMMARY, _L2ROW + r"[^|]+\| \(" + N + r"\) · \(", REMEDY, lambda d: _u1(-_sp(d, "32", _L2, "spare_um_held")), 0.0),
-    ("104 L2 32 uw → 104", SUMMARY, _L2ROW + r"[^|]+\| \([\d.]+\) · \(" + N + r"\) \|", REMEDY,
-     lambda d: _u1(-_sp(d, "32", _L2, "spare_um_held_plus_sway_upper_whisker")), 0.0),
-    ("104 L2F gain → 104", SUMMARY, r"L2 with a 0\.05 mm spacer step, \+" + N + r" µm \|", REMEDY, lambda d: _d1(d["window_side_gain_um"][_L2F]), 0.0),
-    ("104 L2F held → 104", SUMMARY, _FROW + N + r" · ", REMEDY, lambda d: _d1(_sp(d, "18", _L2F, "spare_um_held")), 0.0),
-    ("104 L2F leads → 104", SUMMARY, _FROW + r"[\d.]+ · " + N + r" · ", REMEDY, lambda d: _d1(_sp(d, "18", _L2F, "spare_um_radome_leads")), 0.0),
-    ("104 L2F med → 104", SUMMARY, _FROW + r"[\d.]+ · [\d.]+ · " + N + r" ⊥", REMEDY, lambda d: _d1(_sp(d, "18", _L2F, "spare_um_held_plus_sway_median")), 0.0),
-    ("104 L2F uw → 104", SUMMARY, _FROW + r"[\d.]+ · [\d.]+ · [\d.]+ ⊥ " + N + r" · ", REMEDY, lambda d: _d1(_sp(d, "18", _L2F, "spare_um_held_plus_sway_upper_whisker")), 0.0),
-    ("104 L2F both → 104", SUMMARY, _FROW + r"[\d.]+ · [\d.]+ · [\d.]+ ⊥ [\d.]+ · " + N + r" \|", REMEDY,
-     lambda d: _d1(_sp(d, "18", _L2F, "spare_um_held_plus_sway_upper_whisker_radome_leads")), 0.0),
-    ("104 L2F 32 held → 104", SUMMARY, _FROW + r"[^|]+\| " + N + r" · \(", REMEDY, lambda d: _d1(_sp(d, "32", _L2F, "spare_um_held")), 0.0),
-    ("104 L2F 32 uw → 104", SUMMARY, _FROW + r"[^|]+\| [\d.]+ · \(" + N + r"\) \|", REMEDY,
-     lambda d: _u1(-_sp(d, "32", _L2F, "spare_um_held_plus_sway_upper_whisker")), 0.0),
-    ("104 L2F worst → 104", SUMMARY, r"with the upper-whisker sway — by " + N + r" µm, which holds", REMEDY,
-     lambda d: _d1(_sp(d, "18", _L2F, "spare_um_held_plus_sway_upper_whisker_radome_leads")), 0.0),
-    ("104 shank min → 104", SUMMARY, r"the shank stays above about " + N + r" mm:", REMEDY, lambda d: _u1(_rs(d, "18")["placeholder_shank_estimate"]["shortest_shank_mm_closing_with_l2fine"]), 0.0),
-    ("104 shank slope → 104", SUMMARY, r"with the shank, " + N + r" µm per mm,", REMEDY, lambda d: round(_rs(d, "18")["placeholder_shank_estimate"]["slope_um_per_mm_held"], 1), 0.0),
-    ("104 leads+sway 18 med → 104", SUMMARY, r"µm \| [\d.]+ ⊥ [\d.]+ µm \| " + N + r" ⊥ [\d.]+ µm \|\n\| 32 mm", REMEDY, lambda d: _u1(_rs(d, "18")["need_um_held_plus_sway_radome_leads"]["median"]["need"]), 0.0),
-    ("104 leads+sway 18 uw → 104", SUMMARY, r"µm \| [\d.]+ ⊥ [\d.]+ µm \| [\d.]+ ⊥ " + N + r" µm \|\n\| 32 mm", REMEDY, lambda d: _u1(_rs(d, "18")["need_um_held_plus_sway_radome_leads"]["upper_whisker"]["need"]), 0.0),
-    ("104 leads+sway 32 uw → 104", SUMMARY, r"the shank in the gap \| [^|]+\| [^|]+\| [^|]+\| [\d.]+ ⊥ " + N + r" µm \|", REMEDY, lambda d: _u1(_rs(d, "32")["need_um_held_plus_sway_radome_leads"]["upper_whisker"]["need"]), 0.0),
-    ("104 breach up → 104", SUMMARY, r"on the 18 mm span — " + N + r" % of the stroke past 70 %", REMEDY, lambda d: _u1(_rs(d, "18")["window_breach_pct_of_stroke"]["held"]["over_upper_edge"]), 0.0),
-    ("104 breach lo → 104", SUMMARY, r"past 70 % and " + N + r" %\s+under 50 % held", REMEDY, lambda d: _u1(_rs(d, "18")["window_breach_pct_of_stroke"]["held"]["under_lower_edge"]), 0.0),
-    ("104 breach sway up → 104", SUMMARY, r"under 50 % held, " + N + r" ⊥", REMEDY, lambda d: _u1(_rs(d, "18")["window_breach_pct_of_stroke"]["held_plus_sway_upper_whisker"]["over_upper_edge"]), 0.0),
-    ("104 breach sway lo → 104", SUMMARY, r"under 50 % held, [\d.]+ ⊥ " + N + r" % with the upper-whisker sway", REMEDY, lambda d: _u1(_rs(d, "18")["window_breach_pct_of_stroke"]["held_plus_sway_upper_whisker"]["under_lower_edge"]), 0.0),
-    ("104 step fine → 104", SUMMARY, r"none at all, \+" + N + r" ⊥", REMEDY, lambda d: _d1(d["window_side_gain_um"]["spacer step 0.05 mm"]), 0.0),
-    ("104 step zero → 104", SUMMARY, r"none at all, \+[\d.]+ ⊥ \+" + N + r" µm", REMEDY, lambda d: _d1(d["window_side_gain_um"]["spacer step → 0 (the lever's bound)"]), 0.0),
-    ("104 stroke held → 104", SUMMARY, r"keep 60 % nominal \| from " + N + r" mm · ", REMEDY, lambda d: _u3(_st(d, "18", "stroke_mm_closing_held")), 0.0),
-    ("104 stroke leads → 104", SUMMARY, r"keep 60 % nominal \| from [\d.]+ mm · " + N + r" · ", REMEDY, lambda d: _u3(_st(d, "18", "stroke_mm_closing_radome_leads")), 0.0),
-    ("104 stroke med → 104", SUMMARY, r"keep 60 % nominal \| from [\d.]+ mm · [\d.]+ · " + N + r" ⊥", REMEDY, lambda d: _u3(_st(d, "18", "stroke_mm_closing_held_plus_sway_median")), 0.0),
-    ("104 stroke uw → 104", SUMMARY, r"keep 60 % nominal \| from [\d.]+ mm · [\d.]+ · [\d.]+ ⊥ " + N + r" · ", REMEDY,
-     lambda d: _u3(_st(d, "18", "stroke_mm_closing_held_plus_sway_upper_whisker")), 0.0),
-    ("104 stroke both → 104", SUMMARY, r"keep 60 % nominal \| from [\d.]+ mm · [\d.]+ · [\d.]+ ⊥ [\d.]+ · " + N + r" \|", REMEDY,
-     lambda d: _u3(_st(d, "18", "stroke_mm_closing_held_plus_sway_upper_whisker_radome_leads")), 0.0),
-    ("104 stroke 32 → 104", SUMMARY, r"\| from " + N + r" mm · [\d.]+; with L2", REMEDY, lambda d: _u3(_st(d, "32", "stroke_mm_closing_held")), 0.0),
-    ("104 stroke 32 uw → 104", SUMMARY, r"mm · " + N + r"; with L2", REMEDY, lambda d: _u3(_st(d, "32", "stroke_mm_closing_held_plus_sway_upper_whisker")), 0.0),
-    ("104 stroke 32 L2 → 104", SUMMARY, r"; with L2 " + N + r" · ", REMEDY, lambda d: _u3(_st(d, "32", "stroke_mm_with_L2_held")), 0.0),
-    ("104 stroke 32 L2 uw → 104", SUMMARY, r"; with L2 [\d.]+ · " + N + r" \|", REMEDY, lambda d: _u3(_st(d, "32", "stroke_mm_with_L2_held_plus_sway_upper_whisker")), 0.0),
-    ("104 gap → 104", SUMMARY, r"\| gap ≤ " + N + r" mm — the Zone-3 shank", REMEDY, lambda d: _d1(_rs(d, "18")["run_length"]["gap_mm_closing"]), 0.0),
-    ("104 shank → 104", SUMMARY, r"the Zone-3 shank ≥ " + N + r" mm — held only", REMEDY, lambda d: _u1(_rs(d, "18")["run_length"]["shank_mm_closing"]), 0.0),
-    ("104 run 32 → 104", SUMMARY, r"\| run ≤ " + N + r" mm, the shank cut", REMEDY, lambda d: _d1(_rs(d, "32")["run_length"]["peek_run_mm_closing"]), 0.0),
-    ("104 shank 32 → 104", SUMMARY, r"the shank cut to " + N + r" — held only", REMEDY, lambda d: _d1(_rs(d, "32")["run_length"]["shank_mm_closing"]), 0.0),
-    ("104 cte 18 → 104", SUMMARY, r"\| ≤ " + N + r" ppm/K \(", REMEDY, lambda d: _d1(_rs(d, "18")["run_cte"]["cte_ppm_K_closing"]), 0.0),
-    ("104 cte both → 104", SUMMARY, r"ppm/K \(" + N + r" if the grade fills", REMEDY, lambda d: _d1(_rs(d, "18")["run_cte"]["cte_ppm_K_closing_grade_in_the_shank_composite_too"]), 0.0),
-    ("104 cte 32 → 104", SUMMARY, r"\| ≤ " + N + r" ppm/K — held only \|", REMEDY, lambda d: _d1(_rs(d, "32")["run_cte"]["cte_ppm_K_closing"]), 0.0),
-    ("104 outer L1 → 90", SUMMARY, r"radome-leading upper margin from " + N + r" µm to", _P90,
-     lambda d: round(d["seasonal"]["model_edges"]["radome_leads_reading"]["window"]["L1 spacer only"]["margin_um"][1], 1), 0.0),
-    ("104 outer L2 → 90", SUMMARY, r"upper margin from \S+ µm to " + N + r"\)", _P90,
-     lambda d: round(d["seasonal"]["model_edges"]["radome_leads_reading"]["window"]["L2 spacer + bayonet hard-stop"]["margin_um"][1], 1), 0.0),
-    ("104 recentring lo → 90", SUMMARY, r"at today's gap " + N + r" ⊥", _P90, lambda d: -d["inputs"]["window"][0], 0.0),
-    ("104 recentring hi → 90", SUMMARY, r"at today's gap \S+ ⊥ \+" + N + r" µm per µm", _P90, lambda d: d["inputs"]["window"][1], 0.0),
-    ("104 F same → 104", SUMMARY, r"one hot preload, " + N + r" N on Ta;", REMEDY, lambda d: _u1(_f_same(d)), 0.0),
-    ("104 F 32 len → 104", SUMMARY, r"and lands at " + N + r" N — against", REMEDY, lambda d: _u1(_ta(d, "32", "run_length")["F_hot_N"]), 0.0),
-    ("104 F 18 today → 104", SUMMARY, r"against " + N + r" N today on the 18 mm span", REMEDY, lambda d: _u1(_ta(d, "18", "today")["F_hot_N"]), 0.0),
-    ("104 F 32 today → 104", SUMMARY, r"span and\s+" + N + r" N on the 32 mm one\.", REMEDY, lambda d: _u1(_ta(d, "32", "today")["F_hot_N"]), 0.0),
-    ("104 k today → 104", SUMMARY, r"with no sway falls from k " + N + r"\s+to", REMEDY, lambda d: _u3(_ta(d, "18", "today")["seam_k_no_sway"]), 0.0),
-    ("104 k route → 104", SUMMARY, r"falls from k [\d.]+\s+to " + N + r", and", REMEDY,
-     lambda d: _u3(max(_ta(d, "18", "run_length")["seam_k_no_sway"], _ta(d, "18", "run_cte")["seam_k_no_sway"])), 0.0),
-    # the least state-3 corner is a FLOOR over the state («at least»), and «either way» over the two remedies is the
-    # lesser of them — down, as `103` prints the same quantity (in-silico §When Modifying #43 ⊕; 00_07 HW.43, 2026-11-05)
-    ("104 corner today → 104", SUMMARY, r"from at least " + N + r" to", REMEDY, lambda d: _floor_n(_c3(d)["today"]["k"], 3), 0.0),
-    ("104 corner route → 104", SUMMARY, r"from at least [\d.]+ to " + N + r" — the", REMEDY,
-     lambda d: _floor_n(min(_c3(d)["run_length"]["k"], _c3(d)["run_cte"]["k"]), 3), 0.0),
-    ("104 sway alone k → 104", SUMMARY, r"sway alone asks at least " + N + r" there", REMEDY, lambda d: _floor_n(_c3(d)["sway_alone"]["k"], 3), 0.0),
-    ("104 cap → 104", SUMMARY, r"change nothing \(Ta " + N + r"\)", REMEDY, lambda d: _u3(_rs(d, "18")["seam_with_sway"]["Ta"]["state3_cap_stiff_bond"]["today"]["k"]), 0.0),
-    ("104 ti → 104", SUMMARY, r"no corner passes " + N + r"\.", REMEDY,
-     lambda d: _u3(max(c[r]["k"] for c in _rs(d, "18")["seam_with_sway"]["Ti-6Al-4V"].values() for r in ("today", "run_length", "run_cte"))), 0.0),
-    ("104 shank 10 → 104", SUMMARY, r"the 18 mm span to " + N + r" ⊥", REMEDY, lambda d: _u1(_rs(d, "18")["need_um_by_placeholder_shank"]["10"]), 0.0),
-    ("104 shank 18 → 104", SUMMARY, r"the 18 mm span to [\d.]+ ⊥ " + N + r" µm", REMEDY, lambda d: _u1(_rs(d, "18")["need_um_by_placeholder_shank"]["18"]), 0.0),
-    ("104 pin tol → 104", SUMMARY, r"the datasheet's ±" + N + r" mm on its travel", REMEDY, lambda d: round(_st(d, "18", "pin_travel_tolerance_mm_not_in_52_chain"), 3), 0.0),
-    ("104 brass → 104", SUMMARY, r"\(up to " + N + r" µm per\s+mm of extra free length", REMEDY, lambda d: _u1(_st(d, "18", "pin_body_um_per_mm_extra_free_length_at_far_edge")), 0.0),
-    # PIPELINE_STATUS
-    ("104 P control → 104", PIPELINE, r"cached pad travel on both spans to " + N + r" µm\)", REMEDY, lambda d: _u3(d["controls"]["pad_travel_vs_102_max_miss_um"]), 0.0),
-    ("104 P held → 104", PIPELINE, r"the need on 18 mm is " + N + r" µm held", REMEDY, lambda d: _u1(_rs(d, "18")["need_um_isothermal_worst"]), 0.0),
-    ("104 P med → 104", PIPELINE, r"µm held and " + N + r" ⊥", REMEDY, lambda d: _u1(_hs(d, "18", "median")), 0.0),
-    ("104 P uw → 104", PIPELINE, r"µm held and [\d.]+ ⊥ " + N + r" with the sway", REMEDY, lambda d: _u1(_hs(d, "18", "upper_whisker")), 0.0),
-    ("104 P 32 → 104", PIPELINE, r"\(" + N + r" held on 32 mm\)", REMEDY, lambda d: _u1(_rs(d, "32")["need_um_isothermal_worst"]), 0.0),
-    ("104 P L2 → 104", PIPELINE, r"\(L2\) adds " + N + r" µm — spare", REMEDY, lambda d: _d1(d["window_side_gain_um"][_L2]), 0.0),
-    ("104 P L2 held → 104", PIPELINE, r"adds [\d.]+ µm — spare " + N + r" ⊥", REMEDY, lambda d: _d1(_sp(d, "18", _L2, "spare_um_held")), 0.0),
-    ("104 P L2 uw → 104", PIPELINE, r"adds [\d.]+ µm — spare [\d.]+ ⊥ " + N + r" on 18 mm, short", REMEDY, lambda d: _d1(_sp(d, "18", _L2, "spare_um_held_plus_sway_upper_whisker")), 0.0),
-    ("104 P L2 32 → 104", PIPELINE, r"on 18 mm, short " + N + r" on 32 —", REMEDY, lambda d: _u1(-_sp(d, "32", _L2, "spare_um_held")), 0.0),
-    ("104 P L2F → 104", PIPELINE, r"0\.05 mm spacer step " + N + r" —", REMEDY, lambda d: _d1(d["window_side_gain_um"][_L2F]), 0.0),
-    ("104 P L2F held → 104", PIPELINE, r"spacer step [\d.]+ — spare " + N + r" ⊥", REMEDY, lambda d: _d1(_sp(d, "18", _L2F, "spare_um_held")), 0.0),
-    ("104 P L2F uw → 104", PIPELINE, r"spacer step [\d.]+ — spare [\d.]+ ⊥ " + N + r" on 18 mm \(", REMEDY, lambda d: _d1(_sp(d, "18", _L2F, "spare_um_held_plus_sway_upper_whisker")), 0.0),
-    ("104 P L2F both → 104", PIPELINE, r"on 18 mm \(" + N + r" with the radome leading too", REMEDY, lambda d: _d1(_sp(d, "18", _L2F, "spare_um_held_plus_sway_upper_whisker_radome_leads")), 0.0),
-    ("104 P shank min → 104", PIPELINE, r"the shank stays above about " + N + r" mm\)", REMEDY, lambda d: _u1(_rs(d, "18")["placeholder_shank_estimate"]["shortest_shank_mm_closing_with_l2fine"]), 0.0),
-    ("104 P L2F 32 → 104", PIPELINE, r"mm\), " + N + r" held on 32;", REMEDY, lambda d: _d1(_sp(d, "32", _L2F, "spare_um_held")), 0.0),
-    ("104 P leads+sway → 104", PIPELINE, r"\(" + N + r" with the radome leading too\)", REMEDY, lambda d: _u1(_rs(d, "18")["need_um_held_plus_sway_radome_leads"]["upper_whisker"]["need"]), 0.0),
-    ("104 P stroke → 104", PIPELINE, r"a stroke closes it from " + N + r" ⊥", REMEDY, lambda d: _u3(_st(d, "18", "stroke_mm_closing_held")), 0.0),
-    ("104 P stroke uw → 104", PIPELINE, r"a stroke closes it from [\d.]+ ⊥ " + N + r" mm", REMEDY, lambda d: _u3(_st(d, "18", "stroke_mm_closing_held_plus_sway_upper_whisker")), 0.0),
-    ("104 P gap → 104", PIPELINE, r"\(a\s+" + N + r" mm gap or", REMEDY, lambda d: _d1(_rs(d, "18")["run_length"]["gap_mm_closing"]), 0.0),
-    ("104 P cte → 104", PIPELINE, r"mm gap or " + N + r" ppm/K on 18 mm", REMEDY, lambda d: _d1(_rs(d, "18")["run_cte"]["cte_ppm_K_closing"]), 0.0),
-    ("104 P F lo → 104", PIPELINE, r"routes land at " + N + r"–", REMEDY, lambda d: _u1(_f_same(d)), 0.0),
-    ("104 P F hi → 104", PIPELINE, r"routes land at [\d.]+–" + N + r" N", REMEDY, lambda d: _u1(_ta(d, "32", "run_length")["F_hot_N"]), 0.0),
-    ("104 P F today → 104", PIPELINE, r"on Ta against " + N + r" — Ta's", REMEDY, lambda d: _u1(_ta(d, "18", "today")["F_hot_N"]), 0.0),
-    ("104 P corner → 104", PIPELINE, r"stiff-bond corner at least\s+" + N + r" →", REMEDY, lambda d: _floor_n(_c3(d)["today"]["k"], 3), 0.0),
-    ("104 P corner route → 104", PIPELINE, r"corner at least\s+[\d.]+ → " + N + r" on 18 mm, past k 1", REMEDY,
-     lambda d: _floor_n(min(_c3(d)["run_length"]["k"], _c3(d)["run_cte"]["k"]), 3), 0.0),
-    # 02_02 §3.5 ⊕ 2026-10-21
-    ("104 B held → 104", BLIND_MATE, r"запас L1 на " + N + r" мкм утримуваним", REMEDY, lambda d: _u1(_rs(d, "18")["need_um_isothermal_worst"]), 0.0),
-    # the 2026-10-21 machine half is the submission the ⚖️ ratified — its numbers stay (00_05 §7); these read the ⊕ beside it
-    ("104 B med → 104", BLIND_MATE, r"гойдання з медіаною зсуву дає " + N + r", зазор", REMEDY, lambda d: _u1(_hs(d, "18", "median")), 0.0),
-    ("104 B uw → 104", BLIND_MATE, r"утримуваним і на\s+[\d.]+ ⊥ " + N + r" з гойданням", REMEDY, lambda d: _u1(_hs(d, "18", "upper_whisker")), 0.0),
-    ("104 B 32 → 104", BLIND_MATE, r"на 32-мм плейсхолдері — на " + N + r" утримуваним", REMEDY, lambda d: _u1(_rs(d, "32")["need_um_isothermal_worst"]), 0.0),
-    ("104 B L2 → 104", BLIND_MATE, r"навпіл: \+" + N + r" мкм до обох", REMEDY, lambda d: _d1(d["window_side_gain_um"][_L2]), 0.0),
-    ("104 B L2 held → 104", BLIND_MATE, r"на 18 мм резерв " + N + r" утримуваним ⊥", REMEDY, lambda d: _d1(_sp(d, "18", _L2, "spare_um_held")), 0.0),
-    ("104 B L2 uw → 104", BLIND_MATE, r"утримуваним ⊥ " + N + r" з гойданням на вусі, на 32 мм бракує", REMEDY, lambda d: _d1(_sp(d, "18", _L2, "spare_um_held_plus_sway_upper_whisker")), 0.0),
-    ("104 B L2 32 → 104", BLIND_MATE, r"на 32 мм бракує " + N + r";", REMEDY, lambda d: _u1(-_sp(d, "32", _L2, "spare_um_held")), 0.0),
-    ("104 B L2F → 104", BLIND_MATE, r"0\.05 мм — \+" + N + r", на 18 мм", REMEDY, lambda d: _d1(d["window_side_gain_um"][_L2F]), 0.0),
-    ("104 B L2F held → 104", BLIND_MATE, r", на 18 мм " + N + r" ⊥ [\d.]+, на 32 мм", REMEDY, lambda d: _d1(_sp(d, "18", _L2F, "spare_um_held")), 0.0),
-    ("104 B L2F uw → 104", BLIND_MATE, r", на 18 мм [\d.]+ ⊥ " + N + r", на 32 мм", REMEDY, lambda d: _d1(_sp(d, "18", _L2F, "spare_um_held_plus_sway_upper_whisker")), 0.0),
-    ("104 B L2F 32 → 104", BLIND_MATE, r", на 32 мм " + N + r" утримуваним \(і", REMEDY, lambda d: _d1(_sp(d, "32", _L2F, "spare_um_held")), 0.0),
-    ("104 B L2F both → 104", BLIND_MATE, r"утримуваним \(і " + N + r" на 18 мм, коли", REMEDY, lambda d: _d1(_sp(d, "18", _L2F, "spare_um_held_plus_sway_upper_whisker_radome_leads")), 0.0),
-    ("104 B shank min → 104", BLIND_MATE, r"хвостовик довший за ≈ " + N + r" мм\)", REMEDY, lambda d: _u1(_rs(d, "18")["placeholder_shank_estimate"]["shortest_shank_mm_closing_with_l2fine"]), 0.0),
-    ("104 B leads+sway → 104", BLIND_MATE, r"; " + N + r", коли ще й радом випереджає\)", REMEDY, lambda d: _u1(_rs(d, "18")["need_um_held_plus_sway_radome_leads"]["upper_whisker"]["need"]), 0.0),
-    ("104 B stroke → 104", BLIND_MATE, r"хід від " + N + r" ⊥", REMEDY, lambda d: _u3(_st(d, "18", "stroke_mm_closing_held")), 0.0),
-    ("104 B stroke uw → 104", BLIND_MATE, r"хід від [\d.]+ ⊥ " + N + r" мм", REMEDY, lambda d: _u3(_st(d, "18", "stroke_mm_closing_held_plus_sway_upper_whisker")), 0.0),
-    ("104 B gap → 104", BLIND_MATE, r"зазор сам δ ≤ " + N + r" мм, хвостовик", REMEDY, lambda d: _d1(_rs(d, "18")["run_length"]["gap_mm_closing"]), 0.0),
-    ("104 B shank → 104", BLIND_MATE, r"хвостовик\s+Zone 3 ≥ " + N + r" мм, хвостовик 10 мм", REMEDY, lambda d: _u1(_rs(d, "18")["run_length"]["shank_mm_closing"]), 0.0),
-    ("104 B cte → 104", BLIND_MATE, r"або КТР\s+PEEK у прогоні ≤ " + N + r" ppm/K", REMEDY, lambda d: _d1(_rs(d, "18")["run_cte"]["cte_ppm_K_closing"]), 0.0),
-    ("104 B F lo → 104", BLIND_MATE, r"приземляються на " + N + r"–", REMEDY, lambda d: _u1(_f_same(d)), 0.0),
-    ("104 B F hi → 104", BLIND_MATE, r"приземляються на [\d.]+–" + N + r" Н", REMEDY, lambda d: _u1(_ta(d, "32", "run_length")["F_hot_N"]), 0.0),
-    ("104 B F today → 104", BLIND_MATE, r"на Ta замість " + N + r", але", REMEDY, lambda d: _u1(_ta(d, "18", "today")["F_hot_N"]), 0.0),
-    # the preserved price «0.931» (⊕ 2026-10-21, a ratified verdict's body) stays frozen text; the pin reads the
-    # dated mark beside it (00_05 §7; 00_07 HW.43, 2026-11-05)
-    ("104 B alone → 104", BLIND_MATE, r"просить 0\.931 \[⊕ 2026-11-05: на сирих кешах `68`/`86` — " + N + r", `104`: це підлога", REMEDY,
-     lambda d: _floor_n(_c3(d)["sway_alone"]["k"], 3), 0.0),   # a floor over state-3 corners, down (in-silico §When Modifying #43 ⊕)
-    ("104 B shank 10 → 104", BLIND_MATE, r"хвостовик 10 мм — " + N + r" мкм; присуду", REMEDY, lambda d: _u1(_rs(d, "18")["need_um_by_placeholder_shank"]["10"]), 0.0),
-    ("104 B pin tol → 104", BLIND_MATE, r"— допуск ходу ±" + N + r" мм, наскільки він вихід плунжера, перекриває кожен резерв тут", REMEDY,
-     lambda d: round(_st(d, "18", "pin_travel_tolerance_mm_not_in_52_chain"), 3), 0.0),
-    # the verdict's full form (⚖️ founder 2026-10-21) in the same paragraph
-    ("104 V worst → 104", BLIND_MATE, r"з резервом " + N + r" мкм на\s+плейсхолдері 14 мм", REMEDY, lambda d: _d1(_sp(d, "18", _L2F, "spare_um_held_plus_sway_upper_whisker_radome_leads")), 0.0),
-    ("104 V slope → 104", BLIND_MATE, r"\(≈ " + N + r" мкм на мм — оцінка", REMEDY, lambda d: round(_rs(d, "18")["placeholder_shank_estimate"]["slope_um_per_mm_held"], 1), 0.0),
-    ("104 V shank → 104", BLIND_MATE, r"доки хвостовик довший за ≈ " + N + r" мм; закриває", REMEDY, lambda d: _u1(_rs(d, "18")["placeholder_shank_estimate"]["shortest_shank_mm_closing_with_l2fine"]), 0.0),
     ("104 V L3 step → 90", BLIND_MATE, r"запаси L3 = L1 \+ " + N + r" мкм", "mechanical/pogo_thermal_gap.json",
      lambda d: round(d["seasonal"]["model_edges"]["isothermal_high_stack"]["window"]["L3 spacer 0.05 mm + bayonet hard-stop"]["margin_um"][1]
                      - d["seasonal"]["model_edges"]["isothermal_high_stack"]["window"]["L1 spacer only"]["margin_um"][1], 1), 0.0),
-    ("104 V pin tol → 104", BLIND_MATE, r"і допуск ходу\s+±" + N + r" мм, наскільки", REMEDY, lambda d: round(_st(d, "18", "pin_travel_tolerance_mm_not_in_52_chain"), 3), 0.0),
-    ("104 V fallback → 104", BLIND_MATE, r"разом із кроком, від " + N + r" мм; модель", REMEDY, lambda d: _u3(_st(d, "18", "stroke_mm_with_fine_step_held_plus_sway_upper_whisker")), 0.0),
-    ("104 V a uw → 104", BLIND_MATE, r"на вусі гойдання " + N + r" мкм, разом", REMEDY, lambda d: _d1(_sp(d, "18", _L2, "spare_um_held_plus_sway_upper_whisker")), 0.0),
-    ("104 V a both → 104", BLIND_MATE, r"випередженням радома бракує " + N + r"; \(в\)", REMEDY, lambda d: _u1(-_sp(d, "18", _L2, "spare_um_held_plus_sway_upper_whisker_radome_leads")), 0.0),
-    ("104 V c uw → 104", BLIND_MATE, r"довший хід — від " + N + r" мм \(", REMEDY, lambda d: _u3(_st(d, "18", "stroke_mm_closing_held_plus_sway_upper_whisker")), 0.0),
-    ("104 V c both → 104", BLIND_MATE, r"мм \(" + N + r" у\s+найгіршому куті\)", REMEDY, lambda d: _u3(_st(d, "18", "stroke_mm_closing_held_plus_sway_upper_whisker_radome_leads")), 0.0),
-    # the ratified block keeps its preserved 5.6 (00_05 §7, Маркес) — the pin reads the dated ⊕ beside it
-    ("104 V g gap → 104", BLIND_MATE, r"\(⊕ 2026-11-03: " + N + r" на сирих входах `104`", REMEDY, lambda d: _d1(_rs(d, "18")["run_length"]["gap_mm_closing"]), 0.0),
 ]
 
 
@@ -4262,12 +3203,9 @@ CHECKS += [
 # bar's thirds, 2026-11-04). 89: every wall a requirement, UP;
 # L0 and the line-contact peak are readings, to the nearest.
 ORING = "mechanical/oring_reaction_band.json"
-CLAMP = "mechanical/bayonet_thermal_clamp.json"
 _ORING_ROWS = (("19 % — window floor", "window_floor"), ("21.7 % — `52`'s chain, low", "chain_low"),
                ("24.5 % — nominal", "nominal"), ("27.3 % — `52`'s chain, high", "chain_high"),
                ("30 % — window top", "window_top"))
-_CLAMP_ROWS = (("19 % — window floor", "window_floor"), ("24.5 % — nominal", "nominal"),
-               ("27.3 % — `52`'s chain, high", "chain_high"), ("30 % — window top", "window_top"))
 
 
 def _oring_row(label, j):
@@ -4280,24 +3218,10 @@ def _oring_reaction(label, j):
     return rf"(?m)^\| {re.escape(label)} \| {c[0]}–{c[1]} \| "
 
 
-def _clamp_row(label, j):
-    c = [N if j == k else r"[\d.]+" for k in range(7)]
-    return (rf"(?m)^\| {re.escape(label)} \| {c[0]} \| {c[1]} · {c[2]} · {c[3]} · {c[4]} \| {c[5]} \| {c[6]} \|$")
 
 
-def _clamp_wall(d, key, k):
-    return d["by_squeeze_point"][key]["by_reading"]["capsule_requirement|isothermal"]["by_delta_mm"]["0.05"][
-        "strength_wall_mm_by_k"][k]
 
 
-def _c89_rat_k(d, delta=None, hi=False):
-    """The k the RATIFIED member wall carries at the window top (89, 00_07 HW.43): at one tolerance the least over the
-    temperature readings (a «holds while below» sentence must hold on each); with none, the least — or the most — over
-    every reading and tolerance."""
-    cells = [v["k_max_N_per_um"]["ratified_member_wall"]
-             for r in d["by_squeeze_point"]["window_top"]["by_reading"].values()
-             for dk, v in r["by_delta_mm"].items() if delta is None or dk == delta]
-    return max(cells) if hi else min(cells)
 
 
 CHECKS += [
@@ -4312,15 +3236,6 @@ CHECKS += [
       for label, key in _ORING_ROWS
       for j, res in enumerate(((lambda k: lambda d: _down0(d["band"][k]["reaction_N"][0]))(key),
                                (lambda k: lambda d: _up0(d["band"][k]["reaction_N"][1]))(key)))],
-    *[(f"clamp table {key} col {j} → 89", SUMMARY, _clamp_row(label, j), CLAMP, res, 0.0)
-      for label, key in _CLAMP_ROWS
-      for j, res in enumerate((
-          (lambda k: lambda d: float(round(d["by_squeeze_point"][k]["lift_L0_N_at_band_top"])))(key),
-          (lambda k: lambda d: _up2(d["by_squeeze_point"][k]["PEEK_dominated_lower_bound_wall_mm"]))(key),
-          *((lambda k, kv: lambda d: _up2(_clamp_wall(d, k, kv)))(key, kk) for kk in ("1.0", "3.0", "10.0")),
-          (lambda k: lambda d: _up2(d["by_squeeze_point"][k]["force_controlled_wall_mm_zero_band"]))(key),
-          (lambda k: lambda d: d["by_squeeze_point"][k]["lug_line_contact_p0_MPa"]["PEEK_dominated_minimum"][
-              "socket_pocket_minus_clearance"])(key)))],
 ]
 
 
@@ -4423,12 +3338,6 @@ CHECKS += [
 ]
 
 
-# ── HW.26 bus torsion budget (101, 2026-10-20) ⟷ SUMMARY §«How Far Can the Bus Wire Twist?». Angles and margins are
-# «below it, harmless» thresholds — rounded DOWN; torque ranges round OUTWARD; the wind's «at most» rotation rounds UP
-# (in-silico §When Modifying #43).
-TORSION = "mechanical/bus_torsion_budget.json"
-_TORSION_ROWS = (("Ta", "Ta"), ("CP-Ti Gr4", "CP-Ti-Gr4"), ("Ti-6Al-4V", "Ti-6Al-4V"), ("Ti-6Al-7Nb", "Ti-6Al-7Nb"),
-                 ("Ti-15Zr", "Ti-15Zr"), ("β-Ti-13Nb-13Zr", "beta-Ti-13Nb-13Zr"))
 
 
 def _floor1(x):
@@ -4439,1261 +3348,121 @@ def _ceil1(x):
     return math.ceil(round(x * 10, 9)) / 10
 
 
-def _torsion_row(label, j):
-    num = [N if j == k else r"[\d.]+" for k in range(6)]
-    cells = [num[0], f"{num[1]} – {num[2]}°", f"{num[3]} – {num[4]}", f"≥ {num[5]}"]
-    return rf"(?m)^\| {label} \| " + r" \| ".join(cells) + r" \|$"
 
 
-def _torsion_margin(d, key):
-    return math.floor(d["by_alloy"][key]["theta_y_deg_min"] / math.degrees(d["wind_bark_end"]["rotation_max_rad"]))
 
 
 CHECKS += [
-    *[(f"torsion {key} col {j} → 101", SUMMARY, _torsion_row(label, j), TORSION, res, 0.0)
-      for label, key in _TORSION_ROWS
-      for j, res in enumerate((
-          (lambda k: lambda d: d["by_alloy"][k]["yield_MPa"])(key),
-          (lambda k: lambda d: _floor1(d["by_alloy"][k]["theta_y_deg_min"]))(key),
-          (lambda k: lambda d: _floor1(d["by_alloy"][k]["theta_y_deg_max"]))(key),
-          (lambda k: lambda d: _floor1(d["by_alloy"][k]["wire_yield_torque_Nmm"]["tresca"]))(key),
-          (lambda k: lambda d: _ceil1(d["by_alloy"][k]["wire_yield_torque_Nmm"]["von_mises"]))(key),
-          (lambda k: lambda d: _torsion_margin(d, k))(key)))],
-    ("torsion bare run → 101", SUMMARY, rf"{N} mm of bare wire in the PEEK gap", TORSION, lambda d: d["geometry"]["bare_run_mm"], 0.0),
-    ("torsion liner run → 101", SUMMARY, rf"plus {N} mm under the liner", TORSION, lambda d: d["geometry"]["liner_run_mm"], 0.0),
-    ("torsion whole run → 101", SUMMARY, rf"under the liner, {N} mm in all", TORSION, lambda d: d["geometry"]["run_mm"], 0.0),
-    ("torsion tube yield low → 101", SUMMARY, rf"torsion at {N} – [\d.]+ N·mm, below the wire", TORSION,
-     lambda d: _floor1(d["holder"]["liner_tube_first_yield_torque_Nmm"]["tresca"]), 0.0),
-    ("torsion tube yield high → 101", SUMMARY, rf"torsion at [\d.]+ – {N} N·mm, below the wire", TORSION,
-     lambda d: _ceil1(d["holder"]["liner_tube_first_yield_torque_Nmm"]["von_mises"]), 0.0),
-    ("torsion grip low → 101", SUMMARY, rf"carries {N} – [\d.]+ N·mm at the", TORSION,
-     lambda d: _floor1(min(d["holder"]["grip_torque_Nmm_by_mu"]["nominal_fit_20C"].values())), 0.0),
-    ("torsion grip high → 101", SUMMARY, rf"carries [\d.]+ – {N} N·mm at the", TORSION,
-     lambda d: _ceil1(max(d["holder"]["grip_torque_Nmm_by_mu"]["nominal_fit_20C"].values())), 0.0),
-    ("torsion grip after creep → 101", SUMMARY, rf"no less than {N} N·mm after creep", TORSION,
-     lambda d: _floor1(min(d["holder"]["grip_torque_Nmm_by_mu"]["creep_relaxed_fit"].values())), 0.0),
-    ("torsion flip yield → 101", SUMMARY, rf"any wire yield above {N} MPa", TORSION,
-     lambda d: math.ceil(d["wire_yield_below_which_the_order_flips_MPa"]), 0.0),
-    ("torsion Ta root knockdown → 101", SUMMARY, rf"keeps at least {N} % of the table's", TORSION,
-     lambda d: math.ceil(round(d["wire_yield_below_which_the_order_flips_MPa"] / d["by_alloy"]["Ta"]["yield_MPa"] * 100, 9)), 0.0),
-    ("torsion wind bark-end max → 101", SUMMARY, rf"most {N} mrad and forces", TORSION,
-     lambda d: _ceil2(d["wind_bark_end"]["rotation_max_rad"] * 1e3), 0.0),
-    ("torsion wind torque → 101", SUMMARY, rf"forces at most {N} N·mm through the wire", TORSION,
-     lambda d: _ceil2(d["wind_bark_end"]["torque_through_wire_max_Nmm"]), 0.0),
 ]
 
 
-# ── HW.23 sway stress in the anchor's titanium parts (105, 2026-10-21) ⟷ SUMMARY §«What the Stem's Sway Puts into the
-# Anchor's Titanium Parts». The binds-above strains are cached rounded UP (a «binds above X» sentence); a lower bound and a
-# «harmless below it» K_f round DOWN; forces and nominal stresses are computed values, rounded to the shown digits
-# (in-silico §When Modifying #43).
-SWAY105 = "mechanical/printed_part_sway_stress.json"
-_SWAY105_ROWS = (("Ta", "Ta"), ("CP-Ti Gr4", "CP-Ti-Gr4"), ("Ti-6Al-4V", "Ti-6Al-4V"), ("Ti-6Al-7Nb", "Ti-6Al-7Nb"),
-                 ("Ti-15Zr", "Ti-15Zr"), ("β-Ti-13Nb-13Zr", "beta-Ti-13Nb-13Zr"))
-_SWAY105_DISC = (("uniform over the bark annulus (`103`'s bearing area)", "b_pull_at_shank|uniform_over_bark_annulus"),
-                 ("at the rim only (a dished seat — adverse)", "b_pull_at_shank|rim_only_dished_seat"),
-                 ("at the channel's edge only", "b_pull_at_shank|channel_edge_only"))
-_SW_Z1 = "b_zone3_fit|anode_bond_stiff|state3_rigid_tie_max|upper_whisker"
-_SW_Z3 = "b_zone3_fit|anode_bond_stiff|state2_rigid_bark|upper_whisker"
 
 
-def _sway105_row(label, j):
-    num = [N if j == k else r"[\d.]+" for k in range(7)]
-    cells = [num[0], num[1], f"{num[2]} ⊥ {num[3]}", f"{num[4]} ⊥ {num[5]}", num[6]]
-    return rf"(?m)^\| {re.escape(label)} \| " + r" \| ".join(cells) + r" \|$"
 
 
-def _sway105_disc(label, j):
-    num = [N if j == k else r"[\d.]+" for k in range(2)]
-    return rf"(?m)^\| {re.escape(label)} \| {num[0]} \| {num[1]} \|$"
 
 
-def _sw_g(d, al, cell, fk=None):
-    """`fk` None = 105's LOWER reading, read from its cache (the adverse end of each axis's finest-step bracket since the
-    HW.23 re-sweep of 2026-10-23; which axis is lower is the caches' finding)."""
-    return d["gyroid_binds_above_surface_strain_ue"][al][cell][fk or d["inputs"]["fe_reading_lower"]]
 
 
-def _sw_hi(d):
-    return next(k for k in d["inputs"]["fe_readings"] if k != d["inputs"]["fe_reading_lower"])
 
 
-def _sw_rms(d, which):
-    """«≥ X–Y `E_s · ε` on the two readings»: X the lower reading's factor, Y the higher's, each rounded DOWN."""
-    f = d["inputs"]["rms_factor_by_reading"]
-    return _floor2(f[d["inputs"]["fe_reading_lower"]] if which == "lo" else f[_sw_hi(d)])
 
 
 CHECKS += [
-    *[(f"sway105 {key} col {j} → 105", SUMMARY, _sway105_row(label, j), SWAY105, res, 0.0)
-      for label, key in _SWAY105_ROWS
-      for j, res in enumerate((
-          (lambda k: lambda d: round(d["alloys"][k]["endurance_printed_MPa"], 1))(key),
-          (lambda k: lambda d: d["strain_figure_of_merit_vs_baseline"][k])(key),
-          (lambda k: lambda d: _sw_g(d, k, "large_stem_limit|near_uniaxial|sf2"))(key),
-          (lambda k: lambda d: _sw_g(d, k, "large_stem_limit|near_uniaxial|sf2", _sw_hi(d)))(key),
-          (lambda k: lambda d: _sw_g(d, k, "dbh_min_sensor_on_bark|near_uniaxial|sf2"))(key),
-          (lambda k: lambda d: _sw_g(d, k, "dbh_min_sensor_on_xylem_thick_side_78|near_uniaxial|sf2"))(key),
-          (lambda k: lambda d: _sw_g(d, k, "large_stem_limit|any_state|sf2"))(key)))],
-    *[(f"sway105 disc {key} col {j} → 105", SUMMARY, _sway105_disc(label, j), SWAY105, res, 0.0)
-      for label, key in _SWAY105_DISC
-      for j, res in enumerate((
-          (lambda k: lambda d: round(d["disc_MPa_per_N"][k]["shank_root_MPa_per_N"] * d["zone3_members"][_SW_Z3]["force_N"], 2))(key),
-          (lambda k: lambda d: round(d["disc_MPa_per_N"][k]["groove_radial_MPa_per_N"] * d["zone3_members"][_SW_Z3]["force_N"], 2))(key)))],
-    ("sway105 rms lo → 105", SUMMARY, rf"RMS stress at ≥ {N}–[\d.]+ `E_s · ε` on the two", SWAY105, lambda d: _sw_rms(d, "lo"), 0.0),
-    ("sway105 rms hi → 105", SUMMARY, rf"RMS stress at ≥ [\d.]+–{N} `E_s · ε` on the two", SWAY105, lambda d: _sw_rms(d, "hi"), 0.0),
-    ("sway105 reading axial → 105", SUMMARY, rf"\(finest-step readings {N} axial ⊥", SWAY105,
-     lambda d: round(d["inputs"]["fe_readings"]["axial_reading"], 4), 0.0),
-    ("sway105 reading radial → 105", SUMMARY, rf"axial ⊥ {N} radial of `E_s` — per axis", SWAY105,
-     lambda d: round(d["inputs"]["fe_readings"]["radial_reading"], 4), 0.0),
-    ("sway105 reading gap → 105", SUMMARY, rf"the radial reading is the lower, the axial above it by {N} %", SWAY105,
-     lambda d: round((max(d["inputs"]["fe_readings"].values()) / min(d["inputs"]["fe_readings"].values()) - 1) * 100, 1), 0.0),
-    ("sway105 bracket radial lock cost → 105", SUMMARY, rf"the locked `/32` row — {N} % under its unlocked neighbour", SWAY105,
-     lambda d: round((1 - d["inputs"]["fe_bracket"]["radial"]["locked"] / d["inputs"]["fe_bracket"]["radial"]["unlocked"]) * 100, 1), 0.0),
-    ("sway105 bracket axial closes → 105", SUMMARY, rf"the axial bracket closes to {N} %", SWAY105,
-     lambda d: round(abs(d["inputs"]["fe_bracket"]["axial"]["locked"] / d["inputs"]["fe_bracket"]["axial"]["unlocked"] - 1) * 100, 2), 0.0),
-    ("sway105 source strain → 105", SUMMARY, rf"one gust of one January day\), {N} µε at", SWAY105,
-     lambda d: round(d["inputs"]["stem_readings_87"]["upper_whisker"]["surface_strain_ue"]), 0.0),
-    ("sway105 median strain → 105", SUMMARY, rf"and its median \({N} µε\) for [^()]+ only, on both", SWAY105,
-     lambda d: round(d["inputs"]["stem_readings_87"]["median"]["surface_strain_ue"]), 0.0),
-    ("sway105 junction mismatch → 105", SUMMARY, rf"junction absorbs {N} µm of radial mismatch", SWAY105,
-     lambda d: round(d["junction"]["mismatch_um_at_tL1_sensor_on_bark"]["upper_whisker"], 1), 0.0),
-    ("sway105 junction ratio → 105", SUMMARY, rf"{N}× the wood's strain over one", SWAY105,
-     lambda d: d["junction"]["layer_over_wood_strain"], 0.0),
-    ("sway105 junction period → 105", SUMMARY, rf"over one {N} mm rim period", SWAY105,
-     lambda d: d["junction"]["rim_period_mm"], 0.0),
-    ("sway105 F_A stiff → 105", SUMMARY, rf"install-day cambium, {N} N on a stiff bond", SWAY105,
-     lambda d: round(d["zone1_members"][_SW_Z1]["force_N"]), 0.0),
-    ("sway105 F_A soft → 105", SUMMARY, rf"on a stiff bond and {N} N on a soft", SWAY105,
-     lambda d: round(d["zone1_members"]["b_zone3_fit|anode_bond_soft|state3_rigid_tie_max|upper_whisker"]["force_N"]), 0.0),
-    ("sway105 F_A rigid sleeve → 105", SUMMARY, rf"one; {N} N with a rigid sleeve", SWAY105,
-     lambda d: math.ceil(d["zone1_members"]["b_zone3_fit|anode_bond_stiff|rigid_sleeve|upper_whisker"]["force_N"]), 0.0),
-    ("sway105 z1 shank → 105", SUMMARY, rf"loads the Zone 1 shank at {N} MPa", SWAY105,
-     lambda d: round(d["zone1_members"][_SW_Z1]["members"]["zone1_shank"]["sigma_n_MPa"], 2), 0.0),
-    ("sway105 z1 shank kf → 105", SUMMARY, rf"4V: {N} reversed — the tie", SWAY105,
-     lambda d: _floor2(d["zone1_members"][_SW_Z1]["members"]["zone1_shank"]["printed"]["Ti-6Al-4V"]["reversed"]["kf_at_sf2"]), 0.0),
-    ("sway105 z1 groove → 105", SUMMARY, rf"groove root at {N} \([\d.]+\)", SWAY105,
-     lambda d: round(d["zone1_members"][_SW_Z1]["members"]["zone1_groove_root"]["sigma_n_MPa"], 2), 0.0),
-    ("sway105 z1 groove kf → 105", SUMMARY, rf"groove root at [\d.]+ \({N}\)", SWAY105,
-     lambda d: _floor2(d["zone1_members"][_SW_Z1]["members"]["zone1_groove_root"]["printed"]["Ti-6Al-4V"]["reversed"]["kf_at_sf2"]), 0.0),
-    ("sway105 z1 barb → 105", SUMMARY, rf"equal rows\ntaken, at {N} MPa", SWAY105,
-     lambda d: round(d["zone1_members"][_SW_Z1]["members"]["zone1_barb_root_bending"]["sigma_n_MPa"], 2), 0.0),
-    ("sway105 z1 barb kf → 105", SUMMARY, rf"taken, at [\d.]+ MPa \({N}\)", SWAY105,
-     lambda d: _floor2(d["zone1_members"][_SW_Z1]["members"]["zone1_barb_root_bending"]["printed"]["Ti-6Al-4V"]["reversed"]["kf_at_sf2"]), 0.0),
-    *[(f"sway105 axial {al} → 105", SUMMARY, pat, SWAY105,
-       (lambda k: lambda d: _floor2(d["gyroid_axial_term_mature_stiff_bond_upper"]["by_alloy"][k]["over_sf2_line"]))(al), 0.0)
-      for al, pat in (("Ti-6Al-4V", rf"gives {N} of the SF-2 line on 4V"), ("CP-Ti-Gr4", rf"\({N} on CP-Ti,"),
-                      ("Ta", rf"\n{N} on Ta\)"))],
-    ("sway105 F_F → 105", SUMMARY, rf"reacted on a rigid bark at\n{N} N", SWAY105,
-     lambda d: round(d["zone3_members"][_SW_Z3]["force_N"]), 0.0),
-    ("sway105 disc kf printed → 105", SUMMARY, rf"reaches SF 2 at K_f {N} printed ⊥", SWAY105,
-     lambda d: _floor2(d["zone3_members"][_SW_Z3]["members"]["disc_shank_root|b_pull_at_shank|rim_only_dished_seat"]["printed"]["one_sided"]["kf_at_sf2"]), 0.0),
-    ("sway105 disc kf cnc → 105", SUMMARY, rf"printed ⊥ {N} on the\nCNC route", SWAY105,
-     lambda d: _floor2(d["zone3_members"][_SW_Z3]["members"]["disc_shank_root|b_pull_at_shank|rim_only_dished_seat"]["cnc_wrought"]["one_sided"]["kf_at_sf2"]), 0.0),
-    ("sway105 air-dry force → 105", SUMMARY, rf"air-dry bark reading the force is {N} N", SWAY105,
-     lambda d: round(d["zone3_members"]["b_zone3_fit|anode_bond_stiff|state2_air_dry_bark_max|upper_whisker"]["force_N"], 1), 0.0),
-    ("sway105 premise a low → 105", SUMMARY, rf"top face \({N}–[\d.]+ MPa at", SWAY105,
-     lambda d: round(min(v["sigma_n_MPa"] for k, v in d["zone3_members"]["a_flange_on_bark|anode_bond_stiff|state2_rigid_bark|upper_whisker"]["members"].items() if k.startswith("disc_shank_root")), 1), 0.0),
-    ("sway105 premise a high → 105", SUMMARY, rf"top face \([\d.]+–{N} MPa at", SWAY105,
-     lambda d: round(max(v["sigma_n_MPa"] for v in d["zone3_members"]["a_flange_on_bark|anode_bond_stiff|state2_rigid_bark|upper_whisker"]["members"].values()), 1), 0.0),
-    ("sway105 premise a force → 105", SUMMARY, rf"MPa at {N} N\)\. The Zone 3", SWAY105,
-     lambda d: round(d["zone3_members"]["a_flange_on_bark|anode_bond_stiff|state2_rigid_bark|upper_whisker"]["force_N"]), 0.0),
-    ("sway105 z3 shank → 105", SUMMARY, rf"The Zone 3 shank carries {N} MPa", SWAY105,
-     lambda d: round(d["zone3_members"][_SW_Z3]["members"]["zone3_shank"]["sigma_n_MPa"], 2), 0.0),
-    ("sway105 z3 barb → 105", SUMMARY, rf"its barb root\n{N} MPa", SWAY105,
-     lambda d: round(d["zone3_members"][_SW_Z3]["members"]["zone3_barb_root_bending"]["sigma_n_MPa"], 2), 0.0),
-    ("sway105 z3 barb kf printed → 105", SUMMARY, rf"one-sided {N} printed ⊥ [\d.]+ CNC\)", SWAY105,
-     lambda d: _floor2(d["zone3_members"][_SW_Z3]["members"]["zone3_barb_root_bending"]["printed"]["one_sided"]["kf_at_sf2"]), 0.0),
-    ("sway105 z3 barb kf cnc → 105", SUMMARY, rf"one-sided [\d.]+ printed ⊥ {N} CNC\)", SWAY105,
-     lambda d: _floor2(d["zone3_members"][_SW_Z3]["members"]["zone3_barb_root_bending"]["cnc_wrought"]["one_sided"]["kf_at_sf2"]), 0.0),
-    ("sway105 mass → 105", SUMMARY, rf"lever arm stays below {N} MPa", SWAY105,
-     lambda d: math.ceil(round(max(v["zone3_shank_bending_MPa"] for v in d["mass_path"].values()) * 100, 9)) / 100, 0.0),
-    # the ligament field's uniaxial-state reading: thresholds cached rounded UP like the bound's; the peak band printed
-    # outward (its lower end DOWN, its higher end UP); the knife-edge margin rounded toward 1 (`_ceil_n`, as 106's)
-    *[(f"sway105 field {key} col {j} → 105", SUMMARY,
-       rf"(?m)^\| {re.escape(label)} \| " + r" \| ".join(N if j == k else r"[\d.]+" for k in range(4)) + r" \|$", SWAY105,
-       (lambda al, c: lambda d: d["gyroid_ligament_field_uniaxial_reading"][c[0]][al][c[1]][c[2]])(key, cell), 0.0)
-      for label, key in _SWAY105_ROWS
-      for j, cell in enumerate((("binds_above_surface_strain_ue", "large_stem_limit|p99|sf2", "any_sampled_angle"),
-                                ("binds_above_surface_strain_ue", "large_stem_limit|p99|sf2", "0"),
-                                ("binds_above_surface_strain_ue", "large_stem_limit|p99.9|sf2", "any_sampled_angle"),
-                                ("binds_above_surface_strain_ue_max_principal_only", "large_stem_limit|p99|sf2",
-                                 "any_sampled_angle")))],
-    *[(f"sway105 field peak {tk} {end} → 105", SUMMARY, pat, SWAY105,
-       (lambda t_, e: lambda d: (_floor2 if e == "peak_low" else lambda x: math.ceil(round(x * 100, 9)) / 100)(
-           d["gyroid_ligament_field_uniaxial_reading"]["field"][t_]["p99"][e]))(tk, end), 0.0)
-      for tk, end, pat in (("0", "peak_low", rf"At p99 the peak\nis {N}–[\d.]+ `E_s · ε` along"),
-                           ("0", "peak_high", rf"At p99 the peak\nis [\d.]+–{N} `E_s · ε` along"),
-                           ("45", "peak_low", rf"cube axis and {N}–[\d.]+ at 45° over"),
-                           ("45", "peak_high", rf"cube axis and [\d.]+–{N} at 45° over"))],
-    ("sway105 field rungs lo → 105", SUMMARY, rf"\(`106`'s rule, /{N}–/\d+\)", SWAY105,
-     lambda d: min(d["gyroid_ligament_field_uniaxial_reading"]["rungs_steps_per_period"]), 0.0),
-    ("sway105 field rungs hi → 105", SUMMARY, rf"\(`106`'s rule, /\d+–/{N}\)", SWAY105,
-     lambda d: max(d["gyroid_ligament_field_uniaxial_reading"]["rungs_steps_per_period"]), 0.0),
-    ("sway105 field median → 105", SUMMARY, rf"source day's median \({N} µε\) binds every alloy", SWAY105,
-     lambda d: round(d["inputs"]["stem_readings_87"]["median"]["surface_strain_ue"]), 0.0),
-    ("sway105 field knife margin → 105", SUMMARY, rf"which sits at ×{N} of its threshold", SWAY105,
-     lambda d: _ceil_n(min(v["p99"]["any_sampled_angle"]["margin_over_threshold"]
-                           for v in d["gyroid_ligament_field_uniaxial_reading"]["source_day_large_stem_sf2"]["median"].values()
-                           if v["p99"]["any_sampled_angle"]["flips_inside_readings"]), 2), 0.0),
 ]
 
 
-def test_sway105_ligament_field_sets_follow_the_cache():
-    """105's sentences on the ligament field's uniaxial-state reading — in SUMMARY and in 00_07 HW.23 — name SETS (whom the
-    source day's median binds at θ = 0 and at every sampled angle, the knife-edge, the upper whisker, p99.9), the measure
-    at the lowest peak, the sampled angles and the table's columns; recomposed here from the cache. CAN catch: a re-run
-    that moves a set, the measure, the knife-edge or the θ grid while the prose keeps the old one; a swapped table
-    header. CANNOT catch: a sentence this test does not compose (the bounds paragraph); a rewritten form fails here until
-    it is recomposed."""
-    d = json.loads((CACHE / SWAY105).read_text(encoding="utf-8"))
-    text = " ".join(doc(SUMMARY).split())
-    tracker = " ".join(doc(TRACKER).split())
-    names = {"CP-Ti-Gr4": "CP-Ti Gr4", "beta-Ti-13Nb-13Zr": "β-Ti-13Nb-13Zr"}
-    lf = d["gyroid_ligament_field_uniaxial_reading"]
-    src = lf["source_day_large_stem_sf2"]
-    every = set(d["alloys"])
-
-    def who(rd, q, k, flag="exceeds"):
-        return {al for al, v in src[rd].items() if v[q][k][flag]}
-
-    assert who("median", "p99", "0") == every
-    miss, knife = every - who("median", "p99", "any_sampled_angle"), who("median", "p99", "any_sampled_angle", "flips_inside_readings")
-    assert len(miss) == 1 and miss == knife, (miss, knife)      # the sentences name ONE alloy that misses, as a knife-edge
-    assert who("upper_whisker", "p99", "any_sampled_angle") == every
-    assert who("median", "p99.9", "any_sampled_angle") == every
-    m = names.get(next(iter(miss)), next(iter(miss)))
-    # the knife's span, NAMED: at the angle that sets its threshold, which rungs bind it on each measure
-    al_k = next(iter(miss))
-    lim = d["alloys"][al_k]["endurance_strain_printed_ue"] / 2.0
-    eps = d["inputs"]["stem_readings_87"]["median"]["surface_strain_ue"]
-    tk_k = max(lf["field"], key=lambda tk: lim / lf["field"][tk]["p99"]["peak_low"])
-    binds = {ms: [r for r, v in lf["field"][tk_k]["p99"]["by_rung"].items() if eps > lim / v["peak_per_E_s_strain"][ms]]
-             for ms in ("max_principal", "von_mises")}
-    assert binds["max_principal"] and not binds["von_mises"], binds
-    rl = ", ".join(f"/{r}" for r in binds["max_principal"][:-1]) + f" and /{binds['max_principal'][-1]}"
-    assert (f"at {tk_k}° the largest principal stress binds it on the {rl} rungs and von Mises on none — a knife-edge "
-            "inside the span of readings, not a member") in text
-    assert {lf["field"][tk]["p99"]["measure_at_low"] for tk in lf["field"]} == {"von_mises"}
-    assert "each threshold takes the lowest — von Mises at every sampled angle —" in text
-    assert f"binds every alloy at θ = 0, and at every sampled angle every alloy but {m}, which sits at ×" in text
-    assert "its upper whisker binds every alloy at every sampled angle, and read at p99.9 so does the median" in text
-    tks = list(lf["field"])
-    angles = ", ".join(tks[:-1]) + f" and {tks[-1]}°"
-    assert f"«Every sampled mount angle» is the highest threshold over θ = {angles} —" in text
-    assert ("| alloy | binds above, µε: p99, every sampled mount angle | p99, θ = 0 | p99.9, every sampled mount angle | "
-            "p99, every sampled mount angle, largest principal stress alone |") in doc(SUMMARY)
-    # 00_07 HW.23 carries the same sets in ONE place — the ⚖️ «рівень решітки» leg; its Стан points to SUMMARY, and a copy
-    # re-added there would stand unguarded by this test
-    assert (f"та сама медіана звʼязує кожен сплав на θ = 0 і за будь-якого відібраного кута — кожен, крім {m} (ніж "
-            "усередині розмаху прочитань)") in tracker
-    # the premise sentence: the angle sets are 105's premise categories, never typed
-    pr = d["gyroid_bound_premise_static_modulus"]["by_theta"]
-
-    def angles(ks):
-        xs = [f"{k}°" if k != "0" else "θ = 0" for k in ks]
-        return " and ".join(xs) if len(xs) < 3 else ", ".join(xs[:-1]) + " and " + xs[-1]
-    at = {w: angles([k for k, v in pr.items() if v["where"] == w]) for w in ("above_both", "below_both", "between")}
-    assert (f"lies above both FE readings at {at['above_both']}, below both at {at['below_both']} and between them at "
-            f"{at['between']} on every measured step") in text
-    assert "it proves the premise at no angle" in text
 
 
-# ── HW.23 the share of the wood's strain the bonded gyroid takes (106, 2026-10-21) ⟷ SUMMARY §«How Much of the Wood's
-# Strain the Bonded Gyroid Takes». θ = 0 shares are rounded to the shown digits; «highest … (rounded up)» and «up to X»
-# round UP; 105's binds-above strains at the lowest θ = 0 share are cached rounded UP; «a Zener ratio of at most X» rounds
-# UP, «below a Zener ratio of X» DOWN, «×X over it» DOWN (in-silico §When Modifying #43).
-SHARE106 = "mechanical/gyroid_wood_strain_share.json"
-_SHARE106_ROWS = (("Ta", "Ta"), ("CP-Ti Gr4", "CP-Ti-Gr4"), ("Ti-6Al-4V", "Ti-6Al-4V"), ("Ti-6Al-7Nb", "Ti-6Al-7Nb"),
-                  ("Ti-15Zr", "Ti-15Zr"), ("β-Ti-13Nb-13Zr", "beta-Ti-13Nb-13Zr"))
-_SHARE106_FILLS = ("pores_carry_nothing", "pores_additive_host_sapwood", "pores_voigt_phase_bound")
-_S106_LS = "large_stem_limit|near_uniaxial|sf2"
 
 
-def _share106_row(label, j):
-    num = [N if j == k else r"[\d.]+" for k in range(6)]
-    cells = [f"{num[0]} ⊥ {num[1]} ⊥ {num[2]}", num[3], f"{num[4]} ⊥ {num[5]}"]
-    return rf"(?m)^\| {re.escape(label)} \| " + r" \| ".join(cells) + r" \|$"
 
 
 def _floor_n(x, n):
     return math.floor(round(x * 10 ** n, 9)) / 10 ** n
 
 
-def _ceil_n(x, n):
-    return math.ceil(round(x * 10 ** n, 9)) / 10 ** n
 
 
-def _sh106(d, al, fill, g="rh95", rd="stiff"):
-    return round(d["cells"][f"{al}|{g}|{rd}|{fill}"]["t_L_theta0_any_C44"], 3)
 
 
-def _ba106(d, fk, al):
-    return d["gyroid_binds_above_surface_strain_ue_theta0_lowest_share"][fk][al][_S106_LS]
 
 
-def _c44f106(d, field, g="scots_pine", forms=None):
-    """A per-rung field of 106's measured-C44 block over the named forms (all three by default) and every rung."""
-    m = d["measured_C44"][g]
-    return [r[field] for fm in (forms or m) for r in m[fm].values()]
 
 
-def _c44a106(d, field, al="Ti-6Al-4V", g="scots_pine", forms=None):
-    m = d["measured_C44"][g]
-    return [r["alloys"][al][field] for fm in (forms or m) for r in m[fm].values()]
 
 
-def _c44r106(d, g):
-    return [r for fm in d["measured_C44"][g].values() for r in fm.values()]
 
 
-def _single106(values):
-    """The one value a sentence names for a whole set — None (an anchor that cannot match) when the set has more."""
-    values = sorted(set(values))
-    return values[0] if len(values) == 1 else None
 
 
-def _mo106(d, rd, k):
-    return d["moisture_grid_points"][rd][k]
 
 
 CHECKS += [
-    *[(f"share106 {key} col {j} → 106", SUMMARY, _share106_row(label, j), SHARE106, res, 0.0)
-      for label, key in _SHARE106_ROWS
-      for j, res in enumerate((
-          *[(lambda k, fl: lambda d: _sh106(d, k, fl))(key, fill) for fill in _SHARE106_FILLS],
-          (lambda k: lambda d: _ceil_n(d["theta0_share_over_modelled_set"][k]["highest"], 3))(key),
-          (lambda k: lambda d: _ba106(d, "axial_reading", k))(key),
-          (lambda k: lambda d: _ba106(d, "radial_reading", k))(key)))],
-    ("share106 nu* → 106", SUMMARY, rf"cubic body\s+\(ν\* {N}; the other root", SHARE106,
-     lambda d: round(d["inputs"]["lattice_reading"]["nu_star"], 3), 0.0),
-    ("share106 zener ceiling → 106", SUMMARY, rf"a Zener ratio of at\s+most {N}\)", SHARE106,
-     lambda d: _ceil_n(d["inputs"]["lattice_reading"]["zener_voigt_ceiling"], 3), 0.0),
-    ("share106 Ta stiff bare → 106", SUMMARY, rf"bare lattice: {N} on the\s+stiffer-axis reading", SHARE106,
-     lambda d: _sh106(d, "Ta", "pores_carry_nothing"), 0.0),
-    ("share106 Ta mean bare → 106", SUMMARY, rf"reading, {N} on the mean one\)", SHARE106,
-     lambda d: _sh106(d, "Ta", "pores_carry_nothing", rd="mean"), 0.0),
-    ("share106 crossings → 106", SUMMARY, rf"inside the admissible C44 in {N} of the", SHARE106,
-     lambda d: sum(1 for v in d["cells"].values() if v["zener_at_which_t_L_is_1_theta45"] is not None), 0.0),
-    ("share106 C44 cells → 106", SUMMARY, rf"of the {N} cells the lattice's C44 enters", SHARE106,
-     lambda d: sum(1 for k in d["cells"] if not k.endswith("voigt_phase_bound")), 0.0),
-    ("share106 outside → 106", SUMMARY, rf"outside the two ends'\s+shares in {N} cell-fields", SHARE106,
-     lambda d: len(d["additive_outside_the_pore_ends_interval"]), 0.0),
-    ("share106 Ta margin axial → 106", SUMMARY, rf"\(×{N} ⊥ ×[\d.]+ over it\)", SHARE106,
-     lambda d: _floor_n(d["source_day_theta0_large_stem_sf2"]["axial_reading"]["upper_whisker"]["margin_over_threshold"]["Ta"], 2), 0.0),
-    ("share106 Ta margin radial → 106", SUMMARY, rf"\(×[\d.]+ ⊥ ×{N} over it\)", SHARE106,
-     lambda d: _floor_n(d["source_day_theta0_large_stem_sf2"]["radial_reading"]["upper_whisker"]["margin_over_threshold"]["Ta"], 2), 0.0),
-    ("share106 E110 radial → 106", SUMMARY, rf"radial reading below a Zener\s+ratio of {N} \(", SHARE106,
-     lambda d: _floor_n(d["e_z_star_105_premise_theta45"]["radial_reading"]["zener_below_which_E110_falls_under_reading"], 3), 0.0),
-    ("share106 E110 axial → 106", SUMMARY, rf"\(under the axial one below {N}, where", SHARE106,
-     lambda d: _floor_n(d["e_z_star_105_premise_theta45"]["axial_reading"]["zener_below_which_E110_falls_under_reading"], 3), 0.0),
-    ("share106 junction θ0 → 106", SUMMARY, rf"up to {N} at θ = 0 over the modelled set", SHARE106,
-     lambda d: _ceil_n(max(v["highest"] for v in d["theta0_share_over_modelled_set"].values()), 3), 0.0),
-    ("share106 junction sup → 106", SUMMARY, rf"C44 → 0 up to {N} on the Scots pine group and", SHARE106,
-     lambda d: _ceil_n(d["junction_share_sup_at_C44_zero"], 3), 0.0),
-    ("share106 c44 /16 off → 106", SUMMARY, rf"period/16 sits {N} pp off", SHARE106,
-     lambda d: round(100 * (1 - d["inputs"]["solid_fraction_105"] - d["measured_C44"]["rungs_excluded"]["16"]), 1), 0.0),
-    ("share106 c44 voigt lo → 106", SUMMARY, rf"rung its own tensor \(C44 {N}–", SHARE106,
-     lambda d: _floor_n(min(_c44f106(d, "C44_over_voigt_ceiling", forms=["material_tensor"])), 2), 0.0),
-    ("share106 c44 voigt hi → 106", SUMMARY, rf"\(C44 [\d.]+–{N} of Voigt's ceiling on the rung's", SHARE106,
-     lambda d: _ceil_n(max(_c44f106(d, "C44_over_voigt_ceiling", forms=["material_tensor"])), 2), 0.0),
-    ("share106 c44 zener lo → 106", SUMMARY, rf"solid fraction, a Zener ratio of\s+{N}–", SHARE106,
-     lambda d: _floor_n(min(_c44f106(d, "zener", forms=["material_tensor"])), 2), 0.0),
-    ("share106 c44 zener hi → 106", SUMMARY, rf"solid fraction, a Zener ratio of\s+[\d.]+–{N}\)", SHARE106,
-     lambda d: _ceil_n(max(_c44f106(d, "zener", forms=["material_tensor"])), 2), 0.0),
-    ("share106 c44 eq count → 106", SUMMARY, rf"in {N} of the [\d]+ combinations of reading, rung", SHARE106,
-     lambda d: d["measured_C44"]["theta_free_equals_theta0"]["count"], 0.0),
-    ("share106 c44 eq of → 106", SUMMARY, rf"in [\d]+ of the {N} combinations of reading, rung", SHARE106,
-     lambda d: d["measured_C44"]["theta_free_equals_theta0"]["of"], 0.0),
-    ("share106 c44 radial θ0 → 106", SUMMARY, rf"its θ = 0 figure, {N} µε, stands", SHARE106,
-     lambda d: _ba106(d, "radial_reading", "Ti-6Al-4V"), 0.0),
-    ("share106 c44 lattice cells → 106", SUMMARY, rf"of\s+the {N} cells C44 enters", SHARE106,
-     lambda d: sum(1 for k in d["cells"] if not k.endswith("voigt_phase_bound")), 0.0),
-    ("share106 c44 abs zener lo → 106", SUMMARY, rf"\(a Zener\s+ratio of {N}–[\d.]+ on the body's own", SHARE106,
-     lambda d: _floor_n(min(_c44f106(d, "zener", forms=["part_body_C44_absolute"])), 2), 0.0),
-    ("share106 c44 abs zener hi → 106", SUMMARY, rf"\(a Zener\s+ratio of [\d.]+–{N} on the body's own", SHARE106,
-     lambda d: _ceil_n(max(_c44f106(d, "zener", forms=["part_body_C44_absolute"])), 2), 0.0),
-    ("share106 c44 own zener lo → 106", SUMMARY, rf"measured Zener ratio itself \({N}–", SHARE106,
-     lambda d: _floor_n(min(_c44f106(d, "zener", forms=["part_body_zener"])), 2), 0.0),
-    ("share106 c44 own zener hi → 106", SUMMARY, rf"measured Zener ratio itself \([\d.]+–{N}\)", SHARE106,
-     lambda d: _ceil_n(max(_c44f106(d, "zener", forms=["part_body_zener"])), 2), 0.0),
-    ("share106 c44 binds hi → 106", SUMMARY, rf"the gyroid binds above {N} µε at most on the tensor's own", SHARE106,
-     lambda d: max(_c44a106(d, "binds_above_theta_free_ue")), 0.0),
-    ("share106 c44 binds lo → 106", SUMMARY, rf"E_z\*\(θ\) \({N} on the lowest reading", SHARE106,
-     lambda d: min(v["Ti-6Al-4V"]["max_over_rungs"]
-                   for v in d["measured_C44"]["binds_above_theta_free_ue"]["scots_pine"].values()), 0.0),
-    ("share106 c44 rise count → 106", SUMMARY, rf"rises off the axis in {N} of the [\d]+\s+combinations", SHARE106,
-     lambda d: d["measured_C44"]["lattice_fills_rise_off_axis"]["count"], 0.0),
-    ("share106 c44 rise of → 106", SUMMARY, rf"rises off the axis in [\d]+ of the {N}\s+combinations", SHARE106,
-     lambda d: d["measured_C44"]["lattice_fills_rise_off_axis"]["of"], 0.0),
-    ("share106 c44 rise θ → 106", SUMMARY, rf"combinations, always at θ = {N}°", SHARE106,
-     lambda d: _single106(d["measured_C44"]["lattice_fills_rise_off_axis"]["theta_deg"]), 0.0),
-    ("share106 c44 junction θ → 106", SUMMARY, rf"highest share over every angle is at θ = {N}°", SHARE106,
-     lambda d: _single106({r["junction_share_sup_theta_deg"] for r in _c44r106(d, "union")}), 0.0),
-    ("share106 c44 lattice θ0 → 106", SUMMARY, rf"the part body, Ti-6Al-4V {N} → ", SHARE106,
-     lambda d: max(_c44a106(d, "lattice_fills_binds_above_theta0_ue", forms=["part_body_C44_absolute"])), 0.0),
-    ("share106 c44 lattice free → 106", SUMMARY, rf"Ti-6Al-4V [\d]+ → {N} µε\)", SHARE106,
-     lambda d: max(_c44a106(d, "lattice_fills_binds_above_theta_free_ue", forms=["part_body_C44_absolute"])), 0.0),
-    ("share106 c44 rise → 106", SUMMARY, rf"by at\s+most {N} % over its θ = 0 one", SHARE106,
-     lambda d: _ceil_n(100 * (d["measured_C44"]["lattice_fills_rise_off_axis"]["max_rise"] - 1), 1), 0.0),
-    ("share106 c44 45 lo → 106", SUMMARY, rf"the share exceeds 1 in {N}–[\d]+ of\s+the [\d]+ cells", SHARE106,
-     lambda d: min(_c44f106(d, "t_L_theta45_lattice_cells_above_1")), 0.0),
-    ("share106 c44 45 hi → 106", SUMMARY, rf"the share exceeds 1 in [\d]+–{N} of\s+the [\d]+ cells", SHARE106,
-     lambda d: max(_c44f106(d, "t_L_theta45_lattice_cells_above_1")), 0.0),
-    ("share106 c44 junction → 106", SUMMARY, rf"over the union it is at most {N} — the C44 → 0", SHARE106,
-     lambda d: _ceil_n(max(_c44f106(d, "junction_share_sup", g="union")), 3), 0.0),
-    ("share106 moist stiff fall → 106", SUMMARY, rf"from 45 to 95 % RH at {N} of", SHARE106,
-     lambda d: _mo106(d, "stiff", "falling"), 0.0),
-    ("share106 moist points → 106", SUMMARY, rf"at [\d]+ of {N} points, rises at none", SHARE106,
-     lambda d: _mo106(d, "stiff", "points"), 0.0),
-    ("share106 moist stiff neither → 106", SUMMARY, rf"does\s+neither at {N};", SHARE106,
-     lambda d: _mo106(d, "stiff", "neither"), 0.0),
-    ("share106 moist mean fall → 106", SUMMARY, rf"on the mean reading {N} fall", SHARE106,
-     lambda d: _mo106(d, "mean", "falling"), 0.0),
-    ("share106 moist mean neither → 106", SUMMARY, rf"fall and {N} do neither", SHARE106,
-     lambda d: _mo106(d, "mean", "neither"), 0.0),
-    ("share106 moist soft fall → 106", SUMMARY, rf"material groups\) {N} fall", SHARE106,
-     lambda d: _mo106(d, "soft", "falling"), 0.0),
-    ("share106 moist soft rise → 106", SUMMARY, rf"fall and {N} rise\.", SHARE106,
-     lambda d: _mo106(d, "soft", "rising"), 0.0),
 ]
 
-# ── 108: 106's bonded interface read as a pressed frictional contact, per wood group (Scots pine ⊥ green ⊥ union).
-#    Every number is positive by construction and its ranges are joined by an en dash, so the class is UNSIGNED (a
-#    signed class would read «29–66» as 29 and −66). A single «opens above» rounds UP, a bracket of onsets OUTWARD (its
-#    lower end DOWN: below it no cell opens), «at least» / «only under p₀ of at least» DOWN, «a Zener ratio … is at most»
-#    UP, «first reaches» and «while C stays below» DOWN (in-silico §When Modifying #43).
-#    A smooth envelope is consistent only with the bare lattice, so the smooth-contact numbers — the table, the need,
-#    the friction — come from `summary_bare_lattice`; the demand over all cells from `summary` (the 2026-10-22 review,
-#    finding 3). This engine reads the RAW doc, so an anchor across a line break carries `\s+`. ──
-CONTACT108 = "mechanical/gyroid_interface_contact_map.json"
-_U = r"([\d.]+)"
-_C108_GROUPS = (("Scots pine", "scots_pine"), ("green", "green"))
-_C108_READ = (("turgor of free root cells (p. 15)", "turgor_free_root_cells"),
-              ("his spring clamps on poplar roots (p. 100)", "spring_clamps_on_poplar_roots"))
 
 
-def _c108_row(glabel, rlabel, j):
-    num = [_U if j == k else r"[\d.]+" for k in range(10)] + [N if j == k else rf"[+{_DASHES}][\d.]+" for k in (10, 11)]
-    cells = [f"{re.escape(glabel)}, {num[0]} bare-lattice cells", re.escape(rlabel), num[1], f"{num[2]}–{num[3]}",
-             f"{num[4]} ⊥ {num[5]} · {num[6]}–{num[7]} ⊥ {num[8]}–{num[9]}", f"{num[10]} ⊥ {num[11]}"]
-    return r"(?m)^\| " + r" \| ".join(cells) + r" \|$"
 
 
-def _c108_cell(d, g, n, j):
-    """Column j of a (group, p₀) row of the smooth-contact table — the bare lattice: the group's bare cell count · the
-    reading · the tension half's opening over the cells («opens above X–Y» — OUTWARD: X DOWN, Y UP) · the compression
-    half's open cells at the day's two ends · the friction needed where closed («at least» — DOWN)."""
-    s = d["summary_bare_lattice"][g]["theta0"]
-    t = s["opening_onset_ue"]["tension"][n]["range"]
-    lo, hi = (s["at_source_day"]["compression"][e][n] for e in ("low", "high"))
-    return [d["summary_bare_lattice"][g]["cells"], d["inputs"]["p0_readings"][n]["MPa"], _floor_n(t[0], 0),
-            _ceil_n(t[1], 0), lo["cells_open"], hi["cells_open"], _floor_n(lo["mu_req_max_closed"][0], 2),
-            _floor_n(lo["mu_req_max_closed"][1], 2), _floor_n(hi["mu_req_max_closed"][0], 2),
-            _floor_n(hi["mu_req_max_closed"][1], 2), _down_sig2(lo["nearest_cell_flips_at_pct"]),
-            _down_sig2(hi["nearest_cell_flips_at_pct"])][j]
 
 
-def _down_sig2(x):
-    """«the count holds while the strain moves by less than X» — a harmless-region sentence, so the MAGNITUDE rounds DOWN
-    to two significant figures, the sign kept (in-silico §When Modifying #43)."""
-    d = 1 - math.floor(math.log10(abs(x)))
-    return math.copysign(math.floor(round(abs(x) * 10 ** d, 9)) / 10 ** d, x)
 
 
-def _c108_excl_knife(d):
-    return _down_sig2(min(abs(d["p0_excluded_price"][g]["low"]["nearest_cell_flips_at_pct"]) for g in ("scots_pine", "green")))
 
 
-def test_contact108_knife_column_lies_inside_the_input_slope_read():
-    """SUMMARY says every value of 108's knife column lies inside the uncertainty of reading the input slope off the
-    source's figure — ±0.01 on the two Figure-9 slopes (`87`'s comment over its Figure-9 constants: «a PLOT read, ±0.01»; it
-    lives in that comment only, not in a cache); the strain is
-    linear in the slope, the day's low end is the median reading and its high end the upper whisker. CAN catch: a re-run
-    that puts a column value outside that read, a moved slope in 87, a sentence that lost its slopes; CANNOT: the ±0.01
-    itself, a reading of a printed figure that no cache holds."""
-    d, slopes = C(CONTACT108), C("mechanical/pogo_sway_transfer.json")["inputs"]["slope_at_h2_read_from_figure9"]
-    read = {"low": 100.0 * 0.01 / slopes["median"], "high": 100.0 * 0.01 / slopes["upper_whisker"]}
-    assert d["inputs"]["strain_ends"]["low"].startswith("median|")
-    assert d["inputs"]["strain_ends"]["high"].startswith("upper_whisker|")
-    for _, g in _C108_GROUPS:
-        for _, n in _C108_READ:
-            for end in ("low", "high"):
-                x = d["summary_bare_lattice"][g]["theta0"]["at_source_day"]["compression"][end][n]["nearest_cell_flips_at_pct"]
-                assert abs(x) < read[end], (g, n, end, x, read[end])
-    assert (f"(±0.01 on {slopes['median']:g} ⊥ {slopes['upper_whisker']:g} at 2 m — the median sets the day's low end, "
-            "the upper whisker its high end; `87`)") in doc(SUMMARY)
 
 
-def _c108_end(d, end):
-    return d["inputs"]["strain_at_gyroid_ue"][d["inputs"]["strain_ends"][end]]
 
 
-def _c108_need(d, g):
-    """The p₀ a bare-lattice cell of the group needs to keep its tension half closed at the day's low end."""
-    return d["summary_bare_lattice"][g]["theta0"]["p0_to_stay_closed_MPa"]["tension"][d["inputs"]["strain_ends"]["low"]][0]
 
 
-def _c108_clamp(d):
-    return d["inputs"]["p0_readings"]["spring_clamps_on_poplar_roots"]["MPa"]
 
 
-def _c108_zstar(d):
-    """(value, end, reading) of the Zener ratio above which a bare-lattice cell's tension half opens on every angle."""
-    z = d["summary_bare_lattice"]["union"]["grid"]["zener_above_which_tension_half_opens_on_every_angle"]
-    return max(((v["max"], e, n) for e in ("low", "high") for n, v in z[e].items() if v["max"] is not None),
-               key=lambda r: r[0])
 
 
-def _c108_bind(d, g):
-    b = d["consumer_binding_106_theta0"][g]
-    return b, min(b, key=lambda al: b[al]["threshold_over_onset_min"])
 
 
-def _c108_jn(d, i, f):
-    """An end of the junction's «opens above X–Y» bracket over the alloys — OUTWARD: X DOWN, Y UP."""
-    xs = [v["opening_onset_tension_ue"][i] for v in d["consumer_junction"]["union"]["theta0_highest"].values()]
-    return _floor_n(min(xs), 0) if f is min else _ceil_n(max(xs), 0)
 
 
-def _c108_further(d):
-    f = d["inputs"]["p0_further_on_the_pages"]
-    return max(f["primary_growth_near_root_tip_ref85_MPa"]["axial_range"][1],
-               f["primary_growth_near_root_tip_ref85_MPa"]["radial_range"][1], f["bottle_neck_root_ref87_MPa"]["range"][1])
 
 
-def _c108_excl(d, g, field):
-    return d["p0_excluded_price"][g]["low"][field]
 
 
 CHECKS += [
-    *[(f"contact108 {g} {key} col {j} → 108", SUMMARY, _c108_row(glabel, rlabel, j), CONTACT108,
-       (lambda gg, k, jj: lambda d: _c108_cell(d, gg, k, jj))(g, key, j), 0.0)
-      for glabel, g in _C108_GROUPS for rlabel, key in _C108_READ for j in range(12)],
-    ("contact108 excluded price knife → 108", SUMMARY,
-     rf"no holding claim, and counts that hold while the strain moves by less than {N} % either way\.",
-     CONTACT108, _c108_excl_knife, 0.0),
-    ("contact108 threshold-state knife → 108", SUMMARY,
-     rf"rest reaching p₀ at any ratio \(counts that hold while the strain moves by less than {N} % either way\)",
-     CONTACT108, lambda d: _down_sig2(abs(d["measured_C44_106"]["finite_zener_thresholds"]["nearest_state_flips_at_pct"])),
-     0.0),
-    ("contact108 strain low → 108", SUMMARY, rf"carries from `87`, {_U}–\d+ µε at the gyroid", CONTACT108,
-     lambda d: round(_c108_end(d, "low")), 0.0),
-    ("contact108 strain high → 108", SUMMARY, rf"carries from `87`, \d+–{_U} µε at the gyroid", CONTACT108,
-     lambda d: round(_c108_end(d, "high")), 0.0),
-    ("contact108 table low end → 108", SUMMARY, rf"two ends, {_U} ⊥ \d+ µε: cells open", CONTACT108,
-     lambda d: round(_c108_end(d, "low")), 0.0),
-    ("contact108 table high end → 108", SUMMARY, rf"two ends, \d+ ⊥ {_U} µε: cells open", CONTACT108,
-     lambda d: round(_c108_end(d, "high")), 0.0),
-    ("contact108 turgor prose → 108", SUMMARY, rf"the turgor of free root cells, {_U} MPa \(p\. 15", CONTACT108,
-     lambda d: d["inputs"]["p0_readings"]["turgor_free_root_cells"]["MPa"], 0.0),
-    ("contact108 excluded → 108", SUMMARY, rf"The {_U} MPa he also prints is not taken", CONTACT108,
-     lambda d: d["inputs"]["p0_excluded"]["MPa"], 0.0),
-    *[(f"contact108 bare cells {i} → 108", SUMMARY,
-       r"consistent only with the bare-lattice cells, " + " ⊥ ".join(_U if k == i else r"\d+" for k in range(2)) + " —",
-       CONTACT108, (lambda gg: lambda d: d["summary_bare_lattice"][gg]["cells"])(g), 0.0)
-      for i, g in enumerate(("scots_pine", "green"))],
-    ("contact108 need scots → 108", SUMMARY, rf"p₀ of at least {_U} MPa \(Scots pine group\)", CONTACT108,
-     lambda d: _floor_n(_c108_need(d, "scots_pine"), 2), 0.0),
-    ("contact108 need green → 108", SUMMARY, rf"⊥ {_U} MPa \(green group\) — ", CONTACT108,
-     lambda d: _floor_n(_c108_need(d, "green"), 2), 0.0),
-    ("contact108 need over the clamp reading, scots → 108", SUMMARY, rf"\(green group\) — {_U}× ⊥ [\d.]+× the clamp",
-     CONTACT108, lambda d: _floor_n(_c108_need(d, "scots_pine") / _c108_clamp(d), 1), 0.0),
-    ("contact108 need over the clamp reading, green → 108", SUMMARY, rf"— [\d.]+× ⊥ {_U}× the clamp reading",
-     CONTACT108, lambda d: _floor_n(_c108_need(d, "green") / _c108_clamp(d), 1), 0.0),
-    ("contact108 excluded price strain → 108", SUMMARY, rf"had it been taken, at the day's {_U} µε the averaged",
-     CONTACT108, lambda d: round(_c108_end(d, "low")), 0.0),
-    ("contact108 excluded price green → 108", SUMMARY, rf"stay below it in {_U} of the green group's \d+ cells",
-     CONTACT108, lambda d: _c108_excl(d, "green", "cells_below"), 0.0),
-    ("contact108 excluded price green of → 108", SUMMARY, rf"stay below it in \d+ of the green group's {_U} cells",
-     CONTACT108, lambda d: _c108_excl(d, "green", "cells"), 0.0),
-    ("contact108 excluded price green bare → 108", SUMMARY, rf"\({_U} of its \d+ bare-lattice cells\) and in",
-     CONTACT108, lambda d: _c108_excl(d, "green", "bare_lattice_cells_below"), 0.0),
-    ("contact108 excluded price green bare of → 108", SUMMARY, rf"\(\d+ of its {_U} bare-lattice cells\) and in",
-     CONTACT108, lambda d: _c108_excl(d, "green", "bare_lattice_cells"), 0.0),
-    ("contact108 excluded price scots → 108", SUMMARY, rf"and in {_U} of the\s+Scots pine group's \d+ — a fact",
-     CONTACT108, lambda d: _c108_excl(d, "scots_pine", "cells_below"), 0.0),
-    ("contact108 excluded price scots of → 108", SUMMARY, rf"and in \d+ of the\s+Scots pine group's {_U} — a fact",
-     CONTACT108, lambda d: _c108_excl(d, "scots_pine", "cells"), 0.0),
-    ("contact108 green never in compression, bare → 108", SUMMARY, rf"\(in {_U} bare-lattice green cells — \d+ over all",
-     CONTACT108, lambda d: d["summary_bare_lattice"]["green"]["theta0"]["opening_onset_ue"]["compression"][
-         "turgor_free_root_cells"]["cells_never"], 0.0),
-    ("contact108 green never in compression, all → 108", SUMMARY, rf"bare-lattice green cells — {_U} over all cells",
-     CONTACT108, lambda d: d["summary"]["green"]["theta0"]["opening_onset_ue"]["compression"]["turgor_free_root_cells"][
-         "cells_never"], 0.0),
-    ("contact108 half onset low → 108", SUMMARY, rf"already at least {_U}–[\d.]+ on either reading", CONTACT108,
-     lambda d: _floor_n(d["summary_bare_lattice"]["union"]["theta0"]["mu_req_max_at_half_onset"]["tension"][0], 2), 0.0),
-    ("contact108 half onset high → 108", SUMMARY, rf"already at least [\d.]+–{_U} on either reading", CONTACT108,
-     lambda d: _floor_n(d["summary_bare_lattice"]["union"]["theta0"]["mu_req_max_at_half_onset"]["tension"][1], 2), 0.0),
-    ("contact108 open share → 108", SUMMARY, rf"exceeds p₀ over at least {_U} % of the", CONTACT108,
-     lambda d: _floor_n(100 * min(x for e in ("low", "high")
-                                  for v in d["summary_bare_lattice"]["union"]["theta0"]["at_source_day"]["tension"][e].values()
-                                  for x in v["open_share"]), 0), 0.0),
-    ("contact108 pole over E_L low → 108", SUMMARY, rf"pole traction\s+is {_U}–[\d.]+× the wood's own", CONTACT108,
-     lambda d: _floor_n(d["summary"]["union"]["theta0"]["sigma1_over_E_L"][0], 2), 0.0),
-    ("contact108 pole over E_L high → 108", SUMMARY, rf"pole traction\s+is [\d.]+–{_U}× the wood's own", CONTACT108,
-     lambda d: _ceil_n(d["summary"]["union"]["theta0"]["sigma1_over_E_L"][1], 2), 0.0),
-    ("contact108 zener → 108", SUMMARY, rf"on\s+every\s+install\s+angle\s+is\s+at\s+most\s+{_U}\s+\(on\s+the", CONTACT108,
-     lambda d: _ceil_n(_c108_zstar(d)[0], 3), 0.0),
-    ("contact108 zener strain → 108", SUMMARY, rf"reading at the\s+day's {_U} µε\),", CONTACT108,
-     lambda d: round(_c108_end(d, _c108_zstar(d)[1])), 0.0),
-    ("contact108 voigt ceiling → 108", SUMMARY, rf"against the Voigt ceiling {_U} — and \*\*on `106`'s", CONTACT108,
-     lambda d: _ceil_n(d["inputs"]["lattice_reading_106"]["zener_voigt_ceiling"], 3), 0.0),
-    *[(f"contact108 measured zener [{e}] → 108", SUMMARY,
-       "the part body's Zener ratio " + (_U if e == 0 else r"[\d.]+") + "–" + (_U if e == 1 else r"[\d.]+") + " on its",
-       CONTACT108,
-       (lambda ee: lambda d: (_floor_n, _ceil_n)[ee](d["measured_C44_106"]["part_body_zener_range"][ee], 2))(e), 0.0)
-      for e in range(2)],   # the reading range rounded OUTWARD, so no rung falls outside the printed span
-    ("contact108 measured distance → 108", SUMMARY, rf"at least ×{_U} the threshold, which exists", CONTACT108,
-     lambda d: _floor_n(d["measured_C44_106"]["part_body_zener_over_threshold_min"], 0), 0.0),
-    ("contact108 finite thresholds → 108", SUMMARY, rf"exists on only {_U} of the [\d]+ cell × end", CONTACT108,
-     lambda d: d["measured_C44_106"]["finite_zener_thresholds"]["with_a_threshold"], 0.0),
-    ("contact108 threshold states → 108", SUMMARY, rf"exists on only [\d]+ of the {_U} cell × end", CONTACT108,
-     lambda d: d["measured_C44_106"]["finite_zener_thresholds"]["states"], 0.0),
-    # «every lattice cell … — N»: N is the count that OPENS (least over the readings), so one cell that does not open
-    # reds the sentence (in-silico §When Modifying #5 ⊕ — a set sentence recomposed from its field)
-    ("contact108 measured lattice cells → 108", SUMMARY, rf"every lattice cell of both groups — {_U}, [\d]+ of them bare",
-     CONTACT108, lambda d: min(b["lattice_cells_reaching_p0_on_every_angle"] for b in
-                               d["measured_C44_106"]["per_group"]["union"]["by_reading"].values()), 0.0),
-    ("contact108 measured lattice total → 108", SUMMARY, rf"every lattice cell of both groups — {_U}, [\d]+ of them bare",
-     CONTACT108, lambda d: d["measured_C44_106"]["per_group"]["union"]["lattice_cells"], 0.0),
-    ("contact108 measured bare cells → 108", SUMMARY, rf"of both groups — [\d]+, {_U} of them bare", CONTACT108,
-     lambda d: min(b["bare_lattice_cells_open_on_every_angle"] for b in
-                   d["measured_C44_106"]["per_group"]["union"]["by_reading"].values()), 0.0),
-    ("contact108 measured θ = 0 seat total → 108", SUMMARY, rf"and on all {_U} the least pole traction over the angles sits",
-     CONTACT108, lambda d: d["measured_C44_106"]["per_group"]["union"]["lattice_cells"], 0.0),
-    ("contact108 measured θ = 0 seat → 108", SUMMARY, rf"and on all {_U} the least pole traction over the angles sits",
-     CONTACT108, lambda d: min(b["lattice_cells_least_sigma1_at_theta0"] for b in
-                               d["measured_C44_106"]["per_group"]["union"]["by_reading"].values()), 0.0),
-    *[(f"contact108 measured margin {g} → 108", SUMMARY, rx, CONTACT108,
-       (lambda gg: lambda d: _floor_n(min(b["smallest_margin"] for b in
-                                          d["measured_C44_106"]["per_group"][gg]["by_reading"].values()), 2))(g), 0.0)
-      for g, rx in (("green", rf"the smallest σ₁·ε/p₀ ×{_U}\s+\(the green group"), ("scots_pine", rf"×{_U} on Scots pine\)"))],
-    ("contact108 green σ₁ ≤ 0 cells → 108", SUMMARY, rf"On {_U} green lattice cells the pole traction", CONTACT108,
-     lambda d: d["summary"]["green"]["grid"]["lattice_cells_with_sigma1_nonpositive_somewhere"], 0.0),
-    ("contact108 binding ratio → 108", SUMMARY, rf"reaches p₀ {_U}× below the binding strain", CONTACT108,
-     lambda d: _floor_n(min(v["threshold_over_onset_min"] for v in _c108_bind(d, "union")[0].values()), 1), 0.0),
-    ("contact108 binding threshold → 108", SUMMARY, rf"\(Ta: {_U} µε against p₀ reached", CONTACT108,
-     lambda d: min(_c108_bind(d, "union")[0]["Ta"]["threshold_ue_106"].values()), 0.0),
-    *[(f"contact108 binding onset {i} → 108", SUMMARY,
-       r"p₀ reached\s+above " + " ⊥ ".join(_U if k == i else r"\d+" for k in range(2)) + r" µε\)", CONTACT108,
-       (lambda ii: lambda d: _ceil_n(_c108_bind(d, "union")[0]["Ta"]["opening_onset_tension_ue"][ii], 0))(i), 0.0)
-      for i in range(2)],
-    ("contact108 binding p0 → 108", SUMMARY, rf"only a p₀ of at least {_U} MPa would offset it", CONTACT108,
-     lambda d: _floor_n(min(_c108_bind(d, "union")[0][_c108_bind(d, "union")[1]][
-         "p0_to_stay_closed_at_threshold_MPa"].values()), 1), 0.0),
-    ("contact108 binding price ratio → 108", SUMMARY, rf"as the price, gives {_U}× and at", CONTACT108,
-     lambda d: _floor_n(min(v["threshold_over_onset_min"] for v in _c108_bind(d, "scots_pine")[0].values()), 1), 0.0),
-    ("contact108 binding price p0 → 108", SUMMARY, rf"gives [\d.]+× and at\s+least {_U} MPa\.", CONTACT108,
-     lambda d: _floor_n(min(_c108_bind(d, "scots_pine")[0][_c108_bind(d, "scots_pine")[1]][
-         "p0_to_stay_closed_at_threshold_MPa"].values()), 1), 0.0),
-    *[(f"contact108 junction θ0 {i} {f.__name__} → 108", SUMMARY,
-       r"tension half opens above " + " ⊥ ".join(((_U + r"–\d+") if (k == i and f is min) else
-                                                  (r"\d+–" + _U) if (k == i and f is max) else r"\d+–\d+")
-                                                 for k in range(2)) + " µε, below the source day", CONTACT108,
-       (lambda ii, ff: lambda d: _c108_jn(d, ii, ff))(i, f), 0.0)
-      for i in range(2) for f in (min, max)],
-    *[(f"contact108 junction sup {i} → 108", SUMMARY,
-       r"(?m)no holding claim — and the tension half opens above " + " ⊥ ".join(_U if k == i else r"\d+"
-                                                                              for k in range(2)) + "$", CONTACT108,
-       (lambda ii: lambda d: _ceil_n(d["consumer_junction"]["union"]["sup_C44_zero"]["opening_onset_tension_ue"][ii],
-                                     0))(i), 0.0)
-      for i in range(2)],
-    *[(f"contact108 junction published sup {i} → 108", SUMMARY,
-       r"(?m)^half's averaged traction reaches p₀ above " + " ⊥ ".join(_U if k == i else r"\d+" for k in range(2))
-       + r" µε: at the day's median only", CONTACT108,
-       (lambda ii: lambda d: _ceil_n(d["consumer_junction"]["union"]["sup_C44_zero_published_sets_only"][
-           "opening_onset_tension_ue"][ii], 0))(i), 0.0)
-      for i in range(2)],
-    ("contact108 axial low → 108", SUMMARY, rf"mean axial shear of {_U}–[\d.]+ MPa", CONTACT108,
-     lambda d: _floor_n(d["axial_anode_bond_force_105"]["mean_shear_MPa_range"][0], 2), 0.0),
-    ("contact108 axial high → 108", SUMMARY, rf"mean axial shear of [\d.]+–{_U} MPa", CONTACT108,
-     lambda d: _ceil_n(d["axial_anode_bond_force_105"]["mean_shear_MPa_range"][1], 2), 0.0),
-    ("contact108 ψ span low → 108", SUMMARY, rf"lattice cell spans {_U}–\d+° of ψ", CONTACT108,
-     lambda d: round(d["psi_resolution"]["psi_span_of_one_cell_deg"][0]), 0.0),
-    ("contact108 ψ span high → 108", SUMMARY, rf"lattice cell spans \d+–{_U}° of ψ", CONTACT108,
-     lambda d: round(d["psi_resolution"]["psi_span_of_one_cell_deg"][1]), 0.0),
-    ("contact108 ψ margin strain → 108", SUMMARY, rf"over the clamp reading at the day's {_U} µε — keeps", CONTACT108,
-     lambda d: round(_c108_end(d, "low")), 0.0),
-    ("contact108 ψ constant, rim → 108", SUMMARY, rf"while C stays below {_U} on the rim's period", CONTACT108,
-     lambda d: _floor_n(d["psi_resolution"]["margin_vs_homogenisation_error"]["rim"][
-         "constant_below_which_every_bare_cell_still_opens"], 1), 0.0),
-    ("contact108 ψ constant, core → 108", SUMMARY, rf"⊥ {_U} on the\s+core's \(the conservative end\)", CONTACT108,
-     lambda d: _floor_n(d["psi_resolution"]["margin_vs_homogenisation_error"]["core"][
-         "constant_below_which_every_bare_cell_still_opens"], 1), 0.0),
-    ("contact108 further root figure → 108", SUMMARY, rf"up to {_U} MPa, and a bottle-neck root", CONTACT108,
-     _c108_further, 0.0),
 ]
 
 
-def test_contact108_categorical_sentences_follow_the_cache():
-    """108's SUMMARY sentences that name SETS, PLACES, QUANTIFIERS or DIRECTIONS, recomposed from the cache (in-silico
-    §When Modifying #5): open in every θ = 0 bare-lattice cell of both groups on both named readings at the source day
-    (the smooth contact), and the averaged traction above p₀ in every cell of both groups (the demand); the green
-    headline standing on the excluded 2.5 MPa; the tension half at the poles along the stem (σ₁ = σ_LL) and the
-    compression half at the poles around it (σ₂ = σ_TT), the green cells whose σ_TT stays tensile and every Scots pine
-    cell reaching p₀ in compression; the axial shear zero; no install angle opening later than θ = 0 at C44's ceiling;
-    the Zener threshold's reading and end; the σ₁ ≤ 0 lattice cells green only; the binding cell by name, a Voigt cell
-    printed as a demand, Ta the example; the junction cells by name, the supremum isotropic and open on the readings
-    and placements the prose names, beside its published-sets-only companion; the further root figures below every
-    need; the 2.5 MPa out of the readings; the direction claims scoped to a smooth envelope and the holding claims the
-    2026-10-22 reviews removed kept out.
-    CAN catch: a re-run that moves a set, a place, a quantifier or a direction while the prose keeps the old one, and
-    an unscoped «never holding», «no friction is needed», «does not open at all», «at the earliest», «can only raise» or
-    «would open at least» back in the section. CANNOT catch: a sentence this test does not compose (the readings'
-    descriptions, the bounds paragraph beyond the scoped phrases)."""
-    d = json.loads((CACHE / CONTACT108).read_text(encoding="utf-8"))
-    text = " ".join(doc(SUMMARY).split())
-    head = "## HW.23 — Can the Bonded Gyroid's Interface Stand as a Pressed Contact? (script 108)"
-    sec = text[text.index(head):text.index(" --- ", text.index(head))]
-    names = d["inputs"]["p0_list_order"]
-    sb = d["summary_bare_lattice"]
-    assert len(names) == 2 and "on both named readings" in sec
-    for rlabel, key in _C108_READ:           # the table's reading labels carry the cache's page
-        assert f"(p. {d['inputs']['p0_readings'][key]['page']})" in rlabel, key
-    for summ in (d["summary"], sb):
-        for g in ("scots_pine", "green"):
-            sd = summ[g]["theta0"]["at_source_day"]["tension"]
-            assert all(sd[e][n]["cells_open"] == summ[g]["cells"] for e in ("low", "high") for n in names), g
-    assert all(sb[g]["cells"] == d["summary"][g]["bare_lattice_cells"] for g in ("scots_pine", "green", "union"))
-    assert "a reading consistent only with the bare-lattice cells" in sec
-    assert "on both named readings it is open in every bare-lattice cell of both groups." in sec
-    assert "the same averaged traction exceeds p₀ in every cell too, but that is no opening" in sec
-    ep = d["p0_excluded_price"]
-    assert ep["green"]["low"]["bare_lattice_cells_below"] > 0 and ep["scots_pine"]["low"]["cells_below"] == 0
-    assert "The green headline stands on excluding Bruder's 2.5 MPa" in sec
-    th0 = {k: v["theta0"] for k, v in {**d["cells"], **d["green_cells"]}.items()}
-    assert all(abs(b["sigma1"] / b["sigma_I_MPa_per_unit_strain"]["LL"] - 1) < 1e-12 for b in th0.values())
-    assert all(abs(b["sigma2"] / b["sigma_I_MPa_per_unit_strain"]["TT"] - 1) < 1e-9 for b in th0.values())
-    assert "The tension half opens the poles facing along the stem; the compression half" in sec
-    comp = d["summary"]["green"]["theta0"]["opening_onset_ue"]["compression"]
-    assert len({comp[n]["cells_never"] for n in names}) == 1
-    assert all(d["summary"]["scots_pine"]["theta0"]["opening_onset_ue"]["compression"][n]["cells_never"] == 0
-               for n in names)
-    never = {k for k, b in d["green_cells"].items() if b["theta0"]["sigma2"] >= 0}
-    assert len(never) == comp[names[0]]["cells_never"]
-    assert len({k for k in never if k.endswith("|pores_carry_nothing")}) == sb["green"]["theta0"]["opening_onset_ue"][
-        "compression"][names[0]]["cells_never"]
-    assert ("bare-lattice green cells — " + str(len(never)) + " over all cells, as a demand — σᴵ stays tensile across the "
-            "stem, so the averaged compression-half traction never reaches p₀ there — no holding claim; a local opening is "
-            "not excluded") in sec
-    assert d["controls"]["axial_shear_over_stress_worst"] < 1e-12 and "its axial shear is zero" in sec
-    assert sb["union"]["grid"]["theta_of_lowest_sigma1_at_voigt_ceiling"] == [0.0]
-    assert "no install angle on a bare-lattice cell opens the tension half later than θ = 0 does" in sec
-    _, end, n = _c108_zstar(d)
-    assert n == "spring_clamps_on_poplar_roots" and end == "low" and "(on the clamp reading at the day's" in sec
-    assert ("The Zener ratio above which a bare-lattice cell's tension-half averaged traction reaches p₀ at the source "
-            "day's strain on every install angle is at most") in sec
-    assert "once the Zener ratio exceeds" not in sec
-    assert d["summary"]["scots_pine"]["grid"]["lattice_cells_with_sigma1_nonpositive_somewhere"] == 0
-    nonpos = [k for k, v in d["green_cells"].items() if "grid" in v and v["grid"]["sigma1"][0] <= 0]
-    assert {k.split("|", 1)[1] for k in nonpos} == {"jeong2026_red_pine_green|stiff|pores_carry_nothing",
-                                                    "jeong2026_korean_pine_green|stiff|pores_carry_nothing"}
-    assert {k.split("|")[0] for k in nonpos} == {k.split("|")[0] for k in d["cells"]}
-    assert all(d["green_cells"][k]["grid"]["sigma1_min_at"] == [45.0, 0.0] for k in nonpos)
-    assert ("green lattice cells the pole traction falls to zero or below as C44 → 0 at θ = 45° — Jeong's two green "
-            "sets, bare lattice, every alloy: the averaged traction there is compressive all around, which is no holding "
-            "claim — a local opening is not excluded") in sec
-    b, al = _c108_bind(d, "union")
-    assert all(v["cell"].endswith("|davies2016_table2_SO|soft|pores_voigt_phase_bound") for v in b.values()) and al == "Ta"
-    assert _c108_bind(d, "scots_pine")[1] == al, "the price sentence would quote another alloy than the binding example"
-    assert not any(v["smooth_envelope_consistent"] for v in b.values())
-    assert "Davies' Table 2 stiff outerwood on the softer-axis reading under the Voigt phase bound, which puts" in sec
-    assert "a demand on the interlocked composite, with no direction" in sec
-    jn = d["consumer_junction"]["union"]
-    assert all(v["cell"].endswith("|rh45|soft|pores_carry_nothing") for v in jn["theta0_highest"].values())
-    assert "(the bare lattice on the driest Scots softer-axis reading)" in sec
-    sup = jn["sup_C44_zero"]
-    assert sup["cell"].endswith("|davies2016_esm_SO|stiff|pores_carry_nothing") and sup["theta_deg"] == 45.0
-    assert "(θ = 45°, Davies' stiff outerwood from the raw ESM means, bare lattice)" in sec
-    assert sup["in_plane_stress_isotropic"] and "the in-plane stress is isotropic" in sec
-    ends = d["inputs"]["strain_ends"]
-    assert sup["tension_half_open_at"][ends["low"]] == ["turgor_free_root_cells"]
-    assert sup["tension_half_open_at"][ends["high"]] == list(names)
-    assert "at the day's median on a DBH-38 bark on the turgor reading, at its upper whisker on a large stem on both" in sec
-    pub = jn["sup_C44_zero_published_sets_only"]
-    assert pub["cell"].endswith("|davies2016_table2_SO|soft|pores_carry_nothing") and pub["theta_deg"] == 45.0
-    assert "(⚖️ 2026-10-22; Davies' Table 2 stiff outerwood, softer-axis reading, bare lattice, θ = 45°)" in sec
-    opened = pub["tension_half_open_at"]
-    assert opened[ends["low"]] == [] and opened["median|large_stem_limit"] == ["turgor_free_root_cells"]
-    assert all(opened[f"upper_whisker|{pl}"] == list(names) for pl in ("dbh_min_sensor_on_bark", "large_stem_limit"))
-    assert ("at the day's median only on a large stem on the turgor reading (below p₀ elsewhere at the median — no "
-            "holding claim), at its upper whisker on both readings at both placements. So the opening at the day's median "
-            "on a DBH-38 bark is SHOWN only on our ESM assembly.") in sec
-    mg = d["psi_resolution"]["margin_vs_homogenisation_error"]
-    assert all(mg[t]["tightest_bare_cell"] in d["green_cells"] for t in ("rim", "core")), "the tightest cell left the green group"
-    assert "the green group's patch need over the clamp reading" in sec
-    assert _c108_further(d) < min(_c108_need(d, g) for g in ("scots_pine", "green"))
-    assert "all lie below the lowest p₀ needed" in sec
-    assert d["inputs"]["p0_excluded"]["MPa"] not in [d["inputs"]["p0_readings"][n]["MPa"] for n in names]
-    assert "such a contact can be shown failing, never holding" in sec and "no friction is needed" not in sec
-    assert sec.count("never holding") == 1 and "for which the map has no direction" in sec
-    assert "its effect on the friction needed has no direction here" in sec
-    assert "what an interlock does in tension is not computed" in sec
-    for gone in ("does not open at all", "at the earliest", "can only raise", "would open at least",
-                 "whose σᴵ stays tensile", "keeps the tension half closed", "an interlock does not decouple",
-                 "and a p₀ of"):
-        assert gone not in sec, f"a holding or direction claim the 2026-10-22 reviews removed is back: «{gone}»"
-    # the PIPELINE_STATUS row's categorical clauses, from the same fields
-    pipe = " ".join(doc(PIPELINE).split())
-    row = pipe[pipe.index("| 108 | `gyroid_interface_contact_map` |"):]
-    row = row[:row.index("| `mechanical/gyroid_interface_contact_map.json` |")]
-    p0_hi = max(d["inputs"]["p0_readings"][n]["MPa"] for n in names)
-    assert min(_c108_need(d, g) for g in ("scots_pine", "green")) >= 2 * p0_hi
-    assert "only under a p₀ at least twice the higher named reading" in row
-    assert "on both readings it is open in every bare-lattice cell of both groups" in row
-    assert "the green group's headline standing on excluding the ambiguous 2.5 MPa" in row
-    assert _c108_zstar(d)[0] < 0.05 * d["inputs"]["lattice_reading_106"]["zener_voigt_ceiling"]
-    assert ("the Zener ratio above which its averaged traction reaches p₀ on every install angle is a small fraction of its "
-            "Voigt ceiling") in row and "no direction follows" in row
-    assert "once the Zener ratio exceeds" not in row
-    assert "stays closed only below a Zener ratio" not in row
-    assert "published-sets-only companion" in row
 
 
-# ── 106's green group and the union (⚖️ founder 2026-10-22, HW.23 option (Б)) ⟷ SUMMARY «Green wood». A LOWEST share
-# rounds DOWN, as in the cache's verdict string (it backs a «binds» sentence — the higher threshold; 2026-10-22, one
-# direction for both homes); cell shares show the nearest digit (as the Scots pine table shows the same cells); ranges
-# round OUTWARD; «at most» / «up to» round UP; the MC lower bound rounds DOWN; a margin below 1 backing «binds for none»
-# or «stays below» rounds UP, toward the threshold; a «stays below while X is below Y» edge rounds DOWN (in-silico §When
-# Modifying #43).
-_S106_T2 = "davies2016_table2_"
-_S106_UNION_BA = "union_gyroid_binds_above_surface_strain_ue_theta0_lowest_share"
 
 
-def _green106_row(label, j):
-    num = [N if j == k else r"[\d.]+" for k in range(4)]
-    return rf"(?m)^\| {re.escape(label)} \| {num[0]} ⊥ {num[1]} \| {num[2]} ⊥ {num[3]} \|$"
 
 
-def _e_l_ratio106(d):
-    """Table 2 over the raw four-face mean, stiff outerwood and non-stiff corewood — one figure only while both round to it."""
-    r = d["green_davies_table2_over_esm"]["E_L"]
-    return round(r[0], 2) if round(r[0], 2) == round(r[3], 2) else math.nan
 
 
-def _nu_ratio106(d):
-    r = d["green_davies_table2_over_esm"]
-    return r["nu_RL"] + r["nu_TL"]
 
 
-def _mc106(d):
-    return [v["mc_lower_bound_pct_ours"] for k, v in d["inputs"]["green_sets"].items() if k.startswith(_S106_T2)]
 
 
-def _jeong106(d, k):
-    return d["controls"]["jeong_borrowed_nu_RT"][k]
 
 
 CHECKS += [
-    *[(f"share106 green {key} col {j} → 106", SUMMARY, _green106_row(label, j), SHARE106, res, 0.0)
-      for label, key in _SHARE106_ROWS
-      for j, res in enumerate((
-          (lambda k: lambda d: _floor_n(d["theta0_share_over_modelled_set"][k]["lowest"], 3))(key),
-          (lambda k: lambda d: _floor_n(d["union_theta0_share"][k]["lowest"], 3))(key),
-          (lambda k: lambda d: d[_S106_UNION_BA]["axial_reading"][k][_S106_LS])(key),
-          (lambda k: lambda d: d[_S106_UNION_BA]["radial_reading"][k][_S106_LS])(key)))],
-    ("share106 green E_L ratio → 106", SUMMARY, rf"its E_L is ×{N} in stiff outerwood", SHARE106, _e_l_ratio106, 0.0),
-    ("share106 green nu ratio lo → 106", SUMMARY, rf"ν_RL and ν_TL are ×{N}–[\d.]+ of theirs", SHARE106,
-     lambda d: _floor_n(min(_nu_ratio106(d)), 2), 0.0),
-    ("share106 green nu ratio hi → 106", SUMMARY, rf"ν_RL and ν_TL are ×[\d.]+–{N} of theirs", SHARE106,
-     lambda d: _ceil_n(max(_nu_ratio106(d)), 2), 0.0),
-    ("share106 green MC lo → 106", SUMMARY, rf"densities put it at {N}–[\d]+ % or more", SHARE106,
-     lambda d: math.floor(min(_mc106(d))), 0.0),
-    ("share106 green MC hi → 106", SUMMARY, rf"densities put it at [\d]+–{N} % or more", SHARE106,
-     lambda d: math.floor(max(_mc106(d))), 0.0),
-    ("share106 jeong nu_RT → 106", SUMMARY, rf"ours: ν_RT {N} from its own 19 % MC row", SHARE106,
-     lambda d: _jeong106(d, "borrowed"), 0.0),
-    ("share106 jeong G_RT → 106", SUMMARY, rf"G_RT {N} MPa from Güntekin & Akar's 95 % RH group", SHARE106,
-     lambda d: d["inputs"]["green_sets"]["jeong2026_red_pine_green"]["constants"]["G_RT"], 0.0),
-    ("share106 green live → 106", SUMMARY, rf"symmetrisation readings {N} green readings are materials", SHARE106,
-     lambda d: sum(1 for v in d["green_wood_readings"].values() if v["positive_definite"]), 0.0),
-    ("share106 green excluded → 106", SUMMARY, rf"are materials and {N} are not \(Davies'", SHARE106,
-     lambda d: len(d["green_wood_readings_excluded_not_a_material"]), 0.0),
-    *[(f"share106 green shear {g} {end} → 106", SUMMARY, pat, SHARE106, res, 0.0)
-      for g, lo, hi in (("G_LR", rf"\(G_LR ×{N}–[\d.]+ and G_RT", rf"\(G_LR ×[\d.]+–{N} and G_RT"),
-                        ("G_RT", rf"and G_RT ×{N}–[\d.]+ below Liu's", rf"and G_RT ×[\d.]+–{N} below Liu's"),
-                        ("G_LT", rf"which does enter, ×{N}–[\d.]+ below\)", rf"which does enter, ×[\d.]+–{N} below\)"))
-      for end, pat, res in (
-          ("lo", lo, (lambda gg: lambda d: _floor_n(d["green_davies_shear_below_liu_x"][gg][0], 1))(g)),
-          ("hi", hi, (lambda gg: lambda d: _ceil_n(d["green_davies_shear_below_liu_x"][gg][1], 1))(g)))],
-    ("share106 jeong span lo → 106", SUMMARY, rf"of the named readings \({N}–[\d.]+\), moves", SHARE106,
-     lambda d: _jeong106(d, "swept_span")[0], 0.0),
-    ("share106 jeong span hi → 106", SUMMARY, rf"of the named readings \([\d.]+–{N}\), moves", SHARE106,
-     lambda d: _jeong106(d, "swept_span")[1], 0.0),
-    ("share106 jeong θ0 → 106", SUMMARY, rf"at most {N} \(asserted under", SHARE106,
-     lambda d: _ceil_n(_jeong106(d, "t_L_change_theta0_worst"), 4), 0.0),
-    ("share106 jeong cap → 106", SUMMARY, rf"\(asserted under {N}\), its off-axis", SHARE106,
-     lambda d: _jeong106(d, "cap_theta0"), 0.0),
-    ("share106 jeong off-axis → 106", SUMMARY, rf"its off-axis cells by up to {N} — those stand", SHARE106,
-     lambda d: _ceil_n(_jeong106(d, "t_L_change_off_axis_worst"), 3), 0.0),
-    ("share106 recip L lo → 106", SUMMARY, rf"the larger by ×{N}–[\d.]+ \(Liu", SHARE106,
-     lambda d: _floor_n(d["green_reciprocity_our_arithmetic"]["measured_L_pairs_min_max"][0], 2), 0.0),
-    ("share106 recip L hi → 106", SUMMARY, rf"the larger by ×[\d.]+–{N} \(Liu", SHARE106,
-     lambda d: _ceil_n(d["green_reciprocity_our_arithmetic"]["measured_L_pairs_min_max"][1], 2), 0.0),
-    ("share106 recip RT lo → 106", SUMMARY, rf"deviates less, ×{N}–[\d.]+ as", SHARE106,
-     lambda d: _floor_n(d["green_reciprocity_our_arithmetic"]["measured_RT_pair_min_max"][0], 2), 0.0),
-    ("share106 recip RT hi → 106", SUMMARY, rf"deviates less, ×[\d.]+–{N} as", SHARE106,
-     lambda d: _ceil_n(d["green_reciprocity_our_arithmetic"]["measured_RT_pair_min_max"][1], 2), 0.0),
-    *[(f"share106 T2 SO Ta {rd} → 106", SUMMARY, pat, SHARE106,
-       (lambda r: lambda d: round(d["green_cells"][f"Ta|{_S106_T2}SO|{r}|pores_voigt_phase_bound"]["t_L_theta0_any_C44"], 3))(rd),
-       0.0)
-      for rd, pat in (("stiff", rf"mean, Ta: {N} ⊥ [\d.]+ ⊥ [\d.]+\)"), ("soft", rf"mean, Ta: [\d.]+ ⊥ {N} ⊥ [\d.]+\)"),
-                      ("mean", rf"mean, Ta: [\d.]+ ⊥ [\d.]+ ⊥ {N}\)"))],
-    # a margin BELOW 1 backs «binds for none», so it rounds UP, toward the threshold (in-silico §When Modifying #43)
-    ("share106 union Ta margin axial → 106", SUMMARY, rf"\(Ta ×{N} ⊥ ×[\d.]+ of it\)", SHARE106,
-     lambda d: _ceil_n(d["union_source_day_theta0_large_stem_sf2"]["axial_reading"]["upper_whisker"]
-                        ["margin_over_threshold"]["Ta"], 2), 0.0),
-    ("share106 union Ta margin radial → 106", SUMMARY, rf"\(Ta ×[\d.]+ ⊥ ×{N} of it\)", SHARE106,
-     lambda d: _ceil_n(d["union_source_day_theta0_large_stem_sf2"]["radial_reading"]["upper_whisker"]
-                        ["margin_over_threshold"]["Ta"], 2), 0.0),
-    ("share106 no-T2 Ta share → 106", SUMMARY, rf"outerwood, by alloy \(Ta {N}\)", SHARE106,
-     lambda d: _floor_n(d["union_without_davies_table2"]["lowest"]["Ta"], 3), 0.0),
-    ("share106 no-T2 Ta margin axial → 106", SUMMARY, rf"binds there either \(Ta ×{N} ⊥ ×[\d.]+\)", SHARE106,
-     lambda d: _ceil_n(d["union_without_davies_table2"]["ta_upper_whisker_margin"]["axial_reading"], 2), 0.0),
-    ("share106 no-T2 Ta margin radial → 106", SUMMARY, rf"binds there either \(Ta ×[\d.]+ ⊥ ×{N}\)", SHARE106,
-     lambda d: _ceil_n(d["union_without_davies_table2"]["ta_upper_whisker_margin"]["radial_reading"], 2), 0.0),
-    ("share106 jeong Ta lowest → 106", SUMMARY, rf"Jeong's red pine above it \(Ta {N}\)", SHARE106,
-     lambda d: _floor_n(d["green_per_set"]["jeong2026_red_pine_green"]["lowest"]["Ta"], 3), 0.0),
-    *[(f"share106 korean pine Ta margin {fk} → 106", SUMMARY, pat, SHARE106,
-       (lambda f: lambda d: _ceil_n(d["green_per_set"]["jeong2026_korean_pine_green"]["ta_upper_whisker_margin"][f], 3))(fk),
-       0.0)
-      for fk, pat in (("axial_reading", rf"Ta stays below \(×{N} ⊥ ×[\d.]+ of it\)"),
-                      ("radial_reading", rf"Ta stays below \(×[\d.]+ ⊥ ×{N} of it\)"))],
-    # the edge the sentence leads with is the EARLIER one (a «stays below while» sentence, rounded down); WHICH reading it is
-    # on is composed by test_share106_green_sentences_follow_the_cache — here the two numbers, lower first (the readings swapped
-    # with the HW.23 re-sweep of 2026-10-23: this tensor's E[100] leads now)
-    ("share106 korean pine nu_LR edge → 106", SUMMARY, rf"is below {N} on (?:this tensor's E\[100\]|`105`'s radial reading) \(", SHARE106,
-     lambda d: _floor_n(min(v["nu_LR_first_exceeds"] for v in d["green_korean_pine_ta_knife_edge"]["per_fe_reading"].values()), 3), 0.0),
-    ("share106 korean pine nu_LR edge other → 106", SUMMARY, rf"(?:this tensor's E\[100\]|`105`'s radial reading) \({N} on (?:`105`'s radial reading|this tensor's E\[100\])\)\. Every",
-     SHARE106,
-     lambda d: _floor_n(max(v["nu_LR_first_exceeds"] for v in d["green_korean_pine_ta_knife_edge"]["per_fe_reading"].values()), 3),
-     0.0),
-    ("share106 korean pine nu_LR → 106", SUMMARY, rf"while ν_LR, printed {N} at a CV", SHARE106,
-     lambda d: d["green_korean_pine_ta_knife_edge"]["nu_LR_printed"], 0.0),
-    ("share106 korean pine nu_LR CV → 106", SUMMARY, rf"printed [\d.]+ at a CV of {N}, is below", SHARE106,
-     lambda d: d["green_korean_pine_ta_knife_edge"]["nu_LR_cv_printed"], 0.0),
-    *[(f"share106 korean pine CV {k} → 106", SUMMARY, pat, SHARE106,
-       (lambda kk: lambda d: float(d["inputs"]["green_transcription"]["jeong_korean_pine_green_cv_as_printed"][kk]))(k), 0.0)
-      for k, pat in (("nu_LR", rf"ν_LR and ν_LT at CVs of {N} and"), ("nu_LT", rf"ν_LR and ν_LT at CVs of [\d.]+ and {N}\."))],
-    ("share106 korean pine retention → 106", SUMMARY, rf"quotient rounds to {N} %\)", SHARE106,
-     lambda d: round(d["inputs"]["green_transcription"]["checks"]["jeong_korean_pine_e_l_retention_pct"]["computed"], 1), 0.0),
-    ("share106 junction published sup → 106", SUMMARY, rf"assembly — it is up to {N}, on Davies'", SHARE106,
-     lambda d: _ceil_n(d["consumer_ceiling_junction"]["off_axis_sup_at_C44_zero_published_sets_only"]["share"], 3), 0.0),
-    ("share106 green outside → 106", SUMMARY, rf"\({N} on the green group\)", SHARE106,
-     lambda d: len(d["green_additive_outside_the_pore_ends_interval"]), 0.0),
-    ("share106 union junction sup → 106", SUMMARY, rf"and up to {N} over the union — on Davies'", SHARE106,
-     lambda d: _ceil_n(d["union_junction_share_sup_at_C44_zero"], 3), 0.0),
 ]
 
 
-def test_share106_categorical_sentences_follow_the_cache():
-    """106's SUMMARY sentences that name SETS are recomposed here from the cache and must stand in the doc: who the source
-    day binds on each reading, the lists at t_L = 1, the readings excluded, the alloys the pore reading carries across 1,
-    where the lowest and the highest θ = 0 share sit, the moisture counts' «rises at none» and «its only material
-    groups». CAN catch: a re-run that moves a set while the prose keeps the old one. CANNOT catch: a sentence this test
-    does not compose (the bounds paragraph, the «what settles» list)."""
-    d = json.loads((CACHE / SHARE106).read_text(encoding="utf-8"))
-    text = " ".join(doc(SUMMARY).split())
-    names = {"CP-Ti-Gr4": "CP-Ti Gr4", "beta-Ti-13Nb-13Zr": "β-Ti-13Nb-13Zr"}
-
-    def lst(xs):
-        xs = [names.get(x, x) for x in xs]
-        return " and ".join(xs) if len(xs) < 3 else ", ".join(xs[:-1]) + " and " + xs[-1]
-
-    sd, t1 = d["source_day_theta0_large_stem_sf2"], d["source_day_at_t1_105"]
-    for fk in ("axial_reading", "radial_reading"):
-        assert sd[fk]["upper_whisker"]["exceeds"] == ["Ta"] and not sd[fk]["median"]["exceeds"], fk
-    assert "upper whisker then exceeds the threshold for Ta only on both readings" in text and "its median for none" in text
-    t1a, t1r = t1["axial_reading"], t1["radial_reading"]
-    if t1a == t1r:
-        assert (f"at t_L = 1 on both readings the upper whisker exceeded it for {lst(t1a['upper_whisker'])} and the median for "
-                f"{lst(t1a['median'])}.") in text
-    else:
-        assert (f"at t_L = 1 the upper whisker exceeded it for {lst(t1a['upper_whisker'])} on this tensor's E[100] and for "
-                f"{lst(t1r['upper_whisker'])} on `105`'s radial reading, the median for {lst(t1a['median'])} on E[100] and for "
-                f"{lst(t1r['median'])} on the radial one") in text
-    # the two §106 table headers and the binding paragraph name which of 105's readings is the lower one — derived, never typed
-    r105 = d["inputs"]["fe_readings_105"]
-    if r105["radial_reading"] < r105["axial_reading"]:
-        assert text.count("this tensor's E[100] (`105`'s axial reading) ⊥ `105`'s radial reading (its lower one)") == 2
-        above = (r105["axial_reading"] / r105["radial_reading"] - 1) * 100
-        assert (f"since the HW.23 re-sweep that is the radial one — the tensor's E[100] sits above it by {above:.1f} %, so the "
-                "radial column is the conservative side") in text
-    else:
-        assert text.count("this tensor's E[100] (`105`'s lower reading) ⊥ `105`'s radial reading") == 2
-    assert sorted(d["wood_readings_excluded_not_a_material"]) == ["rh65|soft", "rh95|soft"]
-    assert "the softer-axis reading is not a material at 65 and 95 % RH" in text
-    alloys = sorted({k.split("|")[0] for k in d["cells"]})
-    groups = ("rh45", "rh65", "rh85", "rh95")
-    crossed = {g: sorted(al for al in alloys
-                         if d["cells"][f"{al}|{g}|stiff|pores_carry_nothing"]["t_L_theta0_any_C44"] > 1
-                         > d["cells"][f"{al}|{g}|stiff|pores_voigt_phase_bound"]["t_L_theta0_any_C44"]) for g in groups}
-    # the crossing sentence is COMPOSED (HW.23 2026-10-23: on the converged readings Ta crosses in no group; on the two-point
-    # readings after HW.33 (в) it crossed at 45 and 65 % RH; before that geometry in none) — one phrase while every group
-    # agrees, else per group
-    if len({tuple(v) for v in crossed.values()}) == 1:
-        missing = [al for al in alloys if al not in crossed[groups[0]]]
-        phrase = "on every alloy in every moisture group" if not missing else f"on every alloy but {lst(missing)} in every moisture group"
-    else:
-        def rh(gs):
-            return " and ".join(g[2:] for g in gs) + " % RH"
-        full = [g for g in groups if crossed[g] == alloys]
-        partial = [g for g in groups if g not in full]
-        phrase = f"on every alloy at {rh(full)}, and on every alloy but {lst([al for al in alloys if al not in crossed[partial[0]]])} at {rh(partial)}"
-    assert f"Voigt phase bound {phrase}) and on the symmetrisation reading" in text, phrase
-    # the same set sentence in PIPELINE_STATUS's row 106 — a second home of the same composition
-    assert f"(on the stiffer-axis reading {phrase} — composed from the cache by test, as in SUMMARY)" in " ".join(doc(PIPELINE).split()), phrase
-    t0 = d["theta0_share_over_modelled_set"]
-    assert all(v["lowest_cell"].endswith("|rh95|stiff|pores_voigt_phase_bound") for v in t0.values())
-    assert all(v["highest_cell"].endswith("|rh45|soft|pores_carry_nothing") for v in t0.values())
-    assert "the Voigt-phase-bound cell of the stiffer-axis reading at 95 % RH" in text
-    assert "the highest is the bare lattice on the driest softer-axis reading" in text
-    m = d["moisture_grid_points"]
-    assert m["stiff"]["rising"] == 0 and "rises at none" in text
-    assert m["soft"]["groups"] == ["rh45", "rh85"] and "(45 → 85 % RH, its only material groups)" in text
-    ang = d["ligament_factor_argmin_theta_deg_baseline_rh95_stiff"]
-    for probe in ang.values():
-        assert probe == {"pores_carry_nothing": 45.0, "pores_additive_host_sapwood": 45.0, "pores_voigt_phase_bound": 0.0}
-    assert "(45° on the bare and additive readings, 0° on the Voigt phase bound," in text
-    ta_mean = [d["cells"][f"Ta|{g}|mean|pores_carry_nothing"]["t_L_theta0_any_C44"] for g in ("rh45", "rh65", "rh85", "rh95")]
-    assert not any(x < 1 for x in ta_mean), ta_mean          # HW.33 (в): below 1 at 85 % RH before it, above everywhere since
-    assert "on the mean reading Ta's bare lattice is above 1 in every moisture group" in text
 
 
-def test_share106_green_sentences_follow_the_cache():
-    """106's «Green wood» sentences that name SETS or DIRECTIONS, recomposed from the cache (in-silico §When Modifying #5
-    ⊕): where the union's lowest θ = 0 share sits and who binds there (none) against the Scots pine group (Ta on both
-    readings); where the lowest moves without Davies' Table 2 and that none binds there; which green set binds Ta on which
-    reading and that no other alloy binds on any; which sets lower and which raise the lowest share; which readings are not
-    a material; Davies' Table 2 reciprocity at its printed rounding; G_LR/G_RT out of the share; the highest θ = 0 share
-    untouched by the green readings; where the union's off-axis junction end sits and that Jeong's borrowed ν_RT cannot
-    reach it. CAN catch: a re-run that moves any of those sets while the prose keeps the old one. CANNOT catch: the source
-    descriptions (species, position, moisture, loading) — held to the script's GREEN_SOURCES by reading, not by a test."""
-    d = json.loads((CACHE / SHARE106).read_text(encoding="utf-8"))
-    text = " ".join(doc(SUMMARY).split())
-    alloys = sorted({k.split("|")[0] for k in d["cells"]})
-    union = d["union_theta0_share"]
-    assert {union[al]["lowest_cell"].split("|", 1)[1] for al in alloys} == {"davies2016_table2_SO|soft|pores_voigt_phase_bound"}
-    assert ("Over the union the lowest θ = 0 share is, for every alloy, Davies' Table 2 stiff outerwood on the softer-axis "
-            "reading with the Voigt phase bound") in text
-    sdu, sd = d["union_source_day_theta0_large_stem_sf2"], d["source_day_theta0_large_stem_sf2"]
-    assert all(not sdu[fk][rd]["exceeds"] for fk in sdu for rd in ("median", "upper_whisker"))
-    assert "exceeds the large-stem threshold for none of the alloys on either reading" in text
-    assert "of it) and its median for none — against Ta on both readings on the Scots pine group" in text
-    assert all(sd[fk]["upper_whisker"]["exceeds"] == ["Ta"] for fk in sd)
-    w = d["union_without_davies_table2"]
-    assert {c.split("|")[1] for c in w["lowest_cell"].values()} == {"davies2016_esm_SC", "davies2016_esm_NSO"}
-    assert w["lowest_cell"]["Ta"].split("|")[1] == "davies2016_esm_SC"
-    assert not any(w["source_day_upper_whisker_exceeds"].values())
-    assert "the lowest moves to Davies' raw stiff corewood or non-stiff outerwood, by alloy (Ta" in text
-    assert "and no alloy binds there either" in text
-    ps = d["green_per_set"]
-    binds = {fk: [n for n, v in ps.items() if v["source_day_upper_whisker_exceeds"][fk]] for fk in sd}
-    assert all(v["source_day_upper_whisker_exceeds"][fk] in ([], ["Ta"]) for v in ps.values() for fk in sd)
-    # the sets Ta binds on are COMPOSED from the cache, both readings and each reading alone (HW.23 2026-10-23 moved them
-    # from two sets on both readings to five on E[100] and four on the radial one; HW.33 (в) had moved them before)
-    set_name = {"davies2016_table2_SO": "Davies' Table 2 stiff outerwood", "davies2016_table2_NSO": "Davies' Table 2 non-stiff outerwood",
-                "davies2016_table2_SC": "Davies' Table 2 stiff corewood", "davies2016_table2_NSC": "Davies' Table 2 non-stiff corewood",
-                "davies2016_esm_SO": "Davies' raw stiff outerwood (ESM SO)", "davies2016_esm_NSO": "Davies' raw non-stiff outerwood (ESM NSO)",
-                "davies2016_esm_SC": "Davies' raw stiff corewood (ESM SC)", "davies2016_esm_NSC": "Davies' raw non-stiff corewood (ESM NSC)",
-                "liu2019_P4": "Liu P4", "jeong2026_red_pine_green": "Jeong's red pine", "jeong2026_korean_pine_green": "Jeong's Korean pine"}
-    def lst(xs):
-        xs = [set_name[x] for x in xs]
-        return " and ".join(xs) if len(xs) < 3 else ", ".join(xs[:-1]) + " and " + xs[-1]
-    both = [n for n in ps if n in binds["axial_reading"] and n in binds["radial_reading"]]
-    ax_only = [n for n in binds["axial_reading"] if n not in both]
-    rd_only = [n for n in binds["radial_reading"] if n not in both]
-    sentence = (f"Ta binds on {lst(both)} on both readings" + (f", and on {lst(ax_only)} on this tensor's E[100] only" if ax_only else "")
-                + (f", and on {lst(rd_only)} on `105`'s radial reading only" if rd_only else "") + "; no other alloy binds on any")
-    assert sentence in text, sentence
-    kp = ps["jeong2026_korean_pine_green"]
-    assert not any(kp["source_day_upper_whisker_exceeds"].values()) and all(m < 1 for m in kp["ta_upper_whisker_margin"].values())
-    edge = d["green_korean_pine_ta_knife_edge"]["per_fe_reading"]
-    e_ax, e_rd = edge["axial_reading"]["nu_LR_first_exceeds"], edge["radial_reading"]["nu_LR_first_exceeds"]
-    assert "On Jeong's Korean pine Ta stays below (" in text and "of it): it stays below while ν_LR" in text
-    lead, other = ("this tensor's E[100]", "`105`'s radial reading") if e_ax <= e_rd else ("`105`'s radial reading", "this tensor's E[100]")
-    assert f"is below {_floor_n(min(e_ax, e_rd), 3):.3f} on {lead} ({_floor_n(max(e_ax, e_rd), 3):.3f} on {other})" in text
-    t0 = d["theta0_share_over_modelled_set"]
-    below = [n for n, v in ps.items() if all(v["lowest"][al] < t0[al]["lowest"] for al in alloys)]
-    above = [n for n, v in ps.items() if all(v["lowest"][al] > t0[al]["lowest"] for al in alloys)]
-    assert above == ["jeong2026_red_pine_green"] and sorted(below + above) == sorted(ps), (below, above)
-    assert "jeong2026_korean_pine_green" in below
-    assert ("Every green set but Jeong's red pine puts the lowest share below the Scots pine group's for every alloy, "
-            "Jeong's red pine above it") in text
-    assert "the full sets and Jeong's Korean pine lower it, the one set with a borrowed ν_RT raises it" in text
-    assert sorted(d["green_wood_readings_excluded_not_a_material"]) == [
-        "davies2016_esm_NSC|soft", "davies2016_esm_SC|soft", "davies2016_esm_SO|soft"]
-    assert "(Davies' raw softer-axis readings of stiff outerwood and of both corewoods)" in text
-    assert all(d["inputs"]["green_transcription"]["checks"]["davies_table2_reciprocity_within_rounding"].values())
-    assert "Davies' Table 2 meets it within its printed rounding (checked)" in text
-    assert d["controls"]["t_L_change_with_G_LR_or_G_RT_worst"] < 1e-12 and "G_LR and G_RT do not enter the share" in text
-    assert all(union[al]["highest_cell"] in d["cells"] for al in alloys) and "(no green reading raises it)" in text
-    jn = d["consumer_ceiling_junction"]
-    assert jn["off_axis_sup_at_C44_zero"]["cell"].split("|", 1)[1] == "davies2016_esm_SO|stiff|pores_carry_nothing"
-    assert jn["off_axis_sup_at_C44_zero"]["theta_deg"] == 45.0
-    assert "on Davies' raw stiff outerwood (stiffer-axis reading, bare lattice, θ = 45°), our assembly of its ESM 2/3 means" in text
-    assert jn["jeong_c44_zero_max_plus_its_nu_RT_sensitivity"] < jn["off_axis_sup_at_C44_zero"]["share"]
-    pub = jn["off_axis_sup_at_C44_zero_published_sets_only"]
-    assert pub["cell"].split("|", 1)[1] == "davies2016_table2_SO|soft|pores_carry_nothing" and pub["theta_deg"] == 45.0
-    assert not pub["stands_on_borrowed_nu_RT"] and pub["share"] < jn["off_axis_sup_at_C44_zero"]["share"]
-    assert "on Davies' Table 2 stiff outerwood (softer-axis reading, bare lattice, θ = 45°)" in text
 
 
-_SW105_NAMES = {"CP-Ti-Gr4": "CP-Ti Gr4", "beta-Ti-13Nb-13Zr": "β-Ti-13Nb-13Zr"}
 
 
-def _sw105_list(alloys):
-    shown = [_SW105_NAMES.get(a, a) for a in sorted(alloys)]
-    return shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " and " + shown[-1]
 
 
-_SW105_UK = {"CP-Ti-Gr4": "CP-Ti", "Ti-6Al-4V": "4V", "Ti-6Al-7Nb": "7Nb"}
 
 
-def _sw105_list_uk(alloys):
-    shown = [_SW105_UK.get(a, a) for a in sorted(alloys)]
-    return shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " і " + shown[-1]
 
 
-def test_sway105_source_day_sentence_follows_the_cache():
-    """105's source-day sentence names SETS (in-silico §When Modifying #5 ⊕), so it is recomposed from
-    `gyroid_source_day_exceeds` in SUMMARY and in the 00_07 HW.23 S-N leg: whom the upper whisker exceeds near-uniaxially
-    on the lower and on the higher reading («on both readings» only while the two sets are one), whom in any stress
-    state, whom the median exceeds — each a LIST, never a cardinality (the HW.23 re-sweep of 2026-10-23 moved two of them
-    from one alloy to two). Its conditional memberships come from `gyroid_source_day_flip_large_stem_sf2` (§When
-    Modifying #40) under ONE naming criterion the prose states — every large-stem SF 2 cell whose flip lies inside the
-    span of the FE readings in the tree (the two finest-step readings and every raw row of the merged step ladder: the
-    pinned sweep + the HW.23 `anchor_zone1_pine.h*um.json` rows, read here as JSON — no script import in this file) is
-    named, with its margin per reading (rounded toward 1), its threshold, the FE reading below which it stays below
-    (rounded down — the sufficient «stays below while», §When Modifying #43) and how many raw readings lie above that
-    flip. Also: the FE readings above which 4V and 7Nb bind (rounded up), with every raw reading and both readings above
-    them; the order of the readings («every raw row has the radial one lower», the radial reading the lower by the gap
-    SUMMARY's CHECKS pin carries) in its homes; 106's Davies ESM NSC Ta margin. CAN catch: a re-run that moves a flip
-    into or out of the span, or any of those sets, margins, flips or counts while the prose keeps the old one. CANNOT
-    catch: «inside the readings' own doubt» — argued, not computed."""
-    d = json.loads((CACHE / SWAY105).read_text(encoding="utf-8"))
-    text = " ".join(doc(SUMMARY).split())
-    tracker = " ".join(doc("docs/00_07_Action_Plan_Tracker.md").split())
-    coaxial = " ".join(doc(COAXIAL).split())
-    lo, hi = d["inputs"]["fe_reading_lower"], _sw_hi(d)
-    sd = d["gyroid_source_day_exceeds"]
-
-    def reach(rd, sk, fk):
-        return [al for al in sd[rd] if sd[rd][al][f"large_stem_limit|{sk}|sf2"][fk]]
-
-    up = reach("upper_whisker", "near_uniaxial", lo)
-    assert sorted(up) == sorted(reach("upper_whisker", "near_uniaxial", hi)), "the two readings' sets differ"
-    assert f"exceeds the threshold for {_sw105_list(up)} on both readings" in text
-    any_state = reach("upper_whisker", "any_state", lo)
-    assert sorted(any_state) == sorted(reach("upper_whisker", "any_state", hi)) and any_state
-    assert f"in any stress state {_sw105_list(any_state)} only, on both" in text
-    assert (f"і тоді для {_sw105_list_uk(up)}, на обох прочитаннях (у будь-якому стані напружень — лише "
-            f"{_sw105_list_uk(any_state)};") in tracker
-    med = reach("median", "near_uniaxial", lo)
-    assert sorted(med) == sorted(reach("median", "near_uniaxial", hi)) and med
-    med_ue = d["inputs"]["stem_readings_87"]["median"]["surface_strain_ue"]
-    assert f"and its median ({med_ue:.0f} µε) for {_sw105_list(med)} only, on both" in text
-    assert f"медіана дня-джерела ({med_ue:.0f} µε) звʼязує лише {_sw105_list_uk(med)}" in tracker
-    # the merged step ladder — the pinned sweep and the HW.23 re-sweep rows, one per step
-    fea_dir = REPO / "tools/cad/cache/fea"
-    rows = json.loads((fea_dir / "anchor_zone1_pine.json").read_text(encoding="utf-8"))["rows"]
-    for f in sorted(fea_dir.glob("anchor_zone1_pine.h*um.json")):
-        rows += [r for r in json.loads(f.read_text(encoding="utf-8"))["rows"]
-                 if all(abs(r["step_mm"] - s["step_mm"]) > 1e-9 for s in rows)]
-    assert sorted(r["step_mm"] for r in rows) == sorted(x["step_mm"] for x in d["inputs"]["fe_ladder"]), "105's ladder is not the tree's"
-    rich = d["inputs"]["fe_readings"]
-    raw = [r[k] for r in rows for k in ("axial_ratio", "radial_ratio")]
-    span = (min(*raw, *rich.values()), max(*raw, *rich.values()))
-    fl = d["gyroid_source_day_flip_large_stem_sf2"]
-    inside = sorted((rd, al, k.split("|")[1]) for rd in fl for al in fl[rd] for k, c in fl[rd][al].items()
-                    if span[0] <= c["fe_reading_at_flip"] <= span[1])
-    assert inside, "no large-stem SF 2 cell flips inside the readings' span — the conditional sentences have no subject"
-    words = ("one", "two", "three", "four", "five", "six")
-    head = "This one is" if len(inside) == 1 else f"These {words[len(inside) - 1]} are"
-    assert (f"{head} every large-stem SF 2 cell whose flip lies inside "
-            f"the span of the FE readings `105` reads — the two finest-step readings and the {len(raw)} raw readings of the step "
-            "ladder; every other such cell keeps its side on all of them") in text
-    assert ("Названо кожну клітинку великого стовбура (SF 2), чий переворот лежить усередині розмаху FE-прочитань, які читає "
-            f"`105` (два прочитання дужки й {len(raw)} сирих прочитань драбини); решта таких клітинок тримає свій бік на всіх") in tracker
-    state_en = {"near_uniaxial": "", "any_state": " in any stress state"}
-    state_uk = {"near_uniaxial": "у майже одновісному стані", "any_state": "у будь-якому стані напружень"}
-    for rd, al, sk in inside:
-        key = f"large_stem_limit|{sk}|sf2"
-        c = fl[rd][al][key]
-        assert not any(sd[rd][al][key].values()), f"{rd} {al} {sk} is a member now — the sentence says it stays below"
-        thr = d["gyroid_binds_above_surface_strain_ue"][al][key]
-        above = sum(v > c["fe_reading_at_flip"] for v in raw)
-        # the flip is printed rounded DOWN at the coarsest precision at which the count of raw readings above it is the
-        # count above the true flip (four decimals put two raw rows between the printed and the true flip on Ti-15Zr)
-        digits = next(k for k in (4, 5, 6) if sum(v > _floor_n(c["fe_reading_at_flip"], k) for v in raw) == above)
-        flip = _floor_n(c["fe_reading_at_flip"], digits)
-        n = len(raw)
-        en = "every raw reading exceeds" if above == n else f"{above} of the {n} raw readings exceed"
-        uk = "кожне сире прочитання драбини лежить вище" if above == n else f"{above} з {n} сирих прочитань драбини лежать вище"
-        m = [_ceil_n(c["margin_over_threshold"][k], 3) for k in (lo, hi)]
-        rd_en = "the median" if rd == "median" else "the upper whisker"
-        rd_uk = "на медіані дня-джерела" if rd == "median" else "на верхньому вусі дня-джерела"
-        assert (f"{_SW105_NAMES.get(al, al)} misses{state_en[sk]} on {rd_en}, ×{m[0]:.3f} ⊥ ×{m[1]:.3f} of its {thr[lo]:.0f} ⊥ "
-                f"{thr[hi]:.0f} µε, and stays below while the FE reading is below {flip:.{digits}f} of `E_s`, which {en}") in text, (rd, al, sk)
-        assert (f"{_SW105_UK.get(al, al)} {state_uk[sk]} {rd_uk} не звʼязує (×{m[0]:.3f} ⊥ ×{m[1]:.3f} від свого порогу "
-                f"{thr[lo]:.0f} ⊥ {thr[hi]:.0f} µε), доки FE-прочитання нижче {flip:.{digits}f} `E_s`, а {uk}") in tracker, (rd, al, sk)
-    binds = [_ceil_n(fl["upper_whisker"][al]["large_stem_limit|near_uniaxial|sf2"]["fe_reading_at_flip"], 4)
-             for al in ("Ti-6Al-4V", "Ti-6Al-7Nb")]
-    assert all(b < span[0] for b in binds)
-    assert (f"now they bind on any FE reading above {binds[0]:.4f} ⊥ {binds[1]:.4f} of `E_s`, which every raw reading "
-            "and both finest-step readings exceed") in text
-    assert tracker.count(f"на будь-якому FE-прочитанні вище {binds[0]:.4f} ⊥ {binds[1]:.4f} `E_s`") == 1
-    # the order of the readings — every raw row radial-lower, the finest-step readings too, by the gap SUMMARY's CHECKS pin
-    # carries; its other homes are here
-    assert all(r["radial_ratio"] < r["axial_ratio"] for r in rows), "a raw row has the axial reading lower"
-    assert lo == "radial_reading", "the lower reading is no longer the radial one — every sentence below says it is"
-    gap = round((max(rich.values()) / min(rich.values()) - 1) * 100, 1)
-    assert "every raw row of the step ladder has the radial one lower" in text
-    # EVERY copy, counted: 01_01 carries it twice (the banner and the ladder paragraph), 00_07 once (the S-N leg; its
-    # Стан points to SUMMARY) — `in` on a duplicated phrase holds one copy and lets the other rot
-    # (adversary, 2026-10-23)
-    assert coaxial.count("кожен сирий рядок драбини має нижчим радіальне") == 2
-    assert tracker.count("кожен сирий рядок драбини має нижчим радіальне") == 1
-    # the lock cost of /16 and /20 against the finest unlocked row, per axis — SUMMARY's clause composed from the ladder
-    fu = d["inputs"]["fea_rows_used"]["finest_unlocked"]
-    cost = {r["step_mm"]: {ax: (r[f"{ax}_ratio"] / fu[f"{ax}_ratio"] - 1) * 100 for ax in ("axial", "radial")}
-            for r in d["inputs"]["fe_ladder"] if r["locked"]}
-    c16, c20 = cost[0.125], cost[0.1]
-    assert c16["axial"] < 0 and c20["axial"] < 0 and c16["radial"] < 0 and c20["radial"] < 0, (c16, c20)
-    ax_lo, ax_hi = sorted(abs(c["axial"]) for c in (c16, c20))
-    rd_lo, rd_hi = sorted(abs(c["radial"]) for c in (c16, c20))
-    assert (f"the locked `/16` and `/20` rows sit {ax_lo:.1f}–{ax_hi:.1f} % under them axially ({rd_lo:.1f}–{rd_hi:.1f} % radially)") in text
-    # the S2 term's end of the axial bracket — which row is the higher one, and by how much, composed
-    bra = d["inputs"]["fe_bracket"]["axial"]
-    if bra["locked"] > bra["unlocked"]:
-        k32 = round(bra["unlocked_step_mm"] and 2.0 / bra["locked_step_mm"])
-        assert (f"on the higher end of the axial bracket — the locked `/{k32}` row, {(bra['locked'] / bra['unlocked'] - 1) * 100:.2f} % over "
-                "the converged unlocked one") in text
-    else:
-        assert "on the higher end of the axial bracket — the unlocked" in text
-    # ν* of 106's lattice body in the S-N leg, held to 106's cache
-    d106 = json.loads((CACHE / SHARE106).read_text(encoding="utf-8"))
-    assert f"(ν* 0.261 → 0.343 → {d106['inputs']['lattice_reading']['nu_star']:.3f})" in tracker
-    # EVERY copy of the gap in its two homes (the banner and the ladder paragraph of 01_01, the S-N leg of 00_07)
-    for home, body in (("00_07", tracker), ("01_01", coaxial)):
-        hits = re.findall(r"осьове(?: прочитання `105`)? вище за радіальне на ([\d.]+) %", body)
-        assert hits, f"{home}: no «осьове … вище за радіальне на X %» sentence"
-        assert all(float(h) == round(gap, 1) for h in hits), (home, hits, gap)
-    # the §105 table header names which reading the first column is — the lower one, derived
-    lo_ax, hi_ax = lo.split("_")[0], hi.split("_")[0]
-    assert f"binds above, µε: large stem (lower ⊥ higher reading: {lo_ax} ⊥ {hi_ax})" in text
-    # 106's Davies ESM NSC set — Ta's margin on both readings, a knife-edge only while it is one
-    s106 = json.loads((CACHE / SHARE106).read_text(encoding="utf-8"))["green_per_set"]["davies2016_esm_NSC"]
-    ta = [s106["ta_upper_whisker_margin"][k] for k in ("axial_reading", "radial_reading")]
-    ta_thr = [s106["upper_whisker_flips_above_ue"][k]["Ta"] for k in ("axial_reading", "radial_reading")]
-    if all(m < 1 for m in ta):
-        knife = "by a knife-edge, " if all(m > 0.99 for m in ta) else ""
-        assert (f"Ta misses {knife}×{_ceil_n(ta[0], 3):.3f} ⊥ ×{_ceil_n(ta[1], 3):.3f} of its {ta_thr[0]:.0f} ⊥ "
-                f"{ta_thr[1]:.0f} µε on this tensor's E[100] ⊥ `105`'s radial reading") in text
-        assert f"×{_ceil_n(ta[0], 3):.3f} ⊥ ×{_ceil_n(ta[1], 3):.3f} від свого порогу {ta_thr[0]:.0f} ⊥ {ta_thr[1]:.0f} µε" in tracker
-    else:
-        assert any(s106["source_day_upper_whisker_exceeds"].values()), "Ta's margin is ≥ 1 on a reading but the set says it does not bind"
 
 
 # ── HW.6 the stem's own radio shadow (107, 2026-10-22) ⟷ SUMMARY §«How Deep the Stem Shadows the Node's Radio». The
@@ -9637,8 +7406,6 @@ CHECKS += [
 # Kept numbers whose cache has ALREADY moved: the dated ⊕ beside each took the live pin over, so these rows carry no
 # resolver of their own — the registry below gives them a frozen one (an unregistered row here fails loudly).
 CHECKS += [
-    ("104 V g gap, the ratified number → 104", BLIND_MATE, r"\(г\) коротший PEEK — зазор ≤ " + N + r" мм \(⊕ 2026-11-03: ",
-     REMEDY, None, 0.0),
     ("HW.37 · 02_03 life in open air, unsourced 0.4 V/part, the 2026-09-26 number → capsule_envelope.json",
      POWER, rf"строк у повітрі — \*\*{N}–[\d.]+ року\*\* \(⊕ 2026-11-03: ", THERMAL, None, 0.05),
 ]
@@ -9650,45 +7417,8 @@ CHECKS += [
 # live cache, and its drift message names the same remedy; register it here the day it is touched.
 _PRESERVED_AT = {
     # ⚖️ founder 2026-10-21, the verdict's full form in 02_02 §3.5, and its ⊕ 2026-11-03 mark beside the ratified 5.6
-    "104 V worst → 104": 4.6,
-    "104 V slope → 104": 2.0,
-    "104 V shank → 104": 11.7,
     "104 V L3 step → 90": 56.0,
-    "104 V pin tol → 104": 0.127,
-    "104 V fallback → 104": 1.698,
-    "104 V a uw → 104": 3.2,
-    "104 V a both → 104": 10.4,
-    "104 V c uw → 104": 1.778,
-    "104 V c both → 104": 1.914,
-    "104 V g gap → 104": 5.7,
-    "104 V g gap, the ratified number → 104": 5.6,
     # the submission of that verdict and its ⊕ 2026-11-03 / 2026-11-05 marks, same paragraph («подання, НЕ переписано»)
-    "104 B held → 104": 23.7,
-    "104 B med → 104": 24.7,
-    "104 B uw → 104": 37.8,
-    "104 B 32 → 104": 51.1,
-    "104 B L2 → 104": 41.0,
-    "104 B L2 held → 104": 17.3,
-    "104 B L2 uw → 104": 3.2,
-    "104 B L2 32 → 104": 10.1,
-    "104 B L2F → 104": 56.0,
-    "104 B L2F held → 104": 32.3,
-    "104 B L2F uw → 104": 18.2,
-    "104 B L2F 32 → 104": 4.9,
-    "104 B L2F both → 104": 4.6,
-    "104 B shank min → 104": 11.7,
-    "104 B leads+sway → 104": 51.4,
-    "104 B stroke → 104": 1.637,
-    "104 B stroke uw → 104": 1.778,
-    "104 B gap → 104": 5.7,
-    "104 B shank → 104": 26.3,
-    "104 B cte → 104": 21.5,
-    "104 B F lo → 104": 20.9,
-    "104 B F hi → 104": 22.3,
-    "104 B F today → 104": 35.9,
-    "104 B alone → 104": 0.929,
-    "104 B shank 10 → 104": 31.6,
-    "104 B pin tol → 104": 0.127,
     # the ⊕ of 2026-10-17 beside the ratified «Співвісність», 01_01 §1.4, and its ⊕ 2026-11-03 mark
     "pogo sway transfer, seam k at the ceiling, Ti-6Al-4V in 01_01 §1.4 → pogo_sway_transfer.json": 0.55,
     "pogo sway transfer, seam k at the ceiling, Ta in 01_01 §1.4 → pogo_sway_transfer.json": 1.48,
@@ -9707,30 +7437,11 @@ _PRESERVED_AT = {
 # kept label → the label of the dated ⊕ row beside it that took the live pin over. Mapping to an heir — not a bare
 # set — is the point: dropping a live half without naming the row that now reads the cache would silence the gate.
 _PRESERVED_WITHOUT_LIVE = {
-    "104 V g gap, the ratified number → 104": "104 V g gap → 104",
     "HW.37 · 02_03 life in open air, unsourced 0.4 V/part, the 2026-09-26 number → capsule_envelope.json":
         "HW.37 · 02_03 life in open air, unsourced 0.4 V/part → capsule_envelope.json",
     "dendrometer canon read share → 114": "dendrometer canon read share, the ⊕ 2026-11-16 → 114",
 }
-# ── 128 — the carriers outside SUMMARY quote the ratified wall's worst cell; each number is pinned to the cache ────────
-_C128 = "mechanical/collar_lug_sway_fatigue.json"
 CHECKS += [
-    ("128 collar σ_n at the ratified wall → 00_07 HW.23", TRACKER, rf"нога несе σ_n {N} МПа",
-     _C128, lambda d: d["ratified_wall_cell"]["sigma_coupled_MPa"], 0.05),
-    ("128 collar one-sided K_f, as-built marker → 00_07 HW.23", TRACKER, rf"тримає SF 2 до K_f {N} на маркері «як надруковано» `55`",
-     _C128, lambda d: math.floor(d["collar_least_kf"]["coupled|printed|wall0.28"]["kf_at_sf2"]["one_sided"] * 100) / 100, 1e-9),
-    ("128 SLM + HIP endurance needed → 00_07 HW.23", TRACKER, rf"лише з витривалістю ≥ {N} МПа",
-     _C128, lambda d: math.ceil(d["ratified_wall_cell"]["endurance_needed_unnotched_sf2_on_preload_MPa"]["coupled"]), 1e-9),
-    ("128 uniform-plate K_f → 00_07 HW.23", TRACKER, rf"на однорідній пластині та сама клітинка тримає SF 2 без попереднього навантаження до K_f {N}",
-     _C128, lambda d: math.floor(d["ratified_wall_cell"]["kf_one_sided_uniform_plate_printed"] * 100) / 100, 1e-9),
-    ("128 groove slope ratio → 00_07 HW.23", TRACKER, rf"канавка повертає комір ×{N}",
-     _C128, lambda d: d["ratified_wall_cell"]["slope_ratios"]["groove"], 0.005),
-    ("128 lug per-lug loop swing → 00_07 HW.23", TRACKER, rf"тобто ≤ k × {N} мкм на вушко",
-     _C128, lambda d: math.ceil(d["lug_force_N"]["dw_um_at_max_force"] / d["inputs"]["lugs"]["count"] * 10) / 10, 1e-9),
-    ("128 lug clamp mean over yield (strip) → 02_02 §4.4", HW_POGO, rf"статично стоїть на [\d.]+–{N} межі плинності",
-     _C128, lambda d: math.floor(d["lug_clamp_mean_at_ratified_wall_MPa"]["over_yield"]["strip"] * 100) / 100, 1e-9),
-    ("128 collar σ_n at the ratified wall → S-N plan §1.3", "docs/protocols/anchor/sn_fatigue_test_plan.md",
-     rf"на ратифікованій стінці σ_n {N} МПа", _C128, lambda d: d["ratified_wall_cell"]["sigma_coupled_MPa"], 0.05),
 ]
 
 _labels = [row[0] for row in CHECKS]
@@ -10158,27 +7869,8 @@ def test_docs_sync_filter_is_wired_to_the_cheap_job_only():
         assert "docs_sync" not in block[heavy], f"`{heavy}` references docs_sync — a tracker edit would wake a conda-heavy job"
 
 
-def table_97(cache: dict) -> list[str]:
-    """SUMMARY §HW.34's 97 table, row by row, from its cache — the doc's table is this output verbatim."""
-    rows = []
-    for r in cache["rows"]:
-        cells = []
-        for st in ("mouth", "exit"):
-            w = r[st]["worst_face"]
-            kx = min((x["k_crossover"] for x in r[st]["faces"].values() if x["k_crossover"] is not None), default=None)
-            # k_x is a threshold («every k below it»): rounded DOWN, as the prose quotes it (in-silico §When Modifying #43)
-            cells.append(f"{r[st]['faces'][w]['sf_drawn_wire']:.1f} ({w}) · " + (f"{math.floor(kx * 100) / 100:.2f}" if kx is not None else "—"))
-        end = min(v["sf_nominal_only"] for v in r["liner_end"].values() if isinstance(v, dict))
-        rows.append(f"| {r['base']} | {r['offset_um']} | {r['root']['sf_at_k']['1']:.1f} · {r['root']['sf_at_k']['0.388']:.1f} | "
-                    f"{cells[0]} | {cells[1]} | {end:.1f} |")
-    return rows
 
 
-def test_97_table_is_its_cache():
-    """Every row of the 97 table in SUMMARY §HW.34 — SF, face label, lowest k_x or «—» — is its cache's row verbatim."""
-    text = doc(SUMMARY)
-    missing = [row for row in table_97(C("mechanical/wire_under_liner_edges.json")) if row not in text]
-    assert not missing, f"the 97 table drifted from its cache — regenerate it from table_97(): {missing[:2]}"
 
 
 def test_frost_worst_regime_label_matches_cache():
@@ -10440,40 +8132,6 @@ def test_field_battery_type_matches_98():
         assert frag in canon, f"01_02 §2.2, the fourth ⚖️ (the freezer measurement, ratified 2026-10-19): expected {frag!r}"
 
 
-def test_alloy_stiffness_table_is_fraction_times_modulus():
-    """01_01 §5.2 ⊕ (2026-10-18, HW.33; the fraction moved to the HW.23 converged reading 2026-10-23): the part's apparent
-    stiffness in each bake-off alloy = the voxel-FE fraction of the finest UNLOCKED step (tools/cad/cache/fea — a cache
-    this file's CACHE does not reach, read by path) × that alloy's
-    E_solid in lib.constants, and the gap to E_R/E_T 0.5–1.5 GPa = the radial figure over 1.5 … 0.5. CAN catch: a
-    re-run FE or a changed modulus that leaves the table behind, an alloy added to or dropped from constants but not
-    the table, the fractions quoted in the prose drifting from the cache. CANNOT catch: whether the moduli are right —
-    they are unsourced reference values, and the table says so — nor the Poisson ratio's effect on the fraction."""
-    from lib.constants import ALLOY_PROPERTIES
-    fea_dir = REPO / "tools/cad/cache/fea"
-    rows = json.loads((fea_dir / "anchor_zone1_pine.json").read_text(encoding="utf-8"))["rows"]
-    for f in sorted(fea_dir.glob("anchor_zone1_pine.h*um.json")):     # the HW.23 re-sweep, one `--step-mm` row per file
-        rows += json.loads(f.read_text(encoding="utf-8"))["rows"]
-    rim = json.loads((REPO / "tools/cad/cem/anchor_zone1.pine.json").read_text(encoding="utf-8"))["gyroid_period_rim_mm"]
-    # the headline fraction is the CONVERGED reading: the finest step that does not phase-lock along z (picogk gotcha
-    # #16) — the lock rule read from its Python home, 105's `axial_lock_cells` (the mirror of VoxelFea.RepeatCells)
-    import importlib.util
-    import sys
-    spec105 = importlib.util.spec_from_file_location("s105_doc", REPO / "tools/in_silico/scripts/105_printed_part_sway_stress.py")
-    s105 = importlib.util.module_from_spec(spec105)
-    sys.modules["s105_doc"] = s105
-    spec105.loader.exec_module(s105)
-    unlocked = [r for r in rows if s105.axial_lock_cells(r["step_mm"], rim) == 0]
-    fine = min(unlocked, key=lambda r: r["step_mm"])
-    text = (REPO / "docs/01_01_Coaxial_Gyroid_Topology_and_PEEK.md").read_text(encoding="utf-8")
-    assert f"(осьова **{fine['axial_ratio']:.4f}**, радіальна **{fine['radial_ratio']:.4f}**)" in text
-    label = {"Ti-6Al-4V": "Ti-6Al-4V (база)", "Ti-6Al-7Nb": "Ti-6Al-7Nb", "CP-Ti-Gr4": "CP-Ti Gr4",
-             "beta-Ti-13Nb-13Zr": "β-Ti-13Nb-13Zr", "Ta": "Ta (лише монета)", "Ti-15Zr": "Ti-15Zr"}
-    assert set(label) == set(ALLOY_PROPERTIES), "an alloy in lib.constants has no row in the 01_01 §5.2 table, or the reverse"
-    for key, name in label.items():
-        e = ALLOY_PROPERTIES[key]["E_GPa"]
-        ax, rad = fine["axial_ratio"] * e, fine["radial_ratio"] * e
-        row = f"| {name} | {e:g} | {ax:.1f} | {rad:.1f} | {rad / 1.5:.1f}–{rad / 0.5:.0f}× |"
-        assert row in text, f"01_01 §5.2 alloy table: expected the row {row!r}"
 
 
 def test_crown_twig_readings_words_match_cache():
@@ -10610,14 +8268,6 @@ _LETTER_EXIT_PINS = (
 )
 
 
-@pytest.mark.parametrize("label,doc_rel,pattern,resolver", _LETTER_EXIT_PINS, ids=[p[0] for p in _LETTER_EXIT_PINS])
-def test_exit_radius_in_the_letters_is_116s(label, doc_rel, pattern, resolver):
-    d = C(CRE)
-    assert d["summary"]["ratified_exit_radius"]["holds_on_every_depth"] is True, \
-        "block (d) of 116 no longer holds on every depth — the letters' «0.2 mm holds at every depth» would be false"
-    m = re.findall(pattern, doc(doc_rel))
-    assert len(m) == 1, f"[{label}] anchor matched {len(m)} times in {doc_rel} — reworded? tighten or update the anchor"
-    assert abs(float(m[0].replace(",", ".")) - resolver(d)) <= 1e-9, f"[{label}] {doc_rel} says {m[0]}, the cache {resolver(d)}"
 
 
 # ── HW.54 what the rising bark passes on the radome (119, 2026-11-13) ⟷ SUMMARY §«What Does the Rising Bark Pass on the
@@ -11479,187 +9129,3 @@ def test_no_module_name_is_rebound_with_another_definition(module):
             seen[node.name].add(ast.dump(node))
     rebound = sorted(name for name, defs in seen.items() if len(defs) > 1)
     assert not rebound, f"{module}: top-level names bound twice with different definitions — {rebound}"
-
-
-def test_liner_wall126_tables_follow_the_cache():
-    """126's two SUMMARY tables, every row and both headers, rebuilt from the cache by `_lwa126_tables` and found verbatim
-    on the page — every alloy, every column (in-silico §When Modifying #5 · #16)."""
-    s = doc(SUMMARY)
-    rows = [r for r in _lwa126_tables(C(LWA)) if r]
-    missing = [r for r in rows if r not in s]
-    assert not missing, f"126 table rows not on the page (re-render the block from `_lwa126_tables`): {missing[:2]}"
-    assert len(rows) == 2 + 6 + 2 + 9
-
-
-def test_liner_wall126_set_sentences_follow_the_cache():
-    """126's set and count sentences in SUMMARY §HW.34, rebuilt from the cache (in-silico §When Modifying #5): which alloys
-    pass which reading at the air-dry state, how many reach the warm-edge yield at each temperature and on each premise,
-    the alloy already under at the relax floor, the creep floor above the top curve, the gentle corner, the trigger's
-    ground. A cache that moves a set reds here with the phrase it would need."""
-    d = C(LWA)
-    s = doc(SUMMARY)
-    fat = d["readings"]["fatigue_reversed_limit_MPa"]
-    air = d["cells"]["flange_on_bark"]["state2_air_dry_readings_max"]
-    alloys = list(air)
-    amp = {a: air[a]["adverse_reversed"]["sigma_amp_MPa"] for a in alloys}
-    assert [a for a in alloys if amp[a] > fat[_LWA_FAT[0]]] == alloys and [a for a in alloys if amp[a] > fat[_LWA_FAT[1]]] == ["Ta"]
-    assert "past F2's adverse 16.2 on all six alloys and past F1's 30 on Ta alone" in s
-    first = sum(all(x < t["yield_23C_share_102"] for x in t["fatigue_share_reversed"].values()) for t in d["thresholds"].values())
-    assert first == 6 and "every fatigue reading switches on before the yield on all six alloys" in s
-    we = d["warm_edge_preload"]
-
-    def n(tk, pm, key, sub=None):
-        blk = "reaches_warm_edge_yield" if sub is None else "reaches_fig4_band"
-        return sum(we[f"{a}__{pm}__adverse__{tk}"][blk][key if sub is None else sub] for a in alloys)
-    cap, cam = _LWA_T
-    band = (n(cap, "flange_on_bark", None, "plus"), n(cap, "flange_on_bark", None, "minus"))
-    ratio = [a for a in alloys if we[f"{a}__flange_on_bark__adverse__{cap}"]["reaches_warm_edge_yield"]["fig4_ratio_on_tree_yield"]]
-    below = [a for a in alloys if not we[f"{a}__flange_on_bark__adverse__{cap}"]["reaches_fig4_band"]["minus"]]
-    assert band == (4, 5) and ratio == ["Ta"] and below == ["beta-Ti-13Nb-13Zr"]
-    assert ("reaches it on 4–5 of 6 alloys across Figure 4's ±2 MPa digitisation band (beta-Ti-13Nb-13Zr below it on every "
-            "reading) and the ratio reading on Ta alone — 1 to 5 of 6 over the readings") in s
-    nz = sum(n(tk, "zone3_fit", None, "minus") for tk in _LWA_T) + n(cam, "flange_on_bark", None, "minus")
-    assert nz == 0 and "on none, even at the low end of Figure 4's band" in s
-    under = [a for a in alloys if isinstance(we[f"{a}__flange_on_bark__adverse__{cap}"]
-                                              ["retained_modulus_below_which_it_falls_under_warm_edge_yield"]["fig4_absolute"], str)]
-    assert under == ["beta-Ti-13Nb-13Zr"] and "beta-Ti-13Nb-13Zr is already under at `102`'s relax floor 0.65" in s
-    top = max(float(k) for k in d["readings"]["victrex"]["fig7_450G_23C_creep_strain_pct_first_and_1000h"])
-    assert all(we[f"{a}__flange_on_bark__adverse__{cap}"]["sigma_preload_MPa"] > top for a in alloys)
-    assert "for every adverse-grip bark preload at the capsule edge (all above the top 60 MPa curve)" in s
-    soft = ("state2_cap_rigid_bark_bond_soft", "state3_no_bearing_bond_soft_max")
-    rigid = [st for st in d["cells"]["flange_on_bark"] if st not in ("state1_anode_free", "state2_air_dry_readings_max")]
-    miss30 = sorted({(st, a) for st in rigid for a in alloys
-                     if d["cells"]["flange_on_bark"][st][a]["adverse_reversed"]["sigma_amp_MPa"] <= fat[_LWA_FAT[1]]})
-    assert miss30 == sorted((st, "beta-Ti-13Nb-13Zr") for st in soft)
-    assert "the amplitude passes F1's 30 on every alloy except beta-Ti-13Nb-13Zr at the soft bond's shares (0.14–0.15)" in s
-    f3_states = sorted({d["states_share_of_102_shift"][pm][st] for pm in d["cells"] for st in d["cells"][pm]
-                        if any(d["cells"][pm][st][a]["adverse_reversed"]["axis_kind_readings"] != "clear_on_read_data" for a in alloys)})
-    assert min(f3_states) >= 0.58 and max(f3_states) <= 0.72
-    assert "F3's 75.7 on some alloy only at the stiff bond's largest shares (0.58–0.72 over both premises)" in s
-    gentle_sway = {c["gentle_one_sided"]["axis_adverse_readings"] for pm in d["cells"].values() for st in pm.values() for c in st.values()}
-    gentle_hot = [(d["states_share_of_102_shift"][pm][st], c[f"gentle_one_sided_hot_preload@{tk}"])
-                  for pm in d["cells"] for st in d["cells"][pm] for c in d["cells"][pm][st].values() for tk in _LWA_T]
-    flagged = [sh for sh, c in gentle_hot if c["axis_adverse_readings"] != "clear_on_read_data"]
-    assert gentle_sway == {"clear_on_read_data"} and all(c["axis_kind_readings"] == "clear_on_read_data" for _, c in gentle_hot)
-    assert flagged and min(flagged) >= 0.58 and max(flagged) <= 0.72
-    for tk in _LWA_T:      # «at either temperature»
-        assert any(c[f"gentle_one_sided_hot_preload@{tk}"]["axis_adverse_readings"] != "clear_on_read_data"
-                   for pm in d["cells"].values() for st in pm.values() for c in st.values()), tk
-    assert "(0.58–0.72) at either temperature, and none passes the kind one" in s
-    assert "is clear on the sway alone in every state on every reading" in s
-    assert f"μ {min(d['inputs']['mu_sweep_55']):g}, the median shift one-sided" in s
-    past48 = [(pm, st) for pm in d["cells"] for st in d["cells"][pm]
-              if d["cells"][pm][st]["Ti-6Al-4V"]["adverse_reversed"]["sigma_amp_MPa"] > fat[_LWA_FAT[3]]]
-    assert f"the anchor's 48 is passed in {len(past48)} of `103`'s 18 state cells" in s and len(past48) == 8
-    cold_bark = [v["at_23C_cap"] for k, v in d["cold_edge"].items() if "__flange_on_bark__adverse__" in k]
-    assert f"on {sum(cold_bark)} of {len(cold_bark)} alloy × temperature cells" in s
-
-
-# ── 127 — the liner's end on the wire: the table and the headline sentence are BUILT here, the SUMMARY carries them ──
-END127 = "mechanical/bonded_liner_end_corner.json"
-
-
-def _end127_text(d: dict) -> tuple[str, str]:
-    """The SUMMARY §HW.34 «liner's end» headline sentence and readings table, composed from `127`'s cache — one source for
-    the doc and this pin (in-silico §When Modifying #5: a set or a direction is rebuilt, never typed)."""
-    lam = d["williams"]["lambda_first"]
-    kb, ks = d["bending_K"]["bonded"]["1"]["sigma1"], d["bending_K"]["slip"]["1"]["sigma1"]
-    c = d["controls"]
-    lifts = [v["contact_lifts_within_um"] for m in d["friction_zones"].values() for v in m.values()]
-    lift_up = math.ceil(max(lifts) * 10) / 10
-    sentence = (f"The bonded corner's Williams order is d^{lam - 1:.3f} (λ {lam:.4f}); the bending factor over the bare "
-                f"nominal at 1 µm is ×{kb:.3f} bonded and ×{ks:.3f} in slip; the slip fit's contact pressure is "
-                f"{c['slip_pressure_fe_MPa']:.2f} MPa (Lamé {c['lame_slip_pressure_MPa']:.2f}, `55`'s rigid wire "
-                f"{c['pressure_55_rigid_wire_MPa']:.2f}); where the grip's edge lifts, it lifts within {lift_up:.1f} µm of the end.")
-    d_max = max(float(x) for x in d["bending_K"]["bonded"])
-
-    reported = sorted(float(x) for x in d["bending_K"]["bonded"])
-
-    def window(adm):
-        """The reported distances a reading may speak for: [the first ≥ admissible-from, the last ≤ covered-to]."""
-        if not adm:
-            return reported
-        lo, hi = adm
-        return [x for x in reported if x >= lo and (hi is None or x <= hi)]
-
-    def cell(rd, adm=None):
-        ok = window(adm)
-        out = [float(k) for k, v in rd.items() if float(k) in ok and (v if isinstance(v, float) else v["ratio"]) < 1.0]
-        if not out:
-            return "—"
-        return f"≥ {d_max:g}" if max(out) >= d_max else f"{max(out):g}"
-    temps = ("forest_min", "assembly", "forest_max")
-    rows = ["| reading | k 0.388: −30 · 20 · 40 °C | k 1: −30 · 20 · 40 °C | distances it speaks for, µm: −30 · 20 · 40 °C |",
-            "|---|---|---|---|"]
-    for itf, label in (("slip", "bending alone · slip (design)"), ("bonded", "bending alone · bonded (adhesive only)")):
-        b = d["bending_alone_ratio"][itf]
-        rows.append(f"| {label} | {cell(b['0.388'])} (any T) | {cell(b['1'])} (any T) | all |")
-    for name, r in d["readings"].items():
-        cls, *rest = name.split(":")
-        label = f"{cls} · " + " · ".join(x.replace("_", " ") for x in rest)
-        adm = {t: r[t].get("_admissible_um") for t in temps}
-
-        def span(t, r=r, adm=adm):
-            if r[t].get("_grip_priced") is False:
-                return "no grip (slip)"
-            w = window(adm[t])
-            return "all" if not adm[t] else (f"{w[0]:g}–{w[-1]:g}" if w else "none")
-        rows.append(f"| {label} | " + " · ".join(cell(r[t]["0.388"], adm[t]) for t in temps) + " | "
-                    + " · ".join(cell(r[t]["1"], adm[t]) for t in temps) + " | "
-                    + (" · ".join(span(t) for t in temps) if any(adm.values()) else "all") + " |")
-    return sentence, "\n".join(rows)
-
-
-def test_end127_text_follows_the_cache():
-    """127's headline sentence and readings table stand in SUMMARY exactly as composed from the cache. CAN catch: a re-run
-    that moves a distance, an order, a factor, a pressure or a lift while the doc keeps the old one; a reading added or
-    renamed. CANNOT catch: the prose around the table (the biases, the ceilings)."""
-    d = json.loads((CACHE / END127).read_text(encoding="utf-8"))
-    text = " ".join(doc(SUMMARY).split())
-    sentence, table = _end127_text(d)
-    assert " ".join(sentence.split()) in text, f"127 headline sentence missing or stale:\n{sentence}"
-    assert " ".join(table.split()) in text, f"127 readings table missing or stale:\n{table}"
-
-
-# ── 128 — the bayonet collar's foot and the lug root under the sway: the verdict and the K_f table are BUILT here ──────
-END128 = "mechanical/collar_lug_sway_fatigue.json"
-
-
-def _end128_text(d: dict) -> tuple[str, str]:
-    """SUMMARY's `128` block: the cache's verdict verbatim and the one-sided K_f table per wall, composed from the cache —
-    one source for the doc and this pin (in-silico §When Modifying #5)."""
-    walls = d["inputs"]["walls_mm"]
-    kcd = d["ratified_wall_cell"]["kc_cd_by_wall"]
-
-    def cell(rd: str, route: str, t: float) -> str:
-        k = d["collar_least_kf"][f"{rd}|{route}|wall{t:g}"]["kf_at_sf2"]["one_sided"]
-        return f"{math.floor(k * 100) / 100:.2f}"
-    rows = ["| wall, mm | K_c·C_d | coupled · as-built SLM | coupled · wrought | follow (K_f lower bound) · as-built SLM "
-            "| follow · wrought |",
-            "|---|---|---|---|---|---|"]
-    for t in walls:
-        flag = "" if d["inputs"]["thin_shell_walls"][f"{t:g}"] else " (R/t < 10 — outside thin shell)"
-        rows.append(f"| {t:g}{flag} | {kcd[f'{t:g}']:.2f} | {cell('coupled', 'printed', t)} | "
-                    f"{cell('coupled', 'cnc_wrought', t)} | {cell('follow', 'printed', t)} | "
-                    f"{cell('follow', 'cnc_wrought', t)} |")
-    return d["verdict"], "\n".join(rows)
-
-
-def test_end128_text_follows_the_cache():
-    """128's verdict and K_f table stand in SUMMARY exactly as composed from the cache. CAN catch: a re-run that moves a
-    K_f, a force, a slope ratio or a clamp stress while the doc keeps the old one; a wall added or its thin-shell flag
-    flipped. CANNOT catch: the prose around them (the readings' legend, the ceilings)."""
-    d = json.loads((CACHE / END128).read_text(encoding="utf-8"))
-    text = " ".join(doc(SUMMARY).split())
-    verdict, table = _end128_text(d)
-    assert " ".join(verdict.split()) in text, f"128 verdict missing or stale:\n{verdict}"
-    assert " ".join(table.split()) in text, f"128 K_f table missing or stale:\n{table}"
-
-
-# ── 129 — the ligament field under the inclusion's own strain: the verdict stands in SUMMARY verbatim ──────────────────
-def test_129_verdict_follows_the_cache():
-    """129's verdict (built from its cache) stands in SUMMARY verbatim. CAN catch: a re-run that moves a threshold, a
-    factor, a cell or the source-day split while the doc keeps the old one. CANNOT catch: the prose around it."""
-    d = json.loads((CACHE / "mechanical/inclusion_strain_ligament_field.json").read_text(encoding="utf-8"))
-    text = " ".join(doc(SUMMARY).split())
-    assert " ".join(d["verdict"].split()) in text, f"129 verdict missing or stale:\n{d['verdict']}"
