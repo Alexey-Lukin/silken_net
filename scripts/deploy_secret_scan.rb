@@ -250,7 +250,7 @@ SIGNING_SET = %w[
 RETIRED_NAMES = {
   "ORACLE_PRIVATE_KEY" => "INF.22 retired it; use the dedicated keys",
   "ORACLE_SLASHER_PRIVATE_KEY" => "W2 removed the backend slasher, and the key holds SLASHER_ROLE on-chain until W1",
-  "ORACLE_SLASHER_KMS_KEY_VERSION" => "W2 removed the backend slasher, and the KMS key holds SLASHER_ROLE on-chain until W1"
+  "ORACLE_SLASHER_KMS_KEY_VERSION" => "W2 removed the backend slasher, and a KMS slasher key would sign for SLASHER_ROLE, live on-chain until W1"
 }.freeze
 
 failures = []

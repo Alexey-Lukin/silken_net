@@ -172,7 +172,7 @@ module Security
     RETIRED_KEY_ENVS = {
       "ORACLE_PRIVATE_KEY" => "RETIRED (INF.22) — no code reads it",
       "ORACLE_SLASHER_PRIVATE_KEY" => "RETIRED (W2) — no backend slasher, yet the key holds SLASHER_ROLE on-chain until W1",
-      "ORACLE_SLASHER_KMS_KEY_VERSION" => "RETIRED (W2) — no backend slasher, yet the KMS key holds SLASHER_ROLE on-chain until W1"
+      "ORACLE_SLASHER_KMS_KEY_VERSION" => "RETIRED (W2) — no backend slasher, yet a KMS slasher key would sign for SLASHER_ROLE, live on-chain until W1"
     }.freeze
 
     # Boot-critical signer roles (mint money path) — presence-checked in
