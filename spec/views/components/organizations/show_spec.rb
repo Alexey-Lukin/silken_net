@@ -26,13 +26,12 @@ RSpec.describe Organizations::Show do
   # підміняється лише значення. 🔴 І він віддає **Float**, а не String: доти фікстура
   # подавала рядок, тож десяткова частка, яку прод друкує завжди, була невидима.
   def build_org(id: 1, name: "Cherkasy Forest Fund", created_at: 2.years.ago,
-                crypto_public_address: "0xABCD1234", billing_email: "billing@forest.org",
+                billing_email: "billing@forest.org",
                 total_contracted: 50_000.0)
     org = Organization.new(
       id: id,
       name: name,
       created_at: created_at,
-      crypto_public_address: crypto_public_address,
       billing_email: billing_email
     )
     allow(org).to receive(:total_contracted).and_return(total_contracted)
@@ -58,7 +57,7 @@ RSpec.describe Organizations::Show do
   # Доти фікстура несла одиницю ВСЕРЕДИНІ значення («1234 SCC»), і пін шукав власний
   # вигаданий рядок: `StatCard` рендерить число й підпис у РІЗНИХ вузлах, тож така
   # послідовність не з'являється в розмітці ніколи, хай би що робив компонент.
-  let(:performance) { { total_trees: 42, carbon_minted: 1234.56 } }
+  let(:performance) { { total_trees: 42 } }
   let(:html) { render_component(organization: org, clusters: clusters, performance: performance) }
 
   # [UI.6] Четверта посадка «права без переходу»: з рядка реєстру ведуть ДВІ дії, а
@@ -128,15 +127,9 @@ RSpec.describe Organizations::Show do
       expect(html).to include("Soldier Trees")
     end
 
-    it "renders SCC Minted stat card" do
-      expect(html).to include("SCC Minted")
-    end
-
-    # Число й одиниця живуть у РІЗНИХ вузлах `StatCard`, тож пін на «<число> SCC»
-    # не міг пройти ніколи — він шукав рядок, який фікстура сама ж і вигадала.
-    it "renders the carbon value the controller actually passes" do
-      expect(html).to include("1234.56")
-      expect(html).not_to include("1234 SCC")
+    # ⊕ [DOC-T.131 · W1] Картку «SCC Minted» (`carbon_minted`) знято разом із мінтом.
+    it "renders no SCC Minted stat card (W1)" do
+      expect(html).not_to include("SCC Minted")
     end
 
     it "renders Contracted Amount stat card" do
@@ -197,8 +190,8 @@ RSpec.describe Organizations::Show do
       expect(html).to include("On-Chain Identity Vault")
     end
 
-    it "renders the crypto public address" do
-      expect(html).to include("0xABCD1234")
+    it "renders no crypto public address (W1)" do
+      expect(html).not_to include("0x")
     end
 
     it "renders billing contact" do

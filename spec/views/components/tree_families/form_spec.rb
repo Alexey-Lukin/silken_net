@@ -49,7 +49,7 @@ RSpec.describe TreeFamilies::Form do
     end
 
     it "displays all field labels" do
-      expect(html).to include("Sequestration Coefficient")
+      expect(html).not_to include("Sequestration Coefficient") # ⊕ W1: коефіцієнт знято
       expect(html).to include("Bark Thickness")
     end
   end

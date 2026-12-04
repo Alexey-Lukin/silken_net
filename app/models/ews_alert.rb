@@ -254,7 +254,6 @@ class EwsAlert < ApplicationRecord
   # ВИМІР, мітку збирає читач у локалі глядача (присуд 2026-08-20). Новий
   # named-параметр із label-домом додається сюди рядком.
   PARAM_LABEL_RESOLVERS = {
-    token_type: ->(value) { BlockchainTransaction.token_type_label(value) },
     # [FW.50] Королева шле `vcap_mv = 0` як «не виміряно» (ADC батареї в неї немає) —
     # нуль мВ друкувати не можна: живий шлюз ним бути не може, тож це невимір.
     vcap_mv: ->(value) { value.to_i.positive? ? "#{value} mV" : I18n.t("ui.measurement.not_measured") }
@@ -304,6 +303,9 @@ class EwsAlert < ApplicationRecord
   # canopy на підйомі перезасівають (шапка `RemoveW2TreeStatusChangedAt`), тож історичного
   # рядка, який вони рендерили б, узятися нізвідки. ⛔ На базі з даними ця межа не діє — там
   # правило вище: ключ лишити, значення енуму — історичним, як `entropy_anomaly`.
+  # Та сама межа [W1, 2026-12-04]: ключі детектора обсягу мінту (`mint_volume_anomaly`,
+  # `mint_volume_recovered`, `mint_volume_detector_disabled`) і резолвер параметра
+  # `token_type` пішли разом із мінтом.
   def message
     return nil if message_key.blank?
 

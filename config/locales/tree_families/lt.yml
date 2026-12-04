@@ -5,8 +5,6 @@ lt:
     edit_title: Tikslinti genomą // %{name}
     form:
       bark_thickness: Žievės storis (mm)
-      co2_coefficient: CO₂ sekvestracijos koeficientas
-      co2_placeholder: '1.0'
       scientific_name: Mokslinis pavadinimas (lotynų k.)
       scientific_placeholder: pvz. Quercus robur
       species_identity: Rūšies tapatybė
@@ -29,11 +27,9 @@ lt:
     index_title: Biologinės konstantos // Genomai
     new_title: Apibrėžti naują rūšį
     show:
-      carbon_info: 'CO₂ sekvestracijos koeficientas: %{coef}'
       props:
         bark_thickness: Žievės storis
         bark_thickness_value: "%{value} mm"
-        co2: CO₂ sekvestracijos koef.
         fire_rating: Gaisro įvertinimas
         fire_rating_value: "%{value} °C"
         foliage_density: Lapijos tankis

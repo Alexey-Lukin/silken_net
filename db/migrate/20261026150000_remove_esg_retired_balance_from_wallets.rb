@@ -10,7 +10,8 @@
 # ЦІЛКОМ — разом із `balance >= 0` і `locked_balance <= balance`. Тому обмеження знімається й ставиться
 # назад у ТІЙ САМІЙ транзакції, без доданка колонки; `NOT VALID` стереже нові записи одразу, а наявні
 # рядки перевіряє наступна міграція (strong_migrations відкидає валідацію в транзакції, що тримає записи).
-# Носій — приклади «DB CHECK wallets_balance_invariants» у `spec/models/wallet_spec.rb`.
+# Носій — приклади «DB CHECK wallets_balance_invariants» у спеці моделі гаманця (її знято разом із
+# таблицею `wallets` міграцією RemoveW1MintData, DOC-T.131 · W1; тіло — тег `pre-w1-cut-2026-12-04`).
 #
 # Відкат: `kamal rollback` на образ, старіший за 2а, падає на INSERT у `wallets` — той образ колонку ще
 # пише. `down` повертає колонку І старий CHECK: форма `change` повернула б колонку без жодного money-CHECK.

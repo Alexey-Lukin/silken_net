@@ -8,9 +8,20 @@ RSpec.describe SilkenNet::Metrics do
     expect(described_class::REGISTRY).to be_a(Prometheus::Client::Registry)
   end
 
-  it "registers scc_minted_total counter" do
-    metric = described_class::REGISTRY.get(:silkennet_scc_minted_total)
-    expect(metric).to be_a(Prometheus::Client::Counter)
+  # ⊕ [DOC-T.131 · W1] Двадцять метрик мінту, казначейства, леджера, архів-батча, circuit breaker'ів і
+  # unpruned-звертань знято разом із писачами; нульова реєстрація пінить, що вони не повернуться тихо.
+  it "no longer registers the metrics retired with the mint (W1)" do
+    %i[
+      silkennet_blockchain_limbo_locked_total silkennet_blockchain_manual_review_depth silkennet_blockchain_transaction_unpruned_lookups_total
+      silkennet_blockchain_tx_reverted_total silkennet_chain_audit_delta silkennet_circuit_breaker_rejections_total
+      silkennet_dynamic_tax_collected_total silkennet_lineage_root_failures_total silkennet_mint_attempts_total
+      silkennet_mint_chunk_errors_total silkennet_mint_eligible_unminted_depth silkennet_mint_stall_probe_timestamp_seconds
+      silkennet_mint_success_total silkennet_mint_volume_window_scc silkennet_rpc_circuit_breaker_open
+      silkennet_scc_minted_total silkennet_telemetry_archive_batch_failures_total silkennet_telemetry_credit_capped_total
+      silkennet_telemetry_log_unpruned_lookups_total silkennet_treasury_monitor_timestamp_seconds
+    ].each { |name| expect(described_class::REGISTRY.get(name)).to be_nil, name.to_s }
+    # Ліхтар: та сама форма запиту бачить живу метрику — інакше `nil` для всіх був би безкоштовним.
+    expect(described_class::REGISTRY.get(:silkennet_rpc_errors_total)).not_to be_nil
   end
 
   it "registers rpc_errors_total counter with network and error_type labels" do
@@ -41,16 +52,6 @@ RSpec.describe SilkenNet::Metrics do
   it "registers sidekiq_queue_latency_seconds gauge" do
     metric = described_class::REGISTRY.get(:silkennet_sidekiq_queue_latency_seconds)
     expect(metric).to be_a(Prometheus::Client::Gauge)
-  end
-
-  it "increments scc_minted_total counter" do
-    metric = described_class::SCC_MINTED_TOTAL
-    before_val = metric.get(labels: { token_type: "carbon_coin" })
-
-    metric.increment(labels: { token_type: "carbon_coin" })
-
-    after_val = metric.get(labels: { token_type: "carbon_coin" })
-    expect(after_val).to eq(before_val + 1.0)
   end
 
   it "increments rpc_errors_total counter with labels" do
@@ -147,38 +148,15 @@ RSpec.describe SilkenNet::Metrics do
   end
 
   # -----------------------------------------------------------------------
-  # S2.2: RPC circuit breaker metrics
+  # Retired counters (HW.30). ⊕ [DOC-T.131 · W1] The S2.2 circuit-breaker pair that shared this
+  # describe left with the breakers (pinned retired in the W1 example above).
   # -----------------------------------------------------------------------
-
-  # [HW.30] Сусід по цьому describe — `telemetry_acoustic_overflow_total` (FW.22) —
-  # знятий разом із пʼєзо Солдата; нульова реєстрація пінить, що він не повернеться тихо.
-  describe "S2.2 — circuit breaker metrics (acoustic overflow retired, HW.30)" do
+  describe "retired acoustic / TinyML / fauna counters (HW.30)" do
     it "no longer registers the retired acoustic / TinyML / fauna counters" do
       %i[silkennet_telemetry_acoustic_overflow_total silkennet_tinyml_threshold_invalid_reports_total
          silkennet_fauna_skip_reports_total].each do |name|
         expect(described_class::REGISTRY.get(name)).to be_nil
       end
-    end
-
-    it "registers rpc_circuit_breaker_open gauge with provider label" do
-      metric = described_class::REGISTRY.get(:silkennet_rpc_circuit_breaker_open)
-      expect(metric).to be_a(Prometheus::Client::Gauge)
-    end
-
-    it "registers circuit_breaker_rejections_total counter with service label" do
-      # Was incremented (guarded) but never registered → silent no-op; now defined.
-      metric = described_class::REGISTRY.get(:silkennet_circuit_breaker_rejections_total)
-      expect(metric).to be_a(Prometheus::Client::Counter)
-    end
-
-    it "sets rpc_circuit_breaker_open gauge for a provider" do
-      metric = described_class::RPC_CIRCUIT_BREAKER_OPEN
-
-      metric.set(1.0, labels: { provider: "alchemy.example.com:443" })
-      expect(metric.get(labels: { provider: "alchemy.example.com:443" })).to eq(1.0)
-
-      metric.set(0.0, labels: { provider: "alchemy.example.com:443" })
-      expect(metric.get(labels: { provider: "alchemy.example.com:443" })).to eq(0.0)
     end
   end
 

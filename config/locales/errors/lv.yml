@@ -78,8 +78,6 @@ lv:
       greater_than_or_equal_to: "— ne mazāk kā %{count}"
       inclusion: "— vērtība ārpus saraksta"
       invalid: "— nederīga vērtība"
-      invalid_eip55_checksum: "— nederīga EIP-55 kontrolsumma (pārbaudiet burtu reģistru)"
-      invalid_eth_address: "— nederīga 0x adrese"
       less_than: "— mazāk nekā %{count}"
       less_than_or_equal_to: "— ne vairāk kā %{count}"
       limit_out_of_range:
@@ -99,7 +97,7 @@ lv:
         one: "— minimums %{count} zīme"
         other: "— minimums %{count} zīmes"
     no_organization:
-      body_1: Jūsu konts pašlaik nav saistīts ar nevienu organizāciju Meža matricā. Bez klastera Citadele nevar norobežot telemetriju, makus vai brīdinājumus.
+      body_1: Jūsu konts pašlaik nav saistīts ar nevienu organizāciju Meža matricā. Bez klastera Citadele nevar norobežot telemetriju vai brīdinājumus.
       body_2: Sazinieties ar administratoru, lai tiktu iekļauts klasterī.
       body_2_super_admin: Jums nav savas organizācijas. Izvēlieties kontekstu, kurā strādāsiet.
       choose_organization: Izvēlēties organizāciju →

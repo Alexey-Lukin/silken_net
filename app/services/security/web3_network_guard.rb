@@ -7,115 +7,51 @@
 # (`config/initializers/web3_network_guard.rb`) decides WHEN to enforce
 # (production / WEB3_STRICT_MODE) and raises `SecurityError`.
 #
+# ⊕ [DOC-T.131 · W1, 2026-12-04] What is left to judge is the weekly L1 anchor: the Polygon
+#   mint half of this guard (the Polygon RPC and its keyless fallbacks, the boot-critical
+#   minter key and its Cloud-KMS twin, the DAO-treasury and SCC addresses, the silent-RPC
+#   presence rule they fed) left with the mint (01_03 §4 ⊕ «П4 — W1»). With it went the
+#   one demand «a signer process must hold a key»: the anchor key stays RUNTIME — read
+#   lazily by its own worker, format-checked here whenever present.
+#
 # Chain identity. The realistic misconfiguration — an `*_RPC_URL` left on the wrong
 #   chain family — is caught by a host/marker scan, since there is NO chain-id constant
 #   in the code. A live `eth_chainId` probe is deliberately NOT done at boot: it would
 #   make booting depend on RPC liveness (an availability failure worse than the config
 #   bug it guards). A runtime chain-id assertion can layer on later.
 #   ⊕ Which direction is "wrong" is declared per slot by `CHAIN_ENV_VAR` (see below) —
-#   on mainnet a testnet endpoint mints real value on a throwaway chain; on a testnet
-#   slot a mainnet endpoint lets staging sign real transactions. Both refuse to boot.
+#   on mainnet a testnet endpoint anchors on a throwaway chain; on a testnet slot a
+#   mainnet endpoint lets staging sign real transactions. Both refuse to boot.
 #
-# Oracle signer keys. Every signer resolves a DEDICATED key (`ENV.fetch` with
-#   no fallback — the legacy shared ORACLE_PRIVATE_KEY is retired, INF.22). A
-#   missing key raises KeyError deep inside a Sidekiq worker → the job lands in
-#   the DeadSet silently, so the boot-critical minter key is presence-checked
-#   at boot; every present oracle-family key is format-checked. (The slasher key
-#   and the mint↔slash collision check, ARCH.47, left with block W2, 2026-12-03:
-#   no backend signer holds the slasher role.) The retired legacy name is a
-#   tripwire: a value under ORACLE_PRIVATE_KEY is a dead plaintext surface no
-#   code reads — refuse it so zombie deploy-config can't linger.
+# Oracle signer keys. Every present oracle-family key is format-checked. The retired
+#   names are a tripwire: a value under any of them is a plaintext surface no code reads —
+#   and for the minter and slasher names a key that may still hold a role on the testnet
+#   SCC until an operator revokes it (end of campaign) — so refuse it and zombie
+#   deploy-config can't linger.
 #
-# Silent-address ENVs. Not secrets — public addresses whose FAILURE MODE is
-#   the problem: their read-sites sit under rescue-umbrellas written for RPC
-#   degradation, so a missing / placeholder / garbage value never surfaces as
-#   a config bug — the E.46 mint-tax check silently disables the tax, and the
-#   ChainAuditService returns a false "delta 0, all clean" (the db<->chain
-#   fraud-detector masked; a third read-site, the INS.2 reserve gate, left with
-#   the W3 cut 2026-12-02). Boot is the only loud moment this class has.
-#   Values are never echoed
-#   into the violation text — a mispasted secret must not leak into logs.
-#   🔴 And "boot is the only loud moment" is a claim about EVERY container that
-#   reads the var, which is why the verdict — presence AND format alike — is scoped
-#   per-VARIABLE (`web:` in the map below) and not by `signer_process:` alone.
-#   Measured 2026-09-01: the presence
-#   branch was signer-scoped while the FORMAT branch was not, so on a web-only
-#   slot (canopy — no Sidekiq) an UNSET address booted clean while a placeholder
-#   refused. Same var, same consumer, opposite verdicts — and the quiet direction
-#   was the dangerous one: `SystemAuditsController#index` → `ChainAuditService`
-#   → `ENV.fetch("CARBON_COIN_CONTRACT_ADDRESS")` under `rescue StandardError`
-#   returns `delta: 0, critical: false`, i.e. the false "all clean" named above,
-#   for the life of the deploy. ⚠️ The tempting one-line fix — drop the scoping
-#   entirely — breaks a neighbour: `coap_listener` loads every initializer and its
-#   `/etc/silkennet/coap.env` carries no contract address. ⛔ That is an OBSERVATION,
-#   not a canonized invariant: `06_04 §5.7` is the secrets-at-rest latch (SEC.22) and
-#   says nothing about contract addresses — a false citation that stood on FIVE surfaces
-#   until 2026-09-01, and whose first correction fixed one and scoped itself "this file",
-#   i.e. reproduced the selective-addressing defect it was correcting.
-#   🔴 And the file has TWO drift channels, not one, because `terraform/compute.tf` is a
-#   one-time SEED, not the definition: its heredoc is guarded by `if [ ! -f …]` and its own
-#   comment says "0600 placeholder — the operator fills real values". So (a) a repo sweep
-#   that "aligns coap.env with deploy.yml" and (b) an operator editing the live file by hand
-#   on the anchor both reach it — and only (a) is visible to anything in this repository.
-#   Nor is there a gate: `spec/deploy/anchor_coap_env_spec.rb` denylists PROVISIONING plus
-#   the money signing set and judges the HEREDOC, never the live file. An unconditional demand
-#   here would refuse the telemetry intake's boot.
-#   Hence three process classes, not two. ⛔ Adding a fourth address var? The map
-#   makes you answer `web:` — do not default it by copying a neighbour; grep the
-#   var and see whether ANY process of that class reads it — a controller, or a rake
-#   task that runs inside the web container (`kamal app exec`). ⚖️ [INF.27 Q2/Q3,
-#   2026-09-01] The criterion is "read by the class", not "controller-reachable":
-#   the narrower wording would hand `web: false` to an address whose only web reader
-#   is an MRV rake task, and — now that FORMAT is scoped by the same flag — would
-#   silently drop the EIP-55 check from the one surface (ISO 14064/Verra lineage)
-#   where a well-formed WRONG address is irreversible.
-#   🔴 FORMAT IS SCOPED LIKE PRESENCE since 2026-09-02 [INF.27 Q3]: a class that never
-#   reads a var judges neither its presence nor its value. Measured by resolving the
-#   Kamal `coap` role through Kamal::Configuration 2.12: it inherits the global
-#   env.clear placeholders it never reads, and the unscoped format branch refused its
-#   boot on three `[address]` violations no operator could act on — the same
-#   presence⊥format asymmetry that bit the web class, from the other side.
-#
-# Silent-RPC ENVs [INF.27 Q1, ⚖️ 2026-09-01]. The sister of the address set: an RPC
-#   var whose read-site swallows its ABSENCE. `chain_violations` skips a blank URL on
-#   purpose ("an absent URL normally just raises at use"), and ONE read-site disproves
-#   that ground by execution: `ChainAuditService#fetch_chain_total_supply` calls
-#   `RpcConnectionPool.client_for` (a bare `ENV.fetch`) under `rescue StandardError`,
-#   so an absent var (KeyError), a present-but-empty one (`Eth::Client.create("")` →
-#   ArgumentError) and a dead host (Net::*/Timeout) all return the same
-#   `delta: 0, critical: false` — the fraud-detector answers "all clean" for the life
-#   of the deploy. Presence is judged where the var is READ (job: every mint/rollback
-#   site; web: the audit read-site), format is not (a URL carries no checksum), and
-#   the dead-host shape is out of scope by design: that is availability, not config.
-#   CI classifies the var RUNTIME (warn-only), so before this row canopy deployed
-#   GREEN with no Polygon RPC at all.
-#
-# ⊕ [DOC-T.131 · W5] The Solana signer set (E.61 — presence of the payout keypair and its
-#   public trio at signer boot) left with the Solana rail; no non-EVM chain remains to judge.
+# Silent-address ENVs. Not secrets — public addresses whose FAILURE MODE is the problem:
+#   a read-site that never raises, so a missing / placeholder / garbage value never
+#   surfaces as a config bug. Boot is the only loud moment this class has. Values are
+#   never echoed into the violation text — a mispasted secret must not leak into logs.
+#   🔴 "Boot is the only loud moment" is a claim about EVERY container that reads the
+#   var, which is why the verdict — presence AND format alike — is scoped per-VARIABLE
+#   (`web:` in the map below) and not by `signer_process:` alone: three process classes
+#   (job · web · coap), and a class that never reads a var judges neither its presence
+#   nor its value [INF.27 Q3]. ⚠️ The tempting one-line fix — drop the scoping entirely —
+#   breaks a neighbour: `coap_listener` loads every initializer and its
+#   `/etc/silkennet/coap.env` carries no contract address (an OBSERVATION about the seed
+#   heredoc in `terraform/compute.tf`, not a canonized invariant; `spec/deploy/anchor_coap_env_spec.rb`
+#   judges the heredoc, never the live file). ⛔ Adding an address var? The map makes you
+#   answer `web:` — grep the var and see whether ANY process of that class reads it (a
+#   controller, or a rake task that runs inside the web container). ⚖️ [INF.27 Q2/Q3,
+#   2026-09-01] The criterion is "read by the class", not "controller-reachable".
 module Security
   module Web3NetworkGuard
     module_function
 
-    # EVM RPC vars whose URL must be a mainnet endpoint in a strict deploy.
+    # EVM RPC vars whose URL must sit on the chain family the slot declares.
     RPC_URL_ENVS = %w[
       ALCHEMY_ETHEREUM_RPC_URL
-      ALCHEMY_POLYGON_RPC_URL
-    ].freeze
-
-    # Keyless PUBLIC fallbacks behind the primaries above [ARCH.114, ⚖️ founder 2026-09-02:
-    # PublicNode/dRPC as the second bird; an account vendor only if rate-limits bite].
-    # They ride `env.clear` as literals — no provider key, so `deploy_secret_scan`'s
-    # `_RPC_URL\z` anchor deliberately does not see them — and THAT is why the chain axis
-    # must: a fallback is the endpoint the cascade lands on when the primary dies, so a
-    # mainnet fallback on a testnet slot is «staging able to sign real value», one outage
-    # later. Judged by `chain_violations` exactly like the primaries (blank → skipped;
-    # presence is never demanded — the cascade is optional by design). EVM names must match
-    # `Web3::RpcConnectionPool::NETWORK_FALLBACK_ENV_KEYS` (pinned in the guard spec).
-    # ⛔ A KEYED URL does not belong under these names: it would be a committed secret the
-    # scan cannot see — keyed fallbacks go through `env.secret` under a `_RPC_URL`-suffixed name.
-    RPC_FALLBACK_URL_ENVS = %w[
-      POLYGON_RPC_URL_FALLBACK_1
-      POLYGON_RPC_URL_FALLBACK_2
     ].freeze
 
     # Testnet host/path markers, alnum-boundary-anchored so a mainnet URL can't
@@ -127,21 +63,15 @@ module Security
     # `production` used to carry TWO claims at once — "hardened runtime" and "this is real
     # money" — and a staging slot needs the FIRST WITHOUT THE SECOND. The runtime half stays
     # where it was (`Rails.env.production?` ∨ `WEB3_STRICT_MODE`, both read by the companion
-    # initializer, which is why patching only one of them would not work); the money half
-    # moves HERE, as a second axis beside `signer_process:`.
+    # initializer, which is why patching only one of them would not work); the chain half
+    # lives HERE, as a second axis beside `signer_process:`.
     #
     # ⛔ This is NOT a bypass, and the distinction is the whole design. Each value is an
     # ASSERTION the wiring must satisfy, and the two are mirror images: `mainnet` refuses a
-    # testnet endpoint (real value minted on a throwaway chain), `testnet` refuses a mainnet
-    # one (a staging slot able to sign real transactions — the hazard canopy's own testnet-keyed
-    # job role exists to avoid [OPS.37]). So a mis-DECLARED slot fails exactly as loudly as a
-    # mis-WIRED one, and
+    # testnet endpoint, `testnet` refuses a mainnet one (a staging slot able to sign real
+    # transactions). So a mis-DECLARED slot fails exactly as loudly as a mis-WIRED one, and
     # an absent declaration lands on `mainnet`, i.e. the strict side: a forgotten flag can
     # never downgrade safety, only refuse a boot.
-    # ⚠️ What this axis deliberately does NOT cover: the KYC surface. «Hadron stub on testnet ⊥
-    # a separate Hadron sandbox» is a verdict about the KYC provider, not about the chain —
-    # its home is `00_07` OPS.37 (and the job-role comment in config/deploy.canopy.yml), so
-    # do not read `testnet` here as «KYC is stubbed».
     CHAIN_ENV_VAR = "WEB3_CHAIN_ENV"
     CHAIN_ENVS = %w[mainnet testnet].freeze
     DEFAULT_CHAIN_ENV = "mainnet"
@@ -149,110 +79,49 @@ module Security
     # secp256k1 private key: 32 bytes hex, optional 0x prefix.
     HEX64 = /\A(?:0x)?[0-9a-fA-F]{64}\z/
 
-    # [OPS.37 review 2026-09-02] The loud placeholder the manifests and the canopy overlay put
-    # where a value is ABSENT (`REQUIRED_SECRET_NOT_SET`; `CANOPY_<NAME>_NOT_SET` — B4 in
-    # scripts/deploy_secret_scan.rb owns the form). It exists to make absence loud, and a
-    # PRESENCE check is the one reader it cannot reach: `"…_NOT_SET".present?` is true. So every
-    # presence branch below also refuses this suffix — scoped exactly like the presence rule it
-    # sits in, never wider (guard-craft #58; Q3 keeps the dormant coap role booting past the
-    # address placeholders it inherits). The format branches need no tripwire: a placeholder
-    # is neither 64 hex nor an EIP-55 address.
-    PLACEHOLDER_SUFFIX = "_NOT_SET"
-
     # Every dedicated secp256k1 signer key (format-checked when present).
     ORACLE_KEY_ENVS = %w[
-      ORACLE_MINTER_PRIVATE_KEY
       ETHEREUM_ANCHOR_PRIVATE_KEY
     ].freeze
 
     # Retired signer names — no code reads them; presence = config that must not exist.
-    # [INF.22] the shared fallback. [W2, DOC-T.131, 2026-12-03] the backend slasher: no code
-    # signs with it, but the key still holds SLASHER_ROLE on SCC until W1, so a value under
-    # either slasher name is a live burn capability in a container's environ.
+    # [INF.22] the shared fallback. [W2 · W1, DOC-T.131] the backend slasher and minter: no code
+    # signs with them, but the testnet SCC outlives the cut, so the key keeps its role there until
+    # an operator revokes it (end of campaign) — a value under any of these names is a live
+    # burn or mint capability in a container's environ.
     RETIRED_KEY_ENVS = {
       "ORACLE_PRIVATE_KEY" => "RETIRED (INF.22) — no code reads it",
-      "ORACLE_SLASHER_PRIVATE_KEY" => "RETIRED (W2) — no backend slasher, yet the key holds SLASHER_ROLE on-chain until W1",
-      "ORACLE_SLASHER_KMS_KEY_VERSION" => "RETIRED (W2) — no backend slasher, yet a KMS slasher key would sign for SLASHER_ROLE, live on-chain until W1"
+      "ORACLE_SLASHER_PRIVATE_KEY" => "RETIRED (W2) — no backend slasher, yet the key holds SLASHER_ROLE on the testnet SCC until revoked (end of campaign)",
+      "ORACLE_SLASHER_KMS_KEY_VERSION" => "RETIRED (W2) — no backend slasher, yet a KMS slasher key would sign for SLASHER_ROLE on the testnet SCC until revoked (end of campaign)",
+      "ORACLE_MINTER_PRIVATE_KEY" => "RETIRED (W1) — W1 removed the backend minter, and the key holds MINTER_ROLE on the testnet SCC until revoked (end of campaign)",
+      "ORACLE_MINTER_KMS_KEY_VERSION" => "RETIRED (W1) — W1 removed the backend minter, and a KMS minter key would sign for MINTER_ROLE on the testnet SCC until revoked (end of campaign)"
     }.freeze
 
-    # Boot-critical signer roles (mint money path) — presence-checked in
-    # the signer process. (The activation-gated aux signer, Etherisc, left with the W3 cut,
-    # DOC-T.131, 2026-12-02.)
-    SIGNER_KEYS = {
-      "minting" => "ORACLE_MINTER_PRIVATE_KEY"
-    }.freeze
-
-    # [SEC.17] The Cloud-KMS twin of each boot-critical role: a key-VERSION resource name
-    # here switches the role to `Web3::KmsSigner` and RETIRES its plaintext twin — one
-    # signer, one home, so both present is a zombie (judged in the signer process below).
-    # The minter is the only backend role with a keyring key (`terraform/kms.tf`).
-    SIGNER_KMS_KEYS = {
-      "minting" => "ORACLE_MINTER_KMS_KEY_VERSION"
-    }.freeze
-    # A key VERSION, never a bare key id: `asymmetricSign` is addressed per version.
-    KMS_KEY_VERSION = %r{\Aprojects/[^/\s]+/locations/[^/\s]+/keyRings/[^/\s]+/cryptoKeys/[^/\s]+/cryptoKeyVersions/\d+\z}
-
-    # ETH-address ENVs whose read-sites fail SILENT (rescue umbrellas mask the
-    # config error as an operational state) → boot is their only loud gate.
+    # ETH-address ENVs whose read-sites fail SILENT → boot is their only loud gate.
     # ENV → `cost:` what the silence costs (goes into the violation text) +
-    #       `web:`  is there a controller-reachable read-site, i.e. must the WEB
-    #               container demand presence too (see the header note).
-    # Measured consumers 2026-09-01 (`grep -rn <VAR> app lib`), and the count is the
-    # whole point — only one of the three leaves the money path:
-    #   · CARBON_COIN  6 sites, ONE of them web-reachable (chain_audit_service.rb)
-    #   · DAO_TREASURY 3 sites, all job (blockchain_minting_service, insurance/reserve_gate)
-    #                 ⊕ 2026-12-02: reserve_gate left with the W3 cut — 2 sites, both in
-    #                 blockchain_minting_service.
-    #   · FOREST_COIN  1 site,  job     (blockchain_minting_service) — ⊕ 2026-12-03: out of the set
-    #                 with the W4 cut (SFC is gone; its one read stays behind the mint guard until W1).
-    #   · ANCHOR       2 sites, ONE web-reachable — Mrv::LineageReportService via lib/tasks/mrv.rake
-    #                 (a rake in the web container writes ENV[] straight into the MRV-lineage
-    #                 bundle's `anchor_contract`; the weekly StateAnchorService read is LOUD).
-    #                 Added 2026-09-02 together with the Sepolia address [INF.27].
+    #       `web:`  is there a read-site in the WEB class, i.e. must the WEB container
+    #               demand presence too (see the header note).
+    #   · ANCHOR  2 sites, ONE web-reachable — Mrv::LineageReportService via lib/tasks/mrv.rake
+    #             (a rake in the web container writes ENV[] straight into the MRV-lineage
+    #             bundle's `anchor_contract`; the weekly StateAnchorService read is LOUD).
     SILENT_ADDRESS_ENVS = {
-      "DAO_TREASURY_ADDRESS"         => { web: false,
-                                          cost: "the 2% Dynamic Tax silently stays off — the DAO treasury " \
-                                                "leaks revenue and the log lies 'RPC degraded' (E.46 umbrella)" },
-      "CARBON_COIN_CONTRACT_ADDRESS" => { web: true,
-                                          cost: "ChainAuditService reports a false 'all clean' — the db<->chain " \
-                                                "fraud-detector is masked" },
-      # ⛔ The cost line here USED to say "the SFC half of the chain-audit read-site degrades
-      # silently" — and there is no SFC half: `ChainAuditService` reads the SCC address only
-      # (`grep -n "FOREST\|SFC" app/services/chain_audit_service.rb` → nothing). Inherited prose,
-      # carried unchecked through the very pass that re-measured the consumers, and it reached
-      # the operator inside a boot refusal — naming the price of a mechanism that does not exist.
-      "ETHEREUM_ANCHOR_CONTRACT"     => { web: true,
-                                          cost: "the MRV-lineage bundle (ISO 14064/Verra evidence surface) " \
-                                                "carries a null or FALSE anchor_contract silently — " \
-                                                "Mrv::LineageReportService reads ENV[] with no default; " \
-                                                "the weekly anchor worker is loud, this read-site is not" }
-    }.freeze
-
-    # RPC ENVs whose read-site swallows ABSENCE (header: "Silent-RPC ENVs"). Same
-    # process-class predicate as the address map, no format branch. [INF.27 Q1]
-    SILENT_RPC_ENVS = {
-      "ALCHEMY_POLYGON_RPC_URL" => { web: true,
-                                     cost: "ChainAuditService reports a false 'all clean' — KeyError and " \
-                                           "Eth::Client.create(\"\") land in the same rescue as an RPC outage" }
+      "ETHEREUM_ANCHOR_CONTRACT" => { web: true,
+                                      cost: "the MRV-lineage bundle (ISO 14064/Verra evidence surface) " \
+                                            "carries a null or FALSE anchor_contract silently — " \
+                                            "Mrv::LineageReportService reads ENV[] with no default; " \
+                                            "the weekly anchor worker is loud, this read-site is not" }
     }.freeze
 
     # `env` defaults to ENV but is injectable for tests.
-    # `signer_process:` scopes the key-PRESENCE requirement to processes that
-    # actually sign (Sidekiq). The web/coap containers never hold money keys
-    # (plaintext-ENV exposure of any container's environ), so demanding
-    # presence there would force keys BACK onto the widest attack surface.
-    # Format checks still run everywhere a key IS present.
-    # `web_process:` is the SECOND scoping axis and it is not a duplicate of the
-    # first: the three process classes are job (Sidekiq) / web (Puma, and any rake
-    # task in that container) / coap (`coap_listener`), and a var can be consumed by
-    # the first two while the third must never be asked for it. Both default to the
-    # STRICT side for the same reason `chain_env` defaults to `mainnet` — a caller
-    # that forgets an axis can only over-refuse a boot, never under-protect one.
+    # `signer_process:` / `web_process:` name the process class (job · web · coap): the
+    # address verdict is asked wherever the var is READ, and a class that reads nothing
+    # judges nothing. Both default to the STRICT side for the same reason `chain_env`
+    # defaults to `mainnet` — a caller that forgets an axis can only over-refuse a boot,
+    # never under-protect one. Key FORMAT checks run everywhere a key IS present.
     def violations(env = ENV, signer_process: true, web_process: true)
       chain_violations(env) +
-        oracle_violations(env, signer_process: signer_process) +
-        address_violations(env, signer_process: signer_process, web_process: web_process) +
-        rpc_violations(env, signer_process: signer_process, web_process: web_process)
+        oracle_violations(env) +
+        address_violations(env, signer_process: signer_process, web_process: web_process)
     end
 
     # The declared chain family, normalised. Absent → the fail-closed default.
@@ -272,7 +141,7 @@ module Security
 
       testnet = declared == "testnet"
 
-      out = (RPC_URL_ENVS + RPC_FALLBACK_URL_ENVS).filter_map do |var|
+      RPC_URL_ENVS.filter_map do |var|
         url = env[var]
         next if url.blank?
 
@@ -287,42 +156,31 @@ module Security
         else
           next unless marker
 
-          "[chain] #{var} points at a TESTNET (matched #{marker.inspect}) — minting real " \
-            "value on a testnet is unrecoverable. Point it at a mainnet endpoint."
+          "[chain] #{var} points at a TESTNET (matched #{marker.inspect}) — an anchor on a " \
+            "testnet proves nothing to a mainnet auditor. Point it at a mainnet endpoint."
         end
       end
-
-      out
     end
 
-    # A blank RPC var is skipped above: an absent URL raises `KeyError` at use, on every money
-    # path, because NO read-site carries a hardcoded fallback any more — Celo's was removed
-    # 2026-08-31 (⚖️ founder) and Polygon's `polygon-rpc.com` 2026-09-03 (⚖️ delegated, ARCH.118).
-    # ⊕ [DOC-T.131 · W5] The armed-path rules that stood here (Celo RPC and cUSD address while
-    # `ORACLE_CELO_PRIVATE_KEY` is present — E.49, OPS.37) left with the Celo rail; no armed path
-    # remains to judge at boot. The Solana read-sites — the last code-side default (Devnet) —
-    # left with the Solana rail the same way.
-    # ⛔ Adding a fallback back? Ask first whether the path is a MONEY path: there, "works
-    # without config" is the hazard, not the convenience — each removed literal had bought
-    # itself a boot rule to police it, and each rule died with its literal.
+    # A blank RPC var is skipped above: an absent URL raises `KeyError` at use — no read-site
+    # carries a hardcoded fallback (Celo's removed 2026-08-31, Polygon's 2026-09-03, ARCH.118).
+    # ⛔ Adding a fallback back? Ask first whether the path signs: there, "works without config"
+    # is the hazard, not the convenience.
 
-    def oracle_violations(env, signer_process: true)
+    def oracle_violations(env)
       out = ORACLE_KEY_ENVS.filter_map do |var|
         key = env[var]
         # An empty / whitespace value is NOT skipped: `ENV.fetch` returns "" when the KEY
         # exists-but-blank (a known Kamal empty-inject) → `Eth::Key` raises at signing.
-        # `nil` = genuinely absent → fine here (the boot-critical signer key is presence-checked
-        # below; the anchor key is read lazily by its own path — the activation-gated aux
-        # signers that also rode here left with the W5/W3 cuts).
+        # `nil` = genuinely absent → fine here (the anchor key is read lazily by its own path).
         next if key.nil? || key.match?(HEX64)
 
         "[oracle-key] #{var} is set but is not a 32-byte hex secp256k1 key " \
           "(expected 64 hex chars, optional 0x) — Eth::Key would raise at signing time."
       end
 
-      # Retired-name tripwire [INF.22]: any value (even a valid key, even "") under the
-      # legacy name is config that no code reads — a pure plaintext liability on an
-      # untrusted provider, and a sign the deploy env predates the dedicated-key split.
+      # Retired-name tripwire: any value (even a valid key, even "") under a retired name is
+      # config that no code reads — a pure plaintext liability on an untrusted provider.
       RETIRED_KEY_ENVS.each do |name, why|
         next if env[name].nil?
 
@@ -330,43 +188,14 @@ module Security
                "remove it from the deploy env (dedicated keys: #{ORACLE_KEY_ENVS.join(', ')})."
       end
 
-      if signer_process
-        SIGNER_KEYS.each do |role, var|
-          kms_var = SIGNER_KMS_KEYS.fetch(role)
-          kms = env[kms_var]
-          # [SEC.17] Judged HERE only: a process class that never signs never reads the name
-          # (INF.27 Q3 — a class that reads nothing judges nothing), and the value is a
-          # resource PATH, not a secret, so it may be echoed.
-          if kms.present? && !kms.match?(KMS_KEY_VERSION)
-            out << "[oracle-key] #{kms_var} is set but is not a Cloud KMS key-version resource name " \
-                   "(#{kms}) — expected projects/…/locations/…/keyRings/…/cryptoKeys/…/cryptoKeyVersions/N; " \
-                   "KmsSigner would 404 on its first digest."
-          end
-          if kms.present? && env[var].present?
-            out << "[oracle-key] #{var} is still set while #{kms_var} names an HSM key — the plaintext " \
-                   "key is a zombie once KMS signs (SEC.17): remove it from the deploy env."
-          end
-          next if kms.present? || env[var].present?
-
-          out << "[oracle-key] No #{role} oracle key: neither #{var} nor #{kms_var} is set — " \
-                 "#{role} jobs would KeyError into the Sidekiq DeadSet."
-        end
-      end
-
       out
     end
 
-    # The silent-address read-sites swallow config errors (their umbrellas mask
-    # a misconfig as an operational state), so unset/garbage is only ever loud
-    # HERE. The verdict is asked wherever the var is actually READ — the signer
-    # process always, plus the web container for the `web: true` members — and it
-    # is ONE verdict at two moments: presence when the value is blank, format when
-    # it is not. A class that reads nothing judges nothing [INF.27 Q3]: format used
-    # to run wherever a value was merely PRESENT, which refused the dormant Kamal
-    # `coap` role on placeholders it inherits and never reads. The value itself is
-    # never included in the message. ⛔ The predecessor of this line read "the signer
-    # process only (web/coap never mint/audit)" and the parenthesis was HALF false:
-    # web does not mint, but it audits — see the header note for the measurement.
+    # The silent-address read-sites swallow config errors, so unset/garbage is only ever loud
+    # HERE. The verdict is asked wherever the var is actually READ — the job process always,
+    # plus the web container for the `web: true` members — and it is ONE verdict at two
+    # moments: presence when the value is blank, format when it is not. The value itself is
+    # never included in the message.
     def address_violations(env, signer_process: true, web_process: true)
       SILENT_ADDRESS_ENVS.filter_map do |var, spec|
         next unless signer_process || (web_process && spec.fetch(:web))
@@ -378,7 +207,7 @@ module Security
         elsif !value.match?(EthAddressValidatable::ETH_ADDRESS_FORMAT)
           # The message must separate the two operator actions this one predicate covers:
           # a mispaste is fixed in the vault, an unfilled placeholder is fixed by deploying
-          # contracts FIRST. Naming the deploy-order (rather than the placeholder literal)
+          # the contract FIRST. Naming the deploy-order (rather than the placeholder literal)
           # keeps the convention's single home in the manifests, not here.
           "[address] #{var} is set but is not a 0x-prefixed 40-hex address (value not " \
             "echoed — it could be a mispasted secret, or still the deploy placeholder: " \
@@ -392,29 +221,6 @@ module Security
             "i.e. a mistyped or truncated-and-repadded value (value not echoed) — #{cost}."
         end
       end
-    end
-
-    # Silent-RPC presence [INF.27 Q1] — same predicate as the addresses, no format
-    # branch (a URL carries no checksum; a WRONG chain is `chain_violations`' axis).
-    # Present-but-empty counts as absent: that is the Kamal empty-inject shape, and
-    # `Eth::Client.create("")` lands in the same rescue as a KeyError.
-    def rpc_violations(env, signer_process: true, web_process: true)
-      SILENT_RPC_ENVS.filter_map do |var, spec|
-        next unless signer_process || (web_process && spec.fetch(:web))
-        next placeholder_violation("rpc", var, env[var]) if placeholder?(env[var])
-        next if env[var].present?
-
-        "[rpc] #{var} is not set — this would NOT crash: #{spec.fetch(:cost)}. Set the " \
-          "endpoint for the chain family this slot declares via #{CHAIN_ENV_VAR}."
-      end
-    end
-
-    def placeholder?(value) = value.to_s.end_with?(PLACEHOLDER_SUFFIX)
-
-    def placeholder_violation(family, var, value)
-      "[#{family}] #{var} carries the deploy placeholder #{value} — the value was never " \
-        "provisioned (a GitHub secret or CANOPY_* twin is missing) and the overlay made that " \
-        "absence look PRESENT; refusing the boot the placeholder exists to make loud."
     end
   end
 end

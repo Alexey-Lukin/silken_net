@@ -96,9 +96,13 @@ RSpec.describe "04_03 §4 endpoint table matches the router" do # rubocop:disabl
     entries.reject { |e| e[:verb] == "PUT" && patched.include?([ e[:path], e[:action] ]) }
   end
 
+  # ⊕ [DOC-T.131 · W1] Переміряно 2026-12-04: маршрутів 99 → 88 — одинадцять маршрутів гаманців,
+  # леджера, звіту «carbon absorption» і аудиту supply пішли з поверхнями (рядки §4 №40–43, 72–74, 78,
+  # 87, 111, 119 — надгробок під таблицею). Свідома зміна популяції; підлога = живий лік обох боків.
+  # Відтворити: `router_keys.size` / `doc_keys.size` цього файлу.
   it "reads a non-empty registry from both sides" do
-    expect(router_keys.size).to be >= 90
-    expect(doc_keys.size).to be >= 90
+    expect(router_keys.size).to be >= 88
+    expect(doc_keys.size).to be >= 88
   end
 
   it "documents every routable endpoint" do

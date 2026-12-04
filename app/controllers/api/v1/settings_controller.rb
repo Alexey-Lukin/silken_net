@@ -18,7 +18,6 @@ module Api
                 id: org.id,
                 name: org.name,
                 billing_email: org.billing_email,
-                crypto_public_address: org.crypto_public_address,
                 ai_sensitivity: org.ai_sensitivity,
                 logo_url: org.logo.attached? ? url_for(org.logo) : nil,
                 created_at: org.created_at
@@ -48,7 +47,6 @@ module Api
                   id: org.id,
                   name: org.name,
                   billing_email: org.billing_email,
-                  crypto_public_address: org.crypto_public_address,
                   ai_sensitivity: org.ai_sensitivity,
                   logo_url: org.logo.attached? ? url_for(org.logo) : nil
                 }
@@ -81,8 +79,7 @@ module Api
       # шле на `billing_email`, за яким може не стояти жоден User, тож локаль
       # користувача тут не підходить). Валідацію значення тримає модель.
       def settings_params
-        params.require(:organization).permit(:name, :billing_email, :crypto_public_address,
-                                             :ai_sensitivity, :logo, :locale)
+        params.require(:organization).permit(:name, :billing_email, :ai_sensitivity, :logo, :locale)
       end
     end
   end

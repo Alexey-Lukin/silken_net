@@ -9,7 +9,7 @@ require_relative "../support/repo_root"
 # 🔴 Чому це не «ще один пін», а носій відсутньої половини: заборона існувала від
 # народження `lib/tasks/governance.rake` («Production must NOT call it under any
 # circumstance») і від 2026-09-01 має код — але НУЛЬ гейтів. Видалення блоку не
-# червонило б нічого, а сам файл починається з `delete_all` по 27 моделях.
+# червонило б нічого, а сам файл починається з `delete_all` по 23 моделях (27 до зрізу W1).
 #
 # ⛔ Ціна асиметрична, і саме тому носій стоїть тут, а не в рунбуку: у Rails 8.1
 # `db:schema:load` оголошено `task load: [:load_config, :check_protected_environments]`
@@ -68,7 +68,8 @@ it "створює партиції після Кенозису й перед п
   first_write = source.index(/^\s*(?:#{models.join("|")})\.create!/)
 
   aggregate_failures do
-    expect(models).to contain_exactly("TelemetryLog", "GatewayTelemetryLog", "BlockchainTransaction") # інакше приклад вакуумний
+    # ⊕ [DOC-T.131 · W1] `BlockchainTransaction` пішла з таблицею; лишились дві партиційовані моделі.
+    expect(models).to contain_exactly("TelemetryLog", "GatewayTelemetryLog") # інакше приклад вакуумний
     expect(call).not_to be_nil
     expect(first_write).not_to be_nil
     expect(call).to be > wipe

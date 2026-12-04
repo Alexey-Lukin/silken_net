@@ -8,22 +8,23 @@
 # Забезпечує:
 # - Стандартизовану обробку RPC-помилок (timeouts, connection failures)
 # - Структуроване логування з ідентифікацією мережі
-# - Загальні хелпери (partition-pruned TelemetryLog lookup)
-# - Дефолтні Sidekiq-опції для Web3 черг
+# - Дефолтні Sidekiq-опції для Web3 черги
 #
-# ⛔ Модуль не лише грошовий: на ньому стоять воркери тижневого якоря
+# ⛔ Після зрізу W1 (DOC-T.131) на модулі стоять воркери тижневого якоря
 # `EthereumAnchorWorker` і `EthereumAnchorConfirmationWorker` — вони беруть звідси
 # `RPC_TRANSIENT_ERRORS`, `with_web3_error_handling`, `within_rpc_limit` (а з ними те,
 # на що вони спираються тут: `WEB3_RPC_LIMITER`, `log_web3_error`) і сам
-# `include Sidekiq::Job`. Зріз грошового шляху їх не зносить.
+# `include Sidekiq::Job`. Грошові хелпери (`find_telemetry_log_with_pruning`,
+# `find_blockchain_tx_with_pruning`) пішли разом із мінт-воркерами, дефолтна черга —
+# єдина жива web3-черга `web3_low` (черги `web3_critical`/`web3`/`web3_emission` знято).
 #
 # Використання:
-#   class MyCryptoWorker
+#   class MyChainWorker
 #     include ApplicationWeb3Worker
-#     sidekiq_options queue: "web3_critical", retry: 10  # Override defaults
+#     sidekiq_options queue: "web3_low", retry: 10  # Override defaults
 #
 #     def perform(...)
-#       with_web3_error_handling("Polygon", "TX ##{tx_id}") do
+#       with_web3_error_handling("Ethereum", "Anchor ##{anchor_id}") do
 #         # RPC call
 #       end
 #     end
@@ -47,7 +48,7 @@ module ApplicationWeb3Worker
 
   included do
     include Sidekiq::Job
-    sidekiq_options queue: "web3", retry: 5
+    sidekiq_options queue: "web3_low", retry: 5
   end
 
   # [SIDEKIQ ENTERPRISE]: Глобальний RPC Rate Limiter.
@@ -68,7 +69,7 @@ module ApplicationWeb3Worker
   # Забезпечує уніфіковане логування та гарантує re-raise для Sidekiq retry.
   #
   # @param chain_name [String] назва мережі для логування (e.g., "Polygon", "Ethereum")
-  # @param resource_info [String, nil] опціональний контекст ресурсу (e.g., "TX #123", "Wallet #456")
+  # @param resource_info [String, nil] опціональний контекст ресурсу (e.g., "Anchor #123")
   # @yield блок з RPC-операціями
   def with_web3_error_handling(chain_name, resource_info = nil)
     within_rpc_limit do
@@ -93,7 +94,7 @@ module ApplicationWeb3Worker
     raise
   rescue Errno::ECONNREFUSED, Errno::ECONNRESET, IOError => e
     # [ARCH.62] `RpcError < IOError`: відповідь вузла про НАШ запит — не обрив зʼєднання;
-    # метрика другого писача мусить мовчати на ній так само, як `ResilientClient#record_failure`.
+    # метрика мусить мовчати на ній (дім предиката — `Web3::NodeAnswer`).
     unless Web3::NodeAnswer.answered?(e)
       SilkenNet::Metrics::RPC_ERRORS_TOTAL.increment(labels: { network: chain_name, error_type: "connection" })
     end
@@ -103,44 +104,11 @@ module ApplicationWeb3Worker
 
   # Хелпер для прямого доступу до Enterprise Rate Limiter.
   # Використовується воркерами, що не викликають with_web3_error_handling
-  # (MintCarbonCoinWorker, BlockchainConfirmationWorker, EthereumAnchorConfirmationWorker).
+  # (EthereumAnchorConfirmationWorker).
   #
   # @yield блок з RPC-операціями
   def within_rpc_limit(&block)
     WEB3_RPC_LIMITER.within_limit(&block)
-  end
-
-  # [COMPOSITE PK]: Уніфікований пошук TelemetryLog з partition pruning.
-  # Використовується воркерами, що обробляють телеметрію (Mint).
-  #
-  # @param telemetry_log_id [Integer] ID запису телеметрії
-  # @param created_at_iso [String, nil] ISO 8601 timestamp для partition pruning
-  # @param log_prefix [String] префікс для логування (e.g., "[Mint]")
-  # @return [TelemetryLog, nil]
-  def find_telemetry_log_with_pruning(telemetry_log_id, created_at_iso, log_prefix: "[Web3]")
-    # [S6.16] pruning-логіка (1с-вікно + degraded-облік) — One-Home
-    # `TelemetryLog.partition_pruned`; тут лише id-scope і error-лог.
-    log = TelemetryLog.where(id: telemetry_log_id)
-                      .partition_pruned(created_at_iso, metric_caller: "ApplicationWeb3Worker")
-                      .first
-    Rails.logger.error "🛑 #{log_prefix} TelemetryLog ##{telemetry_log_id} не знайдено." unless log
-    log
-  end
-
-  # [COMPOSITE PK]: Partition-pruned lookup for BlockchainTransaction.
-  # blockchain_transactions is RANGE-partitioned by created_at with composite PK (id, created_at).
-  # Without created_at in WHERE, PostgreSQL scans ALL partitions (Global Partition Scan).
-  #
-  # @param blockchain_transaction_id [Integer] ID транзакції
-  # @param created_at_iso [String, nil] ISO 8601 timestamp для partition pruning
-  # @param log_prefix [String] префікс для логування
-  # @return [BlockchainTransaction, nil]
-  def find_blockchain_tx_with_pruning(blockchain_transaction_id, created_at_iso, log_prefix: "[Web3]")
-    tx = BlockchainTransaction.find_with_partition_pruning(blockchain_transaction_id, created_at_iso)
-    tx
-  rescue ActiveRecord::RecordNotFound
-    Rails.logger.error "🛑 #{log_prefix} BlockchainTransaction ##{blockchain_transaction_id} не знайдено."
-    nil
   end
 
   private

@@ -253,8 +253,8 @@ class GatewayStalenessSweepWorker
 
   # Дедуп по `message_params ->> 'uid'`, а не по кластеру: тип `system_fault`
   # ділять девʼять писачів, тож cluster-scoped guard глушив би чужі сигнали
-  # (конвенція вже жива в `Treasury::MonitorService` — дедуп по парі
-  # `message_key` + параметр ідентичності).
+  # (конвенція дедупу по парі `message_key` + параметр ідентичності — та сама, що в
+  # `EwsAlert.oracle_balance_low!`).
   def create_ota_stuck_alert(gateway, firmware_id, started_at)
     return if ota_stuck_alert_exists?(gateway)
 

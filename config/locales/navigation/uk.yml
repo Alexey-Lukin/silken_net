@@ -10,9 +10,6 @@ uk:
         alerts: Тривоги
         attest: Засвідчити
         audit_logs: Журнал аудиту
-        balance: Баланс
-        blockchain_transactions: Транзакції блокчейну
-        carbon_absorption: Поглинання вуглецю
         chronicle: Хроніка
         claim: Взяти на себе
         clusters: Кластери
@@ -28,20 +25,17 @@ uk:
         forgot_password: Відновлення пароля
         gateways: Шлюзи
         inventory: Інвентар
-        ledger: Леджер
         live: Наживо
         locale: Мова
         login: Вхід
         logout: Вихід
         maintenance_records: Записи обслуговування
         me: Профіль
-        metadata: Метадані
         mfa: Другий фактор
         mfa_recovery_codes: Recovery codes
         mfa_setup: Підключення автентифікатора
         new: Створення
         notifications: Сповіщення
-        on_chain: On-Chain
         oracle_visions: Видіння Оракула
         organizations: Організації
         password: Пароль
@@ -54,21 +48,16 @@ uk:
         resolve: Локалізація
         settings: Налаштування
         stats: Статистика
-        status: Статус
         switch: Перемикання
-        system_audits: Системні аудити
         system_health: Стан системи
         telemetry: Телеметрія
-        transactions: Транзакції
         tree_families: Родини дерев
         trees: Дерева
         users: Користувачі
         verify: Верифікація
-        wallets: Гаманці
     items:
       account_security: Безпека акаунту
       audit_log: Журнал аудиту
-      blockchain_ledger: Реєстр блокчейну
       clan_hierarchy: Ієрархія кланів
       crew_registry: Реєстр екіпажу
       firmware_ota: Прошивка OTA
@@ -83,10 +72,8 @@ uk:
       reports_archive: Архів звітів
       soldier_fleet: Флот солдатів
       species_dna: ДНК видів
-      system_audits: Системні перевірки
       system_health: Стан системи
       threat_alerts: Сигнали загрози
-      treasury_matrix: Скарбнична матриця
     logo:
       subtitle: Центральна Цитадель Управління
       title: Silken Net

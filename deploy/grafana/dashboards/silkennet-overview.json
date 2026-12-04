@@ -158,7 +158,7 @@
     },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Поточний розмір кожної з 9 Sidekiq черг. web3_critical > 100 = alert.",
+      "description": "Поточний розмір кожної з 7 Sidekiq черг (грошові web3_critical/web3/web3_emission знято зрізом W1).",
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
@@ -225,7 +225,7 @@
       "collapsed": false,
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 18 },
       "id": 102,
-      "title": "🔗 Web3 RPC Errors + Tokenomics",
+      "title": "🔗 Web3 RPC Errors",
       "type": "row"
     },
     {
@@ -235,7 +235,7 @@
         "defaults": { "color": { "mode": "palette-classic" }, "unit": "reqps" },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 19 },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 19 },
       "id": 20,
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "right" }, "tooltip": { "mode": "multi" } },
       "targets": [
@@ -247,55 +247,6 @@
         }
       ],
       "title": "Web3 RPC Errors by Network",
-      "type": "timeseries"
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Circuit breaker state: 1 = open (провайдер відключений), 0 = healthy.",
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "thresholds" },
-          "mappings": [
-            { "options": { "0": { "color": "green", "index": 0, "text": "HEALTHY" }, "1": { "color": "red", "index": 1, "text": "OPEN" } }, "type": "value" }
-          ],
-          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 19 },
-      "id": 21,
-      "options": { "colorMode": "background", "justifyMode": "center", "orientation": "vertical", "reduceOptions": { "calcs": ["lastNotNull"] } },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "silkennet_rpc_circuit_breaker_open{slot=~\"$slot\"}",
-          "legendFormat": "{{provider}}",
-          "refId": "A"
-        }
-      ],
-      "title": "RPC Circuit Breaker State",
-      "type": "stat"
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "SCC minted over time.",
-      "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "short" },
-        "overrides": []
-      },
-      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 19 },
-      "id": 22,
-      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (token_type) (rate(silkennet_scc_minted_total{slot=~\"$slot\"}[5m]))",
-          "legendFormat": "Minted ({{token_type}})",
-          "refId": "A"
-        }
-      ],
-      "title": "SCC Minted",
       "type": "timeseries"
     },
     {
@@ -454,33 +405,12 @@
       "collapsed": false,
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 43 },
       "id": 600,
-      "title": "💰 Money-Path Reliability [ARCH.45]",
+      "title": "⚠️ Job Reliability [ARCH.45]",
       "type": "row"
     },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Success-rate SLO (success/attempts) money-path: mint. <1.0 = частина транзакцій не дійшла до мережі (06_03 §2.8). Чисельник→sent після broadcast.",
-      "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "percentunit", "min": 0, "max": 1 },
-        "overrides": []
-      },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 44 },
-      "id": 601,
-      "options": { "legend": { "calcs": ["min", "mean"], "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum(silkennet_mint_success_total{slot=~\"$slot\"}) / sum(silkennet_mint_attempts_total{slot=~\"$slot\"})",
-          "legendFormat": "Mint",
-          "refId": "A"
-        }
-      ],
-      "title": "Money-Path Success Rate (SLO)",
-      "type": "timeseries"
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Sidekiq DeadSet — job-и, що вичерпали retry. Money-path тут = stranded funds/tx без авто-відновлення (in-flight guard не діє — job не в черзі). >0 → Sidekiq Web UI → Dead. ARCH.45.",
+      "description": "Sidekiq DeadSet — job-и, що вичерпали retry: робота без авто-відновлення (in-flight guard не діє — job не в черзі). >0 → Sidekiq Web UI → Dead. ARCH.45.",
       "fieldConfig": {
         "defaults": {
           "color": { "fixedColor": "red", "mode": "fixed" },
@@ -489,7 +419,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 44 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 44 },
       "id": 602,
       "options": { "colorMode": "background", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
       "targets": [
@@ -501,81 +431,6 @@
         }
       ],
       "title": "Sidekiq DeadSet (exhausted jobs)",
-      "type": "stat"
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "BlockchainTransaction у :manual_review — double-spend guard, кошти заблоковані до ручної звірки. >0 = потребує уваги. [G1]",
-      "fieldConfig": {
-        "defaults": {
-          "color": { "fixedColor": "orange", "mode": "fixed" },
-          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1 }] },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 52 },
-      "id": 603,
-      "options": { "colorMode": "background", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "max(silkennet_blockchain_manual_review_depth{slot=~\"$slot\"})",
-          "legendFormat": "manual_review depth",
-          "refId": "A"
-        }
-      ],
-      "title": "Manual Review Depth (funds locked) [G1]",
-      "type": "stat"
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "locked_points на :sent/:manual_review tx старше 1h — growth_points форестера ні витрачені, ні звільнені. >0 = зламаний reconcile. [G1]",
-      "fieldConfig": {
-        "defaults": {
-          "color": { "fixedColor": "orange", "mode": "fixed" },
-          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1 }] },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 52 },
-      "id": 604,
-      "options": { "colorMode": "background", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "max(silkennet_blockchain_limbo_locked_total{slot=~\"$slot\"})",
-          "legendFormat": "limbo locked",
-          "refId": "A"
-        }
-      ],
-      "title": "Money-Path Limbo (locked growth_points) [G1]",
-      "type": "stat"
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "|Σmints−Σburns (DB) − totalSupply (on-chain)| — ChainAuditService. >0.0001 = ledger-баг або несанкціонований on-chain mint/burn. [G2]",
-      "fieldConfig": {
-        "defaults": {
-          "color": { "fixedColor": "red", "mode": "fixed" },
-          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 0.0001 }] },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 52 },
-      "id": 605,
-      "options": { "colorMode": "background", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"] } },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "max(silkennet_chain_audit_delta{slot=~\"$slot\"})",
-          "legendFormat": "chain audit delta",
-          "refId": "A"
-        }
-      ],
-      "title": "SCC Ledger Drift (DB vs on-chain) [G2]",
       "type": "stat"
     },
 

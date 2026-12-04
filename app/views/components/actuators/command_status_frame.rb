@@ -5,7 +5,7 @@ module Actuators
   # [I18N.2 · клас 2 «viewer-driven pull»] Обгортка статусу команди, що робить
   # ціль броадкасту locale-НЕЗАЛЕЖНОЮ.
   #
-  # Пара до `CommandStatusFrameStub`, дзеркало прецеденту `Wallets::BalanceFrame`:
+  # Пара до `CommandStatusFrameStub`, дзеркало прецеденту `Wallets::BalanceFrame` (знято зрізом W1):
   #   · СТОРІНКА (тут)  — фрейм БЕЗ `src`, із бейджем усередині;
   #   · БРОАДКАСТ (стаб) — той самий id, зі `src`, порожній;
   #   · ВІДПОВІДЬ ендпоінта — знову цей клас, знову БЕЗ `src`.

@@ -479,48 +479,28 @@ RSpec.describe EwsAlert, type: :model do
   end
 
   describe "#message (param-label resolve)" do
-    # [I18N.1] Свідок механізму живе в НЕ-базовій локалі навмисно: в en мітка
-    # і сирий enum надто схожі, щоб приклад міг упасти на знятому резолві.
-    it "резолвить token_type у мітку локалі глядача, а не сирий enum" do
+    # [I18N.1] Параметр несе ВИМІР, мітку збирає читач у локалі глядача. ⊕ [DOC-T.131 · W1]
+    # Резолвер `token_type` знято разом із ключами детектора обсягу мінту; механізм свідчить
+    # живий резолвер `vcap_mv` [FW.50].
+    it "резолвить невимір vcap_mv у мітку локалі глядача, а не друкує нуль мВ" do
       alert = build_stubbed(:ews_alert,
-                            message_key: "mint_volume_anomaly",
-                            message_params: { "token_type" => "forest_coin",
-                                              "volume" => 12.5, "window" => "24h", "ceiling" => 10 })
+                            message_key: "queen_uplink_lost",
+                            message_params: { "uid" => "Q1", "reason" => "lte", "vcap_mv" => 0, "uptime_min" => 5 })
 
       I18n.with_locale(:uk) do
-        expect(alert.message).to include("Лісова монета Silken")
-        expect(alert.message).not_to include("forest_coin")
+        expect(alert.message).to include("vcap=Не виміряно")
+        expect(alert.message).not_to include("vcap=0")
       end
-    end
-
-    it "у базовій локалі мітка дорівнює ERC20-імені токена" do
-      alert = build_stubbed(:ews_alert,
-                            message_key: "mint_volume_anomaly",
-                            message_params: { "token_type" => "carbon_coin",
-                                              "volume" => 1, "window" => "24h", "ceiling" => 10 })
-
-      expect(alert.message).to include("Silken Carbon Coin")
     end
 
     it "параметри без резолвера проходять у фразу як є" do
       alert = build_stubbed(:ews_alert,
-                            message_key: "mint_volume_anomaly",
-                            message_params: { "token_type" => "forest_coin",
-                                              "volume" => 42.75, "window" => "24h", "ceiling" => 10 })
+                            message_key: "queen_uplink_lost",
+                            message_params: { "uid" => "Q1", "reason" => "lte", "vcap_mv" => 3300, "uptime_min" => 42 })
 
-      expect(alert.message).to include("42.75")
-    end
-
-    it "resolution_texts резолвить той самий параметр тим самим домом" do
-      alert = build_stubbed(:ews_alert, resolution_log: [
-                              { "at" => "2026-08-20T06:00:00Z", "key" => "mint_volume_recovered",
-                                "params" => { "token_type" => "forest_coin", "volume" => 5, "max" => 10 } }
-                            ])
-
-      I18n.with_locale(:uk) do
-        text = alert.resolution_texts.join
-        expect(text).to include("Лісова монета Silken")
-        expect(text).not_to include("forest_coin")
+      aggregate_failures do
+        expect(alert.message).to include("vcap=3300 mV")
+        expect(alert.message).to include("uptime=42min")
       end
     end
   end

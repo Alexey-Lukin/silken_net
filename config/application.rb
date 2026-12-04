@@ -90,7 +90,7 @@ module SilkenNet
     config.middleware.use PrometheusCollector
 
     # Phlex components & layouts: autoload app/views/components and
-    # app/views/layouts so Wallets::TransactionRow, DashboardLayout, etc.
+    # app/views/layouts so Trees::Show, DashboardLayout, etc.
     # are resolvable by Zeitwerk without the Views:: wrapper.
     #
     # [ARCH.93] Обидва шляхи мусять стояти і в eager_load_paths, і це НЕ

@@ -12,16 +12,13 @@ uk:
     billing_email: Платіжний Email
     biomass_yield_kg: Вилучена біомаса (кг)
     bytecode_payload: Байткод
-    carbon_sequestration_coefficient: Коеф. поглинання CO₂
     cluster: Кластер
     config_sleep_interval_s: Інтервал сну (с)
-    crypto_public_address: Публічна крипто-адреса
     data_region: Регіон даних
     did: DID
     email_address: Email-адреса
     fire_resistance_rating: Вогнестійкість
     foliage_density: Щільність крони
-    hadron_kyc_status: Статус KYC
     hardware_verified: Верифікація обладнання
     ip_address: IP-адреса
     labor_hours: Трудо-години

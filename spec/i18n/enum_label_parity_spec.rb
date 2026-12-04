@@ -29,9 +29,8 @@ require "rails_helper"
 #     `Rails.application.routes`, а не enum моделі, тож вони не могли б стати
 #     рядком цього реєстру навіть після появи скоупа; вісь тримає власний
 #     сиблінг `spec/i18n/breadcrumb_segment_parity_spec.rb`.
-#   · Для `token_type` цей гейт тримає ЛИШЕ повноту набору. Що базова мітка
-#     дорівнює назві з контракту (`ERC20("…")`) — інша вісь, і її тримає
-#     `spec/quality/token_ticker_parity_spec.rb` разом із символом.
+#   · ⊕ [DOC-T.131 · W1] Рядок `BlockchainTransaction#token_type` і сусідня вісь «базова мітка =
+#     назва з контракту» (спека паритету тікера) знято разом із таблицею транзакцій.
 #   · Не перевіряє, що ВИКЛИКАЧ ходить через скоуп: сайт із `.humanize` повз
 #     спільну константу лишається тут зеленим (це вісь «одна деривація», і її
 #     тримає код-рев'ю + патерн `04_04 §12.14`).
@@ -61,11 +60,6 @@ registry = [
     name:   "TelemetryLog#bio_status",
     scope:  TelemetryLog::BIO_STATUS_LABEL_SCOPE,
     values: -> { TelemetryLog.bio_statuses.keys }
-  },
-  {
-    name:   "BlockchainTransaction#token_type",
-    scope:  BlockchainTransaction::TOKEN_TYPE_LABEL_SCOPE,
-    values: -> { BlockchainTransaction.token_types.keys }
   },
   {
     # [I18N.1] Найбільша родина дерева — і її сайти діляться на ТРИ роди вжитку

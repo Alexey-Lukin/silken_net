@@ -17,9 +17,6 @@ lt:
       not_assignee: Atlaisvinti įspėjimą gali tik priskirtas miškininkas arba administratorius.
       released: 'Įspėjimas #%{id} atlaisvintas.'
       resolved: Grėsmė lokalizuota.
-    blockchain_transactions:
-      invalid_status: 'Neteisingas būsenos filtras: %{value}.'
-      invalid_token_type: 'Neteisingas token_type filtras: %{value}.'
     firmwares:
       deployment_dispatched: Diegimo užsakymas v%{version} įtrauktas į eilę — Queen šliuzai jį paims kitame poll užklausime.
       deployment_era_mismatch: 'OTA atmesta: kontrakto ryšio era (ECB/CCM) nesutampa su klasterio Queen era, arba Queen dar neatsiuntė pulso, iš kurio skaitoma era.'

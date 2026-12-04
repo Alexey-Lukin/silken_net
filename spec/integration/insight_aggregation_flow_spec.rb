@@ -9,7 +9,7 @@ RSpec.describe "Insight generation and daily aggregation flow" do
   let(:tree_family) { create(:tree_family) }
 
   before do
-    silence_broadcasts!(:tree_map, :wallet_balance)
+    silence_broadcasts!(:tree_map)
     allow(AlertNotificationWorker).to receive(:perform_async)
     allow(EmergencyResponseService).to receive(:call)
     allow(ClusterHealthCheckWorker).to receive(:perform_async)

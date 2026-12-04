@@ -4,7 +4,7 @@
 class GatewayTelemetryLog < ApplicationRecord
   # PostgreSQL PK is composite (id, created_at) for declarative partitioning,
   # but Rails should use id alone for lookups, dom_id, and associations —
-  # otherwise record.id returns [id, created_at] (дзеркало BlockchainTransaction).
+  # otherwise record.id returns [id, created_at] (дзеркало TelemetryLog).
   self.primary_key = "id"
 
   # --- КОНСТАНТИ ПОРОГІВ (Single Source of Truth) ---

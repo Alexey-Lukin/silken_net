@@ -88,11 +88,6 @@ RSpec.describe "Turbo stream scope axis" do # rubocop:disable RSpec/DescribeClas
         proof: "spec/requests/api/v1/dashboard_controller_spec.rb",
         example: "subscribes each viewer to their OWN organization map stream"
       },
-      "app/views/components/blockchain_transactions/index.rb" => {
-        kind: :derived_org,
-        proof: "spec/requests/api/v1/blockchain_transactions_controller_spec.rb",
-        example: "subscribes each viewer to their OWN organization ledger stream"
-      },
       "app/views/components/firmwares/index.rb" => {
         kind: :derived_gateway,
         proof: "spec/requests/api/v1/firmwares_controller_spec.rb",
@@ -112,12 +107,9 @@ RSpec.describe "Turbo stream scope axis" do # rubocop:disable RSpec/DescribeClas
         kind: :record_ref,
         proof: "spec/requests/api/v1/actuators_controller_spec.rb",
         example: "returns 404 for an actuator from another organization"
-      },
-      "app/views/components/wallets/show.rb" => {
-        kind: :record_ref,
-        proof: "spec/requests/api/v1/wallets_controller_spec.rb",
-        example: "when the wallet belongs to another organization"
       }
+      # ⊕ [DOC-T.131 · W1] Обовʼязки `BlockchainTransactions::Index` (стрім леджера організації) і
+      # `Wallets::Show` (`[wallet, :transactions]`) знято разом із підписками.
     }
   end
 
@@ -174,12 +166,10 @@ RSpec.describe "Turbo stream scope axis" do # rubocop:disable RSpec/DescribeClas
   # обидва боки нижче, тож осліплий екстрактор дає 8 мертвих обовʼязків = червоне.)
   let(:producer_files) do
     %w[
-      app/models/blockchain_transaction.rb
       app/models/ews_alert.rb
       app/models/maintenance_record.rb
       app/models/organization.rb
       app/models/tree.rb
-      app/models/wallet.rb
       app/services/downlink/pending_queue_service.rb
       app/workers/actuator_command_worker.rb
       app/workers/gateway_staleness_sweep_worker.rb

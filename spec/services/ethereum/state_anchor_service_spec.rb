@@ -7,11 +7,10 @@ RSpec.describe Ethereum::StateAnchorService do
   let(:organization) { create(:organization) }
   let(:cluster) { create(:cluster, organization: organization) }
   let(:tree) { create(:tree, cluster: cluster) }
-  let(:wallet) { tree.wallet }
 
   before do
     allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to)
-    silence_broadcasts!(:wallet_balance, :tree_map)
+    silence_broadcasts!(:tree_map)
   end
 
   describe "#generate_state_root" do
@@ -31,19 +30,8 @@ RSpec.describe Ethereum::StateAnchorService do
       expect(result.keys).not_to include(:total_growth_points, :total_scc_supply, :total_sfc)
     end
 
-    # [DOC-T.131] Якір свідчить про дерева, не про емісію: баланс гаманця корінь не рухає.
-    # На старій формулі (бали в leaf0) цей пін червоний.
-    it "does NOT move the root when wallet balances change" do
-      freeze_time do
-        wallet.update!(scc_balance: 1000.0)
-        root1 = described_class.new.generate_state_root[:state_root]
-
-        wallet.update!(scc_balance: 2000.0)
-        root2 = described_class.new.generate_state_root[:state_root]
-
-        expect(root1).to eq(root2)
-      end
-    end
+    # [DOC-T.131] Якір свідчить про дерева, не про емісію. ⊕ [W1] Пін «баланс гаманця корінь не
+    # рухає» знято разом із гаманцем; гроші з leaf0 стереже приклад вище (`not_to include` сум).
 
     it "incorporates chain_hash from latest AuditLog" do
       user = create(:user, organization: organization)

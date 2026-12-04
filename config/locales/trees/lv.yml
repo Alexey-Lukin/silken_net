@@ -6,11 +6,9 @@ lv:
       empty_title: Nav reģistrētu hronikas notikumu
       event_types:
         alert: Trauksme
-        burning: Sadedzināšana
         fraud: Integritātes pārbaude
         homeostasis: Homeostāze
         maintenance: Apkope
-        minting: Emisija
         recovery: Atjaunošanās
         stress: Stress
       events:
@@ -20,11 +18,6 @@ lv:
       templates:
         alert:
           fallback_description: Trauksme aktivizēta
-        blockchain:
-          burned_description: Sadedzināts %{amount} tīklā %{network}
-          burned_title: "%{token} — sadedzināts"
-          minted_description: Emitēts %{amount} tīklā %{network}
-          minted_title: "%{token} — emitēts"
         fraud:
           description: 'AI sargs konstatēja anomāliju: novirze no klastera bāzlīnijas > %{deviation}%'
           title: AI sarga anomālija
@@ -66,23 +59,19 @@ lv:
       headings:
         biometrics: Mezgla tiešraides telemetrija
         deployment_matrix: Izvietojuma matrica
-        economic_yield: Uzkrātie izaugsmes punkti
         hardware_vault: Aparatūras drošības glabātuve
         maintenance: Apkopes rituāli un dziedināšanas vēsture
       labels:
         family: 'Dzimta: %{name}'
         family_unknown: Nezināms
         silent: KLUSS
-        unit: GP
         uplink_state: Augšupsaites stāvoklis
-        verified_balance: Punktu atlikums
       ledger:
         unknown_technician: Nezināms
       metadata:
         cluster: Klasteris
         coordinates: Koordinātas
       security:
-        address: Adrese
         cipher_suite: Šifru komplekts
         cipher_value: AES-128-ECB (LoRa kanāls, post-ARCH.42)
         integrity: Integritāte

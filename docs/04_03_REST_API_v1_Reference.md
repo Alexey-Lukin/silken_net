@@ -502,6 +502,8 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 >
 > ⚠️ **Оголошена стеля — гейт судить рівно пару (метод, шлях).** Колонки `Доступ`, `Controller#Action` і `Опис` він НЕ звіряє: право доступу живе в `before_action`-ланцюгу й політиках, а зіставляти його з прозою означало б доводити узгодженість двох наших описів, ніколи коректність. **Рядок із хибним `🔑 Auth` пройде зеленим** — ця вісь лишається ручним семантичним аудитом ([`00_06 §3.0`](00_06_SSOT_Documentation_Standard)). ⊕ Гейт свідомо виключає `PUT`, що ділить шлях **І** `controller#action` із власним `PATCH` — це авто-дзеркало `resources`, не авторський ендпоінт (без цього правила точність падає з 2/2 до 2/5). ⛔ І він свідомо **не має рядка в реєстрі** [`00_06 §3`](00_06_SSOT_Documentation_Standard): джерелом істини мусить бути живий роутер, тобто потрібен Rails-boot, якого джоба `docs_check` не робить — а CHECK E реверс-перевіряє дослівну команду у workflow, тож рядок став би вічно червоним. Дім форми — сама ця секція плюс шапка спеки.
 
+> ⚫ Рядки №40–43, 72–74, 78, 87, 111 і 119 (`/wallets/*` — список, деталі, баланс, метадані, леджер CSV, статус транзакції; `/blockchain_transactions/*` — список, деталі, on-chain фрейм; `/reports/carbon_absorption`; `/system_audits`) — знято зрізом W1 (2026-12-04) разом із маршрутами · тіло — тег `pre-w1-cut-2026-12-04`; [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131, присуд — [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W1». Номери не перевикористовуються.
+
 > 📐 **Межа ширша за стелю гейта, і вона про ЦЮ ТАБЛИЦЮ, не про документ:** §4 документує МАРШРУТ, роль і призначення, а форма відповіді живе в §2 (конверт) і §5 (per-endpoint тіла) — **для тих ендпоінтів, які §5 накриває**. Для решти гілок канон-дому немає, і носієм рішення про payload лишається коментар блупринта плюс пін над ним; питання «чи віддає гілка ПОНАД те, що показує сторінка» судить стеля ⚖️ 2026-11-04 — те, що той самий глядач бачить на будь-якій своїй сторінці (скіл `backend` #58a); відкрите класу — [`00_07`](00_07_Action_Plan_Tracker) SEC.36. 🔴 **І §5 проти блупринтів НЕ гейтований — розходження можливе й не червоніє нічим** (`route_doc_parity_spec` судить пару «метод, шлях», інші сторожі модуля 04 читають моделі й компоненти, не payload). Розходження вже траплялось: вимір 2026-11-04 знайшов шість розбіжних секцій (§5.2 · §5.3 · §5.5 · §5.9b · §5.12 · §5.14; §5.9b — удруге, після звірки 10-24), усі звірено з блупринтами того ж дня.
 
 ### 4.1 Браузерний контур (кореневі шляхи)
@@ -560,12 +562,6 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 37 | GET | `/gateways/:id/telemetry` | `telemetry#gateway_history` | 🔑 Auth | **Читання** збереженої телеметрії Gateway (Dashboard). ⚠️ **[ARCH.77]** Той самий шлях, інший метод: `POST` цього ж `/gateways/:id/telemetry` — машинний HTTP-uplink, §4.2 row 38. |
 | 39 | GET | `/telemetry/live` | `telemetry#live` | 🔑 Auth | Live-стрім телеметрії (HTML/Turbo) |
 | **💎 Гаманці та Контракти** | | | | | |
-| 40 | GET | `/wallets` | `wallets#index` | 🔑 Auth | Список гаманців організації |
-| 41 | GET | `/wallets/:id` | `wallets#show` | 🔑 Auth | Деталі гаманця + транзакції |
-| 42 | GET | `/wallets/:id/balance` | `wallets#balance` | 🔑 Auth | Баланс гаманця (JSON + Turbo Frame) |
-| 43 | GET | `/wallets/:id/metadata` | `wallets#metadata` | 🔑 Auth | Блокчейн-метадані (JSON + Turbo Frame) |
-| 119 | GET | `/wallets/:wallet_id/transactions/:id/status` | `wallets#transaction_status` | 🔑 Auth | Turbo Frame статусу однієї транзакції. ⚠️ Несе **`?created_at=`** — `blockchain_transactions` партиційована RANGE, тож без ключа резолв сканує всі партиції, а промах ТИХИЙ (скіл `backend` #59). Право переспитує `WalletPolicy#transaction_status? = show?`. **[DOC-T.87]** Рядка тут не було 17 діб при зеленому CI — саме цей випадок купив гейт парності роутер⟷таблиця |
-| 111 | GET | `/wallets/:id/ledger` | `wallets#ledger` | 🔑 Auth | CSV-вивантаження леджера гаманця (UI.7). Напрямок кожного рядка — деривація `#burn?` (знак `amount` напрямку не видає), одиниці стоять у заголовках колонок (`amount` = монети, `locked` = бали); стрімиться `CsvStreamable` |
 | 44 | GET | `/contracts` | `contracts#index` | 🔑 Auth | Список NaaS-контрактів |
 | 45 | GET | `/contracts/:id` | `contracts#show` | 🔑 Auth | Деталі NaaS-контракту |
 | 46 | GET | `/contracts/stats` | `contracts#stats` | 🔑 Auth | Фінансова аналітика |
@@ -598,14 +594,10 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | **⊙ Оракул (AI Insights)** | | | | | |
 | 70 | GET | `/oracle_visions` | `oracle_visions#index` | 🌿 Forester | AI-прогнози та SCC-врожайність |
 | **⛓️ Блокчейн** | | | | | |
-| 72 | GET | `/blockchain_transactions` | `blockchain_transactions#index` | 🔑 Auth | Список блокчейн-транзакцій. Query: `?token_type=` (allow-list з `BlockchainTransaction.token_types.keys`: `carbon_coin`, `forest_coin`, `cusd`), `?status=` (allow-list з `.statuses.keys`). Невідомі значення → `400 Bad Request`. **Дефолтне ВІКНО `?window=`** [UI.4]: без параметра віддається останні `LEDGER_WINDOW_DAYS` діб (таблиця RANGE-партиційна помісячно, тож вікно partition-shaped); `?window=all` знімає його. Будь-яке інше значення падає у вікно — fail-closed тут означає вужчий зріз, а не скан усіх партицій. **Зріз ОГОЛОШУЄТЬСЯ в самій відповіді** — `window.since` (ISO-8601, `null` = повна історія): без цього поля та сама адреса віддавала б урізаний набір без жодної ознаки того, що він урізаний. **Провенанс — ДВА поля, не одне** [ARCH.98/ARCH.101]: `tree_did` ⊥ `cluster_name`, бо cluster-sourced рухи гаманця не мають за побудовою, тож `tree_did` для них `null` — і HTML-комірка «Джерело» читає ту саму пару (розходження форматів = клас [`ARCH.90`](00_07_Action_Plan_Tracker)). |
-| 73 | GET | `/blockchain_transactions/:id` | `blockchain_transactions#show` | 🔑 Auth | Деталі транзакції. Та сама пара провенансу: `cluster_name` + `wallet` (з деревом) — **і з 2026-08-18 обидва ФОРМАТИ її несуть** [ARCH.101]: доти `cluster_name` віддавав лише блупринт, а HTML-сторінка на cluster-sourced рядку друкувала «гаманця не прив'язано» й джерела не називала взагалі, тобто дві репрезентації одного ендпоінта розходились (клас [`ARCH.90`](00_07_Action_Plan_Tracker)) |
-| 74 | GET | `/blockchain_transactions/:id/on_chain` | `blockchain_transactions#on_chain` | 🔑 Auth | On-chain верифікація (Turbo Frame) |
 | **🔔 Сповіщення** | | | | | |
 | 76 | GET | `/notifications/settings` | `notifications#settings` | 🔑 Auth | Поточні канали сповіщень |
 | **📊 Звіти** | | | | | |
 | 77 | GET | `/reports` | `reports#index` | 🔑 Auth | Зведена аналітика організації |
-| 78 | GET | `/reports/carbon_absorption` | `reports#carbon_absorption` | 🔑 Auth | Звіт CO₂-поглинання (JSON/CSV/PDF) |
 | 79 | GET | `/reports/financial_summary` | `reports#financial_summary` | 🔑 Auth | Фінансовий звіт (JSON/CSV/PDF) |
 | **🧠 Налаштування** | | | | | |
 | 80 | GET | `/settings` | `settings#show` | 👑 Admin | Налаштування організації |
@@ -618,7 +610,6 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 85 | POST | `/provisioning/register` | `provisioning#register` | 🌿 Forester | **Реєстрація нового вузла (Tree/Gateway) — HKDF key derivation.** ⚠️ **[ARCH.77]** Браузерний попри назву — `authorize_forester!` + `format.html`; машинного клієнта нема (фабричний тракт [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning) ходить rake-задачами у власному процесі, не HTTP). |
 | **⚙️ Системний Моніторинг** | | | | | |
 | 86 | GET | `/system_health` | `system_health#show` | 👑 Admin | Стан CoAP/Sidekiq/DB |
-| 87 | GET | `/system_audits` | `system_audits#index` | 🔑 Auth | Аудит синхронізації DB↔Blockchain |
 | **🌐 Локалізація** | | | | | |
 | 110 | POST | `/locale` | `locales#update` | 🌐 Public | Переключення локалі: cookie (**рік**, `expires:` ЯВНО — `cookies.permanent` дало б 20 років, тобто retention обирав би дефолт фреймворку проти заявленого в `b2c_tos_privacy`) + `I18n.locale` на поточний запит; значення валідується проти `available_locales` — перелік НЕ дублюється тут (він росте, [`04_04 §12.2`](04_04_Phlex_UI_and_Tailwind)). Залогіненому ще й **персиститься** в `users.locale` (guard дзеркалить [SEC.16] salt-stamp) — і причин ДВІ: пошта рендериться в Sidekiq, куди cookie не доїжджає, а від [I18N.3] колонка ще й є третім щаблем веб-резолву ([`04_04 §12.4`](04_04_Phlex_UI_and_Tailwind)), тобто переживає зміну пристрою. Редірект `back` |
 | **🩺 Health-проби (без автентифікації)** | | | | | |

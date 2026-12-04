@@ -15,7 +15,6 @@ en:
         heading: Active Threats
         nominal: No active threats. Sector is nominal.
       contract:
-        cluster_emission: Cluster Emission (SCC)
         empty: No active NaaS contract.
         heading: NaaS Contract
         status: Status

@@ -45,7 +45,12 @@ RSpec.describe "Phlex component eager-load perimeter", type: :model do
   it "вантажить КОЖЕН компонентний клас на старті, а не за першим запитом" do
     # Ліхтар: без нього приклад зелений на порожній множині — саме тому, що
     # `all_expected_cpaths` мовчки віддав би нуль при зміні фільтра.
-    expect(expected_component_names.size).to be >= 80,
+    # ⊕ [DOC-T.131 · W1] Переміряно 2026-12-04: 90 → 76 — чотирнадцять компонентів гаманців (9),
+    # леджера (3), аудиту supply (1) і звіту «carbon absorption» (1) пішли з поверхнями; свідома
+    # зміна популяції, підлога = живий лік. Відтворити: `bin/rails runner 'puts
+    # Rails.autoloaders.main.all_expected_cpaths.count { |p, c| p.end_with?(".rb") &&
+    # p.include?("/app/views/") && c != "ApplicationComponent" }'`.
+    expect(expected_component_names.size).to be >= 76,
       "очікуваних компонентів #{expected_component_names.size} — фільтр шляхів зламався, пін вакуумний"
 
     missing = expected_component_names - loaded_component_names

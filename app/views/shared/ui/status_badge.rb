@@ -6,7 +6,7 @@ module Views
     module UI
       class StatusBadge < ApplicationComponent
         STYLES = {
-          # AASM: BlockchainTransaction states
+          # Стани тижневого якоря (`EthereumAnchor`; AASM грошової транзакції знято зрізом W1)
           "pending"      => "bg-status-warning text-status-warning-text",
           # 🔴 [UI.3, 2026-08-19] `animate-pulse` ЗНЯТО з трьох станів — і не через
           # контраст (він теж падав), а тому, що пульс був ЄДИНИМ, чим ці стани

@@ -9,9 +9,7 @@ lt:
     index:
       empty_description: Naktinė analizė rašo tik kasdienes būklės suvestines. Sausros, emisijos ir bioįvairovės prognozių niekas negeneruoja, todėl matrica lieka tuščia.
       empty_title: Prognozės dar negaminamos.
-      expected_yield: Prognozuojama 24h emisija
       title: Strateginių prognozių matrica
-      yield_unit: SCC
     index_title: Oracle vizijos // Ateities matrica
     insight_types:
       biodiversity_trend: Biologinės įvairovės tendencija

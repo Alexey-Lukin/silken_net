@@ -12,10 +12,6 @@ RSpec.describe ApplicationWeb3Worker do
       def perform_with_handling(chain_name, resource_info = nil, &block)
         with_web3_error_handling(chain_name, resource_info, &block)
       end
-
-      def find_log(telemetry_log_id, created_at_iso, prefix: "[Test]")
-        find_telemetry_log_with_pruning(telemetry_log_id, created_at_iso, log_prefix: prefix)
-      end
     end
   end
 
@@ -26,8 +22,10 @@ RSpec.describe ApplicationWeb3Worker do
       expect(test_worker_class.ancestors).to include(Sidekiq::Job)
     end
 
-    it "sets default queue to web3" do
-      expect(test_worker_class.get_sidekiq_options["queue"]).to eq("web3")
+    # ⊕ [DOC-T.131 · W1] Черги `web3`/`web3_critical`/`web3_emission` знято разом із мінтом; дефолт — `web3_low`
+    # (черга якоря, що лишилась у `config/sidekiq.yml`).
+    it "sets default queue to web3_low" do
+      expect(test_worker_class.get_sidekiq_options["queue"]).to eq("web3_low")
     end
 
     it "sets default retry to 5" do
@@ -206,47 +204,7 @@ RSpec.describe ApplicationWeb3Worker do
     end
   end
 
-  describe "#find_telemetry_log_with_pruning" do
-    let(:cluster) { create(:cluster) }
-    let(:tree) { create(:tree, cluster: cluster) }
-    let!(:telemetry_log) { create(:telemetry_log, tree: tree) }
-
-    before do
-      silence_broadcasts!(:tree_map)
-    end
-
-    it "finds telemetry log with partition pruning" do
-      result = worker.find_log(telemetry_log.id_value, telemetry_log.created_at.iso8601(6))
-      expect(result).to eq(telemetry_log)
-    end
-
-    it "finds telemetry log without created_at_iso" do
-      result = worker.find_log(telemetry_log.id_value, nil)
-      expect(result).to eq(telemetry_log)
-    end
-
-    it "returns nil for non-existent log" do
-      allow(Rails.logger).to receive(:error).with(/не знайдено/)
-
-      result = worker.find_log(-1, Time.current.iso8601(6))
-
-      expect(result).to be_nil
-      expect(Rails.logger).to have_received(:error).with(/не знайдено/)
-    end
-
-    it "handles invalid ISO format gracefully" do
-      result = worker.find_log(telemetry_log.id_value, "not-a-valid-date")
-      expect(result).to eq(telemetry_log)
-    end
-
-    it "uses custom log_prefix" do
-      allow(Rails.logger).to receive(:error).with(/\[Solana\] TelemetryLog/)
-
-      worker.find_log(-1, nil, prefix: "[Solana]")
-
-      expect(Rails.logger).to have_received(:error).with(/\[Solana\] TelemetryLog/)
-    end
-  end
+  # ⊕ [DOC-T.131 · W1] `#find_telemetry_log_with_pruning` знято разом з останніми викликачами (мінт-воркери).
 
   describe "RPC_TRANSIENT_ERRORS constant" do
     it "includes expected error classes" do

@@ -10,10 +10,8 @@ class StatusBadgePreview < Lookbook::Preview
     render_with_template(template: "status_badge_preview/all_states")
   end
 
-  # @label Transaction States
-  def transaction_states
-    render_with_template(template: "status_badge_preview/transaction_states")
-  end
+  # ⊕ [DOC-T.131 · W1] Сценарій «Transaction States» (життєвий цикл `BlockchainTransaction`) знято разом
+  # із моделлю.
 
   # @label Interactive
   # @param status select { choices: [pending, processing, sent, confirmed, failed, issued, acknowledged, active, resolved, ignored, triggered, paid, expired, draft, fulfilled, cancelled, idle, updating, maintenance, faulty, dormant, removed, deceased, offline, maintenance_needed] }

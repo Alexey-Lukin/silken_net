@@ -161,7 +161,6 @@ class AlertDispatchService
     )
 
     Rails.cache.write(silence_key, true, expires_in: 30.minutes)
-    Organization.invalidate_expected_yield_cache(cluster&.organization_id)
     Rails.logger.warn "⚠️ [DCI DIVERGENCE] #{tree.did}: стан пристрою ≠ сервера за #{target_date} (сигнал, не вирок)"
 
     # [A-1 FIX: Transactional Outbox — Wiki 04_02 §2 AlertDispatchService]
@@ -237,10 +236,6 @@ class AlertDispatchService
       Rails.logger.info "🔕 [EWS DEDUP] #{alert_type} | #{tree.did}: активний алерт цього типу вже є — дубль не створюємо, тишу поновлено."
       return
     end
-
-    # [ІНВАЛІДАЦІЯ КЕШУ]: Критичні аномалії мають негайно оновити прогноз Оракула,
-    # щоб Dashboard не показував застарілий "оптимістичний" прогноз під час катастрофи.
-    Organization.invalidate_expected_yield_cache(cluster&.organization_id)
 
     Rails.logger.warn "🚨 [EWS ALERT] #{alert_type} | #{tree.did}"
 

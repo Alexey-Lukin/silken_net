@@ -11,7 +11,7 @@ RSpec.describe Api::V1::TreeFamiliesController, type: :request do
   let(:subscriber_token) { subscriber.generate_token_for(:api_access) }
   let(:headers) { { "Authorization" => "Bearer #{admin_token}" } }
   # [SEC.36] Вигляд `TreeFamilyBlueprint :show` — рівно поля `TreeFamilies::Show`.
-  let(:show_page_keys) { %w[id name scientific_name carbon_sequestration_coefficient bark_thickness foliage_density fire_resistance_rating] }
+  let(:show_page_keys) { %w[id name scientific_name bark_thickness foliage_density fire_resistance_rating] }
   let(:subscriber_headers) { { "Authorization" => "Bearer #{subscriber_token}" } }
   # Мутації TreeFamily = глобальні money/fraud-константи → лише super_admin (SEC).
   let(:super_admin) { create(:user, :super_admin, organization: organization) }
@@ -129,8 +129,7 @@ RSpec.describe Api::V1::TreeFamiliesController, type: :request do
       {
         tree_family: {
           name: "Silver Birch",
-          scientific_name: "Betula pendula",
-          carbon_sequestration_coefficient: 1.2
+          scientific_name: "Betula pendula"
         }
       }
     end
@@ -138,8 +137,7 @@ RSpec.describe Api::V1::TreeFamiliesController, type: :request do
     let(:invalid_params) do
       {
         tree_family: {
-          name: "",
-          carbon_sequestration_coefficient: nil
+          name: ""
         }
       }
     end

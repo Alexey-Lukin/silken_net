@@ -48,48 +48,37 @@
 #
 # 🔴 ЩО СПРАЦЮЄ НА ПОРОЖНЬОМУ СТЕКУ — читати ПЕРЕД першим імпортом (виміряно 2026-08-29).
 # Переважна більшість правил несе `noDataState: OK`, тож на стеку без метрик вони
-# мовчать. ЧОТИРИ несуть інше, і всі чотири почнуть сигналити з першої хвилини —
+# мовчать. ДВА несуть інше, і обидва почнуть сигналити з першої хвилини —
 # не через дефект, а тому, що їхнє твердження ЗАРАЗ ПРАВДИВЕ (нічого не задеплоєно):
 #   · sn-alert-scrape-target-down     (noData: Alerting) — СВІДОМО: «даних немає» і Є
 #     подія («мета-алерт проти сліпоти»). Гасне з першим живим скрейпом.
-#   · sn-alert-web3-queue-critical    (noData: NoData) — «не бачу черги».
 #   · sn-alert-oracle-balance-critical(noData: NoData) — «не читаю баланс оракула».
-#   · sn-alert-mint-stall-depth       (noData: NoData) — «зонд застряглої емісії не біжить».
-#     🔴 ⚠️ ЦЕ ФОРМУЛЮВАННЯ ЗВУЖЕНО ВИМІРОМ 2026-09-06: `NoData` приходить, лише коли ряд
-#     ЗНИКНЕ — тобто на рестарті ПРОЦЕСУ. Голодування ВОРКЕРА (писач `MintStallProbeWorker`
-#     сидить у черзі `web3_emission`(9) — нижче лише `low`(10); після фліпу — найнижча
-#     грошового процесу, ARCH.59) лишає ряд ЗАМЕРЗЛИМ, не порожнім,
-#     і це правило його не бачить. Тобто воно накриває смерть процесу, не голодування воркера
-#     — носить імʼя властивості, якої не тримає. Лік того самого роду, що для money-path:
-#     штамп `*_timestamp_seconds` після повного проходу (`00_07` S2.4 — нога решти писачів; `MintStallProbeWorker` озброєно 2026-11-04, ARCH.59).
-#     ⊕ 🔴 [2026-11-04, adversarial-ревʼю] І смерть ПРОЦЕСУ це правило теж НЕ бачить:
-#     безлейблова серія живе в КОЖНОМУ процесі, web тримає 0 від бута, `max by (slot)` бере
-#     його — смерть job дає 0 → OK, не NoData (механізм виміряно на живому стеку для
-#     tree-sweep, `sn-alert-tree-sweep-stale` нижче). ✅ Лік збудовано того ж дня:
-#     `sn-alert-mint-stall-probe-stale` над штампом ловить обидві смерті.
-#     ⚠️ NoData тут настає лише коли гасне ВЕСЬ слот (виміряно 2026-11-04: canopy зупинено,
-#     правило стоїть `nodata`) — тоді ж мовчить і штамп; ловить sn-alert-scrape-target-down.
+#   (Ще два зі списку 2026-08-29 — `sn-alert-web3-queue-critical` і `sn-alert-mint-stall-depth`,
+#   разом зі штампом свіжості `sn-alert-mint-stall-probe-stale` — знято зрізом W1, DOC-T.131.
+#   Урок, що лишається: `NoData` приходить, лише коли ряд ЗНИКНЕ; безлейблова серія живе в
+#   КОЖНОМУ процесі, тож смерть job-процесу дає 0 → OK, і ловить її лише штамп
+#   `*_timestamp_seconds` — `sn-alert-tree-sweep-stale`, `sn-alert-ethereum-anchor-sample-stale`.)
 # ⚠️ Наслідок для ПОРЯДКУ дій, а не для правил: імпорт БЕЗ contact point безпечний
 # (правила сідають і мовчать у нікуди), а `ALERT_CONTACT_*` до першого деплою
-# перетворює ці чотири на постійний потік — тобто вчить канал бути шумом ще до того,
+# перетворює ці правила на постійний потік — тобто вчить канал бути шумом ще до того,
 # як зʼявиться перша справжня подія. Скрипт ІДЕМПОТЕНТНИЙ: контакт-поінт додається
 # повторним прогоном тією ж командою, коли деплой відбувся.
 #
 # ⚖️ ПРИСУД founder 2026-08-30 — ХАЙ КРИЧАТЬ; глушити НЕ будемо. Контакт-поінт уже
-# задротований, і ці чотири справді почали слати. Запропоновано Grafana Silence зі
+# задротований, і тодішні чотири справді почали слати. Запропоновано Grafana Silence зі
 # строком до дня деплою — ВІДХИЛЕНО. ⛔ Не перевідкривати: підстава в тому, що
 # silence тут глушив би не шум, а рівно той сигнал, заради якого механізм
 # будували, — «мовчання приладу є інцидентом». Глушник, поставлений ДО того, як
 # прилад уперше заговорив, знімається вже після того, як до тиші звикли; а
 # безстроковий ще й мовчатиме в день деплою — тобто саме тоді, коли ці чотири
-# вперше стануть осмисленими.
+# вперше стануть осмисленими (з 2026-12-04 у списку два — W1).
 # 🔴 **ПРИСУД ЧАСТКОВО ПЕРЕВЕРНУТО ⚖️ founder 2026-09-03, і ⛔ «не перевідкривати» вище
 # описує стан 08-30, не чинний.** Silence НА `sn-alert-scrape-target-down` × `slot=production`
 # СТВОРЕНО 2026-09-03 (поточний строк — у самому глушнику й у нозі `00_07` S2.4).
 # Що змінилось: підстава відмови була «глушник ДО першого слова приладу», а тут прилад
 # УЖЕ заговорив і каже ПРАВДУ — три production-таргети чесно `up=0`, бо production не
 # деплоївся, тобто це не шум і не сигнал, а вічно-червоний канал, який навчає ігнорувати.
-# ⛔ Що НЕ перевернуто й лишається чинним: решта трьох правил цього списку НЕ глушаться,
+# ⛔ Що НЕ перевернуто й лишається чинним: решта правил цього списку НЕ глушиться,
 # і матчер СВІДОМО вузький (`alertname` І `slot`), щоб справжня продова аварія після
 # рендера не була заглушена заодно. Строк тут — ДАТА, а умова — ПОДІЯ (перший
 # production-рендер), і подія до строку може не настати, тож дію в день строку несе
@@ -208,53 +197,6 @@ groups:
           team: ops
 
       # -----------------------------------------------------------------------
-      # P0: web3_critical queue overflow — мінтинг SCC заблокований
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-web3-queue-critical
-        title: "🔴 web3_critical queue overflow (SCC minting blocked)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 600, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              # max: Redis-global gauge — guard against duplicate series if a
-              # second scrape target ever samples it (06_03 §2.9).
-              expr: max by (slot) (silkennet_sidekiq_queue_size{queue="web3_critical"})
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [100], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: NoData
-        execErrState: Error
-        for: 5m
-        annotations:
-          summary: "web3_critical queue = {{ $values.B.Value }} jobs (>100). SCC minting pipeline заблокований."
-          description: "Черга web3_critical переповнена. Chainlink/IoTeX workers не встигають дренувати. Перевір: Sidekiq workers running, Web3 RPC healthy, no poison pill job."
-          runbook_url: "docs/04_02_Business_Logic_and_Services.md#blockchainmintingservice"
-        labels:
-          severity: critical
-          component: sidekiq
-          team: backend
-
-      # -----------------------------------------------------------------------
       # P0: Fraud detected — атака або hardware tamper
       # -----------------------------------------------------------------------
       - uid: sn-alert-fraud-detected
@@ -345,12 +287,12 @@ groups:
           # у метриці Є, а текст посилав оператора робити руками те, що дашборд уже
           # показує. ⚠️ Чого метрика справді НЕ дає — це `nonce`, тобто відповіді
           # «нуль-як-ПОЧАТОК ⊥ нуль-як-НАСЛІДОК»; її дає зонд `rake treasury:balances`
-          # (READ-ONLY, не мутує стан — на відміну від `Treasury::MonitorService`, який
-          # у тому ж проході створює й закриває EwsAlert). Дискримінатор рівнів
+          # (READ-ONLY, не мутує стан — на відміну від семплера `EthereumAnchorSamplerWorker`,
+          # який у тому ж проході створює й закриває EwsAlert; грошовий монітор знято зрізом W1). Дискримінатор рівнів
           # (`balance.zero?` ⊥ `balance < MIN`) живе в ЧОТИРЬОХ Ruby-сервісах —
           # ethereum-якір дістав його аж 2026-09-06, доти свіп його проминув.
           description: "Oracle-підписант ({{ $labels.signer }}) НЕ МАЄ достатньо коштів — його web3-шлях заблокується при 0. ⚠️ Розрізни ДВА стани: `ratio = 0` означає баланс РІВНО НУЛЬ, і при `nonce = 0` це НЕ ПРОВІЖИНЕНО (гаманець не поповнювали — не шукай витік); `0 < ratio < 1` означає вичерпання. Обидва вироки одним прогоном: `rake treasury:balances` (read-only, дає адресу, баланс і nonce). Поповнення — через multisig: docs/05_03_Tokenomics_SCC_and_SFC.md"
-          runbook_url: "docs/05_02_Proof_of_Growth_Pipeline.md#усі-шляхи-до-walletlock_and_mint-guard-inventory-doc7"
+          runbook_url: "docs/05_04_Ethereum_L1_State_Anchor.md"
         labels:
           severity: critical
           component: web3
@@ -404,7 +346,7 @@ groups:
       # Таргетів ПʼЯТЬ (production silken-web:80 / silken-job:9394 / silken-coap:9395 + canopy-web:80 /
       # canopy-job:9394 зі `slot` на таргеті — DNS-аліаси ролей у docker-мережі kamal, ⚖️ OPS.37
       # 2026-08-30 + 2026-09-03) — min by (slot, process) називає
-      # КОТРИЙ саме впав; job=0 значить money-path SLO-лічильники більше не
+      # КОТРИЙ саме впав; job=0 значить лічильники інтейку й якоря більше не
       # надходять (алерти нижче тихо гаснуть — це мета-алерт проти сліпоти).
       # coap-таргет = ДОРМАНТНА Kamal-роль `coap` (fallback до systemd-демона на
       # анкорі, який і є PRIMARY і лежить поза scrape — 06_03 §2.9(б)); його up=0
@@ -443,7 +385,7 @@ groups:
         for: 5m
         annotations:
           summary: "Scrape-таргет {{ $labels.process }} down ≥5m — його метрики в Grafana заморожені."
-          description: "Alloy не може зняти /metrics з процесу {{ $labels.process }}. job=0 → money-path/telemetry-лічильники осліпли (P0-алерти на них тихо гаснуть). Перевір роль (`kamal app details`), embedded-експортер (MetricsExporter), network-alias ролі в config/deploy.yml (silken-web/-job/-coap) і чи біжить accessory (`kamal accessory details alloy`). 06_03 §2.9. NoData → Alerting: зникнення УСІХ up-серій = сам Alloy впав."
+          description: "Alloy не може зняти /metrics з процесу {{ $labels.process }}. job=0 → лічильники телеметрії й якоря осліпли (P0-алерти на них тихо гаснуть). Перевір роль (`kamal app details`), embedded-експортер (MetricsExporter), network-alias ролі в config/deploy.yml (silken-web/-job/-coap) і чи біжить accessory (`kamal accessory details alloy`). 06_03 §2.9. NoData → Alerting: зникнення УСІХ up-серій = сам Alloy впав."
         labels:
           severity: critical
           component: observability
@@ -493,148 +435,11 @@ groups:
           severity: critical
           component: gateway
           team: ops
-
-      # -----------------------------------------------------------------------
-      # P0: db↔on-chain SCC drift [G2]. ChainAuditService |Σmints−Σburns − totalSupply|.
-      # Ненульова дельта = ledger-баг або несанкціонований on-chain mint/burn.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-chain-audit-drift
-        title: "🔴 SCC ledger drift (DB total ≠ on-chain totalSupply)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 1800, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: max by (slot) (silkennet_chain_audit_delta)
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0.0001], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 15m
-        annotations:
-          summary: "SCC drift = {{ $values.B.Value | printf \"%.4f\" }} (DB mints−burns vs on-chain totalSupply)."
-          description: "ChainAuditService виявив розбіжність DB-обліку SCC і on-chain totalSupply понад поріг. Можливий ledger-баг, пропущений confirm/fail, або несанкціонований on-chain mint/burn. Звір ChainAuditService.call, останні confirmed mint/burn tx. 05_02 / 05_03."
-          runbook_url: "docs/05_03_Tokenomics_SCC_and_SFC.md"
-        labels:
-          severity: critical
-          component: web3
-          team: ops
-
-  # ---------------------------------------------------------------------------
   - orgId: 1
     name: silkennet-p1-warning
     folder: SilkenNet
     interval: 1m
     rules:
-      
-      # -----------------------------------------------------------------------
-      # P1: партиційний промах у lookup'ах — ОБИДВА носії класу (INF.26).
-      # Обидві метрики носили ГОТОВЕ Grafana-правило у власному коментарі
-      # ініціалізатора, якого ніхто не переніс у yaml; вирази взято ЗВІДТИ
-      # дослівно, щоб yaml не міг розійтися з кодом-джерелом.
-      # ⚠️ Стеля названа: у telemetry-виразі фільтр `caller` уже несе присуд
-      # «cold paths acceptable, hot paths page», а money-двійник фільтра НЕ
-      # має — його два викликачі беруть ключ прямо з URL-параметра, тож
-      # одиничний кривий рядок клієнта є легальним хітом. Розводить їх саме
-      # `for:` — стійкий rate означає СИСТЕМНОГО викликача, не одну адресу.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-telemetry-unpruned-lookups
-        title: "⚠️ TelemetryLog lookups without partition pruning"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 300, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: "rate(silkennet_telemetry_log_unpruned_lookups_total{caller=~\".*Worker:.*\"}[5m])"
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 5m
-        annotations:
-          summary: "Гарячий викликач читає TelemetryLog без партиційного прунінгу ({{ $values.B.Value }}/s)."
-          description: "Викликач із Worker-класу звертається до партиційованої `telemetry_logs` без `created_at_iso` (або з невалідним ISO8601) → повний скан замість однієї партиції. Знайди викликача за міткою `caller` і передай ключ через One-Home `TelemetryLog.partition_pruned(iso, metric_caller:)`. CLAUDE.md §6 / 04_01 §0."
-          runbook_url: "docs/04_01_Data_Models_and_Entities.md"
-        labels:
-          severity: warning
-          component: telemetry
-          team: ops
-
-      - uid: sn-alert-blockchain-tx-unpruned-lookups
-        title: "⚠️ BlockchainTransaction lookups without partition pruning (money twin)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 300, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: "rate(silkennet_blockchain_transaction_unpruned_lookups_total[5m])"
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 15m
-        annotations:
-          summary: "Гроші читаються без партиційного прунінгу ({{ $values.B.Value }}/s стійко за 15 хв)."
-          description: "Звертання до партиційованої `blockchain_transactions` без `created_at` → повний скан на найдорожчій таблиці money-path. Два викликачі (`wallets#transaction_status`, `blockchain_transactions#show`) беруть ключ з URL, тож одиничний хіт може бути кривим рядком клієнта — стійкий rate означає системного викликача. One-Home: `find_with_partition_pruning` (один рядок) / `where_ids_pruned` (набір). CLAUDE.md §6."
-          runbook_url: "docs/04_01_Data_Models_and_Entities.md"
-        labels:
-          severity: warning
-          component: web3
-          team: ops
 
       # -----------------------------------------------------------------------
       # P1: Per-tree тиша — dead-man switch Солдата (SILENCE-1, 06_08 §1.3).
@@ -791,7 +596,7 @@ groups:
         for: 2m
         annotations:
           summary: "RPC errors = {{ $values.B.Value | printf \"%.1f\" }}/хв на {{ $labels.network }} / {{ $labels.error_type }}."
-          description: "RPC провайдер деградує. Перевір: Alchemy status page, circuit breaker state (silkennet_rpc_circuit_breaker_open). При відкритому circuit breaker — fallback RPC може бути також нестабільний."
+          description: "RPC провайдер деградує. Перевір: Alchemy status page. Відповідь вузла про наш запит (revert, nonce too low) сюди не рахується — лише транспорт (`Web3::NodeAnswer.answered?`)."
         labels:
           severity: warning
           component: web3
@@ -842,9 +647,8 @@ groups:
 
       # -----------------------------------------------------------------------
       # P1: Sidekiq DeadSet non-empty — job exhausted all retries [ARCH.45].
-      # Money-path job (mint) у DeadSet = stranded
-      # funds/tx без авто-відновлення (in-flight guard не діє — job уже не в черзі)
-      # → потребує ручної звірки. 06_03 §2.8 money-path SLO.
+      # Job у DeadSet = робота без авто-відновлення (in-flight guard не діє — job уже
+      # не в черзі) → потребує ручної звірки. 06_03 §2.8.
       # -----------------------------------------------------------------------
       - uid: sn-alert-sidekiq-deadset
         title: "⚠️ Sidekiq DeadSet non-empty (job exhausted retries)"
@@ -880,144 +684,12 @@ groups:
         for: 5m
         annotations:
           summary: "Sidekiq DeadSet = {{ $values.B.Value | printf \"%.0f\" }} job(s) вичерпали retry."
-          description: "Job(и) вичерпали всі retry і осіли в DeadSet. Money-path (mint) тут = можливі stranded funds/tx без авто-відновлення (in-flight guard не діє — job не в черзі). Перевір Sidekiq Web UI → Dead, звір money-path tx у :pending/:sent. ARCH.45 / 06_03 §2.8."
+          description: "Job(и) вичерпали всі retry і осіли в DeadSet. Тут = робота без авто-відновлення (in-flight guard не діє — job не в черзі). Перевір Sidekiq Web UI → Dead, звір якорі в :sent. ARCH.45 / 06_03 §2.8."
           runbook_url: "docs/05_02_Proof_of_Growth_Pipeline.md"
         labels:
           severity: warning
           component: sidekiq
           team: ops
-
-      # -----------------------------------------------------------------------
-      # P1: BlockchainTransaction stuck in :manual_review [G1]. Double-spend guard
-      # queue — tx з невідомим on-chain-станом і заблокованими коштами. Перша ж
-      # грошова аномалія (ambiguous mint broadcast) осідає сюди тихо.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-manual-review-depth
-        title: "⚠️ BlockchainTransaction manual_review non-empty (funds locked, needs reconcile)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 1800, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: max by (slot) (silkennet_blockchain_manual_review_depth)
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 15m
-        annotations:
-          summary: "{{ $values.B.Value | printf \"%.0f\" }} tx у :manual_review (кошти заблоковані)."
-          description: "BlockchainTransaction у :manual_review = double-spend guard: on-chain-стан невідомий, кошти в locked_balance до ручної звірки. Звір tx на Polygonscan/Solana Explorer, реконсайл вручну (немає авто-резолву — це навмисно). ARCH.45 / 05_02."
-          runbook_url: "docs/05_02_Proof_of_Growth_Pipeline.md"
-        labels:
-          severity: warning
-          component: web3
-          team: ops
-
-      # -----------------------------------------------------------------------
-      # P1: growth_points у limbo [G1]. locked_points на незавершених :sent/:manual_review
-      # tx старше 1h — кошти форестера ні витрачені, ні звільнені (stuck-strand class).
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-blockchain-limbo
-        title: "⚠️ Money-path limbo (growth_points locked >1h on unsettled tx)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 1800, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: max by (slot) (silkennet_blockchain_limbo_locked_total)
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 30m
-        annotations:
-          summary: "{{ $values.B.Value | printf \"%.0f\" }} growth_points у limbo (locked >1h на незавершених tx)."
-          description: "locked_points на :sent/:manual_review tx старше 1h — кошти форестера застрягли (ні витрачені, ні звільнені). Звір застряглі tx (BlockchainConfirmationWorker / StuckSentTransactionSweeperWorker мали б їх дорезолвити); тривалий limbo = зламаний reconcile. ARCH.45/ARCH.55 / 05_02."
-          runbook_url: "docs/05_02_Proof_of_Growth_Pipeline.md"
-        labels:
-          severity: warning
-          component: web3
-          team: ops
-
-      # -----------------------------------------------------------------------
-      # P1: RPC Circuit Breaker Open
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-circuit-breaker
-        title: "⚠️ RPC circuit breaker open"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 300, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: silkennet_rpc_circuit_breaker_open
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                # gauge = 1.0 when breaker open (resilient_client set_circuit_breaker_gauge); gt 0 fires, gt 1 never would
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 2m
-        annotations:
-          summary: "Circuit breaker OPEN для провайдера {{ $labels.provider }}. Fallback RPC активний."
-          description: "Web3::ResilientClient вимкнув провайдер {{ $labels.provider }} після 3 consecutive failures. Fallback URL активний. Перевір provider status page та відновлення."
-        labels:
-          severity: warning
-          component: web3
-          team: backend
 
       # -----------------------------------------------------------------------
       # P2: Displayed tree-count drift [SLASH-1]
@@ -1105,305 +777,6 @@ groups:
           severity: critical
           component: treasury
           team: ops
-
-      # -----------------------------------------------------------------------
-      # P1: Treasury monitor pass has not COMPLETED — свідок свіжості ґейджів проходу
-      # -----------------------------------------------------------------------
-      # 🔴 Правило-сусід вище ловить «не змогли ПРОЧИТАТИ баланс» — тобто смерть
-      # ОДНОГО каналу, і лише того, що йде через `check_balance`. Воно СЛІПЕ до другої
-      # половини: `Treasury::MonitorService` пише алертовані ґейджі трьох родів
-      # (money-path · mint-volume · oracle-ratio), і три його підпроходи мають
-      # ВЛАСНИЙ ковтальний `rescue`, який свідомо не валить monitor-цикл. Проковтнув —
-      # ґейджі застигають на останньому значенні, а їхні правила читають ЗАМЕРЗЛЕ
-      # число як здорове. Плюс друга смерть: воркер не біг узагалі (черга `web3_low`
-      # = 8-ма з девʼяти у strict-priority), і тоді жоден `rescue` не спрацює, бо коду
-      # не було.
-      # ⛔ `noDataState: NoData` цих двох не розводить У ПРИНЦИПІ: він приходить, лише
-      # коли ряд ЗНИКНЕ (рестарт процесу), а голодування черги лишає ряд ЗАМЕРЗЛИМ.
-      # ✅ Форма — та сама, що вже ратифікована двічі (`sn-alert-partition-sampler-stale`
-      # ARCH.70 · `sn-alert-tree-sweep-stale` SILENCE-1): ПОЗИТИВНЕ твердження про
-      # застій приладу. Штамп ставиться в `perform` лише коли ОБИДВА підпроходи, що пишуть
-      # алертовані ґейджі, доповіли завершення, тож він накриває обидві смерті однією величиною.
-      # 🔴 **`> 0` ТУТ НЕМА, І ЦЕ ВИВЕДЕНО, А НЕ СКОПІЙОВАНО** (2026-09-06). Безлейбловий
-      # ґейдж `prometheus-client` реєструє з ЗНАЧЕННЯМ 0.0 від старту процесу (виміряно:
-      # `values={{}=>0.0}`), тож `> 0` викидає серію, вектор стає порожнім, `reduce` віддає
-      # NoData — і при `noDataState: OK` правило ЗЕЛЕНЕ. Тобто фільтр робить його сліпим
-      # рівно до смерті (Б): рестарт job-контейнера обнуляє штамп, sidekiq-cron не піднявся
-      # — і ніхто не дізнається НІКОЛИ. ⛔ А купує фільтр нуль: `for: 30m` довший за крон
-      # `*/15`, тож здоровий рестарт резолвиться в Pending, не дійшовши до Firing.
-      # ⚠️ У `sn-alert-partition-sampler-stale` фільтр ЛЕГІТИМНИЙ і лишається — там крон
-      # ДОБОВИЙ (`30 0 * * *`), тобто `for` 24-годинну діру накрити не може за побудовою.
-      # Правило: `> 0` виправданий рівно тоді, коли каденс писача ДОВШИЙ за вікно `for`.
-      # 📐 ВИМІРЯНО НА ЖИВОМУ СТЕКУ 2026-09-06 — без цього абзацу фільтр повернуть:
-      # нульова серія тут РЕАЛЬНА і ПОСТІЙНА. Реєстр у кожного процесу свій, а штамп
-      # пише job — тож `{process="web"}` тримає 0 від бута назавжди (виміряно:
-      # `tree_sweep_timestamp{slot=canopy,process=web}=0` поруч зі здоровим job-штампом).
-      # ⛔ Побачивши цей нуль, НЕ «лагодь» його фільтром: його роботу вже робить
-      # `max by (slot)` — воно збирає процеси слоту й бере справжній штамп (виміряно:
-      # застій 67 с, правило тихе). А коли job-процес помирає, лишається САМЕ той нуль —
-      # і правило нарешті ГОВОРИТЬ. `max` дає і тишу в нормі, і голос у дефекті;
-      # `> 0` забирав друге, не додаючи першого.
-      # 📏 Поріг 2 год виведено з ПРЕДМЕТА, не з каденсу (×2 = 30 хв червоніло б на
-      # деплоях і на затримці `web3_low`): `silkennet_blockchain_limbo_locked_total`
-      # рахує кошти, застряглі ПОНАД ГОДИНУ, тож стела 2 год = найдовше вікно, за яке
-      # реальне лімбо ще не встигає стати невидимим. Це 8 пропущених прогонів — гикавкою
-      # не пояснити.
-      # ⚠️ ОГОЛОШЕНА СТЕЛЯ й подія її перегляду: щойно ARCH.62-детектор увімкнуть
-      # (`mint_max_scc_per_window > 0`), поріг мусить упасти до 1 год — `MINT_CIRCUIT_TTL`
-      # рівно годину, і мертвий монітор ТИХО роззброює mint-circuit-breaker, бо нікому
-      # його ре-тріпнути. Сьогодні детектор вимкнено, тож наслідок латентний.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-treasury-monitor-stale
-        title: "⚠️ Treasury monitor pass has not completed for 2h (money-path gauges are frozen)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 3600, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: time() - max by (slot) (silkennet_treasury_monitor_timestamp_seconds)
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [7200], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 30m
-        annotations:
-          summary: "Прохід treasury-monitor не ЗАВЕРШУВАВСЯ {{ $values.B.Value | printf \"%.0f\" }} с (>2 год) — money-path ґейджі показують ОСТАННЄ ВІДОМЕ, не поточне."
-          description: "TreasuryMonitorWorker (cron */15, config/sidekiq.yml, черга web3_low) не доходить до штампа: або не запускається, або один із двох алертованих підпроходів (money-path · mint-volume) падає в свій ковтальний rescue. Наслідок ТИХИЙ і саме тому дорогий — замерзають silkennet_blockchain_manual_review_depth · _limbo_locked_total · chain_audit_delta · mint_volume_window_scc, а їхні власні правила лишаються зеленими над старим числом. Глибини якоря сюди НЕ входять — їх знімає окремий семплер зі своїм правилом sn-alert-ethereum-anchor-sample-stale. ⚠️ Ще один ґейдж проходу — oracle_balance_ratio — сюди СВІДОМО не входить: його тишу вже озвучує sn-alert-treasury-check-errors (INF.26), і подвійне свідчення зробило б із кожного провайдер-аутеджу ще й stale-тривогу. Дії: sidekiq-cron, глибина черги web3_low, потім лог '🛑 [Treasury]' — він називає, який саме підпрохід проковтнув. 00_07 S2.4 / 06_03 §2.9."
-        labels:
-          severity: warning
-          component: treasury
-          team: ops
-
-      # -----------------------------------------------------------------------
-      # P1: Mint SLO breach — «≥80% mint success during a single chain outage»
-      # (канонічна ціль 06_08 §2.4; вимірювання = success/attempts за 1h вікно).
-      # PromQL-guard `and (attempts > 0)`: без спроб вираз порожній → NoData →
-      # OK (тихий ліс без мінтів ≠ SLO-порушення). Інші грошові
-      # ratios канонічної цілі ще не мають — пороги калібруються з перших
-      # live-вікон (00_07 S2.4), тут свідомо не вигадуються.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-mint-slo-breach
-        title: "🟠 Mint SLO breach (<80% success over 1h)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 3600, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: '(sum by (slot) (increase(silkennet_mint_success_total[1h])) / sum by (slot) (increase(silkennet_mint_attempts_total[1h]))) and (sum by (slot) (increase(silkennet_mint_attempts_total[1h])) > 0)'
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0.8], type: lt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 10m
-        annotations:
-          summary: "Mint success-rate за 1h = {{ $values.B.Value | printf \"%.0f%%\" }} (<80% SLO)."
-          description: "SLO 06_08 §2.4: ≥80% mint-спроб мають broadcast'итись навіть при відмові одного чейна (Per-Chain Fallback Matrix). Нижче — перевір RPC-здоровʼя (circuit breakers), web3_critical чергу, DeadSet, газ на Oracle-гаманцях."
-        labels:
-          severity: warning
-          component: web3
-          team: backend
-
-      # -----------------------------------------------------------------------
-      # P1: Mint-volume anomaly [ARCH.62] — агрегатний сплеск обсягу мінту, який
-      # per-tx guards + MAX_SUPPLY-стеля НЕ ловлять (firmware/pipeline-баг чи тихо
-      # зловжитий MINTER-ключ). Комплемент до ex-post-clawback (ARCH.53/SLASH-1
-      # §3.3): обмежує blast-radius у вікні детекції. Ruby-детектор
-      # (Treasury::MonitorService) має власний DAO-tunable поріг + опц.
-      # circuit-break; цей Grafana-поріг — НЕЗАЛЕЖНИЙ operator-side ceiling
-      # (placeholder ~MAX_SUPPLY, калібрується вниз з перших live-вікон, як
-      # mint-slo). gauge = rolling-1h заминчений обсяг per token_type.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-mint-volume-anomaly
-        title: "🟠 Mint volume anomaly (aggregate mint spike)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 600, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: max by (slot, token_type) (silkennet_mint_volume_window_scc)
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [1000000000], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 10m
-        annotations:
-          summary: "Заминчено {{ $values.B.Value | printf \"%.0f\" }} {{ $labels.token_type }} за 1h — можливий агрегатний mint-сплеск."
-          description: "silkennet_mint_volume_window_scc перевищив operator-ceiling. per-tx guards + MAX_SUPPLY не ловлять агрегатну аномалію — можливий firmware/pipeline-баг або зловжитий MINTER-ключ (SEC.17 ENV-plaintext). Звір останні confirmed mint tx на Polygonscan + ChainAuditService. Якщо активний mint_circuit_breaker_enabled — нові батчі того токена тримаються :pending (re-runnable, авто-release за TTL ≤1h, НЕ manual_review). ARCH.62 / 05_02."
-          runbook_url: "docs/05_02_Proof_of_Growth_Pipeline.md"
-        labels:
-          severity: warning
-          component: web3
-          team: ops
-
-      # -----------------------------------------------------------------------
-      # P1: Застрягла емісія [ARCH.94] — гаманці стоять над порогом і не мінтять.
-      # Комплемент до mint-SLO вище, і саме там його сліпота: SLO-знаменник
-      # (`MINT_ATTEMPTS_TOTAL`) інкрементиться ПІСЛЯ KYC-, SEC.13- і circuit-фільтрів,
-      # а алерт несе гард `attempts > 0` — тож ПОВНИЙ mint-stop не тригерить нічого.
-      # ⛔ [INF.26] І цю сліпоту НЕ «лагодити» розширенням знаменника — виміряно й
-      # відмовлено 2026-08-30. Стеля тут ОГОЛОШЕНА, а не пропущена: у знаменник
-      # потрапляли б tx, які не можуть змінтитись із причин ПОЗА ланцюгом (KYC
-      # `pending`, SEC.13-гард, розімкнений circuit), і `mint-slo-breach` пейджив би
-      # «chain outage» на КОМПЛАЄНС-стан — тобто гучна тривога з хибним діагнозом
-      # рівно тоді, коли ланцюг здоровий. Компенсація вже дротована — цей алерт.
-      # Цей лічильник СТАНУ бачить обидва режими: і відмову з винятком, і відмову
-      # без нього (порожній селектор, знятий cron, хибний фільтр).
-      # ⚠️ Зріз знімає `MintStallProbeWorker` о :55, перед циклом емісії о :00 —
-      # здоровий прохід спорожнює множину за побудовою (`lock_and_mint!` піднімає
-      # `locked_balance` синхронно в чанку). `for: 3h` = три послідовні зрізи, щоб
-      # гаманець, який щойно перетнув поріг, не пейджив сам собою.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-mint-stall-depth
-        title: "🟠 Застрягла емісія (гаманці над порогом не мінтять)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 10800, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: max by (slot) (silkennet_mint_eligible_unminted_depth)
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: NoData
-        execErrState: Error
-        for: 3h
-        annotations:
-          summary: "{{ $values.B.Value | printf \"%.0f\" }} гаманців стоять над порогом емісії три зрізи поспіль."
-          description: "Здоровий годинний цикл спорожнює eligible-множину за побудовою. Непорожня три зрізи = емісія не доходить. Перевір: чи біжить cron tokenomics_evaluation (:00), чи не падають EvaluateTreeBatchWorker (DeadSet + MINT_CHUNK_ERRORS_TOTAL), чи не відсікає всіх KYC-/SEC.13-фільтр, чи не активний mint circuit-breaker. ⚠️ noDataState=NoData свідомо: мовчання приладу тут — теж інцидент, бо метрика має єдиного писача. ⊕ Але смерть ОДНОГО job-процесу NoData не дає (web-процес тримає нульову серію, max by (slot) її бере) — її ловить sn-alert-mint-stall-probe-stale; NoData настає лише при згасанні всього слота, і тоді горить sn-alert-scrape-target-down. ARCH.94 / 05_02."
-          runbook_url: "docs/05_02_Proof_of_Growth_Pipeline.md"
-        labels:
-          severity: warning
-          component: web3
-          team: backend
-
-      # -----------------------------------------------------------------------
-      # P2: Зонд застряглої емісії не завершується [ARCH.59 · S2.4, 2026-11-04] —
-      # dead-man над `sn-alert-mint-stall-depth`. Зонд і голова емісії сидять в ОДНІЙ
-      # черзі `web3_emission` (9/10 strict-priority, нижче `default` і всіх `web3_*`),
-      # тож голод черги зупиняє мінт І заморожує глибину на останньому значенні:
-      # правило вище мовчить у зелене саме тоді, коли мінт стоїть (його
-      # `noDataState: NoData` недосяжний: безлейблова серія живе в КОЖНОМУ процесі, web
-      # тримає 0, і `max by (slot)` бере його — тож і смерть job-процесу там 0 → OK).
-      # Обидві смерті — голод черги і смерть job — ловить ЦЕ правило: після смерті job
-      # лишається web-0, і `time() - 0` перетинає поріг. ⚠️ Згасання ВСЬОГО слота (VM/Alloy)
-      # дає порожнечу → `noDataState: OK` → тиша; це ловить `sn-alert-scrape-target-down`
-      # (виміряно 2026-11-04 на зупиненому canopy).
-      # Поріг 2 год = два пропущені зрізи крону `55 * * * *`. `for: 75m` ДОВШИЙ за
-      # крон свідомо: після рестарту job-процесу штамп = 0 до першого прогону, і
-      # здоровий рестарт мусить розвʼязатись у Pending. ⛔ Фільтр `> 0` НЕ ставити —
-      # він осліпив би правило саме для голоду від бута; форма й підстава —
-      # `sn-alert-tree-sweep-stale` (`max by (slot)` ковтає нульову web-серію).
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-mint-stall-probe-stale
-        title: "⚠️ Mint stall probe has not completed for 2h (mint stop by queue starvation is invisible)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 3600, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: time() - max by (slot) (silkennet_mint_stall_probe_timestamp_seconds)
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [7200], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 75m
-        annotations:
-          summary: "Зонд застряглої емісії не завершувався {{ $values.B.Value | printf \"%.0f\" }} с (>2 год) — sn-alert-mint-stall-depth зараз читає ЗАМЕРЗЛЕ число."
-          description: "MintStallProbeWorker (cron 55 * * * *, черга web3_emission) не доходить до штампа: або черга голодна — і тоді голова емісії (TokenomicsEvaluator → EvaluateTreeBatch) стоїть разом із ним, тобто мінт ЗУПИНЕНО, — або зонд кидає. Перевірити глибину й latency черги web3_emission (sn-alert-sidekiq-latency) і sidekiq-cron. 00_07 ARCH.59 / 06_08 §2.5."
-          runbook_url: "docs/06_08_Resilience_and_Failover_Policy.md"
-        labels:
-          severity: warning
-          component: web3
-          team: backend
       
       # -----------------------------------------------------------------------
       # P1: Ethereum L1 anchor stalled — weekly state-root не приземлявся >8 днів.
@@ -1656,54 +1029,6 @@ groups:
           team: security
 
       # -----------------------------------------------------------------------
-      # P1: Кадри телеметрії впираються у відро ліміту зарахування [E.64].
-      # Ставка відра — частка MAX_SUPPLY на дерево (≈ 1 370 балів/добу), бэклог після
-      # мовчання покриває 30-денне відро. Бали кадру — функція періоду пробудження: на
-      # частому каденсі (межа — 01_03 §4, ⊕ Б4) чесне дерево впирається щодоби, і правило
-      # постійно активне (доля — нога FW.49); на рідшому спрацювання — витягнутий KEYL
-      # або баг серверного перерахунку.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-credit-cap-hit
-        title: "⚠️ Telemetry credit allowance exhausted"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 900, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: "rate(silkennet_telemetry_credit_capped_total[15m])"
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 5m
-        annotations:
-          summary: "Кадри телеметрії зараховуються частково ({{ $values.B.Value | printf \"%.4f\" }}/s) — відро ліміту дерева вичерпано."
-          description: "Wallet#credit_telemetry! обрізав зарахування кадру: дерево вичерпало відро ліміту (ставка — частка MAX_SUPPLY на дерево, 50 SCC/рік ≈ 1 370 балів/добу, відро 30 діб; E.64). Чесне дерево сюди доходить і на частому каденсі (бали кадру — функція періоду пробудження; межа — 01_03 §4 ⊕ Б4); на рідшому, з бэклогом у межах відра, причина — витягнутий KEYL (кадри з будь-яким FC і максимальним GP) або баг серверного перерахунку. DID — у рядку логу «[E.64] … відро ліміту зарахування вичерпано»; рядки TelemetryLog лишаються, надлишок не зарахований. 05_03 / E.64."
-          runbook_url: "docs/05_03_Tokenomics_SCC_and_SFC.md"
-        labels:
-          severity: warning
-          component: telemetry
-          team: security
-
-      # -----------------------------------------------------------------------
       # P1: Заява CCM-кадру розійшлась із серверним перерахунком балів [FW.66 (Б)].
       # ⚖️ «Утримання» GP (founder 2026-10-10, 03_04 §7.3): у CCM-ері бали рахує
       # сервер, і розбіжність уже не нараховує балів кадру — тож правило не
@@ -1755,113 +1080,6 @@ groups:
           team: security
 
       # -----------------------------------------------------------------------
-      # P1: Мінт-помилки рівня ГАМАНЦЯ, проковтнуті батч-воркером [ARCH.94].
-      # `EvaluateTreeBatchWorker` ловить виняток КОЖНОГО гаманця в `rescue
-      # StandardError`, рахує в `stats[:errors]` і віддає джобу УСПІШНОЮ: retry
-      # немає, DeadSet порожній, Sentry мовчить. Саме так P1-дефект сайзингу
-      # (gross-баланс проти гарда по net) прожив непоміченим.
-      # ⊥ Не дублює `sn-alert-mint-stall-depth`: той міряє СТАН («є гаманці над
-      # порогом, що не мінтять») і ловить відмову, яка винятку не кидає ЗОВСІМ;
-      # цей міряє ПОДІЮ («спроби падали»). ARCH.94 завів обидві саме тому, що
-      # вони ловлять протилежні режими, і зелений один нічого не каже про другий.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-mint-chunk-errors
-        title: "🟠 Мінт-помилки проковтнуто (джоба зелена, гаманці не змінтили)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 3600, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: "increase(silkennet_mint_chunk_errors_total[1h])"
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 5m
-        annotations:
-          summary: "{{ $values.B.Value | printf \"%.0f\" }} per-wallet мінт-помилок за 1h — джоба звітує успіх."
-          description: "EvaluateTreeBatchWorker проковтнув виняток на рівні гаманця: джоба зелена, retry не буде, DeadSet порожній. Ненульове = емісія частково стала, і жоден інший канал про це не скаже. Читай лог-рядок воркера (stats[:errors] + per-wallet контекст), звір із sn-alert-mint-stall-depth: обидва ненульові = систематичний дефект тракту; лише цей = точкові збої RPC/KYC. ARCH.94 / 05_02."
-          runbook_url: "docs/05_02_Proof_of_Growth_Pipeline.md"
-        labels:
-          severity: warning
-          component: web3
-          team: ops
-
-      # -----------------------------------------------------------------------
-      # P1: MRV-lineage корінь не обчислився [MRV.1/ARCH.12]. `attach_lineage_root`
-      # ловить ВСЕ в `rescue StandardError` і лишає `telemetry_merkle_root` NULL —
-      # мінт при цьому проходить (fail-open СВІДОМИЙ: witness-фіча ніколи не
-      # блокує money-path). Наслідок: кредит виданий, а доказу «з яких вимірів він
-      # виріс» під ним немає, і жоден інший канал про це не скаже.
-      # ⚠️ Порожнє вікно сюди НЕ рахується, і це несуче: `Mrv::LineageWindow.root_for`
-      # повертає nil, `update!` просто пропускається БЕЗ інкремента. Тож ненульове
-      # тут завжди означає ВИНЯТОК, ніколи нормальну порожнечу — і саме тому поріг
-      # `gt 0` тут законний, тоді як на самій порожнечі він був би шумом.
-      # (Порожнє вікно має ВЛАСНИЙ голос і не мовчить: `LineageReportService#credit_entry`
-      # віддає per-tx `seal: "unsealed"`, тож аудитор бачить незапечатаний кредит явно.
-      # Відкритою в INF.26 лишається лише ОПЕРАТОРСЬКА глибина — скільки таких кредитів
-      # накопичилось, — і вона ВІДКЛАДЕНА ⚖️ 2026-08-30 до перших live-мінтів: поріг
-      # економічний і при нулі мінтів невимірний. Тобто це не воно — і не ⚖️, а 🔗.)
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-lineage-root-failed
-        title: "🟠 MRV-lineage корінь не обчислився (кредит без доказу)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 86400, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: "increase(silkennet_lineage_root_failures_total[24h])"
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 5m
-        annotations:
-          summary: "{{ $values.B.Value | printf \"%.0f\" }} мінт(ів) за 24h пройшли з порожнім lineage-коренем."
-          description: "Обчислення Merkle-кореня mint-lineage кинуло виняток; мінт НЕ зачеплено (fail-open за дизайном), але `blockchain_transactions.telemetry_merkle_root` лишився NULL — тобто виданий кредит не має машинного трейсу до вимірів, на яких виріс. Це не збій грошей, це діра в ДОКАЗІ. Причина — у warn-лозі `[MRV.1] Lineage-root failed для tx #<id>`; після ліку корінь доводиться доклеювати ретроспективно, бо `Mrv::LineageWindow` вікно рухається. MRV.1 / ARCH.12 / 05_02."
-          runbook_url: "docs/05_02_Proof_of_Growth_Pipeline.md"
-        labels:
-          severity: warning
-          component: web3
-          team: ops
-
-      # -----------------------------------------------------------------------
       # P1: FC high-water інваріант втрачено [FW.2 I-HW]. Прапорець того самого
       # diag-байта, що `thr_invalid` і `fauna_skip`, — і з HW.30 ЄДИНИЙ із трьох, що
       # має писача (два інші паркуються разом із TinyML і фауною на Солдаті; їхні
@@ -1911,58 +1129,6 @@ groups:
           severity: warning
           component: firmware
           team: security
-
-      # -----------------------------------------------------------------------
-      # P1: zero32-мінт при НЕПОРОЖНІХ персистованих вікнах [E.60 Фаза 1б].
-      # `06_08 §4.7` приписує це правило ПОІМЕННО: «тракт зламався, ГРОШІ ТЕЧУТЬ
-      # (fail-open за дизайном) — лагодити тракт, НЕ зупиняти мінт».
-      # `record_build_failure` — це `rescue`, який пише `build_failed`-рядок і
-      # пропускає мінт далі з нульовим коренем; ретраю на цьому шляху НЕМАЄ, тож
-      # без цього правила подія не має жодного каналу.
-      # Сусіднє правило про доказ мутації (`mismatch`/`leaf_stamp_drift`) знято
-      # зрізом W5 разом із пін-воркером і свіпом, що ці причини писали (DOC-T.131).
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-telemetry-archive-build-zero32
-        title: "🟠 zero32-мінт при непорожніх вікнах (тракт доказу зламано, гроші течуть)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 21600, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: "sum by (slot) (increase(silkennet_telemetry_archive_batch_failures_total{reason=\"build\"}[6h]))"
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 5m
-        annotations:
-          summary: "{{ $values.B.Value | printf \"%.0f\" }} архів-батчів не зібрались за 6h — мінт поїхав із zero32-коренем."
-          description: "Побудова Merkle-кореня батча впала при НЕПОРОЖНІХ персистованих вікнах: мінт пройшов із zero32 (fail-open за дизайном — witness ніколи не блокує гроші), тобто кредит виданий без witness-клейму. Припис канону однозначний: лагодити ТРАКТ, НЕ зупиняти мінт. Вікна персистовані, тож пізній `repair!` ще може відновити доказ; якщо repair неможливий (`abandon_repair!` → `superseded`), доказ невиправний назавжди. Рунбук 06_08 §4.7."
-          runbook_url: "docs/06_08_Resilience_and_Failover_Policy.md"
-        labels:
-          severity: warning
-          component: telemetry
-          team: ops
-
-  # ---------------------------------------------------------------------------
   - orgId: 1
     name: silkennet-p2-info
     folder: SilkenNet
@@ -2052,7 +1218,7 @@ groups:
         for: 2m
         annotations:
           summary: "{{ $values.B.Value | printf \"%.0f\" }} threads чекають на DB connection ({{ $labels.database }})."
-          description: "Connection pool вичерпаний. Sidekiq concurrency=15 + pessimistic locks можуть спричинити деадлок. Розгляни збільшення pool size або зменшення Sidekiq concurrency для web3_critical."
+          description: "Connection pool вичерпаний. Sidekiq concurrency=15 + pessimistic locks можуть спричинити деадлок. Розгляни збільшення pool size або зменшення Sidekiq concurrency."
         labels:
           severity: info
           component: database
@@ -2104,52 +1270,6 @@ groups:
         labels:
           severity: info
           component: gateway
-          team: ops
-
-      # -----------------------------------------------------------------------
-      # P2: EVM MONEY tx REVERTED on-chain. [SLASH-1, ⚖️ founder 2026-09-23] Машинного повтору
-      # revert-у свідомо немає — людина мусить усунути причину. Спалення писача не має з зрізу
-      # W2 (2026-12-03): серія `direction=burn` лишається до W1 разом із колонкою.
-      # ⚠️ Стеля: Polygon-рядки поллера й MintingRollbackService; рядки інших мереж сюди не рахуються.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-money-tx-reverted
-        title: "⚠️ Money tx reverted on-chain"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 600, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: sum by (slot, direction) (increase(silkennet_blockchain_tx_reverted_total[1h]))
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 0m
-        annotations:
-          summary: "Грошова tx ({{ $labels.direction }}) ревертнулась on-chain ({{ $values.B.Value | printf \"%.0f\" }} за годину)."
-          description: "Квитанція money-tx прийшла зі статусом revert, рядки → :failed. direction=burn: писача спалення немає з зрізу W2 — такий рядок не мав би існувати, звір його походження вручну. direction=mint: бали росту повертаються й перемінчуються НОВИМ рядком наступним циклом (лише active-дерева). error_message причини не несе — дивись квитанцію (gasUsed/gasLimit) або replay tx. SLASH-1."
-          runbook_url: "docs/06_08_Resilience_and_Failover_Policy.md"
-        labels:
-          severity: warning
-          component: web3
           team: ops
 
       # -----------------------------------------------------------------------
@@ -2306,12 +1426,10 @@ groups:
       # гарячого вікна `telemetry_logs` (04_01 DOC.8), тож спрацювання тепер = тригер
       # БУДУВАТИ воркер дропу (00_07 ARCH.70), а не «присуд прострочено».
       # 🔴 Пастка для коміту того воркера: expr бере `max` по ВСІХ PARTITIONED_TABLES,
-      # а грошовий журнал `blockchain_transactions` присуд не покриває й дропати не
-      # можна (`net_minted_supply` — all-time агрегат над ним); горизонт
-      # `gateway_telemetry_logs` не ухвалено. Лише підняти поріг → 27 = повторне
-      # спрацювання від `blockchain_transactions` ~3 міс. по тому; той коміт мусить
-      # ЗВУЗИТИ expr до дропнутих таблиць (напр. `table="telemetry_logs"`). До воркера
-      # expr і поріг не чіпати.
+      # а горизонт `gateway_telemetry_logs` не ухвалено; той коміт мусить ЗВУЗИТИ expr до
+      # дропнутих таблиць (напр. `table="telemetry_logs"`). До воркера expr і поріг не
+      # чіпати. (Грошовий журнал `blockchain_transactions`, що дропу не допускав, знято
+      # зрізом W1.)
       # -----------------------------------------------------------------------
       - uid: sn-alert-partition-count-unbounded
         title: "ℹ️ RANGE partitions accumulating with no drop mechanism (ARCH.70)"

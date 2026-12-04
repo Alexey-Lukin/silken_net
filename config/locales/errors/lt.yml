@@ -79,8 +79,6 @@ lt:
       greater_than_or_equal_to: "— ne mažiau nei %{count}"
       inclusion: "— reikšmė ne iš sąrašo"
       invalid: "— netinkama reikšmė"
-      invalid_eip55_checksum: "— netinkama EIP-55 kontrolinė suma (patikrinkite raidžių registrą)"
-      invalid_eth_address: "— netinkamas 0x adresas"
       less_than: "— mažiau nei %{count}"
       less_than_or_equal_to: "— ne daugiau nei %{count}"
       limit_out_of_range:
@@ -103,7 +101,7 @@ lt:
         one: "— mažiausiai %{count} ženklas"
         other: "— mažiausiai %{count} ženklų"
     no_organization:
-      body_1: Jūsų paskyra šiuo metu nesusieta su jokia organizacija Miško matricoje. Be klasterio Citadelė negali apriboti telemetrijos, piniginių ar įspėjimų.
+      body_1: Jūsų paskyra šiuo metu nesusieta su jokia organizacija Miško matricoje. Be klasterio Citadelė negali apriboti telemetrijos ar įspėjimų.
       body_2: Susisiekite su administratoriumi, kad būtumėte prijungti prie klasterio.
       body_2_super_admin: Neturite savo organizacijos. Pasirinkite kontekstą, kuriame dirbsite.
       choose_organization: Pasirinkti organizaciją →

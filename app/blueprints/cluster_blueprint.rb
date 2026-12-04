@@ -33,13 +33,7 @@ class ClusterBlueprint < Blueprinter::Base
     # не друкує (у `app/views` рендерів нуль), і `04_03` його не згадує. ⛔ Звужувати лише разом із присудом про
     # сам скоуп, не окремо.
     field :geojson_polygon
-    # [ARCH.103] Емісія — величина КЛАСТЕРА (⚖️-присуд: контрактної семантики не існує,
-    # доки кластер несе кілька контрактів одночасно), тож вона поле кластера, а рядки
-    # контрактів нижче несуть лише контрактні факти. Ключ дзеркалить HTML-сторінку
-    # кластера (`net_cluster_emission`); точність — прецедент `contracts#stats`.
-    field(:net_cluster_emission) do |cluster|
-      BlockchainTransaction.for_cluster(cluster.id).net_minted_supply(:carbon_coin).to_f.round(4)
-    end
+    # ⊕ [DOC-T.131 · W1] Поле `net_cluster_emission` (ARCH.103) знято разом із мінтом.
     association :gateways, blueprint: GatewayBlueprint
     field(:naas_contracts) do |cluster|
       # ⛔ Лише СХЕМНІ імена: `as_json(only:)` аліаси МОВЧКИ ігнорує (виміряно — вартість

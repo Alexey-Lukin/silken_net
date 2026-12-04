@@ -4,7 +4,7 @@
 class TelemetryLog < ApplicationRecord
   # PostgreSQL PK is composite (id, created_at) for declarative partitioning,
   # but Rails should use id alone for lookups, dom_id, and associations —
-  # otherwise record.id returns [id, created_at] (дзеркало BlockchainTransaction).
+  # otherwise record.id returns [id, created_at] (дзеркало GatewayTelemetryLog).
   self.primary_key = "id"
 
   # --- ЗВ'ЯЗКИ (The Neural Links) ---
@@ -92,15 +92,6 @@ class TelemetryLog < ApplicationRecord
   # ребутнеться знову. NULL — кадр поля не має (ECB-ера), а не «не повідомлено» (`unknown`).
   enum :reset_cause, ResetCause::CAUSES.each_with_index.to_h, prefix: true
 
-  # [BLOCKER-12 FIX]: Enum для oracle_status замість plain string.
-  # Забезпечує type safety, Rails-level валідацію та автоматичні scope-методи.
-  enum :oracle_status, {
-    pending: "pending",
-    dispatched: "dispatched",
-    fulfilled: "fulfilled",
-    failed: "failed"
-  }, prefix: true
-
   # --- КЛІМАТ (BME280, HW.32 — ADR 02_01 §3.4) ---
   # humidity (% RH), pressure (hPa), vpd (kPa) — усі nullable/sparse: hot-path шле
   # лише VPD-індекс, raw RH/тиск приходять у періодичному climate frame. `vpd` —
@@ -113,24 +104,12 @@ class TelemetryLog < ApplicationRecord
   # в TelemetryUnpackerService.valid_sensor_data? до створення запису.
   # ActiveRecord валідації на кожному INSERT — зайві цикли CPU.
 
-  # [E.60 Фаза 1б] Seal-guard стемпнутого листа: merkle_leaf = персистований CID
-  # leaf-payload'а (Mrv::TelemetryLeaf); мутація payload-поля після стемпу зламала б
-  # відповідність лист ↔ on-chain root. [DOC-T.131 · W5] Писача стемпу (пін-воркер) і
-  # raw-SQL-половину пари (свіп) знято зрізом W5: нових стемпів немає, guard стереже вже
-  # стемпнуті рядки до W1, де йдуть і колонки. nil→value проходить guard
-  # (merkle_leaf_was порожній).
-  # KENOSIS недоторканий: intake — `create!` (TelemetryUnpackerService), а before_update на INSERT не стріляє.
-  # Прецедент: AuditLog#forbid_business_field_mutation! (ARCH.57).
-  LEAF_PAYLOAD_COLUMNS = %w[z_value bio_status created_at tree_id raw_record leaf_version
-                            qatt_envelope_sha256 ema_delta_t_s growth_points].freeze
-  before_update :forbid_sealed_leaf_mutation!
   # ⚖️ [FW.66 (Б) · S8] Версія листа й сирий кадр ефіру CCM-рядка законного писача після INSERT не
-  # мають, а в корені (мінт, тижневий L1) рядок потрапляє раніше за будь-який стемп (писача стемпу
-  # знято зрізом W5), —
-  # тож гард пломби вище для них запізно. Форму пари тримає CHECK `telemetry_logs_leaf_version_shape`
-  # (v1 — без кадру, v2 — рівно 30 Б); диспетчер версій — `Mrv::TelemetryLeaf`.
-  # S8b: так само поля, що їх лист v2 несе понад кадр, — конверт, вхід формули й бали (жоден писач
-  # не оновлює їх після INSERT; бали — ще й база мінту).
+  # мають, а в корінь тижневого L1-якоря рядок потрапляє без жодного стемпу (пломбу `merkle_leaf`
+  # з її гардом знято: писача — зрізом W5, колонку — зрізом W1). Форму пари тримає CHECK
+  # `telemetry_logs_leaf_version_shape` (v1 — без кадру, v2 — рівно 30 Б); диспетчер версій —
+  # `Mrv::TelemetryLeaf`. S8b: так само поля, що їх лист v2 несе понад кадр, — конверт, вхід
+  # формули й бали (жоден писач не оновлює їх після INSERT).
   attr_readonly :raw_record, :leaf_version, :qatt_envelope_sha256, :ema_delta_t_s, :growth_points
 
   # --- ПОРОГИ АНАЛІТИКИ ---
@@ -163,39 +142,11 @@ class TelemetryLog < ApplicationRecord
     where(tree_id: tree_ids).select("DISTINCT ON (tree_id) *").order(:tree_id, created_at: :desc)
   }
 
-  # [S6.16] Partition pruning з ISO-8601 рядка для RANGE-партиційованої
-  # таблиці; chainable: `TelemetryLog.where(...).partition_pruned(iso, ...)`.
-  # Єдиний дім pruning-логіки — воркери/сервіси/контролери НЕ дублюють.
-  # Вікно в 1 секунду — толерантне до секундної точності ISO проти
-  # мікросекундних DB-timestamps (стандарт `BlockchainTransaction`);
-  # PostgreSQL все одно прунить до однієї партиції.
-  # Degraded path (відсутній/битий created_at_iso) → сканування всіх
-  # партицій O(P×log N) — облікований лічильником unpruned_lookups.
-  def self.partition_pruned(created_at_iso, metric_caller:)
-    if created_at_iso.blank?
-      SilkenNet::Metrics::TELEMETRY_LOG_UNPRUNED_LOOKUPS_TOTAL
-        .increment(labels: { caller: "#{metric_caller}:missing_created_at_iso" })
-      return all
-    end
-
-    # `Time.zone.iso8601`, ніколи голий `Time.iso8601` [ARCH.92]: другий читає зону
-    # ПРОЦЕСУ, тож рядок без суфікса зони (їх виробляє зовнішній JS оракула, не наші
-    # серіалізатори) зсував би вікно на UTC-офсет хоста — а вікно тут секундне, тож
-    # промах тихо повертає ПОРОЖНЬО замість запису.
-    #
-    # ⚠️ Гард на час несучий: `Time.zone.iso8601` приймає дату-без-часу (`2026-05-23`
-    # → північ), і без нього такий вхід дав би секундне вікно навколо 00:00:00
-    # замість чесного fallback'у — тобто «не знайшли» замість «шукали без прунінгу».
-    raise ArgumentError, "created_at_iso without a time component" unless created_at_iso.to_s.include?("T")
-
-    time = Time.zone.iso8601(created_at_iso)
-    where(created_at: time...(time + 1))
-  rescue ArgumentError, TypeError
-    Rails.logger.warn "⚠️ [S6.16] #{metric_caller}: битий created_at_iso #{created_at_iso.inspect} — lookup без partition pruning."
-    SilkenNet::Metrics::TELEMETRY_LOG_UNPRUNED_LOOKUPS_TOTAL
-      .increment(labels: { caller: "#{metric_caller}:invalid_iso8601" })
-    all
-  end
+  # ⊕ [DOC-T.131 · W1] One-Home звертання за ВІДОМИМ рядком (`.partition_pruned`, секундне вікно
+  # з `created_at_iso`) знято разом з останнім викликачем (мінт-воркери) — як у
+  # `GatewayTelemetryLog`, хелпер без жодного id-звертання був би важелем без пускача;
+  # перший новий викликач і буде приводом повернути його (тіло — тег `pre-w1-cut-2026-12-04`).
+  # Гейт — `spec/quality/partition_key_discipline_spec.rb`.
 
   scope :in_timeframe, ->(start_time, end_time) { where(created_at: start_time..end_time) }
 
@@ -261,18 +212,4 @@ class TelemetryLog < ApplicationRecord
   # пішла зі зрізом W3 (DOC-T.131, 2026-12-02). Прецедент форми дослівний —
   # `EwsAlert` `actuator_stuck`: «Машинного resolve НЕМА свідомо».
   # Повний розбір і чотири рамки виміру → `00_07` ARCH.84.
-
-  private
-
-  # [E.60] Дзеркало AuditLog#forbid_business_field_mutation! — детальніше біля
-  # LEAF_PAYLOAD_COLUMNS вище.
-  def forbid_sealed_leaf_mutation!
-    return if merkle_leaf_was.blank?
-
-    illegal = changed & LEAF_PAYLOAD_COLUMNS
-    return if illegal.empty?
-
-    raise ActiveRecord::ReadOnlyRecord,
-          "TelemetryLog ##{id}: sealed leaf [E.60] — спроба змінити #{illegal.join(', ')}"
-  end
 end

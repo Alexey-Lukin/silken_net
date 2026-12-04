@@ -174,13 +174,12 @@ class MaintenanceRecord < ApplicationRecord
 # змін статусу навіть при тимчасових збоях бази даних.
 after_create_commit :trigger_ecosystem_healing!
 
-# [UI.4] Третій продюсер стрічки подій дашборда — дописаний за зразком
-# `EwsAlert#broadcast_org_refresh` і `BlockchainTransaction#broadcast_ledger_signal`,
-# бо саме з цих трьох доменів `fetch_recent_events` збирає стрічку, а два з них
-# сигналили вже, і лише обслуговування мовчало. ОДНА реєстрація на обидві події:
-# `after_create_commit` + `after_update_commit` з тим самим іменем фільтра не дають
-# двох колбеків — ActiveSupport ключує їх ІМЕНЕМ, і друга реєстрація тихо заміщає
-# першу (виміряно на `_commit_callbacks`, `blockchain_transaction.rb`).
+# [UI.4] Продюсер стрічки подій дашборда — дописаний за зразком
+# `EwsAlert#broadcast_org_refresh`, бо саме з цих доменів `fetch_recent_events` збирає
+# стрічку (третій, грошові транзакції, знято зрізом W1), і лише обслуговування мовчало.
+# ОДНА реєстрація на обидві події: `after_create_commit` + `after_update_commit` з тим самим
+# іменем фільтра не дають двох колбеків — ActiveSupport ключує їх ІМЕНЕМ, і друга
+# реєстрація тихо заміщає першу (виміряно на `_commit_callbacks`, backend-гоча #42).
 after_commit :broadcast_maintenance_signal, on: %i[create update]
 
   # =========================================================================
@@ -235,8 +234,8 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
   # рівно те, чим доводиться.
   #
   # ⚖️ Присуд founder: доказ не має СТРОКУ зберігання — він має ГАРД. Форма взята з
-  # ратифікованої доктрини гаманця (`Wallet#guard_mrv_evidence!` — «грошові докази
-  # незнищенні, off-board = деактивація»), бо питання те саме, лише носій інший.
+  # ратифікованої доктрини гаманця (`Wallet#guard_mrv_evidence!`, гаманець знято зрізом W1 —
+  # «грошові докази незнищенні, off-board = деактивація»), бо питання те саме, лише носій інший.
   def evidence_backed?
     return false if system_generated?
 

@@ -25,11 +25,11 @@ require "rails_helper"
 # 🔒 Стелі, названі чесно:
 #   · Судиться ДОСТАВКА, ніколи ДОРЕЧНІСТЬ значення. Прочитаний ключ із безглуздим
 #     числом пройде.
-#   · Читачі беруться ЛІТЕРАЛАМИ. Єдиний динамічний сайт у дереві
-#     (`treasury/monitor_service` — ключ із мапи гаманців) оголошено нижче явно:
-#     інакше його ключі читались би як осиротілі. Зʼявиться другий такий
-#     споживач — його треба оголосити тут САМЕ ТАК, і це свідома ціна за те, що
-#     статичний скан не бачить обчисленого ключа.
+#   · Читачі беруться ЛІТЕРАЛАМИ. Динамічних сайтів у дереві НЕМАЄ: єдиний
+#     (`treasury/monitor_service` — ключ із мапи гаманців) знято зрізом W1
+#     (DOC-T.131). Зʼявиться такий споживач — його треба оголосити в
+#     `DYNAMIC_READERS` поіменно, і це свідома ціна за те, що статичний скан не
+#     бачить обчисленого ключа.
 #   · Перемога цього гейта — ПОРОЖНЯ множина порушень, тож живість він доводить
 #     САМОПЕРЕВІРКОЮ ДЕТЕКТОРА (позитивний ⊥ негативний контроль), а не популяцією
 #     порушників (§Guard-craft #61). Плюс ліхтарі на ВХОДИ: якщо парсер сідів або
@@ -42,10 +42,8 @@ module SystemParameterDeliveryGate
   # Динамічні читачі: ключ обчислюється, тож літерал у коді не стоїть. Оголошується
   # ПОІМЕННО з підставою — мовчазний виняток тут дорівнював би дірці розміром у цей
   # споживач.
-  DYNAMIC_READERS = {
-    "app/services/treasury/monitor_service.rb" =>
-      "ключ береться з мапи гаманців (`wallet[:param_key]`), тож `oracle_min_balance_*` грошових гаманців читаються обчисленим ім'ям"
-  }.freeze
+  # ⊕ [DOC-T.131 · W1] Порожньо: `Treasury::MonitorService` (мапа гаманців) знято разом із мінтом.
+  DYNAMIC_READERS = {}.freeze
 
   module_function
 
@@ -63,18 +61,11 @@ module SystemParameterDeliveryGate
     end.uniq
   end
 
-  # Єдиний оголошений динамічний споживач — мапа гаманців скарбниці.
-  #
-  # 🔴 БЕЗ `rescue`, і це куплено падінням у першому ж прогоні цього гейта: спершу тут
-  # стояло `rescue StandardError → []` над невірним іменем константи, і воно тихо
-  # перетворило `NameError` на «динамічних читачів немає» — гейт видав ВПЕВНЕНИЙ
-  # список із вісьмома зайвими ключами, тобто хибне звинувачення. Гард, що не
-  # відрізняє «нема читачів» від «я не зміг подивитись», друкує власний дефолт як
-  # вердикт (§Guard-craft #47). Хай падає гучно: зникла константа має ЗУПИНИТИ гейт,
-  # а не звузити його мовчки.
-  def dynamic_read_keys
-    Treasury::MonitorService::WALLETS.values.map { |w| w[:param_key] }.compact
-  end
+  # Оголошених динамічних споживачів немає (W1). 🔴 Коли зʼявиться — читати його мапу БЕЗ
+  # `rescue`: спершу тут стояло `rescue StandardError → []` над невірним іменем константи, і
+  # воно тихо перетворило `NameError` на «динамічних читачів немає» — гейт видав ВПЕВНЕНИЙ
+  # список зайвих ключів, тобто хибне звинувачення (§Guard-craft #47).
+  def dynamic_read_keys = []
 
   def code_sources = CODE_GLOBS.flat_map { |g| Dir[g] }.map { |f| File.read(f) }
 
@@ -91,10 +82,16 @@ RSpec.describe "SystemParameter delivery", type: :model do
   # моделі). Свідома зміна популяції, не колапс парсера; підлоги тримають запас у два ключі, як
   # ліхтар, а не як пін складу. Відтворити: `SystemParameterDeliveryGate.seeded_keys.size` і
   # `SystemParameterDeliveryGate.literal_read_keys(SystemParameterDeliveryGate.code_sources).size`.
+  # ⊕ [DOC-T.131 · W1] Переміряно 2026-12-04: засіяних 8 → 2 (`emission_threshold`, `dynamic_tax_rate`,
+  # `insurance_pool_threshold`, `mint_volume_hourly_max_scc`, `mint_circuit_breaker_enabled` і
+  # `oracle_min_balance_matic` пішли з мінтом; лишились
+  # `oracle_min_balance_eth` і `tree_silence_threshold_hours`), прочитаних 9 → 3 (ці два +
+  # `nonexistent_key`). Запасу більше немає: підлога = живий лік, і зняття ще одного ключа
+  # почервонить ліхтар — так і має бути, бо тоді перевіряти буде нічого.
   it "is a live check (the seed file and the read surface are both non-empty)" do
-    expect(SystemParameterDeliveryGate.seeded_keys.size).to be > 6,
+    expect(SystemParameterDeliveryGate.seeded_keys.size).to be >= 2,
                                                             "парсер сідів дав замало ключів — форма запису змінилась, гейт осліп"
-    expect(SystemParameterDeliveryGate.literal_read_keys(SystemParameterDeliveryGate.code_sources).size).to be > 6,
+    expect(SystemParameterDeliveryGate.literal_read_keys(SystemParameterDeliveryGate.code_sources).size).to be >= 3,
                                                                                                             "скан читачів дав замало ключів — форма виклику змінилась, гейт осліп"
   end
 

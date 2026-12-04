@@ -4,7 +4,7 @@
 require "rails_helper"
 
 RSpec.describe SilkenNet::LoadTest::Provisioning do
-  it "provision-ить runnable кластер (Королева+дерева+ключі+гаманці+історія) і прибирає його" do
+  it "provision-ить runnable кластер (Королева+дерева+ключі+історія) і прибирає його" do
     result = described_class.provision(trees: 3, history_per_tree: 2)
 
     expect(result.trees.size).to eq(3)
@@ -13,7 +13,6 @@ RSpec.describe SilkenNet::LoadTest::Provisioning do
 
     result.trees.each do |tree|
       expect(tree.hardware_key.binary_lorenz_seed.bytesize).to eq(32) # distinct K_seed → Lorenz
-      expect(tree.wallet).to be_present                               # money-каскад не no-op
       expect(tree.telemetry_logs.count).to eq(2)                      # warm previous_lorenz_state
     end
 

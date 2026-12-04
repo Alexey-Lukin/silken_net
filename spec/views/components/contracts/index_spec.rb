@@ -4,10 +4,8 @@
 require "rails_helper"
 
 RSpec.describe Contracts::Index do
-  # [TEST.12] Реальний незбережений `NaasContract`. Емісії в контракту НЕМАЄ свідомо
-  # ([ARCH.103]: величина кластерна, компонент бере її з `cluster_emissions:`-хешу за
-  # `cluster_id`), тож фікстура, що клала б її полем контракту, вигадувала б знятий
-  # ⚖️-присудом контракт зі значенням.
+  # [TEST.12] Реальний незбережений `NaasContract`. ⊕ [DOC-T.131 · W1] Емісію кластерів
+  # (`cluster_emissions:` і картку героя) знято разом із мінтом.
   #
   # 🔴 `total_service_fee` — колонка `numeric`, тобто BigDecimal:
   # прод друкує десяткову частку, а Integer у фікстурі її ховав.
@@ -33,27 +31,23 @@ RSpec.describe Contracts::Index do
   # [ARCH.84] Фікстура будує СПРАВЖНІЙ `Cluster::HealthCoverage`, а не власний скаляр:
   # контролер кладе саме його, і мок-скаляр оголошував би світ, у якому «виміряно
   # частину» не існує як стан (`04_06 §B.2` BP #14).
-  def mock_stats(total_contracted: 50_000, total_minted: 1234.5,
-                 cluster_health: 0.873, measured: 4, total: 4)
+  def mock_stats(total_contracted: 50_000, cluster_health: 0.873, measured: 4, total: 4)
     {
       total_contracted: total_contracted,
-      total_minted: total_minted,
       cluster_health: Cluster::HealthCoverage.new(average: cluster_health, measured: measured, total: total)
     }
   end
 
-  def render_component(contracts:, stats:, pagy:, cluster_emissions: {})
+  def render_component(contracts:, stats:, pagy:)
     ApplicationController.renderer.render(
-      component_class.new(contracts: contracts, stats: stats, pagy: pagy,
-                          cluster_emissions: cluster_emissions),
+      component_class.new(contracts: contracts, stats: stats, pagy: pagy),
       layout: false
     )
   end
 
   let(:contract) { build_contract }
   let(:html) do
-    render_component(contracts: [ contract ], stats: mock_stats, pagy: mock_pagy(last: 1),
-                     cluster_emissions: { 77 => 350 })
+    render_component(contracts: [ contract ], stats: mock_stats, pagy: mock_pagy(last: 1))
   end
 
   describe "header" do
@@ -67,12 +61,8 @@ RSpec.describe Contracts::Index do
       expect(html).to include("Total Service Fees")
     end
 
-    # 🔴 [ARCH.103] Мітка мусила поїхати РАЗОМ зі значенням: агрегат тепер ЧИСТА
-    # емісія (мінти − спалення) по ДЕДУПЛІКОВАНИХ кластерах, а «SCC Issued»
-    # обіцяла gross-емісію за контрактами. Дві незалежні брехні, і обидві жили
-    # доти, доки цей пін тримав старий текст.
-    it "renders the Net Cluster Emission stat card" do
-      expect(html).to include("Net Cluster Emission")
+    it "renders no cluster-emission card (W1)" do
+      expect(html).not_to include("Net Cluster Emission")
     end
 
     it "renders Network Health stat card" do
@@ -103,18 +93,13 @@ RSpec.describe Contracts::Index do
 
     # 🔴 Дві сусідні комірки НАВМИСНО в різних валютах, і плутати їх не можна в жоден бік:
     # `total_service_fee` — плата клієнта за послугу, деномінована в
-    # USD (00_04 §5 + юніт-економіка 02_06 в $), тоді як кластерна емісія — справжні
-    # SCC. Доти обидві казали «SCC», тобто фіат малювався карбоновим токеном.
+    # USD (00_04 §5 + юніт-економіка 02_06 в $); доти обидві комірки (ця й знята зрізом W1
+    # емісія кластера) казали «SCC», тобто фіат малювався карбоновим токеном.
     it "renders the contracted service fee in USD, not in the carbon token" do
       expect(html).to include("10000.0 USD")
       expect(html).not_to include("10000.0 SCC")
     end
 
-    # [ARCH.103] 350 приходить із `cluster_emissions:`-хешу (ключ 77 = cluster_id
-    # фікстури), НЕ з контракту — колонки емісії в контракту більше немає.
-    it "renders the cluster emission with SCC" do
-      expect(html).to include("350.0 SCC")
-    end
 
     # [UI.10] Датчик знято разом із колонкою (присуд власника 2026-08-14): він
     # ділив SCC на USD і стояв під підписом «Cluster Health».
@@ -131,7 +116,7 @@ RSpec.describe Contracts::Index do
     # Той самий клас вакуумного матчера, що ловив цей файл раніше, лише
     # дзеркальний: там пін не вмів упасти, тут — не вмів пройти.
     it "більше не малює датчик під чужим підписом" do
-      expect(html).to include("350.0 SCC") # ліхтар: рядок таки відрендерився
+      expect(html).to include("10000.0 USD") # ліхтар: рядок таки відрендерився
       expect(html).not_to include('style="width:')
       expect(html).not_to include("4%")
     end

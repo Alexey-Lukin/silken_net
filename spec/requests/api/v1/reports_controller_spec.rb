@@ -17,39 +17,18 @@ RSpec.describe Api::V1::ReportsController, type: :request do
 
       body = response.parsed_body
       expect(body["organization"]).to eq(organization.name)
-      expect(body["summary"]).to include("total_trees", "health_score", "total_carbon_points")
-      expect(body["available_reports"]).to include("carbon_absorption", "financial_summary")
+      expect(body["summary"]).to include("total_trees", "health_score")
+      # ⊕ [DOC-T.131 · W1] Бали гаманців і звіт «carbon absorption» знято разом із гаманцем.
+      expect(body["summary"]).not_to have_key("total_carbon_points")
+      expect(body["available_reports"]).to eq(%w[financial_summary])
     end
   end
 
+  # ⊕ [DOC-T.131 · W1] Маршрут знято разом зі звітом (сума балів гаманців).
   describe "GET /reports/carbon_absorption" do
-    it "returns a carbon absorption report as JSON" do
+    it "is no longer routed" do
       get "/reports/carbon_absorption", headers: headers, as: :json
-      expect(response).to have_http_status(:ok)
-
-      body = response.parsed_body
-      expect(body["report"]).to eq("carbon_absorption")
-      expect(body["data"]).to include("total_carbon_points", "wallets_count")
-    end
-
-    it "returns a carbon absorption report as CSV" do
-      get "/reports/carbon_absorption.csv", headers: headers
-      expect(response).to have_http_status(:ok)
-      expect(response.content_type).to include("text/csv")
-
-      rows = CSV.parse(response.body)
-      expect(rows[0]).to eq([ "Carbon Absorption Report" ])
-      expect(rows[1][0]).to eq("Organization")
-      expect(rows[1][1]).to eq(organization.name)
-      expect(rows[4]).to eq(%w[Metric Value])
-      expect(rows[5][0]).to eq("Total Carbon Points")
-    end
-
-    it "returns a carbon absorption report as PDF" do
-      get "/reports/carbon_absorption.pdf", headers: headers
-      expect(response).to have_http_status(:ok)
-      expect(response.content_type).to include("application/pdf")
-      expect(response.body).to start_with("%PDF")
+      expect(response).to have_http_status(:not_found)
     end
   end
 
@@ -60,29 +39,9 @@ RSpec.describe Api::V1::ReportsController, type: :request do
 
       body = response.parsed_body
       expect(body["report"]).to eq("financial_summary")
-      expect(body["data"]).to include("total_contracted", "blockchain_transactions")
-    end
-
-    # [S6.16] Один згрупований прохід замінив чотири окремі COUNT — і доти ці ЧОТИРИ
-    # ЧИСЛА не пінував жоден приклад (перевірялась лише ПРИСУТНІСТЬ ключа). Небезпека
-    # конкретна: `by_status.fetch("confirmed", 0)` перетворює будь-яку регресію типу
-    # ключа на ТИХІ нулі у звіті замовника — `total` лишиться правильним, три інші
-    # стануть 0, винятку не буде, CI зелений.
-    it "counts each status correctly, and total as their sum" do
-      # Скоуп звіту — `joins(wallet: { tree: :cluster })`, тож кластер мусить належати
-      # ЦІЙ організації. `Tree.after_create` уже створює гаманець (ARCH.56) — беремо його.
-      wallet = create(:tree, cluster: create(:cluster, organization: organization)).wallet
-      create(:blockchain_transaction, wallet: wallet, status: :confirmed)
-      create(:blockchain_transaction, wallet: wallet, status: :pending)
-      create(:blockchain_transaction, wallet: wallet, status: :failed)
-      create(:blockchain_transaction, wallet: wallet, status: :manual_review)
-
-      get "/reports/financial_summary", headers: headers, as: :json
-
-      tx = response.parsed_body.dig("data", "blockchain_transactions")
-      expect(tx).to include("confirmed" => 1, "pending" => 1, "failed" => 1)
-      # `total` рахує ВСІ статуси, не лише три названі — `manual_review` теж усередині.
-      expect(tx["total"]).to eq(4)
+      expect(body["data"]).to include("total_contracted", "active_contracts", "total_contracts")
+      # ⊕ [DOC-T.131 · W1] Розбивку грошових транзакцій за статусом знято разом із таблицею.
+      expect(body["data"]).not_to have_key("blockchain_transactions")
     end
 
     # Протокольні цифри емісії приходили з субграфа; його знято зі зрізом W5 (DOC-T.131).
@@ -146,12 +105,6 @@ RSpec.describe Api::V1::ReportsController, type: :request do
 
     it "renders HTML for index" do
       get "/reports", headers: html_headers
-      expect(response).to have_http_status(:ok)
-      expect(response.content_type).to include("text/html")
-    end
-
-    it "renders HTML for carbon_absorption" do
-      get "/reports/carbon_absorption", headers: html_headers
       expect(response).to have_http_status(:ok)
       expect(response.content_type).to include("text/html")
     end

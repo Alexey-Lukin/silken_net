@@ -13,6 +13,8 @@ require "rails_helper"
 # них (`users#show`) · 200 із порожнім реєстром (`wallets#index`, `contracts#index`) ·
 # 404 (`contracts#show`). Рівно ті «три різні поведінки одного сімейства
 # сторінок», які §3.1 оголосив знятими.
+# ⊕ [DOC-T.131 · W1] Третій Pundit-контролер (`wallets`, чотири поверхні й статус транзакції)
+# знято разом із гаманцем; контур — два контролери.
 #
 # 🔴 Чому пін живе ОКРЕМИМ файлом, а не рядками в трьох контролер-спеках:
 # предмет тут — ЗГОДА трьох поверхонь, а не поведінка кожної. Пін усередині
@@ -27,23 +29,17 @@ RSpec.describe "Acting-organization contract (Pundit contour)", type: :request d
   tenant_surfaces = %w[
     users_index
     user_show
-    wallets_index
-    wallet_show
-    wallet_balance
-    wallet_metadata
     contracts_index
     contract_show
     contracts_stats
   ].freeze
 
   before do
-    silence_broadcasts!(:wallet_balance, :tree_map)
+    silence_broadcasts!(:tree_map)
   end
 
   let(:organization) { create(:organization) }
   let(:cluster) { create(:cluster, organization: organization) }
-  let(:tree) { create(:tree, cluster: cluster) }
-  let!(:wallet) { tree.wallet || create(:wallet, tree: tree) }
   let!(:contract) { create(:naas_contract, organization: organization, cluster: cluster) }
   let!(:org_member) { create(:user, :forester, organization: organization) }
 
@@ -70,10 +66,6 @@ RSpec.describe "Acting-organization contract (Pundit contour)", type: :request d
     {
       "users_index" => "/users",
       "user_show" => "/users/#{org_member.id}",
-      "wallets_index" => "/wallets",
-      "wallet_show" => "/wallets/#{wallet.id}",
-      "wallet_balance" => "/wallets/#{wallet.id}/balance",
-      "wallet_metadata" => "/wallets/#{wallet.id}/metadata",
       "contracts_index" => "/contracts",
       "contract_show" => "/contracts/#{contract.id}",
       "contracts_stats" => "/contracts/stats"
@@ -90,13 +82,12 @@ RSpec.describe "Acting-organization contract (Pundit contour)", type: :request d
       File.read(file).match?(/^\s*(?:@?\w+\s*=\s*)?(?:policy_scope\(|authorize\s)/)
     end.map { |file| File.basename(file, "_controller.rb") }
 
-    expect(pundit_callers).to match_array(%w[contracts users wallets])
+    expect(pundit_callers).to match_array(%w[contracts users])
   end
 
   describe "an actor without an acting organization" do
     it "carries a population a regression would expose" do
       expect(User.where(organization_id: nil).count).to be >= 2
-      expect(Wallet.count).to be_positive
       expect(NaasContract.count).to be_positive
     end
 
@@ -107,18 +98,6 @@ RSpec.describe "Acting-organization contract (Pundit contour)", type: :request d
         expect(response).to have_http_status(:unprocessable_content)
         expect(response.parsed_body["code"]).to eq("no_organization")
       end
-    end
-
-    # Той самий гард, окремим прикладом: шлях будується з `wallet_id`, тож
-    # промах у ньому не спіймався б жодним із дев'яти вище.
-    it "answers wallet_transaction_status with 422 no_organization" do
-      get "/wallets/#{wallet.id}/transactions/1/status",
-          params: { created_at: Time.current.iso8601 },
-          headers: headers,
-          as: :json
-
-      expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["code"]).to eq("no_organization")
     end
 
     # [SEC.25] HTML-гілка несуча окремо: без неї браузерний глядач діставав би

@@ -86,10 +86,10 @@ RSpec.describe Navigation::Sidebar do
 
     it "renders Strategic Insight nav items" do
       expect(html).to include("Oracle Visions")
-      expect(html).to include("Treasury Matrix")
       expect(html).to include("NaaS Contracts")
-      expect(html).to include("Blockchain Ledger")
       expect(html).to include("Reports Archive")
+      # ⊕ [DOC-T.131 · W1] Пункти гаманця, леджера й аудиту supply знято разом із мінтом.
+      expect(html).not_to include("Treasury Matrix", "Blockchain Ledger", "System Audits")
     end
 
     it "renders Forest Operations nav items" do
@@ -113,7 +113,6 @@ RSpec.describe Navigation::Sidebar do
       expect(html).to include("Notifications")
       expect(html).to include("Org Settings")
       expect(html).to include("Audit Log")
-      expect(html).to include("System Audits")
       expect(html).to include("System Health")
     end
   end
@@ -127,11 +126,11 @@ RSpec.describe Navigation::Sidebar do
       I18n.with_locale(:en) { render_component(current_user: actor) }
     end
 
-    # Усі 11 пунктів, закритих рольовим гардом контролера (вимір 2026-07-31).
+    # Усі 10 пунктів, закритих рольовим гардом контролера (вимір 2026-07-31; аудит supply знято зрізом W1).
     let(:gated_labels) do
       [ "Oracle Visions", "Maintenance Log", "Crew Registry", "Clan Hierarchy",
         "Species DNA", "Firmware OTA", "Initiate Node", "Org Settings",
-        "Audit Log", "System Audits", "System Health" ]
+        "Audit Log", "System Health" ]
     end
 
     it "ховає від subscriber кожен гейтований пункт" do
@@ -143,7 +142,7 @@ RSpec.describe Navigation::Sidebar do
     it "лишає subscriber пункти, доступні його ролі" do
       html = render_for(build_stubbed(:user, :subscriber))
 
-      expect(html).to include("Treasury Matrix", "Threat Alerts", "Account Security")
+      expect(html).to include("NaaS Contracts", "Threat Alerts", "Account Security")
     end
 
     it "відкриває forester польові пункти, але не адмінські" do
@@ -166,7 +165,7 @@ RSpec.describe Navigation::Sidebar do
       html = render_for(nil)
 
       gated_labels.each { |label| expect(html).not_to include(label) }
-      expect(html).to include("Treasury Matrix")
+      expect(html).to include("NaaS Contracts")
     end
   end
 
@@ -175,7 +174,6 @@ RSpec.describe Navigation::Sidebar do
 
     it "renders icon symbols for known icon names" do
       expect(html).to include("⊙")   # eye
-      expect(html).to include("⬢")   # bank
       expect(html).to include("⚡")  # zap
       expect(html).to include("◈")   # users
       expect(html).to include("📡")  # radio

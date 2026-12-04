@@ -9,7 +9,7 @@ RSpec.describe "Telemetry ingestion pipeline end-to-end" do
   let(:tree_family) { create(:tree_family) }
 
   before do
-    silence_broadcasts!(:tree_map, :wallet_balance)
+    silence_broadcasts!(:tree_map)
     allow(AlertNotificationWorker).to receive(:perform_async)
     allow(EmergencyResponseService).to receive(:call)
   end
@@ -43,7 +43,7 @@ RSpec.describe "Telemetry ingestion pipeline end-to-end" do
     # auto-included by file_path match. The positional signature is
     # identical (8 args + optional `pad`).
 
-    it "creates telemetry log, updates voltage, and credits wallet" do
+    it "creates telemetry log, updates voltage, and stores the growth points on the row" do
       # status_byte: lower 6 bits = growth_points (10), upper 2 bits = bio_status (0 = homeostasis)
       chunk = build_chunk(did_hex, -70, 3800, 22, 5, 120, 10, 5)
 
@@ -59,7 +59,8 @@ RSpec.describe "Telemetry ingestion pipeline end-to-end" do
 
       tree.reload
       expect(tree.last_seen_at).to be_present
-      expect(tree.wallet.balance).to be > 0
+      # ⊕ [DOC-T.131 · W1] Зарахування в гаманець знято; бали лишаються в рядку (Б4).
+      expect(log.growth_points).to be > 0
     end
 
     it "rejects out-of-range sensor data (voltage > 5000 mV)" do

@@ -13,7 +13,7 @@ module Api
           # який кличе `under_threat?` НА КОЖЕН рядок: без прелоаду це один EXISTS
           # на дерево, тобто ціла Pagy-сторінка зайвих запитів.
           @cluster.trees
-                  .includes(:wallet, :tree_family, :hardware_key, :unresolved_ews_alerts)
+                  .includes(:tree_family, :hardware_key, :unresolved_ews_alerts)
                   .order(did: :asc)
         )
 
@@ -37,7 +37,7 @@ module Api
       # GET /trees/:id
       def show
         @tree = acting_organization!.trees
-                  .includes(:tree_family, :hardware_key, :wallet, :cluster)
+                  .includes(:tree_family, :hardware_key, :cluster)
                   .find(params[:id])
         # [PERF.1] Дім формули — `Tree#latest_telemetry_log`, і доти цей рядок був її
         # рукописною копією: метод існував із коментарем «використовувати тільки в show»,

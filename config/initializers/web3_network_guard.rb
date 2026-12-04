@@ -2,10 +2,9 @@
 # frozen_string_literal: true
 
 # Refuse to boot a strict deployment with unsafe Web3 wiring: an RPC URL on the wrong
-# chain family (mainnet value minted on a throwaway chain, or staging able to sign real
-# transactions), a missing/malformed oracle signer key (KeyError → silent Sidekiq
-# DeadSet), or a broken DAO-treasury address (its read-sites rescue everything → the 2%
-# Dynamic Tax silently stays off). The content judgement lives in
+# chain family (an anchor on a throwaway chain, or staging able to sign real
+# transactions), a malformed or retired oracle signer key, or a broken anchor-contract
+# address (its MRV read-site never raises). The content judgement lives in
 # `Security::Web3NetworkGuard` (unit-tested); this initializer only decides WHEN to
 # enforce + how to bypass — mirroring `config/initializers/master_key_strength_check.rb`.
 #
@@ -34,11 +33,8 @@ Rails.application.config.after_initialize do
     next
   end
 
-  # Key-PRESENCE is demanded only where keys are consumed: the Sidekiq signer
-  # process. The web/coap containers boot keyless by design (plaintext-ENV
-  # exposure) — a missing key still fails loudly, at job-boot, before any DeadSet.
-  #
-  # 🔑 But "where it is consumed" has THREE answers, not two, and only the guard can
+  # Address PRESENCE is demanded only where the var is consumed — and "where it is
+  # consumed" has THREE answers, not two, and only the guard can
   # hold that per-variable: job (Sidekiq) · web (Puma, and any rake task in that
   # container — `db:prepare` boots this same code) · coap. The `coap_listener`
   # exemption uses the $PROGRAM_NAME idiom `master_key_strength_check.rb` already

@@ -32,7 +32,7 @@ module SilkenNet
 
       # Homeostasis wire-band (SilkenNet::Attractor::GP_HOMEO_MIN..MAX) —
       # synthetic сенсори лишаються emission-eligible, щоб drain проходив
-      # УВЕСЬ money-каскад (wallet.credit!), а не відсікався як noise/anomaly.
+      # увесь інтейк-каскад (бали кадру рахуються), а не відсікався як noise/anomaly.
       DEFAULT_GROWTH_POINTS = 18
 
       # 21-байт ECB chunk — дзеркало forest_simulator packing ↔

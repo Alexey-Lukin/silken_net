@@ -26,8 +26,8 @@ Rails.application.routes.draw do
   # ратифіковане ARCH.61 07-11) — і це була НЕПЕРЕВІРЕНА посилка: `admin` у нас
   # роль ОРГАНІЗАЦІЙНА (`access_level: :organization`, потребує `organization_id`;
   # у сідах це клієнтський адміністратор), а `Sidekiq::Web` — платформенний і
-  # показує АРГУМЕНТИ ДЖОБ: вкладки Retries/Dead несуть `tree_id`, `wallet_id`,
-  # DID і суми ВСІХ орендарів. Тобто адмін однієї організації отримував вікно в
+  # показує АРГУМЕНТИ ДЖОБ: вкладки Retries/Dead несуть `tree_id`, DID і дані
+  # ВСІХ орендарів. Тобто адмін однієї організації отримував вікно в
   # дані решти — просто повз `acting_organization!`, на якому тримається вся
   # решта ізоляції (`04_03 §3`). ⛔ Не повертати `admin_or_above?` сюди: тут
   # потрібен САМЕ платформенний периметр, і збіг формул був би випадковим.
@@ -167,26 +167,8 @@ Rails.application.routes.draw do
     end
 
     # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    # 💎 СКАРБНИЦЯ ТА КОНТРАКТИ (Economy)
+    # 💎 КОНТРАКТИ (Economy) — гаманці й статус транзакції знято зрізом W1 (DOC-T.131)
     # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    resources :wallets, only: [ :index, :show ] do
-      get :balance, on: :member
-      get :metadata, on: :member
-      # [UI.7] CSV-вивантаження леджера; `defaults` тримає формат і на голому GET,
-      # інакше запит без розширення падав би в 406 замість файла.
-      get :ledger, on: :member, defaults: { format: :csv }
-    end
-
-    # [I18N.2 · клас 2] Комірка статусу транзакції, яку глядач тягне СВОЇМ запитом —
-    # тобто вже у своїй локалі. Пласка форма, як у сусіда `actuator_commands/:id`:
-    # вкладений `resources` дав би той самий шлях довшою дорогою. Скоуп навмисно
-    # через ГАМАНЕЦЬ: сторінка вже авторизувала саме цей обʼєкт, тож ендпоінт
-    # переспитує ТЕ САМЕ право (`WalletPolicy#transaction_status? = show?`) і не
-    # заводить другого правила тенантності, яке могло б розійтися зі сторінкою.
-    get "wallets/:wallet_id/transactions/:id/status",
-        to: "wallets#transaction_status",
-        as: :wallet_transaction_status
-
     resources :contracts, only: [ :index, :show ] do
       get :stats, on: :collection
     end
@@ -240,17 +222,8 @@ Rails.application.routes.draw do
     # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     resources :oracle_visions, only: [ :index ]
 
-    # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    # ⛓️ БЕЗПЕКА ТА ЕТИКА (Integrity)
-    # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    resources :system_audits, only: [ :index ]
-
-    # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    # 📒 БЛОКЧЕЙН ЛЕДЖЕР (The Ledger)
-    # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    resources :blockchain_transactions, only: [ :index, :show ] do
-      get :on_chain, on: :member
-    end
+    # ⊕ [DOC-T.131 · W1] Аудит supply (`system_audits`) і леджер грошових транзакцій
+    # (`blockchain_transactions`) знято разом із мінтом.
 
     # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     # 🔔 НЕЙРОННА ПАВУТИНА (The Neural Web — Notifications)
@@ -264,7 +237,6 @@ Rails.application.routes.draw do
     # 📊 АРХІВ (The Archive — Reports)
     # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     resources :reports, only: [ :index ] do
-      get :carbon_absorption, on: :collection
       get :financial_summary, on: :collection
     end
 

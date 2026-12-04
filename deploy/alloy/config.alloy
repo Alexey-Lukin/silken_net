@@ -45,7 +45,7 @@ prometheus.scrape "silken_net_scraper" {
   // Docker's embedded DNS resolves each alias at scrape time, across container versions.
   // Rejected with measurement: published host ports break the rolling deploy (option (a),
   // reverted 2026-08-29); docker-socket discovery — direct or via socket-proxy — grants
-  // env-read of every container incl. the job role's money signing set (tecnativa haproxy
+  // env-read of every container incl. the job role's signing set (tecnativa haproxy
   // template gates the whole /containers prefix with ONE regex: list and inspect are
   // inseparable), 00_07 OPS.37.
   // NOTE: silken-coap:9395 is the dormant Kamal `coap` FALLBACK role (idle → honest

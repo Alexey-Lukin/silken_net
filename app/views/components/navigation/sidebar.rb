@@ -46,9 +46,7 @@ module Navigation
         nav(class: "flex-1 px-4 py-8 space-y-10") do
           section_group(:strategic_insight) do
             nav_item(:oracle_visions,    oracle_visions_path,           "eye", min_role: :forester)
-            nav_item(:treasury_matrix,   wallets_path,                  "bank")
             nav_item(:naas_contracts,    contracts_path,                "clipboard")
-            nav_item(:blockchain_ledger, blockchain_transactions_path,  "bank")
             nav_item(:reports_archive,   reports_path,                  "clipboard")
           end
 
@@ -73,7 +71,6 @@ module Navigation
             nav_item(:notifications,    notifications_settings_path,  "radio")
             nav_item(:org_settings,     settings_path,                "cpu",       min_role: :admin)
             nav_item(:audit_log,        audit_logs_path,              "eye",       min_role: :admin)
-            nav_item(:system_audits,    system_audits_path,           "clipboard", min_role: :admin)
             nav_item(:system_health,    system_health_path,           "activity",  min_role: :admin)
           end
         end

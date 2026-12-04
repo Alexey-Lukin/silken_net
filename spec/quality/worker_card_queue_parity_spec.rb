@@ -34,8 +34,12 @@ RSpec.describe "04_02 worker cards ⟷ the queue the code runs them in" do # rub
   # Підлога проти колапсу парсера: зміна форми заголовка картки дала б нуль карток і
   # зелений прогін над порожньою множиною. Підлога ловить КОЛАПС, не розмір: зріз
   # грошового шляху блоками (DOC-T.131, W5 → W1) свідомо зменшує множину воркерів.
+  # ⊕ [DOC-T.131 · W1] Переміряно 2026-12-04: 32 → 24 карток — вісім воркерів мінту, казначейства й
+  # голови мінт-DAG стали надгробками `> ⚫` (форма W2: рядок поза `####`, тож поза множиною).
+  # Підлога = живий лік. Відтворити: `ruby -e 'puts File.readlines("docs/04_02_Business_Logic_and_Services.md")
+  # .count { |l| l =~ /\A#### `([\w:]+Worker)`/ }'`.
   it "finds the card population at all" do
-    expect(cards.size).to be >= 30
+    expect(cards.size).to be >= 24
   end
 
   it "states, for every job card, the queue the code runs it in" do

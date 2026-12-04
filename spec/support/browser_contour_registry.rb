@@ -131,10 +131,6 @@ module BrowserContourRegistry
               "а чіпа для `status` немає взагалі; жоден приклад цього відношення не пінить",
         back: "UI почне породжувати значення поза `FILTER_SEVERITIES`, або зʼявиться чіп для `status`"
       },
-      "app/controllers/api/v1/blockchain_transactions_controller.rb#index" => {
-        why:  "той самий клас query-гарда",
-        back: "UI почне породжувати невалідне значення в query"
-      },
       "app/controllers/api/v1/maintenance_records_controller.rb#index" => {
         why:  "той самий клас (невалідна ISO-дата у query)",
         back: "UI почне породжувати невалідну дату в query"

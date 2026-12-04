@@ -282,38 +282,7 @@ RSpec.describe AlertDispatchService, type: :service do
     end
   end
 
-  describe "cache invalidation on critical alerts" do
-    before do
-      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
-    end
-
-    # Другий суб'єкт тут несучий: з ОДНІЄЮ організацією приклад не відрізняє
-    # org-скоуплений ключ від глобального, і саме тому попередня версія цієї
-    # спеки роками була зеленою на мертвій інвалідації — вона писала й читала
-    # той самий застарілий глобальний ключ, що й код (`00_07` SEC.25).
-    it "clears the alerting organization's yield cache and leaves other orgs alone" do
-      other_org = create(:organization)
-      Rails.cache.write(Organization.expected_yield_cache_key(cluster.organization_id), 42.0)
-      Rails.cache.write(Organization.expected_yield_cache_key(other_org.id), 42.0)
-
-      log = instance_double(TelemetryLog,
-        tree: tree,
-        bio_status_vm_error?: true,
-        firmware_report_reverted?: false, reset_fault?: false,
-        voltage_mv: 3500,
-        temperature_c: 25,
-        bio_status_anomaly?: false,
-        panic?: false,
-        bio_status_stress?: false,
-        z_value: 20.0
-      )
-
-      described_class.analyze_and_trigger!(log)
-
-      expect(Rails.cache.read(Organization.expected_yield_cache_key(cluster.organization_id))).to be_nil
-      expect(Rails.cache.read(Organization.expected_yield_cache_key(other_org.id))).to eq(42.0)
-    end
-  end
+# ⊕ [DOC-T.131 · W1] Інвалідацію кешу прогнозу емісії організації знято разом із прогнозом.
 
 # ⛔ [E.64 ⚖️ 2026-09-05, варіант A] Серверна Z-гілка ЗНЯТА, і цей приклад —
 # її НОСІЙ: він доводить, що недосяжність тепер у КОДІ, а не лише в присуді.

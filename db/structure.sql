@@ -368,278 +368,6 @@ ALTER SEQUENCE public.bio_contract_firmwares_id_seq OWNED BY public.bio_contract
 
 
 --
--- Name: blockchain_transactions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.blockchain_transactions (
-    id bigint NOT NULL,
-    wallet_id bigint,
-    amount numeric(24,6),
-    token_type integer,
-    status integer,
-    tx_hash character varying,
-    notes text,
-    created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL,
-    to_address character varying,
-    error_message text,
-    sourceable_id bigint,
-    sourceable_type character varying,
-    cluster_id bigint,
-    locked_points bigint,
-    gas_price numeric,
-    gas_used numeric,
-    cumulative_gas_cost numeric,
-    block_number bigint,
-    nonce bigint,
-    sent_at timestamp(6) without time zone,
-    confirmed_at timestamp(6) without time zone,
-    chainlink_request_id character varying,
-    zk_proof_ref character varying,
-    blockchain_network character varying DEFAULT 'evm'::character varying,
-    reward_date date,
-    telemetry_window_from_at timestamp without time zone,
-    telemetry_window_from_id bigint,
-    telemetry_window_to_at timestamp without time zone,
-    telemetry_window_to_id bigint,
-    telemetry_merkle_root character varying(64),
-    telemetry_lineage_version integer,
-    archive_batch_id bigint,
-    direction character varying DEFAULT 'mint'::character varying NOT NULL
-)
-PARTITION BY RANGE (created_at);
-
-
---
--- Name: blockchain_transactions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.blockchain_transactions_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: blockchain_transactions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.blockchain_transactions_id_seq OWNED BY public.blockchain_transactions.id;
-
-
---
--- Name: blockchain_transactions_default; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.blockchain_transactions_default (
-    id bigint DEFAULT nextval('public.blockchain_transactions_id_seq'::regclass) NOT NULL,
-    wallet_id bigint,
-    amount numeric(24,6),
-    token_type integer,
-    status integer,
-    tx_hash character varying,
-    notes text,
-    created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL,
-    to_address character varying,
-    error_message text,
-    sourceable_id bigint,
-    sourceable_type character varying,
-    cluster_id bigint,
-    locked_points bigint,
-    gas_price numeric,
-    gas_used numeric,
-    cumulative_gas_cost numeric,
-    block_number bigint,
-    nonce bigint,
-    sent_at timestamp(6) without time zone,
-    confirmed_at timestamp(6) without time zone,
-    chainlink_request_id character varying,
-    zk_proof_ref character varying,
-    blockchain_network character varying DEFAULT 'evm'::character varying,
-    reward_date date,
-    telemetry_window_from_at timestamp without time zone,
-    telemetry_window_from_id bigint,
-    telemetry_window_to_at timestamp without time zone,
-    telemetry_window_to_id bigint,
-    telemetry_merkle_root character varying(64),
-    telemetry_lineage_version integer,
-    archive_batch_id bigint,
-    direction character varying DEFAULT 'mint'::character varying NOT NULL
-);
-
-
---
--- Name: blockchain_transactions_y2026m08; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.blockchain_transactions_y2026m08 (
-    id bigint DEFAULT nextval('public.blockchain_transactions_id_seq'::regclass) NOT NULL,
-    wallet_id bigint,
-    amount numeric(24,6),
-    token_type integer,
-    status integer,
-    tx_hash character varying,
-    notes text,
-    created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL,
-    to_address character varying,
-    error_message text,
-    sourceable_id bigint,
-    sourceable_type character varying,
-    cluster_id bigint,
-    locked_points bigint,
-    gas_price numeric,
-    gas_used numeric,
-    cumulative_gas_cost numeric,
-    block_number bigint,
-    nonce bigint,
-    sent_at timestamp(6) without time zone,
-    confirmed_at timestamp(6) without time zone,
-    chainlink_request_id character varying,
-    zk_proof_ref character varying,
-    blockchain_network character varying DEFAULT 'evm'::character varying,
-    reward_date date,
-    telemetry_window_from_at timestamp without time zone,
-    telemetry_window_from_id bigint,
-    telemetry_window_to_at timestamp without time zone,
-    telemetry_window_to_id bigint,
-    telemetry_merkle_root character varying(64),
-    telemetry_lineage_version integer,
-    archive_batch_id bigint,
-    direction character varying DEFAULT 'mint'::character varying NOT NULL
-);
-
-
---
--- Name: blockchain_transactions_y2026m09; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.blockchain_transactions_y2026m09 (
-    id bigint DEFAULT nextval('public.blockchain_transactions_id_seq'::regclass) NOT NULL,
-    wallet_id bigint,
-    amount numeric(24,6),
-    token_type integer,
-    status integer,
-    tx_hash character varying,
-    notes text,
-    created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL,
-    to_address character varying,
-    error_message text,
-    sourceable_id bigint,
-    sourceable_type character varying,
-    cluster_id bigint,
-    locked_points bigint,
-    gas_price numeric,
-    gas_used numeric,
-    cumulative_gas_cost numeric,
-    block_number bigint,
-    nonce bigint,
-    sent_at timestamp(6) without time zone,
-    confirmed_at timestamp(6) without time zone,
-    chainlink_request_id character varying,
-    zk_proof_ref character varying,
-    blockchain_network character varying DEFAULT 'evm'::character varying,
-    reward_date date,
-    telemetry_window_from_at timestamp without time zone,
-    telemetry_window_from_id bigint,
-    telemetry_window_to_at timestamp without time zone,
-    telemetry_window_to_id bigint,
-    telemetry_merkle_root character varying(64),
-    telemetry_lineage_version integer,
-    archive_batch_id bigint,
-    direction character varying DEFAULT 'mint'::character varying NOT NULL
-);
-
-
---
--- Name: blockchain_transactions_y2026m10; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.blockchain_transactions_y2026m10 (
-    id bigint DEFAULT nextval('public.blockchain_transactions_id_seq'::regclass) NOT NULL,
-    wallet_id bigint,
-    amount numeric(24,6),
-    token_type integer,
-    status integer,
-    tx_hash character varying,
-    notes text,
-    created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL,
-    to_address character varying,
-    error_message text,
-    sourceable_id bigint,
-    sourceable_type character varying,
-    cluster_id bigint,
-    locked_points bigint,
-    gas_price numeric,
-    gas_used numeric,
-    cumulative_gas_cost numeric,
-    block_number bigint,
-    nonce bigint,
-    sent_at timestamp(6) without time zone,
-    confirmed_at timestamp(6) without time zone,
-    chainlink_request_id character varying,
-    zk_proof_ref character varying,
-    blockchain_network character varying DEFAULT 'evm'::character varying,
-    reward_date date,
-    telemetry_window_from_at timestamp without time zone,
-    telemetry_window_from_id bigint,
-    telemetry_window_to_at timestamp without time zone,
-    telemetry_window_to_id bigint,
-    telemetry_merkle_root character varying(64),
-    telemetry_lineage_version integer,
-    archive_batch_id bigint,
-    direction character varying DEFAULT 'mint'::character varying NOT NULL
-);
-
-
---
--- Name: blockchain_transactions_y2026m11; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.blockchain_transactions_y2026m11 (
-    id bigint DEFAULT nextval('public.blockchain_transactions_id_seq'::regclass) NOT NULL,
-    wallet_id bigint,
-    amount numeric(24,6),
-    token_type integer,
-    status integer,
-    tx_hash character varying,
-    notes text,
-    created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL,
-    to_address character varying,
-    error_message text,
-    sourceable_id bigint,
-    sourceable_type character varying,
-    cluster_id bigint,
-    locked_points bigint,
-    gas_price numeric,
-    gas_used numeric,
-    cumulative_gas_cost numeric,
-    block_number bigint,
-    nonce bigint,
-    sent_at timestamp(6) without time zone,
-    confirmed_at timestamp(6) without time zone,
-    chainlink_request_id character varying,
-    zk_proof_ref character varying,
-    blockchain_network character varying DEFAULT 'evm'::character varying,
-    reward_date date,
-    telemetry_window_from_at timestamp without time zone,
-    telemetry_window_from_id bigint,
-    telemetry_window_to_at timestamp without time zone,
-    telemetry_window_to_id bigint,
-    telemetry_merkle_root character varying(64),
-    telemetry_lineage_version integer,
-    archive_batch_id bigint,
-    direction character varying DEFAULT 'mint'::character varying NOT NULL
-);
-
-
---
 -- Name: ccm_replay_windows; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1161,13 +889,11 @@ ALTER SEQUENCE public.naas_contracts_id_seq OWNED BY public.naas_contracts.id;
 CREATE TABLE public.organizations (
     id bigint NOT NULL,
     name character varying,
-    crypto_public_address character varying,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     billing_email character varying,
     ai_sensitivity numeric(3,2) DEFAULT 0.7,
     data_region character varying DEFAULT 'eu-west'::character varying,
-    hadron_kyc_status character varying DEFAULT 'pending'::character varying NOT NULL,
     locale character varying,
     stream_epoch integer DEFAULT 1 NOT NULL
 );
@@ -1390,47 +1116,6 @@ ALTER SEQUENCE public.system_parameters_id_seq OWNED BY public.system_parameters
 
 
 --
--- Name: telemetry_archive_batches; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.telemetry_archive_batches (
-    id bigint NOT NULL,
-    archive_root character varying(64),
-    token_type integer NOT NULL,
-    status integer DEFAULT 0 NOT NULL,
-    leaf_count integer DEFAULT 0 NOT NULL,
-    tx_count integer DEFAULT 0 NOT NULL,
-    tx_ids jsonb,
-    txs_created_from timestamp(6) without time zone,
-    txs_created_to timestamp(6) without time zone,
-    ipfs_cid character varying,
-    tax_rate_applied numeric,
-    error_message character varying(500),
-    created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL
-);
-
-
---
--- Name: telemetry_archive_batches_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.telemetry_archive_batches_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: telemetry_archive_batches_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.telemetry_archive_batches_id_seq OWNED BY public.telemetry_archive_batches.id;
-
-
---
 -- Name: telemetry_logs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1452,10 +1137,6 @@ CREATE TABLE public.telemetry_logs (
     voltage_mv integer,
     z_value numeric,
     sap_flow numeric,
-    verified_by_iotex boolean DEFAULT false NOT NULL,
-    zk_proof_ref character varying,
-    chainlink_request_id character varying,
-    oracle_status character varying DEFAULT 'pending'::character varying,
     lorenz_state_x double precision,
     lorenz_state_y double precision,
     lorenz_state_z double precision,
@@ -1467,7 +1148,6 @@ CREATE TABLE public.telemetry_logs (
     gateway_attested boolean DEFAULT false NOT NULL,
     panic boolean DEFAULT false NOT NULL,
     archive_root character varying(64),
-    merkle_leaf character varying(64),
     reset_cause smallint,
     raw_record bytea,
     leaf_version smallint NOT NULL,
@@ -1521,10 +1201,6 @@ CREATE TABLE public.telemetry_logs_default (
     voltage_mv integer,
     z_value numeric,
     sap_flow numeric,
-    verified_by_iotex boolean DEFAULT false NOT NULL,
-    zk_proof_ref character varying,
-    chainlink_request_id character varying,
-    oracle_status character varying DEFAULT 'pending'::character varying,
     lorenz_state_x double precision,
     lorenz_state_y double precision,
     lorenz_state_z double precision,
@@ -1536,7 +1212,6 @@ CREATE TABLE public.telemetry_logs_default (
     gateway_attested boolean DEFAULT false NOT NULL,
     panic boolean DEFAULT false NOT NULL,
     archive_root character varying(64),
-    merkle_leaf character varying(64),
     reset_cause smallint,
     raw_record bytea,
     leaf_version smallint NOT NULL,
@@ -1570,10 +1245,6 @@ CREATE TABLE public.telemetry_logs_y2026m08 (
     voltage_mv integer,
     z_value numeric,
     sap_flow numeric,
-    verified_by_iotex boolean DEFAULT false NOT NULL,
-    zk_proof_ref character varying,
-    chainlink_request_id character varying,
-    oracle_status character varying DEFAULT 'pending'::character varying,
     lorenz_state_x double precision,
     lorenz_state_y double precision,
     lorenz_state_z double precision,
@@ -1585,7 +1256,6 @@ CREATE TABLE public.telemetry_logs_y2026m08 (
     gateway_attested boolean DEFAULT false NOT NULL,
     panic boolean DEFAULT false NOT NULL,
     archive_root character varying(64),
-    merkle_leaf character varying(64),
     reset_cause smallint,
     raw_record bytea,
     leaf_version smallint NOT NULL,
@@ -1619,10 +1289,6 @@ CREATE TABLE public.telemetry_logs_y2026m09 (
     voltage_mv integer,
     z_value numeric,
     sap_flow numeric,
-    verified_by_iotex boolean DEFAULT false NOT NULL,
-    zk_proof_ref character varying,
-    chainlink_request_id character varying,
-    oracle_status character varying DEFAULT 'pending'::character varying,
     lorenz_state_x double precision,
     lorenz_state_y double precision,
     lorenz_state_z double precision,
@@ -1634,7 +1300,6 @@ CREATE TABLE public.telemetry_logs_y2026m09 (
     gateway_attested boolean DEFAULT false NOT NULL,
     panic boolean DEFAULT false NOT NULL,
     archive_root character varying(64),
-    merkle_leaf character varying(64),
     reset_cause smallint,
     raw_record bytea,
     leaf_version smallint NOT NULL,
@@ -1668,10 +1333,6 @@ CREATE TABLE public.telemetry_logs_y2026m10 (
     voltage_mv integer,
     z_value numeric,
     sap_flow numeric,
-    verified_by_iotex boolean DEFAULT false NOT NULL,
-    zk_proof_ref character varying,
-    chainlink_request_id character varying,
-    oracle_status character varying DEFAULT 'pending'::character varying,
     lorenz_state_x double precision,
     lorenz_state_y double precision,
     lorenz_state_z double precision,
@@ -1683,7 +1344,6 @@ CREATE TABLE public.telemetry_logs_y2026m10 (
     gateway_attested boolean DEFAULT false NOT NULL,
     panic boolean DEFAULT false NOT NULL,
     archive_root character varying(64),
-    merkle_leaf character varying(64),
     reset_cause smallint,
     raw_record bytea,
     leaf_version smallint NOT NULL,
@@ -1717,10 +1377,6 @@ CREATE TABLE public.telemetry_logs_y2026m11 (
     voltage_mv integer,
     z_value numeric,
     sap_flow numeric,
-    verified_by_iotex boolean DEFAULT false NOT NULL,
-    zk_proof_ref character varying,
-    chainlink_request_id character varying,
-    oracle_status character varying DEFAULT 'pending'::character varying,
     lorenz_state_x double precision,
     lorenz_state_y double precision,
     lorenz_state_z double precision,
@@ -1732,7 +1388,6 @@ CREATE TABLE public.telemetry_logs_y2026m11 (
     gateway_attested boolean DEFAULT false NOT NULL,
     panic boolean DEFAULT false NOT NULL,
     archive_root character varying(64),
-    merkle_leaf character varying(64),
     reset_cause smallint,
     raw_record bytea,
     leaf_version smallint NOT NULL,
@@ -1800,7 +1455,6 @@ CREATE TABLE public.tree_families (
     updated_at timestamp(6) without time zone NOT NULL,
     biological_properties jsonb,
     scientific_name character varying,
-    carbon_sequestration_coefficient double precision DEFAULT 1.0 NOT NULL,
     trees_count integer DEFAULT 0 NOT NULL
 );
 
@@ -1844,7 +1498,6 @@ CREATE TABLE public.trees (
     firmware_version character varying,
     latest_voltage_mv integer,
     firmware_update_status integer DEFAULT 0 NOT NULL,
-    peaq_did_compromised boolean DEFAULT false NOT NULL,
     latest_stress_index numeric(4,3),
     silicon_uid_hex character varying
 );
@@ -1911,82 +1564,6 @@ CREATE SEQUENCE public.users_id_seq
 --
 
 ALTER SEQUENCE public.users_id_seq OWNED BY public.users.id;
-
-
---
--- Name: wallets; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.wallets (
-    id bigint NOT NULL,
-    tree_id bigint NOT NULL,
-    balance numeric(24,6) DEFAULT 0.0 NOT NULL,
-    crypto_public_address character varying,
-    created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL,
-    organization_id bigint,
-    locked_balance numeric(24,6) DEFAULT 0.0 NOT NULL,
-    hadron_kyc_status character varying DEFAULT 'pending'::character varying,
-    lineage_cursor_at timestamp without time zone,
-    lineage_cursor_log_id bigint,
-    credit_allowance_points numeric(24,6),
-    credit_allowance_at timestamp(6) without time zone,
-    CONSTRAINT wallets_balance_invariants CHECK (((balance >= (0)::numeric) AND (locked_balance >= (0)::numeric) AND (locked_balance <= balance)))
-);
-
-
---
--- Name: wallets_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.wallets_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: wallets_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.wallets_id_seq OWNED BY public.wallets.id;
-
-
---
--- Name: blockchain_transactions_default; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.blockchain_transactions ATTACH PARTITION public.blockchain_transactions_default DEFAULT;
-
-
---
--- Name: blockchain_transactions_y2026m08; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.blockchain_transactions ATTACH PARTITION public.blockchain_transactions_y2026m08 FOR VALUES FROM ('2026-08-01 00:00:00') TO ('2026-09-01 00:00:00');
-
-
---
--- Name: blockchain_transactions_y2026m09; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.blockchain_transactions ATTACH PARTITION public.blockchain_transactions_y2026m09 FOR VALUES FROM ('2026-09-01 00:00:00') TO ('2026-10-01 00:00:00');
-
-
---
--- Name: blockchain_transactions_y2026m10; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.blockchain_transactions ATTACH PARTITION public.blockchain_transactions_y2026m10 FOR VALUES FROM ('2026-10-01 00:00:00') TO ('2026-11-01 00:00:00');
-
-
---
--- Name: blockchain_transactions_y2026m11; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.blockchain_transactions ATTACH PARTITION public.blockchain_transactions_y2026m11 FOR VALUES FROM ('2026-11-01 00:00:00') TO ('2026-12-01 00:00:00');
 
 
 --
@@ -2116,13 +1693,6 @@ ALTER TABLE ONLY public.bio_contract_firmwares ALTER COLUMN id SET DEFAULT nextv
 
 
 --
--- Name: blockchain_transactions id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.blockchain_transactions ALTER COLUMN id SET DEFAULT nextval('public.blockchain_transactions_id_seq'::regclass);
-
-
---
 -- Name: ccm_replay_windows id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2235,13 +1805,6 @@ ALTER TABLE ONLY public.system_parameters ALTER COLUMN id SET DEFAULT nextval('p
 
 
 --
--- Name: telemetry_archive_batches id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.telemetry_archive_batches ALTER COLUMN id SET DEFAULT nextval('public.telemetry_archive_batches_id_seq'::regclass);
-
-
---
 -- Name: telemetry_logs id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2274,13 +1837,6 @@ ALTER TABLE ONLY public.trees ALTER COLUMN id SET DEFAULT nextval('public.trees_
 --
 
 ALTER TABLE ONLY public.users ALTER COLUMN id SET DEFAULT nextval('public.users_id_seq'::regclass);
-
-
---
--- Name: wallets id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.wallets ALTER COLUMN id SET DEFAULT nextval('public.wallets_id_seq'::regclass);
 
 
 --
@@ -2353,46 +1909,6 @@ ALTER TABLE ONLY public.audit_logs
 
 ALTER TABLE ONLY public.bio_contract_firmwares
     ADD CONSTRAINT bio_contract_firmwares_pkey PRIMARY KEY (id);
-
-
---
--- Name: blockchain_transactions blockchain_transactions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.blockchain_transactions
-    ADD CONSTRAINT blockchain_transactions_pkey PRIMARY KEY (id, created_at);
-
-
---
--- Name: blockchain_transactions_y2026m08 blockchain_transactions_y2026m08_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.blockchain_transactions_y2026m08
-    ADD CONSTRAINT blockchain_transactions_y2026m08_pkey PRIMARY KEY (id, created_at);
-
-
---
--- Name: blockchain_transactions_y2026m09 blockchain_transactions_y2026m09_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.blockchain_transactions_y2026m09
-    ADD CONSTRAINT blockchain_transactions_y2026m09_pkey PRIMARY KEY (id, created_at);
-
-
---
--- Name: blockchain_transactions_y2026m10 blockchain_transactions_y2026m10_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.blockchain_transactions_y2026m10
-    ADD CONSTRAINT blockchain_transactions_y2026m10_pkey PRIMARY KEY (id, created_at);
-
-
---
--- Name: blockchain_transactions_y2026m11 blockchain_transactions_y2026m11_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.blockchain_transactions_y2026m11
-    ADD CONSTRAINT blockchain_transactions_y2026m11_pkey PRIMARY KEY (id, created_at);
 
 
 --
@@ -2572,14 +2088,6 @@ ALTER TABLE ONLY public.system_parameters
 
 
 --
--- Name: telemetry_archive_batches telemetry_archive_batches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.telemetry_archive_batches
-    ADD CONSTRAINT telemetry_archive_batches_pkey PRIMARY KEY (id);
-
-
---
 -- Name: telemetry_logs telemetry_logs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2657,434 +2165,6 @@ ALTER TABLE ONLY public.trees
 
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_pkey PRIMARY KEY (id);
-
-
---
--- Name: wallets wallets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.wallets
-    ADD CONSTRAINT wallets_pkey PRIMARY KEY (id);
-
-
---
--- Name: index_blockchain_transactions_on_sourceable; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_blockchain_transactions_on_sourceable ON ONLY public.blockchain_transactions USING btree (sourceable_type, sourceable_id);
-
-
---
--- Name: blockchain_transactions_defau_sourceable_type_sourceable_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_defau_sourceable_type_sourceable_id_idx ON public.blockchain_transactions_default USING btree (sourceable_type, sourceable_id);
-
-
---
--- Name: index_blockchain_transactions_on_archive_batch_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_blockchain_transactions_on_archive_batch_id ON ONLY public.blockchain_transactions USING btree (archive_batch_id);
-
-
---
--- Name: blockchain_transactions_default_archive_batch_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_default_archive_batch_id_idx ON public.blockchain_transactions_default USING btree (archive_batch_id);
-
-
---
--- Name: index_blockchain_transactions_on_block_number; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_blockchain_transactions_on_block_number ON ONLY public.blockchain_transactions USING btree (block_number);
-
-
---
--- Name: blockchain_transactions_default_block_number_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_default_block_number_idx ON public.blockchain_transactions_default USING btree (block_number);
-
-
---
--- Name: index_blockchain_transactions_on_chainlink_request_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_blockchain_transactions_on_chainlink_request_id ON ONLY public.blockchain_transactions USING btree (chainlink_request_id);
-
-
---
--- Name: blockchain_transactions_default_chainlink_request_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_default_chainlink_request_id_idx ON public.blockchain_transactions_default USING btree (chainlink_request_id);
-
-
---
--- Name: index_blockchain_transactions_on_cluster_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_blockchain_transactions_on_cluster_id ON ONLY public.blockchain_transactions USING btree (cluster_id);
-
-
---
--- Name: blockchain_transactions_default_cluster_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_default_cluster_id_idx ON public.blockchain_transactions_default USING btree (cluster_id);
-
-
---
--- Name: index_blockchain_transactions_on_confirmed_at; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_blockchain_transactions_on_confirmed_at ON ONLY public.blockchain_transactions USING btree (confirmed_at);
-
-
---
--- Name: blockchain_transactions_default_confirmed_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_default_confirmed_at_idx ON public.blockchain_transactions_default USING btree (confirmed_at);
-
-
---
--- Name: index_blockchain_transactions_in_flight; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_blockchain_transactions_in_flight ON ONLY public.blockchain_transactions USING btree (status, created_at) WHERE (status = ANY (ARRAY[0, 1]));
-
-
---
--- Name: blockchain_transactions_default_status_created_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_default_status_created_at_idx ON public.blockchain_transactions_default USING btree (status, created_at) WHERE (status = ANY (ARRAY[0, 1]));
-
-
---
--- Name: index_blockchain_transactions_on_tx_hash; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_blockchain_transactions_on_tx_hash ON ONLY public.blockchain_transactions USING btree (tx_hash) WHERE (tx_hash IS NOT NULL);
-
-
---
--- Name: blockchain_transactions_default_tx_hash_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_default_tx_hash_idx ON public.blockchain_transactions_default USING btree (tx_hash) WHERE (tx_hash IS NOT NULL);
-
-
---
--- Name: index_blockchain_transactions_on_wallet_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_blockchain_transactions_on_wallet_id ON ONLY public.blockchain_transactions USING btree (wallet_id);
-
-
---
--- Name: blockchain_transactions_default_wallet_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_default_wallet_id_idx ON public.blockchain_transactions_default USING btree (wallet_id);
-
-
---
--- Name: index_blockchain_transactions_on_wallet_id_and_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_blockchain_transactions_on_wallet_id_and_status ON ONLY public.blockchain_transactions USING btree (wallet_id, status);
-
-
---
--- Name: blockchain_transactions_default_wallet_id_status_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_default_wallet_id_status_idx ON public.blockchain_transactions_default USING btree (wallet_id, status);
-
-
---
--- Name: blockchain_transactions_y2026_sourceable_type_sourceable_i_idx1; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026_sourceable_type_sourceable_i_idx1 ON public.blockchain_transactions_y2026m10 USING btree (sourceable_type, sourceable_id);
-
-
---
--- Name: blockchain_transactions_y2026_sourceable_type_sourceable_i_idx2; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026_sourceable_type_sourceable_i_idx2 ON public.blockchain_transactions_y2026m08 USING btree (sourceable_type, sourceable_id);
-
-
---
--- Name: blockchain_transactions_y2026_sourceable_type_sourceable_i_idx3; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026_sourceable_type_sourceable_i_idx3 ON public.blockchain_transactions_y2026m11 USING btree (sourceable_type, sourceable_id);
-
-
---
--- Name: blockchain_transactions_y2026_sourceable_type_sourceable_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026_sourceable_type_sourceable_id_idx ON public.blockchain_transactions_y2026m09 USING btree (sourceable_type, sourceable_id);
-
-
---
--- Name: blockchain_transactions_y2026m08_archive_batch_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m08_archive_batch_id_idx ON public.blockchain_transactions_y2026m08 USING btree (archive_batch_id);
-
-
---
--- Name: blockchain_transactions_y2026m08_block_number_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m08_block_number_idx ON public.blockchain_transactions_y2026m08 USING btree (block_number);
-
-
---
--- Name: blockchain_transactions_y2026m08_chainlink_request_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m08_chainlink_request_id_idx ON public.blockchain_transactions_y2026m08 USING btree (chainlink_request_id);
-
-
---
--- Name: blockchain_transactions_y2026m08_cluster_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m08_cluster_id_idx ON public.blockchain_transactions_y2026m08 USING btree (cluster_id);
-
-
---
--- Name: blockchain_transactions_y2026m08_confirmed_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m08_confirmed_at_idx ON public.blockchain_transactions_y2026m08 USING btree (confirmed_at);
-
-
---
--- Name: blockchain_transactions_y2026m08_status_created_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m08_status_created_at_idx ON public.blockchain_transactions_y2026m08 USING btree (status, created_at) WHERE (status = ANY (ARRAY[0, 1]));
-
-
---
--- Name: blockchain_transactions_y2026m08_tx_hash_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m08_tx_hash_idx ON public.blockchain_transactions_y2026m08 USING btree (tx_hash) WHERE (tx_hash IS NOT NULL);
-
-
---
--- Name: blockchain_transactions_y2026m08_wallet_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m08_wallet_id_idx ON public.blockchain_transactions_y2026m08 USING btree (wallet_id);
-
-
---
--- Name: blockchain_transactions_y2026m08_wallet_id_status_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m08_wallet_id_status_idx ON public.blockchain_transactions_y2026m08 USING btree (wallet_id, status);
-
-
---
--- Name: blockchain_transactions_y2026m09_archive_batch_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m09_archive_batch_id_idx ON public.blockchain_transactions_y2026m09 USING btree (archive_batch_id);
-
-
---
--- Name: blockchain_transactions_y2026m09_block_number_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m09_block_number_idx ON public.blockchain_transactions_y2026m09 USING btree (block_number);
-
-
---
--- Name: blockchain_transactions_y2026m09_chainlink_request_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m09_chainlink_request_id_idx ON public.blockchain_transactions_y2026m09 USING btree (chainlink_request_id);
-
-
---
--- Name: blockchain_transactions_y2026m09_cluster_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m09_cluster_id_idx ON public.blockchain_transactions_y2026m09 USING btree (cluster_id);
-
-
---
--- Name: blockchain_transactions_y2026m09_confirmed_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m09_confirmed_at_idx ON public.blockchain_transactions_y2026m09 USING btree (confirmed_at);
-
-
---
--- Name: blockchain_transactions_y2026m09_status_created_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m09_status_created_at_idx ON public.blockchain_transactions_y2026m09 USING btree (status, created_at) WHERE (status = ANY (ARRAY[0, 1]));
-
-
---
--- Name: blockchain_transactions_y2026m09_tx_hash_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m09_tx_hash_idx ON public.blockchain_transactions_y2026m09 USING btree (tx_hash) WHERE (tx_hash IS NOT NULL);
-
-
---
--- Name: blockchain_transactions_y2026m09_wallet_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m09_wallet_id_idx ON public.blockchain_transactions_y2026m09 USING btree (wallet_id);
-
-
---
--- Name: blockchain_transactions_y2026m09_wallet_id_status_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m09_wallet_id_status_idx ON public.blockchain_transactions_y2026m09 USING btree (wallet_id, status);
-
-
---
--- Name: blockchain_transactions_y2026m10_archive_batch_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m10_archive_batch_id_idx ON public.blockchain_transactions_y2026m10 USING btree (archive_batch_id);
-
-
---
--- Name: blockchain_transactions_y2026m10_block_number_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m10_block_number_idx ON public.blockchain_transactions_y2026m10 USING btree (block_number);
-
-
---
--- Name: blockchain_transactions_y2026m10_chainlink_request_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m10_chainlink_request_id_idx ON public.blockchain_transactions_y2026m10 USING btree (chainlink_request_id);
-
-
---
--- Name: blockchain_transactions_y2026m10_cluster_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m10_cluster_id_idx ON public.blockchain_transactions_y2026m10 USING btree (cluster_id);
-
-
---
--- Name: blockchain_transactions_y2026m10_confirmed_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m10_confirmed_at_idx ON public.blockchain_transactions_y2026m10 USING btree (confirmed_at);
-
-
---
--- Name: blockchain_transactions_y2026m10_status_created_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m10_status_created_at_idx ON public.blockchain_transactions_y2026m10 USING btree (status, created_at) WHERE (status = ANY (ARRAY[0, 1]));
-
-
---
--- Name: blockchain_transactions_y2026m10_tx_hash_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m10_tx_hash_idx ON public.blockchain_transactions_y2026m10 USING btree (tx_hash) WHERE (tx_hash IS NOT NULL);
-
-
---
--- Name: blockchain_transactions_y2026m10_wallet_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m10_wallet_id_idx ON public.blockchain_transactions_y2026m10 USING btree (wallet_id);
-
-
---
--- Name: blockchain_transactions_y2026m10_wallet_id_status_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m10_wallet_id_status_idx ON public.blockchain_transactions_y2026m10 USING btree (wallet_id, status);
-
-
---
--- Name: blockchain_transactions_y2026m11_archive_batch_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m11_archive_batch_id_idx ON public.blockchain_transactions_y2026m11 USING btree (archive_batch_id);
-
-
---
--- Name: blockchain_transactions_y2026m11_block_number_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m11_block_number_idx ON public.blockchain_transactions_y2026m11 USING btree (block_number);
-
-
---
--- Name: blockchain_transactions_y2026m11_chainlink_request_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m11_chainlink_request_id_idx ON public.blockchain_transactions_y2026m11 USING btree (chainlink_request_id);
-
-
---
--- Name: blockchain_transactions_y2026m11_cluster_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m11_cluster_id_idx ON public.blockchain_transactions_y2026m11 USING btree (cluster_id);
-
-
---
--- Name: blockchain_transactions_y2026m11_confirmed_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m11_confirmed_at_idx ON public.blockchain_transactions_y2026m11 USING btree (confirmed_at);
-
-
---
--- Name: blockchain_transactions_y2026m11_status_created_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m11_status_created_at_idx ON public.blockchain_transactions_y2026m11 USING btree (status, created_at) WHERE (status = ANY (ARRAY[0, 1]));
-
-
---
--- Name: blockchain_transactions_y2026m11_tx_hash_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m11_tx_hash_idx ON public.blockchain_transactions_y2026m11 USING btree (tx_hash) WHERE (tx_hash IS NOT NULL);
-
-
---
--- Name: blockchain_transactions_y2026m11_wallet_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m11_wallet_id_idx ON public.blockchain_transactions_y2026m11 USING btree (wallet_id);
-
-
---
--- Name: blockchain_transactions_y2026m11_wallet_id_status_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX blockchain_transactions_y2026m11_wallet_id_status_idx ON public.blockchain_transactions_y2026m11 USING btree (wallet_id, status);
 
 
 --
@@ -3214,34 +2294,6 @@ CREATE INDEX idx_telemetry_logs_bio_status_created ON ONLY public.telemetry_logs
 
 
 --
--- Name: idx_telemetry_logs_merkle_leaf_stamped; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_telemetry_logs_merkle_leaf_stamped ON ONLY public.telemetry_logs USING btree (merkle_leaf, created_at) WHERE (merkle_leaf IS NOT NULL);
-
-
---
--- Name: idx_telemetry_logs_oracle_dispatched; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_telemetry_logs_oracle_dispatched ON ONLY public.telemetry_logs USING btree (oracle_status) WHERE ((oracle_status)::text = 'dispatched'::text);
-
-
---
--- Name: idx_telemetry_logs_oracle_failed; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_telemetry_logs_oracle_failed ON ONLY public.telemetry_logs USING btree (oracle_status) WHERE ((oracle_status)::text = 'failed'::text);
-
-
---
--- Name: idx_telemetry_logs_oracle_fulfilled; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_telemetry_logs_oracle_fulfilled ON ONLY public.telemetry_logs USING btree (oracle_status) WHERE ((oracle_status)::text = 'fulfilled'::text);
-
-
---
 -- Name: index_active_storage_attachments_on_blob_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3337,20 +2389,6 @@ CREATE INDEX index_ai_insights_on_analyzable ON public.ai_insights USING btree (
 --
 
 CREATE INDEX index_ai_insights_on_source_log_ids ON public.ai_insights USING gin (source_log_ids);
-
-
---
--- Name: index_archive_batches_on_status_updated; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_archive_batches_on_status_updated ON public.telemetry_archive_batches USING btree (status, updated_at);
-
-
---
--- Name: index_archive_batches_root_token_unique; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX index_archive_batches_root_token_unique ON public.telemetry_archive_batches USING btree (archive_root, token_type) WHERE (archive_root IS NOT NULL);
 
 
 --
@@ -3641,13 +2679,6 @@ CREATE INDEX index_naas_contracts_on_organization_id ON public.naas_contracts US
 
 
 --
--- Name: index_organizations_on_crypto_public_address; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX index_organizations_on_crypto_public_address ON public.organizations USING btree (crypto_public_address);
-
-
---
 -- Name: index_organizations_on_name; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3736,13 +2767,6 @@ CREATE UNIQUE INDEX index_system_parameters_on_key ON public.system_parameters U
 --
 
 CREATE INDEX index_system_parameters_on_updated_by_id ON public.system_parameters USING btree (updated_by_id);
-
-
---
--- Name: index_telemetry_logs_on_chainlink_request_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_telemetry_logs_on_chainlink_request_id ON ONLY public.telemetry_logs USING btree (chainlink_request_id);
 
 
 --
@@ -3865,73 +2889,10 @@ CREATE INDEX index_users_on_organization_id ON public.users USING btree (organiz
 
 
 --
--- Name: index_wallets_on_hadron_kyc_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_wallets_on_hadron_kyc_status ON public.wallets USING btree (hadron_kyc_status);
-
-
---
--- Name: index_wallets_on_organization_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_wallets_on_organization_id ON public.wallets USING btree (organization_id);
-
-
---
--- Name: index_wallets_on_organization_id_and_balance; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_wallets_on_organization_id_and_balance ON public.wallets USING btree (organization_id, balance);
-
-
---
--- Name: index_wallets_on_tree_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX index_wallets_on_tree_id ON public.wallets USING btree (tree_id);
-
-
---
 -- Name: telemetry_logs_default_bio_status_created_at_idx; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX telemetry_logs_default_bio_status_created_at_idx ON public.telemetry_logs_default USING btree (bio_status, created_at);
-
-
---
--- Name: telemetry_logs_default_chainlink_request_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_default_chainlink_request_id_idx ON public.telemetry_logs_default USING btree (chainlink_request_id);
-
-
---
--- Name: telemetry_logs_default_merkle_leaf_created_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_default_merkle_leaf_created_at_idx ON public.telemetry_logs_default USING btree (merkle_leaf, created_at) WHERE (merkle_leaf IS NOT NULL);
-
-
---
--- Name: telemetry_logs_default_oracle_status_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_default_oracle_status_idx ON public.telemetry_logs_default USING btree (oracle_status) WHERE ((oracle_status)::text = 'dispatched'::text);
-
-
---
--- Name: telemetry_logs_default_oracle_status_idx1; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_default_oracle_status_idx1 ON public.telemetry_logs_default USING btree (oracle_status) WHERE ((oracle_status)::text = 'fulfilled'::text);
-
-
---
--- Name: telemetry_logs_default_oracle_status_idx2; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_default_oracle_status_idx2 ON public.telemetry_logs_default USING btree (oracle_status) WHERE ((oracle_status)::text = 'failed'::text);
 
 
 --
@@ -3956,41 +2917,6 @@ CREATE INDEX telemetry_logs_y2026m08_bio_status_created_at_idx ON public.telemet
 
 
 --
--- Name: telemetry_logs_y2026m08_chainlink_request_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m08_chainlink_request_id_idx ON public.telemetry_logs_y2026m08 USING btree (chainlink_request_id);
-
-
---
--- Name: telemetry_logs_y2026m08_merkle_leaf_created_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m08_merkle_leaf_created_at_idx ON public.telemetry_logs_y2026m08 USING btree (merkle_leaf, created_at) WHERE (merkle_leaf IS NOT NULL);
-
-
---
--- Name: telemetry_logs_y2026m08_oracle_status_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m08_oracle_status_idx ON public.telemetry_logs_y2026m08 USING btree (oracle_status) WHERE ((oracle_status)::text = 'dispatched'::text);
-
-
---
--- Name: telemetry_logs_y2026m08_oracle_status_idx1; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m08_oracle_status_idx1 ON public.telemetry_logs_y2026m08 USING btree (oracle_status) WHERE ((oracle_status)::text = 'failed'::text);
-
-
---
--- Name: telemetry_logs_y2026m08_oracle_status_idx2; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m08_oracle_status_idx2 ON public.telemetry_logs_y2026m08 USING btree (oracle_status) WHERE ((oracle_status)::text = 'fulfilled'::text);
-
-
---
 -- Name: telemetry_logs_y2026m08_tree_id_created_at_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4009,41 +2935,6 @@ CREATE INDEX telemetry_logs_y2026m08_tree_id_idx ON public.telemetry_logs_y2026m
 --
 
 CREATE INDEX telemetry_logs_y2026m09_bio_status_created_at_idx ON public.telemetry_logs_y2026m09 USING btree (bio_status, created_at);
-
-
---
--- Name: telemetry_logs_y2026m09_chainlink_request_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m09_chainlink_request_id_idx ON public.telemetry_logs_y2026m09 USING btree (chainlink_request_id);
-
-
---
--- Name: telemetry_logs_y2026m09_merkle_leaf_created_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m09_merkle_leaf_created_at_idx ON public.telemetry_logs_y2026m09 USING btree (merkle_leaf, created_at) WHERE (merkle_leaf IS NOT NULL);
-
-
---
--- Name: telemetry_logs_y2026m09_oracle_status_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m09_oracle_status_idx ON public.telemetry_logs_y2026m09 USING btree (oracle_status) WHERE ((oracle_status)::text = 'dispatched'::text);
-
-
---
--- Name: telemetry_logs_y2026m09_oracle_status_idx1; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m09_oracle_status_idx1 ON public.telemetry_logs_y2026m09 USING btree (oracle_status) WHERE ((oracle_status)::text = 'failed'::text);
-
-
---
--- Name: telemetry_logs_y2026m09_oracle_status_idx2; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m09_oracle_status_idx2 ON public.telemetry_logs_y2026m09 USING btree (oracle_status) WHERE ((oracle_status)::text = 'fulfilled'::text);
 
 
 --
@@ -4068,41 +2959,6 @@ CREATE INDEX telemetry_logs_y2026m10_bio_status_created_at_idx ON public.telemet
 
 
 --
--- Name: telemetry_logs_y2026m10_chainlink_request_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m10_chainlink_request_id_idx ON public.telemetry_logs_y2026m10 USING btree (chainlink_request_id);
-
-
---
--- Name: telemetry_logs_y2026m10_merkle_leaf_created_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m10_merkle_leaf_created_at_idx ON public.telemetry_logs_y2026m10 USING btree (merkle_leaf, created_at) WHERE (merkle_leaf IS NOT NULL);
-
-
---
--- Name: telemetry_logs_y2026m10_oracle_status_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m10_oracle_status_idx ON public.telemetry_logs_y2026m10 USING btree (oracle_status) WHERE ((oracle_status)::text = 'dispatched'::text);
-
-
---
--- Name: telemetry_logs_y2026m10_oracle_status_idx1; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m10_oracle_status_idx1 ON public.telemetry_logs_y2026m10 USING btree (oracle_status) WHERE ((oracle_status)::text = 'failed'::text);
-
-
---
--- Name: telemetry_logs_y2026m10_oracle_status_idx2; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m10_oracle_status_idx2 ON public.telemetry_logs_y2026m10 USING btree (oracle_status) WHERE ((oracle_status)::text = 'fulfilled'::text);
-
-
---
 -- Name: telemetry_logs_y2026m10_tree_id_created_at_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4124,41 +2980,6 @@ CREATE INDEX telemetry_logs_y2026m11_bio_status_created_at_idx ON public.telemet
 
 
 --
--- Name: telemetry_logs_y2026m11_chainlink_request_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m11_chainlink_request_id_idx ON public.telemetry_logs_y2026m11 USING btree (chainlink_request_id);
-
-
---
--- Name: telemetry_logs_y2026m11_merkle_leaf_created_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m11_merkle_leaf_created_at_idx ON public.telemetry_logs_y2026m11 USING btree (merkle_leaf, created_at) WHERE (merkle_leaf IS NOT NULL);
-
-
---
--- Name: telemetry_logs_y2026m11_oracle_status_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m11_oracle_status_idx ON public.telemetry_logs_y2026m11 USING btree (oracle_status) WHERE ((oracle_status)::text = 'dispatched'::text);
-
-
---
--- Name: telemetry_logs_y2026m11_oracle_status_idx1; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m11_oracle_status_idx1 ON public.telemetry_logs_y2026m11 USING btree (oracle_status) WHERE ((oracle_status)::text = 'failed'::text);
-
-
---
--- Name: telemetry_logs_y2026m11_oracle_status_idx2; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX telemetry_logs_y2026m11_oracle_status_idx2 ON public.telemetry_logs_y2026m11 USING btree (oracle_status) WHERE ((oracle_status)::text = 'fulfilled'::text);
-
-
---
 -- Name: telemetry_logs_y2026m11_tree_id_created_at_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4170,384 +2991,6 @@ CREATE INDEX telemetry_logs_y2026m11_tree_id_created_at_idx ON public.telemetry_
 --
 
 CREATE INDEX telemetry_logs_y2026m11_tree_id_idx ON public.telemetry_logs_y2026m11 USING btree (tree_id);
-
-
---
--- Name: blockchain_transactions_defau_sourceable_type_sourceable_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_sourceable ATTACH PARTITION public.blockchain_transactions_defau_sourceable_type_sourceable_id_idx;
-
-
---
--- Name: blockchain_transactions_default_archive_batch_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_archive_batch_id ATTACH PARTITION public.blockchain_transactions_default_archive_batch_id_idx;
-
-
---
--- Name: blockchain_transactions_default_block_number_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_block_number ATTACH PARTITION public.blockchain_transactions_default_block_number_idx;
-
-
---
--- Name: blockchain_transactions_default_chainlink_request_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_chainlink_request_id ATTACH PARTITION public.blockchain_transactions_default_chainlink_request_id_idx;
-
-
---
--- Name: blockchain_transactions_default_cluster_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_cluster_id ATTACH PARTITION public.blockchain_transactions_default_cluster_id_idx;
-
-
---
--- Name: blockchain_transactions_default_confirmed_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_confirmed_at ATTACH PARTITION public.blockchain_transactions_default_confirmed_at_idx;
-
-
---
--- Name: blockchain_transactions_default_status_created_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_in_flight ATTACH PARTITION public.blockchain_transactions_default_status_created_at_idx;
-
-
---
--- Name: blockchain_transactions_default_tx_hash_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_tx_hash ATTACH PARTITION public.blockchain_transactions_default_tx_hash_idx;
-
-
---
--- Name: blockchain_transactions_default_wallet_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_wallet_id ATTACH PARTITION public.blockchain_transactions_default_wallet_id_idx;
-
-
---
--- Name: blockchain_transactions_default_wallet_id_status_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_wallet_id_and_status ATTACH PARTITION public.blockchain_transactions_default_wallet_id_status_idx;
-
-
---
--- Name: blockchain_transactions_y2026_sourceable_type_sourceable_i_idx1; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_sourceable ATTACH PARTITION public.blockchain_transactions_y2026_sourceable_type_sourceable_i_idx1;
-
-
---
--- Name: blockchain_transactions_y2026_sourceable_type_sourceable_i_idx2; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_sourceable ATTACH PARTITION public.blockchain_transactions_y2026_sourceable_type_sourceable_i_idx2;
-
-
---
--- Name: blockchain_transactions_y2026_sourceable_type_sourceable_i_idx3; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_sourceable ATTACH PARTITION public.blockchain_transactions_y2026_sourceable_type_sourceable_i_idx3;
-
-
---
--- Name: blockchain_transactions_y2026_sourceable_type_sourceable_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_sourceable ATTACH PARTITION public.blockchain_transactions_y2026_sourceable_type_sourceable_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m08_archive_batch_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_archive_batch_id ATTACH PARTITION public.blockchain_transactions_y2026m08_archive_batch_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m08_block_number_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_block_number ATTACH PARTITION public.blockchain_transactions_y2026m08_block_number_idx;
-
-
---
--- Name: blockchain_transactions_y2026m08_chainlink_request_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_chainlink_request_id ATTACH PARTITION public.blockchain_transactions_y2026m08_chainlink_request_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m08_cluster_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_cluster_id ATTACH PARTITION public.blockchain_transactions_y2026m08_cluster_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m08_confirmed_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_confirmed_at ATTACH PARTITION public.blockchain_transactions_y2026m08_confirmed_at_idx;
-
-
---
--- Name: blockchain_transactions_y2026m08_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.blockchain_transactions_pkey ATTACH PARTITION public.blockchain_transactions_y2026m08_pkey;
-
-
---
--- Name: blockchain_transactions_y2026m08_status_created_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_in_flight ATTACH PARTITION public.blockchain_transactions_y2026m08_status_created_at_idx;
-
-
---
--- Name: blockchain_transactions_y2026m08_tx_hash_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_tx_hash ATTACH PARTITION public.blockchain_transactions_y2026m08_tx_hash_idx;
-
-
---
--- Name: blockchain_transactions_y2026m08_wallet_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_wallet_id ATTACH PARTITION public.blockchain_transactions_y2026m08_wallet_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m08_wallet_id_status_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_wallet_id_and_status ATTACH PARTITION public.blockchain_transactions_y2026m08_wallet_id_status_idx;
-
-
---
--- Name: blockchain_transactions_y2026m09_archive_batch_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_archive_batch_id ATTACH PARTITION public.blockchain_transactions_y2026m09_archive_batch_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m09_block_number_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_block_number ATTACH PARTITION public.blockchain_transactions_y2026m09_block_number_idx;
-
-
---
--- Name: blockchain_transactions_y2026m09_chainlink_request_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_chainlink_request_id ATTACH PARTITION public.blockchain_transactions_y2026m09_chainlink_request_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m09_cluster_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_cluster_id ATTACH PARTITION public.blockchain_transactions_y2026m09_cluster_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m09_confirmed_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_confirmed_at ATTACH PARTITION public.blockchain_transactions_y2026m09_confirmed_at_idx;
-
-
---
--- Name: blockchain_transactions_y2026m09_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.blockchain_transactions_pkey ATTACH PARTITION public.blockchain_transactions_y2026m09_pkey;
-
-
---
--- Name: blockchain_transactions_y2026m09_status_created_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_in_flight ATTACH PARTITION public.blockchain_transactions_y2026m09_status_created_at_idx;
-
-
---
--- Name: blockchain_transactions_y2026m09_tx_hash_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_tx_hash ATTACH PARTITION public.blockchain_transactions_y2026m09_tx_hash_idx;
-
-
---
--- Name: blockchain_transactions_y2026m09_wallet_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_wallet_id ATTACH PARTITION public.blockchain_transactions_y2026m09_wallet_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m09_wallet_id_status_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_wallet_id_and_status ATTACH PARTITION public.blockchain_transactions_y2026m09_wallet_id_status_idx;
-
-
---
--- Name: blockchain_transactions_y2026m10_archive_batch_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_archive_batch_id ATTACH PARTITION public.blockchain_transactions_y2026m10_archive_batch_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m10_block_number_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_block_number ATTACH PARTITION public.blockchain_transactions_y2026m10_block_number_idx;
-
-
---
--- Name: blockchain_transactions_y2026m10_chainlink_request_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_chainlink_request_id ATTACH PARTITION public.blockchain_transactions_y2026m10_chainlink_request_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m10_cluster_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_cluster_id ATTACH PARTITION public.blockchain_transactions_y2026m10_cluster_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m10_confirmed_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_confirmed_at ATTACH PARTITION public.blockchain_transactions_y2026m10_confirmed_at_idx;
-
-
---
--- Name: blockchain_transactions_y2026m10_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.blockchain_transactions_pkey ATTACH PARTITION public.blockchain_transactions_y2026m10_pkey;
-
-
---
--- Name: blockchain_transactions_y2026m10_status_created_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_in_flight ATTACH PARTITION public.blockchain_transactions_y2026m10_status_created_at_idx;
-
-
---
--- Name: blockchain_transactions_y2026m10_tx_hash_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_tx_hash ATTACH PARTITION public.blockchain_transactions_y2026m10_tx_hash_idx;
-
-
---
--- Name: blockchain_transactions_y2026m10_wallet_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_wallet_id ATTACH PARTITION public.blockchain_transactions_y2026m10_wallet_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m10_wallet_id_status_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_wallet_id_and_status ATTACH PARTITION public.blockchain_transactions_y2026m10_wallet_id_status_idx;
-
-
---
--- Name: blockchain_transactions_y2026m11_archive_batch_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_archive_batch_id ATTACH PARTITION public.blockchain_transactions_y2026m11_archive_batch_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m11_block_number_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_block_number ATTACH PARTITION public.blockchain_transactions_y2026m11_block_number_idx;
-
-
---
--- Name: blockchain_transactions_y2026m11_chainlink_request_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_chainlink_request_id ATTACH PARTITION public.blockchain_transactions_y2026m11_chainlink_request_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m11_cluster_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_cluster_id ATTACH PARTITION public.blockchain_transactions_y2026m11_cluster_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m11_confirmed_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_confirmed_at ATTACH PARTITION public.blockchain_transactions_y2026m11_confirmed_at_idx;
-
-
---
--- Name: blockchain_transactions_y2026m11_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.blockchain_transactions_pkey ATTACH PARTITION public.blockchain_transactions_y2026m11_pkey;
-
-
---
--- Name: blockchain_transactions_y2026m11_status_created_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_in_flight ATTACH PARTITION public.blockchain_transactions_y2026m11_status_created_at_idx;
-
-
---
--- Name: blockchain_transactions_y2026m11_tx_hash_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_tx_hash ATTACH PARTITION public.blockchain_transactions_y2026m11_tx_hash_idx;
-
-
---
--- Name: blockchain_transactions_y2026m11_wallet_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_wallet_id ATTACH PARTITION public.blockchain_transactions_y2026m11_wallet_id_idx;
-
-
---
--- Name: blockchain_transactions_y2026m11_wallet_id_status_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_blockchain_transactions_on_wallet_id_and_status ATTACH PARTITION public.blockchain_transactions_y2026m11_wallet_id_status_idx;
 
 
 --
@@ -4663,41 +3106,6 @@ ALTER INDEX public.idx_telemetry_logs_bio_status_created ATTACH PARTITION public
 
 
 --
--- Name: telemetry_logs_default_chainlink_request_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_telemetry_logs_on_chainlink_request_id ATTACH PARTITION public.telemetry_logs_default_chainlink_request_id_idx;
-
-
---
--- Name: telemetry_logs_default_merkle_leaf_created_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_merkle_leaf_stamped ATTACH PARTITION public.telemetry_logs_default_merkle_leaf_created_at_idx;
-
-
---
--- Name: telemetry_logs_default_oracle_status_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_oracle_dispatched ATTACH PARTITION public.telemetry_logs_default_oracle_status_idx;
-
-
---
--- Name: telemetry_logs_default_oracle_status_idx1; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_oracle_fulfilled ATTACH PARTITION public.telemetry_logs_default_oracle_status_idx1;
-
-
---
--- Name: telemetry_logs_default_oracle_status_idx2; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_oracle_failed ATTACH PARTITION public.telemetry_logs_default_oracle_status_idx2;
-
-
---
 -- Name: telemetry_logs_default_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
 --
 
@@ -4723,41 +3131,6 @@ ALTER INDEX public.index_telemetry_logs_on_tree_id ATTACH PARTITION public.telem
 --
 
 ALTER INDEX public.idx_telemetry_logs_bio_status_created ATTACH PARTITION public.telemetry_logs_y2026m08_bio_status_created_at_idx;
-
-
---
--- Name: telemetry_logs_y2026m08_chainlink_request_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_telemetry_logs_on_chainlink_request_id ATTACH PARTITION public.telemetry_logs_y2026m08_chainlink_request_id_idx;
-
-
---
--- Name: telemetry_logs_y2026m08_merkle_leaf_created_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_merkle_leaf_stamped ATTACH PARTITION public.telemetry_logs_y2026m08_merkle_leaf_created_at_idx;
-
-
---
--- Name: telemetry_logs_y2026m08_oracle_status_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_oracle_dispatched ATTACH PARTITION public.telemetry_logs_y2026m08_oracle_status_idx;
-
-
---
--- Name: telemetry_logs_y2026m08_oracle_status_idx1; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_oracle_failed ATTACH PARTITION public.telemetry_logs_y2026m08_oracle_status_idx1;
-
-
---
--- Name: telemetry_logs_y2026m08_oracle_status_idx2; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_oracle_fulfilled ATTACH PARTITION public.telemetry_logs_y2026m08_oracle_status_idx2;
 
 
 --
@@ -4789,41 +3162,6 @@ ALTER INDEX public.idx_telemetry_logs_bio_status_created ATTACH PARTITION public
 
 
 --
--- Name: telemetry_logs_y2026m09_chainlink_request_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_telemetry_logs_on_chainlink_request_id ATTACH PARTITION public.telemetry_logs_y2026m09_chainlink_request_id_idx;
-
-
---
--- Name: telemetry_logs_y2026m09_merkle_leaf_created_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_merkle_leaf_stamped ATTACH PARTITION public.telemetry_logs_y2026m09_merkle_leaf_created_at_idx;
-
-
---
--- Name: telemetry_logs_y2026m09_oracle_status_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_oracle_dispatched ATTACH PARTITION public.telemetry_logs_y2026m09_oracle_status_idx;
-
-
---
--- Name: telemetry_logs_y2026m09_oracle_status_idx1; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_oracle_failed ATTACH PARTITION public.telemetry_logs_y2026m09_oracle_status_idx1;
-
-
---
--- Name: telemetry_logs_y2026m09_oracle_status_idx2; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_oracle_fulfilled ATTACH PARTITION public.telemetry_logs_y2026m09_oracle_status_idx2;
-
-
---
 -- Name: telemetry_logs_y2026m09_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
 --
 
@@ -4849,41 +3187,6 @@ ALTER INDEX public.index_telemetry_logs_on_tree_id ATTACH PARTITION public.telem
 --
 
 ALTER INDEX public.idx_telemetry_logs_bio_status_created ATTACH PARTITION public.telemetry_logs_y2026m10_bio_status_created_at_idx;
-
-
---
--- Name: telemetry_logs_y2026m10_chainlink_request_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_telemetry_logs_on_chainlink_request_id ATTACH PARTITION public.telemetry_logs_y2026m10_chainlink_request_id_idx;
-
-
---
--- Name: telemetry_logs_y2026m10_merkle_leaf_created_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_merkle_leaf_stamped ATTACH PARTITION public.telemetry_logs_y2026m10_merkle_leaf_created_at_idx;
-
-
---
--- Name: telemetry_logs_y2026m10_oracle_status_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_oracle_dispatched ATTACH PARTITION public.telemetry_logs_y2026m10_oracle_status_idx;
-
-
---
--- Name: telemetry_logs_y2026m10_oracle_status_idx1; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_oracle_failed ATTACH PARTITION public.telemetry_logs_y2026m10_oracle_status_idx1;
-
-
---
--- Name: telemetry_logs_y2026m10_oracle_status_idx2; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_oracle_fulfilled ATTACH PARTITION public.telemetry_logs_y2026m10_oracle_status_idx2;
 
 
 --
@@ -4915,41 +3218,6 @@ ALTER INDEX public.idx_telemetry_logs_bio_status_created ATTACH PARTITION public
 
 
 --
--- Name: telemetry_logs_y2026m11_chainlink_request_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.index_telemetry_logs_on_chainlink_request_id ATTACH PARTITION public.telemetry_logs_y2026m11_chainlink_request_id_idx;
-
-
---
--- Name: telemetry_logs_y2026m11_merkle_leaf_created_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_merkle_leaf_stamped ATTACH PARTITION public.telemetry_logs_y2026m11_merkle_leaf_created_at_idx;
-
-
---
--- Name: telemetry_logs_y2026m11_oracle_status_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_oracle_dispatched ATTACH PARTITION public.telemetry_logs_y2026m11_oracle_status_idx;
-
-
---
--- Name: telemetry_logs_y2026m11_oracle_status_idx1; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_oracle_failed ATTACH PARTITION public.telemetry_logs_y2026m11_oracle_status_idx1;
-
-
---
--- Name: telemetry_logs_y2026m11_oracle_status_idx2; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.idx_telemetry_logs_oracle_fulfilled ATTACH PARTITION public.telemetry_logs_y2026m11_oracle_status_idx2;
-
-
---
 -- Name: telemetry_logs_y2026m11_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
 --
 
@@ -4968,22 +3236,6 @@ ALTER INDEX public.index_telemetry_logs_on_tree_id_and_created_at ATTACH PARTITI
 --
 
 ALTER INDEX public.index_telemetry_logs_on_tree_id ATTACH PARTITION public.telemetry_logs_y2026m11_tree_id_idx;
-
-
---
--- Name: blockchain_transactions fk_blockchain_transactions_cluster_id; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE public.blockchain_transactions
-    ADD CONSTRAINT fk_blockchain_transactions_cluster_id FOREIGN KEY (cluster_id) REFERENCES public.clusters(id);
-
-
---
--- Name: blockchain_transactions fk_blockchain_transactions_wallet_id; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE public.blockchain_transactions
-    ADD CONSTRAINT fk_blockchain_transactions_wallet_id FOREIGN KEY (wallet_id) REFERENCES public.wallets(id);
 
 
 --
@@ -5011,14 +3263,6 @@ ALTER TABLE ONLY public.audit_logs
 
 
 --
--- Name: wallets fk_rails_1c72cbc225; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.wallets
-    ADD CONSTRAINT fk_rails_1c72cbc225 FOREIGN KEY (tree_id) REFERENCES public.trees(id);
-
-
---
 -- Name: ews_alerts fk_rails_1d5041378e; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5040,14 +3284,6 @@ ALTER TABLE public.telemetry_logs
 
 ALTER TABLE ONLY public.audit_logs
     ADD CONSTRAINT fk_rails_1f26bc34ae FOREIGN KEY (user_id) REFERENCES public.users(id);
-
-
---
--- Name: wallets fk_rails_28077d4aa2; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.wallets
-    ADD CONSTRAINT fk_rails_28077d4aa2 FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
 
 
 --
@@ -5267,14 +3503,6 @@ ALTER TABLE ONLY public.device_calibrations
 
 
 --
--- Name: blockchain_transactions fk_rails_ffe8ce2692; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE public.blockchain_transactions
-    ADD CONSTRAINT fk_rails_ffe8ce2692 FOREIGN KEY (archive_batch_id) REFERENCES public.telemetry_archive_batches(id);
-
-
---
 -- Name: system_parameters fk_rails_system_parameters_updated_by; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5297,6 +3525,7 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261204200000'),
 ('20261203200000'),
 ('20261202190000'),
 ('20261130210000'),

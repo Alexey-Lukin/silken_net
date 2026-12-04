@@ -6,7 +6,6 @@ lt:
         audit: Auditas
         context: Kontekstas
         contracted: Pagal sutartis (USD)
-        identity: Grandinės tapatybė
         name: Organizacijos pavadinimas
         sectors: Sektoriai
       contracted_value: "%{amount} USD"
@@ -39,7 +38,6 @@ lt:
       identity_vault:
         billing_contact: Atsiskaitymo kontaktas
         not_available: Nėra
-        public_address: Viešasis kriptografijos adresas
         title: Grandinės tapatybės saugykla
       member_since: 'Narys nuo: %{date}'
       performance:
@@ -47,7 +45,5 @@ lt:
         biological_assets_sub: Karių medžiai
         capital_injected: Sutarčių suma
         capital_injected_sub: USD iš viso
-        carbon_yield: Nukalta SCC
-        carbon_yield_sub: Nukalta SCC
       switch: PERJUNGTI →
     show_title: Klano profilis // %{name}

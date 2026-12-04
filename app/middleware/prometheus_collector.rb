@@ -106,7 +106,7 @@ class PrometheusCollector
   # [PLAN 1.3]: Monitor ALL queues (strict priority order), not just web3.
   # The `uplink` queue has the highest priority but was previously invisible.
   def refresh_sidekiq_gauges
-    all_queues = %w[uplink alerts critical downlink default web3_critical web3 web3_low web3_emission low]
+    all_queues = %w[uplink alerts critical downlink default web3_low low]
 
     all_queues.each do |queue_name|
       queue = Sidekiq::Queue.new(queue_name)
@@ -114,7 +114,7 @@ class PrometheusCollector
       SilkenNet::Metrics::SIDEKIQ_QUEUE_LATENCY.set(queue.latency, labels: { queue: queue_name })
     end
 
-    # [ARCH.45] DeadSet — job-и, що вичерпали retry (money-path → stranded funds/tx).
+    # [ARCH.45] DeadSet — job-и, що вичерпали retry.
     SilkenNet::Metrics::SIDEKIQ_DEAD_SET_SIZE.set(Sidekiq::DeadSet.new.size)
   rescue => e
     # Don't let Sidekiq/Redis errors break the metrics endpoint

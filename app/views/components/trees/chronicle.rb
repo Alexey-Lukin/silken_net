@@ -6,8 +6,8 @@ module Trees
   # 📜 CHRONICLE (Digital Life Story — Turbo Frame Container)
   # = ===================================================================
   # Рендерить хронологічну історію дерева як lazy-loaded Turbo Frame.
-  # Відображає AiInsight, EwsAlert, MaintenanceRecord та BlockchainTransaction
-  # події у єдиній стрічці з пагінацією та skeleton-завантаженням.
+  # Відображає AiInsight, EwsAlert і MaintenanceRecord події у єдиній стрічці з
+  # пагінацією та skeleton-завантаженням (грошові транзакції знято зрізом W1).
   #
   # [i18n-READY]: Тексти формуються через TreeChronicle::TextFormatter.
   # [МАСШТАБ]: Паgінація через Pagy, lazy-load через Turbo Frame.
@@ -124,10 +124,6 @@ module Trees
       when :alert, :fraud          then "bg-status-danger text-status-danger-text"
       when :stress                 then "bg-status-warning text-status-warning-text"
       when :maintenance            then "bg-status-info text-status-info-text"
-      when :minting                then "bg-status-success text-status-success-text"
-      # [ARCH.101] Спалення — НЕ успіх: вилучення коштів мусить читатись тоном, а не
-      # лише підписом. Без цієї гілки воно тихо падало б у нейтральний `else`.
-      when :burning                then "bg-status-danger text-status-danger-text"
       when :recovery, :homeostasis then "bg-status-active text-status-active-text"
       else "bg-status-neutral text-status-neutral-text"
       end

@@ -7,7 +7,6 @@ lt:
       fields:
         ai_sensitivity: DI jautrumas (0.0 — 1.0)
         billing_email: Atsiskaitymo el. paštas
-        crypto_address: Kriptografijos viešasis adresas
         current_logo: 'Dabartinis: %{filename}'
         locale: El. laiškų kalba
         locale_unset: Numatytoji
@@ -22,7 +21,6 @@ lt:
       submit: Atnaujinti nustatymus →
       subtitle: 'Organizacijos konfigūracija: pavadinimas, atsiskaitymas, kriptografijos adresas, įspėjimų slenksčiai ir DI jautrumas.'
       vault:
-        address: Viešasis kriptografijos adresas
         billing: Atsiskaitymo kontaktas
         heading: Grandinės tapatybės saugykla
     show_title: Organizacijos nustatymai

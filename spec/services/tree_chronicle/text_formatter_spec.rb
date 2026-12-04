@@ -16,20 +16,6 @@ RSpec.describe TreeChronicle::TextFormatter do
       expect(I18n.with_locale(:uk) { described_class.maintenance_title(record) }).not_to include("Repair")
     end
 
-    # Напрямок — ДВА ключі, не булевий параметр; мітка токена приїжджає з дому.
-    it "renders the burn direction as its own key, with the token label localized" do
-      burn = BlockchainTransaction.new(token_type: :carbon_coin, direction: :burn)
-      mint = BlockchainTransaction.new(token_type: :carbon_coin)
-
-      uk_burn = I18n.with_locale(:uk) { described_class.blockchain_title(burn) }
-      uk_mint = I18n.with_locale(:uk) { described_class.blockchain_title(mint) }
-
-      expect(uk_burn).to include("спалено")
-      expect(uk_burn).not_to include("Burned")
-      expect(uk_mint).to include("намінтовано")
-      expect(uk_burn).not_to eq(uk_mint)
-    end
-
     # Українська розрізняє три форми на 1/3/7, тож англійське `-s` тут ховає
     # цілий клас. Форми дає `rails-i18n` через `distance_of_time_in_words` —
     # власного plural-блоку в ключі немає. ⊕ Цей приклад є ДРУГИМ свідком тієї
@@ -397,69 +383,6 @@ RSpec.describe TreeChronicle::TextFormatter do
     end
   end
 
-  # [ARCH.101] Напрямок грошового рядка ДЕРИВУЄТЬСЯ (`#burn?`), не приймається
-  # мінтом за замовчуванням — слеш пишеться ДОДАТНИМ, тож знак `amount` нічого
-  # не каже. Обидва полюси запінені: без burn-половини перейменування
-  # `minting_* → blockchain_*` було б косметикою.
-  describe ".blockchain_title" do
-    # [I18N.1] Мітка токена приїжджає з дому (`token_type_label`), а той деривує її
-    # з того самого `ERC20(name, symbol)`, що й тікер — тож у хроніці стоїть ім'я
-    # монети, а не гуманізований ключ enum'а («Carbon coin»).
-    it "names the token as the contract does, and derives Minted for a non-burn tx" do
-      tx = OpenStruct.new(token_type: "carbon_coin", "burn?" => false)
-      expect(described_class.blockchain_title(tx)).to eq("Silken Carbon Coin Minted")
-    end
-
-    it "derives Burned for a burn-sourced tx" do
-      tx = OpenStruct.new(token_type: "carbon_coin", "burn?" => true)
-      expect(described_class.blockchain_title(tx)).to eq("Silken Carbon Coin Burned")
-    end
-  end
-
-  describe ".blockchain_description" do
-    # 🔴 [TEST.12 вісь ТИПУ] `amount` тут БУВ Integer, і обидва піни стерегли форму,
-    # якої застосунок не виробляє жодного разу: колонка — `numeric(24,6)`, тож живий
-    # запис віддає **BigDecimal**, і рядок виходить «Minted 5.0 tokens», а не
-    # «Minted 5 tokens» (виміряно на persisted+reloaded записі). Єдиний виробник
-    # (`TreeChronicleService#blockchain_entries`) бере лише збережені транзакції,
-    # тож Integer сюди не приходить ніколи. Фікстура лишається `OpenStruct` свідомо
-    # — це unit-спека форматера, від БД незалежна, — але ТИП мусить бути продовий.
-    context "with blockchain_network" do
-      let(:tx) { OpenStruct.new(amount: BigDecimal("5"), blockchain_network: "solana", "burn?" => false) }
-
-      it "includes amount and capitalized network" do
-        result = described_class.blockchain_description(tx)
-        expect(result).to include("Minted 5.0 tokens")
-        expect(result).to include("Solana")
-        # [ARCH.53]: жодних oracle-verified claim'ів у юзер-хроніці — мінт оптимістичний (L0-custodial)
-        expect(result).not_to include("Chainlink")
-      end
-    end
-
-    # [ARCH.101] Burn-полюс деривації дієслова — дзеркало title-пари.
-    context "with a burn-sourced tx" do
-      let(:tx) { OpenStruct.new(amount: BigDecimal("5"), blockchain_network: "solana", "burn?" => true) }
-
-      it "says Burned, not Minted" do
-        result = described_class.blockchain_description(tx)
-        expect(result).to include("Burned 5.0 tokens")
-        expect(result).not_to include("Minted")
-      end
-    end
-
-    # ⚠️ Вхід НЕДОСЯЖНИЙ на продовому шляху, і це оголошено, а не замовчано:
-    # `blockchain_network` має DB-дефолт `evm` І `inclusion`-валідацію без
-    # `allow_nil` (виміряно: запис із `nil` не валідний). Тобто фолбек `|| "Polygon"`
-    # — ГАРД проти `nil.capitalize`, а не поведінка, яку колись побачить користувач.
-    # Приклад лишено саме як пін гарда; знімати гілку не можна — вона ловить падіння.
-    context "without blockchain_network (недосяжний вхід — пін ГАРДА)" do
-      let(:tx) { OpenStruct.new(amount: BigDecimal("10"), blockchain_network: nil, "burn?" => false) }
-
-      it "defaults to Polygon" do
-        result = described_class.blockchain_description(tx)
-        expect(result).to include("Polygon")
-        expect(result).to include("Minted 10.0 tokens")
-      end
-    end
-  end
+  # ⊕ [DOC-T.131 · W1] `.blockchain_title` / `.blockchain_description` (рядки мінту/спалення хроніки)
+  # знято разом із гаманцем і транзакціями.
 end

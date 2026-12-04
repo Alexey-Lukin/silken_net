@@ -12,16 +12,13 @@ lv:
     billing_email: Norēķinu e-pasts
     biomass_yield_kg: Izņemtā biomasa (kg)
     bytecode_payload: Baitkods
-    carbon_sequestration_coefficient: CO₂ sekvestrācijas koeficients
     cluster: Klasteris
     config_sleep_interval_s: Miega intervāls (s)
-    crypto_public_address: Kriptovalūtas publiskā adrese
     data_region: Datu reģions
     did: DID
     email_address: E-pasta adrese
     fire_resistance_rating: Ugunsizturības reitings
     foliage_density: Lapotnes blīvums
-    hadron_kyc_status: KYC statuss
     hardware_verified: Aparatūras verifikācija
     ip_address: IP adrese
     labor_hours: Darba stundas

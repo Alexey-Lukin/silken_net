@@ -12,8 +12,8 @@ module Web3
   # not exist", i.e. it attacks exactly the leg of the mission criterion the
   # anchor was built to serve (00_01 §1.1, «правдиво»).
   #
-  # 🔴 THE TWO HOMES SAT ON OPPOSITE SIDES OF THE AXIS, which is why neither
-  # looked broken from the other:
+  # 🔴 THE TWO HOMES SAT ON OPPOSITE SIDES OF THE AXIS (the first left with the W1
+  # cut, DOC-T.131), which is why neither looked broken from the other:
   #   · `BlockchainTransaction#explorer_url` was hardcoded to TESTNETS
   #     (`?cluster=devnet`, `/alfajores/`) — already wrong today, on mainnet;
   #   · `EthereumAnchor#etherscan_url` was hardcoded to MAINNET — correct today,
@@ -26,26 +26,14 @@ module Web3
   # (`Security::Web3NetworkGuard.chain_env`) that the two migrated money sites
   # use. Nothing here declares a chain; it only renders the slot's declaration.
   #
-  # ⚠️ ALFAJORES IS GONE, and that is measured, not read off a changelog:
-  # `alfajores-forno.celo-testnet.org` answers **NXDOMAIN** (2026-08-30, with
-  # `forno.celo.org` responding `0xa4ec` in the same run as the positive
-  # control), and `explorer.celo.org/alfajores/` 301s into Blockscout. cLabs
-  # deprecated Baklava + Alfajores when Holesky sunset, migrating to Celo
-  # Sepolia (`0xaa044c`, live). So the Celo testnet row points at Celo Sepolia,
-  # and Blockscout is kept on both sides because `explorer.celo.org` — the host
-  # our shipped code already used — now redirects there itself.
-  # ✅ The RPC-side twins of that dead host are GONE since 2026-08-31 — and the ⚖️ resolved
-  # to REMOVAL, not a repoint: `Celo::CommunityRewardService::DEFAULT_RPC_URL` and
-  # `Treasury::MonitorService`'s `fallback_rpc` were deleted, so the Celo RPC path is
-  # fail-closed. ⚠️ Note the asymmetry with THIS file: an explorer URL is a READ-side link,
-  # so a wrong one misleads an auditor and is worth repointing; an RPC fallback is a WRITE
-  # side that moves money, and there the honest fix is to have no default at all.
+  # ⊕ The Celo/Solana rows (and the measured Alfajores → Celo Sepolia repoint, 2026-08-30) left
+  # with their rails (W5) and their last reader (W1).
   #
   # 🔒 DECLARED CEILINGS — both are about what this module CANNOT know:
-  #   1. `WEB3_CHAIN_ENV` says "testnet", never WHICH testnet. The rows below
-  #      bind to the ones DEPLOY-DAY Фаза 2t actually names (Amoy · Sepolia ·
-  #      Devnet) plus Celo Sepolia. Target a different testnet and the links go
-  #      wrong SILENTLY — there is no per-row chain id to check them against.
+  #   1. `WEB3_CHAIN_ENV` says "testnet", never WHICH testnet. The row below
+  #      binds to the one DEPLOY-DAY Фаза 2t actually names (Sepolia). Target a
+  #      different testnet and the links go wrong SILENTLY — there is no per-row
+  #      chain id to check them against.
   #   2. The slot declaration is process-wide, while the chain of a persisted
   #      row is a per-ROW fact. Safe today only because the slots hold separate
   #      databases (POSTGRES_DATABASE); restore a production dump onto a testnet
@@ -54,24 +42,16 @@ module Web3
   # =========================================================================
   module Explorer
     # family → tx-URL template, per declared chain family. `%s` = tx hash.
+    # ⊕ [DOC-T.131 · W1] Рядки `evm` (Polygon), `solana` і `celo` знято разом з останнім
+    # читачем — `BlockchainTransaction#explorer_url`.
     TX_URL = {
-      "mainnet" => {
-        evm: "https://polygonscan.com/tx/%s",
-        solana: "https://explorer.solana.com/tx/%s",
-        celo: "https://celo.blockscout.com/tx/%s",
-        ethereum: "https://etherscan.io/tx/%s"
-      }.freeze,
-      "testnet" => {
-        evm: "https://amoy.polygonscan.com/tx/%s",
-        solana: "https://explorer.solana.com/tx/%s?cluster=devnet",
-        celo: "https://celo-sepolia.blockscout.com/tx/%s",
-        ethereum: "https://sepolia.etherscan.io/tx/%s"
-      }.freeze
+      "mainnet" => { ethereum: "https://etherscan.io/tx/%s" }.freeze,
+      "testnet" => { ethereum: "https://sepolia.etherscan.io/tx/%s" }.freeze
     }.freeze
 
     module_function
 
-    # @param family [Symbol] :evm (Polygon) · :solana · :celo · :ethereum (L1)
+    # @param family [Symbol] :ethereum (L1)
     # @param tx_hash [String, nil]
     # @return [String, nil] nil when there is no hash to point at
     def tx_url(family, tx_hash)

@@ -70,7 +70,7 @@
 #     (консервативно, але це не «ціна»). З тієї ж причини Сценарій D модель не відтворює.
 #     Зимову η (0.65) тримає HW.44-модель,
 #     і мішати їх не можна: тут питання про річну каденцію, не про виживання.
-#   • Ланцюг зупиняється на `H`. Крок `H → Δt → m → GP → SCC` має власні доми
+#   • Ланцюг зупиняється на `H`. Крок `H → Δt → m → GP` має власні доми
 #     (`scc_rate.rb` для значення, `uncertainty_budget.rb` для точності), і цей
 #     файл їх НАЗИВАЄ в `--levers` (друкує команду), а не кличе й не переписує — ⚠️ поправка
 #     2026-09-12: доти шапка казала «КЛИЧЕ», і це було твердженням про механізм, якого немає.
@@ -80,26 +80,28 @@ EC = SilkenEnergyChain
 
 CANON_DOC = File.expand_path("../../docs/02_03_BQ25570_MPPT_Nano_Power.md", __dir__)
 
-# ГРОШОВА робоча точка живе в двох сусідах, і вони НЕ кличуть цей файл (прилади свідомо не злиті).
+# Робоча точка БАЛІВ живе в двох сусідах, і вони НЕ кличуть цей файл (прилади свідомо не злиті).
+# ⊕ [DOC-T.131 · W1] Доти — «грошова»: крок `бали → SCC` (поріг емісії) знято разом із мінтом,
+# тож вирок нижче судить бали кадру (вони живуть у листі якоря v2), а відношення — те саме.
 # Тому її читають звідси, щоб розбіжність ставала видимою: 2026-09-26 вона тихо відстала на +10 %
 # (ланцюг без RX-вікна й на струмі чужого підсилювача), і помітило її лише статичне «0.4 %»,
 # яке брехало. Дефолт тепер = ця модель (⚖️ founder 2026-09-26); зріз пʼєзо прибрав інференс із
 # циклу, і точка пішла за ланцюгом, як велить той самий присуд (⚖️ делеговано 2026-09-29, 02_06 §7.1).
-# 🔴 Судимо її ГРОШИМА, не відсотком Δt (адверсарне ревʼю 2026-09-26 · ⚖️ делеговано 2026-09-27,
+# 🔴 Судимо її БАЛАМИ, не відсотком Δt (адверсарне ревʼю 2026-09-26 · ⚖️ делеговано 2026-09-27,
 # 00_07 ARCH.8): wire-GP квантований, і біля 7027 с сходинка wire 6 → 5 (stored-GP 12 → 10) лежить за 46 с, тож доти
-# чинні «±8 % Δt» пропускали −23…+45 % SCC. Тепер: та сама сходинка wire-GP, що в ECB-точки, і SCC
+# чинні «±8 % Δt» пропускали −23…+45 % балів. Тепер: та сама сходинка wire-GP, що в ECB-точки, і бали
 # у межах невизначеності Δt ПІСЛЯ EMA — прошивка подає в `m` саме EMA, а ±8 % є сирим джитером
 # ДО фільтра (та сама підміна сиділа й у «боці підлоги» нижче; лікована тим самим допуском).
-# Виміряно: ±8 % Δt біля 7027 с = 7.80…4.16 SCC. (Складники ±8 % — джитер RTC, дрейф кварцу,
+# Виміряно: ±8 % Δt біля 7027 с = −23…+45 % балів. (Складники ±8 % — джитер RTC, дрейф кварцу,
 # нерегулярні прокидання; EMA гасить лише некорельовану частину, тож 2.67 % — нижня межа u_Δt,
 # і похибка тягне гейт у суворіший бік.) ЦІНА присуду — гейт тугіший: розбіжність енергомоделі
-# з грошовою точкою на > u_Δt у SCC або через сходинку червонить CI, і зняти її можна лише
-# свідомим рухом грошової точки (VARIANT_C_S · delta_t_s) — код присуду не вимагає, він
+# з точкою балів на > u_Δt у балах або через сходинку червонить CI, і зняти її можна лише
+# свідомим рухом точки балів (VARIANT_C_S · delta_t_s) — код присуду не вимагає, він
 # вимагає правки, яку видно в діфі; мовчки вона більше не проходить. НАЙСЛАБША
 # ЛАНКА — межі сходинок стоять на placeholder-смузі DELTA_T_FAST_S/SLOW_S (E.63): калібрування
 # їх зсуне, і гейт піде за ними сам, але відстань до сходинки — число сьогоднішньої смуги й
 # точки; друкує її сам зелений рядок.
-# Числа смуги — у домі грошей (scc_rate.rb), допуск — у домі точності (uncertainty_budget.rb):
+# Числа смуги — у домі балів (scc_rate.rb), допуск — у домі точності (uncertainty_budget.rb):
 # цей файл їх ЧИТАЄ, як доти читав VARIANT_C_S, а арифметика — спільна (lib/growth_steps.rb).
 require_relative "lib/growth_steps"
 GS = SilkenGrowthSteps
@@ -115,7 +117,7 @@ def money_model
   { point_s: scc.call("VARIANT_C_S"), unc_point_s: unc.call("delta_t_s"),
     band: { fast_s: scc.call("DELTA_T_FAST_S"), slow_s: scc.call("DELTA_T_SLOW_S"),
             gp_min: scc.call("GP_HOMEO_MIN"), gp_max: scc.call("GP_HOMEO_MAX") },
-    upscale: scc.call("BACKEND_UPSCALE"), threshold: scc.call("EMISSION_THRESHOLD"),
+    upscale: scc.call("BACKEND_UPSCALE"),
     u_raw_pct: unc.call("u_delta_t_raw_pct"), ema_alpha: unc.call("ema_alpha") }
 end
 
@@ -125,8 +127,8 @@ def money_model_complete?(mm) = (mm.values - [ mm[:band] ] + mm[:band].values).n
 def dt_tolerance_pct(mm) = mm[:u_raw_pct] * Math.sqrt(mm[:ema_alpha] / (2.0 - mm[:ema_alpha]))
 
 def money_scc(mm, delta_t_s)
-  GS.scc_per_tree_year(delta_t_s: delta_t_s, threshold: mm[:threshold],
-                       stored_gp: mm[:upscale] * GS.wire_gp(delta_t_s: delta_t_s, **mm[:band]))
+  GS.gp_per_tree_year(delta_t_s: delta_t_s,
+                      stored_gp: mm[:upscale] * GS.wire_gp(delta_t_s: delta_t_s, **mm[:band]))
 end
 
 def money_verdict(mm, energy_s)
@@ -137,14 +139,14 @@ def money_verdict(mm, energy_s)
     scc_money: money_scc(mm, mm[:point_s]), scc_energy: money_scc(mm, energy_s), tol_pct: dt_tolerance_pct(mm) }
 end
 
-# Де грошова точка стоїть на сходинці і що коштує крок униз.
+# Де точка балів стоїть на сходинці і що коштує крок униз.
 def money_step_note(mm)
   e = GS.step_edges(delta_t_s: mm[:point_s], **mm[:band])
   parts = []
   parts << format("−%.0f с до %d→%d", mm[:point_s] - e[:up_s], e[:wire], e[:wire] + 1) if e[:up_s]
   if e[:down_s]
     drop = 100.0 * (1.0 - money_scc(mm, e[:down_s] + 1.0) / money_scc(mm, mm[:point_s]))
-    parts << format("+%.0f с до %d→%d (−%.0f %% SCC)", e[:down_s] - mm[:point_s], e[:wire], e[:wire] - 1, drop)
+    parts << format("+%.0f с до %d→%d (−%.0f %% балів)", e[:down_s] - mm[:point_s], e[:wire], e[:wire] - 1, drop)
   else
     parts << "підлога — нижче сходинок немає"
   end
@@ -329,24 +331,24 @@ puts format("  → Перехід 16 Б → 30 Б коштує +%.1f %% airtime 
   puts
   mm = money_model
   unless money_model_complete?(mm)
-    puts "  ⚠️ числа грошової моделі (scc_rate.rb / uncertainty_budget.rb) не знайдено — грошового вироку нема."
+    puts "  ⚠️ числа моделі балів (scc_rate.rb / uncertainty_budget.rb) не знайдено — вироку нема."
     return 0
   end
   v = money_verdict(mm, ecb[:delta_t_s])
-  puts format("  Грошові моделі (scc_rate.rb, uncertainty_budget.rb) беруть дефолтом %.0f с; ця модель дає"\
-              " %.0f с — SCC %.2f ⊥ %.2f/дерево/рік (%+.1f %%).", mm[:point_s], ecb[:delta_t_s],
+  puts format("  Моделі балів (scc_rate.rb, uncertainty_budget.rb) беруть дефолтом %.0f с; ця модель дає"\
+              " %.0f с — бали %.0f ⊥ %.0f/дерево/рік (%+.1f %%).", mm[:point_s], ecb[:delta_t_s],
               v[:scc_money], v[:scc_energy], v[:gap_pct])
   if v[:same_step] && v[:gap_pct].abs <= v[:tol_pct]
     puts format("     Та сама сходинка wire-GP (%d) і в межах ±%.2f %% u_Δt після EMA: округлення, не розбіжність.",
                 v[:w_money], v[:tol_pct])
   else
-    puts format("     🔴 Розбіжність у ГРОШАХ: сходинка wire-GP %d ⊥ %d, SCC %+.1f %% (допуск ±%.2f %% u_Δt після EMA) —",
+    puts format("     🔴 Розбіжність у БАЛАХ: сходинка wire-GP %d ⊥ %d, бали %+.1f %% (допуск ±%.2f %% u_Δt після EMA) —",
                 v[:w_money], v[:w_energy], v[:gap_pct], v[:tol_pct])
     puts "     дефолт відстає від ланцюга, який виконує прошивка. ⛔ Рухати його можна лише присудом"
-    puts "     (⚖️ founder 2026-09-26, повна форма — 02_06 §7.1; стан — 00_07 ARCH.8): від нього залежать гроші,"
+    puts "     (⚖️ founder 2026-09-26, повна форма — 02_06 §7.1; стан — 00_07 ARCH.8): від нього залежать бали листа якоря,"
     puts "     а не лише цей звіт."
   end
-  puts "  → Грошова точка: #{money_step_note(mm)}."
+  puts "  → Точка балів: #{money_step_note(mm)}."
   puts format("  → ECB-точка стоїть %s (%.1f %% від Δt) — %s.", *floor_side(p, ecb, v[:tol_pct]))
   0
 end
@@ -437,7 +439,7 @@ def levers(p)
   puts "      🔴 Перший рядок — пастка: він рятує ПРАПОРЕЦЬ, не гроші. Ледь вище за Δt"
   puts "         дає m ≈ 0, тобто ту саму підлогу GP."
   puts "      🔴 АЛЕ Й ДРУГИЙ грошової лінії НЕ ТРИМАЄ — виправлено 2026-09-12 адверсарним ревʼю."
-  puts "         Бали нараховуються НА ПАКЕТ, а SCC = пакети/добу × GP/пакет (`scc_rate.rb`)."
+  puts "         Бали нараховуються НА ПАКЕТ, а бали/рік = пакети/добу × GP/пакет (`scc_rate.rb`)."
   puts "         Важіль (а) повертає ДРУГИЙ множник і не може торкнутись ПЕРШОГО: частота"
   puts "         пакетів упала разом із Δt і лишається впалою."
   puts "      ⛔ І ЦЕЙ ВАЖІЛЬ СЬОГОДНІ НЕ ПРАЦЮЄ ЖОДНИМ ПРИЛАДОМ. Щоб його оцінити, треба"
@@ -566,14 +568,14 @@ def assert_mode(p)
   # 3. Предмет, заради якого модель існує, — бік метаболічної підлоги для кожної ери кадру.
   #    ECB-точка (відвантажена ера) мусить стояти перед нею; половина про CCM — інваріант 5.
   problems << "ECB-точка вже за підлогою m — предмет розвилки змінився" unless ecb[:m] > 0.0
-  # 4. Грошова робоча точка сусідів не сміє відстати від ланцюга, який виконує прошивка, — судимо
-  #    ГРОШИМА: та сама сходинка wire-GP і SCC у межах u_Δt після EMA (⚖️ делеговано 2026-09-27,
+  # 4. Робоча точка балів сусідів не сміє відстати від ланцюга, який виконує прошивка, — судимо
+  #    БАЛАМИ: та сама сходинка wire-GP і бали у межах u_Δt після EMA (⚖️ делеговано 2026-09-27,
   #    00_07 ARCH.8); і обидва сусіди мусять стояти на ОДНІЙ точці (⚖️ founder 2026-09-26).
   mm = money_model
   if money_model_complete?(mm)
-    problems << format("грошові дефолти розійшлись між собою: scc_rate %.0f с ⊥ uncertainty_budget %.0f с",
+    problems << format("дефолти балів розійшлись між собою: scc_rate %.0f с ⊥ uncertainty_budget %.0f с",
                        mm[:point_s], mm[:unc_point_s]) unless mm[:point_s] == mm[:unc_point_s]
-    # Смуга підлоги тут (PARAMS) і смуга сходинок у домі грошей — одна: інакше «бік підлоги» й
+    # Смуга підлоги тут (PARAMS) і смуга сходинок у домі балів — одна: інакше «бік підлоги» й
     # «сходинка» рахувались би з різних чисел і суперечили б одне одному без жодного сигналу.
     unless PARAMS[:delta_t_fast_s] == mm[:band][:fast_s] && PARAMS[:delta_t_slow_s] == mm[:band][:slow_s]
       problems << format("смуга m розійшлась: PARAMS %.0f/%.0f с ⊥ scc_rate.rb DELTA_T_FAST_S/SLOW_S %.0f/%.0f с",
@@ -581,17 +583,17 @@ def assert_mode(p)
     end
     v = money_verdict(mm, ecb[:delta_t_s])
     if !v[:same_step]
-      problems << format("грошова точка %.0f с і енергомодель %.0f с стоять на РІЗНИХ сходинках wire-GP (%d ⊥ %d): "\
-                         "SCC %.2f ⊥ %.2f/дерево/рік — рухати точку присудом (00_07 ARCH.8)", mm[:point_s],
+      problems << format("точка балів %.0f с і енергомодель %.0f с стоять на РІЗНИХ сходинках wire-GP (%d ⊥ %d): "\
+                         "бали %.0f ⊥ %.0f/дерево/рік — рухати точку присудом (00_07 ARCH.8)", mm[:point_s],
                          ecb[:delta_t_s], v[:w_money], v[:w_energy], v[:scc_money], v[:scc_energy])
     elsif v[:gap_pct].abs > v[:tol_pct]
-      problems << format("грошова точка %.0f с ⊥ енергомодель %.0f с: SCC розійшлись на %+.1f %% — поза ±%.2f %% "\
+      problems << format("точка балів %.0f с ⊥ енергомодель %.0f с: бали розійшлись на %+.1f %% — поза ±%.2f %% "\
                          "u_Δt після EMA; рухати точку присудом (00_07 ARCH.8)", mm[:point_s], ecb[:delta_t_s],
                          v[:gap_pct], v[:tol_pct])
     end
   else
-    problems << "не знайдено числа грошової моделі (scc_rate.rb: VARIANT_C_S · DELTA_T_* · GP_HOMEO_* · "\
-                "BACKEND_UPSCALE · EMISSION_THRESHOLD; uncertainty_budget.rb: delta_t_s · u_delta_t_raw_pct · ema_alpha)"
+    problems << "не знайдено числа моделі балів (scc_rate.rb: VARIANT_C_S · DELTA_T_* · GP_HOMEO_* · "\
+                "BACKEND_UPSCALE; uncertainty_budget.rb: delta_t_s · u_delta_t_raw_pct · ema_alpha)"
   end
   # 5. Предмет розвилки після зрізу пʼєзо (⚖️ 2026-09-29): на моделі CCM-точка стоїть ПЕРЕД підлогою,
   #    і розвилку тримають лише неміряні входи. Точка, що знову лягла за підлогу, означає, що якийсь
@@ -602,7 +604,7 @@ def assert_mode(p)
     where, gap_pct, verdict = floor_side(p, ecb, dt_tolerance_pct(mm))
     puts format("✅ tx_cadence_budget: H %.2f год (ECB 16 Б) → %.2f год (CCM 30 Б); підлога m на %.0f с — "\
                 "CCM-точка перед нею (стік VSTOR ≤ %.0f нА), ECB-точка стоїть %s (%.1f %% від Δt — %s); "\
-                "розвилка ARCH.8 — очікування вимірів, не важеля; гроші: %s", ecb[:h_hours], ccm[:h_hours],
+                "розвилка ARCH.8 — очікування вимірів, не важеля; бали: %s", ecb[:h_hours], ccm[:h_hours],
                 p[:delta_t_slow_s], ccm[:sink_headroom_na], where, gap_pct, verdict, money_step_note(mm))
   end
   problems.empty? ? 0 : 1

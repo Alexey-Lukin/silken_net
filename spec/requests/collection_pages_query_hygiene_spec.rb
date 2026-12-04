@@ -50,7 +50,7 @@ RSpec.describe "[UI.3] Колекційні сторінки: гігієна з�
   let(:cluster) { create(:cluster, organization: organization) }
 
   # Фікстурна підготовка — не поведінка під тестом: `Tree` має
-  # `build_default_wallet`/`ensure_calibration` в `after_create`, тож саме
+  # `ensure_calibration` в `after_create`, тож саме
   # створення кількох записів виглядає для детектора як N+1. Пауза охоплює
   # РІВНО блок підготовки; `get` за її межами, інакше гейт знезброєно.
   def seeded
@@ -121,17 +121,6 @@ RSpec.describe "[UI.3] Колекційні сторінки: гігієна з�
   end
 
   # 🔴 Імʼя ЗВУЖЕНО, як і в `contracts#index`, і з тієї ж виміряної причини:
-  # `policy_scope(Wallet)` тенант-скоуплений, тож у наборі завжди РІВНО одна
-  # організація — гаманець чужої просто не доїжджає, і фікстура з двома орг.
-  # доводила б скоуп, а не прелоад. Вимірна половина — ДЕРЕВО.
-  it "wallets#index — дерево кожного гаманця (орг. тенант-скоуплена)" do
-    trees = seeded { create_list(:tree, 2, cluster: cluster) }
-
-    get "/wallets", headers: headers
-
-    expect_rendered(*trees.map { |t| t.did.last(6) })
-  end
-
   # 🔴 Імʼя ЗВУЖЕНО свідомо, і це вимір, не лінь: вісь «організація кожного
   # контракту» на цій сторінці **невимірна за побудовою** — `policy_scope`
   # тенант-скоуплений, тож у наборі завжди РІВНО одна організація, і другий
@@ -180,28 +169,6 @@ RSpec.describe "[UI.3] Колекційні сторінки: гігієна з�
     expect_rendered(*trees.map { |t| t.did.last(6) })
   end
 
-  # 🔴 Третій рядок БЕЗ гаманця — і він тут несучий, не повнота. Компонент пише
-  # `tx.wallet&.tree&.did || tx.cluster&.name`, тобто `||` КОРОТКОЗАМКНЕНИЙ: за
-  # наявного гаманця `tx.cluster` не кличеться ЖОДНОГО разу, і прелоад `:cluster`
-  # лишався невимірним (adversarial 2026-08-19 — зняття його не червонило).
-  # Cluster-sourced рядок гаманця не має ЗА ПОБУДОВОЮ (ARCH.98), і саме він
-  # вправляє другу половину пари.
-  it "blockchain_transactions#index — дерево гаманця ⊥ кластер cluster-sourced рядка" do
-    trees = seeded do
-      list = create_list(:tree, 2, cluster: cluster)
-      list.each { |tree| create(:blockchain_transaction, wallet: tree.wallet) }
-      [ create(:cluster, organization: organization, name: "Sector-C"),
-        create(:cluster, organization: organization, name: "Sector-D") ].each do |cl|
-        create(:blockchain_transaction, wallet: nil, cluster: cl)
-      end
-      list
-    end
-
-    get "/blockchain_transactions", headers: headers
-
-    expect_rendered(*trees.map { |t| t.did.last(6) })
-  end
-
   it "maintenance_records#index — автор і обʼєкт кожного запису" do
     authors = seeded do
       Array.new(2) do |i|
@@ -241,18 +208,12 @@ RSpec.describe "[UI.3] Колекційні сторінки: гігієна з�
     expect_rendered(*trees.map(&:did))
   end
 
-  it "dashboard#index — стрічка подій трьох різних типів" do
-    # 🔴 `sourceable:` тут НЕСУЧИЙ, і перша редакція його не мала — через що
-    # мутація «зняти `:sourceable` з прелоаду» лишала цей приклад ЗЕЛЕНИМ.
-    # Причина рівно та, яку описує [`04_06 §B.2`](04_06_Testing_Guide_and_Coverage)
-    # п.21: `sourceable_type IS NULL` не робить запиту ВЗАГАЛІ, тож фікстура без
-    # джерела оголошує світ, у якому дефекту не існує. Спалення (`NaasContract`)
-    # — той рядок, на якому прелоад починає щось означати.
+  # ⊕ [DOC-T.131 · W1] Третій тип стрічки (грошові транзакції з прелоадом `:sourceable`) знято
+  # разом із таблицею; лишаються тривоги й обслуговування.
+  it "dashboard#index — стрічка подій двох різних типів" do
     trees = seeded do
       create_list(:tree, 2, cluster: cluster).each do |tree|
         create(:ews_alert, tree: tree, cluster: cluster, status: :active)
-        create(:blockchain_transaction, wallet: tree.wallet,
-                                        sourceable: create(:naas_contract, organization: organization, cluster: cluster), direction: :burn)
         create(:maintenance_record, user: user, maintainable: tree)
       end
     end

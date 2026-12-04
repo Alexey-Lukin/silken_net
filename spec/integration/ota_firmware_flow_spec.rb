@@ -8,7 +8,7 @@ RSpec.describe "OTA firmware deployment flow" do
   let(:cluster) { create(:cluster, organization: organization) }
 
   before do
-    silence_broadcasts!(:tree_map, :wallet_balance)
+    silence_broadcasts!(:tree_map)
   end
 
   describe "OtaPackagerService" do

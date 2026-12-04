@@ -265,6 +265,21 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       expect(alert.message_params["firmware_id"]).to eq(42)
     end
 
+    # Дедуп по `uid`: друга залипла кампанія того самого шлюза, поки перший алерт не розвʼязано
+    # людиною, звільняє шлюз, але другого `queen_ota_stuck` не плодить. ⊕ [DOC-T.131 · W1] Пін
+    # куплено підлогою гілкового покриття Workers: зріз мінт-воркерів схуд знаменник групи, і ця
+    # досяжна гілка (`return if ota_stuck_alert_exists?`) — та, якої бракувало (скіл `backend` #76:
+    # пін на досяжну гілку, не ратчет). Мутант без рядка дає другий алерт.
+    it "не плодить другий алерт на повторне залипання, поки перший не розвʼязано" do
+      gateway = updating_gateway(started_ago: 30.hours, firmware_id: 42)
+      sweep
+      gateway.update!(state: :updating, pending_firmware_id: 43, ota_started_at: 30.hours.ago)
+
+      expect { described_class.new.perform }
+        .not_to(change { EwsAlert.where(message_key: "queen_ota_stuck").count })
+      expect(gateway.reload.state).to eq("idle")
+    end
+
     # [SEC.20] Зняття мусить дійти й до відкритої сторінки: без цього бар лишався
     # на TRANSMITTING, а FAILED діставав лише від мертвого push-воркера.
     it "шле FAILED на прогрес-бар шлюза після зняття кампанії" do

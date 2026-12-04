@@ -9,12 +9,11 @@ module TreeChronicle
   #
   # [I18N.1] Шаблони живуть у `trees.chronicle.templates.*` (4 локалі); мітки
   # доменних enum'ів беруться з ВЛАСНИХ домів (`alerts.types.*` через
-  # `ALERT_TYPE_SCOPE`, `MaintenanceRecord.action_type_label`,
-  # `BlockchainTransaction.token_type_label`) — тут вони не дублюються.
+  # `ALERT_TYPE_SCOPE`, `MaintenanceRecord.action_type_label`) — тут вони не дублюються.
   # Хроніка будується в РЕНДЕР-ЧАС і нікуди не персиститься, тож локаль тут
   # завжди локаль ГЛЯДАЧА; ⛔ не кешувати ці рядки поза межами запиту.
-  # Умовний фрагмент («спалено» ⊥ «намінтовано») — ОКРЕМИЙ ключ, а не булевий
-  # параметр: в іншій мові він може стояти в іншому місці речення.
+  # Умовний фрагмент — ОКРЕМИЙ ключ, а не булевий параметр: в іншій мові він може
+  # стояти в іншому місці речення.
   module TextFormatter
     module_function
 
@@ -182,25 +181,6 @@ module TreeChronicle
       template("maintenance.description",
                technician: record.user&.full_name || template("maintenance.unknown_technician"),
                notes: record.notes.presence&.truncate(120) || template("maintenance.no_notes"))
-    end
-
-    # --- BlockchainTransaction ---
-    # [ARCH.101] Напрямок не видно ні з колонки, ні зі знака `amount` (слеш пишеться
-    # ДОДАТНИМ) — тому обидва рядки деривують його через `#burn?`, а не приймають
-    # мінт за замовчуванням. Доти ім'я методу саме стверджувало напрямок
-    # («minting_title»), тож викликач не мав де помітити, що стверджує неправду.
-    # [I18N.1] Мітка токена — з ДОМУ (`token_type_label`), не `.humanize`; напрямок —
-    # ДВА окремі ключі, не булевий параметр: в іншій мові дієслово стоїть в іншому
-    # місці речення, тож фрагмент фрази параметром зробив би переклад неможливим.
-    def blockchain_title(tx)
-      token = BlockchainTransaction.token_type_label(tx.token_type)
-      template(tx.burn? ? "blockchain.burned_title" : "blockchain.minted_title", token: token)
-    end
-
-    def blockchain_description(tx)
-      network = (tx.blockchain_network || "Polygon").capitalize
-      template(tx.burn? ? "blockchain.burned_description" : "blockchain.minted_description",
-               amount: tx.amount, network: network)
     end
   end
 end

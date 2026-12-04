@@ -9,7 +9,7 @@ module Alerts
     # only: :resolve`, тож read-only глядач бачив бойову кнопку, яка після
     # turbo-confirm мовчки вмирала в 403. Дефолт `nil` fail-CLOSED.
     # @param detail_href [String, nil] КОНТЕКСТ РЕНДЕРУ, не оздоблення, і адресу
-    #   БУДУЄ ПРОДЮСЕР — точна форма `Wallets::TransactionRow#status_src`.
+    #   БУДУЄ ПРОДЮСЕР — точна форма `Wallets::TransactionRow#status_src` (знято зрізом W1).
     #   `nil` = рядок стоїть УСЕРЕДИНІ самої сторінки тривоги, де посилання вело б
     #   на себе; рядок-адреса = рядок стоїть у РЕЄСТРІ `/alerts`, звідки тип веде
     #   на сторінку з SOP-панеллю.

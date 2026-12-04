@@ -18,19 +18,12 @@ module Views
         # фіксованої ширини (`w-64`) інакше виходить за вузьку колонку.
         BONE = "rounded bg-gaia-border animate-pulse max-w-full"
 
-        # Мітка · сума героя · рядок величин · підпис — `Wallets::BalanceDisplay`.
-        BALANCE = [
-          %w[h-4 w-32],
-          %w[h-18 w-64],
-          %w[h-4 w-3/4],
-          %w[h-4 w-1/2]
-        ].freeze
+        # ⊕ [DOC-T.131 · W1] Варіант `:balance` (форма `Wallets::BalanceDisplay`) знято разом із гаманцем.
 
         # `decorative: true` — для broadcast-стабів класу 2 (`04_04 §8.1а`): без
         # `t()`, тож payload побайтово однаковий у кожній локалі; про очікування
         # асистивним технологіям каже сам фрейм (`aria-busy`, ставить Turbo).
-        def initialize(variant: nil, lines: 3, decorative: false, **attrs)
-          @variant = variant&.to_sym
+        def initialize(lines: 3, decorative: false, **attrs)
           @lines = lines
           @decorative = decorative
           @extra_class = attrs[:class]
@@ -53,8 +46,6 @@ module Views
         # Перший рядок вужчий — заголовок; далі чергуються довгий і короткий, як у
         # парі «мітка → значення» чи рядку стрічки.
         def bones
-          return BALANCE if @variant == :balance
-
           Array.new(@lines) { |i| [ "h-4", i.zero? ? "w-1/3" : (i.odd? ? "w-full" : "w-2/3") ] }
         end
       end

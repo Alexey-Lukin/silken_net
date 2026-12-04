@@ -29,7 +29,8 @@
 
 # --- Sidekiq Pro: Batch API ---
 # Оркестрація груп воркерів з колбеками (on_success, on_complete, on_death).
-# Використовується TokenomicsEvaluatorWorker для координації циклу емісії.
+# Використовується InsightGeneratorOrchestratorWorker (грошовий двійник TokenomicsEvaluatorWorker
+# знято зрізом W1, DOC-T.131).
 unless defined?(Sidekiq::Batch)
   module Sidekiq
     class Batch

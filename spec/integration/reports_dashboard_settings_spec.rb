@@ -15,7 +15,6 @@ RSpec.describe "Reports, dashboard, and settings API" do
   # ---------------------------------------------------------------------------
   describe "Reports API" do
     let!(:tree) { create(:tree, cluster: cluster, tree_family: tree_family) }
-    let!(:wallet) { tree.wallet || create(:wallet, tree: tree) }
 
     it "GET /reports returns summary data" do
       get "/reports",
@@ -25,30 +24,13 @@ RSpec.describe "Reports, dashboard, and settings API" do
       json = response.parsed_body
       expect(json["organization"]).to eq(organization.name)
       expect(json["summary"]).to be_present
-      expect(json["available_reports"]).to include("carbon_absorption", "financial_summary")
+      expect(json["available_reports"]).to eq(%w[financial_summary])
     end
 
-    it "GET /reports/carbon_absorption returns carbon data as JSON" do
-      get "/reports/carbon_absorption",
-          headers: { "Authorization" => "Bearer #{token}", "Accept" => "application/json" }
-
-      expect(response).to have_http_status(:ok)
-      json = response.parsed_body
-      expect(json["report"]).to eq("carbon_absorption")
-      expect(json["data"]).to include("total_carbon_points", "wallets_count")
-    end
-
-    it "GET /reports/carbon_absorption returns CSV" do
-      get "/reports/carbon_absorption",
-          headers: { "Authorization" => "Bearer #{token}", "Accept" => "text/csv" }
-
-      expect(response).to have_http_status(:ok)
-      expect(response.headers["Content-Type"]).to include("text/csv")
-    end
+    # ⊕ [DOC-T.131 · W1] Звіт «carbon absorption» (сума балів гаманців) знято разом із маршрутом.
 
     it "GET /reports/financial_summary returns financial data" do
-      naas = create(:naas_contract, organization: organization, cluster: cluster)
-      create(:blockchain_transaction, wallet: wallet, status: :confirmed, amount: 10.0)
+      create(:naas_contract, organization: organization, cluster: cluster)
 
       get "/reports/financial_summary",
           headers: { "Authorization" => "Bearer #{token}", "Accept" => "application/json" }
@@ -56,7 +38,8 @@ RSpec.describe "Reports, dashboard, and settings API" do
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
       expect(json["report"]).to eq("financial_summary")
-      expect(json["data"]["blockchain_transactions"]).to include("total", "confirmed", "pending", "failed")
+      expect(json["data"]).to include("total_contracted", "active_contracts")
+      expect(json["data"]["total_contracts"]).to eq(1)
     end
 
     it "GET /reports/financial_summary returns CSV" do
@@ -81,7 +64,7 @@ RSpec.describe "Reports, dashboard, and settings API" do
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
       expect(json["trees"]).to include("total", "active", "health_avg")
-      expect(json["economy"]).to include("total_scc")
+      expect(json).not_to have_key("economy")
       expect(json["security"]).to include("active_alerts")
       # [ARCH.84/ARCH.99] `status` знято: вердикт про запас енергії на шині,
       # яку BQ25570 сам стабілізує на 3.3 В, був фабрикацією за конструкцією.
@@ -188,7 +171,8 @@ RSpec.describe "Reports, dashboard, and settings API" do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      expect(json).to include("total_contracted", "cluster_health", "attested_value_usd")
+      expect(json).to include("total_contracted", "cluster_health")
+      expect(json).not_to have_key("attested_value_usd")
     end
   end
 end

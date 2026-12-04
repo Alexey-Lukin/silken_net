@@ -239,7 +239,7 @@ RSpec.describe Api::V1::TreesController, type: :request do
     # «дефекту немає» ([`04_06 §B.1`](04_06_Testing_Guide_and_Coverage)).
     it "renders HTML for index" do
       # `Prosopite.pause` — рівно на ПІДГОТОВКУ, ніколи на запит: `Tree` має
-      # `build_default_wallet`/`ensure_calibration` в `after_create`, тож саме
+      # `ensure_calibration` в `after_create`, тож саме
       # створення двох дерев виглядає для детектора як N+1 (усталений патерн,
       # прецедент — `spec/integration/insight_aggregation_flow_spec.rb`). Межа
       # несуча: `resume` мусить стояти ДО `get`, інакше пауза знезброїть рівно ту

@@ -7,7 +7,6 @@ RSpec.describe OrganizationBlueprint, type: :model do
   let(:organization) do
     create(:organization, name: "EcoForest UA",
                           billing_email: "billing@ecoforest.ua",
-                          crypto_public_address: "0x" + "ab" * 20,
                           data_region: "eu-west")
   end
 
@@ -18,9 +17,10 @@ RSpec.describe OrganizationBlueprint, type: :model do
       expect(parsed["id"]).to eq(organization.id)
     end
 
-    it "includes name and crypto_public_address" do
+    # ⊕ [DOC-T.131 · W1] Адресу організації знято разом із колонкою.
+    it "includes name and no crypto address" do
       expect(parsed["name"]).to eq("EcoForest UA")
-      expect(parsed["crypto_public_address"]).to eq("0x" + "ab" * 20)
+      expect(parsed).not_to have_key("crypto_public_address")
     end
 
     it "includes created_at" do
@@ -50,7 +50,7 @@ RSpec.describe OrganizationBlueprint, type: :model do
 
     it "includes all detail fields" do
       expect(parsed["name"]).to eq("EcoForest UA")
-      expect(parsed["crypto_public_address"]).to eq("0x" + "ab" * 20)
+      expect(parsed).not_to have_key("crypto_public_address")
       expect(parsed["billing_email"]).to eq("billing@ecoforest.ua")
       expect(parsed["data_region"]).to eq("eu-west")
     end

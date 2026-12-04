@@ -22,12 +22,12 @@ module SilkenNet
     # ⚠️ Обидва режими РЕАЛЬНО дренажать → потрібен ЖИВИЙ Sidekiq-процес
     # (bin/coap_load проти dev/staging-стека). Done-signal — КОМПОЗИТНИЙ по
     # всьому каскаду (red-team #2): uplink==0 — це лише stage-1, бо
-    # закомічений пакет фанаутить далі по чергах (алерти, кредит, гроші).
+    # закомічений пакет фанаутить далі по чергах (алерти, сповіщення; гроші — знято зрізом W1).
     # DB-pool скрейпиться по ТРЬОХ Postgres-DB (drain-cost TOP-1: primary +
     # Solid Cache + Solid Cable — «Rails.cache»/broadcast НЕ Redis).
     class DrainBench
       # Повний strict-ланцюг — done-signal мусить бачити ВСІ черги, не лише
-      # uplink (інакше «drained» бреше, поки money-фанаут ще біжить). Читаємо
+      # uplink (інакше «drained» бреше, поки фанаут ще біжить). Читаємо
       # з дому config/sidekiq.yml (не другий літерал — той тихо застаріє при
       # reorder; bin бутає через config/environment, Sidekiq.default_config порожній).
       QUEUES = YAML.load_file(
@@ -38,8 +38,7 @@ module SilkenNet
 
       class << self
         # Насипати `batches` валідних encrypted-батчів проти provisioned Королеви.
-        # Дерева повторюються між батчами (red-team #6: wallet-lock рекурує,
-        # Lorenz-continuation теплішає). Повертає число enqueued job'ів.
+        # Дерева повторюються між батчами (red-team #6: Lorenz-continuation теплішає). Повертає число enqueued job'ів.
         def enqueue_backlog(result, batches:, batch_size: 45)
           key  = result.gateway.hardware_key.binary_key
           dids = result.trees.map { |t| t.did.delete_prefix("SNET-").to_i(16) }

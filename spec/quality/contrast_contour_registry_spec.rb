@@ -220,7 +220,7 @@ RSpec.describe "[UI.3] Популяція контуру контрастнос�
               tree_family: stub.(5), organization: stub.(6), member: stub.(7),
               reset_token: "t0ken",
               # [UI.1] контур `money_ops_sweep`
-              wallet: stub.(8), transaction: stub.(9), contract: stub.(10),
+              contract: stub.(10),
               alert: stub.(11), audit_log: stub.(12), record: stub.(13) }
 
       drifted = ContrastRegistry::CONTOURS.flat_map do |slug, contour|

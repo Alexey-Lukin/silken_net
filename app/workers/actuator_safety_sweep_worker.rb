@@ -47,7 +47,7 @@ class ActuatorSafetySweepWorker
 
   # Люфт на планувальну затримку Sidekiq між `perform_in` і фактичним запуском
   # Reset'а. Інженерний факт, не біо-параметр → константа, а не SystemParameter
-  # (дзеркало STUCK_THRESHOLD у StuckSentTransactionSweeperWorker).
+  # (дзеркало STUCK_THRESHOLD у StuckSentAnchorSweeperWorker).
   STUCK_MARGIN = 5.minutes
 
   # TTL нашого ж STOP — компроміс, а не виведене число: «найгіршого каденсу

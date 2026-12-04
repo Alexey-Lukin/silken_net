@@ -24,7 +24,7 @@ RSpec.describe TelemetryUnpackerService, type: :service do
 
   before do
     tree.create_device_calibration! if tree.device_calibration.nil?
-    silence_broadcasts!(:wallet_balance, :tree_map)
+    silence_broadcasts!(:tree_map)
     allow(AlertDispatchService).to receive(:analyze_and_trigger!)
     # [SEC.11] Pin the post-cutover entry-point so attribute-level
     # assertions are stable. Returns [z, x, y, z_final] tuple.
@@ -208,29 +208,14 @@ end
     expect { described_class.call(chunk) }.not_to change(TelemetryLog, :count)
   end
 
-  it "credits wallet with growth points" do
-    # [FW.29-PACK] wire status_byte = 10 (homeostasis, gp=10) → stored gp = 20 (×2 backend upscale)
-    status_byte = 10
-    chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, status_byte, 3)
-
-    expect { described_class.call(chunk) }.to change { tree.wallet.reload.balance }.by(20)
-  end
-
-  # ⚖️ [E.64, founder 2026-10-05/06] Кадр, що вперся у відро ліміту зарахування: рядок
-  # лишається (свідчення не відкидаємо), а надлишок не стає грошима. Мутація: поверни
-  # `credit!` замість `credit_telemetry!` у `commit_telemetry` — баланс зросте.
-  it "records a frame past the credit allowance but credits nothing beyond it [E.64]" do
-    allow(SilkenNet::Metrics::TELEMETRY_CREDIT_CAPPED_TOTAL).to receive(:increment)
+  # ⊕ [DOC-T.131 · W1] Зарахування балів у гаманець (і відро ліміту E.64) знято разом із гаманцем; бали
+  # кадру лишаються в рядку телеметрії й листі якоря (Б4).
+  it "stores the growth points on the row (×2 backend upscale)" do
+    # [FW.29-PACK] wire status_byte = 10 (homeostasis, gp=10) → stored gp = 20
     chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 10, 3)
 
-    freeze_time do
-      tree.wallet.update_columns(credit_allowance_points: 0, credit_allowance_at: Time.current)
-      balance = tree.wallet.reload.balance
-
-      expect { described_class.call(chunk) }.to change(TelemetryLog, :count).by(1)
-      expect(tree.wallet.reload.balance).to eq(balance)
-    end
-    expect(SilkenNet::Metrics::TELEMETRY_CREDIT_CAPPED_TOTAL).to have_received(:increment).once
+    expect { described_class.call(chunk) }.to change(TelemetryLog, :count).by(1)
+    expect(TelemetryLog.last.growth_points).to eq(20)
   end
 
   it "calls AlertDispatchService to analyze telemetry" do
@@ -1631,7 +1616,6 @@ end
     # відповідності; fraud-мовчання лишається, але на цьому шляху воно зелене за побудовою.
     it "pulse (метаболізм не виміряно) штампує живість, НЕ дає балів і НЕ кричить ні fraud, ні розбіжність [SILENCE-1 / ARCH.102]" do
       tree.update_columns(last_seen_at: 30.hours.ago)
-      balance_before = tree.wallet.balance
       allow(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to receive(:increment)
       allow(SilkenNet::Metrics::GP_CONFORMANCE_MISMATCH_TOTAL).to receive(:increment)
 
@@ -1643,7 +1627,6 @@ end
       expect(TelemetryLog.last.growth_points).to eq(0)
       expect(tree.reload.last_seen_at).to be > 1.minute.ago
       expect(Tree.silent(24.hours)).not_to include(tree)
-      expect(tree.wallet.reload.balance).to eq(balance_before)
       expect(SilkenNet::Metrics::GP_CONFORMANCE_MISMATCH_TOTAL).not_to have_received(:increment)
       expect(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).not_to have_received(:increment)
     end
@@ -1832,8 +1815,8 @@ end
 
     # ⚖️ [SEC.40, founder 2026-10-05] Ковзне вікно на (DID, епоха) замість кешу з TTL 25 год.
     describe "[SEC.40] sliding replay window" do
-      # Кадр, що ВАРТИЙ балів (узгоджена заява, m(3600 с) = 19 → 38): на кадрі за нуль балів
-      # «баланс не змінився після повтору» зелене й за подвійного зарахування.
+      # Кадр, що ВАРТИЙ балів (узгоджена заява, m(3600 с) = 19 → 38). ⊕ [DOC-T.131 · W1] Доказом
+      # допуску був баланс гаманця; гаманець знято, тож доказ — рядок телеметрії (бали в ньому).
       def frame(fc)
         gp = SilkenNet::Attractor.expected_homeostasis_gp(3600)
         build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25, dt: 100, status: gp, ema: 3600, ttl: 3, fc: fc)
@@ -1842,14 +1825,13 @@ end
       # Доти анти-повтор жив у `Rails.cache` із TTL 25 год, і справжній кадр, повторений
       # після вікна кешу, проходив MIC і FC-гард та нараховував бали вдруге.
       it "rejects the replay even after the cache is gone — the window lives in FC space, not time" do
-        expect { described_class.call(frame(100)) }.to change { tree.wallet.reload.balance }.by_at_least(1)
-        balance = tree.wallet.reload.balance
+        expect { described_class.call(frame(100)) }.to change(TelemetryLog, :count).by(1)
+        expect(TelemetryLog.last.growth_points).to be_positive
         Rails.cache.clear
 
         travel 26.hours do
           expect { described_class.call(frame(100)) }.not_to change(TelemetryLog, :count)
         end
-        expect(tree.wallet.reload.balance).to eq(balance)
         expect(SilkenNet::Metrics::TELEMETRY_CCM_FC_REPLAY_REJECTED_TOTAL).to have_received(:increment).once
       end
 
@@ -1860,7 +1842,7 @@ end
         expect { described_class.call(frame(110)) }.not_to change(TelemetryLog, :count)
       end
 
-      # Відкат БД: кадри після точки бекапу могли вже дати ончейн-мінт, а відновлене вікно
+      # Відкат БД: кадри після точки бекапу могли вже лягти в лист якоря, а відновлене вікно
       # їх не памʼятає — DR-фенс (06_06 §5.8) піднімає підлогу.
       it "rejects a frame sent after the backup point once the DB-restore fence is up" do
         described_class.call(frame(200))
@@ -1872,12 +1854,10 @@ end
 
       # Гонка двох воркерів: обидва пройшли пре-фільтр, допуск у транзакції рядка — лише один.
       it "lets a duplicate that slipped past the pre-filter lose the admission inside the row's transaction" do
-        expect { described_class.call(frame(300)) }.to change { tree.wallet.reload.balance }.by_at_least(1)
-        balance = tree.wallet.reload.balance
+        expect { described_class.call(frame(300)) }.to change(TelemetryLog, :count).by(1)
         allow(CcmReplayWindow).to receive(:rejection).and_return(nil)
 
         expect { described_class.call(frame(300)) }.not_to change(TelemetryLog, :count)
-        expect(tree.wallet.reload.balance).to eq(balance)
         expect(SilkenNet::Metrics::TELEMETRY_CCM_FC_REPLAY_REJECTED_TOTAL).to have_received(:increment).once
       end
     end
@@ -2051,12 +2031,13 @@ end
       expect { described_class.call(chunk) }.not_to change(TelemetryLog, :count)
     end
 
-    it "credits the server recompute × 2 when the device claim conforms" do
+    it "stores the server recompute × 2 when the device claim conforms" do
       # [FW.66 (Б)] Бали CCM-кадру рахує сервер: m(ema = 3600 с) → 19, рядок — 38.
       gp = SilkenNet::Attractor.expected_homeostasis_gp(3600)
       chunk = build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25,
                               dt: 100, status: gp, ttl: 3, fc: 200, ema: 3600)
-      expect { described_class.call(chunk) }.to change { tree.wallet.reload.balance }.by(gp * 2)
+      expect { described_class.call(chunk) }.to change(TelemetryLog, :count).by(1)
+      expect(TelemetryLog.last.growth_points).to eq(gp * 2)
     end
 
     it "falls back to the 21B ECB path when the feature flag is unset" do
@@ -2335,94 +2316,24 @@ end
     end
   end
 
-  # commit_telemetry has three guard branches around wallet credit that the
-  # existing happy-path specs never exercise. They are real-logic edges
-  # (zero-credit species, family-less tree), not `&.` defensive nil.
-  describe "commit_telemetry credit guards" do
-    let(:chunk) { build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3) }
+  # ⊕ [DOC-T.131 · W1] Гарди зарахування (нуль балів, порода без коефіцієнта) знято разом із гаманцем.
 
-    # 🔴 Тут стояв `allow(tree.wallet).to receive(:credit!)` + `not_to have_received`,
-    # і воно було ВАКУУМНИМ: сервіс тримає власний кеш `Tree.where(did:)` і кредитує
-    # гаманець СВОГО екземпляра, тож стаб на нашому обʼєкті він не бачить ніколи —
-    # асерція була істинною тривіально. Доведено мутацією: зняття гарда лишало
-    # приклад зеленим. Спостерігаємо натомість НАСЛІДОК у БД, і стаб не потрібен.
-    it "does not credit the wallet when growth_points is zero" do
-      # status_byte=0 → wire growth_points nibble=0 → stored gp=0.
-      before_balance = tree.wallet.balance
-      expect { described_class.call(chunk) }.to change(TelemetryLog, :count).by(1)
-      expect(tree.wallet.reload.balance).to eq(before_balance)
-      expect(TelemetryLog.last.growth_points).to eq(0)
-    end
-
-    it "credits the raw growth_points when the tree has no tree_family" do
-      # tree_family#weighted_growth_points returns nil via stub → || growth_points fallback.
-      allow_any_instance_of(Tree).to receive(:tree_family).and_return(nil)
-      gp_chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 10, 3) # wire nibble=10 → gp=20
-
-      expect { described_class.call(gp_chunk) }.to change { tree.wallet.reload.balance }.by(20)
-    end
-
-    it "skips wallet.credit! when carbon coefficient rounds weighted_points to zero" do
-      # coefficient 0.001 × growth_points 2 = 0.002 → round(2) = 0.0 → not positive.
-      tiny = create(:tree_family, carbon_sequestration_coefficient: 0.001)
-      tree.update!(tree_family: tiny)
-      tiny_chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 1, 3) # wire nibble=1 → gp=2
-
-      # Той самий вакуум, що вище: стаб на НАШОМУ `tree.wallet` сервіс не бачить.
-      before_balance = tree.wallet.balance
-      expect { described_class.call(tiny_chunk) }.to change(TelemetryLog, :count).by(1)
-      expect(tree.wallet.reload.balance).to eq(before_balance)
-    end
-  end
-
-  # 🔴 СПОВІЩЕННЯ ⊥ ГРОШІ. Коли кличеться dispatch, рядок уже закомічено й пораховано,
-  # тож його збій не сміє виносити кредит, що стоїть ПІСЛЯ нього: доти
-  # виняток ковтав `rescue` чанка, і бали рядка не доїжджали до гаманця ніколи (ретраю
-  # й звірки немає). `commit_telemetry` спільний для ECB і CCM — ECB-приклад пінить обидві ери.
-  describe "notification ⊥ money around the alert dispatch" do
+  # 🔴 СПОВІЩЕННЯ ⊥ РЯДОК. Коли кличеться dispatch, рядок уже закомічено, тож його збій не
+  # робить чанк провальним. (⊕ [DOC-T.131 · W1] Друга половина гарда — кредит гаманця ПІСЛЯ dispatch —
+  # знята разом із гаманцем.) `commit_telemetry` спільний для ECB і CCM.
+  describe "notification ⊥ row around the alert dispatch" do
     let(:gp_frame) { build_chunk(did_hex, -70, 3500, 25, 0, 100, 10, 3) } # wire gp=10 → 20
 
-    it "still credits the wallet when the dispatch raises; the failure is logged and reported" do
+    it "keeps the committed row when the dispatch raises; the failure is logged and reported" do
       allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_raise(StandardError, "dispatch down")
       allow(Rails.logger).to receive(:error).and_call_original
       allow(Sentry).to receive(:capture_exception)
 
-      expect { described_class.call(gp_frame) }.to change { tree.wallet.reload.balance }.by(20)
+      expect { described_class.call(gp_frame) }.to change(TelemetryLog, :count).by(1)
 
       expect(Rails.logger).to have_received(:error).with(/#{extracted_did}.*StandardError: dispatch down/)
       expect(Sentry).to have_received(:capture_exception)
         .with(an_instance_of(StandardError), extra: { did: extracted_did })
-    end
-
-    # Наскрізне відтворення виміряного дефекту: кадр СТАНУ з балами після тиші (5 хв), поки
-    # його алерт активний. Доти баланс ішов [20, 20, 20] — кожен такий кадр губив бали.
-    context "with the real dispatch" do
-      let(:reverted_frame) do
-        build_chunk_with_params(did_hex: did_hex, voltage: 3500, temp: 25, acoustic: 0, metabolism: 100,
-                                status_byte: 10, ttl: 3,
-                                firmware_id: TelemetryLog::FW_REPORT_SEMANTIC_BIT |
-                                             TelemetryLog::FW_REPORT_REVERTED_BIT | 42)
-      end
-      let(:fire_frame) { build_chunk(did_hex, -70, 3500, 80, 0, 100, 10, 3) } # 80 °C ≥ дефолтних 60
-
-      before do
-        allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_call_original
-        allow(EmergencyResponseService).to receive(:call)
-        silence_broadcasts!(:alert_notify, :alert_new)
-      end
-
-      { firmware_reverted: :reverted_frame, fire_detected: :fire_frame }.each do |alert_type, frame|
-        it "credits every GP frame while its #{alert_type} alert stays active" do
-          t0 = Time.current
-          balances = [ 0, 6, 12 ].map do |minute|
-            travel_to(t0 + minute.minutes) { described_class.call(public_send(frame)) }
-            tree.wallet.reload.balance
-          end
-
-          expect(balances).to eq([ 20, 40, 60 ])
-          expect(tree.ews_alerts.status_active.where(alert_type: alert_type).count).to eq(1)
-        end
-      end
     end
   end
 end

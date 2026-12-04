@@ -2,9 +2,7 @@
 lv:
   dashboard:
     event_row:
-      burned: "⬢ Sadedzināts %{amount} %{ticker} ← %{target}"
       maintenance: "🔧 %{action}: veica %{user}"
-      minted: "⬢ Kalts %{amount} %{ticker} → %{target}"
       system_pulse: "● Sistēmas impulss konstatēts"
       system_user: Sistēma
       threat: "⚠ Draudi: %{type} %{cluster}"
@@ -17,10 +15,6 @@ lv:
       stats:
         active_soldiers: Aktīvie karavīri
         forest_vitality: Meža vitalitāte
-        growth_treasury: Izaugsmes punktu kase
-        growth_treasury_sub: GP
-        minted_scc: Kalts SCC
-        minted_scc_sub: SCC
         supply_voltage: Barošanas spriegums
     index_title: Citadeles pavēlniecība // Globālais pārskats
     map:

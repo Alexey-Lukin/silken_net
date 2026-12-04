@@ -72,11 +72,9 @@ RSpec.describe Sentry do
     end
 
     it "excludes Web3 transient errors" do
-      expect(excluded).to include(
-        "Web3::HttpClient::RequestError",
-        "HTTPX::TimeoutError",
-        "HTTPX::ConnectionError"
-      )
+      expect(excluded).to include("HTTPX::TimeoutError", "HTTPX::ConnectionError")
+      # ⊕ [DOC-T.131 · W1] `Web3::HttpClient` знято разом із мінтом — його клас тут був би мертвим ім'ям.
+      expect(excluded).not_to include("Web3::HttpClient::RequestError")
     end
 
     it "excludes Sidekiq rate limiting errors" do

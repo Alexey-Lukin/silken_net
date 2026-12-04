@@ -1,37 +1,7 @@
 ---
 uk:
   reports:
-    carbon_absorption:
-      decoration: CO₂
-      footer: Звіт згенеровано %{at} для %{org}
-      generated: 'Згенеровано: %{at}'
-      metrics:
-        active_trees: Активні дерева
-        active_trees_sub: Онлайн
-        active_wallets: Активні гаманці
-        active_wallets_sub: Гаманці
-        total_carbon_points: Всього вуглецевих балів
-        total_carbon_points_sub: SCC
-        total_trees: Всього дерев
-        total_trees_sub: Розгорнуто
-      table:
-        active_wallets: Активних гаманців, що генерують бали
-        metric: Метрика
-        total_points: Накопичено вуглецевих балів
-        trees_deployed: Розгорнутих дерев (всі статуси)
-        trees_online: Дерев онлайн зараз
-        value: Значення
-      title: "🌿 Звіт про поглинання вуглецю"
-    carbon_absorption_title: Звіт про поглинання вуглецю
     financial_summary:
-      breakdown:
-        category: Категорія
-        confirmed: Підтверджених
-        count: Кількість
-        failed: Невдалих
-        pending: В очікуванні
-        title: Розподіл блокчейн-транзакцій
-        total_transactions: Всього транзакцій
       decoration: FIN
       footer: Звіт згенеровано %{at} для %{org}
       generated: 'Згенеровано: %{at}'
@@ -50,9 +20,6 @@ uk:
         pdf: PDF ↓
         view: Переглянути →
       available: Доступні звіти
-      carbon:
-        description: Поглинання CO₂ та екологічний аудит.
-        title: Звіт про поглинання вуглецю
       financial:
         description: Фінансова ефективність та блокчейн-транзакції.
         title: Звіт фінансового зведення
@@ -61,8 +28,6 @@ uk:
         biological_assets_sub: Дерева
         capital_injected: Сума контрактів
         capital_injected_sub: Законтрактовано USD
-        carbon_yield: Нараховано балів росту
-        carbon_yield_sub: Усього GP
         health_score: Індекс здоров'я
         health_score_sub: Індекс
         sectors: Сектори

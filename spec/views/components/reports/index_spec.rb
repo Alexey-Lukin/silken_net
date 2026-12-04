@@ -21,7 +21,7 @@ RSpec.describe Reports::Index do
   # Детектор механічний і дешевий: **звір МНОЖИНУ ключів фікстури з тією, що
   # будує контролер** — правило «бери значення з рядка контролера» стосувалось
   # ЗНАЧЕНЬ і про повноту набору мовчало.
-  def build_summary(total_trees: 300, health_score: 0.88, total_carbon_points: 12_500,
+  def build_summary(total_trees: 300, health_score: 0.88,
                     total_contracted: 50_000, total_clusters: 7, under_threat: false,
                     clusters_measured: 5, clusters_total: 7)
     {
@@ -30,7 +30,6 @@ RSpec.describe Reports::Index do
       health_score: health_score,
       clusters_measured: clusters_measured,
       clusters_total: clusters_total,
-      total_carbon_points: total_carbon_points,
       total_contracted: total_contracted,
       under_threat: under_threat
     }
@@ -59,10 +58,9 @@ RSpec.describe Reports::Index do
       expect(html).to include("Health Score")
     end
 
-    # [ARCH.88] Величина = sum(:balance), тобто БАЛИ росту. Ім'я прикладу тут
-    # само було твердженням — і брехливим, тож правиться разом з ассертом.
-    it "renders accrued growth points, never «SCC Minted»" do
-      expect(html).to include("Growth Points Accrued")
+    # ⊕ [DOC-T.131 · W1] Картку балів гаманців (ARCH.88) знято разом із гаманцем.
+    it "renders no growth-points card, never «SCC Minted» (W1)" do
+      expect(html).not_to include("Growth Points Accrued")
       expect(html).not_to include("SCC Minted")
     end
 
@@ -89,7 +87,6 @@ RSpec.describe Reports::Index do
     # проходила непоміченою.
     it "renders the values, not just their labels" do
       expect(html).to include("300")
-      expect(html).to include("12500")
       expect(html).to include("50000")
     end
   end
@@ -125,8 +122,9 @@ RSpec.describe Reports::Index do
   end
 
   describe "report cards" do
-    it "renders Carbon Absorption Report card" do
-      expect(html).to include("Carbon Absorption Report")
+    # ⊕ [DOC-T.131 · W1] Звіт `carbon_absorption` (бали гаманців під заголовком про вуглець) знято.
+    it "renders no Carbon Absorption Report card (W1)" do
+      expect(html).not_to include("Carbon Absorption Report")
     end
 
     it "renders Financial Summary Report card" do
@@ -137,8 +135,8 @@ RSpec.describe Reports::Index do
       expect(html).to include("Available Reports")
     end
 
-    it "renders View link for carbon absorption" do
-      expect(html).to include("carbon_absorption")
+    it "renders the View link for the financial summary" do
+      expect(html).to include("financial_summary")
     end
 
     it "renders CSV export link" do

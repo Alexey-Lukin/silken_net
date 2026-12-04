@@ -26,7 +26,6 @@ module TreeFamilies
         if @family.scientific_name.present?
           p(class: "text-sm italic text-gaia-primary-strong mt-2") { @family.scientific_name }
         end
-        p(class: "text-tiny font-mono text-gaia-text-muted uppercase tracking-[0.4em] mt-4") { t(".carbon_info", coef: @family.carbon_sequestration_coefficient) }
       end
     end
 
@@ -34,7 +33,6 @@ module TreeFamilies
       div(class: "p-8 border border-gaia-border bg-gaia-surface-sunken") do
         h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted mb-6") { t(".props_title") }
         div(class: "space-y-4 font-mono text-compact") do
-          prop_row(t(".props.co2"), @family.carbon_sequestration_coefficient)
           prop_row(t(".props.bark_thickness"),
                    measured_prop(@family.bark_thickness) { |v| t(".props.bark_thickness_value", value: v) })
           prop_row(t(".props.foliage_density"),

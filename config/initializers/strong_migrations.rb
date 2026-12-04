@@ -31,7 +31,7 @@ StrongMigrations.start_after = File.basename(squash_anchor)[/\A\d+/].to_i
 StrongMigrations.lock_timeout = 10.seconds
 
 # Час виконання одного SQL statement.
-# 1 година — для масивних backfill на мільярдах рядків (blockchain_transactions, telemetry_logs).
+# 1 година — для масивних backfill на мільярдах рядків (telemetry_logs).
 StrongMigrations.statement_timeout = 1.hour
 
 # Мажор, проти якого StrongMigrations судить безпечність операції.

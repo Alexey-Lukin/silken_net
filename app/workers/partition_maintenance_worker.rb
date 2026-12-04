@@ -11,7 +11,8 @@ class PartitionMaintenanceWorker
   # Таблиці з декларативним партиціюванням RANGE за created_at.
   # Якщо додаєте нову RANGE-партиційну таблицю — внесіть її сюди І перевірте
   # `spec/workers/partition_maintenance_worker_spec.rb` (очікуване число логів).
-  PARTITIONED_TABLES = %w[telemetry_logs gateway_telemetry_logs blockchain_transactions].freeze
+  # ⊕ [DOC-T.131 · W1] `blockchain_transactions` знято разом із таблицею.
+  PARTITIONED_TABLES = %w[telemetry_logs gateway_telemetry_logs].freeze
 
   # Вікно накриває ПОПЕРЕДНІЙ місяць, а не лише поточний+наступний, і це не запас
   # «про всяк випадок» — це діапазон, у який система РЕАЛЬНО пише. Записи бувають

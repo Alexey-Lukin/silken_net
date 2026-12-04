@@ -2,9 +2,7 @@
 en:
   dashboard:
     event_row:
-      burned: "⬢ Burned %{amount} %{ticker} ← %{target}"
       maintenance: "🔧 %{action}: by %{user}"
-      minted: "⬢ Minted %{amount} %{ticker} → %{target}"
       system_pulse: "● System pulse detected"
       system_user: System
       threat: "⚠ Threat: %{type} in %{cluster}"
@@ -17,10 +15,6 @@ en:
       stats:
         active_soldiers: Active Soldiers
         forest_vitality: Forest Vitality
-        growth_treasury: Growth Treasury
-        growth_treasury_sub: GP
-        minted_scc: SCC Minted
-        minted_scc_sub: SCC
         supply_voltage: Supply Voltage
     index_title: Citadel Command // Global Overview
     map:

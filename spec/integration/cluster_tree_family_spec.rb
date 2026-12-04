@@ -9,7 +9,7 @@ RSpec.describe "Cluster health and tree family management" do
   let(:tree_family) { create(:tree_family, :common_oak) }
 
   before do
-    silence_broadcasts!(:tree_map, :wallet_balance)
+    silence_broadcasts!(:tree_map)
     allow(AlertNotificationWorker).to receive(:perform_async)
   end
 

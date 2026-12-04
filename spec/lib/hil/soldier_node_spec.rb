@@ -30,7 +30,7 @@ RSpec.describe Hil::SoldierNode do
   let(:sensors) { { temperature_c: 22, acoustic: 7, metabolism_s: 1800, voltage_mv: 3900 } }
 
   before do
-    silence_broadcasts!(:tree_map, :wallet_balance)
+    silence_broadcasts!(:tree_map)
     allow(AlertDispatchService).to receive(:analyze_and_trigger!)
     allow(AlertNotificationWorker).to receive(:perform_async)
     allow(EmergencyResponseService).to receive(:call)

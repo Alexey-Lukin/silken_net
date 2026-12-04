@@ -9,7 +9,7 @@ RSpec.describe "AlertDispatchService with clusterless trees" do
   let(:tree_family) { create(:tree_family) }
 
   before do
-    silence_broadcasts!(:tree_map, :wallet_balance)
+    silence_broadcasts!(:tree_map)
     allow(AlertNotificationWorker).to receive(:perform_async)
     allow(EmergencyResponseService).to receive(:call)
   end

@@ -447,12 +447,6 @@ RSpec.describe User, type: :model do
       expect(assoc.options[:dependent]).to eq(:destroy)
     end
 
-    it "has many wallets through organization" do
-      assoc = described_class.reflect_on_association(:wallets)
-      expect(assoc.macro).to eq(:has_many)
-      expect(assoc.options[:through]).to eq(:organization)
-    end
-
     it "has many maintenance_records with restrict" do
       assoc = described_class.reflect_on_association(:maintenance_records)
       expect(assoc.macro).to eq(:has_many)

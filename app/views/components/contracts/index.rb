@@ -3,15 +3,11 @@
 
 module Contracts
   class Index < ApplicationComponent
-    # [ARCH.103] `cluster_emissions:` — kwarg БЕЗ дефолту свідомо: `{}` перетворив би
-    # забуту проводку на «увесь портфель із нульовою емісією», тобто на правдоподібний
-    # екран, якого ніхто не прочитає як поломку. Прецедент форми той самий, що в
-    # `gateways#index` з пульсами шлюзів.
-    def initialize(contracts:, stats:, pagy:, cluster_emissions:)
+    # ⊕ [DOC-T.131 · W1] Емісію кластерів (комірка рядка й картка героя, ARCH.103) знято разом із мінтом.
+    def initialize(contracts:, stats:, pagy:)
       @contracts = contracts
       @stats = stats
       @pagy = pagy
-      @cluster_emissions = cluster_emissions
     end
 
     def view_template
@@ -29,7 +25,6 @@ module Contracts
                   th(scope: "col", class: "p-4") { t(".columns.organization") }
                   th(scope: "col", class: "p-4") { t(".columns.target_cluster") }
                   th(scope: "col", class: "p-4") { t(".columns.service_fee") }
-                  th(scope: "col", class: "p-4") { t(".columns.cluster_emission") }
                   th(scope: "col", class: "p-4") { t(".columns.period") }
                   # [UI.10] Колонки «Cluster Health» тут більше немає: датчик під
                   # цим підписом малював `current_yield_performance` — SCC/USD, —
@@ -55,13 +50,11 @@ module Contracts
     private
 
     def render_stats_hero
-      div(class: "grid grid-cols-1 md:grid-cols-3 gap-6") do
-        # Одиниця тут USD, а не SCC: `total_contracted` агрегує `naas_contracts.total_service_fee`
+      div(class: "grid grid-cols-1 md:grid-cols-2 gap-6") do
+        # Одиниця тут USD: `total_contracted` агрегує `naas_contracts.total_service_fee`
         # — «сума оплати за послугу (USDC/USD)» за 00_04 §5, і вся
-        # юніт-економіка 02_06 §1-§10 рахує в $. Сусідня картка нижче правомірно в SCC —
-        # там справді емісія. Дві різні валюти на одній сітці, тож не «уніфікуй» їх.
+        # юніт-економіка 02_06 §1-§10 рахує в $.
         render Views::Shared::UI::StatCard.new(label: t(".stats.portfolio_capital"), value: "#{formatted_amount(@stats[:total_contracted])} USD", sub: t(".stats.total_injected"))
-        render Views::Shared::UI::StatCard.new(label: t(".stats.net_cluster_emission"), value: "#{formatted_amount(@stats[:total_minted])} SCC", sub: t(".stats.total_minted"))
         render Views::Shared::UI::StatCard.new(label: t(".stats.network_health"),
                                                value: measured_percent(@stats[:cluster_health].average, precision: 1),
                                                sub: network_health_sub)
@@ -91,19 +84,8 @@ module Contracts
         end
         td(class: "p-4 text-gaia-text-muted") { contract.organization&.name || "—" }
         td(class: "p-4 text-gaia-primary-strong") { contract.cluster&.name || t(".unassigned") }
-        # `total_service_fee` (плата за послугу, USD) ⊥ сусідня
-        # комірка — чиста емісія КЛАСТЕРА в SCC. Дві сусідні комірки в РІЗНИХ валютах
-        # і про РІЗНІ субʼєкти (контракт ⊥ кластер) — це не дрейф, а наслідок ARCH.103.
+        # `total_service_fee` — плата за послугу, USD.
         td(class: "p-4 text-gaia-text-muted") { "#{contract.total_service_fee} USD" }
-        # 🔴 [ARCH.103] Тут ДВА різні стани, і зливати їх не можна. Контракт БЕЗ кластера —
-        # питання без субʼєкта, тобто чесне «не виміряно». Кластер, що Є, завжди дає
-        # число, і нуль у ньому ВИМІРЯНИЙ (агрегат виконався, підтверджених рухів немає) —
-        # тому `fetch(id, 0)`, а не `[id]`: розріджений хеш віддає `nil` саме на таких
-        # кластерах, і намалювати там «не виміряно» означало б [`ARCH.84`] навиворіт —
-        # приховати вимір замість вигадати його.
-        td(class: "p-4 text-gaia-text") do
-          plain "#{formatted_amount(@cluster_emissions.fetch(contract.cluster_id, 0))} SCC"
-        end
         td(class: "p-4 text-tiny text-gaia-text-muted") do
           plain contract.start_date&.strftime("%d.%m.%y")
           plain " → "

@@ -17,9 +17,8 @@
 # застряглий tx = операторський same-nonce gas-bump. nonce персиститься перед broadcast
 # [ARCH.66 companion] → навіть resume-re-send іде на тому ж слоті, не N+1 — але sweeper НЕ re-send'ить.
 #
-# [дзеркало ARCH.55 StuckSentTransactionSweeperWorker, L1-специфіка] EthereumAnchor
-# непартиційований → plain .reload (не find_with_partition_pruning), perform_async(id)
-# (не tx_hash+created_at). Depth-gauge семплить `EthereumAnchorSamplerWorker` (15-хв,
+# [дзеркало ARCH.55 StuckSentTransactionSweeperWorker (знято зрізом W1), L1-специфіка] EthereumAnchor
+# непартиційований → plain .reload, perform_async(id) (не tx_hash+created_at). Depth-gauge семплить `EthereumAnchorSamplerWorker` (15-хв,
 # freshness), НЕ цей hourly cron — in-process gauge обнуляється на restart, тож частіший
 # зріз дає осмисленіше alert-вікно.
 class StuckSentAnchorSweeperWorker

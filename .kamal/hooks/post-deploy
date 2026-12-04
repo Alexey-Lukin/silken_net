@@ -11,8 +11,8 @@
 #     deploy converges instead of duplicating. `db:prepare` is NOT atomic (06_06 §5.6) — a
 #     failed seed leaves the database «existing»; this hook is the half that still converges.
 #   * A non-zero exit here fails the `kamal deploy` command LOUDLY after the rollout (the
-#     containers are already up) — that is the intent: a deploy without the money-audit actor
-#     is a deploy whose every money transition runs without a tamper-evident trail.
+#     containers are already up) — that is the intent: a deploy without the system audit actor
+#     is a deploy whose every system-initiated privileged action runs without a tamper-evident trail.
 # Parsed by scripts/shell_parse_check.rb (shebang-discovered); no SPDX tag on purpose —
 # `.kamal/hooks/*` is out of the licence-header scope (spec/lib/spdx_headers_spec.rb).
 

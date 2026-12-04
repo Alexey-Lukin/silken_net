@@ -51,26 +51,11 @@ RSpec.describe Organization, type: :model do
       expect(organization.gateways).to include(gateway)
     end
 
-    it "has wallets directly via organization_id (denormalized)" do
-      organization = create(:organization)
-      cluster = create(:cluster, organization: organization)
-      tree = create(:tree, cluster: cluster)
-      wallet = tree.wallet
-
-      expect(wallet.organization).to eq(organization)
-      expect(organization.wallets).to include(wallet)
-    end
-
     # [ARCH.57] Compliance-журнал переживає організацію (був delete_all —
     # знищення Org стирало integrity-chain).
     it "has audit_logs with restrict_with_error dependency strategy" do
       reflection = described_class.reflect_on_association(:audit_logs)
       expect(reflection.options[:dependent]).to eq(:restrict_with_error)
-    end
-
-    it "has wallets with nullify dependency strategy" do
-      reflection = described_class.reflect_on_association(:wallets)
-      expect(reflection.options[:dependent]).to eq(:nullify)
     end
 
     # [SEC.26 / ARCH.76] «Безкластерний запис не належить НІКОМУ» — це продуктовий
@@ -102,20 +87,6 @@ RSpec.describe Organization, type: :model do
 
       expect(organization.ews_alerts).to include(own)
       expect(organization.ews_alerts).not_to include(clusterless)
-    end
-  end
-
-  describe "#total_carbon_points" do
-    it "sums wallet balances via direct association" do
-      organization = create(:organization)
-      cluster = create(:cluster, organization: organization)
-      tree1 = create(:tree, cluster: cluster)
-      tree2 = create(:tree, cluster: cluster)
-
-      tree1.wallet.update!(balance: 100)
-      tree2.wallet.update!(balance: 250)
-
-      expect(organization.total_carbon_points).to eq(350)
     end
   end
 
@@ -249,21 +220,6 @@ RSpec.describe Organization, type: :model do
       expect(org).not_to be_valid
     end
 
-    it "requires crypto_public_address" do
-      org = build(:organization, crypto_public_address: nil)
-      expect(org).not_to be_valid
-    end
-
-    it "validates crypto_public_address format" do
-      org = build(:organization, crypto_public_address: "not-a-wallet")
-      expect(org).not_to be_valid
-    end
-
-    it "accepts valid Ethereum address with mixed case (EIP-55)" do
-      org = build(:organization, crypto_public_address: "0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B")
-      expect(org).to be_valid
-    end
-
     it "validates ai_sensitivity must be between 0 and 1" do
       org = build(:organization, ai_sensitivity: 1.5)
       expect(org).not_to be_valid
@@ -331,31 +287,7 @@ RSpec.describe Organization, type: :model do
     end
   end
 
-  # [KYC.1] KYC чіпляється до адреси-бенефіціара — зміна адреси скидає статус.
-  describe "Hadron KYC lifecycle" do
-    it "defaults to pending and validates the status set" do
-      org = create(:organization)
-      expect(org.hadron_kyc_status).to eq("pending")
-
-      org.hadron_kyc_status = "weird"
-      expect(org).not_to be_valid
-    end
-
-    it "resets approved → pending when the address changes" do
-      org = create(:organization, hadron_kyc_status: "approved")
-
-      org.update!(crypto_public_address: "0x" + "e" * 40)
-
-      expect(org.reload.hadron_kyc_status).to eq("pending")
-    end
-
-    it "keeps an explicitly-set status when address and status change together" do
-      org = create(:organization)
-      org.update!(crypto_public_address: "0x" + "f" * 40, hadron_kyc_status: "approved")
-
-      expect(org.reload.hadron_kyc_status).to eq("approved")
-    end
-  end
+  # ⊕ [DOC-T.131 · W1] Адресу організації, `hadron_kyc_status` і гаманці знято разом із мінтом.
 
   # [SEC.25 Ф3] Відкликання виданих імен стрімів. Форма — «покинути адресу», а не
   # «гейтити підписника»: клас каналу обирає клієнт, а `reject` тихий і

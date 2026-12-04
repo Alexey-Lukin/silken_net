@@ -54,7 +54,6 @@ module Settings
 
           render_field(t(".fields.org_name"), "organization[name]", @organization.name)
           render_field(t(".fields.billing_email"), "organization[billing_email]", @organization.billing_email, placeholder: "billing@example.org")
-          render_field(t(".fields.crypto_address"), "organization[crypto_public_address]", @organization.crypto_public_address, placeholder: "0x...")
           render_field(t(".fields.ai_sensitivity"), "organization[ai_sensitivity]", @organization.ai_sensitivity, placeholder: "0.7")
           render_locale_field
           render_logo_field
@@ -135,11 +134,6 @@ module Settings
         h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".vault.heading") }
 
         div do
-          p(class: "text-mini text-gaia-text-muted uppercase mb-2") { t(".vault.address") }
-          render Views::Shared::Web3::Address.new(address: @organization.crypto_public_address)
-        end
-
-        div(class: "pt-4 border-t border-gaia-border") do
           p(class: "text-mini text-gaia-text-muted uppercase mb-2") { t(".vault.billing") }
           p(class: "text-compact text-gaia-text-subtle") { @organization.billing_email || "N/A" }
         end

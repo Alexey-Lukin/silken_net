@@ -2,7 +2,6 @@
 # frozen_string_literal: true
 
 class Organization < ApplicationRecord
-  include EthAddressValidatable
   # [ARCH.57] Ротація епохи стрімів — привілейована дія того ж роду, що ротація
   # ключа (`HardwareKeyService`, уже в ланцюгу): вона знецінює видані токени й
   # перезавантажує кожного глядача організації. Слід обовʼязковий.
@@ -36,11 +35,6 @@ class Organization < ApplicationRecord
   has_many :gateways, through: :clusters
   has_many :ews_alerts, through: :clusters
 
-  # ⚡ [ВИПРАВЛЕНО: The Join Abyss]: Пряма магістраль до фінансових ресурсів.
-  # Денормалізований зв'язок через organization_id у wallets замість 4-рівневого JOIN
-  # (Organization → Clusters → Trees → Wallets). Це критично для total_carbon_points.
-  has_many :wallets, dependent: :nullify
-
   # Логотип організації (The Brain Map)
   #
   # Тип і розмір валідуються [SEC.27]: `logo` — єдине вкладення з живим
@@ -58,10 +52,6 @@ class Organization < ApplicationRecord
   # --- НОРМАЛІЗАЦІЯ ---
   normalizes :billing_email, with: ->(e) { e.strip.downcase }
 
-  # [ВИПРАВЛЕНО: EIP-55 Checksum Preservation]:
-  # Прибираємо downcase, щоб не зруйнувати контрольну суму гаманця для Web3-провайдерів
-  normalizes :crypto_public_address, with: ->(a) { a.strip }
-
   # [UI.7] «Не обрано» приїжджає з форми порожнім РЯДКОМ, а `allow_nil` нижче
   # покриває лише `nil` — тож без цього рядка намір «скинути мову» був
   # невиразимий, і кожне збереження налаштувань організації без обраної локалі
@@ -72,19 +62,6 @@ class Organization < ApplicationRecord
   # --- ВАЛІДАЦІЇ ---
   validates :name, presence: true, uniqueness: true
   validates :billing_email, presence: true, format: { with: URI::MailTo::EMAIL_REGEXP }
-
-  # Валідація гаманця для Web3 операцій (Polygon/Ethereum)
-  # Тепер валідація дозволяє змішаний регістр (A-F)
-  validates_eth_address :crypto_public_address, presence: true, uniqueness: true
-
-  # [KYC.1] KYC чіпляється до АДРЕСИ-бенефіціара (custodial-мінт іде сюди, коли
-  # wallet без власної адреси): зміна адреси = новий суб'єкт верифікації →
-  # статус скидається у pending; рантайм-писача `approved` після зрізу W5 немає
-  # (⚖️ 01_03 §4 ⊕ «П4 — W5») — гейт мінту читає цю колонку до W1.
-  HADRON_KYC_STATUSES = %w[pending approved rejected].freeze
-  validates :hadron_kyc_status, inclusion: { in: HADRON_KYC_STATUSES }
-
-  before_update :reset_hadron_kyc_on_address_change
 
   # AI-чутливість (The Brain Map)
   validates :ai_sensitivity, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 1 }, allow_nil: true
@@ -108,24 +85,9 @@ class Organization < ApplicationRecord
     end
   end
 
-  # Дім ключа кешу прогнозу Оракула — і причина, чому дім, а не рядок на місці.
-  # Ключ був рукописним у чотирьох місцях; коли tenant-isolation додав `_org_`,
-  # переїхав лише той, що ЧИТАЄ, а три інвалідатори лишились на старому імені —
-  # тобто скидали ключ, якого вже не існує, і застарілий прогноз переживав
-  # критичну тривогу цілу годину. Скоупінг має ТРИ половини: запит, ключ і ті,
-  # хто цей ключ скидає (`00_07` SEC.25; сиблінг SEC.16-бейджа).
-  def self.expected_yield_cache_key(org_id) = "oracle_expected_yield_24h_org_#{org_id}"
-
-  # Fail-closed на порожньому `org_id`. ⚠️ Обґрунтування переписано ⚖️ 2026-07-30: доти
-  # тут стояло «дерево без кластера — звичайний стан (`dependent: :nullify`)», а каскад
-  # став `restrict_with_error` і безкластерне дерево більше не є станом домену. No-op
-  # лишається правильним, але з іншої причини — метод беруть і зі шляхів, де організація
-  # легально невідома, і виняток там був би гучнішим за користь.
-  def self.invalidate_expected_yield_cache(org_id)
-    return if org_id.blank?
-
-    Rails.cache.delete(expected_yield_cache_key(org_id))
-  end
+  # ⊕ [DOC-T.131 · W1] Дім ключа кешу прогнозу емісії Оракула (і його інвалідатор) знято разом
+  # із прогнозом — урок «скоупінг має ТРИ половини: запит, ключ і ті, хто ключ скидає»
+  # (`00_07` SEC.25) живе в backend-гочі #18.
 
   # [SEC.25 Ф3] Стріми, які ротація гасить tombstone'ом — і `:map` тут ВІДСУТНІЙ
   # свідомо, це не пропуск.
@@ -222,12 +184,6 @@ class Organization < ApplicationRecord
     naas_contracts.active.sum(:total_service_fee)
   end
 
-  # Загальний вуглецевий баланс організації (сума всіх гаманців дерев)
-  # [ОПТИМІЗАЦІЯ]: Використовуємо прямий зв'язок (один SELECT замість 4-рівневого JOIN)
-  def total_carbon_points
-    wallets.sum(:balance)
-  end
-
   # Перевірка наявності активних загроз через скоуп EwsAlert
   def under_threat?
     # [UI.3 08-20] `.critical` уже містить `.unresolved` — див. дім скоупа в EwsAlert.
@@ -251,15 +207,5 @@ class Organization < ApplicationRecord
   # Два знаки — власна подача цього методу, не властивість дому обчислення.
   def health_score
     health_coverage.average&.round(2)
-  end
-
-  private
-
-  # [KYC.1] Явний одночасний сет статусу (seeds) має пріоритет.
-  def reset_hadron_kyc_on_address_change
-    return unless will_save_change_to_crypto_public_address?
-    return if will_save_change_to_hadron_kyc_status?
-
-    self.hadron_kyc_status = "pending"
   end
 end

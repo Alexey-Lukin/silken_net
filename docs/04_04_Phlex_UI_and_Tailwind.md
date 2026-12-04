@@ -103,7 +103,6 @@ ApplicationComponent (Phlex::HTML)
     ├── navigation/             # Sidebar: меню, фільтроване роллю актора [UI.5]
     ├── dashboard/              # Головна, Leaflet-мапа, стрічка подій
     ├── trees/                  # Картка дерева, хроніка
-    ├── wallets/                # Баланс, журнал транзакцій, lazy-фрейми
     ├── alerts/                 # EWS-тривоги
     ├── telemetry/              # Live-HUD, декодований рядок пакета
     ├── oracle_visions/         # Прогноз Лоренца (AI-інсайти)
@@ -113,13 +112,11 @@ ApplicationComponent (Phlex::HTML)
     ├── firmwares/              # OTA: завантаження, викотка, прогрес
     ├── maintenance/            # Записи обслуговування + фотодокази
     ├── contracts/              # NaaS-контракти
-    ├── blockchain_transactions/ # Аудиторський on-chain леджер
-    ├── reports/                # Карбон, фінанси
+    ├── reports/                # Звіти (фінанси)
     ├── tree_families/          # Довідник видів
     ├── organizations/          # Реєстр кланів + перемикач контексту [UI.6]
     ├── users/                  # Список, профіль
     ├── audit_logs/             # Журнал привілейованих дій
-    ├── system_audits/          # Платформенні fraud-сигнали
     ├── system_health/          # Стан підсистем
     ├── provisioning/           # Реєстрація пристрою
     ├── account_security/       # Пароль, сесії, MFA
@@ -712,8 +709,9 @@ render Views::Shared::UI::StatusBadge.new(status: "confirmed", class: "mt-2")
 
 | Варіант | Рядки | Призначення |
 |---|---|---|
-| `:balance` | 4 (мітка, сума-герой, рядок величин, підпис) | Форма `Wallets::BalanceDisplay` — у сторінці й у `BalanceFrameStub` |
 | `lines:` (за замовчуванням) | N, названих викликом | Будь-який інший вміст: виклик знає, замість чого стоїть. ⚠️ Загальні варіанти `:card`/`:table`/`:stats`/`:map`/`:text` знято — чотири не мали жодного споживача, а два наявні стояли на місцях РІЗНОЇ висоти, тобто одне ім'я не могло бути правдивим для обох |
+
+> ⚫ Варіант `:balance` (форма `Wallets::BalanceDisplay`) — знято зрізом W1 (2026-12-04) разом із гаманцем · тіло — тег `pre-w1-cut-2026-12-04`.
 
 ---
 
@@ -795,19 +793,9 @@ render Views::Shared::Web3::Address.new(address: nil, fallback: "NOT_PROVISIONED
 | `Trees::Show` | `trees/show.rb` | `tree:`, `latest_log:`, `maintenance_history:` | Повна деталізація дерева: телеметрія вузла (радіальний SVG), економічна панель, сховище безпеки обладнання, журнал технічного обслуговування. ⚠️ Графік «Impedance Flux» знято [ARCH.86] — він нормував безрозмірний Z на омовий baseline, тож усі стовпчики малювались у нижніх ~3 % контейнера. Містить lazy-loading Turbo Frame `tree_chronicle_{id}`, що підвантажує `Trees::Chronicle` з `/trees/:id/chronicle`. |
 | `Trees::Chronicle` | `trees/chronicle.rb` | `tree:`, `entries:` (Array\<TreeChronicleService::Entry>), `pagy:` | Хронологічний список подій дерева. Рендериться у Turbo Frame (`tree_chronicle_{id}`). Підтримує пагінацію `Shared::UI::Pagination`, порожній стан `Shared::UI::EmptyState`. Стилізація severity через inline CSS-класи (`stable/info/warning/critical`). Skeleton-завантаження через `Shared::UI::Skeleton`. |
 
-#### Гаманці
+#### Гаманці — ⛔ ВИДАЛЕНО 2026-12-04 (W1)
 
-| Компонент | Файл | Props | Опис |
-|---|---|---|---|
-| `Wallets::Index` | `wallets/index.rb` | `wallets:`, `pagy:` | Пагінований список гаманців |
-| `Wallets::Show` | `wallets/show.rb` | `wallet:`, `transactions:`, `pagy: nil` | Деталізація гаманця з lazy-завантаженими фреймами балансу й blockchain-identity + журнал транзакцій. ⚠️ Панель «on-chain дії» знято [UI.7]: обидві її кнопки були голими `<button>` без цілі (`Sync Polygon` — сервісу не існує; `Export CSV` — патерн `ReportsController` є, але не дротований). Тіло в git; повертається разом із дротуванням CSV |
-| `Wallets::BalanceDisplay` | `wallets/balance_display.rb` | `wallet:` | Картка балансу балів росту з розбивкою locked/available; Turbo target `wallet_balance_{id}` |
-| `Wallets::BalanceFrame` | `wallets/balance_frame.rb` | `wallet:` | Turbo Frame обгортка для lazy-завантаження балансу — тут фрейм СТОРІНКИ несе `src` (баланс дорогий), на відміну від `Actuators::CommandStatusFrame` (§6.4 «Інші»), де дані вже в контролері |
-| `Wallets::BalanceFrameStub` | `wallets/balance_frame_stub.rb` | `wallet_id:`, `src:` | Locale-вільний payload броадкасту балансу: той самий id `wallet_balance_frame_{id}`, зі `src`, порожній. **Прецедент класу 2** — `BalanceDisplay` несе шість `t()`, тож надіслати його `html:` означало б розіслати всім підписникам локаль ТОГО, ХТО КЛАЦНУВ (рендер їде eagerly в процесі-продюсера, де `LocaleSettable` не відпрацював) |
-| `Wallets::MetadataFrame` | `wallets/metadata_frame.rb` | `wallet:` | Turbo Frame обгортка для метаданих blockchain-ідентичності |
-| `Wallets::TransactionRow` | `wallets/transaction_row.rb` | `tx:`, `status_src: nil` | Рядок on-chain транзакції. Чіп несе ТІКЕР (locale-інваріантний, дім — `ERC20(…, symbol)`), сума — голе число: деномінація стоїть один раз. `status_src` = контекст рендеру, не оздоблення: `nil` — сторінка (бейдж одразу), рядок — броадкаст (стаб зі `src`, §8.1а клас 2) |
-| `Wallets::TransactionStatusFrame` | `wallets/transaction_status_frame.rb` | `tx:` | Комірка статусу: `<turbo-frame>` БЕЗ `src` зі `StatusBadge` усередині. Дім target-id — `.dom_id(tx_id)`, який кличуть обидва боки тракту |
-| `Wallets::TransactionStatusFrameStub` | `wallets/transaction_status_frame_stub.rb` | `tx_id:`, `src:` | Locale-вільний payload тієї ж комірки для броадкасту: той самий id, зі `src`, пульс-плейсхолдер без жодного слова |
+> ⚫ `Wallets::Index` · `Wallets::Show` · `Wallets::BalanceDisplay` · `Wallets::BalanceFrame` · `Wallets::BalanceFrameStub` · `Wallets::MetadataFrame` · `Wallets::TransactionRow` · `Wallets::TransactionStatusFrame` · `Wallets::TransactionStatusFrameStub` — знято зрізом W1 (2026-12-04) разом із гаманцем · тіло — тег `pre-w1-cut-2026-12-04`; [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131, присуд — [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W1».
 
 #### Телеметрія
 
@@ -848,13 +836,11 @@ render Views::Shared::Web3::Address.new(address: nil, fallback: "NOT_PROVISIONED
 | `Actuators` | `Index`, `Show`, `Card`, `CommandStatusBadge`, `CommandStatusFrame`, `CommandStatusFrameStub` | `actuator:`, `command:` · **`CommandStatusFrame`/`CommandStatusFrameStub` = пара класу 2 «viewer-driven pull» [I18N.2]** (`command_id:`+`src:` у стаба): id фрейма НАВМИСНО ≠ id бейджа всередині (`command_status_frame_{id}` обгортає `command_status_{id}`) — збіг дав би дубль id у DOM, а ціллю броадкасту мусить бути саме ФРЕЙМ, бо `src` несе він. ⚠️ Відхилення від прецеденту гаманця свідоме: там сторінка теж ставить `src` (lazy-load дорогого балансу), тут — НІ, бо дані вже в `@commands`, а рядків до 20, тобто двадцять GET на перше відкриття заради того, що вже в пам'яті. Стаб рендерить рядкову кістку зі спільним `Views::Shared::UI::Skeleton::BONE`, а не сам компонент: місце бейджа рядкове, а компонент рендерить блок · `Card` і `Index` беруть останню команду ПАРАМЕТРОМ (`last_command:` / `last_commands:` = мапа `actuator_id ⇒ команда`, яку збирає контролер із преloaded асоціації). Доти `Card` мала фолбек `@actuator.commands.last` у конструкторі — порушення §6.4, що ще й віддавало РІЗНУ «останню команду» на двох сторінках: на `index` асоціація преloaded, тож `.last` брав останній у порядку БД, а на `show` летів окремий `ORDER BY id DESC`. Фікстура спеки навмисно вибухає на `commands` — повернення фолбека червонить кожен приклад |
 | `Maintenance` | `Index`, `Show`, `Form`, `PhotoGallery`, `PhotosPage` | `record:`, `photos:` + **`current_user:`** (fail-closed `nil` — `Form` і `Show`, UI.5/UI.6); `Index` бере `records:`/`pagy:` [DOC-T.79] |
 | `Contracts` | `Index`, `Show` | `contract:` |
-| `BlockchainTransactions` | `Index`, `Show`, `OnChainFrame` | `transactions:` (`Index`, + `pagy:`/`organization:`/`window_start:`) · `transaction:` (`Show`, `OnChainFrame`) [DOC-T.79] |
-| `Reports` | `Index`, `CarbonAbsorption`, `FinancialSummary` | `data:` |
+| `Reports` | `Index`, `FinancialSummary` | `data:` (⊕ `CarbonAbsorption` знято зрізом W1) |
 | `TreeFamilies` | `Index`, `Show`, `Form` | `family:` + **`current_user:`** (fail-closed `nil` — `Index`, UI.5/UI.6); `Index` бере ще `families:`/`pagy:` [DOC-T.79] |
 | `Organizations` | `Index`, `Show` | `organization:` · `Index` додатково `acting_organization:` — перемикач контексту [UI.6]: окрема колонка дії (мутуючий POST під заголовком «Audit» брехав би скрін-рідеру), `aria-current`-маркер замість кнопки на поточному рядку, `button_to` іде звичайним Turbo-візитом (`data: { turbo: "false" }` знято разом із причиною, UI.11 — врізка ⚙️ у «Навігації» вище). Роле-предиката тут НЕМА свідомо: гард контролера класовий, тож дія не глибша за сторінку |
 | `Users` | `Index`, `Profile` | `user:` · `Profile` додатково **`current_user:`** (fail-closed `nil`): панель безпеки — лише на власному профілі [SEC.36] |
 | `AuditLogs` | `Index`, `Show` | `log:` |
-| `SystemAudits` | `Index` | `audits:` |
 | `SystemHealth` | `Show` | `health:` |
 | `Provisioning` | `New` | `clusters:`, `families:`, `device:` (дефолт `nil`) [DOC-T.79]. (`Success` знято — мертвий компонент, нуль рендерерів; історія його `@device.did`-бага лишається в §11) |
 | `AccountSecurity` | `Show`, `MfaSetup`, `RecoveryCodes` | `Show` — `user:` + `password_error:` + `erasure_error:` (два слоти помилок, а не один: відмова стирання мусить зʼявитись У СВОЇЙ формі — спільний слот показав би її над полями зміни пароля, тобто в секції, якої людина не чіпала [SEC.18]); `MfaSetup` — `user:` + `error:` (422 verify-коду на місці; QR — інлайн-SVG rqrcode з нашого ж `otp_provisioning_uri`, CSP-чистий); `RecoveryCodes` — `codes:` (одноразовий reveal recovery-набору після активації/ротації — session-маркер знімається контролером ДО рендеру, тож компонент бачить набір рівно раз) [S6.21] |
@@ -864,6 +850,8 @@ render Views::Shared::Web3::Address.new(address: nil, fallback: "NOT_PROVISIONED
 | `Passwords` | `Forgot`, `Reset` | `Reset` — `token:` + `flash_alert:` (валідація нового пароля: `too_short`/`mismatch`, 422 на місці; та сама inline-форма, що в `Sessions::New`). ⚠️ `Forgot` kwarg'ів **не має взагалі** — обидва його шляхи (rate-limit, протермінований токен) приходять **редиректом**, тож повідомлення несе `FlashMessages`; доти компонент мав обидва kwarg'и й чесно їх рендерив при нулі викликачів [SEC.25] |
 | `Errors` | `NoOrganization` | `current_user:` (fail-closed `nil`) — Quarantine-сторінка для користувачів без організації, рендериться через `AuthLayout`. ⚠️ Це не рідкісний кут, а **перший екран платформеного адміністратора**: за seeds обидва super_admin без організації, логін веде на `dashboard#index`, той кличе `acting_organization!`. Тому другий абзац і вихід роле-залежні [UI.6]: «зверніться до адміністратора» адресовано тому, кого забули додати, а super_admin і є той адміністратор — йому потрібен реєстр кланів, а не порада. Для решти ролей лінка немає й по суті: реєстр за `authorize_super_admin!` |
 | `Errors` | `Page` | `heading:`, `message:`, `tone:` — спільна сторінка для error-рендерерів `BaseController` (404 · Pundit-403 · 500). 🔴 **Свідомо БЕЗ власних `t()`:** працює зсередини `rescue_from`, а `raise_on_missing_translations` перетворив би забутий ключ на виняток, якого Rails там уже не переловить — тобто сторінка помилки впала б від власної. Лягає в ОБИДВА layout'и: 404/403 → `DashboardLayout` (глядач автентифікований, навігація чесна), 500 → `AuthLayout` (єдиний шлях із `current_user = nil`) |
+
+> ⚫ `BlockchainTransactions::Index` · `::Show` · `::OnChainFrame` (аудиторський леджер), `SystemAudits::Index` (аудит supply) і `Reports::CarbonAbsorption` — знято зрізом W1 (2026-12-04) · тіло — тег `pre-w1-cut-2026-12-04`.
 
 > ⚖️ **Джерело доменного SOP-тексту тривог — чинні настанови ДСНС (founder 2026-10-12 — відповідь рядком рекомендації: «Рекомендую чинні настанови ДСНС: безкоштовні й авторитетні.», прочитаним як «так»; [`00_07`](00_07_Action_Plan_Tracker) ARCH.31).** **Підстава:** після зрізу каналу ЧІПБ (2026-10-12) постачальника тексту немає, а настанови й статути ДСНС — безкоштовні й авторитетні; перелік ЖИВИХ типів тривог дає `EwsAlert#alert_type` разом із їхніми писачами (живим тип робить писач, не енум). **Ціна:** настанови загальні, не про наші типи — тактику під кожен живий тип виводимо самі, і вивід вставляється в `domain`-секцію шелла `Alerts::Show` правкою файлу (форма — ⚖️ 2026-08-21, рядок `Alerts` вище). **Найслабша ланка:** без рецензента наш вивід із настанов ніхто не перевірить; запасна гілка — платна консультація фахівця ЦЗ, теж не рецензована. **Відкинуто:** «не писати, доки живий тип не потребує тактики понад операційні кроки».
 
@@ -1409,18 +1397,16 @@ Lookbook надає живий попередній перегляд усіх к
 
 | Превью | Сценарії |
 |---|---|
-| `StatusBadgePreview` | Всі AASM стани, Transaction lifecycle, Interactive |
+| `StatusBadgePreview` | Всі AASM стани, Interactive (⊕ Transaction lifecycle знято зрізом W1) |
 | `StatCardPreview` | Default, Danger, Minimal, Interactive |
 | `ActionBadgePreview` | 2 сценарії: `all_types` (реальні дії журналу — літерали + transition-родини), `interactive` |
 | `EmptyStatePreview` | Grid, Custom icon, Minimal |
-| `DashboardEventRowPreview` | EwsAlert, BlockchainTx (мінт), Blockchain burn (слешинг), Cluster-sourced Celo reward, Maintenance, Unknown |
+| `DashboardEventRowPreview` | EwsAlert, Maintenance, Unknown (⊕ сценарії грошових транзакцій знято зрізом W1) |
 | `SidebarPreview` | Default, With alert badge, Telemetry active, Interactive |
 | `Web3AddressPreview` | Valid, Short, Nil fallback, Custom fallback, Interactive |
 | `PaginationPreview` | First page, Middle page, Last page |
 | `RelativeTimePreview` | Recent, With prefix, Nil datetime |
-| `SkeletonPreview` | Lines (Default), Balance, In owner's panel |
-| `WalletTransactionRowPreview` | Confirmed carbon, Pending forest, Failed, Processing, Interactive |
-| `WalletBalanceDisplayPreview` | Tree wallet, Locked funds, Org wallet, Zero balance, Interactive |
+| `SkeletonPreview` | Lines (Default) (⊕ Balance і In owner's panel знято зрізом W1) |
 | `ClusterItemPreview` | Healthy, Under threat, Low health, Interactive |
 | `ActuatorCommandStatusBadgePreview` | All command statuses, Interactive |
 | `PhotoCardPreview` | Image photo, File fallback |

@@ -24,7 +24,7 @@ RSpec.describe Views::Shared::UI::Skeleton do
 
   describe "кістка" do
     it "is capped at the container width, so a fixed-width bone never overflows a narrow column" do
-      expect(render_component(variant: :balance).scan(/class="([^"]*animate-pulse[^"]*)"/).flatten)
+      expect(render_component(lines: 4).scan(/class="([^"]*animate-pulse[^"]*)"/).flatten)
         .to all(include("max-w-full"))
     end
 
@@ -38,12 +38,7 @@ RSpec.describe Views::Shared::UI::Skeleton do
       expect(bones(render_component(lines: 5))).to eq(5)
     end
 
-    it "renders the balance shape: label, hero figure, value row, footnote" do
-      html = render_component(variant: :balance)
-
-      expect(bones(html)).to eq(4)
-      expect(html).to include("h-18")
-    end
+    # ⊕ [DOC-T.131 · W1] Варіант `:balance` (форма `Wallets::BalanceDisplay`) знято разом із гаманцем.
   end
 
   describe "доступність" do
@@ -58,7 +53,7 @@ RSpec.describe Views::Shared::UI::Skeleton do
     # локалі — тож декоративний режим не сміє кликати `t()` узагалі.
     it "renders byte-identically in every locale when decorative" do
       renders = I18n.available_locales.map do |locale|
-        I18n.with_locale(locale) { described_class.new(variant: :balance, decorative: true).call }
+        I18n.with_locale(locale) { described_class.new(lines: 4, decorative: true).call }
       end
 
       expect(renders.uniq.size).to eq(1)

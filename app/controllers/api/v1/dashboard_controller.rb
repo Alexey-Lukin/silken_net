@@ -28,7 +28,6 @@ module Api
           # друкувала на ГОЛОВНІЙ сторінці «0mV», тобто браунаут-грейд вимір усього
           # флоту, якого ніхто не міряв. Форма зняття та сама, що в `Tree#supply_voltage_mv`.
           avg_voltage = org.trees.active.average(:latest_voltage_mv)
-          growth_points = org.wallets.sum(:balance).to_f.round(4)
 
           {
             trees: {
@@ -38,23 +37,8 @@ module Api
               clusters_measured: health.measured,
               clusters_total: health.total
             },
-            # [ARCH.88] ДВІ різні величини, і плутати їх не можна: `growth_points` —
-            # офчейн-бали, що ростуть від телеметрії; `minted_scc` — чинний monetary
-            # supply організації (Σmints − Σburns) через One-Home `net_minted_supply`.
-            # Ключ `total_scc` збережено як ДЕПРЕКОВАНИЙ аліас: він публікується назовні
-            # і вже читається клієнтами, тож тихий ренейм тут заборонений так само, як у
-            # `WalletBlueprint`. Один агрегат на 2-хвилинне вікно кешу — та сама ціна,
-            # що в сусідніх лічильників цього ж блоку.
-            economy: {
-              # [UI.3] Аліас читає ТУ САМУ обчислену величину, не повторює агрегат:
-              # доти два ключі з однаковим значенням били в БД двома однаковими
-              # `SUM`, тоді як коментар вище стверджував «один агрегат». Дубль був
-              # безкоштовний рівно доти, доки хтось не прочитає це як дозвіл.
-              growth_points: growth_points,
-              total_scc: growth_points,
-              minted_scc: BlockchainTransaction.for_organization(org.id)
-                                               .net_minted_supply(:carbon_coin).to_f.round(4)
-            },
+            # ⊕ [DOC-T.131 · W1] Блок `economy` (бали гаманців `growth_points`/`total_scc` і
+            # `minted_scc`, ARCH.88) знято разом із гаманцем і мінтом.
             security: {
               active_alerts: org.ews_alerts.unresolved.count
             },
@@ -142,19 +126,10 @@ module Api
       def fetch_recent_events
         org = acting_organization!
 
-        # Збираємо мікс з останніх алертів, транзакцій та реєстрацій (scoped to organization)
+        # Збираємо мікс з останніх алертів та обслуговувань (scoped to organization);
+        # грошові транзакції — третій домен стрічки — знято зрізом W1 (DOC-T.131).
         [
           org.ews_alerts.includes(:cluster).order(created_at: :desc).limit(3),
-          # [ARCH.98] One-Home — стрічка подій пропускала cluster-sourced рухи.
-          # `:cluster` — не дубль гаманцевої гілки: cluster-sourced рядок гаманця не
-          # має ЗА ПОБУДОВОЮ, і саме звідти `EventRow` бере джерело події.
-          # ⊕ [UI.3 → W3] Прелоаду `:sourceable` більше немає: його єдиним читачем
-          # була гілка Etherisc-виплати в `EventRow` (знято зрізом W3, 2026-12-02),
-          # а напрямок `EventRow` бере з колонки `direction` [ARCH.95]. Повертаючи
-          # читання `sourceable` у рядок, поверни й прелоад — інакше запит на рядок.
-          BlockchainTransaction.for_organization(org.id)
-                               .includes(:cluster, wallet: { tree: :cluster })
-                               .order(created_at: :desc).limit(3),
           MaintenanceRecord.joins(:user)
                            .includes(:user)
                            .where(users: { organization_id: org.id })

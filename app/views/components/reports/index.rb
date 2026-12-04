@@ -43,10 +43,9 @@ module Reports
           sub: measurement_coverage(@summary[:clusters_measured], @summary[:clusters_total]) ||
             t(".hero.health_score_sub")
         )
-        render Views::Shared::UI::StatCard.new(label: t(".hero.carbon_yield"), value: @summary[:total_carbon_points], sub: t(".hero.carbon_yield_sub"))
-      end
-      div(class: "grid grid-cols-1 md:grid-cols-3 gap-6 mt-6") do
         render Views::Shared::UI::StatCard.new(label: t(".hero.capital_injected"), value: @summary[:total_contracted], sub: t(".hero.capital_injected_sub"))
+      end
+      div(class: "grid grid-cols-1 md:grid-cols-2 gap-6 mt-6") do
         render Views::Shared::UI::StatCard.new(label: t(".hero.sectors"), value: @summary[:total_clusters], sub: t(".hero.sectors_sub"))
         render Views::Shared::UI::StatCard.new(label: t(".hero.threat_level"), value: @summary[:under_threat] ? t(".hero.threat_active") : t(".hero.threat_clear"), danger: @summary[:under_threat])
       end
@@ -56,12 +55,6 @@ module Reports
       div(class: "space-y-4") do
         h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".available") }
         div(class: "grid grid-cols-1 md:grid-cols-2 gap-6") do
-          report_card(
-            t(".carbon.title"),
-            t(".carbon.description"),
-            carbon_absorption_reports_path,
-            "🌿"
-          )
           report_card(
             t(".financial.title"),
             t(".financial.description"),

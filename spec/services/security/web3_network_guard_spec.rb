@@ -3,83 +3,41 @@
 
 require "rails_helper"
 
+# ⊕ [DOC-T.131 · W1, 2026-12-04] Після зрізу мінту гард судить якір: RPC Ethereum на осі
+# ланцюга, формат ключа якоря, RETIRED-імена (спільний фолбек, слешер, мінтер) і адресу
+# контракту якоря на трьох класах процесу. Приклади Polygon RPC і його фолбеків, ключа
+# мінтера та його KMS-двійника, адрес DAO-казначейства й SCC і правила silent-RPC знято
+# разом із предметом (тіла — тег `pre-w1-cut-2026-12-04`).
 RSpec.describe Security::Web3NetworkGuard do
   describe ".violations" do
-    # Mainnet RPC endpoints, no oracle keys — the chain half of a clean env.
-    let(:mainnet_rpcs) do
-      {
-        "ALCHEMY_POLYGON_RPC_URL"  => "https://polygon-mainnet.g.alchemy.com/v2/key",
-        "ALCHEMY_ETHEREUM_RPC_URL" => "https://eth-mainnet.g.alchemy.com/v2/key"
-      }
-    end
-
-    # [INF.22] A clean strict env carries the dedicated minter key; a bare-ORACLE_PRIVATE_KEY-only
-    # env is NOT clean (retired shared fallback). The slasher key and the mint↔slash lock-collision
-    # check (ARCH.47) left with block W2 (2026-12-03): no backend signer holds the slasher role.
-    # The silent-address set (treasury + SCC/SFC + the L1 anchor) is part of a clean signer env:
-    # its read-sites fail SILENT (rescue umbrellas), so boot presence is the only loud gate it has.
-    # (The Solana signer set left with the Solana rail — DOC-T.131 · W5.)
-    let(:clean_env) do
-      mainnet_rpcs.merge(
-        "ORACLE_MINTER_PRIVATE_KEY"      => "b" * 64,
-        "DAO_TREASURY_ADDRESS"           => "0x#{'a' * 40}",
-        "CARBON_COIN_CONTRACT_ADDRESS"   => "0x#{'b' * 40}",
-        "ETHEREUM_ANCHOR_CONTRACT"       => "0x#{'d' * 40}"
-      )
-    end
-
-    # --- Cloud-KMS backend [SEC.17]: a key-version name seals the role -----
-
-    let(:kms_name) do
-      "projects/p/locations/europe-west1/keyRings/silken-sign-ew1/cryptoKeys/oracle-minter/cryptoKeyVersions/1"
-    end
+    let(:mainnet_rpcs) { { "ALCHEMY_ETHEREUM_RPC_URL" => "https://eth-mainnet.g.alchemy.com/v2/key" } }
+    let(:anchor_address) { "0x#{'d' * 40}" }
+    let(:clean_env) { mainnet_rpcs.merge("ETHEREUM_ANCHOR_CONTRACT" => anchor_address) }
 
     it "passes a clean mainnet env" do
       expect(described_class.violations(clean_env)).to be_empty
     end
 
-    # [OPS.37 review 2026-09-02] The canopy overlay (`.kamal/secrets.canopy`, B4) turns an
-    # ABSENT twin into a PRESENT `…_NOT_SET` placeholder, and `"…_NOT_SET".present?` is true —
-    # first measured on the Solana signer set (that example left with the Solana rail, W5).
-    # A URL placeholder is the same shape: present, not a testnet marker,
-    # so on a mainnet slot it passed both the presence and the chain scan and would have
-    # failed silently inside ChainAuditService's RPC rescue.
-    it "refuses the deploy placeholder on the silent Polygon RPC" do
-      env = clean_env.merge("ALCHEMY_POLYGON_RPC_URL" => "REQUIRED_SECRET_NOT_SET")
-      expect(described_class.violations(env))
-        .to include(a_string_matching(/\[rpc\] ALCHEMY_POLYGON_RPC_URL carries the deploy placeholder/))
-    end
-
     # --- chain identity ---------------------------------------------------
 
-    it "flags a Polygon Amoy testnet RPC" do
-      env = clean_env.merge("ALCHEMY_POLYGON_RPC_URL" => "https://polygon-amoy.g.alchemy.com/v2/key")
+    it "flags a Sepolia testnet RPC on a mainnet slot" do
+      env = clean_env.merge("ALCHEMY_ETHEREUM_RPC_URL" => "https://eth-sepolia.g.alchemy.com/v2/key")
       expect(described_class.violations(env)).to include(a_string_matching(/\[chain\].*TESTNET/))
     end
 
     it "does not false-positive when a marker is glued inside an API-key token" do
-      # 'amoy' here is bounded by alnum (…9amoyz…) → the lookaround must not match.
-      env = clean_env.merge("ALCHEMY_POLYGON_RPC_URL" => "https://polygon-mainnet.g.alchemy.com/v2/x9amoyz2abc")
+      # 'sepolia' here is bounded by alnum (…9sepoliaz…) → the lookaround must not match.
+      env = clean_env.merge("ALCHEMY_ETHEREUM_RPC_URL" => "https://eth-mainnet.g.alchemy.com/v2/x9sepoliaz2abc")
       expect(described_class.violations(env)).to be_empty
     end
-
-    # ⊕ [DOC-T.131 · W5] Приклади armed-path Celo (E.49 · OPS.37) знято разом із правилами,
-    # які вони пінили: рейку Celo знято зрізом W5.
 
     # --- declared chain family [OPS.37 — the `production` split] ----------
     #
     # The axis is an ASSERTION, never a bypass: both directions refuse to boot, so a
-    # mis-declared slot is as loud as a mis-wired one. These examples pin BOTH edges,
-    # because pinning only the newly-allowed one would let the old rule rot silently.
+    # mis-declared slot is as loud as a mis-wired one. These examples pin BOTH edges.
     context "when the slot declares a chain family (WEB3_CHAIN_ENV)" do
-      let(:testnet_rpcs) do
-        {
-          "ALCHEMY_POLYGON_RPC_URL"  => "https://polygon-amoy.g.alchemy.com/v2/key",
-          "ALCHEMY_ETHEREUM_RPC_URL" => "https://eth-sepolia.g.alchemy.com/v2/key"
-        }
-      end
+      let(:testnet_rpcs) { { "ALCHEMY_ETHEREUM_RPC_URL" => "https://eth-sepolia.g.alchemy.com/v2/key" } }
 
-      # The whole point of the split: this env was STRUCTURALLY un-bootable before it.
       it "passes a testnet slot wired to testnet endpoints" do
         env = clean_env.merge(testnet_rpcs).merge("WEB3_CHAIN_ENV" => "testnet")
         expect(described_class.violations(env)).to be_empty
@@ -90,63 +48,20 @@ RSpec.describe Security::Web3NetworkGuard do
       end
 
       it "flags a MAINNET endpoint on a slot declared testnet (staging must not sign real value)" do
-        env = clean_env.merge(testnet_rpcs)
-                       .merge("WEB3_CHAIN_ENV" => "testnet",
-                              "ALCHEMY_POLYGON_RPC_URL" => "https://polygon-mainnet.g.alchemy.com/v2/key")
+        env = clean_env.merge("WEB3_CHAIN_ENV" => "testnet")
         expect(described_class.violations(env))
-          .to include(a_string_matching(/\[chain\].*ALCHEMY_POLYGON_RPC_URL.*MAINNET endpoint/))
+          .to include(a_string_matching(/\[chain\].*ALCHEMY_ETHEREUM_RPC_URL.*MAINNET endpoint/))
       end
 
-      # Regression edge: the pre-split rule must survive the rewrite unchanged.
-      # [ARCH.114] The keyless fallbacks are judged on the SAME axis as the primaries: a
-      # fallback is where the cascade lands when the primary dies, so a mainnet fallback on a
-      # testnet slot is «staging able to sign real value» one outage later. Mutation-verified:
-      # dropping RPC_FALLBACK_URL_ENVS from `chain_violations` reddens the first two examples.
-      it "flags a MAINNET fallback on a slot declared testnet (the cascade would land on real value)" do
-        env = clean_env.merge(testnet_rpcs)
-                       .merge("WEB3_CHAIN_ENV" => "testnet",
-                              "POLYGON_RPC_URL_FALLBACK_1" => "https://polygon-bor-rpc.publicnode.com")
-        expect(described_class.violations(env))
-          .to include(a_string_matching(/\[chain\].*POLYGON_RPC_URL_FALLBACK_1.*MAINNET endpoint/))
-      end
-
-      it "flags a TESTNET fallback on a mainnet slot" do
-        expect(described_class.violations(clean_env.merge("POLYGON_RPC_URL_FALLBACK_2" => "https://polygon-amoy-bor-rpc.publicnode.com")))
-          .to include(a_string_matching(/\[chain\].*POLYGON_RPC_URL_FALLBACK_2.*TESTNET/))
-      end
-
-      # The blank-skip is load-bearing only on a TESTNET slot: a mainnet slot skips a blank
-      # value whether or not the branch exists ("" carries no marker either way), whereas on
-      # testnet a blank judged as an endpoint reads as MAINNET. Dropping `next if url.blank?`
-      # reddens THIS example, not its mainnet twin. (Its first subject — canopy's absent
-      # SOLANA_RPC_URL_FALLBACK_2 — left with the Solana rail, W5; the cascade stays optional.)
-      it "skips a blank fallback slot on a testnet slot (presence is optional by design)" do
-        env = clean_env.merge(testnet_rpcs).merge("WEB3_CHAIN_ENV" => "testnet",
-                                                 "POLYGON_RPC_URL_FALLBACK_1" => "https://polygon-amoy-bor-rpc.publicnode.com",
-                                                 "POLYGON_RPC_URL_FALLBACK_2" => "")
-        expect(described_class.violations(env).grep(/POLYGON_RPC_URL_FALLBACK_2/)).to be_empty
-      end
-
-      it "passes a testnet slot whose fallbacks are testnet twins (the canopy shape)" do
-        env = clean_env.merge(testnet_rpcs).merge(
-          "WEB3_CHAIN_ENV" => "testnet",
-          "POLYGON_RPC_URL_FALLBACK_1" => "https://polygon-amoy-bor-rpc.publicnode.com",
-          "POLYGON_RPC_URL_FALLBACK_2" => "https://polygon-amoy.drpc.org"
-        )
-        expect(described_class.violations(env)).to be_empty
-      end
-
-      # Registry parity: every cascade key the reader can land on is chain-judged here — a
-      # fallback registered in one file and not the other would be judged by nobody. ONE reader
-      # since the W5 cut (Solana's own cascade left with its rail), so the sets must be EQUAL:
-      # a key the guard judges but no reader uses is a stale entry, not extra safety.
-      it "chain-judges exactly the fallback keys the RPC pool registry can land on" do
-        pool_keys = Web3::RpcConnectionPool::NETWORK_FALLBACK_ENV_KEYS.values.flatten.uniq
-        expect(described_class::RPC_FALLBACK_URL_ENVS).to match_array(pool_keys)
+      # The blank-skip is load-bearing only on a TESTNET slot: there a blank judged as an
+      # endpoint would read as MAINNET. Dropping `next if url.blank?` reddens this example.
+      it "skips a blank RPC on a testnet slot (absence raises at use, not here)" do
+        env = clean_env.merge("WEB3_CHAIN_ENV" => "testnet", "ALCHEMY_ETHEREUM_RPC_URL" => "")
+        expect(described_class.violations(env).grep(/\[chain\]/)).to be_empty
       end
 
       it "still flags a testnet endpoint when no chain family is declared (fail-closed default)" do
-        env = clean_env.merge("ALCHEMY_POLYGON_RPC_URL" => "https://polygon-amoy.g.alchemy.com/v2/key")
+        env = clean_env.merge(testnet_rpcs)
         expect(described_class.violations(env)).to include(a_string_matching(/\[chain\].*TESTNET/))
       end
 
@@ -155,56 +70,48 @@ RSpec.describe Security::Web3NetworkGuard do
         expect(described_class.violations(env)).to be_empty
       end
 
-      # An unrecognised value must never resolve to the strict default in silence: the slot
-      # would then be strict for a reason the operator cannot see.
+      # An unrecognised value must never resolve to the strict default in silence.
       it "refuses an unrecognised value instead of guessing" do
         env = clean_env.merge("WEB3_CHAIN_ENV" => "staging")
         expect(described_class.violations(env))
           .to include(a_string_matching(/\[chain\].*WEB3_CHAIN_ENV is "staging".*not one of/))
       end
 
-      # ⚖️ [ARCH.118, 2026-09-03] The Polygon mirror rule is GONE with the literal it policed:
-      # `MintingRollbackService` no longer carries `polygon-rpc.com`, so a blank
-      # `ALCHEMY_POLYGON_RPC_URL` on a testnet slot resolves NOWHERE, and the verdict comes from
-      # the `[rpc]` PRESENCE rule (A5), which fires from job and web regardless of the chain
-      # axis. Pinned both ways: the presence verdict is there, the fallback vocabulary is not.
-      it "judges a blank ALCHEMY_POLYGON_RPC_URL on a testnet slot by PRESENCE, never by a fallback rule" do
-        env = clean_env.merge(testnet_rpcs).merge("WEB3_CHAIN_ENV" => "testnet")
-                       .except("ALCHEMY_POLYGON_RPC_URL")
-        violations = described_class.violations(env)
-        aggregate_failures do
-          expect(violations).to include(a_string_matching(/\[rpc\].*ALCHEMY_POLYGON_RPC_URL/))
-          expect(violations).not_to include(a_string_matching(/polygon-rpc\.com|fallback/i))
-        end
-      end
-
-      # The axis must not soften the OTHER axes: a testnet contract address is still an
-      # address, and an unfilled one is still the silent-failure class boot exists to catch.
-      it "still flags a malformed contract address on a testnet slot" do
+      # The axis must not soften the OTHER axes: an unfilled anchor address is still the
+      # silent-failure class boot exists to catch.
+      it "still flags a malformed anchor address on a testnet slot" do
         env = clean_env.merge(testnet_rpcs).merge("WEB3_CHAIN_ENV" => "testnet",
-                                                  "CARBON_COIN_CONTRACT_ADDRESS" => "REQUIRED_SECRET_NOT_SET")
+                                                  "ETHEREUM_ANCHOR_CONTRACT" => "REQUIRED_SECRET_NOT_SET")
         expect(described_class.violations(env)).to include(a_string_matching(/\[address\].*40-hex/))
       end
     end
 
-    # --- oracle signer keys: presence + format ----------------------------
+    # --- oracle signer keys: format + retired names ------------------------
 
-    it "flags a missing minting oracle key (no dedicated key — the legacy fallback is retired)" do
-      env = clean_env.except("ORACLE_MINTER_PRIVATE_KEY")
-      expect(described_class.violations(env)).to include(a_string_matching(/\[oracle-key\].*minting/))
+    # ⊕ [W1] The guard demands no signer key at boot any more: the one role that did (the
+    # minter) left with the mint, and the anchor key stays RUNTIME — read lazily by its worker.
+    it "boots a keyless signer process — the anchor key is RUNTIME" do
+      expect(described_class.violations(clean_env, signer_process: true, web_process: false)).to be_empty
     end
 
     it "flags a retired ORACLE_PRIVATE_KEY even when it holds a valid key [INF.22]" do
-      # No code reads the legacy name anymore — a value here is zombie deploy-config
-      # and a pure plaintext liability on an untrusted provider.
       env = clean_env.merge("ORACLE_PRIVATE_KEY" => "a" * 64)
       expect(described_class.violations(env)).to include(a_string_matching(/\[oracle-key\].*RETIRED/))
     end
 
-    it "flags a retired slasher key — W2 removed the backend slasher, the key holds SLASHER_ROLE on-chain until W1" do
+    it "flags a retired slasher key — the key holds SLASHER_ROLE on the testnet SCC until revoked" do
       %w[ORACLE_SLASHER_PRIVATE_KEY ORACLE_SLASHER_KMS_KEY_VERSION].each do |name|
         env = clean_env.merge(name => "a" * 64)
-        expect(described_class.violations(env)).to include(a_string_matching(/\[oracle-key\] #{name} is RETIRED \(W2\)/))
+        expect(described_class.violations(env))
+          .to include(a_string_matching(/\[oracle-key\] #{name} is RETIRED \(W2\).*until revoked \(end of campaign\)/))
+      end
+    end
+
+    it "flags a retired minter key — W1 removed the backend minter, the key holds MINTER_ROLE until revoked" do
+      %w[ORACLE_MINTER_PRIVATE_KEY ORACLE_MINTER_KMS_KEY_VERSION].each do |name|
+        env = clean_env.merge(name => "b" * 64)
+        expect(described_class.violations(env))
+          .to include(a_string_matching(/\[oracle-key\] #{name} is RETIRED \(W1\).*MINTER_ROLE.*until revoked \(end of campaign\)/))
       end
     end
 
@@ -213,262 +120,113 @@ RSpec.describe Security::Web3NetworkGuard do
       expect(described_class.violations(env)).to include(a_string_matching(/\[oracle-key\].*RETIRED/))
     end
 
-    it "flags a malformed non-boot signer key (the anchor's; present but not hex)" do
+    it "flags a malformed anchor key (present but not hex)" do
       env = clean_env.merge("ETHEREUM_ANCHOR_PRIVATE_KEY" => "not-a-hex-key")
       expect(described_class.violations(env)).to include(a_string_matching(/\[oracle-key\].*hex/))
     end
 
-    it "accepts a 0x-prefixed key" do
-      env = clean_env.merge("ORACLE_MINTER_PRIVATE_KEY" => "0x#{'b' * 64}")
+    it "accepts a 0x-prefixed anchor key" do
+      env = clean_env.merge("ETHEREUM_ANCHOR_PRIVATE_KEY" => "0x#{'b' * 64}")
       expect(described_class.violations(env)).to be_empty
     end
 
-    it "flags an empty-string specific key (Kamal empty-inject would KeyError at signing)" do
-      # ENV.fetch returns "" when the key exists-but-blank → Eth::Key raises. The guard must catch it.
-      env = clean_env.merge("ORACLE_MINTER_PRIVATE_KEY" => "")
-      expect(described_class.violations(env)).to include(a_string_matching(/\[oracle-key\].*ORACLE_MINTER_PRIVATE_KEY.*hex/))
-    end
-
-
-    it "accepts a minter sealed into a Cloud KMS key version with NO plaintext key" do
-      env = clean_env.except("ORACLE_MINTER_PRIVATE_KEY").merge("ORACLE_MINTER_KMS_KEY_VERSION" => kms_name)
-      expect(described_class.violations(env)).to be_empty
-    end
-
-    it "flags a plaintext minter key lingering beside the KMS name (a zombie after the seal)" do
-      env = clean_env.merge("ORACLE_MINTER_KMS_KEY_VERSION" => kms_name)
+    it "flags an empty-string anchor key (Kamal empty-inject would raise at signing)" do
+      env = clean_env.merge("ETHEREUM_ANCHOR_PRIVATE_KEY" => "")
       expect(described_class.violations(env))
-        .to include(a_string_matching(/\[oracle-key\].*ORACLE_MINTER_PRIVATE_KEY.*zombie/))
+        .to include(a_string_matching(/\[oracle-key\].*ETHEREUM_ANCHOR_PRIVATE_KEY.*hex/))
     end
 
-    it "flags a KMS name that is not a key-VERSION resource path (asymmetricSign is per version)" do
-      env = clean_env.except("ORACLE_MINTER_PRIVATE_KEY").merge("ORACLE_MINTER_KMS_KEY_VERSION" => "oracle-minter")
+    # --- silent-address set: presence + format ------------------------------
+
+    it "flags a missing anchor address" do
+      env = clean_env.except("ETHEREUM_ANCHOR_CONTRACT")
       expect(described_class.violations(env))
-        .to include(a_string_matching(/\[oracle-key\].*ORACLE_MINTER_KMS_KEY_VERSION.*resource name/))
-    end
-
-    it "does not judge KMS names outside the signer process (a class that reads nothing judges nothing)" do
-      env = clean_env.merge("ORACLE_MINTER_KMS_KEY_VERSION" => "garbage")
-      expect(described_class.violations(env, signer_process: false)).not_to include(a_string_matching(/KMS/))
-    end
-
-    # --- retired shared fallback (INF.22) --------------------------------
-
-    it "flags a legacy-only env as retired + the signer key missing (no silent fallback)" do
-      # Pre-split deploy config: only the shared base key set. The guard must refuse it
-      # loudly on both counts rather than let the role silently resolve anywhere.
-      violations = described_class.violations(mainnet_rpcs.merge("ORACLE_PRIVATE_KEY" => "a" * 64))
-      expect(violations).to include(a_string_matching(/RETIRED/))
-      expect(violations).to include(a_string_matching(/minting/))
-    end
-
-    # --- silent-address set: presence + format (the silent-failure class) ----
-
-    it "flags a missing DAO_TREASURY_ADDRESS in the signer process" do
-      env = clean_env.except("DAO_TREASURY_ADDRESS")
-      expect(described_class.violations(env)).to include(a_string_matching(/\[address\].*DAO_TREASURY_ADDRESS.*not set/))
-    end
-
-    it "flags a missing SCC contract address (chain-audit would report a false 'all clean')" do
-      env = clean_env.except("CARBON_COIN_CONTRACT_ADDRESS")
-      expect(described_class.violations(env))
-        .to include(a_string_matching(/\[address\].*CARBON_COIN_CONTRACT_ADDRESS.*not set/))
+        .to include(a_string_matching(/\[address\].*ETHEREUM_ANCHOR_CONTRACT.*not set/))
     end
 
     it "flags the Kamal deploy placeholder (present-but-garbage, the likeliest real misconfig)" do
-      env = clean_env.merge("DAO_TREASURY_ADDRESS" => "REQUIRED_SECRET_NOT_SET")
+      env = clean_env.merge("ETHEREUM_ANCHOR_CONTRACT" => "REQUIRED_SECRET_NOT_SET")
       expect(described_class.violations(env)).to include(a_string_matching(/\[address\].*40-hex/))
     end
 
     # [ARCH.56] The shape check cannot see this one: 40 hex stay 40 hex after a typo.
     it "flags a well-formed address whose EIP-55 checksum does not match (mistyped char)" do
-      env = clean_env.merge("DAO_TREASURY_ADDRESS" => "0xAb5801a7D398351b8bE11C439e05C5B3259aeC9A")
+      env = clean_env.merge("ETHEREUM_ANCHOR_CONTRACT" => "0xAb5801a7D398351b8bE11C439e05C5B3259aeC9A")
       expect(described_class.violations(env))
-        .to include(a_string_matching(/\[address\].*DAO_TREASURY_ADDRESS.*EIP-55/))
+        .to include(a_string_matching(/\[address\].*ETHEREUM_ANCHOR_CONTRACT.*EIP-55/))
     end
 
     it "accepts an all-lowercase address (unchecksummed by design, not a misconfig)" do
-      env = clean_env.merge("DAO_TREASURY_ADDRESS" => "0xab5801a7d398351b8be11c439e05c5b3259aec9b")
-      expect(described_class.violations(env)).not_to include(a_string_matching(/DAO_TREASURY_ADDRESS/))
+      env = clean_env.merge("ETHEREUM_ANCHOR_CONTRACT" => "0xab5801a7d398351b8be11c439e05c5b3259aec9b")
+      expect(described_class.violations(env)).to be_empty
     end
 
     it "never echoes the malformed value into the violation (could be a mispasted secret)" do
-      env = clean_env.merge("DAO_TREASURY_ADDRESS" => "deadbeef-mispasted-value")
+      env = clean_env.merge("ETHEREUM_ANCHOR_CONTRACT" => "deadbeef-mispasted-value")
       expect(described_class.violations(env).join).not_to include("deadbeef")
     end
 
-    # --- process scoping: THREE classes, not two ---------------------------
-    #
-    # 🔴 This block used to be one context named "(web / coap containers)" asserting
-    # that neither demands an address, "because web/coap never mint/audit". Half of
-    # that parenthesis was false and the spec PINNED it: web does not mint, but it
-    # audits — `SystemAuditsController#index` → `ChainAuditService` →
-    # `ENV.fetch("CARBON_COIN_CONTRACT_ADDRESS")` under a `rescue StandardError`
-    # that returns `delta: 0, critical: false`. So on a web-only slot an UNSET SCC
-    # address booted clean and reported a permanent false "all clean", while a mere
-    # placeholder refused the boot — opposite verdicts on the same consumer, and the
-    # quiet one was the dangerous one. Splitting the context is the fix: coap and web
-    # are different processes and were never interchangeable.
+    # --- process scoping: THREE classes (job · web · coap) ------------------
 
     context "when the process is coap (neither signs nor serves)" do
       let(:kwargs) { { signer_process: false, web_process: false } }
 
-      it "does not demand key presence — a keyless env is clean" do
+      it "demands NO address — coap.env carries none (observation, not a gated invariant)" do
         expect(described_class.violations(mainnet_rpcs, **kwargs)).to be_empty
       end
 
+      # [INF.27 Q3 ⚖️ 2026-09-01] Format is scoped like presence: a class that reads no
+      # address judges none — the Kamal `coap` role inherits the base env.clear placeholders.
+      it "ignores a malformed address that IS present — coap reads none, so it judges none" do
+        env = mainnet_rpcs.merge("ETHEREUM_ANCHOR_CONTRACT" => "REQUIRED_SECRET_NOT_SET")
+        expect(described_class.violations(env, **kwargs)).not_to include(a_string_matching(/\[address\]/))
+      end
+
       it "still flags a malformed key that IS present" do
-        env = mainnet_rpcs.merge("ORACLE_MINTER_PRIVATE_KEY" => "not-a-hex-key")
-        expect(described_class.violations(env, **kwargs))
-          .to include(a_string_matching(/\[oracle-key\].*hex/))
+        env = mainnet_rpcs.merge("ETHEREUM_ANCHOR_PRIVATE_KEY" => "not-a-hex-key")
+        expect(described_class.violations(env, **kwargs)).to include(a_string_matching(/\[oracle-key\].*hex/))
       end
 
       it "still flags a testnet RPC" do
         env = mainnet_rpcs.merge("ALCHEMY_ETHEREUM_RPC_URL" => "https://eth-sepolia.g.alchemy.com/v2/key")
-        expect(described_class.violations(env, **kwargs))
-          .to include(a_string_matching(/\[chain\].*TESTNET/))
-      end
-
-      it "demands NO address — coap.env carries none (observation, not a gated invariant)" do
-        violations = described_class.violations(mainnet_rpcs, **kwargs)
-        expect(violations).not_to include(a_string_matching(/\[address\]/))
-      end
-
-      # [INF.27 Q3 ⚖️ 2026-09-01] Format is scoped like presence: a class that reads no
-      # address judges none. The Kamal `coap` role inherits the base env.clear placeholders
-      # and used to refuse its boot on three `[address]` violations it could never act on —
-      # measured by resolving the role through Kamal::Configuration (see the manifest
-      # examples in spec/deploy/web3_env_loudness_spec.rb).
-      it "ignores a malformed address that IS present — coap reads none, so it judges none" do
-        env = mainnet_rpcs.merge("DAO_TREASURY_ADDRESS" => "REQUIRED_SECRET_NOT_SET",
-                                 "CARBON_COIN_CONTRACT_ADDRESS" => "not-an-address")
-        expect(described_class.violations(env, **kwargs)).not_to include(a_string_matching(/\[address\]/))
-      end
-
-      it "does not demand the Polygon RPC — there is no audit read-site in this process" do
-        env = mainnet_rpcs.except("ALCHEMY_POLYGON_RPC_URL")
-        expect(described_class.violations(env, **kwargs)).not_to include(a_string_matching(/\[rpc\]/))
+        expect(described_class.violations(env, **kwargs)).to include(a_string_matching(/\[chain\].*TESTNET/))
       end
     end
 
     context "when the process is web (serves requests, holds no signer key)" do
       let(:kwargs) { { signer_process: false, web_process: true } }
 
-      it "demands the SCC address — its read-site is controller-reachable" do
-        expect(described_class.violations(mainnet_rpcs, **kwargs))
-          .to include(a_string_matching(/\[address\].*CARBON_COIN_CONTRACT_ADDRESS.*not set/))
-      end
-
-      it "does NOT demand the job-only addresses (they have no web read-site)" do
-        violations = described_class.violations(mainnet_rpcs, **kwargs)
-        expect(violations).not_to include(a_string_matching(/DAO_TREASURY_ADDRESS.*not set/))
-      end
-
-      # [INF.27] Since 2026-09-02 the web class reads TWO addresses: SCC (ChainAuditService) and the
-      # StateRootAnchor (Mrv::LineageReportService via a rake in the web container).
+      # [INF.27] The web class reads the anchor address: Mrv::LineageReportService via a rake
+      # in the web container writes it into the lineage bundle's `anchor_contract`.
       it "demands the anchor address — its read-site is an MRV rake inside the web container" do
         expect(described_class.violations(mainnet_rpcs, **kwargs))
           .to include(a_string_matching(/\[address\].*ETHEREUM_ANCHOR_CONTRACT.*not set/))
       end
 
-      it "is clean once the two web-read addresses (SCC + anchor) are present — the demand is narrow" do
-        env = mainnet_rpcs.merge("CARBON_COIN_CONTRACT_ADDRESS" => "0x" + ("a" * 40), "ETHEREUM_ANCHOR_CONTRACT" => "0x" + ("d" * 40))
-        expect(described_class.violations(env, **kwargs)).to be_empty
-      end
-
-      it "does not demand signer keys" do
-        violations = described_class.violations(mainnet_rpcs, **kwargs)
-        expect(violations).not_to include(a_string_matching(/\[oracle-key\]/))
-      end
-
-      # [INF.27 Q3] Format follows the same per-variable scope as presence, so on a web-only
-      # slot the two job-only placeholders are not this container's problem — only the one
-      # address web actually reads is judged, whatever value it carries.
-      it "judges the format only of the address it reads — placeholder treasury passes, placeholder SCC refuses" do
-        env = mainnet_rpcs.merge("DAO_TREASURY_ADDRESS"         => "REQUIRED_SECRET_NOT_SET",
-                                 "CARBON_COIN_CONTRACT_ADDRESS" => "REQUIRED_SECRET_NOT_SET",
-                                 "ETHEREUM_ANCHOR_CONTRACT" => "0x" + ("d" * 40))
-        violations = described_class.violations(env, **kwargs).grep(/\[address\]/)
-        expect(violations.size).to eq(1)
-        expect(violations.first).to match(/CARBON_COIN_CONTRACT_ADDRESS.*40-hex/)
-      end
-
-      # [INF.27 Q1] ChainAuditService swallows a MISSING RPC exactly as it swallows a missing
-      # address — KeyError and `Eth::Client.create("")` land in the same `rescue StandardError`
-      # and return `delta: 0, critical: false`, so boot is this var's only loud moment on web.
-      it "demands the Polygon RPC — its absence is swallowed into a false 'all clean'" do
-        env = mainnet_rpcs.merge("CARBON_COIN_CONTRACT_ADDRESS" => "0x#{'a' * 40}")
-                          .except("ALCHEMY_POLYGON_RPC_URL")
-        expect(described_class.violations(env, **kwargs))
-          .to include(a_string_matching(/\[rpc\].*ALCHEMY_POLYGON_RPC_URL.*not set/))
-      end
-
-      it "treats a present-but-empty Polygon RPC as absent (the Kamal empty-inject shape)" do
-        env = mainnet_rpcs.merge("CARBON_COIN_CONTRACT_ADDRESS" => "0x#{'a' * 40}",
-                                 "ALCHEMY_POLYGON_RPC_URL"      => "")
-        expect(described_class.violations(env, **kwargs))
-          .to include(a_string_matching(/\[rpc\].*ALCHEMY_POLYGON_RPC_URL/))
+      it "is clean once the anchor address is present — the demand is narrow" do
+        expect(described_class.violations(clean_env, **kwargs)).to be_empty
       end
     end
 
-    # The JOB combination, and it is here because an adversarial pass found it MISSING:
-    # the initializer hands Sidekiq `{signer_process: true, web_process: false}`, and that
-    # exact pair appeared in no example — every other production class had its own context,
-    # and the one holding the money keys did not. The default `(true, true)` does NOT stand
-    # in for it: no real process is ever both.
     context "when the process is job (signs, serves nothing)" do
       let(:kwargs) { { signer_process: true, web_process: false } }
 
-      it "demands ALL THREE addresses — the signer reads every one of them" do
-        violations = described_class.violations(mainnet_rpcs, **kwargs)
-        %w[DAO_TREASURY_ADDRESS CARBON_COIN_CONTRACT_ADDRESS ETHEREUM_ANCHOR_CONTRACT].each do |var|
-          expect(violations).to include(a_string_matching(/\[address\].*#{var}.*not set/))
-        end
+      it "demands the anchor address — the weekly anchor worker reads it" do
+        expect(described_class.violations(mainnet_rpcs, **kwargs))
+          .to include(a_string_matching(/\[address\].*ETHEREUM_ANCHOR_CONTRACT.*not set/))
       end
 
-      it "judges the FORMAT of every address too — a placeholder treasury refuses the signer" do
-        env = mainnet_rpcs.merge("DAO_TREASURY_ADDRESS" => "REQUIRED_SECRET_NOT_SET")
+      it "judges the FORMAT of the address too — a placeholder refuses the job" do
+        env = mainnet_rpcs.merge("ETHEREUM_ANCHOR_CONTRACT" => "REQUIRED_SECRET_NOT_SET")
         expect(described_class.violations(env, **kwargs))
-          .to include(a_string_matching(/\[address\].*DAO_TREASURY_ADDRESS.*40-hex/))
-      end
-
-      # Every minting/rollback site is a bare `ENV.fetch` → KeyError deep in a worker → the
-      # DeadSet, silently. Same class as the boot-critical oracle keys, same loud moment.
-      it "demands the Polygon RPC (every minting site is a bare ENV.fetch → silent DeadSet)" do
-        env = mainnet_rpcs.except("ALCHEMY_POLYGON_RPC_URL")
-        expect(described_class.violations(env, **kwargs))
-          .to include(a_string_matching(/\[rpc\].*ALCHEMY_POLYGON_RPC_URL.*not set/))
+          .to include(a_string_matching(/\[address\].*ETHEREUM_ANCHOR_CONTRACT.*40-hex/))
       end
     end
 
-    # Both axes default to the STRICT side, mirroring `chain_env`'s `mainnet`
-    # default: a caller that forgets an axis may over-refuse, never under-protect.
+    # Both axes default to the STRICT side, mirroring `chain_env`'s `mainnet` default.
     it "defaults web_process to the strict side" do
       expect(described_class.violations(mainnet_rpcs, signer_process: false))
-        .to include(a_string_matching(/\[address\].*CARBON_COIN_CONTRACT_ADDRESS.*not set/))
+        .to include(a_string_matching(/\[address\].*ETHEREUM_ANCHOR_CONTRACT.*not set/))
     end
-
-    # 🔒 DECLARED CEILING of the process-scoping block — rewritten 2026-09-02 from a fresh
-    # mutation run (four mutants, each planted alone, the file restored byte-identically
-    # between them, `cmp`-checked; the earlier ceiling described the 09-01 fix and no longer
-    # named what the block proves). Read the red SETS, not the green bar:
-    #   · revert Q3 (scope only the blank branch, format runs wherever a value is present)
-    #     → RED ×4: "ignores a malformed address…" (coap), "judges the format only…" (web),
-    #       plus BOTH manifest examples in spec/deploy/web3_env_loudness_spec.rb;
-    #   · drop the scope line entirely (unconditional verdict) → RED ×8 — every coap example,
-    #     both web negatives and both manifest examples;
-    #   · unwire `rpc_violations` from `.violations` → RED ×3, exactly the `[rpc]` examples
-    #     (web ×2, job ×1) and nothing else;
-    #   · make the rpc rule blind to present-but-empty (`present?` → `key?`) → RED ×1, the
-    #     "present-but-empty Polygon RPC" example — ⚠️ the FIRST planting of this mutant was a
-    #     no-op that landed green: `String#sub` hit the first `next if env[var].present?` in
-    #     the file, which belongs to `oracle_violations`, so the run measured the wrong
-    #     subject (§Guard-craft #65). A mutant must be checked IN PLACE before its colour
-    #     means anything.
-    # ⛔ Still not evidence for this block, and kept for other reasons: "does not demand
-    # signer keys" (pins the older signer scoping of OTHER axes) and
-    # "demands ALL FOUR addresses" (green under every mutant here; it is the only example
-    # covering the production job combination and reds only when BOTH kwargs are required
-    # at once). Two examples surviving all four mutants is the honest count.
   end
 end

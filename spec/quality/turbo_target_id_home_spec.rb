@@ -23,7 +23,7 @@ require "rails_helper"
 #     рукописну адресу». Нова родина цілей не захищена, доки її префікс не
 #     додано сюди — саме тому реєстр курований, а не деривований.
 #   · Він НЕ перевіряє, що обидва боки кличуть дім на однакових аргументах:
-#     `dom_id(@wallet.id)` ⊥ `dom_id(@tree.id)` для нього однакові. Це вісь
+#     `dom_id(@gateway.id)` ⊥ `dom_id(@tree.id)` для нього однакові. Це вісь
 #     «правильний аргумент», і її тримає читання.
 #   · Він мовчить про те, чи ціль узагалі рендериться на живому МАРШРУТІ —
 #     четверта ланка контракту (`04_04 §8.1`), яку жоден статичний скан не бачить.
@@ -31,8 +31,8 @@ require "rails_helper"
 # `describe` — інакше константа тече в глобальний неймспейс усього прогону.
 module TurboTargetIdHome
   # Префікс → файл, якому НАЛЕЖИТЬ його деривація (єдиний, де літерал легальний).
+  # ⊕ [DOC-T.131 · W1] `wallet_balance_frame_` (дім — `Wallets::BalanceFrame`) знято разом із гаманцем.
   HOMED_TARGETS = {
-    "wallet_balance_frame_" => "app/views/components/wallets/balance_frame.rb",
     "ota_progress_"         => "app/views/components/firmwares/ota_progress_bar.rb",
     "map_node_"             => "app/views/components/dashboard/map_node.rb",
     "telemetry_feed"        => "app/views/components/telemetry/live_stream.rb",

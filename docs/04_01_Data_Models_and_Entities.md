@@ -19,7 +19,7 @@
 | [`03_01` — Firmware Lifecycle and DMA](03_01_Firmware_Lifecycle_and_DMA) | Фізичний рівень (Soldier/Queen DID, RTC) |
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | Бізнес-логіка (сервіси над моделями) |
 | [`03_06` — Factory Flashing and Key Provisioning](03_06_Factory_Flashing_and_Key_Provisioning) | HardwareKey HKDF/K_seed деривація (03_06 §2/§3): aes_key, lorenz_seed |
-| [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Web3-економіка (Wallet, BlockchainTransaction) |
+| [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Web3-економіка (моделі `Wallet`/`BlockchainTransaction` знято зрізом W1) |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Open backlog (§04 data-шар) |
 
 ### Конвенція впорядкування розділів
@@ -31,7 +31,7 @@
    - §3 Апаратний (Gateway, HardwareKey, DeviceCalibration, TelemetryLog, GatewayTelemetryLog) — IoT-edge
    - §4 AI / OTA / Актуатори (TinyMlModel, BioContractFirmware, Actuator, ActuatorCommand) — інтелект та фізична відповідь
    - §5 Люди та Організації (Organization, User, Session) — соціальний шар
-   - §6 Економічний (Wallet, BlockchainTransaction, NaasContract) — токеноміка
+   - §6 Економічний (NaasContract; `Wallet`/`BlockchainTransaction`/`TelemetryArchiveBatch` знято зрізом W1) — договори
    - §7 Інтелект та Аудит (AiInsight, EwsAlert, AuditLog, MaintenanceRecord, EthereumAnchor, SystemParameter, ProvisioningSession) — спостережуваність + governance
 4. **§8 Seeds, §9 Індекси, §10 Карта зв'язків, §11 Архітектурні Принципи, §12 SSOT Drift Register** — horizontal cross-cuts (не належать до конкретного домену; стосуються всіх моделей одразу).
 
@@ -48,7 +48,7 @@
 - [3. Апаратний Рівень](#-3-апаратний-рівень) — **Gateway** (Queen), HardwareKey, DeviceCalibration, **TelemetryLog** (partitioned), GatewayTelemetryLog (partitioned)
 - [4. AI / OTA / Актуатори](#-4-ai--ota--актуатори) — TinyMlModel, BioContractFirmware, Actuator, ActuatorCommand
 - [5. Люди та Організації](#-5-люди-та-організації) — Organization, User, Session
-- [6. Економічний Рівень](#-6-економічний-рівень) — Wallet, **BlockchainTransaction** (partitioned), NaasContract
+- [6. Економічний Рівень](#-6-економічний-рівень) — NaasContract (Wallet і BlockchainTransaction — ⚫ W1)
 - [7. Інтелект та Аудит](#-7-інтелект-та-аудит) — AiInsight, EwsAlert, AuditLog, MaintenanceRecord, EthereumAnchor, SystemParameter, ProvisioningSession
 - [8. Seeds — Початковий Стан Системи](#-8-seeds--початковий-стан-системи)
 - [9. Ключові Індекси](#-9-ключові-індекси)
@@ -82,24 +82,23 @@
 |---------|-----------|---------|
 | `telemetry_logs` | RANGE by month | Мільйони рядків/місяць від Солдатів |
 | `gateway_telemetry_logs` | RANGE by month | Тисячі рядків/місяць від Королев |
-| `blockchain_transactions` | RANGE by month | ≈ 12B рядків/рік при 1B дерев × щомісячний SCC мінтинг; composite PK `(id, created_at)` |
 
 Партиції створюються rolling-window'ом (`PartitionMaintenanceWorker` — **попередній + поточний + наступний** місяць, щодня), тож точний перелік живе у `db/structure.sql`, не тут. Усі + `_default`. ⚠️ **Найраніший місяць НЕ називається тут числом**: він рухається разом із вікном воркера, а разова прибирачка порожніх листів (2026-09-01) уже одного разу зробила записане тут `y2026m01` неправдою.
 
-**Автоматизація:** `PartitionMaintenanceWorker` (черга `default`) щодня о 00:30 UTC гарантує існування партицій для **попереднього, поточного та наступного місяця** для всіх **трьох** партиційованих таблиць (`telemetry_logs`, `gateway_telemetry_logs`, `blockchain_transactions`). Назва партиції формується за шаблоном `<table>_y<YYYY>m<MM>` (напр. `blockchain_transactions_y2026m04`). Операція ідемпотентна — `CREATE TABLE IF NOT EXISTS`. SSOT константа: `PartitionMaintenanceWorker::PARTITIONED_TABLES`. При додаванні нової RANGE-таблиці — внесіть її **і сюди (§0)**, і у `PARTITIONED_TABLES`, і у `spec/workers/partition_maintenance_worker_spec.rb` (очікуване число OK-ліній = `tables × 3 months`). 🔴 **ПОПЕРЕДНІЙ місяць у вікні — не запас, а діапазон, у який система реально пише:** `db/seeds.rb` датує «мовчунку» моментом останнього почутого пакета (`73.hours.ago`), а `LoadTest::Provisioning#seed_history!` розтягує історію 12-год кроками — тож першого-третього числа обидва цілять у попередній місяць. Доти вужче вікно МАСКУВАВ застиглий календар дампу; щойно той перестав нести минуле, `db:seed` кроку 7 [`06_01`](06_01_Deployment_Kamal_Terraform) осідав у `_default` і незворотно блокував партицію того місяця (виміряно 2026-09-01 відтворенням `PG::CheckViolation`; рунбук [`06_06 §5.5`](06_06_Disaster_Recovery_and_Backup)).
+**Автоматизація:** `PartitionMaintenanceWorker` (черга `default`) щодня о 00:30 UTC гарантує існування партицій для **попереднього, поточного та наступного місяця** для обох партиційованих таблиць (`telemetry_logs`, `gateway_telemetry_logs`; третю — `blockchain_transactions` — знято зрізом W1). Назва партиції формується за шаблоном `<table>_y<YYYY>m<MM>` (напр. `telemetry_logs_y2026m04`). Операція ідемпотентна — `CREATE TABLE IF NOT EXISTS`. SSOT константа: `PartitionMaintenanceWorker::PARTITIONED_TABLES`. При додаванні нової RANGE-таблиці — внесіть її **і сюди (§0)**, і у `PARTITIONED_TABLES`, і у `spec/workers/partition_maintenance_worker_spec.rb` (очікуване число OK-ліній = `tables × 3 months`). 🔴 **ПОПЕРЕДНІЙ місяць у вікні — не запас, а діапазон, у який система реально пише:** `db/seeds.rb` датує «мовчунку» моментом останнього почутого пакета (`73.hours.ago`), а `LoadTest::Provisioning#seed_history!` розтягує історію 12-год кроками — тож першого-третього числа обидва цілять у попередній місяць. Доти вужче вікно МАСКУВАВ застиглий календар дампу; щойно той перестав нести минуле, `db:seed` кроку 7 [`06_01`](06_01_Deployment_Kamal_Terraform) осідав у `_default` і незворотно блокував партицію того місяця (виміряно 2026-09-01 відтворенням `PG::CheckViolation`; рунбук [`06_06 §5.5`](06_06_Disaster_Recovery_and_Backup)).
 
 > **📝 Розглянута альтернатива — TimescaleDB (E.37):**
 > Для IoT-телеметрії такого масштабу розглядалось розширення TimescaleDB (hypertables, continuous aggregates, автоматична компресія до 90% економії місця). **Чому відхилено для поточного TRL:**
-> - Нативний PostgreSQL RANGE partitioning повністю покриває потреби TRL 6-8 (мільйони рядків/місяць, partition pruning через One-Home цієї моделі — `TelemetryLog.partition_pruned`, НЕ `find_with_partition_pruning`: той живе на `BlockchainTransaction`)
+> - Нативний PostgreSQL RANGE partitioning повністю покриває потреби TRL 6-8 (мільйони рядків/місяць, partition pruning — межею `created_at` у самому запиті; One-Home-хелпери звертання за відомим рядком знято зрізом W1 разом з останніми викликачами)
 > - TimescaleDB-extension **недоступний на GCP Cloud SQL** (не в allow-list; вимагає `shared_preload_libraries`) — наш prod-Postgres ([`06_06`](06_06_Disaster_Recovery_and_Backup)) його фізично не прийме; шлях = ClickHouse-OLAP / Timescale Cloud окремим інстансом / pg_partman
 > - Continuous Aggregates можна замінити `AiInsight` воркером (вже реалізовано: денна агрегація)
 > - При масштабуванні за 100M+ рядків/місяць — переглянути рішення (ClickHouse або Timescale Cloud)
 
 ### DB-level integrity backstops [ARCH.56]
 
-Кожна Ruby-`uniqueness`-валідація має **дзеркальний unique-індекс** (race-вікно між SELECT і INSERT валідація не закриває): `organizations.name` + `organizations.crypto_public_address` · `clusters.name` · `tree_families.name` · `actuators (gateway_id, endpoint)` · `bio_contract_firmwares.version` · `tiny_ml_models.version` · `wallets.tree_id` · `device_calibrations.tree_id` (останні два — `has_one`: друга row = phantom; `Tree.after_create` сам створює wallet+калібровку, тож фабрики специв реюзають авто-створені через `initialize_with`).
+Кожна Ruby-`uniqueness`-валідація має **дзеркальний unique-індекс** (race-вікно між SELECT і INSERT валідація не закриває): `organizations.name` · `clusters.name` · `tree_families.name` · `actuators (gateway_id, endpoint)` · `bio_contract_firmwares.version` · `tiny_ml_models.version` · `device_calibrations.tree_id` (`has_one`: друга row = phantom; `Tree.after_create` сам створює wallet+калібровку, тож фабрики специв реюзають авто-створені через `initialize_with`).
 
-Money-інваріант застраховано CHECK-констрейнтом `wallets_balance_invariants`: `balance ≥ 0 AND locked_balance ≥ 0 AND locked_balance ≤ balance` (семантика `Wallet#available_balance = balance − locked_balance`; прод-шляхи `lock_funds!`/`lock_and_mint!` мають guard, CHECK ловить bypass через `update_all`/SQL). `blockchain_transactions.amount` = `numeric(24,6)` (був bare `numeric`). `gateways.state` = `NOT NULL DEFAULT 0` (AASM nil-state footgun). Композитний PK партиційованих таблиць вимагає `self.primary_key = "id"` у моделі — інакше `record.id` повертає масив `[id, created_at]` (TelemetryLog / GatewayTelemetryLog / BlockchainTransaction — усі три декларують). ⚠️ **Клас куплено кровʼю, і його вартий памʼятати без носія** (ARCH.56, 2026-07-26): четверта партиційована модель тодішнього дерева декларувала `self.primary_key = [:id, :created_at]`, через що `record.id` віддавав МАСИВ — він летів у bigint-колонку (`StatementInvalid` повз rescue → DeadSet) і друкувався як `"id": [42, …]` у публічній JSON-відповіді через блупринт-`identifier`. Тобто композитний DB-PK — вимога партиціювання, а скалярний AR-PK — вимога всього, що читає `.id`. Живого інстансу в дереві немає; правило лишається чинним для КОЖНОЇ нової партиційованої моделі.
+Money-інваріант (CHECK `wallets_balance_invariants`) і `blockchain_transactions.amount` знято зрізом W1 разом із таблицями. `gateways.state` = `NOT NULL DEFAULT 0` (AASM nil-state footgun). Композитний PK партиційованих таблиць вимагає `self.primary_key = "id"` у моделі — інакше `record.id` повертає масив `[id, created_at]` (TelemetryLog / GatewayTelemetryLog / BlockchainTransaction — усі три декларують). ⚠️ **Клас куплено кровʼю, і його вартий памʼятати без носія** (ARCH.56, 2026-07-26): четверта партиційована модель тодішнього дерева декларувала `self.primary_key = [:id, :created_at]`, через що `record.id` віддавав МАСИВ — він летів у bigint-колонку (`StatementInvalid` повз rescue → DeadSet) і друкувався як `"id": [42, …]` у публічній JSON-відповіді через блупринт-`identifier`. Тобто композитний DB-PK — вимога партиціювання, а скалярний AR-PK — вимога всього, що читає `.id`. Живого інстансу в дереві немає; правило лишається чинним для КОЖНОЇ нової партиційованої моделі.
 
 ---
 
@@ -115,7 +114,7 @@ Money-інваріант застраховано CHECK-констрейнтом
 ---
 
 ### `EthAddressValidatable`
-**Використовується:** `Organization`, `Wallet`, `BlockchainTransaction` (+ boot-guard `Security::Web3NetworkGuard` реюзає предикат)
+**Використовується:** boot-guard `Security::Web3NetworkGuard` (форма + предикат `eip55_valid?` для env-адреси якоря); моделей-носіїв після зрізу W1 немає
 
 Два шари валідації Ethereum/Polygon-адрес: **форма** + **EIP-55 контрольна сума** [ARCH.56].
 
@@ -123,7 +122,7 @@ Money-інваріант застраховано CHECK-констрейнтом
 ETH_ADDRESS_FORMAT = /\A0x[a-fA-F0-9]{40}\z/
 ```
 
-Метод: `validates_eth_address(attribute, presence:, allow_blank:)` — додає обидва шари до поля.
+Макро моделі `validates_eth_address` (і ключі `errors.messages.invalid_eth_address` / `invalid_eip55_checksum`) знято зрізом W1 разом з останніми носіями — `Organization.crypto_public_address`, `Wallet`, `BlockchainTransaction`; тіло — тег `pre-w1-cut-2026-12-04`.
 
 **Правило суми** (сам EIP-55; рахує гем `eth`): адреса в ОДНОМУ регістрі — все-нижньому або все-верхньому — суми не несе, тож приймається як є; **mixed-case суму НЕСЕ**, тож вона мусить збігтися, інакше `EIP55_MESSAGE`. Форма й сума — ОКРЕМІ валідації: зламаний рядок дає одну причину, не дві. Сам shape-regex друкарську помилку побачити не може (40 hex лишаються 40 hex після підміни символа — кошти пішли б на неіснуючу адресу), і саме тому предикат `EthAddressValidatable.eip55_valid?` = One-Home правила: ним же boot-guard звіряє env-адреси (`DAO_TREASURY_ADDRESS`, контракти SCC/SFC) — там мис-пейст інакше лишається тихим до першої транзакції.
 
@@ -215,21 +214,19 @@ normalize_identifier :device_uid  # HardwareKey
 |------|-----|------|
 | `name` | string | Унікальна назва (напр. "Сосна Звичайна") |
 | `scientific_name` | string | Латинська назва (nullable, для міжнародних контрактів) |
-| `carbon_sequestration_coefficient` | decimal | Коефіцієнт секвестрації (> 0) для зваженого нарахування SCC |
 | `biological_properties` | jsonb | `bark_thickness`, `foliage_density`, `fire_resistance_rating` (`sap_flow_index` знято [ARCH.102] ⚖️ 08-20 — споживача не існувало; `optimal_z_target` [FW.66] — разом із родинною смугою; історичні ключі в jsonb нешкідливі) |
 
 **Ключові методи:**
 
 | Метод | Повертає | Опис |
 |-------|----------|------|
-| `weighted_growth_points(raw)` | Float | `raw * carbon_sequestration_coefficient` |
 | `display_name` | String | "Quercus robur (Дуб звичайний)" або просто назва |
 
 > 🔴 **[ARCH.84] `biological_properties` нормалізується ПЕРЕД валідацією, і це не гігієна — це дві живі поломки.** `store_accessor` кладе в JSONB рівно те, що приїхало, а з HTML-форми приїжджає **рядок**. Звідси: (1) порожній `number_field` шле `""`, `allow_nil` його не покриває — і кожна ОПЦІЙНА властивість ставала де-факто обовʼязковою (єдиний UI-шлях завести породу відповідав 422 «is not a number»); (2) заповнене поле осідало рядком, а `AlertDispatchService` ним арифметичить — `temperature_c >= "60"` (fire-поріг бере `fire_resistance_rating`) кидає `ArgumentError`, і ціна оманлива: його ловить сусідній `rescue ArgumentError` і рапортує «корупція Base64» на невинний шлюз, тобто провину приписано не туди. Тому `before_validation :normalize_biological_properties`: порожній рядок → ключ знімається, числовий рядок → число, **нечисловий лишається рядком** (щоб `numericality` про нього доповіла). ⛔ Не міняти на `to_f`: він зробив би «abc» нулем, тобто невалідне валідним, а fire-поріг — нульовим. ⚠️ `normalizes` тут не працює — `store_accessor` не є справжнім атрибутом (переміряно).
 >
 > 🔴 **[ARCH.86] Імпедансної осі тут НЕМАЄ, і це присуд, а не пропуск.** `baseline_impedance` (з `presence: true`), `death_threshold_impedance`, `stress_level` і пара `attractor_thresholds`/`_cached` знято: пристрій імпеданс не міряє й ніколи не слав (немає поля в жодній ері wire-формату, ADC Солдата має два канали, у BOM немає компонента), а сідові значення були рядом номіналів резисторів E12. Смуга Лоренца, якою судить DCI, — заводська (`Tree::DEVICE_DEFAULT_LORENZ_BAND`), родинної немає [FW.66]; знята пара мала нуль продакшн-викликачів, а її докстрінг називав неіснуючих. ⛔ Не відбудовувати без рішення про сенсорний тракт — підстава й дослідження в [`00_07 §🗄️`](00_07_Action_Plan_Tracker) ARCH.86.
 >
-> ⚖️ **[ARCH.84] `carbon_sequestration_coefficient DEFAULT 1.0 NOT NULL` ЛИШАЄТЬСЯ — присуд founder 2026-08-19, і підстава в тому, що шкала ВІДНОСНА.** Дуб 1.5, сосна 0.8, тож `1.0` означає «рівно середній вид» — це законне значення, а не підстановка на місце невиміряного, і саме цим колонка відрізняється від решти класу. ⚠️ **Механізм не той, що здається:** порожнє поле форма ВІДХИЛЯЄ (`numericality` без `allow_nil` → 422), тобто дефолт спрацьовує не «коли забули», а показується людині вже підставленим у `number_field` — значення АВТОРСЬКЕ, підтверджене збереженням. ⛔ Не робити nullable: колонка годує `weighted_growth_points` → `Wallet#credit!` → мінт, тож нульабельність купила б fail-closed-гілку на грошовому тракті заради величини, яка визначена. ⊥ Дзеркало з ПРОТИЛЕЖНИМ вердиктом — `device_calibrations.vcap_coefficient` (той самий `DEFAULT 1.0`, але писача немає взагалі): картка `DeviceCalibration` нижче. **Однакова форма дефолту не означає однакового вердикту — вирішує наявність писача, не число.**
+> ⚫ **[ARCH.84 → W1] `carbon_sequestration_coefficient` знято зрізом W1** (Q2 «гаманець геть», 2026-12-04) разом із `weighted_growth_points` і зарахуванням балів у гаманець: вага породи мала єдиного читача — інтейк, що зважував бали перед кредитом. Присуд 2026-08-19 («`DEFAULT 1.0` — авторське значення відносної шкали») втратив предмет; тіло — тег `pre-w1-cut-2026-12-04`.
 
 **Callbacks:** немає — порогів Лоренца в родини немає [FW.66], тож кешувати й інвалідувати нічого. ⛔ Не дописувати сюди `invalidate_thresholds_cache`: такого методу в моделі нема (виміряно 2026-09-03, OPS.38).
 
@@ -300,7 +297,6 @@ dormant ──reactivate──► active
 | `broadcast_map_update` | Turbo Stream → `geospatial_matrix_org_{cluster.organization_id}` — імʼя **org-скоуплене** (SEC.25); дерево без кластера не броадкастить узагалі (fail-closed; ⚠️ це вже НЕ «звичайний стан» — каскад став `restrict_with_error`, ⚖️ 2026-07-30, і гард лишається як defense-in-depth) |
 
 **Callbacks:**
-- `after_create :build_default_wallet` — автоматично створює Wallet
 - `after_create :ensure_calibration` — автоматично створює DeviceCalibration
 - `after_update_commit :broadcast_map_update, if: :map_relevant_change?` — **множина тригерів = множина колонок, які маркер справді малює** (`Dashboard::MapNode`: lat · lng · status · `latest_stress_index`), і рівність тут не косметика, бо розійтись вона вміє В ОБИДВА боки, обидва тихо [ARCH.84]: тригер, якого бракує, вбиває живе оновлення (стрес — колір маркера — не броадкастився ніколи), а зайвий перемальовує вузол на величину, якої вже не існує в розмітці (`latest_voltage_mv` лишався тригером ще після того, як [ARCH.99] зняв `data-charge`) — у механізмі, збудованому саме щоб броадкасти скоротити. 🔴 **Колбек — лише ОДНА з двох умов доставки:** усі писачі денормалізованого стресу йдуть `update_column`/`update_all`, які колбеків не пускають взагалі, тож броадкаст там **явний** ([`04_02 §3`](04_02_Business_Logic_and_Services), `InsightGeneratorService`). Правлячи будь-яку з половин, полагодь ОБИДВІ — кожна поодинці не міняє нічого видимого. Носії: `spec/models/tree_spec.rb` (тригери, з дзеркалом «напруга НЕ перемальовує») + `spec/services/insight_generator_service_spec.rb` (пін на кожного з трьох писачів)
 
@@ -362,7 +358,6 @@ dormant ──reactivate──► active
 | `trees` | `has_many, dependent: :restrict_with_error` | Солдати. ⚠️ Було `:nullify` — знято присудом ⚖️ 2026-07-30: `clusters.id` є **фабрично-заморожена координата** (HKDF-salt прошитих `KPUB`/`KEYB` + координата історичних MRV-груп), тож занулення стирало б реєстр salt і робило `unprovable` минулі якорі. Повний розбір і два ⛔-наслідки (tree-transfer неможливий · кластер не розщеплюється на чотири сутності) — §10 нижче |
 | `gateways` | `has_many, dependent: :restrict_with_error` | Королеви. ⚠️ Було `:nullify` при `gateways.cluster_id NOT NULL` — тобто декларація, чий єдиний можливий вихід був `PG::NotNullViolation` (ARCH.76, виміряно рантаймом). Знято тим самим присудом, що й `trees` |
 | `naas_contracts` | `has_many, dependent: :restrict_with_error` | Захист фінансової історії |
-| `blockchain_transactions` | `has_many, dependent: :restrict_with_error` | **[ARCH.76, 2026-08-13]** Cluster-sourced гроші (`wallet: nil` — слеш «останнього дерева», Celo-винагорода). ⚠️ DB-FK `fk_blockchain_transactions_cluster_id` існував і без цієї асоціації, тож Rails не мав куди поставити `restrict`, і `cluster.destroy` падав СИРИМ `PG::ForeignKeyViolation` повз усю драбину `rescue_from` — клас гірший за відсутній `dependent:`, бо той видно при читанні `has_many`, а тут декларації не було взагалі |
 | `ews_alerts` | `has_many, dependent: :delete_all` | Тривоги сектора |
 | `ai_insights` | `has_many, polymorphic, dependent: :delete_all` | Daily Health Summary |
 | `actuators` | `has_many, through: :gateways` | Виконавчі пристрої |
@@ -678,21 +673,17 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `mesh_ttl` | integer | Time-To-Live пакету в mesh-мережі (на прибутті; стартовий — 3 normal / 5 panic, дзеркало firmware `DEFAULT_TTL`/`PANIC_TTL`) |
 | `panic` | boolean | **[FW.29]** Панічний пакет (PanicFlag, біт 7 StatusByte; default `false`). Єдина надійна wire-ознака паніки — `acoustic_events=255` колізував з FW.22-сатурацією. ⊕ З HW.30 писача PANIC_FLAG у Солдата немає: panic-рядок — аномалія прошивки чи підробка, алерту не піднімає ([`04_02 §2`](04_02_Business_Logic_and_Services)). **Panic-рядок не є рядком виміру [ARCH.102]:** кадр пристрій шле ДО кроку Лоренца, а його vcap/temp/dt — legacy-нулі, тож `voltage_mv` · `temperature_c` · `metabolism_s` · `acoustic_events` · `z_value` · `lorenz_state_*` тут NULL («не виміряно»), і агрегати пропускають рядок самі |
 | `queen_uid` | string | UID Королеви-ретранслятора |
-| `oracle_status` | enum | **[BLOCKER-12 FIX]** `pending / dispatched / fulfilled / failed` (string-backed Rails enum з prefix `oracle_status_`). Забезпечує type safety, валідацію та автоматичні scope-методи (`oracle_status_dispatched`, `oracle_status_fulfilled` тощо). Default: `pending`. ⚫ Після зрізу W5 стани `dispatched`/`fulfilled`/`failed` писачів не мають (диспетчер і колбек Chainlink знято); колонка — до W1 |
 | `firmware_version_id` | integer | Версія прошивки з padding-байтів |
-| `growth_points` | numeric | Нараховані бали зростання (raw — до коефіцієнта породи й денного відра E.64). **[FW.66 (Б) · S8b]** `attr_readonly` (база мінту і поле листа v2); на CCM-рядку — 0 або формула v2 від `ema_delta_t_s` × масштаб, і CHECK `telemetry_logs_leaf_version_shape` тримає їх цілими й не NULL |
+| `growth_points` | numeric | Нараховані бали зростання кадру (коефіцієнт породи й відро E.64 — зняті зрізом W1 разом із гаманцем). **[FW.66 (Б) · S8b]** `attr_readonly` (поле листа v2); на CCM-рядку — 0 або формула v2 від `ema_delta_t_s` × масштаб, і CHECK `telemetry_logs_leaf_version_shape` тримає їх цілими й не NULL |
 | `metabolism_s` | integer | `delta_t`, с — за задумом час перезаряду комірки, зонд її стану ([`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); імʼя історичне |
 | `rssi` | integer | RSSI LoRa-каналу (дБм) |
 | `sap_flow` | numeric | ⚠️ **Колонка без ЖОДНОГО писача** — поля немає в жодному wire-форматі, тож у проді вона структурно `NULL` [ARCH.102]. Два читачі (sap-терм стресу, ML-фіча `sap_deviation`) знято — вимірювача не існує. 🔴 **А ТРЕТІЙ живий і донині, і саме він робить порожньою цілу сторінку** [ARCH.103, виміряно 2026-08-17]: `OracleVisionsController#calculate_expected_yield` бере `sap_flow` через мапу `TelemetryLog.latest_per_tree`, тож `next if sap_index.nil?` спрацьовує на КОЖНОМУ дереві — покриття прогнозу структурно `0 з N`, а «Projected 24h Emission» є константою `0.0`. Число при цьому НЕ бреше (покриття їде поруч), тож читач лишений свідомо з названою умовою оживлення. ⚖️ **Умова оживлення — вимірювач сокоруху в BOM + wire-ревізія з рядком `sap_flow` у ledger [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)** (founder 2026-10-09, за рекомендацією [ARCH.102]). Підстава: колишня умова «поле `sap_flow` у wire-форматі (bench, [`02_04`](02_04_Bench_Build_Guide))» не перевірена — у [`02_04`](02_04_Bench_Build_Guide) сокоруху немає, wire-rev2.2 лишила поле поза пакетом, а вимірювача в BOM немає, і єдиний запланований вимір сокоруху — закупний (ще не куплений) еталонний прилад, не поле Солдата ([`05_05 §8.3`](05_05_Slashing_and_Risk_Policy)); тож такої події в плані немає. Найслабша ланка: якщо прогноз-шар [ARCH.103] дістане вимірювач іншим шляхом (еталонний прилад → API), умова «BOM + wire» стане завузькою. Окремої ціни для умови подання не називало — його ціна про місце пункту ([`00_07`](00_07_Action_Plan_Tracker) ARCH.102). ⚠️ **Урок про свіп:** попереднє «читачі знято» було чесним виміром за ІМЕНЕМ колонки; цей сайт заходить за спільним ВХОДОМ (мапа `tree_id → log`), тобто імені моделі поруч не має. Прецедент маркування — `tamper_detected` нижче |
 | `humidity` | numeric | **[HW.32]** Відносна вологість повітря (% RH, BME280) — climate frame, nullable |
 | `pressure` | numeric | **[HW.32]** Атмосферний тиск (hPa, BME280) — nullable; барометр → раннє попередження про шторм |
 | `vpd` | numeric | **[HW.32]** Vapor Pressure Deficit (kPa) — прямий confounder сокоруху (False-Slashing guard, [`05_05 §6/§7`](05_05_Slashing_and_Risk_Policy)). Hot-path: device шле VPD-індекс; nullable. ⚠️ НЕ входить у Lorenz-Z (DCI-guard) |
-| `verified_by_iotex` | boolean | Підтверджено IoTeX W3bstream ZK-proof. ⚫ Писача після зрізу W5 немає (⚖️ «П4 — W5»); читач — мертвий гард PATH 1 до W1 |
-| `zk_proof_ref` | string | Посилання на ZK-proof IoTeX. ⚫ Писача після зрізу W5 немає (⚖️ «П4 — W5»); читач — мертвий гард PATH 1 до W1 |
 | `gateway_attested` | boolean | **[L1 QATT]** Рядок приїхав під валідним Ed25519-підписом Королеви (default `false`; wire-дім [`03_05 §2.2`](03_05_Hardware_Symmetric_Crypto_and_Security), ladder [`05_02`](05_02_Proof_of_Growth_Pipeline)) |
-| `chainlink_request_id` | string | ID запиту Chainlink Oracle. ⚫ Писача після зрізу W5 немає (⚖️ «П4 — W5»); читач — мертвий гард PATH 1 до W1 |
 | `tamper_detected` | boolean | ⚠️ **DEAD-колонка** — жоден код не читає і не пише (tamper-типу в алертах немає: `vandalism_breach` знято зрізом W2 із резервом номера 2; panic-кадр з HW.30 лише логується, а `chainsaw_detected` лишився без писача); кандидат на прибирання або майбутній HW tamper-канал (tamper-switch — на цій ревізії плати не закладено, PA0 зарезервовано, [`02_01 §6`](02_01_Hardware_Architecture_and_BOM); датчик нахилу — [`00_07`](00_07_Action_Plan_Tracker) HW.52; зовнішніх tamper-входів SE05x не має) |
-| `archive_root` / `merkle_leaf` | string(64) ×2 | **[E.60]** стемп архів-батчу (писав pin-воркер raw-SQL'ем ПІСЛЯ звірки кореня; його й свіп знято зрізом W5 — нових стемпів немає, колонки й guard живуть до W1): `archive_root` = корінь батчу-власника (join-ключ до `TelemetryArchiveBatch`), `merkle_leaf` = CID листа. Partial index `WHERE merkle_leaf IS NOT NULL` (обслуговував sweeper-семпл, знятий зрізом W5). **Seal-guard** `before_update` (перший AR-колбек моделі; прецедент `AuditLog#forbid_business_field_mutation!`): мутація leaf-payload-поля (`z_value`/`bio_status`/`created_at`/`tree_id`/`raw_record`/`leaf_version`) стемпнутого рядка = raise; guard тримає AR-шлях (raw-SQL-половину пари, свіп, знято зрізом W5). KENOSIS недоторканий (intake = `create!`, а `before_update` на INSERT не стріляє) |
+| ⚫ *знято* | `verified_by_iotex` · `zk_proof_ref` · `chainlink_request_id` · `oracle_status` · `merkle_leaf` (з пʼятьма partial-індексами й seal-guard `forbid_sealed_leaf_mutation!`) — колонки PATH 1 і стемпу архів-батчу, ⚫ знято зрізом W1 (DOC-T.131, 2026-12-04), міграція `RemoveW1MintData`. ⚠️ `archive_root` у схемі `telemetry_logs` не існувало — назва жила лише в цьому рядку картки |
 | `leaf_version` · `raw_record` | smallint NOT NULL (без дефолту) · bytea | **[FW.66 (Б) · S8]** Версія листа Меркла — на рядку: `1` — ECB (Z), `2` — CCM (сирий кадр ефіру 30 Б: DID ‖ gossip ‖ FC ‖ шифртекст ‖ MIC). Версію називає кожен писач (дефолт схеми знято тим самим кроком — тихий дефолт дав би CCM-рядку хибну мітку). CHECK `telemetry_logs_leaf_version_shape`: v1 — без кадру, v2 — рівно 30 Б (`raw_record IS NOT NULL` у v2-гілці несучий: CHECK приймає NULL-вираз). `attr_readonly` обох: у корені (мінт, тижневий L1) рядок буває раніше за стемп, тож пломби запізно. Формула — [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline) |
 | `qatt_envelope_sha256` | bytea (32 Б, nullable) | ⚖️ **[FW.66 (Б) · S8b, 2026-10-11]** sha256 підписаного конверта QATT батча, з якого прийшов рядок (`QattEnvelope`); NULL — конверт не збережено (батч не атестовано). Ставиться на рядку ОБОХ ер (лист v1 його не несе, рядок — так), `attr_readonly`, CHECK довжини. ⊕ Звідси членство рядка в батчі точне — але лише для атестованих батчів |
 | `ema_delta_t_s` | integer (0..65535, nullable) | ⚖️ **[FW.66 (Б) · S8b]** Вхід формули балів CCM-кадру (EMA перезаряду, с), розшифрований сервером — ратчет знищує сесійний ключ, тож із `raw_record` його потім не виведе ніхто. NULL — ECB-рядок (кадр його не несе) і panic-рядок (паніка шле там літерал 0). `attr_readonly`, CHECK діапазону; поле листа v2 |
@@ -708,7 +699,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `relayed_via_mesh?` | `mesh_ttl < стартовий TTL типу пакета` (`panic? ? 5 : 3` — `INITIAL_TTL_PANIC/NORMAL`). До FW.29-персистенції давній default 5 позначав «релейнутим» кожен direct normal-пакет |
 | ⛔ *знято* | `critical?` (`anomaly?` або `vm_error?`) — ⊕ [E.64, 2026-10-25] нуль викликачів, а сам предикат читав ПОЛОЖЕННЯ Z «критичним» станом дерева; Z свідчить лише про DCI ([`05_05 §8.1`](05_05_Slashing_and_Risk_Policy)) |
 | ⛔ *знято* | `healthy?` · `optimal?` · `recovery_confirmed?` + колонка `trees.health_streak` — anti-flapping-петля, ⚖️ присуд founder 2026-08-16. Підстава НЕ «нуль читачів» (продакшну не було), а хибна КОНСТРУКЦІЯ: критерій закриття не спростовує критерій відкриття — `healthy?` не кликав `Attractor.homeostatic?`, тобто був сліпий до половини тригера посухи; для `insect_epidemic` міряв кавітацію (класу «комаха» в TinyML немає); для `entropy_anomaly` — інший рівень агрегації. Не відроджувати — підстава вище (критерій закриття мусить спростовувати критерій відкриття); друга підстава, суддя-людина перед незворотною виплатою INS.1, пішла зі зрізом W3 → [`00_07`](00_07_Action_Plan_Tracker) ARCH.84 |
-| `.partition_pruned(iso, metric_caller:)` | **[S6.16]** One-Home pruning-логіки: chainable 1с-вікно по `created_at` (толерантне до секундної точності ISO — стандарт `BlockchainTransaction`) + облік degraded path лічильником `unpruned_lookups`. Воркери/сервіси/контролери делегують сюди, НЕ дублюють |
+| ⛔ *знято* | `.partition_pruned(iso, metric_caller:)` — One-Home звертання за відомим рядком (секундне вікно з `created_at_iso` + лічильник `unpruned_lookups`), ⚫ знято зрізом W1 (DOC-T.131, 2026-12-04) разом з останнім викликачем (мінт-воркери): як у `GatewayTelemetryLog`, хелпер без жодного id-звертання був би важелем без пускача |
 
 **Scopes:** `recent`, `anomalies`, `in_timeframe` (`vandalized` видалено — мертвий scope на хибній tamper-семантиці).
 
@@ -724,44 +715,26 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 >
 > **Інваріант:** усі читачі `TelemetryLog` за PK повинні передавати `created_at_iso` (ISO 8601) разом з `id`. Sidekiq workers, що ставлять у чергу follow-up jobs, **зобов'язані** передавати `log.created_at.iso8601(6)` як аргумент.
 >
-> 🔴 **Родина — ТРИ моделі, а інструмент у них РІЗНИЙ; не вгадуй метод.** `PartitionMaintenanceWorker::PARTITIONED_TABLES` = `telemetry_logs` · `gateway_telemetry_logs` · `blockchain_transactions`. One-Home:
+> 🔴 **Родина — ДВІ моделі, і One-Home-хелпера звертання за відомим рядком після зрізу W1 немає в жодної.** `PartitionMaintenanceWorker::PARTITIONED_TABLES` = `telemetry_logs` · `gateway_telemetry_logs` (`blockchain_transactions` знято зрізом W1). Стан:
 >
 > | Модель | One-Home | Форма |
 > |--------|----------|-------|
-> | `TelemetryLog` | `.partition_pruned(iso, metric_caller:)` | chainable scope |
-> | `BlockchainTransaction` | `.find_with_partition_pruning(id, created_at, metric_caller:)` | фінідер ОДНОГО рядка |
-> | `BlockchainTransaction` | `.where_ids_pruned(ids, span, metric_caller:)` | chainable, набір за ВІДОМИМИ id |
+> | `TelemetryLog` | немає з W1 (`.partition_pruned` знято разом з останнім викликачем) | перший новий id-викликач — привід повернути (тіло — тег `pre-w1-cut-2026-12-04`) |
 > | `GatewayTelemetryLog` | немає — і це свідомо | у нього немає жодного id-звертання, тож хелпер був би важелем без пускача |
 >
-> ⚠️ **Чому set-форма з'явилась окремо (PERF.1, 2026-08-07):** доти інваріант вимагав «делегуйте, не дублюйте», маючи для `BlockchainTransaction` лише фінідер ОДНОГО рядка — а мінт-тракт за побудовою працює батчами. Тобто кожен batch-сайт мусив писати `where(id: …)` руками не з недбалості, а тому що делегувати не було куди; форму винайшли рукою тричі незалежно. Правило, що оголошує обов'язок без інструмента для більшості своїх випадків, відтворює власне порушення.
+> ⊕ [W1] Set-форма `BlockchainTransaction.where_ids_pruned` (PERF.1) і фінідер одного рядка пішли з таблицею; урок «делегуйте, не дублюйте — але спершу дайте куди делегувати» лишається в гейті.
 >
 > ⛔ **`status`-скан — НЕ цей клас, і межа там ШКІДЛИВА** (ратифіковано ARCH.52): `where(status: :pending)` без `created_at` коректний, бо `:pending`-рядок буває як завгодно старим — KYC-skip, circuit-HOLD, накопичення колектора й `LockTimeout` лишають його `:pending` цикл за циклом, і нижня межа осиротила б застряглі кошти. ⚠️ Сирого reset `:processing→:pending`, на якому присуд спершу стояв, з 2026-09-22 у дереві немає ([`00_07`](00_07_Action_Plan_Tracker) ARCH.62: він знімав чужий claim) — упала ПІДСТАВА, заборона вистояла на цій. Важіль для скану — partial index `(status, created_at) WHERE status IN (0,1)`, він уже стоїть. Правило коротко: **`created_at`-вікно прунить звертання за ВІДОМИМ рядком (id/tx_hash); множину невідомого розміру прунить індекс.**
 >
 > 🔒 **Носій інваріанта — `spec/quality/partition_key_discipline_spec.rb`** (mutation-verified у два плечі: незадекларований `.reload` і незапрунене id-звертання червонять поіменно). До нього правило трималось лише на пам'яті автора й було порушене щонайменше тричі. Стеля гейта чесно названа в його шапці — зокрема він НЕ бачить preload асоціацій і НЕ читає прози.
 >
-> **Інвентар читачів:**
+> **Інвентар читачів за PK:** після зрізу W1 — порожній (мінт-воркери й `MintingRollbackService` знято). `DailyAggregationWorker` читає набір за межею `created_at: day_range` — 1-2 партиції.
 >
-> | Читач | Файл | Шлях pruning | Source `created_at` |
-> |-------|------|--------------|---------------------|
-> | `MintCarbonCoinWorker#find_telemetry_log` | `app/workers/mint_carbon_coin_worker.rb` | ✅ через `ApplicationWeb3Worker#find_telemetry_log_with_pruning` | sidekiq arg |
-> | `MintingRollbackService#find_telemetry_log` | `app/services/minting_rollback_service.rb` | ⚠️ pruning якщо `@created_at_iso` присутній; інакше degraded scan | admin tool / cold path |
-> | `DailyAggregationWorker` | `app/workers/daily_aggregation_worker.rb` | ✅ `created_at: day_range` — 1-2 партиції | scheduled cron |
->
-> **Observability (degraded path detector):** Counter `silkennet_telemetry_log_unpruned_lookups_total{caller}` інкрементується у трьох точках, де `created_at` може бути відсутнім або malformed:
-> - `ApplicationWeb3Worker:missing_created_at_iso` / `:invalid_iso8601` — sidekiq worker не передав argument; **hot path → ALERT**.
-> - `MintingRollbackService:missing_created_at_iso` / `:invalid_iso8601` — admin manual rollback; **cold path, acceptable**, але трекати для прозорості.
->
-> ⚠️ Суфікс `_iso` несе КОЖНА мітка blank-гілки — вона деривується одним рядком у `TelemetryLog.partition_pruned` (`"#{metric_caller}:missing_created_at_iso"`), тож точний PromQL по мітці без суфікса нічого не знайде. Фільтр `caller` правила нижче звіряє саме з цими мітками `spec/deploy/grafana_alerts_spec.rb`: PromQL `=~` якориться на обидва кінці, тож регекс без суфікса мовчить.
->
-> 🔴 **Дзеркало на грошовій моделі з'явилось лише 2026-08-07** (PERF.1): `silkennet_blockchain_transaction_unpruned_lookups_total{caller}` — доти `BlockchainTransaction` деградувала так само, але **МОВЧКИ**, тобто рівно та подія, заради якої лічильник заводили, була невидима там, де скан коштує найдорожче. Мітки: `<caller>:missing_created_at` · `:invalid_created_at` · `:missing_span` · `undeclared:*`, коли викликач себе не назвав. Два викликачі годують її прямо з URL-параметра (`wallets#transaction_status`, `blockchain_transactions#show`), тож битий клієнтський рядок — реальний пускач, не лише забутий аргумент воркера.
->
-> Grafana alert rule: **`sn-alert-telemetry-unpruned-lookups`** — живе правило в IaC (`deploy/grafana/alerts/silkennet-alerts.yaml`), не приклад у прозі [INF.26, 2026-08-26]. Money-двійник — `sn-alert-blockchain-tx-unpruned-lookups`.
+> **Observability:** лічильники `silkennet_telemetry_log_unpruned_lookups_total` і `silkennet_blockchain_transaction_unpruned_lookups_total` разом із правилами `sn-alert-telemetry-unpruned-lookups` / `sn-alert-blockchain-tx-unpruned-lookups` знято зрізом W1 — писачів не лишилось.
 >
 > 🔴 **Застереження до інваріанту:**
 >
-> - **Форма вікна залежить від того, що ти шукаєш.** Known-row lookup за відомим `id`/`tx_hash` бере СИМЕТРИЧНЕ вікно довкола `created_at`; батчевий шлях (`batchMint` через `.where_ids_pruned`) бере **span**, тобто lower-bound від найстарішого відомого рядка. Плутати їх дорого в обидва боки: симетричне вікно на батчі губить хвіст, span на одиничному звертанні знімає прунинг майже повністю.
-> - **`created_at_iso` прокидають усі шість enqueue-сайтів `BlockchainConfirmationWorker`.** Сьомий, `PuroEarthPassportWorker` на тракті біомас-паспорта, був свідомим винятком і знятий зрізом W5 (DOC-T.131). ⚠️ Число тут — не інвентар, а **застереження**: додаючи сайт, звіряй, чи він мітку несе, бо промах ТИХИЙ.
-> - ⛔ **Свідомо НЕ прунимо (design, не борг):** `net_minted_supply` (аудит supply) є **all-time агрегатом** — він семантично unprunable, бо питання звучить «скільки за ВЕСЬ час». Гейт на них був би хибним позитивом назавжди.
+> - **Межа скан-запиту — властивість ПИТАННЯ:** агрегат «за весь час» семантично unprunable, і гейт на ньому був би хибним позитивом назавжди (прецедент — `net_minted_supply`, знятий зрізом W1).
 
 ---
 
@@ -971,8 +944,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 |------|-----|------|
 | `name` | string | Унікальна назва |
 | `billing_email` | string | Нормалізований (lowercase) |
-| `crypto_public_address` | string | Ethereum/Polygon-адреса (EIP-55, strip without downcase) |
-| `hadron_kyc_status` | string | [KYC.1] KYC бенефіціара custodial-мінту (default `pending`; успадковується гаманцями без власної адреси через `Wallet#kyc_approved_for_minting?`); біндинг/зміна адреси → reset у `pending`; рантайм-писача `approved` немає (Hadron знято зрізом W5), колонка й гейт — до W1 |
+| ⚫ *знято* | `crypto_public_address` (+ унікальний індекс) і `hadron_kyc_status` — адреса бенефіціара custodial-мінту та її KYC, ⚫ знято зрізом W1 (DOC-T.131, 2026-12-04) (Q1: читав лише мінт) |
 | `data_region` | string | `eu-west / eu-central / us-east / us-west / ap-southeast` (GDPR sharding) |
 | `ai_sensitivity` | decimal | Чутливість AI (0..1) |
 | `locale` | string | [I18N.1] Мова, якою організація отримує **пошту** (`AlertMailer` → `billing_email`). Не дубль `users.locale`: за цією скринькою може не стояти жоден User. `nil` = «не обрано» → базова локаль; валідація деривує перелік з `available_locales` ([`04_04 §12.8`](04_04_Phlex_UI_and_Tailwind)) |
@@ -982,7 +954,6 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 | Метод | Опис |
 |-------|------|
-| `total_carbon_points` | `wallets.sum(:balance)` — прямий SELECT |
 | `health_coverage` | [ARCH.84] One-Home `Cluster.health_coverage(clusters)` — середнє **разом із покриттям** |
 | `health_score` | Тонка подача над ним: `average&.round(2)`, **nullable**. ⚠️ Доти цей метод мав ДВА взаємовиключні дефолти на дві форми «нічого» — `1.0` на порожню організацію й `0.0` на всі-NULL кластери, тобто вигадані числа, призначені задом наперед |
 | `total_clusters` | `clusters.size` — **не `.count`**, див. нижче |
@@ -1083,130 +1054,9 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 ## 💰 6. Економічний Рівень
 
-### `Wallet` — Вуглецевий Гаманець
-
-**Включає:** `EthAddressValidatable`
-
-**Асоціації:**
-- `belongs_to :tree`
-- `belongs_to :organization` (optional, денормалізований FK) — **[ARCH.87] інваріант: колонка НІКОЛИ не розходиться з ланцюгом `tree → cluster → organization`, і це структурно, а не декларативно.** Письменник рівно один (`Tree#build_default_wallet` → `cluster&.organization` при народженні дерева), бекфілу немає й не потрібно: єдине, що могло б колонку інвалідувати — переїзд дерева в інший кластер, а такої операції **не існує й не може існувати** (`clusters.id` = фабрично заморожена координата, HKDF-salt для `KPUB`/`KEYB` у кремнії; ⚖️ 2026-07-30 → канон робить «переїзд» парою decommission + factory-provision нового DID). Виміряно на живому наборі: нуль розбіжностей. ⚠️ Порожня колонка = ВІДСУТНІСТЬ, не конфлікт: `Tree belongs_to :cluster, optional: true` свідомо лишає захисний стан «дерево без кластера», і саме тому `WalletPolicy::Scope` приймає ОБИДВІ гілки, дзеркалячи `show?` — інакше такий гаманець зникає зі списку й із суми ліквідності, лишаючись відкритим за прямою адресою. Носій інваріанта — `spec/quality/wallet_org_denormalization_spec.rb` (стеля названа в шапці: детектор ключується на ІМЕНІ отримувача й не бачить присвоєння через довільно названу локальну змінну).
-- `has_many :blockchain_transactions, dependent: :nullify` — **[ARCH.57]** дозволений destroy (порожній/чисто-pending гаманець) лишає tx-ряди сиротами, не стирає (сирітський ряд валідний за дизайном — cluster-sourced money вже живе без wallet); первинний захист доказів = `guard_mrv_evidence!`
-- `has_one :cluster, through: :tree`
-
-**Ключові поля:**
-
-| Поле | Тип | Опис |
-|------|-----|------|
-| `balance` | decimal | Основний баланс growth_points (≥ 0) |
-| `locked_balance` | decimal | NET-позначка points, уже СКОНВЕРТОВАНИХ у SCC: ставить її `lock_and_mint!`; після успішного мінту не звільняється, повертається лише на провалі mint-tx (`BlockchainTransaction#release_locked_points_on_fail!`, `MintingRollbackService`) (семантика RESERVE, не ескроу — визначення й наслідки в блоці «Семантика трьох величин» нижче, [ARCH.94]). Невідомий стан mint-tx (tx_hash є, receipt немає) тримає `manual_review`, і бали тоді лишаються в `locked_balance`, бо fail-release не відбувається ([`06_08 §2.1`](06_08_Resilience_and_Failover_Policy) п. 4); reorg уже-`confirmed` мінту на Polygon код не обробляє (перший receipt = вердикт): `:confirmed`-рядок ніхто не перепитує, тож розбіжність автоматично не виявляється — лог зʼявиться лише якщо повторний прогін побачить revert-квитанцію. |
-| `crypto_public_address` | string | Polygon/Ethereum-адреса гаманця (EIP-55) |
-| `hadron_kyc_status` | string | KYC-статус бенефіціара (default: `pending`); [KYC.1] зміна `crypto_public_address` скидає у `pending` (KYC чіпляється до адреси); рантайм-писача `approved` немає (Hadron знято зрізом W5), колонка й гейт — до W1 |
-| `lineage_cursor_at` / `lineage_cursor_log_id` | timestamp / bigint | **[MRV.1]** watermark-курсор lineage: позиція останнього TelemetryLog, спожитого mint-вікном (`lock_and_mint!` рухає монотонно — clock-regression clamp: верхня межа ≤ курсора → порожнє вікно, курсор стоїть — і лише разом зі створенням tx). NULL = мінтів ще не було → перше вікно чесно атрибутує всю історію дерева. Ціна: mint-лок тепер несе 1 indexed telemetry-SELECT (pick позиції) |
-| `credit_allowance_points` / `credit_allowance_at` | decimal(24,6) / timestamp | **[E.64, ⚖️ founder 2026-10-05/06]** відро ліміту зарахування телеметрії: залишок ліміту в **БАЛАХ** і мить, до якої його нараховано (лише вперед). NULL = гаманець ще не отримував бал телеметрії. Ставка й відро — [`05_03`](05_03_Tokenomics_SCC_and_SFC) E.64 |
-
-**Ключові методи:**
-
-| Метод | Опис |
-|-------|------|
-| `available_balance` | `balance - locked_balance` |
-| `lock_funds!(amount)` | **Резервує** `amount` у `locked_balance`; `balance` НЕ змінюється (reserve-, не move-семантика — див. нижче) |
-| `release_locked_funds!(amount)` | Знімає резерв із `locked_balance`; `balance` НЕ змінюється. Кличеться лише на ПРОВАЛЬНОМУ шляху (`fail`-подія tx + rollback-сервіс) — успішний мінт резерв не звільняє [E.66] |
-| `credit!(points)` | Зараховує РІВНО те, що дали: `with_lock { increment!(:balance, points) }` — жодного множника всередині. 🔴 **Дім зважування — ВИКЛИКАЧ, не метод** [ARCH.115]: `carbon_sequestration_coefficient` накладає `TelemetryUnpackerService` (`tree.tree_family&.weighted_growth_points(points)`), але зважене той з [E.64] передає в `credit_telemetry!` (рядок нижче), тож продакшн-викликачів у `credit!` сьогодні **нуль**. ⚠️ Ціна плутанини «метод ⟷ викликач» не редакційна: **другий писач балів** (Guild-виплата · backfill · ручна компенсація), що передасть сирі бали, дасть дубу −33% і сосні +25% — а звідти `lock_and_mint!` помножить помилку в незворотний мінт |
-| `credit_telemetry!(points, at:)` | **[E.64]** Зараховує бали КАДРУ ТЕЛЕМЕТРІЇ лише в межах відра (ставка — частка `MAX_SUPPLY` на дерево ≈ 1 370 балів/добу, відро 30 діб, перше зарахування — одна доба) і повертає ЗАРАХОВАНЕ; перевірка й приріст — під одним рядковим локом. Єдиний продовий писач телеметрії — `TelemetryUnpackerService#commit_telemetry`; `credit!` лишився для писачів поза телеметрією й відром не судиться. Не зважує (ARCH.115) |
-| `lock_and_mint!(points_to_lock, threshold, token_type)` | Повний цикл емісії SCC (курс — [`05_03`](05_03_Tokenomics_SCC_and_SFC)) |
-| `kyc_approved_for_minting?` | [KYC.1] Гейт мінтингу = статус БЕНЕФІЦІАРА адреси: власна адреса → власний статус; custodial (без власної) → успадковує `organizations.hadron_kyc_status` (гейт — [`05_02` — Крок E](05_02_Proof_of_Growth_Pipeline)) |
-| `broadcast_balance_update` | Turbo Stream оновлення UI |
-| `guard_mrv_evidence!` | **[MRV.1]** `before_destroy` (prepend) destroy-guard MRV-доказів: гаманець із settled/in-flight `blockchain_transactions` → abort (грошові докази незнищенні); чисто-pending видаляється. **[E.60]** + tx з `archive_batch_id` (будь-який статус, включно pending/failed) → abort: стемпнутий tx = член архів-батчу, видалення стерло б вікна, з яких відтворюється корінь, що поїхав on-chain (пін-воркер, якому це давало хибний `mismatch`, знято зрізом W5). **Межа (fable №2, звужена E.60):** лише failed-tx БЕЗ архів-членства не блокують destroy |
-
-> 🔴 **Семантика трьох величин — RESERVE, не MOVE (дім визначення; [ARCH.94] 2026-08-12).** `balance` — **gross**-лічильник: усе, що дерево заробило за життя; він НЕ спадає при мінті. `lock_and_mint!` лише інкрементить `locked_balance`, тобто позначає бали як сконвертовані, а `available_balance = balance − locked_balance` — те, що ще можна сконвертувати. **Move-семантика («`balance -= points`») тут структурно НЕМОЖЛИВА:** DB-констрейнт `wallets_balance_invariants` вимагає `locked_balance <= balance`, тож списання `balance` при зростанні `locked` падає `PG::CheckViolation`. ⚠️ **Практичний наслідок, куплений живим дефектом:** будь-який споживач, що вирішує «скільки можна змінтувати», мусить читати **`available_balance`**, ніколи `balance` — інакше з другого циклу він просить більше, ніж доступно. Так упав `EvaluateTreeBatchWorker` (сайзинг від gross) разом із селектором `TokenomicsEvaluatorWorker`, і так само раніше падав гард ESG-погашення ([ARCH.56]). 🔴 **І дзеркальний бік того самого визначення: `lock_and_mint!` блокує рівно СКОНВЕРТОВАНЕ (`tokens_to_mint × threshold`), а не запитане.** Некратний вхід (25 000 при порозі 10 000 → 2 монети) доти лишав 5 000 у `locked_balance` під нуль монет — і **назавжди**, бо locked за цією ж семантикою не звільняється взагалі. Клампінг тут не ховає помилку викликача, а виконує визначення колонки: блокувати більше, ніж сконвертовано, означало б, що `locked_balance` бреше про власний зміст. Розбіжність логується WARN'ом (живий викликач завжди передає кратне — гілка озброїлась би першим новим). ✅ **Винятків із цього визначення немає — жоден писач `balance` не зменшує** ([ARCH.95]), і ціна винятку не була б локальною: писач, що зменшує `balance`, переписав би офчейн-леджер балів заднім числом. ⚠️ «Скільки монет має гаманець» **не виводиться з балансових колонок узагалі** — це `blockchain_transactions.net_minted_supply`, і `available_balance` на це питання не відповідає (він про протилежний бік конвертації). ⊕ **Конверсію «бали → монети» рахують ДВІ арифметики, і це свідомо** (названо 2026-08-26, DOC-T.89): `EvaluateTreeBatchWorker` ділить BigDecimal, `Wallet#lock_and_mint!` — Float. Вони тотожні, доки тримаються ТРИ незалежні примуси: integer-typed `emission_threshold` (стереже гейт GOV.3), добуток `n·threshold < 2⁵³` (на 4 порядки вище `MAX_SUPPLY`), і невідʼємний `available_balance` (CHECK `wallets_balance_invariants` — інакше `.to_i` і `.floor` розійшлися б на відʼємних). ⚠️ **Перший, хто зробить поріг дробовим, зламає НЕ арифметику, а колонку `locked_points bigint`**: `converted_points` округлиться мовчки, а залишок осяде в `locked_balance` назавжди — той самий клас, що [ARCH.94]. ⛔ Не «уніфікувати» типи: прецедент FW.7 зійшов BigDecimal→Float СВІДОМО, бо тип обирає непорушний бік; тут непорушного боку немає, тож уніфікація нічого не ловить.
->
-> **[E.66] Toucan-prune:** `lock_for_toucan_bridge!` / `finalize_spend!` / `toucan_bridged_balance` видалено (flow DEAD, 0 enqueue-callerів; failure-path мав money-integrity діру — несиметричний rollback). Escrow-примітив воскресає з git ЛИШЕ якщо колись зʼявиться підстава — ⛔ **не «при E.20-go»: маркетплейс ⚫ won't-do ⚖️ 2026-08-24 з конституційної підстави, тож умова, записана тут, не настане** (escrow тут є ярусом гільдійської економіки, який [`05_05 §3.1`](05_05_Slashing_and_Risk_Policy) відкликав) (locked у mint-flow = «сконвертовано назавжди» by design — finalize не потрібен).
+> ⚫ **`Wallet`, `BlockchainTransaction`, `TelemetryArchiveBatch` — знято зрізом W1 2026-12-04** (⚖️ «П4 — W1», Q1 «одною міграцією» + Q2 «гаманець геть», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell); [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131): моделі, таблиці `wallets` (з CHECK `wallets_balance_invariants`), `blockchain_transactions` (RANGE-партиційована: батьківська + `_default` + `y2026m08…m11`) і `telemetry_archive_batches` — однією міграцією `RemoveW1MintData` разом із Polygon-мінтом SCC, зарахуванням балів у гаманець (відро E.64) і архів-батчем грошового lineage. Бали кадру лишаються в `telemetry_logs.growth_points`, у листі якоря v2 і в добових інсайтах (Б4). Висячі рядки `audit_logs` з `auditable_type = 'BlockchainTransaction'` лишаються (ланцюг хешів), їх ніхто не вантажить. Тіла секцій — тег `pre-w1-cut-2026-12-04`.
 
 ---
-
-### `BlockchainTransaction` — Незмінний Лог Web3
-
-**Включає:** `AASM`, `EthAddressValidatable`
-
-**Асоціації:**
-- `belongs_to :wallet` (optional)
-- `belongs_to :cluster` (optional)
-- `belongs_to :sourceable, polymorphic: true` (optional) — NaasContract (історичні рядки `ParametricInsurance` — до W1: модель знято зрізом W3, тип лежить рядком, читача `.sourceable` на довільному рядку немає)
-
-> ⚡ **Власник — ДЕРИВАЦІЯ, і дім її один: `#organization`** [UI.4, 2026-08-18]. Три ланки, у порядку: денормалізований ярлик гаманця (`wallets.organization_id` — nullable, **без бекфілу**: пишеться лише при народженні дерева) → ланцюг дерево→кластер → власний `cluster` рядка. **Це рівно та пара координат, якою резолвить `for_organization`**, і збіг тут несучий: розходження означало б, що рядок, ВИДИМИЙ в аудит-списку організації, адресується в чужий стрім або нікуди. ⚠️ Вужча форма `wallet&.organization_id || cluster&.organization_id` (вона живе в `record_money_audit_trail` і там доречна) читає ЛИШЕ колонку — для адресації стріму вона завузька.
-
-**Enums:**
-
-| Enum | Значення |
-|------|----------|
-| `token_type` | `carbon_coin(0) / forest_coin(1) / cusd(2) / usdc(3)` — 🔴 **це ВАЛЮТА рядка, і вона ⊥ `blockchain_network` (транспорт)** [ARCH.120]: агрегат `net_minted_supply` фільтрує саме тут і мережі не читає, тож чужа валюта під `:carbon_coin` мовчки підсумується намінтованим SCC. `usdc(3)` заведено рівно тому — Solana-мікровинагороди писались у USDC під `:carbon_coin`; другий писач `usdc` — Etherisc-виплата страховки (INS.1, 2026-11-04). ⚫ Обох писачів знято (W5 · W3); енум і рядки — до W1. ⛔ Валюти НАШИХ контрактів — `OWN_TOKEN_TYPES` (`carbon_coin` · `forest_coin`, скоуп `own_currency`): лише їхні рядки входять у мінт-воронку та її відкат, бо `:pending` чужої валюти теж бачать статус-сканери мінту ([`04_02`](04_02_Business_Logic_and_Services) `BlockchainMintingService`) |
-| `status` | `pending(0) / processing(1) / confirmed(2) / failed(3) / sent(4) / manual_review(5)` |
-
-**Ключові поля:**
-
-| Поле | Тип | Опис |
-|------|-----|------|
-| `amount` | decimal | Сума (> 0) **у МОНЕТАХ токена**, не в балах: mint пише сюди `tokens_to_mint = (points_to_lock / threshold).floor` (`Wallet#lock_and_mint!`), тобто вже сконвертоване. Парний `locked_points` тримає БАЛИ тієї самої операції — дві колонки одного рядка навмисно в різних одиницях, і плутанина між ними коштує 10 000× ([`05_03`](05_03_Tokenomics_SCC_and_SFC) — дім курсу) |
-| `direction` | string | **[ARCH.95]** Напрямок руху: `mint` (емісія) / `burn` (вилучення з обігу). `NOT NULL`, default `mint`. 🔴 Дискримінатор ОДИН для всіх агрегатів (`net_minted_supply`, `net_minted_by_cluster`, `#burn?`) — доти напрямок ДЕРИВУВАВСЯ з `sourceable_type = NaasContract`, і [ARCH.101] цю деривацію ратифікував на передумові «єдиний slash-шлях», яку тоді знімало ESG-погашення. ⛔ Знак `amount` напрямку НЕ несе: спалення пишеться ДОДАТНИМ. Писача `burn` немає з зрізу W2 (історичні рядки слешу несуть `sourceable`; інваріант `slash_intent_must_be_a_burn` пішов разом із писачем); колонка лишається дискримінатором і після зняття погашення ([ARCH.95] (В), 2026-10-26), бо «одна причина» — факт про сьогоднішніх писачів, не властивість ⊕ **Носій форми — `spec/quality/money_direction_home_spec.rb`** [DOC-T.89]: поведінку тримають піни (приклади «віднімає burn без sourceable …» у спеці моделі — обидві форми агрегату), а повернення самої ЗАБОРОНЕНОЇ ФОРМИ не стерегло ніщо. Виняток для дому свідомо вужчий за файл — burn-маркер (`BURN_SOURCEABLE_TYPE`, до W1) заборонений усередині агрегату |
-| `to_address` | string | Ethereum або Base58 (Solana) адреса |
-| `blockchain_network` | string | `evm / solana / celo` |
-| `tx_hash` | string | Хеш транзакції (required для sent/confirmed) |
-| `gas_price` / `gas_used` | decimal | EVM-газ |
-| `block_number` | bigint | Номер блоку |
-| `nonce` | bigint | EVM nonce |
-| `sent_at` | timestamp | Час відправлення в мемпул |
-| `confirmed_at` | timestamp | Час підтвердження в блокчейні |
-| `chainlink_request_id` | string | ID запиту Chainlink Oracle — PATH 1 мертвий з W5, колонка — до W1 |
-| `zk_proof_ref` | string | Посилання на ZK-proof IoTeX — PATH 1 мертвий з W5, колонка — до W1 |
-| `locked_points` | bigint | Заблоковані growth_points при мінтингу |
-| `cumulative_gas_cost` | numeric | Накопичені витрати на газ |
-| `telemetry_window_from_at/from_id` · `telemetry_window_to_at/to_id` | timestamp/bigint | **[MRV.1]** lineage-вікно вимірів mint-інтенту (від watermark-курсора Wallet до нового; пишеться в `lock_and_mint!` під wallet-локом). NULL = pre-lineage tx або non-mint |
-| `telemetry_merkle_root` | string(64) | **[MRV.1/ARCH.12]** Merkle-корінь вікна (leaf = `Mrv::TelemetryLeaf`); **fail-open** — nil легітимний (witness-фіча ніколи не блокує мінт). AuditLog-печатка = стан кореня НА МОМЕНТ status-переходу (attach йде post-commit — перший перехід теоретично може запечатати nil; bundle показує стан tx-рядка) |
-| `archive_batch_id` | bigint | **[E.60]** set-once membership архів-батчу (`belongs_to :archive_batch`, FK + btree): ставиться РАЗ атомарно зі створенням батчу (`Mrv::TelemetryArchiveBatchService`), re-dispatch реюзає stored root; НІКОЛИ не перевішується. Non-NULL = MRV-доказ → `Wallet#guard_mrv_evidence!` abort'ить destroy |
-| `telemetry_lineage_version` | integer | **[FW.66 (Б) · S8]** НАЙВИЩА версія листа у вікні — з тих самих рядків, що хешує корінь (`Mrv::LineageWindow.seal_for`; мінт до фліпу FW.2 — 1, вікно з CCM-рядком — 2); NULL — порожнє вікно чи збій кореня (fail-open), не вигадана (tx до S8 несуть `1` і на порожніх вікнах — canopy у Фазі ∅ таких не має). v2-payload декларує версію сам |
-
-**AASM:**
-- `process` (pending→processing)
-- `mark_as_sent(tx_hash)` (pending/processing→sent)
-- `confirm(block_num, gas_cost)` (sent/processing/**manual_review**→confirmed)
-- `fail(reason)` (any→failed, вкл. **manual_review**)
-  - 🔴 **[ARCH.115, 2026-08-29] `manual_review` доти був станом БЕЗ ВИХОДУ, і ціна цього не реєстрова.** Подій із `from: :manual_review` було НУЛЬ, тож ескальований рядок лишався там назавжди; а `net_minted_supply` рахує лише `:confirmed`, отже монети, що **ймовірно існують on-chain**, дорівнювали нулю для L1-якоря ([`05_04 §3`](05_04_Ethereum_L1_State_Anchor)) і для бази розміру спалення ([`05_05 §3`](05_05_Slashing_and_Risk_Policy)) — НАЗАВЖДИ. Єдиним фактичним шляхом лишався сирий SQL повз валідації й аудит-хук, тобто саме те, що картка `EthereumAnchor` нижче називає забороненим.
-  - 🔑 **ДЕ стоїть гард — і це головне в цій формі.** Подія широка, а від авто-резолву захищає СПОЖИВАЧ: `BlockchainConfirmationWorker.confirmation_scope` виключає `:manual_review` (обидві гілки, включно з `rescue`-фолбеком); два Solana-сайти, що несли явний `&& !tx.status_manual_review?`, знято зрізом W5 разом із Solana-ногою. Форма — дзеркало ратифікованого [ARCH.66] в `EthereumAnchor`. ⛔ **Не «спрощувати» цей гард назад до самого `may_confirm?`** (і не повертати форму `tx.confirm! if tx.may_confirm?` на новому сайті): доти предикат був гардом ВИПАДКОВО (подія не приймала стан), і після цієї зміни він віддає `true` — тобто спрощення тихо вмикає авто-резолв, проти якого ескалація й існує (CLAUDE §6 «не авто-резолвити»). Виміряно на собі: Solana-сайти впали саме так, і спіймала їх сюїта, не ревʼю.
-  - 🔴 **ДРУГА обовʼязковість того самого споживача, і її бракувало 9 діб — до інциденту canopy 2026-09-07.** Скоуп широкий не лише щодо `:manual_review`: `confirmation_scope` не фільтрує **термінальні** стани взагалі, тож повторний прогін на тому самому хеші (retry · sweeper `ARCH.55` · дубль-enqueue) бачить і вже-`confirmed` рядки. А події ідемпотентні **асиметрично**: `fail` приймає `:failed` — але цю ідемпотентність ОПЛАЧЕНО явним гардом усередині хука (`release_locked_points_on_fail! if aasm.from_state != :failed`), — тоді як `confirm` `:confirmed` не приймає. Тому споживач **мусить розділяти множину сам**: `settled, actionable = txs.partition(&:status_confirmed?)`. ⚠️ Ціна пропуску не «шумний Sentry»: виклик іде всередині `ActiveRecord::Base.transaction`, тож на батчі зі ЗМІШАНИМИ станами виняток на одному рядку відкочував підтвердження СУСІДІВ — такий батч не сходився ніколи (реально: 441 подія Sentry + 47 джоб у DeadSet на одному `tx_hash`). ⛔ **І лік НЕ в тому, щоб зробити подію самолупною**: її `before`-хук штампує `confirmed_at`, а по цій колонці `TreeChronicleService` сортує й датує хроніку дерева — самолуп переставив би дату on-chain події на час RETRY, тобто «чистіший» фікс тихо фальсифікував би свідчення ([`00_01 §1.1`](00_01_Vision_Mission_and_Roadmap)). 🔑 Дзеркальна вимога до revert-гілки: там уже-`confirmed` рядок є **РОЗБІЖНІСТЮ** з ланцюгом (reorg або наша помилка), не повтором — його не чіпають автоматично й про нього кричать поіменно. Периметр перевірено: `confirm!` мав 4 сайти, решта три огороджені ярусом вище (`CeloConfirmationWorker` — `unless tx.status_sent?`, знятий зрізом W5; `MintingRollbackService` — `return if tx.status.in?(...)`; обидва Solana — `may_confirm? && !status_manual_review?`, зняті зрізом W5), і по всьому дереву це ЄДИНИЙ сайт, де транзакція обгортає цикл по колекції з різнорідними станами.
-- `escalate_to_review(reason)` (pending/processing/sent/failed→manual_review) — **[DOUBLE-SPEND GUARD]**: tx_hash вже існує або стан на блокчейні невідомий; кошти залишаються у `locked_balance` до ручної звірки
-- `after_update_commit :record_money_audit_trail, if: :saved_change_to_status?` — **[MRV.1/ARCH.57]** кожна зміна статусу (AASM І raw `update!`) пише SHA-256 `AuditLog`-ланцюг ПІСЛЯ commit (AASM `after_all_transitions` файрив ДО персистенції → phantom-рядок на rollback; event-ім'я зберігається з freshness-guard'ом, fallback = state-based `blockchain_tx_to_*`); actor=`oracle_executioner`, metadata from/to/tx_hash; org-резолюція `wallet&.organization_id || cluster&.organization_id` — cluster-sourced рухи (Celo reward, last-tree slash; `wallet=nil`) атрибутуються через кластер; без org/actor — WARN-skip, tx не валимо
-- `scope :in_flight` (recent `:pending`/`:sent`) — **[ARCH.45]** intent-marker idempotency guard (дзеркало `EthereumAnchor.in_flight`): на retry ловить on-chain↔DB crash-window для slash (і Solana payout — до зрізу W5) проти double-pay / double-burn ([`04_02 §4/§10`](04_02_Business_Logic_and_Services))
-
-**Методи:** `find_with_partition_pruning(id, created_at = nil)` _(клас)_, `net_minted_supply(token_type)` _(клас)_, `net_minted_by_cluster(cluster_ids, token_type)` _(клас)_, `burn?`, `signed_amount`, `explorer_url`, `solana_network?`, `celo_network?`, `broadcast_status_change`.
-
-**Скоупи власності:** `.for_organization(org_id)` · `.for_cluster(cluster_id)` — обидва резолвлять ДВОМА гілками (гаманці ∪ прямий `cluster_id`), бо cluster-sourced рухи живуть із `wallet: nil` (Celo-reward, слеш останнього дерева). Одногілковий `joins(wallet: :tree)` їх не бачить — і саме ці рядки найбільші за сумою.
-
-> 🔴 **[ARCH.98] Це ОБОВʼЯЗКОВИЙ вхід для будь-якого org-читача транзакцій, і ось чому правило сформульоване так різко.** `joins(wallet: …)` — це **INNER JOIN**, тож рядок із `wallet_id IS NULL` для нього не існує; виміряно рантаймом — стара форма бачила `0`, `for_organization` бачить `1` на тому самому наборі. Форма стояла в **пʼятьох** живих читачах одразу (фінзвіт · аудит-список · lookup за id · стрічка дашборда · MRV-lineage) і поширювалась КОПІЮВАННЯМ — коментар `Mrv::LineageReportService` прямо називав `ReportsController#financial_summary` своїм «прецедентом». Ціна різна: на екрані це неповний список, на `#find_transaction` — **404 за прямою адресою на власні гроші організації**, а в lineage — неповний ДОКАЗ на виданий кредит (ISO 14064/Verra). ⚠️ Сюїта клас не бачила за побудовою: кожна фікстура створює транзакцію ЧЕРЕЗ гаманець, тож `wallet: nil` у прикладах не траплявся жодного разу.
-
-> **[ARCH.97/ARCH.96] `net_minted_supply(token_type)` — One-Home «скільки монет реально в обігу».** Σ(`confirmed` mints) − Σ(`confirmed` burns) для одного типу токена; burn розпізнається **колонкою `direction`** ([ARCH.95]; slash-інтент пишеться з ДОДАТНИМ `amount`, тож знак сумі його не видає, а `sourceable_type` після ARCH.95 відповідає на інше питання — «який burn є слешем»). Chainable — комбінується з `.for_cluster` / `.for_organization`. **Незворотних споживачів після W2 немає:** база розміру спалення ([`05_05 §3`](05_05_Slashing_and_Risk_Policy) — надгробок) пішла з виконавцем слешингу зрізом W2 (2026-12-03), а L1-якір цього агрегату більше не читає ([DOC-T.131], [`05_04 §3`](05_04_Ethereum_L1_State_Anchor)). ⚠️ Перелік ведеться іменами, не числом: переказ, що НАЗИВАЄ споживачів, гниє тихіше за код. Читальні сайти (`ChainAuditService`, дашборд-поверхні) сюди свідомо не входять — вони не роблять незворотного, але успадковують ту саму величину. ⚠️ Величина **не кумулятивна** — slash її зменшує; для «скільки взагалі колись намінтили» це НЕ той метод.
-
-> 🔴 **[ARCH.103] `net_minted_by_cluster(cluster_ids, token_type)` — БАТЧЕВА форма того самого агрегату, і вона є третьою ФОРМОЮ, а не третьою КОПІЄЮ.** Віддає `{cluster_id => BigDecimal}` одним запитом; дискримінатор напрямку той самий (колонка `direction`, [ARCH.95]). Заведено під СПИСКОВІ поверхні: після присуду про кластерну семантику кожен рядок списку контрактів питав би власний агрегат. ⊥ **Координата резолвиться `COALESCE(trees.cluster_id, blockchain_transactions.cluster_id)`, і це НЕ те саме, що `for_cluster`:** той бере координати через **OR**, тобто рядок з ОБОМА порахувався б у двох кластерах, а `COALESCE` — лише в одному. Сьогодні обидві форми дають однакову відповідь **лише через конвенцію писачів** (слеш ставить координати взаємовиключно; мінт і страховка — лише гаманець; Celo — лише кластер; ⊕ писача Celo знято зрізом W5, рядки — до W1), а не через схему; тому рівність тримає пін у `blockchain_transaction_spec`, і перший писач з обома координатами розвів би список і деталку мовчки. 🔴 **Нуль ТУТ виміряний, а не фабрикований**, і межу треба тримати поруч із сусідами: кластер, відсутній у хеші, має емісію `0`, бо агрегат ВИКОНАВСЯ і підтверджених рухів немає — читач мусить робити `fetch(id, 0)`, а не `[id]`. Намалювати на такому кластері «не виміряно» було б [`ARCH.84`](00_07_Action_Plan_Tracker) навиворіт: приховати вимір замість вигадати його. ⚠️ **Часового вікна немає свідомо** — питання звучить «скільки намінтовано за ВЕСЬ час», тож будь-яка межа змінила б ВІДПОВІДЬ, а не лише вартість (партиційний прунінг тут структурно незастосовний, прецедент — `PERF.1`).
-
-> 🔴 **[ARCH.101] НАПРЯМОК руху — деривація, і в неї ДВА споживачі різної форми, тож дім тримає саме ЗНАЧЕННЯ.** `BURN_SOURCEABLE_TYPE` читають SQL-агрегат вище **і** рядковий предикат `#burn?`, яким користується UI (⊕ після [ARCH.95] обидва читають колонку `direction`; константа лишається до W1 як ознака слешу, споживачів у коді з зрізу W2 немає): той самий літерал, написаний двічі, розійшовся б тихо (обидві сторони «present» для будь-якого гейта). ⚠️ Вага цього не бухгалтерська: доти стрічка дашборда друкувала кожну транзакцію як «⬢ Minted … SCC», тобто **спалення показувалось емісією, приписаною конкретному дереву за DID** — знак `amount` напрямку не видає за побудовою (`validates numericality: greater_than: 0`). Правило для будь-якого читача: питання «мінт це чи burn» має рівно одну відповідь у застосунку, і вона НЕ виводиться зі знака суми. ✅ **Дисплей-половина (⚖️ 08-20): `#signed_amount`** — знак входить у число (−X для спалення) ОДНИМ домом на всіх екранних читачів (обидва леджери · tx-show · стрічка); НЕ для дроту (JSON/CSV віддають сирий `amount` + деривацію окремим полем) і НЕ для агрегатів (там SQL-CASE). Екранний бік і межа кольору → [`04_04 §12.14`](04_04_Phlex_UI_and_Tailwind).
-
-> **`find_with_partition_pruning`** — partition-aware lookup: при наявності `created_at` додає `WHERE created_at IN [time, time+1s)`, дозволяючи PostgreSQL звернутись до однієї партиції (`O(log N)`) замість глобального сканування (`O(P×log N)`). ⚠️ **Переліку викликачів тут НЕМА свідомо** [PERF.1, 2026-08-15]: доти стояло «в `ApplicationWeb3Worker` **та контролері**» (однина) при семи живих сайтах у двох контролерах, сервісі й трьох воркерах — тобто картка занижувала периметр рівно тієї форми, яку інваріант наказує ВЖИВАТИ, і читалась як «це вузький випадок». Список викликачів volatile за побудовою; беріть його прогоном (`rg -n find_with_partition_pruning app/`), а не звідси. Клієнтський параметр — `?created_at=ISO8601`.
-
-**Масштабування:** Таблиця переведена на PostgreSQL Declarative RANGE Partitioning по `created_at` (місячні партиції). Composite PK `(id, created_at)` — вимога partitioning. `self.primary_key = "id"` — Rails використовує `id` для `dom_id` та асоціацій. Всі 8 індексів перестворені (автоматично пропагуються на партиції). `PartitionMaintenanceWorker` тепер підтримує `blockchain_transactions` поряд з `telemetry_logs` та `gateway_telemetry_logs`.
-
----
-
-### `TelemetryArchiveBatch` — Реєстр Архів-Батчів (E.60 Фаза 1б)
-
-Один рядок = один `archive_root` mint-диспатчу (mint-anchored батч → `mint(bytes32)` → пін артефакту). Механіка/семантика — One-Home [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline); тут — модель-факти:
-
-| Поле / аспект | Опис |
-|------|------|
-| `archive_root` | string(64), **nullable** + partial-unique `(archive_root, token_type) WHERE archive_root IS NOT NULL` — NULL-root легальний для `build_failed` (слід збою) і `superseded`-через-`abandon_repair!` (невиправний слід), обидва поза unique; zero32 у реєстрі НІКОЛИ не зберігається (derived-only on-chain) |
-| `status` | integer-enum prefix: `pending`/`pinned`/`build_failed`/`mismatch`/`retention_expired`/`superseded`. **CAS-переходи** (`with_lock`-гарди — прецедент `EthereumAnchor` ARCH.66): стани `pinned`/`mismatch`/`retention_expired`/`superseded` писав пін-воркер, знятий зрізом W5 ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131) разом із CAS-переходами моделі; enum лишається, бо рядки в цих станах можуть існувати, а новий рядок народжується `pending` або `build_failed` (`Mrv::TelemetryArchiveBatchService`) |
-| `tx_ids` | jsonb — snapshot-слід диспатчу (авторитетне членство = `blockchain_transactions.archive_batch_id`, set-once) |
-| `txs_created_from` / `txs_created_to` | timestamp ×2 — `created_at`-межі tx-набору диспатчу: доти pin-/repair-воркер (знятий зрізом W5) ніс їх у КОЖЕН read-back по партиційованій `blockchain_transactions` (partition-pruning; id-only lookup сканував би кожну партицію) |
-| `leaf_count` / `tx_count` / `ipfs_cid` / `tax_rate_applied` / `error_message` | лічильники + Pinata-CID артефакту (писача з W5 немає) + застосована tax-rate + слід збою (≤500). 🔴 **`tax_rate_applied` = `nil`, коли податку НЕ стягували** — заповнюється з One-Home предиката `BlockchainMintingService#taxing?` (тип І стан пулу), не з самого типу токена [DOC-T.89]; доти поле стверджувало ставку на кожному carbon-диспатчі незалежно від того, чи пул її потребував. ⚠️ Запис **set-once** — усередині блоку `create_or_find_by`, тож повторний диспатч по НАЯВНОМУ батчу успадковує ставку творця; це коректно (той самий root ⇒ той самий tx-набір), але означає, що поле описує момент СТВОРЕННЯ рядка, не момент останнього мінта. Дім умови — розділ Dynamic Tax у [`05_03`](05_03_Tokenomics_SCC_and_SFC) |
-| Індекси | partial-unique вище + `(status, updated_at)` (обслуговував reconcile-скоуп, знятий зрізом W5; індекс іде з таблицею у W1) |
 
 ### `NaasContract` — Nature-as-a-Service Контракт
 
@@ -1323,7 +1173,7 @@ active/draft ──cancel──► cancelled
 |------|-----|------|
 | `severity` | enum | `low(0) / medium(1) / critical(2)` |
 | `message_key` | string | **Який саме інцидент** — ключ у `alerts.messages.*` (усі локалі). Проза НЕ зберігається: алерт народжується у воркері, де локалі глядача не існує, тож готовий рядок замерзав би однією мовою назавжди |
-| `message_params` | jsonb | **Виміряні значення** для інтерполяції (`did`, `voltage_mv`, `temperature_c`, `acoustic_events`, `z_value`, …) — те, що від мови не залежить. ⊕ **Enum-параметр теж їде СИРИМ** (`token_type`), а мітку збирає читач у момент показу: `PARAM_LABEL_RESOLVERS` конвертує named-параметри через label-дім (`BlockchainTransaction.token_type_label`) в обох читачах — `#message` і `#resolution_texts` (⚖️ 2026-08-20; готова мітка в JSONB заморозила б локаль продюсера) |
+| `message_params` | jsonb | **Виміряні значення** для інтерполяції (`did`, `voltage_mv`, `temperature_c`, `acoustic_events`, `z_value`, …) — те, що від мови не залежить. ⊕ **Enum-параметр теж їде СИРИМ** (`token_type`), а мітку збирає читач у момент показу: `PARAM_LABEL_RESOLVERS` конвертує named-параметри через label-дім (резолвер `token_type` знято зрізом W1 разом із мінтом) в обох читачах — `#message` і `#resolution_texts` (⚖️ 2026-08-20; готова мітка в JSONB заморозила б локаль продюсера) |
 | ~~`message`~~ | — | **Колонки НЕМА**. `EwsAlert#message` — це МЕТОД-рендер: `I18n.t("alerts.messages.<key>", **params, default: key.humanize)`. Fail-open на невідомий ключ, `nil` за порожнього. Присутність несе валідація на `message_key` — не на `message`, інакше кожен `save` гнав би I18n-лукап заради того самого висновку |
 | `resolved_at` | datetime | Час вирішення |
 | `assigned_to_id` | bigint, FK→users, nullable | **[E.20]** Виконавець, що взяв тривогу. Пишуть лише `EwsAlert#claim!`/`#release!` — обидва вимагають `status_active?`, тож приєднання ПІСЛЯ резолюції неможливе за побудовою. Претензія лише на нічию (`AlreadyAssigned` → 409); відпустити може виконавець **АБО** admin+ (`NotAssignee` → 403), інакше хибний клік замикав би тривогу назавжди. ⛔ **Третього дієслова — прямого ПЕРЕХОПЛЕННЯ чужої тривоги — свідомо НЕМА** (⚖️ founder 2026-08-28): сценарій «А поїхав, їде Б» закривають наявні примітиви (`release!` дозволений і admin+, тож адмін відпускає — Б бере), а будь-яка форма односкладового перехоплення сьогодні була б здогадом про робочий процес, якого ще ніхто не проходив; тригер перегляду — перша реальна колізія в полі, не аналогія. |
@@ -1504,7 +1354,7 @@ active/draft ──cancel──► cancelled
 
 ### `SystemParameter` — Адмін-сховище протокольних констант
 
-**Призначення:** Сховище протокольних параметрів із кешованими lookups і fallback на default. Писачі: `db/seeds.rb` (dev/test і перезасів canopy), продовий бутстрап `governance:seed_parameters` (OPS.38 — не DAO, попри неймспейс) і консоль із `source: "admin"` (бутстрап перезаписує СВОЇ два рядки — `dynamic_tax_rate`, `insurance_pool_threshold` — поки вони на `default`). On-chain-шлях (`ProtocolParameters.sol` → воркер синку) знято зрізом W4 ([`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W4»). **Межі** колишніх on-chain-ключів мають один дім — `SystemParameter::BOUNDS`, і модель накладає їх на КОЖЕН запис (`before_validation :apply_declared_bounds`), тож колонки `min_value`/`max_value`/`value_type`/`category` такого рядка похідні; запінено в `spec/models/system_parameter_spec.rb` (зокрема консольне створення); чотири ключі кривої слешингу в `BOUNDS` знято зрізом W2 (2026-12-03) · тіло — тег `pre-w2-cut-2026-12-03`. Створення рядка не аудитується, зміна значення — так (ARCH.57, нижче).
+**Призначення:** Сховище протокольних параметрів із кешованими lookups і fallback на default. Писачі: `db/seeds.rb` (dev/test і перезасів canopy) і консоль (продовий бутстрап `governance:seed_parameters` разом із `BOUNDS` і ключами емісії/Dynamic Tax знято зрізом W1) із `source: "admin"` (бутстрап перезаписує СВОЇ два рядки — `dynamic_tax_rate`, `insurance_pool_threshold` — поки вони на `default`). On-chain-шлях (`ProtocolParameters.sol` → воркер синку) знято зрізом W4 ([`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W4»). **Межі** колишніх on-chain-ключів мають один дім — `SystemParameter::BOUNDS`, і модель накладає їх на КОЖЕН запис (`before_validation :apply_declared_bounds`), тож колонки `min_value`/`max_value`/`value_type`/`category` такого рядка похідні; запінено в `spec/models/system_parameter_spec.rb` (зокрема консольне створення); чотири ключі кривої слешингу в `BOUNDS` знято зрізом W2 (2026-12-03) · тіло — тег `pre-w2-cut-2026-12-03`. Створення рядка не аудитується, зміна значення — так (ARCH.57, нижче).
 
 > ⚡ **ІНВАРІАНТ ДОСТАВКИ [ARCH.104, 2026-08-19]: засіяний ключ мусить мати канал, яким його значення доходить до поведінки** — його читає код (`SystemParameter.current(:key)`); другого каналу (мапи on-chain-синку, з якої ключ виставляв DAO) з W4 немає. Правило не нове: `db/seeds.rb` оголошував його для Lorenz-ключів («запис, якого жоден споживач не читає, був би пасткою»), просто застосовувалось воно до однієї гілки — а вісім сусідніх рядків його порушували.
 >
@@ -1529,9 +1379,9 @@ active/draft ──cancel──► cancelled
 | `updated_by_id` | bigint | FK → User (хто оновив) |
 
 **Публічний API:**
-- `SystemParameter.current(:emission_threshold, default: 10_000)` — кешований lookup (TTL 24h), повертає typed value або default. 🔴 Міняти значення — ЛИШЕ через модель (`update!`): кеш гасить `after_commit :invalidate_cache`, а raw-SQL лишає кешоване значення — і кешований ПРОМАХ (`MISS_SENTINEL`) — до 24 год (урок фліпу kill-switch INS.1, §🗄️ [`00_07`](00_07_Action_Plan_Tracker))
-- `SystemParameter.current_values(emission_threshold: 10_000, dynamic_tax_rate: 0.02)` — batch lookup кількох параметрів
-- `SystemParameter.set("dynamic_tax_rate", "0.03", updated_by: admin, source: "admin")` — оновлення з аудит-трейлом: окрім row-колонок (`updated_by`/`source`), **[ARCH.57]** value-мутація (`after_update_commit if: :saved_change_to_value?`, концерн `Auditable`) пише tamper-evident рядок `system_parameter_changed` у **глобальний (org=nil) hash-ланцюг** AuditLog; bootstrap-create (seeds) свідомо не аудитується
+- `SystemParameter.current(:tree_silence_threshold_hours, default: 24)` — кешований lookup (TTL 24h), повертає typed value або default. 🔴 Міняти значення — ЛИШЕ через модель (`update!`): кеш гасить `after_commit :invalidate_cache`, а raw-SQL лишає кешоване значення — і кешований ПРОМАХ (`MISS_SENTINEL`) — до 24 год (урок фліпу kill-switch INS.1, §🗄️ [`00_07`](00_07_Action_Plan_Tracker))
+- `SystemParameter.current_values(tree_silence_threshold_hours: 24, oracle_min_balance_eth: 0.01)` — batch lookup кількох параметрів
+- `SystemParameter.set("tree_silence_threshold_hours", "48", updated_by: admin, source: "admin")` — оновлення з аудит-трейлом: окрім row-колонок (`updated_by`/`source`), **[ARCH.57]** value-мутація (`after_update_commit if: :saved_change_to_value?`, концерн `Auditable`) пише tamper-evident рядок `system_parameter_changed` у **глобальний (org=nil) hash-ланцюг** AuditLog; bootstrap-create (seeds) свідомо не аудитується
 
 **Валідації:**
 - `key` — presence, uniqueness, format `/\A[a-z][a-z0-9_]*\z/`
@@ -1542,7 +1392,7 @@ active/draft ──cancel──► cancelled
 
 **Кешування:** `after_commit :invalidate_cache`. Ключ: `"system_parameter:#{key}"`. TTL: 24 години.
 
-**Використовується (GOV.1 read-path):** `TokenomicsEvaluatorWorker.emission_threshold` (курс конверсії; One-Home для `EvaluateTreeBatchWorker`/`OracleVisionsController`), `BlockchainMintingService` (`dynamic_tax_rate`, `insurance_pool_threshold`); до W4 — ще й воркер on-chain-синку (знято разом із `ProtocolParameters`); читачі кривої слешингу — знято зрізом W2 (2026-12-03) · тіло — тег `pre-w2-cut-2026-12-03`. ⚠️ `SilkenNet::Attractor` свідомо НЕ читає (Lorenz = DCI-locked константи, FW.7 — [`03_04 §1.2`](03_04_mruby_Lorenz_Attractor)).
+**Використовується (read-path):** `TreeStalenessSweepWorker` (`tree_silence_threshold_hours`), `Ethereum::StateAnchorService` / `EthereumAnchorSamplerWorker` (`oracle_min_balance_eth`). Читачі ключів емісії й Dynamic Tax (`TokenomicsEvaluatorWorker.emission_threshold`, `BlockchainMintingService`) знято зрізом W1.
 
 ---
 
@@ -1593,8 +1443,8 @@ supervisor_approved/active ──fail_with(reason)──► failed
 ```
 AuditLog, Session, EthereumAnchor
 ActuatorCommand, MaintenanceRecord
-BlockchainTransaction, TelemetryLog, GatewayTelemetryLog, AiInsight, EwsAlert
-Wallet, DeviceCalibration
+TelemetryLog, GatewayTelemetryLog, AiInsight, EwsAlert
+DeviceCalibration
 Actuator, HardwareKey
 Tree, TinyMlModel, TreeFamily
 Gateway
@@ -1621,13 +1471,13 @@ Cluster, User, Organization
 Мусять сідатись **окремою idempotent rake-таскою** (НЕ через `db/seeds.rb`, бо той на слоті `production` fail-closed). Носій виклику з 2026-09-03 — `.kamal/hooks/post-deploy`: після КОЖНОГО `kamal deploy` (обидва слоти) він запускає в одноразовому контейнері `web`-ролі композицію продового bootstrap ([`00_07`](00_07_Action_Plan_Tracker) OPS.38):
 
 ```bash
-bin/rails governance:bootstrap        # oracle_executioner (money-audit актор; без нього record_money_audit_trail
-                                      # мовчки не пише НІЧОГО) + governance:seed_parameters + ОДНА TreeFamily
+bin/rails governance:bootstrap        # oracle_executioner (системний аудит-актор; без нього record_audit_trail!
+                                      # системних дій мовчки не пише НІЧОГО) + ОДНА TreeFamily
                                       # (*Pinus sylvestris*; числа оголошено провізорними в самому рядку — ⚖️ 2026-09-03 OPS.38)
-bin/rails governance:seed_parameters  # лише UPSERT dynamic_tax_rate + insurance_pool_threshold
+                                      # (governance:seed_parameters — UPSERT Dynamic Tax — знято зрізом W1)
 ```
 
-Обидві таски ідемпотентні (повторний запуск не дублює, актора не чіпає, DAO-промотовані поля зберігає); `web`-роль обрано, бо її несе кожен деплой і вона не несе жодного підписного ключа — одноразовий runner ніколи не бутиться підписантом.
+Таска ідемпотентна (повторний запуск не дублює, актора не чіпає); `web`-роль обрано, бо її несе кожен деплой і вона не несе жодного підписного ключа — одноразовий runner ніколи не бутиться підписантом.
 
 ---
 
@@ -1643,8 +1493,6 @@ bin/rails governance:seed_parameters  # лише UPSERT dynamic_tax_rate + insur
 | `ai_insights` | `idx_ai_insights_reasoning_fts` | GIN (tsvector) | Повнотекстовий пошук по `reasoning->>'description'` — використовується scope `search_reasoning` |
 | `ai_insights` | `index_ai_insights_on_source_log_ids` | GIN | Пошук по масиву log IDs |
 | `telemetry_logs` | `idx_telemetry_logs_bio_status_created` | BTREE (ONLY) | Фільтр аномалій |
-| `telemetry_logs` | `idx_telemetry_logs_oracle_dispatched` | PARTIAL | oracle_status = 'dispatched' |
-| `telemetry_logs` | `idx_telemetry_logs_oracle_failed` | PARTIAL | oracle_status = 'failed' |
 | `gateway_telemetry_logs` | `idx_gateway_telemetry_logs_queen_uid_created` | BTREE (ONLY) | Зв'язок через uid |
 | `actuator_commands` | `index_actuator_commands_on_idempotency_token` | UNIQUE | Захист від дублів |
 | `actuator_commands` | `index_actuator_commands_on_expires_at` | PARTIAL | status IN (0,1) |
@@ -1655,14 +1503,6 @@ bin/rails governance:seed_parameters  # лише UPSERT dynamic_tax_rate + insur
 | `audit_logs` | `index_audit_logs_on_org_and_created` | BTREE DESC | Пагінація аудиту |
 | `audit_logs` | `index_audit_logs_on_ip_address` | PARTIAL | ip_address IS NOT NULL |
 | `bio_contract_firmwares` | `index_bio_contract_firmwares_on_is_active` | PARTIAL | is_active = true |
-| `blockchain_transactions` | `index_blockchain_transactions_on_wallet_id` | BTREE | FK lookup по wallet |
-| `blockchain_transactions` | `index_blockchain_transactions_on_wallet_id_and_status` | BTREE | Фільтр транзакцій по статусу для wallet |
-| `blockchain_transactions` | `index_blockchain_transactions_on_cluster_id` | BTREE | FK lookup по cluster (slashing-аудит) |
-| `blockchain_transactions` | `index_blockchain_transactions_on_tx_hash` | PARTIAL (WHERE tx_hash IS NOT NULL) | `BlockchainConfirmationWorker` lookup; виключає pending/processing |
-| `blockchain_transactions` | `index_blockchain_transactions_on_block_number` | BTREE | Запити по номеру блоку |
-| `blockchain_transactions` | `index_blockchain_transactions_on_confirmed_at` | BTREE | Часові запити підтверджених TX |
-| `blockchain_transactions` | `index_blockchain_transactions_on_sourceable` | BTREE (sourceable_type, sourceable_id) | Поліморфний зворотній lookup |
-| `blockchain_transactions` | `index_blockchain_transactions_on_chainlink_request_id` | BTREE | Chainlink Oracle correlation — PATH 1 мертвий з W5, індекс — до W1 |
 
 ---
 
@@ -1690,8 +1530,6 @@ Organization
   │     ├── NaasContracts (restrict_with_error)
   │     ├── EwsAlerts (delete_all)
   │     └── AiInsights polymorphic (delete_all)
-  ├── Wallets (nullify)
-  │     └── BlockchainTransactions (nullify [ARCH.57]) ← PARTITION
   └── AuditLogs (restrict_with_error) ← журнал переживає Org [ARCH.57]
 
 User
@@ -1729,13 +1567,13 @@ Polymorphic:
 | **GREATEST для race conditions** | `mark_seen!` в Tree та Gateway — атомарне оновлення без дублів |
 | **delete_all для масових таблиць** | Телеметрія, тривоги, логи, ActuatorCommands — уникнення OOM при DELETE |
 | **restrict_with_error для фінансів** | NaasContract, Users — захист аудит-слідів |
-| **Партиціонування по місяцях** | telemetry_logs, gateway_telemetry_logs, blockchain_transactions — **прунінг ЗАПИТІВ** (планувальник пропускає непотрібні листи). SSOT — `PartitionMaintenanceWorker::PARTITIONED_TABLES` (3 таблиці). ⚠️ НЕ «прунінг старих даних» — це інша спроможність, і її НЕМА: `DETACH`/`DROP PARTITION` в `app/`/`lib/` нуль (ручний DETACH — лише рунбук [`06_06 §5.5`](06_06_Disaster_Recovery_and_Backup)), воркер партиції лише СТВОРЮЄ; ширину вікна ухвалено (⚖️ 2026-11-04, 24 міс., «архівувати → звірити → DROP» — `DOC.8` у [`04_01 §3`](04_01_Data_Models_and_Entities)), а механізму її виконання ще не існує ([`05_04`](05_04_Ethereum_L1_State_Anchor) це визнає). Тобто листів стає +1 щомісяця назавжди, доки його не збудують. ⚠️ **Ключ прунінгу парситься `Time.zone.iso8601`, ніколи голим `Time.iso8601`** [ARCH.92]: другий читає зону ПРОЦЕСУ, тож рядок без суфікса зсуває СЕКУНДНЕ вікно на UTC-офсет хоста — і промах тут не сповільнює, а віддає порожньо (`first!` → `RecordNotFound` повз наявний `rescue`). Обидва хелпери додатково вимагають, щоб рядок НІС ЧАС: `Time.zone.iso8601` приймає голу дату як північ, і без гарда це дало б вікно навколо 00:00:00 замість чесного fallback'у. Механізм і посайтові присуди → [`04_03 §1.3б`](04_03_REST_API_v1_Reference) |
+| **Партиціонування по місяцях** | telemetry_logs, gateway_telemetry_logs — **прунінг ЗАПИТІВ** (планувальник пропускає непотрібні листи). SSOT — `PartitionMaintenanceWorker::PARTITIONED_TABLES` (2 таблиці; `blockchain_transactions` знято зрізом W1). ⚠️ НЕ «прунінг старих даних» — це інша спроможність, і її НЕМА: `DETACH`/`DROP PARTITION` в `app/`/`lib/` нуль (ручний DETACH — лише рунбук [`06_06 §5.5`](06_06_Disaster_Recovery_and_Backup)), воркер партиції лише СТВОРЮЄ; ширину вікна ухвалено (⚖️ 2026-11-04, 24 міс., «архівувати → звірити → DROP» — `DOC.8` у [`04_01 §3`](04_01_Data_Models_and_Entities)), а механізму її виконання ще не існує ([`05_04`](05_04_Ethereum_L1_State_Anchor) це визнає). Тобто листів стає +1 щомісяця назавжди, доки його не збудують. ⚠️ **Ключ прунінгу парситься `Time.zone.iso8601`, ніколи голим `Time.iso8601`** [ARCH.92]: другий читає зону ПРОЦЕСУ, тож рядок без суфікса зсуває СЕКУНДНЕ вікно на UTC-офсет хоста — і промах тут не сповільнює, а віддає порожньо (`first!` → `RecordNotFound` повз наявний `rescue`). Обидва хелпери додатково вимагають, щоб рядок НІС ЧАС: `Time.zone.iso8601` приймає голу дату як північ, і без гарда це дало б вікно навколо 00:00:00 замість чесного fallback'у. Механізм і посайтові присуди → [`04_03 §1.3б`](04_03_REST_API_v1_Reference) |
 | **Counter Cache** | `active_trees_count` в Cluster — уникнення COUNT на мільйонах рядків |
-| **Поліморфізм** | AiInsight, MaintenanceRecord, AuditLog, BlockchainTransaction |
+| **Поліморфізм** | AiInsight, MaintenanceRecord, AuditLog |
 | **PostGIS GIST** | Cluster.geo_boundary — O(log n) геопросторовий пошук |
 | **AR Encryption + In-Process LRU Cache** | HardwareKey.aes_key_hex — шифрування в БД + `cached_binary_key` у in-process LRU (SinLruRedux, max 10 000 entries). Ключі не залишають Ruby-процес (Zero Network Exposure) |
 | **BigDecimal в JSONB** | TinyMlModel accuracy_score/threshold — уникнення Float похибок |
-| **Partial Index для sparse поля** | `blockchain_transactions.tx_hash WHERE tx_hash IS NOT NULL` — виключає рядки без tx_hash (pending/processing) |
+| **Partial Index для sparse поля** | `ethereum_anchors.tx_hash WHERE tx_hash IS NOT NULL` — виключає рядки без tx_hash (прецедент `blockchain_transactions.tx_hash` знято зрізом W1) |
 | **Вкладення декларує МЕЖІ** [SEC.27] | Кожне наше Active-Storage-вкладення оголошує `content_type` + `size`, а колекційне (`has_many_attached`) — ще й `limit`. 🔴 Дефект тут — **відсутність рядка**, тож ані греп, ані ревʼю його не бачать: голий `has_one_attached` читається як завершений код, доки хтось не покладе у сховище довільний блоб. Носій — `spec/quality/attachment_validation_discipline_spec.rb`: множину бере з рантайму (`attachment_reflections`), тож нове вкладення входить у периметр самим фактом оголошення; периметр — `app/models` (фреймворкові вкладення ActionText/ActiveStorage/ActionMailbox свідомо поза ним). ⚠️ Гейт судить НАЯВНІСТЬ валідатора, ніколи його ЗМІСТ — доречність allow-list лишається на ревʼю |
 
 ---
@@ -1761,7 +1599,7 @@ Polymorphic:
 | `audit_logs` — `ip_address` · `user_agent` · `user_id` | 🔴 **PII в APPEND-ONLY → crypto-shredding** | Ядро напруги з [`ARCH.57`](00_07_Action_Plan_Tracker): ланцюг tamper-evident, тож рядок не видаляють і не переписують. ✅ **Форму erasure обрано — B, crypto-shredding (⚖️ founder 2026-11-04):** `ip_address`/`user_agent` пишуться ШИФРОТЕКСТОМ під ключем субʼєкта `users.audit_pii_key` ДО хешу, тож `Gdpr::AnonymizeUserService` стирає їх знищенням ключа в тій самій транзакції, а ланцюг верифікується далі (спеки пінять обидві половини). `user_id` лишається і вказує на tombstone-рядок `users`. 🔒 **Стелі:** (1) стерто з БАЗИ, не з бекапів — копія ключа в знімку живе стільки, скільки знімок (строк — retention, ⚖️ SEC.18); (2) рядки, записані відкритим текстом ДО 2026-11-04, ключем не стираються — вони існують лише на слотах, старших за печатку (production-бази тоді не було); (3) чи вважається це «erasure» за Art.17 (Recital 26) і підстава для решти рядка — юр-питання SEC.18, не код |
 | `organizations` — `billing_email` | **PII (умовно)** | Для ФОП/одноосібного власника платіжна адреса Є персональними даними; для ТОВ — ні. Клас залежить від контрагента, тож поле трактується як PII за замовчуванням |
 | `gateways` — `ip_address` | **Межовий: пристрій** | Спостережений CGNAT/Starlink-egress ШЛЮЗА, не людини (§3). Лінкується з оператором ділянки опосередковано, тож не PII-ядро, але й не «нічого» — потрапляє в RoPA як дані пристрою |
-| `wallets` · `organizations` — `crypto_public_address`; `blockchain_transactions.to_address` | **Псевдонімні** | Адреси публічного ланцюга. `wallets.tree_id` — `NOT NULL`, тож гаманець завжди належить ДЕРЕВУ, не людині ([`03_04 §6.3`](03_04_mruby_Lorenz_Attractor) — «у дерев немає GDPR-даних»). ⚠️ **Стане PII, щойно бенефіціаром стане ФІЗОСОБА** — адреса отримувача-людини вже персональна. 🔴 Тригер — НЕ пункт [`E.20`](00_07_Action_Plan_Tracker): той після ⚖️ 2026-08-24 перелицьовано на фізичного виконавця (атестатор — акаунт У організації власника, платить власник), тобто виплат фізособам його тіло не несе. **Чинна форма — ПОДІЯ, не пункт:** перша прив'язка гаманця до адреси, чий держатель є фізособою, або перша виплата такому бенефіціару ([`dpia_art35.md`](protocols/legal/dpia_art35.md) §3.4 + захід M9). ⚠️ Сьогодні продуктової поверхні прив'язки власної адреси до `Wallet` НЕМАЄ (нуль писачів поза сідом і специми), тож спостерігати треба **появу писача**, а не рядок у даних |
+| ⚫ `wallets` · `organizations` — `crypto_public_address`; `blockchain_transactions.to_address` | — | Псевдонімні адреси публічного ланцюга — колонки й таблиці знято зрізом W1 (DOC-T.131, 2026-12-04) |
 | ActiveStorage-блоби `maintenance_records.photos` — **EXIF усередині файла** (GPS · timestamp · модель телефона) | 🔴 **PII поза колонками** | Смартфонний кадр везе координати й час ТЕХНІКА в самому JPEG — поверхня, якої не бачить жоден колонковий свіп. ⚖️ [SEC.18, 2026-08-20]: **стрип із ПОКАЗУ, оригінал ТРИМАЄМО** — variant `:thumb` (єдина поверхня показу глядачам) іде `saver: { strip: true }`, оригінал лишається незачепленим свідомо: EXIF-геотег є потенційним незалежним доказом «технік був на місці» (Anti-Sofa-Repair, ⚖️ [`00_07`](00_07_Action_Plan_Tracker) UI.7), і глобальний стрип знищив би його незворотно. Носій обох половин — `spec/models/maintenance_record_photos_exif_spec.rb` (mutation-verified: знятий strip червонить variant-половину). 🔴 **Два НАСЛІДКИ, що з цього ⚖️ природно виводяться, кодом СПРОСТОВАНІ — сам присуд стоїть, падають саме вони.** (а) Erasure блоб **НЕ чіпає**: `Gdpr::AnonymizeUserService` свідомо не торкається `maintenance_records` (Evidence Protocol `guard_evidence_purge!` тримає фото `repair`/`installation` незнищенними — його власний докблок називає це стелею й ⚖️), тож EXIF-геотег техніка **переживає його власне стирання**, а не помирає з блобом. (б) DSAR-експорт віддає **лише метадані запису** (`filename`/`byte_size`/`content_type`/`created_at` — `Gdpr::DataExportService`), не байти й не EXIF. Обидва факти вже правильно названі в [`dpia_art35.md`](protocols/legal/dpia_art35.md) R2 («оригінали, які неможливо видалити», захід M7) — тобто розходився саме цей реєстр, і в бік, що ЗАВИЩУЄ нашу відповідність. Напруга «доказ ⊥ erasure» тут — та сама, що для `audit_logs` вище, лише на ДРУГІЙ поверхні, і присуд у неї ОКРЕМИЙ: журнал свою форму дістав (crypto-shredding, 2026-11-04), фотодоказ — ні ([`00_07`](00_07_Action_Plan_Tracker) SEC.18) |
 
 | `trees` — `latitude` · `longitude`; `clusters` — `geojson_polygon` (→ похідна `geo_boundary`) | 🔴 **PII через ПЕРЕ-ІДЕНТИФІКАЦІЮ (quasi-identifier)** | Самі по собі це координати ДЕРЕВА, не людини — і саме тому клас довго читався як «не PII». Але гранулярна геометрія ділянки × **публічний кадастр** дає власника: smart-meter-клас, де неособові виміри стають особовими через зовнішній довідник. Наш власний research рахує тут **щонайменше три критерії EDPB WP248** (location data · systematic monitoring · innovative tech) при порозі «2+ = DPIA required», тобто це high-risk processing, і DPIA потрібен **ДО** обробки, а не заднім числом ([`b2b_readiness.md`](protocols/business/b2b_readiness.md) §2.2). ✅ DPIA написано 2026-08-21 — [`dpia_art35.md`](protocols/legal/dpia_art35.md), де ця пара є ризиком R1; ⚠️ технічної мітигації (огрублення) в коді НЕМАЄ, і DPIA кваліфікує це як питання Art.5(1)(c), не як покращення. ⚠️ **Пара невидима носію ДВІЧІ, кожен раз іншою стелею:** `latitude`/`longitude` немає в PII-патерні (стеля 2 — «патерн ловить ІМЕНА»), а `geojson_polygon` це JSONB (стеля 1), і `geo_boundary` ще й `GENERATED ALWAYS AS`. Тому рядок тут — ЄДИНИЙ спосіб, у який ці колонки взагалі потрапляють у три обовʼязки; стан → [`00_07`](00_07_Action_Plan_Tracker) SEC.18 |
@@ -1788,7 +1626,7 @@ PII-патерном у `db/structure.sql`, мусить бути КЛАСИФІ
 напрямком дефолту на НЕЗВОРОТНІЙ поверхні:** `truncate` ріже довжину, не природу; redaction
 за патернами **fail-OPEN за побудовою** (що не збіглося — те їде); класифікація єдина
 **fail-CLOSED** — невідоме стає `:unknown` і не виносить жодного байта. Повний текст
-лишається в `blockchain_transactions.error_message` під retention/erasure, тобто діагностику
+лишалась у `blockchain_transactions.error_message` під retention/erasure (таблицю знято зрізом W1), тобто діагностику
 переадресовано, не втрачено.
 ⊕ [DOC-T.131 · W5] Доти ціну стелі робив максимальною публічний пін (`Filecoin::ArchiveService`
 → IPFS): запінене не стирається фізично. Пін знято зрізом W5 разом із його носіями — переліком

@@ -17,9 +17,6 @@ uk:
       not_assignee: Відпустити тривогу може лише її виконавець або адміністратор.
       released: 'Тривогу #%{id} відпущено.'
       resolved: Загрозу локалізовано.
-    blockchain_transactions:
-      invalid_status: 'Невірний фільтр status: %{value}.'
-      invalid_token_type: 'Невірний фільтр token_type: %{value}.'
     firmwares:
       deployment_dispatched: Наказ на еволюцію v%{version} поставлено в чергу — Королеви заберуть його власним poll-ом після наступного флашу.
       deployment_era_mismatch: 'OTA відхилено: ера контракту (ECB/CCM) не збігається з ерою Королев кластера, або Королева ще не надіслала пульсу, з якого ера читається.'

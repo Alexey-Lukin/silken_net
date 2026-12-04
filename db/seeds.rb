@@ -12,7 +12,7 @@
 # 🔴 Чому саме тут, а не в рунбуку: захищена НЕ ТА половина. `db:schema:load`
 # оголошено як `task load: [:load_config, :check_protected_environments]` і на
 # продовій базі воно впаде саме; `db:seed` — як `task seed: :load_config`, тобто
-# без гарда взагалі. Отже `delete_all` по 27 моделях нижче пройшов би на живій
+# без гарда взагалі. Отже `delete_all` по 23 моделях нижче пройшов би на живій
 # базі без єдиного запитання. Носій мусить стояти в місці ДІЇ.
 #
 # Слот, а не `Rails.env`: canopy біжить із `RAILS_ENV=production` свідомо
@@ -22,13 +22,13 @@ if SilkenNet::DeploymentSlot.current == "production"
   abort <<~MSG
     ⛔ `db:seed` заблоковано на слоті `production`.
 
-    Цей файл починається з `delete_all` по 27 моделях і сіє ДЕМО-дані
-    (~150 дерев, фальшиві :confirmed мінти, що годують `net_minted_supply`,
-    користувачів із відомим паролем, живі сесії, ланки в SHA-256 аудит-ланцюгу).
+    Цей файл починається з `delete_all` по 23 моделях і сіє ДЕМО-дані
+    (~150 дерев, користувачів із відомим паролем, живі сесії, ланки в SHA-256
+    аудит-ланцюгу).
 
     Що робити натомість:
       · продовий bootstrap → `bin/rails governance:bootstrap` (oracle_executioner +
-        `governance:seed_parameters`; ідемпотентно; його ж кличе `.kamal/hooks/post-deploy`)
+        перша TreeFamily; ідемпотентно; його ж кличе `.kamal/hooks/post-deploy`)
       · склад TreeFamily реального розгортання — `governance:bootstrap` сіє ОДНУ родину
         (*Pinus sylvestris*, числа оголошено провізорними; ⚖️ `00_07` OPS.38 2026-09-03), не тут
       · демо-сівба доречна на `canopy` — вона проходить цей гард
@@ -51,15 +51,12 @@ puts "🔥 Очищення старого світу (Кенозис)..."
 #   · `ProvisioningSession` — `operator_id`/`supervisor_id` це FK на `users`, тож
 #     будь-який прогін `factory:flash` робив наступний `db:seed` фатальним на
 #     `User.delete_all` (тому стоїть у листі, ПЕРЕД користувачами);
-#   · `TelemetryArchiveBatch` — на нього дивиться `blockchain_transactions.archive_batch_id`,
-#     тож зноситься ПІСЛЯ транзакцій;
 #   · `EthereumAnchor` — FK не має в жоден бік, позиція вільна.
 [
   AuditLog, Session, ProvisioningSession,
   ActuatorCommand, MaintenanceRecord,
-  BlockchainTransaction, TelemetryArchiveBatch,
   TelemetryLog, GatewayTelemetryLog, AiInsight, EwsAlert,
-  Wallet, DeviceCalibration,
+  DeviceCalibration,
   Actuator, HardwareKey,
   Tree, TinyMlModel, TreeFamily,
   Gateway,
@@ -104,32 +101,16 @@ system_params = [
   # якого не читає код. Додаєш ручку — додай і того, хто її
   # крутить, інакше вона не «на майбутнє», а просто не існує.
 
-  # --- Tokenomics (05_03) ---
-  # Межі (тип · категорія · min · max) колишніх on-chain-ключів — ОДИН дім, SystemParameter::BOUNDS.
-  { key: "emission_threshold", value: "10000", **SystemParameter.bounds_attrs(:emission_threshold),
-    description: "Growth points required to mint 1 SCC" },
-  { key: "dynamic_tax_rate", value: "0.02", **SystemParameter.bounds_attrs(:dynamic_tax_rate),
-    description: "DAO Treasury tax rate (2% default)" },
-  { key: "insurance_pool_threshold", value: "100000", **SystemParameter.bounds_attrs(:insurance_pool_threshold),
-    description: "SCC threshold for dynamic tax activation" },
-  # [BIZ.1] Курс SCC↔tCO₂ — дім `00_04 §3`. Сідового ключа немає: читача в коді він не мав,
-  # а єдина «ручка» — on-chain-мапа параметрів — пішла зрізом W4 (2026-12-03).
+  # ⊕ [DOC-T.131 · W1] Ключі емісії й Dynamic Tax (`emission_threshold`, `dynamic_tax_rate`,
+  # `insurance_pool_threshold`), поріг газу мінтера (`oracle_min_balance_matic`) і пара
+  # агрегатного стоп-лосу мінту (`mint_volume_hourly_max_scc`, `mint_circuit_breaker_enabled`)
+  # знято разом із мінтом.
 
   # --- Oracle Balance Thresholds (INF.22) ---
-  # Мінімальні баланси Oracle wallets (у нативній валюті). Нижче — транзакції fail.
-  { key: "oracle_min_balance_matic", value: "0.05", value_type: "float", category: "minting",
-    min_value: 0.001, max_value: 10.0, description: "Minimum MATIC balance for Polygon MINTER Oracle wallet" },
+  # Мінімальний баланс Oracle-гаманця якоря (у нативній валюті). Нижче — транзакції fail.
   { key: "oracle_min_balance_eth", value: "0.01", value_type: "float", category: "minting",
     min_value: 0.001, max_value: 1.0, description: "Minimum ETH balance for Ethereum L1 anchoring" },
 
-  # --- Money-path aggregate safety (ARCH.62 — inert за замовчуванням) ---
-  # Усі пороги 0/false = вимкнено: механізм повний у коді, активація/калібрування = 👤 адмін.
-  # LOCAL money-path safety — меж у
-  # SystemParameter::BOUNDS не мають (там лише колишні on-chain-ключі; синку немає з W4).
-  { key: "mint_volume_hourly_max_scc", value: "0", value_type: "integer", category: "minting",
-    min_value: 0, max_value: 10_000_000_000, description: "[ARCH.62] Rolling-1h minted SCC ceiling; >0 arms the volume-anomaly alert (0=off)" },
-  { key: "mint_circuit_breaker_enabled", value: "false", value_type: "boolean", category: "minting",
-    description: "[ARCH.62] When true, a volume-anomaly breach holds new mint batches of that token as :pending (re-runnable; auto-releases on the Kredis flag TTL ≤1h)" },
   # ⊕ Інертні важелі з живим читачем у коді, але без рядка в seeds (виміряно 2026-08-25
   # разом із майстер-прапором страхового оракула — його знято зрізом W3, DOC-T.131): фліп
   # такого важеля є ПОДІЄЮ (калібрування тиші; uplift слешингу знято зрізом W2, поріг Solana —
@@ -198,8 +179,6 @@ seed_email = lambda do |tag|
   "#{local}+#{tag}@#{domain}"
 end
 
-# [KYC.1] Явний approved: рантайм-писача статусу після зрізу W5 немає (⚖️ 01_03 §4
-# ⊕ «П4 — W5»), тож мінтити можуть лише гаманці, яким статус ставлять сіди.
 # 🌲 «Сосновий бір» — демо-Клієнт, названий бором сосни звичайної: тим лісом, з
 # яким працює проєкт (імʼя — вибір засновника, 2026-09-24).
 # ⛔ Імені РЕАЛЬНОЇ компанії тут не ставити: доти демо-Клієнтом була справжня
@@ -207,16 +186,12 @@ end
 # а `billing_email` на її домені отримував би critical-алерти `AlertMailer`.
 sosnovyi_bir = Organization.create!(
   name: "Сосновий бір",
-  crypto_public_address: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
-  billing_email: seed_email.call("org-sosnovyi-bir"),
-  hadron_kyc_status: "approved"
+  billing_email: seed_email.call("org-sosnovyi-bir")
 )
 
 eco_future_fund = Organization.create!(
   name: "EcoFuture Fund",
-  crypto_public_address: "0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B",
-  billing_email: seed_email.call("org-ecofuture"),
-  hadron_kyc_status: "approved"
+  billing_email: seed_email.call("org-ecofuture")
 )
 
 puts "👤 Створення Патрульних..."
@@ -232,7 +207,6 @@ User.find_or_create_by!(email_address: User::ORACLE_EXECUTIONER_EMAIL) do |u|
 end
 
 # [RBAC: access_level :system] — Архітектор платформи з повним доступом до всіх організацій.
-# super_admin не має прямого доступу до приватних Wallets без явного запрошення (Series D).
 # 🕊 Сковорода — бо super_admin ЄДИНИЙ актор без організації (`organization` не
 # вказано): він бачить усі, не належачи жодній. «Світ ловив мене, та не спіймав».
 super_admin = User.create!(
@@ -326,14 +300,12 @@ amazon_sector = Cluster.create!(
 # (`Tree::DEVICE_DEFAULT_LORENZ_BAND`), однаковою для всіх видів.
 pine = TreeFamily.create!(
   name: "Сосна звичайна",
-  scientific_name: "Pinus sylvestris",
-  carbon_sequestration_coefficient: 0.8
+  scientific_name: "Pinus sylvestris"
 )
 
 oak = TreeFamily.create!(
   name: "Дуб звичайний",
-  scientific_name: "Quercus robur",
-  carbon_sequestration_coefficient: 1.5
+  scientific_name: "Quercus robur"
 )
 
 tree_families = [ pine, oak ]
@@ -550,33 +522,6 @@ PINE_SHARE_IN_MIX = 0.69
   # Post-ARCH.42 (2026-05-23): Tree LoRa channel — AES-128 (16 bytes / 32 hex).
   HardwareKey.create!(device_uid: did, aes_key_hex: SecureRandom.hex(16).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
 
-  # Wallet створюється через after_create в Tree, тут лише оновлюємо.
-  #
-  # 💰 ОДИНИЦЯ `balance` — БАЛИ РОСТУ, не монети (`04_01 §6`; курс `emission_threshold`
-  # вище: 10 000 балів = 1 SCC). Аліас `scc_balance` на цій колонці — депрекований
-  # ренейм, не конверсія [ARCH.88].
-  #
-  # 🔑 [KYC.1] Демо мусить показувати ОБИДВІ гілки `Wallet#kyc_approved_for_minting?`:
-  #   · custodial (адреси НЕМА) → статус успадковується від організації, а мінт їде
-  #     на її адресу (`lock_and_mint!` бере `organization.crypto_public_address`);
-  #   · власна адреса → читається ВЛАСНИЙ статус гаманця, і org-схвалення його НЕ
-  #     перекриває.
-  # ⛔ Тому власна адреса виставляється РАЗОМ зі статусом одним `update!`:
-  # `reset_hadron_kyc_on_address_change` скидає в `pending` рівно тоді, коли явного
-  # статусу в тому самому записі немає. Доти сід давав власну адресу ВСІМ і статусу не
-  # ставив — тобто з ~120 гаманців мінтити не міг ЖОДЕН (`BlockchainMintingService`
-  # відсіював їх усі).
-  self_custodial = (i % 25).zero?
-  if self_custodial
-    tree.wallet.update!(
-      balance: rand(5000..15000),
-      crypto_public_address: "0x#{SecureRandom.hex(20)}",
-      hadron_kyc_status: "approved"
-    )
-  else
-    tree.wallet.update!(balance: rand(5000..15000))
-  end
-
   # Симуляція стану
   is_anomaly = rand < 0.05
   status = is_anomaly ? :anomaly : :homeostasis
@@ -703,10 +648,6 @@ demo_metabolism_s = 20
   # Post-ARCH.42 (2026-05-23): Tree LoRa channel — AES-128 (16 bytes / 32 hex).
   HardwareKey.create!(device_uid: did, aes_key_hex: SecureRandom.hex(16).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
 
-  # [KYC.1] Тропічний сектор — весь custodial (власної адреси немає), тож mint-гейт
-  # читає статус організації-власниці. Розбір обох гілок предиката — у сіді Черкас вище.
-  tree.wallet.update!(balance: rand(2000..8000))
-
   # Дуб (oak): band 8..40, optimum 24 → ставимо homeostasis ~ 24.
   TelemetryLog.create!(
     tree: tree,
@@ -793,7 +734,6 @@ codex_forests.each_with_index do |(slug, family), idx|
       tiny_ml_model: family == pine ? pine_acoustic_model : nil
     )
     HardwareKey.create!(device_uid: did, aes_key_hex: SecureRandom.hex(16).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
-    tree.wallet.update!(balance: rand(2000..8000))
     TelemetryLog.create!(
       tree: tree,
       leaf_version: 1,
@@ -845,77 +785,8 @@ fire_alert = EwsAlert.create!(
 # породжує (той самий клас, що `attractor_destabilised` вище). Тип і ключі рендера живі
 # лише заради історичних рядків.
 
-# =========================================================================
-# 9. БЛОКЧЕЙН ТРАНЗАКЦІЇ
-# =========================================================================
-puts "⛓️ Реєстрація блокчейн-транзакцій..."
-# 💰 ДВІ ОДИНИЦІ НА ОДНОМУ РЯДКУ, і з імені колонки жодна не видна:
-#   `locked_points` = БАЛИ росту (та сама шкала, що `wallets.balance`/`locked_balance`);
-#   `amount` = МОНЕТИ SCC (лише до них застосовне `×10**18`).
-# Курс — `emission_threshold`, засіяний у §0 цього ж файлу: 10 000 балів = 1 SCC.
-# ⛔ Доти обидва рядки несли 500 і 250 балів на 10 і 5 монет, тобто курс 50:1 — у 200
-# разів дешевший за протокольний, і та сама вигадка стояла в `notes`, які рендерить
-# `BlockchainTransactions::Show`. Демо навчало рівно тієї помилки, на виправлення якої
-# грошовий тракт витратив місяць.
-sample_wallet = cherkasy_trees.first.wallet
-
-# 🔴 Фейковий реєстр §9 — ЛИШЕ на локальних середовищах (`Rails.env.local?`), і межа несуча:
-# на canopy (`RAILS_ENV=production`, testnet-слот) ці рядки не демо, а ХИБНЕ СВІДЧЕННЯ.
-# `ChainAuditService` рахує `net_minted_supply` (Σ confirmed mint − Σ confirmed burn) і звіряє
-# з `totalSupply()` живого SCC на Amoy: сід дав би 10 SCC у базі проти 0 у ланцюгу →
-# `critical: true` назавжди, і `SystemAuditsController` показував би «фрод» на стейджингу,
-# який нікого не мінтив; ті самі 10 SCC поїхали б у payload L1-якоря на Sepolia. Реальні
-# рядки на canopy пише сам тракт (`TokenomicsEvaluatorWorker` → `lock_and_mint!`), коли
-# бігає симулятор [OPS.37 / DR.1 drill]. ⚠️ Дискримінатор — `Rails.env.local?`, як у
-# `DEMO_PASSWORD` вище, НЕ слот: обидва деплой-слоти біжать `production`, а dev/test —
-# єдині середовища, де вигадана грошова історія доречна.
-if Rails.env.local?
-
-# Гаманець-носій грошового тракту дістає ВЛАСНІ числа, бо решта флоту їх не має:
-#   · `locked_balance` = рівно сума `locked_points` обох мінт-рядків нижче. Інакше база
-#     суперечить сама собі: транзакції стверджують заблоковані бали на гаманці, де
-#     заблоковано нуль, — а `available_balance = balance − locked_balance` є ЄДИНИМ
-#     носієм double-spend-гарда, і при `locked_balance = 0` він у демо невидимий;
-#   · ⛔ DB-CHECK `wallets_balance_invariants` вимагає `locked_balance <= balance`,
-#     тож баланс мусить накривати заблоковане.
-sample_wallet.update!(
-  balance: 200_000,
-  locked_balance: 150_000
-)
-
-# --- ЕМІСІЯ (`direction: :mint` — дефолт колонки) ---
-BlockchainTransaction.create!(
-  wallet: sample_wallet,
-  amount: 10,
-  token_type: :carbon_coin,
-  status: :confirmed,
-  blockchain_network: "evm",
-  to_address: eco_future_fund.crypto_public_address,
-  tx_hash: "0x#{SecureRandom.hex(32)}",
-  sent_at: 2.hours.ago,
-  confirmed_at: 1.hour.ago,
-  block_number: 45_000_001,
-  gas_price: 30_000_000_000,
-  gas_used: 21_000,
-  nonce: 42,
-  locked_points: 100_000,
-  notes: "Мінтинг 10 SCC за 100 000 балів росту."
-)
-
-BlockchainTransaction.create!(
-  wallet: sample_wallet,
-  amount: 5,
-  # ⚖️ [DOC-T.89] `carbon_coin`, не `forest_coin`: правил емісії SFC не існує ніде, тож
-  # growth-мінт другого токена демо вигадувало б. Курс — той самий, що в сусіда вище.
-  token_type: :carbon_coin,
-  status: :pending,
-  blockchain_network: "evm",
-  to_address: sosnovyi_bir.crypto_public_address,
-  locked_points: 50_000,
-  notes: "Очікує підтвердження в мережі Polygon."
-)
-
-end # Rails.env.local? — фейковий реєстр §9 (див. підставу над `if`)
+# ⊕ [DOC-T.131 · W1] §9 «Блокчейн транзакції» (фейковий реєстр мінту на local-середовищах)
+# знято разом із таблицею `blockchain_transactions` і гаманцями.
 
 # =========================================================================
 # 10. ОБСЛУГОВУВАННЯ (MaintenanceRecord)
@@ -1141,8 +1012,6 @@ puts "   📐 Калібрування:        #{DeviceCalibration.count}"
 puts "   📜 NaaS контракти:      #{NaasContract.count}"
 puts "   🚨 EWS тривоги:         #{EwsAlert.count}"
 puts "   🧠 AI інсайти:          #{AiInsight.count}"
-puts "   ⛓️  Блокчейн TX:         #{BlockchainTransaction.count}"
-puts "   💰 Гаманці:             #{Wallet.count}"
 puts "   🔧 Обслуговування:      #{MaintenanceRecord.count}"
 puts "   📋 Аудит-логи:          #{AuditLog.count}"
 puts "   💾 Прошивки:            #{BioContractFirmware.count}"

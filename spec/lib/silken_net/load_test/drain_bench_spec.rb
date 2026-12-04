@@ -17,8 +17,9 @@ RSpec.describe SilkenNet::LoadTest::DrainBench do
       expect(described_class.cascade_drained?).to be(true)
     end
 
-    it "false коли web3_critical ще повна (uplink==0 недостатньо — red-team #2)" do
-      stub_sidekiq(queue_sizes: Hash.new(0).merge("web3_critical" => 5))
+    # ⊕ [DOC-T.131 · W1] Свідок — `web3_low` (черга якоря): `web3_critical` знято разом із мінтом.
+    it "false коли web3_low ще повна (uplink==0 недостатньо — red-team #2)" do
+      stub_sidekiq(queue_sizes: Hash.new(0).merge("web3_low" => 5))
       expect(described_class.cascade_drained?).to be(false)
     end
 

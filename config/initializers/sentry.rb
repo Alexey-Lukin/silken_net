@@ -175,7 +175,6 @@ Sentry.init do |config|
     "CoapClient::NetworkError",
 
     # --- Web3 / Blockchain transient errors (Sidekiq retries handle these) ---
-    "Web3::HttpClient::RequestError",
     "HTTPX::TimeoutError",
     "HTTPX::ConnectionError",
     "Net::OpenTimeout",

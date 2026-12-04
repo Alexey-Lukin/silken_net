@@ -5,8 +5,6 @@ lv:
     edit_title: Precizēt genomu // %{name}
     form:
       bark_thickness: Mizas biezums (mm)
-      co2_coefficient: CO₂ sekvestrācijas koeficients
-      co2_placeholder: '1.0'
       scientific_name: Zinātniskais nosaukums (latīņu)
       scientific_placeholder: piem. Quercus robur
       species_identity: Sugas identitāte
@@ -28,11 +26,9 @@ lv:
     index_title: Bioloģiskās konstantes // Genomi
     new_title: Definēt jaunu sugu
     show:
-      carbon_info: 'CO₂ sekvestrācijas koeficients: %{coef}'
       props:
         bark_thickness: Mizas biezums
         bark_thickness_value: "%{value} mm"
-        co2: CO₂ sekvestrācijas koef.
         fire_rating: Uguns novērtējums
         fire_rating_value: "%{value} °C"
         foliage_density: Lapotnes blīvums

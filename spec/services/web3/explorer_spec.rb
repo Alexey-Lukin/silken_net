@@ -22,20 +22,13 @@ RSpec.describe Web3::Explorer do
   describe ".tx_url" do
     it "renders mainnet links when the slot declares mainnet" do
       with_chain_env("mainnet") do
-        expect(described_class.tx_url(:evm, hash)).to eq("https://polygonscan.com/tx/0xabc123")
         expect(described_class.tx_url(:ethereum, hash)).to eq("https://etherscan.io/tx/0xabc123")
-        expect(described_class.tx_url(:solana, hash)).to eq("https://explorer.solana.com/tx/0xabc123")
-        expect(described_class.tx_url(:celo, hash)).to eq("https://celo.blockscout.com/tx/0xabc123")
       end
     end
 
     it "renders testnet links when the slot declares testnet" do
       with_chain_env("testnet") do
-        expect(described_class.tx_url(:evm, hash)).to eq("https://amoy.polygonscan.com/tx/0xabc123")
         expect(described_class.tx_url(:ethereum, hash)).to eq("https://sepolia.etherscan.io/tx/0xabc123")
-        expect(described_class.tx_url(:solana, hash))
-          .to eq("https://explorer.solana.com/tx/0xabc123?cluster=devnet")
-        expect(described_class.tx_url(:celo, hash)).to eq("https://celo-sepolia.blockscout.com/tx/0xabc123")
       end
     end
 
@@ -43,7 +36,7 @@ RSpec.describe Web3::Explorer do
     # means the link and the boot assertion can never disagree about which chain we are on.
     it "falls back to mainnet when the slot declares nothing" do
       with_chain_env(nil) do
-        expect(described_class.tx_url(:evm, hash)).to eq("https://polygonscan.com/tx/0xabc123")
+        expect(described_class.tx_url(:ethereum, hash)).to eq("https://etherscan.io/tx/0xabc123")
       end
     end
 
@@ -58,8 +51,8 @@ RSpec.describe Web3::Explorer do
 
     it "returns nil for a missing or blank hash" do
       with_chain_env("mainnet") do
-        expect(described_class.tx_url(:evm, nil)).to be_nil
-        expect(described_class.tx_url(:evm, "")).to be_nil
+        expect(described_class.tx_url(:ethereum, nil)).to be_nil
+        expect(described_class.tx_url(:ethereum, "")).to be_nil
       end
     end
   end
@@ -84,14 +77,15 @@ RSpec.describe Web3::Explorer do
     it "covers the same families on both sides" do
       keys = described_class::TX_URL.values.map { |row| row.keys.sort }
       expect(keys.uniq.size).to eq(1), "family sets diverge: #{described_class::TX_URL.transform_values(&:keys)}"
-      expect(keys.first).to eq(%i[celo ethereum evm solana])
+      # ⊕ [DOC-T.131 · W1] `evm` (Polygon) left with its last reader; `celo`/`solana` with W5.
+      expect(keys.first).to eq(%i[ethereum])
     end
 
     # ⚠️ Size pin, not decoration: every example above is vacuous on an empty or half-filled
     # map, and "no offenders" is the shape that goes green loudest when the set is empty.
     it "judges a non-empty map on both sides" do
       expect(described_class::TX_URL.keys).to contain_exactly("mainnet", "testnet")
-      described_class::TX_URL.each_value { |row| expect(row.size).to eq(4) }
+      described_class::TX_URL.each_value { |row| expect(row.size).to eq(1) }
     end
   end
 end

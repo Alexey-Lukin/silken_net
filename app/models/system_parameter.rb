@@ -4,48 +4,23 @@
 # SystemParameter — protocol constants store (admin-set).
 #
 # Stores protocol parameters with cached lookups and fallback to default values.
-# Writers: `db/seeds.rb` (dev/test, and the canopy reseed), the production bootstrap
-# `governance:seed_parameters` (OPS.38 — not DAO, despite the namespace) and the
-# console (`SystemParameter.set(key, value, source: "admin")` — the bootstrap overwrites
-# ITS two rows, dynamic_tax_rate and insurance_pool_threshold, on every deploy while they
-# are still on source "default"). Bounded keys take their bounds from BOUNDS on EVERY
-# write (`before_validation`), so a console create cannot land without them. The on-chain
-# DAO path (ProtocolParameters.sol + a sync worker) was cut with block W4
-# (01_03 §4 ⊕ «П4 — W4», 2026-12-03); there is no on-chain writer any more.
+# Writers: `db/seeds.rb` (dev/test, and the canopy reseed) and the console
+# (`SystemParameter.set(key, value, source: "admin")`). The on-chain DAO path
+# (ProtocolParameters.sol + a sync worker) was cut with block W4 (01_03 §4 ⊕ «П4 — W4»,
+# 2026-12-03); the emission and Dynamic Tax keys, their declared bounds (`BOUNDS`) and the
+# production bootstrap that seeded two of them (`governance:seed_parameters`) went with
+# block W1 (⊕ «П4 — W1», 2026-12-04). A row may still carry its own `min_value`/`max_value`.
 #
 # Usage:
-#   SystemParameter.current(:emission_threshold, default: 10_000)
-#   SystemParameter.current(:dynamic_tax_rate, default: 0.02)
+#   SystemParameter.current(:tree_silence_threshold_hours, default: 24)
 #
 # See: docs/04_01_Data_Models_and_Entities.md § SystemParameter
 class SystemParameter < ApplicationRecord
   CACHE_TTL = 24.hours
   CACHE_KEY_PREFIX = "system_parameter"
 
-  # One home of the BOUNDS (value_type · category · min · max) of the keys that were
-  # on-chain-governed until block W4. Every write applies it (`before_validation
-  # :apply_declared_bounds` — the console `set`, the bootstrap, the seeds), so the row's
-  # min/max columns are derived, never a second home: no copy to drift (00_06 §2) and no
-  # parity gate needed. Before W4 the sync worker carried the bounds into every write;
-  # without this callback a console create would land with the DB defaults (string ·
-  # general · no bounds) — the hole the W4 adversary caught. `min`/`max` are
-  # safety bounds against mis-scale (an 18-decimals slip, a nonsense value): an
-  # out-of-bounds write fails validation and the previous value stays in force.
   # ⛔ No Lorenz keys here — the Lorenz constants are bit-identical with the flashed
   # firmware (FW.7) and are not parameters at all (03_04 §1.2).
-  BOUNDS = {
-    # W1 — minting / Dynamic Tax
-    emission_threshold:       { value_type: "integer", category: "tokenomics", min: 1_000,  max: 100_000 },
-    dynamic_tax_rate:         { value_type: "decimal", category: "minting",    min: 0,      max: 0.10 },
-    insurance_pool_threshold: { value_type: "integer", category: "insurance",  min: 10_000, max: 1_000_000 }
-  }.freeze
-
-  # Attributes a writer merges into a row for a bounded key.
-  def self.bounds_attrs(key)
-    b = BOUNDS.fetch(key.to_sym)
-    { value_type: b[:value_type], category: b[:category], min_value: b[:min], max_value: b[:max] }
-  end
-
   VALUE_TYPES = %w[integer float decimal string boolean json].freeze
   CATEGORIES = %w[
     lorenz tokenomics minting alerts hardware insurance general
@@ -62,7 +37,6 @@ class SystemParameter < ApplicationRecord
   validates :category, presence: true, inclusion: { in: CATEGORIES }
   validates :source, presence: true, inclusion: { in: SOURCES }
 
-  before_validation :apply_declared_bounds
   validate :value_within_bounds, if: -> { min_value.present? || max_value.present? }
 
   after_commit :invalidate_cache
@@ -76,7 +50,7 @@ class SystemParameter < ApplicationRecord
 
   # Primary API: fetch a parameter with cached lookup and default fallback.
   #
-  #   SystemParameter.current(:emission_threshold, default: 10_000)
+  #   SystemParameter.current(:tree_silence_threshold_hours, default: 24)
   #
   # Returns the typed value or the default if the key is not found.
   # Cache TTL: 24 hours (invalidated on update via after_commit).
@@ -102,8 +76,8 @@ class SystemParameter < ApplicationRecord
 
   # Bulk fetch multiple parameters at once. Returns a Hash.
   #
-  #   SystemParameter.current_values(emission_threshold: 10_000, dynamic_tax_rate: 0.02)
-  #   # => { emission_threshold: 10_000, dynamic_tax_rate: 0.02 }
+  #   SystemParameter.current_values(tree_silence_threshold_hours: 24, oracle_min_balance_eth: 0.01)
+  #   # => { tree_silence_threshold_hours: 24, oracle_min_balance_eth: 0.01 }
   def self.current_values(**defaults)
     defaults.each_with_object({}) do |(key, default_val), result|
       result[key] = current(key, default: default_val)
@@ -145,12 +119,6 @@ class SystemParameter < ApplicationRecord
       user_id: updated_by_id,
       metadata: { key: key, from: from, to: to, source: source }
     )
-  end
-
-  def apply_declared_bounds
-    return unless key.present? && BOUNDS.key?(key.to_sym)
-
-    assign_attributes(self.class.bounds_attrs(key))
   end
 
   def value_within_bounds

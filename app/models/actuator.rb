@@ -38,7 +38,7 @@ class Actuator < ApplicationRecord
     drone_launcher: 3   # Док-станція дрона — БЕЗ диспетчера
   }, prefix: true
 
-  # [I18N.1] Людська назва РОДУ пристрою — дзеркало `BlockchainTransaction::TOKEN_TYPE_LABEL_SCOPE`.
+  # [I18N.1] Людська назва РОДУ пристрою — дзеркало `TelemetryLog::BIO_STATUS_LABEL_SCOPE`.
   # Скоуп належить домену МОДЕЛІ, не компоненту, який показав значення першим (`04_04 §12.14`).
   # ⚠️ Потрібен ширше за UI: `EmergencyResponseService` називає рід пристрою, якого в кластері
   # НЕМА, тобто там немає ані `name`, ані `endpoint` — лишається сам клас [ARCH.75].

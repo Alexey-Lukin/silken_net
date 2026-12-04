@@ -6,14 +6,7 @@ require "rails_helper"
 RSpec.describe Tree, type: :model do
   before { silence_broadcasts!(:tree_map) }
 
-  describe "after_create callbacks" do
-    it "creates a wallet after creation" do
-      tree = create(:tree)
-
-      expect(tree.wallet).to be_present
-      expect(tree.wallet.balance).to eq(0)
-    end
-  end
+  # ⊕ [DOC-T.131 · W1] Колбек створення гаманця знято разом із гаманцем.
 
   describe "DID validation" do
     it "normalizes DID to uppercase" do
@@ -514,18 +507,6 @@ RSpec.describe Tree, type: :model do
     end
   end
 
-  # [MRV.1] Tree-destroy НЕ обходить wallet-guard MRV-доказів: has_one dependent: :destroy
-  # каскадить у Wallet#guard_mrv_evidence! (settled tx → abort) → дерево і його
-  # заякорені телеметрія-листи лишаються (деактивуй, не видаляй).
-  describe "destroy with settled money evidence" do
-    it "aborts tree.destroy while a confirmed blockchain_transaction exists" do
-      tree = create(:tree)
-      create(:blockchain_transaction, wallet: tree.wallet, status: :confirmed,
-                                      tx_hash: "0x#{SecureRandom.hex(32)}")
-
-      expect { tree.destroy! }.to raise_error(ActiveRecord::RecordNotDestroyed)
-      expect(described_class.exists?(tree.id)).to be true
-      expect(Wallet.exists?(tree.wallet.id)).to be true
-    end
-  end
+  # ⊕ [DOC-T.131 · W1] Гард «дерево з осілою грошовою транзакцією не видаляється» (MRV.1) знято разом
+  # із гаманцем і транзакціями.
 end

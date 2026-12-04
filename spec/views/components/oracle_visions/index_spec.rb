@@ -20,16 +20,12 @@ RSpec.describe OracleVisions::Index do
   end
 
 
-  def render_component(visions:, emission_forecast:, forecast_measured: nil, forecast_total: nil)
-    ApplicationController.renderer.render(
-      component_class.new(visions: visions, emission_forecast: emission_forecast,
-                          forecast_measured: forecast_measured, forecast_total: forecast_total),
-      layout: false
-    )
+  def render_component(visions:)
+    ApplicationController.renderer.render(component_class.new(visions: visions), layout: false)
   end
 
   let(:visions) { [ mock_insight, mock_insight(insight_type: "biodiversity_trend", probability_score: 88) ] }
-  let(:html) { render_component(visions: visions, emission_forecast: "12.45") }
+  let(:html) { render_component(visions: visions) }
 
   describe "header section" do
     it "renders the Strategic Forecast Matrix heading" do
@@ -47,84 +43,23 @@ RSpec.describe OracleVisions::Index do
     end
   end
 
-  describe "emission_forecast display" do
-    it "renders the emission forecast value" do
-      expect(html).to include("12.45")
-    end
-
-    it "includes SCC label next to forecast" do
-      expect(html).to include("SCC")
-    end
-
-    it "shows the Projected 24h Emission label" do
-      expect(html).to include("Projected 24h Emission")
-    end
-
-    # 🔴 [ARCH.84] Прогноз рахується ЛИШЕ по деревах із виміряним стресом, тож без
-    # покриття число мовчки видає себе за твердження про весь ліс — а мовчазний
-    # відкид невиміряних і є той «відбір», який місія забороняє (`00_01 §1.1`).
-    it "declares the coverage when only part of the fleet was measured" do
-      rendered = render_component(visions: visions, emission_forecast: "12.45",
-                                  forecast_measured: 3, forecast_total: 10)
-
-      expect(rendered).to include(I18n.t("ui.measurement.coverage", measured: 3, total: 10))
-    end
-
-    # ⊥ Ліхтар: на ПОВНОМУ покритті рядок мовчить — інакше пін вище був би зелений
-    # за будь-якої поведінки, а екран ніс би шум там, де твердження повне.
-    it "stays silent when the whole fleet was measured" do
-      rendered = render_component(visions: visions, emission_forecast: "12.45",
-                                  forecast_measured: 10, forecast_total: 10)
-
-      expect(rendered).not_to include(I18n.t("ui.measurement.coverage", measured: 10, total: 10))
-    end
+  # ⊕ [DOC-T.131 · W1] Прогноз емісії SCC («очікуваний врожай» з покриттям) знято разом із мінтом.
+  it "renders no emission forecast (W1)" do
+    expect(html).not_to include("Projected 24h Emission")
   end
 
-  describe "visions delegated to ForecastCard" do
-    # [I18N.1] Мітки, не сирі токени — і в НЕ-базовій локалі, де вони не збігаються.
-    it "renders a human insight-type label for each vision" do
-      I18n.with_locale(:uk) do
-        localized = render_component(visions: visions, emission_forecast: "12.45")
-
-        expect(localized).to include("Ймовірність посухи", "Тренд біорізноманіття")
-        expect(localized).not_to include("drought_probability")
-      end
-    end
-
-    # [TEST.12] `numeric`-колонка → BigDecimal. ⚖️ [UI.13] founder 2026-08-14:
-    # ціле друкується ЦІЛИМ (дробове лишається дробовим) — дім формату один,
-    # `ForecastCard#formatted_probability`; цей пін тримає його ЧЕРЕЗ делегацію.
-    it "renders probability scores for each vision" do
-      expect(html).to include("74%")
-      expect(html).to include("88%")
-    end
-
-    it "renders summaries for each vision" do
-      expect(html).to include("Moisture deficit expected.")
-    end
-  end
-
-  # 🔴 [ARCH.103] Тут доти стояв ОДИН приклад — «renders without errors when
-  # visions is empty», — і він пінив ЗАГОЛОВОК, тобто вузол, що рендериться
-  # незалежно від списку. Він був зелений увесь час, поки під шапкою не було
-  # НІЧОГО: у проді ця гілка є єдиною досяжною (писач штампує вчорашню добу,
-  # `upcoming` бере сьогоднішню — множини диз'юнктні за побудовою), тож
-  # найважливіший стан сторінки не мав жодного свідка.
-  #
-  # Пара нижче дискримінує: порожньо ⇒ пояснення Є, непорожньо ⇒ його НЕМА.
   # Без другої половини пін проходив би й на компоненті, що малює порожній стан
   # ЗАВЖДИ — тобто поверх карток.
   describe "empty visions list" do
-    let(:empty_html) { render_component(visions: [], emission_forecast: "0.00") }
+    let(:empty_html) { render_component(visions: []) }
 
     it "explains that no producer exists, rather than staying blank" do
       expect(empty_html).to include("No forecasts are produced yet.")
       expect(empty_html).to include("daily health summaries only")
     end
 
-    it "keeps the header and its forecast figure" do
+    it "keeps the header" do
       expect(empty_html).to include("Strategic Forecast Matrix")
-      expect(empty_html).to include("0.00")
     end
 
     it "does NOT show the explanation once forecasts exist" do

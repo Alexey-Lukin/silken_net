@@ -57,10 +57,10 @@ RSpec.describe "governance:bootstrap" do # rubocop:disable RSpec/DescribeClass
     expect(existing.authenticate("operator-chosen-pw")).to be_truthy
   end
 
-  it "upserts the governance parameters as part of the composition" do
-    run_task
-
-    expect(SystemParameter.where(key: %w[dynamic_tax_rate insurance_pool_threshold]).count).to eq(2)
+  # ⊕ [DOC-T.131 · W1] `governance:seed_parameters` (податок, страховий поріг — колишні on-chain
+  # ключі) знято разом з останнім читачем; композиція параметрів більше не сіє.
+  it "seeds no governance parameters any more (W1)" do
+    expect { run_task }.not_to change(SystemParameter, :count)
   end
 
   # ⚖️ [OPS.38, 2026-09-03] The first deployment's species is FIXED by canon (01_01 §6 Stage 4 —
@@ -73,7 +73,6 @@ RSpec.describe "governance:bootstrap" do # rubocop:disable RSpec/DescribeClass
 
     aggregate_failures do
       expect(TreeFamily.count).to eq(1)
-      expect(family.carbon_sequestration_coefficient).to eq(1.0)  # ratified default (ARCH.84), not the demo's 0.8
       expect(family.fire_resistance_rating).to eq(60)              # platform fire threshold
       expect(family.biological_properties["provenance"]).to include("provisional")
       expect(result[:out]).to include("first_family=created tree_families=1")
@@ -84,13 +83,12 @@ RSpec.describe "governance:bootstrap" do # rubocop:disable RSpec/DescribeClass
   end
 
   it "never touches a family that already exists (operator-calibrated numbers stay)" do
-    existing = create(:tree_family, scientific_name: "Pinus sylvestris",
-                                    carbon_sequestration_coefficient: 0.75)
+    existing = create(:tree_family, scientific_name: "Pinus sylvestris", fire_resistance_rating: 75)
     stamp = existing.updated_at
 
     run_task
 
     expect(existing.reload.updated_at).to eq(stamp)
-    expect(existing.carbon_sequestration_coefficient).to eq(0.75)
+    expect(existing.fire_resistance_rating).to eq(75)
   end
 end

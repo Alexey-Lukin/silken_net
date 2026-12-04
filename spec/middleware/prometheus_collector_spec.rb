@@ -39,7 +39,7 @@ RSpec.describe PrometheusCollector, type: :request do
 
         expect(response).to have_http_status(:ok)
         expect(response.content_type).to include("text/plain")
-        expect(response.body).to include("silkennet_scc_minted_total")
+        expect(response.body).to include("silkennet_rpc_errors_total")
         expect(response.body).to include("silkennet_telemetry_processed_total")
       end
     end

@@ -24,9 +24,6 @@ RSpec.describe PartitionMaintenanceWorker, type: :worker do
             a_string_matching(/"gateway_telemetry_logs_y2026m02"/)
           )
           expect(connection).to have_received(:execute).with(
-            a_string_matching(/"blockchain_transactions_y2026m02"/)
-          )
-          expect(connection).to have_received(:execute).with(
             a_string_matching(/"telemetry_logs_y2026m03"/)
           )
           expect(connection).to have_received(:execute).with(
@@ -37,12 +34,6 @@ RSpec.describe PartitionMaintenanceWorker, type: :worker do
           )
           expect(connection).to have_received(:execute).with(
             a_string_matching(/"gateway_telemetry_logs_y2026m04"/)
-          )
-          expect(connection).to have_received(:execute).with(
-            a_string_matching(/"blockchain_transactions_y2026m03"/)
-          )
-          expect(connection).to have_received(:execute).with(
-            a_string_matching(/"blockchain_transactions_y2026m04"/)
           )
         end
       end
@@ -66,9 +57,6 @@ RSpec.describe PartitionMaintenanceWorker, type: :worker do
 
           expect(connection).to have_received(:execute).with(
             a_string_matching(/"gateway_telemetry_logs_y2027m01"/)
-          )
-          expect(connection).to have_received(:execute).with(
-            a_string_matching(/"blockchain_transactions_y2027m01"/)
           )
         end
       end
@@ -132,16 +120,16 @@ RSpec.describe PartitionMaintenanceWorker, type: :worker do
       end
 
       it "logs partition creation summary with correct count" do
-        # PARTITIONED_TABLES has 3 entries (telemetry_logs, gateway_telemetry_logs,
-        # blockchain_transactions) × 3 months (prev/current/next) = 9 ensure_partition invocations,
-        # each emitting one "OK" line.
+        # PARTITIONED_TABLES has 2 entries (telemetry_logs, gateway_telemetry_logs; the third,
+        # blockchain_transactions, left with block W1 — DOC-T.131) × 3 months (prev/current/next)
+        # = 6 ensure_partition invocations, each emitting one "OK" line.
         allow(Rails.logger).to receive(:info)
 
         described_class.new.perform
 
         expect(Rails.logger).to have_received(:info).with(/Partition Maintenance.*Перевірка партицій/).ordered
-        expect(Rails.logger).to have_received(:info).with(/Partition Maintenance.*OK/).exactly(9).times.ordered
-        expect(Rails.logger).to have_received(:info).with(/Partition Maintenance.*Завершено.*Створено нових партицій: 9/).ordered
+        expect(Rails.logger).to have_received(:info).with(/Partition Maintenance.*OK/).exactly(6).times.ordered
+        expect(Rails.logger).to have_received(:info).with(/Partition Maintenance.*Завершено.*Створено нових партицій: 6/).ordered
       end
     end
   end
@@ -233,7 +221,6 @@ RSpec.describe PartitionMaintenanceWorker, type: :worker do
 
       expect(gauge_for("telemetry_logs")).to eq(1.0)
       expect(gauge_for("gateway_telemetry_logs")).to eq(0.0)
-      expect(gauge_for("blockchain_transactions")).to eq(0.0)
     end
 
     it "fails LOUDLY and says retries will not help when DEFAULT already holds next month's rows" do

@@ -195,7 +195,7 @@ RSpec.describe ApplicationPolicy do
 
     describe "#resolve" do
       before do
-        silence_broadcasts!(:tree_map, :wallet_balance)
+        silence_broadcasts!(:tree_map)
       end
 
       # 🔴 Доти обидва приклади звалися «returns scope.all» і асертили лише

@@ -58,7 +58,7 @@ RSpec.describe "external links carry rel=noopener", type: :model do
     expect(offenders).to be_empty, <<~MSG
       Зовнішнє посилання без `rel: "noopener noreferrer"` — #{offenders.size} шт:
         #{offenders.join("\n  ")}
-      Форма — з еталона в дереві (`blockchain_transactions/index.rb`):
+      Форма — з еталона в дереві (`trees/show.rb`):
         a(href: ..., target: "_blank", rel: "noopener noreferrer", ...)
       Дім класу — `00_07` SEC.36.
     MSG
@@ -72,7 +72,11 @@ RSpec.describe "external links carry rel=noopener", type: :model do
       File.read(path).scan('target: "_blank"').size
     end
 
-    expect(count).to be >= 5,
+    # ⊕ [DOC-T.131 · W1] Переміряно 2026-12-04: 5 → 4 — посилання на експлорер у леджері
+    # (`blockchain_transactions/index.rb`) пішло з леджером; лишились дерево, кластер,
+    # обслуговування й фото-картка. Підлога = живий лік. Відтворити:
+    # `grep -rho 'target: "_blank"' app/views | wc -l`.
+    expect(count).to be >= 4,
                      "лише #{count} `_blank`-посилань знайдено — предмет зник або периметр зламався, " \
                      "і зелений вище був би твердженням про ПРИЛАД, не про дерево"
   end

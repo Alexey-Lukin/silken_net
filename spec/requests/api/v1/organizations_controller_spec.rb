@@ -124,7 +124,7 @@ RSpec.describe Api::V1::OrganizationsController, type: :request do
     let!(:other_tree) { create(:tree, cluster: other_cluster) }
 
     before do
-      silence_broadcasts!(:tree_map, :wallet_balance)
+      silence_broadcasts!(:tree_map)
       sign_in_via_form(super_admin, password: "password12345", as: :json)
     end
 
@@ -133,15 +133,17 @@ RSpec.describe Api::V1::OrganizationsController, type: :request do
     # Без нього мутація `pundit_user` → `current_user` (контекст геть) лишає всю
     # сюїту зеленою: у фікстурах super_admin має власну організацію, тож хибний
     # вибір і правильний дають однакову — порожню — відповідь. Тут вони РІЗНІ.
+    # ⊕ [DOC-T.131 · W1] Дані — реєстр кластерів (`/wallets` знято разом із гаманцем).
     it "перемикає те, що користувач реально бачить" do
-      get "/wallets", as: :json
-      expect(response.parsed_body["data"].map { |w| w["id"] }).not_to include(other_tree.wallet.id)
+      other_tree
+      get "/clusters", as: :json
+      expect(response.parsed_body["data"].map { |c| c["id"] }).not_to include(other_cluster.id)
 
       post "/organizations/#{other_organization.id}/switch", as: :json
       expect(response).to have_http_status(:ok)
 
-      get "/wallets", as: :json
-      expect(response.parsed_body["data"].map { |w| w["id"] }).to include(other_tree.wallet.id)
+      get "/clusters", as: :json
+      expect(response.parsed_body["data"].map { |c| c["id"] }).to include(other_cluster.id)
     end
 
     it "лишає слід у журналі організації, КУДИ входять — синхронно, до мутації сесії" do
@@ -220,8 +222,8 @@ RSpec.describe Api::V1::OrganizationsController, type: :request do
       # клан тут несучий: без нього «відкотився на власну» не відрізнити від
       # «узяв першу-ліпшу живу», бо фолбек `current_user.organization` і будь-яка
       # інша жива організація дають однаково успішні 200.
-      own_tree = create(:tree, cluster: create(:cluster, organization: organization))
-      stranger_tree = create(:tree, cluster: create(:cluster, organization: create(:organization)))
+      own_cluster = create(:cluster, organization: organization)
+      stranger_cluster = create(:cluster, organization: create(:organization))
 
       post "/organizations/#{other_organization.id}/switch", as: :json
 
@@ -234,12 +236,12 @@ RSpec.describe Api::V1::OrganizationsController, type: :request do
       AuditLog.where(organization_id: other_organization.id).delete_all
       other_organization.destroy!
 
-      get "/wallets", as: :json
+      get "/clusters", as: :json
 
       expect(response).to have_http_status(:ok)
-      ids = response.parsed_body["data"].map { |w| w["id"] }
-      expect(ids).to include(own_tree.wallet.id)
-      expect(ids).not_to include(stranger_tree.wallet.id)
+      ids = response.parsed_body["data"].map { |c| c["id"] }
+      expect(ids).to include(own_cluster.id)
+      expect(ids).not_to include(stranger_cluster.id)
     end
 
     it "не дає перемкнутись звичайному адміністраторові" do

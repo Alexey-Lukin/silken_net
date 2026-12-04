@@ -6,11 +6,9 @@ lt:
       empty_title: Kronikos įvykių neužfiksuota
       event_types:
         alert: Pavojus
-        burning: Sudeginimas
         fraud: Vientisumo patikra
         homeostasis: Homeostazė
         maintenance: Priežiūra
-        minting: Emisija
         recovery: Atsigavimas
         stress: Stresas
       events:
@@ -21,11 +19,6 @@ lt:
       templates:
         alert:
           fallback_description: Įjungtas įspėjimas
-        blockchain:
-          burned_description: Sudeginta %{amount} tinkle %{network}
-          burned_title: "%{token} — sudeginta"
-          minted_description: Išleista %{amount} tinkle %{network}
-          minted_title: "%{token} — išleista"
         fraud:
           description: 'DI sargybinis aptiko anomaliją: nuokrypis nuo klasterio bazinės linijos > %{deviation}%'
           title: DI sargybinio anomalija
@@ -67,23 +60,19 @@ lt:
       headings:
         biometrics: Tiesioginė mazgo telemetrija
         deployment_matrix: Diegimo matrica
-        economic_yield: Sukaupti augimo taškai
         hardware_vault: Aparatūros saugumo saugykla
         maintenance: Priežiūros ritualai ir gydymo istorija
       labels:
         family: 'Šeima: %{name}'
         family_unknown: Nežinoma
         silent: TYLUS
-        unit: GP
         uplink_state: Ryšio aukštyn būsena
-        verified_balance: Taškų balansas
       ledger:
         unknown_technician: Nežinomas
       metadata:
         cluster: Klasteris
         coordinates: Koordinatės
       security:
-        address: Adresas
         cipher_suite: Šifro rinkinys
         cipher_value: AES-128-ECB (LoRa kanalas, post-ARCH.42)
         integrity: Vientisumas

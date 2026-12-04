@@ -9,7 +9,7 @@ RSpec.describe "Emergency response and actuator command flow" do
   let(:tree_family) { create(:tree_family) }
 
   before do
-    silence_broadcasts!(:tree_map, :wallet_balance)
+    silence_broadcasts!(:tree_map)
     allow(AlertNotificationWorker).to receive(:perform_async)
   end
 

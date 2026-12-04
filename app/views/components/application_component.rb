@@ -10,8 +10,8 @@ class ApplicationComponent < Phlex::HTML
   include Phlex::Rails::Helpers::AssetPath
   include Phlex::Rails::Helpers::FormAuthenticityToken
   # Adds `t(".key")` with class-name-based autoscope (Rails Convention
-  # over Configuration). `Wallets::Show#t(".heading")` resolves to
-  # `I18n.t("wallets.show.heading")`. Absolute keys (e.g. `t("flash.x")`)
+  # over Configuration). `Trees::Show#t(".heading")` resolves to
+  # `I18n.t("trees.show.heading")`. Absolute keys (e.g. `t("flash.x")`)
   # still work as a fallback for cross-cutting messages.
   #
   # We override the Phlex::Rails helper because it requires a Rails view
@@ -125,44 +125,16 @@ class ApplicationComponent < Phlex::HTML
     })
   end
 
-  # [ARCH.88] One-Home ТОЧНОСТІ балових величин (`balance` · `locked_balance` ·
-  # `available_balance`). Доти ті самі поля того самого
-  # гаманця друкувались `.round(6)` · `.round(4)` · `.round(2)` у трьох різних
-  # компонентах — тобто застосунок відповідав на одне питання трьома числами.
+  # ⊕ [DOC-T.131 · W1] Дім точності БАЛОВИХ величин (`formatted_points`, ARCH.88) знято разом
+  # з останньою поверхнею, що показувала бали гаманця; його гейт
+  # (`points_precision_home_spec`) — разом із ним.
   #
-  # Чому саме 2, і це НЕ смак: крок джерела. `TreeFamily#weighted_growth_points`
-  # округлює нарахування до 2 знаків (`(raw × coefficient).round(2)`), а решта
-  # рухів балансу — цілі (мінт блокує `tokens × threshold`). Отже кожна балова
-  # величина кратна 0.01 ЗА ПОБУДОВОЮ, і 6 знаків схеми `numeric(24,6)` — запас
-  # сховища, а не наявна інформація. Друкувати їх означало б показувати нулі як
-  # точність.
+  # [ARCH.89] Дім форматування ГРОШОВИХ величин показу (USD-плата за послугу · вартість
+  # робіт у $). Грошові джерела кроку не мають (`numeric` над сумами), тож 2 — вибір
+  # ДИЗАЙНУ показу: центи для USD.
   #
-  # ⚠️ Наслідок, який тут несучий: гард виду `if value > 0` більше не розходиться
-  # з тим, що надрукується. Доти `Wallets::Index` рахував `> 0`, а друкував
-  # `.round(2)` — тож доведено ненульова величина могла вийти як «0.0» (клас
-  # «механізм ⟷ його пускач»). При кроці 0.01 ненульове ніколи не округлиться в нуль.
-  #
-  # ⛔ JSON НЕ округлюємо: `WalletBlueprint` віддає сиру `numeric(24,6)` навмисно —
-  # API-споживач рахує сам, і зрізати за нього значить вирішити за чужий калькулятор.
-  POINTS_PRECISION = 2
-
-  def formatted_points(value)
-    value.to_f.round(POINTS_PRECISION)
-  end
-
-  # [ARCH.89] Другий дім форматування — ГРОШОВІ величини показу (SCC-емісія ·
-  # USD-плата за послугу · вартість робіт у $). Свідомо НЕ formatted_points:
-  # той іменований балами, і його точність обґрунтована КРОКОМ ДЖЕРЕЛА балів
-  # (нарахування кратні 0.01 за побудовою), тоді як грошові джерела кроку не
-  # мають (`net_minted_by_cluster` — різниця сум над `numeric(24,6)`, слеші
-  # дробові). Тут 2 — вибір ДИЗАЙНУ показу: центи для USD, а для SCC саме на
-  # цій точності ARCH.103 вирівняв розкол «той самий кластер друкувався б із
-  # шістьма знаками на одній сторінці й двома на сусідній». Одне обчислення,
-  # два різні обґрунтування — тому два доми, а не один із двома іменами.
-  #
-  # ⛔ JSON НЕ вирівнюємо на цей дім: контролерні JSON-гілки віддають `.round(4)`
-  # (рішення ARCH.103), а `WalletBlueprint` — сиру `numeric(24,6)`; машинний
-  # споживач рахує сам. Периметр дому — HTML-рендер у `app/views/**`.
+  # ⛔ JSON НЕ вирівнюємо на цей дім: машинний споживач рахує сам. Периметр дому —
+  # HTML-рендер у `app/views/**`.
   AMOUNT_PRECISION = 2
 
   def formatted_amount(value)

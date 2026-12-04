@@ -6,8 +6,8 @@ require "rails_helper"
 RSpec.describe Reports::FinancialSummary do
   # Склад ключів і типи — з `Api::V1::ReportsController#financial_summary`, який
   # цей хеш і будує: `Organization#total_contracted` підсумовує `total_service_fee.to_f`,
-  # тобто Float; лічильники — Integer; `blockchain_transactions` приходить із
-  # `group(:status).count`.
+  # тобто Float; лічильники — Integer. ⊕ [DOC-T.131 · W1] Розбивку грошових транзакцій за
+  # статусом (`blockchain_transactions`) знято разом із таблицею.
   #
   # ✅ [ARCH.90, присуд founder 2026-08-13] Розходження ЗАКРИТО, і фікстура тепер
   # описує обидві половини присуду. Доти вона стояла тут як ліхтар: `network_emission`
@@ -16,15 +16,11 @@ RSpec.describe Reports::FinancialSummary do
   # Тепер: (1) мережевого блоку немає зовсім — його джерело, субграф, знято зі
   # зрізом W5 (DOC-T.131); (2) премія, що з нього пішла окремим org-скоупленим ключем,
   # знята зрізом W3 (⚖️ «П4 — W3», Р2) — звітна величина без руху грошей.
-  def report_data(total_contracted: 75_000.0, active_contracts: 12, total_contracts: 20,
-                  blockchain_transactions: nil)
+  def report_data(total_contracted: 75_000.0, active_contracts: 12, total_contracts: 20)
     {
       total_contracted: total_contracted,
       active_contracts: active_contracts,
-      total_contracts: total_contracts,
-      blockchain_transactions: blockchain_transactions || {
-        total: 500, confirmed: 480, pending: 15, failed: 5
-      }
+      total_contracts: total_contracts
     }
   end
 
@@ -73,48 +69,8 @@ RSpec.describe Reports::FinancialSummary do
     end
   end
 
-  describe "blockchain breakdown table" do
-    it "renders Blockchain Transactions Breakdown heading" do
-      expect(html).to include("Blockchain Transactions Breakdown")
-    end
-
-    it "renders Total Transactions row" do
-      expect(html).to include("Total Transactions")
-    end
-
-    it "renders Confirmed row" do
-      expect(html).to include("Confirmed")
-    end
-
-    it "renders Pending row" do
-      expect(html).to include("Pending")
-    end
-
-    it "renders Failed row" do
-      expect(html).to include("Failed")
-    end
-
-    it "renders total count" do
-      expect(html).to include("500")
-    end
-
-    it "renders confirmed count" do
-      expect(html).to include("480")
-    end
-
-    it "renders pending count" do
-      expect(html).to include("15")
-    end
-
-    # 🔴 Доти цей приклад був `include("5")` — вакуумний ЗА ПОБУДОВОЮ: «5» лежить
-    # усередині «500» і «15» із сусідніх рядків, тож він проходив при будь-якій
-    # поведінці. Пін тепер бере рядок цілком, тобто звʼязує МІТКУ зі ЗНАЧЕННЯМ:
-    # підміна `tx[:failed]` на сусідній ключ червонить поіменно.
-    it "binds the failed count to its own row" do
-      expect(html).to include(
-        %(<td class="p-4 text-status-danger-accent">Failed</td><td class="p-4 text-right font-bold text-status-danger-accent">5</td>)
-      )
-    end
+  it "renders no blockchain breakdown (W1)" do
+    expect(html).not_to include("Blockchain Transactions Breakdown")
   end
 
   describe "footer" do

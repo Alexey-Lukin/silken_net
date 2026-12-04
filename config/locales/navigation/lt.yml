@@ -10,9 +10,6 @@ lt:
         alerts: Įspėjimai
         attest: Patvirtinti
         audit_logs: Audito žurnalas
-        balance: Likutis
-        blockchain_transactions: Blokų grandinės sandoriai
-        carbon_absorption: Anglies absorbcija
         chronicle: Kronika
         claim: Paimti
         clusters: Klasteriai
@@ -28,20 +25,17 @@ lt:
         forgot_password: Slaptažodžio atkūrimas
         gateways: Šliuzai
         inventory: Inventorius
-        ledger: Sandorių knyga
         live: Tiesiogiai
         locale: Kalba
         login: Prisijungimas
         logout: Atsijungimas
         maintenance_records: Priežiūros įrašai
         me: Profilis
-        metadata: Metaduomenys
         mfa: Antrasis veiksnys
         mfa_recovery_codes: Atkūrimo kodai
         mfa_setup: Autentifikatoriaus sąranka
         new: Kūrimas
         notifications: Pranešimai
-        on_chain: Blokų grandinėje
         oracle_visions: Oracle vizijos
         organizations: Organizacijos
         password: Slaptažodis
@@ -54,21 +48,16 @@ lt:
         resolve: Sprendimas
         settings: Nustatymai
         stats: Statistika
-        status: Būsena
         switch: Perjungimas
-        system_audits: Sistemos auditai
         system_health: Sistemos sveikata
         telemetry: Telemetrija
-        transactions: Sandoriai
         tree_families: Medžių šeimos
         trees: Medžiai
         users: Naudotojai
         verify: Patikrinimas
-        wallets: Piniginės
     items:
       account_security: Paskyros saugumas
       audit_log: Audito žurnalas
-      blockchain_ledger: Blokų grandinės knyga
       clan_hierarchy: Klano hierarchija
       crew_registry: Įgulos registras
       firmware_ota: Programinės įrangos OTA
@@ -83,10 +72,8 @@ lt:
       reports_archive: Ataskaitų archyvas
       soldier_fleet: Karių flotilė
       species_dna: Rūšių DNR
-      system_audits: Sistemos auditai
       system_health: Sistemos sveikata
       threat_alerts: Grėsmių įspėjimai
-      treasury_matrix: Iždo matrica
     logo:
       subtitle: Centrinės komandos citadelė
       title: Silken Net

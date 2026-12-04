@@ -12,14 +12,12 @@ RSpec.describe Settings::Show do
   # довжину скорочення у сховищі особистості не спрацьовувало НІКОЛИ.
   # Чутливість — `numeric`, тож її форму тепер видно з сюїти.
   def build_org(name: "Forest Org", billing_email: "billing@org.org",
-                crypto_public_address: "0x1234567890abcdef1234567890abcdef12345678",
                 ai_sensitivity: 0.7,
                 id: 1, created_at: 2.years.ago, updated_at: 1.hour.ago,
                 logo_attached: false, error_messages: [])
     org = Organization.new(
       name: name,
       billing_email: billing_email,
-      crypto_public_address: crypto_public_address,
       ai_sensitivity: ai_sensitivity,
       id: id,
       created_at: created_at,
@@ -102,13 +100,10 @@ RSpec.describe Settings::Show do
     end
   end
 
+  # ⊕ [DOC-T.131 · W1] Поле адреси організації знято разом із `crypto_public_address`.
   describe "crypto address field" do
-    it "renders the crypto public address input" do
-      expect(html).to include('name="organization[crypto_public_address]"')
-    end
-
-    it "pre-fills the crypto address in full — the field is editable" do
-      expect(html).to include(%(value="#{org.crypto_public_address}"))
+    it "renders no crypto public address input (W1)" do
+      expect(html).not_to include('name="organization[crypto_public_address]"')
     end
   end
 
@@ -132,13 +127,6 @@ RSpec.describe Settings::Show do
     it "renders billing contact in the vault" do
       # [UI.1 08-20] Пін їде за міграцією домену: сирий gray-400 → токен.
       expect(html).to include(%(<p class="text-compact text-gaia-text-subtle">billing@org.org</p>))
-    end
-
-    # Сховище показує адресу СКОРОЧЕНОЮ, форма — повною. Доти розрізнити ці
-    # два шляхи було неможливо: фікстура подавала адресу, коротшу за поріг
-    # скорочення, тож обидва друкували те саме.
-    it "truncates the address in the vault, unlike the editable field" do
-      expect(html).to include("0x1234…5678")
     end
   end
 

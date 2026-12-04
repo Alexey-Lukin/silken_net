@@ -42,19 +42,6 @@ updates:
   open-pull-requests-limit: 10
   labels:
   - "type:deps"
-- package-ecosystem: pip           # contracts/requirements-{halmos,crytic}.txt — hash-locked CI tools
-  # SECURITY-ONLY. `open-pull-requests-limit: 0` вимикає версійні PR: ці локи рухаються
-  # руками разом із тулзою, яку пінять (скіл dependency-update #43). Security-PR цьому
-  # ліміту не підлягають і беруть `labels` звідси — без запису #564 прийшов із
-  # дефолтними `dependencies,python`, і advisory-гейт SSOT Guard на ньому червонів (#55).
-  # tools/in_silico свідомо НЕ тут: його лок генерує `uv --universal`, і дім рецепта —
-  # шапка tools/in_silico/requirements-conda-lock.in.
-  directory: "/contracts"
-  schedule:
-    interval: weekly
-  open-pull-requests-limit: 0
-  labels:
-  - "type:deps"
 - package-ecosystem: terraform     # terraform/: google provider
   directory: "/terraform"
   schedule:

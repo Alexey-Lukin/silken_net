@@ -45,18 +45,18 @@ servers:
         # Without this, database.yml falls back to RAILS_MAX_THREADS+2=5 → pool starvation at 15.
         DB_POOL: 17
       secret:
-        # Money/signing keys are JOB-ONLY: every signing call site is a Sidekiq
-        # worker; web/coap boot keyless (Security::Web3NetworkGuard scopes the
-        # presence check via signer_process: Sidekiq.server? for KEYS -- addresses are
-        # scoped PER-VARIABLE across three process classes since 2026-09-01). This is the ONLY
+        # Signing keys are JOB-ONLY: every signing call site is a Sidekiq
+        # worker; web/coap boot keyless (Security::Web3NetworkGuard judges key FORMAT where
+        # present -- addresses are scoped PER-VARIABLE across three process classes since
+        # 2026-09-01). This is the ONLY
         # home of the signing set — scripts/deploy_secret_scan.rb invariant B fails if a
         # member appears in any other role OR in the global env.secret below (which
         # every role inherits, coap included).
         # ORACLE_PRIVATE_KEY (legacy shared fallback) is fully RETIRED (INF.22):
         # no code reads it, and Security::Web3NetworkGuard refuses a value under
         # that name (zombie-config tripwire). Every signer has a dedicated key
-        # (the activation-gated aux signer left with the W3 cut, DOC-T.131).
-        - ORACLE_MINTER_PRIVATE_KEY
+        # (the activation-gated aux signer left with the W3 cut, the minter — with W1,
+        # DOC-T.131; its name is RETIRED in the guard while the testnet SCC role lives).
         - ETHEREUM_ANCHOR_PRIVATE_KEY
   # CoAP/UDP telemetry intake daemon (INF.17) — dormant fallback to the anchor systemd daemon.
   # kamal-proxy is HTTP-only, so UDP bypasses it: the container publishes 5683/udp
@@ -228,10 +228,10 @@ env:
     #     важіль і будували (⚖️ 2026-07-30). ⚠️ Заведено сюди 2026-08-29: єдина його
     #     deploy-поверхня жила в SDL знятої платформи й зникла разом із нею [OPS.37].
     - TURBO_SIGNED_STREAM_KEY
-    # --- Web3 money/signing keys: JOB-ONLY (servers.job env.secret above) —
+    # --- Web3 signing keys: JOB-ONLY (servers.job env.secret above) —
     #     deliberately NOT global so web/coap containers never carry them ---
     # --- RPC endpoints (SSOT names expected by Web3::RpcConnectionPool) ---
-    - ALCHEMY_POLYGON_RPC_URL
+    # ⊕ [DOC-T.131 · W1] Polygon RPC left with the mint.
     - ALCHEMY_ETHEREUM_RPC_URL
     # ⊕ [DOC-T.131 · W5] Solana RPC + public identifiers (and Celo's) left with their rails.
     # --- Webhook HMAC: Helium SOS (ARCH.34; HeliumSosController raises SecurityError
@@ -315,32 +315,14 @@ env:
     # endpoint, and equally a testnet slot wired to a mainnet one. Canon 04_02 §Web3NetworkGuard.
     WEB3_CHAIN_ENV: mainnet
 
-    # --- Second RPC bird per network [ARCH.114, ⚖️ founder 2026-09-02] ---
-    # Keyless PUBLIC endpoints, measured live from the app VM on 2026-09-02 (eth_chainId with
-    # positive+negative controls; laptop probes under Zscaler lie). Different operators from
-    # Alchemy on purpose — the same vendor twice counts one bird twice (00_05 §7). NOT secrets:
-    # no provider key, so they ride env.clear as literals; the boot guard judges their CHAIN
-    # (`Security::Web3NetworkGuard::RPC_FALLBACK_URL_ENVS`) so a mainnet fallback cannot leak
-    # into the testnet slot — config/deploy.canopy.yml overrides EVERY name below with a
-    # testnet twin, because destination deep_merge is a keys-UNION and an un-overridden
-    # mainnet fallback would be the endpoint staging lands on one outage later.
-    # ⛔ Never a KEYED URL under these names: deploy_secret_scan's `_RPC_URL\z` anchor does
-    # not see the `_FALLBACK_N` suffix, so a key here would be a committed secret nobody
-    # flags — keyed fallbacks go through env.secret under a `_RPC_URL`-suffixed name.
-    # Presence is optional by design (pool: one URL → bare Eth::Client, two+ → ResilientClient
-    # with circuit breaker). Ethereum has no second bird deliberately: the L1 anchor is weekly
-    # and low-volume, Sidekiq retry covers it; keyless PublicNode for Ethereum measured alive
-    # from the app VM on 2026-09-02, so adding one is a registry row, not an account.
-    # Public endpoints carry no SLA: a rate-limit in the logs is the named trigger for an
-    # account vendor (Infura/QuickNode) — 00_07 ARCH.114.
-    POLYGON_RPC_URL_FALLBACK_1: "https://polygon-bor-rpc.publicnode.com"
-    POLYGON_RPC_URL_FALLBACK_2: "https://polygon.drpc.org"
+    # ⊕ [DOC-T.131 · W1] The keyless Polygon fallbacks (ARCH.114, `POLYGON_RPC_URL_FALLBACK_*`) left
+    # with the Polygon RPC. Ethereum never had a second bird: the L1 anchor is weekly and
+    # low-volume, Sidekiq retry covers it.
 
-    # --- Web3 contract addresses (post-`forge deploy`; fill before first mint) ---
-    # Public on-chain addresses (not secrets) but unknown until contracts deploy → placeholder.
-    # Fail-loud on use until provisioned. Canon docs/06_04 §2.1.
-    CARBON_COIN_CONTRACT_ADDRESS: REQUIRED_SECRET_NOT_SET
-    DAO_TREASURY_ADDRESS: REQUIRED_SECRET_NOT_SET
+    # --- Web3 contract address (post-`forge deploy`; fill before the first anchor) ---
+    # Public on-chain address (not a secret) but unknown until the contract deploys → placeholder.
+    # Fail-loud on use until provisioned. Canon docs/06_04 §2.1. (The SCC and DAO-treasury
+    # addresses left with W1, DOC-T.131.)
     ETHEREUM_ANCHOR_CONTRACT: REQUIRED_SECRET_NOT_SET
 
     # Log everything from Rails

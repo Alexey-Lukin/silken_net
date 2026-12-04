@@ -6,11 +6,9 @@ uk:
       empty_title: Подій хроніки ще не записано
       event_types:
         alert: Тривога
-        burning: Спалення
         fraud: Перевірка цілісності
         homeostasis: Гомеостаз
         maintenance: Обслуговування
-        minting: Емісія
         recovery: Відновлення
         stress: Стрес
       events:
@@ -22,11 +20,6 @@ uk:
       templates:
         alert:
           fallback_description: Спрацювала тривога
-        blockchain:
-          burned_description: Спалено %{amount} у мережі %{network}
-          burned_title: "%{token} — спалено"
-          minted_description: Намінтовано %{amount} у мережі %{network}
-          minted_title: "%{token} — намінтовано"
         fraud:
           description: 'AI-вартовий виявив аномалію: відхилення від базової лінії кластера > %{deviation}%'
           title: Аномалія AI-вартового
@@ -68,23 +61,19 @@ uk:
       headings:
         biometrics: Жива телеметрія вузла
         deployment_matrix: Матриця розгортання
-        economic_yield: Нараховано балів росту
         hardware_vault: Апаратне сховище безпеки
         maintenance: Ритуали обслуговування та історія зцілення
       labels:
         family: 'Родина: %{name}'
         family_unknown: Невідома
         silent: ТИША
-        unit: GP
         uplink_state: Стан зв'язку
-        verified_balance: Баланс балів
       ledger:
         unknown_technician: Невідомий
       metadata:
         cluster: Кластер
         coordinates: Координати
       security:
-        address: Адреса
         cipher_suite: Набір шифрів
         cipher_value: AES-128-ECB (LoRa-канал, post-ARCH.42)
         integrity: Цілісність

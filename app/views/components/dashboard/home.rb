@@ -11,20 +11,20 @@ module Dashboard
     # [UI.4] Домени, з яких зібрана стрічка подій (`Api::V1::DashboardController#fetch_recent_events`).
     #
     # 🔴 Чому підписка на ДОМЕНИ, а не на власний стрім сторінки. Стрічка — похідний
-    # міжсутнісний рейтинг (три запити по 3 → злиття → сорт → зріз 8), тож жоден
+    # міжсутнісний рейтинг (запити по 3 → злиття → сорт → зріз 8), тож жоден
     # фрагмент її не виражає, і єдина легальна форма живості тут — сторінковий
     # сигнал (`04_04 §8.1б`). Спокуса була зробити `org(:dashboard)` і слати туди з
-    # трьох моделей; це розвернуло б залежність не в той бік — модель почала б
-    # перелічувати СТОРІНКИ, і четвертий екран із тривогами знову вимагав би правити
-    # `EwsAlert`. Двоє з трьох продюсерів УЖЕ шлють org-сигнал свого домену
-    # (`broadcast_org_refresh` · `broadcast_ledger_signal`); третій дописаний за їхнім
-    # зразком. Отже: сигнал — на домен, підписка — на сторінку.
+    # кожної моделі; це розвернуло б залежність не в той бік — модель почала б
+    # перелічувати СТОРІНКИ, і новий екран із тривогами знову вимагав би правити
+    # `EwsAlert`. Отже: сигнал — на домен (`broadcast_org_refresh` · сигнал
+    # обслуговування), підписка — на сторінку. Третій домен, леджер грошових
+    # транзакцій, знято зрізом W1 (DOC-T.131).
     #
     # ⚠️ Набір заморожений СВІДОМО й мусить дорівнювати складу `fetch_recent_events`:
     # зайвий домен = зайвий повний GET сторінки на кожну чужу подію, відсутній =
     # мовчазно застаріла стрічка. Пін — рівність множини (`turbo_stream_scope_spec`),
     # бо тут дефект виглядає як ЗАЙВИЙ стрім, а не як відсутній.
-    FEED_DOMAINS = %i[alerts ledger maintenance].freeze
+    FEED_DOMAINS = %i[alerts maintenance].freeze
 
     def initialize(stats:, events:, trees:, organization:, map_total:)
       @stats = stats
@@ -40,7 +40,7 @@ module Dashboard
         FEED_DOMAINS.each { |kind| turbo_stream_from TurboStreams::Name.org(kind, @organization) } if @organization
 
         # Ряд головних метрик (The Four Pillars)
-        div(class: "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6") do
+        div(class: "grid grid-cols-1 md:grid-cols-3 gap-6") do
           # `health_avg` — середнє `health_index`, шкала 0..1 (`04_01 §3`). Доти тут
           # стояло `.to_i`, тобто 0.92 → **0**: здорова організація бачила «0%»
           # життєздатності на головній сторінці. Переведення у відсоток робить в'ю —
@@ -55,14 +55,8 @@ module Dashboard
             sub: measurement_coverage(@stats[:trees][:clusters_measured], @stats[:trees][:clusters_total])
           )
           render Views::Shared::UI::StatCard.new(label: t(".stats.active_soldiers"), value: @stats[:trees][:active], sub: "/ #{@stats[:trees][:total]}")
-          # [ARCH.88] Величина = `org.wallets.sum(:balance)`, тобто БАЛИ росту, а не
-          # монети — `sub` був зашитим літералом «SCC» і завищував її в 10 000×.
-          # ⚠️ Тут ДВА незалежні носії одиниці (label і sub), і гниють вони окремо.
-          render Views::Shared::UI::StatCard.new(label: t(".stats.growth_treasury"), value: @stats[:economy][:total_scc], sub: t(".stats.growth_treasury_sub"))
-          # [ARCH.88 фаза 2] Сусідня картка НАВМИСНО в іншій одиниці: бали ⊥ монети.
-          # Це не дублювання — це дві різні величини, і саме їх злиття в одну й було
-          # дефектом. Розбіжність підписів тут СВІДОМА, «уніфікувати» її не можна.
-          render Views::Shared::UI::StatCard.new(label: t(".stats.minted_scc"), value: @stats[:economy][:minted_scc], sub: t(".stats.minted_scc_sub"))
+          # ⊕ [DOC-T.131 · W1] Картки балів гаманців і намінтованого SCC (ARCH.88) знято разом
+          # із гаманцем і мінтом.
           # 🔴 [ARCH.84/ARCH.99] `danger:` знято 2026-08-14 — це була ДРУГА копія
           # фабрикації, знятої в контролері: та сама «< 3300» на шині VDDA, яку
           # BQ25570 сам і стабілізує на 3.3 В. Червоний тут означав би «мало

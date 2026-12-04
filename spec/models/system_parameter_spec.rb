@@ -300,7 +300,7 @@ RSpec.describe SystemParameter, type: :model do
   describe "scopes" do
     it ".by_category filters by category" do
       lorenz = create(:system_parameter, :lorenz_sigma)
-      create(:system_parameter, :emission_threshold)
+      create(:system_parameter, key: "probe_general", value: "1", value_type: "integer", category: "general")
 
       expect(described_class.by_category("lorenz")).to contain_exactly(lorenz)
     end
@@ -333,63 +333,9 @@ RSpec.describe SystemParameter, type: :model do
     end
   end
 
-  # [W4, 2026-12-03] One home of the bounds of the formerly on-chain-governed keys. These pins
-  # moved here from the deleted sync-worker spec together with the map they judged (01_03 §4
-  # ⊕ «П4 — W4»). The four slashing keys, their alerts-category pin and the two E.64 pins on
-  # `stress_threshold` left with block W2 (2026-12-03): no reader, no stress verdict.
-  describe "BOUNDS" do
-    it "names exactly the formerly on-chain-governed keys with a code reader" do
-      expect(described_class::BOUNDS.keys).to contain_exactly(
-        :emission_threshold, :dynamic_tax_rate, :insurance_pool_threshold
-      )
-    end
-
-    it "keeps the declared types and categories of the W1 keys" do
-      expect(described_class::BOUNDS[:emission_threshold]).to include(value_type: "integer", category: "tokenomics")
-      expect(described_class::BOUNDS[:dynamic_tax_rate]).to include(value_type: "decimal", category: "minting")
-      expect(described_class::BOUNDS[:insurance_pool_threshold]).to include(value_type: "integer", category: "insurance")
-    end
-
-    it "contains NO Lorenz keys (bit-identical with the firmware, FW.7 — not parameters)" do
-      expect(described_class::BOUNDS.keys.grep(/lorenz/)).to be_empty
-    end
-
-    it "declares a valid value_type and category, and min < max, for every key" do
-      described_class::BOUNDS.each do |key, b|
-        expect(b[:value_type]).to be_in(described_class::VALUE_TYPES), "#{key}: bad value_type"
-        expect(b[:category]).to be_in(described_class::CATEGORIES), "#{key}: bad category"
-        expect(b[:min]).to be < b[:max], "#{key}: min must be below max"
-      end
-    end
-
-    it "maps a key to row attributes via .bounds_attrs" do
-      expect(described_class.bounds_attrs(:emission_threshold))
-        .to eq(value_type: "integer", category: "tokenomics", min_value: 1_000, max_value: 100_000)
-    end
-
-    # One home, structurally: db/seeds.rb takes every bounded key's bounds from BOUNDS, so a
-    # second literal copy cannot drift back in unnoticed (the class the deleted parity gate held).
-    it "is the only source of these bounds in db/seeds.rb" do
-      lines = File.readlines(Rails.root.join("db/seeds.rb"))
-      described_class::BOUNDS.each_key do |key|
-        start = lines.index { |l| l.include?(%(key: "#{key}")) }
-        expect(start).not_to be_nil, "#{key}: no seed row"
-        # The whole entry, up to its closing brace — a literal on a later line would override the splat.
-        stop  = (start...lines.size).find { |i| lines[i].include?("}") }
-        entry = lines[start..stop].join
-        expect(entry).to include("bounds_attrs(:#{key})"), "#{key}: seed row does not read BOUNDS"
-        expect(entry).not_to match(/\b(min_value|max_value|value_type|category):/), "#{key}: seed row restates its bounds literally"
-      end
-    end
-
-    # D1 of the W4 adversary: before W4 the sync worker carried the bounds into every write; the
-    # model must now do it itself, or a console create lands with DB defaults (string · general · none).
-    it "applies BOUNDS on a console create, and refuses an out-of-bounds value" do
-      row = described_class.set(:dynamic_tax_rate, "0.05", source: "admin")
-      expect(row).to have_attributes(value_type: "decimal", category: "minting")
-      expect(row.min_value).to eq(0)
-      expect(row.max_value).to eq(0.10)
-      expect { described_class.set(:dynamic_tax_rate, "0.5", source: "admin") }.to raise_error(ActiveRecord::RecordInvalid)
-    end
+  # ⊕ [DOC-T.131 · W1] `BOUNDS` (межі колишніх on-chain-ключів — емісійний поріг, податок,
+  # страховий поріг) і `.bounds_attrs` знято разом з останнім читачем — мінтом.
+  it "carries no BOUNDS any more (W1)" do
+    expect(described_class.const_defined?(:BOUNDS, false)).to be(false)
   end
 end

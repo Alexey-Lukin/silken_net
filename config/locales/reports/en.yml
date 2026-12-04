@@ -1,37 +1,7 @@
 ---
 en:
   reports:
-    carbon_absorption:
-      decoration: CO₂
-      footer: Report generated at %{at} for %{org}
-      generated: 'Generated: %{at}'
-      metrics:
-        active_trees: Active Trees
-        active_trees_sub: Online
-        active_wallets: Active Wallets
-        active_wallets_sub: Wallets
-        total_carbon_points: Total Carbon Points
-        total_carbon_points_sub: SCC
-        total_trees: Total Trees
-        total_trees_sub: Deployed
-      table:
-        active_wallets: Active Wallets Generating Points
-        metric: Metric
-        total_points: Total Carbon Points Accumulated
-        trees_deployed: Trees Deployed (All Statuses)
-        trees_online: Trees Currently Online
-        value: Value
-      title: "🌿 Carbon Absorption Report"
-    carbon_absorption_title: Carbon Absorption Report
     financial_summary:
-      breakdown:
-        category: Category
-        confirmed: Confirmed
-        count: Count
-        failed: Failed
-        pending: Pending
-        title: Blockchain Transactions Breakdown
-        total_transactions: Total Transactions
       decoration: FIN
       footer: Report generated at %{at} for %{org}
       generated: 'Generated: %{at}'
@@ -50,9 +20,6 @@ en:
         pdf: PDF ↓
         view: View →
       available: Available Reports
-      carbon:
-        description: CO₂ absorption and environmental audit.
-        title: Carbon Absorption Report
       financial:
         description: Financial performance and blockchain transactions.
         title: Financial Summary Report
@@ -61,8 +28,6 @@ en:
         biological_assets_sub: Trees
         capital_injected: Contracted Amount
         capital_injected_sub: USD Contracted
-        carbon_yield: Growth Points Accrued
-        carbon_yield_sub: Total GP
         health_score: Health Score
         health_score_sub: Index
         sectors: Sectors

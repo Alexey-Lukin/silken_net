@@ -377,61 +377,10 @@ module DocsLinter
     out
   end
 
-  # [SSOT anti-drift] Tokenomics / carbon RATE One-Home (HARD after the 2026-05-31
-  # dedup). The mint rate (`10,000 growth_points = 1 SCC`) and carbon rate
-  # (`2000 SCC = 1 tCO₂`) are governance-CHANGEABLE parameters (05_06), so each has ONE
-  # home: the mint rate 05_03 (technical) + 00_04 §3 (business view), the carbon rate
-  # 00_04 §3 alone (05_03 carries that number only inside the MAX_SUPPLY derivation —
-  # a consumer; DOC-T.130). Re-stating the VALUE
-  # elsewhere drifts the instant governance re-prices — exactly the silent dup found
-  # across 8 docs (00_01/04_01/05_01/05_02/05_06/00_04 body/03_03). Other docs must
-  # REFERENCE the home, never restate the number. Exempt: 05_03 + 00_04 (homes) and
-  # 00_07 (tracker archive). A line that itself references the home or is a
-  # labelled mirror is not flagged — same shape as lorenz_formula_drift.
-  # ⛔ Declared ceiling: the owner exemption is per-DOC, so the carbon number inside 05_03
-  # is neither drift-checked here nor anchored below — a carbon re-price sweeps 05_03 by
-  # hand, and the anchor's violation text names it among the mirrors.
-  RATE_OWNER_DOC     = /\A05_03_|\A00_04_|\A00_07_/
-  TOKENOMICS_RATE_RE = /10[ .,]?000[^\n]{0,30}=\s*1\s*SCC/i
-  CARBON_RATE_RE     = /2[ .,]?000\s*SCC\s*=\s*1\s*[тt]/i
-  RATE_MIRROR_RE     = /дзеркал|mirror|05_03|00_04|ProtocolParameters|SystemParameter/i
-
-  def tokenomics_rate_drift(basename, text)
-    return [] if basename.match?(RATE_OWNER_DOC)
-
-    text.each_line.filter_map do |line|
-      next if line.match?(RATE_MIRROR_RE)
-
-      if line.match?(TOKENOMICS_RATE_RE)
-        "mint rate `10,000 gp = 1 SCC` re-stated outside home (05_03 / 00_04 §3; a doc that must name it keeps the number and marks the SAME line as a mirror) → #{line.strip[0, 90]}"
-      elsif line.match?(CARBON_RATE_RE)
-        "carbon rate `2000 SCC = 1 tCO₂` re-stated outside home (00_04 §3; a doc that must name it keeps the number and marks the SAME line as a mirror) → #{line.strip[0, 90]}"
-      end
-    end
-  end
-
-  # [SSOT anti-drift] Rate-guard SELF-ANCHOR (DOC-T.40). The guard's regexes hardcode the
-  # CURRENT governance-changeable values — a deliberate tripwire (§3 footnote), but a latent
-  # mine: a re-price edits the home doc, the stale regex silently stops guarding the NEW value,
-  # and the One-Home function is lost without a single red light. The anchor closes that loop:
-  # each home must still MATCH the guard's own pattern, so re-pricing the home fails CI until
-  # the regex is consciously updated together with every mirror. The violation text doubles as
-  # the mirror checklist.
-  RATE_ANCHOR_HOMES = {
-    "05_03" => [ [ :TOKENOMICS_RATE_RE, "mint rate `10,000 gp = 1 SCC`" ] ],
-    "00_04" => [ [ :TOKENOMICS_RATE_RE, "mint rate `10,000 gp = 1 SCC`" ],
-                 [ :CARBON_RATE_RE, "carbon rate `2000 SCC = 1 tCO₂`" ] ]
-  }.freeze
-
-  def tokenomics_rate_anchor(basename, text)
-    (RATE_ANCHOR_HOMES[basename[/\A\d\d_\d\d/]] || []).filter_map do |const, label|
-      next if text.match?(DocsLinter.const_get(const))
-
-      "home #{basename[/\A\d\d_\d\d/]} no longer matches the guard's #{const} (#{label}) — " \
-        "re-price? Update the regex in lib/docs_linter.rb AND sweep the mirrors: " \
-        "02_06 §7 ROI, 03_04/05_02 references, the MAX_SUPPLY derivation in 05_03"
-    end
-  end
+  # ⊕ [DOC-T.131 · W1] The tokenomics/carbon RATE One-Home lint (`tokenomics_rate_drift`) and its
+  # self-anchor (`tokenomics_rate_anchor`, DOC-T.40/84) left with the mint: the rates they pinned
+  # (`10,000 gp = 1 SCC`, `2000 SCC = 1 tCO₂`) have no code subject any more. Body — tag
+  # `pre-w1-cut-2026-12-04`.
 
   # [SSOT anti-drift] Solidity solc / pragma version One-Home (HARD). The locked
   # compiler version (`pragma solidity 0.8.X`, foundry `solc_version`, myth `--solv`) is a
@@ -444,7 +393,7 @@ module DocsLinter
   # + the foundry/slither/myth command examples (it IS the home). Exempt: 05_03 (owner) +
   # 00_06 (this standard) + 00_07 (tracker historical log). A line that references the home
   # (`05_03`) or is a labelled mirror is not flagged. NOT table-skipped (the 05_04 drift
-  # lived in a table cell). Same shape as tokenomics_rate_drift.
+  # lived in a table cell). Same shape as the (W1-removed) tokenomics_rate_drift.
   SOLC_OWNER_DOC  = /\A05_03_|\A00_06_|\A00_07_/
   SOLC_VERSION_RE = /(?:pragma(?:\s+solidity)?|solc\w*|--solv)[^\n]{0,20}?(?<!\d)0\.8\.\d+/i
   SOLC_MIRROR_RE  = /дзеркал|mirror|05_03/i
@@ -574,7 +523,7 @@ module DocsLinter
   # its Correction-B/C chronology quotes every superseded number legitimately, incl. the frozen
   # pre-Correction §1 blockquote that carries no historical marker on the line. The exempt was
   # unnecessary while the scan stopped at docs/*.md; the DOC-T.42 extended surface reaches the
-  # report, so the owner-exempt becomes load-bearing (same shape as RATE_OWNER_DOC).
+  # report, so the owner-exempt becomes load-bearing (same shape as the W1-removed RATE_OWNER_DOC).
   THERMAL_STRESS_OWNER_DOC = /\ATHERMAL_STRESS_REPORT\z/
 
   def thermal_stress_drift(basename, text)

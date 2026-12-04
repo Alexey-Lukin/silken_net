@@ -5,12 +5,12 @@ class OrganizationBlueprint < Blueprinter::Base
   identifier :id
 
   view :index do
-    fields :name, :crypto_public_address, :created_at
+    fields :name, :created_at
     field(:total_clusters) { |org| org.total_clusters }
     field(:total_contracted) { |org| org.total_contracted }
   end
 
   view :show do
-    fields :name, :crypto_public_address, :billing_email, :data_region, :created_at
+    fields :name, :billing_email, :data_region, :created_at
   end
 end

@@ -273,7 +273,7 @@ class TelemetryUnpackerService < ApplicationService
   # Створюємо Hash-мапу DID -> Tree для миттєвого доступу без N+1 запитів
   # [ВИПРАВЛЕНО: DID Prefix Mismatch]: Реконструюємо повний SNET-XXXXXXXX формат
   # із сирого uint32, щоб збігтися з Tree.did у базі (SNET- + 8 hex digits).
-  # [SEC.11] Eager-load `hardware_key` так само як `wallet`/`device_calibration`/
+  # [SEC.11] Eager-load `hardware_key` так само як `device_calibration`/
   # `tree_family` — нам потрібен `binary_lorenz_seed` для per-tree seed dispatch
   # без додаткового N+1 за пакет.
   def preload_trees(chunks, chunk_size)
@@ -287,7 +287,7 @@ class TelemetryUnpackerService < ApplicationService
       format("SNET-%08X", c[0..3].unpack1("N"))
     end.uniq
     @trees_cache = Tree.where(did: dids)
-                       .includes(:wallet, :device_calibration, :tree_family, :hardware_key)
+                       .includes(:device_calibration, :tree_family, :hardware_key)
                        .index_by(&:did)
   end
 
@@ -379,9 +379,8 @@ class TelemetryUnpackerService < ApplicationService
       # [FW.29-PACK] Wire-формат байту 10: [PanicFlag:1 (bit 7) | Status:2 (bits 6..5) | GrowthPoints:5 (bits 4..0)].
       # Wire growth_points (0..31) ×2 upscale щоб stored growth_points
       # залишалося у звичному 0..62 діапазоні (≤1.6% resolution loss vs
-      # legacy 0..63). Так зберігається tokenomic invariant
-      # (`Wallet#lock_and_mint!` поріг 10000 SCC), а wire-байт виправлено
-      # під дизайн з docs/03_04 (StatusByte) і docs/03_05 §2.1.
+      # legacy 0..63), а wire-байт виправлено під дизайн з docs/03_04
+      # (StatusByte) і docs/03_05 §2.1.
       growth_points: emission_eligible_growth_points(status_byte, bio_status),
       # [FW.66 (Б) · S8] ECB-рядок — лист v1 (Z); версію називає писач, дефолту в схемі немає.
       leaf_version: 1,
@@ -1101,12 +1100,11 @@ class TelemetryUnpackerService < ApplicationService
     # рядок — так): доказ походження один на батч, незалежно від ери кадру.
     attributes[:qatt_envelope_sha256] = @qatt_envelope_sha256
 
-    growth_points = attributes[:growth_points]
     # [FW.65] Ширина contract-id на дроті: 14 біт на ECB, 7 на CCM (транзієнт CCM-шляху).
     id_mask = attributes.fetch(:fw_report_id_mask, TelemetryLog::FW_REPORT_ID_MASK)
 
     # Транзакція фіксує телеметрію та стан дерева як єдине ціле.
-    # Wallet credit, Sidekiq jobs та alert dispatch винесено ЗА межі транзакції (див. нижче).
+    # Sidekiq jobs та alert dispatch винесено ЗА межі транзакції (див. нижче).
     log = ActiveRecord::Base.transaction do
       # ⚖️ [SEC.40] Авторитетний допуск CCM-кадру — у ТІЙ САМІЙ транзакції, що й рядок: відкат
       # рядка відкочує й допуск (ретрай не загубить кадр), а допуск без рядка неможливий.
@@ -1134,7 +1132,7 @@ class TelemetryUnpackerService < ApplicationService
       record
     end
     # [SEC.40] Конкурентний дубль програв допуск між пре-фільтром і транзакцією: ні рядка,
-    # ні балів, ні сповіщень.
+    # ні сповіщень.
     if log.nil?
       reject_ccm_replay!(attributes[:ccm_frame], CcmReplayWindow.rejection(**attributes[:ccm_frame]) || :duplicate)
       return
@@ -1143,7 +1141,7 @@ class TelemetryUnpackerService < ApplicationService
     # [OBSERVABILITY / INF.26] Лічимо ЗАКОМІЧЕНІ чанки — і саме тому інкремент стоїть
     # ПІСЛЯ транзакції, а не всередині неї. Prometheus-реєстр не транзакційний: інкремент
     # усередині блоку переживає `ROLLBACK`, тож лічильник із докстрінгом «processed» рахував
-    # би й ті чанки, яких у БД не існує. Це та сама межа, за якою вище винесено credit,
+    # би й ті чанки, яких у БД не існує. Це та сама межа, за якою вище винесено
     # Sidekiq-джоби й alert-dispatch — метрика просто не була в тому переліку.
     SilkenNet::Metrics::TELEMETRY_PROCESSED_TOTAL.increment
 
@@ -1152,8 +1150,8 @@ class TelemetryUnpackerService < ApplicationService
     # їх означало б завести другу відповідь на одне питання.
     tally_for_summary(attributes)
     @frame_delta_ts[tree.did] << log.metabolism_s
-    # [SEC.42 (б), друга вісь] Лише збір — пари судяться після циклу, бо виняток тут, між комітом рядка й
-    # кредитом нижче, губив би бали (абзац «СПОВІЩЕННЯ ⊥ ГРОШІ»). Паніка EMA не несе (NULL) — не кадр пари.
+    # [SEC.42 (б), друга вісь] Лише збір — пари судяться після циклу, бо виняток тут, після коміту рядка,
+    # обірвав би хвіст чанка (сповіщення нижче). Паніка EMA не несе (NULL) — не кадр пари.
     if (ccm_frame = attributes[:ccm_frame]) && log.ema_delta_t_s
       @ccm_ema_frames[tree.id] << { did: tree.did, fc: ccm_frame[:frame_counter], raw: log.metabolism_s,
                                     ema: log.ema_delta_t_s }
@@ -1167,52 +1165,21 @@ class TelemetryUnpackerService < ApplicationService
     # EwsAlert не має FK до TelemetryLog, тому його створення поза транзакцією безпечне:
     # найгірший випадок — пропущений алерт (acceptable), а не phantom job (небезпечно).
     #
-    # 🔴 СПОВІЩЕННЯ ⊥ ГРОШІ. «Найгірший випадок — пропущений алерт» доти був неправдою:
-    # виняток dispatch летів у `rescue` чанка й виносив кредит нижче, тож
-    # бали вже закоміченого рядка не доїжджали до гаманця НІКОЛИ (ретраю й звірки немає).
-    # Ловимо ЛИШЕ довкола dispatch — гроші свого винятку не ковтають. ⚠️ `RecordInvalid`/
-    # `RecordNotUnique` Sentry відсіює конфігом (`excluded_exceptions`): їхній слід — лише цей лог.
+    # Ловимо ЛИШЕ довкола dispatch: рядок уже закомічено, і збій сповіщення не робить його
+    # провальним чанком. (Доти гард ще й не давав винятку винести зарахування балів у гаманець —
+    # гаманець знято зрізом W1, DOC-T.131.) ⚠️ `RecordInvalid`/`RecordNotUnique` Sentry відсіює
+    # конфігом (`excluded_exceptions`): їхній слід — лише цей лог.
     begin
       AlertDispatchService.analyze_and_trigger!(log, fw_report_id_mask: id_mask)
     rescue StandardError => e
       Rails.logger.error "🛑 [Alert Dispatch] DID #{tree.did}: #{e.class}: #{e.message} — " \
-                         "рядок закомічено, кредит іде далі; сповіщення кадру втрачено.\n" \
+                         "рядок закомічено; сповіщення кадру втрачено.\n" \
                          "#{Array(e.backtrace).first(5).join("\n")}"
       Sentry.capture_exception(e, extra: { did: tree.did })
     end
-
-    # [BLOCKER FIX: Database Locking — Wiki 04_01]
-    # Нарахування балів у гаманець Солдата ПОЗА основною транзакцією.
-    # credit! відкриває власну коротку транзакцію з pessimistic lock (SELECT ... FOR UPDATE).
-    # Lock тримається лише мілісекунди замість усієї тривалості commit_telemetry.
-    # growth_points записані в TelemetryLog — аудит-трейл для reconciliation при збоях.
-    #
-    # [DIFF.2 FIX: carbon_sequestration_coefficient]:
-    # Зважуємо бали росту за коефіцієнтом секвестрації породи дерева.
-    # Дуб (Quercus) акумулює вуглець швидше за Сосну (Pinus) — справедливий розподіл SCC.
-    # ⚠️ [OPS.33] Захист несе ВНУТРІШНІЙ гард: при нулі `weighted_growth_points`
-    # теж дає нуль, тож зовнішній — коротке замикання (уникає підняття
-    # `tree_family`), а не друга лінія оборони. Знімати внутрішній, спираючись
-    # на зовнішній, не можна: зважування може дати нуль і з ненульового входу.
-    if growth_points.positive?
-      weighted_points = tree.tree_family&.weighted_growth_points(growth_points) || growth_points
-      if weighted_points.positive?
-        # ⚖️ [E.64] Зарахування телеметрії — лише в межах відра ліміту дерева.
-        granted = tree.wallet.credit_telemetry!(weighted_points)
-        report_credit_cap!(tree, weighted_points, granted) if granted < weighted_points
-      end
-    end
-  end
-
-  # ⚖️ [E.64, founder 2026-10-05/06] Кадр уперся у відро ліміту зарахування: зараховано менше,
-  # ніж він заявив. Чесне дерево сюди доходить і на частому каденсі (бали кадру —
-  # функція періоду пробудження; межа — 01_03 §4, ⊕ Б4); на рідшому, з бэклогом у межах відра, це витягнутий ключ
-  # або баг перерахунку. Рядок лишається — свідчення
-  # не відкидаємо, — а надлишок не стає грошима ніде.
-  def report_credit_cap!(tree, claimed, granted)
-    SilkenNet::Metrics::TELEMETRY_CREDIT_CAPPED_TOTAL.increment
-    Rails.logger.warn "💰 [E.64] DID #{tree.did}: відро ліміту зарахування вичерпано — зараховано " \
-                      "#{granted.to_s('F')} з #{BigDecimal(claimed.to_s).to_s('F')} балів; надлишок не зараховано."
+    # ⊕ [DOC-T.131 · W1] Зарахування балів кадру в гаманець дерева (зважене породою, обрізане
+    # відром E.64) знято разом із гаманцем: бали лишаються в `telemetry_logs.growth_points`,
+    # у листі якоря v2 і в добових інсайтах.
   end
 
   # [OTA MISMATCH DETECTION]: Перевіряємо, чи прошивка дерева актуальна.

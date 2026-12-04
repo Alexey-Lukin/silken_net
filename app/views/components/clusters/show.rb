@@ -32,17 +32,14 @@ module Clusters
     # випадках, тобто екран читався б як здоровий. Явний `nil` від контролера — це
     # рішення («інсайту за добу немає»), пропущений аргумент — недогляд; тільки
     # обовʼязковий kwarg їх розводить, і робить це гучно.
-    # [ARCH.103] `cluster_emission:` без дефолту: величина належить КЛАСТЕРУ сторінки,
-    # тож субʼєкт відомий завжди — «не виміряно» тут не виникає в принципі, а забута
-    # проводка мусить падати, а не малювати нуль.
+    # ⊕ [DOC-T.131 · W1] Рядок емісії кластера (`cluster_emission:`, ARCH.103) знято разом із мінтом.
     def initialize(cluster:, gateways:, recent_alerts:, health_measured:, health_total:,
-                   cluster_emission:, active_contract: nil)
+                   active_contract: nil)
       raise ArgumentError, "cluster must respond to :name" unless cluster.respond_to?(:name)
 
       @cluster = cluster
       @gateways = gateways
       @active_contract = active_contract
-      @cluster_emission = cluster_emission
       @health_measured = health_measured
       @health_total = health_total
       @recent_alerts = recent_alerts
@@ -207,23 +204,13 @@ module Clusters
         if @active_contract
           div(class: "space-y-3 font-mono text-tiny") do
             contract_row(t(".contract.status"), Views::Shared::UI::StatusBadge.label(@active_contract.status).upcase)
-            # 🔴 Одиниця тут USD, а не SCC, і сусідство це приховувало: рядок нижче
-            # правомірно каже «Emitted SCC», а цей стояв БЕЗ одиниці взагалі, тож
+            # 🔴 Одиниця тут USD, і сусідство її приховувало: рядок емісії SCC (знято зрізом
+            # W1) стояв поруч, а цей — БЕЗ одиниці взагалі, тож
             # читався в тій самій валюті. `total_service_fee` — плата клієнта
             # за послугу (`00_04 §5`) — той самий клас, що [I18N.1]
             # закрив на семи сайтах; цей був восьмим. Формат — як у `contracts/index`:
             # гроші друкуються з копійками, бо `numeric` через голий `to_s` дає «50000.0».
             contract_row(t(".contract.value"), "#{formatted_amount(@active_contract.total_service_fee)} USD")
-            # ✅ [ARCH.103] ⚖️ Кластерна семантика: рядок друкує емісію САМОГО кластера
-            # цієї сторінки, а не приписану контрактові. `measured_value` лишається,
-            # але спрацювати на `nil` тут уже не може — субʼєкт відомий завжди, і нуль
-            # є виміром. Мітка називає кластер явно, інакше це була б інша множина під
-            # старим підписом.
-            # ⚠️ Формат ділить дім із USD-рядком вище (`formatted_amount`), і це не стиль:
-            # `measured_value` інтерполює сирий BigDecimal, а `amount` це `numeric(24,6)` —
-            # той самий кластер друкувався б тут із шістьма знаками, а на `contracts/*` із
-            # двома. `measured_value` заразом і зайвий: субʼєкт тут гарантований.
-            contract_row(t(".contract.cluster_emission"), "#{formatted_amount(@cluster_emission)} SCC")
           end
         else
           p(class: "text-compact text-gaia-text italic") { t(".contract.empty") }

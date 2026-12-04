@@ -97,7 +97,7 @@ class EthereumAnchor < ApplicationRecord
   end
 
   # Etherscan URL для L1 транзакції. 🔴 [INF.27] Дзеркало `BlockchainTransaction#explorer_url`
-  # з ПРОТИЛЕЖНОГО боку осі: той був зашитий у testnet і хибний уже сьогодні, цей зашитий у
+  # (знято зрізом W1) з ПРОТИЛЕЖНОГО боку осі: той був зашитий у testnet і хибний уже сьогодні, цей зашитий у
   # mainnet і стає хибним у мить, коли зʼявляється testnet-слот. Ціна тут вища — цей лінк
   # їде АУДИТОРОВІ як референс якоря в `Mrv::LineageReportService`, і «transaction not found»
   # читається не як «не той чейн», а як «якоря не існує».

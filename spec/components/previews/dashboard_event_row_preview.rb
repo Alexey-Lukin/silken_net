@@ -11,29 +11,8 @@ class DashboardEventRowPreview < Lookbook::Preview
     render Dashboard::EventRow.new(event: alert)
   end
 
-  # @label Blockchain Mint Event
-  # @notes Renders a SCC minting transaction in the live feed.
-  def blockchain_transaction
-    render Dashboard::EventRow.new(event: mock_blockchain_tx)
-  end
-
-  # @label Blockchain Burn Event (slashing)
-  # @notes Direction is the `direction` COLUMN [ARCH.95], never the sign of
-  #   `amount` — a slash intent is written POSITIVE. Until 2026-08-13 this state
-  #   rendered as «Minted», i.e. the feed reported an emission on a burn.
-  def blockchain_burn
-    render Dashboard::EventRow.new(event: mock_blockchain_tx(amount: "3.0", direction: "burn"))
-  end
-
-  # @label Cluster-sourced Celo Reward
-  # @notes [ARCH.98] Cluster-sourced money carries no wallet by construction, so
-  #   both the ticker and the source come from the row itself — not from «SCC»
-  #   and «System» baked into the sentence.
-  def cluster_sourced_reward
-    render Dashboard::EventRow.new(
-      event: mock_blockchain_tx(token_type: :cusd, amount: "5.0", cluster: Cluster.new(name: "Carpathian-9"))
-    )
-  end
+  # ⊕ [DOC-T.131 · W1] Сценарії грошових транзакцій (мінт, спалення, кластерна винагорода) знято
+  # разом із таблицею `blockchain_transactions`.
 
   # @label Maintenance Record Event
   # @notes Renders a maintenance intervention in the live feed.
@@ -67,18 +46,6 @@ class DashboardEventRowPreview < Lookbook::Preview
     alert.define_singleton_method(:cluster) { cluster }
     alert.define_singleton_method(:created_at) { 12.seconds.ago }
     alert
-  end
-
-  # Грошовий рядок будується РЕАЛЬНИМ `new`, а не `.allocate`: тікер і НАПРЯМОК
-  # виводяться з колонок (`token_type`, `direction`), тож запис без атрибутів
-  # їх віддати не може взагалі. Класову ідентичність для `case/when` незбережений
-  # `new` тримає так само — саме вона й була єдиною причиною брати `.allocate`.
-  def mock_blockchain_tx(token_type: :carbon_coin, amount: "0.0042", cluster: nil, direction: "mint")
-    BlockchainTransaction.new(
-      token_type: token_type, amount: amount, direction: direction,
-      wallet: cluster ? nil : Wallet.new(tree: Tree.new(did: "SNET-0A7F3B21")),
-      cluster: cluster, created_at: 45.seconds.ago
-    )
   end
 
   def mock_maintenance_record

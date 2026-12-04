@@ -36,38 +36,8 @@ RSpec.describe Dashboard::EventRow do
     end
   end
 
-  # 🔴 [TEST.12] Грошові рядки будуються РЕАЛЬНИМ `new`, а не `.allocate` +
-  # сингլетонами: `#ticker` і `#burn?` ВИВОДЯТЬСЯ з колонок (`token_type`,
-  # `direction`), тож фікстура, що оголошувала б їх окремими полями, описувала
-  # транзакцію, яку неможливо побудувати — і саме так тут роками жив пін, що
-  # стверджував «Minted» для спалення. Клас ідентичності `case/when` незбережений
-  # `new` тримає так само добре, як `allocate`.
-  def money_row(token_type: :carbon_coin, amount: "0.005", wallet: nil, cluster: nil, direction: "mint")
-    BlockchainTransaction.new(
-      token_type: token_type, amount: amount, wallet: wallet, cluster: cluster,
-      direction: direction, created_at: 1.minute.ago
-    )
-  end
-
-  def tree_wallet(did) = Wallet.new(tree: Tree.new(did: did))
-
-  describe "with a BlockchainTransaction event" do
-    let(:event) { money_row(wallet: tree_wallet("SNET-0DEADBEE")) }
-    let(:html) { render_component(event: event) }
-
-    it "renders the mint summary with amount, ticker and DID" do
-      expect(html).to include("Minted")
-      expect(html).to include("0.005")
-      expect(html).to include("SCC")
-      expect(html).to include("SNET-0DEADBEE")
-    end
-
-    it "uses the gaia text token for blockchain events" do
-      expect(html).to include("text-gaia-text")
-      # [ARCH.101] Друга половина пари: мінт НЕ дістає burn-акцента.
-      expect(html).not_to include("text-status-danger-accent")
-    end
-  end
+  # ⊕ [DOC-T.131 · W1] Гілку грошових транзакцій (`BlockchainTransaction`) знято разом із
+  # таблицею: стрічка подій збирає тривоги й обслуговування.
 
   describe "with a MaintenanceRecord event" do
     let(:event) do
@@ -132,73 +102,6 @@ RSpec.describe Dashboard::EventRow do
 
     it "falls back to the Unknown cluster label" do
       expect(render_component(event: event)).to include("Unknown")
-    end
-  end
-
-  describe "BlockchainTransaction mint with neither wallet nor cluster" do
-    # ⚠️ Fail-open гілка, а НЕ спостережний стан: рядок без обох координат не бачить
-    # `for_organization`, тож на цю сторінку він не потрапляє. Пін стереже форму
-    # фолбеку, і саме тому не претендує описувати живі дані.
-    let(:event) { money_row(amount: "0.001") }
-
-    it "falls back to the System target" do
-      html = render_component(event: event)
-      expect(html).to include("Minted")
-      expect(html).to include("→ System")
-    end
-  end
-
-  # 🔴 НАПРЯМОК — це колонка `direction` [ARCH.95], а НЕ знак `amount`: той
-  # його НЕ видає (slash-інтент пишеться ДОДАТНИМ). Доти обидва приклади нижче
-  # друкувались «⬢ Minted … SCC», тобто екран стверджував емісію на спаленні.
-  describe "BlockchainTransaction that is a slash burn" do
-    it "names the burn and points the arrow away from the tree that paid" do
-      html = render_component(
-        event: money_row(amount: "3.0", wallet: tree_wallet("SNET-0BADCAFE"),
-                         direction: "burn")
-      )
-      expect(html).to include("Burned 3.0 SCC ← SNET-0BADCAFE")
-      expect(html).not_to include("Minted")
-    end
-
-    # [ARCH.101 ⚖️ 08-20] Колір читається раніше за текст: спалення дістає accent,
-    # мінт лишається на нейтральному токені (дзеркальний пін у mint-блоці вище
-    # тримає протилежний бік — безумовний акцент червонить саме його).
-    it "paints the burn with the danger accent, not the neutral text token" do
-      html = render_component(
-        event: money_row(amount: "3.0", wallet: tree_wallet("SNET-0BADCAFE"),
-                         direction: "burn")
-      )
-      expect(html).to include("text-status-danger-accent")
-    end
-
-    it "names the CLUSTER when the last tree is gone and the row carries no wallet" do
-      html = render_component(
-        event: money_row(amount: "3.0", cluster: Cluster.new(name: "Карпати-7"),
-                         direction: "burn")
-      )
-      expect(html).to include("Burned 3.0 SCC ← Карпати-7")
-      expect(html).not_to include("System")
-    end
-  end
-
-  # [ARCH.98] Cluster-sourced гроші живуть БЕЗ гаманця, тож джерело події доводиться
-  # брати тією самою парою, якою `for_organization` резолвить приналежність.
-  describe "cluster-sourced Celo reward" do
-    let(:html) do
-      render_component(
-        event: money_row(token_type: :cusd, amount: "5.0", cluster: Cluster.new(name: "Карпати-7"))
-      )
-    end
-
-    it "signs the amount with the token's OWN ticker" do
-      expect(html).to include("5.0 cUSD")
-      expect(html).not_to include("SCC")
-    end
-
-    it "names the cluster instead of inventing a System actor" do
-      expect(html).to include("→ Карпати-7")
-      expect(html).not_to include("System")
     end
   end
 

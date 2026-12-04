@@ -14,12 +14,8 @@ RSpec.describe Clusters::Show do
   # міряють інші осі, а САМУ пару стереже власний `describe` наприкінці файлу.
   # ⚠️ `nil`/`nil` = «інсайту за добу немає», тобто рядок покриття не рендериться —
   # це і є базовий стан решти прикладів.
-  # [ARCH.103] `cluster_emission` дефолтиться РЕАЛЬНИМ виміром (нуль — це вимір,
-  # бо агрегат виконався), а не `nil`: на сторінці КЛАСТЕРА субʼєкт відомий завжди,
-  # тож `nil`-дефолт оголошував би стан, якого в цьому компоненті не буває.
-  def render_component(health_measured: nil, health_total: nil, cluster_emission: 0, **kwargs)
-    super(health_measured: health_measured, health_total: health_total,
-          cluster_emission: cluster_emission, **kwargs)
+  def render_component(health_measured: nil, health_total: nil, **kwargs)
+    super(health_measured: health_measured, health_total: health_total, **kwargs)
   end
 
   def build_cluster(id: 1, name: "Carpathian-Alpha", region: "Cherkasy Oblast",
@@ -281,8 +277,8 @@ RSpec.describe Clusters::Show do
         # колонка `numeric`, тож прод друкує BigDecimal («50000.0»),
         # а не Integer. Доти пін `include("50000")` був підрядком обох форм — тобто не
         # здатен був побачити ані тип, ані ОДИНИЦЮ, яку цей рядок тепер несе (USD:
-        # сусідній рядок правомірно каже «Emitted SCC», і без підпису плата за послугу
-        # читалась у тій самій валюті — восьмий сайт класу, закритого в [I18N.1]).
+        # сусідній рядок емісії SCC — знятий зрізом W1 — стояв поруч, і без підпису плата
+        # за послугу читалась у тій самій валюті — восьмий сайт класу, закритого в [I18N.1]).
         #
         # ⚠️ [UI.3] Контракт тепер ПЕРЕДАЄТЬСЯ, а не стабиться на кластері: доти
         # компонент діставав його сам у `initialize`, тобто спека мусила підробляти
@@ -290,14 +286,11 @@ RSpec.describe Clusters::Show do
         # мертвим — і мовчки, бо `nil`-гілка теж рендериться.
         contract = NaasContract.new(status: :active, total_service_fee: 50_000)
         html = render_component(cluster: build_cluster, gateways: [], recent_alerts: [],
-                                active_contract: contract, cluster_emission: 340)
+                                active_contract: contract)
         expect(html).to include("ACTIVE")
         expect(html).to include("50000.0 USD")
-        # [ARCH.103] Панель друкує емісію КЛАСТЕРА з kwarg'а. Дискримінатор «контрактне
-        # число ⊥ кластерне», що стояв тут двома значеннями (1200 ⊥ 340), знято РАЗОМ
-        # із колонкою: регрес до неї тепер неможливий структурно (`UnknownAttributeError`
-        # на першому ж `new`), тож негативний пін лишився б вічнозеленим без підмета.
-        expect(html).to include("340")
+        # ⊕ [DOC-T.131 · W1] Рядок емісії кластера (ARCH.103) знято разом із мінтом.
+        expect(html).not_to include("SCC")
       end
     end
   end
@@ -365,7 +358,7 @@ RSpec.describe Clusters::Show do
       bad = Object.new
       expect {
         described_class.new(cluster: bad, gateways: [], recent_alerts: [],
-                            health_measured: nil, health_total: nil, cluster_emission: 0)
+                            health_measured: nil, health_total: nil)
       }.to raise_error(ArgumentError, /cluster must respond to :name/)
     end
 
@@ -376,7 +369,7 @@ RSpec.describe Clusters::Show do
     # `= nil` — і жоден інший приклад не почервоніє.
     it "refuses to render without the coverage pair — a silent default would read as full measurement" do
       expect {
-        described_class.new(cluster: cluster, gateways: [], recent_alerts: [], cluster_emission: 0)
+        described_class.new(cluster: cluster, gateways: [], recent_alerts: [])
       }.to raise_error(ArgumentError, /health_measured/)
     end
   end

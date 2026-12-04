@@ -144,7 +144,6 @@ namespace :gaia do
       "app/views/shared/",              # HARD із 2026-08-07 — §3.5 забороняє тут сиру Tailwind
       "app/views/components/alerts/",   # зміряно чистим 2026-08-19 (обома вимірами)
       "app/views/components/navigation/", # те саме; сайдбар стоїть на КОЖНІЙ сторінці
-      "app/views/components/wallets/",  # зміряно чистим 2026-08-20 (codemod-хвиля + обидва виміри)
       "app/views/components/settings/",  # зміряно чистим 2026-08-20 (codemod 29 + 9 ручних: gaia-input-* тріада, пара primary/-text)
       "app/views/components/audit_logs/", # зміряно чистим 2026-08-20 (codemod-хвиля + ручні divide/бейдж, обидва виміри)
       "app/views/components/reports/",    # те саме, 2026-08-20; watermark text-emerald-900/5 — оголошений виняток гейта
@@ -153,7 +152,6 @@ namespace :gaia do
       "app/views/components/tree_families/", # 2026-08-20 пʼята порція (codemod 23 + ручні; watermark /5 — виняток)
       "app/views/components/actuators/",  # те саме (STATUS_STYLES бейджа → status-*-пари; LED — сигнальна хвиля)
       "app/views/components/maintenance/", # 2026-08-20 шоста порція (codemod 114-на-два-домени + ручні: action_badge → -accent-родина, кнопки → -strong-пара; watermark /5 — виняток)
-      "app/views/components/blockchain_transactions/", # те саме (carbon-чіп → token-carbon фон/рамка, error-панель → danger-пастель+text, ARCH.101 колір напрямку)
       "app/views/components/users/",             # 2026-08-20 сьома порція (codemod + role_color → status-пари; закрив і "0%-домен")
       "app/views/components/account_security/",  # те саме (gaia-input тріада, кнопки → primary-пара; QR bg-white — оголошений виняток ↓)
       "app/views/components/organizations/",     # 2026-08-20 восьма порція (codemod 46 + ручні: таблиці divide/thead, кнопки → primary-пара; watermark /5 — виняток)
@@ -161,7 +159,6 @@ namespace :gaia do
       "app/views/components/provisioning/",      # те саме (gaia-input тріада)
       "app/views/components/system_health/",     # те саме (банери → -accent-контури на /10-пастелі, статус-хелпери → -accent)
       "app/views/components/notifications/",     # те саме (input-тріада + primary-пара кнопки)
-      "app/views/components/system_audits/",     # те саме (дельта-рядок/бейджі → danger/active-пари, alert-банер → -accent-контур)
       "app/views/components/firmwares/",         # 2026-08-20 девʼята порція (codemod + ручні: OTA-бар → сигнальна форма 8px-глоу, статуси → info/danger-accent, кнопки → primary-пара)
       "app/views/components/contracts/",         # те саме (metric_row → -accent-сигнали, леджер burn → danger-accent, hero → surface; watermark /5 — виняток)
       # [UI.1 порція 10, 2026-08-20 — КАМПАНІЮ ВИЧЕРПАНО: периметр = ВЕСЬ components/ + shared/]

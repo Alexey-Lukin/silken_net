@@ -40,7 +40,6 @@ lv:
       global_blackout: "🛰️ GLOBĀLS PĀRTRAUKUMS: par %{target_date} nav saņemti nekādi telemetrijas dati. Iespējama Starlink avārija vai masveida vārteju atteice, nevis operatora nolaidība — nepieciešams Field Audit."
       hardware_decay: 'Aparatūras nolietojums: mezglam %{did} nepieciešama nomaiņa.'
       hydrological_stress: "💧 SAUSUMS: Hidroloģiskais stress."
-      mint_volume_anomaly: 'Mint-volume anomaly [ARCH.62] %{token_type}: %{volume} kalts pēdējās %{window}, kas pārsniedz konfigurēto griestu (%{ceiling}). Iespējama programmaparatūras/konveijera kļūda vai ļaunprātīgi izmantota MINTER atslēga. Pārbaudi nesenos mint tx pirms griestu celšanas.'
       non_fire_peril: 'Brīdinājuma #%{alert_id} risku nevar izvērtēt ugunsgrēka satelīts (FIRMS redz tikai ugunsgrēku) — ne apstiprināt, ne atspēkot. Izmaksa un lēmums paliek iesaldēti līdz fiziskai pārbaudei: nepieciešams izbraukums.'
       obscured_critical_fire: "🔥 Kritisko ugunsgrēka brīdinājumu #%{alert_id} aizsedz mākoņi/vainags — satelīts to nevar ne apstiprināt, ne atspēkot. Nepieciešama TŪLĪTĒJA fiziska pārbaude: gaidīt 48 h uz orbītas pārlidojumu šeit nav pieļaujami (dzīvības drošība)."
       oracle_balance_low: "%{network} %{signer}: Orākula maka atlikums (%{balance} %{currency}) ir zem minimālā sliekšņa (%{min_threshold} %{currency}). Ratio: %{ratio}x. Blokķēdes transakcijas neizdosies bez papildināšanas."
@@ -55,8 +54,6 @@ lv:
     resolutions:
       gateway_returned: Vārteja %{uid} atkal ēterā (%{seen_at}).
       maintenance_restored: 'Atjaunots ar apkopi (ieraksts #%{record_id}).'
-      mint_volume_detector_disabled: Mint-volume detektors ir izslēgts (`mint_volume_hourly_max_scc` = 0) — brīdinājums slēgts kā bezpriekšmeta, nevis kā novērsts.
-      mint_volume_recovered: "%{token_type} kalšanas apjoms atkal zem griestiem (%{volume} <= %{max} SCC)."
       non_fire_peril: FIRMS ugunsgrēku satelīts neapstiprina ne-uguns apdraudējumu — Field Audit (C kat.); īsta sausuma orākula vēl nav.
       obscured_critical_fire: Kritisks ugunsgrēka brīdinājums aizsegts (mākonis/vainags) — tūlītējs Field Audit 48h orbitālās atkārtošanas vietā (dzīvības drošība).
       operator_closed: Slēdzis operators.

@@ -7,7 +7,6 @@ en:
       fields:
         ai_sensitivity: AI Sensitivity (0.0 — 1.0)
         billing_email: Billing Email
-        crypto_address: Crypto Public Address
         current_logo: 'Current: %{filename}'
         locale: Email Language
         locale_unset: Default
@@ -22,7 +21,6 @@ en:
       submit: Update Settings →
       subtitle: 'Organization configuration: name, billing, crypto address, alert thresholds, and AI sensitivity.'
       vault:
-        address: Public Crypto Address
         billing: Billing Contact
         heading: On-Chain Identity Vault
     show_title: Organization Settings

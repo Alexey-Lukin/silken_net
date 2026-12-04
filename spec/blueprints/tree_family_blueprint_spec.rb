@@ -7,8 +7,7 @@ require "rails_helper"
 # а блоб і ключ, якого не друкує жодна сторінка, ВІДСУТНІ — поодинці кожна зелена при зламаній парі.
 RSpec.describe TreeFamilyBlueprint, type: :model do
   let(:family) do
-    build(:tree_family, id: 11, name: "Scots Pine", scientific_name: "Pinus sylvestris",
-                        carbon_sequestration_coefficient: 0.8, trees_count: 4,
+    build(:tree_family, id: 11, name: "Scots Pine", scientific_name: "Pinus sylvestris", trees_count: 4,
                         biological_properties: { "bark_thickness" => 12, "foliage_density" => 0.6,
                                                  "fire_resistance_rating" => 55, "sap_flow_index" => 0.3 })
   end
@@ -26,10 +25,12 @@ RSpec.describe TreeFamilyBlueprint, type: :model do
     subject(:parsed) { JSON.parse(described_class.render(family, view: :show)) }
 
     it "carries the show page's fields through the declared accessors, never the blob" do
-      expect(parsed).to include("name" => "Scots Pine", "carbon_sequestration_coefficient" => 0.8,
+      expect(parsed).to include("name" => "Scots Pine",
                                 "bark_thickness" => 12, "foliage_density" => 0.6,
                                 "fire_resistance_rating" => 55)
       expect(parsed).not_to have_key("biological_properties")
+      # ⊕ [DOC-T.131 · W1] Коефіцієнт породи знято разом із колонкою.
+      expect(parsed).not_to have_key("carbon_sequestration_coefficient")
       expect(parsed.to_s).not_to include("sap_flow_index")
     end
   end

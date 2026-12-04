@@ -121,8 +121,10 @@
 #   B3/extra-name   `HADRON_API_KEY` appended to canopy job.env.secret        → RED naming EXACTLY the signing set
 #   B3/no-own-array canopy job `env.secret` key renamed (inherits the base)   → RED naming "without an OWN"
 #   B4/signer       the ORACLE_MINTER_PRIVATE_KEY remap deleted from overlay  → RED naming the inheritance
+#                   (minter left with W1 — reproduce on ETHEREUM_ANCHOR_PRIVATE_KEY)
 #   B4/rpc-fallback CELO_RPC_URL rewritten to ${CELO_RPC_URL}       → RED naming file + value
-#     (⊕ CELO_RPC_URL and SOLANA_RPC_URL left with the W5 cut — reproduce on ALCHEMY_POLYGON_RPC_URL)
+#     (⊕ CELO_RPC_URL and SOLANA_RPC_URL left with the W5 cut, ALCHEMY_POLYGON_RPC_URL with W1 —
+#     reproduce on ALCHEMY_ETHEREUM_RPC_URL)
 # Both restored byte-identically (`cmp`); GREEN before and after.
 # ⊕ 2026-09-02 (second pass, after the first canopy boot): B4's accepted FORM changed and B5 was
 # born, both mutated on the live files:
@@ -133,6 +135,7 @@
 # ⊕ [DOC-T.131 · W5] 2026-11-30, after the Solana cut took the member both B4/rpc-absent rows
 # proved on: the same loop re-proved on a LIVE member, plus the floor on the new population —
 #   B4/rpc-absent    ALCHEMY_POLYGON_RPC_URL remap deleted from the overlay  → RED naming the inheritance
+#                   (Polygon left with W1 — reproduce on ALCHEMY_ETHEREUM_RPC_URL)
 #   floor/one-file   every assignment in secrets.canopy dropped (26 < 31)    → RED naming the collapse
 # Both restored byte-identically (`cmp`); GREEN before and after.
 # ⊕ F and F2 got their FIRST mutation rows on 2026-09-06 [DEPLOY-1] — F had shipped 09-02 and
@@ -228,29 +231,43 @@ INTERP      = /\A\$\{[^}]+\}\z/         # ${terraform.interpolation} / "${RELEAS
 # The largest one-file residue is 25 (secrets.canopy lost), so 29 still reddens the loss of ANY
 # one file with the same one-name slack. Reproduce: count SECRET_NAME-matching non-empty pairs
 # per surface with this file's own dotenv_pairs / anchor_coap_pairs. A deliberate population change.
-SUBJECT_FLOOR = 29
+# ⊕ [DOC-T.131 · W1] Re-measured 2026-12-04 after the mint cut: 16 (secrets-common) + 3
+# (secrets.canopy) + 7 (COAP_ENV heredoc) = 26 — ORACLE_MINTER_PRIVATE_KEY and
+# ALCHEMY_POLYGON_RPC_URL left both shell files. The largest one-file residue is 23 (secrets.canopy
+# lost), so 25 still reddens the loss of ANY one file with the same one-name slack. Reproduce:
+# `ruby scripts/deploy_secret_scan.rb` prints the total; the per-file split as above.
+SUBJECT_FLOOR = 25
 # F's own lantern: 5 fallback slots in the base manifest + 5 canopy overrides on 2026-09-02 = 10,
 # and the floor IS that count — losing one override reddens it (it sat at 8 until review).
 # ⊕ [DOC-T.131 · W5] Re-measured 2026-11-30: the Celo pair left both manifests with the Celo rail,
 # so 3 base slots + 3 canopy overrides = 6 — a deliberate population change, not a collapse.
 # ⊕ Same day, Solana cut: SOLANA_RPC_URL_FALLBACK_1 left both manifests → 2 + 2 = 4.
-FALLBACK_FLOOR = 4
+# ⊕ [DOC-T.131 · W1] Re-measured 2026-12-04: the Polygon pair left both manifests with the mint →
+# 0 + 0 = 0. Invariant F has NO subject today, and the floor says so honestly rather than pretending
+# to guard an empty set: F's check stays (a returning `*_RPC_URL_FALLBACK_N` is judged on arrival),
+# and the day one returns, this floor goes back to its count IN THE SAME COMMIT.
+FALLBACK_FLOOR = 0
 
 # [DOC-T.131 · W5] ORACLE_CELO_PRIVATE_KEY (Celo) і SOLANA_WALLET_KEYPAIR (Solana) знято зрізом W5;
 # ORACLE_SLASHER_PRIVATE_KEY — зрізом W2 (2026-12-03, бекенд-тримача SLASHER_ROLE немає);
 # імʼя набору — без числа (доти SIGNING_QUINTET): склад рухається (W5 зняв двох членів, W1 і
 # активація SEC.17 знімуть ще), тож його несуть члени нижче, а не лічильник в імені (docs/00_06 §1).
+# ORACLE_MINTER_PRIVATE_KEY — зрізом W1 (2026-12-04, мінт знято; імʼя — у RETIRED_NAMES нижче).
 SIGNING_SET = %w[
-  ORACLE_MINTER_PRIVATE_KEY ETHEREUM_ANCHOR_PRIVATE_KEY
+  ETHEREUM_ANCHOR_PRIVATE_KEY
 ].freeze
 
-# Retired signer names as structural keys. [W2, 2026-12-03] the slasher pair: no backend signs with
-# it, but the key still holds SLASHER_ROLE on SCC until W1 — so on a deploy surface it is a live burn
-# capability, not clutter (the GitHub secret itself stays until W1 by the «П4 — W5» precedent).
+# Retired signer names as structural keys. [W2, 2026-12-03] the slasher pair and [W1, 2026-12-04] the
+# minter pair: no backend signs with them, but the testnet SCC outlives the cut and the keys keep their
+# roles there until an operator revokes them (end of campaign) — so on a deploy surface each is a live
+# burn or mint capability, not clutter (the GitHub secrets themselves stay until the end of the
+# campaign by the «П4 — W5» precedent; `audit_deploy_secret_scope` RETIRED is deliberately not widened).
 RETIRED_NAMES = {
   "ORACLE_PRIVATE_KEY" => "INF.22 retired it; use the dedicated keys",
-  "ORACLE_SLASHER_PRIVATE_KEY" => "W2 removed the backend slasher, and the key holds SLASHER_ROLE on-chain until W1",
-  "ORACLE_SLASHER_KMS_KEY_VERSION" => "W2 removed the backend slasher, and a KMS slasher key would sign for SLASHER_ROLE, live on-chain until W1"
+  "ORACLE_SLASHER_PRIVATE_KEY" => "W2 removed the backend slasher, and the key holds SLASHER_ROLE on the testnet SCC until revoked (end of campaign)",
+  "ORACLE_SLASHER_KMS_KEY_VERSION" => "W2 removed the backend slasher, and a KMS slasher key would sign for SLASHER_ROLE on the testnet SCC until revoked (end of campaign)",
+  "ORACLE_MINTER_PRIVATE_KEY" => "W1 removed the backend minter, and the key holds MINTER_ROLE on the testnet SCC until revoked (end of campaign)",
+  "ORACLE_MINTER_KMS_KEY_VERSION" => "W1 removed the backend minter, and a KMS minter key would sign for MINTER_ROLE on the testnet SCC until revoked (end of campaign)"
 }.freeze
 
 failures = []
@@ -416,9 +433,10 @@ failures << "subject set collapsed: #{secret_subjects} secret-named vars scanned
 # fee-payer's public trio left with the Solana rail — W5): the base names resolve to the PRODUCTION signing set (Environment-scoped,
 # "" on this slot) — a missing remap here is either a refused boot or, on a local run with
 # production keys in the shell, staging signing real value.
+# ⊕ [W1, 2026-12-04] ALCHEMY_POLYGON_RPC_URL and ORACLE_MINTER_PRIVATE_KEY left with the mint.
 CANOPY_REMAPS = %w[
-  REDIS_URL ALCHEMY_POLYGON_RPC_URL ALCHEMY_ETHEREUM_RPC_URL
-  ORACLE_MINTER_PRIVATE_KEY ETHEREUM_ANCHOR_PRIVATE_KEY
+  REDIS_URL ALCHEMY_ETHEREUM_RPC_URL
+  ETHEREUM_ANCHOR_PRIVATE_KEY
 ].freeze
 canopy_pairs = dotenv_pairs(File.read(SECRETS_CANOPY)).to_h
 CANOPY_REMAPS.each do |name|

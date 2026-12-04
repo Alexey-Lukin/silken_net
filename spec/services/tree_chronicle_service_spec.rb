@@ -158,45 +158,7 @@ RSpec.describe TreeChronicleService do
       end
     end
 
-    context "with BlockchainTransaction events" do
-      it "formats confirmed minting events" do
-        wallet = tree.wallet
-        wallet.update!(crypto_public_address: "0x" + "a" * 40)
-        create(:blockchain_transaction, wallet: wallet,
-               status: :confirmed, token_type: :carbon_coin,
-               confirmed_at: 1.day.ago, tx_hash: "0x" + SecureRandom.hex(32))
-
-        result = described_class.call(tree: tree)
-        entry = result[:entries].find { |e| e.event_type == :minting }
-
-        expect(entry).to be_present
-        expect(entry.icon).to eq("\u25C6")
-      end
-
-      # 🔴 [ARCH.101] Доти тут стояв захардкоджений `event_type: :minting` на КОЖЕН
-      # рядок гаманця, тож слеш-інтент (`create_slash_intent!` пише його на той самий
-      # гаманець дерева й доводить до `:confirmed`) з'являвся в хроніці як «Minted»
-      # із зеленим success-бейджем — сторінка дерева свідчила про вилучення коштів
-      # як про емісію. Пін тримає ВСІ ТРИ осі разом (тип · тон · іконка): напрямок,
-      # що змінив лише підпис, лишив би дві третини брехні на екрані.
-      it "derives a burn row as :burning across type, severity and icon" do
-        wallet = tree.wallet
-        wallet.update!(crypto_public_address: "0x" + "a" * 40)
-        contract = create(:naas_contract, organization: tree.cluster.organization, cluster: tree.cluster)
-        create(:blockchain_transaction, wallet: wallet, sourceable: contract, direction: :burn,
-               status: :confirmed, token_type: :carbon_coin,
-               confirmed_at: 1.day.ago, tx_hash: "0x" + SecureRandom.hex(32))
-
-        result = described_class.call(tree: tree)
-        entry = result[:entries].find { |e| e.event_type == :burning }
-
-        expect(entry).to be_present
-        expect(entry.severity).to eq(:warning)
-        expect(entry.icon).to eq("\u2B22")
-        expect(entry.title).to include("Burned")
-        expect(result[:entries].map(&:event_type)).not_to include(:minting)
-      end
-    end
+    # ⊕ [DOC-T.131 · W1] Рядки мінту/спалення в хроніці знято разом із гаманцем і транзакціями.
 
     context "with pagination" do
       before do
@@ -236,16 +198,6 @@ RSpec.describe TreeChronicleService do
       end
     end
 
-    context "with no wallet" do
-      it "returns empty blockchain entries when wallet is nil" do
-        allow(tree).to receive(:wallet).and_return(nil)
-
-        result = described_class.call(tree: tree)
-        minting_entries = result[:entries].select { |e| e.event_type == :minting }
-        expect(minting_entries).to be_empty
-      end
-    end
-
     context "with unresolved alerts" do
       it "does not include recovery entry for unresolved alert" do
         create(:ews_alert, tree: tree, cluster: cluster,
@@ -270,22 +222,6 @@ RSpec.describe TreeChronicleService do
         recovery_entries = result[:entries].select { |e| e.event_type == :recovery }
 
         expect(recovery_entries).to be_empty
-      end
-    end
-
-    context "with BlockchainTransaction fallback date" do
-      it "uses created_at when confirmed_at is nil" do
-        wallet = tree.wallet
-        wallet.update!(crypto_public_address: "0x" + "a" * 40)
-        create(:blockchain_transaction, wallet: wallet,
-               status: :confirmed, token_type: :carbon_coin,
-               confirmed_at: nil, tx_hash: "0x" + SecureRandom.hex(32))
-
-        result = described_class.call(tree: tree)
-        minting_entry = result[:entries].find { |e| e.event_type == :minting }
-
-        expect(minting_entry).to be_present
-        expect(minting_entry.date).to be_present
       end
     end
 
@@ -380,7 +316,7 @@ RSpec.describe TreeChronicleService do
     end
 
     context "with mixed event sources" do
-      it "collects entries from all four sources and sorts chronologically" do
+      it "collects entries from all three sources and sorts chronologically" do
         # Create one entry from each source
         create(:ai_insight, :daily_health_summary, analyzable: tree,
                target_date: 4.days.ago, stress_index: 0.1, model_source: "mixed_test")
@@ -390,16 +326,12 @@ RSpec.describe TreeChronicleService do
         user = create(:user, organization: organization)
         create(:maintenance_record, maintainable: tree, user: user,
                action_type: :inspection, performed_at: 2.days.ago)
-        wallet = tree.wallet
-        wallet.update!(crypto_public_address: "0x" + "b" * 40)
-        create(:blockchain_transaction, wallet: wallet,
-               status: :confirmed, token_type: :carbon_coin,
-               confirmed_at: 1.day.ago, tx_hash: "0x" + SecureRandom.hex(32))
 
         result = described_class.call(tree: tree)
 
         event_types = result[:entries].map(&:event_type)
-        expect(event_types).to include(:homeostasis, :alert, :maintenance, :minting)
+        expect(event_types).to include(:homeostasis, :alert, :maintenance)
+        expect(event_types).not_to include(:minting, :burning)
 
         # Verify chronological order (newest first)
         dates = result[:entries].map(&:date)

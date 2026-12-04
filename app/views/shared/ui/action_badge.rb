@@ -35,8 +35,8 @@ module Views
         }.freeze
 
         # Мітка дії. `metadata` потрібна лише event-формі `blockchain_tx_{event}`
-        # (писач кладе "to" завжди — `blockchain_transaction.rb`); без неї
-        # (старі рядки, чужі фікстури) стан чесно падає на сирий суфікс.
+        # (писач — `blockchain_transaction.rb`, знятий зрізом W1, — клав "to" завжди; родина
+        # лишається, поки висять історичні рядки `audit_logs`); без неї (старі рядки, чужі фікстури) стан чесно падає на сирий суфікс.
         def self.label(action, metadata: nil)
           action = action.to_s
           family = transition_family(action)

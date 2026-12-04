@@ -100,7 +100,7 @@ servers:
         # The same NAMES as the base job role — each resolved by `.kamal/secrets.canopy`
         # from its CANOPY_* twin (testnet keys, repo-level secrets), never from the
         # production-scoped originals. Own array ⇒ nothing inherited (see (1) above).
-        - ORACLE_MINTER_PRIVATE_KEY
+        # (The minter key left with W1, DOC-T.131.)
         - ETHEREUM_ANCHOR_PRIVATE_KEY
   coap:
     # No hosts ⇒ Kamal never boots it on this destination — see (3) above.
@@ -211,27 +211,14 @@ env:
     # role and testnet SIGNER keys are settled (⚖️ founder 2026-09-02, keys first, role second
     # — see the `servers:` block above); this line is what makes those keys legal here.
     WEB3_CHAIN_ENV: testnet
-    # [ARCH.114] Testnet twins of the base manifest's keyless fallbacks — EVERY name the base
-    # declares must be overridden here (deep_merge = keys-UNION), or canopy inherits a MAINNET
-    # fallback and the cascade lands staging on real value one outage later; the boot guard's
-    # chain axis (`RPC_FALLBACK_URL_ENVS`) refuses that boot, which is the machine witness.
-    # Measured live from the app VM 2026-09-02.
-    POLYGON_RPC_URL_FALLBACK_1: "https://polygon-amoy-bor-rpc.publicnode.com"
-    POLYGON_RPC_URL_FALLBACK_2: "https://polygon-amoy.drpc.org"
-    # [INF.27 move (4)] Polygon Amoy (chainId 80002) — outputs of the `Deploy.s.sol` broadcast
-    # of 2026-09-01 (DEPLOY-1 Фаза 2t), verified by bytecode + live calls + the SEC.1 role
-    # matrix; EIP-55 exactly as printed, which is what the boot guard checks. Public on-chain
-    # addresses, so committable; the full six-address set (Timelock · Governor · Anchor too)
-    # lives in docs/06_01 §DEPLOY-DAY Фаза 2t because `contracts/broadcast/` is gitignored.
-    CARBON_COIN_CONTRACT_ADDRESS: "0x18a8A50e0DC0103aA94de51b78f352E2d26E1b22"
+    # ⊕ [DOC-T.131 · W1] The Polygon Amoy twins (keyless fallbacks, the SCC address, the DAO
+    # treasury input of `Deploy.s.sol`) left with the mint; the Amoy SCC itself stays deployed
+    # until an operator revokes its roles (end of campaign) — addresses in docs/06_01 Фаза 2t.
     # StateRootAnchor on Sepolia (chain 11155111), Deploy.s.sol broadcast 2026-09-02 — receipts and
     # the other five addresses live in 06_01 Фаза 2t (contracts/broadcast/ is gitignored). Member of
     # SILENT_ADDRESS_ENVS with `web: true` [INF.27]: the base manifest's placeholder would refuse
     # the web container here, so canopy MUST carry the real address.
     ETHEREUM_ANCHOR_CONTRACT: "0x584906C1Ef7A60b203bEFD743fA55b6bb55A9c36"
-    # INPUT of the script, not an output: on testnet the treasury is the operator EOA
-    # (`REQUIRE_SAFE_ADMIN` stays false, so the script warned instead of reverting).
-    DAO_TREASURY_ADDRESS: "0x6FEa1cAFd4371e159cFF9c1232368339166C365b"
     # ⛔ Never "fill" ETHEREUM_ANCHOR_CONTRACT with the Amoy StateRootAnchor: a well-formed
     # address on the WRONG chain is the silent class INF.27 Q2 names, and it would ride straight
     # into an MRV lineage report (Mrv::LineageReportService reads it from the web container).

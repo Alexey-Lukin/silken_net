@@ -11,7 +11,7 @@ RSpec.describe Mrv::LineageReportService do
 
   before do
     allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to)
-    silence_broadcasts!(:wallet_balance, :tree_map)
+    silence_broadcasts!(:tree_map)
   end
 
   def anchor_confirmed!(status: :confirmed)
@@ -37,13 +37,13 @@ RSpec.describe Mrv::LineageReportService do
     FileUtils.rm_f(path)
   end
 
-  # [DOC-T.131] Хребет бандла — якір, не мінт: жодного рядка BlockchainTransaction у світі прикладу.
+  # [DOC-T.131] Хребет бандла — якір, не мінт (таблицю транзакцій знято зрізом W1).
   it "будує бандл із вікон дерев без жодного мінту — верифікатор приймає, сум токенів у ньому немає" do
     log = create(:telemetry_log, tree: tree, created_at: 2.hours.ago)
     anchor = anchor_confirmed!
     data = bundle
 
-    expect(BlockchainTransaction.count).to eq(0)
+    expect(defined?(BlockchainTransaction)).to be_nil
     expect(data["schema"]).to eq("silken.mrv.windows.v1")
     expect(data["anchors"].sole["state_root"]).to eq(anchor.state_root)
     expect(first_window(data)).to include("cluster_id" => cluster.id, "status" => "anchored")

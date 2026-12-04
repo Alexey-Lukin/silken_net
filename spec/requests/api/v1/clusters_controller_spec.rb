@@ -51,44 +51,17 @@ RSpec.describe Api::V1::ClustersController, type: :request do
       expect(response.parsed_body["id"]).to eq(own_cluster.id)
     end
 
-    # [ARCH.103] Емісія — поле КЛАСТЕРА (⚖️: контрактної семантики не існує), і пін
-    # стоїть на ЗНАЧЕННІ з обома плечима формули (мінт − спалення), бо `have_key`
-    # зелений на будь-якому вмісті — рівно так `attested_value_usd` роками множив
-    # колонку без писача на живу ціну під зеленим піном.
-    it "reports the cluster's NET emission and keeps the dead column out of contract rows" do
-      tree = create(:tree, cluster: own_cluster)
-      wallet = tree.wallet || create(:wallet, tree: tree)
+    # ⊕ [DOC-T.131 · W1] `net_cluster_emission` [ARCH.103] знято разом із таблицею транзакцій.
+    it "carries contract rows with the value column and no emission" do
       contract = create(:naas_contract, organization: organization, cluster: own_cluster)
-      create(:blockchain_transaction, wallet: wallet, amount: 120,
-                                      token_type: :carbon_coin, status: :confirmed)
-      create(:blockchain_transaction, wallet: wallet, amount: 20, token_type: :carbon_coin,
-                                      status: :confirmed, sourceable: contract, direction: :burn)
 
       get "/clusters/#{own_cluster.id}", headers: headers, as: :json
 
-      expect(response.parsed_body["net_cluster_emission"]).to eq(100.0)
-      # [ARCH.103 ⚖️ 08-20] Ліхтар знака: додатна база не друкує мінуса.
-      expect(response.body).not_to include("-100.0")
+      expect(response.parsed_body).not_to have_key("net_cluster_emission")
       contract_row = response.parsed_body["naas_contracts"].find { |c| c["id"] == contract.id }
       # Колонка, не аліас: `as_json(only:)` аліаси мовчки ігнорує.
       expect(contract_row).to include("status", "total_service_fee")
       expect(contract_row).not_to have_key("emitted_tokens")
-    end
-
-    # [ARCH.103 ⚖️ 08-20 «чесний мінус»] Третя поверхня тієї самої величини: відʼємна
-    # чиста емісія їде на дріт зі знаком, не клампиться й не ховається за станом.
-    it "reports a NEGATIVE net emission honestly when burns exceed mints" do
-      tree = create(:tree, cluster: own_cluster)
-      wallet = tree.wallet || create(:wallet, tree: tree)
-      contract = create(:naas_contract, organization: organization, cluster: own_cluster)
-      create(:blockchain_transaction, wallet: wallet, amount: 20,
-                                      token_type: :carbon_coin, status: :confirmed)
-      create(:blockchain_transaction, wallet: wallet, amount: 120, token_type: :carbon_coin,
-                                      status: :confirmed, sourceable: contract, direction: :burn)
-
-      get "/clusters/#{own_cluster.id}", headers: headers, as: :json
-
-      expect(response.parsed_body["net_cluster_emission"]).to eq(-100.0)
     end
 
     it "returns 404 for a cluster from another organization" do

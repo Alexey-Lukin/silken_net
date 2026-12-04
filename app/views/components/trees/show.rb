@@ -28,9 +28,8 @@ module Trees
             render_maintenance_ledger # Журнал зцілень
           end
 
-          # ПРАВИЙ КОНТУР: Економіка, Безпека, Локація
+          # ПРАВИЙ КОНТУР: Безпека, Локація (панель балів гаманця знято зрізом W1, DOC-T.131)
           div(class: "space-y-10") do
-            render_economic_panel
             render_hardware_security_vault # Криптографічний статус
             render_metadata_panel
           end
@@ -215,28 +214,6 @@ module Trees
       end
     end
 
-    def render_economic_panel
-      div(class: "p-6 border border-gaia-border bg-gaia-surface-sunken") do
-        h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted mb-6") { t(".headings.economic_yield") }
-        div(class: "space-y-4") do
-          div do
-            p(class: "text-mini text-gaia-text-muted uppercase") { t(".labels.verified_balance") }
-            div(class: "flex items-baseline gap-2") do
-              # 🔴 Те саме, що в панелі телеметрії вузла: `balance` — `decimal`, тож без
-              # `&.to_f` баланс рендерився ПОРОЖНІМ, а поруч лишався самотній тікер.
-              # ✅ [ARCH.88] Підпис виправлено: це БАЛИ росту, не монети — читаємо
-              # `balance` напряму, одиниця з локалі.
-              span(class: "text-3xl font-light text-gaia-text-strong") { formatted_points(@tree.wallet&.balance || 0) }
-              span(class: "text-xs text-gaia-primary-strong font-mono") { t(".labels.unit") }
-            end
-          end
-          wallet_address = @tree.wallet&.crypto_public_address
-          address_display = wallet_address.present? ? "#{wallet_address.first(12)}..." : "NOT_PROVISIONED"
-          security_item(t(".security.address"), address_display, full: wallet_address)
-        end
-      end
-    end
-
     def render_metadata_panel
       div(class: "p-6 border border-gaia-border bg-gaia-surface space-y-4") do
         h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".headings.deployment_matrix") }
@@ -271,10 +248,10 @@ module Trees
       end
     end
 
-    def security_item(label, value, full: nil)
+    def security_item(label, value)
       div do
         p(class: "text-micro text-gaia-text-muted uppercase mb-1") { label }
-        p(class: "text-gaia-primary-strong truncate", title: full) { value }
+        p(class: "text-gaia-primary-strong truncate") { value }
       end
     end
 

@@ -18,7 +18,7 @@ remappings = [
   "@openzeppelin/=node_modules/@openzeppelin/",
   "forge-std/=node_modules/forge-std/src/"
 ]
-gas_reports = ["SilkenCarbonCoin", "StateRootAnchor", "SilkenTimelock"]
+gas_reports = ["StateRootAnchor"]
 
 # Fuzz testing defaults
 [fuzz]

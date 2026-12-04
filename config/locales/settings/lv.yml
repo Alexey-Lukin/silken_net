@@ -7,7 +7,6 @@ lv:
       fields:
         ai_sensitivity: MI jutība (0.0 — 1.0)
         billing_email: Norēķinu e-pasts
-        crypto_address: Kriptogrāfijas publiskā adrese
         current_logo: 'Pašreizējais: %{filename}'
         locale: E-pasta valoda
         locale_unset: Noklusējuma
@@ -22,7 +21,6 @@ lv:
       submit: Atjaunināt iestatījumus →
       subtitle: 'Organizācijas konfigurācija: nosaukums, norēķini, kriptogrāfijas adrese, brīdinājumu sliekšņi un MI jutība.'
       vault:
-        address: Publiskā kriptogrāfijas adrese
         billing: Norēķinu kontakts
         heading: Ķēdes identitātes glabātuve
     show_title: Organizācijas iestatījumi

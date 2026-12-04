@@ -9,7 +9,7 @@ RSpec.describe InsightGeneratorService, type: :service do
   let(:tree) { create(:tree, cluster: cluster, status: :active) }
 
   before do
-    silence_broadcasts!(:wallet_balance, :tree_map)
+    silence_broadcasts!(:tree_map)
 
     # create_fraud_alert! — ПУБЛІЧНИЙ class method (AlertDispatchService); стаб
     # верифікується штатно й служить обом полюсам: «не шле» (інертний гард) ⊥

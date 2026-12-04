@@ -40,7 +40,6 @@ uk:
       global_blackout: "🛰️ ГЛОБАЛЬНИЙ БЛЕКАУТ: За %{target_date} не надійшло жодних даних телеметрії. Можлива аварія Starlink або масовий відказ шлюзів, а не недбалість оператора — потрібен Field Audit."
       hardware_decay: 'Hardware Decay: Вузол %{did} вимагає заміни.'
       hydrological_stress: "💧 ПОСУХА: Гідрологічний стрес."
-      mint_volume_anomaly: 'Mint-volume anomaly [ARCH.62] %{token_type}: %{volume} намінтовано за %{window}, що перевищує стелю (%{ceiling}). Можливий баг прошивки/пайплайну або зловжитий MINTER-ключ. Звір останні mint-tx перед підняттям стелі.'
       non_fire_peril: 'Перил алерту #%{alert_id} не адьюдикує fire-супутник (FIRMS бачить лише пожежу) — ані підтвердити, ані спростувати. Виплата й вирок заморожені до фізичного огляду: потрібен виїзд.'
       obscured_critical_fire: "🔥 Критичний fire-алерт #%{alert_id} затемнений хмарою/кронопокривом — супутник не підтвердить і не спростує. Потрібен НЕГАЙНИЙ фізичний огляд: чекати 48 год на орбіту тут неприйнятно (life-safety)."
       oracle_balance_low: "%{network} %{signer}: баланс гаманця Оракула (%{balance} %{currency}) нижчий за мінімальний поріг (%{min_threshold} %{currency}). Ratio: %{ratio}x. Блокчейн-транзакції провалюватимуться без поповнення."
@@ -55,8 +54,6 @@ uk:
     resolutions:
       gateway_returned: Королева %{uid} повернулась в ефір (%{seen_at}).
       maintenance_restored: 'Відновлено обслуговуванням (запис #%{record_id}).'
-      mint_volume_detector_disabled: Детектор mint-volume вимкнено (`mint_volume_hourly_max_scc` = 0) — алерт закрито як безпредметний, а не як усунутий.
-      mint_volume_recovered: Обсяг мінтингу %{token_type} повернувся під стелю (%{volume} <= %{max} SCC).
       non_fire_peril: FIRMS fire-супутник не верифікує не-пожежний перил — Field Audit (Кат-C); реального drought-оракула ще немає.
       obscured_critical_fire: Критичний fire-алерт затемнений (хмара/кронопокрив) — негайний Field Audit замість 48h orbital retry (life-safety).
       operator_closed: Закрито оператором.

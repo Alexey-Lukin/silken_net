@@ -7,10 +7,10 @@
 # Lightweight metrics exporter using the official prometheus-client gem.
 # Exposes custom business metrics for the SilkenNet platform:
 #
-# - Sidekiq web3 queue size and latency
-# - Web3 RPC error rates (by network/type)
-# - Financial: SCC minted, locked funds
+# - Sidekiq queue size and latency
+# - Web3 RPC error rates (by network/type) and the L1 anchor
 # - IoT: CoAP telemetry ingest rate and fraud detection
+# (the SCC mint / money-path metrics left with block W1, DOC-T.131)
 #
 # The /metrics endpoint is secured via PrometheusCollector middleware
 # (IP allowlist + HTTP Basic Auth). See app/middleware/prometheus_collector.rb.
@@ -22,91 +22,8 @@ module SilkenNet
     REGISTRY = Prometheus::Client::Registry.new
 
     # -----------------------------------------------------------------------
-    # 💎 FINANCIAL METRICS (Web3 / Tokenomics)
+    # 🔗 WEB3 METRICS (L1 anchor; the mint/money-path metrics left with W1)
     # -----------------------------------------------------------------------
-
-    # Total SCC tokens minted (monotonic counter)
-    SCC_MINTED_TOTAL = REGISTRY.counter(
-      :silkennet_scc_minted_total,
-      docstring: "Total SCC (SilkenCarbonCoin) tokens minted",
-      labels: [ :token_type ]
-    )
-
-    # Mint attempts vs successes → the "≥80% mint success during a single
-    # chain outage" SLO (docs/06_08 §2.4) becomes measurable as
-    # silkennet_mint_success_total / silkennet_mint_attempts_total (per token_type).
-    MINT_ATTEMPTS_TOTAL = REGISTRY.counter(
-      :silkennet_mint_attempts_total,
-      docstring: "Mint transactions attempted by BlockchainMintingService (SLO denominator)",
-      labels: [ :token_type ]
-    )
-
-    MINT_SUCCESS_TOTAL = REGISTRY.counter(
-      :silkennet_mint_success_total,
-      docstring: "Mint transactions successfully broadcast to mempool — status→sent (SLO numerator)",
-      labels: [ :token_type ]
-    )
-
-    # [DOC-T.89] Ефективна ставка Dynamic Tax ≠ оголошені 2%: податок стягується
-    # ЛИШЕ в `batchMint`, а одиночний `mint()` його не застосовує — і в одинака
-    # веде щонайменше вісім детермінованих каналів (urgent-група розміром 1,
-    # хвостовий слайс, KYC-зріз батча, poisoned-одинаки бінарного пошуку,
-    # pre-broadcast fallback, страхова виплата через `call(id)`, existing-група
-    # після ретраю, fail-open при RPC-збої). Знаменник уже стоїть:
-    # `SCC_MINTED_TOTAL` інкрементується СУМОЮ, не штуками [INF.26], тож
-    # `tax_collected / scc_minted` є готовим відношенням в одних одиницях.
-    # ⚠️ Інкремент — ТІЛЬКИ після успішного broadcast: `build_batch_arrays`
-    # рахує `tax_total` заново на КОЖНОМУ рівні бінарного пошуку, тож інкремент
-    # усередині нього дав би 2–14× на тому самому наборі при жодній реальній
-    # відправці.
-    TAX_COLLECTED_TOTAL = REGISTRY.counter(
-      :silkennet_dynamic_tax_collected_total,
-      docstring: "Dynamic Tax actually broadcast to DAO_TREASURY (SCC) — numerator of the EFFECTIVE tax rate " \
-                 "[DOC-T.89; diagnostic tier: no consumer until the first live batchMint — its denominator scc_minted_total is ALREADY on a panel, so only the ratio waits, and taxing? gates the increment to underfunded-pool carbon_coin batches]",
-      labels: [ :token_type ]
-    )
-
-    # [ARCH.94] Дві метрики проти класу «емісія зупинилась, і ніхто не дізнався».
-    # Обидві потрібні, бо відповідають на РІЗНІ питання й ловлять протилежні
-    # режими відмови:
-    #
-    # (1) COUNTER — «чи падали спроби на рівні гаманця». `EvaluateTreeBatchWorker`
-    #     ловить виняток кожного гаманця в `rescue StandardError`, рахує в
-    #     `stats[:errors]` і викидає в лог-рядок; джоба вертає успіх, retry нема,
-    #     DeadSet порожній. Саме так P1-дефект (сайзинг від gross-балансу проти
-    #     гарда по net) прожив непоміченим.
-    #
-    # (2) GAUGE — «чи є гаманці, які МАЛИ Б мінтити й не мінтять». Він несучий
-    #     окремо від лічильника: відмова, що не кидає винятку ЗОВСІМ (порожній
-    #     селектор, знятий cron, помилковий фільтр), лишає лічильник у нулі —
-    #     нуль спроб для SLO-відношення невідрізненний від спокою, бо алерт
-    #     `sn-alert-mint-slo-breach` несе гард `and attempts > 0`. Форма —
-    #     глибина застряглої популяції: «нуль подій» лікується лічильником СТАНУ,
-    #     не подій.
-    MINT_CHUNK_ERRORS_TOTAL = REGISTRY.counter(
-      :silkennet_mint_chunk_errors_total,
-      docstring: "Per-wallet mint failures swallowed by EvaluateTreeBatchWorker (job still reports success)"
-    )
-
-    MINT_ELIGIBLE_UNMINTED_DEPTH = REGISTRY.gauge(
-      :silkennet_mint_eligible_unminted_depth,
-      docstring: "Wallets over the emission threshold that produced no mint in the last cycle (stall detector)"
-    )
-
-    # 🔴 [ARCH.59 · S2.4, 2026-11-04] Свідок СВІЖОСТІ для gauge вище — форма
-    # `TREE_SWEEP_TIMESTAMP`. Зонд сидить у `web3_emission` FIFO разом із ГОЛОВОЮ
-    # емісії, тож голод черги зупиняє мінт і заморожує глибину на останньому значенні
-    # (найчастіше 0): `sn-alert-mint-stall-depth` мовчить саме тоді, коли мінт стоїть —
-    # а його `noDataState: NoData` недосяжний: безлейбловий гейдж живе в КОЖНОМУ процесі,
-    # web тримає 0, і `max by (slot)` бере його — тож і смерть job-процесу там 0 → OK.
-    # Цей штамп ловить обидві смерті (після смерті job лишається web-0 → `time() - 0`); NoData
-    # настає лише коли гасне ВЕСЬ слот — тоді мовчить і штамп, ловить `sn-alert-scrape-target-down`.
-    # Пишеться ПІСЛЯ
-    # виміру: не просувається ні коли зонд не біг, ні коли кинув.
-    MINT_STALL_PROBE_TIMESTAMP = REGISTRY.gauge(
-      :silkennet_mint_stall_probe_timestamp_seconds,
-      docstring: "Unix time of the last completed mint stall probe (freshness witness for silkennet_mint_eligible_unminted_depth)"
-    )
 
     # Web3 RPC errors (labeled by network and error type)
     RPC_ERRORS_TOTAL = REGISTRY.counter(
@@ -170,17 +87,6 @@ module SilkenNet
       :silkennet_gp_conformance_mismatch_total,
       docstring: "FW.66: CCM frames whose device status-byte claim disagreed with the server growth-points " \
                  "recompute; the frame's points were withheld (not a fraud page)"
-    )
-
-    # ⚖️ [E.64, founder 2026-10-05/06] Кадр телеметрії, чиї зважені бали перевищили відро
-    # ліміту зарахування дерева (`Wallet#credit_telemetry!`: ставка частки MAX_SUPPLY,
-    # 30 діб відра) і зарахувались частково. Чесне дерево сюди доходить і на частому
-    # каденсі (бали кадру — функція періоду пробудження; межа — 01_03 §4, ⊕ Б4); на рідшому, з бэклогом
-    # у межах відра, алерт `sn-alert-credit-cap-hit` кличе на витягнутий ключ або баг перерахунку.
-    TELEMETRY_CREDIT_CAPPED_TOTAL = REGISTRY.counter(
-      :silkennet_telemetry_credit_capped_total,
-      docstring: "E.64: telemetry frames whose weighted growth points exceeded the tree's credit allowance " \
-                 "(30-day bucket at the MAX_SUPPLY share rate) and were credited only in part"
     )
 
     # ⚖️ [SEC.42 (б), делеговано 2026-10-09] Частка покриття: Σ сирих delta_t кадрів дерева
@@ -249,7 +155,7 @@ module SilkenNet
     # -----------------------------------------------------------------------
     # [PLAN 1.3]: Renamed from WEB3_QUEUE_* to SIDEKIQ_QUEUE_* to reflect
     # monitoring ALL queues (uplink, alerts, critical, downlink, default,
-    # web3_critical, web3, web3_low, web3_emission, low), not just web3.
+    # web3_low, low), not just web3 (web3_critical/web3/web3_emission left with W1).
 
     # Sidekiq queue size (gauge — set on each scrape via collector callback)
     SIDEKIQ_QUEUE_SIZE = REGISTRY.gauge(
@@ -271,38 +177,6 @@ module SilkenNet
     SIDEKIQ_DEAD_SET_SIZE = REGISTRY.gauge(
       :silkennet_sidekiq_dead_set_size,
       docstring: "Current size of the Sidekiq DeadSet (jobs that exhausted all retries)"
-    )
-
-    # [G1] Money-path limbo видимість. `manual_review` = double-spend guard (кошти заблоковані,
-    # on-chain-стан невідомий — потребує людської звірки); `locked_limbo` = growth_points у
-    # locked_balance під незавершеними :sent/:manual_review tx старше 1h. Обидва невидимі без
-    # цих gauge — перша ж грошова аномалія приземлюється у manual_review тихо. Семплить лише
-    # TreasuryMonitorWorker (15-хв прохід). 06_03 §2.8 money-path SLO.
-    BLOCKCHAIN_MANUAL_REVIEW_DEPTH = REGISTRY.gauge(
-      :silkennet_blockchain_manual_review_depth,
-      docstring: "Count of BlockchainTransaction rows stuck in :manual_review (double-spend guard queue)"
-    )
-    BLOCKCHAIN_LIMBO_LOCKED_TOTAL = REGISTRY.gauge(
-      :silkennet_blockchain_limbo_locked_total,
-      docstring: "Sum of locked_points on unsettled (:sent/:manual_review) tx older than 1h (funds in limbo)"
-    )
-    # [G2] db↔on-chain drift — ChainAuditService рахує |Σmints−Σburns − totalSupply|; без gauge
-    # drift невидимий, поки хтось не відкриє сторінку аудиту.
-    CHAIN_AUDIT_DELTA = REGISTRY.gauge(
-      :silkennet_chain_audit_delta,
-      docstring: "Absolute delta between DB SCC total (mints−burns) and on-chain totalSupply"
-    )
-
-    # [ARCH.62] Rolling-1h заминчений обсяг SCC/SFC (money-path defense-in-depth). Per-tx
-    # guards + `MAX_SUPPLY`-стеля ловлять поодинокі аномалії, але АГРЕГАТНИЙ сплеск обсягу
-    # (firmware/pipeline-баг чи тихо-зловжитий MINTER-ключ) не ловить ніщо — `chain_audit_delta`
-    # мовчить, коли DB і chain згодні на аномальному числі. Семплить Treasury::MonitorService
-    # (15-хв money-path прохід). Детектор алертить лише коли SystemParameter-поріг увімкнено —
-    # gauge завжди живий для видимості обсягу. 05_02 §Модель довіри / 06_03 §2.8.
-    MINT_VOLUME_WINDOW_SCC = REGISTRY.gauge(
-      :silkennet_mint_volume_window_scc,
-      docstring: "SCC/SFC BROADCAST (sent_at) in the trailing 1h window (ARCH.62 volume-anomaly detector input)",
-      labels: [ :token_type ]
     )
 
     # [ARCH.54 Шар 0] Dead-man switch Королеви (GatewayStalenessSweepWorker):
@@ -419,13 +293,10 @@ module SilkenNet
     # -----------------------------------------------------------------------
     # 💰 TREASURY / ORACLE WALLET METRICS (Multi-chain balance monitoring)
     # -----------------------------------------------------------------------
-    # Відстежує баланси Oracle wallets на всіх мережах.
-    # ⛔ Секція не лише грошова: `ORACLE_BALANCE`, `ORACLE_BALANCE_RATIO` і
-    # `TREASURY_CHECK_ERRORS_TOTAL` пише й семплер тижневого якоря (пара ethereum/anchor) —
-    # зріз грошового шляху цих трьох не зносить.
-    # Критично для масштабування: при мільйонах дерев витрати газу зростають пропорційно.
+    # `ORACLE_BALANCE`, `ORACLE_BALANCE_RATIO` і `TREASURY_CHECK_ERRORS_TOTAL` пише семплер
+    # тижневого якоря (пара ethereum/anchor); грошовий монітор мінтера знято зрізом W1.
 
-    # Oracle wallet balance in native currency (MATIC, ETH).
+    # Oracle wallet balance in native currency (ETH).
     # `signer`-вимір [INF.22]: на одній мережі може жити кілька dedicated-підписантів —
     # без нього два записи колізять на спільному network-лейблі.
     ORACLE_BALANCE = REGISTRY.gauge(
@@ -449,39 +320,6 @@ module SilkenNet
       :silkennet_treasury_check_errors_total,
       docstring: "Total treasury monitoring RPC errors",
       labels: [ :network, :signer, :error_type ]
-    )
-
-    # 🔴 [S2.4, 2026-09-06] СВІДОК ЗАВЕРШЕНОГО money-path проходу — і він накриває
-    # алертовані ґейджі проходу, які без нього замерзали нечутно.
-    #
-    # Класифікація приладів під алертами (`06_03 §2.9`) дала не окремих сторожів, а
-    # кількох писачів, і найбільше ґейджів несе `Treasury::MonitorService`. Смертей у
-    # писача ДВІ, і жоден запит їх не розводить:
-    #   (А) метод кинув, а `rescue` ковтнув — тут це не гіпотеза: обидва підпроходи
-    #       (`update_money_path_metrics`, `detect_mint_volume_anomaly!`; третій,
-    #       флоат виплат, знято зрізом W5) мають власний `rescue`, який СВІДОМО не
-    #       валить monitor-цикл (баланси важливіші за спостережність). Наслідок —
-    #       ґейджі застигають на останньому значенні, а їхні правила читають
-    #       ЗАМЕРЗЛЕ число як здорове.
-    #   (Б) воркер не біг узагалі — жоден `rescue` не спрацює, бо коду не було.
-    #       `noDataState: NoData` тут не рятує: він приходить, лише коли ряд ЗНИКНЕ
-    #       (рестарт процесу), а голодування черги `web3_low`(8) лишає ряд ЗАМЕРЗЛИМ.
-    # ⛔ І з тієї ж причини правило НЕ сміє фільтрувати `> 0`: безлейблову серію
-    # `prometheus-client` реєструє зі значенням 0.0 від старту процесу, тож фільтр
-    # зробив би алерт сліпим рівно до (Б). Виміряно 2026-09-06 (`values={{}=>0.0}`).
-    # 🔑 Штамп накриває ОБИДВІ однією величиною — саме тому він ставиться ЛИШЕ коли
-    # обидва підпроходи доповіли завершення, і ЛИШЕ в кінці `perform`.
-    # ⛔ Ставити його на старті або поза гардом завершення ЗАБОРОНЕНО: свіжий штамп
-    # над застиглим числом бреше переконливіше за відсутність (та сама підстава, що
-    # в `TREE_SWEEP_TIMESTAMP` / `PARTITION_SAMPLE_TIMESTAMP`).
-    # ⚠️ Оголошена стеля, і межа проведена ОДНИМ питанням — «чи нога пише ґейдж, на
-    # який дивиться правило». Тому поза гардом `update_metrics` (ґейдж
-    # `oracle_balance_ratio` теж може замерзнути, але його тишу вже озвучує
-    # `TREASURY_CHECK_ERRORS_TOTAL` + `sn-alert-treasury-check-errors`, INF.26).
-    # Втягнути її означало б платити другим свідченням за вже засвідчене.
-    TREASURY_MONITOR_TIMESTAMP = REGISTRY.gauge(
-      :silkennet_treasury_monitor_timestamp_seconds,
-      docstring: "Unix time of the last COMPLETED treasury monitor pass (freshness witness for the alerted money-path gauges it writes; oracle_balance_ratio is voiced by treasury_check_errors_total instead)"
     )
 
     # -----------------------------------------------------------------------
@@ -575,44 +413,6 @@ module SilkenNet
       :silkennet_ethereum_anchor_sample_timestamp_seconds,
       docstring: "Unix time of the last completed depth sample of the L1 anchor (freshness witness for the stuck-sent and manual-review depth gauges)"
     )
-    # [SLASH-1, ⚖️ founder 2026-09-23] Сестра рядка вище для ГРОШОВИХ рядків: revert-квитанція
-    # `BlockchainConfirmationWorker` доти лише писала лог. Машинного повтору revert-у свідомо
-    # немає, тож без лічильника людина про нього не дізнається. Один інкремент на КВИТАНЦІЮ,
-    # не на рядок батчу. Мітка `direction=burn` писача не має з зрізу W2 (2026-12-03) — серія
-    # лишається до W1 разом із колонкою `direction`.
-    # Писачів ДВА — поллер і `MintingRollbackService` (revert, знайдений після вичерпання
-    # ретраїв поллера); ⚠️ рядки інших мереж сюди не рахуються.
-    BLOCKCHAIN_TX_REVERTED_TOTAL = REGISTRY.counter(
-      :silkennet_blockchain_tx_reverted_total,
-      docstring: "Polygon money txs (mint/burn) whose receipt reverted on-chain, one per receipt (SLASH-1)",
-      labels: [ :direction, :token_type ]
-    )
-    # Лічильник з мітками не існує до першого інкременту, тож серія народилась би зі значенням 1,
-    # і `increase()` алерту не побачив би ПЕРШОГО revert після рестарту — а для рідкісної події
-    # саме він найімовірніший. Серії засіваються нулем.
-    %w[mint burn].product(%w[carbon_coin forest_coin]).each do |direction, token_type|
-      BLOCKCHAIN_TX_REVERTED_TOTAL.init_label_set(direction: direction, token_type: token_type)
-    end
-
-    # [MRV.1/ARCH.12] Fail-open обчислення mint-lineage кореня впало (мінт пройшов,
-    # telemetry_merkle_root лишився NULL) — witness-фіча ніколи не блокує money-path,
-    # але тихо-порожній root = діра в credit→measurements трейсі → видимість тут.
-    LINEAGE_ROOT_FAILURES_TOTAL = REGISTRY.counter(
-      :silkennet_lineage_root_failures_total,
-      docstring: "Mint lineage Merkle-root computation failures (fail-open, root left NULL)"
-    )
-
-    # [E.60 Фаза 1б] Mint-anchored телеметрія-батч-архівація: збої побудови батча.
-    # reason: build (fail-open → мінт із zero32 при непорожніх вікнах = кандидат-інцидент) ·
-    # dispatch_drift (advisory: size-1 root ≠ telemetry_merkle_root = мутація між
-    # lock_and_mint! і диспатчем). Причини пін-ноги (pin · mismatch · retention_expired ·
-    # leaf_stamp_drift) писали воркери Filecoin, зняті зрізом W5 (DOC-T.131).
-    TELEMETRY_ARCHIVE_FAILURES_TOTAL = REGISTRY.counter(
-      :silkennet_telemetry_archive_batch_failures_total,
-      docstring: "Telemetry archive-batch build failures by phase (build/dispatch_drift)",
-      labels: [ :reason ]
-    )
-
     # [S6.19]: M2M nonce Redis → DB fallback counter.
     # `Api::V1::M2mAuthController#create` падає з Redis SET NX на Postgres-nonce
     # (`ReplayNonce`, атомарна unique-вставка — SEC.39) коли Redis недоступний
@@ -656,56 +456,6 @@ module SilkenNet
     # ⛔ [HW.30 ⚖️ 2026-09-29] `silkennet_telemetry_acoustic_overflow_total` (FW.22) ЗНЯТО
     # разом з алертом і панеллю: пʼєзо з Солдата зрізано, байт `acoustic_events` завжди 0,
     # тож 255 на не-panic кадрі більше не буває.
-
-    # [S2.2]: Web3 RPC circuit breaker state gauge.
-    # Tracks which RPC providers are currently in circuit-open (disabled) state.
-    # 1.0 = circuit open (provider disabled), 0.0 = circuit closed (provider healthy).
-    RPC_CIRCUIT_BREAKER_OPEN = REGISTRY.gauge(
-      :silkennet_rpc_circuit_breaker_open,
-      docstring: "Whether RPC provider circuit breaker is open (1=open/disabled, 0=closed/healthy)",
-      labels: [ :provider ]
-    )
-
-    # [S2.2 fix 2026-05-29]: Web3 circuit-breaker fast-fail rejections.
-    # `Web3CircuitBreaker` already increments this (guarded `if defined?`), but the
-    # metric was never registered → the increment was a silent no-op (rejections
-    # invisible). Defining it activates that existing instrumentation.
-    CIRCUIT_BREAKER_REJECTIONS = REGISTRY.counter(
-      :silkennet_circuit_breaker_rejections_total,
-      docstring: "Web3 requests fast-failed because a provider circuit breaker was open " \
-                 "[S2.2; diagnostic tier: no alert while sn-alert-circuit-breaker pages on the STATE — this counter is the VOLUME behind the same event, read during triage]",
-      labels: [ :service ]
-    )
-
-    # [S6.16]: TelemetryLog lookup without partition pruning (degraded path).
-    # Incremented when a caller looks up a TelemetryLog without supplying
-    # `created_at_iso`. Without it, PostgreSQL must scan ALL monthly partitions
-    # (Global Partition Scan) — O(P × log N) instead of O(log N). At billions
-    # of rows this becomes a multi-second query that blocks the request thread.
-    # Acceptable in cold paths (admin tools, manual rollback); ALERT if seen
-    # in hot path (oracle callbacks, web3 workers) — indicates upstream worker
-    # forgot to pass `created_at_iso`. Grafana rule:
-    #     rate(silkennet_telemetry_log_unpruned_lookups_total{caller=~"oracle.*|.*Worker"}[5m]) > 0
-    TELEMETRY_LOG_UNPRUNED_LOOKUPS_TOTAL = REGISTRY.counter(
-      :silkennet_telemetry_log_unpruned_lookups_total,
-      docstring: "Total TelemetryLog lookups without partition pruning (degraded path; missing or invalid ISO8601 created_at_iso)",
-      labels: [ :caller ]
-    )
-
-    # [S6.16 / 00_07 PERF.1]: the money-model twin of the counter above.
-    # `BlockchainTransaction` degraded exactly like `TelemetryLog` but did so
-    # SILENTLY — so the one event the telemetry counter exists to surface was
-    # invisible on the model where a full scan is most expensive. Two callers
-    # feed it straight from a URL parameter (`wallets#transaction_status`,
-    # `blockchain_transactions#show`), so a malformed client string is a real
-    # trigger, not only a forgotten worker argument. Same shape, same alerting
-    # posture: cold paths acceptable, hot paths page.
-    #     rate(silkennet_blockchain_transaction_unpruned_lookups_total[5m]) > 0
-    BLOCKCHAIN_TRANSACTION_UNPRUNED_LOOKUPS_TOTAL = REGISTRY.counter(
-      :silkennet_blockchain_transaction_unpruned_lookups_total,
-      docstring: "Total BlockchainTransaction lookups without partition pruning (degraded path; missing or invalid created_at)",
-      labels: [ :caller ]
-    )
 
     # [06_03 §2.8 / 00_07 S2.5]: PartitionMaintenanceWorker run failures.
     # Each failure = a monthly partition may be missing. ⚠️ The rationale here was

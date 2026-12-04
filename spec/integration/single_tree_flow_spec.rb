@@ -9,7 +9,7 @@ RSpec.describe "Single tree end-to-end flow" do
   let(:tree_family) { create(:tree_family) }
 
   before do
-    silence_broadcasts!(:tree_map, :wallet_balance)
+    silence_broadcasts!(:tree_map)
     allow(AlertNotificationWorker).to receive(:perform_async)
     allow(EmergencyResponseService).to receive(:call)
   end
@@ -17,12 +17,7 @@ RSpec.describe "Single tree end-to-end flow" do
   describe "tree with cluster" do
     let!(:tree) { create(:tree, cluster: cluster, tree_family: tree_family) }
 
-    it "creates a wallet on tree creation" do
-      expect(tree.wallet).to be_present
-      expect(tree.wallet.balance).to eq(0)
-      expect(tree.wallet.organization).to eq(organization)
-    end
-
+    # ⊕ [DOC-T.131 · W1] Гаманець дерева знято; на створенні лишається калібрування.
     it "creates a device calibration on tree creation" do
       expect(tree.device_calibration).to be_present
     end
@@ -55,11 +50,6 @@ RSpec.describe "Single tree end-to-end flow" do
   # модель B2C не можна.
   describe "clusterless tree (nil-guard regression, NOT the B2C model)" do
     let!(:tree) { create(:tree, cluster: nil, tree_family: tree_family) }
-
-    it "creates a wallet without organization" do
-      expect(tree.wallet).to be_present
-      expect(tree.wallet.organization).to be_nil
-    end
 
     it "still tracks voltage" do
       tree.mark_seen!(4000)

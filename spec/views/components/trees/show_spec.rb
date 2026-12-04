@@ -19,9 +19,7 @@ RSpec.describe Trees::Show do
 
   def build_tree(did: "SNET-00000042", status: "active", current_stress: 0.35,
                 family_name: "Quercus Robur",
-                device_uid: "HK-SOLDIER-042", scc_balance: 12.5,
-                crypto_address: "0xABCDEF1234567890ABCDEF1234567890ABCDEF12",
-                wallet_balance: 42.0, cluster_name: "Carpathian-Alpha",
+                device_uid: "HK-SOLDIER-042", cluster_name: "Carpathian-Alpha",
                 latitude: 49.4444, longitude: 32.0597,
                 supply_voltage_mv: 3800, last_seen_at: 1.minute.ago,
                 under_threat: false)
@@ -31,11 +29,6 @@ RSpec.describe Trees::Show do
     # записі він ДОРІВНЮЄ DID власника. Мок вигадував "HK-SOLDIER-042" — значення, якого
     # прод не дає ніколи, і спека пінила саме його.
     hardware_key = device_uid ? HardwareKey.new : nil
-    # 🔴 [TEST.12] Доти мок давав гаманцю `scc_balance: 12.5` І `balance: 42.0` як ДВА
-    # незалежні поля — а `scc_balance` це `alias_attribute` на `balance`, тобто ОДНА
-    # колонка. Фікстура оголошувала світ, неможливий за побудовою, і жоден приклад
-    # не міг би цього побачити. Тепер значення одне.
-    wallet = Wallet.new(balance: scc_balance, crypto_public_address: crypto_address)
     cluster = Cluster.new(name: cluster_name)
 
     # 🔴 [TEST.12] Реальний незбережений `Tree`, і головне тут — ТРИЯРУСНА деривація,
@@ -52,7 +45,6 @@ RSpec.describe Trees::Show do
       latest_voltage_mv: supply_voltage_mv,
       tree_family: family,
       hardware_key: hardware_key,
-      wallet: wallet,
       cluster: cluster,
       latitude: latitude,
       longitude: longitude,
@@ -261,28 +253,10 @@ RSpec.describe Trees::Show do
     end
   end
 
-  describe "economic panel" do
-    it "displays wallet balance" do
-      expect(html).to include("12.5")
-    end
-
-    # [ARCH.88] Панель показує БАЛИ росту — і заголовок, і одиниця мусять це
-    # називати; тікер монети тут завищував величину в 10 000×.
-    it "displays the GP unit label, never the coin ticker" do
-      expect(html).to include("GP")
-      expect(html).not_to include("SCC")
-    end
-
-    it "truncates crypto address" do
-      expect(html).to include("0xABCDEF1234...")
-    end
-
-    it "shows NOT_PROVISIONED when no wallet address" do
-      t = build_tree(crypto_address: nil)
-      t.wallet.crypto_public_address = nil
-      rendered = render_component(tree: t, latest_log: latest_log, maintenance_history: maintenance_history)
-      expect(rendered).to include("NOT_PROVISIONED")
-    end
+  # ⊕ [DOC-T.131 · W1] Економічну панель (бали гаманця, адреса) знято разом із гаманцем.
+  it "renders no wallet panel (W1)" do
+    expect(html).not_to include("Points Balance")
+    expect(html).not_to include("SCC")
   end
 
   # 🔴 [ARCH.84] Носій пінить ЗГОДУ двох сторінок, бо ламалась саме вона:
@@ -464,14 +438,6 @@ RSpec.describe Trees::Show do
 
       cells = Nokogiri::HTML5.fragment(rendered).css("td").map { |td| td.text.strip }
       expect(cells).to include(MaintenanceRecord.action_type_label(:inspection))
-    end
-
-    it "renders '0.0' SCC when tree has no wallet" do
-      t = build_tree
-      t.wallet = nil
-      rendered = render_component(tree: t, latest_log: latest_log, maintenance_history: maintenance_history)
-      expect(rendered).to include("0.0")
-      expect(rendered).to include("NOT_PROVISIONED")
     end
 
     it "renders without a cluster when tree.cluster is nil" do

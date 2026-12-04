@@ -75,29 +75,6 @@ RSpec.describe TreeFamily, type: :model do
       end
     end
 
-    describe "carbon_sequestration_coefficient" do
-      it "requires a positive value" do
-        family = build(:tree_family, carbon_sequestration_coefficient: 0)
-        expect(family).not_to be_valid
-        expect(family.errors[:carbon_sequestration_coefficient]).to be_present
-      end
-
-      it "rejects negative values" do
-        family = build(:tree_family, carbon_sequestration_coefficient: -1.0)
-        expect(family).not_to be_valid
-      end
-
-      it "accepts positive float values" do
-        family = build(:tree_family, carbon_sequestration_coefficient: 1.5)
-        expect(family).to be_valid
-      end
-
-      it "defaults to 1.0" do
-        family = described_class.new
-        expect(family.carbon_sequestration_coefficient).to eq(1.0)
-      end
-    end
-
     describe "JSONB biological_properties" do
       # [ARCH.102 ⚖️ 08-20] `sap_flow_index` знято разом зі своїм останнім
       # споживачем; проби механізмів нижче перецілені на вцілілі поля.
@@ -219,37 +196,7 @@ RSpec.describe TreeFamily, type: :model do
     end
   end
 
-  describe "#weighted_growth_points" do
-    it "multiplies raw points by carbon_sequestration_coefficient" do
-      family = build(:tree_family, carbon_sequestration_coefficient: 1.5)
-      expect(family.weighted_growth_points(10)).to eq(15.0)
-    end
-
-    it "returns raw points when coefficient is 1.0" do
-      family = build(:tree_family, carbon_sequestration_coefficient: 1.0)
-      expect(family.weighted_growth_points(10)).to eq(10.0)
-    end
-
-    it "reduces points for species with lower coefficient" do
-      family = build(:tree_family, carbon_sequestration_coefficient: 0.8)
-      expect(family.weighted_growth_points(10)).to eq(8.0)
-    end
-
-    it "rounds to 2 decimal places" do
-      family = build(:tree_family, carbon_sequestration_coefficient: 1.3)
-      expect(family.weighted_growth_points(7)).to eq(9.1)
-    end
-
-    it "handles zero raw points" do
-      family = build(:tree_family, carbon_sequestration_coefficient: 1.5)
-      expect(family.weighted_growth_points(0)).to eq(0.0)
-    end
-
-    it "handles negative raw points (sensor anomaly pass-through)" do
-      family = build(:tree_family, carbon_sequestration_coefficient: 1.5)
-      expect(family.weighted_growth_points(-5)).to eq(-7.5)
-    end
-  end
+  # ⊕ [DOC-T.131 · W1] Коефіцієнт породи й `#weighted_growth_points` знято разом із гаманцем.
 
   # =========================================================================
   # FACTORY TRAITS
@@ -264,7 +211,6 @@ RSpec.describe TreeFamily, type: :model do
       expect(family).to be_valid
       expect(family.name).to eq("Scots Pine")
       expect(family.scientific_name).to eq("Pinus sylvestris")
-      expect(family.carbon_sequestration_coefficient).to eq(0.8)
     end
 
     it "creates a valid common_oak" do
@@ -272,7 +218,6 @@ RSpec.describe TreeFamily, type: :model do
       expect(family).to be_valid
       expect(family.name).to eq("Common Oak")
       expect(family.scientific_name).to eq("Quercus robur")
-      expect(family.carbon_sequestration_coefficient).to eq(1.5)
     end
   end
 

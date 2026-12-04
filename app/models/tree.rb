@@ -17,8 +17,6 @@ class Tree < ApplicationRecord
   belongs_to :tiny_ml_model, optional: true
   belongs_to :tree_family, counter_cache: true
 
-  has_one :wallet, dependent: :destroy
-
   # Zero-Trust: DID дерева є ключем до його апаратного шифру
   has_one :hardware_key, foreign_key: :device_uid, primary_key: :did, dependent: :destroy
 
@@ -128,7 +126,6 @@ class Tree < ApplicationRecord
             format: { with: SilkenNet::DidDerivation::UID_HEX_FORMAT, allow_nil: true }
 
   # --- КОЛБЕКИ ---
-  after_create :build_default_wallet
   after_create :ensure_calibration
 
   # [Counter Cache]: Підтримка денормалізованого лічильника active_trees_count у Cluster.
@@ -298,10 +295,6 @@ class Tree < ApplicationRecord
   def map_relevant_change?
     saved_change_to_latitude? || saved_change_to_longitude? ||
       saved_change_to_status? || saved_change_to_latest_stress_index?
-  end
-
-  def build_default_wallet
-    create_wallet!(balance: 0, organization: cluster&.organization)
   end
 
   def ensure_calibration

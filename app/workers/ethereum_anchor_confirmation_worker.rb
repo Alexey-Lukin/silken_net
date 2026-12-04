@@ -15,7 +15,7 @@
 #   :confirmed + shallow/no-block → «ще не готово» (raise на normal / escalate на final)
 #   :reverted                    → mark_failed! (+ reverted-counter лише для переможця гонки)
 #   :pending                     → raise (normal) / escalate (final)
-# Polling вичерпано → ФІНАЛЬНИЙ receipt re-check (дзеркало `MintingRollbackService`: tx міг
+# Polling вичерпано → ФІНАЛЬНИЙ receipt re-check (форма знятого зрізом W1 `MintingRollbackService`: tx міг
 # замайнитись в останній ретрай — сліпий escalate записав би підтверджений-on-chain anchor
 # у :manual_review назавжди). RPC-глюк на фінальному re-check → rescue → escalate (не :sent-limbo).
 #
@@ -45,7 +45,7 @@ class EthereumAnchorConfirmationWorker
 
   # broadcast прошов, але receipt не приземлився за ~3год → ФІНАЛЬНИЙ re-check (tx міг замайнитись
   # в останній ретрай), і лише все ще не-готовий → escalate. RPC-глюк тут → rescue → escalate
-  # (дзеркало MintingRollbackService — не лишати :sent-limbo до 6-год sweeper).
+  # (не лишати :sent-limbo до 6-год sweeper).
   sidekiq_retries_exhausted do |msg, _ex|
     anchor = EthereumAnchor.find_by(id: msg["args"].first)
     next unless anchor&.status_sent?

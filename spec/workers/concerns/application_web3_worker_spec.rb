@@ -8,7 +8,7 @@ RSpec.describe ApplicationWeb3Worker do
   let(:test_worker_class) do
     Class.new do
       include ApplicationWeb3Worker
-      sidekiq_options queue: "web3_critical", retry: 10
+      sidekiq_options queue: "low", retry: 10
 
       def self.name
         "TestWeb3Worker"
@@ -25,16 +25,16 @@ RSpec.describe ApplicationWeb3Worker do
       expect(test_worker_class.ancestors).to include(Sidekiq::Job)
     end
 
-    it "sets default queue to web3" do
+    it "sets default queue to web3_low (the anchor's queue; web3 left with W1)" do
       default_class = Class.new do
         include ApplicationWeb3Worker
         def self.name; "DefaultWorker"; end
       end
-      expect(default_class.sidekiq_options["queue"]).to eq("web3")
+      expect(default_class.sidekiq_options["queue"]).to eq("web3_low")
     end
 
     it "allows subclass to override sidekiq_options" do
-      expect(test_worker_class.sidekiq_options["queue"]).to eq("web3_critical")
+      expect(test_worker_class.sidekiq_options["queue"]).to eq("low")
       expect(test_worker_class.sidekiq_options["retry"]).to eq(10)
     end
   end
@@ -264,89 +264,6 @@ RSpec.describe ApplicationWeb3Worker do
     end
   end
 
-  # =========================================================================
-  # #find_telemetry_log_with_pruning
-  # =========================================================================
-  describe "#find_telemetry_log_with_pruning" do
-    before do
-      silence_broadcasts!(:tree_map, :wallet_balance)
-    end
-
-    let(:tree) { create(:tree) }
-    let!(:log) { create(:telemetry_log, tree: tree, created_at: Time.current) }
-
-    it "finds telemetry log by ID without partition pruning" do
-      result = worker.find_telemetry_log_with_pruning(log.id, nil)
-      expect(result).to eq(log)
-    end
-
-    it "applies partition pruning when created_at_iso is provided" do
-      result = worker.find_telemetry_log_with_pruning(log.id, log.created_at.iso8601(6))
-      expect(result).to eq(log)
-    end
-
-    it "falls back to non-pruned search when created_at_iso is invalid" do
-      result = worker.find_telemetry_log_with_pruning(log.id, "invalid-date")
-      expect(result).to eq(log)
-    end
-
-    it "falls back to non-pruned search when created_at_iso is blank" do
-      result = worker.find_telemetry_log_with_pruning(log.id, "")
-      expect(result).to eq(log)
-    end
-
-    it "returns nil and logs error when log is not found" do
-      allow(Rails.logger).to receive(:error).with(/TelemetryLog #999999 не знайдено/)
-
-      result = worker.find_telemetry_log_with_pruning(999_999, nil)
-
-      expect(Rails.logger).to have_received(:error).with(/TelemetryLog #999999 не знайдено/)
-      expect(result).to be_nil
-    end
-
-    it "uses custom log_prefix when provided" do
-      allow(Rails.logger).to receive(:error).with(/\[Solana\].*TelemetryLog #999999/)
-
-      worker.find_telemetry_log_with_pruning(999_999, nil, log_prefix: "[Solana]")
-
-      expect(Rails.logger).to have_received(:error).with(/\[Solana\].*TelemetryLog #999999/)
-    end
-  end
-
-  # =========================================================================
-  # #find_blockchain_tx_with_pruning
-  # =========================================================================
-  describe "#find_blockchain_tx_with_pruning" do
-    before do
-      silence_broadcasts!(:tree_map, :wallet_balance)
-    end
-
-    let(:tree) { create(:tree) }
-    let(:wallet) { tree.wallet }
-    let!(:tx) do
-      create(:blockchain_transaction, wallet: wallet, created_at: Time.current)
-    end
-
-    it "finds blockchain transaction by ID with partition pruning" do
-      result = worker.find_blockchain_tx_with_pruning(tx.id, tx.created_at.iso8601)
-      expect(result).to eq(tx)
-    end
-
-    it "returns nil and logs error when transaction is not found" do
-      allow(Rails.logger).to receive(:error).with(/BlockchainTransaction #999999 не знайдено/)
-
-      result = worker.find_blockchain_tx_with_pruning(999_999, nil)
-
-      expect(Rails.logger).to have_received(:error).with(/BlockchainTransaction #999999 не знайдено/)
-      expect(result).to be_nil
-    end
-
-    it "uses custom log_prefix when provided" do
-      allow(Rails.logger).to receive(:error).with(/\[Chainlink\].*BlockchainTransaction/)
-
-      worker.find_blockchain_tx_with_pruning(999_999, nil, log_prefix: "[Chainlink]")
-
-      expect(Rails.logger).to have_received(:error).with(/\[Chainlink\].*BlockchainTransaction/)
-    end
-  end
+  # ⊕ [DOC-T.131 · W1] `#find_telemetry_log_with_pruning` і `#find_blockchain_tx_with_pruning` знято разом з
+  # останніми викликачами (мінт-воркери, поллер підтверджень).
 end

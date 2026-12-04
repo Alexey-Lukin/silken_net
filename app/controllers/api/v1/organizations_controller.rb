@@ -41,16 +41,8 @@ module Api
         @clusters = @organization.clusters
 
         @performance = {
-          total_trees: @organization.cached_trees_count,
-          # ✅ [ARCH.103] ⚖️ Присуд founder: контрактну семантику знято на користь
-          # КЛАСТЕРНОЇ/орендарської, тож «інша множина» перестала бути запереченням —
-          # вона стала ВІДПОВІДДЮ. Ключ віддає чинний monetary supply орендаря
-          # (Σmints − Σburns) через той самий One-Home, що годує дашборд (L1-якір — до розшивання 2026-11-29).
-          # ⚠️ Ім'я ключа лишається: воно завжди описувало орг-рівень, тож саме тепер
-          # стало правдивим — міняти його означало б ламати опублікований контракт
-          # заради косметики.
-          carbon_minted: BlockchainTransaction.for_organization(@organization.id)
-                                              .net_minted_supply(:carbon_coin).to_f.round(4)
+          total_trees: @organization.cached_trees_count
+          # ⊕ [DOC-T.131 · W1] `carbon_minted` (ARCH.103) знято разом із мінтом.
         }
 
         respond_to do |format|

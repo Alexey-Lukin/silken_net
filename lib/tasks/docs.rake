@@ -115,14 +115,11 @@ namespace :docs do
     label_drift = []  # hard: link label leads with a different NN_NN than its href resolves to
     magic_drift = []  # hard: magic-marker hex ≠ BE/LE ASCII of its quoted name (DOC-T.46 flip — deterministic byte-packing, 0 residual)
     bare_refs   = []  # hard: bare code-span `NN_NN §X` ref that should be a full link
-    rate_drift  = []  # hard: tokenomics/carbon rate value re-stated outside its One-Home (05_03/00_04)
-    rate_anchor = []  # hard: a rate HOME no longer matches the guard's own regex (re-price w/o updating the tripwire — DOC-T.40)
     # 🔴 Оголошені доми курсу, ЗУСТРІНУТІ у скані. Без цього гейт вироджувався
     # мовчки: резолв іде за префіксом імені файлу, тож звільнений номер дому просто
     # ніколи не консультується, і вердикт друкував «both … ✓», вимірявши ОДИН із двох.
     # Мутаційно доведено 2026-08-22. Той самий лік, що в TRL-ліхтаря: недосяжне
     # джерело = RED зі словом «did NOT run», ніколи тихий зелений.
-    rate_anchor_seen = []
     solc_drift  = []  # hard: solc/pragma version re-stated outside 05_03 owner (code SSOT = foundry.toml)
     ai_vendor   = []  # hard: AI-vendor name (Gemini/Cursor/…) re-stated outside 00_06 §0 roster (use roles)
     bare_doc    = []  # hard: bare code-span `NN_NN` doc-id (no §) that should be a full link
@@ -205,9 +202,6 @@ namespace :docs do
       label_drift.concat(DocsLinter.link_label_target_mismatch(text).map { |h| "#{base}: #{h}" })
       magic_drift.concat(DocsLinter.magic_marker_hex_drift(text).map { |h| "#{base}: #{h}" })
       bare_refs.concat(DocsLinter.bare_section_ref(base, text).map { |h| "#{base}: #{h}" })
-      rate_drift.concat(DocsLinter.tokenomics_rate_drift(base, text).map { |h| "#{base}: #{h}" })
-      rate_anchor_seen << base[/\A\d\d_\d\d/] if DocsLinter::RATE_ANCHOR_HOMES.key?(base[/\A\d\d_\d\d/])
-      rate_anchor.concat(DocsLinter.tokenomics_rate_anchor(base, text))
       solc_drift.concat(DocsLinter.solc_pragma_version_drift(base, text).map { |h| "#{base}: #{h}" })
       ai_vendor.concat(DocsLinter.ai_vendor_name_drift(base, text).map { |h| "#{base}: #{h}" })
       bare_doc.concat(DocsLinter.bare_doc_ref(base, text, valid_ids).map { |h| "#{base}: #{h}" })
@@ -365,7 +359,6 @@ namespace :docs do
       statusbyte_drift.concat(DocsLinter.status_byte_layout_drift(base, text).map { |h| "#{base}: #{h}" })
       deprecated.concat(DocsLinter.deprecated_terms(base, text).map { |h| "#{base}: #{h}" })
       mem_links.concat(DocsLinter.memory_wikilink_violations(text).map { |h| "#{base}: #{h}" })
-      rate_drift.concat(DocsLinter.tokenomics_rate_drift(base, text).map { |h| "#{base}: #{h}" })
       solc_drift.concat(DocsLinter.solc_pragma_version_drift(base, text).map { |h| "#{base}: #{h}" })
       ai_vendor.concat(DocsLinter.ai_vendor_name_drift(base, text).map { |h| "#{base}: #{h}" })
       anchor_dim.concat(DocsLinter.anchor_dimension_drift(base, text).map { |h| "#{base}: #{h}" })
@@ -472,26 +465,6 @@ namespace :docs do
       puts "  ✗ canon §-refs — §X absent in target (collapsed/renamed/wrong section) (#{canon_secrefs.size}) — HARD:"
       canon_secrefs.sort.uniq.first(50).each { |s| puts "    · #{s}" }
     end
-    if rate_drift.empty?
-      puts "  rate One-Home: no tokenomics/carbon rate value restated outside 05_03/00_04 ✓"
-    else
-      puts "  RATE DRIFT (#{rate_drift.size}) — mint rate belongs only in 05_03 / 00_04 §3, carbon rate only in 00_04 §3:"
-      rate_drift.sort.each { |d| puts "    ✗ #{d}" }
-    end
-    rate_homes_missing = DocsLinter::RATE_ANCHOR_HOMES.keys - rate_anchor_seen
-    if rate_homes_missing.any?
-      puts "  RATE ANCHOR DID NOT RUN (#{rate_homes_missing.size}) — declared home(s) never met in the scan:"
-      rate_homes_missing.sort.each do |n|
-        puts "    ✗ #{n} — RATE_ANCHOR_HOMES declares it, no doc carries that number. Freed/renamed? " \
-             "The guard did NOT evaluate it; a re-price there is unguarded (DOC-T.40 / DOC-T.84)"
-      end
-    elsif rate_anchor.empty?
-      puts "  rate anchor:    all #{DocsLinter::RATE_ANCHOR_HOMES.size} declared rate homes met and still match ✓"
-    else
-      puts "  RATE ANCHOR STALE (#{rate_anchor.size}) — a home was re-priced but the guard regex was not (DOC-T.40):"
-      rate_anchor.sort.each { |d| puts "    ✗ #{d}" }
-    end
-
     if solc_drift.empty?
       puts "  solc One-Home: no solc/pragma version restated outside 05_03 ✓"
     else
@@ -703,9 +676,6 @@ namespace :docs do
     failed << "thermal-stress drift (superseded HW.3.IS SF/P_c number outside 01_01 §4.2 / the report)" unless thermal_drift.empty?
     failed << "unbalanced code fences (unclosed ``` desyncs fence-aware guards + ToC — DOC-T.45)" unless fence_unbalanced.empty?
     failed << "superseded term in front-matter (🎯/Статус names a reversed decision)" unless superseded_fm.empty?
-    failed << "tokenomics/carbon rate restated outside One-Home (05_03/00_04)" unless rate_drift.empty?
-    failed << "rate-guard anchor stale (home re-priced, regex not — DOC-T.40)" unless rate_anchor.empty?
-    failed << "rate-guard home DECLARED but never met in the scan — guard did not run (DOC-T.40/84)" if rate_homes_missing.any?
     failed << "solc/pragma version restated outside One-Home (05_03; code = foundry.toml)" unless solc_drift.empty?
     failed << "canonical source-block drift (pinned code block changed → reconcile mirrors + `rake docs:repin`)" unless block_drift.empty?
     failed << "AI-vendor name restated outside One-Home (00_06 §0 roster; use roles)" unless ai_vendor.empty?

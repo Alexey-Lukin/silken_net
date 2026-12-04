@@ -37,11 +37,9 @@ module SideEffectSilencer
   # може той самий ефект пінити.
   BROADCASTS = {
     tree_map: [ "Tree", :broadcast_map_update ],
-    wallet_balance: [ "Wallet", :broadcast_balance_update ],
     alert_notify: [ "EwsAlert", :dispatch_notifications! ],
     alert_new: [ "EwsAlert", :broadcast_new_alert ],
-    alert_update: [ "EwsAlert", :broadcast_alert_update ],
-    tx_status: [ "BlockchainTransaction", :broadcast_status_change ]
+    alert_update: [ "EwsAlert", :broadcast_alert_update ]
   }.freeze
 
   # Не-броадкастові побічні ефекти: вихідна відправка, планування зовнішньої
@@ -51,7 +49,7 @@ module SideEffectSilencer
     cluster_health_recalc: [ "Cluster", :recalculate_health_index! ]
   }.freeze
 
-  # `silence_broadcasts!(:tree_map, :wallet_balance)` — рівно 1:1 із тим, що
+  # `silence_broadcasts!(:tree_map)` — рівно 1:1 із тим, що
   # стояло рядками раніше; жодного ключа «за замовчуванням» немає навмисно.
   def silence_broadcasts!(*keys)
     each_pair!(BROADCASTS, keys, "silence_broadcasts!", SIDE_EFFECTS, "silence_side_effects!") do |klass, method|

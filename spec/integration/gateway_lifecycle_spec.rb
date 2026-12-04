@@ -8,7 +8,7 @@ RSpec.describe "Gateway lifecycle and telemetry relay" do
   let(:cluster) { create(:cluster, organization: organization) }
 
   before do
-    silence_broadcasts!(:tree_map, :wallet_balance)
+    silence_broadcasts!(:tree_map)
     allow(AlertNotificationWorker).to receive(:perform_async)
   end
 

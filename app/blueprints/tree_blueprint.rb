@@ -5,6 +5,7 @@
 # JSON — те, що вже показує HTML (прецедент `AiInsightBlueprint`). Знято за ФОРМОЮ, не за
 # чутливістю: DID публічний за побудовою (peaq-реєстр), тож «він і так публічний» — не підстава
 # повертати. ⊕ [DOC-T.131 · W5] Саму колонку знято міграцією `RemoveW5VendorColumns`.
+# ⊕ [DOC-T.131 · W1] Асоціацію `wallet` знято разом із гаманцем.
 class TreeBlueprint < Blueprinter::Base
   identifier :id
 
@@ -16,9 +17,6 @@ class TreeBlueprint < Blueprinter::Base
     fields :did, :status, :latitude, :longitude, :last_seen_at
     field(:current_stress) { |tree| tree.current_stress }
     field(:under_threat?) { |tree| tree.under_threat? }
-    association :wallet, blueprint: WalletBlueprint do |tree|
-      tree.wallet
-    end
     field(:tree_family_name) { |tree| tree.tree_family&.name }
   end
 
@@ -26,9 +24,6 @@ class TreeBlueprint < Blueprinter::Base
     fields :did, :status, :last_seen_at
     field(:current_stress) { |tree| tree.current_stress }
     field(:under_threat?) { |tree| tree.under_threat? }
-    association :wallet, blueprint: WalletBlueprint do |tree|
-      tree.wallet
-    end
     field(:tree_family_name) { |tree| tree.tree_family&.name }
   end
 end

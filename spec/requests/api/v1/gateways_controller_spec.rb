@@ -122,7 +122,7 @@ RSpec.describe Api::V1::GatewaysController, type: :request do
     # доїхали (без нього приклад зелений на порожній сітці).
     it "renders HTML for show" do
       # `Prosopite.pause` — рівно на ПІДГОТОВКУ, ніколи на запит: `Tree` має
-      # `build_default_wallet`/`ensure_calibration` в `after_create`, тож саме
+      # `ensure_calibration` в `after_create`, тож саме
       # створення двох дерев виглядає для детектора як N+1 (усталений патерн,
       # прецедент — `spec/integration/insight_aggregation_flow_spec.rb`). Межа
       # несуча: `resume` мусить стояти ДО `get`, інакше пауза знезброїть рівно ту

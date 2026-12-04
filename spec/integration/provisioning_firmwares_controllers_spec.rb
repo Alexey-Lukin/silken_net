@@ -132,7 +132,7 @@ RSpec.describe "Provisioning, firmwares, and controller CRUD flows" do
     # версія в розподілі не мала б чим впасти.
     it "GET /firmwares/inventory returns the org-scoped version distribution" do
       # `Prosopite.pause` — фікстурна підготовка, не поведінка під тестом: `Tree`
-      # має `build_default_wallet`/`ensure_calibration` в `after_create`, тож
+      # має `ensure_calibration` в `after_create`, тож
       # створення кількох дерев поспіль виглядає для детектора як N+1. Сам запит
       # лишається ПОЗА паузою — інакше приклад глушив би детекцію на ендпоінті,
       # який і перевіряє.
@@ -202,19 +202,9 @@ RSpec.describe "Provisioning, firmwares, and controller CRUD flows" do
   # ---------------------------------------------------------------------------
   describe "Additional controller APIs" do
     let!(:tree) { create(:tree, cluster: cluster, tree_family: tree_family) }
-    let!(:wallet) { tree.wallet || create(:wallet, tree: tree) }
 
-    # ⚠️ Ці два — ЄДИНІ приклади дерева, що взагалі відкривають тіло цих двох
-    # `show`-дій, тож піни тут не дублюють нікого (на відміну від решти блоку,
-    # знятої як надлишкова: у неї були загартовані спадкоємці в профільних
-    # `spec/requests/api/v1/*`).
-    it "GET /wallets/:id returns wallet details" do
-      get "/wallets/#{wallet.id}",
-          headers: { "Authorization" => "Bearer #{admin_token}", "Accept" => "application/json" }
-
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body["data"]["id"]).to eq(wallet.id)
-    end
+    # ⚠️ Цей приклад — ЄДИНИЙ, що взагалі відкриває тіло цієї `show`-дії, тож пін тут не
+    # дублює нікого. ⊕ [DOC-T.131 · W1] Сусідній `GET /wallets/:id` знято разом із гаманцем.
 
     it "GET /organizations/:id returns org details" do
       super_admin = create(:user, :super_admin, organization: organization)
@@ -263,13 +253,14 @@ RSpec.describe "Provisioning, firmwares, and controller CRUD flows" do
   # OracleVisionsController
   # ---------------------------------------------------------------------------
   describe "Oracle Visions API" do
-    it "GET /oracle_visions returns visions and emission forecast" do
+    it "GET /oracle_visions returns visions (the emission forecast left with W1)" do
       get "/oracle_visions",
           headers: { "Authorization" => "Bearer #{forester_token}", "Accept" => "application/json" }
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      expect(json).to include("visions", "emission_forecast")
+      expect(json).to include("visions")
+      expect(json).not_to have_key("emission_forecast")
     end
   end
 
@@ -364,18 +355,5 @@ RSpec.describe "Provisioning, firmwares, and controller CRUD flows" do
     end
   end
 
-  # ---------------------------------------------------------------------------
-  # ChainAuditService
-  # ---------------------------------------------------------------------------
-  describe "ChainAuditService" do
-    it "compares DB totals with chain totals" do
-      allow_any_instance_of(ChainAuditService).to receive(:fetch_chain_total_supply).and_return(100.0)
-      create(:blockchain_transaction, wallet: create(:wallet), status: :confirmed, amount: 100.0, token_type: :carbon_coin)
-
-      result = ChainAuditService.call
-      expect(result.db_total).to be_a(Numeric)
-      expect(result.chain_total).to eq(100.0)
-      expect(result).to respond_to(:critical)
-    end
-  end
+  # ⊕ [DOC-T.131 · W1] `ChainAuditService` (звірка supply БД ↔ ланцюг) знято разом із мінтом.
 end

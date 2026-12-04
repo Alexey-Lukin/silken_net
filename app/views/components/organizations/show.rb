@@ -97,9 +97,8 @@ module Organizations
     end
 
     def render_performance_hero
-      div(class: "grid grid-cols-1 md:grid-cols-3 gap-6") do
+      div(class: "grid grid-cols-1 md:grid-cols-2 gap-6") do
         render Views::Shared::UI::StatCard.new(label: t(".performance.biological_assets"), value: @performance[:total_trees], sub: t(".performance.biological_assets_sub"))
-        render Views::Shared::UI::StatCard.new(label: t(".performance.carbon_yield"), value: @performance[:carbon_minted], sub: t(".performance.carbon_yield_sub"))
         render Views::Shared::UI::StatCard.new(label: t(".performance.capital_injected"), value: @organization.total_contracted, sub: t(".performance.capital_injected_sub"))
       end
     end
@@ -163,11 +162,6 @@ module Organizations
         h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".identity_vault.title") }
 
         div do
-          p(class: "text-mini text-gaia-text-muted uppercase mb-2") { t(".identity_vault.public_address") }
-          render Views::Shared::Web3::Address.new(address: @organization.crypto_public_address)
-        end
-
-        div(class: "pt-4 border-t border-gaia-border") do
           p(class: "text-mini text-gaia-text-muted uppercase mb-2") { t(".identity_vault.billing_contact") }
           p(class: "text-compact text-gaia-text-subtle") { @organization.billing_email || t(".identity_vault.not_available") }
         end

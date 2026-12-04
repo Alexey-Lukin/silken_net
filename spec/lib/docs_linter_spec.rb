@@ -412,61 +412,6 @@ RSpec.describe DocsLinter do
     end
   end
 
-  describe ".tokenomics_rate_drift" do
-    it "flags the mint rate re-stated outside the home" do
-      hits = described_class.tokenomics_rate_drift("05_06_Governance", "фіксований курс 10,000 growth_points = 1 SCC.\n")
-      expect(hits.size).to eq(1)
-      expect(hits.first).to include("mint rate")
-    end
-
-    it "flags the carbon rate re-stated outside the home" do
-      hits = described_class.tokenomics_rate_drift("00_01_Vision", "Кожен SCC: 2000 SCC = 1 tCO₂ еквівалент.\n")
-      expect(hits.size).to eq(1)
-      expect(hits.first).to include("carbon rate")
-    end
-
-    it "exempts the homes, the labelled-mirror calc and the tracker" do
-      mint = "курс 10,000 growth_points = 1 SCC\n"
-      carbon = "2000 SCC = 1 tCO₂\n"
-      expect(described_class.tokenomics_rate_drift("05_03_Tokenomics_SCC_and_SFC", mint)).to be_empty
-      expect(described_class.tokenomics_rate_drift("00_04_Nature_as_a_Service_Contracts", mint)).to be_empty
-      expect(described_class.tokenomics_rate_drift("00_04_Nature_as_a_Service_Contracts", carbon)).to be_empty
-      expect(described_class.tokenomics_rate_drift("00_07_Action_Plan_Tracker", carbon)).to be_empty
-    end
-
-    it "does not flag a line that references the home or is a labelled mirror" do
-      expect(described_class.tokenomics_rate_drift(
-        "07_02_Unit_Economics", "значення — дзеркало SSOT: 2000 SCC = 1 tCO₂, правити в 05_03\n")).to be_empty
-      expect(described_class.tokenomics_rate_drift(
-        "05_02_Pipeline", "конвертує growth_points у SCC (курс — [`05_03`](05_03_Tokenomics_SCC_and_SFC))\n")).to be_empty
-    end
-
-    it "does not false-positive on the unrelated wei fact (1 SCC = 10^18 wei)" do
-      expect(described_class.tokenomics_rate_drift(
-        "04_01_Data_Models", "| `amount` | `uint256` | Кількість у wei (1 SCC = 10^18 wei) |\n")).to be_empty
-    end
-  end
-
-  describe ".tokenomics_rate_anchor" do
-    it "flags a rate HOME that no longer matches the guard's own regex (re-price mine, DOC-T.40)" do
-      hits = described_class.tokenomics_rate_anchor(
-        "00_04_Nature_as_a_Service_Contracts", "Конверсія: 12,000 growth_points = 1 SCC; 2500 SCC = 1 tCO₂\n")
-      expect(hits.size).to eq(2)
-      expect(hits.join).to include("TOKENOMICS_RATE_RE").and include("CARBON_RATE_RE").and include("02_06 §7 ROI")
-    end
-
-    it "passes homes that still carry the pinned values; 05_03 is not required to carry carbon" do
-      expect(described_class.tokenomics_rate_anchor(
-        "00_04_Nature_as_a_Service_Contracts", "10,000 growth_points = 1 SCC; 2000 SCC = 1 tCO₂\n")).to be_empty
-      expect(described_class.tokenomics_rate_anchor(
-        "05_03_Tokenomics_SCC_and_SFC", "10,000 growth_points = 1 SCC\n")).to be_empty
-    end
-
-    it "ignores non-home docs entirely" do
-      expect(described_class.tokenomics_rate_anchor("00_01_Vision", "no rates here at all\n")).to be_empty
-    end
-  end
-
   describe ".solc_pragma_version_drift" do
     it "flags a solc version re-stated outside the 05_03 owner" do
       hits = described_class.solc_pragma_version_drift("00_05_GitHub_Projects", "Slither: solc 0.8.35, fail-on high\n")
@@ -1491,8 +1436,12 @@ RSpec.describe DocsLinter do
       expect(map["00_06"]).to include("DEPRECATED_EXEMPT")
     end
 
+    # The one live Hash constant of this family (`RATE_ANCHOR_HOMES`) left with the W1 cut, so the
+    # Hash branch is pinned on a probe constant: KEYS collected, a number in a VALUE label ignored.
     it "collects from a Hash constant, reading its KEYS" do
-      expect(map["00_04"]).to include("RATE_ANCHOR_HOMES")
+      stub_const("DocsLinter::PROBE_HOMES", { "00_04" => "a label naming 05_03" })
+      expect(map["00_04"]).to include("PROBE_HOMES")
+      expect(map.fetch("05_03", [])).not_to include("PROBE_HOMES")
     end
 
     it "attributes one number to EVERY constant that grants it" do

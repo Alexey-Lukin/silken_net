@@ -28,7 +28,7 @@ RSpec.describe "Controller coverage — uncovered paths" do
     allow(Turbo::StreamsChannel).to receive(:broadcast_append_to)
     allow(Turbo::StreamsChannel).to receive(:broadcast_remove_to)
     allow(ActionCable.server).to receive(:broadcast)
-    silence_broadcasts!(:wallet_balance, :tree_map)
+    silence_broadcasts!(:tree_map)
   end
 
   # ==========================================================================
@@ -573,15 +573,7 @@ RSpec.describe "Controller coverage — uncovered paths" do
         expect(json["errors"].length).to be > 0
       end
 
-      it "returns errors for invalid crypto address" do
-        patch "/settings",
-              params: { organization: { crypto_public_address: "invalid-address" } },
-              headers: admin_headers
-
-        expect(response).to have_http_status(:unprocessable_content)
-        json = response.parsed_body
-        expect(json["errors"]).to be_present
-      end
+      # ⊕ [DOC-T.131 · W1] Приклад «невалідна крипто-адреса» знято разом з адресою організації.
 
       it "returns errors for out-of-range AI sensitivity" do
         patch "/settings",

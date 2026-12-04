@@ -9,7 +9,7 @@ RSpec.describe GenerateClusterInsightWorker, type: :worker do
   let(:date) { Date.new(2026, 3, 6) }
 
   before do
-    silence_broadcasts!(:wallet_balance, :tree_map)
+    silence_broadcasts!(:tree_map)
     allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to)
 
     # create_fraud_alert! — публічний class method; ізоляційний стаб (гард інертний,

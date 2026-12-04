@@ -63,55 +63,26 @@ RSpec.describe Web3::LocalEnvSigner do
     end
   end
 
-  describe "#static_call" do
-    # 🔴 [SEC.17] `Eth::Client#call` reads `from:` and never reads `sender_key:` — so the
-    # sender MUST arrive as `from:`. With the old (inert) form the payload carried no
-    # sender at all, and `batchMint` is `onlyRole(MINTER_ROLE)`: on a live chain the
-    # dry-run would revert on EVERY batch and drive the poisoned-record binary search
-    # over clean data. The literal is pinned rather than `address.to_s` on purpose — an
-    # expectation written with the code's own expression cannot fail when the code does.
-    it "passes the sender as `from:`, checksummed, and never as the inert sender_key" do
-      allow(client).to receive(:call).and_return(0)
-
-      result = described_class.new(private_key)
-        .static_call(client, contract, "batchMint", [ "0x#{'b' * 40}" ], [ 1 ])
-
-      aggregate_failures do
-        expect(client).to have_received(:call)
-          .with(contract, "batchMint", [ "0x#{'b' * 40}" ], [ 1 ],
-                from: "0xDDdDddDdDdddDDddDDddDDDDdDdDDdDDdDDDDDDd")
-        expect(result).to eq(0)
-      end
-    end
-
-    # The caller keeps the last word: a site that knows better than the signer (a
-    # simulation deliberately run as somebody else) must not be silently overridden.
-    it "lets an explicit from: from the caller win over the signer address" do
-      allow(client).to receive(:call).and_return(0)
-
-      described_class.new(private_key)
-        .static_call(client, contract, "balanceOf", from: "0x#{'c' * 40}")
-
-      expect(client).to have_received(:call)
-        .with(contract, "balanceOf", from: "0x#{'c' * 40}")
-    end
-  end
+  # ⊕ [DOC-T.131 · W1] `#static_call` (dry-run `batchMint` під `from:` мінтера, SEC.17) знято разом
+  # із єдиним викликачем — `BlockchainMintingService`.
 
   # RpcConnectionPool.client_for is a per-thread cache — a signer holding a client would
   # duplicate that cache and survive `reset!`. The client is a per-call parameter.
+  # ⚠️ Без `gas_limit:` навмисно: клієнт-дубль не є `Eth::Client`, тож обидва виміри шва (оцінка
+  # ліміту й резерв газу) мусять його ПРОПУСТИТИ, а kwargs лишитись недоторканими — це й
+  # стверджує рівність `with(…, sender_key:)` без жодного доданого ключа.
   it "takes the client per call rather than holding one" do
     other_client = instance_double(Eth::Client)
     allow(client).to receive(:transact).and_return("0x#{'f' * 64}")
-    allow(other_client).to receive(:call).and_return(1)
+    allow(other_client).to receive(:transact).and_return("0x#{'e' * 64}")
 
     signer = described_class.new(private_key)
-    signer.transact(client, contract, "mint")
-    signer.static_call(other_client, contract, "balanceOf")
+    signer.transact(client, contract, "storeStateRoot")
+    signer.transact(other_client, contract, "storeStateRoot")
 
     aggregate_failures do
-      expect(client).to have_received(:transact).with(contract, "mint", sender_key: key_double)
-      expect(other_client).to have_received(:call)
-        .with(contract, "balanceOf", from: "0xDDdDddDdDdddDDddDDddDDDDdDdDDdDDdDDDDDDd")
+      expect(client).to have_received(:transact).with(contract, "storeStateRoot", sender_key: key_double)
+      expect(other_client).to have_received(:transact).with(contract, "storeStateRoot", sender_key: key_double)
     end
   end
 end

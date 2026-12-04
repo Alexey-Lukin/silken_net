@@ -28,8 +28,13 @@ require "rails_helper"
 #     залежно від ширини (хеш транзакції, підпис власника балансу), а скелетон
 #     переносів не знає; допуск ловить клас «загальний варіант не того розміру»,
 #     не піксельну точність;
-#   · хроніка дерева міряється на ПОРОЖНІЙ стрічці — з подіями вміст вищий, і
-#     скільки їх, скелетон знати не може;
+#   · хроніка дерева міряється з ОДНІЄЮ подією — скільки їх, скелетон знати не може.
+#     ⚠️ Доти тут стояло «на ПОРОЖНІЙ стрічці», і це було неправдою: фабрика транзакції
+#     за замовчуванням `confirmed`, тож хроніка несла один рядок мінту. Зріз W1
+#     (DOC-T.131) зняв транзакцію — і стрічка ВПЕРШЕ стала порожньою: EmptyState
+#     (270 px на 1024) проти скелетона з 5 рядків (144 px), Δh 126. Порожню хроніку
+#     ця спека не судить — та розбіжність лишається відкритою (фронтенд), а не
+#     прихованою: подію нижче поставлено, щоб міряти те, що міряли до зрізу;
 #   · лише горизонтальний вихід кісток; одна тема (геометрія від теми не залежить);
 #   · лише lazy-фрейми сторінок — broadcast-стаби судять власні компонентні спеки.
 RSpec.describe "Скелетон lazy-фрейма займає коробку свого вмісту", :js do
@@ -69,8 +74,7 @@ RSpec.describe "Скелетон lazy-фрейма займає коробку �
   let!(:actor)        { create(:user, :super_admin, organization: organization, password: password) }
   let!(:cluster)      { create(:cluster, organization: organization) }
   let!(:tree)         { create(:tree, cluster: cluster) }
-  let!(:wallet)       { create(:wallet, tree: tree) }
-  let!(:transaction)  { create(:blockchain_transaction, wallet: wallet) }
+  let!(:event)        { create(:ews_alert, :drought, tree: tree, cluster: cluster) }
 
   def measure(path, width)
     page.current_window.resize_to(width, 900)
@@ -100,9 +104,9 @@ RSpec.describe "Скелетон lazy-фрейма займає коробку �
   it "тримає хром, висоту й зазор вмісту на кожній ширині, і кістки не виходять за фрейм" do
     sign_in_as(actor, password: password)
 
+    # ⊕ [DOC-T.131 · W1] Сторінки гаманця й транзакції (три lazy-фрейми з чотирьох) знято
+    # разом із гаманцем; лишається хроніка дерева.
     pages = {
-      "/wallets/#{wallet.id}" => 2,
-      "/blockchain_transactions/#{transaction.id}" => 1,
       "/trees/#{tree.id}" => 1
     }
 

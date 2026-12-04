@@ -5,7 +5,7 @@ require "rails_helper"
 
 RSpec.describe InsightGeneratorOrchestratorWorker, type: :worker do
   before do
-    silence_broadcasts!(:wallet_balance, :tree_map)
+    silence_broadcasts!(:tree_map)
     allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to)
   end
 

@@ -12,8 +12,8 @@
 #
 # ⚖️ Стеля — те, що ВЖЕ друкує HTML (прецедент `AiInsightBlueprint`, ⚖️ 2026-09-07):
 # `TreeFamilies::Index` — `name` · `scientific_name` · `trees_count`; `TreeFamilies::Show` —
-# `name` · `scientific_name` · `carbon_sequestration_coefficient` · `bark_thickness` ·
-# `foliage_density` · `fire_resistance_rating`. Мутації редиректять на сторінку показу,
+# `name` · `scientific_name` · `bark_thickness` · `foliage_density` · `fire_resistance_rating`
+# (коефіцієнт секвестрації знято зрізом W1 разом із гаманцем). Мутації редиректять на сторінку показу,
 # тож їхній JSON — вигляд `:show`.
 #
 # ⛔ Ключі блоба — лише ОГОЛОШЕНІ аксесори моделі, ніколи весь `biological_properties`.
@@ -28,6 +28,6 @@ class TreeFamilyBlueprint < Blueprinter::Base
   end
 
   view :show do
-    fields :carbon_sequestration_coefficient, :bark_thickness, :foliage_density, :fire_resistance_rating
+    fields :bark_thickness, :foliage_density, :fire_resistance_rating
   end
 end

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # frozen_string_literal: true
 
-# [ARCH.57] Привілейовані дії → tamper-evident SHA-256 AuditLog-ланцюг (дзеркало MRV.1
-# BlockchainTransaction#record_money_audit_trail). Хуки на model-рівні ловлять УСІ шляхи
+# [ARCH.57] Привілейовані дії → tamper-evident SHA-256 AuditLog-ланцюг (грошову половину MRV.1,
+# `BlockchainTransaction#record_money_audit_trail`, знято зрізом W1). Хуки на model-рівні ловлять УСІ шляхи
 # запису (controller, worker, console). organization_id: nil = глобальний системний
 # ланцюг (org-less дії: SystemParameter).
 # Ланцюг вимагає актора (user_id NOT NULL) — без нього WARN-skip, дію НЕ валимо.

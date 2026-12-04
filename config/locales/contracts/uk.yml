@@ -4,7 +4,6 @@ uk:
     index:
       audit_details: АУДИТ_ДЕТАЛЕЙ →
       columns:
-        cluster_emission: Емісія кластера
         command: Команда
         id_status: ID / Статус
         organization: Організація
@@ -13,12 +12,10 @@ uk:
         target_cluster: Цільовий кластер
       portfolio_title: Кластери під моніторингом
       stats:
-        net_cluster_emission: Чиста емісія кластерів
         network_health: Здоров'я мережі
         portfolio_avg: Середній стан кластерів
         portfolio_capital: Сума плат за послугу
         total_injected: Законтрактовано всього
-        total_minted: Мінти мінус спалення
       unassigned: НЕ ПРИЗНАЧЕНО
     index_title: Реєстр NaaS-контрактів
     show:
@@ -29,18 +26,8 @@ uk:
         threat_status: Статус загрози
         title: Здоров'я забезпечуючого активу
         vitality: Життєздатність кластера
-      cluster_emission: Емісія кластера
       decoration: NaaS
       identity: Ідентичність контракту
-      ledger:
-        amount: Сума
-        amount_value: "+ %{amount} SCC"
-        amount_value_burn: "− %{amount} SCC"
-        empty: Емісій не зафіксовано.
-        pending_block: ОЧІКУЄ_БЛОК
-        timestamp: Час
-        title: Історія блокчейн-емісій
-        tx_hash: TX Hash
       legal:
         cancellation_title: Умови розірвання
         early_exit_fee: Плата за дострокове розірвання
@@ -52,5 +39,4 @@ uk:
       status: 'Статус: %{value}'
       title: "#%{id} // СЕК_%{sector}"
       total_service_fee: 'Загальна плата за послугу: %{amount} USD'
-      yield_unit: SCC
     show_title: Аудит контракту // №%{id}

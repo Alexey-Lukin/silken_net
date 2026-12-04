@@ -12,14 +12,6 @@ class TreeFamily < ApplicationRecord
   # [Series D: Глобальний Аудит]: Латинська назва для міжнародних контрактів та страхування
   validates :scientific_name, uniqueness: true, allow_nil: true
 
-  # [Series C: Tokenomics]: Коефіцієнт секвестрації вуглецю для зваженого нарахування балів
-  # [ARCH.84] `allow_nil` тут НЕ ставити: схемний `DEFAULT 1.0` є авторським значенням
-  # (шкала відносна — дуб 1.5, сосна 0.8, тож 1.0 = «рівно середній вид»), а не
-  # підстановкою на місце невиміряного. Порожнє поле мусить відповідати 422, інакше
-  # дефолт почне спрацьовувати мовчки на грошовому тракті (→ `Wallet#credit!`).
-  validates :carbon_sequestration_coefficient,
-            numericality: { greater_than: 0 }
-
   # --- JSONB PROPERTIES (The TinyML Support) ---
   # Гнучкі властивості для специфічного аналізу кожної породи
   # [ARCH.102 ⚖️ 08-20] `sap_flow_index` ЗНЯТО: єдиний алгоритмічний споживач
@@ -72,13 +64,6 @@ class TreeFamily < ApplicationRecord
     else
       name
     end
-  end
-
-  # [Series C: Tokenomics]: Зважене нарахування балів росту залежно від породи.
-  # Дуб (Quercus) акумулює вуглець швидше за Сосну (Pinus),
-  # тому коефіцієнт використовується у Wallet#credit! для справедливого розподілу.
-  def weighted_growth_points(raw_points)
-    (raw_points * carbon_sequestration_coefficient).round(2)
   end
 
   private

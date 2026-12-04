@@ -15,11 +15,11 @@
   # Жодна задача з низькопріоритетної черги НЕ буде оброблена, поки є завдання вище.
   # Це гарантує, що нижча черга НІКОЛИ не випередить вищу В МЕЖАХ одного процесу.
   #
-  # [ARCH.52 ⚠️] Strict НЕ захищає money-черги (`web3_critical`(6) і нижче)
-  # від firehose у ВИЩІЙ `uplink`(1): на planetary-обсязі мільйон telemetry в `uplink`
-  # дренажиться ПЕРШИМ → mint/ConfirmationWorker голодують. Це не
-  # «інверсія», а коректний strict — money стоїть нижче за intake. Лік = process-рівнева
-  # ізоляція (виділений money-path процес), НЕ перестановка черг → [`06_08 §2.5`].
+  # [ARCH.52 ⚠️] Strict НЕ захищає нижчі черги (`web3_low` і нижче) від firehose у ВИЩІЙ
+  # `uplink`(1): на planetary-обсязі мільйон telemetry в `uplink` дренажиться ПЕРШИМ. Це не
+  # «інверсія», а коректний strict. Лік = process-рівнева ізоляція, НЕ перестановка черг →
+  # [`06_08 §2.5`]. ⊕ [DOC-T.131 · W1] Грошові черги `web3_critical`/`web3`/`web3_emission`
+  # знято разом із мінтом.
   #
   # [КРИТИЧНО]: Вхідний потік від Sanctum. Кожна мс на рахунку.
   - uplink    
@@ -39,28 +39,13 @@
   # `ActiveJob::Base.default_queue_name` клав сюди й лист про critical-тривогу.
   # Оголошення тепер живе пер-мейлерно; носій — `spec/quality/activejob_queue_declaration_spec.rb`.
   - default
-  # [WEB3 КРИТИЧНИЙ]: Час-чутливі blockchain операції — підтвердження TX, мінтинг,
-  # Oracle dispatch, ZK верифікація. Обробляється перед стандартними Web3 задачами.
-  - web3_critical
-  # [WEB3 СТАНДАРТ]: Стандартні Web3 операції — збір мінт-батчів, свіп завислих TX, базовий web3-воркер.
-  - web3      
-  # [WEB3 НИЗЬКИЙ]: Некритичні Web3 задачі — L1 anchoring (раз/тиждень).
+  # [WEB3]: L1 anchoring (раз/тиждень) і його спостережуваність.
   - web3_low
-  # [ЕМІСІЯ — ГОЛОВА МІНТ-DAG]: TokenomicsEvaluator → EvaluateTreeBatch → `lock_and_mint!`
-  # + MintStallProbe. Найнижча черга ГРОШОВОГО процесу (⚖️ ARCH.59, founder 2026-11-04):
-  # голова мусить бути по той бік межі розщеплення, що й мінт → `06_08 §2.5`.
-  - web3_emission
   # [АНАЛІТИКА]: Важка нічна агрегація (InsightGenerator).
   - low       
 
 :scheduler:
   :schedule:
-    # --- ЕКОНОМІЧНИЙ ЦИКЛ (The Heartbeat) ---
-    # Перевірка балансів дерев та підготовка наказів на емісію SCC.
-    tokenomics_evaluation:
-      cron: '0 * * * *' # Щогодини
-      class: TokenomicsEvaluatorWorker
-    
     # --- ЦИКЛ ХРОНОМЕТРИСТА (The Daily Reset) ---
     # Стиснення телеметрії в AiInsight. Має завершитися до початку аудиту.
     # Sidekiq cron schedule keys to server time. The Rails app does not set
@@ -117,31 +102,6 @@
       cron: '0 3 * * 1' # Щопонеділка о 03:00 UTC, після завершення всіх нічних циклів
       class: EthereumAnchorWorker
 
-    # --- ЦИКЛ КАЗНАЧЕЙСТВА (The Treasury Guardian) ---
-    # Моніторинг балансів Oracle-гаманців грошового шляху.
-    # 15-хвилинний інтервал — баланси змінюються рідко, але критично
-    # відслідковувати падіння нижче порогу перед наступним мінтингом.
-    treasury_monitor:
-      cron: '*/15 * * * *' # Кожні 15 хвилин
-      class: TreasuryMonitorWorker
-
-    # --- ЦИКЛ БАТЧ-КОЛЕКТОРА (The Gas Optimizer) ---
-    # Збирає pending транзакції та відправляє пакетами через batchMint.
-    # Gas savings: batchMint(100) ≈ 30-40% дешевше ніж 100 × mint().
-    # Працює паралельно з MintCarbonCoinWorker (oracle-driven immediate minting).
-    mint_batch_collector:
-      cron: '*/5 * * * *' # Кожні 5 хвилин
-      class: MintBatchCollectorWorker
-
-    # --- ЦИКЛ ВІДНОВЛЕННЯ ЗАСТРЯГЛИХ TX (The Mempool Limbo Net) [ARCH.55] ---
-    # Re-arm BlockchainConfirmationWorker для tx, що застрягли в :sent довше 15 хв
-    # (OOM/евікшн контейнера ПІД ЧАС поллінгу — pending-discovery їх не бачить,
-    # MintingRollbackService кличеться лише з retries_exhausted). Ідемпотентний
-    # (AASM confirm одноразовий; дубль → no-op). Зміщено від :00-піку.
-    stuck_sent_sweep:
-      cron: '5,35 * * * *' # Кожні 30 хв (:05/:35)
-      class: StuckSentTransactionSweeperWorker
-
     # --- [ARCH.54 Шар 0] DEAD-MAN SWITCH КОРОЛЕВИ (The Silence Watcher) ---
     # Тиша шлюзу = кластер осліп (permanence-сторож NaaS, 06_08 §1.3):
     # offline→faulty + EwsAlert(queen_offline), симетричне recover при
@@ -195,19 +155,6 @@
     ethereum_anchor_sample:
       cron: '*/15 * * * *' # Кожні 15 хвилин
       class: EthereumAnchorSamplerWorker
-
-    # --- ЗРІЗ ЗАСТРЯГЛОЇ ЕМІСІЇ (The Mint Stall Probe) [ARCH.94 / ARCH.59] ---
-    # Знімає `MINT_ELIGIBLE_UNMINTED_DEPTH` — скільки гаманців стоять над порогом,
-    # не давши мінту. Раніше семпл жив у `TokenomicsBatchCallbacks#on_success`, тобто
-    # у Batch-колбеці, який у проді не виконується взагалі (`sidekiq-pro` поза Gemfile,
-    # DOC-R.10) — метрика стояла порожня від народження.
-    # ⚠️ Час НЕ довільний: цикл емісії стартує о :00 (`tokenomics_evaluation` вище), а
-    # `lock_and_mint!` виводить гаманець із eligible-множини СИНХРОННО, ще в чанку —
-    # тож :55 є зрізом перед наступним циклом, коли здоровий прохід уже спорожнив
-    # множину. Зсунеш час — зміниш ЗНАЧЕННЯ метрики, не лише її свіжість.
-    mint_stall_probe:
-      cron: '55 * * * *' # Щогодини о :55 — перед наступним циклом емісії
-      class: MintStallProbeWorker
 
     # [SEC.39] Прибиральник прострочених ключів анти-повтору: коректність від нього не
     # залежить (`ReplayNonce.claim!` перезахоплює прострочене сам), лише розмір таблиці.

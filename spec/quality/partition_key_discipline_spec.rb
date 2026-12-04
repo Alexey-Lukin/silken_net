@@ -85,7 +85,9 @@ RSpec.describe "partition-key discipline [S6.16]" do # rubocop:disable RSpec/Des
   # стоїть партиційний ключ або делегування в One-Home. Інакше — реєстр.
   # `created_at` як доказ звуження — але НЕ у формі сортування: `order(created_at: :desc)`
   # нічого не прунить, а виглядало б виправданням (знайдено adversarial-ревю).
-  let(:pruning_tokens) { /created_at(?!\s*:\s*:(?:asc|desc))|partition_pruned|where_ids_pruned|bounded_txs/ }
+  # ⊕ [DOC-T.131 · W1] Токени делегування (`partition_pruned` · `where_ids_pruned` · `bounded_txs`) знято
+  # разом із хелперами: токен без дому виправдовував би будь-який виклик із таким імʼям.
+  let(:pruning_tokens) { /created_at(?!\s*:\s*:(?:asc|desc))/ }
   # ── 2. `.reload` — кожен виклик оголошений ──────────────────────────────────
   # Голий `.reload` б'є по самому PK. На партиційованій моделі це Global Partition
   # Scan; на звичайній — правильна форма. Розрізнити статично не можна, тому
@@ -109,9 +111,8 @@ RSpec.describe "partition-key discipline [S6.16]" do # rubocop:disable RSpec/Des
   # ── 1. Множина, яку стережемо, мусить збігатися з дійсністю ─────────────────
   describe "the guarded set" do
     it "knows every partitioned model the maintenance worker creates partitions for" do
-      expect(partitioned_models).to contain_exactly(
-        "TelemetryLog", "GatewayTelemetryLog", "BlockchainTransaction"
-      )
+      # ⊕ [DOC-T.131 · W1] `BlockchainTransaction` пішла з таблицею.
+      expect(partitioned_models).to contain_exactly("TelemetryLog", "GatewayTelemetryLog")
     end
 
     it "resolves every name to a real model whose table is the partitioned one" do
@@ -120,12 +121,12 @@ RSpec.describe "partition-key discipline [S6.16]" do # rubocop:disable RSpec/Des
       end
     end
 
-    # One-Home покриває не всю родину, і це свідомо: у `GatewayTelemetryLog`
-    # немає жодного id-звертання, тож хелпер там був би важелем без пускача. Пін
-    # тримає саме цей факт — щойно з'явиться перший викликач, він і буде приводом.
-    it "records which models actually carry a One-Home helper" do
-      expect(TelemetryLog).to respond_to(:partition_pruned)
-      expect(BlockchainTransaction).to respond_to(:find_with_partition_pruning, :where_ids_pruned)
+    # One-Home хелпера не має жодна модель родини, і це свідомо: id-звертань за відомим рядком
+    # більше немає (`TelemetryLog.partition_pruned` і пара `BlockchainTransaction` пішли зрізом W1 з
+    # останніми викликачами — мінт-воркерами), тож хелпер був би важелем без пускача, як у
+    # `GatewayTelemetryLog` від початку. Перший новий викликач і буде приводом повернути його.
+    it "records that no partitioned model carries a One-Home helper (no id lookup left)" do
+      expect(TelemetryLog).not_to respond_to(:partition_pruned)
       expect(GatewayTelemetryLog).not_to respond_to(:partition_pruned)
     end
   end
@@ -140,14 +141,17 @@ RSpec.describe "partition-key discipline [S6.16]" do # rubocop:disable RSpec/Des
     end
 
     it "scans a non-empty population (a gate over an empty set is green forever)" do
-      expect(scanned_files.size).to be > 300
+      # ⊕ [DOC-T.131 · W1] Переміряно 2026-12-04: 327 → 280 (мінт, казначейство, гаманці, леджер і
+      # EVM-шар грошового шляху пішли з дерева) — свідома зміна популяції; підлога = живий лік.
+      # Відтворити: `ruby -e 'puts Dir["app/**/*.rb","lib/**/*.rb"].size'`.
+      expect(scanned_files.size).to be >= 280
     end
 
     it "has a declaration for every file that calls .reload" do
       expect(found.keys).to match_array(reload_declarations.keys),
                             "Незадекларований `.reload`. Питання не «чи він працює», а «чи ця модель " \
-                            "партиційована». Якщо так — делегуй в One-Home (прецедент: " \
-                            "StuckSentTransactionSweeperWorker). Якщо ні — додай запис у `reload_declarations`."
+                            "партиційована». Якщо так — звертайся з `created_at` (One-Home хелпер повертається " \
+                            "з першим таким викликачем — W1 зняв останній). Якщо ні — додай запис у `reload_declarations`."
     end
 
     it "notices the count changing inside an already-declared file" do
@@ -188,9 +192,9 @@ RSpec.describe "partition-key discipline [S6.16]" do # rubocop:disable RSpec/Des
 
     it "has a declaration for every unpruned id lookup" do
       expect(found.keys).to match_array(id_lookup_declarations.keys),
-                            "id-звертання на партиційовану модель без `created_at`. Делегуй у One-Home " \
-                            "(`where_ids_pruned` для набору, `find_with_partition_pruning` для рядка), " \
-                            "або зареєструй з причиною. ⚠️ Якщо це `status`-скан — межа тут ШКІДЛИВА " \
+                            "id-звертання на партиційовану модель без `created_at`. Неси партиційний ключ " \
+                            "у звертанні (One-Home хелпери пішли зрізом W1 з останніми викликачами — поверни дім " \
+                            "разом із першим новим), або зареєструй з причиною. ⚠️ Якщо це `status`-скан — межа тут ШКІДЛИВА " \
                             "(ARCH.52), і сайт не має влучати в цей патерн узагалі."
     end
 

@@ -31,7 +31,8 @@
 # ХИБНИЙ на СЕМИ з одинадцяти: `wallets#balance`/`#metadata`,
 # `actuators#command_status` і `users#me` віддають HTML через `respond_to`, а
 # `wallets#transaction_status`, `blockchain_transactions#on_chain` і
-# `maintenance_records#photos` — HTML-фрагменти для Turbo. Справді JSON-only
+# `maintenance_records#photos` — HTML-фрагменти для Turbo (п'ять із семи сайтів
+# знято зрізом W1 разом із гаманцем і леджером — DOC-T.131; урок лишається). Справді JSON-only
 # лише чотири. Тобто «очевидно машинний» тут = сім поверхонь, тихо вилучених із
 # контуру назавжди. Класифікуючи новий маршрут, ВІДКРИЙ екшен.
 #
@@ -152,14 +153,9 @@ module ContrastRegistry
            "`status-*` токенів; повний AA-зріз обома темами після зняття " \
            "status-присуду, чистим ратчетом без реєстру винятків",
       paths: {
-        "api/v1/wallets#index"                 => ->(_ctx) { "/wallets" },
-        "api/v1/wallets#show"                  => ->(ctx) { "/wallets/#{ctx.fetch(:wallet).id}" },
-        "api/v1/blockchain_transactions#index" => ->(_ctx) { "/blockchain_transactions" },
-        "api/v1/blockchain_transactions#show"  => ->(ctx) { "/blockchain_transactions/#{ctx.fetch(:transaction).id}" },
         "api/v1/contracts#index"               => ->(_ctx) { "/contracts" },
         "api/v1/contracts#show"                => ->(ctx) { "/contracts/#{ctx.fetch(:contract).id}" },
         "api/v1/reports#index"                 => ->(_ctx) { "/reports" },
-        "api/v1/reports#carbon_absorption"     => ->(_ctx) { "/reports/carbon_absorption" },
         "api/v1/reports#financial_summary"     => ->(_ctx) { "/reports/financial_summary" },
         "api/v1/oracle_visions#index"          => ->(_ctx) { "/oracle_visions" },
         "api/v1/alerts#index"                  => ->(_ctx) { "/alerts" },
@@ -170,7 +166,6 @@ module ContrastRegistry
         "api/v1/maintenance_records#show"      => ->(ctx) { "/maintenance_records/#{ctx.fetch(:record).id}" },
         "api/v1/maintenance_records#new"       => ->(_ctx) { "/maintenance_records/new" },
         "api/v1/maintenance_records#edit"      => ->(ctx) { "/maintenance_records/#{ctx.fetch(:record).id}/edit" },
-        "api/v1/system_audits#index"           => ->(_ctx) { "/system_audits" },
         "api/v1/system_health#show"            => ->(_ctx) { "/system_health" }
       }
     }
@@ -195,7 +190,6 @@ module ContrastRegistry
         api/v1/firmwares#inventory
         api/v1/telemetry#tree_history
         api/v1/telemetry#gateway_history
-        api/v1/wallets#ledger
         api/v1/account_security#data_export
         readiness#show
       ]
@@ -246,11 +240,7 @@ module ContrastRegistry
       # тобто брала довічне звільнення в обхід прикладу, що довічні судить.
       back: :none,
       routes: %w[
-        api/v1/wallets#transaction_status
-        api/v1/blockchain_transactions#on_chain
         api/v1/maintenance_records#photos
-        api/v1/wallets#balance
-        api/v1/wallets#metadata
         api/v1/actuators#command_status
         api/v1/trees#chronicle
       ]

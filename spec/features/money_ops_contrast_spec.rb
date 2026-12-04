@@ -23,12 +23,14 @@ require Rails.root.join("spec/support/contrast_registry")
 # друкує всі три значення enum'а підряд. Це рівно та стеля, яку реєстр оголошує
 # сам: контур бачить МАРШРУТИ, не ЕКРАНИ — фікстура вирішує, яка гілка стилю
 # взагалі отримає шанс бути виміряною.
+# ⊕ [DOC-T.131 · W1] Сторінки гаманців, леджера, звіту «carbon absorption» і аудиту supply знято
+# разом із мінтом; контур лишається на договорах, звітах, тривогах, журналі й обслуговуванні.
 #
 # 🔒 Стелі — ті самі, що в сусідніх контурів (`dashboard_contrast_spec` шапка):
 # статичний знімок без псевдо-КЛАСІВ (`:hover`/`:focus-visible`/`:disabled`) ·
 # маршрут ≠ усі його ЕКРАНИ · порожні стани фікстура наповнює мінімально.
 #
-# ⚠️ Актор — super_admin: `system_audits#index` стоїть за `authorize_admin!`, а
+# ⚠️ Актор — super_admin: `system_health#show` стоїть за адмінським гардом, а
 # для слабшого актора той самий шлях віддає `Errors::Page` — тобто вимір сторінки
 # помилки при зеленому піні на шлях (пін ідентичності в `harvest_contrast` це
 # ловить, але чесніше не провокувати).
@@ -39,8 +41,6 @@ RSpec.describe "[UI.1] Грошові й операційні сторінки �
   let!(:cluster)      { create(:cluster, organization: organization) }
   let!(:tree)         { create(:tree, cluster: cluster) }
   let!(:gateway)      { create(:gateway, cluster: cluster) }
-  let!(:wallet)       { create(:wallet, tree: tree) }
-  let!(:transaction)  { create(:blockchain_transaction, wallet: wallet) }
   let!(:contract)     { create(:naas_contract, organization: organization, cluster: cluster) }
   let!(:alert)        { create(:ews_alert, cluster: cluster, tree: tree) }
   let!(:audit_log)    { create(:audit_log, user: actor, organization: organization) }
@@ -49,7 +49,7 @@ RSpec.describe "[UI.1] Грошові й операційні сторінки �
 
   def pages
     ContrastRegistry.paths_for(:money_ops_sweep,
-                               wallet: wallet, transaction: transaction, contract: contract,
+                               contract: contract,
                                alert: alert, audit_log: audit_log, record: record)
   end
 

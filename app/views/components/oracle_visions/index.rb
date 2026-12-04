@@ -3,10 +3,8 @@
 
 module OracleVisions
   class Index < ApplicationComponent
-    # [ARCH.84] Покриття — не оздоба: прогноз рахується лише по деревах із
-    # виміряним стресом, тож без `measured`/`total` число мовчки видає себе за
-    # твердження про ВЕСЬ ліс. Дефолти `nil` тримають компонент рендерабельним
-    # для викликача, який покриття не передав (жоден живий такий не лишився).
+    # ⊕ [DOC-T.131 · W1] Прогноз емісії SCC («очікуваний врожай» з покриттям, ARCH.84) знято
+    # разом із мінтом.
     #
     # ⚖️ [UI.7, присуд founder 2026-08-15] Пульт симуляції знято ЦІЛКОМ разом із
     # дією `#simulate`: фічі не існувало на ЖОДНОМУ ярусі — форма цілилась у `div`
@@ -17,12 +15,8 @@ module OracleVisions
     # значення. Разом пішла й стрічка `#simulation_results`: вічно порожня коробка
     # з пульсуючою крапкою й підписом «активні симуляції» при нулі продюсерів.
     # Той самий присуд, що в [UI.14]: коли виконавця немає, чесніше не обіцяти.
-    def initialize(visions:, emission_forecast:,
-                   forecast_measured: nil, forecast_total: nil)
+    def initialize(visions:)
       @visions = visions
-      @emission_forecast = emission_forecast
-      @forecast_measured = forecast_measured
-      @forecast_total = forecast_total
     end
 
     def view_template
@@ -65,7 +59,7 @@ module OracleVisions
     end
 
     def header_section
-      div(class: "p-6 border border-gaia-border bg-gaia-surface/80 backdrop-blur-md flex justify-between items-end") do
+      div(class: "p-6 border border-gaia-border bg-gaia-surface/80 backdrop-blur-md") do
         div do
           h3(class: "text-tiny uppercase tracking-[0.5em] text-gaia-text-muted") { t(".title") }
           # [ARCH.84] ⚖️ Заголовну «впевненість ШІ» знято 2026-08-16: значення було
@@ -76,22 +70,6 @@ module OracleVisions
           # `probability_score` чесно, а прогноз-інсайтів `InsightGeneratorService` не
           # створює взагалі (лише `daily_health_summary`). Четвертий поверх над трьома
           # чесними — той самий клас, що `ARCH.101` зрізав на дашборді.
-        end
-
-        # [FINANCIAL ENGINE VISUALIZATION]: Очікуваний врожай
-        div(class: "text-right") do
-          h4(class: "text-tiny uppercase tracking-widest text-gaia-text-subtle mb-1") { t(".expected_yield") }
-          div(class: "flex items-baseline justify-end gap-2") do
-            span(class: "text-3xl font-mono text-gaia-text") do
-              @emission_forecast
-            end
-            span(class: "text-xs text-gaia-primary-strong font-light italic") { t(".yield_unit") }
-          end
-
-          # [ARCH.84] Підпис покриття зʼявляється ЛИШЕ при частковому вимірі —
-          # `measurement_coverage` віддає `nil` на повному (дім — сайт 1 пункту).
-          coverage = measurement_coverage(@forecast_measured, @forecast_total)
-          p(class: "text-micro text-status-warning-text font-mono mt-1") { coverage } if coverage
         end
       end
     end

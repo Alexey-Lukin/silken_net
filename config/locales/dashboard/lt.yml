@@ -2,9 +2,7 @@
 lt:
   dashboard:
     event_row:
-      burned: "⬢ Sudeginta %{amount} %{ticker} ← %{target}"
       maintenance: "🔧 %{action}: atliko %{user}"
-      minted: "⬢ Nukalta %{amount} %{ticker} → %{target}"
       system_pulse: "● Aptiktas sistemos impulsas"
       system_user: Sistema
       threat: "⚠ Grėsmė: %{type} %{cluster}"
@@ -17,10 +15,6 @@ lt:
       stats:
         active_soldiers: Aktyvūs kariai
         forest_vitality: Miško gyvybingumas
-        growth_treasury: Augimo taškų iždas
-        growth_treasury_sub: GP
-        minted_scc: Nukalta SCC
-        minted_scc_sub: SCC
         supply_voltage: Maitinimo įtampa
     index_title: Citadelės vadovybė // Globali apžvalga
     map:

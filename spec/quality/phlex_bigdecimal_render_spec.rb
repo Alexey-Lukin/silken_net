@@ -128,16 +128,17 @@ RSpec.describe "Phlex не друкує BigDecimal", type: :model do
   it "перелічує decimal-колонки з рантайму, а не з рукописного списку" do
     # Liveness: без цього прикладу порожній перелік зробив би головний гейт
     # вакуумним — «нуль порушень» означало б «нуль перевірок».
-    expect(decimal_names).to include("balance", "z_value", "total_service_fee")
-    expect(decimal_names).to include("scc_balance") # аліас
+    # ⊕ [DOC-T.131 · W1] `wallets.balance` і його аліас `scc_balance` пішли з таблицею; аліасна
+    # гілка екстрактора лишається без предмета в схемі — вона ловить першу нову.
+    expect(decimal_names).to include("growth_points", "z_value", "total_service_fee")
   end
 
-  it "тримає обидва доми формату оголошеними (liveness другої осі)" do
+  # ⊕ [DOC-T.131 · W1] Дім балів (`POINTS_PRECISION` / `formatted_points`) знято разом з останнім
+  # рендером балів гаманця; лишився дім грошових сум показу.
+  it "тримає дім формату оголошеним (liveness другої осі)" do
     # Зняття дому лишило б сайти падати NoMethodError у рендері — цей пін
     # червоніє раніше й називає, ЩО зникло.
-    expect(ApplicationComponent::POINTS_PRECISION).to eq(2)
     expect(ApplicationComponent::AMOUNT_PRECISION).to eq(2)
-    expect(ApplicationComponent.instance_method(:formatted_points)).to be_present
     expect(ApplicationComponent.instance_method(:formatted_amount)).to be_present
   end
 

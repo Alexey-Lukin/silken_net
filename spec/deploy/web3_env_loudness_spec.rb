@@ -39,8 +39,9 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
 
   let(:guard_sets) do
     g = Security::Web3NetworkGuard
-    g::RPC_URL_ENVS + g::RPC_FALLBACK_URL_ENVS + g::ORACLE_KEY_ENVS + g::SIGNER_KEYS.values + g::SIGNER_KMS_KEYS.values +
-      g::SILENT_ADDRESS_ENVS.keys + g::SILENT_RPC_ENVS.keys + [ g::CHAIN_ENV_VAR ]
+    # ⊕ [DOC-T.131 · W1] The fallback cascade, the minter's boot-set (`SIGNER_KEYS` /
+    # `SIGNER_KMS_KEYS`) and the silent-RPC set left with the mint.
+    g::RPC_URL_ENVS + g::ORACLE_KEY_ENVS + g::SILENT_ADDRESS_ENVS.keys + [ g::CHAIN_ENV_VAR ]
   end
 
   # Unset raises past every rescue on the real read-site (verified by reading 2026-07-12;
@@ -81,28 +82,20 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
   it "pins the Web3NetworkGuard boot-set membership (no silent narrowing)" do
     g = Security::Web3NetworkGuard
     aggregate_failures do
-      expect(g::SILENT_ADDRESS_ENVS.keys)
-        .to match_array(%w[DAO_TREASURY_ADDRESS CARBON_COIN_CONTRACT_ADDRESS ETHEREUM_ANCHOR_CONTRACT])
-      # [INF.27 Q1] The silent-RPC sister set. A second member is a real decision (which
-      # read-site swallows its absence?), so the membership is pinned by NAME, not by count.
-      expect(g::SILENT_RPC_ENVS.keys).to eq(%w[ALCHEMY_POLYGON_RPC_URL])
+      # ⊕ [DOC-T.131 · W1] DAO treasury and the SCC address left with the mint; the anchor remains.
+      expect(g::SILENT_ADDRESS_ENVS.keys).to match_array(%w[ETHEREUM_ANCHOR_CONTRACT])
       # [INF.27 move (2)] The overlay `.kamal/secrets.canopy` remaps exactly the guard's RPC
       # set from CANOPY_* twins; `deploy_secret_scan` judges the FORM of each remap, this
       # pins that the two lists are the SAME list (the script is stdlib and cannot read here).
-      expect(g::RPC_URL_ENVS)
-        .to match_array(%w[ALCHEMY_ETHEREUM_RPC_URL ALCHEMY_POLYGON_RPC_URL])
-      expect(g::SIGNER_KEYS.values).to match_array(%w[ORACLE_MINTER_PRIVATE_KEY])
-      # [SEC.17] The KMS twins are GUARD-class (key-version format + zombie rule in the signer
-      # process), so their arrival on the job surface at activation needs no LOUD/SOFT entry.
-      expect(g::SIGNER_KMS_KEYS.values).to match_array(%w[ORACLE_MINTER_KMS_KEY_VERSION])
+      expect(g::RPC_URL_ENVS).to match_array(%w[ALCHEMY_ETHEREUM_RPC_URL])
+      # The minter's names are RETIRED tripwires now, not boot-set members (W1).
+      expect(g::RETIRED_KEY_ENVS.keys).to include("ORACLE_MINTER_PRIVATE_KEY", "ORACLE_MINTER_KMS_KEY_VERSION")
       # [OPS.37] The chain-family axis is GUARD-class, not SOFT: unlike WEB3_STRICT_MODE
       # (whose absence prod compensates for), an unrecognised value here REFUSES the boot.
       expect(g::CHAIN_ENV_VAR).to eq("WEB3_CHAIN_ENV")
       expect(g::CHAIN_ENVS).to match_array(%w[mainnet testnet])
       expect(g::DEFAULT_CHAIN_ENV).to eq("mainnet")
-      expect(g::RPC_URL_ENVS).to include("ALCHEMY_POLYGON_RPC_URL")
-      expect(g::ORACLE_KEY_ENVS)
-        .to include("ORACLE_MINTER_PRIVATE_KEY", "ETHEREUM_ANCHOR_PRIVATE_KEY")
+      expect(g::ORACLE_KEY_ENVS).to eq(%w[ETHEREUM_ANCHOR_PRIVATE_KEY])
     end
   end
 
@@ -117,10 +110,10 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
   #
   # 🔒 Declared ceiling: `env.clear` only — a testnet slot on a MAINNET PRIMARY RPC is invisible
   # to these examples (the primary URLs are secrets), and so is a wrong-but-well-formed address
-  # (EIP-55 sees a typo, never a wrong chain). The FALLBACK URLs are `env.clear` literals
-  # since 2026-09-02 [ARCH.114], so their chain IS judged here — the manifest is the only
-  # place a mainnet fallback could slip into the canopy slot before `Deploy · Canopy` refuses it. The canopy example is the
-  # machine witness of the runbook order "Фаза 2t before Фаза 3": it was RED on 2026-09-01.
+  # (EIP-55 sees a typo, never a wrong chain). ⊕ [DOC-T.131 · W1] The keyless FALLBACK URLs
+  # (`env.clear` literals since 2026-09-02, ARCH.114) left with the Polygon cascade. The canopy
+  # example is the machine witness of the runbook order "Фаза 2t before Фаза 3": it was RED on
+  # 2026-09-01.
   describe "the guard against the live manifests, per process class [INF.27]" do
     def role_clear(destination, role)
       cfg = Kamal::Configuration.create_from(config_file: Rails.root.join("config/deploy.yml"),
@@ -157,25 +150,10 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
       expect(refused).to match_array(expected)
     end
 
-    # [ARCH.114] Chain axis over the resolved `env.clear`: every keyless fallback literal in the
-    # canopy manifest must carry the testnet marker, and every base (mainnet) one must not.
-    # Deleting one canopy override (so the mainnet fallback is inherited) reddens the first.
-    it "judges the chain of every fallback literal in both manifests (canopy testnet, base mainnet)" do
-      canopy = role_clear("canopy", "web")
-      base   = role_clear(nil, "web")
-      aggregate_failures do
-        expect(guard.violations(canopy, signer_process: false, web_process: true).grep(/\[chain\]/)).to be_empty
-        expect(guard.violations(base, signer_process: false, web_process: true).grep(/\[chain\]/)).to be_empty
-        # ⊕ [DOC-T.131 · W5] 3 → 2 on 2026-11-30: SOLANA_RPC_URL_FALLBACK_1 left with the Solana rail;
-        # both Polygon twins remain. A deliberate population change, not a lost override.
-        expect(guard::RPC_FALLBACK_URL_ENVS.count { |k| canopy[k].present? }).to be >= 2
-      end
-    end
-
     # [OPS.37 ⚖️ founder 2026-09-02] Canopy carries its own `job:` role — a SIGNER process on
-    # the testnet slot. The four silent addresses it reads (all four are `signer`-scoped) must be
-    # real Amoy/Sepolia values, and every fallback literal it inherits must sit on the testnet
-    # side of the chain axis. Key PRESENCE is deliberately not resolved here (secrets); the
+    # the testnet slot. The silent address it reads (the anchor's — W1 took the SCC and treasury
+    # pair) must be a real Sepolia value, and nothing it inherits may sit on the mainnet side
+    # of the chain axis. Key PRESENCE is deliberately not resolved here (secrets); the
     # overlay that supplies the testnet twins is judged by `kamal_secrets_parse_spec`.
     # ⚠️ Declared ceiling, sharpened by review 2026-09-02: because `env.clear` carries no
     # secret, the `[oracle-key]`/`[rpc]` families are OUTSIDE this grep by

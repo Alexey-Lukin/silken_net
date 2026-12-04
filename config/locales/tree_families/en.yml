@@ -5,8 +5,6 @@ en:
     edit_title: Refine Genome // %{name}
     form:
       bark_thickness: Bark Thickness (mm)
-      co2_coefficient: CO₂ Sequestration Coefficient
-      co2_placeholder: '1.0'
       scientific_name: Scientific Name (Latin)
       scientific_placeholder: e.g. Quercus robur
       species_identity: Species Identity
@@ -28,11 +26,9 @@ en:
     index_title: Biological Constants // The Genomes
     new_title: Define New Species
     show:
-      carbon_info: 'CO₂ Sequestration Coefficient: %{coef}'
       props:
         bark_thickness: Bark Thickness
         bark_thickness_value: "%{value} mm"
-        co2: CO₂ Sequestration Coeff.
         fire_rating: Fire Rating
         fire_rating_value: "%{value} °C"
         foliage_density: Foliage Density

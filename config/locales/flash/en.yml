@@ -17,9 +17,6 @@ en:
       not_assignee: Only the assigned forester (or an admin) can release this alert.
       released: 'Alert #%{id} released.'
       resolved: Threat localised.
-    blockchain_transactions:
-      invalid_status: 'Invalid status filter: %{value}.'
-      invalid_token_type: 'Invalid token_type filter: %{value}.'
     firmwares:
       deployment_dispatched: Evolution order for v%{version} queued — Queens will fetch it on their next post-flush poll.
       deployment_era_mismatch: 'OTA rejected: the contract''s wire era (ECB/CCM) does not match the cluster''s Queens, or a Queen has not yet sent the pulse the era is read from.'

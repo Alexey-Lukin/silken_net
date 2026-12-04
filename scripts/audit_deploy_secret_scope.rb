@@ -34,9 +34,12 @@
 # admin token + set secrets); presence stays owned by `verify-secrets`.
 
 # Env-scoped money/signing set (docs/06_04 §1; = deploy_secret_scan.rb SIGNING_SET).
-# [DOC-T.131] Celo й Solana знято зрізом W5, слешер — W2 (2026-12-03); імʼя без числа (доти SIGNING_QUINTET) — підстава в deploy_secret_scan.rb.
+# [DOC-T.131] Celo й Solana знято зрізом W5, слешер — W2 (2026-12-03), мінтер — W1 (2026-12-04); імʼя без
+# числа (доти SIGNING_QUINTET) — підстава в deploy_secret_scan.rb. ⚠️ RETIRED нижче СВІДОМО не розширено
+# іменами слешера й мінтера: їхні GitHub-секрети живуть до кінця кампанії (👤, «П4 — W5»), тож на
+# живому аудиті вони стали б шумом — guard і deploy_secret_scan тримають їх на деплой-поверхнях.
 SIGNING_SET = %w[
-  ORACLE_MINTER_PRIVATE_KEY ETHEREUM_ANCHOR_PRIVATE_KEY
+  ETHEREUM_ANCHOR_PRIVATE_KEY
 ].freeze
 
 RETIRED    = %w[ORACLE_PRIVATE_KEY].freeze                                # INF.22 retired
@@ -146,8 +149,8 @@ def self_test
   q = SIGNING_SET
   cases = [
     [ "clean",          { repo_secrets: [], env_secrets: q, variables: WIF_VARS },                             0, 0 ],
-    [ "money at repo",  { repo_secrets: [ "ORACLE_MINTER_PRIVATE_KEY" ], env_secrets: q, variables: WIF_VARS }, 1, 0 ],
-    [ "money at org",   { repo_secrets: [], env_secrets: q, variables: WIF_VARS, org_secrets: [ "ORACLE_MINTER_PRIVATE_KEY" ] }, 1, 0 ],
+    [ "money at repo",  { repo_secrets: [ "ETHEREUM_ANCHOR_PRIVATE_KEY" ], env_secrets: q, variables: WIF_VARS }, 1, 0 ],
+    [ "money at org",   { repo_secrets: [], env_secrets: q, variables: WIF_VARS, org_secrets: [ "ETHEREUM_ANCHOR_PRIVATE_KEY" ] }, 1, 0 ],
     [ "money miss env", { repo_secrets: [], env_secrets: q - [ "ETHEREUM_ANCHOR_PRIVATE_KEY" ], variables: WIF_VARS }, 0, 1 ],
     [ "retired zombie", { repo_secrets: [ "ORACLE_PRIVATE_KEY" ], env_secrets: q, variables: WIF_VARS },        0, 1 ],
     [ "arms old refs (repo)", { repo_secrets: [ "RAILS_MASTER_KEY" ], env_secrets: q, variables: WIF_VARS },   1, 0 ],

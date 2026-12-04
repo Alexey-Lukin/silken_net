@@ -16,9 +16,8 @@ RSpec.describe Organizations::Index do
   # 🔴 `total_contracted` віддає **Float** (`.to_f` у моделі), тому рендер несе «.0».
   # Доти фікстура подавала Integer і пін «12000 SCC» був недосяжний у проді ДВІЧІ:
   # і типом, і валютою (величина деномінована в USD — 00_04 §5).
-  def build_org(id: 1, name: "EcoInvest DAO", total_clusters: 5, total_contracted: 12_000.0,
-                crypto_public_address: "0xAbCD1234ABCD1234AbCD1234ABcD1234ABCD1234")
-    org = Organization.new(id: id, name: name, crypto_public_address: crypto_public_address)
+  def build_org(id: 1, name: "EcoInvest DAO", total_clusters: 5, total_contracted: 12_000.0)
+    org = Organization.new(id: id, name: name)
     allow(org).to receive_messages(total_clusters: total_clusters, total_contracted: total_contracted)
     org
   end
@@ -46,8 +45,9 @@ RSpec.describe Organizations::Index do
       expect(html).to include("Contracted")
     end
 
-    it "renders On-Chain Identity column" do
-      expect(html).to include("On-Chain Identity")
+    # ⊕ [DOC-T.131 · W1] Колонку адреси організації знято разом із `crypto_public_address`.
+    it "renders no On-Chain Identity column (W1)" do
+      expect(html).not_to include("On-Chain Identity")
     end
 
     it "renders Audit column" do

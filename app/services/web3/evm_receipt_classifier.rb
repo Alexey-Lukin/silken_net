@@ -2,9 +2,10 @@
 # frozen_string_literal: true
 
 module Web3
-  # [ARCH.50] Pure EVM receipt tri-state classifier — One-Home, shared by
-  # `MintingRollbackService` (Polygon rollback reconcile); `CeloConfirmationWorker`, its
-  # second reader, left with the Celo rail (W5 cut).
+  # [ARCH.50] Pure EVM receipt tri-state classifier — One-Home; reader:
+  # `EthereumAnchorConfirmationWorker` (the weekly L1 anchor). Its earlier readers —
+  # `MintingRollbackService` (Polygon rollback reconcile) and `CeloConfirmationWorker` —
+  # left with the W1 and W5 cuts.
   #
   # The eth gem (0.5.x) returns the full JSON-RPC envelope:
   #   `{ "id" => ..., "jsonrpc" => "2.0", "result" => { "status" => "0x1", ... } }`.

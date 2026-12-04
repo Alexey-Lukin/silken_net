@@ -73,99 +73,7 @@ RSpec.describe TelemetryLog, type: :model do
     end
   end
 
-  # [S6.16] One-Home pruning-логіки: 1с-вікно (стандарт BlockchainTransaction)
-  # + degraded-облік. Воркери/сервіси/контролери делегують сюди.
-  describe ".partition_pruned" do
-    let(:tree) { create(:tree) }
-    let!(:log) { create(:telemetry_log, tree: tree, created_at: Time.current) }
-
-    before do
-      allow(SilkenNet::Metrics::TELEMETRY_LOG_UNPRUNED_LOOKUPS_TOTAL).to receive(:increment)
-    end
-
-    # [ARCH.92] Вісь ПРОВЕНАНСУ: усі наші фікстури йдуть через `record.created_at.iso8601`,
-    # тобто ЗАВЖДИ несуть `Z` — а зовнішній JS оракула виробляє рядок без суфікса, і
-    # саме на ньому голий `Time.iso8601` читає зону ПРОЦЕСУ замість зони застосунку.
-    # 🔴 Дискримінатор мусить бути стійким до ХОСТА: зсуваємо зону ЗАСТОСУНКУ
-    # (`Time.use_zone`), бо зона процесу на CI вже UTC — і приклад, побудований на
-    # ній, був би зеленим там і доводив би нуль.
-    it "reads a zone-less ISO in the APPLICATION zone, not the process zone" do
-      naive = log.created_at.utc.strftime("%Y-%m-%dT%H:%M:%S")
-
-      Time.use_zone("Asia/Tokyo") do
-        found = described_class.where(id: log.id)
-                            .partition_pruned(naive, metric_caller: "Spec")
-                            .first
-        # Під токійською зоною застосунку цей рядок означає МОМЕНТ на 9 годин
-        # раніший за UTC-запис, тож вікно з ним не перетинається.
-        expect(found).to be_nil
-      end
-
-      # Контроль: та сама фікстура під UTC-зоною застосунку знаходиться —
-      # тобто приклад вище падає через ЗОНУ, а не через биту фікстуру.
-      expect(described_class.where(id: log.id)
-                            .partition_pruned(naive, metric_caller: "Spec").first).to eq(log)
-    end
-
-    it "falls back to an unpruned lookup on a date-only string" do
-      # `Time.zone.iso8601` приймає дату-без-часу (північ), і без гарда це дало б
-      # секундне вікно навколо 00:00:00 — тобто ТИХУ порожнечу замість fallback'у.
-      found = described_class.where(id: log.id)
-                          .partition_pruned(log.created_at.strftime("%Y-%m-%d"), metric_caller: "Spec")
-                          .first
-
-      expect(found).to eq(log)
-      expect(SilkenNet::Metrics::TELEMETRY_LOG_UNPRUNED_LOOKUPS_TOTAL)
-        .to have_received(:increment).with(labels: { caller: "Spec:invalid_iso8601" })
-    end
-
-    it "finds the record from a seconds-precision ISO despite microsecond created_at" do
-      # Давня точна рівність `created_at == Time.iso8601(iso)` тут мовчки
-      # промахувалась (DB тримає мікросекунди) — 1с-вікно це закриває.
-      seconds_iso = log.created_at.iso8601
-      found = described_class.where(id: log.id)
-                          .partition_pruned(seconds_iso, metric_caller: "Spec")
-                          .first
-      expect(found).to eq(log)
-      expect(SilkenNet::Metrics::TELEMETRY_LOG_UNPRUNED_LOOKUPS_TOTAL)
-        .not_to have_received(:increment)
-    end
-
-    it "finds the record from a microseconds-precision ISO" do
-      found = described_class.where(id: log.id)
-                          .partition_pruned(log.created_at.iso8601(6), metric_caller: "Spec")
-                          .first
-      expect(found).to eq(log)
-    end
-
-    it "falls back unpruned and counts the degraded path when ISO is blank" do
-      found = described_class.where(id: log.id)
-                          .partition_pruned(nil, metric_caller: "Spec")
-                          .first
-      expect(found).to eq(log)
-      expect(SilkenNet::Metrics::TELEMETRY_LOG_UNPRUNED_LOOKUPS_TOTAL)
-        .to have_received(:increment)
-        .with(labels: { caller: "Spec:missing_created_at_iso" })
-    end
-
-    it "falls back unpruned and counts the degraded path when ISO is malformed" do
-      found = described_class.where(id: log.id)
-                          .partition_pruned("not-a-date", metric_caller: "Spec")
-                          .first
-      expect(found).to eq(log)
-      expect(SilkenNet::Metrics::TELEMETRY_LOG_UNPRUNED_LOOKUPS_TOTAL)
-        .to have_received(:increment)
-        .with(labels: { caller: "Spec:invalid_iso8601" })
-    end
-
-    it "excludes records outside the 1-second window (pruning actually filters)" do
-      stale_iso = (log.created_at - 1.hour).iso8601
-      found = described_class.where(id: log.id)
-                          .partition_pruned(stale_iso, metric_caller: "Spec")
-                          .first
-      expect(found).to be_nil
-    end
-  end
+  # ⊕ [DOC-T.131 · W1] `.partition_pruned` знято разом з останнім викликачем (мінт-воркери).
 
   describe "scopes" do
     describe ".recent" do
@@ -180,38 +88,7 @@ RSpec.describe TelemetryLog, type: :model do
     end
   end
 
-  # =========================================================================
-  # ORACLE_STATUS ENUM (Proof of Growth Pipeline)
-  # =========================================================================
-  describe "oracle_status enum" do
-    let(:tree) { create(:tree) }
-
-    it "defaults to pending for new records" do
-      log = create(:telemetry_log, tree: tree)
-      expect(log.oracle_status).to eq("pending")
-    end
-
-    it "supports dispatched status" do
-      log = create(:telemetry_log, tree: tree, oracle_status: :dispatched)
-      expect(log).to be_oracle_status_dispatched
-    end
-
-    it "supports fulfilled status" do
-      log = create(:telemetry_log, tree: tree, oracle_status: :fulfilled)
-      expect(log).to be_oracle_status_fulfilled
-    end
-
-    it "supports failed status" do
-      log = create(:telemetry_log, tree: tree, oracle_status: :failed)
-      expect(log).to be_oracle_status_failed
-    end
-
-    it "raises on invalid oracle_status value" do
-      expect {
-        create(:telemetry_log, tree: tree, oracle_status: :invalid_status)
-      }.to raise_error(ArgumentError)
-    end
-  end
+  # ⊕ [DOC-T.131 · W1] Енум `oracle_status` (PATH 1) знято разом із колонкою.
 
   # =========================================================================
   # ASSOCIATIONS
@@ -292,28 +169,7 @@ RSpec.describe TelemetryLog, type: :model do
     end
   end
 
-  # [E.60 Фаза 1б] Seal-guard: мутація leaf-payload стемпнутого рядка = зламаний
-  # артефакт ↔ on-chain root. Guard тримає AR-шлях; сам стемп (nil→value) проходить.
-  describe "#forbid_sealed_leaf_mutation!" do
-    let(:tree) { create(:tree) }
-    let(:log) { create(:telemetry_log, tree: tree) }
-
-    it "allows stamping an unstamped row (nil → value passes)" do
-      expect { log.update!(merkle_leaf: "bafkrei" + "a" * 52, archive_root: "a" * 64) }
-        .not_to raise_error
-    end
-
-    it "raises on mutating a leaf-payload column of a sealed row" do
-      log.update!(merkle_leaf: "bafkrei" + "a" * 52)
-      expect { log.reload.update!(z_value: 42.0) }
-        .to raise_error(ActiveRecord::ReadOnlyRecord, /sealed leaf/)
-    end
-
-    it "allows non-payload updates on a sealed row (oracle_status is not leaf-payload)" do
-      log.update!(merkle_leaf: "bafkrei" + "a" * 52)
-      expect { log.reload.update!(oracle_status: :fulfilled) }.not_to raise_error
-    end
-  end
+  # ⊕ [DOC-T.131 · W1] Пломбу `merkle_leaf` і її гард знято разом із колонкою (писача — зрізом W5).
 
   # ⚖️ [FW.66 (Б) · S8] Версія листа й сирий кадр: у корені (мінт, тижневий L1) рядок буває
   # раніше за стемп, тож пломби запізно — пару тримають attr_readonly і CHECK у базі (KENOSIS:

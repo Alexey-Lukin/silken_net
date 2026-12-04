@@ -6,7 +6,6 @@ en:
         audit: Audit
         context: Context
         contracted: Contracted (USD)
-        identity: On-Chain Identity
         name: Organization Name
         sectors: Sectors
       contracted_value: "%{amount} USD"
@@ -38,7 +37,6 @@ en:
       identity_vault:
         billing_contact: Billing Contact
         not_available: N/A
-        public_address: Public Crypto Address
         title: On-Chain Identity Vault
       member_since: 'Member Since: %{date}'
       performance:
@@ -46,7 +44,5 @@ en:
         biological_assets_sub: Soldier Trees
         capital_injected: Contracted Amount
         capital_injected_sub: USD Total
-        carbon_yield: SCC Minted
-        carbon_yield_sub: SCC Minted
       switch: SWITCH_TO →
     show_title: Clan Profile // %{name}

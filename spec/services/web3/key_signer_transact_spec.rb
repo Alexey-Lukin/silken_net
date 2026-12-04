@@ -156,8 +156,9 @@ RSpec.describe Web3::KeySigner, "#transact" do
     # почнемо виробляти `manual_review`, тобто лімб, з якого виходу немає.
     # ⚠️ Читачів звірено ПОІМЕННО: докстрінг, що НАЗИВАЄ споживачів, гниє тихіше за код,
     # тож звʼязок доводиться прогоном, а не абзацом. [DOC-T.131 · W5] Третій читач — Celo
-    # (`REJECTED_PATTERNS`) — зник разом із рейкою Celo; лишились два.
-    it "текст вироку читається як PRE-BROADCAST обома читачами" do
+    # (`REJECTED_PATTERNS`) — зник разом із рейкою Celo; [W1] мінт-класифікатор і аудит-код
+    # (`TransactionErrorClassifier`) — разом із мінтом. Лишився дім множини — `Web3::NodeAnswer`.
+    it "текст вироку читається як PRE-BROADCAST домом множини" do
       allow(real_client).to receive(:get_balance).and_return(0)
 
       message = begin
@@ -169,12 +170,8 @@ RSpec.describe Web3::KeySigner, "#transact" do
 
       aggregate_failures do
         expect(message).to be_present
-        # (1) Polygon: `fail!` + retry, НЕ escalate у manual_review
-        expect(
-          BlockchainMintingService.new([]).send(:transact_error_pre_broadcast?, StandardError.new(message))
-        ).to be true
-        # (2) Код, що їде в append-only аудит-ланцюг: названий клас, ніколи `:unknown`
-        expect(Web3::TransactionErrorClassifier.classify(message)).to eq(:insufficient_funds)
+        expect(Web3::NodeAnswer.rejected?(StandardError.new(message))).to be true
+        expect(Web3::NodeAnswer.already_submitted?(StandardError.new(message))).to be false
       end
     end
 
@@ -195,6 +192,21 @@ RSpec.describe Web3::KeySigner, "#transact" do
 
       expect(real_client).not_to have_received(:get_balance)
     end
+
+    # Друга половина тієї самої стелі: без ЦІНИ (оператор запінив `ETHEREUM_MAX_FEE_GWEI=0`, і
+    # політика наклала нуль) множника теж немає — вирок не виноситься, транзакція йде.
+    # ⊕ [DOC-T.131 · W1] Пін куплено підлогою гілкового покриття Services: гілку доти тримали
+    # спеки мінту, а зріз схуд знаменник групи (скіл `backend` #76: пін на досяжну гілку).
+    it "без ціни (max_fee 0) балансу навіть НЕ ПИТАЄ — множника немає, вироку немає" do
+      real_client.max_fee_per_gas = 0
+
+      signer.transact(real_client, contract, "mint")
+
+      aggregate_failures do
+        expect(real_client).not_to have_received(:get_balance)
+        expect(real_client).to have_received(:transact)
+      end
+    end
   end
 
   # =======================================================================
@@ -206,50 +218,41 @@ RSpec.describe Web3::KeySigner, "#transact" do
   # `:sent` → rollback → `manual_review`, тобто заблоковані кошти.
   #
   # 🔑 ЧОМУ НЕ TTL: TTL є проксі для «щось змінилось», а пускач тут відомий точно —
-  # мить перед підписом. Заразом це знімає потребу в ЧИСЛІ порога, якого не існує:
-  # форми Polygon і Celo були інверсні (tip домінує ⊥ база домінує; Celo знято зрізом W5).
+  # мить перед підписом.
+  # ⊕ [DOC-T.131 · W1] Виміряна гілка (Polygon: tip і база з ноди) знята разом із мінтом;
+  # Ethereum-гілка статична (ENV-пін або ратифікований дефолт), тож «свіже» тут = політика,
+  # накладена заново поверх числа, яке встигло змінитись на клієнті.
   describe "освіження fee перед підписом" do
-    let(:stale_cap)   { 1_000_000 }          # виміряне колись і відтоді протухле
-    let(:fresh_tip)   { 100_000_000_000 }    # 100 Gwei — чайова, яку нода каже ЗАРАЗ
-    let(:fresh_base)  { 10_000_000_000 }     # 10 Gwei бази
-    # ⛔ База СВІДОМО не нульова: при `base = 0` вирази `base×2 + tip` і просто `tip`
-    # збігаються, тож пін на «свіжий cap» був би сліпий до самої формули.
-    let(:fresh_cap)   { (fresh_base * Web3::FeePolicy::BASE_FEE_HEADROOM) + fresh_tip }
+    let(:stale_cap)   { 1_000_000 }                # число, що встигло змінитись на клієнті
+    let(:fresh_tip)   { 2 * (10**9) }              # ETHEREUM_PRIORITY_FEE_GWEI дефолт
+    let(:fresh_cap)   { 100 * (10**9) }            # ETHEREUM_MAX_FEE_GWEI дефолт
     let(:gas_limit)   { (74_494 * described_class::HEADROOM).ceil }
     let(:stale_reserve) { gas_limit * stale_cap }
 
     # Клієнт, народжений ПУЛОМ, — саме це робить його впізнаваним для освіження.
     let(:pooled_client) do
       Eth::Client.create("http://127.0.0.1:8545").tap do |c|
-        allow(c).to receive_messages(
-          transact: "0x#{'f' * 64}",
-          eth_estimate_gas: { "result" => "0x122fe" },
-          eth_max_priority_fee_per_gas: { "result" => "0x174876e800" }
-        )
-        allow(c).to receive(:eth_get_block_by_number)
-          .with("latest", false).and_return({ "result" => { "baseFeePerGas" => "0x2540be400" } })
+        allow(c).to receive_messages(transact: "0x#{'f' * 64}", eth_estimate_gas: { "result" => "0x122fe" })
       end
     end
 
     before do
       allow(ENV).to receive(:fetch).and_call_original
       allow(ENV).to receive(:[]).and_call_original
-      # ⛔ Не покладатись на оточення машини: заданий ENV-пін БʼЄ вимір, тож
-      # експортована `POLYGON_*_FEE_GWEI` зробила б ці приклади зеленими з
-      # ХИБНОЇ причини (пін теж перевищує протухлий резерв).
-      allow(ENV).to receive(:fetch).with("POLYGON_MAX_FEE_GWEI", nil).and_return(nil)
-      allow(ENV).to receive(:fetch).with("POLYGON_PRIORITY_FEE_GWEI", nil).and_return(nil)
-      Web3::RpcConnectionPool::NETWORK_FALLBACK_ENV_KEYS.values.flatten.uniq.each do |key|
-        allow(ENV).to receive(:[]).with(key).and_return(nil)
-      end
-      allow(ENV).to receive(:fetch).with("ALCHEMY_POLYGON_RPC_URL").and_return("http://127.0.0.1:8545")
+      # ⛔ Не покладатись на оточення машини: експортований ENV-пін змінив би «свіже» число.
+      allow(ENV).to receive(:fetch).with("ETHEREUM_MAX_FEE_GWEI", 100).and_return(100)
+      allow(ENV).to receive(:fetch).with("ETHEREUM_PRIORITY_FEE_GWEI", 2).and_return(2)
+      allow(ENV).to receive(:fetch).with("ALCHEMY_ETHEREUM_RPC_URL").and_return("http://127.0.0.1:8545")
       allow(Eth::Client).to receive(:create).and_return(pooled_client)
+      Web3::RpcConnectionPool.reset!
     end
+
+    after { Web3::RpcConnectionPool.reset! }
 
     # Клієнт беруть із пулу, і аж ТОДІ його число протухає — саме так воно й
     # старіє в проді: вимір лишається на народженні, а мережа їде далі.
     def client_with_stale_cap
-      Web3::RpcConnectionPool.client_for("ALCHEMY_POLYGON_RPC_URL").tap do |c|
+      Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL").tap do |c|
         c.max_fee_per_gas = stale_cap
       end
     end
@@ -278,7 +281,7 @@ RSpec.describe Web3::KeySigner, "#transact" do
       signer.transact(client, contract, "mint")
 
       aggregate_failures do
-        expect(client.max_fee_per_gas).to eq(fresh_cap) # base × BASE_FEE_HEADROOM + tip
+        expect(client.max_fee_per_gas).to eq(fresh_cap)
         expect(client.max_priority_fee_per_gas).to eq(fresh_tip)
         expect(client).to have_received(:transact)
       end
@@ -301,44 +304,7 @@ RSpec.describe Web3::KeySigner, "#transact" do
     end
   end
 
-  # 🔴 [ARCH.62, 2026-09-22] `Web3::ResilientClient#method_missing` проксює й `transact`,
-  # а `Eth::Client::RpcError < IOError` стоїть у його `RETRIABLE_ERRORS` — тож відповідь-
-  # ПОМИЛКА шлюзу, що вже переслав tx (агрегатор, upstream-таймаут), повторює ЗАПИС на
-  # фолбеку. Гем без `nonce:` бере там `get_nonce(pending)`, і фолбек, що вже бачить першу
-  # tx, дає nonce+1 — тобто ДРУГУ транзакцію з тими самими рядками. Сервісний M6-гард
-  # («ambiguous → escalate, ніколи сліпий re-mint») тут не діє: повтор стається ДО нього.
-  describe "каскад повторює ЗАПИС — nonce закріплено ДО нього" do
-    let(:primary_url)  { "https://primary.example" }
-    let(:fallback_url) { "https://fallback.example" }
-    let(:primary)      { instance_double(Eth::Client) }
-    let(:fallback)     { instance_double(Eth::Client) }
-    let(:cascade)      { Web3::ResilientClient.new([ primary_url, fallback_url ]) }
-    let(:sent_nonces)  { [] }
-
-    before do
-      allow(Eth::Client).to receive(:create).with(primary_url).and_return(primary)
-      allow(Eth::Client).to receive(:create).with(fallback_url).and_return(fallback)
-      allow(primary).to receive_messages(eth_estimate_gas: { "result" => "0x5208" }, get_nonce: 7)
-      allow(fallback).to receive(:get_nonce).and_return(8) # уже бачить першу tx у своєму mempool
-      allow(primary).to receive(:transact)
-        .and_raise(Eth::Client::RpcError.new("upstream request timeout", nil, -32_603))
-      allow(fallback).to receive(:transact) do |*, **kw|
-        sent_nonces << kw[:nonce]
-        "0x#{'e' * 64}"
-      end
-    end
-
-    it "повтор на фолбеку підписує ТОЙ САМИЙ слот — другої tx із тими самими рядками не буде" do
-      signer.transact(cascade, contract, "mint", "0x#{'b' * 40}", 1)
-
-      expect(sent_nonces).to eq([ 7 ])
-    end
-
-    it "явний `nonce:` викликача БʼЄ закріплення — L1-якір несе персистований слот" do
-      signer.transact(cascade, contract, "anchor", "0x#{'b' * 40}", nonce: 42)
-
-      expect(sent_nonces).to eq([ 42 ])
-      expect(primary).not_to have_received(:get_nonce)
-    end
-  end
+  # ⊕ [DOC-T.131 · W1] Закріплення nonce перед каскадом (`Web3::ResilientClient` повторював ЗАПИС
+  # на фолбеку, гоча `web3-pipeline` #40) знято разом із каскадом: якір несе власний персистований
+  # nonce і їде одним клієнтом (тіла — тег `pre-w1-cut-2026-12-04`).
 end

@@ -19,7 +19,8 @@ RSpec.describe Api::V1::DashboardController, type: :request do
 
         body = response.parsed_body
         expect(body).to have_key("trees")
-        expect(body).to have_key("economy")
+        # ⊕ [DOC-T.131 · W1] Блок `economy` (бали гаманців, намінтований SCC) знято разом із мінтом.
+        expect(body).not_to have_key("economy")
         expect(body).to have_key("security")
         expect(body).to have_key("energy")
         expect(body).not_to have_key("global_onchain_carbon")
@@ -35,17 +36,6 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         trees = response.parsed_body["trees"]
         expect(trees["total"]).to be >= 1
         expect(trees["active"]).to be >= 1
-      end
-
-      it "returns economy stats with wallet balance" do
-        tree = create(:tree, cluster: cluster)
-        create(:wallet, tree: tree, balance: 100.0)
-
-        get "/dashboard", headers: headers, as: :json
-        expect(response).to have_http_status(:ok)
-
-        economy = response.parsed_body["economy"]
-        expect(economy["total_scc"]).to be_a(Numeric)
       end
 
       it "returns security stats" do
@@ -88,7 +78,7 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         get "/dashboard",
             headers: { "Authorization" => "Bearer #{subscriber.generate_token_for(:api_access)}" }
 
-        expect(response.body).to include(%(href="#{wallets_path}"))
+        expect(response.body).to include(%(href="#{contracts_path}"))
         expect(response.body).not_to include(%(href="#{settings_path}"))
         expect(response.body).not_to include(%(href="#{audit_logs_path}"))
         expect(response.body).not_to include(%(href="#{organizations_path}"))
@@ -123,10 +113,11 @@ RSpec.describe Api::V1::DashboardController, type: :request do
       # першою, тож `Organization.first` їй ДОРІВНЮЄ — з одним прикладом
       # мутація на неї лишається зеленою. Ловить лише різниця відповідей.
       # [UI.4] Очікуваний набір ЦІЛОЇ сторінки, не одного компонента: `Dashboard::Home`
-      # підписується на три домени своєї стрічки, `Dashboard::Map` — на четвертий.
+      # підписується на два домени своєї стрічки (третій, `ledger`, знято зрізом W1),
+      # `Dashboard::Map` — на ще один.
       # Порядок = порядок рендеру.
       def expected_streams_for(org)
-        %w[ews_alerts blockchain_ledger maintenance_records geospatial_matrix]
+        %w[ews_alerts maintenance_records geospatial_matrix]
           .map { |prefix| "#{prefix}_org_#{org.id}_e#{org.stream_epoch}" }
       end
 
@@ -152,7 +143,8 @@ RSpec.describe Api::V1::DashboardController, type: :request do
       it "subscribes to exactly the domains its event feed is built from" do
         expect(subscribed_streams_for(user)).to eq(expected_streams_for(organization))
 
-        expect(Dashboard::Home::FEED_DOMAINS).to eq(%i[alerts ledger maintenance])
+        # ⊕ [DOC-T.131 · W1] Домен `ledger` (грошові транзакції) знято разом із таблицею.
+        expect(Dashboard::Home::FEED_DOMAINS).to eq(%i[alerts maintenance])
       end
 
       it "renders map nodes only for the viewer's own geolocated trees" do

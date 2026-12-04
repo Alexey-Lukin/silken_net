@@ -29,7 +29,6 @@ module Organizations
                 th(scope: "col", class: "p-4") { t(".columns.name") }
                 th(scope: "col", class: "p-4") { t(".columns.sectors") }
                 th(scope: "col", class: "p-4") { t(".columns.contracted") }
-                th(scope: "col", class: "p-4") { t(".columns.identity") }
                 th(scope: "col", class: "p-4 text-right") { t(".columns.audit") }
                 th(scope: "col", class: "p-4 text-right") { t(".columns.context") }
               end
@@ -54,9 +53,6 @@ module Organizations
         td(class: "p-4 text-gaia-text font-bold") { org.name }
         td(class: "p-4 text-gaia-text-subtle") { org.total_clusters }
         td(class: "p-4 text-gaia-text-strong") { t(".contracted_value", amount: org.total_contracted) }
-        td(class: "p-4 text-tiny text-gaia-text-muted font-mono") do
-          render Views::Shared::Web3::Address.new(address: org.crypto_public_address)
-        end
         td(class: "p-4 text-right") do
           a(href: organization_path(org), class: "text-gaia-primary-strong hover:text-gaia-text-strong transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong") do
             plain t(".view_profile")

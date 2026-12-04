@@ -32,64 +32,8 @@ RSpec.describe Api::V1::ContractsController, type: :request do
   # переживає рефакторинг мовчки й робить майбутній дрейф неперевірним.
 
   describe "GET /contracts" do
-    # [ARCH.103] ⚖️ Кластерна семантика. Пін на РІВНІ ЗАПИТУ навмисно: компонентна
-    # спека сторінки подає `total_minted` фікстурою-числом, тож вона рендерила значення,
-    # якого контролер ніколи не виробляв — і саме тому «0.0 SCC» під підписом «Нараховано
-    # SCC» (це `nil.to_f`) прожило непоміченим. Мок вигадав шкалу; побачити це можна лише
-    # ходом крізь маршрутизатор.
-    context "when the page reports cluster emission (ARCH.103)" do
-      let(:tree) { create(:tree, cluster: own_cluster) }
-      let(:wallet) { tree.wallet || create(:wallet, tree: tree) }
-
-      # 🔴 Дискримінатор семантики: ДВА контракти на ОДНОМУ кластері. Сума «по
-      # контрактах» дала б 240 — рівно та переоцінка в N разів, через яку контрактну
-      # деривацію й визнано невиконуваною. Кластерна множина дедуплікована, тож 120.
-      it "рахує емісію кластера ОДИН раз, скільки б контрактів на ньому не висіло" do
-        create(:naas_contract, organization: organization, cluster: own_cluster)
-        create(:blockchain_transaction, wallet: wallet, amount: 120,
-                                        token_type: :carbon_coin, status: :confirmed)
-
-        get "/contracts", headers: headers
-
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include("120.0 SCC")
-        expect(response.body).not_to include("240.0 SCC")
-      end
-
-      # ⊥ Ліхтар на протилежне плече: спалення ВІДНІМАЄТЬСЯ. Без нього пін проходив би
-      # і на голій сумі мінтів, тобто не доводив би, що ми беремо саме ЧИСТУ емісію.
-      it "віднімає спалення, а не сумує його як емісію" do
-        create(:blockchain_transaction, wallet: wallet, amount: 120,
-                                        token_type: :carbon_coin, status: :confirmed)
-        create(:blockchain_transaction, wallet: wallet, amount: 20, token_type: :carbon_coin,
-                                        status: :confirmed, sourceable: own_contract, direction: :burn)
-
-        get "/contracts", headers: headers
-
-        expect(response.body).to include("100.0 SCC")
-      end
-
-      # [ARCH.103 ⚖️ 08-20] Відʼємна чиста емісія друкується ЗІ ЗНАКОМ, не клампиться.
-      # 🔴 Числа картки й рядка СВІДОМО різні (-70 ⊥ -100): перша редакція тримала
-      # одне значення в обох вузлах, і клампнута картка ховалась за здоровою коміркою
-      # рядка — мутація clamp'а лишалась зеленою (пін через сусідній вузол).
-      it "друкує відʼємну чисту емісію зі знаком у КАРТЦІ й у РЯДКУ, не клампить" do
-        create(:blockchain_transaction, wallet: wallet, amount: 20,
-                                        token_type: :carbon_coin, status: :confirmed)
-        create(:blockchain_transaction, wallet: wallet, amount: 120, token_type: :carbon_coin,
-                                        status: :confirmed, sourceable: own_contract, direction: :burn)
-        second_cluster = create(:cluster, organization: organization)
-        second_tree = create(:tree, cluster: second_cluster)
-        create(:naas_contract, organization: organization, cluster: second_cluster)
-        create(:blockchain_transaction, wallet: second_tree.wallet, amount: 30,
-                                        token_type: :carbon_coin, status: :confirmed)
-
-        get "/contracts", headers: headers
-
-        expect(response.body).to include("-70.0 SCC")   # картка: (-100) + 30
-        expect(response.body).to include("-100.0 SCC")  # комірка рядка own_cluster
-      end
-    end
+    # ⊕ [DOC-T.131 · W1] Кластерну чисту емісію [ARCH.103] (картка й комірка рядка, JSON-ключ
+    # `cluster_emission`) знято разом із таблицею транзакцій (тіло — тег `pre-w1-cut-2026-12-04`).
 
     context "when as JSON" do
       it "returns only contracts belonging to the user's organization" do
@@ -101,25 +45,14 @@ RSpec.describe Api::V1::ContractsController, type: :request do
         expect(ids).not_to include(other_contract.id)
       end
 
-      # [ARCH.103] JSON-дзеркало HTML-комірки: рядок несе КЛАСТЕРНУ чисту емісію, а
-      # мертва колонка не їде назовні. Пін на значення несе ОБИДВА плеча (120 − 20),
-      # інакше він зелений і на голій сумі мінтів.
-      it "reports the cluster's net emission per row instead of the dead column" do
-        tree = create(:tree, cluster: own_cluster)
-        wallet = tree.wallet || create(:wallet, tree: tree)
-        create(:blockchain_transaction, wallet: wallet, amount: 120,
-                                        token_type: :carbon_coin, status: :confirmed)
-        create(:blockchain_transaction, wallet: wallet, amount: 20, token_type: :carbon_coin,
-                                        status: :confirmed, sourceable: own_contract, direction: :burn)
-
+      it "carries the contract value column and no emission key" do
         get "/contracts", headers: headers, as: :json
 
         row = response.parsed_body["data"].find { |c| c["id"] == own_contract.id }
-        expect(row["cluster_emission"]).to eq(100.0)
-        expect(row).not_to have_key("emitted_tokens")
-        # Колонка, не аліас: `as_json(only:)` аліаси мовчки ігнорує — пін стереже, що
-        # вартість контракту справді їде у відповідь.
+        # Колонка, не аліас: `as_json(only:)` аліаси мовчки ігнорує.
         expect(row).to include("total_service_fee")
+        expect(row).not_to have_key("cluster_emission")
+        expect(row).not_to have_key("emitted_tokens")
       end
 
       it "returns empty data when user has no contracts" do
@@ -242,117 +175,11 @@ RSpec.describe Api::V1::ContractsController, type: :request do
         expect(response).to have_http_status(:not_found)
       end
 
-      # [ARCH.103] Дзеркало HTML-героя: `cluster_emission` — окремий ключ верхнього
-      # рівня (величина належить кластеру, не контракту), а `contract` — явний
-      # `only:` замість голого дампу, тож мертва колонка не їде назовні й майбутня
-      # колонка не публікується автоматично. Пін значення = обидва плеча формули.
-      it "reports the hero's cluster emission and stops dumping the dead column" do
-        tree = create(:tree, cluster: own_cluster)
-        wallet = tree.wallet || create(:wallet, tree: tree)
-        create(:blockchain_transaction, wallet: wallet, amount: 120,
-                                        token_type: :carbon_coin, status: :confirmed)
-        create(:blockchain_transaction, wallet: wallet, amount: 20, token_type: :carbon_coin,
-                                        status: :confirmed, sourceable: own_contract, direction: :burn)
-
+      # ⊕ [DOC-T.131 · W1] `cluster_emission` і `emission_history` (леджер героя) знято разом із таблицею.
+      it "carries no emission keys any more" do
         get "/contracts/#{own_contract.id}", headers: headers, as: :json
 
-        expect(response.parsed_body["cluster_emission"]).to eq(100.0)
-        expect(response.parsed_body["contract"]).to include("total_service_fee", "status")
-        expect(response.parsed_body["contract"]).not_to have_key("emitted_tokens")
-      end
-
-      # [ARCH.103 ⚖️ 08-20 «чесний мінус»] Чиста емісія буває відʼємною (спалення >
-      # мінт); знак їде на дріт і на екран ЯК Є — клампи в цьому репо вже двічі
-      # маскували симптоми (`calculate_damage_ratio`, `slashUpTo`).
-      it "reports a NEGATIVE cluster emission honestly when burns exceed mints" do
-        tree = create(:tree, cluster: own_cluster)
-        wallet = tree.wallet || create(:wallet, tree: tree)
-        create(:blockchain_transaction, wallet: wallet, amount: 20,
-                                        token_type: :carbon_coin, status: :confirmed)
-        create(:blockchain_transaction, wallet: wallet, amount: 120, token_type: :carbon_coin,
-                                        status: :confirmed, sourceable: own_contract, direction: :burn)
-
-        get "/contracts/#{own_contract.id}", headers: headers, as: :json
-
-        expect(response.parsed_body["cluster_emission"]).to eq(-100.0)
-      end
-
-      # [ARCH.103 ⚖️ 08-20] Леджер героя = ТОЙ САМИЙ дім, що герой (`for_cluster`):
-      # слеш «останнього дерева» (wallet: nil, cluster) ВИДИМИЙ, чужий кластер тієї
-      # самої організації — ні. Обидва боки СВОЇ: чужу організацію відсіює
-      # тенант-скоуп find_contract, не рескоуп (BP 21).
-      it "scopes the emission ledger to the hero's cluster, orphan slash rows included" do
-        orphan_slash = create(:blockchain_transaction, wallet: nil, cluster: own_cluster,
-                                                       amount: 5, token_type: :carbon_coin,
-                                                       status: :confirmed, sourceable: own_contract, direction: :burn)
-        other_cluster = create(:cluster, organization: organization)
-        other_tree = create(:tree, cluster: other_cluster)
-        foreign_row = create(:blockchain_transaction, wallet: other_tree.wallet, amount: 7,
-                                                      token_type: :carbon_coin, status: :confirmed)
-
-        get "/contracts/#{own_contract.id}", headers: headers, as: :json
-
-        ids = response.parsed_body["emission_history"].map { |row| row["id"] }
-        expect(ids).to include(orphan_slash.id)
-        expect(ids).not_to include(foreign_row.id)
-      end
-
-      # [SEC.36-свіп 2026-11-04] Приклад вище судить вісь КЛАСТЕРА, а «та сама множина,
-      # що герой» — це ВЕСЬ предикат `net_minted_supply(:carbon_coin)`: ще ВАЛЮТА і СТАТУС.
-      # Celo-винагорода кластера (форма її єдиного писача — `Celo::CommunityRewardService`,
-      # знятого зрізом W5; рядки `cusd` живуть до W1) проходить `for_cluster` і
-      # `confirmed`, а рядок локалі підписує суму «SCC». Тут по рядку на кожну вісь:
-      # поіменно — хто Є і кого НЕМАЄ; слеш — щоб гілка знаку в сумі справді виконалась.
-      # Рівність підписаної суми з героєм — ДОДАТКОВА перевірка, не доказ рівності
-      # множин (поки історія вміщає всі рядки — `limit(10)`; суми з ≤4 знаками, бо
-      # `cluster_emission` округлено до 4).
-      it "keeps the ledger on the hero's predicate: currency and status, not only the cluster" do
-        tree = create(:tree, cluster: own_cluster)
-        wallet = tree.wallet || create(:wallet, tree: tree)
-        scc_mint = create(:blockchain_transaction, wallet: wallet, amount: 12,
-                                                   token_type: :carbon_coin, status: :confirmed)
-        slash = create(:blockchain_transaction, wallet: wallet, amount: 3, token_type: :carbon_coin,
-                                                status: :confirmed, sourceable: own_contract, direction: :burn)
-        in_flight = create(:blockchain_transaction, wallet: wallet, amount: 7,
-                                                    token_type: :carbon_coin, status: :sent)
-        celo_reward = create(:blockchain_transaction, wallet: nil, cluster: own_cluster,
-                                                      sourceable: own_cluster,
-                                                      amount: 5, # колишня ставка винагороди Celo (рейку знято зрізом W5; рядки cusd — до W1)
-                                                      token_type: :cusd, blockchain_network: "celo",
-                                                      reward_date: Date.current, status: :confirmed)
-
-        get "/contracts/#{own_contract.id}", headers: headers, as: :json
-
-        body = response.parsed_body
-        ids = body["emission_history"].map { |row| row["id"] }
-        expect(ids).to include(scc_mint.id, slash.id)
-        expect(ids).not_to include(celo_reward.id, in_flight.id)
-        ledger_net = body["emission_history"].sum { |row| (row["burn"] ? -1 : 1) * row["amount"].to_d }
-        expect(ledger_net).to eq(body["cluster_emission"].to_d)
-      end
-
-      # [SEC.36 2026-09-06] Пін на ФОРМУ рядка, і він потрібен саме тому, що сусідній
-      # приклад вище його не дає: той судить МНОЖИНУ рядків (скоуп) і лишається зеленим
-      # на сирій моделі з усіма 34 колонками. Доти гілка віддавала реляцію без
-      # серіалізатора, тож MRV/lineage-поля, `zk_proof_ref`, `chainlink_request_id`
-      # і газова трійка їхали клієнтові при трьох колонках на сторінці.
-      # ⚠️ Позитивна половина обовʼязкова: без неї пін зелений і на порожньому рядку.
-      it "serialises the emission ledger through the blueprint, not as a raw record" do
-        create(:blockchain_transaction, wallet: nil, cluster: own_cluster, amount: 3,
-                                        token_type: :carbon_coin, status: :confirmed,
-                                        sourceable: own_contract, direction: :burn,
-                                        telemetry_merkle_root: "a" * 64,
-                                        chainlink_request_id: "req-sec36")
-
-        get "/contracts/#{own_contract.id}", headers: headers, as: :json
-
-        row = response.parsed_body["emission_history"].first
-        expect(row).to include("tx_hash", "amount", "created_at", "burn")
-        expect(row.keys).not_to include(
-          "telemetry_merkle_root", "telemetry_lineage_version", "telemetry_window_from_at",
-          "chainlink_request_id", "zk_proof_ref", "archive_batch_id",
-          "gas_price", "gas_used", "cumulative_gas_cost", "nonce", "block_number"
-        )
+        expect(response.parsed_body.keys).to contain_exactly("contract", "backing_asset")
       end
 
       # [UI.8] Пін на ЗМІСТ, а не на присутність ключа: `backing_asset` є JSON-дзеркалом
@@ -408,25 +235,10 @@ RSpec.describe Api::V1::ContractsController, type: :request do
       expect(body).to have_key("total_contracted")
       expect(body).to have_key("cluster_health")
 
-      # 🔴 [ARCH.103] Доти обидва ключі стерегли лише `have_key` — тобто НАЯВНІСТЬ,
-      # ніколи значення, — і саме тому фабрикація прожила стільки: `total_tokens_minted`
-      # сумував колонку без жодного писача, а `attested_value_usd` множив ту суму на
-      # живу ціну з оракула, тобто був доларовою оцінкою портфеля, структурно рівною
-      # нулю. Єдиний правдивий множник у виразі створював враження обчислення.
-      #
-      # ✅ ⚖️ Присуд founder (кластерна семантика) зняв ПЕРШУ половину: величина знову
-      # вимірювана, тож пін перецілено з «не виміряно» на САМЕ ЗНАЧЕННЯ — інакше він
-      # стеріг би стан, якого вже немає. Дискримінатор до цього нуля (він пройшов би й
-      # на захардкодженому) стоїть у `GET /contracts` вище.
-      # ⛔ `attested_value_usd` лишається `nil` СВІДОМО, і тримає це вже не рішення,
-      # а КОНСТРУКЦІЯ: цінового шляху в дереві немає — ні DEX-читача, ні fallback-
-      # параметра, тож «зайвий зовнішній виклик заради множення на невідоме» тут
-      # неможливо лишити, його нема звідки взяти. Щоб віддати звідси долари, оракул
-      # треба спершу ПОБУДУВАТИ (DEX-quoter read; тригер — перший B2B-запит фіат-
-      # оцінки, [`04_03 §5.14б`]), і це окреме рішення, а не однорядковий фікс.
-      # Цей пін — те, що почервоніє, якщо оцінку почнуть фабрикувати.
-      expect(body["total_tokens_minted"]).to eq(0.0)
-      expect(body["attested_value_usd"]).to be_nil
+      # ⊕ [DOC-T.131 · W1] `total_tokens_minted` (кластерна чиста емісія) знято разом із мінтом; доларової
+      # оцінки (`attested_value_usd`) нема звідки взяти — і не повинно зʼявитись.
+      expect(body).not_to have_key("total_tokens_minted")
+      expect(body).not_to have_key("attested_value_usd")
     end
 
     # [SEC.25 Ф2] Доти цей екшен мав ВЛАСНУ відповідь на «нема організації» (403 через

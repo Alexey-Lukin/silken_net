@@ -34,7 +34,7 @@ module SilkenNet
         end
 
         def teardown(result)
-          # dependent: destroy на Tree → wallet + hardware_key + telemetry_logs + calibration.
+          # dependent: destroy на Tree → hardware_key + telemetry_logs + calibration.
           result.trees.each(&:destroy)
           ::HardwareKey.where(device_uid: result.gateway.uid).delete_all
           result.gateway.destroy
@@ -68,8 +68,7 @@ module SilkenNet
 
         def provision_context(tag)
           org = ::Organization.create!(
-            name: "loadtest-org-#{tag}", billing_email: "loadtest-#{tag}@example.com",
-            crypto_public_address: "0x#{SecureRandom.hex(20)}", hadron_kyc_status: "pending"
+            name: "loadtest-org-#{tag}", billing_email: "loadtest-#{tag}@example.com"
           )
           cluster = ::Cluster.create!(
             organization: org, name: "loadtest-cluster-#{tag}", region: "loadtest", time_zone: "UTC"
@@ -100,7 +99,6 @@ module SilkenNet
             did: did, latitude: 49.4, longitude: 32.0, cluster: cluster, tree_family: family
           )
           # Tree LoRa-канал AES-128 (16 байт); distinct K_seed → distinct Lorenz.
-          # Wallet створюється Tree after_create (money-каскад drain'у не no-op).
           ::HardwareKey.create!(
             device_uid: did,
             aes_key_hex: SecureRandom.hex(16).upcase,

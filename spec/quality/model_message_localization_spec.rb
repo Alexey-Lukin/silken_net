@@ -64,12 +64,6 @@ module ModelMessageLocalization
            "жодного контролера з create/update у дереві немає",
       back: "поява людського шляху створення інсайту"
     },
-    [ "app/models/blockchain_transaction.rb",
-      "має бути валідною Solana Base58 адресою" ] => {
-      why: "формат Solana-адреси; рядки пише лише money-path із Sidekiq, контролер має " \
-           "тільки index/show",
-      back: "поява форми, що приймає адресу від людини"
-    },
     [ "app/models/ews_alert.rb",
       "вже є активним для цього вузла" ] => {
       why: "унікальність активної тривоги; алерти народжуються виключно у воркерах/сервісах, " \
@@ -80,13 +74,9 @@ module ModelMessageLocalization
       "має відповідати формату семантичного версіонування (напр. v2.1.0)" ] => {
       why: "семантична версія; єдине місце створення в дереві — `db/seeds.rb`, поза продовим трафіком",
       back: "поява UI чи API для завантаження TinyML-моделі"
-    },
-    [ "app/models/wallet.rb",
-      "Wallet має settled/in-flight/архів-стемпнуті blockchain-транзакції (MRV-докази) — деактивуй, не видаляй" ] => {
-      why: "MRV-guard у `before_destroy`; `.destroy` на `Wallet` не кличе НІХТО в `app/`, " \
-           "а `wallets_controller` не має дії `destroy` взагалі — гілка недосяжна",
-      back: "поява будь-якого шляху знищення гаманця"
     }
+    # ⊕ [DOC-T.131 · W1] Записи `blockchain_transaction.rb` (Solana-адреса) і `wallet.rb` (MRV-guard)
+    # знято разом із моделями.
   }.freeze
 
   # 🔴 [I18N.4, присуд founder 2026-08-14] Правило СИЛЬНІШЕ, але ВУЖЧЕ — і

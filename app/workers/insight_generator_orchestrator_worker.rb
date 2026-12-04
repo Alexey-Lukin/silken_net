@@ -7,8 +7,8 @@
 # [A-3: Wiki 04_02 §11 — Sidekiq Batch для покластерної обробки]
 #
 # При 10M+ дерев монолітний InsightGeneratorService#perform є OOM-ризиком.
-# Аналогічно до TokenomicsEvaluatorWorker (Sidekiq::Batch → EvaluateTreeBatchWorker),
-# цей оркестратор розбиває обробку на GenerateClusterInsightWorker чанки.
+# Цей оркестратор (форма Sidekiq::Batch; грошовий двійник TokenomicsEvaluatorWorker знято зрізом W1)
+# розбиває обробку на GenerateClusterInsightWorker чанки.
 #
 # Sidekiq Pro відстежує прогрес кожного воркера та гарантує виклик
 # InsightBatchCallbacks#on_success тільки після завершення ВСІХ чанків.

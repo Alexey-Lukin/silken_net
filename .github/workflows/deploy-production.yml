@@ -153,13 +153,11 @@ jobs:
           # someone unblocks production by reusing the canopy endpoint, a testnet-keyed worker
           # starts draining the mainnet money queue. Not a deploy input; never mapped below.
           CANOPY_REDIS_URL: ${{ secrets.CANOPY_REDIS_URL }}
-          ORACLE_MINTER_PRIVATE_KEY: ${{ secrets.ORACLE_MINTER_PRIVATE_KEY }}
           HELIUM_WEBHOOK_SECRET: ${{ secrets.HELIUM_WEBHOOK_SECRET }}
           # Runtime (lazy): feature degraded until provisioned, not a boot crash. Warn only.
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           CARTO_API_KEY: ${{ secrets.CARTO_API_KEY }}
           ETHEREUM_ANCHOR_PRIVATE_KEY: ${{ secrets.ETHEREUM_ANCHOR_PRIVATE_KEY }}
-          ALCHEMY_POLYGON_RPC_URL: ${{ secrets.ALCHEMY_POLYGON_RPC_URL }}
           ALCHEMY_ETHEREUM_RPC_URL: ${{ secrets.ALCHEMY_ETHEREUM_RPC_URL }}
           TURBO_SIGNED_STREAM_KEY: ${{ secrets.TURBO_SIGNED_STREAM_KEY }}
           GRAFANA_REMOTE_WRITE_URL: ${{ secrets.GRAFANA_REMOTE_WRITE_URL }}
@@ -186,9 +184,10 @@ jobs:
           # `solana_violations` — both left with the Solana rail, DOC-T.131 · W5) and the silent
           # Polygon RPC (`SILENT_RPC_ENVS`, web+job) were
           # RUNTIME here while the same guard already demanded them — a green verify, then a
-          # job container that refuses to boot on a tagged release. Canopy's lists and these are
+          # job container that refuses to boot on a tagged release. ⊕ [W1] The minter key and
+          # the Polygon RPC left with the mint; the guard demands no key at boot any more. Canopy's lists and these are
           # compared modulo the CANOPY_ prefix by spec/deploy/deploy_workflow_parity_spec.rb.
-          BOOT_CRITICAL="SECRET_KEY_BASE PROVISIONING_MASTER_KEY ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT GCP_PROJECT_ID POSTGRES_PASSWORD REDIS_URL ORACLE_MINTER_PRIVATE_KEY TLS_ORIGIN_CERT_PEM TLS_ORIGIN_KEY_PEM ALCHEMY_POLYGON_RPC_URL"
+          BOOT_CRITICAL="SECRET_KEY_BASE PROVISIONING_MASTER_KEY ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT GCP_PROJECT_ID POSTGRES_PASSWORD REDIS_URL TLS_ORIGIN_CERT_PEM TLS_ORIGIN_KEY_PEM"
           RUNTIME="SENTRY_DSN CARTO_API_KEY ETHEREUM_ANCHOR_PRIVATE_KEY ALCHEMY_ETHEREUM_RPC_URL HELIUM_WEBHOOK_SECRET TURBO_SIGNED_STREAM_KEY GRAFANA_REMOTE_WRITE_URL GRAFANA_REMOTE_WRITE_USERNAME GRAFANA_REMOTE_WRITE_TOKEN"
 
           missing=""
@@ -407,13 +406,11 @@ jobs:
           # var was in `verify-secrets` and RUNTIME but never in the deploy step, so the
           # container received "" and silently lost the stream-only revocation lever. ---
           TURBO_SIGNED_STREAM_KEY: ${{ secrets.TURBO_SIGNED_STREAM_KEY }}
-          # --- Web3 oracle keys (dual-key split, B-02) — web3_network_guard fail-closes at boot.
-          #     ORACLE_PRIVATE_KEY (legacy shared fallback) is RETIRED (INF.22): no code
-          #     reads it and the guard refuses a value under that name. ---
-          ORACLE_MINTER_PRIVATE_KEY: ${{ secrets.ORACLE_MINTER_PRIVATE_KEY }}
+          # --- Web3 oracle key (the L1 anchor; the minter left with W1) — web3_network_guard
+          #     judges its FORMAT at boot. ORACLE_PRIVATE_KEY (legacy shared fallback) and the
+          #     minter name are RETIRED: no code reads them and the guard refuses a value under them. ---
           ETHEREUM_ANCHOR_PRIVATE_KEY: ${{ secrets.ETHEREUM_ANCHOR_PRIVATE_KEY }}
           # --- RPC endpoints (Web3::RpcConnectionPool; testnet-marker boot guard) ---
-          ALCHEMY_POLYGON_RPC_URL: ${{ secrets.ALCHEMY_POLYGON_RPC_URL }}
           ALCHEMY_ETHEREUM_RPC_URL: ${{ secrets.ALCHEMY_ETHEREUM_RPC_URL }}
           # --- Webhook HMAC (Helium SOS, ARCH.34) ---
           HELIUM_WEBHOOK_SECRET: ${{ secrets.HELIUM_WEBHOOK_SECRET }}
@@ -423,8 +420,8 @@ jobs:
       # green deploy can no longer leave Grafana with zero series and silent P0 alerts.
       # [OPS.37 review 2026-09-02] Mirror of the canopy probe — same poller ceiling (a non-proxy
       # role is "healthy" after a 7-s `.State.Status` poll, no image HEALTHCHECK), and this is
-      # the MONEY process: a job container that raises in `after_initialize` after Rails' ~10-s
-      # boot would leave a green release with no minter. Production IS scraped (`silken-job`),
+      # the job process: a job container that raises in `after_initialize` after Rails' ~10-s
+      # boot would leave a green release with no intake unpacker and no anchor. Production IS scraped (`silken-job`),
       # so `sn-alert-scrape-target-down` is the second detector; this is the first, at deploy.
       - name: Verify the job role survived its boot [OPS.37]
         run: |

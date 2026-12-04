@@ -6,11 +6,9 @@ en:
       empty_title: No chronicle events recorded
       event_types:
         alert: Alert
-        burning: Burn
         fraud: Integrity check
         homeostasis: Homeostasis
         maintenance: Maintenance
-        minting: Emission
         recovery: Recovery
         stress: Stress
       events:
@@ -20,11 +18,6 @@ en:
       templates:
         alert:
           fallback_description: Alert triggered
-        blockchain:
-          burned_description: Burned %{amount} tokens on %{network}
-          burned_title: "%{token} Burned"
-          minted_description: Minted %{amount} tokens on %{network}
-          minted_title: "%{token} Minted"
         fraud:
           description: 'AI Guard detected anomaly: deviation from the cluster baseline > %{deviation}%'
           title: AI Guard Anomaly
@@ -66,23 +59,19 @@ en:
       headings:
         biometrics: Live Node Telemetry
         deployment_matrix: Deployment Matrix
-        economic_yield: Growth Points Accrued
         hardware_vault: Hardware Security Vault
         maintenance: Maintenance Rituals & Healing History
       labels:
         family: 'Family: %{name}'
         family_unknown: Unknown
         silent: SILENT
-        unit: GP
         uplink_state: Uplink State
-        verified_balance: Points Balance
       ledger:
         unknown_technician: Unknown
       metadata:
         cluster: Cluster
         coordinates: Coordinates
       security:
-        address: Address
         cipher_suite: Cipher Suite
         cipher_value: AES-128-ECB (LoRa Channel, post-ARCH.42)
         integrity: Integrity

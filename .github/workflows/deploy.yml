@@ -216,19 +216,17 @@ jobs:
           # guard reads as a non-testnet endpoint and REFUSES — so "skip clean" here is the honest
           # form of "not provisioned yet", and the mainnet names are deliberately NOT read on
           # this slot any more (they would only warn about secrets canopy never uses).
-          CANOPY_ALCHEMY_POLYGON_RPC_URL: ${{ secrets.CANOPY_ALCHEMY_POLYGON_RPC_URL }}
           CANOPY_ALCHEMY_ETHEREUM_RPC_URL: ${{ secrets.CANOPY_ALCHEMY_ETHEREUM_RPC_URL }}
           # 🔴 [OPS.37 ⚖️ founder 2026-09-02] Canopy carries its own `job:` role, so it needs a
-          # TESTNET signer set of its own — the `CANOPY_*` twins below (repo-level; the
-          # production signing set stays Environment-scoped and unreadable here). ALL THREE are
-          # JOB-critical and none is "lazy" — adversarial review 2026-09-02: every twinned name
+          # TESTNET signer set of its own — the `CANOPY_*` twin below (repo-level; the
+          # production signing set stays Environment-scoped and unreadable here; the minter twin
+          # left with W1, DOC-T.131). It is JOB-critical, not "lazy" — adversarial review 2026-09-02: every twinned name
           # passes through `.kamal/secrets.canopy`, which turns an ABSENT twin into a PRESENT
           # `…_NOT_SET` placeholder, and the guard refuses that at boot even for the anchor
           # key production may leave unset (key FORMAT; the Solana set and its `_NOT_SET` tripwire
           # left with the Solana rail, DOC-T.131 · W5). A missing twin therefore drops the JOB ROLE ONLY
           # (`roles=web`, below) — the web half has no signer and keeps
           # deploying — never a boot on the placeholder, never a slot-wide skip for a role's need.
-          CANOPY_ORACLE_MINTER_PRIVATE_KEY: ${{ secrets.CANOPY_ORACLE_MINTER_PRIVATE_KEY }}
           CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY: ${{ secrets.CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY }}
           TURBO_SIGNED_STREAM_KEY: ${{ secrets.TURBO_SIGNED_STREAM_KEY }}
           GRAFANA_REMOTE_WRITE_URL: ${{ secrets.GRAFANA_REMOTE_WRITE_URL }}
@@ -250,8 +248,8 @@ jobs:
           # container" — the exact class BOOT_CRITICAL exists to kill. Membership of all three
           # lists is compared with production's modulo the CANOPY_ prefix by
           # spec/deploy/deploy_workflow_parity_spec.rb.
-          BOOT_CRITICAL="SECRET_KEY_BASE PROVISIONING_MASTER_KEY ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT GCP_PROJECT_ID POSTGRES_PASSWORD CANOPY_REDIS_URL TLS_ORIGIN_CERT_PEM TLS_ORIGIN_KEY_PEM CANOPY_ALCHEMY_POLYGON_RPC_URL CANOPY_ALCHEMY_ETHEREUM_RPC_URL"
-          JOB_CRITICAL="CANOPY_ORACLE_MINTER_PRIVATE_KEY CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY"
+          BOOT_CRITICAL="SECRET_KEY_BASE PROVISIONING_MASTER_KEY ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT GCP_PROJECT_ID POSTGRES_PASSWORD CANOPY_REDIS_URL TLS_ORIGIN_CERT_PEM TLS_ORIGIN_KEY_PEM CANOPY_ALCHEMY_ETHEREUM_RPC_URL"
+          JOB_CRITICAL="CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY"
           RUNTIME="SENTRY_DSN CARTO_API_KEY HELIUM_WEBHOOK_SECRET TURBO_SIGNED_STREAM_KEY GRAFANA_REMOTE_WRITE_URL GRAFANA_REMOTE_WRITE_USERNAME GRAFANA_REMOTE_WRITE_TOKEN"
 
           missing=""
@@ -563,7 +561,7 @@ jobs:
           # the hole. Gate narrowed the same commit: the B1 chain is now judged at the
           # DEPLOY STEP, per workflow. ---
           TURBO_SIGNED_STREAM_KEY: ${{ secrets.TURBO_SIGNED_STREAM_KEY }}
-          # --- Web3 money/signing keys: TESTNET twins [OPS.37 ⚖️ founder 2026-09-02] ---
+          # --- Web3 signing key: TESTNET twin [OPS.37 ⚖️ founder 2026-09-02] ---
           # Canopy's `job:` role declares the signing set NAMES (config/deploy.canopy.yml) and
           # `.kamal/secrets.canopy` remaps each FROM its CANOPY_* twin (B4). Exported under BOTH
           # spellings, exactly like REDIS_URL and the RPC pair: the twin feeds the overlay,
@@ -571,8 +569,6 @@ jobs:
           # run that bypassed the overlay could not hand staging a production key. The
           # production signing set is Environment-scoped and is NOT read on this slot; the RHS of
           # every line below is pinned to `secrets.CANOPY_*` by env_fetch_declaration_spec.
-          ORACLE_MINTER_PRIVATE_KEY: ${{ secrets.CANOPY_ORACLE_MINTER_PRIVATE_KEY }}
-          CANOPY_ORACLE_MINTER_PRIVATE_KEY: ${{ secrets.CANOPY_ORACLE_MINTER_PRIVATE_KEY }}
           ETHEREUM_ANCHOR_PRIVATE_KEY: ${{ secrets.CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY }}
           CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY: ${{ secrets.CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY }}
           # --- RPC endpoints (Web3::RpcConnectionPool; chain-family boot guard) — TESTNET ---
@@ -584,8 +580,6 @@ jobs:
           # bypassed the overlay could not hand staging a mainnet endpoint. The guard would
           # refuse such a boot anyway — this keeps the refusal from being the only thing
           # between staging and real money. The mainnet secrets are NOT read on this slot.
-          ALCHEMY_POLYGON_RPC_URL: ${{ secrets.CANOPY_ALCHEMY_POLYGON_RPC_URL }}
-          CANOPY_ALCHEMY_POLYGON_RPC_URL: ${{ secrets.CANOPY_ALCHEMY_POLYGON_RPC_URL }}
           ALCHEMY_ETHEREUM_RPC_URL: ${{ secrets.CANOPY_ALCHEMY_ETHEREUM_RPC_URL }}
           CANOPY_ALCHEMY_ETHEREUM_RPC_URL: ${{ secrets.CANOPY_ALCHEMY_ETHEREUM_RPC_URL }}
           # --- Webhook HMAC (Helium SOS, ARCH.34) ---

@@ -132,8 +132,13 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
       # ⊕ [DOC-T.131 · W2] 6 → 5 (2026-12-03): `ORACLE_SLASHER_PRIVATE_KEY` left `Web3::OracleSigner`
       # with the slasher role — a deliberate population change, not a parser collapse. Floor = the
       # live count, as before. Reproduce: the `code_fetches` scan above over app/**/*.rb + lib/**/*.rb.
-      expect(code_fetches.size).to be > 4
-      expect(role_secret.size).to be > 15
+      # ⊕ [DOC-T.131 · W1] 5 → 2 (2026-12-04): `ORACLE_MINTER_PRIVATE_KEY`, `CARBON_COIN_CONTRACT_ADDRESS`
+      # and `DAO_TREASURY_ADDRESS` left with the mint; the two anchor fetches remain. Role secrets
+      # 17 → 15 (the minter key and the SCC/treasury pair off `servers.job`; the Polygon RPC off the
+      # global env). Floors = the live counts. Reproduce: `code_fetches` above; `role_secret` =
+      # `deploy_env(:secret, scope: :roles).size`.
+      expect(code_fetches.size).to be >= 2
+      expect(role_secret.size).to be >= 15
       expect(role_clear.size).to be > 10
       # Named, not counted: `:all` must genuinely be WIDER than `:roles`, and naming the members
       # keeps the pin honest when the set grows (a frozen size would have RED-ed on the INF.4
@@ -227,7 +232,8 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
       expect(steps.keys.sort).to eq(expected.keys.sort), "deploy-step parser drift: #{steps.keys.inspect}"
       expect(global_secret.size).to be > 10
       # Composition pin, not just cardinality: a member COUNT is green on as many WRONG names.
-      expect(signing_set.sort).to eq(%w[ETHEREUM_ANCHOR_PRIVATE_KEY ORACLE_MINTER_PRIVATE_KEY].sort),
+      # ⊕ [DOC-T.131 · W1] The minter key left with the mint; the anchor key is the whole set.
+      expect(signing_set.sort).to eq(%w[ETHEREUM_ANCHOR_PRIVATE_KEY]),
                                      "the job-only signer set moved — re-read config/deploy.yml servers.job"
       steps.each do |label, keys|
         expect(keys.size).to be > 15, "#{label}: deploy-step env block looks empty (#{keys.size} keys) — parser drift?"
@@ -243,22 +249,24 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
   # 🔒 The SECURITY half of the delivery example, and the one axis the KEY-based examples
   # cannot see: every shared external resource canopy maps (Redis · the RPC names · the
   # signing set; the Solana public trio left with the Solana rail, W5) must be read FROM ITS `CANOPY_*` TWIN — and
-  # production must never reference a twin. A canopy step whose `ORACLE_MINTER_PRIVATE_KEY`
-  # reads `secrets.ORACLE_MINTER_PRIVATE_KEY` is staging signing with a production key (the
+  # production must never reference a twin. A canopy step whose `ETHEREUM_ANCHOR_PRIVATE_KEY`
+  # reads `secrets.ETHEREUM_ANCHOR_PRIVATE_KEY` is staging signing with a production key (the
   # Environment scope hides it as "" only for as long as nobody widens that scope). This is
   # the workflow surface of the overlay's isolation (`.kamal/secrets.canopy`, B4) — the two
   # are judged separately because a local `kamal deploy -d canopy` never sees this file.
   it "canopy's deploy step reads every twinned resource from its CANOPY_* twin, production from the bare name" do
     twinned = deploy_env(:secret, scope: :roles) - deploy_env(:secret, scope: :global) # the signing set
-    twinned += %w[REDIS_URL ALCHEMY_POLYGON_RPC_URL ALCHEMY_ETHEREUM_RPC_URL]
+    twinned += %w[REDIS_URL ALCHEMY_ETHEREUM_RPC_URL]
     values = deploy_step_env_values
     aggregate_failures do
       # [DOC-T.131 · W5] 13 → 11: Celo-підписант і Celo-RPC зникли з рейкою Celo — свідома зміна
       # популяції, не колапс парсера. ⊕ Того ж дня 11 → 6: Solana-підписант, Solana-RPC і
       # публічна трійка платника пішли з рейкою Solana (3 підписанти + Redis + 2 RPC).
       # ⊕ [DOC-T.131 · W2] 6 → 5 (2026-12-03): підписант слешера пішов зі слешингом (2 підписанти +
-      # Redis + 2 RPC). Відтворити: `twinned` вище — job-only secret-набір ролей мінус глобальний + три.
-      expect(twinned.size).to be >= 5, "twinned set collapsed (#{twinned.size}) — parser drift?"
+      # Redis + 2 RPC). ⊕ [W1] 5 → 3 (2026-12-04): підписант мінтера й Polygon-RPC пішли з мінтом
+      # (підписант якоря + Redis + Ethereum-RPC). Відтворити: `twinned` вище — job-only secret-набір
+      # ролей мінус глобальний + два.
+      expect(twinned.size).to be >= 3, "twinned set collapsed (#{twinned.size}) — parser drift?"
       wrong = twinned.reject { |k| values.fetch("deploy.yml")[k].to_s.match?(/\A\$\{\{\s*secrets\.CANOPY_#{k}\s*\}\}\z/) }
       expect(wrong).to be_empty,
                        "canopy's deploy step does not read these from `secrets.CANOPY_<NAME>`: #{wrong.join(', ')} — " \

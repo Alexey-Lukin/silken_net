@@ -6,7 +6,6 @@ lv:
         audit: Audits
         context: Konteksts
         contracted: Līgumos (USD)
-        identity: Ķēdes identitāte
         name: Organizācijas nosaukums
         sectors: Sektori
       contracted_value: "%{amount} USD"
@@ -38,7 +37,6 @@ lv:
       identity_vault:
         billing_contact: Norēķinu kontakts
         not_available: Nav
-        public_address: Publiskā kriptogrāfijas adrese
         title: Ķēdes identitātes glabātuve
       member_since: 'Dalībnieks kopš: %{date}'
       performance:
@@ -46,7 +44,5 @@ lv:
         biological_assets_sub: Karavīru koki
         capital_injected: Līgumu summa
         capital_injected_sub: USD kopā
-        carbon_yield: Kalts SCC
-        carbon_yield_sub: Kalts SCC
       switch: PĀRSLĒGT →
     show_title: Klana profils // %{name}

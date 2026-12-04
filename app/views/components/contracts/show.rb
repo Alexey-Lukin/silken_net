@@ -3,27 +3,18 @@
 
 module Contracts
   class Show < ApplicationComponent
-    # [ARCH.103] `cluster_emission:` — kwarg БЕЗ дефолту: величина належить КЛАСТЕРУ,
-    # тож компонент не сміє добувати її сам (Phlex не ходить у БД), а забута проводка
-    # мусить падати гучно, а не малювати нуль.
-    def initialize(contract:, history:, cluster_emission:)
+    # ⊕ [DOC-T.131 · W1] Емісію кластера в герої й леджер емісії (ARCH.103) знято разом із мінтом.
+    def initialize(contract:)
       @contract = contract
-      @history = history
-      @cluster_emission = cluster_emission
     end
 
     def view_template
       div(class: "space-y-8") do
         render_hero_section
 
-        div(class: "grid grid-cols-1 lg:grid-cols-3 gap-8") do
-          div(class: "lg:col-span-2 space-y-8") do
-            render_emission_ledger
-          end
-          div(class: "space-y-8") do
-            render_backing_asset_panel
-            render_legal_vault
-          end
+        div(class: "grid grid-cols-1 lg:grid-cols-2 gap-8") do
+          render_backing_asset_panel
+          render_legal_vault
         end
       end
     end
@@ -31,7 +22,7 @@ module Contracts
     private
 
     def render_hero_section
-      div(class: "p-10 border border-gaia-border bg-gaia-surface flex flex-col md:flex-row justify-between items-center relative overflow-hidden") do
+      div(class: "p-10 border border-gaia-border bg-gaia-surface relative overflow-hidden") do
          div(class: "absolute top-0 right-0 p-4 text-[100px] font-bold text-emerald-900/5 select-none", aria_hidden: "true") { t(".decoration") }
 
          div do
@@ -44,21 +35,6 @@ module Contracts
            p(class: "mt-1 text-xs font-mono text-gaia-text-muted") { t(".status", value: Views::Shared::UI::StatusBadge.label(@contract.status).upcase) }
            p(class: "mt-1 text-xs font-mono text-gaia-text-muted") { t(".period", start: @contract.start_date&.strftime("%d.%m.%Y"), end: @contract.end_date&.strftime("%d.%m.%Y")) }
            p(class: "mt-1 text-xs font-mono text-gaia-text-muted") { t(".total_service_fee", amount: @contract.total_service_fee) }
-         end
-
-         div(class: "mt-8 md:mt-0 text-center md:text-right") do
-           p(class: "text-tiny text-gaia-text-muted uppercase mb-1") { t(".cluster_emission") }
-           # ✅ [ARCH.103] ⚖️ Присуд founder: контрактну семантику знято на користь
-           # КЛАСТЕРНОЇ. Доти тут стояло застереження «підставити кластерну суму
-           # означало б замінити фабрикацію підміною — інша множина під тим самим
-           # підписом», і воно було правильним рівно доти, доки підпис лишався старим:
-           # присуд міняє ОБИДВА боки разом, тож мітка називає кластер явно.
-           # 🔴 Гілки «не виміряно» тут НЕМА свідомо: `naas_contracts.cluster_id` це
-           # `NOT NULL` ⊕ `belongs_to :cluster` без `optional:`, тож субʼєкт гарантований,
-           # а нуль є ВИМІРОМ. Гілка під недосяжний стан обіцяла б читачеві, що такий
-           # контракт буває.
-           span(class: "text-6xl font-light text-gaia-text-strong") { formatted_amount(@cluster_emission) }
-           span(class: "text-xl text-gaia-primary-strong font-mono ml-2") { t(".yield_unit") }
          end
       end
     end
@@ -100,49 +76,6 @@ module Contracts
                            "text-status-danger-accent": alert,
                            "text-status-warning-accent": unmeasured,
                            "text-gaia-text-strong": !alert && !unmeasured)) { value }
-      end
-    end
-
-    def render_emission_ledger
-      div(class: "space-y-4") do
-        h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".ledger.title") }
-        div(class: "border border-gaia-border bg-gaia-surface overflow-x-auto w-full") do
-           table(role: "table", class: "w-full text-left font-mono text-tiny") do
-             thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-mini tracking-widest") do
-               tr do
-                 th(scope: "col", class: "p-4") { t(".ledger.tx_hash") }
-                 th(scope: "col", class: "p-4") { t(".ledger.amount") }
-                 th(scope: "col", class: "p-4 text-right") { t(".ledger.timestamp") }
-               end
-             end
-             tbody(class: "divide-y divide-gaia-border") do
-                if @history.any?
-                  @history.each do |tx|
-                    tr(class: "hover:bg-gaia-surface-sunken transition-colors") do
-                      td(class: "p-4 text-gaia-primary-strong") { tx.tx_hash.present? ? "#{tx.tx_hash.first(12)}…" : t(".ledger.pending_block") }
-                      # 🔴 [ARCH.101] Знак «плюс» був ЗАШИТИЙ у сам рядок локалі, тож спалення
-                      # САМЕ ЦЬОГО контракту (слеш-рядок несе `sourceable: @naas_contract`;
-                      # писача немає з W2, рядки — до W1) друкувалось у його ж «Emission History»
-                      # як надходження — на сторінці, яку читає замовник. Напрямок
-                      # деривуємо через `#burn?`; колір іде ПАРОЮ зі знаком, бо самого
-                      # мінуса в моноширинному рядку майже не видно.
-                      # ⚠️ Плейсхолдер локалі тут НЕ цитуємо дослівно: `phlex_bigdecimal_render_spec`
-                      # сканує однорядкові `{…}`-блоки і виключає лише `#{…}`, тож
-                      # процентна форма в КОМЕНТАРІ червонить гейт як «голий decimal».
-                      td(class: tokens("p-4", "text-gaia-text-strong": !tx.burn?, "text-status-danger-accent": tx.burn?)) do
-                        t(tx.burn? ? ".ledger.amount_value_burn" : ".ledger.amount_value", amount: tx.amount)
-                      end
-                      td(class: "p-4 text-gaia-text-muted text-right") { tx.created_at.strftime("%H:%M // %d.%m.%y") }
-                    end
-                  end
-                else
-                  tr do
-                    td(colspan: 3, class: "p-10 text-center text-gaia-text-subtle italic") { t(".ledger.empty") }
-                  end
-                end
-             end
-           end
-        end
       end
     end
 

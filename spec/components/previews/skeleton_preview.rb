@@ -11,15 +11,5 @@ class SkeletonPreview < Lookbook::Preview
     render Views::Shared::UI::Skeleton.new(lines: lines.to_i)
   end
 
-  # @label Balance
-  # @notes Label, hero figure, value row, footnote — the shape of `Wallets::BalanceDisplay`.
-  def balance
-    render Views::Shared::UI::Skeleton.new(variant: :balance)
-  end
-
-  # @label In owner's panel
-  # @notes How a page places it: inside the loaded component's own `PANEL`, so both states share one box.
-  def in_panel
-    render Views::Shared::UI::Skeleton.new(lines: 8, class: Wallets::MetadataFrame::PANEL)
-  end
+  # ⊕ [DOC-T.131 · W1] Прев'ю `balance` і `in_panel` (форма й коробка гаманця) знято разом із гаманцем.
 end

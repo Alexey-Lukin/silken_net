@@ -10,9 +10,6 @@ lv:
         alerts: Brīdinājumi
         attest: Apstiprināt
         audit_logs: Audita žurnāls
-        balance: Atlikums
-        blockchain_transactions: Blokķēdes darījumi
-        carbon_absorption: Oglekļa absorbcija
         chronicle: Hronika
         claim: Paņemt
         clusters: Klasteri
@@ -28,20 +25,17 @@ lv:
         forgot_password: Paroles atjaunošana
         gateways: Vārtejas
         inventory: Inventārs
-        ledger: Virsgrāmata
         live: Tiešraide
         locale: Valoda
         login: Pieteikšanās
         logout: Atteikšanās
         maintenance_records: Apkopes ieraksti
         me: Profils
-        metadata: Metadati
         mfa: Otrais faktors
         mfa_recovery_codes: Atjaunošanas kodi
         mfa_setup: Autentifikatora iestatīšana
         new: Izveide
         notifications: Paziņojumi
-        on_chain: Blokķēdē
         oracle_visions: Oracle vīzijas
         organizations: Organizācijas
         password: Parole
@@ -54,21 +48,16 @@ lv:
         resolve: Atrisināšana
         settings: Iestatījumi
         stats: Statistika
-        status: Statuss
         switch: Pārslēgšana
-        system_audits: Sistēmas auditi
         system_health: Sistēmas veselība
         telemetry: Telemetrija
-        transactions: Darījumi
         tree_families: Koku dzimtas
         trees: Koki
         users: Lietotāji
         verify: Verifikācija
-        wallets: Maki
     items:
       account_security: Konta drošība
       audit_log: Audita žurnāls
-      blockchain_ledger: Blokķēdes virsgrāmata
       clan_hierarchy: Klana hierarhija
       crew_registry: Apkalpes reģistrs
       firmware_ota: Programmaparatūras OTA
@@ -83,10 +72,8 @@ lv:
       reports_archive: Atskaišu arhīvs
       soldier_fleet: Karavīru flote
       species_dna: Sugu DNS
-      system_audits: Sistēmas auditi
       system_health: Sistēmas veselība
       threat_alerts: Draudu brīdinājumi
-      treasury_matrix: Kases matrica
     logo:
       subtitle: Centrālā komandas citadele
       title: Silken Net

@@ -6,9 +6,8 @@ module Api
     class TreeFamiliesController < BaseController
       before_action :authorize_admin!
       # [SEC]: TreeFamily = ГЛОБАЛЬНА довідкова таблиця (не org-scoped), і її
-      # поля мутує super_admin, бо радіус вибуху глобальний: найгостріше з них —
-      # `carbon_sequestration_coefficient` → `Wallet#credit!` → mint, тобто гроші
-      # для ВСІХ org. ⛔ [FW.66] Пару `critical_z_min/max` знято — порогом, яким
+      # поля мутує super_admin, бо радіус вибуху глобальний (найгостріше з них —
+      # коефіцієнт секвестрації, що вів у мінт, — знято зрізом W1). ⛔ [FW.66] Пару `critical_z_min/max` знято — порогом, яким
       # пристрій рахує статус, вона так і не стала (видачу FW.8 знято разом із нею),
       # а сервер судить DCI заводською смугою (`Tree::DEVICE_DEFAULT_LORENZ_BAND`).
       # (on-chain параметри вже Timelock-governed, off-chain константи
@@ -115,7 +114,7 @@ module Api
 
       def family_params
         params.require(:tree_family).permit(
-          :name, :scientific_name, :carbon_sequestration_coefficient,
+          :name, :scientific_name,
           :bark_thickness, :foliage_density, :fire_resistance_rating
         )
       end

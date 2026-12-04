@@ -10,7 +10,7 @@ RSpec.describe "Maintenance and ecosystem healing flow" do
   let(:admin) { create(:user, :admin, organization: organization) }
 
   before do
-    silence_broadcasts!(:tree_map, :wallet_balance)
+    silence_broadcasts!(:tree_map)
     allow(AlertNotificationWorker).to receive(:perform_async)
     allow(EmergencyResponseService).to receive(:call)
   end

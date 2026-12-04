@@ -10,9 +10,6 @@ en:
         alerts: Alerts
         attest: Attest
         audit_logs: Audit logs
-        balance: Balance
-        blockchain_transactions: Blockchain transactions
-        carbon_absorption: Carbon absorption
         chronicle: Chronicle
         claim: Take it
         clusters: Clusters
@@ -28,20 +25,17 @@ en:
         forgot_password: Forgot password
         gateways: Gateways
         inventory: Inventory
-        ledger: Ledger
         live: Live
         locale: Locale
         login: Login
         logout: Logout
         maintenance_records: Maintenance records
         me: Me
-        metadata: Metadata
         mfa: Second factor
         mfa_recovery_codes: Recovery codes
         mfa_setup: Authenticator setup
         new: New
         notifications: Notifications
-        on_chain: On-chain
         oracle_visions: Oracle visions
         organizations: Organizations
         password: Password
@@ -54,21 +48,16 @@ en:
         resolve: Resolve
         settings: Settings
         stats: Stats
-        status: Status
         switch: Switch
-        system_audits: System audits
         system_health: System health
         telemetry: Telemetry
-        transactions: Transactions
         tree_families: Tree families
         trees: Trees
         users: Users
         verify: Verify
-        wallets: Wallets
     items:
       account_security: Account Security
       audit_log: Audit Log
-      blockchain_ledger: Blockchain Ledger
       clan_hierarchy: Clan Hierarchy
       crew_registry: Crew Registry
       firmware_ota: Firmware OTA
@@ -83,10 +72,8 @@ en:
       reports_archive: Reports Archive
       soldier_fleet: Soldier Fleet
       species_dna: Species DNA
-      system_audits: System Audits
       system_health: System Health
       threat_alerts: Threat Alerts
-      treasury_matrix: Treasury Matrix
     logo:
       subtitle: Central Command Citadel
       title: Silken Net

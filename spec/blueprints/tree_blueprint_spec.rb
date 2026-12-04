@@ -14,7 +14,6 @@ RSpec.describe TreeBlueprint, type: :model do
     create(:tree, tree_family: tree_family, cluster: cluster,
                   status: :active, latitude: 50.4501, longitude: 30.5234)
   end
-  let(:wallet) { tree.wallet }
 
   describe ":minimal view" do
     subject(:parsed) { JSON.parse(described_class.render(tree, view: :minimal)) }
@@ -72,11 +71,9 @@ RSpec.describe TreeBlueprint, type: :model do
       expect(parsed["under_threat?"]).to be(true)
     end
 
-    it "includes nested wallet" do
-      wallet_data = parsed["wallet"]
-      expect(wallet_data).to be_a(Hash)
-      expect(wallet_data["id"]).to eq(wallet.id)
-      expect(wallet_data["balance"]).to eq(wallet.balance.to_s)
+    # ⊕ [DOC-T.131 · W1] Вкладений гаманець знято разом із гаманцем.
+    it "carries no nested wallet" do
+      expect(parsed).not_to have_key("wallet")
     end
 
     it "includes tree_family_name" do
@@ -114,10 +111,8 @@ RSpec.describe TreeBlueprint, type: :model do
       expect(parsed["under_threat?"]).to be(false)
     end
 
-    it "includes nested wallet" do
-      wallet_data = parsed["wallet"]
-      expect(wallet_data).to be_a(Hash)
-      expect(wallet_data["id"]).to eq(wallet.id)
+    it "carries no nested wallet" do
+      expect(parsed).not_to have_key("wallet")
     end
 
     it "includes tree_family_name" do

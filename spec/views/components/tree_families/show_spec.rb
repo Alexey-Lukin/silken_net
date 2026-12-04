@@ -10,14 +10,12 @@ RSpec.describe TreeFamilies::Show do
   # метадані фреймворку (`model_name`/`to_key`/`to_param`), з яких Rails
   # виводить маршрут.
   def mock_family(id: 1, name: "Oak", scientific_name: "Quercus robur",
-                  carbon_sequestration_coefficient: 1.2,
                   bark_thickness: 12, foliage_density: 85,
                   fire_resistance_rating: 60)
     build_stubbed(:tree_family,
                   id: id,
                   name: name,
                   scientific_name: scientific_name,
-                  carbon_sequestration_coefficient: carbon_sequestration_coefficient,
                   bark_thickness: bark_thickness,
                   foliage_density: foliage_density,
                   fire_resistance_rating: fire_resistance_rating)
@@ -35,8 +33,9 @@ RSpec.describe TreeFamilies::Show do
       expect(html).to include("Quercus robur")
     end
 
-    it "renders CO2 coefficient" do
-      expect(html).to include("1.2")
+    # ⊕ [DOC-T.131 · W1] Коефіцієнт секвестрації знято разом із гаманцем.
+    it "renders no CO2 coefficient (W1)" do
+      expect(html).not_to include("CO₂ Coefficient")
     end
 
     it "does not render scientific name if absent" do
@@ -54,9 +53,6 @@ RSpec.describe TreeFamilies::Show do
       expect(html).not_to include("TinyML")
     end
 
-    it "renders CO2 Sequestration row" do
-      expect(html).to include("CO")
-    end
 
     it "renders Bark Thickness with mm unit" do
       expect(html).to include("12 mm")
