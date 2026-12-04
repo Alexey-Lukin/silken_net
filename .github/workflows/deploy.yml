@@ -393,7 +393,7 @@ jobs:
         run: gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1
+        uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1
         with:
           ruby-version: "3.3"
 
