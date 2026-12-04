@@ -1,6 +1,6 @@
 ---
 name: telemetry-pipeline
-description: "Use when working on the silken_net telemetry / Proof-of-Growth pipeline — the uplink→verification→minting flow (CoAP intake → UnpackTelemetryWorker / TelemetryUnpackerService → Wallet#credit_telemetry! (E.64 allowance bucket) → optimistic mint = live PATH 2; PATH 1 (IoTeX verify → Chainlink) removed with the W5 cut — ARCH.53), the Sidekiq strict-priority queues, TelemetryLog (RANGE-partitioned, KENOSIS — the bounds check runs in the unpacker before create!, never in the model), and the dual-computation integrity (server Float Lorenz ≡ firmware mruby). Knows the gotchas — DID=0 in a batch is DEAD (ARCH.54: Queen pulse rides the signed QATT-v2 header → enqueue_envelope_health, both eras drop DID=0), oracle_status_*? enum methods, strict queue drain (uplink fully before alerts), partition-pruning One-Home (TelemetryLog.partition_pruned — NOT find_with_partition_pruning, which is BlockchainTransaction's). The gotcha bodies live in gotchas.md, one generated index line each in the body — open it before touching the intake, the unpacker, a telemetry column or its readers, the partitions or the DCI checks. Routes to CLAUDE.md §5/§6 + the 05_02 canon, does not restate. Examples: \"add a telemetry field\", \"change minting logic / guards\", \"why is an alert delayed\", \"decode the uplink packet\", \"why does server Z differ from device Z\"."
+description: "Use when working on the silken_net telemetry / Proof-of-Growth pipeline — the uplink→verification→record flow (CoAP intake → UnpackTelemetryWorker / TelemetryUnpackerService → TelemetryLog; since the W1 cut (DOC-T.131) nothing is credited or minted — a frame's growth points stay in telemetry_logs.growth_points and the weekly L1 anchor's leaf), the Sidekiq strict-priority queues, TelemetryLog (RANGE-partitioned, KENOSIS — the bounds check runs in the unpacker before create!, never in the model; the anchor leaf version lives on the row), and the dual-computation integrity (server Float Lorenz ≡ firmware mruby). Knows the gotchas — DID=0 in a batch is DEAD (ARCH.54: Queen pulse rides the signed QATT-v2 header → enqueue_envelope_health, both eras drop DID=0), enum predicates are prefix: true (bio_status_stress?, never a bare stress?), strict queue drain (uplink fully before alerts), partition-key discipline (never hand-roll created_at equality; the id-lookup helper left with W1 — the first new caller brings it back). The gotcha bodies live in gotchas.md, one generated index line each in the body — open it before touching the intake, the unpacker, a telemetry column or its readers, the partitions or the DCI checks. Routes to CLAUDE.md §5/§6 + the 05_02 canon, does not restate. Examples: \"add a telemetry field\", \"change the growth-points formula\", \"why is an alert delayed\", \"decode the uplink packet\", \"why does server Z differ from device Z\"."
 ---
 
 # Telemetry Pipeline
@@ -9,12 +9,12 @@ description: "Use when working on the silken_net telemetry / Proof-of-Growth pip
 
 | Document | What it covers |
 |----------|---------------|
-| `CLAUDE.md §1` | One-line overview of the pipeline (sense→…→mint SCC) |
+| `CLAUDE.md §1` | One-line overview of the pipeline (sense→…→the weekly L1 anchor) |
 | `CLAUDE.md §5` | Sidekiq strict-priority queues + Lorenz/StatusByte + AES invariants |
 | `CLAUDE.md §4` | KENOSIS — the telemetry hot path carries no AR validations |
-| `CLAUDE.md §6` | DCI = categorical match (Float Lorenz) · partitions (One-Home by cardinality) · minting guard-clauses (PATH 1/2, beneficiary KYC) |
-| `docs/05_02_Proof_of_Growth_Pipeline.md` | The full A→F flow (workers + queues) · PATH 1 / PATH 2 trust model |
-| `docs/05_03_Tokenomics_SCC_and_SFC.md` | Growth points, SCC minting (backend slashing removed — W2; contract `slash()` until W1) |
+| `CLAUDE.md §6` | DCI = categorical match (Float Lorenz) · partitions (`created_at` discipline, by cardinality) |
+| `docs/05_02_Proof_of_Growth_Pipeline.md` | Page-remainder since W1: the Soldier/Queen steps, the trust-origin ladder, the E.60 leaf, SEC.11 dual computation, «who controls the SAMPLE» (mint step E and the DOC.7 guard inventory — tombstones) |
+| `docs/03_04_mruby_Lorenz_Attractor.md §4.3` | The growth-points formula `m(delta_t)` (E.63) — device home, server mirror, leaf freeze (SCC, the wallet and the E.64 bucket left with W1 — `05_03` is a page-remainder) |
 | `docs/03_05_Hardware_Symmetric_Crypto_and_Security.md §2` · `§3.1` · `§6` | Wire + decrypt chain · key source · channel summary table |
 
 ## Gotchas Not Obvious From Docs
@@ -24,18 +24,18 @@ description: "Use when working on the silken_net telemetry / Proof-of-Growth pip
 <!-- TELEMETRY-GOTCHAS-INDEX:AUTO — generated from gotchas.md by `ruby scripts/guard_craft_index.rb --write`; edit rules THERE, never here -->
 
 1. DID `0x00000000` in a batch is DEAD — the Queen pulse rides the signed QATT-v2 header, so never re-add gateway metrics as a fake tree
-2. Call `log.oracle_status_fulfilled?` — the enum is declared `prefix: true`, so a bare `fulfilled?` raises NoMethodError and `== :fulfilled` (a Symbol) is silently false
+2. Call `log.bio_status_stress?` — `TelemetryLog`'s enums are declared `prefix: true`, so a bare `stress?` raises NoMethodError and `== :stress` (a Symbol) is silently false
 3. Dual computation: server Lorenz (Float) must match firmware mruby (Float) — a `to_d`/BigDecimal operand inside the Lorenz/DCI arithmetic is a bug since FW.7; the `decimal` column `z_value` and the leaf `to_s("F")` are storage, not computation
 4. Queue drain is strict: `uplink` (#1) drains COMPLETELY before `alerts` (#2), so a telemetry flood delays alerts — by design
 5. TelemetryLog carries no validations by design (KENOSIS TITAN) — the bounds check runs in `TelemetryUnpackerService` BEFORE `create!` (`#valid_sensor_data?` on ECB, an inline `SAFE_*_RANGE` guard on CCM); never add validations back to the model
-6. Partition-aware lookups: prune through the One-Home helper picked by CARDINALITY, never hand-roll `created_at` equality, and retain only by dropping partitions
+6. Partition-aware lookups: never hand-roll `created_at` equality, retain only by dropping partitions, and pick the narrowing by CARDINALITY — the id-lookup helper left with W1, so the first new caller brings it BACK rather than inlining it
 7. «Wire = вхід GP»: the CCM frame carries the exact EMA `delta_t` the device fed into growth points, and the server recomputes GP from it statelessly
 8. `firmware_version_id` — це wire-ЗВІТ, не FK: читай через `TelemetryLog#firmware_report_*`, ніколи не джойни й не порівнюй з `BioContractFirmware.id`
-9. TelemetryLog несе MRV-lineage сліди, і стемпнутий рядок запечатаний — мутація leaf-поля кидає raise, а нова leaf-формула — це нова версія НА РЯДКУ (`leaf_version`), не bump константи
+9. TelemetryLog несе версію листа тижневого якоря НА РЯДКУ (`leaf_version`), і поля листа після INSERT не пише ніхто — нова leaf-формула є новою версією, не bump константи
 10. Device-event 0x57 = ОКРЕМИЙ L1-канал, не телеметрія (SEC.21, 2026-07-12)
 11. OTA-mismatch у розпакувальнику СПОСТЕРЕЖНИЙ (ARCH.85): колонку-гейт тепер пише форма, тож гілка біжить, але лише логує й `fw_pending` не ставить — а перш ніж довіритись гілці, гейтованій колонкою, перелічи ПИСАЛЬНИКІВ, не читачів
 12. `acoustic_events` з HW.30 завжди 0 — пʼєзо зрізано, живий лише сентинел часу `0xFE` ECB-кадру (CCM-рядок wire-rev2.2 — NULL, байта немає); вердикту на цьому полі не будуй (доти кавітація й пилка йшли одним лічильником, ARCH.102)
-13. `telemetry_logs.sap_flow` не пише НІХТО — поля нема в жодному wire-форматі, а єдиний живий читач заходить через мапу `latest_per_tree`, тож читачів колонки шукай і за спільним ВХОДОМ, не лише за іменем
+13. `telemetry_logs.sap_flow` не пише НІХТО — поля нема в жодному wire-форматі; читачів колонки шукай і за спільним ВХОДОМ (мапа `latest_per_tree`, `pluck`, `select`), не лише за іменем
 14. Enqueue телеметрії мусить нести момент ПРИЙОМУ — інакше доба cold-derive Лоренца тихо з'їжджає на добу ОБРОБКИ
 15. Soldier-pulse НЕ є окремим кадром і не потребує гілки в розпакувальнику
 16. Z у проді має РІВНО ОДНОГО споживача-вердикт — `check_z_divergence!` (DCI); решта читачів `z_value` лише показують чи пінять його, і жодного вердикту про ЗДОРОВʼЯ з `z_value`/`Attractor`-предикатів не заводити
@@ -45,11 +45,11 @@ description: "Use when working on the silken_net telemetry / Proof-of-Growth pip
 20. Стан Лоренца між кадрами — float32, як RTC Солдата: старт кадру й хвіст, що персиститься, звужуй через `SilkenNet::Attractor.as_rtc_state`, а суди double-z
 21. Категорійна DCI-розбіжність лічить ВЛАСНИЙ лічильник `DCI_CATEGORICAL_MISMATCH_TOTAL`, не fraud — пін «DCI мовчить», що дивиться на `TELEMETRY_FRAUD_DETECTED_TOTAL`, тепер зелений за побудовою
 22. Анти-повтор CCM — ковзне вікно `CcmReplayWindow` у Postgres на (DID, епоха ключа, що пройшов MIC), а не `Rails.cache`: пре-фільтр `rejection` стоїть до побічних ефектів кадру, авторитетний `admit!` — у транзакції рядка `TelemetryLog`
-23. Бали кадру телеметрії зараховує `Wallet#credit_telemetry!` (відро ліміту), а не `credit!` — новий шлях, що кредитує телеметрію повз відро, знімає стелю емісії на дерево
+23. Знято зі зрізом W1 (DOC-T.131, 2026-12-04): зарахування балів кадру в гаманець дерева — `Wallet#credit_telemetry!` з відром ліміту E.64 і зважуванням породою — більше немає
 
 <!-- /TELEMETRY-GOTCHAS-INDEX -->
 
 ## Common Tasks
 
 - **Add telemetry field**: FIRST a row in the wire-budget ledger `03_05 §2.1` (headroom after rev2.1 is zero → a new field is a wire revision, `03_01 §1.6`) → firmware pack on both eras (ECB `PAYLOAD_FORMAT` · CCM `CCM_SENSOR_PAYLOAD_FORMAT`) → unpack in both chunk paths + decide column ⊥ transient (the strip-list in `commit_telemetry`) → migration + the `TelemetryLog` row in `04_01 §3` → a leaf field means a new leaf VERSION on the row, never a field added to an anchored version (#9); it never enters Lorenz-Z; add a reader only together with its writer (#13)
-- **Change minting logic**: `BlockchainMintingService` (service-home `04_02 §4`). Guard-clauses (PATH 1 dead since the W5 cut · PATH 2 optimistic · beneficiary KYC — the only VERIFICATION gate of PATH 2, today a closed door until a real provider, BIZ.20; beside it stand non-verification SKIP/HOLD: SEC.13 `peaq_did_compromised`, the SFC block, the ARCH.62 circuit-flag) → `CLAUDE.md §6` «Мінтинг guard-clauses»; mechanism → `web3-pipeline` #1 · #12 · #1e; tokenomics → `05_03`. ⛔ Never read the KYC line as a working safeguard.
+- **Change the growth-points formula**: a THREE-sided event — the OTA contract (`firmware/bio_contracts/metabolic_core.rb`), the server mirror (`Attractor.expected_homeostasis_gp`) and a NEW leaf version once a v2 leaf is anchored (#7, #9); home `03_04 §4.3`. ⛔ Nothing downstream credits or mints the points since W1 — a «credit the frame» step is a new subject, not a restoration (bodies — tag `pre-w1-cut-2026-12-04`).
