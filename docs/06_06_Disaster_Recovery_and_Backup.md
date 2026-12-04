@@ -52,13 +52,13 @@
 
 | Актив | Сховище | Backup-механізм | Втрата = |
 |---|---|---|---|
-| **PostgreSQL production** (`trees`, `wallets`, `blockchain_transactions`, `telemetry_logs`-партиції) | Cloud SQL `silken-db` | PITR + 30×daily snapshot (§2) | 🔴 Критично — але **канонічний баланс токенів живе on-chain** (Polygon), БД — проєкція |
+| **PostgreSQL production** (`trees`, `telemetry_logs`-партиції, `audit_logs`; `wallets` і `blockchain_transactions` знято зрізом W1) | Cloud SQL `silken-db` | PITR + 30×daily snapshot (§2) | 🔴 Критично — грошової проєкції з W1 немає: БД є єдиним домом записів дерев, цілісність яких засвідчує тижневий якір L1 (вміст він не відновлює) |
 | Solid **Cache/Cable** БД (`*_cache/_cable` — Solid Queue pruned, INF.18) | Cloud SQL (той самий інстанс) | той самий backup | 🟢 Низько — регенеровні (cache transient, cable ephemeral; черги живуть у Redis — рядок нижче) |
 | **Terraform state** | GCS `silken-net-terraform-state` (CMEK `silken-tfstate-ew1`, [SEC.22] → [`06_04 §5.6`](06_04_Secrets_Checklist)) | bucket versioning, 10 версій/30д (`S5.6`) | 🟡 Високо — infra drift/lock; відновлюється з версій (усі noncurrent = plaintext-копії секретів, тому retention свідомо короткий) |
 | **`SECRET_KEY_BASE`** (GitHub Secret; = `credentials.secret_key_base`) | GitHub Secrets · ✅ **vault + offline з 2026-09-03** | ручний (password manager) — **виконано 2026-09-03** | 🔴 **Незамінний** — сесії та всі `generates_token_for`-токени; GitHub значень назад не віддає. `RAILS_MASTER_KEY` (`config/master.key`) з 2026-09-02 незамінним НЕ є: vault тримає лише `secret_key_base`, у деплой ключ не їде (SEC.22 Phase-2) |
 | **AR-encryption трійка** (`ACTIVE_RECORD_ENCRYPTION_*`) | ENV + vault + offline ✅ 2026-09-01 | ручний (password manager) | 🔴 **Незамінна третім класом** — без неї `hardware_keys` (device AES / Lorenz-seed) і `users.otp_secret` нечитні назавжди |
 | **`PROVISIONING_MASTER_KEY`** | secrets store | ручний | 🔴 **Незамінний** — без нього не деривувати нові per-device ключі (вже прошиті пристрої працюють; нове provisioning — ні) |
-| **On-chain state** (SCC/SFC баланси, slashing, anchors) | Polygon / Ethereum L1 | сам блокчейн = immutable backup | 🟢 N/A — мережа є джерелом правди |
+| **On-chain state** (корені тижневого якоря; SCC-баланси й slashing — до зрізів W1/W2, SFC — W4) | Ethereum L1 | сам блокчейн = immutable backup | 🟢 N/A — мережа є джерелом правди для коренів, не для вмісту записів |
 | Oracle/anchor private keys, contract addresses | secrets ([`06_04`](06_04_Secrets_Checklist)) | ручний | 🟡 Високо — redeployable, але disruptive (revoke+redeploy) |
 | **KMS `anchor-boot` key** (disk-CMEK, [`06_04 §5.6`](06_04_Secrets_Checklist)) | Cloud KMS `silken-disk-ew1` | `prevent_destroy` + 30-day restore-grace; **undeletable** | 🟠 Availability-critical — anchor boot-disk unbootable без key (key-**not**-data → не в backup; сам disk = cattle, rebuild з IaC + operator-injected `coap.env`). ⚠️ snapshot НЕ inherit'ить CMEK → майбутній anchor-snapshot потребує `--kms-key` |
 | **KMS `app-boot` key** (disk-CMEK, [`06_04 §5.6`](06_04_Secrets_Checklist)) | Cloud KMS `silken-disk-ew1` | ідентична постанова: `prevent_destroy` + 30-day restore-grace, 90d rotation; **undeletable** | 🔴 Availability-critical **і ставка ВИЩА за anchor-boot**: без ключа не бутиться машина, що тримає money-набір ключів підпису at-rest (kamal вивантажує його в `env/roles/job.env` 0600 — [`06_04 §5.6`](06_04_Secrets_Checklist)). Disk = cattle, rebuild з IaC; але доти вся Kamal-половина платформи стоїть, не лише інтейк. Заведено 2026-08-30 разом з app-хостом [OPS.37] |
@@ -101,9 +101,9 @@
 | Data corruption / bad migration | ≤ 5 хв (PITR WAL) | ≤ 1 год (PITR restore + redeploy) |
 | Instance loss | ≤ 5 хв (PITR) | ≤ 1 год |
 | Region loss (вся `europe-west1`) | ≤ 24 год (останній snapshot, якщо WAL у тому ж регіоні) | ≤ 4 год (restore у новий регіон + `terraform apply` + redeploy) |
-| On-chain token state | 0 (immutable) | N/A |
+| On-chain state (корені якоря) | 0 (immutable) | N/A |
 
-> Token-баланси завжди відновлювані з блокчейну незалежно від стану БД — backend re-індексує on-chain події. БД-втрата впливає на **телеметрію/аналітику**, не на кошти.
+> ⊕ **2026-12-04 — W1** (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)): мінт, гаманець і рядки грошових транзакцій знято, тож токен-балансів, які БД проєктувала з ланцюга, більше немає. БД-втрата бʼє по **записах дерев, телеметрії й аналітиці**; ланцюг тримає лише корені тижневого якоря — він доводить цілісність відновленого, але вмісту не відновлює.
 
 ---
 
@@ -143,7 +143,7 @@ gcloud storage cp 'gs://silken-net-terraform-state/terraform/state/default.tfsta
 2. Restore Cloud SQL з backup у новий регіон (`gcloud sql backups restore`).
 3. Відновити секрети ([`06_04`](06_04_Secrets_Checklist)) + master-ключі (§4) у CI та `.kamal/secrets-common`.
 4. `kamal deploy` (production).
-5. Backend re-індексує on-chain стан (баланси самовідновлюються з Polygon).
+5. ~~Backend re-індексує on-chain стан (баланси з Polygon)~~ — ⚫ знято зрізом W1: балансів немає; звір відновлене з останнім підтвердженим коренем якоря ([`05_04`](05_04_Ethereum_L1_State_Anchor)).
 6. Оновити DNS A-запис → новий `ingress_ip`.
 
 ### 5.4 Redis loss (Upstash production · self-hosted canopy)
@@ -235,7 +235,7 @@ gcloud sql import sql silken-db gs://silkennet-sql-dumps/canopy-<stamp>.sql --da
 Будь-яке відновлення в точку, давнішу за останній re-provision, ротацію ключа чи видану адресну команду (§5.1 PITR, §5.3, §5.7), лишає рядки `hardware_keys` позаду пристроїв, і обидва наслідки тихі:
 - **епоха / версія ратчета:** дерево, re-provision-нуте чи ротоване після точки бекапу, тримає ключ, якого рядок не знає — кожен кадр падає на MIC обома ключами ([`03_05 §3.8`](03_05_Hardware_Symmetric_Crypto_and_Security)), алерту немає, є лише `TELEMETRY_CCM_MIC_FAIL_TOTAL` і рядок логу `MIC verification failed chunk=<hex>`;
 - **DLFC:** пристрій уже прийняв лічильники, яких бекап не бачить — команду з меншим Солдат відкидає, а кадр ротації, що перевидається тим самим кадром, не відкриється ніколи ([`03_05 §2.5`](03_05_Hardware_Symmetric_Crypto_and_Security)).
-- **вікно анти-повтору CCM [SEC.40]:** відновлене вікно не памʼятає кадрів, прийнятих після точки бекапу, а їхні бали могли вже піти в ончейн-мінт — без фенса їхній повтор нараховує бали вдруге ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)).
+- **вікно анти-повтору CCM [SEC.40]:** відновлене вікно не памʼятає кадрів, прийнятих після точки бекапу, а їхні бали могли вже піти в ончейн-мінт — без фенса їхній повтор нараховує бали вдруге ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)) [⊕ 2026-12-04: мінту й гаманця з W1 немає — повтор дає дубль кадру в журналі (і в листі якоря), а не другий мінт].
 
 ```bash
 # 0. PROVISIONING_MASTER_KEY — у середовищі задачі (§4): ключі деривуються в процесі й не друкуються.

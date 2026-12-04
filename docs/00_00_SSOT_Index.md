@@ -27,7 +27,7 @@ _Read-first мета-лінза проєкту: **НАВІЩО** (візія, м
 
 ## 🗺️ Системна Карта: 8 Рівнів Кіберфізики (The Constitution)
 
-_Top-down конституція системи: дані течуть знизу вгору — від біохімії дерева до фіналізації в Ethereum L1. Кожен рівень розгортається у профільному модулі Tier I (01–06). Повний **Proof-of-Growth конвеєр** (кроки A–F) — канонічно [`05_02`](05_02_Proof_of_Growth_Pipeline) (операційний потік) + [`05_01 §1–2`](05_01_Multichain_Architecture) (ролі мереж; після зрізу W5 — Polygon і тижневий якір L1); політика resilience/failover — [`06_08`](06_08_Resilience_and_Failover_Policy). Методологія/процес, а віднедавна й економіка з партнерствами — цей Модуль 00 (Фундамент, сторінки нижче); BOM-рол-ап і юніт-економіка — при залізі, [`02_06`](02_06_Unit_Economics_and_BOM)._
+_Top-down конституція системи: дані течуть знизу вгору — від біохімії дерева до фіналізації в Ethereum L1. Кожен рівень розгортається у профільному модулі Tier I (01–06). **Proof-of-Growth конвеєр** — канонічно [`05_02`](05_02_Proof_of_Growth_Pipeline) (операційний потік; мінт — крок E — знято зрізом W1, кроки A–D/F — W5) + [`05_01 §1–2`](05_01_Multichain_Architecture) (ролі мереж; після зрізів W5 і W1 — лише тижневий якір L1); політика resilience/failover — [`06_08`](06_08_Resilience_and_Failover_Policy). Методологія/процес, а віднедавна й економіка з партнерствами — цей Модуль 00 (Фундамент, сторінки нижче); BOM-рол-ап і юніт-економіка — при залізі, [`02_06`](02_06_Unit_Economics_and_BOM)._
 
 | Рівень | Сутність | Канон |
 |--------|----------|-------|
@@ -37,9 +37,9 @@ _Top-down конституція системи: дані течуть зниз�
 | **4. Мережа (The Veins)** | LoRa 868 МГц, **star-only** (ухвала FW.2 (а) — TTL-flood mesh гейтовано в CCM-ері; повернення = wire-rev3, [`00_07`](00_07_Action_Plan_Tracker) ARCH.43); Queen-шлюз агрегує пакети → CoAP-батч (**AES-256-CBC**) у хмару (опц. Starlink D2C); 🟡 Helium-fallback + Q2Q backhaul — **target, не в польоті** (ARCH.34 / ARCH.10) | [`02_05`](02_05_Queen_Hardware_and_Starlink) · [`03_02`](03_02_Queen_Gateway_Firmware) · failover [`06_08`](06_08_Resilience_and_Failover_Policy) |
 | **5. Серверне ядро (The Engine)** | Rails 8.1 Omakase + PostgreSQL + Sidekiq: декодування L3, REST API, бізнес-логіка NaaS-контрактів | Модуль 04 ([`04_01`](04_01_Data_Models_and_Entities) · [`04_02`](04_02_Business_Logic_and_Services)) |
 | **6. Верифікація (The Truth)** | Драбина довіри [`05_02`](05_02_Proof_of_Growth_Pipeline): сьогодні L0 (custodial, приймається беззастережно); рунг L1 — атестація Королеви (QATT-v2) — soft-marker, не гейт, і живих Королев із ключами немає; Merkle-lineage тижневого якоря несе родовід даних, а hardware-origin — North-Star, не доведено; DCI Лоренца в ECB-ері — anti-fraud, не свідчення здоровʼя. peaq DID, IoTeX W3bstream і Filecoin — знято зрізом W5 ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131) | [`05_01`](05_01_Multichain_Architecture) · [`05_02`](05_02_Proof_of_Growth_Pipeline) |
-| **7. Фінанси (The Ledger)** | Polygon EVM — mint SCC/SFC; Chainlink DON oracle, Solana/Celo мікро-рейки й Polygon Hadron KYC — знято зрізом W5 | [`05_01`](05_01_Multichain_Architecture) · [`05_03`](05_03_Tokenomics_SCC_and_SFC) |
-| **7.5 Governance (The Parliament)** — ⚫ знято W4 | On-chain DAO (`SilkenGovernor`, `ProtocolParameters`, токен голосу SFC) знято зрізом W4 (⚖️ «П4 — W4», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); `SilkenTimelock` (48h) лишається адміном SCC до W1 | [`05_06`](05_06_Governance_and_DAO) — сторінка-залишок |
-| **8. Фіналізація (The Anchor)** | Ethereum L1 — щотижневий SHA-256 state root усієї економіки (rollup-стиль гарантія від збоїв сайдчейнів) | [`05_04`](05_04_Ethereum_L1_State_Anchor) |
+| **7. Фінанси (The Ledger)** — ⚫ знято W1 | Polygon-мінт SCC — останній блок грошового шляху — знято зрізом W1 (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)), тестнетні SCC — датований запис; Chainlink DON oracle, Solana/Celo мікро-рейки й Polygon Hadron KYC — знято зрізом W5 | [`05_01`](05_01_Multichain_Architecture) · [`05_03`](05_03_Tokenomics_SCC_and_SFC) — сторінки-залишки |
+| **7.5 Governance (The Parliament)** — ⚫ знято W4 | On-chain DAO (`SilkenGovernor`, `ProtocolParameters`, токен голосу SFC) знято зрізом W4 (⚖️ «П4 — W4», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); контракт `SilkenTimelock` знято з репо зрізом W1 — ролі тестнетного SCC через нього відкликає оператор наприкінці кампанії | [`05_06`](05_06_Governance_and_DAO) — сторінка-залишок |
+| **8. Фіналізація (The Anchor)** | Ethereum L1 — щотижневий Merkle state root (leaf0-агрегат без грошових сум + телеметрія-субкорені) | [`05_04`](05_04_Ethereum_L1_State_Anchor) |
 
 ### 🌐 Топологія Мережі (High-Level)
 
@@ -59,19 +59,18 @@ Soldier (Tree)         Soldier (Tree)         Soldier (Tree)
    │  └─────────────────────────────────────────┘  │
    └──────────────────┬───────────────────────────┘
                       │ Multi-RPC
-       ┌──────────────┴──────────────┐
-       ▼                             ▼
-   ┌──────────┐            ┌──────────────────────────┐
-   │ Polygon  │            │ Ethereum L1              │
-   │ SCC/SFC  │            │ weekly state root        │
-   └──────────┘            └──────────────────────────┘
+                      ▼
+          ┌──────────────────────────┐
+          │ Ethereum L1              │
+          │ weekly state root        │
+          └──────────────────────────┘
 ```
 
 ### 📚 Сторінки Фундаменту (Read-First)
 
 > **Порядок тут — не абетковий і не за важливістю, це ДУГА ЧИТАННЯ, і номери її кодують** (founder-формулювання, ратифіковано 2026-08-22): навіщо → з ким → де ми → за що → як працюємо → як пишемо → що лишилось. `00_01` візія · `00_02` академ-партнери та IP · `00_03` TRL-чесність · `00_04` NaaS і чим платять · `00_05` як ми працюємо · `00_06` як пишемо доки · `00_07` що відкрито. `06_07` слота в дузі не має — це модуль 06, який читається як фундамент, і стоїть він при «як пишемо»; так само `00_08` — друга половина «як працюємо», відколота від `00_05` 2026-12-02 (DOC-T.132), — стоїть при `00_05`. ⚠️ Призначення слотів **виміряне, а не вибране**, тож переставляння рядка тут мовчки ламає дугу — саме так і сталось при заселенні `00_05` 2026-08-22.
 
-- [`00_01` — Vision Mission and Roadmap](00_01_Vision_Mission_and_Roadmap) (Місія й присуд фасаду, проблема дослідницької дендрометрії, вузол і свідок, дорожня карта, як проєкт живе; Proof-of-Growth — доки живий його код; філософію Slashing знято зрізом W2 — вказівник на 05_05 §1; IP-постава)
+- [`00_01` — Vision Mission and Roadmap](00_01_Vision_Mission_and_Roadmap) (Місія й присуд фасаду, проблема дослідницької дендрометрії, вузол і свідок, дорожня карта, як проєкт живе; Proof-of-Growth — свідчення без емісії (емісію знято зрізом W1); філософію Slashing знято зрізом W2 — вказівник на 05_05 §1; IP-постава)
 - [`00_02` — Academic Integration and IP](00_02_Academic_Integration_and_IP) (Реєстр ВНЗ + спільні публікації + IP-постава + бренд-архітектура)
 - [`00_03` — TRL Matrix HIL and Beyond](00_03_TRL_Matrix_HIL_and_Beyond) (Шкала NASA TRL + канон per-module матриці · per-domain TRL · HIL-симулятори · критерій закриття задачі та TRL Gate Events; шкали SRL/MRL за межами TRL 9)
 - [`00_04` — Nature as a Service Contracts](00_04_Nature_as_a_Service_Contracts) (NaaS контракти · параметричне страхування ⚫ знято W3 · фінансові константи · юридичні події → on-chain)
@@ -123,21 +122,21 @@ _Логіка STM32WLE5 (Солдат — CC, Королева — JC): STOP2 / 
 _Rails 8.1 Omakase: моделі даних, бізнес-логіка, REST API, Phlex UI та тестова матриця._
 
 - [`04_01` — Data Models and Entities](04_01_Data_Models_and_Entities) (ActiveRecord моделі, PostgreSQL-схема, RANGE-partitioning)
-- [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) (Service Objects + Sidekiq воркери, Web3CircuitBreaker, doc↔code sync)
+- [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) (Service Objects + Sidekiq воркери, doc↔code sync)
 - [`04_03` — REST API v1 Reference](04_03_REST_API_v1_Reference) (REST API v1, Pagy, Idempotency-Key, RBAC)
 - [`04_04` — Phlex UI and Tailwind](04_04_Phlex_UI_and_Tailwind) (Phlex компоненти + Tailwind 4 + gaia design tokens + i18n)
 - [`04_06` — Testing Guide and Coverage](04_06_Testing_Guide_and_Coverage) — ⚠️ **крос-доменний, попри номер модуля**: методологія й карта покриття ВСІХ шарів (RSpec · firmware C · Foundry Solidity), на нього реферять `03_02`/`05_04`/`CLAUDE.md §8`. Частина A — RSpec/Phlex-конвенції; Частина B — gap-аналіз ризиків покриття. Дім і присуд про номер — [`00_06 §2`](00_06_SSOT_Documentation_Standard)
 
 ## ⛓️ Модуль 05: Web3 та Економіка (The Ledger)
 
-_DePIN-стек, Proof of Growth pipeline, токеноміка SCC (SFC і governance — ⚫ знято W4, slashing — ⚫ знято W2) та фіналізація в Ethereum L1._
+_Грошовий шлях знято блоками до W1 включно (токеноміка SCC — ⚫ W1, SFC і governance — ⚫ W4, slashing — ⚫ W2; [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131): живі тижневий якір L1 і lineage, сторінки `05_01`…`05_06` — залишки до кроку 3._
 
-- [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) (після зрізу W5 — Polygon і тижневий якір L1; вісім зовнішніх постачальників знято, [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131)
-- [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) (мінт — крок E, і Dynamic Tax; кроки A–D/F знято зрізом W5)
-- [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) (SCC ERC-20 + SFC governance-токен + Dynamic Tax)
-- [`05_04` — Ethereum L1 State Anchor](05_04_Ethereum_L1_State_Anchor) (Щотижневий Merkle state root — leaf0-агрегат + телеметрія-субкорені — в Ethereum mainnet)
+- [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) (сторінка-залишок: після зрізів W5 і W1 — лише тижневий якір L1; Polygon-мінт знято W1, вісім зовнішніх постачальників — W5)
+- [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) (сторінка-залишок: мінт — крок E — і Dynamic Tax знято W1, кроки A–D/F — W5; живі формула листа якоря `§E.60`, драбина L0/L1/L2, SEC.11, реєстр «хто контролює вибірку»)
+- [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) (сторінка-залишок: SCC ERC-20 і Dynamic Tax знято W1, SFC — W4; живі реєстр стоячих повноважень і дім solc)
+- [`05_04` — Ethereum L1 State Anchor](05_04_Ethereum_L1_State_Anchor) (Щотижневий Merkle state root — leaf0-агрегат + телеметрія-субкорені — в Ethereum L1; контракт якоря на mainnet ще не розгорнуто)
 - [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) (Сторінка-залишок: «не карати жертву», таксономія `СЛОВО` ⊥ `КОЛОНКА` ⊥ `ФОЛБЕК`, Field Audit, роль Лоренца, ground-truth; slashing — ⚫ знято W2, insurance — W3)
-- [`05_06` — Governance and DAO](05_06_Governance_and_DAO) (сторінка-залишок: on-chain DAO знято зрізом W4; Timelock — адмін SCC до W1)
+- [`05_06` — Governance and DAO](05_06_Governance_and_DAO) (сторінка-залишок без живих секцій: on-chain DAO знято зрізом W4, Timelock — зрізом W1)
 
 ## 🚀 Модуль 06: DevOps та Інфраструктура (The Matrix)
 

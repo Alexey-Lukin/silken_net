@@ -23,13 +23,16 @@
 
 The argument below justifies these top-level claims:
 
-1. **Telemetry cannot be forged or replayed into a token mint without detection.** A device cannot inflate
-   `growth_points` (and therefore SCC) by spoofing firmware, replaying old packets, or tampering on the
-   radio link, without tripping at least one independent guard.
-2. **Funds cannot be double-minted or double-spent.** A single verified telemetry event mints at most once;
-   an ambiguous on-chain state freezes rather than retries.
+1. **Telemetry cannot be forged or replayed into the anchored record without detection.** A device cannot
+   inflate `growth_points` — carried in the leaf the weekly anchor seals; since the W1 cut (2026-12-04) no
+   token is minted from them — by spoofing firmware, replaying old packets, or tampering on the radio link,
+   without tripping at least one independent guard.
+2. ~~**Funds cannot be double-minted or double-spent.**~~ Removed with its subject by the W1 cut (2026-12-04,
+   founder verdict «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)): the backend issues no tokens and holds no
+   funds; the only on-chain write left is the weekly anchor, with its double-anchoring guard
+   ([`05_04`](05_04_Ethereum_L1_State_Anchor.md)).
 3. **Signing keys are appropriately separated.** Release-signing keys are ephemeral and never on the
-   distribution registry; on-chain `mint()` and `slash()` use physically separate keys (since the W2 cut, 2026-12-03, the backend holds no slasher key at all); the device-key
+   distribution registry; since the W1 cut the backend holds no token-signing key (the minter key left the secret set; the slasher key — with W2, 2026-12-03), and the only on-chain signer is the weekly anchor's key, whose contract admin is a keyless address; the device-key
    roadmap targets non-extractable hardware keys.
 4. **The web tier resists the common web-application weakness classes** (OWASP Top 10, 2021).
 5. **Released artifacts are reproducible and cryptographically verifiable** (signed build provenance).
@@ -45,9 +48,9 @@ Each claim is backed by the trust-boundary guards (§3), the secure-design argum
 
 | Asset | Where it lives | Why it matters |
 |---|---|---|
-| **Telemetry integrity** (sensor → mint) | `app/services/telemetry_unpacker_service.rb`, firmware sense path; canon [`03_04`](03_04_mruby_Lorenz_Attractor.md), [`05_02`](05_02_Proof_of_Growth_Pipeline.md) | Forged/replayed telemetry inflates `growth_points` → false SCC mint → economic fraud. |
-| **SCC funds & minting authority** | `contracts/*.sol` (`MINTER_ROLE`), `app/services/blockchain_minting_service.rb`; canon [`05_03`](05_03_Tokenomics_SCC_and_SFC.md) | Unauthorized minting inflates the SCC supply — an internal accounting unit, not a registry carbon credit. |
-| **Cryptographic keys** | LoRa AES (per-device, `firmware/common/`), CoAP AES-256 (Queen Flash), Ed25519 device identity (`HardwareKey`), Rails `master.key`, oracle secp256k1 keys (ENV); canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md), [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning.md) | Key compromise → decrypt history, impersonate device, or mint without authority. |
+| **Telemetry integrity** (sensor → anchored record) | `app/services/telemetry_unpacker_service.rb`, firmware sense path; canon [`03_04`](03_04_mruby_Lorenz_Attractor.md), [`05_02`](05_02_Proof_of_Growth_Pipeline.md) | Forged/replayed telemetry inflates `growth_points` → a false number in the leaf the weekly anchor seals (nothing is minted from it since W1). |
+| ~~**SCC funds & minting authority**~~ | — | Removed by the W1 cut (2026-12-04, founder verdict «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)): no mint path and no `MINTER_ROLE` holder in the backend; the testnet SCC deployments are a dated record until the operator revokes their roles at campaign end ([`05_03`](05_03_Tokenomics_SCC_and_SFC.md), standing-authority registry). |
+| **Cryptographic keys** | LoRa AES (per-device, `firmware/common/`), CoAP AES-256 (Queen Flash), Ed25519 device identity (`HardwareKey`), Rails `master.key`, the weekly anchor's secp256k1 key (ENV); canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md), [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning.md) | Key compromise → decrypt history, impersonate device, or write the weekly anchor without authority. |
 | **DCI anti-fraud signal** (Lorenz Z) | backend `app/services/silken_net/attractor.rb` ⟷ device `firmware/bio_contracts/bio_contract.rb`; canon [`05_02`](05_02_Proof_of_Growth_Pipeline.md), [`03_04`](03_04_mruby_Lorenz_Attractor.md) | The cross-check that detects device tampering; its integrity is the fraud tripwire. ⚠️ (2026-10-05) Only while the warm chain holds — it breaks on a lost, duplicated or frost-deferred frame and on a device cold start, and the categorical check never sees a forger who always claims homeostasis ([`03_04 §7.3`](03_04_mruby_Lorenz_Attractor.md), [`00_07`](00_07_Action_Plan_Tracker.md) FW.66). Since the founder verdict of 2026-10-05 (FW.66 leg 1) a categorical mismatch no longer pages: it increments `silkennet_dci_categorical_mismatch_total`, an observation counter, while the fraud page keeps its other seven sources. Under the ratified branch (Б) Lorenz leaves the device and the seal passes to the CCM MIC + the replay bound SEC.40 + QATT + the E.60 raw-record anchor. |
 | **Audit-log integrity** | `app/models/audit_log.rb` (per-org SHA-256 hash chain) | A tamper-evident record for forensic reconstruction and dispute resolution. |
 | **User credentials & session tokens** | `app/models/user.rb` (Argon2id digest), Rails 8 `generates_token_for` | Theft → impersonation; bounded by hashing + token expiry/invalidation. |
@@ -60,10 +63,10 @@ Each claim is backed by the trust-boundary guards (§3), the secure-design argum
   not by vendor — the capability is identical on a self-managed cloud VM, and naming a specific provider
   here once let the presumption look like a property of that provider rather than of hosting [OPS.37].
 - **Replay attacker** — retransmit recorded packets (telemetry or panic) to re-trigger effects.
-- **Double-spender** — exploit an RPC reorg/race to mint the same growth twice.
-- **Telemetry forger / DCI fraud** — run hacked firmware or spoof a device to fake growth and mint SCC.
-- **Compromised RPC / wrong chain** — point the backend at a testnet or hostile RPC to misdirect mints.
-- **Credential thief / insider** — exfiltrate an oracle key or issue fake machine tokens.
+- ~~**Double-spender**~~ — no mint since the W1 cut; the remaining on-chain write is the weekly anchor (double-anchoring guard, [`05_04`](05_04_Ethereum_L1_State_Anchor.md)).
+- **Telemetry forger / DCI fraud** — run hacked firmware or spoof a device to fake growth in the anchored record.
+- **Compromised RPC / wrong chain** — point the backend at a testnet or hostile RPC to misdirect the anchor.
+- **Credential thief / insider** — exfiltrate the anchor key or issue fake machine tokens.
 
 ### 2.3 Attack surfaces
 
@@ -75,7 +78,7 @@ contracts · the deploy/supply-chain · physical hardware tamper.
 ## 3. Trust boundaries and their guards
 
 A *trust boundary* is where data or execution changes trust level. The pipeline is
-**Soldier → Queen → Rails → chain**, with one on-chain economic gate (mint; the slashing gate was removed by the W2 cut, 2026-12-03 — Boundary F). Each boundary names
+**Soldier → Queen → Rails → chain**, with no on-chain economic gate left (minting — removed by the W1 cut, 2026-12-04, Boundary E; slashing — by the W2 cut, 2026-12-03, Boundary F): the only on-chain write is the weekly anchor. Each boundary names
 the guard that enforces it.
 
 ### Boundary A — Soldier → Queen (LoRa)
@@ -86,8 +89,8 @@ the guard that enforces it.
   AES-128-**CCM** path (8-byte MIC + 24-bit monotonic Frame Counter) is implemented and bench-gated
   (`FW2_CCM_ENABLED` / `TELEMETRY_CCM_ENABLED`). Canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md),
   `firmware/common/lora_ccm.h`.
-- **Two-key model (FW.2 gate (в), 2026-07-03)** — the money-path (telemetry/panic CCM uplink) rides a
-  **per-device session key** (HKDF, so a node compromise cannot forge a neighbour's mint), while the
+- **Two-key model (FW.2 gate (в), 2026-07-03)** — the telemetry/panic CCM uplink rides a
+  **per-device session key** (HKDF, so a node compromise cannot forge a neighbour's record), while the
   control-plane (downlink broadcast + `0x55`/`0x56` requests) rides a deliberate **per-cluster KEYB**
   (broadcast is structurally one-key; per-cluster isolation). Honest residual: a compromised node
   exposes the cluster's control-plane; OTA images stay separately authenticated by the cluster's
@@ -102,7 +105,7 @@ the guard that enforces it.
   backend recomputation (DCI, SEC.11 in [`05_02`](05_02_Proof_of_Growth_Pipeline.md)) — an observation with its
   own counter, not a rejection (FW.66 leg 1); the CCM path carries no Lorenz (FW.66 (Б)) and rests on the
   CCM MIC and the SEC.40 replay window. ⚠️ Neither stops a forger who holds the device key: that residual is
-  bounded only by the 5-bit GP cap and the E.64 per-tree credit cap. The server-side GP recompute (FW.66 (Б),
+  bounded only by the 5-bit GP cap (the E.64 per-tree credit cap left with the wallet in the W1 cut). The server-side GP recompute (FW.66 (Б),
   `ccm_growth_points`) does NOT bound it: a key-holder picks the EMA field and claims the matching maximum;
   the recompute ties the claim to that field, so it catches a foreign contract on genuine firmware, not a forger.
 
@@ -132,7 +135,7 @@ endpoint provisioned) — was removed by the W5 cut ([`00_07`](00_07_Action_Plan
 third party has attested the telemetry.
 *Guard:* **Dual-Computation Integrity** — backend (`SilkenNet::Attractor`, IEEE-754 double) and device
 (mruby Float) compute Z from the same persisted state with identical Lorenz constants (owned in
-[`03_04`](03_04_mruby_Lorenz_Attractor.md)); a divergence beyond tolerance was meant to flag tampering — ⚠️ measured blind to the homeostasis forger (FW.66 leg 1, 2026-10-05): it woke honest trees with a desynchronised chain and never a forger who always claims homeostasis, so it now feeds its own counter, not the fraud P0; under the ratified branch (Б) Lorenz leaves the device, and this boundary is guarded by the CCM MIC + the replay bound SEC.40 + QATT + the E.60 raw-record anchor — ⚠️ leaf v2 landed 2026-10-11 (FW.66 S8) and commits to the IDENTITY of the raw CCM air frame, not to a measurement: the frame is ciphertext under a session key the ratchet destroys, so its MIC and contents are checkable only by the key holder while that key lives. Since FW.66 S8b (ratified 2026-10-11) the v2 leaf also carries what the server DERIVED from the frame — the EMA input of the points formula (the server's statement) and the frame's points before weighting (0 or the v2 formula of that input, frozen with the leaf version; their consistency is checked offline, not the input) — plus the sha256 of the Queen-signed QATT envelope of its batch; the lineage bundle carries those envelopes and the offline verifier checks their Ed25519 signatures (strict, S < L — SEC.43) under a key whose registration is recorded in the org AuditLog chain (the weekly anchor's leaf0 seals the heads of ALL AuditLog chains, and the bundle carries the path from its own organization's head — ARCH.122). The measurement itself stays issuer-asserted (the issuer holds the session keys), and since DOC-T.131 the bundle carries no tx amounts — it is built from anchor windows, not mints (the family coefficient and the E.64 bucket that turn leaf points into an amount apply outside the leaf) (DCI, SEC.11 in
+[`03_04`](03_04_mruby_Lorenz_Attractor.md)); a divergence beyond tolerance was meant to flag tampering — ⚠️ measured blind to the homeostasis forger (FW.66 leg 1, 2026-10-05): it woke honest trees with a desynchronised chain and never a forger who always claims homeostasis, so it now feeds its own counter, not the fraud P0; under the ratified branch (Б) Lorenz leaves the device, and this boundary is guarded by the CCM MIC + the replay bound SEC.40 + QATT + the E.60 raw-record anchor — ⚠️ leaf v2 landed 2026-10-11 (FW.66 S8) and commits to the IDENTITY of the raw CCM air frame, not to a measurement: the frame is ciphertext under a session key the ratchet destroys, so its MIC and contents are checkable only by the key holder while that key lives. Since FW.66 S8b (ratified 2026-10-11) the v2 leaf also carries what the server DERIVED from the frame — the EMA input of the points formula (the server's statement) and the frame's points before weighting (0 or the v2 formula of that input, frozen with the leaf version; their consistency is checked offline, not the input) — plus the sha256 of the Queen-signed QATT envelope of its batch; the lineage bundle carries those envelopes and the offline verifier checks their Ed25519 signatures (strict, S < L — SEC.43) under a key whose registration is recorded in the org AuditLog chain (the weekly anchor's leaf0 seals the heads of ALL AuditLog chains, and the bundle carries the path from its own organization's head — ARCH.122). The measurement itself stays issuer-asserted (the issuer holds the session keys), and since DOC-T.131 the bundle carries no tx amounts — it is built from anchor windows, not mints (the family coefficient and the E.64 bucket that turned leaf points into an amount sat outside the leaf and left with the wallet in the W1 cut) (DCI, SEC.11 in
 [`05_02`](05_02_Proof_of_Growth_Pipeline.md)). Per-device signing strengthens along the trust-origin ladder
 (L0 custodial → L1 gateway → L2 SE050 device).
 
@@ -142,28 +145,20 @@ its route, throttle and HMAC check are gone, and Path 1 entered minting only thr
 no longer exists. Its guards' code is on the restore tag `pre-web3-cut-2026-11-30`; the inbound-webhook HMAC
 pattern lives on in `app/controllers/api/v1/helium_sos_controller.rb` (the Queen's SOS beacon webhook).
 
-### Boundary E — Minting gate (verified telemetry → on-chain mint)
-*Crosses:* growth_points, recipient, amount.
-*Trust shift:* backend-verified data → irreversible token issuance.
-*Guards* (`app/services/blockchain_minting_service.rb`):
-- **Guard clauses** — Path 1 (telemetry-driven) refuses unless `verified_by_iotex?` **and**
-  `oracle_status_fulfilled?` (the guard still stands in code, but since the W5 cut Path 1 is unreachable —
-  Boundary D); the KYC gate applies to **ALL paths**: `Wallet#kyc_approved_for_minting?`
-  (beneficiary of the destination address — own status, or the custodial organization's; KYC.1) —
-  non-approved wallets are per-tx SKIPPED (stay `:pending`); since the W5 cut removed the KYC provider there is
-  no runtime writer of `approved`, so only seeded statuses pass; a compromised peaq DID is skipped (the flag has
-  had no writer since the W5 cut removed its runbook step).
-- **Signer separation** — the SCC `SLASHER_ROLE` sits on a different address from the minter (E.2, enforced at
-  deploy), and since the W2 cut the backend holds no slasher key at all; a leaked minter key does not enable slashing.
-- **Double-spend guard** — `BlockchainTransaction` AASM `manual_review` state freezes funds when a tx state
-  is ambiguous (reorg/race) for human review, instead of auto-retrying (`app/models/blockchain_transaction.rb`).
+### Boundary E — Minting gate — removed (W1, 2026-12-04)
+The Polygon mint of SCC, its guard clauses (beneficiary KYC, the dead Path 1 guard, the compromised-DID
+skip), the wallet and the `BlockchainTransaction` state machine with its `manual_review` double-spend guard
+were removed from the backend by the W1 cut (founder verdict «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)); body — tag
+`pre-w1-cut-2026-12-04`. No backend path issues a token today. The SCC and Timelock contracts left the repo;
+the testnet deployments are a dated record whose `MINTER_ROLE`/`SLASHER_ROLE` the operator revokes through the
+Timelock at campaign end (canon [`05_03`](05_03_Tokenomics_SCC_and_SFC.md), standing-authority registry).
 
 ### Boundary F — Slashing gate — removed (W2, 2026-12-03)
 The slashing verdict, its positive-A-evidence gate and the burn executor (`BlockchainBurningService`,
 `Slashing::CauseEvidence`) were removed from the backend by the W2 cut (founder verdict «П4 — W2»,
 [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)); body — tag `pre-w2-cut-2026-12-03`. No backend path
-reaches an irreversible burn today. The contract's `slash()`/`slashUpTo()` and `SLASHER_ROLE` remain until W1
-(canon [`05_03`](05_03_Tokenomics_SCC_and_SFC.md)); the principle «do not punish the victim» lives in
+reaches an irreversible burn today. The SCC contract with `slash()`/`slashUpTo()` left the repo with the W1 cut; on the
+testnet deployments `SLASHER_ROLE` stays until the operator revokes it (canon [`05_03`](05_03_Tokenomics_SCC_and_SFC.md)); the principle «do not punish the victim» lives in
 [`05_05 §1`](05_05_Slashing_and_Risk_Policy.md).
 ---
 
@@ -173,7 +168,7 @@ The principles are implemented in code, not just asserted. This is summarized he
 exact crypto modes and the deployment hardening) in `SECURITY.md` and canon
 [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md):
 
-- **Fail-safe / deny-by-default** — minting refuses unless every precondition holds (§3 E; the slashing gate, §3 F, was removed by W2);
+- **Fail-safe / deny-by-default** — no economic gate is left to fail safe (the minting gate, §3 E, was removed by W1; the slashing gate, §3 F, by W2);
   in production `WEB3_STRICT_MODE` turns missing security config into a hard failure rather than a silent
   fallback; `Security::Web3NetworkGuard` refuses to boot against an RPC that contradicts the slot's
   DECLARED chain family (`WEB3_CHAIN_ENV`, absent → `mainnet`) — mainnet refuses a testnet endpoint,
@@ -182,12 +177,12 @@ exact crypto modes and the deployment hardening) in `SECURITY.md` and canon
   (`acting_organization!.trees.find(...)`), so a foreign record never materialises; Pundit policies
   (`app/policies/`) cover the predicate surfaces (funds, PII) and role gates guard the
   API base controller; thin controllers and AASM state machines make state changes non-bypassable.
-- **Least privilege / separation of privilege** — on-chain roles gated by `onlyRole(...)`, admin actions
-  on SCC routed through `SilkenTimelock` (48h delay), `mint()`/`slash()` on separate keys (`slash()` has no backend holder since W2); the weekly
-  anchor's admin is a keyless address from deployment. (The on-chain DAO and its flash-loan defense,
+- **Least privilege / separation of privilege** — on-chain roles gated by `onlyRole(...)`; the weekly
+  anchor's admin is a keyless address from deployment, and the backend holds only the anchor's signing key (the SCC
+  contract, its `SilkenTimelock` and the minter key were removed by the W1 cut, 2026-12-04). (The on-chain DAO and its flash-loan defense,
   E.35, were removed by the W4 cut, 2026-12-03.)
-- **Defense in depth** — anomaly/tamper telemetry is zeroed for minting in *both* firmware and backend; the
-  `manual_review` double-spend guard; no weak crypto anywhere (no MD5/SHA-1/DES/RC4).
+- **Defense in depth** — anomaly/tamper telemetry carries zero growth points in *both* firmware and backend;
+  no weak crypto anywhere (no MD5/SHA-1/DES/RC4).
 - **Economy of mechanism** — the project's explicit YAGNI "lazy-senior" ladder and Ruthless Pruning
   (`CLAUDE.md`) keep mechanisms minimal; input is validated at trust boundaries.
 
@@ -200,10 +195,10 @@ with a per-request nonce, a full security-header set, and `httponly`/`secure`/`s
 
 | # | Category | How it is countered | Where |
 |---|---|---|---|
-| **A01** | Broken Access Control | Tenant scope enforced **inside the query** (`acting_organization!.<assoc>.find`); **Pundit** policies on predicate surfaces (funds/PII) + role gates (`authorize_admin!/forester!`); on-chain **AccessControl** roles + 48h **Timelock** | `app/controllers/api/v1/`, `app/policies/`, `app/controllers/api/v1/base_controller.rb`, `contracts/*.sol` |
+| **A01** | Broken Access Control | Tenant scope enforced **inside the query** (`acting_organization!.<assoc>.find`); **Pundit** policies on predicate surfaces (funds/PII) + role gates (`authorize_admin!/forester!`); on-chain **AccessControl** roles (the anchor's admin — a keyless address) | `app/controllers/api/v1/`, `app/policies/`, `app/controllers/api/v1/base_controller.rb`, `contracts/*.sol` |
 | **A02** | Cryptographic Failures | **Argon2id** passwords; AES-256-CBC/AES-128-CCM, HMAC-SHA256, HKDF, **Ed25519**; **no MD5/SHA-1/DES/RC4**; `force_ssl`+HSTS; secret scrubbing | `app/models/concerns/has_argon2_password.rb`, `config/initializers/{filter_parameter_logging,sentry}.rb` |
 | **A03** | Injection | Strong-parameter **allowlists**; ActiveRecord parameterized queries; URI allowlist | `app/controllers/**` |
-| **A04** | Insecure Design | Fail-safe minting guard clauses; `manual_review` double-spend guard; boot-time `Web3NetworkGuard` (the positive-A-evidence slashing gate was removed by W2) | `app/services/blockchain_minting_service.rb`, `app/services/security/web3_network_guard.rb` |
+| **A04** | Insecure Design | Boot-time `Web3NetworkGuard` (the minting guard clauses and the `manual_review` double-spend guard were removed by W1; the positive-A-evidence slashing gate by W2) | `app/services/security/web3_network_guard.rb` |
 | **A05** | Security Misconfiguration | Strict **CSP** (nonce, `frame-ancestors 'none'`, `object-src 'none'`); `X-Frame-Options: DENY`, nosniff, Referrer/COOP/CORP/Permissions-Policy; secure cookies; HSTS preload; `RAILS_ALLOWED_HOSTS` | `config/initializers/{content_security_policy,session_store}.rb`, `config/application.rb` (security headers — SEC.35: measured live 2026-09-02, pinned by `spec/requests/security_headers_spec.rb`), `config/environments/production.rb` |
 | **A06** | Vulnerable & Outdated Components | **Dependabot** (5 ecosystems), **bundler-audit** + **Brakeman** in CI, **Slither** + **Aderyn**, **OpenSSF Scorecard**, **CodeQL** | `.github/dependabot.yml`, `.github/workflows/{ci,solidity_audit,scorecard}.yml` |
 | **A07** | Identification & Auth Failures | **Argon2id**; M2M **Ed25519** + `SETNX` nonce replay guard; one-time **recovery codes**; Rails 8 token expiry/invalidation; **Rack::Attack** Fail2Ban on 401/404 + per-IP throttle | `app/controllers/api/v1/m2m_auth_controller.rb`, `app/models/user.rb`, `config/initializers/rack_attack.rb` |
@@ -242,8 +237,9 @@ An assurance case is credible because it states what is **not** yet fully closed
 - **Secrets live in a running process on a host we do not physically control (at-rest ≠ runtime).** Anyone with
   root on that host reads `/proc/<pid>/environ`, so at-rest encryption cannot hide a secret that must be live
   in the process. The *unbounded-fraud* keys are being moved out of process memory — EVM signing → GCP-KMS
-  remote-signer (`SEC.17`, key never in-process); `PROVISIONING_MASTER_KEY` (the HKDF root that derives every
-  device key — higher blast-radius than the minter key; on compromise the derived Lorenz seed breaks the DCI
+  remote-signer (`SEC.17`, key never in-process) [⊕ W1, 2026-12-04: the minter key this was for left with the mint;
+  the anchor key stays a runtime secret in process]; `PROVISIONING_MASTER_KEY` (the HKDF root that derives every
+  device key — higher blast-radius than any chain key; on compromise the derived Lorenz seed breaks the DCI
   anti-fraud invariant for the whole flashed fleet until an SWD re-flash) → GCP-KMS-MAC + an Expand-only KDF
   (pre-mainnet, firmware-coordinated). **`RAILS_MASTER_KEY` belongs in the same sentence:** it unlocks the
   credentials vault and — via the entangled `secret_key_base` ([`06_04 §5.2`](06_04_Secrets_Checklist.md)) —
@@ -282,15 +278,14 @@ An assurance case is credible because it states what is **not** yet fully closed
 The claims above are backed by enforced, automated evidence — not by assertion:
 
 - **Tests.** RSpec with a hard SimpleCov gate (line 99% / branch 98%, plus per-group floors); Foundry
-  contract tests including the security invariants (`testRevert_cannotRemoveLastAdmin`,
-  `test_pause_allowsSlash`, `totalSupply() <= MAX_SUPPLY`); the firmware host suite run additionally under
+  tests of the anchor contract and its deploy script (`testRevert_cannotRemoveLastAdmin`,
+  `test_anchor_adminIsBurnAddressOnly`); the firmware host suite run additionally under
   **AddressSanitizer + UndefinedBehaviorSanitizer** on every CI run.
 - **Static analysis (SAST).** Brakeman (Rails) and cppcheck (firmware C) run in `ci.yml`, whose
   `CI passed` aggregate is a merge-required branch-protection check on `main` — a finding blocks the
   merge; cppcheck's MISRA C:2012 addon is opt-in and advisory, not part of the gate. Slither + Aderyn
-  (Solidity, fail-on-high), **Halmos + hevm** symbolic proofs (`test/symbolic/`; all four — SCC-only since the W4 cut — carry both engines) and **Foundry + Medusa**
-  property-fuzzing (`test/invariant/`, `test/medusa/`) add depth on the token contract; they
-  run in the separate `solidity_audit.yml`, whose **`Solidity passed` aggregate is a merge-required
+  (Solidity, fail-on-high) run on the anchor contract (the symbolic proofs and the invariant/Medusa fuzzing were
+  SCC-only and left with it in the W1 cut) in the separate `solidity_audit.yml`, whose **`Solidity passed` aggregate is a merge-required
   branch-protection check on `main`** (OPS.15, landed 2026-07-19) — each job also fails on its own
   findings, and a red audit now physically blocks the merge. CodeQL (default setup, 6 languages) and
   OpenSSF Scorecard report findings without being merge-required. The exact required-check surface (all
@@ -319,8 +314,8 @@ The claims above are backed by enforced, automated evidence — not by assertion
 - `SECURITY.md` — vulnerability reporting, scope, known limitations, release-artifact verification.
 - [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md) — AES modes, key management, IV, SE050, PQC roadmap.
 - [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning.md) — per-device key derivation.
-- [`05_02`](05_02_Proof_of_Growth_Pipeline.md) — telemetry → verification → mint, DCI (SEC.11), replay (SEC.10).
-- [`05_03`](05_03_Tokenomics_SCC_and_SFC.md) — token contracts, roles, supply cap.
+- [`05_02`](05_02_Proof_of_Growth_Pipeline.md) — residual page after the W1 cut (the mint step removed): telemetry → verification, DCI (SEC.11), replay (SEC.10), the anchored leaf formula (§E.60).
+- [`05_03`](05_03_Tokenomics_SCC_and_SFC.md) — residual page after the W1 cut: the standing-authority registry (testnet SCC roles until revocation, the anchor role) and the solc home.
 - [`05_05`](05_05_Slashing_and_Risk_Policy.md) — residual page after the W2 cut (slashing and its gate removed; insurance — W3): «do not punish the victim», the fabrication taxonomy, Field Audit, ground-truth protocol.
 - [`06_07` — CICD and Runbook Index](06_07_CICD_and_Runbook_Index.md) — supply-chain hardening (IaC policy); CI/CD inventory in [`06_07`](06_07_CICD_and_Runbook_Index.md).
 - [`00_07`](00_07_Action_Plan_Tracker.md) — open `SEC.*` / `FW.*` items and their status.

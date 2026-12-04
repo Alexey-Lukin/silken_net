@@ -2,15 +2,15 @@
 
 ## 🎯 Мета
 
-Зафіксувати механізм щотижневої фіналізації стану SilkenNet в Ethereum Mainnet. Один раз на тиждень `EthereumAnchorWorker` обчислює 32-байтний SHA-256 `state_root` із глобального стану PostgreSQL та записує його в смарт-контракт `StateRootAnchor`. Після запису стан вважається криптографічно незмінним.
+Зафіксувати механізм щотижневої фіналізації стану SilkenNet в Ethereum L1 (mainnet-контракту ще немає — §10). Після зрізу W1 (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)) якір — єдиний живий механізм модуля 05: мінту, гаманця й контрактів токена немає. Один раз на тиждень `EthereumAnchorWorker` обчислює 32-байтний SHA-256 `state_root` із глобального стану PostgreSQL та записує його в смарт-контракт `StateRootAnchor`. Після запису стан вважається криптографічно незмінним.
 
 ---
 
 ## ✅ Статус
 
-- **Поточний TRL:** TRL 8 — Механізм якорування повністю імплементовано (broadcast + confirmation-lifecycle → `:confirmed`/`:failed`/`:manual_review` + stuck-reconcile, [ARCH.66] §5.1).
-- **Цільовий TRL:** TRL 9 — ⚠️ **НЕ «deploy»**: mainnet-присутність із лімітом емісії та multi-sig настає вже на TRL 7-8; TRL 9 = доведена стабільна робота + зняття лімітів/DAO [⊕ 2026-12-03: DAO-половину знято зрізом W4 — нову подію 8→9 визначить founder разом із W1, [`00_03 §4.1`](00_03_TRL_Matrix_HIL_and_Beyond) ⊕] (⛔ не переписуй це на «TRL 9 = mainnet deploy»: та редакція суперечила корекції [`00_03 §4`](00_03_TRL_Matrix_HIL_and_Beyond), узгоджено 2026-08-22). Технічний маркер модуля лишається той самий: контракт на Ethereum Mainnet + перший щотижневий anchor підтверджено, per [`00_03`](00_03_TRL_Matrix_HIL_and_Beyond). Поточні gas-management + аудит-трейл у БД вже на рівні TRL 8.
-- **Відкрите:** Production gas-management tuning + Mainnet contract deploy → [`00_07`](00_07_Action_Plan_Tracker).
+- **Поточний TRL:** TRL 4 — присуд модуля 05 ([`00_03 §1`](00_03_TRL_Matrix_HIL_and_Beyond); ⚖️ founder 2026-12-04, «П4 — W1» Р3). Механізм імплементовано й покрито тестами (broadcast + confirmation-lifecycle → `:confirmed`/`:failed`/`:manual_review` + stuck-reconcile, [ARCH.66] §5.1), але свідчать про нього лише CI, Foundry і дублі RPC — за [`00_03 §4`](00_03_TRL_Matrix_HIL_and_Beyond) (c) це до TRL 4; підтверджених якорів нуль на всіх мережах, а після W4 (адмін без ключа) якір ще не розгортався. Подія 4 → 5 і хто її оголошує — [`00_03 §4.1`](00_03_TRL_Matrix_HIL_and_Beyond).
+- **Цільовий TRL:** TRL 9 — ⚠️ **НЕ «deploy»**: mainnet-присутність із лімітом емісії та multi-sig настає вже на TRL 7-8; TRL 9 = доведена стабільна робота + зняття лімітів/DAO [⊕ 2026-12-03: DAO-половину знято зрізом W4 — нову подію 8→9 визначить founder разом із W1, [`00_03 §4.1`](00_03_TRL_Matrix_HIL_and_Beyond) ⊕] [⊕ 2026-12-04: присуджено — 8 → 9 визначимо на TRL 8, відступ від «разом із W1» (⚖️ «П4 — W1» Р3)] (⛔ не переписуй це на «TRL 9 = mainnet deploy»: та редакція суперечила корекції [`00_03 §4`](00_03_TRL_Matrix_HIL_and_Beyond), узгоджено 2026-08-22). Технічний маркер модуля лишається той самий: контракт на Ethereum Mainnet + перший щотижневий anchor підтверджено, per [`00_03`](00_03_TRL_Matrix_HIL_and_Beyond). Найближчий маркер — подія 4 → 5 (рядок вище).
+- **Відкрите:** перший тестнет-якір після W4 (репетиція `script/DeployAnchor.s.sol` на Sepolia, новий якір слоту canopy), mainnet-деплой контракту і gas-management tuning → [`00_07`](00_07_Action_Plan_Tracker) DEPLOY-1; застосування W1 — DOC-T.131.
 
 ---
 
@@ -20,10 +20,10 @@
 |--------|------|
 | [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) | Мультичейн (L1 у стеку фіналізації) |
 | [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) | Pipeline (джерело state даних) |
-| [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Токеноміка; грошових сум у root більше немає ([DOC-T.131], §3) |
-| [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | Політика L2 reconcile/clawback (§3.3, до W1); слешинг знято зрізом W2 — грошових сум у якорі немає ([DOC-T.131], §3) |
+| [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Сторінка-залишок (токен знято зрізом W1): реєстр стоячих повноважень із рядками `ANCHOR_ROLE` і адміна якоря; дім версії solc |
+| [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | Сторінка-залишок: слешинг знято зрізом W2, clawback (§3.3) — зрізом W1; L2-ідея «дерево підписує корінь над власними записами» — §3.3 |
 | [`05_06` — Governance and DAO](05_06_Governance_and_DAO) | Сторінка-залишок: DAO знято зрізом W4; адмін якоря — адреса без ключа (§10), не Timelock |
-| [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Open backlog (Mainnet deploy, gas) |
+| [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | **Відкрите** (SSOT): DEPLOY-1 (перший тестнет-якір після W4, mainnet-деплой, gas) · DOC-T.131 (застосування W1) |
 
 ## 📑 Зміст
 
@@ -52,7 +52,7 @@ Ethereum L1 State Anchor — це **фінальна печатка** всьог
 
 1. Збирає стан із PostgreSQL: кількість активних дерев + корінь голів УСІХ ланцюгів AuditLog [ARCH.122] + timestamp → leaf0; корінь = Merkle над [leaf0] + субкорені кластерів (грошових сум немає — [DOC-T.131])
 2. Стискає його в 32-байтний SHA-256 хеш (`state_root`)
-3. Записує `bytes32` хеш у смарт-контракт `StateRootAnchor` на **Ethereum Mainnet** через Alchemy RPC
+3. Записує `bytes32` хеш у смарт-контракт `StateRootAnchor` на **Ethereum L1** через Alchemy RPC (тестнет — Sepolia; mainnet — після деплою контракту, §10)
 
 > **Архітектурний принцип:** Після запису в L1 стан SilkenNet вважається незмінним — будь-який аудитор може перевірити відповідність локальної бази даних зафіксованому хешу. Це перетворює SilkenNet із Web2-сервісу на криптографічно верифіковану систему.
 
@@ -362,7 +362,7 @@ rescue IOError => e
 
 **Проблема (до ARCH.66):** `anchor_to_l1!` ставив `:sent` і зупинявся — жоден воркер не опитував receipt, тож anchor **ніколи не досягав `:confirmed`**. Scopes `successful`/`latest_confirmed` вічно порожні; `block_number`/`gas_used` не заповнювались; double-anchor guard (`in_flight` = pending/sent AND `created_at > 1.week.ago`) деградував до 1-тижневого таймера — завислий `:sent` після 7 днів випадав із guard, і якщо старий tx колись приземлявся → ризик подвійного state_root.
 
-**Рішення** — поллер + backstop-cron (дзеркало `CeloConfirmationWorker`/ARCH.55, з L1-специфікою):
+**Рішення** — поллер + backstop-cron з L1-специфікою:
 
 ### `EthereumAnchorConfirmationWorker(anchor_id)`
 
@@ -374,9 +374,9 @@ Enqueue'иться `perform_in(30.seconds, anchor.id)` одразу після `
 | `:reverted` | `anchor.mark_failed!` + `silkennet_ethereum_anchor_reverted_total` |
 | `:pending` | `raise` → Sidekiq retry (ще в мемпулі) |
 
-- **Черга/retry:** `web3_low`, фіксований `sidekiq_retry_in { 180 }` × `retry: 60` ≈ 3-год горизонт (НЕ exponential — 100-Gwei cap може стопорити включення на години; money-path 15-20хв дав би хибну ескалацію).
-- **Reorg-depth gate:** «фінальна печатка» не confirm'иться на першому receipt (на відміну від money-path). Чекає `latest_block − receipt.blockNumber >= ETHEREUM_ANCHOR_MIN_CONFIRMATIONS` (default **64** ≈ 2 епохи post-Merge finality; ENV-tunable, `0`=off для dev/testnet). Недостатньо глибоко → на нормальному поллі `raise` (чекати), на фінальному re-check → `escalate` (retries вичерпано, людська звірка) — **gate діє І на final**, «печатка» не осідає на sub-finality блоці (slow-inclusion міг замайнити tx в останні хвилини на глибині < 64).
-- **Exhausted** (~3год поллінгу вичерпано) → **фінальний receipt re-check** (дзеркало `MintingRollbackService`: tx міг замайнитись в останній ретрай — сліпий escalate записав би підтверджений-on-chain anchor у `:manual_review` назавжди): `:confirmed`+finalized→`confirm!`, `:reverted`→`mark_failed!`, а `:pending`/shallow/anomalous-no-block→`escalate_to_review!` (`:manual_review`, людська звірка на etherscan). RPC-глюк під час re-check → `rescue`→escalate (не `:sent`-limbo). **НІКОЛИ blind re-broadcast** (поллер лише читає receipt; розштовхування застряглого = операторський same-nonce gas-bump — nonce персиститься перед broadcast, ↓ §nonce-persist). `:manual_review` виходить з `in_flight` → наступний тижневий seal не блокується.
+- **Черга/retry:** `web3_low`, фіксований `sidekiq_retry_in { 180 }` × `retry: 60` ≈ 3-год горизонт (НЕ exponential — 100-Gwei cap може стопорити включення на години; 15–20-хв горизонт дав би хибну ескалацію).
+- **Reorg-depth gate:** «фінальна печатка» не confirm'иться на першому receipt. Чекає `latest_block − receipt.blockNumber >= ETHEREUM_ANCHOR_MIN_CONFIRMATIONS` (default **64** ≈ 2 епохи post-Merge finality; ENV-tunable, `0`=off для dev/testnet). Недостатньо глибоко → на нормальному поллі `raise` (чекати), на фінальному re-check → `escalate` (retries вичерпано, людська звірка) — **gate діє І на final**, «печатка» не осідає на sub-finality блоці (slow-inclusion міг замайнити tx в останні хвилини на глибині < 64).
+- **Exhausted** (~3год поллінгу вичерпано) → **фінальний receipt re-check** (tx міг замайнитись в останній ретрай — сліпий escalate записав би підтверджений-on-chain anchor у `:manual_review` назавжди): `:confirmed`+finalized→`confirm!`, `:reverted`→`mark_failed!`, а `:pending`/shallow/anomalous-no-block→`escalate_to_review!` (`:manual_review`, людська звірка на etherscan). RPC-глюк під час re-check → `rescue`→escalate (не `:sent`-limbo). **НІКОЛИ blind re-broadcast** (поллер лише читає receipt; розштовхування застряглого = операторський same-nonce gas-bump — nonce персиститься перед broadcast, ↓ §nonce-persist). `:manual_review` виходить з `in_flight` → наступний тижневий seal не блокується.
 
 ### `StuckSentAnchorSweeperWorker` (cron `:40`, hourly)
 
@@ -392,7 +392,7 @@ Backstop, коли САМ поллер загинув до вичерпання 
 
 ### nonce-persist проти F2a double-send [companion]
 
-`anchor_to_l1!` персистить `nonce` broadcast'у в колонку `ethereum_anchors.nonce` **ПЕРЕД** `client.transact` (новий anchor → `client.get_nonce` pending-tag + persist; resume `:pending` → колонка вже заповнена, `get_nonce` НЕ кличеться) і передає його явним `nonce:` у `transact`. **F2a, яку закриває:** crash між broadcast і `update!(status: :sent)` лишає anchor `:pending` без `tx_hash`, а завислий tx — у мемпулі під тим nonce. Без персисту resume-гілка (double-anchor guard, `existing_anchor&.status_pending?`) кликала б авто-nonce: `eth_get_transaction_count(pending)` уже врахував би завислий tx → `nonce+1` → **другий незалежний on-chain запис** (обидва майнились би; контракт revert'нув би дубль через `rootTimestamps[root]==0` + 6-day `MIN_ANCHOR_INTERVAL`, але спалений gas + брехливий `:failed`). Persisted nonce → resume ре-броадкастить на ТОМУ Ж слоті → node відповідає `replace` / `already known` / `nonce too low` = **щонайбільше один on-chain tx на anchor**, не N+1. **Classify-and-escalate half** (без неї persist = напівфікс): ці node-rejection'и приходять як `Eth::Client::RpcError` (< `IOError`), тож service ловить їх у `rescue Eth::Client::RpcError` **ПЕРЕД** generic `rescue IOError`; на resume (`:pending` + персистований nonce) → `EthereumAnchor#escalate_pending_ambiguous!` → `:manual_review` (перший broadcast досяг мережі, `tx_hash` втрачено у crash-вікні → людська звірка за `address`+`nonce` на etherscan), а НЕ blind-retry чи `:pending`-orphan (поллер enqueue'иться лише після `:sent` → `tx_hash` ніколи не писався б, `detect_missed` рахував би тиждень як gap). Не-ambiguous `RpcError` (insufficient-funds/revert на fresh send) → `raise`. Дзеркало money-path (`transact_error_pre_broadcast?` / celo `AMBIGUOUS_PATTERNS`); `:manual_review` без `tx_hash` легітимний (presence-валідація лише для sent/confirmed). Поллер (↑) уже конвертував limbo у benign transient — nonce-persist прибирає й спалений-gas-хвіст. **Ніколи авто-gas-bump на resume**: «розстопорення» застряглого tx = операторський ручний same-nonce gas-bump (console). Дзеркало money-path, де intent-marker несе ту саму роль.
+`anchor_to_l1!` персистить `nonce` broadcast'у в колонку `ethereum_anchors.nonce` **ПЕРЕД** `client.transact` (новий anchor → `client.get_nonce` pending-tag + persist; resume `:pending` → колонка вже заповнена, `get_nonce` НЕ кличеться) і передає його явним `nonce:` у `transact`. **F2a, яку закриває:** crash між broadcast і `update!(status: :sent)` лишає anchor `:pending` без `tx_hash`, а завислий tx — у мемпулі під тим nonce. Без персисту resume-гілка (double-anchor guard, `existing_anchor&.status_pending?`) кликала б авто-nonce: `eth_get_transaction_count(pending)` уже врахував би завислий tx → `nonce+1` → **другий незалежний on-chain запис** (обидва майнились би; контракт revert'нув би дубль через `rootTimestamps[root]==0` + 6-day `MIN_ANCHOR_INTERVAL`, але спалений gas + брехливий `:failed`). Persisted nonce → resume ре-броадкастить на ТОМУ Ж слоті → node відповідає `replace` / `already known` / `nonce too low` = **щонайбільше один on-chain tx на anchor**, не N+1. **Classify-and-escalate half** (без неї persist = напівфікс): ці node-rejection'и приходять як `Eth::Client::RpcError` (< `IOError`), тож service ловить їх у `rescue Eth::Client::RpcError` **ПЕРЕД** generic `rescue IOError`; на resume (`:pending` + персистований nonce) → `EthereumAnchor#escalate_pending_ambiguous!` → `:manual_review` (перший broadcast досяг мережі, `tx_hash` втрачено у crash-вікні → людська звірка за `address`+`nonce` на etherscan), а НЕ blind-retry чи `:pending`-orphan (поллер enqueue'иться лише після `:sent` → `tx_hash` ніколи не писався б, `detect_missed` рахував би тиждень як gap). Не-ambiguous `RpcError` (insufficient-funds/revert на fresh send) → `raise`. `:manual_review` без `tx_hash` легітимний (presence-валідація лише для sent/confirmed). Поллер (↑) уже конвертував limbo у benign transient — nonce-persist прибирає й спалений-gas-хвіст. **Ніколи авто-gas-bump на resume**: «розстопорення» застряглого tx = операторський ручний same-nonce gas-bump (console).
 
 ### Observability
 
@@ -404,7 +404,22 @@ Backstop, коли САМ поллер загинув до вичерпання 
 
 ⛔ **Спостережуваність якоря живе в якорі, не в грошовому моніторі** (⚖️ founder 2026-11-28, «П4 — розшивання» — [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)): тижневий якір переживає зріз грошового шляху, тож семплер, його штамп і правило не залежать від `Treasury::MonitorService`. Спільне з грошовим шляхом, яке якір тримає й зріз не зносить: зі спільної бази Web3-воркерів — `RPC_TRANSIENT_ERRORS`, `with_web3_error_handling`, `within_rpc_limit` разом із тим, на що вони спираються в `ApplicationWeb3Worker`, і `Mrv::WINDOW_GRACE`; з газу — ґейджі `silkennet_oracle_balance` · `silkennet_oracle_balance_ratio`, лічильник `silkennet_treasury_check_errors_total` і правила на них, ключі алерту `oracle_balance_low` · `oracle_balance_recovered`, параметр `oracle_min_balance_eth`, черга `web3_low`. ⚠️ Перелік — те, що знайдено, не доведена повнота; і окремо — операторський зонд `rake treasury:balances`: він перебирає `Treasury::MonitorService::WALLETS` і домішує гаманець якоря, тож зріз монітора мусить лишити зонд із самим гаманцем якоря.
 
-> **Активація gated на деплой контракту** (SEC.1): `ETHEREUM_ANCHOR_CONTRACT`/`_PRIVATE_KEY` не задані → anchor-path структурно неактивний, тож `:sent` не досягається і обидва воркери natural-inert. Код pre-deploy готовий. F2a double-send закрито nonce-persist (↑ окремий під-розділ).
+⊕ **2026-12-04 — що якір тримає поза своїми файлами після W1** (машинне з преамбули «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell); вимір — розвідка коду W1, текст присуду вище не переписано). Зріз W1 зносить грошовий шлях, з яким якір ділив ці класи, тож вони лишаються в дереві заради якоря:
+
+- `Web3::OracleSigner` з роллю `:anchor` + `Web3::LocalEnvSigner` + `Web3::KeySigner#transact` — підпис транзакції якоря; KMS-гілку підписанта (`Web3::KmsSigner`, `Web3::KmsKey`) знято зрізом W1;
+- `Web3::RpcConnectionPool` — клієнт Ethereum (§6);
+- `Web3::FeePolicy` — гілка ethereum (стелі газу, §4);
+- `Web3::NodeAnswer::ALREADY_SUBMITTED` — відповідь вузла на повторну трансляцію (↑ §nonce-persist);
+- `Web3::EvmReceiptClassifier` — класифікація receipt у поллері (↑ `EthereumAnchorConfirmationWorker`);
+- `Web3::Explorer` — лінки експлорера; читає `Security::Web3NetworkGuard.chain_env`;
+- `RPC_ERRORS_TOTAL` і правило `sn-alert-rpc-errors`;
+- `EwsAlert.oracle_balance_low!` / `EwsAlert.oracle_balance_recovered!` — алерт газу гаманця якоря (↑ Observability);
+- `Mrv::TelemetryLeaf` + `lib/leaf_payload_shape.rb` — лист і його форма для субкоренів кластерів і lineage-вікон (§3, [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline));
+- половина `Security::Web3NetworkGuard` ([`04_02 §8`](04_02_Business_Logic_and_Services)) — `ALCHEMY_ETHEREUM_RPC_URL`, `ETHEREUM_ANCHOR_*`, `chain_env` (`WEB3_CHAIN_ENV`) і `WEB3_STRICT_MODE`; ключ якоря — `RUNTIME`, не boot-critical.
+
+⚠️ Як і перелік присуду вище, це знайдене, не доведена повнота: клас, який якір тримає, а цей перелік не назвав, піде разом із кодом W1 мовчки — тоді його голосом буде сюїта якоря на дереві зрізу.
+
+> **Активація gated на деплой контракту** ([`00_07`](00_07_Action_Plan_Tracker) DEPLOY-1; власний скрипт `script/DeployAnchor.s.sol` з W4): `ETHEREUM_ANCHOR_CONTRACT`/`_PRIVATE_KEY` не задані → anchor-path структурно неактивний, тож `:sent` не досягається і обидва воркери natural-inert. Код pre-deploy готовий. F2a double-send закрито nonce-persist (↑ окремий під-розділ).
 
 ---
 
@@ -532,7 +547,7 @@ Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 
 ```
 L8  Ethereum L1    ← ТИЖНЕВА ФІНАЛІЗАЦІЯ (цей модуль)
-L7  Polygon + DeFi ← SCC/SFC minting (05_03)
+L7  Polygon + DeFi ← ⚫ знято зрізом W1 (мінт SCC; SFC — W4)
 L6  Verification   ← (peaq, IoTeX, Filecoin — знято зрізом W5; 05_02)
 L5  Rails Backend  ← Telemetry, Services, Workers (04_xx)
 ```
@@ -555,7 +570,6 @@ L5  Rails Backend  ← Telemetry, Services, Workers (04_xx)
 |-----------|---------|
 | Довіра інституційних інвесторів | Без L1 anchor система = Web2 БД без криптографічних гарантій |
 | Регуляторний D-MRV compliance | ISO 14064 / Verra VCS вимагають незмінного audit trail |
-| Публічна верифікація SCC-атестацій | SCC токени без L1 finality не мають незалежної верифікації |
 
 ---
 
@@ -632,11 +646,11 @@ bin/rspec spec/services/ethereum/ spec/workers/ethereum_anchor_worker_spec.rb sp
 
 **Контракт НЕ змінився:** `storeStateRoot(bytes32)` приймає Merkle-корінь так само, як flat-хеш; legacy flat-маршрут (`root_version: 0`) знято [DOC-T.131] — v0-рядків не було (склад полів — ПОПРАВКА [ARCH.97] §3).
 
-**Паралель E.60, не вкладеність:** цей Eth-L1 weekly state-root і Polygon per-batch `archive_root` ([`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline)) — два незалежні якорі, що ділять ОДИН `MerkleTree` primitive (`lib/merkle_tree.rb`: sha256, RFC-6962 domain-sep 0x00/0x01, promotion непарного вузла — НЕ дублювання, анти-CVE-2012-2459; hash-of-hex; двоярусність = композиція verify×2 у споживачах); Polygon-нога = **✅ Фаза 1б SHIPPED 2026-07-19** (mint-anchored батч → `mint(bytes32)`; механіка — [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline), стан — [`00_07`](00_07_Action_Plan_Tracker) E.60). keccak / OZ-`MerkleProof` — upgrade-path лише за on-chain-verify споживача (YAGNI).
+**MerkleTree — один primitive** (`lib/merkle_tree.rb`: sha256, RFC-6962 domain-sep 0x00/0x01, promotion непарного вузла — НЕ дублювання, анти-CVE-2012-2459; hash-of-hex; двоярусність = композиція verify×2 у споживачах) — для тижневого state-root і lineage-вікон ([`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline)). Другий незалежний якір на тому самому primitive — Polygon per-batch `archive_root` (Фаза 1б, SHIPPED 2026-07-19: mint-anchored батч → `mint(bytes32)`) — знято зрізом W1 разом із мінтом (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); тіло — тег `pre-w1-cut-2026-12-04`. keccak / OZ-`MerkleProof` — upgrade-path лише за on-chain-verify споживача (YAGNI).
 
-**L2 device-voice (чесна межа):** кластерний ярус НЕ дає per-tree піддерева (листя дерев перемішані всередині кластера) — майбутній L2-рунг ([`05_05 §3.3`](05_05_Slashing_and_Risk_Policy)) підписуватиме **власний per-tree корінь** (mint-window-подібний, MRV.1), не кластерний субкорінь.
+**L2 device-voice (чесна межа):** кластерний ярус НЕ дає per-tree піддерева (листя дерев перемішані всередині кластера) — майбутній L2-рунг ([`05_05 §3.3`](05_05_Slashing_and_Risk_Policy)) підписуватиме **власний per-tree корінь** (за формою lineage-вікна, MRV.1), не кластерний субкорінь.
 
-**Стан/фазування:** [`00_07`](00_07_Action_Plan_Tracker) ARCH.12 (обидві фази SHIPPED 2026-07-19; residuals-⚖️ — дім E.60).
+**Стан/фазування:** [`00_07`](00_07_Action_Plan_Tracker) ARCH.12 (обидві фази SHIPPED 2026-07-19; residuals-⚖️ — дім E.60). ⊕ 2026-12-04: Фазу 1б знято зрізом W1.
 
 ### Anchor-транспорт: baseline direct-L1; AVS відхилено; довготривала тривкість (far-horizon)
 
