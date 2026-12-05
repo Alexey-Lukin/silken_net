@@ -1,6 +1,6 @@
 ---
 name: picogk
-description: "Use when working on the silken_net Code-as-CAD surface — PicoGK voxel/SDF geometry generation in tools/cad/ (the Ti-coin coupon, the Zone-1 gyroid anode, the mechanical lock, the cathode flange, the PEEK radome) and the CEM (Computational Engineering Model) manifests that drive them. Examples: 'generate the gyroid anchor', 'add a CEM part / per-species SKU', 'change anchor Ø / porosity / pore period', 'why does the anchor crash with «outside value 0»', 'build the Ti-coin STL', 'make a factory drawing / DXF', 'add a surface-finish or coating note to a CEM', 'what is the anchor lattice stiffness / run the FEA', 'is this feature resolvable at this voxel', 'set up the .NET CAD project'. Also covers the voxel-FE elasticity tract (`fea`, `fea --fit` → Gibson-Ashby C/n; its canon pin fea_canon_sync was cut by Б2 — the anchor family follows in the CAD cut); the resolution-adequacy and local-verify gates (`dotnet run -- verify`); the CEM provenance gate (every numeric field carries a declared ground); and the engineering-drawing tract (`draw <cem>` → SVG for people + DXF for the factory, an absent field prints NOT SPECIFIED IN CEM, the committed gallery under docs/images/cad lags its generator unless re-run). Gotcha bodies in gotchas.md — open it before touching a generator, a manifest, draw, fea or verify; task recipes in tasks.md — open it before any CAD task. Routes to 01_02 §6 (stack, Noyron methodology, drawing norm) + 01_01 §5 (anchor geometry) + tools/cad/README; does not restate."
+description: "Use when working on the silken_net Code-as-CAD surface — PicoGK voxel/SDF geometry generation in tools/cad/ (live: the Ti-coin coupon and the PEEK radome; frozen since Б2: the cathode flange, the mechanical lock, the Zone-2 sleeve and the flange↔radome assembly) and the CEM (Computational Engineering Model) manifests that drive them. Examples: 'build the Ti-coin STL', 'add a CEM part', 'make a factory drawing / DXF', 'add a surface-finish or coating note to a CEM', 'is this feature resolvable at this voxel', 'why does a part crash with «outside value 0»', 'set up the .NET CAD project'. ⛔ The gyroid anode and its voxel-FE, cell-shape and topology tracts left with the three-zone anchor (⚖️ Б2, 01_03 §4; bodies at tag pre-b2-cut-2026-12-04) — the anchor_zone1 manifests stay only as data for in-silico 58 and 77. Also covers the resolution-adequacy and local-verify gates (`dotnet run -- verify`); the CEM provenance gate (every numeric field carries a declared ground); and the engineering-drawing tract (`draw <cem>` → SVG for people + DXF for the factory, an absent field prints NOT SPECIFIED IN CEM, the committed gallery under docs/images/cad lags its generator unless re-run). Gotcha bodies in gotchas.md — open it before touching a generator, a manifest, draw or verify; task recipes in tasks.md — open it before any CAD task. Routes to 01_02 §6 (stack, Noyron methodology, drawing norm) + tools/cad/README; does not restate."
 ---
 
 # PicoGK Code-as-CAD (`tools/cad`)
@@ -23,13 +23,13 @@ algorithm*, not generative ML — an agent writes the generator, the generator c
 | `tools/cad/docs/drawings_program.md` | Engineering-drawing program: CEM-native DXF (netDxf) + SVG, the ASME-Y14.5≠projection fix, lattice-as-inspection-card, phased §7 rollout |
 | `extern/.../README_ImplicitLibrary.md` | LEAP's own implicit/TPMS guide — reference only; the graded v2 did NOT use it (own SDF — `tasks.md` «Graded gyroid») |
 
-> Voxel/triangle counts, porosity AND the FE stiffness ratio all drift with voxel size — don't hardcode them ([[feedback_no_volatile_counts]]); MEASURE via `verify` (geometry) or `fea --sweep` / `fea --fit` (stiffness AND the Gibson-Ashby coefficients — the element error is one-signed only within ONE run (its sign does not carry to a ratio of runs or a fitted `C`) — the staircase changes the body and no specimen shows its sign (the cube is phase-locked, gotcha #16; on the HW.33 geometry the part's own four-row sweep is not monotone — `/6` below `/8` on both axes, its porosity stepping with it) — and the FITTED `C` itself still moves with the step (the `01_01 §5.2` table), so nothing is quoted without its convergence ladder, or its step where it has none).
+> Voxel/triangle counts and porosity drift with voxel size — don't hardcode them ([[feedback_no_volatile_counts]]); MEASURE via `verify`.
 
 **State** lives in `00_07` (the items in the table above), not here; memory keeps the router `[[project_01_picogk_code_as_cad]]` (⊕ its journal twin `[[log_picogk_cad]]` — the BODIES, with their numbers), and the curator lessons born in CAD sit in their class homes (applying a ratified verdict → `[[feedback_verdict_lifecycle]]`) · `[[project_01_anchor_bus]]` (bus router + the PEEK-liner trap, gotcha #0) · `[[project_ebfc_q1_paper_program]]` (the Б1 tombstone-router: the Ti-coin bake-off this CAD fed was cut with EBFC, 2026-11-22).
 
 ## Gotchas Not Obvious From Docs
 
-**Bodies live in `gotchas.md` — open it before touching a generator, a CEM manifest, `draw`, `fea`
+**Bodies live in `gotchas.md` — open it before touching a generator, a CEM manifest, `draw`
 or `verify`.** Below is one generated line per gotcha: the line is the CARRIER, meant to stop you
 mid-action; the mechanism and the bounds are in the companion. Numbering is
 append-only (`0a` · `0b` · `4a` · `9b` are items of their own).
@@ -69,7 +69,7 @@ append-only (`0a` · `0b` · `4a` · `9b` are items of their own).
 
 ## Common Tasks
 
-**Recipes live in [`tasks.md`](tasks.md) — open it before you START any CAD task** (a part or SKU, the anchor geometry, the bus wire, a lattice, a drawing, a render, an FE or resolution run, `verify` or `converge`, an assembly audit, a submodule bump). They carry live verdicts and traps inline, so never work a task from memory of this skill.
+**Recipes live in [`tasks.md`](tasks.md) — open it before you START any CAD task** (a part, a drawing, a render, a resolution run, `verify`, an assembly audit, a submodule bump). They carry live verdicts and traps inline, so never work a task from memory of this skill.
 
 ## Source Files
 

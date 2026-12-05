@@ -32,31 +32,23 @@ for c in ti_coin cathode_flange zone2_sleeve; do
   run draw "cem/$c.json"
   cp "out/$c.drawing.svg" "$GAL/$c.drawing.svg"
 done
-# mechanical_lock.zone1/.zone3.json and anchor_zone1.<sku>.json carry an UNDERSCORE `name`
-# (mechanical_lock_zone1 / anchor_zone1_pine), so the output-artefact stem (out/<name>.*) does not equal
+# mechanical_lock.zone1/.zone3.json carry an UNDERSCORE `name`
+# (mechanical_lock_zone1), so the output-artefact stem (out/<name>.*) does not equal
 # the manifest filename stem — unlike the loop above.
-for c in mechanical_lock.zone1 mechanical_lock.zone3 anchor_zone1.pine; do
+for c in mechanical_lock.zone1 mechanical_lock.zone3; do
   run draw "cem/$c.json"
 done
 cp out/mechanical_lock_zone1.drawing.svg "$GAL/mechanical_lock_zone1.drawing.svg"
 cp out/mechanical_lock_zone3.drawing.svg "$GAL/mechanical_lock_zone3.drawing.svg"
-# One species SKU only: the seven anchor sheets differ solely in lattice numbers, and the gallery is a
-# published SNAPSHOT, not the deliverable set — the factory gets `draw` run per SKU. `pine` because the
-# 3D render and the section reveal below already use it, so the gallery stays one consistent part.
-cp out/anchor_zone1_pine.drawing.svg "$GAL/anchor_zone1_pine.drawing.svg"
 
 # ⚠️ The renders are NOT byte-deterministic (a viewer screenshot), so this step churns PNGs even when no
 # geometry moved. The drawings above are pure string/entity build and ARE deterministic. If you only
 # changed `Drawing.cs` or a CEM's notes, run just the drawings loop and `git checkout` any PNG noise —
 # committing a re-render that means nothing costs review attention on the one diff that does mean something.
 echo "▸ 3D renders (PicoGK → TGA)…"
-for c in ti_coin cathode_flange anchor_zone1.pine anchor_assembly; do
+for c in ti_coin cathode_flange anchor_assembly; do
   run render "cem/$c.json"
 done
-
-echo "▸ section reveals (the welded bus wire, 01_01 §1.4)…"
-run section "cem/anchor_zone1.pine.json"      # anode close-up: the lattice to the axis — printed without a core
-run section "cem/anchor_axial_stack.json"     # full path: wire from the anode top face → cathode channel → flange-top pad
 
 echo "▸ TGA → PNG (presentation-sized 1600px)…"
 for t in out/*.tga; do
