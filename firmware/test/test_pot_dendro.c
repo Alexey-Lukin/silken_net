@@ -175,24 +175,40 @@ TEST(test_adc_failure_on_second_half_keeps_wiper_drops_excitation)
 TEST(test_low_excitation_is_a_fault_not_a_reading)
 {
     PotDendroReading r;
-    mock(3071, 1000, -1);  PotDendro_Sense(&OPS, NULL, &r);   /* ключ не тягне чи верх на землі */
+    mock(2047, 1000, -1);  PotDendro_Sense(&OPS, NULL, &r);   /* ключ не тягне чи верх на землі */
     ASSERT_EQ(r.rc, POT_ERR_EXCITE);
     ASSERT_EQ(r.reading, POT_DENDRO_NONE);
     ASSERT_EQ(POWER, 0);
-    mock(3072, 1000, -1);  PotDendro_Sense(&OPS, NULL, &r);   /* поріг — ще вимір */
+    mock(2048, 1000, -1);  PotDendro_Sense(&OPS, NULL, &r);   /* поріг — ще вимір */
     ASSERT_EQ(r.rc, POT_OK);
+}
+
+TEST(test_one_kohm_track_behind_the_stand_resistor_is_a_reading)
+{
+    /* Обраний KTR-10 — 1 кΩ ± 10 % (посібник продавця), а стенд ставить 330 Ом захисту піна: верх
+     * доріжки отримує 4095·R/(R + 330) ≈ 2 996…3 150 відліків, і ключ GPIO забирає ще кілька
+     * відсотків. Колишній поріг ¾ шкали (3 072) різав цей діапазон — правильно підключений датчик
+     * давав би −2. Шток на 30 % ходу: показ той самий на кожному верху. */
+    PotDendroReading r;
+    static const uint32_t tops[] = { 2900, 3000, 3080, 3150 };
+    for (unsigned i = 0; i < sizeof tops / sizeof tops[0]; i++) {
+        mock(tops[i], tops[i] * 3u / 10u, -1);
+        PotDendro_Sense(&OPS, NULL, &r);
+        ASSERT_EQ(r.rc, POT_OK);
+        ASSERT_EQ(r.reading, 19656);   /* 0.3 × 65520 */
+    }
 }
 
 TEST(test_swapped_sense_and_wiper_inputs_fault_below_the_very_top)
 {
     /* PB3/PB4 — сусідні піни гребінки: переплутані, вони дають «збудження» = повзунок і «повзунок»
-     * = верх доріжки. Нижче ¾ ходу — −2, у верхній чверті — −3; число дає лише самий верх, де
+     * = верх доріжки. Нижче половини шкали — −2, вище — −3; число дає лише самий верх, де
      * повзунок і верх доріжки збігаються (стеля шкали — її видно в рядку). */
     PotDendroReading r;
     for (uint32_t x = 0; x <= 4000; x += 250) {
         mock(x, 4000, -1);
         PotDendro_Sense(&OPS, NULL, &r);
-        if (x < 3072) ASSERT_EQ(r.rc, POT_ERR_EXCITE);
+        if (x < 2048) ASSERT_EQ(r.rc, POT_ERR_EXCITE);
         else if (4000 > x + POT_DENDRO_OVER_LSB) ASSERT_EQ(r.rc, POT_ERR_RANGE);
         ASSERT_TRUE(r.rc != POT_OK || x + POT_DENDRO_OVER_LSB >= 4000);
     }
@@ -211,7 +227,7 @@ TEST(test_wiper_above_excitation_is_a_wiring_fault)
 TEST(test_reading_never_reaches_a_journal_sentinel)
 {
     PotDendroReading r;
-    for (uint32_t e = 3072; e <= 4095; e += 31)
+    for (uint32_t e = 2048; e <= 4095; e += 31)
         for (uint32_t w = 0; w <= e + POT_DENDRO_OVER_LSB; w += 17) {
             mock(e, w, -1);
             PotDendro_Sense(&OPS, NULL, &r);
@@ -232,6 +248,7 @@ int main(void)
     RUN(test_adc_failure_on_wiper_powers_off_and_reads_none);
     RUN(test_adc_failure_on_second_half_keeps_wiper_drops_excitation);
     RUN(test_low_excitation_is_a_fault_not_a_reading);
+    RUN(test_one_kohm_track_behind_the_stand_resistor_is_a_reading);
     RUN(test_swapped_sense_and_wiper_inputs_fault_below_the_very_top);
     RUN(test_wiper_above_excitation_is_a_wiring_fault);
     RUN(test_reading_never_reaches_a_journal_sentinel);
