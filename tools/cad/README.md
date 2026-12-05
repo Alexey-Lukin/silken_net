@@ -199,7 +199,7 @@ protrusion), barb-count, and the shank's barb crests by azimuth on the built mes
 **Ti-coin A_electrode (shipped)** — `ti_coin` CEM → Ø16 disc, 1 face ≈ 2 cm² (01_03 §3.5); `verify` gates
 the projected `active_electrode_area_cm2` (|A−2.0|≤0.1) + an optional `active_window_diameter_mm` (an
 O-ring / lacquer defined-area cell — decouples A from the coin edge). Disc not square: RDE-ready, uniform
-radial j, no corner edge-effects (01_02 §2).
+radial j, no corner edge-effects (rationale: `01_01 §6.1` at tag `pre-b2-cut-2026-12-04`).
 
 **wallParam scan (shipped)** — `scan <anchor-cem>` sweeps the gyroid wall band → the CEM working window
 (the wallParam range that stays printable + open-pore + percolating). 🔴 **The window is

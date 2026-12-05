@@ -95,8 +95,8 @@ PH_KINETICS_SYGMUND = {
 
 V_OP = 0.5                   # V — EBFC operating voltage under load
 A_ELECTRODE = 2.0            # cm² — ONE face of the Ø16×1 mm Ti-coin COUPON (π·8² =
-# 2.01 cm²), never the anchor. Canon home docs/01_01 §6 ties the number to that face and
-# normalises j on the PROJECTED geometric area, because EAAE roughness r=10-50× makes the
+# 2.01 cm²), never the anchor. The face area lives in docs/01_02 §2; the rule that normalises
+# j on the PROJECTED geometric area (01_01 §6.1, now at tag pre-b2-cut-2026-12-04) holds because EAAE roughness r=10-50× makes the
 # real area unmeasurable (docs/01_02 §1.4). The Zone-1 gyroid anode is a different body by
 # 30-60×: the CAD `SpecificSurface` proxy puts it at 65-123 cm² depending on topology.
 # So every ABSOLUTE number derived from this constant is a coupon prediction, and the
