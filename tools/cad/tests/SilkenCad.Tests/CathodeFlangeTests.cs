@@ -45,12 +45,11 @@ public class CathodeFlangeTests
             {
                 "cathode_flange" => Cem.Parse<CathodeFlangeCem>(strJson),
                 "anchor_assembly" => Cem.Parse<AnchorAssemblyCem>(strJson).Flange,
-                "anchor_axial_stack" => Cem.Parse<AnchorAxialStackCem>(strJson).Capsule.Flange,
                 _ => null,
             };
             if (flange is not null) aFlanges.Add((Path.GetFileName(strPath), flange));
         }
-        Assert.True(aFlanges.Count >= 5, "the roster must reach the flange, the capsule assemblies and the axial stack");
+        Assert.True(aFlanges.Count >= 4, "the roster must reach the flange and the capsule assemblies");
 
         string[] aGrooved = [.. aFlanges
             .Select(f => (f.Name, Shank: CathodeFlange.ShankCem(f.Cem)))

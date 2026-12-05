@@ -248,39 +248,6 @@ internal sealed record AnchorCem
     public ToleranceSpec? Tolerances { get; init; }
 }
 
-// ISO 13314 compression coupon (canon 01_01 §5.2 (в), ⚖️ founder 2026-11-17; 00_07 HW.33): a plain cylinder of the
-// ANODE's lattice — same topology, same wall level — at ONE constant period, printed in the anodes' build. It is its
-// own kind and not an `anchor_zone1` manifest because the anode sheet prints anode callouts (bus wire, coating
-// boundary) and the `anchor_zone1.*` glob pins anode fields; the FIELD is not its own: `CompressionCoupon.Lattice`
-// maps this record onto an AnchorCem and `Zone1Anode.Gyroid` computes it — one implementation, never a second.
-// 🔴 Every geometry field is `required`: a manifest that omits one fails the parse by name instead of building from
-// a record default nobody chose (picogk #0a) — there IS no default here to be load-bearing. The two nullable fields
-// are absences with a meaning, and each prints loud on the sheet (picogk #11).
-internal sealed record CompressionCouponCem
-{
-    public required string Kind { get; init; }
-    public required string Name { get; init; }
-    public required float VoxelSizeMm { get; init; }
-    public required float DiameterMm { get; init; }
-    public required float LengthMm { get; init; }          // between the CUT end faces — the tested height, never the printed one
-    // Stock left on EACH end for the wire-EDM cut — a VENDOR input (kerf, plate removal), so no number of ours:
-    // null ⇒ `build` writes the finished geometry and the sheet asks for it; set ⇒ the body is printed longer by
-    // 2 × this, the lattice between the cut planes unchanged (`CompressionCoupon.Build`).
-    public float? EdmEndStockMm { get; init; }
-    public required float GyroidPeriodMm { get; init; }    // ONE period — no rim field: a constant lattice is the point of the specimen
-    public required float GyroidWallParam { get; init; }   // dimensionless LEVEL on network — the anode's meaning (AnchorCem.GyroidWallParam)
-    public required string Topology { get; init; }         // network | sheet — DECLARED, never defaulted (CompressionCoupon.Lattice refuses anything else)
-    public required float PorosityTarget { get; init; }    // the nominal `verify` aims at
-    // The band `verify` checks the coupon's CAD MODEL against — the ANODE's acceptance band (01_01 §5.2 · 01_02 §1.2), a choice of
-    // this application (the coupon verdict names no porosity criterion; the printed coupon's density is reported), carried as fields
-    // because no code home holds it: the anode's `verify` gates a wide sanity band and its golden, never this band.
-    public required float PorosityMin { get; init; }
-    public required float PorosityMax { get; init; }
-    public float? SlmMinWallMm { get; init; }              // vendor's minimum printable wall — the same input as AnchorCem.SlmMinWallMm, read by the same as-printed check
-    public ToleranceSpec? Tolerances { get; init; }
-    public NotesSpec? Notes { get; init; }
-}
-
 // Mechanical-lock shank (01_01 §4.3 A/B) — the §4.3 BLOCKER-3 lock against PEEK cold-flow creep
 // (HW.26): annular ratchet barbs on the solid Ti shank that press-fits into the PEEK sleeve. The DIN-471
 // ring as a backup was removed on BOTH ends ⚖️ 2026-09-18 (00_07 HW.26) and the Zone-3 groove with it; the
@@ -565,44 +532,4 @@ internal sealed record AnchorAssemblyCem
     // Components — reuse the per-part records (nested); defaults = the frozen Деталь-3 / Деталь-4 dims.
     public CathodeFlangeCem Flange { get; init; } = new();
     public RadomeCem Radome { get; init; } = new();
-}
-
-// Full anchor AXIAL stack (Zone 1 anode → Zone 2 PEEK sleeve → Zone 3 flange → Zone 4 radome, 01_01
-// §1 + §3). The SECOND integration artifact (after the capsule-end Assembly): it brings the WHOLE
-// anchor into one frame along its axis and MEASURES the PRESS-FIT interfaces no prior part ever proved
-// mate — Zone-1↔Zone-2 and Zone-2↔Zone-3. Like Assembly it is an AUDIT table, not a part pass/fail:
-// the press-fit findings are the real un-reconciled state (HW.8), surfaced as ⚠ + asserted by the pure
-// xUnit suite. Reuses the per-part records wholesale (nested) — Zone1 (AnchorCem) + Zone2 (Zone2SleeveCem)
-// + the existing capsule-end Assembly (AnchorAssemblyCem = flange+radome) — so it inherits every frozen
-// dim and the bayonet (Zone-3↔Zone-4) audit comes for free. Render uses the Zone-1 ENVELOPE (a solid
-// Ø11 rod), not the gyroid: a press-fit cares about the OD, not the internal porosity (that lives in
-// anchor_zone1 @0.1) — and it keeps the stack-scale 0.2 mm voxel safe (a ~0.25 mm gyroid wall would
-// fragment at 0.2). Z-datum = tree-side at z=0 (anode bottom) → capsule-side up.
-internal sealed record AnchorAxialStackCem
-{
-    public string Kind { get; init; } = "anchor_axial_stack";
-    public string Name { get; init; } = "anchor_axial_stack";
-    public float VoxelSizeMm { get; init; } = 0.2f;     // stack-scale (Ø15 × ~100 mm) — measures fit/interference, not porosity
-
-    // ⚖️ founder 2026-10-12 (00_07 HW.26 G1, branch (А)): the Zone-1 anode is the gyroid body (Zone1.LengthMm, the
-    // anchor_zone1 manifest) PLUS the solid shank of its lock — the lock manifest named below is the shank's one home —
-    // and the shank inserts WHOLE, so the insertion is no number of its own (the press fixture holds that depth, ⚖️ HW.26
-    // 2026-10-12 — the gyroid-to-shank step is zero on a Ø11 anode). Resolved at load from that lock (AxialStack.Load), never read from this manifest: a JSON key of this name is
-    // ignored, and an unresolved record throws on first use — loud absence, never a default. Until 2026-10-12 a
-    // placeholder `zone1_insertion_mm = 30` lived here: it put 30 mm of the 40 mm Zone-1 envelope inside the PEEK bore
-    // and only 10 mm in the sapwood (embedded depth 60 instead of 90) — the three-models conflict G1 resolved.
-    [JsonIgnore] public float? Zone1ShankLengthMm { get; init; }
-
-    // The Zone-1 lock that insertion is judged against — a FILENAME beside this manifest, never a copy of
-    // its numbers: the barb/groove geometry has one home, the lock manifest, and a nested MechanicalLockCem
-    // would fill every absent field from record defaults (gotcha #0a) — whose contact zone and shank length ARE
-    // the Zone-1 lock's, so a wrong or empty copy would still print the right window. null ⇒ the window
-    // prints as NOT SPECIFIED IN CEM. Resolved by AxialStack.Zone1Lock (00_07 HW.26).
-    public string? Zone1LockManifest { get; init; }
-
-    // Components — reuse the per-part records (nested); defaults = the frozen Zone-1 / Zone-2 dims + the
-    // capsule-end (flange + radome) sub-assembly (it carries its own mate strategy).
-    public AnchorCem Zone1 { get; init; } = new();
-    public Zone2SleeveCem Zone2 { get; init; } = new();
-    public AnchorAssemblyCem Capsule { get; init; } = new();
 }

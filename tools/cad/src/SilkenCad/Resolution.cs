@@ -50,18 +50,6 @@ internal static class Resolution
         if (dValueMm > 0.0) a.Add(new Feature(strPath, dValueMm, dVoxelMm, bDerived));
     }
 
-    internal static IReadOnlyList<Feature> Features(AnchorCem cem, double dVoxelMm, string strPrefix = "")
-    {
-        var a = new List<Feature>();
-        // The lattice's own metal is the thinnest thing in this part and no field declares it.
-        Add(a, strPrefix + "lattice_thickness", TopologyCrossChecks.LatticeThicknessMm(cem), dVoxelMm, bDerived: true);
-        // The bus WIRE Ø: an assembly dimension since the welded branch (⚖️ 2026-09-18, 00_07 HW.1) — the anode is
-        // printed with no core (Zone1Anode.InnerRadiusMm = 0), and the stack renders the wire from this field, so
-        // it is carried on whichever grid reads it. `Add` skips a zero, so a coupon declaring no wire declares nothing.
-        Add(a, strPrefix + "bus_rod_diameter_mm", cem.BusRodDiameterMm, dVoxelMm);
-        return a;
-    }
-
     internal static IReadOnlyList<Feature> Features(CathodeFlangeCem cem, double dVoxelMm, string strPrefix = "")
     {
         var a = new List<Feature>();
@@ -139,17 +127,4 @@ internal static class Resolution
         return a;
     }
 
-    internal static IReadOnlyList<Feature> Features(AnchorAxialStackCem cem, double dVoxelMm)
-    {
-        var a = new List<Feature>();
-        a.AddRange(Features(cem.Zone1, dVoxelMm, "zone1."));
-        a.AddRange(Features(cem.Zone2, dVoxelMm, "zone2."));
-        a.AddRange(Features(cem.Capsule, dVoxelMm, "capsule."));
-        // 🔴 The feature the incident was about, and it exists in no manifest: the rod threads the
-        // flange's channel, and what has to fit between them is the annulus, not either diameter.
-        double dRod = cem.Zone1.BusRodDiameterMm, dChannel = cem.Capsule.Flange.BoreDiameterMm;
-        if (dRod > 0.0 && dChannel > dRod)
-            Add(a, "capsule.flange.rod_channel_annulus", (dChannel - dRod) / 2.0, dVoxelMm, bDerived: true);
-        return a;
-    }
 }

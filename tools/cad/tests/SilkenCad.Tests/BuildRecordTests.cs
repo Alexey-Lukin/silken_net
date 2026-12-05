@@ -138,13 +138,15 @@ public class BuildRecordTests
         string strDir = Directory.CreateTempSubdirectory("br_grid_").FullName;
         try
         {
-            string strSrc = CemPath("anchor_zone1.pine.json");
+            // No shipped manifest carries a baseline since the anode SKUs' goldens left with their generator (Б2),
+            // so the baseline is written here, at the manifest's own grid, and the manifest is then re-voxelled.
+            string strSrc = CemPath("ti_coin.json");
             string strText = File.ReadAllText(strSrc);
             const string Old = "\"voxel_size_mm\": 0.1,";
             Assert.Equal(2, strText.Split(Old).Length);   // a TEXT edit with a uniqueness assert (picogk gotcha #19)
-            string strCem = Path.Combine(strDir, "anchor_zone1.pine.json");
+            string strCem = Path.Combine(strDir, "ti_coin.json");
             File.WriteAllText(strCem, strText.Replace(Old, "\"voxel_size_mm\": 0.05,"));
-            File.Copy(Path.ChangeExtension(strSrc, null) + ".golden.json", Path.Combine(strDir, "anchor_zone1.pine.golden.json"));
+            File.WriteAllText(Path.Combine(strDir, "ti_coin.golden.json"), "{ \"voxel_size_mm\": 0.1, \"porosity\": 0.0 }\n");
 
             JsonElement part = OnlyPart(RecordOf(null, strCem));
             Assert.Equal(JsonValueKind.Null, part.GetProperty("golden_metrics").ValueKind);

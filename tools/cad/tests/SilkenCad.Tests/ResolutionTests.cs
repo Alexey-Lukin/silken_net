@@ -11,37 +11,16 @@ public class ResolutionTests
     // feature is not on this list, so it reds — and a row that stops being under-resolved reds too
     // (see the dead-exemption pin below), because an exemption nobody re-measures is a graveyard.
     //
-    // ⚠️ DECLARED CEILING of the exemptions on the AUDIT MODELS. `anchor_assembly*` and
-    // `anchor_axial_stack` are instruments, not parts: their coarse grid is a deliberate speed choice,
-    // and the quantities they exist to produce (bayonet-Z mismatch, MATE-Ø, RF clearance, press-fit
-    // interference, insertion budget) do not read any of the features below. What is NOT built here is
+    // ⚠️ DECLARED CEILING of the exemptions on the AUDIT MODELS. `anchor_assembly*` are instruments,
+    // not parts: their coarse grid is a deliberate speed choice, and the quantities they exist to produce
+    // (bayonet-Z mismatch, MATE-Ø, RF clearance) do not read any of the features below. What is NOT built here is
     // the narrower check that would earn those rows honestly — "is every feature the audit MEASURES
     // adequately resolved" — so these rows rest on a reading of the code, not on a gate (founder verdict
     // 2026-09-17: not built, because nothing consumes it — basis and price in 01_02 §6).
     private static readonly Dictionary<string, string> Exempt = new()
     {
-        // The one PART manifest on the list, and it is a finding rather than an accommodation:
-        // `stepped` is the single SKU left on the retired sheet branch, whose 1.3 mm rim period gives
-        // a 0.157 mm wall. It was already known to be below the 200 µm SLM floor (most of its lattice
-        // metal is sub-floor — share: its golden, 01_02 §6); what this adds is that it is also below its
-        // OWN declared grid, i.e. every metric we hold for `stepped` is measured where the wall cannot be
-        // represented. It stands beside the ratified verdict: `stepped` is µ-LPBF only (01_01 §5.5).
-        ["anchor_zone1.stepped.json:lattice_thickness"] =
-            "sheet-branch rim wall 0.157 mm, below both the SLM floor and its own voxel — µ-LPBF only (01_01 §5.5)",
-
-        // The liner incident itself (00_07 HW.34, measured 2026-09-12). The clearance VERDICT is
-        // nominal arithmetic (`AxialStack.BusRodClears`), never a rendered measurement, so the audit's
-        // number is unharmed; what the grid cannot show is already printed by the audit's own ⚠ line.
-        ["anchor_axial_stack.json:capsule.flange.bus_liner_thickness_mm"] =
-            "the tube cannot land at voxel 0.2 — reported by the audit's own ⚠, 00_07 HW.34",
-        ["anchor_axial_stack.json:capsule.flange.rod_channel_annulus"] =
-            "the same 0.175 mm annulus, stated as the mechanism rather than the symptom — 00_07 HW.34",
-
         // Carried geometry on the audit models: rendered because the part record owns it, not because
         // the audit reads it. Each is above one voxel, so it exists in the grid and is merely coarse.
-        ["anchor_axial_stack.json:zone1.lattice_thickness"] = "audit measures the envelope, not the lattice wall",
-        ["anchor_axial_stack.json:capsule.flange.barb_height_mm"] = "axial retention, not a stack measurand",
-        ["anchor_axial_stack.json:capsule.radome.slot_clearance_mm"] = "bayonet entry slot, not a stack measurand",
         ["anchor_assembly.json:flange.barb_height_mm"] = "axial retention, not a capsule-end mate measurand",
         ["anchor_assembly.inboard.json:flange.barb_height_mm"] = "axial retention, not a capsule-end mate measurand",
         ["anchor_assembly.skirt.json:flange.barb_height_mm"] = "axial retention, not a capsule-end mate measurand",
@@ -51,17 +30,16 @@ public class ResolutionTests
         ["anchor_assembly.json:radome.rim_boss_socket_skin"] = "socket pocket skin 0.2 mm, not a capsule-end mate measurand",
         ["anchor_assembly.inboard.json:radome.rim_boss_socket_skin"] = "socket pocket skin 0.2 mm, not a capsule-end mate measurand",
         ["anchor_assembly.skirt.json:radome.rim_boss_socket_skin"] = "socket pocket skin 0.2 mm, not a capsule-end mate measurand",
-        ["anchor_axial_stack.json:capsule.radome.rim_boss_socket_skin"] = "socket pocket skin 0.2 mm, not a stack measurand",
-        // The flange carries the socket clearance too since 2026-09-14 (its groove radii are positioned off it):
-        // the same 0.3 mm the radome's row above exempts on the stack grid, for the same reason.
-        ["anchor_axial_stack.json:capsule.flange.slot_clearance_mm"] = "bayonet slot clearance mirrored on the flange, not a stack measurand",
     };
 
+    // The anode SKUs are frozen DATA for the in-silico models that read them (`58` · `77`): no generator builds them
+    // since Б2, so nothing is sampled at a voxel — kept off this roster by name, not skipped by a filter elsewhere.
     public static TheoryData<string> ShippedManifests()
     {
         var data = new TheoryData<string>();
         foreach (string strPath in Cem.ManifestFiles(CemFixtures.Dir(), "*.json"))
-            data.Add(Path.GetFileName(strPath));
+            if (!Path.GetFileName(strPath).StartsWith("anchor_zone1.", StringComparison.Ordinal))
+                data.Add(Path.GetFileName(strPath));
         return data;
     }
 
@@ -118,15 +96,11 @@ public class ResolutionTests
         return Cem.Kind(strJson) switch
         {
             "ti_coin" => Feat<TiCoinCem>(strJson, (c, v) => Resolution.Features(c, v), c => c.VoxelSizeMm),
-            "anchor_zone1" => Feat<AnchorCem>(strJson, (c, v) => Resolution.Features(c, v), c => c.VoxelSizeMm),
-            // The compression coupon IS the anode's lattice in another envelope — measured through the same record `verify` reads.
-            "compression_coupon" => Feat<CompressionCouponCem>(strJson, (c, v) => Resolution.Features(CompressionCoupon.Lattice(c), v), c => c.VoxelSizeMm),
             "mechanical_lock" => Feat<MechanicalLockCem>(strJson, (c, v) => Resolution.Features(c, v), c => c.VoxelSizeMm),
             "cathode_flange" => Feat<CathodeFlangeCem>(strJson, (c, v) => Resolution.Features(c, v), c => c.VoxelSizeMm),
             "radome" => Feat<RadomeCem>(strJson, (c, v) => Resolution.Features(c, v), c => c.VoxelSizeMm),
             "zone2_sleeve" => Feat<Zone2SleeveCem>(strJson, (c, v) => Resolution.Features(c, v), c => c.VoxelSizeMm),
             "anchor_assembly" => Feat<AnchorAssemblyCem>(strJson, (c, v) => Resolution.Features(c, v), c => c.VoxelSizeMm),
-            "anchor_axial_stack" => Feat<AnchorAxialStackCem>(strJson, Resolution.Features, c => c.VoxelSizeMm),
             var strKind => throw new Xunit.Sdk.XunitException(
                 $"{strFile} is kind '{strKind}', which this gate does not know — a new kind must be taught here, " +
                 "never skipped, or it ships unmeasured"),

@@ -433,7 +433,8 @@ public class DrawingTests
     // LAST of those changes, 00_07 HW.33 ·
     // the two assemblies = Phase-2 step 5, no factory contract). Any other kind must draw and carry its hash, so a new
     // kind that `draw` refuses reds here until its refusal is NAMED.
-    private static readonly string[] KindsDrawDeliberatelyRefuses = ["radome", "anchor_assembly", "anchor_axial_stack"];
+    // `anchor_zone1` — frozen data for the in-silico models that read it (`58` · `77`); no generator draws an anode since Б2.
+    private static readonly string[] KindsDrawDeliberatelyRefuses = ["radome", "anchor_assembly", "anchor_zone1"];
 
     public static TheoryData<string> ShippedManifests()
     {
@@ -572,19 +573,16 @@ public class DrawingTests
         finally { if (File.Exists(path)) File.Delete(path); }
     }
 
-    // The ring's origin is the bus wire, an ASSEMBLY dimension the flange manifest only declares (its home is 01_01 §1.4;
-    // the anchor SKUs and the stack carry it too). Two copies of one number share no source, so this keeps them one: a
+    // The ring's origin is the bus wire, an ASSEMBLY dimension the flange manifest only declares (its home was 01_01 §1.4;
+    // the anchor SKUs carry it too). Two copies of one number share no source, so this keeps them one: a
     // wire change that moves the anchors and not the flange would print a ring counted from a wire nobody welds.
     // MUTATION: change bus_rod_diameter_mm in cathode_flange.json (or in any anchor SKU) ⇒ reds, naming the manifest.
     [Fact]
-    public void Flange_Wire_Diameter_Is_The_Same_Wire_The_Anchors_And_The_Stack_Declare()
+    public void Flange_Wire_Diameter_Is_The_Same_Wire_The_Anchors_Declare()
     {
         float fFlange = Cem.Parse<CathodeFlangeCem>(File.ReadAllText(Path.Combine(CemDir(), "cathode_flange.json"))).BusRodDiameterMm;
         Assert.True(fFlange > 0f, "cathode_flange.json must declare the wire Ø the PEEK ring is counted from");
-        var others = CemFixtures.AnchorFiles().Select(f => (f, CemFixtures.Anchor(f).BusRodDiameterMm))
-            .Append(("anchor_axial_stack.json",
-                     Cem.Parse<AnchorAxialStackCem>(File.ReadAllText(Path.Combine(CemDir(), "anchor_axial_stack.json"))).Zone1.BusRodDiameterMm))
-            .ToArray();
+        var others = CemFixtures.AnchorFiles().Select(f => (f, CemFixtures.Anchor(f).BusRodDiameterMm)).ToArray();
         Assert.NotEmpty(others);
         string[] aDiffer = [.. others.Where(o => o.Item2 != fFlange).Select(o => $"{o.Item1}: Ø{o.Item2}")];
         Assert.True(aDiffer.Length == 0, $"the flange counts its ring from Ø{fFlange}, but:\n  {string.Join("\n  ", aDiffer)}");
@@ -1042,92 +1040,6 @@ public class DrawingTests
         return data;
     }
 
-    // The round-trip row picgok gotcha #11 prescribes for every new `draw` kind: read the REAL manifest,
-    // assert every non-empty note reaches the DXF through the writer's own DxfSafe mapping.
-    [Theory]
-    [MemberData(nameof(ShippedAnchorCems))]
-    public void Shipped_Anchor_Cem_Notes_Reach_The_Dxf_Verbatim(string strFile)
-    {
-        var cem = Cem.Parse<AnchorCem>(File.ReadAllText(Path.Combine(CemDir(), strFile)));
-        string path = Path.Combine(Path.GetTempPath(), $"anchor_roundtrip_{Guid.NewGuid():N}.dxf");
-        try
-        {
-            Assert.True(Drawing.AnchorZone1Dxf(cem, "test", strFile, path));
-            string dxf = File.ReadAllText(path);
-
-            var fields = new[] { cem.Notes?.Material, cem.Notes?.Process, cem.Notes?.SurfaceFinish,
-                                 cem.Notes?.PostProcess, cem.Notes?.CoatingRestriction,
-                                 cem.Notes?.LatticeSpec, cem.Notes?.Inspection }
-                         .Where(v => !string.IsNullOrWhiteSpace(v)).ToArray();
-            Assert.NotEmpty(fields);   // counter-lamp: an empty NotesSpec would make the loop vacuous
-            foreach (string? v in fields) Assert.Contains(Drawing.DxfSafe(v!), dxf);
-
-            Assert.DoesNotContain("NaN", dxf);
-            // The SSOT row names the REAL manifest filename, never cem.Name: every anchor_zone1.<sku>.json
-            // carries the underscore form ("anchor_zone1_pine") where the file uses a dot — the same false
-            // pointer already paid for on ti_coin and mechanical_lock (HW.1, 2026-09-09).
-            Assert.Contains($"SSOT cem/{strFile}", dxf);
-            Assert.DoesNotContain($"SSOT cem/{cem.Name}.json", dxf);
-        }
-        finally { if (File.Exists(path)) File.Delete(path); }
-    }
-
-    // 🔴 THE pin of this sheet, and it guards a REFUSAL rather than a value. 01_02 §3.6 splits Zone 1
-    // into two rows with opposite coating permissions, and the surface dividing them is not a manifest
-    // field and is not derivable from the geometry drawn here. A future layout pass that "tidies" the
-    // leader away, or a helpful default that draws a boundary circle, would turn the sheet from a
-    // question into a fabricated instruction — on the one artefact that reaches a shop floor.
-    // Mutation-verified: delete the Insert(1, …) in AnchorNotes and this reds alone.
-    [Fact]
-    public void Anchor_Sheet_Refuses_The_Coating_Zone_Boundary_Out_Loud_In_Both_Readers()
-    {
-        var cem = Cem.Parse<AnchorCem>(File.ReadAllText(Path.Combine(CemDir(), "anchor_zone1.pine.json")));
-        string svg = Drawing.AnchorZone1(cem, "test", "anchor_zone1.pine.json");
-        string flat = FlattenSvgText(svg);
-        Assert.Contains($"coating zone boundary: {Drawing.NotSpecified}", flat);          // on the view
-        Assert.Contains($"Coating zone boundary: {Drawing.NotSpecified}", flat);          // in the notes
-
-        string path = Path.Combine(Path.GetTempPath(), $"anchor_boundary_{Guid.NewGuid():N}.dxf");
-        try
-        {
-            Assert.True(Drawing.AnchorZone1Dxf(cem, "test", "anchor_zone1.pine.json", path));
-            // The DXF has no leader geometry, so the refusal must ride as prose — the two readers may
-            // differ in FORM, never in what they are told (01_02 §6, the inverted-risk half).
-            Assert.Contains(Drawing.DxfSafe($"Coating zone boundary: {Drawing.NotSpecified}"), File.ReadAllText(path));
-        }
-        finally { if (File.Exists(path)) File.Delete(path); }
-    }
-
-    // Canon 01_02 §6: the gyroid is a SPEC CALLOUT on an envelope, never drawn cell-by-cell — over-drawing
-    // a PBF lattice promises a precision nobody measures (acceptance = Archimedes + µCT, ISO/ASTM 52900).
-    // The sheet must therefore say what the lattice IS and draw only the envelope. `drawings_program.md §4`
-    // used to prescribe an SDF cross-section and was RECONCILED to canon the same day (00_07 HW.1) — so this pin
-    // is no longer guarding against a doc that disagrees, it is the carrier of the canon side itself: a later
-    // "let's sample the SDF" pass has to argue with canon rather than drift into it.
-    [Fact]
-    public void Anchor_Sheet_Carries_The_Lattice_As_A_Callout_And_Never_As_A_Drawn_Profile()
-    {
-        var cem = Cem.Parse<AnchorCem>(File.ReadAllText(Path.Combine(CemDir(), "anchor_zone1.pine.json")));
-        string svg = Drawing.AnchorZone1(cem, "test", "anchor_zone1.pine.json");
-        Assert.Contains("topology network", FlattenSvgText(svg));
-        Assert.Contains("SPEC, not drawn", FlattenSvgText(svg));
-        // Envelope + the two centre-cross dashes only (no core circle since the welded branch, 2026-09-18): a sampled
-        // lattice contour would be hundreds.
-        Assert.True(Regex.Matches(svg, "<circle").Count <= 4, "the lattice must not be drawn cell-by-cell (01_02 §6)");
-    }
-
-    // The porosity TARGET is the generator's goal; canon carries two porosity numbers, ratified 2026-09-17
-    // (01_01 §5.2): 65 % is the nominal, the factory is judged by 60–70 %, and a graded part is judged as a whole. The target is none of those, and printed bare on an acceptance contract it
-    // would pass for the band — so the sheet must deny it in the same breath.
-    [Fact]
-    public void Anchor_Sheet_Never_Prints_The_Porosity_Target_As_An_Acceptance_Band()
-    {
-        var cem = Cem.Parse<AnchorCem>(File.ReadAllText(Path.Combine(CemDir(), "anchor_zone1.pine.json")));
-        string flat = FlattenSvgText(Drawing.AnchorZone1(cem, "test", "anchor_zone1.pine.json"));
-        Assert.Contains("Porosity TARGET 65 %", flat);
-        Assert.Contains("NOT the acceptance band", flat);
-    }
-
     // 🔴 The interference line used to append a hard-coded "(Lamé, E_PEEK-aware)" to a number the CEM
     // supplies — while zone2_sleeve.json's own `fit` string names the same 5–34 µm as an ISO 286 read and
     // claims NO table class, which is the truth (lib/constants.py: H7 0/+18 + r6 +23/+34, 00_07 HW.3). Canon 01_01 §4.2 requires the drawing's µm to come
@@ -1192,13 +1104,8 @@ public class DrawingTests
     }
 
     [Fact]
-    public void Shipped_Anchor_And_Sleeve_Draw_No_Text_Outside_The_Frame()
+    public void Shipped_Sleeve_Draws_No_Text_Outside_The_Frame()
     {
-        foreach (string strFile in Cem.ManifestFiles(CemDir(), "anchor_zone1*.json"))
-        {
-            var cem = Cem.Parse<AnchorCem>(File.ReadAllText(strFile));
-            AssertEveryLineIsInsideTheFrame(Drawing.AnchorZone1(cem, "test", Path.GetFileName(strFile)));
-        }
         var sleeve = Cem.Parse<Zone2SleeveCem>(File.ReadAllText(Path.Combine(CemDir(), "zone2_sleeve.json")));
         AssertEveryLineIsInsideTheFrame(Drawing.Zone2Sleeve(sleeve, "test"));
     }
