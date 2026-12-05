@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.12.0](https://github.com/Alexey-Lukin/silken_net/compare/v0.11.0...v0.12.0) (2026-12-05)
+
+
+### Features
+
+* **FW.70 · порт радіо на mini:** образ-доказ лінку зі справжнім SubGHz-драйвером — 10 000 Б Flash, 472 Б RAM ([1b22e16](https://github.com/Alexey-Lukin/silken_net/commit/1b22e167766bd154b880edf15834163a71bd3041))
+* **memory-gate:** TWINROWLESS · TWINCLASH · TWINFORM — другий напрямок пари «хаб ⟷ журнал-близнюк» ([c580bd6](https://github.com/Alexey-Lukin/silken_net/commit/c580bd69e760ce34968748e524349956c902753b))
+* **W2 · DOC-T.131:** слешинг і спалення знято — виконавець, добовий суд договорів, форфейтура, колонка штампу й рента одним комітом ([e0222c2](https://github.com/Alexey-Lukin/silken_net/commit/e0222c20d7b24b50567e0ea46c1adeb2663fc46e))
+* **W4 · DOC-T.131:** on-chain-синк параметрів знято — межі в SystemParameter::BOUNDS, воркер, крон, метрика, алерт і гейти GOV.2/GOV.3 геть ([b33c66e](https://github.com/Alexey-Lukin/silken_net/commit/b33c66eb77a6cbeb59269160533b108ab8f54987))
+* **W4 · DOC-T.131:** контракти DAO знято — SilkenGovernor, ProtocolParameters, SFC; якір — власний скрипт з адміном без ключа ([47c8d6c](https://github.com/Alexey-Lukin/silken_net/commit/47c8d6c3c62f25f110e04e6a5cc8cdb8c615c651))
+
+
+### Bug Fixes
+
+* **00_07 · HW.1:** операційні факти вендора й логістика founder-а — з публічного дерева в корпус памʼяті ([3c00024](https://github.com/Alexey-Lukin/silken_net/commit/3c00024e4386b4a83e4d361e0579e90d26844d42))
+* **00_07 · S2.4:** CI Docs червоний з 30ba6fd84 — факт зняття Grafana-сироти виїхав з рядка зі строком 2027-02-01 ([4d452b7](https://github.com/Alexey-Lukin/silken_net/commit/4d452b76695ae0de07fa3a8b203fc827c89e082b))
+* **01_04 §7 · 02_01 §5.2 · 01_02 §7 · 01_01 · 05_06 · Б2:** раунд фіксів після адверсара переселення ([fe65651](https://github.com/Alexey-Lukin/silken_net/commit/fe6565195208c0ae86ec58ebd1ca85842ad4f676))
+* **deploy · DEPLOY-1:** рецепт дня підйому після Фази ∅; сід сам створює партиції перед першим рядком ([04a6fcd](https://github.com/Alexey-Lukin/silken_net/commit/04a6fcd8cdf9f7cec35aef2dd6f91f1634ce5ed4))
+* **deploy-production · DEPLOY-1:** гард зупиненого стеку — реліз під Фазою ∅ знімає ланцюг сам ([3220259](https://github.com/Alexey-Lukin/silken_net/commit/32202597241acbd96b0a8435b3809e54048d70e7))
+* **deploy-secrets · DEPLOY-1:** присуд про старі ref-и — GitHub-секрет RAILS_MASTER_KEY видалено, сторож дає помилку на його повернення ([2475eb2](https://github.com/Alexey-Lukin/silken_net/commit/2475eb27e5ec14a9facea8daacbd34943e1f3610))
+* **DOC-T.131 · W3:** адверсар A — ключі рендера dClimate повернуто за правилом EwsAlert; money-алерт без «повтори страхову виплату»; коментарі пускачів слешингу ([9262831](https://github.com/Alexey-Lukin/silken_net/commit/9262831623440d9e06915193e7fed26390a9f940))
+* **DOC-T.131 · Б4 П1:** адверсар застосування — ⛔ у процитованій формі, «удруге» знято, межа відра — лише в домі присуду ([94cb022](https://github.com/Alexey-Lukin/silken_net/commit/94cb022f95fc637528b472565084aea910418580))
+* **DOC-T.131 · Б4 П2:** адверсар — поріг тиші «до bench-калібрування E.63» → «до періоду WUT» у домі (06_08 §1.3) і коді; інструменти стенда; самосуперечність ноги SILENCE-1 ([379be14](https://github.com/Alexey-Lukin/silken_net/commit/379be14727b72c574e3a53006edf04e68bb68f5b))
+* **DOC-T.131 · Б4:** адверсар — переказ механізму й ціни ери прибрано на користь вказівників; машинне позначено; зворотний вказівник SILENCE-1 → Б4 ([91a0b7a](https://github.com/Alexey-Lukin/silken_net/commit/91a0b7a3959216ef941659059516646d844b7f3c))
+* **DOC-T.131 · Б4:** адверсар раунду 4 — «як у Королеви» знято, майбутній час порогу, ⊕ у скілах — Б4 (не Б3), без «every frame» ([e8d130c](https://github.com/Alexey-Lukin/silken_net/commit/e8d130c80e635cdfe0ff10f91857a5c8724dd412))
+* **firmware #9 · CLAUDE.md §6 · HW.9 · листи HW.37:** адверсар коміту В — логер платить PVD лише за присудом, не за кодом сьогодні; рядок vcap — з умовою хімії ([34a54c9](https://github.com/Alexey-Lukin/silken_net/commit/34a54c900506a63fa619915d8e6dee6e6200262d))
+* **firmware/test · FW.70 · HW.54:** склеєний список цілей — дві сюїти випали з гейта в 7f3c545ec; склад списку тепер судиться, стендовий скрипт KTR — під сухою репетицією ([c369f62](https://github.com/Alexey-Lukin/silken_net/commit/c369f62e1f6da891d643d7bfa629949b8e5ec66a))
+* **FW.50 · 03_01 §1.4 · §1.8а · 02_04:** адверсар звуження — «живий канал» не перевизначено, вказівники під дільник = стан до звуження; висновки машини позначено ([46df135](https://github.com/Alexey-Lukin/silken_net/commit/46df13565f29d072a45bf9c8c632e441a30c88d3))
+* **FW.70 · факти модуля LE:** хуки радіо mini — плече LP, перемикач PA4/PA5, SMPS із CLKDE, свідки для стенда ([5c08ad6](https://github.com/Alexey-Lukin/silken_net/commit/5c08ad69ebaaa21ff5cdbefbe2d4e6e3dc3b760d))
+* **HW.12 · 01_03 §4 · DOC-T.131:** адверсар архіву — дослівний «Архів + поділ» у канон, адреси переведено, пропущені носії й квантори ([6838d47](https://github.com/Alexey-Lukin/silken_net/commit/6838d47bf12d689da96be19ecd6dffddce2500aa))
+* **HW.12 · 01_03 §4:** адверсар раунду 2 — «П3» → «Архів + поділ», E.63 без живого замовлення, «там же» чесно, оплачене одним реченням ([c098167](https://github.com/Alexey-Lukin/silken_net/commit/c098167436d51a8f8fc34481eefff15283142163))
+* **HW.37:** адверсар поділу — модальність замість остаточності (мФ-клас · гібрид 🌿), бездомні факти вендорів, носії холодного краю, «П3» у ⛔-головах ([462f88e](https://github.com/Alexey-Lukin/silken_net/commit/462f88eebf1ab476924a9399191af515d43a70c2))
+* **HW.37:** адверсар раунду 2 — «лише» знято (повернення: мФ-клас стенда HW.54 або гібрид 🌿), переказ технолога — лише входи розводки, кеші й вказівники аркуша радома ([0567400](https://github.com/Alexey-Lukin/silken_net/commit/05674000ff5c3e470a58745bf3b80848d67ba53c))
+* **HW.44 · FW.50 · 00_03 §3.5:** адверсар архіву — нога «кінець життя елемента» з умовами й поданням, пересторога RTC дослівно, без хибного GP 0 ([e24bda1](https://github.com/Alexey-Lukin/silken_net/commit/e24bda146c0075c189122010d86b35eb66a786f5))
+* **HW.44 · FW.50 · 00_03 §3.5:** адверсар раунду 2 — нога «кінець життя» з межами замість тверджень; рятувальник не «зупиняє» провал ([90304c2](https://github.com/Alexey-Lukin/silken_net/commit/90304c2b33c40bf0268846c29ce968ffb4f3e452))
+* **HW.7 · DOC-T.131:** адверсар архіву — ⛔ лише на мету під вузол, метод стенда ⏸; пастка перепайки CJMCU-2557 переселена; P-нога без голого «П3» ([a26b798](https://github.com/Alexey-Lukin/silken_net/commit/a26b7986806498673c681ce93fd5aa460adb6d0d))
+* **in_silico · 00_06 · skills · Б2:** раунд фіксів після адверсара листового зрізу — живі асерти 52, «гейт тримає» без гейта, тіла в живій деревині ([96bd52a](https://github.com/Alexey-Lukin/silken_net/commit/96bd52ab8244cc724f50f2eaffa7887b15422a80))
+* **SystemParameter:** категорії `lorenz` і `hardware` знято — писача не мали, а `lorenz` суперечив власному ⛔ ([ad51558](https://github.com/Alexey-Lukin/silken_net/commit/ad51558c7f7efffc2afe8de4d517d2754279fe11))
+* **W1 · DOC-T.131:** раунд фіксів після двох адверсарів застосування — сліпий гейт доставки, обовʼязковий ліміт газу, ⚖️ ARCH.84 відновлено, доми архівних рядків ([dd23725](https://github.com/Alexey-Lukin/silken_net/commit/dd2372567b350bee1ea54e42fdfca648a9175e3d))
+* **W2 · DOC-T.131 · SEC.17:** KMS-ключ слешера — ресурс за прапорцем, не наявний ключ ([7675892](https://github.com/Alexey-Lukin/silken_net/commit/76758923f4f67a4782346dcdeaed0597dfc5853f))
+* **W2 · DOC-T.131:** адверсар коду — ключ слешера знову під гейтами деплою, реєстр без вакуумного піна, межа ключів рендера ([6656964](https://github.com/Alexey-Lukin/silken_net/commit/66569640491aae700ae198a54038d09776516fff))
+* **W4 · 06_08 §4.5:** шапка deploy-smoke і роль деплоєра — без «трансферу ролей» ([74ebdac](https://github.com/Alexey-Lukin/silken_net/commit/74ebdacc3866b72505ec3c3d9f0baeb9d5ac76fc))
+* **W4 · DOC-T.131:** адверсар бекенд-коміту — межі BOUNDS накладаються на КОЖЕН запис, пін E.64 чесний, асерт №6 ганяє гілку спалення ([a3b43c5](https://github.com/Alexey-Lukin/silken_net/commit/a3b43c522b2122a417b88ee34a6024ddf4531abc))
+
+
+### Reverts
+
+* **deps:** prism 2.1.0 → 1.9.0 — refract 1.1.0 (під phlex) звертається до Prism::MissingNode, знятого в prism 2.0; бут з eager load падав, `CI · Code` на main червоний ([af1b3b4](https://github.com/Alexey-Lukin/silken_net/commit/af1b3b442440a073eee187b8ec672dca1005fa47))
+* **FW.70:** драйвер датчика пілота переповнив FLASH образу mini на тулчейні CI на 204 Б — CI · Code червоний ([bb8d861](https://github.com/Alexey-Lukin/silken_net/commit/bb8d861f861a9a56a654c6f208197255cc52462b))
+
 ## [0.11.0](https://github.com/Alexey-Lukin/silken_net/compare/v0.10.0...v0.11.0) (2026-11-26)
 
 
