@@ -188,6 +188,7 @@ the pre-split order, append-only since — cite `dependency-update #N`.
 65. Знято зі зрізом W5 (DOC-T.131, 2026-11-30): тулчейна субграфа, чий блок `overrides` ця гоча обґрунтовувала, більше немає
 66. A gem that stops `require`-ing a library FOR you is masked by EXAMPLE ORDER — the full suite stays green, the isolated consumer goes red
 67. The local suite never EAGER-loads, so a bump that breaks code reached only by eager load is green locally and red on CI
+68. A WATCH trigger that waits for an UPSTREAM release fires silently — and «same class, same ground» then dismisses an alert whose fix is already reachable
 
 <!-- /DEPUPDATE-GOTCHAS-INDEX -->
 
