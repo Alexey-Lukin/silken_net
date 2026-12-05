@@ -265,7 +265,7 @@
   bounds are all right there. Detect a cap with `bundle update <g>` «stayed the same» / `pip check`;
   revert an over-bump to the capped version. Live holder inventory → `00_07` OPS.22 WATCH («Мажори
   `bundle outdated`…»); env caps → the `tools/ml/environment.yml` and `requirements-conda-lock.in`
-  headers (dulwich: documented blocker + Scorecard dismiss-with-reason, re-check on every conda-lock bump).
+  headers (dulwich: documented blocker + Scorecard dismiss-with-reason, re-check on every conda-lock bump) [⊕ 2026-12-05: that cap is gone — conda-lock 4.0.5/4.1.0 released `dulwich`, `virtualenv` and `filelock`, taken in OPS.22's pass; the trap of missing such a release — #68].
 35. **GitHub caps `dismissed_comment` at 280 and answers 422 — send dismissals one by one, ≤280 BYTES, or one long reason half-applies the batch.** The two alert APIs take DIFFERENT reason vocabularies:
   `code-scanning/alerts/<n>` → `false positive` · `won't fix` · `used in tests`; `dependabot/alerts/<n>` →
   `not_used` · `tolerable_risk` · `inaccurate` · `no_bandwidth` · `fix_started`. Dismiss: `gh api -X PATCH
