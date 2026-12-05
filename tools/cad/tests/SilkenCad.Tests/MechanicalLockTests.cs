@@ -4,7 +4,7 @@ using System.Numerics;
 namespace SilkenCad.Tests;
 
 // Pure-logic golden tests for the §4.3 mechanical-lock shank — CEM parse + the ratchet/groove SDF math.
-// No PicoGK Library.Go (only the managed SDF), like the gyroid tests. The rendered gates (volume, barb
+// No PicoGK Library.Go (only the managed SDF). The rendered gates (volume, barb
 // count vs render, manifold) run in the `verify` CLI on a PicoGK runner.
 public class MechanicalLockTests
 {

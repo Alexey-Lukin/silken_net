@@ -377,8 +377,8 @@ H7S6_INTERF_DIA_MAX_UM = 34.0   # µm — max diametral interference (governs ho
 
 # Central bus rod (HW.34) — the monolithic conductor that threads the PEEK break to the pogo pad.
 # Canon 01_01 §1.4 freezes THREE diameters and only ONE of them is metal: rod Ø1.0 · cathode channel
-# Ø1.35 · liner 0.15 mm (rod + 2×liner = 1.30 < channel, i.e. 50 µm diametral clearance — CAD gate
-# `AxialStack.BusRodClears`, STRICT since 2026-09-11; the channel was opened from Ø1.30 by the clearance
+# Ø1.35 · liner 0.15 mm (rod + 2×liner = 1.30 < channel, i.e. 50 µm diametral clearance — the CAD gate
+# `AxialStack.BusRodClears`, STRICT from 2026-09-11 until Б2's CAD step removed it, so nothing gates it now; the channel was opened from Ø1.30 by the clearance
 # verdict, 00_07 HW.34, precisely because `<=` had been blessing a ZERO-clearance stack).
 # ⛔ Mechanics (σ ∝ 1/d³) and conduction (A ∝ d²) take the ROD — the rest of the channel is the
 # insulating liner, not metal. Substituting the channel here overstates every bending SF ×2.46 and the
@@ -387,7 +387,7 @@ D_BUS_ROD_MM = 1.0              # mm — 01_01 §1.4 frozen dims (mirror: cem/an
 
 # SLM minimum printable wall — a DEFAULT, not a constant: the real number is a property of the vendor's
 # machine and powder and arrives through the RFQ (`slm_min_wall_mm` in the anchor CEMs). Home of the
-# default: 01_01 §5.5. C# twin: `TopologyCrossChecks.CanonSlmMinWallMm`. ⚠️ It is a printability
+# default: 01_01 §5.5. Its C# twin `TopologyCrossChecks.CanonSlmMinWallMm` left with Б2. ⚠️ It is a printability
 # floor ONLY — on a load-carrying feature it bounds nothing structural, and on the Zone-3 flange, whose
 # route is ratified as CNC-from-bar ⊥ SLM + mandatory HIP (01_02 §1.7, 00_07 HW.23, 2026-09-18), it is
 # a floor for the SLM route only.

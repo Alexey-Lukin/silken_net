@@ -31,8 +31,8 @@ geometry** deterministically. Parity is on derived metrics, never the raw STL by
 
 | Path | What |
 |---|---|
-| `cem/*.json` | CEM manifests (Git-SSOT inputs) — e.g. `ti_coin`, `anchor_zone1.pine`; one `kind` discriminator per manifest — each kind is a record in `Cem.cs`, dispatched in `Program.cs` |
-| `src/SilkenCad/Program.cs` | CLI dispatch — ⛔ the verb roster is the `switch` in `Main`, never a list here (⚖️ founder 2026-10-17, DOC-T.123 — the list that stood here had gone stale); `dotnet run --project src/SilkenCad -- help` prints its human copy, kept beside it. `smoke` · `build` · `verify` · `probe` run headless through `RunHeadless` (the `Library.Go` wrapper); `draw` · `scan` · `fea` · `build-record` are pure-managed; `render`/`section` drive the native viewer. Per-verb recipes and traps live with the work: picogk `tasks.md` (`draw --vendor` — the vendor form, `docs/drawings_program.md` §8 item 5 · `fea --sweep`/`--ladder`/`--fit`/`--dilate` · `converge` · `render`/`section`), and gotcha #14 for `fea --fit` (a quoted row reproduces only with its FULL flag set) |
+| `cem/*.json` | CEM manifests (Git-SSOT inputs) — e.g. `ti_coin`, `radome`; one `kind` discriminator per manifest — each kind is a record in `Cem.cs`, dispatched in `Program.cs`. ⚫ `anchor_zone1.*` is the exception: its generator left with Б2, the record stays in `Cem.cs` because in-silico `58` · `77` read these files as data, and no verb builds them |
+| `src/SilkenCad/Program.cs` | CLI dispatch — ⛔ the verb roster is the `switch` in `Main`, never a list here (⚖️ founder 2026-10-17, DOC-T.123 — the list that stood here had gone stale); `dotnet run --project src/SilkenCad -- help` prints its human copy, kept beside it. `smoke` · `build` · `verify` · `probe` run headless through `RunHeadless` (the `Library.Go` wrapper); `draw` · `build-record` are pure-managed; `render`/`section` drive the native viewer. Per-verb recipes and traps live with the work: picogk `tasks.md` (`draw --vendor` — the vendor form, `docs/drawings_program.md` §8 item 5 · `render`/`section`) |
 | `src/SilkenCad/Cem.cs` | CEM records + JSON parse (snake_case). Engineering-drawing PMI lives here: optional `ToleranceSpec` (fits / interference µm / GD&T datums / a LIST of `Features` — a named feature with NO limits still renders, as loud absence) + `NotesSpec` (material/process/**post-process**/surface/coating-restriction/lattice-spec/inspection) on each part record — Noyron-native SSOT, fed to `draw` |
 | `src/SilkenCad/Drawing.cs` | CEM-native engineering drawings (`draw`): SVG (human) + DXF via netDxf (factory, opens in AutoCAD/Fusion); no PDF (never built — `docs/drawings_program.md` §3). Pure-managed; consumes the CEM `ToleranceSpec`/`NotesSpec` (zero hard-coded eng-text); `DrawingStandard` param (ISO 1st-angle default / ASME). Each kind is a `Drawing.X` + `Drawing.XDxf` pair — the roster and the add-a-kind checklist live in picogk `tasks.md` «Generate an engineering drawing»; an absent field prints loud (picogk #11). ⚠️ The SVG has a `viewBox` and therefore CLIPS; the DXF has no viewport and clips nothing — so a layout defect here always reads «reviewer sees LESS than the factory». The three symptoms of that (silent 22-char title-block truncation · title block drawn past the canvas · unwrapped notes running off the frame) are FIXED: truncation is announced (`… → NOTES` / `… → FOOTER`), notes word-WRAP, and the canvas height is COMPUTED from content. The rule survives the fix — check any notes/title-block change in BOTH readers |
 | `src/SilkenCad/TiCoin.cs` | Stage-2 in-vitro coupon — disc + eyelet (`01_02 §2`) |
@@ -48,7 +48,7 @@ geometry** deterministically. Parity is on derived metrics, never the raw STL by
 | `src/SilkenCad/Zone2Sleeve.cs` | Деталь 2 — Zone-2 PEEK thermal-break sleeve (bore Ø11 / OD Ø15 / 50 mm): plain hollow tube via `BasePipe` (press-fit, smooth bore; flange-shoulder deferred, bench-gated; no hex — the anti-rotation of `01_01 §4.3` C was dropped on its wind ground, ⚖️ 2026-10-03) |
 | `src/SilkenCad.Leap/` | vendored LEAP source compiled in (`ImplicitUsings` ON, warnings relaxed — not ours; picogk #6) |
 | `extern/LEAP71_{ShapeKernel,LatticeLibrary}` | git submodules (source-only; not on NuGet) |
-| `tests/SilkenCad.Tests/` | the HARD regression gate (pure-managed xUnit — CEM parse, SDF math, flood-fill, mate arithmetic, FE closed-form calibration, resolution adequacy). ⛔ Not a scaffold: `cad_smoke.yml` job `logic` runs it on every PR touching this tree |
+| `tests/SilkenCad.Tests/` | the HARD regression gate (pure-managed xUnit — CEM parse, SDF math, mate arithmetic, drawings, build record, resolution adequacy). ⛔ Not a scaffold: `cad_smoke.yml` job `logic` runs it on every PR touching this tree |
 | `global.json` · `Directory.{Build,Packages}.props` · `.editorconfig` | pinned SDK + CPM + lint |
 
 ## Verify locally
@@ -58,16 +58,16 @@ export PATH="$HOME/.dotnet:$PATH"            # .NET 10 SDK (pinned in global.jso
 cd tools/cad
 dotnet build SilkenCad.sln                                                  # 0W/0E
 dotnet run --project src/SilkenCad -- smoke                                 # foundation self-test
-dotnet run --project src/SilkenCad -- build  cem/anchor_zone1.pine.json     # → out/*.stl
-for f in cem/*.json; do case $f in *golden*|*_provenance*) continue;; esac; \
+dotnet run --project src/SilkenCad -- build  cem/ti_coin.json              # → out/*.stl
+for f in cem/*.json; do case $f in *_provenance*|*anchor_zone1.*) continue;; esac; \
   dotnet run --project src/SilkenCad -c Release -- build $f; done       # the WHOLE set → out/*.stl (seconds per part)
-dotnet run --project src/SilkenCad -- build  cem/anchor_axial_stack.json --parts   # + out/<name>.<part>.stl per body, all in the assembly frame (no collar modelled → radome overlaps flange; zone1 = solid envelope)
-dotnet run --project src/SilkenCad -- verify cem/anchor_zone1.pine.json     # → out/*.metrics.json (exit 0/1)
+dotnet run --project src/SilkenCad -- build  cem/anchor_assembly.json --parts      # + out/<name>.<part>.stl per body, all in the assembly frame
+dotnet run --project src/SilkenCad -- verify cem/radome.json               # → out/*.metrics.json (exit 0/1)
 dotnet run --project src/SilkenCad -- draw   cem/ti_coin.json               # → out/*.svg + *.dxf (engineering drawing, pure-managed)
-dotnet run --project src/SilkenCad -- render cem/anchor_zone1.pine.json     # → out/*.png (PicoGK viewer; needs a display — macOS desktop, not headless CI)
+dotnet run --project src/SilkenCad -- render cem/radome.json               # → out/*.png (PicoGK viewer; needs a display — macOS desktop, not headless CI)
 ```
 
-`out/` is gitignored, so an STL there is as old as the last time someone built it, and no gate sees it go stale — a manifest or a generator can move on while the file stays. Rebuild the whole set (above) before looking at the parts or attaching them to a letter; the full anchor along its axis is `anchor_axial_stack.stl`, the capsule end `anchor_assembly.stl`, and `--parts` on either writes each body beside it in the same frame (`out/<name>.<part>.stl`) together with the ⛔ lines of what the CEM does not model.
+`out/` is gitignored, so an STL there is as old as the last time someone built it, and no gate sees it go stale — a manifest or a generator can move on while the file stays. Rebuild the whole set (above) before looking at the parts or attaching them to a letter; the capsule end is `anchor_assembly.stl`, and `--parts` on it writes each body beside it in the same frame (`out/<name>.<part>.stl`) together with the ⛔ lines of what the CEM does not model.
 
 ## Gotchas (hard-won — read before touching the generators)
 
@@ -81,36 +81,11 @@ dotnet run --project src/SilkenCad -- render cem/anchor_zone1.pine.json     # �
 - **A FILLED (solid) body must come from ShapeKernel `voxConstruct`, NOT the SDF ctor.**
   The symptom is real (measured: a Ø11 shank read ~17 mm³ instead of ~1700), but the mechanism is a
   field left **OPEN at the bbox caps** — the old «narrow band excludes the core» reading was falsified
-  2026-09-12 (a CLOSED SDF solid renders at 99.7–99.8 %; picogk gotcha #9). The gyroid is closed by its
-  envelope intersect. `voxConstruct` stays the default because it cannot be got wrong by forgetting to close a field.
+  2026-09-12 (a CLOSED SDF solid renders at 99.7–99.8 %; picogk gotcha #9). (The gyroid anode, removed with Б2,
+  was closed by its envelope intersect.) `voxConstruct` stays the default because it cannot be got wrong by forgetting to close a field.
   Pattern: solid = `BaseCylinder().voxConstruct()`; thin features (barb ridges) = SDF `BoolAdd`
   (`MechanicalLock.cs`, the Ti-coin split). A `verify` solidity gate guards the regression.
-- **`ImplicitRadialGyroid` is degenerate near r=0** (cylindrical singularity) — use a
-  cartesian gyroid for small rods (still bicontinuous).
-- **Gyroid `wallParam` is DIMENSIONLESS** (the gyroid eq ∈ [-1.5, 1.5]), not mm; a clean
-  wall needs `wallParam ≪ amplitude`. **Porosity is voxel-dependent → MEASURE it** (a
-  coarse voxel under-resolves voids → falsely LOW porosity: 0.4–0.5 mm read 21–28 % where 0.1 mm reads ~65 %).
-- **Voxel-resolution floor:** sub-100 µm pores need voxel ~0.03 mm → huge grids. The Ø11
-  anode renders cleanly at 0.1 mm (pores ~2.5 mm); realistic 300→100 µm pores are the
-  HW.33 ceiling. ⚠️ **The printability half is TOPOLOGY-dependent and the `≈1.2 mm` this line
-  carried is the SHEET number** (measured 2026-09-12, `tools/in_silico/scripts/66_gyroid_ligament_thickness.py`):
-  at 65 % a sheet WALL is 0.12·period while a network LIGAMENT is 0.36·period, so at the 200 µm
-  SLM floor the minimum printable pore is **≈0.33 mm** on the shipped network branch. What still
-  holds: the 100–150 µm PERIPHERY is un-printable on both machines (500 µm clears SLM, 300 µm
-  clears µ-LPBF). `stepped` is the one SKU still on the sheet formulation, so 1.2 mm is live for
-  it. Ground + declared ceilings: `01_01 §5.5`.
-- **A continuous radial gradient keeps POROSITY only up to ~0.8× period ratio — and shears the CELL with height at any ratio:** a spatially-varying
-  frequency makes the SDF non-Eikonal (`|∇eq| ∝ f`); the parasitic `∇f·coord` term collapses
-  porosity (measured 67→42 % at period 2.5→1.3 mm). Keep continuous gradients gentle — and the
-  ~0.8× is a POROSITY bound (from one collapse, read on the whole part): until the HW.33 verdict Z was scaled by the same
-  2π/P(r), so the phase gained a z·k′(r) term that grows with height — a volume-keeping SHEAR of the
-  cell: the porosity by height stayed flat while, measured 2026-10-22 (`cellshape`), the top of every
-  period-graded SKU was compressed to 0.42–0.49 of its nominal along one axis, DA 3.3–4.3, and its specific surface rose to 1.30–1.44 of nominal; ⚖️ ratified and applied the same day (`00_07` HW.33 (в), `01_01 §5.5`):
-  one axial period, the rim's — the shipped part reads DA ≤ 1.25 at every height. For a
-  STRONG pore contrast use `topology: stepped` (µ-LPBF only, not an SLM candidate — `01_01 §5.5`; constant-period zones → distortion only at the
-  thin boundary ring). A phase-correct strong continuous gradient needs period-tensor/conformal
-  (Noyron/nTop-level), beyond this demo. **Per-shell porosity uses cumulative-diff** (thin rings
-  under-count metal on distorted geometry).
+- ⚫ **Lattice gotchas left with the gyroid anode** (⚖️ Б2): the radial-gyroid singularity near r=0, the dimensionless `wallParam`, the voxel floor and the topology-dependent printability, the non-Eikonal shear of a continuous radial gradient — their bodies are at tag `pre-b2-cut-2026-12-04` (this file and picogk `gotchas.md`). Measuring porosity per voxel, never quoting it, still holds for any part.
 - **`ImplicitUsings` must stay ENABLED** for `src/SilkenCad.Leap` (vendored LEAP source
   relies on implicit `using System` / `System.Collections.Generic`).
 - **`out/` + `imgui.ini` are gitignored** (derived / viewer runtime). Native runtime

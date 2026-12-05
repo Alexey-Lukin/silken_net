@@ -12,10 +12,10 @@ namespace SilkenCad;
 // cylinder, asymmetric ratchet teeth in the PEEK-contact zone, and a subtractive groove where HasGroove. Asymmetric
 // = a RATCHET — a shallow leading ramp (α, easy hot press-fit insert) and a steep trailing ramp (β, hard pull-out).
 //
-// The 4th from-scratch IImplicit in the house pattern (cf. the gyroid SDFs in Zone1Anode), chosen over
+// The 4th from-scratch IImplicit in the house pattern (cf. the gyroid SDFs of Zone1Anode, removed with Б2), chosen over
 // ShapeKernel BaseRevolve+LineModulation whose fixed nLengthSteps aliases the steep β edge: an analytic
 // SDF resolves at voxel scale and lets the barb-count / asymmetry / groove gates run as pure-logic
-// xUnit (no Library.Go), exactly like the gyroid tests.
+// xUnit (no Library.Go).
 internal sealed class MechanicalLockShank : IImplicit
 {
     private readonly float _fRShank, _fZ0, _fContactLen, _fPitch, _fH, _fLeadLen, _fTrailLen;
@@ -68,7 +68,7 @@ internal sealed class MechanicalLockShank : IImplicit
     }
 
     // Radial SDF only (solid where r < R(z)); the cylinder envelope's BoolIntersect supplies the z
-    // end-caps + outer clamp — the gotcha #1 ctor-render route, mirroring Zone1Anode.Anode.
+    // end-caps + outer clamp — the gotcha #1 ctor-render route (Zone1Anode.Anode took it too, until Б2).
     public float fSignedDistance(in Vector3 vecPt)
     {
         float fR = MathF.Sqrt((vecPt.X * vecPt.X) + (vecPt.Y * vecPt.Y));
@@ -95,8 +95,8 @@ internal sealed class BarbRidges(MechanicalLockCem cem) : IImplicit
     }
 }
 
-// Builds the §4.3 shank. Zone 1 (real Ø11) is built here as its own part; `Zone1Anode.BuildIntegrated` joins it to
-// the gyroid anode of every SKU, turned into the anode's frame (00_07 HW.26 G3); Zone 3 (placeholder Ø) is also the cathode
+// Builds the §4.3 shank. Zone 1 (real Ø11) is built here as its own part; `Zone1Anode.BuildIntegrated` joined it to
+// the gyroid anode of every SKU, turned into the anode's frame (00_07 HW.26 G3), until Б2 removed the anode; Zone 3 (placeholder Ø) is also the cathode
 // flange's shank — `CathodeFlange.Build` calls this. A SOLID cylinder (ShapeKernel) + barb ridges BoolAdd-ed
 // (thin SDF) − a retaining-groove ring BoolSubtract-ed where HasGroove. Self-supports printed gentle-ramp-down as a SEPARATE part
 // (01_01 §4.3 A); integrated into the anode, the anode's tip-down (01_02 §1.6) puts the steep face down — open,
@@ -142,7 +142,7 @@ internal static class MechanicalLock
 
     // The insertion depths this lock admits (00_07 HW.26): where the sleeve MOUTH may sit along the shank,
     // measured in the LOCK's frame — from local z = 0, the free end that enters the PEEK first (gotcha #15).
-    // A depth is frame-invariant (entering end → mouth), so AxialStack.Zone1InsertionMm (= the whole shank since G1) compares directly;
+    // A depth is frame-invariant (entering end → mouth), so AxialStack.Zone1InsertionMm (= the whole shank since G1; removed with Б2) compared directly;
     // what must never be reused in the anode frame is the lock's GEOMETRY (G4), not this scalar.
     //   Min = end of the declared PEEK-contact zone: shallower, the last barbs and the PEEK that has to sit
     //         behind their steep faces are outside the sleeve (01_01 §4.3 A).

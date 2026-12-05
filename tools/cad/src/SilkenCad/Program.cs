@@ -754,10 +754,6 @@ internal static class Program
             Console.WriteLine($"  ℹ {f.Path} spans {f.Voxels:F2} voxels — present but its measured VOLUME is coarse");
     }
 
-    // The ladder a bare `fea --periodic` writes — the committed one, so a run without flags reproduces the file rather than
-    // replacing it with a shorter ladder (picogk gotcha #14).
-    internal const string PeriodicDefaultSteps = "16,24,32,48,64";
-
     private static string? ArgStr(string[] args, string strFlag, string? strDefault)
     {
         int i = Array.IndexOf(args, strFlag);

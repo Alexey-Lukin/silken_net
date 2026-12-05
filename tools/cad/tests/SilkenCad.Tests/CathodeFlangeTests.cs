@@ -30,8 +30,8 @@ public class CathodeFlangeTests
     }
 
     // ⚖️ 2026-09-18 (00_07 HW.26): the Zone-3 groove left the geometry. cathode_flange.json says so with explicit
-    // zeros, but anchor_assembly*.json and anchor_axial_stack.json declare NO flange groove keys and build the flange
-    // from the record defaults — which kept cutting the retired 12 / 1.1 / 0.2 groove into every capsule and stack
+    // zeros, but anchor_assembly*.json (and, until Б2, anchor_axial_stack.json) declare NO flange groove keys and build the
+    // flange from the record defaults — which kept cutting the retired 12 / 1.1 / 0.2 groove into every capsule and stack
     // model after the verdict. So the roster is every shipped model that builds a flange, read as it is BUILT.
     // MUTATION: restore any one CathodeFlangeCem groove default (12 / 1.1 / 0.2) ⇒ reds, naming every model that builds it.
     [Fact]

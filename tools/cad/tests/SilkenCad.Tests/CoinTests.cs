@@ -4,7 +4,7 @@ namespace SilkenCad.Tests;
 // Pure-logic golden tests for the Ti-coin coupon (01_01 §6.1) — CEM parsing + the projected
 // A_electrode area (01_03 §3.5). No PicoGK Library.Go: the area is analytic from the CEM (the
 // j = I/A normalisation surface; the rough EAAE wetted area is unmeasurable, 01_02 §1.4). Mirrors
-// AnchorTests / the firmware golden-vectors.
+// the firmware golden-vectors.
 public class CoinTests
 {
     [Fact]

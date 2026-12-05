@@ -13,8 +13,8 @@ namespace SilkenCad;
 // whether the render matches the model and the model was never in the grid to begin with.
 //
 // 🔑 Three design choices, each bought by a measured trap:
-//   • Walk the PARSED RECORD TREE, never the JSON. `anchor_axial_stack.json` declares three numbers
-//     and carries about thirty: everything else is a `Cem.cs` record default written for a part voxel
+//   • Walk the PARSED RECORD TREE, never the JSON. `anchor_axial_stack.json` (removed with Б2) declared
+//     three numbers and carried about thirty: everything else is a `Cem.cs` record default written for a part voxel
 //     of 0.05–0.1 and then inherited at the assembly voxel of 0.2. A key-walking check sees none of them.
 //   • Carry DERIVED features, not only declared ones. The two features that actually bite are both
 //     derived — the rod↔channel annulus `(bore − rod)/2` and the lattice's own metal thickness

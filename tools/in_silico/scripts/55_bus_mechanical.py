@@ -149,10 +149,10 @@ SHANK_LEN_MM = float(_FLANGE["shank_length_mm"])        # Zone-3 shank — enter
 FLANGE_THK_MM = float(_FLANGE["flange_thickness_mm"])   # the disc the pogo pad sits on
 SLEEVE_LEN_MM = float(_SLEEVE["length_mm"])             # PEEK thermal break, axial (01_01 §4.1)
 # How deep the Zone-1 anode inserts into the sleeve: the lock's WHOLE shank (⚖️ founder 2026-10-12, 00_07 HW.26 G1,
-#    branch (А) — its shoulder is the stop), read from the lock manifest, the shank's one home; the stack makes the same
-#    reading (AxialStack.Load). Until then a typed placeholder 30 lived here, outside the lock's own window.
+#    branch (А) — its shoulder is the stop), read from the lock manifest, the shank's one home; the stack made the same
+#    reading (AxialStack.Load, removed with Б2). Until then a typed placeholder 30 lived here, outside the lock's own window.
 Z1_INSERTION_MM = float(cem("mechanical_lock.zone1")["shank_length_mm"])
-# F2 insertion budget (AxialStack.InsertionBudgetMm) — what is left of the sleeve bore once both shanks
+# F2 insertion budget (its C# twin AxialStack.InsertionBudgetMm left with Б2) — what is left of the sleeve bore once both shanks
 # are in. This IS the unsupported PEEK gap: the rod crosses it with no wall on either side.
 PEEK_GAP_MM = SLEEVE_LEN_MM - Z1_INSERTION_MM - SHANK_LEN_MM
 # Free (laterally UNSUPPORTED) cantilever length in each case:
@@ -180,10 +180,10 @@ BORE_DEPTH_MM = SHANK_LEN_MM + FLANGE_THK_MM
 #    END and its lower end protrudes into the PEEK gap), so the liner runs the channel PLUS that
 #    overhang. A constant calling a settled dimension «assumed» is worse than an unmarked one: it
 #    tells the reader the number is soft when it is the spec.
-# ⚠️ By-value crossing, declared: `AxialStack.LinerLengthMm` in tools/cad does this same arithmetic
-#    (channel run + protrusion) over the same two CEM fields. Nothing binds the two halves, and canon binds
-#    only one field: `cem_canon_sync.rb` pins the liner WALL but has no row for `bus_liner_protrusion_mm`,
-#    so the ratified >= 1.0 is held by this cache and 01_01 §1.4 prose, not by a gate.
+# ⚠️ By-value crossing, declared until Б2: `AxialStack.LinerLengthMm` in tools/cad did this same arithmetic
+#    (channel run + protrusion) over the same two CEM fields; it left with the CAD step, so this is the one half. No gate binds
+#    either field: `cem_canon_sync.rb` lost its liner-wall row with the 01_01 cut (Б2 step 2b), and never had one for
+#    `bus_liner_protrusion_mm`, so the ratified >= 1.0 is held by this cache alone (body of 01_01 §1.4 at tag `pre-b2-cut-2026-12-04`).
 LINER_PROTRUSION_MM = float(_FLANGE["bus_liner_protrusion_mm"])
 LINER_LENGTH_MM = BORE_DEPTH_MM + LINER_PROTRUSION_MM
 # ⛔ The channel is THROUGH, never blind: `CathodeFlange.cs` cuts z 0..14 in the shank and 14..17 in

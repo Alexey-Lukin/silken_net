@@ -130,7 +130,7 @@ public class BuildRecordTests
             Assert.Equal(p.Value.GetRawText(), metrics.GetProperty(p.Name).GetRawText());   // digit for digit
     }
 
-    // Golden.cs: a baseline does not cross grids. A manifest re-voxelled without `verify --write-golden` must not
+    // Golden.cs: a baseline does not cross grids. A manifest re-voxelled after its baseline was measured must not
     // hand its batch the numbers of another model.
     [Fact]
     public void A_Baseline_Measured_On_Another_Grid_Is_Not_Carried()
@@ -151,6 +151,31 @@ public class BuildRecordTests
             JsonElement part = OnlyPart(RecordOf(null, strCem));
             Assert.Equal(JsonValueKind.Null, part.GetProperty("golden_metrics").ValueKind);
             Assert.Contains("does not cross grids", part.GetProperty("absent_because").GetProperty("golden_metrics").GetString());
+        }
+        finally { Directory.Delete(strDir, recursive: true); }
+    }
+
+    // The COPY branch of the same rule. Since Б2 no shipped manifest carries a baseline, so the theory above walks only
+    // the absence branch; this fixture is the one witness that a same-grid baseline reaches the record digit for digit
+    // (raw number text — `0.10` stays `0.10`, a long mantissa is not re-formatted) and that `_`-prefixed fields stay out.
+    [Fact]
+    public void A_Baseline_On_The_Same_Grid_Is_Carried_Verbatim()
+    {
+        string strDir = Directory.CreateTempSubdirectory("br_same_").FullName;
+        try
+        {
+            string strCem = Path.Combine(strDir, "ti_coin.json");
+            File.Copy(CemPath("ti_coin.json"), strCem);
+            File.WriteAllText(Path.Combine(strDir, "ti_coin.golden.json"),
+                "{ \"_note\": \"not a metric\", \"voxel_size_mm\": 0.10, \"porosity\": 0.123456789012345678, \"triangles\": 4200 }\n");
+
+            JsonElement metrics = OnlyPart(RecordOf(null, strCem)).GetProperty("golden_metrics");
+            Assert.Equal(JsonValueKind.Object, metrics.ValueKind);
+            Assert.Equal("cem/ti_coin.golden.json", metrics.GetProperty("baseline").GetString());
+            Assert.Equal("0.10", metrics.GetProperty("voxel_size_mm").GetRawText());
+            Assert.Equal("0.123456789012345678", metrics.GetProperty("porosity").GetRawText());
+            Assert.Equal("4200", metrics.GetProperty("triangles").GetRawText());
+            Assert.False(metrics.TryGetProperty("_note", out _));
         }
         finally { Directory.Delete(strDir, recursive: true); }
     }

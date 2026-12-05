@@ -1024,22 +1024,6 @@ public class DrawingTests
     }
 
 
-    // ── Zone-1 anode envelope card (00_07 HW.1) ─────────────────────────────────────────────────
-    // 🔴 This sheet is the CARRIER of the 01_02 §3.6 coating zone-map. Until 2026-09-11 the map had a
-    // source (the CEM notes) and no carrier at all, so a shop's default would have been "coat it" on a
-    // surface where any dielectric kills DET. The pins below are therefore not layout checks: they are
-    // the proof that the acceptance contract leaves the manifest.
-
-    // Directory-enumerated for the same reason as ShippedCoinCems above: a hand-written roster is a
-    // volatile counter in test form, and this family grows a SKU per species.
-    public static TheoryData<string> ShippedAnchorCems()
-    {
-        var data = new TheoryData<string>();
-        foreach (string p in Cem.ManifestFiles(CemDir(), "anchor_zone1*.json"))
-            data.Add(Path.GetFileName(p));
-        return data;
-    }
-
     // 🔴 The interference line used to append a hard-coded "(Lamé, E_PEEK-aware)" to a number the CEM
     // supplies — while zone2_sleeve.json's own `fit` string names the same 5–34 µm as an ISO 286 read and
     // claims NO table class, which is the truth (lib/constants.py: H7 0/+18 + r6 +23/+34, 00_07 HW.3). Canon 01_01 §4.2 requires the drawing's µm to come
@@ -1108,29 +1092,6 @@ public class DrawingTests
     {
         var sleeve = Cem.Parse<Zone2SleeveCem>(File.ReadAllText(Path.Combine(CemDir(), "zone2_sleeve.json")));
         AssertEveryLineIsInsideTheFrame(Drawing.Zone2Sleeve(sleeve, "test"));
-    }
-
-    // The published-snapshot pin, extended to the two new sheets. Same declared ceiling as the rows above:
-    // CONTENT, FIT and MANIFEST IDENTITY — never the sheet's own layout bytes or `rev`, and nothing about the
-    // PNG renders beside them.
-    [Theory]
-    [InlineData("anchor_zone1.pine.json", "anchor_zone1_pine")]
-    public void Published_Gallery_Anchor_Drawing_Carries_The_Shipped_Cem_Notes_And_Fits_Its_Frame(string strCemFile, string strOutName)
-    {
-        string svg = File.ReadAllText(Path.Combine(GalleryDir(), $"{strOutName}.drawing.svg"));
-        var cem = Cem.Parse<AnchorCem>(File.ReadAllText(Path.Combine(CemDir(), strCemFile)));
-
-        var fields = new[] { cem.Notes?.Material, cem.Notes?.Process, cem.Notes?.SurfaceFinish, cem.Notes?.PostProcess,
-                             cem.Notes?.CoatingRestriction, cem.Notes?.LatticeSpec, cem.Notes?.Inspection }
-                     .Where(v => !string.IsNullOrWhiteSpace(v)).ToArray();
-        Assert.NotEmpty(fields);
-
-        string flat = FlattenSvgText(svg);
-        foreach (string? v in fields)
-            Assert.Contains(Regex.Replace(v!, @"\s+", " "), flat);
-
-        AssertEveryLineIsInsideTheFrame(svg);
-        AssertGalleryNamesTheShippedManifest(svg, strCemFile);
     }
 
     [Fact]

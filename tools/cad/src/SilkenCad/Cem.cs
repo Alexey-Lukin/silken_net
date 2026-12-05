@@ -173,7 +173,7 @@ internal sealed record TiCoinCem
 // 60–70 % band, a graded part as a whole, never by this field. ⚠️ The textbook Gibson-Ashby `n=2` for the network branch we ship is
 // SUPERSEDED AXIALLY by measurement (2026-09-12): a wall_param sweep fits C and n on the lattice cube and
 // on the shipped part, and which member departs depends on the axis — the numbers, the literature
-// comparison and the declared ceiling live in 01_01 §5.2 only (verb `fea --fit`). Sheet remains the other
+// comparison and the declared ceiling were 01_01 §5.2's (the `fea` verb left with Б2). Sheet remains the other
 // branch (n≈1.3 → higher E), and wood E is anisotropic (HW.33). Porosity is a parameter here, not a
 // frozen truth.
 internal sealed record AnchorCem
@@ -182,7 +182,7 @@ internal sealed record AnchorCem
     public string Name { get; init; } = "anchor_zone1";
     public float VoxelSizeMm { get; init; } = 0.1f;
     public float OuterDiameterMm { get; init; } = 11f;     // founder 2026-06-20 (HW.33)
-    public float BusRodDiameterMm { get; init; }           // the bus WIRE Ø (01_01 §1.4) — an ASSEMBLY dimension: the wire is welded to the anode's top face (01_01 §3 step 1b), never printed, so it is no part of this record's geometry (Zone1Anode.InnerRadiusMm is 0 for every manifest; the wire body lives in AxialStack). Every shipped SKU declares it, pinned by AnchorTests
+    public float BusRodDiameterMm { get; init; }           // the bus WIRE Ø (01_01 §1.4) — an ASSEMBLY dimension: the wire is welded to the anode's top face (01_01 §3 step 1b), never printed, so it is no part of this record's geometry (the removed Zone1Anode.InnerRadiusMm is 0 for every manifest; the wire body lives in AxialStack). Every shipped SKU declares it, pinned by AnchorTests
     public float LengthMm { get; init; } = 40f;            // Zone-1 30–50 mm
 
     // Cell-size (pore) axis — period at the core; RimMm tapers it toward the periphery.
@@ -207,10 +207,9 @@ internal sealed record AnchorCem
     // sheet (more surface, stiffer) | network (lower-E) | stepped (heterostructure zones: strong pore
     // contrast at constant porosity — uses Period + PeriodRim as the two zone periods, ignores wall-grad)
     // ⚖️ RATIFIED 2026-09-10 (founder, 00_07 HW.33): the anode is NETWORK. This default is NOT that
-    // verdict and must not be read as one — it exists for synthetic in-test coupons only. Every shipped
-    // cem/anchor_zone1.*.json now DECLARES its topology, pinned by
-    // AnchorTests.Every_Shipped_Anchor_Cem_Declares_Its_Topology, so the default is load-bearing for no
-    // real part; a new SKU that omits the key reds instead of inheriting a branch nobody chose.
+    // verdict and must not be read as one. Every shipped cem/anchor_zone1.*.json DECLARES its topology; since Б2
+    // no generator reads this record (it parses only for the flange↔anchor wire-Ø pin in DrawingTests), and the
+    // test that held every SKU to declaring the key left with the anode's tests.
     public string Topology { get; init; } = "sheet";
     // A/B switch for the first-order field normalisation (00_07 HW.49). Default FALSE: every
     // shipped metric was measured on the raw field, so this must never flip by omission.
@@ -252,7 +251,7 @@ internal sealed record AnchorCem
 // (HW.26): annular ratchet barbs on the solid Ti shank that press-fits into the PEEK sleeve. The DIN-471
 // ring as a backup was removed on BOTH ends ⚖️ 2026-09-18 (00_07 HW.26) and the Zone-3 groove with it; the
 // Zone-1 groove bounds nothing and stays in the geometry until G3. Zone 1 (real Ø11) is its own part, joined to the gyroid anode of
-// every SKU by `Zone1Anode.BuildIntegrated` (one lock for all, ⚖️ founder 2026-11-15, 00_07 HW.26 G3 — so no anchor manifest names it); the Zone-3 set (placeholder Ø) is already the cathode flange's
+// every SKU by `Zone1Anode.BuildIntegrated` until Б2 removed the anode (one lock for all, ⚖️ founder 2026-11-15, 00_07 HW.26 G3 — so no anchor manifest names it); the Zone-3 set (placeholder Ø) is already the cathode flange's
 // shank (`CathodeFlange.ShankCem` → `MechanicalLock.Build`). Canon over-specifies the tooth (h, base,
 // α, β all fixed); a triangle has 2 free params, so we keep α/β + h and DERIVE base ≈ 2.1·h — verify
 // MEASURES it against §4.3 [0.40,0.60]. Barbs emit GEOMETRY only: the 3–5× pull-out, the PEEK 150 °C
@@ -296,7 +295,7 @@ internal sealed record MechanicalLockCem
     // the press fixture, never the part, stops the depth. The verdict asks for no less than the fixture's stop tolerance,
     // which nothing in the tree has measured: the Zone-1 value is a PLACEHOLDER (cem/_provenance.json).
     // ⛔ Default 0 = no neck, on purpose: a manifest that omits it gets an anode wider than the shank REFUSED
-    //    (Zone1Anode.RequireIntegrable), never a step at the sleeve that makes the part the stop (picogk #0a).
+    //    (Zone1Anode.RequireIntegrable, removed with Б2), never a step at the sleeve that makes the part the stop (picogk #0a).
     public float NeckLengthMm { get; init; }
 
     public ToleranceSpec? Tolerances { get; init; }       // drawing PMI (null ⇒ no callout — no DIN-471 band cited without a source)

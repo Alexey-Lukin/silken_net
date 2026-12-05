@@ -155,7 +155,7 @@ Dir.glob(File.join(CEM_DIR, "*.json")).sort.each do |path|
   kind = doc["kind"]
   name = doc["name"]
   # ⛔ A sibling in cem/ that declares no `kind` is NOT a manifest — the regression baselines
-  #    (`*.golden.json`, Golden.cs) live here on purpose, beside the CEM they pin. Скіпати їх треба
+  #    (`*.golden.json`, Golden.cs) live here on purpose, beside the CEM they pin (none ships since Б2; the rule stands). Скіпати їх треба
   #    по ВІДСУТНОСТІ kind, а не по імені: наступний сусід може зватись інакше. 🔴 Виміряно на собі
   #    2026-09-12 — без цього рядка звіт рахував 27 «маніфестів» замість 20 і ПАДАВ на sort (nil
   #    у ключі), тобто новий артефакт мовчки вбив сусідній прилад.
