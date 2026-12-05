@@ -1,6 +1,6 @@
 # conda-lock для CI-джоба lock_sync (in_silico_smoke.yml) — drift-гейт
-# conda-lock.yml ⟷ environment.yml. Version-pin = версія останнього зеленого
-# прогону (2026-07-16); бамп → перегенеруй .txt (команда в його шапці) —
+# conda-lock.yml ⟷ environment.yml. Version-pin = версія, під якою гейт переміряно
+# (2026-12-05, блок під піном); бамп → перегенеруй .txt (команда в його шапці) —
 # прохід скіла dependency-update.
 #
 # ⚠️ Регенерувати ЛИШЕ `uv pip compile --universal` (команда в шапці .txt):
@@ -26,7 +26,25 @@
 # ⚠️ Прилад має стелю (OPS.22, 2026-08-23): `pip list` у середовищі `silken_md` віддає
 # 0 рядків при 207 встановлених пакетах — міряти ЛИШЕ `python -m pip list` (той самий
 # інтерпретатор, що й conda-env), інакше «порожній» звіт читається як «нічого не відстало».
-conda-lock==4.0.3
+conda-lock==4.1.0
+# ⊕ 2026-12-05 — ЛАНЦЮГ КАПІВ РОЗІРВАНО, і записи нижче (кап dulwich, диспозиції virtualenv · dulwich ·
+# filelock) — стан до 4.1.0: предмета в локу більше немає. conda-lock 4.0.5 (2026-11-03) вимагає
+# `dulwich>=1.2.20,<2`, а 4.1.0 (2026-11-10) — ще `virtualenv>=21.15.2,<22` і `filelock>=4.2.1,<5`
+# (release notes обох: security-релізи саме під ці фікси). Тригер «conda-lock відпускає virtualenv 21»
+# (`00_07` OPS.22) спрацював 11-10 і 25 днів лишався непоміченим: WATCH-тригер ніхто не опитував,
+# знайшов його тріаж шести нових адвізорі `filelock` 2026-12-04 (Dependabot #211–#216, лік 4.3.0 від
+# 11-22) — «брати, не гасити», як і велів рядок. Узято: conda-lock 4.1.0 · virtualenv 21.15.14 ·
+# filelock 4.3.2 · dulwich 1.2.22, пасажири packaging 26.4 (PyPA, підлога virtualenv 21) і НОВИЙ
+# python-discovery 1.9.7 (tox-dev, мейнтейнер virtualenv і filelock; GitHub trusted publishing,
+# `release.yaml`; пакет із 2026-02-25). Генератор той самий, `uv==0.12.3`, плюс разовий прапорець
+# цього проходу `--exclude-newer 2026-11-28` — карантин ≥ 7 днів тримав сам резолвер, разом із
+# пасажирами. ⛔ У шапку .txt він не йде (uv вписав — прибрано): там команда без дати, інакше
+# наступна регенерація успадкувала б застарілий карантин і мовчки відрізала б новіші версії.
+# Вимір гейта (dependency-update #19 — мінор інструмента, на якому стоїть гейт): під 4.1.0
+# `conda-lock lock --check-input-hash` (команда lock_sync) — «Spec hash already locked … Skipping
+# solve», conda-lock.yml побайтово той самий; мутація (`pdbfixer>=1.9`) — «Locking dependencies…»,
+# тобто хеш дискримінує; імпорт-смоук споживачів filelock (`FileLock` · `BaseFileLock` · `Timeout`) на
+# 4.3.2 — зелений. 4.1.0 вимагає Python ≥ 3.11: лок компілюється під 3.12, CI — ubuntu python3 3.12.
 # ⚠️ Документований транзитивний КАП (клас скіла dependency-update, НЕ дрейф):
 # conda-lock 4.0.2 вимагає dulwich >=0.22.6,<0.25, а PYSEC-2026-2462..2466
 # (Scorecard OSV alert #47) fixed лише в 1.2.5 — floor неможливий без розриву
