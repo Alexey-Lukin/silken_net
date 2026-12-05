@@ -507,91 +507,43 @@ RSpec.describe DocsLinter do
   end
 
   describe ".anchor_dimension_drift" do
-    it "flags a superseded flange/radome Ø range next to the part keyword" do
+    it "flags a superseded radome/dome Ø range next to the part keyword" do
       hits = described_class.anchor_dimension_drift("07_02", "радом-купол ∅20–30 мм, термолиття\n")
       expect(hits.size).to eq(1)
       expect(hits.first).to include("Ø = 29.8 mm")   # the root verdict (2026-09-30) moved the frozen 25; the RANGE rule is unchanged
+      expect(hits.first).to include("02_01 §3.5")   # the dome's home since Б2 cut 01_01
     end
 
-    it "flags a superseded Zone 2 length range" do
-      expect(described_class.anchor_dimension_drift(
-        "02_01", "Zone 2 (PEEK-терморозрив 40–60 мм)\n").size).to eq(1)
+    it "flags the hyphen form in any doc" do
+      expect(described_class.anchor_dimension_drift("02_02", "купол ∅20-30 мм\n")).not_to be_empty
     end
 
-    it "flags inside the 01_01 owner too (owner states the new value, never the old range)" do
-      expect(described_class.anchor_dimension_drift("01_01", "фланець ∅20-30 мм\n")).not_to be_empty
+    it "flags the range next to EACH part keyword" do
+      [ "радом", "Radome", "купол", "crown", "таблетка" ].each do |kw|
+        expect(described_class.anchor_dimension_drift("02_02", "#{kw} ∅20–30 мм\n").size).to eq(1), kw
+      end
+    end
+
+    it "no longer judges the retired anchor rows (the anchor left with Б2)" do
+      expect(described_class.anchor_dimension_drift("02_01", "Zone 2 (PEEK-терморозрив 40–60 мм)\n")).to be_empty
+      expect(described_class.anchor_dimension_drift("02_01", "фланець ∅20–30 мм\n")).to be_empty
     end
 
     it "passes the frozen single values" do
-      expect(described_class.anchor_dimension_drift("07_02", "радом-купол ∅25 мм\n")).to be_empty
-      expect(described_class.anchor_dimension_drift("02_01", "Zone 2 (PEEK-терморозрив 50 мм)\n")).to be_empty
+      expect(described_class.anchor_dimension_drift("07_02", "радом-купол ∅29.8 мм\n")).to be_empty
     end
 
     it "ignores a range with no part keyword (a bare number elsewhere)" do
       expect(described_class.anchor_dimension_drift("02_05", "робоча температура 20–30 °C\n")).to be_empty
-      expect(described_class.anchor_dimension_drift("07_02", "діапазон 40–60 Гц\n")).to be_empty
     end
 
     it "exempts a line marking the value historical" do
       expect(described_class.anchor_dimension_drift(
-        "01_01", "фланець був ∅20–30 мм (superseded → 25)\n")).to be_empty
+        "02_02", "купол був ∅20–30 мм (superseded → 25)\n")).to be_empty
     end
 
     it "skips fenced code" do
-      expect(described_class.anchor_dimension_drift("02_01", "```\nрадом ∅20–30 мм\n```\n")).to be_empty
-    end
-  end
-
-  describe ".thermal_stress_drift" do
-    it "flags a superseded SF 9.9× near a thermal keyword" do
-      hits = described_class.thermal_stress_drift("01_01", "Lamé worst-case SF 9.9× vs PEEK yield\n")
-      expect(hits.size).to eq(1)
-      expect(hits.first).to include("SF = 5.6×")
-    end
-
-    it "flags a superseded press-fit P_c value" do
-      expect(described_class.thermal_stress_drift(
-        "01_01", "контактний тиск P_c релаксує 34.7→22.6 MPa\n").size).to be >= 1
-    end
-
-    it "flags the superseded SF 3.4× generation (2nd gen, pre unified-Lamé re-run)" do
-      expect(described_class.thermal_stress_drift(
-        "01_01", "Lamé combined SF 3.4× vs PEEK yield\n").size).to eq(1)
-    end
-
-    it "exempts a Correction-C line citing the old 3.4× artefact" do
-      expect(described_class.thermal_stress_drift(
-        "01_01", "Колишній «SF 3.4×» — артефакт завищеного (k²−1)-знаменника, виправлено\n")).to be_empty
-    end
-
-    it "exempts the English historical markers the report's chronology uses (DOC-T.42 ②)" do
-      expect(described_class.thermal_stress_drift(
-        "PIPELINE_STATUS", "thermal σ_t SF 14.6× (was SF 3.4× — overstated (k²−1) denominator, fixed)\n")).to be_empty
-      expect(described_class.thermal_stress_drift(
-        "SUMMARY", "the former \"SF 3.4×\" headline was an artifact of a legacy denominator\n")).to be_empty
-    end
-
-    it "exempts the report itself as co-owner (frozen pre-Correction §1 quotes carry no marker)" do
-      expect(described_class.thermal_stress_drift(
-        "THERMAL_STRESS_REPORT", "> σ_t @ -30°C: 10.1 → 29.7 MPa, SF 9.9× → 3.4×.\n")).to be_empty
-    end
-
-    it "passes the current frozen values (5.6× combined)" do
-      expect(described_class.thermal_stress_drift(
-        "01_01", "SF 5.6× (frozen Ø11/2мм); P_c 0.32-2.16 MPa press-fit\n")).to be_empty
-    end
-
-    it "ignores a bare number with no thermal context" do
-      expect(described_class.thermal_stress_drift("06_01", "version 9.9 released; backup 34.7 GB\n")).to be_empty
-    end
-
-    it "exempts a line marking the value historical (Correction B)" do
-      expect(described_class.thermal_stress_drift(
-        "fea", "the old buggy press-fit P_c 34.7→22.6 MPa (baseline) → 0.32-2.16\n")).to be_empty
-    end
-
-    it "skips fenced code" do
-      expect(described_class.thermal_stress_drift("01_01", "```\nSF 9.9× press-fit\n```\n")).to be_empty
+      expect(described_class.anchor_dimension_drift("02_01", "```\nкупол ∅20–30 мм\n```\n")).to be_empty
     end
   end
 
@@ -1448,11 +1400,11 @@ RSpec.describe DocsLinter do
       expect(map["00_07"].size).to be > 1
     end
 
-    # The load-bearing negative: a constant matching prose or a report basename names
+    # The load-bearing negative: a constant matching prose names
     # no NN_NN, so the sweep must stay silent about it rather than invent a number —
     # otherwise widening the family would start reporting phantom subjects.
     it "ignores constants that name no doc number" do
-      expect(map.values.flatten).not_to include("TL_CHAIN_HASH_EXEMPT", "THERMAL_STRESS_OWNER_DOC")
+      expect(map.values.flatten).not_to include("TL_CHAIN_HASH_EXEMPT")
     end
 
     it "returns only NN_NN-shaped keys" do

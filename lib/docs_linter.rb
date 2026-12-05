@@ -469,20 +469,17 @@ module DocsLinter
   # specific. Meta/legacy docs are EXEMPT (they legitimately NAME retired things):
   # 00_06 (this standard cites them as examples), 00_07 (tracker may reference an
   # old baseline in a "migrate-from" note).
-  # [SSOT anti-drift] Frozen anchor key-dimensions (01_01 §1 home, radial+axial freeze
-  # 2026-06-20). ONE physical anchor crosses every domain doc (geometry / metallurgy /
-  # capsule / pogo / economics / RF), so each legitimately cites its dims — and a freeze must
-  # collapse the OLD range to the new single value in ALL of them at once (the 7-doc manual
-  # grep-sweep that motivated this guard). A SUPERSEDED range reappearing next to its part
-  # keyword = freeze-drift. Heuristic mirrors the RTC guard: a range pattern AND a part-context
-  # keyword on the same line; skip fenced code; a line marking the value historical is exempt.
-  # Applies to ALL docs incl. the 01_01 owner (owner states the NEW value, never the old range).
+  # [SSOT anti-drift] The capsule-end Ø — the radome/dome Ø29.8, derived from the board-outline target at the
+  # root 2026-09-30 (home 02_01 §3.5, which also records the root's next move; 25 frozen before). The dome crosses several domain docs (capsule / pogo /
+  # economics / RF), so each legitimately cites it — and a re-freeze must collapse the OLD range to the new single
+  # value in ALL of them at once (the 7-doc manual grep-sweep that motivated this guard). A SUPERSEDED range
+  # reappearing next to its part keyword = freeze-drift. Heuristic mirrors the RTC guard: a range pattern AND a
+  # part-context keyword on the same line; skip fenced code; a line marking the value historical is exempt.
+  # Applies to ALL docs.
   # At the NEXT freeze, add the newly-superseded range here — exactly like DEPRECATED_TERMS.
   ANCHOR_DIM_DRIFT = [
-    [ /(?<!\d)20\s*[–-]\s*30(?!\d)/, /фланець|radome|радом|таблетк|купол|crown/i,
-     "flange/radome Ø = 29.8 mm since the root 2026-09-30, 25 frozen before (01_01 §1)" ],
-    [ /(?<!\d)40\s*[–-]\s*60(?!\d)/, /zone ?2|зона ?2|втулк|терморозрив/i,
-     "Zone 2 length = 50 mm frozen (01_01 §1)" ]
+    [ /(?<!\d)20\s*[–-]\s*30(?!\d)/, /radome|радом|таблетк|купол|crown/i,
+     "radome/dome Ø = 29.8 mm since the root 2026-09-30, 25 frozen before (02_01 §3.5)" ]
   ].freeze
 
   ANCHOR_DIM_HISTORICAL = /було|superseded|застаріл|replaced|замінен|historical|історичн|former|деприкейт/i
@@ -497,47 +494,6 @@ module DocsLinter
 
       ANCHOR_DIM_DRIFT.each do |range_re, ctx_re, frozen|
         out << "superseded anchor range → #{frozen} | #{line.strip[0, 90]}" if line.match?(range_re) && line.match?(ctx_re)
-      end
-    end
-    out
-  end
-
-  # [SSOT anti-drift] Superseded HW.3.IS thermal-stress / press-fit numbers (One-Home = the report +
-  # 01_01 §4.2). The Lamé press-fit numbers were on the stale baseline (Ø10 / 3 mm) AND carried a
-  # contact_pressure bug (b = R_INNER, not R_INTERFACE); frozen + fixed 2026-06-21, then the unified
-  # thick-wall Lamé re-run 2026-06-22 moved SF again (σ_t SF 9.9×→3.4×→5.6× combined; P_c 34.7→22.6
-  # buggy → 0.49-3.32→0.32-2.16). Both superseded SF generations (9.9× and 3.4×) are caught now. A
-  # value pattern AND a thermal-context keyword on one line; a line marking the value historical
-  # (correction/baseline/buggy/застаріл/колишній/старий/артефакт) is exempt — the
-  # owner's Correction B quotes the old number legitimately. Mirrors anchor_dimension_drift; at the next
-  # re-run that moves these numbers, supersede the patterns here too (like DEPRECATED_TERMS).
-  THERMAL_STRESS_DRIFT = [
-    [ /(?<!\d)(?:9\.9|3\.4)\s*[×x](?!\d)/, /\bSF\b|safety|Lam[ée]|PEEK|σ_?t|press[- ]?fit|thermal|термонапр/i,
-     "thermal-stress SF = 5.6× combined / 14.6× thermal-only frozen (01_01 §4.2 / THERMAL_STRESS_REPORT)" ],
-    [ /(?<!\d)(?:34\.7|22\.6)(?!\d)/, /P_c|press[- ]?fit|MPa|МПа|contact|relax|натяг/i,
-     "press-fit P_c = 0.49-3.32→0.32-2.16 MPa frozen+bug-fixed (THERMAL_STRESS_REPORT)" ]
-  ].freeze
-
-  THERMAL_STRESS_HISTORICAL = /correction|baseline|buggy|застаріл|було|\bold\b|superseded|баговий|раніше|historical|колишній|старий|артефакт|former|artifact|overstated|over-stated/i
-  # The report itself is the second owner (01_01 §4.2 + THERMAL_STRESS_REPORT, 00_06 §3 row):
-  # its Correction-B/C chronology quotes every superseded number legitimately, incl. the frozen
-  # pre-Correction §1 blockquote that carries no historical marker on the line. The exempt was
-  # unnecessary while the scan stopped at docs/*.md; the DOC-T.42 extended surface reaches the
-  # report, so the owner-exempt becomes load-bearing (same shape as the W1-removed RATE_OWNER_DOC).
-  THERMAL_STRESS_OWNER_DOC = /\ATHERMAL_STRESS_REPORT\z/
-
-  def thermal_stress_drift(basename, text)
-    return [] if basename.match?(THERMAL_STRESS_OWNER_DOC)
-
-    in_fence = false
-    out = []
-    text.each_line do |line|
-      in_fence = !in_fence if line.start_with?("```")
-      next if in_fence
-      next if line.match?(THERMAL_STRESS_HISTORICAL)
-
-      THERMAL_STRESS_DRIFT.each do |val_re, ctx_re, frozen|
-        out << "superseded thermal-stress value → #{frozen} | #{line.strip[0, 90]}" if line.match?(val_re) && line.match?(ctx_re)
       end
     end
     out
@@ -1278,8 +1234,8 @@ module DocsLinter
   # The number set is collected from the CONSTANTS THEMSELVES — never from a
   # hand-written roster, which would be a second home for the same fact and would rot
   # exactly like the thing it guards. A constant naming no `NN_NN` contributes nothing
-  # (`TL_CHAIN_HASH_EXEMPT` matches prose; `THERMAL_STRESS_OWNER_DOC` matches a report
-  # basename), so the sweep is safe over the whole family. Returns number → [const names].
+  # (`TL_CHAIN_HASH_EXEMPT` matches prose),
+  # so the sweep is safe over the whole family. Returns number → [const names].
   #
   # 🔴 The suffix list is the lantern's OWN blind spot, and it was measured on 2026-08-22:
   # four `*_MIRROR_RE` constants name a doc number literally and were invisible here, so

@@ -37,7 +37,7 @@
 #     copy reds nothing» but «a live one already did», so the carriers (picogk + in-silico skills,
 #     both patched 2026-09-11) are now load-bearing rather than precautionary, and re-opening the
 #     verdict is founder's call — the measurement lives in 02_01 §5.3 (the 2026-09-11 limitation note).
-#   • DocsLinter.anchor_dimension_drift only catches prose RANGES (20-30 flange / 40-60 Zone-2), never a
+#   • DocsLinter.anchor_dimension_drift only catches prose RANGES (20-30 near the radome/dome), never a
 #     cem value.  • bell_radius_mm=5.0 had NO assert anywhere.
 # So a shipped cem number could drift from canon with zero gate. This closes that.
 #

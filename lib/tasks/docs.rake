@@ -130,8 +130,7 @@ namespace :docs do
     cited_specs  = [] # hard: canon names its honesty-gates by path (DOC-T.84 друге плече)
     dead_ext_anchors = [] # hard: `docs/NN_NN_Name.md#frag` OUTSIDE docs/ whose frag ≠ heading slug (OPS.32)
     spec_exists  = ->(p) { File.file?(File.join(File.expand_path("..", DOCS_DIR), p)) }
-    anchor_dim   = []  # hard: superseded anchor dimension range near part keyword (01_01 §1 freeze)
-    thermal_drift = [] # hard: superseded HW.3.IS thermal-stress/press-fit number (01_01 §4.2 / report)
+    anchor_dim   = []  # hard: superseded radome/dome Ø range near its part keyword (02_01 §3.5 value)
     fence_unbalanced = [] # hard: unclosed ``` code fence (odd count) desyncs fence-aware guards + truncates ToC — DOC-T.45
     graph_docs  = {}  # id "NN_NN" → text, for the #anchor-resolution gate (DocsGraph)
     doc_trls    = {}  # basename → member-TRL int (from ✅ Статус), for the 00_03 §1 band guard
@@ -209,7 +208,6 @@ namespace :docs do
       sec_after_link.concat(DocsLinter.section_ref_after_doclink(base, text).map { |h| "#{base}: #{h}" })
       superseded_fm.concat(DocsLinter.superseded_term_in_frontmatter(base, text).map { |h| "#{base}: #{h}" })
       anchor_dim.concat(DocsLinter.anchor_dimension_drift(base, text).map { |h| "#{base}: #{h}" })
-      thermal_drift.concat(DocsLinter.thermal_stress_drift(base, text).map { |h| "#{base}: #{h}" })
       src_line_refs.concat(DocsLinter.source_line_ref_drift(base, text))
       cited_specs.concat(DocsLinter.cited_spec_path_drift(base, text, spec_exists))
       fence_unbalanced.concat(DocsLinter.unbalanced_code_fences(text).map { |h| "#{base}: #{h}" })
@@ -336,7 +334,8 @@ namespace :docs do
     # [DOC-T.42 ②] value/owner-only guards over the EXTENDED text surface. The main
     # loop scans docs/*.md only, so docs/protocols/** + the shipped tools/cad/cem/*.json
     # were a blind spot for every value-guard — a live superseded `SF 3.4×` sat in
-    # zone2_sleeve.json signed "§4.2 frozen" and nothing blinked (§01a-close 2026-07-16).
+    # zone2_sleeve.json signed "§4.2 frozen" and nothing blinked (§01a-close 2026-07-16). That motive left
+    # with the thermal-stress gate (Б2); the ground stands — the other value guards below read this surface.
     # Structural/skeleton gates (ToC, TRL, xref-form, bare-ref) stay top-level-only: the
     # subtree has its own ref conventions (protocols_ref_check) and no canon skeleton.
     # json is scanned as TEXT on purpose — the prose `_note`/`notes` fields are exactly
@@ -362,7 +361,6 @@ namespace :docs do
       solc_drift.concat(DocsLinter.solc_pragma_version_drift(base, text).map { |h| "#{base}: #{h}" })
       ai_vendor.concat(DocsLinter.ai_vendor_name_drift(base, text).map { |h| "#{base}: #{h}" })
       anchor_dim.concat(DocsLinter.anchor_dimension_drift(base, text).map { |h| "#{base}: #{h}" })
-      thermal_drift.concat(DocsLinter.thermal_stress_drift(base, text).map { |h| "#{base}: #{h}" })
     end
 
     # [TRL single-value] HARD — 00_03 §1 per-module matrix cells single 1-9.
@@ -484,16 +482,10 @@ namespace :docs do
       ai_vendor.sort.each { |d| puts "    ✗ #{d}" }
     end
     if anchor_dim.empty?
-      puts "  anchor dims One-Home: no superseded flange/Zone2 range outside the 01_01 §1 freeze ✓"
+      puts "  anchor dims One-Home: no superseded radome/dome Ø range outside the 02_01 §3.5 value ✓"
     else
-      puts "  ANCHOR DIM DRIFT (#{anchor_dim.size}) — superseded range near part keyword; collapse to the 01_01 §1 frozen value:"
+      puts "  ANCHOR DIM DRIFT (#{anchor_dim.size}) — superseded range near part keyword; collapse to the 02_01 §3.5 value:"
       anchor_dim.sort.each { |d| puts "    ✗ #{d}" }
-    end
-    if thermal_drift.empty?
-      puts "  thermal-stress One-Home: no superseded HW.3.IS SF/P_c number outside 01_01 §4.2 / the report ✓"
-    else
-      puts "  THERMAL-STRESS DRIFT (#{thermal_drift.size}) — superseded baseline SF/P_c near a thermal keyword; use the 01_01 §4.2 frozen value:"
-      thermal_drift.sort.each { |d| puts "    ✗ #{d}" }
     end
     if trl_missing.empty?
       puts "  TRL presence:   every ✅ Статус doc declares a TRL ✓"
@@ -672,8 +664,7 @@ namespace :docs do
     failed << "retired pre-FW.29 StatusByte bit-layout (6-bit `<<6`/`0x3F`/bits 7..6 outside owner)" unless statusbyte_drift.empty?
     failed << "deprecated SSOT terms present" unless deprecated.empty?
     failed << "memory wiki-links in canon" unless mem_links.empty?
-    failed << "anchor dimension drift (superseded flange/Zone2 range outside 01_01 §1 freeze)" unless anchor_dim.empty?
-    failed << "thermal-stress drift (superseded HW.3.IS SF/P_c number outside 01_01 §4.2 / the report)" unless thermal_drift.empty?
+    failed << "anchor dimension drift (superseded radome/dome Ø range outside the 02_01 §3.5 value)" unless anchor_dim.empty?
     failed << "unbalanced code fences (unclosed ``` desyncs fence-aware guards + ToC — DOC-T.45)" unless fence_unbalanced.empty?
     failed << "superseded term in front-matter (🎯/Статус names a reversed decision)" unless superseded_fm.empty?
     failed << "solc/pragma version restated outside One-Home (05_03; code = foundry.toml)" unless solc_drift.empty?
