@@ -24,7 +24,7 @@
 | Backend Web2-core (моделі · REST API v1 · auth/RBAC · non-money сервіси·воркери · MaintenanceRecord) | `backend` | `04_01`–`04_03` (+`04_06`) |
 | TinyML / log-mel / INT8 | `ml-engineering` | `03_03` + `tools/ml` |
 | EBFC DFT/MD + механіка анкера in-silico | `in-silico` | `01_03` + `protocols/ebfc/in_silico` |
-| Code-as-CAD (анкер/coin/radome) | `picogk` | `01_01`/`01_02 §6` + `tools/cad` |
+| Code-as-CAD (анкер/coin/radome) | `picogk` | `01_02 §6` (купон — `§2`; `01_01` — залишок після Б2) + `tools/cad` |
 | Hardware §02 (BOM · BQ25570 · pogo · Queen-HW) | — (bench-важка, скілу НЕМА): механіка → `in-silico`, CAD → `picogk`, PCB (KiCad-генератор) → `tools/pcb/*/README.md`, bench-збірка → `02_04`, BOM/юніт-економіка → `legal-business` | `02_01`–`02_06` |
 | Деплой / Kamal / observability | `deploy` | `06_01`–`06_08` |
 | Юр/бізнес/академ/IP (NaaS · юніт-економіка · партнери · IP і бренд · чернетки `protocols/{legal,business,outreach,research}`) | `legal-business` | `00_04` · `00_02` · `02_06` (+ стан `00_07 §00b`) |
