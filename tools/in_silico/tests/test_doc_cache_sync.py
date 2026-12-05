@@ -84,7 +84,6 @@ SUMMARY = "docs/protocols/ebfc/in_silico/SUMMARY.md"
 PIPELINE = "docs/protocols/ebfc/in_silico/PIPELINE_STATUS.md"
 CODIT = "docs/01_04_CODIT_and_Xylemointegration.md"  # thermal-penetration cache (§3.5) — a non-SUMMARY doc-target
 BLIND_MATE = "docs/02_02_Blind_Mate_Pogo_Pin_Interface.md"  # Z-stack + gland geometry (§3.5), owner = script 52
-COAXIAL = "docs/01_01_Coaxial_Gyroid_Topology_and_PEEK.md"  # anchor geometry; §1.4 bus + liner, owner = script 55
 METALLURGY = "docs/01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md"  # §2.1 synthetic sap + its saturation verdict, owner = script 67
 SAP = "chemistry/sap_recipe_saturation.json"
 
@@ -491,31 +490,6 @@ CHECKS += [
                      ("loose_100", rf"every branch is softer \(`k` [\d.]+ · [\d.]+ · {N}\)"))],
     ("coaxiality, the acceptance threshold under the seam table", SUMMARY, rf"cannot be accepted against {N} on Ta in any corner",
      "mechanical/coaxiality_allocation.json", lambda d: _up3(_sod86(d, "loose_50")[1]), 0.0),
-    # the ⊕ of 2026-11-03 (⚖️ founder) beside the ratified «Співвісність» — the preserved «≥ 0.388» keeps no pin
-    *[(f"coaxiality ⊕ 2026-11-03 in 01_01 §1.4, {what}", COAXIAL, pat, "mechanical/coaxiality_allocation.json", res, 0.0)
-      for what, pat, res in (
-          ("tight UP", rf"вгору — \*\*{N}\*\* → \*\*[\d.]+\*\*, на", lambda d: _up3(_sod86(d, "tight")[1])),
-          ("⌀0.10 UP", rf"вгору — \*\*[\d.]+\*\* → \*\*{N}\*\*, на", lambda d: _up3(_sod86(d, "loose_50")[1])),
-          ("the rise", rf"\*\*, на {N} % \(арифметика `86`",
-           lambda d: round((_up3(_sod86(d, "loose_50")[1]) / _up3(_sod86(d, "tight")[1]) - 1) * 100, 1)),
-          ("the acceptance threshold", rf"Ta нижче {N} не приймається", lambda d: _up3(_sod86(d, "loose_50")[1])))],
-    # the ⊕ 2026-11-03 numbers stood on 68's display-rounded inputs and were pinned within that band; 68 caches raw since
-    # 2026-11-05 and the ⊕ beside them carries the raw arithmetic — the pins read the ⊕, exactly (00_05 §7; 00_07 HW.43)
-    ("coaxiality ⊕ 2026-11-05 in 01_01 §1.4, tight arithmetic", COAXIAL, rf"на сирих входах `68` арифметика `86` \*\*{N}\*\* · ",
-     "mechanical/coaxiality_allocation.json", lambda d: round(_sod86(d, "tight")[1], 5), 1e-9),
-    ("coaxiality ⊕ 2026-11-05 in 01_01 §1.4, ⌀0.10 arithmetic", COAXIAL, rf"арифметика `86` \*\*[\d.]+\*\* · \*\*{N}\*\*, показ",
-     "mechanical/coaxiality_allocation.json", lambda d: round(_sod86(d, "loose_50")[1], 5), 1e-9),
-    ("coaxiality ⊕ 2026-11-05 in 01_01 §1.4, what «≥ 0.388» accepted", COAXIAL, rf"приймало б без вимоги, — 0\.3880–\*\*{N}\*\*",
-     "mechanical/coaxiality_allocation.json", lambda d: math.floor(round(_sod86(d, "loose_50")[1] * 1e4, 9)) / 1e4, 1e-9),
-    ("coaxiality ⊕ 2026-11-03 in 01_01 §1.4, the gentle corner's hot preload", COAXIAL,
-     rf"тепловим навантаженням `102` \({N} Н\)", "mechanical/wire_liner_shear_lag.json",
-     lambda d: round(d["seam_by_alloy"]["Ta"]["hot_preload"]["F_N_gentle_nominal_relaxed_mu_low"], 2), 0.0),
-    # the ⊕ of 2026-11-08 (⚖️ founder) beside the preserved «0.355» of the ⊕ 2026-10-12 sentence — the preserved number keeps
-    # no pin; the ⊕ reads 86's own arithmetic, up for the display, raw to five places (00_07 HW.43)
-    ("coaxiality ⊕ 2026-11-08 in 01_01 §1.4, tight UP", COAXIAL, rf"показ до найближчого, угору \*\*{N}\*\*, сире `86`",
-     "mechanical/coaxiality_allocation.json", lambda d: _up3(_sod86(d, "tight")[1]), 0.0),
-    ("coaxiality ⊕ 2026-11-08 in 01_01 §1.4, tight raw", COAXIAL, rf"угору \*\*[\d.]+\*\*, сире `86` \*\*{N}\*\*;",
-     "mechanical/coaxiality_allocation.json", lambda d: round(_sod86(d, "tight")[1], 5), 1e-9),
     # ── HW.43 stem sway → load through the pogo pins (script 87, 2026-10-13) ──
     # ⛔ The per-gram ratio is what the spring's amplitude is read from once the drawing and the scale give τ_m and m;
     #    a SUMMARY figure drifted off the cache would hand framing B of 59 a fraction nobody computed.
@@ -619,21 +593,6 @@ CHECKS += [
            lambda d: _up2(_wbl(d)["by_alloy"]["CP-Ti-Gr4"]["seam_k_at_route_capacity"]), 0),
           ("seam k at the ceiling, Ta, tightest branch", rf"on Ta even the tightest needs k ≥ \*\*{N}\*\*",
            lambda d: _up2(min(_wbl(d)["by_alloy"]["Ta"]["seam_k_at_route_capacity_by_branch"].values())), 0))],
-    # 87's liner ceiling as 01_01 §1.4 «Співвісність» ⊕ 2026-10-17 quotes it — rounded thresholds pinned EXACTLY
-    *[(f"pogo sway transfer, {label} in 01_01 §1.4 → pogo_sway_transfer.json", "docs/01_01_Coaxial_Gyroid_Topology_and_PEEK.md",
-       pattern, "mechanical/pogo_sway_transfer.json", resolver, tol)
-      for label, pattern, resolver, tol in (
-          ("seam k at the ceiling, Ti-6Al-4V", rf"вимагає `k` ≥ \*\*{N}\*\* на Ti-6Al-4V",
-           lambda d: _up2(_wbl(d)["by_alloy"]["Ti-6Al-4V"]["seam_k_at_route_capacity"]), 0),
-          ("seam k at the ceiling, Ta", rf"і ≥ \*\*{N}\*\* на Ta, а SF дроту",
-           lambda d: _up2(_wbl(d)["by_alloy"]["Ta"]["seam_k_at_route_capacity"]), 0),
-          ("wire SF at the ceiling, Ta", rf"SF дроту на Ta падає з [\d.]+ до \*\*{N}\*\*",
-           lambda d: _down2(_wbl(d)["by_alloy"]["Ta"]["sf_wire_at_route_capacity"]), 0),
-          # the ⊕ of 2026-10-17 keeps its preserved 0.4885 · 0.5041 (00_05 §7, Маркес) — these read the dated ⊕ after it
-          ("Ti-15Zr tight branch at the ceiling", rf"; ⊕ 2026-11-03: \*\*{N}\*\* і \*\*[\d.]+\*\* — вимога",
-           lambda d: _up4(_wbl(d)["by_alloy"]["Ti-15Zr"]["seam_k_at_route_capacity_by_branch"]["tight"]), 0),
-          ("Ti-15Zr ⌀0.10 at the ceiling", rf"; ⊕ 2026-11-03: \*\*[\d.]+\*\* і \*\*{N}\*\* — вимога",
-           lambda d: _up4(_wbl(d)["by_alloy"]["Ti-15Zr"]["seam_k_at_route_capacity_by_branch"]["loose_50"]), 0))],
     ("pogo sway transfer, NOS displacement in the 01_02 bench table → pogo_sway_transfer.json",
      "docs/01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md", rf"сягає до [\d.]+–{N} мм", "mechanical/pogo_sway_transfer.json",
      lambda d: _up0(d["by_slope_reading"]["upper_whisker"]["stem_at_anchor_h_le_2m"]["nos_displacement_mm"]), 0.0),
@@ -809,51 +768,17 @@ CHECKS += [
           ("PIPELINE_STATUS", PIPELINE, "printed", "unsupported", 1, rf"\*\*0 з 6\*\* \(SF [\d.]+–{N}\)"),
           ("PIPELINE_STATUS", PIPELINE, "welded", "unsupported", 0, rf"\*\*4 з 6\*\* \(SF {N}–[\d.]+\)"),
           ("PIPELINE_STATUS", PIPELINE, "welded", "unsupported", 1, rf"\*\*4 з 6\*\* \(SF [\d.]+–{N}\)"),
-          ("01_01 §1.4", COAXIAL, "printed", "unsupported", 0, rf"\*\*жодному\*\* сплаву \(SF {N}–[\d.]+\)"),
-          ("01_01 §1.4", COAXIAL, "printed", "unsupported", 1, rf"\*\*жодному\*\* сплаву \(SF [\d.]+–{N}\)"),
-          ("01_01 §1.4", COAXIAL, "welded", "unsupported", 0, rf"\*\*чотири з шести\*\* \(SF {N}–[\d.]+\)"),
-          ("01_01 §1.4", COAXIAL, "welded", "unsupported", 1, rf"\*\*чотири з шести\*\* \(SF [\d.]+–{N}\)"),
           ("sn_fatigue_test_plan", "docs/protocols/anchor/sn_fatigue_test_plan.md", "printed", "unsupported", 0,
            rf"SF без опори {N}–[\d.]+ \(`fabrication_branches"),
           ("sn_fatigue_test_plan", "docs/protocols/anchor/sn_fatigue_test_plan.md", "printed", "unsupported", 1,
            rf"SF без опори [\d.]+–{N} \(`fabrication_branches"))],
-    (
-        "liner differential AXIAL growth at 40 K → bus_mechanical.json §axial_thermal",
-        COAXIAL, rf"дає \*\*{N} мкм на 40 К\*\*",
-        "mechanical/bus_mechanical.json",
-        lambda d: d["clearance_regime"]["axial_thermal"]["differential_axial_um_by_dT_K"]["40"], 0.5,
-    ),
     # ⛔ The pins that stood here for the free-shape stations (min protrusion 0.79 mm · approach 0.60° ·
     # 7.8 µm inside the wall) went with the drift picture on 2026-09-14: those keys are gone from the cache
-    # and the doc sentences that carried them now say the numbers are retired. What canon and SUMMARY quote
+    # and the doc sentences that carried them now say the numbers are retired. What SUMMARY quotes
     # from the equilibrium instead is pinned below — each to the key it is read from, never to a neighbour.
-    # ⛔ The cold press-fit pair below entered canon as PROSE with no measurer and stayed that way until
-    # 2026-09-24 (00_07 HW.34) — the exact shape this file exists against. Both now read from the cache.
-    (
-        "cold press-fit normal force at the ratified nominal → bus_mechanical.json §cold_press_fit",
-        COAXIAL, rf"\*\*{N} Н\*\* нормальної сили",
-        "mechanical/bus_mechanical.json",
-        lambda d: next(r for r in d["interference_window"]["cold_press_fit"]["rows"]
-                       if r["at"] == "ratified_nominal")["normal_force_N"], 1.0,
-    ),
-    (
-        "µ below which cold assembly returns → bus_mechanical.json §cold_press_fit",
-        COAXIAL, rf"µ_крит {N}\*\*",
-        "mechanical/bus_mechanical.json",
-        lambda d: next(r for r in d["interference_window"]["cold_press_fit"]["rows"]
-                       if r["at"] == "ratified_nominal")["mu_crit"], 0.0005,
-    ),
     (
         "mouth approach angle per µm of channel offset, shipped branch, shipped geometry → bus_mechanical.json §edge_bearing",
         SUMMARY, rf"the approach angle grows at \*\*{N}°/µm\*\* of offset past the play on the shipped geometry",
-        "mechanical/bus_mechanical.json",
-        lambda d: next(r for r in d["clearance_regime"]["edge_bearing"]["rows"]
-                       if r["geometry"].startswith("shipped") and r["branch"].startswith("PEEK liner"))
-        ["approach_angle_deg_per_um_past_play"], 0.00005,
-    ),
-    (
-        "mouth approach angle per µm, canon mirror → bus_mechanical.json §edge_bearing",
-        COAXIAL, rf"кут росте на \*\*{N}°\*\* на мікрометр зсуву понад люфт на чинній геометрії",
         "mechanical/bus_mechanical.json",
         lambda d: next(r for r in d["clearance_regime"]["edge_bearing"]["rows"]
                        if r["geometry"].startswith("shipped") and r["branch"].startswith("PEEK liner"))
@@ -873,31 +798,7 @@ CHECKS += [
         "mechanical/bus_mechanical.json",
         lambda d: d["clearance_regime"]["supported_column_vs_equilibrium"]["by_geometry"][0]["column_over_cap_nominal"], 0.005,
     ),
-    (
-        "§2 supported column over the coaxial cap, canon mirror → bus_mechanical.json §supported_column_vs_equilibrium",
-        COAXIAL, rf"ЗАВИЩУЄ ×\*\*{N}\*\* при номінальному терті на чинній геометрії",
-        "mechanical/bus_mechanical.json",
-        lambda d: d["clearance_regime"]["supported_column_vs_equilibrium"]["by_geometry"][0]["column_over_cap_nominal"], 0.005,
-    ),
-    # ── HW.34 liner↔wire FIT: the interference window canon now carries (derived 2026-09-12) ──
-    # ⛔ These three exist because the block's whole point is that its two vendor inputs are ABSENT,
-    # so what canon quotes is the model's OWN bound. A bound is the most tempting kind of number to
-    # round while editing prose around it, and nothing else would notice: the sentence stays
-    # internally consistent either way. The nominal OFFSET is pinned separately from the WIDTH on
-    # purpose — they answer different questions (how far the drawing must move ⊥ how much tolerance
-    # the pair may spend), and quoting one for the other is the substitution this file exists against.
-    (
-        "liner↔wire interference window, diametral budget → bus_mechanical.json §interference_window",
-        COAXIAL, rf"тобто {N} мкм ДІАМЕТРАЛЬНО на ОБИДВІ деталі",
-        "mechanical/bus_mechanical.json",
-        lambda d: d["interference_window"]["window_diametral_um"], 0.05,
-    ),
-    (
-        "required nominal interference offset → bus_mechanical.json §interference_window",
-        COAXIAL, rf"≈{N} мкм діаметрально на середині вікна",
-        "mechanical/bus_mechanical.json",
-        lambda d: d["interference_window"]["required_nominal_offset_diametral_um"], 0.05,
-    ),
+    # ── HW.34 liner↔wire FIT: the interference window (derived 2026-09-12) ──
     # ⚖️ 2026-09-18 — the first application of the ratified liner nominal published ONE attribution of the
     # interference (all of it on the bore) and called it «the lower end»; an adversarial read showed the play is
     # set mostly by the WIRE. These two pin the correction where it is quoted, so a revert to the one-sided
@@ -914,20 +815,6 @@ CHECKS += [
         "mechanical/bus_mechanical.json",
         lambda d: next(r for r in d["interference_window"]["od_growth_eats_channel_play"]["rows"]
                        if r["at"] == "ceiling (wire carries)")["channel_radial_play_um"], 0.05,
-    ),
-    (
-        "wire-carried play at the window ceiling (canon) → bus_mechanical.json §od_growth_eats_channel_play",
-        COAXIAL, rf"а дріт понад номінал — \*\*{N} мкм\*\* на стелі",
-        "mechanical/bus_mechanical.json",
-        lambda d: next(r for r in d["interference_window"]["od_growth_eats_channel_play"]["rows"]
-                       if r["at"] == "ceiling (wire carries)")["channel_radial_play_um"], 0.05,
-    ),
-    (
-        "channel play at the window ceiling → bus_mechanical.json §od_growth_eats_channel_play",
-        COAXIAL, rf"на стелі вікна люфт {N} мкм",
-        "mechanical/bus_mechanical.json",
-        lambda d: next(r for r in d["interference_window"]["od_growth_eats_channel_play"]["rows"]
-                       if r["at"] == "ceiling")["channel_radial_play_um"], 0.05,
     ),
     # ⛔ The weld-seam pins (k 0.554 · span optimism 40.8 % · margin −0.054) stood here until 2026-09-14 and
     # pinned a bound that stood on the drift picture. The seam block carries no k now; what it carries — the
@@ -1024,20 +911,10 @@ CHECKS += [
         "mechanical/bus_mechanical.json",
         lambda d: d["wear_budget"]["binding"]["sliding_in_contact_per_cycle_um_upper"], 0.05,
     ),
-    # the bus root's bracket in canon: `55` caches both ends RAW (00_07 HW.43 #6), and a bracket holds its own ends, so
-    # each end is pinned EXACTLY at the outward rounding — lower DOWN to 0.01, upper UP to 0.1 (in-silico §When Modifying
-    # #43); a tolerance here admitted the inward-rounded [3.40, 23.8] beside a raw 3.3966
-    *[(f"coaxial root-stress bracket, {where} {end}, canon mirror → bus_mechanical.json §supported_column_vs_equilibrium",
-       COAXIAL, pat, "mechanical/bus_mechanical.json",
-       (lambda gi, ki, rnd: lambda d: rnd(d["clearance_regime"]["supported_column_vs_equilibrium"]["by_geometry"][gi]
-                                          ["bracket_MPa_worst_mu"][ki]))(i, k, how), 0.0)
-      for where, i, end, k, how, pat in (
-          ("shipped", 0, "lower", 0, _down2, rf"дужка \[{N}, \*\*[\d.]+\*\*\] МПа на чинній геометрії"),
-          ("shipped", 0, "upper", 1, _up1, rf"дужка \[[\d.]+, \*\*{N}\*\*\] МПа на чинній геометрії"),
-          ("shallow end", 1, "lower", 0, _down2, rf"\(\[{N}, [\d.]+\] на мілкому кінці вікна замка\)"),
-          ("shallow end", 1, "upper", 1, _up1, rf"\(\[[\d.]+, {N}\] на мілкому кінці вікна замка\)"))],
-    # …and the same bracket SPLIT into «lower ends (shipped / shallow)» and «upper ends (shipped / shallow)» in
-    # PIPELINE_STATUS — a form a grep for «[x, y]» does not see (the #6 pass's adversary found it rounded inward)
+    # the bus root's bracket: `55` caches both ends RAW (00_07 HW.43 #6), and a bracket holds its own ends, so each end
+    # is pinned EXACTLY at the outward rounding — lower DOWN to 0.01, upper UP to 0.1 (in-silico §When Modifying #43);
+    # PIPELINE_STATUS carries it SPLIT into «lower ends (shipped / shallow)» and «upper ends (shipped / shallow)» —
+    # a form a grep for «[x, y]» does not see (the #6 pass's adversary found it rounded inward)
     *[(f"coaxial root-stress bracket, split, {where} {end} → bus_mechanical.json §supported_column_vs_equilibrium",
        PIPELINE, pat, "mechanical/bus_mechanical.json",
        (lambda gi, ki, rnd: lambda d: rnd(d["clearance_regime"]["supported_column_vs_equilibrium"]["by_geometry"][gi]
@@ -2236,77 +2113,14 @@ def test_e63_premise_constants_mirror_02_03():
     assert abs(_to_float(h[0]) - 1e3 * _literal_in_code("E_CYCLE")) < 0.005, "E_CYCLE ≠ Scenario C's E_active"
     assert abs(_to_float(sleep[0]) - 1e6 * _literal_in_code("P_SLEEP_VSTOR")) < 0.005, "P_SLEEP_VSTOR ≠ Scenario C"
 
-# ── HW.26 (2026-10-03): the torque path onto the anchor's own axis, owner = script 77 ──
-# The two numbers 01_01 §4.3 C quotes move with inputs prose never re-reads — the band (lib.constants), the
-# relaxation, the Lamé of lib.mechanics, the CEM geometry and 55's lock window.
+# ── HW.26 (2026-10-03): script 77's wind bracket — its cap is the green-pine shear strength along the grain ──
 TORQUE = "mechanical/anchor_torque_path.json"
 CHECKS += [
-    ("HW.26 · slip threshold τ_s*, low end at 20 °C → anchor_torque_path.json",
-     COAXIAL, rf"τ_s\* = \*\*{N}–[\d.]+ МПа\*\* при 20 °C", TORQUE,
-     lambda d: d["verdict"]["tau_s_star_MPa_at_assembly_temperature"][0], 0.005),
-    ("HW.26 · slip threshold τ_s*, high end at 20 °C → anchor_torque_path.json",
-     COAXIAL, rf"τ_s\* = \*\*[\d.]+–{N} МПа\*\* при 20 °C", TORQUE,
-     lambda d: d["verdict"]["tau_s_star_MPa_at_assembly_temperature"][1], 0.005),
-    ("HW.26 · PEEK bore shear capped by the friction μ·P_c → anchor_torque_path.json",
-     COAXIAL, rf"μ·P_c ≤ \*\*{N} МПа\*\*", TORQUE,
-     lambda d: d["verdict"]["peek_bore_shear_cap_MPa_max"], 0.005),
-    # Q2 — the wind bracket at its cap; the fork-C verdict (01_01 §4.3 C, ⚖️ 2026-10-03) quotes each of these
+    # the cap's range (USDA FPL-GTR-190, read by 77) as 01_04 §7 quotes it
     ("HW.26 · Q2 cap: green pine shear strength, low end → anchor_torque_path.json",
-     COAXIAL, rf"волокон — \*\*{N}–[\d.]+ МПа\*\*", TORQUE, lambda d: d["wind_bracket"]["tau_cap_MPa_range"][0], 0.05),
+     CODIT, rf"волокон — \*\*{N}–[\d.]+ МПа\*\*", TORQUE, lambda d: d["wind_bracket"]["tau_cap_MPa_range"][0], 0.05),
     ("HW.26 · Q2 cap: green pine shear strength, high end → anchor_torque_path.json",
-     COAXIAL, rf"волокон — \*\*[\d.]+–{N} МПа\*\*", TORQUE, lambda d: d["wind_bracket"]["tau_cap_MPa_range"][1], 0.05),
-    ("HW.26 · Q2 slip at the shank surface at the cap, low end → anchor_torque_path.json",
-     COAXIAL, rf"розійшлися б на \*\*{N}–[\d.]+ мкм\*\* проковзування", TORQUE,
-     lambda d: d["wind_bracket"]["slip_at_shank_surface_um_range"][0], 0.05),
-    ("HW.26 · Q2 slip at the shank surface at the cap, high end → anchor_torque_path.json",
-     COAXIAL, rf"розійшлися б на \*\*[\d.]+–{N} мкм\*\* проковзування", TORQUE,
-     lambda d: d["wind_bracket"]["slip_at_shank_surface_um_range"][1], 0.05),
-    ("HW.26 · Q2 hex engagement threshold, low end → anchor_torque_path.json",
-     COAXIAL, rf"не більший за \*\*{N}–[\d.]+ мкм\*\*", TORQUE,
-     lambda d: d["wind_bracket"]["hex_engages_below_radial_clearance_um_range"][0], 0.05),
-    ("HW.26 · Q2 hex engagement threshold, high end → anchor_torque_path.json",
-     COAXIAL, rf"не більший за \*\*[\d.]+–{N} мкм\*\*", TORQUE,
-     lambda d: d["wind_bracket"]["hex_engages_below_radial_clearance_um_range"][1], 0.05),
-    ("HW.26 · Q2 PEEK↔Ti swing of the hex clearance over the forest range → anchor_torque_path.json",
-     COAXIAL, rf"зсуває цей зазор на \*\*{N} мкм\*\*", TORQUE, lambda d: d["wind_bracket"]["hex_clearance_thermal_swing_um"], 0.05),
-    ("HW.26 · Q2 in-window temperature band, low end → anchor_torque_path.json",
-     COAXIAL, rf"лише \*\*{N}–[\d.]+ K\*\* із 70", TORQUE, lambda d: d["wind_bracket"]["engagement_band_without_preload_K_range"][0], 0.5),
-    ("HW.26 · Q2 in-window temperature band, high end → anchor_torque_path.json",
-     COAXIAL, rf"лише \*\*[\d.]+–{N} K\*\* із 70", TORQUE, lambda d: d["wind_bracket"]["engagement_band_without_preload_K_range"][1], 0.5),
-    ("HW.26 · Q2 PEEK sleeve torsional decay length on wood, low end → anchor_torque_path.json",
-     COAXIAL, rf"кручення PEEK-втулки на деревині — \*\*{N}–[\d.]+ мм\*\*", TORQUE,
-     lambda d: d["wind_bracket"]["sleeve_torsional_decay_length_mm_range"][0], 0.05),
-    ("HW.26 · Q2 PEEK sleeve torsional decay length on wood, high end → anchor_torque_path.json",
-     COAXIAL, rf"кручення PEEK-втулки на деревині — \*\*[\d.]+–{N} мм\*\*", TORQUE,
-     lambda d: d["wind_bracket"]["sleeve_torsional_decay_length_mm_range"][1], 0.05),
-    ("HW.26 · Q2 bark-end peak factor of the free-interface slip, rigid gyroid → anchor_torque_path.json",
-     COAXIAL, rf"до \*\*{N}\*\* раза більше за центроїдне", TORQUE,
-     lambda d: d["wind_bracket"]["bark_end_peak_factor"]["rigid_gyroid"], 0.005),
-    ("HW.26 · Q2 bark-end peak factor of the free-interface slip, compliant gyroid → anchor_torque_path.json",
-     COAXIAL, rf"тверде тіло \(\*\*{N}\*\* — якщо", TORQUE,
-     lambda d: d["wind_bracket"]["bark_end_peak_factor"]["compliant_gyroid"], 0.005),
-    ("HW.26 · Q2 slip at the sleeve's bark end, low end → anchor_torque_path.json",
-     COAXIAL, rf"тобто до \*\*{N}–[\d.]+ мкм\*\*", TORQUE, lambda d: d["wind_bracket"]["slip_at_bark_end_um_range"][0], 0.05),
-    ("HW.26 · Q2 slip at the sleeve's bark end, high end → anchor_torque_path.json",
-     COAXIAL, rf"тобто до \*\*[\d.]+–{N} мкм\*\*", TORQUE, lambda d: d["wind_bracket"]["slip_at_bark_end_um_range"][1], 0.05),
-    ("HW.26 · Q2 hex engagement threshold at the bark end, low end → anchor_torque_path.json",
-     COAXIAL, rf"й \*\*{N}–[\d.]+ мкм\*\* при піковому", TORQUE,
-     lambda d: d["wind_bracket"]["hex_engages_below_radial_clearance_um_bark_end_range"][0], 0.05),
-    ("HW.26 · Q2 hex engagement threshold at the bark end, high end → anchor_torque_path.json",
-     COAXIAL, rf"й \*\*[\d.]+–{N} мкм\*\* при піковому", TORQUE,
-     lambda d: d["wind_bracket"]["hex_engages_below_radial_clearance_um_bark_end_range"][1], 0.05),
-    ("HW.26 · Q2 preload-free band at the bark end, low end → anchor_torque_path.json",
-     COAXIAL, rf"біля кори — \*\*{N}–[\d.]+ K\*\*", TORQUE,
-     lambda d: d["wind_bracket"]["engagement_band_without_preload_K_bark_end_range"][0], 0.5),
-    ("HW.26 · Q2 preload-free band at the bark end, high end → anchor_torque_path.json",
-     COAXIAL, rf"біля кори — \*\*[\d.]+–{N} K\*\*", TORQUE,
-     lambda d: d["wind_bracket"]["engagement_band_without_preload_K_bark_end_range"][1], 0.5),
-    ("HW.26 · Q2 strain factor before the written hex engages at the bark end → anchor_torque_path.json",
-     COAXIAL, rf"оцінену в \*\*{N}\*\* раза", TORQUE,
-     lambda d: d["wind_bracket"]["strain_factor_to_engage_written_hex_at_bark_end"], 0.05),
-    ("HW.26 · Q2 strain factor before the preload-free band fills the forest span → anchor_torque_path.json",
-     COAXIAL, rf"у ≈ \*\*{N}\*\* раза більша", TORQUE,
-     lambda d: d["wind_bracket"]["strain_factor_to_fill_forest_span_at_bark_end"], 0.05),
+     CODIT, rf"волокон — \*\*[\d.]+–{N} МПа\*\*", TORQUE, lambda d: d["wind_bracket"]["tau_cap_MPa_range"][1], 0.05),
 ]
 
 
@@ -2412,8 +2226,8 @@ CHECKS += [
      CODIT, rf"мертва кора ≈ [\d.]+–{N} мм при DBH 38", FLANGE_HEAT, lambda d: d["bark"]["thick_mm"], 0.05),
     ("lib mirror · facing spread Ø_flange·sin(install angle) (01_04 §3.2) → flange_cambium_heat.json",
      CODIT, rf"для {N} мм \(10°\)", FLANGE_HEAT, lambda d: d["bark"]["facing_spread_mm"], 0.05),
-    ("lib mirror · smallest host stem DBH (01_01 §1 Zone 2) → anchor_torque_path.json",
-     COAXIAL, rf"DBH ≥ {N} см\*\* \(4%-правило\)", TORQUE, lambda d: 200.0 * d["geometry"]["stem_radius_m"], 0.05),
+    ("lib mirror · smallest host stem DBH (01_04 §3.2) → anchor_torque_path.json",
+     CODIT, rf"DBH ≥ {N} см\*\* \(4%-правило\)", TORQUE, lambda d: 200.0 * d["geometry"]["stem_radius_m"], 0.05),
 ]
 
 
@@ -4254,10 +4068,9 @@ CHECKS += [
     # 01_04 §3.2 ⊕; every number the legs carried is pinned in CODIT), so only the HW.8.10 consumer line stays here
     ("shadow 00_07 HW.8.10 consumer deck slope → 107", TRACKER, rf"±1 мм ≈ {N}° перетину −3 дБ — дека рухає вердикт", SHADOW, lambda d: round(_BS(d)["deck_sensitivity_at_floor_row"]["crossing_deg_per_mm_about_the_floor_row"], 1), 0.0),
     # the largest host stem (⚖️ 2026-10-24): lib DBH_MAX_CM read back through the cache that consumed it (the DBH axis's
-    # top), against its mirror home 01_01 §1, the verdict's home 01_04 §3.2 and EVERY copy of the number — the log-day
+    # top), against the verdict's home 01_04 §3.2 and EVERY copy of the number — the log-day
     # sheet, the field strain sheet, the forest-access application, the tracker (HW.6 Стан and Вайс leg, HW.43), the
     # 10-23 and 10-24 ⊕ of 01_04 §3.1, SUMMARY, PIPELINE_STATUS and the in-silico README
-    ("max DBH premise · largest host stem (canon 01_01 §1 → lib/constants.py DBH_MAX_CM → 107's cache)", COAXIAL, rf"\*\*DBH ≤ {N} см\*\*, з іншої підстави", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH premise · the verdict's home (canon 01_04 §3.2 ⊕ → lib/constants.py DBH_MAX_CM → 107's cache)", CODIT, rf"Максимум DBH господаря — DBH ≤ {N} см, РАТИФІКОВАНО", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · log-day sheet §A.0 → 107", BENCH, rf"\| Діаметр \| DBH 38–{N} см \(того ж класу", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · log-day sheet §B → 107", BENCH, rf"сосна DBH 38–{N} см \(", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
@@ -7418,13 +7231,6 @@ CHECKS += [
 _PRESERVED_AT = {
     # ⚖️ founder 2026-10-21, the verdict's full form in 02_02 §3.5, and its ⊕ 2026-11-03 mark beside the ratified 5.6
     "104 V L3 step → 90": 56.0,
-    # the submission of that verdict and its ⊕ 2026-11-03 / 2026-11-05 marks, same paragraph («подання, НЕ переписано»)
-    # the ⊕ of 2026-10-17 beside the ratified «Співвісність», 01_01 §1.4, and its ⊕ 2026-11-03 mark
-    "pogo sway transfer, seam k at the ceiling, Ti-6Al-4V in 01_01 §1.4 → pogo_sway_transfer.json": 0.55,
-    "pogo sway transfer, seam k at the ceiling, Ta in 01_01 §1.4 → pogo_sway_transfer.json": 1.48,
-    "pogo sway transfer, wire SF at the ceiling, Ta in 01_01 §1.4 → pogo_sway_transfer.json": 1.39,
-    "pogo sway transfer, Ti-15Zr tight branch at the ceiling in 01_01 §1.4 → pogo_sway_transfer.json": 0.4886,
-    "pogo sway transfer, Ti-15Zr ⌀0.10 at the ceiling in 01_01 §1.4 → pogo_sway_transfer.json": 0.5042,
     # the measurement of 2026-09-26 appended to the derate verdict, 02_03 §12.1, and its ⊕ 2026-11-03 mark
     "HW.37 · 02_03 life in open air, unsourced 0.2 V/part → capsule_envelope.json": 62.0,
     "HW.37 · 02_03 life in open air, unsourced 0.4 V/part → capsule_envelope.json": 19.2,

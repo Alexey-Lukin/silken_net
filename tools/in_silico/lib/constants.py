@@ -188,7 +188,7 @@ BASELINE_DELTA_T_S = 60      # s — firmware baseline (bio_contract.rb)
 # COMPOSITION effect dominates: 4% V → V release, 0% V → none). Tree-first (01_04 §4.2): V + Al are
 # phytotoxic in acidic sap; Nb/Zr/Ta are bioinert (their release is informational, not a pass/fail
 # gate). Baseline stays 4V — the coin down-selects the rest (no-premature-canon, 01_02 §2.5).
-# lambda_W_mK = RT thermal conductivity (for the monolithic-bus thermal bridge, script 54/HW.34):
+# lambda_W_mK = RT thermal conductivity (read by `58`, the install-field heat model):
 # alloyed α+β Ti scatter phonons → low λ ~7; pure CP-Ti ~2.5× higher; Ta (refractory) ~8× higher; all
 # ≪ Cu 400. (β-Ti-13Nb-13Zr / Ti-15Zr λ are literature ESTIMATES — heavily-alloyed β/Zr, sparse data;
 # the RANKING 4V≈7Nb≈β≈15Zr < CP-Ti < Ta ≪ Cu is robust to ±20%.)
@@ -334,11 +334,11 @@ GENEROUS_ORING_BOUND_N = 100.0  # N
 # still carries; held canon → here by test_doc_cache_sync, here → 89's cache by test_cache_integrity (00_07 HW.43).
 COLLAR_WALL_MEMBER_MM = 0.28    # mm
 
-# The smallest host stem: the 4 % CODIT rule admits the Ø15 wound from DBH 38 cm (01_01 §1, Zone 2 — mirror, edit there).
+# The smallest host stem: the 4 % CODIT rule admits the Ø15 wound from DBH 38 cm (01_04 §3.2 — mirror, edit there).
 DBH_MIN_CM = 38.0               # cm
 # The largest host stem — a different ground: canon's bark table ends here (01_04 §3.2) because the desk pass READ its
 # primaries only that far (Вайс 2009 runs to DBH 87), and the radio axis `107` reads the dead bark off that table, so
-# past it the bark is an assumption (⚖️ founder 2026-10-24; 01_01 §1 — mirror, edit there). Held to the table's last
+# past it the bark is an assumption (⚖️ founder 2026-10-24; 01_04 §3.2 — mirror, edit there). Held to the table's last
 # stem below, at import.
 DBH_MAX_CM = 60.0               # cm
 # Dead outer bark at DBH 38, RIDGE-referenced (01_04 §3.2 desk input, five Scots-pine models — mirror, edit there);

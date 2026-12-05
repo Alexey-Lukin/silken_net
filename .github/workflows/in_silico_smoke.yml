@@ -26,7 +26,6 @@ on:
       # `test_every_doc_target_triggers_this_guard` reds on a missing one — add it to both lists.
       - 'tools/in_silico/**'
       - 'docs/protocols/ebfc/in_silico/**'
-      - 'docs/01_01_Coaxial_Gyroid_Topology_and_PEEK.md'
       - 'docs/01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md'
       - 'docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md'
       - 'docs/01_04_CODIT_and_Xylemointegration.md'
@@ -75,7 +74,6 @@ jobs:
             in_silico:
               - 'tools/in_silico/**'
               - 'docs/protocols/ebfc/in_silico/**'
-              - 'docs/01_01_Coaxial_Gyroid_Topology_and_PEEK.md'
               - 'docs/01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md'
               - 'docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md'
               - 'docs/01_04_CODIT_and_Xylemointegration.md'
