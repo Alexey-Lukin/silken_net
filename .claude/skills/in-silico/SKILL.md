@@ -1,6 +1,6 @@
 ---
 name: in-silico
-description: "Use when working on the silken_net in-silico surface (tools/in_silico/, silken_md conda env) — the anchor-mechanics series (Lamé press-fit and thermal stress, pogo Z-stack, O-ring and bayonet clamp, bus wire and liner contact, coaxiality, wood share and sway stress of the printed parts, gyroid ligament, PTFE-GDL membrane breakthrough, EDLC aging + Kirkendall), the capsule thermal envelope and cambium heat/frost, the stem's radio shadow at 868 MHz and bark overgrowth, winter PV autonomy, snow and frost, the stem-face logger, the point dendrometer's support budget, wind and field-strain campaigns, and the synthetic sap recipe (roster: `ls scripts/`). Operational playbook: the script dependency graph, the critical rules (rules.md) and the when-modifying discipline (modifying.md) behind one-line indexes, the citation (DOI-verify) rules, the conda-lock env and the cache-is-SSOT discipline; routes to 00_03 §3.6 + the protocols/ebfc/in_silico canon, does not restate results. Examples: \"порахуй Z-stack tolerance\", \"онови Arrhenius aging модель\", \"press-fit Lamé для Zone1↔2\", \"how cold does the capsule get on a clear winter night\", \"does the stem shadow the 868 MHz link\", \"winter PV autonomy for this aperture\", \"verify a literature constant against Crossref\". ⛔ The EBFC chemistry half (DFT, MD beyond the CI smoke, the enzyme-kinetics scripts, Стаття 1) is cut from the product and deleted from this tree (⚖️ founder 2026-11-22, 01_03 §4; bodies at tag pre-reroot-2026-11-22): no new chemistry runs."
+description: "Use when working on the silken_net in-silico surface (tools/in_silico/, silken_md conda env) — the anchor-mechanics series left after Б2 (pogo Z-stack, O-ring, bus wire, coaxiality, wood share, PTFE-GDL membrane breakthrough, EDLC aging + Kirkendall; its purely-anchor half was cut by Б2), the capsule thermal envelope and cambium heat/frost, the stem's radio shadow at 868 MHz and bark overgrowth, winter PV autonomy, snow and frost, the stem-face logger, the point dendrometer's support budget, wind and field-strain campaigns, and the synthetic sap recipe (roster: `ls scripts/`). Operational playbook: the script dependency graph, the critical rules (rules.md) and the when-modifying discipline (modifying.md) behind one-line indexes, the citation (DOI-verify) rules, the conda-lock env and the cache-is-SSOT discipline; routes to 00_03 §3.6 + the protocols/ebfc/in_silico canon, does not restate results. Examples: \"порахуй Z-stack tolerance\", \"онови Arrhenius aging модель\", \"press-fit Lamé для Zone1↔2\", \"how cold does the capsule get on a clear winter night\", \"does the stem shadow the 868 MHz link\", \"winter PV autonomy for this aperture\", \"verify a literature constant against Crossref\". ⛔ The EBFC chemistry half (DFT, MD beyond the CI smoke, the enzyme-kinetics scripts, Стаття 1) is cut from the product and deleted from this tree (⚖️ founder 2026-11-22, 01_03 §4; bodies at tag pre-reroot-2026-11-22): no new chemistry runs."
 ---
 
 # In-Silico Pipeline (anchor mechanics · capsule · radio · PV · dendrometer)
@@ -148,7 +148,7 @@ head, compressed, and what the rule forbids is in the body (instance — head of
 | `docs/protocols/ebfc/in_silico/SUMMARY.md` | All results of the live half in one page |
 | `docs/01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md §2.1` | Synthetic xylem sap — the RATIFIED recipe point and pH setpoint; owner-script `67`, doc↔cache pinned, and every salt concentration in `docs/protocols/` held to the live point by `test_sap_recipe_mirrors_match_the_live_point` — a moved point reds every letter that still carries the old one. ⚠️ число одразу після назви солі пін читає як мМ, хоч би яка стояла одиниця — іншу одиницю пиши лише в дужках ПІСЛЯ мМ-форми (`KNO₃ 0.0049 mM (4.9 µM)`; спіймано до коміту 6e4046902). |
 | `docs/00_07_Action_Plan_Tracker.md` | Open work: HW.54 (the witness pilot) · HW.3 / HW.33 / HW.34 / HW.43 (anchor mechanics, row below) · DOC-T.131 (the reroot campaign) |
-| `01_01 §1.4` / `01_01 §4.2` · `02_02 §2.2` / `02_02 §3.5` · `01_02 §2.2` · `00_07` HW.3 / HW.33 / HW.34 / HW.43 | Anchor-mechanics canon (ratified verdicts live THERE) + the open-work items: `50`/`51`/`56` → the Zone1↔2 band window (§4.2, HW.3) · `55`/`68` → the bus wire and its liner (§1.4, HW.34) · `52` → the Z-stack and the O-ring gland (`02_02 §3.5`, HW.33) · `59` → contact-part endurance (`02_02 §2.2` + `01_02 §2.2`, HW.43) |
+| `01_01 §1.4` / `01_01 §4.2` · `02_02 §2.2` / `02_02 §3.5` · `01_02 §2.2` · `00_07` HW.3 / HW.33 / HW.34 / HW.43 | Anchor-mechanics canon (ratified verdicts live THERE) + the open-work items: `51` → EDLC aging and Kirkendall · `55`/`68` → the bus wire and its liner (§1.4, HW.34) · `52` → the Z-stack and the O-ring gland (`02_02 §3.5`, HW.33); `50`/`56` (the Zone1↔2 band) and `59` (contact-part endurance) were cut by Б2 |
 | `tools/in_silico/README.md` | Setup, quickstart, script inventory |
 
 ## Paper Citations (DOI-verify)
@@ -167,27 +167,12 @@ L4 (CPU, seconds):
   lib/kinetics · lib J_MAX_25C → 57 (the PTFE-GDL membrane's O₂ budget)
 
 Anchor mechanics (CPU):
-  lib/mechanics → 50 · 51 · 55 · 56 · 77      lib/beam_contact (ONE contact solver) → 55 · 68 — a solver change re-runs BOTH
+  lib/mechanics → 51 · 55 · 77      lib/beam_contact (ONE contact solver) → 55 · 68 — a solver change re-runs BOTH
   tools/cad/cem → 52 (o_ring of cathode_flange + radome; refuses a mismatch — ⊕ since 2026-09-22 also the
      radome's `bell_radius_mm`, the SAME field that DRIVES the CAD crown, so the two machine halves share one
-     number instead of each typing it) · 54 · 55 (spans read at runtime)
-  55 → 68 (importlib + bus_mechanical.json)      54 → 64 (importlib + anchor_thermal_bridge.json)
+     number instead of each typing it) · 55 (spans read at runtime)
+  55 → 68 (importlib + bus_mechanical.json)
   55 (importlib: endurance, SF line) · 68 (bus_contact_equilibrium.json) → 86 (coaxiality priced as a Soderberg mean; 55's cache is its control)
-  55 (importlib: geometry, member EI, pogo force, µ sweep; bus_mechanical.json: the wear rows) · 68 (bus_contact_equilibrium.json:
-     the coaxial bracket and the plays) → 91 (liner_exit_contact.json — the exit contact as an elastic layer; a change to 55's
-     member or to either cache re-runs 91, and its cache test reads both CURRENT caches)
-  91 (importlib: its kernels, rod and sweeps; liner_exit_contact.json — the no-offset control) · 55 (importlib: geometry, offsets,
-     the flow-constraint sweep) · 68 (bus_contact_equilibrium.json — the offset and reversing tables its rigid control reproduces)
-     → 92 (liner_mouth_contact.json — the mouth under an axis offset, two patches; a change to 91's kernels re-runs 92 too)
-  92 (importlib: `solve(with_field=True)`, `drag_path`, TOLERANCE_OFFSET_UM — through it 91's kernels and rod, 55's geometry) · 86 (its
-     Soderberg line, the form) → 97 (wire_under_liner_edges.json — the wire under the edges as an elastic half-space under the layer; a
-     change to 92's solve or path re-runs 97, and its cache test re-reads 92's shipped-shank row)
-  92 (importlib: `rigid_points`, `solve`, `drag_path`, `exit_cycle_peak`, each with `depth` and `pad_nmm` — through it 91's rod and
-     kernels and 55's geometry) · 91 (importlib: `drag_path`, `rigid_point`, `touchdown_drag`, `slide_um`) · 86 (importlib: `soderberg`;
-     coaxiality_allocation.json: the alloys) · 68 (the plays) · 91's and 92's caches (controls) → 116 (countersink_ring_exit.json —
-     the countersunk exit: the ring bore's clearance, the exit radius's floor, the depth's cost, (d) the ratified r 0.2 checked on
-     every depth); a change to 92's solve or path, 91's kernels or 86's line re-runs 116 — so does a stiffer pin spring than 55's
-     1.0 N or a chosen countersink depth off its 0–2.0 mm grid — and its cache test re-reads 68's, 86's, 91's and 92's CURRENT caches
   55 (importlib: spans from the CEMs, the liner, SF; bus_mechanical.json: the grip rows) · 86 (importlib: soderberg;
      coaxiality_allocation.json) · 87 (pogo_sway_transfer.json: the shift) · 90 (importlib: DAILY_*; pogo_thermal_gap.json:
      the L1 margins) · 77 (anchor_torque_path.json) · 78 · 79 (flange_cambium_heat/frost.json: the cambium extremes) → 102
@@ -195,47 +180,6 @@ Anchor mechanics (CPU):
   102 (importlib: Pair, soderberg_k; its cache: the grid, the flip CTEs, the hot preload per span) · 55 (importlib: spans,
      CEM shank Ø and length) · 77 · 78 · 86 · 87 → 103 (anchor_wood_share.json — the wood's share per bond state, the flange
      on the bark and on a Zone-3 fit); a change to 102's closed form or to the flange CEM re-runs 103
-  102 (importlib: Pair, and through it 55; its cache: grips, shifts, the hot preload per premise, the grid it is held to) ·
-     103 (its cache: the state shares, both premises) · 55 (bus_mechanical.json: tube section, σ_y, the press-fit rows the
-     preload is rebuilt from) · 59 (contact_endurance_check.json: the PEEK anchor) · 77 (the sleeve section) → 126
-     (liner_wall_axial_stress.json — the liner wall's mean and amplitude against PEEK fatigue, yield and creep readings; the
-     Victrex transcriptions live in the script); a re-run of 102, 103 or 59, or a change to the flange CEM, re-runs 126
-  102 (importlib: Pair, soderberg_k; its cache: temperatures, the share-0 seam control, the sway shift) · 103 (its cache:
-     the composite, the shares, the (CTE, share) fronts, the seam corners it controls against) · 52 (importlib: TOL_PZ ·
-     SPACER_STEP · SPACER_STEP_FINE · POGO_TRAVEL_TOL · rss; its cache: the L3 rung's residual) · 55 (importlib: spans, liner, CEM flange shank Ø; bus_mechanical.json: the grip rows)
-     · 77 (anchor_torque_path.json: the sleeve section) · 86 · 90 (pogo_thermal_gap.json: the L1/L2 margins and residuals) →
-     104 (pad_travel_remedies.json — the remedies' prices for the centre pad's travel, held and with the sway); a re-run of
-     52, 90, 102 or 103, or a change to the flange CEM, re-runs 104
-  87 (pogo_sway_transfer.json: the stem readings, the mass ceiling, the capsule envelope as the lever) · 102
-     (wire_liner_shear_lag.json: the sway shift) · 103 (anchor_wood_share.json: its share caps, reproduced from its
-     closed forms on its own depth grid; the sleeve stiffnesses, the bond bracket, the bearing area, the geometry and
-     Zone-3 fit; the air-dry share read raw, not reproduced) · 52 (z_stack_tolerance.json: the applied gland) · 86
-     (importlib: soderberg; through it 55's endurance markers, wrought derate and SF line) ·
-     tools/cad/cache/fea/anchor_zone1_pine.json + anchor_zone1_pine.h*um.json (the voxel-FE step ladder: the pinned sweep and the HW.23 re-sweep of 2026-10-23, read by 105 as one ladder with lock flags; the sweep's saw is the sampler's phase lock, measured — `00_07` HW.23, `01_01 §5.2`) · tools/cad/cem (lock, flange, sleeve, pine
-     anode) · tools/cad/cache/fea/periodic_homogenization.network.w100.c1.json + 106 (importlib: `periodic_rungs`
-     — the periodic rung rule's ONE home — and PERIODIC; never 106's cache) · tools/cad/cache/fea/
-     anchor_zone1_pine.traction.h*um.json (the part's named STATIC in-plane reading, `fea --traction`, 2026-10-28 — a
-     CHECK of the bound's premise only, not its thresholds — whether it should be is an open HW.23 leg; `01_01 §5.2`) → 105
-     (printed_part_sway_stress.json — the sway stress in the anchor's titanium parts, the ligament field's
-     uniaxial-state reading and the premise check); a re-run of 87, 102, 103, 52, the FEA sweep, the periodic case or a
-     traction row, a change to 106's rung rule, or a change to those CEMs, re-runs 105
-  105 (importlib: read_fe — ONE home of the FE reading rule — rms_factor, NU_SOLID; printed_part_sway_stress.json: the two FE readings,
-     per axis the ADVERSE end of the [finest unlocked ⊥ finest locked] finest-step bracket over the merged ladder (§When Modifying #11; the
-     two-point Richardson pair they replaced extrapolated a phase-locked error — HW.23, 2026-10-23), and `fe_reading_lower`, the one a
-     binding claim takes, read never assumed (the radial one since the re-sweep — a finding of the caches) —, the solid
-     fraction, the binds-above cells, the stem readings) · tools/cad/cache/fea/anchor_zone1_pine.json (ν and the rows
-     105's readings are held to) · lib ALLOY_PROPERTIES → 106 (gyroid_wood_strain_share.json — the share t_L of the
-     wood's strain the bonded gyroid takes; the Scots pine constants and the green Pinaceae proxies' transcriptions live
-     in the script, a separate group from the Scots pine one); a re-run of 105 or the FEA
-     sweep re-runs 106
-  106 (importlib: WOOD, green_sets(), the readings, its Eshelby and tensor functions; gyroid_wood_strain_share.json:
-     the lattice reading, the grids, the cells of BOTH groups and the consumer blocks — its shares reproduced before
-     use, its σᴵ recomputed, since the cache holds none; a 106 group 108 does not read stops the run) · 105
-     (printed_part_sway_stress.json: the source day's strain, the depth fractions, the anode's bond force) ·
-     tools/cad/cem (the pine anode's envelope and period) → 108 (gyroid_interface_contact_map.json — 106's bonded
-     interface read as a pressed frictional contact; the growth-pressure readings live in the script; a sha256 of the
-     106, 105 and CEM fields it read, recomputed by its cache test); a re-run of 106 or 105, or a change to the pine
-     anode's CEM, re-runs 108
   71 (importlib: the hourly ERA5 loader, the dome's geometry) · 79 (importlib: the site, the sun, the face factors, the snow and
      reflected ends, its sun and clock gates) → 110 (winter_pv_autonomy.json; the EDLC, boost and demand readings are lib
      constants); a change to 71's loader or the radome CEM it reads the dome from (tools/cad/cem), or to 79's sun, faces,
@@ -287,18 +231,16 @@ Anchor mechanics (CPU):
      surface, the pit, the allowance); a re-run of 107, 114, 78 or 52, or a change to either CEM, re-runs 119
   73 → 52 (collar_wall_inversion.json: the lug-root capacity the rim-clamp requirement is checked against)
   52 (importlib: POGO_TRAVEL · POGO_WIN; z_stack_tolerance.json `rim_datum_creep` · `applied_gland` rim cavity) · 55 (importlib: MU_SWEEP · D_BUS · INFINITE_LIFE_SF; bus_mechanical.json `interference_window.cold_press_fit`, the liner wall's ceiling) · 86 (importlib: soderberg; coaxiality_allocation.json, the seam k it carries the ceiling onto) · 77 (anchor_torque_path.json:
-     the depth span) · tools/cad/cem (radome envelope) → 87 (pogo_sway_transfer.json); 59 quotes 87 by name only (its
-     `missing_datum` string), never its cache
+     the depth span) · tools/cad/cem (radome envelope) → 87 (pogo_sway_transfer.json)
   52 (z_stack_tolerance.json: squeeze window, groove, `rim_datum_creep`) · 73 (collar_wall_inversion.json: lug-root rows) · 87
      (pogo_sway_transfer.json: the end-of-life O-ring need) → 88 (oring_reaction_band.json; the Parker Figure 2-4 transcription
      lives in the script) — 52 and 73 still read lib `GENEROUS_ORING_BOUND_N` until they re-run with the root package (00_07 HW.9)
   55 → 77 (bus_mechanical.json: the lock insertion window) · tools/cad/cem → 77 (gyroid · sleeve geometry at runtime)
-  62 → wind_duty_cycle.json → 55 · 59 (cycle budget; 55 prints NOT COMPUTED without it)
+  62 → wind_duty_cycle.json → 55 (cycle budget; 55 prints NOT COMPUTED without it)
   62 (wind_duty_cycle.json: the Beaufort anchors) · 98 (field_strain_campaign.json: the Beaufort-5 threshold, January's
      hours as a control) · data/station_cherkasy (GSOD wind, MERRA-2 daily and hourly) · data/era5_cherkasy (hourly wind) ·
      62's input file (a control on its day rule) → 123 (wind_reanalyses_station.json — the two reanalyses of the wind
      against the station); a re-run of 62 or 98 that moves a threshold re-runs 123
-  66 → tools/cad TopologyCrossChecks (a C# consumer: no Python re-run reaches it)
   51 → 71 (importlib: `capacitor_life_hours` — a kernel change re-runs 71 too) · tools/cad/cem → 71 (radome geometry at runtime)
   71 → 78 (importlib: the hourly capsule balance at both h_c readings, checked against capsule_envelope.json's
      hot_bound and hot_bound_h_c_sensitivity rows) · 58 → 78 (importlib: layer
@@ -316,8 +258,6 @@ Anchor mechanics (CPU):
   71 → 98 (importlib: 71's hourly loader — the ERA5 10 m wind, fixed UTC+3; the field strain campaign's length replayed
      year by year per start month and its battery trips, power figures read in the two TreeMMoSys primaries) — a change to
      71's loader or the ERA5 file re-runs 98
-  52 · 71 · 73 · 82 · 88 → 89 (caches only, plus 88's `wall_for_force` and its directional `up`/`down` by importlib and the radome CEM's lock-groove span:
-     the bayonet clamp over its fit and temperature) — a change to any of the five re-runs 89
   52 · 71 · 73 · 81 → 82 (caches only: 73's socket band Ø · 52's collar chain and print floor · 71's capsule requirement ·
      81's cold edge; tools/cad/cem → 82, the slot clearance) — a change to any of the four caches re-runs 82
   52 (z_stack_tolerance.json: the RF-deck rows over the flange) · tools/cad/cem (cathode_flange's thickness) ·
