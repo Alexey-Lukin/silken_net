@@ -227,7 +227,11 @@ static void MX_RTC_Init(void)
 }
 
 #ifndef SILKEN_REAL_RADIO
-static void MX_SUBGHZ_Init(void) { /* радіо — заглушка нижче */ }
+/* Радіо — заглушка нижче. Після скиду MCU радіо тримає власний скид (RCC_CSR.RFRST = 1,
+ * RM0461 Rev 11 §6.4.31; відпускає його лише HAL_SUBGHZ_Init), і цей образ його не
+ * відпускає — тому логер на дереві не висить у STDBY_RC (гоча firmware #24). Хто
+ * відпустить скид і заговорить із радіо, той мусить його й приспати. */
+static void MX_SUBGHZ_Init(void) { }
 #else
 /* [FW.70 ⚖️ founder 2026-11-29] Образ-доказ лінку soldier_lora_e5_radio: справжній SubGHz-
  * драйвер замість заглушки. Не для прошивки — факти модуля звірені лише за столом (radio/radio_conf.h),
