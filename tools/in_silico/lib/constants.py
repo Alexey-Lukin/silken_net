@@ -188,7 +188,8 @@ BASELINE_DELTA_T_S = 60      # s — firmware baseline (bio_contract.rb)
 # COMPOSITION effect dominates: 4% V → V release, 0% V → none). Tree-first: V + Al are phytotoxic in acidic
 # sap (the Al half has no source in canon — 01_04 §4.2 never held it; the question is raised when the
 # product's rod alloy is chosen, 01_02 §2.5 ⊕; the V half is not checked here); Nb/Zr/Ta are bioinert (their release is informational, not a pass/fail
-# gate). Baseline stays 4V — the coin down-selects the rest (no-premature-canon, 01_02 §2.5).
+# gate). Baseline stays 4V for Zone 1 — the coin that was to down-select the rest is cut (П1); the product
+# rod's alloy is open (01_02 §2.5 ⊕).
 # lambda_W_mK = RT thermal conductivity (read by `58`, the install-field heat model):
 # alloyed α+β Ti scatter phonons → low λ ~7; pure CP-Ti ~2.5× higher; Ta (refractory) ~8× higher; all
 # ≪ Cu 400. (β-Ti-13Nb-13Zr / Ti-15Zr λ are literature ESTIMATES — heavily-alloyed β/Zr, sparse data;
