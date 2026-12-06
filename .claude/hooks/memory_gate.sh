@@ -1604,13 +1604,20 @@ dir, repo = ARGV
 # тепер збираються з УСІХ його файлів: адреса `skill #N` належить скілу, а не
 # конкретному файлу всередині нього.
 #
-# ⚠️ Стеля, виміряна 2026-10-17: репо-сайти цитат ця перевірка судить лише в мить
+# ⚠️ Стеля, виміряна 2026-10-17: репо-сайти цитат ця перевірка судила лише в мить
 # запису в памʼять чи `--audit`, CI їх не бачить (у docs.yml — лише `--selftest`).
 # Перенос правил in-silico у діапазон сусідньої послідовності зробив три голі цитати
 # неоднозначними, пройшов коміт, pre-push і зелений CI, а почервонів на першому
 # записі в памʼять — за годину. Окремого CI-кроку не будуємо: носій стріляє майже
 # щосесії, а CI-крок вимагав би винести цей Ruby з хука; перший слід шкоди — ціну
 # переглянути.
+# ⊕ Переглянуто 2026-12-06 (DOC-T.123) за умовою абзацу вище: голі цитати доїхали в
+# `main` тричі — нога трекера 2026-11-05, `06_01` 2026-11-30, `02_02` + трекер
+# 2026-12-06 (фікс `31279cffd`), — і щоразу коштували окремого фікс-коміту, хоч носій
+# запису ловив їх за години. Тож репо-половина має тепер власний носій у мить ПУШУ:
+# режим `--repo-refs` (без корпусу, лише репо) у `.githooks/pre-push`. CI-кроку
+# далі немає: ці цитати приходять прямим пушем власника, де стоїть лише pre-push.
+# Ціна: пуш з `--no-verify` чи з машини без хука везе цитату, як і доти.
 #
 # І номер лишається РЯДКОМ, не Integer: `10a` існує (вставка суфіксом, бо
 # перенумерація осиротила б цитати), а `to_i` схлопував би його в `10` — тобто
@@ -1743,11 +1750,18 @@ reported = {}
 # skill, and every `skill #N` in `spec/`, `docs/`, `tools/` or `firmware/` were
 # unreachable BY CONSTRUCTION while the gate reported green. Measured on the day
 # it was widened: 97 citations in memory, 33 more outside it.
+# ⊕ 2026-12-06 (DOC-T.123): the CODE trees too. Code comments cite skills (`app/`
+# carried 33 such constructions, `scripts/` 7, `.githooks/` 3), and the one
+# ambiguous citation found there was visible only through its COPY inside an agent
+# worktree under `.claude/` — the original in `app/` was outside the perimeter.
 sources = Dir.chdir(dir) { Dir["*.md"] }.sort.map { |f| [f, File.join(dir, f)] }
 sources += (Dir[File.join(repo, "docs", "**", "*.md")] +
             Dir[File.join(repo, ".claude", "**", "*.{md,sh,rb}")] +
             Dir[File.join(repo, "spec", "**", "*.rb")] +
             Dir[File.join(repo, "{tools,firmware}", "**", "*.{rb,md,c,h}")] +
+            Dir[File.join(repo, "{app,lib,scripts,deploy}", "**", "*.{rb,sh,md,yml,yaml,erb}")] +
+            Dir[File.join(repo, ".github", "**", "*.{yml,yaml,md}")] +
+            Dir[File.join(repo, ".githooks", "*")] +
             Dir[File.join(repo, "*.md")]).sort.uniq
                                          .map { |p| [p.sub(%r{\A#{Regexp.escape(repo)}/}, ""), p] }
                                          # Vendored trees cannot cite our skills and are 96% of the
@@ -1763,7 +1777,12 @@ sources += (Dir[File.join(repo, "docs", "**", "*.md")] +
                                          # battery read 49/2 rather than collapsing. Green on macOS
                                          # (`mktemp` there ignores TMPDIR and yields /var/folders/…),
                                          # red on Linux — a platform split no local run can see.
-                                         .reject { |(rel, _)| rel =~ %r{(\A|/)(extern|vendor|node_modules|site-packages|coverage|tmp)/} }
+                                         # ⊕ 2026-12-06: `.claude/worktrees/` too — each agent worktree is
+                                         # a whole second checkout, judged in its own tree. Six left over
+                                         # from 2026-12-04 put six copies of one citation into EVERY
+                                         # memory write's output and made this check five times slower.
+                                         .reject { |(rel, _)| rel =~ %r{(\A|/)(extern|vendor|node_modules|site-packages|coverage|tmp)/} ||
+                                                              rel.start_with?(".claude/worktrees/") }
 
 sources.each do |label, path|
   next unless File.file?(path)
@@ -2595,6 +2614,41 @@ selftest() {
   printf '\n## Second sequence\n\n1. **A step of another list** — body here.\n' >>"$d.repo/.claude/skills/fixtureskill/SKILL.md"
   printf '\nOperational pair → `mirror` #1.\n' >>"$d/feedback_beta.md"
   _st_check "AMBIG silent on a companion-named citation unique in its file" reject 'AMBIG'
+
+  # 10n. CODE trees are perimeter [DOC-T.123, 2026-12-06]: a comment cites a skill as
+  #      readily as a doc does, and the one ambiguous citation found in code was
+  #      visible only through its COPY inside an agent worktree.
+  _st_build "$d"; mkdir -p "$d.repo/app/workers"
+  printf '\n## Second sequence\n\n1. **A step of another list** — body here.\n' >>"$d.repo/.claude/skills/fixtureskill/SKILL.md"
+  printf '# a comment (скіл `fixtureskill` #1)\n' >"$d.repo/app/workers/probe.rb"
+  _st_check "AMBIG reaches a citation in a CODE comment" expect 'AMBIG'
+
+  # 10o. …and an agent worktree is NOT perimeter: a second checkout, judged in its own
+  #      tree — scanning it multiplied each finding into every memory write's output.
+  _st_build "$d"; mkdir -p "$d.repo/.claude/worktrees/agent-x/docs"
+  printf '\n## Second sequence\n\n1. **A step of another list** — body here.\n' >>"$d.repo/.claude/skills/fixtureskill/SKILL.md"
+  printf 'Operational pair → `fixtureskill` #1.\n' >"$d.repo/.claude/worktrees/agent-x/docs/probe.md"
+  _st_check "AMBIG silent on a citation inside an agent worktree" reject 'AMBIG'
+
+  # 10p-10r. --repo-refs, the PRE-PUSH stance [DOC-T.123]: its exit code is the verdict
+  #      the hook reads, and it must run with NO corpus (MEMORY_GATE_DIR points nowhere)
+  #      and must not judge one when there is.
+  _st_rr() { env MEMORY_GATE_DIR="$root/no-corpus" MEMORY_GATE_REPO="$d.repo" bash "$SELF" --repo-refs </dev/null 2>&1; }
+  _st_rrc() {  # _st_rrc <name> <expected rc> <token>
+    local rr_out rr_rc; rr_out=$(_st_rr); rr_rc=$?
+    if [ "$rr_rc" -eq "$2" ] && printf '%s' "$rr_out" | grep -q "$3"; then pass=$((pass+1)); printf '  ok    %s\n' "$1"
+    else fail=$((fail+1)); printf '  FAIL  %s\n         expected rc=%s with /%s/, got rc=%s:\n%s\n' "$1" "$2" "$3" "$rr_rc" "$(printf '%s' "$rr_out" | sed 's/^/         | /')"; fi
+  }
+  _st_build "$d"; mkdir -p "$d.repo/docs"
+  printf '\n## Second sequence\n\n1. **A step of another list** — body here.\n' >>"$d.repo/.claude/skills/fixtureskill/SKILL.md"
+  printf 'Operational pair → `fixtureskill` #1.\n' >"$d.repo/docs/probe.md"
+  _st_rrc "--repo-refs exits 1 on an ambiguous repo citation, with no corpus" 1 'AMBIG'
+  printf 'Operational pair → `fixtureskill` §Second #1.\n' >"$d.repo/docs/probe.md"
+  _st_rrc "--repo-refs exits 0 once the sequence is named" 0 '^OK — '
+  printf '\nOperational pair → `fixtureskill` #1.\n' >>"$d/feedback_beta.md"
+  out=$(env MEMORY_GATE_DIR="$d" MEMORY_GATE_REPO="$d.repo" bash "$SELF" --repo-refs </dev/null 2>&1); rc=$?
+  if [ "$rc" -eq 0 ]; then pass=$((pass+1)); printf '  ok    %s\n' "--repo-refs does not judge the corpus, even when one exists"
+  else fail=$((fail+1)); printf '  FAIL  %s\n         got rc=%s: %s\n' "--repo-refs does not judge the corpus, even when one exists" "$rc" "$out"; fi
 
   # 10i. PERIMETER [DOC-T.62, 2026-08-08]. Until this date the citation scan read
   #      the memory dir and nothing else, so a phantom in `docs/`, a skill citing
@@ -3670,6 +3724,19 @@ RUBY
     # The EDGE twin of --stale-state: the archive hint calls it with the act's IDs.
     shift
     mirrors_check "$@"
+    ;;
+  --repo-refs)
+    # The REPO half of skill_item_check, with NO corpus [DOC-T.123]: `.githooks/pre-push`
+    # runs it, so it must work where the memory corpus does not exist and must not judge
+    # it. Exit 0 clean · 1 a finding · 2 NOT-RUN (no ruby, or the check died) — a
+    # check that never ran must not read as a verdict in the hook that calls it.
+    [ -n "$RB" ] || { rb_dark "skill_item_check"; exit 2; }
+    _rr_empty=$(mktemp -d) || { echo "DARK  --repo-refs: cannot mktemp"; exit 2; }
+    out=$(MEM_DIR="$_rr_empty"; skill_item_check)
+    rmdir "$_rr_empty" 2>/dev/null
+    case "$out" in DARK*) printf '%s\n' "$out"; exit 2 ;; esac
+    printf '%s\n' "${out:-OK — every skill citation in the repo is an address (memory corpus not scanned)}"
+    [ -z "$out" ]
     ;;
   --genre)
     # Journals are exempt HERE too, and the omission was not cosmetic: a journal

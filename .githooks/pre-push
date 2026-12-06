@@ -358,6 +358,44 @@ if printf '%s\n' "$_changed" | grep -qE '^\.claude/hooks/(bash_verify_guard\.sh|
   fi
 fi
 
+# [DOC-T.123] Цитати скілів у репо — носій у мить ПУШУ.
+#
+#   Голе `скіл <назва> #N` у скілі з двома нумераціями не є адресою (AMBIG), а номер поза
+#   діапазоном — фантом (NUMREF). Перевірка жила лише в `memory_gate.sh` (запис у памʼять ·
+#   `--audit`), тож за п'ять тижнів така цитата тричі доїхала в `main` при зеленому pre-push
+#   і зеленій смузі Docs, щоразу ціною окремого фікс-коміту (обставини — шапка
+#   `skill_item_check` у тому файлі). Режим `--repo-refs` — та сама перевірка без корпусу.
+#   Пускач — і сайт цитати, і сам скіл: перенумерація скіла робить старі цитати неоднозначними.
+#
+#   ЦІНА, ВИМІРЯНА 2026-12-06: ≈ 0.9 с на цьому дереві.
+#   ДИСКРИМІНУЄ exit-кодом (мутаційно 2026-12-06, кейси «--repo-refs» батареї
+#   `memory_gate.sh --selftest`): 0 чисто · 1 знахідка · 2 перевірка НЕ БІГЛА (без ruby чи Ruby
+#   впав) — NOT-RUN ⊥ FAILED, як і решта блоків.
+#
+#   🔒 СТЕЛЯ: судить РОБОЧЕ дерево, а не пушений коміт — на брудному дереві може почервоніти
+#   від незакоміченого чи позеленіти від незакоміченого фіксу; бачить номер поза діапазоном і
+#   неназвану послідовність, але не номер, що існує й означає інше (це судить лише READ).
+if printf '%s\n' "$_changed" | grep -qE '^(docs|\.claude|spec|tools|firmware|app|lib|scripts|deploy|\.github|\.githooks)/|^[^/]+\.md$'; then
+  if [ -f "$root/.claude/hooks/memory_gate.sh" ]; then
+    _rr_out=$( cd "$root" && bash .claude/hooks/memory_gate.sh --repo-refs </dev/null 2>&1 )
+    _rr_rc=$?
+    if [ "$_rr_rc" -eq 1 ]; then
+      printf '%s\n' "$_rr_out" | grep -E '^(AMBIG|NUMREF|HOMOGLYPH|EXEMPT-DEAD)' | head -20
+      echo
+      echo "pre-push BLOCKED — a skill citation in the tree is not an address (memory_gate.sh --repo-refs, above)."
+      echo "Fix:  name the sequence — \`<skill> §Section #N\` — or cite an unnumbered paragraph by its opening phrase."
+      echo "Then re-push.  (Emergency bypass: git push --no-verify)"
+      exit 1
+    elif [ "$_rr_rc" -ne 0 ]; then
+      printf '%s\n' "$_rr_out" | head -3
+      echo "pre-push NOTE — the skill-citation check could not RUN (memory_gate.sh --repo-refs exit $_rr_rc)."
+      echo "  This is NOT a verdict: the check never ran, and no CI lane runs it."
+    fi
+  else
+    echo "pre-push NOTE — .claude/hooks/memory_gate.sh is missing; skill citations were NOT checked."
+  fi
+fi
+
 if printf '%s\n' "$_changed" | grep -qE '^firmware/.*\.(c|h)$'; then
   if [ -x "$root/firmware/scripts/cppcheck.sh" ] && command -v cppcheck >/dev/null 2>&1; then
     if ! ( cd "$root" && sh firmware/scripts/cppcheck.sh ); then
