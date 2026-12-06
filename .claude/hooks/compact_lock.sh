@@ -40,7 +40,13 @@
 # seven the parent got no stop of its own. So an edit inside `.claude/worktrees/agent-*`
 # now passes untouched — that agent never lost its context, and its stop was the
 # parent's. A subagent editing the main tree can still spend it, and a parent's own
-# named worktree stays under the lock. Bash-first is the common case, not the rare one:
+# named worktree stays under the lock. ⚠️ The key is the PATH, not who edits: a parent
+# session that itself works inside an agent worktree (it happens — one transcript holds
+# hundreds of records with its cwd in one) now passes there unstopped; none was seen
+# editing so.
+# ⚠️ And one silence stays unexplained: a compaction (session 878288c7, 2026-11-06)
+# whose first repo edit met no stop, with no subagent active in that window — the
+# silent direction this header warns about, seen once. Bash-first is the common case, not the rare one:
 # 99 of 121 compactions in that window wrote the repo by script before any Edit|Write.
 # ⛔ «Stop until a skill Read, not once» — measured and refused the same day: 15 of 50
 # stops were retried with nothing read, but after a forced Read 19 of 32 retries were

@@ -372,12 +372,14 @@ fi
 #   `memory_gate.sh --selftest`): 0 чисто · 1 знахідка · 2 перевірка НЕ БІГЛА (без ruby чи Ruby
 #   впав) — NOT-RUN ⊥ FAILED, як і решта блоків.
 #
-#   🔒 СТЕЛЯ: судить РОБОЧЕ дерево, а не пушений коміт — на брудному дереві може почервоніти
-#   від незакоміченого чи позеленіти від незакоміченого фіксу; бачить номер поза діапазоном і
-#   неназвану послідовність, але не номер, що існує й означає інше (це судить лише READ).
+#   🔒 СТЕЛЯ: судить РОБОЧЕ дерево того checkout, з якого пушать (корінь передано як
+#   MEMORY_GATE_REPO — без цього гейт судив би свій вшитий шлях, а відсутній шлях давав
+#   «OK»), а не пушений коміт — на брудному дереві може почервоніти від незакоміченого чи
+#   позеленіти від незакоміченого фіксу; бачить номер поза діапазоном і неназвану
+#   послідовність, але не номер, що існує й означає інше (це судить лише READ).
 if printf '%s\n' "$_changed" | grep -qE '^(docs|\.claude|spec|tools|firmware|app|lib|scripts|deploy|\.github|\.githooks)/|^[^/]+\.md$'; then
   if [ -f "$root/.claude/hooks/memory_gate.sh" ]; then
-    _rr_out=$( cd "$root" && bash .claude/hooks/memory_gate.sh --repo-refs </dev/null 2>&1 )
+    _rr_out=$( cd "$root" && MEMORY_GATE_REPO="$root" bash .claude/hooks/memory_gate.sh --repo-refs </dev/null 2>&1 )
     _rr_rc=$?
     if [ "$_rr_rc" -eq 1 ]; then
       printf '%s\n' "$_rr_out" | grep -E '^(AMBIG|NUMREF|HOMOGLYPH|EXEMPT-DEAD)' | head -20
@@ -387,7 +389,7 @@ if printf '%s\n' "$_changed" | grep -qE '^(docs|\.claude|spec|tools|firmware|app
       echo "Then re-push.  (Emergency bypass: git push --no-verify)"
       exit 1
     elif [ "$_rr_rc" -ne 0 ]; then
-      printf '%s\n' "$_rr_out" | head -3
+      { printf '%s\n' "$_rr_out" | grep -E '^DARK' || printf '%s\n' "$_rr_out"; } | head -3
       echo "pre-push NOTE — the skill-citation check could not RUN (memory_gate.sh --repo-refs exit $_rr_rc)."
       echo "  This is NOT a verdict: the check never ran, and no CI lane runs it."
     fi

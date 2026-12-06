@@ -137,6 +137,7 @@ end
 
 def trigger(args)
   since = args.include?("--since") ? args[args.index("--since") + 1].to_s : nil
+  abort "--since needs YYYY-MM-DD, got #{since.inspect}" if since && !since.match?(/\A\d{4}-\d{2}-\d{2}\z/)
   files = Dir[File.join(TRANSCRIPTS, "*.jsonl")]
   files = files.select { |f| session_start(f) >= since } if since
   abort "no transcripts under #{TRANSCRIPTS}" if files.empty?

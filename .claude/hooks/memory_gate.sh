@@ -1750,10 +1750,9 @@ reported = {}
 # skill, and every `skill #N` in `spec/`, `docs/`, `tools/` or `firmware/` were
 # unreachable BY CONSTRUCTION while the gate reported green. Measured on the day
 # it was widened: 97 citations in memory, 33 more outside it.
-# ⊕ 2026-12-06 (DOC-T.123): the CODE trees too. Code comments cite skills (`app/`
-# carried 33 such constructions, `scripts/` 7, `.githooks/` 3), and the one
-# ambiguous citation found there was visible only through its COPY inside an agent
-# worktree under `.claude/` — the original in `app/` was outside the perimeter.
+# ⊕ 2026-12-06 (DOC-T.123): the CODE trees too. Code comments cite skills as docs do,
+# and the one ambiguous citation found there was visible only through its COPY inside
+# an agent worktree under `.claude/` — the original in `app/` was outside the perimeter.
 sources = Dir.chdir(dir) { Dir["*.md"] }.sort.map { |f| [f, File.join(dir, f)] }
 sources += (Dir[File.join(repo, "docs", "**", "*.md")] +
             Dir[File.join(repo, ".claude", "**", "*.{md,sh,rb}")] +
@@ -1778,7 +1777,8 @@ sources += (Dir[File.join(repo, "docs", "**", "*.md")] +
                                          # (`mktemp` there ignores TMPDIR and yields /var/folders/…),
                                          # red on Linux — a platform split no local run can see.
                                          # ⊕ 2026-12-06: `.claude/worktrees/` too — each agent worktree is
-                                         # a whole second checkout, judged in its own tree. Six left over
+                                         # a whole second checkout; a push FROM it is judged there, because
+                                         # pre-push passes its own root as MEMORY_GATE_REPO. Six left over
                                          # from 2026-12-04 put six copies of one citation into EVERY
                                          # memory write's output and made this check five times slower.
                                          .reject { |(rel, _)| rel =~ %r{(\A|/)(extern|vendor|node_modules|site-packages|coverage|tmp)/} ||
@@ -2003,6 +2003,11 @@ RUBY
 # states. Replay over all 469 archived IDs that day: 19 lines, 7 in journals, none
 # true — the curation pass of that morning had just fixed them, so read it as the
 # noise floor, not the yield.
+# ⊕ Measured on live acts 2026-10-18…12-06 (DOC-T.122): printed in 7 acts, and in 5
+# the printed memory files were edited the same session. The other 2 were one false
+# form — a live glyph inside a QUOTATION of a wrong STAGE (a lesson about the tracker
+# lying, `INS.1` beside a quoted 🟢), i.e. provenance; leaving it was right. Not
+# patched: one line in the corpus, and «quoted» has no form this window can see.
 # Always exit 0: a worklist for the act, not a verdict.
 mirrors_check() {
   [ "$#" -gt 0 ] || return 0
@@ -2649,6 +2654,9 @@ selftest() {
   out=$(env MEMORY_GATE_DIR="$d" MEMORY_GATE_REPO="$d.repo" bash "$SELF" --repo-refs </dev/null 2>&1); rc=$?
   if [ "$rc" -eq 0 ]; then pass=$((pass+1)); printf '  ok    %s\n' "--repo-refs does not judge the corpus, even when one exists"
   else fail=$((fail+1)); printf '  FAIL  %s\n         got rc=%s: %s\n' "--repo-refs does not judge the corpus, even when one exists" "$rc" "$out"; fi
+  out=$(env MEMORY_GATE_DIR="$root/no-corpus" MEMORY_GATE_REPO="$root/no-repo" bash "$SELF" --repo-refs </dev/null 2>&1); rc=$?
+  if [ "$rc" -eq 2 ] && printf '%s' "$out" | grep -q '^DARK'; then pass=$((pass+1)); printf '  ok    %s\n' "--repo-refs on a repo path with no skills is NOT-RUN (2), never OK"
+  else fail=$((fail+1)); printf '  FAIL  %s\n         got rc=%s: %s\n' "--repo-refs on a repo path with no skills is NOT-RUN (2), never OK" "$rc" "$out"; fi
 
   # 10i. PERIMETER [DOC-T.62, 2026-08-08]. Until this date the citation scan read
   #      the memory dir and nothing else, so a phantom in `docs/`, a skill citing
@@ -3731,6 +3739,9 @@ RUBY
     # it. Exit 0 clean · 1 a finding · 2 NOT-RUN (no ruby, or the check died) — a
     # check that never ran must not read as a verdict in the hook that calls it.
     [ -n "$RB" ] || { rb_dark "skill_item_check"; exit 2; }
+    # skill_item_check returns SILENTLY without a skills dir — the shape that let this
+    # mode print OK for a repo path that does not exist (adversary 2026-12-06).
+    [ -d "$REPO/.claude/skills" ] || { echo "DARK  --repo-refs: no .claude/skills under $REPO — nothing was checked"; exit 2; }
     _rr_empty=$(mktemp -d) || { echo "DARK  --repo-refs: cannot mktemp"; exit 2; }
     out=$(MEM_DIR="$_rr_empty"; skill_item_check)
     rmdir "$_rr_empty" 2>/dev/null
