@@ -5838,14 +5838,12 @@ def _low78(*path):
 
 _X78 = _low78("alpha_crossing_sunlit_still_air", "thin")
 _F78 = _low78("dead_bark_floor_mm_at_specified_alpha")
-# ⚖️ founder 2026-10-28 («HW.6 так», 01_04 §3.1): the RATIFIED criterion is a number of the verdict, not of the cache —
+# ⚖️ founder 2026-10-28 («HW.6 так»; full form in 01_04 §3.1 until the Б2 cut 2026-12-06 — body in tag pre-b2-cut-2026-12-04):
+# the RATIFIED criterion is a number of the verdict, not of the cache —
 # its copies are pinned to this constant, and `test_hw6_ratified_bark_criterion_still_sufficient` says when 78 moved
 # under it (a re-sync of a ratified text is a new verdict, not a pin fix)
 HW6_RATIFIED_BARK_MM = 5.0
 _R78 = lambda d: HW6_RATIFIED_BARK_MM  # noqa: E731
-# the verdict paragraph's other numbers are its RECORD at ratification (78's two readings, the price's headroom and ridge
-# fallback) — pinned here, so a re-run of 78 reds only the machine copies (01_04 ⊕ · 02_01 ⊕ · the sheet), never the verdict
-HW6_RATIFIED_RECORD = {"nominal_floor_mm": 2.0, "crossing_alpha": 0.57, "ridge_floor_mm": 13.5}
 CHECKS += [
     ("HW.6 · h_c × 0.7 crossing, thinnest contact → 01_04 §3.1 → 78", CODIT,
      rf"поріг досягається вже понад α ≈ \*\*{N}\*\* на найтоншому контакті", FLANGE_HEAT, _X78, 0.005),
@@ -5866,23 +5864,11 @@ CHECKS += [
     ("HW.6 · h_c × 0.7 crossing → 01_03 §4 → 78", EBFC, rf"`78` ставить перетин на α ≈ {N}", FLANGE_HEAT, _X78, 0.005),
     ("HW.6 · h_c × 0.7 headroom → 01_03 §4 → 78", EBFC, rf"тому контакті запас — від 0\.5 до ≈ {N}\.", FLANGE_HEAT,
      _X78, 0.005),
-    # the ⚖️ 2026-10-28 verdict (HW.6 так) — its full form moved to 01_04 §3.1 with its pins; the sheet carries the day verdict
-    ("HW.6 ⚖️ · criterion, the verdict's head → 01_04 §3.1 → 78", CODIT,
-     rf"\*\*Тепловий критерій торцювання на дні колод — ≥ ≈ {N} мм мертвої кори", FLANGE_HEAT, _R78, 0.05),
-    ("HW.6 ⚖️ · nominal criterion → 01_04 §3.1 → 78", CODIT, rf"≥ ≈ {N} мм за номінального ⊥ ≥ ≈ [\d.]+ мм за `h_c × 0\.7`",
-     FLANGE_HEAT, lambda d: HW6_RATIFIED_RECORD["nominal_floor_mm"], 0.05),
-    ("HW.6 ⚖️ · h_c × 0.7 criterion → 01_04 §3.1 → 78", CODIT, rf"за номінального ⊥ ≥ ≈ {N} мм за `h_c × 0\.7`, обидва",
-     FLANGE_HEAT, _R78, 0.05),
-    ("HW.6 ⚖️ · ridge seat fallback → 01_04 §3.1 → 78", CODIT, rf"\(≥ {N} мм мертвої кори на тонкому краю\)", FLANGE_HEAT,
-     lambda d: HW6_RATIFIED_RECORD["ridge_floor_mm"], 0.05),
-    ("HW.6 ⚖️ · zero-headroom residual → 01_04 §3.1 → 78", CODIT, rf"за залишку рівно {N} мм запасу α", FLANGE_HEAT, _R78, 0.05),
-    ("HW.6 ⚖️ · headroom on the thinnest contact → 01_04 §3.1 → 78", CODIT, rf"а запас від 0\.5 до ≈ {N} тримається лише",
-     FLANGE_HEAT, lambda d: HW6_RATIFIED_RECORD["crossing_alpha"], 0.005),
+    # the ⚖️ 2026-10-28 verdict (HW.6 так) — its full form lived in 01_04 §3.1 until the Б2 cut 2026-12-06 (body in tag
+    # pre-b2-cut-2026-12-04, its pins went with it); what stays pinned: the pointer in 78's block, the sheet, the tracker
     ("HW.6 ⚖️ · the pointer to the verdict → 01_04 §3.1 → 78", CODIT, rf"Приймання на дні колод судить ≥ ≈ {N} мм", FLANGE_HEAT,
      _R78, 0.05),
     ("HW.6 ⚖️ · day verdict → bench sheet §A.1 → 78", BENCH, rf"\*\*Тепловий критерій — вирок дня ≥ ≈ {N} мм\*\*", FLANGE_HEAT, _R78, 0.05),
-("HW.6 ⚖️ · the ratified recommendation's working line → 01_04 §3.1", CODIT, rf"судити приймання за {N} мм, а залишок",
- FLANGE_HEAT, _R78, 0.05),
 ("HW.6 ⚖️ · the 10-03 record's nominal reading → 01_04 §3.1 → 78", CODIT,
  rf"для такого торцювання ≈ {N} мм — тепловий критерій", FLANGE_HEAT,
  lambda d: d["verdict"]["dead_bark_floor_mm_at_specified_alpha"], 0.05),
@@ -8069,7 +8055,6 @@ def _overgrowth_doc_lines(d):
      "codit_u": f"частку слідування U до {_og_up(u_hi * 100, 1):.1f} %",
      "codit_highu": f"з нею на повільному краю отвір вента доживає до {high_u} року (верх фланця · глибокий край · середня лінія · мілкий край)",
      "codit_half": f"дістає половину ізотропного поля до глибини {pit['by_disc']['crown_flat']['half_share_depth_mm']:.2f} мм ({_og_pair(pit['by_disc']['crown_flat']['half_share_yr_after_the_crown_fast_slow'])} року після того, як кора дійшла до верху)",
-     "weak66": f"усю бічну грань фланця-плейсхолдера {-inst['shallow_edge']:.1f} мм кора долає на мілкому краї посадки за {ts('radome_rim', 'shallow_edge')} року",
      "bom_deck": (f"дек стоїть {h('rf_deck_alt_low'):g} (названа альтернатива) і {h('rf_deck_bom_low'):g}–{h('rf_deck_bom_high'):g} мм (ряди BOM) над верхом фланця, і за нерухомої капсули з корою на верху фланця в день монтажу "
                   f"кора доходить до нього за {ts('rf_deck_alt_low')} і {ts('rf_deck_bom_low')} … {ts('rf_deck_bom_high')} року"),
      "bom_change": (f"зсунутий на {_og_span(closed['change_against_install_day_dB'])} дБ для E вздовж стовбура і на "
@@ -8127,7 +8112,7 @@ def test_bark_overgrowth_documents_follow_the_cache():
     for line in [x for block in rows.values() for x in block] + [v for k, v in f.items() if k != "u"]:
         assert line in summary, f"SUMMARY no longer carries: {line}"
     assert f"by a share U — {f['u']} over its air-dry bark readings" in summary
-    homes = {"codit_": CODIT, "weak": CODIT, "bom_": HW_BOM, "vent_": HW_BOM, "ebfc_": EBFC, "leg_": CODIT}
+    homes = {"codit_": CODIT, "bom_": HW_BOM, "vent_": HW_BOM, "ebfc_": EBFC, "leg_": CODIT}
     for key, line in ua.items():
         path = next(p for prefix, p in homes.items() if key.startswith(prefix))
         assert line in doc(path), f"{path} no longer carries: {line}"
@@ -8142,7 +8127,8 @@ def test_bark_overgrowth_documents_follow_the_cache():
     assert inst["deep_edge"] > inst["mid_seat"] > inst["shallow_edge"] and inst["deep_edge"] > 0 > inst["mid_seat"], \
         "«highest at the deep edge, lowest at the shallow one»; «ABOVE on its deep edge», «below on its mid-line»"
     rim = m["clock"]["radome_rim"]["by_install_reference"]["shallow_edge"]["yr_fast_slow"]
-    assert max(rim) < 5.0, "«швидше за візит раз на 5–7 років на обох краях ходу» (01_04 §3.1 ⊕)"
+    assert max(rim) < 5.0, ("«швидше за візит раз на 5–7 років на обох краях ходу» (02_06 §6 ⊕ · forester_visit_protocol; "
+                            "01_04 §3.1 ⊕ — in tag pre-b2-cut-2026-12-04)")
     for pol in ("TM", "TE"):
         block = d["radio_same_current"][pol]
         st = block["after_life_states"]
