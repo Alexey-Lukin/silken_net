@@ -47,12 +47,12 @@
 
 | | **R&D-RFQ** (TRL 3→5, Stage 1-3) | **Production-procurement** (TRL 6+, Stage 4 100-партія) |
 |---|---|---|
-| **Дім** | `protocols/procurement/` (цей шар) | [`02_06 §8`](../../02_06_Unit_Economics_and_BOM.md) (BOM/хаби) + §8.1.1 Frame Agreement |
-| **Вендор-зв'язок** | spot-quote (CRO / academ-co-pub) | Frame Agreement — умови в [`02_06 §8.1.1`](../../02_06_Unit_Economics_and_BOM.md), крок 2 рунбука |
+| **Дім** | `protocols/procurement/` (цей шар) | [`02_06 §8`](../../02_06_Unit_Economics_and_BOM.md) (хаби · Frame Agreement — вступ §8) |
+| **Вендор-зв'язок** | spot-quote (CRO / academ-co-pub) | Frame Agreement — вступ [`02_06 §8`](../../02_06_Unit_Economics_and_BOM.md) (трек EU DMLS — BIZ.8, відкладено; предмет знято Б2) |
 | **Авторитет** | architect + ЧНУ-PI | CEO/Partnerships (контракт) |
-| **00_07** | HW.5/HW.24/HW.3 | **BIZ.6** (EU-backup) |
+| **00_07** | HW.5/HW.24/HW.3 | BIZ.6 (EU-backup DMLS — архів; предмет знято Б2) |
 
-Stage-2 coin-bake-off = **R&D-шар**; 100-партія = **Production-шар** (НЕ замовляти до Stage-2 гейту, [`01_01 §6.1`](../../01_01_Coaxial_Gyroid_Topology_and_PEEK.md)).
+⛔ Stage-2 coin bake-off і 100-партія анкерів — предмет знято (П1 2026-11-22 · Б2, [`01_03 §4`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)), тож стадії в заголовках колонок (Stage 1–4, 100-партія) — шкала знятої програми анкера; межа шарів лишається: R&D — spot-quote, production — Frame Agreement.
 
 ---
 

@@ -91,8 +91,8 @@ description: "Use when working on the silken_net legal / business / academic-par
 | ~~Параметричне страхування **клієнта**~~ | ⚫ знято зрізом W3 2026-12-02 — надгробки [`00_04 §7`](../../../docs/00_04_Nature_as_a_Service_Contracts.md) · [`05_05 §4`](../../../docs/05_05_Slashing_and_Risk_Policy.md); E&O компанії — брокер (BIZ.21), інший предмет |
 | Яких юр/бізнес-артефактів бракує | [`00_04 §8`](../../../docs/00_04_Nature_as_a_Service_Contracts.md) |
 | Per-component BOM Soldier | [`02_01 §3`](../../../docs/02_01_Hardware_Architecture_and_BOM.md) — **не** `02_06 §1` (той агрегує rollup, не per-component spec) |
-| Node-rollup $ · cluster CAPEX · ROI-крива | [`02_06 §1.2`](../../../docs/02_06_Unit_Economics_and_BOM.md) · [`02_06 §5.3`](../../../docs/02_06_Unit_Economics_and_BOM.md) · [`02_06 §7.3`](../../../docs/02_06_Unit_Economics_and_BOM.md) (решта — дзеркала, правити в домі) |
-| Виробничі хаби, EU-backup, Frame Agreement | [`02_06 §8`](../../../docs/02_06_Unit_Economics_and_BOM.md) |
+| Node-rollup $ · cluster CAPEX | [`02_06 §1.2`](../../../docs/02_06_Unit_Economics_and_BOM.md) · [`02_06 §5.3`](../../../docs/02_06_Unit_Economics_and_BOM.md) (решта — дзеркала, правити в домі) — вузол конструкції до перекорінення, рядки анкера й біохімії позначено ⛔; ROI-криву `§7.3` знято зрізом W1 |
+| Місцева PCBA + збірка, Frame Agreement (production-procurement) | [`02_06 §8`](../../../docs/02_06_Unit_Economics_and_BOM.md) — DMLS-хаби й EU-backup анкера знято Б2 |
 | Академ-реєстр ВНЗ · план публікацій | [`00_02 §1`](../../../docs/00_02_Academic_Integration_and_IP.md) · `§2` |
 | IP-постава, ліцензійна матриця, межа «відкрито/утримуємо», правовий актор | [`00_01 §8`](../../../docs/00_01_Vision_Mission_and_Roadmap.md) — значення ліцензій = дзеркало `/NOTICE` (`/LICENSE*` — дослівні тексти) |
 | TISC · ™ · UA-юр-review · послідовність кроків | [`00_02 §4`](../../../docs/00_02_Academic_Integration_and_IP.md) |
