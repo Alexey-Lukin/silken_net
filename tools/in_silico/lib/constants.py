@@ -185,8 +185,9 @@ BASELINE_DELTA_T_S = 60      # s — firmware baseline (bio_contract.rb)
 #   callouts; that is a procurement decision and lives in the RFQ, not here.
 # The oxide-diffusion
 # D_V/D_Al stays a SHARED constant in script 51 (per-alloy oxide-diffusion is rarely published → the
-# COMPOSITION effect dominates: 4% V → V release, 0% V → none). Tree-first (01_04 §4.2): V + Al are
-# phytotoxic in acidic sap; Nb/Zr/Ta are bioinert (their release is informational, not a pass/fail
+# COMPOSITION effect dominates: 4% V → V release, 0% V → none). Tree-first: V + Al are phytotoxic in acidic
+# sap (for Al no source in canon — 01_04 §4.2 never held it; a hypothesis until the rod alloy is chosen,
+# 01_02 §2.5 ⊕); Nb/Zr/Ta are bioinert (their release is informational, not a pass/fail
 # gate). Baseline stays 4V — the coin down-selects the rest (no-premature-canon, 01_02 §2.5).
 # lambda_W_mK = RT thermal conductivity (read by `58`, the install-field heat model):
 # alloyed α+β Ti scatter phonons → low λ ~7; pure CP-Ti ~2.5× higher; Ta (refractory) ~8× higher; all

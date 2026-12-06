@@ -566,7 +566,7 @@ def kirkendall_diffusion():
 
     print()
     print("  Composition dominates: V-free alloys release ZERO V (the 56× toxicity driver gone);")
-    print("  Al-bearing (4V, 7Nb) still leak Al (phytotoxic in acidic sap, 01_04 §4.2 tree-lens).")
+    print("  Al-bearing (4V, 7Nb) still leak Al (phytotoxic in acidic sap — a hypothesis, no source in canon: 01_02 §2.5).")
     return results
 
 
