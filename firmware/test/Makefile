@@ -199,6 +199,21 @@ tx_duty: $(BINDIR)/test_tx_duty
 # засинали з радіо в STDBY_RC (0.7 мА), а звичайний шлях — із живим приймачем (4.82 мА).
 # ⚠️ Стеля: читає текст `main.c` — виклик радіо всередині іншої функції чи пізнє
 # переривання радіо після сну (IRQ-глю — board-freeze) шаблон не бачить.
+# [FW.54 · FW.70] Четверта половина — аналог АЦП (гоча firmware #32). Stop 2 скидає АЦП
+# (RM0461 §5.4.9), а регулятор і TSEN/VREFEN, лишені ввімкненими, можуть текти в сні, тож:
+# `Soldier_Adc_Power_Up` і `Soldier_Adc_Power_Down` — рівно по одній дефініції, а тіла — РІВНО
+# такі оператори, по одному на рядок: HAL_ADC_Init → калібрування → шляхи TSEN+VREFEN → пауза ≥ 1
+# мс; HAL_ADC_DeInit (він і знімає засувку помилки HAL). `hadc` — лише в Soldier_Adc_Read,
+# Logger_Adc_Sum, Logger_Boot і цих тілах: поза дужкою АЦП без такту, читання відмовляє й засуває
+# ручку на наступний цикл. Аналог живий від `MX_ADC_Init();` і від `Soldier_Adc_Power_Up();` до
+# `Soldier_Adc_Power_Down();` (обидва виклики — не під `#if`), і в цьому стані жодного входу в сон
+# (WFI/WFE · Sleep · Stop 0/1/2 · Standby · sleep-on-exit · `goto phase5_kenosis` · сама мітка);
+# кожен `Soldier_Adc_Read(` — у дужці, а дужка — пряма лінія без розгалужень і препроцесора.
+# Судить код рядка без `//` і однорядкових `/* */`. ⚠️ Стеля: текст, не потік керування;
+# багаторядковий `/* … */` шаблон за коментар не має (закоментована стара копія тіла дає червоне
+# «дві дефініції»); PVD-кому, що перервала б дужку посередині (рятівник зі скидом), не бачить;
+# хелпер, що кличе `Soldier_Adc_Read(`, червоний, навіть якщо кличуть його лише в дужці. Змінюєш
+# дужку — змінюй і цей пін: він пінить її тіла дослівно.
 # [FW.66 (Б) · S5] Третя половина — проводка маркера пробудження, якої host не компілює: вхід у
 # Standby лише через Standby_Enter_Hw (тобто через Silken_Standby_Enter, що пише маркер першим
 # кроком), маркер — безумовне тіло Standby_Write_Wake_Marker в DR7, одне читання DR7 — аргумент
@@ -221,6 +236,36 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  p == 1 && /^}/ { print "FAIL [FW.54]: PVD-колбек закінчився без Radio.Sleep()"; bad = 1; p = 3 } \
 	  END { if (f < 3) { print "FAIL [FW.54]: немає ланцюга phase5_kenosis: → Radio.Sleep() → вхід у STOP2"; bad = 1 } \
 	        if (p == 0) { print "FAIL [FW.54]: не знайдено HAL_PWR_PVDCallback"; bad = 1 } \
+	        exit bad }' ../soldier/main.c
+	@awk 'BEGIN { B = "(^|[^A-Za-z0-9_])(if|for|while|switch|goto|return|break|continue)([^A-Za-z0-9_]|$$)"; \
+	              S = "(__WFI|__WFE|HAL_PWREx_EnterSTOP[0-2]Mode|HAL_PWR_EnterSTOPMode|HAL_PWR_EnterSLEEPMode|HAL_PWR_EnterSTANDBYMode|Silken_Standby_Enter|HAL_PWR_EnableSleepOnExit)[(]"; \
+	              U[0] = "^[ \t]*[(]void[)]HAL_ADC_Init[(]&hadc[)];[ \t]*$$"; \
+	              U[1] = "^[ \t]*[(]void[)]HAL_ADCEx_Calibration_Start[(]&hadc[)];[ \t]*$$"; \
+	              U[2] = "^[ \t]*LL_ADC_SetCommonPathInternalCh[(]__LL_ADC_COMMON_INSTANCE[(]hadc[.]Instance[)], LL_ADC_PATH_INTERNAL_TEMPSENSOR [|] LL_ADC_PATH_INTERNAL_VREFINT[)];[ \t]*$$"; \
+	              U[3] = "^[ \t]*HAL_Delay[(][1-9][0-9]*[)];[ \t]*$$"; \
+	              D0 = "^[ \t]*[(]void[)]HAL_ADC_DeInit[(]&hadc[)];[ \t]*$$" } \
+	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c) } \
+	  c ~ /^[ \t]*#[ \t]*if/ { dep++ } \
+	  c ~ /^[ \t]*#[ \t]*endif/ { dep-- } \
+	  /^static void Soldier_Adc_Power_Up\(void\)[ \t]*$$/ { bu = 1; su = 0; nu++; next } \
+	  /^static void Soldier_Adc_Power_Down\(void\)[ \t]*$$/ { bd = 1; d1 = 0; nd++; next } \
+	  /^static (uint8_t Soldier_Adc_Read|int Logger_Adc_Sum|void Logger_Boot)\(.*\)[ \t]*$$/ { fn = 1; next } \
+	  fn == 1 { if ($$0 ~ /^}/) fn = 0; next } \
+	  bu == 1 { if ($$0 ~ /^}/) { if (su != 4) { print "FAIL [FW.54]: тіло Soldier_Adc_Power_Up — не рівно HAL_ADC_Init → калібрування → шляхи TSEN+VREFEN → пауза (дійшло до кроку " su + 0 "), рядок " NR; bad = 1 } bu = 2; next } \
+	            if (c ~ /^[ \t]*[{]?[ \t]*$$/) next; \
+	            if (su < 4 && c ~ U[su]) su++; else { print "FAIL [FW.54]: зайвий чи не в порядку оператор у тілі Soldier_Adc_Power_Up, рядок " NR ": " $$0; bad = 1 } next } \
+	  bd == 1 { if ($$0 ~ /^}/) { if (!d1) { print "FAIL [FW.54]: тіло Soldier_Adc_Power_Down без (void)HAL_ADC_DeInit(&hadc), рядок " NR; bad = 1 } bd = 2; next } \
+	            if (c ~ /^[ \t]*[{]?[ \t]*$$/) next; \
+	            if (!d1 && c ~ D0) d1 = 1; else { print "FAIL [FW.54]: зайвий оператор у тілі Soldier_Adc_Power_Down (воно — лише HAL_ADC_DeInit), рядок " NR ": " $$0; bad = 1 } next } \
+	  c ~ /(&hadc|hadc[.])/ { print "FAIL [FW.54]: hadc поза дозволеними тілами (Soldier_Adc_Read · Logger_Adc_Sum · Logger_Boot · Power_Up/Down) — поза дужкою АЦП без такту, і засувка помилки отруїть наступний цикл, рядок " NR ": " $$0; bad = 1 } \
+	  c ~ /^[ \t]*MX_ADC_Init\(\);/ { a = 1 } \
+	  c ~ /^[ \t]*Soldier_Adc_Power_Up\(\);/ { if (dep) { print "FAIL [FW.54]: Soldier_Adc_Power_Up() під препроцесором, рядок " NR; bad = 1 } a = 1; br = 1; na++; next } \
+	  c ~ /^[ \t]*Soldier_Adc_Power_Down\(\);/ { if (dep) { print "FAIL [FW.54]: Soldier_Adc_Power_Down() під препроцесором — у збірці без гейта аналог не гасне, рядок " NR; bad = 1 } a = 0; br = 0; next } \
+	  br && (c ~ /^[ \t]*#/ || c ~ B) { print "FAIL [FW.54]: розгалуження в дужці аналогу АЦП — вона пряма лінія, рядок " NR ": " $$0; bad = 1 } \
+	  c ~ /Soldier_Adc_Read\(/ && !br { print "FAIL [FW.54]: читання АЦП поза дужкою Soldier_Adc_Power_Up/Down, рядок " NR ": " $$0; bad = 1 } \
+	  a && (c ~ S || c ~ /goto[ \t]+phase5_kenosis/ || c ~ /^[ \t]*phase5_kenosis:/) { print "FAIL [FW.54]: вхід у сон із живим аналогом АЦП — бракує Soldier_Adc_Power_Down(), рядок " NR ": " $$0; bad = 1 } \
+	  END { if (nu != 1 || nd != 1) { print "FAIL [FW.54]: дефініцій Soldier_Adc_Power_Up/Down " nu + 0 "/" nd + 0 " — має бути рівно по одній"; bad = 1 } \
+	        if (!na) { print "FAIL [FW.54]: у циклі немає дужки Soldier_Adc_Power_Up()"; bad = 1 } \
 	        exit bad }' ../soldier/main.c
 	@awk '{ sub(/\/\/.*/, "") } \
 	  /HAL_PWR_EnterSTANDBYMode\(/ { n_enter++; if ($$0 !~ /^static void Standby_Enter_Hw\(void\)/) { print "FAIL [FW.66 S5]: вхід у Standby повз Silken_Standby_Enter, рядок " NR; bad = 1 } } \

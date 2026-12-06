@@ -1474,6 +1474,9 @@ static void MX_Pot_Init(void);
 // Сума n вибірок одного каналу: канал — на ранг 1 явно (як Soldier_Adc_Read нижче), АЦП лишається
 // ввімкненим між вибірками (повторний HAL_ADC_Start лише ставить ADSTART) і вимикається в кінці —
 // тож наступне читання циклу застає ту саму базову конфігурацію MX_ADC_Init (гоча firmware #1).
+// Регулятор, увімкнений MX_ADC_Init, живе до першої Soldier_Adc_Power_Down, а Stop 2 скидає
+// АЦП цілком — тож цикл логера мусить кликати вимір у дужці Soldier_Adc_Power_Up/Down і гасити
+// аналог перед кожним сном, і першим теж (гоча firmware #32).
 static int Logger_Adc_Sum(uint32_t channel, uint16_t n, uint32_t *sum)
 {
     ADC_ChannelConfTypeDef ch = {0};
@@ -1540,8 +1543,8 @@ static void Logger_Boot(uint8_t from_standby, uint8_t reset_cause)
     if (from_standby) return;
     LogJ_Arm_Boot(&logger_journal, reset_cause, Silken_Wall_Is_Utc(Wall_Seconds_Now()));
 
-    // M міряє у вікні — ще ДО калібрування АЦП циклу (воно стоїть після ключів), тож калібруємо тут;
-    // повторне калібрування циклу нешкідливе (HAL сам вимикає АЦП перед ним).
+    // M міряє у вікні — до першої дужки циклу (вона калібрує сама, щоциклу), тож калібруємо тут;
+    // вікно закриває Soldier_Adc_Power_Down перед озброєнням PVD (гоча firmware #32).
     (void)HAL_ADCEx_Calibration_Start(&hadc);
     if (!MX_Console_Uart_Init()) { (void)HAL_UART_DeInit(&huart_console); return; }
     LogC_Status(&logger_journal, &logger_console_ops, NULL);   // банер: вікно відкрито
@@ -1701,6 +1704,31 @@ static uint8_t Soldier_Adc_Read(uint32_t channel, uint16_t *out)
     }
     HAL_ADC_Stop(&hadc);
     return ok;
+}
+
+// [FW.54 · FW.70] Аналог АЦП у циклі живе лише в дужці навколо читань (гоча firmware #32).
+// Stop 2 скидає АЦП разом з усією периферією поза переліком RM0461 Rev 11 §5.4.9 (Табл. 37:
+// ADC — «–» у Stop 2), тож після пробудження немає ні конфігурації, ні такту, ні калібрування.
+// HAL_ADC_Init — з ручки в RESET (її лишає Power_Down), тож повний: такт, конфігурація,
+// регулятор із паузою tADCVREG_STUP; калібрування — заново. Пауза в кінці — на старт буферів:
+// HAL_ADC_ConfigChannel чекає лише за TSEN, за VREFEN — ні, а з VREFINT рахуються vcap і опора
+// температури.
+static void Soldier_Adc_Power_Up(void)
+{
+    (void)HAL_ADC_Init(&hadc);                  // відмова → читання вертають 0, кадр — як за збою АЦП
+    (void)HAL_ADCEx_Calibration_Start(&hadc);
+    LL_ADC_SetCommonPathInternalCh(__LL_ADC_COMMON_INSTANCE(hadc.Instance), LL_ADC_PATH_INTERNAL_TEMPSENSOR | LL_ADC_PATH_INTERNAL_VREFINT);
+    HAL_Delay(1);
+}
+
+// Вендорний де-ініт: сам зупиняє й вимикає АЦП, гасить регулятор і TSEN/VREFEN (CCR) і лишає
+// ручку в RESET — тож засувка HAL_ADC_STATE_ERROR_INTERNAL від одного тайм-ауту не змусить
+// наступний HAL_ADC_Init мовчки пропустити конфігурацію. Гасити — бо «ADC, temperature sensor and
+// VREFBUF buffer can consume power during Stop 2 mode, unless they are disabled before entering
+// this mode» (§5.4.9; також §16.3.2 і §16.9, Note), а HAL_ADC_Stop знімає лише ADEN.
+static void Soldier_Adc_Power_Down(void)
+{
+    (void)HAL_ADC_DeInit(&hadc);
 }
 
 /**
@@ -1989,6 +2017,9 @@ int main(void)
   // пише в DR саме цей стан, і раніший брауноут затер би його нулями з RAM. Хибний pending,
   // що міг набігти, поки компаратор вставав, знімаємо до NVIC; NVIC вмикає саме цей код
   // (не згенерований HAL_MspInit — той озброїв би його задовго до відновлення).
+  // [FW.54] Аналог АЦП — геть ДО озброєння PVD: регулятор від MX_ADC_Init (ним міряла консоль
+  // логера) не спить ні з комою PVD, ні до першої дужки циклу (гоча firmware #32).
+  Soldier_Adc_Power_Down();
   PWR_PVDTypeDef sConfigPVD = {0};
   sConfigPVD.PVDLevel = PWR_PVDLEVEL_1; // VPVD1: спад 2.15–2.25 В (DS13105)
   sConfigPVD.Mode = PWR_PVD_MODE_IT_RISING_FALLING; // спад — рефлекс; підйом — пробудження з нього
@@ -2010,8 +2041,7 @@ int main(void)
       }
   }
 
-  // 3. Калібрування АЦП (Встановлюємо абсолютний фізичний нуль)
-  HAL_ADCEx_Calibration_Start(&hadc);
+  // 3. Калібрування АЦП — у дужці Фази 1 (Soldier_Adc_Power_Up), щоциклу: Stop 2 його скидає.
 
   // 4. Ініціалізація низькорівневого радіодрайвера.
   // [FW.46 Шлях A] Events-таблиця (static — Semtech-драйвер тримає вказівник
@@ -2122,11 +2152,16 @@ int main(void)
     uint16_t internal_temp = 0;
     uint16_t vcap_voltage = 0;
 
-    // Два канали — два читання з ЯВНИМ вибором каналу (Soldier_Adc_Read).
+    // Два канали — два читання з ЯВНИМ вибором каналу (Soldier_Adc_Read), у дужці аналогу:
+    // вона відновлює скинутий Stop 2 АЦП і гасить його перед сном; дужка — пряма лінія,
+    // без розгалужень усередині (гоча firmware #32, пін standby_wake).
+    Soldier_Adc_Power_Up();
     uint8_t temp_read_ok = Soldier_Adc_Read(ADC_CHANNEL_TEMPSENSOR, &internal_temp);
-
     uint16_t vrefint_raw = 0;
-    if (Soldier_Adc_Read(ADC_CHANNEL_VREFINT, &vrefint_raw)) {
+    const uint8_t vrefint_read_ok = Soldier_Adc_Read(ADC_CHANNEL_VREFINT, &vrefint_raw);
+    Soldier_Adc_Power_Down();
+
+    if (vrefint_read_ok) {
         // [FW.50, рішення founder 2026-06-12] VREFINT + заводська каліброванка
         // → справжні мВ VDDA. За LDO 3.3 В це ≈3300, і про запас елемента шина
         // мовчить (крім холодного dropout); на прямій шині це сама напруга
