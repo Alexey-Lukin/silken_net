@@ -7790,7 +7790,7 @@ def test_sap_recipe_mirrors_match_the_live_point():
 
 def test_hw6_ratified_bark_criterion_still_sufficient():
     """⚖️ founder 2026-10-28 ratified ≥ ≈ 5 mm of dead bark under the deep edge as SUFFICIENT on 78's adverse h_c
-    reading (01_04 §3.1). Its copies are pinned to HW6_RATIFIED_BARK_MM, not to the cache, so a re-run of 78 cannot
+    reading (01_04 §3.1 until the Б2 cut 2026-12-06; body in tag pre-b2-cut-2026-12-04). Its copies are pinned to HW6_RATIFIED_BARK_MM, not to the cache, so a re-run of 78 cannot
     turn those pins red and invite a re-sync of a ratified text. This test is the other half: it reds when 78's floor
     at h_c × 0.7 rises above the ratified number — the verdict's ground is then gone, and the fix is a new ⚖️
     submission, never an edit of the number. CAN catch: the floor rising. CANNOT catch: a floor that falls (the
@@ -7798,7 +7798,7 @@ def test_hw6_ratified_bark_criterion_still_sufficient():
     floor = json.loads((CACHE / FLANGE_HEAT).read_text())["verdict"]["h_c_x0_7"]["dead_bark_floor_mm_at_specified_alpha"]
     assert floor <= HW6_RATIFIED_BARK_MM + 1e-9, (
         f"78's dead-bark floor at h_c × 0.7 is {floor} mm, above the ratified {HW6_RATIFIED_BARK_MM} mm "
-        "(⚖️ 2026-10-28, 01_04 §3.1) — re-submit ⚖️ HW.6; do not edit the ratified number")
+        "(⚖️ 2026-10-28; full form in tag pre-b2-cut-2026-12-04) — re-submit ⚖️ HW.6; do not edit the ratified number")
 
 
 # ── HW.34 · ⚖️ founder 2026-11-02 — the exit radius as the LETTERS state it to vendors. The DMLS pre-qual (EN,
