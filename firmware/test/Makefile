@@ -214,6 +214,16 @@ tx_duty: $(BINDIR)/test_tx_duty
 # «дві дефініції»); PVD-кому, що перервала б дужку посередині (рятівник зі скидом), не бачить;
 # хелпер, що кличе `Soldier_Adc_Read(`, червоний, навіть якщо кличуть його лише в дужці. Змінюєш
 # дужку — змінюй і цей пін: він пінить її тіла дослівно.
+# [FW.54 · FW.49 · HW.32] П'ята половина — що Stop 2 скидає чи застигає (гоча firmware #33): вхід у
+# STOP2 рівно один, і перші два рядки після нього — HAL_ResumeTick, тоді Silken_Rtc_Resync (тіньові
+# регістри календаря застигли — RM0461 §30, RSF); далі у вікні до його `#endif` — безумовно, без
+# розгалужень і радіо до MX_SUBGHZ_Init: RNG,
+# AES-такт ДО HAL_CRYP_Init (з READY MspInit не біжить), CRYP, SUBGHZ (з ручки в READY — SPI радіо
+# без скиду радіо) і шина BME280 під `#if BME280_GLUE_ENABLED`; одразу після MX_RTC_Init на старті —
+# теж Silken_Rtc_Resync, тіло якого пінене дослівно; у PVD-колбеку, що будить і зі STOP2,
+# рядок одразу перед Radio.Standby — безумовний MX_SUBGHZ_Init. АЦП вертає дужка Фази 1. ⚠️ Стеля: інвентар названо руками —
+# нова периферія в циклі приходить сюди разом зі своїм рядком; читає лише main.c, тож сон циклу
+# логера, якщо він житиме поза ним, цей пін не судить (його обов'язки — нога циклу 00_07 FW.70).
 # [FW.66 (Б) · S5] Третя половина — проводка маркера пробудження, якої host не компілює: вхід у
 # Standby лише через Standby_Enter_Hw (тобто через Silken_Standby_Enter, що пише маркер першим
 # кроком), маркер — безумовне тіло Standby_Write_Wake_Marker в DR7, одне читання DR7 — аргумент
@@ -266,6 +276,38 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  a && (c ~ S || c ~ /goto[ \t]+phase5_kenosis/ || c ~ /^[ \t]*phase5_kenosis:/) { print "FAIL [FW.54]: вхід у сон із живим аналогом АЦП — бракує Soldier_Adc_Power_Down(), рядок " NR ": " $$0; bad = 1 } \
 	  END { if (nu != 1 || nd != 1) { print "FAIL [FW.54]: дефініцій Soldier_Adc_Power_Up/Down " nu + 0 "/" nd + 0 " — має бути рівно по одній"; bad = 1 } \
 	        if (!na) { print "FAIL [FW.54]: у циклі немає дужки Soldier_Adc_Power_Up()"; bad = 1 } \
+	        exit bad }' ../soldier/main.c
+	@awk 'BEGIN { B = "(^|[^A-Za-z0-9_])(if|for|while|switch|goto|return|break|continue)([^A-Za-z0-9_]|$$)"; \
+	              R[0] = "^[ \t]*__HAL_RTC_WRITEPROTECTION_DISABLE[(]&hrtc[)];[ \t]*$$"; \
+	              R[1] = "^[ \t]*[(]void[)]HAL_RTC_WaitForSynchro[(]&hrtc[)];[ \t]*$$"; \
+	              R[2] = "^[ \t]*__HAL_RTC_WRITEPROTECTION_ENABLE[(]&hrtc[)];[ \t]*$$" } \
+	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c) } \
+	  /^static void Silken_Rtc_Resync\(void\)[ \t]*$$/ { rb = 1; rs = 0; nr++; next } \
+	  rb == 1 { if ($$0 ~ /^}/) { if (rs != 3) { print "FAIL [FW.49]: тіло Silken_Rtc_Resync — не рівно WRITEPROTECTION_DISABLE → HAL_RTC_WaitForSynchro → WRITEPROTECTION_ENABLE, рядок " NR; bad = 1 } rb = 2; next } \
+	            if (c ~ /^[ \t]*[{]?[ \t]*$$/) next; \
+	            if (rs < 3 && c ~ R[rs]) rs++; else { print "FAIL [FW.49]: зайвий оператор у тілі Silken_Rtc_Resync, рядок " NR ": " $$0; bad = 1 } next } \
+	  bootrtc == 1 && c !~ /^[ \t]*$$/ { if (c !~ /^[ \t]*Silken_Rtc_Resync\(\);/) { print "FAIL [FW.49]: одразу після MX_RTC_Init() немає Silken_Rtc_Resync() — після скиду тіньові регістри календаря скинуті, рядок " NR; bad = 1 } bootrtc = 2 } \
+	  c ~ /^[ \t]*MX_RTC_Init\(\);/ { bootrtc = 1; nb++ } \
+	  /^void HAL_PWR_PVDCallback/ { p = 1; p1 = ""; p2 = "" } \
+	  p == 1 && c ~ /^[ \t]*Radio\.Standby\(\);/ { if (p1 !~ /^[ \t]*MX_SUBGHZ_Init\(\);[ \t]*$$/ || p2 ~ /^[ \t]*#[ \t]*(if|ifdef|ifndef|else|elif)/ || p2 ~ B) { print "FAIL [FW.54]: у PVD-колбеку рядок перед Radio.Standby() — не безумовний MX_SUBGHZ_Init() (PVD будить і зі STOP2), рядок " NR; bad = 1 } else pv = 1; p = 2 } \
+	  p == 1 && c !~ /^[ \t]*$$/ { p2 = p1; p1 = c } \
+	  c ~ /HAL_PWREx_EnterSTOP2Mode\(/ { w = 1; dep = 0; seq = 0; n++; next } \
+	  w == 1 && seq < 2 && c !~ /^[ \t]*$$/ { if (seq == 0 && c !~ /^[ \t]*HAL_ResumeTick\(\);[ \t]*$$/) { print "FAIL [FW.54]: першим після входу в STOP2 — не HAL_ResumeTick() (без тіку HAL_Delay і тайм-аути стоять), рядок " NR; bad = 1 } \
+	                                           if (seq == 1) { if (c ~ /^[ \t]*Silken_Rtc_Resync\(\);[ \t]*$$/) r0 = 1; else { print "FAIL [FW.49]: одразу після HAL_ResumeTick() — не Silken_Rtc_Resync() (до нього календар віддає мить засинання), рядок " NR; bad = 1 } } \
+	                                           seq++; next } \
+	  w == 1 && c ~ /^[ \t]*#[ \t]*if/ { if (dep || c !~ /^[ \t]*#if BME280_GLUE_ENABLED[ \t]*$$/) { print "FAIL [FW.54]: препроцесор у вікні пробудження (дозволено лише #if BME280_GLUE_ENABLED), рядок " NR; bad = 1 } dep++; next } \
+	  w == 1 && c ~ /^[ \t]*#[ \t]*(else|elif)/ { print "FAIL [FW.54]: #else/#elif у вікні пробудження, рядок " NR; bad = 1; next } \
+	  w == 1 && c ~ /^[ \t]*#[ \t]*endif/ { if (dep) dep--; else w = 2; next } \
+	  w == 1 && c ~ B { print "FAIL [FW.54]: розгалуження у вікні пробудження — відновлення безумовне, рядок " NR ": " $$0; bad = 1 } \
+	  w == 1 && !r3 && c ~ /(Radio\.|Lora_Phy_)[A-Za-z_]+\(/ { print "FAIL [FW.54]: радіо до MX_SUBGHZ_Init() після пробудження, рядок " NR; bad = 1 } \
+	  w == 1 { if (dep == 0 && c ~ /^[ \t]*HAL_RNG_Init\(&hrng\);/) r1 = 1; \
+	           if (dep == 0 && c ~ /^[ \t]*__HAL_RCC_AES_CLK_ENABLE\(\);/) ra = 1; \
+	           if (dep == 0 && c ~ /^[ \t]*HAL_CRYP_Init\(&hcryp\);/) { if (!ra) { print "FAIL [FW.54]: HAL_CRYP_Init до __HAL_RCC_AES_CLK_ENABLE — з READY MspInit не біжить, AES без такту, рядок " NR; bad = 1 } r2 = 1 } \
+	           if (dep == 0 && c ~ /^[ \t]*MX_SUBGHZ_Init\(\);/) r3 = 1; \
+	           if (dep == 1 && c ~ /^[ \t]*MX_I2C_Sense_Init\(\);/) r4 = 1 } \
+	  END { if (n != 1 || !(r0 && r1 && ra && r2 && r3 && r4)) { print "FAIL [FW.54]: після пробудження зі STOP2 не відновлено те, що Stop 2 скидає чи застигає — RTC · RNG · AES-такт · CRYP · SUBGHZ · шина BME280 = " r0 + 0 r1 + 0 ra + 0 r2 + 0 r3 + 0 r4 + 0 " (входів у STOP2: " n + 0 ")"; bad = 1 } \
+	        if (nr != 1 || nb != 1 || bootrtc != 2) { print "FAIL [FW.49]: Silken_Rtc_Resync — дефініцій " nr + 0 ", MX_RTC_Init — " nb + 0 "; ресинхронізація після старту не перевірена"; bad = 1 } \
+	        if (p == 0 || !pv) { print "FAIL [FW.54]: PVD-колбек без MX_SUBGHZ_Init()"; bad = 1 } \
 	        exit bad }' ../soldier/main.c
 	@awk '{ sub(/\/\/.*/, "") } \
 	  /HAL_PWR_EnterSTANDBYMode\(/ { n_enter++; if ($$0 !~ /^static void Standby_Enter_Hw\(void\)/) { print "FAIL [FW.66 S5]: вхід у Standby повз Silken_Standby_Enter, рядок " NR; bad = 1 } } \

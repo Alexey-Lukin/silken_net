@@ -1328,6 +1328,7 @@ static void Derive_Cold_Start_State(float *x0, float *y0, float *z0);
 #endif
 static uint32_t Wall_Seconds_Now(void);          // [FW.49 S1] RTC-календар → unix-секунди
 static void Wall_Calendar_Set(uint32_t unix_ts); // [FW.49 S1] beacon-UTC → RTC-календар
+static void Silken_Rtc_Resync(void);             // [FW.49 · FW.54] тіньові регістри календаря — до читання
 // [SEC.42] Шов календаря для Silken_Beacon_Commit (wall_time.h): запис судить перечитування.
 static const SilkenCalendarOps soldier_calendar_ops = { Wall_Seconds_Now, Wall_Calendar_Set };
 /* USER CODE END PFP */
@@ -1769,6 +1770,7 @@ int main(void)
   MX_IWDG_Init(); // Ініціалізуємо Сторожового Пса
   MX_RNG_Init();
   MX_RTC_Init();
+  Silken_Rtc_Resync(); // [FW.49] тіньові регістри календаря після скиду — до першого читання
   MX_SUBGHZ_Init();
 #if BME280_GLUE_ENABLED
   MX_I2C_Sense_Init(); // [HW.32] шина BME280 і ключ його живлення — у нулі до першого заміру
@@ -3089,11 +3091,21 @@ int main(void)
     HAL_SuspendTick();
     HAL_PWREx_EnterSTOP2Mode(PWR_STOPENTRY_WFI);
     HAL_ResumeTick();
+    Silken_Rtc_Resync();   // [FW.49] тіньові регістри застигли на мить сну — до першого читання календаря
 
-    // [FIX: AUDIT Energy] Відновлюємо периферію після пробудження
+    // [FIX: AUDIT Energy] Відновлюємо периферію після пробудження. Stop 2 скидає все поза
+    // переліком RM0461 §5.4.9 (гоча firmware #33): АЦП вертає дужка Фази 1, решту — тут.
     HAL_RNG_Init(&hrng);
     __HAL_RCC_AES_CLK_ENABLE();
     HAL_CRYP_Init(&hcryp);
+    // [FW.54] SPI радіо: Табл. 37 і коментар ST («SPIx» серед «not retained») кажуть «скинуто», а
+    // код референсу ST його після Stop 2 не чіпає; з ручки в READY HAL_SUBGHZ_Init радіо не скидає
+    // й не говорить із ним — переписує SUBGHZSPI, чистить прапор RFBUSY і код помилки, — тож він
+    // правий в обох випадках; у образах із заглушкою радіо MX_SUBGHZ_Init порожній.
+    MX_SUBGHZ_Init();
+#if BME280_GLUE_ENABLED
+    MX_I2C_Sense_Init();   // [HW.32] шина BME280 (I2C2 на mini): «–» у Stop 2, «i2Cx» у переліку ST
+#endif
 #endif
 
     /* USER CODE END WHILE */
@@ -3190,7 +3202,10 @@ void HAL_PWR_PVDCallback(void)
     // 4. Жорстко вимикаємо радіо (живиться окремо, але RX state-machine
     //    тримає піковий струм). Брауноут ловить радіо й посеред TX/RX, а Set_Sleep
     //    приймається ЛИШЕ зі Standby (RM0461 Rev 11 §4.8.3) — тож спершу Standby
-    //    (без затримки, безпечний у перериванні).
+    //    (без затримки, безпечний у перериванні). PVD будить і зі STOP2 — раніше, ніж блок
+    //    пробудження поверне SPI радіо, тож спершу MX_SUBGHZ_Init (з ручки в READY — лише SPI,
+    //    без скиду радіо; у образах із заглушкою — порожній; гоча firmware #33).
+    MX_SUBGHZ_Init();
     Radio.Standby();
     Radio.Sleep();
 
@@ -3552,6 +3567,20 @@ static uint32_t Wall_Seconds_Now(void)
     if (HAL_RTC_GetDate(&hrtc, &d, RTC_FORMAT_BIN) != HAL_OK) return 0u;
     return Silken_Unix_From_Calendar((int32_t)d.Year + 2000, d.Month, d.Date,
                                      t.Hours, t.Minutes, t.Seconds);
+}
+
+// [FW.49 · FW.54] Wall_Seconds_Now читає ТІНЬОВІ регістри календаря, а RM0461 Rev 11 §30 велить:
+// «After a system reset, the software must wait until RSF is set … a system reset resets the shadow
+// registers to their default values» і «After waking up from low-power mode (Stop or Standby), RSF
+// must be cleared by software. The software must then wait until it is set again». HAL_RTC_Init
+// з уже ініціалізованим календарем синхронізації не чекає, тож — тут: після MX_RTC_Init і першим
+// кроком після пробудження зі STOP2 (гоча firmware #33). ≤ 2 такти RTCCLK; захист запису — за
+// приписом шапки HAL_RTC_WaitForSynchro.
+static void Silken_Rtc_Resync(void)
+{
+    __HAL_RTC_WRITEPROTECTION_DISABLE(&hrtc);
+    (void)HAL_RTC_WaitForSynchro(&hrtc);
+    __HAL_RTC_WRITEPROTECTION_ENABLE(&hrtc);
 }
 
 // [FW.49 S1] Beacon-UTC → RTC-календар: відтепер wall-clock абсолютний, і
