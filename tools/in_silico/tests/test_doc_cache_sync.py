@@ -83,7 +83,7 @@ def _to_float(s: str) -> float:
 SUMMARY = "docs/protocols/ebfc/in_silico/SUMMARY.md"
 PIPELINE = "docs/protocols/ebfc/in_silico/PIPELINE_STATUS.md"
 CODIT = "docs/01_04_CODIT_and_Xylemointegration.md"  # thermal-penetration cache (§3.5) — a non-SUMMARY doc-target
-BLIND_MATE = "docs/02_02_Blind_Mate_Pogo_Pin_Interface.md"  # Z-stack + gland geometry (§3.5), owner = script 52
+BLIND_MATE = "docs/02_02_Blind_Mate_Pogo_Pin_Interface.md"  # the O-ring's reaction band (§3.2), owner = script 88
 METALLURGY = "docs/01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md"  # §2.1 synthetic sap + its saturation verdict, owner = script 67
 SAP = "chemistry/sap_recipe_saturation.json"
 
@@ -299,176 +299,6 @@ CHECKS += [
                             ("shallow end", "lock window, shallow end", r"MPa at the shallow end"))
       for end, key, rnd, pat in (("low", "sigma_root_MPa_bonded", _down2, rf"\[{N}, [\d.]+\] {ctx}"),
                                  ("high", "sigma_root_MPa_upper_end", _up1, rf"\[[\d.]+, {N}\] {ctx}"))],
-    # the ⊕ of 2026-11-08 (⚖️ founder) beside «L1 (±0.112»: `52` carries the residual ⌈µm⌉ and writes the raw RSS beside
-    # it — the ⊕ quotes the raw to four places (00_07 HW.43); the preserved «±0.112» keeps no pin
-    *[(f"Z-stack residual raw, {lab} → z_stack_tolerance.json (02_02 §3.5 ⊕ 2026-11-08)", BLIND_MATE, pat,
-       "mechanical/z_stack_tolerance.json",
-       (lambda row: lambda d: round(d["mitigation_escalation"][row]["residual_pz_raw"], 4))(i), 1e-9)
-      for i, lab, pat in ((0, "L1", rf"\(сирі \*\*{N}\*\* · L2"), (1, "L2", rf" · L2 \*\*{N}\*\* · L3"),
-                          (2, "L3", rf" · L3 \*\*{N}\*\*\)"))],
-    # …the absolute margins' shift against the raw: carried − raw per rung, the band's two edges in µm (02_02 §3.5 ⊕)
-    ("Z-stack carried − raw residual, low edge (02_02 §3.5 ⊕ 2026-11-08)", BLIND_MATE, rf"запаси менші на \*\*{N}\*\*–\*\*",
-     "mechanical/z_stack_tolerance.json",
-     lambda d: round(min(m["residual_pz"] - m["residual_pz_raw"] for m in d["mitigation_escalation"]) * 1000, 2), 1e-9),
-    ("Z-stack carried − raw residual, high edge (02_02 §3.5 ⊕ 2026-11-08)", BLIND_MATE, rf"–\*\*{N}\*\* мкм \(1–3 кроки показу\)",
-     "mechanical/z_stack_tolerance.json",
-     lambda d: round(max(m["residual_pz"] - m["residual_pz_raw"] for m in d["mitigation_escalation"]) * 1000, 2), 1e-9),
-    # …and its weakest link, measured: `104`'s remedy gains are DIFFERENCES of residuals, so they sit off the raw. All four
-    # from `52`'s cache: L2 and L3 are its rows; the fine step alone is rss(CNC, fine/2), its half-step recovered from the
-    # L3 row (rss(CNC/2, fine/2) — `52`'s own residual rule); no step is the CNC member alone (`104` FINE · ZERO)
-    *[(f"Z-stack raw remedy gain, L1 over {lab} → z_stack_tolerance.json (02_02 §3.5 ⊕ 2026-11-08)", BLIND_MATE, pat,
-       "mechanical/z_stack_tolerance.json", fn, 1e-9)
-      for lab, pat, fn in (
-          ("L2", rf"на сирих — \*\*{N}\*\* · \*\*[\d.]+\*\* · ",
-           lambda d: round((d["mitigation_escalation"][0]["residual_pz_raw"]
-                            - d["mitigation_escalation"][1]["residual_pz_raw"]) * 1000, 2)),
-          ("L3", rf"на сирих — \*\*[\d.]+\*\* · \*\*{N}\*\* · ",
-           lambda d: round((d["mitigation_escalation"][0]["residual_pz_raw"]
-                            - d["mitigation_escalation"][2]["residual_pz_raw"]) * 1000, 2)),
-          ("the fine step alone", rf"на сирих — \*\*[\d.]+\*\* · \*\*[\d.]+\*\* · \*\*{N}\*\* · ",
-           lambda d: round((d["mitigation_escalation"][0]["residual_pz_raw"] - math.sqrt(
-               d["tolerance_mm"]["power_zone3"]["contributors"]["CNC_radome"] ** 2
-               + d["mitigation_escalation"][2]["residual_pz_raw"] ** 2
-               - (d["tolerance_mm"]["power_zone3"]["contributors"]["CNC_radome"] / 2) ** 2)) * 1000, 2)),
-          ("no step", rf"на сирих — (?:\*\*[\d.]+\*\* · ){{3}}\*\*{N}\*\*, тож",
-           lambda d: round((d["mitigation_escalation"][0]["residual_pz_raw"]
-                            - d["tolerance_mm"]["power_zone3"]["contributors"]["CNC_radome"]) * 1000, 2)))],
-    # ── HW.33 gland geometry: the O-ring numbers 02_02 §3.5 quotes from script 52 ──
-    # Their owner is the Z-stack cache, and every one of them moves the moment an INPUT moves
-    # (cord section, ratified squeeze, dome wall) — which is exactly the drift a re-read of the
-    # canon prose cannot see, because the prose stays internally consistent on the old value.
-    (
-        "O-ring section area → z_stack_tolerance.json §gland_geometry (02_02 §3.5)",
-        BLIND_MATE, rf"витісняє сталу площу перерізу \*\*{N} мм²\*\*",
-        "mechanical/z_stack_tolerance.json", lambda d: d["gland_geometry"]["ring_area_mm2"], 0.001,
-    ),
-    (
-        "groove width required at the 90 % fill ceiling → z_stack_tolerance.json",
-        BLIND_MATE, rf"паз мусить мати ширину \*\*≥ {N} мм\*\*",
-        "mechanical/z_stack_tolerance.json",
-        lambda d: min(d["gland_geometry"]["required_width_mm"].values()), 0.005,
-    ),
-    # ── The rim as a datum, DIMENSIONAL frame (00_07 HW.33, 2026-10-03): a requirement on the bayonet clamp ──
-    # The stress-threshold check these anchors replaced carried no geometry of the bayonet at all; every number
-    # below moves with an input prose never re-reads — the relaxation floor (lib.constants), the pogo force, the
-    # generous O-ring bound and `73`'s lug-root capacity.
-    (
-        "rim relaxation fraction at 20 yr → z_stack_tolerance.json §rim_datum_creep",
-        BLIND_MATE, rf"мультиплікативної релаксації `§4\.2`, \*\*{N}\*\*",
-        "mechanical/z_stack_tolerance.json",
-        lambda d: d["rim_datum_creep"]["relax_fraction_at_service"], 0.005,
-    ),
-    (
-        "pogo pair lift force → z_stack_tolerance.json §rim_datum_creep",
-        BLIND_MATE, rf"з парою pogo \(\*\*{N} Н\*\*\)",
-        "mechanical/z_stack_tolerance.json",
-        lambda d: d["rim_datum_creep"]["pogo_pair_force_N_upper_bound"], 0.005,
-    ),
-    (
-        "required initial bayonet clamp → z_stack_tolerance.json §rim_datum_creep",
-        BLIND_MATE, rf"вимога — \*\*≥ {N} Н\*\* початкового притискання",
-        "mechanical/z_stack_tolerance.json",
-        lambda d: d["rim_datum_creep"]["required_initial_clamp_N"]["with_generous_o_ring"], 0.5,
-    ),
-    (
-        "titanium lug-root capacity the requirement is checked against → z_stack_tolerance.json (← 73)",
-        BLIND_MATE, rf"корінь вушка Ti її несе \(\*\*{N} Н\*\*",
-        "mechanical/z_stack_tolerance.json",
-        lambda d: d["rim_datum_creep"]["lug_root_capacity_N_from_73"], 0.5,
-    ),
-    (
-        "depth-tolerance budget in µm → z_stack_tolerance.json §depth_tolerance_budget",
-        BLIND_MATE, rf"мусить лишитись у \*\*±{N} мкм\*\*",
-        "mechanical/z_stack_tolerance.json",
-        lambda d: d["depth_tolerance_budget"]["total_gap_budget_half_width_mm"] * 1000.0, 1.0,
-    ),
-    # ── HW.33 branch (а) APPLIED (2026-09-14): the numbers 02_02 §3.5 quotes from the rebuilt O-ring chain ──
-    # Every one moves with an input nobody re-reads in prose: the asked depth tolerance behind the band and the
-    # flatness leftover, and the socket band / gland fill behind the applied radii and the rim contact area.
-    (
-        "residual O-ring band on the applied one-term chain → z_stack_tolerance.json §parker_face_reconciliation",
-        BLIND_MATE, rf"залишкова смуга \*\*±{N} в\.п\.\*\*",
-        "mechanical/z_stack_tolerance.json",
-        lambda d: d["parker_face_reconciliation"]["residual_half_width_pct_points"], 0.005,
-    ),
-    (
-        "applied squeeze band, low edge → z_stack_tolerance.json §parker_face_reconciliation",
-        BLIND_MATE, rf"залишкова смуга \*\*±[\d.]+ в\.п\.\*\* → \*\*{N}\*\*–",
-        "mechanical/z_stack_tolerance.json",
-        lambda d: d["parker_face_reconciliation"]["band_at_recommended_pct"][0], 0.05,
-    ),
-    (
-        "applied squeeze band, high edge → z_stack_tolerance.json §parker_face_reconciliation",
-        BLIND_MATE, rf"→ \*\*[\d.]+\*\*–\*\*{N} %\*\* усередині обох вікон",
-        "mechanical/z_stack_tolerance.json",
-        lambda d: d["parker_face_reconciliation"]["band_at_recommended_pct"][1], 0.05,
-    ),
-    (
-        "flatness leftover after the asked depth tolerance → z_stack_tolerance.json §depth_tolerance_budget",
-        BLIND_MATE, rf"лишає \*\*±{N} мкм\*\* \(RSS\) на площинність",
-        "mechanical/z_stack_tolerance.json",
-        lambda d: d["depth_tolerance_budget"]["chain_as_modelled"]["flatness_left_rss_mm"] * 1000.0, 1.0,
-    ),
-    (
-        "seal land inner radius → z_stack_tolerance.json §applied_gland",
-        BLIND_MATE, rf"земля приливу r \*\*{N}\*\*–\*\*[\d.]+\*\* мм",
-        "mechanical/z_stack_tolerance.json", lambda d: d["applied_gland"]["radome_seal_land_r_mm"][0], 0.001,
-    ),
-    (
-        "seal land outer radius → z_stack_tolerance.json §applied_gland",
-        BLIND_MATE, rf"земля приливу r \*\*[\d.]+\*\*–\*\*{N}\*\* мм",
-        "mechanical/z_stack_tolerance.json", lambda d: d["applied_gland"]["radome_seal_land_r_mm"][1], 0.001,
-    ),
-    (
-        "flange groove inner radius → z_stack_tolerance.json §applied_gland",
-        BLIND_MATE, rf"паз r \*\*{N}\*\*–\*\*[\d.]+\*\* мм",
-        "mechanical/z_stack_tolerance.json", lambda d: d["applied_gland"]["flange_groove_r_mm"][0], 0.001,
-    ),
-    (
-        "flange groove outer radius → z_stack_tolerance.json §applied_gland",
-        BLIND_MATE, rf"паз r \*\*[\d.]+\*\*–\*\*{N}\*\* мм",
-        "mechanical/z_stack_tolerance.json", lambda d: d["applied_gland"]["flange_groove_r_mm"][1], 0.001,
-    ),
-    (
-        "rim contact area of the applied boss → z_stack_tolerance.json §rim_datum_creep",
-        BLIND_MATE, rf"контактній площі обода \*\*{N} мм²\*\*",
-        "mechanical/z_stack_tolerance.json", lambda d: d["rim_datum_creep"]["rim_contact_area_mm2"], 0.5,
-    ),
-    # ── HW.33 → HW.9 board budget (2026-09-14): the envelope 02_02 §3.5 hands the board layout ──
-    # Every one of these moves with an input nobody re-reads in prose: the gland fill ceiling behind the
-    # Ø, the crown round and cavity height behind the headroom, and the BOM rows behind the stack.
-    (
-        "rim-boss board ceiling the collar is subtracted from → z_stack_tolerance.json §rim_boss_radial_budget",
-        BLIND_MATE, rf"стеля плати `≤ Ø{N} − 2·t_коміра`",
-        "mechanical/z_stack_tolerance.json", lambda d: d["rim_boss_radial_budget"]["design_to_mm"], 0.005,
-    ),
-    (
-        "loosest ceiling any collar can leave (print floor) → z_stack_tolerance.json §collar_radial_budget",
-        BLIND_MATE, rf"найслабшу можливу стелю \*\*Ø{N}\*\*",
-        "mechanical/z_stack_tolerance.json",
-        lambda d: d["collar_radial_budget"]["loosest_ceiling_any_collar_mm"], 0.005,
-    ),
-    (
-        "internal height over the flange face under the ratified crown → z_stack_tolerance.json §vertical_stack_budget",
-        BLIND_MATE, rf"Під ратифікованою короною над гранню фланця \*\*{N} мм\*\*",
-        "mechanical/z_stack_tolerance.json",
-        lambda d: d["vertical_stack_budget"]["internal_height_mm"]["crown_centre"], 0.05,
-    ),
-    (
-        "the former hemisphere headroom (the contrast; the crown was applied 2026-09-22) → z_stack_tolerance.json §vertical_stack_budget",
-        BLIND_MATE, rf"\(колишня півсфера — {N}\)",
-        "mechanical/z_stack_tolerance.json",
-        lambda d: d["vertical_stack_budget"]["internal_height_mm"]["hemisphere_centre_today"], 0.05,
-    ),
-    # ⛔ The pad-under-piezo pin (AST1240 · B2B 10, −1.15 mm) went with the placement axis on 2026-09-29: the
-    # piezo was cut (02_01 §6), 52 no longer computes those rows, and 02_02 §3.5 now carries the number as a
-    # dated record of the 2026-09-22 grid — history, not a cache mirror, so there is nothing left to pin it to.
-    (
-        "antenna Z the named B2B alternative leaves → z_stack_tolerance.json §vertical_stack_budget",
-        BLIND_MATE, rf"антена опускається на ті самі 2 мм — до \*\*{N} мм\*\*",
-        "mechanical/z_stack_tolerance.json",
-        lambda d: d["vertical_stack_budget"]["summary"]["alt_b2b_lever"]["antenna_z_mm"], 0.005,
-    ),
     # ── HW.34 coaxiality priced as a MEAN stress (script 86, ⚖️ 2026-10-12 exception to the crown pause) ──
     # ⛔ The three branches ARE the presentation the founder decides on; a branch row that drifted from the cache would
     #    hand the verdict a price nobody computed.
@@ -620,8 +450,6 @@ CHECKS += [
            lambda d: d["daily"]["radome_leads_reading"]["p95"]["force_ratio_over_min_preload"] * 100, 0.05),
           ("SUMMARY slide high", SUMMARY, rf"slides by \*\*[\d.]+–{N}\*\* µm per mm of r",
            lambda d: d["radial_slide_daily_um_per_mm_radius"]["flange_held"]["p95"], 0.005),
-          ("02_02 §3.5 L1 lead", BLIND_MATE, rf"витримує випередження до ≈ \*\*{N} K\*\*",
-           lambda d: d["radome_lead_tolerated_by_L1_K"], 0.5),
           # ⊕ 2026-10-18 — the pin body (brass C36000) and the FR-4 sheets' in-plane CTE
           ("SUMMARY pin body coefficient", SUMMARY, rf"\*\*{N}\*\* µm/K over the pin's",
            lambda d: d["coefficients_um_per_K"]["pin_body"], 0.0005),
@@ -644,27 +472,13 @@ CHECKS += [
            lambda d: d["radial_slide_daily_um_per_mm_radius"]["board_isothermal_low"]["p95"], 0.005),
           ("SUMMARY board slide high", SUMMARY, rf"\*\*[\d.]+–{N}\*\* µm if the pins follow the board",
            lambda d: d["radial_slide_daily_um_per_mm_radius"]["board_flange_held_high"]["p95"], 0.005),
-          ("02_02 §3.5 spacer CTE at zero margin", BLIND_MATE, rf"КТР розпірного елемента {N}…[−\-][\d.]+ ppm/K",
-           lambda d: max(d["spacer_alpha_1K_at_zero_L1_margin"].values()) * 1e6, 0.051),
-          ("02_02 §3.5 L1 isothermal margin", BLIND_MATE, rf"із запасом \*\*{N}–[\d.]+ мкм\*\*",
-           lambda d: min(d["seasonal"]["capsule_requirement"]["isothermal_high_stack"]["window"]["L1 spacer only"]["margin_um"]), 0.5),
           # ⊕ 2026-10-18 adversary — the pin's free length moves the tip; the ends of every quoted range are pinned
           ("SUMMARY pin free length", SUMMARY, rf"over the pin's \*\*{N}\*\* mm free length",
            lambda d: d["inputs"]["pin_free_length_mm"], 0.005),
           ("SUMMARY daily stroke low", SUMMARY, rf"a pin stroke of \*\*{N}–[\d.]+\*\* µm",
            lambda d: min(v["median"]["stroke_um"] for v in d["daily"].values()), 0.051),
           ("SUMMARY daily stroke high", SUMMARY, rf"a pin stroke of \*\*[\d.]+–{N}\*\* µm",
-           lambda d: d["daily"]["radome_leads_reading"]["p95"]["stroke_um"], 0.051),
-          ("02_02 §3.5 pin free length", BLIND_MATE, rf"вільній довжині піна, {N} мм",
-           lambda d: d["inputs"]["pin_free_length_mm"], 0.005),
-          ("02_02 §3.5 L1 isothermal margin high", BLIND_MATE, rf"із запасом \*\*[\d.]+–{N} мкм\*\*",
-           lambda d: max(d["seasonal"]["capsule_requirement"]["isothermal_high_stack"]["window"]["L1 spacer only"]["margin_um"]), 0.5),
-          ("02_02 §3.5 spacer CTE at zero margin, low end", BLIND_MATE, rf"КТР розпірного елемента [−\-][\d.]+…{N} ppm/K",
-           lambda d: min(d["spacer_alpha_1K_at_zero_L1_margin"].values()) * 1e6, 0.051),
-          ("02_02 §3.5 daily force ratio low", BLIND_MATE, rf"Добовий хід — {N}–[\d.]+ %",
-           lambda d: min(v["median"]["force_ratio_over_min_preload"] for v in d["daily"].values()) * 100, 0.05),
-          ("02_02 §3.5 daily force ratio high", BLIND_MATE, rf"Добовий хід — [\d.]+–{N} %",
-           lambda d: d["daily"]["radome_leads_reading"]["p95"]["force_ratio_over_min_preload"] * 100, 0.05))],
+           lambda d: d["daily"]["radome_leads_reading"]["p95"]["stroke_um"], 0.051))],
     # ── HW.33 · HW.43 the O-ring's own reaction — Parker Figure 2-4 + Table 2-3 over 52's window (script 88, 2026-10-13) ──
     # ⛔ These numbers took the «generous» 100 N out of the role of an upper bound; a doc copy drifted off the cache would
     #    put the lug root's margin, or (A)'s margin, back on a number nobody computed.
@@ -707,22 +521,6 @@ CHECKS += [
            lambda d: _down0(d["band"]["window_top"]["reaction_N"][0]), 0.0),
           ("02_02 §3.2 window_top high", BLIND_MATE, rf"\*\*[\d.]+–{N} Н\*\* на верху 30 %",
            lambda d: _up0(d["band"]["window_top"]["reaction_N"][1]), 0.0),
-          # «від X %» in the preserved ⊕ of 02_02 §4.4 is the edge of a harmless region — marked on spot 2026-11-04
-          # (00_05 §7), the mark carries the number DOWN (#43); the preserved «від 17.1 / 27.1» stay frozen text
-          ("02_02 §4.4 ⊕ generous crossing", BLIND_MATE, rf"доки стиск менший за \*\*{N}\*\* %, верх смуги лишається під 100 Н",
-           lambda d: _down1(d["inversion"]["squeeze_pct_band_high_exceeds_generous_bound"]), 0.0),
-          ("02_02 §4.4 ⊕ binding squeeze", BLIND_MATE, rf"доки стиск нижче \*\*{N}\*\* %, стінку задає друкованість",
-           lambda d: _down1(d["inversion"]["squeeze_pct_band_high_binds"]), 0.0),
-          ("02_02 §3.5 nominal clamp", BLIND_MATE, rf"≈ \*\*{N} Н\*\* на номіналі 24\.5 %",
-           lambda d: d["band"]["nominal"]["required_clamp_N_at_band_high"]["after_20_years_ring_never_relaxes"], 0.6),
-          ("02_02 §3.5 chain-top clamp", BLIND_MATE, rf"≈ \*\*{N} Н\*\* на верху ланцюга",
-           lambda d: d["band"]["chain_high"]["required_clamp_N_at_band_high"]["after_20_years_ring_never_relaxes"], 0.6),
-          ("02_02 §4.4 nominal margin", BLIND_MATE, rf"\({N}× навіть без неї\)",
-           lambda d: d["band"]["nominal"]["lug_root_margin_x_at_print_floor"]["after_20_years_ring_never_relaxes"], 0.005),
-          ("02_02 §4.4 window-top loss by year 2", BLIND_MATE, rf"лише якщо втратить ≈ {N} % уже до 2-го року",
-           lambda d: d["band"]["window_top"]["ring_must_have_lost_share_of_R0_by_year"]["2"] * 100, 0.5),
-          ("02_02 §4.4 window-top loss by year 5", BLIND_MATE, rf"й ≈ {N} % уже до 5-го \(0\.72×",
-           lambda d: d["band"]["window_top"]["ring_must_have_lost_share_of_R0_by_year"]["5"] * 100, 0.5),
           ("SUMMARY window-top loss by year 5", SUMMARY, rf"about {N} % already by year 5; a ring",
            lambda d: _up0(d["band"]["window_top"]["ring_must_have_lost_share_of_R0_by_year"]["5"] * 100), 0.0),
           ("SUMMARY window-top loss by year 2, verdict", SUMMARY, rf"only if it has lost about\s+{N} % by year 2",
@@ -733,9 +531,7 @@ CHECKS += [
           ("SUMMARY 88 requirement as the lower bound", SUMMARY, rf"found that requirement itself, unrounded \*\*{N}\*\* mm",
            lambda d: math.floor(round(d["band"]["window_top"]["collar_wall_strength_asks_mm_ring_never_relaxes"] * 1e4, 9)) / 1e4, 0.0),
           ("SUMMARY 88 wall at the window top", SUMMARY, rf"sizes the collar wall — at least {N} mm at the window top",
-           lambda d: _up2(d["band"]["window_top"]["collar_wall_strength_asks_mm_ring_never_relaxes"]), 0.0),
-          ("02_02 §4.4 window-top wall", BLIND_MATE, rf"до {N} мм на верху вікна \(SF 2",
-           lambda d: d["band"]["window_top"]["collar_wall_strength_asks_mm_ring_never_relaxes"], 0.005))],
+           lambda d: _up2(d["band"]["window_top"]["collar_wall_strength_asks_mm_ring_never_relaxes"]), 0.0))],
     # ── HW.34 bus rod: numbers doc homes quote from script 55 ──
     # ⛔ `bus_mechanical.json` had NO pin here at all while five doc homes quoted its SFs verbatim.
     # Every number below moves the moment ANY input of that model moves (µ sweep, geometry, yield
@@ -1638,9 +1434,8 @@ for _regime, _label in _COLD_ROWS.items():
              SUMMARY, _cell + rf" \d+ h \(\d+ d · {N} h\)", COLD, _cold_run(_regime, _k, "longest_spell_below_floor_h"), 0.5),
         ]
 
-# 82 (HW.33, the collar's running clearance): the ⊕ in 02_02 §4.4 and the SUMMARY section quote this cache.
+# 82 (HW.33, the collar's running clearance): the SUMMARY section quotes this cache.
 COLLAR = "mechanical/collar_running_clearance.json"
-HW_POGO = "docs/02_02_Blind_Mate_Pogo_Pin_Interface.md"
 
 
 def _collar_th(key):
@@ -1652,18 +1447,6 @@ def _collar_row(i, field):
 
 
 CHECKS += [
-    ("HW.33 · 02_02 §4.4 interface Ø → collar_running_clearance.json",
-     HW_POGO, rf"смуги сокета на Ø{N}, тож", COLLAR, lambda d: d["interface"]["diameter_mm"], 0.05),
-    ("HW.33 · 02_02 §4.4 floor, isothermal at the requirement → collar_running_clearance.json",
-     HW_POGO, rf"Фізична підлога — \*\*{N} мкм\*\* на бік", COLLAR, _collar_th("isothermal_requirement"), 0.5),
-    ("HW.33 · 02_02 §4.4 floor, gradient bound → collar_running_clearance.json",
-     HW_POGO, rf"до \*\*{N} мкм\*\*, якщо Ti лишається", COLLAR, _collar_th("gradient_bound_requirement"), 0.5),
-    ("HW.33 · 02_02 §4.4 floor at 81's cold edge → collar_running_clearance.json",
-     HW_POGO, rf"`81` дає \*\*{N} мкм\*\*\)", COLLAR, _collar_th("isothermal_model_edge"), 0.5),
-    ("HW.33 · 02_02 §4.4 board ceiling, coarse end → collar_running_clearance.json",
-     HW_POGO, rf"стеля плати — \*\*{N}–[\d.]+ мм\*\* замість", COLLAR, _collar_row(-1, "ceiling_bound_mm"), 0.005),
-    ("HW.33 · 02_02 §4.4 board ceiling, machined end → collar_running_clearance.json",
-     HW_POGO, rf"стеля плати — \*\*[\d.]+–{N} мм\*\* замість", COLLAR, _collar_row(0, "ceiling_isothermal_mm"), 0.005),
     ("HW.33 · SUMMARY floor, isothermal → collar_running_clearance.json",
      SUMMARY, rf"The physics floor is {N} µm per side", COLLAR, _collar_th("isothermal_requirement"), 0.5),
     ("HW.33 · SUMMARY floor, gradient bound → collar_running_clearance.json",
@@ -1675,16 +1458,9 @@ CHECKS += [
     ("HW.33 · SUMMARY verdict ceiling, machined end → collar_running_clearance.json",
      SUMMARY, rf"falls to\s+[\d.]+–{N} mm rather than", COLLAR, _collar_row(0, "ceiling_isothermal_mm"), 0.005),
 ]
-_COLLAR_DOC = {0: "обидві поверхні оброблені", 1: "литий пояс", 2: "грубе лиття"}
 _COLLAR_SUM = {0: "Machined collar · machined band (IT7 · IT9)", 1: "Machined collar · moulded band (IT7 · IT11)",
                2: "Coarse: IT8 collar · IT12 moulded band"}
 for _i in range(3):
-    CHECKS += [
-        (f"HW.33 · 02_02 §4.4 route {_i} clearance, isothermal → collar_running_clearance.json",
-         HW_POGO, rf"{_COLLAR_DOC[_i]} — \*\*{N}–[\d.]+ мм\*\*", COLLAR, _collar_row(_i, "design_clearance_isothermal_mm"), 0.0005),
-        (f"HW.33 · 02_02 §4.4 route {_i} clearance, bound → collar_running_clearance.json",
-         HW_POGO, rf"{_COLLAR_DOC[_i]} — \*\*[\d.]+–{N} мм\*\*", COLLAR, _collar_row(_i, "design_clearance_bound_mm"), 0.0005),
-    ]
     _row = rf"\| {re.escape(_COLLAR_SUM[_i])} \|"
     CHECKS += [
         (f"HW.33 · SUMMARY table route {_i} clearance, isothermal → collar_running_clearance.json",
@@ -2934,15 +2710,15 @@ CHECKS += [
 def test_wood_share_prose_claims_hold():
     """103: the prose claims no number carries, each held to the cache — SUMMARY «never at any bearing at the soft one»
     (every soft-bond state-2 reading of both pad conclusions None, not just one), «at the soft bond with no bearing it
-    stays out at every depth» (every soft-bond state-3 depth reading of both None), and 02_02 §3.5 ⊕ «сухі прочитання
-    лежать нижче порогів `103`» (the stiffest air-dry bearing below both pad conclusions' state-2 «no below»)."""
+    stays out at every depth» (every soft-bond state-3 depth reading of both None), and the stiffest air-dry bearing below
+    both pad conclusions' state-2 «no below» (its canon prose left with Б2 — tag pre-b2-cut-2026-12-04)."""
     d = json.loads((REPO / "tools/in_silico/cache" / SHARE).read_text(encoding="utf-8"))
     pads = [n for n in d["state2_bearing_N_per_mm"] if n.startswith(("hot_flip_", "cold_flip_"))]
     assert all(v is None for n in pads for k, v in d["state2_bearing_N_per_mm"][n].items() if k.endswith(_SS))
     assert all(v is None for n in pads for k, v in d["state3_tie_depth_mm_no_bearing"][n].items() if k.endswith(_SS))
     kf_max = max(d["stiffness_N_per_mm"]["bark_bearing_at_air_dry_readings"].values())
     assert kf_max < min(d["readings"]["state2"][s]["no_below"] for s in ("hot", "cold"))
-    # the Zone-3 fit (02_02 §3.5 ⊕ · 01_01 §1.4 ⊕): «сухі прочитання лежать нижче й цих порогів» · the free sleeve the
+    # the Zone-3 fit (canon prose left with Б2 — tag pre-b2-cut-2026-12-04): dry readings below these thresholds too · the free sleeve the
     # adverse end under both premises · Ta not acceptable against its own `86` at a share of zero, and past k 1 in the
     # mature state at the stiff bond whatever the tie's depth and the bearing
     z = d["zone3_fit"]
@@ -3005,9 +2781,6 @@ def test_wood_share_state2_table_matches_cache():
 
 
 CHECKS += [
-    ("104 V L3 step → 90", BLIND_MATE, r"запаси L3 = L1 \+ " + N + r" мкм", "mechanical/pogo_thermal_gap.json",
-     lambda d: round(d["seasonal"]["model_edges"]["isothermal_high_stack"]["window"]["L3 spacer 0.05 mm + bayonet hard-stop"]["margin_um"][1]
-                     - d["seasonal"]["model_edges"]["isothermal_high_stack"]["window"]["L1 spacer only"]["margin_um"][1], 1), 0.0),
 ]
 
 
@@ -7229,8 +7002,6 @@ CHECKS += [
 # ⚠️ Not every pin on a preserved form is registered yet (00_07 HW.43) — a row outside this table still reads the
 # live cache, and its drift message names the same remedy; register it here the day it is touched.
 _PRESERVED_AT = {
-    # ⚖️ founder 2026-10-21, the verdict's full form in 02_02 §3.5, and its ⊕ 2026-11-03 mark beside the ratified 5.6
-    "104 V L3 step → 90": 56.0,
     # the measurement of 2026-09-26 appended to the derate verdict, 02_03 §12.1, and its ⊕ 2026-11-03 mark
     "HW.37 · 02_03 life in open air, unsourced 0.2 V/part → capsule_envelope.json": 62.0,
     "HW.37 · 02_03 life in open air, unsourced 0.4 V/part → capsule_envelope.json": 19.2,

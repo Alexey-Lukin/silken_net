@@ -89,7 +89,7 @@ CHECKS = [
   #    have quoted the manifest back; the verdict gave canon the number, and with it the reason for the pin. ──
   [ "O-ring cord CS (§3.2)", "cathode_flange.json", "o_ring.cs_mm",
    C22, /Переріз \(CS\) \| \*\*([\d.]+) мм\*\*/, :eq, 0.001 ],
-  [ "O-ring ratified squeeze nominal (§3.2 mirror of §3.5)", "cathode_flange.json", "o_ring.squeeze",
+  [ "O-ring ratified squeeze nominal (§3.2)", "cathode_flange.json", "o_ring.squeeze",
    C22, /Ступінь стиснення \| [^|]*номінал \*\*([\d.]+) %\*\*/, :eq, 0.01, 100.0 ],
   [ "O-ring ratified gland fill (§3.2)", "cathode_flange.json", "o_ring.gland_fill",
    C22, /заповнення \*\*([\d.]+) %\*\* — ⚖️ РАТИФІКОВАНО/, :eq, 0.01, 100.0 ],
