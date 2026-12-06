@@ -24,6 +24,8 @@
 # memory corpus, the scratchpad — pass untouched, the memory gate guards the first;
 # and an edit OF a skill file never meets the lock: Edit requires a Read of its target,
 # and that Read — even a few lines by offset — disarms it (measured live 2026-10-17).
+# [⊕ 2026-12-06: not «never» — twice in seven weeks a skill file read BEFORE the
+# compaction was edited after it with no new Read, and the lock stopped it (DOC-T.122).]
 # ⊕ Two more, measured live 2026-10-29: re-invoking a skill through the Skill tool
 # hands its whole SKILL.md back yet does not disarm — only a Read does; and an edit
 # made through Bash (a script, `sed -i`, `ruby`) never meets the lock at all, because
@@ -33,6 +35,18 @@
 # the parent's id; one denial was seen in a subagent that never compacted — what armed
 # it was not established): a subagent's edit can spend the parent's one stop, and a
 # subagent's Read of a skill file can disarm it.
+# ⊕ Measured 2026-12-06 over seven weeks (DOC-T.122): 7 of the 9 subagent stops came
+# minutes after the PARENT compacted, every one inside an agent worktree, and in all
+# seven the parent got no stop of its own. So an edit inside `.claude/worktrees/agent-*`
+# now passes untouched — that agent never lost its context, and its stop was the
+# parent's. A subagent editing the main tree can still spend it, and a parent's own
+# named worktree stays under the lock. Bash-first is the common case, not the rare one:
+# 99 of 121 compactions in that window wrote the repo by script before any Edit|Write.
+# ⛔ «Stop until a skill Read, not once» — measured and refused the same day: 15 of 50
+# stops were retried with nothing read, but after a forced Read 19 of 32 retries were
+# byte-identical — the Read mostly confirms the edit; one change traced to it (a gate
+# gained its two-way mutation after guard-craft-index). Price: a third of the stops buy
+# nothing. Reopen on the first harm traced to a bare retry.
 set -uo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -80,6 +94,11 @@ if [[ "${1:-}" == "--selftest" ]]; then
   c "a NON-compact SessionStart does not arm it"          silent "$(ed "$s" "$in_repo")"
   s="st-$$-h"; arm "$s"
   c "a sibling dir named like the repo is NOT the repo"   silent "$(ed "$s" "${REPO}-other/x.md")"
+  s="st-$$-k"; arm "$s"
+  c "an edit in an AGENT worktree passes (DOC-T.122)"     silent "$(ed "$s" "$REPO/.claude/worktrees/agent-x/docs/a.md")"
+  c "…and the parent's stop is still there"               deny   "$(ed "$s" "$in_repo")"
+  s="st-$$-l"; arm "$s"
+  c "a NAMED worktree stays under the lock"               deny   "$(ed "$s" "$REPO/.claude/worktrees/night-lock/docs/a.md")"
   # The memory gate's WRITE-TIME marker — reset by a compaction, kept by any other start.
   s="st-$$-i"; : > "$TMPDIR/claude-memory-writetime-$s"; arm "$s" >/dev/null; n=$((n + 1))
   if [[ ! -e "$TMPDIR/claude-memory-writetime-$s" ]]; then printf '  ✓ %-58s %s\n' "a compaction re-arms the memory WRITE-TIME line" "reset"
@@ -119,6 +138,7 @@ esac
 [[ -f "$m" && "$(cat "$m" 2>/dev/null)" == "armed" ]] || exit 0
 fp=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)
 [[ "$fp" == "$REPO/"* ]] || exit 0
+[[ "$fp" == "$REPO/.claude/worktrees/agent-"* ]] && exit 0  # a subagent's own checkout (header)
 printf 'fired\n' > "$m"
 reason="[compact-lock] Після компакції тіла викликаних скілів повернуто обрізаними (~19.9 тис. символів тіла): хвіст довгого скіла і всі його компаньйони поза контекстом. Перш ніж правити ${fp#"$REPO/"}, прочитай Read-ом компаньйон свого домену (\`ls .claude/skills/<скіл>/\` — опис скіла після компакції не повертається) або сам SKILL.md, тоді повтори правку. Зупинка одна на компакцію (DOC-T.122)."
 jq -nc --arg r "$reason" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
