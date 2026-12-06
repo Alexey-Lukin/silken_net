@@ -15,8 +15,11 @@
 #   --listing        по кожному SKILL.md: `description`+`when_to_use` проти стелі списку ·
 #                    тіло в символах і частка за зрізом компакції · де закінчується кожен
 #                    генерований індекс і де вперше названо кожен компаньйон.
-#   --trigger        по головних транскриптах: чи скіл завантажено ДО першої правки файлу
+#   --trigger [--since YYYY-MM-DD] [--misses]
+#                    по головних транскриптах: чи скіл завантажено ДО першої правки файлу
 #                    його домену — окремо для правок до і після першої компакції сесії.
+#                    `--since` бере лише сесії, що СТАРТУВАЛИ від дати (вікно після носія);
+#                    `--misses` друкує кожен промах — вхід аудиту наслідків.
 #   --reorder FILE HEADING…   переставити `## `-розділи SKILL.md у названому порядку (решта —
 #                    слідом, у своєму порядку) з доказом нульової втрати рядків.
 #
@@ -127,17 +130,29 @@ def session_events(file)
   [ loads, first, compacts.min ]
 end
 
-def trigger
+def session_start(file)
+  File.foreach(file) { |l| (t = l[/"timestamp":"([^"]+)"/, 1]) and return t }
+  ""
+end
+
+def trigger(args)
+  since = args.include?("--since") ? args[args.index("--since") + 1].to_s : nil
   files = Dir[File.join(TRANSCRIPTS, "*.jsonl")]
+  files = files.select { |f| session_start(f) >= since } if since
   abort "no transcripts under #{TRANSCRIPTS}" if files.empty?
-  puts "СЛІПОТА: лише Edit/Write; домен — регекс шляху; промах ≠ шкода (шкоду міряє аудит наслідків). Сесій: #{files.size}."
+  window = since ? " (старт від #{since})" : ""
+  puts "СЛІПОТА: лише Edit/Write; домен — регекс шляху; промах ≠ шкода (шкоду міряє аудит наслідків). Сесій: #{files.size}#{window}."
   tab = Hash.new { |h, k| h[k] = Hash.new(0) }
+  misses = []
   files.each do |f|
     loads, first, compact = session_events(f)
     first.each do |s, ts|
       phase = compact && compact < ts ? :post : :pre
       tab[s][:"#{phase}_n"] += 1
-      tab[s][:"#{phase}_miss"] += 1 unless loads[s] && loads[s] <= ts
+      next if loads[s] && loads[s] <= ts
+
+      tab[s][:"#{phase}_miss"] += 1
+      misses << [ File.basename(f, ".jsonl"), s, phase, ts ]
     end
   end
   puts "domain               before-compaction miss/n   after-compaction miss/n"
@@ -145,6 +160,10 @@ def trigger
     t = tab[s]
     printf("%-20s %8d/%-3d %22d/%-3d\n", s, t[:pre_miss], t[:pre_n], t[:post_miss], t[:post_n])
   end
+  return unless args.include?("--misses")
+
+  puts "\nпромахи (сесія · домен · фаза · мить першої правки домену):"
+  misses.sort_by(&:last).each { |m| puts m.join("  ") }
 end
 
 def reorder(file, order)
@@ -178,7 +197,7 @@ end
 
 case ARGV.first
 when "--listing" then listing
-when "--trigger" then trigger
+when "--trigger" then trigger(ARGV[1..] || [])
 when "--reorder" then reorder(ARGV[1], ARGV[2..] || [])
-else abort "usage: ruby scripts/skill_tier_probe.rb --listing | --trigger | --reorder FILE HEADING…"
+else abort "usage: ruby scripts/skill_tier_probe.rb --listing | --trigger [--since YYYY-MM-DD] [--misses] | --reorder FILE HEADING…"
 end
