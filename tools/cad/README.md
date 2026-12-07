@@ -85,7 +85,7 @@ dotnet run --project src/SilkenCad -- render cem/radome.json               # →
   was closed by its envelope intersect.) `voxConstruct` stays the default because it cannot be got wrong by forgetting to close a field.
   Pattern: solid = `BaseCylinder().voxConstruct()`; thin features (barb ridges) = SDF `BoolAdd`
   (`MechanicalLock.cs`, the Ti-coin split). A `verify` solidity gate guards the regression.
-- ⚫ **Lattice gotchas left with the gyroid anode** (⚖️ Б2): the radial-gyroid singularity near r=0, the dimensionless `wallParam`, the voxel floor and the topology-dependent printability, the non-Eikonal shear of a continuous radial gradient — their bodies are at tag `pre-b2-cut-2026-12-04` (this file and picogk `gotchas.md`). Measuring porosity per voxel, never quoting it, still holds for any part.
+- ⚫ **Lattice gotchas left with the gyroid anode** (⚖️ Б2): the radial-gyroid singularity near r=0, the dimensionless `wallParam`, the topology-dependent printability, the non-Eikonal shear of a continuous radial gradient — their bodies are at tag `pre-b2-cut-2026-12-04` (this file and picogk `gotchas.md`). Measuring porosity per voxel, never quoting it, still holds for any part, and so does «the grid's floor ≠ the printer's floor» — picogk gotcha #5 keeps that live half (its lattice half is marked removed there).
 - **`ImplicitUsings` must stay ENABLED** for `src/SilkenCad.Leap` (vendored LEAP source
   relies on implicit `using System` / `System.Collections.Generic`).
 - **`out/` + `imgui.ini` are gitignored** (derived / viewer runtime). Native runtime
