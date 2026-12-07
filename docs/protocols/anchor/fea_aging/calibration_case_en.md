@@ -1,5 +1,7 @@
 # Додаток 3 до запиту FEA/Prony — калібрувальний кейс англійською (двійник UA-витягу)
 
+> ⛔ **2026-12-07 — Б2: не надсилати.** Запит FEA/Prony, до якого цей витяг — Додаток 3, закрито 2026-11-24 (CADFEM — нашим листом, Veryst — тишею; шапка [`lock_fea_prony_brief`](../../outreach/lock_fea_prony_brief.md)), а тризонний анкер із замком Ti↔PEEK вийшов із продукту (⚖️ founder 2026-11-24, [`01_03 §4`](../../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md) ⊕ Б2); пункт [`00_07`](../../../00_07_Action_Plan_Tracker.md) HW.26 — у §🗄️. Нижче — запис стану до Б2.
+
 > **Що це:** англомовний витяг для ВІДПРАВКИ англомовному виконавцеві (Veryst — [`lock_fea_prony_brief`](../../outreach/lock_fea_prony_brief.md) §10); двійник [`calibration_case_ua.md`](calibration_case_ua.md) з тими самими числами й тією самою межею: §4 звіту [`THERMAL_STRESS_REPORT`](THERMAL_STRESS_REPORT.md) мовою листа, без внутрішнього шару. Повний звіт як вкладення не їде — чому, каже шапка UA-двійника. Дім чисел — звіт; правити тут можна лише слідом за ним і за UA-двійником одним комітом.
 >
 > ✅ Геометрію втулки в цьому витягу пінить HARD-гейт `scripts/cem_canon_sync.rb` (з 2026-09-30, разом з UA-двійником), а температури й максимальний натяг — `test_press_fit_case_mirrors_constants` проти `tools/in_silico/lib/constants.py`; ручної звірки перед відправкою не лишилось (деталі — шапка [`calibration_case_ua.md`](calibration_case_ua.md)).

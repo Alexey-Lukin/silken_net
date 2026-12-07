@@ -4,7 +4,7 @@
 > + **stress relaxation** (constant strain) | **Script:** `tools/in_silico/scripts/50_thermal_stress_lame.py`
 > (+ `51_gusak_degradation_model.py` for the H7/s6 window; `56_unified_press_fit_lame.py` + `lib/mechanics.py` for the combined worst-case) | **Geometry: FROZEN Ø11 / 2 mm wall (HW.33)**.
 
-> ⊕ **2026-12-07 — Б2:** the three-zone anchor with its Ti↔PEEK lock left the product (⚖️ founder 2026-11-24, `01_03 §4` ⊕ Б2: the dendrometer stands on a thin Ti rod, the capsule on a mount of its own). The external FEA/Prony request this report hands the barb and Prony work to was closed on 2026-11-24 (CADFEM by our letter, Veryst by silence), and `00_07` HW.26 — the item it names for that request and for the event torque — is archived (§🗄️). Whether the PEEK sleeve comes back is decided by the capsule-mount submission (leg «Б2 — подання», `00_07` DOC-T.131). What follows is the record of the state before Б2.
+> ⊕ **2026-12-07 — Б2:** the three-zone anchor with its Ti↔PEEK lock left the product (⚖️ founder 2026-11-24, `01_03 §4` ⊕ Б2: the dendrometer stands on a thin Ti rod, the capsule on a mount of its own). The external FEA/Prony request this report hands the barb and Prony work to was closed on 2026-11-24 (CADFEM by our letter, Veryst by silence), and `00_07` HW.26 — the item it names for that request and for the event torque — is archived (§🗄️). Whether the PEEK sleeve comes back is left to the founder's verdict on the capsule-mount submission (leg «Б2 — подання», `00_07` DOC-T.131). What follows is the record of the state before Б2.
 
 ## Summary
 
