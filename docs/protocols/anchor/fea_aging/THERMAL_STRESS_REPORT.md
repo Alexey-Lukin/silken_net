@@ -4,6 +4,8 @@
 > + **stress relaxation** (constant strain) | **Script:** `tools/in_silico/scripts/50_thermal_stress_lame.py`
 > (+ `51_gusak_degradation_model.py` for the H7/s6 window; `56_unified_press_fit_lame.py` + `lib/mechanics.py` for the combined worst-case) | **Geometry: FROZEN Ø11 / 2 mm wall (HW.33)**.
 
+> ⊕ **2026-12-07 — Б2:** the three-zone anchor with its Ti↔PEEK lock left the product (⚖️ founder 2026-11-24, `01_03 §4` ⊕ Б2: the dendrometer stands on a thin Ti rod, the capsule on a mount of its own). The external FEA/Prony request this report hands the barb and Prony work to was closed on 2026-11-24 (CADFEM by our letter, Veryst by silence), and `00_07` HW.26 — the item it names for that request and for the event torque — is archived (§🗄️). Whether the PEEK sleeve comes back is decided by the capsule-mount submission (leg «Б2 — подання», `00_07` DOC-T.131). What follows is the record of the state before Б2.
+
 ## Summary
 
 > ⚠️ **The O-ring this report counts on as the seal of the Ti↔PEEK path does not exist in the ratified design** (noted 2026-09-18). The ONE O-ring of the anchor is the face seal on the flange's TOP face — the radome joint (`00_07` HW.33 branch (а), 2026-09-10) — and it does not see this path. And the requirement this report derived was answered on 2026-09-18 (`00_07` HW.34): **the Ti↔PEEK path is NOT sealed, by design** — the fit cannot seal at MIN fit, the PEEK gap is wet, and the capsule is to be guarded by the bus channel's own closure at its exit (required 2026-09-18; geometry after the pogo pin P/N, `00_07` HW.9 — not in any drawing yet). Read every «O-ring … essential» below as «the fit does not seal, and is not asked to».
