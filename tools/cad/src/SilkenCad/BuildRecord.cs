@@ -87,7 +87,7 @@ internal static class BuildRecord
     {
         [JsonPropertyName("_filled_from")]
         public string FilledFrom { get; init; } =
-            "THE ORDER, by hand (00_07 HW.3, human leg). null = NOT YET RECEIVED, never «none»: copy what the vendor's "
+            "THE ORDER, by hand (human leg — 01_02 §6). null = NOT YET RECEIVED, never «none»: copy what the vendor's "
             + "documents say, never a guess. `parts` follows the model half's `parts` one to one; under each, one "
             + "`builds` entry per build × powder lot its coupons came from — copy the entry for each further one. "
             + "`coupon_serials` = the serial range the CoC or packing list maps to that build and lot (anchor_alloy_rfq "
