@@ -30,8 +30,9 @@ PLAN = """\
 1. pyocd pack --install stm32wl            # CMSIS-pack (flash-алгоритм + регістри)
 2. Підключити ST-LINK SWD; живлення плати від PPK2/LDO (НЕ міряти струм одночасно
    з SWD-сесією — дебаг-домен тягне мА і вбиває floor-вимір).
-3. Скрипт раз на --interval c читає RTC_TR/DR/SSR (читання TR заморожує
-   shadow-реєстри до читання DR — читаємо парою) і пише CSV поруч із host-часом.
+3. Скрипт раз на --interval c читає RTC_SSR → TR → DR (читання SSR/TR замикає
+   тіньові TR/DR до читання DR — порядок HAL_RTC_GetTime) і пише CSV поруч із
+   host-часом; під'єднання — attach, ядро не зупиняється.
 4. Δ(t_rtc − t_host) лінійно фітиться → ppm; |ppm| > бюджету кварца+laod caps →
    дивись load-капи LSE (FW.49 bench bring-up).
 """
@@ -69,8 +70,10 @@ def main() -> int:
         return 1
 
     out = args.out or f"bench_lse_drift_{int(time.time())}.csv"
+    # дефолт pyOCD — connect_mode="halt": зупинене ядро зупиняє вікно консолі
+    # логера, а пес IWDG лічить далі (RUNBOOK §6, крок (5а))
     with ConnectHelper.session_with_chosen_probe(
-        target_override="stm32wle5jcix"
+        target_override="stm32wle5jcix", options={"connect_mode": "attach"}
     ) as session, open(out, "w", newline="") as fh:
         target = session.target
         w = csv.writer(fh)
@@ -78,9 +81,11 @@ def main() -> int:
 
         t_end = time.time() + args.hours * 3600.0
         while time.time() < t_end:
-            tr = target.read32(RTC_TR)  # freeze shadow
-            dr = target.read32(RTC_DR)  # release shadow
-            ssr = target.read32(RTC_SSR)
+            # SSR останнім замкнув би TR/DR до наступного DR — і рядок ніс би
+            # календар попередньої ітерації (stm32wlxx_hal_rtc.c, HAL_RTC_GetTime)
+            ssr = target.read32(RTC_SSR)  # замикає тіньові TR/DR
+            tr = target.read32(RTC_TR)
+            dr = target.read32(RTC_DR)  # відмикає
             w.writerow([f"{time.time():.3f}", rtc_seconds(tr, dr), ssr])
             fh.flush()
             time.sleep(args.interval)
