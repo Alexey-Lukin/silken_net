@@ -315,7 +315,8 @@ ALPHA_SS302_1K = 9.6e-6 * 1.8           # 1/K — Parker Table 2-5, «Stainless 
 # (−30…+40 °C, ≪ Tg 143 °C) the retained fraction is likely HIGHER than 0.65, so a residual force is UNDER-stated
 # and a required initial force OVER-stated — the safe direction for 50 and 52, NOT for a consumer whose retained force is
 # itself the load (a preload on a wall, a mean stress at a liner end — 126, 127): there the direction is per consumer. The authoritative
-# Maxwell-Wiechert fit on measured creep is the commercial FEA/Prony vendor's (00_07 HW.26, ⚖️ 2026-09-27);
+# Maxwell-Wiechert fit on measured creep was routed to a commercial FEA/Prony vendor (00_07 HW.26, ⚖️ 2026-09-27); that request
+# was closed on 2026-11-24 with Б2 and HW.26 is archived, so no route to a measured fit stands in the tree today;
 # no coefficient is invented here from paywalled data. Consumers: 50 (press-fit P_c) · 52 (bayonet clamp on the rim) · 77 ·
 # 87 · 91 · 101 · 102 · 103 · 104 · 126 · 127 (grep `PEEK_RELAX_FLOOR`).
 PEEK_RELAX_FLOOR = 0.65         # — E∞/E0, the retained modulus fraction

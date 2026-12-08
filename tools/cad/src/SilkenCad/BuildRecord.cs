@@ -45,7 +45,7 @@ internal static class BuildRecord
     internal const string Schema = "silkennet.build_record/2";
 
     private const string Note =
-        "Build-record of ONE batch (tools/cad `build-record`, 00_07 HW.51). MODEL half generated from the tree; "
+        "Build-record of ONE batch (tools/cad `build-record`, norm — 01_02 §6). MODEL half generated from the tree; "
         + "VENDOR half typed in from the order. A null in the model half names its reason in `absent_because`. "
         + "Manifest paths are relative to tools/cad/. Check against the tree: "
         + "`git show <generator.git_commit>:tools/cad/<manifest> | sha256sum` must equal `cem_sha256` — a mismatch "
@@ -87,7 +87,7 @@ internal static class BuildRecord
     {
         [JsonPropertyName("_filled_from")]
         public string FilledFrom { get; init; } =
-            "THE ORDER, by hand (00_07 HW.51, human leg). null = NOT YET RECEIVED, never «none»: copy what the vendor's "
+            "THE ORDER, by hand (00_07 HW.3, human leg). null = NOT YET RECEIVED, never «none»: copy what the vendor's "
             + "documents say, never a guess. `parts` follows the model half's `parts` one to one; under each, one "
             + "`builds` entry per build × powder lot its coupons came from — copy the entry for each further one. "
             + "`coupon_serials` = the serial range the CoC or packing list maps to that build and lot (anchor_alloy_rfq "
