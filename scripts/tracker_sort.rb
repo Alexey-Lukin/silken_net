@@ -17,6 +17,12 @@
 # Stable: items of equal priority keep their current relative order (idempotent —
 # re-running a sorted file is a no-op). Zero-loss by construction: the output is a
 # pure permutation of input lines (asserted before write).
+#
+# ⚠️ Stable also means: an item whose P was LOWERED lands FIRST in its new P-run (it
+# sat above that run before), not where its dependencies put it. The legend of 00_07
+# («всередині ОДНОГО P порядок диктує залежність») is not known to this script — after
+# a P change, check that a holder still sits above what it holds (2026-12-08: FW.66
+# dropped to P1 above FW.54, which carries its second weakest-link condition).
 
 FILE = File.expand_path("../docs/00_07_Action_Plan_Tracker.md", __dir__)
 lines = File.readlines(FILE)
