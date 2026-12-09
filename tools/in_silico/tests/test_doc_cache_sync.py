@@ -8767,3 +8767,8 @@ def test_session_block_scale_set_sentences_recompose_from_the_cache():
     assert "тримають обома префакторами на обох прочитаннях зміщення лише в марці N38, а на нашій несприятливій межі" in canon
     assert "(на прочитанні TI верх — за кілька міліметрів); N45 · 44H — менш як за дві соті міліметра далі за 3 мм" in canon
     assert "блоки 3 · 4 мм завтовшки обома префакторами разом — жодна марка" in canon
+    # the session sheet's verdict block (⚖️ 2026-12-09) states the same sets — they join this test
+    sheet = (REPO / "docs/protocols/hardware/dendrometer_sensor_calibration_sheet.md").read_text()
+    assert "лише N38 тримає 3 мм до дальшого елемента пари X–Y обома префакторами намагніченості" in sheet
+    assert "товщі блоки (3 · 4 мм) обома префакторами разом — жодна марка" in sheet
+    assert "3 мм лежить близько десятої міліметра від кожного його краю" in sheet
