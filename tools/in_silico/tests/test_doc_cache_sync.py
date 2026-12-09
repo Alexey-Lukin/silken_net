@@ -8719,7 +8719,8 @@ def test_session_block_scale_set_sentences_recompose_from_the_cache():
     """The SET and DIRECTION sentences of SUMMARY's 2026-12-09 paragraph «The session's scale» (114 (2i)) and of its ⊕ marker
     in 01_03 §4 (в) (е) — a numeric pin never sees «alone», «neither», «the same», «beyond», «a mixed input», so each is
     rebuilt from the cache AND anchored in the prose it certifies (§When Modifying #5 ⊕). CAN catch a re-run that moves a
-    membership or an order the prose names, or a prose edit that names another; CANNOT catch a set sentence written after
+    membership or an order the prose names, or a prose edit that names another (in SUMMARY and the 01_03 marker — the
+    session sheet quotes the submission verbatim, a dated record, and is deliberately not pinned); CANNOT catch a set sentence written after
     this test (it must join it)."""
     d = json.loads((CACHE / DEN).read_text())
     b = d["sensor_session_block_scale"]
@@ -8767,8 +8768,5 @@ def test_session_block_scale_set_sentences_recompose_from_the_cache():
     assert "тримають обома префакторами на обох прочитаннях зміщення лише в марці N38, а на нашій несприятливій межі" in canon
     assert "(на прочитанні TI верх — за кілька міліметрів); N45 · 44H — менш як за дві соті міліметра далі за 3 мм" in canon
     assert "блоки 3 · 4 мм завтовшки обома префакторами разом — жодна марка" in canon
-    # the session sheet's verdict block (⚖️ 2026-12-09) states the same sets — they join this test
-    sheet = (REPO / "docs/protocols/hardware/dendrometer_sensor_calibration_sheet.md").read_text()
-    assert "лише N38 тримає 3 мм до дальшого елемента пари X–Y обома префакторами намагніченості" in sheet
-    assert "товщі блоки (3 · 4 мм) обома префакторами разом — жодна марка" in sheet
-    assert "3 мм лежить близько десятої міліметра від кожного його краю" in sheet
+    # NOT pinned on purpose: the session sheet's verdict block (⚖️ 2026-12-09) quotes the submission VERBATIM — a dated
+    # record (00_05 §7), which a re-run must not rewrite; the live sets are the two homes above
