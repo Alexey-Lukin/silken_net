@@ -4855,6 +4855,14 @@ _P3 = "TLE493D-P3B6_comp"
 _RCH = "sensor_package_reach"
 
 
+def _bsc(d):
+    return d["sensor_session_block_scale"]["main_line"]["readings"]
+
+
+def _bwin(d, reading, grade, tk="t2"):
+    return _bsc(d)[reading]["gap_window_mm"][tk][grade]
+
+
 def _rch(d, row, pair):
     return d[_RCH]["rows"][row]["pairs"][pair]["min_gap_mm"]
 
@@ -5056,6 +5064,19 @@ CHECKS += [
         ("canon budget flat", EBFC, rf"лишається [\d.]+ ⊥ {N} мм \(ребром ⊥ пластом\)", lambda d: _floor2(d[_RCH]["rows"]["TMAG3001A1"]["pairs"]["x_z"]["budget_left_at_3mm_mm"])),
         ("canon (б) marker low", EBFC, rf"найменший досяжний зазор — {N}–[\d.]+ мм, більший", lambda d: _floor2(_rch(d, _P3, "x_y")[0])),
         ("canon (б) marker high", EBFC, rf"найменший досяжний зазор — [\d.]+–{N} мм, більший", lambda d: round(_rch(d, _P3, "x_y")[1], 2)))],
+    # 2026-12-09: the session's block scale (2i) — the main line met over every corner input; each window printed narrower
+    *[(f"dendrometer session blocks {what} → 114", SUMMARY, rx, DEN, fn, 0.0) for what, rx, fn in (
+        ("cap ours", rf"the period cap is at least\s+\*\*{N} ⊥ [\d.]+ mm\*\*", lambda d: _floor2(_bsc(d)["best_fit"]["period_cap_mm_min"])),
+        ("cap TI", rf"the period cap is at least\s+\*\*[\d.]+ ⊥ {N} mm\*\*", lambda d: _floor2(_bsc(d)["ti_total_drift"]["period_cap_mm_min"])),
+        ("N38 ours low", rf"on our bound,\s+\*\*N38 {N}–[\d.]+ mm ·", lambda d: _ceil2(_bwin(d, "best_fit", "N38")[0])),
+        ("N38 ours high", rf"on our bound,\s+\*\*N38 [\d.]+–{N} mm ·", lambda d: _floor2(_bwin(d, "best_fit", "N38")[1])),
+        ("N45 ours low", rf"· N45 {N}–[\d.]+ mm · 44H", lambda d: _ceil2(_bwin(d, "best_fit", "N45")[0])),
+        ("N45 ours high", rf"· N45 [\d.]+–{N} mm · 44H", lambda d: _floor2(_bwin(d, "best_fit", "N45")[1])),
+        ("44H ours low", rf"· 44H {N}–[\d.]+ mm\*\*, and on TI", lambda d: _ceil2(_bwin(d, "best_fit", "44H")[0])),
+        ("44H ours high", rf"· 44H [\d.]+–{N} mm\*\*, and on TI", lambda d: _floor2(_bwin(d, "best_fit", "44H")[1])),
+        ("N38 TI top", rf"tops at \*\*{N} · [\d.]+ · [\d.]+ mm\*\*", lambda d: _floor2(_bwin(d, "ti_total_drift", "N38")[1])),
+        ("N45 TI top", rf"tops at \*\*[\d.]+ · {N} · [\d.]+ mm\*\*", lambda d: _floor2(_bwin(d, "ti_total_drift", "N45")[1])),
+        ("44H TI top", rf"tops at \*\*[\d.]+ · [\d.]+ · {N} mm\*\*", lambda d: _floor2(_bwin(d, "ti_total_drift", "44H")[1])))],
     ("dendrometer sensor table, flip factor X–Y → 114", SUMMARY, rf"is at most \*\*{N} ⊥ [\d.]+\*\* of the guaranteed", DEN, _SC3("x_y"), 0.0),
     ("dendrometer sensor table, flip factor X–Z → 114", SUMMARY, rf"is at most \*\*[\d.]+ ⊥ {N}\*\* of the guaranteed", DEN, _SC3("x_z"), 0.0),
     ("dendrometer sensor table, read low → 114", SUMMARY, rf"a read costs {N}–[\d.]+ % of E_CYCLE across the rows", DEN,
@@ -8692,3 +8713,57 @@ def test_no_module_name_is_rebound_with_another_definition(module):
             seen[node.name].add(ast.dump(node))
     rebound = sorted(name for name, defs in seen.items() if len(defs) > 1)
     assert not rebound, f"{module}: top-level names bound twice with different definitions — {rebound}"
+
+
+def test_session_block_scale_set_sentences_recompose_from_the_cache():
+    """The SET and DIRECTION sentences of SUMMARY's 2026-12-09 paragraph «The session's scale» (114 (2i)) and of its ⊕ marker
+    in 01_03 §4 (в) (е) — a numeric pin never sees «alone», «neither», «the same», «beyond», «a mixed input», so each is
+    rebuilt from the cache AND anchored in the prose it certifies (§When Modifying #5 ⊕). CAN catch a re-run that moves a
+    membership or an order the prose names, or a prose edit that names another; CANNOT catch a set sentence written after
+    this test (it must join it)."""
+    d = json.loads((CACHE / DEN).read_text())
+    b = d["sensor_session_block_scale"]
+    ml, text, canon = b["main_line"], (REPO / SUMMARY).read_text(), (REPO / EBFC).read_text()
+    r, gap = ml["readings"], b["realistic_gap_mm"]
+    # «period 8 mm, above the cross-season unwrap floor and below the two-month basis»
+    assert b["clears_unwrap_floor"] and not b["clears_two_month_unwrap_period"] and b["period_mm"] == 8.0
+    assert "period **8 mm**, above the cross-season unwrap floor and below the two-month basis" in text
+    # «so 8 mm is inside that zero-spread cap» — on every corner input of both readings
+    assert all(v["period_cap_mm_min"] > b["period_mm"] for v in r.values())
+    assert "so 8 mm is inside that zero-spread cap" in text
+    # «the X element sits 0.10 mm nearer»
+    assert b["element_split_mm"]["x_y"] == 0.10 and "sits 0.10 mm nearer the wall than the Y element" in text
+    # «over every combination of the corners' inputs (… × the hot hour × the cold hour)» — the full product, 16
+    assert len(ml["corner_inputs"]) == 16 and "× the hot hour × the cold hour" in text
+    # «the realistic 3 mm is held on both readings by N38 alone»
+    held = ml["held_at_realistic_gap_by_reading"]
+    assert sorted(held["t2"]["N38"]) == sorted(r) and not held["t2"]["N45"] and not held["t2"]["44H"]
+    assert "the realistic 3 mm is held on both readings by N38 alone" in text
+    # «N45 and 44H need a gap less than two hundredths of a millimetre beyond 3 mm»
+    for g in ("N45", "44H"):
+        lo, hi = _bwin(d, "best_fit", g)
+        assert 0.0 < lo - gap < 0.02 and hi > lo, g
+    assert "N45 and 44H need a gap less than two hundredths of a millimetre beyond 3 mm" in text
+    # «about a tenth of a millimetre from either edge on our bound» — on OUR bound only; on TI's the top is millimetres away
+    lo, hi = _bwin(d, "best_fit", "N38")
+    assert 0.05 < gap - lo < 0.15 and 0.05 < hi - gap < 0.15 and _bwin(d, "ti_total_drift", "N38")[1] - gap > 2.0
+    assert "about a tenth of a millimetre from either edge on our bound" in text
+    # «on TI's reading the same bottoms»
+    assert all(_bwin(d, "ti_total_drift", g)[0] == _bwin(d, "best_fit", g)[0] for g in ("N38", "N45", "44H"))
+    assert "on TI's reading the same bottoms" in text
+    # «the top on our bound binds on a mixed input — the larger coefficient and the colder reference with the hot hour
+    # nearer 25 °C — which neither named corner carries»; «the bottom … at the coldest hour»
+    for g in ("N38", "N45", "44H"):
+        per = r["best_fit"]["gap_window_mm_by_corner_input"]["t2"][g]
+        top = min(per, key=lambda k: per[k][1])
+        assert top.startswith("alpha_adverse:ref_18C:hot_kind:"), (g, top)
+        assert per[top][1] < per["alpha_kind:ref_28C:hot_kind:cold_kind"][1] and per[top][1] < per["alpha_adverse:ref_18C:hot_adverse:cold_adverse"][1]
+        assert max(per, key=lambda k: per[k][0]).endswith(":cold_adverse"), g
+    assert "with the hot hour nearer 25 °C — which neither named corner carries" in text
+    # «Thicker blocks …, under both prefactors together, hold 3 mm on neither reading at t 3 or 4 mm, for any of the three grades»
+    assert all(not held[tk][g] for tk in ("t3", "t4") for g in ("N38", "N45", "44H"))
+    assert "under both prefactors together, hold 3 mm on neither reading at t 3 or 4 mm, for any of the three grades" in text
+    # 01_03 §4 (в) (е), the ⊕ 2026-12-09 marker after the 2026-11-21 submission — the same sets in Ukrainian
+    assert "тримають обома префакторами на обох прочитаннях зміщення лише в марці N38, а на нашій несприятливій межі" in canon
+    assert "(на прочитанні TI верх — за кілька міліметрів); N45 · 44H — менш як за дві соті міліметра далі за 3 мм" in canon
+    assert "блоки 3 · 4 мм завтовшки обома префакторами разом — жодна марка" in canon

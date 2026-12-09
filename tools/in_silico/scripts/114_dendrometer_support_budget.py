@@ -5,7 +5,7 @@ artefact per fixation point, the magnetic scale behind the capsule wall (its per
 unwrap margin through winter and outages), a table of sensors judged with their offset AND axis-mismatch drift in one
 verdict, the energy of a read, and how soon the bark passes the capsule along the tilted axis (00_07 HW.54, the leg
 «Р3(в) — дендрометр», its instrument plan of 2026-10-30; the sensor table and the tilt, 2026-11-16; TI's answer on the
-drift-linearity rows, the Infineon row and the screen rows, 2026-11-17).
+drift-linearity rows, the Infineon row and the screen rows, 2026-11-17; the session's block scale, 2026-12-09).
 
 WHY. The desk leg of 2026-10-26 (01_03 §4 ⊕, (в)) left the principle standing and named the weakest links: the scale's
 travel and geometry, the support's thermal path with PEEK in it («≈ 5–10× worse than < 0.3 µm/K of commercial frames» —
@@ -161,6 +161,24 @@ MODEL.
     leaves for a holder, and — for an X–Y pair that holds 3 mm — the package tilted end-on by β (`end_on_tilt`): the
     off-plane axis reads the normal component as sin β, its offset term grows by 1/sin β, and the gap shrinks to the top-
     end corner; the largest margin over β.
+(2i) THE SESSION SCALE (2026-12-09). No serial multipole REFeB tape with a period at or above the unwrap floor was found
+    (desk 2026-11-18 — «not found», not «does not exist»), so the candidate for the `[bench:dendro-cal]` session is a row
+    of sintered NdFeB blocks, poles alternating, each magnetised through its thickness — the period twice the width. At a
+    FIXED period the need and the field cap both divide by (1 − e^{−kt})·e^{−kg}, so the gap only sets the LEVEL of the B_r
+    window and whether it exists is a period condition: P ≤ `cap_lane_mm` at the spread (hi/lo)·e^{kδ} − 1, of which the
+    zero-spread cap is the necessary part. δ is the X–Y pair's element split: edge-on, the X element sits δ nearer the
+    wall than the Y element (2h) measures the gap to (`x_y_element_split_mm`), so the strongest block is judged against the
+    range at g − δ and the weakest against the sum rule at g. A batch whose B_r spans [lo, hi] then holds a GAP WINDOW,
+    solved in closed form. The cell is P 8 mm (4 mm blocks) at t 2 mm, with t 3 · 4 mm beside it (the desk's other 4
+    mm-wide candidates), on the session's row (`BLOCK_ROW`), every (2e) reading, pair and named corner, under two
+    prefactors — the model's ½·B_r ⊥ a square-wave magnetisation's fundamental (2/π)·B_r — and three grades' vendor bands
+    (`BLOCK_GRADES_BR_T`, the band IS the spread), each band read at the corner's reference temperatures as a class minimum
+    is. The main line (X–Y, the mismatch raw, the offset on our adverse bound ⊥ TI's reading) is met over EVERY
+    combination of the corners' inputs — the coefficient's end × the need's reference temperature × the hot hour × the cold
+    hour — because the named corners are bundles and the bounds bind at different mixes (under a compensated reading the top
+    binds on the hot hour nearer 25 °C with the larger coefficient and the colder reference; the bottom on the coldest
+    hour). (2d) · (2e) keep the farther-element convention for the range; (2i) alone folds the split in. It answers
+    which blocks the session can use and at what gap; the product's gap is not named (00_07 DOC-T.131, «Б2 — подання»).
 (3) THE ENERGY OF A READ. The read rides the node's existing wake (cadence C): the sensor's wake and measure transitions
     once, then N two-channel samples at its active current, N from the VERDICT lane (the guaranteed drift — a scale
     designed to it puts the stronger field on the sensor; to 2026-11-15 N was the maximum over the typ ⊥ max lanes, kept
@@ -178,7 +196,8 @@ MODEL.
 
 INPUTS — each with its home: geometry, the anchor's α sections, the bearing's share and the green xylem's α (Sevanto et
 al. 2005, P. sylvestris, radial) from `103`'s cache; the flange's and the cambium's hottest hour from `78`'s; the
-capsule's sky-cooled cold edge from `81`'s; the B_r coefficients from 01_03 §4 ⊕ (в) (mirror below); the
+capsule's sky-cooled cold edge from `81`'s (its clear sky is `79`'s; `79`'s two cloud forms against a satellite-derived
+sky — `120`); the B_r coefficients from 01_03 §4 ⊕ (в) (mirror below); the
 radome's and the flange's dimensions from their CEMs; cadence C and the demand from `110`'s cache; E_CYCLE and the
 active buck from lib; the core's run current and VOUT from 02_03 §9.4 (mirrors below); air temperature from the ERA5
 hourly record `71` loads; the Hall sensors' rows from their datasheets (TI SLYS045C · SBASAF4 · SLYS053C, read
@@ -258,6 +277,17 @@ WHAT IT CANNOT SEE.
       row's held gap is its linear reading's); the best gap taken over the levers' corners and families only (kind ·
       adverse; REFeB · RE₂Co₁₇); static, calibratable offsets between the elements of one package; a scale turned on edge
       behind the wall (whose field a flat package's X–Y could read — not modelled).
+      (2i) cannot see: a batch's own B_r (a vendor's band per grade name is not a certificate — the session measures the
+      amplitude at +25 °C; the band's reference temperature is not printed); the blocks' pitch error (±0.1 mm per block,
+      the seams) and the B_r spread between blocks, which add components at periods other than P (the sheet holds one P
+      for every point); the row's finite length and the blocks' length across (the model's width is infinite — the field
+      near the row's ends); irreversible loss of a thin block magnetised through its thickness in the hottest hour (the
+      vendor's grade limit «depends on the diameter-to-thickness ratio»); a steel backing (the sheet treats magnetised
+      steel as interference); the size validity of class minima (moot — the band is a vendor's, but no class guarantees
+      it either: IEC 60404-8-1:2023 §5.2, ≥ 5 mm in all three directions); the blocks' thickness tolerance (±0.1 mm per the
+      vendor — on a carrier it moves the gap block by block) and every other member of the bench's gap stack (the plate's
+      thickness, a spacer, the edge-on mount); the X element's depth in a FLAT package (not printed — the X–Z split is taken
+      zero); the corners' inputs combined only at their declared ends; the read's energy.
   (5) Whether a scale and a probe can travel 16–100 mm past a flush capsule without a visit — the geometry (01_04
       §5.5); (4) says only when the problem starts.
   (6) Separating reversible shrinkage (TWD) from growth — the zero-growth method's job, not priced here.
@@ -339,6 +369,18 @@ CONTROLS (each says what it CAN and CANNOT catch).
       reachable; each tilt's gap reached is the corner's projection at its β. CAN catch an interval built
       off the wrong depth, a reach verdict off its interval, a hold list that drifted from the table; CANNOT a position
       read wrong off a figure (each row cites its figure) or the mounting itself.
+ (15) Session scale: at every cell the B_r window at the realistic gap — its cap the strongest unit's field at the
+      coldest hour on the nearer element equal to the range, its need the weakest unit's sum rule at 0.3 µm/K, each
+      written out again; every grade window that opens has P ≤ `cap_lane_mm` at the band's spread with the split folded
+      in, and every window that both bounds close, unclamped, has P beyond it (a second route to existence); at each solved upper gap the weakest block's sum rule, written
+      out again apart from `need_br_lane`, meets 0.3 µm/K on its binding branch and stays under it on the other, and at
+      each solved lower gap the strongest block's field at the coldest hour equals the range; between the two prefactors
+      every finite bound moves by (P/2π)·ln((2/π)/½); the main line's meet over the eight corner inputs equals a meet
+      written again, each named corner's lane window equals its corner input's, the corner inputs are the full product of
+      their ends (the hours unpaired) and the cap's minimum is theirs, a lower gap clamped by the split sits exactly at it,
+      and at least one main-line window is open (a flipped branch that empties every window reds). CAN catch
+      a bound off its field, a prefactor applied to one side only, a band end swapped; CANNOT a vendor band transcribed
+      wrong (the constant cites its page) or the idealised field form.
 
 Run:  python tools/in_silico/scripts/114_dendrometer_support_budget.py      # a few seconds
 """
@@ -357,12 +399,6 @@ from scipy.optimize import brentq, minimize_scalar
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lib.constants import ALPHA_PEEK_1K, CACHE_DIR, E_CYCLE, ETA_BUCK_ACTIVE, KINETICS_DIR, REPO_ROOT
 from lib.utils import banner
-
-SI_DESCRIPTION = ("Whether a point dendrometer that uses the anchor as its support can hold its reading: the thermal "
-                  "artefact of the support per fixation depth, the period a magnetic scale needs behind the capsule wall "
-                  "and the error terms of two-axis Hall sensors reading it, judged per datasheet with the offset and the "
-                  "axis-mismatch drift summed, the unwrap margin through winter swings and power outages, the energy of a "
-                  "read, and how soon the growing bark passes the capsule along the tilted axis.")
 
 HERE = Path(__file__).resolve().parent
 OUT = CACHE_DIR / "mechanical" / "dendrometer_support_budget.json"
@@ -627,19 +663,24 @@ PACKAGE_REACH = {
     # TI SLYS053C §6.3.2 Fig. 6-2: the Z element 0.25 mm under the top, 0.338 mm from the die centre along the long side
     # (0.007 across); X 0.10 mm from Z in X (drawn across, to one side), Y 0.099 mm from Z in Y; WCSP 0.76–0.82 × 1.26–1.32
     # mm, balls underneath, every edge lead-free — the nearest is the long side the X element is drawn towards: the
-    # farther element of the pair (Z) W/2 − 0.007 = 0.373–0.403 mm in (the end: 0.391–0.421).
+    # farther element of the pair (Y, at Z's position across) W/2 − 0.007 = 0.373–0.403 mm in (the end: 0.391–0.421).
     "TMAG3001": {"rows": ("TMAG3001A1", "TMAG3001A2"),
                  "source": "TI SLYS053C §6.3.2 Fig. 6-2 (WCSP 0.76–0.82 × 1.26–1.32 mm)",
-                 "x_z_mm": (0.25, 0.25), "x_y_mm": (0.76 / 2 - 0.007, 0.82 / 2 - 0.007), "end_on": (0.25, 0.76 / 2 - 0.007)},
+                 "x_z_mm": (0.25, 0.25), "x_y_mm": (0.76 / 2 - 0.007, 0.82 / 2 - 0.007), "end_on": (0.25, 0.76 / 2 - 0.007),
+                 # edge-on, the X element sits 0.10 mm nearer the wall than the Y element the reach is measured to (Fig.
+                 # 6-2, above) — it sees the stronger field, so the range is judged there ((2i))
+                 "x_y_element_split_mm": 0.10},
     # Infineon TLE493D-P3B6 Rev. 1.0 §2.3 Fig. 4: the sensitive area's centre 1.45 mm from datum A (the pin-1 end) with
     # ⌀0.2 position tolerance, 0.785 mm from datum B (a long side) with ⌀0.10, and 0.65 ± 0.05 mm under the top to the
     # LOWER edge of the hatched block (drawn ≈ 0.2 mm thick; where the Hall plane sits in it is not printed, so the depth
     # runs 0.39–0.70); §7.2 Fig. 23: PG-TSOP6 body 2.9 ± 0.1 × 1.6 ± 0.1 mm, lead span 2.8 ± 0.1 on the long sides.
     # Edge-on, the nearest edge is a LEADED long side, the lead tips 0.735 + (2.7 − 1.7)/2 = 1.235 mm from the centre at
-    # the drawing's favourable ends (nominal 1.385); worst case the far end, 1.45 (the end at best 1.25 — `end_on`).
+    # the drawing's favourable ends (nominal 1.385), 0.835 + (2.9 − 1.5)/2 = 1.535 mm at its unfavourable ones (review
+    # 2026-11-17; the end at best 1.25 — `end_on`).
     "TLE493D-P3B6": {"rows": ("TLE493D-P3B6_comp",),
                      "source": "Infineon TLE493D-P3B6 Datasheet Rev. 1.0 §2.3 Fig. 4 · §7.2 Fig. 23",
-                     "x_z_mm": (0.39, 0.70), "x_y_mm": (0.735 + (2.7 - 1.7) / 2, 1.45), "end_on": (0.39, 2.8 - 1.55)},
+                     "x_z_mm": (0.39, 0.70), "x_y_mm": (0.735 + (2.7 - 1.7) / 2, 0.835 + (2.9 - 1.5) / 2),
+                     "end_on": (0.39, 2.8 - 1.55)},
 }
 BASE_SENSOR = "TMAG5273A1"   # the row the base tables (2) · (2b) and the 2026-11-10/11 verdict (2c) were priced on
 # Rows NOT in the table — named, so «the table» is not read as «every sensor»: what is missing is a primary read here
@@ -2126,6 +2167,248 @@ def control_reach(rch: dict, st: dict) -> None:
                                                           if k.endswith(":g3") and v["with_mismatch"]["t_min_mm"] is not None)
 
 
+# ── (2i) the session scale: a row of sintered NdFeB blocks, poles alternating (00_07 HW.54, the leg «шкала сеансу
+# [bench:dendro-cal]»; the candidate — desk 2026-11-18, handoff `2026-11-18_hw54_dendro_scale_desk.md`) ──
+BLOCK_PERIOD_MM = 8.0                    # 4 mm-wide blocks: the period is twice the width
+BLOCK_THICKNESS_MM = (2.0, 3.0, 4.0)     # the leg's cell first; t 3 · 4 mm — the desk's other 4 mm-wide candidates
+BLOCK_ROW = "TMAG3001A1"                 # the main line (⚖️ 2026-11-17, 01_03 §4 (в) (е)) and the session's sensor
+# The field's prefactor: the model's ½·B_r (a sinusoidal magnetisation — `field_amplitude_t`) ⊥ the fundamental of an ideal
+# alternating (square-wave) magnetisation, (2/π)·B_r — what a row of blocks magnetised through their thickness is before
+# its seams; the harmonics above it decay as e^{−nkg} and the session fits them (the sheet's §1).
+BLOCK_PREFACTORS = {"sinusoidal_half": 0.5, "square_wave_2_over_pi": 2.0 / math.pi}
+# B_r per grade — supermagnete.de «Physical magnet data», the table's «Br … Tesla (T)» column, read verbatim 2026-12-09 (a
+# delegated fetch; its quotes — handoff `2026-12-09_hw54_block_grades_fetch.md`): «N38 … 1.22-1.26» · «N45 … 1.32-1.37» ·
+# «44H … 1.32-1.36»; «Max. operational temp.» N ≤ 80 · H ≤ 120 °C, «it depends on the diameter-to-thickness ratio». A
+# VENDOR's band, not an IEC class minimum and not a batch certificate (in-silico §Critical Rules #44): the Ukrainian retail
+# N38 20×4×2 prints no B_r of its own, so it is judged on another vendor's band for its grade name.
+BLOCK_GRADES_BR_T = {"N38": (1.22, 1.26), "N45": (1.32, 1.37), "44H": (1.32, 1.36)}
+BLOCK_GRADE_SOURCE = "supermagnete.de/eng/physical-magnet-data, column «Br», read 2026-12-09 — a vendor's band, not a minimum"
+
+
+def block_geom(p_mm: float, t_mm: float, g_mm: float) -> float:
+    k = 2 * math.pi / p_mm
+    return (1 - math.exp(-k * t_mm)) * math.exp(-k * g_mm)
+
+
+def gap_at_geom_mm(p_mm: float, t_mm: float, geom: float) -> float | None:
+    """The gap at which (1 − e^{−kt})·e^{−kg} equals `geom` — the field form solved for g; None where it needs g < 0."""
+    k = 2 * math.pi / p_mm
+    x = geom / (1 - math.exp(-k * t_mm))
+    return None if x >= 1.0 else -math.log(x) / k
+
+
+def meet_windows(wins: list) -> list | None:
+    """The intersection of gap windows; None if any is None or they do not overlap."""
+    if any(w is None for w in wins):
+        return None
+    lo, hi = max(w[0] for w in wins), min(w[1] for w in wins)
+    return [lo, hi] if lo <= hi else None
+
+
+def _ceil2(x: float) -> float:
+    return math.ceil(round(x * 100, 9)) / 100
+
+
+def _floor2(x: float) -> float:
+    return math.floor(round(x * 100, 9)) / 100
+
+
+def block_scale(args, floor_mm: float, two_month_mm: float, rch: dict) -> dict:
+    """(2i) per pair, corner and (2e) reading of `BLOCK_ROW`: the period cap against `BLOCK_PERIOD_MM`; per thickness and
+    prefactor the B_r window at the realistic gap (the weakest unit's need at the pair's FARTHER element ⊥ the strongest
+    unit's field cap at its NEARER one, `x_y_element_split_mm` closer, both at the corner's reference temperatures) and,
+    per grade band [lo, hi], the gap window — from the gap at which hi at the coldest hour puts the range on the nearer
+    element up to the gap at which lo meets the sum rule at the farther one (None where they cross). The main line — X–Y,
+    the mismatch raw, the offset on our adverse bound ⊥ TI's reading — is also met over EVERY combination of the corners'
+    inputs (the coefficient's end × the reference of the need × the hours, 2 × 2 × 2), not only the two named corners."""
+    row, p = SENSORS[BLOCK_ROW], BLOCK_PERIOD_MM
+    owner = next(k for k, v in PACKAGE_REACH.items() if BLOCK_ROW in v["rows"])
+    # flat (X–Z), X's offset from Z lies in the die plane, parallel to the wall — a phase offset the fit absorbs, not a gap
+    split = {"x_y": PACKAGE_REACH[owner]["x_y_element_split_mm"], "x_z": 0.0}
+    tks = [f"t{t:g}" for t in BLOCK_THICKNESS_MM]
+
+    def lane_cells(a, pair, ro, rm):
+        alpha, _t_ref_need, t_ref_cap, t_hot, t_cold, _s = a
+        d_t = {"cold": BRANCH_SPLIT_C - t_cold, "hot": t_hot - BRANCH_SPLIT_C}
+        f, f_cap = edge_factors(a), thermal_factor(alpha, t_cold, t_ref_cap)
+        off = OFFSET_LIN_READINGS[ro]
+        k_off, off_basis = (None, "range") if off is None else off
+        ln = lin_lane(row, pair, k_off, LIN_READINGS[rm], d_t, off_basis)
+        dl, cells = split[pair], {}
+        for t in BLOCK_THICKNESS_MM:
+            w = need_br_lane(p, t, 0.0, ln, f) * block_geom(p, t, 0.0) / 2   # the field the binding branch needs, over f
+            per_pref = {}
+            for pk, pf in BLOCK_PREFACTORS.items():
+                need3 = w / (pf * block_geom(p, t, GAP_REALISTIC_MM))
+                cap3 = ln["lin_T"] / (pf * block_geom(p, t, GAP_REALISTIC_MM - dl) * f_cap)
+                grades = {}
+                for gname, (lo, hi) in BLOCK_GRADES_BR_T.items():
+                    g_hi = None if math.isinf(w) else gap_at_geom_mm(p, t, w / (pf * lo))
+                    g_lo = (gap_at_geom_mm(p, t, ln["lin_T"] / (pf * hi * f_cap)) or 0.0) + dl
+                    win = [g_lo, g_hi] if g_hi is not None and g_lo <= g_hi else None
+                    grades[gname] = {"gap_window_mm": win, "holds_at_realistic_gap": win is not None
+                                     and win[0] <= GAP_REALISTIC_MM <= win[1]}
+                per_pref[pk] = {"br_window_T_at_realistic_gap": [None if math.isinf(need3) else need3, cap3],
+                                "grades": grades}
+            cells[f"t{t:g}"] = {"by_prefactor": per_pref,
+                                "gap_window_mm_both_prefactors": {g: meet_windows([per_pref[pk]["grades"][g]["gap_window_mm"]
+                                                                                   for pk in per_pref])
+                                                                  for g in BLOCK_GRADES_BR_T}}
+        cap_p = cap_lane_mm(ln, a)
+        return {"period_cap_mm": cap_p, "period_within_cap": p <= cap_p, "cells": cells}
+
+    out = {f"{pair}:{c}:offset_{ro}:mismatch_{rm}": lane_cells(args("REFeB_sintered", c), pair, ro, rm)
+           for pair in PAIR_AXES for c in ("kind", "adverse") for ro in OFFSET_LIN_READINGS for rm in LIN_READINGS}
+
+    ka, aa = args("REFeB_sintered", "kind"), args("REFeB_sintered", "adverse")
+    assert ka[2] == aa[2], "the cap's reference differs between the corners"
+    # the hot and the cold hour are separate inputs (`78`'s flange ⊥ the air or `81`'s sky edge — control 9 moves them one at
+    # a time), so they are not kept paired: 2 coefficient ends × 2 references of the need × 2 hot × 2 cold hours
+    combos = {f"alpha_{an}:ref_{rf:g}C:hot_{hn}:cold_{cn}": (ca[0], rf, ka[2], ha[3], cb[4], 0.0)
+              for an, ca in (("kind", ka), ("adverse", aa)) for rf in (ka[1], aa[1])
+              for hn, ha in (("kind", ka), ("adverse", aa)) for cn, cb in (("kind", ka), ("adverse", aa))}
+    main = {}
+    for ro in ("best_fit", "ti_total_drift"):
+        per = {ck: lane_cells(a, "x_y", ro, "raw") for ck, a in combos.items()}
+        wins = {tk: {g: {ck: v["cells"][tk]["gap_window_mm_both_prefactors"][g] for ck, v in per.items()}
+                     for g in BLOCK_GRADES_BR_T} for tk in tks}
+        main[ro] = {"period_cap_mm_by_corner_input": {ck: v["period_cap_mm"] for ck, v in per.items()},
+                    "period_cap_mm_min": min(v["period_cap_mm"] for v in per.values()),
+                    "period_cap_min_at": min(per, key=lambda k: per[k]["period_cap_mm"]),
+                    "gap_window_mm_by_corner_input": wins,
+                    "gap_window_mm": {tk: {g: meet_windows(list(wins[tk][g].values())) for g in BLOCK_GRADES_BR_T} for tk in tks}}
+    held = {tk: {g: [ro for ro in main if (w := main[ro]["gap_window_mm"][tk][g]) is not None
+                     and w[0] <= GAP_REALISTIC_MM <= w[1]] for g in BLOCK_GRADES_BR_T} for tk in tks}
+    reach_xy = rch["rows"][BLOCK_ROW]["pairs"]["x_y"]["min_gap_mm"]
+
+    def fmt(win):   # printed narrower: the bottom up, the top down
+        return "none" if win is None else f"{_ceil2(win[0]):.2f}–{_floor2(win[1]):.2f} mm"
+
+    t0 = tks[0]
+    verdict = (f"blocks {p / 2:g} mm wide (P {p:g} mm) on {BLOCK_ROW} X–Y edge-on — the gap to the pair's farther element, "
+               f"the nearer one {split['x_y']:g} mm closer and judged against the range — the mismatch on its guaranteed raw "
+               "row, over every combination of the corners' inputs and both prefactors: the period cap is at least "
+               + " ⊥ ".join(f"{_floor2(main[ro]['period_cap_mm_min']):.2f} mm" for ro in main)
+               + f" (our adverse bound ⊥ TI's reading); at t {BLOCK_THICKNESS_MM[0]:g} mm the gap window on our bound is "
+               + " · ".join(f"{g} {fmt(main['best_fit']['gap_window_mm'][t0][g])}" for g in BLOCK_GRADES_BR_T)
+               + ", on TI's reading "
+               + " · ".join(f"{g} {fmt(main['ti_total_drift']['gap_window_mm'][t0][g])}" for g in BLOCK_GRADES_BR_T)
+               + f"; {GAP_REALISTIC_MM:g} mm held on both readings by: "
+               + "; ".join(f"{tk} — " + (", ".join(g for g, v in held[tk].items() if len(v) == len(main)) or "none")
+                           for tk in tks)
+               + f"; the edge-on package's floor behind the wall is {reach_xy[0]:.2f}–{reach_xy[1]:.2f} mm (to the farther "
+                 f"element); P clears the unwrap floor {floor_mm:g} mm {'yes' if p >= floor_mm else 'no'}, the two-month "
+                 f"basis {two_month_mm:g} mm {'yes' if p >= two_month_mm else 'no'}")
+    return {"row": BLOCK_ROW, "period_mm": p, "thickness_mm": BLOCK_THICKNESS_MM, "prefactors": BLOCK_PREFACTORS,
+            "grades_br_T": BLOCK_GRADES_BR_T, "grades_source": BLOCK_GRADE_SOURCE, "realistic_gap_mm": GAP_REALISTIC_MM,
+            "element_split_mm": split, "unwrap_floor_mm": floor_mm, "clears_unwrap_floor": p >= floor_mm,
+            "two_month_unwrap_period_mm": two_month_mm, "clears_two_month_unwrap_period": p >= two_month_mm,
+            "edge_on_package_floor_mm_x_y": reach_xy,
+            "iec_minima_size_validity": "IEC 60404-8-1:2023 §5.2 — class minima only for magnets ≥ 5 mm in all three "
+                                        "directions; a 4 mm-wide block 2–4 mm thick is below it on two — moot here (the "
+                                        "bands are a vendor's), but no class guarantee backs them either",
+            "lanes": out,
+            "main_line": {"pair": "x_y", "mismatch": "raw", "corner_inputs": combos, "readings": main,
+                          "held_at_realistic_gap_on_both_readings": {tk: [g for g, v in held[tk].items() if len(v) == len(main)]
+                                                                      for tk in tks},
+                          "held_at_realistic_gap_by_reading": held},
+            "verdict": verdict,
+            "reading": "the gap is measured to the pair's FARTHER element ((2h)'s convention); per lane the B_r window at "
+                       "the realistic gap is [the weakest unit's need there, the strongest unit's field cap at the nearer "
+                       "element], both at the corner's reference temperatures; a grade band [lo, hi] holds a gap when lo ≥ "
+                       "the need and hi ≤ the cap; `gap_window_mm` is that set solved. A window exists exactly when P ≤ "
+                       "`cap_lane_mm` at the spread (hi/lo)·e^{2πδ/P} − 1 (δ the element split) — the zero-spread cap is "
+                       "necessary, not sufficient. The main line is met over every combination of the corners' inputs; "
+                       "the named lanes are the two corners only"}
+
+
+def control_block_scale(blk: dict, args) -> None:
+    """Control 15 — see the docstring's CONTROLS."""
+    row, p = SENSORS[BLOCK_ROW], blk["period_mm"]
+    k = 2 * math.pi / p
+    shift = (p / (2 * math.pi)) * math.log(BLOCK_PREFACTORS["square_wave_2_over_pi"] / BLOCK_PREFACTORS["sinusoidal_half"])
+
+    def check_lane(lane_out, a, pair, ro, rm, tag):
+        alpha, t_ref_need, t_ref_cap, t_hot, t_cold, _s = a
+        d_t = {"cold": BRANCH_SPLIT_C - t_cold, "hot": t_hot - BRANCH_SPLIT_C}
+        off = OFFSET_LIN_READINGS[ro]
+        k_off, off_basis = (None, "range") if off is None else off
+        ln = lin_lane(row, pair, k_off, LIN_READINGS[rm], d_t, off_basis)
+        dl = blk["element_split_mm"][pair]
+        f_cap = thermal_factor(alpha, t_cold, t_ref_cap)
+        f_br = {"hot": thermal_factor(alpha, t_hot, t_ref_need), "cold": thermal_factor(alpha, BRANCH_SPLIT_C, t_ref_need)}
+        for tk, cell in lane_out["cells"].items():
+            t = float(tk[1:])
+            for pk, pc in cell["by_prefactor"].items():
+                pf = BLOCK_PREFACTORS[pk]
+                need3, cap3 = pc["br_window_T_at_realistic_gap"]
+                # the cap: the strongest unit's field at the coldest hour, on the NEARER element, IS the range
+                assert math.isclose(pf * cap3 * f_cap * block_geom(p, t, GAP_REALISTIC_MM - dl), ln["lin_T"], rel_tol=1e-9), (tag, tk, pk)
+                if need3 is not None:
+                    t3 = [(p / (2 * math.pi)) * (ln["dbp"][e] / (pf * need3 * f_br[e] * block_geom(p, t, GAP_REALISTIC_MM))
+                                                 + ln["eps"][e] / 2) for e in ("cold", "hot")]
+                    assert math.isclose(max(t3), TARGET_MM, rel_tol=1e-9), (tag, tk, pk, t3)
+                for gname, gc in pc["grades"].items():
+                    lo, hi = BLOCK_GRADES_BR_T[gname]
+                    # a second route to existence: P against the period cap at the band's spread, the split folded in
+                    a_s = (alpha, t_ref_need, t_ref_cap, t_hot, t_cold, (hi / lo) * math.exp(k * dl) - 1.0)
+                    cap_s = cap_lane_mm(ln, a_s)
+                    win = gc["gap_window_mm"]
+                    if win is None:
+                        w = need_br_lane(p, t, 0.0, ln, edge_factors(a)) * block_geom(p, t, 0.0) / 2
+                        gn = None if math.isinf(w) else gap_at_geom_mm(p, t, w / (pf * lo))
+                        gc_ = gap_at_geom_mm(p, t, ln["lin_T"] / (pf * hi * f_cap))
+                        if gn is not None and gc_ is not None:   # both bounds unclamped: only the cap can close it
+                            assert p >= cap_s * (1 - 1e-9), (tag, tk, pk, gname, p, cap_s)
+                        continue
+                    assert p <= cap_s * (1 + 1e-9), (tag, tk, pk, gname, p, cap_s)
+                    g_lo, g_hi = win
+                    # the lower gap is never closer than the split — the nearer element cannot sit at a negative gap
+                    assert g_lo >= dl - 1e-12, (tag, tk, pk, gname, g_lo)
+                    if gap_at_geom_mm(p, t, ln["lin_T"] / (pf * hi * f_cap)) is None:
+                        assert g_lo == dl, (tag, tk, pk, gname, g_lo)
+                    terms = [(p / (2 * math.pi)) * (ln["dbp"][e] / (pf * lo * f_br[e] * block_geom(p, t, g_hi)) + ln["eps"][e] / 2)
+                             for e in ("cold", "hot")]
+                    assert math.isclose(max(terms), TARGET_MM, rel_tol=1e-9) and min(terms) <= TARGET_MM * (1 + 1e-9), (tag, tk, pk, gname)
+                    if g_lo > dl:
+                        b_near = pf * hi * f_cap * block_geom(p, t, g_lo - dl)
+                        assert math.isclose(b_near, ln["lin_T"], rel_tol=1e-9), (tag, tk, pk, gname, b_near)
+                    ow = cell["by_prefactor"]["sinusoidal_half"]["grades"][gname]["gap_window_mm"]
+                    if pk == "square_wave_2_over_pi" and ow is not None:
+                        assert math.isclose(g_hi - ow[1], shift, rel_tol=1e-9), (tag, tk, gname)
+                        if g_lo > dl and ow[0] > dl:
+                            assert math.isclose(g_lo - ow[0], shift, rel_tol=1e-9), (tag, tk, gname)
+
+    for key, lane_out in blk["lanes"].items():
+        pair, c, off_k, mis_k = key.split(":")
+        check_lane(lane_out, args("REFeB_sintered", c), pair, off_k.removeprefix("offset_"), mis_k.removeprefix("mismatch_"), key)
+    ml = blk["main_line"]
+    named = {"kind": "alpha_kind:ref_28C:hot_kind:cold_kind", "adverse": "alpha_adverse:ref_18C:hot_adverse:cold_adverse"}
+    ka, aa = args("REFeB_sintered", "kind"), args("REFeB_sintered", "adverse")
+    # the corner inputs are the FULL product of each input's two ends, the hours unpaired
+    full = {(al, rf, ka[2], th, tc, 0.0) for al in (ka[0], aa[0]) for rf in (ka[1], aa[1]) for th in (ka[3], aa[3]) for tc in (ka[4], aa[4])}
+    assert {tuple(v) for v in ml["corner_inputs"].values()} == full and len(ml["corner_inputs"]) == 16
+    assert set(named.values()) <= set(ml["corner_inputs"])
+    nonempty = 0
+    for ro, r in ml["readings"].items():
+        assert r["period_cap_mm_min"] == min(r["period_cap_mm_by_corner_input"].values())
+        assert r["period_cap_mm_by_corner_input"][r["period_cap_min_at"]] == r["period_cap_mm_min"]
+        for tk, by_g in r["gap_window_mm"].items():
+            for gname, win in by_g.items():
+                per = r["gap_window_mm_by_corner_input"][tk][gname]
+                # the meet, written again apart from `meet_windows`
+                if all(v is not None for v in per.values()):
+                    lo_, hi_ = max(v[0] for v in per.values()), min(v[1] for v in per.values())
+                    assert (win is None) == (lo_ > hi_) and (win is None or (win[0] == lo_ and win[1] == hi_)), (ro, tk, gname)
+                else:
+                    assert win is None, (ro, tk, gname)
+                nonempty += win is not None
+                # each named corner's window, computed as a lane, IS that corner input's window
+                for c, ck in named.items():
+                    assert per[ck] == blk["lanes"][f"x_y:{c}:offset_{ro}:mismatch_raw"]["cells"][tk]["gap_window_mm_both_prefactors"][gname], (ro, tk, gname, c)
+    assert nonempty > 0, "every main-line window is empty — a vacuous verdict"
+
+
 def control_sensor_table(st: dict, args, mt: dict, t_hots: dict, colds: dict) -> None:
     """Control 10 — see the docstring's CONTROLS."""
     base = st[BASE_SENSOR]["pairs"]["x_y"]
@@ -2489,6 +2772,8 @@ def main() -> int:
     control_angle(ang, mt["_args"], floor_mm)
     rch = package_reach(st, lin, radome["wall_thickness_mm"], mt["_args"])
     control_reach(rch, st)
+    bscale = block_scale(mt["_args"], floor_mm, unwrap["sensitivity_two_growing_months"]["period_required_mm"], rch)
+    control_block_scale(bscale, mt["_args"])
     mt.pop("_args")
     hinge = {f"t{t:g}:g{GAP_REALISTIC_MM:g}": {c: mt["cells"][f"t{t:g}:g{GAP_REALISTIC_MM:g}"]["need_T"][f"REFeB_sintered:{c}"]
                                                for c in ("isothermal", "kind", "adverse")} for t in (1.0, 2.0)}
@@ -2501,7 +2786,8 @@ def main() -> int:
                    "t_cold_C": colds, "t_cold_at": z81["air"]["at"],
                    "t_cold_source": {"air_era5_min": "the ERA5 record's coldest air hour (71's loader)",
                                      "capsule_sky_edge_81": "81: the capsule under a clear sky, no sun, still air, the same hour — a "
-                                                            "lump the capsule's size, not the scale"},
+                                                            "lump the capsule's size, not the scale; its clear sky is 79's (79's "
+                                                            "two cloud forms against a satellite-derived sky — 120)"},
                    "coefficients_per_K_kind_adverse": BR_TEMP_COEFF_PER_K, "realistic_gap_mm": GAP_REALISTIC_MM,
                    "unwrap_floor_basis": UNWRAP_FLOOR_BASIS, "class_spread_assumed": CLASS_SPREAD,
                    "family_maxima_T": {f: MAGNET_FAMILIES_BR_T[f][1] for f in BR_TEMP_COEFF_PER_K},
@@ -2676,6 +2962,7 @@ def main() -> int:
             for mk, blk in m.items():
                 print(f"        {c}: {mk} alone caps P at {blk['cap_mm']:.1f} mm{' (rejected)' if blk.get('rejected') else ''}")
     print(f"  (2h) package reach: {rch['verdict']}")
+    print(f"  (2i) session scale: {bscale['verdict']}")
     print(f"  (3) read energy: {json.dumps(energy, ensure_ascii=False)}")
     print(f"  (4) travel: {json.dumps(travel, ensure_ascii=False)}")
 
@@ -2753,6 +3040,7 @@ def main() -> int:
                           "rows": scr},
         "sensor_angle": ang,
         "sensor_package_reach": rch,
+        "sensor_session_block_scale": bscale,
         "unwrap": unwrap,
         "energy": energy,
         "travel": travel,
