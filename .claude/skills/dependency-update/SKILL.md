@@ -189,6 +189,8 @@ the pre-split order, append-only since — cite `dependency-update #N`.
 66. A gem that stops `require`-ing a library FOR you is masked by EXAMPLE ORDER — the full suite stays green, the isolated consumer goes red
 67. The local suite never EAGER-loads, so a bump that breaks code reached only by eager load is green locally and red on CI
 68. A WATCH trigger that waits for an UPSTREAM release fires silently — and «same class, same ground» then dismisses an alert whose fix is already reachable
+69. A bump of a LIBRARY can switch the ENGINE of a lint gate — and the gate stays green while it now measures with a different instrument
+70. An identical vulnerable LINE in a newer major is not the same vulnerability — the PATH into it may have changed, so read the function, never the one line
 
 <!-- /DEPUPDATE-GOTCHAS-INDEX -->
 
