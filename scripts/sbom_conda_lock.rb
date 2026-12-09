@@ -7,11 +7,11 @@
 #
 # The aggregated SBOM gets Ruby/JS/pip/Actions from Syft and NuGet from Trivy +
 # `dotnet CycloneDX`. For conda, Trivy reads only the SOURCE manifest
-# `environment.yml` — i.e. package NAMES with no versions (`openmm>=8.1`), which
+# `environment.yml` — i.e. package NAMES with no versions (`numpy>=1.26`), which
 # is useless for vulnerability matching. The RESOLVED artefact list lives in
 # `conda-lock.yml`, and NOTHING reads it: `cyclonedx-python` dropped conda
 # support in v4, Syft has no conda-lock parser. So the in-silico half of the
-# platform — the DFT/MD stack behind every published EBFC number (01_03) — would
+# platform — the version-pinned reproduction env CI builds from — would
 # appear in the SBOM as unversioned wishes. This translates the lock instead.
 #
 # Read the lock, do not assume it: a conda-lock v1 `package:` row carries

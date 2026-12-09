@@ -1693,14 +1693,13 @@ def test_shared_lib_modules():
     from lib.constants import REPO_ROOT
 
     # навмисний import-smoke: тест падає на ImportError, якщо lib/ не експортує символ
-    from lib.utils import banner, pick_platform  # noqa: F401
+    from lib.utils import banner  # noqa: F401
     assert REPO_ROOT.exists()
 
 
 # ── Script existence ──
 
 EXPECTED_SCRIPTS = [
-    "01_smoke_test_water_box.py",
     # The anchor-mechanics block and its successors. A curated list, not the roster (`ls scripts/`
     # is): it guards against a listed script vanishing, and says nothing about unlisted ones.
     "51_gusak_degradation_model.py",

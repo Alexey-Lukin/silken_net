@@ -7,34 +7,13 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 CACHE_DIR = REPO_ROOT / "tools/in_silico/cache"
 KINETICS_DIR = CACHE_DIR / "kinetics"
-AF3_PDB = REPO_ROOT / "docs/protocols/ebfc/in_silico/dgrGcGDH_AF3.pdb"
-
-# ── Force field ──
-# Water model — One-Home (кожен MD-скрипт ЧИТАЄ це, не хардкодить XML/ярлик
-# інлайн, інакше load↔label дрейфують). Свідомо TIP3P-**FB** (Wang, Martínez,
-# Pande 2014, JPCL 5:3863 — force-balance reparametrizація TIP3P: краща
-# густина/діелектрик/D_self за той самий 3-site функціонал). ⚠️ ff14SB
-# номінально параметризований на класичному TIP3P; FB широко паровано з ним,
-# розбіжність = bulk-water properties, не protein-specific (для EBFC-enzyme
-# MD прийнятно) — але це ЯВНИЙ вибір, не мовчазний default.
-WATER_MODEL_XML = "amber14/tip3pfb.xml"
 
 # ── Physical constants (CODATA 2018) ──
 F_CONST = 96485.33289        # C/mol — Faraday constant
 R_GAS = 8.31446261815324     # J/(mol·K) — gas constant
 
-# ── MD water box (01_03 §3.4) ──
-# PH is the PROTONATION pH of every committed L2 run — not the sap set-point, which is the measured 5.75
-# (01_02 §2.1). Measured 2026-09-19 against OpenMM 8.5.1 `app/data/hydrogens.xml`: Asp/Glu take their
-# proton only at pH ≤ 4.4 and His stays doubly protonated up to 6.5, so 4.5 and 5.75 assign IDENTICAL
-# states and the L2 verdicts stand for the set-point as they are. ⚠️ 4.5 sits 0.1 above the Asp/Glu
-# threshold: a value at or below 4.4 flips every carboxylate, i.e. a different model, not a nudge.
-PH = 4.5
-IONIC_STRENGTH = 0.05        # M — NaCl
+# ── Reference temperature ──
 TEMPERATURE_K = 298.15       # K — reference temperature
-
-# ── MD parameters ──
-TIMESTEP_FS = 2.0
 
 # ── EBFC parameters (from literature, 01_03 §1) ──
 J_MAX_25C = 881e-6           # A/cm² — Michaelis-Menten ASYMPTOTE of dgrGcGDH + Os-polymer, Zafar 2012

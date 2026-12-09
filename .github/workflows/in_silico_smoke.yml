@@ -1,4 +1,4 @@
-name: Smoke · In-silico L2
+name: Smoke · In-silico
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -7,7 +7,7 @@ concurrency:
 permissions:
   contents: read
 
-# 3-GB conda env installs are heavy, so a `changes` job (dorny/paths-filter) gates
+# conda env installs are heavy, so a `changes` job (dorny/paths-filter) gates
 # `lock_sync`/`smoke`/`cache_doc_sync` to PRs that actually touch the in-silico
 # stack. Other PRs use the existing CI matrix in `ci.yml`.
 #
@@ -88,7 +88,7 @@ jobs:
               - '.github/workflows/in_silico_smoke.yml'
             docs_sync:
               # doc targets of the doc↔cache pins that live OUTSIDE the in-silico perimeter — they wake only the
-              # cache_doc_sync job (pytest, seconds), never lock_sync/smoke (3-GB conda installs); 00_07 changes in
+              # cache_doc_sync job (pytest, seconds), never lock_sync/smoke (conda installs); 00_07 changes in
               # most commits, so the heavy jobs stay on `in_silico`
               - 'docs/00_07_Action_Plan_Tracker.md'
               - 'docs/protocols/anchor/field_strain_sensor_sheet.md'
@@ -143,13 +143,13 @@ jobs:
     # both conditions must be spelled out or a failed lock_sync would no longer skip
     # this expensive job.
     if: ${{ needs.changes.outputs.in_silico == 'true' && needs.lock_sync.result == 'success' }}
-    # Runs 01_smoke_test_water_box.py on the GH-hosted Ubuntu runner.
-    # Forces the CPU platform — runners have no GPU drivers and we want
-    # deterministic timing for the gate.
+    # Builds the env from the pinned lock and runs the cache-integrity tests in it — the
+    # only in-silico tests that need numpy/scipy. The OpenMM engine smoke (01) left with
+    # the chemistry stack (00_07 DOC-T.131, Б1 / Р2).
     runs-on: ubuntu-latest
-    # 40 not 30: the seeded 10 K pre-relaxation (the NaN fix) adds a few minutes
-    # on a slow runner, and the slowest observed smoke run already neared 30.
-    timeout-minutes: 40
+    # 20 is a ceiling, not a measurement yet: the old chemistry env installed cold in ~8 min, this one is a
+    # fraction of its size, and the tests run in under a minute — the first cold run on CI is the measurement.
+    timeout-minutes: 20
 
     steps:
       - name: Harden runner (egress audit)
@@ -164,8 +164,8 @@ jobs:
         # (multi-platform; micromamba picks the linux-64 subset). setup-micromamba
         # consumes the conda-lock unified format natively given an explicit
         # environment-name. Cache keys on the lock hash, so it changes only when
-        # the lock changes → deterministic, and warm runs reuse the ~2.5 GB env
-        # in ~30 s instead of installing for ~8 min.
+        # the lock changes → deterministic, and warm runs reuse the env instead of
+        # installing it again.
         #
         # 🔒 [OPS.21] Той самий клас, що в `ml_smoke`, але тут він гостріший:
         # lock дає точні версії+хеші ПАКЕТІВ, а версія самого micromamba —
@@ -185,20 +185,7 @@ jobs:
       - name: Verdict boundary — setup complete
         run: echo "setup complete — every step below carries the verdict (OPS.47)"
 
-      - name: Verify OpenMM platforms (CPU should be present)
-        shell: bash -el {0}
-        run: python -m openmm.testInstallation
-
-      - name: L2 engine smoke test (CPU-only, small box for CI speed)
-        shell: bash -el {0}
-        env:
-          SILKEN_FORCE_PLATFORM: CPU
-          SILKEN_WATER_PADDING: "0.5"
-          SILKEN_MIN_ITERATIONS: "500"
-          SILKEN_MD_STEPS: "100"
-        run: python tools/in_silico/scripts/01_smoke_test_water_box.py
-
-      - name: Cache-integrity tests (conda env — needs numpy/openmm for lib/ imports)
+      - name: Cache-integrity tests (conda env — needs numpy/scipy)
         shell: bash -el {0}
         run: python -m pytest tools/in_silico/tests/test_cache_integrity.py -q
 
@@ -206,11 +193,11 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.in_silico == 'true' || needs.changes.outputs.docs_sync == 'true' }}
     # Numeric-drift guard — stdlib-only (no conda env → runs fast, in parallel
-    # with the heavy L2 smoke, no lock_sync dependency). test_doc_cache_sync pins
+    # with the conda job, no lock_sync dependency). test_doc_cache_sync pins
     # every headline number in SUMMARY/L3 to its OWNER cache JSON — the
     # self-consistent stale pocket `rg`/graphify cannot see (the 2026-06-19 model
     # swap, the −1.054↔−1.051 provenance mix, the xylem-pH column drift).
-    # (test_cache_integrity imports numpy/openmm-bound lib/ modules → it runs in the
+    # (test_cache_integrity imports numpy and scipy → it runs in the
     # `smoke` conda job above, NOT here. This bare-pytest job imports stdlib only:
     # test_unified_lame reaches lib/mechanics, run bare before it was added. The
     # 02_03 §1.1 ⟷ lib/constants mirror pin lives in test_doc_cache_sync, so an

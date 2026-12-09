@@ -17,7 +17,6 @@ SSOT artifacts (results, per-script status) live in
 
 | # | Script | What it does | Cost |
 |---|--------|--------------|------|
-| 01 | `01_smoke_test_water_box.py` | Engine sanity check — load protein (N-terminal tail dropped), water box, 1000 steps | ~70 s CI |
 | 51 | `51_gusak_degradation_model.py` | HW.3 anchor: Arrhenius aging + Kirkendall V/Al/Nb/Zr diffusion (Nb, Zr on a placeholder D) + H7/s6 window | ~1 s |
 | 52 | `52_z_stack_tolerance.py` | HW.8.7 anchor: 2-spring blind-mate Z-stack tolerance (pogo, O-ring) | ~1 s |
 | 55 | `55_bus_mechanical.py` | HW.34 anchor: bus rod buckling + sway fatigue (supported-by-liner vs bare, per alloy) | ~1 s |
@@ -58,8 +57,8 @@ SSOT artifacts (results, per-script status) live in
 | 125 | `125_stem_face_courtyard.py` | HW.54 Р3(б)(4): the stem-face logger in a courtyard open to one side — three walls at their own distances and the opening's edges, read by eye off the founder's satellite image of the court (two readings of the plan, side by side); the share of the same face's open winter light that reaches a south face and a face turned to the opening (beam past the roof line, sky-diffuse through the face's sky view, ground-reflected from the yard's own light); ERA5's sky and the CERES SYN1deg product's (`124`'s loader); brackets on the plan (roof · scale · edges, the eastern edge alone, the trunk moved in the fixed building); a neighbour's stem as an opaque strip; a level horizon inside the opening (0–60°) with the building's share given it, a screen in one half of the opening; the hours the sun is first seen from the trunk; controls through the yard function and a second ray–segment implementation | ~45 s |
 | 130 | `130_thin_rod_dendrometer_support.py` | HW.54 · DOC-T.131 (the thin support's count): a monolithic rod in the stem as the point dendrometer's support, in place of the anchor — `114`'s thermal term on one section per rod material in `lib` and tie depth, the frames' crossing on both signs, the green xylem's α window per depth, two conventions (the scale matched to the rod ⊥ to the wood), the above-bark term per rod × scale × clamp height, the life drift (rod-matched scale ⊥ fixed clamp); `114`'s anchor rows and live-bark crossings reproduced as controls; < 1 s |
 
-Numeric prefixes are one shared namespace: 01 is the CI engine smoke test; from 50 up, lab-gated desk models tied to
-the tracker item each row names. Rows are listed in execution order.
+Numeric prefixes are one shared namespace: from 50 up, lab-gated desk models tied to the tracker item each row
+names. Rows are listed in execution order.
 
 ## CI gate
 
@@ -69,10 +68,10 @@ paths-filter (the path list lives in the workflow, not here):
 - **`lock_sync`** — fail-fast: `conda-lock.yml` must still match `environment.yml`
   (`conda-lock --check-input-hash` + `git diff`). Edit `environment.yml` without
   regenerating the lock and this job fails (see *Adding a new dependency* below).
-- **`smoke`** — runs `01_smoke_test_water_box.py` with `SILKEN_FORCE_PLATFORM=CPU`
-  (deterministic on hosted runners), in the env built from the **pinned**
-  `conda-lock.yml`. Cached by `mamba-org/setup-micromamba@v3` keyed on the lock
-  hash, so cold runs take ~10 min, cached runs ~3 min.
+- **`smoke`** — builds the env from the **pinned** `conda-lock.yml` and runs
+  `test_cache_integrity.py` in it — the in-silico tests that import numpy/scipy. Cached by
+  `mamba-org/setup-micromamba@v3` keyed on the lock hash. The OpenMM engine smoke it used to
+  run left with the chemistry stack (`00_07` DOC-T.131, Б1 / Р2).
 - **`cache_doc_sync`** — no conda env: hash-pinned pytest on the runner's `python3`, running
   `test_doc_cache_sync.py` plus the unit test whose import chain is stdlib-only
   (`test_unified_lame.py`). A test that imports numpy
@@ -86,12 +85,14 @@ paths-filter (the path list lives in the workflow, not here):
 > `osx-arm64`) → bit-reproducible envs. Repo-wide pin-policy home:
 > [`docs/03_01_Firmware_Lifecycle_and_DMA.md §12.5`](../../docs/03_01_Firmware_Lifecycle_and_DMA.md).
 
-## The smoke test's input structure (AlphaFold 3)
+## The AlphaFold 3 structure in the tree
 
-`01_smoke_test_water_box.py` loads an AlphaFold 3 Server prediction of deglycosylated FAD-GDH
-(dgrGcGDH from *Glomerella cingulata*) with its FAD cofactor, stored in
-`docs/protocols/ebfc/in_silico/dgrGcGDH_AF3.pdb`; the server job — its request, the five models,
-their confidences and the output terms of use — is kept in `docs/protocols/ebfc/in_silico/alphafold3/`.
+`docs/protocols/ebfc/in_silico/dgrGcGDH_AF3.pdb` is an AlphaFold 3 Server prediction of deglycosylated
+FAD-GDH (dgrGcGDH from *Glomerella cingulata*) with its FAD cofactor; the server job — its request, the
+five models, their confidences and the output terms of use — is kept in
+`docs/protocols/ebfc/in_silico/alphafold3/`. It was the input of the OpenMM engine smoke; no script reads
+it since that smoke left with the chemistry stack, and what happens to the set and its carve-out in
+[`NOTICE`](../../NOTICE) is an open decision (`00_07` DOC-T.131). The recipe below is how it was made.
 
 1. Go to [AlphaFold 3 Server](https://alphafoldserver.com/) and sign in
    with a Google account (free for academic/non-commercial use).
@@ -119,19 +120,20 @@ conda env create -f tools/in_silico/environment.yml
 conda activate silken_md
 
 # 4. Verify
-python -m openmm.testInstallation
+python -c 'import numpy, scipy; print(numpy.__version__, scipy.__version__)'
 ```
 
 ## Reproducible install (pinned lock)
 
 `conda env create -f environment.yml` (above) re-solves and grabs the latest
 compatible builds — fine for day-to-day dev. For the **exact** env CI uses, install
-from the committed `conda-lock.yml` instead — a REPRODUCTION env, not the one the
-numbers came from: that is the recorded env, `environment.computed.explicit.txt`
-(PySCF 2.11.0, while the lock resolves 2.13.1 — paper §2.7). ⛔ On the machine whose
-`silken_md` is that record, install the lock under its own name (`silken_lock`), never
-over it (`00_07` OPS.22). Needs `conda-lock` once (`pipx install conda-lock`, or
-`conda install -n base -c conda-forge conda-lock`):
+from the committed `conda-lock.yml` instead — a REPRODUCTION env, not the recorded one:
+`environment.computed.explicit.txt` records `silken_md`, the env the scripts run in (its
+header names only the DFT/MD caches, which left with Б1).
+⛔ On the machine whose `silken_md` is that record, install the lock under its own name
+(`silken_lock`), never over it (`00_07` OPS.22). Needs `conda-lock` at the version CI
+checks with — the hash-pinned `requirements-conda-lock.txt`, installed into a throwaway venv
+(`python3 -m venv <dir> && <dir>/bin/pip install --require-hashes -r tools/in_silico/requirements-conda-lock.txt`):
 
 ```bash
 conda-lock install -n silken_lock tools/in_silico/conda-lock.yml
@@ -161,31 +163,11 @@ ruff check . --fix     # + безпечні авто-фікси
 
 ## Python version policy
 
-Pinned to **Python 3.12** in `environment.yml`. This is the highest version
-with full conda-forge coverage for the L2-L4 stack as of 2026-Q2
-(`openmm 8.3+`, `pdbfixer`, `mdtraj`, `pyscf`, `scipy/numpy`). When 3.13 ships
-stable builds for all dependencies, bump and refresh `environment.yml`.
-
-## GPU notes (macOS arm64)
-
-OpenMM ships four platforms: `Reference`, `CPU`, `OpenCL`, `CUDA`. On Apple
-Silicon **`OpenCL` is the GPU platform to use** — despite Apple's "deprecated"
-label, OpenMM 8.x runs on the Apple GPU through it. **Verified on this project:**
-our L2 production MD (467k-atom system) auto-selects `OpenCL` and sustains
-**~10–11 ns/day** on the M-series GPU. `CUDA` is Nvidia-only; `CPU`/`Reference`
-are ~10–20× slower and reserved for CI determinism and tiny sanity runs.
-
-Scripts auto-select the fastest available platform; force one with
-`SILKEN_FORCE_PLATFORM=CPU` (CI uses this for reproducibility).
-
-**This means**: the Mac (OpenCL) handles development **and** the short-to-medium
-production runs we actually do (single MD trajectories up to ~10 ns ≈ a day).
-Reach for cloud GPU only for **large/parallel campaigns** (100+ ns, or many
-trajectories at once) per `docs/01_03 §3.4`:
-
-- GCP `g2-standard-12` (1× L4) — ~$1–2/h
-- AWS `g5.2xlarge` (1× A10G) — ~$1.20/h
-- AWS `p5.2xlarge` (1× H100) — ~$30/h (heavy MD only)
+Pinned to **Python 3.12** in `environment.yml`. The pin was chosen for conda-forge
+coverage of the L2–L4 chemistry stack, which left with Б1 (`00_07` DOC-T.131), and has
+not been re-argued since: the recorded env (`environment.computed.explicit.txt`) and the
+lock both sit on 3.12, and a move rides the next lock regeneration — which re-solves
+Python's patch level too (skill `dependency-update` #71).
 
 ## Adding a new dependency
 
@@ -195,6 +177,10 @@ trajectories at once) per `docs/01_03 §3.4`:
    conda-lock lock -f tools/in_silico/environment.yml \
      --lockfile tools/in_silico/conda-lock.yml -p linux-64 -p osx-arm64
    ```
+   ⚠️ A re-solve moves most of the lock to the newest builds of the day, not only the one you
+   added — numpy/scipy off the recorded env's versions and packages younger than the
+   release-age quarantine included; what to check before committing it — skill
+   `dependency-update` #71.
 3. Sync your local env to the new lock:
    `conda-lock install -n silken_md tools/in_silico/conda-lock.yml` — ⛔ where `silken_md`
    is the record, sync `silken_lock` instead (see *Reproducible install*).
@@ -204,9 +190,3 @@ trajectories at once) per `docs/01_03 §3.4`:
 Never `pip install` directly into the env without recording it in
 `environment.yml` — that breaks reproducibility for the rest of the team
 and the AI agents that consume this stack.
-
-## Why not GROMACS / NAMD?
-
-See `docs/01_03 §3.4` for the full rationale. TL;DR: OpenMM is Python-first,
-so AI agents (Claude, Copilot) can generate runnable simulation scripts
-end-to-end without us hand-writing GROMACS `.mdp` files.

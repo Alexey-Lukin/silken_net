@@ -170,12 +170,12 @@ Hardware Stream історично був «повільним» (друк ме�
 
 | Категорія | GUI-режим (для людини) | Code/API-driven (для агентів) |
 |---|---|---|
-| Chemistry | Gaussian / ORCA | **PySCF** (Python) — галузевий стандарт |
+| ~~Chemistry~~ — ⚫ знято Б1 (env — 2026-12-09) | — | хімія EBFC пішла з дерева разом із PySCF; тіло — тег `pre-reroot-2026-11-22` |
 | CAD parametric / TPMS | nTop Workbench, SolidWorks | **PicoGK** (C#, from-scratch) + **nTop Automate** (sweep готового шаблону) |
 | FEA mechanical (полімер, в’язкопружність, контакт) | ANSYS Workbench | **PyAnsys / PyMAPDL / PyDPF** (headless — **у партнера**) |
 | ~~FEA пружності ҐРАТКИ (лінійна, гомогенізація)~~ — ⚫ знято Б2 (крок CAD, 2026-12-06) | — | власний воксельний CG і верб `fea` пішли з ґраткою анода; тіло — тег `pre-b2-cut-2026-12-04` |
 | Електроніка: схема + SPICE | KiCad Schematic Editor · LTspice | **KiCad 10 `kicad-cli`** (ERC · SPICE-нетліст · рендер) + **ngspice** (вбудований у KiCad, з Python) · LTspice без вікна; межа — вендорські моделі, не інструмент — [`02_01 §7`](02_01_Hardware_Architecture_and_BOM) |
-| Molecular Dynamics | VMD, NAMD GUI | **OpenMM** (Python) — галузевий стандарт |
+| ~~Molecular Dynamics~~ — ⚫ знято Б1 (env і CI-смоук — 2026-12-09) | — | MD-тракт і OpenMM пішли з хімією EBFC; тіло — тег `pre-reroot-2026-11-22` |
 | Кінетика | (Custom GUIs) | **scipy/numpy** analytical models |
 
 **Ефект і його межа:** конвеєр дозволяє відшліфувати TRL 3 і підготувати хімічну/CAD-базу ПЕРЕД дорогим переходом на TRL 4, збиваючи R&D-бюджет на хімію в 5–10 разів, а на CAD-варіанти — в 10–20. ⚠️ Але за строгим NASA/ISO 16290 in-silico ≠ TRL 4 (§1 вище), тож «Zero-Lab gate PASSED» означає «TRL 3 повністю валідовано + GO фінансувати TRL 4», а НЕ «ми вже на TRL 4».

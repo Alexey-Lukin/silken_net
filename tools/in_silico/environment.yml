@@ -4,17 +4,6 @@ channels:
   - conda-forge
 dependencies:
   - python=3.12
-  # --- MD engine ---
-  - openmm>=8.1
-  - pdbfixer
-  - mdtraj>=1.10
-  # --- ligand parameterization (L2 step 2) ---
-  - rdkit>=2024.03
-  - openff-toolkit>=0.16
-  - openmmforcefields>=0.14
-  # --- L3 quantum chemistry (DFT) ---
-  - pyscf>=2.4
-  - geometric  # geomeTRIC optimizer for PySCF (pyscf.geomopt)
   # --- analysis / notebooks ---
   - matplotlib>=3.8
   - numpy>=1.26

@@ -52,7 +52,7 @@ from lib.constants import (
     REPO_ROOT,
     SLM_MIN_WALL_DEFAULT_MM,
 )
-from lib.utils import banner  # import-safe now (openmm is lazy in pick_platform)
+from lib.utils import banner
 
 OUT_DIR = CACHE_DIR / "mechanical"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
