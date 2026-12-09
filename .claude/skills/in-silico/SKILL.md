@@ -134,6 +134,7 @@ head, compressed, and what the rule forbids is in the body (instance — head of
 56. A stochastic acceptance test is judged over SEEDS, never on one noise draw
 57. A sequence you will order is a pinned FILE, never memory
 58. Before you edit a script, grep `00_07` for a leg deferred to ITS next edit — your edit is the event that leg waits for
+59. A sensor whose two channels sit at DIFFERENT distances from the source is judged per bound on the channel that binds it — the range on the NEARER, the sum rule on the FARTHER — and one gap for both widens every window by the split
 
 <!-- /INSILICO-MODIFYING-INDEX -->
 
