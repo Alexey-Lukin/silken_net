@@ -76,6 +76,8 @@
 
 ### Гілка B — Secure Element SE05x, baseline SE051C2 (mass production > 10k, SEC.6; скетч нижче = legacy ATECC-патерн)
 
+⊕ ⚖️ 2026-12-09: сімейство SE відкрито, SE05x — кандидат, не рішення ([`03_05 §3.7`](03_05_Hardware_Symmetric_Crypto_and_Security) ⊕; подання — [`00_07`](00_07_Action_Plan_Tracker) SE050-MIGRATION) — назви SE05x у цій гілці читаються як розрахунок для кандидата.
+
 ```
 [Завод]
   1. Reflow PCBA (ATECC608B запаяний; config zone та data zone обидві unlocked)
@@ -644,7 +646,7 @@ seal    = Ed25519_Sign(sk_cluster, message)    → 64 B (R ‖ S)
 - **Детермінізм несучий.** Пакет кампанії готують більше одного разу: `Ota::PackageStore` пакує при dispatch'і й ще раз, коли сторож `GatewayStalenessSweepWorker` перегріває кеш на промаху, а Королева ретранслює ті сегменти, що дотягнула. ECDSA з випадковим k дав би дві різні печатки однієї кампанії, трейлер зшився б із сегментів обох → вічний REJECT. Детермінований ECDSA (RFC 6979) вимагав би звіреної бекенд-реалізації або зберігання печатки на кампанію; Ed25519 детермінований за побудовою (nonce = H(prefix ‖ message)). Пін «повторне `prepare` = ті самі байти» — `ota_packager_service_spec`.
 - **Ключ лягає в той самий слот:** 32 Б Ed25519 — на місце `K_ota`; ключ P-256 (64 Б) вимагав би переносу макета сторінки 125 на обох боках (з +40 уже лежить KEYB).
 - **На хості — той самий код, що на кремнії:** перевірка — портабельний C (Monocypher, pinned submodule 4.0.3, ним уже підписує QATT Королева, L1; pin-policy [`03_01 §12.5`](03_01_Firmware_Lifecycle_and_DMA)), тож host-тести ганяють рівно те, що вшито; ECDSA на апаратному PKA (подання 2026-10-05) на хості не перевірявся б узагалі. Нових залежностей нуль.
-- Узгоджено з SE05x-ерою: природна крива там — теж Ed25519 ([`00_07` — SE050-MIGRATION](00_07_Action_Plan_Tracker)).
+- Узгоджено з SE05x-ерою: природна крива там — теж Ed25519 ([`00_07` — SE050-MIGRATION](00_07_Action_Plan_Tracker)). [⊕ 2026-12-09: ця підстава стала умовною — сімейство SE відкрито, SE05x лише кандидат, а поряд з ним у полі й P-256 ([`03_05 §3.7`](03_05_Hardware_Symmetric_Crypto_and_Security) ⊕); трьох підстав вище цей хід не зачіпає.]
 
 **Чому не лишили HMAC:** він дешевший (~0.3 КБ стеку, нуль флешу понад наявний `silken_sha256.h`, 3 блоки печатки замість 6), але per-cluster `K_ota` лише обмежував шкоду від витягнутого вузла ОДНИМ кластером, а не знімав її. Ціна асиметрії виміряна вище й платиться раз на кампанію.
 
@@ -839,7 +841,7 @@ Ota_Seal_Try_Finalize(buf, bytes_received, chunks_received, total_chunks,
 **Hardware-gated TODO:**
 - 👤 Реальний `STM32_Programmer_CLI` execution на STM32WLE5JC bench (зараз `EXECUTE=1` raise'ить `ProgrammerMissingError` без CLI у PATH). ✅ (2026-06-07) Software-половина доведена шим-інтеграцією: fake-CLI на PATH → повна Session через реальні subprocess'и (ok/verify-fail/rdp-fail + [FW.54] UID-verify pass/wrong-board, stop-on-fail, transcript) — `spec/services/factory_flashing/session_run_execute_path_spec.rb`; на bench лишається фізика SWD **+ звірити реальний формат `-r32`-виводу проти `UidReadout` парсера (RUNBOOK 1.3)**
 - 👤 Bitwarden Secrets Manager live API (`BitwardenAdapter#fetch_master_key` placeholder)
-- 🔗 Live SE I²C call в `SecureElementProvisioner` — eval-kit-gated (SE = **SE050**, SEC.6 ✅; `cryptoauthlib`→SE05x/`sss` код-міграція → [`00_07` — SE050-MIGRATION](00_07_Action_Plan_Tracker) (B))
+- 🔗 Live SE I²C call в `SecureElementProvisioner` — eval-kit-gated (SE = **SE050**, SEC.6 ✅ [⊕ ⚖️ 2026-12-09: сімейство SE відкрито, SE05x — кандидат, [`03_05 §3.7`](03_05_Hardware_Symmetric_Crypto_and_Security) ⊕]; `cryptoauthlib`→SE05x/`sss` код-міграція → [`00_07` — SE050-MIGRATION](00_07_Action_Plan_Tracker) (B))
 
 ---
 

@@ -137,7 +137,7 @@ third party has attested the telemetry.
 (mruby Float) compute Z from the same persisted state with identical Lorenz constants (owned in
 [`03_04`](03_04_mruby_Lorenz_Attractor.md)); a divergence beyond tolerance was meant to flag tampering — ⚠️ measured blind to the homeostasis forger (FW.66 leg 1, 2026-10-05): it woke honest trees with a desynchronised chain and never a forger who always claims homeostasis, so it now feeds its own counter, not the fraud P0; under the ratified branch (Б) Lorenz leaves the device, and this boundary is guarded by the CCM MIC + the replay bound SEC.40 + QATT + the E.60 raw-record anchor — ⚠️ leaf v2 landed 2026-10-11 (FW.66 S8) and commits to the IDENTITY of the raw CCM air frame, not to a measurement: the frame is ciphertext under a session key the ratchet destroys, so its MIC and contents are checkable only by the key holder while that key lives. Since FW.66 S8b (ratified 2026-10-11) the v2 leaf also carries what the server DERIVED from the frame — the EMA input of the points formula (the server's statement) and the frame's points before weighting (0 or the v2 formula of that input, frozen with the leaf version; their consistency is checked offline, not the input) — plus the sha256 of the Queen-signed QATT envelope of its batch; the lineage bundle carries those envelopes and the offline verifier checks their Ed25519 signatures (strict, S < L — SEC.43) under a key whose registration is recorded in the org AuditLog chain (the weekly anchor's leaf0 seals the heads of ALL AuditLog chains, and the bundle carries the path from its own organization's head — ARCH.122). The measurement itself stays issuer-asserted (the issuer holds the session keys), and since DOC-T.131 the bundle carries no tx amounts — it is built from anchor windows, not mints (the family coefficient and the E.64 bucket that turned leaf points into an amount sat outside the leaf and left with the wallet in the W1 cut) (DCI, SEC.11 in
 [`05_02`](05_02_Proof_of_Growth_Pipeline.md)). Per-device signing strengthens along the trust-origin ladder
-(L0 custodial → L1 gateway → L2 SE050 device).
+(L0 custodial → L1 gateway → L2 secure-element device; since 2026-12-09 the secure-element family is open, SE05x a candidate — [`03_05 §3.7`](03_05_Hardware_Symmetric_Crypto_and_Security.md)).
 
 ### Boundary D — Chainlink callback → minting trigger (removed)
 *Removed by the W5 cut* (`da4e3acae`, [`00_07`](00_07_Action_Plan_Tracker.md) DOC-T.131): the callback endpoint,
@@ -217,7 +217,7 @@ An assurance case is credible because it states what is **not** yet fully closed
   unauthenticated, so a whole-block replay of an old "healthy" packet is possible at the link layer. It is
   bounded today by DCI divergence + sanity bounds + the panic replay counter, and closed by the
   bench-gated **AES-128-CCM** path (`FW.2`). Canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md).
-- **L0-custodial device signing.** Until the per-device hardware key (L2, SE050) is provisioned, device
+- **L0-custodial device signing.** Until the per-device hardware key (L2, a secure element — family open since 2026-12-09, SE05x a candidate) is provisioned, device
   attestation is custodial/gateway-level (L1) — the backend is part of the trust base for device identity.
   Roadmap: SE050-MIGRATION in [`00_07`](00_07_Action_Plan_Tracker.md).
 - **RDP Level 2** (firmware read-out protection) is **pending** (SEC.2) — physical extraction of a deployed

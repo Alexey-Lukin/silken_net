@@ -93,7 +93,7 @@
 |---|---|---|
 | SWD | PA13 / PA14 | ✅ |
 | *резерв — лишити незайнятим (⚖️ 2026-11-01, [`02_01 §6`](02_01_Hardware_Architecture_and_BOM); задум — подієвий WKUP-вхід); ⛔ не розводити під інше без ⚖️ — і `SW_CTRL3` ключа RF, який зразок ST кладе саме сюди, перенести (пʼєзо зрізано — [`00_07`](00_07_Action_Plan_Tracker) HW.30)* | PA0 (WKUP1) | ✅ |
-| I²C1 — BME280 + SE05x ([`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security)) | PB6 (SCL) / PB7 (SDA) | ✅ |
+| I²C1 — BME280 + SE05x ([`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security); ⊕ ⚖️ 2026-12-09: сімейство SE не обрано, SE05x — кандидат, [`03_05 §3.7`](03_05_Hardware_Symmetric_Crypto_and_Security) ⊕) | PB6 (SCL) / PB7 (SDA) | ✅ |
 | Консоль (FT232RL) | PA2 / PA3 — USART2 або LPUART1 (USART1 на PB6/PB7 зайнятий I²C) | ✅ |
 | TCXO · LSE | PB0-VDD_TCXO · PC14/PC15 | ✅ |
 | АЦП-входи | PB2 (IN4) · PB3 (IN2) · PB4 (IN3) · PA10 (IN6) · PA11 (IN7) · PA12 (IN8) · PA15 (IN11); PA13/PA14 теж АЦП, але зайняті SWD | ✅ сім вільних |
