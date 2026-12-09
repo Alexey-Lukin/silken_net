@@ -35,6 +35,61 @@ RSpec.describe ClusterHealthCheckWorker, type: :worker do
         expect(Rails.logger).to have_received(:error).with(/tree-count drift.*##{cluster.id}/)
       end
 
+      # 🔴 [S2.4] Без скидання виправлений лічильник лишав ряд із останнім ненульовим числом до
+      # рестарту процесу, і правило `abs(…) > 0` горіло над подією, якої вже немає.
+      describe "the drift series" do
+        let(:gauge) { SilkenNet::Metrics::CLUSTER_TREE_COUNT_DRIFT }
+        let(:labels) { { cluster_id: cluster.id.to_s } }
+
+        before { allow(Rails.logger).to receive(:error) }
+
+        it "is reset to 0 by the first in-sync pass after the counter is fixed" do
+          create(:tree, cluster: cluster)
+          Cluster.where(id: cluster.id).update_all(active_trees_count: 99)
+          described_class.new.perform
+          expect(gauge.get(labels: labels)).to eq(-98) # ліхтар: ряд справді записано ненульовим
+
+          Cluster.where(id: cluster.id).update_all(active_trees_count: 1)
+          described_class.new.perform
+
+          expect(gauge.get(labels: labels)).to eq(0)
+        end
+
+        # Ставити нуль кожному звіреному кластеру — серія на кожен `cluster_id`, тобто кардинальність.
+        it "is never created for a cluster that has not drifted" do
+          create(:tree, cluster: cluster)
+
+          described_class.new.perform
+
+          expect(gauge.values).not_to have_key(labels)
+        end
+
+        # Скидання — справа ЦЬОГО кластера: чужий дрейф не дає звіреному кластеру ряду.
+        it "keeps the reset per cluster" do
+          other = create(:cluster, organization: organization)
+          create(:tree, cluster: other)
+          Cluster.where(id: other.id).update_all(active_trees_count: 99)
+          create(:tree, cluster: cluster)
+
+          described_class.new.perform
+
+          expect(gauge.get(labels: { cluster_id: other.id.to_s })).to eq(-98)
+          expect(gauge.values).not_to have_key(labels)
+        end
+
+        # Знімок пачки `find_each` старшає за прохід: дерево, додане після нього, без свіжого
+        # читання давало хибну розбіжність +1.
+        it "reads the counter fresh rather than from the batch snapshot" do
+          stale = Cluster.find(cluster.id)
+          create(:tree, cluster: cluster)
+
+          described_class.new.send(:audit_active_trees_count!, stale)
+
+          expect(Rails.logger).not_to have_received(:error).with(/tree-count drift/)
+          expect(gauge.values).not_to have_key(labels)
+        end
+      end
+
       # 🔴 Прилад не сміє валити прохід: без цього гарду збій метрики (Redis/registry)
       # зупиняв би перерахунок `health_index` ВСІХ наступних кластерів.
       it "never lets a broken probe abort the pass over the remaining clusters" do

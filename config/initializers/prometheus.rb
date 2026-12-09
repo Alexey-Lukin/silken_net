@@ -553,10 +553,11 @@ module SilkenNet
     # (live − cached). Ненульове означає, що екрани (API й сторінки кластера, договору,
     # організації, списки дерев і шлюзів) показують хибне число дерев. Нуль тут — стан
     # за побудовою (писачів в обхід колбеків не існує), тож будь-яке відхилення є подією,
-    # а не шумом.
+    # а не шумом (крім мілісекундного транзієнту звірки). Ряд народжується лише з розбіжністю, а звірений прохід того самого
+    # процесу скидає його в 0 (06_03 §2.9).
     CLUSTER_TREE_COUNT_DRIFT = REGISTRY.gauge(
       :silkennet_cluster_tree_count_drift,
-      docstring: "Live active-tree COUNT minus the denormalized active_trees_count (0 = in sync; nonzero means the displayed tree count is wrong)",
+      docstring: "Live active-tree COUNT minus the denormalized active_trees_count (absent = no drift recorded since process start; reset to 0 by the next in-sync pass; nonzero means the displayed tree count is wrong)",
       labels: [ :cluster_id ]
     )
 
