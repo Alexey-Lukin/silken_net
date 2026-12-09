@@ -132,7 +132,8 @@ RSpec.describe "Font delivery", type: :model do
 
   # [UI.1, ⚖️ 2026-08-20] Зовнішніх origin'ів у продовому CSS — НУЛЬ, і це
   # присуд, а не спостереження: carbon-weave текстура самохоститься (чужий хост
-  # уже флейкував браузерну CI-смугу — Ferrum::PendingConnectionsError), а
+  # уже флейкував браузерну CI-смугу — Ferrum::PendingConnectionsError; з cuprite
+  # 0.22 — Capybara::Cuprite::PendingConnectionsError), а
   # `importmap_locality_spec` стереже лише JS-імпорти, тож CSS-URL доти не
   # стеріг ніхто. Судиться ВЕСЬ compiled Tailwind-білд (зовнішній якір #67);
   # CARTO-тайли сюди не входять за побудовою — їх вантажить JS, не CSS.

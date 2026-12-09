@@ -15,7 +15,8 @@
 #   • Decor:    the carbon-weave texture is SELF-HOSTED since 2026-08-20
 #               (app/assets/images/carbon-weave.png — власна алгоритмічна
 #               генерація, не чужий PNG): зовнішній хост уже флейкував
-#               браузерну CI-смугу (Ferrum::PendingConnectionsError).
+#               браузерну CI-смугу (Ferrum::PendingConnectionsError; з
+#               cuprite 0.22 — Capybara::Cuprite::PendingConnectionsError).
 #   • Inline:   Leaflet sets style="" attributes on injected DOM nodes,
 #               so style-src must allow 'unsafe-inline' (CSP nonces do not
 #               cover inline style attributes — only <style> elements do).

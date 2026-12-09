@@ -33,7 +33,7 @@ RSpec.describe "Дротове дієслово не-GET сабміту", :js do
     visit_ok "/settings"
 
     browser = page.driver.browser
-    browser.network.clear(:traffic)
+    browser.network.clear_traffic
 
     fill_in "organization[billing_email]", with: "ops@example.com"
     click_button(type: "submit")
