@@ -46,10 +46,13 @@ module Trees
 
     def render_entries
       if @entries.empty?
+        # `p-4` (як у рядка події), не дефолтний `p-20`: скелетон фрейма не знає, чи стрічка порожня, тож
+        # порожній стан тримається коробки стрічки з однією подією (UI.21, `04_04 §8.2`).
         render Views::Shared::UI::EmptyState.new(
           title: t(".empty_title"),
           description: t(".empty_description"),
-          icon: "📜"
+          icon: "📜",
+          class: "p-4"
         )
       else
         div(class: "space-y-1") do

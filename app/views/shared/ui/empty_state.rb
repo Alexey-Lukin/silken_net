@@ -5,11 +5,15 @@ module Views
   module Shared
     module UI
       class EmptyState < ApplicationComponent
-        def initialize(title:, description: nil, icon: "○", colspan: nil)
+        # `class:` зливається через `tokens()` поверх дефолтної коробки — для споживача,
+        # чия коробка вже є довкола (хроніка в панелі `Trees::Show` бере `p-4`, бо
+        # `p-20` не вміщався в коробку її скелетона — `spec/features/skeleton_box_spec.rb`).
+        def initialize(title:, description: nil, icon: "○", colspan: nil, **attrs)
           @title       = title
           @description = description
           @icon        = icon
           @colspan     = colspan
+          @extra_class = attrs[:class]
         end
 
         def view_template
@@ -18,7 +22,7 @@ module Views
               td(colspan: @colspan, class: "p-10 text-center") { render_content }
             end
           else
-            div(class: "col-span-full p-20 border border-dashed border-gaia-border text-center transition-colors duration-300", role: "status") do
+            div(class: tokens("col-span-full p-20 border border-dashed border-gaia-border text-center transition-colors duration-300", @extra_class), role: "status") do
               render_content
             end
           end

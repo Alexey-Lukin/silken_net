@@ -25,16 +25,15 @@ require "rails_helper"
 #
 # 🔒 Стелі, названі поіменно:
 #   · висота судиться з допуском `height_tolerance_px` — вміст переносить рядки
-#     залежно від ширини (хеш транзакції, підпис власника балансу), а скелетон
+#     залежно від ширини (опис порожньої хроніки на 390 px), а скелетон
 #     переносів не знає; допуск ловить клас «загальний варіант не того розміру»,
-#     не піксельну точність;
-#   · хроніка дерева міряється з ОДНІЄЮ подією — скільки їх, скелетон знати не може.
-#     ⚠️ Доти тут стояло «на ПОРОЖНІЙ стрічці», і це було неправдою: фабрика транзакції
-#     за замовчуванням `confirmed`, тож хроніка несла один рядок мінту. Зріз W1
-#     (DOC-T.131) зняв транзакцію — і стрічка ВПЕРШЕ стала порожньою: EmptyState
-#     (270 px на 1024) проти скелетона з 5 рядків (144 px), Δh 126. Порожню хроніку
-#     ця спека не судить — та розбіжність лишається відкритою (`00_07` UI.21), а не
-#     прихованою: подію нижче поставлено, щоб міряти те, що міряли до зрізу;
+#     не піксельну точність; міряється англійська — довша локаль має запас допуску,
+#     а не власний вимір;
+#   · хроніка дерева міряється у двох станах — з ОДНІЄЮ подією і ПОРОЖНЯ (UI.21):
+#     скелетон не знає, котрий прийде, тож коробку тримають обидва. Довшу стрічку
+#     не судить ніщо — скільки подій, скелетон знати не може. Який стан прийшов,
+#     звіряє ліхтар за заголовком порожнього стану: фабрика, що почне створювати
+#     подію, тихо перетворила б «порожній» вимір на другий непорожній;
 #   · лише горизонтальний вихід кісток; одна тема (геометрія від теми не залежить);
 #   · лише lazy-фрейми сторінок — broadcast-стаби судять власні компонентні спеки.
 RSpec.describe "Скелетон lazy-фрейма займає коробку свого вмісту", :js do
@@ -57,6 +56,7 @@ RSpec.describe "Скелетон lazy-фрейма займає коробку �
         height: Math.round(box.height),
         chrome: cs && [cs.padding, cs.borderWidth, cs.backgroundColor, cs.boxShadow].join(' | '),
         gap: next ? Math.round(next.getBoundingClientRect().top - box.bottom) : null,
+        text: f.textContent,
         escaped: Array.from(f.querySelectorAll('.animate-pulse'))
           .filter((b) => b.getBoundingClientRect().right > box.right + 1).length,
         bones: f.querySelectorAll('.animate-pulse').length
@@ -75,6 +75,7 @@ RSpec.describe "Скелетон lazy-фрейма займає коробку �
   let!(:cluster)      { create(:cluster, organization: organization) }
   let!(:tree)         { create(:tree, cluster: cluster) }
   let!(:event)        { create(:ews_alert, :drought, tree: tree, cluster: cluster) }
+  let!(:silent_tree)  { create(:tree, cluster: cluster) }
 
   def measure(path, width)
     page.current_window.resize_to(width, 900)
@@ -87,8 +88,8 @@ RSpec.describe "Скелетон lazy-фрейма займає коробку �
     page.driver.browser.evaluate(measure_js, timeout: 10)
   end
 
-  def judge(content, placeholder, width)
-    at = "#{content['id'].sub(/_\d+\z/, '')}@#{width}"
+  def judge(content, placeholder, width, path)
+    at = "#{path} #{content['id'].sub(/_\d+\z/, '')}@#{width}"
     delta = content["height"] - placeholder["height"]
 
     [
@@ -107,27 +108,34 @@ RSpec.describe "Скелетон lazy-фрейма займає коробку �
     # ⊕ [DOC-T.131 · W1] Сторінки гаманця й транзакції (три lazy-фрейми з чотирьох) знято
     # разом із гаманцем; лишається хроніка дерева.
     pages = {
-      "/trees/#{tree.id}" => 1
+      "/trees/#{tree.id}" => { frames: 1, empty: false },
+      "/trees/#{silent_tree.id}" => { frames: 1, empty: true }
     }
+    empty_title = I18n.t("trees.chronicle.empty_title")
 
     failures = []
     measured = 0
 
     widths.each do |width|
-      pages.each do |path, frame_count|
+      pages.each do |path, expected|
+        expected => { frames:, empty: }
         loaded, skeleton = measure(path, width).values_at("loaded", "skeleton")
 
         # Ліхтар: фрейм, що не знайшовся, дав би нуль розбіжностей безкоштовно.
-        failures << "#{path}@#{width}: #{loaded.size} lazy-фреймів, очікувано #{frame_count}" if loaded.size != frame_count
+        failures << "#{path}@#{width}: #{loaded.size} lazy-фреймів, очікувано #{frames}" if loaded.size != frames
+        # Ліхтар стану: вимір не того стану стрічки зеленів би за чужий.
+        if loaded.any? { |f| f["text"].include?(empty_title) } != empty
+          failures << "#{path}@#{width}: стрічка #{empty ? 'не порожня' : 'порожня'}, очікувано протилежне"
+        end
 
         loaded.zip(skeleton).each do |content, placeholder|
           measured += 1
-          failures.concat(judge(content, placeholder, width))
+          failures.concat(judge(content, placeholder, width, path))
         end
       end
     end
 
-    expect(measured).to eq(widths.size * pages.values.sum)
+    expect(measured).to eq(widths.size * pages.values.sum { |p| p[:frames] })
     expect(failures).to be_empty, failures.join("\n")
   end
 end
