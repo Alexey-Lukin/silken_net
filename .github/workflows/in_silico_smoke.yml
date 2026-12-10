@@ -147,8 +147,9 @@ jobs:
     # only in-silico tests that need numpy/scipy. The OpenMM engine smoke (01) left with
     # the chemistry stack (00_07 DOC-T.131, Б1 / Р2).
     runs-on: ubuntu-latest
-    # 20 is a ceiling, not a measurement yet: the old chemistry env installed cold in ~8 min, this one is a
-    # fraction of its size, and the tests run in under a minute — the first cold run on CI is the measurement.
+    # 20 is a ceiling: the old chemistry env installed cold in ~8 min; the first run on the pruned lock built
+    # the env afresh (env-cache miss, packages from the download cache) and the whole job took under a
+    # minute (run 48407927803) — a run with no download cache at all is not measured.
     timeout-minutes: 20
 
     steps:
