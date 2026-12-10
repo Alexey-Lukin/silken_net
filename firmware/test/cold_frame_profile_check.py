@@ -53,13 +53,21 @@ class Sio:
     def __init__(self):
         self.out = 0
         self.oe = 0
+        self.sio = 0  # FUNCSEL = SIO: після скиду функція NULL, OE пад не веде — пін Hi-Z
         self.writes = []  # (мкс, адреса, значення) — для перевірки «фронт одним записом»
+
+    def state(self, n, oe=None, out=None):
+        oe = self.oe if oe is None else oe
+        out = self.out if out is None else out
+        b = 1 << n
+        if not (self.sio & b and oe & b):
+            return "hiz"
+        return "out1" if out & b else "out0"
 
     def _emit(self, before_oe, before_out):
         for n in range(30):
-            b = 1 << n
-            was = ("out1" if before_out & b else "out0") if before_oe & b else "hiz"
-            now = ("out1" if self.out & b else "out0") if self.oe & b else "hiz"
+            was = self.state(n, before_oe, before_out)
+            now = self.state(n)
             if was != now:
                 EVENTS.append((CLOCK.us, n, now))
 
@@ -86,16 +94,19 @@ class Pin:
     def __init__(self, n, mode=None, pull=None, value=None):
         self.n = n
         CLOCK.us += PIN_COST_US
-        oe, out = SIO.oe, SIO.out
+        if mode not in (Pin.IN, Pin.OUT):
+            return  # Pin(PIN_OW) для 1-Wire — шина, не гілка
         b = 1 << n
+        was = [SIO.state(k) for k in range(30)]
+        SIO.sio |= b
         if mode == Pin.IN:
             SIO.oe &= ~b
-        elif mode == Pin.OUT:
+        else:
             SIO.oe |= b
             SIO.out = (SIO.out | b) if value else (SIO.out & ~b)
-        else:
-            return
-        SIO._emit(oe, out)
+        for k in range(30):
+            if SIO.state(k) != was[k]:
+                EVENTS.append((CLOCK.us, k, SIO.state(k)))
 
     def value(self, v):
         oe, out = SIO.oe, SIO.out
@@ -136,7 +147,7 @@ def _sleep_ms(ms):
     CLOCK.us += int(ms * 1000)
 
 
-def load(path):
+def load(path, board="Raspberry Pi Pico with RP2040"):
     fake_time = types.SimpleNamespace(
         ticks_us=CLOCK.ticks_us,
         ticks_diff=lambda a, b: a - b,
@@ -154,9 +165,7 @@ def load(path):
     # скрипт імпортує ds18x20 ліниво, усередині temps(); повертається лише справжній time.
     real = {k: sys.modules.get(k) for k in ("time", "os", "gc")}
     sys.modules.update(stubs)
-    sys.modules["os"] = types.SimpleNamespace(
-        uname=lambda: types.SimpleNamespace(machine="Raspberry Pi Pico with RP2040")
-    )
+    sys.modules["os"] = types.SimpleNamespace(uname=lambda: types.SimpleNamespace(machine=board))
     try:
         spec = importlib.util.spec_from_file_location("cold_frame", path)
         mod = importlib.util.module_from_spec(spec)
@@ -177,7 +186,7 @@ def check(cond, what):
 
 
 def state_after(events, pin):
-    st = None
+    st = "hiz"  # після скиду пад — вхід: подій ще немає
     for _, n, s in events:
         if n == pin:
             st = s
@@ -209,6 +218,12 @@ def check_pulse(cf, amp):
     check(
         len({ev[i][0] for i in ons}) == 1,
         f"{amp} мА: фронт одним записом (гілки рівня TX увімкнулись в одну мить)",
+    )
+    tx_mask = sum(1 << p for p in tx_pins)
+    front = [w for w in SIO.writes if w[0] == t_on and w[1] == SIO_OE_SET]
+    check(
+        len(front) == 1 and front[0][2] & tx_mask == tx_mask,
+        f"{amp} мА: рівно один запис OE_SET на фронті з усіма гілками рівня",
     )
     sync_idx, sync_ev = first(ev, lambda e: e[1] == cf.PIN_SYNC and e[2] == "out1")
     check(sync_ev is not None and sync_idx > on_idx, f"{amp} мА: SYNC піднявся після фронту кадру")
@@ -252,6 +267,13 @@ def main():
     if len(sys.argv) != 2:
         print(__doc__)
         return 2
+    # захист: не на RP2040 скрипт мусить відмовити ДО будь-якого запису в регістри
+    try:
+        load(sys.argv[1], board="Raspberry Pi Pico 2 with RP2350")
+        check(False, "RP2350: скрипт не відмовив")
+    except RuntimeError:
+        pass
+    check(not SIO.writes and not EVENTS, "RP2350: відмова до запису в регістри")
     cf = load(sys.argv[1])
     rx, t43, t53 = cf.PIN_RX, cf.PIN_TX43, cf.PIN_TX53
     check(len({rx, t43, t53, cf.PIN_SYNC, cf.PIN_OW}) == 5, "піни різні")
