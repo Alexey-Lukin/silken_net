@@ -34,9 +34,9 @@ MONOCYPHER_SRC = ../extern/monocypher/src
 MONOCYPHER_C   = $(MONOCYPHER_SRC)/monocypher.c $(MONOCYPHER_SRC)/optional/monocypher-ed25519.c
 MONOCYPHER_INC = -I$(MONOCYPHER_SRC) -I$(MONOCYPHER_SRC)/optional
 
-.PHONY: all queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal logger_readout ktr_stand pot_dendro ota_sha_guard pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty coverage size-check asan clean standby_wake
+.PHONY: all queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal logger_readout ktr_stand cold_frame pot_dendro ota_sha_guard pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty coverage size-check asan clean standby_wake
 
-all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal logger_readout ktr_stand pot_dendro ota_sha_guard pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty standby_wake
+all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal logger_readout ktr_stand cold_frame pot_dendro ota_sha_guard pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty standby_wake
 # Склад списку судиться в обидва боки: кожне слово має правило, і кожне правило сюїти
 # (`імʼя: $(BINDIR)/test_…`) стоїть у списку. Без цього друкарська помилка тиха: те саме слово
 # стоїть у .PHONY, тож make бачить законну порожню ціль (мовчки, exit 0), і сюїта просто перестає
@@ -138,6 +138,12 @@ logger_readout: $(BINDIR)/test_logger_journal
 # трубою з консоллю образу (`test_logger_journal --console-serve`); CSV звіряється з відданим швом measure.
 ktr_stand: $(BINDIR)/test_logger_journal
 	@$(PYTHON) ktr_stand_parity.py ./$(BINDIR)/test_logger_journal ../scripts/bench/07_ktr_stand.py
+
+# [HW.54] генератор профілю стенда холодного першого кадру (scripts/bench/09_cold_frame_profile.py,
+# MicroPython на RP2040): суха репетиція з заглушками machine/onewire/ds18x20 — порядок пінів,
+# тривалості проти присуду, сторож, зависання. Рівні струму й фронт судить стенд, не ця ціль.
+cold_frame:
+	@$(PYTHON) cold_frame_profile_check.py ../scripts/bench/09_cold_frame_profile.py
 
 pot_dendro: $(BINDIR)/test_pot_dendro
 	@./$(BINDIR)/test_pot_dendro
