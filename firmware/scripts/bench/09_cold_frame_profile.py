@@ -11,16 +11,24 @@ docs/protocols/hardware/cold_frame_bench_sheet.md; тут лише профіл�
     cf.hold("rx")       # калібрування: рівень тримається до HOLD_MAX_S (Ctrl-C — теж off)
     cf.temps()          # [(ROM, °C), …] обох DS18B20 — запиши, котрий ROM на якому елементі
     cf.pulse(53)        # крок 1 дерева аркуша; cf.pulse(43) — крок 2
-Після pulse() плата перезавантажується сторожовим таймером — штатно: зависання з піном у HIGH
-скидає її, а скид повертає піни у високий імпеданс, і стік стає на нуль (дільник уставки).
+Після pulse() плата перезавантажується сторожовим таймером за ≈ 2 с — штатно: зависання з піном
+у HIGH скидає її, а скид повертає піни у високий імпеданс, і стік стає на нуль (дільник уставки).
+REPL при цьому обривається — перепідключитись і знову `import cold_frame as cf`; hold() у ці 2 с не
+запускати. hold() сторожа не має — лише без елемента. Якщо DS18B20 не відповідає, pulse() падає ДО
+кадру (temps() кидає виняток) — кадр не йде. Скрипт — лише для RP2040: пише в регістри SIO.
 
 Суха репетиція послідовності пінів без плати: `make -C firmware/test cold_frame`
 (firmware/test/cold_frame_profile_check.py — заглушки machine/onewire/ds18x20 і фальшивий годинник).
 """
 
+import gc
+import os
 import time
 
-from machine import WDT, Pin
+from machine import WDT, Pin, mem32
+
+if "RP2040" not in os.uname().machine:
+    raise RuntimeError("лише RP2040: адреси SIO нижче — з паспорта RP2040")
 
 PIN_RX = 2  # GP2 — гілка RX (16.6 мА); піни — [вибір] аркуша §2
 PIN_TX43 = 3  # GP3 — разом із RX дає 43 мА
@@ -41,30 +49,47 @@ LEVELS = {
 }
 TX_LEVEL = {43: "tx43", 53: "tx53"}
 
+# Гілки перемикає ОДИН запис у регістри SIO — паспорт RP2040, «IOPORT Registers»: SIO_BASE
+# 0xd0000000, GPIO_OUT_SET +0x014, GPIO_OE_SET +0x024, GPIO_OE_CLR +0x028. Засувка OUT стоїть у 1,
+# гілку вмикає лише OE: так фронт кадру — одна шина, без сходинки трьох Pin(), а неактивна гілка —
+# високий імпеданс, не LOW (LOW поставив би її резистор паралельно резистору вузла й зсунув рівні,
+# на яких калібрували сусідні гілки).
+_SIO = 0xD0000000
+_OUT_SET = _SIO + 0x014
+_OE_SET = _SIO + 0x024
+_OE_CLR = _SIO + 0x028
 
-def _hiz(n):
-    # Неактивна гілка — високий імпеданс, не LOW: LOW поставив би її резистор паралельно
-    # резистору вузла й зсунув рівні, на яких калібрували сусідні гілки.
-    Pin(n, Pin.IN, None)
+
+def _mask(pins):
+    return sum(1 << n for n in pins)
+
+
+_ALL = _mask(_BRANCHES)
+
+
+def _setup():
+    for n in _BRANCHES:
+        Pin(n, Pin.OUT, value=0)  # FUNCSEL = SIO; LOW на мить лише тягне вузол уставки до нуля
+    mem32[_OE_CLR] = _ALL
+    mem32[_OUT_SET] = _ALL
 
 
 def _drive(level):
-    on = LEVELS[level]
-    for n in _BRANCHES:
-        if n in on:
-            Pin(n, Pin.OUT, value=1)
-        else:
-            _hiz(n)
+    on = _mask(LEVELS[level])
+    mem32[_OE_SET] = on
+    mem32[_OE_CLR] = _ALL & ~on
 
 
 def off():
-    for n in _BRANCHES:
-        _hiz(n)
+    mem32[_OE_CLR] = _ALL
     Pin(PIN_SYNC, Pin.OUT, value=0)
 
 
 def hold(level, seconds=60):
-    """Калібрування: тримати рівень level ("rx" · "tx43" · "tx53") seconds секунд, потім off."""
+    """Калібрування: тримати рівень level ("rx" · "tx43" · "tx53") seconds секунд, потім off.
+
+    Сторожа тут немає — лише без елемента (Korad на місці тракту, аркуш §3 крок 1).
+    """
     if level not in LEVELS:
         raise ValueError("level: rx · tx43 · tx53")
     if not 0 < seconds <= HOLD_MAX_S:
@@ -95,6 +120,7 @@ def pulse(amp):
     t = temps()  # до сторожа: перетворення бере 750 мс
     wdt = WDT(timeout=WDT_MS)
     sync = Pin(PIN_SYNC, Pin.OUT, value=0)
+    gc.collect()  # прибирання купи — до кадру, не посеред нього
     try:
         t0 = time.ticks_us()
         _drive(TX_LEVEL[amp])
@@ -114,4 +140,5 @@ def pulse(amp):
     print(f"#P,{amp},{cells},{time.ticks_diff(t1, t0)},{time.ticks_diff(t2, t1)}")
 
 
+_setup()
 off()

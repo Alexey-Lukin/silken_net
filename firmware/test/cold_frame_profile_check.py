@@ -22,7 +22,10 @@ STEP_US = 50  # кожне читання ticks_us просуває фальши
 # «Стенд холодного першого кадру»: 226.3 мс (`ruby tools/firmware/lora_airtime.rb pl=30`) і хвіст 0.6 с.
 VERDICT_TX_US = 226300
 VERDICT_RX_US = 600000
-WDT_CEIL_MS = 8000  # сторож RP2040 не довший; кадр і хвіст мусять у нього влазити
+WDT_CEIL_MS = 8000  # консервативно нижче межі сторожа rp2 (≈ 8.3 с); кадр і хвіст мусять у нього влазити
+HOLD_CEIL_S = 120  # стеля статичного рівня калібрування — аркуш §3 крок 1, незалежно від сталої скрипта
+PIN_COST_US = 10  # ціна одного конструктора Pin(): без неї сходинка трьох Pin() на фронті була б невидима
+SIO_OUT_SET, SIO_OE_SET, SIO_OE_CLR = 0xD0000014, 0xD0000024, 0xD0000028  # паспорт RP2040, IOPORT
 
 
 class Clock:
@@ -44,22 +47,65 @@ EVENTS = []  # (мкс, пін, стан): стан ∈ {"hiz", "out0", "out1"}
 WDTS = []
 
 
+class Sio:
+    """Засувки OUT і OE RP2040: подія на пін лише тоді, коли змінюється його вихід."""
+
+    def __init__(self):
+        self.out = 0
+        self.oe = 0
+        self.writes = []  # (мкс, адреса, значення) — для перевірки «фронт одним записом»
+
+    def _emit(self, before_oe, before_out):
+        for n in range(30):
+            b = 1 << n
+            was = ("out1" if before_out & b else "out0") if before_oe & b else "hiz"
+            now = ("out1" if self.out & b else "out0") if self.oe & b else "hiz"
+            if was != now:
+                EVENTS.append((CLOCK.us, n, now))
+
+    def __setitem__(self, addr, val):
+        self.writes.append((CLOCK.us, addr, val))
+        oe, out = self.oe, self.out
+        if addr == SIO_OUT_SET:
+            self.out |= val
+        elif addr == SIO_OE_SET:
+            self.oe |= val
+        elif addr == SIO_OE_CLR:
+            self.oe &= ~val
+        else:
+            raise AssertionError(f"запис за чужою адресою 0x{addr:08x}")
+        self._emit(oe, out)
+
+
+SIO = Sio()
+
+
 class Pin:
     IN, OUT = 0, 1
 
     def __init__(self, n, mode=None, pull=None, value=None):
         self.n = n
+        CLOCK.us += PIN_COST_US
+        oe, out = SIO.oe, SIO.out
+        b = 1 << n
         if mode == Pin.IN:
-            EVENTS.append((CLOCK.us, n, "hiz"))
+            SIO.oe &= ~b
         elif mode == Pin.OUT:
-            EVENTS.append((CLOCK.us, n, f"out{1 if value else 0}"))
+            SIO.oe |= b
+            SIO.out = (SIO.out | b) if value else (SIO.out & ~b)
+        else:
+            return
+        SIO._emit(oe, out)
 
     def value(self, v):
-        EVENTS.append((CLOCK.us, self.n, f"out{1 if v else 0}"))
+        oe, out = SIO.oe, SIO.out
+        b = 1 << self.n
+        SIO.out = (SIO.out | b) if v else (SIO.out & ~b)
+        SIO._emit(oe, out)
 
 
 class WDT:
-    def __init__(self, timeout):
+    def __init__(self, *, timeout):  # на rp2 перший позиційний — id, тож timeout лише ключем
         self.timeout = timeout
         self.feeds = 0
         WDTS.append(self)
@@ -98,21 +144,25 @@ def load(path):
         sleep_ms=_sleep_ms,
     )
     stubs = {
-        "machine": types.SimpleNamespace(Pin=Pin, WDT=WDT),
+        "machine": types.SimpleNamespace(Pin=Pin, WDT=WDT, mem32=SIO),
+        "gc": types.SimpleNamespace(collect=lambda: None),
         "onewire": types.SimpleNamespace(OneWire=lambda pin: object()),
         "ds18x20": types.SimpleNamespace(DS18X20=DS18X20),
         "time": fake_time,
     }
     # machine · onewire · ds18x20 у CPython не існують, тож їхні заглушки лишаються в sys.modules:
     # скрипт імпортує ds18x20 ліниво, усередині temps(); повертається лише справжній time.
-    real_time = sys.modules.get("time")
+    real = {k: sys.modules.get(k) for k in ("time", "os", "gc")}
     sys.modules.update(stubs)
+    sys.modules["os"] = types.SimpleNamespace(
+        uname=lambda: types.SimpleNamespace(machine="Raspberry Pi Pico with RP2040")
+    )
     try:
         spec = importlib.util.spec_from_file_location("cold_frame", path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
     finally:
-        sys.modules["time"] = real_time
+        sys.modules.update(real)
     return mod
 
 
@@ -156,6 +206,10 @@ def check_pulse(cf, amp):
         return
     on_idx = max(ons)
     t_on = ev[on_idx][0]
+    check(
+        len({ev[i][0] for i in ons}) == 1,
+        f"{amp} мА: фронт одним записом (гілки рівня TX увімкнулись в одну мить)",
+    )
     sync_idx, sync_ev = first(ev, lambda e: e[1] == cf.PIN_SYNC and e[2] == "out1")
     check(sync_ev is not None and sync_idx > on_idx, f"{amp} мА: SYNC піднявся після фронту кадру")
     # перехід TX → RX: перша гілка поза RX іде в hiz, RX лишається HIGH
@@ -178,8 +232,8 @@ def check_pulse(cf, amp):
     check(VERDICT_TX_US <= tx < VERDICT_TX_US + 20 * STEP_US, f"{amp} мА: кадр {tx} мкс проти присуду {VERDICT_TX_US}")
     check(VERDICT_RX_US <= rx < VERDICT_RX_US + 20 * STEP_US, f"{amp} мА: хвіст {rx} мкс проти присуду {VERDICT_RX_US}")
     for p in branches:
-        check(state_after(ev, p) == "hiz", f"{amp} мА: гілка GP{p} наприкінці у високому імпедансі")
-    check(state_after(ev, cf.PIN_SYNC) == "out0", f"{amp} мА: SYNC наприкінці 0")
+        check(state_after(EVENTS, p) == "hiz", f"{amp} мА: гілка GP{p} наприкінці у високому імпедансі")
+    check(state_after(EVENTS, cf.PIN_SYNC) == "out0", f"{amp} мА: SYNC наприкінці 0")
     if amp == 43:
         check(
             not any(n == cf.PIN_TX53 and s == "out1" for _, n, s in ev),
@@ -199,6 +253,14 @@ def main():
         print(__doc__)
         return 2
     cf = load(sys.argv[1])
+    rx, t43, t53 = cf.PIN_RX, cf.PIN_TX43, cf.PIN_TX53
+    check(len({rx, t43, t53, cf.PIN_SYNC, cf.PIN_OW}) == 5, "піни різні")
+    check(
+        {"rx": (rx,), "tx43": (rx, t43), "tx53": (rx, t43, t53)} == cf.LEVELS,
+        "склад рівнів: rx ⊂ tx43 ⊂ tx53",
+    )
+    check(cf.TX_LEVEL == {43: "tx43", 53: "tx53"}, "амплітуди 43 і 53 — свої рівні")
+    check(0 < cf.HOLD_MAX_S <= HOLD_CEIL_S, f"стеля калібрування {cf.HOLD_MAX_S} с ≤ {HOLD_CEIL_S}")
     for p in (cf.PIN_RX, cf.PIN_TX43, cf.PIN_TX53):
         check(state_after(EVENTS, p) == "hiz", f"імпорт: гілка GP{p} у високому імпедансі")
 
@@ -217,7 +279,7 @@ def main():
     ev = EVENTS[mark:]
     check(any(s == "out1" for _, _, s in ev), "зависання: кадр устиг початись")
     for p in (cf.PIN_RX, cf.PIN_TX43, cf.PIN_TX53):
-        check(state_after(ev, p) == "hiz", f"зависання: гілка GP{p} відпущена")
+        check(state_after(EVENTS, p) == "hiz", f"зависання: гілка GP{p} відпущена")
 
     # невідома амплітуда — жодна гілка не піднімається
     mark = len(EVENTS)
@@ -233,7 +295,7 @@ def main():
     cf.hold("tx53", 1)
     ev = EVENTS[mark:]
     check(all(any(n == p and s == "out1" for _, n, s in ev) for p in cf.LEVELS["tx53"]), "hold: усі три гілки піднято")
-    check(all(state_after(ev, p) == "hiz" for p in cf.LEVELS["tx53"]), "hold: усі три гілки відпущено")
+    check(all(state_after(EVENTS, p) == "hiz" for p in cf.LEVELS["tx53"]), "hold: усі три гілки відпущено")
     for bad in (("tx53", cf.HOLD_MAX_S + 1), ("tx53", 0), ("bogus", 1)):
         try:
             cf.hold(*bad)
