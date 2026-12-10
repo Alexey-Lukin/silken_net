@@ -85,24 +85,6 @@ paths-filter (the path list lives in the workflow, not here):
 > `osx-arm64`) → bit-reproducible envs. Repo-wide pin-policy home:
 > [`docs/03_01_Firmware_Lifecycle_and_DMA.md §12.5`](../../docs/03_01_Firmware_Lifecycle_and_DMA.md).
 
-## The AlphaFold 3 structure in the tree
-
-`docs/protocols/ebfc/in_silico/dgrGcGDH_AF3.pdb` is an AlphaFold 3 Server prediction of deglycosylated
-FAD-GDH (dgrGcGDH from *Glomerella cingulata*) with its FAD cofactor; the server job — its request, the
-five models, their confidences and the output terms of use — is kept in
-`docs/protocols/ebfc/in_silico/alphafold3/`. It was the input of the OpenMM engine smoke; no script reads
-it since that smoke left with the chemistry stack, and what happens to the set and its carve-out in
-[`NOTICE`](../../NOTICE) is an open decision (`00_07` DOC-T.131). The recipe below is how it was made.
-
-1. Go to [AlphaFold 3 Server](https://alphafoldserver.com/) and sign in
-   with a Google account (free for academic/non-commercial use).
-2. Take the dgr-mutant sequence from the job request in `alphafold3/` (UniProt **G8E4B5**,
-   FAD-GDH *G. cingulata*, 600 aa, its 11 N-X-S/T sequons mutated N→Q).
-3. Create a new AF3 job:
-   - **Protein**: paste the dgr-mutant sequence (600 aa, monomer)
-   - **Ligand**: add FAD (CCD code `FAD`)
-4. Submit and wait (~5 min). Download the top-ranked PDB → `dgrGcGDH_AF3.pdb`.
-
 ## Quickstart (one-time setup)
 
 ```bash

@@ -58,33 +58,33 @@ THIRD-PARTY COMPONENTS - separate terms apply (NOT under the licenses above)
 AlphaFold 3 Server outputs - NON-COMMERCIAL, under their own Terms:
     docs/protocols/ebfc/in_silico/alphafold3/**   (5 model CIFs + summaries + job_request)
     docs/protocols/ebfc/in_silico/dgrGcGDH_AF3.pdb (a Derivative of the above)
-  Provided under the AlphaFold Server Output Terms of Use
-  (docs/protocols/ebfc/in_silico/alphafold3/terms_of_use.md ;
-   https://alphafoldserver.com/output-terms) - non-commercial use, with the
-  notice those Terms require. EXCLUDED from the CC-BY-SA-4.0 grant. AF3 permits
+  are no longer in the working tree: removed on 2026-12-10 by the founder's decision,
+  after their last reader left the tree on 2026-12-09. They remain in this
+  repository's history (tag pre-reroot-2026-11-22 and every revision up to the
+  removal), where this exclusion keeps covering them. Provided under the AlphaFold
+  Server Output Terms of Use (alphafold3/terms_of_use.md in that history;
+  https://alphafoldserver.com/output-terms) - non-commercial use, with the notice
+  those Terms require. EXCLUDED from the CC-BY-SA-4.0 grant. AF3 permits
   open-source release + scientific publication of outputs (their restriction #1),
-  which is how they appear here.
-    Beyond mere presence, the in-silico pipeline also USES the predicted structure
-    as an MD/DFT input (an R&D step). For whoever ran the job (job_request
-    "dialect": "alphafoldserver"), that use is governed not by the Output Terms
-    but by the AlphaFold Server Additional Terms of Service and Prohibited Use
-    Policy (both May 8, 2024; the Output Terms say so themselves,
-    terms_of_use.md lines 17-19). Their item 1 prohibits use "in connection
-    with any commercial activities" (journalism only); the "scientific
-    publication, open source release" exception sits only in the sub-item on
-    sharing Output with a commercial organization. Our position: (a) whether
-    pre-commercial R&D of a project that plans a commercial service is such
-    use is OPEN and put to counsel (docs/protocols/legal/securities_review.md,
-    Block 5 item 4); the open-source-release limb covers sharing the outputs
-    here, not our own use; the governing law of the Google terms is
-    California, subject to local law; (b) our MD is
-    stability simulation (RMSD / Rg / D_eff), NOT a protein-ligand binding-or-
-    interaction predictor of the Glide/AutoDock class named in restriction #2.
-    Residual interpretive risk is accepted at this pre-commercial stage. Mitigation
-    if the position ever changes: the target sequence lives in
-    alphafold3/fold_dgrgcgdh_fad_v1_job_request.json → an open-weight ESMFold
-    re-prediction can replace the AF3 structure in the R&D path, leaving AF3 outputs
-    for publication-benchmark only (tracked in docs/00_07, HW.5.IS).
+  which is how they appear in that history.
+    Beyond mere presence, the in-silico pipeline USED the predicted structure as an
+    MD/DFT input (an R&D step) from 2026-05-24 until 2026-12-09; nothing in the tree
+    uses it now. For whoever ran the job (job_request "dialect": "alphafoldserver"),
+    that use was governed not by the Output Terms but by the AlphaFold Server
+    Additional Terms of Service and Prohibited Use Policy (both May 8, 2024; the
+    Output Terms say so themselves, terms_of_use.md lines 17-19). Their item 1
+    prohibits use "in connection with any commercial activities" (journalism only);
+    the "scientific publication, open source release" exception sits only in the
+    sub-item on sharing Output with a commercial organization. Our position: (a)
+    whether pre-commercial R&D of a project that planned a commercial service was
+    such use is OPEN and put to counsel, for that past use only
+    (docs/protocols/legal/securities_review.md, Block 5 item 4); the
+    open-source-release limb covers sharing the outputs, not our own use; the
+    governing law of the Google terms is California, subject to local law; (b) our
+    MD was stability simulation (RMSD / Rg / D_eff), NOT a protein-ligand
+    binding-or-interaction predictor of the Glide/AutoDock class named in
+    restriction #2. Residual interpretive risk is accepted at this pre-commercial
+    stage.
 
 Aggrescan3D (standalone release) - NON-COMMERCIAL, under its own licence:
     INSTALLED AND RUN 2026-10-04. Its output and everything named below with it -

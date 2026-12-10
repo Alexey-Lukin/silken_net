@@ -57,7 +57,7 @@ description: "Use when working on the silken_net legal / business / academic-par
 
 <!-- LEGAL-DOMAIN-INDEX:AUTO — generated from domain_rules.md by `ruby scripts/guard_craft_index.rb --write`; edit rules THERE, never here -->
 
-1. AF3 carve-out: виходи AlphaFold-3 лишаються під non-commercial Terms і виключені з CC-BY-SA — не «спрощуй» ліцензійну матрицю, стираючи цей виняток
+1. AF3 carve-out: виходи AlphaFold-3, що лишились в ІСТОРІЇ репо, — під non-commercial Terms і виключені з CC-BY-SA; з робочого дерева їх знято (⚖️ founder 2026-12-10), а виняток у `/NOTICE` тримає історію — не «спрощуй» ліцензійну матрицю, стираючи цей виняток
 2. Бренд один — SilkenNet; друге, федеративне імʼя знято повністю (⚖️ founder 2026-10-04, [`00_02 §5`](../../../docs/00_02_Academic_Integration_and_IP.md))
 3. Procurement — це ДВА workflow, не один: R&D-RFQ (`protocols/procurement/`) ⊥ production-procurement (Frame Agreement, `02_06 §8`)
 4. Лист вендорові чи лабі не сміє вирішити відкритий ⚖️ тим, ЩО він просить — питай про ОБИДВІ гілки; а ратифікований ⚖️ робить хибним кожен пункт листа, що досі питає обидві
