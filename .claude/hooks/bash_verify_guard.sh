@@ -477,11 +477,62 @@ body with `01_02:177` inside"'
   t "I: the archive hint survives a queued A warning [OPS.45]" warn-i \
     $'bin/rspec spec/x_spec.rb 2>&1 | tail -1; python3 - <<\'PY\'\np=\'docs/00_07_Action_Plan_Tracker.md\'; s=open(p,encoding=\'utf-8\').read()\nopen(p,\'w\',encoding=\'utf-8\').write(s+\'\\n| FIXT.9 | **закрито** | `00_06 §3` |\')\nPY'
 
+  # ── rule J · both arms + the segment's edge + the per-act key + its cost ──
+  # The negative arm carries the dialect boundary measured on 2026-12-10: default
+  # BRE and -P honour the escapes on this machine, plain grep -E is another engine,
+  # and an escape in the NEXT command of the line belongs to that command — each of
+  # these silenced here is a correct call.
+  t "J: git grep -E with \\b warns" warn \
+    "git grep -n -E 'HW\\.22\\b' -- docs"
+  t "J: clustered short flags (-nIE) warn" warn \
+    "git grep -nIE 'v?0\\.74\\b' -- .github docs"
+  t "J: an alternation's bare | does not cut the segment" warn \
+    'git grep -n -E "HW\.(22|33)\b" -- . | cut -c1-80'
+  t "J: \\d under -E warns (the class is every GNU escape)" warn \
+    "git grep -c -E 'HW\\.\\d\\d' -- docs"
+  t "J: --extended-regexp warns" warn \
+    "git grep -n --extended-regexp '\\bESR\\b' -- docs"
+  t "J: inside \$( ) warns" warn \
+    "n=\$(git grep -cE 'x\\b' -- docs); echo \"\$n\""
+  t "J: -P stays silent" silent \
+    "git grep -n -P 'HW\\.22\\b' -- docs"
+  t "J: default BRE stays silent" silent \
+    "git grep -n 'HW\\.22\\b' -- docs"
+  t "J: -E with no escape stays silent" silent \
+    "git grep -n -w -E 'HW\\.22' -- docs"
+  t "J: plain grep -E (another engine) stays silent" silent \
+    "grep -nE '\\bfoo\\b' notes.txt"
+  t "J: an escape in the NEXT pipe stage stays silent" silent \
+    "git grep -nE 'foo' -- docs | grep -c '\\bx'"
+  t "J: an escape after ; in another command stays silent" silent \
+    "git grep -nE 'foo' -- docs; grep -E '\\bx' notes.txt"
+  t "J: a mention inside a -m string stays silent" silent \
+    "git commit -m \"note: git grep -E 'x\\b' was blind\" --dry-run"
+  T_SID="selftest-$$-jkey"
+  t "J: per-act key — first call warns" warn \
+    "git grep -nE 'alpha\\b' -- docs"
+  t "J: per-act key — another call, same session, warns again" warn \
+    "git grep -nE 'beta\\b' -- docs"
+  t "J: per-act key — the same call again stays silent" silent \
+    "git grep -nE 'alpha\\b' -- docs"
+  t "J: per-act key — the same segment behind another pipe stays silent" silent \
+    "git grep -nE 'alpha\\b' -- docs | head -3"
+  t "J: per-act key — a NEW offending segment after a spent one warns" warn \
+    "git grep -nE 'alpha\\b' -- docs | wc -l; git grep -nE 'gamma\\b' -- docs"
+  unset T_SID
+  gchain="git grep -n x -- docs"
+  for ((k = 0; k < 1500; k++)); do gchain+=" && git grep -n x -- docs"; done
+  SECONDS=0
+  t "J: 1500-link git grep chain stays silent" silent "$gchain"
+  n=$((n + 1))
+  if (( SECONDS < 4 )); then printf '  ✓ %-36s %ss < 4s\n' "J: …and is judged within budget" "$SECONDS"
+  else printf '  ✗ %-36s took %ss (budget 4s)\n' "J: …and is judged within budget" "$SECONDS"; fails=$((fails + 1)); fi
+
   if (( fails > 0 )); then
     echo "bash_verify_guard --selftest: ${fails}/${n} FAILED"
     exit 1
   fi
-  echo "bash_verify_guard --selftest: OK (${n} cases — rules D, E, F, H and I all arms + smoke over A/B/C/backtick/rg)"
+  echo "bash_verify_guard --selftest: OK (${n} cases — rules D, E, F, H, I and J all arms + smoke over A/B/C/backtick/rg)"
   exit 0
 fi
 
@@ -1039,6 +1090,65 @@ fi
 if hit "$cmd" -qE '(^|[;&|(]|[[:space:]])(until|while)[[:space:]]' &&
    hit "$cmd" -qE '\bp(grep|kill)[[:space:]]+-[a-zA-Z]*f[a-zA-Z]*[[:space:]]+["'"'"']?[^"'"'"'$[:space:]]'; then
   warn pgrep-wait-loop '[bash-guard] A wait-loop polls `pgrep -f <literal>`. The loop'"'"'s own command line contains that literal, so a SECOND process carrying it — most often another copy of this waiter, and the detached shells of earlier Bash calls linger — keeps them all alive forever, while each poll reads as "still running". Wait on the ARTIFACT instead (`until grep -q "<verdict>" out.log; do sleep N; done`), or match the executable name with `pgrep -x`. Measured: a lone loop DOES exit; the failure needs company. (Fires once per session.)'
+fi
+
+# ── J · WARN · `git grep -E` with a GNU escape — `\b \B \d \D \s \S \w \W \< \>` ─
+# On macOS git compiles ERE through regcomp WITHOUT the enhanced syntax (it turns
+# that on for BRE only), and plain ERE reads `\X` as the letter X: the pattern
+# searches for something else, and the count is wrong in EITHER direction — a
+# `\b` usually yields zero (`foo\b` looks for «foob»), a `\d` matches every
+# «d». Positive control, 2026-12-10, one file (01_04), git 2.50.1, Homebrew and
+# Apple builds: `-E 'HW\.22\b'` → 0, BRE → 13, `-P` → 13; `\d \s \w \B \<` under -E
+# → 0 on patterns that BRE finds 27–51 times; `-E '\d'` alone → 123 lines, the same
+# as `-E 'd'`; PCRE has no `\<` at all. Replaying THIS block's regexes over the
+# Bash calls of the 260 top-level transcripts the same day (cut before its own
+# selftest probes): ≈ 2,100 distinct `git grep` segments, 72 ERE+escape segments
+# without -P in 34 sessions (55 of them `\b`, in 28), every inspected one a real
+# invocation; subagent transcripts not counted — an adversary's replay over them
+# found the class several times larger. The rule sat in memory
+# (`feedback_zsh_bash_gotchas` #48, bought 2026-12-04, `\b` only) and relapsed on a
+# cementation mirror sweep six days later: a rule about reading a count has to
+# arrive while the command is typed. WARN, not block: glibc's regcomp honours
+# `\b \B \s \S \w \W \< \>` in ERE (not `\d \D`, read there as letters too), so
+# on Linux most of the class works and a deny would be false.
+# Keyed per (session, set of offending segments), the leading `;`/`$(` and the
+# trailing space stripped — guard-craft #104: the event is each call, about half
+# the measured hits were a session's second or later, and a spent per-session
+# marker would sell their silence as «clean»; a NEW offending segment in a call
+# that also repeats an old one still warns.
+# The segment runs to a shell pipe WITH a space (`| cut`), never to a bare `|`: an
+# alternation inside the pattern (`HW\.(22|33)\b`) carries one. Every check is a
+# builtin `[[ =~ ]]` behind a builtin pre-filter. 🔒 The cost pin below (4 s,
+# OPS.46's budget) guards the hook TIMEOUT, not the fork: a forking first draft
+# passed it at ≈ 3 s on an idle machine and failed at 4–5 s under load (≈ 6), so
+# the pin's verdict on a fork is load-dependent and the builtin form is held by
+# this comment, not by the pin — a 2 s pin would split them but flake.
+# ⚠️ Ceilings, named: a heredoc body line or a `-m` string that starts a statement
+# with `git grep` reads as an invocation; a bare `|grep` continues the segment; a
+# pattern held in a variable (`P='\b'; git grep -nE "$P"`) is invisible; a `-P`
+# anywhere in the segment silences it, even before a later `-E`; `if`/`do`/`!`/
+# `xargs` before `git grep`, and `git -C dir grep` or `git --no-pager grep`, are
+# not anchored (a wider extractor over the same transcripts found only mentions
+# there); an escaped backslash (`'x\\b'`, a correct ERE) and `[\d]` inside a
+# bracket warn falsely.
+gg_hits=""
+if [[ "$cmd" == *git*grep* ]]; then
+  gg_esc='\\[bBdDsSwW<>]'
+  gg_ere='(^|[[:space:]])-[a-zA-Z]*E[a-zA-Z]*([[:space:]]|$)|--extended-regexp'
+  gg_pcre='(^|[[:space:]])-[a-zA-Z]*P[a-zA-Z]*([[:space:]]|$)|--perl-regexp'
+  while IFS= read -r gseg; do
+    [[ -n "$gseg" && $gseg =~ $gg_esc && $gseg =~ $gg_ere ]] || continue
+    [[ $gseg =~ $gg_pcre ]] && continue
+    gseg="${gseg#"${gseg%%git*}"}"; gseg="${gseg%"${gseg##*[![:space:]]}"}"
+    gg_hits+="${gseg}"$'\n'
+  done < <(hit "$cmd" -oE '(^|[;&|(]|\$\()[[:space:]]*git[[:space:]]+grep([^;&|]|\|[^[:space:]|])*')
+fi
+if [[ -n "$gg_hits" ]]; then
+  while IFS= read -r gseg; do
+    [[ -z "$gseg" ]] && continue
+    gg_key=$(printf '%s' "$gseg" | cksum | cut -d' ' -f1)
+    warn "git-grep-ere-esc-${gg_key}" '[bash-guard] `git grep -E` with a GNU escape (`\b \B \d \D \s \S \w \W \< \>`): on macOS git compiles ERE without the enhanced syntax and reads `\X` as the letter X, so the pattern searches for something else and the count is wrong in EITHER direction — a zero here is not «clean», and a non-zero is not right either (on Linux/glibc all but `\d \D` work; this note is then advisory). Drop -E — git'"'"'s default BRE honours all of them on this machine — or use -P for `\b \d \s \w \B` and their capitals (PCRE has no `\<` `\>`). Rule home: memory feedback_zsh_bash_gotchas #48. (Fires once per distinct offending `git grep`.)'
+  done <<< "$gg_hits"
 fi
 
 # ── H · WARN · `git add` of a DIRECTORY that contains a compute cache ─────────
