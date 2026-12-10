@@ -98,7 +98,8 @@ The loop above bumps ONE dependency; this one drains the queue someone else open
        passengers exactly like a bot PR does (`#3`, `#11`)
      · SHA pin == tag (`#30`)
 4. push `main`, then re-read the open set: absorbed PRs close themselves, live ones
-   are retargeted to the next version — that is a NEW candidate with its own date.
+   are retargeted to the next version — that is a NEW candidate with its own date,
+   and often under a NEW number (supersede, `#72`): key it by package + version.
 4a. A HELD package goes back in the queue WITH ITS VERDICT, not just its ripen date:
      a date, once passed, reads as a MANDATE, so the next pass takes the package
      «because it ripened» and does sincere work worth nothing. Write the REFUSAL
@@ -192,6 +193,7 @@ the pre-split order, append-only since — cite `dependency-update #N`.
 69. A bump of a LIBRARY can switch the ENGINE of a lint gate — and the gate stays green while it now measures with a different instrument
 70. An identical vulnerable LINE in a newer major is not the same vulnerability — the PATH into it may have changed, so read the function, never the one line
 71. A conda-lock RE-SOLVE moves most of the lock, not the line you edited — and a change that only REMOVES specs can prune the lock instead of re-solving it
+72. A Dependabot PR NUMBER is not a stable key — the daily run SUPERSEDES a retargeted PR with a new number for the same target, so a queue written by number rots in a day
 
 <!-- /DEPUPDATE-GOTCHAS-INDEX -->
 
