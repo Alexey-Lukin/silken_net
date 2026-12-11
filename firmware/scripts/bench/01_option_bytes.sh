@@ -53,6 +53,12 @@ if [ -n "${STLINK_SN:-}" ]; then
   [[ "$STLINK_SN" =~ ^[0-9A-Za-z]{1,64}$ ]] || { echo "STLINK_SN: лише алфанумерика"; exit 2; }
   CONNECT="$CONNECT sn=$STLINK_SN"
 fi
+# STLINK-V3 без `freq=` бере SWD 8000 кГц (`STM32_Programmer_CLI -h`); з'єднання падає на
+# довгих дротах — нижча частота, напр. SWD_FREQ_KHZ=1000 (не виміряно; RUNBOOK §6, «День плати mini», (2)).
+if [ -n "${SWD_FREQ_KHZ:-}" ]; then
+  [[ "$SWD_FREQ_KHZ" =~ ^[1-9][0-9]{0,4}$ ]] || { echo "SWD_FREQ_KHZ: додатне число кГц"; exit 2; }
+  CONNECT="$CONNECT freq=$SWD_FREQ_KHZ"
+fi
 
 cmds=()
 cmds+=("$CLI $CONNECT -ob IWDG_SW=1 IWDG_STOP=0 IWDG_STDBY=0")

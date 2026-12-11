@@ -26,9 +26,18 @@ POST BME280 (`#if defined(BME280_SELFTEST)`, образ-самотест mini н
 «значення в паспортному діапазоні»; правдивість судить кімнатний еталон поруч.
 
 Чому mode=UR, а не HOTPLUG: Солдат майже весь час у STOP2, а DBG_STOP прошивка не
-вмикає — у сні SWD до нього не достукається. SRAM переживає скид, а UR зупиняє ядро
+вмикає — у сні SWD до нього не достукається. SRAM переживає скид (лише з SRAM_RST = 1 — нижче), а UR зупиняє ядро
 на векторі скиду ДО startup, тож читаємо значення, яке POST лишив у попередньому
 прогоні. Тому: живлення → дати завантажитись (POST іде першим у main) → скрипт.
+
+SRAM переживає скид ЛИШЕ з option-бітом SRAM_RST = 1 (FLASH_OPTR біт 25; 0 — «SRAM1 and
+SRAM2 are erased when a system reset occurs», а скид під UR — системний). З нулем вердикт
+міряв би стирання, а не POST: стерту SRAM база CLI подає нулями, тож на будь-якому кремнії
+це був би код PASS (а в --bme — хибний FAIL). Скрипт читає FLASH_OPTR тим самим процесом CLI,
+що й глобали, і з SRAM_RST = 0 вердикту не дає. Один процес — один скид і один знімок
+(виведено з того, що -c відкриває одне зʼєднання на процес; на кремнії не звірено).
+Стеля: код PASS = 0 = значення стирання, тож гвард закриває лише стирання скидом під UR,
+а не глобали, яких ядро після стирання ще не переписало — тому після SRAM_RST=1 потрібен POR.
 """
 
 from __future__ import annotations
@@ -48,7 +57,8 @@ PLAN = """\
 4. 02_selftest_attest.py --elf soldier.elf  — ТОЙ САМИЙ .elf, що щойно прошито: скрипт не звіряє
    образ на платі з --elf, тож за адресами самотесту на прошитому логері прочитав би чужу SRAM
    → читання обох глобалів через SWD
-   (mode=UR — ядро стає на векторі скиду до startup, SRAM зберігає результат POST;
+   (mode=UR — ядро стає на векторі скиду до startup, SRAM зберігає результат POST, якщо
+   SRAM_RST = 1 — скрипт читає FLASH_OPTR тим самим знімком і з нулем вердикту не дає;
    HOTPLUG до сплячого в STOP2 Солдата не достукається) → вердикт.
 5. PASS → фліп FW2_CCM_ENABLED (firmware) + TELEMETRY_CCM_ENABLED (backend) за
    чеклистом 03_05 «FW.2 flip-checklist» — разом з e2e-днем CCM і повтором SEC.40 (RUNBOOK 2.1b); енергетичний гейт ARCH.8 фліп не тримає (03_05 (ґ) ⊕ 2026-11-27).
@@ -62,6 +72,13 @@ BME_SYMBOLS = ("g_bme280_post_rc", "g_bme280_post_t_centi", "g_bme280_post_p_pa"
 BME_RC = {1: "POST не біг", -1: "NACK / збій шини", -2: "chip-id ≠ 0x60 — не BME280",
           -3: "конверсія не скінчилась у бюджет", -4: "конверсії не було (скид-патерн)"}
 PROGRAMMER = "STM32_Programmer_CLI"
+FLASH_OPTR = 0x58004020           # stm32wle5xx.h: FLASH_REG_BASE + OPTR (0x20)
+OPTR_SRAM_RST = 1 << 25           # FLASH_OPTR_SRAM_RST: 1 — SRAM1+2 НЕ стираються системним скидом
+
+
+def sram_survives_reset(optr: int) -> bool:
+    """FLASH_OPTR → чи тримає SRAM результат POST через скид під UR (r32_word дає int32 зі знаком)."""
+    return bool(optr & OPTR_SRAM_RST)
 
 
 def symbol_address(nm_output: str, name: str) -> int | None:
@@ -116,6 +133,9 @@ def self_check() -> int:
     assert verdict({"a": 0, "b": 0})[0] == 0
     assert verdict({"a": 0, "b": 2})[0] == 1
     assert verdict({"a": -1, "b": 0})[0] == 3
+    assert sram_survives_reset(0x3FFFF0AA)      # заводське FLASH_OPTR (RM0461 §3.8.7, 02_01 §7)
+    assert not sram_survives_reset(0x3DFFF0AA)  # те саме з SRAM_RST = 0
+    assert sram_survives_reset(r32_word("0x58004020 : BFFFF0AA", FLASH_OPTR))  # біт 31 → int32 < 0
     ok = {"g_bme280_post_rc": 0, "g_bme280_post_t_centi": 2508, "g_bme280_post_p_pa": 100653,
           "g_bme280_post_rh_q10": 47445, "g_bme280_post_vpd": 80}
     assert verdict_bme(ok)[0] == 0
@@ -131,11 +151,14 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--elf", help="бенч-збірка з -DCCM_SELFTEST, та сама, що прошита")
     p.add_argument("--sn", help="серійник ST-LINK (станція з кількома зондами)")
+    p.add_argument("--freq", type=int, help="частота SWD, кГц (STLINK-V3 без неї — 8000; нижча — для довгих дротів)")
     p.add_argument("--nm", default="arm-none-eabi-nm")
     p.add_argument("--bme", action="store_true", help="POST BME280 (HW.32) замість крипто-KAT")
     p.add_argument("--plan", action="store_true")
     p.add_argument("--self-check", action="store_true")
     args = p.parse_args()
+    if args.freq is not None and args.freq <= 0:
+        p.error("--freq: додатне число кГц")
 
     if args.self_check:
         return self_check()
@@ -144,9 +167,10 @@ def main() -> int:
         return 0
 
     nm_out = subprocess.run([args.nm, args.elf], capture_output=True, text=True, check=True).stdout
-    connect = ["-c", "port=SWD", "mode=UR"] + ([f"sn={args.sn}"] if args.sn else [])
-    values: dict[str, int] = {}
+    connect = (["-c", "port=SWD", "mode=UR"] + ([f"sn={args.sn}"] if args.sn else [])
+               + ([f"freq={args.freq}"] if args.freq is not None else []))
     names, flag = (BME_SYMBOLS, "-DBME280_SELFTEST") if args.bme else (SYMBOLS, "-DCCM_SELFTEST")
+    addrs: dict[str, int] = {}
     for name in names:
         addr = symbol_address(nm_out, name)
         if addr is None:
@@ -154,12 +178,25 @@ def main() -> int:
                   "лише образ-самотест soldier_lora_e5_selftest, а логер soldier_lora_e5 — ні "
                   f"(RUNBOOK {'2.2б' if args.bme else '2.1'})")
             return 3
-        run = subprocess.run([PROGRAMMER, *connect, "-r32", f"0x{addr:08X}", "4"],
-                             capture_output=True, text=True)
-        if run.returncode != 0:
-            print(f"❌ CLI не підключився (exit {run.returncode}) — зонд, NRST джиґа, живлення:\n{run.stdout[-300:]}")
-            return 2
-        out = run.stdout
+        addrs[name] = addr
+    reads = [arg for addr in (FLASH_OPTR, *addrs.values()) for arg in ("-r32", f"0x{addr:08X}", "4")]
+    run = subprocess.run([PROGRAMMER, *connect, *reads], capture_output=True, text=True)
+    if run.returncode != 0:
+        print(f"❌ CLI не підключився (exit {run.returncode}) — зонд, NRST джиґа, живлення, частота SWD (--freq):\n{run.stdout[-300:]}")
+        return 2
+    out = run.stdout
+    optr = r32_word(out, FLASH_OPTR)
+    if optr is None:
+        print(f"❌ вивід -r32 для FLASH_OPTR не розпарсився — звір формат CLI (RUNBOOK 1.3):\n{out[-300:]}")
+        return 2
+    if not sram_survives_reset(optr):
+        print(f"❌ вердикту немає: SRAM_RST = 0 (FLASH_OPTR = 0x{optr & 0xFFFFFFFF:08X}) — скид під mode=UR "
+              "стер SRAM1+2, тож глобали несуть стирання, а не результат POST "
+              f"({'нулі дали б хибний FAIL' if args.bme else 'нуль і є код PASS'}). "
+              "Спершу SRAM_RST=1, тоді POR і дати платі завантажитись (RUNBOOK 1.2), і повторити")
+        return 3
+    values: dict[str, int] = {}
+    for name, addr in addrs.items():
         value = r32_word(out, addr)
         if value is None:
             print(f"❌ вивід -r32 для {name} не розпарсився — звір формат CLI (RUNBOOK 1.3):\n{out[-300:]}")
