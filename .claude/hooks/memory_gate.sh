@@ -289,7 +289,10 @@ SELF=${BASH_SOURCE[0]:-$0}
 #   податку (1) — тут, тим самим днем, разом із правкою нижче.
 # ⊕ 26307 → 26405 (+98) — маршрут до нового дому `project_product_funnel_2026_11` (воронка продуктів 1232 → 29 → 11, BIZ.27),
 #   вписаний під хаб ПЕРЕКОРІНЕННЯ замість окремого рядка; гачок англійською. Облік податку (1).
-IDX_BASELINE=${MEMORY_GATE_IDX_BASELINE:-26405}
+# ⊕ 26405 → 26424 (+19) — гачок «no-admin→`~/Applications`» у рядку корп-агентів (2026-12-11): користувач dev-Mac не в групі
+#   `admin`, тож інсталятор STM32CubeProgrammer у `/Applications` не писав; мить цього факту — будь-яке встановлення `.app`, а
+#   тіло (`project_dev_machine_env`) за подією «ставлю софт» ніхто не відкриває. Гачок англійською (52 → 31 Б). Облік податку (1).
+IDX_BASELINE=${MEMORY_GATE_IDX_BASELINE:-26424}
 # The OUTER wall is not ours: Claude Code loads only the first 200 lines / 25 KB of MEMORY.md at session start and drops
 # the rest WITHOUT a sign (docs: code.claude.com/docs/en/memory). Unit measured 2026-10-17: NOT bytes (26 805 B loaded
 # whole, no «over its read limit» error in any transcript); characters and UTF-16 units cannot be told apart here
