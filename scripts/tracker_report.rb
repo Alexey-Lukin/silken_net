@@ -321,6 +321,18 @@ def takeable_report(markdown)
            by_item.map { |name, ls| ls.size > 1 ? "#{name} ×#{ls.size}" : name }.join(" · ")
     end
   end
+
+  # Поіменно — рівно та множина, яку лічить стовпець `🤖 ∖STAGE`, тим самим предикатом:
+  # число без членів не перевіряється (`00_06 §1` — назвати членів замість лічити), а без
+  # імен ритуал без задачі (`00_05 §3`) щоразу збирав їх окремим скриптом. Кандидати, не
+  # меню: вердикт про КОЖНУ ногу дає READ тіла пункту, і сліпота з шапки звіту діє й тут.
+  free = legs.select { |l| l[:lead].include?("🤖") && !deferred?(l[:body]) && !stage_gated?(l) }
+  puts
+  puts "🤖-ноги, вільні за гліфом, прозою й STAGE — поіменно (#{free.size} = `🤖 ∖STAGE` УСЬОГО):"
+  free.each do |l|
+    gist = l[:body].delete_prefix(l[:lead]).gsub("**", "").strip
+    puts "  · #{l[:section]} #{l[:id]} — #{gist[0, 110]}"
+  end
 end
 
 def hands_buckets(body) = HANDS_BUCKETS.select { |_, re| body.match?(re) }.keys
