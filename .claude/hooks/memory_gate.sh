@@ -526,7 +526,9 @@ rb_dark() {
 # 2026-12-03: 192 → 189 — ЗНИЖЕННЯ, і воно декларує втрату: три епізод-доми блоку Б1 перекорінення (хімія EBFC,
 # монета-купон, плагін Bio Research) злито в роутер-надгробок `project_ebfc_q1_paper_program` (⚖️ founder того ж дня;
 # READ-інвентар 107 клауз і вимір периметра — корпус естафет; повні тексти — тег корпусу pre-reroot-memory-merge-2026-12-03).
-CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-189}
+# 2026-12-11: 189 → 190 — журнал-двійник `log_purchase_runbook` (тіла уроків кошиків, виселені з
+# `project_02c_purchase_runbook`: дім переріс робочу стелю `--audit`).
+CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-190}
 
 # Index reach — DERIVED, never a constant, and the reason is a correction to an
 # earlier draft of this very block. Reach and corpus size count different
