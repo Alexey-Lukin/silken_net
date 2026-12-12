@@ -3245,6 +3245,18 @@ RUBY
     fail=$((fail+1)); printf '  FAIL  %s\n         on: %s\n         off: %s\n' "START-HEAVY fires past the line and only there" "$heavy_on" "$heavy_off"
   fi
 
+  # 32g. GIANT on a named item is a measured weight (⚖️ 2026-12-12): it must flag the item past
+  #      30 KiB and stay silent on its small neighbour in the same section — both directions, or
+  #      the flag proves nothing; the giant's body ends at the next `####`, not at the section end.
+  { printf '## §02a · Node\n\n#### fixbig — big\n- **Стан:** '; head -c 31000 /dev/zero | tr '\0' 'x'
+    printf '\n\n#### fixsmall — small\n- **Стан:** s\n\n## 🗄️ Архів\n'; } >"$d.repo/docs/00_07_Action_Plan_Tracker.md"
+  out=$(env MEMORY_GATE_SELFTEST=1 MEMORY_GATE_DIR="$d" MEMORY_GATE_REPO="$d.repo" bash "$SELF" --package fixbig fixsmall 2>&1)
+  if printf '%s' "$out" | grep -q 'fixbig → §02a · ⚠ GIANT 30 kB' && printf '%s' "$out" | grep -q 'fixsmall → §02a$'; then
+    pass=$((pass+1)); printf '  ok    %s\n' "--package flags a named giant item and only it"
+  else
+    fail=$((fail+1)); printf '  FAIL  %s\n%s\n' "--package flags a named giant item and only it" "$(printf '%s' "$out" | sed 's/^/         | /')"
+  fi
+
 # 33a-33c [DOC-T.120] Index form: a hub and the journal that DECLARES itself its twin are
 # one home. The extension must not mute a real duplicate, so the undeclared pair stays red.
 _st_par='Seven quiet ravens counted every granite stone along the winding northern river before the early autumn frost arrived over the silent valley this year'
@@ -3665,22 +3677,33 @@ end
 
 mods    = secs.keys.grep(/\A\d\d/).group_by { _1[0, 2] }
 tracker = File.join(repo, "docs", "00_07_Action_Plan_Tracker.md")
-live_section = lambda do |id|
+# [⚖️ founder 2026-12-12, «так»] A session WITH a task never runs `tracker_report.rb --takeable` (00_05 §3
+# runs it only without one), so the giants list there misses exactly the session that applies the item.
+# The weight is measured here, at the moment that session names its item — same sieve, same bounds
+# (`####` until the next `####`/`##`, archive excluded): GIANT_BYTES in scripts/tracker_report.rb.
+GIANT = 30 * 1024
+live_item = lambda do |id|
   return nil unless File.exist?(tracker)
-  sec = nil
+  sec = found = nil
+  bytes = 0
   File.foreach(tracker) do |l|
-    if l.start_with?("## ") then sec = l[/\A## §(\S+)/, 1]   # the archive heading resets it
-    elsif sec && l.start_with?("#### #{id} ") then return sec
+    if found
+      break if l.start_with?("#### ", "## ")
+      bytes += l.bytesize
+    elsif l.start_with?("## ") then sec = l[/\A## §(\S+)/, 1]   # the archive heading resets it
+    elsif sec && l.start_with?("#### #{id} ") then found = sec; bytes = l.bytesize
     end
   end
-  nil
+  found && [found, bytes]
 end
 keys, notes = ["core"], []
 ARGV.each do |a|
   k = a.delete("§")
   if secs.key?(k) && k != "core" then keys << k
   elsif mods.key?(k) then keys.concat(mods[k])
-  elsif (s = live_section.(a)) && secs.key?(s) then keys << s; notes << "#{a} → §#{s}"
+  elsif (s, b = live_item.(a)) && secs.key?(s)
+    keys << s
+    notes << "#{a} → §#{s}#{b >= GIANT ? " · ⚠ GIANT #{b / 1024} kB — цементуй у мить застосування (⚖️ 2026-12-12; решето DOC-T.115)" : ''}"
   else notes << "✗ #{a} — not a section, a module or a LIVE tracker item (an archived ID resolves to nothing)"
   end
 end
