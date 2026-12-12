@@ -50,7 +50,7 @@ def test_gusak_degradation_multi_alloy():
     assert abs(kd["Ti-6Al-4V"]["1"]["V_ug_cm2"] - 1.12) < 0.05   # control baseline preserved
     for vfree in ALLOY_SKUS[1:]:
         assert kd[vfree]["20"]["V_ug_cm2"] == 0.0, f"{vfree} should release zero V"
-    assert kd["Ti-6Al-7Nb"]["20"]["Al_ug_cm2"] > 0       # 7Nb still leaks Al (phytotoxic)
+    assert kd["Ti-6Al-7Nb"]["20"]["Al_ug_cm2"] > 0       # 7Nb still leaks Al (its toxicity to the tree has no source in canon — 01_02 §2.5 ⊕)
     assert kd["CP-Ti-Gr4"]["20"]["Al_ug_cm2"] == 0.0     # zero-Al alloy doesn't
 
 
