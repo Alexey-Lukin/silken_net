@@ -266,16 +266,21 @@ env:
 #     does not carry here. `redis://` without TLS is deliberate: the traffic never leaves the VPC.
 #   • `directories: data` = AOF on the host disk (CMEK `app-boot`): a staging SPOF accepted with its
 #     price named — a host loss loses queued canopy jobs and testnet nonces, nothing of value
-#     (06_06 §5.4). The image tag is a FLOATING minor — `7.4-alpine` moves with every 7.4.x patch
-#     and Alpine rebuild, unlike Alloy's exact `v1.16.3` — and carries no digest; no Dependabot lane
-#     covers Kamal accessories, so pinning and bumping are by hand (open: 00_07 OPS.22, payload pins).
+#     (06_06 §5.4). The engine is Valkey 8 under the SAME digest CI's `valkey` service runs
+#     (⚖️ founder 2026-12-12, OPS.22 — form in 06_01, the INF.28 verdict ⊕): one engine for CI and
+#     canopy, BSD licence. ⚠️ Valkey reads RDB/AOF of Redis OSS ≤ 7.2 only, so a host still holding the
+#     old Redis 7.4 `data/` needs the container and that directory gone before the boot — a deploy step
+#     does not recreate an existing accessory, the laptop `kamal accessory` path dies on the deploy-SA
+#     posix account (06_01) and the workflow's `redis` input knows only boot|reboot; the path is in
+#     00_07 OPS.22. The digest moves by hand, with no gate binding it to `ci.yml` — no Dependabot lane
+#     covers Kamal accessories.
 #   • Booted by the `Kamal Deploy to Canopy` step BEFORE `kamal deploy -d canopy` (idempotent —
 #     kamal 2.12 skips an existing container), never by `kamal setup`. Service name is
 #     `silken_net-redis`: accessory names carry no destination (the fact that keeps Alloy single),
 #     and production has no accessory of that name by construction.
 accessories:
   redis:
-    image: redis:7.4-alpine
+    image: valkey/valkey:8@sha256:640c5e62cea04b6d6f2084232651d0cc70362d31f4f805e7be94dbed6855e8f2
     host: silken-net-app
     port: "6379:6379"
     directories:
@@ -286,9 +291,13 @@ accessories:
     # The password is extracted from REDIS_URL and MUST be hex — any other shape (the old
     # Upstash `rediss://default:…`, an unset twin's `…_NOT_SET` marker, an empty value) exits 78
     # and the container restart-loops VISIBLY instead of running with a guessable password on a
-    # VPC-reachable port. ⚠️ Runs as root (the `sh -c` wrapper bypasses the image's su-exec drop);
-    # accepted for a staging accessory whose data dir is a host mount — named here, not hidden.
-    cmd: sh -c 'p="${REDIS_URL#redis://:}"; p="${p%%@*}"; case "$p" in ""|*[!0-9a-f]*) echo "REDIS_URL must be redis://:<hex>@host:port/db (INF.28)" >&2; exit 78;; esac; exec redis-server --appendonly yes --requirepass "$p"'
+    # VPC-reachable port. ⚠️ Runs as root (the `sh -c` wrapper bypasses the image entrypoint's
+    # privilege drop, which fires only when the first argument is — or is rewritten to, from a leading
+    # `-` or a `.conf` — `valkey-server`); accepted for a staging accessory whose data dir is a host
+    # mount — named here, not hidden. `valkey-server`: the image's own Cmd and the target of its
+    # `redis-server` symlink (`make install` puts every `redis-*` → `valkey-*`; CI's `redis-cli ping`
+    # health check stands on the same aliases) — calling the target keeps us off the compatibility alias.
+    cmd: sh -c 'p="${REDIS_URL#redis://:}"; p="${p%%@*}"; case "$p" in ""|*[!0-9a-f]*) echo "REDIS_URL must be redis://:<hex>@host:port/db (INF.28)" >&2; exit 78;; esac; exec valkey-server --appendonly yes --requirepass "$p"'
 
 # Proxy: the block below is LIVE — canopy routes on its own host and serves TLS from the
 # base manifest's Origin-CA pair (inherited; the certificate is a wildcard). Only the
