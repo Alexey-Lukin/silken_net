@@ -54,7 +54,7 @@ static uint32_t aes_key[4] = {0};  /* AES-128 LoRa (ARCH.42 Variant B) */
 
 /* [FW.2 (в)] Cluster control-plane key mirror (same as in soldier/main.c) */
 static uint32_t bcast_key[4] = {0};
-static uint8_t  bcast_key_is_fallback = 0;
+static uint8_t  bcast_key_is_fallback = 0xFF; /* = main.c: 0xFF — Load_Broadcast_Key не бігла */
 
 /* [SEC.11 / FW.30] K_seed + validity flag (same as in soldier/main.c) */
 static uint8_t lorenz_seed[32] = {0};

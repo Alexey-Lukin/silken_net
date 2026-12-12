@@ -573,8 +573,10 @@ static uint8_t  fc_hiwater_degraded = 0; // TX перетнув межу, Flash 
 // конвеєром, не мала звʼязку взагалі. Ціна — +17 Б .bss бойового білда.
 // Канон: 03_05 §3.1.
 uint32_t bcast_key[4] = {0};
-uint8_t  bcast_key_is_fallback = 0; // 1 = KEYB-слот порожній → живемо на KEYL
-                                    // (bench-плата, прошита до KEYB-ери)
+uint8_t  bcast_key_is_fallback = 0xFF; // 0 = KEYB; 1 = KEYB-слот порожній → живемо на KEYL
+                                       // (bench-плата, прошита до KEYB-ери); 0xFF = Load_Broadcast_Key
+                                       // не бігла. Читає лише SWD (RUNBOOK 1.3), тож ініціалізатор не
+                                       // збігається з жодним станом, який він мусить розрізнити.
 
 #if FW2_CCM_ENABLED || defined(HAL_MOCK_CCM_ENABLED)
 // [E.63 (г)] Wire-байти 20..21: EMA-delta_t, ЯК він пішов у Metabolic.homeostasis_gp
