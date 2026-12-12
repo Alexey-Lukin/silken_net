@@ -248,7 +248,7 @@ internal static class Program
         // ⚖️ founder 2026-11-07 pulled the `mechanical_lock` kind forward — its sheets ride the FEA/Prony letters (00_07 HW.26).
         // Every other part kind waits for its own markup pass and stays refused out loud.
         if (bVendor && strKind is not ("ti_coin" or "mechanical_lock"))
-            return Fail($"draw --vendor: the vendor form is opened for ti_coin and mechanical_lock sheets only (tools/cad/docs/drawings_program.md §8 item 5); a '{strKind}' sheet's notes are not yet marked (00_07 HW.1)");
+            return Fail($"draw --vendor: the vendor form is opened for ti_coin and mechanical_lock sheets only (tools/cad/docs/drawings_program.md §8 item 5); a '{strKind}' sheet's notes are not marked for it (no open leg marks the frozen anchor kinds; for the radome, marking its notes is a step of the `draw radome` leg, 00_07 HW.17)");
         Drawing.SheetForm form = bVendor ? Drawing.SheetForm.Vendor : Drawing.SheetForm.Full;
         // Its own directory, so a vendor copy never overwrites — or is mistaken for — the full sheet of the same name.
         if (bVendor) strOutDir = Path.Combine(strOutDir, "vendor");

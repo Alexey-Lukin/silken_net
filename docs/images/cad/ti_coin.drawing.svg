@@ -66,7 +66,7 @@
 <text x='20' y='386' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   maker's certificate states Grade 23 (ELI), accepted for that order (2026-11-18, 01_02 2.5) - a grade with the same nominal Al and V and a</text>
 <text x='20' y='400' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   lower oxygen limit, so the 4V control role holds. The certificate describes the powder as its maker supplied it; it does not certify the</text>
 <text x='20' y='414' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   printed coupons (powder reuse, oxygen). The exception covers that order only; whether a later 4V coupon order may also be ELI is an open</text>
-<text x='20' y='428' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   leg (00_07 HW.24)</text>
+<text x='20' y='428' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   leg (00_07 HW.3)</text>
 <text x='20' y='442' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>4. Process: SLM/DMLS + HIP + vacuum anneal 800C/2h (controlled cool) (01_02 1.3 Step 2) + dehydrogenation bake (01_02 1.3); flat coupon —</text>
 <text x='20' y='456' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   minutes/pennies to print</text>
 <text x='20' y='470' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>5. Surface: EAAE dual-scale on the active face: micro Sa 0.5-5 um + nano Sv 50-500 nm (01_02 1.2) — raises ECSA for enzyme immobilisation</text>
@@ -80,9 +80,9 @@
 <text x='20' y='582' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   01_02 1.2 acceptance row, not a profile Ra) and x50,000 for nano-pores Sv - if nano-pores are not visible at x50,000 the etch is</text>
 <text x='20' y='596' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   insufficient and EAAE (01_02 1.3 Step 4) is repeated; 01_02 1.5 also names x500 for gyroid macro-pores, which a flat coupon does not</text>
 <text x='20' y='610' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   have, so that frame does not apply here. ATTENTION: the batch-level SEM ACCEPTANCE CRITERION - what morphology passes, as opposed to</text>
-<text x='20' y='624' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   which frames to shoot - does not exist in canon yet and is an open leg (00_07 HW.1); do not read its absence as a pass. CV / EIS biochem,</text>
-<text x='20' y='638' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   Stage-2 (01_01 6); j on PROJECTED area (01_02 1.4); ICP-MS V+Al release (toxic baseline, 01_02 2.5); vacuum hot extraction (LECO RH404 or</text>
-<text x='20' y='652' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   equivalent) H&lt;100 ppm per batch or rejected (01_02 1.3a-C)</text>
+<text x='20' y='624' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   which frames to shoot - does not exist in canon - the SEM obligation is an input of the open coupon-processing fork (00_07 HW.3; 01_02</text>
+<text x='20' y='638' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   2); do not read its absence as a pass. CV / EIS biochem, Stage-2 (01_01 6); j on PROJECTED area (01_02 1.4); ICP-MS V+Al release (toxic</text>
+<text x='20' y='652' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   baseline, 01_02 2.5); vacuum hot extraction (LECO RH404 or equivalent) H&lt;100 ppm per batch or rejected (01_02 1.3a-C)</text>
 <text x='20' y='666' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>10. Active electrode area = 1 face ~= 2.01 cm2 (O16, 01_03 3.5)</text>
 <text x='20' y='680' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>11. Alloy bake-off CONTROL: Ti-6Al-4V baseline; bare V-release ~1.12 ug/cm2/yr in-silico - an order-of-magnitude figure on an oxide</text>
 <text x='20' y='694' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   diffusivity with no named source. The target it is compared with is the CUMULATIVE release of the 12-week accelerated test (01_02 2.4,</text>
@@ -112,7 +112,7 @@
 <line x1='540' y1='888' x2='790' y2='888' stroke='#111' stroke-width='0.5'/>
 <line x1='630' y1='888' x2='630' y2='904' stroke='#111' stroke-width='0.5'/>
 <text x='545' y='899' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>REV</text>
-<text x='635' y='899' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>9946b2a0f-dirty</text>
+<text x='635' y='899' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>55445a702-dirty</text>
 <line x1='540' y1='904' x2='790' y2='904' stroke='#111' stroke-width='0.5'/>
 <line x1='630' y1='904' x2='630' y2='920' stroke='#111' stroke-width='0.5'/>
 <text x='545' y='915' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>SSOT</text>
@@ -120,7 +120,7 @@
 <line x1='540' y1='920' x2='790' y2='920' stroke='#111' stroke-width='0.5'/>
 <line x1='630' y1='920' x2='630' y2='936' stroke='#111' stroke-width='0.5'/>
 <text x='545' y='931' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>CEM SHA-256</text>
-<text x='635' y='931' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>e3db86776e222ba1db… → FOOTER</text>
-<text x='806' y='952' font-family='monospace' font-size='8' text-anchor='end' fill='#888' font-weight='normal'>SilkenNet · CEM-native drawing · INTERNAL COPY · rev 9946b2a0f-dirty · units mm · scale 6:1 · first-angle (ISO 128/5456 · GD&amp;T ISO 1101) · SSOT cem/ti_coin.json</text>
-<text x='806' y='964' font-family='monospace' font-size='8' text-anchor='end' fill='#888' font-weight='normal'>CEM SHA-256 (sha256sum of the SSOT manifest file): e3db86776e222ba1db9060adb9bb53d35b0da292efdf1df844f0bee6440ecf08</text>
+<text x='635' y='931' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>2458ec6218b04ca279… → FOOTER</text>
+<text x='806' y='952' font-family='monospace' font-size='8' text-anchor='end' fill='#888' font-weight='normal'>SilkenNet · CEM-native drawing · INTERNAL COPY · rev 55445a702-dirty · units mm · scale 6:1 · first-angle (ISO 128/5456 · GD&amp;T ISO 1101) · SSOT cem/ti_coin.json</text>
+<text x='806' y='964' font-family='monospace' font-size='8' text-anchor='end' fill='#888' font-weight='normal'>CEM SHA-256 (sha256sum of the SSOT manifest file): 2458ec6218b04ca2790f9acdeb6cc3d5b026abb876cc81968b21c230987eba8e</text>
 </svg>
