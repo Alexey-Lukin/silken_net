@@ -164,6 +164,11 @@
     цілком невинний. **Рефлекс: перед `draw` будь-якого аркуша, що піде в `docs/images/cad/`, —
     `export CAD_REV=$(git rev-parse --short HEAD)`**; діагностика, коли вже червоне: грепни `rev ` у
     згенерованому SVG, і якщо там `UNTRACKED`, текст ні до чого.
+    ⊕ **Чиста ревізія бреше, коли маніфест, який друкує аркуш, ще не закомічений** (2026-12-12, `f27383c15`, спіймав
+    адверсар, не гейт): аркуш галереї й маніфест зазвичай їдуть ОДНИМ комітом, тож `rev <HEAD>` називає коміт, у якому
+    надрукованого маніфесту немає. Тоді штамп — `CAD_REV=$(git rev-parse --short HEAD)-dirty` (форма попередників —
+    `9946b2a0f-dirty`). Ні пін галереї, ні `scripts/cad_gallery_freshness.rb` штамп rev не звіряють — вони звіряють SHA
+    маніфесту, — тож чистий на вигляд штамп проходить зеленим.
     ⚠️ Cyrillic stays escaped as `\U+XXXX` **deliberately** — that is standard DXF Unicode encoding,
     not corruption, and transliterating a part name would lose meaning for cosmetics.
     🔑 **The pin that closes the whole class is the ROUND-TRIP one** (`Shipped_Cem_Notes_Reach_The_Dxf_Verbatim`):
