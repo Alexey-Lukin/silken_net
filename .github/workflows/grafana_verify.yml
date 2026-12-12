@@ -1,0 +1,90 @@
+name: Ops · Grafana Verify
+
+# Денна звірка живого стека Grafana Cloud проти IaC — `ruby deploy/grafana/import.rb --verify`
+# (READ-ONLY; що саме звіряє і чого НЕ бачить — шапка режиму в `import.rb`: дашборди,
+# silences, контакт-поінти й маршрути не звіряються, тож зелене ≠ «стек = репо» цілком).
+#
+# ⚖️ founder 2026-12-12 «Так, зі зняттям Фази ∅ (Recommended)» на опис «Джобу й креденшел Viewer
+# машина готує, а вмикає разом зі зняттям Фази ∅» — тому `schedule:` свідомо ВІДСУТНІЙ;
+# вмикання — нога 00_07 S2.4 (тоді ж рядок 06_07 §1 переписати з «вимкнена» на розклад). Денний cron, а не push: дрейф
+# стеку виникає не від наших комітів, а від ручних правок і невиконаних імпортів.
+#
+# Skip-clean (форма `terraform_drift.yml`): без Variable `GRAFANA_URL` чи секрету
+# `GRAFANA_VIEWER_TOKEN` джоба зелена з `::notice::`. Креденшел Viewer машина не створить
+# (її SA без `serviceaccounts:create`) — ⚖️-нога ціни в 00_07 S2.4.
+# ⚠️ Viewer-достатність НЕ виміряна: перший прогін — `workflow_dispatch`, не cron. Якщо
+# `/api/datasources` (автовиявлення джерела) Viewer не віддасть — Variable
+# `GRAFANA_DATASOURCE_UID`; її експортують ЛИШЕ непорожньою, бо `import.rb` читає
+# `ENV["DATASOURCE_UID"]` і порожній рядок — не `nil`: автовиявлення мовчки пропущене, а рядок
+# джерела друкує хибне «⚠ очікуване …» (на вердикт не впливає).
+# Зелений exit = звірено: невидима тека й не-200 на rule-group — розходження (`import.rb`).
+# ⚠️ Free-tier стек засинає: перший запит дає 503 «Loading» (скіл `deploy` гоча 30), а
+# `import.rb` не повторює — тому крок пробудження перед звіркою.
+#
+# Canon: 06_03 §2.9 · 06_07 §1. Tracker: S2.4 (docs/00_07 §06).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Grafana stack ⟷ IaC (--verify)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Harden runner (egress audit)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Guard — Grafana URL + Viewer token present?
+        id: guard
+        env:
+          GRAFANA_URL: ${{ vars.GRAFANA_URL }}
+          GRAFANA_VIEWER_TOKEN: ${{ secrets.GRAFANA_VIEWER_TOKEN }}
+        run: |
+          missing=""
+          if [ -z "$GRAFANA_URL" ]; then missing="$missing GRAFANA_URL(variable)"; fi
+          if [ -z "$GRAFANA_VIEWER_TOKEN" ]; then missing="$missing GRAFANA_VIEWER_TOKEN(secret)"; fi
+          if [ -n "$missing" ]; then
+            echo "::notice::grafana verify skipped — missing:$missing (00_07 S2.4)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout code
+        if: steps.guard.outputs.configured == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Wake the free-tier stack (503 «Loading» → retry)
+        if: steps.guard.outputs.configured == 'true'
+        env:
+          GRAFANA_URL: ${{ vars.GRAFANA_URL }}
+          GRAFANA_API_TOKEN: ${{ secrets.GRAFANA_VIEWER_TOKEN }}
+        run: |
+          for i in $(seq 1 20); do
+            code=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GRAFANA_API_TOKEN" "${GRAFANA_URL%/}/api/folders" || true)
+            echo "attempt $i: HTTP $code"
+            if [ "$code" = "200" ]; then exit 0; fi
+            if [ "$code" = "401" ] || [ "$code" = "403" ]; then
+              echo "::error::token rejected (HTTP $code) on /api/folders — expired/revoked token or Viewer scope? (00_07 S2.4)"
+              exit 1
+            fi
+            sleep 30
+          done
+          echo "::error::Grafana stack did not answer 200 within ~10 min"
+          exit 1
+
+      - name: Verify live stack against IaC (read-only)
+        if: steps.guard.outputs.configured == 'true'
+        env:
+          GRAFANA_URL: ${{ vars.GRAFANA_URL }}
+          GRAFANA_API_TOKEN: ${{ secrets.GRAFANA_VIEWER_TOKEN }}
+          DS_UID: ${{ vars.GRAFANA_DATASOURCE_UID }}
+        run: |
+          if [ -n "$DS_UID" ]; then export DATASOURCE_UID="$DS_UID"; fi
+          ruby deploy/grafana/import.rb --verify

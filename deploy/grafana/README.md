@@ -114,7 +114,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 ```bash
 # Email:
 GRAFANA_URL=… GRAFANA_API_TOKEN=… \
-ALERT_CONTACT_EMAIL=ops@silkennet.com \
+ALERT_CONTACT_EMAIL=<адреса контакт-поінта кореня — скіл deploy, гоча 30> \
   ruby deploy/grafana/import.rb
 
 # Telegram (обидва обов'язкові — half-config → fail-fast):
@@ -123,7 +123,7 @@ ALERT_CONTACT_EMAIL=ops@silkennet.com \
 ```
 
 Скрипт створює contact point `silkennet-oncall` (ідемпотентно, per-(name,type) upsert) і
-маршрутизує **root notification policy** на нього (`GET → mutate receiver+timing → PUT` —
+маршрутизує **root notification policy** на нього (`GET → mutate receiver+timing (+group_by, якщо порожній) → PUT` —
 наявні дочірні routes зберігаються). Timing з дефолтами (overridable ENV):
 `ALERT_GROUP_WAIT=30s` · `ALERT_GROUP_INTERVAL=5m` · `ALERT_REPEAT_INTERVAL=4h`.
 Ім'я — `ALERT_CONTACT_NAME` (дефолт `silkennet-oncall`).

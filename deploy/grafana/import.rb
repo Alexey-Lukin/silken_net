@@ -372,18 +372,25 @@ if ARGV.include?("--verify")
     text_drift.each { |d| puts "     · #{d}" }
   end
 
-  bad_interval = groups.filter_map do |g|
-    next unless folder
-
+  # 🔴 [S2.4, 2026-12-12] Невидима тека й не-200 на rule-group — РОЗХОДЖЕННЯ, не тихий «✓»:
+  # доти `next unless folder` і `if c == 200` мовчки знімали цю вісь, тож токен із вужчими
+  # правами (Viewer денної джоби) давав зелений exit, не звіривши інтервалів (адверсар S2.4).
+  bad_interval = if folder.nil?
+    [ "тека «#{FOLDER}» відсутня чи невидима токену — інтервали не звірено" ]
+  else
+    groups.filter_map do |g|
     c, grp = request(:get, "/api/v1/provisioning/folder/#{folder['uid']}/rule-groups/#{g['name']}")
     # ⚠️ НЕ `want`: так звався набір uid у зовнішньому скоупі, а блок Ruby його НЕ
     # локалізує — присвоєння тут затирало його на Integer, і кожен, хто читав `want`
     # ПІСЛЯ цього циклу, діставав `NoMethodError` замість множини (виміряно 2026-09-06,
     # коли пʼята вісь стала першим таким читачем).
     want_interval = interval_seconds(g["interval"])
-    "#{g['name']}: у стеку #{grp['interval']}s, IaC каже #{want_interval}s" if c == 200 && grp["interval"] != want_interval
+    next "#{g['name']}: GET rule-group → #{c}, інтервал не звірено" unless c == 200
+
+    "#{g['name']}: у стеку #{grp['interval']}s, IaC каже #{want_interval}s" if grp["interval"] != want_interval
+    end
   end
-  puts(bad_interval.empty? ? "  ✓ інтервали груп збігаються" : "  ✗ інтервали розійшлись: #{bad_interval.join('; ')}")
+  puts(bad_interval.empty? ? "  ✓ інтервали груп збігаються" : "  ✗ інтервали розійшлись чи не звірені: #{bad_interval.join('; ')}")
 
   # 🔴 [S2.4, 2026-09-06] ПʼЯТА вісь — ВИРАЗ, і вона додана тому, що її відсутність
   # ВИМІРЯНА на власній правці, а не уявлена.
