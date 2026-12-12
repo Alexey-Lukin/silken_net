@@ -333,6 +333,29 @@ def takeable_report(markdown)
     gist = l[:body].delete_prefix(l[:lead]).gsub("**", "").strip
     puts "  · #{l[:section]} #{l[:id]} — #{gist[0, 110]}"
   end
+
+  big = giants(markdown)
+  puts
+  puts "🐘 Гіганти — пункти реєстру ≥ #{GIANT_BYTES / 1024} kB (решето DOC-T.115; ⚖️ founder 2026-12-12)."
+  puts "  Сліпота: міряє МАСУ, не причину — законний реєстр (`📊 WATCH`) теж тут; рядки §🗄️ Архіву не рахуються; рішення про пункт дає READ."
+  puts "  Цементує сесія в мить наступного застосування пункту, не кампанією — звіт показує, не зобовʼязує."
+  puts "  #{big.size}, разом #{big.sum { _2 } / 1024} kB: #{big.map { |id, b| "#{id} #{b / 1024}" }.join(' · ')}"
+end
+
+# [⚖️ founder 2026-12-12 «Дві ноги Б2 + звіт»] Решето «блок ≥ 30 kB ловить РІСТ» (правило 14
+# `.claude/prompts/item_cementation.md`) — єдиний детектор наступного гіганта, який закриття DOC-T.115
+# назвало ціною, і до цього рядка виконавця він не мав (вимір 2026-12-12: 15; закриття називало 2).
+# Друкується в `--takeable`, бо його ганяє стартовий ритуал (`00_05 §3`) — у мить вибору роботи; стеля:
+# лише без задачі в промпті, тож сесія з задачею списку не бачить. ⚠️ Виняток зі вступу шапки: HARD-гейт
+# розміру ніхто не міряв і не відмовляв — це звіт за присудом, а не місце відкинутого гейта.
+GIANT_BYTES = 30 * 1024
+
+def giants(markdown)
+  sections(markdown).values.flat_map do |lines|
+    lines.slice_before { |l| l.start_with?("#### ") }
+         .select { |chunk| chunk.first.start_with?("#### ") }
+         .map { |chunk| [ chunk.first[D::ITEM_HEAD, 1], chunk.join.bytesize ] }
+  end.select { |_, b| b >= GIANT_BYTES }.sort_by { |_, b| -b }
 end
 
 def hands_buckets(body) = HANDS_BUCKETS.select { |_, re| body.match?(re) }.keys
