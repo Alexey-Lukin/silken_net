@@ -25,12 +25,10 @@ module SilkenNet
     # 🔗 WEB3 METRICS (L1 anchor; the mint/money-path metrics left with W1)
     # -----------------------------------------------------------------------
 
-    # Web3 RPC errors (labeled by network and error type)
-    RPC_ERRORS_TOTAL = REGISTRY.counter(
-      :silkennet_rpc_errors_total,
-      docstring: "Total Web3 RPC errors",
-      labels: [ :network, :error_type ]
-    )
+    # ⚫ `silkennet_rpc_errors_total` знято (⚖️ founder 2026-12-13 «Зняти все троє», `06_03 §2.8`):
+    # єдиний писач — `ApplicationWeb3Worker#with_web3_error_handling` — після W1 не отримував
+    # жодної помилки транспорту, тож ряд, алерт `sn-alert-rpc-errors` і панель бачили лише нуль.
+    # Якір свідчить про себе власними рядами нижче (`ethereum_anchor_*`, `anchor_missed_weeks`).
 
     # -----------------------------------------------------------------------
     # 📡 IoT / TELEMETRY METRICS

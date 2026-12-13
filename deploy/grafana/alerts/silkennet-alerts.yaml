@@ -587,48 +587,6 @@ groups:
           team: ops
 
       # -----------------------------------------------------------------------
-      # P1: RPC errors spike
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-rpc-errors
-        title: "⚠️ Web3 RPC error spike"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 300, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: "rate(silkennet_rpc_errors_total[5m]) * 60"
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [10], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 2m
-        annotations:
-          summary: "RPC errors = {{ $values.B.Value | printf \"%.1f\" }}/хв на {{ $labels.network }} / {{ $labels.error_type }}."
-          description: "RPC провайдер деградує. Перевір: Alchemy status page. Відповідь вузла про наш запит (revert, nonce too low) сюди не рахується — лише транспорт (`Web3::NodeAnswer.answered?`)."
-        labels:
-          severity: warning
-          component: web3
-          team: backend
-
-      # -----------------------------------------------------------------------
       # P1: Sidekiq queue latency > 5 min
       # -----------------------------------------------------------------------
       - uid: sn-alert-sidekiq-latency

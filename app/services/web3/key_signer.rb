@@ -47,7 +47,7 @@ module Web3
     # множиною `Web3::NodeAnswer::REJECTED` так само, як вирок ноди (звʼязок тримає пін
     # `key_signer_transact_spec`). ⊕ [DOC-T.131 · W1] Продового ЧИТАЧА цього тексту більше
     # немає: класифікатор мінту, що вирішував за ним `fail!` ⊥ `manual_review`, пішов із мінтом;
-    # `NodeAnswer.answered?` (метрика `ApplicationWeb3Worker`) дивиться лише на
+    # `NodeAnswer.answered?` (читача після зняття ряду RPC-збоїв ⚖️ 2026-12-13 немає) дивиться лише на
     # `Eth::Client::RpcError` у ланцюгу причин, а `Ethereum::StateAnchorService` цей виняток не
     # рескʼюїть — рядок якоря лишається `:pending` з персистованим nonce до Sidekiq-ретраю.
     # Маркер чекає наступного класифікатора.

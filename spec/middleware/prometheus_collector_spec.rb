@@ -39,8 +39,8 @@ RSpec.describe PrometheusCollector, type: :request do
 
         expect(response).to have_http_status(:ok)
         expect(response.content_type).to include("text/plain")
-        expect(response.body).to include("silkennet_rpc_errors_total")
         expect(response.body).to include("silkennet_telemetry_processed_total")
+        expect(response.body).to include("silkennet_anchor_missed_weeks_total")
       end
     end
 
@@ -49,7 +49,7 @@ RSpec.describe PrometheusCollector, type: :request do
         get "/metrics", headers: { "REMOTE_ADDR" => "10.0.1.50" }
 
         expect(response).to have_http_status(:ok)
-        expect(response.body).to include("silkennet_rpc_errors_total")
+        expect(response.body).to include("silkennet_telemetry_processed_total")
       end
     end
 

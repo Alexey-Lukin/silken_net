@@ -102,9 +102,7 @@ RSpec.describe ApplicationWeb3Worker do
     end
 
     context "when HTTPX::TimeoutError is raised" do
-      it "logs error, increments Prometheus metric, and re-raises" do
-        allow(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to receive(:increment)
-
+      it "logs error and re-raises" do
         allow(Rails.logger).to receive(:error).with(/Polygon.*RPC Timeout.*for TX #123.*execution expired/)
 
         expect {
@@ -114,16 +112,11 @@ RSpec.describe ApplicationWeb3Worker do
         }.to raise_error(HTTPX::TimeoutError)
 
         expect(Rails.logger).to have_received(:error).with(/Polygon.*RPC Timeout.*for TX #123.*execution expired/)
-
-        expect(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to have_received(:increment)
-          .with(labels: { network: "Polygon", error_type: "timeout" })
       end
     end
 
     context "when HTTPX::ConnectionError is raised" do
-      it "logs error, increments Prometheus metric, and re-raises" do
-        allow(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to receive(:increment)
-
+      it "logs error and re-raises" do
         allow(Rails.logger).to receive(:error).with(/Polygon.*RPC Connection Error/)
 
         expect {
@@ -133,100 +126,56 @@ RSpec.describe ApplicationWeb3Worker do
         }.to raise_error(HTTPX::ConnectionError)
 
         expect(Rails.logger).to have_received(:error).with(/Polygon.*RPC Connection Error/)
-
-        expect(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to have_received(:increment)
-          .with(labels: { network: "Polygon", error_type: "connection" })
       end
     end
 
     context "when Net::OpenTimeout is raised" do
       it "logs and re-raises as timeout" do
-        allow(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to receive(:increment)
-
         expect {
           worker.with_web3_error_handling("Celo", "Wallet #5") do
             raise Net::OpenTimeout, "open timeout"
           end
         }.to raise_error(Net::OpenTimeout)
-
-        expect(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to have_received(:increment)
-          .with(labels: { network: "Celo", error_type: "timeout" })
       end
     end
 
     context "when Net::ReadTimeout is raised" do
       it "logs and re-raises as timeout" do
-        allow(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to receive(:increment)
-
         expect {
           worker.with_web3_error_handling("Solana") do
             raise Net::ReadTimeout, "read timeout"
           end
         }.to raise_error(Net::ReadTimeout)
-
-        expect(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to have_received(:increment)
-          .with(labels: { network: "Solana", error_type: "timeout" })
       end
     end
 
     context "when Errno::ECONNREFUSED is raised" do
       it "logs and re-raises as connection error" do
-        allow(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to receive(:increment)
-
         expect {
           worker.with_web3_error_handling("Ethereum") do
             raise Errno::ECONNREFUSED, "Connection refused"
           end
         }.to raise_error(Errno::ECONNREFUSED)
-
-        expect(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to have_received(:increment)
-          .with(labels: { network: "Ethereum", error_type: "connection" })
       end
     end
 
     context "when Errno::ECONNRESET is raised" do
       it "logs and re-raises as connection error" do
-        allow(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to receive(:increment)
-
         expect {
           worker.with_web3_error_handling("IoTeX") do
             raise Errno::ECONNRESET, "Connection reset"
           end
         }.to raise_error(Errno::ECONNRESET)
-
-        expect(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to have_received(:increment)
-          .with(labels: { network: "IoTeX", error_type: "connection" })
-      end
-    end
-
-    # 🗣️ [ARCH.62] Другий писач `silkennet_rpc_errors_total`: відповідь вузла про НАШ запит
-    # (`Eth::Client::RpcError < IOError`) — не обрив зʼєднання, метрика мовчить.
-    context "when the node ANSWERS about our request (Web3::NodeAnswer)" do
-      it "re-raises without counting it as a connection error" do
-        allow(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to receive(:increment)
-
-        expect {
-          worker.with_web3_error_handling("Polygon") do
-            raise Eth::Client::RpcError, "insufficient funds for gas * price + value"
-          end
-        }.to raise_error(Eth::Client::RpcError)
-
-        expect(SilkenNet::Metrics::RPC_ERRORS_TOTAL).not_to have_received(:increment)
       end
     end
 
     context "when IOError is raised" do
       it "logs and re-raises as connection error" do
-        allow(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to receive(:increment)
-
         expect {
           worker.with_web3_error_handling("Filecoin") do
             raise IOError, "stream closed"
           end
         }.to raise_error(IOError)
-
-        expect(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to have_received(:increment)
-          .with(labels: { network: "Filecoin", error_type: "connection" })
       end
     end
 

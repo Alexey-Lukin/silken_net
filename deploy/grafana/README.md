@@ -72,7 +72,6 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 |--------|---------|-----------|
 | Telemetry Ingest + Fraud | processed_total, fraud_total, panic_replay, coap_packets by status (acoustic_overflow і tinyml_threshold_invalid_reports знято з HW.30 — пʼєзо й TinyML на Солдаті немає) | Telemetry ingest rate + fraud detection |
 | Sidekiq Queues | queue_size × черга, queue_latency × черга | Sidekiq queues (усі черги `config/sidekiq.yml`, size + latency) |
-| Web3 RPC | rpc_errors by network/type (circuit_breaker_open і scc_minted знято зрізом W1) | Web3 RPC errors by network |
 | Treasury / Oracle | oracle_balance_ratio, oracle_balance by network+signer (INF.22 per-signer: ethereum anchor; Polygon minter знято зрізом W1, slasher — W2, aux etherisc — W3) | Treasury / Oracle balance monitoring |
 | Database Pool | db_pool_connections / db_pool_size, db_pool_waiting | Database connection pool stats |
 | 🗂️ Partition Growth [ARCH.70] | partitions by table, partitioned_table_bytes by table, partition_sample_timestamp_seconds (свіжість), partition_default_occupied (поломка, не ріст) | Крива росту під ухвалене вікно дропу (24 міс., 04_01 DOC.8; сам дроп ще не збудовано — ARCH.70) — читати з поправкою 06_03 §2.8 |
@@ -91,7 +90,6 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-scrape-target-down | min by (slot, process) up{job="silken_net_scraper"} < 1 (5 таргетів: 3 production + 2 canopy; NoData→Alerting = Alloy впав) | critical | 5m |
 | sn-alert-gateway-faulty | gateways_faulty > 0 (dead-man switch ARCH.54) | critical | 5m |
 | sn-alert-trees-silent | trees_silent > 0 (дерево замовкло — per-tree field_audit) | warning | 30m |
-| sn-alert-rpc-errors | rpc_errors > 10/хв | warning | 2m |
 | sn-alert-sidekiq-latency | queue latency > 300s | warning | 5m |
 | sn-alert-sidekiq-deadset | sidekiq_dead_set_size > 0 | warning | 5m |
 | sn-alert-anchor-stalled | anchor_missed_weeks increase[8d] > 0 (broadcast-liveness; 1 з 4 anchor-сигналів ARCH.66) | warning | 1h |

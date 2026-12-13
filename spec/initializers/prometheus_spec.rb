@@ -16,17 +16,12 @@ RSpec.describe SilkenNet::Metrics do
       silkennet_blockchain_tx_reverted_total silkennet_chain_audit_delta silkennet_circuit_breaker_rejections_total
       silkennet_dynamic_tax_collected_total silkennet_lineage_root_failures_total silkennet_mint_attempts_total
       silkennet_mint_chunk_errors_total silkennet_mint_eligible_unminted_depth silkennet_mint_stall_probe_timestamp_seconds
-      silkennet_mint_success_total silkennet_mint_volume_window_scc silkennet_rpc_circuit_breaker_open
+      silkennet_mint_success_total silkennet_mint_volume_window_scc silkennet_rpc_circuit_breaker_open silkennet_rpc_errors_total
       silkennet_scc_minted_total silkennet_telemetry_archive_batch_failures_total silkennet_telemetry_credit_capped_total
       silkennet_telemetry_log_unpruned_lookups_total silkennet_treasury_monitor_timestamp_seconds
     ].each { |name| expect(described_class::REGISTRY.get(name)).to be_nil, name.to_s }
     # Ліхтар: та сама форма запиту бачить живу метрику — інакше `nil` для всіх був би безкоштовним.
-    expect(described_class::REGISTRY.get(:silkennet_rpc_errors_total)).not_to be_nil
-  end
-
-  it "registers rpc_errors_total counter with network and error_type labels" do
-    metric = described_class::REGISTRY.get(:silkennet_rpc_errors_total)
-    expect(metric).to be_a(Prometheus::Client::Counter)
+    expect(described_class::REGISTRY.get(:silkennet_telemetry_processed_total)).not_to be_nil
   end
 
   it "registers telemetry_processed_total counter" do
@@ -52,16 +47,6 @@ RSpec.describe SilkenNet::Metrics do
   it "registers sidekiq_queue_latency_seconds gauge" do
     metric = described_class::REGISTRY.get(:silkennet_sidekiq_queue_latency_seconds)
     expect(metric).to be_a(Prometheus::Client::Gauge)
-  end
-
-  it "increments rpc_errors_total counter with labels" do
-    metric = described_class::RPC_ERRORS_TOTAL
-    before_val = metric.get(labels: { network: "Polygon", error_type: "timeout" })
-
-    metric.increment(labels: { network: "Polygon", error_type: "timeout" })
-
-    after_val = metric.get(labels: { network: "Polygon", error_type: "timeout" })
-    expect(after_val).to eq(before_val + 1.0)
   end
 
   # -----------------------------------------------------------------------

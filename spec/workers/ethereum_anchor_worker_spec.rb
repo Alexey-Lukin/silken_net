@@ -61,7 +61,6 @@ RSpec.describe EthereumAnchorWorker, type: :worker do
 
     it "re-raises RPC connection errors for Sidekiq retry" do
       allow(mock_service).to receive(:anchor_to_l1!).and_raise(Errno::ECONNREFUSED, "Connection refused")
-      allow(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to receive(:increment)
 
       expect {
         described_class.new.perform
@@ -70,7 +69,6 @@ RSpec.describe EthereumAnchorWorker, type: :worker do
 
     it "re-raises HTTPX timeout errors for Sidekiq retry" do
       allow(mock_service).to receive(:anchor_to_l1!).and_raise(HTTPX::TimeoutError.new(nil, "timeout"))
-      allow(SilkenNet::Metrics::RPC_ERRORS_TOTAL).to receive(:increment)
 
       expect {
         described_class.new.perform

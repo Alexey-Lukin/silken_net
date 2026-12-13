@@ -114,7 +114,9 @@ it "no expression reads a raw datasource query — only a reduce may" do
   # леджера, архів-батча, circuit breaker'а, unpruned-звертань і черги `web3_critical` пішли з
   # писачами (p0 7 · p1 14 · p2 12) — свідома зміна популяції, не колапс парсера; підлога = живий
   # лік. Відтворити: `ruby -ryaml -e 'puts YAML.load_file("deploy/grafana/alerts/silkennet-alerts.yaml")["groups"].sum { |g| g["rules"].size }'`.
-  expect(rules.size).to be >= 33, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
+  # ⊕ [⚖️ founder 2026-12-13 «Зняти все троє», INF.22] 33 → 32: `sn-alert-rpc-errors` пішов разом зі
+  # своїм рядом — свідома зміна популяції, не колапс парсера.
+  expect(rules.size).to be >= 32, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
 
   offenders = rules.filter_map do |rule|
     data = rule.fetch("data")

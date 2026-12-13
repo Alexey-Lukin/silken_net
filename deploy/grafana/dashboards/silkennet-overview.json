@@ -20,7 +20,7 @@
     { "type": "panel", "id": "table", "name": "Table", "version": "" }
   ],
   "annotations": { "list": [] },
-  "description": "SilkenNet — головний дашборд: телеметрія, Sidekiq, Web3, treasury, DB pool.",
+  "description": "SilkenNet — головний дашборд: телеметрія, Sidekiq, treasury, DB pool.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -221,34 +221,6 @@
       "type": "bargauge"
     },
 
-    {
-      "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 18 },
-      "id": 102,
-      "title": "🔗 Web3 RPC Errors",
-      "type": "row"
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "RPC errors per second by network and error type. > 10/min = alert.",
-      "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "reqps" },
-        "overrides": []
-      },
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 19 },
-      "id": 20,
-      "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "right" }, "tooltip": { "mode": "multi" } },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (network, error_type) (rate(silkennet_rpc_errors_total{slot=~\"$slot\"}[5m]))",
-          "legendFormat": "{{network}} / {{error_type}}",
-          "refId": "A"
-        }
-      ],
-      "title": "Web3 RPC Errors by Network",
-      "type": "timeseries"
-    },
     {
       "collapsed": false,
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 27 },

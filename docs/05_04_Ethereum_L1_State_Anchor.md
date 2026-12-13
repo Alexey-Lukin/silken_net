@@ -144,7 +144,7 @@ end
 **Захист від подвійного якорення (S6.7):** При timeout або IOError anchor залишається `pending` (не `failed`), щоб retry через `in_flight` guard знайшов існуючий anchor і відновив його замість створення нового state_root.
 
 **`ApplicationWeb3Worker` надає:**
-- `with_web3_error_handling(chain, resource)` — обгортка з Prometheus лічильниками (`RPC_ERRORS_TOTAL`)
+- `with_web3_error_handling(chain, resource)` — обгортка, що логує й перепіднімає помилки RPC (лічильник `RPC_ERRORS_TOTAL` знято ⚖️ founder 2026-12-13 — [`06_03 §2.8`](06_03_Prometheus_Observability))
 - `WEB3_RPC_LIMITER` — Sidekiq Enterprise rate limiter (50 req/s на всі Web3 воркери)
 - Перехоплення: `HTTPX::TimeoutError`, `HTTPX::ConnectionError`, `Net::OpenTimeout`, `Net::ReadTimeout`, `Errno::ECONNREFUSED`, `Errno::ECONNRESET`, `IOError`
 
@@ -413,7 +413,7 @@ Backstop, коли САМ поллер загинув до вичерпання 
 - `Web3::NodeAnswer::ALREADY_SUBMITTED` — відповідь вузла на повторну трансляцію (↑ §nonce-persist);
 - `Web3::EvmReceiptClassifier` — класифікація receipt у поллері (↑ `EthereumAnchorConfirmationWorker`);
 - `Web3::Explorer` — лінки експлорера; читає `Security::Web3NetworkGuard.chain_env`;
-- `RPC_ERRORS_TOTAL` і правило `sn-alert-rpc-errors`;
+- ⊕ ряд `RPC_ERRORS_TOTAL` і правило `sn-alert-rpc-errors` знято ⚖️ founder 2026-12-13 ([`06_03 §2.8`](06_03_Prometheus_Observability)) — сигнал якоря несуть його власні ряди й правила (↑ Observability);
 - `EwsAlert.oracle_balance_low!` / `EwsAlert.oracle_balance_recovered!` — алерт газу гаманця якоря (↑ Observability);
 - `Mrv::TelemetryLeaf` + `lib/leaf_payload_shape.rb` — лист і його форма для субкоренів кластерів і lineage-вікон (§3, [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline));
 - половина `Security::Web3NetworkGuard` ([`04_02 §8`](04_02_Business_Logic_and_Services)) — `ALCHEMY_ETHEREUM_RPC_URL`, `ETHEREUM_ANCHOR_*`, `chain_env` (`WEB3_CHAIN_ENV`) і `WEB3_STRICT_MODE`; ключ якоря — `RUNTIME`, не boot-critical.

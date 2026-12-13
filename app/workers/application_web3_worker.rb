@@ -68,6 +68,9 @@ module ApplicationWeb3Worker
   # Обгортка для RPC-взаємодій з блокчейном.
   # [RATE LIMITED]: Автоматично обмежує частоту RPC-запитів через Enterprise Limiter.
   # Забезпечує уніфіковане логування та гарантує re-raise для Sidekiq retry.
+  # ⚫ Лічильник `silkennet_rpc_errors_total` тут знято (⚖️ founder 2026-12-13 «Зняти все троє»,
+  # `06_03 §2.8`): після W1 сервіс якоря перепіднімає кожну помилку транспорту рядком, тож
+  # класові гілки нижче для якоря не спрацьовують — лишилось логування, ряду немає.
   #
   # @param chain_name [String] назва мережі для логування (e.g., "Polygon", "Ethereum")
   # @param resource_info [String, nil] опціональний контекст ресурсу (e.g., "Anchor #123")
@@ -82,23 +85,15 @@ module ApplicationWeb3Worker
     Rails.logger.warn "⏱️ [#{chain_name}] RPC rate limit exceeded#{context}. Job rescheduled by Enterprise."
     raise
   rescue HTTPX::TimeoutError => e
-    SilkenNet::Metrics::RPC_ERRORS_TOTAL.increment(labels: { network: chain_name, error_type: "timeout" })
     log_web3_error("⏱️", chain_name, "RPC Timeout", resource_info, e)
     raise
   rescue HTTPX::ConnectionError => e
-    SilkenNet::Metrics::RPC_ERRORS_TOTAL.increment(labels: { network: chain_name, error_type: "connection" })
     log_web3_error("🔌", chain_name, "RPC Connection Error", resource_info, e)
     raise
   rescue Net::OpenTimeout, Net::ReadTimeout => e
-    SilkenNet::Metrics::RPC_ERRORS_TOTAL.increment(labels: { network: chain_name, error_type: "timeout" })
     log_web3_error("⏱️", chain_name, "RPC Timeout", resource_info, e)
     raise
   rescue Errno::ECONNREFUSED, Errno::ECONNRESET, IOError => e
-    # [ARCH.62] `RpcError < IOError`: відповідь вузла про НАШ запит — не обрив зʼєднання;
-    # метрика мусить мовчати на ній (дім предиката — `Web3::NodeAnswer`).
-    unless Web3::NodeAnswer.answered?(e)
-      SilkenNet::Metrics::RPC_ERRORS_TOTAL.increment(labels: { network: chain_name, error_type: "connection" })
-    end
     log_web3_error("🔌", chain_name, "RPC Connection Error", resource_info, e)
     raise
   end
