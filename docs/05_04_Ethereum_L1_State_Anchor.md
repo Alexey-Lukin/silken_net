@@ -68,8 +68,8 @@ Ethereum L1 State Anchor — це **фінальна печатка** всьог
 | `EthereumAnchorSamplerWorker` | `app/workers/ethereum_anchor_sampler_worker.rb` | ✅ Real |
 | `Ethereum::StateAnchorService` | `app/services/ethereum/state_anchor_service.rb` | ✅ Real |
 | `EthereumAnchor` | `app/models/ethereum_anchor.rb` | ✅ Real |
-| Міграція (base) | `db/migrate/20260415140000_create_ethereum_anchors.rb` | ✅ Applied |
-| Міграція (E.53/E.54) | `db/migrate/20260424165615_add_sfc_and_tree_count_to_ethereum_anchors.rb` | ✅ Applied |
+| Схема (base) | `db/structure.sql` — сквош-якір `db/migrate/20261006075239_init_consolidated.rb` | ✅ Applied |
+| Міграція (DOC-T.131, П4 — розшивання: грошові суми з кореня знято, `root_version` = 1) | `db/migrate/20261128200000_remove_money_sums_from_ethereum_anchors.rb` | ✅ Applied |
 | `Web3::RpcConnectionPool` | `app/services/web3/rpc_connection_pool.rb` | ✅ Real |
 | `ApplicationWeb3Worker` | `app/workers/application_web3_worker.rb` | ✅ Real |
 | Cron-розклад | `config/sidekiq.yml` | ✅ Сконфігуровано |
