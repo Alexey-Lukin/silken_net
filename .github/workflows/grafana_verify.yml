@@ -10,13 +10,15 @@ name: Ops · Grafana Verify
 # стеку виникає не від наших комітів, а від ручних правок і невиконаних імпортів.
 #
 # Skip-clean (форма `terraform_drift.yml`): без Variable `GRAFANA_URL` чи секрету
-# `GRAFANA_VIEWER_TOKEN` джоба зелена з `::notice::`. Креденшел Viewer машина не створить
-# (її SA без `serviceaccounts:create`) — ⚖️-нога ціни в 00_07 S2.4.
-# ⚠️ Viewer-достатність НЕ виміряна: перший прогін — `workflow_dispatch`, не cron. Якщо
-# `/api/datasources` (автовиявлення джерела) Viewer не віддасть — Variable
-# `GRAFANA_DATASOURCE_UID`; її експортують ЛИШЕ непорожньою, бо `import.rb` читає
-# `ENV["DATASOURCE_UID"]` і порожній рядок — не `nil`: автовиявлення мовчки пропущене, а рядок
-# джерела друкує хибне «⚠ очікуване …» (на вердикт не впливає).
+# `GRAFANA_VIEWER_TOKEN` джоба зелена з `::notice::`. Обидва заведено 2026-12-13: SA
+# `silkennet-verify-viewer` (Viewer), токен `grafana-verify-ci`, строк до 2027-12-13 — рядок у
+# deploy/grafana/README.md; SA-токенів машина сама не створює (06_03 §2.9).
+# Viewer-достатність виміряна 2026-12-13 (workflow_dispatch, прогін 49079926703): тека видима,
+# автовиявлення через `/api/datasources` працює. Стеля: сиріт поза IaC Viewer бачить лише в теках,
+# які йому дозволено читати. Червоний на правах — повернення founder-у, не розширення прав.
+# Запасний вхід — Variable `GRAFANA_DATASOURCE_UID` (не заведена); її експортують ЛИШЕ непорожньою,
+# бо `import.rb` читає `ENV["DATASOURCE_UID"]` і порожній рядок — не `nil`: автовиявлення мовчки
+# пропущене, а рядок джерела друкує хибне «⚠ очікуване …» (на вердикт не впливає).
 # Зелений exit = звірено: невидима тека й не-200 на rule-group — розходження (`import.rb`).
 # ⚠️ Free-tier стек засинає: перший запит дає 503 «Loading» (скіл `deploy` гоча 30), а
 # `import.rb` не повторює — тому крок пробудження перед звіркою.
@@ -71,7 +73,7 @@ jobs:
             echo "attempt $i: HTTP $code"
             if [ "$code" = "200" ]; then exit 0; fi
             if [ "$code" = "401" ] || [ "$code" = "403" ]; then
-              echo "::error::token rejected (HTTP $code) on /api/folders — expired/revoked token or Viewer scope? (00_07 S2.4)"
+              echo "::error::token rejected (HTTP $code) on /api/folders — expired/revoked token (expiry: deploy/grafana/README.md) or Viewer scope?"
               exit 1
             fi
             sleep 30

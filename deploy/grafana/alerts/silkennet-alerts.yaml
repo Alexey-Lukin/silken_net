@@ -12,7 +12,8 @@
 #   Alerting → Contact points → New: Slack / PagerDuty / Email
 #   Alerting → Notification policies → Default policy → Contact point: <обраний>
 # ⊕ 2026-12-12: корінь і контакт-поінт `silkennet-oncall` веде крок 5 `import.rb`
-#   (⚖️ «повернути задум», docs/06_03 §2.9); вручну в UI — лише route slot=canopy.
+#   (⚖️ «повернути задум», docs/06_03 §2.9); поза IaC — лише route slot=canopy (приймач без
+#   інтеграцій `canopy-no-delivery`, 2026-12-13).
 #
 # Datasource: плейсхолдер ${DATASOURCE_UID} — НЕ правити у цьому файлі;
 #   import.rb знаходить UID сам (або env DATASOURCE_UID).

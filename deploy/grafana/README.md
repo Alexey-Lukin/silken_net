@@ -19,16 +19,20 @@ deploy/grafana/
 # Перевірка артефактів без credentials (нічого не шле):
 ruby deploy/grafana/import.rb --dry-run
 
-# Імпорт (service-account token із роллю Editor+). Живий SA — `silkennet-import-rb`,
-# Editor, expiry 2026-11-28 (заведено 2026-08-30): годинник, що цокає без нашого коміту —
-# після строку --verify і імпорт мовчки віддадуть 401; перевидати токен ДО того.
+# Імпорт (service-account token із роллю Editor+). SA `silkennet-import-rb` (Editor) — шлях МЕРТВИЙ:
+# обидва токени прострочені 2026-11-27T22:00Z (заведено 2026-08-30, останнє використання 2026-09-05),
+# не перевидано — годинник, що цокав без нашого коміту, сплив непомітно: строк без носія-нагадування.
 # Машинний шлях без цього SA — токен `grafanactl` в оточенні ОДНОГО процесу (рецепт — скіл
-# `deploy` гоча 30); його строк дії тут не записано.
+# `deploy` гоча 30); строку в нього немає (токен `claude-reader` SA `claude-code-reader`, Editor —
+# виміряно 2026-12-13).
 GRAFANA_URL=https://<stack>.grafana.net \
 GRAFANA_API_TOKEN=<token> \
   ruby deploy/grafana/import.rb
 
 # Звірка живого стека проти IaC — READ-ONLY, жодного запису:
+# Денна звірка в CI (`.github/workflows/grafana_verify.yml`) — SA `silkennet-verify-viewer` (Viewer),
+# токен `grafana-verify-ci`, expiry 2027-12-13 (заведено 2026-12-13, секрет GRAFANA_VIEWER_TOKEN):
+# після строку джоба червоніє з 401 — перевидати ДО того (SA-токенів машина сама не створює).
 GRAFANA_URL=https://<stack>.grafana.net \
 GRAFANA_API_TOKEN=<token> \
   ruby deploy/grafana/import.rb --verify
