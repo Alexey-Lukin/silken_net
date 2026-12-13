@@ -27,6 +27,33 @@ module Web3
   module RpcConnectionPool
     THREAD_KEY_PREFIX = :web3_rpc_client_
 
+    # 🔴 [INF.22] ПОВЕРТАЄ ОБРИВУ ЙОГО СПРАВЖНІЙ ВИНЯТОК. `Eth::Client::Http#send_request`
+    # (eth 0.5.18, апстрім так само) кличе `response.body` на тому, що віддав HTTPX, а на
+    # обриві це `HTTPX::ErrorResponse` без `#body` — тож обрив виходить назовні як
+    # `NoMethodError`, і жоден `rescue` транспорту його не впізнає: рядок якоря лишався без
+    # «TX may be in-flight», а фінальна перевірка поллера писала «перевірити баг» там, де
+    # лежав RPC. Справжня причина — `receiver.error`: то власний клас HTTPX (DNS, обрив фази
+    # зʼєднання, таймаути), то сирий `Errno::*`/`SocketError`/`IOError`/TLS/http-2 — і в фазі
+    # зʼєднання теж; чи це транспорт, судить `Web3::NodeAnswer.transport?`. `cause` перепіднятого
+    # лишається той `NoMethodError` — свідчення перекладу. Через `super`, без копії тіла гема.
+    # ⚠️ Стеля: якщо апстрім замінить `.body` на `raise_for_status`, статус-відповіді прийдуть
+    # як `HTTPX::HTTPError` — це відповідь, не транспорт; тоді переміряти, чи JSON-RPC-відмова
+    # з не-2xx не губить свого `RpcError` (на ній стоїть ескалація resume у `:manual_review`).
+    module TransportErrors
+      def send_request(payload)
+        super
+      rescue NoMethodError => e
+        receiver = begin
+          e.receiver
+        rescue ArgumentError # NoMethodError без приймача — не наша форма
+          nil
+        end
+        raise unless receiver.is_a?(HTTPX::ErrorResponse)
+
+        raise receiver.error
+      end
+    end
+
     class << self
       # Повертає кешований клієнт для вказаного RPC URL env key.
       #
@@ -103,6 +130,7 @@ module Web3
       # підключатись справді нема до чого.
       def build_client(rpc_url_env_key)
         client = Eth::Client.create(ENV.fetch(rpc_url_env_key).to_s)
+        client.extend(TransportErrors) if client.is_a?(Eth::Client::Http)
         Web3::FeePolicy.apply!(client, rpc_url_env_key)
         client
       end

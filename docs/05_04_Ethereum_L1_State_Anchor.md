@@ -321,13 +321,15 @@ return anchor   # EthereumAnchor (:sent → поллер доведе до :conf
 ## 5. Обробка Помилок
 
 ```ruby
-rescue Net::OpenTimeout, Net::ReadTimeout => e
+rescue Net::OpenTimeout, Net::ReadTimeout, HTTPX::TimeoutError => e
   # [S6.7] НЕ маркуємо :failed — TX може бути в мемпулі; лишаємо :pending, щоб in_flight
   # guard відновив цей anchor на retry (а не згенерував новий state_root = double-anchor).
   anchor&.update!(error_message: "Timeout (TX may be in-flight): #{e.message.truncate(450)}") if anchor&.persisted?
   raise "Ethereum L1 Timeout: #{e.message}"
 
-rescue IOError => e
+# (гілка Eth::Client::RpcError — ескалація resume у :manual_review — стоїть між ними: RpcError < IOError)
+
+rescue Web3::NodeAnswer::Transport => e   # [INF.22] транспорт судить Web3::NodeAnswer.transport?
   anchor&.update!(error_message: "Connection error (TX may be in-flight): #{e.message.truncate(450)}") if anchor&.persisted?
   raise "Ethereum L1 Connection Error: #{e.message}"
 ```
@@ -337,9 +339,8 @@ rescue IOError => e
 | Insufficient balance | `balance < MIN_ANCHOR_BALANCE_WEI` | `anchor.update!(status: :failed)` + raise → retry |
 | `Net::OpenTimeout` | RPC endpoint недоступний | **keep `:pending`** (S6.7 — TX може бути в мемпулі) + raise → retry відновить |
 | `Net::ReadTimeout` | Відповідь від Alchemy перевищила таймаут | **keep `:pending`** (S6.7) + raise → retry відновить |
-| `IOError` | TCP з'єднання розірвано | **keep `:pending`** (S6.7) + raise → retry відновить |
-| `HTTPX::TimeoutError` | (від `ApplicationWeb3Worker`) | Prometheus counter + raise |
-| `HTTPX::ConnectionError` | (від `ApplicationWeb3Worker`) | Prometheus counter + raise |
+| `HTTPX::TimeoutError` | Таймаут HTTP-клієнта пулу | **keep `:pending`** (S6.7) + raise → retry відновить |
+| Транспорт за `Web3::NodeAnswer.transport?` — `IOError`, сирі `Errno::*` · `SocketError` · TLS · помилки гема http-2, класи HTTPX (обрив фази зʼєднання, DNS) | TCP розірвано, DNS, TLS, закритий h2 — HTTPX віддає їх через шов `Web3::RpcConnectionPool::TransportErrors` (гем ховав обрив у `NoMethodError`, [`00_07`](00_07_Action_Plan_Tracker) INF.22) | **keep `:pending`** (S6.7) + raise → retry відновить; `HTTPX::HTTPError` — відповідь зі статусом, не транспорт |
 | `KeyError` | `ENV.fetch(...)` якщо не встановлено | Crash без retry |
 
 > **Важливо:** Після вичерпання 5 retry-спроб Sidekiq переміщує задачу в Dead Queue. Чергове спрацювання cron (наступний понеділок) відправить новий `state_root` з іншим `anchored_at` — **пропущений тиждень не буде перезаписано**.

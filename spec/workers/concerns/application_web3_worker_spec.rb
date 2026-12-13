@@ -47,6 +47,7 @@ RSpec.describe ApplicationWeb3Worker do
       expected_errors = [
         HTTPX::TimeoutError,
         HTTPX::ConnectionError,
+        Web3::NodeAnswer::Transport, # [INF.22] решта транспорту — за домом питання
         Net::OpenTimeout,
         Net::ReadTimeout,
         Errno::ECONNREFUSED,
@@ -56,6 +57,18 @@ RSpec.describe ApplicationWeb3Worker do
       expected_errors.each do |err|
         expect(ApplicationWeb3Worker::RPC_TRANSIENT_ERRORS).to include(err)
       end
+    end
+
+    # Поллер ловить саме так — `rescue *RPC_TRANSIENT_ERRORS`; членство матчера в списку ще не
+    # доводить, що він спрацює в rescue зі splat-ом.
+    it "catches a DNS failure in the poller's own rescue form [INF.22]" do
+      caught = begin
+        raise HTTPX::ResolveError, "Can't resolve host"
+      rescue *ApplicationWeb3Worker::RPC_TRANSIENT_ERRORS => e
+        e
+      end
+
+      expect(caught).to be_a(HTTPX::ResolveError)
     end
 
     it "is frozen" do

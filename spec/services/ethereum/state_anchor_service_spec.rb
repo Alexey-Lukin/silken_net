@@ -391,6 +391,52 @@ RSpec.describe Ethereum::StateAnchorService do
       expect(EthereumAnchor.last).to be_status_pending
     end
 
+    # [INF.22] HTTPX — транспорт клієнта пулу: після `Web3::RpcConnectionPool::TransportErrors`
+    # його помилки доходять сюди класом, і мусять лягти в ті самі гілки, що Net-таймаут і IOError.
+    it "rescues an HTTPX timeout like Net::ReadTimeout and keeps anchor as pending" do
+      allow(mock_client).to receive(:transact).and_raise(HTTPX::TimeoutError.new(5, "Timed out after 5 seconds"))
+
+      expect {
+        described_class.new.anchor_to_l1!
+      }.to raise_error(RuntimeError, /Ethereum L1 Timeout/)
+
+      anchor = EthereumAnchor.last
+      expect(anchor).to be_status_pending
+      expect(anchor.error_message).to start_with("Timeout (TX may be in-flight)")
+    end
+
+    it "rescues an HTTPX connection error like IOError and keeps anchor as pending" do
+      allow(mock_client).to receive(:transact).and_raise(HTTPX::ConnectionError, "Connection refused")
+
+      expect {
+        described_class.new.anchor_to_l1!
+      }.to raise_error(RuntimeError, /Ethereum L1 Connection Error/)
+
+      anchor = EthereumAnchor.last
+      expect(anchor).to be_status_pending
+      expect(anchor.error_message).to start_with("Connection error (TX may be in-flight)")
+    end
+
+    # HTTPX віддає з обриву посеред запиту й сирі класи — гілка обриву судить їх домом
+    # питання (`Web3::NodeAnswer::Transport`), а не власним переліком.
+    {
+      "an HTTPX DNS failure (ResolveError is not a ConnectionError)" => [ HTTPX::ResolveError, "Can't resolve eth-mainnet.g.alchemy.com" ],
+      "a raw Errno::ECONNRESET from a mid-request reset" => [ Errno::ECONNRESET, "Connection reset by peer" ],
+      "a raw TLS error" => [ OpenSSL::SSL::SSLError, "tlsv1 alert internal error" ]
+    }.each do |label, (klass, message)|
+      it "rescues #{label} on the connection branch and keeps anchor as pending" do
+        allow(mock_client).to receive(:transact).and_raise(klass, message)
+
+        expect {
+          described_class.new.anchor_to_l1!
+        }.to raise_error(RuntimeError, /Ethereum L1 Connection Error/)
+
+        anchor = EthereumAnchor.last
+        expect(anchor).to be_status_pending
+        expect(anchor.error_message).to start_with("Connection error (TX may be in-flight)")
+      end
+    end
+
     it "re-raises the Timeout when generate_state_root fails before the anchor row is created" do
       service = described_class.new
       allow(service).to receive(:generate_state_root).and_raise(Net::OpenTimeout, "DB unreachable")

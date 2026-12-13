@@ -39,6 +39,7 @@ module ApplicationWeb3Worker
   RPC_TRANSIENT_ERRORS = [
     HTTPX::TimeoutError,
     HTTPX::ConnectionError,
+    Web3::NodeAnswer::Transport, # [INF.22] решта транспорту — DNS, TLS, HTTP/2 — за домом питання (#41)
     Net::OpenTimeout,
     Net::ReadTimeout,
     Errno::ECONNREFUSED,

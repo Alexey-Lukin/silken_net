@@ -109,4 +109,47 @@ RSpec.describe Web3::NodeAnswer do
       expect(described_class.answered?(nil)).to be false
     end
   end
+
+  # 🔴 [INF.22] Транспорт клієнта пулу — HTTPX, і він віддає з обриву ОБИДВА роди: свої класи
+  # (фаза зʼєднання, DNS, таймаути) і сирі (`Errno::*`, `SocketError`, `IOError`, TLS посеред
+  # запиту, `httpx/connection.rb`). Гілка обриву L1-якоря й поллер читають саме цей дім.
+  describe ".transport? and the Transport rescue matcher" do
+    {
+      "HTTPX::ConnectionError" => HTTPX::ConnectionError.new("Connection refused"),
+      "HTTPX::ResolveError (DNS — not a ConnectionError)" => HTTPX::ResolveError.new("Can't resolve host"),
+      "HTTPX::TimeoutError" => HTTPX::TimeoutError.new(5, "Timed out after 5 seconds"),
+      "raw Errno::ECONNRESET from a mid-request reset" => Errno::ECONNRESET.new,
+      "raw OpenSSL::SSL::SSLError" => OpenSSL::SSL::SSLError.new("tlsv1 alert"),
+      "SocketError" => SocketError.new("getaddrinfo"),
+      "raw http-2 gem error from an h2 connection close" => HTTP2::Error::ConnectionClosed.new("connection closed"),
+      "raw Errno::ETIMEDOUT from the connect phase" => Errno::ETIMEDOUT.new,
+      "Net::ReadTimeout" => Net::ReadTimeout.new
+    }.each do |label, error|
+      it "#{label} is transport" do
+        expect(described_class.transport?(error)).to be true
+        expect(described_class::Transport === error).to be true
+      end
+    end
+
+    {
+      "a node answer (RpcError < IOError)" => Eth::Client::RpcError.new("nonce too low", nil, -32_000),
+      "an HTTP status response (HTTPX::HTTPError)" => HTTPX::HTTPError.allocate,
+      "a NoMethodError" => NoMethodError.new("undefined method 'body'")
+    }.each do |label, error|
+      it "#{label} is not transport" do
+        expect(described_class.transport?(error)).to be false
+        expect(described_class::Transport === error).to be false
+      end
+    end
+
+    it "works as a rescue clause" do
+      caught = begin
+        raise HTTPX::ResolveError, "Can't resolve host"
+      rescue described_class::Transport => e
+        e
+      end
+
+      expect(caught).to be_a(HTTPX::ResolveError)
+    end
+  end
 end

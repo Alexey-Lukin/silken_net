@@ -65,6 +65,43 @@ RSpec.describe Web3::RpcConnectionPool do
     end
   end
 
+  # 🔴 [INF.22] Транспорт на СПРАВЖНЬОМУ клієнті, не на дублі: гем (eth 0.5.18) кличе `#body`
+  # на `HTTPX::ErrorResponse` і ховає обрив у `NoMethodError` — форму, якої жоден дубль
+  # не породжує, тож спека на моках була зелена над мертвими `rescue` транспорту.
+  describe "transport errors (TransportErrors)" do
+    it "a real pooled client against a closed port raises the HTTPX error, not NoMethodError" do
+      allow(ENV).to receive(:fetch).with("ALCHEMY_ETHEREUM_RPC_URL").and_return("http://127.0.0.1:1")
+
+      client = described_class.client_for("ALCHEMY_ETHEREUM_RPC_URL")
+
+      expect(client).to be_a(Eth::Client::Http)
+      expect { client.get_balance("0x" + "11" * 20) }.to raise_error(HTTPX::ConnectionError)
+    end
+
+    it "re-raises the very error the ErrorResponse carries — a timeout stays a timeout" do
+      timeout = HTTPX::TimeoutError.new(5, "Timed out after 5 seconds")
+      error_response = HTTPX::ErrorResponse.allocate.tap { |r| r.instance_variable_set(:@error, timeout) }
+      base = Class.new { define_method(:send_request) { |_payload| error_response.body } }
+      client = base.new.extend(described_class::TransportErrors)
+
+      expect { client.send_request("{}") }.to raise_error(HTTPX::TimeoutError) { |e| expect(e).to equal(timeout) }
+    end
+
+    it "lets a NoMethodError that is not the gem's ErrorResponse shape through unchanged" do
+      base = Class.new { def send_request(_payload) = nil.body }
+      client = base.new.extend(described_class::TransportErrors)
+
+      expect { client.send_request("{}") }.to raise_error(NoMethodError, /body/)
+    end
+
+    it "lets a NoMethodError without a receiver through unchanged (its #receiver would raise)" do
+      base = Class.new { def send_request(_payload) = raise(NoMethodError, "undefined method 'body'") }
+      client = base.new.extend(described_class::TransportErrors)
+
+      expect { client.send_request("{}") }.to raise_error(NoMethodError, /body/)
+    end
+  end
+
   describe ".reset!" do
     it "clears cached clients" do
       allow(ENV).to receive(:fetch).with("ALCHEMY_ETHEREUM_RPC_URL").and_return("https://eth-rpc.example.com")

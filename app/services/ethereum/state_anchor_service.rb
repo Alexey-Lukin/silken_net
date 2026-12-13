@@ -275,7 +275,9 @@ module Ethereum
       Rails.logger.info "⚓ [Ethereum L1] State Root anchored: #{state_root} → TX: #{tx_hash}"
 
       anchor
-    rescue Net::OpenTimeout, Net::ReadTimeout => e
+    rescue Net::OpenTimeout, Net::ReadTimeout, HTTPX::TimeoutError => e
+      # [INF.22] HTTPX — транспорт клієнта пулу; його помилки доходять сюди класом лише після
+      # `Web3::RpcConnectionPool::TransportErrors` (доти гем ховав їх у `NoMethodError`).
       # [S6.7 DOUBLE-ANCHOR GUARD]: Do NOT mark as :failed on network timeout.
       # The TX may already be in the Ethereum mempool — marking :failed would cause
       # the retry to create a NEW state_root, risking double-anchoring on L1.
@@ -305,7 +307,12 @@ module Ethereum
         return anchor
       end
       raise "Ethereum L1 RPC Error: #{e.message}"
-    rescue IOError => e
+    rescue Web3::NodeAnswer::Transport => e
+      # [INF.22] Транспорт судить дім питання — `Web3::NodeAnswer.transport?`: `IOError`, сирі
+      # `Errno::*`/`SocketError`/TLS/http-2, які віддає HTTPX, і його власні класи (DNS, обрив
+      # фази зʼєднання); `RpcError` (< IOError) забирає гілка вище, таймаути Net і HTTPX — ще
+      # вище (сирий `Errno::ETIMEDOUT` чи `Timeout::Error` ловить ця гілка — стан той самий,
+      # лише повідомлення «Connection error»), а `HTTPX::HTTPError` транспортом не є.
       # [S6.7 DOUBLE-ANCHOR GUARD]: Same rationale as timeout — connection reset
       # after transact() means TX may have been broadcast before the socket closed.
       # Note: error_message truncated to 450 chars to leave room for the ~50-char prefix.
