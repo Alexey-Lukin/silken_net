@@ -177,7 +177,7 @@
     glyph reds that test alone. **When you add a `draw` kind, add its round-trip row too.**
     🔴 **Third member of the class, a different shape: not an invented VALUE but an invented PROVENANCE.**
     `ToleranceLines` appended a hard-coded «(Lamé, E_PEEK-aware)» to the interference line — the source
-    canon `01_01 §4.2` (now at tag `pre-b2-cut-2026-12-04`) REQUIRES, printed over a band that came from an ISO 286 read (band: `00_07` HW.3).
+    canon `01_01 §4.2` (now at tag `pre-b2-cut-2026-12-04`) REQUIRES, printed over a band that came from an ISO 286 read (band: `01_01 §4.2` at that tag; its second step left `00_07` HW.3 on 2026-12-13).
     **It hid because `zone2_sleeve` is the only manifest that fills those fields and had no `draw`
     kind** — a defect latent in an emitter nothing exercised. 🔑 Two rules out of it: **this tract states
     QUANTITIES, never where they came from** — provenance is engineering text and lives in the CEM like

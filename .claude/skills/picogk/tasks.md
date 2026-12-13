@@ -53,7 +53,7 @@
   ⚠️ **«Lamé-µm, NOT a blind ISO-286 lookup» is the canon REQUIREMENT (`01_01 §4.2`, now at tag `pre-b2-cut-2026-12-04`), and the shipped band
   does not meet it yet** — `zone2_sleeve.json`'s 5–34 µm is an ISO 286 H7/r6 read (`tools/in_silico/lib/constants.py`),
   which Lamé merely consumes to get a contact pressure. The verdict is taken — no table class, the band is
-  solved from the Lamé window (⚖️ 2026-09-18, `00_07` HW.3; its inputs are open). **Do not read this bullet as
+  solved from the Lamé window (⚖️ 2026-09-18, `01_01 §4.2`, body at tag `pre-b2-cut-2026-12-04`; the second step left `00_07` HW.3 with the anchor on 2026-12-13 and its inputs are closed). **Do not read this bullet as
   «the drawing carries Lamé µm» — it carries what the CEM says, and the CEM's `fit` says NO TABLE CLASS: the
   5–34 µm is an H7/r6 read kept as the working input, its MIN lies below that window's floor, and the number
   will move.**
