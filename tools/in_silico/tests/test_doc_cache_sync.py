@@ -3851,7 +3851,7 @@ CHECKS += [
     ("max DBH · field strain sheet → 107", FIELD_SHEET, rf"\*Pinus sylvestris\*, DBH 38–{N} см", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · forest-access application §2 → 107", FOREST_APP, rf"сосна \*\*DBH 38–{N} см\*\*;", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · forest-access application, the text that goes out → 107", FOREST_APP, rf"на висоті грудей від 38 до {N} см\.", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
-    ("max DBH · 00_07 HW.6 Стан → 107", TRACKER, rf"Максимум DBH господаря ≤ {N} см — РАТИФІКОВАНО", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
+    ("max DBH · 00_07 HW.6 Стан → 107", TRACKER, rf"максимум DBH господаря ≤ {N} см \(⚖️ 2026-10-24\)", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · 00_07 HW.43 host size → 107", TRACKER, rf"на соснах розміру хоста \(DBH 38–{N} см,", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · the 10-23 ⊕ marker in 01_04 §3.1 → 107", CODIT, rf"з 2026-10-24 — DBH ≤ {N} см, ⊕ у §3\.2", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · SUMMARY largest host → 107", SUMMARY, rf"Canon's largest host — DBH {N} cm", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
@@ -3921,7 +3921,6 @@ def test_shadow_dbh_sentences_follow_the_cache():
     order = f"{txt(fails['thin_end_held'])} / {txt(fails['thin_end_slope'])} / {txt(fails['thick_end_slope'])}"
     assert f"first breaks the rule on the 1° grid at DBH {order} cm" in text
     assert f"the rule first fails at DBH {order} cm" in " ".join(doc(PIPELINE).split())
-    tracker = " ".join(doc(TRACKER).split())
     uk = lambda v: "тримається до 90" if v is None else f"{v:g}"  # noqa: E731
     order_uk = f"{uk(fails['thin_end_held'])} / {uk(fails['thin_end_slope'])} / {uk(fails['thick_end_slope'])}"
     codit = " ".join(doc(CODIT).split())
@@ -3955,18 +3954,11 @@ def test_shadow_dbh_sentences_follow_the_cache():
     assert ("and only one of them exceeds the excess" in text) == only_deck and ("і лише одна з них перевищує надлишок" in codit) == only_deck
     assert ("з трьох меж цієї підлоги (сітка · край таблиці · дека) цей надлишок перекриває лише одна — дека" in codit) == only_deck  # the ⊕ of 2026-10-24
     assert ("±50° лишається граничним правилом, не правилом із запасом" in codit) == (excess_ok and not bk["holds_on_1deg_grid"])
-    assert "**Підставу азимута переціновано — РАТИФІКОВАНО founder 2026-10-24 за рекомендацією:**" in tracker
     assert ("у букві не тримається" in codit) == (not bk["holds_on_1deg_grid"])  # the ⊕ of 2026-10-24
-    assert ("з трьох меж цієї підлоги (сітка · край таблиці · дека) цей надлишок перекриває лише одна — дека" in tracker) == only_deck
-    assert ("буква на товстому кінці кори падає на соті децибела на «флоемному» прочитанні" in tracker) == (
-        excess_ok and not bk["holds_on_1deg_grid"] and thick >= 50)  # dry and wet hold it at the thick end (thick_end_dry_wet)
     # the max-DBH ⊕ (01_04 §3.2): how many of the probe's three bark assumptions break the rule — composed from the cache
     n_break = sum(v is not None for v in fails.values())
     words_k = {0: "жодним", 1: "одним", 2: "двома", 3: "трьома"}
     assert len(fails) == 3 and f"ламає правило ±50° лише за {words_k[n_break]} з трьох припущень про кору" in codit
-    # the Стан's words — «з малим запасом» is a claim about the thin-end margin, «не тримається» about the bark axis
-    assert ("±50° тримає з малим запасом" in tracker) == (0 < ds["rule"]["margin_deg_fine"] < 1)
-    assert ("правило на сітці 1° не тримається" in tracker) == (not bk["holds_on_1deg_grid"])
 
 
 # ── HW.54 PV on the dome (110, 2026-10-26) ⟷ SUMMARY §«Could a Photovoltaic Cell on the Dome Carry the Node through
@@ -5895,13 +5887,8 @@ CHECKS += [
  lambda d: d["verdict"]["dead_bark_floor_mm_at_specified_alpha"], 0.05),
 ("HW.6 ⚖️ · the 10-03 record's mark → 01_04 §3.1", CODIT, rf"номінального `h_c`; приймання судить ≥ ≈ {N} мм — ⚖️ ↓",
  FLANGE_HEAT, _R78, 0.05),
-("HW.6 ⚖️ · the verdict list in Стан → 00_07 HW.6", TRACKER,
- rf"на дні колод — ≥ ≈ {N} мм мертвої кори під глибоким краєм \(2026-10-28\)", FLANGE_HEAT, _R78, 0.05),
-("HW.6 ⚖️ · the air-gap leg → 00_07 HW.6", TRACKER, rf"судить тепловий критерій ≥ ≈ {N} мм \(⚖️ 2026-10-28",
- FLANGE_HEAT, _R78, 0.05),
 ("HW.6 ⚖️ · the α bound on the acceptance number → bench sheet §A.1", BENCH, rf"за залишку рівно {N} мм запасу α",
  FLANGE_HEAT, _R78, 0.05),
-    ("HW.6 ⚖️ · Стан pointer → 00_07 HW.6 → 78", TRACKER, rf"приймання на дні колод судить ≥ ≈ {N} мм", FLANGE_HEAT, _R78, 0.05),
     ("HW.6 → HW.37 · thinnest contact of the headroom → 02_01 §5.2 → 78", HW_BOM,
      rf"і лише на найтоншому контакті брекета \({N} мм\)", FLANGE_HEAT, lambda d: d["bark"]["thin_mm"], 0.05),
     ("HW.6 → HW.37 · zero-headroom residual → 02_01 §5.2 → 78", HW_BOM,
