@@ -5878,7 +5878,7 @@ CHECKS += [
     ("HW.6 · h_c × 0.7 headroom → 01_03 §4 → 78", EBFC, rf"тому контакті запас — від 0\.5 до ≈ {N}\.", FLANGE_HEAT,
      _X78, 0.005),
     # the ⚖️ 2026-10-28 verdict (HW.6 так) — its full form lived in 01_04 §3.1 until the Б2 cut 2026-12-06 (body in tag
-    # pre-b2-cut-2026-12-04, its pins went with it); what stays pinned: the pointer in 78's block, the sheet, the tracker
+    # pre-b2-cut-2026-12-04, its pins went with it); what stays pinned: the pointer in 78's block and the sheet (the tracker's mirrors left with the HW.6 narrowing 2026-12-13)
     ("HW.6 ⚖️ · the pointer to the verdict → 01_04 §3.1 → 78", CODIT, rf"Приймання на дні колод судить ≥ ≈ {N} мм", FLANGE_HEAT,
      _R78, 0.05),
     ("HW.6 ⚖️ · day verdict → bench sheet §A.1 → 78", BENCH, rf"\*\*Тепловий критерій — вирок дня ≥ ≈ {N} мм\*\*", FLANGE_HEAT, _R78, 0.05),
