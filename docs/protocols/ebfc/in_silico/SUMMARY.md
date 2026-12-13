@@ -11,7 +11,7 @@
 
 ## HW.34 — Central Bus Conductor (monolithic; thermal + mechanical)
 
-Spec home and every ratified decision → [`01_01 §1.4`](../../../01_01_Coaxial_Gyroid_Topology_and_PEEK.md); what is still open → `00_07` HW.34.
+Spec home and every ratified decision → [`01_01 §1.4`](../../../01_01_Coaxial_Gyroid_Topology_and_PEEK.md); what is still open → `00_07` HW.34. [⊕ 2026-12-13: HW.34 went to §🗄️ with Б2 — the bus left the product with the three-zone anchor, so nothing in this section is open work; the model lives by Б2's П2 until the dendrometer model is rewritten for the rod (`01_03 §4`), and every «open» below is the state before the archive]
 
 **Mechanical (script 55)** — slender-beam closed form, at the canon rod **Ø1.0**, on the shipped insertion
 (the whole Zone-1 lock shank, ⚖️ `00_07` HW.26 G1 2026-10-12: free length 35 mm, PEEK gap 18 mm), and since the
