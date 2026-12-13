@@ -41,6 +41,8 @@ the per-domain recipes**; it does **not** restate versions or track which bump s
               🔴 A maintainer's REPO-level GHSA is in NEITHER channel until GitHub
               reviews it into the global DB — sweep the lock's repos, not the
               alert list: nine advisories, three high, sat behind zero alerts (`#60`).
+              The sweep is a tool: `ruby scripts/repo_advisory_sweep.rb` (`--control`
+              first — a zero on a clean lock proves nothing about the instrument).
               🔴 Match open alerts to WATCH by GHSA + manifest, never by NUMBER:
               a re-issued advisory withdraws the dismissed alert and reopens the
               same GHSA under a new number, `open` (`#64`).
