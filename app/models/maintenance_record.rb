@@ -50,6 +50,9 @@ class MaintenanceRecord < ApplicationRecord
   # лишається НЕзачепленим свідомо — EXIF-геотег є потенційним незалежним доказом
   # «технік був на місці» (Anti-Sofa-Repair, ⚖️ UI.7), і його знищення було б
   # незворотним. Обидві половини присуду пінить власна спека (photos_exif_spec).
+  # ⚠️ [OPS.22] image_processing ≥ 2.3.0 документує `keep:` замість застарілого `strip:`,
+  # але `keep` — опція libvips ≥ 8.15, а образ ставить системну `libvips` бази Dockerfile без
+  # піна: міграція — лише після звірки її версії, інакше мініатюри зламаються в production.
   has_many_attached :photos do |attachable|
     attachable.variant :thumb, resize_to_limit: [ 200, 200 ], saver: { strip: true }
   end
