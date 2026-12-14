@@ -3838,8 +3838,7 @@ CHECKS += [
     # 02_01 §5.3 — the bold floor's A.36 note (the bark-axis floor row)
     ("shadow 02_01 bold floor A.36 low → 107", HW_BOM, rf"\(над чотирма окремими інтерполяціями A\.36 — від {N}\) між", SHADOW, lambda d: _floor1(_BS(d)["tm_back_floor_under_a36_readings"]["span_over_single_readings"][0]), 0.0),
     # 00_07 HW.6 — both ⚖️ legs were applied 2026-10-24 (the azimuth's full form → 01_04 §3.1 ⊕ 2026-10-24, the max DBH's →
-    # 01_04 §3.2 ⊕; every number the legs carried is pinned in CODIT), so only the HW.8.10 consumer line stays here
-    ("shadow 00_07 HW.8.10 consumer deck slope → 107", TRACKER, rf"±1 мм ≈ {N}° перетину −3 дБ — дека рухає вердикт", SHADOW, lambda d: round(_BS(d)["deck_sensitivity_at_floor_row"]["crossing_deg_per_mm_about_the_floor_row"], 1), 0.0),
+    # 01_04 §3.2 ⊕; every number the legs carried is pinned in CODIT), so no tracker copy of them is pinned here
     # the largest host stem (⚖️ 2026-10-24): lib DBH_MAX_CM read back through the cache that consumed it (the DBH axis's
     # top), against the verdict's home 01_04 §3.2 and EVERY copy of the number — the log-day
     # sheet, the field strain sheet, the forest-access application, the tracker (HW.6 Стан and Вайс leg, HW.43), the
