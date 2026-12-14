@@ -51,6 +51,8 @@ These are the canonical homes. Read them before acting; never copy their content
 - [ ] the band is NOT every lane that reads docs: `grep -l '<edited doc>' .github/workflows/*.yml`
       — a hit outside `docs.yml` is your lane too (2026-09-23: a 02_02 prose edit, band green,
       reddened `Smoke · In-silico L2` → local `pytest tools/in_silico/tests/test_doc_cache_sync.py`).
+      ⊕ `00_07` is read there too: the pin holds TRACKER copies of numbers, so narrowing a leg that
+      carried one reds In-silico at a green Docs band (2026-12-14, D-6 — caught by the local pin, before push).
 - [ ] bin/rails docs:toc           → run if headings changed, then re-check green (regen, not in the band)
 - [ ] fact edited ONLY at its home (`00_06 §2`); mirrors labelled
 - [ ] no volatile counts · no blocker section in canon · Cross-references at top
