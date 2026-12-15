@@ -96,6 +96,17 @@ end
     end
   end
 
+  # ⚖️ [FW.49 · «(а)»] Слід коми — лише CCM-ери: ECB-кадр EMA не везе, тож сирий нуль на ньому слідом не є
+  # (решта осей — у блоці CCM нижче).
+  it "does not observe a coma trace on an ECB frame — it carries no EMA [FW.49]" do
+    allow(SilkenNet::Metrics::TELEMETRY_COMA_TRACE_GAP).to receive(:observe)
+    tree.update_column(:last_seen_at, 2.hours.ago)
+
+    expect { described_class.call(build_chunk(did_hex, -70, 3500, 22, 0, 0, 10, 3)) }.to change(TelemetryLog, :count).by(1)
+
+    expect(SilkenNet::Metrics::TELEMETRY_COMA_TRACE_GAP).not_to have_received(:observe)
+  end
+
   describe "[FW.57 F2] Lorenz/DCI uses the raw wire temp, not drift-corrected temperature_c" do
     it "passes the RAW wire temp to the attractor; persists the calibrated value" do
       tree.device_calibration.update!(temperature_offset_c: 3.0)
@@ -1549,6 +1560,62 @@ end
 
       described_class.call(build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25, dt: 100, status: 0x80, ttl: 5, fc: 49, ema: 0))
       expect(TelemetryLog.last.ema_delta_t_s).to be_nil
+    end
+
+    # ⚖️ [FW.49 · «(а)»] Слід коми: сирий сентинел при відомому часі (diag `time_uncertain` = 0) і ВИМІРЯНІЙ
+    # EMA; відлік — від попереднього прийому дерева, не від сусіда в конверті.
+    describe "[FW.49] coma trace" do
+      let(:metric) { SilkenNet::Metrics::TELEMETRY_COMA_TRACE_GAP }
+      let(:now) { Time.utc(2026, 12, 15, 12, 0, 0) }
+
+      before do
+        allow(metric).to receive(:observe)
+        tree.update_column(:last_seen_at, now - 7200)
+      end
+
+      def coma_frame(fc:, dt: 0, ema: 3600, status: 0, **kwargs)
+        build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25, dt: dt, status: status, ttl: 3, fc: fc, ema: ema, **kwargs)
+      end
+
+      def call_at(batch) = travel_to(now) { described_class.call(batch) }
+
+      it "measures from the PREVIOUS reception, even behind a same-tree neighbour in the envelope" do
+        call_at(coma_frame(fc: 60, dt: 3600) + coma_frame(fc: 61))
+
+        expect(metric).to have_received(:observe).with(be_within(1).of(7200)).once
+      end
+
+      it "stays silent when the time is unknown (diag time_uncertain)" do
+        call_at(coma_frame(fc: 60, diag: described_class::CCM_DIAG_TIME_UNCERTAIN_BIT))
+
+        expect(metric).not_to have_received(:observe)
+      end
+
+      it "stays silent on a measured delta_t" do
+        call_at(coma_frame(fc: 60, dt: 3600))
+
+        expect(metric).not_to have_received(:observe)
+      end
+
+      it "stays silent on a SILENCE-1 pulse — the sentinel in BOTH fields" do
+        call_at(coma_frame(fc: 60, ema: 0))
+
+        expect(metric).not_to have_received(:observe)
+      end
+
+      it "stays silent on a panic frame — neutralisation leaves its delta_t and EMA NULL" do
+        call_at(coma_frame(fc: 60, status: 0x80))
+
+        expect(metric).not_to have_received(:observe)
+      end
+
+      it "stays silent on the tree's first reception" do
+        tree.update_column(:last_seen_at, nil)
+
+        call_at(coma_frame(fc: 60))
+
+        expect(metric).not_to have_received(:observe)
+      end
     end
 
     it "writes a CCM row with voltage NULL on the ADC-failure zero, keeping the other fields [FW.50]" do

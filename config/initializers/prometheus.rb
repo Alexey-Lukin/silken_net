@@ -116,6 +116,25 @@ module SilkenNet
       buckets: [ 1, 10, 60, 600, 3600 ]
     )
 
+    # ⚖️ [FW.49 · «(а)», founder 2026-11-03] Слід коми: CCM-кадр із СИРИМ сентинелом delta_t при відомому часі
+    # (`time_unsynced_fallback` = false) і виміряній EMA — у цілі Standby його лишає кома, бо рятівник PVD пише
+    # сентинел у базу delta_t, а календар і EMA живуть у RTC, доки скид — брауноут, а не повна втрата живлення
+    # (`03_01 §6.1` ⊕ [FW.49]). Значення — час від попереднього прийому дерева, `_count` — лічильник таких кадрів.
+    # Спостереження без алерту й грошової дії; вузол називає лог розпакувальника. Що прилад пропускає й що
+    # домішує — рядок «[FW.49] Слід коми» картки розпакувальника в `04_02`. Верхній бакет — стеля дельти на
+    # пристрої (`DELTA_T_MAX_PLAUSIBLE_S`, `firmware/soldier/main.c`): туди лягають сліди дерева, якого тиждень
+    # не чули, і сентинели гарду «понад сім діб», якщо проміжок не занижено.
+    TELEMETRY_COMA_TRACE_GAP = REGISTRY.histogram(
+      :silkennet_telemetry_coma_trace_gap_seconds,
+      docstring: "FW.49: time since a tree's previous reception for a CCM frame carrying the raw delta_t sentinel " \
+                 "while its time is known and its EMA measured, the trace a brownout coma leaves on the Standby " \
+                 "build; _count counts such frames [FW.49; diagnostic tier: no consumer until the first radio " \
+                 "frames of the Standby build are read against the FW.49 verdicts — a panel then, an alert only " \
+                 "by a new verdict; it misses frost-deferred and deep comas while no contaminant is shown " \
+                 "reachable on the Standby build, so read the count as a floor]",
+      buckets: [ 600, 3600, 7200, 21_600, 86_400, 604_800 ]
+    )
+
     # [FW.2] CCM MIC verification failed — wrong key, tampered ciphertext,
     # mutilated AAD, or wrong DID/FrameCounter pairing. Any nonzero rate
     # in production is a security signal worth paging on.

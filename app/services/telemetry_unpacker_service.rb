@@ -181,6 +181,7 @@ class TelemetryUnpackerService < ApplicationService
     # стали б «останніми» самі собі); ECB-кадр EMA не несе, тож ECB-ера цього запиту не платить.
     @previous_ccm_frames = ccm_enabled? ? preload_previous_ccm_frames : {}
     @ccm_ema_frames = Hash.new { |h, tree_id| h[tree_id] = [] }
+    @coma_traces = []
 
     @committed = 0
     @statuses  = Hash.new(0)
@@ -198,6 +199,9 @@ class TelemetryUnpackerService < ApplicationService
       end
     end
 
+    # [FW.49] Першим: збій сусіднього спостерігача не сміє з'їсти сліди, яких ретрай уже не поверне
+    # (закомічений CCM-рядок на ретраї відкине вікно повтору).
+    observe_coma_traces
     observe_delta_t_coverage
     observe_ema_recurrence
     Summary.new(records: records, committed: @committed, statuses: @statuses.dup, panics: @panics)
@@ -212,6 +216,30 @@ class TelemetryUnpackerService < ApplicationService
       ratio = Telemetry::DeltaTCoverage.ratio(delta_ts, since: @seen_before[did], now: now)
       SilkenNet::Metrics::TELEMETRY_DELTA_T_COVERAGE.observe(ratio) if ratio
     end
+  end
+
+  # ⚖️ [FW.49 · «(а)»] Слід коми — спостереження, не вердикт; межі приладу — рядок «[FW.49] Слід коми» картки
+  # розпакувальника в `04_02`. Суд — після циклу, як у частки покриття: виняток у чанку, після коміту рядка,
+  # обірвав би хвіст чанка. Відлік — від попереднього прийому дерева, того самого знімка, що в частці покриття:
+  # кадр-сусід із цього ж конверта чекав флашу Королеви разом зі слідом, тож проміжок до нього — нуль.
+  def observe_coma_traces
+    @coma_traces.each do |did, created_at|
+      since = @seen_before[did]
+      next if since.nil?
+
+      gap = [ created_at - since, 0 ].max # перекіс годинників хостів не сміє ламати монотонність `_sum`
+      SilkenNet::Metrics::TELEMETRY_COMA_TRACE_GAP.observe(gap)
+      Rails.logger.info "[FW.49] Слід коми: #{did} — сирий delta_t = сентинел при відомому часі й виміряній EMA, " \
+                        "від попереднього прийому #{gap.round} с"
+    end
+  end
+
+  # Сирий сентинел при відомому часі — і при ВИМІРЯНІЙ EMA: стан фільтра разом із прогрівом живе в RTC (DR10/DR12)
+  # і кому переживає, а pulse SILENCE-1 несе сентинел в обох полях. Тож слід — лише CCM-кадр (ECB EMA не везе),
+  # а паніка (сенсори NULL) не слід.
+  def coma_trace?(log)
+    unknown = SilkenNet::Attractor::DELTA_T_UNKNOWN_S
+    log.metabolism_s == unknown && !log.time_unsynced_fallback && ![ nil, unknown ].include?(log.ema_delta_t_s)
   end
 
   # [SEC.42 (б), друга вісь] Спостереження, не вердикт — механізм і стеля в шапці `Telemetry::EmaRecurrence`.
@@ -1150,6 +1178,7 @@ class TelemetryUnpackerService < ApplicationService
     # їх означало б завести другу відповідь на одне питання.
     tally_for_summary(attributes)
     @frame_delta_ts[tree.did] << log.metabolism_s
+    @coma_traces << [ tree.did, log.created_at ] if coma_trace?(log)
     # [SEC.42 (б), друга вісь] Лише збір — пари судяться після циклу, бо виняток тут, після коміту рядка,
     # обірвав би хвіст чанка (сповіщення нижче). Паніка EMA не несе (NULL) — не кадр пари.
     if (ccm_frame = attributes[:ccm_frame]) && log.ema_delta_t_s
