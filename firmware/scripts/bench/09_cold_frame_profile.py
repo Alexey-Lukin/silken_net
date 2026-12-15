@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""09_cold_frame_profile.py — [bench:cold-frame] генератор профілю стенда холодного першого кадру (HW.54).
+"""09_cold_frame_profile.py — [bench:cold-frame] генератор профілю стенда холодного першого кадру (HW.57).
 
 MicroPython на клоні Pico (RP2040), не CPython: плата задає профіль сталого струму без радіо
 (⚖️ 2026-12-10 «Профіль, дві амплітуди») через стік на ОП — три GPIO сумуються в напругу

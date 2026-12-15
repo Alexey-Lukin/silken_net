@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""cold_frame_profile_check.py — суха репетиція scripts/bench/09_cold_frame_profile.py без плати (HW.54).
+"""cold_frame_profile_check.py — суха репетиція scripts/bench/09_cold_frame_profile.py без плати (HW.57).
 
 Підміняє machine · onewire · ds18x20 і годинник MicroPython заглушками й перевіряє: порядок пінів
 імпульсу (TX → RX → нуль), тривалості кадру й хвоста, сторож, вимкнення при винятку посеред кадру,

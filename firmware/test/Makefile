@@ -139,7 +139,7 @@ logger_readout: $(BINDIR)/test_logger_journal
 ktr_stand: $(BINDIR)/test_logger_journal
 	@$(PYTHON) ktr_stand_parity.py ./$(BINDIR)/test_logger_journal ../scripts/bench/07_ktr_stand.py
 
-# [HW.54] генератор профілю стенда холодного першого кадру (scripts/bench/09_cold_frame_profile.py,
+# [HW.57] генератор профілю стенда холодного першого кадру (scripts/bench/09_cold_frame_profile.py,
 # MicroPython на RP2040): суха репетиція з заглушками machine/onewire/ds18x20 — порядок пінів,
 # тривалості проти присуду, сторож, зависання. Рівні струму й фронт судить стенд, не ця ціль.
 cold_frame:
