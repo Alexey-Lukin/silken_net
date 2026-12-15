@@ -126,7 +126,9 @@ Aggrescan3D (standalone release) - NON-COMMERCIAL, under its own licence:
   this repository - its output values stay excluded as above, and its input
   structure was dgrGcGDH_AF3.pdb, the Derivative named in the AlphaFold 3 block
   above; whether that output is also a Derivative under the AlphaFold terms is part
-  of the open question there (00_01 §8; state in docs/00_07, HW.5.IS).
+  of the open question there (00_01 §8; state in docs/00_07, HW.5.IS). [This last
+  clause - pipeline, input and output - was revised 2026-12-15 by the founder's
+  decision, 00_01 §8; the 2026-10-01 ratification above predates it.]
     Two conditions belong to the posture, not to its footnotes: the FULL licence text
     - which the PyPI metadata line is not - is read by a person before anything is
     installed, and that 2019 py2-only release may not build under Python 3, in which
@@ -141,7 +143,8 @@ Aggrescan3D (standalone release) - NON-COMMERCIAL, under its own licence:
   since), while setup.py of 1.0.2 (2019-01-31) and of master 1.1.0 (2019-03-11) says
   "free for non-commercial users", and the PyPI sdist ships no licence file of its
   own (the MIT text inside it belongs to the bundled freesasa). The posture above
-  stands unchanged because it holds under BOTH readings: any output stays EXCLUDED
+  stands unchanged (its last clause revised 2026-12-15, as marked above) because it
+  holds under BOTH readings: any output stays EXCLUDED
   from the CC-BY-SA-4.0 grant, and an install acts within the stricter of the two.
   The authors' own reading is not known, so neither reading is treated as final.
 
