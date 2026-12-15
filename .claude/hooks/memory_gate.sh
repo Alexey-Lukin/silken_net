@@ -35,6 +35,8 @@ set -uo pipefail
 MEM_DIR="${MEMORY_GATE_DIR:-/Users/oleksiilukin/.claude/projects/-Users-oleksiilukin-silken-net/memory}"
 IDX="$MEM_DIR/MEMORY.md"
 REPO="${MEMORY_GATE_REPO:-/Users/oleksiilukin/silken_net}"
+# The relay corpus (session summaries, outside git) lives beside the memory corpus; only --package reads it.
+HANDOFF_DIR="${MEMORY_GATE_HANDOFF:-$(dirname "$MEM_DIR")/handoff}"
 SELF=${BASH_SOURCE[0]:-$0}
 
 # --- Curated thresholds. Bumping one is a deliberate, git-visible decision. ---
@@ -3257,6 +3259,22 @@ RUBY
     fail=$((fail+1)); printf '  FAIL  %s\n%s\n' "--package flags a named giant item and only it" "$(printf '%s' "$out" | sed 's/^/         | /')"
   fi
 
+  # 32h. Relays are the ritual's step-0 candidates (DOC-T.120): a session relay in the corpus beside
+  #      memory must print, a submission draft beside it must not, and no corpus means no block —
+  #      both directions, or the line proves nothing. Default dir = dirname(MEM_DIR)/handoff.
+  mkdir -p "$root/handoff"
+  : >"$root/handoff/x_session_fixture_estafeta.md"
+  : >"$root/handoff/x_fixture_submission_v1.md"
+  out=$(env MEMORY_GATE_SELFTEST=1 MEMORY_GATE_DIR="$d" MEMORY_GATE_REPO="$d.repo" bash "$SELF" --package 02a 2>&1)
+  none=$(env MEMORY_GATE_SELFTEST=1 MEMORY_GATE_DIR="$d" MEMORY_GATE_REPO="$d.repo" MEMORY_GATE_HANDOFF="$root/no-relays" bash "$SELF" --package 02a 2>&1)
+  if printf '%s' "$out" | grep -q 'session_fixture_estafeta' && ! printf '%s' "$out" | grep -q 'fixture_submission_v1' &&
+     ! printf '%s' "$none" | grep -q 'ЕСТАФЕТИ'; then
+    pass=$((pass+1)); printf '  ok    %s\n' "--package prints session relays, skips other drafts, stays silent without a corpus"
+  else
+    fail=$((fail+1)); printf '  FAIL  %s\n%s\n' "--package prints session relays, skips other drafts, stays silent without a corpus" "$(printf '%s' "$out" | sed 's/^/         | /')"
+  fi
+  rm -rf "$root/handoff"
+
 # 33a-33c [DOC-T.120] Index form: a hub and the journal that DECLARES itself its twin are
 # one home. The extension must not mute a real duplicate, so the undeclared pair stays red.
 _st_par='Seven quiet ravens counted every granite stone along the winding northern river before the early autumn frost arrived over the silent valley this year'
@@ -3644,9 +3662,26 @@ RUBY
     # read at the moment it is paid, and in --audit it would make EXIT 1 permanent.
     [ -n "$RB" ] || { rb_dark "--package"; exit 1; }
     shift
-    "$RB" - "$MEM_DIR" "$REPO" "$PKG_REG" "$START_WARN" "$@" <<'RUBY'
-dir, repo, reg, warn = ARGV.shift(4)
+    "$RB" - "$MEM_DIR" "$REPO" "$PKG_REG" "$START_WARN" "$HANDOFF_DIR" "$@" <<'RUBY'
+dir, repo, reg, warn, handoff = ARGV.shift(5)
 warn = warn.to_i
+# [DOC-T.120 — форму ритуалу делеговано машині] Естафета — підсумок сесії в корпусі естафет: її
+# «Наступне» найчастіше і є першим кандидатом кроку 0 (00_05 §3), а носія в ритуалі не було —
+# 2026-12-15 сесія пройшла ритуал повз три свіжі естафети й узяла P2-ногу, коли естафета
+# називала P0 (UNI.16). Імʼя естафети дрейфувало (`relay` → `baton` → `estafeta`), тож ключ —
+# `session` в імені. Стеля: естафету під іншим імʼям прилад не бачить; свіжість — mtime, не дата в імені.
+RELAY = /session|estafet|baton|relay/i
+print_relays = lambda do
+  return unless handoff && File.directory?(handoff)
+  r = Dir[File.join(handoff, "*.md")].select { File.basename(_1).match?(RELAY) }
+                                     .sort_by { -File.mtime(_1).to_f }.first(4)
+  return if r.empty?
+  puts "ЕСТАФЕТИ · останні #{r.size} — прочитай ДО вибору роботи: «Наступне» попередньої сесії — перший кандидат кроку 0 (00_05 §3)"
+  r.each do |f|
+    h = (Time.now - File.mtime(f)) / 3600.0
+    puts format("  %5.1f kB  %s  %s", File.size(f) / 1000.0, h < 48 ? format("%3.0f год тому", h) : format("%3.0f дн тому", h / 24), File.basename(f))
+  end
+end
 path = File.join(dir, reg)
 abort "PKGREG #{reg} is missing — no package to print" unless File.exist?(path)
 SLUG = /\b(?:user|feedback|project|reference)_[a-z0-9_]+/
@@ -3672,6 +3707,7 @@ if ARGV.empty?
     printf("  %-5s %s · %2d файлів%s · %s\n", k, kb.(w), s[:start].size, h.zero? ? "" : " · ⚠ #{h} START-HEAVY", s[:title])
   end
   puts "виклик: --package <секції · модуль · ID пункту>   напр. --package 01a 02a · --package 02 · --package HW.9"
+  print_relays.()
   exit 0
 end
 
@@ -3749,6 +3785,7 @@ end
 unless heavy.empty?
   puts "⚠ ДОГЛЯД · #{heavy.size} старт-членів ≥ #{kb.(warn).strip}: їх платить КОЖНА сесія цих секцій — евікція тіл у log_*-двійник або переїзд у event; обирає READ (00_07 DOC-T.120)"
 end
+print_relays.()
 RUBY
     ;;
   --stale-state)
