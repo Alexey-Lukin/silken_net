@@ -530,7 +530,7 @@ GEM
       declarative (< 0.1.0)
       trailblazer-option (>= 0.1.1, < 0.2.0)
       uber (< 0.2.0)
-    retriable (4.2.0)
+    retriable (5.0.2)
     rexml (3.4.4)
     rotp (6.4.0)
     rouge (5.1.0)
