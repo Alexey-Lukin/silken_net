@@ -4,7 +4,7 @@
 > **Concern-шар** (як [`procurement/`](../procurement/rfq_registry.md) / [`paper/`](../paper/self_review_checklist.md)) — **НЕ канон**: усе тут — робоча чернетка й вказівники на канон; правити факт у його домі ([`00_06 §2`](../../00_06_SSOT_Documentation_Standard.md)), не тут.
 > **⏳ Станом на 2026-07-24.** Спирається на зовнішнє право/ринок, що рухається незалежно від нас — перед використанням звіряй актуальність.
 > **⚠️ Не юридична / податкова / фінансова порада.** Робочий вхід у платну консультацію з фахівцем, не її заміна.
-> **Дім стану:** [`00_07`](../../00_07_Action_Plan_Tracker.md) — BIZ.9 (реєстр/методолог) · BIZ.23 (biodiversity-монетизація).
+> **Дім стану:** [`00_07`](../../00_07_Action_Plan_Tracker.md) — BIZ.9 (реєстр/методолог) · BIZ.23 (biodiversity-монетизація — у §🗄️ за ⚖️ 2026-12-15, форма «джин у рядку»: рецепт відродження й пускач — там).
 > ⊕ **2026-12-04 — мінт SCC і контракти SCC знято з бекенду й репо зрізом W1** (⚖️ «П4 — W1», [`01_03 §4`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)): рядки «SCC ≠ сертифікований carbon-credit» і позиціювання «SCC = Condition» (§7) описують одиницю, якої as-built немає; guardrail metrology-gap і трек vetted dMRV-data-provider / permanence-monitor від токена не залежать.
 
 ---
@@ -149,7 +149,7 @@ BeZero · Sylvera · Calyx Global конвергували на **8-точков
 
 ## 4. Biodiversity-integrity стандарти (nascent) + biodiversity-монетизація стрім
 
-> **Founder-scope:** biodiversity-монетизація = **новий revenue-стрім ПОВЕРХ carbon** (заведено — [`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.23), не заміна. Integrity-каркас тут на ~15 років молодший за carbon — «carbon market ~2008» (R4).
+> **Founder-scope:** biodiversity-монетизація = **новий revenue-стрім ПОВЕРХ carbon** (заведено — [`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.23 [⊕ 2026-12-16: у §🗄️ за ⚖️ 2026-12-15 разом із вуглецевим риштуванням — відродження з першим вуглецевим платником, BIZ.27]), не заміна. Integrity-каркас тут на ~15 років молодший за carbon — «carbon market ~2008» (R4).
 
 ### 4.1 IAPB Framework — планка №1 biodiversity (🟢)
 
@@ -266,7 +266,7 @@ TNFD = **disclosure-стандарт** (як carbon-reporting), не прийм�
 
 ### 8.2 BCA/IAPB (biodiversity-integrity) × biodiversity-монетизація
 
-- **IAPB «local-to-local, like-for-like, no intl offsetting» = визначальне обмеження монетизації-моделі** (§4.1). Заведений item biodiversity-монетизації ([`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.23) мусить нести це в архітектурі з першого дня: revenue-модель = stewardship/contribution-фінансування, не offset-продаж за кордон.
+- **IAPB «local-to-local, like-for-like, no intl offsetting» = визначальне обмеження монетизації-моделі** (§4.1). Заведений item biodiversity-монетизації ([`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.23 [⊕ 2026-12-16: пункт у §🗄️ — вимога стоїть п. (2) його рецепта відродження]) мусить нести це в архітектурі з першого дня: revenue-модель = stewardship/contribution-фінансування, не offset-продаж за кордон.
 - **BCA «durable + additional outcome» + незалежна верифікація** — виміру під це в нас немає (§4.4): акустику вузла знято, тож ЗАРАЗ ні co-benefit (§8.1), ні BCA-grade кредиту. Шлях, якщо колись, починається з приладу ділянки ([`00_07`](../../00_07_Action_Plan_Tracker.md) HW.52 — далека опція, не план), а не з розширення моделі.
 
 ### 8.3 CCP/VCMI (carbon-integrity) × UA-Article-6-authorization
