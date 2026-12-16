@@ -139,7 +139,7 @@
 | 18 | **SEC.23 — GCP × Art.28** | Named законтрактований processor для PII-workload | 🟢 (⚠️ **«click-accept» СПРОСТОВАНО 2026-09-06:** механізм GCP її не потребує — DPA інкорпорована автоматично, тож крок не «невиконаний», а неіснуючий; питання розміщення вже закрите) | 🟡 **Плейсмент вирішено конструкцією** (⚖️ 2026-08-29): децентралізований compute не будується взагалі, PII-workload один і живе на GCP. ⚠️ **Art.28-контракт для GCP не «невиконаний», а неіснуючий** (див. голову рядка) — невиконаним лишається ланцюг ІНШИХ вендорів — і 🔴 з 2026-08-31 уже НЕ через «акаунта немає»: акаунт є, інфра розгорнута. Відкладеним лишається не крок GCP (його немає), а verify ланцюга ІНШИХ вендорів — рядок 17 | SEC.23 (DPA-verify) |
 | 19 | **Trust-page / security-page** | Самообслуговування buyer-DD (SafeBase-патерн) | 🟡 (дешевий quick-win при першому pilot-розмові) | Сторінки ще нема; контент готовий і незвично сильний: OpenSSF Best Practices **silver** (earned 2026-06-25) + Scorecard badges ([`00_00`](../../00_00_SSOT_Index.md) — ПУБЛІЧНІ), SLSA provenance, SBOM, SECURITY.md — наші публічні badges = діфференціатор, який показують замість «trust me» | — (пакет §5 п.9) |
 | 20 | **D&O** | Захист директорів | ⚪ (board/priced-раунд; НЕ B2B-запит) | Нема; свідомо відкладено ([`eo_insurance_spec`](eo_insurance_spec.md) §3.3) | BIZ.21 (свідомо deferred) |
-| 21 | **Carbon project-level insurance** (Kita/Oka-типу) | Non-delivery/reversal cover | ⚪ (лише якщо registry/buyer вимагатиме) | Нема; methodology-gated ([`eo_insurance_spec`](eo_insurance_spec.md) §3.4) | BIZ.21 / BIZ.9-gated |
+| 21 | **Carbon project-level insurance** (Kita/Oka-типу) | Non-delivery/reversal cover | ⚪ (лише якщо registry/buyer вимагатиме) | Нема; methodology-gated ([`eo_insurance_spec`](eo_insurance_spec.md) §3.4) | BIZ.21 / BIZ.9-gated (BIZ.9 — §🗄️) |
 
 ---
 
@@ -171,7 +171,7 @@
 
 15. **SOC 2 Type II АБО ISO 27001** (#2/#3) — при першому покупці з hard-gate; вибір за географією покупця (US → SOC 2; EU industrial/agri → ISO 27001 перший). Бюджет $20–35k+ / рік-цикл; стартувати з automation-платформи (Vanta/Drata/Sprinto), щоб observation window почався швидко.
 16. **Pentest** (#10) — при critical-tier класифікації покупцем.
-17. **D&O** (#20; BIZ.21) — board/раунд. **Carbon project-insurance** (#21; BIZ.21/BIZ.9) — registry/buyer-gated.
+17. **D&O** (#20; BIZ.21) — board/раунд. **Carbon project-insurance** (#21; BIZ.21/BIZ.9 — BIZ.9 у §🗄️) — registry/buyer-gated.
 
 ---
 

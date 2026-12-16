@@ -43,7 +43,7 @@
 ```
 BIZ.20 entity-питання ✅ вирішено 2026-07-24 (Active Bridge, LLC = operational-vehicle, 00_01 §8) — named counterparty готовий
 UNI.16 (юр-відповіді Блок 1)   ──gates──► фіналізація §B.6 (термінація) + §B.9 (custody) + §C
-BIZ.9  (вибір реєстру)         ──gates──► активація §C.3 (Rider B)
+BIZ.9  (вибір реєстру; §🗄️)   ──gates──► активація §C.3 (Rider B)
 BIZ.21 (E&O поліс)             ──gates──► Exhibit E (Certificate of Insurance) — signing-condition
 A1 SLA-exhibit                 ──hooks-into──► §B.7 / Exhibit A (незмінний, лише прив'язка термінів)
 Повний юр-review (§E.3 п.2+5)  ──gates──► підписання Term Sheet / MSA (§A, §B.0)
@@ -316,6 +316,8 @@ Entire Agreement, Order of Precedence (MSA → Exhibits → Order Form, чи н�
 # ЧАСТИНА C — CARBON-RELATED SERVICES RIDER (securities + metrology-safe)
 
 > ## ⚠️ СТАТУС: УМОВНИЙ RIDER — Rider B НЕ активний до вирішення BIZ.9 (вибір реєстру)
+>
+> ⊕ **2026-12-16 — BIZ.9 і BIZ.15 у §🗄️** за ⚖️ founder 2026-12-15, делеговано (архів вуглецевої четвірки — [`00_07`](../../00_07_Action_Plan_Tracker.md) DOC-T.131): гейти Rider B (вибір реєстру · SPV) — пункти в архіві у формі «джин у рядку», тож Rider B лишається неактивним до їхнього відродження (пускач — перший вуглецевий платник, [`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.27); згадки BIZ.9 у каркасі — про той архівний пункт. Текст §C не переписано.
 >
 > **Термінологічна нота:** [`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.2 tracker-item історично називає цей документ «Carbon Credit Purchase Agreement». Цей каркас **свідомо уникає** цієї назви — «purchase agreement» для carbon-credit разом із «SCC» у назві ризикує (а) підсилити securities-fact-pattern (купівля інструмента з очікуванням вартості, UNI.16), (б) представити SCC-токен як сертифікований кредит, яким він не є (BIZ.9 §1.4 metrology-gap). Назва тут — **«Carbon-Related Services Rider»**. ⛔ **Не повертати** — підстава (а)+(б) вище чинна незалежно від того, хто наступного разу шукатиме «зрозумілішу» назву.
 
