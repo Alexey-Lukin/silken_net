@@ -10,7 +10,7 @@
 
 **Дата:** 2026-07-24 · **Тип:** best-practices gap-analysis (web-research 2025-26 + наші артефакти), **НЕ юридична порада**
 **Вхідні артефакти:** [`entity_structure`](../legal/entity_structure.md) (token-контур/фази) · [`securities_review`](../legal/securities_review.md) (securities fact-pattern F1–F15) · [`trademark_brief`](../legal/trademark_brief.md) · [`R2_offshore_token_securities`](../research/R2_offshore_token_securities.md) · [`R5_trademark_ip`](../research/R5_trademark_ip.md)
-**Трекер-прив'язки:** 🔴 **BIZ.22** (securities-fact-pattern у коді) · UNI.20 §🗄️ 2026-10-12 (ВНЗ-contribution-governance, DCO — політика `00_01 §8`) · **BIZ.24** (SBOM / EU CRA) · ✅ **DOC-T.47** (contracts = MIT — ратифіковано 2026-07-24) · UNI.16 · BIZ.20 · UNI.3 · BIZ.15
+**Трекер-прив'язки:** 🔴 **BIZ.22** (securities-fact-pattern у коді) · UNI.20 §🗄️ 2026-10-12 (ВНЗ-contribution-governance, DCO — політика `00_01 §8`) · **BIZ.24** (SBOM / EU CRA) · ✅ **DOC-T.47** (contracts = MIT — ратифіковано 2026-07-24) · UNI.16 · BIZ.20 · UNI.3 · BIZ.15 (§🗄️)
 
 **Phase-легенда:** 🟢 = зараз (Phase-1, pre-token, дешево) · 🟡 = token-launch-gate (Phase-2, gated на UNI.16-консультацію + mint-horizon + TRL4+, за [`entity_structure`](../legal/entity_structure.md) §3.3) · ⚪ = later (Phase-3 / far-horizon)
 

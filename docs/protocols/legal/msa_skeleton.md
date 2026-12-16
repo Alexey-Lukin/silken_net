@@ -349,7 +349,7 @@ C.2.4. **Комерційні умови:** `[⚖️ TBD: додаткова Dat
 
 > Активується ЛИШЕ після: (а) BIZ.9 founder-вибору реєстру ([`carbon_registry_matrix §6.2`](../business/carbon_registry_matrix.md) — Isometric/GS Microscale/Verra залежно від наявності anchor-buyer); (б) отримання methodology-ID; (в) підтвердження UA Article-6/double-count питання ([`carbon_registry_matrix §3`](../business/carbon_registry_matrix.md) — прямий запит нац-focal-point, НЕ web-research). До того — цей підрозділ ІНФОРМАЦІЙНИЙ, не контрактний.
 
-C.3.1. Якщо активовано: Провайдер (або партнер-SPV, cross-ref [`00_04 §8`](../../00_04_Nature_as_a_Service_Contracts.md) Fiat-to-Retirement SPV / BIZ.15) за окрему Fee купує + ретайрить Registry-Issued Credit від імені Клієнта на обраному External Registry; видає сертифікат офсету (ISO 14064-сумісний, voluntary Scope 1-3 — **не** regulatory-compliance інструмент).
+C.3.1. Якщо активовано: Провайдер (або партнер-SPV, cross-ref [`00_04 §8`](../../00_04_Nature_as_a_Service_Contracts.md) Fiat-to-Retirement SPV / BIZ.15 [⊕ 2026-12-16: у §🗄️ — архів вуглецевої четвірки]) за окрему Fee купує + ретайрить Registry-Issued Credit від імені Клієнта на обраному External Registry; видає сертифікат офсету (ISO 14064-сумісний, voluntary Scope 1-3 — **не** regulatory-compliance інструмент).
 
 C.3.2. Юрисдикція/ліцензія SPV, кастодіан — `[⚖️ TBD, залежить від BIZ.20 + окремого юр-опрацювання SPV]`.
 
