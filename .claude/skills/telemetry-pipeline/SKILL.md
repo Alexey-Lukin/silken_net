@@ -13,7 +13,7 @@ description: "Use when working on the silken_net telemetry / Proof-of-Growth pip
 | `CLAUDE.md §5` | Sidekiq strict-priority queues + Lorenz/StatusByte + AES invariants |
 | `CLAUDE.md §4` | KENOSIS — the telemetry hot path carries no AR validations |
 | `CLAUDE.md §6` | DCI = categorical match (Float Lorenz) · partitions (`created_at` discipline, by cardinality) |
-| `docs/05_02_Proof_of_Growth_Pipeline.md` | Page-remainder since W1: the Soldier/Queen steps, the trust-origin ladder, the E.60 leaf, SEC.11 dual computation, «who controls the SAMPLE» (mint step E and the DOC.7 guard inventory — tombstones) |
+| `docs/05_02_Proof_of_Growth_Pipeline.md` | Living page (⚖️ 2026-12-16; the money half left with W1): the Soldier/Queen steps, the trust-origin ladder, the E.60 leaf, SEC.11 dual computation, «who controls the SAMPLE» (mint step E and the DOC.7 guard inventory — tombstones) |
 | `docs/03_04_mruby_Lorenz_Attractor.md §4.3` | The growth-points formula `m(delta_t)` (E.63) — device home, server mirror, leaf freeze (SCC, the wallet and the E.64 bucket left with W1 — `05_03` is a page-remainder) |
 | `docs/03_05_Hardware_Symmetric_Crypto_and_Security.md §2` · `§3.1` · `§6` | Wire + decrypt chain · key source · channel summary table |
 

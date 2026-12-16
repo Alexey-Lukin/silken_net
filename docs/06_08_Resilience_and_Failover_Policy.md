@@ -25,7 +25,7 @@
 | [`02_05` — Queen Hardware and Starlink](02_05_Queen_Hardware_and_Starlink) | Hardware Queen + Q2Q mesh + Helium fallback |
 | [`03_02` — Queen Gateway Firmware](03_02_Queen_Gateway_Firmware) | Прошивка Queen (CoAP retry, CIFO) |
 | [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) | Мультичейн архітектура |
-| [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) | Proof-of-Growth pipeline (сторінка-залишок з W1): драбина trust-походження, реєстр «хто контролює вибірку» |
+| [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) | Proof-of-Growth pipeline: драбина trust-походження, реєстр «хто контролює вибірку» |
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | `Web3::RpcConnectionPool` (RPC якоря); `Web3CircuitBreaker` і каскад `Web3::ResilientClient` знято зрізом W1 |
 | [`06_03` — Prometheus Observability](06_03_Prometheus_Observability) | Метрики Resilience SLO |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | **Відкриті блокери** (SSOT): ARCH.26 TDMA/CAD, ARCH.34 Helium, ARCH.35 Flash, ARCH.107 L4-канал (розʼєм у BOM + dump-ring), DEPLOY-1 (перший live-деплой; INF.4 · INF.6 → §🗄️), ARCH.1 Conductor L2 |

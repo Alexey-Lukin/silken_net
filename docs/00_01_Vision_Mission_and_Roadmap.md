@@ -23,7 +23,7 @@
 | `docs/protocols/business/` — аркуш продукту ядра · скан ринку · воронка | Concern-шар, не канон: робоче визначення продукту, первинки ринку, гіпотези платника (стан — [`00_07`](00_07_Action_Plan_Tracker) BIZ.27) |
 | [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) | Сторінка-залишок: грошовий шлях знято блоками (останній — W1), тижневий якір лишається |
 | [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Сторінка-залишок: мінт SCC знято зрізом W1; реєстр стоячих повноважень (ролі тестнетного SCC до відкликання оператором, роль якоря) |
-| [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | Сторінка-залишок після зрізу W2: «не карати жертву» (§1), таксономія `СЛОВО` ⊥ `КОЛОНКА` ⊥ `ФОЛБЕК` (§3.2), Field Audit (§5), ground-truth (§8) |
+| [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | Дім чесності свідчення (жива сторінка, ⚖️ 2026-12-16; слешинг знято зрізом W2): «не карати жертву» (§1), таксономія `СЛОВО` ⊥ `КОЛОНКА` ⊥ `ФОЛБЕК` (§3.2), Field Audit (§5), ground-truth (§8) |
 | [`06_08` — Resilience and Failover Policy](06_08_Resilience_and_Failover_Policy) | Резервування, failover, Web3 fallback |
 | [`00_04` — Nature as a Service Contracts](00_04_Nature_as_a_Service_Contracts) | NaaS-контракти; §7 — ⚫ параметричне страхування, знято зрізом W3. NaaS-модель знято з місії присудом фасаду (§1); договірний шар — до кроку 3 [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131 |
 | [`02_06` — Unit Economics and BOM](02_06_Unit_Economics_and_BOM) | Юніт-економіка та BOM |

@@ -154,7 +154,7 @@ cast call $ANCHOR "hasRole(bytes32,address)(bool)" $(cast keccak "ANCHOR_ROLE") 
 
 ## 🔥 Потік Slashing — ⚫ знято зрізом W2
 
-> ⚫ **Бекенд-потік спалення знято цілком 2026-12-03** — добова перевірка кластерів під договором, `BurnCarbonTokensWorker`, `BlockchainBurningService` із воротами positive-A і ключ слешера в бекенді (⚖️ founder «П4 — W2», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell); [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131); тіло — тег `pre-w2-cut-2026-12-03`. Контрактні `slash()`/`slashUpTo()`, `SLASHER_ROLE` і подія `TokenSlashed` лишаються до W1 (§Функції Контрактів, реєстр стоячих повноважень); залишок політики — [`05_05`](05_05_Slashing_and_Risk_Policy). ⊕ 2026-12-04: з W1 контрактних `slash()`/`slashUpTo()` і `TokenSlashed` у репо немає — SCC знято разом із ними; `SLASHER_ROLE` тестнетного SCC — у реєстрі стоячих повноважень до відкликання оператором.
+> ⚫ **Бекенд-потік спалення знято цілком 2026-12-03** — добова перевірка кластерів під договором, `BurnCarbonTokensWorker`, `BlockchainBurningService` із воротами positive-A і ключ слешера в бекенді (⚖️ founder «П4 — W2», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell); [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131); тіло — тег `pre-w2-cut-2026-12-03`. Контрактні `slash()`/`slashUpTo()`, `SLASHER_ROLE` і подія `TokenSlashed` лишаються до W1 (§Функції Контрактів, реєстр стоячих повноважень); дім чесності свідчення — [`05_05`](05_05_Slashing_and_Risk_Policy). ⊕ 2026-12-04: з W1 контрактних `slash()`/`slashUpTo()` і `TokenSlashed` у репо немає — SCC знято разом із ними; `SLASHER_ROLE` тестнетного SCC — у реєстрі стоячих повноважень до відкликання оператором.
 
 ---
 

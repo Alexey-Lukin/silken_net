@@ -129,13 +129,13 @@ _Rails 8.1 Omakase: моделі даних, бізнес-логіка, REST API
 
 ## ⛓️ Модуль 05: Web3 та Економіка (The Ledger)
 
-_Грошовий шлях знято блоками до W1 включно (токеноміка SCC — ⚫ W1, SFC і governance — ⚫ W4, slashing — ⚫ W2; [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131): живі тижневий якір L1 і lineage, сторінки `05_01`…`05_06` — залишки до кроку 3._
+_Грошовий шлях знято блоками до W1 включно (токеноміка SCC — ⚫ W1, SFC і governance — ⚫ W4, slashing — ⚫ W2; [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131): живі тижневий якір L1 і lineage, сторінки `05_01`, `05_03`, `05_06` — залишки до кроку 3, `05_02` і `05_05` — живі (⚖️ 2026-12-16)._
 
 - [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) (сторінка-залишок: після зрізів W5 і W1 — лише тижневий якір L1; Polygon-мінт знято W1, вісім зовнішніх постачальників — W5)
-- [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) (сторінка-залишок: мінт — крок E — і Dynamic Tax знято W1, кроки A–D/F — W5; живі формула листа якоря `§E.60`, драбина L0/L1/L2, SEC.11, реєстр «хто контролює вибірку»)
+- [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) (жива сторінка, ⚖️ 2026-12-16; мінт — крок E — і Dynamic Tax знято W1, кроки A–D/F — W5; живі формула листа якоря `§E.60`, драбина L0/L1/L2, SEC.11, реєстр «хто контролює вибірку»)
 - [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) (сторінка-залишок: SCC ERC-20 і Dynamic Tax знято W1, SFC — W4; живі реєстр стоячих повноважень і дім solc)
 - [`05_04` — Ethereum L1 State Anchor](05_04_Ethereum_L1_State_Anchor) (Щотижневий Merkle state root — leaf0-агрегат + телеметрія-субкорені — в Ethereum L1; контракт якоря на mainnet ще не розгорнуто)
-- [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) (Сторінка-залишок: «не карати жертву», таксономія `СЛОВО` ⊥ `КОЛОНКА` ⊥ `ФОЛБЕК`, Field Audit, роль Лоренца, ground-truth; slashing — ⚫ знято W2, insurance — W3)
+- [`05_05` — Доказова чесність і польова валідація](05_05_Slashing_and_Risk_Policy) (жива сторінка, ⚖️ 2026-12-16; ім'я файлу — до таксономії кроку 3; живі «не карати жертву», таксономія `СЛОВО` ⊥ `КОЛОНКА` ⊥ `ФОЛБЕК`, Field Audit, роль Лоренца, ground-truth; slashing — ⚫ знято W2, insurance — W3)
 - [`05_06` — Governance and DAO](05_06_Governance_and_DAO) (сторінка-залишок без живих секцій: on-chain DAO знято зрізом W4, Timelock — зрізом W1)
 
 ## 🚀 Модуль 06: DevOps та Інфраструктура (The Matrix)

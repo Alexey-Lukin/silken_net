@@ -21,7 +21,7 @@
 | [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) | Мультичейн (L1 у стеку фіналізації) |
 | [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) | Pipeline (джерело state даних) |
 | [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Сторінка-залишок (токен знято зрізом W1): реєстр стоячих повноважень із рядками `ANCHOR_ROLE` і адміна якоря; дім версії solc |
-| [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | Сторінка-залишок: слешинг знято зрізом W2, clawback (§3.3) — зрізом W1; L2-ідея «дерево підписує корінь над власними записами» — §3.3 |
+| [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | Дім чесності свідчення (жива сторінка, ⚖️ 2026-12-16): слешинг знято зрізом W2, clawback (§3.3) — зрізом W1; L2-ідея «дерево підписує корінь над власними записами» — §3.3 |
 | [`05_06` — Governance and DAO](05_06_Governance_and_DAO) | Сторінка-залишок: DAO знято зрізом W4; адмін якоря — адреса без ключа (§10), не Timelock |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | **Відкрите** (SSOT): DEPLOY-1 (перший тестнет-якір після W4, mainnet-деплой, gas) · DOC-T.131 (застосування W1) |
 
