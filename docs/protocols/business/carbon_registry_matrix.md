@@ -67,7 +67,7 @@
 - Вузол кожного дерева періодично виходить на звʼязок, тож утрату дерева платформа бачить як його ТИШУ — із затримкою свіпу (тиша → повідомлення → польовий аудит), а подію встановлює польовий аудит, не сенсор. Тиша — сигнал до перевірки, не доказ події.
 - **Реального часу немає:** пʼєзо з вузла зрізано ⚖️ 2026-09-29 ([`02_01 §6`](../../02_01_Hardware_Architecture_and_BOM.md)) — звук є властивістю ділянки, а не дерева. Датчик нахилу на вузлі (буревій теж валить, тож сам по собі він не доказ рубки) і мікрофон на Королеві — лише далека опція на випадок, якщо реальний час знадобиться покупцеві ([`00_07`](../../00_07_Action_Plan_Tracker.md) HW.52), не план і не value-prop.
 
-**Технічного registry-integration-surface у коді немає:** єдиний написаний — Puro-тракт `PuroEarth::PassportService`/`PuroEarth::RegistryApiService` (`[MAINNET READY]` — мітка про наш код, не про досяжність каналу; наскрізного прогону в живий реєстр не було; ABI-кодування полів → SHA-256 → якір у Polygon → receipt → REST submit) — знято зрізом W5 ([`00_07`](../../00_07_Action_Plan_Tracker.md) DOC-T.131; тіло — тег `pre-web3-cut-2026-11-30`). Тобто плагін у ЧУЖИЙ реєстр — greenfield (ARCH.5; код — після PDD). Твердий гейт — не код, а BIZ.9-методолог (methodology-ID) + institutional buyer.
+**Технічного registry-integration-surface у коді немає:** єдиний написаний — Puro-тракт `PuroEarth::PassportService`/`PuroEarth::RegistryApiService` (`[MAINNET READY]` — мітка про наш код, не про досяжність каналу; наскрізного прогону в живий реєстр не було; ABI-кодування полів → SHA-256 → якір у Polygon → receipt → REST submit) — знято зрізом W5 ([`00_07`](../../00_07_Action_Plan_Tracker.md) DOC-T.131; тіло — тег `pre-web3-cut-2026-11-30`). Тобто плагін у ЧУЖИЙ реєстр — greenfield (ARCH.5; код — після PDD) [⊕ 2026-12-16: ARCH.5 — у §🗄️ трекера, ⚖️ founder 2026-12-16]. Твердий гейт — не код, а BIZ.9-методолог (methodology-ID) + institutional buyer.
 
 ### 1.4 🔴 Що це означає для SCC-наративу (пряма відповідь)
 
@@ -202,7 +202,7 @@ PAM (passive acoustic monitoring) дав ~70× детекцій за найни�
 
 ### 6.1 Трек ЗАРАЗ (pre-revenue, solo, TRL 3 anchor/EBFC)
 
-**Позиціювання = MRV-Data-Provider / Permanence-Monitor, НЕ власний реєстр-мінт.** Це обходить metrology-gap повністю: продаємо continuous ground-truth моніторинг із permanence через тишу вузла (§1.3; реального часу немає), а не carbon-quantification. Registry-export-surface у коді немає (єдиний написаний, Puro-тракт, знято зрізом W5 — ARCH.5 greenfield; lineage-бандл MRV.1 написаний, проти реєстру не проганявся); гейт = методолог + buyer, не код (код експорту — після PDD).
+**Позиціювання = MRV-Data-Provider / Permanence-Monitor, НЕ власний реєстр-мінт.** Це обходить metrology-gap повністю: продаємо continuous ground-truth моніторинг із permanence через тишу вузла (§1.3; реального часу немає), а не carbon-quantification. Registry-export-surface у коді немає (єдиний написаний, Puro-тракт, знято зрізом W5 — ARCH.5 greenfield [⊕ 2026-12-16: ARCH.5 — у §🗄️ трекера]; lineage-бандл MRV.1 написаний, проти реєстру не проганявся); гейт = методолог + buyer, не код (код експорту — після PDD).
 
 ### 6.2 Коли з'явиться buyer / реальний ліс (⚖️ founder-вибір реєстру)
 

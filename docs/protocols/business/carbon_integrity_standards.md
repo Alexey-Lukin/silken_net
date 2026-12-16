@@ -63,7 +63,7 @@ VERIFICATION-backbone→  ISO 14064-3 / -2 (§3) — незалежна валі
 | # | Принцип | Категорія | Дотик до SilkenNet |
 |---|---|---|---|
 | 1 | Effective governance | **Governance** | реєстр-рівень |
-| 2 | Tracking | Governance | on-chain registry-anchor (ARCH.5) — комплементарно |
+| 2 | Tracking | Governance | on-chain registry-anchor (ARCH.5 [⊕ 2026-12-16: §🗄️]) — комплементарно |
 | 3 | Transparency | Governance | continuous telemetry = сильний transparency-актив |
 | 4 | Robust independent 3rd-party validation & verification | Governance | ⚑ наш data-фід має пройти VVB (ISO 14064-3) |
 | 5 | **Additionality** | **Emissions Impact** | host-проєкт, не ми; наш permanence ≠ additionality (REDD+-пастка → registry-matrix) |
@@ -214,7 +214,7 @@ TNFD = **disclosure-стандарт** (як carbon-reporting), не прийм�
 | **GHG Protocol Land Sector & Removals Standard** (фінал v1.0 30.01.2026, чинний 01.01.2027) | Перший GHGP-стандарт для land/removals-обліку на **корпоративному рівні** ([GHGP LSR PDF](https://ghgprotocol.org/sites/default/files/2026-06/Land-Sector-and-Removals-Guidance-v1.0.pdf)) | ⚑ визначить, як **enterprise-покупець** обліковує land-removals у власному inventory (ISO 14064-1-суміжно) → формує попит на verifiable land-MRV-дані |
 | **ISO 14064-5:2025** (remote V&V) | Кодифікує дистанційну верифікацію | §3.1 — попутний вітер |
 
-> **Наш стан (несуче, позитивне):** на відміну від carbon-quantification (де metrology-gap закритий), **dMRV-provider-акредитація — це двері, які реально відчиняються** (GCC-procedure, Verra-vetting, Isometric-Certify). Тут наша безперервна телеметрія вузлів на конкретних деревах — **диференційований актив**, не претензія (permanence — лише через тишу вузла, без реального часу). Registry-export-surface у коді немає: єдиний написаний експорт (`PuroEarth::PassportService`/`RegistryApiService` `[MAINNET READY]` — мітка про наш код) знято зрізом W5, тож експорт — greenfield (ARCH.5; код — після PDD), а lineage-бандл MRV.1 написаний, проти реєстру не проганявся. **Гейт — не код, а BIZ.9-методолог + institutional buyer + проходження vetting-процедури конкретного реєстру.**
+> **Наш стан (несуче, позитивне):** на відміну від carbon-quantification (де metrology-gap закритий), **dMRV-provider-акредитація — це двері, які реально відчиняються** (GCC-procedure, Verra-vetting, Isometric-Certify). Тут наша безперервна телеметрія вузлів на конкретних деревах — **диференційований актив**, не претензія (permanence — лише через тишу вузла, без реального часу). Registry-export-surface у коді немає: єдиний написаний експорт (`PuroEarth::PassportService`/`RegistryApiService` `[MAINNET READY]` — мітка про наш код) знято зрізом W5, тож експорт — greenfield (ARCH.5; код — після PDD) [⊕ 2026-12-16: ARCH.5 — у §🗄️ трекера, ⚖️ founder 2026-12-16], а lineage-бандл MRV.1 написаний, проти реєстру не проганявся. **Гейт — не код, а BIZ.9-методолог + institutional buyer + проходження vetting-процедури конкретного реєстру.**
 
 ---
 

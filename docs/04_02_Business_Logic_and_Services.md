@@ -10,7 +10,7 @@
 
 - **Поточний TRL:** TRL 8 — System Qualified / Mainnet Ready.
 - **Обґрунтування:** Заглушки (dClimate, Puro.earth) замінено на бойові Web3/HTTP-клієнти. ⚠️ **«Клієнт бойовий» ≠ «канал живий», і різницю тут довелось купити виміром [ARCH.118]:** dClimate-база більше не одна на вендора, Puro перецілено, Hadron не має адресата взагалі (⊕ Puro й Hadron знято зрізом W5 — `632515b24`, `e64d3fb30`; dClimate — зрізом W3). TRL-8 тут стверджує зрілість НАШОГО коду; досяжність чужих ендпоінтів він не стверджує й стверджувати не може. Бізнес-логіка пройшла параноїдальний AI-аудит: повністю усунуто пастки `Network-in-Transaction`, витоки пам'яті (OOM) та ризики подвійної витрати (Double-Spend). Воркери fault-tolerant; money-path idempotency **шарова** — status guards / pessimistic lock (concurrent) + [ARCH.45] durable intent-marker + in-flight guard на on-chain↔DB crash-window (§4 / §10 / §11). **Примітка:** Chainlink dispatch демоутнуто до local correlation-marker **[ARCH.53]** — on-chain `sendRequest` вилучено (DON-callback unwired; LINK-cost без відповіді); мінт ішов PATH 2 tokenomics (⊕ [W1, 2026-12-04] мінту в бекенді більше немає — PATH 2 разом із гардом і колонками PATH 1 знято зрізом W1, тіло — тег `pre-w1-cut-2026-12-04`; шарова ідемпотентність лишилась на тижневому якорі). ⊕ Диспетчер і callback-endpoint PATH 1 знято зрізом W5 (`da4e3acae`, [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131; гард і колонки PATH 1 — мертві до W1), як і Puro.earth (`632515b24`) — другу заміну, клієнт dClimate, знято зрізом W3 (2026-12-02), тож із двох не лишилось жодної.
-- **Відкрите:** Planned-сервіси (Cross-Registry → ARCH.5; маркетплейс Forester Guild — ⚫ won't-do, E.20 — §13b) → [`00_07`](00_07_Action_Plan_Tracker); §13b doc↔code синхронність — enforced `model_doc_sync`-гейтом ([`00_06 §3`](00_06_SSOT_Documentation_Standard)), не ручний моніторинг.
+- **Відкрите:** Planned-сервіси (Cross-Registry → ARCH.5 [⊕ 2026-12-16: ⚫ у §🗄️ трекера — вуглецеве риштування без платника, ⚖️ founder 2026-12-16; відкритих Planned-сервісів не лишилось]; маркетплейс Forester Guild — ⚫ won't-do, E.20 — §13b) → [`00_07`](00_07_Action_Plan_Tracker); §13b doc↔code синхронність — enforced `model_doc_sync`-гейтом ([`00_06 §3`](00_06_SSOT_Documentation_Standard)), не ручний моніторинг.
 
 ---
 
@@ -21,7 +21,7 @@
 | [`04_01` — Data Models and Entities](04_01_Data_Models_and_Entities) | Схема БД (моделі під сервісами) |
 | [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) | Proof-of-Growth пайплайн (порядок сервісів) |
 | [`03_05` — Hardware Symmetric Crypto and Security](03_05_Hardware_Symmetric_Crypto_and_Security) | Апаратне шифрування, HKDF ключі |
-| [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Open backlog (Planned services: ARCH.5) |
+| [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Open backlog (Planned services: ARCH.5 — ⊕ 2026-12-16: §🗄️) |
 
 ### Конвенція впорядкування розділів
 
@@ -1061,7 +1061,7 @@ Privileged action (money-tx / contract / actuator / role / param / rotate / verd
 
 **Відкриті drift-айтеми живуть у [`00_07`](00_07_Action_Plan_Tracker)** (One-Home для backlog — не датований лог у каноні). ⊕ Slashing — positive-A-guard, convex-формула, blackout і відкриті доти A-сет-розширення та `penalty_factor`-uplift — знято зрізом W2 (2026-12-03) · тіло — тег `pre-w2-cut-2026-12-03`; `SLASH-1` — §🗄️ [`00_07`](00_07_Action_Plan_Tracker).
 
-> **«Planned» — сьогодні в цьому кошику лишився ОДИН: Cross-Registry** ([`ARCH.5`](00_07_Action_Plan_Tracker)) — design-RFC, у коді **відсутній** (Post-TRL 6/7, нормально — не code-drift, тому не у `model_doc_sync`). 🔴 **Двох інших тут більше немає, і це не переліком, а присудами:** Forester Guild — ⚫ won't-do ⚖️ 2026-08-24 ([`E.20`](00_07_Action_Plan_Tracker)), Federated Learning — предмет зрізано У-ВЕЙ 2026-09-05 ([`E.52`](00_07_Action_Plan_Tracker); федеративна нога — `ARCH.6` (⚫), а `E.31` закрито 2026-09-29 разом із пʼєзо). ⛔ Не читати їхню відсутність у коді як «нормальну для планового» — для знятого предмета цей рядок гасив би червоне назавжди.
+> **«Planned» — сьогодні в цьому кошику лишився ОДИН: Cross-Registry** ([`ARCH.5`](00_07_Action_Plan_Tracker)) — design-RFC, у коді **відсутній** (Post-TRL 6/7, нормально — не code-drift, тому не у `model_doc_sync`). ⊕ **2026-12-16 — і його тут більше немає:** ARCH.5 — у §🗄️ трекера формою «джин у рядку» (вуглецеве риштування без платника, ⚖️ founder 2026-12-16; пускач — перший вуглецевий платник, [`BIZ.27`](00_07_Action_Plan_Tracker)), тож кошик порожній; колонок реєстрового експорту наперед не заводити — скіл `backend`, гоча #92. 🔴 **Двох інших тут більше немає, і це не переліком, а присудами:** Forester Guild — ⚫ won't-do ⚖️ 2026-08-24 ([`E.20`](00_07_Action_Plan_Tracker)), Federated Learning — предмет зрізано У-ВЕЙ 2026-09-05 ([`E.52`](00_07_Action_Plan_Tracker); федеративна нога — `ARCH.6` (⚫), а `E.31` закрито 2026-09-29 разом із пʼєзо). ⛔ Не читати їхню відсутність у коді як «нормальну для планового» — для знятого предмета цей рядок гасив би червоне назавжди.
 
 ---
 
