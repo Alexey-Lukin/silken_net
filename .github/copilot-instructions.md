@@ -37,7 +37,7 @@ Not a restatement of facts (those live in `CLAUDE.md`) — just the traps + wher
 ## Pointers (don't duplicate — read the home)
 
 - Sidekiq strict queue order → `CLAUDE.md §5`.
-- Web3 topology + roles → `docs/05_01` + `web3-pipeline` skill.
+- Web3 (the weekly L1 anchor) → `docs/05_04` + `web3-pipeline` skill.
 - Where business logic lives (services/workers map) → `docs/04_02`.
 - Solidity/Foundry conventions + invariant-gates (anchor: `test_anchor_adminIsBurnAddressOnly`, `testRevert_cannotRemoveLastAdmin`) → `docs/04_06 §B.2` (roles — `CLAUDE.md §8`); contract spec → `docs/05_04`; test methodology → `docs/04_06 §B`.
 - Open work / active blockers → `docs/00_07`.

@@ -18,7 +18,7 @@
 |-------|-------------|-----------|
 | STM32 firmware (Soldier/Queen, mruby, `firmware/common`) | `firmware` | `03_01`–`03_05` |
 | Factory-flashing (per-device key provisioning, SEC.3) | `factory-flashing` | `03_06` |
-| Якір L1 · EVM-шар · контракт `StateRootAnchor` (грошовий шлях зрізано — W1) | `web3-pipeline` | `05_04` (+ `05_02` · `05_05`; залишки `05_01`, `05_03`) |
+| Якір L1 · EVM-шар · контракт `StateRootAnchor` (грошовий шлях зрізано — W1) | `web3-pipeline` | `05_04` (+ `05_02` · `05_05`; залишок `05_03`) |
 | Telemetry / Proof-of-Growth / Sidekiq-черги | `telemetry-pipeline` | `05_02` |
 | Frontend (Phlex / Tailwind v4 / Stimulus / Turbo) | `frontend` | `04_04` (+`04_06 §A`) |
 | Backend Web2-core (моделі · REST API v1 · auth/RBAC · non-money сервіси·воркери · MaintenanceRecord) | `backend` | `04_01`–`04_03` (+`04_06`) |

@@ -6,7 +6,7 @@
 #
 # `EthereumAnchor.aggregate_payload` builds ONE pipe-joined string that becomes
 # `leaf0` of the weekly Ethereum L1 state root. Its field composition — WHICH
-# fields and IN WHAT ORDER — is mirrored in six places, and the mirror is what
+# fields and IN WHAT ORDER — is mirrored in the model and every MIRRORS file, and the mirror is what
 # rots: E.53/E.54 added two fields and left the contract's NatSpec describing a
 # 3-field formula for months. A stale mirror here is not cosmetic, because the
 # document IS the instruction an external auditor follows to reproduce the hash:
@@ -69,7 +69,6 @@ MODEL = File.join(ROOT, "app/models/ethereum_anchor.rb")
 # Price: a new spelling of the formula in a mirror needs its count bumped here.
 MIRRORS = {
   "docs/05_04_Ethereum_L1_State_Anchor.md" => [ "канон-дім формули", 1 ],
-  "docs/05_01_Multichain_Architecture.md"  => [ "дзеркало §4", 2 ],
   "docs/04_01_Data_Models_and_Entities.md" => [ "картка EthereumAnchor", 1 ],
   "docs/04_02_Business_Logic_and_Services.md" => [ "картка StateAnchorService", 1 ],
   "contracts/StateRootAnchor.sol"          => [ "NatSpec контракту", 1 ]

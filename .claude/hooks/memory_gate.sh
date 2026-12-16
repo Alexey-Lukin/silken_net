@@ -1536,7 +1536,10 @@ exempt = {
   # (канонізовано перед зрізом BIZ.13), а Sentinel-хук INS.1 — у §5 (перелік ніг, «запис, не черга»).
   # Тіла — тег `pre-w4-cut-2026-12-03`; перенаведення зробило б записи хибними (guard-craft #29).
   "project_guild_wont_do_2026_08.md" => ["05_06 §7"],
-  "project_05_ins1_dual_trigger_shipped.md" => ["05_06 §5"]
+  "project_05_ins1_dual_trigger_shipped.md" => ["05_06 §5"],
+  # Розчинення 05_01 (крок 3 DOC-T.131, ⚖️ «П4 — крок 3» Р2, 2026-12-16): запис про коміт DOC-T.98
+  # («перенос `05_01 §8` → `06_08 §2`») — історія переносу, «де БУЛО» (guard-craft #29).
+  "log_verify_canon.md" => ["05_01 §8"]
 }
 # Test seam, same shape as the MEMORY_GATE_* overrides elsewhere: the curated
 # table names a real corpus file, which no fixture repo has, so the self-test

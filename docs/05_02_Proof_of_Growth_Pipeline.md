@@ -22,7 +22,6 @@
 |--------|------|
 | [`01_03` — EBFC Enzymatic Bio Fuel Cell](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) | Дім присудів «П4 — W1» (§4: зріз мінту й гаманця), «П4 — W5» (кроки верифікації) і Б4 (формула балів лишається) |
 | [`05_04` — Ethereum L1 State Anchor](05_04_Ethereum_L1_State_Anchor) | Тижневий якір L1 — споживач leaf-формули й `MerkleTree` (§E.60); модуль 05 після W1 |
-| [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) | Сторінка-залишок мультичейн-архітектури (крок 3 DOC-T.131) |
 | [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Сторінка-залишок токеноміки: реєстр стоячих повноважень (ролі тестнетного SCC до відкликання, `ANCHOR_ROLE`) |
 | [`04_01` — Data Models and Entities](04_01_Data_Models_and_Entities) | Моделі (`TelemetryLog` — бали кадру й лист) |
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | Сервіси (`TelemetryUnpackerService`, `Mrv::TelemetryLeaf`, `Mrv::LineageReportService`) |

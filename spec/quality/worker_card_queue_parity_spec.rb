@@ -12,7 +12,7 @@ require "rails_helper"
 # Судить: картка ДЖОБИ (Sidekiq::Job · ActiveJob) несе рядок черги, і він == коду;
 # картка класу, що не є джобою (`ActuatorCommandWorker`), звільнена; картка класу, якого
 # немає, мусить бути надгробком (`ВИДАЛЕНО` в заголовку).
-# ⛔ Стеля: прозу й ланцюжки викликів (`04_02` call chains, `05_01`, `06_03`) НЕ судить —
+# ⛔ Стеля: прозу й ланцюжки викликів (`04_02` call chains, `05_04`, `06_03`) НЕ судить —
 # лише рядок `**Черга**` картки; відсутність КАРТКИ для нового воркера — теж не його вісь.
 RSpec.describe "04_02 worker cards ⟷ the queue the code runs them in" do # rubocop:disable RSpec/DescribeClass
   let(:lines) { Rails.root.join("docs/04_02_Business_Logic_and_Services.md").readlines }

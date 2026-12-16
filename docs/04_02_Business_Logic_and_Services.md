@@ -456,7 +456,7 @@
 | **Публічні методи** | `.violations(env = ENV, signer_process: true, web_process: true) → Array<String>` (порожній = безпечно) = сума трьох per-вісь методів: `chain_violations` `[chain]` (A1) · `oracle_violations` `[oracle-key]` (A2) · `address_violations` `[address]` (A3); + `.chain_env(env)` — One-Home осі ланцюга (її читає й `Web3::Explorer`). Обидва kwarg-и за замовчуванням на СУВОРОМУ боці. |
 | **Тест coverage** | `spec/services/security/web3_network_guard_spec.rb` — Sepolia-RPC на mainnet-слоті, alnum-boundary false-positive, вісь `WEB3_CHAIN_ENV` в обидва боки (+ нерозпізнане значення), RETIRED-імена (спільний фолбек · слешер W2 · мінтер W1, тексти «until revoked (end of campaign)»), формат ключа якоря (`0x`, порожній), адреса якоря (відсутня · плейсхолдер · EIP-55 · no-echo), **process-scoping трьома класами** (coap · web · job) і суворий дефолт `web_process`. Живі маніфести по класах процесу — `spec/deploy/web3_env_loudness_spec.rb`. |
 | **Інвокери** | `config/initializers/web3_network_guard.rb` (boot-time guard, див. нижче) |
-| **Cross-ref** | [`05_01 §5`](05_01_Multichain_Architecture) (RPC/ENV-конфіг), [`06_04`](06_04_Secrets_Checklist) (ORACLE-ключі), [`00_07` — E.47](00_07_Action_Plan_Tracker). Розширив runtime E.47 Solana-guard на boot-time + EVM (Solana-половину знято зрізом W5). |
+| **Cross-ref** | [`05_04 §10`](05_04_Ethereum_L1_State_Anchor) (RPC/ENV-конфіг якоря), [`06_04`](06_04_Secrets_Checklist) (ORACLE-ключі), [`00_07` — E.47](00_07_Action_Plan_Tracker). Розширив runtime E.47 Solana-guard на boot-time + EVM (Solana-половину знято зрізом W5). |
 
 #### Boot-time Web3 network guard (initializer)
 
