@@ -943,7 +943,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 |----------|----------|
 | **Черга** | `low` |
 | **Retry** | 3 |
-| **Тригер** | MRV.1 money-переходи + [ARCH.57] `Auditable#record_audit_trail!` (привілейовані дії: контракт/актуатор/роль/параметр/ротація/slash-вердикти) |
+| **Тригер** | MRV.1 money-переходи [⊕ 2026-12-16: знято зрізом W1 разом із `blockchain_transactions` — шапка `app/models/concerns/auditable.rb`; MRV.1 — §🗄️] + [ARCH.57] `Auditable#record_audit_trail!` (привілейовані дії: контракт/актуатор/роль/параметр/ротація/slash-вердикти) |
 | **Вхід** | `attrs` (Hash для `AuditLog.create!`); другий позиційний аргумент — колишній прапор архіву Filecoin, ігнорований один реліз, щоб джоби з черги до деплою зрізу W5 не впали на арності |
 | **Сервіси** | — |
 | **Side Effects** | `AuditLog.create!`. Outbox-маркера архіву й enqueue піна немає — ногу Filecoin знято зрізом W5 ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131); tamper-evidence дає сам hash-ланцюг. |
