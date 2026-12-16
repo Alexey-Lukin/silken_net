@@ -1942,6 +1942,15 @@ RUBY
 #     dominant form when measured (2026-10-29, a step-6A pass: 7 of 10 memory
 #     clauses promising open work already done sat under LIVE IDs), and only the
 #     per-action READ of playbook step 6A reaches it — no leg-level parse here.
+#   · PROMISE reads STATE words plus a few routing verbs («звіряй» · «Tracked in»).
+#     A clause promising OPEN work in other words («OPEN → 00_07 X», «residuals →
+#     00_07 X», «відкрита нога») is not read. Widening was measured and REFUSED
+#     (2026-12-16, step 4 of DOC-T.131): adding OPEN · open · residual · відкрит* ·
+#     залишк* gave 7 new candidates and 2 true, both ONE fact (a file's
+#     `description` and its own index hook); of the other five, four were records
+#     (a dated journal head, a journal entry about a then-open leg, a quoted
+#     already-fixed defect, a campaign-history phrase) and one a collision
+#     («fail-OPEN»). Price: that form stays invisible here — its moment is archival.
 stale_state_check() {
   [ -n "$RB" ] || { echo "DARK  stale_state_check did not run — no usable ruby"; return 0; }
   [ -f "$REPO/lib/tracker/dashboard.rb" ] || { echo "SKIP  no tracker resolver at $REPO/lib/tracker — cannot split live from archived"; return 0; }
