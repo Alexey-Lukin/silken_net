@@ -21,7 +21,6 @@
 | [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Сторінка-залишок: контракти токена знято зрізом W1; реєстр стоячих повноважень і дім версії solc |
 | [`05_04` — Ethereum L1 State Anchor](05_04_Ethereum_L1_State_Anchor) | Ethereum L1 фіналізація (state root) |
 | [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | Сторінка-залишок: слешинг знято зрізом W2; таксономія `СЛОВО` ⊥ `КОЛОНКА` ⊥ `ФОЛБЕК` (§3.2) |
-| [`05_06` — Governance and DAO](05_06_Governance_and_DAO) | Сторінка-залишок: on-chain DAO знято зрізом W4, Timelock — зрізом W1 |
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | Web3 Utility Layer (§1) — класи, що їх тримає якір; `Security::Web3NetworkGuard` (§8) |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | **Відкрите** (SSOT): DOC-T.131 — застосування W1, доля сторінки; супутникового свідка знято зрізом W3, деталі вище |
 
@@ -131,7 +130,7 @@ SilkenNet не покладається на один блокчейн. Для �
 
 ## 📜 3. Смарт-Контракти на Polygon — де вони живуть (поверхня → [`05_03`](05_03_Tokenomics_SCC_and_SFC)) — ⚫ знято зрізом W1
 
-⚫ **Контрактів на Polygon немає:** SCC і `SilkenTimelock` знято зрізом W1 (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)), SFC-токен, `SilkenGovernor` і `ProtocolParameters` — зрізом W4 ([`05_06`](05_06_Governance_and_DAO) — сторінка-залишок); тіло — тег `pre-w1-cut-2026-12-04`. Єдиний контракт репо — `StateRootAnchor` на Ethereum L1 (дім — [`05_04`](05_04_Ethereum_L1_State_Anchor)).
+⚫ **Контрактів на Polygon немає:** SCC і `SilkenTimelock` знято зрізом W1 (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)), SFC-токен, `SilkenGovernor` і `ProtocolParameters` — зрізом W4; тіло — тег `pre-w1-cut-2026-12-04`. Єдиний контракт репо — `StateRootAnchor` на Ethereum L1 (дім — [`05_04`](05_04_Ethereum_L1_State_Anchor)).
 
 > 🏠 **One-Home:** реєстр стоячих повноважень і дім версії solc — [`05_03`](05_03_Tokenomics_SCC_and_SFC); ABI якоря — [`05_04 §4`](05_04_Ethereum_L1_State_Anchor). Перекази сигнатур будь-де в `docs/` судить arity-гейт (`scripts/solidity_signature_arity_check.rb`, HARD у `docs.yml`) проти `contracts/*.sol`.
 >

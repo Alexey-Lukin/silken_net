@@ -1530,7 +1530,13 @@ exempt = {
   "log_founder_push_signals.md" => ["00_05 §5"],
   "log_verdict_lifecycle.md" => ["00_05 §5"],
   "log_verify_before_commit.md" => ["00_05 §6"],
-  "log_subagent_craft.md" => ["00_05 §6"]
+  "log_subagent_craft.md" => ["00_05 §6"],
+  # Розчинення 05_06 (крок 3 DOC-T.131, ⚖️ «П4 — крок 3» Р3, 2026-12-16). Обидва записи — історія за
+  # тестом «де щось БУЛО ⊥ де воно Є»: аргумент «`ProtocolParameters` = один скаляр на ключ» стояв у §7
+  # (канонізовано перед зрізом BIZ.13), а Sentinel-хук INS.1 — у §5 (перелік ніг, «запис, не черга»).
+  # Тіла — тег `pre-w4-cut-2026-12-03`; перенаведення зробило б записи хибними (guard-craft #29).
+  "project_guild_wont_do_2026_08.md" => ["05_06 §7"],
+  "project_05_ins1_dual_trigger_shipped.md" => ["05_06 §5"]
 }
 # Test seam, same shape as the MEMORY_GATE_* overrides elsewhere: the curated
 # table names a real corpus file, which no fixture repo has, so the self-test

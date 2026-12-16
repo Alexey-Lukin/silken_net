@@ -38,7 +38,7 @@ _Top-down конституція системи: дані течуть зниз�
 | **5. Серверне ядро (The Engine)** | Rails 8.1 Omakase + PostgreSQL + Sidekiq: декодування L3, REST API, бізнес-логіка NaaS-контрактів | Модуль 04 ([`04_01`](04_01_Data_Models_and_Entities) · [`04_02`](04_02_Business_Logic_and_Services)) |
 | **6. Верифікація (The Truth)** | Драбина довіри [`05_02`](05_02_Proof_of_Growth_Pipeline): сьогодні L0 (custodial, приймається беззастережно); рунг L1 — атестація Королеви (QATT-v2) — soft-marker, не гейт, і живих Королев із ключами немає; Merkle-lineage тижневого якоря несе родовід даних, а hardware-origin — North-Star, не доведено; DCI Лоренца в ECB-ері — anti-fraud, не свідчення здоровʼя. peaq DID, IoTeX W3bstream і Filecoin — знято зрізом W5 ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131) | [`05_01`](05_01_Multichain_Architecture) · [`05_02`](05_02_Proof_of_Growth_Pipeline) |
 | **7. Фінанси (The Ledger)** — ⚫ знято W1 | Polygon-мінт SCC — останній блок грошового шляху — знято зрізом W1 (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)), тестнетні SCC — датований запис; Chainlink DON oracle, Solana/Celo мікро-рейки й Polygon Hadron KYC — знято зрізом W5 | [`05_01`](05_01_Multichain_Architecture) · [`05_03`](05_03_Tokenomics_SCC_and_SFC) — сторінки-залишки |
-| **7.5 Governance (The Parliament)** — ⚫ знято W4 | On-chain DAO (`SilkenGovernor`, `ProtocolParameters`, токен голосу SFC) знято зрізом W4 (⚖️ «П4 — W4», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); контракт `SilkenTimelock` знято з репо зрізом W1 — ролі тестнетного SCC через нього відкликає оператор наприкінці кампанії | [`05_06`](05_06_Governance_and_DAO) — сторінка-залишок |
+| **7.5 Governance (The Parliament)** — ⚫ знято W4 | On-chain DAO (`SilkenGovernor`, `ProtocolParameters`, токен голосу SFC) знято зрізом W4 (⚖️ «П4 — W4», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); контракт `SilkenTimelock` знято з репо зрізом W1 — ролі тестнетного SCC через нього відкликає оператор наприкінці кампанії | сторінку `05_06` розчинено (⚖️ «П4 — крок 3» Р3, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); тіло DAO — тег `pre-w4-cut-2026-12-03` |
 | **8. Фіналізація (The Anchor)** | Ethereum L1 — щотижневий Merkle state root (leaf0-агрегат без грошових сум + телеметрія-субкорені) | [`05_04`](05_04_Ethereum_L1_State_Anchor) |
 
 ### 🌐 Топологія Мережі (High-Level)
@@ -129,14 +129,13 @@ _Rails 8.1 Omakase: моделі даних, бізнес-логіка, REST API
 
 ## ⛓️ Модуль 05: Web3 та Економіка (The Ledger)
 
-_Грошовий шлях знято блоками до W1 включно (токеноміка SCC — ⚫ W1, SFC і governance — ⚫ W4, slashing — ⚫ W2; [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131): живі тижневий якір L1 і lineage, сторінки `05_01`, `05_03`, `05_06` — залишки до кроку 3, `05_02` і `05_05` — живі (⚖️ 2026-12-16)._
+_Грошовий шлях знято блоками до W1 включно (токеноміка SCC — ⚫ W1, SFC і governance — ⚫ W4, slashing — ⚫ W2; [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131): живі тижневий якір L1 і lineage, сторінки `05_01`, `05_03` — залишки до кроку 3, `05_02` і `05_05` — живі, `05_06` розчинено (⚖️ 2026-12-16)._
 
 - [`05_01` — Multichain Architecture](05_01_Multichain_Architecture) (сторінка-залишок: після зрізів W5 і W1 — лише тижневий якір L1; Polygon-мінт знято W1, вісім зовнішніх постачальників — W5)
 - [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) (жива сторінка, ⚖️ 2026-12-16; мінт — крок E — і Dynamic Tax знято W1, кроки A–D/F — W5; живі формула листа якоря `§E.60`, драбина L0/L1/L2, SEC.11, реєстр «хто контролює вибірку»)
 - [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) (сторінка-залишок: SCC ERC-20 і Dynamic Tax знято W1, SFC — W4; живі реєстр стоячих повноважень і дім solc)
 - [`05_04` — Ethereum L1 State Anchor](05_04_Ethereum_L1_State_Anchor) (Щотижневий Merkle state root — leaf0-агрегат + телеметрія-субкорені — в Ethereum L1; контракт якоря на mainnet ще не розгорнуто)
-- [`05_05` — Доказова чесність і польова валідація](05_05_Slashing_and_Risk_Policy) (жива сторінка, ⚖️ 2026-12-16; ім'я файлу — до таксономії кроку 3; живі «не карати жертву», таксономія `СЛОВО` ⊥ `КОЛОНКА` ⊥ `ФОЛБЕК`, Field Audit, роль Лоренца, ground-truth; slashing — ⚫ знято W2, insurance — W3)
-- [`05_06` — Governance and DAO](05_06_Governance_and_DAO) (сторінка-залишок без живих секцій: on-chain DAO знято зрізом W4, Timelock — зрізом W1)
+- [`05_05` — Доказова чесність і польова валідація](05_05_Slashing_and_Risk_Policy) (жива сторінка, ⚖️ 2026-12-16; ім'я файлу — до таксономії кроку 3; живі «не карати жертву», таксономія `СЛОВО` ⊥ `КОЛОНКА` ⊥ `ФОЛБЕК`, Field Audit, роль Лоренца, спростування алгоритмічної ціни (ARCH.17), ground-truth; slashing — ⚫ знято W2, insurance — W3)
 
 ## 🚀 Модуль 06: DevOps та Інфраструктура (The Matrix)
 

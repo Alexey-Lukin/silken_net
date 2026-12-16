@@ -5,11 +5,17 @@ decisions are made and who makes them.
 
 > **Not to be confused with the on-chain DAO.** This page is about governance of the
 > *software project* (this repository). The protocol's *on-chain* parameter governance
-> — the SFC DAO / `SilkenGovernor` — was removed by the W4 cut on 2026-12-03; what stays
-> on-chain is the 48 h `SilkenTimelock` as the SCC admin until the W1 cut
-> ([`docs/05_03`](docs/05_03_Tokenomics_SCC_and_SFC.md), standing-powers registry) and a
-> keyless admin on the weekly L1 anchor ([`docs/05_04`](docs/05_04_Ethereum_L1_State_Anchor.md) §10).
-> [`docs/05_06`](docs/05_06_Governance_and_DAO.md) is now a page-remainder.
+> — the SFC DAO / `SilkenGovernor` — was removed by the W4 cut on 2026-12-03, and the 48 h
+> `SilkenTimelock` left the repository together with the SCC contract in the W1 cut on
+> 2026-12-04. Their testnet deployments are still on-chain, and the roles they granted stay live
+> until the operator revokes them at the end of the campaign
+> ([`docs/05_03`](docs/05_03_Tokenomics_SCC_and_SFC.md), standing-powers registry). No anchor is
+> deployed on mainnet yet: the anchor's deploy script leaves it with a keyless admin
+> ([`docs/05_04`](docs/05_04_Ethereum_L1_State_Anchor.md) §10), while the testnet anchors deployed
+> so far still carry the old wiring (Timelock as admin) — the one the backend points at is
+> replaced by a new testnet anchor at the next bring-up. The former governance page (`docs/05_06`) was
+> dissolved on 2026-12-16; its one live section — the refutation of algorithmic token pricing —
+> now lives in [`docs/05_05`](docs/05_05_Slashing_and_Risk_Policy.md) §7.
 
 ## Model — single maintainer (benevolent dictator)
 
