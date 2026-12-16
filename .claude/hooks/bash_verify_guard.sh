@@ -111,10 +111,24 @@ if [[ "${1:-}" == "--selftest" ]]; then
     local l="" x
     times > "$TMPDIR/cpu.times"
     while IFS= read -r x; do l=$x; done < "$TMPDIR/cpu.times"
-    [[ $l =~ ([0-9]+)m([0-9]+)\.([0-9]+)s\ ([0-9]+)m([0-9]+)\.([0-9]+)s ]] || { CPU_MS=-1; return; }
-    CPU_MS=$(( (BASH_REMATCH[1] * 60 + BASH_REMATCH[2]) * 1000 + 10#${BASH_REMATCH[3]} \
-             + (BASH_REMATCH[4] * 60 + BASH_REMATCH[5]) * 1000 + 10#${BASH_REMATCH[6]} ))
+    cpu_parse "$l"
   }
+  # One `times` children line («0m0.741s 0m0.012s») → CPU_MS, or -1. The fraction is padded
+  # or cut to MILLIseconds by its own width and the decimal mark may be `.` or `,`: bash 3.2
+  # prints three digits and a dot under any locale, but this parse first ran on CI's bash 5
+  # unmeasured, and a two-digit fraction read as ms would loosen the budget tenfold
+  # (adversary, 2026-12-16) — so the width is pinned by cases below, not assumed.
+  cpu_parse() {
+    [[ $1 =~ ([0-9]+)m([0-9]+)[.,]([0-9]+)s\ ([0-9]+)m([0-9]+)[.,]([0-9]+)s ]] || { CPU_MS=-1; return; }
+    local f1="${BASH_REMATCH[3]}000" f2="${BASH_REMATCH[6]}000"
+    CPU_MS=$(( (BASH_REMATCH[1] * 60 + BASH_REMATCH[2]) * 1000 + 10#${f1:0:3} \
+             + (BASH_REMATCH[4] * 60 + BASH_REMATCH[5]) * 1000 + 10#${f2:0:3} ))
+  }
+  for pc in "0m0.741s 0m0.012s=753" "0m0.74s 0m0.5s=1240" "1m2.345678s 0m0,010s=62355" "garbage=-1"; do
+    cpu_parse "${pc%=*}"; n=$((n + 1))
+    if [[ "$CPU_MS" == "${pc##*=}" ]]; then printf '  ✓ %-36s %s ms\n' "cpu_parse: ${pc%=*}" "$CPU_MS"
+    else printf '  ✗ %-36s got %s, want %s\n' "cpu_parse: ${pc%=*}" "$CPU_MS" "${pc##*=}"; fails=$((fails + 1)); fi
+  done
 
   # E-positives — the three measured laundered forms + the newline joiner
   t "E: ;-laundered (08-20 incident)" deny-e \
@@ -291,7 +305,7 @@ if [[ "${1:-}" == "--selftest" ]]; then
   chain+=" && echo a"; for ((k = 0; k < 2000; k++)); do chain+=" | cat"; done
   chain+=" && git push origin main"
   # [DOC-T.133] The budget is the CPU time of the children (user+sys, `times`), never wall
-  # time: the slow split inflates CPU, a loaded machine inflates only wall. Measured
+  # time: the slow split inflates CPU, a loaded machine mostly wall (×1.2 CPU where wall went ×5). Measured
   # 2026-12-16 under 70 busy processes on 14 cores: wall 0.77 → 4.07 s (red with no defect —
   # the Docs band failed so at load 50–75), CPU 0.74 → 0.92 s. 🔴 `times` must run in THIS
   # shell into a file: in a pipeline or `$(…)` it is a subshell whose children are zero, and
@@ -1147,8 +1161,10 @@ fi
 # selftest) holds the BUILTIN form: 1 s of CPU time (DOC-T.133). Under the old 4 s
 # WALL budget a forking first draft passed at ≈ 3 s idle and failed at 4–5 s under
 # load (≈ 6), so the fork was held only by this comment — a tighter wall pin would
-# split them but flake. CPU time does not see load: on it the builtin form costs
-# 0.15 s and a fork per segment 3.4 s (mutant, 2026-12-16), so the pin now splits them.
+# split them but flake. CPU time barely sees load (this case ×1.3–1.4 CPU under the load that took the other pins' wall ×5–6), and on
+# it — on bash 3.2, the hook's runtime — the builtin form costs 0.15 s and a fork per
+# segment 3.4 s (mutant, 2026-12-16), so the pin splits them there; on CI's bash 5 the
+# fork mutant was not measured (forks are cheaper on Linux).
 # ⚠️ Ceilings, named: a heredoc body line or a `-m` string that starts a statement
 # with `git grep` reads as an invocation; a bare `|grep` continues the segment; a
 # pattern held in a variable (`P='\b'; git grep -nE "$P"`) is invisible; a `-P`

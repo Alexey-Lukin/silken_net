@@ -43,7 +43,9 @@ FILL = ' '
 #            i.e. it silently tests a different question than the one asked.
 #
 # 🔑 [OPS.46] The walk indexes an Array of characters, never the String: `str[i]` and
-# `str[i] = …` on a UTF-8 string holding non-ASCII text cost O(i) each, so the walk went
+# `str[i] = …` on a UTF-8 string holding non-ASCII text cost O(i) each [⊕ 2026-12-16,
+# Ruby 4.0.10, DOC-T.133: the READ `str[i]` now grows like the healthy scan (×4.4 at 150 /
+# 300 / 600 KB) — the O(i) holds for the WRITE], so the walk went
 # quadratic exactly on this repo's calls (Ukrainian prose in heredocs) and stayed linear on
 # ASCII probes — measured 2026-10-26, a recorded 53.8 KB call took 1.0 s and the same text
 # ×4 18.3 s, past the hook's 5 s timeout, where PreToolUse lets the call through unjudged.
@@ -243,17 +245,18 @@ if ARGV[0] == '--selftest'
   end
   bad.each { |(want, cmd, why)| warn "FAIL want=#{want} (#{why}): #{cmd}" }
   # [OPS.46] The cost pin: how the walk indexes is invisible in every finding above (the
-  # output is the same), so only TIME can catch a String-indexed walk coming back. 150 KB of
-  # non-ASCII loops: ≈ 0.2 s over a character Array, ≈ 6 s indexing the String — the budget
-  # sits between. [DOC-T.133] It is the process's CPU time, not wall time: the quadratic walk
-  # inflates CPU, a loaded machine only wall (2026-12-16, 70 busy processes on 14 cores: wall
+  # output is the same), so only TIME can catch a String-WRITING walk coming back. 150 KB of
+  # non-ASCII loops: ≈ 0.2 s over a character Array, ≈ 6 s writing into the String — the
+  # budget sits between. [DOC-T.133] It is the process's CPU time, not wall time: the quadratic
+  # walk inflates CPU, a loaded machine mostly wall (2026-12-16, 70 busy processes on 14 cores: wall
   # 0.21 → 1.29 s, CPU 0.21 → 0.26 s). A zero reading is an instrument fault, never «fast».
   # 🔒 Ceilings, measured the same day: (1) the budget catches the String-WRITING walk this
   # pin was built against (the pre-OPS.46 `walk`: 7.9 s), not a read-only `cmd[i]` (0.89 s,
   # ×4). (2) The healthy scan is still quadratic in the number of loop HEADS — per-head work
   # in `findings`, not the walk: this input at 150 / 300 / 600 KB costs 0.21 / 0.78 / 3.07 s,
-  # one head at 600 KB 0.07 s — so the 5 s hook timeout sits near 800 KB of thousands of
-  # `for` heads; the recorded corpus maximum costs 0.23 s. Re-measure before longer calls.
+  # one head at 600 KB 0.07 s. The 5 s hook timeout is WALL time: idle it sits near 800 KB of
+  # thousands of `for` heads, under the ×6 wall inflation measured the same day near 330 KB;
+  # the recorded corpus maximum cost 0.23 s (2026-10-26). Re-measure before longer calls.
   body = "for x in items:\n    print(\"рядок українською — x\")\n"
   big = "python3 - <<'PY'\n" + body * (150_000 / body.bytesize) + "PY\n"
   t0 = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID)
