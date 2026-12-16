@@ -239,7 +239,7 @@ NaasContract (status: cancelled, cancelled_at: now)
 | KYC/AML-процес для B2B (мінт-гард і колонку `hadron_kyc_status` знято зрізом W1 — шар без схеми) | [`00_07`](00_07_Action_Plan_Tracker) BIZ.20 |
 | B2B Fiat-to-Retirement SPV (юрисдикція · ліцензія · кастодіан · сертифікат-флоу) | [`00_07`](00_07_Action_Plan_Tracker) BIZ.15 |
 | Юр-оболонка DAO (LLC / Swiss Verein / Wyoming DUNA) — ⚫ предмет знято зрізом W4: DAO немає ([`05_06`](05_06_Governance_and_DAO) — сторінка-залишок) | [`00_07`](00_07_Action_Plan_Tracker) BIZ.20 (звужено) |
-| Реєстрація лісової ділянки як RWA (партнер-лісокористувач · кадастр · biomass appraisal) | [`00_07`](00_07_Action_Plan_Tracker) BIZ.11 |
+| Реєстрація лісової ділянки як RWA (партнер-лісокористувач · кадастр · biomass appraisal) — ⚫ в архіві за ⚖️ 2026-12-15 (архів вуглецевої четвірки — [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131); відродження — з першим вуглецевим платником ([`00_07`](00_07_Action_Plan_Tracker) BIZ.27), і спершу юр-висновком, не кодом | [`00_07`](00_07_Action_Plan_Tracker) BIZ.11 (§🗄️, тіло — тег `pre-carbon-archive-2026-12-16`) |
 | SFC vote-escrow у вікні breach→slash — ⚫ знято зрізом W4 (SFC немає) | [`00_07`](00_07_Action_Plan_Tracker) BIZ.14 (§🗄️, тіло — тег `pre-w4-cut-2026-12-03`) |
 | Customer-facing availability-SLA (≠ `§2` — та таблиця про юр-подію→tx) | [`00_07`](00_07_Action_Plan_Tracker) BIZ.18 |
 | Company-level E&O / liability (≠ знятого INS.1, що страхував КЛІЄНТА) | [`00_07`](00_07_Action_Plan_Tracker) BIZ.21 |
@@ -267,7 +267,7 @@ NaasContract (status: cancelled, cancelled_at: now)
 | **B2C онбординг** | 🔴 Заблоковано: ToS, Privacy Policy відсутні |
 | **CO₂ методологія** | ⚫ облікову конвенцію SCC → tCO₂ знято зрізом W1 разом із SCC (§3); продаваний кредит — лише через незалежну методологію реєстру (BIZ.9) |
 | **DAO Governance** | ⚫ знято зрізом W4 (⚖️ founder 2026-12-03, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — W4»): SFC і DAO немає, тож немає й vote-power-вікна, і Vote Escrow (BIZ.14 — архів); тіло — тег `pre-w4-cut-2026-12-03` |
-| **RWA реєстрація** | 🟡 Код є, адресата немає: вендора, чиє імʼя носить код, не існує, провайдера ERC-3643 не обрано; правова природа запису — чекає RWA-меморандуму ([`00_07`](00_07_Action_Plan_Tracker) BIZ.11) |
+| **RWA реєстрація** | ⚫ Коду немає: сервіси й воркери `Hadron*` і колонку `hadron_asset_id` знято зрізом W5 (вендора, чиє імʼя вони носили, не існувало; провайдера ERC-3643 так і не обрали); пункт — у §🗄️ за ⚖️ 2026-12-15, рецепт відродження там ([`00_07`](00_07_Action_Plan_Tracker) BIZ.11) |
 | **DB schema** | ✅ Узгоджено (`signed_at` прибрано з коду) |
 
 ---

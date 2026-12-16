@@ -96,7 +96,7 @@ Operational-vehicle — **multi-founder** компанія (founder = співз
 
 ### 1.4 Що Phase-1 ВИРІШУЄ
 
-- ✅ Named MSA/grant/trademark counterparty (BIZ.20-core) → **розблоковує BIZ.2, UNI.15, частину BIZ.11**.
+- ✅ Named MSA/grant/trademark counterparty (BIZ.20-core) → **розблоковує BIZ.2, UNI.15, частину BIZ.11** [⊕ 2026-12-16: BIZ.11 — у §🗄️, архів вуглецевої четвірки].
 - ✅ Liability-щит під anchor-install (кримінальна/цивільна exposure зникає з фізособи).
 - ✅ Готова операційна інфраструктура + **пільговий Дія.City-режим для dev одразу** (vehicle уже резидент).
 - ✅ Інституційна довіра діючої компанії для climate-грантів/B2B.
