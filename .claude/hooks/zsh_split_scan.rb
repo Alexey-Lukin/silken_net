@@ -245,16 +245,26 @@ if ARGV[0] == '--selftest'
   # [OPS.46] The cost pin: how the walk indexes is invisible in every finding above (the
   # output is the same), so only TIME can catch a String-indexed walk coming back. 150 KB of
   # non-ASCII loops: ≈ 0.2 s over a character Array, ≈ 6 s indexing the String — the budget
-  # sits between.
+  # sits between. [DOC-T.133] It is the process's CPU time, not wall time: the quadratic walk
+  # inflates CPU, a loaded machine only wall (2026-12-16, 70 busy processes on 14 cores: wall
+  # 0.21 → 1.29 s, CPU 0.21 → 0.26 s). A zero reading is an instrument fault, never «fast».
+  # 🔒 Ceilings, measured the same day: (1) the budget catches the String-WRITING walk this
+  # pin was built against (the pre-OPS.46 `walk`: 7.9 s), not a read-only `cmd[i]` (0.89 s,
+  # ×4). (2) The healthy scan is still quadratic in the number of loop HEADS — per-head work
+  # in `findings`, not the walk: this input at 150 / 300 / 600 KB costs 0.21 / 0.78 / 3.07 s,
+  # one head at 600 KB 0.07 s — so the 5 s hook timeout sits near 800 KB of thousands of
+  # `for` heads; the recorded corpus maximum costs 0.23 s. Re-measure before longer calls.
   body = "for x in items:\n    print(\"рядок українською — x\")\n"
   big = "python3 - <<'PY'\n" + body * (150_000 / body.bytesize) + "PY\n"
-  t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  t0 = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID)
   findings(big)
-  dt = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0
+  dt = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID) - t0
   slow = dt >= 1.5
-  warn format('FAIL cost: %d B of non-ASCII took %.2f s (budget 1.5 s) — a walk that indexes UTF-8 by character is quadratic', big.bytesize, dt) if slow
-  warn "zsh_split_scan --selftest: #{CASES.size - bad.size}/#{CASES.size} ok · cost #{format('%.2f', dt)} s / 1.5 s"
-  exit(bad.empty? && !slow ? 0 : 1)
+  dark = dt <= 0
+  warn format('FAIL cost: %d B of non-ASCII took %.2f s CPU (budget 1.5 s) — a walk that indexes UTF-8 by character is quadratic', big.bytesize, dt) if slow
+  warn format('FAIL cost: CPU read %.3f s — instrument DARK', dt) if dark
+  warn "zsh_split_scan --selftest: #{CASES.size - bad.size}/#{CASES.size} ok · cost #{format('%.2f', dt)} s CPU / 1.5 s"
+  exit(bad.empty? && !slow && !dark ? 0 : 1)
 end
 
 findings($stdin.read).each do |rule, name, tok, list|

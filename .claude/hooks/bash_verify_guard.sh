@@ -104,6 +104,17 @@ if [[ "${1:-}" == "--selftest" ]]; then
       fails=$((fails + 1))
     fi
   }
+  # [DOC-T.133] CPU ms of every waited-for child so far, into CPU_MS — the cost pins
+  # (OPS.46, J) take the difference around ONE `t` call. Why CPU, not wall, and why it
+  # must run in THIS shell — at the OPS.46 pin below.
+  cpu_ms() {
+    local l="" x
+    times > "$TMPDIR/cpu.times"
+    while IFS= read -r x; do l=$x; done < "$TMPDIR/cpu.times"
+    [[ $l =~ ([0-9]+)m([0-9]+)\.([0-9]+)s\ ([0-9]+)m([0-9]+)\.([0-9]+)s ]] || { CPU_MS=-1; return; }
+    CPU_MS=$(( (BASH_REMATCH[1] * 60 + BASH_REMATCH[2]) * 1000 + 10#${BASH_REMATCH[3]} \
+             + (BASH_REMATCH[4] * 60 + BASH_REMATCH[5]) * 1000 + 10#${BASH_REMATCH[6]} ))
+  }
 
   # E-positives — the three measured laundered forms + the newline joiner
   t "E: ;-laundered (08-20 incident)" deny-e \
@@ -279,11 +290,22 @@ if [[ "${1:-}" == "--selftest" ]]; then
   for ((k = 0; k < 1500; k++)); do chain+=" && echo a"; done
   chain+=" && echo a"; for ((k = 0; k < 2000; k++)); do chain+=" | cat"; done
   chain+=" && git push origin main"
-  SECONDS=0
+  # [DOC-T.133] The budget is the CPU time of the children (user+sys, `times`), never wall
+  # time: the slow split inflates CPU, a loaded machine inflates only wall. Measured
+  # 2026-12-16 under 70 busy processes on 14 cores: wall 0.77 → 4.07 s (red with no defect —
+  # the Docs band failed so at load 50–75), CPU 0.74 → 0.92 s. 🔴 `times` must run in THIS
+  # shell into a file: in a pipeline or `$(…)` it is a subshell whose children are zero, and
+  # the pin would read 0 ms on any input — hence 0 ms is judged DARK, not fast (this input
+  # cannot cost less than a jq and a bash start). The hook's own 5 s PreToolUse timeout is
+  # wall time — a property of the machine's load, not of this code, and not pinned here.
+  cpu_ms; c0=$CPU_MS
   t "OPS.46: 1500-link && chain stays silent" silent "$chain"
+  cpu_ms; cdt=$((CPU_MS - c0))
   n=$((n + 1))
-  if (( SECONDS < 4 )); then printf '  ✓ %-36s %ss < 4s\n' "OPS.46: …and is judged within budget" "$SECONDS"
-  else printf '  ✗ %-36s took %ss (budget 4s)\n' "OPS.46: …and is judged within budget" "$SECONDS"; fails=$((fails + 1)); fi
+  if (( c0 < 0 || CPU_MS < 0 || cdt <= 0 )); then
+    printf '  ✗ %-36s CPU read %s ms — instrument DARK (times unreadable or run in a subshell)\n' "OPS.46: …and is judged within budget" "$cdt"; fails=$((fails + 1))
+  elif (( cdt < 4000 )); then printf '  ✓ %-36s %s ms CPU < 4000\n' "OPS.46: …and is judged within budget" "$cdt"
+  else printf '  ✗ %-36s took %s ms CPU (budget 4000)\n' "OPS.46: …and is judged within budget" "$cdt"; fails=$((fails + 1)); fi
   # F — the SAME text in both contexts, which is the whole point of the rule.
   # The negative arm is not decoration: it is the pin that keeps rule F from
   # degenerating into "a gate followed by echo is suspicious", which would
@@ -522,11 +544,14 @@ body with `01_02:177` inside"'
   unset T_SID
   gchain="git grep -n x -- docs"
   for ((k = 0; k < 1500; k++)); do gchain+=" && git grep -n x -- docs"; done
-  SECONDS=0
+  cpu_ms; c0=$CPU_MS
   t "J: 1500-link git grep chain stays silent" silent "$gchain"
+  cpu_ms; cdt=$((CPU_MS - c0))
   n=$((n + 1))
-  if (( SECONDS < 4 )); then printf '  ✓ %-36s %ss < 4s\n' "J: …and is judged within budget" "$SECONDS"
-  else printf '  ✗ %-36s took %ss (budget 4s)\n' "J: …and is judged within budget" "$SECONDS"; fails=$((fails + 1)); fi
+  if (( c0 < 0 || CPU_MS < 0 || cdt <= 0 )); then
+    printf '  ✗ %-36s CPU read %s ms — instrument DARK (times unreadable or run in a subshell)\n' "J: …and is judged within budget" "$cdt"; fails=$((fails + 1))
+  elif (( cdt < 1000 )); then printf '  ✓ %-36s %s ms CPU < 1000\n' "J: …and is judged within budget" "$cdt"
+  else printf '  ✗ %-36s took %s ms CPU (budget 1000)\n' "J: …and is judged within budget" "$cdt"; fails=$((fails + 1)); fi
 
   if (( fails > 0 )); then
     echo "bash_verify_guard --selftest: ${fails}/${n} FAILED"
@@ -1118,11 +1143,12 @@ fi
 # that also repeats an old one still warns.
 # The segment runs to a shell pipe WITH a space (`| cut`), never to a bare `|`: an
 # alternation inside the pattern (`HW\.(22|33)\b`) carries one. Every check is a
-# builtin `[[ =~ ]]` behind a builtin pre-filter. 🔒 The cost pin below (4 s,
-# OPS.46's budget) guards the hook TIMEOUT, not the fork: a forking first draft
-# passed it at ≈ 3 s on an idle machine and failed at 4–5 s under load (≈ 6), so
-# the pin's verdict on a fork is load-dependent and the builtin form is held by
-# this comment, not by the pin — a 2 s pin would split them but flake.
+# builtin `[[ =~ ]]` behind a builtin pre-filter. 🔒 The cost pin (rule J in the
+# selftest) holds the BUILTIN form: 1 s of CPU time (DOC-T.133). Under the old 4 s
+# WALL budget a forking first draft passed at ≈ 3 s idle and failed at 4–5 s under
+# load (≈ 6), so the fork was held only by this comment — a tighter wall pin would
+# split them but flake. CPU time does not see load: on it the builtin form costs
+# 0.15 s and a fork per segment 3.4 s (mutant, 2026-12-16), so the pin now splits them.
 # ⚠️ Ceilings, named: a heredoc body line or a `-m` string that starts a statement
 # with `git grep` reads as an invocation; a bare `|grep` continues the segment; a
 # pattern held in a variable (`P='\b'; git grep -nE "$P"`) is invisible; a `-P`
