@@ -42,8 +42,9 @@ solc_pragma:
   - solc_version
   sha256: 4aee499b61865662c569c6d61b0ea4fb2764defb9ae02994589fa6ca5d8ceac1
   mirrors:
-  - docs/05_03_Tokenomics_SCC_and_SFC.md §Pragma-таблиця + OpenZeppelin-рядок («0.8.38
-    locked» ×2)
+  - docs/05_03_Tokenomics_SCC_and_SFC.md §Pragma-таблиця («0.8.38 (locked)») + ще три згадки версії —
+    коментар foundry.toml у §Структура Файлів, абзац про Mythril/Halmos і коментар CI у §Smart Contract
+    Audit Roadmap (рядок OpenZeppelin версії не несе)
   - contracts/*.sol — `pragma solidity` кожного контракту (не пінується — інший синтаксис;
     звіряй грепом на хіт)
   note: 'foundry.toml = код-SSOT версії (00_06 §2). `SOLC_VERSION_RE` у docs_linter

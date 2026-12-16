@@ -56,9 +56,9 @@ module ApplicationWeb3Worker
   # Обмежує ВСІХ Web3 воркерів до 50 запитів/секунду сумарно.
   # Захищає від HTTP 429 (Too Many Requests) від Alchemy/Infura/QuickNode.
   #
-  # В production: Sidekiq Enterprise використовує Redis для розподіленого
-  # лімітування між усіма процесами Sidekiq (Heroku/Kamal dyno'ами).
-  # В test/dev: shim з config/initializers/sidekiq_pro.rb просто виконує блок.
+  # З ліцензією Sidekiq Enterprise лімітер розподілений через Redis між усіма процесами.
+  # Без неї (сьогодні — і в production) це шим config/initializers/sidekiq_pro.rb:
+  # блок виконується без обмежень (04_02 §11 DOC-R.10).
   #
   # wait: 5 означає, що воркер чекатиме до 5 секунд на вільний слот,
   # перш ніж кинути Sidekiq::Limiter::OverLimit (яку Enterprise middleware
@@ -66,7 +66,7 @@ module ApplicationWeb3Worker
   WEB3_RPC_LIMITER = Sidekiq::Limiter.window("web3_rpc", 50, :second, wait: 5)
 
   # Обгортка для RPC-взаємодій з блокчейном.
-  # [RATE LIMITED]: Автоматично обмежує частоту RPC-запитів через Enterprise Limiter.
+  # [RATE LIMITED]: обмежує частоту RPC-запитів лише з ліцензією Enterprise (без неї — шим, вище).
   # Забезпечує уніфіковане логування та гарантує re-raise для Sidekiq retry.
   # ⚫ Лічильник `silkennet_rpc_errors_total` тут знято (⚖️ founder 2026-12-13 «Зняти все троє»,
   # `06_03 §2.8`): після W1 сервіс якоря перепіднімає кожну помилку транспорту рядком, тож

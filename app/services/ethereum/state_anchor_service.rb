@@ -162,8 +162,9 @@ module Ethereum
         state_root = root_data[:state_root]
 
         # [BLOCKER-2] Створюємо запис до відправлення TX для crash recovery.
-        # Race condition safety: unique_for: 7.days в Sidekiq запобігає паралельним запускам,
-        # а DB unique index на state_root забезпечує додатковий захист.
+        # unique_for на OSS — no-op (шапка EthereumAnchorWorker). Послідовний перезапуск ловить
+        # in_flight-guard; паралельний — ні (читання без локу): другий корінь на L1 зупиняє
+        # MIN_ANCHOR_INTERVAL контракту (реверт), однаковий state_root — унікальний індекс (00_07 ARCH.66).
         anchor = EthereumAnchor.create!(
           state_root: state_root,
           active_tree_count: root_data[:active_tree_count],
