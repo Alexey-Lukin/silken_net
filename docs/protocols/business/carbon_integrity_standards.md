@@ -149,7 +149,7 @@ BeZero · Sylvera · Calyx Global конвергували на **8-точков
 
 ## 4. Biodiversity-integrity стандарти (nascent) + biodiversity-монетизація стрім
 
-> **Founder-scope:** biodiversity-монетизація = **новий revenue-стрім ПОВЕРХ carbon** (заведено — [`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.23 [⊕ 2026-12-16: у §🗄️ за ⚖️ 2026-12-15 (архів вуглецевої четвірки, DOC-T.131) — відродження з першим вуглецевим платником, BIZ.27, і лише з носієм fauna-виміру, HW.52]), не заміна. Integrity-каркас тут на ~15 років молодший за carbon — «carbon market ~2008» (R4).
+> **Founder-scope:** biodiversity-монетизація = **новий revenue-стрім ПОВЕРХ carbon** (заведено — [`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.23 [⊕ 2026-12-16: у §🗄️ за ⚖️ 2026-12-15 (архів вуглецевої четвірки, DOC-T.131) — відродження з першим вуглецевим платником, BIZ.27; монетизувати — лише з носієм fauna-виміру, HW.52]), не заміна. Integrity-каркас тут на ~15 років молодший за carbon — «carbon market ~2008» (R4).
 
 ### 4.1 IAPB Framework — планка №1 biodiversity (🟢)
 
