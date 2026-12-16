@@ -892,7 +892,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | Параметр | Значення |
 |----------|----------|
 | **Черга** | `web3_low` |
-| **Retry** | 5, unique_for: 7 днів |
+| **Retry** | 5; `unique_for: 7.days` на OSS Sidekiq — no-op (шапка воркера), послідовне подвійне якорення стереже guard сервісу, паралельне — лише `MIN_ANCHOR_INTERVAL` контракту — [`05_04`](05_04_Ethereum_L1_State_Anchor) |
 | **Тригер** | Sidekiq cron: щопонеділка 03:00 UTC |
 | **Вхід** | — |
 | **Сервіси** | `Ethereum::StateAnchorService.new.anchor_to_l1!` |
@@ -902,7 +902,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | Параметр | Значення |
 |----------|----------|
 | **Черга** | `web3_low` |
-| **Retry** | 60, фіксований `sidekiq_retry_in { 180 }` (~3год горизонт — L1 slow-inclusion), unique_for: 3 год |
+| **Retry** | 60, фіксований `sidekiq_retry_in { 180 }` (~3год горизонт — L1 slow-inclusion), unique_for: 3 год (на OSS Sidekiq — no-op) |
 | **Тригер** | `perform_in(30s)` після `StateAnchorService` `:sent`; re-arm зі `StuckSentAnchorSweeperWorker` |
 | **Вхід** | `anchor_id` |
 | **Side Effects** | poll `eth_get_transaction_receipt` → `Web3::EvmReceiptClassifier` → `confirm!`/`mark_failed!`(+reverted-counter)/`:pending`-raise; **reorg-depth gate** (`ETHEREUM_ANCHOR_MIN_CONFIRMATIONS`=64). Exhausted → **фінальний receipt re-check** → confirm/fail, і лише все ще pending → `escalate_to_review!` (`:manual_review`; дзеркалив `MintingRollbackService`, знятий зрізом W1). **Ніколи re-broadcast** (лише poll receipt; nonce персиститься перед broadcast — ARCH.66 companion). Дім — [`05_04 §5.1`](05_04_Ethereum_L1_State_Anchor) |
@@ -912,7 +912,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | Параметр | Значення |
 |----------|----------|
 | **Черга** | `web3_low` |
-| **Retry** | 3, unique_for: 55 хв |
+| **Retry** | 3, unique_for: 55 хв (на OSS Sidekiq — no-op) |
 | **Тригер** | Sidekiq cron: щогодини :40 |
 | **Вхід** | — |
 | **Side Effects** | re-arm `EthereumAnchorConfirmationWorker` для `EthereumAnchor.stuck_sent` (`:sent` >6год; read-only re-poll, reload-guard, `BATCH_LIMIT`). Backstop для загиблого поллера (OOM) — сам поллер не встиг escalate |
