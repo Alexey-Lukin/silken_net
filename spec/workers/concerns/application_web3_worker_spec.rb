@@ -77,15 +77,6 @@ RSpec.describe ApplicationWeb3Worker do
   end
 
   # =========================================================================
-  # WEB3_RPC_LIMITER
-  # =========================================================================
-  describe "WEB3_RPC_LIMITER" do
-    it "is defined as a limiter" do
-      expect(ApplicationWeb3Worker::WEB3_RPC_LIMITER).to respond_to(:within_limit)
-    end
-  end
-
-  # =========================================================================
   # #with_web3_error_handling
   # =========================================================================
   describe "#with_web3_error_handling" do
@@ -179,32 +170,6 @@ RSpec.describe ApplicationWeb3Worker do
       end
     end
 
-    context "when Sidekiq::Limiter::OverLimit is raised" do
-      it "logs warning and re-raises for Enterprise rescheduling" do
-        allow(Rails.logger).to receive(:warn).with(/Polygon.*RPC rate limit exceeded.*for Batch Collector/)
-
-        expect {
-          worker.with_web3_error_handling("Polygon", "Batch Collector") do
-            raise Sidekiq::Limiter::OverLimit
-          end
-        }.to raise_error(Sidekiq::Limiter::OverLimit)
-
-        expect(Rails.logger).to have_received(:warn).with(/Polygon.*RPC rate limit exceeded.*for Batch Collector/)
-      end
-
-      it "includes empty context when no resource_info" do
-        allow(Rails.logger).to receive(:warn).with(/Polygon.*RPC rate limit exceeded\./)
-
-        expect {
-          worker.with_web3_error_handling("Polygon") do
-            raise Sidekiq::Limiter::OverLimit
-          end
-        }.to raise_error(Sidekiq::Limiter::OverLimit)
-
-        expect(Rails.logger).to have_received(:warn).with(/Polygon.*RPC rate limit exceeded\./)
-      end
-    end
-
     context "when non-transient error is raised" do
       it "propagates without special handling" do
         expect {
@@ -213,16 +178,6 @@ RSpec.describe ApplicationWeb3Worker do
           end
         }.to raise_error(ArgumentError, "bad input")
       end
-    end
-  end
-
-  # =========================================================================
-  # #within_rpc_limit
-  # =========================================================================
-  describe "#within_rpc_limit" do
-    it "executes block through the RPC limiter" do
-      result = worker.within_rpc_limit { "limited_result" }
-      expect(result).to eq("limited_result")
     end
   end
 

@@ -77,8 +77,10 @@ RSpec.describe Sentry do
       expect(excluded).not_to include("Web3::HttpClient::RequestError")
     end
 
-    it "excludes Sidekiq rate limiting errors" do
-      expect(excluded).to include("Sidekiq::Limiter::OverLimit")
+    # ⊕ [ARCH.59, ⚖️ 2026-12-17] Sidekiq Enterprise не купуємо — лімітера, що кидав би
+    # `OverLimit`, немає, тож його клас тут був би мертвим ім'ям.
+    it "does not list a rate-limit error no installed gem raises" do
+      expect(excluded).not_to include("Sidekiq::Limiter::OverLimit")
     end
 
     it "excludes domain-specific handled errors" do

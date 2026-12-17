@@ -187,9 +187,6 @@ Sentry.init do |config|
     "PG::ConnectionBad",
     "RedisClient::CannotConnectError",
 
-    # --- Sidekiq Enterprise rate limiting (auto-rescheduled) ---
-    "Sidekiq::Limiter::OverLimit",
-
     # --- Domain-specific handled errors (logged, not crash-worthy) ---
     "HardwareKeyService::RotationPendingError",
     "BioContractFirmware::IntegrityError",

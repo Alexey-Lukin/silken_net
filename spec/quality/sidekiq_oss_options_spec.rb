@@ -11,11 +11,15 @@ require "rails_helper"
 # DOC-R.10). Пін — на ВІДСУТНІСТЬ.
 # Судить рантайм (`get_sidekiq_options` після `eager_load!`), не текст: ключ, що приходить
 # із модуля (`ApplicationWeb3Worker` ставить опції в `included`), теж у периметрі.
-# ⛔ Стеля: лише ключі з переліку нижче — іншу Pro/Ent-опцію він пропустить; класи поза
-# `app/` і `lib/` (тестові дублі в `spec/`) — поза периметром.
+# ⛔ Стеля: лише ключі й класи з переліків нижче — іншу Pro/Ent-опцію чи клас він
+# пропустить; класи поза `app/` і `lib/` (тестові дублі в `spec/`) — поза периметром.
 RSpec.describe "Sidekiq jobs ⟷ options only the licensed gems read" do # rubocop:disable RSpec/DescribeClass
   # Ключ → гем, який його читає.
   let(:licensed_only) { { "unique_for" => "sidekiq-ent", "expires_in" => "sidekiq-pro" } }
+  # Класи, які дає лише ліцензований гем, а ми давали шимом без механізму
+  # (`config/initializers/sidekiq_pro.rb` до зрізу). Без шима звертання до них падає
+  # `NameError`, тож пін ловить саме повернення шима.
+  let(:licensed_only_classes) { %w[Sidekiq::Limiter] }
 
   let(:jobs) do
     Rails.application.eager_load!
@@ -42,5 +46,9 @@ RSpec.describe "Sidekiq jobs ⟷ options only the licensed gems read" do # ruboc
       end
     end
     expect(found).to be_empty, "Ключ без механізму (⚖️ 2026-12-17, ARCH.59):\n#{found.join("\n")}"
+  end
+
+  it "defines no class that only Sidekiq Pro or Enterprise ships" do
+    expect(licensed_only_classes.select { |name| Object.const_defined?(name) }).to be_empty
   end
 end

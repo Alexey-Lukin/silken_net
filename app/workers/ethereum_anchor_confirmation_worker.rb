@@ -75,9 +75,7 @@ class EthereumAnchorConfirmationWorker
   # `final: false` (нормальний полл) → не-готовий = `raise` (Sidekiq retry).
   # `final: true` (retries вичерпано) → не-готовий = `escalate_to_review!` (людська звірка).
   def resolve!(anchor, final:)
-    receipt = within_rpc_limit do
-      Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL").eth_get_transaction_receipt(anchor.tx_hash)
-    end
+    receipt = Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL").eth_get_transaction_receipt(anchor.tx_hash)
 
     case Web3::EvmReceiptClassifier.classify(receipt)
     when :confirmed
@@ -125,9 +123,7 @@ class EthereumAnchorConfirmationWorker
     min_conf = ENV.fetch("ETHEREUM_ANCHOR_MIN_CONFIRMATIONS", DEFAULT_MIN_CONFIRMATIONS).to_i
     return true unless min_conf.positive?
 
-    latest = within_rpc_limit do
-      Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL").eth_block_number&.dig("result")&.then { |v| v.to_i(16) }
-    end
+    latest = Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL").eth_block_number&.dig("result")&.then { |v| v.to_i(16) }
     return false unless latest
 
     (latest - block_num) >= min_conf

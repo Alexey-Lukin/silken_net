@@ -12,8 +12,7 @@
 #
 # ⛔ Після зрізу W1 (DOC-T.131) на модулі стоять воркери тижневого якоря
 # `EthereumAnchorWorker` і `EthereumAnchorConfirmationWorker` — вони беруть звідси
-# `RPC_TRANSIENT_ERRORS`, `with_web3_error_handling`, `within_rpc_limit` (а з ними те,
-# на що вони спираються тут: `WEB3_RPC_LIMITER`, `log_web3_error`) і сам
+# `RPC_TRANSIENT_ERRORS`, `with_web3_error_handling` (а з ним `log_web3_error`) і сам
 # `include Sidekiq::Job`. Грошові хелпери (`find_telemetry_log_with_pruning`,
 # `find_blockchain_tx_with_pruning`) пішли разом із мінт-воркерами, дефолтна черга —
 # єдина жива web3-черга `web3_low` (черги `web3_critical`/`web3`/`web3_emission` знято).
@@ -52,22 +51,11 @@ module ApplicationWeb3Worker
     sidekiq_options queue: "web3_low", retry: 5
   end
 
-  # [SIDEKIQ ENTERPRISE]: Глобальний RPC Rate Limiter.
-  # Обмежує ВСІХ Web3 воркерів до 50 запитів/секунду сумарно.
-  # Захищає від HTTP 429 (Too Many Requests) від Alchemy/Infura/QuickNode.
-  #
-  # З ліцензією Sidekiq Enterprise лімітер розподілений через Redis між усіма процесами.
-  # Без неї (сьогодні — і в production) це шим config/initializers/sidekiq_pro.rb:
-  # блок виконується без обмежень (04_02 §11 DOC-R.10).
-  #
-  # wait: 5 означає, що воркер чекатиме до 5 секунд на вільний слот,
-  # перш ніж кинути Sidekiq::Limiter::OverLimit (яку Enterprise middleware
-  # автоматично перетворює на reschedule).
-  WEB3_RPC_LIMITER = Sidekiq::Limiter.window("web3_rpc", 50, :second, wait: 5)
-
   # Обгортка для RPC-взаємодій з блокчейном.
-  # [RATE LIMITED]: обмежує частоту RPC-запитів лише з ліцензією Enterprise (без неї — шим, вище).
   # Забезпечує уніфіковане логування та гарантує re-raise для Sidekiq retry.
+  # Частоти RPC не обмежує — і це стеля, а не забута ланка: якір робить кілька запитів на
+  # годину, а Sidekiq Enterprise з його лімітером не купуємо (⚖️ 2026-12-17, ARCH.59).
+  # Нова on-chain нога з густим RPC приносить власний лімітер (`04_02 §11` DOC-R.10).
   # ⚫ Лічильник `silkennet_rpc_errors_total` тут знято (⚖️ founder 2026-12-13 «Зняти все троє»,
   # `06_03 §2.8`): після W1 сервіс якоря перепіднімає кожну помилку транспорту рядком, тож
   # класові гілки нижче для якоря не спрацьовують — лишилось логування, ряду немає.
@@ -76,14 +64,7 @@ module ApplicationWeb3Worker
   # @param resource_info [String, nil] опціональний контекст ресурсу (e.g., "Anchor #123")
   # @yield блок з RPC-операціями
   def with_web3_error_handling(chain_name, resource_info = nil)
-    within_rpc_limit do
-      yield
-    end
-  rescue Sidekiq::Limiter::OverLimit
-    # Sidekiq Enterprise middleware автоматично перепланує джобу.
-    context = resource_info ? " for #{resource_info}" : ""
-    Rails.logger.warn "⏱️ [#{chain_name}] RPC rate limit exceeded#{context}. Job rescheduled by Enterprise."
-    raise
+    yield
   rescue HTTPX::TimeoutError => e
     log_web3_error("⏱️", chain_name, "RPC Timeout", resource_info, e)
     raise
@@ -96,15 +77,6 @@ module ApplicationWeb3Worker
   rescue Errno::ECONNREFUSED, Errno::ECONNRESET, IOError => e
     log_web3_error("🔌", chain_name, "RPC Connection Error", resource_info, e)
     raise
-  end
-
-  # Хелпер для прямого доступу до Enterprise Rate Limiter.
-  # Використовується воркерами, що не викликають with_web3_error_handling
-  # (EthereumAnchorConfirmationWorker).
-  #
-  # @yield блок з RPC-операціями
-  def within_rpc_limit(&block)
-    WEB3_RPC_LIMITER.within_limit(&block)
   end
 
   private

@@ -173,37 +173,6 @@ RSpec.describe ApplicationWeb3Worker do
     end
   end
 
-  describe "Sidekiq::Limiter::OverLimit handling" do
-    it "logs warning with resource_info and re-raises" do
-      allow(Rails.logger).to receive(:warn)
-      worker = test_worker_class.new
-      allow(worker).to receive(:within_rpc_limit).and_raise(Sidekiq::Limiter::OverLimit)
-
-      expect {
-        # rubocop:disable Lint/EmptyBlock -- порожній блок і Є предметом: метод
-        # мусить впасти ДО того, як дійде до `yield`.
-        worker.with_web3_error_handling("Polygon", "TX #123") { }
-        # rubocop:enable Lint/EmptyBlock
-      }.to raise_error(Sidekiq::Limiter::OverLimit)
-
-      expect(Rails.logger).to have_received(:warn).with(/RPC rate limit exceeded for TX #123/)
-    end
-
-    it "logs warning without resource_info and re-raises" do
-      allow(Rails.logger).to receive(:warn)
-      worker = test_worker_class.new
-      allow(worker).to receive(:within_rpc_limit).and_raise(Sidekiq::Limiter::OverLimit)
-
-      expect {
-        # rubocop:disable Lint/EmptyBlock -- див. вище: порожній блок навмисний.
-        worker.with_web3_error_handling("Polygon") { }
-        # rubocop:enable Lint/EmptyBlock
-      }.to raise_error(Sidekiq::Limiter::OverLimit)
-
-      expect(Rails.logger).to have_received(:warn).with(/RPC rate limit exceeded\./)
-    end
-  end
-
   # ⊕ [DOC-T.131 · W1] `#find_telemetry_log_with_pruning` знято разом з останніми викликачами (мінт-воркери).
 
   describe "RPC_TRANSIENT_ERRORS constant" do

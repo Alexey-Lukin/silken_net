@@ -132,7 +132,6 @@ Gem `sentry-sidekiq` автоматично додає Sentry middleware до Si
 | Auth/Authorization | `Pundit::NotAuthorizedError` |
 | CoAP/IoT transient | `CoapClient::Error`, `CoapClient::NetworkError` |
 | Web3 transient (Sidekiq retries обробляють) | `HTTPX::TimeoutError`, `Errno::ECONNREFUSED` |
-| Sidekiq Enterprise rate limiting | `Sidekiq::Limiter::OverLimit` |
 | Domain-specific handled errors | `HardwareKeyService::RotationPendingError` та ін. |
 
 **Принцип:** Sentry отримує лише **невідомі збої** (справжні 5xx), а не очікувані операційні виключення.
