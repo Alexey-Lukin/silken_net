@@ -3,8 +3,9 @@
 
 # ⊕ [DOC-T.131 · W1] The distributed lock this file used to add (`Kredis.lock`, SET NX EX
 # with a UUID ownership token) had ONE caller — the minter's nonce serialisation
-# (`lock:web3:oracle:<address>`) — and left with it. The weekly anchor serialises on its
-# persisted nonce slot instead (ARCH.66). Body — tag `pre-w1-cut-2026-12-04`.
+# (`lock:web3:oracle:<address>`) — and left with it. The weekly anchor serialises its RUNS
+# on a Postgres session advisory lock (`Ethereum::StateAnchorService::RUN_LOCK_KEY`) and
+# resumes a crashed run on its persisted nonce slot (ARCH.66). Body — tag `pre-w1-cut-2026-12-04`.
 
 # 🔴 KEY NAMESPACE — load-bearing on TWO axes, neither of them cosmetic.
 #

@@ -892,7 +892,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | Параметр | Значення |
 |----------|----------|
 | **Черга** | `web3_low` |
-| **Retry** | 5; `unique_for: 7.days` на OSS Sidekiq — no-op (шапка воркера), послідовне подвійне якорення стереже guard сервісу, паралельне — лише `MIN_ANCHOR_INTERVAL` контракту — [`05_04`](05_04_Ethereum_L1_State_Anchor) |
+| **Retry** | 5; `unique_for: 7.days` на OSS Sidekiq — no-op (шапка воркера), послідовне подвійне якорення стереже guard сервісу, паралельне — лок прогону сервісу (сесійний advisory-лок Postgres) — [`05_04`](05_04_Ethereum_L1_State_Anchor) |
 | **Тригер** | Sidekiq cron: щопонеділка 03:00 UTC |
 | **Вхід** | — |
 | **Сервіси** | `Ethereum::StateAnchorService.new.anchor_to_l1!` |

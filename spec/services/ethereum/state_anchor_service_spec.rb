@@ -553,6 +553,87 @@ RSpec.describe Ethereum::StateAnchorService do
       end
     end
 
+    context "with the run lock (ARCH.66 — two runs at once)" do
+      # Справжня ДРУГА сесія Postgres, не стаб: сесійний advisory-лок реентрантний усередині
+      # своєї сесії, тож «інший прогін» грає лише окреме зʼєднання. Закриття зʼєднання знімає
+      # його лок — саме на цьому стоїть і продова гарантія «мертвий власник лока не тримає».
+      def other_session
+        base = ActiveRecord::Base.connection_db_config.configuration_hash
+        PG.connect({ host: base[:host], port: base[:port], user: base[:username],
+                     password: base[:password], dbname: base[:database] }.compact)
+      end
+
+      def run_lock_free_for_another_session?
+        conn = other_session
+        conn.exec("SELECT pg_try_advisory_lock(#{described_class::RUN_LOCK_KEY})").getvalue(0, 0) == "t"
+      ensure
+        conn&.close
+      end
+
+      it "RAISES while another session holds the lock — no row, no RPC, and Sidekiq retries" do
+        # Не `nil`: власником буває вмираючий прогін, чий джоб Sidekiq уже повернув у Redis, і
+        # тихий вихід записав би тиждень без якоря як успіх.
+        holder = other_session
+        holder.exec("SELECT pg_advisory_lock(#{described_class::RUN_LOCK_KEY})")
+        allow(mock_client).to receive(:transact)
+
+        expect { described_class.new.anchor_to_l1! }.to raise_error(described_class::RunInProgress)
+        expect(EthereumAnchor.count).to eq(0)
+        expect(mock_client).not_to have_received(:get_balance)
+        expect(mock_client).not_to have_received(:transact)
+      ensure
+        holder&.close
+      end
+
+      context "when releasing the lock misbehaves" do
+        let(:conn) { ActiveRecord::Base.connection }
+
+        before do
+          allow(conn).to receive(:select_value).and_call_original
+          allow(mock_client).to receive(:transact).and_return("0x#{"ab" * 32}")
+        end
+
+        # Справжній лок цієї сесії знімаємо `execute` — його стаб не чіпає.
+        after { conn.execute("SELECT pg_advisory_unlock_all()") }
+
+        it "warns when unlock returns false (a reconnect swapped the session)" do
+          allow(conn).to receive(:select_value).with(/pg_advisory_unlock/).and_return(false)
+          allow(Rails.logger).to receive(:warn)
+
+          expect(described_class.new.anchor_to_l1!).to be_status_sent
+          expect(Rails.logger).to have_received(:warn).with(/повернув false/)
+        end
+
+        it "logs an unlock error instead of letting it replace the run's own outcome" do
+          allow(conn).to receive(:select_value).with(/pg_advisory_unlock/).and_raise(ActiveRecord::StatementInvalid, "boom")
+          allow(Rails.logger).to receive(:error)
+
+          expect(described_class.new.anchor_to_l1!).to be_status_sent
+          expect(Rails.logger).to have_received(:error).with(/Не вдалося зняти лок прогону: boom/)
+        end
+      end
+
+      it "holds the lock through the broadcast, not just around the in_flight read" do
+        free_mid_broadcast = nil
+        allow(mock_client).to receive(:transact) do
+          free_mid_broadcast = run_lock_free_for_another_session?
+          "0x#{"ab" * 32}"
+        end
+
+        described_class.new.anchor_to_l1!
+
+        expect(free_mid_broadcast).to be(false)
+        expect(run_lock_free_for_another_session?).to be(true)
+      end
+
+      it "releases the lock when the run raises, so next week's run is not shut out" do
+        allow(mock_client).to receive(:transact).and_raise(Net::ReadTimeout)
+
+        expect { described_class.new.anchor_to_l1! }.to raise_error(/Ethereum L1 Timeout/)
+        expect(run_lock_free_for_another_session?).to be(true)
+      end
+    end
+
     context "with nonce-persist (ARCH.66 F2a double-send guard)" do
       it "persists the broadcast nonce before sending and passes it explicitly to transact" do
         allow(mock_client).to receive_messages(get_nonce: 42, transact: "0x#{"ab" * 32}")
@@ -618,7 +699,20 @@ RSpec.describe Ethereum::StateAnchorService do
         expect(result.id).to eq(pending_resume.id)
         expect(result.reload).to be_status_manual_review
         expect(result.error_message).to include("nonce 7")
+        # людина звіряє КОРІНЬ, а не лише адресу+nonce: під nonce може лежати чужий запис ключа
+        expect(result.error_message).to include("0x#{"a" * 64}")
         expect(result.tx_hash).to be_nil
+      end
+
+      it "keeps the expected root inside the 450-char error_message even with a long node error" do
+        pending_resume
+        long = "nonce too low: #{"x" * 400}"
+        allow(mock_client).to receive(:transact).and_raise(Eth::Client::RpcError.new(long))
+
+        message = described_class.new.anchor_to_l1!.reload.error_message
+
+        expect(message).to include("0x#{"a" * 64}")
+        expect(message).to include("вписати tx_hash")
       end
 
       it "escalates on 'already known' (tx still in mempool)" do

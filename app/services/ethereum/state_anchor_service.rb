@@ -3,6 +3,7 @@
 
 require "eth"
 require "digest"
+require "zlib"
 
 module Ethereum
   # =========================================================================
@@ -71,6 +72,28 @@ module Ethereum
     # НЕ залежать від значення — обидві межі персистуються. One-Home значення = Mrv.
     WINDOW_GRACE = Mrv::WINDOW_GRACE
 
+    # [ARCH.66] Ключ сесійного advisory-лока ПРОГОНУ якоря. Без нього guard `in_flight` читає без
+    # локу, і два одночасні прогони створюють два `:pending` з різними коренями: ручний enqueue
+    # поверх крона (concurrency 15 — потоки одного процесу) або джоб вмираючого прогону, який
+    # Sidekiq на жорсткому вимкненні повертає в Redis ДО того, як вбити потік, а у вікні
+    # rolling-деплою підхоплює новий контейнер. Сусідні nonce: другий корінь ревертить
+    # `MIN_ANCHOR_INTERVAL` контракту — газ і `:failed`. Той самий nonce: нода відхиляє програвшого
+    # «replacement underpriced», resume-гілка ескалює його в `:manual_review`, а за адресою+nonce на
+    # експлорері лежить корінь СУСІДА. Подвійного спрацювання КРОНА немає: sidekiq-scheduler
+    # реєструє кожен тік у Redis один раз на всі процеси — це про тіки, не про дублі джоба.
+    # Сесійний, не транзакційний: намір мусить закомітитись ДО broadcast (гоча web3 #10), а
+    # `generate_state_root` відкриває власну REPEATABLE READ транзакцію. TTL немає — лок живе, доки
+    # жива сесія-власник; коли вмирає процес, Postgres знімає лок одразу, а після краху VM чи
+    # напіввідкритого TCP — лише за keepalive (дефолт ОС — години).
+    # ⚠️ Стеля: прозорий reconnect ActiveRecord посеред прогону лишив би живий потік без лока —
+    # слід лишає лише `false` від unlock (`release_run_lock`).
+    RUN_LOCK_KEY = Zlib.crc32("silkennet:ethereum_anchor:run")
+
+    # [ARCH.66] Лок зайнятий — КИДАЄМО, а не поступаємося мовчки: власником буває й вмираючий
+    # прогін (вище), і `nil` Sidekiq записав би як успіх — тиждень без якоря. Ретрай (~15 с)
+    # знайде лок вільним, а guard `in_flight` відновить чи пропустить; вичерпані ретраї — dead set.
+    class RunInProgress < StandardError; end
+
     # Генерує State Root. leaf0 = SHA256 агрегат-рядка з трьох полів:
     # 1. Кількість активних дерев — [E.54] метрика покриття: різка зміна без відповідних
     #    audit events вказує на маніпуляцію або системну помилку
@@ -130,10 +153,38 @@ module Ethereum
     # [BLOCKER-2] Зберігає результат в EthereumAnchor для аудит-трейлу.
     # [BLOCKER-3] Використовує gas safety caps.
     # [BLOCKER-4] Перевіряє баланс ETH перед відправленням.
-    # [DOUBLE-ANCHOR GUARD] Перевіряє наявність in-flight anchor перед створенням нового.
+    # [DOUBLE-ANCHOR GUARD] Перевіряє наявність in-flight anchor перед створенням нового —
+    # під локом прогону [ARCH.66], тож перевірка, запис наміру й broadcast належать одному прогону.
     #
     # @return [EthereumAnchor] Збережений запис з tx_hash та state_root.
+    # @raise [RunInProgress] лок прогону тримає інша сесія — нічого не записано, повторить ретрай.
     def anchor_to_l1!
+      connection = ActiveRecord::Base.connection
+      unless connection.select_value("SELECT pg_try_advisory_lock(#{RUN_LOCK_KEY})")
+        raise RunInProgress, "Лок прогону якоря тримає інша сесія (живий чи вмираючий прогін) — " \
+                             "нічого не записано, ретрай Sidekiq повторить спробу."
+      end
+
+      begin
+        anchor_under_run_lock!
+      ensure
+        release_run_lock(connection)
+      end
+    end
+
+    private
+
+    # Помилка зняття не мусить сховати власний результат прогону. `false` означає, що сесію підмінив
+    # reconnect: стара сесія мертва, її лок Postgres уже зняв, а прогін ішов без лока від тієї миті.
+    def release_run_lock(connection)
+      return if connection.select_value("SELECT pg_advisory_unlock(#{RUN_LOCK_KEY})")
+
+      Rails.logger.warn "⚓ [Ethereum L1] pg_advisory_unlock повернув false — сесію прогону підмінив reconnect."
+    rescue StandardError => e
+      Rails.logger.error "⚓ [Ethereum L1] Не вдалося зняти лок прогону: #{e.message}"
+    end
+
+    def anchor_under_run_lock!
       # [DOUBLE-ANCHOR GUARD] Якщо існує anchor зі статусом :pending або :sent за останній тиждень,
       # це означає, що попередня TX може бути в мемпулі Ethereum. Створення нового state_root
       # призведе до подвійного якорення (два state_root за один тиждень на L1).
@@ -162,9 +213,8 @@ module Ethereum
         state_root = root_data[:state_root]
 
         # [BLOCKER-2] Створюємо запис до відправлення TX для crash recovery.
-        # unique_for на OSS — no-op (шапка EthereumAnchorWorker). Послідовний перезапуск ловить
-        # in_flight-guard; паралельний — ні (читання без локу): другий корінь на L1 зупиняє
-        # MIN_ANCHOR_INTERVAL контракту (реверт), однаковий state_root — унікальний індекс (00_07 ARCH.66).
+        # Послідовний перезапуск ловить in_flight-guard вище, паралельний сюди не доходить — його
+        # зупиняє лок прогону в `anchor_to_l1!` (RUN_LOCK_KEY); `unique_for` воркера на OSS — no-op.
         anchor = EthereumAnchor.create!(
           state_root: state_root,
           active_tree_count: root_data[:active_tree_count],
@@ -298,10 +348,13 @@ module Ethereum
       # rescue IOError нижче й робив би). Не-ambiguous RpcError (fresh send: revert/insufficient
       # funds) → raise (Sidekiq retry / ConfirmationWorker вирішить долю). Дзеркало money-path.
       if anchor&.persisted? && anchor.status_pending? && ambiguous_already_landed?(e.message)
+        # [ARCH.66] Звірка людини — за КОРЕНЕМ, не лише за адресою+nonce: під тим самим nonce може
+        # лежати чужий запис того ж ключа (ручний `cast send`), і `confirm!` кореня не перевіряє.
+        # Корінь — ПЕРЕД відповіддю ноди: `truncate(450)` зрізає хвіст, і першою має йти вона.
         anchor.escalate_pending_ambiguous!(
-          "Resume re-broadcast rejected (nonce #{anchor.nonce} already used: #{e.message.truncate(200)}) — " \
-          "перший broadcast досяг мережі, tx_hash втрачено у crash; звірити storeStateRoot на etherscan за " \
-          "адресою #{signer.address} nonce #{anchor.nonce}."
+          "Resume re-broadcast rejected: під nonce #{anchor.nonce} уже є tx, tx_hash втрачено. Etherscan: " \
+          "адреса #{signer.address}, nonce #{anchor.nonce}; input мусить нести 0x#{anchor.state_root} — " \
+          "збіг → вписати tx_hash і confirm!, інший корінь → mark_failed!. Нода: #{e.message.truncate(100)}"
         )
         Rails.logger.warn "⚓ [ARCH.66] Resume ambiguous ##{anchor.id} (nonce #{anchor.nonce} spent) → " \
                           ":manual_review (tx_hash lost, оператор звіряє etherscan)."
@@ -324,8 +377,6 @@ module Ethereum
       end
       raise "Ethereum L1 Connection Error: #{e.message}"
     end
-
-    private
 
     # [ARCH.12] Cluster-субкорені вікна (from, to]: детермінований порядок = cluster_id asc,
     # NULL-cluster sentinel-групою останньою; листя всередині кластера — (created_at, id) asc.

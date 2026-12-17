@@ -136,7 +136,7 @@ end
 | **Queue** | `web3_low` | Єдина web3-черга після W1 — некритичні, але важливі L1 операції |
 | **Priority** | strict-порядок — дім `config/sidekiq.yml`; реєстр — [`04_02 §11`](04_02_Business_Logic_and_Services) | Дренажиться після всіх вищих черг: strict — послідовно згори вниз, не зважено |
 | **Retry** | 5 | Дефолтний backoff Sidekiq (`count**4 + 15` + джитер): сумарна пауза між 5 повторами ≈ 7–10 хв, далі — Dead Queue (§5) |
-| **unique_for** | 7.days | На OSS Sidekiq — no-op: без Enterprise не діє (воркер сам це каже); послідовне подвійне якорення стереже guard сервісу (S6.7, нижче); паралельне — лише `MIN_ANCHOR_INTERVAL` контракту, ревертом (нога [`00_07`](00_07_Action_Plan_Tracker) ARCH.66) |
+| **unique_for** | 7.days | На OSS Sidekiq — no-op: без Enterprise не діє (воркер сам це каже); послідовне подвійне якорення стереже guard сервісу (S6.7, нижче), паралельне — лок прогону сервісу (§Double-Anchoring Guard) |
 | **Mixin** | `ApplicationWeb3Worker` | уніфіковане error handling; RPC-лімітер — шим до ліцензії Enterprise (DOC-R.10), лічильник помилок RPC знято (⚖️ 2026-12-13) |
 
 **Захист від пропущених тижнів (S6.6):** `detect_missed_anchor_weeks!` перед кожним anchoring перевіряє gap з останнім успішним anchor. Якщо > 8 днів → warning + Prometheus `silkennet_anchor_missed_weeks_total`. Retroactive backfill неможливий (DB state вже змінився), тому поточний state root записується як catch-up.
@@ -215,8 +215,11 @@ Result  (leaf0):  "3c4781cfd646a79ed06e57646c2f681ef6f86abb49c4a1d6fd93123f96c21
 ### Повний флоу
 
 ```
-generate_state_root()
-       │
+pg_try_advisory_lock(RUN_LOCK_KEY)   # [ARCH.66] лок прогону; не взяв → raise RunInProgress (ретрай Sidekiq)
+       │ знімається в ensure після broadcast — §Double-Anchoring Guard
+       ▼
+EthereumAnchor.in_flight   # :sent → return його · :pending → resume (той самий state_root і nonce)
+       │ немає in-flight
        ▼
 generate_state_root()  →  { state_root, active_tree_count, chain_hash, anchored_at, window_from, window_to, leaf_count, subtree_roots, root_version }
        │
@@ -229,10 +232,10 @@ Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
        │ Thread-cached Eth::Client → Alchemy Ethereum Mainnet HTTPS endpoint
        │
        ▼
-Eth::Key.new(priv: ENV.fetch("ETHEREUM_ANCHOR_PRIVATE_KEY"))
+signer = Web3::OracleSigner.for(:anchor)   # LocalEnvSigner над ETHEREUM_ANCHOR_PRIVATE_KEY
        │
        ▼
-balance = client.get_balance(anchor_key.address)
+balance = client.get_balance(signer.address)
        │ balance < MIN_ANCHOR_BALANCE_WEI (0.01 ETH)?
        │   → anchor.update!(status: :failed) + raise
        │
@@ -357,6 +360,8 @@ rescue Web3::NodeAnswer::Transport => e   # [INF.22] транспорт суди
 | `:pending` | Anchor створено, але TX не відправлена (crash recovery) — **перевикористовує існуючий anchor** і відправляє TX з його `state_root` |
 | Немає in-flight | Стандартний флоу: `generate_state_root()` → `EthereumAnchor.create!` → `client.transact()` |
 
+**Паралельний прогін [ARCH.66, 2026-12-17].** Таблиця вище стереже ПОСЛІДОВНИЙ перезапуск: `in_flight` читається без локу, тож два одночасні прогони (ручний enqueue поверх крона — при concurrency 15 потоки одного процесу; або джоб вмираючого прогону, який Sidekiq на жорсткому вимкненні повертає в Redis ДО того, як вбити потік, а у вікні rolling-деплою підхоплює новий контейнер) створювали два `:pending` з різними коренями. Сусідні nonce дають реверт другого кореня (`MIN_ANCHOR_INTERVAL`) — газ і `:failed`; той самий nonce — «replacement underpriced» для програвшого, resume-гілка ескалює його в `:manual_review`, а за адресою+nonce на експлорері лежить корінь сусіда. Тому `anchor_to_l1!` спершу бере сесійний advisory-лок Postgres (`StateAnchorService::RUN_LOCK_KEY`, неблокувальний try): не взяв — кидає `RunInProgress`, нічого не записавши (ретрай через ≈ 15 с знайде лок вільним, а guard відновить чи пропустить; тихий `nil` тут хибний — власником буває вмираючий прогін, і Sidekiq записав би тиждень без якоря як успіх); взяв — тримає його через перевірку, запис наміру й broadcast і знімає в `ensure`. Сесійний, а не транзакційний, бо намір комітиться ДО broadcast, а `generate_state_root` відкриває власну REPEATABLE READ транзакцію. TTL немає: лок живе, доки жива сесія-власник; коли вмирає процес, Postgres знімає лок одразу, а після краху VM чи напіввідкритого TCP — лише за keepalive (дефолт ОС — години). Подвійного ТІКУ крона немає за побудовою: `sidekiq-scheduler` реєструє кожен тік у Redis один раз на всі процеси (зокрема старий і новий контейнер у вікні rolling-деплою) — це про тіки, не про дублі джоба. Піни — `spec/services/ethereum/state_anchor_service_spec.rb` (лок тримає друга справжня сесія; кожна з мутацій — без перевірки · `nil` замість винятку · зняття до broadcast · без `ensure` · без `rescue` у знятті — червона на своєму прикладі). ⚠️ Стеля: прозорий reconnect ActiveRecord посеред прогону лишив би живий потік без лока; слід — `false` від unlock, який сервіс логує.
+
 ---
 
 ## 5.1 Підтвердження та Reconcile [ARCH.66]
@@ -393,7 +398,7 @@ Backstop, коли САМ поллер загинув до вичерпання 
 
 ### nonce-persist проти F2a double-send [companion]
 
-`anchor_to_l1!` персистить `nonce` broadcast'у в колонку `ethereum_anchors.nonce` **ПЕРЕД** `client.transact` (новий anchor → `client.get_nonce` pending-tag + persist; resume `:pending` → колонка вже заповнена, `get_nonce` НЕ кличеться) і передає його явним `nonce:` у `transact`. **F2a, яку закриває:** crash між broadcast і `update!(status: :sent)` лишає anchor `:pending` без `tx_hash`, а завислий tx — у мемпулі під тим nonce. Без персисту resume-гілка (double-anchor guard, `existing_anchor&.status_pending?`) кликала б авто-nonce: `eth_get_transaction_count(pending)` уже врахував би завислий tx → `nonce+1` → **другий незалежний on-chain запис** (обидва майнились би; контракт revert'нув би дубль через `rootTimestamps[root]==0` + 6-day `MIN_ANCHOR_INTERVAL`, але спалений gas + брехливий `:failed`). Persisted nonce → resume ре-броадкастить на ТОМУ Ж слоті → node відповідає `replace` / `already known` / `nonce too low` = **щонайбільше один on-chain tx на anchor**, не N+1. **Classify-and-escalate half** (без неї persist = напівфікс): ці node-rejection'и приходять як `Eth::Client::RpcError` (< `IOError`), тож service ловить їх у `rescue Eth::Client::RpcError` **ПЕРЕД** generic `rescue IOError`; на resume (`:pending` + персистований nonce) → `EthereumAnchor#escalate_pending_ambiguous!` → `:manual_review` (перший broadcast досяг мережі, `tx_hash` втрачено у crash-вікні → людська звірка за `address`+`nonce` на etherscan), а НЕ blind-retry чи `:pending`-orphan (поллер enqueue'иться лише після `:sent` → `tx_hash` ніколи не писався б, `detect_missed` рахував би тиждень як gap). Не-ambiguous `RpcError` (insufficient-funds/revert на fresh send) → `raise`. `:manual_review` без `tx_hash` легітимний (presence-валідація лише для sent/confirmed). Поллер (↑) уже конвертував limbo у benign transient — nonce-persist прибирає й спалений-gas-хвіст. **Ніколи авто-gas-bump на resume**: «розстопорення» застряглого tx = операторський ручний same-nonce gas-bump (console).
+`anchor_to_l1!` персистить `nonce` broadcast'у в колонку `ethereum_anchors.nonce` **ПЕРЕД** `client.transact` (новий anchor → `client.get_nonce` pending-tag + persist; resume `:pending` → колонка вже заповнена, `get_nonce` НЕ кличеться) і передає його явним `nonce:` у `transact`. **F2a, яку закриває:** crash між broadcast і `update!(status: :sent)` лишає anchor `:pending` без `tx_hash`, а завислий tx — у мемпулі під тим nonce. Без персисту resume-гілка (double-anchor guard, `existing_anchor&.status_pending?`) кликала б авто-nonce: `eth_get_transaction_count(pending)` уже врахував би завислий tx → `nonce+1` → **другий незалежний on-chain запис** (обидва майнились би; контракт revert'нув би дубль через `rootTimestamps[root]==0` + 6-day `MIN_ANCHOR_INTERVAL`, але спалений gas + брехливий `:failed`). Persisted nonce → resume ре-броадкастить на ТОМУ Ж слоті → node відповідає `replace` / `already known` / `nonce too low` = **щонайбільше один on-chain tx на anchor**, не N+1. **Classify-and-escalate half** (без неї persist = напівфікс): ці node-rejection'и приходять як `Eth::Client::RpcError` (< `IOError`), тож service ловить їх у `rescue Eth::Client::RpcError` **ПЕРЕД** generic `rescue IOError`; на resume (`:pending` + персистований nonce) → `EthereumAnchor#escalate_pending_ambiguous!` → `:manual_review` (перший broadcast досяг мережі, `tx_hash` втрачено у crash-вікні → людська звірка за `address`+`nonce` на etherscan **і за коренем у `input`** — під тим самим nonce може лежати чужий запис того ж ключа, а `confirm!` кореня не перевіряє; очікуваний корінь несе сам `error_message` [ARCH.66, 2026-12-17]), а НЕ blind-retry чи `:pending`-orphan (поллер enqueue'иться лише після `:sent` → `tx_hash` ніколи не писався б, `detect_missed` рахував би тиждень як gap). Не-ambiguous `RpcError` (insufficient-funds/revert на fresh send) → `raise`. `:manual_review` без `tx_hash` легітимний (presence-валідація лише для sent/confirmed). Поллер (↑) уже конвертував limbo у benign transient — nonce-persist прибирає й спалений-gas-хвіст. **Ніколи авто-gas-bump на resume**: «розстопорення» застряглого tx = операторський ручний same-nonce gas-bump (console).
 
 ### Observability
 
@@ -458,9 +463,10 @@ Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 | `stores all state_root components for independent verification` | BLOCKER-6 |
 | `connects to Alchemy Ethereum RPC` | Правильний RPC endpoint |
 | `calls storeStateRoot with a 0x-prefixed bytes32 root` | Формат bytes32 аргументу |
-| `rescues Net::OpenTimeout and updates anchor to failed` | Timeout + EthereumAnchor persistence |
-| `rescues Net::ReadTimeout and updates anchor to failed` | Timeout + EthereumAnchor persistence |
-| `rescues IOError and updates anchor to failed` | Connection error + EthereumAnchor persistence |
+| `rescues Net::OpenTimeout and keeps anchor as pending` | Timeout: `:pending` лишається для resume (S6.7), не `:failed` |
+| `rescues Net::ReadTimeout and keeps anchor as pending` | те саме (S6.7) |
+| `rescues IOError and keeps anchor as pending` | Connection error: те саме (S6.7) |
+| describe `with the run lock (ARCH.66 — two runs at once)` | Лок прогону тримає друга справжня сесія Postgres: дубль кидає `RunInProgress` без рядка й RPC · зняття, що повернуло `false` чи кинуло, лише логується · лок тримається через broadcast · знімається й тоді, коли прогін кинув |
 | `logs successful anchoring` | Rails.logger.info при успіху |
 | describe `root_version: 1 (Merkle) [ARCH.12]` | tier2-побудова (leaf0-агрегат + cluster-субкорені), ланцюжіння вікон (`window_from` = попередній confirmed v1), GRACE-межа, персист `subtree_roots`/`leaf_count` |
 
