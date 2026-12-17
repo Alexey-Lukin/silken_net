@@ -182,7 +182,8 @@ class Cluster < ApplicationRecord
     )
   end
 
-  # Перерахунок health_index на основі даних ШІ (використовується у ClusterHealthCheckWorker)
+  # Перерахунок health_index на основі даних ШІ (кличуть кінець чанка GenerateClusterInsightWorker
+  # і запасний cron ClusterHealthCheckWorker)
   # $$V = 1.0 - S$$ де $S$ - stress_index з добового звіту ШІ
   #
   # [ARCH.84] Без інсайту пишемо ЯВНИЙ `nil` — «не виміряно», а не вигадане число.

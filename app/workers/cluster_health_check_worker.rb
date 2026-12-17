@@ -18,8 +18,9 @@ class ClusterHealthCheckWorker
     # її локальне «вчора» на добу старше за те, яким агрегатор штампував інсайти.
     target_date = date_string.present? ? Date.parse(date_string) : AiInsight.reporting_date
 
-    # Кешований health_index (`Cluster#recalculate_health_index!` — єдиний викликач тут)
-    # і звірка лічильника — одним проходом, однією добою.
+    # Кешований health_index і звірка лічильника — одним проходом, однією добою. Першим
+    # здоровʼя кластерів із даними доби перераховує кінець чанка `GenerateClusterInsightWorker`
+    # (ARCH.59 лік 1); цей прохід — запасний і єдиний для кластерів без даних доби.
     Cluster.find_each do |c|
       c.recalculate_health_index!(target_date)
       audit_active_trees_count!(c)

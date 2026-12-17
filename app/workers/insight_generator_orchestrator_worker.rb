@@ -10,8 +10,8 @@
 # Цей оркестратор розбиває обробку на GenerateClusterInsightWorker чанки.
 #
 # Кроку «після ВСІХ чанків» немає (⚖️ 2026-12-17, ARCH.59 — Sidekiq Pro з його `Batch`
-# не купуємо): перерахунок здоровʼя кластерів запускає власний cron 02:00 UTC
-# (`ClusterHealthCheckWorker`); порядок «після інсайтів доби» — нога «лік 1» ARCH.59.
+# не купуємо): здоровʼя своїх кластерів перераховує кінець кожного чанка
+# (`GenerateClusterInsightWorker`, ARCH.59 лік 1), cron 02:00 UTC (`ClusterHealthCheckWorker`) — запасний.
 #
 # Використання (з DailyAggregationWorker):
 #   InsightGeneratorOrchestratorWorker.perform_async(target_date.to_s)

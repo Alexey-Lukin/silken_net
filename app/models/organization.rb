@@ -191,8 +191,9 @@ class Organization < ApplicationRecord
   end
 
   # [ОПТИМІЗАЦІЯ: N+1 Kill]: Агрегований показник здоров'я всього фонду організації
-  # health_index — денормалізована колонка в clusters, оновлюється ClusterHealthCheckWorker
-  # раз на добу після звіту Оракула. Тому AVG виконується на кешованих значеннях.
+  # health_index — денормалізована колонка в clusters, оновлюється раз на добу після звіту
+  # Оракула (кінець чанка GenerateClusterInsightWorker, запасний — ClusterHealthCheckWorker).
+  # Тому AVG виконується на кешованих значеннях.
   #
   # [ARCH.84] Обчислення живе в One-Home `Cluster.health_coverage`; тут лишається
   # доменне ім'я. ⚠️ Доти цей метод мав ДВА взаємовиключні дефолти на дві форми

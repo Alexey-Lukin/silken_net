@@ -60,9 +60,11 @@
     # `health_index` за добу звіту + звірка лічильника дерев (ClusterHealthCheckWorker).
     # Добовий суд договорів NaaS знято зрізом W2 (DOC-T.131, 2026-12-03); ключ розкладу
     # `cluster_health_arbitration` лишається — перейменування коштує деплой-дрейфу без користі.
-    # NOTE: this 02:00 cron is the ONLY trigger. Sidekiq Pro with its Batch
-    # callback is not bought (⚖️ 2026-12-17, 04_02 §11 DOC-R.10, ARCH.59); the
-    # order «after the day's insights» is the leg «лік 1» of ARCH.59.
+    # NOTE: this 02:00 cron is the FALLBACK for health_index and the ONLY pass
+    # for the active_trees_count reconciliation. Each GenerateClusterInsightWorker
+    # chunk recalculates its clusters' health right after their insight of the
+    # reporting day (ARCH.59 «лік 1»; Sidekiq Pro with its Batch callback is not
+    # bought, ⚖️ 2026-12-17, 04_02 §11 DOC-R.10); this pass covers the rest of health.
     #
     # [ARCH.100] This block used to assert both effects were idempotent under
     # the double-enqueue. For the health recalc that was FALSE and the claim is
@@ -70,9 +72,9 @@
     # date while the cron re-derived a PER-CLUSTER local date, so for any zone
     # west of UTC-2 the two enqueues resolved to different days and the later
     # one clobbered a real measurement with a fabricated one. Both paths then
-    # anchored on AiInsight.reporting_date, which made them idempotent. Since the
-    # Batch cut (⚖️ 2026-12-17) the cron is the only path — a second trigger
-    # (ARCH.59 «лік 1») must anchor on the same day the same way.
+    # anchored on AiInsight.reporting_date, which made them idempotent. With
+    # ARCH.59 «лік 1» there are two paths again; the chunk recalculates only when
+    # its day IS AiInsight.reporting_date, so both write the same day.
     # (The Celo reward half — paid once per cluster+date — left with the Celo
     # rail in the W5 cut, DOC-T.131.)
     cluster_health_arbitration:

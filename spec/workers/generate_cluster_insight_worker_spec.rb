@@ -61,6 +61,52 @@ RSpec.describe GenerateClusterInsightWorker, type: :worker do
 
         expect(final_count).to eq(initial_count)
       end
+
+      # [ARCH.59 лік 1] Застарілий `health_index` — навмисне маркер-значення: перерахунок мусить
+      # його переписати значенням з ЩОЙНО записаного інсайту доби звіту, і лише тоді.
+      context "when the chunk's day is the reporting day" do
+        before { travel_to(date + 1.day + 3.hours) }
+
+        it "recalculates its own clusters' health from the fresh daily insight, after writing it" do
+          cluster.update_column(:health_index, 0.123)
+          # Застарілий інсайт ТІЄЇ Ж доби (стрес 0.4): чанк його видаляє й пише свій. Перерахунок
+          # ДО запису дав би 0.6 — тож приклад тримає ПОРЯДОК, а не лише факт виклику.
+          create(:ai_insight, analyzable: cluster, insight_type: :daily_health_summary, target_date: date, stress_index: 0.4)
+          # Кластер поза чанком: перерахунок не сміє вийти за межі своїх `cluster_ids`.
+          other = create(:cluster)
+          other.update_column(:health_index, 0.321)
+
+          described_class.new.perform([ cluster.id ], date.to_s)
+
+          # Без прямого сигналу стрес — `nil` [E.64 (Б)], тож чесне здоровʼя сьогодні теж `nil`.
+          insight = AiInsight.find_by!(analyzable: cluster, insight_type: :daily_health_summary, target_date: date)
+          expected = insight.stress_index && (1.0 - insight.stress_index.to_f).round(2)
+          expect(cluster.reload.health_index).to eq(expected)
+          expect(other.reload.health_index).to eq(0.321)
+        end
+
+        it "logs a failed recalculation without failing the chunk" do
+          allow_any_instance_of(Cluster).to receive(:recalculate_health_index!).and_raise(StandardError, "boom")
+          allow(Rails.logger).to receive(:warn)
+
+          expect { described_class.new.perform([ cluster.id ], date.to_s) }.not_to raise_error
+
+          expect(Rails.logger).to have_received(:warn).with(/Перерахунок здоровʼя кластера ##{cluster.id}.*boom/)
+          expect(AiInsight.where(analyzable: cluster, insight_type: :daily_health_summary, target_date: date)).to exist
+        end
+      end
+
+      context "when the chunk re-aggregates a past day" do
+        before { travel_to(date + 10.days) }
+
+        it "leaves the cached health of the reporting day untouched" do
+          cluster.update_column(:health_index, 0.123)
+
+          described_class.new.perform([ cluster.id ], date.to_s)
+
+          expect(cluster.reload.health_index).to eq(0.123)
+        end
+      end
     end
 
     context "with clusters that have no telemetry data" do
