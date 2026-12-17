@@ -69,8 +69,10 @@
     # what kept the question closed: the callback passed the aggregator's UTC
     # date while the cron re-derived a PER-CLUSTER local date, so for any zone
     # west of UTC-2 the two enqueues resolved to different days and the later
-    # one clobbered a real measurement with a fabricated one. Both paths now
-    # anchor on AiInsight.reporting_date, which is what makes them idempotent.
+    # one clobbered a real measurement with a fabricated one. Both paths then
+    # anchored on AiInsight.reporting_date, which made them idempotent. Since the
+    # Batch cut (⚖️ 2026-12-17) the cron is the only path — a second trigger
+    # (ARCH.59 «лік 1») must anchor on the same day the same way.
     # (The Celo reward half — paid once per cluster+date — left with the Celo
     # rail in the W5 cut, DOC-T.131.)
     cluster_health_arbitration:

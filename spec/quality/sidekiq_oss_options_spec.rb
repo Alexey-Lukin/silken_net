@@ -10,9 +10,11 @@ require "rails_helper"
 # актуальність, де вони потрібні, тримають власні гарди (дім присуду — `04_02 §11`
 # DOC-R.10). Пін — на ВІДСУТНІСТЬ.
 # Судить рантайм (`get_sidekiq_options` після `eager_load!`), не текст: ключ, що приходить
-# із модуля (`ApplicationWeb3Worker` ставить опції в `included`), теж у периметрі.
+# із модуля (`ApplicationWeb3Worker` ставить опції в `included`), теж у периметрі, і так само
+# ActiveJob-джоба — адаптер Sidekiq дає їй `sidekiq_options`, і вони доходять до job-hash.
 # ⛔ Стеля: лише ключі й класи з переліків нижче — іншу Pro/Ent-опцію чи клас він
-# пропустить; класи поза `app/` і `lib/` (тестові дублі в `spec/`) — поза периметром.
+# пропустить; класи поза `app/` і `lib/` (тестові дублі в `spec/`) — поза периметром; per-call
+# опції (`.set(…)`, сирий хеш `Sidekiq::Client.push`) він не бачить за побудовою.
 RSpec.describe "Sidekiq jobs ⟷ options only the licensed gems read" do # rubocop:disable RSpec/DescribeClass
   # Ключ → гем, який його читає.
   let(:licensed_only) { { "unique_for" => "sidekiq-ent", "expires_in" => "sidekiq-pro" } }
@@ -26,15 +28,22 @@ RSpec.describe "Sidekiq jobs ⟷ options only the licensed gems read" do # ruboc
     roots = %w[app lib].map { |dir| Rails.root.join(dir).to_s }
     ObjectSpace.each_object(Class).select do |klass|
       name = Module.instance_method(:name).bind_call(klass)
-      next false unless name && klass.include?(Sidekiq::Job)
+      next false unless name && klass.respond_to?(:get_sidekiq_options)
 
-      Module.const_source_location(name)&.first&.start_with?(*roots)
+      source_under?(name, roots)
     end
   end
 
+  def source_under?(name, roots)
+    Module.const_source_location(name)&.first&.start_with?(*roots)
+  rescue NameError
+    false # імʼя не є іменем константи (анонімний неймспейс, `set_temporary_name`) — не наш клас
+  end
+
   # Підлога проти колапсу переліку: зміна способу визначення воркерів дала б нуль класів
-  # і зелений прогін над порожньою множиною. Ловить КОЛАПС, не розмір. Відтворити:
-  # `grep -rlE 'include (Sidekiq::Job|ApplicationWeb3Worker)' app lib | wc -l` мінус сам модуль.
+  # і зелений прогін над порожньою множиною. Ловить КОЛАПС, не розмір (2026-12-17 — 23: 22 джоби
+  # й `ApplicationJob`). Відтворити: `grep -rlE '^\s*include (Sidekiq::(Job|Worker)|ApplicationWeb3Worker)'
+  # app lib | wc -l` мінус сам модуль, плюс `ApplicationJob` і його нащадки.
   it "finds the job population at all" do
     expect(jobs.size).to be >= 20
   end
