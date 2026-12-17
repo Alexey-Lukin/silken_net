@@ -462,8 +462,8 @@ class EwsAlert < ApplicationRecord
   def self.oracle_balance_low!(network:, signer:, **params)
     return nil if active_oracle_balance_low(network, signer).exists?
 
-    create(alert_type: :system_fault, severity: :critical, message_key: ORACLE_BALANCE_LOW_KEY,
-           message_params: { network: network, signer: signer, **params })
+    create!(alert_type: :system_fault, severity: :critical, message_key: ORACLE_BALANCE_LOW_KEY,
+            message_params: { network: network, signer: signer, **params })
   end
 
   # Закриває активний алерт пари. ⛔ Кликати лише на ВИМІРЯНОМУ балансі над порогом:
