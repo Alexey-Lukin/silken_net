@@ -73,6 +73,21 @@ RSpec.describe Gateway, type: :model do
       expect(gateway.last_seen_at).to be_within(2.seconds).of(future_time)
     end
 
+    # [ARCH.59 лік 2] `at:` — момент прийому: новіший рухає мітку, старіший не відкочує її ні в
+    # базі, ні в памʼяті (рядок у памʼяті — теж max).
+    it "stamps the receive moment passed as at: and never moves it backwards" do
+      gateway = create(:gateway, last_seen_at: 10.minutes.ago)
+      received = 3.minutes.ago
+
+      gateway.mark_seen!(at: received)
+      expect(gateway.last_seen_at).to be_within(1.second).of(received)
+      expect(gateway.reload.last_seen_at).to be_within(1.second).of(received)
+
+      gateway.mark_seen!(at: 7.minutes.ago)
+      expect(gateway.last_seen_at).to be_within(1.second).of(received)
+      expect(gateway.reload.last_seen_at).to be_within(1.second).of(received)
+    end
+
     it "does not modify uid when updating via mark_seen!" do
       gateway = create(:gateway)
       # mark_seen! uses update_all which bypasses callbacks and normalization
@@ -153,6 +168,71 @@ RSpec.describe Gateway, type: :model do
     it "is the base of LIVENESS_WINDOW_S, so the scopes and #online? move with it" do
       expect(described_class::LIVENESS_WINDOW_S)
         .to eq(described_class.liveness_window_for(Downlink::PendingQueueService::WORST_CASE_POLL_INTERVAL_S))
+    end
+  end
+
+  # [ARCH.59 лік 2, ⚖️ founder 2026-12-18 «Прийом + латентність»] Під беклогом `uplink` вікно
+  # живості ширшає на латентність черги: штамп часом ПРИЙОМУ інакше читав би живу Королеву
+  # `offline`; після дренажу добавка ≈ 0, і мертву видно одразу. Кеш латентності живе в класі —
+  # скидаємо його до й після кожного прикладу, щоб він не протік у сусідні спеки.
+  describe "liveness window extended by the uplink queue latency" do
+    before { described_class.instance_variable_set(:@uplink_latency_read_at, nil) }
+    after { described_class.instance_variable_set(:@uplink_latency_read_at, nil) }
+
+    let!(:queen) { create(:gateway, last_seen_at: (Gateway::LIVENESS_WINDOW_S + 300).seconds.ago) }
+
+    it "keeps a Queen online while its packets wait in uplink — predicate and both scopes" do
+      allow(described_class).to receive(:uplink_latency_s).and_return(600.0)
+
+      expect(queen.online?).to be(true)
+      expect(described_class.online).to include(queen)
+      expect(described_class.offline).not_to include(queen)
+    end
+
+    it "reads the same Queen offline once uplink is drained" do
+      allow(described_class).to receive(:uplink_latency_s).and_return(0.0)
+
+      expect(queen.online?).to be(false)
+      expect(described_class.online).not_to include(queen)
+      expect(described_class.offline).to include(queen)
+    end
+
+    it "rounds a fractional latency up into whole seconds of window" do
+      allow(described_class).to receive(:uplink_latency_s).and_return(0.4)
+
+      expect(described_class.liveness_window_now_s).to eq(Gateway::LIVENESS_WINDOW_S + 1)
+    end
+
+    # Приклади нижче читають СПРАВЖНІЙ метод — глобальна заглушка `rails_helper` його вимикає.
+    context "with the real queue reader" do
+      before { allow(described_class).to receive(:uplink_latency_s).and_call_original }
+
+      it "reads the latency from the uplink queue, caches it for the TTL and re-reads after it" do
+        allow(Sidekiq::Queue).to receive(:new).with("uplink").and_return(instance_double(Sidekiq::Queue, latency: 42.5))
+        clock = [ 100.0, 100.0, 103.0, 106.0, 106.0 ]
+        allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { clock.shift }
+
+        expect(described_class.uplink_latency_s).to eq(42.5) # читання
+        expect(described_class.uplink_latency_s).to eq(42.5) # кеш (3 с < TTL)
+        expect(described_class.uplink_latency_s).to eq(42.5) # TTL минув — нове читання
+        expect(Sidekiq::Queue).to have_received(:new).twice
+      end
+
+      it "never reports a negative latency (clock skew between enqueuer and reader)" do
+        allow(Sidekiq::Queue).to receive(:new).with("uplink").and_return(instance_double(Sidekiq::Queue, latency: -3.0))
+
+        expect(described_class.uplink_latency_s).to eq(0.0)
+      end
+
+      it "falls back to zero — the bare window — when Redis cannot be read, and caches the failure" do
+        allow(Sidekiq::Queue).to receive(:new).and_raise(RedisClient::CannotConnectError, "down")
+        allow(Rails.logger).to receive(:warn)
+
+        expect(described_class.uplink_latency_s).to eq(0.0)
+        expect(described_class.uplink_latency_s).to eq(0.0)
+        expect(Sidekiq::Queue).to have_received(:new).once
+        expect(Rails.logger).to have_received(:warn).with(/Латентність черги uplink/).once
+      end
     end
   end
 

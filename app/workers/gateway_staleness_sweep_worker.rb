@@ -6,7 +6,7 @@
 # вони ЗБАГАЧУЮТЬ, а цей sweeper — первинний permanence-сторож NaaS).
 #
 # Канон: 06_08 §1.3 (Queen Health Heartbeat → Rails). Тиша = last_seen_at
-# прострочив `Gateway::LIVENESS_WINDOW_S` (скоуп Gateway.offline — One-Home
+# прострочив `Gateway.liveness_window_now_s` — вікно + латентність `uplink` (скоуп Gateway.offline — One-Home
 # порога, той самий, що online?/дашборд).
 # ⚠️ [ARCH.115, 2026-08-29] БАЗУ вікна змінено: доти тут стояв
 # `config_sleep_interval_s` × 1.2, але прошивка ту колонку НЕ ЧИТАЄ (нуль згадок

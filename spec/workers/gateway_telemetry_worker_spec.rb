@@ -68,6 +68,26 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
       end
     end
 
+    # [ARCH.59 лік 2] Живість штампується моментом ПРИЙОМУ конверта, не виконання джоби.
+    it "stamps last_seen_at with the envelope's receive moment" do
+      received = 4.minutes.ago.utc.change(usec: 0)
+      gateway.update_columns(last_seen_at: 1.hour.ago)
+
+      described_class.new.perform(gateway.uid, valid_stats, received.iso8601)
+
+      expect(gateway.reload.last_seen_at).to be_within(1.second).of(received)
+    end
+
+    it "falls back to now on a malformed receive moment" do
+      gateway.update_columns(last_seen_at: 1.hour.ago)
+
+      freeze_time do
+        described_class.new.perform(gateway.uid, valid_stats, "not-a-time")
+
+        expect(gateway.reload.last_seen_at).to be_within(1.second).of(Time.current)
+      end
+    end
+
     it "accepts nil csq (модем не відповів — сентинель 0xFF на дроті)" do
       stats = valid_stats.merge("cellular_signal_csq" => nil)
 

@@ -94,13 +94,16 @@ RSpec.describe "CoAP intake e2e: Queen PDU grammar → Rails pipeline", type: :i
     result = CoapServerPdu.handle_telemetry_datagram(pdu)
     expect(result.status).to eq(:telemetry_batch)
 
+    received_iso = 3.minutes.ago.utc.iso8601
     expect do
       UnpackTelemetryWorker.new.perform(
-        Base64.strict_encode64(result.payload), "10.7.0.7", result.gateway_uid
+        Base64.strict_encode64(result.payload), "10.7.0.7", result.gateway_uid, received_iso
       )
     end.to change { GatewayTelemetryWorker.jobs.size }.by(1)
 
     job_args = GatewayTelemetryWorker.jobs.last["args"]
+    # [ARCH.59 лік 2] Пульс несе той самий момент прийому, що й конверт.
+    expect(job_args[2]).to eq(received_iso)
     expect(job_args[0]).to eq(gateway.uid)
     expect(job_args[1]).to include(
       "uptime_min" => 5310, "cifo_fill" => 12, "cellular_signal_csq" => 22

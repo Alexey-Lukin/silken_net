@@ -7,11 +7,12 @@ class GatewayTelemetryWorker
   # Черга uplink гарантує, що діагностика Королев (пульс, сигнал, сліди відмов)
   # не затримується за рутинними задачами в default.
   # TTL у черзі тут немає (⚖️ 2026-12-17, ARCH.59 — Sidekiq Pro не купуємо), і дроп не
-  # був би ліком: затримана джоба штампує `last_seen_at` часом ВИКОНАННЯ, але перший такий
-  # штамп ставить `UnpackTelemetryWorker` (`gateway.mark_seen!`) ще до того, як цей пульс
-  # стає в чергу, а дроп губив би рядок `gateway_telemetry_logs`. Лік брехні — штамп часом
-  # прийому (нога «лік 2» ARCH.59); присуд 2026-08-21 «опція лишається» і його
-  # спростування — `04_02 §11` DOC-R.10.
+  # був би ліком: до ліку 2 затримана джоба штампувала `last_seen_at` часом виконання, але
+  # перший такий штамп ставив `UnpackTelemetryWorker` ще до того, як пульс ставав у чергу, а
+  # дроп губив би рядок `gateway_telemetry_logs`. Лік — штамп моментом ПРИЙОМУ
+  # (`received_at_iso` третім аргументом) і вікно живості з латентністю `uplink`
+  # (`Gateway.liveness_window_now_s`, ARCH.59 лік 2); присуд 2026-08-21 «опція лишається» і
+  # його спростування — `04_02 §11` DOC-R.10.
   sidekiq_options queue: "uplink", retry: 2
 
   # [SLASH-1 2026-09-04] One-Home мапи ключ→тип. Дім саме тут, а не в моделі:
@@ -45,7 +46,7 @@ class GatewayTelemetryWorker
   #
   # voltage_mv / temperature_c СВІДОМО відсутні у v2-пульсі: напруга — без
   # ADC-тракту, температура — без датчика (DS18B20 по 1-Wire, HW.16) — не брешемо (колонки лишаються в БД nullable до заліза).
-  def perform(queen_uid, stats = {})
+  def perform(queen_uid, stats = {}, received_at_iso = nil)
     # Sentry context: tag with queen UID for error correlation
     Sentry.set_tags(queen_uid: queen_uid || "unknown")
 
@@ -78,7 +79,7 @@ class GatewayTelemetryWorker
 
       # mark_seen! без voltage: пульс v2 напруги не несе (нема ADC);
       # latest_voltage_mv лишається nil до залізного тракту — чесність.
-      gateway.mark_seen!(new_ip: stats[:ip_address])
+      gateway.mark_seen!(new_ip: stats[:ip_address], at: parse_received_at(received_at_iso))
 
       # 3. АНАЛІЗ (The Diagnostic Lens)
       check_system_health(gateway, log)
@@ -165,6 +166,14 @@ class GatewayTelemetryWorker
   # Замінює AR-валідації моделі, які ігноруються при insert_all (Series D).
   # csq nil легальний («модем не відповів» — сентинель 0xFF на дроті);
   # ненульовий мусить бути 0-31 або 99 (3GPP 27.007).
+  # [ARCH.59 лік 2] Мітка ПРИЙОМУ конверта від `UnpackTelemetryWorker#enqueue_envelope_health`;
+  # крива чи відсутня (bench/HIL) → `nil`, і `mark_seen!` штампує «зараз».
+  def parse_received_at(iso)
+    Time.zone.iso8601(iso.to_s) if iso.present?
+  rescue ArgumentError, TypeError
+    nil
+  end
+
   def valid_gateway_stats?(stats)
     return false if stats[:uptime_min].nil? || stats[:cifo_fill].nil?
 

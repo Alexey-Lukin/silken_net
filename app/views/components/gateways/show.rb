@@ -221,7 +221,7 @@ module Gateways
     end
 
     def connection_led_classes
-      # `Gateway#online?` — один дім порога (`Gateway::LIVENESS_WINDOW_S`);
+      # `Gateway#online?` — один дім порога (`Gateway.liveness_window_now_s`);
       # локальні «5 хвилин» суперечили і сторожу, і сусідній сторінці.
       # ⚠️ [ARCH.115] База вікна більше НЕ `config_sleep_interval_s`: прошивка тієї
       # колонки не читає, тож поріг деривується з виміряного каденсу прошивки.

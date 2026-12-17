@@ -22,7 +22,11 @@ require "rails_helper"
 #     піни в `spec/services/telemetry_unpacker_service_spec.rb` («доба
 #     cold-derive»), мутаційно перевірені;
 #   · перелік сайтів не рукописний — його стереже ліхтар периметра нижче, тож
-#     новий продовий enqueuer червонить, а не проходить мовчки.
+#     новий продовий enqueuer червонить, а не проходить мовчки;
+#   · пульс Королеви [ARCH.59 лік 2]: ліхтар бачить лише літерал
+#     `GatewayTelemetryWorker.perform_async` у `{app,lib}/**/*.rb` (не `.set(…)`,
+#     `perform_in`, `Sidekiq::Client.push`, rake), а арність ≥ 3 з `iso8601` прийме й
+#     `Time.current.utc.iso8601` у джобі — тобто момент ВИКОНАННЯ, не прийому.
 module TelemetryReceivedAtPropagation
   # Продові точки входу телеметрії. `lib/silken_net/load_test/**` свідомо поза
   # периметром: bench-гарнес НЕ моделює прийом і чесно лишає мітку порожньою.
@@ -33,17 +37,22 @@ module TelemetryReceivedAtPropagation
 
   ENQUEUE_MARKER = "UnpackTelemetryWorker.perform_async"
 
-  def self.sites
+  def self.sites(marker = ENQUEUE_MARKER)
     Dir.chdir(REPO_ROOT) do
-      Dir["{app,lib}/**/*.rb"].select { |f| REPO_ROOT.join(f).read.include?(ENQUEUE_MARKER) }
+      Dir["{app,lib}/**/*.rb"].select { |f| REPO_ROOT.join(f).read.include?(marker) }
     end
   end
 
+  # [ARCH.59 лік 2] Пульс Королеви штампує живість шлюзу тим самим моментом прийому — третім
+  # аргументом. `lib/hil/**` — стенд (симулятор кличе воркер напряму, прийому не моделює).
+  PULSE_MARKER = "GatewayTelemetryWorker.perform_async"
+  PULSE_ENQUEUERS = [ "app/workers/unpack_telemetry_worker.rb" ].freeze
+
   # Текст виклику від маркера до збалансованої закривної дужки: у демоні він
   # однорядковий, у контролері багаторядковий, тож рахуємо глибину, а не рядки.
-  def self.enqueue_call(path)
+  def self.enqueue_call(path, marker = ENQUEUE_MARKER)
     src = REPO_ROOT.join(path).read
-    idx = src.index(ENQUEUE_MARKER)
+    idx = src.index(marker)
     return nil if idx.nil?
 
     start = src.index("(", idx)
@@ -91,6 +100,26 @@ RSpec.describe TelemetryReceivedAtPropagation, type: :quality do
                                                        "cold-derive мовчки повертається до доби ОБРОБКИ [ARCH.41]"
       expect(call).to include("iso8601"),
                       "#{path}: мітка часу мусить бути ISO-8601 — сервіс парсить її через Time.zone.iso8601"
+    end
+  end
+
+  it "ліхтар: перелік продових enqueuer'ів пульсу збігається з деревом [ARCH.59 лік 2]" do
+    found = described_class.sites(described_class::PULSE_MARKER)
+    hil = found.grep(%r{\Alib/hil/})
+
+    expect(found - hil).to match_array(described_class::PULSE_ENQUEUERS)
+    expect(hil).not_to be_empty
+  end
+
+  TelemetryReceivedAtPropagation::PULSE_ENQUEUERS.each do |path|
+    it "#{path} передає пульсу момент прийому третім аргументом [ARCH.59 лік 2]" do
+      call = described_class.enqueue_call(path, described_class::PULSE_MARKER)
+      expect(call).not_to be_nil, "не знайдено виклик пульсу у #{path}"
+
+      expect(described_class.top_level_arity(call)).to be >= 3,
+                                                       "#{path}: пульс має нести received_at (3-й аргумент) — без нього " \
+                                                       "живість шлюзу штампується часом ВИКОНАННЯ джоби [ARCH.59 лік 2]"
+      expect(call).to include("iso8601")
     end
   end
 end

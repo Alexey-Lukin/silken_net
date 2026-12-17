@@ -387,6 +387,18 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       gateway.reload
       expect(gateway.last_seen_at).to be_within(5.seconds).of(Time.current)
     end
+
+    # [ARCH.59 лік 2] Живість — моментом ПРИЙОМУ (job-аргумент), не виконання джоби: інакше
+    # беклог черги «оживляв» шлюз заднім числом.
+    it "stamps last_seen_at with the receive moment, not the job's execution time" do
+      encoded = Base64.strict_encode64(encrypt_payload("SEEN_AT_RECEIVE", key_record.binary_key))
+      received = 4.minutes.ago.utc.change(usec: 0)
+      gateway.update_column(:last_seen_at, 1.day.ago)
+
+      described_class.new.perform(encoded, "10.0.0.1", gateway.uid, received.iso8601)
+
+      expect(gateway.reload.last_seen_at).to be_within(1.second).of(received)
+    end
   end
 
   # -----------------------------------------------------------------------

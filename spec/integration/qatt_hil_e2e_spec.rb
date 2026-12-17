@@ -68,7 +68,7 @@ RSpec.describe "QATT HIL end-to-end" do
     expect(TelemetryUnpackerService).not_to have_received(:call)
     expect(gateway.reload.last_attested_at).to be_present
     expect(GatewayTelemetryWorker.jobs.size).to eq(1)
-    stats = GatewayTelemetryWorker.jobs.last["args"].last
+    stats = GatewayTelemetryWorker.jobs.last["args"][1]
     expect(stats).to include("uptime_min", "cifo_fill", "cellular_signal_csq")
   end
 

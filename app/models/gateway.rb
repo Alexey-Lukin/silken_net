@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # frozen_string_literal: true
 
+require "sidekiq/api"
+
 class Gateway < ApplicationRecord
   include AASM
   include Firmwareable
@@ -152,8 +154,9 @@ class Gateway < ApplicationRecord
   # доставки конфігу, і аж тоді вона стає ВИМІРОМ, а не переконанням.
   #
   # 🔴 [FW.64, ⚖️ делеговано 2026-09-28] База — інтервал між ШТАМПАМИ, а не лише таймер:
-  # прошивка планує наступний флаш від КІНЦЯ попереднього, а штамп ставить обробка флашу,
-  # тож між двома штампами лежить таймер + тривалість флашу (скіл `backend`, гоча #88).
+  # прошивка планує наступний флаш від КІНЦЯ попереднього, а штамп ставить прийом флашу
+  # (момент інтейку — ARCH.59 лік 2; доти — його обробка), тож між двома штампами лежить
+  # таймер + тривалість флашу (скіл `backend`, гоча #88).
   # Тривалість — адитивний член; у годинному вікні вона ховалась у люфті (190 с < 20 % від
   # 3660), а на ратифікованих 660 с люфт (132 с) її вже не вміщує: 660 × 1.2 = 792 <
   # 660 + 190 — здорова Королева числилась би `offline`, тобто той самий клас, що вище.
@@ -163,12 +166,44 @@ class Gateway < ApplicationRecord
 
   LIVENESS_WINDOW_S = liveness_window_for(Downlink::PendingQueueService::WORST_CASE_POLL_INTERVAL_S)
 
+  # [ARCH.59 лік 2, ⚖️ founder 2026-12-18 «Прийом + латентність»] Вікно живості «зараз» =
+  # `LIVENESS_WINDOW_S` + поточна латентність черги `uplink`. Штамп ставиться моментом ПРИЙОМУ
+  # (`mark_seen!(at:)`), тож під беклогом наш тракт ще не обробив пакети, які шлюз уже надіслав, —
+  # без добавки живу Королеву читали б `offline` накази оператора й протокол реагування. Після
+  # дренажу латентність ≈ 0, і мертву Королеву видно одразу (штамп часом виконання ховав її ще
+  # на вікно). Один дім для предиката й обох скоупів (скіл `backend`, гоча #10).
+  def self.liveness_window_now_s
+    LIVENESS_WINDOW_S + uplink_latency_s.ceil
+  end
+
+  # Латентність `uplink` (с) — кеш у процесі на `UPLINK_LATENCY_TTL_S`, щоб список шлюзів не
+  # ходив у Redis на кожен рядок; Redis недоступний → 0, тобто голе вікно (і попередження раз на
+  # TTL). Sidekiq радить не вживати Data API в бізнес-логіці через ціну — тут це один LINDEX на
+  # процес раз на TTL. Значення пишеться ДО мітки часу, а мітка — ПІСЛЯ читання: інакше другий
+  # потік у вікні першого читання отримав би `nil`, а таймаут Redis одразу знецінював би кеш.
+  UPLINK_LATENCY_TTL_S = 5
+
+  def self.uplink_latency_s
+    now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    return @uplink_latency_s if @uplink_latency_read_at && now - @uplink_latency_read_at < UPLINK_LATENCY_TTL_S
+
+    # Від'ємна латентність — розбіжність годинників enqueuer'а й читача, не «черга з майбутнього».
+    @uplink_latency_s = [ Sidekiq::Queue.new("uplink").latency.to_f, 0.0 ].max
+    @uplink_latency_read_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    @uplink_latency_s
+  rescue StandardError => e
+    Rails.logger.warn "⚠️ [Gateway] Латентність черги uplink не прочиталась (#{e.class}) — вікно живості без добавки."
+    @uplink_latency_s = 0.0
+    @uplink_latency_read_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    @uplink_latency_s
+  end
+
   scope :online, -> {
-    where("last_seen_at >= CURRENT_TIMESTAMP - make_interval(secs => ?)", LIVENESS_WINDOW_S)
+    where("last_seen_at >= CURRENT_TIMESTAMP - make_interval(secs => ?)", liveness_window_now_s)
   }
 
   scope :offline, -> {
-    where("last_seen_at IS NULL OR last_seen_at < CURRENT_TIMESTAMP - make_interval(secs => ?)", LIVENESS_WINDOW_S)
+    where("last_seen_at IS NULL OR last_seen_at < CURRENT_TIMESTAMP - make_interval(secs => ?)", liveness_window_now_s)
   }
 
   scope :ready_for_commands, -> { idle.online }
@@ -199,11 +234,14 @@ class Gateway < ApplicationRecord
   # [ВИПРАВЛЕНО: Race Condition + Performance]:
   # GREATEST гарантує детермінованість при дубльованих пакетах через Starlink Direct to Cell.
   # update_all обходить колбеки ActiveRecord — блискавичне оновлення на hot path телеметрії.
-  def mark_seen!(new_ip: nil, voltage_mv: nil)
-    now = Time.current
+  # [ARCH.59 лік 2] `at:` — момент ПРИЙОМУ пакета інтейком (job-аргумент), не виконання джоби:
+  # штамп часом виконання «оживляв» шлюз заднім числом на беклозі черги й сліпив dead-man switch.
+  # Без мітки (bench/HIL) — «зараз». SQL монотонний (`GREATEST`), рядок у памʼяті — теж max.
+  def mark_seen!(new_ip: nil, voltage_mv: nil, at: nil)
+    seen_at = at || Time.current
 
     set_clauses = [ "last_seen_at = GREATEST(COALESCE(last_seen_at, ?), ?)" ]
-    bind_values = [ now, now ]
+    bind_values = [ seen_at, seen_at ]
 
     if new_ip.present?
       set_clauses << "ip_address = ?"
@@ -218,7 +256,7 @@ class Gateway < ApplicationRecord
     self.class.where(id: id).update_all([ set_clauses.join(", "), *bind_values ])
 
     # Синхронізуємо in-memory стан без reload для швидкодії на hot path
-    self.last_seen_at = now
+    self.last_seen_at = [ last_seen_at, seen_at ].compact.max
     self.ip_address = new_ip if new_ip.present?
     self.latest_voltage_mv = voltage_mv if voltage_mv.present?
   end
@@ -229,7 +267,7 @@ class Gateway < ApplicationRecord
   def online?
     return false if last_seen_at.nil?
 
-    last_seen_at >= LIVENESS_WINDOW_S.seconds.ago
+    last_seen_at >= self.class.liveness_window_now_s.seconds.ago
   end
 
   # Розрахунок наступного вікна зв'язку (Projected Pulse)

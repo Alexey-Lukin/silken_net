@@ -96,7 +96,10 @@ class UnpackTelemetryWorker
 
 
     # Оновлюємо поточну IP-адресу (важливо для динамічних Starlink/LTE модемів)
-    gateway.mark_seen!(new_ip: sender_ip)
+    # [ARCH.41 · ARCH.59 лік 2] Момент ПРИЙОМУ — один розбір на джобу: ним штампуються живість
+    # шлюзу, конверт, пульс Королеви й доба cold-derive.
+    @received_at = parse_received_at(received_at_iso)
+    gateway.mark_seen!(new_ip: sender_ip, at: @received_at)
 
     # 3. ДЕШИФРУВАННЯ БАТЧА — ключем, який Королева тримає ЗАРАЗ
     # (`HardwareKey#coap_binary_key`: у Dual-Key Grace це попередній)
@@ -143,7 +146,7 @@ class UnpackTelemetryWorker
       if gateway_attested
         qatt_envelope_sha256 = QattEnvelope.record!(
           envelope: envelope, gateway: gateway, public_key_hex: key_record.ed25519_public_key_hex,
-          received_at: parse_received_at(received_at_iso) || Time.current
+          received_at: @received_at || Time.current
         )
         # Конверт, що вже належить ІНШІЙ Королеві, доказом цього батча не є: рядки йдуть як L0, щоб
         # NULL-хеш на рядку завжди означав «не атестовано», а не «атестовано без доказу».
@@ -168,7 +171,7 @@ class UnpackTelemetryWorker
     summary = TelemetryUnpackerService.call(decrypted_data, gateway.id,
                                             gateway_attested: gateway_attested,
                                             qatt_envelope_sha256: qatt_envelope_sha256,
-                                            received_at: parse_received_at(received_at_iso))
+                                            received_at: @received_at)
 
     # ⚡ [СИНХРОНІЗАЦІЯ]: Трансляція ЗВЕДЕННЯ конверта в Матрицю (UI).
     # 🔴 [UI.16] Виклик СТОЯВ ТУТ ВИЩЕ — перед розпакуванням, — і саме тому [UI.4]
@@ -217,9 +220,9 @@ class UnpackTelemetryWorker
   # зону ПРОЦЕСУ й на машині західніше UTC зсуває добу на одиницю. Конвенція
   # тут страхує майбутнього викликача, а не сьогоднішній тракт.
   # 🔒 Деградація названа: невалідний рядок падає на «зараз», а не валить обробку.
-  # Це свідомий обмін — аргумент є ОПТИМІЗАЦІЄЮ точності доби, і жоден пакет не
-  # має бути втрачений через криву мітку часу; ціна деградації дорівнює тій
-  # поведінці, яка була до цього фіксу.
+  # Це свідомий обмін — аргумент є ОПТИМІЗАЦІЄЮ точності доби й (з ARCH.59 лік 2) штампа
+  # живості шлюзу, і жоден пакет не має бути втрачений через криву мітку часу; ціна
+  # деградації дорівнює тій поведінці, яка була до цього фіксу.
   def parse_received_at(iso)
     return nil if iso.blank?
 
@@ -398,7 +401,7 @@ class UnpackTelemetryWorker
       "coap_fail_count" => coap_fail,
       "cellular_signal_csq" => (csq == QATT_CSQ_NOT_READ ? nil : csq),
       "flags"           => flags
-    })
+    }, (@received_at || Time.current).utc.iso8601)
   end
 
   def decrypt_aes(payload, key)

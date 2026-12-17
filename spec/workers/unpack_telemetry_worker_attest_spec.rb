@@ -118,7 +118,8 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         hash_including(
           "uptime_min" => 5310, "cifo_fill" => 42, "lora_rx_drops" => 3,
           "coap_fail_count" => 1, "cellular_signal_csq" => 17, "flags" => 0
-        )
+        ),
+        kind_of(String) # [ARCH.59 лік 2] момент прийому третім аргументом
       )
     end
 
@@ -132,7 +133,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       described_class.new.perform(Base64.strict_encode64(hb), "10.0.0.1", gateway.uid)
 
       expect(GatewayTelemetryWorker).to have_received(:perform_async).with(
-        gateway.uid, hash_including("cellular_signal_csq" => nil)
+        gateway.uid, hash_including("cellular_signal_csq" => nil), kind_of(String)
       )
     end
 
@@ -140,12 +141,12 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       iv_only = OpenSSL::Random.random_bytes(16)
       hb = build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: iv_only)
       allow(GatewayTelemetryWorker).to receive(:perform_async)
-        .with(gateway.uid, hash_including("uptime_min" => 5310))
+        .with(gateway.uid, hash_including("uptime_min" => 5310), kind_of(String))
 
       described_class.new.perform(Base64.strict_encode64(hb), "10.0.0.1", gateway.uid)
 
       expect(GatewayTelemetryWorker).to have_received(:perform_async)
-        .with(gateway.uid, hash_including("uptime_min" => 5310))
+        .with(gateway.uid, hash_including("uptime_min" => 5310), kind_of(String))
       expect(gateway.reload.last_attested_at).to be_present
     end
 

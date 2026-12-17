@@ -131,7 +131,7 @@
 ║    Base64 decode → AES-256-CBC decrypt (Gateway CoAP key, 32B)      ║
 ║    → unwrap batch → AES-128-ECB decrypt per record (Tree LoRa key)  ║
 ║    CCM: поточний ключ, під grace — попередній; суддя — MIC (§3.8)   ║
-║    Gateway.find_by(uid:) → mark_seen!(new_ip:)                      ║
+║    Gateway.find_by(uid:) → mark_seen!(new_ip:, at: прийом)          ║
 ║    ▼                                                                 ║
 ║  [TelemetryUnpackerService]                                          ║
 ║    Chunk: [DID:4][RSSI:1][Payload:16] = 21 bytes                    ║

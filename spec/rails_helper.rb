@@ -203,6 +203,14 @@ RSpec.configure do |config|
   # Запуск руками: `bin/rspec spec/features/axe_audit_spec.rb --tag advisory`.
   config.filter_run_excluding advisory: true
 
+  # [ARCH.59 лік 2] Вікно живості шлюзу читає латентність СПРАВЖНЬОЇ черги `uplink` у Redis, а
+  # dev і test ділять одну логічну базу (нижче, INF.22) — тож без заглушки сюїта залежала б від
+  # будь-якої dev-джоби в черзі, і межові приклади живості фліпали б на машині розробника.
+  # Приклади самого вікна вмикають оригінал явно (`spec/models/gateway_spec.rb`).
+  config.before do
+    allow(Gateway).to receive(:uplink_latency_s).and_return(0.0)
+  end
+
   # Clear Sidekiq queues before each example so jobs don't bleed between tests.
   # Clear Rails cache so rate-limit counters and silence filters don't leak across examples.
   # Drop Kredis keys (M2M replay nonces, distributed locks) between tests.
