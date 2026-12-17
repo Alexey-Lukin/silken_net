@@ -5,16 +5,17 @@ require "rails_helper"
 
 # [ARCH.59, ⚖️ founder 2026-12-17 «Відмовитись від обох»] Sidekiq Pro і Enterprise не
 # купуємо, тож опція, яку читає лише їхній гем, — ключ без механізму: OSS-Sidekiq кладе її в
-# job-hash і не читає ніколи. Такі ключі стояли в п'яти воркерах як «дедуплікація», а
-# шапки описували їх у теперішньому часі — тоді як дедуплікацію, де вона потрібна, тримають
-# власні гарди (дім присуду — `04_02 §11` DOC-R.10). Пін — на ВІДСУТНІСТЬ.
+# job-hash і не читає ніколи. Такі ключі стояли в п'яти воркерах як «дедуплікація» і в
+# трьох як «TTL», а шапки описували їх у теперішньому часі — тоді як дедуплікацію й
+# актуальність, де вони потрібні, тримають власні гарди (дім присуду — `04_02 §11`
+# DOC-R.10). Пін — на ВІДСУТНІСТЬ.
 # Судить рантайм (`get_sidekiq_options` після `eager_load!`), не текст: ключ, що приходить
 # із модуля (`ApplicationWeb3Worker` ставить опції в `included`), теж у периметрі.
 # ⛔ Стеля: лише ключі з переліку нижче — іншу Pro/Ent-опцію він пропустить; класи поза
 # `app/` і `lib/` (тестові дублі в `spec/`) — поза периметром.
 RSpec.describe "Sidekiq jobs ⟷ options only the licensed gems read" do # rubocop:disable RSpec/DescribeClass
   # Ключ → гем, який його читає.
-  let(:licensed_only) { { "unique_for" => "sidekiq-ent" } }
+  let(:licensed_only) { { "unique_for" => "sidekiq-ent", "expires_in" => "sidekiq-pro" } }
 
   let(:jobs) do
     Rails.application.eager_load!
