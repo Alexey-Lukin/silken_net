@@ -53,6 +53,32 @@
 # byte-identical — the Read mostly confirms the edit; one change traced to it (a gate
 # gained its two-way mutation after guard-craft-index). Price: a third of the stops buy
 # nothing. Reopen on the first harm traced to a bare retry.
+# ⊕ One LINE handed to the model at the compaction itself [DOC-T.133 · ⚖️ founder
+# 2026-12-17, «Рядок у хук (Recommended)» — «Recommended» was the machine's
+# recommendation]. `--arm` prints, as SessionStart additionalContext, the address of
+# `docs/00_08_Execution_Discipline.md` (its sweep, verification and agents sections):
+# read at the start of the session, the page is out of context after a compaction, and
+# nothing brought it back. Ground, measured 2026-12-17 over the sessions since the page
+# was split off (2026-12-02): 14 of 57 sessions that read it at the start were
+# compacted, all 14 committed after the compaction, and 2 of the 14 read the page again;
+# by the agents' inventory 45 of its 101 norms have no carrier that arrives by itself at
+# the start or at the moment of action (an adversary's sample confirmed 4 of 6). This
+# branch already re-arms the memory gate's WRITE-TIME line for the same reason, and,
+# unlike the lock, a line printed at the compaction does not depend on the edit channel
+# (the Bash-first compactions above). Price: one line in the compacted context; a
+# session that obeys it pays about 20k tokens for the page. Weakest link: that a
+# SessionStart hook's output reaches the compacted context is the harness
+# documentation's word, not yet seen live; and the line is a pointer, not a lock —
+# whether it is obeyed is unmeasured. From the option as it was shown to him: «не дійде —
+# це стає другою опцією» — if the first live compaction shows that the line does not
+# arrive, it is removed, the price is accepted (the second option, «Прийняти ціну») and
+# no other carrier is built. The machine's reading, NOT part of the verdict: the same
+# probe re-run over the sessions that START after this change (the share of compacted
+# sessions that read the page again) — if it does not rise above the 2 of 14 measured
+# before, the line is removed as well. The probe and the tables live in the relay corpus
+# (handoff, harness wave 5 of 2026-12-17), not in this repo. Also the machine's reading,
+# shown behind the screen: the address is not hung on AskUserQuestion or Agent — before
+# a compaction the page is in context, after it this line returns the address.
 set -uo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -72,7 +98,8 @@ if [[ "${1:-}" == "--selftest" ]]; then
   run() {  # run <stance-arg|-> <json> → stdout of the hook
     if [[ "$1" == "-" ]]; then printf '%s' "$2" | bash "$self"; else printf '%s' "$2" | bash "$self" "$1"; fi
   }
-  arm()  { run --arm "$(jq -nc --arg s "$1" --arg src "${2:-compact}" '{session_id:$s,source:$src}')"; }
+  armo() { run --arm "$(jq -nc --arg s "$1" --arg src "${2:-compact}" '{session_id:$s,source:$src}')"; }  # → stdout of --arm
+  arm()  { armo "$@" >/dev/null; }
   rd()   { run --release "$(jq -nc --arg s "$1" --arg f "$2" '{session_id:$s,tool_input:{file_path:$f}}')"; }
   ed()   { run - "$(jq -nc --arg s "$1" --arg f "$2" '{session_id:$s,tool_input:{file_path:$f}}')"; }
   c() {  # c <name> <expect deny|silent> <output>
@@ -112,8 +139,16 @@ if [[ "${1:-}" == "--selftest" ]]; then
   s="st-$$-j"; : > "$TMPDIR/claude-memory-writetime-$s"; arm "$s" startup >/dev/null; n=$((n + 1))
   if [[ -e "$TMPDIR/claude-memory-writetime-$s" ]]; then printf '  ✓ %-58s %s\n' "…a NON-compact SessionStart leaves it alone" "kept"
   else printf '  ✗ %-58s marker removed\n' "…a NON-compact SessionStart leaves it alone"; fails=$((fails + 1)); fi
+  # The line handed to the model [DOC-T.133]: printed by a compaction, and ONLY by one — a
+  # line printed at every session start would be one more thing read on every start.
+  s="st-$$-m"; out=$(armo "$s"); n=$((n + 1))
+  if [[ "$out" == *'"hookEventName":"SessionStart"'* && "$out" == *'"additionalContext"'* && "$out" == *'docs/00_08_Execution_Discipline.md'* ]]; then printf '  ✓ %-58s %s\n' "a compaction prints the 00_08 address line" "printed"
+  else printf '  ✗ %-58s out: %s\n' "a compaction prints the 00_08 address line" "${out:0:160}"; fails=$((fails + 1)); fi
+  s="st-$$-n"; out=$(armo "$s" startup); n=$((n + 1))
+  if [[ -z "$out" ]]; then printf '  ✓ %-58s %s\n' "…a NON-compact SessionStart prints nothing" "silent"
+  else printf '  ✗ %-58s out: %s\n' "…a NON-compact SessionStart prints nothing" "${out:0:160}"; fails=$((fails + 1)); fi
   if (( fails > 0 )); then echo "compact_lock --selftest: ${fails}/${n} FAILED"; exit 1; fi
-  echo "compact_lock --selftest: OK (${n} cases — arm · release · once-only stop · repo scope)"
+  echo "compact_lock --selftest: OK (${n} cases — arm · release · once-only stop · repo scope · the 00_08 line)"
   exit 0
 fi
 
@@ -131,6 +166,9 @@ case "${1:-}" in
       # that line from context while the session's riskiest appends are still ahead,
       # so a compaction re-arms it too (DOC-T.123). Marker name — write_time_once there.
       rm -f "${TMPDIR:-/tmp}/claude-memory-writetime-$session"
+      # The 00_08 address line — verdict, ground and return event in the header [DOC-T.133].
+      line="[compact-lock] Після компакції сторінки docs/00_08_Execution_Discipline.md у контексті немає. Перед комітом, поданням founder-у чи запуском агентів перечитай її: §4 свіп · §5 перевірка · §6 агенти."
+      jq -nc --arg ctx "$line" '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$ctx}}'
     fi
     exit 0
     ;;
