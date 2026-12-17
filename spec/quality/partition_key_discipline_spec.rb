@@ -143,8 +143,10 @@ RSpec.describe "partition-key discipline [S6.16]" do # rubocop:disable RSpec/Des
     it "scans a non-empty population (a gate over an empty set is green forever)" do
       # ⊕ [DOC-T.131 · W1] Переміряно 2026-12-04: 327 → 280 (мінт, казначейство, гаманці, леджер і
       # EVM-шар грошового шляху пішли з дерева) — свідома зміна популяції; підлога = живий лік.
+      # ⊕ [ARCH.59] Переміряно 2026-12-17: 280 → 279 (`InsightBatchCallbacks` знято разом із шимом
+      # Sidekiq Pro, ⚖️ «Відмовитись від обох») — свідома зміна популяції.
       # Відтворити: `ruby -e 'puts Dir["app/**/*.rb","lib/**/*.rb"].size'`.
-      expect(scanned_files.size).to be >= 280
+      expect(scanned_files.size).to be >= 279
     end
 
     it "has a declaration for every file that calls .reload" do

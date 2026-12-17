@@ -17,17 +17,14 @@ class DailyAggregationWorker
 
     Rails.logger.info "🕒 [Хронометрист] Початок великої агрегації за #{target_date}..."
 
-    # [A-3: Wiki 04_02 §11 — Sidekiq Batch для покластерної обробки]
-    # Замість синхронного InsightGeneratorService.call (OOM-ризик при 10M+ дерев),
-    # запускаємо батч-оркестратор. Його колбек InsightBatchCallbacks#on_success без
-    # sidekiq-pro у проді не виконується (04_02 §11 DOC-R.10) — перерахунок здоровʼя
-    # (ClusterHealthCheckWorker) запускає власний cron 02:00 UTC.
+    # [A-3: Wiki 04_02 §11 — покластерна обробка чанками]
+    # Замість синхронного InsightGeneratorService.call (OOM-ризик при 10M+ дерев)
+    # запускаємо оркестратор чанків. Перерахунок здоровʼя (ClusterHealthCheckWorker)
+    # від нього не залежить — його запускає власний cron 02:00 UTC.
     #
-    # Перевіряємо наявність телеметрії перед запуском батчу.
+    # Перевіряємо наявність телеметрії перед запуском оркестратора.
     # EDGE CASE: якщо телеметрія існує, але всі дерева неактивні —
-    # оркестратор побачить порожній cluster_baselines і поверне nil без запуску батчу.
-    # Батч тоді не стартує; перерахунок здоровʼя (ClusterHealthCheckWorker) однаково прожене
-    # власний cron 02:00 UTC — від цього батча він не залежить.
+    # оркестратор побачить порожній cluster_baselines і поверне nil, не поставивши чанків.
     has_telemetry = TelemetryLog.where(created_at: target_date.beginning_of_day..target_date.end_of_day).exists?
 
     if has_telemetry

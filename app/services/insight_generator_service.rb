@@ -11,7 +11,7 @@ class InsightGeneratorService < ApplicationService
 
   # Синхронний режим: обробляє ВСІ кластери в одному процесі.
   # Підходить для малих датасетів або прямого виклику через InsightGeneratorService.call(date).
-  # Для масштабу 10M+ дерев використовуйте InsightGeneratorOrchestratorWorker (Sidekiq::Batch).
+  # Для масштабу 10M+ дерев використовуйте InsightGeneratorOrchestratorWorker (чанки).
   # 🔴 [ARCH.84] Вердикт за добу мусить дістати КОЖНЕ дерево, а обидва шляхи
   # писача обходять лише кластери з даними (`cluster_baselines.keys`) — тож
   # повністю мовчазний кластер не відвідується взагалі, і його дерева тримали б
@@ -89,7 +89,7 @@ class InsightGeneratorService < ApplicationService
   end
 
   # =========================================================================
-  # PUBLIC API ДЛЯ БАТЧЕВОГО РЕЖИМУ (Sidekiq::Batch)
+  # PUBLIC API ДЛЯ ЧАНКОВОГО РЕЖИМУ (InsightGeneratorOrchestratorWorker)
   # =========================================================================
   # Використовується GenerateClusterInsightWorker для обробки чанку кластерів.
   # Кожен воркер отримує масив cluster_ids та обробляє їх незалежно.

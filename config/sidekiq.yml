@@ -60,10 +60,9 @@
     # `health_index` за добу звіту + звірка лічильника дерев (ClusterHealthCheckWorker).
     # Добовий суд договорів NaaS знято зрізом W2 (DOC-T.131, 2026-12-03); ключ розкладу
     # `cluster_health_arbitration` лишається — перейменування коштує деплой-дрейфу без користі.
-    # NOTE: this 02:00 cron is the ONLY live trigger. The
-    # `InsightBatchCallbacks#on_success` enqueue exists in code but never runs
-    # in production — `sidekiq-pro` is not in the Gemfile, and the Batch shim
-    # only collects callbacks (04_02 §11 DOC-R.10, ARCH.59).
+    # NOTE: this 02:00 cron is the ONLY trigger. Sidekiq Pro with its Batch
+    # callback is not bought (⚖️ 2026-12-17, 04_02 §11 DOC-R.10, ARCH.59); the
+    # order «after the day's insights» is the leg «лік 1» of ARCH.59.
     #
     # [ARCH.100] This block used to assert both effects were idempotent under
     # the double-enqueue. For the health recalc that was FALSE and the claim is

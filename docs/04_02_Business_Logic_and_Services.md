@@ -812,7 +812,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | **Тригер** | Sidekiq cron: щодня 01:00 UTC |
 | **Вхід** | `date_string` (String ISO8601, опціонально — default вчора UTC) |
 | **Сервіси** | `InsightGeneratorOrchestratorWorker.perform_async(target_date.to_s)` |
-| **Side Effects** | → `InsightGeneratorOrchestratorWorker` (batch); його колбек `InsightBatchCallbacks#on_success` → `ClusterHealthCheckWorker` у проді не виконується (§11 DOC-R.10) — арбітраж запускає cron 02:00 UTC. При відсутності телеметрії: `EwsAlert` GLOBAL_BLACKOUT для кожного активного кластера — **тільки в будні дні** (`target_date.on_weekday?`); вихідні мовчки ігноруються. |
+| **Side Effects** | → `InsightGeneratorOrchestratorWorker` (чанки); перерахунок здоровʼя (`ClusterHealthCheckWorker`) від нього не залежить — його запускає cron 02:00 UTC. При відсутності телеметрії: `EwsAlert` GLOBAL_BLACKOUT для кожного активного кластера — **тільки в будні дні** (`target_date.on_weekday?`); вихідні мовчки ігноруються. |
 
 > **[S6.8] Weekend Telemetry Blackout — обґрунтування поведінки:**
 >
@@ -832,8 +832,8 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | **Retry** | 3; дедуплікації на рівні черги немає (⚖️ 2026-12-17, §11 DOC-R.10) — повтор переписує ту саму добу (`AiInsight.reporting_date`) |
 | **Тригер** | `DailyAggregationWorker` (після перевірки наявності телеметрії) |
 | **Вхід** | `date_string` (String ISO8601, опціонально — default вчора UTC) |
-| **Що робить** | Визначає кластери з даними за день через `InsightGeneratorService#cluster_baselines` (один SQL-запит). Створює `Sidekiq::Batch`, реєструє `InsightBatchCallbacks`, розбиває кластери на чанки по `CLUSTER_BATCH_SIZE = 100` та enqueue `GenerateClusterInsightWorker` для кожного чанку. Ідемпотентність — на рівні child-воркерів (per-cluster delete+insert). |
-| **Side Effects** | Sidekiq Pro Batch → N × `GenerateClusterInsightWorker`. Після успіху всіх чанків: `InsightBatchCallbacks#on_success` — у проді НЕ виконується: шим лише накопичує колбеки, а Pro не куплено й не буде (⚖️ 2026-12-17, [`00_07`](00_07_Action_Plan_Tracker) ARCH.59 — порядок «після інсайтів» дасть лік 1 там же; пускач `ClusterHealthCheckWorker` — власний cron, картка нижче). |
+| **Що робить** | Визначає кластери з даними за день через `InsightGeneratorService#cluster_baselines` (один SQL-запит). Розбиває кластери на чанки по `CLUSTER_BATCH_SIZE = 100` та enqueue `GenerateClusterInsightWorker` для кожного чанку. Ідемпотентність — на рівні child-воркерів (per-cluster delete+insert). |
+| **Side Effects** | N × `GenerateClusterInsightWorker`. Кроку «після всіх чанків» немає (⚖️ 2026-12-17 — Sidekiq Pro з його `Batch` не купуємо, §11 DOC-R.10): пускач `ClusterHealthCheckWorker` — власний cron (картка нижче), порядок «після інсайтів доби» — [`00_07`](00_07_Action_Plan_Tracker) ARCH.59, «лік 1». |
 
 #### `GenerateClusterInsightWorker`
 
@@ -841,19 +841,12 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 |----------|----------|
 | **Черга** | `low` |
 | **Retry** | 3 |
-| **Тригер** | `InsightGeneratorOrchestratorWorker` (всередині `Sidekiq::Batch`) |
+| **Тригер** | `InsightGeneratorOrchestratorWorker` (по одному на чанк) |
 | **Вхід** | `cluster_ids` (Array<Integer>), `date_string` (String ISO8601) |
 | **Що робить** | Викликає `InsightGeneratorService#process_cluster_batch(cluster_ids)` — обробляє чанк кластерів: per-cluster delete+insert `AiInsight`, fraud detection, евристичний `stress_index` (⛔ ML-шар знято — картка `InsightGeneratorService` вище), денормалізація `latest_stress_index`. |
 | **Side Effects** | Оновлення `AiInsight`. `AlertDispatchService.create_fraud_alert!` при виявленні фроду. |
 
-#### `InsightBatchCallbacks` _(Sidekiq Batch Callback — not a Worker)_
-
-| Параметр | Значення |
-|----------|----------|
-| **Файл** | `app/callbacks/insight_batch_callbacks.rb` |
-| **Тип** | Sidekiq Pro Batch callback клас (не Worker; живе у `app/callbacks/`, не `app/workers/`) |
-| **Тригер** | `InsightGeneratorOrchestratorWorker` (реєструє через `batch.on(:success, InsightBatchCallbacks, "date" => ...)`) |
-| **`on_success`** | Спрацьовує тільки якщо **всі** `GenerateClusterInsightWorker` jobs завершились успішно. Запускає РІВНО одне: `ClusterHealthCheckWorker.perform_async(date_string)` — аудит NaaS-контрактів. ⛔ Рядкового cleanup тут БІЛЬШЕ НЕМАЄ (⚖️ 2026-08-21 — ретеншн робить лише дроп партицій, [`04_01 §11`](04_01_Data_Models_and_Entities)); ⛔ fan-out страхового оракула теж: [ARCH.59, 2026-08-25] переніс його в `ClusterHealthCheckWorker`, бо цей колбек у проді не виконується (DOC-R.10 вище), а зріз W3 зніс разом з оракулом і його негативний пін. Носій зняття cleanup — `spec/quality/telemetry_retention_home_spec.rb`. |
+> ⚫ `InsightBatchCallbacks` (колбек `Sidekiq::Batch`; єдина дія — `ClusterHealthCheckWorker.perform_async(date)`) — знято разом із шимом Sidekiq Pro/Ent (⚖️ founder 2026-12-17 «Відмовитись від обох», [`00_07`](00_07_Action_Plan_Tracker) ARCH.59): у проді не виконувався жодного разу. Заборона рядкового ретеншну, яку несла й ця картка, має дім DOC.8 вище й [`04_01 §11`](04_01_Data_Models_and_Entities).
 
 #### `ClusterHealthCheckWorker`
 
@@ -861,7 +854,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 |----------|----------|
 | **Черга** | `default` |
 | **Retry** | 3 |
-| **Тригер** | Sidekiq cron `0 2 * * *` (`cluster_health_arbitration` у `config/sidekiq.yml`) — **єдиний живий тригер**. `InsightBatchCallbacks#on_success` (після всіх `GenerateClusterInsightWorker` чанків) у проді не виконується — `sidekiq-pro` поза Gemfile (§11 DOC-R.10); озброїть його лише активація Pro ([`00_07`](00_07_Action_Plan_Tracker) ARCH.59). |
+| **Тригер** | Sidekiq cron `0 2 * * *` (`cluster_health_arbitration` у `config/sidekiq.yml`) — **єдиний тригер** (⚖️ 2026-12-17 — Sidekiq Pro з його batch-колбеком не купуємо, §11 DOC-R.10); перерахунок «після інсайтів доби» — [`00_07`](00_07_Action_Plan_Tracker) ARCH.59, «лік 1». |
 | **Вхід** | `date_string` (String ISO8601, опціонально). Якщо `nil` — **уся ітерація бере ОДНУ добу**, `AiInsight.reporting_date` [ARCH.100]. ⚠️ Доти кожен кластер брав власну `local_yesterday`, і для поясів західніше UTC−2 нічний крон читав добу, якої агрегатор не писав: `health_index` затирався фальшивою 1.0, вердикт ставав `:blackout` (Field Audit + невиплачена Celo-винагорода) на здоровому лісі. |
 | **Сервіси** | `Cluster#recalculate_health_index!(target_date)` (єдиний викликач) + звірка `active_trees_count` із живим COUNT (метрика `silkennet_cluster_tree_count_drift`, правило `sn-alert-cluster-tree-count-drift`; предмет — ПОКАЗ лічильника на API й сторінках) |
 | **Side Effects** | `update_column(:health_index, …)` на кожному кластері; при дрейфі лічильника — лог `[tree-count drift]` і gauge; звірений кластер скидає свій ряд у 0 — лише той, що процес уже тримає, а лічильник читається свіжим, не зі знімка пачки ([`06_03 §2.9`](06_03_Prometheus_Observability), ⊕ 2026-12-09). Добовий суд договорів (`NaasContract#check_cluster_health!`) — знято зрізом W2 (2026-12-03) · тіло — тег `pre-w2-cut-2026-12-03`. |
@@ -993,14 +986,16 @@ Sidekiq Cron 01:00 UTC
   └─→ DailyAggregationWorker [low]
         └─→ InsightGeneratorOrchestratorWorker [low]
               ├─→ InsightGeneratorService#cluster_baselines (1 SQL)
-              └─→ Sidekiq::Batch → N × GenerateClusterInsightWorker [low]
+              └─→ N × GenerateClusterInsightWorker [low]
                     └─→ InsightGeneratorService#process_cluster_batch
                           └─→ AlertDispatchService.create_fraud_alert! (при fraud)
-                    [on_success] InsightBatchCallbacks
-                          ├─→ ClusterHealthCheckWorker [default]
-                          │     └─→ Cluster#recalculate_health_index! + звірка active_trees_count
-                          │         (добовий суд договорів і спалення — знято зрізом W2)
-                          └─→ (ретеншн сюди НЕ підвішений: лише дроп партицій, ARCH.59 ⚖️)
+
+Sidekiq Cron 02:00 UTC
+  └─→ ClusterHealthCheckWorker [default]
+        └─→ Cluster#recalculate_health_index! + звірка active_trees_count
+            (добовий суд договорів і спалення — знято зрізом W2)
+
+(ретеншн сюди НЕ підвішений: лише дроп партицій, ARCH.59 ⚖️)
 ```
 
 

@@ -2,16 +2,16 @@
 # frozen_string_literal: true
 
 # = ===================================================================
-# 🧠 INSIGHT GENERATOR ORCHESTRATOR (Sidekiq Pro Batch)
+# 🧠 INSIGHT GENERATOR ORCHESTRATOR
 # = ===================================================================
-# [A-3: Wiki 04_02 §11 — Sidekiq Batch для покластерної обробки]
+# [A-3: Wiki 04_02 §11 — покластерна обробка чанками]
 #
 # При 10M+ дерев монолітний InsightGeneratorService#perform є OOM-ризиком.
-# Цей оркестратор (форма Sidekiq::Batch; грошовий двійник TokenomicsEvaluatorWorker знято зрізом W1)
-# розбиває обробку на GenerateClusterInsightWorker чанки.
+# Цей оркестратор розбиває обробку на GenerateClusterInsightWorker чанки.
 #
-# Sidekiq Pro відстежує прогрес кожного воркера та гарантує виклик
-# InsightBatchCallbacks#on_success тільки після завершення ВСІХ чанків.
+# Кроку «після ВСІХ чанків» немає (⚖️ 2026-12-17, ARCH.59 — Sidekiq Pro з його `Batch`
+# не купуємо): перерахунок здоровʼя кластерів запускає власний cron 02:00 UTC
+# (`ClusterHealthCheckWorker`); порядок «після інсайтів доби» — нога «лік 1» ARCH.59.
 #
 # Використання (з DailyAggregationWorker):
 #   InsightGeneratorOrchestratorWorker.perform_async(target_date.to_s)
@@ -55,21 +55,11 @@ class InsightGeneratorOrchestratorWorker
     # паралельні воркери можуть вставити інсайти після глобального delete, а інший воркер
     # знову зробить per-cluster delete, видаливши вже створені дані.
 
-    # 3. Створюємо Sidekiq::Batch для оркестрації
-    batch = Sidekiq::Batch.new
-    batch.description = "Insight Generation #{target_date}"
-    batch.on(:success, InsightBatchCallbacks, "date" => target_date.to_s)
+    # 3. Ставимо чанки в чергу
+    chunks = cluster_ids.each_slice(CLUSTER_BATCH_SIZE).to_a
+    chunks.each { |chunk| GenerateClusterInsightWorker.perform_async(chunk, target_date.to_s) }
 
-    chunks_enqueued = 0
-
-    batch.jobs do
-      cluster_ids.each_slice(CLUSTER_BATCH_SIZE) do |chunk|
-        GenerateClusterInsightWorker.perform_async(chunk, target_date.to_s)
-        chunks_enqueued += 1
-      end
-    end
-
-    Rails.logger.info "📦 [Insight Orchestrator] Батч #{batch.bid}: #{chunks_enqueued} чанків " \
-                      "по #{CLUSTER_BATCH_SIZE} кластерів (#{cluster_ids.size} всього). Очікуємо завершення..."
+    Rails.logger.info "📦 [Insight Orchestrator] #{chunks.size} чанків по #{CLUSTER_BATCH_SIZE} " \
+                      "кластерів (#{cluster_ids.size} всього) за #{target_date} поставлено в чергу."
   end
 end

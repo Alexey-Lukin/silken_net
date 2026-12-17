@@ -2,17 +2,16 @@
 # frozen_string_literal: true
 
 # = ===================================================================
-# 🌳 GENERATE CLUSTER INSIGHT WORKER (Sidekiq Pro Batch Child)
+# 🌳 GENERATE CLUSTER INSIGHT WORKER (чанк InsightGeneratorOrchestratorWorker)
 # = ===================================================================
-# [A-3: Wiki 04_02 §11 — Sidekiq Batch для покластерної обробки]
+# [A-3: Wiki 04_02 §11 — покластерна обробка чанками]
 #
-# Обробляє чанк кластерів у межах батчу InsightGeneratorOrchestratorWorker.
+# Обробляє чанк кластерів, поставлений InsightGeneratorOrchestratorWorker.
 # Кожен інстанс отримує масив cluster_ids (до CLUSTER_BATCH_SIZE елементів)
 # та створює tree-level і cluster-level AiInsight для кожного кластера.
 #
-# [МАСШТАБ]: При 10M–1B дерев, один батч може містити тисячі таких воркерів.
-# Sidekiq Pro відстежує прогрес кожного та гарантує виклик колбека
-# InsightBatchCallbacks#on_success тільки після завершення ВСІХ чанків.
+# [МАСШТАБ]: При 10M–1B дерев доба дає тисячі таких воркерів; спільного кроку
+# «після всіх чанків» немає (⚖️ 2026-12-17, ARCH.59 — Sidekiq Pro не купуємо).
 class GenerateClusterInsightWorker
   include Sidekiq::Job
 

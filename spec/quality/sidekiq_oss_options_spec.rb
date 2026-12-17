@@ -19,7 +19,7 @@ RSpec.describe "Sidekiq jobs ⟷ options only the licensed gems read" do # ruboc
   # Класи, які дає лише ліцензований гем, а ми давали шимом без механізму
   # (`config/initializers/sidekiq_pro.rb` до зрізу). Без шима звертання до них падає
   # `NameError`, тож пін ловить саме повернення шима.
-  let(:licensed_only_classes) { %w[Sidekiq::Limiter] }
+  let(:licensed_only_classes) { %w[Sidekiq::Limiter Sidekiq::Batch] }
 
   let(:jobs) do
     Rails.application.eager_load!

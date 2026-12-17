@@ -135,8 +135,8 @@ RSpec.describe "Insight generation and daily aggregation flow" do
 
       DailyAggregationWorker.new.perform(yesterday.to_s)
 
-      # [A-3]: DailyAggregationWorker тепер запускає батч-оркестратор замість синхронного виклику.
-      # ClusterHealthCheckWorker запускається з InsightBatchCallbacks#on_success після батчу.
+      # [A-3]: DailyAggregationWorker запускає оркестратор чанків замість синхронного виклику;
+      # ClusterHealthCheckWorker має власний cron 02:00 UTC.
       expect(InsightGeneratorOrchestratorWorker.jobs.size).to eq(1)
       expect(InsightGeneratorOrchestratorWorker.jobs.first["args"]).to eq([ yesterday.to_s ])
     end

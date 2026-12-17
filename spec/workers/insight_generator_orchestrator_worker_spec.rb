@@ -31,34 +31,12 @@ RSpec.describe InsightGeneratorOrchestratorWorker, type: :worker do
         expect(enqueued_cluster_ids).to include(cluster.id)
       end
 
-      it "creates a Sidekiq::Batch with description and callback" do
-        batch_instance = nil
-        allow(Sidekiq::Batch).to receive(:new).and_wrap_original do |method, *args|
-          batch_instance = method.call(*args)
-          batch_instance
-        end
-
+      # Дата доби — несучий аргумент чанка: колбек, що доти ніс її окремо, знято разом
+      # із `Sidekiq::Batch` (⚖️ 2026-12-17, ARCH.59), тож вона живе лише тут.
+      it "passes the target date to every chunk" do
         described_class.new.perform(date.to_s)
 
-        expect(batch_instance).to be_present
-        expect(batch_instance.description).to start_with("Insight Generation")
-        expect(batch_instance.callbacks).to include(
-          hash_including(event: :success, klass: InsightBatchCallbacks)
-        )
-      end
-
-      it "passes date to callback options" do
-        batch_instance = nil
-        allow(Sidekiq::Batch).to receive(:new).and_wrap_original do |method, *args|
-          batch_instance = method.call(*args)
-          batch_instance
-        end
-
-        described_class.new.perform(date.to_s)
-
-        callback = batch_instance.callbacks.find { |c| c[:klass] == InsightBatchCallbacks }
-        expect(callback[:options]).to have_key("date")
-        expect(callback[:options]["date"]).to eq(date.to_s)
+        expect(GenerateClusterInsightWorker.jobs.map { |j| j["args"].last }.uniq).to eq([ date.to_s ])
       end
 
       it "relies on per-cluster idempotency (no global delete_all)" do
@@ -79,18 +57,10 @@ RSpec.describe InsightGeneratorOrchestratorWorker, type: :worker do
     end
 
     context "without telemetry data" do
-      it "does not enqueue any batch workers" do
+      it "does not enqueue any chunk workers" do
         described_class.new.perform("2026-03-06")
 
         expect(GenerateClusterInsightWorker.jobs).to be_empty
-      end
-
-      it "returns early without creating a batch" do
-        allow(Sidekiq::Batch).to receive(:new)
-
-        described_class.new.perform("2026-03-06")
-
-        expect(Sidekiq::Batch).not_to have_received(:new)
       end
     end
 
