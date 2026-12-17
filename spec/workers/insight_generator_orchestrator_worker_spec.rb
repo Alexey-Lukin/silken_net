@@ -112,10 +112,6 @@ RSpec.describe InsightGeneratorOrchestratorWorker, type: :worker do
     it "retries 3 times" do
       expect(described_class.get_sidekiq_options["retry"]).to eq(3)
     end
-
-    it "has unique_for set to 24 hours" do
-      expect(described_class.get_sidekiq_options["unique_for"]).to eq(24.hours)
-    end
   end
 
   describe "CLUSTER_BATCH_SIZE" do

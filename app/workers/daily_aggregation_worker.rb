@@ -4,11 +4,10 @@
 class DailyAggregationWorker
   include Sidekiq::Job
 
-  # Пріоритет "low" для фонових задач, але сувора унікальність за датою.
-  # [UNIQUE_FOR]: Sidekiq Enterprise Unique Jobs замінює стороннє lock: :until_executed.
-  # Нативна реалізація ефективніша (Redis SETNX замість Lua-скриптів)
-  # та підтримується Sidekiq core team.
-  sidekiq_options queue: "low", retry: 3, unique_for: 24.hours
+  # Пріоритет "low". Дедуплікації на рівні черги немає (⚖️ 2026-12-17, ARCH.59 — Sidekiq
+  # Pro/Ent не купуємо): повторний прохід переписує ту саму добу — її якорить
+  # `AiInsight.reporting_date` (ARCH.100), а звіт тримає унікальний індекс `ai_insights`.
+  sidekiq_options queue: "low", retry: 3
 
   def perform(date_string = nil)
     # 1. ВИЗНАЧЕННЯ ЦІЛЬОВОЇ ДАТИ (The Project Pulse)

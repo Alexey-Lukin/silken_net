@@ -808,7 +808,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | Параметр | Значення |
 |----------|----------|
 | **Черга** | `low` |
-| **Retry** | 3, unique_for: 24 години |
+| **Retry** | 3; дедуплікації на рівні черги немає (⚖️ 2026-12-17, §11 DOC-R.10) — повтор переписує ту саму добу (`AiInsight.reporting_date`) |
 | **Тригер** | Sidekiq cron: щодня 01:00 UTC |
 | **Вхід** | `date_string` (String ISO8601, опціонально — default вчора UTC) |
 | **Сервіси** | `InsightGeneratorOrchestratorWorker.perform_async(target_date.to_s)` |
@@ -829,7 +829,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | Параметр | Значення |
 |----------|----------|
 | **Черга** | `low` |
-| **Retry** | 3, unique_for: 24 години |
+| **Retry** | 3; дедуплікації на рівні черги немає (⚖️ 2026-12-17, §11 DOC-R.10) — повтор переписує ту саму добу (`AiInsight.reporting_date`) |
 | **Тригер** | `DailyAggregationWorker` (після перевірки наявності телеметрії) |
 | **Вхід** | `date_string` (String ISO8601, опціонально — default вчора UTC) |
 | **Що робить** | Визначає кластери з даними за день через `InsightGeneratorService#cluster_baselines` (один SQL-запит). Створює `Sidekiq::Batch`, реєструє `InsightBatchCallbacks`, розбиває кластери на чанки по `CLUSTER_BATCH_SIZE = 100` та enqueue `GenerateClusterInsightWorker` для кожного чанку. Ідемпотентність — на рівні child-воркерів (per-cluster delete+insert). |
@@ -892,7 +892,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | Параметр | Значення |
 |----------|----------|
 | **Черга** | `web3_low` |
-| **Retry** | 5; `unique_for: 7.days` на OSS Sidekiq — no-op (шапка воркера), послідовне подвійне якорення стереже guard сервісу, паралельне — лок прогону сервісу (сесійний advisory-лок Postgres) — [`05_04`](05_04_Ethereum_L1_State_Anchor) |
+| **Retry** | 5; дедуплікації на рівні черги немає (⚖️ 2026-12-17, §11 DOC-R.10): послідовне подвійне якорення стереже guard сервісу, паралельне — лок прогону сервісу (сесійний advisory-лок Postgres) — [`05_04`](05_04_Ethereum_L1_State_Anchor) |
 | **Тригер** | Sidekiq cron: щопонеділка 03:00 UTC |
 | **Вхід** | — |
 | **Сервіси** | `Ethereum::StateAnchorService.new.anchor_to_l1!` |
@@ -902,7 +902,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | Параметр | Значення |
 |----------|----------|
 | **Черга** | `web3_low` |
-| **Retry** | 60, фіксований `sidekiq_retry_in { 180 }` (~3год горизонт — L1 slow-inclusion), unique_for: 3 год (на OSS Sidekiq — no-op) |
+| **Retry** | 60, фіксований `sidekiq_retry_in { 180 }` (~3год горизонт — L1 slow-inclusion); дедуплікації на рівні черги немає (⚖️ 2026-12-17, §11 DOC-R.10) — дубль поллера є шумом, не шкодою: переходи моделі стоять під `with_lock` + status-гардом |
 | **Тригер** | `perform_in(30s)` після `StateAnchorService` `:sent`; re-arm зі `StuckSentAnchorSweeperWorker` |
 | **Вхід** | `anchor_id` |
 | **Side Effects** | poll `eth_get_transaction_receipt` → `Web3::EvmReceiptClassifier` → `confirm!`/`mark_failed!`(+reverted-counter)/`:pending`-raise; **reorg-depth gate** (`ETHEREUM_ANCHOR_MIN_CONFIRMATIONS`=64). Exhausted → **фінальний receipt re-check** → confirm/fail, і лише все ще pending → `escalate_to_review!` (`:manual_review`; дзеркалив `MintingRollbackService`, знятий зрізом W1). **Ніколи re-broadcast** (лише poll receipt; nonce персиститься перед broadcast — ARCH.66 companion). Дім — [`05_04 §5.1`](05_04_Ethereum_L1_State_Anchor) |
@@ -912,7 +912,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | Параметр | Значення |
 |----------|----------|
 | **Черга** | `web3_low` |
-| **Retry** | 3, unique_for: 55 хв (на OSS Sidekiq — no-op) |
+| **Retry** | 3; дедуплікації на рівні черги немає (⚖️ 2026-12-17, §11 DOC-R.10) — перетин прогонів чи повтор re-arm ставить ще один поллер, і це шум, не шкода: переходи `EthereumAnchor` стоять під `with_lock` |
 | **Тригер** | Sidekiq cron: щогодини :40 |
 | **Вхід** | — |
 | **Side Effects** | re-arm `EthereumAnchorConfirmationWorker` для `EthereumAnchor.stuck_sent` (`:sent` >6год; read-only re-poll, reload-guard, `BATCH_LIMIT`). Backstop для загиблого поллера (OOM) — сам поллер не встиг escalate |

@@ -6,17 +6,13 @@ class EthereumAnchorWorker
 
   # Web3 Low черга — повільні L1 Ethereum транзакції (1 раз на тиждень).
   # Retry: 5 спроб з автоматичним backoff (вирівняно з іншими Web3 воркерами).
-  # ⚠️ [UNIQUE_FOR] — НА OSS-SIDEKIQ ЦЕ NO-OP, і рядок лишено СВІДОМО як точку
-  # озброєння при купівлі Enterprise (`04_02 §11` DOC-R.10). `unique_for` є
-  # КЛЮЧЕМ `sidekiq_options`, а не класом, тож шима для нього не існує й
-  # існувати не може — OSS кладе його в job-hash і ніколи не читає
-  # (`config/initializers/sidekiq_pro.rb`). ⛔ Не читай наступний рядок як
-  # чинний механізм і не прибирай ключ як «мертвий».
-  # ✅ Дедуплікація тут ПРАВДА, але живе не тут: `Ethereum::StateAnchorService` тримає
-  # лок прогону (сесійний advisory-лок Postgres, `RUN_LOCK_KEY`) — одночасний прогін
-  # кидає `RunInProgress`, нічого не записавши, і його повторить ретрай, — а під локом DOUBLE-ANCHOR GUARD (`:pending`/`:sent`
-  # за тиждень → resume або вихід) і персистований nonce проти double-send [ARCH.66].
-  sidekiq_options queue: "web3_low", retry: 5, unique_for: 7.days
+  # Дедуплікації на рівні черги немає (⚖️ 2026-12-17, ARCH.59 — Sidekiq Enterprise не
+  # купуємо), і вона тут не потрібна: `Ethereum::StateAnchorService` тримає лок прогону
+  # (сесійний advisory-лок Postgres, `RUN_LOCK_KEY`) — одночасний прогін кидає
+  # `RunInProgress`, нічого не записавши, і його повторить ретрай, — а під локом
+  # DOUBLE-ANCHOR GUARD (`:pending`/`:sent` за тиждень → resume або вихід) і персистований
+  # nonce проти double-send [ARCH.66].
+  sidekiq_options queue: "web3_low", retry: 5
 
   # [S6.6] Maximum gap between anchors before alerting (8 days = 1 week + 1 day buffer).
   MISSED_ANCHOR_THRESHOLD = 8.days

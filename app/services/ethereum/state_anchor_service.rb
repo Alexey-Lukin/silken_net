@@ -214,7 +214,7 @@ module Ethereum
 
         # [BLOCKER-2] Створюємо запис до відправлення TX для crash recovery.
         # Послідовний перезапуск ловить in_flight-guard вище, паралельний сюди не доходить — його
-        # зупиняє лок прогону в `anchor_to_l1!` (RUN_LOCK_KEY); `unique_for` воркера на OSS — no-op.
+        # зупиняє лок прогону в `anchor_to_l1!` (RUN_LOCK_KEY) — іншої дедуплікації немає.
         anchor = EthereumAnchor.create!(
           state_root: state_root,
           active_tree_count: root_data[:active_tree_count],

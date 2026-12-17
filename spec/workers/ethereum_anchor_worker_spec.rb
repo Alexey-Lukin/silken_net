@@ -12,10 +12,6 @@ RSpec.describe EthereumAnchorWorker, type: :worker do
     it "has retry set to 5" do
       expect(described_class.sidekiq_options["retry"]).to eq(5)
     end
-
-    it "has unique_for set to 7 days to prevent overlapping anchoring cycles" do
-      expect(described_class.sidekiq_options["unique_for"]).to eq(7.days)
-    end
   end
 
   describe "module inclusion" do

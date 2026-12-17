@@ -33,9 +33,9 @@ class EthereumAnchorConfirmationWorker
 
   # web3_low (той самий пріоритет, що тижневий anchor-cron; не час-критично).
   # Фіксований retry_in ~3хв × 60 ретраїв ≈ 3год горизонт (НЕ exponential — той роздувся б
-  # у дні). `unique_for` = Enterprise-шим (no-op без sidekiq-ent) — exactly-once реально тримає
-  # `with_lock`+status-гард у переходах моделі, НЕ unique_for.
-  sidekiq_options queue: "web3_low", retry: 60, unique_for: 3.hours
+  # у дні). Дедуплікації на рівні черги немає (⚖️ 2026-12-17, ARCH.59): дубль поллера —
+  # шум, не шкода, бо exactly-once тримає `with_lock` + status-гард у переходах моделі.
+  sidekiq_options queue: "web3_low", retry: 60
   sidekiq_retry_in { |_count, _exception| 180 }
 
   # Глибина підтверджень перед :confirmed. Post-Merge Ethereum фіналізує на 2 епохах (~64 блоки

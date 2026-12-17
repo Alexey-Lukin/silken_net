@@ -113,7 +113,7 @@ Ethereum L1 State Anchor — це **фінальна печатка** всьог
 class EthereumAnchorWorker
   include ApplicationWeb3Worker
 
-  sidekiq_options queue: "web3_low", retry: 5, unique_for: 7.days
+  sidekiq_options queue: "web3_low", retry: 5
 
   # [S6.6] Maximum gap between anchors before alerting (8 days = 1 week + 1 day buffer).
   MISSED_ANCHOR_THRESHOLD = 8.days
@@ -136,7 +136,7 @@ end
 | **Queue** | `web3_low` | Єдина web3-черга після W1 — некритичні, але важливі L1 операції |
 | **Priority** | strict-порядок — дім `config/sidekiq.yml`; реєстр — [`04_02 §11`](04_02_Business_Logic_and_Services) | Дренажиться після всіх вищих черг: strict — послідовно згори вниз, не зважено |
 | **Retry** | 5 | Дефолтний backoff Sidekiq (`count**4 + 15` + джитер): сумарна пауза між 5 повторами ≈ 7–10 хв, далі — Dead Queue (§5) |
-| **unique_for** | 7.days | На OSS Sidekiq — no-op: без Enterprise не діє (воркер сам це каже); послідовне подвійне якорення стереже guard сервісу (S6.7, нижче), паралельне — лок прогону сервісу (§Double-Anchoring Guard) |
+| **Дедуплікація** | — | Черга не дедуплікує (⚖️ 2026-12-17, [`04_02 §11`](04_02_Business_Logic_and_Services) DOC-R.10): послідовне подвійне якорення стереже guard сервісу (S6.7, нижче), паралельне — лок прогону сервісу (§Double-Anchoring Guard) |
 | **Mixin** | `ApplicationWeb3Worker` | уніфіковане error handling; RPC-лімітер — шим до ліцензії Enterprise (DOC-R.10), лічильник помилок RPC знято (⚖️ 2026-12-13) |
 
 **Захист від пропущених тижнів (S6.6):** `detect_missed_anchor_weeks!` перед кожним anchoring перевіряє gap з останнім успішним anchor. Якщо > 8 днів → warning + Prometheus `silkennet_anchor_missed_weeks_total`. Retroactive backfill неможливий (DB state вже змінився), тому поточний state root записується як catch-up.

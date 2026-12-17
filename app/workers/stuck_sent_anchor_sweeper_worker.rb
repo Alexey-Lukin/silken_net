@@ -24,10 +24,10 @@
 class StuckSentAnchorSweeperWorker
   include Sidekiq::Job
 
-  # web3_low (recovery, не час-критично). unique_for проти overlap двох cron'ів (no-op без
-  # Enterprise; безпечно й так — ConfirmationWorker.unique_for + confirm! with_lock роблять
-  # дубль-re-arm no-op'ом). 55хв < hourly-cadence → сусідні прогони не перетинаються.
-  sidekiq_options queue: "web3_low", retry: 3, unique_for: 55.minutes
+  # web3_low (recovery, не час-критично). Дедуплікації на рівні черги немає (⚖️ 2026-12-17,
+  # ARCH.59): перетин двох прогонів чи повтор re-arm на тому самому :sent ставить ще один
+  # поллер — шум, не шкода, бо переходи `EthereumAnchor` стоять під `with_lock` + status-гардом.
+  sidekiq_options queue: "web3_low", retry: 3
 
   # Стеля re-arm за прогін — беклог дренажиться послідовними cron'ами, не одним flood'ом
   # (anchor-обсяг мізерний — 1/тиждень — але симетрія з рештою reconcile-cron'ів).
