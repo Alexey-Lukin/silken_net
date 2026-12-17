@@ -833,7 +833,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | **Тригер** | `DailyAggregationWorker` (після перевірки наявності телеметрії) |
 | **Вхід** | `date_string` (String ISO8601, опціонально — default вчора UTC) |
 | **Що робить** | Визначає кластери з даними за день через `InsightGeneratorService#cluster_baselines` (один SQL-запит). Створює `Sidekiq::Batch`, реєструє `InsightBatchCallbacks`, розбиває кластери на чанки по `CLUSTER_BATCH_SIZE = 100` та enqueue `GenerateClusterInsightWorker` для кожного чанку. Ідемпотентність — на рівні child-воркерів (per-cluster delete+insert). |
-| **Side Effects** | Sidekiq Pro Batch → N × `GenerateClusterInsightWorker`. Після успіху всіх чанків: `InsightBatchCallbacks#on_success`. |
+| **Side Effects** | Sidekiq Pro Batch → N × `GenerateClusterInsightWorker`. Після успіху всіх чанків: `InsightBatchCallbacks#on_success` — у проді НЕ виконується: шим лише накопичує колбеки, а Pro не куплено й не буде (⚖️ 2026-12-17, [`00_07`](00_07_Action_Plan_Tracker) ARCH.59 — порядок «після інсайтів» дасть лік 1 там же; пускач `ClusterHealthCheckWorker` — власний cron, картка нижче). |
 
 #### `GenerateClusterInsightWorker`
 
