@@ -17,6 +17,10 @@ class GatewayTelemetryWorker
   # (`GatewayStalenessSweepWorker`). Тож активація Pro тут покращує чесність
   # сигналу, а не псує її — два uplink-воркери отримали ПРОТИЛЕЖНІ присуди, і це
   # не суперечність, а різна ціна дропу.
+  # ⊕ [ARCH.59, 2026-12-17] Підставу спростовано: перший штамп часом виконання ставить
+  # `UnpackTelemetryWorker` (`gateway.mark_seen!`) ще ДО того, як цей пульс стає в чергу, тож
+  # дроп тут брехні не знімає, лише губить рядок `gateway_telemetry_logs`. Покупку Pro знято
+  # (⚖️ 2026-12-17); лік — штамп часом прийому, нога «лік 2» ARCH.59.
   sidekiq_options queue: "uplink", retry: 2, expires_in: 5.minutes
 
   # [SLASH-1 2026-09-04] One-Home мапи ключ→тип. Дім саме тут, а не в моделі:
