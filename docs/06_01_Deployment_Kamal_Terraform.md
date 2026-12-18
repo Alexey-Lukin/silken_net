@@ -1455,7 +1455,7 @@ gh workflow run terraform_drift.yml     # після push; план читати
 
 ## 🌐 Масштабування до Планетарного Рівня — CoAP/UDP та Ingress
 
-> Цей розділ описує архітектурні ризики та рекомендації для переходу від сотень до **мільйонів** вузлів. Поточна архітектура (CoAP прямо в Rails) є коректною для TRL 5–6, але потребує еволюції перед Series D.
+> Цей розділ описує архітектурні ризики та рекомендації для переходу від сотень до **мільйонів** вузлів. Поточна архітектура (CoAP прямо в Rails) є коректною для TRL 5–6, але на шляху до мільйонів вузлів потребує еволюції.
 
 ### ✅ Ризик-1 & Ризик-2 — Conntrack + UDP Rate Limiting (Виправлено)
 
@@ -1471,7 +1471,7 @@ gh workflow run terraform_drift.yml     # після push; план читати
 
 ---
 
-### 🏗️ Series D Architecture Upgrade — Ingress Proxy + Kafka
+### 🏗️ Ingress Proxy + Kafka — сходинка масштабу інтейку
 
 Буферизована архітектура між мережею та Rails — сходинка драбини для потоків від мільйонів дерев (**>1M пакетів/годину** — оцінка потреби). ⚠️ Число пакетів її не вмикає: горизонталь CoAP-демона дають ПРОЦЕСИ, тож Proxy купує щільність на вузол, а не пропускну спроможність — тригер і відкрите питання «чи потрібен узагалі» — абзац «Рекомендований шлях» нижче:
 
@@ -1479,7 +1479,7 @@ gh workflow run terraform_drift.yml     # після push; план читати
 Поточна архітектура (TRL 5–6):
   Queen → CoAP/UDP → lib/daemons/coap_listener → Sidekiq → Rails
 
-Series D архітектура (>1M вузлів):
+Сходинка масштабу (>1M вузлів):
   Queen → CoAP/UDP → [Ingress Proxy Rust/Go] → Kafka / Google Pub-Sub → [Rails Consumers]
 ```
 
@@ -1513,7 +1513,7 @@ Series D архітектура (>1M вузлів):
 | Read-Only Replicas | 🔴 Не налаштовано — **свідомо, не забуто** | Активує ВИМІР read-contention (INF.23), не відчуття «повільно»: репліка = друга оплачувана інстанція того ж тіру, вісь спільна з DR-тіром (DR.1). Конфіг тривіальний — див. тригер вище |
 | conntrack + UDP rate limit | ✅ Виправлено | `terraform/compute.tf` `metadata["startup-script"]` анкера |
 
-#### 🌍 Front-Door Bottleneck — Ingress Anchor на `e2-small` (Series D)
+#### 🌍 Front-Door Bottleneck — Ingress Anchor на `e2-small`
 
 **Проблема.** Ingress Anchor (`compute.tf`, `silken-net-ingress`) — це один `e2-small` (2 vCPU shared, 2 GB RAM, обмежений egress). CoAP-демон приймає UDP/5683 прямо на ньому (PRIMARY, INF.17); HAProxy проксює 80/443 на app-хост. При >10M дерев → мільйони Queens → один VM стає вузьким горлом для CoAP/UDP (демонова стеля ~10k вузлів — E.5, оцінка з гарнеса `load_test`, не вимір — настане раніше за мережеву; фактичне число дасть лише staging-прогін INF.23).
 

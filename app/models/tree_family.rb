@@ -9,7 +9,7 @@ class TreeFamily < ApplicationRecord
   # --- ВАЛІДАЦІЇ ---
   validates :name, presence: true, uniqueness: true
 
-  # [Series D: Глобальний Аудит]: Латинська назва для міжнародних контрактів та страхування
+  # Латинська назва — для глобального аудиту й міжнародних контрактів
   validates :scientific_name, uniqueness: true, allow_nil: true
 
   # --- JSONB PROPERTIES (The TinyML Support) ---
@@ -56,7 +56,7 @@ class TreeFamily < ApplicationRecord
 
   # --- МЕТОДИ (The Lens of Truth) ---
 
-  # [Series D]: Назва для відображення в UI та міжнародних контрактах
+  # Назва для відображення в UI та міжнародних контрактах
   # Формат: "Quercus robur (Дуб звичайний)" або просто "Дуб звичайний"
   def display_name
     if scientific_name.present?

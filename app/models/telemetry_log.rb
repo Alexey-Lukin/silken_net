@@ -100,7 +100,7 @@ class TelemetryLog < ApplicationRecord
 
   # --- ВАЛІДАЦІЇ ---
   # [KENOSIS TITAN]: Валідації видалено з hot path.
-  # На Series C/D масштабі (мільйони пакетів/хв) дані перевіряються
+  # На масштабі мільйонів пакетів/хв дані перевіряються
   # в TelemetryUnpackerService.valid_sensor_data? до створення запису.
   # ActiveRecord валідації на кожному INSERT — зайві цикли CPU.
 

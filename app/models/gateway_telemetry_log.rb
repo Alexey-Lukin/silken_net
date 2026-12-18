@@ -44,7 +44,7 @@ class GatewayTelemetryLog < ApplicationRecord
 
   # --- ВАЛІДАЦІЇ ---
   # [KENOSIS TITAN]: Валідації видалено з hot path.
-  # На Series C/D масштабі (тисячі шлюзів, пакет кожні 5-10 хв) дані перевіряються
+  # На масштабі тисяч шлюзів (пакет кожні 5-10 хв) дані перевіряються
   # в GatewayTelemetryWorker.valid_gateway_stats? до створення запису.
   # ActiveRecord валідації на кожному INSERT (зокрема при insert_all) — зайві цикли CPU.
 

@@ -234,7 +234,7 @@ module Maintenance
     end
 
     # =========================================================================
-    # COST BREAKDOWN (OpEx Series C)
+    # COST BREAKDOWN (OpEx)
     # =========================================================================
     def render_cost_breakdown
       div(class: "p-6 border border-gaia-border bg-gaia-surface-sunken") do

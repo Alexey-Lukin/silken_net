@@ -277,7 +277,7 @@ Soldier'и **не знають**, що "їх" Queen впала. Вони про�
 | ~~Puro-анкер confirmation-lifecycle~~ (PERF.1(д)) | — | ⚫ знято зрізом W5 (Puro); тіло — тег `pre-web3-cut-2026-11-30` |
 | Queen-to-Queen Backhaul Mesh | §1.2 L2-рядок (спека — дім тут) · [`00_07` — ARCH.10](00_07_Action_Plan_Tracker) | 🟡 Concept, planned Phase 2 |
 | Helium fallback emit (Queen-side LoRaWAN) | Queen firmware `queen_helium_lorawan_uplink()` | 🟡 ARCH.34 (інертно за гейтом `ARCH34_HELIUM_ENABLED 0`): обв'язка+wire+тригер+MAC-adapter+повний host-цикл join+uplink (мок-LNS)+KV-mount ✅ 2026-07-05; ЕВП детуру з реальною антеною й ефір детуру в лімітері робочого циклу — ✅ 2026-10-10 ([`02_05 §6.1`](02_05_Queen_Hardware_and_Starlink)); лишились bench OTAA-ефір + Helium Console (👤); backend ✅; Soldier-side відкинуто — Soldier не несе LoRaWAN MAC stack |
-| Ingress Proxy (Rust/Go CoAP buffer, Series D) | ARCH.2 / E.5 | 🟡 far-horizon |
+| Ingress Proxy (Rust/Go CoAP buffer) | ARCH.2 / E.5 | 🟡 far-horizon |
 | Conductor L2 cluster heads (formerly "Sergeant") | [`00_07` ARCH.1](00_07_Action_Plan_Tracker) | 🟡 Concept (ARCH.1, TRL 1) |
 
 ---

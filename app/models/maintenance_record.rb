@@ -40,7 +40,7 @@ class MaintenanceRecord < ApplicationRecord
   # читання. Машинно тут перевірний рівно ОДИН інваріант — підписант ≠ автор.
   belongs_to :attestor, class_name: "User", foreign_key: "attested_by_id", optional: true
 
-  # Evidence Protocol (Trust Protocol) — фото до/після для аудиту Series C.
+  # Evidence Protocol (Trust Protocol) — фото до/після для аудиту.
   # Variant :thumb генерується VIPS у фоні (queued job), не блокуючи запит.
   # При десятках мільйонів записів: зберігання на S3 + GCS mirror, роздача через CDN.
   #
@@ -95,7 +95,7 @@ class MaintenanceRecord < ApplicationRecord
   validates :notes, presence: true, length: { minimum: 10 }
   validates :performed_at, comparison: { less_than_or_equal_to: -> { Time.current } }
 
-  # OpEx-метрики для unit-економіки (Series C Financial Tracking)
+  # OpEx-метрики для юніт-економіки
   validates :labor_hours, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
   validates :parts_cost,  numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
 
@@ -189,7 +189,7 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
   # МЕТОДИ
   # =========================================================================
 
-  # OpEx-вартість одного запису для звітності Series C.
+  # OpEx-вартість одного запису для юніт-економіки.
   # Базова ставка 50 $/год — override через ENV для регіональних ринків.
   LABOR_RATE_PER_HOUR = ENV.fetch("PATROL_LABOR_RATE", 50).to_f
 
@@ -200,7 +200,7 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
   # на виклику була марною — звідси й `$0.00` на трьох поверхнях там, де технік
   # просто не заповнював поле (обидва nullable, обидва `allow_nil: true`, форма
   # пропонує їх без `required:`).
-  # ⚠️ Ціна ЗАНИЖЕННЯ, а не завищення: це unit-economics Series C, тож вигаданий
+  # ⚠️ Ціна ЗАНИЖЕННЯ, а не завищення: це юніт-економіка, тож вигаданий
   # нуль тихо здешевлював кожен запис без даних — а занижена оцінка гірша за
   # відсутню, бо виглядає як вимір.
   # ⛔ Відкинута альтернатива — «сумувати наявні, відсутнє рахувати нулем»: вона

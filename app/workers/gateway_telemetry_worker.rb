@@ -57,7 +57,7 @@ class GatewayTelemetryWorker
     gateway = Gateway.find_by!(uid: queen_uid.to_s.strip.upcase)
 
     # [KENOSIS TITAN]: Перевірка якості даних на рівні обробника.
-    # Замінює AR-валідації, які ігноруються при insert_all на Series D масштабі.
+    # Замінює AR-валідації, які ігноруються при insert_all.
     unless valid_gateway_stats?(stats)
       Rails.logger.warn "⚠️ [Gateway] Пакет від #{gateway.uid} відхилено: невалідні дані пульсу."
       return
@@ -163,7 +163,7 @@ class GatewayTelemetryWorker
   end
 
   # [KENOSIS TITAN]: Перевірка якості даних пульсу на рівні обробника.
-  # Замінює AR-валідації моделі, які ігноруються при insert_all (Series D).
+  # Замінює AR-валідації моделі, які ігноруються при insert_all.
   # csq nil легальний («модем не відповів» — сентинель 0xFF на дроті);
   # ненульовий мусить бути 0-31 або 99 (3GPP 27.007).
   # [ARCH.59 лік 2] Мітка ПРИЙОМУ конверта від `UnpackTelemetryWorker#enqueue_envelope_health`;

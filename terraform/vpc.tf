@@ -116,7 +116,7 @@ resource "google_compute_firewall" "allow_web" {
 #      — invalid packets are dropped before touching Sidekiq/DB.
 #   2. Kernel level: iptables hashlimit per source IP — IMPLEMENTED in the Ingress Anchor
 #      startup script (compute.tf, 100 pkt/s + burst 200); see the note further below.
-# Beyond that (Series D): Cloud Armor needs an external ALB we don't run; a Rust/Go
+# Beyond that (scale past one Ingress Anchor — 06_01 ingress ladder): Cloud Armor needs an external ALB we don't run; a Rust/Go
 # CoAP Ingress Proxy with built-in rate limiting is the ARCH.2 tier.
 resource "google_compute_firewall" "allow_coap" {
   name        = "silken-net-allow-coap"

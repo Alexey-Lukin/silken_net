@@ -84,7 +84,7 @@ module Maintenance
           end
 
           # -----------------------------------------------------------------------
-          # OpEx ФІНАНСОВИЙ ОБЛІК (Series C)
+          # OpEx ФІНАНСОВИЙ ОБЛІК
           # -----------------------------------------------------------------------
           div(class: "border border-gaia-border p-4 space-y-4") do
             p(class: "text-mini uppercase tracking-widest text-gaia-text-muted mb-2") { t(".opex.heading") }

@@ -69,7 +69,7 @@ class User < ApplicationRecord
     self.class.role_label(role)
   end
 
-  # --- Series C (Privacy & Localization) ---
+  # --- Privacy & Localization ---
   # [I18N.1/I18N.3] Persisted мовна вподоба — джерело для ОБОХ контурів.
   # (а) пошта з Sidekiq, де ані cookie, ані сесії немає (`in_locale_of`);
   # (б) веб — третій щабель `LocaleSettable`, тобто те, що переживає зміну
@@ -169,7 +169,7 @@ class User < ApplicationRecord
     role_admin? || role_forester? || role_super_admin?
   end
 
-  # --- RBAC: Розподіл повноважень (Series D) ---
+  # --- RBAC: Розподіл повноважень ---
   # Рівень ПОВНОВАЖЕНЬ ролі. Це НЕ скоуп даних.
   # :system  — платформені дії (super_admin): перемкнути контекст організації,
   #            редагувати глобальні довідники, читати системний аудит-ланцюг
@@ -200,7 +200,7 @@ class User < ApplicationRecord
     end
   end
 
-  # --- RBAC: Зручні методи-делегати (Series D) ---
+  # --- RBAC: Зручні методи-делегати ---
   # Уніфіковане іменування (без role_ префікса) для використання в authorize_ методах.
   def super_admin?
     role_super_admin?

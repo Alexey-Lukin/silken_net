@@ -40,7 +40,7 @@ RSpec.describe GatewayTelemetryLog, type: :model do
   # =========================================================================
   # [KENOSIS TITAN]: AR-валідації видалено з моделі для hot-path оптимізації.
   # Перевірка даних відбувається в GatewayTelemetryWorker.valid_gateway_stats?
-  # перед записом. insert_all на Series D ігнорує AR-валідації моделі.
+  # перед записом. insert_all ігнорує AR-валідації моделі.
   describe "validations" do
     it "is valid with factory defaults (no AR validations enforced on model)" do
       log = build(:gateway_telemetry_log)

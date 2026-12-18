@@ -128,7 +128,7 @@ RSpec.describe User, type: :model do
     end
   end
 
-  # --- #access_level (Series D RBAC) ---
+  # --- #access_level (RBAC) ---
 
   describe "#access_level" do
     it "returns :system for super_admin" do

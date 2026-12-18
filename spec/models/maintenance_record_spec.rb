@@ -115,7 +115,7 @@ RSpec.describe MaintenanceRecord, type: :model do
     end
 
     # -----------------------------------------------------------------------
-    # OpEx Financial Tracking (Series C)
+    # OpEx Financial Tracking
     # -----------------------------------------------------------------------
     describe "labor_hours" do
       it "allows nil" do
