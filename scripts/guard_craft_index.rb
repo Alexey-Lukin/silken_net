@@ -274,7 +274,18 @@ TARGETS = [
     floor: 14,
     open:  "<!-- CEMENT-ADVERSARY-INDEX:AUTO — generated from item_cementation_adversary.md by " \
            "`ruby scripts/guard_craft_index.rb --write`; edit forms THERE, never here -->",
-    close: "<!-- /CEMENT-ADVERSARY-INDEX -->" }
+    close: "<!-- /CEMENT-ADVERSARY-INDEX -->" },
+  # 2026-12-18 (DOC-T.133) — the tracker legend: bodies in a companion, one index block per paragraph of the
+  # legend where its rules fire (the 10-08 form); ONE append-only scale across the companion.
+  *{ "Мета" => 1, "WHO" => 3, "STAGE" => 3, "Заголовок" => 2, "Чекбокси" => 2, "Хроніка" => 1 }.map do |sec, floor|
+    { name:    "00_07 legend (#{sec})",
+      skill:   File.join(ROOT, "docs/00_07_Action_Plan_Tracker.md"),
+      aux:     File.join(ROOT, ".claude/prompts/tracker_legend_rules.md"),
+      section: sec,
+      floor:   floor,
+      open:    "<!-- LEGEND-INDEX:#{sec}:AUTO -->",
+      close:   "<!-- /LEGEND-INDEX:#{sec} -->" }
+  end
 ].freeze
 
 # Curated constants — бамп кожної є ВИДИМОЮ правкою в git, як і решта порогів
