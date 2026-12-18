@@ -1473,7 +1473,7 @@ gh workflow run terraform_drift.yml     # після push; план читати
 
 ### 🏗️ Series D Architecture Upgrade — Ingress Proxy + Kafka
 
-Для обробки **>1M пакетів/годину** від мільйонів дерев потрібна буферизована архітектура між мережею та Rails:
+Буферизована архітектура між мережею та Rails — сходинка драбини для потоків від мільйонів дерев (**>1M пакетів/годину** — оцінка потреби). ⚠️ Число пакетів її не вмикає: горизонталь CoAP-демона дають ПРОЦЕСИ, тож Proxy купує щільність на вузол, а не пропускну спроможність — тригер і відкрите питання «чи потрібен узагалі» — абзац «Рекомендований шлях» нижче:
 
 ```
 Поточна архітектура (TRL 5–6):
@@ -1508,8 +1508,8 @@ Series D архітектура (>1M вузлів):
 |-----------|--------------|--------------|
 | CoAP Listener | `lib/daemons/coap_listener` (Ruby) | Достатньо до ~10k вузлів (оцінка E.5, гарнес-обґрунтування `lib/silken_net/load_test/README.md`; фактична стеля — лише staging із prod-adapters, INF.23) |
 | Ingress Anchor (`e2-small`) | ✅ Виправлено (`terraform/compute.tf`) | Bottleneck при >10M дерев — див. нижче |
-| Ingress Proxy (Rust/Go) | 🔴 Не реалізовано | Series D milestone |
-| Kafka / Pub-Sub | 🔴 Не реалізовано | Series D milestone |
+| Ingress Proxy (Rust/Go) | 🔴 Не реалізовано | Не вмикається числом пакетів — тригер і прилад (INF.23) у абзаці «Рекомендований шлях» нижче |
+| Kafka / Pub-Sub | 🔴 Не реалізовано | Разом із Proxy — той самий тригер |
 | Read-Only Replicas | 🔴 Не налаштовано — **свідомо, не забуто** | Активує ВИМІР read-contention (INF.23), не відчуття «повільно»: репліка = друга оплачувана інстанція того ж тіру, вісь спільна з DR-тіром (DR.1). Конфіг тривіальний — див. тригер вище |
 | conntrack + UDP rate limit | ✅ Виправлено | `terraform/compute.tf` `metadata["startup-script"]` анкера |
 
@@ -1523,9 +1523,9 @@ Series D архітектура (>1M вузлів):
 |---|--------|--------|-------------|
 | 1 | **GCP L4 Network Load Balancer + MIG `e2-small`** | Горизонтальний autoscaling, безмежний throughput, та сама статична IP (forwarding rule) | Terraform: `google_compute_forwarding_rule` (L4 UDP) + `google_compute_region_instance_group_manager` з autoscaler; стартап-скрипт ідентичний існуючому (CoAP-демон на кожному інстансі MIG; за стелею демона — ARCH.2 Rust/Go proxy). DNS A не змінюється. |
 | 2 | **Cloudflare Spectrum (UDP forwarding)** | Глобальний anycast → найближча PoP-нода, DDoS-фільтрація, без власної VM-інфраструктури | Cloudflare Enterprise (Spectrum — paid add-on); CNAME `api.silkennet.com` на Spectrum endpoint; whitelist origin IP app-хоста. GCP Ingress Anchor можна вимкнути. |
-| 3 | **Ingress Proxy (Rust/Go) + Kafka** (нижче) | Stateless дешифрування AES-CBC + батч у Kafka до того, як Rails побачить пакет | Власна розробка (див. наступний підрозділ). Поєднується з #1 або #2 — L4/Spectrum дають мережевий шар, Proxy дає прикладний. |
+| 3 | **Ingress Proxy (Rust/Go) + Kafka** (вище) | Stateless дешифрування AES-CBC + батч у Kafka до того, як Rails побачить пакет | Власна розробка (див. підрозділ «Ingress Proxy (Rust або Go)» вище). Поєднується з #1 або #2 — L4/Spectrum дають мережевий шар, Proxy дає прикладний. |
 
-> **Рекомендований шлях:** #1 (L4 NLB + MIG) як проміжний крок — мінімум коду, лише Terraform. Якщо у вас уже є Cloudflare Enterprise — #2 дешевший за операцію. #3 (Proxy + Kafka, нижче) обов'язковий при пакетних потоках >1M/год незалежно від мережевого шару.
+> **Рекомендований шлях:** #1 (L4 NLB + MIG) як проміжний крок — мінімум коду, лише Terraform. Якщо у вас уже є Cloudflare Enterprise — #2 дешевший за операцію. #3 (Proxy + Kafka, вище) купує не пропускну спроможність, а ЩІЛЬНІСТЬ на вузол — менше RAM/CPU на той самий λ: гарнес INF.23 виміряв GVL-стелю pure-Ruby Lorenz ПЛОСКОЮ, тож горизонталь CoAP-демона дають процеси, і саме їх масштабує #1. Тому «>1M пакетів/год» — оцінка потреби, не тригер: #3 вмикає вимір, у якому горизонталь процесами впирається в стелю ХОСТА (RAM · CPU · fd), а рішення порівнює ЦІНУ за той самий λ, не пікову пропускну здатність. Прилад — 👤-нога [`00_07` INF.23](00_07_Action_Plan_Tracker) (staging із prod-adapters); відкрите питання «чи потрібен #3 узагалі» — [`00_07` ARCH.2](00_07_Action_Plan_Tracker).
 
 ---
 
