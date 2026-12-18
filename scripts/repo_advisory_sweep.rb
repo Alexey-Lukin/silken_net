@@ -97,7 +97,9 @@ end
 
 def cached(key)
   FileUtils.mkdir_p(CACHE)
-  path = File.join(CACHE, "#{key.gsub(/[^A-Za-z0-9_.-]/, '_')}.json")
+  # Ключ несе дані з мережі (адреса репо з метаданих rubygems), тож імʼя файлу — лише базове: `gsub` вирізає
+  # роздільники, а `File.basename` робить цей інваріант явним і для сканера (CodeQL `rb/path-injection`).
+  path = File.join(CACHE, File.basename("#{key.gsub(/[^A-Za-z0-9_.-]/, '_')}.json"))
   return JSON.parse(File.read(path)) if File.exist?(path) && Time.now - File.mtime(path) < CACHE_TTL
 
   value = yield # виняток не кешується: збій мусить повторитись, а не стати відповіддю
