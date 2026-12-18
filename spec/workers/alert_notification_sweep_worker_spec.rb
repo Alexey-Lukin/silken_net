@@ -18,6 +18,11 @@ RSpec.describe AlertNotificationSweepWorker, type: :worker do
     alert
   end
 
+  # Ретрай перекрився б із наступним проходом cron і прочитав ті самі мітки до їх зняття — другий лист.
+  it "does not retry — the next cron pass re-reads the same marks anyway" do
+    expect(described_class.get_sidekiq_options["retry"]).to be(false)
+  end
+
   it "enqueues the lost notification of an active alert past the grace and clears its mark" do
     lost = alert_with(pending: true, age: described_class::GRACE + 1.minute)
 

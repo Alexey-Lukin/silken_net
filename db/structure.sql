@@ -3533,6 +3533,7 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261218100100'),
 ('20261218100000'),
 ('20261204200000'),
 ('20261203200000'),

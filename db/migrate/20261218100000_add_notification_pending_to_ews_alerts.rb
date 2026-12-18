@@ -8,19 +8,22 @@
 #
 # Дефолт міняється ДРУГИМ кроком, і це несуче: колонка народжується з `false`, тож наявні алерти
 # (до цієї міграції сповіщення вже ставились) свіпом не підхоплюються й листів про давні тривоги не
-# буде; новим рядкам дефолт бази — `true`, тож навіть запис повз колбеки (`insert_all`) лишиться
-# видимим для свіпу. Жодного UPDATE даних (data-зміни в міграціях заборонені — анкер).
+# буде; новим рядкам дефолт бази — `true`, тож і запис повз колбеки (`insert_all`) свіп бачить — а
+# отже майбутній масовий писач (імпорт із давнім `created_at`) мусить писати `false` явно, інакше
+# свіп розішле листи про весь імпорт. Жодного UPDATE даних (data-зміни в міграціях заборонені — анкер).
 #
-# Частковий індекс: свіп ходить кожні 5 хв по таблиці без ретеншну, а рядків із міткою — одиниці;
-# `concurrently` (і тому `disable_ddl_transaction!`) — форма `strong_migrations`, не `safety_assured`.
+# ⚠️ Порядок деплою: дефолт `true` набуває чинності разом із міграцією, а мітку знімає лише НОВИЙ код —
+# тож процес зі старим кодом над мігрованою схемою (вікно rolling-деплою, `kamal rollback` після цієї
+# міграції) створює алерти з міткою, яку ніхто не зніме, і свіп пошле по них другий лист. Сьогодні
+# шкоди немає: production не деплоївся, а canopy на підйомі перезасівають (`db:prepare` вантажить
+# `structure.sql`). На слоті з даними й живими старими процесами — дефолт `true` окремою міграцією
+# ПІСЛЯ деплою коду.
+#
+# Індекс — окремою міграцією (`…_index_ews_alerts_on_notification_pending`): `concurrently` вимагає
+# роботи поза транзакцією, а ця лишається атомарною.
 class AddNotificationPendingToEwsAlerts < ActiveRecord::Migration[8.1]
-  disable_ddl_transaction!
-
   def change
     add_column :ews_alerts, :notification_pending, :boolean, default: false, null: false
     change_column_default :ews_alerts, :notification_pending, from: false, to: true
-    add_index :ews_alerts, :created_at, where: "notification_pending",
-                                        name: "index_ews_alerts_on_created_at_notification_pending",
-                                        algorithm: :concurrently
   end
 end

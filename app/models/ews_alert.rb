@@ -327,15 +327,6 @@ class EwsAlert < ApplicationRecord
   # має інкрементувати), тим самим правилом, що й сусіди нижче.
   after_create_commit :count_created_alert
 
-  # Сакральна асинхронність: сповіщення летять лише після COMMIT
-  after_create_commit :dispatch_notifications!
-
-  # Real-time: новий алерт з'являється у стрічці кластера миттєво
-  after_create_commit :broadcast_new_alert
-
-  # Real-time broadcast: оновлюємо дашборди всіх операторів при будь-яких змінах алерту
-  after_update_commit :broadcast_alert_update
-
   # 🔴 [UI.11] Бейдж «Threat Alerts» кешується на хвилину, і TTL там був ПРОКСІ
   # для «щось змінилось» — тимчасом момент зміни ми знаємо ТОЧНО: створення
   # алерту й перехід у `resolved`. Присуд власника 2026-08-14 — гасити кеш на
@@ -358,8 +349,22 @@ class EwsAlert < ApplicationRecord
   # `update`-половина з власною умовою, а `create` зникає — і ніщо про це не
   # попереджає: `_commit_callbacks` показує колбек присутнім. Виміряно пробою:
   # після `create` значення в кеші лишалось попереднім (backend-гоча #42).
+  #
+  # ⚠️ [ARCH.59 · лік 3] Блок стоїть ДО `dispatch_notifications!` навмисно: за `load_defaults 8.1`
+  # after_commit-колбеки біжать у порядку оголошення, а постановка ходить у Redis і на його збої
+  # обриває решту ланцюга. Кеш бейджа — Solid Cache (Postgres) і без TTL, тож пропущене гасіння
+  # тримало б бейдж на тривогу меншим до наступної події організації; свіп доганяє лише лист.
   after_commit :bust_org_alert_count_cache, on: :create
   after_commit :bust_alert_count_on_status_change, on: :update
+
+  # Сакральна асинхронність: сповіщення летять лише після COMMIT
+  after_create_commit :dispatch_notifications!
+
+  # Real-time: новий алерт з'являється у стрічці кластера миттєво
+  after_create_commit :broadcast_new_alert
+
+  # Real-time broadcast: оновлюємо дашборди всіх операторів при будь-яких змінах алерту
+  after_update_commit :broadcast_alert_update
 
   # --- СКОУПИ ---
   scope :unresolved, -> { status_active }
