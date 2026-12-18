@@ -768,6 +768,18 @@ RSpec.describe Tracker::Dashboard do
       MD
       expect(described_class.inline_residual_runon(md)).to be_empty
     end
+
+    it "does not charge a later section's text to the last item above it (a `## ` heading resets)" do
+      md = <<~MD
+        ## §06 · Ops
+        #### S9.6 — last item before a section without items
+        - **P1** · 👤 · 🟡 · → `06_04`
+        - **Стан:** done.
+        ## 📖 Section without #### items
+        1. зразок у тексті правила: `[x] 🤖 … ✅` · `[ ]` поруч
+      MD
+      expect(described_class.inline_residual_runon(md)).to be_empty
+    end
   end
 
   describe ".verdict_lead_violations" do

@@ -631,6 +631,9 @@ DOC_SECTION_REF   = %r{(\d\d_\d\d)(?:_[A-Za-z][A-Za-z0-9_]*)?(?:\.md)?`?\s*((?:Â
     # diffs glue-prone. Flags any #### item body line with â‰¥2 checkboxes; skips the intro
     # blockquote (`> ` example lines), fenced code, and table rows. ANY_ITEM_HEAD spans all
     # sections (the run-on can sit under any #### item). Pure (caller may pass markdown).
+    # A `## ` heading ends the current item: without the reset, a section's intro before its
+    # first #### â€” or any non-table text after the last item â€” was charged to the item above
+    # (DOC-T.133, 2026-12-18: a prototype section after the archive reddened ARCH.113).
     CHECKBOX = /\[[ xX~]\]/
     def self.inline_residual_runon(markdown = File.read(DEFAULT_PATH))
       current = nil
@@ -638,6 +641,7 @@ DOC_SECTION_REF   = %r{(\d\d_\d\d)(?:_[A-Za-z][A-Za-z0-9_]*)?(?:\.md)?`?\s*((?:Â
       markdown.each_line.with_object([]) do |line, bad|
         in_fence = !in_fence if line.lstrip.start_with?("```")
         next if in_fence
+        current = nil if line.start_with?("## ")
         if (m = line.match(ANY_ITEM_HEAD))
           current = m[1]
           next
