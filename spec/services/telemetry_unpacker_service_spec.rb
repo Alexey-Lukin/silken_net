@@ -87,6 +87,32 @@ end
       expect(metric).to have_received(:observe).with(be_within(1e-9).of(0.75)).once
     end
 
+    # [ARCH.59 · сестра ліку 2] Під беклогом відлік — від прийому до прийому: обробка годиною пізніше
+    # не роздуває проміжок (обробка дала б 0.5 замість 0.75), а дерево штампується моментом ПРИЙОМУ.
+    it "під беклогом рахує від прийому до прийому, не до обробки, і штампує дерево моментом прийому" do
+      received = Time.utc(2026, 10, 9, 12, 0, 0)
+      tree.update_column(:last_seen_at, received - 7200)
+      batch = build_chunk(did_hex, -70, 3500, 22, 0, 3600, 10, 3) + build_chunk(did_hex, -70, 3500, 22, 0, 1800, 10, 3)
+
+      travel_to(received + 3600) { described_class.call(batch, nil, received_at: received) }
+
+      expect(metric).to have_received(:observe).with(be_within(1e-9).of(0.75)).once
+      expect(tree.reload.last_seen_at).to be_within(1.second).of(received)
+    end
+
+    # Ретрай частково закоміченого конверта: перша спроба вже проштампувала дерево ЦИМ прийомом,
+    # тож проміжок нуль — частка мовчить, а не дає «далеко над 1».
+    it "мовчить на ретраї того самого прийому" do
+      received = Time.utc(2026, 10, 9, 12, 0, 0)
+      tree.update_column(:last_seen_at, received)
+
+      travel_to(received + 60) do
+        described_class.call(build_chunk(did_hex, -70, 3500, 22, 0, 3600, 10, 3), nil, received_at: received)
+      end
+
+      expect(metric).not_to have_received(:observe)
+    end
+
     it "мовчить на першому прийомі дерева" do
       tree.update_column(:last_seen_at, nil)
 
@@ -1583,6 +1609,23 @@ end
         call_at(coma_frame(fc: 60, dt: 3600) + coma_frame(fc: 61))
 
         expect(metric).to have_received(:observe).with(be_within(1).of(7200)).once
+      end
+
+      # [ARCH.59 · сестра ліку 2] Від прийому до прийому: обробка годиною пізніше не додає години до сліду.
+      it "measures the gap to THIS envelope's reception, not to its processing" do
+        travel_to(now + 3600) do
+          described_class.call(coma_frame(fc: 60, dt: 3600) + coma_frame(fc: 61), nil, received_at: now)
+        end
+
+        expect(metric).to have_received(:observe).with(be_within(1).of(7200)).once
+      end
+
+      it "does not observe a zero gap — a retry of the same reception, not a coma" do
+        tree.update_column(:last_seen_at, now)
+
+        travel_to(now + 60) { described_class.call(coma_frame(fc: 60), nil, received_at: now) }
+
+        expect(metric).not_to have_received(:observe)
       end
 
       it "stays silent when the time is unknown (diag time_uncertain)" do

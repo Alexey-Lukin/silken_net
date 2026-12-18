@@ -45,6 +45,22 @@ RSpec.describe Tree, type: :model do
       expect(tree.last_seen_at).to be_within(2.seconds).of(Time.current)
     end
 
+    # [ARCH.59 · сестра ліку 2] `at:` — момент прийому: новіший рухає мітку, старіший не відкочує її ні
+    # в базі, ні в памʼяті.
+    it "stamps the receive moment passed as at: and never moves it backwards" do
+      tree = create(:tree)
+      tree.update_column(:last_seen_at, 10.minutes.ago)
+      received = 3.minutes.ago
+
+      tree.mark_seen!(at: received)
+      expect(tree.last_seen_at).to be_within(1.second).of(received)
+      expect(tree.reload.last_seen_at).to be_within(1.second).of(received)
+
+      tree.mark_seen!(3700, at: 7.minutes.ago)
+      expect(tree.last_seen_at).to be_within(1.second).of(received)
+      expect(tree.reload.last_seen_at).to be_within(1.second).of(received)
+    end
+
     it "updates latest_voltage_mv when provided" do
       tree = create(:tree)
 

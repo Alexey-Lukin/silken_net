@@ -211,7 +211,9 @@ class TelemetryUnpackerService < ApplicationService
 
   # [SEC.42 (б)] Спостереження, не вердикт — механізм і стеля в шапці `Telemetry::DeltaTCoverage`.
   def observe_delta_t_coverage
-    now = Time.current
+    # [ARCH.59 · сестра ліку 2] «Зараз» — момент ПРИЙОМУ цього конверта: `since` — теж прийом (штамп
+    # `mark_seen!(at:)`), тож час обробки тут змішав би два годинники й роздув відлік на латентність черги.
+    now = @received_at || Time.current
     @frame_delta_ts.each do |did, delta_ts|
       ratio = Telemetry::DeltaTCoverage.ratio(delta_ts, since: @seen_before[did], now: now)
       SilkenNet::Metrics::TELEMETRY_DELTA_T_COVERAGE.observe(ratio) if ratio
@@ -227,7 +229,12 @@ class TelemetryUnpackerService < ApplicationService
       since = @seen_before[did]
       next if since.nil?
 
-      gap = [ created_at - since, 0 ].max # перекіс годинників хостів не сміє ламати монотонність `_sum`
+      # Від прийому до прийому (ARCH.59 · сестра ліку 2): `created_at` — час вставки, тобто обробки.
+      gap = (@received_at || created_at) - since
+      # Нуль чи менше — ретрай того самого прийому або конверт не за порядком (дві Королеви), не кома:
+      # у гістограму такий відлік не йде, як і в частці покриття (там — `MIN_ELAPSED_S`).
+      next unless gap.positive?
+
       SilkenNet::Metrics::TELEMETRY_COMA_TRACE_GAP.observe(gap)
       Rails.logger.info "[FW.49] Слід коми: #{did} — сирий delta_t = сентинел при відомому часі й виміряній EMA, " \
                         "від попереднього прийому #{gap.round} с"
@@ -1145,7 +1152,7 @@ class TelemetryUnpackerService < ApplicationService
       record = tree.telemetry_logs.create!(attributes.except(:lorenz_temperature_c, :fw_report_id_mask, :ccm_frame))
 
       # [СИНХРОНІЗАЦІЯ]: Оновлюємо денормалізований вольтаж для мапи без N+1
-      tree.mark_seen!(record.voltage_mv)
+      tree.mark_seen!(record.voltage_mv, at: @received_at)
 
       # ⛔ [ARCH.84, ⚖️ 2026-08-16] Тут стояв `update_health_streak!` — `UPDATE trees`
       # на КОЖЕН chunk, поверх `mark_seen!` того ж рядка, з row-lock до кінця

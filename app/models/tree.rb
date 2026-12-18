@@ -167,19 +167,22 @@ class Tree < ApplicationRecord
 
   # [ВИПРАВЛЕНО: Фантомна Луна + Race Condition]:
   # GREATEST гарантує детермінованість при одночасних пакетах від різних наземних станцій Starlink
-  def mark_seen!(voltage_mv = nil)
-    now = Time.current
+  # [ARCH.59 · сестра ліку 2] `at:` — момент ПРИЙОМУ пакета (`received_at` розпакувальника, ARCH.41), не
+  # обробки: інакше беклог `uplink` зсував би тишу дерева й дельту SEC.42 на свою довжину. Без мітки
+  # (bench/HIL) — «зараз». SQL монотонний (`GREATEST`), рядок у памʼяті — теж max старого й нового.
+  def mark_seen!(voltage_mv = nil, at: nil)
+    seen_at = at || Time.current
 
     sql = if voltage_mv
-      [ "last_seen_at = GREATEST(COALESCE(last_seen_at, ?), ?), latest_voltage_mv = ?", now, now, voltage_mv ]
+      [ "last_seen_at = GREATEST(COALESCE(last_seen_at, ?), ?), latest_voltage_mv = ?", seen_at, seen_at, voltage_mv ]
     else
-      [ "last_seen_at = GREATEST(COALESCE(last_seen_at, ?), ?)", now, now ]
+      [ "last_seen_at = GREATEST(COALESCE(last_seen_at, ?), ?)", seen_at, seen_at ]
     end
 
     self.class.where(id: id).update_all(sql)
 
     # Синхронізуємо in-memory стан без reload (як update_columns) для швидкодії на hot path
-    self.last_seen_at = now
+    self.last_seen_at = [ last_seen_at, seen_at ].compact.max
     self.latest_voltage_mv = voltage_mv if voltage_mv
     # [ВИПРАВЛЕНО: Broadcast Storm]: Видалено broadcast_map_update з hot path телеметрії.
     # mark_seen! викликається для КОЖНОГО пакету (мільйони на годину).
