@@ -65,6 +65,7 @@
   reader (⛔ test COUNTS quoted nowhere — the roster is `DrawingTests.cs`).
   NORM (why a drawing is derived from the CEM, what it must carry, the loud-absence rule) = canon [`01_02 §6`](../../../docs/01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md);
   research + phase roster = `tools/cad/docs/drawings_program.md`.
+  ⊕ **A milled PRISMATIC part is not a shipped form** (2026-12-18, the home-stand fixture of `00_07` HW.54): the shipped kinds are bodies of revolution drawn front + side, while a Ukrainian CNC shop asks, for turning and milling, for a drawing in three views per ЄСКД (ESKD), axonometry welcome, sections as needed — DXF is what it wants only for laser-cut sheet. Before building a new kind for a one-off part, ask whether the shop's own design department drafts from a dimensioned sketch (the leg «фіксатор домашнього стенда KTR» of HW.54 carries that question).
   🔴 **`docs/images/cad/*.drawing.svg` is a SECOND artefact and nothing re-runs the gallery for you** — the
   push only REFUSES a sheet that names other manifest bytes than the commit ships (`scripts/cad_gallery_freshness.rb`
   in `.githooks/pre-push`, since 2026-10-04); redrawing stays yours. It
