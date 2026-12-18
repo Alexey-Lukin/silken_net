@@ -19,7 +19,7 @@
 
 ## A. DMLS Vendor-Scoring Matrix (additive-manufacturing підрядник)
 
-> ⛔ **2026-12-06 — предмета немає: DMLS-друк анкера знято Б2** ([`01_03 §4`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md) ⊕ Б2): матриця §A не скорить нічого; дім її порогів, [`02_06 §8.1.1`](../../02_06_Unit_Economics_and_BOM.md), — надгробок, тіло — тег `pre-b2-cut-2026-12-04`. Ноги скорингу DMLS у [`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.17 не будити.
+> ⛔ **2026-12-06 — предмета немає: DMLS-друк анкера знято Б2** ([`01_03 §4`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md) ⊕ Б2): матриця §A не скорить нічого; дім її порогів, [`02_06 §8.1.1`](../../02_06_Unit_Economics_and_BOM.md), — надгробок, тіло — тег `pre-b2-cut-2026-12-04`. Ноги скорингу DMLS у [`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.17 зрізано 2026-12-19 (DOC-T.134; тіло — тег `pre-biz17-cut-2026-12-19`).
 
 > **Мета:** обʼєктивний down-select друк-бюро для Ti-анкера (гіроїд Zone-1 + coupon). DMLS = laser-powder-bed-fusion (EOS-термін); **синонім-родина** LPBF/SLM. **Hard-gate: laser-PBF, НЕ EBM** для Zone-1 (§A.4 нижче — [`01_02 §1.6`](../../01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md)).
 > **Порядок:** (1) hard-gate §A.4 — pass/fail ДО скорингу; хто впав — вибуває. (2) вижилих скоримо §A.1–§A.3.
