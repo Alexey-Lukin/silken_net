@@ -390,6 +390,28 @@ RSpec.describe EwsAlert, type: :model do
       end
     end
 
+    # [ARCH.59 · лік 3] Мітку знімає лише УСПІШНА постановка; відмова Redis її лишає для свіпу, а
+    # дефолт бази — true, тож і рядок повз колбек свіп бачить.
+    describe "notification_pending" do
+      before { restore_broadcasts!(:alert_notify) }
+
+      it "is cleared once the notification is enqueued" do
+        expect(create(:ews_alert, :fire).reload.notification_pending).to be(false)
+      end
+
+      it "stays set when Redis refuses the enqueue — the alert itself is committed" do
+        allow(AlertNotificationWorker).to receive(:perform_async).and_raise(RedisClient::CannotConnectError)
+
+        expect { create(:ews_alert, :fire) }.to raise_error(RedisClient::CannotConnectError)
+        expect(described_class.last.notification_pending).to be(true)
+      end
+
+      it "defaults to true in the database, so a row written past the callbacks stays visible to the sweep" do
+        expect(described_class.column_defaults["notification_pending"]).to be(true)
+      end
+    end
+
+
     # 🔴 [INF.26] Дім лічильника переїхав сюди з `DclimateVerificationWorker` (знятий
     # зрізом W3, 2026-12-02), де він стояв ще й під `if result`. Пін навмисно бере тип,
     # якого СТАРИЙ сайт порахувати не міг у принципі: `system_fault` у супутниковий тракт

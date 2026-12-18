@@ -125,6 +125,14 @@
       cron: '*/5 * * * *'
       class: TreeStalenessSweepWorker
 
+    # --- [ARCH.59 · лік 3] СТОРОЖ ЗАГУБЛЕНОЇ ПОСТАНОВКИ СПОВІЩЕННЯ ---
+    # Активний алерт із міткою `notification_pending` старший за запас воркера = його сповіщення не
+    # поставили (Redis відмовив у мить створення); заміна `reliable_push` Pro. */5 — затримка листа
+    # після повернення Redis у межах хвилин; прохід — частковий індекс, рядків одиниці.
+    alert_notification_sweep:
+      cron: '*/5 * * * *'
+      class: AlertNotificationSweepWorker
+
     # --- [ARCH.58] СТОРОЖ ЗАГУБЛЕНОГО СЛІДУ (The Lost-Track Watchdog) ---
     # Актуатор числиться active довше за вікно своєї найновішої команди =
     # Rails загубив слід власного наказу (втрачена scheduled-джоба Reset,

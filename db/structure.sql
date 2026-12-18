@@ -544,7 +544,8 @@ CREATE TABLE public.ews_alerts (
     message_params jsonb DEFAULT '{}'::jsonb NOT NULL,
     resolution_log jsonb DEFAULT '[]'::jsonb NOT NULL,
     assigned_to_id bigint,
-    assigned_at timestamp(6) without time zone
+    assigned_at timestamp(6) without time zone,
+    notification_pending boolean DEFAULT true NOT NULL
 );
 
 
@@ -2560,6 +2561,13 @@ CREATE INDEX index_ews_alerts_on_cluster_id_and_status ON public.ews_alerts USIN
 
 
 --
+-- Name: index_ews_alerts_on_created_at_notification_pending; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_ews_alerts_on_created_at_notification_pending ON public.ews_alerts USING btree (created_at) WHERE notification_pending;
+
+
+--
 -- Name: index_ews_alerts_on_resolved_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3525,6 +3533,7 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261218100000'),
 ('20261204200000'),
 ('20261203200000'),
 ('20261202190000'),

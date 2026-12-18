@@ -611,6 +611,16 @@ class EwsAlert < ApplicationRecord
     severity_critical? && (alert_type_fire_detected? || alert_type_severe_drought?)
   end
 
+  # [ARCH.59 · лік 3] Постановка сповіщення — ОДИН дім для `after_create_commit` і свіпу
+  # `AlertNotificationSweepWorker` (тому публічний). Мітку `notification_pending` (дефолт бази — true)
+  # знімає лише УСПІШНИЙ `perform_async`: збій Redis лишає її, і свіп поставить сповіщення, щойно Redis
+  # повернеться. Це заміна `reliable_push` Pro, і сильніша: той буферизує в пам'яті процесу, тож смерть
+  # процесу між комітом і постановкою губила б сповіщення так само.
+  def dispatch_notifications!
+    AlertNotificationWorker.perform_async(id)
+    update_column(:notification_pending, false)
+  end
+
   private
 
   # Обидва читачі прози (`#message`, `#resolution_texts`) конвертують named-
@@ -646,10 +656,6 @@ class EwsAlert < ApplicationRecord
 
   def count_created_alert
     SilkenNet::Metrics::EWS_ALERTS_TOTAL.increment(labels: { alert_type: alert_type.to_s })
-  end
-
-  def dispatch_notifications!
-    AlertNotificationWorker.perform_async(self.id)
   end
 
   # [REAL-TIME]: Новий алерт з'являється у стрічці кластера миттєво.
