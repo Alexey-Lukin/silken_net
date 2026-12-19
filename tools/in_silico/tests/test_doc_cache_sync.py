@@ -3842,7 +3842,7 @@ CHECKS += [
     # (the tracker copies of the max DBH are pinned below)
     # the largest host stem (⚖️ 2026-10-24): lib DBH_MAX_CM read back through the cache that consumed it (the DBH axis's
     # top), against the verdict's home 01_04 §3.2 and EVERY copy of the number — the log-day
-    # sheet, the field strain sheet, the forest-access application, the tracker (HW.6 Стан and Вайс leg, HW.43), the
+    # sheet, the field strain sheet, the forest-access application, the tracker (HW.6 Стан and Вайс leg; HW.43's host-size copy left with its archive 2026-12-19), the
     # 10-23 and 10-24 ⊕ of 01_04 §3.1, SUMMARY, PIPELINE_STATUS and the in-silico README
     ("max DBH premise · the verdict's home (canon 01_04 §3.2 ⊕ → lib/constants.py DBH_MAX_CM → 107's cache)", CODIT, rf"Максимум DBH господаря — DBH ≤ {N} см, РАТИФІКОВАНО", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · log-day sheet §A.0 → 107", BENCH, rf"\| Діаметр \| DBH 38–{N} см \(того ж класу", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
@@ -3852,7 +3852,6 @@ CHECKS += [
     ("max DBH · forest-access application §2 → 107", FOREST_APP, rf"сосна \*\*DBH 38–{N} см\*\*;", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · forest-access application, the text that goes out → 107", FOREST_APP, rf"на висоті грудей від 38 до {N} см\.", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · 00_07 HW.6 Стан → 107", TRACKER, rf"максимум DBH господаря ≤ {N} см \(⚖️ 2026-10-24\)", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
-    ("max DBH · 00_07 HW.43 host size → 107", TRACKER, rf"на соснах розміру хоста \(DBH 38–{N} см,", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · the 10-23 ⊕ marker in 01_04 §3.1 → 107", CODIT, rf"з 2026-10-24 — DBH ≤ {N} см, ⊕ у §3\.2", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · SUMMARY largest host → 107", SUMMARY, rf"Canon's largest host — DBH {N} cm", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · PIPELINE_STATUS 107 row → 107", PIPELINE, rf"DBH 38–{N} cm under three barks", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
@@ -6993,7 +6992,7 @@ CHECKS += [
 # label → the number the preserved form carries (as ratified, or as its dated ⊕ wrote it). A re-run that moves one
 # of these: keep the entry, map its label in `_PRESERVED_WITHOUT_LIVE` to the row of the dated ⊕ you append beside
 # the form, and give THAT ⊕ its own row and its own entry here.
-# ⚠️ Not every pin on a preserved form is registered yet (00_07 HW.43) — a row outside this table still reads the
+# ⚠️ Not every pin on a preserved form is registered yet (00_07 DOC-T.131, the preserved-forms pins leg) — a row outside this table still reads the
 # live cache, and its drift message names the same remedy; register it here the day it is touched.
 _PRESERVED_AT = {
     # the measurement of 2026-09-26 appended to the derate verdict, 02_03 §12.1, and its ⊕ 2026-11-03 mark
@@ -7060,7 +7059,7 @@ def test_doc_matches_cache(label, doc_rel, pattern, cache_rel, resolver, tol):
                 f"form in {doc_rel} keeps {resolver.frozen}. If the re-run itself is wrong, fix the owning script and "
                 "re-run; otherwise do NOT edit the number — append a dated ⊕ beside it with the new value, give that ⊕ "
                 "its own row and its own `_PRESERVED_AT` entry, and map this label to the ⊕ row's label in "
-                "`_PRESERVED_WITHOUT_LIVE` (00_05 §7; 00_07 HW.43).")
+                "`_PRESERVED_WITHOUT_LIVE` (00_05 §7; 00_07 DOC-T.131).")
         return
     cache_val = float(resolver(C(cache_rel)))
     # The remedy is not the same for every row, so the message must not pretend it is: a `premise` row
