@@ -243,7 +243,7 @@ MacBook USB-A/C ──── STLINK-V3MINIE (Type-C) ──── SWD: CLK+DIO+R
 MacBook USB-A   ──── FT232RL                  ──── UART: TX→RX2, RX→TX2 → LoRa-E5 mini
 ```
 
-Обидва USB-кабелі підключаються до Mac одночасно. STM32CubeIDE автоматично знаходить ST-LINK; для логів — `screen /dev/cu.usbserial-* 115200` або Serial Monitor у CubeIDE.
+Обидва USB-кабелі підключаються до Mac одночасно. STM32CubeIDE автоматично знаходить ST-LINK; для логів — `screen /dev/cu.usbserial-XXX 115200` (імʼя FT232RL — з `ls /dev/cu.*` до й після його підключення: міст USB-C mini теж USB-UART, і глоб розкрився б у два аргументи) або Serial Monitor у CubeIDE.
 
 ---
 

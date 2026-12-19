@@ -38,6 +38,8 @@ esac
 
 if [ "$RDP" = "2" ]; then
   echo "⚠️  RDP Level 2 НЕЗВОРОТНІЙ (SEC.2 rollout: R&D→Pilot→Mass; спершу жертовний чип)."
+  echo "    На bench-дні L2 НЕ потрібен. Продакшн-шлях — процедура 03_05 §3.6 (чекліст, WRP → [BOOT_LOCK] → L2),"
+  echo "    а цей скрипт її не виконує: WRP не ставить і чекліста не перевіряє (00_07 SEC.2)."
   echo "    Підтвердження: набери RDP2 і Enter."
   read -r confirm
   [ "$confirm" = "RDP2" ] || { echo "скасовано"; exit 1; }

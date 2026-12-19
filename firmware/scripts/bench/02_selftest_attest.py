@@ -20,6 +20,11 @@ FAIL однозначно вказує на HAL/кремній.
 0 = PASS, N > 0 = N KAT-векторів упало. Збірку без -DCCM_SELFTEST видає відсутність
 символу в .elf, не значення.
 
+Код виходу скрипта — не значення глобала: 0 = PASS (або друк плану) · 1 = FAIL · 2 = інструмент (nm чи
+CLI не знайдено чи не запустився, nm не прочитав --elf, CLI не підключився, вивід не розпарсився) · 3 = вердикту немає (POST не біг,
+символу немає в .elf, SRAM_RST = 0). CLI — зі змінної STM32_PROGRAMMER_CLI, як у 00 і 01,
+інакше STM32_Programmer_CLI з PATH.
+
 POST BME280 (`#if defined(BME280_SELFTEST)`, образ-самотест mini несе його разом із CCM_SELFTEST)
 кличе той самий `Bme280_Sense`, що й кадр, і кладе п'ять слів: `g_bme280_post_rc` (1 = POST
 не біг, 0 = OK, < 0 — код першого кроку, що впав, `bme280.h`) і значення. PASS тут — лише
@@ -43,6 +48,7 @@ SRAM2 are erased when a system reset occurs», а скид під UR — сис�
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -71,7 +77,7 @@ BME_SYMBOLS = ("g_bme280_post_rc", "g_bme280_post_t_centi", "g_bme280_post_p_pa"
                "g_bme280_post_rh_q10", "g_bme280_post_vpd")
 BME_RC = {1: "POST не біг", -1: "NACK / збій шини", -2: "chip-id ≠ 0x60 — не BME280",
           -3: "конверсія не скінчилась у бюджет", -4: "конверсії не було (скид-патерн)"}
-PROGRAMMER = "STM32_Programmer_CLI"
+PROGRAMMER = os.environ.get("STM32_PROGRAMMER_CLI") or "STM32_Programmer_CLI"
 FLASH_OPTR = 0x58004020           # stm32wle5xx.h: FLASH_REG_BASE + OPTR (0x20)
 OPTR_SRAM_RST = 1 << 25           # FLASH_OPTR_SRAM_RST: 1 — SRAM1+2 НЕ стираються системним скидом
 
@@ -166,7 +172,15 @@ def main() -> int:
         print(PLAN)
         return 0
 
-    nm_out = subprocess.run([args.nm, args.elf], capture_output=True, text=True, check=True).stdout
+    try:
+        nm_run = subprocess.run([args.nm, args.elf], capture_output=True, text=True)
+    except OSError as e:
+        print(f"❌ {args.nm} не запустився ({e.strerror}) — ARM-тулчейн у PATH (RUNBOOK §0, «Preflight ноутбука») або --nm <шлях>")
+        return 2
+    if nm_run.returncode != 0:
+        print(f"❌ {args.nm} не прочитав {args.elf} (exit {nm_run.returncode}) — шлях до .elf відносно поточного каталогу:\n{nm_run.stderr[-300:]}")
+        return 2
+    nm_out = nm_run.stdout
     connect = (["-c", "port=SWD", "mode=UR"] + ([f"sn={args.sn}"] if args.sn else [])
                + ([f"freq={args.freq}"] if args.freq is not None else []))
     names, flag = (BME_SYMBOLS, "-DBME280_SELFTEST") if args.bme else (SYMBOLS, "-DCCM_SELFTEST")
@@ -180,7 +194,12 @@ def main() -> int:
             return 3
         addrs[name] = addr
     reads = [arg for addr in (FLASH_OPTR, *addrs.values()) for arg in ("-r32", f"0x{addr:08X}", "4")]
-    run = subprocess.run([PROGRAMMER, *connect, *reads], capture_output=True, text=True)
+    try:
+        run = subprocess.run([PROGRAMMER, *connect, *reads], capture_output=True, text=True)
+    except OSError as e:
+        print(f"❌ {PROGRAMMER} не запустився ({e.strerror}) — STM32_PROGRAMMER_CLI=<шлях до самого файлу CLI> або CLI у PATH "
+              "(RUNBOOK §0, «Preflight ноутбука»)")
+        return 2
     if run.returncode != 0:
         print(f"❌ CLI не підключився (exit {run.returncode}) — зонд, NRST джиґа, живлення, частота SWD (--freq):\n{run.stdout[-300:]}")
         return 2
