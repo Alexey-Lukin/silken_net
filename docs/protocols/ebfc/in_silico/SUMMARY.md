@@ -703,7 +703,7 @@ snow or rime on the radome; the temperature INSIDE the capsule is the thermocoup
 
 ## HW.33 — The Bayonet Collar's Running Clearance (script 82)
 
-Canon home → [`02_02 §4.4`](../../../02_02_Blind_Mate_Pogo_Pin_Interface.md); decision → `00_07` HW.33 / HW.9 root package.
+Canon home → [`02_02 §4.4`](../../../02_02_Blind_Mate_Pogo_Pin_Interface.md); decision → `00_07` HW.33 / HW.9 root package. [⊕ 2026-12-19: the collar left with the flange (Б2; `02_01 §3.5`, ⊕ 2026-12-06 in the 2026-09-14 order inset: the collar and the flange belonged to the anchor); HW.33's collar leg is cut (DOC-T.134, tag `pre-hw33-collar-cut-2026-12-19`) and HW.9's root package left with HW.9's narrowing on 2026-12-14]
 
 The collar that carries the bayonet lugs grows on the Ti flange inside the radome's socket band, and the radial gap
 between its outer face and the PEEK band's inner wall is the one member of the board's radial chain no artefact
@@ -732,7 +732,7 @@ creep of the band. (`mechanical/collar_running_clearance.json` → `thermal_clos
 ## HW.33 — The O-ring's Own Reaction: Parker's Band over the Squeeze Window (script 88)
 
 Canon home → [`02_02 §3.2`](../../../02_02_Blind_Mate_Pogo_Pin_Interface.md) (the band); consequences → `02_02 §3.5` (rim
-clamp) and `02_02 §4.4` (collar wall); decision → `00_07` HW.33.
+clamp) and `02_02 §4.4` (collar wall); decision → `00_07` HW.33. [⊕ 2026-12-19: the collar wall left with the flange (Б2; `02_02 §3.5` and `§4.4` are tombstones), the rim-clamp requirement is an input of the capsule-mount submission (`02_02 §4.1` ⊕); HW.33's collar leg is cut (DOC-T.134, tag `pre-hw33-collar-cut-2026-12-19`)]
 
 Canon had no O-ring compression force: `52` sized the rim clamp with a «deliberately generous» 100 N, `73` judged the
 collar wall against that bound, and `87`'s premise (A) needs a reaction from below. Script 88 reads Parker ORD 5700
