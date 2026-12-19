@@ -409,8 +409,11 @@ volatile uint32_t soldier_unix_ts_local_tick = 0;
 // state (як soldier_unix_ts сьогодні; під soldier_unix_ts у Standby CCM-збірки
 // зарезервовано DR16 — ⚖️ 2026-10-13, 03_01 §2.3.2): гине з SRAM у RTC-only сні (клас Standby, 00_07 FW.54) / VBAT-loss і
 // відновлюється наступним маяком (≤15 хв) — RTC DR і Flash-KV не потрібні
-// (бюджет DR практично повний, 03_01 §2). Гейт INERT: фліп = bench WUT-армінг
-// (SEC.15/FW.49); математика вікон/слотів — common/tdma_schedule.h.
+// (бюджет DR практично повний, 03_01 §2). Гейт INERT: фліп — за передумовами
+// детермінованості (ts_frac, флаш поступається вікнам, місткість слотів) і
+// пускачем потреби 00_07 ARCH.26 (🌿, ⚖️ 2026-12-19); армінг WUT SEC.15/FW.49 —
+// умова можливості; TDMA тоді заміняє зсув періоду WUT (03_01 §1.10);
+// математика вікон/слотів — common/tdma_schedule.h.
 #ifndef ARCH26_TDMA_ENABLED
 #define ARCH26_TDMA_ENABLED       0
 #endif
@@ -425,11 +428,11 @@ static TdmaSchedule g_tdma_schedule = {0u, 0u, 0u, 0u};
 // мінімізує СВІЙ бік — преамбула 4 с ≈ 0.6 Дж («останній зойк») за
 // дворівневим Vcap-гейтом (FW.42-патерн). Поріг 4500 на VDDA живого МК недосяжний
 // за будь-якого тракту живлення (03_01 §1.4) → extended-half чесно fail-closed.
-// Гейт INERT (окремий від L2 — фліпи незалежні): фліп = bench WUT-армінг
-// @ T_sniff + PPK2 CAD-профіль (00_07 ARCH.26). OnCadDone стрельне лише
+// Гейт INERT (окремий від L2 — гейти розведені, пускач спільний): фліп —
+// за пускачем 00_07 ARCH.26 (🌿), @ T_sniff + PPK2 CAD-профіль. OnCadDone стрельне лише
 // після реєстрації RadioEvents_t на HAL-фазі (FW.46, доля OnRxDone).
 #ifndef ARCH26_CAD_ENABLED
-#define ARCH26_CAD_ENABLED        0  // 🟡 фліп = bench (compile-lane: -D через hal_check_ccm)
+#define ARCH26_CAD_ENABLED        0  // 🌿 фліп — пускач ARCH.26 (compile-lane: -D через hal_check_ccm)
 #endif
 #if ARCH26_CAD_ENABLED
 // [FW.61] Власних LORA_PANIC_{SF,BW,CR,TX_POWER} тут БІЛЬШЕ НЕМА — PANIC їде
@@ -2657,7 +2660,8 @@ int main(void)
                     // [ARCH.26 L2] Байти 5..8 — слот-розкладка синхронних
                     // вікон. Parse fail-closed (нулі/сміття → disabled);
                     // наступне вікно = Tdma_Next_Window_Start(&g_tdma_schedule,
-                    // Wall_Seconds_Now()) → вхід для WUT-армінгу (bench).
+                    // Wall_Seconds_Now()) → вхід для WUT-армінгу, коли TDMA прокинеться
+                    // (00_07 ARCH.26; тоді він заміняє зсув періоду WUT — 03_01 §1.10).
                     (void)Tdma_Parse_Beacon_Bytes(&decrypted_rx_payload[5],
                                                   &g_tdma_schedule);
 #endif

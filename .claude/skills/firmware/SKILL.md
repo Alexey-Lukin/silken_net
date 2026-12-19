@@ -62,6 +62,7 @@ points, it does not restate (so it can't drift). Verify a fact at its home befor
 31. A dw that a reset or a power loss tore mid-program can read on WL with an ECC double error — `FLASH_ECCR.ECCD` and an NMI — and the vendor `Default_Handler` spins, so the readers of runtime-written pages go through `Silken_Flash_Read_Dw` (`firmware/common/flash_eccd.h`), which returns 0 for it — and the mruby VM reads raw, so boot walks the contract page first
 32. In the cycle the ADC lives only inside the `Soldier_Adc_Power_Up()` … `Soldier_Adc_Power_Down()` bracket around the reads — Stop 2 resets the ADC, so `Power_Up` re-inits and recalibrates it every cycle from a RESET handle, and `Power_Down` is `HAL_ADC_DeInit`; a new reader of `hadc` or a new path into sleep (the pilot logger's cycle) takes the same bracket
 33. Stop 2 is a peripheral reset on WL: a peripheral outside RM0461 §5.4.9's preserved list, and not usable in Stop 2 per Table 37, wakes with reset registers while its HAL handle still says READY — so every such peripheral the cycle uses after a STOP2 wake is re-initialized on that wake
+34. The WUT arming that the bench day writes rewrites WUTR on EVERY cycle with a random offset — next period = P + U(−J, +J) from the HRNG, J = min(180 s, P/8) for now (a model number, final together with the period — SILENCE-1 · FW.49) — never the ST template's arm-once auto-reload, and outside TDMA the wake grid is never aligned to the beacon calendar
 
 <!-- /FIRMWARE-GOTCHAS-INDEX -->
 

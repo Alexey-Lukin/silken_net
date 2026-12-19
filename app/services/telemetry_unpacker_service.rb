@@ -265,7 +265,8 @@ class TelemetryUnpackerService < ApplicationService
   end
 
   # Гістограма — розподіл без атрибуції (мітка дерева неможлива за кардинальністю), тож вузол називає лог:
-  # лише на ненульовому відхиленні, щоб чесний вузол у сталому каденсі не шумів.
+  # лише на ненульовому відхиленні, щоб чесний вузол у сталому каденсі не шумів (зі зсувом періоду WUT —
+  # ⚖️ 2026-12-19, 03_01 §1.10 — пробудження без кадру шумітимуть і в чесного; строгість — 00_07 SEC.42).
   def observe_ema_deviation(frame, prev, deviation)
     SilkenNet::Metrics::TELEMETRY_EMA_RECURRENCE_DEVIATION
       .observe(deviation.abs, labels: { side: Telemetry::EmaRecurrence.side(deviation) })
