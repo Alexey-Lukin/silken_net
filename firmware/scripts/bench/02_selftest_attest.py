@@ -20,8 +20,8 @@ FAIL однозначно вказує на HAL/кремній.
 0 = PASS, N > 0 = N KAT-векторів упало. Збірку без -DCCM_SELFTEST видає відсутність
 символу в .elf, не значення.
 
-Код виходу скрипта — не значення глобала: 0 = PASS (або друк плану) · 1 = FAIL · 2 = інструмент (nm чи
-CLI не знайдено чи не запустився, nm не прочитав --elf, CLI не підключився, вивід не розпарсився) · 3 = вердикту немає (POST не біг,
+Код виходу скрипта — не значення глобала: 0 = PASS (або явний --plan) · 1 = FAIL · 2 = інструмент (без
+--elf, nm чи CLI не знайдено чи не запустився, nm не прочитав --elf, CLI не підключився, вивід не розпарсився) · 3 = вердикту немає (POST не біг,
 символу немає в .elf, SRAM_RST = 0). CLI — зі змінної STM32_PROGRAMMER_CLI, як у 00 і 01,
 інакше STM32_Programmer_CLI з PATH.
 
@@ -170,7 +170,7 @@ def main() -> int:
         return self_check()
     if args.plan or not args.elf:
         print(PLAN)
-        return 0
+        return 0 if args.plan else 2
 
     try:
         nm_run = subprocess.run([args.nm, args.elf], capture_output=True, text=True)

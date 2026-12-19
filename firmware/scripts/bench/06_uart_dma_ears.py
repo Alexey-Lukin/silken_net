@@ -16,6 +16,9 @@ NDTR-reload).
 тож attach безпечний, а main loop і drain читача цих лічильників не
 торкаються. Хост грає роль модема (USB-UART 3.3В → USART1 RX); AT-балачку
 плати у відповідь скрипт ігнорує.
+
+Код виходу: 0 = підтверджено (або явний --plan) · 1 = кремній розійшовся з host-доведеною логікою
+(знахідка) · 2 = вердикту немає (без --port, інструмента, проби, адрес символів чи сигналу на RX немає).
 """
 
 from __future__ import annotations
@@ -148,14 +151,14 @@ def main() -> int:
 
     if args.plan or not args.port:
         print(PLAN)
-        return 0
+        return 0 if args.plan else 2
 
     try:
         import serial  # type: ignore
         from pyocd.core.helpers import ConnectHelper  # type: ignore
     except ImportError as exc:
         print(f"❌ бракує інструмента ({exc.name}) — pip install pyserial pyocd; або --plan")
-        return 1
+        return 2
 
     session = ConnectHelper.session_with_chosen_probe(
         target_override=args.target, options={"connect_mode": "attach"})
@@ -175,7 +178,7 @@ def main() -> int:
         if not (wraps_addr and buf_addr):
             print("❌ адреси uart_rx_wraps/uart_rx_buf не знайдено — "
                   "дай --elf із символами або --addr-wraps/--addr-buf з map")
-            return 1
+            return 2
 
         ser.reset_input_buffer()  # AT-балачка плати нас не цікавить
 

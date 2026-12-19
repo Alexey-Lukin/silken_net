@@ -10,6 +10,13 @@ PARITY-COMPLETE → heap/stack звіт) — скрипт чіпляється �
 
     05_parity_dump.py --plan                       # кроки
     05_parity_dump.py --port /dev/cu.usbserial-XXX # дамп + вердикт (FT232RL на J1-13 mini)
+    05_parity_dump.py --self-check                 # збирач раунду й вердикт на фейковому порті
+
+Код виходу: 0 = кремній ≡ host (або явний --plan) · 1 = КРЕМНІЙ ≠ host — два раунди однакові між
+собою, але не голдену (знахідка) · 2 = вердикту немає (без --port, pyserial чи голдена немає,
+голден порожній, маркери не прийшли, PARITY-ABORT на платі, раунди різняться між собою чи несуть
+U+FFFD — це транспорт UART, не кремній: кожен раунд стартує з того самого стану, тож мусить
+повторюватись байт у байт).
 
 Голден: firmware/build-sim/host.txt (народжує qemu_parity.sh — host-нога
 працює і без локального qemu). byte-exact → FW.55 остаточно, а з ним — залишок на кремнії
@@ -19,7 +26,9 @@ PARITY-COMPLETE → heap/stack звіт) — скрипт чіпляється �
 from __future__ import annotations
 
 import argparse
+import contextlib
 import difflib
+import io
 import sys
 from pathlib import Path
 
@@ -58,11 +67,11 @@ def collect_round(ser) -> tuple[list[str], list[str]] | None:
             cases.clear()
             in_round = True
             continue
+        if line.startswith("PARITY-ABORT"):  # і до першого BEGIN: фолт плати, а не «порт мовчить»
+            print("❌ плата зловила фолт/VM-збій — дивись маркер вище")
+            sys.exit(2)
         if not in_round:
             continue
-        if line.startswith("PARITY-ABORT"):
-            print("❌ плата зловила фолт/VM-збій посеред раунду — дивись маркер вище")
-            sys.exit(2)
         if line.startswith("C"):
             cases.append(line)
             continue
@@ -78,6 +87,52 @@ def collect_round(ser) -> tuple[list[str], list[str]] | None:
             return (cases, fit)
 
 
+def judge(first: list[str], second: list[str] | None, golden: list[str]) -> int:
+    """0 = перший раунд ≡ непорожньому голдену; 1 = другий раунд повторив перший, а голдену ні;
+    2 = вердикту немає: голден порожній, другого раунду немає, раунди різні чи несуть U+FFFD."""
+    if not golden:
+        return 2
+    if first == golden:
+        return 0
+    if second is None or second != first or any("\ufffd" in ln for ln in first):
+        return 2
+    return 1
+
+
+def self_check() -> int:
+    class FakeSerial:
+        def __init__(self, lines):
+            self.lines = [ln.encode() + b"\n" for ln in lines]
+
+        def readline(self):
+            return self.lines.pop(0) if self.lines else b""
+
+    # приєднання посеред попереднього раунду: його хвіст і COMPLETE — не наш раунд
+    stream = ["C7 tail", "PARITY-COMPLETE", "PARITY-STACK 1", "PARITY-HEAP 1", "boot noise",
+              "PARITY-BEGIN", "C1 x", "PARITY-BEGIN", "C1 a", "C2 b", "PARITY-COMPLETE",
+              "PARITY-STACK 812", "PARITY-HEAP 4096"]  # другий BEGIN починає раунд наново
+    with contextlib.redirect_stdout(io.StringIO()):  # збирач друкує потік — гейтові він не потрібен
+        cases, fit = collect_round(FakeSerial(stream))
+        silent = collect_round(FakeSerial(["PARITY-BEGIN", "C1 a"]))  # тиша посеред раунду
+        aborts = []
+        for s in (["PARITY-BEGIN", "C1 a", "PARITY-ABORT hardfault"], ["PARITY-ABORT hardfault"]):
+            try:
+                collect_round(FakeSerial(s))
+                aborts.append(None)
+            except SystemExit as e:
+                aborts.append(e.code)
+    assert cases == ["C1 a", "C2 b"] and fit == ["PARITY-STACK 812", "PARITY-HEAP 4096"], (cases, fit)
+    assert silent is None and aborts == [2, 2], (silent, aborts)  # ABORT і до першого BEGIN
+    g = ["C1 a", "C2 b"]
+    assert judge(g, None, g) == 0                                 # ≡ голдену
+    assert judge(["C1 a", "C2 X"], ["C1 a", "C2 X"], g) == 1      # двічі однаково, але не голдену — знахідка
+    assert judge(["C1 a", "C2 X"], ["C1 a", "C2 Y"], g) == 2      # раунди різні — транспорт
+    assert judge(["C1 a", "C2 \ufffd"], ["C1 a", "C2 \ufffd"], g) == 2  # битий байт — транспорт
+    assert judge(["C1 a"], None, g) == 2 and judge([], [], []) == 2       # без другого раунду · порожня множина
+    print("✅ self-check: збирач раунду (шум · тиша · ABORT) і вердикт (зокрема порожня множина)")
+    return 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--port")
@@ -86,33 +141,48 @@ def main() -> int:
                    help="на РЯДОК; кейс на 16 МГц soft-double — секунди")
     p.add_argument("--golden", type=Path, default=GOLDEN)
     p.add_argument("--plan", action="store_true")
+    p.add_argument("--self-check", action="store_true")
     args = p.parse_args()
 
+    if args.self_check:
+        return self_check()
     if args.plan or not args.port:
         print(PLAN)
-        return 0
+        return 0 if args.plan else 2
 
     try:
         import serial  # type: ignore
     except ImportError:
         print("❌ pyserial не встановлено (pip install pyserial) — або --plan")
-        return 1
+        return 2
 
     if not args.golden.exists():
         print(f"❌ голден відсутній: {args.golden} — спершу firmware/scripts/qemu_parity.sh")
-        return 1
+        return 2
     golden = [ln for ln in args.golden.read_text().splitlines() if ln.startswith("C")]
+    if not golden:
+        print(f"❌ голден без жодного кейсу: {args.golden} — порожній дамп дорівнював би порожньому, "
+              "і PASS був би на нулі предмета; перегенеруй qemu_parity.sh")
+        return 2
 
     with serial.Serial(args.port, args.baud, timeout=args.timeout) as ser:
         round_ = collect_round(ser)
-
-    if round_ is None:
-        print("❌ маркери не прийшли — перевір порт/прошивку (00_flash.sh) і baud")
+        if round_ is None:
+            print("❌ маркери не прийшли — перевір порт/прошивку (00_flash.sh) і baud")
+            return 2
+        cases, fit = round_
+        second = None
+        if cases != golden:
+            print("… розбіжність — збираю другий раунд, щоб відрізнити транспорт UART від кремнію")
+            again = collect_round(ser)
+            second = again[0] if again else None
+    code = judge(cases, second, golden)
+    if code == 2:
+        print(f"❌ вердикту немає: {'другий раунд не прийшов' if second is None else 'раунди різняться між собою чи несуть битий байт'}"
+              " — це транспорт UART (дріт, GND, baud), не кремній; повтори")
         return 2
-    cases, fit = round_
-
-    if cases != golden:
-        print(f"❌ КРЕМНІЙ ≠ host: дамп розійшовся ({len(cases)} ↔ {len(golden)} ліній) — "
+    if code == 1:
+        print(f"❌ КРЕМНІЙ ≠ host: два раунди однакові між собою й розходяться з голденом ({len(cases)} ↔ {len(golden)} ліній) — "
               f"це знахідка рівня FW.7/FW.19, неси diff у 00_07:")
         sys.stdout.writelines(difflib.unified_diff(
             golden, cases, "host_golden", "wle5_silicon", lineterm=""))
