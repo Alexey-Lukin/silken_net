@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.13.0](https://github.com/Alexey-Lukin/silken_net/compare/v0.12.0...v0.13.0) (2026-12-19)
+
+
+### Features
+
+* **ARCH.59 · лік 3:** стійка постановка сповіщення алерту — мітка в рядку й свіп замість reliable_push ([8fa6f0f](https://github.com/Alexey-Lukin/silken_net/commit/8fa6f0f2ddb0e728c92ab7537413b603829dc4eb))
+
+
+### Bug Fixes
+
+* **ARCH.59 · лік 3:** знахідки адверсара — кеш бейджа до постановки, свіп без ретраю, міграція надвоє ([5ff3b66](https://github.com/Alexey-Lukin/silken_net/commit/5ff3b664d6f1ff691d965227495a89a57a90337c))
+* **deps:** crass 1.0.9 → 1.0.10 — GHSA-r354-rvfx-wqvc увійшла в ruby-advisory-db, scan_ruby червонив main; карантин знято виміром артефакту ([02f81c6](https://github.com/Alexey-Lukin/silken_net/commit/02f81c69bc54b8a2d7222dd4cbc241ef4260dfb3))
+* **OPS.22 · code-scanning #658 #659:** repo_advisory_sweep — імʼя файлу кешу явно базове ([10fc5ab](https://github.com/Alexey-Lukin/silken_net/commit/10fc5abae699dac452fc37d0cf640dc97e6c06b4))
+
 ## [0.12.0](https://github.com/Alexey-Lukin/silken_net/compare/v0.11.0...v0.12.0) (2026-12-18)
 
 
