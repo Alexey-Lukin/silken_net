@@ -534,7 +534,9 @@ rb_dark() {
 # READ-інвентар 107 клауз і вимір периметра — корпус естафет; повні тексти — тег корпусу pre-reroot-memory-merge-2026-12-03).
 # 2026-12-11: 189 → 190 — журнал-двійник `log_purchase_runbook` (тіла уроків кошиків, виселені з
 # `project_02c_purchase_runbook`: дім переріс робочу стелю `--audit`).
-CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-190}
+# 2026-12-20: 190 → 191 — журнал-двійник `log_founder_rodovid` (абзац родоводу, виселений з `user_life_context`:
+# старт-член core стояв над стелею старту `--package`).
+CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-191}
 
 # Index reach — DERIVED, never a constant, and the reason is a correction to an
 # earlier draft of this very block. Reach and corpus size count different
