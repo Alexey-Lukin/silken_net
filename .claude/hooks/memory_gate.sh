@@ -3299,6 +3299,24 @@ RUBY
   fi
   rm -rf "$root/handoff"
 
+  # 32i. Threads at start (⚖️ 2026-12-20, DOC-T.129): a due date and a founder-turn row print, a closed
+  #      row does not, an unrecognised «далі» is counted, and no threads file means no block — both
+  #      directions, or the line proves nothing. Synthetic rows only: the real table is private.
+  { printf '| ключ | кому | предмет | надіслано | нагадування | відповідь | далі | хід | нога | ціна |\n|---|---|---|---|---|---|---|---|---|---|\n'
+    printf '| FIXT.1/due-1 | a | fixture-due | 2000-01-01 | — | — | 2000-01-02 нагадати | їхній (x) | FIXT.1 | — |\n'
+    printf '| FIXT.1/mine-1 | b | fixture-mine | 2000-01-01 | — | — | чекаємо слова | founder | FIXT.1 | — |\n'
+    printf '| FIXT.1/closed-1 | c | fixture-closed | 2000-01-01 | — | — | 2000-01-02 | закрито: так | FIXT.1 | — |\n'; } >"$d/log_letter_threads.md"
+  out=$(env MEMORY_GATE_SELFTEST=1 MEMORY_GATE_DIR="$d" MEMORY_GATE_REPO="$d.repo" bash "$SELF" --package 02a 2>&1)
+  rm -f "$d/log_letter_threads.md"
+  none=$(env MEMORY_GATE_SELFTEST=1 MEMORY_GATE_DIR="$d" MEMORY_GATE_REPO="$d.repo" bash "$SELF" --package 02a 2>&1)
+  if printf '%s' "$out" | grep -q 'дата дії настала: 1 · у founder-а: 1' && printf '%s' "$out" | grep -q 'FIXT.1/due-1' &&
+     printf '%s' "$out" | grep -q 'FIXT.1/mine-1' && ! printf '%s' "$out" | grep -q 'FIXT.1/closed-1' &&
+     printf '%s' "$out" | grep -q 'їх не бачить: 1 із 2 живих' && ! printf '%s' "$none" | grep -q 'ТРЕДИ ЛИСТУВАННЯ'; then
+    pass=$((pass+1)); printf '  ok    %s\n' "--package prints due and founder threads, skips closed, counts unrecognised, silent without the file"
+  else
+    fail=$((fail+1)); printf '  FAIL  %s\n%s\n' "--package prints due and founder threads, skips closed, counts unrecognised, silent without the file" "$(printf '%s' "$out" | sed 's/^/         | /')"
+  fi
+
 # 33a-33c [DOC-T.120] Index form: a hub and the journal that DECLARES itself its twin are
 # one home. The extension must not mute a real duplicate, so the undeclared pair stays red.
 _st_par='Seven quiet ravens counted every granite stone along the winding northern river before the early autumn frost arrived over the silent valley this year'
@@ -3730,6 +3748,30 @@ print_relays = lambda do
     puts format("  %5.1f kB  %s  %s", File.size(f) / 1000.0, h < 48 ? format("%3.0f год тому", h) : format("%3.0f дн тому", h / 24), File.basename(f))
   end
 end
+# [⚖️ founder 2026-12-20 «Лише в треді (Recommended)», 00_07 DOC-T.129 — подання v2, рішення 2] Дата
+# нагадування, що чекає «так» і Send founder-а, живе лише в рядку треду (`log_letter_threads`, колонка
+# «далі» — датою першою), а умова 2 спільної рекомендації П2 («стан читає команда, не око … друкується
+# в мить читання») носія в мить читання не мала: читач жив однорядковиком у файлі памʼяті й точною
+# рівністю колонки «хід» губив 12 рядків із 84 (серед них розмитнення посилки Mouser). Тут — та сама
+# логіка, що в читачі файлу (членство за словом на початку «хід» або після «·»), лише два кошики, що
+# просять дії, і рядок самооголошення. Стеля: «далі» без розпізнаної форми (дата · — · ⏸ · за тригером)
+# «дата настала» не бачить — рядок нижче каже, скільки таких; клітинка з `|` усередині зсуває колонки.
+THREADS = "log_letter_threads.md"
+print_threads = lambda do
+  f = File.join(dir, THREADS)
+  return unless File.exist?(f)
+  require "date"
+  rows = File.readlines(f).grep(/^\| [A-Z0-9.-]+\//).map { _1.split("|").map(&:strip) }
+  who = ->(r, w) { r[8].to_s.match?(/(?:\A|·\s*)#{w}/) }
+  live = rows.reject { who.(_1, "закрито") }
+  today = Date.today.iso8601
+  due = live.select { |r| r[7].to_s =~ /\A\d{4}-\d\d-\d\d/ && r[7][0, 10] <= today }
+  mine = live.select { who.(_1, "founder") }
+  blind = live.count { _1[7].to_s !~ /\A(\d{4}-\d\d-\d\d|—|⏸|за тригером)/ }
+  puts "ТРЕДИ ЛИСТУВАННЯ · дата дії настала: #{due.size} · у founder-а: #{mine.size} — дата нагадування живе лише в таблиці тредів (⚖️ 2026-12-20, 00_07 DOC-T.129)"
+  (due | mine).each { |r| puts format("  %-22s далі %-10s %s", r[1], r[7].to_s[0, 10], r[3].to_s[0, 60]) }
+  puts "  «далі» без розпізнаної форми — «дата настала» їх не бачить: #{blind} із #{live.size} живих; повний читач — команда в шапці #{THREADS}"
+end
 path = File.join(dir, reg)
 abort "PKGREG #{reg} is missing — no package to print" unless File.exist?(path)
 SLUG = /\b(?:user|feedback|project|reference)_[a-z0-9_]+/
@@ -3756,6 +3798,7 @@ if ARGV.empty?
   end
   puts "виклик: --package <секції · модуль · ID пункту>   напр. --package 01a 02a · --package 02 · --package HW.9"
   print_relays.()
+  print_threads.()
   exit 0
 end
 
@@ -3836,6 +3879,7 @@ unless heavy.empty?
   puts "⚠ ДОГЛЯД · #{heavy.size} старт-членів ≥ #{kb.(warn).strip}: їх платить КОЖНА сесія цих секцій — евікція тіл у log_*-двійник або переїзд у event; обирає READ (00_07 DOC-T.120)"
 end
 print_relays.()
+print_threads.()
 RUBY
     ;;
   --stale-state)
