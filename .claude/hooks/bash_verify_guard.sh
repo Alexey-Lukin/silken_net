@@ -71,6 +71,10 @@ if [[ "${1:-}" == "--selftest" ]]; then
   # case that merely contains `git add` depend on what is mid-computation. Default the
   # battery to CLEAN; the H block exports the dirty value for its own arm.
   export BASHGUARD_CACHE_DIRTY=clean
+  # Rule K measures the REAL tracker into the REAL git dir on every `git push` — and rule E's
+  # cases push. Default the battery to a tracker that does not exist (K steps aside) and a
+  # throwaway state; the K block points both at fixtures for its own arms.
+  export BASHGUARD_GIANT_TRACKER="$TMPDIR/no-such-tracker" BASHGUARD_GIANT_STATE="$TMPDIR/giant-default-base"
   trap 'rm -rf "$TMPDIR"' EXIT
   self="$0"; fails=0; n=0
   # 4th arg = the `run_in_background` flag (default false). It exists because
@@ -96,6 +100,7 @@ if [[ "${1:-}" == "--selftest" ]]; then
     elif [[ "$out" == *"additionalContext"* ]]; then
       got="warn"
       [[ "$out" == *"OPS.41"* ]] && got="warn-i"
+      [[ "$out" == *"DOC-T.129"* ]] && got="warn-k"
     fi
     if [[ "$got" == "$expect" ]]; then
       printf '  ✓ %-36s %s\n' "$name" "$got"
@@ -567,11 +572,90 @@ body with `01_02:177` inside"'
   elif (( cdt < 1000 )); then printf '  ✓ %-36s %s ms CPU < 1000\n' "J: …and is judged within budget" "$cdt"
   else printf '  ✗ %-36s took %s ms CPU (budget 1000)\n' "J: …and is judged within budget" "$cdt"; fails=$((fails + 1)); fi
 
+  # ── rule K · both arms + the state it leaves + the archive edge [DOC-T.129] ──
+  # Synthetic fixtures: `FIXT` IDs (not a tracker family — rule I's battery says why) and
+  # bodies of filler sized in KiB. An item of N KiB weighs N*1024 + 25 bytes: its heading
+  # line `#### FIXT.n — fixture` is 24 (the dash is 3 bytes) plus the body's newline. Each arm
+  # owns its tracker and state; the state checks count as cases, so a rule that warned
+  # correctly but never wrote its state cannot pass as silence.
+  kt() {  # kt <file> <ID> <KiB> … [archive <ID> <KiB> …]
+    local f=$1; shift
+    printf '# t\n\n## §00a · x\n\n' > "$f"
+    while (( $# )); do
+      if [[ "$1" == archive ]]; then printf '## 🗄️ Архів\n\n' >> "$f"; shift; continue; fi
+      printf '#### %s — fixture\n' "$1" >> "$f"
+      head -c $(( $2 * 1024 )) /dev/zero | tr '\0' a >> "$f"; printf '\n' >> "$f"; shift 2
+    done
+  }
+  ks() { local f=$1; shift; printf '#\tv1\n' > "$f"; while (( $# )); do printf '%s\t%s\n' "$1" $(( $2 * 1024 + 25 )) >> "$f"; shift 2; done; }
+  kcase() {  # kcase <name> <expect> <tracker> <state> <command>
+    export BASHGUARD_GIANT_TRACKER=$3 BASHGUARD_GIANT_STATE=$4
+    t "$1" "$2" "$5"
+    export BASHGUARD_GIANT_TRACKER="$TMPDIR/no-such-tracker" BASHGUARD_GIANT_STATE="$TMPDIR/giant-default-base"
+  }
+  kcheck() {  # kcheck <name> has|hasnot <file> <fixed string>
+    local name=$1 mode=$2 f=$3 s=$4 ok=1; n=$((n + 1))
+    if grep -qF -- "$s" "$f" 2>/dev/null; then [[ "$mode" == has ]] || ok=0; else [[ "$mode" == hasnot ]] || ok=0; fi
+    if (( ok )); then printf '  ✓ %-36s %s\n' "$name" "$mode"
+    else printf '  ✗ %-36s want %s «%s» in %s: %s\n' "$name" "$mode" "$s" "${f##*/}" "$(tr '\n\t' '| ' < "$f" 2>/dev/null)"; fails=$((fails + 1)); fi
+  }
+  K=$TMPDIR/k; mkdir -p "$K"
+  kt "$K/1.md" FIXT.1 45; ks "$K/1.base" FIXT.1 30
+  kcase "K: +15 KiB over the base warns" warn-k "$K/1.md" "$K/1.base" 'git push origin main'
+  kcheck "K: …the base rose to the size" has "$K/1.base" $'FIXT.1\t'"$((45 * 1024 + 25))"
+  kcheck "K: …the crossing is in the log" has "$K/1.base-log" $'\tWARN\tFIXT.1\t'"$((45 * 1024 + 25))"$'\t'"$((30 * 1024 + 25))"
+  kcase "K: the same tree pushed again: silent" silent "$K/1.md" "$K/1.base" 'git push'
+  kt "$K/2.md" FIXT.1 45; ks "$K/2.base" FIXT.1 40
+  kcase "K: +5 KiB stays silent" silent "$K/2.md" "$K/2.base" 'git push origin main'
+  kt "$K/3.md" FIXT.1 30 FIXT.2 31; ks "$K/3.base" FIXT.1 30
+  kcase "K: a new item ≥ 30 KiB warns" warn-k "$K/3.md" "$K/3.base" 'git push'
+  kt "$K/4.md" FIXT.1 45
+  kcase "K: the first push seeds silently" silent "$K/4.md" "$K/4.base" 'git push'
+  kcheck "K: …and the seed holds the giant" has "$K/4.base" $'FIXT.1\t'"$((45 * 1024 + 25))"
+  kt "$K/4.md" FIXT.1 56
+  kcase "K: …then +11 KiB on the seed warns" warn-k "$K/4.md" "$K/4.base" 'cd /x && git push origin main'
+  kt "$K/5.md" FIXT.1 45; ks "$K/5.base" FIXT.1 30
+  kcase "K: a non-push command stays silent" silent "$K/5.md" "$K/5.base" 'git status --short'
+  kcase "K: a push named after ; in -m: silent" silent "$K/5.md" "$K/5.base" 'git commit -m "fix; git push later"'
+  kcase "K: a push in a heredoc body: silent" silent "$K/5.md" "$K/5.base" $'git commit -F - <<\'EOF\'\nmsg\ngit push origin main\nEOF'
+  kcase "K: git push --dry-run: silent" silent "$K/5.md" "$K/5.base" 'git push --dry-run origin main'
+  kcase "K: git push -n: silent" silent "$K/5.md" "$K/5.base" 'git push -n origin main'
+  kcheck "K: …and none touched the state" has "$K/5.base" $'FIXT.1\t'"$((30 * 1024 + 25))"
+  kcase "K: git -C <dir> push warns" warn-k "$K/5.md" "$K/5.base" 'git -C . push origin main'
+  kt "$K/7.md" FIXT.1 10 archive FIXT.9 60; ks "$K/7.base" FIXT.1 10
+  kcase "K: a giant in the archive: silent" silent "$K/7.md" "$K/7.base" 'git push'
+  kcheck "K: …and it stays out of the state" hasnot "$K/7.base" 'FIXT.9'
+  ks "$K/8.base" FIXT.1 30
+  kcase "K: no tracker to read: silent" silent "$K/absent.md" "$K/8.base" 'git push'
+  kcheck "K: …and the state is left whole" has "$K/8.base" $'FIXT.1\t'"$((30 * 1024 + 25))"
+  kt "$K/9.md" FIXT.1 35 FIXT.3 31; ks "$K/9.base" FIXT.1 60 FIXT.2 40 FIXT.3 31
+  kcase "K: a shrunk item stays silent" silent "$K/9.md" "$K/9.base" 'git push'
+  kcheck "K: …keeps its base (rises only)" has "$K/9.base" $'FIXT.1\t'"$((60 * 1024 + 25))"
+  kcheck "K: …and its drop is logged" has "$K/9.base-log" $'\tDROP\tFIXT.1\t'"$((60 * 1024 + 25))"
+  kcheck "K: an item gone from the tracker leaves" hasnot "$K/9.base" 'FIXT.2'
+  kcase "K: the shrunk tree pushed again: silent" silent "$K/9.md" "$K/9.base" 'git push'
+  n=$((n + 1)); kd=$(grep -c $'\tDROP\tFIXT.1\t' "$K/9.base-log" 2>/dev/null)
+  if [[ "$kd" == 1 ]]; then printf '  ✓ %-36s %s\n' "K: …the drop is logged once, not per push" "1"
+  else printf '  ✗ %-36s %s DROP lines\n' "K: …the drop is logged once, not per push" "$kd"; fails=$((fails + 1)); fi
+  # An unwritable state must not be claimed raised: the warning says so instead. A read-only
+  # FILE, not a directory, and skipped under root — root writes through both.
+  n=$((n + 1))
+  if [[ "$(id -u)" == 0 ]]; then printf '  ✓ %-36s %s\n' "K: unwritable state: the warning says so" "skipped (root)"
+  else
+    kt "$K/10.md" FIXT.1 45; ks "$K/10.base" FIXT.1 30; chmod 444 "$K/10.base"
+    kout=$(jq -nc '{tool_input:{command:"git push"},session_id:"selftest-k10"}' |
+           BASHGUARD_GIANT_TRACKER="$K/10.md" BASHGUARD_GIANT_STATE="$K/10.base" bash "$self" 2>&1)
+    if [[ "$kout" == *"Стан не записується"* && "$kout" != *"База піднята"* && "$kout" != *"ermission"* ]]; then
+      printf '  ✓ %-36s %s\n' "K: unwritable state: the warning says so" "ok"
+    else printf '  ✗ %-36s out: %s\n' "K: unwritable state: the warning says so" "$kout"; fails=$((fails + 1)); fi
+    chmod 644 "$K/10.base"
+  fi
+
   if (( fails > 0 )); then
     echo "bash_verify_guard --selftest: ${fails}/${n} FAILED"
     exit 1
   fi
-  echo "bash_verify_guard --selftest: OK (${n} cases — rules D, E, F, H, I and J all arms + smoke over A/B/C/backtick/rg)"
+  echo "bash_verify_guard --selftest: OK (${n} cases — rules D, E, F, H, I, J and K all arms + smoke over A/B/C/backtick/rg)"
   exit 0
 fi
 
@@ -1262,6 +1346,113 @@ if hit "$cmd" -qF '00_07_Action_Plan_Tracker' &&
   fi
 fi
 
+# ── K · WARN per CROSSING · a tracker GIANT grew past its base in this push [DOC-T.129] ──
+# ⚖️ founder 2026-12-20 — «Попередження в пуші (Recommended)» («Recommended» — рекомендація
+# машини), на питання подання v2 «форма ноги» (00_07 DOC-T.129): «Гіганти трекера ростуть, коли
+# сесії правлять їх посеред роботи … Що ставимо в мить пушу?» Текст опції дослівно: «Правило в
+# bash_verify_guard на git push: пункт перевищив свою базу на 10 KiB → один рядок «цементуй або
+# назви причину в тілі коміту»; база в .git/, сама піднімається, виміряно 1–7 разів/тиждень.
+# Через 4 тижні: два попередження поспіль на тому самому пункті без цементації → подаю зупинку;
+# нуль попереджень → знімаємо. Ціна: дії не гарантує. Найслабше: ставка, що адресність спрацює
+# там, де список на старті не спрацював.» Відкинуто: зупинку в pre-push (файл бази в репо,
+# причина в git) і «без носія». Подання, виміри, прилади й адверсар — корпус естафет,
+# handoff/2026-12-20_doct129_v2_submission_v2.md і …_v2_tools/.
+# Підстава (виміри 2026-12-20): гіганта, якого торкаються посеред сесії, банер присуду 2026-12-12
+# (`memory_gate.sh --package <ID>` — лише на старті й лише для названого пункту) не бачить, а саме
+# так ріс DOC-T.131 (+31 KiB за тиждень, ≈ 84 % — хроніка застосувань до ІНШИХ пунктів); у 00_07
+# пишуть переважно скриптами (Bash 543 ⊥ Edit 118 за тиждень), тож хук на Edit — менший канал, а
+# сходяться обидва в пуші; прапор на рості ЗА ПУШ шумний або сліпий (69 зі 150 пушів на будь-якому
+# рості; на 2 kB — 4 з 28 пушів, де ріс DOC-T.131); база на пункт — 42 прапори за пʼять тижнів,
+# 22 · 6 · 6 · 7 · 1 на тиждень. Подія повернення — перемір 2027-01-17 за журналом
+# `claude-giant-log` поруч зі станом (нога DOC-T.129).
+# Додано машиною понад дослівний текст опції (прочитання машини, не присуд; founder може зняти):
+# (а) попередження «новий гігант» — пункт уперше ≥ 30 KiB без бази (є в тілі подання (Б), у тексті
+# опції — ні); (б) мовчазне засівання бази на першому пуші (базі треба звідкись узятись);
+# (в) журнал `claude-giant-log` — WARN і DROP (падіння пункту на ≥ 2 KiB від попереднього пушу,
+# раз на падіння) — без нього перемір «два поспіль без цементації» нічим рахувати.
+#
+# Mechanism. Sizes = bytes of each LIVE item of `HEAD:docs/00_07…` (`#### ` up to the next
+# `####`/`##`, the `## 🗄️` archive excluded) — the measure of `tracker_report.rb`'s giants, and its
+# 30 KiB is the same number as GIANT_BYTES there and GIANT in memory_gate.sh: change all three. Base
+# = local state in the git common dir, NOT in the repo (parallel sessions would fight over a
+# tracked file — the refused option's price): `ID <base> <size at the last push>`. Above base +
+# 10 KiB → warn and raise the base. An item that shrank keeps its base; one that left the live
+# tracker leaves the state. The push is recognised on block E's scrubbed copy (`mcmd`: heredoc
+# bodies cut, `-m "…"` dropped, quoted separators blanked) with E's own `git [opts] push` shape, so
+# a commit message that names a push is not one, and `git -C <dir> push` is. `--dry-run`/`-n`/
+# `--help` push nothing and are skipped. The state is written at the FLUSH, like the warn markers,
+# so a push a BLOCK denied spends nothing — and if it cannot be written the warning says so instead
+# of claiming the base rose (it would repeat on every push and blind the re-measure).
+# ⚠️ Ceilings, named: (1) the base only RISES, as the verdict text says — a cemented item regrows
+# to its old base in silence. Lowering it on shrink was measured and NOT applied: 56 flags instead
+# of 42 over the same five weeks (24 · 7 · 8 · 13 · 4 a week), outside the price the «так» was
+# given on; reopen at the re-measure. (2) The subject is the hook's repo at HEAD — pushing another
+# SHA (`<sha>:main`, 00_08 §6), another repo (`cd`/`-C` elsewhere in the call) or a worktree with an
+# older tracker measures the wrong tree. (3) PreToolUse runs BEFORE the push: the warning comes after
+# the commit and stops nothing, so «the reason» goes into the body of the next commit that touches
+# the item — and a push the remote REJECTS has spent the crossing all the same. (4) Two sessions
+# pushing at once can lose one state update — a repeated or a missed warning.
+rgitp="${rgit%"(commit|push)"}push"
+kpush="(^|[;&|])[[:space:]]*${rgitp}([[:space:]]|$)"
+giant_awk='
+BEGIN { seed = 1; while ((getline l < sf) > 0) { seed = 0; split(l, a, "\t"); if (a[1] != "#" && a[1] != "") { base[a[1]] = a[2] + 0; last[a[1]] = (a[3] != "" ? a[3] + 0 : a[2] + 0) } } }
+function close_item() { if (id != "") size[id] = n; id = ""; n = 0 }
+/^## / || /^#### / { close_item() }
+/^## 🗄️/ { arch = 1 }
+/^#### / && !arch { id = $2 }
+id != "" { n += length($0) + 1 }
+END {
+  close_item(); any = 0; for (k in size) any = 1
+  if (!any) exit 1
+  print "#\tclaude-giant-base v2 (bash_verify_guard rule K): ID base last"
+  for (k in size) {
+    s = size[k]
+    if (k in base) {
+      b = base[k]
+      if (last[k] - s >= 2048) print "D\t" k "\t" last[k] "\t" s
+      if (s > b + STEP) { print "W\t" k "\t" s "\t" b; b = s }
+      print "S\t" k "\t" b "\t" s
+    } else if (s >= G) {
+      if (!seed) print "W\t" k "\t" s "\t-1"
+      print "S\t" k "\t" s "\t" s
+    }
+  }
+}'
+giant_state=""; giant_new=""; giant_log=""
+if hit "$cmd" -qE "${rgit}\b" && kseg=$(hit "${mcmd:-$cmd}" -oE "${kpush}[^;&|]*") &&
+   hit "$kseg" -qvE '(--dry-run|--help|[[:space:]]-[a-zA-Z]*n[a-zA-Z]*)([[:space:]]|$)'; then
+  if [[ -n "${BASHGUARD_GIANT_STATE:-}" ]]; then giant_state=$BASHGUARD_GIANT_STATE
+  elif gdir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [[ -n "$gdir" ]]; then
+    giant_state="$gdir/claude-giant-base"
+  fi
+  if [[ -n "$giant_state" ]] &&
+     giant_out=$(if [[ -n "${BASHGUARD_GIANT_TRACKER:-}" ]]; then cat "$BASHGUARD_GIANT_TRACKER"
+                 else git show HEAD:docs/00_07_Action_Plan_Tracker.md; fi 2>/dev/null |
+                 LC_ALL=C awk -v sf="$giant_state" -v G=30720 -v STEP=10240 "$giant_awk"); then
+    giant_new=$(hit "$giant_out" -E $'^(#|S)\t')
+    gnow=$(date -u +%Y-%m-%dT%H:%MZ)
+    glines=""
+    while IFS=$'\t' read -r gtag gid ga gb; do
+      case "$gtag" in
+        W) if [[ "$gb" == "-1" ]]; then glines+="  · ${gid} — $((ga / 1024)) KiB, новий гігант"$'\n'
+           else glines+="  · ${gid} — $((ga / 1024)) KiB (база $((gb / 1024)), +$(((ga - gb) / 1024)))"$'\n'; fi
+           giant_log+="${gnow}"$'\tWARN\t'"${gid}"$'\t'"${ga}"$'\t'"${gb}"$'\n' ;;
+        D) giant_log+="${gnow}"$'\tDROP\t'"${gid}"$'\t'"${ga}"$'\t'"${gb}"$'\n' ;;
+      esac
+    done <<< "$giant_out"
+    gdir_w=$(dirname "$giant_state")
+    if [[ -d "$gdir_w" && -w "$gdir_w" && ( ! -e "$giant_state" || -w "$giant_state" ) ]]; then
+      gtail="База піднята: наступне попередження — на +10 KiB."
+    else
+      gtail="⚠ Стан не записується ($giant_state) — попередження повторюватиметься, а перемір не матиме журналу."
+      giant_new=""
+    fi
+    if [[ -n "$glines" ]]; then
+      pending_ctx+="${pending_ctx:+$'\n\n'}[bash-guard] Гігант трекера виріс (DOC-T.129, ⚖️ 2026-12-20):"$'\n'"${glines}Цементуй або назви причину в тілі коміту, що торкнеться пункту наступним (пуш не зупинено). ${gtail} Чому й стелі — шапка правила K."
+    fi
+  fi
+fi
+
 # ── flush · reached only when no BLOCK denied [OPS.45] ───────────────────────
 # The markers are set HERE, after the text is out, so a deny earlier in the file
 # never spends a warning the reader did not see — and a kill between the two lines
@@ -1270,5 +1461,12 @@ fi
 if [[ -n "$pending_ctx" ]]; then
   jq -nc --arg ctx "$pending_ctx" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$ctx}}'
   while IFS= read -r m; do [[ -n "$m" ]] && : > "$m"; done <<< "$pending_marks"
+fi
+# Rule K's state rides the same flush, for the same reason as the markers. Written whole to a
+# temp file and renamed, so a kill mid-write leaves the old state, never half of a new one.
+if [[ -n "$giant_new" && -n "$giant_state" ]]; then
+  { while IFS= read -r gl; do printf '%s\n' "${gl#S$'\t'}"; done <<< "$giant_new" > "$giant_state.$$" &&
+      mv -f "$giant_state.$$" "$giant_state"; } 2>/dev/null || rm -f "$giant_state.$$" 2>/dev/null
+  [[ -n "$giant_log" ]] && { printf '%s' "$giant_log" >> "${giant_state%-base}-log"; } 2>/dev/null
 fi
 exit 0

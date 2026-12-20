@@ -3765,6 +3765,8 @@ tracker = File.join(repo, "docs", "00_07_Action_Plan_Tracker.md")
 # runs it only without one), so the giants list there misses exactly the session that applies the item.
 # The weight is measured here, at the moment that session names its item — same sieve, same bounds
 # (`####` until the next `####`/`##`, archive excluded): GIANT_BYTES in scripts/tracker_report.rb.
+# ⊕ A giant touched MID-session (never named here) is carried by rule K of bash_verify_guard.sh, a
+# warning on `git push` (⚖️ founder 2026-12-20, 00_07 DOC-T.129) — same measure, same 30 KiB.
 GIANT = 30 * 1024
 live_item = lambda do |id|
   return nil unless File.exist?(tracker)
