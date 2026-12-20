@@ -60,7 +60,9 @@
 # read at the start of the session, the page is out of context after a compaction, and
 # nothing brought it back. Ground, measured 2026-12-17 over the sessions since the page
 # was split off (2026-12-02): 14 of 57 sessions that read it at the start were
-# compacted, all 14 committed after the compaction, and 2 of the 14 read the page again;
+# compacted, all 14 committed after the compaction, and 2 of the 14 read the page again
+# [⊕ 2026-12-20: touched it, both after their first commit or agent past the compaction;
+# read before acting — 0 of 14, below];
 # by the agents' inventory 45 of its 101 norms have no carrier that arrives by itself at
 # the start or at the moment of action (an adversary's sample confirmed 4 of 6). This
 # branch already re-arms the memory gate's WRITE-TIME line for the same reason, and,
@@ -68,8 +70,11 @@
 # (the Bash-first compactions above). Price: one line in the compacted context; a
 # session that obeys it pays about 20k tokens for the page. Weakest link: that a
 # SessionStart hook's output reaches the compacted context is the harness
-# documentation's word, not yet seen live; and the line is a pointer, not a lock —
-# whether it is obeyed is unmeasured. From the option as it was shown to him: «не дійде —
+# documentation's word, not yet seen live [⊕ 2026-12-20: seen in every compaction since,
+# below]; and the line is a pointer, not a lock —
+# whether it is obeyed is unmeasured [⊕ 2026-12-20: observed on three sessions — one
+# re-read in the line's own words, below].
+# From the option as it was shown to him: «не дійде —
 # це стає другою опцією» — if the first live compaction shows that the line does not
 # arrive, it is removed, the price is accepted (the second option, «Прийняти ціну») and
 # no other carrier is built. The machine's reading, NOT part of the verdict: the same
@@ -79,6 +84,29 @@
 # (handoff, harness wave 5 of 2026-12-17), not in this repo. Also the machine's reading,
 # shown behind the screen: the address is not hung on AskUserQuestion or Agent — before
 # a compaction the page is in context, after it this line returns the address.
+# ⊕ Measured 2026-12-20 — the check this verdict named (DOC-T.133; the machine's reading,
+# not a new verdict). All three sessions compacted since this change (one on 2026-12-18,
+# two on 2026-12-19) got the line: the transcript holds it as the SessionStart:compact
+# hook_additional_context attachment and then inside the system text of the next request
+# to the model («SessionStart hook additional context: [compact-lock] …»), so the
+# option's removal clause did not fire. The 12-17 probe re-run from this change on:
+# 2 of 3 compacted sessions read the page again, against 2 of 14 before (one-sided
+# Fisher p ≈ 0.12). ⚠️ The probe counts any command that touches the page, not a re-read:
+# the two «before» were a grep for one flag and a ref-retargeting script followed by
+# spot reads of single lines, both after that session's first commit or agent past the
+# compaction. Counted as the line asks — the page read before the first commit, submission or agent
+# after the compaction — it is 0 of 14 before and 2 of 3 after (p ≈ 0.02; this cut was
+# chosen after seeing the data, though it is the line's own words): one session read
+# §4–§6 as its first call after the compaction, its reasoning in the line's own words
+# («перед наступним комітом перечитаю `00_08` §4–§6»), the other read §6 right before a
+# batch of agents with no reason stated; the third kept committing without the page; no
+# compaction summary told any of them to re-read. Neither removal condition
+# holds, so the line stays. Weakest link: three sessions; and whether a re-read changed
+# what was done next is unmeasured. Return event: the first harm traced to a commit,
+# submission or agent launch made after a compaction without the page — then a pointer
+# is not enough. No leg re-measures on a schedule, by choice: the sample grows by
+# itself and a re-run is one command. Scripts and record — relay corpus (handoff,
+# folder 2026-12-20_doct133_compact_line_check).
 set -uo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
