@@ -3724,7 +3724,7 @@ print_relays = lambda do
   r = Dir[File.join(handoff, "*.md")].select { File.basename(_1).match?(RELAY) }
                                      .sort_by { -File.mtime(_1).to_f }.first(4)
   return if r.empty?
-  puts "ЕСТАФЕТИ · останні #{r.size} — прочитай ДО вибору роботи: «Наступне» попередньої сесії — перший кандидат кроку 0 (00_05 §3)"
+  puts "ЕСТАФЕТИ · останні #{r.size} — прочитай ДО вибору роботи: «Наступне» попередньої сесії — перший кандидат кроку 0 (00_05 §3); дата дозрівання OPS.22 кандидатом НЕ є — залежності беруть тижневим проходом (⚖️ 2026-12-20, скіл dependency-update §Ripe-merge loop)"
   r.each do |f|
     h = (Time.now - File.mtime(f)) / 3600.0
     puts format("  %5.1f kB  %s  %s", File.size(f) / 1000.0, h < 48 ? format("%3.0f год тому", h) : format("%3.0f дн тому", h / 24), File.basename(f))
