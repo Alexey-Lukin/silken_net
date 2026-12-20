@@ -660,7 +660,7 @@ Legacy (L0):    [IV:16][Encrypted Data: N×16]                  довжина %
 
 **CoAP URI:** `PUT /telemetry/batch/<QUEEN_UID>` (queen_uid читається з Flash — Flash-provisioned або `"UNPROV-{HEX}"` через STM32 HW UID)
 
-**Передача:** Зашифрований буфер перетворюється у Hex-рядок та відправляється через `AT+CCOAPSEND` команди до SIM7070G модему.
+**Передача:** зашифрований буфер стає payload сирого CoAP PDU, який будує сама Королева (`firmware/queen/coap_pdu.h`); PDU hex-рядком іде в модем через `AT+CCOAPSEND` — модем лише труба (FW.56, [`03_02 §4`](03_02_Queen_Gateway_Firmware)).
 
 ---
 

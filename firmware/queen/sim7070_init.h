@@ -12,7 +12,7 @@
  * CPSMS §5.2.18 · CEDRXS §5.2.42 · CGDCONT §6.2.2 · CNACT §7.2.1 · CNCFG §7.2.2.
  * Режими збереження: усе AUTO_SAVE, крім CNACT (NO_SAVE — після ребута модема
  * контекст сам не встає; його підхоплюють ворота flush'у, sim7070_coap.h).
- * ⚠️ Мануал ≠ модем: живий транскрипт — firmware/scripts/bench/RUNBOOK.md 5.1.
+ * ⚠️ Мануал ≠ модем: живий транскрипт — firmware/scripts/bench/RUNBOOK.md 5.2.
  *
  * Pure C, без HAL. Канон — 03_02 §4 (таблиця init-команд).
  */
@@ -66,8 +66,8 @@ static const Sim7070InitStep kSim7070Init[] = {
     /* [HW.41] Cat-M ⊥ NB-IoT — ЯВНО (⚖️ founder 2026-09-26): =3 обидва, бо Kyivstar
      * публічно заявляє NB-IoT, а зі збереженим =1 Королева не підʼєдналась би. */
     { "AT+CMNB=3\r\n", SIM7070_INIT_PLAIN },
-    /* [HW.41] Явний 3GPP PDP-контекст cid=1 (той самий, що бенч-чеклист 02_04 §10.2
-     * п.4 типує вручну). */
+    /* [HW.41] Явний 3GPP PDP-контекст cid=1 (той самий, що живий транскрипт
+     * RUNBOOK 5.2 набирає вручну). */
     { SIM7070_CMD_CGDCONT(QUEEN_APN), SIM7070_INIT_PLAIN },
     /* [HW.41] APN APP-мережі — її власною командою (див. вище). */
     { SIM7070_CMD_CNCFG(QUEEN_APN), SIM7070_INIT_APP_APN },

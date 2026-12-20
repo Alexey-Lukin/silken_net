@@ -63,8 +63,7 @@
 ║    MX_SUBGHZ_Init → MX_CRYP_Init (AES-128-ECB, LoRa channel)                         ║
 ║    Radio.Init → Radio.SetChannel(868 MHz)                                ║
 ║    memset(forest_cache) → memset(cmd_dedup_ring)                         ║
-║    SIM7070_SendATCommand("AT\r\n", 500ms)                               ║
-║    SIM7070_SendATCommand("AT+CNMP=38\r\n", 1000ms)  ← LTE only         ║
+║    Sim7070_Init_Run(...)  ← таблиця init sim7070_init.h (§4; LTE only)   ║
 ║    Radio.Rx(LORA_RX_INFINITE)  ← Відкриваємо вуха                      ║
 ║    current_jitter = HRNG() % 60001  ← Thundering Herd prevention        ║
 ║                    (fallback: HAL_GetTick() ^ uid_hash ^ маска)          ║

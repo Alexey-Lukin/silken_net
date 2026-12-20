@@ -278,21 +278,7 @@ SIM7070G на CAT-M1/NB-IoT споживає імпульсно до **~0.6 А**
 | VCC | Рег. 12V → 3.7V | VCC (3.7V) | Живлення від LiFePO4 через DC-DC |
 | GND | GND | GND | — |
 
-**Ініціалізація (AT-команди при старті):**
-```c
-// firmware/queen/main.c (init: SIM7070_Transact)
-SIM7070_SendATCommand("AT\r\n", 500);          // Перевірка зв'язку
-SIM7070_SendATCommand("AT+CNMP=38\r\n", 1000); // LTE only
-SIM7070_SendATCommand("AT+CMNB=3\r\n", 1000);  // Cat-M і NB-IoT (⚖️ 2026-09-26)
-```
-
-**CoAP Uplink (при кожному flush):**
-```c
-// firmware/queen/main.c (Flush_Cache_To_Rails)
-SIM7070_SendATCommand("AT+CCOAPNEW=\"coap://api.silkennet.com:5683\"\r\n", 1000);
-// AT+CCOAPSEND=0,2,"telemetry/batch/<queen_uid>",<size>,"<hex_data>"
-SIM7070_SendATCommand("AT+CCOAPDEL=0\r\n", 500);
-```
+**AT-команди — дім [`03_02 §4`](03_02_Queen_Gateway_Firmware).** Init-послідовність — одна таблиця `firmware/queen/sim7070_init.h`, яку виконують і прошивка, і host-тест. Трактів у модема два, і це не дві версії однієї граматики: uplink-флаш іде через `CCOAP*` (сирий CoAP PDU, який будує Королева, hex-ом; відповідь — URC `+CCOAPNMI`), poll-downlink — сирим UDP `CA*` (§4а там само). Живий транскрипт на стенді — `firmware/scripts/bench/RUNBOOK.md` §5.2. ⛔ Граматики `AT+CCOAPNEW="coap://<host>:<port>"` з URI всередині `AT+CCOAPSEND` у сімействі SIMCom немає (FW.56, [`03_02 §4`](03_02_Queen_Gateway_Firmware)) — не відтворювати.
 
 **Пікові струми SIM7070G:**
 
