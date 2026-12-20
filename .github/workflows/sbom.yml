@@ -1,6 +1,6 @@
 name: Sec · SBOM
 
-# [BIZ.24] Aggregated CycloneDX-1.6 SBOM of the whole polyglot dependency surface.
+# [BIZ.24] Aggregated CycloneDX-1.7 SBOM of the whole polyglot dependency surface.
 #
 # WHY. EU CRA Annex I Part II point (1) requires a machine-readable SBOM "covering
 # at the very least the top-level dependencies"; enterprise procurement asks for one
@@ -22,9 +22,9 @@ name: Sec · SBOM
 #     dropped conda in v4). Trivy reads `environment.yml` but yields names WITHOUT
 #     versions, because our env pins ranges. → `sbom_conda_lock.rb` (exact versions
 #     + sha256 from the lock)
-#   · the merge — `cyclonedx-cli` works, but defaults to specVersion **1.7** and
-#     demotes each fragment's `metadata.component` into `components[]` (10 + 517
-#     → 529, not 527). Ours asserts 1.6 and keeps scan subjects out. → `sbom_merge.rb`
+#   · the merge — `cyclonedx-cli` works, but demotes each fragment's
+#     `metadata.component` into `components[]` (10 + 517 → 529, not 527). Ours keeps
+#     scan subjects out and asserts ONE specVersion across every fragment. → `sbom_merge.rb`
 #
 # NAMED CEILINGS [BIZ.24] — what this job does NOT cover, stated so a green run is
 # not misread as full coverage:
@@ -116,9 +116,14 @@ jobs:
       # ⛔ Scoped to THIS step on purpose: image_cve_scan.yml and iac_scan.yml keep the default,
       # because the shipped image contains no npm dev tooling — widening them would add CVE
       # noise for packages that never reach a runtime.
-      # 🔴 Unrelated tripwire, armed and worth knowing before you bump the action: local trivy
-      # already emits CycloneDX **1.7**, and sbom_merge asserts 1.6 on every input. The next
-      # trivy-action bump that crosses that line reds THIS job loudly — by design, not a defect.
+      # 🔴 `version:` is pinned HERE, never left to the action: its hidden default (v0.70.0 in
+      # trivy-action v0.36.0) sat under Trivy's own GHSA-mcj4-mphf-j9ff (high — path traversal
+      # via a crafted DB or other downloaded artifact; fixed 0.71.1), while both sibling scans
+      # (`iac_scan.yml`, `image_cve_scan.yml`) already pinned theirs. Keep the three equal — a
+      # payload pin has no bumper (dependency-update §Hard-won gotchas #43). Trivy's CycloneDX
+      # writer has no spec-version switch, so THIS pin also sets the aggregate's specVersion
+      # (0.76.x → 1.7): a Trivy bump that moves it reds the merge step below until both
+      # fragment scripts and `sbom_merge.rb` move with it — by design, not a defect.
       - name: Trivy → gems · npm (incl. dev) · conda names · NuGet (CPM)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
@@ -126,6 +131,7 @@ jobs:
         with:
           scan-type: fs
           scan-ref: .
+          version: v0.76.1
           format: cyclonedx
           output: sbom/trivy.cdx.json
           skip-dirs: 'firmware/extern,tools/cad/extern,node_modules,coverage,tmp,log'
@@ -136,9 +142,9 @@ jobs:
           ruby scripts/sbom_conda_lock.rb --assert --output sbom/conda-lock.cdx.json
 
       # Trivy emits whatever spec version its build defaults to; the merger asserts
-      # 1.6 on every input, so a Trivy upgrade that changes it fails HERE, loudly,
+      # 1.7 on every input, so a Trivy upgrade that changes it fails HERE, loudly,
       # instead of silently producing a mixed-version aggregate.
-      - name: Merge → one CycloneDX 1.6 aggregate
+      - name: Merge → one CycloneDX 1.7 aggregate
         run: |
           ruby scripts/sbom_merge.rb sbom/*.cdx.json \
             --name silken_net \

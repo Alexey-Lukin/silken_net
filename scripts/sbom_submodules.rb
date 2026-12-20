@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # frozen_string_literal: true
 
-# [BIZ.24] CycloneDX-1.6 SBOM fragment for GIT SUBMODULES — the dependency class
+# [BIZ.24] CycloneDX-1.7 SBOM fragment for GIT SUBMODULES — the dependency class
 # that NO off-the-shelf scanner sees.
 #
 # The aggregated SBOM (EU CRA Annex I Part II · enterprise procurement) is built
@@ -231,7 +231,7 @@ module SbomSubmodules
 
     bom = {
       "bomFormat"   => "CycloneDX",
-      "specVersion" => "1.6",
+      "specVersion" => "1.7",
       "version"     => 1,
       "metadata"    => {
         "timestamp" => timestamp,

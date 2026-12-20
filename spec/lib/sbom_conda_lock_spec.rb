@@ -197,10 +197,10 @@ RSpec.describe SbomCondaLock do
                                          build: "py312_0", platform: "linux-64") ] }
     end
 
-    it "emits a CycloneDX 1.6 fragment named after the env, with the lock's content_hash" do
+    it "emits a CycloneDX 1.7 fragment named after the env, with the lock's content_hash" do
       with_lock(lock, env: { "name" => "silken_md" }) do |path|
         bom = described_class.audit(lockfile: path)[:bom]
-        expect(bom).to include("bomFormat" => "CycloneDX", "specVersion" => "1.6", "version" => 1)
+        expect(bom).to include("bomFormat" => "CycloneDX", "specVersion" => "1.7", "version" => 1)
         expect(bom["metadata"]["component"]).to include("name" => "silken_md",
                                                         "bom-ref" => "conda-env:silken_md")
         expect(bom["metadata"]["component"]["properties"])

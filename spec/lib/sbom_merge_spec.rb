@@ -10,7 +10,7 @@ require_relative "../../scripts/sbom_merge"
 # metadata-component is NOT demoted into components, and a conflicting duplicate
 # is reported rather than silently collapsed.
 RSpec.describe SbomMerge do
-  def fragment(components, spec: "1.6", meta_name: "scan-subject")
+  def fragment(components, spec: "1.7", meta_name: "scan-subject")
     {
       "bomFormat" => "CycloneDX", "specVersion" => spec, "version" => 1,
       "metadata" => { "component" => { "type" => "application", "name" => meta_name } },
@@ -36,10 +36,10 @@ RSpec.describe SbomMerge do
   end
 
   describe ".build" do
-    it "keeps specVersion 1.6 and names the AGGREGATE, not an input" do
+    it "keeps specVersion 1.7 and names the AGGREGATE, not an input" do
       r = described_class.build([ fragment([ comp("a", purl: "pkg:conda/a@1") ]) ],
                                 name: "silken_net", version: "v9")
-      expect(r[:document]["specVersion"]).to eq("1.6")
+      expect(r[:document]["specVersion"]).to eq("1.7")
       expect(r[:document]["metadata"]["component"]["name"]).to eq("silken_net")
     end
 
@@ -145,9 +145,10 @@ RSpec.describe SbomMerge do
     end
 
     it "refuses a fragment declaring a different specVersion" do
-      with_fragment("x.json", fragment([], spec: "1.7")) do |path|
+      # The realistic stray: a producer left behind on the previous version.
+      with_fragment("x.json", fragment([], spec: "1.6")) do |path|
         expect { described_class.load_fragment(path) }
-          .to raise_error(/specVersion "1.7", expected 1.6/)
+          .to raise_error(/specVersion "1.6", expected 1.7/)
       end
     end
 

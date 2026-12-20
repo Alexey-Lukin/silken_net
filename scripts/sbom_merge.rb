@@ -2,17 +2,20 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # frozen_string_literal: true
 
-# [BIZ.24] Flat merge of CycloneDX-1.6 fragments into one aggregate SBOM.
+# [BIZ.24] Flat merge of CycloneDX-1.7 fragments into one aggregate SBOM.
 #
 # WHY OUR OWN MERGE instead of `cyclonedx-cli merge` (which exists and works):
 #   1. **Pinning.** Repo policy (06_07 §1a) pins every external `uses:` to a
 #      40-char commit SHA and every CLI analyser to a verified sha256. The
 #      official merger ships as a container; adding it would mean carrying an
 #      image digest for ~40 lines of set-union. Ruby stdlib needs no pin.
-#   2. **specVersion drift.** Verified empirically: `cyclonedx merge` emits
-#      **1.7** by default, so the aggregate silently leaves the version its
-#      inputs declared unless `--output-version v1_6` is passed. Our merge cannot
-#      drift — it asserts every input is 1.6 and writes 1.6.
+#   2. **One specVersion for the whole aggregate.** It asserts every input
+#      declares SPEC_VERSION and writes the same, so a mixed-version aggregate
+#      cannot be produced silently. ⛔ The version moves only when EVERY producer
+#      moves: Trivy's CycloneDX writer has no spec-version switch (`trivy fs
+#      --help`, 0.76.1), so the Trivy pin in `sbom.yml` sets it, and both
+#      fragment scripts and this constant follow. That `cyclonedx merge` also
+#      defaults to 1.7 is a coincidence, not the reason.
 #   3. **Component-count inflation.** In that tool each input's
 #      `metadata.component` (the repo itself, the conda env) is demoted into
 #      `components[]`, so merging two fragments of 10 + 517 yields 529, not 527.
@@ -47,7 +50,7 @@
 require "json"
 
 module SbomMerge
-  SPEC_VERSION = "1.6"
+  SPEC_VERSION = "1.7"
 
   module_function
 

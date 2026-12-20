@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # frozen_string_literal: true
 
-# [BIZ.24] CycloneDX-1.6 SBOM fragment from `tools/in_silico/conda-lock.yml` —
+# [BIZ.24] CycloneDX-1.7 SBOM fragment from `tools/in_silico/conda-lock.yml` —
 # the VERSION-PINNED in-silico environment, which no tool in the chain can read.
 #
 # The aggregated SBOM gets Ruby/JS/pip/Actions from Syft and NuGet from Trivy +
@@ -65,7 +65,7 @@ module SbomCondaLock
   LOCKFILE = "tools/in_silico/conda-lock.yml"
   ARCHIVE_EXT = [ ".conda", ".tar.bz2", ".tar.gz" ].freeze
 
-  # conda-lock hash keys → CycloneDX 1.6 `hashes[].alg`, strongest first.
+  # conda-lock hash keys → CycloneDX 1.7 `hashes[].alg`, strongest first.
   HASH_ALGS = { "sha512" => "SHA-512", "sha256" => "SHA-256",
                 "sha1" => "SHA-1", "md5" => "MD5" }.freeze
 
@@ -213,7 +213,7 @@ module SbomCondaLock
 
     bom = {
       "bomFormat"   => "CycloneDX",
-      "specVersion" => "1.6",
+      "specVersion" => "1.7",
       "version"     => 1,
       "metadata"    => {
         "timestamp" => timestamp,

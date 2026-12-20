@@ -154,9 +154,9 @@ RSpec.describe SbomSubmodules do
       expect(result[:components].size).to eq(result[:entries].size)
     end
 
-    it "emits a CycloneDX 1.6 fragment describing this repo at HEAD" do
+    it "emits a CycloneDX 1.7 fragment describing this repo at HEAD" do
       bom = result[:bom]
-      expect(bom).to include("bomFormat" => "CycloneDX", "specVersion" => "1.6", "version" => 1)
+      expect(bom).to include("bomFormat" => "CycloneDX", "specVersion" => "1.7", "version" => 1)
       expect(bom["metadata"]["component"]).to include("type" => "application", "name" => "silken_net")
       expect(bom).not_to have_key("serialNumber") # fragment — the aggregator mints one
     end
