@@ -66,6 +66,8 @@
 #               🔴 "FLIP A SCOPE TO HARD ONCE IT REACHES ZERO" STOOD HERE AND IS
 #               UNREACHABLE AS WRITTEN — measured 2026-09-10, and the reason is two
 #               RATIFIED verdicts sitting inside the scope, not unfinished work.
+#               [⊕ 2026-12-21: both ratified sites left with the NaaS contract, ARCH.123 —
+#               the paragraph below is the 2026-09-10 measurement, kept as its record.]
 #               `contracts/show.rb` renders `early_exit_fee_percent` FROM THE RECORD
 #               (historical contracts must show the term they were signed under, ⛔ in
 #               msa_skeleton §B.6.3), and its seed sibling is held pending a founder's word.

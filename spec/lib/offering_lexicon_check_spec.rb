@@ -198,8 +198,6 @@ RSpec.describe OfferingLexicon do
       end
     end
 
-
-
     it "does NOT fail on a ratified ⛔ site" do
       with_tree(fixture_site => %(store_accessor :cancellation_terms, :early_exit_fee_percent\n)) do |root|
         expect(described_class.audit(root)[:hard]).to be_empty

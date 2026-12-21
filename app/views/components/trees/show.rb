@@ -232,7 +232,7 @@ module Trees
 
     # --- HELPERS ---
 
-    # [ARCH.84] Третій стан — `unmeasured` — дзеркалить `Contracts::Show#metric_row`
+    # [ARCH.84] Третій стан — `unmeasured` — дзеркалив `Contracts::Show#metric_row` (знято з договором NaaS, ARCH.123)
     # (той самий пункт, сайт 1): «не виміряно» мусить бути відрізнимим і від норми,
     # і від тривоги, інакше воно читається як виміряне добре.
     def metric_row(label, value, sub: nil, danger: false, unmeasured: false)

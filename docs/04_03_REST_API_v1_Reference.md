@@ -406,7 +406,7 @@ webhook'и, обидва auth-шляхи, `m2m_auth`, платформені) �
 (`actuator_commands` · `audit_logs` · `clusters` · `naas_contracts`
 · `users` · `wallets`; `parametric_insurances` знято зрізом W3; ⊕ `naas_contracts` — з договором NaaS, ARCH.123); тенанта **не мають за побудовою** — `bio_contract_firmwares` ·
 `ethereum_anchors` · `system_parameters` · `telemetry_archive_batches` ·
-`tiny_ml_models` · `tree_families` (⊕ `wallets` і `telemetry_archive_batches` знято зрізом W1 разом із таблицями — власну колонку сьогодні несуть пʼять). **Читач такого ресурсу
+`tiny_ml_models` · `tree_families` (⊕ `wallets` і `telemetry_archive_batches` знято зрізом W1 разом із таблицями — власну колонку сьогодні несуть пʼять [⊕ 2026-12-21: і `naas_contracts` знято — несуть `actuator_commands` · `audit_logs` · `clusters` · `users`]). **Читач такого ресурсу
 `acting_organization!` кликати НЕ повинен** — зразок форми: `tree_families#index`
 (`pagy(TreeFamily.alphabetical)`), так само `system_health` і `system_audits` (⊕ знято зрізом W1), усі троє під
 `authorize_admin!`.
@@ -416,7 +416,7 @@ webhook'и, обидва auth-шляхи, `m2m_auth`, платформені) �
 потрібні політики вже ратифіковані й не суперечать одна одній — **(1)** тенантний ресурс
 + актор без організації → однакове `422 no_organization` (прецедент — `contracts#stats`,
 де ручний «нема організації → 403» свідомо дали стати недосяжним: «не втрата, а
-вирівнювання» [⊕ 2026-12-21: `contracts#stats` знято з договором NaaS, ARCH.123 — прецедент лишається записом, політика (1) — чинна]); **(2)** безтенантний ресурс → читач рендериться й тенанта не вимагає.
+вирівнювання» [⊕ 2026-12-21: `contracts#stats` знято з договором NaaS, ARCH.123 — прецедент лишається записом; прочитання машини — політика (1) чинна]); **(2)** безтенантний ресурс → читач рендериться й тенанта не вимагає.
 Сам стан «перший вхід без контексту» теж спроєктований, не забутий: `Errors::NoOrganization`
 [UI.6] веде super_admin'а в реєстр кланів, а шапка має `navigation.top_bar.context_none`
 у всіх чотирьох локалях. Першокласний скоуп має сенс заводити тоді, коли зʼявиться
@@ -455,7 +455,7 @@ org-less користувачів, кожен рядок якого `show?` да
 два домени: «немає контексту» ⊥ «організація `NULL`», рівно та конфляція, яку [ARCH.83]
 назвав своїм виміром (1). ⚠️ Сусіди мовчали з ВИПАДКОВИХ причин, не з правила:
 `Wallet.for_organization` (⊕ знято зрізом W1) будував сирий `= :org`, не істинний на `NULL`, а
-`naas_contracts.organization_id` — `NOT NULL`; тобто fail-closed там був властивістю схеми й
+`naas_contracts.organization_id` (⊕ таблицю знято з договором NaaS, ARCH.123) — `NOT NULL`; тобто fail-closed там був властивістю схеми й
 форми запиту, а не оголошеного рішення, і перша ж переписка ланцюга на хеш-форму відкрила б
 його мовчки. Тому половин дві й обидві оголошені: **гард у точці читання** (форма цього
 розділу) + **`ApplicationPolicy::Scope#no_acting_organization?`** як fail-closed backstop для
@@ -1253,7 +1253,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 
 ### 5.14а GET `/reports/financial_summary` — Фінансовий Звіт
 
-⛔ **Ендпоінт знято разом із договором NaaS** (⚖️ founder 2026-12-20, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — договір NaaS», Р1 «Зрізати блоком»): звіт складався лише з договірних рядків (`total_contracted` · `active_contracts` · `total_contracts`) у чотирьох форматах (JSON · CSV · PDF · HTML), тож без договору був би порожнім; з ним пішли список `available_reports` у `GET /reports`, CSV-концерн і PDF-генератор (геми `prawn`/`prawn-table` — без інших споживачів). Тіло секції (формати, приклад JSON, присуд ARCH.90 «розвести» і його дописки) — тег `pre-naas-cut-2026-12-21`.
+⛔ **Ендпоінт знято разом із договором NaaS** (⚖️ founder 2026-12-20, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — договір NaaS», Р1 «Зрізати блоком»): звіт складався лише з договірних рядків (`total_contracted` · `active_contracts` · `total_contracts`) у чотирьох форматах (JSON · CSV · PDF · HTML), тож без договору був би порожнім; з ним пішли список `available_reports` у `GET /reports`, CSV-концерн і PDF-генератор (геми `prawn`/`prawn-table` — без інших споживачів). 📌 машинне, не частина присуду: ширше за дослівний текст опції («рядки CSV/PDF звіту «Total Contracted…»») — звіт мав лише ці рядки, тож без них був би порожнім; з ним пішла рента без інших споживачів. Тіло секції (формати, приклад JSON, присуд ARCH.90 «розвести» і його дописки) — тег `pre-naas-cut-2026-12-21`.
 
 ---
 

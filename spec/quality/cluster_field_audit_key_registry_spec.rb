@@ -88,13 +88,20 @@ RSpec.describe "Cluster-level field_audit key registry", type: :model do
       "внеси кожен у SILENCE_ASSERTING_KEYS або VERDICT_HELD_KEYS (ews_alert.rb)"
   end
 
-  it "кожен ключ реєстру має текст у КОЖНІЙ локалі" do
-    missing = I18n.available_locales.flat_map { |locale|
-      registry.filter_map { |key|
+  def keys_without_locale(keys)
+    I18n.available_locales.flat_map { |locale|
+      keys.filter_map { |key|
         "#{locale}/#{key}" unless I18n.exists?("#{EwsAlert::MESSAGE_SCOPE}.#{key}", locale)
       }
     }
+  end
 
+  it "кожен ключ реєстру має текст у КОЖНІЙ локалі" do
+    # ⊕ [ARCH.123] На порожньому реєстрі перевірка нижче вакуумна, тож поруч — позитивний
+    # контроль: вигаданий ключ без перекладу мусить бути названим у кожній локалі.
+    expect(keys_without_locale(%w[probe_no_locale]).size).to eq(I18n.available_locales.size)
+
+    missing = keys_without_locale(registry)
     expect(missing).to be_empty, "ключі реєстру без перекладу: #{missing.inspect}"
   end
 end
