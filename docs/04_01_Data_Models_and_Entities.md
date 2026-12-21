@@ -19,7 +19,6 @@
 | [`03_01` — Firmware Lifecycle and DMA](03_01_Firmware_Lifecycle_and_DMA) | Фізичний рівень (Soldier/Queen DID, RTC) |
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | Бізнес-логіка (сервіси над моделями) |
 | [`03_06` — Factory Flashing and Key Provisioning](03_06_Factory_Flashing_and_Key_Provisioning) | HardwareKey HKDF/K_seed деривація (03_06 §2/§3): aes_key, lorenz_seed |
-| [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Web3-економіка (моделі `Wallet`/`BlockchainTransaction` знято зрізом W1) |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Open backlog (§04 data-шар) |
 
 ### Конвенція впорядкування розділів

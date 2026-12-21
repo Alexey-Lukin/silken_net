@@ -49,7 +49,7 @@ Each claim is backed by the trust-boundary guards (§3), the secure-design argum
 | Asset | Where it lives | Why it matters |
 |---|---|---|
 | **Telemetry integrity** (sensor → anchored record) | `app/services/telemetry_unpacker_service.rb`, firmware sense path; canon [`03_04`](03_04_mruby_Lorenz_Attractor.md), [`05_02`](05_02_Proof_of_Growth_Pipeline.md) | Forged/replayed telemetry inflates `growth_points` → a false number in the leaf the weekly anchor seals (nothing is minted from it since W1). |
-| ~~**SCC funds & minting authority**~~ | — | Removed by the W1 cut (2026-12-04, founder verdict «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)): no mint path and no `MINTER_ROLE` holder in the backend; the testnet SCC deployments are a dated record until the operator revokes their roles at campaign end ([`05_03`](05_03_Tokenomics_SCC_and_SFC.md), standing-authority registry) [⊕ 2026-12-21: no revocation is planned — the roles stand (founder verdict «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md))]. |
+| ~~**SCC funds & minting authority**~~ | — | Removed by the W1 cut (2026-12-04, founder verdict «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)): no mint path and no `MINTER_ROLE` holder in the backend; the testnet SCC deployments are a dated record until the operator revokes their roles at campaign end ([`05_04`](05_04_Ethereum_L1_State_Anchor.md), standing-authority registry) [⊕ 2026-12-21: no revocation is planned — the roles stand (founder verdict «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md))]. |
 | **Cryptographic keys** | LoRa AES (per-device, `firmware/common/`), CoAP AES-256 (Queen Flash), Ed25519 device identity (`HardwareKey`), Rails `master.key`, the weekly anchor's secp256k1 key (ENV); canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md), [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning.md) | Key compromise → decrypt history, impersonate device, or write the weekly anchor without authority. |
 | **DCI anti-fraud signal** (Lorenz Z) | backend `app/services/silken_net/attractor.rb` ⟷ device `firmware/bio_contracts/bio_contract.rb`; canon [`05_02`](05_02_Proof_of_Growth_Pipeline.md), [`03_04`](03_04_mruby_Lorenz_Attractor.md) | The cross-check that detects device tampering; its integrity is the fraud tripwire. ⚠️ (2026-10-05) Only while the warm chain holds — it breaks on a lost, duplicated or frost-deferred frame and on a device cold start, and the categorical check never sees a forger who always claims homeostasis ([`03_04 §7.3`](03_04_mruby_Lorenz_Attractor.md), [`00_07`](00_07_Action_Plan_Tracker.md) FW.66). Since the founder verdict of 2026-10-05 (FW.66 leg 1) a categorical mismatch no longer pages: it increments `silkennet_dci_categorical_mismatch_total`, an observation counter, while the fraud page keeps its other seven sources. Under the ratified branch (Б) Lorenz leaves the device and the seal passes to the CCM MIC + the replay bound SEC.40 + QATT + the E.60 raw-record anchor. |
 | **Audit-log integrity** | `app/models/audit_log.rb` (per-org SHA-256 hash chain) | A tamper-evident record for forensic reconstruction and dispute resolution. |
@@ -151,14 +151,14 @@ skip), the wallet and the `BlockchainTransaction` state machine with its `manual
 were removed from the backend by the W1 cut (founder verdict «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)); body — tag
 `pre-w1-cut-2026-12-04`. No backend path issues a token today. The SCC and Timelock contracts left the repo;
 the testnet deployments are a dated record whose `MINTER_ROLE`/`SLASHER_ROLE` the operator revokes through the
-Timelock at campaign end (canon [`05_03`](05_03_Tokenomics_SCC_and_SFC.md), standing-authority registry) [⊕ 2026-12-21: no revocation is planned — the roles stand (founder verdict «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md))].
+Timelock at campaign end (canon [`05_04`](05_04_Ethereum_L1_State_Anchor.md), standing-authority registry) [⊕ 2026-12-21: no revocation is planned — the roles stand (founder verdict «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md))].
 
 ### Boundary F — Slashing gate — removed (W2, 2026-12-03)
 The slashing verdict, its positive-A-evidence gate and the burn executor (`BlockchainBurningService`,
 `Slashing::CauseEvidence`) were removed from the backend by the W2 cut (founder verdict «П4 — W2»,
 [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)); body — tag `pre-w2-cut-2026-12-03`. No backend path
 reaches an irreversible burn today. The SCC contract with `slash()`/`slashUpTo()` left the repo with the W1 cut; on the
-testnet deployments `SLASHER_ROLE` stays until the operator revokes it (canon [`05_03`](05_03_Tokenomics_SCC_and_SFC.md)) [⊕ 2026-12-21: no revocation is planned — the roles stand (founder verdict «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md))]; the principle «do not punish the victim» lives in
+testnet deployments `SLASHER_ROLE` stays until the operator revokes it (canon [`05_04`](05_04_Ethereum_L1_State_Anchor.md)) [⊕ 2026-12-21: no revocation is planned — the roles stand (founder verdict «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md))]; the principle «do not punish the victim» lives in
 [`05_05 §1`](05_05_Slashing_and_Risk_Policy.md).
 ---
 
@@ -315,7 +315,7 @@ The claims above are backed by enforced, automated evidence — not by assertion
 - [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md) — AES modes, key management, IV, SE050, PQC roadmap.
 - [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning.md) — per-device key derivation.
 - [`05_02`](05_02_Proof_of_Growth_Pipeline.md) — residual page after the W1 cut (the mint step removed): telemetry → verification, DCI (SEC.11), replay (SEC.10), the anchored leaf formula (§E.60).
-- [`05_03`](05_03_Tokenomics_SCC_and_SFC.md) — residual page after the W1 cut: the standing-authority registry (testnet SCC roles until revocation, the anchor role) and the solc home.
+- [`05_04 §11`](05_04_Ethereum_L1_State_Anchor.md) — the standing-authority registry (the anchor rows; the testnet set as a dated paragraph), the contract audit roadmap and the solc home, moved there from the dissolved `05_03` (2026-12-21).
 - [`05_05`](05_05_Slashing_and_Risk_Policy.md) — residual page after the W2 cut (slashing and its gate removed; insurance — W3): «do not punish the victim», the fabrication taxonomy, Field Audit, ground-truth protocol.
 - [`06_07` — CICD and Runbook Index](06_07_CICD_and_Runbook_Index.md) — supply-chain hardening (IaC policy); CI/CD inventory in [`06_07`](06_07_CICD_and_Runbook_Index.md).
 - [`00_07`](00_07_Action_Plan_Tracker.md) — open `SEC.*` / `FW.*` items and their status.

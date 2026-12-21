@@ -113,7 +113,7 @@ DOCS_RAKE_LABELS = {
   "memory wiki-links in canon"                                                             => "memory wiki-link у каноні",
   "anchor dimension drift (superseded radome/dome Ø range outside the 02_01 §3.5 value)"     => "anchor dimension drift",
   "superseded term in front-matter (🎯/Статус names a reversed decision)"                   => "superseded term in front-matter",
-  "solc/pragma version restated outside One-Home (05_03; code = foundry.toml)"             => "solc/pragma version One-Home",
+  "solc/pragma version restated outside One-Home (05_04; code = foundry.toml)"             => "solc/pragma version One-Home",
   "canonical source-block drift (pinned code block changed → reconcile mirrors + `rake docs:repin`)" => "canonical source-block pin",
   "AI-vendor name restated outside One-Home (00_06 §0 roster; use roles)"                  => "AI-vendor name One-Home",
   "bare code-span `NN_NN §X` refs (should be `[`…`](Doc)` links)"                          => "bare §-ref → link",

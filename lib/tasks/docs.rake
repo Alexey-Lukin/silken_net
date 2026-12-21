@@ -120,7 +120,7 @@ namespace :docs do
     # ніколи не консультується, і вердикт друкував «both … ✓», вимірявши ОДИН із двох.
     # Мутаційно доведено 2026-08-22. Той самий лік, що в TRL-ліхтаря: недосяжне
     # джерело = RED зі словом «did NOT run», ніколи тихий зелений.
-    solc_drift  = []  # hard: solc/pragma version re-stated outside 05_03 owner (code SSOT = foundry.toml)
+    solc_drift  = []  # hard: solc/pragma version re-stated outside 05_04 owner (code SSOT = foundry.toml)
     ai_vendor   = []  # hard: AI-vendor name (Gemini/Cursor/…) re-stated outside 00_06 §0 roster (use roles)
     bare_doc    = []  # hard: bare code-span `NN_NN` doc-id (no §) that should be a full link
     xref_form   = []  # hard: doc-id link label not in the single code-span form (00_06 §1)
@@ -464,9 +464,9 @@ namespace :docs do
       canon_secrefs.sort.uniq.first(50).each { |s| puts "    · #{s}" }
     end
     if solc_drift.empty?
-      puts "  solc One-Home: no solc/pragma version restated outside 05_03 ✓"
+      puts "  solc One-Home: no solc/pragma version restated outside 05_04 ✓"
     else
-      puts "  SOLC VERSION DRIFT (#{solc_drift.size}) — pragma/solc version belongs only in 05_03 (code = foundry.toml):"
+      puts "  SOLC VERSION DRIFT (#{solc_drift.size}) — pragma/solc version belongs only in 05_04 (code = foundry.toml):"
       solc_drift.sort.each { |d| puts "    ✗ #{d}" }
     end
     if block_drift.empty?
@@ -667,7 +667,7 @@ namespace :docs do
     failed << "anchor dimension drift (superseded radome/dome Ø range outside the 02_01 §3.5 value)" unless anchor_dim.empty?
     failed << "unbalanced code fences (unclosed ``` desyncs fence-aware guards + ToC — DOC-T.45)" unless fence_unbalanced.empty?
     failed << "superseded term in front-matter (🎯/Статус names a reversed decision)" unless superseded_fm.empty?
-    failed << "solc/pragma version restated outside One-Home (05_03; code = foundry.toml)" unless solc_drift.empty?
+    failed << "solc/pragma version restated outside One-Home (05_04; code = foundry.toml)" unless solc_drift.empty?
     failed << "canonical source-block drift (pinned code block changed → reconcile mirrors + `rake docs:repin`)" unless block_drift.empty?
     failed << "AI-vendor name restated outside One-Home (00_06 §0 roster; use roles)" unless ai_vendor.empty?
     failed << "bare code-span `NN_NN §X` refs (should be `[`…`](Doc)` links)" unless bare_refs.empty?

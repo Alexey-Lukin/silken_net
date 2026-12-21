@@ -24,7 +24,6 @@
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | Бізнес-логіка (сервіси за ендпоінтами) |
 | [`04_01` — Data Models and Entities](04_01_Data_Models_and_Entities) | Схема БД (моделі) |
 | [`03_01` — Firmware Lifecycle and DMA](03_01_Firmware_Lifecycle_and_DMA) | Прошивка (CoAP uplink, gateway telemetry) |
-| [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Токеноміка — сторінка-залишок (wallet/mint ендпоінти знято зрізом W1) |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Open backlog (API-related) |
 
 ## 📑 Зміст

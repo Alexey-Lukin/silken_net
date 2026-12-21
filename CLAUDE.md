@@ -18,7 +18,7 @@
 |-------|-------------|-----------|
 | STM32 firmware (Soldier/Queen, mruby, `firmware/common`) | `firmware` | `03_01`–`03_05` |
 | Factory-flashing (per-device key provisioning, SEC.3) | `factory-flashing` | `03_06` |
-| Якір L1 · EVM-шар · контракт `StateRootAnchor` (грошовий шлях зрізано — W1) | `web3-pipeline` | `05_04` (+ `05_02` · `05_05`; залишок `05_03`) |
+| Якір L1 · EVM-шар · контракт `StateRootAnchor` (грошовий шлях зрізано — W1) | `web3-pipeline` | `05_04` (+ `05_02` · `05_05`) |
 | Telemetry / Proof-of-Growth / Sidekiq-черги | `telemetry-pipeline` | `05_02` |
 | Frontend (Phlex / Tailwind v4 / Stimulus / Turbo) | `frontend` | `04_04` (+`04_06 §A`) |
 | Backend Web2-core (моделі · REST API v1 · auth/RBAC · non-money сервіси·воркери · MaintenanceRecord) | `backend` | `04_01`–`04_03` (+`04_06`) |
@@ -121,6 +121,6 @@ deploy/alloy · terraform                  # infra
 
 ## 8. Solidity / Foundry (контракт `StateRootAnchor`)
 
-**Дім контрактів:** `contracts/*.sol` + парні тести `contracts/test/{Name}.t.sol`; конфіг — `contracts/foundry.toml`. Контракт якоря → [`05_04`](docs/05_04_Ethereum_L1_State_Anchor.md), реєстр стоячих повноважень → [`05_03`](docs/05_03_Tokenomics_SCC_and_SFC.md); **тест-конвенції Foundry** (`test_`/`testRevert_`/`testFuzz_`, `vm.expectRevert` з предметом) та інваріант-гейти → [`04_06 §B.2`](docs/04_06_Testing_Guide_and_Coverage.md) п.6/6а; операційний прогін і CI-аудит → скіл `web3-pipeline`.
+**Дім контрактів:** `contracts/*.sol` + парні тести `contracts/test/{Name}.t.sol`; конфіг — `contracts/foundry.toml`. Контракт якоря → [`05_04`](docs/05_04_Ethereum_L1_State_Anchor.md), реєстр стоячих повноважень → [`05_04 §11`](docs/05_04_Ethereum_L1_State_Anchor.md); **тест-конвенції Foundry** (`test_`/`testRevert_`/`testFuzz_`, `vm.expectRevert` з предметом) та інваріант-гейти → [`04_06 §B.2`](docs/04_06_Testing_Guide_and_Coverage.md) п.6/6а; операційний прогін і CI-аудит → скіл `web3-pipeline`.
 
 🔑 **Інлайн — ролі:** адмін якоря — адреса без ключа (`05_04 §10`), `ANCHOR_ROLE` — ключ якоря з ENV; SCC і Timelock з репо знято (W1), а їхні ролі `MINTER`/`SLASHER` на тестнеті стоять без бекенд-тримача — складання не планується (⚖️ 12-20, `01_03 §4` Р3). Рядок про роль пишуть із бекенд- і деплой-сесій, де `web3-pipeline` не інвокується. `Solidity passed` — required-чек branch protection (OPS.15); ⚠️ прямий push власника required-периметр обходить, тож на цьому шляху стоїть лише локальний `pre-push`.

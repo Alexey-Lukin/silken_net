@@ -9,7 +9,7 @@ decisions are made and who makes them.
 > `SilkenTimelock` left the repository together with the SCC contract in the W1 cut on
 > 2026-12-04. Their testnet deployments are still on-chain, and the roles they granted stay live
 > until the operator revokes them at the end of the campaign
-> ([`docs/05_03`](docs/05_03_Tokenomics_SCC_and_SFC.md), standing-powers registry). No anchor is
+> ([`docs/05_04 §11`](docs/05_04_Ethereum_L1_State_Anchor.md), standing-powers registry). No anchor is
 > deployed on mainnet yet: the anchor's deploy script leaves it with a keyless admin
 > ([`docs/05_04`](docs/05_04_Ethereum_L1_State_Anchor.md) §10), while the testnet anchors deployed
 > so far still carry the old wiring (Timelock as admin) — the one the backend points at is
