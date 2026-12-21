@@ -99,19 +99,19 @@ RSpec.describe Security::Web3NetworkGuard do
       expect(described_class.violations(env)).to include(a_string_matching(/\[oracle-key\].*RETIRED/))
     end
 
-    it "flags a retired slasher key — the key holds SLASHER_ROLE on the testnet SCC until revoked" do
+    it "flags a retired slasher key — the key holds SLASHER_ROLE on the testnet SCC, where the roles stand" do
       %w[ORACLE_SLASHER_PRIVATE_KEY ORACLE_SLASHER_KMS_KEY_VERSION].each do |name|
         env = clean_env.merge(name => "a" * 64)
         expect(described_class.violations(env))
-          .to include(a_string_matching(/\[oracle-key\] #{name} is RETIRED \(W2\).*until revoked \(end of campaign\)/))
+          .to include(a_string_matching(/\[oracle-key\] #{name} is RETIRED \(W2\).*the roles stand; no revocation is planned/))
       end
     end
 
-    it "flags a retired minter key — W1 removed the backend minter, the key holds MINTER_ROLE until revoked" do
+    it "flags a retired minter key — W1 removed the backend minter, the key holds MINTER_ROLE where the roles stand" do
       %w[ORACLE_MINTER_PRIVATE_KEY ORACLE_MINTER_KMS_KEY_VERSION].each do |name|
         env = clean_env.merge(name => "b" * 64)
         expect(described_class.violations(env))
-          .to include(a_string_matching(/\[oracle-key\] #{name} is RETIRED \(W1\).*MINTER_ROLE.*until revoked \(end of campaign\)/))
+          .to include(a_string_matching(/\[oracle-key\] #{name} is RETIRED \(W1\).*MINTER_ROLE.*the roles stand; no revocation is planned/))
       end
     end
 

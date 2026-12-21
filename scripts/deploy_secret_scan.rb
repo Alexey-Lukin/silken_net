@@ -259,15 +259,15 @@ SIGNING_SET = %w[
 
 # Retired signer names as structural keys. [W2, 2026-12-03] the slasher pair and [W1, 2026-12-04] the
 # minter pair: no backend signs with them, but the testnet SCC outlives the cut and the keys keep their
-# roles there until an operator revokes them (end of campaign) — so on a deploy surface each is a live
+# roles there (the roles stand, no revocation is planned — Р3, 2026-12-20) — so on a deploy surface each is a live
 # burn or mint capability, not clutter (the GitHub secrets themselves stay until the end of the
 # campaign by the «П4 — W5» precedent; `audit_deploy_secret_scope` RETIRED is deliberately not widened).
 RETIRED_NAMES = {
   "ORACLE_PRIVATE_KEY" => "INF.22 retired it; use the dedicated keys",
-  "ORACLE_SLASHER_PRIVATE_KEY" => "W2 removed the backend slasher, and the key holds SLASHER_ROLE on the testnet SCC until revoked (end of campaign)",
-  "ORACLE_SLASHER_KMS_KEY_VERSION" => "W2 removed the backend slasher, and a KMS slasher key would sign for SLASHER_ROLE on the testnet SCC until revoked (end of campaign)",
-  "ORACLE_MINTER_PRIVATE_KEY" => "W1 removed the backend minter, and the key holds MINTER_ROLE on the testnet SCC until revoked (end of campaign)",
-  "ORACLE_MINTER_KMS_KEY_VERSION" => "W1 removed the backend minter, and a KMS minter key would sign for MINTER_ROLE on the testnet SCC until revoked (end of campaign)"
+  "ORACLE_SLASHER_PRIVATE_KEY" => "W2 removed the backend slasher, and the key holds SLASHER_ROLE on the testnet SCC — the roles stand; no revocation is planned",
+  "ORACLE_SLASHER_KMS_KEY_VERSION" => "W2 removed the backend slasher, and a KMS slasher key would sign for SLASHER_ROLE on the testnet SCC — the roles stand; no revocation is planned",
+  "ORACLE_MINTER_PRIVATE_KEY" => "W1 removed the backend minter, and the key holds MINTER_ROLE on the testnet SCC — the roles stand; no revocation is planned",
+  "ORACLE_MINTER_KMS_KEY_VERSION" => "W1 removed the backend minter, and a KMS minter key would sign for MINTER_ROLE on the testnet SCC — the roles stand; no revocation is planned"
 }.freeze
 
 failures = []

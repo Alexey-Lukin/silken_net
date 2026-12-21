@@ -26,7 +26,8 @@
 # Oracle signer keys. Every present oracle-family key is format-checked. The retired
 #   names are a tripwire: a value under any of them is a plaintext surface no code reads —
 #   and for the minter and slasher names a key that may still hold a role on the testnet
-#   SCC until an operator revokes it (end of campaign) — so refuse it and zombie
+#   SCC, where the roles stand (no revocation is planned — ⚖️ 2026-12-20, «П4 — договір NaaS» Р3) —
+#   so refuse it and zombie
 #   deploy-config can't linger.
 #
 # Silent-address ENVs. Not secrets — public addresses whose FAILURE MODE is the problem:
@@ -86,15 +87,15 @@ module Security
 
     # Retired signer names — no code reads them; presence = config that must not exist.
     # [INF.22] the shared fallback. [W2 · W1, DOC-T.131] the backend slasher and minter: no code
-    # signs with them, but the testnet SCC outlives the cut, so the key keeps its role there until
-    # an operator revokes it (end of campaign) — a value under any of these names is a live
+    # signs with them, but the testnet SCC outlives the cut, so the key keeps its role there (the
+    # roles stand, no revocation is planned — Р3) — a value under any of these names is a live
     # burn or mint capability in a container's environ.
     RETIRED_KEY_ENVS = {
       "ORACLE_PRIVATE_KEY" => "RETIRED (INF.22) — no code reads it",
-      "ORACLE_SLASHER_PRIVATE_KEY" => "RETIRED (W2) — no backend slasher, yet the key holds SLASHER_ROLE on the testnet SCC until revoked (end of campaign)",
-      "ORACLE_SLASHER_KMS_KEY_VERSION" => "RETIRED (W2) — no backend slasher, yet a KMS slasher key would sign for SLASHER_ROLE on the testnet SCC until revoked (end of campaign)",
-      "ORACLE_MINTER_PRIVATE_KEY" => "RETIRED (W1) — W1 removed the backend minter, and the key holds MINTER_ROLE on the testnet SCC until revoked (end of campaign)",
-      "ORACLE_MINTER_KMS_KEY_VERSION" => "RETIRED (W1) — W1 removed the backend minter, and a KMS minter key would sign for MINTER_ROLE on the testnet SCC until revoked (end of campaign)"
+      "ORACLE_SLASHER_PRIVATE_KEY" => "RETIRED (W2) — no backend slasher, yet the key holds SLASHER_ROLE on the testnet SCC — the roles stand; no revocation is planned",
+      "ORACLE_SLASHER_KMS_KEY_VERSION" => "RETIRED (W2) — no backend slasher, yet a KMS slasher key would sign for SLASHER_ROLE on the testnet SCC — the roles stand; no revocation is planned",
+      "ORACLE_MINTER_PRIVATE_KEY" => "RETIRED (W1) — W1 removed the backend minter, and the key holds MINTER_ROLE on the testnet SCC — the roles stand; no revocation is planned",
+      "ORACLE_MINTER_KMS_KEY_VERSION" => "RETIRED (W1) — W1 removed the backend minter, and a KMS minter key would sign for MINTER_ROLE on the testnet SCC — the roles stand; no revocation is planned"
     }.freeze
 
     # ETH-address ENVs whose read-sites fail SILENT → boot is their only loud gate.

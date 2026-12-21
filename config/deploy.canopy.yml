@@ -213,7 +213,7 @@ env:
     WEB3_CHAIN_ENV: testnet
     # ⊕ [DOC-T.131 · W1] The Polygon Amoy twins (keyless fallbacks, the SCC address, the DAO
     # treasury input of `Deploy.s.sol`) left with the mint; the Amoy SCC itself stays deployed
-    # until an operator revokes its roles (end of campaign) — addresses in docs/06_01 Фаза 2t.
+    # with its roles standing (no revocation planned — Р3, 2026-12-20) — addresses in docs/06_01 Фаза 2t.
     # StateRootAnchor on Sepolia (chain 11155111), Deploy.s.sol broadcast 2026-09-02 — receipts and
     # the other five addresses live in 06_01 Фаза 2t (contracts/broadcast/ is gitignored). Member of
     # SILENT_ADDRESS_ENVS with `web: true` [INF.27]: the base manifest's placeholder would refuse
