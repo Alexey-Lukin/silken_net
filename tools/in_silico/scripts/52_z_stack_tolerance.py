@@ -3,6 +3,15 @@
 """
 HW.8.7 — Axial Z-stack tolerance analysis (2-spring) for the Soldier capsule ↔ anchor blind-mate.
 
+⚫ A RECORD since Б2 (01_03 §4, ⚖️ founder 2026-11-24): the capsule end it models — pogo pins, the flange face seal, the
+bayonet, the raised collar — left the design. The legs it names no longer act on it (HW.8.7 and the other HW.8 legs —
+narrowed away 2026-12-14; the HW.9 root package — removed the same day; HW.23 — archived 2026-12-08; the collar leg of
+HW.33 — cut 2026-12-19), its canon refs (02_02 §2.2 · §3.5 · §4.4 · §4.5, 01_01 §4.2 · §4.3) lead to tombstones (bodies
+at tag pre-b2-cut-2026-12-04), and 89 · 104 · 105, named below as consumers or pricers, left with Б2 step 2a
+(4bf67cf7f). The numbers stay — as the record of that design and as the inputs its live readers take (73 · 82 · 87 · 88
+· 90 · 107 · 119); the print floor and the KR member's height are named inputs of the capsule-mount submission
+(00_07 DOC-T.131 «Б2 — подання»).
+
 The bayonet-closed Z-loop (Radome ↔ Zone 3) compresses TWO compliant elements simultaneously:
   1. Pogo pins  (Mill-Max 0906/0908, 1.40 mm nominal travel) — 50-70 % mid-stroke window (02_02 §2.2/§3.5)
   2. O-ring     (EPDM, CS 1.78 mm)                      — 15-30 % static squeeze (industry practice, NOT
@@ -61,7 +70,7 @@ OUT_DIR.mkdir(parents=True, exist_ok=True)
 # ── Spring specs (canon) ──
 POGO_TRAVEL = 1.40   # mm — Mill-Max 0906/0908 datasheet NOMINAL travel, .055" ± .005" (02_02 §2.2, ⚖️ 2026-09-18 HW.43);
                      # 1.52 (.060") is the UPPER end of that tolerance, not the nominal
-POGO_TRAVEL_TOL = 0.005 * 25.4   # mm — that datasheet's ± .005" on the travel (not in this chain; `104` prices it)
+POGO_TRAVEL_TOL = 0.005 * 25.4   # mm — that datasheet's ± .005" on the travel (not in this chain; `104`, which priced it, left with Б2 step 2a)
 ORING_CS = 1.78      # mm — EPDM O-ring cross-section (02_02 §3.2)
 
 # ── Working windows (fraction) ──
@@ -88,6 +97,8 @@ GLAND_FILL_CEILINGS = (0.80, 0.85, 0.90)
 GLAND_FILL_DESIGN_TO = 0.80
 
 # ── Nominal gaps — design targets, centered (pogo 60 %, O-ring at the RATIFIED 24.5 %) ──
+# ⊕ 2026-12-21: pogo and Zone 3 left with Б2 — the gap stays as the record's nominal; 107 · 119 read the RF-deck rows
+# built on it.
 # GAP_PZ's 0.65 was CHOSEN so the modelled acoustic pad (1.0 mm free) sat at 35 % — (1.0 − 0.65)/1.0 — while pogo
 # is centred at 60 % by construction (POGO_FREE below), whatever the gap is. Since the pad left with the piezo
 # (⚖️ 2026-09-29, 02_01 §6) no part defines 0.65: it STAYS as the design target because the vertical budget and
@@ -114,6 +125,8 @@ GAP_OR_PRE_BRANCH_A = ORING_CS * (1.0 - 0.20)   # the 20 % chain before ⚖️ 2
 # + PEEK plates at Z 5/8/12, RSSI/PER), independent of the board layout (02_01 §5.3; the leg: 00_07 HW.33).
 # Rule this violates, and it is ours: skill in-silico §Critical Rules #9 — if canon gives a RANGE, say which END you
 # took; if the number is not an end, say what it IS and whose. [2026-09-11]
+# ⊕ 2026-12-21: the Ti flange this floor measures to left with Б2 — the antenna↔metal floor of the new node is an
+# input of the capsule-mount submission (00_07 DOC-T.131 «Б2 — подання»).
 RF_ANT_TI_CLEARANCE_MIN = 12.0   # mm — antenna <-> Ti flange Z-clearance, OUR working floor
 
 # ⛔ No STRESS THRESHOLD «below which PEEK relaxation is negligible» — do not rebuild one for the rim. Both anchors
@@ -210,7 +223,8 @@ TOL_PZ = {"DMLS_Ti": 0.30, "FR4_power": 0.20, "B2B_stack": 0.15, "FR4_rf": 0.20,
 # on the flange face while the bayonet clamps it — rim_datum_creep — so the DMLS seat and the CNC rim engagement that used to be the two contributors here
 # are no longer in the chain at all; that pair RSS'd to ±0.18 = 1.84× the budget and never fitted).
 # ⛔ The 0.05 is NOT a specification: it is the value the shop is being ASKED whether it holds (00_07 HW.33, leg 🔗 HW.23,
-# 02_02 §3.5 «рутинні ±0.05») — a placeholder for a vendor answer, and the verdict below is conditional on it.
+# 02_02 §3.5 «рутинні ±0.05») — a placeholder for a vendor answer, and the verdict below is conditional on it. [⊕ 2026-12-21: no shop will answer —
+# HW.23 is archived (2026-12-08) and the flange left with Б2; the 0.05 stays the record's placeholder.]
 # The FLATNESS of the two mating faces (flange top face · radome rim) belongs in this chain too and is in
 # no canon: it is a named missing datum (depth_tolerance_budget), and the RSS leftover is what it may spend.
 DEPTH_TOL_ASKED = 0.05
@@ -220,7 +234,7 @@ TOL_OR_PRE_BRANCH_A = {"DMLS_Ti_seat": 0.15, "CNC_radome_rim": 0.10}   # the ret
 # engagement + the spacer half-step as residual (see residual() in main). It acts on the SHARED gap only.
 SPACER_STEP = 0.10   # mm — eccentric spacer increment (02_02 §3.5); residual ±half-step
 SPACER_STEP_FINE = 0.05   # mm — the finer step of the design's minimal mitigation, with the bayonet hard-stop; it closes
-                          # every computed reading of the centre pad (⚖️ founder 2026-10-21, 02_02 §3.5; priced by `104`)
+                          # every computed reading of the centre pad (⚖️ founder 2026-10-21, 02_02 §3.5; priced by `104`, which left with Б2 step 2a)
 
 
 def rss(tols: list[float]) -> float:
@@ -228,7 +242,7 @@ def rss(tols: list[float]) -> float:
 
 
 def carried_um(x: float) -> float:
-    """The shared-gap residual every reader builds on (`90`'s margins, through them `104`): rounded UP to the micrometre.
+    """The shared-gap residual every reader builds on (`90`'s margins, and through them `104` until it left with Б2 step 2a): rounded UP to the micrometre.
     A CARRIED convention, not a display (⚖️ founder 2026-11-08, 00_07 HW.43; full form — 02_02 §3.5): the residual is an
     RSS of design members, so its fourth digit is no physics, and every reader's margin (half-width × stroke − residual −
     thermal term), flip CTE and required stroke only worsens as it grows — ⌈µm⌉ errs to the adverse side and moves none
@@ -458,13 +472,13 @@ def applied_gland() -> dict:
         "gland_fill": GLAND_FILL_DESIGN_TO,
         "flange_groove_depth_mm": round(depth, 4),
         "flange_groove_width_mm": round(width, 4),
-        # unrounded: 87 · 88 · 89 · 105 and this script's own rim model compute from the gland fields below
-        # (in-silico §When Modifying #6)
+        # unrounded: 73 (the socket fields) · 87 (the rim cavity) · 88 (the groove radii) and this script's own rim model
+        # compute from the gland fields below — 89 · 105, named here before, left with Б2 step 2a (in-silico §When Modifying #6)
         "flange_groove_r_mm": [groove_in, groove_out],
         "radome_seal_land_r_mm": [land[0], land[1]],
         "seal_land_margin_mm": [round(groove_in - land[0], 4), round(land[1] - groove_out, 4)],
         "socket_band_mm": round(socket_band, 4),
-        "socket_pocket_r_mm": [pocket[0], pocket[1]],            # unrounded: 89 computes its sections from it
+        "socket_pocket_r_mm": [pocket[0], pocket[1]],            # unrounded: 73 reads it (89, which computed its sections from it, left with Б2 step 2a)
         "socket_skin_mm": round(skin, 4),
         "rim_cavity_mm": dome_r * 2.0 - 2.0 * boss,
         "rim_contact_area_mm2": contact,
@@ -518,7 +532,8 @@ def depth_tolerance_budget() -> dict:
                 "flatness_left_rss_mm": round(math.sqrt(max(budget ** 2 - now_rss ** 2, 0.0)), 4),
                 "note": "branch (а) APPLIED 2026-09-14: ONE machined dimension, the flange groove depth, at the "
                         "±0.05 the shop is ASKED to hold (00_07 HW.33, leg 🔗 HW.23 — a placeholder for the vendor's answer, "
-                        "not a spec). The flatness of the flange top face and of the radome rim is NOT in the "
+                        "not a spec; HW.23 is archived since 2026-12-08 and the flange left with Б2, so no answer will come). The flatness "
+                        "of the flange top face and of the radome rim is NOT in the "
                         "chain (missing datum) and has the RSS leftover to spend, both faces together.",
             },
             "chain_pre_branch_a": {
@@ -572,8 +587,8 @@ def rim_datum_creep(applied: dict) -> dict:
         "relax_floor": PEEK_RELAX_FLOOR,
         "relax_tau_years": PEEK_RELAX_TAU_YEARS,
         "service_years": RIM_SERVICE_YEARS,
-        "relax_fraction_at_service": f_t,                     # unrounded: 87, 88 and 89 compute from it
-        "pogo_pair_force_N_upper_bound": pogo,                # unrounded: 88 and 89 compute the lift from it
+        "relax_fraction_at_service": f_t,                     # unrounded: 87 and 88 compute from it (89 left with Б2 step 2a)
+        "pogo_pair_force_N_upper_bound": pogo,                # unrounded: 88 computes the lift from it (89 left with Б2 step 2a)
         "o_ring_force_N": None,
         "o_ring_generous_bound_N_assumed": GENEROUS_ORING_BOUND_N,
         "required_initial_clamp_N": need,                     # unrounded: 87 computes from it
@@ -630,8 +645,10 @@ def collar_radial_budget(boss: dict) -> dict:
                          "size it (lug-root shear already carries 457 N at the 0.2 mm print floor, 4.6x the "
                          "deliberately generous 100 N bound of `rim_datum_creep`) — printability does, plus the "
                          "DRAINAGE requirement, because confined ice cannot be survived by any wall that fits "
-                         "the socket band. Owner of the number stays the collar implementation leg (00_07 HW.33) "
-                         "and the lug/Z redesign (HW.8); the VERDICT is 02_02 §4.4",
+                         "the socket band. Owner of the number was the collar implementation leg (00_07 HW.33, cut 2026-12-19) "
+                         "and the lug/Z redesign (HW.8, narrowed away 2026-12-14); the collar left with the flange in "
+                         "Б2, so whether a wall term survives is an input of the capsule-mount submission (00_07 "
+                         "DOC-T.131); the VERDICT stood in 02_02 §4.4 (a tombstone, body at tag pre-b2-cut-2026-12-04)",
         "readings": "the verdict says the ceiling shrinks by the WALL (column ceiling_mm, ZERO running clearance — "
                     "no longer physical: model 82 gives a floor of 30–37 µm a side, 02_02 §4.4). The collar needs a "
                     "running clearance c, so the ceiling is design_to − 2·(wall + c); the second column uses this "
@@ -782,7 +799,7 @@ def report_row(a: dict) -> str:
 
 
 def main() -> int:
-    banner("HW.8.7 — Z-stack tolerance (2-spring: pogo, O-ring)")
+    banner("Z-stack tolerance (2-spring: pogo, O-ring) — the pre-Б2 anchor record (HW.8.7 left with the HW.8 narrowing)")
 
     pz_rss, pz_wc = rss(list(TOL_PZ.values())), sum(TOL_PZ.values())
     or_rss, or_wc = rss(list(TOL_OR.values())), sum(TOL_OR.values())
@@ -966,7 +983,7 @@ def main() -> int:
     print(f"  Un-mitigated: {'holds' if raw_ok else 'FAILS — RSS exceeds the narrowest window'} → spacer MANDATORY (02_02 §3.5).")
     print(f"  Minimum mitigation that holds: {final_label or 'NONE in ladder — widen O-ring CS / bigger pogo travel'} — this "
           f"chain's own windows (outer pads, O-ring); the design's minimal mitigation, the centre pad included, is "
-          f"'{escalation[-1]['label']}' (⚖️ 2026-10-21, priced by `104`).")
+          f"'{escalation[-1]['label']}' (⚖️ 2026-10-21; `104`, which priced it, left with Б2).")
     print("  🔑 Bayonet (not thread) hard-stop halves the CNC residual on the SHARED gap; the O-ring no longer rides it —")
     print("     its Z is the flat rim ON the flange face (branch (а)), so the seal holds on the machined depth alone —")
     print("     while the bayonet CLAMPS the rim there (rim_datum_creep: the minimum initial clamp, delivered by no part yet; without it the lugs set the squeeze).")
@@ -995,10 +1012,11 @@ def main() -> int:
         "min_mitigation_pass_reads": "this chain's own windows (the outer pads at one temperature, the O-ring); the design's "
                                      "minimal mitigation — see minimal_mitigation_ratified",
         "minimal_mitigation_ratified": {"label": escalation[-1]["label"], "pass_52_windows": escalation[-1]["pass"],
-                                        "centre_pad": "priced by 104 (its cache: by_span.18.window_side, the L2-with-finer-step "
-                                                      "rows); the pin's own height is outside this chain (00_07 HW.8.7)",
+                                        "centre_pad": "priced by 104 (removed with Б2 step 2a; its cache, at tag pre-b2-cut-2026-12-04: by_span.18.window_side, the L2-with-finer-step "
+                                                      "rows); the pin's own height is outside this chain (00_07 HW.8.7, narrowed away 2026-12-14)",
                                         "ground": "⚖️ founder 2026-10-21, 02_02 §3.5: the centre pad's thermal travel and "
-                                                  "the sway on it, priced by 104 (00_07 HW.43)"},
+                                                  "the sway on it, priced by 104 (00_07 HW.43) [+ 2026-12-21: 104 left with Б2 step 2a, "
+                                                  "HW.43 archived 2026-12-19]"},
         "parker_face_reconciliation": {
             "residual_half_width_pct_points": round(half_pct * 100, 2),
             "residual_half_width_pct_points_pre_branch_a": round(half_pct_pre * 100, 2),

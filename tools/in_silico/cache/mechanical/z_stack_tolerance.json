@@ -197,8 +197,8 @@
   "minimal_mitigation_ratified": {
     "label": "L3 spacer 0.05 mm + bayonet hard-stop",
     "pass_52_windows": true,
-    "centre_pad": "priced by 104 (its cache: by_span.18.window_side, the L2-with-finer-step rows); the pin's own height is outside this chain (00_07 HW.8.7)",
-    "ground": "\u2696\ufe0f founder 2026-10-21, 02_02 \u00a73.5: the centre pad's thermal travel and the sway on it, priced by 104 (00_07 HW.43)"
+    "centre_pad": "priced by 104 (removed with \u04112 step 2a; its cache, at tag pre-b2-cut-2026-12-04: by_span.18.window_side, the L2-with-finer-step rows); the pin's own height is outside this chain (00_07 HW.8.7, narrowed away 2026-12-14)",
+    "ground": "\u2696\ufe0f founder 2026-10-21, 02_02 \u00a73.5: the centre pad's thermal travel and the sway on it, priced by 104 (00_07 HW.43) [+ 2026-12-21: 104 left with \u04112 step 2a, HW.43 archived 2026-12-19]"
   },
   "parker_face_reconciliation": {
     "residual_half_width_pct_points": 2.81,
@@ -477,7 +477,7 @@
       "rss_mm": 0.05,
       "over_budget_x": 0.51,
       "flatness_left_rss_mm": 0.0842,
-      "note": "branch (\u0430) APPLIED 2026-09-14: ONE machined dimension, the flange groove depth, at the \u00b10.05 the shop is ASKED to hold (00_07 HW.33, leg \ud83d\udd17 HW.23 \u2014 a placeholder for the vendor's answer, not a spec). The flatness of the flange top face and of the radome rim is NOT in the chain (missing datum) and has the RSS leftover to spend, both faces together."
+      "note": "branch (\u0430) APPLIED 2026-09-14: ONE machined dimension, the flange groove depth, at the \u00b10.05 the shop is ASKED to hold (00_07 HW.33, leg \ud83d\udd17 HW.23 \u2014 a placeholder for the vendor's answer, not a spec; HW.23 is archived since 2026-12-08 and the flange left with \u04112, so no answer will come). The flatness of the flange top face and of the radome rim is NOT in the chain (missing datum) and has the RSS leftover to spend, both faces together."
     },
     "chain_pre_branch_a": {
       "contributors_mm": {
@@ -543,7 +543,7 @@
         "ceiling_mm_if_collar_needs_running_clearance": 15.77
       }
     ],
-    "missing_datum": "collar wall thickness \u2014 still no CEM field and no canon row, and the bayonet retention FORCE still has no home. \u26a0\ufe0f But since 2026-10-01 that no longer BLOCKS the wall: `73_collar_wall_inversion` asked the question by inversion and found strength does not size it (lug-root shear already carries 457 N at the 0.2 mm print floor, 4.6x the deliberately generous 100 N bound of `rim_datum_creep`) \u2014 printability does, plus the DRAINAGE requirement, because confined ice cannot be survived by any wall that fits the socket band. Owner of the number stays the collar implementation leg (00_07 HW.33) and the lug/Z redesign (HW.8); the VERDICT is 02_02 \u00a74.4",
+    "missing_datum": "collar wall thickness \u2014 still no CEM field and no canon row, and the bayonet retention FORCE still has no home. \u26a0\ufe0f But since 2026-10-01 that no longer BLOCKS the wall: `73_collar_wall_inversion` asked the question by inversion and found strength does not size it (lug-root shear already carries 457 N at the 0.2 mm print floor, 4.6x the deliberately generous 100 N bound of `rim_datum_creep`) \u2014 printability does, plus the DRAINAGE requirement, because confined ice cannot be survived by any wall that fits the socket band. Owner of the number was the collar implementation leg (00_07 HW.33, cut 2026-12-19) and the lug/Z redesign (HW.8, narrowed away 2026-12-14); the collar left with the flange in \u04112, so whether a wall term survives is an input of the capsule-mount submission (00_07 DOC-T.131); the VERDICT stood in 02_02 \u00a74.4 (a tombstone, body at tag pre-b2-cut-2026-12-04)",
     "readings": "the verdict says the ceiling shrinks by the WALL (column ceiling_mm, ZERO running clearance \u2014 no longer physical: model 82 gives a floor of 30\u201337 \u00b5m a side, 02_02 \u00a74.4). The collar needs a running clearance c, so the ceiling is design_to \u2212 2\u00b7(wall + c); the second column uses this script's 0.3 placeholder for c. Every route row 82 models (0.082\u20130.218 mm, ours until the vendors answer) lies below it, but a vendor row could exceed it, so it is a placeholder, not a bound. The flange route is CNC-from-bar or SLM + mandatory HIP (ratified 2026-09-18, 00_07 HW.23), so this print floor binds the SLM route only."
   },
   "vertical_stack_budget": {
