@@ -1,9 +1,10 @@
 # Engineering Drawings from the CEM — Research & Program (anchor + Ti-coin)
 
 > ⚫ **2026-12-21 — the anchor parts this program drew are frozen since Б2 (`01_03 §4`):** the cathode flange, the
-> mechanical lock and the Zone-2 sleeve left the product; HW.8 and the legs named below (HW.8.2 · HW.8.9 · HW.8.10)
-> were narrowed to the capsule seal on 2026-12-14, and the collar leg of HW.33 was cut on 2026-12-19 — read those
-> passages as the record of the pre-Б2 program. Live here: the Ti-coin sheet and the radome deferral (§7).
+> mechanical lock, the Zone-2 sleeve and the flange↔radome assembly left the product, and the gyroid anode went with
+> its `draw anchor_zone1` verb; HW.8 was narrowed to the capsule seal on 2026-12-14 and its legs named below (HW.8.2 ·
+> HW.8.9) were removed, and the collar leg of HW.33 was cut on 2026-12-19 — read those passages as the record of the
+> pre-Б2 program. Live here: the Ti-coin sheet and the radome deferral (§7).
 
 > ⛔ **Scope of this file, and it is narrower than it looks:** the NORM of the drawing tract — why it is
 > derived from the CEM, what the acceptance contract carries, the loud-absence rule, the two readers —

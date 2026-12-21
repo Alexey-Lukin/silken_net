@@ -342,7 +342,7 @@ internal sealed record CathodeFlangeCem
     public float VoxelSizeMm { get; init; } = 0.05f;       // barb-feature floor (as mechanical_lock)
     public float FlangeDiameterMm { get; init; } = 29.8f;  // = Radome Ø (01_01 §1, 02_02 §1.3); derived from the board target — see RadomeCem.DomeDiameterMm
     public float FlangeThicknessMm { get; init; } = 3f;    // placeholder, frozen since Б2 (HW.8.10 left with the HW.8 narrowing)
-    public float ShankDiameterMm { get; init; } = 9f;      // placeholder, frozen since Б2 (HW.8 narrowed away); Zone-3 into PEEK
+    public float ShankDiameterMm { get; init; } = 9f;      // placeholder, frozen since Б2 (HW.8.9 left with the HW.8 narrowing); Zone-3 into PEEK
     public float ShankLengthMm { get; init; } = 14f;
     public float BoreDiameterMm { get; init; } = 1.35f;    // GND bus channel (hollow through flange+shank) — the monolithic rod threads it, isolated. This DEFAULT is the effective channel for the F3 gate on the full stack, because the assembly manifests declare no such field (00_07 HW.45) — so it moves with canon 01_01 §1.4, not behind it
     public float BusLinerThicknessMm { get; init; }        // bus-rod insulation liner in the channel (01_01 §1.4); feeds the F3 BusRodClears clearance
