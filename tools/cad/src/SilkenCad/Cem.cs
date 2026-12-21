@@ -532,6 +532,8 @@ internal sealed record AnchorAssemblyCem
     // Which number is the acceptance floor a MEASUREMENT settles, and ⚖️ 2026-09-17 named which one:
     // a mock-up — LoRa 868 eval board + PEEK plates at Z 5/8/12, RSSI/PER (02_01 §5.3). [2026-09-11]
     public float RfClearanceMinMm { get; init; } = 12f;   // antenna↔Ti min Z for VSWR (02_01 §5.3 — read the ⛔ above)
+    // ⊕ 2026-12-21: the Ti flange this floor measures to left with Б2 — the same mark stands on its twin RF_ANT_TI_CLEARANCE_MIN
+    // in 52; the antenna↔metal floor of the new node is an input of the capsule-mount submission (00_07 DOC-T.131 «Б2 — подання»).
     public float SkirtClearanceMm { get; init; } = 0.5f;  // skirt OD = lug-tip Ø + 2·clearance
 
     // Components — reuse the per-part records (nested); defaults = the frozen Деталь-3 / Деталь-4 dims.
