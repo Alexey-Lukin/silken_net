@@ -153,8 +153,8 @@
 <text x='20' y='1591.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>9. FROZEN since B2 (01_03 4, founder 2026-11-24): this part is no longer in the product, and this sheet is the record of the pre-B2 design - do not order,</text>
 <text x='20' y='1605.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   machine or plate from it</text>
 <text x='20' y='1619.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>10. Anode contact = the end face of the bus wire (O1.0) inside the channel - NOT a pad on this part. The concept pad O4-5 is a dead concept and is not in</text>
-<text x='20' y='1633.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   this geometry; the pad plating requirement is set, but its route waits on the plater's answer (02_02 1.3; that answer left with the flange in B2), so</text>
-<text x='20' y='1647.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   nothing on this face is plated from this sheet</text>
+<text x='20' y='1633.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   this geometry; the pad plating requirement is set, but its route would have waited on the plater's answer (02_02 1.3; that question left with the flange</text>
+<text x='20' y='1647.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   in B2), so nothing on this face is plated from this sheet</text>
 <text x='20' y='1661.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>11. 02_02 1.2 requires a PEEK isolation ring &gt;=1.5 mm centre&lt;-&gt;outer (short-circuit guard); this geometry does NOT provide it - the top face is solid Ti to</text>
 <text x='20' y='1675.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   the bore edge. REQUIRED since 2026-09-18 (00_07 HW.34): a countersink with a flush PEEK ring O &gt;= 4.0 around the channel exit; geometry waits on the</text>
 <text x='20' y='1689.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   pogo pin P/N (00_07 HW.9)</text>
@@ -166,9 +166,9 @@
 <text x='20' y='1773.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>14. Cathode catalytic = side/perimeter (Laccase/ZIF + PTFE-GDL); pogo = top face</text>
 <text x='20' y='1787.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>15. O-ring groove on the top face = the capsule's FACE seal (02_02 3.2, 00_07 HW.33 branch (a), applied 2026-09-14) - one of its TWO sealing elements; the</text>
 <text x='20' y='1801.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   other, the bus channel's closure at its exit, is REQUIRED and NOT IN GEOMETRY (see above). The radome rim is FLAT and closes it. The bayonet lugs still</text>
-<text x='20' y='1815.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   sit at mid-disc: the raised collar the Z-reconcile ratified (02_02 4.4) is not yet modelled in this geometry; its wall is set by the process floor</text>
-<text x='20' y='1829.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   (printability on the SLM route, the machining floor on the bar route), not by strength - model 73, 02_02 4.4; drainage of every socket pocket outside</text>
-<text x='20' y='1843.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   the O-ring is mandatory (FMEA #26)</text>
+<text x='20' y='1815.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   sit at mid-disc: the raised collar the Z-reconcile ratified (02_02 4.4) is not modelled in this geometry [+ 2026-12-21: and will not be - the collar leg</text>
+<text x='20' y='1829.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   was cut 2026-12-19 and HW.8.8 left with the HW.8 narrowing]; its wall is set by the process floor (printability on the SLM route, the machining floor on</text>
+<text x='20' y='1843.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   the bar route), not by strength - model 73, 02_02 4.4; drainage of every socket pocket outside the O-ring is mandatory (FMEA #26)</text>
 <text x='20' y='1857.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>16. Bus liner in the channel = a BOUGHT extruded PEEK tube, not this part: ID = wire O1.0 - 11.41 um, OD = ID + 0.30, fitted HOT onto the wire tip before</text>
 <text x='20' y='1871.4' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   this flange is pressed on (01_01 1.4, 01_01 3 step 4a); the channel O1.35 is sized for that OD</text>
 <text x='20' y='1897.4' font-family='monospace' font-size='10' text-anchor='start' fill='#111' font-weight='bold'>TOLERANCES / GD&amp;T:</text>
@@ -201,7 +201,7 @@
 <line x1='620' y1='2121.4' x2='870' y2='2121.4' stroke='#111' stroke-width='0.5'/>
 <line x1='710' y1='2121.4' x2='710' y2='2137.4' stroke='#111' stroke-width='0.5'/>
 <text x='625' y='2132.4' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>REV</text>
-<text x='715' y='2132.4' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>c8f96a6e1</text>
+<text x='715' y='2132.4' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>8dfd566ee</text>
 <line x1='620' y1='2137.4' x2='870' y2='2137.4' stroke='#111' stroke-width='0.5'/>
 <line x1='710' y1='2137.4' x2='710' y2='2153.4' stroke='#111' stroke-width='0.5'/>
 <text x='625' y='2148.4' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>SSOT</text>
@@ -209,7 +209,7 @@
 <line x1='620' y1='2153.4' x2='870' y2='2153.4' stroke='#111' stroke-width='0.5'/>
 <line x1='710' y1='2153.4' x2='710' y2='2169.4' stroke='#111' stroke-width='0.5'/>
 <text x='625' y='2164.4' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>CEM SHA-256</text>
-<text x='715' y='2164.4' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>cc0fd3855d53345e7f… → FOOTER</text>
-<text x='886' y='2185.4' font-family='monospace' font-size='8' text-anchor='end' fill='#888' font-weight='normal'>SilkenNet · CEM-native drawing · rev c8f96a6e1 · units mm · scale 6:1 · first-angle (ISO 128/5456 · GD&amp;T ISO 1101) · SSOT cem/cathode_flange.json</text>
-<text x='886' y='2197.4' font-family='monospace' font-size='8' text-anchor='end' fill='#888' font-weight='normal'>CEM SHA-256 (sha256sum of the SSOT manifest file): cc0fd3855d53345e7ffca8acc1eeaf7c189ec784ea42d005cdc40fd0cdf60a9b</text>
+<text x='715' y='2164.4' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>22bc65b7e13413bcf6… → FOOTER</text>
+<text x='886' y='2185.4' font-family='monospace' font-size='8' text-anchor='end' fill='#888' font-weight='normal'>SilkenNet · CEM-native drawing · rev 8dfd566ee · units mm · scale 6:1 · first-angle (ISO 128/5456 · GD&amp;T ISO 1101) · SSOT cem/cathode_flange.json</text>
+<text x='886' y='2197.4' font-family='monospace' font-size='8' text-anchor='end' fill='#888' font-weight='normal'>CEM SHA-256 (sha256sum of the SSOT manifest file): 22bc65b7e13413bcf6a02255c61a528ca11e156d1faf8fa75a41762c7b319269</text>
 </svg>
