@@ -167,13 +167,6 @@ Rails.application.routes.draw do
     end
 
     # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    # 💎 КОНТРАКТИ (Economy) — гаманці й статус транзакції знято зрізом W1 (DOC-T.131)
-    # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    resources :contracts, only: [ :index, :show ] do
-      get :stats, on: :collection
-    end
-
-    # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     # ⚙️ ВУЗЛИ ВОЛІ (Actuators & Control)
     # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     resources :actuators, only: [ :show ] do
@@ -236,9 +229,7 @@ Rails.application.routes.draw do
     # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     # 📊 АРХІВ (The Archive — Reports)
     # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    resources :reports, only: [ :index ] do
-      get :financial_summary, on: :collection
-    end
+    resources :reports, only: [ :index ]
 
     # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
     # 🧠 КАРТА МОЗКУ (The Brain Map — Settings)

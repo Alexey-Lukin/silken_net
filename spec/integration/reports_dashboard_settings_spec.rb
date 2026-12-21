@@ -24,31 +24,9 @@ RSpec.describe "Reports, dashboard, and settings API" do
       json = response.parsed_body
       expect(json["organization"]).to eq(organization.name)
       expect(json["summary"]).to be_present
-      expect(json["available_reports"]).to eq(%w[financial_summary])
     end
 
     # ⊕ [DOC-T.131 · W1] Звіт «carbon absorption» (сума балів гаманців) знято разом із маршрутом.
-
-    it "GET /reports/financial_summary returns financial data" do
-      create(:naas_contract, organization: organization, cluster: cluster)
-
-      get "/reports/financial_summary",
-          headers: { "Authorization" => "Bearer #{token}", "Accept" => "application/json" }
-
-      expect(response).to have_http_status(:ok)
-      json = response.parsed_body
-      expect(json["report"]).to eq("financial_summary")
-      expect(json["data"]).to include("total_contracted", "active_contracts")
-      expect(json["data"]["total_contracts"]).to eq(1)
-    end
-
-    it "GET /reports/financial_summary returns CSV" do
-      get "/reports/financial_summary",
-          headers: { "Authorization" => "Bearer #{token}", "Accept" => "text/csv" }
-
-      expect(response).to have_http_status(:ok)
-      expect(response.headers["Content-Type"]).to include("text/csv")
-    end
   end
 
   # ---------------------------------------------------------------------------
@@ -136,43 +114,6 @@ RSpec.describe "Reports, dashboard, and settings API" do
       expect(json["checked_at"]).to be_present
       expect(json["database"]["connected"]).to be true
       expect(json["sidekiq"]).to be_present
-    end
-  end
-
-  # ---------------------------------------------------------------------------
-  # ContractsController
-  # ---------------------------------------------------------------------------
-  describe "Contracts API" do
-    let!(:naas) { create(:naas_contract, organization: organization, cluster: cluster) }
-
-    it "GET /contracts returns paginated list" do
-      get "/contracts",
-          headers: { "Authorization" => "Bearer #{token}", "Accept" => "application/json" }
-
-      expect(response).to have_http_status(:ok)
-      json = response.parsed_body
-      expect(json["data"]).to be_an(Array)
-      expect(json["pagy"]).to include("page", "count")
-    end
-
-    it "GET /contracts/:id returns contract details" do
-      get "/contracts/#{naas.id}",
-          headers: { "Authorization" => "Bearer #{token}", "Accept" => "application/json" }
-
-      expect(response).to have_http_status(:ok)
-      json = response.parsed_body
-      expect(json["contract"]["id"]).to eq(naas.id)
-      expect(json["backing_asset"]).to include("cluster_health")
-    end
-
-    it "GET /contracts/stats returns portfolio stats" do
-      get "/contracts/stats",
-          headers: { "Authorization" => "Bearer #{token}", "Accept" => "application/json" }
-
-      expect(response).to have_http_status(:ok)
-      json = response.parsed_body
-      expect(json).to include("total_contracted", "cluster_health")
-      expect(json).not_to have_key("attested_value_usd")
     end
   end
 end

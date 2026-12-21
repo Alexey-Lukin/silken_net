@@ -100,9 +100,11 @@ RSpec.describe "04_03 §4 endpoint table matches the router" do # rubocop:disabl
   # леджера, звіту «carbon absorption» і аудиту supply пішли з поверхнями (рядки §4 №40–43, 72–74, 78,
   # 87, 111, 119 — надгробок під таблицею). Свідома зміна популяції; підлога = живий лік обох боків.
   # Відтворити: `router_keys.size` / `doc_keys.size` цього файлу.
+  # ⊕ [ARCH.123] 88 → 84: `contracts#index` · `#show` · `#stats` і `reports#financial_summary` знято
+  # разом із договором NaaS (⚖️ 2026-12-20) — свідома зміна популяції; підлога = живий лік.
   it "reads a non-empty registry from both sides" do
-    expect(router_keys.size).to be >= 88
-    expect(doc_keys.size).to be >= 88
+    expect(router_keys.size).to be >= 84
+    expect(doc_keys.size).to be >= 84
   end
 
   it "documents every routable endpoint" do

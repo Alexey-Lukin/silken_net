@@ -9,7 +9,7 @@ module Api
 
       # --- ПЕРЕЛІК КЛАНІВ (The Hierarchy View) ---
       def index
-        @pagy, @organizations = pagy(Organization.includes(:clusters, :naas_contracts).all)
+        @pagy, @organizations = pagy(Organization.includes(:clusters).all)
 
         respond_to do |format|
           format.json do

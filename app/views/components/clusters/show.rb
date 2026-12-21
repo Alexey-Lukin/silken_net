@@ -5,23 +5,9 @@ module Clusters
   class Show < ApplicationComponent
     # All data must be pre-loaded in the controller — no fallback queries.
     #
-    # 🔴 [UI.3] `active_contract` доти діставався ТУТ — `@cluster.active_contract`,
-    # тобто запит у Phlex-конструкторі, за пʼять рядків під коментарем, який це
-    # прямо забороняє (`CLAUDE.md §6`). Самосуперечність у сусідніх рядках і є
-    # причиною, чому дефект прожив: правило стояло, і саме його присутність
-    # читалась як виконання.
-    #
-    # ⚠️ Статичним сканом він невидимий, і це вимір, а не здогад: детектор
-    # AR-ланцюжків (`.where` · `.order` · `.first`) у тілах `initialize` дає по
-    # дереву **нуль** — бо запит тут ховається за ДОМЕННИМ методом моделі
-    # (`Cluster#active_contract` = `naas_contracts.active.order(...).first`), а
-    # читання доменного методу синтаксично не відрізнити від читання атрибута.
-    # Носій тому рантаймовий — спека рахує SQL під час самого конструювання.
-    #
     # @param cluster [Cluster] must respond to :name, :region, :health_index
     # @param gateways [Array<Gateway>] pre-loaded gateways for this cluster
     # @param recent_alerts [Array<EwsAlert>] pre-loaded unresolved alerts
-    # @param active_contract [NaasContract, nil] pre-loaded; nil = контракту немає
     # @param health_measured [Integer, nil] скільки живих дерев сектора заговорило за звітну добу
     # @param health_total [Integer, nil] скільки їх усього живих; пара — підстава під `health_index`,
     #   і лише під ЧИСЛОМ: з E.64 (Б) інсайт буває без стресу, тож «не виміряно» підстави не має
@@ -33,13 +19,12 @@ module Clusters
     # рішення («інсайту за добу немає»), пропущений аргумент — недогляд; тільки
     # обовʼязковий kwarg їх розводить, і робить це гучно.
     # ⊕ [DOC-T.131 · W1] Рядок емісії кластера (`cluster_emission:`, ARCH.103) знято разом із мінтом.
-    def initialize(cluster:, gateways:, recent_alerts:, health_measured:, health_total:,
-                   active_contract: nil)
+    # ⊕ [ARCH.123] Панель договору NaaS (`active_contract:`) знято разом із договором (⚖️ 2026-12-20).
+    def initialize(cluster:, gateways:, recent_alerts:, health_measured:, health_total:)
       raise ArgumentError, "cluster must respond to :name" unless cluster.respond_to?(:name)
 
       @cluster = cluster
       @gateways = gateways
-      @active_contract = active_contract
       @health_measured = health_measured
       @health_total = health_total
       @recent_alerts = recent_alerts
@@ -58,7 +43,6 @@ module Clusters
             render_alerts_panel
           end
           div(class: "space-y-8") do
-            render_contract_panel
             render_geography_panel
           end
         end
@@ -195,33 +179,6 @@ module Clusters
             p(class: "text-compact text-gaia-text italic") { t(".alerts.nominal") }
           end
         end
-      end
-    end
-
-    def render_contract_panel
-      div(class: "p-6 border border-gaia-border bg-gaia-surface-sunken") do
-        h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted mb-4") { t(".contract.heading") }
-        if @active_contract
-          div(class: "space-y-3 font-mono text-tiny") do
-            contract_row(t(".contract.status"), Views::Shared::UI::StatusBadge.label(@active_contract.status).upcase)
-            # 🔴 Одиниця тут USD, і сусідство її приховувало: рядок емісії SCC (знято зрізом
-            # W1) стояв поруч, а цей — БЕЗ одиниці взагалі, тож
-            # читався в тій самій валюті. `total_service_fee` — плата клієнта
-            # за послугу (`00_04 §5`) — той самий клас, що [I18N.1]
-            # закрив на семи сайтах; цей був восьмим. Формат — як у `contracts/index`:
-            # гроші друкуються з копійками, бо `numeric` через голий `to_s` дає «50000.0».
-            contract_row(t(".contract.value"), "#{formatted_amount(@active_contract.total_service_fee)} USD")
-          end
-        else
-          p(class: "text-compact text-gaia-text italic") { t(".contract.empty") }
-        end
-      end
-    end
-
-    def contract_row(label, value)
-      div(class: "flex justify-between items-center") do
-        span(class: "text-gaia-text-muted uppercase") { label }
-        span(class: "text-gaia-text") { value }
       end
     end
 

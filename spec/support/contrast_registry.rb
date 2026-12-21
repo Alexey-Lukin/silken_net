@@ -153,10 +153,7 @@ module ContrastRegistry
            "`status-*` токенів; повний AA-зріз обома темами після зняття " \
            "status-присуду, чистим ратчетом без реєстру винятків",
       paths: {
-        "api/v1/contracts#index"               => ->(_ctx) { "/contracts" },
-        "api/v1/contracts#show"                => ->(ctx) { "/contracts/#{ctx.fetch(:contract).id}" },
         "api/v1/reports#index"                 => ->(_ctx) { "/reports" },
-        "api/v1/reports#financial_summary"     => ->(_ctx) { "/reports/financial_summary" },
         "api/v1/oracle_visions#index"          => ->(_ctx) { "/oracle_visions" },
         "api/v1/alerts#index"                  => ->(_ctx) { "/alerts" },
         "api/v1/alerts#show"                   => ->(ctx) { "/alerts/#{ctx.fetch(:alert).id}" },
@@ -186,7 +183,6 @@ module ContrastRegistry
            "не виведено з імені) — критерій 1.4.3 до нього незастосовний за побудовою",
       back: :none,
       routes: %w[
-        api/v1/contracts#stats
         api/v1/firmwares#inventory
         api/v1/telemetry#tree_history
         api/v1/telemetry#gateway_history

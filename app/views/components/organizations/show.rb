@@ -97,9 +97,8 @@ module Organizations
     end
 
     def render_performance_hero
-      div(class: "grid grid-cols-1 md:grid-cols-2 gap-6") do
+      div(class: "grid grid-cols-1 gap-6") do
         render Views::Shared::UI::StatCard.new(label: t(".performance.biological_assets"), value: @performance[:total_trees], sub: t(".performance.biological_assets_sub"))
-        render Views::Shared::UI::StatCard.new(label: t(".performance.capital_injected"), value: @organization.total_contracted, sub: t(".performance.capital_injected_sub"))
       end
     end
 
@@ -173,7 +172,6 @@ module Organizations
         h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted mb-4") { t(".activity.title") }
         div(class: "space-y-3") do
           [
-            t(".activity.contract_renewal"),
             t(".activity.asset_expansion"),
             t(".activity.carbon_audit")
           ].each do |event|

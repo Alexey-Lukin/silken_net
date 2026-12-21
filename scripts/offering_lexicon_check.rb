@@ -162,8 +162,8 @@
 #       that declares the ratified ⛔ column, and a Ukrainian log line — see (6).
 #   (6) A regex cannot read NEGATION, so a line that DENIES a fee reds exactly like one
 #       that promises it. Measured on itself 2026-09-22: `ContractTerminationService`
-#       logs the ratified Option-1 terms, and stating them in full («early-exit-fee
-#       немає») turned a green line red. ⛔ The lick is NOT an exemption — that file is
+#       (removed with the NaaS contract, ARCH.123) logged the ratified Option-1 terms,
+#       and stating them in full («early-exit-fee немає») turned a green line red. ⛔ The lick is NOT an exemption — that file is
 #       precisely where a genuine refund promise would appear if Option 2 were ever
 #       restored, so blinding it would cost the one site this gate most needs to watch.
 #       The lick is to say it in ONE language: a Ukrainian log line has no business
@@ -249,22 +249,18 @@ module OfferingLexicon
   CODE_HOMONYM_SCOPE  = %w[app/controllers/api/**/*.rb app/blueprints/**/*.rb].freeze
 
   # ⛔ RATIFIED EXEMPTIONS — keyed to the SITE, never to the term. A third file carrying
-  # the same wording still fails, which is the whole point: the verdicts below are about
-  # these two places, not about the word.
-  #   · app/views/components/contracts/show.rb — renders `early_exit_fee_percent` FROM
-  #     THE RECORD, because a historical contract must show the term it was signed under
-  #     (⛔ msa_skeleton §B.6.3; the fee itself was removed from the product by ⚖️ Option 1,
-  #     founder 2026-08-29, msa_skeleton §B.6.3).
-  #   · app/models/naas_contract.rb — the `store_accessor` that DECLARES that column. It is
-  #     the data source the view above renders, so exempting one without the other would
-  #     make the ⛔ unreachable rather than honoured.
+  # the same wording still fails, which is the whole point: a verdict is about a PLACE,
+  # not about the word.
+  # ⊕ [ARCH.123] EMPTY since the NaaS contract left the code (⚖️ founder 2026-12-20, «П4 —
+  # договір NaaS» Р1). The two sites it held — the contract page that rendered
+  # `early_exit_fee_percent` FROM THE RECORD and the model's `store_accessor` declaring it
+  # (⛔ msa_skeleton §B.6.3, Option 1) — were removed with the contract, so the exemption
+  # went in the same commit, as the rule below demands. The mechanism stays for the next
+  # site a verdict protects.
   # A DEAD entry here is FATAL, not tidied away: an exemption that outlives its verdict is
   # how a gate goes quietly green over work nobody re-read (00_08 §4, «гейт, який ти щойно
   # збудував: на чому він упаде хибно»).
-  RATIFIED_CODE_SITES = {
-    "app/views/components/contracts/show.rb"          => [ "early-exit fee framing" ],
-    "app/models/naas_contract.rb"                     => [ "early-exit fee framing" ]
-  }.freeze
+  RATIFIED_CODE_SITES = {}.freeze
 
   # `hit` is "path:lineno — label: text" as `scan` builds it.
   def ratified?(hit)

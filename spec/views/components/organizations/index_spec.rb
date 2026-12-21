@@ -8,22 +8,18 @@ RSpec.describe Organizations::Index do
   # але типи, метадані фреймворку (`model_name`/`to_key`/`to_param`) і сама наявність
   # методів приходять від моделі, а не вигадуються фікстурою.
   #
-  # `total_clusters` і `total_contracted` — АГРЕГАТИ по асоціаціях (`clusters.count`,
-  # `naas_contracts.sum(:total_service_fee).to_f`), тож на незбереженому записі вони чесно
-  # дають 0/0.0. Стабимо самі ридери: методи існують, підміняється лише значення —
+  # `total_clusters` — АГРЕГАТ по асоціації (`clusters.size`), тож на незбереженому записі
+  # він чесно дає 0. Стабимо сам ридер: метод існує, підміняється лише значення —
   # той самий легальний хід, яким [`UI.4`] діставав інакше недосяжну гілку.
-  #
-  # 🔴 `total_contracted` віддає **Float** (`.to_f` у моделі), тому рендер несе «.0».
-  # Доти фікстура подавала Integer і пін «12000 SCC» був недосяжний у проді ДВІЧІ:
-  # і типом, і валютою (величина деномінована в USD — 00_04 §5).
-  def build_org(id: 1, name: "EcoInvest DAO", total_clusters: 5, total_contracted: 12_000.0)
+  # ⊕ [ARCH.123] Колонку договірної суми (`total_contracted`) знято разом із договором NaaS.
+  def build_org(id: 1, name: "EcoInvest DAO", total_clusters: 5)
     org = Organization.new(id: id, name: name)
-    allow(org).to receive_messages(total_clusters: total_clusters, total_contracted: total_contracted)
+    allow(org).to receive_messages(total_clusters: total_clusters)
     org
   end
 
   let(:org)           { build_org }
-  let(:organizations) { [ org, build_org(id: 2, name: "GreenFund Ltd", total_contracted: 5_000.0) ] }
+  let(:organizations) { [ org, build_org(id: 2, name: "GreenFund Ltd") ] }
   let(:html)          { render_component(organizations: organizations, pagy: mock_pagy(count: 63)) }
 
   describe "header section" do
@@ -41,8 +37,8 @@ RSpec.describe Organizations::Index do
       expect(html).to include("Organization Name")
     end
 
-    it "renders Contracted column" do
-      expect(html).to include("Contracted")
+    it "renders no Contracted column (ARCH.123)" do
+      expect(html).not_to include("Contracted")
     end
 
     # ⊕ [DOC-T.131 · W1] Колонку адреси організації знято разом із `crypto_public_address`.
@@ -58,14 +54,6 @@ RSpec.describe Organizations::Index do
   describe "organization rows" do
     it "renders organization name" do
       expect(html).to include("EcoInvest DAO")
-    end
-
-    # 🔴 Пін навмисно несе «.0» і «USD»: обидва — правда про прод, і обидва доти були
-    # недосяжні. Float дає десяткову частку (`naas_contracts.sum(...).to_f`), а одиниця
-    # тут USD, бо `total_service_fee` — «сума оплати за послугу (USDC/USD)» (00_04 §5), тоді
-    # як SCC є карбоновою емісією. Сусідня колонка «SCC Minted» лишається в SCC правомірно.
-    it "renders total contracted with the USD unit and the Float scale it really has" do
-      expect(html).to include("12000.0 USD")
     end
 
     it "renders cluster count" do

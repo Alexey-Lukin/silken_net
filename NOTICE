@@ -159,7 +159,7 @@ inventory in THIRD_PARTY_NOTICES (regen via license_finder):
       LatticeLibrary ............... Apache-2.0   (tools/cad/extern/ — source-only submodules)
     SkiaSharp (PicoGK dep) ......... MIT          (tools/cad — transitive)
     netDxf (DXF read/write) ........ MIT          (tools/cad — engineering-drawing DXF export)
-    Ruby gems (Rails, Sidekiq=LGPL-3.0, prawn=GPL-3.0 option, ...) per gem
+    Ruby gems (Rails, Sidekiq=LGPL-3.0, ...) per gem
     Leaflet 1.9.4 .................. BSD-2-Clause (vendor/ - js + css + sprites;
       notice: vendor/javascript/LICENSE-leaflet.txt)
     JetBrains Mono (Fontsource) .... SIL OFL 1.1 (vendor/assets/fonts/ - notice

@@ -86,7 +86,7 @@ lv:
             body: Apstipriniet, ka brīdinājums tiek apstrādāts. Atrisināšana ieraksta operatoru un laiku audita žurnālā.
             title: Apstiprināt un atrisināt
           field_audit:
-            body: Ja brīdinājums skar līgumu vai pierādījumi ir neviennozīmīgi — nosūtiet lauka auditu; fiziska pārbaude ir svarīgāka par jebkuru attālinātu signālu.
+            body: Ja pierādījumi ir neviennozīmīgi — nosūtiet lauka auditu; fiziska pārbaude ir svarīgāka par jebkuru attālinātu signālu.
             cta: Reģistrēt lauka auditu
             title: Lauka audits
           verify:

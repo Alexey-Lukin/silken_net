@@ -4,7 +4,7 @@
 require "rails_helper"
 
 # [UI.1] SilkenNet::Brand — Ruby-дзеркало @theme для поверхонь без CSS
-# (Prawn-PDF, PWA-manifest). Дзеркало без свідка гниє мовчки (клас
+# (PWA-manifest; Prawn-PDF знято з договором NaaS, ARCH.123). Дзеркало без свідка гниє мовчки (клас
 # «гейт, що звіряє два НАШІ доми» тут НЕ діє: CSS-шафа — зовнішній якір
 # для Ruby-константи, бо її значення бере браузер, а не наш код).
 #
@@ -26,10 +26,6 @@ RSpec.describe SilkenNet::Brand do
   it "PRIMARY_HEX дзеркалить --gaia-primary (light-шафа; у dark воно byte-те саме)" do
     expect(token(css[0...dark_start], "--gaia-primary"))
       .to eq(described_class::PRIMARY_HEX)
-  end
-
-  it "PRIMARY_PRAWN — та сама величина без ґратки (Prawn-форма)" do
-    expect("##{described_class::PRIMARY_PRAWN}").to eq(described_class::PRIMARY_HEX)
   end
 
   it "SURFACE_BASE_DARK_HEX дзеркалить --gaia-surface-base ТЕМНОЇ шафи" do

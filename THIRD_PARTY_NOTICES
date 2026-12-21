@@ -39,7 +39,6 @@ Code-as-CAD tooling (tools/cad/):
 Backend (Ruby gems — Gemfile; key direct deps, full transitive via license_finder):
   - Rails & most gems ........ MIT / BSD / Apache-2.0
   - Sidekiq .................. LGPL-3.0 (OSS; AGPL-compatible)
-  - prawn .................... GPL-2.0 / GPL-3.0 / Ruby (use GPL-3.0 option; AGPL-compatible)
 
 Smart contracts (contracts/):
   - OpenZeppelin Contracts ... MIT

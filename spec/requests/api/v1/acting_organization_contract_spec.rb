@@ -15,6 +15,8 @@ require "rails_helper"
 # сторінок», які §3.1 оголосив знятими.
 # ⊕ [DOC-T.131 · W1] Третій Pundit-контролер (`wallets`, чотири поверхні й статус транзакції)
 # знято разом із гаманцем; контур — два контролери.
+# ⊕ [ARCH.123] Другий (`contracts`, три поверхні) знято разом із договором NaaS (⚖️ 2026-12-20);
+# контур — один контролер, `users`. Пін лишається: ліхтар нижче червоніє на першому новому.
 #
 # 🔴 Чому пін живе ОКРЕМИМ файлом, а не рядками в трьох контролер-спеках:
 # предмет тут — ЗГОДА трьох поверхонь, а не поведінка кожної. Пін усередині
@@ -29,9 +31,6 @@ RSpec.describe "Acting-organization contract (Pundit contour)", type: :request d
   tenant_surfaces = %w[
     users_index
     user_show
-    contracts_index
-    contract_show
-    contracts_stats
   ].freeze
 
   before do
@@ -39,8 +38,6 @@ RSpec.describe "Acting-organization contract (Pundit contour)", type: :request d
   end
 
   let(:organization) { create(:organization) }
-  let(:cluster) { create(:cluster, organization: organization) }
-  let!(:contract) { create(:naas_contract, organization: organization, cluster: cluster) }
   let!(:org_member) { create(:user, :forester, organization: organization) }
 
   # ⚠️ Ліхтар на НАСЕЛЕННЯ, яке регресія витікала б. Без нього `422` не
@@ -65,10 +62,7 @@ RSpec.describe "Acting-organization contract (Pundit contour)", type: :request d
   def path_for(surface)
     {
       "users_index" => "/users",
-      "user_show" => "/users/#{org_member.id}",
-      "contracts_index" => "/contracts",
-      "contract_show" => "/contracts/#{contract.id}",
-      "contracts_stats" => "/contracts/stats"
+      "user_show" => "/users/#{org_member.id}"
     }.fetch(surface)
   end
 
@@ -82,13 +76,12 @@ RSpec.describe "Acting-organization contract (Pundit contour)", type: :request d
       File.read(file).match?(/^\s*(?:@?\w+\s*=\s*)?(?:policy_scope\(|authorize\s)/)
     end.map { |file| File.basename(file, "_controller.rb") }
 
-    expect(pundit_callers).to match_array(%w[contracts users])
+    expect(pundit_callers).to match_array(%w[users])
   end
 
   describe "an actor without an acting organization" do
     it "carries a population a regression would expose" do
       expect(User.where(organization_id: nil).count).to be >= 2
-      expect(NaasContract.count).to be_positive
     end
 
     tenant_surfaces.each do |surface|

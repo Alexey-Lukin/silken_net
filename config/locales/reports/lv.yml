@@ -1,33 +1,10 @@
 ---
 lv:
   reports:
-    financial_summary:
-      decoration: FIN
-      footer: Atskaite ģenerēta %{at} par %{org}
-      generated: 'Ģenerēts: %{at}'
-      metrics:
-        active_contracts: Aktīvie līgumi
-        active_contracts_sub: NaaS
-        total_contracts: Kopā līgumi
-        total_contracts_sub: Mūža laikā
-        total_invested: Kopā līgumos
-        total_invested_sub: USD
-      title: "💎 Finanšu kopsavilkuma atskaite"
-    financial_summary_title: Finanšu kopsavilkuma atskaite
     index:
-      actions:
-        csv: CSV ↓
-        pdf: PDF ↓
-        view: Skatīt →
-      available: Pieejamās atskaites
-      financial:
-        description: Finanšu veiktspēja un blokķēdes darījumi.
-        title: Finanšu kopsavilkuma atskaite
       hero:
         biological_assets: Uzraudzītie koki
         biological_assets_sub: Koki
-        capital_injected: Līgumu summa
-        capital_injected_sub: USD līgumos
         health_score: Veselības rādītājs
         health_score_sub: Indekss
         sectors: Sektori
@@ -36,6 +13,6 @@ lv:
         threat_clear: DROŠS
         threat_level: Draudu līmenis
       organization: 'Organizācija:'
-      subtitle: 'Konsolidētas atskaites klientiem: vides auditi un finanšu veiktspēja.'
+      subtitle: 'Konsolidētas atskaites klientiem: vides auditi.'
       title: "📊 Arhīvs — Atskaišu centrs"
     index_title: Atskaišu arhīvs

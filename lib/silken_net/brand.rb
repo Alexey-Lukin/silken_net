@@ -3,7 +3,7 @@
 
 module SilkenNet
   # [UI.1] Єдиний Ruby-дім бренд-значень для поверхонь, куди CSS-токен не
-  # дотягується ЗА ПОБУДОВОЮ: Prawn-PDF (звіти) і PWA-manifest. Розмітка й JS
+  # дотягується ЗА ПОБУДОВОЮ: PWA-manifest (Prawn-PDF звіту знято з договором NaaS, ARCH.123). Розмітка й JS
   # сюди НЕ ходять — вони читають той самий факт рідним каналом (`@theme`
   # у `application.css`; JS — `getComputedStyle` на `--gaia-primary`).
   #
@@ -13,8 +13,6 @@ module SilkenNet
   module Brand
     # --gaia-primary: бренд-емералд, byte-однаковий в обох темах.
     PRIMARY_HEX = "#10b981"
-    # Prawn приймає hex БЕЗ ґратки.
-    PRIMARY_PRAWN = PRIMARY_HEX.delete("#").freeze
     # --gaia-surface-base ТЕМНОЇ шафи: сплеш-фон PWA до першого рендера.
     SURFACE_BASE_DARK_HEX = "#050607"
   end

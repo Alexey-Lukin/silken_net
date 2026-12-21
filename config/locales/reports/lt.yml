@@ -1,33 +1,10 @@
 ---
 lt:
   reports:
-    financial_summary:
-      decoration: FIN
-      footer: Ataskaita sugeneruota %{at} %{org}
-      generated: 'Sugeneruota: %{at}'
-      metrics:
-        active_contracts: Aktyvios sutartys
-        active_contracts_sub: NaaS
-        total_contracts: Iš viso sutarčių
-        total_contracts_sub: Per visą laiką
-        total_invested: Iš viso sutarta
-        total_invested_sub: USD
-      title: "💎 Finansinės suvestinės ataskaita"
-    financial_summary_title: Finansinės suvestinės ataskaita
     index:
-      actions:
-        csv: CSV ↓
-        pdf: PDF ↓
-        view: Peržiūrėti →
-      available: Galimos ataskaitos
-      financial:
-        description: Finansinis našumas ir blokų grandinės sandoriai.
-        title: Finansinės suvestinės ataskaita
       hero:
         biological_assets: Stebimi medžiai
         biological_assets_sub: Medžiai
-        capital_injected: Sutarčių suma
-        capital_injected_sub: USD pagal sutartis
         health_score: Sveikatos rodiklis
         health_score_sub: Indeksas
         sectors: Sektoriai
@@ -36,6 +13,6 @@ lt:
         threat_clear: SAUGU
         threat_level: Grėsmės lygis
       organization: 'Organizacija:'
-      subtitle: 'Konsoliduotos ataskaitos klientams: aplinkos auditai ir finansinis našumas.'
+      subtitle: 'Konsoliduotos ataskaitos klientams: aplinkos auditai.'
       title: "📊 Archyvas — Ataskaitų centras"
     index_title: Ataskaitų archyvas

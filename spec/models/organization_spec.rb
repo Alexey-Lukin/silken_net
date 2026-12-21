@@ -150,38 +150,6 @@ RSpec.describe Organization, type: :model do
     end
   end
 
-  describe "#total_contracted" do
-    it "returns the sum of all contract funding" do
-      organization = create(:organization)
-      cluster = create(:cluster, organization: organization)
-      create(:naas_contract, organization: organization, cluster: cluster, total_service_fee: 30_000)
-      create(:naas_contract, organization: organization, cluster: cluster, total_service_fee: 20_000)
-
-      expect(organization.total_contracted).to eq(50_000.0)
-    end
-
-    it "returns 0.0 when no contracts exist" do
-      organization = create(:organization)
-      expect(organization.total_contracted).to eq(0.0)
-    end
-  end
-
-  describe "#active_tokens_count" do
-    it "returns the sum of total_service_fee for active contracts" do
-      organization = create(:organization)
-      cluster = create(:cluster, organization: organization)
-      create(:naas_contract, organization: organization, cluster: cluster, total_service_fee: 10_000, status: :active)
-      create(:naas_contract, organization: organization, cluster: cluster, total_service_fee: 5_000, status: :active)
-      create(:naas_contract, organization: organization, cluster: cluster, total_service_fee: 3_000, status: :draft)
-
-      expect(organization.active_tokens_count).to eq(15_000)
-    end
-
-    it "returns 0 when no active contracts exist" do
-      organization = create(:organization)
-      expect(organization.active_tokens_count).to eq(0)
-    end
-  end
 
   describe "#under_threat?" do
     it "returns true when organization has unresolved critical alerts" do

@@ -78,7 +78,7 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         get "/dashboard",
             headers: { "Authorization" => "Bearer #{subscriber.generate_token_for(:api_access)}" }
 
-        expect(response.body).to include(%(href="#{contracts_path}"))
+        expect(response.body).to include(%(href="#{reports_path}"))
         expect(response.body).not_to include(%(href="#{settings_path}"))
         expect(response.body).not_to include(%(href="#{audit_logs_path}"))
         expect(response.body).not_to include(%(href="#{organizations_path}"))

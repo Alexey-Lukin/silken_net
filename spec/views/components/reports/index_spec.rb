@@ -22,7 +22,7 @@ RSpec.describe Reports::Index do
   # будує контролер** — правило «бери значення з рядка контролера» стосувалось
   # ЗНАЧЕНЬ і про повноту набору мовчало.
   def build_summary(total_trees: 300, health_score: 0.88,
-                    total_contracted: 50_000, total_clusters: 7, under_threat: false,
+                    total_clusters: 7, under_threat: false,
                     clusters_measured: 5, clusters_total: 7)
     {
       total_trees: total_trees,
@@ -30,7 +30,6 @@ RSpec.describe Reports::Index do
       health_score: health_score,
       clusters_measured: clusters_measured,
       clusters_total: clusters_total,
-      total_contracted: total_contracted,
       under_threat: under_threat
     }
   end
@@ -64,8 +63,9 @@ RSpec.describe Reports::Index do
       expect(html).not_to include("SCC Minted")
     end
 
-    it "renders Contracted Amount stat card" do
-      expect(html).to include("Contracted Amount")
+    # ⊕ [ARCH.123] Картку договірної суми знято разом із договором NaaS.
+    it "renders no Contracted Amount stat card (ARCH.123)" do
+      expect(html).not_to include("Contracted Amount")
     end
 
     it "renders Sectors stat card" do
@@ -87,7 +87,6 @@ RSpec.describe Reports::Index do
     # проходила непоміченою.
     it "renders the values, not just their labels" do
       expect(html).to include("300")
-      expect(html).to include("50000")
     end
   end
 
@@ -127,24 +126,14 @@ RSpec.describe Reports::Index do
       expect(html).not_to include("Carbon Absorption Report")
     end
 
-    it "renders Financial Summary Report card" do
-      expect(html).to include("Financial Summary Report")
-    end
-
-    it "renders Available Reports heading" do
-      expect(html).to include("Available Reports")
-    end
-
-    it "renders the View link for the financial summary" do
-      expect(html).to include("financial_summary")
-    end
-
-    it "renders CSV export link" do
-      expect(html).to include(".csv")
-    end
-
-    it "renders PDF export link" do
-      expect(html).to include(".pdf")
+    # ⊕ [ARCH.123] Звіт `financial_summary` (і з ним список доступних звітів та експорт CSV/PDF)
+    # знято разом із договором NaaS: він складався лише з договірних рядків.
+    it "renders no report cards and no export links (ARCH.123)" do
+      expect(html).not_to include("Financial Summary Report")
+      expect(html).not_to include("Available Reports")
+      expect(html).not_to include("financial_summary")
+      expect(html).not_to include(".csv")
+      expect(html).not_to include(".pdf")
     end
   end
 end

@@ -1,33 +1,10 @@
 ---
 uk:
   reports:
-    financial_summary:
-      decoration: FIN
-      footer: Звіт згенеровано %{at} для %{org}
-      generated: 'Згенеровано: %{at}'
-      metrics:
-        active_contracts: Активні контракти
-        active_contracts_sub: NaaS
-        total_contracts: Всього контрактів
-        total_contracts_sub: За весь час
-        total_invested: Всього законтрактовано
-        total_invested_sub: USD
-      title: "💎 Звіт фінансового зведення"
-    financial_summary_title: Звіт фінансового зведення
     index:
-      actions:
-        csv: CSV ↓
-        pdf: PDF ↓
-        view: Переглянути →
-      available: Доступні звіти
-      financial:
-        description: Фінансова ефективність та блокчейн-транзакції.
-        title: Звіт фінансового зведення
       hero:
         biological_assets: Дерева під моніторингом
         biological_assets_sub: Дерева
-        capital_injected: Сума контрактів
-        capital_injected_sub: Законтрактовано USD
         health_score: Індекс здоров'я
         health_score_sub: Індекс
         sectors: Сектори
@@ -36,6 +13,6 @@ uk:
         threat_clear: ЧИСТО
         threat_level: Рівень загрози
       organization: 'Організація:'
-      subtitle: 'Зведена звітність для клієнтів: екологічні аудити та фінансова ефективність.'
+      subtitle: 'Зведена звітність для клієнтів: екологічні аудити.'
       title: "📊 Архів — Центр звітів"
     index_title: Архів звітів

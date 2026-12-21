@@ -90,7 +90,8 @@ RSpec.describe AuditLogs::Show do
     # Локаль НЕ базова: en-мітка «draft» збігається з сирим enum байтово, тож у en пін
     # механізму не бачив би.
     it "renders from/to AASM states through StatusBadge labels" do
-      # [TEST.12] Реальна форма писача — `naas_contract_to_<state>` (`naas_contract.rb`);
+      # [TEST.12] Реальна форма писача — `naas_contract_to_<state>` (`naas_contract.rb`; писача знято
+      # ARCH.123, родина лишається для історичних рядків `audit_logs`);
       # доти фікстура вигадувала `naas_contract_cancelled` без `_to_`.
       transition = build_log(action: "naas_contract_to_cancelled", metadata: { "from" => "draft", "to" => "cancelled" })
       expect(I18n.with_locale(:uk) { render_component(log: transition) }).to include("чернетка")

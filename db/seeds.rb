@@ -60,7 +60,6 @@ puts "🔥 Очищення старого світу (Кенозис)..."
   Actuator, HardwareKey,
   Tree, TinyMlModel, TreeFamily,
   Gateway,
-  NaasContract,
   BioContractFirmware, EthereumAnchor,
   SystemParameter,
   Cluster, User, Organization
@@ -329,39 +328,6 @@ firmware = BioContractFirmware.create!(
   bytecode_payload: SecureRandom.hex(256),
   wire_era: "ecb",
   is_active: true
-)
-
-# =========================================================================
-# 4. ЮРИДИЧНИЙ ШАР (Контракти)
-# =========================================================================
-puts "📜 Підписання NaasContract..."
-naas_contract = NaasContract.create!(
-  organization: eco_future_fund,
-  cluster: cherkasy_forest,
-  total_service_fee: 50_000.0,
-  start_date: Time.current,
-  end_date: 1.year.from_now,
-  status: :active,
-  # ⛔ [BIZ.22] Сід не вмикає того, чого продукт не обіцяє — це стосується ОБОХ умов
-  # дострокового виходу. Форфейтури в продукті немає з зрізу W2 (⚖️ founder 2026-12-03, Q1),
-  # тож і ключа `burn_accrued_points` сід не пише. `early_exit_fee_percent` НЕ ставиться взагалі (⚖️ делеговано
-  # 2026-09-22): Опція 1 MSA (`msa_skeleton §B.6.3`, ⚖️ 2026-08-29) каже «early-exit-fee
-  # немає взагалі», і `00_04 §3` стверджує це канонічно — тож вписаний тут відсоток
-  # рендерився б Клієнтові (`contracts/show`) як чинна умова продукту, якої продукт не має.
-  # ⚠️ Поверхню НЕ чіпати: рендер умовний і показує рівно те, що в даних, тож дефект був у
-  # ПИСАЧІ, а не в екрані — а зняття рядка з поверхні дало б гірше (умова в даних, невидима
-  # Клієнтові). Без ключа `show` друкує «—» = «умови не задано», що [ARCH.84] свідомо
-  # відрізняє від «0%» = «розірвання безкоштовне».
-  cancellation_terms: { "min_days_before_exit" => 30 }
-)
-
-NaasContract.create!(
-  organization: sosnovyi_bir,
-  cluster: amazon_sector,
-  total_service_fee: 120_000.0,
-  start_date: 1.month.ago,
-  end_date: 2.years.from_now,
-  status: :active
 )
 
 # =========================================================================
@@ -877,7 +843,7 @@ puts "📋 Запис аудит-логів..."
 # хеш, і саме тому tamper по актору через `update_all` видно `verify_chain_integrity`;
 # плюс `scope :by_ip` фільтрує колонку. Доти сід клав ті самі факти всередину JSONB —
 # журнал ставав неперевірним по актору, а фільтр по IP не знаходив нічого.
-# ⊕ Ключі `metadata` — рядки в усіх трьох рядках: `chain_payload_from_row` сортує ключі
+# ⊕ Ключі `metadata` — рядки в кожному рядку: `chain_payload_from_row` сортує ключі
 # для детермінізму, тож мішанина символів і рядків в одному JSONB нічого не «економить».
 AuditLog.create!(
   user: alexey,
@@ -889,16 +855,6 @@ AuditLog.create!(
   metadata: { "from" => "forester", "to" => "admin" }
 )
 
-AuditLog.create!(
-  user: subscriber,
-  organization: eco_future_fund,
-  action: "naas_contract_to_active",
-  auditable: naas_contract,
-  ip_address: "10.0.0.1",
-  user_agent: "Chrome/120.0",
-  metadata: { "from" => "draft", "to" => "active" }
-)
-
 # =========================================================================
 # 13. AI ІНСАЙТИ НА РІВНІ КЛАСТЕРА
 # =========================================================================
@@ -907,7 +863,7 @@ puts "🧠 Генерація AI інсайтів для кластерів..."
 # `measured_trees`/`total_trees` (форма `InsightGeneratorService#aggregate_cluster!`).
 # Без цієї пари `stress_index` кластера, порахований по двох деревах зі ста, машинному
 # читачеві невідрізнимий від порахованого повністю — а читачі тут не косметичні
-# (`health_index` → комерційний `backing_asset.cluster_health`).
+# (`health_index` → поле API кластера, `ClusterBlueprint`).
 # Числа беруться з реального прогону сіда, не з голови: дві мовчунки §7 у добовий агрегат
 # не входять, тож пара тут ЩОСЬ розрізняє, а не декорує рівністю 100/100.
 AiInsight.create!(
@@ -1009,7 +965,6 @@ puts "   ⚙️  Актуатори:           #{Actuator.count}"
 puts "   🎛️  Накази актуаторам:   #{ActuatorCommand.count}"
 puts "   🧠 TinyML моделі:       #{TinyMlModel.count}"
 puts "   📐 Калібрування:        #{DeviceCalibration.count}"
-puts "   📜 NaaS контракти:      #{NaasContract.count}"
 puts "   🚨 EWS тривоги:         #{EwsAlert.count}"
 puts "   🧠 AI інсайти:          #{AiInsight.count}"
 puts "   🔧 Обслуговування:      #{MaintenanceRecord.count}"

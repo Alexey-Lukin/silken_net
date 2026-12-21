@@ -2,7 +2,6 @@
 # frozen_string_literal: true
 
 require "rails_helper"
-require "csv"
 
 RSpec.describe Api::V1::ReportsController, type: :request do
   let(:organization) { create(:organization) }
@@ -20,7 +19,9 @@ RSpec.describe Api::V1::ReportsController, type: :request do
       expect(body["summary"]).to include("total_trees", "health_score")
       # ⊕ [DOC-T.131 · W1] Бали гаманців і звіт «carbon absorption» знято разом із гаманцем.
       expect(body["summary"]).not_to have_key("total_carbon_points")
-      expect(body["available_reports"]).to eq(%w[financial_summary])
+      # ⊕ [ARCH.123] Договірну суму й список звітів знято разом із договором NaaS.
+      expect(body["summary"]).not_to have_key("total_contracted")
+      expect(body).not_to have_key("available_reports")
     end
   end
 
@@ -32,70 +33,15 @@ RSpec.describe Api::V1::ReportsController, type: :request do
     end
   end
 
+  # ⊕ [ARCH.123] Звіт знято разом із договором NaaS (⚖️ 2026-12-20): він складався лише з
+  # договірних рядків. Пін тримає всі три формати, бо CSV і PDF мали власні гілки.
   describe "GET /reports/financial_summary" do
-    it "returns a financial summary report as JSON" do
-      get "/reports/financial_summary", headers: headers, as: :json
-      expect(response).to have_http_status(:ok)
-
-      body = response.parsed_body
-      expect(body["report"]).to eq("financial_summary")
-      expect(body["data"]).to include("total_contracted", "active_contracts", "total_contracts")
-      # ⊕ [DOC-T.131 · W1] Розбивку грошових транзакцій за статусом знято разом із таблицею.
-      expect(body["data"]).not_to have_key("blockchain_transactions")
+    %w[json csv pdf].each do |fmt|
+      it "is no longer routed (.#{fmt})" do
+        get "/reports/financial_summary.#{fmt}", headers: headers
+        expect(response).to have_http_status(:not_found)
+      end
     end
-
-    # Протокольні цифри емісії приходили з субграфа; його знято зі зрізом W5 (DOC-T.131).
-    it "carries no protocol-wide emission block" do
-      get "/reports/financial_summary", headers: headers, as: :json
-      expect(response).to have_http_status(:ok)
-
-      expect(response.parsed_body["data"]).not_to have_key("network_emission")
-    end
-
-    # [DOC-T.131 · W3] Премію знято зрізом W3 (⚖️ «П4 — W3», Р2, 2026-12-02): звітна
-    # величина без руху грошей. Старий код віддавав ключ завжди (0 без договорів), тож пін
-    # `not_to have_key` червоніє на будь-якому поверненні; активний договір — щоб і значення було ненульовим.
-    it "carries no insurance-premium figure" do
-      create(:naas_contract, status: :active, organization: organization,
-                             cluster: create(:cluster, organization: organization), total_service_fee: 600_000)
-
-      get "/reports/financial_summary", headers: headers, as: :json
-      expect(response).to have_http_status(:ok)
-
-      expect(response.parsed_body["data"]).not_to have_key("insurance_premiums_paid_usdc")
-    end
-
-    it "returns a financial summary report as CSV" do
-      get "/reports/financial_summary.csv", headers: headers
-      expect(response).to have_http_status(:ok)
-      expect(response.content_type).to include("text/csv")
-
-      rows = CSV.parse(response.body)
-      expect(rows[0]).to eq([ "Financial Summary Report" ])
-      expect(rows[1][0]).to eq("Organization")
-      expect(rows[1][1]).to eq(organization.name)
-      expect(rows[4]).to eq(%w[Metric Value])
-      expect(rows[5][0]).to eq("Total Contracted")
-    end
-
-    it "carries neither the emission block nor a premium row in the CSV response" do
-      get "/reports/financial_summary.csv", headers: headers
-
-      csv_text = response.body
-      expect(csv_text).not_to include("Network Emission")
-      expect(csv_text).not_to include("Premium")
-    end
-
-    it "returns a financial summary report as PDF" do
-      get "/reports/financial_summary.pdf", headers: headers
-      expect(response).to have_http_status(:ok)
-      expect(response.content_type).to include("application/pdf")
-      expect(response.body).to start_with("%PDF")
-    end
-
-    # [ARCH.119] Третя вісь поруч із двома «вендор відмовив» контекстами: ноги немає
-    # взагалі. Форма фолбеку тут ВЛАСНА (три ключі) і не збігається з дашбордним скаляром —
-    # «симетричний лік» на обидва сайти був би хибним.
   end
 
   context "with format.html responses" do
@@ -105,12 +51,6 @@ RSpec.describe Api::V1::ReportsController, type: :request do
 
     it "renders HTML for index" do
       get "/reports", headers: html_headers
-      expect(response).to have_http_status(:ok)
-      expect(response.content_type).to include("text/html")
-    end
-
-    it "renders HTML for financial_summary" do
-      get "/reports/financial_summary", headers: html_headers
       expect(response).to have_http_status(:ok)
       expect(response.content_type).to include("text/html")
     end

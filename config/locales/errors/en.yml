@@ -30,10 +30,6 @@ en:
             photos:
               required_for_action_type: required for 'repair' and 'installation' action types (Trust Protocol)
               required_for_biomass_claim: required for a biomass-extraction claim — its attestation irreversibly declares the tree dead (Trust Protocol)
-        naas_contract:
-          attributes:
-            end_date:
-              must_be_after_start: must be after the start date
         tiny_ml_model:
           attributes:
             accuracy_score:

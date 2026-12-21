@@ -40,14 +40,14 @@ module Views
           # `--status-danger-accent` на цьому фоні дає 2.41 у темній, тобто
           # провалив би 1.4.11.
           "manual_review" => "bg-status-warning text-status-warning-text outline-2 outline-offset-1 outline-current",
-          # Спільний «здоровий» стан чотирьох доменів (Tree · Gateway · NaasContract ·
-          # Actuator; ParametricInsurance знято зрізом W3) — усі кажуть цим словом «усе гаразд».
+          # Спільний «здоровий» стан доменів (Tree · Gateway · Actuator; ParametricInsurance знято
+          # зрізом W3, NaasContract — ARCH.123, лишається для історичних рядків `audit_logs`) — усі кажуть цим словом «усе гаразд».
           # Доти запис належав `EwsAlert` і означав ПРОТИЛЕЖНЕ (відкрита тривога =
           # погано), тож здорове дерево дістало б червоне. Носія тієї колізії немає:
           # `EwsAlert#status` як показане СЛОВО зник разом з `Alerts::Badge`, а решта
           # його UI ходить булевими предикатами (`status_resolved?`).
           "active"       => "bg-status-success text-status-success-text",
-          # AASM: NaasContract states
+          # Стани знятого договору NaaS (ARCH.123) — лишаються для переходів в історичних `audit_logs`
           "draft"        => "bg-status-neutral text-status-neutral-text",
           "fulfilled"    => "bg-status-success text-status-success-text",
           # 🔴 [UI.3] Доти тут стояла `opacity-50` — і вона була ЄДИНИМ, що

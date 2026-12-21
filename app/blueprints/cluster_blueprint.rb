@@ -35,10 +35,7 @@ class ClusterBlueprint < Blueprinter::Base
     field :geojson_polygon
     # ⊕ [DOC-T.131 · W1] Поле `net_cluster_emission` (ARCH.103) знято разом із мінтом.
     association :gateways, blueprint: GatewayBlueprint
-    field(:naas_contracts) do |cluster|
-      # ⛔ Лише СХЕМНІ імена: `as_json(only:)` аліаси МОВЧКИ ігнорує (виміряно — вартість
-      # контракту роками не їхала в цей список через аліас).
-      cluster.naas_contracts.as_json(only: [ :id, :status, :total_service_fee ])
-    end
+    # ⊕ [ARCH.123] Поле `naas_contracts` (збори договорів кластера) знято разом із договором
+    # («П4 — договір NaaS» Р1, ⚖️ founder 2026-12-20).
   end
 end

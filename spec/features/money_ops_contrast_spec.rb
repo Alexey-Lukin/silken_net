@@ -41,7 +41,6 @@ RSpec.describe "[UI.1] Грошові й операційні сторінки �
   let!(:cluster)      { create(:cluster, organization: organization) }
   let!(:tree)         { create(:tree, cluster: cluster) }
   let!(:gateway)      { create(:gateway, cluster: cluster) }
-  let!(:contract)     { create(:naas_contract, organization: organization, cluster: cluster) }
   let!(:alert)        { create(:ews_alert, cluster: cluster, tree: tree) }
   let!(:audit_log)    { create(:audit_log, user: actor, organization: organization) }
   let!(:record)       { create(:maintenance_record, user: actor, maintainable: tree) }
@@ -49,7 +48,6 @@ RSpec.describe "[UI.1] Грошові й операційні сторінки �
 
   def pages
     ContrastRegistry.paths_for(:money_ops_sweep,
-                               contract: contract,
                                alert: alert, audit_log: audit_log, record: record)
   end
 

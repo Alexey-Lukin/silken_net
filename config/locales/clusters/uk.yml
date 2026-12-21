@@ -14,11 +14,6 @@ uk:
       alerts:
         heading: Активні загрози
         nominal: Жодних загроз. Сектор в нормі.
-      contract:
-        empty: Активного NaaS-контракту немає.
-        heading: NaaS Контракт
-        status: Статус
-        value: Вартість (USD)
       gateways:
         coordinates: Координати
         empty: Шлюзи не розгорнуто

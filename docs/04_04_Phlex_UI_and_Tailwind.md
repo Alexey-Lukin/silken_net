@@ -111,8 +111,7 @@ ApplicationComponent (Phlex::HTML)
     ├── actuators/              # Виконавчі механізми + черга команд
     ├── firmwares/              # OTA: завантаження, викотка, прогрес
     ├── maintenance/            # Записи обслуговування + фотодокази
-    ├── contracts/              # NaaS-контракти
-    ├── reports/                # Звіти (фінанси)
+    ├── reports/                # Зведення організації (фінансовий звіт знято з договором NaaS, ARCH.123)
     ├── tree_families/          # Довідник видів
     ├── organizations/          # Реєстр кланів + перемикач контексту [UI.6]
     ├── users/                  # Список, профіль
@@ -397,7 +396,7 @@ end
 
 ### 3.4б Бренд поза CSS — `SilkenNet::Brand` [UI.1 п.11]
 
-Ruby-рендерені поверхні, куди CSS-токен не дотягується ЗА ПОБУДОВОЮ, читають бренд із Ruby-дому `lib/silken_net/brand.rb`: **Prawn-PDF** (шапки таблиць звітів — `PRIMARY_PRAWN`, hex без ґратки) і **PWA-manifest** (`theme_color`/`background_color` через ERB). Дзеркальність із `@theme` тримає гейт `spec/lib/silken_net/brand_spec.rb` (парсить обидві шафи; mutation-verified). **JS сюди НЕ ходить** — `map_controller` читає той самий факт рідним каналом (`getComputedStyle` на `--gaia-primary`), а тіні маркерів деривує hex-alpha з прочитаного значення, щоб пара не розкололась. Сигнальні червоний/жовтий мапи — НЕ бренд (та сама оголошена сигнальна hex-пара, що LED-глоу в allowlist `gaia_lint`).
+Ruby-рендерені поверхні, куди CSS-токен не дотягується ЗА ПОБУДОВОЮ, читають бренд із Ruby-дому `lib/silken_net/brand.rb`: **PWA-manifest** (⊕ Prawn-PDF звіту з `PRIMARY_PRAWN` знято з договором NaaS, ARCH.123) (`theme_color`/`background_color` через ERB). Дзеркальність із `@theme` тримає гейт `spec/lib/silken_net/brand_spec.rb` (парсить обидві шафи; mutation-verified). **JS сюди НЕ ходить** — `map_controller` читає той самий факт рідним каналом (`getComputedStyle` на `--gaia-primary`), а тіні маркерів деривує hex-alpha з прочитаного значення, щоб пара не розкололась. Сигнальні червоний/жовтий мапи — НЕ бренд (та сама оголошена сигнальна hex-пара, що LED-глоу в allowlist `gaia_lint`).
 
 ⊕ **Поверхня БЕЗ Ruby-рендеру — статичні сторінки помилок `public/*.html` — і форма там інша: не читання дому, а ЛІТЕРАЛИ під свідком.** Rails віддає їх повз asset-пайплайн, I18n і layout: `ActionDispatch::PublicExceptions` — для збою, що оминув усі `rescue_from` (найвидиміший — неіснуючий маршрут, бо він падає ДО контролера й `Errors::Page` його не бачить), `allow_browser` — для 406. Тож ані `@theme`, ані `brand.rb` туди не дотягуються, і сторінка несе підмножину токенів ОБОХ шаф та тексти всіма `available_locales`. Мову обирає `navigator.languages`, а не сервер: серверний `set_locale` на цьому шляху не спрацьовує, cookie `locale` — httponly, а розмітка стоїть мовою `default_locale` як no-JS-фолбек. Візуально це статична сестра `Errors::Page` (ромб-сигнал на `-accent` тієї ж ваги помилки, точкова сітка `Sessions::New`). Свідок — `spec/quality/public_error_pages_spec.rb`: значення токена ⟷ та сама шафа `application.css` · множина темної пари ⟷ світлої · кожна вжита `var()` оголошена · словник ⟷ `available_locales` · заголовки й повідомлення, спільні з `Errors::Page`, стоять словами `errors.api.*`; кожна вісь mutation-verified. **Стеля:** вигляд і контраст гейт не бачить — їх судить око в обох темах. ⚠️ 406 іде КРІЗЬ CSP-middleware (решта — зовні), тож під `CSP_ENFORCE=true` скрипт мови там не виконається і сторінка лишиться англійською — деградація, не поломка.
 
@@ -697,7 +696,7 @@ render Views::Shared::UI::StatusBadge.new(status: "confirmed", class: "mt-2")
 
 > 🔴 **Примітка щодо `active`.** `STYLES` ключований **самим рядком-значенням**, тож фізично не може віддати два стилі на одне слово. `"active"` у ньому **явно перелічений** — як danger, бо його вписав `EwsAlert` (нерозвʼязаний сигнал = погано). Отже будь-яка сутність, передана в `StatusBadge` зі станом `active`, дістає **червоне** — включно зі здоровим `Tree`/`Gateway`/`NaasContract`/`Actuator`, для яких те саме слово означає «все гаразд».
 >
-> ✅ **Колізію РОЗВʼЯЗАНО 2026-08-05 разом із дротуванням.** `active` = `bg-status-success`, бо всі живі власники слова (`Tree` · `Gateway` · `NaasContract` · `Actuator`; `ParametricInsurance` — до зрізу W3) кажуть ним «усе гаразд»; носій протилежного значення зник разом із `Alerts::Badge` (§8.3), а решта UI тривог ходить булевими предикатами (`status_resolved?`), не словом. Пін фальсифіковний і мутація-перевірений — `spec/views/shared/ui/status_badge_spec.rb`, «maps active to the success token, never danger».
+> ✅ **Колізію РОЗВʼЯЗАНО 2026-08-05 разом із дротуванням.** `active` = `bg-status-success`, бо всі живі власники слова (`Tree` · `Gateway` · `NaasContract` · `Actuator`; `ParametricInsurance` — до зрізу W3; ⊕ `NaasContract` — до зрізу ARCH.123, лишається в історичних `audit_logs`) кажуть ним «усе гаразд»; носій протилежного значення зник разом із `Alerts::Badge` (§8.3), а решта UI тривог ходить булевими предикатами (`status_resolved?`), не словом. Пін фальсифіковний і мутація-перевірений — `spec/views/shared/ui/status_badge_spec.rb`, «maps active to the success token, never danger».
 >
 > ⚠️ **«Мертвих записів 27 із 33» було фотографією стану, а не властивістю мапи** — і саме тому зняття треба було робити ОДНИМ проходом із дротуванням, а не перед ним. Двадцять шість із тридцяти трьох належали рівно тим шести родинам, які дротування й оживило; справді мертвих виявилось **сім**, і кожен помер із власної причини: `issued`/`acknowledged` — `ActuatorCommand` обслуговується ВЛАСНИМ бейджем (`actuators.command_status_badge`, свої мітки), `resolved`/`ignored` — `EwsAlert` не рендерить статус словом ніде, `triggered`/`paid`/`expired` — `ParametricInsurance` не рендерилась взагалі (а зрізом W3 знята цілком). Знято разом із мітками `ui.status.*` у чотирьох локалях: `enum_label_parity_spec` двобічний, тож осиротіла мітка червонить так само, як відсутня.
 >
@@ -833,12 +832,11 @@ render Views::Shared::Web3::Address.new(address: nil, fallback: "NOT_PROVISIONED
 | Простір імен | Компоненти | Ключові Props |
 |---|---|---|
 | `Alerts` | `Index`, `Row`, `Show` | `alert:` + **`current_user:`** (fail-closed `nil`, УСІ три листки — актор несучий за UI.5/UI.6, тож мовчання про нього тут дефект, а не стислість); `Index` бере ще `alerts:`/`pagy:`/`organization:` [DOC-T.79]. (`Badge` знято — UI без жодного рендерера); `Show` [ARCH.31] = table-обгортка Row (голий `<tr>` поза table браузер викидав) + SOP-панель: три операційні кроки (acknowledge → звірка незалежного свідка → Field-Audit) і чесний плейсхолдер доменної тактики (постачальника немає — UNI.12 §🗄️ 2026-10-12). ⛔ Формального content-слота (`yield` чи іменований параметр) для доменної тактики свідомо НЕМАЄ до першого реального SOP-тексту каналом UNI.12 (канал знято 2026-10-12; джерело тексту — настанови ДСНС, ⚖️ 2026-10-12, врізка під таблицею) — ⚖️ founder 2026-08-21 ([`00_07`](00_07_Action_Plan_Tracker) ARCH.31): порожній контракт стверджував би готову форму, а хардкоджений плейсхолдер чесно каже «контенту ще немає»; перший контент вставляється правкою файлу — свідома форма, не борг, і сигнал до перегляду — сам SOP-текст, не бажання «підготуватись» |
-| `Clusters` | `Grid`, `Item`, `Show` | `cluster:` · **`Show` бере ще `gateways:`, `recent_alerts:` і пару покриття `health_measured:`/`health_total:` (⊕ `cluster_emission:` знято зрізом W1) — усі БЕЗ дефолту; `active_contract:` натомість дефолтиться в `nil`** [DOC-T.79] [ARCH.84]: `nil`-дефолт на парі зробив би забуту проводку невідрізнимою від «виміряно повністю», бо `measurement_coverage` мовчить в обох випадках (той самий вибір, що `Gateways::Index#latest_logs`, PERF.1). ⚠️ Колонка props гейтом `component_doc_sync` **не покрита за його оголошеною стелею** («class names only, never props»), тож звіряється очима при кожній правці конструктора |
+| `Clusters` | `Grid`, `Item`, `Show` | `cluster:` · **`Show` бере ще `gateways:`, `recent_alerts:` і пару покриття `health_measured:`/`health_total:` (⊕ `cluster_emission:` знято зрізом W1) — усі БЕЗ дефолту** (⊕ `active_contract:` знято з договором NaaS, ARCH.123) [DOC-T.79] [ARCH.84]: `nil`-дефолт на парі зробив би забуту проводку невідрізнимою від «виміряно повністю», бо `measurement_coverage` мовчить в обох випадках (той самий вибір, що `Gateways::Index#latest_logs`, PERF.1). ⚠️ Колонка props гейтом `component_doc_sync` **не покрита за його оголошеною стелею** («class names only, never props»), тож звіряється очима при кожній правці конструктора |
 | `Gateways` | `Index`, `Show` | `gateway:` |
 | `Actuators` | `Index`, `Show`, `Card`, `CommandStatusBadge`, `CommandStatusFrame`, `CommandStatusFrameStub` | `actuator:`, `command:` · **`CommandStatusFrame`/`CommandStatusFrameStub` = пара класу 2 «viewer-driven pull» [I18N.2]** (`command_id:`+`src:` у стаба): id фрейма НАВМИСНО ≠ id бейджа всередині (`command_status_frame_{id}` обгортає `command_status_{id}`) — збіг дав би дубль id у DOM, а ціллю броадкасту мусить бути саме ФРЕЙМ, бо `src` несе він. ⚠️ Відхилення від прецеденту гаманця свідоме: там сторінка теж ставить `src` (lazy-load дорогого балансу), тут — НІ, бо дані вже в `@commands`, а рядків до 20, тобто двадцять GET на перше відкриття заради того, що вже в пам'яті. Стаб рендерить рядкову кістку зі спільним `Views::Shared::UI::Skeleton::BONE`, а не сам компонент: місце бейджа рядкове, а компонент рендерить блок · `Card` і `Index` беруть останню команду ПАРАМЕТРОМ (`last_command:` / `last_commands:` = мапа `actuator_id ⇒ команда`, яку збирає контролер із преloaded асоціації). Доти `Card` мала фолбек `@actuator.commands.last` у конструкторі — порушення §6.4, що ще й віддавало РІЗНУ «останню команду» на двох сторінках: на `index` асоціація преloaded, тож `.last` брав останній у порядку БД, а на `show` летів окремий `ORDER BY id DESC`. Фікстура спеки навмисно вибухає на `commands` — повернення фолбека червонить кожен приклад |
 | `Maintenance` | `Index`, `Show`, `Form`, `PhotoGallery`, `PhotosPage` | `record:`, `photos:` + **`current_user:`** (fail-closed `nil` — `Form` і `Show`, UI.5/UI.6); `Index` бере `records:`/`pagy:` [DOC-T.79] |
-| `Contracts` | `Index`, `Show` | `contract:` |
-| `Reports` | `Index`, `FinancialSummary` | `data:` (⊕ `CarbonAbsorption` знято зрізом W1) |
+| `Reports` | `Index` | `organization:` · `summary:` (⊕ `CarbonAbsorption` знято зрізом W1; `FinancialSummary` — з договором NaaS, ARCH.123) |
 | `TreeFamilies` | `Index`, `Show`, `Form` | `family:` + **`current_user:`** (fail-closed `nil` — `Index`, UI.5/UI.6); `Index` бере ще `families:`/`pagy:` [DOC-T.79] |
 | `Organizations` | `Index`, `Show` | `organization:` · `Index` додатково `acting_organization:` — перемикач контексту [UI.6]: окрема колонка дії (мутуючий POST під заголовком «Audit» брехав би скрін-рідеру), `aria-current`-маркер замість кнопки на поточному рядку, `button_to` іде звичайним Turbo-візитом (`data: { turbo: "false" }` знято разом із причиною, UI.11 — врізка ⚙️ у «Навігації» вище). Роле-предиката тут НЕМА свідомо: гард контролера класовий, тож дія не глибша за сторінку |
 | `Users` | `Index`, `Profile` | `user:` · `Profile` додатково **`current_user:`** (fail-closed `nil`): панель безпеки — лише на власному профілі [SEC.36] |
@@ -1492,15 +1490,15 @@ render Views::Shared::UI::Pagination.new(
 ```ruby
 # ✅ Good — eager load everything the view needs
 def index
-  @pagy, @contracts = pagy(
-    NaasContract.includes(:organization, :cluster).order(created_at: :desc),
+  @pagy, @logs = pagy(
+    AuditLog.includes(:user).order(created_at: :desc),
     items: 20
   )
 end
 
-# ❌ Bad — N+1 when the view calls contract.organization.name
+# ❌ Bad — N+1 when the view calls log.user.full_name
 def index
-  @pagy, @contracts = pagy(NaasContract.order(created_at: :desc), items: 20)
+  @pagy, @logs = pagy(AuditLog.order(created_at: :desc), items: 20)
 end
 ```
 

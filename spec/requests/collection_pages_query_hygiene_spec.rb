@@ -120,25 +120,6 @@ RSpec.describe "[UI.3] Колекційні сторінки: гігієна з�
     expect_rendered(*authors.map(&:first_name))
   end
 
-  # 🔴 Імʼя ЗВУЖЕНО, як і в `contracts#index`, і з тієї ж виміряної причини:
-  # 🔴 Імʼя ЗВУЖЕНО свідомо, і це вимір, не лінь: вісь «організація кожного
-  # контракту» на цій сторінці **невимірна за побудовою** — `policy_scope`
-  # тенант-скоуплений, тож у наборі завжди РІВНО одна організація, і другий
-  # контракт іншої орг. просто не доїжджає до сторінки (перевірено прогоном).
-  # Ставити його у фікстуру означало б доводити тенант-скоуп, а не прелоад
-  # (`04_06 §B.2` п.21: «чужий відсіює скоуп, ним фільтр не доведеш»).
-  # Вимірна половина — КЛАСТЕР, і вона тут різна.
-  it "contracts#index — кластер кожного контракту (орг. тенант-скоуплена)" do
-    seeded do
-      2.times { |i| create(:naas_contract, organization: organization,
-                                           cluster: create(:cluster, organization: organization, name: "Grove-#{i}")) }
-    end
-
-    get "/contracts", headers: headers
-
-    expect_rendered("Grove-0", "Grove-1")
-  end
-
   it "audit_logs#index — автор кожного запису журналу" do
     authors = seeded do
       Array.new(2) do |i|

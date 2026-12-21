@@ -407,7 +407,6 @@ GEM
     parser (3.3.14.0)
       ast (~> 2.4.1)
       racc
-    pdf-core (0.10.0)
     pg (1.7.1)
     pg (1.7.1-aarch64-linux)
     pg (1.7.1-aarch64-linux-musl)
@@ -426,12 +425,6 @@ GEM
     pkg-config (1.6.8)
     pp (0.6.4)
       prettyprint
-    prawn (2.5.0)
-      matrix (~> 0.4)
-      pdf-core (~> 0.10.0)
-      ttfunk (~> 1.8)
-    prawn-table (0.2.2)
-      prawn (>= 1.3.0, < 3.0.0)
     prettyprint (0.2.1)
     prism (2.3.0-aarch64-linux-gnu)
     prism (2.3.0-aarch64-linux-musl)
@@ -672,8 +665,6 @@ GEM
     timeout (0.6.1)
     trailblazer-option (0.1.2)
     tsort (0.2.0)
-    ttfunk (1.8.0)
-      bigdecimal (~> 3.1)
     turbo-rails (2.0.23)
       actionpack (>= 7.1.0)
       railties (>= 7.1.0)
@@ -747,8 +738,6 @@ DEPENDENCIES
   pg
   pg_query
   phlex-rails
-  prawn
-  prawn-table
   prometheus-client
   propshaft
   prosopite

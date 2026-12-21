@@ -46,7 +46,6 @@ module Navigation
         nav(class: "flex-1 px-4 py-8 space-y-10") do
           section_group(:strategic_insight) do
             nav_item(:oracle_visions,    oracle_visions_path,           "eye", min_role: :forester)
-            nav_item(:naas_contracts,    contracts_path,                "clipboard")
             nav_item(:reports_archive,   reports_path,                  "clipboard")
           end
 

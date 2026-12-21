@@ -5,10 +5,8 @@ en:
       columns:
         audit: Audit
         context: Context
-        contracted: Contracted (USD)
         name: Organization Name
         sectors: Sectors
-      contracted_value: "%{amount} USD"
       current_context: ACTIVE_CONTEXT
       subtitle: Management of multi-tenant entities and their environmental programmes.
       switch: SWITCH_TO →
@@ -19,7 +17,6 @@ en:
       activity:
         asset_expansion: Asset Expansion
         carbon_audit: Carbon Audit
-        contract_renewal: Contract Renewal
         pending: PENDING
         title: Global Events
       clusters:
@@ -42,7 +39,5 @@ en:
       performance:
         biological_assets: Monitored Trees
         biological_assets_sub: Soldier Trees
-        capital_injected: Contracted Amount
-        capital_injected_sub: USD Total
       switch: SWITCH_TO →
     show_title: Clan Profile // %{name}

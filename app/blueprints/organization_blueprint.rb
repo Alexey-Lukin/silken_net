@@ -7,7 +7,7 @@ class OrganizationBlueprint < Blueprinter::Base
   view :index do
     fields :name, :created_at
     field(:total_clusters) { |org| org.total_clusters }
-    field(:total_contracted) { |org| org.total_contracted }
+    # ⊕ [ARCH.123] `total_contracted` знято разом із договором NaaS (⚖️ founder 2026-12-20).
   end
 
   view :show do

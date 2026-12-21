@@ -50,7 +50,9 @@ RSpec.describe "Phlex component eager-load perimeter", type: :model do
     # зміна популяції, підлога = живий лік. Відтворити: `bin/rails runner 'puts
     # Rails.autoloaders.main.all_expected_cpaths.count { |p, c| p.end_with?(".rb") &&
     # p.include?("/app/views/") && c != "ApplicationComponent" }'`.
-    expect(expected_component_names.size).to be >= 76,
+    # ⊕ [ARCH.123] 76 → 73: `Contracts::Index` · `Contracts::Show` · `Reports::FinancialSummary`
+    # пішли з договором NaaS — свідома зміна популяції, підлога = живий лік.
+    expect(expected_component_names.size).to be >= 73,
       "очікуваних компонентів #{expected_component_names.size} — фільтр шляхів зламався, пін вакуумний"
 
     missing = expected_component_names - loaded_component_names

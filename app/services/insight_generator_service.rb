@@ -425,8 +425,8 @@ class InsightGeneratorService < ApplicationService
   # саме `Cluster.health_coverage(measured: 1, total: 1)`, що й кластер, виміряний
   # повністю — виміряно рантаймом, обидва кінці діапазону дали ІДЕНТИЧНИЙ машинний
   # вивід. А читач цього числа несучий: `Cluster#recalculate_health_index!` (звідти в
-  # комерційний `backing_asset.cluster_health`); два інші — виплату Celo й пін Filecoin —
-  # знято зрізом W5 (DOC-T.131).
+  # поле `health_index` API кластера, `ClusterBlueprint`); комерційний `backing_asset`
+  # знято з договором NaaS (ARCH.123), виплату Celo й пін Filecoin — зрізом W5 (DOC-T.131).
   # ⊕ Форма ліку НЕ нова: `ApplicationComponent#measurement_coverage` уже несе це
   # правило дослівно, а `Cluster.health_coverage` — його ратифікований зразок ПОВЕРХОМ
   # ВИЩЕ (`04_01 §3`). Бракувало саме кластерного члена родини.

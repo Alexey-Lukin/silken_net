@@ -14,11 +14,6 @@ lt:
       alerts:
         heading: Aktyvios grėsmės
         nominal: Nėra aktyvių grėsmių. Sektorius normalus.
-      contract:
-        empty: Nėra aktyvios NaaS sutarties.
-        heading: NaaS sutartis
-        status: Būsena
-        value: Vertė (USD)
       gateways:
         coordinates: Koordinatės
         empty: Nėra įdiegtų šliuzų

@@ -14,11 +14,6 @@ en:
       alerts:
         heading: Active Threats
         nominal: No active threats. Sector is nominal.
-      contract:
-        empty: No active NaaS contract.
-        heading: NaaS Contract
-        status: Status
-        value: Value (USD)
       gateways:
         coordinates: Coordinates
         empty: No gateways deployed

@@ -86,7 +86,7 @@ en:
             body: Confirm the alert is being handled. Resolving it records the operator and timestamp in the audit trail.
             title: Acknowledge and resolve
           field_audit:
-            body: If the alert affects a contract or the evidence is ambiguous, dispatch a field audit — physical inspection outranks any remote signal.
+            body: If the evidence is ambiguous, dispatch a field audit — physical inspection outranks any remote signal.
             cta: Log a field audit
             title: Field audit
           verify:

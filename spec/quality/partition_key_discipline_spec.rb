@@ -146,7 +146,9 @@ RSpec.describe "partition-key discipline [S6.16]" do # rubocop:disable RSpec/Des
       # ⊕ [ARCH.59] Переміряно 2026-12-17: 280 → 279 (`InsightBatchCallbacks` знято разом із шимом
       # Sidekiq Pro, ⚖️ «Відмовитись від обох») — свідома зміна популяції.
       # Відтворити: `ruby -e 'puts Dir["app/**/*.rb","lib/**/*.rb"].size'`.
-      expect(scanned_files.size).to be >= 279
+      # ⊕ [ARCH.123] 279 → 272: модель, контролер, політику, сервіс розірвання, CSV-концерн і три
+      # компоненти знято разом із договором NaaS — свідома зміна популяції.
+      expect(scanned_files.size).to be >= 272
     end
 
     it "has a declaration for every file that calls .reload" do

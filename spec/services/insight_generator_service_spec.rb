@@ -350,7 +350,7 @@ RSpec.describe InsightGeneratorService, type: :service do
     # 🔴 [ARCH.84] Кластерне середнє німе про дерева, що мовчали, тож поруч мусить
     # їхати підстава — і саме ДАНИМИ, а не прозою. Доти дискримінатор існував лише
     # в `summary` («Оброблено N вузлів»), тобто жоден машинний читач (health_index →
-    # комерційний `backing_asset.cluster_health`, Celo-виплата) не
+    # поле API кластера; до зрізів — ще `backing_asset` договору й Celo-виплата) не
     # відрізняв кластер, виміряний на пʼяту частину, від виміряного повністю.
     it "records HOW MANY of the sector's living trees the cluster average actually speaks for" do
       loud = tree

@@ -13,14 +13,12 @@ lv:
         chronicle: Hronika
         claim: Paņemt
         clusters: Klasteri
-        contracts: Līgumi
         dashboard: Panelis
         data_export: Datu eksports
         deploy: Izvietošana
         edit: Rediģēšana
         erase: Konta dzēšana
         execute: Izpilde
-        financial_summary: Finanšu kopsavilkums
         firmwares: Programmaparatūras
         forgot_password: Paroles atjaunošana
         gateways: Vārtejas
@@ -47,7 +45,6 @@ lv:
         reset_password: Paroles atiestatīšana
         resolve: Atrisināšana
         settings: Iestatījumi
-        stats: Statistika
         switch: Pārslēgšana
         system_health: Sistēmas veselība
         telemetry: Telemetrija
@@ -64,7 +61,6 @@ lv:
       initiate_node: Iniciēt mezglu
       live_telemetry: Tiešraides telemetrija
       maintenance_log: Apkopes žurnāls
-      naas_contracts: NaaS līgumi
       notifications: Paziņojumi
       oracle_visions: Oracle vīzijas
       org_settings: Org. iestatījumi

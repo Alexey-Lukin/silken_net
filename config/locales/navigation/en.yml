@@ -13,14 +13,12 @@ en:
         chronicle: Chronicle
         claim: Take it
         clusters: Clusters
-        contracts: Contracts
         dashboard: Dashboard
         data_export: Data export
         deploy: Deploy
         edit: Edit
         erase: Account erasure
         execute: Execute
-        financial_summary: Financial summary
         firmwares: Firmwares
         forgot_password: Forgot password
         gateways: Gateways
@@ -47,7 +45,6 @@ en:
         reset_password: Reset password
         resolve: Resolve
         settings: Settings
-        stats: Stats
         switch: Switch
         system_health: System health
         telemetry: Telemetry
@@ -64,7 +61,6 @@ en:
       initiate_node: Initiate Node
       live_telemetry: Live Telemetry
       maintenance_log: Maintenance Log
-      naas_contracts: NaaS Contracts
       notifications: Notifications
       oracle_visions: Oracle Visions
       org_settings: Org Settings

@@ -31,7 +31,7 @@
    - §3 Апаратний (Gateway, HardwareKey, DeviceCalibration, TelemetryLog, GatewayTelemetryLog) — IoT-edge
    - §4 AI / OTA / Актуатори (TinyMlModel, BioContractFirmware, Actuator, ActuatorCommand) — інтелект та фізична відповідь
    - §5 Люди та Організації (Organization, User, Session) — соціальний шар
-   - §6 Економічний (NaasContract; `Wallet`/`BlockchainTransaction`/`TelemetryArchiveBatch` знято зрізом W1) — договори
+   - §6 Економічний — ⚫ моделей не лишилось: `NaasContract` знято з договором NaaS (ARCH.123), `Wallet`/`BlockchainTransaction`/`TelemetryArchiveBatch` — зрізом W1
    - §7 Інтелект та Аудит (AiInsight, EwsAlert, AuditLog, MaintenanceRecord, EthereumAnchor, SystemParameter, ProvisioningSession) — спостережуваність + governance
 4. **§8 Seeds, §9 Індекси, §10 Карта зв'язків, §11 Архітектурні Принципи, §12 SSOT Drift Register** — horizontal cross-cuts (не належать до конкретного домену; стосуються всіх моделей одразу).
 
@@ -48,7 +48,7 @@
 - [3. Апаратний Рівень](#-3-апаратний-рівень) — **Gateway** (Queen), HardwareKey, DeviceCalibration, **TelemetryLog** (partitioned), GatewayTelemetryLog (partitioned)
 - [4. AI / OTA / Актуатори](#-4-ai--ota--актуатори) — TinyMlModel, BioContractFirmware, Actuator, ActuatorCommand
 - [5. Люди та Організації](#-5-люди-та-організації) — Organization, User, Session
-- [6. Економічний Рівень](#-6-економічний-рівень) — NaasContract (Wallet і BlockchainTransaction — ⚫ W1)
+- [6. Економічний Рівень](#-6-економічний-рівень) — ⚫ знято (NaasContract — ARCH.123; Wallet і BlockchainTransaction — W1)
 - [7. Інтелект та Аудит](#-7-інтелект-та-аудит) — AiInsight, EwsAlert, AuditLog, MaintenanceRecord, EthereumAnchor, SystemParameter, ProvisioningSession
 - [8. Seeds — Початковий Стан Системи](#-8-seeds--початковий-стан-системи)
 - [9. Ключові Індекси](#-9-ключові-індекси)
@@ -107,7 +107,7 @@ Money-інваріант (CHECK `wallets_balance_invariants`) і `blockchain_tra
 Сім спільних модулів, що підключаються через `include` до відповідних моделей.
 
 ### `Auditable`
-**Використовується:** `NaasContract`, `ActuatorCommand`, `User`, `SystemParameter` (+ сервіс `HardwareKeyService`)
+**Використовується:** `ActuatorCommand`, `User`, `SystemParameter` (+ сервіс `HardwareKeyService`; `NaasContract` знято з договором NaaS, ARCH.123)
 
 **[ARCH.57]** Запис привілейованих дій у tamper-evident AuditLog-ланцюг: `record_audit_trail!(action:, organization_id:, auditable:, user_id:, ip_address:, user_agent:, metadata:)` — async (дзеркало MRV.1), актор = людський ініціатор або `Auditable.system_actor_id` (`oracle_executioner`; без актора → WARN-skip, дію не валимо). Coverage-мапа + хук-механізм → §7 AuditLog-картка.
 
@@ -360,7 +360,6 @@ dormant ──reactivate──► active
 | `organization` | `belongs_to` | Власник |
 | `trees` | `has_many, dependent: :restrict_with_error` | Солдати. ⚠️ Було `:nullify` — знято присудом ⚖️ 2026-07-30: `clusters.id` є **фабрично-заморожена координата** (HKDF-salt прошитих `KPUB`/`KEYB` + координата історичних MRV-груп), тож занулення стирало б реєстр salt і робило `unprovable` минулі якорі. Повний розбір і два ⛔-наслідки (tree-transfer неможливий · кластер не розщеплюється на чотири сутності) — §10 нижче |
 | `gateways` | `has_many, dependent: :restrict_with_error` | Королеви. ⚠️ Було `:nullify` при `gateways.cluster_id NOT NULL` — тобто декларація, чий єдиний можливий вихід був `PG::NotNullViolation` (ARCH.76, виміряно рантаймом). Знято тим самим присудом, що й `trees` |
-| `naas_contracts` | `has_many, dependent: :restrict_with_error` | Захист фінансової історії |
 | `ews_alerts` | `has_many, dependent: :delete_all` | Тривоги сектора |
 | `ai_insights` | `has_many, polymorphic, dependent: :delete_all` | Daily Health Summary |
 | `actuators` | `has_many, through: :gateways` | Виконавчі пристрої |
@@ -390,7 +389,6 @@ dormant ──reactivate──► active
 | `Cluster.health_coverage(scope)` | **One-Home агрегату** → `HealthCoverage(average:, measured:, total:)` одним запитом; предикати `no_clusters?` ⊥ `unmeasured?` ⊥ `partial?` |
 | `recalculate_health_index!` | `1.0 - stress_index` зі щоденного AiInsight за `AiInsight.reporting_date`; **без ВИМІРУ пише явний `nil`** — гард питає сам `stress_index`, а не наявність інсайту [ARCH.84]: колонка легально `NULL` (`allow_nil: true`), і `nil.to_f` дав би рівно `1.0`, тобто «бездоганний ліс» для стресу, якого не рахували. ⚠️ Виміряний `0.0` лишається законним входом (→ `1.0`), тож дискримінатор — `nil`, ніколи `.zero?`/`present?`. 🔴 **Друга вісь, і гард її не покриває ЗА ПОБУДОВОЮ [ARCH.84]:** він судить, чи вимір Є, і не питає, про СКІЛЬКИ дерев той вимір говорить — а вхід є середнім по тих, що заговорили. Тому підстава живе не тут, а на самому інсайті (`reasoning.measured_trees`/`total_trees`, `AiInsight` §7), і читач `health_index` зобовʼязаний везти її поруч (`Clusters::Show` → `measurement_coverage`) |
 | `geo_center` | Мемоізований центроїд полігону (Resilient — підтримує MultiPolygon) |
-| `active_contract` | Останній активний NaasContract (з ORDER BY) |
 | `active_threats?` | `ews_alerts.unresolved.critical.exists?` |
 | `mapped?` | Чи є GeoJSON координати |
 
@@ -935,7 +933,6 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | Зв'язок | Тип | Опис |
 |---------|-----|------|
 | `users` | `has_many, restrict_with_error` | Захист аудит-логів |
-| `naas_contracts` | `has_many, restrict_with_error` | Фінансова цілісність |
 | `clusters` | `has_many, dependent: :destroy` | Лісові масиви |
 | `trees` | `has_many, through: :clusters` | Всі дерева |
 | ⚫ *знято* | — | `wallets` (`has_many, dependent: :nullify` — пряма магістраль без 4-рівневого JOIN) — знято зрізом W1 разом із моделлю `Wallet` (§6) |
@@ -962,13 +959,12 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `health_coverage` | [ARCH.84] One-Home `Cluster.health_coverage(clusters)` — середнє **разом із покриттям** |
 | `health_score` | Тонка подача над ним: `average&.round(2)`, **nullable**. ⚠️ Доти цей метод мав ДВА взаємовиключні дефолти на дві форми «нічого» — `1.0` на порожню організацію й `0.0` на всі-NULL кластери, тобто вигадані числа, призначені задом наперед |
 | `total_clusters` | `clusters.size` — **не `.count`**, див. нижче |
-| `total_contracted` | `naas_contracts.sum { … .to_f }` — блокова форма, **не `sum(:колонка)`**, див. нижче |
 | `cached_trees_count` | 1 год кеш `organization_#{id}_trees_count` |
 | `under_threat?` | `ews_alerts.unresolved.critical.exists?` |
 | `rotate_stream_epoch!` | [SEC.25 Ф3] Відкликати всі видані імена стрімів організації: bump `stream_epoch` → tombstone у покинуту адресу → слід ARCH.57. Ручний ops-важіль (рецепт — [`06_08 §4.7`](06_08_Resilience_and_Failover_Policy)); автотригера немає свідомо, бо членство в цьому дереві незмінне |
 | `broadcast_stream_tombstone!(epoch)` | Повторно штовхнути минулу епоху на перезавантаження — **штатна** дія, не crash-recovery: tombstone доїжджає лише до підключених у ту мить сокетів ([`04_04 §8.1`](04_04_Phlex_UI_and_Tailwind)) |
 
-🔴 **Форма агрегату тут не стиль, а вибір між двома різними правильними відповідями — і критерій ОДИН: чи метод кличуть у ЦИКЛІ.** `.count` і `sum(:колонка)` шлють SQL **завжди**, навіть коли асоціація вже завантажена через `includes` — тобто в колекційному рендері дбайливий preload поруч із ними лише додає запит, і виглядає це як турбота. Саме так `Organizations::Index` тримав два SQL-агрегати на РЯДОК ([`00_07`](00_07_Action_Plan_Tracker) N+1-пункт): `total_clusters`/`total_contracted` рендеряться з `OrganizationBlueprint view: :index` у циклі, тому переведені на `.size` і блокову `sum`, які беруть завантажений масив. ⚠️ **Сусіди в таблиці навмисно НЕ переведені, і «уніфікувати» їх — регресія:** `health_score` (⊕ і до зрізу W1 — `total_carbon_points`) кличуть лише в однозаписових контекстах (`reports_controller`, `reports/index`), де SQL-агрегат дешевший за завантаження всіх рядків. Тож перед зміною форми питай не «яка гарніша», а **де цей метод стоїть — у рядку списку чи на сторінці одного запису**. 🔴 І знай, чому дефект прожив: спека реєстру мала у фікстурі рівно ОДНУ організацію, а клас «на рядок» потребує N≥2, тож Prosopite не міг спрацювати за побудовою ([`04_06 §B.2`](04_06_Testing_Guide_and_Coverage) BP 21).
+🔴 **Форма агрегату тут не стиль, а вибір між двома різними правильними відповідями — і критерій ОДИН: чи метод кличуть у ЦИКЛІ.** `.count` і `sum(:колонка)` шлють SQL **завжди**, навіть коли асоціація вже завантажена через `includes` — тобто в колекційному рендері дбайливий preload поруч із ними лише додає запит, і виглядає це як турбота. Саме так `Organizations::Index` тримав два SQL-агрегати на РЯДОК ([`00_07`](00_07_Action_Plan_Tracker) N+1-пункт): `total_clusters`/`total_contracted` рендеряться з `OrganizationBlueprint view: :index` у циклі, тому переведені на `.size` і блокову `sum`, які беруть завантажений масив [⊕ 2026-12-21: `total_contracted` знято з договором NaaS, ARCH.123 — правило лишається для `total_clusters`]. ⚠️ **Сусіди в таблиці навмисно НЕ переведені, і «уніфікувати» їх — регресія:** `health_score` (⊕ і до зрізу W1 — `total_carbon_points`) кличуть лише в однозаписових контекстах (`reports_controller`, `reports/index`), де SQL-агрегат дешевший за завантаження всіх рядків. Тож перед зміною форми питай не «яка гарніша», а **де цей метод стоїть — у рядку списку чи на сторінці одного запису**. 🔴 І знай, чому дефект прожив: спека реєстру мала у фікстурі рівно ОДНУ організацію, а клас «на рядок» потребує N≥2, тож Prosopite не міг спрацювати за побудовою ([`04_06 §B.2`](04_06_Testing_Guide_and_Coverage) BP 21).
 
 ---
 
@@ -1063,40 +1059,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 ---
 
-### `NaasContract` — Nature-as-a-Service Контракт
-
-**Включає:** `AASM`, `Auditable` ([ARCH.57] `after_update_commit if: :saved_change_to_status?` → `naas_contract_to_*` chain-only — ловить і raw `update!`-шляхи breach/cancel, що йдуть повз AASM у Burning/Termination-сервісах)
-
-**Асоціації:**
-- `belongs_to :organization`
-- `belongs_to :cluster`
-
-**AASM State Machine (column: `status`):**
-
-```
-draft ──activate──► active ──fulfill──► fulfilled
-active/draft ──cancel──► cancelled
-```
-
-**Ключові поля:**
-
-| Поле | Тип | Опис |
-|------|-----|------|
-| `status` | enum | `draft(0)/active(1)/fulfilled(2)/cancelled(4)` — ⛔ `3` зарезервовано: `breached` разом зі станом і подією `breach` знято зрізом W2 (2026-12-03) · тіло — тег `pre-w2-cut-2026-12-03` (писачем був лише сервіс спалення) |
-| `total_service_fee` | decimal | Загальна сума оплати за послугу (> 0) — ⛔ не «funding»: імʼя колонки несе предмет (BIZ.22 F3) |
-| `start_date` / `end_date` | timestamp | Строки контракту |
-| `cancellation_terms` | jsonb | Ключ-сет умов дострокового виходу: `early_exit_fee_percent` · `min_days_before_exit`. Читають `ContractTerminationService` (лише `min_days_before_exit`) і `contracts/show` (рендер із запису). ⚠️ `early_exit_fee_percent` — історичні ДАНІ без обчислювального читача: методи fee/refund зняті [BIZ.22, ⚖️ 2026-08-30 — Опція 1 MSA, без повернень і штрафів]. ⊕ Прапор форфейтури `burn_accrued_points` (store_accessor, гілка спалення в розірванні, рядок картки договору) — знято зрізом W2 (2026-12-03) · тіло — тег `pre-w2-cut-2026-12-03`, ⚖️ founder 2026-12-03, Q1-(А); ключ у старих JSON-рядках інертний |
-| `cancelled_at` | timestamp | Час відміни контракту |
-
-**Ключові методи:**
-
-| Метод | Опис |
-|-------|------|
-| `terminate_early!` | Дострокове розірвання (Опція 1 MSA: cancel + погоджена форфейтура; fee/refund-методи зняті [BIZ.22, ⚖️ 2026-08-30]) |
-
-> ⚫ Премію (`INSURANCE_PREMIUM_RATE`, `insurance_premium_amount`, `forester_share_amount`, `self.total_insurance_premiums`) знято зрізом W3 2026-12-02 (⚖️ «П4 — W3», Р2): звітна величина без руху грошей. Урок relation-скоупу агрегату на поверхні орендаря (ARCH.90) — [`04_03`](04_03_REST_API_v1_Reference) `financial_summary`.
-
-**Scopes:** `active`, `pending_completion` (active + end_date < now).
+> ⚫ **`NaasContract` — знято разом із договором NaaS 2026-12-21** (⚖️ founder 2026-12-20, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — договір NaaS», Р1 «Зрізати блоком»; [`00_07`](00_07_Action_Plan_Tracker) ARCH.123): модель, таблицю `naas_contracts` (міграція `RemoveNaasContracts`), контролер `contracts`, `NaasContractPolicy`, `ContractTerminationService`, сторінки «Договори», поля API (`total_contracted` організації, збори кластера) і звіт `financial_summary` — блоком. Лишаються рядки `audit_logs` з `auditable_type = 'NaasContract'` і дією `naas_contract_to_*`: тип зберігається рядком, ланцюг хешує рядок, читача `.auditable` на довільному рядку немає, а бейдж дії рендерить родину переходів далі. Тіло секції (AASM, поля, `cancellation_terms`, `terminate_early!`) — тег `pre-naas-cut-2026-12-21`.
 
 ---
 
@@ -1454,7 +1417,6 @@ DeviceCalibration
 Actuator, HardwareKey
 Tree, TinyMlModel, TreeFamily
 Gateway
-NaasContract
 BioContractFirmware
 Cluster, User, Organization
 ```
@@ -1532,7 +1494,6 @@ Organization
   │     │     ├── Actuators (destroy)
   │     │     │     └── ActuatorCommands (delete_all)
   │     │     └── MaintenanceRecords (restrict_with_error)
-  │     ├── NaasContracts (restrict_with_error)
   │     ├── EwsAlerts (delete_all)
   │     └── AiInsights polymorphic (delete_all)
   └── AuditLogs (restrict_with_error) ← журнал переживає Org [ARCH.57]
@@ -1570,7 +1531,7 @@ Polymorphic:
 | **Денормалізація для N+1 Kill** | `latest_stress_index`, `latest_voltage_mv`, `active_trees_count`, `health_index` (⛔ `entropy_score` вибув — знято писача, тракт `entropy_anomaly` І саму колонку: у схемі її вже немає, провенанс мінус-рядка — шапка `db/migrate/*_init_consolidated.rb`) |
 | **GREATEST для race conditions** | `mark_seen!` в Tree та Gateway — атомарне оновлення без дублів |
 | **delete_all для масових таблиць** | Телеметрія, тривоги, логи, ActuatorCommands — уникнення OOM при DELETE |
-| **restrict_with_error для фінансів** | NaasContract, Users — захист аудит-слідів |
+| **restrict_with_error для фінансів** | Users — захист аудит-слідів (⊕ `NaasContract` знято з договором NaaS, ARCH.123) |
 | **Партиціонування по місяцях** | telemetry_logs, gateway_telemetry_logs — **прунінг ЗАПИТІВ** (планувальник пропускає непотрібні листи). SSOT — `PartitionMaintenanceWorker::PARTITIONED_TABLES` (2 таблиці; `blockchain_transactions` знято зрізом W1). ⚠️ НЕ «прунінг старих даних» — це інша спроможність, і її НЕМА: `DETACH`/`DROP PARTITION` в `app/`/`lib/` нуль (ручний DETACH — лише рунбук [`06_06 §5.5`](06_06_Disaster_Recovery_and_Backup)), воркер партиції лише СТВОРЮЄ; ширину вікна ухвалено (⚖️ 2026-11-04, 24 міс., «архівувати → звірити → DROP» — `DOC.8` у [`04_01 §3`](04_01_Data_Models_and_Entities)), а механізму її виконання ще не існує ([`05_04`](05_04_Ethereum_L1_State_Anchor) це визнає). Тобто листів стає +1 щомісяця назавжди, доки його не збудують. ⚠️ **Ключ прунінгу парситься `Time.zone.iso8601`, ніколи голим `Time.iso8601`** [ARCH.92]: другий читає зону ПРОЦЕСУ, тож рядок без суфікса зсуває СЕКУНДНЕ вікно на UTC-офсет хоста — і промах тут не сповільнює, а віддає порожньо (`first!` → `RecordNotFound` повз наявний `rescue`). Обидва хелпери додатково вимагають, щоб рядок НІС ЧАС: `Time.zone.iso8601` приймає голу дату як північ, і без гарда це дало б вікно навколо 00:00:00 замість чесного fallback'у. Механізм і посайтові присуди → [`04_03 §1.3б`](04_03_REST_API_v1_Reference) |
 | **Counter Cache** | `active_trees_count` в Cluster — уникнення COUNT на мільйонах рядків |
 | **Поліморфізм** | AiInsight, MaintenanceRecord, AuditLog |

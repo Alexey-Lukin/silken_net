@@ -62,7 +62,7 @@ RSpec.describe Views::Shared::UI::StatusBadge do
     end
 
     # 🔴 Несучий пін цієї осі: `active` означає ЗДОРОВʼЯ — так його вживають усі
-    # чотири живі власники (Tree · Gateway · NaasContract · Actuator; п'ятий,
+    # живі власники (Tree · Gateway · Actuator; NaasContract знято ARCH.123 — історичні рядки; п'ятий,
     # ParametricInsurance, знято зрізом W3). Доти запис належав `EwsAlert`, де відкрита тривога =
     # погано, і був `danger`; дротування бейджа пофарбувало б здорове дерево,
     # живий шлюз і чинний контракт у червоне. Носія тієї колізії немає —

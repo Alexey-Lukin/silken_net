@@ -113,10 +113,6 @@ module BrowserContourRegistry
         why:  "обхід multipart-ліміту через bytecode_payload — поля немає у формі",
         back: "поле bytecode_payload зʼявиться у формі"
       },
-      "app/controllers/api/v1/contracts_controller.rb#stats" => {
-        why:  "нуль лінків і нуль fetch() у app/javascript",
-        back: "перший споживач — лінк або fetch"
-      },
       "app/controllers/api/v1/telemetry_controller.rb#tree_history" => {
         why:  "графік історії; споживача (лінк чи fetch) не існує",
         back: "перший споживач — лінк або fetch"

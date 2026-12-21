@@ -86,7 +86,9 @@ RSpec.describe "the ci.yml `ruby` filter covers every RuboCop target [OPS.28]" d
   it "judges non-empty sets on BOTH sides" do
     aggregate_failures do
       expect(filter_patterns.size).to be > 10
-      expect(rubocop_targets.size).to be > 900
+      # ⊕ [ARCH.123] 900 → 890: зріз договору NaaS зняв файли з дерева (живий лік 895) —
+      # свідома зміна популяції; підлога лишається нижче живого ліку, як і була.
+      expect(rubocop_targets.size).to be > 890
       expect(rubocop_targets).to include("config.ru")
     end
   end

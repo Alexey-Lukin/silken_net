@@ -131,7 +131,9 @@ RSpec.describe "Phlex не друкує BigDecimal", type: :model do
     # вакуумним — «нуль порушень» означало б «нуль перевірок».
     # ⊕ [DOC-T.131 · W1] `wallets.balance` і його аліас `scc_balance` пішли з таблицею; аліасна
     # гілка екстрактора лишається без предмета в схемі — вона ловить першу нову.
-    expect(decimal_names).to include("growth_points", "z_value", "total_service_fee")
+    # ⊕ [ARCH.123] `naas_contracts.total_service_fee` пішов із таблицею — другою моделлю тут
+    # тепер калібрування.
+    expect(decimal_names).to include("growth_points", "z_value", "temperature_offset_c")
   end
 
   # ⊕ [DOC-T.131 · W1] Дім балів (`POINTS_PRECISION` / `formatted_points`) знято разом з останнім

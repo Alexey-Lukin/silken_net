@@ -160,7 +160,6 @@ namespace :gaia do
       "app/views/components/system_health/",     # те саме (банери → -accent-контури на /10-пастелі, статус-хелпери → -accent)
       "app/views/components/notifications/",     # те саме (input-тріада + primary-пара кнопки)
       "app/views/components/firmwares/",         # 2026-08-20 девʼята порція (codemod + ручні: OTA-бар → сигнальна форма 8px-глоу, статуси → info/danger-accent, кнопки → primary-пара)
-      "app/views/components/contracts/",         # те саме (metric_row → -accent-сигнали, леджер burn → danger-accent, hero → surface; watermark /5 — виняток)
       # [UI.1 порція 10, 2026-08-20 — КАМПАНІЮ ВИЧЕРПАНО: периметр = ВЕСЬ components/ + shared/]
       "app/views/components/passwords/",         # auth-екрани: дот-грід → var(--gaia-primary) (allowlist-відбиток), глоу зняті, submit → primary-пара
       "app/views/components/sessions/",          # те саме (+ mfa_challenge)

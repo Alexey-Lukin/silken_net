@@ -13,14 +13,12 @@ lt:
         chronicle: Kronika
         claim: Paimti
         clusters: Klasteriai
-        contracts: Sutartys
         dashboard: Skydelis
         data_export: Duomenų eksportas
         deploy: Diegimas
         edit: Redagavimas
         erase: Paskyros ištrynimas
         execute: Vykdymas
-        financial_summary: Finansinė suvestinė
         firmwares: Mikroprograminė įranga
         forgot_password: Slaptažodžio atkūrimas
         gateways: Šliuzai
@@ -47,7 +45,6 @@ lt:
         reset_password: Slaptažodžio nustatymas
         resolve: Sprendimas
         settings: Nustatymai
-        stats: Statistika
         switch: Perjungimas
         system_health: Sistemos sveikata
         telemetry: Telemetrija
@@ -64,7 +61,6 @@ lt:
       initiate_node: Inicijuoti mazgą
       live_telemetry: Tiesioginė telemetrija
       maintenance_log: Priežiūros žurnalas
-      naas_contracts: NaaS sutartys
       notifications: Pranešimai
       oracle_visions: Oracle vizijos
       org_settings: Org. nustatymai

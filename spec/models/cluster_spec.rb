@@ -84,23 +84,6 @@ RSpec.describe Cluster, type: :model do
     end
   end
 
-  describe "#active_contract" do
-    it "returns the most recently created active contract" do
-      cluster = create(:cluster)
-      older = create(:naas_contract, cluster: cluster, status: :active, created_at: 2.days.ago)
-      newer = create(:naas_contract, cluster: cluster, status: :active, created_at: 1.day.ago)
-
-      expect(cluster.active_contract).to eq(newer)
-    end
-
-    it "returns nil when no active contracts exist" do
-      cluster = create(:cluster)
-      create(:naas_contract, cluster: cluster, status: :draft)
-
-      expect(cluster.active_contract).to be_nil
-    end
-  end
-
   describe "#geo_center" do
     it "returns nil when geojson_polygon is absent" do
       cluster = create(:cluster, geojson_polygon: nil)
@@ -370,12 +353,6 @@ RSpec.describe Cluster, type: :model do
         expect(cluster.destroy).to be_truthy
         expect(described_class.exists?(cluster.id)).to be(false)
       end
-    end
-
-    it "has many naas_contracts with restrict_with_error" do
-      assoc = described_class.reflect_on_association(:naas_contracts)
-      expect(assoc.macro).to eq(:has_many)
-      expect(assoc.options[:dependent]).to eq(:restrict_with_error)
     end
 
     it "has many ews_alerts with delete_all" do

@@ -52,16 +52,12 @@ RSpec.describe Api::V1::ClustersController, type: :request do
     end
 
     # ⊕ [DOC-T.131 · W1] `net_cluster_emission` [ARCH.103] знято разом із таблицею транзакцій.
-    it "carries contract rows with the value column and no emission" do
-      contract = create(:naas_contract, organization: organization, cluster: own_cluster)
-
+    # ⊕ [ARCH.123] Збори договорів (`naas_contracts`) знято разом із договором NaaS.
+    it "carries neither contract rows nor the emission" do
       get "/clusters/#{own_cluster.id}", headers: headers, as: :json
 
       expect(response.parsed_body).not_to have_key("net_cluster_emission")
-      contract_row = response.parsed_body["naas_contracts"].find { |c| c["id"] == contract.id }
-      # Колонка, не аліас: `as_json(only:)` аліаси мовчки ігнорує.
-      expect(contract_row).to include("status", "total_service_fee")
-      expect(contract_row).not_to have_key("emitted_tokens")
+      expect(response.parsed_body).not_to have_key("naas_contracts")
     end
 
     it "returns 404 for a cluster from another organization" do

@@ -31,8 +31,9 @@ RSpec.describe OrganizationBlueprint, type: :model do
       expect(parsed["total_clusters"]).to be(0)
     end
 
-    it "includes computed total_contracted" do
-      expect(parsed["total_contracted"]).to eq(0.0)
+    # ⊕ [ARCH.123] Договірну суму знято разом із договором NaaS.
+    it "carries no total_contracted" do
+      expect(parsed).not_to have_key("total_contracted")
     end
 
     it "excludes show-only fields" do

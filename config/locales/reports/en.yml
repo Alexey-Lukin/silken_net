@@ -1,33 +1,10 @@
 ---
 en:
   reports:
-    financial_summary:
-      decoration: FIN
-      footer: Report generated at %{at} for %{org}
-      generated: 'Generated: %{at}'
-      metrics:
-        active_contracts: Active Contracts
-        active_contracts_sub: NaaS
-        total_contracts: Total Contracts
-        total_contracts_sub: Lifetime
-        total_invested: Total Contracted
-        total_invested_sub: USD
-      title: "💎 Financial Summary Report"
-    financial_summary_title: Financial Summary Report
     index:
-      actions:
-        csv: CSV ↓
-        pdf: PDF ↓
-        view: View →
-      available: Available Reports
-      financial:
-        description: Financial performance and blockchain transactions.
-        title: Financial Summary Report
       hero:
         biological_assets: Monitored Trees
         biological_assets_sub: Trees
-        capital_injected: Contracted Amount
-        capital_injected_sub: USD Contracted
         health_score: Health Score
         health_score_sub: Index
         sectors: Sectors
@@ -36,6 +13,6 @@ en:
         threat_clear: CLEAR
         threat_level: Threat Level
       organization: 'Organization:'
-      subtitle: 'Consolidated reporting for clients: environmental audits and financial performance.'
+      subtitle: 'Consolidated reporting for clients: environmental audits.'
       title: "📊 The Archive — Reports Hub"
     index_title: Reports Archive

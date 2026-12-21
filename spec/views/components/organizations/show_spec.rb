@@ -21,21 +21,16 @@ RSpec.describe Organizations::Show do
 
   # [TEST.12] Реальний незбережений `Organization`: метадані фреймворку (потрібні
   # перемикачу контексту — `button_to` будує шлях через `to_param`) віддає модель, а не
-  # фікстура. `total_contracted` — АГРЕГАТ по асоціації (`naas_contracts.sum(...).to_f`),
-  # тож на незбереженому записі він чесно дає 0.0; стабимо сам ридер — метод існує,
-  # підміняється лише значення. 🔴 І він віддає **Float**, а не String: доти фікстура
-  # подавала рядок, тож десяткова частка, яку прод друкує завжди, була невидима.
+  # фікстура. ⊕ [ARCH.123] Картку договірної суми (`total_contracted`) знято разом із
+  # договором NaaS — стабити більше нічого.
   def build_org(id: 1, name: "Cherkasy Forest Fund", created_at: 2.years.ago,
-                billing_email: "billing@forest.org",
-                total_contracted: 50_000.0)
-    org = Organization.new(
+                billing_email: "billing@forest.org")
+    Organization.new(
       id: id,
       name: name,
       created_at: created_at,
       billing_email: billing_email
     )
-    allow(org).to receive(:total_contracted).and_return(total_contracted)
-    org
   end
 
   def render_component(organization:, clusters:, performance:, acting_organization: nil)
@@ -52,9 +47,8 @@ RSpec.describe Organizations::Show do
 
   let(:org) { build_org }
   let(:clusters) { [ mock_cluster ] }
-  # 🔴 Значення взято з рядка контролера, що його будує (`organizations_controller`
-  # `#show`: `naas_contracts.sum(:emitted_tokens).to_f.round(2)`) — тобто ГОЛИЙ Float.
-  # Доти фікстура несла одиницю ВСЕРЕДИНІ значення («1234 SCC»), і пін шукав власний
+  # 🔴 Форма — з хеша, який будує контролер (`organizations_controller#show`, `@performance`):
+  # голе число, без одиниці. Доти фікстура несла одиницю ВСЕРЕДИНІ значення («1234 SCC»), і пін шукав власний
   # вигаданий рядок: `StatCard` рендерить число й підпис у РІЗНИХ вузлах, тож така
   # послідовність не з'являється в розмітці ніколи, хай би що робив компонент.
   let(:performance) { { total_trees: 42 } }
@@ -132,14 +126,9 @@ RSpec.describe Organizations::Show do
       expect(html).not_to include("SCC Minted")
     end
 
-    it "renders Contracted Amount stat card" do
-      expect(html).to include("Contracted Amount")
-    end
-
-    # 🔴 Значення картки доти не пінив ніхто — приклад вище перевіряє лише ЗАГОЛОВОК.
-    # `total_contracted` віддає Float, тож прод завжди друкує десяткову частку.
-    it "renders the contracted amount with the decimal its Float really carries" do
-      expect(html).to include("50000.0")
+    # ⊕ [ARCH.123] Картку договірної суми знято разом із договором NaaS.
+    it "renders no Contracted Amount stat card (ARCH.123)" do
+      expect(html).not_to include("Contracted Amount")
     end
 
     it "renders total_trees count" do

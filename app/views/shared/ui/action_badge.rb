@@ -28,6 +28,9 @@ module Views
         # спільному `ui.status` повністю (4/4 і 6/6), а стани НАКАЗІВ — ні
         # (3/5), тож для них дім `CommandStatusBadge.label`; частковий резолв
         # через спільний bag виглядав би повним (пастка I18N.1).
+        # ⊕ [ARCH.123] Писача `naas_contract_to_*` (`Auditable` на `NaasContract`) знято разом із
+        # договором (⚖️ 2026-12-20) — родина лишається, поки висять історичні рядки `audit_logs`,
+        # як `blockchain_tx_to_` після W1.
         TRANSITION_FAMILIES = {
           "naas_contract_to_" => :naas_contract,
           "actuator_to_"      => :actuator_command,

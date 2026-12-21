@@ -23,7 +23,7 @@ RSpec.describe Clusters::Show do
     # [TEST.12] Реальний незбережений `Cluster`. Колонки годуються як колонки
     # (`active_trees_count` — читач `total_active_trees`), а стабляться РІВНО ті три
     # методи, що ходять у БД: `active_threats?` (`ews_alerts…exists?`), `geo_center`
-    # (агрегат по деревах) і `active_contract` (`naas_contracts.active…first`).
+    # (агрегат по деревах); третій, `active_contract`, знято з договором NaaS (ARCH.123).
     # ⚠️ `mapped?` НЕ стабиться свідомо — він чистий (`geojson_polygon.present? && …`),
     # тож на реальному записі відповідає сам, і фікстура більше не вигадує його відповідь.
     cluster = Cluster.new(
@@ -41,7 +41,7 @@ RSpec.describe Clusters::Show do
       # (`{}`) дає `false`, чого мок не показував ніколи.
       geojson_polygon: { "type" => "Polygon", "coordinates" => [ [ [ 32.0, 49.4 ], [ 32.1, 49.4 ], [ 32.1, 49.5 ] ] ] }
     )
-    allow(cluster).to receive_messages(active_threats?: active_threats, active_contract: nil, geo_center: { lat: 49.4444, lng: 32.0597 })
+    allow(cluster).to receive_messages(active_threats?: active_threats, geo_center: { lat: 49.4444, lng: 32.0597 })
     cluster
   end
 
@@ -262,36 +262,10 @@ RSpec.describe Clusters::Show do
     end
   end
 
+  # ⊕ [ARCH.123] Панель договору NaaS знято разом із договором (⚖️ 2026-12-20).
   describe "contract panel" do
-    it "renders NaaS Contract heading" do
-      expect(html).to include("NaaS Contract")
-    end
-
-    it "shows 'No active NaaS contract.' when no contract" do
-      expect(html).to include("No active NaaS contract.")
-    end
-
-    context "with active contract" do
-      it "renders contract details" do
-        # 🔴 [TEST.12] Реальний `NaasContract`, і це не гігієна: `total_service_fee` —
-        # колонка `numeric`, тож прод друкує BigDecimal («50000.0»),
-        # а не Integer. Доти пін `include("50000")` був підрядком обох форм — тобто не
-        # здатен був побачити ані тип, ані ОДИНИЦЮ, яку цей рядок тепер несе (USD:
-        # сусідній рядок емісії SCC — знятий зрізом W1 — стояв поруч, і без підпису плата
-        # за послугу читалась у тій самій валюті — восьмий сайт класу, закритого в [I18N.1]).
-        #
-        # ⚠️ [UI.3] Контракт тепер ПЕРЕДАЄТЬСЯ, а не стабиться на кластері: доти
-        # компонент діставав його сам у `initialize`, тобто спека мусила підробляти
-        # DB-виклик, щоб описати екран. Стаб на `active_contract` став би тепер
-        # мертвим — і мовчки, бо `nil`-гілка теж рендериться.
-        contract = NaasContract.new(status: :active, total_service_fee: 50_000)
-        html = render_component(cluster: build_cluster, gateways: [], recent_alerts: [],
-                                active_contract: contract)
-        expect(html).to include("ACTIVE")
-        expect(html).to include("50000.0 USD")
-        # ⊕ [DOC-T.131 · W1] Рядок емісії кластера (ARCH.103) знято разом із мінтом.
-        expect(html).not_to include("SCC")
-      end
+    it "is gone (ARCH.123)" do
+      expect(html).not_to include("NaaS Contract")
     end
   end
 

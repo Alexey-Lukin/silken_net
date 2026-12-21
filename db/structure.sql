@@ -846,44 +846,6 @@ ALTER SEQUENCE public.maintenance_records_id_seq OWNED BY public.maintenance_rec
 
 
 --
--- Name: naas_contracts; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.naas_contracts (
-    id bigint NOT NULL,
-    organization_id bigint NOT NULL,
-    cluster_id bigint NOT NULL,
-    total_service_fee numeric,
-    start_date timestamp(6) without time zone,
-    end_date timestamp(6) without time zone,
-    status integer,
-    created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL,
-    cancellation_terms jsonb DEFAULT '{}'::jsonb,
-    cancelled_at timestamp(6) without time zone
-);
-
-
---
--- Name: naas_contracts_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.naas_contracts_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: naas_contracts_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.naas_contracts_id_seq OWNED BY public.naas_contracts.id;
-
-
---
 -- Name: organizations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1757,13 +1719,6 @@ ALTER TABLE ONLY public.maintenance_records ALTER COLUMN id SET DEFAULT nextval(
 
 
 --
--- Name: naas_contracts id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.naas_contracts ALTER COLUMN id SET DEFAULT nextval('public.naas_contracts_id_seq'::regclass);
-
-
---
 -- Name: organizations id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2022,14 +1977,6 @@ ALTER TABLE ONLY public.hardware_keys
 
 ALTER TABLE ONLY public.maintenance_records
     ADD CONSTRAINT maintenance_records_pkey PRIMARY KEY (id);
-
-
---
--- Name: naas_contracts naas_contracts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.naas_contracts
-    ADD CONSTRAINT naas_contracts_pkey PRIMARY KEY (id);
 
 
 --
@@ -2663,27 +2610,6 @@ CREATE INDEX index_maintenance_records_on_maintainable ON public.maintenance_rec
 --
 
 CREATE INDEX index_maintenance_records_on_user_id ON public.maintenance_records USING btree (user_id);
-
-
---
--- Name: index_naas_contracts_on_cluster_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_naas_contracts_on_cluster_id ON public.naas_contracts USING btree (cluster_id);
-
-
---
--- Name: index_naas_contracts_on_cluster_id_and_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_naas_contracts_on_cluster_id_and_status ON public.naas_contracts USING btree (cluster_id, status);
-
-
---
--- Name: index_naas_contracts_on_organization_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_naas_contracts_on_organization_id ON public.naas_contracts USING btree (organization_id);
 
 
 --
@@ -3407,14 +3333,6 @@ ALTER TABLE ONLY public.active_storage_variant_records
 
 
 --
--- Name: naas_contracts fk_rails_a66158730a; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.naas_contracts
-    ADD CONSTRAINT fk_rails_a66158730a FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
-
-
---
 -- Name: maintenance_records fk_rails_b9e3cca8bb; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3444,14 +3362,6 @@ ALTER TABLE ONLY public.bio_contract_firmwares
 
 ALTER TABLE ONLY public.trees
     ADD CONSTRAINT fk_rails_c7140d4291 FOREIGN KEY (cluster_id) REFERENCES public.clusters(id);
-
-
---
--- Name: naas_contracts fk_rails_cb132bb86f; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.naas_contracts
-    ADD CONSTRAINT fk_rails_cb132bb86f FOREIGN KEY (cluster_id) REFERENCES public.clusters(id);
 
 
 --
@@ -3533,6 +3443,7 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261221120000'),
 ('20261218100100'),
 ('20261218100000'),
 ('20261204200000'),

@@ -86,8 +86,9 @@ RSpec.describe Navigation::Sidebar do
 
     it "renders Strategic Insight nav items" do
       expect(html).to include("Oracle Visions")
-      expect(html).to include("NaaS Contracts")
       expect(html).to include("Reports Archive")
+      # ⊕ [ARCH.123] Пункт «NaaS Contracts» знято разом із договором NaaS.
+      expect(html).not_to include("NaaS Contracts")
       # ⊕ [DOC-T.131 · W1] Пункти гаманця, леджера й аудиту supply знято разом із мінтом.
       expect(html).not_to include("Treasury Matrix", "Blockchain Ledger", "System Audits")
     end
@@ -142,7 +143,7 @@ RSpec.describe Navigation::Sidebar do
     it "лишає subscriber пункти, доступні його ролі" do
       html = render_for(build_stubbed(:user, :subscriber))
 
-      expect(html).to include("NaaS Contracts", "Threat Alerts", "Account Security")
+      expect(html).to include("Reports Archive", "Threat Alerts", "Account Security")
     end
 
     it "відкриває forester польові пункти, але не адмінські" do
@@ -165,7 +166,7 @@ RSpec.describe Navigation::Sidebar do
       html = render_for(nil)
 
       gated_labels.each { |label| expect(html).not_to include(label) }
-      expect(html).to include("NaaS Contracts")
+      expect(html).to include("Reports Archive")
     end
   end
 

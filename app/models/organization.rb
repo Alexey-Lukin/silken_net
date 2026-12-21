@@ -12,9 +12,6 @@ class Organization < ApplicationRecord
   # Ми не видаляємо людей разом з організацією, щоб зберегти аудит-логи (MaintenanceRecords)
   has_many :users, dependent: :restrict_with_error
 
-  # Фінансові контракти (Nature-as-a-Service)
-  has_many :naas_contracts, dependent: :restrict_with_error
-
   # Лісові масиви, якими володіє або керує організація
   # [SEC.26/ARCH.76, ⚖️ 2026-07-30] `restrict_with_error`, а не `destroy` — інакше
   # присуд про незнищенність кластера відтворював би ARCH.76 на рівень вище: кластер із
@@ -22,12 +19,12 @@ class Organization < ApplicationRecord
   # `false` НЕ реагує й іде далі, тож `DELETE` організації бився б об реальний FK
   # `clusters.organization_id` — сирий `ActiveRecord::InvalidForeignKey` повз усю
   # драбину `rescue_from`. Тобто це не «ще одне обмеження», а умова несуперечливості
-  # каскаду. Узгоджено з рештою родини (`users` · `naas_contracts` · `audit_logs`).
+  # каскаду. Узгоджено з рештою родини (`users` · `audit_logs`).
   has_many :clusters, dependent: :restrict_with_error
 
   # [ARCH.57] Compliance-журнал переживає організацію: delete_all стирав
   # integrity-chain разом із Org (carbon-registry вимагає незнищенність).
-  # Узгоджено з users/naas_contracts — Org з журналом не видаляється.
+  # Узгоджено з users — Org з журналом не видаляється.
   has_many :audit_logs, dependent: :restrict_with_error
 
   # Прямий доступ до всіх дерев, шлюзів та тривог через кластери
@@ -169,19 +166,6 @@ class Organization < ApplicationRecord
   # який не діяв, і preload лише додавав запит. `.size` бере завантажений масив.
   def total_clusters
     clusters.size
-  end
-
-  # Загальна законтрактована сума за всіма контрактами.
-  # Та сама пара, що вище: `sum(:колонка)` — це SQL-агрегат повз preload,
-  # блокова форма підсумовує вже завантажені записи. `.to_f` поелементно, бо
-  # `total_service_fee` nullable, і на голому `&:` порожня сума впала б на `nil`.
-  def total_contracted
-    naas_contracts.sum { |contract| contract.total_service_fee.to_f }
-  end
-
-  # Загальний обсяг фінансування за активними контрактами
-  def active_tokens_count
-    naas_contracts.active.sum(:total_service_fee)
   end
 
   # Перевірка наявності активних загроз через скоуп EwsAlert

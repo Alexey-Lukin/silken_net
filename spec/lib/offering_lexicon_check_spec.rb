@@ -157,7 +157,7 @@ RSpec.describe OfferingLexicon do
 
   describe "ADVISORY tier — never fatal, but visible" do
     it "reports response keys without touching the HARD verdict" do
-      with_tree("app/controllers/api/v1/contracts_controller.rb" => <<~RB) do |root|
+      with_tree("app/controllers/api/v1/organizations_controller.rb" => <<~RB) do |root|
         render json: { total_invested: 1, portfolio_health: 2, market_value_usd: 3 }
       RB
         r = described_class.audit(root)
@@ -186,17 +186,22 @@ RSpec.describe OfferingLexicon do
   # allowlist. These cases exist because the allowlist is the only thing that can make
   # this tier lie — and it lies in two directions, so both are pinned.
   describe "HARD tier — the code layer (OFFERING)" do
+    # ⊕ [ARCH.123] The live registry is EMPTY since the NaaS contract left the code, so the
+    # mechanism is pinned on a FIXTURE site — the allowlist still lies in two directions.
+    let(:fixture_site) { "app/models/ratified_probe.rb" }
+
+    before { stub_const("#{described_class}::RATIFIED_CODE_SITES", { fixture_site => [ "early-exit fee framing" ] }) }
+
     it "fails on offering lexicon anywhere in the guarded code scope" do
       with_tree("app/blueprints/tree_blueprint.rb" => %(DIVIDEND_RATE = 1\n)) do |root|
         expect(described_class.audit(root)[:hard].size).to eq(1)
       end
     end
 
-    it "does NOT fail on the two ratified ⛔ sites" do
-      with_tree(
-        "app/views/components/contracts/show.rb" => %(t(".legal.early_exit_fee")\n),
-        "app/models/naas_contract.rb" => %(store_accessor :cancellation_terms, :early_exit_fee_percent\n)
-      ) do |root|
+
+
+    it "does NOT fail on a ratified ⛔ site" do
+      with_tree(fixture_site => %(store_accessor :cancellation_terms, :early_exit_fee_percent\n)) do |root|
         expect(described_class.audit(root)[:hard]).to be_empty
       end
     end
@@ -208,7 +213,7 @@ RSpec.describe OfferingLexicon do
     end
 
     it "does NOT amnesty a different offering term at a ratified site" do
-      with_tree("app/models/naas_contract.rb" => %(investor_id: 1\n)) do |root|
+      with_tree(fixture_site => %(investor_id: 1\n)) do |root|
         expect(described_class.audit(root)[:hard].size).to eq(1)
       end
     end
@@ -227,9 +232,12 @@ RSpec.describe OfferingLexicon do
   end
 
   describe ".dead_exemptions" do
+    # ⊕ [ARCH.123] Fixture site — the live registry is empty (see the HARD-tier block).
+    before { stub_const("#{described_class}::RATIFIED_CODE_SITES", { "app/models/ratified_probe.rb" => [ "early-exit fee framing" ] }) }
+
     it "names an exemption that matched nothing, so it cannot outlive its verdict" do
       expect(described_class.dead_exemptions([]))
-        .to include(a_string_including("app/models/naas_contract.rb", "early-exit fee framing"))
+        .to include(a_string_including("app/models/ratified_probe.rb", "early-exit fee framing"))
     end
 
     it "stays silent once every declared exemption has a live hit" do

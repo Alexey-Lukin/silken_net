@@ -58,9 +58,6 @@ module Api
             # умову з місця виклику не видно.
             @gateways = @cluster.gateways.order(:uid).limit(50).to_a
             @recent_alerts = @cluster.ews_alerts.unresolved.order(created_at: :desc).limit(5).to_a
-            # [UI.3] Контракт вантажить КОНТРОЛЕР — компонент його доти діставав
-            # сам, усередині `initialize` (див. коментар там).
-            @active_contract = @cluster.active_contract
             # [ARCH.84] Підстава під `health_index`: скільки живих дерев сектора
             # заговорило за звітну добу. Доба береться з ОДНОГО дому
             # (`AiInsight.reporting_date`, ARCH.100) — власного виразу тут бути не
@@ -75,7 +72,6 @@ module Api
                 cluster: @cluster,
                 gateways: @gateways,
                 recent_alerts: @recent_alerts,
-                active_contract: @active_contract,
                 health_measured: @health_insight&.measured_trees,
                 health_total: @health_insight&.total_trees
               )

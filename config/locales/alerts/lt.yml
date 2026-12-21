@@ -86,7 +86,7 @@ lt:
             body: Patvirtinkite, kad įspėjimas apdorojamas. Išsprendimas įrašo operatorių ir laiką audito žurnale.
             title: Patvirtinti ir išspręsti
           field_audit:
-            body: Jei įspėjimas liečia sutartį arba įrodymai dviprasmiški — siųskite lauko auditą; fizinė patikra svarbesnė už bet kokį nuotolinį signalą.
+            body: Jei įrodymai dviprasmiški — siųskite lauko auditą; fizinė patikra svarbesnė už bet kokį nuotolinį signalą.
             cta: Registruoti lauko auditą
             title: Lauko auditas
           verify:

@@ -13,14 +13,12 @@ uk:
         chronicle: Хроніка
         claim: Взяти на себе
         clusters: Кластери
-        contracts: Контракти
         dashboard: Панель
         data_export: Експорт даних
         deploy: Розгортання
         edit: Редагування
         erase: Стирання акаунта
         execute: Виконання
-        financial_summary: Фінансове зведення
         firmwares: Прошивки
         forgot_password: Відновлення пароля
         gateways: Шлюзи
@@ -47,7 +45,6 @@ uk:
         reset_password: Скидання пароля
         resolve: Локалізація
         settings: Налаштування
-        stats: Статистика
         switch: Перемикання
         system_health: Стан системи
         telemetry: Телеметрія
@@ -64,7 +61,6 @@ uk:
       initiate_node: Ініціювати вузол
       live_telemetry: Жива телеметрія
       maintenance_log: Журнал обслуговування
-      naas_contracts: NaaS-контракти
       notifications: Сповіщення
       oracle_visions: Видіння Оракула
       org_settings: Налаштування організації

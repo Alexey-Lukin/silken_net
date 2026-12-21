@@ -27,11 +27,6 @@ class Cluster < ApplicationRecord
   has_many :gateways, dependent: :restrict_with_error
   has_many :actuators, through: :gateways
 
-  # [ВИПРАВЛЕНО]: Захист Фінансової Історії (Immutable Audit Trail).
-  # Кластер неможливо видалити, поки в ньому є діючі NaaS-контракти.
-  # Це критично для Web3-звітності та довіри замовників і аудиторів.
-  has_many :naas_contracts, dependent: :restrict_with_error
-
   # [ВИПРАВЛЕНО: Чорна Діра Пам'яті]: Використовуємо delete_all для масових таблиць,
   # щоб уникнути OOM при видаленні кластера з мільйонами тривог та інсайтів.
   has_many :ews_alerts, dependent: :delete_all
@@ -231,13 +226,6 @@ class Cluster < ApplicationRecord
     return @geo_center if defined?(@geo_center)
 
     @geo_center = compute_geo_center
-  end
-
-  # [ВИПРАВЛЕНО: Детермінованість]: Гарантуємо порядок для фінансових звітів.
-  # PostgreSQL не гарантує порядок без ORDER BY — .first може повернути різні результати
-  # в різних середовищах. Завжди отримуємо найновіший активний контракт.
-  def active_contract
-    naas_contracts.active.order(created_at: :desc).first
   end
 
   def compute_geo_center

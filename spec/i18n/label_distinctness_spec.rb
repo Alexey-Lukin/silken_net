@@ -53,9 +53,9 @@ RSpec.describe "operationally distinct labels stay distinct" do # rubocop:disabl
       *{
         "Tree#status"                  => -> { Tree.statuses.keys },
         "Gateway#state"                => -> { Gateway.states.keys },
-        "NaasContract#status"          => -> { NaasContract.statuses.keys },
         "Actuator#state"               => -> { Actuator.states.keys }
         # ⊕ [DOC-T.131 · W1] `BlockchainTransaction#status` знято разом із таблицею.
+        # ⊕ [ARCH.123] `NaasContract#status` знято разом із моделлю.
       }.map { |model, keys| { name: "#{model} → спільний ui.status", scope: "ui.status", keys: keys } }
     ]
   end

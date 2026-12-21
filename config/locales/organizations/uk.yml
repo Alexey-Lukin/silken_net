@@ -5,10 +5,8 @@ uk:
       columns:
         audit: Аудит
         context: Контекст
-        contracted: Законтрактовано (USD)
         name: Назва організації
         sectors: Сектори
-      contracted_value: "%{amount} USD"
       current_context: АКТИВНИЙ_КОНТЕКСТ
       subtitle: Управління multi-tenant сутностями та їхніми екологічними програмами.
       switch: ПЕРЕМКНУТИСЬ →
@@ -19,7 +17,6 @@ uk:
       activity:
         asset_expansion: Розширення активів
         carbon_audit: Вуглецевий аудит
-        contract_renewal: Поновлення контракту
         pending: В ОЧІКУВАННІ
         title: Глобальні події
       clusters:
@@ -44,7 +41,5 @@ uk:
       performance:
         biological_assets: Дерева під моніторингом
         biological_assets_sub: Дерева-солдати
-        capital_injected: Сума контрактів
-        capital_injected_sub: Всього USD
       switch: ПЕРЕМКНУТИСЬ →
     show_title: Профіль клану // %{name}

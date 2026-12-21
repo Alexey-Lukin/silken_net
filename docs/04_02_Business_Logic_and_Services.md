@@ -300,15 +300,7 @@
 
 > ⚫ `DailyHealthRouter` і `ContractHealthCheckService` (щодобовий суд кластерів під договором NaaS, повістка «блекаут кластера») — знято зрізом W2 (2026-12-03) · тіло — тег `pre-w2-cut-2026-12-03`; ⚖️ founder 2026-12-03, Q2-(А): три випадки, які ловила лише кластерна повістка, ведуть ноги [`00_07`](00_07_Action_Plan_Tracker) SILENCE-1 і S2.4.
 
-### `ContractTerminationService`
-
-| | |
-|---|---|
-| **Файл** | `app/services/contract_termination_service.rb` |
-| **Вхід** | `naas_contract` (NaasContract) |
-| **Що робить** | Дострокове розірвання контракту за **Опцією 1 MSA** ([`msa_skeleton §B.6.3`](protocols/legal/msa_skeleton.md)): валідація `status_active?` та `min_days_before_exit`, cancel; форфейтури немає (знято зрізом W2, ⚖️ founder 2026-12-03, Q1-(А)). Розрахунку refund/fee НЕМАЄ — методи зняті [BIZ.22, ⚖️ 2026-08-30], redemption-механіка суперечила підписуваному документу (F5/F6). |
-| **Зовнішні виклики** | — (лише `update!` статусу; аудит-слід переходу — хук моделі [ARCH.57]) |
-| **Вихід** | `true`. |
+> ⚫ `ContractTerminationService` (дострокове розірвання за Опцією 1 MSA) — знято разом із договором NaaS 2026-12-21 (⚖️ founder 2026-12-20, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П4 — договір NaaS», Р1; [`00_07`](00_07_Action_Plan_Tracker) ARCH.123) · тіло — тег `pre-naas-cut-2026-12-21`. Опція 1 як умова договору лишається в [`msa_skeleton §B.6.3`](protocols/legal/msa_skeleton.md) — юр-чернетка, не код.
 
 ---
 

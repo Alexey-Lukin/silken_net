@@ -90,7 +90,7 @@ module AuditLogs
 
     # [I18N.1] `from`/`to` в metadata несуть значення, чиї доми міток УЖЕ існують —
     # ведемо кожне у СВІЙ: ролі user_role_changed → `User.role_label`, AASM-статуси
-    # (naas_contract_to_*, actuator_to_*) → `StatusBadge.label` (обидва fail-open,
+    # (naas_contract_to_* — лише історичні рядки з ARCH.123, actuator_to_*) → `StatusBadge.label` (обидва fail-open,
     # тож нестатусне значення — epoch-цілі stream_epoch_rotated — падає на сире).
     # Перетин ролей із ключами ui.status перевірено: порожній. Решта
     # metadata-ключів — технічні ідентифікатори, лишаються сирими свідомо.
