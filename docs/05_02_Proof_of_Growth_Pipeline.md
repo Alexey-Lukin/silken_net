@@ -11,7 +11,7 @@
 ## ✅ Статус
 
 - **Поточний TRL:** TRL 4 — TRL модуля 05 ([`00_03 §1`](00_03_TRL_Matrix_HIL_and_Beyond)); подія 4 → 5 модуля — [`00_03 §4.1`](00_03_TRL_Matrix_HIL_and_Beyond).
-- **Шляху від кадру до ланцюга немає.** Бали кадру (`telemetry_logs.growth_points`, формула `m(delta_t)` — ⚖️ Б4, [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor)) пишуться в запис і їдуть у лист якоря v2 (§E.60), але не зараховуються нікуди: гаманця, мінту й рядків грошових транзакцій немає. Тестнетні SCC на Amoy/Sepolia — датований запис; ролі `MINTER_ROLE`/`SLASHER_ROLE` на них відкликає оператор через Timelock наприкінці кампанії ([`05_03`](05_03_Tokenomics_SCC_and_SFC)). Повернення мінту стоїть у рядку 🚦 «Перед польовим деплоєм» [`00_07`](00_07_Action_Plan_Tracker): «мінт до свідка росту — лише окремим рішенням founder-а, що називає, що міряють бали».
+- **Шляху від кадру до ланцюга немає.** Бали кадру (`telemetry_logs.growth_points`, формула `m(delta_t)` — ⚖️ Б4, [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor)) пишуться в запис і їдуть у лист якоря v2 (§E.60), але не зараховуються нікуди: гаманця, мінту й рядків грошових транзакцій немає. Тестнетні SCC на Amoy/Sepolia — датований запис; ролі `MINTER_ROLE`/`SLASHER_ROLE` на них відкликає оператор через Timelock наприкінці кампанії ([`05_03`](05_03_Tokenomics_SCC_and_SFC)) [⊕ 2026-12-21: складання не планується — ⚖️ «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)]. Повернення мінту стоїть у рядку 🚦 «Перед польовим деплоєм» [`00_07`](00_07_Action_Plan_Tracker): «мінт до свідка росту — лише окремим рішенням founder-а, що називає, що міряють бали».
 - **Відкрите:** пункти [`00_07`](00_07_Action_Plan_Tracker) з домом тут — E.60 · STK.5; крос-секційний — ARCH.52; 👤-ноги кінця кампанії W1 — DOC-T.131.
 
 ---
@@ -22,7 +22,7 @@
 |--------|------|
 | [`01_03` — EBFC Enzymatic Bio Fuel Cell](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) | Дім присудів «П4 — W1» (§4: зріз мінту й гаманця), «П4 — W5» (кроки верифікації) і Б4 (формула балів лишається) |
 | [`05_04` — Ethereum L1 State Anchor](05_04_Ethereum_L1_State_Anchor) | Тижневий якір L1 — споживач leaf-формули й `MerkleTree` (§E.60); модуль 05 після W1 |
-| [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Сторінка-залишок токеноміки: реєстр стоячих повноважень (ролі тестнетного SCC до відкликання, `ANCHOR_ROLE`) |
+| [`05_03` — Tokenomics SCC and SFC](05_03_Tokenomics_SCC_and_SFC) | Сторінка-залишок токеноміки: реєстр стоячих повноважень (ролі тестнетного SCC — датований запис, складання не планується, Р3; `ANCHOR_ROLE`) |
 | [`04_01` — Data Models and Entities](04_01_Data_Models_and_Entities) | Моделі (`TelemetryLog` — бали кадру й лист) |
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | Сервіси (`TelemetryUnpackerService`, `Mrv::TelemetryLeaf`, `Mrv::LineageReportService`) |
 | [`03_04` — mruby Lorenz Attractor](03_04_mruby_Lorenz_Attractor) | Lorenz SSOT (константи, DCI parity) |
@@ -377,7 +377,7 @@ Soldier:
 ### Крок E: EVM Мінтинг SCC/SFC на Polygon — ⚫ знято зрізом W1
 
 
-⚫ **Знято зрізом W1** (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)) — мінт `BlockchainMintingService` з воркерами, KYC-гард бенефіціара, гард SEC.13, перевірка балансу оракула, rate-limit RPC, Dynamic Tax, ABI `mint`/`batchMint` з `archiveRoot` і відкат `MintingRollbackService`; той самий зріз зносить контракти SCC і Timelock. Тестнетні SCC на Amoy/Sepolia — датований запис, ролі `MINTER_ROLE`/`SLASHER_ROLE` відкликає оператор через Timelock наприкінці кампанії ([`05_03`](05_03_Tokenomics_SCC_and_SFC)). Тіло — тег `pre-w1-cut-2026-12-04`.
+⚫ **Знято зрізом W1** (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)) — мінт `BlockchainMintingService` з воркерами, KYC-гард бенефіціара, гард SEC.13, перевірка балансу оракула, rate-limit RPC, Dynamic Tax, ABI `mint`/`batchMint` з `archiveRoot` і відкат `MintingRollbackService`; той самий зріз зносить контракти SCC і Timelock. Тестнетні SCC на Amoy/Sepolia — датований запис, ролі `MINTER_ROLE`/`SLASHER_ROLE` відкликає оператор через Timelock наприкінці кампанії ([`05_03`](05_03_Tokenomics_SCC_and_SFC)) [⊕ 2026-12-21: складання не планується — ⚖️ «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)]. Тіло — тег `pre-w1-cut-2026-12-04`.
 
 ### Крок F: Solana Мікро-Винагорода (паралельно з EVM)
 

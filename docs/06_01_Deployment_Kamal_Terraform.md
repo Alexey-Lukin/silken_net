@@ -1066,7 +1066,7 @@ web/job (FW.60, картка `Ota::PackageStore` у [`04_02`](04_02_Business_Log
 
 **Фаза 2t — TESTNET-контракти (передує Фазі 3; це НЕ опція) [OPS.37 / `INF.27`]:**
 
-⊕ **[W1, 2026-12-04] Polygon-половина фази — датований запис** (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)): SCC і Timelock разом із `Deploy.s.sol` знято зрізом W1, тож команди, газова арифметика й квитанції нижче описують деплої 2026-09-01/02, які сьогодні не повторюються; адреси й дати не чіпати. Тестнетні SCC на Amoy і Sepolia лишаються в ланцюгах, а `MINTER_ROLE` і `SLASHER_ROLE` на них відкликає оператор через Timelock наприкінці кампанії разом із секретами ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131). Для canopy з W1 потрібна одна адреса — `ETHEREUM_ANCHOR_CONTRACT` на Sepolia (блок Sepolia нижче); перевикладення якоря власним скриптом — 👤-нога DEPLOY-1.
+⊕ **[W1, 2026-12-04] Polygon-половина фази — датований запис** (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)): SCC і Timelock разом із `Deploy.s.sol` знято зрізом W1, тож команди, газова арифметика й квитанції нижче описують деплої 2026-09-01/02, які сьогодні не повторюються; адреси й дати не чіпати. Тестнетні SCC на Amoy і Sepolia лишаються в ланцюгах, а `MINTER_ROLE` і `SLASHER_ROLE` на них відкликає оператор через Timelock наприкінці кампанії разом із секретами ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131) [⊕ 2026-12-21: складання не планується — ⚖️ «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)]. Для canopy з W1 потрібна одна адреса — `ETHEREUM_ANCHOR_CONTRACT` на Sepolia (блок Sepolia нижче); перевикладення якоря власним скриптом — 👤-нога DEPLOY-1.
 
 ```bash
 cd contracts && forge script script/Deploy.s.sol --rpc-url "$AMOY_RPC_URL" \
@@ -1209,7 +1209,7 @@ canopy сідає на невалідний Redis. Гучним він є для
 оракулів Amoy знайшлись у робочому каталозі сесії 09-01, а не в руках власника): hash-форма
 `servers:` у `config/deploy.canopy.yml` з ВЛАСНИМ `env.secret`-масивом набору ключів підпису — ті самі
 ІМЕНА (пʼять 2026-09-02, три після зрізу W5, два після W2, одне після W1), кожне ремаплено overlay-ем `.kamal/secrets.canopy` з `CANOPY_*`-двійника (testnet-підписант,
-що тримає роль ANCHOR; MINTER-підписант — до зрізу W1 (його `MINTER_ROLE` на тестнетному SCC — до відкликання оператором), SLASHER — до W2, Celo-Sepolia-підписант і Devnet
+що тримає роль ANCHOR; MINTER-підписант — до зрізу W1 (його `MINTER_ROLE` на тестнетному SCC — до відкликання оператором [⊕ 2026-12-21: складання не планується — Р3 «П4 — договір NaaS»]), SLASHER — до W2, Celo-Sepolia-підписант і Devnet
 fee-payer — до зрізу W5; repo-level, бо throwaway — [`06_04 §1`](06_04_Secrets_Checklist)); Sidekiq `-c 4` при
 `DB_POOL=6` і `WEB_CONCURRENCY=1` під бюджет спільного хоста (§Розрахунок `max_connections`:
 266/400); аліаси `canopy-web`/`canopy-job`, **дизʼюнктні** зі скрейпленими Alloy — серії canopy
