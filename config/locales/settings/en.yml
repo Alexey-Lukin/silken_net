@@ -19,7 +19,7 @@ en:
         org_id: Organization ID
         updated: Last Updated
       submit: Update Settings →
-      subtitle: 'Organization configuration: name, billing, crypto address, alert thresholds, and AI sensitivity.'
+      subtitle: 'Organization configuration: name, billing email, AI sensitivity, email language and logo.'
       vault:
         billing: Billing Contact
         heading: Contacts

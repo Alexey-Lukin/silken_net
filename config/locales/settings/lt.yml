@@ -19,7 +19,7 @@ lt:
         org_id: Organizacijos ID
         updated: Paskutinį kartą atnaujinta
       submit: Atnaujinti nustatymus →
-      subtitle: 'Organizacijos konfigūracija: pavadinimas, atsiskaitymas, kriptografijos adresas, įspėjimų slenksčiai ir DI jautrumas.'
+      subtitle: 'Organizacijos konfigūracija: pavadinimas, atsiskaitymo el. paštas, DI jautrumas, el. laiškų kalba ir logotipas.'
       vault:
         billing: Atsiskaitymo kontaktas
         heading: Kontaktai

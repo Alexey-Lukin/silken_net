@@ -105,6 +105,13 @@ RSpec.describe Settings::Show do
     it "renders no crypto public address input (W1)" do
       expect(html).not_to include('name="organization[crypto_public_address]"')
     end
+
+    # Пін вище стеріг ПОЛЕ, а підзаголовок сторінки ще обіцяв «crypto address» і «alert thresholds»
+    # (порогів тривоги у формі не було й до W1) — шапка пережила свіп тіла. Тримає відсутність обох.
+    it "does not promise a crypto address or alert thresholds in the subtitle (W1)" do
+      expect(html).not_to include("crypto address")
+      expect(html).not_to include("alert thresholds")
+    end
   end
 
   describe "logo upload" do

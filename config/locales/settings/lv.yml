@@ -19,7 +19,7 @@ lv:
         org_id: Organizācijas ID
         updated: Pēdējo reizi atjaunināts
       submit: Atjaunināt iestatījumus →
-      subtitle: 'Organizācijas konfigurācija: nosaukums, norēķini, kriptogrāfijas adrese, brīdinājumu sliekšņi un MI jutība.'
+      subtitle: 'Organizācijas konfigurācija: nosaukums, norēķinu e-pasts, MI jutība, e-pasta valoda un logotips.'
       vault:
         billing: Norēķinu kontakts
         heading: Kontakti
