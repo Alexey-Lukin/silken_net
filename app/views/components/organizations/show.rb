@@ -29,7 +29,6 @@ module Organizations
           # Бічна панель ідентичності
           div(class: "space-y-6") do
             render_identity_vault
-            render_recent_activity_placeholder
           end
         end
       end
@@ -86,10 +85,12 @@ module Organizations
         # означало б стверджувати, що така метрика має бути. Той самий вибір, що
         # для стрес-дуги: без виміру елемент не малюється взагалі.
         #
-        # 🧭 Чи потрібен організації операційний статус і З ЧОГО його деривувати
-        # (свіжість шлюзів? тиша дерев? покриття телеметрії?) — відкрите ⚖️ у
-        # `00_07` ARCH.84: це продуктове питання, і вигадувати відповідь у в'ю
-        # означало б завести четвертий дім чужого рішення.
+        # ⚖️ Операційного статусу організації НЕ заводимо — присуд founder 2026-08-16
+        # (won't-do): кожен кандидат-сигнал (свіжість шлюзів · тиша дерев · покриття
+        # телеметрії) уже має власний дім і поріг, тож статус був би четвертим
+        # агрегатом над трьома. Повертатись лише з новим сигналом — і називати
+        # статус його іменем. Повна форма — тіло коміту `a08aa17fe` (рядок архіву
+        # ARCH.84 її не несе, тож носій присуду — цей коментар).
         div(class: "mt-6 md:mt-0 flex items-center gap-4") do
           render_context_action
         end
@@ -163,23 +164,6 @@ module Organizations
         div do
           p(class: "text-mini text-gaia-text-muted uppercase mb-2") { t(".identity_vault.billing_contact") }
           p(class: "text-compact text-gaia-text-subtle") { @organization.billing_email || t(".identity_vault.not_available") }
-        end
-      end
-    end
-
-    def render_recent_activity_placeholder
-      div(class: "p-6 border border-gaia-border bg-gaia-surface-sunken") do
-        h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted mb-4") { t(".activity.title") }
-        div(class: "space-y-3") do
-          [
-            t(".activity.asset_expansion"),
-            t(".activity.carbon_audit")
-          ].each do |event|
-            div(class: "flex justify-between items-center") do
-              span(class: "text-tiny text-gaia-text-muted uppercase font-mono") { event }
-              span(class: "text-mini text-gaia-text-subtle") { t(".activity.pending") }
-            end
-          end
         end
       end
     end

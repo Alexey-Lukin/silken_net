@@ -112,6 +112,18 @@ RSpec.describe Organizations::Show do
     end
   end
 
+  # 🔴 Панель «Global Events» друкувала дві вшиті «події» зі статусом PENDING —
+  # писача під ними не було (⚖️ founder 2026-12-21: зняти; той самий клас, що
+  # FULLY_SYNCED вище). Пін тримає ВІДСУТНІСТЬ: стрічка подій повертається лише з
+  # писачем (журнал аудиту організації), не літералами.
+  describe "activity panel (знято)" do
+    it "не друкує подій, яких ніхто не записував" do
+      expect(html).not_to include("Global Events")
+      expect(html).not_to include("Carbon Audit")
+      expect(html).not_to include("Asset Expansion")
+    end
+  end
+
   describe "StatCards for 3 metrics" do
     it "renders Monitored Trees stat card" do
       expect(html).to include("Monitored Trees")
@@ -175,8 +187,11 @@ RSpec.describe Organizations::Show do
   end
 
   describe "identity vault" do
-    it "renders On-Chain Identity Vault heading" do
-      expect(html).to include("On-Chain Identity Vault")
+    # ⊕ [DOC-T.131 · W1] Заголовок «On-Chain Identity Vault» пережив зняття адреси —
+    # під ним лишився один billing-контакт, тож заголовок називає те, що показано.
+    it "renders the Contacts heading, not an on-chain claim (W1)" do
+      expect(html).to include("Contacts")
+      expect(html).not_to include("On-Chain")
     end
 
     it "renders no crypto public address (W1)" do

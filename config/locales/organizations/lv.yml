@@ -14,11 +14,6 @@ lv:
       view_profile: SKATĪT_PROFILU →
     index_title: Organizāciju reģistrs // Klani
     show:
-      activity:
-        asset_expansion: Aktīvu paplašināšana
-        carbon_audit: Oglekļa audits
-        pending: GAIDA
-        title: Globālie notikumi
       clusters:
         matrix: Matrica
         open_matrix: Atvērt matricu →
@@ -34,7 +29,7 @@ lv:
       identity_vault:
         billing_contact: Norēķinu kontakts
         not_available: Nav
-        title: Ķēdes identitātes glabātuve
+        title: Kontakti
       member_since: 'Dalībnieks kopš: %{date}'
       performance:
         biological_assets: Uzraudzītie koki

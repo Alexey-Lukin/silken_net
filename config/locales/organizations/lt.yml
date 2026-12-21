@@ -14,11 +14,6 @@ lt:
       view_profile: PERŽIŪRĖTI_PROFILĮ →
     index_title: Organizacijų registras // Klanai
     show:
-      activity:
-        asset_expansion: Turto plėtra
-        carbon_audit: Anglies auditas
-        pending: LAUKIAMA
-        title: Globalūs įvykiai
       clusters:
         matrix: Matrica
         open_matrix: Atidaryti matricą →
@@ -35,7 +30,7 @@ lt:
       identity_vault:
         billing_contact: Atsiskaitymo kontaktas
         not_available: Nėra
-        title: Grandinės tapatybės saugykla
+        title: Kontaktai
       member_since: 'Narys nuo: %{date}'
       performance:
         biological_assets: Stebimi medžiai

@@ -22,5 +22,5 @@ lt:
       subtitle: 'Organizacijos konfigūracija: pavadinimas, atsiskaitymas, kriptografijos adresas, įspėjimų slenksčiai ir DI jautrumas.'
       vault:
         billing: Atsiskaitymo kontaktas
-        heading: Grandinės tapatybės saugykla
+        heading: Kontaktai
     show_title: Organizacijos nustatymai

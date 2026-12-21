@@ -22,5 +22,5 @@ en:
       subtitle: 'Organization configuration: name, billing, crypto address, alert thresholds, and AI sensitivity.'
       vault:
         billing: Billing Contact
-        heading: On-Chain Identity Vault
+        heading: Contacts
     show_title: Organization Settings

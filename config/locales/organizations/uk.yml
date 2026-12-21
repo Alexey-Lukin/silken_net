@@ -14,11 +14,6 @@ uk:
       view_profile: ВІДКРИТИ_ПРОФІЛЬ →
     index_title: Реєстр організацій // Клани
     show:
-      activity:
-        asset_expansion: Розширення активів
-        carbon_audit: Вуглецевий аудит
-        pending: В ОЧІКУВАННІ
-        title: Глобальні події
       clusters:
         matrix: Матриця
         open_matrix: Відкрити матрицю →
@@ -36,7 +31,7 @@ uk:
       identity_vault:
         billing_contact: Контакт для рахунків
         not_available: Н/Д
-        title: Сховище On-Chain ідентичності
+        title: Контакти
       member_since: 'Учасник з: %{date}'
       performance:
         biological_assets: Дерева під моніторингом

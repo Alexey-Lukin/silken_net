@@ -22,5 +22,5 @@ lv:
       subtitle: 'Organizācijas konfigurācija: nosaukums, norēķini, kriptogrāfijas adrese, brīdinājumu sliekšņi un MI jutība.'
       vault:
         billing: Norēķinu kontakts
-        heading: Ķēdes identitātes glabātuve
+        heading: Kontakti
     show_title: Organizācijas iestatījumi

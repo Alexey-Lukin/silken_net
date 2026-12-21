@@ -14,11 +14,6 @@ en:
       view_profile: VIEW_PROFILE →
     index_title: Organization Registry // The Clans
     show:
-      activity:
-        asset_expansion: Asset Expansion
-        carbon_audit: Carbon Audit
-        pending: PENDING
-        title: Global Events
       clusters:
         matrix: Matrix
         open_matrix: Open Matrix →
@@ -34,7 +29,7 @@ en:
       identity_vault:
         billing_contact: Billing Contact
         not_available: N/A
-        title: On-Chain Identity Vault
+        title: Contacts
       member_since: 'Member Since: %{date}'
       performance:
         biological_assets: Monitored Trees

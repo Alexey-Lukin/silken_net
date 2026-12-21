@@ -118,8 +118,11 @@ RSpec.describe Settings::Show do
   end
 
   describe "identity vault section" do
-    it "renders the On-Chain Identity Vault heading" do
-      expect(html).to include("On-Chain Identity Vault")
+    # ⊕ [DOC-T.131 · W1] Заголовок «On-Chain Identity Vault» пережив зняття поля
+    # адреси — під ним лишився один billing-контакт.
+    it "renders the Contacts heading, not an on-chain claim (W1)" do
+      expect(html).to include("Contacts")
+      expect(html).not_to include("On-Chain")
     end
 
     # Доти цей приклад був вакуумний: ту саму адресу друкує поле форми вище,
