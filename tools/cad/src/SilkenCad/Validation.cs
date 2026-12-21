@@ -109,7 +109,7 @@ internal sealed record GeometryMetrics
 
     // Full axial-stack press-fit mate-audit (Zone 1↔2↔3, 01_01 §1+§3, null for non-stack). See MeasureAxialStack.
     public double? Zone1SleeveInterferenceMm { get; init; } // (shaft−bore)/2 at Zone-1↔Zone-2; >0 press-fit, ~0 line-to-line, <0 clearance
-    public double? SleeveZone3InterferenceMm { get; init; } // (shank−bore)/2 at Zone-2↔Zone-3; −1.0 = the Ø9-in-Ø11 gap (F1 → HW.8)
+    public double? SleeveZone3InterferenceMm { get; init; } // (shank−bore)/2 at Zone-2↔Zone-3; −1.0 = the Ø9-in-Ø11 gap (F1; frozen since Б2 — HW.8 narrowed away 2026-12-14)
     public double? InsertionBudgetMm { get; init; }         // sleeve bore − (Zone-1 insert + Zone-3 shank); <0 ⇒ shanks collide (F2)
     public double? OverallStackLengthMm { get; init; }      // anode bottom → flange-disc top — full stack length (02_02 §4.5); ⛔ NOT the embedded depth (AxialStack)
     public double? Zone1Zone2InterferenceMm3 { get; init; } // render overlap — 0 at nominal Ø11=Ø11 (surfaces touch, volumes don't; press-fit is +interference on bench)
@@ -250,7 +250,7 @@ internal static class Validation
 
         // Cathode catalytic = the flange side/perimeter (Laccase/ZIF + PTFE-GDL, O₂ from the side, 02_02 §1.2).
         // ⚠️ An UPPER bound: 01_04 §3.1 splits that face into the catalytic band and the buffer, whose heights are not
-        // set yet — and t itself is a placeholder that must grow (00_07 HW.8.10).
+        // set yet — and t itself is a placeholder, frozen since Б2 (HW.8.10 left with the HW.8 narrowing).
         double dCathodeCm2 = Math.PI * cem.FlangeDiameterMm * cem.FlangeThicknessMm / 100.0;
 
         return oBase with
@@ -329,7 +329,7 @@ internal static class Validation
     // the analytic mate metrics (CEM-only, from Assembly) + the one rendered metric — the flange∩radome
     // interference volume (BoolIntersect on a copy, the same primitive as MeasureAnchor's shell loop).
     // The mate metrics are findings, not pass/fail: a big interference / RF < 12 / Z-mismatch is the real
-    // un-reconciled Z-stack (HW.8/HW.17), asserted by the pure xUnit suite, surfaced as ⚠ in the report.
+    // un-reconciled Z-stack of the pre-Б2 capsule end (frozen since Б2), asserted by the pure xUnit suite, surfaced as ⚠ in the report.
     public static GeometryMetrics MeasureAssembly(AnchorAssemblyCem cem, AssemblyVoxels av)
     {
         GeometryMetrics oBase = Measure(cem.Name, cem.VoxelSizeMm, av.Merged, null);

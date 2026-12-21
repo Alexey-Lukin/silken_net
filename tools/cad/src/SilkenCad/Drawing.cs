@@ -358,7 +358,7 @@ internal static class Drawing
     // value is not merely wrong, it is wrong in the expensive direction. Now each side prints on its own.
     //
     // 🔴 And the mirror: the feature line vanished ENTIRELY when both sides were absent, so
-    // `cathode_flange.json`'s `shank_dia` (Ø9 — itself an HW.8.9 placeholder) appeared in NEITHER svg nor
+    // `cathode_flange.json`'s `shank_dia` (Ø9 — itself a placeholder, frozen since Б2) appeared in NEITHER svg nor
     // dxf. A named feature with no limits is exactly what the shop must be told about.
     //
     // 🔴 THIRD member, found 2026-09-11 the first time this emitter ever ran on a CEM that fills

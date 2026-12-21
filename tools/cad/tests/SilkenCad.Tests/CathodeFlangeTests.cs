@@ -14,7 +14,7 @@ public class CathodeFlangeTests
 
         CathodeFlangeCem cem = Cem.Parse<CathodeFlangeCem>(strJson);
         Assert.Equal(29.8f, cem.FlangeDiameterMm); // = Radome Ø (01_01 §1) — derived from the board target since the root verdict 2026-09-29
-        Assert.Equal(9f, cem.ShankDiameterMm);     // placeholder (HW.8)
+        Assert.Equal(9f, cem.ShankDiameterMm);     // placeholder, frozen since Б2
         Assert.Equal(3, cem.BayonetLugs);
         Assert.Equal(3, cem.BarbRows);
     }
@@ -63,7 +63,7 @@ public class CathodeFlangeTests
 
     // The Zone-3 lock SHEET (cem/mechanical_lock.zone3.json, drawn and published) tells the shop that the flange
     // part already carries its shank — and the two manifests share no source: the flange holds its own copy of
-    // the shank fields (`_provenance.json` calls them mirrors of one HW.8 reconcile). This is what keeps that
+    // the shank fields (`_provenance.json` calls them mirrors of one pre-Б2 HW.8 reconcile). This is what keeps that
     // sentence true: a reconcile that moves one copy reds here, instead of publishing a lock sheet for a shank
     // no part has. Name and voxel are set aside on purpose — one is an identity, the other an instrument choice.
     [Fact]

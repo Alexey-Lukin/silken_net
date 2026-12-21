@@ -50,7 +50,7 @@ public class AssemblyTests
     public void Z_Stack_Is_Un_Reconciled__Bayonet_Z_And_RF_Findings()
     {
         // At the bayonet datum the rim lands 5.0 mm BELOW the flange top face it must seal on, and the cavity
-        // is pulled onto the flange ⇒ antenna↔Ti = 8 mm < 12. These are the Z-stack findings (HW.8), NOT a
+        // is pulled onto the flange ⇒ antenna↔Ti = 8 mm < 12. These are the Z-stack findings of the frozen pre-Б2 capsule end, NOT a
         // code bug. ⚖️ This read 6.424 (= 5.0 + the 1.424 face gap) until branch (а) was applied 2026-09-14:
         // the gap term LEFT the chain (rim = hard datum on the face while the bayonet clamps it — 02_02 §3.5), the two remaining terms did not move.
         AnchorAssemblyCem cem = new();
@@ -79,7 +79,7 @@ public class AssemblyTests
         Assert.Equal(20.5f, Assembly.RequiredLugZMm(cem), 3);       // = flange top 17 + lockGrooveZ 3.5, exactly lockGrooveZ over the sealing face (02_02 §4.4)
         Assert.Null(typeof(AnchorAssemblyCem).GetProperty("ORingGapMm"));   // the gap is not a parameter of the mate any more
 
-        // Shank cancels in BOTH equations — the mate maths cannot be moved by the one dim HW.8 calls a
+        // Shank cancels in BOTH equations — the mate maths cannot be moved by the one dim HW.8 called a
         // placeholder, so a shank reconcile is not a Z-reconcile.
         AnchorAssemblyCem cemLong = cem with { Flange = cem.Flange with { ShankLengthMm = 22f } };
         Assert.Equal(Assembly.BayonetZMismatchMm(cem), Assembly.BayonetZMismatchMm(cemLong), 3);
