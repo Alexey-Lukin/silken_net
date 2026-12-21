@@ -629,9 +629,9 @@ internal static class Program
     }
 
     // Assembly mate-audit (Деталь 3↔4, 02_02 §4): an AUDIT table, NOT a part pass/fail. The bayonet-Z / RF
-    // / radial mismatches are the real un-reconciled Z-stack (HW.8/HW.17), surfaced as ⚠ + asserted by the
-    // pure xUnit suite — so the exit-code gates ONLY that the merge rendered (catches a broken transform /
-    // Bool), keeping CI green while the findings drive the bench reconcile.
+    // / radial mismatches are the real un-reconciled Z-stack of the pre-Б2 capsule end (frozen since Б2 — they drive
+    // no leg), surfaced as ⚠ + asserted by the pure xUnit suite — so the exit-code gates ONLY that the merge rendered
+    // (catches a broken transform / Bool), keeping CI green.
     private static int ReportAssembly(AnchorAssemblyCem cem, AssemblyVoxels av)
     {
         ReportResolution(Resolution.Features(cem, cem.VoxelSizeMm));

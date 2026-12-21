@@ -186,7 +186,7 @@ into one frame at the bayonet datum (radome lock-groove ↔ flange lugs) and MEA
 −2.0 · bayonet-Z 5.0 — it read 6.42 while the chain carried an O-ring face gap of 1.424; that term is ZERO under
 branch (а), applied 2026-09-14, so the field is gone and the number fell because a term left, not because one moved ·
 RF 8.0 mm) + models the two MATE-Ø candidates (`mate_strategy` skirt vs inboard = the flange Ø). ⚠️ The `RfClearanceMinMm = 12` it is judged against is the CEM's number, NOT canon: `02_01 §5.3` asks for `≥ 8` and calls 12 the outcome of a proposed board stack (00_07 HW.33, 2026-09-11).
-An AUDIT table, NOT a part pass/fail — the mismatch is the real un-reconciled Z-stack (→ HW.17/HW.8), so `verify`
+An AUDIT table, NOT a part pass/fail — the mismatch is the real un-reconciled Z-stack (frozen since Б2 — it drives no leg; the radome's mount: `00_07` DOC-T.131), so `verify`
 exits on a broken render only; the numbers are asserted by the pure xUnit suite (`AssemblyTests`). Reuses
 `CathodeFlange.Build` · `Radome.Build` · `MeshUtility.voxApplyTransformation` (lift) · `BoolIntersect`. Z-stack
 inputs mirror `tools/in_silico/scripts/52`. Canon `02_02 §4.4`.

@@ -11,7 +11,7 @@ namespace SilkenCad;
 // bayonet-closed datum (the radome lock-groove aligned to the flange lugs) and MEASURES the residual
 // mismatch. It is an AUDIT table, not a pass/fail part: the mismatches it finds are the real state of
 // the (still un-reconciled) Z-stack, not a code bug — so `verify` exits on a broken render only, and the
-// numeric findings are asserted by the pure xUnit suite (regression) + surfaced as ⚠ for HW.17 / HW.8.
+// numeric findings are asserted by the pure xUnit suite (regression) + surfaced as ⚠ (frozen since Б2 — see below).
 //
 // The mate maths is CEM-only (no render) → the xUnit + report surface; the render path is just for the
 // merged STL + the flange∩radome interference volume.

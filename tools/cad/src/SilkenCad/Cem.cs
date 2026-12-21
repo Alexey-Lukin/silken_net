@@ -427,7 +427,8 @@ internal sealed record RadomeCem
     // ≥ 0.28 mm, a conditional root-package member, ⚖️ founder 2026-10-13; the CNC route states no floor) + 2 × 4.715 rim boss
     // (gland fill KEPT at 80 %, ⚖️ delegated 2026-09-30) = 29.80. A thicker collar, or any running clearance for it, re-opens it (HW.33).
     // ⊕ 2026-12-21: the collar left with the flange (Б2) and its leg (HW.33) was cut on 2026-12-19 — the 2 × 0.2 collar term
-    // in this sum is an input of the capsule-mount submission (00_07 DOC-T.131 «Б2 — подання»), not a live member.
+    // is still read live (`52` · board_area_budget.rb `--assert` · this sum); whether it stays is an input of the
+    // capsule-mount submission (00_07 DOC-T.131 «Б2 — подання»).
     public float DomeDiameterMm { get; init; } = 29.8f;    // = Zone-3 flange Ø (02_02 §1.3), pinned equal by xUnit
     public float WallThicknessMm { get; init; } = 2f;      // 1.5–2.0 (RF vs strength, 02_01 §5.2)
     public float CavityHeightMm { get; init; } = 13f;      // PCB stack (Power+B2B+RF). ⛔ NOT antenna↔Ti: that is cavityH − lockGrooveZ − t/2 = 8.0 here, and the ≥12 floor is OURS (canon asks ≥8; acceptance is a mock-up's call, 02_01 §5.3)
@@ -458,6 +459,8 @@ internal sealed record RadomeCem
     public float VentActiveAreaMm2 { get; init; } = 3.14f;   // VE70205 active area (Gore PTV-028-R21 p.2) — the hole must stay under it
     public float VentFacetWidthMm { get; init; } = 8.5f;     // flat seat chord: ring OD 7.7 + 2 × 0.4 placement margin; the pad's sagitta follows (Radome.VentPadThicknessMm)
     public float VentAzimuthDeg { get; init; } = 60f;        // midway between two bayonet entry slots (0°/120°/240°) — facet, socket and the collar leg never share a meridian
+    // ⊕ 2026-12-21: the entry slots, the socket and the collar left with Б2 (01_03 §4); the vent's azimuth against the new
+    // mount — like the deck-azimuth key of HW.29 — is an input of the capsule-mount submission (00_07 DOC-T.131 «Б2 — подання»).
     public float PocketWallMm { get; init; } = 1f;           // moulded PEEK housing wall (no canon floor for it — the 1.5–2.0 band is the dome wall's)
     public float PocketFloorOverRimMm { get; init; } = 11.85f;     // PLACEHOLDER: RF-deck top over the flange face at FR4 1.6 + B2B 8 (52 §vertical_stack_budget); B2B 10 / rigid-flex move it (HW.29, HW.9)
     public float PocketHeightMm { get; init; } = 2f;         // cavity over the board: BME280 0.93 (Bosch) + headroom; ≤ crown headroom
