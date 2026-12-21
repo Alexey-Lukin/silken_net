@@ -76,7 +76,7 @@ internal static class Cem
 // Engineering-drawing PMI (Product Manufacturing Information) — the tolerance + GD&T spec a drawing/DXF
 // carries. Per LEAP 71 Noyron, manufacturing constraints live in the CEM (the computational model), NOT
 // on a one-off drawing — the `draw` verb just renders them. Optional on every part record (null ⇒ no
-// callout). Feeds the factory acceptance contract + the HW.8 / HW.8.9 reconcile.
+// callout). Feeds the factory acceptance contract.
 internal sealed record ToleranceSpec
 {
     // Fit / press-fit interference. ⚠ For a Ti shaft in a PEEK bore, `H7/s6` is only the NOMINAL class
@@ -261,7 +261,7 @@ internal sealed record MechanicalLockCem
     public string Kind { get; init; } = "mechanical_lock";
     public string Name { get; init; } = "mechanical_lock";
     public float VoxelSizeMm { get; init; } = 0.05f;       // barb-feature floor (h≈0.28 → ~6 voxels); exact tip = measured on the part (01_01 §4.3)
-    public float ShankDiameterMm { get; init; } = 11f;     // Zone-1 anode Ø (founder, HW.33); Zone-3 = PLACEHOLDER (canon Ø11 lands with the collar — 00_07 HW.8.9)
+    public float ShankDiameterMm { get; init; } = 11f;     // Zone-1 anode Ø (founder, HW.33); Zone-3 = PLACEHOLDER, frozen with the flange since Б2 (the HW.8.9 leg that would land canon Ø11 left with the HW.8 narrowing, 2026-12-14)
     public float ShankLengthMm { get; init; } = 18f;
     public float BoreDiameterMm { get; init; } = 1.35f;    // 0 ⇒ SOLID shank (no channel: the anode is printed without a core and the bus is a wire welded to its TOP face, ⚖️ 2026-09-18, 01_01 §1.4 / §3 step 1b); >0 ⇒ the cathode channel the bus wire threads (Ø1.35 since the clearance verdict, 00_07 HW.34)
     public float ContactStartMm { get; init; } = 2f;       // z where PEEK contact begins
@@ -333,7 +333,8 @@ internal sealed record ORingGlandCem
 // plane (centre GND bus + outer V+, Hard Gold — coating, NOT geometry); the side/perimeter is the cathode
 // catalytic zone (Laccase/ZIF + PTFE-GDL, O₂ from the side under the radome bell — 02_02 §1.2, фаза-2).
 // Bayonet lugs mate the PEEK Radome (Деталь 4). Barbs reuse the §4.3 lock (Zone-3 set, same local profile).
-// Shank Ø + length (00_07 HW.8.9) and flange thickness (HW.8.10) = placeholders; the shank Ø nominal Ø11 is canon (01_01 §1).
+// Shank Ø + length and flange thickness = placeholders, frozen with the part since Б2 (their legs HW.8.9 · HW.8.10 left with the
+// HW.8 narrowing, 2026-12-14); the shank Ø nominal Ø11 is canon (01_01 §1).
 internal sealed record CathodeFlangeCem
 {
     public string Kind { get; init; } = "cathode_flange";
@@ -425,6 +426,8 @@ internal sealed record RadomeCem
     // model 73, 02_02 §4.4, found strength does not size the wall at the nominal squeeze — at the window top `88` asks
     // ≥ 0.28 mm, a conditional root-package member, ⚖️ founder 2026-10-13; the CNC route states no floor) + 2 × 4.715 rim boss
     // (gland fill KEPT at 80 %, ⚖️ delegated 2026-09-30) = 29.80. A thicker collar, or any running clearance for it, re-opens it (HW.33).
+    // ⊕ 2026-12-21: the collar left with the flange (Б2) and its leg (HW.33) was cut on 2026-12-19 — the 2 × 0.2 collar term
+    // in this sum is an input of the capsule-mount submission (00_07 DOC-T.131 «Б2 — подання»), not a live member.
     public float DomeDiameterMm { get; init; } = 29.8f;    // = Zone-3 flange Ø (02_02 §1.3), pinned equal by xUnit
     public float WallThicknessMm { get; init; } = 2f;      // 1.5–2.0 (RF vs strength, 02_01 §5.2)
     public float CavityHeightMm { get; init; } = 13f;      // PCB stack (Power+B2B+RF). ⛔ NOT antenna↔Ti: that is cavityH − lockGrooveZ − t/2 = 8.0 here, and the ≥12 floor is OURS (canon asks ≥8; acceptance is a mock-up's call, 02_01 §5.3)

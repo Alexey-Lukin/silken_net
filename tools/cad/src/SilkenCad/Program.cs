@@ -174,7 +174,8 @@ internal static class Program
     private static IEnumerable<string> CapsuleNotModelled(AnchorAssemblyCem cem) =>
     [
         $"the raised bayonet COLLAR (02_02 §4.4) — the lugs sit at mid-disc, so the radome rim lands {Assembly.BayonetZMismatchMm(cem):F1} mm " +
-        "BELOW the flange face and the two bodies OVERLAP by that much (00_07 HW.33)",
+        "BELOW the flange face and the two bodies OVERLAP by that much (00_07 HW.33) — and it will not be: the collar left with " +
+        "the flange in Б2 (the radome's mount — 00_07 DOC-T.131)",
     ];
 
     private static int Verify(string strCemPath)
@@ -306,7 +307,8 @@ internal static class Program
             default:
                 // ⛔ `radome` is deliberately absent, and the reason is not effort. The crown ground is spent (flat
                 // crown R5, ⚖️ 2026-09-11, APPLIED 2026-09-22 once ⚖️ HW.30 settled the pad); THREE grounds remain:
-                // the socket is still reshaped by the collar leg (00_07 HW.33), the BME280 pocket floor is a
+                // the socket waits on the radome's mount (the collar leg of 00_07 HW.33 was cut on 2026-12-19 — the
+                // flange left with Б2; 00_07 DOC-T.131 «Б2 — подання»), the BME280 pocket floor is a
                 // PLACEHOLDER moved by the B2B / rigid-flex height (HW.29), and the pocket gasket gap
                 // `pocket_gasket_gap_mm` is a PLACEHOLDER 0 until the moulder's profile gives the bead height
                 // (HW.32) — a sheet issued from today's generator would print all three as decisions. It ships
@@ -650,22 +652,22 @@ internal static class Program
         // Render sanity — the ONLY exit-gate: a broken transform / Bool yields an empty or degenerate merge.
         bool bSane = oM.SolidVolumeMm3 > 0 && oM.TriangleCount > 0 && oM.BboxSizeMm.All(d => d > 0);
 
-        // Mate findings (INFORMATIONAL — drive HW.17/HW.8, do NOT fail the audit). MATE-Ø is gated on the
+        // Mate findings (INFORMATIONAL — frozen since Б2, they drive no leg; do NOT fail the audit). MATE-Ø is gated on the
         // RENDERED interference (the candidate's actual state), not the analytic gap (the baseline reason):
         // asis/inboard still foul — the un-reconciled bayonet Z seats the rim 5.0 mm below the flange face, so
         // the flange disc sits inside the dome, and since the rim boss (applied 2026-09-14) the disc meets the boss
-        // annulus too (rim cavity Ø20.37 since the root, 2026-09-30). That foul belongs to the collar leg (Z), not to the
+        // annulus too (rim cavity Ø20.37 since the root, 2026-09-30). That foul belongs to the un-reconciled Z (frozen since Б2), not to the
         // boss: with the rim ON the face the disc is under the rim, never inside it. skirt (withdrawn) opens
         // cavity + L-slots the lugs → ~0.
         if (oM.MateInterferenceMm3 is > 5.0)
-            Console.WriteLine($"  ⚠ MATE-Ø: parts foul ({oM.MateInterferenceMm3:F0} mm³ overlap) — Ø{cem.Flange.FlangeDiameterMm:F1} disc inside the dome (rim cavity Ø{Radome.RimCavityDiameterMm(cem.Radome):F2} under the boss, Ø{cem.Radome.DomeDiameterMm - (2f * cem.Radome.WallThicknessMm):F1} above it) because the bayonet Z seats the rim {oM.BayonetZMismatchMm:F1} mm below the flange face, and/or Ø{oM.LugTipDiameterMm:F1} lugs (inboard clamps only the lugs; the collar leg owns Z — 00_07 HW.33)");
+            Console.WriteLine($"  ⚠ MATE-Ø: parts foul ({oM.MateInterferenceMm3:F0} mm³ overlap) — Ø{cem.Flange.FlangeDiameterMm:F1} disc inside the dome (rim cavity Ø{Radome.RimCavityDiameterMm(cem.Radome):F2} under the boss, Ø{cem.Radome.DomeDiameterMm - (2f * cem.Radome.WallThicknessMm):F1} above it) because the bayonet Z seats the rim {oM.BayonetZMismatchMm:F1} mm below the flange face, and/or Ø{oM.LugTipDiameterMm:F1} lugs (inboard clamps only the lugs; Z is frozen since Б2 — the radome's mount, 00_07 DOC-T.131)");
         if (oM.RfClearanceMm is { } dRf && dRf < cem.RfClearanceMinMm)
             Console.WriteLine($"  ⚠ RF: antenna↔Ti {dRf:F1} < {cem.RfClearanceMinMm:F0} mm (OUR floor, not canon's — 02_01 §5.3 asks ≥8, HFSS below 10, acceptance is a mock-up's call) at the bayonet datum — Z-stack pulls the cavity onto the flange");
         if (oM.BayonetZMismatchMm is { } dBz && dBz > 2f * cem.VoxelSizeMm)
-            Console.WriteLine($"  ⚠ bayonet-Z: rim lands {dBz:F2} mm off the O-ring target — Деталь3 lug-Z ↔ Деталь4 lock-groove-Z un-reconciled until the ratified raised collar is built (02_02 §4.4)");
+            Console.WriteLine($"  ⚠ bayonet-Z: rim lands {dBz:F2} mm off the O-ring target — Деталь3 lug-Z ↔ Деталь4 lock-groove-Z un-reconciled — the ratified raised collar (02_02 §4.4) left with the flange in Б2 and will not be built");
 
         Console.WriteLine(bSane
-            ? "AUDIT OK — assembly rendered; mate findings above → collar leg (00_07 HW.33) · bench HW.8.8"
+            ? "AUDIT OK — assembly rendered; frozen since Б2 — the mate findings above drive no leg (the radome's mount: 00_07 DOC-T.131)"
             : "AUDIT FAILED — merge did not render (broken transform / Bool)");
         return bSane ? 0 : 1;
     }

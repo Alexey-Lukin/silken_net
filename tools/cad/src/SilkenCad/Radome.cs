@@ -36,6 +36,10 @@ namespace SilkenCad;
 //    contour, and the Ø is DERIVED (RadomeCem.DomeDiameterMm) — applied 2026-09-30 with the vent facet + BME280 pocket
 //    (⚖️ 2026-09-29, 02_01 §3.4; steps 5–7 below). The gland fill stayed at 80 % (⚖️ delegated 2026-09-30, 02_02 §3.2).
 // ⚠ MATE-Ø: the flange lugs still protrude past the dome (asis); `inboard` clamps them — the collar leg owns the mate.
+// ⊕ 2026-12-21: «the collar leg» in this file is the leg of 00_07 HW.33 cut on 2026-12-19 (body at tag
+//   pre-hw33-collar-cut-2026-12-19) — the flange, its collar and the bayonet left with Б2 (01_03 §4), so nothing will reshape
+//   the socket from that side; the radome's mount is decided by the leg «Б2 — подання» of 00_07 DOC-T.131, and
+//   `draw radome` waits on it in place of ground (1) (the live list — the `draw radome` leg of 00_07 HW.17).
 internal static class Radome
 {
     // ── Rim-boss radial layout — CEM-derived, the same chain as 52_z_stack_tolerance.rim_boss_radial_budget ──

@@ -15,6 +15,11 @@ namespace SilkenCad;
 //
 // The mate maths is CEM-only (no render) → the xUnit + report surface; the render path is just for the
 // merged STL + the flange∩radome interference volume.
+//
+// ⚫ Frozen since Б2 (01_03 §4): the flange, its collar and the bayonet left the design, so the mate findings below
+// describe the pre-Б2 capsule end and drive no leg — HW.8 was narrowed to the capsule seal on 2026-12-14 (its bench
+// HW.8.8 left with it) and the collar leg of HW.33 was cut on 2026-12-19 (tag pre-hw33-collar-cut-2026-12-19). What
+// replaces this mate is the radome's mount — 00_07 DOC-T.131 «Б2 — подання».
 internal static class Assembly
 {
     // ── Pure-math mate analysis (CEM-only, no render) ──

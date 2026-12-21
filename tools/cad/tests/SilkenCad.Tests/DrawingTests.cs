@@ -61,7 +61,8 @@ public class DrawingTests
     }
 
     // A NAMED feature with no limits at all used to vanish from BOTH svg and dxf — the live instance is
-    // `cathode_flange.json:shank_dia` (Ø9, itself an HW.8.9 placeholder). Naming it is the point.
+    // `cathode_flange.json:shank_dia` (Ø9, itself a placeholder — frozen since Б2; its leg HW.8.9 left with the HW.8
+    // narrowing, 2026-12-14). Naming it is the point.
     // 🔴 Deviations are SIGNED (ISO 286): the emitter prints the value's own sign. A hard-coded `-` before a stored
     // `-0.1` put «--0.1» on every coupon sheet for months, gallery included; and a positive LOWER deviation (an
     // interference shaft) must stay positive, at micrometre resolution — two decimals would print +0.034 as +0.03.
@@ -428,9 +429,10 @@ public class DrawingTests
     private const string CemIdentityLabel = "CEM SHA-256 (sha256sum of the SSOT manifest file): ";
 
     // The EXEMPTION list, not the roster: kinds `draw` refuses on purpose, each with its ground in
-    // tools/cad/docs/drawings_program.md §7 (radome = three grounds: its socket is reshaped by the collar leg, its
+    // tools/cad/docs/drawings_program.md §7 (radome = three grounds: its socket waits on the radome's mount — the collar leg of HW.33 was cut on 2026-12-19,
+    // 00_07 DOC-T.131 «Б2 — подання» —, its
     // BME280 pocket floor is a placeholder (HW.29), and so is the pocket gasket gap (HW.32) — the sheet waits on the
-    // LAST of those changes, 00_07 HW.33 ·
+    // LAST of those changes, the `draw radome` leg of 00_07 HW.17 ·
     // the two assemblies = Phase-2 step 5, no factory contract). Any other kind must draw and carry its hash, so a new
     // kind that `draw` refuses reds here until its refusal is NAMED.
     // `anchor_zone1` — frozen data for the in-silico models that read it (`58` · `77`); no generator draws an anode since Б2.
