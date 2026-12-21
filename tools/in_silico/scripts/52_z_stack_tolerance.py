@@ -6,11 +6,11 @@ HW.8.7 — Axial Z-stack tolerance analysis (2-spring) for the Soldier capsule �
 ⚫ A RECORD since Б2 (01_03 §4, ⚖️ founder 2026-11-24): the capsule end it models — pogo pins, the flange face seal, the
 bayonet, the raised collar — left the design. The legs it names no longer act on it (HW.8.7 and the other HW.8 legs —
 narrowed away 2026-12-14; the HW.9 root package — removed the same day; HW.23 — archived 2026-12-08; the collar leg of
-HW.33 — cut 2026-12-19), its canon refs (02_02 §2.2 · §3.5 · §4.4 · §4.5, 01_01 §4.2 · §4.3) lead to tombstones (bodies
+HW.33 — cut 2026-12-19), its canon refs (02_02 §2.2 · §3.5 · §4.4, 01_01 §4.2 · §4.3) lead to tombstones (bodies
 at tag pre-b2-cut-2026-12-04), and 89 · 104 · 105, named below as consumers or pricers, left with Б2 step 2a
 (4bf67cf7f). The numbers stay — as the record of that design and as the inputs its live readers take (73 · 82 · 87 · 88
-· 90 · 107 · 119); the print floor and the KR member's height are named inputs of the capsule-mount submission
-(00_07 DOC-T.131 «Б2 — подання»).
+· 90 · 107 · 119); the print floor is a named input of the capsule-mount submission (00_07 DOC-T.131
+«Б2 — подання»), and the KR member's height returns as one if the cold-first-frame bench (HW.57) says mF-class.
 
 The bayonet-closed Z-loop (Radome ↔ Zone 3) compresses TWO compliant elements simultaneously:
   1. Pogo pins  (Mill-Max 0906/0908, 1.40 mm nominal travel) — 50-70 % mid-stroke window (02_02 §2.2/§3.5)
@@ -97,8 +97,8 @@ GLAND_FILL_CEILINGS = (0.80, 0.85, 0.90)
 GLAND_FILL_DESIGN_TO = 0.80
 
 # ── Nominal gaps — design targets, centered (pogo 60 %, O-ring at the RATIFIED 24.5 %) ──
-# ⊕ 2026-12-21: pogo and Zone 3 left with Б2 — the gap stays as the record's nominal; 107 · 119 read the RF-deck rows
-# built on it.
+# ⊕ 2026-12-21: pogo and Zone 3 left with Б2 — the gap stays as the record's nominal; 90 computes its nominal pogo stroke
+# from it (module import), and 107 · 119 read the RF-deck rows built on it.
 # GAP_PZ's 0.65 was CHOSEN so the modelled acoustic pad (1.0 mm free) sat at 35 % — (1.0 − 0.65)/1.0 — while pogo
 # is centred at 60 % by construction (POGO_FREE below), whatever the gap is. Since the pad left with the piezo
 # (⚖️ 2026-09-29, 02_01 §6) no part defines 0.65: it STAYS as the design target because the vertical budget and
@@ -494,7 +494,7 @@ def depth_tolerance_budget() -> dict:
     """After branch (а) ONE machined depth sets the squeeze — so how tight must it be?
 
     This does not invent the tolerance the CEM lacks (that number belongs to whoever machines the
-    part). It derives the BUDGET the tolerance has to fit inside, which is what the shop question
+    part — no shop will answer: the flange left with Б2 and HW.23 is archived). It derives the BUDGET the tolerance has to fit inside, which is what the shop question
     («do you hold ±0.05?») is judged against: a requirement, not a guess.
     """
     lo = max(ORING_WIN[0], ORING_WIN_PARKER_FACE[0])
@@ -544,7 +544,8 @@ def depth_tolerance_budget() -> dict:
             },
             "note": "the WHOLE O-ring chain must fit inside this half-band: machined groove depth plus "
                     "the flatness of both mating faces, RSS. ⛔ The number itself is NOT ours to invent "
-                    "(00_07 HW.33: it comes from whoever machines the part) — what this derives is the "
+                    "(00_07 HW.33: it comes from whoever machines the part; no shop will answer — the flange left "
+                    "with Б2 and HW.23 is archived) — what this derives is the "
                     "REQUIREMENT the shop's tolerance has to fit inside, i.e. it turns «what is your "
                     "tolerance?» into «can you hold ±X?». ⚠️ And a general-tolerance GRADE is not a "
                     "substitute: a grade is a table keyed to the nominal size, so citing one without "
@@ -939,7 +940,8 @@ def main() -> int:
     # ── Board budget handed to HW.9 (00_07 HW.33 leg 2026-09-14) ──
     # ⚠️ Same declared ceiling as the gland block: an envelope for a layout that does not exist yet, so it
     # does NOT move the exit code.
-    banner("Board budget handed to HW.9 — collar wall (radial) and the block under the crown (vertical)")
+    banner("Board budget handed to HW.9 — collar wall (radial) and the block under the crown (vertical) — the pre-Б2 "
+           "record (HW.9 root package removed 2026-12-14)")
     collar = collar_radial_budget(boss)
     vert = vertical_stack_budget(boss)
     print(f"  (1) Radial: board Ø ≤ {collar['design_to_mm']:.2f} − 2·collar_wall, and no artefact gives the wall:")
