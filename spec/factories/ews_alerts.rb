@@ -31,14 +31,5 @@ FactoryBot.define do
       message_key { "fire_detected" }
       message_params { { temperature_c: 61.0, fire_limit: 60 } }
     end
-
-    # [SLASH-1] Аудит на місці — cluster-level (tree nil), причина невизначена.
-    trait :field_audit do
-      severity { :critical }
-      alert_type { :field_audit }
-      tree { nil }
-      message_key { "global_blackout" }
-      message_params { { target_date: "2026-03-14" } }
-    end
   end
 end

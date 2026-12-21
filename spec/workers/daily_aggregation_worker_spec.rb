@@ -56,62 +56,15 @@ RSpec.describe DailyAggregationWorker, type: :worker do
         expect(InsightGeneratorOrchestratorWorker.jobs).to be_empty
       end
 
-      # [SLASH-1 gap-D] Тип НЕСУЧИЙ, не косметика: :system_fault сидить і в
-      # comms_no_ack?-whitelist, і поза critical_unmaintained?-blacklist, тож
-      # fleet-wide force-majeure накручував би penalty_factor обома гілками —
-      # рівно те, що 05_05 §6 забороняє («карати лісника за вкрадений шлюз»).
-      it "escalates a Field Audit (NOT :system_fault) for active clusters on weekdays" do
-        org = create(:organization)
-        cluster = create(:cluster, organization: org)
-        create(:naas_contract, organization: org, cluster: cluster, status: :active)
-
-        # Знаходимо найближчий робочий день
-        weekday = Date.new(2026, 3, 6) # п'ятниця
+      # ⊕ [ARCH.123] Повістку `global_blackout` знято («П4 — договір NaaS» Р2, ⚖️ founder
+      # 2026-12-20): робоча доба без жодного кадру більше не пише cluster-level field_audit.
+      # Пін — на відсутність запису саме в будень, де писач доти стріляв.
+      it "does not escalate any alert on a weekday without telemetry" do
+        create(:cluster)
+        weekday = Date.new(2026, 3, 6) # пʼятниця
         weekday += 1 until weekday.on_weekday?
 
-        expect {
-          described_class.new.perform(weekday.to_s)
-        }.to change(EwsAlert, :count).by(1)
-
-        alert = EwsAlert.last
-        expect(alert.severity).to eq("critical")
-        expect(alert.alert_type).to eq("field_audit")
-        I18n.with_locale(:uk) { expect(alert.message).to include("БЛЕКАУТ") }
-      end
-
-      # Багатоденний блекаут (Starlink лежить тиждень) не плодить рядок щодоби —
-      # дедуп дає escalate_field_audit! (раніше був голий create! без guard'а).
-      it "does not pile duplicate escalations across a multi-day blackout" do
-        org = create(:organization)
-        cluster = create(:cluster, organization: org)
-        create(:naas_contract, organization: org, cluster: cluster, status: :active)
-
-        # ОБИДВА дні мусять бути робочими — інакше 2-й прогін мовчки виходить по
-        # on_weekday?-гілці й тест проходить, нічого не перевіривши.
-        day1 = Date.new(2026, 3, 6)
-        day1 += 1 until day1.on_weekday?
-        day2 = day1 + 1
-        day2 += 1 until day2.on_weekday?
-
-        described_class.new.perform(day1.to_s)
-
-        expect {
-          described_class.new.perform(day2.to_s)
-        }.not_to change(EwsAlert, :count)
-      end
-
-      it "does not create alerts on weekends" do
-        org = create(:organization)
-        cluster = create(:cluster, organization: org)
-        create(:naas_contract, organization: org, cluster: cluster, status: :active)
-
-        # Знаходимо найближчу суботу
-        saturday = Date.new(2026, 3, 7) # субота
-        saturday += 1 until saturday.saturday?
-
-        expect {
-          described_class.new.perform(saturday.to_s)
-        }.not_to change(EwsAlert, :count)
+        expect { described_class.new.perform(weekday.to_s) }.not_to change(EwsAlert, :count)
       end
     end
 

@@ -67,12 +67,12 @@ RSpec.describe EwsAlert, type: :model do
   end
 
   # [SLASH-1] Dedup cluster-level Field-Audit ескалацій: одна АКТИВНА на кластер —
-  # щоденні crons (freeze/blackout) не плодять дубль щодоби.
+  # щоденні crons не плодять дубль щодоби.
   describe ".escalate_field_audit!" do
     let(:cluster) { create(:cluster) }
 
     it "creates an active cluster-level field_audit alert" do
-      alert = described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
+      alert = described_class.escalate_field_audit!(cluster: cluster, message_key: "probe_silence")
 
       expect(alert).to be_persisted
       expect(alert.alert_type).to eq("field_audit")
@@ -81,27 +81,27 @@ RSpec.describe EwsAlert, type: :model do
     end
 
     it "skips (returns nil) while an active cluster field_audit already exists" do
-      described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
+      described_class.escalate_field_audit!(cluster: cluster, message_key: "probe_silence")
 
       expect {
-        result = described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
+        result = described_class.escalate_field_audit!(cluster: cluster, message_key: "probe_silence")
         expect(result).to be_nil
       }.not_to change(described_class, :count)
     end
 
     it "creates a fresh escalation after the previous one is resolved" do
-      first = described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
+      first = described_class.escalate_field_audit!(cluster: cluster, message_key: "probe_silence")
       first.update!(status: :resolved)
 
-      second = described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
+      second = described_class.escalate_field_audit!(cluster: cluster, message_key: "probe_silence")
       expect(second).to be_persisted
     end
 
     it "does not dedup across different clusters" do
       other_cluster = create(:cluster)
-      described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
+      described_class.escalate_field_audit!(cluster: cluster, message_key: "probe_silence")
 
-      expect(described_class.escalate_field_audit!(cluster: other_cluster, message_key: "global_blackout")).to be_persisted
+      expect(described_class.escalate_field_audit!(cluster: other_cluster, message_key: "probe_silence")).to be_persisted
     end
 
     # 🔴 [ARCH.110] Дедуп тепер за (кластер, ПРИЧИНА). Доти продюсер, що приходив
@@ -112,12 +112,12 @@ RSpec.describe EwsAlert, type: :model do
     it "не конфлатить РІЗНІ причини на одному кластері" do
       freeze = described_class.escalate_field_audit!(cluster: cluster,
                                                      message_key: "probe_other_cause")
-      blackout = described_class.escalate_field_audit!(cluster: cluster,
-                                                       message_key: "global_blackout")
+      silence = described_class.escalate_field_audit!(cluster: cluster,
+                                                       message_key: "probe_silence")
 
       expect(freeze).to be_persisted
-      expect(blackout).to be_persisted
-      expect(blackout.id).not_to eq(freeze.id)
+      expect(silence).to be_persisted
+      expect(silence.id).not_to eq(freeze.id)
     end
 
     # Дзеркало, без якого правило вище знімає анти-спам: ТОЙ САМИЙ продюсер
@@ -133,14 +133,14 @@ RSpec.describe EwsAlert, type: :model do
     # транзакцію (таким був `arm_candidate!`, знятий зрізом W3; форма лишається) — без requires_new PG-абортована транзакція тихо
     # перетворює імпліцитний COMMIT на ROLLBACK і trigger! зникає без ексепшена.
     it "does not poison an enclosing transaction when losing the unique race (savepoint)" do
-      described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
+      described_class.escalate_field_audit!(cluster: cluster, message_key: "probe_silence")
       # Сліпимо dedup-скан → create! реально б'ється об partial unique index.
       allow(described_class).to receive(:active_cluster_field_audit_for).and_return(nil)
 
       sibling = nil
       ActiveRecord::Base.transaction do
         sibling = create(:ews_alert, cluster: cluster, alert_type: :fire_detected, severity: :critical)
-        expect(described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")).to be_nil
+        expect(described_class.escalate_field_audit!(cluster: cluster, message_key: "probe_silence")).to be_nil
       end
 
       expect(sibling.reload).to be_persisted # зовнішня транзакція КОМІТНУЛАСЬ
@@ -154,7 +154,7 @@ RSpec.describe EwsAlert, type: :model do
     let(:tree) { create(:tree, cluster: cluster) }
 
     it "creates an active per-tree field_audit alert" do
-      alert = described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
+      alert = described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "probe_silence")
 
       expect(alert).to be_persisted
       expect(alert.alert_type).to eq("field_audit")
@@ -163,38 +163,38 @@ RSpec.describe EwsAlert, type: :model do
     end
 
     it "skips (returns nil) while an active per-tree field_audit already exists" do
-      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
+      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "probe_silence")
 
       expect {
-        expect(described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")).to be_nil
+        expect(described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "probe_silence")).to be_nil
       }.not_to change(described_class, :count)
     end
 
     it "coexists with an active cluster-level escalation in BOTH directions (⊥ dedup-скоупи)" do
-      cluster_level = described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
-      per_tree = described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
+      cluster_level = described_class.escalate_field_audit!(cluster: cluster, message_key: "probe_silence")
+      per_tree = described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "probe_silence")
 
       expect(cluster_level).to be_persisted
       expect(per_tree).to be_persisted
       # І назад: активний per-tree не блокує новий cluster-level після resolve першого.
       cluster_level.update!(status: :resolved)
-      expect(described_class.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")).to be_persisted
+      expect(described_class.escalate_field_audit!(cluster: cluster, message_key: "probe_silence")).to be_persisted
     end
 
     it "does not dedup across different trees" do
       other_tree = create(:tree, cluster: cluster)
-      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
+      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "probe_silence")
 
       expect(
-        described_class.escalate_field_audit!(cluster: cluster, tree: other_tree, message_key: "global_blackout")
+        described_class.escalate_field_audit!(cluster: cluster, tree: other_tree, message_key: "probe_silence")
       ).to be_persisted
     end
 
     it "creates a fresh escalation after the previous one is resolved" do
-      first = described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
+      first = described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "probe_silence")
       first.update!(status: :resolved)
 
-      expect(described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")).to be_persisted
+      expect(described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "probe_silence")).to be_persisted
     end
 
     # 🔴 ДРУГИЙ КІНЕЦЬ ДИСКРИМІНАТОРА. `rescue RecordInvalid` ловить ВУЗЬКО —
@@ -213,12 +213,12 @@ RSpec.describe EwsAlert, type: :model do
       allow(described_class).to receive(:create!).and_raise(ActiveRecord::RecordInvalid.new(invalid))
 
       expect {
-        described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
+        described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "probe_silence")
       }.to raise_error(ActiveRecord::RecordInvalid)
     end
 
     it "does not poison an enclosing transaction when losing the unique race (savepoint)" do
-      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
+      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "probe_silence")
       # Сліпимо dedup-скан → create! б'ється об модельну uniqueness-валідацію
       # (committed-переможець видимий її SELECT'у) → вузький RecordInvalid-rescue
       # (:taken) → nil. TOCTOU-шлях повз валідацію (uncommitted-паралель →
@@ -228,7 +228,7 @@ RSpec.describe EwsAlert, type: :model do
       sibling = nil
       ActiveRecord::Base.transaction do
         sibling = create(:ews_alert, cluster: cluster, alert_type: :fire_detected, severity: :critical)
-        expect(described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")).to be_nil
+        expect(described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "probe_silence")).to be_nil
       end
 
       expect(sibling.reload).to be_persisted # зовнішня транзакція КОМІТНУЛАСЬ
@@ -240,13 +240,13 @@ RSpec.describe EwsAlert, type: :model do
     # unique-index → RecordNotUnique → та сама ковтальна гілка, що в cluster-гонки,
     # але лог мусить назвати ДЕРЕВО. Доти tree-половина цього rescue жила без прогону.
     it "swallows a tree-side duplicate that slips past validation (TOCTOU → index), naming the tree" do
-      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
+      described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "probe_silence")
       allow(described_class).to receive(:active_tree_field_audit_for).and_return(nil)
       allow_any_instance_of(described_class).to receive(:perform_validations).and_return(true)
       allow(Rails.logger).to receive(:info).and_call_original
 
       expect(
-        described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "global_blackout")
+        described_class.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "probe_silence")
       ).to be_nil
       expect(Rails.logger).to have_received(:info).with(/дереву #{Regexp.escape(tree.did)}/)
     end

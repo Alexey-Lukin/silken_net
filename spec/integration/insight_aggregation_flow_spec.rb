@@ -140,21 +140,5 @@ RSpec.describe "Insight generation and daily aggregation flow" do
       expect(InsightGeneratorOrchestratorWorker.jobs.size).to eq(1)
       expect(InsightGeneratorOrchestratorWorker.jobs.first["args"]).to eq([ yesterday.to_s ])
     end
-
-    it "creates blackout alert when no data exists on weekday" do
-      # Create active NaaS contract so cluster is eligible for blackout alert
-      create(:naas_contract, organization: organization, cluster: cluster, status: :active)
-
-      # Pick a weekday in the past
-      weekday = Date.new(2026, 3, 2) # Monday
-      expect { DailyAggregationWorker.new.perform(weekday.to_s) }
-        .to change(EwsAlert, :count).by(1)
-
-      # [SLASH-1 gap-D] :field_audit, НЕ :system_fault — fleet-wide блекаут = force-majeure
-      # (05_05 §6), не доповідь заліза про власний збій.
-      alert = EwsAlert.last
-      expect(alert.alert_type).to eq("field_audit")
-      I18n.with_locale(:uk) { expect(alert.message).to include("БЛЕКАУТ") }
-    end
   end
 end

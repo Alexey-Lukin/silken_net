@@ -110,8 +110,12 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
       expect { sweep }.not_to change { EwsAlert.alert_type_field_audit.count }
     end
 
-    it "активний cluster-level field_audit (blackout) глушить per-tree fan-out" do
-      EwsAlert.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
+    # ⊕ [ARCH.123] Реєстр порожній з «П4 — договір NaaS» Р2 — продюсера немає, а гілку
+    # лишено для детектора SILENCE-1. Тож ключ оголошено фікстурою: пін тримає саму гілку
+    # глушника, а не ключ, якого вже немає.
+    it "активний cluster-level field_audit, що стверджує нечутність, глушить per-tree fan-out" do
+      stub_const("EwsAlert::SILENCE_ASSERTING_KEYS", %w[probe_silence])
+      EwsAlert.escalate_field_audit!(cluster: cluster, message_key: "probe_silence")
       silent_tree
 
       expect { sweep }
@@ -158,9 +162,9 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
     end
 
     it "НЕ резолвить cluster-level field_audit (tree_id nil — не наш сигнал)" do
-      EwsAlert.escalate_field_audit!(cluster: cluster, message_key: "global_blackout")
+      EwsAlert.escalate_field_audit!(cluster: cluster, message_key: "probe_silence")
       tree = create(:tree, cluster: cluster)
-      tree.mark_seen! # свіже дерево в кластері ≠ спростування blackout-ескалації
+      tree.mark_seen! # свіже дерево в кластері ≠ спростування cluster-level ескалації
 
       described_class.new.perform
 

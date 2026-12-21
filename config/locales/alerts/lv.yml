@@ -37,7 +37,6 @@ lv:
       gateway_reset_fault: "⚙️ VĀRTEJAS PROGRAMMAPARATŪRAS KĻŪME: Queen %{uid} pārstartējās %{cause} dēļ — mūsu pašu kods pakārās vai avarēja. Nepieciešams re-flash/OTA; tā NAV operatora vaina."
       gateway_uplink_degraded: "📵 AUGŠUPSAITE: Queen %{uid} uzkrāja %{fail_count} neizdevušās flush sarunas — LTE/Starlink degradē, telemetrija turas uz atkārtotiem mēģinājumiem."
       gateway_weak_signal: "📡 SAKARI: Vājš signāls uz %{uid} (CSQ: %{csq}). Partiju zuduma risks."
-      global_blackout: "🛰️ GLOBĀLS PĀRTRAUKUMS: par %{target_date} nav saņemti nekādi telemetrijas dati. Iespējama Starlink avārija vai masveida vārteju atteice, nevis operatora nolaidība — nepieciešams Field Audit."
       hardware_decay: 'Aparatūras nolietojums: mezglam %{did} nepieciešama nomaiņa.'
       hydrological_stress: "💧 SAUSUMS: Hidroloģiskais stress."
       non_fire_peril: 'Brīdinājuma #%{alert_id} risku nevar izvērtēt ugunsgrēka satelīts (FIRMS redz tikai ugunsgrēku) — ne apstiprināt, ne atspēkot. Izmaksa un lēmums paliek iesaldēti līdz fiziskai pārbaudei: nepieciešams izbraukums.'

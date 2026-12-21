@@ -74,10 +74,11 @@ class TreeStalenessSweepWorker
   # N Phlex-рендерів разом. Per-tree тиша інформативна лише коли кластер ЧУЄ
   # (сусіди цокочуть, це дерево — ні); known-dark кластер уже ескальований
   # cluster-рівнем (queen_offline/uplink_lost — Queen-sweeper детектить за
-  # хвилини, задовго до tree-порога; blackout → cluster-level field_audit).
-  # Стеля: некорельований масовий перетин порога (глушилка при живій Королеві
-  # ДО daily-blackout-крона) глушником не покритий — розкид delta_t розмазує
-  # його в часі, cap не вводимо (YAGNI до реального інциденту).
+  # хвилини, задовго до tree-порога; або cluster-level field_audit із
+  # `SILENCE_ASSERTING_KEYS` — з ARCH.123 продюсера немає, наступний — детектор SILENCE-1).
+  # Стеля: некорельований масовий перетин порога (глушилка при живій Королеві)
+  # глушником не покритий — крона флотового блекауту з ARCH.123 немає; розкид
+  # delta_t розмазує його в часі, cap не вводимо (YAGNI до реального інциденту).
   def escalate_silent_trees(threshold)
     count = 0
     dark_ids = dark_cluster_ids

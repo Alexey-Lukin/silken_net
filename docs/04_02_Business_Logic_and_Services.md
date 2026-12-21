@@ -825,17 +825,9 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | **Тригер** | Sidekiq cron: щодня 01:00 UTC |
 | **Вхід** | `date_string` (String ISO8601, опціонально — default вчора UTC) |
 | **Сервіси** | `InsightGeneratorOrchestratorWorker.perform_async(target_date.to_s)` |
-| **Side Effects** | → `InsightGeneratorOrchestratorWorker` (чанки; кожен чанк після своїх інсайтів перераховує здоровʼя своїх кластерів — картка `GenerateClusterInsightWorker`); cron 02:00 UTC (`ClusterHealthCheckWorker`) — запасний. При відсутності телеметрії: `EwsAlert` GLOBAL_BLACKOUT для кожного активного кластера — **тільки в будні дні** (`target_date.on_weekday?`); вихідні мовчки ігноруються. |
+| **Side Effects** | → `InsightGeneratorOrchestratorWorker` (чанки; кожен чанк після своїх інсайтів перераховує здоровʼя своїх кластерів — картка `GenerateClusterInsightWorker`); cron 02:00 UTC (`ClusterHealthCheckWorker`) — запасний. При відсутності телеметрії — лише WARN-лог; повістку `global_blackout` знято (⚖️ «П4 — договір NaaS» Р2, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)): машинного резолвера в неї не було, тож вона глушила тишу дерев кластера, доки її не закриє людина. |
 
-> **[S6.8] Weekend Telemetry Blackout — обґрунтування поведінки:**
->
-> Система НЕ генерує GLOBAL_BLACKOUT алерти на вихідних (`Saturday`/`Sunday`). Це by design:
-> 1. **Сезонні паттерни EBFC:** Узимку потужність комірки падає (холод, менше глюкози в соку), delta_t збільшується, і Soldier може не мати достатньо енергії для TX кожну годину. У вихідні дні зниження телеметрії — очікувана поведінка.
-> 2. **False positive reduction:** Оператори (foresters) не на зміні у вихідні — масові false alarm алерти створюють "alert fatigue" і знижують довіру до EWS системи.
-> 3. **Телеметрія НЕ втрачається:** Пакети від Soldiers/Queens продовжують надходити і обробляються через `UnpackTelemetryWorker` як зазвичай. Лише BLACKOUT-алерт (відсутність даних за весь день) не генерується.
-> 4. **Агрегація продовжується:** Якщо дані ІСНУЮТЬ у вихідні — `InsightGeneratorOrchestratorWorker` запускається нормально. Пропускаються лише blackout-алерти.
->
-> Код: `app/workers/daily_aggregation_worker.rb` — `if target_date.on_weekday?`
+> ⚫ **[S6.8] Будня межа повістки блекауту — без предмета:** повістку `global_blackout` знято (⚖️ «П4 — договір NaaS» Р2, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); тіло — тег `pre-naas-cut-2026-12-21`.
 
 #### `InsightGeneratorOrchestratorWorker`
 

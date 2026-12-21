@@ -45,13 +45,24 @@ RSpec.describe "Cluster-level field_audit key registry", type: :model do
 
   let(:registry) { EwsAlert::CLUSTER_FIELD_AUDIT_KEYS }
 
+  # ⊕ [ARCH.123] Обидві половини порожні з «П4 — договір NaaS» Р2 (⚖️ founder 2026-12-20):
+  # `global_blackout` знято разом із писачем, а гілку лишено для детектора SILENCE-1.
+  # Порожній реєстр тому ЗАКОННИЙ — гейт судить повноту, а не наявність, і `all(...)`
+  # нижче на порожніх половинах вакуумний; формат майбутніх членів судить той самий рядок.
   it "розділяє реєстр на дві половини без перетину й без порожніх ключів" do
-    expect(EwsAlert::SILENCE_ASSERTING_KEYS).not_to be_empty
-    # VERDICT_HELD_KEYS свідомо порожня з W2 (шапка в ews_alert.rb) — `all(be_present)` на ній
-    # вакуумний; формат її майбутніх членів судить рядок нижче, бо registry несе обидві половини.
     expect(registry).to all(match(/\A[a-z0-9_]+\z/))
     expect(EwsAlert::SILENCE_ASSERTING_KEYS & EwsAlert::VERDICT_HELD_KEYS).to be_empty
     expect(registry.uniq.size).to eq(registry.size)
+  end
+
+  # Ключі cluster-level ескалацій у тексті джерела; per-tree ескалації живуть в іншому
+  # dedup-скоупі й глушника не годують.
+  def cluster_level_keys(source)
+    source.scan(call_with_literal_key).flatten.flat_map { |args|
+      next [] if args.include?("tree:")
+
+      args.scan(/message_key:\s*"([a-z0-9_]+)"/).flatten
+    }
   end
 
   it "кожен ЛІТЕРАЛЬНИЙ ключ cluster-level продюсера класифіковано в реєстрі" do
@@ -60,16 +71,18 @@ RSpec.describe "Cluster-level field_audit key registry", type: :model do
     # прочитаних файлів — зелений на порожній множині.
     expect(files.size).to be > 50
 
-    found = files.flat_map { |path|
-      File.read(path).scan(call_with_literal_key).flatten.flat_map { |args|
-        # per-tree ескалації живуть в іншому dedup-скоупі й глушника не годують.
-        next [] if args.include?("tree:")
+    # ⊕ [ARCH.123] Ліхтар на ПАТЕРН — позитивний контроль на фікстурі. Доти ним був
+    # «скан знайшов хоч одного продюсера», а з «П4 — договір NaaS» Р2 cluster-level
+    # продюсера в дереві немає, тож нуль знахідок законний — і без цього контролю
+    # зламаний регекс читався б так само зеленим.
+    fixture = <<~RUBY
+      EwsAlert.escalate_field_audit!(cluster: cluster, message_key: "probe_cluster")
+      EwsAlert.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "probe_tree")
+    RUBY
+    expect(cluster_level_keys(fixture)).to eq(%w[probe_cluster])
 
-        args.scan(/message_key:\s*"([a-z0-9_]+)"/).flatten
-      }
-    }.uniq
+    found = files.flat_map { |path| cluster_level_keys(File.read(path)) }.uniq
 
-    expect(found).not_to be_empty, "скан не знайшов жодного продюсера — зламався патерн, не код"
     expect(found - registry).to be_empty,
       "некласифіковані cluster-level message_key: #{(found - registry).inspect} — " \
       "внеси кожен у SILENCE_ASSERTING_KEYS або VERDICT_HELD_KEYS (ews_alert.rb)"

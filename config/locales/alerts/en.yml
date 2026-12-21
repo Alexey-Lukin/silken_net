@@ -37,7 +37,6 @@ en:
       gateway_reset_fault: "⚙️ GATEWAY FIRMWARE FAULT: Queen %{uid} rebooted via %{cause} — our own code hung or crashed. Re-flash/OTA required; NOT the operator's fault."
       gateway_uplink_degraded: "📵 UPLINK: Queen %{uid} accumulated %{fail_count} failed flush conversations — LTE/Starlink is degrading, telemetry is holding on retry."
       gateway_weak_signal: "📡 LINK: Weak signal on %{uid} (CSQ: %{csq}). Risk of batch loss."
-      global_blackout: "🛰️ GLOBAL BLACKOUT: no telemetry arrived for %{target_date}. Possible Starlink outage or mass gateway failure, not operator negligence — Field Audit required."
       hardware_decay: 'Hardware Decay: node %{did} requires replacement.'
       hydrological_stress: "💧 DROUGHT: Hydrological stress."
       non_fire_peril: 'The peril behind alert #%{alert_id} cannot be adjudicated by the fire satellite (FIRMS sees fire only) — neither confirmed nor refuted. Payout and verdict stay frozen until physical inspection: a site visit is required.'

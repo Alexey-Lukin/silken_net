@@ -33,25 +33,11 @@ class DailyAggregationWorker
       Rails.logger.info "✅ [Хронометрист] Дані є за #{target_date}. Батч-агрегацію запущено."
     else
       Rails.logger.warn "⚠️ [Хронометрист] За #{target_date} не знайдено даних для агрегації. Ланцюг аудиту зупинено."
-
-      # [SLASH-1 gap-D] Робочий день без жодного байта — сигнатура force-majeure
-      # (Starlink-блекаут / масовий відказ шлюзів), НЕ халатність лісника. Тому
-      # :field_audit (причина невизначена — їхати слухати), а НЕ :system_fault: той —
-      # доповідь заліза про власний збій, і резолвера в нього немає, тож повістка
-      # висіла б назавжди. Хелпер дедуплікує — багатоденний блекаут не плодить дубль щодоби.
-      # ⚠️ Скоуп — кластери з ЧИННИМ договором NaaS, і повістка глушить детектор тиші
-      # дерев свого кластера, доки її не закриє людина (`SILENCE_ASSERTING_KEYS`). Доля
-      # скоупу (на всі кластери чи зняти) — окреме подання, нога `00_07` SILENCE-1
-      # (⚖️ founder 2026-12-03, Q2 присуду «П4 — W2»).
-      if target_date.on_weekday?
-        Cluster.joins(:naas_contracts).merge(NaasContract.status_active).distinct.find_each do |cluster|
-          EwsAlert.escalate_field_audit!(
-            cluster: cluster,
-            message_key: "global_blackout",
-            message_params: { target_date: target_date }
-          )
-        end
-      end
+      # ⊕ [ARCH.123] Повістку `global_blackout` знято (⚖️ founder 2026-12-20, «П4 — договір
+      # NaaS» Р2, `01_03 §4`): машинного резолвера в неї не було, тож вона глушила тишу
+      # дерев кластера, доки її не закриє людина, — глушник, що переживав власну причину.
+      # Темний кластер глушить пара Королеви (`queen_offline`/`queen_uplink_lost`), а
+      # алерти тиші дерев приходять раніше за цей крон (sweeper кожні 5 хв, поріг 24 год).
     end
 
   rescue Date::Error => e
