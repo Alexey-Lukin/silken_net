@@ -1,6 +1,6 @@
-<svg xmlns='http://www.w3.org/2000/svg' width='820' height='1035' viewBox='0 0 820 1035'>
-<rect x='0' y='0' width='820' height='1035' fill='white'/>
-<rect x='8' y='8' width='804' height='1019' fill='none' stroke='#111' stroke-width='1.2'/>
+<svg xmlns='http://www.w3.org/2000/svg' width='820' height='1063' viewBox='0 0 820 1063'>
+<rect x='0' y='0' width='820' height='1063' fill='white'/>
+<rect x='8' y='8' width='804' height='1047' fill='none' stroke='#111' stroke-width='1.2'/>
 <text x='20' y='30' font-family='monospace' font-size='15' text-anchor='start' fill='#111' font-weight='bold'>MECHANICAL LOCK  (§4.3 shank — ratchet barbs; NO groove on this end)</text>
 <text x='20' y='46' font-family='monospace' font-size='10' text-anchor='start' fill='#555' font-weight='normal'>Anchor retention (BLOCKER-3, HW.26) · mechanical_lock_zone3 · 01_01 §4.3</text>
 <circle cx='150' cy='150' r='27' fill='none' stroke='#111' stroke-width='1.2'/>
@@ -79,38 +79,40 @@
 <text x='20' y='779' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   the assembled view. No groove to inspect on this end (removed 2026-09-18, 00_07 HW.26). Bus channel diameter must accept the structural</text>
 <text x='20' y='793' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   liner (01_01 1.4). ATTENTION: shank diameter is an HW.8 PLACEHOLDER, not canon - do not treat it as a frozen acceptance dimension.</text>
 <text x='20' y='807' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   Pull-out retention and the PEEK 150 C click-fit are FEA + bench (00_07 HW.3.IS), NOT drawing acceptance lines</text>
-<text x='20' y='821' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>9. Self-contained demo of the Zone-3 lock (Ø9 = HW.8 placeholder; shallow ramp toward the shank tip, §4.3 A). The cathode flange part</text>
-<text x='20' y='835' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   already carries this shank: cem/cathode_flange.json holds its own copy of these shank fields, and the same generator builds the flange's</text>
-<text x='20' y='849' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   shank from them</text>
-<text x='20' y='863' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>10. Barb pull-out (3–5× vs friction) and PEEK 150°C click-fit retention are FEA + bench (HW.3.IS), NOT asserted by this generator</text>
-<rect x='540' y='881' width='250' height='112' fill='none' stroke='#111' stroke-width='1'/>
-<line x1='630' y1='881' x2='630' y2='897' stroke='#111' stroke-width='0.5'/>
-<text x='545' y='892' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>PART</text>
-<text x='635' y='892' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>Mechanical lock (§4.3 shank)</text>
-<line x1='540' y1='897' x2='790' y2='897' stroke='#111' stroke-width='0.5'/>
-<line x1='630' y1='897' x2='630' y2='913' stroke='#111' stroke-width='0.5'/>
-<text x='545' y='908' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>MATERIAL</text>
-<text x='635' y='908' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>Ti-6Al-4V Grade 5. … → NOTES</text>
-<line x1='540' y1='913' x2='790' y2='913' stroke='#111' stroke-width='0.5'/>
-<line x1='630' y1='913' x2='630' y2='929' stroke='#111' stroke-width='0.5'/>
-<text x='545' y='924' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>PROCESS</text>
-<text x='635' y='924' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>CNC from wrought ba… → NOTES</text>
-<line x1='540' y1='929' x2='790' y2='929' stroke='#111' stroke-width='0.5'/>
-<line x1='630' y1='929' x2='630' y2='945' stroke='#111' stroke-width='0.5'/>
-<text x='545' y='940' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>UNITS / SCALE</text>
-<text x='635' y='940' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>mm / 6:1</text>
-<line x1='540' y1='945' x2='790' y2='945' stroke='#111' stroke-width='0.5'/>
-<line x1='630' y1='945' x2='630' y2='961' stroke='#111' stroke-width='0.5'/>
-<text x='545' y='956' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>REV</text>
-<text x='635' y='956' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>52088710e</text>
-<line x1='540' y1='961' x2='790' y2='961' stroke='#111' stroke-width='0.5'/>
-<line x1='630' y1='961' x2='630' y2='977' stroke='#111' stroke-width='0.5'/>
-<text x='545' y='972' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>SSOT</text>
-<text x='635' y='972' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>cem/mechanical_loc… → FOOTER</text>
-<line x1='540' y1='977' x2='790' y2='977' stroke='#111' stroke-width='0.5'/>
-<line x1='630' y1='977' x2='630' y2='993' stroke='#111' stroke-width='0.5'/>
-<text x='545' y='988' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>CEM SHA-256</text>
-<text x='635' y='988' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>24487ddb7aeec33fa4… → FOOTER</text>
-<text x='806' y='1009' font-family='monospace' font-size='8' text-anchor='end' fill='#888' font-weight='normal'>SilkenNet · CEM-native drawing · INTERNAL COPY · rev 52088710e · units mm · scale 6:1 · first-angle (ISO 128/5456 · GD&amp;T ISO 1101)</text>
-<text x='806' y='1021' font-family='monospace' font-size='8' text-anchor='end' fill='#888' font-weight='normal'>CEM SHA-256 (sha256sum of the SSOT manifest file): 24487ddb7aeec33fa4f846c1f89d59213e70abbd6e000422f14d2bbbfe6bd9a0 · SSOT cem/mechanical_lock.zone3.json</text>
+<text x='20' y='821' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>9. FROZEN since B2 (01_03 4, founder 2026-11-24): the Zone-3 flange shank is no longer in the product, and this sheet is the record of the</text>
+<text x='20' y='835' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   pre-B2 design - do not order from it</text>
+<text x='20' y='849' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>10. Self-contained demo of the Zone-3 lock (Ø9 = placeholder, frozen since B2 - HW.8.9 left with the HW.8 narrowing; shallow ramp toward the</text>
+<text x='20' y='863' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   shank tip, §4.3 A). The cathode flange part already carries this shank: cem/cathode_flange.json holds its own copy of these shank fields,</text>
+<text x='20' y='877' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>   and the same generator builds the flange's shank from them</text>
+<text x='20' y='891' font-family='monospace' font-size='9' text-anchor='start' fill='#333' font-weight='normal'>11. Barb pull-out (3–5× vs friction) and PEEK 150°C click-fit retention are FEA + bench (HW.3.IS), NOT asserted by this generator</text>
+<rect x='540' y='909' width='250' height='112' fill='none' stroke='#111' stroke-width='1'/>
+<line x1='630' y1='909' x2='630' y2='925' stroke='#111' stroke-width='0.5'/>
+<text x='545' y='920' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>PART</text>
+<text x='635' y='920' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>Mechanical lock (§4.3 shank)</text>
+<line x1='540' y1='925' x2='790' y2='925' stroke='#111' stroke-width='0.5'/>
+<line x1='630' y1='925' x2='630' y2='941' stroke='#111' stroke-width='0.5'/>
+<text x='545' y='936' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>MATERIAL</text>
+<text x='635' y='936' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>Ti-6Al-4V Grade 5. … → NOTES</text>
+<line x1='540' y1='941' x2='790' y2='941' stroke='#111' stroke-width='0.5'/>
+<line x1='630' y1='941' x2='630' y2='957' stroke='#111' stroke-width='0.5'/>
+<text x='545' y='952' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>PROCESS</text>
+<text x='635' y='952' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>CNC from wrought ba… → NOTES</text>
+<line x1='540' y1='957' x2='790' y2='957' stroke='#111' stroke-width='0.5'/>
+<line x1='630' y1='957' x2='630' y2='973' stroke='#111' stroke-width='0.5'/>
+<text x='545' y='968' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>UNITS / SCALE</text>
+<text x='635' y='968' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>mm / 6:1</text>
+<line x1='540' y1='973' x2='790' y2='973' stroke='#111' stroke-width='0.5'/>
+<line x1='630' y1='973' x2='630' y2='989' stroke='#111' stroke-width='0.5'/>
+<text x='545' y='984' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>REV</text>
+<text x='635' y='984' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>c8f96a6e1</text>
+<line x1='540' y1='989' x2='790' y2='989' stroke='#111' stroke-width='0.5'/>
+<line x1='630' y1='989' x2='630' y2='1005' stroke='#111' stroke-width='0.5'/>
+<text x='545' y='1000' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>SSOT</text>
+<text x='635' y='1000' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>cem/mechanical_loc… → FOOTER</text>
+<line x1='540' y1='1005' x2='790' y2='1005' stroke='#111' stroke-width='0.5'/>
+<line x1='630' y1='1005' x2='630' y2='1021' stroke='#111' stroke-width='0.5'/>
+<text x='545' y='1016' font-family='monospace' font-size='9' text-anchor='start' fill='#555' font-weight='normal'>CEM SHA-256</text>
+<text x='635' y='1016' font-family='monospace' font-size='9' text-anchor='start' fill='#111' font-weight='bold'>a02360b0aa54e0c8e1… → FOOTER</text>
+<text x='806' y='1037' font-family='monospace' font-size='8' text-anchor='end' fill='#888' font-weight='normal'>SilkenNet · CEM-native drawing · INTERNAL COPY · rev c8f96a6e1 · units mm · scale 6:1 · first-angle (ISO 128/5456 · GD&amp;T ISO 1101)</text>
+<text x='806' y='1049' font-family='monospace' font-size='8' text-anchor='end' fill='#888' font-weight='normal'>CEM SHA-256 (sha256sum of the SSOT manifest file): a02360b0aa54e0c8e1760ea24fa4acef272c672f141743f18b49049ff20a46ec · SSOT cem/mechanical_lock.zone3.json</text>
 </svg>
