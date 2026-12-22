@@ -193,5 +193,5 @@ ECB: **+22.79** мДж без клампа → +17.93 (+150 нА) → +13.07 (+3
 ```
 ruby tools/firmware/bq25570_dividers.rb                                    # вікно 581 мВ на ±2 %, 572 / 521 мВ на 1 % E96 (§4.Б)
 ruby tools/firmware/tx_cadence_budget.rb i_bq_quiescent_na=<488+I_clamp>   # H, m — Сценарій C
-ruby tools/firmware/boot_brownout_cycle.rb i_bq_quiescent_na=<488+I_clamp> # зимовий запас: таблиця, не exit-код
+ruby tools/firmware/boot_brownout_cycle.rb i_bq_quiescent_na=<488+I_clamp> # зимовий запас: таблиця, не exit-код; модель — лише з тегу pre-b3-dead-cut-2026-12-22
 ```
