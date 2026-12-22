@@ -10,7 +10,6 @@
 
 - **Backend (`TelemetryUnpackerService`)**: сервер знає точну математичну модель — у ECB-ері звіряє з нею заяву пристрою, у CCM-ері рахує бали кадру сам (§8.2).
 - **Proof of Growth Pipeline (05_02)**: математика, що генерує бали, — у ECB-ері її звіряють із заявою пристрою, у CCM-ері сервер рахує нею бали сам (§8.2).
-- **University R&D (00_02)**: академічна верифікація числової стабільності методу Ейлера у системі Лоренца.
 
 ---
 
@@ -29,7 +28,6 @@
 | [`03_06` — Factory Flashing and Key Provisioning](03_06_Factory_Flashing_and_Key_Provisioning) | §3 K_seed derivation (SEC.11, HKDF/HMAC — ECB-ера) · §4 печатка OTA й стелі розміру контракту |
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | TelemetryUnpacker (ECB: SeedDerivation, DCI · CCM: бали кадру — `ccm_growth_points`), гард ери OTA |
 | [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) | Dual Computation Integrity (Z крос-верифікація — ECB-ера) · лист Меркла (§E.60) |
-| [`00_02` — Academic Institutions Registry](00_02_Academic_Integration_and_IP) | Матем. верифікація числової стабільності |
 | `firmware/bio_contracts/bio_contract.rb` · `app/services/silken_net/attractor.rb` · `seed_derivation.rb` | mruby + Rails-дзеркало (Float parity); SEC.11 entry-point |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | **Відкриті блокери** (SSOT): FW.66 реалізація гілки (Б) |
 

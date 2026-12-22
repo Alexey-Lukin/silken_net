@@ -438,7 +438,7 @@ module DocsLinter
   AI_VENDOR_OWNER_DOC = /\A00_06_|\A00_07_/
   AI_VENDOR_RE        = /(?<![A-Za-z])(Gemini|Cursor|Copilot|Windsurf|ChatGPT|Grok|DeepSeek|Claude Code)(?![A-Za-z])/
   AI_VENDOR_MIRROR_RE = /дзеркал|mirror|00_06 §0/i
-  # The ONE exception to «no instances anywhere» (⚖️ founder 2026-10-11, 00_02 §2.1): a preprint's AI-use disclosure
+  # The ONE exception to «no instances anywhere» (⚖️ founder 2026-10-11, 00_06 §3): a preprint's AI-use disclosure
   # must NAME its tools (ChemRxiv FAQ; arXiv moderation policy), and it is a dated fact about one version, not a
   # roster. Only the «## AI Use Disclosure» section of the methods paper's preprint file; the rest of the file, and the
   # same heading in any other file, are scanned as everywhere. Any H1/H2 outside a fence ends the section (an H3 stays

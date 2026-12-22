@@ -49,7 +49,7 @@ silicon-атестація (µА-профілі, crypto-KAT) — у `firmware/sc
 | [`03_05 §3.7`](03_05_Hardware_Symmetric_Crypto_and_Security) / [`00_07` SE050-MIGRATION](00_07_Action_Plan_Tracker) | Secure Element (SE05x, роль/eval) |
 | `firmware/scripts/bench/RUNBOOK.md` | Silicon-атестація на готовій платі (crypto/power/timing) |
 | [`bench_desk_map`](protocols/hardware/bench_desk_map.md) | Робоче місце стендів: зони столу, коробки за слагами сеансів RUNBOOK §6, тривалі установки (🟡 чернетка; стан — [`00_07`](00_07_Action_Plan_Tracker) HW.58) |
-| [`00_02`](00_02_Academic_Integration_and_IP) | Лабораторні протоколи ЧНУ |
+| [`00_02`](00_02_Academic_Integration_and_IP) | Канали ВНЗ (установа → контакт → одна дія) |
 
 ## 📑 Зміст
 

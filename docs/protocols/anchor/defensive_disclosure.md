@@ -1,10 +1,10 @@
 # Defensive Disclosure — SilkenNet self-powered tree-health monitor (prior art)
 
 > **Author / discloser:** Oleksii Lukin (SilkenNet) · **Public repository:** `github.com/Alexey-Lukin/silken_net`
-> **First published in the public repository:** 2026-06-07 (commit `b0546460`) · **This revision:** 2026-12-03
+> **First published in the public repository:** 2026-06-07 (commit `b0546460`) · **This revision:** 2026-12-22
 > **First published on 2026-10-04:** §2.1 and §3.1 as they then stood, and every passage or table entry marked
 > «added 2026-10-04» or «corrected 2026-10-04». Passages marked «added 2026-10-12» (§5), «corrected 2026-10-23» (§2.1), «corrected
-> 2026-10-25» (§1 SYNERGY A, §2, §2.1(9)) «corrected 2026-11-15» (§2), «corrected 2026-11-17» (§2.1(3)) and «corrected 2026-12-03» (§2.1(8), §2.1(9)) post-date the Technical Disclosure Commons print and are not re-issued there: what was disclosed stays disclosed, and the correction
+> 2026-10-25» (§1 SYNERGY A, §2, §2.1(9)) «corrected 2026-11-15» (§2), «corrected 2026-11-17» (§2.1(3)), «corrected 2026-12-03» (§2.1(8), §2.1(9)) and «corrected 2026-12-22» (§5) post-date the Technical Disclosure Commons print and are not re-issued there: what was disclosed stays disclosed, and the correction
 > serves the next reader of this repository.
 > **Status:** published on Technical Disclosure Commons on 2026-10-06 (submitted 2026-10-04, printed from
 > commit `5bd8636f5` of this file) — https://www.tdcommons.org/dpubs_series/12006, under CC BY-SA 4.0.
@@ -463,13 +463,9 @@ they constitute an enabling publication of the combination described in §2 and 
   Monitor (Prior Art)», Defensive Publications Series, published 2026-10-06 —
   https://www.tdcommons.org/dpubs_series/12006 (entry added 2026-10-12).
 - **The public SilkenNet git repository** — this file, with a verifiable commit date.
-- **A preprint of Article 1** ([`00_02 §2.1`](../../00_02_Academic_Integration_and_IP.md)) — **planned, not
-  yet deposited**: a computational study of the cell's electron-transfer energetics, to be deposited on
-  ChemRxiv under CC BY 4.0 together with a Zenodo snapshot of the tagged repository. It is not prior art
-  until it is deposited, and it will document the electron-transfer chemistry of the cell, not the
-  synergies of §1. ⚠️ **Corrected 2026-10-04:** earlier revisions called it a peer-reviewed article; the
-  journal route is dormant, and nothing has yet been deposited
-  ([`00_01 §8`](../../00_01_Vision_Mission_and_Roadmap.md)).
+- ⚠️ **Corrected 2026-12-22:** the preprint of Article 1 that earlier revisions listed here will not be deposited (decision
+  of 2026-11-22, [`00_02 §2.1`](../../00_02_Academic_Integration_and_IP.md)); it never was prior art. The anchors of this disclosure are the two
+  above ([`00_01 §8`](../../00_01_Vision_Mission_and_Roadmap.md)).
 
 Together the first two create **citable prior art** for the combination disclosed above (the preprint, once
 deposited, adds an independently dated record for the cell chemistry), which should prevent a

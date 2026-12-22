@@ -472,7 +472,7 @@ RSpec.describe DocsLinter do
         "01_02_Ti", "ростер — дзеркало, правити в домі (Cursor/Copilot)\n")).to be_empty
     end
 
-    # The exception's form — ⚖️ founder 2026-10-11 (00_02 §2.1): a preprint's AI-use disclosure must name its tools. Both
+    # The exception's form — ⚖️ founder 2026-10-11 (00_06 §3): a preprint's AI-use disclosure must name its tools. Both
     # negative halves are load-bearing: the rest of the same file, and the same heading in another file, must still go red.
     # The methods paper carries that section (arXiv moderation policy, ⚖️ 2026-11-08); a near-miss basename
     # stays red, so the key cannot quietly widen into a prefix match.
