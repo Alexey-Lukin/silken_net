@@ -16,12 +16,12 @@
 
 CSV, рядок на читання: chip,stage,point,pass,kind,bx_mT,by_mT,t_C[,t_ref_C]
   stage — before | after (термоцикли, аркуш §3 крок 7) · point — УСТАВКА, °C (друга +25 — «25b») · pass — номер проходу
-  kind  — scan (шкала рухається) | zero (шкалу відведено до жорсткого упора, від датчика до найближчого блока
-          ≥ 80 мм: на 24 мм від неї ще ≈ 0.3 мТ, і кожен міліметр неточності це міняє — друкує --selftest)
+  kind  — scan (шкала рухається) | zero (шкалу відведено — вздовж ходу чи по нормалі — до жорсткого упора, від датчика до
+          найближчого блока ≥ 80 мм: на 24 мм від неї ще ≈ 0.3 мТ, і кожен міліметр неточності це міняє — друкує --selftest)
   t_C   — ВЛАСНИЙ датчик температури чипа · t_ref_C — еталон
 Читати в режимі XYX (MAG_CH_EN = 8h) чи YXY: пара береться псевдоодночасно, інакше рух додає фазу. Кожен прохід — 20 мм,
-≥ 100 читань на період (рідший чи коротший буде відхилено), з ТІЄЇ САМОЇ поділки головки; поділку записати:
-прохід, що почався на цілий період далі, скрипт від правильного не відрізнить.
+≥ 100 читань на період (рідший чи коротший буде відхилено), з ТОГО САМОГО місця (жорсткий упор чи та сама поділка
+головки; записати): прохід, що почався на цілий період далі, скрипт від правильного не відрізнить.
 
 Зміщення судиться за двома входами поруч: нульове поле (сам датчик) і центр еліпса (датчик разом зі сталим полем шкали —
 `b_i` аркуша §1). Розійшлись вироки — це питання founder-у, а не вибір скрипта.
@@ -243,18 +243,31 @@ NOISE_MT = 0.0175                                   # §5.7 NRMS X, Y при Con
 STEP = 0.05                                         # мм, сітка таблиці
 
 
-def block_field(x: float, z: float) -> tuple[float, float]:
-    """Поле одного блока на осі ряду, мТ: дві рівномірно заряджені грані; x — уздовж ряду, z — над верхньою гранню."""
+def block_field(x: float, z: float, y: float = 0.0) -> tuple[float, float]:
+    """Поле одного блока, мТ: дві рівномірно заряджені грані; x — уздовж ряду, z — над верхньою гранню, y — вбік від осі ряду."""
     w, length, thick = BLOCK
     bx = bz = 0.0
     for depth, q in ((z, 1), (z + thick, -1)):
         for i, u in enumerate((x + w / 2, x - w / 2)):
-            for j, v in enumerate((length / 2, -length / 2)):
+            for j, v in enumerate((y + length / 2, y - length / 2)):
                 r, sg = math.sqrt(u * u + v * v + depth * depth), q * (-1) ** (i + j)
                 bx -= sg * math.log(r + v)
                 bz += sg * math.atan2(u * v, depth * r)
     k = 1000 * BR_T / (4 * math.pi)
     return k * bx, k * bz
+
+
+def abreast(y: float) -> tuple[float, float]:
+    """Амплітуди X і Y чипа, що стоїть на `y` мм убік від осі рівної шкали: перша гармоніка на двох періодах посередині."""
+    n, k, acc = 160, 2 * math.pi / PERIOD_MM, [[0.0, 0.0], [0.0, 0.0]]
+    for i in range(n):
+        s = (2 * i / n - 1) * PERIOD_MM
+        for b in range(BLOCKS):
+            x, sign = s - (b - (BLOCKS - 1) / 2) * BLOCK[0], 1 if b % 2 else -1
+            for ch, v in enumerate((block_field(x, GAP_MM - SPLIT_MM, y)[0], block_field(x, GAP_MM, y)[1])):
+                acc[ch][0] += sign * v * math.cos(k * s) * 2 / n
+                acc[ch][1] += sign * v * math.sin(k * s) * 2 / n
+    return math.hypot(*acc[0]), math.hypot(*acc[1])
 
 
 class Scale:
@@ -277,9 +290,10 @@ class Scale:
         a, b = self.table[int(i)], self.table[int(i) + 1]
         return a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])
 
-    def stray(self, away: float) -> tuple[float, float]:
-        """Що лишається від шкали, відведеної по нормалі на `away` мм."""
-        parts = [block_field(-(n - (BLOCKS - 1) / 2) * BLOCK[0], GAP_MM + away) for n in range(BLOCKS)]
+    def stray(self, away: float, along: bool = False) -> tuple[float, float]:
+        """Що лишається від шкали, відведеної на `away` мм: по нормалі або вздовж ходу (тоді `away` — до найближчого блока)."""
+        dx, dz = (away + BLOCKS * BLOCK[0] / 2, 0.0) if along else (0.0, away)
+        parts = [block_field(-dx - (n - (BLOCKS - 1) / 2) * BLOCK[0], GAP_MM + dz) for n in range(BLOCKS)]
         return tuple(sum(m * p[k] for m, p in zip(self.m, parts, strict=True)) for k in (0, 1))
 
 
@@ -341,7 +355,7 @@ def rough(rng, um: float):
     return lambda s: um / 1000 * math.sin(2 * math.pi * s / wave + phase)
 
 
-def synth(rng, chip: dict, after: dict | None = None, gap=None, away: float = 80.0, stop: float = 1.0) -> list:
+def synth(rng, chip: dict, after: dict | None = None, gap=None, away: float = 80.0, stop: float = 1.0, along: bool = False) -> list:
     """Сеанс одного чипа; шкалу щоразу відводять на `away` мм до упора з повторюваністю `stop` мм."""
     scale, rows = Scale(rng), []
     plan = [("before", p) for p in ("25", "-30", "-15", "0", "15", "25b", "40", "60")] + [("after", p) for p in ("-30", "25", "60")]
@@ -352,7 +366,7 @@ def synth(rng, chip: dict, after: dict | None = None, gap=None, away: float = 80
         for n, back in enumerate((False, True)):
             for x, y in zip(*hand_sweep(rng, scale, c, t, back=back, gap=gap and gap(rng)), strict=True):
                 rows.append({**base, "pass": str(n), "kind": "scan", "bx_mT": x, "by_mT": y})
-        left = tuple(hot(t) * v for v in scale.stray(away + rng.gauss(0, stop)))
+        left = tuple(hot(t) * v for v in scale.stray(away + rng.gauss(0, stop), along))
         for _ in range(300):
             x, y = reading(rng, left, c, t)
             rows.append({**base, "pass": "z", "kind": "zero", "bx_mT": x, "by_mT": y})
@@ -444,6 +458,24 @@ def selftest() -> int:
             checks.append((label, False))
         except BadPass:
             checks.append((label, True))
+    # оснастка (аркуш dendro_cal_fixture_sheet): шкала відходить тим самим ходом, і плати стоять поруч на її ширині
+    side = {d: [1000 * c for c in even.stray(d, along=True)] for d in (24, 25, 80, 81)}
+    print("  поле самої шкали, відведеної ВЗДОВЖ ходу, до найближчого блока: " + " · ".join(
+        f"{d} мм — {math.hypot(*side[d]):.0f} мкТл, ще міліметр — {math.dist(side[d], side[d + 1]):.1f}" for d in (24, 80)))
+    along = [verdict(LINEAR, along=True)[zero] for _ in range(4)]
+    print(f"  залишок зміщення справного чипа, 80 мм уздовж ходу: до {1000 * max(x['offset_mT'] for x in along):.0f} мкТл")
+    checks.append(("на 80 мм уздовж ходу поле шкали менше, ніж по нормалі, і справний чип проходить А",
+                   math.hypot(*side[80]) < math.hypot(*left[80]) and math.dist(side[80], side[81]) < math.dist(left[80], left[81]) and all(x["A"] for x in along)))
+    mid, shift = abreast(0.0), {}
+    print(f"  чипи поруч на шкалі завширшки {BLOCK[1]:.0f} мм, вбік від її осі (хибний крок — від бічного зсуву шкали на 0.1 мм):")
+    for y in (4.6, 7.2):
+        (ax, ay), (bx, by), here = abreast(y - 0.05), abreast(y + 0.05), abreast(y)
+        shift[y] = min(here) / min(mid), um_per_k(0, 0, 1, bx / by - ax / ay, 0)
+        print(f"    {y} мм: поле {100 * (shift[y][0] - 1):+.1f} %, крок {shift[y][1]:.2f} мкм")
+    checks += [("три плати з кроком 4.6 мм бачать те саме поле до 0.5 %, а 0.1 мм убік з'їдає менш як десяту правила Б",
+                0.995 < shift[4.6][0] < 0.999 and budget / 50 < shift[4.6][1] < budget / 10),
+               ("крайня з п'яти (крок 3.6 мм) втрачає 4–6 % поля", 0.94 < shift[7.2][0] < 0.96),
+               ("на 24 мм уздовж ходу справний чип А не проходить", any(not verdict(LINEAR, away=24.0, along=True)[zero]["A"] for _ in range(4)))]
     for name, ok in checks:
         print(("  ✓ " if ok else "  ✗ ") + name)
     return 0 if all(ok for _, ok in checks) else 1
