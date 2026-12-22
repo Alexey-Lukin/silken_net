@@ -100,7 +100,7 @@ def main() -> int:
             per = []
             for e in grid:
                 sf, k = soderberg(amp, mean[e], se, sy)
-                # raw (00_07 HW.43 «68 → 86»): 87 · 92 · 102 · 103 · 104 · 116 read these k and SF and compute from them,
+                # raw (00_07 HW.43 «68 → 86»): 87 · 102 · 103 read these k and SF and compute from them (92 · 104 · 116 did until Б2),
                 # and docs round them DIRECTIONALLY — a cache rounded here decides the side (in-silico §When Modifying #6 · #43)
                 per.append({"offset_um": e, "mean_MPa": mean[e], "sf_wire": sf, "k_break_even": k})
             for a, b in pairwise(per):

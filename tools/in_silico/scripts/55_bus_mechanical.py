@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
 HW.34 — Mechanical check of the central bus rod (buckling + sway fatigue), the second-half de-risk of
-the monolithic-bus idea after the thermal bridge (script 54).
+the monolithic-bus idea after the thermal bridge (`54`, cut by Б2).
 
 A monolithic Ti bus rises from the anode shank, through the PEEK gap and the cathode bore, to the pogo pad.
 

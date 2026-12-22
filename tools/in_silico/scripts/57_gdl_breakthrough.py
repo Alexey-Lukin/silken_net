@@ -62,7 +62,7 @@ DECLARED CEILINGS:
     proves the ratio stays strictly below 1 over ALL glucose), which makes the O2 DEMAND lower and the
     supply margin below LARGER. The ceiling is therefore the conservative input for this question,
     and the margin conclusion is strengthened by it, not exposed to it. ⛔ The opposite would hold
-    for any question where the current is the OUTPUT (`30`/`30b`/`31`), which is why those carry the
+    for any question where the current is the OUTPUT (`30`/`30b`/`31`, cut by Б1), which is why those carried the
     bracket and this one carries a sign (§When Modifying #10).
 """
 from __future__ import annotations

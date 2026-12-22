@@ -4,7 +4,7 @@
 the machine leg split off the measurement leg when the crown pause was lifted for measurements, founder 2026-10-13).
 
 QUESTION. HW.43 asks whether each contact/spring part of the stack sits below its endurance limit under the sway cycle
-budget (`62`). For the pogo spring, `59` framing B needs the stress amplitude at the REAL sway micro-motion, and the
+budget (`62`). For the pogo spring, framing B of `59` (cut by Б2) needed the stress amplitude at the REAL sway micro-motion, and the
 tree had neither a model nor a measurement of how stem motion reaches the pins (01_02 §2.2, the boundary note).
 
 ANSWER'S FORM (revised 2026-10-13 after the adversarial pass — the first version priced one path as if it were all).
@@ -21,7 +21,7 @@ Sway reaches the pins along four paths; this file computes two to a number and s
       and the ring's relaxation R(t) is not modelled — and a lift is TAKEN as not undone (conservative for (A): lifted,
       the normal force is L; reseated, 2C − L ≥ L; a lift is likely to stay, because the ledge PEEK creeps under it, `52`,
       and an elastic lift could reseat), so for a weaker clamp the needed reaction is the one left after
-      20 years. ⚠️ Temperature is not modelled HERE (`89` models the clamp over temperature): in the loop lug → ledge → rim → flange the PEEK is squeezed between two
+      20 years. ⚠️ Temperature is not modelled HERE (`89`, cut by Б2, modelled the clamp over temperature): in the loop lug → ledge → rim → flange the PEEK is squeezed between two
       Ti faces over the same span, so cold unloads the clamp and heat raises it, and the ring's own contraction takes
       squeeze in the cold — «L stays ≤ L0» (resin swell raises it too — 02_02 §3.2's swell thresholds are bench limits on free rings) and
       the clamp itself are conditions, not results. Computed: the end-of-life normal force the rim needs, and the O-ring

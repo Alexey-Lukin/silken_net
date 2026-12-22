@@ -12,7 +12,7 @@ budget it eats.
 
 PATHS (rule 15 (a)–(b)). Along Z, between the flange face (the pads; also the rim's datum) and the pins' tips: (1) the
 radome PEEK from the rim face to the pocket floor, H = pocket_floor_over_rim (a PLACEHOLDER, 00_07 HW.29) — up with
-heat; PREMISE: the rim stays seated on the flange face (script 89: a stiff clamp loop unloads in the cold, and a lifted
+heat; PREMISE: the rim stays seated on the flange face (`89`, cut by Б2: a stiff clamp loop unloads in the cold, and a lifted
 rim moves the datum to the lug ledge, where `52`'s residual no longer applies); (2) the stack hanging from that floor — two FR-4 decks (Z CTE, Panasonic R-1755M/V) and the steel standoffs between
 them (⚖️ 2026-10-05, poz. 25: no screws, WA-SMSI «tinned steel», no grade → mild steel, stainless 302 as the other end;
 if the B2B pair beside them bottoms out instead — standoff 8.0 against a mated 8.13 mm, 02_01 — its LCP body sets the
@@ -153,7 +153,7 @@ def main() -> int:
                 lo = nominal_pct - res / travel + comp_hot_pct
                 checks[label] = {"compression_pct_range": [round(lo * 100, 2), round(hi * 100, 2)],
                                  "holds_window": bool(win[0] <= lo and hi <= win[1]),
-                                 # unrounded: 102, 104 and the radome lead below compute from it (in-silico §When Modifying #6)
+                                 # unrounded: 102 and the radome lead below compute from it (104 did until Б2) (in-silico §When Modifying #6)
                                  "margin_um": [(lo - win[0]) * travel * 1e3, (win[1] - hi) * travel * 1e3]}
             per[cname] = {"gap_um_cold": round(cold_um, 1), "gap_um_hot": round(hot_um, 1),
                           "stroke_um_cold": round(s_cold, 1), "stroke_um_hot": round(s_hot, 1), "window": checks}

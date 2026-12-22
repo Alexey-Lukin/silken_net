@@ -369,7 +369,7 @@ def main() -> int:
             ks = {c: soderberg_k(amp86, mean86, v["F_amp"], v["F_mean"], area_w, row86) for c, v in cases.items()}
             g_cyc = gentle.cycle(sh * shift_lo * 1e-3 / 2.0, sh * shift_lo * 1e-3 / 2.0)
             k_sway = [ks["sway_reversed"], ks["sway_one_sided"]]
-            # seam k and the forces unrounded: 103, 104 and the cache-integrity test compute from them, the verdict rounds
+            # seam k and the forces unrounded: 103 and the cache-integrity test compute from them (104 did until Б2), the verdict rounds
             # once, up (in-silico §When Modifying #6)
             grid[f"{sh:g}"] = {"adverse": {c: {"F_amp_N": v["F_amp"], "F_mean_N": v["F_mean"],
                                                "wall_or_slip_reached": v["capped"],

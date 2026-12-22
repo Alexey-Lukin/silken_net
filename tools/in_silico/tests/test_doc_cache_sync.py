@@ -1740,7 +1740,7 @@ def _literal_in_code(symbol: str):
 
 # ── doc↔code: the press-fit case a contractor EXECUTES carries constants.py numbers (00_07 HW.26) ──
 # The calibration case (Додаток 3, UA + EN twins) and the FEA/Prony request quote the assembly
-# temperature, the cold extreme and the fit band of `lib/constants.py` — the inputs of `56` and of
+# temperature, the cold extreme and the fit band of `lib/constants.py` — the inputs of the cut `56` (Б2) and of
 # THERMAL_STRESS_REPORT §4 (`thermal_interference(T_FOREST_MIN_C, T_ASSEMBLY_C, …)`). Their only guard
 # was «звірити вручну перед відправкою» — a human check that fires once, on dispatch day. The geometry
 # half of the same documents is pinned by `scripts/cem_canon_sync.rb`; this is the temperature half.
@@ -1803,7 +1803,7 @@ def test_press_fit_case_mirrors_constants(label, doc_rel, pattern, expected):
     (the assembly 20 °C, the cold −30 °C, the warm +40 °C, the 5–34 µm diametral band, its radial max).
     CANNOT catch: whether the constants are right (−30 °C is the Cherkasy winter extreme by declaration,
     the band is H7/r6 mislabelled H7/s6 — `constants.py` says so), nor the computed 17.9 MPa / 27.6 µm
-    results, which follow from these inputs through `56` and have no pin here. A reworded sentence shows
+    results, which followed from these inputs through `56` (cut by Б2) and have no pin here. A reworded sentence shows
     up as «anchor not found» — re-anchor, never loosen the pattern to a bare number.
     """
     matches = re.findall(pattern, doc(doc_rel))
@@ -1814,14 +1814,15 @@ def test_press_fit_case_mirrors_constants(label, doc_rel, pattern, expected):
     for raw, want in zip(got, expected, strict=True):
         assert abs(_to_float(raw.replace(",", ".")) - want()) < 1e-9, (
             f"[{label}] PRESS-FIT DRIFT: {doc_rel} says {raw} but {CONSTANTS} gives {want():g}. "
-            f"The constant is the home (it feeds `56` and THERMAL_STRESS_REPORT §4) — fix the text, "
-            f"or, if the constant moved on purpose, re-run `56` and re-read the case's results first.")
+            f"The constant is the home (it feeds THERMAL_STRESS_REPORT §4) — fix the text; "
+            f"if the constant moved on purpose, the case's results are stale: `56`, which computed them, left with Б2 "
+            f"(tag pre-b2-cut-2026-12-04).")
 
 
 def test_cold_start_constants_mirror_canon():
-    """The 02_03 §1.1 cold-start rows — `VIN(CS)` typ and max, `PIN(CS)` — equal their `lib/constants.py` literals,
-    which `64` reads. CAN catch: an edit to only one side of the mirror, or a µW figure read back as µA. CANNOT catch
-    whether the datasheet revision canon cites is the batch's (00_07 HW.46 measures that)."""
+    """The 02_03 §1.1 cold-start rows — `VIN(CS)` typ and max, `PIN(CS)` — equal their `lib/constants.py` literals
+    (their last script reader, `64`, left with Б2). CAN catch: an edit to only one side of the mirror, or a µW figure read back as µA. CANNOT catch
+    whether the datasheet revision canon cites is the batch's (nobody measures that since HW.46 went to the archive)."""
     text = doc(POWER)
     vin = re.search(r"^\| `VIN\(CS\)` \| \*\*(\d+) мВ\*\* \| \*\*(\d+) мВ\*\* \|", text, re.M)
     pin = re.search(r"^\| `PIN\(CS\)` \| \*\*(\d+) мкВт\*\* \|", text, re.M)

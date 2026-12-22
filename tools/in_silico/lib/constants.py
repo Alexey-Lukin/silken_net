@@ -50,7 +50,7 @@ J_MAX_25C_SD = 87e-6         # A/cm² — 1σ of the asymptote above, PROPAGATED
 # bars rather than typed: j_max = j20 × (K_M + 20)/20 with j20 = 520 ± 20 µA/cm² and K_M = 13.9 ± 3.1 mM
 # ⇒ σ = √((∂/∂j20 · 20)² + (∂/∂K_M · 3.1)²) = √((1.695·20)² + (26·3.1)²) ≈ 87 µA/cm². The K_M term
 # dominates (80.6 of the 87), which is worth knowing: the asymptote is uncertain mostly because the
-# affinity is, not because the density is. Consumed by the Monte-Carlo sweep (`30b`).
+# affinity is, not because the density is. Its consumer, the Monte-Carlo sweep `30b`, left with Б1.
 KM_GLUCOSE = 13.9            # mM — K_M^app of dgrGcGDH, Zafar 2012 Table 1 (13.9 ± 3.1), the SAME fit
 # that yields J_MAX_25C above: the pair must move together, since the asymptote is derived through it.
 # ⚠️ It is an APPARENT constant of the immobilised electrode, not of the free enzyme — it carries the
@@ -90,9 +90,11 @@ ETA_BQ = 0.68                 # BQ25570 boost efficiency at P_EBFC≈15 µW — 
 # 325 mV = 0.65 × 500 mV (MPPT fraction × the retired «V_OC ≥ 500» claim) and 15 µW has
 # no traceable source (born with the rest of 02_03 §9 in the initial commit; equals
 # P_IN(CS) TYP). V_OP above (0.5 V) is the OTHER model's guess (≈0.65 × 0.77 V OCV).
-# Both wait for the HW.13 lab P-V curve (Stage-2 coin, not the bench) — do not reconcile them by editing either.
+# The HW.13 lab P-V curve both waited for will not be measured (the cell left the product, П1; HW.13 archived 2026-11-23),
+# so they stay two named readings — do not reconcile them by editing either. `110` reads V_OP as its adverse η corner.
 # ── BQ25570 cold-start thresholds — MIRRORS of 02_03 §1.1 (SLUSBH2G §6.5); edit there, not here.
-# They are the Stage-2 coin ACCEPTANCE gates (01_03 §3.5), consumed by script 40; the R_int ceiling
+# They were the Stage-2 coin ACCEPTANCE gates (01_03 §3.5); the coin and the scripts that read them left with Б1 and Б2,
+# and only the canon mirror test reads them now. The R_int ceiling
 # R_int ≤ (V_OC − VIN(CS)) × VIN(CS) / PIN(CS) is derived in 02_03 §1.5. VIN(CS) has no MIN column,
 # so MAX is the guaranteed threshold — the V_OC gate is ratified on it (⚖️ founder 2026-09-27). ──
 BQ25570_VIN_CS_TYP_MV = 600.0    # mV
@@ -110,7 +112,7 @@ BQ25570_PIN_CS_UW = 15.0         # µW — a POWER, not 15 µA (02_03 §1.1)
 # ETA_BOOST_TABLE_UW below says η rises with P_IN — a named model axis (02_03 §9.1).
 # And EDLC self-discharge is absent from BOTH (no number yet, §9.3), though +1 µA would
 # outweigh the whole sleep drain.
-# The two other readings of 02_03 §9.1 (mirrors — edit there, not here; 109 reads both, 00_07 HW.54): the text under its
+# The two other readings of 02_03 §9.1 (mirrors — edit there, not here; `110` reads both, 00_07 HW.54): the text under its
 # table puts the boost on the steep low-current rise at «~20-30 % на 10 µA» (SLUSBH2G Figs 4-7, read by eye), and the
 # table itself runs at V_OP 325 mV — the OTHER unreconciled V_OP guess beside V_OP above (⛔ not merged, ⚖️ 2026-09-10).
 ETA_BQ_10UA_READING = (0.20, 0.30)
@@ -136,8 +138,8 @@ P_SLEEP_VSTOR = 4.18e-6      # W — sleep drain from VSTOR between cycles
 BASELINE_DELTA_T_S = 60      # s — firmware baseline (bio_contract.rb)
 
 # ── Structural alloy candidates — Stage-2 coin bake-off (01_02 §2.5, HW.24) ──
-# Composition (wt%) + mechanical/thermal props feeding the V/Al-release (script 51) + Lamé (script 50)
-# + bus thermal bridge (script 54) comparative. The `spec` field is DOCUMENTATION-ONLY — no script
+# Composition (wt%) + mechanical/thermal props feeding the V/Al-release (script 51) comparative; the Lamé
+# and bus-thermal-bridge comparatives that also read them left with Б2. The `spec` field is DOCUMENTATION-ONLY — no script
 # reads it — but it DOES reach a vendor, via the RFQ tables and the CEM notes that print on the
 # factory drawing, so it is held to the Validation Gate (00_06 §0) like any other outbound claim.
 # 🔴 Every designation below was read against the standard's OWN SCOPE on 2026-09-11 (HW.24), and two
@@ -218,8 +220,8 @@ ALLOY_PROPERTIES = {
 # ── Anchor Ti↔PEEK press-fit & thermal stress (HW.3.IS, frozen Ø11/2 mm — 01_01 §4.2) ──
 # PEEK 450G sleeve press-fit on a Ti shaft. Ti props (α/E/ν/yield) live in ALLOY_PROPERTIES
 # (per-alloy, baseline = Ti-6Al-4V); this block is the PEEK counterpart + the frozen coaxial
-# geometry + assembly temp + the H7/s6 band. Consumed by scripts 50/51 (legacy partials) and
-# the unified thick-wall Lamé (script 56 + lib.mechanics).
+# geometry + assembly temp + the H7/s6 band. Read by the scripts that call
+# lib.mechanics; the unified thick-wall Lamé first built on it (`56`) left with Б2.
 ALPHA_PEEK_1K = 47e-6            # 1/K — PEEK 450G CTE (5.5× Ti). Address (⚖️ founder 2026-11-17, 00_07 HW.26): Rae, LANL
                                  # LA-UR-24-26094 (DOI 10.2172/2377322), Victrex 450G measured −100…+100 °C, Table 2 —
                                  # α(−30) 4.75 · α(20) 4.54 · α(40) 4.50 ×10⁻⁵, forest-window secant 4.616e-5; 47 sits inside

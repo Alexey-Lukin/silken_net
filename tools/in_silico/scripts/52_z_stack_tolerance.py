@@ -135,7 +135,7 @@ RF_ANT_TI_CLEARANCE_MIN = 12.0   # mm — antenna <-> Ti flange Z-clearance, OUR
 # PEEK passes yield there), and (b) the relaxation the press-fit uses is MULTIPLICATIVE (01_01 §4.2), so under it
 # no stress is small enough to skip — everything relaxes by the same fraction. The rim's question is DIMENSIONAL
 # — does it keep its PLACE — and `rim_datum_creep` answers it as a requirement on the bayonet clamp. The lift forces
-# (pogo pair · the generous O-ring bound) and the relaxation live in lib.constants, shared with `50` and `73`.
+# (pogo pair · the generous O-ring bound) and the relaxation live in lib.constants, shared with `73`.
 RIM_SERVICE_YEARS = 20.0         # years — the horizon of the press-fit relaxation the rim inherits (01_01 §4.2, its 20-yr column)
 
 # ── Board budget inputs handed to HW.9 (00_07 HW.33 leg, 2026-09-14) ──

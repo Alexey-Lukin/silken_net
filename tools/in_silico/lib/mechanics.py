@@ -3,8 +3,8 @@
 
 Thick-wall (Lamé) relations for a compliant sleeve (PEEK) shrink-/press-fit on a much stiffer
 shaft (Ti, treated rigid). Pure stdlib (math) — no numpy — so the unit tests stay CI-safe
-(stdlib-only, like test_cache_integrity). Scripts 50/51 hold legacy partial forms of these;
-the unified script 56 uses this core, and the eventual 50/51 retrofit (scope-B) folds onto it.
+(stdlib-only, like test_cache_integrity). The partial form this core
+replaced (`50`) and the unified script first built on it (`56`) left with Б2.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def thick_wall_hoop(delta_radial: float, b: float, c: float, e_mod: float, nu: f
       sigma_vm  von Mises at r=b (plane stress, σ_z ≈ 0)
 
     Rigid-inner contact pressure  P_c = E·δ / (b·[(c²+b²)/(c²−b²) + ν])  (Shigley/RoyMech — the
-    E_shaft ≫ E_sleeve limit of the two-cylinder interference fit; mirrors script 50 contact_pressure).
+    E_shaft ≫ E_sleeve limit of the two-cylinder interference fit).
     Bore hoop  σ_t = P_c·(c²+b²)/(c²−b²)  (Lamé cylinder under internal pressure P_c, free outer).
     """
     ratio = (c * c + b * b) / (c * c - b * b)          # (k²+1)/(k²−1)

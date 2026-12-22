@@ -17,7 +17,7 @@ away from the EBFC-only baseline.
 Model
 -----
 The EBFC-only baseline uses the canon ENERGY-BUDGET model (`02_03` §9.1/§9.2/§9.8 —
-NOT script 30's Michaelis-Menten chemistry model; different "canon numbers", same
+NOT the Michaelis-Menten chemistry model of `30` (cut by Б1); different "canon numbers", same
 underlying delta_t = energy / power form):
 
     delta_t_baseline(P) = E_window / (P * eta_boost)
@@ -203,10 +203,10 @@ def main() -> int:
     print(f"  NOTE — this script's delta_t_baseline (below) is a FULL-WINDOW-FILL time ({EDLC_WINDOW_VSTOR_J:.2f} J),")
     print("  a different quantity from §9.6 Scenario C's ~1.95 h (time to replenish ONE TX cycle's")
     print("  spend). This codebase already carries several non-interchangeable delta_t definitions")
-    print("  (script 30's chemistry model: 172-931 s; 06_08 notes an 8-41x spread among them) —")
+    print("  (the cut chemistry model `30`: 172-931 s; 06_08 notes an 8-41x spread among them) —")
     print("  but ALL THREE pct_shift models below are algebraically INDEPENDENT of E_window's size")
     print("  (it cancels in every ratio), so any delta_t definition of the form E / (P·eta) gives the")
-    print("  same contamination percentage. A definition WITH a sleep term (script 30's, E.63) gives a")
+    print("  same contamination percentage. A definition WITH a sleep term (`30`'s, E.63) gives a")
     print("  HIGHER one — sleep only raises the contamination, so the verdict below is conservative.")
 
     banner("1. Summer baseline (P_gen=15 uW)")

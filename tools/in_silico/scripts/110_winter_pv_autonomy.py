@@ -34,7 +34,7 @@ how high the same requirement climbs. Neither is sufficient: everything under WH
       85–90 %, comes «only from ~1 mA». A PV cell's input voltage is not the EBFC's and the canon gives no η at it, so
       the one bound that holds at any input is the cap: the favourable corner takes η = 0.90 everywhere. The adverse
       corner keeps the EBFC's anchors at lib's V_OP (0.5 V) on the least efficient step curve they allow (this anchor's
-      bottom; 0 below the first — `109`'s construction); nominal — linear through the intervals' mid-points at §9.1's
+      bottom; 0 below the first — the construction of `109`, cut by Б1); nominal — linear through the intervals' mid-points at §9.1's
       table V_OP (325 mV), flat outside;
   energy per wake (cadence lanes) — E_CYCLE_LOW · E_CYCLE · E_CYCLE_HIGH (02_03 §9.4, lib) at cadence C's FIXED
       interval H = E_CYCLE / (η_BQ · P_GEN − P_sleep) — §9.6's construction;
@@ -235,7 +235,7 @@ def e_max_j(corner: str) -> float:
 
 def eta_anchors_ua() -> list[tuple[float, float, float]]:
     """(input current µA, η low, η high): 02_03 §9.1's ~10 µA reading, then its table (lib holds it in µW at the
-    table's V_OP) as currents, each table point ± its read error — `109`'s anchors."""
+    table's V_OP) as currents, each table point ± its read error — the anchors of `109`, cut by Б1."""
     out = [(I_ETA_10UA, *ETA_BQ_10UA_READING)]
     out += [(p / V_OP_02_03_TABLE, max(0.0, e - ETA_TABLE_READ_ERROR), min(1.0, e + ETA_TABLE_READ_ERROR))
             for p, e in ETA_BOOST_TABLE_UW]

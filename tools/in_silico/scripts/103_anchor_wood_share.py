@@ -71,7 +71,7 @@ as a bracket.
 CAN: give per state and premise the share of the sway shift, its cap at a rigid bark, the seam requirement it implies on
 `102`'s closed form, the bearing stiffness at which each state-2 conclusion is reached at either end of the bond
 bracket, and the tie's depth at which each state-3 conclusion is reached with no bearing; and per premise the (CTE, share)
-front — the configurations no other beats on both — that `104` adds the held travel and the sway on (its ends held to
+front — the configurations no other beats on both — that `104` (cut by Б2) added the held travel and the sway on (its ends held to
 the free sleeve, the largest cap and the CTE floor by a control).
 CANNOT: (1) give the bark bearing's green stiffness or its growth preload, the sleeve's grip in the Ø15 channel, or the
 callus ring's stiffness and depth — all unmeasured, so the bearing and the tie's depth are axes and the tie is taken at
@@ -148,7 +148,7 @@ SHARE_ROWS = (0.25, 0.5)   # `102`'s seam rows the bearing thresholds are taken 
 TIE_RIGID = 1e12           # N/mm — the rigid tie of state 3
 KF_LO, KF_HI = 1e-3, 1e8   # N/mm — the bearing axis a threshold is sought on
 DEPTH_MIN = 0.5            # mm — the shallowest tie below the flange seat the depth axis starts at
-FRONT_STEP = 0.005         # the share step the (CTE, share) front is kept at (`104` bounds what falls between)
+FRONT_STEP = 0.005         # the share step the (CTE, share) front is kept at (`104`, cut by Б2, bounded what falls between)
 FE_STEP = 0.5              # mm — the element of the control chain; its tie depths and section boundaries sit on nodes
 
 
@@ -614,9 +614,9 @@ def main() -> int:
                          "holds_only_deeper_than_mm": None if "deepest" in dep or all(v is None for v in dep)
                          else max(v for v in dep if v is not None)}
         # the (CTE, share) pairs no other configuration beats on both — over the bearing, tie, bond, tie depth and bond depth
-        # grids. `104` adds the held travel at the CTE to the sway at the share; both rise (the travel in the CTE above its sign change, the sway in the share),
+        # grids. `104` (cut by Б2) added the held travel at the CTE to the sway at the share; both rise (the travel in the CTE above its sign change, the sway in the share),
         # so their sum's maximum over these configurations lies on this front, whose top end is the free sleeve (share 0).
-        # Kept every FRONT_STEP of share: a dropped point lies in the box of two kept neighbours, so `104` bounds the sum
+        # Kept every FRONT_STEP of share: a dropped point lies in the box of two kept neighbours, so `104` bounded the sum
         # from above by each kept CTE with the NEXT kept share
         pts = []
         d_front = sorted({*grid_d, *(d for ds in depths.values() for d in ds)})

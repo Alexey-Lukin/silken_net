@@ -103,7 +103,7 @@ LEGACY_CACHE = KINETICS_DIR / "thermal_penetration.json"
 
 # ─────────────────────────── Material properties ───────────────────────────
 # lambda: W/m·K · rho: kg/m³ · cp: J/kg·K.  One-Home note: lambda_Ti and rho_Ti come from
-# lib.constants ALLOY_PROPERTIES (script 54 keeps a local copy — not repeated here).
+# lib.constants ALLOY_PROPERTIES.
 LAMBDA_TI = ALLOY_PROPERTIES["Ti-6Al-4V"]["lambda_W_mK"]      # 6.7 (01_01 §4.1)
 RHO_TI = ALLOY_PROPERTIES["Ti-6Al-4V"]["rho_kg_m3"]           # 4430
 # cp_Ti is NOT in lib.constants; 526.0 is the value implied by the committed legacy cache
@@ -112,12 +112,12 @@ RHO_TI = ALLOY_PROPERTIES["Ti-6Al-4V"]["rho_kg_m3"]           # 4430
 CP_TI = 526.0
 LAMBDA_PEEK = 0.25       # PEEK 450G (01_01 §4.1 / Victrex datasheet); no home in lib.constants
 RHO_PEEK, CP_PEEK = 1320.0, 1340.0        # Victrex 450G typical
-LAMBDA_AIR = 0.026       # still air (script 54 uses the same value)
+LAMBDA_AIR = 0.026       # still air
 # Bark: the canon gives lambda_bark ~= 0.05-0.10 (01_01 §4.1). Dead outer bark (periderm) is the
 # tree's own fire shield; the living inner bark is water-laden and conducts like wet tissue.
 LAMBDA_BARK_DEAD, RHO_BARK_DEAD, CP_BARK_DEAD = 0.10, 450.0, 1500.0
 LAMBDA_PHLOEM, RHO_PHLOEM, CP_PHLOEM = 0.25, 800.0, 2800.0
-# Wet sapwood — same values as script 54 (FPL Wood Handbook, MC > 60 %), kept consistent on purpose.
+# Wet sapwood (FPL Wood Handbook, MC > 60 %).
 LAMBDA_WOOD, RHO_WOOD, CP_WOOD = 0.30, 900.0, 2500.0
 LAMBDA_WOOD_SWEEP = (0.20, 0.30, 0.40, 0.50)
 
@@ -145,7 +145,7 @@ L_A_INSERT = 30.0        # Zone-1 shank insertion at the time of THIS run — th
                          # The sign run is reproducible, not a remembered number: `--insertion-from-lock` re-runs this model at
                          # the lock's shank and writes its own cache (`.g1_insertion.json`, no plot), never this record. Live
                          # readers of the shank → the lock manifest, never this constant.
-L_C_INSERT = 14.0        # Zone-3 shank insertion (placeholder, 00_07 HW.8.9, script 54)
+L_C_INSERT = 14.0        # Zone-3 shank insertion (placeholder, 00_07 HW.8.9)
 L_GYROID = 40.0          # Zone-1 gyroid in sapwood — cem/anchor_zone1.pine.json (canon 30-50)
 POROSITY_GYROID = 0.65   # 01_01 §5.2 nominal (⚖️ 2026-09-17; the shop band is 60-70 %, judged on the whole part)
 

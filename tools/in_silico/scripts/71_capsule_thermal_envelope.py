@@ -242,7 +242,7 @@ def main() -> int:
             for k in WIND_K:
                 t_cap = solve_t_cap(h["t_air"], q, a_exp, d_m, k * h["u10"])
                 i = int(np.argmax(t_cap))
-                # unrounded: 89 computes from the hottest hour, this script's verdict from its differences and margins
+                # unrounded: this script's verdict computes from its differences and margins (89, which read the hottest hour, left with Б2)
                 # (in-silico §When Modifying #6)
                 hot[case][f"{alpha:.2f}"][f"{k:.1f}"] = {
                     "t_cap_max_c": float(t_cap[i]),
