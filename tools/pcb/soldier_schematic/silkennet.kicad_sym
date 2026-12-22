@@ -705,7 +705,7 @@
 				)
 			)
 		)
-		(property "Description" "N-MOSFET 20 V, X2-DFN0806-3; pad numbers = land pattern of tools/pcb/hw12_dmn2990ufa_breakout"
+		(property "Description" "N-MOSFET 20 V, X2-DFN0806-3; pad numbers = land pattern of the HW.12 breakout, git tag pre-b3-dead-cut-2026-12-22"
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)

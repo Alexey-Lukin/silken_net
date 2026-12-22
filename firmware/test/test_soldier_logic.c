@@ -4726,15 +4726,6 @@ TEST(test_adc_vdda_no_wraparound_into_live_window) {
     ASSERT_EQ(Adc_Vdda_Mv(1, 1500), 0);
 }
 
-TEST(test_adc_pin_full_scale) {
-    ASSERT_EQ(Adc_Pin_Mv(4095, 3300), 3300);
-}
-
-TEST(test_adc_pin_two_thirds) {
-    /* 3000 × 2730/4095 = 2000 mV exactly. */
-    ASSERT_EQ(Adc_Pin_Mv(2730, 3000), 2000);
-}
-
 TEST(test_adc_temp_wire_failed_read_is_sentinel) {
     /* [FW.50 · FW.66 (Б)] A failed read is «not measured», never the °C the formula makes
      * out of a raw zero (ARCH.102). */
@@ -4795,25 +4786,6 @@ TEST(test_adc_temp_ref_trusts_only_a_live_vdda) {
     ASSERT_EQ(Adc_Temp_Ref_Mv(3901), 3300);
     /* Real 20 °C on a true 3.3 V rail, VREFINT wrongly says 4.0 V: trusted, it reads 82 °C. */
     ASSERT_EQ(Adc_Temp_C(912, Adc_Temp_Ref_Mv(4000), TS_CAL1_TYP, TS_CAL2_TYP), 20);
-}
-
-TEST(test_adc_pin_zero) {
-    ASSERT_EQ(Adc_Pin_Mv(0, 3300), 0);
-}
-
-TEST(test_adc_raw_to_mv_direct) {
-    /* div 1:1 (no divider) at full scale → VDDA. */
-    ASSERT_EQ(Adc_Raw_To_Mv(4095, 1500, 1500, 1, 1), 3300);
-}
-
-TEST(test_adc_raw_to_mv_divider_2to1) {
-    /* Vcap 4400 mV through a 2:1 divider → pin 2200 mV (adc 2730 @ VDDA 3300),
-     * scaled back ×2 → 4400 mV. */
-    ASSERT_EQ(Adc_Raw_To_Mv(2730, 1500, 1500, 2, 1), 4400);
-}
-
-TEST(test_adc_raw_to_mv_div_by_zero_guard) {
-    ASSERT_EQ(Adc_Raw_To_Mv(2048, 1500, 1500, 1, 0), 0);
 }
 
 TEST(test_fw50_raw_count_is_not_mv) {
@@ -5597,18 +5569,12 @@ int main(void)
     RUN(test_adc_vdda_live_window_is_inclusive);
     RUN(test_adc_vdda_outside_live_window_is_unmeasured);
     RUN(test_adc_vdda_no_wraparound_into_live_window);
-    RUN(test_adc_pin_full_scale);
-    RUN(test_adc_pin_two_thirds);
     RUN(test_adc_temp_wire_failed_read_is_sentinel);
     RUN(test_adc_temp_wire_measured_never_hits_sentinel);
     RUN(test_adc_temp_follows_measured_vdda);
     RUN(test_adc_temp_guards_see_real_temperature);
     RUN(test_adc_temp_unmeasured_vdda_is_not_a_temperature);
     RUN(test_adc_temp_ref_trusts_only_a_live_vdda);
-    RUN(test_adc_pin_zero);
-    RUN(test_adc_raw_to_mv_direct);
-    RUN(test_adc_raw_to_mv_divider_2to1);
-    RUN(test_adc_raw_to_mv_div_by_zero_guard);
     RUN(test_fw50_raw_count_is_not_mv);
 
     printf("\n  FW.49 wall-clock delta/elapsed guards:\n");

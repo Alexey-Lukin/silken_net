@@ -55,7 +55,7 @@
 # Символів кламп- і ключ-деталей KiCad не має — вони будуються тут із таблиць пінів (`OWN_SYMBOLS`):
 #   • TLV840N…PL — SNVSBC3C Figure 6-3; NC 4 і 5 на GND — «Recommended connection to GND» паспорта;
 #   • TPS22860 — SLVSD04 §6; NC 3 вільний (паспорт землі не просить);
-#   • DMN2990UFA — графіка стокового Q_NMOS, номери — землі `tools/pcb/hw12_dmn2990ufa_breakout` (1 G · 2 S · 3 D):
+#   • DMN2990UFA — графіка стокового Q_NMOS, номери — землі мікроплати HW.12 (тег pre-b3-dead-cut-2026-12-22; 1 G · 2 S · 3 D):
 #     паспорт DS35765 падів не нумерує, а його мітка Pin#1 стоїть на СТОКУ — тож «pin 1» виробника ≠ наш пад 1;
 #   • TCXO NT2016SF — NDK ETS11B-07527 стор. 5/11 «Terminal land connections»: #1 N/C або GND («ground recommended» —
 #     тож на GND) · #2 GND · #3 OUTPUT · #4 VCC.
@@ -303,12 +303,12 @@ OWN_SYMBOLS = {
                                [ "5", "VBIAS", :power_in, :left, 0 ], [ "6", "ON", :input, :left, -2.54 ] ])
   },
   # DS35765 Rev. 3-2 падів не нумерує: креслення корпусу (стор. 5) несе лише мітку Pin#1 — і вона на ВЕЛИКОМУ
-  # паді, тобто на стоку. Номери тут — конвенція землі `tools/pcb/hw12_dmn2990ufa_breakout` (1 = G, 2 = S, 3 = D):
+  # паді, тобто на стоку. Номери тут — конвенція землі мікроплати HW.12 (тег pre-b3-dead-cut-2026-12-22; 1 = G, 2 = S, 3 = D):
   # символ мусить говорити мовою того футпринта, з яким ключ ставитимуть.
   "DMN2990UFA" => lambda {
     Own.nmos("DMN2990UFA", numbers: { "G" => "1", "S" => "2", "D" => "3" },
                            datasheet: "https://www.diodes.com/assets/Datasheets/DMN2990UFA.pdf",
-                           description: "N-MOSFET 20 V, X2-DFN0806-3; pad numbers = land pattern of tools/pcb/hw12_dmn2990ufa_breakout")
+                           description: "N-MOSFET 20 V, X2-DFN0806-3; pad numbers = land pattern of the HW.12 breakout, git tag pre-b3-dead-cut-2026-12-22")
   },
   # NDK ETS11B-07527 (NT2016SF, Spec. No. END5875A) стор. 5/11 «Terminal land connections»: #1 N/C or GND (ground
   # recommended) · #2 GND · #3 OUTPUT · #4 VCC. Пін 1 — `passive`, бо паспорт радить землю. Футпринт не названо:
@@ -675,7 +675,7 @@ def build_power(counter)
             note: "pull-down затвора: нижче VPOR 0.7 В вихід TLV840 не визначено, а VGS(th) min ключа 0.4 В")
   s.shunt([ "RDUMP1", "22k", { bom: pos14, note: "R_dump — рекомендація шортлиста ovp_clamp_shortlist §5, не присуд" } ],
           [ "#{OWN_LIB}:DMN2990UFA", "Q1", "DMN2990UFA (кандидат)",
-            { bom: pos14, sim: false, note: "#{candidate} · номери пінів — землі tools/pcb/hw12_dmn2990ufa_breakout", tag_at: [ 6.35, -1.27 ] } ],
+            { bom: pos14, sim: false, note: "#{candidate} · номери пінів — землі мікроплати HW.12 (тег pre-b3-dead-cut-2026-12-22)", tag_at: [ 6.35, -1.27 ] } ],
           top: "VSTOR", mid: "CLAMP_DRAIN", gate: "CLAMP_GATE", x: 355.6, y: 93.98)
 
   # Ключ Vcap-sense поз. 23 (docs/02_01 §3.1): VIN і VBIAS — від VSTOR, ON — GPIO, дільник — на окремий ADC-пін.

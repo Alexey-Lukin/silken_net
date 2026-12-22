@@ -11,10 +11,8 @@
  * накопичувачем: у вузлі на первинному елементі канал стану елемента — сама
  * VDDA (03_01 §1.4).
  *
- * Формули (STM32WLE5, RM0461):
+ * Формула (STM32WLE5, RM0461):
  *   VDDA       = VREFINT_CAL_MV × VREFINT_CAL / VREFINT_DATA
- *   V_pin(мВ)  = VDDA × ADC_DATA / 4095
- *   V_node(мВ) = V_pin × (R_top + R_bot) / R_bot      ← дільник (каналу з ним у вузлі немає)
  *
  * VREFINT_CAL — заводська константа @0x1FFF75AA, на STM32WL зміряна при
  * Vref+ = 3.3 В і 30 °C (`VREFINT_CAL_VREF` = 3300 у вендорському
@@ -31,7 +29,6 @@
 #include <stdint.h>
 
 #define ADC_VREFINT_CAL_MV    3300u          /* мВ — Vref+ заводської каліброванки WL */
-#define ADC_FULL_SCALE_12BIT  4095u          /* 2^12 − 1 */
 #define ADC_VREFINT_CAL_ADDR  0x1FFF75AAUL   /* uint16_t factory cal (firmware-only) */
 
 /* VDDA, за якої МК фізично живий: 1.8 В — нижня робоча, 3.9 В — абсолютний максимум (DS13105
@@ -49,28 +46,6 @@ static inline uint16_t Adc_Vdda_Mv(uint16_t vrefint_raw, uint16_t vrefint_cal)
     uint32_t mv = ((uint32_t)ADC_VREFINT_CAL_MV * vrefint_cal) / vrefint_raw;
     if (mv < ADC_VDDA_LIVE_MIN_MV || mv > ADC_VDDA_LIVE_MAX_MV) return 0u;
     return (uint16_t)mv;
-}
-
-/* Напруга на піні (мВ) для сирого відліку, за зміряною опорною VDDA. */
-static inline uint16_t Adc_Pin_Mv(uint16_t adc_raw, uint16_t vdda_mv)
-{
-    return (uint16_t)(((uint32_t)vdda_mv * adc_raw) / ADC_FULL_SCALE_12BIT);
-}
-
-/*
- * Повний ланцюг: сирий відлік → реальна напруга вузла (мВ), VREFINT-калібрована
- * й повернена через резистивний дільник. div_num/div_den = (R_top+R_bot)/R_bot —
- * ПАРАМЕТР, а не запечена константа. Каналу з дільником у вузлі на первинному
- * елементі немає (03_01 §1.4); прямий канал без дільника:
- * div_num = div_den = 1.
- */
-static inline uint16_t Adc_Raw_To_Mv(uint16_t adc_raw, uint16_t vrefint_raw,
-                                     uint16_t vrefint_cal,
-                                     uint16_t div_num, uint16_t div_den)
-{
-    if (div_den == 0u) return 0u;
-    uint32_t pin = (uint32_t)Adc_Pin_Mv(adc_raw, Adc_Vdda_Mv(vrefint_raw, vrefint_cal));
-    return (uint16_t)((pin * div_num) / div_den);
 }
 
 /* [FW.50 · FW.66 (Б)] «Температуру не виміряно» — байт температури CCM-кадру на невдалому

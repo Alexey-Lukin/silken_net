@@ -244,7 +244,7 @@ def check_stack(low: pcbnew.BOARD, up: pcbnew.BOARD, name: str) -> float | None:
 
 
 def placement(stem: str, board: pcbnew.BOARD, tmp: Path) -> str:
-    """The placement file as hw12_dmn2990ufa_breakout writes it for a fab — KiCad's own `export pos`, in the columns
+    """The placement file for a fab — KiCad's own `export pos`, in the columns
     Designator · Mid X · Mid Y (Y UP) · Layer · Rotation — returned as the very text that goes into fab/, after that text,
     read back as a fab reads it, has put every pad of the pair and every standoff's hole where KiCad has them. A fab
     reads a Bottom part as KiCad's flip of the pattern (top–bottom) turned by Rotation, counter-clockwise seen from
