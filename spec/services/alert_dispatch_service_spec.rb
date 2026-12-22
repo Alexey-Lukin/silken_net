@@ -196,8 +196,8 @@ RSpec.describe AlertDispatchService, type: :service do
       expect(alert_types).to include("fire_detected")
     end
 
-    # ⛔ [FW.50 · ARCH.99] Поле напруги — мВ VDDA за buck'ом, і вердикту «втрата живлення»
-    # з нього немає: низьке значення досяжне лише як нуль відмови АЦП. Вогонь судиться далі.
+    # ⛔ [FW.50 · ARCH.99] Поле напруги — мВ VDDA, шини MCU, і вердикту «втрата живлення» з нього
+    # немає: нижче ~1.8 В досяжний лише нуль відмови АЦП. Вогонь судиться далі.
     it "infers no power loss from the supply field — fire alone fires" do
       log = instance_double(TelemetryLog,
         tree: tree,

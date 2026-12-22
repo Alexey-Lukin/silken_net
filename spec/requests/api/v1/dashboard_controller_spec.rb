@@ -55,8 +55,8 @@ RSpec.describe Api::V1::DashboardController, type: :request do
 
         energy = response.parsed_body["energy"]
         expect(energy).to have_key("avg_voltage")
-        # [ARCH.84/ARCH.99] `status` знято: вердикт про запас енергії на шині,
-        # яку BQ25570 сам і стабілізує, був фабрикацією за конструкцією.
+        # [ARCH.84/ARCH.99] Без `status`: за LDO 3.3 В шина VDDA про запас енергії
+        # мовчить, крім холодного dropout, тож вердикт на ній — фабрикація.
         expect(energy).not_to have_key("status")
       end
     end
@@ -200,15 +200,11 @@ RSpec.describe Api::V1::DashboardController, type: :request do
       expect(response).to have_http_status(:unauthorized)
     end
 
-    # 🔴 [ARCH.84/ARCH.99] Обидва приклади тут ЦЕМЕНТУВАЛИ фабрикацію: вимагали
-    # вердикту «STABLE/LOW_RESERVE» від величини, яка про запас енергії не каже
-    # нічого ЗА КОНСТРУКЦІЄЮ — `latest_voltage_mv` це мВ VDDA, а BQ25570
-    # стабілізує цю шину на 3.3 В, тобто поріг «> 3300» порівнював величину з її
-    # ж регульованим номіналом. Шкалу заряду знято присудом founder ще при
-    # ARCH.99; цей ключ пережив ту хвилю, бо мав НУЛЬ споживачів.
-    #
-    # ⚠️ Найгірший був перший: він вимагав «LOW_RESERVE» на ПОРОЖНІЙ базі, тобто
-    # цементував вердикт про запас енергії там, де телеметрії немає взагалі.
+    # ⛔ [ARCH.84/ARCH.99] Вердикту «STABLE/LOW_RESERVE» не вимагати: `latest_voltage_mv` —
+    # мВ VDDA, а за LDO 3.3 В ця шина про запас енергії мовчить, крім холодного dropout, і
+    # поріг «> 3300» порівнював би величину з її ж регульованим номіналом. Найгірша форма —
+    # «LOW_RESERVE» на ПОРОЖНІЙ базі: вердикт про запас там, де телеметрії немає взагалі.
+    # Заборона, підстава й подія, з якою питання повертається, — `Tree` і `03_01 §1.4`.
     context "with the energy diagnostic" do
       it "не віддає вердикту про запас енергії — його нічим виміряти" do
         get "/dashboard", headers: headers, as: :json
