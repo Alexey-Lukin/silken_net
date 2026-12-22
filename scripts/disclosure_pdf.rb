@@ -5,20 +5,17 @@
 # Disclosure PDF — print a repo Markdown file AT A COMMIT into a submission PDF, and check any
 # PDF's text layer against that same source [UNI.3].
 #
-#   bundle exec ruby scripts/disclosure_pdf.rb render <sha> <md-path>[,<md-path>…] <out.pdf> [title] [--manuscript --byline TEXT]   # + Google Chrome
-#   bundle exec ruby scripts/disclosure_pdf.rb check  <sha> <md-path>[,<md-path>…] <pdf> [--ignore REGEX]... [--manuscript [--byline TEXT]]
+#   bundle exec ruby scripts/disclosure_pdf.rb render <sha> <md-path>[,<md-path>…] <out.pdf> [title]   # + Google Chrome
+#   bundle exec ruby scripts/disclosure_pdf.rb check  <sha> <md-path>[,<md-path>…] <pdf> [--ignore REGEX]...
 #   bundle exec ruby scripts/disclosure_pdf.rb --selftest
 #
 # Relative links become GitHub URLs pinned to <sha>, so incorporation by reference points at
 # the dated snapshot, never at a moving `main`. Written for the TDCommons submission of
 # `docs/protocols/anchor/defensive_disclosure.md` (2026-10-04, printed from `5bd8636f5`); the
-# arXiv leg of UNI.3 can print its paper the same way, and Стаття 1 goes to ChemRxiv through it (⚖️ 2026-10-11,
-# docs/00_02 §2.1; leg 00_07 HW.5.IS): a comma-separated list prints several section files as one document, each resolving its own
-# relative links, and a figure is EMBEDDED from the tree at <sha> as a data: URI — a relative image link would
-# otherwise become a GitHub `blob` page, an HTML document, and the PDF would carry a broken picture. The order to pass
-# for the manuscript (the script prints the comma list as given and checks no order; docs/protocols/ebfc/in_silico/paper/): 05_abstract · 01_introduction · 02_methods · 03_results ·
-# 04_conclusion · 06_tables · 08_declarations · 09_references — printed on the commit the deposit tags, BEFORE the tag
-# (snapshot recipe, step 4 — 08_declarations).
+# arXiv leg of UNI.3 can print its paper the same way. A comma-separated list prints several files as one document,
+# each resolving its own relative links, and a figure is EMBEDDED from the tree at <sha> as a data: URI — a relative image
+# link would otherwise become a GitHub `blob` page, an HTML document, and the PDF would carry a broken picture. The
+# `--manuscript` mode (Стаття 1 for ChemRxiv) left with the paper: tag pre-articles-cut-2026-12-22.
 #
 # 🔑 Indexers and patent examiners read the TEXT LAYER, not the page, and which extractor a
 # given index runs is unknown — so `check` asks two independent ones (poppler `pdftotext`;
@@ -42,10 +39,7 @@
 #     no bold, and the bold Chrome synthesises in a heading makes Skia embed the glyph as a Type 3 font, which arXiv's
 #     PDF rules ask submitters to avoid (outline TrueType/Type 1 only);
 #   · a table's first column never wraps (poppler read a wrapped cell across the row), and a
-#     heading never ends a page; in manuscript mode it may (`.ms td:first-child`), so a cell or a header long enough
-#     to wrap is shortened at its source, its caveat moved to the note below the table — and that fix is judged in the
-#     FULL manuscript: a table cut out of it lays out differently and did not reproduce its own control (rehearsal
-#     2026-11-10); print a variant from a temporary commit in a worktree, its SHA is readable from this tree;
+#     heading never ends a page;
 #   · a cell that is one bold label never wraps either: poppler made a block of each line of a wrapped label and read
 #     the long neighbouring cell between them;
 #   · a `- ` list right after a paragraph line is printed as a list, as GitHub renders it: Redcarpet wants a blank line
@@ -91,8 +85,6 @@ module DisclosurePdf
     .cd { font-family: "Arial Unicode MS"; line-height: 1; }
     .sym { font-weight: normal; }
     .sp { font-style: normal; font-weight: normal; line-height: 0; }
-    .ms td:first-child { white-space: normal; }
-    h1.title { font-size: 19pt; line-height: 1.25; margin: 0 0 6pt; } .byline { font-size: 11pt; margin: 0 0 12pt; }
   CSS
   SWIFT = <<~SWIFT
     import PDFKit
@@ -107,50 +99,9 @@ module DisclosurePdf
   STYLED = "em, strong, b, i, h1, h2, h3, h4, h5, h6, th"
   # A paragraph whose last line is followed by a `- ` item; a fenced block is matched first and left as it is.
   LIST_AFTER_LINE = /^(`{3,}|~{3,})[^\n]*\n.*?^\1[^\n]*$|(?:\A|(?<=\n\n))(?![-*+] |\d+\. |[ \t>|#<])[^\n]+(?:\n(?![-*+] |\d+\. )[^\n]+)*\n(?=- )/m
-  # Author-only marks a manuscript must not carry: an open founder decision, an unsourced claim, Ukrainian working prose, and
-  # the verdict glyph ⚖ — a founder-decision note, and poppler drops it together with the rest of its line (08_declarations,
-  # 2026-10-11: three ⚖ lines unmatched in a non-manuscript print; the manuscript strips or refuses all three today).
-  UNFINISHED = /\[finalise|\[CITATION NEEDED\]|\p{Cyrillic}|⚖/
-  # …and a link to a working document (the outline, the writing guide, the 00_* canon, the reference index the list is printed from):
-  # a draft note woven into a sentence rather than a blockquote shows up this way (08_declarations, 2026-10-11).
-  WORKSHOP_LINK = %r{\]\((?![a-z]+:)(?:[^)\s]*/)?(?:00_[^/)\s]*|09_references)\.md}
-  # …and a draft note that names no file: a canon address set as code («`00_01 §8`») or a «Draft (date …» prefix — after the
-  # author answers the [finalise markers of 08_declarations these were what printed (simulated 2026-10-11; none in the other
-  # seven sections, so the rule costs nothing there).
-  WORKSHOP_NOTE = /`0\d_\d\d[ `§]|\bDraft \(/
-  # A manuscript opens with its title and byline, and no section file carries either: the title's ONE home is the publication
-  # plan, in the block under Стаття 1's own heading (every paper of the plan has a «Назва (EN)» line, so the first match of the
-  # file is a position, not an address — the SI generator 72 reads it by the same rule; change both together). The byline is
-  # given at print time, never committed: contacts and city are not kept in the repository (⚖️ docs/00_02 §2.1).
-  TITLE_DOC = "docs/00_02_Academic_Integration_and_IP.md"
-  PAPER_BLOCK = /^#### Стаття 1:[^\n]*\n(.*?)(?=^\#{2,4} |\z)/m
-  TITLE_LINE = /^\*\*Назва \(EN\):\*\* _"([^"]+)"_[[:space:]]*$/ # [[:space:]], not \s: Python's \s in 72 is Unicode-wide
-
   module_function
 
-  def title_from(plan)
-    block = plan[PAPER_BLOCK, 1] or return nil
-    block[TITLE_LINE, 1]
-  end
-
-  def paper_title(sha)
-    plan, st = Open3.capture2("git", "show", "#{sha}:#{TITLE_DOC}")
-    abort "manuscript: git show #{sha}:#{TITLE_DOC} failed" unless st.success?
-    title_from(plan) or abort "manuscript: no «**Назва (EN):** _\"…\"_» line under «#### Стаття 1:» in #{TITLE_DOC} at #{sha}"
-  end
-
-  # A manuscript prints the paper, not its workshop [⚖️ docs/00_02 §2.1; 00_07 HW.5.IS]: every blockquote of a section is a working note (checked
-  # 2026-10-11 — none carries paper text), an H1 keeps its name without the « — draft …» tail, and of the reference file only
-  # the numbered list goes in.
-  def manuscript(src, path)
-    if File.basename(path) == "09_references.md"
-      list = src[/^## References\n(.*?)(?=^## |\z)/m, 1] or abort "manuscript: no «## References» in #{path}"
-      return "# References\n#{list}"
-    end
-    src.sub(/\A# (.+?) — .*$/, '# \1').gsub(/^>.*\n(?:>.*\n)*\n?/, "")
-  end
-
-  def html(sha, path, title = nil, manuscript: false, byline: nil)
+  def html(sha, path, title = nil)
     full, st = Open3.capture2("git", "rev-parse", "--verify", "--quiet", "#{sha}^{commit}")
     abort "not a commit: #{sha}" unless st.success?
     sha = full.strip # links pin the FULL hash — the submitted PDF did, and a short one can grow ambiguous
@@ -160,11 +111,7 @@ module DisclosurePdf
     srcs = paths.map do |p|
       src, st = Open3.capture2("git", "show", "#{sha}:#{p}")
       abort "git show #{sha}:#{p} failed" unless st.success?
-      manuscript ? manuscript(src, p) : src
-    end
-    if manuscript
-      bad = srcs.join("\n").lines.grep(Regexp.union(UNFINISHED, WORKSHOP_LINK, WORKSHOP_NOTE)).first(5)
-      abort "manuscript: author-only marks or working-document links left:\n#{bad.join}" unless bad.empty?
+      src
     end
     md = paths.zip(srcs).map do |p, src|
       rewrite(src, p, base) do |target|
@@ -177,16 +124,9 @@ module DisclosurePdf
                                                                 strikethrough: true, no_intra_emphasis: true).render(lists(md))
     url = paths.one? ? "#{base}#{path}" : "#{base}#{File.dirname(paths.first)}"
     files = paths.one? ? "" : " — sections, in this order: #{paths.map { |q| CGI.escapeHTML(q) }.join(' · ')}"
-    front = ""
-    if manuscript
-      planned = paper_title(sha)
-      abort "manuscript: the title's home is #{TITLE_DOC} (#{planned.inspect}); a different one was passed" if title && title != planned
-      title = planned
-      front =%(<h1 class="title">#{CGI.escapeHTML(title)}</h1>#{%(<p class="byline">#{CGI.escapeHTML(byline)}</p>) if byline})
-    end
     hygiene(<<~HTML)
       <!doctype html><html lang="en"><head><meta charset="utf-8"><title>#{CGI.escapeHTML(title || srcs.first[/^# (.+)$/, 1].to_s)}</title><style>#{CSS}</style></head>
-      <body#{' class="ms"' if manuscript}>#{front}<p class="src">Source: <a href="#{url}"><code>#{url}</code></a>#{files} (git commit #{sha}). All references below are pinned to that commit.</p>
+      <body><p class="src">Source: <a href="#{url}"><code>#{url}</code></a>#{files} (git commit #{sha}). All references below are pinned to that commit.</p>
       #{body}</body></html>
     HTML
   end
@@ -235,13 +175,12 @@ module DisclosurePdf
     doc.to_html
   end
 
-  def render(sha, path, out, title = nil, manuscript: false, byline: nil)
+  def render(sha, path, out, title = nil)
     abort "usage: render <sha> <md-path>[,…] <out.pdf> [title]" unless sha && path && out
-    abort "render --manuscript needs --byline \"<author> · <affiliation> · <contact>\" (author and affiliation — docs/00_02 §2.1)" if manuscript && byline.to_s.strip.empty?
     out = File.expand_path(out)
     Dir.mktmpdir do |tmp|
       page = File.join(tmp, "page.html")
-      File.write(page, html(sha, path, title, manuscript:, byline:))
+      File.write(page, html(sha, path, title))
       FileUtils.rm_f(out)
       pid = Process.spawn(CHROME, "--headless=new", "--disable-gpu", "--no-pdf-header-footer", "--user-data-dir=#{tmp}/profile",
                           "--print-to-pdf=#{out}", "file://#{page}", %i[out err] => File::NULL, pgroup: true)
@@ -300,9 +239,9 @@ module DisclosurePdf
     lo
   end
 
-  def check(sha, path, pdf, ignores = [], manuscript: false, byline: nil)
+  def check(sha, path, pdf, ignores = [])
     abort "usage: check <sha> <md-path> <pdf> [--ignore REGEX]..." unless sha && path && pdf
-    want = blocks(html(sha, path, nil, manuscript:, byline:))
+    want = blocks(html(sha, path))
     red = false
     texts(pdf).each do |name, raw|
       raw = raw.lines.grep_v(Regexp.union(ignores)).join unless ignores.empty?
@@ -360,40 +299,22 @@ module DisclosurePdf
            r.include?(%(![Fig](data:image/png;base64,iVBORw== "T"))) && read == [ "docs/p/figures/a.png" ] && !r.include?("B/docs/p/figures"))
     t.call("a relative link is pinned per section; an absolute image is left alone",
            r.include?("](B/docs/x.md#s)") && r.include?("![w](https://e.org/b.png)"))
-    m = manuscript("# 1. Intro — draft (Стаття 1)\n\n> **Draft section** a\n> b\n\nBody > not a quote.\n\n> note\nTail\n", "p/01.md")
-    t.call("a manuscript drops every blockquote and an H1's draft tail, and keeps the prose", m == "# 1. Intro\n\nBody > not a quote.\n\nTail\n")
-    r = manuscript("# References — x\n> n\n## Claims\nc\n## References\n1. A\n2. B\n## Verified\nv\n", "p/09_references.md")
-    t.call("of the reference file a manuscript keeps only the numbered list", r == "# References\n1. A\n2. B\n")
-    t.call("a link to a working document is recognised, a figure or a URL is not",
-           [ "[o](00_OUTLINE.md)", "[c](../../../../00_02_Academic_Integration_and_IP.md)", "see [l](09_references.md)" ].all? { |l| l.match?(WORKSHOP_LINK) } &&
-           [ "![f](figures/a.png)", "[x](https://e.org/00_a.md)", "[s](10_supporting_information.md)", "[y](foo00_bar.md)" ].none? { |l| l.match?(WORKSHOP_LINK) })
-    t.call("author-only marks are recognised, plain English is not",
-           [ "x [finalise: y]", "[CITATION NEEDED]", "Стаття", "Route (⚖️ founder 2026-10-03)" ].all? { |l| l.match?(UNFINISHED) } && !"a draft-free line".match?(UNFINISHED))
-    t.call("a draft note woven into the text is recognised, the paper's own prose is not",
-           [ "(publish-to-protect, `00_01 §8`)", "Draft (2026-09-30 — x): *text*", "see `01_03` here" ].all? { |l| l.match?(WORKSHOP_NOTE) } &&
-           [ "Methods §2.1", "a draft (of the text)", "`delta_t` and 4,4′-dimethyl" ].none? { |l| l.match?(WORKSHOP_NOTE) })
-    plan = "#### Стаття 0: x\n**Назва (EN):** _\"Wrong\"_\n#### Стаття 13: z\n**Назва (EN):** _\"Nor\"_\n" \
-           "#### Стаття 1: y\ntext\n**Назва (EN):** _\"Right\"_\n#### Стаття 2: w\n**Назва (EN):** _\"Next\"_\n"
-    t.call("the title is the one under Стаття 1's heading — not the first in the plan, not Стаття 13's, not the next paper's",
-           title_from(plan) == "Right" && title_from(plan.sub("**Назва (EN):** _\"Right\"_\n", "")).nil?)
     puts(fails.zero? ? "disclosure_pdf --selftest: OK (#{cases} cases)" : "disclosure_pdf --selftest: #{fails} FAILED")
     exit(fails.zero? ? 0 : 1)
   end
 end
 
 if $PROGRAM_NAME == __FILE__
-  manuscript = !ARGV.delete("--manuscript").nil?
-  byline = (i = ARGV.index("--byline")) && ARGV.delete_at(i) && ARGV.delete_at(i)
   case ARGV.shift
   when "--selftest" then DisclosurePdf.selftest
-  when "render" then DisclosurePdf.render(*ARGV.first(4), manuscript:, byline:)
+  when "render" then DisclosurePdf.render(*ARGV.first(4))
   when "check"
     ignores = []
     while (i = ARGV.index("--ignore"))
       ARGV.delete_at(i)
       ignores << Regexp.new(ARGV.delete_at(i))
     end
-    DisclosurePdf.check(*ARGV.first(3), ignores, manuscript:, byline:)
-  else abort "usage: ruby #{$PROGRAM_NAME} render <sha> <md-path>[,…] <out.pdf> [title] [--manuscript --byline TEXT] | check <sha> <md-path>[,…] <pdf> [--ignore REGEX]... [--manuscript [--byline TEXT]] | --selftest"
+    DisclosurePdf.check(*ARGV.first(3), ignores)
+  else abort "usage: ruby #{$PROGRAM_NAME} render <sha> <md-path>[,…] <out.pdf> [title] | check <sha> <md-path>[,…] <pdf> [--ignore REGEX]... | --selftest"
   end
 end
