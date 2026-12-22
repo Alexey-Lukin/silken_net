@@ -269,6 +269,13 @@ jobs:
         # розвилку ARCH.8 на моделі».
         run: ruby tools/firmware/tx_cadence_budget.rb --assert
 
+      - name: Primary cell life ⟷ 01_03 §4 (DOC-T.131 · Б3)
+        # Pure Ruby — роки, на яких стоять присуди про живлення (≈ 33 · 17 · 36 · 17.5 · 29),
+        # доти жили лише в прозі присуду, а формула — поза деревом. Ціну кадру й струм сну
+        # модель ЧИТАЄ з tx_cadence_budget.rb, тож рух входу там червонить і цей крок:
+        # запис присуду тоді розійшовся з моделлю, і це питання founder-у, а не допуск.
+        run: ruby tools/firmware/primary_cell_life.rb --assert
+
       - name: Winter boot↔brownout cycle ⟷ 02_03 §9.3/§9.6/§9.8 (HW.44)
         # Pure Ruby — модель гістерезисного вікна VBAT_OK проти 3 EMA-warmup
         # циклів при зимовому P_gen 3-5 µW. Її `--assert` існував із народження
