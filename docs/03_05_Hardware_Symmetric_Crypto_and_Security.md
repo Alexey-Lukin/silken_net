@@ -1054,7 +1054,7 @@ STM32_Programmer_CLI -c port=SWD mode=UR -ob RDP=0xCC
 >
 > **Soft-freeze:** SE050 footprint + I²C на PCB зараз, **DNP** (do-not-populate); populate на mass (>10k) post-FW.2. Пілот (≤100 / <10k) = Гілка A (RDP L1, канон-мінімум 03_06 §5; L2 — лише серія, ⚖️ §3.3). Асиметрія необоротності (B→A неможливо config-lock; A→B = PCB-респін) → закласти footprint = low-regret; **не** закласти = найдорожча помилка.
 >
-> **True-DePIN ladder («голос дерева»):** L0 custodial → L1 Queen-attest → L2 per-tree (SE050 Ed25519 + Merkle, energy-gated). Повний ladder (рунги/гейти/статус/енергобюджет) — канон [`05_02` — Trust-origin ladder](05_02_Proof_of_Growth_Pipeline). §3.7 володіє лише SE/крипто-частиною (Slot-0 AES, Slot-1 Ed25519 keygen).
+> **True-DePIN ladder («голос дерева»):** L0 custodial → L1 Queen-attest → L2 per-tree (SE050 Ed25519 + Merkle, energy-gated [⊕ 2026-12-22: чи ще energy-gated — мірка Б3 у [`05_02`](05_02_Proof_of_Growth_Pipeline)]). Повний ladder (рунги/гейти/статус/енергобюджет) — канон [`05_02` — Trust-origin ladder](05_02_Proof_of_Growth_Pipeline). §3.7 володіє лише SE/крипто-частиною (Slot-0 AES, Slot-1 Ed25519 keygen).
 >
 > **Що SE050 дає / межі:** дає **голос** (non-extractable Ed25519 = origin) + AES-128 tamper-storage (LoRa-ключ — лише в urban-варіанті: у baseline Slot 0 reserved, KEYL у Protected Flash обох гілок, SEC.14) + монотонні лічильники (FW.2 nonce + panic) + anti-clone serial + SHA/HMAC (печатку OTA з 2026-10-06 перевіряє MCU — Ed25519, [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning)). **НЕ замінює** ЗВТ-метрологію (точність/legal — STK.5) і slashing (економічний ризик — [`05_05 §3`](05_05_Slashing_and_Risk_Policy), знято зрізом W2 — третя нога skin-in-game механізму сьогодні не має; ⚫ `operator-bond`/BIZ.13 відкликано ⚖️ 2026-08-24, розбір — [`05_02` — Trust-origin ladder](05_02_Proof_of_Growth_Pipeline)). Голос + точні «вуха» + skin-in-game = довірений RWA.
 >
@@ -1151,11 +1151,13 @@ atca_status_t status = atcab_aes_encrypt(
 | SE, увімкнений постійно | Стік | Строк у STOP2 з PVD, роки |
 |---|---|---|
 | немає | 0 | ≈ 36 |
-| ATECC — max паспорта (до 55 °C) | 150 нА | ≈ 35.5 |
-| ATECC — межа на −40…85 °C | 2 мкА | ≈ 29 |
-| SE05x у DPD — typ / max, лише при 25 °C | 3 / 5 мкА | ≈ 26.5 / 22.5 |
+| SE05x у DPD, typ / max — лише при 25 °C | 3 / 5 мкА | ≈ 26.5 / 22.5 |
+| ATECC, max — до 55 °C, VCC ≤ 3.6 В, SDA/SCL біля рейок | 150 нА | ≈ 35.5 |
+| ATECC, max — увесь діапазон −40…85 °C | 2 мкА | ≈ 29 |
 
-Отже «НЕ нехтовно» для 150 нА підстави вже не має, а для SE05x ціна справжня, лише інша: роки строку, не розряд. Стеля строку вузла при цьому — кора, не елемент. Чи потрібен SE ключ живлення, тут не вирішено: прочитання машини 2026-12-09 — для SE05x лишається, для P-256-кандидата з наноамперним сном може бути непотрібним; це вхід подання вибору SE ([`00_07` — SE050-MIGRATION](00_07_Action_Plan_Tracker)).
+⚠️ Останній рядок із SE05x не порівнювати: на морозі й у спеку паспорт SE05x числа для DPD не дає.
+
+Отже «НЕ нехтовно» для 150 нА підстави вже не має, а SE05x зʼїдає запас строку елемента. Строк самого вузла він коротить лише тоді, коли елемент опускається нижче стелі кори ([`01_04 §5.5`](01_04_CODIT_and_Xylemointegration) — до 22.2 року для чинного радома; нова капсула її перерахує): з 5 мкА — ≈ 13.5 року при кадрі що 15 хв, ≈ 15.5 за ємності 1.65 А·год (−40 °C). Чи потрібен SE ключ живлення, тут не вирішено: прочитання машини 2026-12-09 — для SE05x лишається, для P-256-кандидата з наноамперним сном може бути непотрібним; це вхід подання вибору SE ([`00_07` — SE050-MIGRATION](00_07_Action_Plan_Tracker)).
 
 **Footprint (PCB):**
 - UDFN-8: 2×3 мм

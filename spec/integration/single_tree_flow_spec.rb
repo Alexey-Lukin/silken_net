@@ -29,9 +29,9 @@ RSpec.describe "Single tree end-to-end flow" do
       expect(tree.latest_voltage_mv).to eq(3500)
     end
 
-    # [ARCH.99] Доти тут два приклади рахували «відсоток заряду» й «низьке
-    # живлення» від 4150/3000 мВ — напружень, яких стабілізована шина не дає
-    # (`02_03 §7`). Величину знято; наскрізний енергосигнал тепер — тиша.
+    # [ARCH.99] Наскрізний енергосигнал — тиша, не рівень: ні «відсотка заряду», ні
+    # «низького живлення» з мВ VDDA тут не рахують — за LDO 3.3 В шина про запас мовчить,
+    # крім холодного dropout (`03_01 §1.4`; з якою подією питання повертається — `Tree`).
     it "reads node energy end-to-end as silence, not as a level" do
       tree.update_columns(latest_voltage_mv: 3300, last_seen_at: Time.current)
       expect(tree.supply_voltage_mv).to eq(3300)
