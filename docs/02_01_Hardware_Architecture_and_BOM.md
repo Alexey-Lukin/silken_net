@@ -31,7 +31,7 @@
 | [`02_02` — Blind Mate Pogo Pin Interface](02_02_Blind_Mate_Pogo_Pin_Interface) | Сторінка-залишок (Б2): pogo-стик знято; живі — ущільнення капсули й IP68 (§3.1–§3.3; геометрію паза сформульовано на фланці), захист плати покриттям (§3.4, Parylene C), вимоги до фіксації (§4.1–§4.2) |
 | [`02_03` — BQ25570 MPPT Nano Power](02_03_BQ25570_MPPT_Nano_Power) | MPPT, резисторна мережа порогів (VBAT_OV) + EDLC буфер (ємність/ESR/деградація, §12) |
 | [`03_01` — Firmware Lifecycle and DMA](03_01_Firmware_Lifecycle_and_DMA) | Фази прошивки (STOP2, TX) + енергоспоживання |
-| [`01_03` — EBFC Enzymatic Bio Fuel Cell](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) | Хімія EBFC, V-I крива, >500 мВ |
+| [`01_03` — EBFC Enzymatic Bio Fuel Cell](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) | Присуди перекорінення (§4): живлення — первинний елемент (Б3), опора — Ti-стрижень (Б2); хімію EBFC знято (П1) |
 | [`02_06` — Unit Economics and BOM](02_06_Unit_Economics_and_BOM) | CAPEX/OPEX, ROI, Supply Chain Ukraine |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | **Відкриті пункти сторінки** (SSOT) — секція §02a (там і compliance-roadmap ARCH.24); регуляторика ЄС-ринку й експорту — §02c (BIZ.24 · BIZ.25) |
 

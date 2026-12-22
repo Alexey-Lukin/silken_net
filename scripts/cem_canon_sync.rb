@@ -8,7 +8,7 @@
 #
 # The shipped `tools/cad/cem/*.json` geometry numbers are a MIRROR of their canon owner (01_04/02_02 — plus, since 2026-09-30, three outbound protocol carriers of the sleeve geometry, see P_UA/P_EN/P_RFQ below);
 # this guard pins each against its canon anchor, CONTEXT-ANCHORED (regex on the surrounding label, never a
-# bare number) — the Ruby sibling of the §01b `test_doc_cache_sync.py`.
+# bare number) — the Ruby sibling of `test_doc_cache_sync.py`.
 #
 # Why it exists (what already bit, §01a vilize 2026-07-14):
 #   • the C# golden xUnit validates the C#-record DEFAULTS, not the shipped json (RadomeTests parses a

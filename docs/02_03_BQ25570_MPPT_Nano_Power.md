@@ -23,7 +23,7 @@
 
 | Ресурс | Опис |
 |--------|------|
-| [`01_03` — EBFC Enzymatic Bio Fuel Cell](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) | Джерело (EBFC): V_OC, R_int, P-V крива |
+| [`01_03` — EBFC Enzymatic Bio Fuel Cell](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) | Присуди живлення (§4, Б3): первинний елемент без харвестера; EBFC як джерело знято (П1), її V_OC, R_int і P-V крива — за тегом `pre-reroot-2026-11-22` |
 | [`02_02` — Blind Mate Pogo Pin Interface](02_02_Blind_Mate_Pogo_Pin_Interface) | Pogo R_interface (§3.5 Z-stack; cold-start contact) |
 | [`03_04` — mruby Lorenz Attractor](03_04_mruby_Lorenz_Attractor) | BioContract: `delta_t` заряду EDLC → growth_points (§12.3) |
 | [`03_01` — Firmware Lifecycle and DMA](03_01_Firmware_Lifecycle_and_DMA) | Споживач (STM32; wake = RTC-WUT, VBAT_OK = живлення-гейт) |

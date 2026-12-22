@@ -54,7 +54,7 @@ module Tracker
     Item = Struct.new(:id, :title, :priority, :executors, :stage, :canon, :section_modules, keyword_init: true)
 
     # `## §NN`-section module set: `§03/§05`→["03","05"]; sub-letter ignored, so
-    # `§01a`/`§08b`→["01"]/["08"] (multiple sub-sections share a module — §08a/b/c).
+    # `§02a`/`§08b`→["02"]/["08"] (multiple sub-sections share a module — §08a/b/c).
     SECTION_NUMS = /§\s*(\d{2})/
     # #### heading ID — tolerates a leading emoji/✅ run (`#### 🌿 UNI.13a — …`),
     # which a bare `[A-Z]`-anchored match silently dropped (UNI.13a / BIZ.12).
@@ -447,7 +447,7 @@ DOC_SECTION_REF   = %r{(\d\d_\d\d)(?:_[A-Za-z][A-Za-z0-9_]*)?(?:\.md)?`?\s*((?:�
     # --- section↔canon-home guard: One-Home for the tracker itself ---
     # A `#### ` item under a `## §NN` registry section must canon-ref module NN — a
     # `§03/§05` header declares a multi-module set (any OK); a `§NNx` sub-letter
-    # heading (§01a/§08b) is one module NN — several may share it (curation split).
+    # heading (§02a/§08b) is one module NN — several may share it (curation split).
     # Catches the drift that once buried §06 deploy items (S*/INF*) under §04 "DevOps"
     # behind apologetic nav-notes — FIFTEEN of them, surfaced by 00_07's canon-mirror
     # restructuring on 2026-06-01. (That count and date were dropped from the 00_06 §3

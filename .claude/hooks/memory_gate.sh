@@ -3796,7 +3796,7 @@ if ARGV.empty?
     h = s[:start].count { (size.(_1) || 0) >= warn }
     printf("  %-5s %s · %2d файлів%s · %s\n", k, kb.(w), s[:start].size, h.zero? ? "" : " · ⚠ #{h} START-HEAVY", s[:title])
   end
-  puts "виклик: --package <секції · модуль · ID пункту>   напр. --package 01a 02a · --package 02 · --package HW.9"
+  puts "виклик: --package <секції · модуль · ID пункту>   напр. --package 01 02a · --package 02 · --package HW.9"
   print_relays.()
   print_threads.()
   exit 0

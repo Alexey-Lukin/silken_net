@@ -272,7 +272,7 @@ unverified / EU backup hubs — `02_06 §8.1`) + web-grounding (sources below).
    list `draw --vendor` prints before the coupon letter leaves.
    ⊕ ⚖️ **The part-RFQ sheets verdict — RATIFIED by the founder, 2026-10-15 late evening** (the delegated record above is
    NOT rewritten; (iv) stands as its provenance). The founder's words covered, as a set («ратифікуємо їх»), the verdicts of
-   `00_07` §01a/§01b that stood delegated-on-a-recommendation and still awaited his word; the machine had named this
+   `00_07`, sections 01a and 01b (one section §01 since 2026-12-22), that stood delegated-on-a-recommendation and still awaited his word; the machine had named this
    one in the candidate list it put to him. Ground, price and weakest
    link — the delegated paragraph; what changes is only the authority of the record: founder's, not the machine's.
    Applied at the event, as before — no part-RFQ text exists.

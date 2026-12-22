@@ -92,7 +92,7 @@ _Все, що фізично інтегрується в живе дерево �
 
 - [`01_01` — Coaxial Gyroid Topology and PEEK](01_01_Coaxial_Gyroid_Topology_and_PEEK) (3-зонний дизайн анкера: Ti-гіроїд + PEEK-терморозрив + катодний фланець)
 - [`01_02` — Ti 6Al 4V Metallurgy and DMLS](01_02_Ti_6Al_4V_Metallurgy_and_DMLS) (DMLS друк металу + HIP + відпал)
-- [`01_03` — EBFC Enzymatic Bio Fuel Cell](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) (EBFC Gen 2.0: dgrFAD-GDH анод + Laccase/ZIF катод + цвітеріонна мембрана — розрахункові >500 mV; ресурс 20–25 років — ціль)
+- [`01_03` — EBFC Enzymatic Bio Fuel Cell](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) (присуди перекорінення 2026-11-22 (П1–П4, Б1–Б4), дендрометр як свідок росту, живлення вузла; хімію EBFC знято, назва файлу — від неї)
 - [`01_04` — CODIT and Xylemointegration](01_04_CODIT_and_Xylemointegration) (Біологічна реакція дерева на імплантат + anti-overgrowth shield катода)
 
 ## ⚡ Модуль 02: Апаратне Забезпечення (The Capsule)
