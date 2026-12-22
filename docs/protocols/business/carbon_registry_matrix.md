@@ -200,7 +200,7 @@ PAM (passive acoustic monitoring) дав ~70× детекцій за найни�
 
 ## 6. Bottom-line рекомендація
 
-### 6.1 Трек ЗАРАЗ (pre-revenue, solo, TRL 3 anchor/EBFC)
+### 6.1 Трек ЗАРАЗ (pre-revenue, solo, System TRL 3)
 
 **Позиціювання = MRV-Data-Provider / Permanence-Monitor, НЕ власний реєстр-мінт.** Це обходить metrology-gap повністю: продаємо continuous ground-truth моніторинг із permanence через тишу вузла (§1.3; реального часу немає), а не carbon-quantification. Registry-export-surface у коді немає (єдиний написаний, Puro-тракт, знято зрізом W5 — ARCH.5 greenfield [⊕ 2026-12-16: ARCH.5 — у §🗄️ трекера]; lineage-бандл MRV.1 написаний, проти реєстру не проганявся [⊕ 2026-12-16: нога прогону архівована слідом за ARCH.5, MRV.1 — §🗄️]); гейт = методолог + buyer, не код (код експорту — після PDD).
 

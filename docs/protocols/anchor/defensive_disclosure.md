@@ -273,7 +273,7 @@ declared and its cleavage confirmed by intact-mass mass spectrometry. A further 
 and Lys262 at the electron exit are replaced by Arg so that the genipin cross-linker of the protective
 matrix cannot knot at them and block mediator docking, is disclosed, not practised (it is not in the frozen
 sequence). ⚠️ **corrected 2026-10-23:** «at the electron exit» is the surface end of a contact-graph shortest-path route (repository
-script 28; Article 1 §2.5 and §3.1) whose sources are the first FAD atoms of the structure file — the phosphate/ribose end,
+script 28; Article 1 §2.5 and §3.1, at the tag `pre-reroot-2026-11-22`) whose sources are the first FAD atoms of the structure file — the phosphate/ribose end,
 not the flavin N5 — and whose steps are summed constant weights, not Beratan–Onuchic decay factors; it is neither a pathway
 analysis nor a measured exit, and the variant stands as disclosed on that placement. ⚠️ The rate benefit of deglycosylation was measured on enzymatically deglycosylated enzyme; its
 transfer to this gene-level construct is an assumption, not a measurement. *Practised* (the frozen
@@ -464,11 +464,11 @@ they constitute an enabling publication of the combination described in §2 and 
   https://www.tdcommons.org/dpubs_series/12006 (entry added 2026-10-12).
 - **The public SilkenNet git repository** — this file, with a verifiable commit date.
 - ⚠️ **Corrected 2026-12-22:** the preprint of Article 1 that earlier revisions listed here will not be deposited (decision
-  of 2026-11-22, [`00_02 §2.1`](../../00_02_Academic_Integration_and_IP.md)); it never was prior art. The anchors of this disclosure are the two
-  above ([`00_01 §8`](../../00_01_Vision_Mission_and_Roadmap.md)).
+  of 2026-11-22, [`00_02 §2.1`](../../00_02_Academic_Integration_and_IP.md)), so no preprint record exists. The manuscript sections themselves are
+  public in this repository, under `docs/protocols/ebfc/in_silico/paper/` at the tag `pre-reroot-2026-11-22`; the anchors of this
+  disclosure are the two above ([`00_01 §8`](../../00_01_Vision_Mission_and_Roadmap.md)).
 
-Together the first two create **citable prior art** for the combination disclosed above (the preprint, once
-deposited, adds an independently dated record for the cell chemistry), which should prevent a
+Together the two create **citable prior art** for the combination disclosed above, which should prevent a
 third party from obtaining *valid* claims over it and keep it free for use in forest-health monitoring.
 Stated precisely, and deliberately not more strongly than is true: prior art does not make patenting
 impossible — an application may still issue if the art is never retrieved, and defeating it then requires
