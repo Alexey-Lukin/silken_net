@@ -113,6 +113,7 @@
 
 - **`SECRET_KEY_BASE`** → усі сесії й кожен `generates_token_for`-токен недійсні. Recovery: нова випадкова value = примусовий вихід усіх користувачів і мертві reset-лінки, не втрата даних. ⚠️ `RAILS_MASTER_KEY` до незамінних НЕ належить: vault ніколи не тримав Web3-ключів чи HMAC-секретів (єдиний ключ у ньому — `secret_key_base`), а з 2026-09-02 master-key і в деплой не їде (SEC.22 Phase-2): втрата `config/master.key` = регенерація порожнього vault.
 - **`PROVISIONING_MASTER_KEY`** → HKDF-корінь per-device AES. Втрата: вже прошиті Soldier/Queen працюють (ключі у Flash), але **нове provisioning неможливе** і backend не деривує ключі для replay-перевірки нових пристроїв.
+- **AR-encryption трійка** (`ACTIVE_RECORD_ENCRYPTION_*`) → `hardware_keys` і `users.otp_secret` нечитні назавжди (§1).
 
 **Процедура (👤, DR.1):** обидва ключі й AR-encryption трійка (третій клас незамінного — §1) — у password manager / Vault (offline-копія в сейфі для founder-level). Ротація — [`06_04 §5.2`](06_04_Secrets_Checklist).
 
