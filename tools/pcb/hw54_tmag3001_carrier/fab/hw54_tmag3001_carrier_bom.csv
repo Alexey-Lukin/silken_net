@@ -1,0 +1,4 @@
+Designator,Qty,Footprint,Manufacturer,Part,Fit
+U1,1,"YBG0006 (DSBGA-6, 0.4 mm)",Texas Instruments,TMAG3001A1YBGR,assembler
+C1,1,0402,Murata,GRM155R71H104ME14D,assembler
+J1,1,1x04 2.54 mm,—,pin header or wires,by hand
