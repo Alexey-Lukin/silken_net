@@ -206,7 +206,7 @@ dead_ref = rows.select { |r| r[:entry] }
 #    (HW.48) satisfies it, and so would an incidental match. It refuses a blank, never a wrong owner.
 #    because without an owner that is how it stays undocumented. Default when the key is absent is
 #    TRUE — a silent omission must not buy the exemption.
-TRACKER_ID = /\b(?:HW|ARCH|FW|SEC|E|INF|OPS|BIZ|UNI|DOC-T|S\d|STK|INS|SLASH|MRV|GOV|DR|DEPLOY|TEST|I18N|UI|PERF|CHEM|SILENCE)[.\-]?\d+/
+TRACKER_ID = /\b(?:HW|ARCH|FW|SEC|E|INF|OPS|BIZ|UNI|DOC-T|S\d|STK|INS|SLASH|MRV|GOV|DR|DEPLOY|TEST|I18N|UI|PERF|SILENCE)[.\-]?\d+/
 ungrounded = rows.select { |r| r[:entry] && r[:entry]["canon_ground"] == false }
 ownerless = ungrounded.reject { |r| r[:entry]["from"].to_s.match?(TRACKER_ID) }
 

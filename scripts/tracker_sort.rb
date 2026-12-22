@@ -12,7 +12,7 @@
 #
 # An item-block = `#### …` through every following line until the next
 # `####`/`###`/`## ` header — so a block carries its meta-line, Стан, residuals,
-# trailing blank, AND any `##### ` children (HW.5.IS's CHEM/in-silico sub-lists).
+# trailing blank, AND any `##### ` children (sub-lists of one item).
 #
 # Stable: items of equal priority keep their current relative order (idempotent —
 # re-running a sorted file is a no-op). Zero-loss by construction: the output is a
