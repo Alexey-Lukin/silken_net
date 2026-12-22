@@ -222,7 +222,7 @@
 |---|---|
 | `ruby scripts/docs_band.rb` | **Уся смуга `CI · Docs`** (хвилини) — перелік кроків читається з `docs.yml`, тож не протухає. Це те, що ганяти ПЕРЕД комітом; решта рядків цієї таблиці — швидкі підмножини (OPS.25). |
 | `ruby scripts/docs_check.rb refs` | Омнібус УСЕРЕДИНІ свого кроку (~0.3с): dangling-лінки, §-drift, TRL, blockers→00_07, ToC, RTC reg-map, Lorenz/GP формули, opcode, deprecated-терми, xref-форма, external-paths. ⚠️ «Омнібус» тут про категорії ОДНОГО кроку, не про смугу — ростер кроків друкує `ruby scripts/docs_band.rb --list`. |
-| `ruby scripts/docs_check.rb tracker` | 00_07: dup-IDs, #3-conformance, canon-ref + §-section resolution, section-home, inbound-refs, prose-ID-refs, CHEM.N. |
+| `ruby scripts/docs_check.rb tracker` | 00_07: dup-IDs, #3-conformance, canon-ref + §-section resolution, section-home, inbound-refs, prose-ID-refs. |
 | `ruby scripts/doc_structure_map.rb` | Структурна мапа 00_00→06 (TRL · kB · секції · найважчі підсекції; 🎯/✅/doc-links — `--heads`) — навігація без читання всього. |
 | `ruby scripts/content_dup_audit.rb --near` | Семантичний near-dup (Jaccard) — там, де grep по токену сліпий. |
 | `ruby scripts/crossref_audit.rb` / `normalize_crossrefs.rb` / `linkify_bare_refs.rb` | Таксономія + bulk-нормалізація крос-рефів / лінкіфікація bare-рефів. |

@@ -576,78 +576,6 @@ RSpec.describe Tracker::Dashboard do
     end
   end
 
-  # CHEM.N in-silico note refs: the HW.5.IS chemistry backlog is a bulleted list whose notes
-  # carry CHEM.N IDs (standardized from ad-hoc `note N`). chem_note_ids collects the def set
-  # (the leading ID-cluster before the em-dash → compound `+` & slash, checkbox optional);
-  # chem_note_ref_violations flags a CHEM.N in any doc/script that doesn't resolve. A CHEM ref
-  # in a DESCRIPTION (after the em-dash) is NOT mistaken for a def.
-  describe ".chem_note_ids + .chem_note_ref_violations" do
-    it "collects simple, compound (+), slash-pair and checkbox-less defs; ignores a description ref" do
-      md = <<~MD
-        - [ ] CHEM.6 — simple open note
-        - [x] CHEM.22 + CHEM.5 — compound (two ids in one bullet)
-        - [ ] CHEM.20/26 — slash-merged duplicate pair
-        - CHEM.28 — corrected-out, no checkbox
-        - [ ] CHEM.15 — subsumed by CHEM.29 (a ref in the DESCRIPTION, not a def)
-      MD
-      expect(described_class.chem_note_ids(md))
-        .to contain_exactly("CHEM.6", "CHEM.22", "CHEM.5", "CHEM.20", "CHEM.26", "CHEM.28", "CHEM.15")
-    end
-
-    it "expands a slash-family into each member" do
-      expect(described_class.expand_chem("CHEM.20/26")).to eq(%w[CHEM.20 CHEM.26])
-      expect(described_class.expand_chem("CHEM.6")).to eq(%w[CHEM.6])
-    end
-
-    it "skips a line that isn't a CHEM-bearing bullet at all (blank line, plain prose)" do
-      md = <<~MD
-
-        just prose, no bullet or CHEM token here
-        - [ ] CHEM.30 — a real def, so the skip above isn't vacuous
-      MD
-      expect(described_class.chem_note_ids(md)).to eq(%w[CHEM.30])
-    end
-
-    it "flags a doc CHEM ref with no matching note, passes defined ones (skips 00_07 itself)" do
-      require "tmpdir"
-      require "fileutils"
-      Dir.mktmpdir do |root|
-        docs = File.join(root, "docs")
-        FileUtils.mkdir_p(docs)
-        File.write(File.join(docs, "00_07_Action_Plan_Tracker.md"),
-                   "- [ ] CHEM.6 — defined\n- [ ] CHEM.20/26 — slash pair\n")
-        File.write(File.join(docs, "01_99_Sample.md"),
-                   "ok (CHEM.6) and (CHEM.26); bad (CHEM.99)\n")
-        expect(described_class.chem_note_ref_violations(docs))
-          .to contain_exactly(a_string_matching(/01_99_Sample.*CHEM\.99/))
-      end
-    end
-
-  # A bare CHEM.N in a no-em-dash checkbox bullet is ambiguous (a whole-line dup-scan reads it
-  # as a phantom 2nd def); status bullets must reword. Em-dash defs/refs are unambiguous → skip.
-  describe ".chem_ambiguous_token_lines" do
-    it "flags a bare CHEM token in a no-em-dash checkbox bullet; ignores em-dash defs and CHEM-free bullets" do
-      md = <<~MD
-        - [x] ✅ Re-run DONE: 24b FO-DFT (CHEM.14) → 25 → done
-        - [x] CHEM.14 — FO-DFT t_ij rigor (real def, em-dash)
-        - [ ] CHEM.8 + CHEM.2 — compound def (em-dash)
-        - [ ] Capstones: protein QM-cluster (no CHEM token)
-      MD
-      expect(described_class.chem_ambiguous_token_lines(md))
-        .to contain_exactly(a_string_matching(/CHEM\.14.*no-em-dash/))
-    end
-
-    it "skips a non-checkbox line entirely (heading, prose) even if it mentions CHEM" do
-      md = <<~MD
-        ## §01 · In-silico (mentions CHEM.9 in a heading, not a checkbox bullet)
-        prose line about CHEM.9, still not a checkbox
-        - [x] CHEM.9 — the real, unambiguous em-dash def
-      MD
-      expect(described_class.chem_ambiguous_token_lines(md)).to be_empty
-    end
-  end
-  end
-
   # [emoji-prefix blind spot, 2026-06-01] `#### 🌿 UNI.13a — …` was silently dropped
   # by the `[A-Z]`-anchored match, hiding UNI.13a / BIZ.12 from every tracker check.
   it "parses a #### item behind a leading emoji prefix" do
@@ -1175,10 +1103,6 @@ RSpec.describe Tracker::Dashboard do
     it ".inbound_prose_ref_violations returns [] when the tracker file is absent" do
       expect(described_class.inbound_prose_ref_violations("/no/such/tracker/dir")).to eq([])
     end
-
-    it ".chem_note_ref_violations returns [] when the tracker file is absent" do
-      expect(described_class.chem_note_ref_violations("/no/such/tracker/dir")).to eq([])
-    end
   end
 
   # Parsing state-machine edges of the verdict-lead / meta-form guards that the
@@ -1630,21 +1554,6 @@ RSpec.describe Tracker::Dashboard do
 
     it "ловить ногу зовсім без ліда" do
       md = item("- [ ] просто проза без жодного токена")
-      expect(described_class.residual_lead_form_violations(md).size).to eq(1)
-    end
-
-    # Санкціонований карв-аут: HW.5.IS — це ТРІАЖНИЙ БЮЛЕТЕНЬ, ключований власними
-    # `CHEM.N` (схема, яку читає `chem_note_ids`), а не residual-список із виконавцями.
-    it "звільняє CHEM.N-ноги in-silico беклогу — і в жирній, і в голій формі" do
-      md = item("- [ ] CHEM.11 — aggregation: 4 SASA hotspots", "- [ ] **CHEM.22** + **CHEM.5** — COSMO-RS")
-      expect(described_class.residual_lead_form_violations(md)).to be_empty
-    end
-
-    # 🔴 Якір карв-ауту — ЛІД, та сама позиція, яку судить гейт. Без цього піна `CHEM.`
-    # у середині рядка купувала б звільнення будь-якій нозі, і виняток, обґрунтований
-    # ПО-ЧЛЕННО, застосувався б ПО-РЯДКОВО (§Guard-craft #102).
-    it "НЕ звільняє ногу, де `CHEM.` стоїть глибше в рядку" do
-      md = item("- [ ] 🔭 lever, дотично до CHEM.11 — але лід не CHEM")
       expect(described_class.residual_lead_form_violations(md).size).to eq(1)
     end
 

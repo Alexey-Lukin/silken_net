@@ -65,7 +65,7 @@
 | In-silico числа — One-Home | `protocols/ebfc/in_silico/SUMMARY.md` + `PIPELINE_STATUS.md` |
 | Staffing / AI-clones / хто що пише | `00_03 §3.6` |
 | Інституції / співавтори | `00_02` |
-| Paper-трекер (UNI.3, HW.3.IS, CHEM.*) | `00_07` |
+| Paper-трекер (UNI.3, HW.3.IS) | `00_07`; ноти CHEM.* — тег `pre-hw5is-cut-2026-12-19` |
 
 ## Чим це НЕ є
 

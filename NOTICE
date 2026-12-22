@@ -126,7 +126,7 @@ Aggrescan3D (standalone release) - NON-COMMERCIAL, under its own licence:
   this repository - its output values stay excluded as above, and its input
   structure was dgrGcGDH_AF3.pdb, the Derivative named in the AlphaFold 3 block
   above; whether that output is also a Derivative under the AlphaFold terms is part
-  of the open question there (00_01 §8; state in docs/00_07, HW.5.IS). [This last
+  of the open question there (00_01 §8; state in docs/00_07, UNI.16). [This last
   clause - pipeline, input and output - was revised 2026-12-15 by the founder's
   decision, 00_01 §8; the 2026-10-01 ratification above and the 2026-10-03
   re-ratification below predate it.]

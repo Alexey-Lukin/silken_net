@@ -273,67 +273,7 @@ module Tracker
       end
     end
 
-    # --- CHEM.N in-silico chemistry-note refs ---
-    # The HW.5.IS in-silico chemistry backlog is a bulleted, triaged list (not #### items),
-    # so its notes carry their own CHEM.N IDs (`- [ ] **CHEM.6** — …`), standardized from
-    # the old ad-hoc `note N` so the refs are guardable like every other 00_07 ID (founder
-    # `note N` was unanchored + already restated across 01_03/SUMMARY/L1/scripts →
-    # a drift surface). `chem_note_ids` collects the defined set (the checkbox is optional, so
-    # the corrected-out / separate-stream bullets count too); `chem_note_ref_violations` flags
-    # any CHEM.N in ANOTHER doc (incl. the in_silico protocol subdir → `**/*.md`) that doesn't
-    # resolve. Slash-families (`CHEM.20/26`) expand to each member.
-    CHEM_REF_RE  = /CHEM\.\d+(?:\/\d+)*/
-    CHEM_HEAD_RE = /^\s*[-*]\s*(?:\[[ xX]\]\s*)?(.+?)\s+—\s/   # bullet ID-cluster before the em-dash
-
-    def self.expand_chem(tok)
-      tok.split("/").map { |s| s.start_with?("CHEM.") ? s : "CHEM.#{s}" }
-    end
-
-    # IDs DEFINED in 00_07 = the leading ID-cluster of a backlog bullet (before the em-dash),
-    # so a compound `**CHEM.22** + **CHEM.5** —` yields BOTH, while a CHEM ref that appears in
-    # the DESCRIPTION (after the em-dash, e.g. "subsumed by CHEM.29") is NOT mistaken for a def.
-    def self.chem_note_ids(markdown)
-      markdown.each_line.flat_map do |l|
-        next [] unless (m = l.match(CHEM_HEAD_RE)) && m[1].include?("CHEM.")
-        m[1].scan(CHEM_REF_RE).flat_map { |t| expand_chem(t) }
-      end
-    end
-
-    # Phantom-def hygiene: a bare CHEM.N token in a CHECKBOX bullet that has NO em-dash is
-    # ambiguous — `chem_note_ids` (em-dash-scoped) reads it as a ref, but a whole-line dup-scan
-    # reads it as a second *definition* (how a CHEM.14 dup slipped past the committed guard while
-    # a stricter local scan flagged it). Policy: a status/checkbox bullet must not carry a bare
-    # CHEM.N — reword, or make it a real `CHEM.N — …` def. Low-FP: only fires on no-em-dash
-    # checkbox bullets that mention a CHEM token (legit refs live after the em-dash in a def bullet).
     CHECKBOX_RE = /^\s*[-*]\s*\[[ xX~]\]/
-    def self.chem_ambiguous_token_lines(markdown)
-      markdown.each_line.filter_map do |l|
-        next unless l.match?(CHECKBOX_RE)
-        next if l.include?("—")   # em-dash present → def/ref position is unambiguous
-        ids = l.scan(CHEM_REF_RE).uniq
-        next if ids.empty?
-        "#{ids.join(', ')} — bare token in a no-em-dash checkbox bullet (reword): #{l.strip[0, 55]}…"
-      end
-    end
-
-    # Scanned for CHEM.N refs: the canon docs (incl. the in_silico protocol subdir) AND the
-    # in_silico scripts (founder: the refs leaked into CODE too). 00_07 is the definer → skipped.
-    CHEM_SCAN_GLOBS = [ "docs/**/*.md", "tools/in_silico/scripts/*.py" ].freeze
-
-    def self.chem_note_ref_violations(docs_dir = DOCS_DIR)
-      tracker = File.join(docs_dir, "00_07_Action_Plan_Tracker.md")
-      return [] unless File.exist?(tracker)
-
-      root  = File.expand_path("..", docs_dir)   # repo root (docs/ parent)
-      valid = chem_note_ids(File.read(tracker))
-      CHEM_SCAN_GLOBS.flat_map { |g| Dir.glob(File.join(root, g)) }.sort.flat_map do |f|
-        next [] if File.basename(f).start_with?("00_07")
-
-        File.read(f).scan(CHEM_REF_RE).flat_map { |tok| expand_chem(tok) }.uniq.filter_map do |id|
-          "#{File.basename(f)} → #{id} (no such CHEM note)" unless valid.include?(id)
-        end
-      end
-    end
 
     # Items that still carry OPEN work — an item with ≥1 unchecked residual [DOC-T.92].
     #
@@ -1007,19 +947,13 @@ DOC_SECTION_REF   = %r{(\d\d_\d\d)(?:_[A-Za-z][A-Za-z0-9_]*)?(?:\.md)?`?\s*((?:�
     #  · MEMBERSHIP, never TRUTH — it judges that the lead token is IN the vocabulary,
     #    never that the executor it names is the right one. Same ceiling
     #    `meta_form_violations` declares one axis over.
-    #
-    # The HW.5.IS in-silico chemistry backlog is a sanctioned carve-out: it is a TRIAGED
-    # BULLET LIST keyed by its own `CHEM.N` IDs (the scheme `chem_note_ids` reads), whose
-    # legs carry no executor by construction. Anchored at the LEAD — the same position
-    # this gate judges — so a `CHEM.` token deeper in a line never buys an exemption.
     RESIDUAL_LEAD_TAGS = %w[🔗 🌿].freeze
-    CHEM_LEAD = /\A\*{0,2}CHEM\.\d/
 
     def self.residual_lead_form_violations(markdown = File.read(DEFAULT_PATH))
       item_residuals(markdown).flat_map do |it|
         it[:open].filter_map do |body|
           lead = body.lstrip
-          next if lead[WHO_LEAD] || lead.start_with?(*RESIDUAL_LEAD_TAGS) || lead.match?(CHEM_LEAD)
+          next if lead[WHO_LEAD] || lead.start_with?(*RESIDUAL_LEAD_TAGS)
 
           "#{it[:id]}: «#{lead[0, 40]}…» — лід поза словником {🤖 👤 ⚖️ (+комбо) · 🔗 · 🌿}"
         end

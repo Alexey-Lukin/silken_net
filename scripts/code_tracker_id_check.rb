@@ -17,9 +17,9 @@
 # from that set, so a token like `PM2.5` or `TLS1.2` whose prefix is not a
 # tracker family is never considered. A hyphen-tail is kept only while it
 # stays UPPERCASE/digits (`ARCH.35-Q2Q` → one token, flagged) — a lowercase
-# tail is prose (`FW.2-gated` → `FW.2`, resolves). CHEM.N notes are bullets,
-# not items, so the CHEM family is absent here by construction — it has its
-# own guard (chem_note_ref_violations).
+# tail is prose (`FW.2-gated` → `FW.2`, resolves). The CHEM.N chemistry notes were
+# bullets, not items, so that family is absent here by construction; they were
+# archived with HW.5.IS on 2026-12-22 (tag pre-hw5is-cut-2026-12-19), guard included.
 #
 # Pure Ruby, no Rails. Run from repo root: ruby scripts/code_tracker_id_check.rb
 # Exit 0 = every cited ID resolves; exit 1 = phantom IDs (lists them).

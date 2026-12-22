@@ -34,9 +34,6 @@ namespace :tracker do
     inbound  = Tracker::Dashboard.inbound_ref_violations
     inbndpop = Tracker::Dashboard.inbound_ref_population
     prose    = Tracker::Dashboard.inbound_prose_ref_violations
-    chem     = Tracker::Dashboard.chem_note_ref_violations
-    chemdups = Tracker::Dashboard.chem_note_ids(md).tally.select { |_, c| c > 1 }
-    chemambig = Tracker::Dashboard.chem_ambiguous_token_lines(md)
     runon    = Tracker::Dashboard.inline_residual_runon(md)
     verdict  = Tracker::Dashboard.verdict_lead_violations(md)
     labour   = Tracker::Dashboard.labour_split_lead(md)
@@ -101,14 +98,6 @@ namespace :tracker do
     else
       puts "  dangling prose 00_07 ID-refs (#{prose.size}) — ID cited after a 00_07 link is not a real item:"
       prose.each { |p| puts "    - #{p}" }
-    end
-    if chem.empty? && chemdups.empty? && chemambig.empty?
-      puts "  CHEM.N notes:     every CHEM.N ref resolves to a defined in-silico note ✓"
-    else
-      puts "  dangling CHEM.N refs (#{chem.size}) / dup defs (#{chemdups.size}) / ambiguous tokens (#{chemambig.size}) — in-silico note ref/ID drift:"
-      chem.each { |c| puts "    - #{c}" }
-      chemdups.each { |id, n| puts "    - #{id} defined #{n}× in 00_07" }
-      chemambig.each { |a| puts "    - #{a}" }
     end
     # [founder 2026-06-14] inline residual run-on — HARD (joins the abort below). The
     # DOC-T.19 sweep took 00_07 to 0 inline run-on (all residuals vertical); the guard now
@@ -221,6 +210,6 @@ namespace :tracker do
       prio.each { |s| puts "    - #{s}" }
     end
 
-    abort("tracker:check FAILED") if dups.any? || issues.any? || dangling.any? || sect.any? || filesect.any? || home.any? || orphan.any? || inbound.any? || prose.any? || chem.any? || chemdups.any? || chemambig.any? || runon.any? || verdict.any? || labour.any? || metaform.any? || cluster.any? || bench.any? || stalewho.any? || thinwho.any? || leadform.any? || prio.any?
+    abort("tracker:check FAILED") if dups.any? || issues.any? || dangling.any? || sect.any? || filesect.any? || home.any? || orphan.any? || inbound.any? || prose.any? || runon.any? || verdict.any? || labour.any? || metaform.any? || cluster.any? || bench.any? || stalewho.any? || thinwho.any? || leadform.any? || prio.any?
   end
 end
