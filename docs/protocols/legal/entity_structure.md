@@ -177,7 +177,7 @@ securities-консультація на as-built NaaS-продукт (UNI.16 / 
 
 - ✅ Securities-питання вирішене ([`securities_review`](securities_review.md) → redesign АБО свідомий compliance-шлях).
 - ✅ Перший реальний revenue / mainnet-mint horizon (не placeholder-адреси; зараз контракти code-complete, ще не задеплоєні — 05_03 (розчинено; тег `pre-w1-cut-2026-12-04`)). [⊕ 2026-12-04: мінт і контракти SCC знято зрізом W1 — mint-horizon як тригер не настане без нового присуду; шапка ⊕]
-- ✅ Hardware TRL4+ (реальний вузол у лабораторії; System TRL наразі 3).
+- ✅ Hardware TRL4+ (реальний вузол; яка подія це означає — ще не присуджено, [`00_03 §4.1`](../../00_03_TRL_Matrix_HIL_and_Beyond.md); System TRL наразі 3).
 
 ### 3.4 Форма (коли тригери спрацюють)
 

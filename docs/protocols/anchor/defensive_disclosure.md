@@ -4,7 +4,7 @@
 > **First published in the public repository:** 2026-06-07 (commit `b0546460`) · **This revision:** 2026-12-22
 > **First published on 2026-10-04:** §2.1 and §3.1 as they then stood, and every passage or table entry marked
 > «added 2026-10-04» or «corrected 2026-10-04». Passages marked «added 2026-10-12» (§5), «corrected 2026-10-23» (§2.1), «corrected
-> 2026-10-25» (§1 SYNERGY A, §2, §2.1(9)) «corrected 2026-11-15» (§2), «corrected 2026-11-17» (§2.1(3)), «corrected 2026-12-03» (§2.1(8), §2.1(9)) and «corrected 2026-12-22» (§5) post-date the Technical Disclosure Commons print and are not re-issued there: what was disclosed stays disclosed, and the correction
+> 2026-10-25» (§1 SYNERGY A, §2, §2.1(9)) «corrected 2026-11-15» (§2), «corrected 2026-11-17» (§2.1(3)), «corrected 2026-12-03» (§2.1(8), §2.1(9)) and «corrected 2026-12-22» (§2.1, §5) post-date the Technical Disclosure Commons print and are not re-issued there: what was disclosed stays disclosed, and the correction
 > serves the next reader of this repository.
 > **Status:** published on Technical Disclosure Commons on 2026-10-06 (submitted 2026-10-04, printed from
 > commit `5bd8636f5` of this file) — https://www.tdcommons.org/dpubs_series/12006, under CC BY-SA 4.0.
@@ -190,6 +190,10 @@ whole stands at TRL 3 (its anchor and biofuel cell are designed and modelled in 
 validated in a physical test, [`00_03 §1`](../../00_03_TRL_Matrix_HIL_and_Beyond.md)), «practised» never
 means field-proven. **Disclosed, not practised** — described only so that it stays unpatentable by others,
 and absent from the reference design.
+
+⚠️ **Corrected 2026-12-22:** the biofuel cell and the three-zone anchor left the reference design on 2026-11-22 and
+2026-11-24 ([`01_03 §4`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)), so «practised» below reads as of the print of 2026-10-06, not as of today. What was
+disclosed stays disclosed.
 
 **(1) Three-zone coaxial anchor with a polymer thermal break.** The anchor, about 80–120 mm long, is three
 parts on one axis. *Zone 1* is the porous gyroid anode of §2(a) — Ø11 mm, 30–50 mm long — immersed
