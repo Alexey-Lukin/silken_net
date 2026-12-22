@@ -13,9 +13,10 @@
 > **Pre-flight (твердо):** антена ПЕРЕД живленням на SX1262 (згорить без
 > антени — [`06_01` Pre-Flight](../../../docs/06_01_Deployment_Kamal_Terraform.md) /
 > [`02_01 §5`](../../../docs/02_01_Hardware_Architecture_and_BOM.md) SWR-фізика);
-> ESD-браслет; заземлення розетки ПЕРЕД вмиканням Korad чи осцилографа —
-> [`bench_desk_map` §1](../../../docs/protocols/hardware/bench_desk_map.md);
-> лог усього дня → `bench_artifacts/`.
+> ESD-браслет; лог усього дня → `bench_artifacts/`.
+>
+> ⚠️ **⊕ 2026-12-22 (пропозиція машини):** Korad і осцилограф у розетку НЕ вмикати, доки електрик не підтвердив захисне заземлення (PE) саме цієї розетки; самому розетку не заземлювати —
+> [`bench_desk_map` §1](../../../docs/protocols/hardware/bench_desk_map.md) (там і куди чіпляти браслет).
 >
 > **Який образ шити на LoRa-E5 mini** (з 2026-11-26, `00_07` FW.70): POST-сеанси 2.1 · 2.2 · 2.2б —
 > образ-самотест `soldier_lora_e5_selftest`; решта сеансів на mini — логер `soldier_lora_e5` (той, що
