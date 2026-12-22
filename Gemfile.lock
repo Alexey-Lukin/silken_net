@@ -590,7 +590,7 @@ GEM
     rubydex (0.4.4-aarch64-linux)
     rubydex (0.4.4-arm64-darwin)
     rubydex (0.4.4-x86_64-linux)
-    rubyzip (3.7.1)
+    rubyzip (3.9.0)
     rufus-scheduler (3.9.2)
       fugit (~> 1.1, >= 1.11.1)
     scrypt (3.1.0)
