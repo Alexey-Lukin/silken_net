@@ -3135,6 +3135,7 @@ TEST(test_ota_finalize_rejects_a_trailer_stitched_from_two_seals) {
  * Counter=0 cold-boot → reseed (HRNG); transmit BE у panic_payload[14..15].
  */
 #include "../common/soldier_dr0.h"
+#include "../common/contract_guard.h"
 #include "../common/standby_wake.h"
 #define PANIC_COUNTER_MAX         0xFFFFu
 #define PANIC_COUNTER_PAD_HI      14
@@ -3152,7 +3153,6 @@ static uint8_t Unpack_DR0_Acoustic(uint32_t dr0) {
 }
 
 /* [SEC.20] vm_err_streak у DR0[9:8] (panic[31:16]/acoustic[7:0] недоторкані). */
-#define SEC20_VM_ERROR_FALLBACK_N   3u
 static uint32_t Pack_DR0_Full(uint16_t panic_counter, uint8_t streak, uint8_t acoustic) {
     SoldierDr0 s = { .panic_counter = panic_counter, .vm_err_streak = streak,
                      .acoustic_events = acoustic };
@@ -3160,9 +3160,6 @@ static uint32_t Pack_DR0_Full(uint16_t panic_counter, uint8_t streak, uint8_t ac
 }
 static uint8_t Unpack_DR0_Streak(uint32_t dr0) {
     return Soldier_Dr0_Unpack(dr0).vm_err_streak;
-}
-static int Sec20_Should_Fallback(uint8_t streak) {
-    return streak >= SEC20_VM_ERROR_FALLBACK_N;
 }
 
 /* Mirror of Trigger_Emergency_LoRa_TX counter+payload logic. */
@@ -3239,10 +3236,90 @@ TEST(test_sec20_streak_saturates_no_overflow) {
 }
 
 TEST(test_sec20_fallback_at_third_consecutive) {
-    /* Fallback на embedded лише на N=3 поспіль bytecode-збоїв. */
-    ASSERT_FALSE(Sec20_Should_Fallback(0));
-    ASSERT_FALSE(Sec20_Should_Fallback(2));
-    ASSERT_TRUE(Sec20_Should_Fallback(3));
+    /* Fallback на embedded лише на N=3 поспіль збоїв контракту; межа гасить лічильник. */
+    uint8_t streak = 0;
+    ASSERT_FALSE(Contract_Fail_Count(&streak)); ASSERT_EQ(streak, 1);
+    ASSERT_FALSE(Contract_Fail_Count(&streak)); ASSERT_EQ(streak, 2);
+    ASSERT_TRUE(Contract_Fail_Count(&streak));  ASSERT_EQ(streak, 0);
+}
+
+TEST(test_sec20_crash_is_blamed_only_inside_the_vm_window) {
+    /* Кожен код причини — поіменно: новий код у reset_cause.h мусить дістати вирок тут. */
+    static const uint8_t blamed[SILKEN_RESET_CAUSE_MAX + 1u] = {
+        [SILKEN_RESET_UNKNOWN] = 0, [SILKEN_RESET_POWER_ON] = 0, [SILKEN_RESET_PIN] = 0,
+        [SILKEN_RESET_SOFTWARE] = 1, [SILKEN_RESET_IWDG] = 1, [SILKEN_RESET_WWDG] = 1,
+        [SILKEN_RESET_HARDFAULT] = 1, [SILKEN_RESET_LOW_POWER] = 0 };
+    for (uint8_t c = 0; c <= SILKEN_RESET_CAUSE_MAX; c++) {
+        ASSERT_EQ(Contract_Crash_Blamed(1u, 0u, c), blamed[c]);
+        ASSERT_EQ(Contract_Crash_Blamed(0u, 0u, c), 0);   /* поза вікном винен хтось інший */
+        ASSERT_EQ(Contract_Crash_Blamed(1u, 1u, c), 0);   /* пробудження зі Standby: причина стара */
+    }
+}
+
+/* Вузол як послідовність утілень. Порядок кроків — той, що в main.c (його тримає awk-пін цілі
+ * `soldier`); слово DR0, вирок і лічильник — справжній код. Контракт «вішає» на завантаженні чи в
+ * колі: bad_runs — скільки разів поспіль (−1 — завжди). */
+typedef struct {
+    uint32_t dr0;
+    int      page_live, erases, crashes, good_runs;
+    int      bad_on_load, bad_runs;
+} Sec20Node;
+static void sec20_window(Sec20Node *n, uint8_t open, uint8_t streak) {
+    SoldierDr0 w = { .panic_counter = 0xBEEF, .contract_open = open, .vm_err_streak = streak };
+    n->dr0 = Soldier_Dr0_Pack(&w);
+}
+static int sec20_dies(Sec20Node *n, int here) {
+    if (!n->page_live || !here || n->bad_runs == 0) return 0;
+    if (n->bad_runs > 0) n->bad_runs--;
+    n->crashes++;
+    return 1;
+}
+static void sec20_life(Sec20Node *n, uint8_t cause) {
+    const SoldierDr0 was = Soldier_Dr0_Unpack(n->dr0);
+    uint8_t streak = was.vm_err_streak;
+    if (Contract_Crash_Blamed(was.contract_open, 0u, cause) && n->page_live && Contract_Fail_Count(&streak)) {
+        n->erases++;
+        n->page_live = 0;
+    }
+    sec20_window(n, 1u, streak);
+    if (sec20_dies(n, n->bad_on_load)) return;
+    sec20_window(n, 0u, streak);
+    sec20_window(n, 1u, streak);
+    if (sec20_dies(n, !n->bad_on_load)) return;
+    n->good_runs++;
+    sec20_window(n, 0u, 0u);
+}
+
+TEST(test_sec20_hanging_contract_falls_back_after_three_resets) {
+    static const uint8_t cause[] = { SILKEN_RESET_IWDG, SILKEN_RESET_HARDFAULT, SILKEN_RESET_SOFTWARE /* канарка */ };
+    for (int load = 0; load < 2; load++)
+        for (size_t c = 0; c < sizeof cause; c++) {
+            Sec20Node n = { .page_live = 1, .bad_on_load = load, .bad_runs = -1 };
+            sec20_life(&n, SILKEN_RESET_SOFTWARE);           /* перший старт після APPLY */
+            for (int i = 0; i < 10; i++) sec20_life(&n, cause[c]);
+            ASSERT_EQ(n.crashes, 3);
+            ASSERT_EQ(n.erases, 1);
+            ASSERT_EQ(n.good_runs, 8);                       /* далі — вбудований контракт */
+            ASSERT_EQ(Soldier_Dr0_Unpack(n.dr0).panic_counter, 0xBEEF);
+        }
+}
+
+TEST(test_sec20_two_crashes_then_a_good_run_keep_the_contract) {
+    Sec20Node n = { .page_live = 1, .bad_runs = 2 };
+    for (int i = 0; i < 3; i++) sec20_life(&n, SILKEN_RESET_IWDG);
+    ASSERT_EQ(n.good_runs, 1);
+    ASSERT_EQ(Soldier_Dr0_Unpack(n.dr0).vm_err_streak, 0);   /* успіх обірвав ланцюг */
+    n.bad_runs = 2;
+    for (int i = 0; i < 3; i++) sec20_life(&n, SILKEN_RESET_IWDG);
+    ASSERT_EQ(n.erases, 0);
+    ASSERT_EQ(n.page_live, 1);
+}
+
+TEST(test_sec20_power_loss_inside_the_vm_is_not_the_contracts_fault) {
+    Sec20Node n = { .page_live = 1, .bad_runs = -1 };
+    for (int i = 0; i < 20; i++) sec20_life(&n, SILKEN_RESET_POWER_ON);
+    ASSERT_EQ(n.erases, 0);
+    ASSERT_EQ(Soldier_Dr0_Unpack(n.dr0).vm_err_streak, 0);
 }
 
 TEST(test_sec10_counter_increments_before_tx) {
@@ -3487,13 +3564,29 @@ TEST(test_fw59_dr0_reset_cause_roundtrip_neighbours_intact) {
     ASSERT_EQ(out.acoustic_events, 0x7A);
 }
 
+TEST(test_sec20_contract_window_sits_in_bit_14_neighbours_intact) {
+    SoldierDr0 only = { .contract_open = 1 };
+    ASSERT_EQ(Soldier_Dr0_Pack(&only), 0x00004000u);
+    SoldierDr0 in = { .panic_counter = 0xBEEF, .contract_open = 1, .reset_cause = SILKEN_RESET_IWDG,
+                      .canary_tripped = 1, .vm_err_streak = 2, .acoustic_events = 0x7A };
+    SoldierDr0 out = Soldier_Dr0_Unpack(Soldier_Dr0_Pack(&in));
+    ASSERT_EQ(out.contract_open, 1);
+    ASSERT_EQ(out.panic_counter, 0xBEEF);
+    ASSERT_EQ(out.reset_cause, SILKEN_RESET_IWDG);
+    ASSERT_EQ(out.canary_tripped, 1);
+    ASSERT_EQ(out.vm_err_streak, 2);
+    ASSERT_EQ(out.acoustic_events, 0x7A);
+    in.contract_open = 0;
+    ASSERT_EQ(Soldier_Dr0_Unpack(Soldier_Dr0_Pack(&in)).contract_open, 0);
+}
+
 TEST(test_fw59_dr0_cause_sits_in_bits_13_11_reserve_untouched) {
     SoldierDr0 only_cause = { .reset_cause = SILKEN_RESET_CAUSE_MAX };
     ASSERT_EQ(Soldier_Dr0_Pack(&only_cause), 0x00003800u);
-    /* Усі поля в максимумі — резерв [15:14] лишається нулем. */
-    SoldierDr0 full = { .panic_counter = 0xFFFF, .reset_cause = 0x07, .canary_tripped = 0xFF,
+    /* Усі поля в максимумі — резерв [15] лишається нулем. */
+    SoldierDr0 full = { .panic_counter = 0xFFFF, .contract_open = 0xFF, .reset_cause = 0x07, .canary_tripped = 0xFF,
                         .vm_err_streak = 0xFF, .acoustic_events = 0xFF };
-    ASSERT_EQ(Soldier_Dr0_Pack(&full) & 0x0000C000u, 0u);
+    ASSERT_EQ(Soldier_Dr0_Pack(&full) & 0x0000C000u, 0x00004000u);
 }
 
 TEST(test_fw59_dr0_out_of_range_cause_is_unknown_not_aliased) {
@@ -5441,6 +5534,11 @@ int main(void)
     RUN(test_sec20_streak_independent_of_panic_and_acoustic);
     RUN(test_sec20_streak_saturates_no_overflow);
     RUN(test_sec20_fallback_at_third_consecutive);
+    RUN(test_sec20_crash_is_blamed_only_inside_the_vm_window);
+    RUN(test_sec20_hanging_contract_falls_back_after_three_resets);
+    RUN(test_sec20_two_crashes_then_a_good_run_keep_the_contract);
+    RUN(test_sec20_power_loss_inside_the_vm_is_not_the_contracts_fault);
+    RUN(test_sec20_contract_window_sits_in_bit_14_neighbours_intact);
     RUN(test_sec10_counter_increments_before_tx);
     RUN(test_sec10_counter_big_endian_in_pad);
     RUN(test_sec10_counter_saturates_at_max);

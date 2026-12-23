@@ -125,8 +125,9 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
 // nonce'и Redis не закрили нову трансляцію.
 // Розкладка DR0 — firmware/common/soldier_dr0.h (поля, non-overlap static-assert і
 // пакувальник, який кличуть усі писачі DR0 нижче); тут лише логіка навколо полів.
-// [SEC.20] N поспіль bytecode-збоїв (DR0[9:8]) → auto-fallback на embedded baseline.
-#define SEC20_VM_ERROR_FALLBACK_N   3u
+// [SEC.20] Поспіль збоїв контракту (DR0[9:8]) → auto-fallback на embedded baseline: межа й вирок «чи
+// винен контракт» — contract_guard.h.
+#include "../common/contract_guard.h"
 // [SEC.21] DR0[10] = canary_tripped: __stack_chk_fail лишає слід перед
 // перевтіленням — переписаний кадр стека то потенційний слід атаки, він
 // мусить пережити reset (RAM-слід згорів би разом зі стеком). Гасить його
@@ -282,7 +283,8 @@ volatile uint8_t time_source_authoritative = 0;
 uint8_t lora_payload[16] = {0};
 uint8_t encrypted_payload[16] = {0}; // Буфер для зашифрованих даних перед відправкою
 
-uint8_t ota_vm_error_streak       = 0;   // [SEC.20] DR0[9:8]-persist: N поспіль bytecode-збоїв → fallback
+uint8_t ota_vm_error_streak       = 0;   // [SEC.20] DR0[9:8]-persist: N поспіль збоїв контракту → fallback
+uint8_t contract_window_open      = 0;   // [SEC.20] DR0[14]: біжить байткод; пише лише Soldier_Contract_Window
 uint8_t canary_tripped            = 0;   // [SEC.21] DR0[10]-persist: слід __stack_chk_fail з минулого втілення
 uint8_t canary_evt_shots          = 0;   // [SEC.21] залишок 0x57-пострілів (RAM — живе крізь STOP2)
 uint16_t canary_evt_seq           = 0;   // [SEC.21] per-boot seq 0x57 (дедуп Rails SETNX)
@@ -1398,6 +1400,7 @@ _Static_assert(sizeof ota_buffer <= FLASH_PAGE_SIZE - OTA_CONTRACT_TRAILER_BYTES
 
 // [SEC.20] Дозвіл на спробу запису: пес — перед кожною (очікування HAL — до 1 с на операцію), а
 // повтор — лише за живої шини: під порогом PVD друга спроба рвала б сторінку так само, як перша.
+static uint32_t Soldier_Dr0_Word(void);
 static int Ota_Write_May_Try(void *ctx, uint8_t attempt)
 {
     (void)ctx;
@@ -1411,6 +1414,9 @@ void Write_OTA_Contract_To_Flash(const uint8_t *data, uint16_t size, uint32_t ve
 {
     (void)Flash_Contract_Install(&g_ota_flash_ops, (void *)0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits,
                                  data, size, version, Ota_Write_May_Try, (void *)0);
+    // Збої старого контракту новому не спадають: викликач скидає плату до Фази 5, що записала б нуль.
+    ota_vm_error_streak = 0;
+    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -1727,6 +1733,7 @@ static uint32_t Soldier_Dr0_Word(void)
 {
     SoldierDr0 dr0 = {
         .panic_counter   = panic_frame_counter,
+        .contract_open   = contract_window_open,
         .reset_cause     = soldier_reset_cause,
         .canary_tripped  = canary_tripped,
         .vm_err_streak   = ota_vm_error_streak,
@@ -1735,8 +1742,17 @@ static uint32_t Soldier_Dr0_Word(void)
     return Soldier_Dr0_Pack(&dr0);
 }
 
+// [SEC.20] Вікно контракту: DR0[14] стоїть рівно доти, доки біжить його байткод (завантаження й
+// коло Фази 3 разом із GC). Скид усередині лишає біт, і старт лічить збій (contract_guard.h).
+static void Soldier_Contract_Window(uint8_t open)
+{
+    contract_window_open = open;
+    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());
+}
+
 // Збій контракту (виняток mruby чи невалідний результат) — чесний VM_ERROR (бекенд: vm_error →
-// firmware_fault, НЕ вандалізм), спільний для обох ер (FW.66 S4). [SEC.20] N поспіль збоїв
+// firmware_fault, НЕ вандалізм), спільний для обох ер (FW.66 S4). Збій, що НЕ вернувся, лічить
+// старт за бітом DR0[14] (Soldier_Contract_Window). [SEC.20] N поспіль збоїв
 // байткоду → OTA-версія стабільно бита: стираємо contract-сторінку (magic зникне) → наступний
 // boot падає на вбудований контракт ери — «не карати жертву» на firmware-рівні замість вічного
 // vm_error. Лічимо ЛИШЕ bytecode-exec збій — не no-seed/OOM (fallback їх не лікує, лише зітер
@@ -1745,15 +1761,12 @@ static void Soldier_Contract_Failed(mrb_state *mrb)
 {
     lora_payload[10] = BIO_STATUS_VM_ERROR;
     if (mrb->exc) mrb->exc = NULL;
-    if (ota_vm_error_streak < OTA_VM_ERR_STREAK_MASK) ota_vm_error_streak++;
-    if (ota_vm_error_streak >= SEC20_VM_ERROR_FALLBACK_N) {
+    if (Contract_Fail_Count(&ota_vm_error_streak)) {
         Ota_Hal_Erase((void *)0, OTA_CONTRACT_PAGE);
-        ota_vm_error_streak = 0;
-        // NVIC_SystemReset зберігає DR0 (не VBAT-loss) → персистимо streak=0 ЯВНО (його
-        // обнулено рядком вище), інакше boot прочитав би старе значення й erase-нув би
-        // передчасно ще раз. Решту слова (canary-слід [10], причина ребуту) пакувальник
-        // бере з RAM як є.
-        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());
+        // NVIC_SystemReset зберігає DR0 (не VBAT-loss) → персистимо streak=0 ЯВНО, інакше boot
+        // прочитав би старе значення й erase-нув би передчасно ще раз; вікно закриваємо тим самим
+        // записом — цей скид законний. Решту слова пакувальник бере з RAM як є.
+        Soldier_Contract_Window(0u);
         NVIC_SystemReset();
     }
 }
@@ -1943,6 +1956,7 @@ int main(void)
   // [SEC.10/SEC.20/SEC.21/FW.59] DR0 — розкладка й пакувальник у soldier_dr0.h.
   // При cold-boot DR0 == 0 → лічильник пересіємо з HRNG нижче, щоб уникнути
   // колізії з nonce'ами Redis від попереднього втілення вузла.
+  uint8_t contract_crashed;   // [SEC.20] попереднє втілення загинуло всередині VM — вирок нижче, крок 5
   {
       const SoldierDr0 dr0 = Soldier_Dr0_Unpack(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR0));
       acoustic_events     = dr0.acoustic_events;
@@ -1961,6 +1975,7 @@ int main(void)
       // йому дає сам C1SBF.
       soldier_reset_cause = Silken_Reset_Cause_Resolve(boot_from_standby, boot_rcc_csr,
                                                        boot_fault_marker, dr0.reset_cause);
+      contract_crashed = Contract_Crash_Blamed(dr0.contract_open, boot_from_standby, soldier_reset_cause);
       if (panic_frame_counter == 0) {
           // [SEC.10] Cold-boot resync: HRNG-сів значення у [1, 0xFFFF],
           // щоб panic-stream після перезавантаження не зустрів живі
@@ -2167,9 +2182,17 @@ int main(void)
   // відрізняється). Під RITE перевірка йде щостарту, без нього — ні. Порвана сторінка на кремнії —
   // стенд, крок OTA-дня (RUNBOOK 2.5).
   uint32_t live_contract_version = 0u;
-  const int contract_live =
+  int contract_live =
       Flash_Contract_Boot_Usable(&g_ota_flash_ops, (void *)0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits,
                                  &live_contract_version);
+  // [SEC.20] Контракт, що завісив чи поклав ядро, C-коду не вертається — лічить його старт. Межа —
+  // сторінку стираємо й біжимо на вбудованому вже цим стартом. Лічимо лише живу сторінку: вбудований
+  // контракт стирання не лікує. Лічильник у DR0 кладе відкриття вікна перед mrb_load_irep.
+  if (contract_crashed && contract_live && Contract_Fail_Count(&ota_vm_error_streak)) {
+      (void)Ota_Hal_Erase((void *)0, OTA_CONTRACT_PAGE);
+      contract_live = 0;
+      live_contract_version = 0u;
+  }
   if (contract_live) {
       // [SEC.20] Живлення зникло між записом сторінки й позначкою версії (чи журнал її не взяв) —
       // приплив відстав від того, що біжить: підтягуємо. Лише вгору, без змонтованого KV — no-op.
@@ -2196,7 +2219,9 @@ int main(void)
   // Це рятує нас від OOM (Out Of Memory) та фрагментації купи в циклі
   mrb_state *mrb = mrb_open();
   if (mrb) {
+      Soldier_Contract_Window(1u);
       mrb_load_irep(mrb, current_contract_bytecode);
+      Soldier_Contract_Window(0u);
   }
 
   /* USER CODE END 2 */
@@ -2437,6 +2462,7 @@ int main(void)
       // доба не допоможе: він не ре-якориться (біта cold-start на дроті немає) —
       // docs/03_04 §7.3 (в).
     } else if (mrb) {
+      Soldier_Contract_Window(1u);   // [SEC.20] закриває рядок після mrb_full_gc
       // [FIX: mruby Heap Fragmentation] Зберігаємо стан арени GC перед кожним
       // виконанням. Після отримання результату — відновлюємо. Це запобігає
       // повільному «витоку» пам'яті через тижні безперервної роботи.
@@ -2529,6 +2555,7 @@ int main(void)
       // купа повертається до живого мінімуму ще ДО сну. Зловлено фіт-гейтом
       // QEMU-ноги (03_01 §12.7).
       mrb_full_gc(mrb);
+      Soldier_Contract_Window(0u);
     } else {
       // Якщо VM не запустилася при старті через нестачу пам'яті
       lora_payload[10] = BIO_STATUS_VM_ERROR;
@@ -3260,7 +3287,9 @@ void HAL_PWR_PVDCallback(void)
 
     // 1. [SEC.10] Спакована плоть DR0 — рятуємо лічильник panic-кадрів (і решту
     //    полів слова) одним 32-бітним записом, щоб panic-replay захист
-    //    не зник при брауноуті між Phase 5 циклами.
+    //    не зник при брауноуті між Phase 5 циклами. Вікно контракту (SEC.20)
+    //    гасимо: далі скид від живлення, і контрактові його не приписують.
+    contract_window_open = 0u;
     HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());
 
     // 2. [FW.49 ⚖️ founder 2026-11-03] У DR1 — сентинел «не виміряно» (ARCH.102), а не база

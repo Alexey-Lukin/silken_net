@@ -54,6 +54,29 @@ queen: $(BINDIR)/test_queen
 soldier: $(BINDIR)/test_soldier
 	@./$(BINDIR)/test_soldier
 	@python3 ../../tools/firmware/check_sec42_calendar.py
+# [SEC.20] Вікно контракту в main.c (contract_guard.h), якого host не компілює: кожен вхід у байткод —
+# між Soldier_Contract_Window(1u) і (0u), рівно двічі (завантаження · коло разом із GC), пряма лінія без
+# виходу посередині; рятівник PVD гасить біт ДО запису DR0; межу лічить лише Contract_Fail_Count.
+# Стеля: текст — чи біт справді пережив скид, судить стенд (RUNBOOK 2.5).
+	@awk '{ c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
+	  c == "" { next } \
+	  c == "Soldier_Contract_Window(1u);" { if (w) { print "FAIL [SEC.20]: вікно контракту відкрито двічі, рядок " NR; bad = 1 } w = 1; no++; next } \
+	  c == "Soldier_Contract_Window(0u);" { if (w) nc++; else if (!inf) { print "FAIL [SEC.20]: вікно контракту закрито без відкриття, рядок " NR; bad = 1 } else nf++; w = 0; next } \
+	  c ~ /^static void Soldier_Contract_Failed\(/ { inf = 1 } \
+	  inf && $$0 ~ /^}/ { inf = 0 } \
+	  c ~ /(mrb_load_irep|mrb_funcall_argv|mrb_funcall|mrb_full_gc)\(/ { nv++; if (!w) { print "FAIL [SEC.20]: байткод контракту поза вікном DR0[14] — його зависання старт не полічить, рядок " NR ": " c; bad = 1 } } \
+	  w && c ~ /(^|[^A-Za-z0-9_])(goto|return|break|continue)([^A-Za-z0-9_]|$$)/ { print "FAIL [SEC.20]: вихід із вікна контракту повз закриття, рядок " NR ": " c; bad = 1 } \
+	  c ~ /contract_window_open = / && c !~ /^uint8_t / { na++; if (c == "contract_window_open = 0u;" && p) pv = 1; else if (c != "contract_window_open = open;" ) { print "FAIL [SEC.20]: біт вікна пише хтось повз Soldier_Contract_Window, рядок " NR; bad = 1 } } \
+	  c ~ /^void HAL_PWR_PVDCallback/ { p = 1 } \
+	  p && c ~ /RTC_BKP_DR0,/ { if (!pv) { print "FAIL [SEC.20]: рятівник PVD пише DR0 з відкритим вікном — брауноут приписали б контрактові, рядок " NR; bad = 1 } p = 0 } \
+	  c ~ /ota_vm_error_streak(\+\+|[ ]*\+=)|\+\+ota_vm_error_streak/ { print "FAIL [SEC.20]: лічильник рухають повз Contract_Fail_Count, рядок " NR; bad = 1 } \
+	  c ~ /Contract_Fail_Count\(&ota_vm_error_streak\)/ { nk++ } \
+	  c ~ /Contract_Crash_Blamed\(dr0\.contract_open, boot_from_standby, soldier_reset_cause\)/ { nb++ } \
+	  END { if (no != 2 || nc != 2 || nf != 1) { print "FAIL [SEC.20]: відкриттів · закриттів · закриттів на межі — " no + 0 " · " nc + 0 " · " nf + 0 ", має бути 2 · 2 · 1"; bad = 1 } \
+	        if (nv != 4) { print "FAIL [SEC.20]: входів у байткод " nv + 0 ", очікувано 4 (load · ccm_state · calculate_state · full_gc) — новий мусить стати у вікно"; bad = 1 } \
+	        if (na != 2 || !pv) { print "FAIL [SEC.20]: писачів біта вікна " na + 0 " (очікувано 2: Soldier_Contract_Window і рятівник PVD)"; bad = 1 } \
+	        if (nk != 2 || nb != 1) { print "FAIL [SEC.20]: лічба збоїв " nk + 0 " (очікувано 2: вернувся · не вернувся), вирок на старті " nb + 0 " (1)"; bad = 1 } \
+	        exit bad }' ../soldier/main.c
 
 ota_seal: $(BINDIR)/test_ota_seal
 	@./$(BINDIR)/test_ota_seal
@@ -426,7 +449,7 @@ $(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../qu
                      ../queen/ota_rerequest_table.h ../common/ota_rerequest_wire.h ../queen/ota_sha_guard.h
 	$(CC) $(CFLAGS) -o $@ test_queen_logic.c
 
-$(BINDIR)/test_soldier: test_soldier_logic.c hal_mock.h ../common/ema_filter.h ../common/soldier_dr0.h ../common/reset_cause.h ../common/standby_wake.h ../common/lorenz_seed.h ../common/silken_sha256.h ../common/silken_crc.h ../common/adc_convert.h ../common/wall_time.h ../common/beacon_dedup.h ../common/tx_defer.h ../common/acoustic_ledger.h ../common/ota_seal.h ../common/ota_seal_wire.h ../common/ota_rerequest_wire.h $(MONOCYPHER_C)
+$(BINDIR)/test_soldier: test_soldier_logic.c hal_mock.h ../common/ema_filter.h ../common/soldier_dr0.h ../common/contract_guard.h ../common/reset_cause.h ../common/standby_wake.h ../common/lorenz_seed.h ../common/silken_sha256.h ../common/silken_crc.h ../common/adc_convert.h ../common/wall_time.h ../common/beacon_dedup.h ../common/tx_defer.h ../common/acoustic_ledger.h ../common/ota_seal.h ../common/ota_seal_wire.h ../common/ota_rerequest_wire.h $(MONOCYPHER_C)
 	$(CC) $(CFLAGS) $(MONOCYPHER_INC) -o $@ test_soldier_logic.c $(MONOCYPHER_C)
 
 # [FW.23] Ed25519-печатка OTA — паритет поза Monocypher: золотий вектор Ruby-пакувальника,
