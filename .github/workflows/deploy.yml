@@ -398,7 +398,7 @@ jobs:
           ruby-version: "3.3"
 
       - name: Install Kamal
-        run: gem install kamal -v '~> 2.12.0'
+        run: gem install kamal -v '~> 2.13.0'
 
       # [INF.20 move 5] OS Login authenticates by a public key held in the ACCOUNT PROFILE —
       # not by instance metadata (which `enable-oslogin=TRUE` ignores outright). Removing the

@@ -259,7 +259,8 @@ env:
 #     so there is no second secret to rotate out of step. Form: `redis://:<hex>@<app_host_ip>:6379/0`;
 #     the password is HEX on purpose (`openssl rand -hex 24`) — a URL-escaped character would reach
 #     Redis encoded and the shell extraction raw.
-#   • `port: 6379` publishes on the host's ONLY interface (VPC-internal, no external IP exists —
+#   • `port` publishes on every interface — said out loud since kamal 2.13, which refuses a port without a
+#     bind address — and the host has ONE (VPC-internal, no external IP exists —
 #     06_01 §VPC; the ingress rule admits the subnet CIDR alone), so the anchor's CoAP daemon reaches
 #     it across the VPC with the same URL in `coap.env` (canopy slot). The Alloy `options.publish`
 #     refusal (06_03 §2.9) was about a ROLLING app role; an accessory never rolls, so that ground
@@ -282,7 +283,7 @@ accessories:
   redis:
     image: valkey/valkey:8@sha256:640c5e62cea04b6d6f2084232651d0cc70362d31f4f805e7be94dbed6855e8f2
     host: silken-net-app
-    port: "6379:6379"
+    port: "0.0.0.0:6379:6379"
     directories:
       - data:/data
     env:

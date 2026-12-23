@@ -47,6 +47,17 @@ RSpec.describe "config/deploy.yml is accepted by Kamal itself" do # rubocop:disa
     end
   end
 
+  # These examples run the kamal of Gemfile.lock; a deploy runs the one its workflow installs. 2.13 refused
+  # our canopy accessory port while 2.12 took it, so a pin left behind judges a config with the wrong judge.
+  %w[deploy.yml deploy-production.yml].each do |workflow|
+    it "judges with the kamal minor that #{workflow} installs" do
+      pinned = REPO_ROOT.join(".github/workflows", workflow).read.scan(/gem install kamal -v '~> ([\d.]+)'/).flatten
+      locked = Gem::Version.new(Kamal::VERSION)
+
+      expect(pinned.map { |v| Gem::Requirement.new("~> #{v}").satisfied_by?(locked) }).to eq([ true ])
+    end
+  end
+
   # 🔴 `${VAR}` inside env.clear is NOT interpolated by Kamal — it is emitted verbatim as
   # `--env VAR="${VAR}"` in the `docker run` Kamal executes OVER SSH, so the REMOTE shell
   # expands it against the host's environment, where the variable is unset → "". Measured on
