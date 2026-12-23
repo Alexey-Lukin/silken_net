@@ -31,7 +31,7 @@ Slots, the body sliding in its brackets and stacks of shims absorb what is left 
 | micrometer head | stem Ø9.5 × 9.5 mm, of which ≈ 4.9 smooth, then thread; the nut comes off by hand | caliper; the split from a photo |
 | indicator | the stem leaves the rear (black) half | photo — as drawn |
 
-Open: the thread of the small tip — a 4 mm flag sits under it, and the photo shows about 5.6 mm of thread, so barely 1.6 mm would hold; the rod's diameter and whether it turns (step 3 of the stand branches on that); the cable's diameter and length; whether a magnet pulls the **bare** rod under the spring (it decides the steel of the tree frame, [`pilot_frame_sheet`](../../../docs/protocols/hardware/pilot_frame_sheet.md) §3).
+Open: the thread of the small tip — a 4 mm flag sits under it, and the photo shows about 5.6 mm of thread, so barely 1.6 mm would hold; the rod's diameter and whether it turns (step 3 of the stand branches on that); the cable's diameter and length.
 
 Why a cheek and not a third SK support: the support is 14 mm long and the stem 9.5, so nothing would hold it. The head pushes the sensor's rod and is pushed back into its nut, and it only moves the rod — the indicator does the measuring — so the cheek carries no accuracy.
 
@@ -41,7 +41,7 @@ Why a cheek and not a third SK support: the support is 14 mm long and the stem 9
 2. **Ask for the real thickness of the sheet.** The feet lap into notches drawn for 6 mm plus 0.8; above 6.4 mm they will not go on.
 3. **Deburr both sides** — dross under a support tilts it — but on the cheek's round hole remove the dross only, no chamfer.
 4. The one round hole in the cheek is Ø9.7: not under 9.6, not over 9.9 — the shoulder it stops is only ≈ Ø10.4. No bends, no threads, no countersinks. Every slot is 6 mm wide — as wide as the sheet is thick.
-5. ⛔ **Do not send the tree frame yet: its steel waits for the magnet on the bare rod** (above). It is a second file in another sheet, 4 mm, smallest hole 4.5 mm; its 5 mm groove, open at one edge, stays clean — a 6 mm rod is clamped into it.
+5. The tree frame is a second file in another sheet: **AISI 304, 4 mm** — not mild steel, the sensor's rod behind its steel front end is not magnetic ([`pilot_frame_sheet`](../../../docs/protocols/hardware/pilot_frame_sheet.md) §3) — smallest hole 4.5 mm; its 5 mm groove, open at one edge, stays clean — a 6 mm rod is clamped into it.
 
 ## What else to buy
 
