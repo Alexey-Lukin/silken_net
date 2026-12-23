@@ -1401,17 +1401,14 @@ void Write_OTA_Contract_To_Flash(const uint8_t *data, uint16_t size)
 #include "../common/logger_journal.h"
 #include "../common/logger_console.h"
 #include "../common/pot_dendro.h"
-_Static_assert(POT_DENDRO_NONE == LOGJ_READING_NONE && POT_DENDRO_FULL < LOGJ_READING_CLOSED,
-               "[FW.70] показ датчика мусить лягати в шкалу журналу, не торкаючись сентинелів");
+#include "../common/logger_measure.h"   // шов датчики → вимір → запис; каденс і число сторінок
 // Розміщення (03_01 §2.3): 18 сторінок під Flash-KV — 104-121. Ту саму межу тримають лінкер-
 // карта mini (образ кінчається перед 0x08034000: LENGTH і ASSERT) і MPU-розкладка логера
 // (записувані рівно 104-127; діє, коли MPU увімкнено — SEC.21, сьогодні лише gated-близнюк) —
 // обидві звіряються з цими числами нижче.
-#define LOGGER_JOURNAL_PAGES      18u
 #define LOGGER_JOURNAL_FIRST_PAGE (FLASH_KV_FIRST_PAGE - LOGGER_JOURNAL_PAGES)
 #define LOGGER_JOURNAL_BASE_ADDR  (FLASH_BASE + LOGGER_JOURNAL_FIRST_PAGE * FLASH_PAGE_SIZE)
 #define LOGGER_JOURNAL_PAGE_DWS   (FLASH_PAGE_SIZE / 8u)
-#define LOGGER_CADENCE_MIN        30u      // каденс пілота — 01_03 §4 ⊕ «П3 — склад пілота»
 #define LOGGER_CONSOLE_IDLE_MS    5000u    // вікно на старті, якщо ніхто нічого не шле
 #define LOGGER_CONSOLE_ACTIVE_MS  60000u   // після кожного байта — стільки ще слухати
 #define LOGGER_CONSOLE_MAX_MS     600000u  // і не довше за це загалом: потік байтів не тримає логер
@@ -1513,7 +1510,7 @@ static const PotDendroOps logger_pot_ops = { Pot_Hal_Power, Pot_Hal_Delay, Pot_H
 
 // Один вимір логера: датчик дендрометра й температура біля рами. Сьогодні його кличе лише консоль
 // (M — рядок для домашнього стенда, журналу не торкається); цикл на період WUT (нога 00_07 FW.70)
-// покладе reading і LogJ_Temp_From_Centi(t_centi) у LogJ_Record — мовчазний BME280 ляже як NA.
+// покладе його в журнал через LogM_Record (logger_measure.h) — мовчазний датчик ляже як NA.
 // Дужка аналогу — тут, а не в того, хто кличе: на дереві Stop 2 скидає АЦП, і калібрується він
 // перед кожним виміром, а код калібрування цілий — зсув нуля може скакнути на крок від виміру до
 // виміру. Стенд мусить бачити цей крок у своїй σ, тож M міряє рівно тим шляхом, що й цикл.
@@ -1526,13 +1523,9 @@ static void Logger_Measure(void *io, LogCMeas *m)
     Soldier_Adc_Power_Up();
     PotDendro_Sense(&logger_pot_ops, NULL, &pr);
     Soldier_Adc_Power_Down();
-    m->reading   = pr.reading;
-    m->rc        = (int16_t)pr.rc;
-    m->raw_exc   = pr.exc_sum;
-    m->raw_wiper = pr.wiper_sum;
     Bme280_Reading br;
     Bme280_Sense(&g_bme280_ops, &hi2c_sense, Bme280_Hal_Power, &br);
-    m->t_centi = (br.rc == BME280_OK) ? br.t_centi : LOGC_T_NONE;
+    LogM_From_Sensors(m, &pr, &br);
 }
 
 // Запис календаря консоллю свідомо НЕ підʼєднано (set_time = NULL → T відповідає ERR): календар —
@@ -1543,7 +1536,7 @@ static const LogCOps logger_console_ops = { Logger_Con_Now, NULL, Logger_Con_Emi
 
 // Крок старту логера — ДО ключів: плата без конвеєра (сторінка ключа порожня) скидається в
 // Load_AES_Key, і крок після нього не настав би ніколи. Якір BOOT лише заряджається (ляже
-// перед першим записом старту), тож петля скидів без запису журналу не торкається. Вікно
+// з першою парою вимірів старту), тож петля скидів, коротша за каденс, журналу не торкається. Вікно
 // консолі — лише на справжньому старті: пробудження зі Standby теж скид, але не подія, а
 // логера під Standby немає (половина пари живе в RAM — firmware #22; образ mini спить у STOP2).
 static void Logger_Boot(uint8_t from_standby, uint8_t reset_cause)

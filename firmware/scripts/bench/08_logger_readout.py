@@ -60,6 +60,9 @@
   · ключова пара разом із seq сторінки повториться в чужій епосі лише після обгортки 8-бітного
     seq (роки на каденсі 30 хв); тоді лишається гейт швидкості, а вікно LSI пропускає розбіжність
     епох до ≈ 2–4 тижнів на сезоні ≈ 170 діб;
+  · дві втрати живлення між сусідніми візитами лишають середню епоху без якоря, і `judge` тоді каже
+    «не обчислено», хоч сума темного часу відома (хост мінус тривалості епох) — рахунок можна
+    дописати й по сезоні: дані вже у файлах;
   · рядок із прапорцем «час виставлено» = 1 береться як UTC календаря лише в епосі, де якоря
     немає (у пілоті календар не пише ніхто — прапорець 0);
   · дамп без `#E` або з битим рядком — CSV пишеться, код виходу 2, а якір зчитування не
@@ -85,6 +88,8 @@ from pathlib import Path
 REASON_BOOT = 0
 REASON_TIME_SET = 1
 RESET_POWER_ON = 1           # firmware/common/reset_cause.h — SILKEN_RESET_POWER_ON
+RESET_NAMES = {1: "живлення", 2: "кнопка чи порт", 3: "програмний", 4: "ПЕС", 6: "HardFault"}   # там само
+TRACK_EDGE = (100, 65420)    # показ (0…65520) на упорі доріжки: обрив землі датчика чи шток поза ходом
 MIN_LINEAR_SPAN_S = 6 * 3600
 DEFAULT_CAD_MIN = 30
 ANCHOR_AGREE_S = 2.0
@@ -411,7 +416,7 @@ def map_captures(texts: list[str], clock: str = "lsi") -> tuple[list[dict], list
 def build(texts: list[str], clock: str, guess: float | None = None) -> dict:
     """Зшитий і відображений ряд: rows · report · whole · epochs (по епосі: вимірів, UTC якорів, мапа, чи
     стоїть перед нею розрив ряду) · visits (UTC візитів, чий дамп цілий, а якорі згодні) · reset_after
-    (календар скинувся після останнього запису журналу)."""
+    (календар скинувся після останнього запису журналу) · boots (якорі BOOT: код скиду, UTC або None)."""
     parsed = [parse_capture(t) for t in texts]
     report: list[str] = []
     for n, t in enumerate(parsed):
@@ -430,24 +435,25 @@ def build(texts: list[str], clock: str, guess: float | None = None) -> dict:
     rows: list[dict] = []
     corrupt = 0
     infos: list[dict] = []
+    boots: list[tuple[int, float | None]] = []
     reset_after = False
     groups = stitch(parsed, report)
     for g in groups:
         epochs = split_epochs(g["records"]) or [[]]
         seam = len(infos)
-        reset_after = _map_group([parsed[n] for n in g["files"]], g["files"], epochs, clock, guess, rows, report, infos)
+        reset_after = _map_group([parsed[n] for n in g["files"]], g["files"], epochs, clock, guess, rows, report, infos, boots)
         infos[seam]["seam"] = seam > 0
         corrupt += sum(1 for r in g["records"] if r["kind"] == "corrupt")
     if corrupt:
         report.append(f"рядків #X (нечитабельний dw): {corrupt}")
     return {"rows": rows, "report": report, "clock": clock, "whole": whole and len(groups) == 1, "epochs": infos,
             "visits": [t["anchors"][0][1] for t in parsed if t["anchors"] and dump_whole(t["dump"])],
-            "reset_after": reset_after}
+            "reset_after": reset_after, "boots": boots}
 
 
 def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clock: str, guess: float | None,
-               rows: list[dict], report: list[str], infos: list[dict]) -> bool:
-    """Один зшитий ряд: якорі файлів → епохи → рядки з UTC (дописує в rows, report, infos).
+               rows: list[dict], report: list[str], infos: list[dict], boots: list[tuple[int, float | None]]) -> bool:
+    """Один зшитий ряд: якорі файлів → епохи → рядки з UTC (дописує в rows, report, infos, boots).
     → чи скинувся календар після останнього запису."""
     base, reset_after = len(infos), False
     per_epoch: list[list[tuple[int, float]]] = [[] for _ in epochs]
@@ -489,6 +495,8 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
         cad = next((r["cad"] for r in ep if r.get("cad")), DEFAULT_CAD_MIN)
         for r in ep:
             cad = r.get("cad") or cad              # каденс може змінитись посеред епохи (перепрошивка)
+            if r["kind"] == "anchor" and r["reason"] == REASON_BOOT:
+                boots.append((r["code"], f(r["s"]) if f is not None else None))
             if r["kind"] != "meas":
                 continue
             how = kind
@@ -648,8 +656,14 @@ def judge(texts: list[str], mounted: float, until: float, clock: str) -> tuple[l
                    f"— живий на {day(r['end'])}") + " (звір із записами візитів, чи не міняли)")
     out.append(f"годинник: {clock_line}")
     na = sum(1 for x in inside if x["reading"] == "NA")
-    out.append(f"окремо, логера не валить — датчик і дріт: без показу {na} із {len(inside)}; обрив дроту дає випадкові "
-               f"ЧИСЛА, не NA, — ряд дивитись очима · рама й стрижень: лише огляд візиту")
+    edge = sum(1 for x in inside if x["reading"] != "NA" and not TRACK_EDGE[0] <= int(x["reading"]) <= TRACK_EDGE[1])
+    out.append(f"окремо, логера не валить — датчик і дріт: без показу {na} із {len(inside)}"
+               + (f", на упорі доріжки {edge} (обрив землі датчика чи шток поза ходом)" if edge else "")
+               + "; обрив повзунка дає випадкові ЧИСЛА, не NA, — ряд дивитись очима · рама й стрижень: лише огляд візиту")
+    seen = [c for c, u in b["boots"] if u is None or mounted <= u <= r["end"]]
+    kinds = " · ".join(f"{RESET_NAMES.get(c, f'код {c}')} {seen.count(c)}" for c in sorted(set(seen)))
+    out.append(f"окремо — скиди у вікні: {kinds or 'немає'} (кожен візит — одна «кнопка»; петлі скидів, коротшої за каденс, "
+               f"видно лише останній)" + (" — ⚠️ логер зависав: шукати причину, доки сезон іде" if 4 in seen or 6 in seen else ""))
     temps = [(float(x["temp_c"]), x["cad_s"]) for x in inside if x["temp_c"] != "NA"]
     frost = sum(c for t, c in temps if t < 0) / 3600
     out.append(f"окремо — мороз: {frost:.0f} год нижче 0 °C (температура є в {len(temps)} із {len(inside)})"

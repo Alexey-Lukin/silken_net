@@ -16,7 +16,9 @@ firmware/scripts/bench/08_logger_readout.py. Власний `--selftest` скр�
      годинника хоста, яким фікстура «дивилась» на пристрій, що спішить на RATE;
   4. вирок `judge` на сезоні, який прогнав код прошивки (`--pilot-season <історія>`: розклад циклу
      → вимір → журнал → консоль чотирьох візитів), — той, що відомий з історії наперед: справний
-     логер, мовчазний BME280, датчик із пропусками, місяць без запису.
+     логер, мовчазний BME280, датчик із пропусками чи обірваною землею, місяць без запису, а також
+     три петлі скидів —
+     пес над мертвим WUT, мокрий порт, елемент, що помирає вже після вікна суду.
 
 Стеля: UART, скид і годинник тут змодельовано — залізо судить стенд (RUNBOOK §6, буліт «Журнал
 логера на кремнії»). Вимір, якого скид застав у RAM (перша половина пари), фікстура не моделює:
@@ -52,27 +54,35 @@ def season(binary: str, story: str) -> list[str]:
     """Сезон історії → тексти захоплень у порядку візитів, з UTC хоста після кожного `#S`."""
     out = subprocess.run([binary, "--pilot-season", story], capture_output=True, text=True, check=True).stdout
     texts: list[list[str]] = []
-    dev0: int | None = None
+    now0: int | None = None
+    now = 0                                    # хід часу фікстури: календар пристрою міг скинутись
     for line in out.splitlines():
-        if line.startswith("# FILE,"):
+        if line.startswith("# NOW,"):
+            now = int(line[6:])
+            now0 = now if now0 is None else now0
+        elif line.startswith("# FILE,"):
             texts.append([])
-            continue
-        texts[-1].append(line)
-        if line.startswith("#S,"):
-            dev = int(line.split(",")[1])
-            dev0 = dev if dev0 is None else dev0
-            texts[-1].append(f"#H,{U0 + (dev - dev0) / (1.0 + RATE):.1f}")
+        else:
+            texts[-1].append(line)
+            if line.startswith("#S,"):
+                texts[-1].append(f"#H,{U0 + (now - now0) / (1.0 + RATE):.1f}")
     return ["\n".join(t) + "\n" for t in texts]
 
 
 def check_seasons(binary: str, readout) -> str | None:
-    """Вироки чотирьох історій; None — усі збіглись."""
+    """Вироки всіх історій; None — усі збіглись."""
     mounted, until = U0 + 2 * 86400.0, U0 + 170 * 86400.0
     for story, want, says in (
-        ("good", "pass", (r"запис: (?:99\.\d|100\.0) %", r"без показу 0 із (\d+)", r"температура є в (\d+) із \1\)")),
+        ("good", "pass", (r"запис: (?:99\.\d|100\.0) %", r"без показу 0 із (\d+)", r"температура є в (\d+) із \1\)",
+                          r"скиди у вікні: кнопка чи порт 2 \((?!.*зависав)")),
         ("no-bme", "pass", (r"запис: (?:99\.\d|100\.0) %", r"температура є в 0 із \d+\) — мороз не суджено")),
         ("pot-na", "pass", (r"запис: (?:99\.\d|100\.0) %", r"без показу (?!0 )\d+ із")),
+        ("gnd-open", "pass", (r"без показу 0 із \d+, на упорі доріжки [1-9]\d{3} ",)),
         ("dead-month", "fail", (r"найдовша перерва 29\.\d доби",)),
+        # петля скидів не сміє стирати вже записане: провал видно провалом, а не «рідкими візитами»
+        ("dog-loop", "fail", (r"найдовша перерва 29\.\d доби", r"ПЕС 1 .*логер зависав")),
+        ("wet-port", "pass", (r"запис: 98\.\d %", r"найдовша перерва 3\.0 доби")),
+        ("dying-cell", "pass", (r"запис: 100\.0 %",)),
     ):
         lines, got = readout.judge(season(binary, story), mounted, until, "lsi")
         text = "\n".join(lines)
@@ -152,7 +162,7 @@ def main() -> int:
     if wrong := check_seasons(binary, readout):
         return fail(wrong)
     print(f"✅ logger_readout parity: {len(written)} вимірів із консолі прошивки розібрано й відображено в UTC "
-          f"(два візити, одна епоха, лінійна мапа); вироки чотирьох сезонів — як в історіях")
+          f"(два візити, одна епоха, лінійна мапа); вироки сезонів — як в історіях")
     return 0
 
 

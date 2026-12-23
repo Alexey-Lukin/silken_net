@@ -7,7 +7,7 @@
  * кільце губить НАЙСТАРІШЕ; монтування після скиду; 180 діб на 18 сторінках без втрат;
  * заголовок сторінки з CRC-8 — напівстерта сторінка не монтується й не йде в дамп, брудна після
  * стирання — мертва, серія мертвих стирань не обертає 8-бітний seq;
- * якір BOOT лягає перед першим записом старту, і петля скидів без запису Flash не торкається;
+ * якір BOOT лягає з першою парою старту, і петля скидів, коротша за каденс, Flash не торкається;
  * консоль (logger_console.h): виставлення часу судить перечитування, дамп = стан + записи.
  *
  * Build: make -C firmware/test logger_journal
@@ -20,6 +20,7 @@
 #include "../common/logger_journal.h"
 #include "../common/logger_console.h"
 #include "../common/logger_cycle.h"
+#include "../common/logger_measure.h"
 
 static int tests_passed = 0;
 static int tests_failed = 0;
@@ -101,6 +102,9 @@ static const LogJOps OPS = { m_read, m_program, m_erase };
 
 #define CAD   30u
 #define CAD_S (CAD * 60u)
+/* 30 хв і 18 сторінок тут — числа присуду «П3 — склад пілота» (01_03 §4), не копія коду. */
+_Static_assert(CAD == LOGGER_CADENCE_MIN && MAX_PG == LOGGER_JOURNAL_PAGES,
+               "сталі пілота розійшлись із присудом: каденс чи кільце інші — інший і весь сезон");
 #define T0    1764000000u   /* грудень 2025 — довільна точка з виставленим часом */
 
 /* Зібрати всі виміри дампу (і порахувати якорі). */
@@ -146,8 +150,9 @@ TEST(test_temp_from_centi_rounds_and_clamps)
     ASSERT_EQ(LogJ_Temp_From_Centi(-1226), -25);    /* −12.26 → −12.5 */
     ASSERT_EQ(LogJ_Temp_From_Centi(-4000), -80);    /* −40 °C */
     ASSERT_EQ(LogJ_Temp_From_Centi(8500), 127);     /* стеля, не сентинел */
-    ASSERT_EQ(LogJ_Temp_From_Centi(-9000), -127);
-    ASSERT_TRUE(LogJ_Temp_From_Centi(-2147483647) != LOGJ_TEMP_NONE);
+    ASSERT_EQ(LogJ_Temp_From_Centi(-4001), LOGJ_TEMP_NONE); /* нижче діапазону датчика — не вимір */
+    ASSERT_EQ(LogJ_Temp_From_Centi(8501), LOGJ_TEMP_NONE);
+    ASSERT_EQ(LogJ_Temp_From_Centi(-2147483647), LOGJ_TEMP_NONE);
     ASSERT_EQ(LogJ_Temp_From_Centi(LOGJ_CENTI_NONE), LOGJ_TEMP_NONE);
 }
 
@@ -979,7 +984,7 @@ TEST(test_pilot_season_180_days_on_18_pages)
     ASSERT_EQ(M.reprogram_errors, 0);
 }
 
-/* ── якір BOOT: заряджають на старті, пишуть перед першим записом старту ── */
+/* ── якір BOOT: заряджають на старті, пишуть із першою парою старту ── */
 /* Коди скиду — reset_cause.h: 1 power-on · 2 NRST · 3 software · 4 IWDG · 6 HardFault. */
 
 static int erases_total(void)
@@ -1073,25 +1078,71 @@ TEST(test_anchor_puts_armed_boot_first_and_keeps_the_newer_validity)
     ASSERT_EQ(meas, 2); ASSERT_EQ(valid, 2);
 }
 
+/* Петля скидів, коротша за каденс: кожен старт доходить до виміру й гине. Flash не торкається. */
+TEST(test_reset_loop_with_one_measurement_per_boot_never_touches_flash)
+{
+    mock_init();
+    LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
+    LogJ_Arm_Boot(&j, 1, 0);
+    for (int i = 0; i < 6; i++) LogJ_Record(&j, T0 + (uint32_t)i * CAD_S, (uint16_t)i, 0);
+    const int before = M.programs;
+    uint32_t t = T0 + 6u * CAD_S;
+    for (int k = 0; k < 20000; k++, t += 38u) {           /* ≈ 9 діб мертвого WUT під псом */
+        ASSERT_EQ(LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD), 1);
+        LogJ_Arm_Boot(&j, 4, 0);
+        ASSERT_EQ(LogJ_Record(&j, t, 9, 0), 1);
+    }
+    ASSERT_EQ(M.programs, before);
+    LogJ_Record(&j, t - 38u + CAD_S, 77, 0);              /* петля скінчилась: пара лягає з якорем */
+    dump(&j);
+    ASSERT_EQ(D.n, 6 + 2);
+    ASSERT_EQ(D.t[6], t - 38u); ASSERT_EQ(D.r[7], 77);
+    uint16_t tags[8]; uint8_t tv[8];
+    ASSERT_EQ(resume_tags(&j, tags, tv, 8), 2);
+    ASSERT_EQ(tags[1], (LOGJ_REASON_BOOT << 8) | 4);
+}
+
+/* Друга половина не на сітці першої: якір BOOT — секундою A, A — закритою парою, далі розрив. */
+TEST(test_boot_anchor_held_with_a_half_survives_an_off_grid_second)
+{
+    mock_init();
+    LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
+    LogJ_Arm_Boot(&j, 2, 0);
+    LogJ_Record(&j, T0, 10, 0);
+    LogJ_Record(&j, T0 - 5000u, 11, 0);                   /* календар відступив */
+    LogJ_Record(&j, T0 - 5000u + CAD_S, 12, 0);
+    uint16_t tags[8]; uint8_t tv[8];
+    ASSERT_EQ(resume_tags(&j, tags, tv, 8), 2);
+    ASSERT_EQ(tags[0], (LOGJ_REASON_BOOT << 8) | 2);
+    ASSERT_EQ(tags[1] >> 8, LOGJ_REASON_GAP);
+    dump(&j);
+    ASSERT_EQ(D.n, 3);
+    ASSERT_EQ(D.t[0], T0); ASSERT_EQ(D.t[1], T0 - 5000u); ASSERT_EQ(D.r[2], 12);
+    ASSERT_EQ(M.reprogram_errors, 0);
+}
+
 TEST(test_boot_anchor_gets_one_attempt_and_never_lands_late)
 {
     mock_init();
     LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
     LogJ_Arm_Boot(&j, 3, 0);
-    M.fail_program_at = 0;                                /* перший заголовок не ліг → пауза */
-    ASSERT_EQ(LogJ_Record(&j, T0, 1, 0), 0);
+    M.fail_program_at = 0;                                /* перший заголовок не ляже → пауза */
+    ASSERT_EQ(LogJ_Record(&j, T0, 0, 0), 1);              /* половина A чекає разом із якорем */
+    ASSERT_EQ(j.boot_pend, 1);
+    ASSERT_EQ(M.erases[0], 0);
+    ASSERT_EQ(LogJ_Record(&j, T0 + CAD_S, 1, 0), 0);
     ASSERT_EQ(j.boot_pend, 0);
     ASSERT_EQ(M.erases[0], 1);
-    ASSERT_EQ(LogJ_Record(&j, T0 + CAD_S, 1, 0), 0);      /* пауза тримає: тієї ж сторінки не стирає */
+    ASSERT_EQ(LogJ_Record(&j, T0 + 2u * CAD_S, 2, 0), 0); /* пауза тримає: тієї ж сторінки не стирає */
     ASSERT_EQ(M.erases[0], 1);
-    for (int i = 2; i < 6; i++) LogJ_Record(&j, T0 + (uint32_t)i * CAD_S, (uint16_t)i, 0);
+    for (int i = 3; i < 7; i++) LogJ_Record(&j, T0 + (uint32_t)i * CAD_S, (uint16_t)i, 0);
     uint16_t tags[8]; uint8_t tv[8];
     int n = resume_tags(&j, tags, tv, 8);
     ASSERT_TRUE(n >= 1);
     for (int i = 0; i < n; i++) ASSERT_TRUE((tags[i] >> 8) != LOGJ_REASON_BOOT);
     dump(&j);
-    ASSERT_EQ(D.n, 4);                                    /* (2,3) · (4,5); 0 і 1 — у паузі */
-    ASSERT_EQ(D.r[0], 2);
+    ASSERT_EQ(D.n, 4);                                    /* (3,4) · (5,6); 0, 1 — з якорем, 2 — у паузі */
+    ASSERT_EQ(D.r[0], 3);
 }
 
 TEST(test_unmounted_journal_ignores_boot_arming)
@@ -1209,6 +1260,7 @@ TEST(test_console_status_reports_the_pause_after_a_program_failure)
     LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
     M.fail_program_at = 0;
     LogJ_Arm_Boot(&j, 1, 1);
+    LogJ_Record(&j, T0 - CAD_S, 1, 0);                      /* половина A — у RAM, разом із якорем */
     LogJ_Record(&j, T0, 1, 0);
     ASSERT_TRUE(LogJ_Holding(&j));
     console_init(T0, 1, 0);
@@ -1354,22 +1406,28 @@ TEST(test_cycle_grid_is_born_at_the_first_due_not_at_init)
     for (int i = 0; i < 4; i++) ASSERT_EQ(D.t[i], first + (uint32_t)i * CAD_S);
 }
 
-/* Шов «вимір → запис», яким піде цикл: LogCMeas із мовчазним BME280 (LOGC_T_NONE) мусить лягти в
- * дамп як NA. Сентинел, що пройшов би крізь перерахунок числом, став би вигаданими −63.5 °C. */
+/* Шов «датчики → вимір → запис», яким піде цикл: мовчазний BME280 лишає t_centi = 0 і код збою, і в
+ * дамп мусить лягти NA — ні 0.0 °C, ні стеля шкали з сентинела. */
 TEST(test_measure_without_temperature_is_NA_in_the_journal_not_frost)
 {
     mock_init();
     LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
-    const LogCMeas m[4] = { { 30000u, 0, 0u, 0u, LOGC_T_NONE }, { 30001u, 0, 0u, 0u, -650 },
-                            { LOGJ_READING_NONE, -2, 0u, 0u, LOGC_T_NONE }, { 30003u, 0, 0u, 0u, -9000 } };
-    for (uint32_t i = 0; i < 4u; i++)
-        LogJ_Record(&j, T0 + i * CAD_S, m[i].reading, LogJ_Temp_From_Centi(m[i].t_centi));
+    const PotDendroReading pr[4] = { { POT_OK, 30000u, 1u, 1u }, { POT_OK, 30001u, 1u, 1u },
+                                     { POT_ERR_EXCITE, POT_DENDRO_NONE, 1u, 0u }, { POT_OK, 30003u, 1u, 1u } };
+    const Bme280_Reading br[4] = { { .rc = BME280_ERR_I2C }, { .rc = BME280_OK, .t_centi = -650 },
+                                   { .rc = BME280_ERR_NO_DATA }, { .rc = BME280_OK, .t_centi = 0 } };
+    for (uint32_t i = 0; i < 4u; i++) {
+        LogCMeas m;
+        LogM_From_Sensors(&m, &pr[i], &br[i]);
+        ASSERT_EQ(m.rc, pr[i].rc);
+        LogM_Record(&j, T0 + i * CAD_S, &m);
+    }
     console_init(T0 + 4u * CAD_S, 1, 0);
     feed(&j, "D\n");
     ASSERT_TRUE(strstr(OUT, ",30000,NA\n") != NULL);
     ASSERT_TRUE(strstr(OUT, ",30001,-6.5\n") != NULL);
     ASSERT_TRUE(strstr(OUT, ",NA,NA\n") != NULL);
-    ASSERT_TRUE(strstr(OUT, ",30003,-63.5\n") != NULL);     /* стеля шкали лишається числом */
+    ASSERT_TRUE(strstr(OUT, ",30003,0.0\n") != NULL);       /* справжній нуль лишається виміром */
 }
 
 TEST(test_cycle_zero_cadence_never_measures)
@@ -1454,16 +1512,45 @@ static int console_visit_fixture(void)
 }
 
 /* ── фікстура сезону: увесь шлях даних пілота до вироку (`08_logger_readout.py judge`) ───────────
- * `--pilot-season <історія>` — тік розкладу (logger_cycle.h) → LogCMeas → LogJ_Record → консоль на
- * кожному візиті; вирок історії відомий наперед, і звіряє його logger_readout_parity.py. Тут
- * стоїть і шов, якого інші фікстури не чіпають: вимір іде в журнал тим самим перерахунком, що й у
- * циклі образу. Візит — скид: пара в RAM гине, сітка розкладу народжується наново. */
+ * `--pilot-season <історія>` — тік розкладу (logger_cycle.h) → драйвери датчиків на підставній
+ * шині → logger_measure.h → журнал → консоль на кожному візиті; вирок історії відомий наперед, і
+ * звіряє його logger_readout_parity.py. Візит — скид: пара в RAM гине, сітка розкладу народжується
+ * наново. Живий BME280 — готовий Bme280_Reading (його арифметику судить test_bme280), мертвий —
+ * справжній Bme280_Sense на шині, що не відповідає. */
+typedef struct { uint32_t wiper; int ok; } FxPot;
+static void fx_pwr(void *io, int on) { (void)io; (void)on; }
+static void fx_ms(void *io, uint32_t ms) { (void)io; (void)ms; }
+static int fx_sum(void *io, uint8_t ch, uint16_t n, uint32_t *sum)
+{
+    const FxPot *p = io;
+    *sum = n * (ch == POT_CH_WIPER ? p->wiper : 3079u);        /* 1 кОм + 330 Ом: ≈ 75 % шкали */
+    return p->ok;
+}
+static const PotDendroOps FX_POT = { fx_pwr, fx_ms, fx_sum };
+static int fx_no_rd(void *io, uint8_t reg, uint8_t *buf, uint16_t len) { (void)io; (void)reg; (void)buf; (void)len; return 0; }
+static int fx_no_wr(void *io, uint8_t reg, uint8_t val) { (void)io; (void)reg; (void)val; return 0; }
+static const Bme280_Ops FX_DEAD_BUS = { fx_no_rd, fx_no_wr, fx_ms };
+
+static LogCMeas fx_sense(uint32_t wiper, int pot_ok, int bme_ok, int32_t t_centi)
+{
+    FxPot pot = { wiper, pot_ok };
+    PotDendroReading pr;
+    Bme280_Reading br = { .rc = BME280_OK, .t_centi = t_centi };
+    LogCMeas m;
+    PotDendro_Sense(&FX_POT, &pot, &pr);
+    if (!bme_ok) Bme280_Sense(&FX_DEAD_BUS, NULL, fx_pwr, &br);
+    LogM_From_Sensors(&m, &pr, &br);
+    return m;
+}
+
 static int pilot_season_fixture(const char *story)
 {
     static const struct { const char *name; uint32_t at_s; } VISIT[] = {
         { "install", 3u * 3600u }, { "readout_1", 23u * 86400u }, { "readout_2", 110u * 86400u }, { "readout_3", 185u * 86400u } };
-    const int no_bme = !strcmp(story, "no-bme"), pot_na = !strcmp(story, "pot-na"), dead = !strcmp(story, "dead-month");
-    if (!no_bme && !pot_na && !dead && strcmp(story, "good")) return 2;
+    const int no_bme = !strcmp(story, "no-bme"), pot_na = !strcmp(story, "pot-na"), dead = !strcmp(story, "dead-month"),
+              dog = !strcmp(story, "dog-loop"), wet = !strcmp(story, "wet-port"),
+              cell = !strcmp(story, "dying-cell"), gnd = !strcmp(story, "gnd-open");
+    if (!no_bme && !pot_na && !dead && !dog && !wet && !cell && !gnd && strcmp(story, "good")) return 2;
     const uint32_t t0 = CLK_2000 + 120u;
     uint32_t t = t0, n = 0;
     LogJ j;
@@ -1475,15 +1562,30 @@ static int pilot_season_fixture(const char *story)
         LogCy_Init(&c, CAD_S);
         for (; t < t0 + VISIT[v].at_s; t += TICK) {
             const uint32_t day = (t - t0) / 86400u;
-            if (dead && day >= 60u && day < 90u) continue;     /* тіку немає — цикл не прокидається */
+            if (dead && day >= 60u && day < 90u) continue;     /* тіку немає, пес спить (IWDG_STOP = 0) */
+            /* Петля скидів: цикл доходить до першого виміру — і знову скид. dog — WUT мертвий, а пес живий
+             * (IWDG_STOP = 1); wet — мокра плівка в порту смикає NRST; cell — елемент помирає: brownout
+             * під навантаженням, і календар щоразу починається з нуля, як після BOR з утратою backup-домену. */
+            const uint32_t loop_s = (dog && day >= 60u && day < 90u) ? 38u : (wet && day >= 60u && day < 63u) ? 60u
+                                  : (cell && day >= 175u) ? 26u : 0u;
+            if (loop_s) {
+                (void)LogJ_Mount(&j, &OPS, NULL, PG_DWS, MAX_PG, CAD);
+                const uint32_t dev = cell ? CLK_2000 + 6u : t;
+                LogJ_Arm_Boot(&j, dog ? 4u /* SILKEN_RESET_IWDG */ : cell ? 1u : 2u, Silken_Wall_Is_Utc(dev));
+                LogCy_Init(&c, CAD_S);
+                const LogCMeas m = fx_sense(1500u, 1, 1, 500);
+                if (LogCy_Due(&c, dev)) (void)LogM_Record(&j, dev, &m);
+                t += loop_s - TICK;                            /* + TICK заголовка циклу */
+                continue;
+            }
             if (!LogCy_Due(&c, t)) continue;
-            LogCMeas m = { (uint16_t)(20000u + n % 9000u), 0, 0u, 0u, (int32_t)(day * 18u) - 900 };
-            if (no_bme) m.t_centi = LOGC_T_NONE;
-            if (pot_na && n % 10u == 9u) { m.reading = LOGJ_READING_NONE; m.rc = -2; }
-            (void)LogJ_Record(&j, t, m.reading, LogJ_Temp_From_Centi(m.t_centi));
+            /* gnd: низ доріжки обірвано — повзунок стоїть на напрузі верху */
+            const LogCMeas m = fx_sense(gnd && day >= 60u ? 3079u : 1000u + n % 900u, !(pot_na && n % 10u == 9u), !no_bme, (int32_t)(day * 18u) - 900);
+            (void)LogM_Record(&j, t, &m);
             n++;
         }
-        fx_visit(&j, VISIT[v].name, t);
+        printf("# NOW,%u\n", (unsigned)t);                     /* справжній хід часу: календар міг скинутись */
+        fx_visit(&j, VISIT[v].name, (cell && t - t0 >= 175u * 86400u) ? CLK_2000 + 6u : t);
         t += 65u;                                              /* вікно консолі, тоді цикл */
     }
     return 0;
@@ -1589,6 +1691,8 @@ int main(int argc, char **argv)
     RUN(test_boot_anchor_lands_before_first_measurement_with_reset_code);
     RUN(test_boot_anchor_after_reset_carries_its_code_mid_page);
     RUN(test_anchor_puts_armed_boot_first_and_keeps_the_newer_validity);
+    RUN(test_reset_loop_with_one_measurement_per_boot_never_touches_flash);
+    RUN(test_boot_anchor_held_with_a_half_survives_an_off_grid_second);
     RUN(test_boot_anchor_gets_one_attempt_and_never_lands_late);
     RUN(test_unmounted_journal_ignores_boot_arming);
     printf("\n[FW.70] logger_console — консоль логера П3\n");

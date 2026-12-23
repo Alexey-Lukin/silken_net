@@ -450,8 +450,8 @@ $(BINDIR)/test_ds18b20: test_ds18b20.c ../common/ds18b20.h
 	$(CC) $(CFLAGS) -I../common -o $@ test_ds18b20.c
 
 # [FW.52-г] OTA contract blob writer — RAM-мок + magic-LAST power-cut safety.
-$(BINDIR)/test_logger_journal: test_logger_journal.c ../common/logger_journal.h ../common/logger_console.h ../common/logger_cycle.h ../common/wall_time.h
-	$(CC) $(CFLAGS) -o $@ test_logger_journal.c
+$(BINDIR)/test_logger_journal: test_logger_journal.c ../common/logger_journal.h ../common/logger_console.h ../common/logger_cycle.h ../common/logger_measure.h ../common/pot_dendro.h ../common/bme280.h ../common/wall_time.h
+	$(CC) $(CFLAGS) -o $@ test_logger_journal.c -lm
 
 $(BINDIR)/test_pot_dendro: test_pot_dendro.c ../common/pot_dendro.h ../common/logger_journal.h
 	$(CC) $(CFLAGS) -o $@ test_pot_dendro.c
