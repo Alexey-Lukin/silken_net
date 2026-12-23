@@ -1412,11 +1412,12 @@ static int Ota_Write_May_Try(void *ctx, uint8_t attempt)
 // лягла сторінка, скаже старт — тією самою перевіркою.
 void Write_OTA_Contract_To_Flash(const uint8_t *data, uint16_t size, uint32_t version)
 {
-    (void)Flash_Contract_Install(&g_ota_flash_ops, (void *)0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits,
-                                 data, size, version, Ota_Write_May_Try, (void *)0);
-    // Збої старого контракту новому не спадають: викликач скидає плату до Фази 5, що записала б нуль.
+    // Збої старого контракту новому не спадають. ДО запису сторінки: брауноут одразу після неї лишив би
+    // новому чужий лічильник, а викликач скидає плату раніше за Фазу 5.
     ota_vm_error_streak = 0;
     HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());
+    (void)Flash_Contract_Install(&g_ota_flash_ops, (void *)0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits,
+                                 data, size, version, Ota_Write_May_Try, (void *)0);
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -1755,13 +1756,15 @@ static void Soldier_Contract_Window(uint8_t open)
 // старт за бітом DR0[14] (Soldier_Contract_Window). [SEC.20] N поспіль збоїв
 // байткоду → OTA-версія стабільно бита: стираємо contract-сторінку (magic зникне) → наступний
 // boot падає на вбудований контракт ери — «не карати жертву» на firmware-рівні замість вічного
-// vm_error. Лічимо ЛИШЕ bytecode-exec збій — не no-seed/OOM (fallback їх не лікує, лише зітер
-// би валідний OTA даремно), тож їхні гілки цю функцію не кличуть.
+// vm_error. Лічимо збій байткоду, а не брак K_seed чи невдалий mrb_open (fallback їх не лікує, лише
+// зітер би валідний OTA даремно), тож їхні гілки цю функцію не кличуть. OOM усередині VM — збій
+// контракту: він кінчається винятком або abort(), і обидва лічаться.
 static void Soldier_Contract_Failed(mrb_state *mrb)
 {
     lora_payload[10] = BIO_STATUS_VM_ERROR;
     if (mrb->exc) mrb->exc = NULL;
-    if (Contract_Fail_Count(&ota_vm_error_streak)) {
+    Contract_Fail_Add(&ota_vm_error_streak);
+    if (Contract_Fail_Verdict(1u, &ota_vm_error_streak)) {
         Ota_Hal_Erase((void *)0, OTA_CONTRACT_PAGE);
         // NVIC_SystemReset зберігає DR0 (не VBAT-loss) → персистимо streak=0 ЯВНО, інакше boot
         // прочитав би старе значення й erase-нув би передчасно ще раз; вікно закриваємо тим самим
@@ -1956,7 +1959,6 @@ int main(void)
   // [SEC.10/SEC.20/SEC.21/FW.59] DR0 — розкладка й пакувальник у soldier_dr0.h.
   // При cold-boot DR0 == 0 → лічильник пересіємо з HRNG нижче, щоб уникнути
   // колізії з nonce'ами Redis від попереднього втілення вузла.
-  uint8_t contract_crashed;   // [SEC.20] попереднє втілення загинуло всередині VM — вирок нижче, крок 5
   {
       const SoldierDr0 dr0 = Soldier_Dr0_Unpack(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR0));
       acoustic_events     = dr0.acoustic_events;
@@ -1975,7 +1977,7 @@ int main(void)
       // йому дає сам C1SBF.
       soldier_reset_cause = Silken_Reset_Cause_Resolve(boot_from_standby, boot_rcc_csr,
                                                        boot_fault_marker, dr0.reset_cause);
-      contract_crashed = Contract_Crash_Blamed(dr0.contract_open, boot_from_standby, soldier_reset_cause);
+      Contract_Boot_Count(dr0.contract_open, boot_from_standby, soldier_reset_cause, &ota_vm_error_streak);
       if (panic_frame_counter == 0) {
           // [SEC.10] Cold-boot resync: HRNG-сів значення у [1, 0xFFFF],
           // щоб panic-stream після перезавантаження не зустрів живі
@@ -1991,6 +1993,7 @@ int main(void)
           }
       }
   }
+  Soldier_Contract_Window(0u);   // [SEC.20] полічений збій і закрите вікно — у DR0 до озброєння PVD
   last_wakeup_timestamp = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR1);
   has_mesh_relay = (uint8_t)HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR2); // Відновлюємо прапорець естафети
 
@@ -2185,10 +2188,10 @@ int main(void)
   int contract_live =
       Flash_Contract_Boot_Usable(&g_ota_flash_ops, (void *)0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits,
                                  &live_contract_version);
-  // [SEC.20] Контракт, що завісив чи поклав ядро, C-коду не вертається — лічить його старт. Межа —
-  // сторінку стираємо й біжимо на вбудованому вже цим стартом. Лічимо лише живу сторінку: вбудований
-  // контракт стирання не лікує. Лічильник у DR0 кладе відкриття вікна перед mrb_load_irep.
-  if (contract_crashed && contract_live && Contract_Fail_Count(&ota_vm_error_streak)) {
+  // [SEC.20] Контракт, що завісив чи поклав ядро, C-коду не вертається — його збій полічив цей старт
+  // (Contract_Boot_Count вище). Межа — сторінку стираємо й біжимо на вбудованому вже цим стартом.
+  // Погашений лічильник у DR0 кладе відкриття вікна перед mrb_load_irep.
+  if (Contract_Fail_Verdict((uint8_t)contract_live, &ota_vm_error_streak)) {
       (void)Ota_Hal_Erase((void *)0, OTA_CONTRACT_PAGE);
       contract_live = 0;
       live_contract_version = 0u;

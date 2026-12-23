@@ -3238,9 +3238,15 @@ TEST(test_sec20_streak_saturates_no_overflow) {
 TEST(test_sec20_fallback_at_third_consecutive) {
     /* Fallback на embedded лише на N=3 поспіль збоїв контракту; межа гасить лічильник. */
     uint8_t streak = 0;
-    ASSERT_FALSE(Contract_Fail_Count(&streak)); ASSERT_EQ(streak, 1);
-    ASSERT_FALSE(Contract_Fail_Count(&streak)); ASSERT_EQ(streak, 2);
-    ASSERT_TRUE(Contract_Fail_Count(&streak));  ASSERT_EQ(streak, 0);
+    for (uint8_t i = 1; i < CONTRACT_FAIL_LIMIT; i++) {
+        Contract_Fail_Add(&streak);
+        ASSERT_FALSE(Contract_Fail_Verdict(1u, &streak)); ASSERT_EQ(streak, i);
+    }
+    Contract_Fail_Add(&streak); ASSERT_EQ(streak, 3);
+    Contract_Fail_Add(&streak); ASSERT_EQ(streak, 3);        /* два біти DR0: межа не перевертається в нуль */
+    ASSERT_TRUE(Contract_Fail_Verdict(1u, &streak)); ASSERT_EQ(streak, 0);
+    streak = 3;
+    ASSERT_FALSE(Contract_Fail_Verdict(0u, &streak)); ASSERT_EQ(streak, 0);   /* вбудований — стирати нічого */
 }
 
 TEST(test_sec20_crash_is_blamed_only_inside_the_vm_window) {
@@ -3256,13 +3262,14 @@ TEST(test_sec20_crash_is_blamed_only_inside_the_vm_window) {
     }
 }
 
-/* Вузол як послідовність утілень. Порядок кроків — той, що в main.c (його тримає awk-пін цілі
- * `soldier`); слово DR0, вирок і лічильник — справжній код. Контракт «вішає» на завантаженні чи в
- * колі: bad_runs — скільки разів поспіль (−1 — завжди). */
+/* Вузол як послідовність утілень. Слово DR0, лічба старту й вирок — справжній код; порядок, у якому
+ * main.c їх кличе, модель повторює, а тримає його awk-пін цілі `soldier` (рядки старту — дослівно).
+ * Контракт «вішає» на завантаженні чи в колі: bad_runs — скільки разів поспіль (−1 — завжди);
+ * dies_early — старт гине між лічбою й вироком (кома PVD, чужий скид). */
 typedef struct {
     uint32_t dr0;
     int      page_live, erases, crashes, good_runs;
-    int      bad_on_load, bad_runs;
+    int      bad_on_load, bad_runs, dies_early;
 } Sec20Node;
 static void sec20_window(Sec20Node *n, uint8_t open, uint8_t streak) {
     SoldierDr0 w = { .panic_counter = 0xBEEF, .contract_open = open, .vm_err_streak = streak };
@@ -3277,7 +3284,10 @@ static int sec20_dies(Sec20Node *n, int here) {
 static void sec20_life(Sec20Node *n, uint8_t cause) {
     const SoldierDr0 was = Soldier_Dr0_Unpack(n->dr0);
     uint8_t streak = was.vm_err_streak;
-    if (Contract_Crash_Blamed(was.contract_open, 0u, cause) && n->page_live && Contract_Fail_Count(&streak)) {
+    Contract_Boot_Count(was.contract_open, 0u, cause, &streak);
+    sec20_window(n, 0u, streak);
+    if (n->dies_early > 0) { n->dies_early--; return; }
+    if (Contract_Fail_Verdict((uint8_t)n->page_live, &streak)) {
         n->erases++;
         n->page_live = 0;
     }
@@ -3313,6 +3323,24 @@ TEST(test_sec20_two_crashes_then_a_good_run_keep_the_contract) {
     for (int i = 0; i < 3; i++) sec20_life(&n, SILKEN_RESET_IWDG);
     ASSERT_EQ(n.erases, 0);
     ASSERT_EQ(n.page_live, 1);
+}
+
+TEST(test_sec20_boot_dying_before_the_verdict_neither_loses_nor_invents_a_crash) {
+    /* Збій полічено, а старт загинув до вироку — лічба вже в DR0. */
+    Sec20Node n = { .page_live = 1, .bad_runs = 1 };
+    sec20_life(&n, SILKEN_RESET_POWER_ON);
+    n.dies_early = 3;
+    for (int i = 0; i < 3; i++) sec20_life(&n, SILKEN_RESET_IWDG);   /* два останні скиди — чужі, вікно закрите */
+    ASSERT_EQ(Soldier_Dr0_Unpack(n.dr0).vm_err_streak, 1);
+    ASSERT_EQ(Soldier_Dr0_Unpack(n.dr0).contract_open, 0);
+    /* NRST у вікні, далі чужий пес на старті: справний контракт не винен. */
+    Sec20Node g = { .page_live = 1, .bad_runs = 1 };
+    sec20_life(&g, SILKEN_RESET_POWER_ON);
+    g.dies_early = 1;
+    sec20_life(&g, SILKEN_RESET_PIN);
+    sec20_life(&g, SILKEN_RESET_IWDG);
+    ASSERT_EQ(g.erases, 0);
+    ASSERT_EQ(g.good_runs, 1);
 }
 
 TEST(test_sec20_power_loss_inside_the_vm_is_not_the_contracts_fault) {
@@ -5538,6 +5566,7 @@ int main(void)
     RUN(test_sec20_hanging_contract_falls_back_after_three_resets);
     RUN(test_sec20_two_crashes_then_a_good_run_keep_the_contract);
     RUN(test_sec20_power_loss_inside_the_vm_is_not_the_contracts_fault);
+    RUN(test_sec20_boot_dying_before_the_verdict_neither_loses_nor_invents_a_crash);
     RUN(test_sec20_contract_window_sits_in_bit_14_neighbours_intact);
     RUN(test_sec10_counter_increments_before_tx);
     RUN(test_sec10_counter_big_endian_in_pad);

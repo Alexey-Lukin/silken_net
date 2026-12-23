@@ -34,12 +34,28 @@ static inline uint8_t Contract_Crash_Blamed(uint8_t contract_open, uint8_t woke_
                      cause == SILKEN_RESET_HARDFAULT || cause == SILKEN_RESET_SOFTWARE);
 }
 
-/* Ще один збій поспіль. 1 — межа: сторінку контракту стирають, лічильник уже нуль. */
-static inline uint8_t Contract_Fail_Count(uint8_t *streak)
+/* Ще один збій поспіль; на межі стоїть — ширшого два біти DR0 не вмістять. */
+static inline void Contract_Fail_Add(uint8_t *streak)
 {
-    if (++*streak < CONTRACT_FAIL_LIMIT) return 0u;
+    if (*streak < CONTRACT_FAIL_LIMIT) ++*streak;
+}
+
+/* 1 — межа: контракт стирають. Лічильник межа гасить у будь-якому разі: вбудований контракт стирання не
+ * лікує, тож його збої стирати нічого не мусять. */
+static inline uint8_t Contract_Fail_Verdict(uint8_t page_live, uint8_t *streak)
+{
+    if (*streak < CONTRACT_FAIL_LIMIT) return 0u;
     *streak = 0u;
-    return 1u;
+    return (uint8_t)(page_live != 0u);
+}
+
+/* Старт, крок 1 — одразу за відновленням DR0: полічити загибель попереднього втілення. Викликач тут же
+ * кладе слово в DR0 із закритим вікном, ДО озброєння PVD: вирок, що жив би лише в RAM, стерла б кома,
+ * а несвіжий біт приписав би контрактові чужий скид наступного старту. Крок 2 — Contract_Fail_Verdict,
+ * коли сторінку вже перевірено. */
+static inline void Contract_Boot_Count(uint8_t contract_open, uint8_t woke_from_standby, uint8_t cause, uint8_t *streak)
+{
+    if (Contract_Crash_Blamed(contract_open, woke_from_standby, cause)) Contract_Fail_Add(streak);
 }
 
 #endif /* SILKEN_CONTRACT_GUARD_H */
