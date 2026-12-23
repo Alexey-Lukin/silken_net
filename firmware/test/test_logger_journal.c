@@ -22,6 +22,8 @@
 #include "../common/logger_console.h"
 #include "../common/logger_cycle.h"
 #include "../common/logger_measure.h"
+#include "../common/logger_run.h"
+#include "../common/wut.h"
 
 static int tests_passed = 0;
 static int tests_failed = 0;
@@ -1630,6 +1632,129 @@ static int console_visit_fixture(void)
     return 0;
 }
 
+/* ── тік власного циклу (logger_run.h): руки — підставна плата з WUT, псом і календарем ──────────
+ * Сон кінчається на сітці автоперезавантаження (мить армінгу + k × період), а не через 25 с від
+ * засинання: вимір триває, і саме так запізнюється тік на платі. Пса рахуємо найдовшим проміжком. */
+typedef struct {
+    uint32_t t, dog_at, dog_gap, armed_at, period, meas_s, dead_from, dead_to;
+    int      arms, arm_fails, slept, slept_unarmed, waited, measured;
+    char     log[32];
+} RunFx;
+static void rx_log(RunFx *f, char c) { size_t n = strlen(f->log); if (n + 1u < sizeof f->log) { f->log[n] = c; f->log[n + 1u] = 0; } }
+static void rx_dog(void *io)
+{
+    RunFx *f = io;
+    if (f->dog_at && f->t - f->dog_at > f->dog_gap) f->dog_gap = f->t - f->dog_at;
+    f->dog_at = f->t;
+    rx_log(f, 'D');
+}
+static uint32_t rx_now(void *io) { RunFx *f = io; return (f->t >= f->dead_from && f->t < f->dead_to) ? 0u : f->t; }
+static void rx_measure(void *io, LogCMeas *m)
+{
+    RunFx *f = io;
+    *m = (LogCMeas){ .reading = (uint16_t)(f->measured++ & 0x3FFF), .t_centi = 500 };
+    f->t += f->meas_s;
+    rx_log(f, 'M');
+}
+static uint8_t rx_arm(void *io, uint32_t period_s)
+{
+    RunFx *f = io;
+    uint32_t counter;
+    f->arms++;
+    rx_log(f, 'A');
+    if (f->arm_fails > 0) { f->arm_fails--; return 0u; }
+    if (!Silken_Wut_Counter(period_s, &counter)) return 0u;
+    f->period = counter + 1u;                                 /* так лічить кремній: WUTR + 1 */
+    f->armed_at = f->t;
+    return 1u;
+}
+static void rx_sleep(void *io)
+{
+    RunFx *f = io;
+    rx_log(f, 'S');
+    f->slept++;
+    if (!f->period) { f->slept_unarmed++; f->t += 86400u; return; }
+    f->t += f->period - (f->t - f->armed_at) % f->period;
+}
+static void rx_wait(void *io, uint32_t s) { RunFx *f = io; rx_log(f, 'W'); f->waited++; f->t += s; }
+static const LogRunOps RX = { .dog = rx_dog, .now = rx_now, .measure = rx_measure,
+                              .arm = rx_arm, .sleep = rx_sleep, .wait = rx_wait };
+
+static LogJ run_journal(void)
+{
+    LogJ j;
+    mock_init();
+    (void)LogJ_Mount(&j, &OPS, NULL, PG_DWS, MAX_PG, CAD);
+    LogJ_Arm_Boot(&j, 1, 0);
+    return j;
+}
+
+TEST(test_run_tick_order_measures_before_first_sleep_and_arms_once)
+{
+    LogJ j = run_journal();
+    RunFx f = { .t = T0, .meas_s = 1u };
+    LogRun r; LogRun_Init(&r);
+    LogRun_Tick(&r, &j, &RX, &f);
+    LogRun_Tick(&r, &j, &RX, &f);
+    LogRun_Tick(&r, &j, &RX, &f);
+    ASSERT_STR(f.log, "DMASDSDS");
+}
+
+TEST(test_run_never_sleeps_unarmed_and_keeps_measuring_awake)
+{
+    LogJ j = run_journal();
+    RunFx f = { .t = T0, .meas_s = 1u, .arm_fails = 100 };    /* ≈ 42 хв відмов — крізь другу мітку сітки */
+    LogRun r; LogRun_Init(&r);
+    for (int i = 0; i < 400; i++) LogRun_Tick(&r, &j, &RX, &f);
+    ASSERT_EQ(f.slept_unarmed, 0);
+    ASSERT_EQ(f.waited, 100);
+    ASSERT_EQ(f.arms, 101);                                   /* вдалося — більше не чіпає */
+    ASSERT_EQ(f.slept, 300);
+    ASSERT_TRUE(f.dog_gap <= 31u);
+    dump(&j);
+    ASSERT_TRUE(D.n >= 5);
+    for (int i = 0; i < D.n; i++) ASSERT_EQ(D.t[i], T0 + (uint32_t)i * CAD_S);
+}
+
+TEST(test_run_unreadable_calendar_is_not_a_time)
+{
+    LogJ j = run_journal();
+    RunFx f = { .t = T0, .meas_s = 1u, .dead_from = T0 + 2u * CAD_S - 60u, .dead_to = T0 + 2u * CAD_S + 60u };
+    LogRun r; LogRun_Init(&r);
+    while (f.t < T0 + 6u * CAD_S + 100u) LogRun_Tick(&r, &j, &RX, &f);
+    ASSERT_EQ(f.measured, 7);                                 /* мітка 2 — із запізненням, не загублена */
+    LogJ_Record(&j, T0 + 7u * CAD_S, 1, 0);                   /* пара до сьомого виміру */
+    dump(&j);
+    ASSERT_EQ(D.n, 8);
+    for (int i = 0; i < D.n; i++) ASSERT_EQ(D.t[i], T0 + (uint32_t)i * CAD_S);
+}
+
+TEST(test_run_season_keeps_the_grid_and_feeds_the_dog)
+{
+    LogJ j = run_journal();
+    RunFx f = { .t = T0, .meas_s = 2u };
+    LogRun r; LogRun_Init(&r);
+    while (f.measured < 180 * 48) LogRun_Tick(&r, &j, &RX, &f);
+    ASSERT_EQ(f.arms, 1);
+    ASSERT_EQ(f.waited, 0);
+    ASSERT_TRUE(f.dog_gap <= 31u);
+    dump(&j);
+    ASSERT_EQ(D.n, 180 * 48);
+    for (int i = 0; i < D.n; i++) ASSERT_EQ(D.t[i], T0 + (uint32_t)i * CAD_S);
+}
+
+TEST(test_wut_counter_is_period_minus_one_and_refuses_what_it_cannot_hold)
+{
+    uint32_t c = 777u;
+    ASSERT_EQ(Silken_Wut_Counter(LOGGER_TICK_S, &c), 1); ASSERT_EQ(c, 24u);
+    ASSERT_EQ(Silken_Wut_Counter(1u, &c), 1);            ASSERT_EQ(c, 0u);
+    ASSERT_EQ(Silken_Wut_Counter(65536u, &c), 1);        ASSERT_EQ(c, 0xFFFFu);
+    c = 777u;
+    ASSERT_EQ(Silken_Wut_Counter(0u, &c), 0);
+    ASSERT_EQ(Silken_Wut_Counter(65537u, &c), 0);
+    ASSERT_EQ(c, 777u);
+}
+
 /* ── фікстура сезону: увесь шлях даних пілота до вироку (`08_logger_readout.py judge`) ───────────
  * `--pilot-season <історія>` — тік розкладу (logger_cycle.h) → драйвери датчиків на підставній
  * шині → logger_measure.h → журнал → консоль на кожному візиті; вирок історії відомий наперед, і
@@ -1845,6 +1970,11 @@ int main(int argc, char **argv)
     RUN(test_measure_without_temperature_is_NA_in_the_journal_not_frost);
     RUN(test_cycle_zero_cadence_never_measures);
     RUN(test_cycle_season_on_ticks_keeps_the_journal_grid_without_a_gap_anchor);
+    RUN(test_run_tick_order_measures_before_first_sleep_and_arms_once);
+    RUN(test_run_never_sleeps_unarmed_and_keeps_measuring_awake);
+    RUN(test_run_unreadable_calendar_is_not_a_time);
+    RUN(test_run_season_keeps_the_grid_and_feeds_the_dog);
+    RUN(test_wut_counter_is_period_minus_one_and_refuses_what_it_cannot_hold);
     printf("\n  %d passed, %d failed\n\n", tests_passed, tests_failed);
     return tests_failed ? 1 : 0;
 }

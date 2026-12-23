@@ -336,12 +336,14 @@ jobs:
         # лінк-бомба (ARCH.26) не чекає дня фліпу.
         # soldier_lora_e5_radio — образ-доказ лінку зі СПРАВЖНІМ SubGHz-драйвером замість заглушки
         # (FW.70, ⚖️ 2026-11-29): не для прошивки; його рядок `FLASH:` — ціна драйвера в нашому лінку.
+        # soldier_lora_e5_cycle — логер із власним циклом на таймері пробудження (FW.70, ⚖️ 2026-12-23
+        # «Писати за гейтом»): лінк, не пробудження — те доведе лише стенд.
         run: |
           cmake -B firmware/build -S firmware -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$PWD/firmware/cmake/arm-none-eabi.cmake" \
             -DCMSISCORE="$PWD/firmware/extern/CMSIS_6/CMSIS/Core" \
             -DSILKEN_WITH_HAL=ON
-          cmake --build firmware/build --target hal_check hal_check_ccm lorawan_mac_check soldier_lora_e5 soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_radio
+          cmake --build firmware/build --target hal_check hal_check_ccm lorawan_mac_check soldier_lora_e5 soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_radio soldier_lora_e5_cycle
 
       - name: '[SEC.21] Stack-canary flag gate — -fstack-protector-strong у ARM build-config'
         # Прапор мусить бути реально переданий крос-компілятору (attacker-reachable
@@ -386,11 +388,15 @@ jobs:
           test -f firmware/build/soldier_lora_e5.elf \
             || { echo "❌ FW.46: soldier_lora_e5.elf немає — HAL compile-lane мав його злінкувати"; exit 1; }
           firmware/scripts/check_ram_budget.sh firmware/build/soldier_lora_e5.elf
-          for img in soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_radio; do
+          for img in soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_radio soldier_lora_e5_cycle; do
             test -f "firmware/build/$img.elf" \
               || { echo "❌ FW.46: $img.elf немає — HAL compile-lane мав його злінкувати"; exit 1; }
             firmware/scripts/check_ram_budget.sh "firmware/build/$img.elf"
           done
+          # [FW.70] Вектор пробудження — наш (T), а не слабкий псевдонім Default_Handler (W): з ним
+          # перший же тік WUT лишив би логер у вічній петлі, і компілятор про це мовчить.
+          arm-none-eabi-nm firmware/build/soldier_lora_e5_cycle.elf | grep -q ' T RTC_WKUP_IRQHandler$' \
+            || { echo "❌ FW.70: RTC_WKUP_IRQHandler образу циклу — слабкий псевдонім стартапу"; exit 1; }
           home=$(grep -o '__stack_reserve__ = [0-9]*' firmware/sim/wle5_bench/stm32wle5.ld)
           mirror=$(grep -o '__stack_reserve__ = [0-9]*' firmware/hal_glue/boards/lora_e5/stm32wle5jc_soldier.ld)
           if [ -z "$home" ] || [ "$home" != "$mirror" ]; then

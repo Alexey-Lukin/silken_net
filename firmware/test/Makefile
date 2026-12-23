@@ -334,6 +334,8 @@ standby_wake: $(BINDIR)/test_standby_wake
 	              R[1] = "^[ \t]*[(]void[)]HAL_RTC_WaitForSynchro[(]&hrtc[)];[ \t]*$$"; \
 	              R[2] = "^[ \t]*__HAL_RTC_WRITEPROTECTION_ENABLE[(]&hrtc[)];[ \t]*$$" } \
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c) } \
+	  /^static void Logger_Cycle_Sleep\(void \*io\)[ \t]*$$/ { lcs = 1; next } \
+	  lcs == 1 { if ($$0 ~ /^}/) lcs = 0; next } \
 	  /^static void Silken_Rtc_Resync\(void\)[ \t]*$$/ { rb = 1; rs = 0; nr++; next } \
 	  rb == 1 { if ($$0 ~ /^}/) { if (rs != 3) { print "FAIL [FW.49]: тіло Silken_Rtc_Resync — не рівно WRITEPROTECTION_DISABLE → HAL_RTC_WaitForSynchro → WRITEPROTECTION_ENABLE, рядок " NR; bad = 1 } rb = 2; next } \
 	            if (c ~ /^[ \t]*[{]?[ \t]*$$/) next; \
@@ -375,6 +377,47 @@ standby_wake: $(BINDIR)/test_standby_wake
 	        if (n_w != 2) { print "FAIL [FW.66 S5]: записів DR7 очікувано 2 (маркер + гасіння), знайдено " n_w + 0; bad = 1 } \
 	        if (n_r != 1) { print "FAIL [FW.66 S5]: читань DR7 очікувано 1, знайдено " n_r + 0; bad = 1 } \
 	        if (n_op != 1) { print "FAIL [FW.66 S5]: маркер не стоїть іменованим полем g_standby_ops"; bad = 1 } \
+	        exit bad }' ../soldier/main.c
+# [FW.70 · SEC.15] Руки власного циклу логера (гейт FW70_LOGGER_CYCLE_ENABLED), яких host не компілює:
+# тіла — рівно ці оператори в цьому порядку (E[тіло, крок]), однорядкові руки й таблиця ops — дослівно (Q);
+# дефолт гейта — 0; WUTR і WUTE чіпає одна функція; цикл стоїть одразу за Logger_Boot і до ключів.
+# Стеля: текст, не кремній — пробудження судить стенд. ⚠️ У рядках awk — голий «#», не «\#»: mawk (Ubuntu)
+# лишає зворотну риску, macOS awk знімає, і пін був би червоним лише в CI.
+	@awk 'BEGIN { \
+	    E["sleep",0] = "(void)io;"; E["sleep",1] = "HAL_SuspendTick();"; E["sleep",2] = "HAL_PWREx_EnterSTOP2Mode(PWR_STOPENTRY_WFI);"; \
+	    E["sleep",3] = "HAL_ResumeTick();"; E["sleep",4] = "Silken_Rtc_Resync();"; N["sleep"] = 5; \
+	    E["meas",0] = "MX_I2C_Sense_Init();"; E["meas",1] = "Logger_Measure(io, m);"; N["meas"] = 2; \
+	    E["arm",0] = "uint32_t counter;"; E["arm",1] = "if (!Silken_Wut_Counter(period_s, &counter)) return 0u;"; \
+	    E["arm",2] = "HAL_PWR_EnableBkUpAccess();"; E["arm",3] = "HAL_NVIC_SetPriority(RTC_WKUP_IRQn, 1, 0);"; E["arm",4] = "HAL_NVIC_EnableIRQ(RTC_WKUP_IRQn);"; \
+	    E["arm",5] = "return (HAL_RTCEx_SetWakeUpTimer_IT(&hrtc, counter, RTC_WAKEUPCLOCK_CK_SPRE_16BITS, 0u) == HAL_OK) ? 1u : 0u;"; N["arm"] = 6; \
+	    E["run",0] = "HAL_RNG_DeInit(&hrng);"; E["run",1] = "LogRun run;"; E["run",2] = "LogRun_Init(&run);"; \
+	    E["run",3] = "for (;;) LogRun_Tick(&run, &logger_journal, &logger_run_ops, NULL);"; N["run"] = 4; \
+	    Q[1] = "void RTC_WKUP_IRQHandler(void) { HAL_RTCEx_WakeUpTimerIRQHandler(&hrtc); }"; \
+	    Q[2] = "static void Logger_Cycle_Dog(void *io) { (void)io; HAL_IWDG_Refresh(&hiwdg); }"; \
+	    Q[3] = "static uint8_t Logger_Cycle_Arm(void *io, uint32_t period_s) { (void)io; return Soldier_Wut_Arm(period_s); }"; \
+	    Q[4] = "static void Logger_Cycle_Wait(void *io, uint32_t s) { (void)io; HAL_Delay(s * 1000u); }"; \
+	    Q[5] = ".dog = Logger_Cycle_Dog, .now = Logger_Con_Now, .measure = Logger_Cycle_Measure,"; \
+	    Q[6] = ".arm = Logger_Cycle_Arm, .sleep = Logger_Cycle_Sleep, .wait = Logger_Cycle_Wait };"; nq = 6 } \
+	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
+	  c == "" { next } \
+	  c ~ /WakeUpTimer(_IT)?\(|WAKEUPTIMER_(ENABLE|DISABLE)|RTC->WUTR|RTC_CR_WUTE/ && c != Q[1] { nw++ } \
+	  { for (q = 1; q <= nq; q++) if (c == Q[q]) got[q]++ } \
+	  c ~ /^#define[ \t]+FW70_LOGGER_CYCLE_ENABLED[ \t]/ { nd++; if (c !~ /[ \t]0$$/) { print "FAIL [FW.70]: дефолт FW70_LOGGER_CYCLE_ENABLED — не 0: пробудження на стенді ще не доведено, рядок " NR; bad = 1 } } \
+	  c == "static void Logger_Cycle_Sleep(void *io)" { b = "sleep"; k = 0; seen[b]++; next } \
+	  c == "static void Logger_Cycle_Measure(void *io, LogCMeas *m)" { b = "meas"; k = 0; seen[b]++; next } \
+	  c == "static uint8_t Soldier_Wut_Arm(uint32_t period_s)" { b = "arm"; k = 0; seen[b]++; next } \
+	  c == "__attribute__((noreturn)) static void Logger_Run(void)" { b = "run"; k = 0; seen[b]++; next } \
+	  b != "" && c == "{" { next } \
+	  b != "" && c == "}" { if (k != N[b]) { print "FAIL [FW.70]: тіло «" b "» циклу логера обірвано на кроці " k ", рядок " NR; bad = 1 } b = ""; next } \
+	  b != "" { if (c != E[b,k]) { print "FAIL [FW.70]: тіло «" b "» циклу логера, крок " k ": очікувано «" E[b,k] "», рядок " NR ": " c; bad = 1 } k++; next } \
+	  p2 ~ /^Logger_Boot\(/ && p1 == "#if FW70_LOGGER_CYCLE_ENABLED" && c == "Logger_Run();" { nrun++; if (keys) { print "FAIL [FW.70]: Logger_Run() після Load_AES_Key — плата без ключів до циклу не дійде, рядок " NR; bad = 1 } } \
+	  c == "Load_AES_Key();" { keys = 1 } \
+	  { p2 = p1; p1 = c } \
+	  END { if (nw != 1) { print "FAIL [SEC.15]: писачів таймера пробудження — " nw + 0 ", має бути один (Soldier_Wut_Arm)"; bad = 1 } \
+	        if (nd != 1) { print "FAIL [FW.70]: дефолтів гейта FW70_LOGGER_CYCLE_ENABLED — " nd + 0 ", має бути один"; bad = 1 } \
+	        for (q = 1; q <= nq; q++) if (got[q] != 1) { print "FAIL [FW.70]: рука циклу логера — рядків «" Q[q] "» " got[q] + 0 ", має бути рівно один"; bad = 1 } \
+	        if (seen["sleep"] != 1 || seen["meas"] != 1 || seen["arm"] != 1 || seen["run"] != 1) { print "FAIL [FW.70]: тіл сну · виміру · армінгу · Logger_Run — " seen["sleep"] + 0 " · " seen["meas"] + 0 " · " seen["arm"] + 0 " · " seen["run"] + 0 ", має бути по одному"; bad = 1 } \
+	        if (nrun != 1) { print "FAIL [FW.70]: Logger_Run() не стоїть одразу за Logger_Boot під гейтом циклу"; bad = 1 } \
 	        exit bad }' ../soldier/main.c
 
 $(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../queen/cmd_token.h ../common/ota_seal_wire.h \
@@ -450,7 +493,7 @@ $(BINDIR)/test_ds18b20: test_ds18b20.c ../common/ds18b20.h
 	$(CC) $(CFLAGS) -I../common -o $@ test_ds18b20.c
 
 # [FW.52-г] OTA contract blob writer — RAM-мок + magic-LAST power-cut safety.
-$(BINDIR)/test_logger_journal: test_logger_journal.c ../common/logger_journal.h ../common/logger_console.h ../common/logger_cycle.h ../common/logger_measure.h ../common/pot_dendro.h ../common/bme280.h ../common/wall_time.h
+$(BINDIR)/test_logger_journal: test_logger_journal.c ../common/logger_journal.h ../common/logger_console.h ../common/logger_cycle.h ../common/logger_measure.h ../common/logger_run.h ../common/wut.h ../common/pot_dendro.h ../common/bme280.h ../common/wall_time.h
 	$(CC) $(CFLAGS) -o $@ test_logger_journal.c -lm
 
 $(BINDIR)/test_pot_dendro: test_pot_dendro.c ../common/pot_dendro.h ../common/logger_journal.h

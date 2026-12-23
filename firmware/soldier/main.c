@@ -1257,6 +1257,15 @@ static void MX_CRYP_Init(void); // Ініціалізація шифруванн
 #ifndef FW70_LOGGER_ENABLED
 #define FW70_LOGGER_ENABLED 0
 #endif
+// [FW.70 · SEC.15] Власний цикл логера на таймері пробудження RTC. ⚖️ founder 2026-12-23 «Писати за
+// гейтом»: код є до плати, гейт у 0, доки стенд не доведе пробудження (03_01 §1.10; RUNBOOK §6,
+// «Журнал логера на кремнії»). Лінкує його лише образ-доказ soldier_lora_e5_cycle.
+#ifndef FW70_LOGGER_CYCLE_ENABLED
+#define FW70_LOGGER_CYCLE_ENABLED 0
+#endif
+#if FW70_LOGGER_CYCLE_ENABLED && (!FW70_LOGGER_ENABLED || FW54_STANDBY_ENABLED)
+#error "[FW.70] цикл логера живе лише в образі логера і лише в STOP2: половина пари вимірів — у RAM"
+#endif
 #if FW2_CCM_ENABLED || defined(BME280_SELFTEST) || FW70_LOGGER_ENABLED
 #define BME280_GLUE_ENABLED 1
 #else
@@ -1410,8 +1419,8 @@ void Write_OTA_Contract_To_Flash(const uint8_t *data, uint16_t size, uint32_t ve
 // Журнал і консоль — чисті заголовки (host-тест `make -C firmware/test logger_journal`); тут
 // лише руки: Flash-опси журналу, консоль на USART2 і крок старту в main(). Гейт вмикають
 // образ логера mini і його гейтований близнюк (firmware/CMakeLists.txt); плата вузла журналу не несе — там сторінки 104-121
-// можуть бути кодом. Цикл запису на період WUT — окрема нога FW.70. Дефолт гейта — над виразом
-// гейта BME280 (вище), бо той його читає.
+// можуть бути кодом. Цикл запису на період WUT — за гейтом FW70_LOGGER_CYCLE_ENABLED, нижче. Дефолти
+// обох гейтів — над виразом гейта BME280 (вище), бо той читає гейт логера.
 #if FW70_LOGGER_ENABLED
 #include "../common/logger_journal.h"
 #include "../common/logger_console.h"
@@ -1523,9 +1532,9 @@ static int Pot_Hal_Sum(void *io, uint8_t ch, uint16_t n, uint32_t *sum)
 }
 static const PotDendroOps logger_pot_ops = { Pot_Hal_Power, Pot_Hal_Delay, Pot_Hal_Sum };
 
-// Один вимір логера: датчик дендрометра й температура біля рами. Сьогодні його кличе лише консоль
-// (M — рядок для домашнього стенда, журналу не торкається); цикл на період WUT (нога 00_07 FW.70)
-// покладе його в журнал через LogM_Record (logger_measure.h) — мовчазний датчик ляже як NA.
+// Один вимір логера: датчик дендрометра й температура біля рами. Кличуть його консоль (M — рядок
+// для домашнього стенда, журналу не торкається) і, за гейтом, цикл на період WUT — той кладе його в
+// журнал через LogM_Record (logger_measure.h), і мовчазний датчик лягає як NA.
 // Дужка аналогу — тут, а не в того, хто кличе: на дереві Stop 2 скидає АЦП, і калібрується він
 // перед кожним виміром, а код калібрування цілий — зсув нуля може скакнути на крок від виміру до
 // виміру. Стенд мусить бачити цей крок у своїй σ, тож M міряє рівно тим шляхом, що й цикл.
@@ -1579,6 +1588,58 @@ static void Logger_Boot(uint8_t from_standby, uint8_t reset_cause)
     }
     (void)HAL_UART_DeInit(&huart_console);   // консоль живе лише у вікні
 }
+
+#if FW70_LOGGER_CYCLE_ENABLED
+#include "../common/logger_run.h"   // порядок тіка — host-тест logger_journal
+#include "../common/wut.h"
+
+// [SEC.15] ЄДИНИЙ писач WUTR: пише рівно той період, який дістав (зсув періоду — арифметика циклу
+// Солдата ДО виклику, гоча firmware #34; у логера його немає). Дозвіл запису в домен RTC відкриваємо
+// тут самі: main() робить це після ключів, а цикл логера стоїть до них. WUTOCLR = 0 — прапорець
+// гасить обробник нижче. 1 — таймер тікає; на відмові HAL цього ніхто не обіцяє, і спати не можна.
+static uint8_t Soldier_Wut_Arm(uint32_t period_s)
+{
+    uint32_t counter;
+    if (!Silken_Wut_Counter(period_s, &counter)) return 0u;
+    HAL_PWR_EnableBkUpAccess();
+    HAL_NVIC_SetPriority(RTC_WKUP_IRQn, 1, 0);   // нижче за PVD (0)
+    HAL_NVIC_EnableIRQ(RTC_WKUP_IRQn);
+    return (HAL_RTCEx_SetWakeUpTimer_IT(&hrtc, counter, RTC_WAKEUPCLOCK_CK_SPRE_16BITS, 0u) == HAL_OK) ? 1u : 0u;
+}
+// Вектор — тут, не в .ioc: у вендорному стартапі він слабкий псевдонім Default_Handler, тобто
+// вічної петлі. Обробник HAL гасить WUTF; будити більше нічого.
+void RTC_WKUP_IRQHandler(void) { HAL_RTCEx_WakeUpTimerIRQHandler(&hrtc); }
+
+static void Logger_Cycle_Dog(void *io) { (void)io; HAL_IWDG_Refresh(&hiwdg); }
+static void Logger_Cycle_Measure(void *io, LogCMeas *m)
+{
+    MX_I2C_Sense_Init();   // Stop 2 скидає I2C2 (гоча firmware #33); АЦП вертає дужка Logger_Measure
+    Logger_Measure(io, m);
+}
+static uint8_t Logger_Cycle_Arm(void *io, uint32_t period_s) { (void)io; return Soldier_Wut_Arm(period_s); }
+static void Logger_Cycle_Sleep(void *io)
+{
+    (void)io;
+    HAL_SuspendTick();
+    HAL_PWREx_EnterSTOP2Mode(PWR_STOPENTRY_WFI);
+    HAL_ResumeTick();
+    Silken_Rtc_Resync();   // тіньові регістри застигли на мить сну — до першого читання календаря
+}
+static void Logger_Cycle_Wait(void *io, uint32_t s) { (void)io; HAL_Delay(s * 1000u); }
+// Поля — іменами: dog і sleep мають один тип, і переставлену пару компілятор пропустив би.
+static const LogRunOps logger_run_ops = {
+    .dog = Logger_Cycle_Dog,     .now = Logger_Con_Now,         .measure = Logger_Cycle_Measure,
+    .arm = Logger_Cycle_Arm,     .sleep = Logger_Cycle_Sleep,   .wait = Logger_Cycle_Wait };
+
+// Не повертається: ключів, грошового циклу й рефлексу PVD образ логера не бачить (⚖️ 03_01 §12.4).
+__attribute__((noreturn)) static void Logger_Run(void)
+{
+    HAL_RNG_DeInit(&hrng);   // потрібен був лише канарці на старті; у сні він тягне струм
+    LogRun run;
+    LogRun_Init(&run);
+    for (;;) LogRun_Tick(&run, &logger_journal, &logger_run_ops, NULL);
+}
+#endif // FW70_LOGGER_CYCLE_ENABLED
 #endif // FW70_LOGGER_ENABLED
 
 // [FW.46 Шлях A] Прототипи radio-колбеків для events-реєстрації в main():
@@ -1848,6 +1909,9 @@ int main(void)
   // [FW.70] Журнал і вікно консолі — ДО ключів (чому — шапка Logger_Boot). Код скиду — той
   // самий декодер, що й у кадрі: на справжньому старті Silken_Reset_Cause_Resolve віддає його.
   Logger_Boot(boot_from_standby, Silken_Reset_Cause_Decode(boot_rcc_csr, boot_fault_marker));
+#if FW70_LOGGER_CYCLE_ENABLED
+  Logger_Run();   // [FW.70] власний цикл — звідси не повертається
+#endif
 #endif
 
   Load_AES_Key();  // [FW.1] Завантажити per-device ключ з Flash ПЕРЕД ініціалізацією CRYP

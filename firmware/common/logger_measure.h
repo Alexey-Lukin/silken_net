@@ -18,12 +18,17 @@
 
 #include "bme280.h"
 #include "logger_console.h"
+#include "logger_cycle.h"
 #include "logger_journal.h"
 #include "pot_dendro.h"
 
 #define LOGGER_CADENCE_MIN   30u   /* каденс пілота, хв */
+#define LOGGER_TICK_S        25u   /* тік власного циклу, с: пес живий, вимір — за сіткою каденсу */
 #define LOGGER_JOURNAL_PAGES 18u   /* кільце: 17 повних сторінок — ≈ 180 діб на цьому каденсі */
 
+_Static_assert(LOGGER_TICK_S <= LOGCY_TICK_MAX_S, "[FW.70] тік довший за вікно пса");
+_Static_assert(LOGGER_CADENCE_MIN * 60u >= 4u * LOGGER_TICK_S,
+               "[FW.70] каденс < 4 тіків: запізнення на тік писало б якір розриву на кожному записі");
 _Static_assert(POT_DENDRO_NONE == LOGJ_READING_NONE && POT_DENDRO_FULL < LOGJ_READING_CLOSED,
                "[FW.70] показ датчика мусить лягати в шкалу журналу, не торкаючись сентинелів");
 
