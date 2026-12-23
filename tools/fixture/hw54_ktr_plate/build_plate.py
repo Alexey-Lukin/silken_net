@@ -12,7 +12,7 @@
 
     build_plate.py                        # fab/*.dxf, assembly.svg
     build_plate.py --check                # кути діапазонів, підсаджені вади, файли в дереві ≡ коду
-    build_plate.py --set axis_h=10.8 pitch=28 stem_d=10     # рецепт складання за виміряним: підкладки, місця опор, прапорець
+    build_plate.py --set axis_h=7.5 pitch=25.5              # рецепт складання за виміряним: підкладки, місця опор, прапорець
 
 Осі: x — уздовж штока, 0 — ніс корпусу датчика, «+» — до головки; y — угору (плита стоїть на ребрі); z — від плити до людини.
 
@@ -35,8 +35,9 @@ T = 6.0                    # товщина листа
 W = 6.0                    # ширина всіх прорізів: ≥ T, щоб отвір різав будь-який лазер; М5 і М4 сидять вільно, під них шайби
 CLEAR = 1.0                # найменший просвіт між чужими тілами
 
-# Опори валу SK: таблиці Her Shin і Motion-and-Drives, SK3…SK10 — той самий корпус, SK12 і SK13 — теж; допуск h ±0.02
-SK = {d: {"h": 20.0, "F": 32.8, "P": 18.0} for d in (6, 8, 10)} | {d: {"h": 23.0, "F": 37.5, "P": 20.0} for d in (12, 13)}
+# Опори валу SK: таблиці Her Shin і Motion-and-Drives, SK3…SK10 — той самий корпус; допуск h ±0.02
+SK = {d: {"h": 20.0, "F": 32.8, "P": 18.0} for d in (6, 8)}
+AXIS = 20.0                                                     # вісь усіх трьох тіл над плитою — висота опор SK6 і SK8
 SK_W, SK_L, SK_G, SK_B = 42.0, 14.0, 6.0, 32.0
 BOLT_TOP = SK_G + 1.0 + 5.0                                     # шайба й головка М5 над основою опори
 
@@ -44,40 +45,48 @@ BOLT_TOP = SK_G + 1.0 + 5.0                                     # шайба й 
 IND = {"stem": 20.3, "plunger": 21.8, "body": 57.0, "width": 48.0, "back": 7.7, "thick": 27.0, "cap": 24.0, "travel": 13.0}
 PRELOAD = 0.6                                                   # натяг індикатора (аркуш стенда §2, п. 5)
 
-# KTR-10: посібник продавця (хвіст 13, скоба 9, «≥4mm from the end side»; кабельний прилив — 5.3 над корпусом, ≈ 25.5 від носа).
+# Мікрометрична головка 0–25 з гайкою — наша, 2026-12-23: стебло Ø9.5 × 9.5 штангенциркулем founder-а; решта — з його фото за
+# поділкою самої головки: гладкого від плеча ≈ 4.9, далі різьба; барабан ≈ Ø13; гайка ≈ Ø12. Опора SK (14 мм) такого стебла не
+# тримає, тож головка стоїть у щоці з того самого листа, на власній гайці: віджимає її від датчика, і тримає саме гайка.
+HEAD = {"stem": 9.5, "len": 9.5, "smooth": 4.9, "thimble": 13.0, "drum": 45.0, "spindle": 5.0, "nut": 12.0}
+HOLE = 9.7                                                      # отвір щоки: плече головки лише ≈ Ø10.4, ширшого не можна
+
+# KTR-10 — наш, 2026-12-23: переріз 18.0 × 18.0 і низ скоби → верх корпусу 19.4–19.7 — штангенциркуль founder-а; кришки, ширина
+# скоби, хвіст — з його фото. Шток НЕ посередині корпусу, а ближче до скоб. Кабельний прилив — посібник продавця (≈ 25.5 від носа).
 # Хід механічний 13, електричний 10 десь усередині нього: щоб пройти доріжку цілком, треба 1.5 + 10 = 11.5 мм від упору.
-BODY, TAIL, TAB, BOSS, STROKE = 18.0, 13.0, 9.0, (25.5, 5.3), 11.5
-REAR_CAP = 3.0
+BODY, TOP, TAIL, TAIL_D, TAB, BOSS, STROKE = 18.0, 19.6, 13.0, 10.5, 10.0, (25.5, 5.3), 11.5
+REAR_CAP = 6.5
 
 # TOMST: Ø корпусу — паспорт; решта — з векторного малюнка виробника (tomst.com/media) у масштабі цього Ø
 TOMST = {"d": 25.0, "below": 12.3, "above": 101.0, "rear": 23.7, "span": 8.9, "flag": 0.0}
 NUT = 6.0                                                       # гайка М6 між корпусом TOMST і опорою
 
 UNKNOWN = {  # імʼя: (низ, номінал, верх, звідки)
-    "axis_h": (9.0, 11.3, 11.5, "вісь штока над площиною скоб: Welltek 9.0; посібник продавця 20.3 − 18/2"),
-    "pitch": (25.0, 28.0, 30.0, "крок отворів скоби: продавець 25, Welltek 28, Trend-Lead 28±2"),
-    "screw_top": (7.0, 10.0, 10.0, "верх головки гвинта скоби над її площиною: Welltek 7 і 10, Trend-Lead 8"),
-    "body_l": (46.5, 53.0, 55.0, "довжина корпусу датчика: продавець 53, Welltek для KTR-10 — 48.5±2"),
-    "reach": (50.0, 54.0, 58.0, "ніс корпусу → кінчик у повному висуві: 120 − 53 − 13"),
-    "flag_back": (4.0, 8.0, 18.0, "кінчик → грань прапорця: під наконечником ≤ 13; далі 18 — подовжувач щупа М2.5"),
-    "nose_cap": (3.0, 8.0, 8.0, "пластикова кришка носа: 53 − 42 = 11 на дві кришки"),
-    "stem_d": (10, 10, 12, "стебло головки: SK10 або SK12, отвори ті самі"),
-    "stem_len": (14.0, 17.0, 25.0, "гладке стебло головки; менше 14 — опора не тримає"),
-    "spindle0": (2.0, 10.0, 25.0, "виліт шпинделя за стебло, коли головку відведено"),
-    "thimble_d": (15.0, 21.0, 30.0, "барабан головки"),
+    "axis_h": (6.5, 7.5, 8.5, "вісь штока над площиною скоб: з фото торця 2026-12-23, камера ≈ 9 см, поправка на перспективу"),
+    "pitch": (24.5, 25.5, 27.0, "крок отворів скоби: founder — «десь 25», за фото 25.5–26.5"),
+    "screw_top": (10.0, 11.0, 11.5, "верх головки гвинта скоби над її площиною: скоба ≈ 6.9 за фото + головка М4"),
+    "body_l": (49.5, 50.0, 53.5, "довжина корпусу датчика: founder 50; за фото 49–53.5, посібник продавця 53"),
+    "reach": (54.5, 58.0, 58.5, "ніс корпусу → кінчик у повному висуві, наконечник із пакетика: 108 (founder) − корпус"),
+    "flag_back": (4.0, 7.5, 18.0, "кінчик → грань прапорця: під наконечником ≈ 7.4 за фото; далі 18 — подовжувач щупа М2.5"),
+    "nose_cap": (6.5, 7.5, 8.0, "пластикова кришка носа: з фото"),
+    "spindle_out": (25.5, 27.0, 28.5, "виліт шпинделя за стебло на позначці 0: з фото 14.6 + відлік 12.4"),
+    "head_travel": (13.0, 25.0, 25.0, "хід головки: куплено 0–25; на 13 теж стає"),
     "tomst_pitch": (48.0, 49.0, 51.0, "TOMST: щуп → гвинт; рама пілота — ≈ 49–50"),
     "tomst_probe": (18.0, 19.9, 21.0, "TOMST: корпус → кінчик щупа"),
 }
 NOMINAL = {k: v[1] for k, v in UNKNOWN.items()}
 
 # --- компонування ([вибір] машини) ---
-PLATE = (-62.0, 98.0, -86.0, 78.0)
+PLATE = (-62.0, 116.0, -86.0, 78.0)
 BR_X = (-17.0, -39.0)                                           # осі двох скоб
 BR_Y = (12.0, 15.5)                                             # паз під гвинт скоби
 R = 35.0                                                        # плече прапорця: 9 корпусу + 24 індикатора + 2
-IND_X, HEAD_X = (2.0, 24.0), (66.0, 88.0)                       # куди стає середина опори
+IND_X = (2.0, 24.0)                                             # куди стає середина опори індикатора
+REAR_X = (72.0, 85.0)                                           # куди стає задня грань щоки головки
+CHEEK_W, CHEEK_H, CHEEK_Y = 68.0, 38.0, 22.0                    # щока; її два кутники — ззаду, на CHEEK_Y обабіч осі
+ELBOW = (40.0, 20.0, 3.0)                                       # кутник: полиця, ширина, товщина — не більші
 TOM_X, TOM_Y = 47.0, (47.0, 52.0)
-FOOT_X, FOOT_H, FOOT_Z, LAP, NOTCH = (-52.0, 84.0), 24.0, (-40.0, 70.0), 12.0, T + 0.8
+FOOT_X, FOOT_H, FOOT_Z, LAP, NOTCH = (-52.0, 102.0), 24.0, (-40.0, 70.0), 12.0, T + 0.8
 ANGLE = (13.4, 22.0)                                            # паз під гвинт кутника: від площини, до якої він притиснутий
 PAD_L, PAD_W, PAD_IN, PADS = 42.0, 18.0, 9.0, 6                 # підкладка з відкритими пазами, одна на всі місця
 FLAG_LOW = 6.0                                                  # прапорець нижче дотику щупа
@@ -103,25 +112,21 @@ def place(tip: float, back: float, stroke: float, u: dict, ahead: float = 0.0) -
     ind_x = min(max(face - SK_L / 2 - 3.0, IND_X[0]), IND_X[1])
     if not 0.5 <= face - ind_x - SK_L / 2 <= IND["stem"] - SK_L - 0.5:
         return None
-    # Торець стебла: головка мусить відійти на 1 мм від кінчика і втиснути його щонайменше на stroke з її 25 мм.
-    front_lo, front_hi = push_at + u["spindle0"] + 1.0, push_at + u["spindle0"] + 25.0 - stroke
-    x_lo, x_hi = max(HEAD_X[0], front_lo + SK_L / 2), min(HEAD_X[1], front_hi + u["stem_len"] - SK_L / 2)
-    if x_lo > x_hi:
+    # Торець стебла: головка мусить відійти на 1 мм від кінчика і втиснути його щонайменше на stroke.
+    front_lo, front_hi = push_at + u["spindle_out"] - u["head_travel"] + 1.0, push_at + u["spindle_out"] - stroke
+    front_lo, front = max(front_lo, REAR_X[0] - HEAD["len"]), min(front_hi, REAR_X[1] - HEAD["len"])
+    if front_lo > front + 1e-9:
         return None
     # Якнайдалі: тоді хід головки кінчається раніше, ніж індикатор сідає на упор.
-    front = min(front_hi, HEAD_X[1] - SK_L / 2)
-    head_x = max(front + SK_L / 2, HEAD_X[0])
-    deepest = push_at + u["spindle0"] + 25.0 - front
-    return {"tip": tip, "flag": flag, "face": face, "ind_x": ind_x, "head_x": head_x, "front": front, "push_at": push_at, "deepest": deepest}
+    deepest = push_at + u["spindle_out"] - front
+    return {"tip": tip, "flag": flag, "face": face, "ind_x": ind_x, "rear": front + HEAD["len"], "front": front, "push_at": push_at, "deepest": deepest}
 
 
 def solve(u: dict, raise_pads: int | None = None) -> dict:
     """Куди стають опори й скільки під них підкладати. NoFit — на цій плиті не складається."""
-    if u["stem_d"] not in SK:
-        raise NoFit("опори SK під таке стебло головки немає")
-    axis = SK[u["stem_d"]]["h"]
-    if u["stem_len"] < SK_L:
-        raise NoFit("гладке стебло головки коротше за опору")
+    axis = AXIS
+    if HEAD["smooth"] > T or HEAD["len"] - T < 2.5:
+        raise NoFit("гайка головки не притисне щоку")
     if not BR_Y[0] <= u["pitch"] / 2 <= BR_Y[1]:
         raise NoFit("крок отворів скоби не влазить у паз")
     if not TOM_Y[0] <= u["tomst_pitch"] <= TOM_Y[1]:
@@ -174,10 +179,16 @@ def bodies(u: dict, both: dict, phase: str, push: float = 0.0) -> list:
             box(group, "гвинт опори", x - 5, x + 5, y + side * SK_B / 2 - 5, y + side * SK_B / 2 + 5, 0, lift + BOLT_TOP)
 
     axis, lift = s["axis"], s["ind"][0] * T + s["ind"][1]
-    support("головка", u["stem_d"], s["head_x"], 0, 0)
-    rod("головка", "стебло", s["front"], s["front"] + u["stem_len"], 0, axis, u["stem_d"])
-    rod("головка", "шпиндель", s["push_at"] - push, s["front"], 0, axis, 8.0)
-    rod("головка", "барабан", s["front"] + u["stem_len"], s["front"] + u["stem_len"] + 60, 0, axis, u["thimble_d"])
+    rear = s["rear"]
+    box("головка", "щока", rear - T, rear, -CHEEK_W / 2, CHEEK_W / 2, 0, CHEEK_H)
+    for y in (-CHEEK_Y, CHEEK_Y):
+        box("головка", "кутник щоки", rear, rear + ELBOW[0], y - ELBOW[1] / 2, y + ELBOW[1] / 2, 0, ELBOW[2])
+        box("головка", "кутник щоки", rear, rear + ELBOW[2], y - ELBOW[1] / 2, y + ELBOW[1] / 2, 0, ELBOW[0])
+        box("головка", "гвинти кутника", rear - T - 6, rear + ELBOW[2] + 6, y - 5, y + 5, ANGLE[0] - 5, ANGLE[1] + 5)
+        box("головка", "гвинти кутника", rear + ANGLE[0] - 5, rear + ANGLE[1] + 5, y - 5, y + 5, 0, ELBOW[2] + 6)
+    rod("головка", "гайка", s["front"] - 2.0, rear - T, 0, axis, HEAD["nut"])
+    rod("головка", "шпиндель", s["push_at"] - push, s["front"], 0, axis, HEAD["spindle"])
+    rod("головка", "барабан", rear, rear + 15 + HEAD["drum"], 0, axis, HEAD["thimble"])
 
     y, z, x = -R, s["ind_z"], s["ind_x"]
     support("індикатор", 8, x, y, lift)
@@ -199,9 +210,9 @@ def bodies(u: dict, both: dict, phase: str, push: float = 0.0) -> list:
 
     if phase == "ktr":
         n = s["nose"]
-        box("датчик", "корпус", n - u["body_l"], n, -BODY / 2, BODY / 2, s["base"], axis + BODY / 2)
-        box("датчик", "кабельний прилив", n - BOSS[0], n, -BODY / 2, BODY / 2, axis, axis + BODY / 2 + BOSS[1])
-        rod("датчик", "хвіст", n - u["body_l"] - TAIL - push, n - u["body_l"], 0, axis, 8.0)
+        box("датчик", "корпус", n - u["body_l"], n, -BODY / 2, BODY / 2, s["base"], s["base"] + TOP)
+        box("датчик", "кабельний прилив", n - BOSS[0], n, -BODY / 2, BODY / 2, axis, s["base"] + TOP + BOSS[1])
+        rod("датчик", "хвіст", n - u["body_l"] - TAIL - push, n - u["body_l"], 0, axis, TAIL_D)
         rod("датчик", "шток", n, s["tip"] - push, 0, axis, 10.0)
         for bx in BR_X:
             box("датчик", "підкладки", bx - PAD_W / 2, bx + PAD_W / 2, -PAD_L / 2, PAD_L / 2, 0, s["ktr"][0] * T)
@@ -239,7 +250,7 @@ def clashes(boxes: list) -> list:
 
 def screws(u: dict, s: dict, phase: str) -> list:
     """Де гвинти проходять плиту: (що, x, y, Ø)."""
-    out = [("опора головки", s["head_x"], side * SK_B / 2, 5.0) for side in (-1, 1)]
+    out = [("кутник щоки", s["rear"] + a, side * CHEEK_Y, 5.0) for side in (-1, 1) for a in ANGLE]   # отвір кутника — де завгодно в ANGLE
     out += [("опора індикатора", s["ind_x"], -R + side * SK_B / 2, 5.0) for side in (-1, 1)]
     if phase == "ktr":
         return out + [("скоба датчика", bx, side * u["pitch"] / 2, 4.0) for bx in BR_X for side in (-1, 1)]
@@ -303,7 +314,7 @@ def plate() -> list:
     outer = [p for i, p in enumerate(outer) if i == 0 or p[:2] != outer[i - 1][:2]]
     cuts = [slot(bx, bx, *sorted((side * BR_Y[0], side * BR_Y[1]))) for bx in BR_X for side in (-1, 1)]
     cuts += [slot(*IND_X, -R + side * SK_B / 2, -R + side * SK_B / 2) for side in (-1, 1)]
-    cuts += [slot(*HEAD_X, side * SK_B / 2, side * SK_B / 2) for side in (-1, 1)]
+    cuts += [slot(REAR_X[0] + ANGLE[0], REAR_X[1] + ANGLE[1], side * CHEEK_Y, side * CHEEK_Y) for side in (-1, 1)]
     cuts += [slot(TOM_X, TOM_X, TOM_Y[0] + side * SK_B / 2, TOM_Y[1] + side * SK_B / 2) for side in (-1, 1)]
     inner = ((FOOT_X[0] + T / 2, 1), (FOOT_X[1] - T / 2, -1))   # кутник — на внутрішньому боці кожної ноги
     cuts += [slot(*sorted((x + way * ANGLE[0], x + way * ANGLE[1])), PLATE[2] + FOOT_H / 2, PLATE[2] + FOOT_H / 2) for x, way in inner]
@@ -316,6 +327,25 @@ def foot() -> list:
     top = FOOT_H - LAP
     return [[(z0, 0, 0), (z1, 0, 0), (z1, FOOT_H, 0), (mid + n, FOOT_H, 0), (mid + n, top, 0), (mid - n, top, 0),
              (mid - n, FOOT_H, 0), (z0, FOOT_H, 0)], slot(*ANGLE, FOOT_H / 2, FOOT_H / 2)]
+
+
+def cheek() -> list:
+    """Щока головки, x — уздовж плити, y — від плити: отвір під стебло й два пази під гвинти кутників."""
+    return [rect(-CHEEK_W / 2, CHEEK_W / 2, 0, CHEEK_H), [(-HOLE / 2, AXIS, 1), (HOLE / 2, AXIS, 1)], *(slot(y, y, *ANGLE) for y in (-CHEEK_Y, CHEEK_Y))]
+
+
+def cheek_faults(part: list) -> list:
+    """Судить контури, які ріжуть: стебло входить у щоку, вісь — на AXIS, кутники — навпроти пазів плити."""
+    outer, holes = points(part[0]), [tuple(zip(*points(c), strict=True)) for c in part[1:]]
+    bad = [] if min(y for _, y in outer) == 0 else ["щока не стоїть на плиті"]
+    round_ = [c for c in holes if abs(max(c[0]) - min(c[0]) - max(c[1]) + min(c[1])) < 0.05]
+    size = max(round_[0][0]) - min(round_[0][0]) if len(round_) == 1 else 0.0
+    if not HEAD["stem"] + 0.1 <= size <= HEAD["stem"] + 0.5:
+        bad.append("отвір щоки не під стебло головки")
+    elif math.dist(((max(round_[0][0]) + min(round_[0][0])) / 2, (max(round_[0][1]) + min(round_[0][1])) / 2), (0.0, AXIS)) > 0.05:
+        bad.append("отвір щоки не на осі")
+    bolts = [("щока", y, z, 5.0) for y in sorted({sum(c[1]) / len(c[1]) for c in outlines()[6:8]}) for z in ANGLE]
+    return bad + misses(bolts, [c for c in holes if c not in round_])
 
 
 def pad() -> list:
@@ -336,6 +366,7 @@ def sheet() -> list:
     parts += [("нога", move(foot(), x - FOOT_Z[0], i * (FOOT_H + 10))) for i in range(2)]
     parts += [("підкладка", move(pad(), x + PAD_L / 2 + (i % 2) * (PAD_L + 10), 2 * (FOOT_H + 10) + PAD_W / 2 + (i // 2) * (PAD_W + 10)))
               for i in range(PADS)]
+    parts.append(("щока", move(cheek(), x + CHEEK_W / 2, 2 * (FOOT_H + 10) + math.ceil(PADS / 2) * (PAD_W + 10))))
     return parts
 
 
@@ -384,7 +415,7 @@ def dxf(parts: list) -> str:
 def svg(u: dict) -> str:
     """Вид спереду: плита й тіла на своїх місцях; TOMST — пунктиром, бо стає замість датчика."""
     s, k = solve(u), 4.0
-    x0, x1, y0, y1 = -100.0, 178.0, -98.0, 108.0
+    x0, x1, y0, y1 = -100.0, 188.0, -98.0, 108.0
     colour = {"датчик": "#2a9d8f", "головка": "#577590", "індикатор": "#e9b10a", "прапорець": "#d1495b"}
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0 * k} {-y1 * k} {(x1 - x0) * k} {(y1 - y0) * k}" font-family="sans-serif" font-size="15">',
            f'<rect x="{x0 * k}" y="{-y1 * k}" width="{(x1 - x0) * k}" height="{(y1 - y0) * k}" fill="#fff"/>']
@@ -397,7 +428,7 @@ def svg(u: dict) -> str:
             fill = "none" if dash else colour[group]
             out.append(f'<rect x="{a * k:.1f}" y="{-d * k:.1f}" width="{(b - a) * k:.1f}" height="{(d - c) * k:.1f}" fill="{fill}" fill-opacity=".45" '
                        f'stroke="{colour[group]}" stroke-width="1.5"{dash}><title>{name}</title></rect>')
-    for x, y, text in ((-98, 27, "датчик KTR-10 у своїх скобах"), (104, 14, f"головка в SK{int(u['stem_d'])}"), (-98, -68, "індикатор у SK8, екраном до людини"),
+    for x, y, text in ((-98, 27, "датчик KTR-10 у своїх скобах"), (88, 38, "головка в щоці, на своїй гайці"), (-98, -68, "індикатор у SK8, екраном до людини"),
                        (30, -52, "прапорець на штоку"), (62, 82, "TOMST — крок 5, замість датчика: на гвинті в SK6"), (-60, -95, "ноги — у вирізах")):
         out.append(f'<text x="{x * k}" y="{-y * k}" fill="#111">{text}</text>')
     return "\n".join([*out, "</svg>", ""])
@@ -414,15 +445,15 @@ def recipe(u: dict) -> None:
     reach, width, lift = R + FLAG_LOW + FLAG_UP, flag_width(s), s["ind"][0] * T + s["ind"][1]
     bend = 1000 * 1.5 * R**3 / (3 * 206e3 * width * FLAG_T**3 / 12)
     limit = IND["travel"] - PRELOAD
-    print(f"  під кожну скобу датчика: підкладок {s['ktr'][0]}, шайб 1 мм {s['ktr'][1]}; вісь штока {s['base'] + u['axis_h']:.1f} мм над плитою, у головки {s['axis']:.0f}; "
+    print(f"  під кожну скобу датчика: підкладок {s['ktr'][0]}, шайб 1 мм {s['ktr'][1]}; вісь штока {s['base'] + u['axis_h']:.1f} мм над плитою, у головки {AXIS:.0f}; "
           f"гвинти М4×{bolt(T + s['base'] + u['screw_top'] - 4 + 1 + 3.2 + 1.5)}")
-    print(f"  під опору індикатора SK8: підкладок {s['ind'][0]}, шайб 1 мм {s['ind'][1]}; гвинти М5×{bolt(T + lift + SK_G + 2 + 4.7 + 1.5)}, решта опор — М5×{bolt(T + SK_G + 2 + 4.7 + 1.5 + s['axis'] - 20)}")
-    print(f"  середина опори від лівої кромки плити: індикатор {s['ind_x'] - PLATE[0]:.1f}, головка (SK{u['stem_d']:.0f}) {s['head_x'] - PLATE[0]:.1f}; ніс датчика — {s['nose'] - PLATE[0]:.1f}")
+    print(f"  під опору індикатора SK8: підкладок {s['ind'][0]}, шайб 1 мм {s['ind'][1]}; гвинти М5×{bolt(T + lift + SK_G + 2 + 4.7 + 1.5)}, опора TOMST — М5×{bolt(T + SK_G + 2 + 4.7 + 1.5)}")
+    print(f"  від лівої кромки плити: середина опори індикатора {s['ind_x'] - PLATE[0]:.1f}, задня грань щоки {s['rear'] - PLATE[0]:.1f}, ніс датчика — {s['nose'] - PLATE[0]:.1f}")
     if s["deepest"] > limit:
         print(f"  ⚠️ головка здатна втиснути {s['deepest']:.1f} мм, а індикатор сідає на упор на {limit:.1f}: далі 12 мм від першого дотику не крутити")
     keep = "не рухати" if abs(tom["ind_x"] - s["ind_x"]) < 0.05 else f"пересунути на {tom['ind_x'] - PLATE[0]:.1f}"
     print(f"  крок 5, TOMST на шпильці М6 (не на власному шурупі): вісь корпусу — {tom['body'] - PLATE[0]:.1f} від лівої кромки; "
-          f"індикатор {keep}, головка {tom['head_x'] - PLATE[0]:.1f}; під SK6 шайб 1 мм — {s['axis'] - 20:.0f}")
+          f"індикатор {keep}, задня грань щоки {tom['rear'] - PLATE[0]:.1f}")
     print(f"  прапорець: {width:.0f} × {reach:.0f} × {FLAG_T:.0f} мм, отвір під наконечник за {FLAG_UP:.0f} мм від верху посередині; "
           f"щуп — на {R:.0f} мм нижче осі й {s['dz']:.0f} мм до людини; згин під 1.5 Н — {bend:.2f} мкм")
 
@@ -433,8 +464,6 @@ def corners() -> list:
 
 def limits(name: str, cuts: list) -> str:
     """Доки розмір сам (решта номінальні) не ламає складання: крок 0.5 мм, не далі 20 мм від діапазону."""
-    if name == "stem_d":
-        return " · ".join(str(d) for d in SK if d > 8 and not judge(NOMINAL | {name: d}, cuts))
     out = []
     for start, step in ((UNKNOWN[name][0], -0.5), (UNKNOWN[name][2], 0.5)):
         x = start
@@ -445,7 +474,7 @@ def limits(name: str, cuts: list) -> str:
 
 
 def check() -> int:
-    global R, FOOT_H
+    global R, FOOT_H, HOLE, HEAD
     results = []
 
     def ok(name, good, extra=""):
@@ -466,7 +495,7 @@ def check() -> int:
     com = (kg * -T / 2 + 0.35 * 32) / (kg + 0.35)               # 0.35 кг — індикатор, головка, опори, щедро; їхній центр не далі 32 мм
     ok("не перекидається на людину: центр ваги між кінцями ніг", FOOT_Z[0] + 10 < com < FOOT_Z[1] - 10, f"плита {kg:.2f} кг, z = {com:.0f} мм")
     s = solve(NOMINAL)["ktr_phase"]
-    drum = s["front"] + NOMINAL["stem_len"] + 60
+    drum = s["rear"] + 15 + HEAD["drum"]
     push = kg * 9.81 * (FOOT_X[1] - (PLATE[0] + PLATE[1]) / 2) / (drum - FOOT_X[1])
     ok("не перекидається вбік: натиск на кінець барабана ≥ 8 Н, рахуючи саму плиту", push >= 8, f"{push:.0f} Н")
     ok("виріз ноги вільніший за лист на 0.5–1.2 мм", T + 0.5 <= NOTCH <= T + 1.2, f"{NOTCH - T:.1f}")
@@ -480,10 +509,20 @@ def check() -> int:
     ok("вада: висока нога — зачіпає індикатор", any("нога" in j for j in judge(NOMINAL)))
     R, FOOT_H = keep
     ok("вада: скоба з кроком 34 мм не стає", any("крок отворів" in j for j in judge(NOMINAL | {"pitch": 34.0})))
-    ok("вада: стебло головки 13 мм — опора не тримає", any("коротше за опору" in j for j in judge(NOMINAL | {"stem_len": 13.0})))
+    ok("щока: стебло входить, вісь на висоті опор, кутники навпроти пазів плити", not cheek_faults(cheek()), "; ".join(cheek_faults(cheek())))
+    HOLE = 9.0
+    ok("вада: отвір щоки Ø9", any("не під стебло" in j for j in cheek_faults(cheek())))
+    HOLE = 9.7
+    ok("вада: щоку зсунуто на 3 мм по висоті", any("не стоїть" in j or "не на осі" in j for j in cheek_faults(move(cheek(), 0, 3))))
+    ok("вада: пазів щоки немає", any("щока: гвинт" in j for j in cheek_faults(cheek()[:2])))
+    HEAD = HEAD | {"len": 8.0}
+    ok("вада: стебло 8 мм — гайка не притисне щоку", any("гайка головки" in j for j in judge(NOMINAL)))
+    HEAD = HEAD | {"len": 9.5}
     ok("вада: гвинт TOMST на 55 мм від щупа не влазить у паз", any("гвинт TOMST" in j for j in judge(NOMINAL | {"tomst_pitch": 55.0})))
-    ok("вада: барабан Ø44 — у плиті", any("плита" in j for j in judge(NOMINAL | {"thimble_d": 44.0})))
-    for what, broken in (("пазів індикатора немає", cuts[:4] + cuts[6:]), ("пази головки зсунуто на 25 мм", cuts[:6] + [([x - 25 for x in c[0]], c[1]) for c in cuts[6:8]] + cuts[8:]),
+    HEAD = HEAD | {"thimble": 44.0}
+    ok("вада: барабан Ø44 — у плиті", any("плита" in j for j in judge(NOMINAL)))
+    HEAD = HEAD | {"thimble": 13.0}
+    for what, broken in (("пазів індикатора немає", cuts[:4] + cuts[6:]), ("пази щоки зсунуто на 25 мм", cuts[:6] + [([x - 25 for x in c[0]], c[1]) for c in cuts[6:8]] + cuts[8:]),
                          ("пази скоб завширшки 3.5 мм", [tuple(zip(*points(slot(bx, bx, *sorted((side * BR_Y[0], side * BR_Y[1])), w=3.5)), strict=True)) for bx in BR_X for side in (-1, 1)] + cuts[4:])):
         ok(f"вада: {what}", any("не в прорізі" in j for j in judge(NOMINAL, broken)))
     for path, text in ((DXF, dxf(sheet())), (SVG, svg(NOMINAL))):

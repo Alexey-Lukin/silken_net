@@ -1,13 +1,13 @@
 # HW.54 — two laser-cut parts: the plate of the KTR home stand and the frame on the tree
 
-One 6 mm steel sheet holds three bodies in line for `[bench:ktr-home]`: the sensor (KTR-10, in its own brackets), the micrometer head and the indicator (both in catalogue shaft supports, SK). In step 5 the TOMST stands in the sensor's place, on a screw through its own mounting hole — the way it sits on the tree. Procedure, limits and the verdict behind the plate (⚖️ 2026-12-23) — [`ktr_home_stand_sheet`](../../../docs/protocols/hardware/ktr_home_stand_sheet.md) §2; state — [`00_07`](../../../docs/00_07_Action_Plan_Tracker.md) HW.54.
+One 6 mm steel sheet holds three bodies in line for `[bench:ktr-home]`: the sensor (KTR-10, in its own brackets), the micrometer head (through a laser-cut cheek, on its own nut) and the indicator (in a catalogue shaft support, SK8). In step 5 the TOMST stands in the sensor's place, on a screw through its own mounting hole — the way it sits on the tree. Procedure, limits and the verdict behind the plate (⚖️ 2026-12-23) — [`ktr_home_stand_sheet`](../../../docs/protocols/hardware/ktr_home_stand_sheet.md) §2; state — [`00_07`](../../../docs/00_07_Action_Plan_Tracker.md) HW.54.
 
-⏳ As of 2026-12-23: files only — nothing cut, nothing bought, nothing measured on our own parts.
+⏳ As of 2026-12-23: nothing cut, nothing bought. The founder measured the sensor and the head that day, and the files carry those numbers; what was read off photos is marked so in `UNKNOWN`.
 
 | File | Role |
 |---|---|
 | `build_plate.py` | the source: every dimension with where it was read, every unmeasured one as a range (AGPL-3.0-or-later) |
-| `fab/hw54_ktr_plate_6mm.dxf` | what the shop cuts: the plate, two feet, six identical shims |
+| `fab/hw54_ktr_plate_6mm.dxf` | what the shop cuts: the plate, two feet, six identical shims, the cheek of the micrometer head |
 | `assembly.svg` | front view of the assembled stand, sensor and TOMST phases |
 | `build_frame.py` · `fab/hw54_tree_frame_4mm.dxf` · `frame.svg` | the frame that carries the sensor on the tree (⚖️ 2026-12-23): AISI 304, 4 mm, the plate and two clamp straps. How it is assembled and mounted — [`pilot_frame_sheet`](../../../docs/protocols/hardware/pilot_frame_sheet.md) §2 · §4 |
 
@@ -15,39 +15,44 @@ The design outputs are hardware design under **CERN-OHL-S-2.0** by the zone map 
 
 ```bash
 python3 build_plate.py --check                                # must exit 0 before anything is cut
-python3 build_plate.py --set axis_h=10.8 pitch=28 stem_d=10   # measured numbers in, assembly recipe out
+python3 build_plate.py --set axis_h=7.5 pitch=25.5            # measured numbers in, assembly recipe out
 ```
 
-## Measure before ordering
+## Measured, and what is still open
 
-Slots, the body sliding in its brackets and stacks of shims absorb the differences between the drawings of three sellers of the same sensor class, so a measured number normally changes the **recipe**, not the file. The ranges are other people's drawings, though, not our parts — run `--set` with these first, and order only if it prints a recipe:
+Slots, the body sliding in its brackets and stacks of shims absorb what is left of the spread, so a corrected number normally changes the **recipe**, not the file: run `--set` with it.
 
-| Measure | Name | What it can break |
+| Part | Number (2026-12-23) | Read how |
 |---|---|---|
-| smooth stem of the micrometer head: diameter, length | `stem_d`, `stem_len` | another diameter — another support (SK10 · SK12 · SK13 share the holes); shorter than 14 mm — nothing to clamp, the layout goes back to the machine |
-| sensor: body length, nose → tip with the rod fully out | `body_l`, `reach` | whether the indicator and the head reach |
-| does the tip unscrew; where a 4 mm flag can sit, from the tip | `flag_back` | beyond 18 mm the indicator needs an M2.5 plunger extension |
-| brackets: are they in the box; hole pitch; rod axis above their base | `pitch`, `axis_h` | no brackets — back to the machine, a shim cannot replace them (it would press on the cable boss) |
-| indicator: is its stem nearer the back than the screen | — | the drawing gives 7.7 mm without naming the side; the maker's photos show the stem leaving the rear half. If it is the screen side, the plate is wrong |
+| sensor body | 18.0 × 18.0 mm, 50 mm long | the founder's caliper; photos give 49–53.5 for the length, hence the range |
+| tip → far end of the body, rod fully out, the small tip from the bag screwed in | 108 mm, so `reach` ≈ 58 | caliper; with the roller the sensor came with it is ≈ 11 mm longer and the **frame does not take it** |
+| brackets | in the box; hole pitch ≈ 25.5 mm; four M4 × 16 screws, too short for this plate | by eye and photo |
+| rod axis above the bracket plane, `axis_h` | 7.5 ± 1 mm — the rod does **not** leave the body at its middle but ≈ 3 mm nearer the brackets | photo of the end face, corrected for perspective |
+| micrometer head | stem Ø9.5 × 9.5 mm, of which ≈ 4.9 smooth, then thread; the nut comes off by hand | caliper; the split from a photo |
+| indicator | the stem leaves the rear (black) half | photo — as drawn |
+
+Open: the thread of the small tip — a 4 mm flag sits under it, and about 6 mm of thread is what the photo shows; whether a magnet pulls the **bare** rod under the spring (it decides the steel of the tree frame, [`pilot_frame_sheet`](../../../docs/protocols/hardware/pilot_frame_sheet.md) §3).
+
+Why a cheek and not a third SK support: the support is 14 mm long and the stem 9.5, so nothing would hold it. The head pushes the sensor's rod and is pushed back into its nut, and it only moves the rod — the indicator does the measuring — so the cheek carries no accuracy.
 
 ## What to tell the shop
 
-1. **R12 DXF, 1 unit = 1 mm**, layer `CUT`, closed contours only. The sheet is 280 × 164 mm; mild steel 6 mm.
+1. **R12 DXF, 1 unit = 1 mm**, layer `CUT`, closed contours only. The parts lie in 298 × 190 mm; mild steel 6 mm.
 2. **Ask for the real thickness of the sheet.** The feet lap into notches drawn for 6 mm plus 0.8; above 6.4 mm they will not go on.
 3. **Deburr both sides.** Dross under a support tilts it.
-4. No bends, no threads, no countersinks. Every slot is 6 mm wide — as wide as the sheet is thick.
+4. The one round hole in the cheek is Ø9.7: not under 9.6, not over 9.9 — the shoulder it stops is only ≈ Ø10.4. No bends, no threads, no countersinks. Every slot is 6 mm wide — as wide as the sheet is thick.
 5. The tree frame is a second file in another sheet: **AISI 304, 4 mm**, smallest hole 4.5 mm; its 5 mm groove, open at one edge, stays clean — a 6 mm rod is clamped into it.
 
 ## What else to buy
 
-Shaft supports SK8, SK10 (or the one `--set` names) and SK6, one each; two steel angle brackets; screws of the lengths the recipe prints (M4 for the sensor's brackets, M5 for the rest) with nuts, large washers and 1 mm washers for the stacks; a short piece of M6 threaded rod with two nuts; steel strip 20 × 4 mm for the two flags — drilled, not lasered. No prices checked.
+Shaft supports SK8 and SK6, one each; four steel angle brackets, legs up to 40 mm, up to 20 wide and 3 thick, with a hole 13–22 mm from the corner; screws of the lengths the recipe prints (M4 for the sensor's brackets, M5 for the rest) with nuts, large washers and 1 mm washers for the stacks; a short piece of M6 threaded rod with two nuts; steel strip 20 × 4 mm for the two flags — drilled, not lasered. No prices checked.
 
 ## Assembling it
 
 1. Feet into the notches, an angle bracket on the inner side of each (the slots take a hole 13–22 mm from the corner).
 2. Sensor first: its lower bracket screws end up under the indicator. Large washers over the slots.
 3. Set the sensor's side and then the indicator's flat parallel to the plate's long edges, by caliper at both ends — loose screws alone allow more than the 3.3° the sheet tolerates.
-4. Micrometer head, then the flag, then the indicator. The screen reads sideways.
+4. The cheek on its two brackets, brackets on the side away from the sensor; the head through it, nut on the sensor side, by hand. Then the flag, then the indicator. The screen reads sideways.
 5. TOMST goes on a piece of M6 threaded rod clamped in SK6, not on its own screw: past the nuts that one is a thinner shank and a wood thread. The indicator stays where it was; its flag is a second one, taped to the face of the probe's disc.
 
 ⚠️ The sensor's rod travels 13 mm, the indicator 13 with 0.6 already spent. Stop at 12 mm from the first touch, or the certified instrument takes the push.
