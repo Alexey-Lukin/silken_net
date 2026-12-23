@@ -56,15 +56,17 @@ soldier: $(BINDIR)/test_soldier
 	@python3 ../../tools/firmware/check_sec42_calendar.py
 # [SEC.20] Вікно контракту в main.c (contract_guard.h), якого host не компілює. Дві половини: (1) кожен
 # вхід у байткод — між Soldier_Contract_Window(1u) і (0u), пряма лінія без виходу посередині; (2) Q —
-# послідовності рядків дослівно, рівно стільки разів (без них тест моделі зелений і на вимкненій фічі:
-# лічба старту, вирок зі стиранням, запис біта, рятівник PVD, нулі лічильника на успіху й застосуванні).
+# послідовності СУСІДНІХ рядків коду дослівно, від рядка-якоря до якоря: відновлення DR0 до запису вікна ·
+# вирок зі стиранням · запис біта · межа · застосування OTA · рятівник PVD. Тож «#if 0», «if (0)» чи
+# перестановка всередині червоніють; вимкнений цілком блок разом із якорями — ні. Змінив такий рядок
+# свідомо — онови послідовність тим самим комітом.
 # Стеля: текст — чи біт справді пережив скид, судить стенд (RUNBOOK 2.5).
 	@awk 'function need(n, s,   k, p, r) { r = all; k = 0; while ((p = index(r, "\n" s "\n")) > 0) { k++; r = substr(r, p + length(s) + 1) } \
 	    if (k != n) { print "FAIL [SEC.20]: у main.c " k " (очікувано " n ") входжень рядків «" s "»"; bad = 1 } } \
 	  BEGIN { all = "\n" } \
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
 	  c == "" { next } \
-	  c ~ /[Cc]ontract_|vm_err|mrb|RTC_BKP_DR0,|Ota_Hal_Erase|^}$$|NVIC_SystemReset|PVDCallback|last_wakeup_timestamp = / { all = all c "\n" } \
+	  { all = all c "\n" } \
 	  c == "Soldier_Contract_Window(1u);" { if (w) { print "FAIL [SEC.20]: вікно контракту відкрито двічі, рядок " NR; bad = 1 } w = 1; no++; next } \
 	  c == "Soldier_Contract_Window(0u);" { if (w) nc++; else nf++; w = 0; next } \
 	  c ~ /(mrb_load_irep|mrb_funcall_argv|mrb_funcall|mrb_full_gc)\(/ { nv++; if (!w) { print "FAIL [SEC.20]: байткод контракту поза вікном DR0[14] — його зависання старт не полічить, рядок " NR ": " c; bad = 1 } } \
@@ -73,15 +75,13 @@ soldier: $(BINDIR)/test_soldier
 	  END { if (no != 2 || nc != 2 || nf != 2) { print "FAIL [SEC.20]: відкриттів · закриттів · закриттів поза колом — " no + 0 " · " nc + 0 " · " nf + 0 ", має бути 2 · 2 · 2 (межа й старт)"; bad = 1 } \
 	        if (nv != 4) { print "FAIL [SEC.20]: входів у байткод " nv + 0 ", очікувано 4 (load · ccm_state · calculate_state · full_gc) — новий мусить стати у вікно"; bad = 1 } \
 	        if (nw != 2) { print "FAIL [SEC.20]: писачів біта вікна чи рухів лічильника повз contract_guard.h — " nw + 0 ", має бути 2 (вікно й рятівник PVD)"; bad = 1 } \
-	        need(1, "contract_window_open = open;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());"); \
+	        need(1, "static void Soldier_Contract_Window(uint8_t open)\n{\ncontract_window_open = open;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());\n}"); \
+	        need(1, "{\nconst SoldierDr0 dr0 = Soldier_Dr0_Unpack(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR0));\nacoustic_events = dr0.acoustic_events;\npanic_frame_counter = dr0.panic_counter;\nota_vm_error_streak = dr0.vm_err_streak;\ncanary_tripped = dr0.canary_tripped;\nif (canary_tripped) canary_evt_shots = 3u;\nsoldier_reset_cause = Silken_Reset_Cause_Resolve(boot_from_standby, boot_rcc_csr,\nboot_fault_marker, dr0.reset_cause);\nContract_Boot_Count(dr0.contract_open, boot_from_standby, soldier_reset_cause, &ota_vm_error_streak);\nif (panic_frame_counter == 0) {\nuint32_t r = 0;\nif (HAL_RNG_GenerateRandomNumber(&hrng, &r) == HAL_OK) {\npanic_frame_counter = (uint16_t)((r & PANIC_COUNTER_MASK) | 0x0001u);\n} else {\npanic_frame_counter = (uint16_t)((HAL_GetTick() & PANIC_COUNTER_MASK) | 0x0001u);\n}\n}\n}\nSoldier_Contract_Window(0u);\nlast_wakeup_timestamp = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR1);"); \
+	        need(1, "&live_contract_version);\nif (Contract_Fail_Verdict((uint8_t)contract_live, &ota_vm_error_streak)) {\n(void)Ota_Hal_Erase((void *)0, OTA_CONTRACT_PAGE);\ncontract_live = 0;\nlive_contract_version = 0u;\n}\nif (contract_live) {"); \
+	        need(1, "if (mrb->exc) mrb->exc = NULL;\nContract_Fail_Add(&ota_vm_error_streak);\nif (Contract_Fail_Verdict((uint8_t)(current_contract_bytecode == (uint8_t*)MRUBY_CONTRACT_FLASH_ADDR), &ota_vm_error_streak)) {\nOta_Hal_Erase((void *)0, OTA_CONTRACT_PAGE);\nSoldier_Contract_Window(0u);\nNVIC_SystemReset();"); \
+	        need(1, "void Write_OTA_Contract_To_Flash(const uint8_t *data, uint16_t size, uint32_t version)\n{\nota_vm_error_streak = 0;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());\n(void)Flash_Contract_Install(&g_ota_flash_ops, (void *)0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits,\ndata, size, version, Ota_Write_May_Try, (void *)0);\n}"); \
+	        need(1, "if (pvd_coma) return;\ncontract_window_open = 0u;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());"); \
 	        need(1, ".contract_open = contract_window_open,"); need(1, ".vm_err_streak = ota_vm_error_streak,"); \
-	        need(1, "contract_window_open = 0u;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());"); \
-	        need(1, "ota_vm_error_streak = dr0.vm_err_streak;"); \
-	        need(1, "Contract_Boot_Count(dr0.contract_open, boot_from_standby, soldier_reset_cause, &ota_vm_error_streak);"); \
-	        need(1, "}\nSoldier_Contract_Window(0u);\nlast_wakeup_timestamp = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR1);"); \
-	        need(1, "if (Contract_Fail_Verdict((uint8_t)contract_live, &ota_vm_error_streak)) {\n(void)Ota_Hal_Erase((void *)0, OTA_CONTRACT_PAGE);\ncontract_live = 0;\nlive_contract_version = 0u;\n}\nif (contract_live) {"); \
-	        need(1, "Contract_Fail_Add(&ota_vm_error_streak);\nif (Contract_Fail_Verdict(1u, &ota_vm_error_streak)) {\nOta_Hal_Erase((void *)0, OTA_CONTRACT_PAGE);\nSoldier_Contract_Window(0u);\nNVIC_SystemReset();"); \
-	        need(1, "ota_vm_error_streak = 0;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());\n(void)Flash_Contract_Install(&g_ota_flash_ops, (void *)0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits,"); \
 	        need(3, "ota_vm_error_streak = 0;"); \
 	        exit bad }' ../soldier/main.c
 

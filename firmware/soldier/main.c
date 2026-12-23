@@ -1764,7 +1764,8 @@ static void Soldier_Contract_Failed(mrb_state *mrb)
     lora_payload[10] = BIO_STATUS_VM_ERROR;
     if (mrb->exc) mrb->exc = NULL;
     Contract_Fail_Add(&ota_vm_error_streak);
-    if (Contract_Fail_Verdict(1u, &ota_vm_error_streak)) {
+    // Біжить вбудований — межа лічильник гасить, а стирати й скидати нічого.
+    if (Contract_Fail_Verdict((uint8_t)(current_contract_bytecode == (uint8_t*)MRUBY_CONTRACT_FLASH_ADDR), &ota_vm_error_streak)) {
         Ota_Hal_Erase((void *)0, OTA_CONTRACT_PAGE);
         // NVIC_SystemReset зберігає DR0 (не VBAT-loss) → персистимо streak=0 ЯВНО, інакше boot
         // прочитав би старе значення й erase-нув би передчасно ще раз; вікно закриваємо тим самим
