@@ -1668,10 +1668,12 @@ static int pilot_season_fixture(const char *story)
         { "install", 3u * 3600u }, { "readout_1", 23u * 86400u }, { "readout_2", 110u * 86400u }, { "readout_3", 185u * 86400u } };
     const int no_bme = !strcmp(story, "no-bme"), pot_na = !strcmp(story, "pot-na"), dead = !strcmp(story, "dead-month"),
               dog = !strcmp(story, "dog-loop"), wet = !strcmp(story, "wet-port"),
-              cell = !strcmp(story, "dying-cell"), gnd = !strcmp(story, "gnd-open");
-    if (!no_bme && !pot_na && !dead && !dog && !wet && !cell && !gnd && strcmp(story, "good")) return 2;
+              cell = !strcmp(story, "dying-cell"), gnd = !strcmp(story, "gnd-open"),
+              dark = !strcmp(story, "two-outages");
+    if (!no_bme && !pot_na && !dead && !dog && !wet && !cell && !gnd && !dark && strcmp(story, "good")) return 2;
     const uint32_t t0 = CLK_2000 + 120u;
     uint32_t t = t0, n = 0;
+    uint32_t off = 0, outages = 0;                             /* годинник пристрою = t − off */
     LogJ j;
     LogCy c;
     mock_init();
@@ -1682,6 +1684,14 @@ static int pilot_season_fixture(const char *story)
         for (; t < t0 + VISIT[v].at_s; t += TICK) {
             const uint32_t day = (t - t0) / 86400u;
             if (dead && day >= 60u && day < 90u) continue;     /* тіку немає, пес спить (IWDG_STOP = 0) */
+            if (dark && outages < 2u && day >= 60u + 15u * outages) { /* живлення зникло на 2 доби: календар з нуля */
+                outages++;
+                t += 2u * 86400u;
+                off = t - (CLK_2000 + 2u);
+                (void)LogJ_Mount(&j, &OPS, NULL, PG_DWS, MAX_PG, CAD);
+                LogJ_Arm_Boot(&j, 1u, 0u);
+                LogCy_Init(&c, CAD_S);
+            }
             /* Петля скидів: цикл доходить до першого виміру — і знову скид. dog — WUT мертвий, а пес живий
              * (IWDG_STOP = 1); wet — мокра плівка в порту смикає NRST; cell — елемент помирає: brownout
              * під навантаженням, і календар щоразу починається з нуля, як після BOR з утратою backup-домену. */
@@ -1697,14 +1707,14 @@ static int pilot_season_fixture(const char *story)
                 t += loop_s - TICK;                            /* + TICK заголовка циклу */
                 continue;
             }
-            if (!LogCy_Due(&c, t)) continue;
+            if (!LogCy_Due(&c, t - off)) continue;
             /* gnd: низ доріжки обірвано — повзунок стоїть на напрузі верху */
             const LogCMeas m = fx_sense(gnd && day >= 60u ? 3079u : 1000u + n % 900u, !(pot_na && n % 10u == 9u), !no_bme, (int32_t)(day * 18u) - 900);
-            (void)LogM_Record(&j, t, &m);
+            (void)LogM_Record(&j, t - off, &m);
             n++;
         }
         printf("# NOW,%u\n", (unsigned)t);                     /* справжній хід часу: календар міг скинутись */
-        fx_visit(&j, VISIT[v].name, (cell && t - t0 >= 175u * 86400u) ? CLK_2000 + 6u : t);
+        fx_visit(&j, VISIT[v].name, (cell && t - t0 >= 175u * 86400u) ? CLK_2000 + 6u : t - off);
         t += 65u;                                              /* вікно консолі, тоді цикл */
     }
     return 0;
