@@ -14,6 +14,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <setjmp.h>
 #include <string.h>
 #include <stdint.h>
 
@@ -56,34 +57,45 @@ typedef struct {
     uint64_t mem[MAX_PG][PG_DWS];
     int      erases[MAX_PG];
     int      programs;
+    int      evictions;         /* стирань (і обірваних) сторінки з чинним заголовком — кільце губить найстаріше */
     int      fail_program_at;   /* -1 = ніколи; інакше відмова, починаючи з цього номера програмування */
     int      fail_program_n;    /* скільки програмувань поспіль відмовляють (за замовчуванням 1) */
     int      fail_erase_page;   /* -1 = ніколи */
     uint32_t fail_erase_mask;   /* біт p = відмовляє стирання сторінки p */
     int      dirty_erase_page;  /* -1 = ніколи; інакше стирання «вдається», але лишає нестертий dw */
     int      reprogram_errors;  /* спроби програмувати НЕстертий dw (на WL — PROGERR) */
+    uint32_t pg;                /* dw на сторінку — геометрія, з якою змонтовано журнал */
+    int      die_in;            /* -1 = ніколи; 0 = чип гине на наступній операції Flash (longjmp у DIE) */
+    uint32_t die_how;           /* що лишає по собі обірвана операція */
 } Mock;
 
 static Mock M;
+static jmp_buf DIE;
 
 static void mock_init(void)
 {
     memset(M.mem, 0xFF, sizeof M.mem);
     memset(M.erases, 0, sizeof M.erases);
-    M.programs = 0; M.fail_program_at = -1; M.fail_program_n = 1; M.fail_erase_page = -1; M.reprogram_errors = 0;
-    M.fail_erase_mask = 0; M.dirty_erase_page = -1;
+    M.programs = 0; M.evictions = 0; M.fail_program_at = -1; M.fail_program_n = 1; M.fail_erase_page = -1; M.reprogram_errors = 0;
+    M.fail_erase_mask = 0; M.dirty_erase_page = -1; M.pg = PG_DWS; M.die_in = -1; M.die_how = 0;
 }
+static int m_dies(void) { return M.die_in >= 0 && M.die_in-- == 0; }
 static uint64_t m_read(void *io, uint32_t off)
 {
     (void)io; uint32_t dw = off / 8u;
-    return M.mem[dw / PG_DWS][dw % PG_DWS];
+    return M.mem[dw / M.pg][dw % M.pg];
 }
 static int m_program(void *io, uint32_t off, uint64_t v)
 {
     (void)io; uint32_t dw = off / 8u;
-    uint64_t *cell = &M.mem[dw / PG_DWS][dw % PG_DWS];
+    uint64_t *cell = &M.mem[dw / M.pg][dw % M.pg];
     int n = M.programs++;
     if (*cell != UINT64_MAX) { M.reprogram_errors++; return 0; }
+    if (m_dies()) {                                    /* порваний dw: ще стертий · ліг цілим · ECCD → 0 */
+        if (M.die_how % 3u == 1u) *cell = v;
+        if (M.die_how % 3u == 2u) *cell = LOGJ_UNREADABLE_DW;
+        longjmp(DIE, 1);
+    }
     if (M.fail_program_at >= 0 && n >= M.fail_program_at && n < M.fail_program_at + M.fail_program_n)
         return 0;                                      /* dw лишився стертим */
     *cell = v;
@@ -93,8 +105,14 @@ static int m_erase(void *io, uint8_t page)
 {
     (void)io;
     if (((M.fail_erase_mask >> page) & 1u) || (int)page == M.fail_erase_page) return 0;
+    if (logj_page_ok(M.mem[page][0])) M.evictions++;
+    if (m_dies()) {                                    /* обірване стирання: не почалось · завершилось · заголовок поповз */
+        if (M.die_how % 3u == 1u) memset(M.mem[page], 0xFF, sizeof M.mem[page]);
+        if (M.die_how % 3u == 2u) M.mem[page][0] |= 1ull << (M.die_how % 60u);
+        longjmp(DIE, 1);
+    }
     memset(M.mem[page], 0xFF, sizeof M.mem[page]);
-    if ((int)page == M.dirty_erase_page) M.mem[page][PG_DWS / 2u] = 0xFFFFFFFF7FFFFFFFull; /* один біт не підвівся */
+    if ((int)page == M.dirty_erase_page) M.mem[page][M.pg / 2u] = 0xFFFFFFFF7FFFFFFFull; /* один біт не підвівся */
     M.erases[page]++;
     return 1;
 }
@@ -108,7 +126,7 @@ _Static_assert(CAD == LOGGER_CADENCE_MIN && MAX_PG == LOGGER_JOURNAL_PAGES,
 #define T0    1764000000u   /* грудень 2025 — довільна точка з виставленим часом */
 
 /* Зібрати всі виміри дампу (і порахувати якорі). */
-typedef struct { uint32_t t[20000]; uint16_t r[20000]; int8_t c[20000]; int n; int anchors; int corrupt; } Dump;
+typedef struct { uint32_t t[20000]; uint16_t r[20000]; int8_t c[20000]; int a[20000]; /* якорів до рядка */ int n; int anchors; int corrupt; } Dump;
 static Dump D;
 static void dump(const LogJ *j)
 {
@@ -116,7 +134,7 @@ static void dump(const LogJ *j)
     D.n = 0; D.anchors = 0; D.corrupt = 0;
     LogJ_Iter_Begin(&it, j);
     while (LogJ_Iter_Next(&it, &r)) {
-        if (r.kind == LOGJ_REC_MEAS) { D.t[D.n] = r.t_s; D.r[D.n] = r.reading; D.c[D.n] = r.temp; D.n++; }
+        if (r.kind == LOGJ_REC_MEAS) { D.t[D.n] = r.t_s; D.r[D.n] = r.reading; D.c[D.n] = r.temp; D.a[D.n] = D.anchors; D.n++; }
         else if (r.kind == LOGJ_REC_ANCHOR) D.anchors++;
         else D.corrupt++;
     }
@@ -1460,6 +1478,107 @@ TEST(test_cycle_season_on_ticks_keeps_the_journal_grid_without_a_gap_anchor)
     ASSERT_EQ(M.reprogram_errors, 0);
 }
 
+/* ── випадкові історії проти оракула ─────────────────────────────────────────────────────────────
+ * Журнал має одну спробу на сезон, тож крім названих випадків — тисячі неназваних: виміри з
+ * запізненням, дрейфом і поза сіткою, пропуски, скиди, петлі скидів, втрати живлення (календар із нуля), смерть чипа
+ * посеред програмування чи стирання, відмови Flash. Кільце мале, щоб обернулось багато разів.
+ * Оракул знає лише те, що подали в LogJ_Record, і питає два: (1) дамп не бреше — кожен рядок
+ * є поданим виміром, у поданому порядку, мітка в межах каденс/4, а в сусідів під одним якорем — різна; (2) без відмов Flash загублено
+ * тільки дозволене — половину пари, що жила в RAM на мить скиду (за смерті посеред запису — всю
+ * пару), і найстаріше, що затерло кільце, а кільце при тому тримає n − 1 сторінку. */
+#define RH_MAX 200     /* температура — номер виміру за модулем 200: рядок NA теж упізнаваний */
+typedef struct { uint32_t t; uint16_t r; int8_t c; uint8_t may_lose; } RhRec;
+static RhRec RH[RH_MAX];
+static uint32_t RH_X;
+static uint32_t rh(uint32_t n) { RH_X ^= RH_X << 13; RH_X ^= RH_X >> 17; RH_X ^= RH_X << 5; return RH_X % n; }
+
+/* 0 = історія чесна; інакше — номер рядка, де оракул спіймав брехню чи зайву втрату. */
+static int rh_story(uint32_t seed, int flash_fails)
+{
+    RH_X = seed * 2654435761u + 1u;
+    mock_init();
+    M.pg = 6u + rh(20);
+    const uint8_t pages = (uint8_t)(3u + rh(4));
+    const uint32_t drift = rh(3) ? 0u : 1u + rh(CAD_S / 8u);  /* кожне пробудження запізнюється ще */
+    static LogJ j;                       /* static — переживають longjmp */
+    static uint32_t t;
+    static int n, ev, boot;
+    t = CLK_2000 + 2u + rh(1000); n = 0; boot = 0;
+    LogJ_Mount(&j, &OPS, NULL, (uint16_t)M.pg, pages, CAD);
+    LogJ_Arm_Boot(&j, 1, 0);
+    for (ev = 0; ev < 260 && n < RH_MAX; ev++) {
+        if (setjmp(DIE)) {               /* чип помер посеред Flash: пара, що писалась, — під дозволом */
+            for (int k = n - 1; k >= 0 && k >= n - 2; k--) RH[k].may_lose = 1;
+            boot = 4;
+        }
+        if (boot) {
+            M.die_in = -1;
+            if (n) RH[n - 1].may_lose = 1;
+            LogJ_Mount(&j, &OPS, NULL, (uint16_t)M.pg, pages, CAD);
+            LogJ_Arm_Boot(&j, (uint8_t)boot, 0);
+            boot = 0;
+        }
+        if (n >= RH_MAX) break;          /* longjmp вертається всередину кроку, повз умову циклу */
+        const uint32_t what = rh(100);
+        if (flash_fails && rh(12) == 0u) { M.fail_program_at = M.programs + (int)rh(4); M.fail_program_n = 1 + (int)rh(3); }
+        if (flash_fails) M.fail_erase_mask = rh(8) ? 0u : 1u << rh(pages);
+        if (flash_fails) M.dirty_erase_page = rh(6) ? -1 : (int)rh(pages);
+        if (what < 8u) { boot = 2; t += 1u + rh(CAD_S); continue; }                    /* скид, годинник іде */
+        if (what < 11u) { boot = 1; t = CLK_2000 + 2u + rh(4u * CAD_S); continue; }     /* живлення зникло */
+        if (what < 14u) {                                                               /* петля скидів */
+            const int before = M.programs;
+            for (uint32_t k = 5u + rh(40); k; k--, t += 20u + rh(60)) {
+                LogJ_Mount(&j, &OPS, NULL, (uint16_t)M.pg, pages, CAD);
+                LogJ_Arm_Boot(&j, 4, 0);
+                (void)LogJ_Record(&j, t, 7u, 7);
+            }
+            if (n) RH[n - 1].may_lose = 1;
+            if (M.programs != before) return __LINE__;
+            boot = 4;
+            continue;
+        }
+        t += drift + ((what < 17u) ? rh(CAD_S)                                          /* поза сіткою */
+                    : (what < 23u) ? CAD_S * (1u + rh(5)) : CAD_S);                    /* пропуски · крок */
+        const uint32_t late = (what % 5u == 0u) ? rh(CAD_S / 5u) : rh(25);
+        RH[n] = (RhRec){ t + late, (rh(15) == 0u) ? (uint16_t)LOGJ_READING_NONE : (uint16_t)(100 + n),
+                         (int8_t)(n - 80), 0 };
+        n++;
+        if (rh(25) == 0u) { M.die_in = (int)rh(3); M.die_how = rh(1000); }
+        (void)LogJ_Record(&j, RH[n - 1].t, RH[n - 1].r, RH[n - 1].c);
+        M.die_in = -1;
+    }
+    if (n) RH[n - 1].may_lose = 1;       /* остання половина ще в RAM */
+    dump(&j);
+    int k = 0;
+    const int evicted = M.evictions > 0;
+    for (int i = 0; i < D.n; i++, k++) {
+        for (; k < n; k++) {
+            const uint32_t d = RH[k].t > D.t[i] ? RH[k].t - D.t[i] : D.t[i] - RH[k].t;
+            if (RH[k].r == D.r[i] && RH[k].c == D.c[i] && d <= CAD_S / 4u) break;
+            if (!flash_fails && !RH[k].may_lose && !(i == 0 && evicted)) return __LINE__;
+        }
+        if (k == n) return __LINE__;     /* рядка дампа ніхто не подавав */
+        if (i && D.t[i] == D.t[i - 1] && D.a[i] == D.a[i - 1]) return __LINE__;   /* два виміри — одна мітка */
+    }
+    for (; k < n; k++) if (!flash_fails && !RH[k].may_lose) return __LINE__;
+    if (M.reprogram_errors) return __LINE__;
+    if (!flash_fails && evicted) {
+        int whole = 0;
+        for (uint8_t p = 0; p < pages; p++) whole += logj_page_ok(M.mem[p][0]);
+        if (whole < pages - 1) return __LINE__;
+    }
+    return 0;
+}
+
+TEST(test_random_histories_never_lie_and_lose_only_what_they_may)
+{
+    for (uint32_t seed = 1; seed <= 6000u; seed++) {
+        const int line = rh_story(seed, seed % 3u == 0u);
+        if (line) printf(" [насіння %u]", (unsigned)seed);
+        ASSERT_EQ(line, 0);
+    }
+}
+
 /* ── фікстура паритету зі зчитувачем (firmware/scripts/bench/08_logger_readout.py) ──────────────
  * `--console-visit` друкує те, що плата пілота віддала б у UART за два візити до дерева —
  * встановлення й зчитування. Кожен візит — скид кнопкою RST: монтування, заряджений якір BOOT,
@@ -1692,6 +1811,7 @@ int main(int argc, char **argv)
     RUN(test_boot_anchor_after_reset_carries_its_code_mid_page);
     RUN(test_anchor_puts_armed_boot_first_and_keeps_the_newer_validity);
     RUN(test_reset_loop_with_one_measurement_per_boot_never_touches_flash);
+    RUN(test_random_histories_never_lie_and_lose_only_what_they_may);
     RUN(test_boot_anchor_held_with_a_half_survives_an_off_grid_second);
     RUN(test_boot_anchor_gets_one_attempt_and_never_lands_late);
     RUN(test_unmounted_journal_ignores_boot_arming);
