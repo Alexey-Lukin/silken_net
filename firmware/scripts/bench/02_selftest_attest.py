@@ -97,8 +97,10 @@ def r32_word(stdout: str, addr: int) -> int | None:
     """Вивід `-r32 <addr> 4` («0x20000ABC : FFFFFFFF») → int32 або None.
 
     Форма та сама, що в FactoryFlashing::UidReadout (keyed на адресу, толерантна
-    до 0x і регістру); точний формат live-CLI — bench-confirm (RUNBOOK 1.3)."""
-    m = re.search(rf"(?:0x)?{addr:08X}\s*:\s*(?:0x)?([0-9A-Fa-f]{{8}})\b", stdout, re.I)
+    до 0x і регістру); точний формат live-CLI — bench-confirm (RUNBOOK 1.3). Кольорові коди CLI
+    друкує і в пайп, упритул до тексту, — знімаються перед розбором."""
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", stdout)
+    m = re.search(rf"(?:0x)?{addr:08X}\s*:\s*(?:0x)?([0-9A-Fa-f]{{8}})\b", plain, re.I)
     if not m:
         return None
     word = int(m.group(1), 16)
@@ -136,6 +138,7 @@ def self_check() -> int:
     assert r32_word("0x20000A10 : 00000000", 0x20000A10) == 0
     assert r32_word("20000a14 : FFFFFFFF", 0x20000A14) == -1
     assert r32_word("0x20000A14 : 00000003", 0x20000A10) is None
+    assert r32_word("\x1b[39;49m0x20000A10 : \x1b[39;49m\x1b[0m00000002\x1b[0m", 0x20000A10) == 2   # кольори CLI 2.24.0
     assert verdict({"a": 0, "b": 0})[0] == 0
     assert verdict({"a": 0, "b": 2})[0] == 1
     assert verdict({"a": -1, "b": 0})[0] == 3

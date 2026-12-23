@@ -9,12 +9,15 @@
 module FactoryFlashing
   module UidReadout
     UID_LINE = /1FFF7590\s*:\s*(.+)$/i
+    # CLI фарбує вивід і в пайп, коди стоять упритул до тексту: «\e[39;49m0039002F» не має межі
+    # слова перед hex, і перше слово UID загубилось би.
+    ANSI = /\e\[[0-9;]*m/
 
     module_function
 
     # stdout → [w0, w1, w2] (порядок регістрів) або nil.
     def words(stdout)
-      m = UID_LINE.match(stdout.to_s)
+      m = UID_LINE.match(stdout.to_s.gsub(ANSI, ""))
       return nil unless m
 
       hex = m[1].scan(/\b(?:0x)?([0-9A-Fa-f]{8})\b/).flatten
@@ -33,7 +36,7 @@ module FactoryFlashing
     KEY_LINE = /0803E000\s*:\s*(.+)$/i
 
     def key_page_word(stdout)
-      m = KEY_LINE.match(stdout.to_s)
+      m = KEY_LINE.match(stdout.to_s.gsub(ANSI, ""))
       word = m && m[1][/\b(?:0x)?(\h{8})\b/i, 1]
       word && Integer(word, 16)
     end

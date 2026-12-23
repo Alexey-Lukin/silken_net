@@ -22,6 +22,12 @@ RSpec.describe FactoryFlashing::UidReadout do
         .to eq([ 0x0039002F, 0x31385115, 0x38323634 ])
     end
 
+    it "не губить першого слова за кольоровими кодами CLI, що стоять упритул до тексту" do
+      painted = "\e[39;49m\e[0m0x1FFF7590 : \e[39;49m0039002F \e[39;49m31385115 \e[39;49m38323634\e[0m\n"
+
+      expect(described_class.words(painted)).to eq([ 0x0039002F, 0x31385115, 0x38323634 ])
+    end
+
     it "nil без адресного рядка (чужий/порожній вивід — Session відмовляє записом)" do
       expect(described_class.words("FAKE-CLI OK")).to be_nil
       expect(described_class.words(nil)).to be_nil
@@ -29,6 +35,14 @@ RSpec.describe FactoryFlashing::UidReadout do
 
     it "nil при <3 словах після адреси (обрізаний вивід)" do
       expect(described_class.words("0x1FFF7590 : 0039002F 31385115")).to be_nil
+    end
+  end
+
+  describe ".key_page_word" do
+    it "читає перше слово сторінки ключів і крізь кольорові коди CLI" do
+      expect(described_class.key_page_word("0x0803E000 : FFFFFFFF")).to eq(0xFFFFFFFF)
+      expect(described_class.key_page_word("\e[39;49m0x0803E000 : \e[39;49m4B45594C\e[0m")).to eq(0x4B45594C)
+      expect(described_class.key_page_word("Error: No debug probe detected.")).to be_nil
     end
   end
 
