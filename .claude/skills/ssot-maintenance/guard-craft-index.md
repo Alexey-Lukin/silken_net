@@ -286,7 +286,7 @@ Mutation-verify proves it catches the INTENDED — nothing about what it cannot 
 
 ## Hardening checklist
 
-`tolerance = 1 display digit, NOT 0.5` · `encoding=utf-8` · `findall == 1` ambiguity guard · coverage gaps · **a guard's CI job must be import-free stdlib** (a bare runner without numpy breaks CI in a way the author never sees locally; lib-importing guards belong in the conda job) · **propagation twins** — pinning only `SUMMARY` leaves stale twins when the path-filter never fires for them.
+`tolerance = 1 display digit, NOT 0.5` · `encoding=utf-8` · `findall == 1` ambiguity guard · coverage gaps · **tightening an existing gate — replay the defects the OLD version caught, not only the new ones** (`standby_wake`, 2026-12-23: a new awk rule ending in `next` hid two function bodies from an older check, and 18 fresh mutations were all red) · **a guard's CI job must be import-free stdlib** (a bare runner without numpy breaks CI in a way the author never sees locally; lib-importing guards belong in the conda job) · **propagation twins** — pinning only `SUMMARY` leaves stale twins when the path-filter never fires for them.
 
 ## Odds and ends that earned their line
 
