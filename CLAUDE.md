@@ -25,7 +25,7 @@
 | TinyML / log-mel / INT8 | `ml-engineering` | `03_03` + `tools/ml` |
 | In-silico (механіка, теплова огинаюча капсули, радіотінь стовбура, PV; EBFC-хімію знято ⚖️ 11-22) | `in-silico` | `00_03 §3.6` + `protocols/ebfc/in_silico` |
 | Code-as-CAD (анкер/coin/radome) | `picogk` | `01_02 §6` (купон — `§2`; `01_01` — залишок після Б2) + `tools/cad` |
-| Hardware §02 (BOM · BQ25570 · pogo · Queen-HW) | — (bench-важка, скілу НЕМА): механіка → `in-silico`, CAD → `picogk`, PCB (KiCad-генератор) → `tools/pcb/*/README.md`, bench-збірка → `02_04`, BOM/юніт-економіка → `legal-business` | `02_01`–`02_06` |
+| Hardware §02 (BOM · BQ25570 · pogo · Queen-HW) | — (bench-важка, скілу НЕМА): механіка → `in-silico`, CAD → `picogk`, PCB (KiCad-генератор) → `tools/pcb/*/README.md`, лазерні плоскі деталі → `tools/fixture/*/README.md`, bench-збірка → `02_04`, BOM/юніт-економіка → `legal-business` | `02_01`–`02_06` |
 | Деплой / Kamal / observability | `deploy` | `06_01`–`06_08` |
 | Юр/бізнес/академ/IP (NaaS · юніт-економіка · партнери · IP і бренд · чернетки `protocols/{legal,business,outreach,research}`) | `legal-business` | `00_04` · `00_02` · `02_06` (+ стан `00_07 §00b`) |
 | Оновлення залежностей — і будь-яка вразливість / Dependabot-алерт (та сама вісь; уже-ухвалене — `00_07` OPS.22, читай ТІЛО пункту перед виміром) | `dependency-update` | (polyglot) |
@@ -113,7 +113,7 @@ app/{controllers/api/v1, services/<domain>, workers, views/components}   # Rails
 firmware/{soldier,queen}/main.c · queen/lorawan_glue/ (ARCH.34 glue до LoRaMac-node) · bio_contracts/ (mruby) · common/ (header-libs) · test/ (host x86)
 contracts/*.sol + test/*.t.sol            # Solidity (Foundry) — §8
 docs/NN_NN_*.md                           # SSOT canon (00→06); відкрите/блокери → 00_07
-tools/{ml, cad, in_silico}                # Python / .NET допоміжні
+tools/{ml, cad, pcb, fixture, in_silico}  # Python / .NET допоміжні
 deploy/alloy · terraform                  # infra
 ```
 

@@ -479,9 +479,9 @@ def check() -> int:
     R, FOOT_H = keep[0], 40.0
     ok("вада: висока нога — зачіпає індикатор", any("нога" in j for j in judge(NOMINAL)))
     R, FOOT_H = keep
-    ok("вада: скоба з кроком 34 мм не стає", bool(judge(NOMINAL | {"pitch": 34.0})))
-    ok("вада: стебло головки 13 мм — опора не тримає", bool(judge(NOMINAL | {"stem_len": 13.0})))
-    ok("вада: гвинт TOMST на 55 мм від щупа не влазить у паз", bool(judge(NOMINAL | {"tomst_pitch": 55.0})))
+    ok("вада: скоба з кроком 34 мм не стає", any("крок отворів" in j for j in judge(NOMINAL | {"pitch": 34.0})))
+    ok("вада: стебло головки 13 мм — опора не тримає", any("коротше за опору" in j for j in judge(NOMINAL | {"stem_len": 13.0})))
+    ok("вада: гвинт TOMST на 55 мм від щупа не влазить у паз", any("гвинт TOMST" in j for j in judge(NOMINAL | {"tomst_pitch": 55.0})))
     ok("вада: барабан Ø44 — у плиті", any("плита" in j for j in judge(NOMINAL | {"thimble_d": 44.0})))
     for what, broken in (("пазів індикатора немає", cuts[:4] + cuts[6:]), ("пази головки зсунуто на 25 мм", cuts[:6] + [([x - 25 for x in c[0]], c[1]) for c in cuts[6:8]] + cuts[8:]),
                          ("пази скоб завширшки 3.5 мм", [tuple(zip(*points(slot(bx, bx, *sorted((side * BR_Y[0], side * BR_Y[1])), w=3.5)), strict=True)) for bx in BR_X for side in (-1, 1)] + cuts[4:])):
