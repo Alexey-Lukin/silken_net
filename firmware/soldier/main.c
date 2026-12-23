@@ -1478,11 +1478,8 @@ static void Logger_Con_Emit(void *io, const char *s, size_t n)
 static void MX_Pot_Init(void);
 
 // Сума n вибірок одного каналу: канал — на ранг 1 явно (як Soldier_Adc_Read нижче), АЦП лишається
-// ввімкненим між вибірками (повторний HAL_ADC_Start лише ставить ADSTART) і вимикається в кінці —
-// тож наступне читання циклу застає ту саму базову конфігурацію MX_ADC_Init (гоча firmware #1).
-// Регулятор, увімкнений MX_ADC_Init, живе до першої Soldier_Adc_Power_Down, а Stop 2 скидає
-// АЦП цілком — тож цикл логера мусить кликати вимір у дужці Soldier_Adc_Power_Up/Down і гасити
-// аналог перед кожним сном, і першим теж (гоча firmware #32).
+// ввімкненим між вибірками (повторний HAL_ADC_Start лише ставить ADSTART) і вимикається в кінці.
+// Живе лише в дужці Logger_Measure (гоча firmware #32): конфігурацію щоразу ставить Power_Up.
 static int Logger_Adc_Sum(uint32_t channel, uint16_t n, uint32_t *sum)
 {
     ADC_ChannelConfTypeDef ch = {0};
@@ -1517,11 +1514,18 @@ static const PotDendroOps logger_pot_ops = { Pot_Hal_Power, Pot_Hal_Delay, Pot_H
 // Один вимір логера: датчик дендрометра й температура біля рами. Сьогодні його кличе лише консоль
 // (M — рядок для домашнього стенда, журналу не торкається); цикл на період WUT (нога 00_07 FW.70)
 // покладе reading і LogJ_Temp_From_Centi(t_centi) у LogJ_Record.
+// Дужка аналогу — тут, а не в того, хто кличе: на дереві Stop 2 скидає АЦП, і калібрується він
+// перед кожним виміром, а код калібрування цілий — зсув нуля може скакнути на крок від виміру до
+// виміру. Стенд мусить бачити цей крок у своїй σ, тож M міряє рівно тим шляхом, що й цикл.
+static void Soldier_Adc_Power_Up(void);
+static void Soldier_Adc_Power_Down(void);
 static void Logger_Measure(void *io, LogCMeas *m)
 {
     (void)io;
     PotDendroReading pr;
+    Soldier_Adc_Power_Up();
     PotDendro_Sense(&logger_pot_ops, NULL, &pr);
+    Soldier_Adc_Power_Down();
     m->reading   = pr.reading;
     m->rc        = (int16_t)pr.rc;
     m->raw_exc   = pr.exc_sum;
@@ -1544,14 +1548,14 @@ static const LogCOps logger_console_ops = { Logger_Con_Now, NULL, Logger_Con_Emi
 // логера під Standby немає (половина пари живе в RAM — firmware #22; образ mini спить у STOP2).
 static void Logger_Boot(uint8_t from_standby, uint8_t reset_cause)
 {
+    // Аналог від MX_ADC_Init гасне першим: далі АЦП живе лише в дужці Logger_Measure, тож і
+    // перший сон циклу логера, що стане одразу за вікном, застане його погашеним (гоча firmware #32).
+    Soldier_Adc_Power_Down();
     (void)LogJ_Mount(&logger_journal, &logger_journal_ops, NULL,
                      LOGGER_JOURNAL_PAGE_DWS, LOGGER_JOURNAL_PAGES, LOGGER_CADENCE_MIN);
     if (from_standby) return;
     LogJ_Arm_Boot(&logger_journal, reset_cause, Silken_Wall_Is_Utc(Wall_Seconds_Now()));
 
-    // M міряє у вікні — до першої дужки циклу (вона калібрує сама, щоциклу), тож калібруємо тут;
-    // вікно закриває Soldier_Adc_Power_Down перед озброєнням PVD (гоча firmware #32).
-    (void)HAL_ADCEx_Calibration_Start(&hadc);
     if (!MX_Console_Uart_Init()) { (void)HAL_UART_DeInit(&huart_console); return; }
     LogC_Status(&logger_journal, &logger_console_ops, NULL);   // банер: вікно відкрито
     LogCLine line = {0};
@@ -2024,8 +2028,8 @@ int main(void)
   // пише в DR саме цей стан, і раніший брауноут затер би його нулями з RAM. Хибний pending,
   // що міг набігти, поки компаратор вставав, знімаємо до NVIC; NVIC вмикає саме цей код
   // (не згенерований HAL_MspInit — той озброїв би його задовго до відновлення).
-  // [FW.54] Аналог АЦП — геть ДО озброєння PVD: регулятор від MX_ADC_Init (ним міряла консоль
-  // логера) не спить ні з комою PVD, ні до першої дужки циклу (гоча firmware #32).
+  // [FW.54] Аналог АЦП — геть ДО озброєння PVD: регулятор від MX_ADC_Init не спить ні з комою
+  // PVD, ні до першої дужки циклу (гоча firmware #32). У логера його вже погасив Logger_Boot.
   Soldier_Adc_Power_Down();
   PWR_PVDTypeDef sConfigPVD = {0};
   sConfigPVD.PVDLevel = PWR_PVDLEVEL_1; // VPVD1: спад 2.15–2.25 В (DS13105)

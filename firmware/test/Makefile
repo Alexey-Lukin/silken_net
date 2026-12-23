@@ -225,8 +225,13 @@ tx_duty: $(BINDIR)/test_tx_duty
 # `Soldier_Adc_Power_Up` і `Soldier_Adc_Power_Down` — рівно по одній дефініції, а тіла — РІВНО
 # такі оператори, по одному на рядок: HAL_ADC_Init → калібрування → шляхи TSEN+VREFEN → пауза ≥ 1
 # мс; HAL_ADC_DeInit (він і знімає засувку помилки HAL). `hadc` — лише в Soldier_Adc_Read,
-# Logger_Adc_Sum, Logger_Boot і цих тілах: поза дужкою АЦП без такту, читання відмовляє й засуває
-# ручку на наступний цикл. Аналог живий від `MX_ADC_Init();` і від `Soldier_Adc_Power_Up();` до
+# Logger_Adc_Sum і цих тілах: поза дужкою АЦП без такту, читання відмовляє й засуває
+# ручку на наступний цикл. Логер пілота (FW.70) тримає дужку у вимірі: Logger_Measure — рівно
+# Power_Up → PotDendro_Sense → Power_Down, єдиний виклик PotDendro_Sense, без розгалужень перед ним; сума вибірок —
+# лише через Pot_Hal_Sum, калібрування — лише в дужці. Перший оператор Logger_Boot — Power_Down,
+# а сам він — перший під своїм `#if` у main(), після єдиного MX_ADC_Init: у межах того `#if`
+# аналог погашено, за ним — знову живий (інші образи Logger_Boot не мають). Так стенд (`M`) і
+# цикл на дереві міряють одним шляхом, з тим самим калібруванням перед кожним виміром. Аналог живий від `MX_ADC_Init();` і від `Soldier_Adc_Power_Up();` до
 # `Soldier_Adc_Power_Down();` (обидва виклики — не під `#if`), і в цьому стані жодного входу в сон
 # (WFI/WFE · Sleep · Stop 0/1/2 · Standby · sleep-on-exit · `goto phase5_kenosis` · сама мітка);
 # кожен `Soldier_Adc_Read(` — у дужці, а дужка — пряма лінія без розгалужень і препроцесора.
@@ -274,22 +279,46 @@ standby_wake: $(BINDIR)/test_standby_wake
 	              U[1] = "^[ \t]*[(]void[)]HAL_ADCEx_Calibration_Start[(]&hadc[)];[ \t]*$$"; \
 	              U[2] = "^[ \t]*LL_ADC_SetCommonPathInternalCh[(]__LL_ADC_COMMON_INSTANCE[(]hadc[.]Instance[)], LL_ADC_PATH_INTERNAL_TEMPSENSOR [|] LL_ADC_PATH_INTERNAL_VREFINT[)];[ \t]*$$"; \
 	              U[3] = "^[ \t]*HAL_Delay[(][1-9][0-9]*[)];[ \t]*$$"; \
-	              D0 = "^[ \t]*[(]void[)]HAL_ADC_DeInit[(]&hadc[)];[ \t]*$$" } \
+	              D0 = "^[ \t]*[(]void[)]HAL_ADC_DeInit[(]&hadc[)];[ \t]*$$"; \
+	              L[0] = "^[ \t]*Soldier_Adc_Power_Up[(][)];[ \t]*$$"; \
+	              L[1] = "^[ \t]*PotDendro_Sense[(]&logger_pot_ops, NULL, &pr[)];[ \t]*$$"; \
+	              L[2] = "^[ \t]*Soldier_Adc_Power_Down[(][)];[ \t]*$$" } \
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c) } \
 	  c ~ /^[ \t]*#[ \t]*if/ { dep++ } \
 	  c ~ /^[ \t]*#[ \t]*endif/ { dep-- } \
 	  /^static void Soldier_Adc_Power_Up\(void\)[ \t]*$$/ { bu = 1; su = 0; nu++; next } \
 	  /^static void Soldier_Adc_Power_Down\(void\)[ \t]*$$/ { bd = 1; d1 = 0; nd++; next } \
-	  /^static (uint8_t Soldier_Adc_Read|int Logger_Adc_Sum|void Logger_Boot)\(.*\)[ \t]*$$/ { fn = 1; next } \
+	  /^static (uint8_t Soldier_Adc_Read|int Logger_Adc_Sum)\(.*\)[ \t]*$$/ { fn = 1; next } \
+	  fn == 1 && c ~ /(HAL_ADCEx_Calibration_Start|HAL_ADC_Init|HAL_ADC_DeInit)\(/ { print "FAIL [FW.70]: калібрування чи ініт АЦП усередині читання — їх несе лише дужка, рядок " NR ": " $$0; bad = 1 } \
 	  fn == 1 { if ($$0 ~ /^}/) fn = 0; next } \
+	  /^static int Pot_Hal_Sum\(.*\)[ \t]*$$/ { ps = 1; next } \
+	  ps == 1 && /^}/ { ps = 0 } \
+	  c ~ /Logger_Adc_Sum\(/ { if (ps != 1) { print "FAIL [FW.70]: Logger_Adc_Sum поза Pot_Hal_Sum — вибірка датчика йде лише через PotDendro_Sense у дужці, рядок " NR ": " $$0; bad = 1 } nas++ } \
+	  c ~ /Pot_Hal_Sum\(/ { print "FAIL [FW.70]: Pot_Hal_Sum викликано напряму, повз PotDendro_Sense, рядок " NR ": " $$0; bad = 1 } \
+	  c ~ /PotDendro_Sense\(/ { ns++ } \
+	  /^static void Logger_Measure\(.*\)[ \t]*$$/ { lm = 1; ls = 0; nm++; next } \
+	  /^static void Logger_Boot\(.*\)[ \t]*$$/ { lb = 1; l1 = 0; nl++; next } \
+	  (lm == 1 || lb == 1) && c ~ /(&hadc|hadc[.]|Soldier_Adc_Read\(|MX_ADC_Init\()/ { print "FAIL [FW.70]: АЦП напряму в Logger_Measure чи Logger_Boot — у логера він живе лише в дужці довкола PotDendro_Sense, рядок " NR ": " $$0; bad = 1 } \
+	  lm == 1 { if ($$0 ~ /^}/) { if (ls != 3) { print "FAIL [FW.70]: Logger_Measure — не рівно Soldier_Adc_Power_Up → PotDendro_Sense → Soldier_Adc_Power_Down (дійшло до кроку " ls + 0 "), рядок " NR; bad = 1 } lm = 2; next } \
+	            if (c ~ /^[ \t]*[{]?[ \t]*$$/) next; \
+	            if (ls < 3 && c ~ L[ls]) { ls++; next } \
+	            if (ls == 1 || ls == 2 || c ~ /(Soldier_Adc_Power_|PotDendro_Sense)/) { print "FAIL [FW.70]: зайвий чи не в порядку оператор у дужці Logger_Measure, рядок " NR ": " $$0; bad = 1 } \
+	            if (!ls && (c ~ B || c ~ /^[ \t]*#/)) { print "FAIL [FW.70]: розгалуження перед дужкою Logger_Measure — вимір безумовний, рядок " NR ": " $$0; bad = 1 } next } \
+	  lb == 1 { if ($$0 ~ /^}/) { lb = 2; next } \
+	            if (c ~ /^[ \t]*[{]?[ \t]*$$/) next; \
+	            if (!l1) { l1 = 1; if (c !~ L[2]) { print "FAIL [FW.70]: перший оператор Logger_Boot — не Soldier_Adc_Power_Down(): аналог від MX_ADC_Init пережив би вікно й перший сон циклу логера, рядок " NR ": " $$0; bad = 1 } } \
+	            else if (c ~ /Soldier_Adc_Power_/) { print "FAIL [FW.70]: дужка АЦП у Logger_Boot — вона живе в Logger_Measure, рядок " NR ": " $$0; bad = 1 } next } \
 	  bu == 1 { if ($$0 ~ /^}/) { if (su != 4) { print "FAIL [FW.54]: тіло Soldier_Adc_Power_Up — не рівно HAL_ADC_Init → калібрування → шляхи TSEN+VREFEN → пауза (дійшло до кроку " su + 0 "), рядок " NR; bad = 1 } bu = 2; next } \
 	            if (c ~ /^[ \t]*[{]?[ \t]*$$/) next; \
 	            if (su < 4 && c ~ U[su]) su++; else { print "FAIL [FW.54]: зайвий чи не в порядку оператор у тілі Soldier_Adc_Power_Up, рядок " NR ": " $$0; bad = 1 } next } \
 	  bd == 1 { if ($$0 ~ /^}/) { if (!d1) { print "FAIL [FW.54]: тіло Soldier_Adc_Power_Down без (void)HAL_ADC_DeInit(&hadc), рядок " NR; bad = 1 } bd = 2; next } \
 	            if (c ~ /^[ \t]*[{]?[ \t]*$$/) next; \
 	            if (!d1 && c ~ D0) d1 = 1; else { print "FAIL [FW.54]: зайвий оператор у тілі Soldier_Adc_Power_Down (воно — лише HAL_ADC_DeInit), рядок " NR ": " $$0; bad = 1 } next } \
-	  c ~ /(&hadc|hadc[.])/ { print "FAIL [FW.54]: hadc поза дозволеними тілами (Soldier_Adc_Read · Logger_Adc_Sum · Logger_Boot · Power_Up/Down) — поза дужкою АЦП без такту, і засувка помилки отруїть наступний цикл, рядок " NR ": " $$0; bad = 1 } \
-	  c ~ /^[ \t]*MX_ADC_Init\(\);/ { a = 1 } \
+	  c ~ /(&hadc|hadc[.])/ { print "FAIL [FW.54]: hadc поза дозволеними тілами (Soldier_Adc_Read · Logger_Adc_Sum · Power_Up/Down) — поза дужкою АЦП без такту, і засувка помилки отруїть наступний цикл, рядок " NR ": " $$0; bad = 1 } \
+	  c ~ /^[ \t]*MX_ADC_Init\(\);/ { a = 1; ni++; if (nb) { print "FAIL [FW.70]: MX_ADC_Init() після Logger_Boot — аналог, що його Logger_Boot погасив, знову живий, рядок " NR; bad = 1 } } \
+	  lbd && dep < lbd { a = as; lbd = 0 } \
+	  c ~ /^[ \t]*Logger_Boot\(/ { nb++; if (pc !~ /^[ \t]*#[ \t]*if FW70_LOGGER_ENABLED[ \t]*$$/) { print "FAIL [FW.70]: Logger_Boot — не перший безумовний оператор під #if FW70_LOGGER_ENABLED, рядок " NR; bad = 1 } as = a; a = 0; lbd = dep } \
+	  c !~ /^[ \t]*$$/ { pc = c } \
 	  c ~ /^[ \t]*Soldier_Adc_Power_Up\(\);/ { if (dep) { print "FAIL [FW.54]: Soldier_Adc_Power_Up() під препроцесором, рядок " NR; bad = 1 } a = 1; br = 1; na++; next } \
 	  c ~ /^[ \t]*Soldier_Adc_Power_Down\(\);/ { if (dep) { print "FAIL [FW.54]: Soldier_Adc_Power_Down() під препроцесором — у збірці без гейта аналог не гасне, рядок " NR; bad = 1 } a = 0; br = 0; next } \
 	  br && (c ~ /^[ \t]*#/ || c ~ B) { print "FAIL [FW.54]: розгалуження в дужці аналогу АЦП — вона пряма лінія, рядок " NR ": " $$0; bad = 1 } \
@@ -297,6 +326,8 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  a && (c ~ S || c ~ /goto[ \t]+phase5_kenosis/ || c ~ /^[ \t]*phase5_kenosis:/) { print "FAIL [FW.54]: вхід у сон із живим аналогом АЦП — бракує Soldier_Adc_Power_Down(), рядок " NR ": " $$0; bad = 1 } \
 	  END { if (nu != 1 || nd != 1) { print "FAIL [FW.54]: дефініцій Soldier_Adc_Power_Up/Down " nu + 0 "/" nd + 0 " — має бути рівно по одній"; bad = 1 } \
 	        if (!na) { print "FAIL [FW.54]: у циклі немає дужки Soldier_Adc_Power_Up()"; bad = 1 } \
+	        if (nm != 1 || nl != 1 || ns != 1) { print "FAIL [FW.70]: Logger_Measure · Logger_Boot · викликів PotDendro_Sense — " nm + 0 " · " nl + 0 " · " ns + 0 ", має бути рівно по одному"; bad = 1 } \
+	        if (nas != 1 || nb != 1 || ni != 1) { print "FAIL [FW.70]: викликів Logger_Adc_Sum · Logger_Boot · MX_ADC_Init — " nas + 0 " · " nb + 0 " · " ni + 0 ", має бути рівно по одному"; bad = 1 } \
 	        exit bad }' ../soldier/main.c
 	@awk 'BEGIN { B = "(^|[^A-Za-z0-9_])(if|for|while|switch|goto|return|break|continue)([^A-Za-z0-9_]|$$)"; \
 	              R[0] = "^[ \t]*__HAL_RTC_WRITEPROTECTION_DISABLE[(]&hrtc[)];[ \t]*$$"; \
