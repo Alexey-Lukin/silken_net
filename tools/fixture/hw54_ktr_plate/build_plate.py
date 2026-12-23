@@ -369,10 +369,10 @@ def web(part: list) -> float:
     return min((math.dist(a, b) for i, j in itertools.combinations(range(len(p)), 2) for a in p[i] for b in p[j]), default=math.inf)
 
 
-def dxf() -> str:
+def dxf(parts: list) -> str:
     """R12: лише замкнені POLYLINE на шарі CUT; 1 одиниця = 1 мм (R12 одиниць не несе — назвати цехові словами)."""
     out = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"]
-    for _, part in sheet():
+    for _, part in parts:
         for contour in part:
             out += ["0", "POLYLINE", "8", "CUT", "66", "1", "70", "1", "10", "0.0", "20", "0.0", "30", "0.0"]
             for x, y, b in contour:
@@ -486,7 +486,7 @@ def check() -> int:
     for what, broken in (("пазів індикатора немає", cuts[:4] + cuts[6:]), ("пази головки зсунуто на 25 мм", cuts[:6] + [([x - 25 for x in c[0]], c[1]) for c in cuts[6:8]] + cuts[8:]),
                          ("пази скоб завширшки 3.5 мм", [tuple(zip(*points(slot(bx, bx, *sorted((side * BR_Y[0], side * BR_Y[1])), w=3.5)), strict=True)) for bx in BR_X for side in (-1, 1)] + cuts[4:])):
         ok(f"вада: {what}", any("не в прорізі" in j for j in judge(NOMINAL, broken)))
-    for path, text in ((DXF, dxf()), (SVG, svg(NOMINAL))):
+    for path, text in ((DXF, dxf(sheet())), (SVG, svg(NOMINAL))):
         ok(f"{path.relative_to(HERE)} ≡ коду", path.exists() and path.read_text(encoding="utf-8") == text)
 
     print("\n  розмір, якого не міряли: діапазон, на якому пройдено всі кути → доки САМ не ламає складання (решта номінальні; разом межі не додаються)")
@@ -515,7 +515,7 @@ def main() -> int:
         recipe(u)
         return 0
     DXF.parent.mkdir(exist_ok=True)
-    DXF.write_text(dxf(), encoding="utf-8")
+    DXF.write_text(dxf(sheet()), encoding="utf-8")
     SVG.write_text(svg(NOMINAL), encoding="utf-8")
     print(f"✓ {DXF.relative_to(HERE)} · {SVG.relative_to(HERE)}")
     recipe(NOMINAL)

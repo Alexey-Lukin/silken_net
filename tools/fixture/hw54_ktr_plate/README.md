@@ -1,4 +1,4 @@
-# HW.54 — the laser-cut plate of the KTR home stand
+# HW.54 — two laser-cut parts: the plate of the KTR home stand and the frame on the tree
 
 One 6 mm steel sheet holds three bodies in line for `[bench:ktr-home]`: the sensor (KTR-10, in its own brackets), the micrometer head and the indicator (both in catalogue shaft supports, SK). In step 5 the TOMST stands in the sensor's place, on a screw through its own mounting hole — the way it sits on the tree. Procedure, limits and the verdict behind the plate (⚖️ 2026-12-23) — [`ktr_home_stand_sheet`](../../../docs/protocols/hardware/ktr_home_stand_sheet.md) §2; state — [`00_07`](../../../docs/00_07_Action_Plan_Tracker.md) HW.54.
 
@@ -9,6 +9,7 @@ One 6 mm steel sheet holds three bodies in line for `[bench:ktr-home]`: the sens
 | `build_plate.py` | the source: every dimension with where it was read, every unmeasured one as a range (AGPL-3.0-or-later) |
 | `fab/hw54_ktr_plate_6mm.dxf` | what the shop cuts: the plate, two feet, six identical shims |
 | `assembly.svg` | front view of the assembled stand, sensor and TOMST phases |
+| `build_frame.py` · `fab/hw54_tree_frame_4mm.dxf` · `frame.svg` | the frame that carries the sensor on the tree (⚖️ 2026-12-23): AISI 304, 4 mm, the plate and two clamp straps. How it is assembled and mounted — [`pilot_frame_sheet`](../../../docs/protocols/hardware/pilot_frame_sheet.md) §2 · §4 |
 
 The design outputs are hardware design under **CERN-OHL-S-2.0** by the zone map in [`/NOTICE`](../../../NOTICE).
 
@@ -35,6 +36,7 @@ Slots, the body sliding in its brackets and stacks of shims absorb the differenc
 2. **Ask for the real thickness of the sheet.** The feet lap into notches drawn for 6 mm plus 0.8; above 6.4 mm they will not go on.
 3. **Deburr both sides.** Dross under a support tilts it.
 4. No bends, no threads, no countersinks. Every slot is 6 mm wide — as wide as the sheet is thick.
+5. The tree frame is a second file in another sheet: **AISI 304, 4 mm**, smallest hole 4.5 mm; its 5 mm groove, open at one edge, stays clean — a 6 mm rod is clamped into it.
 
 ## What else to buy
 
