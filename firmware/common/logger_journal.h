@@ -134,6 +134,7 @@ _Static_assert(LOGJ_TYPE_DATA != 0u && LOGJ_TYPE_RESUME != 0u && LOGJ_TYPE_PAGE 
 #define LOGJ_READING_NONE   0xFFFFu
 #define LOGJ_READING_CLOSED 0xFFFEu
 #define LOGJ_TEMP_NONE      INT8_MIN
+#define LOGJ_CENTI_NONE     INT32_MIN   /* вхід LogJ_Temp_From_Centi: температури немає */
 #define LOGJ_SLOT_MAX       0x0FFFu
 #define LOGJ_FLAG_TIME_VALID 0x1u
 
@@ -252,9 +253,11 @@ static inline int logj_page_ok(uint64_t dw)
 
 static inline uint8_t logj_page_seq(uint64_t dw) { return (uint8_t)(dw >> 40); }
 
-/* Температура BME280 (соті °C) → пів-градуси з округленням; поза ±63.5 — стеля діапазону. */
+/* Температура BME280 (соті °C) → пів-градуси з округленням; поза ±63.5 — стеля діапазону.
+ * Сентинел проходить сентинелом: крізь перерахунок він став би вигаданими −63.5 °C. */
 static inline int8_t LogJ_Temp_From_Centi(int32_t centi)
 {
+    if (centi == LOGJ_CENTI_NONE) return LOGJ_TEMP_NONE;
     if (centi <= -6350) return -127;
     if (centi >= 6350)  return 127;
     int32_t h = (centi >= 0) ? (centi + 25) / 50 : -((-centi + 25) / 50);

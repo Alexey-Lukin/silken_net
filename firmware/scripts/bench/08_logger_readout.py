@@ -250,6 +250,12 @@ def install_key(dump: dict) -> tuple[list[tuple] | None, str]:
     return [meas_key(r) for r in pair], ""
 
 
+def temp_missing(key: list[tuple]) -> bool:
+    """Пара з показом, але без температури. Якорем вона годиться, та термометр біля рами після монтажу
+    вже не полагодиш, а без нього не судяться ні мороз, ні годинник."""
+    return all(k[-1] == "NA" for k in key)
+
+
 def make_map(anchors: list[tuple[int, float]], clock: str, guess: float | None = None):
     """Якорі однієї епохи → (функція секунди→UTC або None, назва мапи, примітка, межі якорів)."""
     pts = sorted(set(anchors), key=lambda a: a[1])
@@ -699,6 +705,9 @@ def capture(ser, fh, wait_s: float) -> int:
                 key, why = install_key(d)
                 if key is None:
                     print(f"⚠️  як якір встановлення цей файл не годиться: {why} — зачекай і повтори")
+                elif temp_missing(key):
+                    print("⚠️  температури в останній парі немає — BME280 мовчить (живлення, адреса 0x76/0x77, дріт): "
+                          "до монтажу полагодь, без неї не судяться ні мороз, ні годинник")
                 return 0
             elif line.startswith("ERR") or line == "?":
                 print(f"❌ плата відповіла «{line}»")
@@ -931,6 +940,11 @@ def selftest() -> int:
     for early in (install.replace("#E,4\n", ""), cap(o + 1900, u0, single), cap(o + 3700, u0, nas)):
         rows, rep, _ = map_captures([early, cap(o + 93700, ru(o + 93700), after)])
         assert all(r["utc_unix"] == "NA" for r in rows) and any("не доведено" in m for m in rep), (early, rep)
+    # мовчазний термометр: якір годиться, але `capture` попереджає; одна жива температура з двох — уже ні
+    for body, silent in ((pair, False), (pair.replace("31000,-1.5", "31000,NA"), False),
+                         (pair.replace("31000,-1.5", "31000,NA").replace("31004,-1.5", "31004,NA"), True)):
+        key, why = install_key(parse_capture(cap(o + 3700, u0, body))["dump"])
+        assert key is not None and temp_missing(key) is silent, (body, key, why)
     # розрив із годинником назад, BOOT із POWER_ON, TIME_SET — межі
     for extra in (f"#R,2,0,{o + 100},0,30\n{o + 100},0,5,NA\n", f"#R,0,1,{o + 9000},0,30\n{o + 9000},0,5,NA\n",
                   f"#R,1,0,{u0},1,30\n{u0},1,5,NA\n"):

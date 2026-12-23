@@ -148,6 +148,7 @@ TEST(test_temp_from_centi_rounds_and_clamps)
     ASSERT_EQ(LogJ_Temp_From_Centi(8500), 127);     /* стеля, не сентинел */
     ASSERT_EQ(LogJ_Temp_From_Centi(-9000), -127);
     ASSERT_TRUE(LogJ_Temp_From_Centi(-2147483647) != LOGJ_TEMP_NONE);
+    ASSERT_EQ(LogJ_Temp_From_Centi(LOGJ_CENTI_NONE), LOGJ_TEMP_NONE);
 }
 
 TEST(test_fresh_mount_is_empty_and_first_anchor_opens_page0)
@@ -1353,6 +1354,24 @@ TEST(test_cycle_grid_is_born_at_the_first_due_not_at_init)
     for (int i = 0; i < 4; i++) ASSERT_EQ(D.t[i], first + (uint32_t)i * CAD_S);
 }
 
+/* Шов «вимір → запис», яким піде цикл: LogCMeas із мовчазним BME280 (LOGC_T_NONE) мусить лягти в
+ * дамп як NA. Сентинел, що пройшов би крізь перерахунок числом, став би вигаданими −63.5 °C. */
+TEST(test_measure_without_temperature_is_NA_in_the_journal_not_frost)
+{
+    mock_init();
+    LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
+    const LogCMeas m[4] = { { 30000u, 0, 0u, 0u, LOGC_T_NONE }, { 30001u, 0, 0u, 0u, -650 },
+                            { LOGJ_READING_NONE, -2, 0u, 0u, LOGC_T_NONE }, { 30003u, 0, 0u, 0u, -9000 } };
+    for (uint32_t i = 0; i < 4u; i++)
+        LogJ_Record(&j, T0 + i * CAD_S, m[i].reading, LogJ_Temp_From_Centi(m[i].t_centi));
+    console_init(T0 + 4u * CAD_S, 1, 0);
+    feed(&j, "D\n");
+    ASSERT_TRUE(strstr(OUT, ",30000,NA\n") != NULL);
+    ASSERT_TRUE(strstr(OUT, ",30001,-6.5\n") != NULL);
+    ASSERT_TRUE(strstr(OUT, ",NA,NA\n") != NULL);
+    ASSERT_TRUE(strstr(OUT, ",30003,-63.5\n") != NULL);     /* стеля шкали лишається числом */
+}
+
 TEST(test_cycle_zero_cadence_never_measures)
 {
     LogCy c; LogCy_Init(&c, 0u);
@@ -1434,6 +1453,42 @@ static int console_visit_fixture(void)
     return 0;
 }
 
+/* ── фікстура сезону: увесь шлях даних пілота до вироку (`08_logger_readout.py judge`) ───────────
+ * `--pilot-season <історія>` — тік розкладу (logger_cycle.h) → LogCMeas → LogJ_Record → консоль на
+ * кожному візиті; вирок історії відомий наперед, і звіряє його logger_readout_parity.py. Тут
+ * стоїть і шов, якого інші фікстури не чіпають: вимір іде в журнал тим самим перерахунком, що й у
+ * циклі образу. Візит — скид: пара в RAM гине, сітка розкладу народжується наново. */
+static int pilot_season_fixture(const char *story)
+{
+    static const struct { const char *name; uint32_t at_s; } VISIT[] = {
+        { "install", 3u * 3600u }, { "readout_1", 23u * 86400u }, { "readout_2", 110u * 86400u }, { "readout_3", 185u * 86400u } };
+    const int no_bme = !strcmp(story, "no-bme"), pot_na = !strcmp(story, "pot-na"), dead = !strcmp(story, "dead-month");
+    if (!no_bme && !pot_na && !dead && strcmp(story, "good")) return 2;
+    const uint32_t t0 = CLK_2000 + 120u;
+    uint32_t t = t0, n = 0;
+    LogJ j;
+    LogCy c;
+    mock_init();
+    (void)LogJ_Mount(&j, &OPS, NULL, PG_DWS, MAX_PG, CAD);
+    LogJ_Arm_Boot(&j, 1u /* SILKEN_RESET_POWER_ON */, Silken_Wall_Is_Utc(t));
+    for (size_t v = 0; v < sizeof VISIT / sizeof VISIT[0]; v++) {
+        LogCy_Init(&c, CAD_S);
+        for (; t < t0 + VISIT[v].at_s; t += TICK) {
+            const uint32_t day = (t - t0) / 86400u;
+            if (dead && day >= 60u && day < 90u) continue;     /* тіку немає — цикл не прокидається */
+            if (!LogCy_Due(&c, t)) continue;
+            LogCMeas m = { (uint16_t)(20000u + n % 9000u), 0, 0u, 0u, (int32_t)(day * 18u) - 900 };
+            if (no_bme) m.t_centi = LOGC_T_NONE;
+            if (pot_na && n % 10u == 9u) { m.reading = LOGJ_READING_NONE; m.rc = -2; }
+            (void)LogJ_Record(&j, t, m.reading, LogJ_Temp_From_Centi(m.t_centi));
+            n++;
+        }
+        fx_visit(&j, VISIT[v].name, t);
+        t += 65u;                                              /* вікно консолі, тоді цикл */
+    }
+    return 0;
+}
+
 /* ── фікстура стенда (firmware/scripts/bench/07_ktr_stand.py) ───────────────────────────────────
  * `--console-serve` — консоль образу як співрозмовник: банер `#S`, далі байти зі stdin ідуть у
  * LogC_Feed/LogC_Exec, відповіді — у stdout. Після кожних FX_WINDOW_CMDS команд вікно «закривається»:
@@ -1482,6 +1537,7 @@ static int console_serve_fixture(int sensor)
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--console-visit") == 0) return console_visit_fixture();
+    if (argc > 2 && strcmp(argv[1], "--pilot-season") == 0) return pilot_season_fixture(argv[2]);
     if (argc > 1 && strcmp(argv[1], "--console-serve") == 0) return console_serve_fixture(1);
     if (argc > 1 && strcmp(argv[1], "--console-serve-nosensor") == 0) return console_serve_fixture(0);
     printf("\n[FW.70] logger_journal — сторінковий журнал логера П3\n");
@@ -1552,6 +1608,7 @@ int main(int argc, char **argv)
     RUN(test_cycle_long_gap_measures_once_then_returns_to_the_old_grid);
     RUN(test_cycle_clock_back_past_the_previous_mark_restarts_the_grid_from_now);
     RUN(test_cycle_grid_is_born_at_the_first_due_not_at_init);
+    RUN(test_measure_without_temperature_is_NA_in_the_journal_not_frost);
     RUN(test_cycle_zero_cadence_never_measures);
     RUN(test_cycle_season_on_ticks_keeps_the_journal_grid_without_a_gap_anchor);
     printf("\n  %d passed, %d failed\n\n", tests_passed, tests_failed);

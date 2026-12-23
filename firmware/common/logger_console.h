@@ -54,7 +54,7 @@
 #define LOGC_CONTINUE 0
 #define LOGC_QUIT     1
 
-#define LOGC_T_NONE  INT32_MIN         /* температури немає — «NA» */
+#define LOGC_T_NONE  LOGJ_CENTI_NONE   /* температури немає — «NA»; у журнал теж іде сентинелом */
 #define LOGC_M_CAP   64u               /* «#M,…» за крайніх значень усіх полів — 61 Б разом із '\n' */
 
 /* Вимір для M; заповнює образ (soldier/main.c): датчик дендрометра й температура біля рами. */

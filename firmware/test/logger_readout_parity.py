@@ -13,16 +13,22 @@ firmware/scripts/bench/08_logger_readout.py. Власний `--selftest` скр�
   1. кожен рядок прошивки зчитувач розбирає (`#E` дорівнює розібраному, битих нуль);
   2. виміри дампа — рівно записані, у тому самому порядку (показ, пів-градуси, NA);
   3. два візити дають одну епоху з лінійною мапою, а UTC кожного виміру — у межах 2 с від
-     годинника хоста, яким фікстура «дивилась» на пристрій, що спішить на RATE.
+     годинника хоста, яким фікстура «дивилась» на пристрій, що спішить на RATE;
+  4. вирок `judge` на сезоні, який прогнав код прошивки (`--pilot-season <історія>`: розклад циклу
+     → вимір → журнал → консоль чотирьох візитів), — той, що відомий з історії наперед: справний
+     логер, мовчазний BME280, датчик із пропусками, місяць без запису.
 
 Стеля: UART, скид і годинник тут змодельовано — залізо судить стенд (RUNBOOK §6, буліт «Журнал
 логера на кремнії»). Вимір, якого скид застав у RAM (перша половина пари), фікстура не моделює:
-кількість вимірів перед кожним візитом парна. З рядка `#S` зчитувач бере лише секунди — решти
+кількість вимірів перед кожним візитом парна (сезон п. 4 цього не тримає — там скид губить пару, як
+на платі). Межі присуду п. 4 не звіряє по краях — це самотест скрипта; тут — що між прошивкою й
+вироком нічого не загубилось і не вигадалось. З рядка `#S` зчитувач бере лише секунди — решти
 його полів ця перевірка не судить. Потребує Python ≥ 3.10.
 
     logger_readout_parity.py <test_logger_journal> <08_logger_readout.py>
 """
 import importlib.util
+import re
 import subprocess
 import sys
 
@@ -40,6 +46,42 @@ def half_degrees(h: int) -> str:
 def fail(msg: str) -> int:
     print(f"❌ logger_readout parity: {msg}")
     return 1
+
+
+def season(binary: str, story: str) -> list[str]:
+    """Сезон історії → тексти захоплень у порядку візитів, з UTC хоста після кожного `#S`."""
+    out = subprocess.run([binary, "--pilot-season", story], capture_output=True, text=True, check=True).stdout
+    texts: list[list[str]] = []
+    dev0: int | None = None
+    for line in out.splitlines():
+        if line.startswith("# FILE,"):
+            texts.append([])
+            continue
+        texts[-1].append(line)
+        if line.startswith("#S,"):
+            dev = int(line.split(",")[1])
+            dev0 = dev if dev0 is None else dev0
+            texts[-1].append(f"#H,{U0 + (dev - dev0) / (1.0 + RATE):.1f}")
+    return ["\n".join(t) + "\n" for t in texts]
+
+
+def check_seasons(binary: str, readout) -> str | None:
+    """Вироки чотирьох історій; None — усі збіглись."""
+    mounted, until = U0 + 2 * 86400.0, U0 + 170 * 86400.0
+    for story, want, says in (
+        ("good", "pass", (r"запис: (?:99\.\d|100\.0) %", r"без показу 0 із (\d+)", r"температура є в (\d+) із \1\)")),
+        ("no-bme", "pass", (r"запис: (?:99\.\d|100\.0) %", r"температура є в 0 із \d+\) — мороз не суджено")),
+        ("pot-na", "pass", (r"запис: (?:99\.\d|100\.0) %", r"без показу (?!0 )\d+ із")),
+        ("dead-month", "fail", (r"найдовша перерва 29\.\d доби",)),
+    ):
+        lines, got = readout.judge(season(binary, story), mounted, until, "lsi")
+        text = "\n".join(lines)
+        if got != want:
+            return f"сезон «{story}»: вирок {got}, чекав {want}\n{text}"
+        missing = [p for p in says if not re.search(p, text, re.S)]
+        if missing:
+            return f"сезон «{story}»: у звіті немає {missing}\n{text}"
+    return None
 
 
 def main() -> int:
@@ -106,8 +148,11 @@ def main() -> int:
             return fail(f"map: рядок {row} ≠ записаному ({s}, {rd}, {tc}, епоха 0, {want_map})")
         if abs(float(row["utc_unix"]) - want_utc) > UTC_TOL_S:
             return fail(f"map: UTC виміру {s} — {row['utc_unix']}, чекав {want_utc:.0f} ± {UTC_TOL_S:.0f} с")
+    # 4 — сезон кодом прошивки → вирок
+    if wrong := check_seasons(binary, readout):
+        return fail(wrong)
     print(f"✅ logger_readout parity: {len(written)} вимірів із консолі прошивки розібрано й відображено в UTC "
-          f"(два візити, одна епоха, лінійна мапа)")
+          f"(два візити, одна епоха, лінійна мапа); вироки чотирьох сезонів — як в історіях")
     return 0
 
 
