@@ -22,6 +22,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "ota_seal_wire.h"
+#include "silken_crc.h"
 #include "monocypher.h"
 #include "monocypher-ed25519.h"
 
@@ -116,11 +117,8 @@ static inline OtaFinalizeVerdict Ota_Seal_Try_Finalize(const uint8_t *buf,
     /* CRC32 (ISO 3309) над тілом; останні 4 байти потоку — очікувана сума (BE). */
     uint32_t expected_crc = ((uint32_t)buf[data_len] << 24) | ((uint32_t)buf[data_len + 1] << 16) |
                             ((uint32_t)buf[data_len + 2] << 8) | (uint32_t)buf[data_len + 3];
-    uint32_t crc = 0xFFFFFFFFu;
-    for (uint16_t i = 0; i < data_len; i++) {
-        crc ^= buf[i];
-        for (uint8_t bit = 0; bit < 8u; bit++) crc = (crc & 1u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
-    }
+    uint32_t crc = SILKEN_CRC32_INIT;
+    for (uint16_t i = 0; i < data_len; i++) crc = Silken_Crc32_Step(crc, buf[i]);
     crc = ~crc;
     if (crc != expected_crc)                                  return OTA_FINALIZE_REJECT;
 

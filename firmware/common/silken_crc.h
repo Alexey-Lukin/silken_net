@@ -9,6 +9,9 @@
  *
  * CRC-16/CCITT-FALSE: поліном 0x1021, init 0xFFFF, без рефлексії.
  * Дзеркало Ruby: OtaPackagerService.crc16_ccitt — байт-у-байт.
+ *
+ * CRC-32 (ISO 3309, рефлексія, 0xEDB88320): крок на байт; старт 0xFFFFFFFF, у кінці — інверсія.
+ * Споживачі: хвіст OTA-тіла (ota_seal.h) і контрольне слово сторінки контракту (flash_ota.c).
  */
 
 #ifndef SILKEN_CRC_H
@@ -26,6 +29,15 @@ static inline uint16_t Silken_Crc16_Ccitt(const uint8_t *data, uint16_t len)
                                   : (uint16_t)(crc << 1);
         }
     }
+    return crc;
+}
+
+#define SILKEN_CRC32_INIT 0xFFFFFFFFu
+
+static inline uint32_t Silken_Crc32_Step(uint32_t crc, uint8_t byte)
+{
+    crc ^= byte;
+    for (uint8_t b = 0; b < 8u; b++) crc = (crc & 1u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
     return crc;
 }
 

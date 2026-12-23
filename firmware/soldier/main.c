@@ -1306,7 +1306,7 @@ volatile int32_t g_bme280_post_vpd;
 
 /* USER CODE BEGIN PFP */
 void Trigger_Emergency_LoRa_TX(void);
-void Write_OTA_Contract_To_Flash(const uint8_t* data, uint16_t size);
+void Write_OTA_Contract_To_Flash(const uint8_t* data, uint16_t size, uint32_t version);
 
 // [FW.1 + ARCH.42] Завантаження LoRa AES-128 ключа з Protected Flash Sector.
 // Викликається в main() ПЕРЕД MX_CRYP_Init().
@@ -1343,7 +1343,7 @@ static const SilkenCalendarOps soldier_calendar_ops = { Wall_Seconds_Now, Wall_C
 
 // [FW.52-г] Запис зібраного OTA-байткоду у contract-сторінку Flash, щоб boot
 // magic-check (RITE @ MRUBY_CONTRACT_FLASH_ADDR) завантажив його наступним reset'ом.
-// Чиста логіка (erase + dw-program + power-cut-safety: magic-dw ОСТАННІМ) живе у
+// Чиста логіка (erase + dw-program + контрольне слово + magic-dw ОСТАННІМ + перечитування) живе у
 // flash_ota.c (host-тести test_flash_ota.c). Тут — лише HAL-фаза (HAL_FLASH),
 // що компілюється/виконується на STM32 bench. MRUBY_CONTRACT_FLASH_ADDR=0x0803F000
 // = сторінка OTA_CONTRACT_PAGE (126).
@@ -1384,9 +1384,24 @@ static const FlashKvOps g_ota_flash_ops = { Ota_Hal_Read, Ota_Hal_Program, Ota_H
 // Тіло forward-declared (вище) Write_OTA_Contract_To_Flash. На host-тестах
 // soldier-логіки натомість лінкується порожній hal_mock-стаб (main.c не
 // компілюється на хості) — реальний запис іде лише на MCU.
-void Write_OTA_Contract_To_Flash(const uint8_t *data, uint16_t size)
+_Static_assert(sizeof ota_buffer <= FLASH_PAGE_SIZE - OTA_CONTRACT_TRAILER_BYTES,
+               "тіло OTA мусить лишати місце контрольному слову сторінки (flash_ota.h)");
+
+// [SEC.20] Дозвіл на спробу запису: пес — перед кожною (очікування HAL — до 1 с на операцію), а
+// повтор — лише за живої шини: під порогом PVD друга спроба рвала б сторінку так само, як перша.
+static int Ota_Write_May_Try(void *ctx, uint8_t attempt)
 {
-    Flash_Write_Contract(&g_ota_flash_ops, (void *)0, data, size);
+    (void)ctx;
+    HAL_IWDG_Refresh(&hiwdg);
+    return attempt == 0u || !__HAL_PWR_GET_FLAG(PWR_FLAG_PVDO);
+}
+
+// Результат свідомо не читаємо: викликач палить версію й скидається за будь-якого (03_06 §4), а чи
+// лягла сторінка, скаже старт — тією самою перевіркою.
+void Write_OTA_Contract_To_Flash(const uint8_t *data, uint16_t size, uint32_t version)
+{
+    (void)Flash_Contract_Install(&g_ota_flash_ops, (void *)0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits,
+                                 data, size, version, Ota_Write_May_Try, (void *)0);
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -2079,18 +2094,23 @@ int main(void)
   // 5. Вибір контракту: Перевіряємо, чи є в Flash-пам'яті оновлений код
   // Магію "RITE" (ознака mruby-байткоду) читає перевірене читання (flash_eccd.h): нечитабельний
   // dw0 — 0, тобто вбудований контракт.
-  // [SEC.20] Повний RITE ще не означає ціле тіло: обірване стирання сторінки (fallback-erase чи
-  // стирання перед записом OTA) може лишити його над dw з ECC double error, а VM читає тіло сирим
-  // вказівником — NMI поза перевіреним читанням зациклював би старт до перепрошивки по SWD. Тож
-  // до VM уся сторінка проходить перевіреним читанням: хоч один нечитабельний dw — вбудований
-  // контракт, а сторінку, що не прочиталась двічі поспіль, старт дотирає (чому стирати й ціна — шапка
-  // Flash_Contract_Boot_Usable, flash_ota.h). Кадр каже про це бітом reverted лише за спаленого
-  // припливу (Fw_Report_Compose: без змонтованого KV чи з припливом 0 звіт від живого контракту
-  // не відрізняється). Прохід іде лише під RITE: вузол без OTA його не платить. ⚠️ Тіло, що
-  // читається сміттям БЕЗ ECC-помилки, прохід не бачить, і VM його не ловить напевно (нога 00_07
-  // SEC.20). Сам ECCD на сторінці контракту — стенд, крок OTA-дня (RUNBOOK 2.5).
+  // [SEC.20] Повний RITE ще не означає ціле тіло: обірване чи зношене стирання сторінки може лишити
+  // його над чужими dw, а VM бере тіло сирим вказівником. Тож до VM уся сторінка проходить
+  // перевіреним читанням і сходиться з контрольним словом [CRC32 | версія] у своєму кінці
+  // (Flash_Contract_Boot_Usable, flash_ota.h — там і ціна); ні — вбудований контракт, а сторінку, що
+  // не зійшлась двічі поспіль, старт дотирає. Кадр каже про це бітом reverted лише за спаленого
+  // припливу (Fw_Report_Compose: без змонтованого KV чи з припливом 0 звіт від живого контракту не
+  // відрізняється). Під RITE перевірка йде щостарту, без нього — ні. Порвана сторінка на кремнії —
+  // стенд, крок OTA-дня (RUNBOOK 2.5).
+  uint32_t live_contract_version = 0u;
   const int contract_live =
-      Flash_Contract_Boot_Usable(&g_ota_flash_ops, (void *)0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits);
+      Flash_Contract_Boot_Usable(&g_ota_flash_ops, (void *)0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits,
+                                 &live_contract_version);
+  // [SEC.20] Живлення зникло між записом сторінки й позначкою версії (чи журнал її не взяв) —
+  // приплив відстав від того, що біжить: підтягуємо. Лише вгору, без змонтованого KV — no-op.
+  if (contract_live && Ota_Version_Is_Fresh(&soldier_kv, soldier_kv_mounted, live_contract_version)) {
+      Ota_Version_Commit(&soldier_kv, soldier_kv_mounted, live_contract_version);
+  }
   if (contract_live) {
       current_contract_bytecode = (uint8_t*)MRUBY_CONTRACT_FLASH_ADDR;
   } else {
@@ -2098,12 +2118,14 @@ int main(void)
   }
 
   // [SEC.20] Wire-звіт contract-стану: спалений приплив (0x15) при зниклому
-  // "RITE" чи нечитабельній сторінці = сигнатура auto-fallback — саме той факт, що інакше розчинявся б
-  // у здоровій baseline-телеметрії. Rails бачить його з кожного кадру.
+  // "RITE" чи сторінці, що не зійшлась, = сигнатура auto-fallback — саме той факт, що інакше
+  // розчинявся б у здоровій baseline-телеметрії. Rails бачить його з кожного кадру. Версію живого
+  // контракту каже сама сторінка, не приплив.
   fw_contract_report = Fw_Report_Compose(
       soldier_kv_mounted,
       soldier_kv_mounted ? Ota_Version_Load(&soldier_kv) : 0u,
       contract_live,
+      live_contract_version,
       FIRMWARE_VERSION_ID);
 
   // =========================================================================
@@ -2753,7 +2775,7 @@ int main(void)
                         verdict = OTA_FINALIZE_REJECT;
                     }
                     if (verdict == OTA_FINALIZE_APPLY) {
-                        Write_OTA_Contract_To_Flash(ota_buffer, data_len);
+                        Write_OTA_Contract_To_Flash(ota_buffer, data_len, received_ota_version);
                         Ota_Version_Commit(&soldier_kv, soldier_kv_mounted, received_ota_version);
                         NVIC_SystemReset();
                     } else if (verdict == OTA_FINALIZE_REJECT) {
@@ -2838,7 +2860,7 @@ int main(void)
                             verdict = OTA_FINALIZE_REJECT;
                         }
                         if (verdict == OTA_FINALIZE_APPLY) {
-                            Write_OTA_Contract_To_Flash(ota_buffer, data_len);
+                            Write_OTA_Contract_To_Flash(ota_buffer, data_len, received_ota_version);
                             Ota_Version_Commit(&soldier_kv, soldier_kv_mounted, received_ota_version);
                             NVIC_SystemReset();
                         } else if (verdict == OTA_FINALIZE_REJECT) {

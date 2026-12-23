@@ -63,7 +63,7 @@ RSpec.describe FactoryFlashing::CommandBuilder do
         kv_journal_words: FactoryFlashing::FlashKvImage.words(ota_hiwater: 0x2A)
       ).flash_commands
 
-      expect(commands.first).to eq("STM32_Programmer_CLI -c port=SWD mode=UR -e 122 123 124 125")
+      expect(commands.first).to eq("STM32_Programmer_CLI -c port=SWD mode=UR -e 122 123 124 125 126")
       expect(commands).to include(
         "STM32_Programmer_CLI -c port=SWD mode=UR -w32 0x0803D000 " \
         "0x0001FDE5 0x534B5631 0x00010F2E 0x46494E49 0x15A556DE 0x0000002A 0x14A513D8 0x00000001"

@@ -131,7 +131,7 @@ RSpec.describe FactoryFlashing::Session do
 
       expect(key.reload).to have_attributes(epoch: 0, key_version: 2, aes_key_hex: k_v, previous_aes_key_hex: nil)
       expect(flash_image(commands)[0x0803E004]).to eq("0x#{k0_e1[0, 8]}") # KEYL = корінь нової епохи
-      expect(commands).to include(a_string_matching(/ -e 122 123 124 125\z/))
+      expect(commands).to include(a_string_matching(/ -e 122 123 124 125 126\z/))
       expect(flash_image(commands)[0x0803D004]).to eq("0x534B5631") # журнал: SKV1 на стор. 122
       expect(outcome.audit_log.metadata).to include("key_epoch" => 1, "dry_run" => true)
     end
@@ -159,7 +159,7 @@ end
       commands = outcome.transcript.map(&:command)
 
       expect(outcome.hardware_key.epoch).to eq(0)
-      expect(commands).to include(a_string_matching(/ -e 122 123 124 125\z/))
+      expect(commands).to include(a_string_matching(/ -e 122 123 124 125 126\z/))
       expect(flash_image(commands)[0x0803D004]).to eq("0x534B5631") # журнал: SKV1 на стор. 122
     end
 

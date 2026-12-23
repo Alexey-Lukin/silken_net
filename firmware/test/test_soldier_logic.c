@@ -3357,30 +3357,32 @@ TEST(test_sec10_two_panics_have_distinct_counters) {
  */
 TEST(test_sec20_report_no_kv_degrades_to_legacy) {
     /* Без припливу звіт був би вигадкою — чесна legacy-семантика (sem=0). */
-    ASSERT_EQ(Fw_Report_Compose(0, 7, 1, 0x0001), 0x0001);
-    ASSERT_EQ(Fw_Report_Compose(0, 0, 0, 0x0001), 0x0001);
+    ASSERT_EQ(Fw_Report_Compose(0, 7, 1, 7, 0x0001), 0x0001);
+    ASSERT_EQ(Fw_Report_Compose(0, 0, 0, 0, 0x0001), 0x0001);
 }
 
 TEST(test_sec20_report_factory_baseline) {
     /* hiwater=0 ∧ contract мертвий = завод: semantic є, reverted НЕМА. */
-    ASSERT_EQ(Fw_Report_Compose(1, 0, 0, 0x0001), 0x8000);
+    ASSERT_EQ(Fw_Report_Compose(1, 0, 0, 0, 0x0001), 0x8000);
 }
 
 TEST(test_sec20_report_running_ota) {
-    ASSERT_EQ(Fw_Report_Compose(1, 42, 1, 0x0001), 0x8000 | 42);
+    ASSERT_EQ(Fw_Report_Compose(1, 42, 1, 42, 0x0001), 0x8000 | 42);
+    /* Стирання відмовило: приплив уже 42, а на сторінці ціла 41 — кадр каже, що біжить. */
+    ASSERT_EQ(Fw_Report_Compose(1, 42, 1, 41, 0x0001), 0x8000 | 41);
 }
 
 TEST(test_sec20_report_reverted_carries_burned_id) {
     /* Ядро SEC.20: contract стерто fallback'ом, приплив живий → reverted +
      * спалена версія (Rails одразу знає, від чого bump'ати). */
-    ASSERT_EQ(Fw_Report_Compose(1, 42, 0, 0x0001), 0xC000 | 42);
+    ASSERT_EQ(Fw_Report_Compose(1, 42, 0, 0, 0x0001), 0xC000 | 42);
 }
 
 TEST(test_sec20_report_id_modulo_14bit) {
     /* Стеля id14: великі BioContractFirmware.id їдуть по модулю (0x3FFF),
      * несучий reverted-біт від колізій не залежить. */
-    ASSERT_EQ(Fw_Report_Compose(1, 0x4001u, 1, 0), 0x8000 | 0x0001);
-    ASSERT_EQ(Fw_Report_Compose(1, 0x4001u, 0, 0), 0xC000 | 0x0001);
+    ASSERT_EQ(Fw_Report_Compose(1, 0x4001u, 1, 0x4001u, 0), 0x8000 | 0x0001);
+    ASSERT_EQ(Fw_Report_Compose(1, 0x4001u, 0, 0, 0), 0xC000 | 0x0001);
 }
 
 TEST(test_sec20_report_ccm7_squeeze) {

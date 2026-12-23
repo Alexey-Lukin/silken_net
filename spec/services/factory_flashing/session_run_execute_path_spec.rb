@@ -172,7 +172,7 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       expect(image[0x0803E004]).to eq("0x#{k0_e1[0, 8]}")
       expect(image.values_at(0x0803D010, 0x0803D014)).to eq(%w[0x15A556DE 0x0000002A]) # golden 0x15 = 42
       expect(image.values_at(0x0803D018, 0x0803D01C)).to eq(%w[0x14A513D8 0x00000001]) # SEC.41: якір FC = 1
-      expect(shim_invocations).to include(a_string_matching(/-e 122 123 124 125\z/))
+      expect(shim_invocations).to include(a_string_matching(/-e 122 123 124 125 126\z/))
     end
   end
 

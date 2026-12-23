@@ -17,10 +17,13 @@
  *                    прошивка / KV недоступний) — Rails розрізняє автоматично
  *   [14] reverted  — 1 = біжить baseline ПРИ спаленому припливі (hiwater>0 ∧
  *                    контракт із Flash не взято: magic відсутній або сторінка
- *                    нечитабельна — SEC.20): сигнатура auto-fallback,
+ *                    не зійшлась сумою, зокрема після трьох невдалих записів —
+ *                    SEC.20): сигнатура auto-fallback,
  *                    самодостатня на девайсі (не залежить від пам'яті Rails)
- *   [13:0] id14    — hiwater (ключ 0x15) & 0x3FFF: біжуча версія, або спалена
- *                    при reverted (Rails одразу знає, від чого bump'ати).
+ *   [13:0] id14    — & 0x3FFF: версія зі СТОРІНКИ контракту, що біжить (не з
+ *                    лічильника: вони розходяться, коли стирання відмовило —
+ *                    стара сторінка ціла, а приплив уже новий), або hiwater
+ *                    (ключ 0x15) при reverted (Rails одразу знає, від чого bump'ати).
  *                    Стеля 16383 = BioContractFirmware.id modulo; переповнення
  *                    віддасть ширше поле наступній wire-ревізії (wire-rev2.2
  *                    лишила CCM-ехо id7, лише переніс його в байт 11)
@@ -47,13 +50,14 @@
 /* Зібрати звіт з фактів boot'а. !kv_mounted → legacy_id як є (semantic=0):
  * без припливу звіт був би вигадкою — чесна деградація до старої семантики. */
 static inline uint16_t Fw_Report_Compose(int kv_mounted, uint32_t hiwater,
-                                         int contract_live, uint16_t legacy_id)
+                                         int contract_live, uint32_t live_version,
+                                         uint16_t legacy_id)
 {
     if (!kv_mounted) return legacy_id;
-    uint16_t id14 = (uint16_t)(hiwater & FW_REPORT_ID_MASK);
-    if (contract_live) return (uint16_t)(FW_REPORT_SEMANTIC_BIT | id14);
+    if (contract_live)
+        return (uint16_t)(FW_REPORT_SEMANTIC_BIT | (live_version & FW_REPORT_ID_MASK));
     if (hiwater > 0u)
-        return (uint16_t)(FW_REPORT_SEMANTIC_BIT | FW_REPORT_REVERTED_BIT | id14);
+        return (uint16_t)(FW_REPORT_SEMANTIC_BIT | FW_REPORT_REVERTED_BIT | (hiwater & FW_REPORT_ID_MASK));
     return FW_REPORT_SEMANTIC_BIT; /* factory baseline — OTA ще не жив тут */
 }
 
