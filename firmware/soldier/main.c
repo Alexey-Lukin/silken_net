@@ -2108,9 +2108,7 @@ int main(void)
                                  &live_contract_version);
   // [SEC.20] Живлення зникло між записом сторінки й позначкою версії (чи журнал її не взяв) —
   // приплив відстав від того, що біжить: підтягуємо. Лише вгору, без змонтованого KV — no-op.
-  if (contract_live && Ota_Version_Is_Fresh(&soldier_kv, soldier_kv_mounted, live_contract_version)) {
-      Ota_Version_Commit(&soldier_kv, soldier_kv_mounted, live_contract_version);
-  }
+  if (contract_live) Ota_Version_Heal(&soldier_kv, soldier_kv_mounted, live_contract_version);
   if (contract_live) {
       current_contract_bytecode = (uint8_t*)MRUBY_CONTRACT_FLASH_ADDR;
   } else {

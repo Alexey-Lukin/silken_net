@@ -29,7 +29,7 @@ uk:
       entropy_pre_stress: "🎲 ПЕРЕДСТРЕСОВИЙ СИГНАЛ: Ентропія Z-розподілу кластера %{cluster_name} знизилась до %{entropy_score} (поріг: %{threshold}). Аналіз %{sample_count} вимірювань за останні 24 години вказує на гомогенізацію відповідей дерев — можливий початок лісового стресу."
       fire_detected: "🔥 КАТАСТРОФА: Температура %{temperature_c}°C (поріг: %{fire_limit}). Ризик пожежі!"
       firmware_fault: "⚙️ ЗБІЙ ПРОШИВКИ: mruby VM error / device unprovisioned — потрібен re-flash/OTA. DID: %{did}"
-      firmware_reverted: "⏮️ ВІДКАТ ПРОШИВКИ: вузол на embedded baseline, OTA-версія %{burned_version} спалена fallback’ом — re-issue лише вищою версією. DID: %{did}"
+      firmware_reverted: "⏮️ ВІДКАТ ПРОШИВКИ: вузол на embedded baseline, OTA-версія %{burned_version} спалена — re-issue лише вищою версією. DID: %{did}"
       fraud_telemetry_detected: "⚠️ DCI-РОЗБІЖНІСТЬ: стан Лоренца пристрою й сервера не збігся за %{target_date}. Це сигнал для перевірки, а не вирок про фрод."
       gateway_freezing: "❄️ ЗАМЕРЗАННЯ: Королева %{uid} (%{temperature_c}°C). LiFePO4 offline-ризик — заряд <0°C небезпечний."
       gateway_hardware_fault: "🛠️ Апаратний збій Королеви %{uid}. Потрібен огляд."

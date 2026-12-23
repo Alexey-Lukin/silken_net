@@ -33,7 +33,7 @@
  * старим → наступний boot дозволить лише ПОВТОРНИЙ APPLY тієї ж версії (той
  * самий bytecode, безпечно), не блокування свіжої. Зворотний порядок замкнув
  * би легітимну нову версію назавжди. Розрив закриває старт: ціла сторінка з
- * версією, вищою за приплив, підтягує його (сторінку писав лише APPLY, тож
+ * версією, вищою за приплив, підтягує його (Ota_Version_Heal; сторінку писав лише APPLY, тож
  * I-AR тримається). Невдалий запис приплив палить теж — після трьох спроб із
  * RAM (Flash_Contract_Install, flash_ota.h; ⚖️ founder 2026-12-23).
  *
@@ -72,6 +72,13 @@ static inline void Ota_Version_Commit(FlashKv *kv, int mounted, uint32_t version
 {
     if (!mounted) return;
     (void)FlashKv_Put32(kv, SEC20_OTA_VER_KV_KEY, version);
+}
+
+/* Старт: ціла сторінка контракту з версією, вищою за приплив (живлення зникло між записом і
+ * Commit, чи журнал позначки не взяв), — підтягнути. Лише вгору; !mounted → no-op. */
+static inline void Ota_Version_Heal(FlashKv *kv, int mounted, uint32_t live_version)
+{
+    if (mounted && Ota_Version_Is_Fresh(kv, mounted, live_version)) Ota_Version_Commit(kv, mounted, live_version);
 }
 
 #endif /* SILKEN_OTA_ANTIROLLBACK_H */

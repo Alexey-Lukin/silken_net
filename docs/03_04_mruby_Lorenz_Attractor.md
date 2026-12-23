@@ -699,9 +699,8 @@ end
 ### 6.2 OTA-Оновлення Bio-Contract
 
 ```c
-// Перевірка: чи є у Flash оновлений байт-код?
-uint32_t* flash_check = (uint32_t*)MRUBY_CONTRACT_FLASH_ADDR;  // 0x0803F000
-if (*flash_check == 0x45544952) {  // "RITE" у little-endian (mruby signature)
+// Перевірка: чи є у Flash (0x0803F000) цілий оновлений байт-код? "RITE" і контрольне слово сторінки (SEC.20)
+if (Flash_Contract_Boot_Usable(&g_ota_flash_ops, 0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits, &live_contract_version)) {
     current_contract_bytecode = (uint8_t*)MRUBY_CONTRACT_FLASH_ADDR;
 } else {
     current_contract_bytecode = (uint8_t*)SOLDIER_EMBEDDED_CONTRACT;  // вбудований контракт ери:

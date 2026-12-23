@@ -700,6 +700,22 @@ TEST(test_sec20_degraded_unmounted_allows) {
     Ota_Version_Commit(&kv, 0, 5u); /* no-op, не читає/не пише Flash */
 }
 
+TEST(test_sec20_heal_only_raises) {
+    /* Живлення зникло між записом сторінки й Commit: старт підтягує приплив до версії сторінки,
+     * нижча й рівна його не чіпають (і зайвого dw не пишуть), без KV — no-op. */
+    fresh_mount();
+    Ota_Version_Heal(&kv, 1, 7u);
+    ASSERT_EQ(Ota_Version_Load(&kv), 7u);
+    ASSERT_FALSE(Ota_Version_Is_Fresh(&kv, 1, 7u)); /* повтор тієї ж кампанії — ні */
+    MockFlash before = flash;
+    Ota_Version_Heal(&kv, 1, 7u);
+    Ota_Version_Heal(&kv, 1, 3u);
+    ASSERT_EQ(Ota_Version_Load(&kv), 7u);
+    ASSERT_EQ(memcmp(&before.mem, &flash.mem, sizeof flash.mem), 0);
+    Ota_Version_Heal(&kv, 0, 99u);
+    ASSERT_EQ(Ota_Version_Load(&kv), 7u);
+}
+
 TEST(test_sec20_hiwater_survives_compact) {
     /* Приплив живе через compact (перенос живих ключів на нову сторінку). */
     fresh_mount();
@@ -766,6 +782,7 @@ int main(void)
     RUN(test_sec20_commit_then_replay_and_downgrade_rejected);
     RUN(test_sec20_hiwater_survives_vbat_loss);
     RUN(test_sec20_degraded_unmounted_allows);
+    RUN(test_sec20_heal_only_raises);
     RUN(test_sec20_hiwater_survives_compact);
     RUN(test_fw17_factory_journal_mounts_with_ota_hiwater_and_fc_floor);
     RUN(test_fw17_factory_journal_equals_firmware_first_life);
