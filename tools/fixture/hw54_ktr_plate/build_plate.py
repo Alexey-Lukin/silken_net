@@ -44,6 +44,7 @@ BOLT_TOP = SK_G + 1.0 + 5.0                                     # шайба й 
 # Індикатор 1МИГЦ IP65 — креслення виробника (microtech.ua, digital-indicator-ip65); 24 + 57 + 20.3 + 21.8 = 123.1 сходиться
 IND = {"stem": 20.3, "plunger": 21.8, "body": 57.0, "width": 48.0, "back": 7.7, "thick": 27.0, "cap": 24.0, "travel": 13.0}
 PRELOAD = 0.6                                                   # натяг індикатора (аркуш стенда §2, п. 5)
+IND_LIMIT = IND["travel"] - PRELOAD - 0.4                       # глибше не тиснути: за 0.4 мм індикатор сідає на упор
 
 # Мікрометрична головка 0–25 з гайкою — наша, 2026-12-23: стебло Ø9.5 × 9.5 штангенциркулем founder-а; решта — з його фото за
 # поділкою самої головки: гладкого від плеча ≈ 4.9, далі різьба; барабан ≈ Ø13; гайка ≈ Ø12. Опора SK (14 мм) такого стебла не
@@ -145,11 +146,12 @@ def solve(u: dict, raise_pads: int | None = None) -> dict:
     if lo > hi:
         raise NoFit("скоби не вміщаються на корпусі")
     common = {"axis": axis, "ktr": ktr, "base": base, "ind": ind, "ind_z": ind_z, "dz": ind_z - axis}
-    for nose in sorted((lo + (hi - lo) * i / 20 for i in range(21)), key=abs):
-        if at := place(nose + u["reach"], u["flag_back"], STROKE, u):
-            break
-    else:
+    # Прапорець під наконечником висуває кінчик на свою товщину. Місце датчика — те, де головка не садить індикатор на упор.
+    tries = [(max(0.0, at["deepest"] - IND_LIMIT), abs(nose), nose, at) for i in range(21)
+             if (at := place((nose := lo + (hi - lo) * i / 20) + u["reach"], u["flag_back"], STROKE, u, ahead=FLAG_T))]
+    if not tries:
         raise NoFit("датчик: головка або індикатор не дістають")
+    _, _, nose, at = min(tries, key=lambda c: (round(c[0], 3), c[1]))
     # TOMST ковзає по різьбовій шпильці. Спершу — так, щоб індикатора не рухати (аркуш §3, крок 5); прапорець — на торці щупа.
     far = TOM_X - SK_L / 2 - NUT - TOMST["d"] / 2
     still = at["flag"] + TOMST["flag"] - u["tomst_probe"] - TOMST["d"] / 2
@@ -213,7 +215,7 @@ def bodies(u: dict, both: dict, phase: str, push: float = 0.0) -> list:
         box("датчик", "корпус", n - u["body_l"], n, -BODY / 2, BODY / 2, s["base"], s["base"] + TOP)
         box("датчик", "кабельний прилив", n - BOSS[0], n, -BODY / 2, BODY / 2, axis, s["base"] + TOP + BOSS[1])
         rod("датчик", "хвіст", n - u["body_l"] - TAIL - push, n - u["body_l"], 0, axis, TAIL_D)
-        rod("датчик", "шток", n, s["tip"] - push, 0, axis, 10.0)
+        rod("датчик", "шток", n, s["push_at"] - push, 0, axis, 10.0)
         for bx in BR_X:
             box("датчик", "підкладки", bx - PAD_W / 2, bx + PAD_W / 2, -PAD_L / 2, PAD_L / 2, 0, s["ktr"][0] * T)
             for side in (-1, 1):
@@ -444,13 +446,12 @@ def recipe(u: dict) -> None:
     s, tom = both["ktr_phase"], both["tomst_phase"]
     reach, width, lift = R + FLAG_LOW + FLAG_UP, flag_width(s), s["ind"][0] * T + s["ind"][1]
     bend = 1000 * 1.5 * R**3 / (3 * 206e3 * width * FLAG_T**3 / 12)
-    limit = IND["travel"] - PRELOAD
     print(f"  під кожну скобу датчика: підкладок {s['ktr'][0]}, шайб 1 мм {s['ktr'][1]}; вісь штока {s['base'] + u['axis_h']:.1f} мм над плитою, у головки {AXIS:.0f}; "
           f"гвинти М4×{bolt(T + s['base'] + u['screw_top'] - 4 + 1 + 3.2 + 1.5)}")
     print(f"  під опору індикатора SK8: підкладок {s['ind'][0]}, шайб 1 мм {s['ind'][1]}; гвинти М5×{bolt(T + lift + SK_G + 2 + 4.7 + 1.5)}, опора TOMST — М5×{bolt(T + SK_G + 2 + 4.7 + 1.5)}")
     print(f"  від лівої кромки плити: середина опори індикатора {s['ind_x'] - PLATE[0]:.1f}, задня грань щоки {s['rear'] - PLATE[0]:.1f}, ніс датчика — {s['nose'] - PLATE[0]:.1f}")
-    if s["deepest"] > limit:
-        print(f"  ⚠️ головка здатна втиснути {s['deepest']:.1f} мм, а індикатор сідає на упор на {limit:.1f}: далі 12 мм від першого дотику не крутити")
+    if s["deepest"] > IND_LIMIT + 1e-6:
+        print(f"  ⚠️ головка здатна втиснути {s['deepest']:.1f} мм, а індикатор сідає на упор на {IND_LIMIT + 0.4:.1f}: далі 12 мм від першого дотику не крутити")
     keep = "не рухати" if abs(tom["ind_x"] - s["ind_x"]) < 0.05 else f"пересунути на {tom['ind_x'] - PLATE[0]:.1f}"
     print(f"  крок 5, TOMST на шпильці М6 (не на власному шурупі): вісь корпусу — {tom['body'] - PLATE[0]:.1f} від лівої кромки; "
           f"індикатор {keep}, задня грань щоки {tom['rear'] - PLATE[0]:.1f}")
@@ -498,6 +499,10 @@ def check() -> int:
     drum = s["rear"] + 15 + HEAD["drum"]
     push = kg * 9.81 * (FOOT_X[1] - (PLATE[0] + PLATE[1]) / 2) / (drum - FOOT_X[1])
     ok("не перекидається вбік: натиск на кінець барабана ≥ 8 Н, рахуючи саму плиту", push >= 8, f"{push:.0f} Н")
+    deep = [solve(u)["ktr_phase"]["deepest"] for u in [NOMINAL, *every]]
+    ok(f"головка на позначці 0 не доводить індикатор до упору (≤ {IND_LIMIT:.1f} мм) і дає ≥ {STROKE}", min(deep) >= STROKE - 1e-6 and max(deep) <= IND_LIMIT + 1e-6, f"{min(deep):.1f}…{max(deep):.1f}")
+    ok("прапорець під наконечником: глибину головки рахують від висунутого ним кінчика, в обох фазах",
+       all(abs(q["push_at"] - q["tip"] - FLAG_T) < 1e-9 for q in solve(NOMINAL).values()))
     ok("виріз ноги вільніший за лист на 0.5–1.2 мм", T + 0.5 <= NOTCH <= T + 1.2, f"{NOTCH - T:.1f}")
 
     # Вади, на яких самоперевірка мусить червоніти: інакше «складається» нічого не каже.
