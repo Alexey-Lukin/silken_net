@@ -2106,10 +2106,10 @@ int main(void)
   const int contract_live =
       Flash_Contract_Boot_Usable(&g_ota_flash_ops, (void *)0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits,
                                  &live_contract_version);
-  // [SEC.20] Живлення зникло між записом сторінки й позначкою версії (чи журнал її не взяв) —
-  // приплив відстав від того, що біжить: підтягуємо. Лише вгору, без змонтованого KV — no-op.
-  if (contract_live) Ota_Version_Heal(&soldier_kv, soldier_kv_mounted, live_contract_version);
   if (contract_live) {
+      // [SEC.20] Живлення зникло між записом сторінки й позначкою версії (чи журнал її не взяв) —
+      // приплив відстав від того, що біжить: підтягуємо. Лише вгору, без змонтованого KV — no-op.
+      Ota_Version_Heal(&soldier_kv, soldier_kv_mounted, live_contract_version);
       current_contract_bytecode = (uint8_t*)MRUBY_CONTRACT_FLASH_ADDR;
   } else {
       current_contract_bytecode = (uint8_t*)SOLDIER_EMBEDDED_CONTRACT;
