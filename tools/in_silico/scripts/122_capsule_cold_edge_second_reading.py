@@ -90,8 +90,8 @@ CONTROLS that can fail (raise, never warn):
 CAN show: on MERRA-2 air under three skies and on ERA5 air under the formula sky — the coldest capsule hour and the
 air at it, hours and days below the EDLC floor, the longest spell, hours below the capsule requirement; the capsule at
 every daily minimum before the hourly record at both ends of a sweep of dew-point depressions — all of it on `71`'s
-still-air kernel as it is and at ×0.7; on the days that fall below the requirement with the kernel as it is — the sky
-emissivity the crossing needs against the formula's and the product's, the wind the daily file carries, the station's row.
+still-air kernel as it is and at ×0.7; on the days that fall below the requirement with either — the sky emissivity the
+crossing needs against the formula's and the product's and the wind it needs against the daily file's; the station's row.
 CANNOT show: which air reading is right for the plot (the capsule logger's first winter is the judge — 00_07 DOC-T.131, the leg «Б2 — подання»); the
 product's sky before 2001; the wind at MERRA-2's coldest hour (the daily file carries a mean; ERA5's hourly wind for
 those days is in the tree and not read here); the share k of the wind that reaches the trunk; sunlit runs on MERRA-2; the
