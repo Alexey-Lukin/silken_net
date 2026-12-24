@@ -100,8 +100,9 @@ resource "google_artifact_registry_repository" "silken_net" {
 # telemetry processing, health checks, and background jobs can cost more than
 # the entire infrastructure. Exclude the VMs' INFO and DEBUG from ingestion.
 # 🔑 Саме журнали VM, не всього проєкту: Postgres, фаєрвол, потоки й NAT пишуть нижче
-# WARNING рівно те, заради чого їх увімкнено в database.tf і vpc.tf. Грошей на мережевих
-# відкидання не зберігає: за прайсом Cloud Logging їх генерація платна й тоді.
+# WARNING рівно те, заради чого їх увімкнено в database.tf і vpc.tf. Ціна: мережеві платні
+# двічі, за генерацію і за зберігання, а відкидання знімає лише друге. Обидві половини
+# потоків ріже рідша вибірка в vpc.tf.
 
 resource "google_logging_project_exclusion" "exclude_info_logs" {
   name        = "silken-net-exclude-info-debug"
