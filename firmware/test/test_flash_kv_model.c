@@ -4,7 +4,8 @@
  *
  * test_flash_kv.c тримає сценарії з іменами, стенд обривів — випадкову бурю; тут повний перебір. Сторінка мала й
  * ущільнюється що кілька записів, тож біди можна перебрати всі: обрив будь-якої операції (програмування лишає
- * один із пʼяти слідів, стирання — будь-яку підмножину dw), другий обрив на відновленні, хибне читання.
+ * один із пʼяти слідів, стирання — будь-яку підмножину dw), другий обрив на відновленні, хибне читання, операція,
+ * що лягла попри «ні».
  *
  * Оракул. Підтверджене — те, про що Put32 сказав 1. Після будь-якої біди Mount вдається, а Get32 віддає
  * підтверджене або новіше, яке встигли спробувати; старішого — ніколи.
@@ -58,6 +59,7 @@ typedef struct { int cut, how, refuse, landed, misread; uint64_t as; } Fault;
 static const Fault NONE = { -1, 0, -1, -1, -1, 0 };
 static Fault cut_at(Fault f, int n, int how)  { f.cut = n; f.how = how; return f; }
 static Fault misread_at(int n, uint64_t as)   { Fault f = NONE; f.misread = n; f.as = as; return f; }
+static Fault landed_at(int n)                 { Fault f = NONE; f.landed = n; return f; }
 
 static Dw      flash[2 * DWS];
 static Fault   fault;
@@ -244,12 +246,25 @@ static void test_one_misread_anywhere(void)
         }
 }
 
+/* Операція лягла, а сказано «ні» — HAL чи хибне перечитування. Обрив наступного стирання не сміє цього допекти. */
+static void test_a_landed_write_is_not_a_refusal(void)
+{
+    const Plan p = plan_of(NONE, PUTS, -1);
+    for (int n = 0; n < p.ops + p.reads; n++) {
+        const Fault a = n < p.ops ? landed_at(n) : misread_at(n - p.ops, 0u);
+        const Plan  q = plan_of(a, PUTS, -1);
+        for (int m = n < p.ops ? n + 1 : 0; m < q.ops; m++)
+            for (int j = 0; q.erase[m] && j < N_MASKS; j++) ASSERT_TRUE(survives(cut_at(a, m, MASK[j]), PUTS, NONE, FEW));
+    }
+}
+
 int main(void)
 {
     printf("\n[ARCH.28] Flash-KV — модель сторінки: кожна біда на кожній операції\n");
     RUN(test_a_cut_at_any_operation);
     RUN(test_a_second_cut_during_recovery);
     RUN(test_one_misread_anywhere);
+    RUN(test_a_landed_write_is_not_a_refusal);
     printf("\n  %d passed, %d failed\n\n", tests_passed, tests_failed);
     return tests_failed ? 1 : 0;
 }
