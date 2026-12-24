@@ -492,7 +492,7 @@ def map_captures(texts: list[str], clock: str | None = None) -> tuple[list[dict]
 def build(texts: list[str], clock: str | None, guess: float | None = None) -> dict:
     """Зшитий і відображений ряд: rows · report · whole · epochs (по епосі: вимірів, UTC якорів, мапа, джерело, чи
     стоїть перед нею розрив ряду, reborn — UTC, коли після останнього її запису календар почався знову, або None) ·
-    visits (UTC візитів, чий дамп цілий, а якорі згодні) · boots (якорі BOOT: код скиду, UTC або None)."""
+    visits (UTC візитів, чий дамп цілий, а якорі згодні) · boots (якорі BOOT: епоха, код скиду, UTC або None)."""
     parsed = [parse_capture(t) for t in texts]
     report: list[str] = []
     for n, t in enumerate(parsed):
@@ -511,7 +511,7 @@ def build(texts: list[str], clock: str | None, guess: float | None = None) -> di
     rows: list[dict] = []
     corrupt = garbage = 0
     infos: list[dict] = []
-    boots: list[tuple[int, float | None]] = []
+    boots: list[tuple[int, int, float | None]] = []
     groups = stitch(parsed, report)
     for g in groups:
         epochs = split_epochs(g["records"]) or [[]]
@@ -531,7 +531,7 @@ def build(texts: list[str], clock: str | None, guess: float | None = None) -> di
 
 
 def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clock: str | None, guess: float | None,
-               rows: list[dict], report: list[str], infos: list[dict], boots: list[tuple[int, float | None]]) -> float | None:
+               rows: list[dict], report: list[str], infos: list[dict], boots: list[tuple[int, int, float | None]]) -> float | None:
     """Один зшитий ряд: якорі файлів → епохи → рядки з UTC (дописує в rows, report, infos, boots).
     → коли календар почався знову після останнього запису (UTC), або None."""
     base, reborn = len(infos), None
@@ -586,7 +586,7 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
         for r in ep:
             cad = r.get("cad") or cad              # каденс може змінитись посеред епохи (перепрошивка)
             if r["kind"] == "anchor" and r["reason"] == REASON_BOOT:
-                boots.append((r["code"], f(r["s"]) if f is not None else None))
+                boots.append((base + k, r["code"], f(r["s"]) if f is not None else None))
                 press += r["code"] == RESET_PIN
             if r["kind"] != "meas":
                 continue
@@ -656,6 +656,13 @@ def since_button(records: list[dict], limit: int) -> str:
 
 
 # ── межі присуду ─────────────────────────────────────────────────────────────
+
+def on_tree(rows: list[dict], mounted: float) -> int:
+    """Епоха живлення, що пережила монтаж, — перша на дереві; −1 — журнал починається вже після нього. Каденс запасу: --mounted
+    дають до хвилини, а новий елемент пише перший вимір уже за кілька секунд, і без запасу «змонтованою» лишалась би епоха,
+    яку він обірвав."""
+    return max((r["epoch"] for r in rows if r["utc_unix"] != "NA" and int(r["utc_unix"]) <= mounted + 60 * DEFAULT_CAD_MIN), default=-1)
+
 
 def squeeze(b: dict, where: str) -> dict | None:
     """Епохи без UTC → копія b, де вони мають місце: між сусідніми епохами з UTC, а після останньої — до миті, коли календар
@@ -735,7 +742,7 @@ def record(b: dict, mounted: float, until: float) -> dict:
         return (int(ep[-1]["utc_unix"]) - int(ep[0]["utc_unix"])) / dev if dev > 0 else 1.0
 
     known = [(r["epoch"], int(r["utc_unix"])) for r in rows]
-    home = max((k for k, t in known if t <= mounted), default=-1)    # −1: журнал починається вже після монтажу
+    home = on_tree(rows, mounted)
     # Пропуски — на сітці ПРИСТРОЮ (секунди журналу): повільний LSI дає менше міток на добу UTC, і лік за
     # UTC карав би справний логер; на краях вікна — темп епохи, між епохами — UTC. Дробом, без округлення
     # кожного проміжку: петля скидів раз на 1.2 каденсу інакше виглядала б цілим рядом.
@@ -787,8 +794,7 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None, jum
         return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%d")
 
     def home(b: dict) -> int:
-        """Епоха живлення, що пережила монтаж."""
-        return max((r["epoch"] for r in b["rows"] if r["utc_unix"] != "NA" and int(r["utc_unix"]) <= mounted), default=0)
+        return max(on_tree(b["rows"], mounted), 0)
 
     def usable(b: dict) -> bool:
         """Викидає виміри без UTC, зняті певно ДО монтажу; → чи решта вся з UTC."""
@@ -832,7 +838,8 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None, jum
                 "ЛОГЕР: не обчислено"]
         return out, "na"
     res = [record(x, mounted, until) for x in tries]
-    r = max(res, key=lambda x: x["gap"][0])        # звіт — за найдовшою перервою з прочитань
+    top = max(range(len(res)), key=lambda n: res[n]["gap"][0])       # звіт — за найдовшою перервою з прочитань
+    r, x = res[top], tries[top]
     rec = r["rec"] if len({x["rec"] for x in res}) == 1 else "founder"
     resets = max(x["resets"] for x in res)
     squeezed = any(x["map"] == "squeezed" for x in tries[0]["rows"])
@@ -875,7 +882,7 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None, jum
                      lambda n: day(int(inside[n]["utc_unix"])))
     out.append(f"окремо — {said}" + (f" — {do}" if do else "")
                + " · тихого обриву звідси не видно: добовий розмах проти TOMST — --plan, п. 5")
-    seen = [c for c, u in b["boots"] if u is None or mounted <= u <= r["end"]]
+    seen = [c for k, c, u in x["boots"] if k >= home(x) and (u is None or mounted <= u <= r["end"])]      # вдома скидали руками
     kinds = " · ".join(f"{RESET_NAMES.get(c, f'код {c}')} {seen.count(c)}" for c in sorted(set(seen)))
     out.append(f"окремо — скиди у вікні: {kinds or 'немає'} (візит — одна-дві «кнопки»; петлі скидів, коротшої за каденс, "
                f"видно лише останній)" + (" — ⚠️ логер зависав: шукати причину, доки сезон іде" if 4 in seen or 6 in seen else ""))
@@ -1168,6 +1175,13 @@ def selftest() -> int:
         verdict("founder", [*cut[:2], cap(o + 1800 * 4800 + 100, E + 100, dips(4800))], M, E, says, "пройшов", "скидались: 2", clock=ck)
     tail = f"#R,0,1,{o + 1800},0,30\n" + "".join(f"{o + 1800 * k},0,{k},-1.5\n" for k in range(1, 821))
     verdict("founder", [*cut[:2], cap(o + 1800 * 820 + 100, E + 100, dips(3500) + tail)], M, E, "найдовша перерва 10.0 доби", clock="lse")
+    # приймання коробки: новий елемент вставлено о 14:32:40, а --mounted — 14:32. Змонтована — його епоха, не перевірного
+    verdict("interim", clean[:2], at(1) - 40, at(9000), "вимірів 2400, пропущено 0", "живлення не зникало")
+    # пес, що скинув плату вдома, на столі, — не привід шукати поломку на дереві; той самий пес на дереві — привід
+    for spot, seen in ((f"{o + 1800},0,7,-1.5\n", False), (f"{o + 1800 * 2000},0,32000,-1.5\n", True)):
+        dog = [re.sub(r"#E,(\d+)", lambda m: f"#E,{int(m[1]) + 1}", t) if spot in t else t for t in clean]
+        lines = judge([t.replace(spot, f"#R,0,4,{spot.split(',')[0]},0,30\n" + spot) for t in dog], M, E, "lsi")[0]
+        assert any("живлення не зникало" in x for x in lines) and any("логер зависав" in x for x in lines) is seen, (seen, lines)
     # на кварці: справний — чекає TOMST; швидкість поза межами кварцу — запис судимо, годинник — founder
     verdict("na", story(full, 0.0, vis), M, E, "годинник ще не суджено", "TOMST", clock="lse")
     verdict("founder", story(full, 0.03, vis), at(47.5, 0.03), at(4800, 0.03), "поза межами кварцу", "запис: 100.0 %", clock="lse")
