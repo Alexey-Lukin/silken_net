@@ -2061,6 +2061,7 @@ uint8_t Flush_Cache_To_Rails(void)
         // send_success — power-cut дає дубль, не втрату); (2) drain-refill:
         // тягнемо найстаріші недоставлені у звільнені слоти CIFO — наступний
         // flush повезе їх існуючою машинерією (FW.51-семантика збережена).
+        // Слоти — за зростанням, як записи: на цьому стоїть вибір жертви (Cifo_Pick_Victim).
         if (queen_ring_mounted) {
             if (ring_inflight > 0u) {
                 (void)FlashRing_Consume(&queen_ring, ring_inflight);

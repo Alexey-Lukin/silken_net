@@ -206,15 +206,20 @@ void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)
 
 ```
 Крок 1 — ДЕДУПЛІКАЦІЯ:
-  Пошук uid в усіх is_active слотах.
-  Якщо знайдено → оновити payload + rssi + snr + fmt → return (is_active не чіпається).
+  Пошук uid серед СВІЖИХ слотів (is_active == 1).
+  Якщо знайдено → оновити payload + rssi + snr + fmt → return.
   (Найсвіжіші дані завжди перемагають старі)
+  Слот, перелитий із кільця ARCH.35 (is_active == 2), не дедупиться: це копія запису
+  флешу, тож живий кадр того самого дерева лягає своїм слотом, і їдуть обидва.
 
 Крок 2 — ВСТАВКА:
   Перший is_active==0 слот (незалежно від лічильника) → записати → cache_count++ → return.
   (Інкремент живе в Cifo_Upsert, не в каллера.)
 
 Крок 3 — CIFO Priority-Aware EVICTION (кеш повний):
+  Спершу поступається найновіший із перелитих (is_active == 2, найвищий індекс): його копія
+  лежить у кільці, а решта лишається початком кільця — рівно тим, що спише consume.
+  Перелитих немає (без кільця — завжди):
   Мета: витіснити некритичне (homeostasis, bio_status==0) дерево з найгіршим RSSI.
   Fallback: якщо ВСІ записи критичні → витіснити абсолютно найгірший RSSI.
 
@@ -228,6 +233,9 @@ void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)
 ### Логіка евікції — псевдокод
 
 ```
+for i in 49..0:
+  if is_active[i] == 2: evict_idx = i → хук спілу → перезапис   // ARCH.35, крок 3
+
 best_evict_idx = -1,  best_evict_rssi = 127, best_evict_snr = 127  (найгірший кандидат серед некритичних)
 fallback_idx   =  0,  fallback_rssi   = 127, fallback_snr   = 127  (найгірший серед усіх)
 

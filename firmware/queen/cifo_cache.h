@@ -73,19 +73,30 @@ static inline uint8_t Cifo_Bio_Status(const EdgeCache *s)
     return (s->fmt == EDGE_FMT_ECB16) ? (uint8_t)((s->payload[10] >> 5) & 0x03u) : 0u;
 }
 
+/* Дедуп — лише зі свіжим слотом. Перелитий (2) — копія запису кільця: якби живий кадр
+ * ліг поверх, після доставки списався б запис, якого сервер не бачив, а після провалу
+ * зник би сам кадр — слот чистять як уже збережений у флеші. */
 static inline int Cifo_Find(const EdgeCache c[CACHE_MAX_ENTRIES], uint32_t uid)
 {
     for (int i = 0; i < CACHE_MAX_ENTRIES; i++)
-        if (c[i].is_active && c[i].uid == uid) return i;
+        if (c[i].is_active == 1u && c[i].uid == uid) return i;
     return -1;
 }
 
-/* Жертва витіснення: некритичне (status 0) дерево з найгіршим RSSI — бо
+/* Жертва витіснення. Спершу перелитий (2) з найвищим індексом: refill кладе записи за
+ * зростанням, тож він найновіший, а решта лишається початком кільця — рівно тим, що списує
+ * FlashRing_Consume(n). Його копія ціла в кільці. ⛔ Не навпаки: у щойно долитому кеші
+ * свіжий слот один, і кожен новий голос виганяв би попередній, навіть критичний, у хвіст
+ * кільця — за весь бэклог.
+ * Перелитих немає — некритичне (status 0) дерево з найгіршим RSSI, бо
  * дерево з найгіршим RSSI може стояти на межі пожежі; якщо критичні ВСІ —
  * абсолютно найгірший RSSI. [E.8] При рівному RSSI виграє нижчий SNR
  * (шумніший канал). Неактивні слоти не порівнюються (їхній RSSI — сміття). */
 static inline int Cifo_Pick_Victim(const EdgeCache c[CACHE_MAX_ENTRIES])
 {
+    for (int i = CACHE_MAX_ENTRIES - 1; i >= 0; i--)
+        if (c[i].is_active == 2u) return i;
+
     int best = -1, fallback = 0;
     int8_t best_rssi = 127, best_snr = 127, fb_rssi = 127, fb_snr = 127;
 
@@ -115,11 +126,11 @@ static inline uint8_t Cifo_Count_Active(const EdgeCache c[CACHE_MAX_ENTRIES])
 }
 
 /* Голос дерева → кеш. Дедуп оновлює і байти, і fmt (перепрошите дерево
- * міняє формат між пробудженнями) і не чіпає is_active; вставка шукає
- * вільний слот незалежно від лічильника; витіснення спершу віддає жертву
- * хуку (spill може бути NULL) і лише тоді перезаписує. Свіжий LoRa-запис —
- * is_active = 1, навіть поверх перелитого (2): інакше fail-спіл «почистив
- * би» його як уже збережений у флеші. */
+ * міняє формат між пробудженнями); вставка шукає вільний слот незалежно від
+ * лічильника; витіснення спершу віддає жертву хуку (spill може бути NULL) і
+ * лише тоді перезаписує. Після виклику слот завжди свіжий (is_active = 1),
+ * навіть на місці перелитого: інакше fail-спіл «почистив би» його як уже
+ * збережений у флеші. */
 static inline CifoOutcome Cifo_Upsert(EdgeCache c[CACHE_MAX_ENTRIES], uint8_t *count,
                                       uint32_t uid, const uint8_t *payload,
                                       int8_t rssi, int8_t snr, uint8_t fmt,

@@ -968,6 +968,59 @@ TEST(test_cifo_spill_hook_sees_victim_before_overwrite) {
     ASSERT_EQ(g_spilled_calls, 1);
 }
 
+/* [ARCH.35] Перелитий із кільця слот (is_active = 2) — копія запису флешу, а списання після доставки
+ * бере n НАЙСТАРІШИХ записів. Тож, що б не прийшло до флашу, перелиті мусять лишатись початком кільця
+ * байт у байт. Кеш заповнюється як у refill'і main.c: порожній, за зростанням — слот i = i-тий запис. */
+static void Refill_Slots(uint8_t n)
+{
+    memset(forest_cache, 0, sizeof(forest_cache));
+    for (uint8_t i = 0; i < n; i++) {
+        forest_cache[i].uid         = 0x5000u + i;
+        forest_cache[i].payload[12] = i;
+        forest_cache[i].rssi        = (int8_t)((i == 3) ? -110 : -50); /* найгірший RSSI — посеред */
+        forest_cache[i].is_active   = 2;
+    }
+    cache_count = n;
+}
+
+TEST(test_cifo_live_frame_spares_refilled_slot_of_same_tree) {
+    Refill_Slots(3);
+    uint8_t live[16] = {0};
+    live[12] = 0xEE;
+    Process_And_Cache_Data(0x5001u, live, -40, 0);
+    ASSERT_EQ(cache_count, 4);
+    ASSERT_EQ(forest_cache[1].is_active, 2);
+    ASSERT_EQ(forest_cache[1].payload[12], 1);     /* копія запису флешу ціла */
+    ASSERT_EQ(forest_cache[3].uid, 0x5001u);
+    ASSERT_EQ(forest_cache[3].is_active, 1);
+    ASSERT_EQ(forest_cache[3].payload[12], 0xEE);
+
+    live[12] = 0xEF;                               /* наступний голос оновлює свіжий слот */
+    Process_And_Cache_Data(0x5001u, live, -40, 0);
+    ASSERT_EQ(cache_count, 4);
+    ASSERT_EQ(forest_cache[3].payload[12], 0xEF);
+}
+
+TEST(test_cifo_full_of_refilled_yields_newest_and_keeps_fresh) {
+    Refill_Slots(CACHE_MAX_ENTRIES);
+    uint8_t critical[16] = {0}, healthy[16] = {0};
+    critical[10] = (1 << 5);
+    ASSERT_EQ(Cifo_Upsert(forest_cache, &cache_count, 0x6000u, critical, -110, 0,
+                          EDGE_FMT_ECB16, Test_Spill_Capture), CIFO_EVICT);
+    ASSERT_EQ(g_spilled_uid, 0x5000u + CACHE_MAX_ENTRIES - 1u);
+    ASSERT_EQ(Cifo_Upsert(forest_cache, &cache_count, 0x6001u, healthy, -50, 0,
+                          EDGE_FMT_ECB16, Test_Spill_Capture), CIFO_EVICT);
+    ASSERT_EQ(g_spilled_uid, 0x5000u + CACHE_MAX_ENTRIES - 2u);
+    ASSERT_EQ(cache_count, CACHE_MAX_ENTRIES);
+
+    for (uint32_t i = 0; i < CACHE_MAX_ENTRIES - 2u; i++) {
+        ASSERT_EQ(forest_cache[i].is_active, 2);
+        ASSERT_EQ(forest_cache[i].uid, 0x5000u + i);
+    }
+    /* Критичний кадр їде найближчим флашем, а не в хвіст кільця за весь бэклог. */
+    ASSERT_TRUE(Cifo_Find(forest_cache, 0x6000u) >= 0);
+}
+
 /* ── [FW.2] fmt-aware CIFO: CCM-слоти (опаковий air-хвіст, air−4) ────── */
 
 TEST(test_fw2_ccm_slot_stores_air_tail_and_fmt) {
@@ -2974,6 +3027,8 @@ int main(void)
     RUN(test_flush_trigger_pauses_after_failures);
     RUN(test_fw2_ccm_evict_writes_full_tail_and_fmt);
     RUN(test_cifo_spill_hook_sees_victim_before_overwrite);
+    RUN(test_cifo_live_frame_spares_refilled_slot_of_same_tree);
+    RUN(test_cifo_full_of_refilled_yields_newest_and_keeps_fresh);
 
     printf("\n  CIFO fmt-aware (FW.2 CCM air-хвіст):\n");
     RUN(test_fw2_ccm_slot_stores_air_tail_and_fmt);
