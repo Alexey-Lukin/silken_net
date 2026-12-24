@@ -57,6 +57,8 @@ class GatewayStalenessSweepWorker
   }.freeze
   REMINDER_MESSAGE_KEYS = SILENCE_KEYS.values.map(&:last).freeze
 
+  UNDELIVERABLE_MESSAGE = "🛑 [ARCH.75] Королева недосяжна (faulty) — наказ не буде доставлено"
+
   def perform
     flagged   = flag_silent_gateways
     recovered = recover_returned_gateways
@@ -304,7 +306,7 @@ class GatewayStalenessSweepWorker
     ActuatorCommand.pending.joins(actuator: :gateway).merge(dead).includes(actuator: :gateway).find_each do |command|
       next if awaiting_our_database?(command.actuator.gateway) # `fail!` незворотний, а мовчить тут наша база
 
-      command.fail!("🛑 [ARCH.75] Королева недосяжна (faulty) — наказ не буде доставлено")
+      fail_undeliverable!(command)
       ActuatorCommandWorker.broadcast_command_state_static(command)
       count += 1
     rescue ActiveRecord::ActiveRecordError, AASM::InvalidTransition => e
@@ -314,6 +316,14 @@ class GatewayStalenessSweepWorker
     end
 
     count
+  end
+
+  # Стелю актуатора могли знизити, доки наказ чекав: рядок, що не проходить власної валідації, на `fail!` кидав би
+  # щопроходу й лежав би в черзі вічно — рівно те, від чого ця нога (`ActuatorSafetySweepWorker#fail_lost_command!`).
+  def fail_undeliverable!(command)
+    command.fail!(UNDELIVERABLE_MESSAGE)
+  rescue ActiveRecord::RecordInvalid => e
+    command.force_close_unpersistable!(:failed, error: e, message: UNDELIVERABLE_MESSAGE)
   end
 
   def stuck_ota_scope

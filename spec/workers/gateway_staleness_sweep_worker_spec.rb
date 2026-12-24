@@ -842,6 +842,26 @@ describe "недоставні накази на мертвому шлюзі [AR
     expect { sweep }.to change { command.reload.status }.from("issued").to("failed")
   end
 
+  # Стелю актуатора знизили, доки наказ чекав: рядок не проходить власної валідації, і звичайний `fail!` щопроходу
+  # кидав би виняток, лишаючи його в черзі — без кінця, без сліду й із 409 для кожного наступного наказу.
+  it "гасить і наказ, довший за нинішню стелю актуатора, — зі слідом в аудиті й на екрані" do
+    create(:user, :super_admin, email_address: User::ORACLE_EXECUTIONER_EMAIL)
+    gateway = live_gateway
+    command = command_on(gateway)
+    command.actuator.update!(max_active_duration_s: command.duration_seconds - 1)
+    expect(command.reload).not_to be_valid
+    go_silent!(gateway)
+    AuditLogWorker.jobs.clear
+    allow(ActuatorCommandWorker).to receive(:broadcast_command_state_static)
+
+    expect { sweep }.to change { command.reload.status }.from("issued").to("failed")
+
+    expect(command.error_message).to include("Королева недосяжна")
+    expect(ActuatorCommandWorker).to have_received(:broadcast_command_state_static).with(command)
+    trail = AuditLogWorker.jobs.map { |job| job["args"].first }.find { |attrs| attrs["action"] == "actuator_to_failed" }
+    expect(trail["metadata"]).to include("from" => "issued", "reason" => "unpersistable")
+  end
+
   # 🔴 Половина, без якої гейт нічого не доводить: свіп, що валить УСЕ підряд,
   # проходить перший приклад так само.
   it "НЕ чіпає наказ на живому шлюзі" do
