@@ -113,6 +113,7 @@ module FactoryFlashing
     def preflight!
       ensure_startable!
       raise PreflightError, "device #{@session.device_uid} not found" if @device.nil?
+      TreeResolver.guard_reprovision!(@device) # між схваленням і прогоном дерево могли зняти
       # Surface UnavailableError / NotImplementedError early so we never enter
       # the transaction with a missing or rejected master key. The result is
       # retained and threaded into every derivation below — the point of the

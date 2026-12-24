@@ -27,6 +27,7 @@ namespace :factory do
     # приймається лише для дерева, що ВЖЕ має кремнієвий паспорт (re-flash),
     # та для Gateway (як досі).
     identifier = args[:device_uid].to_s.strip.upcase
+    placement  = { cluster_id: ENV["CLUSTER_ID"], tree_family_id: ENV["TREE_FAMILY_ID"] }
     device = session = nil
 
     # Пристрій і сесія — одна транзакція: відхилена сесія (RDP_LEVEL=2, оператор = супервайзер,
@@ -34,21 +35,18 @@ namespace :factory do
     begin
       ActiveRecord::Base.transaction do
         if SilkenNet::DidDerivation::UID_HEX_FORMAT.match?(identifier)
-          device = FactoryFlashing::TreeResolver.resolve!(
-            uid_hex:        identifier,
-            cluster_id:     ENV["CLUSTER_ID"],
-            tree_family_id: ENV["TREE_FAMILY_ID"]
-          )
+          device = FactoryFlashing::TreeResolver.resolve!(uid_hex: identifier, **placement)
         else
-          device = Tree.find_by(did: identifier)
-          if device && device.silicon_uid_hex.blank?
+          device = Tree.find_by(did: identifier) || Gateway.find_by(uid: identifier)
+          if device.is_a?(Tree) && device.silicon_uid_hex.blank?
             abort "⛔ Tree #{identifier} без кремнієвого паспорта: post-FW.54 кремній оголосить " \
                   "деривований DID, не цей. Передай 24-hex UID плати замість DID."
           end
+          FactoryFlashing::TreeResolver.guard_reprovision!(device, **placement) if device
         end
 
         session = ProvisioningSession.create!(
-          device_uid:       device&.did || identifier,
+          device_uid:       device&.display_identifier || identifier,
           batch_id:         args[:batch_id],
           gilka:            args[:gilka],
           operator_id:      Integer(args[:operator_id]),
@@ -60,11 +58,16 @@ namespace :factory do
       end
     rescue FactoryFlashing::TreeResolver::CollisionError,
            FactoryFlashing::TreeResolver::MissingAttributesError,
+           FactoryFlashing::TreeResolver::PlacementError,
            ArgumentError => e
       abort "⛔ #{e.message}"
     end
 
-    puts "🌳 #{identifier} → DID #{device.did}#{' (Tree створено)' if device.previously_new_record?}" if device
+    if device
+      puts "#{device.is_a?(Tree) ? '🌳' : '👑'} #{identifier} → #{device.display_identifier} · " \
+           "кластер «#{device.cluster&.name}» (##{device.cluster_id}) · #{device.try(:status) || device.state}" \
+           "#{' (Tree створено)' if device.previously_new_record?}"
+    end
     puts "✅ Session ##{session.id} created (state=pending). Next: rake factory:approve[#{session.id}]"
   end
 

@@ -53,6 +53,57 @@ RSpec.describe FactoryFlashing::TreeResolver do
       expect(Tree.find_by(did: did).silicon_uid_hex).to eq("AAAAAAAABBBBBBBBCCCCCCCC")
     end
 
+    # [SEC.3] Ключі сесія бере від кластера РЯДКА, тож env партії, що каже інше, — відмова:
+    # доти конвеєр мовчки відкидав його й шив плату ключами старого кластера.
+    describe "наявне дерево проти env партії" do
+      let(:batch_cluster) { create(:cluster) }
+
+      it "інший CLUSTER_ID → відмова з іменами обох кластерів" do
+        create(:tree, did: did, silicon_uid_hex: uid, cluster: cluster)
+
+        expect { described_class.resolve!(uid_hex: uid, cluster_id: batch_cluster.id.to_s) }
+          .to raise_error(described_class::PlacementError,
+                          /кластер у базі — «#{Regexp.escape(cluster.name)}».*CLUSTER_ID — «#{Regexp.escape(batch_cluster.name)}»/)
+      end
+
+      it "інша порода → відмова, і паспорт legacy-дерева не прив'язано" do
+        legacy = create(:tree, did: did, silicon_uid_hex: nil, cluster: cluster, tree_family: family)
+
+        expect { described_class.resolve!(uid_hex: uid, cluster_id: cluster.id, tree_family_id: create(:tree_family).id) }
+          .to raise_error(described_class::PlacementError, /порода/)
+        expect(legacy.reload.silicon_uid_hex).to be_nil
+      end
+
+      it "кластера з CLUSTER_ID не існує → теж відмова" do
+        create(:tree, did: did, silicon_uid_hex: uid, cluster: cluster)
+
+        expect { described_class.resolve!(uid_hex: uid, cluster_id: "0") }
+          .to raise_error(described_class::PlacementError, /немає такого/)
+      end
+
+      it "той самий кластер і порода → re-flash як був" do
+        tree = create(:tree, did: did, silicon_uid_hex: uid, cluster: cluster, tree_family: family)
+
+        expect(described_class.resolve!(uid_hex: uid, cluster_id: cluster.id.to_s, tree_family_id: family.id.to_s)).to eq(tree)
+      end
+
+      # Виходу з цих станів немає, а сторож тиші й здоров'я кластера читають лише active.
+      %i[removed deceased].each do |status|
+        it "#{status}-дерево → відмова й без env" do
+          create(:tree, did: did, silicon_uid_hex: uid, status: status)
+
+          expect { described_class.resolve!(uid_hex: uid) }.to raise_error(described_class::PlacementError, /#{status}/)
+        end
+      end
+
+      it "чужий чип лишається колізією, хоч би що казав env" do
+        create(:tree, did: did, silicon_uid_hex: "AAAAAAAABBBBBBBBCCCCCCCC", cluster: cluster)
+
+        expect { described_class.resolve!(uid_hex: uid, cluster_id: batch_cluster.id) }
+          .to raise_error(described_class::CollisionError)
+      end
+    end
+
     it "нормалізує вхідний uid (регістр/краї) перед усіма долями" do
       tree = described_class.resolve!(uid_hex: " 0039002f3138511538323634\n",
                                       cluster_id: cluster.id, tree_family_id: family.id)

@@ -133,6 +133,31 @@ RSpec.describe "Factory Flashing E2E (Rake trio)", :aggregate_failures do
     expect(cluster.reload.active_trees_count).to eq(0)
   end
 
+  # [SEC.3] CLUSTER_ID виставляють на всю партію, а ключі пішли б від кластера з бази: розбіжність —
+  # abort до сесії, якою б формою пристрій не назвали. Королева теж тримає KEYB свого кластера.
+  {
+    "UID"       => -> { tree && g1_uid },
+    "голий DID" => -> { tree.did },
+    "Королева"  => -> { create(:gateway).uid }
+  }.each do |form, identifier|
+    it "CLUSTER_ID партії проти кластера з бази → abort, сесії немає (#{form})" do
+      allow($stdout).to receive(:puts)
+      device_uid = instance_exec(&identifier)
+      ENV["CLUSTER_ID"] = create(:cluster).id.to_s
+
+      expect {
+        invoke("factory:flash", device_uid, "BATCH-12", "A", operator.id.to_s, supervisor.id.to_s, "fw-e2e-1.0")
+      }.to raise_error(SystemExit).and output(/кластер у базі/).to_stderr
+      expect(ProvisioningSession.count).to eq(0)
+    end
+  end
+
+  it "рядок пристрою каже, у якому він кластері і в якому стані" do
+    expect {
+      invoke("factory:flash", tree.did, "BATCH-RE", "A", operator.id.to_s, supervisor.id.to_s, "fw-e2e-1.0")
+    }.to output(/🌳 SNET-80B12004 → SNET-80B12004 · кластер «#{Regexp.escape(tree.cluster.name)}» \(##{tree.cluster_id}\) · active$/).to_stdout
+  end
+
   it "flash по голому DID дерева БЕЗ паспорта → abort (footgun post-FW.54)" do
     allow($stdout).to receive(:puts)
     operator; supervisor

@@ -118,6 +118,17 @@ RSpec.describe FactoryFlashing::Session do
       }.to raise_error(described_class::PreflightError, /not found/)
     end
 
+    it "refuses a tree decommissioned between the approval and the run" do
+      session = make_session(gilka: "A")
+      tree.decommission!
+
+      expect {
+        described_class.run(session: session, executor: executor, master_key_source: master_key_source)
+      }.to raise_error(FactoryFlashing::TreeResolver::PlacementError, /removed/)
+      expect(executor.results).to be_empty
+      expect(session.reload).to be_failed
+    end
+
     # [FW.17] Re-provision дерева = нова епоха ключа (⚖️ 2026-09-28, 03_05 §3.8). Dry-run
     # лише ПЛАНУЄ: епоха, піднята в БД без прошитого чипа, оглушила б вузол.
     it "plans a re-provision of a ratcheted tree into epoch 1 without touching the key row" do
