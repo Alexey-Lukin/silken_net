@@ -16,14 +16,15 @@ module SilkenNet
     class Provisioning
       Result = Struct.new(:gateway, :trees, :cluster, :organization, :tag, keyword_init: true)
 
-      # Високий DID-діапазон — не колізує з db:seed (SNET-00000001..64).
+      # Високий DID-діапазон — не колізує з db:seed. Справжній DID (хеш на всі 32 біти) влучити сюди може: тоді
+      # `create!` відмовить за унікальністю, чужого не перезаписавши.
       DID_BASE = 0x0F00_0000
 
       class << self
         def provision(trees:, history_per_tree: 0, tag: SecureRandom.hex(4))
           raise ArgumentError, "trees має бути >= 1 (drain-каскад потребує дерев)" unless trees.positive?
 
-          purge_leftover_trees! # crash-recovery: попередній прогін міг лишити DID-хвіст
+          purge_leftovers! # crash-recovery: попередній прогін міг лишити хвіст
           ensure_partitions!
 
           org, cluster, family = provision_context(tag)
@@ -53,13 +54,14 @@ module SilkenNet
 
         private
 
-        def purge_leftover_trees!
-          lo = format("SNET-%08X", DID_BASE)
-          hi = format("SNET-%08X", DID_BASE + 1_000_000)
-          ::Tree.where(did: lo..hi).find_each(&:destroy) # BETWEEN, не materialised IN
-          ::HardwareKey.where(device_uid: lo..hi).delete_all
-          ::Gateway.where(uid: format("SNET-Q-%08X", DID_BASE)).find_each(&:destroy)
-          ::Cluster.where(region: "loadtest").find_each(&:destroy)
+        # Хвіст — за міткою ВЛАСНОГО кластера, ніколи за діапазоном DID чи UID: справжній пристрій, що влучив би в
+        # нього, втратив би ключ і телеметрію назавжди. Ключі йдуть слідом за пристроєм (`dependent: :destroy`).
+        def purge_leftovers!
+          ::Cluster.where(region: "loadtest").find_each do |cluster|
+            cluster.trees.find_each(&:destroy)
+            cluster.gateways.find_each(&:destroy)
+            cluster.destroy
+          end
           ::TreeFamily.where("name LIKE ?", "loadtest-family-%").delete_all
           ::Organization.where("name LIKE ?", "loadtest-org-%").find_each(&:destroy)
         rescue StandardError => e

@@ -22,6 +22,21 @@ RSpec.describe SilkenNet::LoadTest::Provisioning do
     expect(::Gateway.where(id: result.gateway.id)).to be_empty
   end
 
+  # DID справжнього дерева — хеш UID чипа на всі 32 біти, тож колись він ляже і в діапазон, з якого гарнес роздає свої.
+  it "прибирає хвіст власного минулого прогону, а не чуже дерево з DID у своєму діапазоні" do
+    described_class.provision(trees: 2) # прогін, що впав до прибирання
+    stranger = create(:tree, did: "SNET-0F000010")
+    create(:hardware_key, device_uid: stranger.did, aes_key_hex: SecureRandom.hex(16).upcase)
+    create(:telemetry_log, tree: stranger)
+
+    fresh = described_class.provision(trees: 1)
+
+    expect(Tree.pluck(:did)).to contain_exactly(stranger.did, fresh.trees.sole.did)
+    expect(HardwareKey.pluck(:device_uid)).to contain_exactly(stranger.did, fresh.trees.sole.did, fresh.gateway.uid)
+    expect(stranger.telemetry_logs.count).to eq(1)
+    expect(Organization.where("name LIKE 'loadtest-%'").count).to eq(1)
+  end
+
   it "ensure-ить поточну+наступну місячну партицію (drain пише created_at=now)" do
     described_class.ensure_partitions!
     [ Time.current, 1.month.from_now ].each do |t|
