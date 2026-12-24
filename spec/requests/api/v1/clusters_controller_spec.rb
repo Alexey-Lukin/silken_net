@@ -162,7 +162,7 @@ RSpec.describe Api::V1::ClustersController, type: :request do
     end
 
     # Доба змінюється опівночі UTC, а колонку перепише лише нічний прохід: доти число — вчорашнє, і без підпису 90 %,
-    # виміряні на одному дереві з пʼяти, читались як повний вимір (за Києвом — уночі, на сході США — ввечері).
+    # виміряні на одному дереві з пʼяти, читались би як повний вимір (за Києвом — уночі, на сході США — ввечері).
     it "keeps the coverage under the health it belongs to until the nightly pass rewrites both" do
       own_cluster.update_column(:health_index, 0.9)
       create(:ai_insight, analyzable: own_cluster, insight_type: :daily_health_summary, target_date: Date.new(2026, 12, 22),

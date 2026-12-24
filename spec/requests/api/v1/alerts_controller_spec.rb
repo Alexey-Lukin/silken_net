@@ -44,7 +44,7 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       expect(response.parsed_body["data"].map { |a| a["id"] }).to eq([ *tied.map(&:id).sort.reverse, own_alert.id ])
     end
 
-    # Новий вогонь при незакритій старій тривозі пишеться в її рядок, тож за народженням рядка він стояв найнижче.
+    # Новий вогонь при незакритій старій тривозі пишеться в її рядок, тож за народженням рядка він стояв би найнижче.
     it "lists a fire that recurred in an old alert first, with the moment it happened" do
       crossed_at = 1.hour.ago.utc.change(usec: 0)
       own_alert.update_columns(created_at: 2.days.ago)

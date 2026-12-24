@@ -87,7 +87,7 @@ RSpec.describe Api::V1::TelemetryController, type: :request do
           expect(placeholder).to include("Awaiting")
         end
 
-        # Порядок за часом на НАБІР дерев індексу не має, тож заради одного рядка читався весь тиждень флоту. Ознака в
+        # Порядок за часом на НАБІР дерев індексу не має, тож заради одного рядка читався б весь тиждень флоту. Ознака в
         # запиті: телеметрію питають про одне дерево, а не про перелік.
         it "reads the telemetry of one tree, not a week of the whole fleet" do
           heard("SNET-Q-00000001", 3.hours)

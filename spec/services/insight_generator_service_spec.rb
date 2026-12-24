@@ -764,7 +764,7 @@ RSpec.describe InsightGeneratorService, type: :service do
     end
   end
 
-  # Запис хроніки про стрес друкує максимум доби, а писача в поля не було — температуру виміряно, рядок казав «н/д».
+  # Запис хроніки про стрес друкує максимум доби: без писача в цього поля він казав би «н/д» за виміряну добу.
   it "keeps the day's maximum temperature for the chronicle" do
     create(:telemetry_log, tree: tree, temperature_c: 10.0, created_at: date.beginning_of_day + 4.hours)
     create(:telemetry_log, tree: tree, temperature_c: 31.4, created_at: date.beginning_of_day + 13.hours)

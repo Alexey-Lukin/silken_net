@@ -310,7 +310,7 @@ RSpec.describe TreeChronicleService do
         create(:ai_insight, :daily_health_summary, analyzable: tree,
                target_date: 1.day.ago, stress_index: 0.1)
 
-        # Друга сторінка довша за машинне ціле: власна арифметика зсуву кидала на ній RangeError, тобто 500.
+        # Друга сторінка довша за машинне ціле: `Array#[]` на такому зсуві кидає RangeError, тобто 500.
         expect([ 999, "9" * 30 ].map { |page| described_class.call(tree: tree, page: page)[:entries] }).to all(be_empty)
       end
     end

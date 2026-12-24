@@ -155,7 +155,7 @@ RSpec.describe SilkenNet::LorenzValidationService do
       expect(r[:spearman_z_vs_decline]).to eq(0.0)
     end
 
-    # Перший зразок ряд має, котрийсь далі — ні: `nil.to_f` малював кореляцію з пропуску.
+    # Перший зразок ряд має, котрийсь далі — ні: `nil.to_f` намалював би кореляцію з пропуску.
     it "refuses a descriptive series with a gap in any sample, not only in the first" do
       samples = [
         { stress_index: 0.1, ground_truth_decline: 1, z_value: 5, sap_flow: 9 },

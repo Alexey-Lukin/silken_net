@@ -197,7 +197,7 @@ RSpec.describe Api::V1::DashboardController, type: :request do
       end
 
       # Стрічка бере три останні тривоги: за народженням рядка вогонь, що горить ЗАРАЗ у рядку старої, у неї не
-      # потрапляв зовсім.
+      # потрапив би зовсім.
       it "carries a fire that recurred in an old alert above the younger alerts" do
         create(:ews_alert, :fire, cluster: cluster, created_at: 40.days.ago, message_key: "fire_recurred",
                                   message_params: { temperature_c: 85, fire_limit: 60, crossed_at: 1.hour.ago.utc.iso8601 })
@@ -227,7 +227,7 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         expect(maintenance_feed).to be_empty
       end
 
-      # Стирання за GDPR знімає з людини організацію — і доти забирало зі стрічки клієнта всі її візити.
+      # Стирання за GDPR знімає з людини організацію, а її візити лишаються свідченням про дерева клієнта.
       it "keeps the visits of an author whose account was erased" do
         author = create(:user, organization: organization)
         create(:maintenance_record, maintainable: create(:tree, cluster: cluster), user: author)
