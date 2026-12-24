@@ -61,6 +61,37 @@ RSpec.describe "workflow step contracts" do # rubocop:disable RSpec/DescribeClas
     end
   end
 
+  describe "Sec · SBOM" do
+    let(:jobs) { workflow("sbom.yml").fetch("jobs") }
+    let(:attach) { jobs.values.find { |job| job["steps"].any? { |step| step["run"].to_s.include?("gh release upload") } } }
+
+    # Без `contents: write` крок дістає 403 останнім, коли все вже зібрано, і реліз лишається без SBOM. Сам
+    # дозвіл не сміє дістатись джобі, де біжить чужий сканер.
+    it "attaches to the release from a job that may write it and runs no third-party scanner" do
+      aggregate_failures do
+        expect(attach["permissions"]).to eq("contents" => "write", "actions" => "read")
+        expect(attach["steps"].filter_map { |step| step["uses"] }).to all(start_with("step-security/harden-runner@"))
+        expect(attach.values_at("needs", "if")).to eq([ "sbom", "${{ github.event_name == 'release' }}" ])
+        expect((jobs.values - [ attach ]).map { |job| job["permissions"] }).to all(be_nil)
+      end
+    end
+
+    it "uploads the very aggregate the building job produced" do
+      built = jobs.dig("sbom", "steps").find { |step| step["uses"].to_s.include?("upload-artifact") }.fetch("with")
+      # Розкладка артефакту — як у справжньому прогоні: вміст теки `path` лежить у ньому без самої теки.
+      gh = <<~SH
+        case "$1 $2" in
+          "run download") [ "$3 $4 $5 $6" = "42 -n #{built['name']} -D" ] && mkdir -p "$7" && touch "$7/silken_net.cdx.json" ;;
+          "release upload") [ "$3" = v9.9.9 ] && [ -f "$4" ] && echo "attached $4" ;;
+        esac
+      SH
+      script = attach["steps"].filter_map { |step| step["run"] }.join("\n")
+      passed, said = run_step("cd \"$(mktemp -d)\"; GITHUB_RUN_ID=42 GITHUB_REF_NAME=v9.9.9\n#{script}", bins: { "gh" => gh })
+      expect(passed).to be(true), said
+      expect(said).to include("attached sbom/silken_net.cdx.json")
+    end
+  end
+
   describe "Ops · TF Drift" do
     let(:plan) { workflow("terraform_drift.yml").dig("jobs", "drift", "steps").find { |step| step["id"] == "plan" }.fetch("run") }
 
