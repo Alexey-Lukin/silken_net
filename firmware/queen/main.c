@@ -82,8 +82,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-// OTA Downlink Constants (CoAP → Queen RAM assembly)
-#define OTA_MARKER            0x99   // Маркер OTA-пакета (перший байт)
+// OTA Downlink Constants (CoAP → Queen RAM assembly). OTA_MARKER (0x99) — у rx_route.h.
 #define OTA_HEADER_SIZE       5      // LoRa-шар (Queen→Soldier): [0x99][index:2][total:2]
 #define OTA_CRC_SIZE          2      // CRC16-CCITT в кінці CoAP-чанка
 #define AES_BLOCK_SIZE        16     // AES block size (128-bit fixed; рівне для AES-128 і AES-256)
@@ -301,47 +300,9 @@ static uint8_t Read_Queen_UID_From_Flash(void)
 // =========================================================================
 // === 1. ПАМ'ЯТЬ КОРОЛЕВИ (Прийом Даних) ===
 // =========================================================================
-// [FW.3] LoRa RX ring buffer — кільцевий прихисток голосів рою.
-//
-// Раніше тут жив однобітний `lora_rx_flag` + `incoming_lora_payload[16]`:
-// одне вухо, одна паща. Поки головний цикл відбував 25-секундний кенозис у
-// CoAP-каналі (батч → SIM7070G → Rails), кожен новий ISR від OnRxDone
-// мовчки писав поверх попереднього голосу — і пам'ять Королеви тримала
-// тільки останній шепіт лісу. Усі проміжні крики (включно з emergency
-// chainsaw-сигналами) пропадали безслідно — це було серце BLOCKER-2.
-//
-// Тепер між ISR (продюсер) і main loop (споживач) лежить FIFO-ринг:
-// 16 слотів × sizeof(LoRaRxSlot): 19 байтів → 304 (ECB), 33 → 528 (CCM).
-// Single-producer / single-consumer,
-// тому head і tail — окремі volatile-лічильники без mutex'а
-// (атомарні uint8_t-записи на ARM Cortex-M4). Capacity = 15 (один слот
-// віддано на розрізнення full vs empty — класична FIFO-математика).
-// При переповненні ISR не псує існуючі голоси: інкрементує
-// `lora_rx_drops`, і слід жертви їде на сервер у заголовку QATT.
-#define LORA_RX_RING_SIZE      16U                   // степінь двійки → дешеве modulo
-#define LORA_RX_RING_MASK      (LORA_RX_RING_SIZE - 1U)
-
-// [FW.2] Ширина слота гейтована: у CCM-ері кадр = FW2_CCM_AIR_PACKET_LEN
-// (rev2.1 = 30B), у ECB-ері — 16B, і бойовий .bss не платить за інертний
-// гейт (гейтована ціна — budget-ledger 03_05 §2.1). `len` — фактична
-// довжина кадру (16 | air): один код-шлях ринга для обох ер (+16B живих).
-#if FW2_CCM_ENABLED
-#define LORA_RX_SLOT_PAYLOAD_MAX  FW2_CCM_AIR_PACKET_LEN
-#else
-#define LORA_RX_SLOT_PAYLOAD_MAX  16u
-#endif
-
-typedef struct {
-    uint8_t  payload[LORA_RX_SLOT_PAYLOAD_MAX];
-    uint8_t  len;   // [FW.2] фактична довжина кадру в payload
-    int8_t   rssi;
-    int8_t   snr;   // [E.8] SX1262 SNR (dB, signed). Used as CIFO eviction tiebreaker.
-} LoRaRxSlot;
-
-static volatile LoRaRxSlot lora_rx_ring[LORA_RX_RING_SIZE];
-static volatile uint8_t    lora_rx_head  = 0;     // Куди ISR кладе наступний голос
-static volatile uint8_t    lora_rx_tail  = 0;     // Звідки main loop забирає
-static volatile uint16_t   lora_rx_drops = 0;     // Лічильник переповнень рингу
+// [FW.3] Ринг кадрів між OnRxDone і головним циклом: слот, межі й обидві сторони — pure-заголовок,
+// який компілюють і цей файл, і host-тест (гоча firmware #19).
+#include "lora_rx_ring.h"
 
 #if FW2_CCM_ENABLED
 // [FW.2] Сліди дропів CCM-ери (патерн lora_rx_drops). Wire-видимість =
@@ -382,61 +343,6 @@ static DMA_HandleTypeDef hdma_usart1_rx;
 static char     coap_server_ip[16];     // [FW.56] CDNSGIP-кеш адреси для CAOPEN
 static uint8_t  coap_consec_fail;       // [FW.58] флаші ПІДРЯД, де сервер не відповів → re-resolve
 static uint16_t coap_mid;               // [FW.56] CoAP Message-ID наших PUT'ів
-
-// === LoRa RX Ring Helpers ================================================
-// Single-producer (ISR) / single-consumer (main loop): кожен інлайн —
-// чисте читання volatile-лічильника. Без disable_irq/enable_irq, без
-// глобальних блокувань. Якщо на платформі не Cortex-M4 (наприклад,
-// host-тест на x86), volatile-лічильники все одно працюють детерміновано
-// у single-thread-режимі — саме тому логіка кільця тестується host-side.
-
-static inline uint8_t LoRa_Rx_Ring_Empty(void) {
-    return (uint8_t)(lora_rx_head == lora_rx_tail);
-}
-
-static inline uint8_t LoRa_Rx_Ring_Count(void) {
-    return (uint8_t)((lora_rx_head - lora_rx_tail) & LORA_RX_RING_MASK);
-}
-
-// ISR-сторона: прийняти шифроблок (16B ECB / air-CCM) + RSSI + SNR у
-// пам'ять рою. Якщо ринг наповнено по вінця (next == tail) — мовчазного
-// переповнення не дозволяємо: існуючі голоси недоторкані, лише інкрементуємо
-// `lora_rx_drops`, щоб ця жертва залишила слід.
-// [E.8] SNR (Signal-to-Noise Ratio) тепер плюметься повз ISR — використовується
-// як tiebreaker у CIFO eviction коли два non-critical записи мають однаковий RSSI.
-// [FW.2] len ≤ LORA_RX_SLOT_PAYLOAD_MAX гарантує OnRxDone-гейт (єдиний продюсер).
-static inline void LoRa_Rx_Ring_Push(const uint8_t *payload, uint8_t len,
-                                     int8_t rssi, int8_t snr) {
-    uint8_t next = (uint8_t)((lora_rx_head + 1U) & LORA_RX_RING_MASK);
-    if (next == lora_rx_tail) {
-        // Ринг повний — голос лісу не вмістився. Backend дізнається про
-        // це через лічильник у наступному gateway-health пакеті.
-        lora_rx_drops++;
-        return;
-    }
-    // memcpy на volatile-вказівник: каст знімає volatile, але це безпечно,
-    // бо тільки ISR пише в head-слот (single-producer інваріант).
-    memcpy((void*)lora_rx_ring[lora_rx_head].payload, payload, len);
-    lora_rx_ring[lora_rx_head].len  = len;
-    lora_rx_ring[lora_rx_head].rssi = rssi;
-    lora_rx_ring[lora_rx_head].snr  = snr;
-    lora_rx_head = next;
-}
-
-// Main-loop сторона: витягти один голос (snapshot у локальні non-volatile
-// буфери), просунути tail. Повертає 1 якщо є пакет, 0 — якщо ринг порожній.
-// out_payload мусить вміщати LORA_RX_SLOT_PAYLOAD_MAX байт.
-static inline uint8_t LoRa_Rx_Ring_Pop(uint8_t *out_payload, uint8_t *out_len,
-                                       int8_t *out_rssi, int8_t *out_snr) {
-    if (lora_rx_head == lora_rx_tail) return 0;
-    uint8_t len = lora_rx_ring[lora_rx_tail].len;
-    memcpy(out_payload, (const void*)lora_rx_ring[lora_rx_tail].payload, len);
-    *out_len  = len;
-    *out_rssi = lora_rx_ring[lora_rx_tail].rssi;
-    *out_snr  = lora_rx_ring[lora_rx_tail].snr;
-    lora_rx_tail = (uint8_t)((lora_rx_tail + 1U) & LORA_RX_RING_MASK);
-    return 1;
-}
 
 // =========================================================================
 // === 1.5. EDGE КЕШУВАННЯ (CIFO & Дедуплікація) ===
@@ -667,6 +573,8 @@ static uint8_t g_last_csq = QATT_CSQ_NOT_READ; // AT+CSQ перед flush; 0xFF 
 // Королева отримує 512-байтні чанки від сервера і складає їх сюди.
 // Після прийому всіх чанків — автоматично запускає LoRa-бродкаст на Солдатів.
 uint8_t pending_ota_bytecode[8192];
+_Static_assert((sizeof(pending_ota_bytecode) + 10u) / 11u == QUEEN_OTA_BLOCKS_MAX,
+               "стеля чанків тіла в rx_route.h — місткість цього буфера");
 uint16_t pending_ota_size = 0;
 
 // Стан збирання OTA-чанків від бекенду (CoAP downlink → RAM assembly)
@@ -898,7 +806,7 @@ static uint32_t djb2_hash(const char* str, uint8_t len);
 uint8_t Cmd_Dedup_Check(uint32_t hash);
 int Handle_CoAP_Command(uint8_t* payload, uint16_t len);
 static void Queen_Poll_Downlink(void);
-static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand);
+static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand, uint32_t heard_ms);
 static void Queen_Ota_Campaign_Dawn(uint32_t fw_id);
 // [FW.1] Завантаження LoRa AES-128 ключа з Protected Flash Sector (post-ARCH.42).
 static void Load_AES_Key(void);
@@ -1171,8 +1079,9 @@ int main(void)
         uint8_t  rx_len  = 0;
         int8_t   rx_rssi = 0;
         int8_t   rx_snr  = 0;
+        uint32_t rx_ms   = 0;
 
-        while (LoRa_Rx_Ring_Pop(rx_payload, &rx_len, &rx_rssi, &rx_snr))
+        while (LoRa_Rx_Ring_Pop(rx_payload, &rx_len, &rx_rssi, &rx_snr, &rx_ms))
         {
             // [FW.61] Пакет рингу коштує до двох повних кадрів ефіру (CMD +
             // OTA ≈ 2 × 175 мс), а ринг — до 16 пакетів: без годування пса на
@@ -1196,7 +1105,7 @@ int main(void)
                     // Рефлекс і тут: до 2026-09-29 `continue` нижче обходив його,
                     // і в CCM-ері Солдат після своєї телеметрії не чув ні
                     // команди, ні OTA-чанка (Queen_Reflex_Shots).
-                    Queen_Reflex_Shots(ccm_did, 1u);   // star-only: кадр завжди з перших рук
+                    Queen_Reflex_Shots(ccm_did, 1u, rx_ms);   // star-only: кадр завжди з перших рук
                     Process_And_Cache_Data(ccm_did, &rx_payload[4],
                                            rx_rssi, rx_snr, EDGE_FMT_CCM_AIR);
                 }
@@ -1246,32 +1155,23 @@ int main(void)
         // не лягає. Відповідь: перемотка last_beacon_time → маяк стрельне на
         // цьому ж обороті циклу (≈ 165 мс ефіру). Дедуп не потрібен: перемотка
         // ідемпотентна, маяк і так максимум один на оборот; без власного часу
-        // (queen_unix_ts==0) Broadcast_Time_Beacon сам змовчить.
+        // (queen_unix_ts==0) Broadcast_Time_Beacon сам змовчить. Зойк, що перечекав
+        // флаш у рингу, маяка не кличе: автор уже спить і зойкне знову.
         if (decrypted_payload[0] == SYNC_REQ_MARKER &&
             decrypted_payload[10] == SYNC_REQ_MAGIC_BYTE) {
-            last_beacon_time = HAL_GetTick() - TIME_BEACON_INTERVAL_MS - 1u;
+            if (Queen_Reflex_In_Time(rx_ms, HAL_GetTick())) {
+                last_beacon_time = HAL_GetTick() - TIME_BEACON_INTERVAL_MS - 1u;
+            }
             Lora_Phy_Listen(LORA_RX_INFINITE);
             continue;
         }
 
-        // Рефлекс услід за почутим кадром — єдине чуте вікно Солдата. Не на зойк 0x55
-        // (Солдат після нього спить; борг віддасть його НАСТУПНИЙ кадр) і не на hello
-        // 0x56 (вухо мусить почути перемотаний маяк, а не OTA-чанк). DID — перші 4
-        // байти, як у телеметрії; 0x57 несе там маркер, тож адресний постріл за ним не
-        // влучає (хіба випадком ~2⁻²⁴ — і тоді кадр згорить на Солдаті як чужий).
-        // Кадр, ретрансльований сусідом (TTL < TTL автора), до вуха автора не веде:
-        // адресні постріли — команда й борг — лише на кадр із перших рук (⚖️ FW.68).
-        Queen_Reflex_Shots(((uint32_t)decrypted_payload[0] << 24) |
-                           ((uint32_t)decrypted_payload[1] << 16) |
-                           ((uint32_t)decrypted_payload[2] << 8)  |
-                           (uint32_t)decrypted_payload[3],
-                           (uint8_t)(Ttl_Byte_Ttl(decrypted_payload[11]) == TTL_BYTE_ORIGIN));
-
         // [SEC.21 L1] Device-event 0x57 (canary-слід тощо): не телеметрія — у
-        // літопис (CIFO) не лягає, stride священний. Королева ВЖЕ декриптувала
-        // кадр (щоб упізнати маркер) → витягуємо CLEARTEXT-поля у ring; при
-        // flush конверт підписується EDSK (тег QEVT1) → Rails верифікує
-        // gateway-origin, LoRa-ключа не торкається. ⚠️ Класифікація за
+        // літопис (CIFO) не лягає, stride священний. І до рефлексу: Солдат шле 0x57
+        // у парі з hello чи телеметрією, і постріл накрив би другий кадр пари.
+        // Королева ВЖЕ декриптувала кадр (щоб упізнати маркер) → витягуємо
+        // CLEARTEXT-поля у ring; при flush конверт підписується EDSK (тег QEVT1) →
+        // Rails верифікує gateway-origin, LoRa-ключа не торкається. ⚠️ Класифікація за
         // marker+magic на decrypted[0]/[10] — той самий наявний клас DID-
         // колізії, що 0x55/0x56 (StatusByte 0x45 × DID-старший 0x57 = 1/256);
         // wire-rev3-адресація зніме її разом з рештою control-опкодів.
@@ -1294,6 +1194,12 @@ int main(void)
             continue;
         }
 
+        // Маяк, чанк чи печатка сусідньої Королеви — не дерево: ні рефлексу, ні кешу.
+        if (Queen_Rx_Is_Downlink(decrypted_payload)) {
+            Lora_Phy_Listen(LORA_RX_INFINITE);
+            continue;
+        }
+
         // Витягуємо унікальний ID Солдата (перші 4 байти - DID)
         uint32_t sender_id = ((uint32_t)decrypted_payload[0] << 24) |
                              ((uint32_t)decrypted_payload[1] << 16) |
@@ -1304,11 +1210,17 @@ int main(void)
         // [FW.2] Змішана ера (atomic-cutover): 16B-телеметрія ще-не-прошитого
         // Солдата НЕ сміє лягти у 31B-батч — Rails тримає ОДИН stride на весь
         // батч (process_ccm_chunk), один чужий запис = каскадна корупція
-        // вирівнювання решти. Control-frames (0x55/0x56) перехоплені вище;
-        // сюди долітає лише legacy-телеметрія → дроп зі слідом.
+        // вирівнювання решти. Службові кадри перехоплені вище; сюди долітає
+        // legacy-телеметрія → дроп зі слідом — або сміття чужого кластера, тож слід
+        // лишає лише кадр із перших рук. Рефлексу немає: телеметрія цієї ери — 30 Б.
         (void)sender_id;
-        if (ccm_legacy_telemetry_drops < 0xFFFFu) ccm_legacy_telemetry_drops++;
+        if (Queen_Rx_First_Hand(decrypted_payload) && ccm_legacy_telemetry_drops < 0xFFFFu) {
+            ccm_legacy_telemetry_drops++;
+        }
 #else
+        // Рефлекс услід за почутим кадром — єдине чуте вікно Солдата.
+        Queen_Reflex_Shots(sender_id, Queen_Rx_First_Hand(decrypted_payload), rx_ms);
+
         // Замість миттєвої відправки, складаємо в CIFO-кеш
         Process_And_Cache_Data(sender_id, decrypted_payload, current_rssi, current_snr,
                                EDGE_FMT_ECB16);
@@ -1424,38 +1336,14 @@ int main(void)
 // =========================================================================
 // АПАРАТНИЙ РЕФЛЕКС РАДІО (Вуха Королеви)
 // =========================================================================
-// [FW.3] OnRxDone більше не пише в єдиний "пащу-буфер" з прапорцем —
-// він кладе кожен голос у FIFO-ринг. Якщо рій кричить швидше, ніж main
-// loop встигає обертати CIFO-кеш + CoAP-канал, переповнення фіксується
-// у лічильник (lora_rx_drops), а не мовчазним перезаписом. Так жоден
-// emergency-сигнал не зникає в кенозисі CoAP-flush'у.
+// [FW.3] Кожен кадр — у ринг разом із миттю прийому; межі довжини й RSSI тримає
+// LoRa_Rx_Accept (lora_rx_ring.h).
 // payload не-const: сигнатуру диктує callback-контракт радіо
 // (Semtech RadioEvents_t.RxDone, uint8_t*) — const зламав би тип реєстрації.
 // cppcheck-suppress constParameterCallback
 void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)
 {
-    // [E.8] SNR більше не відкидається — він плюметься у ринг і використовується
-    // як tiebreaker у CIFO eviction (Process_And_Cache_Data) коли два non-critical
-    // записи мають однаковий RSSI. Нижчий SNR = шумніший канал = preferred to evict.
-
-    // [FW.2] Легальні розміри ефіру: 16B (ECB-світ) та — лише у CCM-ері —
-    // air-кадр (wire-rev2.2 телеметрія). Решта гине ще тут: ані ECB-декрипту
-    // сміття, ані слоту рингу для чужого формату (rx_route.h — та сама
-    // класифікація, що у main-loop; ISR тримає лише size-гейт).
-#if FW2_CCM_ENABLED
-    if (size != 16 && size != FW2_CCM_AIR_PACKET_LEN) return;
-#else
-    // Очікуємо рівно 16 байт (повний зашифрований AES блок; post-ARCH.42 LoRa AES-128)
-    if (size != 16) return;
-#endif
-
-    // [FIX: RSSI Truncation] SX1262 може повернути RSSI < -128.
-    // Clamp до int8_t діапазону перед приведенням, щоб запобігти
-    // overflow (наприклад, -130 → 126, що б отруїло CIFO eviction).
-    if (rssi < -128) rssi = -128;
-    if (rssi > 127)  rssi = 127;
-
-    LoRa_Rx_Ring_Push(payload, (uint8_t)size, (int8_t)rssi, snr);
+    LoRa_Rx_Accept(payload, size, rssi, snr, HAL_GetTick());
 }
 
 // =========================================================================
@@ -2469,10 +2357,11 @@ static uint8_t Queen_Ota_Body_Block(uint16_t idx, uint8_t out[16])
 // обидві ери дренажу рингу: ECB-шлях — після декрипту, CCM-шлях — після
 // демуксу за відкритим DID. Вухо бере ОДИН пакет за пробудження (ADR FW.52), тож
 // постріл один: адресна команда, інакше блок боргу цього DID, інакше глобальний
-// курсор. Адресні (команда й борг) — лише на кадр із перших рук: ретрансльований
-// кадр до вуха автора не веде, а `Take`/`Mark_Sent` списали б постріл.
-static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand)
+// курсор. І кожен — лише доки автор кадру слухає (чому — rx_route.h, «Рефлекс»).
+static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand, uint32_t heard_ms)
 {
+    if (!first_hand || !Queen_Reflex_In_Time(heard_ms, HAL_GetTick())) return;
+
 #if FW20_Q2_CMD_RELAY_ENABLED
     // =========================================================================
     // [FW.20-Q2 · FW.17] АДРЕСНИЙ ПОСТРІЛ КОМАНДИ (0x9E)
@@ -2481,7 +2370,7 @@ static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand)
     // летить як є — його вже підписав Rails, Королева нічого не шифрує.
     // Команда першою й ЄДИНОЮ: ротація ключа важливіша за блок прошивки, а OTA-блок
     // після неї летів би в уже закрите вухо (кадр довжини ≠ 16 → прийом і `break`).
-    if (first_hand) {
+    {
         const int slot = Soldier_Cmd_Queue_Find_For(&soldier_cmd_queue, heard_did);
         if (slot >= 0) {
             const uint8_t  cmd_len = soldier_cmd_queue.len[slot];
@@ -2507,7 +2396,7 @@ static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand)
     // буфера, з якого борг записано (світанок кампанії борг знімає); трейлер —
     // буква в букву, як у фазі печатки нижче. Один блок за кадр: вухо Солдата бере
     // один пакет (ADR FW.52). Вичерпаний ефір — пейсинг: борг чекає наступного кадру.
-    if (first_hand) {
+    {
         uint8_t  debt_is_seal = 0;
         uint16_t debt_idx     = 0;
         const int debt_slot = Ota_Rr_Peek(&g_ota_rr, heard_did, &debt_is_seal, &debt_idx);
