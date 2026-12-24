@@ -52,6 +52,7 @@
 
 require "yaml"
 require "shellwords"
+require_relative "spdx_headers"
 
 ROOT = File.expand_path("..", __dir__)
 WORKFLOW = File.join(ROOT, ".github", "workflows", "docs.yml")
@@ -105,13 +106,17 @@ def unfit_reason(cmd)
 end
 
 # ── ліхтар дерева: untracked ламає spdx-крок мовчки (стеля 2) ───────────────
+# Теки бере з карти самого SPDX-гейта — свій перелік відставав рівно на міграціях, — і додає ті,
+# що їх читають решта кроків. `-z`, бо інакше git друкує шлях із кирилицею в лапках.
+IN_SCOPE = (SpdxHeaders::ALLOW.map(&:first) + %w[docs/ .claude/ .github/]).freeze
+
 def untracked_in_scope
-  out = IO.popen([ "git", "-C", ROOT, "ls-files", "--others", "--exclude-standard" ], &:read)
+  out = IO.popen([ "git", "-C", ROOT, "ls-files", "-z", "--others", "--exclude-standard" ], &:read)
   # git мовчки віддає порожньо при `dubious ownership` — порожній перелік тоді
   # означав би «untracked немає», тобто ліхтар світив би зелене на власній сліпоті.
   abort("docs_band: `git ls-files --others` провалився — ліхтар untracked сліпий") unless $?.success?
 
-  out.split("\n").grep(%r{\A(app|lib|scripts|spec|tools|firmware|contracts|docs|\.claude|\.github)/})
+  out.split("\0").select { |f| f.start_with?(*IN_SCOPE) }
 end
 
 steps = band_steps
