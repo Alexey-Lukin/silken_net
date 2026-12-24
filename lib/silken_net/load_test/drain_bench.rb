@@ -55,7 +55,9 @@ module SilkenNet
 
         # ARRIVAL-режим → sustainable λ. Подавати `batches` темпом λ батчів/с,
         # дивитись чи backlog розходиться. Повертає backlog-траєкторію (глибина
-        # uplink у часі) — монотонне зростання = λ пробив μ. Latency-перцентилі
+        # uplink у часі) — монотонне зростання = λ пробив μ. ⚠️ Вердикт — про
+        # `achieved_lambda`: коли постановка повільніша за запитаний темп,
+        # впирається гарнес, а не дренаж. Latency-перцентилі
         # [target: потребує per-job enqueued_at→processed middleware — 00_07].
         def run_arrival(result, batches:, lambda_per_s:, batch_size: 45)
           raise ArgumentError, "lambda_per_s має бути > 0" unless lambda_per_s.positive?
@@ -65,15 +67,18 @@ module SilkenNet
           interval   = 1.0 / lambda_per_s
           depths     = []
           started_at = pushed_at = Time.current
-          jobs.each do |job|
+          jobs.each.with_index(1) do |job, sent|
             pushed_at = Time.current
             UnpackTelemetryWorker.perform_async(*job)
             depths << Sidekiq::Queue.new("uplink").size
-            sleep interval
+            # Пауза — до запланованої миті наступної подачі, а не повний інтервал поверх постановки.
+            slack = started_at + (sent * interval) - Time.current
+            sleep(slack) if slack.positive?
           end
+          achieved = batches / (Time.current - started_at)
           landed, finished_at = wait_for_rows(result, since: started_at, expected: expected)
           {
-            mode: :arrival, lambda_per_s: lambda_per_s, batches: batches,
+            mode: :arrival, lambda_per_s: lambda_per_s, achieved_lambda: achieved.round(2), batches: batches,
             backlog_trajectory: depths, backlog_diverged: diverging?(depths),
             drain_tail_s: (finished_at - pushed_at).round(3), rows_landed: landed, rows_expected: expected
           }
@@ -112,12 +117,14 @@ module SilkenNet
           end
         end
 
-        # Груба монотонність: остання третина глибша за першу → backlog росте.
+        # Черга росте: остання третина глибша за першу й жодного разу не спорожніла — справжнє
+        # розходження до порожньої черги вже не вертається. Без другої умови прогін, що стартував
+        # порожнім, бракувала б перша-ліпша ненульова глибина наприкінці.
         def diverging?(depths)
           return false if depths.size < 6
 
-          third = depths.size / 3
-          depths.last(third).sum.to_f / third > depths.first(third).sum.to_f / third * 1.5
+          first, last = depths.first(depths.size / 3), depths.last(depths.size / 3)
+          last.min.positive? && last.sum > first.sum * 1.5
         end
       end
     end

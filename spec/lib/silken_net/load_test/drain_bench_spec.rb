@@ -113,6 +113,22 @@ RSpec.describe SilkenNet::LoadTest::DrainBench do
   end
 
   describe "arrival → чи встигає дренаж" do
+    it "подає за розкладом, а не спить повний інтервал поверх постановки" do
+      run_worker(service: 0.1, push: 0.4)
+
+      report = described_class.run_arrival(forest, batches: 4, lambda_per_s: 2)
+
+      expect(pushed_at).to eq([ 0.0, 0.5, 1.0, 1.5 ])
+      expect(report).to include(achieved_lambda: 2.0)
+    end
+
+    it "називає темп, якого досягла, коли постановка повільніша за запитаний" do
+      run_worker(service: 0.1, push: 1)
+
+      expect(described_class.run_arrival(forest, batches: 4, lambda_per_s: 2))
+        .to include(lambda_per_s: 2, achieved_lambda: 1.0)
+    end
+
     it "λ вдвічі вища за стелю воркера: черга росте, а хвіст — від останньої подачі до останнього рядка" do
       run_worker(service: 1)
 
@@ -131,6 +147,12 @@ RSpec.describe SilkenNet::LoadTest::DrainBench do
     it "flagує монотонно зростаючий backlog, не чіпає плоский" do
       expect(described_class.send(:diverging?, (1..12).to_a)).to be(true)
       expect(described_class.send(:diverging?, Array.new(12, 5))).to be(false)
+    end
+
+    # Другий ряд — із живого прогону під стелею: черга хитається й наприкінці порожня.
+    it "не бракує здорову λ, коли черга, порожня на старті, раз у раз порожніє й далі" do
+      expect(described_class.send(:diverging?, ([ 0 ] * 299) + [ 1 ])).to be(false)
+      expect(described_class.send(:diverging?, [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 1, 1, 2, 1, 0, 1, 2, 3, 2, 1, 1, 0 ])).to be(false)
     end
 
     it "withholds a verdict on fewer than six samples (too short to judge a trend)" do
