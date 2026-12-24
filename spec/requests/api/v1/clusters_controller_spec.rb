@@ -160,5 +160,18 @@ RSpec.describe Api::V1::ClustersController, type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(I18n.t("ui.measurement.coverage", measured: 1, total: 5))
     end
+
+    # Доба змінюється опівночі UTC, а колонку перепише лише нічний прохід: доти число — вчорашнє, і без підпису 90 %,
+    # виміряні на одному дереві з пʼяти, читались як повний вимір (за Києвом — уночі, на сході США — ввечері).
+    it "keeps the coverage under the health it belongs to until the nightly pass rewrites both" do
+      own_cluster.update_column(:health_index, 0.9)
+      create(:ai_insight, analyzable: own_cluster, insight_type: :daily_health_summary, target_date: Date.new(2026, 12, 22),
+                          stress_index: 0.1, reasoning: { "measured_trees" => 1, "total_trees" => 5 })
+
+      travel_to(Time.utc(2026, 12, 24, 0, 30)) { get "/clusters/#{own_cluster.id}", headers: html_headers }
+
+      expect(response.body).to include("90%")
+      expect(response.body).to include(I18n.t("ui.measurement.coverage", measured: 1, total: 5))
+    end
   end
 end
