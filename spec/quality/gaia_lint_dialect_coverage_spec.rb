@@ -109,6 +109,9 @@ module GaiaLintProbe
     "border-2", "shadow-lg", "divide-y", "fill-none", "outline-none",
     "border-l-2", "translate-x-100", "transition-[color,background-color]",
     "[background-size:20px_20px]", "[color:var(--gaia-text)]",
+    # Дужка перед двокрапкою — умова варіанта, а не колір.
+    "data-[tone=red]:bg-status-danger", "has-[[data-tone=red]]:border-gaia-border",
+    "group-data-[tone=red]/card:text-gaia-text",
     # Allowlist — лише те, що досі оголошене. Голий `bg-emerald-500` знято ще
     # сигнальною хвилею; пару `/10`+`/20` і `border-emerald-500/20` — порцією 10
     # (2026-08-20): останні носії мігрували на `bg-gaia-primary/10`, тож і вони
@@ -164,6 +167,13 @@ RSpec.describe "[UI.1] gaia:lint_tokens розпізнає всі сирі ко�
         expect(result[:out]).to include(klass)
       end
     end
+  end
+
+  it "ловить сирий колір поруч з умовою варіанта, а саму умову не називає" do
+    out = GaiaLintProbe.run_over("variant.rb", [ "data-[tone=red]:bg-[#ef4444] hover:underline" ])[:out]
+
+    expect(out).to include("bg-[#ef4444]")
+    expect(out).not_to include("data-[tone=red]")
   end
 
   # Перелік родин у таску рукописний, а додає їх Tailwind: бамп гема мусить почервонити цей
