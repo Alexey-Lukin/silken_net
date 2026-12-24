@@ -732,6 +732,60 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
     end
   end
 
+  # 🔴 [ARCH.109 · S2.4] Порт інтейку відкритий світові, а UID їде відкритим текстом: 48 випадкових байтів під ним
+  # розшифровуються в шум. Черговий прокидається лише від того, що сказала сама Королева, — від підписаного батча.
+  # Судимо очима правила: селектор — з yaml, приріст — зі справжнього реєстру.
+  describe "хто може розбудити чергового" do
+    before { allow(TelemetryUnpackerService).to receive(:call).and_call_original }
+
+    def seen_by(uid)
+      rules = YAML.safe_load(Rails.root.join("deploy/grafana/alerts/silkennet-alerts.yaml").read, aliases: true)
+                  .fetch("groups").flat_map { |group| group.fetch("rules") }
+      expr = rules.find { |rule| rule["uid"] == uid }.fetch("data").filter_map { |datum| datum.dig("model", "expr") }.join
+      expr.scan(/(silkennet_\w+)(?:\{([^}]*)\})?/).sum do |name, matchers|
+        wanted = matchers.to_s.scan(/(\w+)="([^"]*)"/).to_h.transform_keys(&:to_sym)
+        SilkenNet::Metrics::REGISTRY.get(name.to_sym).values.sum { |labels, value| wanted <= labels ? value : 0 }
+      end
+    end
+
+    def deliver(payload)
+      described_class.new.perform(Base64.strict_encode64(payload), "203.0.113.7", gateway.uid)
+    end
+
+    def signed(iv_ct) = build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: iv_ct)
+
+    it "випадкові байти під відомим UID — warning, а не P0, і рядка в стрічці організації немає" do
+      expect { deliver(OpenSSL::Random.random_bytes(48)) }
+        .to change { seen_by("sn-alert-fraud-detected") }.by(0)
+        .and change { seen_by("sn-alert-unattested-rejects") }.by(1)
+      expect(Turbo::StreamsChannel).not_to have_received(:broadcast_prepend_to)
+    end
+
+    it "той самий невідомий DID у підписаному батчі — P0, і стрічка його показує" do
+      stranger = build_chunk("FFFFFFFF", -70, 3500, 25, 0, 100, 10, 3)
+
+      expect { deliver(signed(encrypt_body(stranger, key_record.binary_key))) }
+        .to change { seen_by("sn-alert-fraud-detected") }.by(1)
+        .and change { seen_by("sn-alert-unattested-rejects") }.by(0)
+      expect(Turbo::StreamsChannel).to have_received(:broadcast_prepend_to)
+    end
+
+    # CCM: досить одного перехопленого батча. Біт IV перевертає байт gossip першого запису — він в AAD, і MIC не сходиться.
+    it "перехоплений батч без підпису й зі зміненим бітом — не P0; розбитий MIC у підписаному — P0" do
+      ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
+      tree_key = create(:hardware_key, device_uid: create(:tree, did: "SNET-0000ABCD").did, aes_key_hex: SecureRandom.hex(16).upcase)
+      frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
+                              dt: 100, status: 0, ttl: 3, fc: 7)
+      tampered = encrypt_body(frame, key_record.binary_key)
+      tampered.setbyte(5, tampered.getbyte(5) ^ 0x01)
+
+      expect { deliver(tampered) }
+        .to change { seen_by("sn-alert-ccm-mic-fail") }.by(0)
+        .and change { seen_by("sn-alert-unattested-rejects") }.by(1)
+      expect { deliver(signed(tampered)) }.to change { seen_by("sn-alert-ccm-mic-fail") }.by(1)
+    end
+  end
+
   describe "#perform з legacy-батчем (L0, незмінна поведінка)" do
     it "проходить як gateway_attested: false" do
       legacy = encrypt_body("LEGACY_BATCH", key_record.binary_key)

@@ -84,7 +84,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | ID | Rule | Severity | Поріг |
 |----|------|----------|-------|
 | sn-alert-partition-maintenance-failed | partition maintenance failures > 0 за 24h | critical | 0m |
-| sn-alert-fraud-detected | fraud rate > 0/s | critical | 2m |
+| sn-alert-fraud-detected | fraud rate > 0/s, лише підписані батчі (`attested="true"`) | critical | 2m |
 | sn-alert-oracle-balance-critical | oracle_balance_ratio < 0.2 | critical | 5m |
 | sn-alert-panic-replay | panic replay > 0.1/s | critical | 2m |
 | sn-alert-scrape-target-down | min by (slot, process) up{job="silken_net_scraper"} < 1 (5 таргетів: 3 production + 2 canopy; NoData→Alerting = Alloy впав) | critical | 5m |
@@ -93,6 +93,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-sidekiq-latency | queue latency > 300s | warning | 5m |
 | sn-alert-sidekiq-deadset | sidekiq_dead_set_size > 0 | warning | 5m |
 | sn-alert-qatt-bad-signature | coap_packets_received (attest_bad_signature · attest_bad_stored_key) increase[1h] > 0 — підпис Королеви не пройшов | warning | 5m |
+| sn-alert-unattested-rejects | fraud + ccm_mic_fail (`attested="false"`) increase[1h] > 0 — відхилені кадри непідписаного батча, джерела не доведено | warning | 5m |
 | sn-alert-anchor-stalled | anchor_missed_weeks > 0 (скількох тижневих печаток бракує зараз; 1 з 4 anchor-сигналів ARCH.66) | warning | 1h |
 | sn-alert-ethereum-anchor-stuck-sent | ethereum_anchor_stuck_sent_depth min_over_time[2h] > 0 (:sent не досяг :confirmed; ARCH.66) | warning | 1h |
 | sn-alert-ethereum-anchor-manual-review | ethereum_anchor_manual_review_depth > 0 (seal чекає людської звірки; ARCH.66) | warning | 1h |

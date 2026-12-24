@@ -122,6 +122,8 @@ groups:
       # дротуванням споживача, не ремонтом.
       # Ненульовий rate = чужий ключ, підмінений ciphertext, покалічений AAD
       # або хибна пара DID/FrameCounter — жоден не лікується retry.
+      # ⚠️ Лише підписаний батч (`attested`): непідписаний збити одним бітом може кожен,
+      # хто перехопив одну датаграму, — його читає sn-alert-unattested-rejects.
       # Поріг `gt 0` не шумить ЗА ПОБУДОВОЮ: CCM-шлях gated (TELEMETRY_CCM_ENABLED
       # default off), тож база нульова й перша ж подія справжня.
       # -----------------------------------------------------------------------
@@ -133,7 +135,7 @@ groups:
             relativeTimeRange: { from: 300, to: 0 }
             datasourceUid: ${DATASOURCE_UID}
             model:
-              expr: "rate(silkennet_telemetry_ccm_mic_fail_total[5m])"
+              expr: 'rate(silkennet_telemetry_ccm_mic_fail_total{attested="true"}[5m])'
               refId: A
           - refId: B
             datasourceUid: "__expr__"
@@ -158,7 +160,7 @@ groups:
         for: 0m
         annotations:
           summary: "CCM MIC не проходить перевірку ({{ $values.B.Value }}/s) — можливий tamper або розʼїхані ключі."
-          description: "FW.2 CCM-кадр не пройшов MIC: чужий ключ, підмінений ciphertext, покалічений AAD або хибна пара DID/FrameCounter. Retry не лікує ЖОДНОЇ з причин. Звір ротацію session KEYL (FW.17) і Dual-Key Grace на пристрої; сплеск по одному DID = кандидат на tamper, по багатьох = розʼїхана ротація. 03_05 §3.1 / FW.2."
+          description: "FW.2 CCM-кадр із ПІДПИСАНОГО батча не пройшов MIC: чужий ключ, підмінений ciphertext, покалічений AAD або хибна пара DID/FrameCounter. Retry не лікує ЖОДНОЇ з причин. Звір ротацію session KEYL (FW.17) і Dual-Key Grace на пристрої; сплеск по одному DID = кандидат на tamper, по багатьох = розʼїхана ротація. 03_05 §3.1 / FW.2."
           runbook_url: "docs/03_05_Hardware_Symmetric_Crypto_and_Security.md"
         labels:
           severity: critical
@@ -215,6 +217,9 @@ groups:
 
       # -----------------------------------------------------------------------
       # P0: Fraud detected — атака або hardware tamper
+      # ⚠️ Лише кадри ПІДПИСАНОГО батча (`attested`): датаграму з відомим UID кладе
+      # будь-хто, тож інакше чергового будять 48 випадкових байтів. Непідписане —
+      # warning `sn-alert-unattested-rejects`.
       # -----------------------------------------------------------------------
       - uid: sn-alert-fraud-detected
         title: "🔴 Telemetry fraud detected"
@@ -224,7 +229,7 @@ groups:
             relativeTimeRange: { from: 300, to: 0 }
             datasourceUid: ${DATASOURCE_UID}
             model:
-              expr: "rate(silkennet_telemetry_fraud_detected_total[5m])"
+              expr: 'rate(silkennet_telemetry_fraud_detected_total{attested="true"}[5m])'
               refId: A
           - refId: B
             datasourceUid: "__expr__"
@@ -249,7 +254,7 @@ groups:
         for: 2m
         annotations:
           summary: "Fraud rate = {{ $values.B.Value | printf \"%.4f\" }}/s. Можлива атака або hardware tamper."
-          description: "TelemetryUnpackerService відхилив пакети (sensor noise, unknown DID — в ECB-ері зокрема кадр під чужим ключем) або позначив розбіжність метаболізму ECB-кадру (GP поза смугою прошивки; CCM-розбіжність заяви з перерахунком лічиться окремо — silkennet_gp_conformance_mismatch_total, warning, ⚖️ FW.66 (Б)). Категорійна DCI-розбіжність сюди більше не входить: вона здебільшого чесний розсинхрон ланцюга й лічиться окремо — silkennet_dci_categorical_mismatch_total, без алерту (⚖️ FW.66, 2026-10-05; 03_04 §7.3). Перевір: чи це відомий новий Soldier (треба provisioning), чи mass replay attack."
+          description: "Кадр приїхав у ПІДПИСАНОМУ батчі, тож його справді почула Королева, а не стороння датаграма (ті — warning sn-alert-unattested-rejects). TelemetryUnpackerService відхилив пакети (sensor noise, unknown DID — в ECB-ері зокрема кадр під чужим ключем) або позначив розбіжність метаболізму ECB-кадру (GP поза смугою прошивки; CCM-розбіжність заяви з перерахунком лічиться окремо — silkennet_gp_conformance_mismatch_total, warning, ⚖️ FW.66 (Б)). Категорійна DCI-розбіжність сюди більше не входить: вона здебільшого чесний розсинхрон ланцюга й лічиться окремо — silkennet_dci_categorical_mismatch_total, без алерту (⚖️ FW.66, 2026-10-05; 03_04 §7.3). Перевір: чи це відомий новий Soldier (треба provisioning), чи mass replay attack."
           runbook_url: "docs/05_02_Proof_of_Growth_Pipeline.md"
         labels:
           severity: critical
@@ -1112,6 +1117,52 @@ groups:
         annotations:
           summary: "Підпис батча Королеви не пройшов: {{ $values.B.Value | printf \"%.0f\" }} за 1h ({{ $labels.status }})."
           description: "attest_bad_signature — Ed25519-підпис не зійшовся із зареєстрованим ключем, батч відкинуто цілком. (1) Ключ Королеви й реєстр розійшлись (re-provision без перереєстрації): відкидається КОЖЕН її батч, дані кластера не доходять, і слідом прийде sn-alert-gateway-faulty, бо без доказу батч живості не дає (ARCH.109); лік — зареєструвати чинний ключ (HardwareKey#register_attestation_key!). (2) Підробка: справжні батчі тієї ж Королеви йдуть далі, і її last_attested_at свіжий. ⚠️ Несвіжий ще не означає (1): підробка від імені Королеви, якої в ефірі немає, виглядає так само — розрізняє poll (gateways.last_poll_at, рядок «Poll SNET-Q-…» демона coap): поллить — ключ, не поллить — діє sn-alert-gateway-faulty. attest_bad_stored_key — пошкоджено сам ЗАРЕЄСТРОВАНИЙ ключ (наш провіжинг, не атака): батчі приймаються без атестації, як L0, а пульс Королеви зникає; лік той самий. UID — у лозі «[L1 QATT]». 03_05 §2.2."
+          runbook_url: "docs/03_05_Hardware_Symmetric_Crypto_and_Security.md"
+        labels:
+          severity: warning
+          component: telemetry
+          team: security
+
+      # -----------------------------------------------------------------------
+      # P1: Відхилені кадри НЕПІДПИСАНОГО батча [ARCH.109] — близнюк двох P0
+      # (`sn-alert-fraud-detected` · `sn-alert-ccm-mic-fail`) для `attested="false"`.
+      # ⚠️ Не P0 з тієї самої підстави, що сусід вище. Ціна: Королева без зареєстрованого
+      # ключа підпису P0 не будить — чужий вузол у її ефірі видно лише тут.
+      # -----------------------------------------------------------------------
+      - uid: sn-alert-unattested-rejects
+        title: "⚠️ Unsigned telemetry rejected (origin unproven)"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: ${DATASOURCE_UID}
+            model:
+              expr: 'sum by (slot) (increase(silkennet_telemetry_fraud_detected_total{attested="false"}[1h])) + sum by (slot) (increase(silkennet_telemetry_ccm_mic_fail_total{attested="false"}[1h]))'
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              refId: B
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              refId: C
+              expression: B
+              conditions:
+                - evaluator: { params: [0], type: gt }
+                  operator: { type: and }
+                  query: { params: [B] }
+                  reducer: { params: [], type: last }
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: "{{ $values.B.Value | printf \"%.0f\" }} кадрів непідписаних батчів відхилено за 1h — джерела не доведено."
+          description: "Батч без чинного підпису Королеви, а в ньому шум, невідомий DID або MIC, що не сходиться. (1) Сторонній: UID їде відкритим текстом, тож такий батч кладе будь-хто. (2) Наша Королева говорить без підпису — ключ не прошито, не зареєстровано (attest_no_pubkey) чи зареєстрований пошкоджено (attest_bad_stored_key): тоді причина та сама, що в P0 sn-alert-fraud-detected або sn-alert-ccm-mic-fail, але P0 за неї не буде, доки ключ не зареєстровано (HardwareKey#register_attestation_key!). Розводить їх gateways.last_attested_at: свіжий — справжні батчі цієї Королеви підписані, отже (1). Котра Королева — рядок «[Uplink] <UID>: непідписаний батч без жодного прийнятого кадру» у лозі job-процесу, DID — рядками вище. 03_05 §2.2."
           runbook_url: "docs/03_05_Hardware_Symmetric_Crypto_and_Security.md"
         labels:
           severity: warning

@@ -174,7 +174,8 @@ it "no expression reads a raw datasource query — only a reduce may" do
   # лік. Відтворити: `ruby -ryaml -e 'puts YAML.load_file("deploy/grafana/alerts/silkennet-alerts.yaml")["groups"].sum { |g| g["rules"].size }'`.
   # ⊕ [⚖️ founder 2026-12-13 «Зняти все троє», INF.22] 33 → 32: `sn-alert-rpc-errors` пішов разом зі
   # своїм рядом — свідома зміна популяції, не колапс парсера. ⊕ [2026-12-24] 32 → 33: `sn-alert-qatt-bad-signature`.
-  expect(rules.size).to be >= 33, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
+  # ⊕ 33 → 34: `sn-alert-unattested-rejects`.
+  expect(rules.size).to be >= 34, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
 
   offenders = rules.filter_map do |rule|
     data = rule.fetch("data")
@@ -345,11 +346,20 @@ end
     # не бачить, а вона зазвичай і єдина. Ініціалізатор виконується начисто: у повній сюїті спільний реєстр уже
     # забруднений чужими інкрементами, і пін був би зелений без нуля.
     it "sees the very first forgery — its series exist at zero from process start" do
-      sandbox = Module.new
-      sandbox.module_eval(REPO_ROOT.join("config/initializers/prometheus.rb").read)
-
-      expect(sandbox::SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.values)
+      expect(fresh_metrics::COAP_PACKETS_RECEIVED_TOTAL.values)
         .to eq(paged.to_h { |status| [ { status: status }, 0.0 ] })
+    end
+
+    # Те саме для пари «P0 ⊥ warning» над відхиленими кадрами: котрий із рядів котре правило читає, судить
+    # `unpack_telemetry_worker_attest_spec` справжнім батчем.
+    it "sees the very first rejected frame, whether the batch was signed or not" do
+      counters = [ fresh_metrics::TELEMETRY_FRAUD_DETECTED_TOTAL, fresh_metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL ]
+
+      expect(counters.map(&:values)).to all(eq({ attested: "true" } => 0.0, { attested: "false" } => 0.0))
+    end
+
+    def fresh_metrics
+      @fresh_metrics ||= Module.new.tap { |sandbox| sandbox.module_eval(REPO_ROOT.join("config/initializers/prometheus.rb").read) }::SilkenNet::Metrics
     end
   end
 

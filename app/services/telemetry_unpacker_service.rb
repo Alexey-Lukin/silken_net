@@ -392,7 +392,7 @@ class TelemetryUnpackerService < ApplicationService
     # [СЕНСОРНИЙ ШУМ]: Перевірка на "адекватність" значень перед коммітом
     unless valid_sensor_data?(parsed_data)
       Rails.logger.warn "📡 [Sensor Noise] Пакет від #{hex_did} відхилено: аномальні показники ADC."
-      SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment
+      SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment(labels: { attested: @gateway_attested })
       return
     end
 
@@ -400,7 +400,7 @@ class TelemetryUnpackerService < ApplicationService
     tree = @trees_cache[hex_did]
     unless tree
       Rails.logger.warn "⚠️ [Uplink] DID #{hex_did} не знайдено в реєстрі."
-      SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment
+      SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment(labels: { attested: @gateway_attested })
       return
     end
 
@@ -540,7 +540,7 @@ class TelemetryUnpackerService < ApplicationService
     tree = @trees_cache[hex_did]
     unless tree
       Rails.logger.warn "⚠️ [CCM Uplink] DID #{hex_did} не знайдено в реєстрі."
-      SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment
+      SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment(labels: { attested: @gateway_attested })
       return
     end
 
@@ -548,7 +548,7 @@ class TelemetryUnpackerService < ApplicationService
     aes_key = key_record&.binary_key
     if aes_key.nil? || aes_key.bytesize != 16
       Rails.logger.warn "🛑 [CCM] DID #{hex_did}: missing/invalid LoRa AES-128 key (expected 16 bytes, got #{aes_key&.bytesize.inspect})."
-      SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL.increment
+      SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL.increment(labels: { attested: @gateway_attested })
       return
     end
 
@@ -559,7 +559,7 @@ class TelemetryUnpackerService < ApplicationService
       # [FW.17 DR] Сирий запис — вхід `rake keys:probe_epoch` (06_06 §5.8): після відкату БД
       # саме ці кадри кажуть, яку епоху й версію тримає вузол. Шифротекст і MIC і так летіли ефіром.
       Rails.logger.warn "🛡️ [CCM] DID #{hex_did} fc=#{frame_counter} MIC verification failed chunk=#{chunk.unpack1('H*')}"
-      SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL.increment
+      SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL.increment(labels: { attested: @gateway_attested })
       return
     end
 
@@ -584,7 +584,7 @@ class TelemetryUnpackerService < ApplicationService
     temp_unmeasured = temp_c == CCM_TEMP_UNMEASURED_C
     unless SAFE_VOLTAGE_RANGE.cover?(vcap_mv) && (temp_unmeasured || SAFE_TEMP_RANGE.cover?(temp_c))
       Rails.logger.warn "📡 [CCM Sensor Noise] DID #{hex_did}: vcap=#{vcap_mv} temp=#{temp_c} — out of physical bounds."
-      SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment
+      SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment(labels: { attested: @gateway_attested })
       return
     end
 
@@ -1039,7 +1039,7 @@ class TelemetryUnpackerService < ApplicationService
       "wire_growth_points=#{wire_gp} outside the firmware-guaranteed band. " \
       "Structural growth_points conformance violation."
     )
-    SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment
+    SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment(labels: { attested: @gateway_attested })
   end
 
   # [DUAL COMPUTATION INTEGRITY] [SEC.11] Both server and device now
