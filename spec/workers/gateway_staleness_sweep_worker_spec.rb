@@ -630,7 +630,7 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
 
       def kept_labels = expr[/by \(([^)]+)\)/, 1].split(", ").map(&:to_sym)
 
-      it "говорить про Королеву, що губить кожен другий годинний флаш" do
+      it "говорить про Королеву, що озивається раз на дві години" do
         gateway = create(:gateway, cluster: cluster, state: :active, last_seen_at: Time.current)
 
         flickering = worst_increase do
