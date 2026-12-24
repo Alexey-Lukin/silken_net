@@ -109,29 +109,22 @@ class GatewayTelemetryWorker
     message_key, message_params = health_message_key(gateway, log, previous)
     return if message_key.nil?
 
-    # Анти-спам: активний cluster-level system_fault вже кличе патрульного —
-    # кожен наступний пульс не повинен плодити дублікати (log-створення
-    # щофлешу, ~щогодини; tree_id тут nil → модельна uniqueness мовчить).
-    # [SLASH-1] Звуження tree_id: nil несуче: tree-scoped system_fault (fraud /
-    # hardware-decay) — чужі сигнали без авто-резолвера, і без
-    # звуження один стоячий tree-алерт безстроково глушив НОВИЙ gateway-fault.
-    # Стеля: залишковий конфлат з іншими cluster-level писарями (Actuator)
-    # розкладе типова декомпозиція кошика.
+    # Анти-спам: стояча тривога вже кличе патрульного, тож кожен наступний пульс (~щогодини)
+    # дубля не плодить — модельна uniqueness тут мовчить, бо `tree_id` nil.
+    # 🔴 Ключ — кластер + ПРИЧИНА + `uid`, форма `GatewayStalenessSweepWorker` [ARCH.54]. Доти питали
+    # лише тип і кластер: стоячий слабкий сигнал Королеви А ковтав HardFault чи провали флашу
+    # Королеви Б — і власні, бо канальні причини ділять один тип, — без рядка й без листа.
     # [SLASH-1 2026-09-04] Тип ВИВОДИТЬСЯ з ключа, а не хардкодиться: клас
     # атрибуції (ХТО ПОРОДИВ подію) несе `alert_type`, а не `message_key` —
     # канальні ключі (лічильник провалених flush-розмов до НАШОГО CoAP —
     # не розрізняє, чий бік упав) мусять їхати власним типом. Класифікація типу —
-    # `EwsAlert` enum. ⛔ Дедуп теж мусить бути ПО ТИПУ: спільний глушник по
-    # `system_fault` ховав би новий тип за старим алертом іншого предмета.
-    alert_type = ALERT_TYPE_BY_MESSAGE_KEY.fetch(message_key, :system_fault)
-
-    return if EwsAlert.unresolved.where(alert_type: alert_type)
-                      .exists?(cluster_id: gateway.cluster_id, tree_id: nil)
+    # `EwsAlert` enum.
+    return if standing_alerts(gateway, message_key).exists?
 
     EwsAlert.create!(
       cluster_id: gateway.cluster_id,
       severity: :critical,
-      alert_type: alert_type,
+      alert_type: ALERT_TYPE_BY_MESSAGE_KEY.fetch(message_key, :system_fault),
       message_key: message_key, message_params: message_params
     )
 

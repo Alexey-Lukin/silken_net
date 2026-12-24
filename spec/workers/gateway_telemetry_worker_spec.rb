@@ -224,9 +224,6 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
         expect(alert.message_key).to eq("gateway_uplink_degraded")
       end
 
-      # ⛔ Дедуп ПО ТИПУ, не по кошику: спільний глушник ховав би новий тип за
-      # стоячим `system_fault` іншого предмета — тобто рівно ту подію, задля
-      # видимості якої тип і вирізали.
       # [SLASH-1 2026-09-04] ДРУГИЙ канальний ключ у тому самому класі: збитий шлюз
       # не є недбалістю лісника, тож слабкий CSQ теж — і саме тому тип названо
       # КЛАСОМ, а не подією.
@@ -252,13 +249,34 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
         expect(EwsAlert.last.alert_type).to eq("comms_fault")
       end
 
-      it "не плодить дублікат при активному system_fault кластера (анти-спам)" do
+      it "не плодить дублікат тієї самої причини тієї самої Королеви (анти-спам)" do
         stats = valid_stats.merge("cellular_signal_csq" => 2)
         described_class.new.perform(gateway.uid, stats)
 
         expect {
           described_class.new.perform(gateway.uid, stats)
         }.not_to change(EwsAlert, :count)
+      end
+
+      # 🔴 [ARCH.54] Той самий клас, що вже лікували в `GatewayStalenessSweepWorker` і `HeliumSosWorker`: ключ,
+      # вужчий за множину причин, глушить не дубль, а сусіда. Пін на СКЛАД, не на потужність.
+      it "друга Королева того самого кластера дістає ВЛАСНУ тривогу з тієї самої причини" do
+        weak = valid_stats.merge("cellular_signal_csq" => 2)
+        other = create(:gateway, cluster: cluster)
+        described_class.new.perform(other.uid, weak)
+
+        expect { described_class.new.perform(gateway.uid, weak) }.to change(EwsAlert, :count).by(1)
+        expect(EwsAlert.pluck(Arel.sql("message_params ->> 'uid'"))).to contain_exactly(gateway.uid, other.uid)
+      end
+
+      # Обидві причини мають один тип `comms_fault`, тож глушник по типу ховав провали флашу за кволою антеною.
+      it "стоячий слабкий сигнал не ковтає провалів флашу тієї самої Королеви" do
+        described_class.new.perform(gateway.uid, valid_stats.merge("cellular_signal_csq" => 2))
+
+        described_class.new.perform(gateway.uid, valid_stats.merge("uptime_min" => 5370, "cellular_signal_csq" => 2,
+                                                                   "coap_fail_count" => 12))
+
+        expect(EwsAlert.unresolved.pluck(:message_key)).to contain_exactly("gateway_weak_signal", "gateway_uplink_degraded")
       end
 
       it "не глушиться стоячим tree-scoped system_fault (fraud/power-loss — чужий сигнал) [SLASH-1]" do
