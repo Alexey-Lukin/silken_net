@@ -58,6 +58,7 @@ lv:
       tree_silent: "🌳 Mezgls %{did} klusē ~%{silent_for_h} h (pēdējā pārraide %{last_seen_at}, slieksnis %{threshold_h} h). Klusa veselība un nāve/zādzība nav atšķiramas līdz heartbeat — jāizbrauc klausīties."
     resolutions:
       gateway_returned: Vārteja %{uid} atkal ēterā (%{seen_at}).
+      gateway_signal_recovered: 'Vārtejas %{uid} signāls ir atjaunojies: pēdējās diennakts laikā neviena pulsa zem sliekšņa, pēdējais CSQ — %{csq} (pulss %{seen_at}).'
       gateway_uplink_recovered: 'Vārtejas %{uid} augšupsaite ir atjaunojusies: pēdējās diennakts laikā neizdevušos flush sarunu — %{fail_count} (pulss %{seen_at}).'
       maintenance_restored: 'Atjaunots ar apkopi (ieraksts #%{record_id}).'
       non_fire_peril: FIRMS ugunsgrēku satelīts neapstiprina ne-uguns apdraudējumu — Field Audit (C kat.); īsta sausuma orākula vēl nav.

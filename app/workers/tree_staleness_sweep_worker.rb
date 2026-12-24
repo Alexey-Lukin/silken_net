@@ -106,14 +106,11 @@ class TreeStalenessSweepWorker
     count
   end
 
-  # «Сказано» — повістка стоїть або її закрила людина менш ніж добу тому, а дерево відтоді не озивалось: закриття тиші не
-  # спростовує, і без паузи нова критична з листом ішла б за пʼять хвилин після кожного. Доба — та сама, що в нагадування
-  # про Королеву, і теж вибір машини, не присуд (`06_08 §1.3`).
+  # «Сказано» — повістка стоїть або її щойно закрила людина, а дерево відтоді не озивалось: нова мовчанка паузи не має.
   def silent_without_audit(threshold)
     audits = EwsAlert.alert_type_field_audit.where("ews_alerts.tree_id = trees.id")
-    closed_lately = audits.where(message_key: SILENCE_MESSAGE_KEY, resolved_at: GatewayStalenessSweepWorker::OFFLINE_REMINDER_INTERVAL.ago..)
-                          .where.not(resolved_by: nil).where("ews_alerts.created_at > trees.last_seen_at")
-    Tree.silent(threshold).where.not(audits.unresolved.or(closed_lately).arel.exists)
+    this_silence = audits.where(message_key: SILENCE_MESSAGE_KEY).where("ews_alerts.created_at > trees.last_seen_at")
+    Tree.silent(threshold).where.not(audits.unresolved.or(this_silence.closed_by_person_lately).arel.exists)
   end
 
   # Скільки зі своєї тиші дерево було КОМУ чути: лише вона про нього й свідчить. Мовчанку Королеви віднімаємо, якщо

@@ -58,6 +58,7 @@ lt:
       tree_silent: "🌳 Mazgas %{did} tyli ~%{silent_for_h} h (paskutinis siuntimas %{last_seen_at}, slenkstis %{threshold_h} h). Tyli sveikata ir mirtis/vagystė neatskiriamos iki heartbeat — reikia išvykti klausytis."
     resolutions:
       gateway_returned: Šliuzas %{uid} vėl eteryje (%{seen_at}).
+      gateway_signal_recovered: 'Šliuzo %{uid} signalas atsigavo: per paskutinę parą nė vieno pulso žemiau slenksčio, paskutinis CSQ — %{csq} (pulsas %{seen_at}).'
       gateway_uplink_recovered: 'Šliuzo %{uid} ryšys aukštyn atsigavo: per paskutinę parą nepavykusių flush pokalbių — %{fail_count} (pulsas %{seen_at}).'
       maintenance_restored: 'Atkurta atlikus priežiūrą (įrašas #%{record_id}).'
       non_fire_peril: FIRMS gaisrų palydovas nevertina ne gaisro pavojaus — Field Audit (C kat.); tikro sausros orakulo dar nėra.

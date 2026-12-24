@@ -45,9 +45,6 @@ class GatewayStalenessSweepWorker
   # а не обіцянка, що за нього вона встигне.
   OTA_STUCK_MARGIN = 24.hours
 
-  # [ARCH.54] Нагадування про Королеву, що далі мовчить, коли тривогу про неї закрито. Без паузи новий лист ішов би
-  # за пʼять хвилин після кожного закриття. ⚠️ Доба — вибір машини (2026-12-24), не присуд founder-а (`06_08 §1.3`).
-  OFFLINE_REMINDER_INTERVAL = 24.hours
   # Ключ каже, ЩО саме сталось: Королева мовчить — чи приходить по накази, а жоден її батч себе не довів (`unproven?`).
   # Другий у парі — нагадування: не «замовкла», а «триває далі, і про це вже ніщо не каже»; нової мовчанки воно не
   # починає, тож сторож дерев його не лічить (`TreeStalenessSweepWorker#queen_silences_since`).
@@ -407,7 +404,7 @@ class GatewayStalenessSweepWorker
     unproven = unproven?(gateway)
     first_key, reminder_key = SILENCE_KEYS.fetch(unproven ? :unproven : :silent)
     told = told_about_silence(gateway, [ first_key, reminder_key ], sos: !unproven)
-    return if told.unresolved.or(told.where(resolved_at: OFFLINE_REMINDER_INTERVAL.ago..)).exists?
+    return if told.unresolved.or(told.closed_by_person_lately).exists?
 
     reminder = told.exists?
     silent_for = Time.current - gateway.last_seen_at

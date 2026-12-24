@@ -255,6 +255,78 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
         end
       end
 
+      # Квола антена — стан: закриття («антену замовлено») його не міняє, тож наступний пульс вертав би тривогу з новим
+      # листом. А полагоджену антену тривога не сміє пережити: стояча ковтала б наступне падіння.
+      describe "слабкий сигнал — стан, а не подія" do
+        let(:weak) { EwsAlert.where(message_key: "gateway_weak_signal") }
+        let(:start) { 200.hours.ago.floor(6) }
+
+        def pulse(hour, csq) = described_class.new.perform(gateway.uid, valid_stats.merge("cellular_signal_csq" => csq),
+                                                           (start + hour.hours).utc.iso8601(6))
+
+        def close_at(hour)
+          weak.sole.resolve!(user: create(:user, :forester))
+          weak.sole.update!(resolved_at: start + hour.hours)
+        end
+
+        it "закрита людиною вертається за добу, а не наступним пульсом" do
+          pulse(0, 3)
+          close_at(0.5)
+
+          (1..24).each { |hour| pulse(hour, 3) }
+          expect(weak.unresolved).to be_empty
+
+          pulse(25, 3)
+          expect(weak.unresolved.count).to eq(1)
+        end
+
+        it "за цілу добу виміряного доброго сигналу її закриває машина, і наступне падіння дістає власну тривогу" do
+          pulse(0, 3)
+          (1..23).each { |hour| pulse(hour, 20) }
+          expect(weak.sole.status).to eq("active")
+
+          (24..25).each { |hour| pulse(hour, 20) }
+          expect(weak.sole).to have_attributes(status: "resolved", resolved_by: nil)
+          expect(weak.sole.resolution_texts.join).to include(gateway.uid, "CSQ — 20")
+
+          expect { pulse(26, 2) }.to change { weak.unresolved.count }.from(0).to(1)
+        end
+
+        # nil — модем не відповів, 99 — «невідомо» за 3GPP: про антену не каже ні те, ні те.
+        { "модем раз не відповів" => nil, "модем раз сказав «невідомо»" => 99, "сигнал раз упав під поріг" => 4 }.each do |story, csq|
+          it "#{story} — доба не закриває" do
+            pulse(0, 3)
+            (1..26).each { |hour| pulse(hour, hour == 12 ? csq : 20) }
+
+            expect(weak.sole.status).to eq("active")
+          end
+        end
+
+        it "один добрий пульс по довгій мовчанці нічого не спростовує" do
+          pulse(0, 3)
+          pulse(60, 20)
+
+          expect(weak.sole.status).to eq("active")
+        end
+
+        # Беклог: здоровий старіший пульс, оброблений після новішого слабкого, про «зараз» не каже.
+        it "не йде за пульсом, старішим за вже записаний" do
+          pulse(0, 3)
+          pulse(40, 3)
+          (14..39).each { |hour| pulse(hour, 20) }
+
+          expect(weak.sole.status).to eq("active")
+        end
+
+        it "тривогу іншої Королеви того самого кластера не закриває" do
+          other = create(:ews_alert, cluster: cluster, tree: nil, alert_type: :comms_fault, severity: :critical,
+                                     message_key: "gateway_weak_signal", message_params: { uid: "SNET-Q-0000BEEF", csq: 3 })
+          (0..25).each { |hour| pulse(hour, 20) }
+
+          expect(other.reload.status).to eq("active")
+        end
+      end
+
       # [SLASH-1 2026-09-04] Тип виводиться з ключа, і це НЕ косметика: клас атрибуції несе
       # `alert_type`, а не `message_key`, тож деградований uplink, чийого винуватця встановити
       # неможливо, мусить їхати власним типом, а не кошиком `system_fault`.
@@ -393,7 +465,8 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
 
         expect { pulse.call(80, 1.hour.ago) }.not_to change(EwsAlert, :count)
 
-        # Наступний укус пса — новий boot, тобто нова подія.
+        # Наступний укус пса — новий boot, тобто нова подія: пауза стану її б сховала.
+        EwsAlert.last.update!(resolver: create(:user, :forester))
         expect { pulse.call(15, 1.minute.ago) }.to change(EwsAlert, :count).by(1)
       end
 

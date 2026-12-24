@@ -1178,7 +1178,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `dispatch_notifications!` | Поставити тривогу в чергу (`AlertNotificationWorker`) і зняти `notification_pending` — лише ПІСЛЯ успішної постановки [ARCH.59 · лік 3]; публічний, бо ним же доганяє свіп `AlertNotificationSweepWorker` (один дім постановки). Оперативний канал сьогодні лише `:push`, email — на critical |
 | `broadcast_new_alert` | Turbo Stream |
 
-**Scopes:** `unresolved` (status_active), `critical`, `recent`.
+**Scopes:** `unresolved` (status_active), `critical`, `recent`, `closed_by_person_lately(now)` — закрила людина менш ніж `REMINDER_INTERVAL` тому: писач СТАНУ (тиша, квола антена, SOS, відкочена прошивка) питає її поруч із відкритою, бо стану закриття не міняє ([`06_08 §1.3`](06_08_Resilience_and_Failover_Policy)); події паузи не мають.
 
 ---
 

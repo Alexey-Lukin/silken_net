@@ -58,6 +58,7 @@ en:
       tree_silent: "🌳 Node %{did} has been silent for ~%{silent_for_h} h (last transmission %{last_seen_at}, threshold %{threshold_h} h). Silent health and death/theft are indistinguishable until a heartbeat — go and listen."
     resolutions:
       gateway_returned: Queen %{uid} is back on the air (%{seen_at}).
+      gateway_signal_recovered: 'The signal of Queen %{uid} has recovered: no pulse below the threshold over the last day, latest CSQ — %{csq} (pulse at %{seen_at}).'
       gateway_uplink_recovered: 'The uplink of Queen %{uid} has recovered: failed flushes over the last day — %{fail_count} (pulse at %{seen_at}).'
       maintenance_restored: 'Restored by maintenance (record #%{record_id}).'
       non_fire_peril: The FIRMS fire satellite does not adjudicate a non-fire peril — Field Audit (Cat-C); no real drought oracle exists yet.
