@@ -216,12 +216,16 @@ class EwsAlert < ApplicationRecord
     where(cluster_id: gateway.cluster_id, alert_type: COMMS_SILENCE_TYPES).where("message_params ->> 'uid' = ?", gateway.uid)
   end
 
+  # Закрила людина, а кінця мовчанки рядок ще не несе. Один дім на того, хто такі рядки шукає (`Gateway.declared_silent`),
+  # і того, хто їх дописує: ширший пошук «повертав» би Королеву кожним батчем без кінця.
+  def self.closed_without_end(param) = where.not(resolved_by: nil).where("message_params -> ? IS NULL", param)
+
   # Дописує кінець мовчанки на рядки, які закрила людина: `returned_at` — озвалась сама Королева, `cluster_heard_at` —
   # кластер почув хтось інший. Сам рядок цього вже не скаже, а сторож дерев лічив би їм тишу за час, коли їх не було кому
   # чути. Раз на рядок: пізніший голос кінчає вже іншу мовчанку.
   def self.silence_ended!(param, moment)
-    where.not(resolved_by: nil).where("message_params -> ? IS NULL", param)
-         .update_all([ "message_params = message_params || jsonb_build_object(?::text, ?::text)", param, moment.utc.iso8601 ])
+    closed_without_end(param)
+      .update_all([ "message_params = message_params || jsonb_build_object(?::text, ?::text)", param, moment.utc.iso8601 ])
   end
 
   # =========================================================================

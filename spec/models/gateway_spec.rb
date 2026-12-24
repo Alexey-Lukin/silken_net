@@ -219,6 +219,20 @@ RSpec.describe Gateway, type: :model do
       expect(alert.reload).to be_status_resolved
     end
 
+    # Кластер далі чула сусідка, тож кінця закритій мовчанці інший голос не допише: лише власне повернення, за будь-якого стану.
+    it "writes her return on an alert a person has closed, even in maintenance" do
+      gateway = create(:gateway, state: :maintenance, last_seen_at: 1.day.ago)
+      create(:gateway, cluster: gateway.cluster, last_seen_at: 1.minute.ago)
+      alert = create(:ews_alert, cluster: gateway.cluster, tree: nil, alert_type: :queen_offline, message_params: { uid: gateway.uid },
+                                 status: :resolved, resolved_at: 20.hours.ago, resolver: create(:user, :forester))
+
+      gateway.heard!
+
+      expect(alert.reload.message_params["returned_at"]).to eq(gateway.last_seen_at.utc.iso8601)
+      expect(gateway.reload).to be_maintenance
+      expect(described_class.declared_silent).to be_empty # інакше її «повертав» би кожен батч
+    end
+
     # Рядок у памʼяті несе свою мітку незбереженою, а `recover!` зберігає весь рядок.
     it "does not roll back a newer stamp another batch has already written" do
       gateway = create(:gateway, state: :faulty, last_seen_at: 3.hours.ago)

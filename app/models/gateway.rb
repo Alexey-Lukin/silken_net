@@ -211,12 +211,13 @@ class Gateway < ApplicationRecord
     where("last_seen_at IS NULL OR last_seen_at < CURRENT_TIMESTAMP - make_interval(secs => ?)", liveness_window_now_s)
   }
 
-  # Королеви, про яких досі записано «мовчить»: станом `faulty` або відкритою тривогою. Друге буває й без першого — шлюз
-  # тим часом узяли на обслуговування, — а знімає його те саме: ефір (`GatewayStalenessSweepWorker.return_to_service!`).
+  # Королеви, чия мовчанка за базою ще триває: `faulty`, тривога відкрита або закрита людиною, але без повернення. Дві
+  # останні бувають і без першого — шлюз тим часом узяли на обслуговування, — а кінчає всі три те саме: ефір
+  # (`GatewayStalenessSweepWorker.return_to_service!`).
   scope :declared_silent, -> {
-    open_alert = EwsAlert.unresolved.where(alert_type: EwsAlert::COMMS_SILENCE_TYPES)
-                         .where("ews_alerts.cluster_id = gateways.cluster_id AND ews_alerts.message_params ->> 'uid' = gateways.uid")
-    faulty.or(where(open_alert.arel.exists))
+    told = EwsAlert.where(alert_type: EwsAlert::COMMS_SILENCE_TYPES)
+                   .where("ews_alerts.cluster_id = gateways.cluster_id AND ews_alerts.message_params ->> 'uid' = gateways.uid")
+    faulty.or(where(told.unresolved.or(told.closed_without_end("returned_at")).arel.exists))
   }
 
   scope :ready_for_commands, -> { idle.online }

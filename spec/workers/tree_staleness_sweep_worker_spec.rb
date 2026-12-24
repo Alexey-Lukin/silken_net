@@ -271,6 +271,21 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
       expect { described_class.new.perform }.to change(summons, :count).by(1)
     end
 
+    # Сусідка чує кластер, тож за кінець цієї мовчанки править лише власне повернення, — і дописати його мусить і цей прохід.
+    it "повернулась на обслуговуванні, а тривогу раніше закрила людина — тиша її дерев іде від повернення" do
+      gateway = silent_queen(silent_for: 2.hours)
+      tree_heard_by(gateway)
+      close_her_alert
+      gateway.enter_maintenance!
+      time_passes(22.hours)
+      gateway.reload.mark_seen!
+      queen(last_seen_at: 1.minute.ago)
+      described_class.new.perform
+      time_passes(1.hour)
+
+      expect { described_class.new.perform }.not_to change(summons, :count)
+    end
+
     # Мовчанка забирає з тиші дерева рівно себе: дві години нечутності відкладають повістку на дві години.
     it "дві години мовчанки відкладають повістку на той самий час, а не на добу" do
       gateway = silent_queen(silent_for: Gateway::LIVENESS_WINDOW_S.seconds + 61.seconds + 2.hours)
