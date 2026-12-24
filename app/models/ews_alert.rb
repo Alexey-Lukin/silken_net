@@ -648,12 +648,11 @@ class EwsAlert < ApplicationRecord
   def answer_step!(device_type)
     done = "COALESCE(message_params -> 'answered', '[]'::jsonb)"
     transaction(requires_new: true) do
-      claimed = self.class.where(id: id).where("NOT #{done} @> to_jsonb(?::text)", device_type)
-                    .update_all([ "message_params = jsonb_set(message_params, '{answered}', #{done} || to_jsonb(?::text))", device_type ])
-      next false if claimed.zero?
-
-      yield if block_given?
-      true
+      ours = self.class.where(id: id).where("NOT #{done} @> to_jsonb(?::text)", device_type)
+                 .update_all([ "message_params = jsonb_set(message_params, '{answered}', #{done} || to_jsonb(?::text))", device_type ])
+                 .positive?
+      yield if ours && block_given?
+      ours
     end
   end
 

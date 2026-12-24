@@ -94,6 +94,12 @@ RSpec.describe "partition-key discipline [S6.16]" do # rubocop:disable RSpec/Des
   # вимагається декларація: дешево (виклики одиничні) і форсує саме те питання.
   let(:reload_declarations) do
     {
+      "app/services/emergency_response_service.rb" => {
+        calls: 1, model: "EwsAlert",
+        why: "ews_alerts НЕ партиційована (db/structure.sql) — `EwsAlert#answer_step!` пише повз копію в памʼяті, " \
+             "тож питання «що лишилось» читає базу",
+        back: :none
+      },
       "app/workers/gateway_staleness_sweep_worker.rb" => {
         calls: 2, model: "Gateway",
         why: "gateways НЕ партиційована (db/structure.sql) — `return_to_service!` скидає незбережену мітку живості",
