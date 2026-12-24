@@ -1,40 +1,30 @@
 # Carbon + Biodiversity Integrity-Standards — gap-analysis (SilkenNet)
 
-> **Що це:** orientation-мапа integrity-стандартів вуглецевого й biodiversity-ринку × вимога × наш metrology-gap-стан × дія — щоб MRV-data-provider-трек був enterprise-credible (кампанійний артефакт E2).
+> **Що це:** orientation-мапа integrity-стандартів вуглецевого й biodiversity-ринку — яким планкам мусить відповідати кредит і заява покупця про нього. Сьогодні вона **запаркована**: вуглець — лише гіпотеза платника ([`00_01 §1`](../../00_01_Vision_Mission_and_Roadmap.md)), роботи за нею немає.
+> **Коли відкривати:** рецепти відродження BIZ.9 (buyer-side планки) і BIZ.23 (§4.1 · §4.5) — §🗄️ трекера, [`00_07`](../../00_07_Action_Plan_Tracker.md); пускач — перший вуглецевий платник (BIZ.27). ⚖️ Архів вуглецевої четвірки — founder 2026-12-15, делеговано ([`00_04 §8`](../../00_04_Nature_as_a_Service_Contracts.md)).
 > **Concern-шар** (як [`procurement/`](../procurement/rfq_registry.md) / [`paper/`](../paper/self_review_checklist.md)) — **НЕ канон**: усе тут — робоча чернетка й вказівники на канон; правити факт у його домі ([`00_06 §2`](../../00_06_SSOT_Documentation_Standard.md)), не тут.
-> **⏳ Станом на 2026-07-24.** Спирається на зовнішнє право/ринок, що рухається незалежно від нас — перед використанням звіряй актуальність.
+> **⏳ Станом на 2026-07-24.** Спирається на зовнішнє право/ринок, що рухається незалежно від нас — перед використанням звіряй актуальність; пізніша звірка окремого твердження несе власну дату.
 > **⚠️ Не юридична / податкова / фінансова порада.** Робочий вхід у платну консультацію з фахівцем, не її заміна.
-> **Дім стану:** [`00_07`](../../00_07_Action_Plan_Tracker.md) — BIZ.9 (реєстр/методолог — у §🗄️ за ⚖️ 2026-12-15, форма «джин у рядку») · BIZ.23 (biodiversity-монетизація — у §🗄️ за ⚖️ 2026-12-15, форма «джин у рядку»: рецепт відродження й пускач — там).
-> ⊕ **2026-12-04 — мінт SCC і контракти SCC знято з бекенду й репо зрізом W1** (⚖️ «П4 — W1», [`01_03 §4`](../../01_03_Node_Rulings.md)): рядки «SCC ≠ сертифікований carbon-credit» і позиціювання «SCC = Condition» (§7) описують одиницю, якої as-built немає; guardrail metrology-gap і трек vetted dMRV-data-provider / permanence-monitor від токена не залежать.
-> ⊕ **2026-12-16 — BIZ.9 і BIZ.23 у §🗄️** за ⚖️ founder 2026-12-15, делеговано (архів вуглецевої четвірки — [`00_07`](../../00_07_Action_Plan_Tracker.md) DOC-T.131): ця карта — вхід рецептів відродження обох пунктів (пускач — перший вуглецевий платник, [`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.27), а не відкрита робота; «гейт — BIZ.9-методолог» (§5) і відкладений запит (§8.3) стоять після відродження BIZ.9 (прочитання машини — 📌 рядка §🗄️ BIZ.9); рамку «найдешевша дія з найбільшим de-risk» і «передумова» для запиту до нац-focal-point у §0 п. 6, §3.3 і §8.3 відкликано ⚖️ founder 2026-08-29 (аналіз CCP P8 × UA-NDC — не предмет того присуду) — [`mindovkillia_article6_request`](../outreach/mindovkillia_article6_request.md) §0. Текст карти не переписано.
+> **Дім стану:** [`00_07`](../../00_07_Action_Plan_Tracker.md) — BIZ.9 і BIZ.23 (обидва в §🗄️ з 2026-12-16).
+> ⊕ **2026-12-24 — зрізано до живого:** зведення (§0, §6), позиціювання токена (§7) і перетини, що повторювали §2–§4 (§8), — надгробками; у «наш стан» токен SCC, знятий зрізом W1, замінено телеметрією вузла. Стандарти, дати й джерела не переписано й не перезвірено. Тіла — тег `pre-business-carbon-cut-2026-12-24`.
 
 ---
 
 > ## ⚠️ СТАТУС ДОКУМЕНТА: ORIENTATION gap-analysis — НЕ юридична/фінансова/compliance-порада
 >
-> Це **карта integrity-стандартів × вимога × наш metrology-gap-стан × що робити**, щоб MRV-data-provider-трек був enterprise-credible. Призначення — orientation, не рішення. Стандарти рухаються поквартально (CCP-статуси, VCMI-версії, SBTi-фази, IAPB-recommendations, ISSB-consolidation) — перед реальним контрактом верифікуй на первинному джерелі + carbon/ESG-юрист.
+> Призначення — orientation, не рішення. Стандарти рухаються поквартально (CCP-статуси, VCMI-версії, SBTi-фази, IAPB-recommendations, ISSB-consolidation) — перед реальним контрактом верифікуй на первинному джерелі + carbon/ESG-юрист.
 >
 > **Читати НАД:** [`carbon_registry_matrix`](carbon_registry_matrix.md) (metrology-gap-присуд + registry-matrix) — цей документ = **buyer-side integrity-шар ПОВЕРХ** registry-side registry-matrix. Registry-matrix відповідає «у який реєстр плагінитись»; тут — «яким integrity-планкам мусить відповідати кредит/претензія, щоб institutional-buyer МІГ його купити без репутаційного ризику». **Джерела-first:** [`R3_carbon_registries.md`](../research/R3_carbon_registries.md) · [`R4_biodiversity_credits.md`](../research/R4_biodiversity_credits.md).
 >
 > **Легенда впевненості:** 🟢 висока (офіц. стандарт-док / ≥2 незалежні джерела) · 🟡 середня (одне якісне джерело / trade-press) · 🔴 низька (paywall / суперечливо).
 >
-> **Наскрізний guardrail (не пом'якшую):** **SCC ≠ сертифікований carbon-credit.** Жоден integrity-стандарт нижче НЕ може бути задоволений сирою телеметрією вузла → визнаним кредитом. Усі вони оперують на **кредиті** (ICVCM/ISO) та **claim'і покупця** (VCMI/Oxford/SBTi). Наш трек — бути **MRV-data / permanence-шаром, що живить ЧУЖИЙ кредит**, який цим планкам відповідає. Тому колонка «наш стан» усюди = «SCC не задовольняє прямо; підсилює відповідність host-кредиту принципу X».
+> **Наскрізний guardrail (не пом'якшую):** жоден integrity-стандарт нижче НЕ може бути задоволений сирою телеметрією вузла → визнаним кредитом. Усі вони оперують на **кредиті** (ICVCM/ISO) та **claim'і покупця** (VCMI/Oxford/SBTi). Трек на випадок відродження — бути **MRV-data / permanence-шаром, що живить ЧУЖИЙ кредит**, який цим планкам відповідає. Тому колонка «наш стан» усюди = «не задовольняє прямо; підсилює відповідність host-кредиту принципу X».
 
 ---
 
 ## 0. Bottom-line наперед
 
-1. **Integrity-стандарти — це і є справжній gate, не реєстр.** Institutional-buyer 2025-26 не питає «з якого ти реєстру» — він питає «чи має кредит **CCP-label**, чи витримає **rating-агенцію** (BeZero/Sylvera/Calyx AAA-D), і чи дозволяє мені мій **claim-режим** (VCMI/Oxford/SBTi) взагалі його купити». Реєстр (registry-matrix) = supply-side integrity; цей документ = **demand-side integrity**, що вирішує, чи гроші взагалі прийдуть.
-
-2. **Найжорсткіша нова планка (🟢, свіжа):** **VCMI Claims Code v3.0 (квіт-2025) з 01.01.2026 вимагає CCP-approved АБО Article-6.4 кредити** для будь-якої Silver/Gold/Platinum-претензії ([VCMI](https://vcmintegrity.org/wp-content/uploads/2025/04/VCMI-Claims-Code-of-Practice-April-2025-Version-3.0.pdf)). Тобто «купити наш кредит без CCP» для VCMI-компанії стає майже неможливим уже. **CCP-eligibility — не nice-to-have, а de-facto перепустка на institutional-стіл.**
-
-3. **Найважча чесність (🟢, несуча для наративу):** під **SBTi Corporate Net-Zero Standard V2** (фінал 11.06.2026, чинний 01.02.2027) куплений forest-credit **НЕ рахується у science-based target** компанії — він каналізується у «climate contribution» / beyond-value-chain + нейтралізацію residual-емісій ПІСЛЯ досягнення net-zero ([SBTi](https://sciencebasedtargets.org/blog/deep-dive-the-role-of-carbon-credits-in-sbti-corporate-net-zero-standard-v2)). → **Найбільші (SBTi-committed) покупці купують наш клас кредиту як внесок, не як залік власних викидів.** Це стеля, яку треба назвати чесно — і водночас це не смерть попиту (climate-contribution-ринок реальний).
-
-4. **Metrology-gap незмінний наскрізь:** жодна планка §2–§5 не конвертує SCC у кредит. Наш enterprise-credible-трек — **vetted dMRV-data-provider / permanence-monitor** (§5), чиї дані живлять host-кредит, що проходить CCP (§2) + ISO 14064-3-верифікацію (§3). Тут з'явилися **справжні акредитаційні двері для нашої ролі**: GCC «Procedure for Approval of DMRV Solution Providers», Verra vetted-DSP, Isometric 300+ Science Network (§5).
-
-5. **Biodiversity-стрім (founder-scope: новий revenue ПОВЕРХ carbon):** [⊕ 2026-12-16: пункт монетизації BIZ.23 — у §🗄️ за ⚖️ 2026-12-15, рецепт відродження там] integrity-каркас тут — **IAPB Framework (21 принцип, COP16 жовт-2024) + BCA High-Level Principles (WEF, трав-2025)**. 🔴 **Несуче обмеження для монетизації:** **IAPB explicitly НЕ підтримує міжнародний biodiversity-offsetting — «compensation must be local-to-local and like-for-like»** ([IAPB](https://www.iapbiocredits.org/framework)). → Biodiversity-кредит **структурно не може продаватись як міжнародний offset** так, як carbon. Монетизація = **stewardship/contribution-модель**, не offset (⊕ 2026-11-04: «структурно не може» — у рамці IAPB і реєстрів, що на неї стали, §4.5; ринок загалом offset не забороняє, §4.1). Плюс акустичного каналу на вузлі в нас немає (пʼєзо зрізано ⚖️ 2026-09-29, [`02_01 §6`](../../02_01_Hardware_Architecture_and_BOM.md)), тож до єдиного живого acoustic-реєстру (Cercarbono/Savimbo ISBM) нести нам нічого — див. §4 + §8.
-
-6. **UA-Article-6-authorization (founder-scope) прямо зчеплений з CCP-принципом 8 «No double-counting».** UA-NDC покриває 100% LULUCF → forest-removal = prima-facie double-count проти власного NDC. **CCP-label вимагає розв'язаного double-counting** → UA-Article-6-pilot (18.06.2026), що визначає, чи потрібна authorization для voluntary-кредитів, — **на критичному шляху до будь-якого CCP/VCMI-grade кредиту з UA-лісу** (§3.3 + §8). Це найдешевша дія з найбільшим de-risk: прямий запит нац-focal-point (не web).
+🗄️ Зведення повторювало розділи нижче — знято; тіло — тег `pre-business-carbon-cut-2026-12-24`.
 
 ---
 
@@ -63,19 +53,19 @@ VERIFICATION-backbone→  ISO 14064-3 / -2 (§3) — незалежна валі
 | # | Принцип | Категорія | Дотик до SilkenNet |
 |---|---|---|---|
 | 1 | Effective governance | **Governance** | реєстр-рівень |
-| 2 | Tracking | Governance | on-chain registry-anchor (ARCH.5 [⊕ 2026-12-16: §🗄️]) — комплементарно |
+| 2 | Tracking | Governance | — (експорт у реєстр ARCH.5 — §🗄️) |
 | 3 | Transparency | Governance | continuous telemetry = сильний transparency-актив |
 | 4 | Robust independent 3rd-party validation & verification | Governance | ⚑ наш data-фід має пройти VVB (ISO 14064-3) |
 | 5 | **Additionality** | **Emissions Impact** | host-проєкт, не ми; наш permanence ≠ additionality (REDD+-пастка → registry-matrix) |
 | 6 | **Permanence** | Emissions Impact | per-tree телеметрія: втрату дерева видно як ТИШУ вузла із затримкою свіпу (тиша → повідомлення → польовий аудит), подію встановлює польовий аудит; реального часу немає — пʼєзо зрізано ⚖️ 2026-09-29 ([`02_01 §6`](../../02_01_Hardware_Architecture_and_BOM.md)) |
-| 7 | **Robust quantification** of reductions/removals | Emissions Impact | 🔴 **metrology-gap живе ТУТ** — SCC не квантифікує tCO₂e |
-| 8 | **No double-counting** | Emissions Impact | ⚑ **прямий зчеп з UA-Article-6** (§3.3, §8) |
-| 9 | Sustainable development benefits & safeguards | **Sustainable Dev** | — (acoustic co-benefit знято разом із пʼєзо, §8.1) |
+| 7 | **Robust quantification** of reductions/removals | Emissions Impact | 🔴 **metrology-gap живе ТУТ** — телеметрія вузла не квантифікує tCO₂e |
+| 8 | **No double-counting** | Emissions Impact | ⚑ **прямий зчеп з UA-Article-6** (§3.3) |
+| 9 | Sustainable development benefits & safeguards | **Sustainable Dev** | — (acoustic co-benefit знято разом із пʼєзо, §4.4) |
 | 10 | Contribution toward net-zero transition | Sustainable Dev | наратив-рівень |
 
 **Що робить кредит CCP-eligible/approved:** програма подає доказ відповідності всім 10 через Assessment Framework; ICVCM схвалює **Category of credits** (не окремий кредит), тоді програма ставить CCP-label. **Стан ринку:** програми, що покривають **~98% обсягу**, — CCP-Eligible; **30+ методологій** схвалено (nature/methane/removals); але лише **~10% реально виданих 2025 кредитів** несуть label ([CORSIA/Sylvera 2025](https://www.sylvera.com/blog/sylvera-state-of-carbon-credits-2025-market-shifts-from-volume-to-value)). **Чому критичний 2025-26:** rating-агенції + VCMI + procurement-політики де-факто зробили CCP мінімальним порогом; no-CCP-реєстри (Cercarbono/BioCarbon у registry-matrix) → institutional-дисконт/відмова.
 
-> **Наш стан по P7 (несуче):** CCP-принцип 7 «Robust quantification» — саме той, який SCC **не може задовольнити прямо**. Це не діра в нас, а точна локалізація: ми живимо P6 (Permanence — через тишу вузла, без реального часу) + P3 (Transparency) host-кредиту, а P7 лишається за remote-sensing-методологією реєстру. Продавати SCC як P7-quantification без methodology-ID = unbacked-baseline-claim класу Verra-2023.
+> **Наш стан по P7 (несуче):** CCP-принцип 7 «Robust quantification» — саме той, який телеметрія вузла **не може задовольнити прямо**. Це не діра в нас, а точна локалізація: живити можна P6 (Permanence — через тишу вузла, без реального часу) + P3 (Transparency) host-кредиту, а P7 лишається за remote-sensing-методологією реєстру. Продавати власну облікову одиницю як P7-quantification без methodology-ID = unbacked-baseline-claim класу Verra-2023.
 
 ### 2.2 VCMI Claims Code of Practice — планка claim'у покупця (🟢)
 
@@ -144,13 +134,13 @@ BeZero · Sylvera · Calyx Global конвергували на **8-точков
 - **UA прийняла Article-6-pilot 18.06.2026** (authorization/issuance/transfer + нацреєстр; **forestry — пріоритетний сектор**). 🔴 **Невідомо, чи вимагатиме authorization і для чисто voluntary (не-Стаття-6) кредитів** — Carbon Pulse за paywall.
 - **Host-country authorization creep** (прецедент Zimbabwe 2023) → приймаючі країни дедалі трактують ВЕСЬ carbon-export як такий, що потребує держ-sign-off.
 
-> **Зчеп integrity × UA (§8):** ланцюг = **CCP P8 (no double-count) → вимагає розв'язаного UA-NDC-overlap → залежить від UA-Article-6-authorization-режиму (невідомий) → без нього CCP-label (а отже й VCMI-claim) під питанням.** Тому U1 (authorization для voluntary?) — не «UA-адмін-дрібниця», а **вузол, що блокує весь carbon-integrity-стек для UA-лісу**. Дія: ⚖️ прямий запит Міндовкілля/нац-focal-point, НЕ web (registry-matrix §3.3, U1).
+> **Зчеп integrity × UA:** ланцюг = **CCP P8 (no double-count) → вимагає розв'язаного UA-NDC-overlap → залежить від UA-Article-6-authorization-режиму (невідомий) → без нього CCP-label (а отже й VCMI-claim) під питанням.** Тому U1 (authorization для voluntary?) — не «UA-адмін-дрібниця», а **вузол, що блокує весь carbon-integrity-стек для UA-лісу**. Закриває його прямий запит Міндовкілля/нац-focal-point, НЕ web (registry-matrix §3.3, U1) — ⛔ **відкладений ⚖️ founder 2026-08-29** з тригером, який тепер стоїть після відродження BIZ.9 (прочитання машини — 📌 рядка §🗄️ BIZ.9); підстави — [`mindovkillia_article6_request`](../outreach/mindovkillia_article6_request.md) §0.
 
 ---
 
 ## 4. Biodiversity-integrity стандарти (nascent) + biodiversity-монетизація стрім
 
-> **Founder-scope:** biodiversity-монетизація = **новий revenue-стрім ПОВЕРХ carbon** (заведено — [`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.23 [⊕ 2026-12-16: у §🗄️ за ⚖️ 2026-12-15, делеговано (архів вуглецевої четвірки, DOC-T.131) — відродження з першим вуглецевим платником, BIZ.27; монетизувати — лише з носієм fauna-виміру, HW.52 (рецепт — рядок BIZ.23)]), не заміна. Integrity-каркас тут на ~15 років молодший за carbon — «carbon market ~2008» (R4).
+> biodiversity-монетизація — **стрім ПОВЕРХ carbon**, не заміна: [`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.23, у §🗄️ за ⚖️ 2026-12-15 (відродження з першим вуглецевим платником, BIZ.27; монетизувати — лише з носієм fauna-виміру, HW.52). Integrity-каркас тут на ~15 років молодший за carbon — «carbon market ~2008» (R4).
 
 ### 4.1 IAPB Framework — планка №1 biodiversity (🟢)
 
@@ -185,7 +175,7 @@ TNFD = **disclosure-стандарт** (як carbon-reporting), не прийм�
 | **IPLC equity + local governance** | — | 🔴 UA-ліс 73% державний → governance через держлісгосп, не IPLC-схема (структурно інший) |
 | **Local-to-local, like-for-like** (IAPB) | — | ⚑ визначає монетизацію-модель = stewardship, не міжнародний offset |
 
-> **⚠️ Fauna-класу як виміру в нас більше немає — несуче, не пом'якшувати:** пʼєзо з Солдата зрізано ⚖️ 2026-09-29 ([`02_01 §6`](../../02_01_Hardware_Architecture_and_BOM.md)), TinyML на Солдаті паркується, тож integrity-заяви, що спирались на fauna як доказ біорізноманіття (§7-C, §8.1), знято. Звук — властивість ділянки, а не дерева; якщо колись знадобиться, його чесний носій — прилад Королеви ([`00_07`](../../00_07_Action_Plan_Tracker.md) HW.52 — далека опція, не план), і тоді застереження про польову валідність моделі (навчена на ESC-50-проксі, не на польових даних) повертається разом із ним.
+> **⚠️ Fauna-класу як виміру в нас більше немає — несуче, не пом'якшувати:** пʼєзо з Солдата зрізано ⚖️ 2026-09-29 ([`02_01 §6`](../../02_01_Hardware_Architecture_and_BOM.md)), TinyML на Солдаті паркується, тож integrity-заяви, що спирались на fauna як доказ біорізноманіття, знято. Звук — властивість ділянки, а не дерева; якщо колись знадобиться, його чесний носій — прилад Королеви ([`00_07`](../../00_07_Action_Plan_Tracker.md) HW.52 — далека опція, не план), і тоді застереження про польову валідність моделі (навчена на ESC-50-проксі, не на польових даних) повертається разом із ним.
 
 ### 4.5 Хто приймає stewardship/contribution-модель (звірено 2026-11-04, BIZ.23)
 
@@ -214,67 +204,37 @@ TNFD = **disclosure-стандарт** (як carbon-reporting), не прийм�
 | **GHG Protocol Land Sector & Removals Standard** (фінал v1.0 30.01.2026, чинний 01.01.2027) | Перший GHGP-стандарт для land/removals-обліку на **корпоративному рівні** ([GHGP LSR PDF](https://ghgprotocol.org/sites/default/files/2026-06/Land-Sector-and-Removals-Guidance-v1.0.pdf)) | ⚑ визначить, як **enterprise-покупець** обліковує land-removals у власному inventory (ISO 14064-1-суміжно) → формує попит на verifiable land-MRV-дані |
 | **ISO 14064-5:2025** (remote V&V) | Кодифікує дистанційну верифікацію | §3.1 — попутний вітер |
 
-> **Наш стан (несуче, позитивне):** на відміну від carbon-quantification (де metrology-gap закритий), **dMRV-provider-акредитація — це двері, які реально відчиняються** (GCC-procedure, Verra-vetting, Isometric-Certify). Тут наша безперервна телеметрія вузлів на конкретних деревах — **диференційований актив**, не претензія (permanence — лише через тишу вузла, без реального часу). Registry-export-surface у коді немає: єдиний написаний експорт (`PuroEarth::PassportService`/`RegistryApiService` `[MAINNET READY]` — мітка про наш код) знято зрізом W5, тож експорт — greenfield (ARCH.5; код — після PDD) [⊕ 2026-12-16: ARCH.5 — у §🗄️ трекера, ⚖️ founder 2026-12-16], а lineage-бандл MRV.1 написаний, проти реєстру не проганявся [⊕ 2026-12-16: нога прогону архівована слідом за ARCH.5, MRV.1 — §🗄️]. **Гейт — не код, а BIZ.9-методолог + institutional buyer + проходження vetting-процедури конкретного реєстру.**
+> **Наш стан (несуче, позитивне):** на відміну від carbon-quantification (де metrology-gap закритий), **dMRV-provider-акредитація — це двері, які реально відчиняються** (GCC-procedure, Verra-vetting, Isometric-Certify). Тут безперервна телеметрія вузлів на конкретних деревах — **диференційований актив**, не претензія (permanence — лише через тишу вузла, без реального часу). Експорту в реєстр у коді немає (registry-matrix §1.3). **Гейт — не код, а BIZ.9-методолог + institutional buyer + проходження vetting-процедури конкретного реєстру.**
 
 ---
 
 ## 6. Master gap-analysis (стандарт × вимога × наш metrology-gap-стан × дія)
 
-| Стандарт | Ключова вимога | Наш metrology-gap-стан | Що робити для enterprise-credibility |
-|---|---|---|---|
-| **ICVCM CCP** (§2.1) | P7 Robust quantification tCO₂e | 🔴 SCC НЕ квантифікує — gap живе тут | Не претендувати на P7; вести пілот під CCP-eligible реєстр (host робить P7), живити P3/P6 |
-| **ICVCM CCP P8** | No double-counting | ⚑ UA-NDC-overlap невирішений | ⚖️ запит UA-focal-point (U1) — блокує весь стек |
-| **VCMI Claims Code** (§2.2) | з 01.01.2026 CCP-approved/Art-6.4 кредити | SCC не є ні тим, ні тим | CCP-eligibility реєстру = вхідний квиток; уникати no-CCP-реєстрів |
-| **Oxford Principles** (§2.3) | durable removals для residual | живий ліс = нижча durability | вести ARR/IFM+permanence; durable-half = Puro biochar death-path |
-| **SBTi CNZS V2** (§2.4) | offset ≠ target-залік; лише contribution | наш клас = climate-contribution | frame чесно: «фінансуй permanence як внесок», НЕ «обнуль свій target» |
-| **Rating-агенції** (§2.5) | AAA-D scrutiny, permanence-risk | continuous permanence = новий сигнал | продати rating-uplift host-кредиту (permanence-компонент) |
-| **ISO 14064-2/-3** (§3.1) | verifiable baselines + VVB | data мусить бути verifiable, не на віру | будувати data-фід під ISO 14064-3-audit; 14064-5:2025 = вітер |
-| **Corresponding Adj / CORSIA** (§3.2) | CA+LoA для compliance/top-tier | залежить від UA-режиму | не хардкодити; U1-запит |
-| **IAPB Framework** (§4.1) | local-to-local, no intl offset; 3rd-party verif | biodiversity = stewardship-модель | монетизація як local contribution, не intl offset |
-| **BCA High-Level Principles** (§4.2) | measured/durable/additional outcome | акустичного виміру немає — пʼєзо зрізано (§4.4) | — (прилад ділянки — далека опція, не план) |
-| **Cercarbono/Savimbo ISBM** (§4.4) | 56 indicator species | 🔴 акустики на вузлі немає | на радар лише як ринковий факт |
-| **TNFD/ISSB** (§4.3) | nature-disclosure (demand-side) | — | демонструвати як data-provider TNFD-звітності |
-| **GCC dMRV-provider approval** (§5) | pre-vetting sensor-провайдера | ⭐ наша роль сюди лягає | пройти vetting-процедуру конкретного реєстру |
+🗄️ Таблиця зводила «наш стан» із §2–§5 — знято; тіло — тег `pre-business-carbon-cut-2026-12-24`.
 
 ---
 
 ## 7. Позиціювання: SCC=Condition + MRV-service — чесно й enterprise-attractive
 
-**Синтез:** усі integrity-стандарти сходяться на одному — **enterprise-цінність SilkenNet НЕ в емісії кредиту, а в data/permanence-шарі, що робить ЧУЖИЙ кредит більш integrity-defensible.** Це не применшення — це рівно те, за що ринок 2025-26 платить премію.
-
-1. **SCC = Condition/Proof-of-Growth-токен** (homeostasis), НЕ сертифікований tCO₂e. Спертися на «Condition Coin»-прочитання (вже латентне в каноні [`02_06 §7`](../../02_06_Unit_Economics_and_BOM.md)). «2000 SCC = 1 tCO₂» on-chain = **внутрішня облікова конвенція** (дзеркало SSOT → [`00_04 §3`](../../00_04_Nature_as_a_Service_Contracts.md); правити там), не CCP/VCMI-визнаний кредит. — не пом'якшую (guardrail).
-
-2. **Enterprise-pitch-каркас (чесні value-props, жоден не претендує на quantification):**
-   - **(A) Permanence-monitor** — per-tree телеметрія живить CCP-P6: втрату дерева видно як ТИШУ вузла із затримкою свіпу (тиша → повідомлення → польовий аудит), подію встановлює польовий аудит, не сенсор. Реального часу немає — пʼєзо з вузла зрізано ⚖️ 2026-09-29 ([`02_01 §6`](../../02_01_Hardware_Architecture_and_BOM.md)).
-   - **(B) Transparency/ground-truth data-layer** — continuous per-tree telemetry живить CCP-P3 + ISO 14064-2-моніторинг + TNFD-disclosure host-проєкту.
-   - **(C) Biodiversity co-benefit evidence** — ⛔ знято: acoustic soundscape трималась на пʼєзо вузла, якого більше немає (§4.4). Прилад ділянки на Королеві ([`00_07`](../../00_07_Action_Plan_Tracker.md) HW.52) — лише далека опція, не план і не value-prop.
-
-3. **Honesty-корекція класу «in-silico ≠ TRL 4»:** диференціює, не применшує. Наша цінність там, де integrity-стандарти найголодніші до нових доказів (permanence, transparency) і де remote-sensing-реєстри сліпі.
-
-4. **Enterprise-attractive frame:** «Ми не просимо вас довіритись нашому числу. Ми даємо вашому CCP-labelled, ISO-14064-verified кредиту continuous permanence-proof, якого не має жоден інший проєкт — те, за що BeZero/Sylvera дають rating-uplift, а VCMI/Oxford вимагають як environmental-integrity.» — це продаж **integrity-enhancement**, не carbon-quantification.
+🗄️ Токен SCC знято (присуд фасаду 2026-12-01, [`00_01 §1`](../../00_01_Vision_Mission_and_Roadmap.md); ⚖️ «П4 — W1», [`01_03 §4`](../../01_03_Node_Rulings.md)), а D-MRV-моніторинг за плату знято тим самим присудом ([`00_01 §5`](../../00_01_Vision_Mission_and_Roadmap.md)); тіло — тег `pre-business-carbon-cut-2026-12-24`. Трек на випадок відродження — [`carbon_registry_matrix`](carbon_registry_matrix.md) §1.3.
 
 ---
 
 ## 8. Явні перетини (founder scope-refinement) — integrity-стандарти × нові items
 
-> Founder: де BCA/IAPB (biodiversity-integrity) чи CCP/VCMI (carbon-integrity) торкаються biodiversity-стріму або UA-Article-6-authorization — познач явно.
+🗄️ Перетини повторювали §2–§4 — знято; тіло — тег `pre-business-carbon-cut-2026-12-24`.
 
 ### 8.1 CCP/VCMI (carbon-integrity) × biodiversity-стрім
 
-- **CCP-принцип 9 «Sustainable development benefits & safeguards» — міст був, приладу під ним більше немає.** Він тримався на acoustic-biodiversity-шарі вузла, а пʼєзо зрізано ⚖️ 2026-09-29 ([`02_01 §6`](../../02_01_Hardware_Architecture_and_BOM.md)), тож P9-підсилення host-кредиту ми не заявляємо (§4.4). Сама структура мосту — biodiversity входить у carbon-integrity-frame як co-benefit ДО окремого biodiversity-кредиту — лишається ринковим фактом, а не нашою пропозицією.
-- **CCP не сертифікує biodiversity** (carbon-only-стандарт) — тому biodiversity-стрім потребує ОКРЕМОГО каркасу (IAPB/BCA §4), не CCP. Не плутати планки.
-- **VCMI/SBTi-стеля дзеркалиться в biodiversity:** як SBTi робить carbon-credit «contribution, не залік», так IAPB робить biodiversity-credit «local stewardship, не intl offset» (§4.1). Один honesty-клас — обидва стріми продають **внесок**, не обнулення.
+Живе те, чого немає вище: **CCP не сертифікує biodiversity** (carbon-only-стандарт) — biodiversity-стрім потребує ОКРЕМОГО каркасу (IAPB/BCA §4), не CCP; а CCP-принцип 9 «Sustainable development benefits & safeguards» дає biodiversity увійти в carbon-integrity-frame як co-benefit ДО окремого biodiversity-кредиту — це ринковий факт, а не наша пропозиція: приладу під нього немає (§4.4).
 
 ### 8.2 BCA/IAPB (biodiversity-integrity) × biodiversity-монетизація
 
-- **IAPB «local-to-local, like-for-like, no intl offsetting» = визначальне обмеження монетизації-моделі** (§4.1). Заведений item biodiversity-монетизації ([`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.23 [⊕ 2026-12-16: пункт у §🗄️; у п. (2) його рецепта відродження stewardship стоїть як наш вибір рівня integrity, а не єдина можлива модель — §4.1 ⊕ 2026-11-04]) мусить нести це в архітектурі з першого дня: revenue-модель = stewardship/contribution-фінансування, не offset-продаж за кордон.
-- **BCA «durable + additional outcome» + незалежна верифікація** — виміру під це в нас немає (§4.4): акустику вузла знято, тож ЗАРАЗ ні co-benefit (§8.1), ні BCA-grade кредиту. Шлях, якщо колись, починається з приладу ділянки ([`00_07`](../../00_07_Action_Plan_Tracker.md) HW.52 — далека опція, не план), а не з розширення моделі.
+→ §4.1 і рецепт відродження BIZ.23 (§🗄️ трекера, [`00_07`](../../00_07_Action_Plan_Tracker.md)).
 
 ### 8.3 CCP/VCMI (carbon-integrity) × UA-Article-6-authorization
 
-- **CCP-принцип 8 «No double-counting» = прямий зчеп** (§3.3). Ланцюг: CCP-label вимагає розв'язаного double-count → UA-100%-LULUCF-NDC створює overlap → розв'язок залежить від UA-Article-6-authorization-режиму (18.06.2026, невідомий для voluntary) → **без ясності CCP-label (і VCMI-claim, що його вимагає з 01.01.2026) під питанням для UA-лісу.**
-- **Практично:** U1 (чи потрібна authorization для voluntary UA-кредитів) — не адмін-дрібниця, а **вузол, що ґейтить весь carbon-integrity-стек**. Найдешевша найвища-leverage дія — прямий запит Міндовкілля/нац-focal-point (не web) — ⛔ **ВІДКЛАДЕНА ⚖️ founder 2026-08-29 з тригером** (реальний ліс АБО контрагент-оператор; [`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.9 [⊕ 2026-12-16: BIZ.9 — у §🗄️; тригер тепер стоїть після його відродження — пускач перший вуглецевий платник, BIZ.27 (прочитання машини — 📌 рядка §🗄️ BIZ.9)]): «0 грн» правдиве лише в грошах.
-- **Biodiversity × UA:** biodiversity-кредит НЕ несе Article-6-CA-навантаження (CA — carbon-механізм) — але несе IAPB local-to-local-обмеження + UA-держлісгосп-governance (73% держвласність) замість IPLC-схеми. Різні планки, обидві реальні.
+→ §3.3; biodiversity-кредит Article-6-CA-навантаження НЕ несе — §4.1.
 
 ---
 
