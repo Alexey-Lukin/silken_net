@@ -87,7 +87,7 @@ RSpec.describe "Причина відмови видима у справжньо
     page.driver.browser.on(:request) do |request|
       next request.continue unless request.method == "POST"
 
-      request.respond(responseCode: status, responseHeaders: { "Content-Type" => "text/html" }.merge(headers),
+      request.respond(responseCode: status, responseHeaders: { "Content-Type" => "text/html" }.merge(headers).compact,
                       body: "<!doctype html><title>edge</title><h1>edge</h1>")
     end
   end
@@ -114,6 +114,23 @@ RSpec.describe "Причина відмови видима у справжньо
   end
 
   def refusal_on(field) = find_field(field).evaluate_script("this.validationMessage")
+
+  # На чужу сторінку Turbo перезавантажував форму разом з уведеним, а на JSON — мовчав: людина або писала все наново, або
+  # тиснула ще й ще. Ліміт просить повторити згодом, отже форма мусить дочекатись; проксі не знає, чи дійшов запит до сервера.
+  { 429 => /too many requests/i, 504 => /not known whether the request got through/i }.each do |status, word|
+    it "лишає введене й каже, що сталося, коли замість застосунку відповів край (#{status})" do
+      tree = create(:tree, cluster: create(:cluster, organization: organization))
+      sign_in_as(admin, password: password)
+      visit_ok "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{tree.id}"
+      fill_in "maintenance_record[notes]", with: "Bark intact, sensor head reseated."
+      edge_answers(status, "Retry-After" => ("60" if status == 429))
+
+      within("main") { click_button(type: "submit") }
+
+      expect(page).to have_css("#flash_assertive", text: word)
+      expect(page).to have_field("maintenance_record[notes]", with: "Bark intact, sensor head reseated.")
+    end
+  end
 
   # «Назад» малює сторінку зі знімка Turbo, сервера не питаючи: плашка про давню дію зʼявлялась знову — і знову
   # перебивала скрінрідер. Регіон при цьому мусить лишитись: порожній він теж частина контракту.

@@ -26,15 +26,27 @@ function say(template) {
   document.getElementById("flash_assertive").append(notice)
 }
 
+// Формі відповів не застосунок, а край перед ним: проксі не дочекався сервера або ліміт запитів просить повторити
+// згодом (`Retry-After`). Сторінка там чужа — Turbo на неї міняє нашу або перезавантажує її, і введене зникає.
+function edgeAnswer(response) {
+  if (response?.statusCode > 500) return "submission_lost"
+  if (response?.header("Retry-After")) return "submission_refused"
+}
+
+document.addEventListener("turbo:before-fetch-response", (event) => {
+  if (event.target.matches("form") && edgeAnswer(event.detail.fetchResponse)) event.preventDefault()
+})
+
 // Запит форми не дійшов: Turbo лише пише в консоль і знову вмикає кнопку, тож людина йшла, вважаючи дію
 // виконаною, або тиснула наосліп. Перечитування сторінки цієї плашки не змиває — відповіді на натискання в ній
 // немає; знімає її наступна форма або відхід зі сторінки.
 // ⛔ Не `turbo:fetch-request-error`: та подія летить і на передзавантаження посилання під курсором.
-document.addEventListener("turbo:submit-end", ({ detail: { error } }) => {
+document.addEventListener("turbo:submit-end", ({ detail: { error, fetchResponse } }) => {
   submitting = false
   notice?.remove()
-  if (error) {
-    say("submission_lost")
+  const unanswered = error ? "submission_lost" : edgeAnswer(fetchResponse)
+  if (unanswered) {
+    say(unanswered)
     notice.removeAttribute("data-turbo-temporary")
     notice.addEventListener("turbo:before-morph-element", (event) => event.preventDefault())
   } else if (behind) catchUp()
