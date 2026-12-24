@@ -30,9 +30,10 @@ RSpec.describe "scripts/homoglyph_check.rb" do # rubocop:disable RSpec/DescribeC
     expect(status).to eq(1)
   end
 
-  # Ціле чуже стебло завжди має літеру без двійника — цим навмисний гібрид і відрізняється від описки.
+  # Ціле чуже стебло має літеру без двійника — цим навмисний гібрид і відрізняється від описки.
+  # Абревіатура може її не мати, тож закінчення до неї пишуть через дефіс.
   it "мовчить на навмисних гібридах корпусу" do
-    expect(run_over("docs/a.md" => "callerів guardами legalізовано specмапу\n").first).to eq(0)
+    expect(run_over("docs/a.md" => "callerів guardами legalізовано specмапу API-шний\n").first).to eq(0)
   end
 
   it "не читає вкладених робочих копій" do
