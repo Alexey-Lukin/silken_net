@@ -76,7 +76,7 @@ PLAN = """\
 
 SYMBOLS = ("g_ccm_selftest_failed", "g_sym_selftest_failed")
 BME_SYMBOLS = ("g_bme280_post_rc", "g_bme280_post_t_centi", "g_bme280_post_p_pa",
-               "g_bme280_post_rh_q10", "g_bme280_post_vpd")
+               "g_bme280_post_rh_q10", "g_bme280_post_vpd", "g_bme280_bus_errors")
 BME_RC = {1: "POST не біг", -1: "NACK / збій шини", -2: "chip-id ≠ 0x60 — не BME280",
           -3: "конверсія не скінчилась у бюджет", -4: "конверсії не було (скид-патерн)"}
 LEFTOVER = "у SRAM не результат POST, а залишок завантажувача CubeProgrammer: RST, ≥ 5 с і повторити"
@@ -135,6 +135,8 @@ def verdict_bme(v: dict[str, int]) -> tuple[int, str]:
     # паспортні діапазони BST-BME280-DS001 §1.1: −40…+85 °C · 300…1100 гПа · 0…100 %RH; індекс 0 = сентинел
     if not (-40 <= t <= 85 and 300 <= p_hpa <= 1100 and 0 <= rh <= 100 and idx >= 1):
         return 1, f"FAIL: значення поза паспортним діапазоном — {shown}"
+    if v["g_bme280_bus_errors"] != 0:            # Bme280_Sense повторює замір сам і збій ховає
+        return 1, f"FAIL: датчик відповів лише з повтору — шина на межі (дріт, підтяжка, довжина) — {shown}"
     return 0, f"PASS (діапазон): {shown} — звір із кімнатним еталоном"
 
 
@@ -157,10 +159,11 @@ def self_check() -> int:
     assert not sram_survives_reset(0x3DFFF0AA)  # те саме з SRAM_RST = 0
     assert sram_survives_reset(r32_word("0x58004020 : BFFFF0AA", FLASH_OPTR))  # біт 31 → int32 < 0
     ok = {"g_bme280_post_rc": 0, "g_bme280_post_t_centi": 2508, "g_bme280_post_p_pa": 100653,
-          "g_bme280_post_rh_q10": 47445, "g_bme280_post_vpd": 80}
+          "g_bme280_post_rh_q10": 47445, "g_bme280_post_vpd": 80, "g_bme280_bus_errors": 0}
     assert verdict_bme(ok)[0] == 0
     assert verdict_bme({**ok, "g_bme280_post_rc": 1})[0] == 3
     assert verdict_bme({**ok, "g_bme280_post_rc": -2})[0] == 1
+    assert verdict_bme({**ok, "g_bme280_bus_errors": 1})[0] == 1
     assert verdict_bme({**ok, "g_bme280_post_rc": -4})[0] == 1
     assert verdict_bme({**ok, "g_bme280_post_rc": 111888})[0] == verdict_bme({**ok, "g_bme280_post_rc": -5})[0] == 3
     assert verdict_bme({**ok, "g_bme280_post_vpd": 0})[0] == 1

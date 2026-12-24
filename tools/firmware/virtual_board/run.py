@@ -177,7 +177,7 @@ def scene_selftest(d: Path, build: Path) -> list[str]:
     elf, b, bad = ElfImage(path), Board(d / "vboard", path), []
     b.run(1.5)                                   # раніше результату ще немає: POST біжить після старту
     for name, want in (("g_ccm_selftest_failed", 0), ("g_sym_selftest_failed", 0), ("g_bme280_post_rc", 0),
-                       ("g_bme280_post_t_centi", TEMP_CENTI)):
+                       ("g_bme280_bus_errors", 0), ("g_bme280_post_t_centi", TEMP_CENTI)):
         if (got := b.word(elf, name)) != want:
             bad.append(f"{name} = {got}, має бути {want}")
     return bad + done(b)

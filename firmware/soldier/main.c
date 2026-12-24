@@ -534,7 +534,13 @@ static void Standby_Load_Pulls(void)
 }
 static void Standby_Pull_Config(void)        { HAL_PWREx_EnablePullUpPullDownConfig(); }   // APC = 1
 static void Standby_No_Sram_Retention(void)  { HAL_PWREx_DisableSRAMRetention(); }        // RRS = 0
-static void Standby_Clear_Wakeup(void)       { __HAL_PWR_CLEAR_FLAG(PWR_FLAG_WU); }
+static void Standby_Clear_Wakeup(void)   // невгашений прапорець — і вхід у сон пропускається мовчки (RM0461 §5.4.10, табл. 46)
+{
+    __HAL_PWR_CLEAR_FLAG(PWR_FLAG_WU);
+    __HAL_PWR_CLEAR_FLAG(PWR_FLAG_WPVD);
+    __HAL_PWR_CLEAR_FLAG(PWR_FLAG_WRFBUSY);
+    WRITE_REG(RTC->SCR, RTC_SCR_CWUTF);
+}
 static void Standby_Enter_Hw(void)           { HAL_SuspendTick(); HAL_PWR_EnterSTANDBYMode(); HAL_ResumeTick(); }   // живий SysTick під зондом — HardFault (ES0506 §2.2.9); тік вертається, лише коли сон не настав
 // Поля — іменами: усі вони `void (*)(void)`, і переставлені позиційні записи компілювались би мовчки.
 static const SilkenStandbyOps g_standby_ops = {
