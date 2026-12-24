@@ -45,6 +45,22 @@ RSpec.describe Auditable do
       expect(attrs["auditable_id"]).to eq(org.id)
     end
 
+    # Черга `low` остання в строгому порядку, тож рядок лягає в журнал коли завгодно після дії — а хеш
+    # запечатує мітку назавжди.
+    it "stamps the row with the moment of the action, not of the queue drain" do
+      org = create(:organization)
+      human = create(:user, organization: org)
+      acted_at = Time.utc(2026, 12, 24, 10, 0, 0, 123_456)
+
+      travel_to(acted_at, with_usec: true) do
+        host.record_audit_trail!(action: "probe", organization_id: org.id, auditable: nil, user_id: human.id)
+      end
+      travel_to(acted_at + 2.days) { AuditLogWorker.drain }
+
+      expect(AuditLog.where(action: "probe").sole.created_at).to eq(acted_at)
+      expect(AuditLog.verify_chain_integrity(org.id)).to eq(valid: true, verified_count: 1)
+    end
+
     it "skips with a WARN when no actor is resolvable (chain requires a user)" do
       oracle.sessions.destroy_all
       oracle.destroy!

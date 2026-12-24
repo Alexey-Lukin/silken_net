@@ -45,7 +45,9 @@ module Auditable
         auditable_id: auditable&.id,
         ip_address: ip_address,
         user_agent: user_agent,
-        metadata: with_acting_context(metadata)
+        metadata: with_acting_context(metadata),
+        # Мить ДІЇ: воркер дійде до рядка коли завгодно пізніше, а хеш запечатає мітку назавжди.
+        created_at: Time.current.iso8601(6)
       }
     )
   end
