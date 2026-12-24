@@ -484,18 +484,27 @@ DOC_SECTION_REF   = %r{(\d\d_\d\d)(?:_[A-Za-z][A-Za-z0-9_]*)?(?:\.md)?`?\s*((?:�
     # iterate the PARSED set). They then check blind and stay GREEN on a corrupted file — the
     # same false-green shape a glued table row produces. Not hypothetical: an editing accident
     # glued away 00_07's H1 and left DOC-T.48 stranded above every section for a whole commit
-    # (225 of 226 items parsed; both doc gates green). Mirror-guard: re-scans with the SAME
-    # `####` predicate `parse` uses, so it stays self-consistent with what it protects.
+    # (225 of 226 items parsed; both doc gates green).
+    #
+    # Судить РЯДОК, а не ID: заголовок, якого регекс ID не читає (кирилична літера, `⊕` попереду,
+    # `###`), випадає і з `parse`, і з будь-якої звірки тим самим регексом. Тож у секції реєстру
+    # кожен заголовок, глибший за `## `, мусить прочитатись парсером.
     def self.orphan_item_violations(markdown = File.read(DEFAULT_PATH))
-      seen = parse(markdown).map(&:id)
+      in_registry = false
       in_fence = false
       markdown.each_line.with_object([]) do |line, bad|
         in_fence = !in_fence if line.lstrip.start_with?("```")
         next if in_fence
-        next unless (m = line.match(ANY_ITEM_HEAD))
-        next if seen.include?(m[1])
 
-        bad << "#{m[1]} — `#### ` item outside any `## §NN` registry section → invisible to every tracker gate"
+        if line.start_with?("## ")
+          in_registry = line.match?(REGISTRY_SECTION) && !line.match?(SKIP_SECTION)
+        elsif in_registry
+          next if line.match?(ITEM_HEAD) || !line.match?(/\A\#{3,6}/)
+
+          bad << "«#{line.strip[0, 60]}» — парсер не читає заголовка (форма `#### ID — назва`) → invisible to every tracker gate"
+        elsif line.start_with?("#### ")
+          bad << "«#{line.strip[0, 60]}» — `#### ` item outside any `## §NN` registry section → invisible to every tracker gate"
+        end
       end
     end
 

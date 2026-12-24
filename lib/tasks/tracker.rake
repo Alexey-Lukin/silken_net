@@ -79,12 +79,13 @@ namespace :tracker do
       puts "  section↔home mismatches (#{home.size}) — item canon-ref ≠ its §NN section module:"
       home.each { |h| puts "    - #{h}" }
     end
-    # [DOC-T.49] pre-section orphan — HARD: an item outside every registry section is
-    # invisible to the parser, so all gates above it check blind and stay green. (00_06 §3.)
+    # [DOC-T.49] item visibility — HARD: an item outside every registry section, or one whose
+    # heading the ID regex cannot read, is invisible to the parser, so all gates above it check
+    # blind and stay green. (00_06 §3.)
     if orphan.empty?
       puts "  item visibility:  every #### item sits inside a registry section (parser sees all) ✓"
     else
-      puts "  ORPHANED items (#{orphan.size}) — outside any registry section, INVISIBLE to every gate above:"
+      puts "  INVISIBLE items (#{orphan.size}) — the parser never saw them, so no gate above judged them:"
       orphan.each { |o| puts "    - #{o}" }
     end
     if inbound.empty?

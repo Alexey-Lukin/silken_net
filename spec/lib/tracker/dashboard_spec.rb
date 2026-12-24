@@ -667,6 +667,27 @@ RSpec.describe Tracker::Dashboard do
         .to contain_exactly(a_string_matching(/GHOST\.1.*invisible/))
     end
 
+    # Заголовок, якого регекс ID не читає, випадає і з парсера, і зі звірки тим самим регексом:
+    # пункт без WHO, стадії та Стану проходив би зеленим, а ноги його приписувались сусідові згори.
+    {
+      "кирилична літера в ID" => "#### НW.9 — x",
+      "знак перед ID" => "#### ⊕ HW.9 — x",
+      "ID без крапки" => "#### HW9 — x",
+      "немає назви" => "#### HW.9",
+      "зайвий рівень" => "##### HW.9 — x",
+      "бракує рівня" => "### HW.9 — x",
+      "немає пробілу" => "####HW.9 — x"
+    }.each do |axis, heading|
+      it "називає нечитаний заголовок у секції реєстру: #{axis}" do
+        expect(described_class.orphan_item_violations("## §03a · Firmware\n#{heading}\n- **P0** · 🤖\n"))
+          .to contain_exactly(a_string_including(heading, "не читає"))
+      end
+    end
+
+    it "мовчить про `### ` поза секціями реєстру — там це не пункт" do
+      expect(described_class.orphan_item_violations("## 🚦 Critical Path\n### ⛓️ Кластери\n#{md}")).to be_empty
+    end
+
     it "ignores a #### heading inside a fenced code block" do
       fenced = "#{md}## §06 · Deploy\n```\n#### FAKE.1 — example inside a fence\n```\n"
       expect(described_class.orphan_item_violations(fenced)).to be_empty
