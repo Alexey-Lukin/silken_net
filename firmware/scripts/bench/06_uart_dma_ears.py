@@ -157,7 +157,7 @@ def main() -> int:
         import serial  # type: ignore
         from pyocd.core.helpers import ConnectHelper  # type: ignore
     except ImportError as exc:
-        print(f"❌ бракує інструмента ({exc.name}) — pip install pyserial pyocd; або --plan")
+        print(f"❌ у {sys.executable} немає {exc.name} — RUNBOOK §0, рядок «Python»; або --plan")
         return 2
 
     session = ConnectHelper.session_with_chosen_probe(

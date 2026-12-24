@@ -223,7 +223,7 @@ def main() -> int:
     try:
         from pyocd.core.helpers import ConnectHelper  # type: ignore
     except ImportError:
-        print("❌ pyocd не встановлено (pip install pyocd) — або --plan")
+        print(f"❌ у {sys.executable} немає pyocd — RUNBOOK §0, рядок «Python»; або --plan")
         return 2
 
     out = args.out or f"bench_lse_drift_{int(time.time())}.csv"

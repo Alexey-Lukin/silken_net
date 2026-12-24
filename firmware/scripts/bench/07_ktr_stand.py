@@ -19,7 +19,7 @@
 продавця; офіційний масштаб дає прохід під індикатором (аркуш §3 крок 3: головка штовхає шток, зсув міряє індикатор 1МИГЦ).
 ✅ — лише коли рядки є і всі з кодом 0: час, що минув, сам нічого не доводить. Чи пройшов датчик, каже аркуш, не галочка.
 
-Залежність: pip install pyserial (Python 3.9 теж — пряму рахує сам скрипт)
+Залежність: pyserial — RUNBOOK §0, рядок «Python» (Python 3.9 теж — пряму рахує сам скрипт)
 Суха репетиція циклу проти консолі образу: `make -C firmware/test ktr_stand`
 (firmware/test/ktr_stand_parity.py) — без плати й без pyserial.
 """
@@ -140,7 +140,8 @@ def run(ser, writer, fh, args, rows: list[dict]) -> int:
         if not warned and now - last_m > max(SILENCE_S, 2.5 * args.interval):
             print("⚠️  плата мовчить — натисни RST, на дереві — кнопку на сервісному шнурі (плата з ключами чи з циклом "
                   "запису після вікна консоль закриває); двічі не допомогло, "
-                  "а перед цим стирали сторінки через SWD — зніми живлення повністю")
+                  "а перед цим стирали сторінки через SWD — зніми живлення повністю. ⛔ На дереві живлення НЕ знімати: "
+                  "воно скидає календар логера")
             warned = True
         buf += ser.read(256)
         while b"\n" in buf:
@@ -195,7 +196,7 @@ def main() -> int:
     try:
         import serial  # type: ignore
     except ImportError:
-        print("❌ pyserial не встановлено (pip install pyserial) — або --plan")
+        print(f"❌ у {sys.executable} немає pyserial — RUNBOOK §0, рядок «Python»; або --plan")
         return 1
 
     rows: list[dict] = []

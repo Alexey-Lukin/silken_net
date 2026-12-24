@@ -153,7 +153,7 @@ def main() -> int:
     try:
         import serial  # type: ignore
     except ImportError:
-        print("❌ pyserial не встановлено (pip install pyserial) — або --plan")
+        print(f"❌ у {sys.executable} немає pyserial — RUNBOOK §0, рядок «Python»; або --plan")
         return 2
 
     if not args.golden.exists():
