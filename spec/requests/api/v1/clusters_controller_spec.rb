@@ -133,8 +133,7 @@ RSpec.describe Api::V1::ClustersController, type: :request do
     end
 
     it "keeps a fire that recurred in an old alert among the five latest" do
-      create(:ews_alert, :fire, cluster: own_cluster, created_at: 40.days.ago, message_key: "fire_recurred",
-                                message_params: { temperature_c: 85, fire_limit: 60, crossed_at: 1.hour.ago.utc.iso8601 })
+      create(:ews_alert, :fire_recurred, cluster: own_cluster, created_at: 40.days.ago)
       create_list(:ews_alert, 5, cluster: own_cluster, tree: nil, created_at: 2.days.ago)
 
       get "/clusters/#{own_cluster.id}", headers: html_headers

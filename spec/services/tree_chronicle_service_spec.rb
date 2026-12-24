@@ -363,8 +363,7 @@ RSpec.describe TreeChronicleService do
     let(:first_fire) { Time.utc(2026, 7, 3, 8) }
     let(:second_fire) { Time.utc(2026, 8, 14, 10, 5) }
     let!(:alert) do
-      create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: first_fire, message_key: "fire_recurred",
-                                message_params: { temperature_c: 85, fire_limit: 60, crossed_at: second_fire.iso8601 })
+      create(:ews_alert, :fire_recurred, cluster: cluster, tree: tree, created_at: first_fire, crossed_at: second_fire)
     end
 
     def entries(type) = described_class.call(tree: tree)[:entries].select { |entry| entry.event_type == type }

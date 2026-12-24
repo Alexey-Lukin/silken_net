@@ -365,24 +365,17 @@ RSpec.describe EwsAlert, type: :model do
       end
     end
 
+    # Чотири рядки, на яких розходяться всі хибні ключі: народження рядка, час події й пізніше з цих двох.
     describe ".latest_first" do
-      it "puts a fire that recurred in an old row above the rows born after it" do
-        recurred = create(:ews_alert, :fire, created_at: 40.days.ago, message_key: "fire_recurred",
-                          message_params: { temperature_c: 85, fire_limit: 60, crossed_at: 1.hour.ago.utc.iso8601 })
-        younger = create(:ews_alert, created_at: 2.days.ago)
+      it "orders by the moment people were told, whatever the row or the fire is dated by" do
+        plain = create(:ews_alert, created_at: 3.days.ago)
+        recurred = create(:ews_alert, :fire_recurred, created_at: 9.days.ago, crossed_at: 2.days.ago)
+        late = create(:ews_alert, :fire, created_at: 1.day.ago, message_params: { crossed_at: 4.days.ago.utc.iso8601 })
+        late_recurred = create(:ews_alert, :fire_recurred, created_at: 8.days.ago, crossed_at: 6.days.ago, announced_at: 1.hour.ago)
 
-        expect(described_class.latest_first).to eq([ recurred, younger ])
-      end
-
-      # Порядок рахує SQL, дату друкує Ruby: розійдись вони — рядок стояв би не там, де каже його власний час.
-      it "agrees with #occurred_at on every row, whatever offset the moment is written in" do
-        create(:ews_alert, created_at: 3.days.ago)
-        create(:ews_alert, :fire, created_at: 9.days.ago, message_params: { crossed_at: 2.days.ago.iso8601 })
-        create(:ews_alert, :fire, created_at: 1.day.ago,
-                                  message_params: { crossed_at: 4.days.ago.in_time_zone("Asia/Tokyo").iso8601 })
-
-        moments = described_class.latest_first.map(&:occurred_at)
-        expect(moments).to eq(moments.sort.reverse)
+        ordered = described_class.latest_first
+        expect(ordered).to eq([ late_recurred, late, recurred, plain ])
+        expect(ordered.map(&:announced_at)).to eq(ordered.map(&:announced_at).sort.reverse) # SQL і Ruby — одне правило
       end
     end
   end

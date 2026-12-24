@@ -138,7 +138,7 @@ RSpec.describe Api::V1::DashboardController, type: :request do
       # відповідність набору ЦЬОМУ списку, а не складу `fetch_recent_events`. Дрейф
       # між ними лишається людською відповідальністю — сигнал у домен, якого стрічка
       # більше не показує, тут зелений. Статичного гейта на цю вісь немає: склад
-      # стрічки — рантайм-масив із трьох ORM-ланцюгів, і жоден екстрактор не виводить
+      # стрічки — рантайм-масив з ORM-ланцюгів, і жоден екстрактор не виводить
       # із нього символ домену.
       it "subscribes to exactly the domains its event feed is built from" do
         expect(subscribed_streams_for(user)).to eq(expected_streams_for(organization))
@@ -199,8 +199,7 @@ RSpec.describe Api::V1::DashboardController, type: :request do
       # Стрічка бере три останні тривоги: за народженням рядка вогонь, що горить ЗАРАЗ у рядку старої, у неї не
       # потрапив би зовсім.
       it "carries a fire that recurred in an old alert above the younger alerts" do
-        create(:ews_alert, :fire, cluster: cluster, created_at: 40.days.ago, message_key: "fire_recurred",
-                                  message_params: { temperature_c: 85, fire_limit: 60, crossed_at: 1.hour.ago.utc.iso8601 })
+        create(:ews_alert, :fire_recurred, cluster: cluster, created_at: 40.days.ago)
         create(:ews_alert, cluster: cluster, tree: nil, created_at: 4.days.ago)
         create(:ews_alert, cluster: cluster, tree: nil, created_at: 3.days.ago)
         create(:ews_alert, cluster: cluster, tree: nil, created_at: 2.days.ago)
@@ -210,6 +209,34 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         threats = Nokogiri::HTML5(response.body).css("span").map(&:text).grep(/Threat:/)
         expect(threats.size).to eq(3)
         expect(threats.first).to include("Fire Detected")
+      end
+
+      # Кадр доїхав через пів доби, обидва кроки протоколу вже спізнились і самі стали тривогами: за часом ПОДІЇ
+      # пожежа, якої ще ніхто не бачив, лягала б під них і під усе, записане відтоді.
+      describe "with a fire whose frame waited out an outage" do
+        let(:tree) { create(:tree, cluster: cluster) }
+
+        before { create(:ews_alert, cluster: cluster, tree: nil, created_at: 7.minutes.ago) }
+
+        def feed_after_the_late_frame
+          log = create(:telemetry_log, tree: tree, temperature_c: 78)
+          Prosopite.pause { AlertDispatchService.analyze_and_trigger!(log, received_at: 13.hours.ago) } # запис, не запит
+          get "/dashboard", headers: headers
+          Nokogiri::HTML5(response.body).css("span").map(&:text).grep(/Threat:|🔧|ago/)
+        end
+
+        it "carries it beside its own late steps, above an older visit, and still dates it by the fire" do
+          create(:maintenance_record, maintainable: tree, user: user, performed_at: 2.hours.ago)
+
+          expect(feed_after_the_late_frame).to match([ /minute ago/, /Response at Risk/, /minute ago/, /Response at Risk/,
+                                                       /13 hours ago/, /Fire Detected/, /2 hours ago/, /Inspection/ ])
+        end
+
+        it "carries it when it recurred in an old alert" do
+          create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: 40.days.ago)
+
+          expect(feed_after_the_late_frame).to include(/Fire Detected/)
+        end
       end
 
       # Роботу на дереві чи шлюзі подає й людина з іншої домівки — super_admin, що перемкнувся, чи заводський

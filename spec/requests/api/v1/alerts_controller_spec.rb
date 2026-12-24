@@ -46,10 +46,9 @@ RSpec.describe Api::V1::AlertsController, type: :request do
 
     # Новий вогонь при незакритій старій тривозі пишеться в її рядок, тож за народженням рядка він стояв би найнижче.
     it "lists a fire that recurred in an old alert first, with the moment it happened" do
-      crossed_at = 1.hour.ago.utc.change(usec: 0)
+      crossed_at = 1.hour.ago.change(usec: 0)
       own_alert.update_columns(created_at: 2.days.ago)
-      fire = create(:ews_alert, :fire, cluster: own_cluster, created_at: 40.days.ago, message_key: "fire_recurred",
-                                       message_params: { temperature_c: 85, fire_limit: 60, crossed_at: crossed_at.iso8601 })
+      fire = create(:ews_alert, :fire_recurred, cluster: own_cluster, created_at: 40.days.ago, crossed_at: crossed_at)
 
       get "/alerts", headers: headers, as: :json
 

@@ -3,16 +3,6 @@
 
 module Dashboard
   class EventRow < ApplicationComponent
-    # Мить ПОДІЇ, не народження рядка: новий вогонь живе в рядку старої тривоги, а візит записують і через тиждень.
-    # За нею ж контролер сортує стрічку.
-    def self.moment_of(event)
-      case event
-      when EwsAlert then event.occurred_at
-      when MaintenanceRecord then event.performed_at
-      else event.created_at
-      end
-    end
-
     def initialize(event:)
       @event = event
     end
@@ -48,7 +38,16 @@ module Dashboard
     end
 
     def time_ago_text
-      render Views::Shared::UI::RelativeTime.new(datetime: self.class.moment_of(@event))
+      render Views::Shared::UI::RelativeTime.new(datetime: moment)
+    end
+
+    # Мить ПОДІЇ, не народження рядка: новий вогонь живе в рядку старої тривоги, а візит записують і через тиждень.
+    def moment
+      case @event
+      when EwsAlert then @event.occurred_at
+      when MaintenanceRecord then @event.performed_at
+      else @event.created_at
+      end
     end
   end
 end
