@@ -95,7 +95,7 @@ RSpec.describe ResetActuatorStateWorker, type: :worker do
 
         expect(Turbo::StreamsChannel).to have_received(:broadcast_replace_to)
           .with([ command.actuator, :commands ],
-                hash_including(target: "command_status_frame_#{command.id}")).once
+                hash_including(targets: "#command_status_frame_#{command.id}")).once
       end
 
       # Payload мусить лишатись locale-ВІЛЬНИМ: заглушка зі `src`, нуль перекладеної

@@ -28,10 +28,10 @@ RSpec.describe Actuators::Card do
     actuator
   end
 
-  # 🔴 [TEST.12] `id` тут НЕСУЧИЙ, а не косметика: `CommandStatusBadge` будує з нього
-  # `id="command_status_{id}"`, і саме ця адреса є broadcast-таргетом
-  # (`actuator_command_worker`). Мок без `id` давав `command_status_` без суфікса —
-  # тобто спека пінила адресу, у яку жодне живе оновлення не влучить. У проді
+  # 🔴 [TEST.12] `id` тут НЕСУЧИЙ, а не косметика: `CommandStatusFrame` будує з нього
+  # `id="command_status_frame_{id}"`, і саме ця адреса є broadcast-таргетом
+  # (`actuator_command_worker`). Мок без `id` давав би її без суфікса —
+  # тобто спека пінила б адресу, у яку жодне живе оновлення не влучить. У проді
   # недосяжно (`last_command` завжди persisted), але саме тому пін мусить стояти на
   # формі, яку прод справді дає.
   def build_command(id: 7, status: :confirmed)
@@ -104,15 +104,12 @@ RSpec.describe Actuators::Card do
       expect(html).to include("confirmed")
     end
 
-    # 🔴 Адреса бейджа — це broadcast-ТАРГЕТ (`actuator_command_worker` шле саме сюди),
-    # тож суфікс несучий: доти мок не давав `id`, і спека пінила `command_status_`
-    # без нього — форму, у яку жодне живе оновлення не влучає. Без цього прикладу
-    # конверсія фікстури оборотна мовчки.
-    it "renders the status badge at the id the broadcast actually targets" do
+    # Стан наказу на картці мусить бути живим: броадкаст цілить у фрейм, і голий бейдж лишався б «Видано» назавжди.
+    it "renders the status inside the frame the broadcast actually targets" do
       html = render_component(actuator: build_actuator, last_command: build_command(id: 7))
 
-      expect(html).to include('id="command_status_7"')
-      expect(html).not_to include('id="command_status_"')
+      frame = Nokogiri::HTML5.fragment(html).at_css("turbo-frame##{Actuators::CommandStatusFrame.dom_id(7)}")
+      expect(frame.at_css("#command_status_7")).to be_present
     end
 
     it "displays IDLE when no last command" do

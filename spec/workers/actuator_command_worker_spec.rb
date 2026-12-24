@@ -28,12 +28,13 @@ RSpec.describe ActuatorCommandWorker, type: :worker do
   end
 
   describe ".broadcast_command_state_static" do
-    it "replaces the command's status frame on the actuator's commands stream" do
+    # Селектор, а не id: найновіший наказ стоїть і в картці, і в журналі, а `target` міняв би лише перший вузол.
+    it "replaces every frame of the command's status on the actuator's commands stream" do
       described_class.broadcast_command_state_static(command)
 
       expect(Turbo::StreamsChannel).to have_received(:broadcast_replace_to).with(
         [ actuator, :commands ],
-        hash_including(target: Actuators::CommandStatusFrame.dom_id(command.id))
+        hash_including(targets: "##{Actuators::CommandStatusFrame.dom_id(command.id)}")
       )
     end
 

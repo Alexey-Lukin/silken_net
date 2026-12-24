@@ -1159,7 +1159,7 @@ turbo_stream_from @actuator, :commands
 # Broadcast (у worker/service) — рендер ЗАВЖДИ через `html:` + Phlex-компонент
 Turbo::StreamsChannel.broadcast_replace_to(
   [ command.actuator, :commands ],
-  target: Actuators::CommandStatusFrame.dom_id(command.id),
+  targets: "##{Actuators::CommandStatusFrame.dom_id(command.id)}", # `target:`, якщо ціль на сторінці одна
   html: Actuators::CommandStatusFrameStub.new(command_id: command.id, src: actuator_command_status_path(command)).call
 )
 ```
@@ -1301,7 +1301,7 @@ end
 | `ews_alert_{id}` | `Alerts::Row` | **лише синхронний** `AlertsController#resolve` (turbo_stream replace у `dom_id`). Обидва броадкасти `EwsAlert` мігрували на сигнал (§8.1б), тож push-продюсера в цієї цілі більше немає. Ціль `alerts_list` вибула звідси разом із ними: її тримають `Alerts::Index` (`tbody`) і `Clusters::Show` (`div`) як власний якір списку, а не як приймач броадкасту |
 | `map_node_{id}` | `Dashboard::MapNode` (у `Dashboard::Map` ← `Dashboard::Home`) | `Tree#broadcast_map_update` — **еталон класу 1** (нуль `t()`); стрім org-скоуплений, продюсер fail-closed без кластера |
 | `ota_progress_{uid}` | `Firmwares::OtaProgressBar` | `Downlink::PendingQueueService` [SEC.20]: hint → 0% · chunk-fetch → `ch+1/total` · `fw=` → COMPLETE (Rails бачить кожен fetch Королеви; initial-render = `Gateways::Show` + `Firmwares::Index`). ⚠️ Продюсери поіменно: ще `GatewayStalenessSweepWorker` [SEC.20] — FAILED, коли сторож ARCH.59 знімає застряглу кампанію (після коміту зняття, під власним rescue; `total` 0 — рядок CHUNK схований); переліки продюсерів тут і в §8.1 мусять збігатися — інакше таблиці одного доку суперечать одна одній |
-| `command_status_frame_{id}` | `Actuators::CommandStatusFrameStub` → після фетчу `Actuators::CommandStatusFrame` (з бейджем усередині) | `ActuatorCommandWorker.broadcast_command_state_static` — успіх і fail однаково. ⚠️ Ціль — сам **turbo-frame**, а не `command_status_{id}` бейджа всередині: payload = локаль-вільна заглушка зі `src`, фрагмент кожен глядач тягне своїм запитом (клас 2, §8.1а) |
+| `command_status_frame_{id}` | `Actuators::CommandStatusFrameStub` → після фетчу `Actuators::CommandStatusFrame` (з бейджем усередині) | `ActuatorCommandWorker.broadcast_command_state_static` — успіх і fail однаково. ⚠️ Ціль — сам **turbo-frame**, а не `command_status_{id}` бейджа всередині: payload = локаль-вільна заглушка зі `src`, фрагмент кожен глядач тягне своїм запитом (клас 2, §8.1а). Найновіший наказ стоїть на сторінці ДВІЧІ — у картці й у журналі, — тож броадкаст іде за селектором (`targets`): `target` міняв би лише перший вузол. Рядок із фреймом зʼявляється разом із наказом: `execute` відповідає редиректом на сторінку пристрою, а не однією карткою, — інакше його живим станам нема куди лягти |
 
 > ⚫ Рядки `wallet_balance_frame_{id}` · `blockchain_transaction_{id}` · `tx_status_frame_{id}` · `transactions_ledger`/`empty_ledger` (`Wallets::*`; продюсери `Wallet#broadcast_balance_update` і `BlockchainTransaction#broadcast_new_transaction`/`#broadcast_status_change`) — знято зрізом W1 (2026-12-04) разом із гаманцем · тіло — тег `pre-w1-cut-2026-12-04`. ⊕ Урок, що переживає предмет: виняток із броадкасту в `after_*_commit` пролітає нагору з `create!` — `commit_records` має `ensure`, але НЕ `rescue` (доведено мутацією), тож броадкаст на сайті створення rescue-ізолюють, інакше збій кабелю кидає у викликача `create!` уже ПІСЛЯ коміту.
 
