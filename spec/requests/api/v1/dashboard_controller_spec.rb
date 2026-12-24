@@ -196,6 +196,21 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         expect(nodes).to eq([ threatened.did ])
       end
 
+      # Проводка від контролера до вузла: дерево з незакритою критичною тривогою каже про неї, сусіднє — ні. Дерев двоє,
+      # бо прелоад тривог стереже Prosopite, а на одному вузлі N+1 не видно.
+      it "marks the burning tree on the map and leaves its neighbour alone" do
+        burning = create(:tree, cluster: cluster, latitude: 49.40, longitude: 32.06)
+        calm = create(:tree, cluster: cluster, latitude: 49.41, longitude: 32.06)
+        create(:ews_alert, :fire, tree: burning, cluster: cluster)
+        create(:ews_alert, :fire, tree: calm, cluster: cluster, status: :resolved)
+
+        get "/dashboard", headers: headers
+
+        nodes = Nokogiri::HTML5(response.body).css("#map_data_nodes > div")
+        expect(nodes.to_h { |node| [ node["data-did"], node["data-threat"] ] })
+          .to eq(burning.did => "fire_detected", calm.did => nil)
+      end
+
       # Стрічка бере три останні тривоги: за народженням рядка вогонь, що горить ЗАРАЗ у рядку старої, у неї не
       # потрапив би зовсім.
       it "carries a fire that recurred in an old alert above the younger alerts" do

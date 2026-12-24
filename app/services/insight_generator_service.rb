@@ -52,7 +52,7 @@ class InsightGeneratorService < ApplicationService
               base.where.not(cluster_id: cluster_ids).or(base.where(cluster_id: nil))
     end
 
-    remapped = scope.geolocated.to_a
+    remapped = scope.geolocated.includes(:unresolved_ews_alerts).to_a
     affected = scope.update_all(latest_stress_index: nil)
     remapped.each do |tree|
       tree.latest_stress_index = nil

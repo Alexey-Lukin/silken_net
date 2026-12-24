@@ -30,9 +30,18 @@ module Dashboard
           # давало 18 %, тож `charge < 30` у `map_controller` було істинне ЗАВЖДИ —
           # диз'юнкція згорталась, і смарагдовий колір гомеостазу був недосяжний за
           # побудовою. Карта фарбувала весь ліс жовтим назавжди.
-          status: @tree.status
+          status: @tree.status,
+          threat: threat
         }
       )
+    end
+
+    private
+
+    # Рід незакритої КРИТИЧНОЇ тривоги, пожежа — першою. Не будь-якої: збій прошивки малював би пожежу.
+    def threat
+      critical = @tree.unresolved_ews_alerts.select(&:severity_critical?)
+      (critical.find(&:alert_type_fire_detected?) || critical.first)&.alert_type
     end
   end
 end

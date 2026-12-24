@@ -30,6 +30,7 @@ module Dashboard
           data: { controller: "map", action: "turbo:morph@document->map#redraw",
                   map_unmeasured_label_value: t(".unmeasured"),
                   map_deceased_label_value: t(".deceased"),
+                  map_threats_value: threats.to_json,
                   map_api_key_value: ENV["CARTO_API_KEY"].presence }) do
         # Підписка скоуплена організацією глядача: ім'я стріму детерміноване,
         # тож голий рядок посадив би весь застосунок в ОДИН канал і роздав
@@ -64,6 +65,16 @@ module Dashboard
           coverage = measurement_coverage(@trees.size, @map_total)
           p(class: "text-micro text-status-warning-text font-mono mt-1") { coverage } if coverage
         end
+      end
+    end
+
+    private
+
+    # Рід тривоги → [знак, слово], обидва зі спільних домів. Вузол несе сам лише рід: слово в нього поклав би продюсер
+    # броадкасту, а він мови глядача не знає.
+    def threats
+      EwsAlert.alert_types.keys.index_with do |type|
+        [ TreeChronicle::TextFormatter.alert_icon(type), TreeChronicle::TextFormatter.alert_type_title(type) ]
       end
     end
   end

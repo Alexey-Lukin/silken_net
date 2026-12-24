@@ -9,7 +9,7 @@ export default class extends Controller {
   // [ARCH.84] Підпис стану «не виміряно» приходить із i18n через контейнер, а не
   // зашитим рядком: попап уже несе два англійські літерали (DID/Stress) — це борг
   // I18N.1, і збільшувати його новим станом не можна.
-  static values = { unmeasuredLabel: String, deceasedLabel: String, apiKey: String }
+  static values = { unmeasuredLabel: String, deceasedLabel: String, threats: Object, apiKey: String }
 
   // Вигляд підганяємо РАЗ, коли всі вузли розмітки вже стали маркерами (вони приходять до `connect()`), і без анімації:
   // Leaflet відкладає її на наступний кадр, тож підгонка на кожне дерево лишала останньою найпершу — і далекий ліс
@@ -134,6 +134,9 @@ export default class extends Controller {
 
     if (isNaN(lat) || isNaN(lng)) return
 
+    // Рід критичної тривоги → [знак, слово] зі сторінки.
+    const threat = data.threat && (this.threatsValue[data.threat] ?? ["⚠", data.threat])
+
     // Емоційна палітра дерева. [UI.1] Здорова гілка читає БРЕНД із CSS-дому
     // (`--gaia-primary` у @theme) — палітра поїде, мапа поїде за нею; тіні
     // деривуються hex-alpha з того самого значення, щоб не розколоти пару.
@@ -155,10 +158,17 @@ export default class extends Controller {
       shadow = color + "99" // 60 % alpha
     }
 
+    // Тривога — ПЕРЕД усім: стрес сьогодні не міряє ніхто, і палаюче дерево стояло б тим самим порожнім кільцем, що й
+    // спокійне. Знак — самого роду тривоги (вогонь ⊥ мовчання), а не колір: червоним уже позначено зняте дерево.
     // Смерть — факт СТАТУСУ, не здоровʼя, тож судиться ДО виміру: останній стрес мертвого
     // дерева фарбував би його живим. Суцільний сірий диск — не порожнє кільце
     // «не виміряно» — і без пульсу: пульс є заявою про живий сигнал.
-    const iconHtml = data.status === "deceased"
+    const iconHtml = threat
+      ? `
+      <div class="relative w-6 h-6 rounded-full border-2 flex items-center justify-center text-xs z-10" aria-hidden="true"
+           style="background-color: #ffffff; border-color: #ef4444; box-shadow: 0 0 15px #ef4444cc;">${threat[0]}</div>
+    `
+      : data.status === "deceased"
       ? `
       <div class="relative w-4 h-4">
         <div class="relative w-4 h-4 rounded-full border-2 border-black z-10" style="background-color: #6b7280;"></div>
@@ -177,13 +187,15 @@ export default class extends Controller {
              style="background-color: ${color}; box-shadow: 0 0 15px ${shadow};"></div>
       </div>
     `
-    const icon = L.divIcon({ html: iconHtml, className: 'custom-tree-marker', iconSize: [16, 16], iconAnchor: [8, 8] })
+    const size = threat ? 24 : 16
+    const icon = L.divIcon({ html: iconHtml, className: 'custom-tree-marker', iconSize: [size, size], iconAnchor: [size / 2, size / 2] })
 
-    // Смерть мусить мати СЛОВО, не лише колір: у попапі й в імені маркера, яке читає
+    // Тривога й смерть мусять мати СЛОВО, не лише знак: у попапі й в імені маркера, яке читає
     // скрінрідер. Слово приходить зі сторінки (локаль глядача), а не з броадкасту вузла.
     const deceased = data.status === "deceased" ? this.deceasedLabelValue : null
-    const popup = this.popupTemplate(did, stress, deceased)
-    const name = deceased ? `${did} — ${deceased}` : did
+    const words = [threat?.[1], deceased].filter(Boolean)
+    const popup = this.popupTemplate(did, stress, words, deceased)
+    const name = [did, ...words].join(" — ")
 
     if (this.markers[did]) {
       // Якщо дерево вже на карті — просто оновлюємо його місце й колір/іконку. Імʼя — окремо:
@@ -200,16 +212,16 @@ export default class extends Controller {
       marker.addTo(this.markerLayer)
       this.markers[did] = marker
     }
+
+    // Поверх сусідів: на дрібному зумі маркери лягають один на одного, і тривога не сміє опинитись під спокійним.
+    this.markers[did].setZIndexOffset(threat ? 1000 : 0)
   }
 
-  popupTemplate(did, stress, deceased) {
+  popupTemplate(did, stress, words, deceased) {
+    const lines = [`<b>DID: ${did}</b>`, ...words]
     // Останній стрес мертвого дерева не друкуємо: поруч зі словом про смерть він читався б
     // як його теперішній стан.
-    if (deceased) return `<div class="font-mono text-[10px] text-black"><b>DID: ${did}</b><br>${deceased}</div>`
-
-    const value = stress === null
-      ? (this.unmeasuredLabelValue || "—")
-      : `${(stress * 100).toFixed(1)}%`
-    return `<div class="font-mono text-[10px] text-black"><b>DID: ${did}</b><br>Stress: ${value}</div>`
+    if (!deceased) lines.push(`Stress: ${stress === null ? (this.unmeasuredLabelValue || "—") : `${(stress * 100).toFixed(1)}%`}`)
+    return `<div class="font-mono text-[10px] text-black">${lines.join("<br>")}</div>`
   }
 }

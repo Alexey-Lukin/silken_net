@@ -96,16 +96,14 @@ module Api
       MAP_NODE_LIMIT = 500
 
       # Лише геолоковані дерева організації — і лише для html-гілки: JSON-споживач
-      # мапи не рендерить, тож не платить за цей SELECT. N+1 тут немає за
-      # побудовою: `Dashboard::MapNode` читає виключно колонки `trees`
-      # (latitude/longitude/status + денормалізовані latest_stress_index,
-      # latest_voltage_mv), жодної асоціації.
+      # мапи не рендерить, тож не платить за цей SELECT. `Dashboard::MapNode` читає
+      # колонки `trees` і одну асоціацію — незакриті тривоги, тому прелоад.
       # Порядок не косметика: без нього `limit` віддає НЕДЕТЕРМІНОВАНУ
       # підмножину — понад стелею глядач бачив би різні дерева між
       # перезавантаженнями, а це виглядає як зникання вузлів, не як ліміт.
       # Спершу — вузли під загрозою: за самим id стеля щоразу ховала б ту саму.
       def map_trees(org)
-        org.trees.geolocated.threatened_first.order(:id).limit(MAP_NODE_LIMIT)
+        org.trees.geolocated.includes(:unresolved_ews_alerts).threatened_first.order(:id).limit(MAP_NODE_LIMIT)
       end
 
       # 🔴 [UI.4] Скільки геолокованих вузлів організації Є НАСПРАВДІ — підстава під

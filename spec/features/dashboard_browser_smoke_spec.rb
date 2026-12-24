@@ -139,6 +139,31 @@ RSpec.describe "Dashboard in a real browser", :js do
     expect(page).to have_no_css(".leaflet-popup-content", text: "Stress")
   end
 
+  # Дерево горить, а мапа малювала його тим самим кільцем, що й сусіднє: про тривогу вузол мовчав. Знак — свій у кожного
+  # роду, бо критичною буває й тиша вузла; тривога приходить на відкриту мапу з тим самим сигналом, що й у стрічку.
+  it "tells a burning tree from a silent and a calm one, and lets it calm down again" do
+    cluster = create(:cluster, organization: organization)
+    burning, silent, calm = Array.new(3) { create(:tree, cluster: cluster) }
+    create(:ews_alert, tree: silent, cluster: cluster, severity: :critical, alert_type: :field_audit)
+    create(:ews_alert, tree: calm, cluster: cluster) # середня — у списку, не на мапі
+
+    sign_in_as(user, password: password)
+    expect(marker_named(burning.did)).to have_css(".border-dashed", visible: :all)
+    expect(marker_named("#{silent.did} — Field Audit")).to have_text("🔍")
+    expect(marker_named(calm.did)).to have_css(".border-dashed", visible: :all)
+
+    fire = create(:ews_alert, :fire, tree: burning, cluster: cluster)
+    reread_page
+    marker = marker_named("#{burning.did} — Fire Detected")
+    expect(marker).to have_text("🔥")
+    marker.trigger(:click)
+    expect(page).to have_css(".leaflet-popup-content", text: "Fire Detected")
+
+    fire.resolve!(user: user)
+    reread_page
+    expect(marker_named(burning.did)).to have_css(".border-dashed", visible: :all)
+  end
+
   # Дерево помирає, поки мапа відкрита: броадкаст міняє вузол, а Leaflet лишає той самий
   # елемент маркера — і без окремого рядка імʼя для скрінрідера й далі казало б «живе».
   it "renames the marker when a tree dies under an open map" do
@@ -157,6 +182,11 @@ RSpec.describe "Dashboard in a real browser", :js do
   end
 
   def marker_named(name) = find(".custom-tree-marker[title='#{name}']", visible: :all)
+
+  # Рівно та розмітка, яку шле `broadcast_refresh_to`.
+  def reread_page
+    page.execute_script(%q(Turbo.renderStreamMessage('<turbo-stream action="refresh"></turbo-stream>')))
+  end
 
   # Turbo кладе сторінку в кеш уже ПІСЛЯ прибирання контролера: усе, що він стер разом зі своїм, «Назад» показує
   # стертим — напис «вузлів на мапі: 2» стояв над порожньою мапою.
@@ -228,7 +258,7 @@ RSpec.describe "Dashboard in a real browser", :js do
     dying.update_columns(status: "deceased")
     leaving.update_columns(latitude: nil)
     planted = create(:tree, cluster: cluster)
-    page.execute_script("document.body.insertAdjacentHTML('beforeend', '<turbo-stream action=\"refresh\"></turbo-stream>')")
+    reread_page
 
     expect(marker_named("#{dying.did} — DECEASED")).to be_present
     expect(marker_named(planted.did)).to be_present
