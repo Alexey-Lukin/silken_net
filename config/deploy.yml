@@ -168,6 +168,21 @@ proxy:
   #   interval: 3
   #   timeout: 5
 
+# 🔴 [DEPLOY-1 · OPS.37 ⚖️ HEALTHCHECK] Скільки kamal-proxy чекає на здоровий новий web. Дефолт Kamal — 30 с, а entrypoint
+# до старту Puma ганяє `db:prepare`: на canopy, на такій самій машині, у 30 с не вклався й теплий бут, а холодний із сідом
+# тривав 4.5 хв (`docs/06_06 §6`, drill #2). Proxy вбивав контейнер із дописаною роботою (прогін 33740036520) — а з ним не
+# стартують job і coap. На production перший бут теж подвійний: сід там обриває процес навмисно, і Docker стартує його вдруге.
+# Ціна: справді зламаний контейнер падає за 6 хв, а не за 30 с; що саме піднялось, судять 45-с uptime-проба й `/ready`.
+# ⚖️ 2026-09-03 (delegated, 00_07 OPS.37): a HEALTHCHECK in the image is NOT built. The 45-s uptime
+# probe already closes the job window on both workflows and the coap role is dormant, so the
+# instruction would run a `curl` every 5 s in every container forever to buy a boot window that is
+# already bought. Named trigger: activation of the coap FALLBACK role — until then its Kamal
+# verdict is `.State.Status` alone, and that ceiling is declared, not hidden.
+# Measured form for the day it IS built: `--interval=5s --start-period=20s --retries=3` in the image
+# + `deploy_timeout ≥ 60` in BOTH manifests (Docker defaults — interval 30 s, start-period 0 — would
+# let the first probe land after a 30-s deploy_timeout).
+deploy_timeout: 360
+
 # 🔴 `boot.proxy` ЗНЯТО 2026-08-31 — воно робило КОЖНУ команду kamal неможливою, і жоден
 #    гейт цього не бачив, бо `kamal config` не біжить у CI ніде. Тут стояв блок
 #    `boot: { proxy: { publish: ["80:80","443:443"] } }`; `Kamal::Configuration::Boot`
