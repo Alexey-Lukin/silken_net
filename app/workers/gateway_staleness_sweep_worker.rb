@@ -354,7 +354,7 @@ class GatewayStalenessSweepWorker
   # (`alerts_controller#resolve`) від цього не залежить узагалі.
   def resolve_comms_alerts(gateway)
     EwsAlert.unresolved
-            .where(alert_type: [ :queen_offline, :queen_uplink_lost ])
+            .where(alert_type: EwsAlert::COMMS_SILENCE_TYPES)
             .where(cluster_id: gateway.cluster_id)
             .where("message_params ->> 'uid' = ?", gateway.uid).find_each do |alert|
       alert.resolve!(key: "gateway_returned",

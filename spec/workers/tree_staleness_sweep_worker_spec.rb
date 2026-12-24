@@ -110,6 +110,45 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
       expect { sweep }.not_to change { EwsAlert.alert_type_field_audit.count }
     end
 
+    # 🔴 Закритий рядок глушника не знімає: перший флаш після повернення несе до 50 записів, а решта дерев
+    # озветься згодом. Доти кожне ще не почуте дерево діставало критичну тривогу й лист за пʼять хвилин.
+    it "тривогу Королеви щойно закрито — тиша дерев рахується від закриття, а не від їхнього останнього ефіру" do
+      create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_offline,
+                         status: :resolved, resolved_at: 1.minute.ago)
+      3.times { silent_tree(silent_for: 30.hours) }
+
+      expect { sweep }.not_to change { EwsAlert.alert_type_field_audit.count }
+    end
+
+    it "минув поріг від закриття — дерево, що так і не озвалось, дістає повістку" do
+      create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_offline,
+                         status: :resolved, resolved_at: 25.hours.ago)
+      silent_tree(silent_for: 50.hours)
+
+      expect { sweep }.to change { EwsAlert.alert_type_field_audit.count }.by(1)
+    end
+
+    # Стан шлюзів ⊥ рядок тривоги: закриття рядка чутності не повертає.
+    describe "Королева мертва, а тривогу давно закрито" do
+      before do
+        create(:gateway, cluster: cluster, state: :faulty, last_seen_at: 3.days.ago)
+        create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_offline,
+                           status: :resolved, resolved_at: 2.days.ago)
+        silent_tree(silent_for: 3.days)
+      end
+
+      it "кластер, якого не чує жодна Королева, лишається темним" do
+        expect { sweep }.not_to change { EwsAlert.alert_type_field_audit.count }
+      end
+
+      # Друга половина тієї самої умови: замінена Королева не сміє осліпити сторожа поруч із живою.
+      it "поруч є жива Королева — кластер чує, повістка є" do
+        create(:gateway, cluster: cluster, state: :active, last_seen_at: 1.minute.ago)
+
+        expect { sweep }.to change { EwsAlert.alert_type_field_audit.count }.by(1)
+      end
+    end
+
     # ⊕ [ARCH.123] Реєстр порожній з «П4 — договір NaaS» Р2 — продюсера немає, а гілку
     # лишено для детектора SILENCE-1. Тож ключ оголошено фікстурою: пін тримає саму гілку
     # глушника, а не ключ, якого вже немає.
