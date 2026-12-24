@@ -396,6 +396,31 @@ end
     end
   end
 
+  # 🔴 [ARCH.45] Збій бази — не битий кадр. ECB дедупу кадрів не має, тож ретрай законний, лише доки не ліг жоден
+  # рядок: інакше він подвоїв би решту й крокнув би ланцюг Лоренца вдруге.
+  describe "database failure inside an ECB batch" do
+    let(:batch) { Array.new(2) { build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3) }.join }
+
+    # `outcomes` — що стається з кожним чанком по черзі.
+    def database_answers(*outcomes)
+      allow_any_instance_of(described_class).to receive(:check_firmware_mismatch!) do
+        raise ActiveRecord::ConnectionFailed, "server closed the connection" if outcomes.shift == :down
+      end
+    end
+
+    it "raises when no row was committed, so the job is retried instead of reported as done" do
+      database_answers(:down, :down)
+
+      expect { described_class.call(batch) }.to raise_error(ActiveRecord::ConnectionFailed)
+    end
+
+    it "keeps a partly committed batch — a retry would double its rows" do
+      database_answers(:up, :down)
+
+      expect(described_class.call(batch)).to have_attributes(records: 2, committed: 1)
+    end
+  end
+
   describe "edge cases from coverage enhancement" do
     let(:organization) { create(:organization) }
     let(:cluster) { create(:cluster, organization: organization) }
@@ -1982,6 +2007,22 @@ end
         expect { described_class.call(frame(300)) }.not_to change(TelemetryLog, :count)
         expect(SilkenNet::Metrics::TELEMETRY_CCM_FC_REPLAY_REJECTED_TOTAL).to have_received(:increment).once
       end
+    end
+
+    # Частковий збій: два кадри лягли, один — ні. Ретрай кладе рівно його, бо решту відкидає вікно повтору.
+    it "raises a database failure after the loop, and the retry lands only the frame it cost" do
+      batch = [ 401, 402, 403 ].map { |fc| build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25, dt: 100, status: 0, ttl: 3, fc: fc) }.join
+      failing_fc = 402
+      allow(CcmReplayWindow).to receive(:admit!).and_wrap_original do |admit, **frame|
+        raise ActiveRecord::StatementInvalid, "PG::DiskFull" if frame[:frame_counter] == failing_fc
+
+        admit.call(**frame)
+      end
+
+      expect { expect { described_class.call(batch) }.to raise_error(ActiveRecord::StatementInvalid) }
+        .to change(TelemetryLog, :count).by(2)
+      failing_fc = nil
+      expect { described_class.call(batch) }.to change(TelemetryLog, :count).by(1)
     end
 
     # ── wire-rev2.2 поля (байт 11 · diag · vpd_index) — ledger 03_05 §2.1, FW.66 ─────────

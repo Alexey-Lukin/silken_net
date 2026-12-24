@@ -243,8 +243,8 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
           .with(anything, gateway.id, gateway_attested: false, qatt_envelope_sha256: nil, received_at: nil)
       end
 
-      # Розпакувальник ковтає помилки окремих чанків: батч, з якого не лягло жодного рядка, «розпакованим»
-      # не є — повторна доставка його ще дотисне (CCM-дублі відкине вікно повтору).
+      # Усі кадри відкинуто (шум, чужий DID, MIC) — батч «розпакованим» не є. Збій бази сюди не доходить:
+      # його піднімає сам розпакувальник (приклад «збій бази в чанку» нижче).
       it "батч, з якого не закомічено жодного рядка, лишається нерозпакованим" do
         allow(TelemetryUnpackerService).to receive(:call)
           .and_return(TelemetryUnpackerService::Summary.new(records: 3, committed: 0, statuses: {}, panics: 0))
@@ -350,10 +350,10 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
     describe "двофазний owner-nonce (crash-window)" do
       let(:worker_jid) { "a" * 24 }
 
-      def perform_with_jid(jid)
+      def perform_with_jid(jid, body = encoded)
         worker = described_class.new
         worker.jid = jid
-        worker.perform(encoded, "10.0.0.1", gateway.uid)
+        worker.perform(body, "10.0.0.1", gateway.uid)
       end
 
       def unpacker_raises_once!
@@ -377,6 +377,31 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         expect(gateway.reload.last_attested_at).to be_present
         expect(SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL)
           .not_to have_received(:increment).with(labels: { status: "attest_replay" })
+      end
+
+      # 🔴 Справжній розпакувальник, не стаб: «crash mid-unpack» вище виймає виняток ЗОВНІ, а збій бази народжується
+      # в чанку, де його ловив broad rescue. Джоба рапортувала успіх, nonce ставав "done", і кадр, якого Королева
+      # вже не тримає, не ліг би ніколи — ні ретраєм (його немає), ні повторною доставкою (відмова як replay).
+      it "збій бази в чанку → ретрай, а не «успіх»: nonce лишається за джобою, і кадр лягає" do
+        ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
+        allow(TelemetryUnpackerService).to receive(:call).and_call_original
+        tree_key = create(:hardware_key, device_uid: create(:tree, did: "SNET-0000ABCD").did, aes_key_hex: SecureRandom.hex(16).upcase)
+        frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
+                                dt: 100, status: 0, ttl: 3, fc: 7)
+        batch = Base64.strict_encode64(
+          build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: encrypt_body(frame, key_record.binary_key))
+        )
+        outage = true
+        allow(CcmReplayWindow).to receive(:admit!).and_wrap_original do |admit, **args|
+          raise ActiveRecord::ConnectionFailed, "server closed the connection unexpectedly" if outage
+
+          admit.call(**args)
+        end
+
+        expect { perform_with_jid(worker_jid, batch) }.to raise_error(ActiveRecord::ConnectionFailed)
+        outage = false
+        expect { perform_with_jid(worker_jid, batch) }.to change(TelemetryLog, :count).by(1)
+        expect(QattEnvelope.sole.unpacked_at).to be_present
       end
 
       it "in-flight claim чужим jid → reject як replay (CoAP-ретрансміт без подвійного unpack)" do

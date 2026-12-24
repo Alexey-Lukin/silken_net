@@ -182,6 +182,7 @@ class TelemetryUnpackerService < ApplicationService
     @previous_ccm_frames = ccm_enabled? ? preload_previous_ccm_frames : {}
     @ccm_ema_frames = Hash.new { |h, tree_id| h[tree_id] = [] }
     @coma_traces = []
+    @db_failure = nil
 
     @committed = 0
     @statuses  = Hash.new(0)
@@ -204,6 +205,14 @@ class TelemetryUnpackerService < ApplicationService
     observe_coma_traces
     observe_delta_t_coverage
     observe_ema_recurrence
+
+    # 🔴 [ARCH.45] Збій БАЗИ — не битий кадр: проковтнутий у чанку, він робив джобу «успішною», QATT-nonce ставав
+    # "done", і кадри, яких Королева вже не тримає, зникали. Тож піднімаємо його після циклу — Sidekiq-ретрай
+    # дотисне батч. На CCM це безпечно завжди (кадр, що ліг, відкине вікно повтору); на ECB дедупу кадрів немає,
+    # тож лише доки не ліг жоден рядок. ⚠️ Стеля: ECB-кадри, загублені посеред частково записаного батча,
+    # лишаються втратою в лозі — ретрай подвоїв би решту й крокнув би ланцюг Лоренца вдруге.
+    raise @db_failure if @db_failure && (ccm_enabled? || @committed.zero?)
+
     Summary.new(records: records, committed: @committed, statuses: @statuses.dup, panics: @panics)
   end
 
@@ -467,6 +476,9 @@ class TelemetryUnpackerService < ApplicationService
     # (UnpackTelemetryWorker) retries or alerts operators.
     raise
   rescue StandardError => e
+    # ⚖️ [SEC.39, founder 2026-10-24] Паніка — виняток: збій бази на ній лишається гучною втратою в лозі. Її nonce
+    # береться ДО рядка, тож ретрай прочитав би власний кадр повтором.
+    @db_failure ||= e if e.is_a?(ActiveRecord::AdapterError) && !panic
     # [BROAD RESCUE]: Додано логування стеку викликів для дебагу в продакшені
     trace = e.backtrace.first(5).join("\n")
     Rails.logger.error "🛑 [Telemetry Error] DID #{hex_did || 'UNKNOWN'}: #{e.message}\n#{trace}"
@@ -624,6 +636,7 @@ class TelemetryUnpackerService < ApplicationService
     commit_telemetry(tree, log_attributes)
 
   rescue StandardError => e
+    @db_failure ||= e if e.is_a?(ActiveRecord::AdapterError)
     trace = e.backtrace.first(5).join("\n")
     Rails.logger.error "🛑 [CCM Telemetry Error] DID #{hex_did || 'UNKNOWN'}: #{e.message}\n#{trace}"
   end
