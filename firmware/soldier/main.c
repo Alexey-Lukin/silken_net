@@ -539,7 +539,7 @@ static void Standby_Clear_Wakeup(void)   // невгашений прапоре�
     __HAL_PWR_CLEAR_FLAG(PWR_FLAG_WU);
     __HAL_PWR_CLEAR_FLAG(PWR_FLAG_WPVD);
     __HAL_PWR_CLEAR_FLAG(PWR_FLAG_WRFBUSY);
-    WRITE_REG(RTC->SCR, RTC_SCR_CWUTF);
+    __HAL_RTC_WAKEUPTIMER_CLEAR_FLAG(&hrtc, RTC_FLAG_WUTF);
 }
 static void Standby_Enter_Hw(void)           { HAL_SuspendTick(); HAL_PWR_EnterSTANDBYMode(); HAL_ResumeTick(); }   // живий SysTick під зондом — HardFault (ES0506 §2.2.9); тік вертається, лише коли сон не настав
 // Поля — іменами: усі вони `void (*)(void)`, і переставлені позиційні записи компілювались би мовчки.
