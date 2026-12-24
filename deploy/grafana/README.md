@@ -88,6 +88,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-oracle-balance-critical | oracle_balance_ratio < 0.2 | critical | 5m |
 | sn-alert-panic-replay | panic replay > 0.1/s | critical | 2m |
 | sn-alert-scrape-target-down | min by (slot, process) up{job="silken_net_scraper"} < 1 (5 таргетів: 3 production + 2 canopy; NoData→Alerting = Alloy впав) | critical | 5m |
+| sn-alert-rate-limit-store-errors | time() − rate_limit_store_error_timestamp < 10 хв — ліміт запитів і бан не діють (INF.22); гасне саме | critical | 5m |
 | sn-alert-gateway-faulty | gateways_faulty > 0 (dead-man switch ARCH.54) | critical | 5m |
 | sn-alert-trees-silent | trees_silent > 0 (дерево замовкло — per-tree field_audit) | warning | 30m |
 | sn-alert-sidekiq-latency | queue latency > 300s | warning | 5m |

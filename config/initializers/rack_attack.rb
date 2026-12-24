@@ -65,7 +65,7 @@
 # ⚠️ `.call` стоїть усередині `rescue` самого сховища, тож кинуте звідси виходить назовні: за мертвого
 # Redis кожен запит дістав би 500. Аргументи названо строго — на мажорному бампі ActiveSupport звір їх.
 RACK_ATTACK_STORE_ERROR_HANDLER = lambda { |method:, returning:, exception:|
-  SilkenNet::Metrics::RATE_LIMIT_STORE_ERRORS_TOTAL.increment
+  SilkenNet::Metrics::RATE_LIMIT_STORE_ERROR_TIMESTAMP.set(Time.current.to_i)
   Rails.logger.error(
     "[rack_attack] cache store #{method} failed — RATE LIMITING IS NOT ENFORCED " \
     "while this persists (returned #{returning.inspect}): " \

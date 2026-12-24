@@ -76,10 +76,12 @@ RSpec.describe "Rack::Attack cache store [INF.22]" do # rubocop:disable RSpec/De
   describe "поведінка error_handler (те, що робить тишу гучною)" do
     let(:exception) { Redis::CommandError.new("ERR Only 0th database is supported! Selected DB: 2") }
 
-    it "інкрементує лічильник, який читає sn-alert-rate-limit-store-errors" do
-      expect {
+    it "штампує час збою, який читає sn-alert-rate-limit-store-errors" do
+      freeze_time do
         RACK_ATTACK_STORE_ERROR_HANDLER.call(method: :increment, returning: nil, exception: exception)
-      }.to change(SilkenNet::Metrics::RATE_LIMIT_STORE_ERRORS_TOTAL, :get).by(1)
+
+        expect(SilkenNet::Metrics::RATE_LIMIT_STORE_ERROR_TIMESTAMP.get).to eq(Time.current.to_i)
+      end
     end
 
     it "логує ERROR, який каже, що щита НЕМА — а не що він деградував" do

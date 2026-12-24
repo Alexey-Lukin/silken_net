@@ -353,6 +353,24 @@ end
     end
   end
 
+  # 🔴 [INF.22] У web-ролі реєстр свій у КОЖНОГО воркера Puma, а скрейп бачить випадкового. Після одного збою їхні
+  # лічильники розходяться назавжди, `increase()` читає кожен перескок як новий приріст, і правило горить до
+  # перезапуску контейнера, ховаючи наступний збій. Подію web-ролі читають часом останнього випадку.
+  it "never counts an event the web role writes with increase() or rate()" do
+    registry = REPO_ROOT.join("config/initializers/prometheus.rb").read
+    writers = [ REPO_ROOT.join("config/initializers/rack_attack.rb"), *REPO_ROOT.glob("app/controllers/**/*.rb") ]
+    counters = writers.flat_map { |path| path.read.scan(/Metrics::([A-Z0-9_]+)\s*\.increment/).flatten }.uniq
+                      .map { |const| registry[/\b#{const} = REGISTRY\.counter\(\s*:(silkennet_\w+)/, 1] }
+    expect(counters).to include("silkennet_m2m_nonce_fallback_total"), "писача web-ролі не видно — регекс осліп"
+
+    exprs = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
+                .flat_map { |rule| rule.fetch("data").filter_map { |d| d.dig("model", "expr") } }
+    counted = counters.select { |name| exprs.any? { |expr| expr.match?(/\b(?:increase|rate)\(#{name}\b/) } }
+
+    # Фолбек M2M-нонсу має ту саму хибу; його правило ще чекає ліку (`00_07` INF.22).
+    expect(counted - %w[silkennet_m2m_nonce_fallback_total]).to be_empty
+  end
+
   # 🔴 [ARCH.54 · ARCH.109] P0 «Queen offline» каже черговому, їхати чи ні, тож порада мусить стояти на тому, чого
   # сторонній не підробить. Правило на підпис такою ознакою не є: його запалює будь-яка датаграма з відомим UID, тож
   # один фальшивий пакет на годину відвертав би виїзд до вкраденої Королеви. Poll рухає лише чинний HMAC

@@ -482,13 +482,15 @@ module SilkenNet
     # threshold is never reached, on a public surface, with an empty log.
     # Measured 2026-08-30 against our own Upstash instance: write/read/increment
     # all returned nil with no exception raised.
-    # ⛔ This counter is NOT diagnostic-tier and must never be demoted to one:
+    # ⛔ This metric is NOT diagnostic-tier and must never be demoted to one:
     # rate limiting is a security path, and [INF.26] rules that a declared
     # diagnostic tier there legalises the hole instead of closing it. Its
     # consumer is `sn-alert-rate-limit-store-errors`.
-    RATE_LIMIT_STORE_ERRORS_TOTAL = REGISTRY.counter(
-      :silkennet_rate_limit_store_errors_total,
-      docstring: "Rack::Attack cache-store operations that failed and were swallowed by the RedisCacheStore failsafe (rate limiting is silently OFF while this climbs)"
+    # 🔴 Час, а не лічильник: реєстр у кожного воркера Puma свій, скрейп бачить випадкового, і `increase()` читав би
+    # кожен перескок між ними як новий приріст — після одного збою правило горіло б до перезапуску.
+    RATE_LIMIT_STORE_ERROR_TIMESTAMP = REGISTRY.gauge(
+      :silkennet_rate_limit_store_error_timestamp_seconds,
+      docstring: "Unix time of the last Rack::Attack cache-store failure swallowed by the RedisCacheStore failsafe (rate limiting is silently OFF while this keeps moving; 0 = none since process start)"
     )
 
     # ⛔ [HW.30 ⚖️ 2026-09-29] `silkennet_telemetry_acoustic_overflow_total` (FW.22) ЗНЯТО
