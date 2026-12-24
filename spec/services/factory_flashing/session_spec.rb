@@ -97,11 +97,12 @@ RSpec.describe FactoryFlashing::Session do
   end
 
   describe "preflight" do
-    it "refuses to run when session is :pending (no supervisor approval)" do
+    it "refuses to run when session is :pending (no supervisor approval) and leaves it pending" do
       session = make_session(state: "pending", supervisor_approved_at: nil)
       expect {
         described_class.run(session: session, executor: executor, master_key_source: master_key_source)
-      }.to raise_error(described_class::PreflightError, /supervisor_approved/)
+      }.to raise_error(described_class::PreflightError, /supervisor_approved \(got pending\)\z/)
+      expect(session.reload).to be_pending
     end
 
     it "threads the station's ST-LINK serial into every line it runs, the passport read included [SEC.3]" do
@@ -324,26 +325,23 @@ end
       }.not_to(change { session.reload.error_message })
     end
 
-    # Так виглядає інстанс після СПРАВЖНЬОГО відкату: `active` у пам'яті, та ще й незбережене
-    # (AR повертає атрибути як зміни). Точка збереження транзакційної фікстури цього не робить,
-    # тож стан виставлено руками — інакше приклад був би зелений про світ, якого в проді немає.
-    def roll_back_in_memory!
-      session.assign_attributes(state: "active", started_at: Time.current)
-    end
-
+    # Так виглядає інстанс, коли транзакцію відкотило ПІСЛЯ `complete!` (впав сам COMMIT): у
+    # пам'яті `completed`, ще й незбережене — AR повертає атрибути як зміни. Точка збереження
+    # транзакційної фікстури цього не робить, тож стан виставлено руками.
     it "records the failure on an instance the rollback left dirty" do
-      roll_back_in_memory!
+      session.start!
+      session.assign_attributes(state: "completed", completed_at: Time.current)
 
-      build_service.send(:capture_failure, StandardError.new("target lost"))
+      build_service.send(:capture_failure, StandardError.new("commit lost"))
 
-      expect(ProvisioningSession.find(session.id)).to have_attributes(state: "failed", error_message: /target lost/)
+      expect(ProvisioningSession.find(session.id)).to have_attributes(state: "failed", error_message: /commit lost/)
     end
 
     it "never overwrites a completed session with a failure" do
-      ProvisioningSession.find(session.id).tap(&:start!).complete!
-      roll_back_in_memory!
+      session.start!
+      ProvisioningSession.find(session.id).complete!
 
-      build_service.send(:capture_failure, StandardError.new("second run lost the target"))
+      build_service.send(:capture_failure, StandardError.new("notification failed after the commit"))
 
       expect(ProvisioningSession.find(session.id)).to have_attributes(state: "completed", error_message: nil)
     end

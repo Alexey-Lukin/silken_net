@@ -105,9 +105,9 @@ RSpec.describe "partition-key discipline [S6.16]" do # rubocop:disable RSpec/Des
         back: :none
       },
       "app/services/factory_flashing/session.rb" => {
-        calls: 1, model: "FactoryFlashingSession",
-        why: "factory_flashing_sessions НЕ партиційована (db/structure.sql) — після відкату інстанс " \
-             "тримає незбережені зміни, і `with_lock` без перечитування відмовляється брати рядок",
+        calls: 1, model: "ProvisioningSession",
+        why: "provisioning_sessions НЕ партиційована (db/structure.sql) — відкочений `complete!` лишає на " \
+             "інстансі незбережені зміни, і `with_lock` без перечитування відмовляється брати рядок",
         back: :none
       }
     }

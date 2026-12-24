@@ -10,11 +10,18 @@ require "open3"
 # `dry_run: false` plus a STM32_Programmer_CLI binary in PATH; otherwise it
 # raises immediately rather than silently skipping writes.
 #
+# Both modes print every command (redacted) BEFORE it runs: a live run takes a
+# minute, and a silent one gets interrupted or launched a second time.
+#
 # Captured per-command stdout/stderr/exit-status is exposed via #results so
 # callers (Session) can persist a transcript in AuditLog metadata.
 module FactoryFlashing
   class Executor
     Result = Struct.new(:command, :stdout, :stderr, :status, keyword_init: true)
+
+    # Статус команди, яку запустили, а коду виходу немає: її перервав сигнал або вона ще біжить.
+    # Не nil — nil означає dry-run (AuditTrail).
+    LAUNCHED = -1
 
     class ProgrammerMissingError < StandardError; end
     class CommandFailedError < StandardError; end
@@ -42,22 +49,25 @@ module FactoryFlashing
     private
 
     def execute_single(command)
+      @io.puts("[#{dry_run? ? 'dry-run' : 'live'}] #{self.class.redact(command)}")
       if dry_run?
-        @io.puts("[dry-run] #{self.class.redact(command)}")
         @results << Result.new(command: command, stdout: "", stderr: "", status: nil)
         return
       end
 
-      stdout, stderr, status = Open3.capture3(command)
-      result = Result.new(command: command, stdout: stdout, stderr: stderr, status: status.exitstatus)
+      # У транскрипт — ДО запуску: команда, яку обірвав сигнал, плати теж торкалась, і саме за цим
+      # рядком Session впізнає, що KEYL міг лягти на чип.
+      result = Result.new(command: command, stdout: "", stderr: "", status: LAUNCHED)
       @results << result
+      result.stdout, result.stderr, status = Open3.capture3(command)
+      result.status = status.exitstatus || LAUNCHED
       return if status.success?
 
       raise CommandFailedError,
-            "exit=#{status.exitstatus} cmd=#{self.class.redact(command)} stderr=#{stderr.strip.gsub(HEX_WORD, '<hex>')}"
+            "exit=#{status.exitstatus} cmd=#{self.class.redact(command)} stderr=#{result.stderr.strip.gsub(HEX_WORD, '<hex>')}"
     end
 
-    # Дані `-w32` — це ключі, виведені зі справжнього master key. Друк dry-run і
+    # Дані `-w32` — це ключі, виведені зі справжнього master key. Друк обох режимів і
     # повідомлення помилки (Session персистить його в `provisioning_sessions.
     # error_message`) несуть лише адресу й кількість слів — позиційно, до наступної
     # опції, тож формат слова (`0x`/`0X`/без префікса) редакції не обходить. У

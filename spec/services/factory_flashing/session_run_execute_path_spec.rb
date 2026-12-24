@@ -121,28 +121,92 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
     end
   end
 
-  # [SEC.3] Одне схвалення — один прогін. Живий прогін мовчить до кінця, тож другий запуск
-  # тієї самої сесії з іншого вікна імовірний: його інстанс прочитано до коміту першого.
-  describe "друга спроба тієї самої сесії" do
-    def run_live(session)
-      described_class.run(session: session,
-                          executor: FactoryFlashing::Executor.new(dry_run: false, io: StringIO.new),
-                          master_key_source: master_key_source)
+  # [SEC.3] Одне схвалення — один прогін: сесію забирає окрема закомічена транзакція ДО першого
+  # дотику до плати, тож ні другий процес, ні відкат першого схвалення вдруге не використають.
+  describe "суперник тієї самої сесії" do
+    def live_service(session, source: master_key_source)
+      described_class.new(session: session, device: nil, master_key_source: source,
+                          executor: FactoryFlashing::Executor.new(dry_run: false, io: StringIO.new))
     end
 
     let(:session) { make_session }
     let!(:stale)  { ProvisioningSession.find(session.id) }
 
-    before { run_live(session) }
-
-    it "не шиє плату вдруге й не чіпає completed" do
+    it "після завершеного прогону не шиє плату вдруге й не чіпає completed" do
+      live_service(session).run
       flashed = shim_invocations.size
       ENV["FAKE_STM32_MODE"] = "rdp_fail" # на L1 друга серія впала б — і переписала б підсумок
 
-      expect { run_live(stale) }.to raise_error(described_class::PreflightError, /got completed/)
+      expect { live_service(stale).run }.to raise_error(described_class::PreflightError, /got completed/)
 
       expect(shim_invocations.size).to eq(flashed)
       expect(session.reload).to be_completed
+    end
+
+    # Найгірша мить — між відкатом першого і його записом про провал. Другого з'єднання фікстура
+    # не дає, тож суперника запущено рівно там.
+    def run_rival_while_failing(source)
+      ENV["FAKE_STM32_MODE"] = "rdp_fail"
+      first = live_service(session)
+      rival_error = nil
+      allow(first).to receive(:capture_failure).and_wrap_original do |original, error|
+        live_service(stale, source: source).run
+      rescue StandardError => e
+        rival_error = e
+        original.call(error)
+      end
+
+      expect { first.run }.to raise_error(FactoryFlashing::Executor::CommandFailedError)
+      rival_error
+    end
+
+    it "не виконує те саме схвалення, коли перший прогін упав" do
+      expect(run_rival_while_failing(master_key_source)).to be_a(described_class::PreflightError)
+
+      expect(shim_invocations.grep(/-r32 0x1FFF7590/).size).to eq(1)
+      expect(session.reload).to be_failed
+    end
+
+    # Без PROVISIONING_MASTER_KEY суперник падав ще в preflight і першим писав `failed` — а ключ,
+    # який перший уже поклав на чип, до бази не доходив.
+    it "не пише провалу замість того, хто шив, — ключ чипа доходить до бази" do
+      keyless = instance_double(FactoryFlashing::MasterKeySource::EnvAdapter)
+      allow(keyless).to receive(:fetch_master_key).and_raise(FactoryFlashing::MasterKeySource::UnavailableError, "blank")
+
+      expect(run_rival_while_failing(keyless)).to be_a(described_class::PreflightError)
+
+      expect(session.reload.error_message).to include("CommandFailedError")
+      expect(flash_image(shim_invocations)[0x0803E004])
+        .to eq("0x#{HardwareKey.find_by!(device_uid: tree.did).aes_key_hex[0, 8]}")
+    end
+
+    # SIGKILL чи живлення хоста: сесію забрано, підсумку не написав ніхто.
+    it "прогін, убитий після заявки, продовжити не можна, а нова сесія тієї самої плати проходить" do
+      live_service(session).send(:claim!)
+
+      expect { live_service(stale).run }
+        .to raise_error(described_class::PreflightError, /got active.*нова сесія \(rake factory:flash\).*прогін убито/)
+      expect(shim_invocations).to be_empty
+      expect(session.reload).to be_active
+
+      expect(live_service(make_session).run.session).to be_completed
+    end
+  end
+
+  # Хід живого прогону оператор бачить рядок за рядком, і жодного слова з `-w32` у ньому немає.
+  describe "друк живого прогону" do
+    { "дерево" => -> { tree.did }, "Королева" => -> { create(:gateway).uid } }.each do |kind, uid|
+      it "#{kind}: рядок на кожен запуск, без даних ключів" do
+        io = StringIO.new
+        described_class.run(session: make_session(device_uid: instance_exec(&uid)), master_key_source: master_key_source,
+                            executor: FactoryFlashing::Executor.new(dry_run: false, io: io))
+
+        expect(io.string.lines).to all(start_with("[live] STM32_Programmer_CLI "))
+        expect(io.string.lines.size).to eq(shim_invocations.size)
+        written = flash_image(shim_invocations).values.uniq
+        expect(written.size).to be > 10
+        expect(written.select { |word| io.string.include?(word.delete_prefix("0x")) }).to be_empty
+      end
     end
   end
 
@@ -404,13 +468,19 @@ end
       expect(key_row.epoch).to eq(1)
     end
 
-    # Живий прогін мовчить, тож Ctrl-C — найімовірніший обрив, а `Interrupt` не StandardError.
-    it "Ctrl-C після запису — той самий провал" do
-      allow(FactoryFlashing::AuditTrail).to receive(:new).and_raise(Interrupt)
+    # Сигнал приходить посеред САМОГО запису: CLI дописує сторінку (Open3 дочікується дитини), а
+    # коду виходу ми вже не бачимо. SIGHUP — закрите вікно термінала; ні він, ні SIGTERM не
+    # StandardError і не Interrupt.
+    [ Interrupt.new(""), SignalException.new("SIGHUP"), SignalException.new("SIGTERM") ].each do |signal|
+      it "#{signal.class} #{signal.message} посеред запису KEYL — той самий провал, ключ чипа в рядку" do
+        allow(Open3).to receive(:capture3).and_wrap_original do |original, command|
+          original.call(command).tap { raise signal if command.include?(" -w32 0x0803E000 ") }
+        end
 
-      expect { run_mode("ok") }.to raise_error(Interrupt)
-      expect(key_row.aes_key_hex).to eq(flashed_keyl)
-      expect(ProvisioningSession.last).to be_failed
+        expect { run_mode("ok") }.to raise_error(signal.class)
+        expect(key_row.aes_key_hex).to eq(flashed_keyl)
+        expect(ProvisioningSession.last).to be_failed
+      end
     end
 
     it "провал ДО запису ключів епохи не чіпає — на чипі досі старий" do

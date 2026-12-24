@@ -57,6 +57,45 @@ RSpec.describe FactoryFlashing::Executor do
       expect(executor.results.map(&:stdout)).to eq([ "OK", "OK" ])
     end
 
+    # Живий прогін триває хвилину: мовчазний обривають або запускають удруге. Друк іде ДО
+    # запуску, тож видно й команду, на якій усе стало, — а слів ключа в ньому немає.
+    it "prints each command before launching it, -w32 data redacted" do
+      allow(described_class).to receive(:programmer_available?).and_return(true)
+      printed_at_launch = []
+      allow(Open3).to receive(:capture3) do
+        printed_at_launch << io.string.lines.last.chomp
+        [ "OK", "", instance_double(Process::Status, success?: true, exitstatus: 0) ]
+      end
+
+      executor.run(commands)
+
+      expect(printed_at_launch).to eq([
+        "[live] STM32_Programmer_CLI -c port=SWD",
+        "[live] STM32_Programmer_CLI -w32 0x0803E000 <1 words>"
+      ])
+    end
+
+    # Session шукає в транскрипті запис KEYL, а сигнал приходить, поки CLI ще біжить: команда
+    # мусить лишити слід, і не nil-ом — nil означає dry-run.
+    it "keeps a command a signal interrupted in the transcript, without an exit code" do
+      allow(described_class).to receive(:programmer_available?).and_return(true)
+      allow(Open3).to receive(:capture3).and_raise(Interrupt)
+
+      expect { executor.run(commands) }.to raise_error(Interrupt)
+      expect(executor.results.map(&:to_h)).to eq([
+        { command: commands.first, stdout: "", stderr: "", status: described_class::LAUNCHED }
+      ])
+    end
+
+    it "marks a CLI killed by a signal as launched, not as a dry run" do
+      allow(described_class).to receive(:programmer_available?).and_return(true)
+      killed = instance_double(Process::Status, success?: nil, exitstatus: nil)
+      allow(Open3).to receive(:capture3).and_return([ "", "", killed ])
+
+      expect { executor.run(commands) }.to raise_error(described_class::CommandFailedError)
+      expect(executor.results.last.status).to eq(described_class::LAUNCHED)
+    end
+
     it "raises CommandFailedError and stops on the first non-zero exit" do
       allow(described_class).to receive(:programmer_available?).and_return(true)
       ok = instance_double(Process::Status, success?: true, exitstatus: 0)

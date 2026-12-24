@@ -21,11 +21,14 @@
 #   6. Persist AuditLog + MaintenanceRecord through AuditTrail.
 #   7. Move the session AASM to :completed (or :failed on raise).
 #
-# Everything runs inside one ActiveRecord::Base.transaction so a downstream
-# failure rolls back the HardwareKey + audit rows together. The chain-hashed
-# AuditLog stays intact because rolled-back rows never enter the chain.
-# One exception survives the rollback: a tree key whose Flash write was already
-# launched (#keep_flashed_tree_key!) — the chip holds it, so the row must too.
+# The session itself is claimed first, in its own COMMITTED transaction (#claim!):
+# one approval — one run, whatever happens to the board or to this process.
+# Everything after it runs inside one ActiveRecord::Base.transaction so a
+# downstream failure rolls back the HardwareKey + audit rows together. The
+# chain-hashed AuditLog stays intact because rolled-back rows never enter the chain.
+# One exception is written back after the rollback: a tree key whose Flash write
+# was already launched (#keep_flashed_tree_key!) — the chip may hold it, so the row
+# must too. A process killed outright (SIGKILL, power) writes nothing back.
 module FactoryFlashing
   class Session
     Outcome = Struct.new(
@@ -62,14 +65,32 @@ module FactoryFlashing
     end
 
     def run
+      claim!
+      flash_claimed_board
+    end
+
+    private
+
+    # Одне схвалення — один прогін. Сесію забирають ДО першого дотику до плати окремою закоміченою
+    # транзакцією: другий процес бачить уже `active` і йде, нічого не написавши, а відкат прошивки
+    # схвалення не повертає. Процес, убитий після цього (SIGKILL, живлення хоста), лишає `active`
+    # назавжди: продовжити таку сесію не можна, вихід — нова.
+    def claim!
+      @session.with_lock do
+        unless @session.may_start?
+          way_out = " — схвалення діє на один прогін, тож далі нова сесія (rake factory:flash)" unless @session.pending?
+          way_out += "; `active` без живого процесу означає, що прогін убито" if @session.active?
+          raise PreflightError, "session must be supervisor_approved (got #{@session.state})#{way_out}"
+        end
+
+        @session.start!
+      end
+    end
+
+    def flash_claimed_board
       preflight!
 
       ActiveRecord::Base.transaction do
-        # Одне схвалення — один прогін: `preflight!` судив стан у памʼяті, а другий процес
-        # тієї самої сесії чекає тут, доки перший не закомітить, і мусить побачити його підсумок.
-        @session.lock!
-        ensure_startable!
-        @session.start!
         # [FW.54] Wrong-board guard ПЕРЕД будь-якою деривацією/записом:
         # connect + SWD-read UID → live-звірка паспорта плати (dry-run: skip).
         # Чужа плата → навіть HardwareKey-рядок не матеріалізується.
@@ -99,19 +120,12 @@ module FactoryFlashing
           audit_log:        audit.audit_log
         )
       end
-    rescue StandardError, Interrupt => e # Ctrl-C посеред мовчазного прогону — теж провал
+    rescue StandardError, SignalException => e # Ctrl-C, закрите вікно (SIGHUP), kill — теж провал
       capture_failure(e)
       raise
     end
 
-    private
-
-    def ensure_startable!
-      raise PreflightError, "session must be supervisor_approved (got #{@session.state})" unless @session.may_start?
-    end
-
     def preflight!
-      ensure_startable!
       raise PreflightError, "device #{@session.device_uid} not found" if @device.nil?
       TreeResolver.guard_reprovision!(@device) # між схваленням і прогоном дерево могли зняти
       # Surface UnavailableError / NotImplementedError early so we never enter
@@ -176,10 +190,11 @@ module FactoryFlashing
     # транзакція її відкотила — повтор узяв би ту саму епоху, тобто ТОЙ САМИЙ ключ зі скинутим
     # якорем FC (повтор нонса CCM, 03_05 §3.8). Тож у БД лягає те, що пішло на чип: з тієї самої
     # епохи й master деривація дає той самий ключ, а повтор бере вже наступну. Код виходу `-w32`
-    # байдужий: CLI звіряє після запису, і «mismatch» не каже, що KEYL не ліг.
+    # байдужий, досить запуску: CLI звіряє після запису, і ні «mismatch», ні сигнал посеред
+    # команди не кажуть, що KEYL не ліг.
     # Стеля: процес, убитий посеред прошивки (SIGKILL, живлення хоста), і база, що впала разом
-    # із ним, — епоху мала б резервувати закомічена мітка ДО першого `-e`, до фліпу FW.2
-    # → 00_07 FW.17.
+    # із ним. Мітка від них є — сесія, що лишилась `active`, — а епохи за нею ще ніхто не рахує
+    # спаленою; до фліпу FW.2 → 00_07 FW.17.
     def keep_flashed_tree_key!
       return if @executor.dry_run? || !@device.is_a?(Tree)
       return if @executor.results.none? { |r| r.command.include?(" -w32 #{CommandBuilder::FLASH_KEY_ADDR} ") }
@@ -314,9 +329,10 @@ module FactoryFlashing
       SecureElementProvisioner.new(session: @session, ota_seal_pub_hex: tree_ota_seal_pub).provision
     end
 
-    # Стан судить РЯДОК під замком, а не інстанс: після відкату той ще тримає `active`, і без
-    # перечитування провал другого прогону ліг би поверх `completed` першого. `reload` окремо —
-    # відкат лишає на інстансі незбережені зміни, а такий запис `with_lock` брати відмовляється.
+    # Сюди доходить лише процес, що забрав сесію (#claim!), та стан однаково судить РЯДОК: виняток
+    # після коміту (збій сповіщення) застає вже `completed`, і тоді ні провалу, ні другого підйому
+    # епохи. `reload` окремо — відкочений `complete!` лишає на інстансі незбережені зміни, а такий
+    # запис `with_lock` брати відмовляється.
     def capture_failure(error)
       reason = "#{error.class}: #{error.message}".truncate(1000)
       @session.reload.with_lock do
