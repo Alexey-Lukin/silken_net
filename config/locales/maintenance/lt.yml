@@ -80,9 +80,6 @@ lt:
     index_title: Priežiūros žurnalas // Gydymo įrašai
     new_title: Naujas priežiūros ritualas
     photo_gallery:
-      empty:
-        description: Įkelkite įrodymus, kad pradėtumėte dokumentavimą.
-        title: Nėra nuotraukų
       evidence_heading: Įrodymų protokolas
       photo_count:
         few: "%{count} nuotraukos"

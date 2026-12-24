@@ -198,16 +198,14 @@ module Maintenance
       div(class: "p-8 border border-gaia-border bg-gaia-surface-sunken") do
         h3(class: "text-tiny uppercase tracking-[0.4em] text-gaia-text-muted mb-6") { t(".evidence.heading") }
 
-        if @pagy_photos.count > 0
-          # `editable:` — не оформлення: воно вмикає кнопку видалення фотодоказу, дію
-          # за тим самим гардом «автор-або-admin». Доти стояло літеральне `true`, тож
-          # «×» бачив і МІГ натиснути кожен форестер організації.
-          render Maintenance::PhotoGallery.new(
-            record: @record, photos: @photos, pagy: @pagy_photos, editable: mutable?
-          )
-        else
-          render_no_photos_placeholder
-        end
+        # `editable:` — не оформлення: воно вмикає кнопку видалення фотодоказу, дію
+        # за тим самим гардом «автор-або-admin». Доти стояло літеральне `true`, тож
+        # «×» бачив і МІГ натиснути кожен форестер організації.
+        # 🔴 Галерея — і за НУЛЯ фото: видалення останнього кадру відповідає цією сторінкою,
+        # і без її фрейма Turbo пише на місці доказів «Content missing».
+        render Maintenance::PhotoGallery.new(
+          record: @record, photos: @photos, pagy: @pagy_photos, editable: mutable?
+        ) { render_no_photos_placeholder }
       end
     end
 
@@ -222,6 +220,7 @@ module Maintenance
         if editable?
           a(
             href: edit_maintenance_record_path(@record),
+            data: { turbo_frame: "_top" }, # посилання стоїть у фреймі галереї, а веде на іншу сторінку
             class: "inline-block mt-4 px-4 py-2 border border-gaia-border text-gaia-primary-strong " \
                    "hover:border-gaia-primary hover:text-gaia-primary-strong uppercase text-mini tracking-widest transition-all " \
                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong"

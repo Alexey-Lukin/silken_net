@@ -34,7 +34,7 @@ RSpec.describe Maintenance::PhotoGallery do
 
   let(:record) { build_record }
   let(:pagy) { build_pagy(count: 4, page: 1) }
-  let(:html) { render_component(record: record, photos: [], pagy: pagy) }
+  let(:html) { render_component(record: record, photos: [ build_photo ], pagy: pagy) }
 
   describe "turbo frame ID" do
     it "renders the turbo frame with correct record id" do
@@ -52,7 +52,7 @@ RSpec.describe Maintenance::PhotoGallery do
     end
 
     it "renders singular photo label for count of 1" do
-      html = render_component(record: record, photos: [], pagy: build_pagy(count: 1, page: 1))
+      html = render_component(record: record, photos: [ build_photo ], pagy: build_pagy(count: 1, page: 1))
       expect(html).to include("1 Photo")
     end
 
@@ -61,12 +61,6 @@ RSpec.describe Maintenance::PhotoGallery do
     it "keeps the count inside the frame a deletion redraws" do
       frame = Nokogiri::HTML5.fragment(html).at_css("turbo-frame#maintenance_photos_5")
       expect(frame.text).to include("4 Photos")
-    end
-  end
-
-  describe "empty state" do
-    it "renders empty state when photos list is empty" do
-      expect(html).to include("No Photos")
     end
   end
 
@@ -103,9 +97,8 @@ RSpec.describe Maintenance::PhotoGallery do
       render_component(record: record, photos: photos, pagy: build_pagy(count: 2, page: 1))
     end
 
-    it "renders the page-specific grid instead of the empty state" do
+    it "renders the page-specific grid" do
       expect(filled).to include('id="photos_grid_page_1"')
-      expect(filled).not_to include("No Photos")
     end
 
     it "renders one card per photo" do

@@ -79,9 +79,6 @@ en:
     index_title: Maintenance Log // Records of Healing
     new_title: New Maintenance Ritual
     photo_gallery:
-      empty:
-        description: Upload evidence to begin documentation.
-        title: No Photos
       evidence_heading: Evidence Protocol
       photo_count:
         one: 1 Photo

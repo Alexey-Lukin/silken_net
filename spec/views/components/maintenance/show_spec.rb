@@ -130,8 +130,12 @@ RSpec.describe Maintenance::Show do
       expect(html).to include("Evidence Protocol")
     end
 
-    it "renders No Photos Attached placeholder when no photos" do
-      expect(html).to include("No Photos Attached")
+    # Порожній стан — теж УСЕРЕДИНІ фрейма галереї: цією сторінкою відповідає видалення
+    # останнього фото, і без фрейма Turbo пише «Content missing».
+    it "renders No Photos Attached placeholder inside the gallery frame when no photos" do
+      frame = Nokogiri::HTML5(html).at_css("turbo-frame#maintenance_photos_#{record.id}")
+      expect(frame.text).to include("0 Photos", "No Photos Attached")
+      expect(frame.at_css("a[href='/maintenance_records/#{record.id}/edit']")["data-turbo-frame"]).to eq("_top")
     end
   end
 

@@ -81,9 +81,6 @@ uk:
     index_title: Журнал обслуговування // Записи зцілення
     new_title: Новий ритуал обслуговування
     photo_gallery:
-      empty:
-        description: Завантажте докази для початку документування.
-        title: Немає фото
       evidence_heading: Протокол доказів
       photo_count:
         few: "%{count} фото"

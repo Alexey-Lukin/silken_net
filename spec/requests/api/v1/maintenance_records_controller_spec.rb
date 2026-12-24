@@ -643,6 +643,18 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       expect(response.parsed_body["message"]).to be_present
     end
 
+    # Turbo кладе відповідь у фрейм галереї — він мусить бути і тоді, коли фото вже немає.
+    it "lands on a page that still carries the gallery frame when the last photo is gone" do
+      record.photos.attach(io: StringIO.new("fake-image-data"), filename: "evidence.jpg", content_type: "image/jpeg")
+      html = headers.merge("Accept" => "text/html")
+
+      delete "/maintenance_records/#{record.id}/photos/#{record.photos.first.id}", headers: html
+      get response.location, headers: html
+
+      frame = Nokogiri::HTML5(response.body).at_css("turbo-frame#maintenance_photos_#{record.id}")
+      expect(frame.text).to include("0 Photos", "No Photos Attached")
+    end
+
     it "returns 404 for a photo on another organization's record" do
       other_user = create(:user, :forester, organization: other_organization)
       other_record = MaintenanceRecord.create!(

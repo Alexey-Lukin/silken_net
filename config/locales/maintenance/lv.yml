@@ -79,9 +79,6 @@ lv:
     index_title: Apkopes žurnāls // Dziedināšanas ieraksti
     new_title: Jauns apkopes rituāls
     photo_gallery:
-      empty:
-        description: Augšupielādējiet pierādījumus, lai sāktu dokumentēšanu.
-        title: Nav fotogrāfiju
       evidence_heading: Pierādījumu protokols
       photo_count:
         one: "%{count} fotogrāfija"
