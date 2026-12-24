@@ -95,12 +95,20 @@ import re
 import sys
 import time
 from pathlib import Path
+from statistics import median
 
 REASON_BOOT = 0
 REASON_TIME_SET = 1
-RESET_POWER_ON = 1           # firmware/common/reset_cause.h — SILKEN_RESET_POWER_ON
+RESET_POWER_ON, RESET_PIN = 1, 2   # firmware/common/reset_cause.h — SILKEN_RESET_…; PIN — кнопка на шнурі
 RESET_NAMES = {1: "живлення", 2: "кнопка чи порт", 3: "програмний", 4: "ПЕС", 6: "HardFault"}   # там само
 TRACK_EDGE = (100, 65420)    # показ (0…65520) на упорі доріжки: обрив землі датчика чи шток поза ходом
+# «Показ стрибає»: межа кроку між СУСІДНІМИ показами (каденс 30 хв), ≈ 100 мкм за масштабом продавця. `[вибір]` машини 2026-12-24;
+# нашої сосни в підставі немає — після перших діб на дереві звузити (--jump). Шум: на межі проходу стенда (2σ = 5 мкм) σ ≈ 16
+# відліків, 3σ різниці двох показів ≈ 70. Стовбур: сосни Pfynwald (TreeNet, 142 дерево-сезони, ряди чищені) — раз на 996 тис.
+# кроків, а звичайний крок (медіана за 25 діб) — 7–38 відліків, більший за шумнішого датчика. Сирі TOMST інших порід (SCBI, із
+# зимою) — від трьох разів в 1 % відтинків по 25 діб, 3 % по 77 і 8 % по 170 (сезон `judge`): довгий ряд сам набирає випадкових
+# кроків, тож рядок називає перший і останній день. Менше за JUMP_FEW кроків (доба) — судити рано.
+JUMP, JUMP_MANY, JUMP_FEW = 650, 3, 48
 MIN_LINEAR_SPAN_S = 6 * 3600
 CAL0 = 946684800             # 2000-01-01 — звідси календар RTC іде після втрати живлення
 DEFAULT_CAD_MIN = 30
@@ -125,9 +133,12 @@ HEX16 = re.compile(r"[0-9a-f]{16}")
 
 PLAN = """\
 — план зчитування логера П3 (RUNBOOK §6, «Журнал логера на кремнії») —
+Файли дерева, від install.txt, — у теці пілота, не в репозиторії (він публічний): mkdir -p ~/pilot_2027; cd ~/pilot_2027.
+Команди пп. 2–5 — звідти, скрипти — повним шляхом: python3 ~/silken_net/firmware/scripts/bench/08_logger_readout.py …
 1. FT232RL на TX2/RX2 (J1-13/14) і GND, 115200 8N1; образ із циклом запису (до фліпу —
    soldier_lora_e5_cycle, після — soldier_lora_e5; 00_07 FW.70); журнал стенду стерти ДО останньої
-   прошивки (сторінки 104–121, команда — RUNBOOK §6), інакше стендові епохи займуть кільце.
+   прошивки (сторінки 104–121, команда — RUNBOOK §6), інакше стендові епохи займуть кільце. Того ж дня записати
+   SHA теки збірки, git rev-parse --short=12 HEAD: плата його не каже.
 2. Встановлення — удома, ПІСЛЯ останньої прошивки (з тим джерелом RTC, з яким логер іде на
    дерево): увімкнути елементом, дочекатись першої ПАРИ вимірів із показом (≥ 2 каденси: перший
    вимір живе в RAM до другого; датчик під'єднано — пара `NA,NA` якорем не годиться), тоді
@@ -135,42 +146,46 @@ PLAN = """\
    Ще до цього натиснути шток УСЕРЕДИНУ, як тисне ріст: показ росте чи падає — записати, це знак масштабу
    для 11_tomst_rhythm.py. Далі живлення не переривати до дерева: втрата живлення скидає календар, а якір без пари
    тієї самої епохи мапер не призначає.
-3. Кожне зчитування біля дерева:
-     08_logger_readout.py capture --port <порт> --out readout_<дата>.txt
-   + кнопка на сервісному шнурі, кришки не відкривати; і тим самим візитом — огляд стрижня за аркушем рами
-   (docs/protocols/hardware/pilot_frame_sheet.md §6): виліт стрижня, смола на стику з корою, кільце калюсу,
-   фото гирла збоку крізь щілину під рамою.
-   Сповзання рами (⚖️ founder 2026-12-23; там само): штангенциркулем — від кінця гвинта TOMST до
-   риски на пластині (200 мм; 1 мм сповзання змінює її лише на ≈ 0.5–0.7 мм); рівнем до плоского
-   боку пластини — чи вона не провернулась (1° виглядає як ≈ 1 мм сповзання); від корпусу KTR до
-   краю пластини. Записати поруч із числами дня монтажу: у сезон росту виліт стрижня ховає
-   сповзання, менше за приріст.
-   Перше — за 2–4 тижні після монтажу: доти UTC тримається на одному якорі, і елемент, що сяде
-   раніше, забере час усього ряду. Тому в день монтажу — два захоплення: mount_1.txt до першого зрізу і
-   mount_2.txt через 45 хв після останнього натискання кнопки (нова пара вимірів лягає в журнал на 31-й
-   хвилині); install.txt зняти щонайменше за 6 год до них. ⛔ Далі — не рідше ніж раз на 5 місяців: кільце
-   тримає ≈ 180 діб і затирає НАЙСТАРІШЕ, тобто початок росту; частіше — точніший час (на LSI — помітно).
-   Щоразу, ДО кнопки, записати напругу елемента й чи його міняли: мультиметр на постійній напрузі, червоний
-   щуп — на хвіст «+» шнура, чорний — на хвіст GND. Після кнопки плата бере міліампери, і на морозі справний
-   елемент міг би показати ≈ 3.2 В. 3.4–3.7 В — добре; 3.0–3.4 В — елемент на спаді, міняти цим візитом або
-   найближчим; нижче 3.0 В — міняти зараз ([вибір] машини за кривими Saft, док. 31064-2-0923). Рівна напруга не
-   каже, скільки лишилось: LS 14500 тримає її ≈ 90 % ємності. Запасний елемент — у власному пластиковому
-   футлярі, в окремій кишені, ⛔ не разом із ключами й свердлами. Кришку відкривати лише в суху погоду.
-   Міняли — захопити ще раз не раніше ніж за 6 год (чи наступним візитом скоро): на LSI нова епоха без двох
-   якорів часу не має.
-   Тим самим візитом зчитати TOMST; з ним — час ноутбука, яким датовано обидва файли. У Lolly
-   «Show micrometres» — щоразу однаково: файл одиниці не називає, а плутанина — множник 3.7.
-4. Мапа — ЗАВЖДИ всі файли від встановлення, у порядку часу:
+3. Кожне зчитування біля дерева — у цьому порядку, в бланк «Візит» (docs/protocols/hardware/pilot_field_forms.html):
+   а. Фото «як знайшов» — ДО будь-якого дотику, з точки дня монтажу.
+   б. TOMST — ПЕРШИМ: без його ряду датчик судити ні з чим. Час телефона й ноутбука — поруч: ними датовано два файли.
+      «Show micrometres» у Lolly — щоразу однаково: файл одиниці не називає, а плутанина — множник 3.7.
+   в. Напруга елемента — лише зміряти, ДО кнопки (після неї плата бере міліампери, і на морозі справний показав би ≈ 3.2 В):
+      мультиметр на постійній напрузі, червоний щуп — на хвіст «+» шнура, чорний — на хвіст GND. 3.4–3.7 В — добре; 3.0–3.4 — на
+      спаді, крок е цим візитом або найближчим; нижче 3.0 — цим ([вибір] машини за кривими Saft, док. 31064-2-0923). Рівна
+      напруга — не запас: LS 14500 тримає її ≈ 90 % ємності.
+   г. 08_logger_readout.py capture --port <порт> --out readout_<дата>.txt   + кнопка на сервісному шнурі, кришки не відкривати.
+      Чи стрибає показ від попередньої кнопки, каже сам; якщо її тоді ніхто не тиснув, намок порт, і весь ряд судить judge (п. 4).
+   ґ. Рама й стрижень (docs/protocols/hardware/pilot_frame_sheet.md §6), спершу поміряти, тоді поправляти: виліт стрижня, смола на
+      стику з корою, кільце калюсу, фото гирла збоку крізь щілину під рамою. Сповзання (⚖️ founder 2026-12-23; там само й у
+      бланку — як читати): штангенциркулем на 200 мм від кінця гвинта TOMST до риски на пластині; рівнем до її плоского боку —
+      чи не провернулась; від корпусу KTR до краю пластини. Виліт у сезон росту ховає сповзання, менше за приріст.
+   д. Дріт, півтори хвилини, — ОСТАННЯ кнопка, коли рами вже ніхто не торкнеться:
+      07_ktr_stand.py --port <порт> --interval 2 --count 45 --compare tree_set_2.csv --out visit_<дата>.csv
+      Перші 10 с не чіпати, тоді по 20 с легко ворушити кабель біля датчика, затиску й коробки. ⚠️ — що робити, каже сам рядок.
+      Зовсім тихий обрив видно лише вдома (п. 5).
+   е. Елемент міняти лише ПІСЛЯ г: заміна скидає календар, і без файла, знятого перед нею, ряд від минулого візиту втрачає
+      точний час (на LSI кожен 1 % ходу — 6 год за 25 діб). Годину записати, і не раніше ніж за 45 хв — ще один capture, з першою
+      парою нової епохи: інакше на LSI без часу лишиться й вона. Елемент сів, і г не йде, — міняти одразу. Запасний — у
+      пластиковому футлярі, ⛔ не разом із ключами й свердлами; кришку відкривати лише всуху.
+   Коли. Перше — за 2–4 тижні відтоді, як став датчик: доти UTC тримається на одному якорі, і елемент, що сяде раніше, забере
+   час усього ряду. Тому того дня — два захоплення: mount_1.txt, поки нічого не чіпав, і mount_2.txt через 45 хв після останнього
+   натискання кнопки (пара лягає в журнал на 31-й хвилині); install.txt зняти щонайменше за 6 год до них.
+   ⛔ Далі — не рідше ніж раз на 5 місяців: кільце тримає ≈ 180 діб і затирає НАЙСТАРІШЕ, тобто початок росту; частіше —
+   точніший час (на LSI — помітно).
+4. Ще біля дерева, до відʼїзду — чи тримаються межі присуду 2026-12-23 (вирок — після 31 серпня 2027). Файли — ЗАВЖДИ всі, у
+   порядку часу:
+     08_logger_readout.py judge install.txt mount_1.txt mount_2.txt readout_<дата1>.txt … --mounted <дата>T<година>+02:00
+   (година — коли датчик уже стояв, після останньої кнопки: бланк «Монтаж»; пояс — +02:00 до 28 березня, +03:00 після; кварц це
+   чи LSI, каже сам файл).
+   Добре: «запис … пройшов», «живлення не зникало» (міняв елемент — «скидались: 1»), «без показу 0», «показ не стрибає»,
+   слів «на упорі» немає; «ЛОГЕР: проміжно» — норма до осені.
+5. Того ж вечора — дві копії: файли захоплень, visit_….csv, файл TOMST і фото бланка — у теку пілота й листом собі. Логера й TOMST
+   не стирати, доки не прочитано обидві. Тоді мапа, з тими самими файлами:
      08_logger_readout.py map install.txt mount_1.txt mount_2.txt readout_<дата1>.txt … readout_<датаN>.txt --out pilot.csv
-   Зшиває виміри всіх візитів в один ряд; «РЯД ПОРВАНО» у звіті — між візитами кільце затерло спільне.
-   Файли захоплень — частина даних пілота: без них журнал має лише секунди пристрою.
-5. Ще біля дерева, до відʼїзду — чи тримаються межі присуду 2026-12-23 (вирок — після 31 серпня 2027):
-     08_logger_readout.py judge <ті самі файли> --mounted <дата>T<година>+02:00
-   (пояс монтажу — +02:00 до 28 березня, +03:00 після; кварц це чи LSI, каже сам файл).
-   Добре: «запис … пройшов», «живлення не зникало», «без показу 0», слів «на упорі» немає; «ЛОГЕР: проміжно» —
-   норма до осені.
-   Удома, якщо від монтажу минуло ≥ 3 тижні, — проба датчика проти TOMST (pilot.csv — з п. 4):
-     11_tomst_rhythm.py --logger pilot.csv --tomst data_*.csv --um-per-reading <зі стенда> \\
+   «РЯД ПОРВАНО» у звіті — між візитами кільце затерло спільне. Без файлів захоплень журнал має лише секунди пристрою.
+   Датчик стоїть ≥ 3 тижні — проба проти TOMST:
+     11_tomst_rhythm.py --logger pilot.csv --tomst data_*.csv --um-per-reading <мкм на відлік зі стенда, ЗІ ЗНАКОМ: ≈ 0.15, не 6.5> \\
        --start <день після монтажу> --end <день перед візитом>
    Дивитись лише на «добовий розмах»: у датчика й TOMST він одного порядку. Вироку цієї проби не читати.
 """
@@ -567,11 +582,12 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
         meas = [r for r in ep if r["kind"] == "meas"]
         report.append(f"епоха {base + k}: вимірів {len(meas)}, якорів {len(anc)}, мапа {kind}{mark}{note}")
         infos.append({"n": len(meas), "anchors": [u for _, u in anc], "kind": kind, "seam": False, "clock": ck})
-        cad = next((r["cad"] for r in ep if r.get("cad")), DEFAULT_CAD_MIN)
+        cad, press = next((r["cad"] for r in ep if r.get("cad")), DEFAULT_CAD_MIN), 0
         for r in ep:
             cad = r.get("cad") or cad              # каденс може змінитись посеред епохи (перепрошивка)
             if r["kind"] == "anchor" and r["reason"] == REASON_BOOT:
                 boots.append((r["code"], f(r["s"]) if f is not None else None))
+                press += r["code"] == RESET_PIN
             if r["kind"] != "meas":
                 continue
             how = kind
@@ -589,7 +605,7 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
                 "utc_iso": "NA" if utc is None else
                 dt.datetime.fromtimestamp(round(utc), dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "board_s": r["s"], "epoch": base + k, "map": how,
-                "reading": r["reading"], "temp_c": r["temp"], "cad_s": 60 * cad, "clock": src or ck,
+                "reading": r["reading"], "temp_c": r["temp"], "cad_s": 60 * cad, "clock": src or ck, "leg": (base + k, press),
             })
     return reset_after
 
@@ -598,6 +614,45 @@ def write_csv(fh, rows: list[dict]) -> None:
     w = csv.DictWriter(fh, fieldnames=FIELDS, extrasaction="ignore")
     w.writeheader()
     w.writerows(rows)
+
+
+def leaps(seq: list[tuple], limit: int, when) -> tuple[str, str]:
+    """«Показ (не) стрибає» → (що видно; що робити — або порожньо). seq — (відтинок, секунда пристрою, показ, каденс у секундах) у
+    порядку журналу; відтинок — від кнопки до кнопки в одній епосі. when(n) — коли стався вимір n. Крок через кнопку й перший
+    після неї не лічаться: там рами торкаються руки. NA й пропущена мітка кроку не дають."""
+    size = {}
+    for n in range(2, len(seq)):
+        (k0, *_), (k1, s0, a, _), (k2, s1, b, cad) = seq[n - 2:n + 1]
+        if k0 == k1 == k2 and "NA" not in (a, b) and s1 - s0 <= 1.5 * cad:
+            size[n] = abs(int(b) - int(a))
+    far = [n for n, d in size.items() if d > limit]
+    if not far and len(size) < JUMP_FEW:
+        return f"чи стрибає показ, судити рано: кроків {len(size)}, а треба від {JUMP_FEW}", ""
+    usual = f"звичайний {median(size.values()):.0f} (у сосен 7–38), найбільший {max(size.values())}, межа {limit} відліків"
+    if not far:
+        return f"показ не стрибає: кроків {len(size)}, {usual}", ""
+    if len(far) < JUMP_MANY:
+        return (f"показ стрибнув, разів — {len(far)}, уперше {when(far[0])}: кроків {len(size)}, {usual}",
+                "дотик, мороз чи зсув рами: оглянути й записати")
+    return (f"показ СТРИБАЄ: {len(far)} із {len(size)} кроків, уперше {when(far[0])}, востаннє {when(far[-1])}; {usual}",
+            "стовбур так майже не ходить: найперше дріт датчика (--plan, п. 3 д); день записати, і доки причини не знайдено, ряду від "
+            "нього не вірити")
+
+
+def since_button(records: list[dict], limit: int) -> str:
+    """Той самий рядок для `capture` — лише від попередньої кнопки: до неї датчик рухали руками. Її давність видає мокрий порт."""
+    def ago(s: float) -> str:
+        return f"{s / 86400:.1f} доби тому" if s >= 86400 else f"{s / 3600:.1f} год тому"
+
+    own = split_epochs(records)[-1]
+    k = max((n for n, r in enumerate(own) if r["kind"] == "anchor" and (r["reason"], r["code"]) == (REASON_BOOT, RESET_PIN)), default=-1)
+    seq = [(0, r["s"], r["reading"], cad_s(own)) for r in own[max(k, 0):] if r["kind"] == "meas"]
+    said, do = leaps(seq, limit, lambda n: f"≈ {ago(seq[-1][1] - seq[n][1])}")
+    since, more = "від початку запису", f". Датчик ще не на дереві — це норма, далі не читати. На дереві — {do}" if do else ""
+    if k >= 0:
+        since = f"від попередньої кнопки, {ago(max(r['s'] for r in own[k:] if 's' in r) - own[k]['s'])},"
+        more = more or ("; якщо тоді її ніхто не тиснув, намок порт, і весь ряд судить judge" if len(seq) < JUMP_FEW + 2 else "")
+    return f"{since} {said}{more}"
 
 
 # ── межі присуду ─────────────────────────────────────────────────────────────
@@ -716,7 +771,7 @@ def record(b: dict, mounted: float, until: float) -> dict:
             "stopped": not inside or tail > 3 * inside[-1]["cad_s"] + err(inside[-1])}
 
 
-def judge(texts: list[str], mounted: float, until: float, clock: str | None) -> tuple[list[str], str]:
+def judge(texts: list[str], mounted: float, until: float, clock: str | None, jump: int = JUMP) -> tuple[list[str], str]:
     """Захоплення всіх візитів + UTC монтажу → (рядки звіту, підсумок: pass · fail · founder · interim · na).
     Рахує лише те, що видно з файлів; де доказу немає — каже, чого бракує."""
     def day(t: float) -> str:
@@ -805,10 +860,14 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None) -> 
     edge = sum(1 for x in inside if x["reading"] != "NA" and not TRACK_EDGE[0] <= int(x["reading"]) <= TRACK_EDGE[1])
     out.append(f"окремо, логера не валить — датчик і дріт: без показу {na} із {len(inside)}"
                + (f", на упорі доріжки {edge} (обрив землі датчика чи шток поза ходом)" if edge else "")
-               + "; обрив повзунка дає випадкові ЧИСЛА, не NA, — ряд дивитись очима · рама й стрижень: лише огляд візиту")
+               + " · рама й стрижень: лише огляд візиту")
+    said, do = leaps([(x["leg"], x["board_s"], x["reading"], x["cad_s"]) for x in inside], jump,
+                     lambda n: day(int(inside[n]["utc_unix"])))
+    out.append(f"окремо — {said}" + (f" — {do}" if do else "")
+               + " · тихого обриву звідси не видно: добовий розмах проти TOMST — --plan, п. 5")
     seen = [c for c, u in b["boots"] if u is None or mounted <= u <= r["end"]]
     kinds = " · ".join(f"{RESET_NAMES.get(c, f'код {c}')} {seen.count(c)}" for c in sorted(set(seen)))
-    out.append(f"окремо — скиди у вікні: {kinds or 'немає'} (кожен візит — одна «кнопка»; петлі скидів, коротшої за каденс, "
+    out.append(f"окремо — скиди у вікні: {kinds or 'немає'} (візит — одна-дві «кнопки»; петлі скидів, коротшої за каденс, "
                f"видно лише останній)" + (" — ⚠️ логер зависав: шукати причину, доки сезон іде" if 4 in seen or 6 in seen else ""))
     temps = [(float(x["temp_c"]), x["cad_s"]) for x in inside if x["temp_c"] != "NA"]
     frost = sum(c for t, c in temps if t < 0) / 3600
@@ -831,8 +890,10 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None) -> 
 
 # ── захоплення ────────────────────────────────────────────────────────────────
 
-def capture(ser, fh, wait_s: float) -> int:
+def capture(ser, fh, wait_s: float, jump: int = JUMP) -> int:
     """Читає консоль від банера до `#E`, пише файл захоплення."""
+    print("на візиті TOMST зчитують ПЕРШИМ: без його ряду датчик судити ні з чим\n"
+          "натисни RST (на дереві — кнопку на сервісному шнурі) — консоль слухає 5 с після банера")
     deadline = time.time() + wait_s
     buf, sent_d, lines = b"", False, []
     while time.time() < deadline:
@@ -878,6 +939,10 @@ def capture(ser, fh, wait_s: float) -> int:
                 if meas and meas[-1]["reading"] != "NA" and not TRACK_EDGE[0] <= int(meas[-1]["reading"]) <= TRACK_EDGE[1]:
                     print("— показ на упорі: датчик уже на дереві — щуп відійшов від кори або обірвано дріт, оглянути, не їхати; "
                           "шток ще ні на що не спирається — норма")
+                if meas:
+                    print(f"— {since_button(d['records'], jump)}")
+                print("— сьогодні ж дві копії цього файла й файла TOMST: у теку пілота (не в репозиторій) і листом собі; логера й "
+                      "TOMST не стирати, доки не прочитано обидві")
                 return 0
             elif line.startswith("ERR") or line == "?":
                 print(f"❌ плата відповіла «{line}»")
@@ -1000,10 +1065,37 @@ def selftest() -> int:
             at(4800, -0.075), "пропущено 480")
     # логер мовчав одразу після монтажу · показ NA — це запис, не пропуск
     verdict("founder", story([k for k in full if not 45 <= k < 432], 0.0, vis), M, E, "вимірів 4369, пропущено 384")
-    mute = story(full, 0.0, vis)
-    mute[-1] = "".join(x if not x.startswith("9") or int(x.split(",")[0]) < o + 1800 * 2400 else
-                       ",".join([*x.split(",")[:2], "NA", *x.split(",")[3:]]) for x in mute[-1].splitlines(keepends=True))
-    verdict("pass", mute, M, E, "без показу 2401 із 4753")
+    def rewire(k0: int, f) -> list[str]:
+        """Справний ряд, у якого з мітки k0 (в останньому файлі) показ v став f(v)."""
+        files = story(full, 0.0, vis)
+        cells = [x.split(",") for x in files[-1].splitlines(keepends=True)]
+        files[-1] = "".join(",".join([*c[:2], f(int(c[2])), *c[3:]] if c[0][0] == "9" and int(c[0]) >= o + 1800 * k0 else c) for c in cells)
+        return files
+
+    verdict("pass", rewire(2400, lambda v: "NA"), M, E, "без показу 2401 із 4753", "показ не стрибає: кроків 2350, звичайний 1 (у сосен 7–38), найбільший 1, межа 650")
+    # дріт хибить від мітки 2500 до кінця — вирок логера той самий, а рядок датчика каже, від якого дня
+    since = dt.datetime.fromtimestamp(at(2500), dt.timezone.utc).strftime("%Y-%m-%d")
+    verdict("pass", rewire(2500, lambda v: str(v * 7919 % 65521)), M, E, f"показ СТРИБАЄ: 2301 із 4751 кроків, уперше {since}, востаннє 2026-03-04; звичайний")
+    verdict("pass", rewire(2500, lambda v: str(v + 5000 * (v < 33500))), M, E,
+            f"показ стрибнув, разів — 2, уперше {since}: кроків 4751, звичайний 1 (у сосен 7–38), найбільший 5001, межа 650 відліків — дотик, мороз")
+    assert any("показ не стрибає" in x for x in judge(rewire(2500, lambda v: str(v + 5000)), M, E, "lsi", 5001)[0])
+    def walk(*steps: int, quiet: int = 60, late: int = 0, leg: int = 0) -> list[tuple]:
+        """Ряд для `leaps`: quiet спокійних вимірів, тоді кроки; останні мітки запізнено на late секунд, у відтинку leg."""
+        out, v = [], 9000
+        for n, d in enumerate([0] * quiet + list(steps)):
+            v += d
+            out.append((leg if n >= quiet else 0, 1800 * n + late * (n >= quiet), str(v), 1800))
+        return out
+
+    # межі: крок 650 ⊥ 651 · два рази ⊥ три · доба кроків ⊥ менше (але стрибок видно й тоді) · запізнілий тік ⊥ пропущена мітка
+    for seq, says in ((walk(-JUMP), "показ не стрибає: кроків 59,"), (walk(-JUMP - 1), "стрибнув, разів — 1"), (walk(900, -900), "стрибнув, разів — 2"),
+                      (walk(900, -900, 900), "СТРИБАЄ: 3 із 61"), (walk(quiet=JUMP_FEW + 2), f"показ не стрибає: кроків {JUMP_FEW},"),
+                      (walk(quiet=JUMP_FEW + 1), f"судити рано: кроків {JUMP_FEW - 1},"), (walk(900, quiet=3), "стрибнув, разів — 1"),
+                      (walk(900, late=25), "стрибнув, разів — 1"), (walk(900, late=1800), "показ не стрибає: кроків 58,"),
+                      (walk(900, -900, leg=1), "показ не стрибає: кроків 58,"), (walk(900, 0, -900, leg=1), "стрибнув, разів — 1")):
+        assert says in leaps(seq, JUMP, str)[0], (says, leaps(seq, JUMP, str))
+    gaps = [(0, 0, "1", 1800), (0, 1800, "NA", 1800), (0, 3600, "60000", 1800), (0, 5400, "NA", 1800)]
+    assert leaps(gaps, JUMP, str) == leaps([], JUMP, str) == (f"чи стрибає показ, судити рано: кроків 0, а треба від {JUMP_FEW}", "")
     third = [k for k in full if k < 41 or k % 3]                      # кожної третьої мітки немає: 67 %
     verdict("fail", story(third, 0.0, vis), M, E)
     verdict("interim", story(third, 0.0, vis), M, at(9000))           # до кінця вікна частка — ще не вирок
@@ -1091,6 +1183,15 @@ def selftest() -> int:
     assert rows[0]["utc_unix"] == str(u0 - 1900) and rows[4]["utc_unix"] == str(u0 + 9 * day - 3200), rows
     rows, _, _ = map_captures([install, cap(o + 5000, u0 + 9 * day, newer)])
     assert all(r["utc_unix"] == "NA" for r in rows), rows
+    # елемент (план, п. 3 е): capture → заміна → ще один за 45 хв → наступний візит — на LSI час має кожен вимір. Заміна ДО capture лишає
+    # без часу стару епоху, а без файла за 45 хв — нову: в обох по одному якорю
+    fresh = after + f"#R,0,1,{o + 40},0,30\n{o + 40},0,33000,-2.0\n{o + 1840},0,33001,-2.0\n"
+    then = cap(o + 10 * day, u0 + 90300 + 10 * day, fresh + f"{o + 3640},0,33002,-2.0\n{o + 5440},0,33003,-2.0\n")
+    good, soon = cap(o + 93700, u0 + 90000, after), cap(o + 2700, u0 + 93000, fresh)
+    rows, rep, _ = map_captures([install, good, soon, then])
+    assert [r["map"][:6] for r in rows] == ["linear"] * 8 and rows[4]["utc_unix"] == str(u0 + 90340), (rows, rep)
+    for files, lost in (([install, cap(o + 300, u0 + 90600, after), soon, then], 0), ([install, good, then], 1)):
+        assert {r["epoch"] for r in map_captures(files)[0] if r["utc_unix"] == "NA"} == {lost}, files
     # кільце затерло епоху встановлення, а пізніша епоха несе ту саму пару на іншій сторінці: ключ не збігся
     rows, rep, _ = map_captures([install, cap(o + 50 * day, u0 + 100 * day, pair.replace("#P,0,", "#P,7,"))])
     assert all(r["utc_unix"] == "NA" for r in rows) and any("РЯД ПОРВАНО" in m for m in rep), (rows, rep)
@@ -1198,10 +1299,10 @@ def selftest() -> int:
     # домашня епоха на LSI, на дереві — кварц: годинник судимо за тим, від чого він ішов після монтажу
     before = src(cap(o + 1800 * 8 + 100, u0 - 5 * day, home), "0")
     verdict("na", [before, *(src(t, "1") for t in clean)], M, E, "TOMST", clock=None)
-    # що план (п. 5) велить шукати біля дерева, те `judge` на справному ряді й друкує
-    fine = "\n".join(verdict("interim", cut[:2], M, E))
-    assert all(x in PLAN and x in fine for x in ("пройшов", "живлення не зникало", "без показу 0", "ЛОГЕР: проміжно")), fine
-    assert "на упорі" in PLAN and "на упорі" not in fine, fine
+    # що план (п. 4) велить шукати біля дерева, те `judge` на справному ряді й друкує
+    fine, four = "\n".join(verdict("interim", cut[:2], M, E)), PLAN[PLAN.index("\n4. "):PLAN.index("\n5. ")]
+    assert all(x in four and x in fine for x in ("пройшов", "живлення не зникало", "без показу 0", "показ не стрибає", "ЛОГЕР: проміжно")), fine
+    assert "на упорі" in four and "на упорі" not in fine, fine
     # що друкує `capture`, коли файл цілий: останній вимір; упор — без «⚠️», бо вільний шток теж на упорі
     class Port:
         def __init__(self, text: str):
@@ -1216,18 +1317,54 @@ def selftest() -> int:
 
         def flush(self) -> None:
             pass
-    for last, edge in (("31004", False), ("99", True), ("100", False), ("65420", False), ("65421", True), ("NA", False)):
+    def visit(body: str, want: int = 0) -> str:
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
-            rc = capture(Port(f"#S,{o + 3700},0,1,1,0,9,0,0,1\n" + pair.replace("31004", last) + "#E,4\n"), io.StringIO(), 5.0)
+            rc = capture(Port(f"#S,{o + 3700},0,1,1,0,9,0,0,1\n{body}#E,{len(body.splitlines()) if want == 0 else 99}\n"), io.StringIO(), 5.0)
         text = said.getvalue()
-        assert rc == 0 and f"вимірів 2, останній показ {last}, температура -1.5 °C" in text, text
-        assert ("показ на упорі" in text) is edge and "⚠️" not in text, (last, text)
+        assert rc == want and text.startswith("на візиті TOMST зчитують ПЕРШИМ") and ("дві копії" in text) is (rc == 0), (rc, text)
+        assert "⚠️" not in text, text
+        return text
+
+    visit(pair, 4)                                 # неповний дамп копіювати рано: спершу повторити
+    for last, edge in (("31004", False), ("99", True), ("100", False), ("65420", False), ("65421", True), ("NA", False)):
+        text = visit(pair.replace("31004", last))
+        assert f"вимірів 2, останній показ {last}, температура -1.5 °C" in text and ("показ на упорі" in text) is edge, (last, text)
+    # стрибки `capture` лічить від попередньої кнопки: до неї датчик рухали руками; кнопки ще не було — від початку запису
+    def row(k: int, v: int) -> str:
+        return f"{o + 1800 * k},0,{v},-1.5\n"
+
+    def button(k: int, code: int = 2) -> str:
+        return f"#R,0,{code},{o + 1800 * k},0,30\n"
+
+    loose = "".join(row(k, 60000 * (k % 2)) for k in range(3, 9))
+    still = pair + button(3) + loose + button(9) + "".join(row(k, 31000 + k) for k in range(9, 69))
+    said = visit(pair + loose)
+    assert "— від початку запису показ СТРИБАЄ: 6 із 6 кроків, уперше ≈ 2.5 год тому, востаннє ≈ 0.0 год тому; звичайний" in said, said
+    assert ". Датчик ще не на дереві — це норма, далі не читати. На дереві — стовбур так" in said and said.count("не вірити") == 1, said
+    assert "від попередньої кнопки, 1.2 доби тому, показ не стрибає: кроків 58, звичайний 1 (у сосен 7–38), найбільший 1," in visit(still), visit(still)
+    assert "норма" not in visit(still) and "На дереві — дотик" in visit(still + row(69, 40000))
+    assert "показ стрибнув, разів — 1, уперше ≈ 0.0 год тому: кроків 59," in visit(still + row(69, 40000))
+    # порт намок за годину до візиту: рядок каже вік «кнопки» й хто судить, а не «не стрибає»
+    said = visit(pair + loose + button(9) + "".join(row(k, 5) for k in (9, 10, 11)))
+    assert "від попередньої кнопки, 1.0 год тому, чи стрибає показ, судити рано: кроків 1, а треба від 48; якщо тоді" in said, said
+    assert "намок порт" not in visit(still) and "намок порт" not in visit(pair)
+    # раму рухали руками: крок через кнопку (код 2) й перший після неї — не стрибки ні для `capture`, ні для `judge`; скид пса (4) їх не ховає
+    def diary(last: int, code: int) -> str:
+        return f"#P,0,{o + 1800},0,30\n" + "".join((button(k, code) if k == 500 else "") + row(k, 31000 + 700 * (k == 500)) for k in range(1, last + 1))
+    for code, says in ((2, "показ не стрибає"), (4, "показ стрибнув, разів — 2")):
+        files = [cap(o + 1800 * q + 100, at(q + 100 / 1800), diary(q, code)) for q in (40, 900)]
+        assert says in visit(diary(900, code)) and any(says in x for x in judge(files, M, E, None)[0]), says
     # прапорець «час виставлено»: UTC календаря — лише без якоря
     rows, _, _ = map_captures(["#S,1,0,1,1,0,2,0,0\n" + f"{u0},1,5,NA\n#E,1\n"])
     assert rows[0]["map"] == "device-utc" and rows[0]["utc_unix"] == str(u0), rows
+    # чого план вимагає на кожному візиті: порядок (фото → TOMST → напруга → зчитувач → рама → дріт → елемент → judge → дві копії)
+    order = [PLAN.index(x) for x in ("cd ~/pilot_2027", "«як знайшов» — ДО", "TOMST — ПЕРШИМ", "елемента — лише зміряти, ДО кнопки", "readout_<дата>.txt   +",
+                                     "виліт стрижня, смола", "--compare tree_set_2.csv", "Елемент міняти лише ПІСЛЯ г", " judge install.txt", "дві копії",
+                                     "не прочитано обидві")]
+    assert order == sorted(order) and "мінят" not in PLAN[order[1]:order[4]], order
     print("✅ selftest: мапа й extrap, шов візитів і розрив, межі присуду, доказ якоря парою, межі епох, гейт швидкості, візит із двох "
-          "захоплень, обрізаний дамп, джерело годинника з `#S`")
+          "захоплень, обрізаний дамп, джерело годинника з `#S`, «показ стрибає» й нагадування візиту")
     return 0
 
 
@@ -1244,6 +1381,8 @@ def main() -> int:
                    help="джерело RTC, якщо рядок `#S` його не несе: map — типово lsi; judge — назвати треба (lse дозволяє сталий зсув від одного якоря)")
     p.add_argument("--mounted", help="judge: мить монтажу з поясом, напр. 2027-03-12T15:00+02:00")
     p.add_argument("--until", default=JUDGE_UNTIL, help="judge: кінець вікна суду (типово — з присуду)")
+    p.add_argument("--jump", type=int, default=JUMP,
+                   help="capture · judge: межа кроку між сусідніми показами, відліків (підстава й застереження — у коді)")
     p.add_argument("--out")
     p.add_argument("--force", action="store_true", help="перезаписати наявний --out")
     p.add_argument("--plan", action="store_true")
@@ -1295,7 +1434,7 @@ def main() -> int:
         if clash := clock_clash(texts, args.clock):
             print(f"❌ {clash}: прибери --clock — джерело кожної епохи дає сам файл")
             return 1
-        lines, verdict = judge(texts, mounted.timestamp(), until.timestamp(), args.clock)
+        lines, verdict = judge(texts, mounted.timestamp(), until.timestamp(), args.clock, args.jump)
         print("\n".join(lines))
         return {"pass": 0, "founder": 3, "fail": 4, "interim": 5}.get(verdict, 2)
 
@@ -1307,11 +1446,10 @@ def main() -> int:
     except ImportError:
         print("❌ pyserial не встановлено (pip install pyserial) — або --plan")
         return 1
-    print("натисни RST (на дереві — кнопку на сервісному шнурі) — консоль слухає 5 с після банера")
     with serial.Serial(args.port, args.baud, timeout=0.2) as ser, open(args.out, "w") as fh:
         fh.write(f"# 08_logger_readout capture {dt.datetime.now(dt.timezone.utc).isoformat()} port={args.port}\n")
         try:
-            return capture(ser, fh, args.wait)
+            return capture(ser, fh, args.wait, args.jump)
         except KeyboardInterrupt:
             print("\n— перервано (Ctrl-C)")
             return 130
