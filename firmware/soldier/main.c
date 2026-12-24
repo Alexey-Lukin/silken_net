@@ -2146,8 +2146,8 @@ int main(void)
                                  *(uint32_t*)(0x1FFF7598));
 
 #if FLASH_KV_BASE_ENABLED
-  // [ARCH.28] Mount Flash-KV (сторінки 122-123). Невдача (обидві сторінки
-  // биті) → mounted=0: споживачі живуть на дефолтах/K0 — деградація, не смерть.
+  // [ARCH.28] Mount Flash-KV (сторінки 122-123). Невдача (журналу немає, а свіжий не
+  // ліг і з третьої спроби) → mounted=0 до скиду: споживачі живуть на дефолтах/K0 — деградація, не смерть.
   soldier_kv_mounted = FlashKv_Mount(&soldier_kv, &soldier_kv_ops, NULL,
                                      FLASH_KV_PAGE_DWS);
 #endif

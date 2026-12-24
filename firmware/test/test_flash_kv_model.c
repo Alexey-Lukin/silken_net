@@ -5,7 +5,7 @@
  * test_flash_kv.c тримає сценарії з іменами, стенд обривів — випадкову бурю; тут повний перебір. Сторінка мала й
  * ущільнюється що кілька записів, тож біди можна перебрати всі: обрив будь-якої операції (програмування лишає
  * один із пʼяти слідів, стирання — будь-яку підмножину dw), другий обрив на відновленні, хибне читання, операція,
- * що лягла попри «ні», мертва комірка.
+ * що лягла попри «ні», мертва комірка, відмова на зіпсованих сторінках.
  *
  * Оракул. Підтверджене — те, про що Put32 сказав 1. Після будь-якої біди Mount вдається, а Get32 віддає
  * підтверджене або новіше, яке встигли спробувати; старішого — ніколи.
@@ -59,6 +59,7 @@ typedef struct { int cut, how, refuse, landed, misread; uint64_t as; } Fault;
 static const Fault NONE = { -1, 0, -1, -1, -1, 0 };
 static Fault cut_at(Fault f, int n, int how)  { f.cut = n; f.how = how; return f; }
 static Fault misread_at(int n, uint64_t as)   { Fault f = NONE; f.misread = n; f.as = as; return f; }
+static Fault refuse_at(int n)                 { Fault f = NONE; f.refuse = n; return f; }
 static Fault landed_at(int n)                 { Fault f = NONE; f.landed = n; return f; }
 
 static Dw      flash[2 * DWS];
@@ -287,6 +288,25 @@ static void test_compaction_after_a_cut_succeeds_at_once(void)
         }
 }
 
+/* Заголовків не читається жодного: журнал починають з нуля — вцілілих значень не віддають, бо вони старіші за
+ * втрачені, — і одна відмова на цьому старті не вирок. */
+static void test_one_refusal_on_ruined_pages_still_mounts(void)
+{
+    for (int n = 0; n < 5; n++)
+        for (int landed = 0; landed < 2; landed++) {
+            factory();
+            life(cut_at(NONE, 9, NOTHING), PUTS);           /* обидві сторінки не чисті: недобудова поруч із головою */
+            flash[0].trace = flash[DWS].trace = UNREADABLE;
+            memset(sure, 0, sizeof sure);
+            memset(tried, 0, sizeof tried);
+            life(landed ? landed_at(n) : refuse_at(n), 0);
+            life(NONE, FEW);
+            life(NONE, 0);
+            if (broken) printf(" операція %d: %s", n, broken);
+            ASSERT_TRUE(!broken);
+        }
+}
+
 int main(void)
 {
     printf("\n[ARCH.28] Flash-KV — модель сторінки: кожна біда на кожній операції\n");
@@ -296,6 +316,7 @@ int main(void)
     RUN(test_a_landed_write_is_not_a_refusal);
     RUN(test_a_dead_cell_stops_nothing_but_a_header);
     RUN(test_compaction_after_a_cut_succeeds_at_once);
+    RUN(test_one_refusal_on_ruined_pages_still_mounts);
     printf("\n  %d passed, %d failed\n\n", tests_passed, tests_failed);
     return tests_failed ? 1 : 0;
 }

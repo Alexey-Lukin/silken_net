@@ -154,13 +154,6 @@ static uint16_t kv_scan_write_idx(const FlashKv *kv, uint8_t page)
 
 /* ── API ────────────────────────────────────────────────────────────── */
 
-static int kv_format_page(FlashKv *kv, uint8_t page, uint16_t seq)
-{
-    return kv->ops->erase_page(kv->io, page) &&
-           kv_program(kv, page, 0, kv_pack_hdr(KV_PAGE_MAGIC, seq)) &&
-           kv_program(kv, page, 1, kv_pack_hdr(KV_FINI_MAGIC, seq));
-}
-
 int FlashKv_Mount(FlashKv *kv, const FlashKvOps *ops, void *io, uint16_t page_dws)
 {
     if (!kv || !ops || page_dws <= KV_HDR_DWS) return 0;
@@ -169,8 +162,8 @@ int FlashKv_Mount(FlashKv *kv, const FlashKvOps *ops, void *io, uint16_t page_dw
     kv->page_dws = page_dws;
 
     uint16_t seq0 = 0, seq1 = 0;
-    int v0 = kv_page_valid(kv, 0, &seq0);
-    int v1 = kv_page_valid(kv, 1, &seq1);
+    const int v0 = kv_page_valid(kv, 0, &seq0);
+    const int v1 = kv_page_valid(kv, 1, &seq1);
 
     if (v0 && v1) {
         /* Power-cut після FINI нової, до erase старої: вища seq виграє.
@@ -186,11 +179,12 @@ int FlashKv_Mount(FlashKv *kv, const FlashKvOps *ops, void *io, uint16_t page_dw
         uint8_t other = (uint8_t)(1u - kv->active);
         if (kv_read(kv, other, 0) != KV_ERASED_DW) (void)kv->ops->erase_page(kv->io, other);
     } else {
-        /* Перше життя (або подвійна руїна): формат із нуля. */
-        if (!kv_format_page(kv, 0, 1u)) return 0;
-        if (!kv->ops->erase_page(kv->io, 1)) return 0;
-        kv->active = 0;
-        kv->seq = 1u;
+        /* Перше життя (або подвійна руїна): формат сторінки 0 — те саме ущільнення, лише порожнього, — з його
+         * повторами: одна відмова не сміє лишити вузол без журналу до скиду. */
+        kv->active = 1;
+        kv->seq = 0;
+        kv->write_idx = KV_HDR_DWS;
+        return FlashKv_Compact(kv);
     }
 
     kv->write_idx = kv_scan_write_idx(kv, kv->active);
