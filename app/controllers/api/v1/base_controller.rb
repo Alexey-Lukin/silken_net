@@ -23,12 +23,6 @@ module Api
       # so Rails must not wrap their output in application.html.erb.
       layout false
 
-      # Full CSRF protection for session-based Dashboard requests.
-      # Bearer-token API requests bypass via handle_unverified_request below.
-      protect_from_forgery with: :exception
-
-      include Pagy::Method
-      include Pundit::Authorization
       # Resolve `I18n.locale` — повний ланцюг і його стелі живуть у самому
       # концерні (`LocaleSettable`), тут лише реєстрація: акаунт-щабель вимагає
       # ДРУГОГО проходу після автентифікації, див. `set_locale_from_account` нижче.
@@ -38,7 +32,17 @@ module Api
       # historically). The user-visible symptom was "switching the language
       # needs two clicks": the first POST wrote the cookie but the redirected
       # GET ignored it.
+      # 🔴 ПЕРЕД `protect_from_forgery`: `I18n.locale` живе в потоці Puma й між запитами не
+      # скидається, тож відмова CSRF, що біжить раніше за `set_locale`, приходила мовою
+      # попереднього відвідувача.
       include LocaleSettable
+
+      # Full CSRF protection for session-based Dashboard requests.
+      # Bearer-token API requests bypass via handle_unverified_request below.
+      protect_from_forgery with: :exception
+
+      include Pagy::Method
+      include Pundit::Authorization
 
       # [SEC.25 Ф3] Без цього рядка `redirect_to …, success: "…"` НЕ ставить нічого —
       # і мовчки. `ActionController::Flash#redirect_to` перебирає ЛИШЕ `_flash_types`

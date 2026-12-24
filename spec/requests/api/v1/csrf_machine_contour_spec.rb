@@ -111,5 +111,17 @@ RSpec.describe "CSRF на машинному контурі", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.body).to include(I18n.t("errors.api.stale_page"))
     end
+
+    # Обидва запити — в одному потоці, як у Puma: мова першого відвідувача лишається в
+    # `I18n.locale`, і відмова CSRF мусить устигнути поставити свою.
+    it "каже про застарілу сторінку мовою ЦЬОГО відвідувача, а не попереднього" do
+      get "/login", headers: { "Accept-Language" => "lv" }
+      expect(response.body).to include('lang="lv"')
+
+      post "/login", params: credentials.merge(authenticity_token: "stale"), headers: { "Accept-Language" => "uk" }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include('lang="uk"', I18n.t("errors.api.stale_page", locale: :uk))
+    end
   end
 end
