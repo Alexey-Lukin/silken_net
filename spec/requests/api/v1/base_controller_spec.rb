@@ -154,10 +154,14 @@ RSpec.describe Api::V1::BaseController, type: :request do
         expect(sentry_events.size).to eq(1)
       end
 
-      it "мовчить про чужий Accept — це помилка запиту" do
+      # Обидва доходять до того самого обробника, і сканер слав би їх у Sentry скільки схоче.
+      it "мовчить про помилку самого запиту — чужий Accept і битий JSON" do
         get "/login", headers: { "Accept" => "image/png" }
-
         expect(response).to have_http_status(:internal_server_error)
+
+        post "/login", params: "{", headers: { "CONTENT_TYPE" => "application/json" }
+        expect(response).to have_http_status(:internal_server_error)
+
         expect(sentry_events).to be_empty
       end
     end
