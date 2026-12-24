@@ -212,7 +212,7 @@ class InsightGeneratorService < ApplicationService
   def process_cluster_trees(cluster, cluster_baseline)
     tree_stats_map = prefetch_tree_stats(cluster)
 
-    cluster.trees.find_each do |tree|
+    cluster.trees.includes(:unresolved_ews_alerts).find_each do |tree|
       stats = tree_stats_map[tree.id]
 
       # 🔴 [ARCH.84] Дерево без телеметрії за добу дістає ЯВНИЙ `nil`, а не пропуск.
