@@ -813,14 +813,31 @@ RSpec.describe Downlink::PendingQueueService do
   # [FW.64] `WORST_CASE_POLL_INTERVAL_S` — дзеркало прошивки, і з ARCH.75 воно жило без
   # носія: зміна таймера Королеви лишила б платформу судити доставність за старим каденсом.
   # ⚠️ Пін тримає ТАЙМЕРНУ половину інтервалу; тривалість самого флашу (poll живе всередині
-  # нього) до константи не входить — стеля оголошена в її коментарі.
+  # нього) — друга константа й друга спека, нижче.
   it "WORST_CASE_POLL_INTERVAL_S = FLUSH_INTERVAL_MS + FLUSH_JITTER_MAX_MS прошивки Королеви" do
-    queen_src = File.read(Rails.root.join("firmware/queen/main.c"))
-    define = lambda do |name|
-      queen_src[/^#define\s+#{name}\s+(\d+)u?\b/, 1]&.to_i || raise("#{name} не знайдено у firmware/queen/main.c")
-    end
-
     expect(described_class::WORST_CASE_POLL_INTERVAL_S * 1000)
-      .to eq(define.call("FLUSH_INTERVAL_MS") + define.call("FLUSH_JITTER_MAX_MS"))
+      .to eq(queen_define("FLUSH_INTERVAL_MS") + queen_define("FLUSH_JITTER_MAX_MS"))
+  end
+
+  # [FW.64] Найдовший флаш = сума бюджетів усіх його розмов із модемом. Піднятий бюджет, зайва
+  # спроба чи ще одна команда воріт розтягують його мовчки, а на цій константі стоять запас
+  # сирени й вікно живості `Gateway.liveness_window_for`.
+  it "FLUSH_SESSION_BUDGET_S вміщує найдовший флаш прошивки Королеви" do
+    commands = queen_source("main.c").scan(/AT_LIMITS_LOCAL\(HAL_GetTick\(\), (\d+)u\)/).flatten.map(&:to_i)
+    conversations = queen_source("main.c").scan("AT_LIMITS_NET(HAL_GetTick())").size
+    # Арифметика нижче знає саме цю форму: CSQ і ворота; мережа й подія — по разу, батч · poll · OTA — циклами.
+    expect([ commands.size, conversations ]).to eq([ 2, 5 ])
+
+    loops = %w[COAP_MAX_RETRIES QUEEN_POLL_MAX_PER_FLUSH QUEEN_OTA_FETCH_PER_FLUSH].sum { |name| queen_define(name) }
+    longest_ms = (commands.sum * queen_define("AT_INIT_BUDGET_MS", "sim7070_coap.h")) +
+                 ((2 + loops) * queen_define("COAP_CONV_BUDGET_MS", "sim7070_coap.h"))
+
+    expect(longest_ms).to be <= described_class::FLUSH_SESSION_BUDGET_S * 1000
+  end
+
+  def queen_source(file) = Rails.root.join("firmware/queen", file).read
+
+  def queen_define(name, file = "main.c")
+    queen_source(file)[/^#define\s+#{name}\s+(\d+)u?\b/, 1]&.to_i || raise("#{name} не знайдено у firmware/queen/#{file}")
   end
 end

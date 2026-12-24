@@ -71,13 +71,14 @@ typedef struct {
 #define LATER "\v"      /* у reply: решта прийде через pause_ms */
 
 /* Час віртуальний (мс), а коли здатись, вирішує той самий At_Keep_Waiting із тими самими
- * межами, що й у main.c: тиша тут триває стільки, скільки на кремнії. */
+ * межами, що й у main.c: тиша тут триває стільки, скільки на кремнії. Відповіді стоять у
+ * черзі, як в UART: недочитане чи пізнє дістається наступній команді. */
 typedef struct {
     const Stage *stages;
     int          n_stages;
     int          armed;        /* скільки стейджів уже активовано */
     size_t       match_off;    /* стейджі матчаться по черзі, без повторів */
-    const char  *rx;
+    int          rd;           /* чию відповідь дочитуємо */
     size_t       rx_pos;
     char         tx[8192];
     size_t       tx_len;
@@ -96,17 +97,30 @@ static void modem_init(ModemSim *m, const Stage *stages, int n)
     m->limits = (AtLimits)AT_LIMITS_NET(0u);
 }
 
+/* Недочитане з черги; "" — розмова не лишила хвоста. */
+static const char *modem_unread(ModemSim *m)
+{
+    while (m->rd < m->armed && m->stages[m->rd].reply[m->rx_pos] == '\0') {
+        m->rd++;
+        m->rx_pos = 0;
+    }
+    return m->rd < m->armed ? m->stages[m->rd].reply + m->rx_pos : "";
+}
+
 static int modem_src(void *io, uint8_t *b)
 {
     ModemSim *m = (ModemSim *)io;
     const uint32_t quiet_since = m->now;
     while (At_Keep_Waiting(&m->limits, m->now, quiet_since)) {
-        if (m->rx && m->rx[m->rx_pos] == LATER[0]) {
+        const char *rx = modem_unread(m);
+        if (*rx == LATER[0]) {
+            rx++;
             m->rx_pos++;
             m->rx_at = m->now + m->pause_ms;
         }
-        if (m->rx && m->rx[m->rx_pos] != '\0' && m->now >= m->rx_at) {
-            *b = (uint8_t)m->rx[m->rx_pos++];
+        if (*rx != '\0' && m->now >= m->rx_at) {
+            *b = (uint8_t)*rx;
+            m->rx_pos++;
             return 1;
         }
         m->now++;
@@ -138,9 +152,6 @@ static int modem_sink(void *io, const uint8_t *bytes, uint16_t n)
                                      m->stages[m->armed].expect);
         if (hit) {
             m->match_off = (size_t)(hit - m->tx) + strlen(m->stages[m->armed].expect);
-            m->rx = m->stages[m->armed].reply;
-            m->rx_pos = 0;
-            m->rx_at = m->now;
             m->armed++;
         }
     }
@@ -451,6 +462,7 @@ TEST(test_coap_reply_rejects) {
 /* V1.03/V1.04 друкують перед промптом ще рядок «+CASEND: <cid>,<datalen>»; з V1.05 — ні */
 #define ST_SEND  { "AT+CASEND=0,", "\r\n+CASEND: 0,78\r\n>" }
 #define ST_PDU   { UP_HEAD, "\r\nOK\r\n\r\n+CADATAIND: 0\r\n" }
+#define ST_READ  { "AT+CARECV=0,16\r\n", "\r\n+CARECV: 4," UP_ACK "\r\n\r\nOK\r\n" }
 #define ST_CLOSE { "AT+CACLOSE=0\r\n", "\r\nOK\r\n" }
 
 static uint16_t build_test_pdu(uint8_t *pdu, uint16_t max, uint16_t mid)
@@ -474,11 +486,7 @@ static int tx_is(const ModemSim *m, const uint8_t *pdu, uint16_t n)
 }
 
 TEST(test_uplink_happy_path) {
-    static const Stage st[] = {
-        ST_OPEN, ST_SEND, ST_PDU,
-        { "AT+CARECV=0,16\r\n", "\r\n+CARECV: 4," UP_ACK "\r\n\r\nOK\r\n" },
-        ST_CLOSE,
-    };
+    static const Stage st[] = { ST_OPEN, ST_SEND, ST_PDU, ST_READ, ST_CLOSE };
     ModemSim m; modem_init(&m, st, 5);
     Sim7070Io io = { modem_src, modem_sink, &m };
     AtEngine e; At_Engine_Reset(&e);
@@ -489,16 +497,13 @@ TEST(test_uplink_happy_path) {
     ASSERT_TRUE(Sim7070_Coap_Put(&io, &e, UP_IP, 5683, pdu, n, UP_MID));
     ASSERT_TRUE(tx_is(&m, pdu, n));
     ASSERT_EQ(m.silences, 0);   /* кожен крок скінчився відповіддю: тиша коштує секунд */
+    ASSERT_STREQ(modem_unread(&m), "");   /* і жоден OK не лишився чужій команді */
 }
 
 /* Найбільший батч ECB-ери сирими байтами: усі значення 0x00…0xFF (і '>', і 0x0A,
  * і Ctrl-Z) доходять до модема незайманими, одним ліченим шматком. */
 TEST(test_uplink_carries_the_largest_ecb_batch_raw) {
-    static const Stage st[] = {
-        ST_OPEN, ST_SEND, ST_PDU,
-        { "AT+CARECV=0,16\r\n", "\r\n+CARECV: 4," UP_ACK "\r\n\r\nOK\r\n" },
-        ST_CLOSE,
-    };
+    static const Stage st[] = { ST_OPEN, ST_SEND, ST_PDU, ST_READ, ST_CLOSE };
     ModemSim m; modem_init(&m, st, 5);
     Sim7070Io io = { modem_src, modem_sink, &m };
     AtEngine e; At_Engine_Reset(&e);
@@ -513,14 +518,13 @@ TEST(test_uplink_carries_the_largest_ecb_batch_raw) {
     ASSERT_TRUE(tx_is(&m, pdu, n));
 }
 
-/* Відповідь за 9 с — довша за всі відомі RTT — ще доставка: розмова з мережею терпить
- * тишу, якої локальна команда не терпить. */
+/* Відповідь за 9 с ще доставка: розмова з мережею терпить тишу, якої локальна команда не
+ * терпить. */
 TEST(test_uplink_waits_for_a_slow_server) {
     static const Stage st[] = {
         ST_OPEN, ST_SEND,
         { UP_HEAD, "\r\nOK\r\n" LATER "\r\n+CADATAIND: 0\r\n" },
-        { "AT+CARECV=0,16\r\n", "\r\n+CARECV: 4," UP_ACK "\r\n\r\nOK\r\n" },
-        ST_CLOSE,
+        ST_READ, ST_CLOSE,
     };
     ModemSim m; modem_init(&m, st, 5);
     m.pause_ms = 9000u;
@@ -533,17 +537,40 @@ TEST(test_uplink_waits_for_a_slow_server) {
     ASSERT_EQ(m.silences, 0);
 }
 
-TEST(test_uplink_ok_without_reply_is_not_delivery) {
-    /* транспортний OK ≠ доставка: сервер мовчить → 0 (кеш житиме, FW.51), сокет закрито */
-    static const Stage st[] = { ST_OPEN, ST_SEND, { UP_HEAD, "\r\nOK\r\n" }, ST_CLOSE };
-    ModemSim m; modem_init(&m, st, 4);
+/* URC немає, а відповідь у модемі лежить: тиша — привід прочитати наосліп, а не вирок. */
+TEST(test_uplink_reads_even_without_the_data_indication) {
+    static const Stage st[] = { ST_OPEN, ST_SEND, { UP_HEAD, "\r\nOK\r\n" }, ST_READ, ST_CLOSE };
+    ModemSim m; modem_init(&m, st, 5);
     Sim7070Io io = { modem_src, modem_sink, &m };
     AtEngine e; At_Engine_Reset(&e);
     uint8_t pdu[128];
     uint16_t n = build_test_pdu(pdu, sizeof pdu, UP_MID);
-    ASSERT_FALSE(Sim7070_Coap_Put(&io, &e, UP_IP, 5683, pdu, n, UP_MID));
-    ASSERT_EQ(m.armed, 4);
-    ASSERT_TRUE(find_bytes(m.tx, m.tx_len, "AT+CARECV") == NULL);
+    ASSERT_TRUE(Sim7070_Coap_Put(&io, &e, UP_IP, 5683, pdu, n, UP_MID));
+    ASSERT_EQ(m.now, AT_SILENCE_TIMEOUT_MS);
+    ASSERT_STREQ(modem_unread(&m), "");
+}
+
+/* Транспортний OK ≠ доставка: сервер мовчить → 0 (кеш житиме, FW.51), сокет закрито. Що модем
+ * друкує на порожній буфер, мануал не показує, тож хоч би що з цього — тиша в розмові одна, і
+ * хвоста вона не лишає: чужий OK дістався б наступній команді. */
+TEST(test_uplink_ok_without_reply_is_not_delivery) {
+    static const char *const empty[] = {
+        "\r\n+CARECV: 0\r\n\r\nOK\r\n", "\r\n+CARECV: 0,\r\n\r\nOK\r\n",
+        "\r\nERROR\r\n", "\r\n+CME ERROR: 3\r\n",
+    };
+    for (size_t i = 0; i < sizeof empty / sizeof empty[0]; i++) {
+        const Stage st[] = { ST_OPEN, ST_SEND, { UP_HEAD, "\r\nOK\r\n" },
+                             { "AT+CARECV=0,16\r\n", empty[i] }, ST_CLOSE };
+        ModemSim m; modem_init(&m, st, 5);
+        Sim7070Io io = { modem_src, modem_sink, &m };
+        AtEngine e; At_Engine_Reset(&e);
+        uint8_t pdu[128];
+        uint16_t n = build_test_pdu(pdu, sizeof pdu, UP_MID);
+        ASSERT_FALSE(Sim7070_Coap_Put(&io, &e, UP_IP, 5683, pdu, n, UP_MID));
+        ASSERT_EQ(m.armed, 5);
+        ASSERT_EQ(m.silences, 1);
+        ASSERT_STREQ(modem_unread(&m), "");
+    }
 }
 
 TEST(test_uplink_reply_must_be_ours_and_2xx) {
@@ -609,6 +636,26 @@ TEST(test_uplink_refused_send_is_seen_at_once) {
     ASSERT_FALSE(Sim7070_Coap_Put(&io, &e, UP_IP, 5683, pdu, n, UP_MID));
     ASSERT_EQ(m.armed, 4);
     ASSERT_EQ(m.silences, 0);
+}
+
+/* Модем замовк до читання — у будь-якій фазі. Розмова здається за тишею, але сокет закриває:
+ * модем міг відкрити його й промовчати. */
+TEST(test_uplink_silence_in_any_phase_closes_the_socket) {
+    static const Stage open[]   = { { "AT+CAOPEN=0,0,", "" }, ST_CLOSE };
+    static const Stage prompt[] = { ST_OPEN, { "AT+CASEND=0,", "" }, ST_CLOSE };
+    static const Stage final[]  = { ST_OPEN, ST_SEND, { UP_HEAD, "" }, ST_CLOSE };
+    static const struct { const Stage *st; int n; } phases[] = { { open, 2 }, { prompt, 3 }, { final, 4 } };
+    for (size_t i = 0; i < sizeof phases / sizeof phases[0]; i++) {
+        ModemSim m; modem_init(&m, phases[i].st, phases[i].n);
+        Sim7070Io io = { modem_src, modem_sink, &m };
+        AtEngine e; At_Engine_Reset(&e);
+        uint8_t pdu[128];
+        uint16_t n = build_test_pdu(pdu, sizeof pdu, UP_MID);
+        ASSERT_FALSE(Sim7070_Coap_Put(&io, &e, UP_IP, 5683, pdu, n, UP_MID));
+        ASSERT_EQ(m.armed, phases[i].n);
+        ASSERT_EQ(m.silences, 1);
+        ASSERT_STREQ(modem_unread(&m), "");
+    }
 }
 
 /* Читання відповіді теж уміє відмовити, і відмову видно одразу; мовчанку — за тишею, а
@@ -699,8 +746,7 @@ TEST(test_uplink_early_data_indication_is_kept) {
     static const Stage st[] = {
         ST_OPEN, ST_SEND,
         { UP_HEAD, "\r\n+CADATAIND: 0\r\n\r\nOK\r\n" },
-        { "AT+CARECV=0,", "\r\n+CARECV: 4," UP_ACK "\r\n\r\nOK\r\n" },
-        ST_CLOSE,
+        ST_READ, ST_CLOSE,
     };
     ModemSim m; modem_init(&m, st, 5);
     Sim7070Io io = { modem_src, modem_sink, &m };
@@ -708,6 +754,7 @@ TEST(test_uplink_early_data_indication_is_kept) {
     uint8_t pdu[128];
     uint16_t n = build_test_pdu(pdu, sizeof pdu, UP_MID);
     ASSERT_TRUE(Sim7070_Coap_Put(&io, &e, UP_IP, 5683, pdu, n, UP_MID));
+    ASSERT_EQ(m.silences, 0);
 }
 
 /* PDU найбільшого підписаного батча: records записів по rec_len, UID максимальної довжини. */
@@ -723,7 +770,7 @@ static uint16_t batch_pdu_len(uint16_t records, uint16_t rec_len)
 }
 
 /* Стеля одного AT+CASEND проти найбільшого батча обох ер (числа — 03_02 §3). ECB вміщає
- * повний кеш; CCM — ні: понад 41 запис потрібен поділ батча, робота дня фліпу FW.2. */
+ * повний кеш; CCM — ні: понад 41 запис потрібен поділ батча — ДО фліпу FW.2. */
 TEST(test_batch_against_casend_ceiling) {
     ASSERT_EQ(SIM7070_CASEND_MAX, 1459);
     ASSERT_EQ(batch_pdu_len(CACHE_MAX_ENTRIES, 21), 1207);
@@ -800,104 +847,80 @@ TEST(test_fw58_reresolve_predicate) {
 }
 
 /* [HW.31] «Лише LTE» — умова передачі: GSM-стелі підсилення модуля нижчі за пік
- * антени поз. 11 (queen_antenna_shortlist §2.1). Режим — стан ЗАЛІЗА: ворота
- * перечитують його щофлешу (`AT+CNMP?`) і відчиняють передачу лише на «38» або
- * на OK від AT+CNMP=38. Про мережу вони мовчать — її судить Sim7070_Ensure_Pdp. */
-TEST(test_hw31_lte_only_gate) {
-    AtEngine e;
-    uint8_t confirmed;
+ * антени поз. 11 (queen_antenna_shortlist §2.1). Режим — стан ЗАЛІЗА: ворота читають його
+ * щофлешу й відчиняють лише на рядок «+CNMP: 38»; OK рядком не є. Про мережу вони мовчать —
+ * її судить Sim7070_Ensure_Pdp. */
+#define CNMP_ASK "AT+CNMP?\r\n"
+#define CNMP_SET "AT+CNMP=38\r\n"
+#define CNMP_IS(mode) "\r\n+CNMP: " mode "\r\n\r\nOK\r\n"
+#define OK_ "\r\nOK\r\n"
 
+TEST(test_hw31_lte_only_gate) {
     /* 38 = «лише LTE» (SIMCom AT Manual V1.03 §5.2.16); 2 (auto) чи 51 (GSM+LTE)
      * тихо повернули б 2G — і вихід за стелю антени. */
-    ASSERT_STREQ(SIM7070_CMD_LTE_ONLY, "AT+CNMP=38\r\n");
-    ASSERT_STREQ(SIM7070_CMD_READ_MODE, "AT+CNMP?\r\n");
+    ASSERT_STREQ(SIM7070_CMD_LTE_ONLY, CNMP_SET);
+    ASSERT_STREQ(SIM7070_CMD_READ_MODE, CNMP_ASK);
     ASSERT_EQ(SIM7070_MODE_LTE_ONLY, 38);
 
-    /* Підтверджено й перечитано «38» → відчинено: сам readback, і більше нічого */
-    static const Stage held[] = { { "AT+CNMP?\r\n", "\r\n+CNMP: 38\r\n\r\nOK\r\n" } };
-    ModemSim m0; modem_init(&m0, held, 1);
-    Sim7070Io io0 = { modem_src, modem_sink, &m0 };
-    At_Engine_Reset(&e); confirmed = 1u;
-    ASSERT_TRUE(Sim7070_Ensure_Lte_Only(&io0, &e, &confirmed));
-    ASSERT_EQ(confirmed, 1);
-    ASSERT_STREQ(m0.tx, "AT+CNMP?\r\n");
-
-    /* Модем забув режим (NVRAM / заводський скид без ребута Королеви) — readback
-     * каже 2 (auto): режим стверджується знову */
-    static const Stage forgot[] = {
-        { "AT+CNMP?\r\n",   "\r\n+CNMP: 2\r\n\r\nOK\r\n" },
-        { "AT+CNMP=38\r\n", "\r\nOK\r\n" },
+    static const struct { const char *read, *set, *again; int open; } cases[] = {
+        { CNMP_IS("2"),    OK_,                       CNMP_IS("38"), 1 },  /* режим забуто: NVRAM, заводський скид */
+        { "\r\nERROR\r\n", OK_,                       CNMP_IS("38"), 1 },
+        { CNMP_IS("2"),    OK_,                       CNMP_IS("2"),  0 },  /* OK є, а режим той самий */
+        { CNMP_IS("51"),   "\r\nERROR\r\n",           CNMP_IS("51"), 0 },
+        { CNMP_IS("13"),   "\r\n+CME ERROR: 3\r\n",   "\r\nERROR\r\n", 0 },
+        { "",              "",                        "",            0 },
     };
-    ModemSim m3; modem_init(&m3, forgot, 2);
-    Sim7070Io io3 = { modem_src, modem_sink, &m3 };
-    At_Engine_Reset(&e); confirmed = 1u;
-    ASSERT_TRUE(Sim7070_Ensure_Lte_Only(&io3, &e, &confirmed));
-    ASSERT_EQ(confirmed, 1);
-    ASSERT_STREQ(m3.tx, "AT+CNMP?\r\nAT+CNMP=38\r\n");
-
-    /* Readback не прочитався (ERROR) — нечитаний режим не є «38»: стверджуємо */
-    static const Stage unread[] = {
-        { "AT+CNMP?\r\n",   "\r\nERROR\r\n" },
-        { "AT+CNMP=38\r\n", "\r\nOK\r\n" },
-    };
-    ModemSim m4; modem_init(&m4, unread, 2);
-    Sim7070Io io4 = { modem_src, modem_sink, &m4 };
-    At_Engine_Reset(&e); confirmed = 1u;
-    ASSERT_TRUE(Sim7070_Ensure_Lte_Only(&io4, &e, &confirmed));
-    ASSERT_STREQ(m4.tx, "AT+CNMP?\r\nAT+CNMP=38\r\n");
-
-    /* Модем мовчить і на readback, і на CNMP=38 → зачинено, ознаку знято */
-    static const Stage mute[] = {
-        { "AT+CNMP?\r\n",   "" },
-        { "AT+CNMP=38\r\n", "" },
-    };
-    ModemSim m5; modem_init(&m5, mute, 2);
-    Sim7070Io io5 = { modem_src, modem_sink, &m5 };
-    At_Engine_Reset(&e); confirmed = 1u;
-    ASSERT_FALSE(Sim7070_Ensure_Lte_Only(&io5, &e, &confirmed));
-    ASSERT_EQ(confirmed, 0);
-
-    /* Init-провал → ворота самі шлють CNMP=38; OK → підтверджено */
-    static const Stage good[] = { { "AT+CNMP=38\r\n", "\r\nOK\r\n" } };
-    ModemSim m1; modem_init(&m1, good, 1);
-    Sim7070Io io1 = { modem_src, modem_sink, &m1 };
-    At_Engine_Reset(&e); confirmed = 0u;
-    ASSERT_TRUE(Sim7070_Ensure_Lte_Only(&io1, &e, &confirmed));
-    ASSERT_EQ(confirmed, 1);
-    ASSERT_STREQ(m1.tx, "AT+CNMP=38\r\n");
-
-    /* ERROR · +CME · тиша → зачинено, не підтверджено */
-    static const Stage err[]    = { { "AT+CNMP=38\r\n", "\r\nERROR\r\n" } };
-    static const Stage cme[]    = { { "AT+CNMP=38\r\n", "\r\n+CME ERROR: 3\r\n" } };
-    static const Stage silent[] = { { "AT+CNMP=38\r\n", "" } };
-    const Stage *refusals[] = { err, cme, silent };
-    for (int i = 0; i < 3; i++) {
-        ModemSim m; modem_init(&m, refusals[i], 1);
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        const Stage st[] = { { CNMP_ASK, cases[i].read }, { CNMP_SET, cases[i].set }, { CNMP_ASK, cases[i].again } };
+        ModemSim m; modem_init(&m, st, 3);
+        m.limits = (AtLimits)AT_LIMITS_LOCAL(0u, 3u);
         Sim7070Io io = { modem_src, modem_sink, &m };
-        At_Engine_Reset(&e); confirmed = 0u;
-        ASSERT_FALSE(Sim7070_Ensure_Lte_Only(&io, &e, &confirmed));
-        ASSERT_EQ(confirmed, 0);
-        ASSERT_STREQ(m.tx, "AT+CNMP=38\r\n");
+        AtEngine e; At_Engine_Reset(&e);
+        ASSERT_EQ(Sim7070_Ensure_Lte_Only(&io, &e), cases[i].open);
+        ASSERT_STREQ(m.tx, CNMP_ASK CNMP_SET CNMP_ASK);
     }
+
+    /* Режим стоїть → одне читання, і більше нічого */
+    static const Stage held[] = { { CNMP_ASK, CNMP_IS("38") } };
+    ModemSim m; modem_init(&m, held, 1);
+    Sim7070Io io = { modem_src, modem_sink, &m };
+    AtEngine e; At_Engine_Reset(&e);
+    ASSERT_TRUE(Sim7070_Ensure_Lte_Only(&io, &e));
+    ASSERT_STREQ(m.tx, CNMP_ASK);
 }
 
-/* [HW.31] Одна загублена відповідь флашу не коштує: readback мовчить, а CNMP=38 має свій
- * час — і відповідь, що прийшла, відчиняє. Межі — ті, що дає воротам main.c. */
-TEST(test_hw31_gate_survives_one_lost_answer) {
-    static const Stage lost[] = {
-        { "AT+CNMP?\r\n",   "" },
-        { "AT+CNMP=38\r\n", LATER "\r\nOK\r\n" },
-    };
-    ModemSim m; modem_init(&m, lost, 2);
-    m.limits = (AtLimits)AT_LIMITS_LOCAL(0u, 2u);
+/* [HW.31] Загублені відповіді флашу не коштують, доки режим стоїть: кожна команда має свій
+ * час, і досить одного прочитаного рядка. Межі — ті, що дає воротам main.c. */
+TEST(test_hw31_gate_survives_lost_answers) {
+    static const Stage lost[] = { { CNMP_ASK, "" }, { CNMP_SET, "" }, { CNMP_ASK, LATER CNMP_IS("38") } };
+    ModemSim m; modem_init(&m, lost, 3);
+    m.limits = (AtLimits)AT_LIMITS_LOCAL(0u, 3u);
     m.pause_ms = AT_INIT_BUDGET_MS / 2u;
     Sim7070Io io = { modem_src, modem_sink, &m };
     AtEngine e; At_Engine_Reset(&e);
-    uint8_t confirmed = 1u;
-    ASSERT_TRUE(Sim7070_Ensure_Lte_Only(&io, &e, &confirmed));
-    ASSERT_EQ(confirmed, 1);
-    ASSERT_EQ(m.silences, 1);
-    ASSERT_EQ(m.now, AT_INIT_BUDGET_MS + AT_INIT_BUDGET_MS / 2u);
+    ASSERT_TRUE(Sim7070_Ensure_Lte_Only(&io, &e));
+    ASSERT_EQ(m.silences, 2);
+    ASSERT_EQ(m.now, 2u * AT_INIT_BUDGET_MS + AT_INIT_BUDGET_MS / 2u);
+}
+
+/* 🔴 [HW.31] Відповідь не загублена, а ПІЗНЯ: вона приходить уже на наступну команду. Її OK —
+ * не згода на CNMP=38: тут модем стоїть у режимі 2 і на нього відмовляє. А пізній рядок «38»
+ * лишається правдою про режим, хоч би на яку команду прийшов. */
+TEST(test_hw31_late_answer_is_not_consent) {
+    static const Stage refused[] = {
+        { CNMP_ASK, LATER CNMP_IS("2") }, { CNMP_SET, "\r\nERROR\r\n" }, { CNMP_ASK, CNMP_IS("2") },
+    };
+    static const Stage held[] = { { CNMP_ASK, LATER CNMP_IS("38") }, { CNMP_SET, OK_ } };
+    static const struct { const Stage *st; int n, open; } cases[] = { { refused, 3, 0 }, { held, 2, 1 } };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        ModemSim m; modem_init(&m, cases[i].st, cases[i].n);
+        m.limits = (AtLimits)AT_LIMITS_LOCAL(0u, 3u);
+        m.pause_ms = AT_INIT_BUDGET_MS + 100u;
+        Sim7070Io io = { modem_src, modem_sink, &m };
+        AtEngine e; At_Engine_Reset(&e);
+        ASSERT_EQ(Sim7070_Ensure_Lte_Only(&io, &e), cases[i].open);
+        ASSERT_EQ(m.armed, cases[i].n);
+    }
 }
 
 /* [FW.56 · HW.41] APP-мережа: стан каже модем. Приклад відповіді — TCPUDP-нота V1.03, гл. 4. */
@@ -939,16 +962,41 @@ TEST(test_pdp_ok_is_not_yet_activation) {
     ASSERT_TRUE(Sim7070_Ensure_Pdp(&io, &e));
     ASSERT_EQ(m.now, 8000);
     ASSERT_STREQ(m.tx, PDP_ASK PDP_ON);
+}
 
-    /* OK, а URC так і немає, і стан — «In operation» (2, з V1.04) → мережі ще немає */
-    static const Stage never[] = {
-        { PDP_ASK, CNACT_IS("0") }, { PDP_ON, "\r\nOK\r\n" }, { PDP_ASK, CNACT_IS("2") },
+/* URC буває й до фінала — це та сама відповідь: ні тиші, ні зайвого читання. */
+TEST(test_pdp_active_before_ok_is_kept) {
+    static const Stage early[] = {
+        { PDP_ASK, CNACT_IS("0") },
+        { PDP_ON,  "\r\n+APP PDP: 0,ACTIVE\r\n\r\nOK\r\n" },
     };
-    ModemSim m2; modem_init(&m2, never, 3);
-    Sim7070Io io2 = { modem_src, modem_sink, &m2 };
-    At_Engine_Reset(&e);
-    ASSERT_FALSE(Sim7070_Ensure_Pdp(&io2, &e));
-    ASSERT_EQ(m2.armed, 3);
+    ModemSim m; modem_init(&m, early, 2);
+    Sim7070Io io = { modem_src, modem_sink, &m };
+    AtEngine e; At_Engine_Reset(&e);
+    ASSERT_TRUE(Sim7070_Ensure_Pdp(&io, &e));
+    ASSERT_STREQ(m.tx, PDP_ASK PDP_ON);
+    ASSERT_EQ(m.silences, 0);
+}
+
+/* OK, а URC так і немає: судить стан, і відмова — лише коли модем сам каже «0». Незнайомий
+ * стан (2 «In operation», з V1.04) і рядок не за мануалом мережі не спростовують: на
+ * неактивній відмовить сокет, а відмова тут спинила б кожен флаш. */
+TEST(test_pdp_refuses_only_on_the_modems_word) {
+    static const struct { const char *state; int go; } cases[] = {
+        { CNACT_IS("0"), 0 },
+        { CNACT_IS("2"), 1 },
+        { "\r\n+CNACT:0,1,\"10.94.36.44\"\r\n\r\nOK\r\n", 1 },
+        { "\r\nERROR\r\n", 1 },
+        { "", 1 },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        const Stage st[] = { { PDP_ASK, cases[i].state }, { PDP_ON, "\r\nOK\r\n" }, { PDP_ASK, cases[i].state } };
+        ModemSim m; modem_init(&m, st, 3);
+        Sim7070Io io = { modem_src, modem_sink, &m };
+        AtEngine e; At_Engine_Reset(&e);
+        ASSERT_EQ(Sim7070_Ensure_Pdp(&io, &e), cases[i].go);
+        ASSERT_STREQ(m.tx, PDP_ASK PDP_ON PDP_ASK);
+    }
 }
 
 /* DEACTIVE — відмова мережі: одразу, без чекання й без нових команд. */
@@ -1127,13 +1175,14 @@ TEST(test_fw60_udp_fetch_failures) {
         { "AT+CAOPEN=0,", "\r\n+CAOPEN: 0,0\r\n\r\nOK\r\n" },
         { "AT+CASEND=0,", "\r\n> " },
         { "\x40\x01\x01\x01", "\r\nOK\r\n" },
+        { "AT+CARECV=0,", "\r\n+CARECV: 0\r\n\r\nOK\r\n" },
         { "AT+CACLOSE=0", "\r\nOK\r\n" },
     };
-    ModemSim m2; modem_init(&m2, no_data, 4);
+    ModemSim m2; modem_init(&m2, no_data, 5);
     Sim7070Io io2 = { modem_src, modem_sink, &m2 };
     AtEngine e2; At_Engine_Reset(&e2);
     ASSERT_EQ(Sim7070_Udp_Fetch(&io2, &e2, "10.0.0.1", 5683, pdu, 4, reply, sizeof reply), 0);
-    ASSERT_EQ(m2.armed, 4); /* best-effort прибирання */
+    ASSERT_EQ(m2.armed, 5); /* best-effort прибирання */
 
     /* Тіло урвалось на півслові → довжина не зійшлась, відповіді немає, сокет прибрано. */
     static const Stage cut[] = {
@@ -1189,10 +1238,12 @@ int main(void)
     RUN(test_uplink_happy_path);
     RUN(test_uplink_carries_the_largest_ecb_batch_raw);
     RUN(test_uplink_waits_for_a_slow_server);
+    RUN(test_uplink_reads_even_without_the_data_indication);
     RUN(test_uplink_ok_without_reply_is_not_delivery);
     RUN(test_uplink_reply_must_be_ours_and_2xx);
     RUN(test_uplink_failed_open_frees_the_socket);
     RUN(test_uplink_refused_send_is_seen_at_once);
+    RUN(test_uplink_silence_in_any_phase_closes_the_socket);
     RUN(test_uplink_failed_read_closes_the_socket);
     RUN(test_oversized_reply_never_reaches_the_buffer);
     RUN(test_uplink_final_ok_right_after_the_body);
@@ -1203,9 +1254,12 @@ int main(void)
     RUN(test_resolve_host_urc_before_and_after_ok);
     RUN(test_fw58_reresolve_predicate);
     RUN(test_hw31_lte_only_gate);
-    RUN(test_hw31_gate_survives_one_lost_answer);
+    RUN(test_hw31_gate_survives_lost_answers);
+    RUN(test_hw31_late_answer_is_not_consent);
     RUN(test_pdp_active_needs_no_command);
     RUN(test_pdp_ok_is_not_yet_activation);
+    RUN(test_pdp_active_before_ok_is_kept);
+    RUN(test_pdp_refuses_only_on_the_modems_word);
     RUN(test_pdp_deactive_is_refusal);
     RUN(test_pdp_error_is_judged_by_state);
 

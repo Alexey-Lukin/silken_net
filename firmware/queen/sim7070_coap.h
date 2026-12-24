@@ -32,14 +32,21 @@ static inline int Sim7070_Send_Str(Sim7070Io *m, const char *s)
 
 /* ── Час розмов ──────────────────────────────────────────────────────────
  * Дві межі тиші, бо чекаємо на різне. Локальна команда (init, режим, CSQ) відповідає
- * одразу: мовчить AT_INIT_BUDGET_MS — відповідь загублено, а наступній команді тієї ж
- * розмови лишився її власний час. Розмова з мережею (сервер, DNS, активація PDP) терпить
- * AT_SILENCE_TIMEOUT_MS: довше за відомі RTT (Starlink DTC ≤ 2,4 с, LTE-M ≤ 0,5 с; NB-IoT не
- * міряно — RUNBOOK 5.2) і коротше за бюджет, щоб лишився час закрити сокет. Числа наші:
- * «Max Response Time» цих команд мануал не називає. */
+ * одразу: мовчить AT_INIT_BUDGET_MS — її не чекаємо, а наступній команді тієї ж розмови
+ * лишився її власний час. Розмова з мережею (сервер, DNS, активація PDP) терпить
+ * AT_SILENCE_TIMEOUT_MS: довше за оцінки RTT, яких ніхто не міряв (Starlink DTC ≤ 2,4 с,
+ * LTE-M ≤ 0,5 с; для NB-IoT немає й оцінки — RUNBOOK 5.2), і коротше за бюджет, щоб лишився
+ * час закрити сокет. Числа наші: «Max Response Time» цих команд мануал не називає. */
 #define AT_INIT_BUDGET_MS      2000u
 #define AT_SILENCE_TIMEOUT_MS 10000u
-#define COAP_CONV_BUDGET_MS   15000u  /* < вікно IWDG; пса годує викликач перед розмовою */
+#define COAP_CONV_BUDGET_MS   15000u  /* пса годує викликач перед кожною розмовою */
+
+/* Пес Королеви: це число main.c кладе в IWDG із прескалером 256. Найкоротше вікно дає
+ * найшвидший LSI, 34 кГц (DS13105), — 25 с; розмова мусить скінчитись у ньому разом з
+ * останньою передачею в UART (її таймаут — 1 с). */
+#define QUEEN_IWDG_RELOAD 3328u
+_Static_assert(COAP_CONV_BUDGET_MS + 1000u < QUEEN_IWDG_RELOAD * 256u / 34u,
+               "FW.3: conversation budget must fit the shortest IWDG window");
 
 /* AtLimits розмови — з цього дому і для main.c, і для host-тестів. */
 #define AT_LIMITS_LOCAL(now, cmds) { (now) + (cmds) * AT_INIT_BUDGET_MS, AT_INIT_BUDGET_MS }
@@ -67,38 +74,41 @@ static inline int32_t Sim7070_Second_Int(const char *line, int32_t fallback)
     return (end == c + 1) ? fallback : (int32_t)v;
 }
 
-/* Стан APP-мережі зі слів модема: 1 — «+CNACT: 0,1,…» (V1.03 §7.2.1, <statusx> 1). */
-static inline int Sim7070_Pdp_Active(Sim7070Io *m, AtEngine *e)
+/* Стан APP-мережі зі слів модема, «+CNACT: 0,<status>,…» (V1.03 §7.2.1): 0 — неактивна,
+ * 1 — активна, з V1.04 ще 2 «In operation» без пояснення. −1 — рядка не прочитано. */
+static inline int32_t Sim7070_Pdp_Status(Sim7070Io *m, AtEngine *e)
 {
     AtTransact t;
     At_Transact_Init(&t, "+CNACT: " SIM7070_PDP ",");
-    return Sim7070_Send_Str(m, SIM7070_CMD_PDP_READ) &&
-           At_Transact_Run(e, &t, m->src, m->io) == AT_TX_OK &&
-           Sim7070_Second_Int(t.urc, 0) == 1;
+    if (Sim7070_Send_Str(m, SIM7070_CMD_PDP_READ)) (void)At_Transact_Run(e, &t, m->src, m->io);
+    return Sim7070_Second_Int(t.urc, -1);
 }
 
-/* [FW.56 · HW.41] APP-мережа перед DNS і сокетом; 1 — активна. OK на CNACT=0,1 каже лише
- * «команду взято», про активацію — URC `+APP PDP: 0,ACTIVE` (NOTE того ж §7.2.1), DEACTIVE —
- * відмова. ERROR чи тиша вироком не є: що модем відповідає на CNACT=0,1 уже активній мережі,
- * мануал не каже, а відповідь на перше читання могла загубитись, — тож судить знову стан. */
+/* [FW.56 · HW.41] APP-мережа перед DNS і сокетом; 0 — модем САМ сказав, що її немає: стан 0
+ * після спроби або DEACTIVE. OK на CNACT=0,1 каже лише «команду взято», про активацію — URC
+ * `+APP PDP: 0,ACTIVE` (NOTE того ж §7.2.1). ERROR чи тиша вироком не є: що модем відповідає
+ * на CNACT=0,1 уже активній мережі, мануал не каже, — тож судить знову стан. Стан
+ * нечитаний чи незнайомий — теж 1: на неактивній мережі відмовить сам сокет, кодом 21, а
+ * відмова тут спинила б флаш і на робочій. */
 static inline int Sim7070_Ensure_Pdp(Sim7070Io *m, AtEngine *e)
 {
-    if (Sim7070_Pdp_Active(m, e)) return 1;
+    if (Sim7070_Pdp_Status(m, e) == 1) return 1;
 
     AtTransact t;
     At_Transact_Init(&t, "+APP PDP: " SIM7070_PDP ",");
     if (Sim7070_Send_Str(m, SIM7070_CMD_PDP_ACTIVATE) &&
         At_Transact_Run(e, &t, m->src, m->io) == AT_TX_OK &&
         (t.urc_seen || At_Await_Urc(e, t.urc_prefix, t.urc, m->src, m->io))) {
-        return strstr(t.urc, ",ACTIVE") != NULL;
+        return strstr(t.urc, "DEACTIVE") == NULL;
     }
-    return Sim7070_Pdp_Active(m, e);
+    return Sim7070_Pdp_Status(m, e) != 0;
 }
 
 /* [FW.56] AT+CDNSGIP=<URL>,<recount 0…10>,<timeout 0…60000 мс>: мануал пише всі три
  * параметри без дужок, якими позначає необовʼязкове (V1.03 §19.2.3); коротку форму, з самим
- * доменом, приймав живий SIM7080G, про SIM7070G даних немає. Інтервал довший за RTT
- * супутника, а вся серія коротша за тишу, яку терпить розмова. */
+ * доменом, приймав живий SIM7080G (LilyGo-T-SIM7080G, issue #179), про SIM7070G даних
+ * немає. Уся серія, 9 с, коротша за тишу, яку терпить розмова. Бюджет вона ділить з
+ * активацією: забрала та понад ≈ 6 с — останнього повтору вже не дочекаємось. */
 #define SIM7070_DNS_RECOUNT    2
 #define SIM7070_DNS_TIMEOUT_MS 3000
 #define SIM7070_CMD_DNS_PDP    "AT+CDNSPDPID=" SIM7070_PDP "\r\n"
@@ -163,32 +173,27 @@ static inline int Sim7070_Read_Csq(Sim7070Io *m, AtEngine *e, uint8_t *csq_out)
 #define SIM7070_CMD_READ_MODE "AT+CNMP?\r\n"
 #define SIM7070_MODE_LTE_ONLY 38  /* той самий 38, що в рядку команди вище */
 
-/* Ворота перед першою RF-командою flush'у; 1 — передавати можна. Режим — стан ЗАЛІЗА,
- * тож ознаку, поставлену раз за boot, щофлешу ПЕРЕЧИТУЄМО (`AT+CNMP?`): «+CNMP: 38» —
- * і більше нічого не шлемо. Режим інший, нечитаний або ознаки ще немає → AT+CNMP=38, і лише
- * OK відчиняє. ERROR · +CME · тиша → 0: викликач НЕ передає, слоти живі (FW.51), наступний
- * flush повторить. Команд до двох, тож і межі розмови — на дві (AT_LIMITS_LOCAL).
- * ⚠️ Дві стелі. (1) Реєстрацію в мережі модем робить сам, тож ворота тримають ДАНІ
- * (і PDP init'у — main.c), не сигналізацію реєстрації: на свіжому модемі до першого OK
- * вона може піти GSM-ом. (2) Режим AUTO_SAVE (V1.03 §5.2.16) — самочинний ребут
- * модема його НЕ скидає; readback ловить те, чого AUTO_SAVE не обіцяє: втрату NVRAM
- * чи заводський скид модема без ребута Королеви (00_07 HW.31). */
-static inline int Sim7070_Ensure_Lte_Only(Sim7070Io *m, AtEngine *e, uint8_t *confirmed)
+/* Ворота перед першою RF-командою flush'у; 1 — передавати можна. Режим — стан ЗАЛІЗА, тож
+ * його щофлешу читаємо, і відчиняє лише рядок «+CNMP: 38». Іншого рядка чи тиші досить, щоб
+ * послати CNMP=38 і прочитати ще раз. Фінал вердиктом не є, бо безіменний: пізній OK на
+ * попередню команду приходить уже на наступну, а рядок називає сам режим, коли б не прийшов.
+ * Немає рядка → 0: викликач НЕ передає, слоти живі (FW.51), наступний flush повторить.
+ * Команд до трьох, тож і межі розмови — на три (AT_LIMITS_LOCAL).
+ * ⚠️ Дві стелі. (1) Реєстрацію в мережі модем робить сам, тож ворота тримають активацію
+ * APP-мережі й ДАНІ, не сигналізацію реєстрації: на свіжому модемі вона може піти GSM-ом.
+ * (2) Режим AUTO_SAVE (V1.03 §5.2.16) — самочинний ребут модема його НЕ скидає; читання
+ * ловить те, чого AUTO_SAVE не обіцяє: втрату NVRAM чи заводський скид модема без ребута
+ * Королеви (00_07 HW.31). */
+static inline int Sim7070_Ensure_Lte_Only(Sim7070Io *m, AtEngine *e)
 {
-    AtTransact t;
-    if (*confirmed) {
+    static const char *const cmds[] = { SIM7070_CMD_READ_MODE, SIM7070_CMD_LTE_ONLY, SIM7070_CMD_READ_MODE };
+    for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++) {
+        AtTransact t;
         At_Transact_Init(&t, "+CNMP:");
-        if (Sim7070_Send_Str(m, SIM7070_CMD_READ_MODE) &&
-            At_Transact_Run(e, &t, m->src, m->io) == AT_TX_OK &&
-            t.urc_seen && At_Int_After_Colon(t.urc, -1) == SIM7070_MODE_LTE_ONLY) {
-            return 1;
-        }
+        if (Sim7070_Send_Str(m, cmds[i])) (void)At_Transact_Run(e, &t, m->src, m->io);
+        if (At_Int_After_Colon(t.urc, -1) == SIM7070_MODE_LTE_ONLY) return 1;
     }
-
-    At_Transact_Init(&t, NULL);
-    *confirmed = (uint8_t)(Sim7070_Send_Str(m, SIM7070_CMD_LTE_ONLY) &&
-                           At_Transact_Run(e, &t, m->src, m->io) == AT_TX_OK);
-    return *confirmed;
+    return 0;
 }
 
 /* [FW.58] Скільки flush-РОЗМОВ поспіль (де ВСІ retry впали) до інвалідації

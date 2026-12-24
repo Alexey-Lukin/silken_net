@@ -2764,13 +2764,13 @@ TEST(test_lora_rx_ring_count_zero_after_full_drain) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * 13. [HW.41] SIM7070G Init — APN/PDP Sequence (CGDCONT + CNCFG + CNACT)
+ * 13. [HW.41] SIM7070G Init — RAT, APN and power sequence
  * ════════════════════════════════════════════════════════════════════
  * The sequence lives in firmware/queen/sim7070_init.h — the SAME table and
  * the SAME Sim7070_Init_Run that main.c calls (firmware skill gotcha #19:
  * a hand-copied mirror proves the copy, not the firmware). The recorder
- * below plays the modem: it logs every command the real runner sends and
- * answers from a per-test script.
+ * below logs every command the real runner sends; the answers do not matter,
+ * because init takes no verdict from them.
  * ════════════════════════════════════════════════════════════════════ */
 #include "../queen/sim7070_init.h"
 
@@ -2778,16 +2778,12 @@ TEST(test_lora_rx_ring_count_zero_after_full_drain) {
 typedef struct {
     const char *sent[INIT_LOG_MAX];
     size_t      n;
-    const char *fail_prefix;   /* команда, на яку «модем» відповідає ERROR (NULL — усе OK) */
 } InitRecorder;
 
-static AtTxResult init_rec_tx(void *ctx, const char *cmd)
+static void init_rec_tx(void *ctx, const char *cmd)
 {
     InitRecorder *r = (InitRecorder *)ctx;
     if (r->n < INIT_LOG_MAX) r->sent[r->n++] = cmd;
-    if (r->fail_prefix && strncmp(cmd, r->fail_prefix, strlen(r->fail_prefix)) == 0)
-        return AT_TX_ERROR;
-    return AT_TX_OK;
 }
 
 static int init_idx(const InitRecorder *r, const char *prefix)
@@ -2825,12 +2821,13 @@ TEST(test_hw41_cncfg_wire_form_and_gate) {
     ASSERT_EQ(Sim7070_Init_Step_Enabled(cncfg, "kyivstar.internet"), 1);
 }
 
-/* The real runner, default build, every command answered OK: the exact wire
- * transcript — CNCFG skipped (empty APN), CNACT last. */
+/* The real runner, default build: the exact wire transcript. CNCFG is skipped (empty
+ * APN). 🔴 [HW.31] No CNACT either: the activation is RF, and init has no proof of
+ * LTE-only — a waking modem answers late, and the OK to one command lands on the next.
+ * The flush raises the network behind its own gate. */
 TEST(test_hw41_init_run_transcript_default_build) {
-    InitRecorder r = { .n = 0, .fail_prefix = NULL };
-    uint8_t lte = 7u;
-    Sim7070_Init_Run(init_rec_tx, &r, &lte);
+    InitRecorder r = { .n = 0 };
+    Sim7070_Init_Run(init_rec_tx, &r);
     static const char *const expected[] = {
         "ATE0\r\n",
         "AT\r\n",
@@ -2840,20 +2837,17 @@ TEST(test_hw41_init_run_transcript_default_build) {
         "AT+CPSMS=0\r\n",   /* [HW.10] PSM off: nothing in this firmware drives PWRKEY to wake it */
         "AT+CEDRXS=1,4,\"0010\"\r\n",
         "AT+CEDRXS=1,5,\"0010\"\r\n",
-        "AT+CNACT=0,1\r\n",
     };
     ASSERT_EQ(r.n, sizeof(expected) / sizeof(expected[0]));
     for (size_t i = 0; i < r.n && i < sizeof(expected) / sizeof(expected[0]); i++)
         ASSERT_EQ(strcmp(r.sent[i], expected[i]), 0);
-    ASSERT_EQ(lte, 1);
 }
 
 TEST(test_hw41_rat_selection_then_apn) {
     /* Radio first — network mode (CNMP) then the Cat-M ⊥ NB-IoT choice (CMNB)
      * — and only then which APN (ratified 2026-09-26, 00_07 HW.41). */
-    InitRecorder r = { .n = 0, .fail_prefix = NULL };
-    uint8_t lte;
-    Sim7070_Init_Run(init_rec_tx, &r, &lte);
+    InitRecorder r = { .n = 0 };
+    Sim7070_Init_Run(init_rec_tx, &r);
     int cnmp = init_idx(&r, "AT+CNMP="), cmnb = init_idx(&r, "AT+CMNB="),
         cgdcont = init_idx(&r, "AT+CGDCONT=");
     ASSERT_TRUE(cnmp >= 0);
@@ -2864,31 +2858,10 @@ TEST(test_hw41_rat_selection_then_apn) {
 TEST(test_hw41_edrx_requested_for_both_act) {
     /* AcT 4 = CAT-M, 5 = NB-IoT (V1.03 §5.2.42) — with CMNB=3 the network
      * picks the RAT, so both. */
-    InitRecorder r = { .n = 0, .fail_prefix = NULL };
-    uint8_t lte;
-    Sim7070_Init_Run(init_rec_tx, &r, &lte);
+    InitRecorder r = { .n = 0 };
+    Sim7070_Init_Run(init_rec_tx, &r);
     ASSERT_TRUE(init_idx(&r, "AT+CEDRXS=1,4,") >= 0);
     ASSERT_TRUE(init_idx(&r, "AT+CEDRXS=1,5,") >= 0);
-}
-
-/* 🔴 [HW.31] No confirmed LTE-only → NO activation at init: on a modem left in a
- * GSM-capable mode it would go out on 2G. The flush raises PDP later. */
-TEST(test_hw41_no_cnact_without_lte_only) {
-    InitRecorder r = { .n = 0, .fail_prefix = "AT+CNMP=38" };
-    uint8_t lte = 7u;
-    Sim7070_Init_Run(init_rec_tx, &r, &lte);
-    ASSERT_EQ(lte, 0);
-    ASSERT_EQ(init_idx(&r, "AT+CNACT="), -1);
-}
-
-/* [HW.41] The activation at init is a head start, not a verdict: whatever the modem
- * answers, init keeps one verdict (the mode) and the flush asks the modem about PDP. */
-TEST(test_hw41_cnact_at_init_is_a_head_start) {
-    InitRecorder r = { .n = 0, .fail_prefix = "AT+CNACT=" };
-    uint8_t lte = 7u;
-    Sim7070_Init_Run(init_rec_tx, &r, &lte);
-    ASSERT_EQ(lte, 1);
-    ASSERT_EQ((size_t)init_idx(&r, "AT+CNACT="), r.n - 1);
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -3116,8 +3089,6 @@ int main(void)
     RUN(test_hw41_init_run_transcript_default_build);
     RUN(test_hw41_rat_selection_then_apn);
     RUN(test_hw41_edrx_requested_for_both_act);
-    RUN(test_hw41_no_cnact_without_lte_only);
-    RUN(test_hw41_cnact_at_init_is_a_head_start);
 
     printf("\n══════════════════════════════════════════════════════════════\n");
     printf("  Results: %d passed, %d failed\n\n", tests_passed, tests_failed);

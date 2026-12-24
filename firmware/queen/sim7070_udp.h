@@ -10,10 +10,15 @@
  * приймають, — граматика родини SIM7020: у документах SIM7070 їх немає (03_02 §4).
  *
  * `CAOPEN` (UDP-сокет, DNS уміє сам — але даємо кешований IP) → `CASEND`
- * (промпт '>' → сирі байти PDU) → URC `+CADATAIND: <cid>` (вхідне
- * буферизовано) → `CARECV` (СИРІ лічені байти — повний PDU одним читанням)
- * → `CACLOSE`. Модем-факти звірено з AT Manual V1.03 і TCPUDP-нотою V1.03;
- * мануал ≠ модем: живий транскрипт — firmware/scripts/bench/RUNBOOK.md 5.2.
+ * (промпт '>' → сирі байти PDU) → URC `+CADATAIND: <cid>` → `CARECV` (СИРІ
+ * лічені байти — повний PDU одним читанням) → `CACLOSE`. Модем-факти звірено
+ * з AT Manual V1.03 і TCPUDP-нотою V1.03; мануал ≠ модем: живий транскрипт —
+ * firmware/scripts/bench/RUNBOOK.md 5.2.
+ *
+ * URC — будильник, а не умова читання: документи про нього розходяться. Мануал
+ * (NOTE §12.2.3) обіцяє його на будь-які вхідні дані, а нота (§5.2.2, приклад
+ * із SSL) каже, що після відправки модуль читає дані один раз і, коли їх ще
+ * немає, URC не шле. Тому по тиші питаємо буфер наосліп.
  *
  * FW.3-клас акуратності: довжина з `+CARECV: <n>,` читається посимвольно, тіло —
  * ліченим At_Read_N, обидва ПОВЗ токенайзер: сирі байти після коми можуть нести
@@ -56,8 +61,9 @@ static inline int Sim7070_Await_Marker(Sim7070Io *m, AtEngine *e, const char *ma
     return 0;
 }
 
-/* Заголовок відповіді читання: `+CARECV: <n>,`. Повертає 1 + *n_out; 0 = відмова, тиша
- * чи чужа форма. */
+/* Заголовок відповіді читання: `+CARECV: <n>,` і тіло. Порожній буфер — n = 0; що друкує тоді
+ * модем, мануал не показує, тож «0» без коми теж беремо. Повертає 1 + *n_out; 0 = відмова,
+ * тиша чи чужа форма. */
 static inline int Sim7070_Read_Carecv_Header(Sim7070Io *m, AtEngine *e, uint16_t *n_out)
 {
     if (!Sim7070_Await_Marker(m, e, "+CARECV: ")) return 0;
@@ -65,7 +71,7 @@ static inline int Sim7070_Read_Carecv_Header(Sim7070Io *m, AtEngine *e, uint16_t
     uint32_t n = 0;
     uint8_t digits = 0;
     while (m->src(m->io, &b)) {
-        if (b == (uint8_t)',') {
+        if (b == (uint8_t)',' || (b == (uint8_t)'\r' && n == 0u)) {
             if (digits == 0u) return 0;
             *n_out = (uint16_t)n;
             return 1;
@@ -109,11 +115,11 @@ static inline uint16_t Sim7070_Udp_Fetch(Sim7070Io *m, AtEngine *e,
     if (!Sim7070_Await_Marker(m, e, ">")) goto close;
     if (!m->sink(m->io, pdu, pdu_len)) goto close;
 
-    /* 3. OK = модем прийняв; відповідь він буферизує і будить коротким URC
-     * `+CADATAIND` — до фінала чи після нього, ловимо обидва порядки. */
+    /* 3. OK = модем прийняв; про відповідь будить URC — до фінала чи після нього, ловимо
+     * обидва порядки. Не розбудив — читаємо все одно (шапка). */
     At_Transact_Init(&t, "+CADATAIND:");
     if (At_Transact_Run(e, &t, m->src, m->io) != AT_TX_OK) goto close;
-    if (!t.urc_seen && !At_Await_Urc(e, "+CADATAIND:", t.urc, m->src, m->io)) goto close;
+    if (!t.urc_seen) (void)At_Await_Urc(e, "+CADATAIND:", t.urc, m->src, m->io);
 
     /* 4. Читання: заголовок посимвольно, тіло — ліченим binary-read. */
     if (snprintf(cmd, sizeof cmd, "AT+CARECV=%d,%u\r\n",
@@ -121,11 +127,12 @@ static inline uint16_t Sim7070_Udp_Fetch(Sim7070Io *m, AtEngine *e,
     if (!Sim7070_Send_Str(m, cmd)) goto close;
     {
         uint16_t n = 0;
-        if (!Sim7070_Read_Carecv_Header(m, e, &n) || n == 0u || n > reply_max) goto close;
-        if (At_Read_N(m->src, m->io, reply, n) != n) { got = 0; goto close; }
+        if (!Sim7070_Read_Carecv_Header(m, e, &n) || n > reply_max) goto close;
+        if (At_Read_N(m->src, m->io, reply, n) != n) goto close;
         got = n;
     }
-    /* Фінал OK після тіла — доїдаємо, щоб кільце не тримало хвіст. */
+    /* Фінал OK після тіла (і після порожнього) — доїдаємо: недочитаний став би відповіддю
+     * на наступну команду. */
     At_Transact_Init(&t, NULL);
     (void)At_Transact_Run(e, &t, m->src, m->io);
 
@@ -140,8 +147,8 @@ close:
 }
 
 /* Uplink: CON PUT тим самим обміном. 1 — лише за підтвердженої доставки:
- * відповідь сервера 2.xx на наш MID (Coap_Reply_Confirms), НЕ транспортний OK —
- * саме на цьому ключується звільнення кешу (FW.51). ACK Брами — голий
+ * відповідь сервера 2.xx, для ACK — з нашим MID (Coap_Reply_Confirms), НЕ транспортний
+ * OK — саме на цьому ключується звільнення кешу (FW.51). ACK Брами — голий
  * CoAP-заголовок (lib/coap_server_pdu.rb, build_ack), буфер із запасом. */
 static inline int Sim7070_Coap_Put(Sim7070Io *m, AtEngine *e,
                                    const char *server_ip, uint16_t port,

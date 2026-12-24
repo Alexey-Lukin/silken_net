@@ -46,11 +46,14 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 	@for t in $$(sed -n 's/^\([a-z0-9_]*\): $$(BINDIR)\/test_.*/\1/p' Makefile); do case " $^ " in *" $$t "*) ;; *) echo "❌ сюїта «$${t}» має правило в Makefile, але її немає у списку all — вона не біжить"; exit 1;; esac; done
 
 # [HW.31 · HW.41 · FW.56] Друга половина — місця виклику в queen/main.c, яких host не компілює. need() —
-# послідовності СУСІДНІХ рядків коду дослівно (коментарі й порожні рядки знято): джерело байтів за межами
-# розмови · ворота з локальною тишею → мережа своєю розмовою, до DNS → відмова будь-чого з цього = провал ·
-# перевірка мережі між спробами · тригер із лічбою провалів. Викинув виклик, дав воротам мережеву тишу чи
-# поставив DNS перед мережею — червоне. Змінив такий рядок свідомо — онови послідовність тим самим комітом.
-# Стеля: текст. Поведінку судять test_at_engine і test_queen на тих самих хедерах, а модем — стенд (RUNBOOK 5.2).
+# послідовності СУСІДНІХ рядків коду дослівно (коментарі в межах рядка й порожні рядки знято): init модема ·
+# межі його команд · джерело байтів за межами розмови · відмова AES і незібраний PDU = провал · свіжий CSQ ·
+# ворота з локальною тишею → мережа своєю розмовою, до DNS → спроби лише за неї, з перевіркою між ними →
+# лічильники · тригер із лічбою провалів · вікно пса. Окремо: перед КОЖНОЮ розмовою з мережею годують пса.
+# Викинув виклик, дав воротам мережеву тишу, поставив DNS перед мережею чи взяв ворота в «#if 0» або
+# багаторядковий коментар — червоне. Змінив такий рядок свідомо — онови послідовність тим самим комітом.
+# Стеля: текст, і вимкнений цілком блок разом із крайніми рядками послідовності він не бачить. Поведінку
+# судять test_at_engine і test_queen на тих самих хедерах, а модем — стенд (RUNBOOK 5.2).
 queen: $(BINDIR)/test_queen
 	@./$(BINDIR)/test_queen
 	@awk 'function need(s,   k, p, r) { r = all; k = 0; while ((p = index(r, "\n" s "\n")) > 0) { k++; r = substr(r, p + length(s) + 1) } \
@@ -59,12 +62,18 @@ queen: $(BINDIR)/test_queen
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
 	  c == "" { next } \
 	  { all = all c "\n" } \
-	  c ~ /^UartAtIo [a-z_]+ = AT_LIMITS_NET\(HAL_GetTick\(\)\);$$/ { net++ } \
-	  c ~ /^UartAtIo [a-z_]+ = AT_LIMITS_LOCAL\(HAL_GetTick\(\), [12]u\);$$/ { loc++ } \
+	  c ~ /^UartAtIo [a-z_]+ = AT_LIMITS_NET\(HAL_GetTick\(\)\);$$/ { net++; if (prev != "HAL_IWDG_Refresh(&hiwdg);") { print "FAIL [FW.3]: queen/main.c:" NR " — розмова з мережею, а пса перед нею не погодовано"; bad = 1 } } \
+	  c ~ /^UartAtIo [a-z_]+ = AT_LIMITS_LOCAL\(HAL_GetTick\(\), [13]u\);$$/ { loc++ } \
+	  { prev = c } \
 	  END { if (net != 5 || loc != 2) { print "FAIL [FW.56]: розмов із мережевими межами " net + 0 ", із локальними " loc + 0 " — має бути 5 (мережа · батч · подія · poll · OTA) і 2 (CSQ · ворота)"; bad = 1 } \
 	        need("const uint32_t quiet_since = HAL_GetTick();\nwhile (At_Keep_Waiting((const UartAtIo *)io, HAL_GetTick(), quiet_since)) {\n(void)Uart_Ring_Sync();\nif (Uart_Ring_Pop(&uart_rx_ring, b)) return 1;\n}\nreturn 0;"); \
-	        need("UartAtIo lte_io = AT_LIMITS_LOCAL(HAL_GetTick(), 2u);\nSim7070Io lte_m = { Uart_At_Source, Uart_At_Sink, &lte_io };\nuint8_t net_ok = (uint8_t)Sim7070_Ensure_Lte_Only(&lte_m, &at_engine_state, &lte_only_ok);\nif (net_ok) {\nHAL_IWDG_Refresh(&hiwdg);\nUartAtIo net_io = AT_LIMITS_NET(HAL_GetTick());\nSim7070Io net_m = { Uart_At_Source, Uart_At_Sink, &net_io };\nnet_ok = (uint8_t)(Sim7070_Ensure_Pdp(&net_m, &at_engine_state) &&\n(coap_server_ip[0] != \047\\0\047 ||\nSim7070_Resolve_Host(&net_m, &at_engine_state, COAP_SERVER_HOST,\ncoap_server_ip, sizeof coap_server_ip)));\n}\nif (!net_ok) {\nif (g_coap_fail_count < 255u) g_coap_fail_count++;\nreturn 0u;\n}"); \
-	        need("HAL_IWDG_Refresh(&hiwdg);\nUartAtIo io = AT_LIMITS_NET(HAL_GetTick());\nSim7070Io m = { Uart_At_Source, Uart_At_Sink, &io };\nsend_success = (uint8_t)Sim7070_Coap_Put(&m, &at_engine_state,\ncoap_server_ip, COAP_SERVER_PORT,\ncoap_pdu_buf, pdu_len, coap_mid);\nif (!send_success && retry + 1u < COAP_MAX_RETRIES) {\n(void)Sim7070_Ensure_Pdp(&m, &at_engine_state);\n}\n}"); \
+	        need("Sim7070_Init_Run(Queen_Init_Transact, NULL);\nTx_Duty_Init(&g_tx_duty);"); \
+	        need("UartAtIo io = { HAL_GetTick() + budget_ms, budget_ms };\nAt_Engine_Reset(&at_engine_state);\nUart_Rx_Drain_Stale();\nif (HAL_UART_Transmit(&huart1, (uint8_t*)command, strlen(command), 1000) != HAL_OK) return;"); \
+	        need("if (cbc_status != HAL_OK) {\nif (g_coap_fail_count < 255u) g_coap_fail_count++;\nreturn 0u;\n}"); \
+	        need("UartAtIo csq_io = AT_LIMITS_LOCAL(HAL_GetTick(), 1u);\nSim7070Io csq_m = { Uart_At_Source, Uart_At_Sink, &csq_io };\nUart_Rx_Drain_Stale();\n(void)Sim7070_Read_Csq(&csq_m, &at_engine_state, &g_last_csq);"); \
+	        need("hiwdg.Init.Prescaler = IWDG_PRESCALER_256;\nhiwdg.Init.Window = IWDG_WINDOW_DISABLE;\nhiwdg.Init.Reload = QUEEN_IWDG_RELOAD;"); \
+	        need("Uart_Rx_Drain_Stale();\nUartAtIo lte_io = AT_LIMITS_LOCAL(HAL_GetTick(), 3u);\nSim7070Io lte_m = { Uart_At_Source, Uart_At_Sink, &lte_io };\nuint8_t net_ok = (uint8_t)Sim7070_Ensure_Lte_Only(&lte_m, &at_engine_state);\nif (net_ok) {\nHAL_IWDG_Refresh(&hiwdg);\nUartAtIo net_io = AT_LIMITS_NET(HAL_GetTick());\nSim7070Io net_m = { Uart_At_Source, Uart_At_Sink, &net_io };\nnet_ok = (uint8_t)(Sim7070_Ensure_Pdp(&net_m, &at_engine_state) &&\n(coap_server_ip[0] != \047\\0\047 ||\nSim7070_Resolve_Host(&net_m, &at_engine_state, COAP_SERVER_HOST,\ncoap_server_ip, sizeof coap_server_ip)));\n}\nstatic uint8_t coap_pdu_buf[sizeof(batch_attest_buffer) + 64];\ncoap_mid++;"); \
+	        need("if (pdu_len == 0u) return 0u;\nuint8_t send_success = 0;\nfor (uint8_t retry = 0; net_ok && retry < COAP_MAX_RETRIES && !send_success; retry++) {\nHAL_IWDG_Refresh(&hiwdg);\nUartAtIo io = AT_LIMITS_NET(HAL_GetTick());\nSim7070Io m = { Uart_At_Source, Uart_At_Sink, &io };\nsend_success = (uint8_t)Sim7070_Coap_Put(&m, &at_engine_state,\ncoap_server_ip, COAP_SERVER_PORT,\ncoap_pdu_buf, pdu_len, coap_mid);\nif (!send_success && retry + 1u < COAP_MAX_RETRIES) {\n(void)Sim7070_Ensure_Pdp(&m, &at_engine_state);\n}\n}\nif (!send_success) {\nif (g_coap_fail_count < 255u) g_coap_fail_count++;\nif (net_ok && Coap_Reresolve_Due(++coap_consec_fail)) {"); \
 	        need("if (Flush_Due(cache_count, flush_fails, HAL_GetTick() - last_flush_time, FLUSH_INTERVAL_MS + current_jitter)) {\nif (cache_count > 0 || ed25519_ready) {\nif (Flush_Cache_To_Rails()) flush_fails = 0u;\nelse if (flush_fails < 255u) flush_fails++;\nlast_flush_time = HAL_GetTick();"); \
 	        need("#endif\nreturn send_success;\n}"); \
 	        exit bad }' ../queen/main.c

@@ -145,7 +145,7 @@ static inline int Coap_Parse_Head(const uint8_t *in, uint16_t len, CoapHead *h)
 static inline uint8_t Coap_Code_Class(uint8_t code) { return (uint8_t)(code >> 5); }
 
 /* Доставка підтверджена: валідний заголовок + клас 2.xx (+ RST = відмова).
- * MID звіряє викликач — ACK несе MID нашого CON. */
+ * MID звіряємо лише в ACK: він несе MID нашого CON, а в CON/NON-відповіді MID серверів. */
 static inline int Coap_Reply_Confirms(const uint8_t *in, uint16_t len,
                                       uint16_t expect_mid)
 {
@@ -172,7 +172,7 @@ static inline int Coap_Reply_Client_Error(const uint8_t *in, uint16_t len,
 /* [FW.60] Payload з підтвердженої відповіді: той самий вердикт, що
  * Coap_Reply_Confirms, плюс skip token (TKL) і опцій до маркера 0xFF —
  * досі RX-байти після заголовка викидались, хоч і прилітали. 1 = відповідь
- * 2.xx з нашим MID;
+ * 2.xx, для ACK — з нашим MID;
  * *payload_len == 0 — легальне «2.xx без тіла». Опції проминаються
  * покроково (delta/len-нібли, 13 → +1 ext-байт, 14 → +2 BE) — глобальний
  * пошук 0xFF ловив би 0xFF у MID/опціях (клас бага FW.56 на Rails-боці). */

@@ -9,10 +9,9 @@
  *
  * Граматику кожної команди звірено текстом із SIMCom SIM7070_SIM7080_SIM7090
  * Series AT Command Manual V1.03 (2026-09-27): CNMP §5.2.16 · CMNB §5.2.17 ·
- * CPSMS §5.2.18 · CEDRXS §5.2.42 · CGDCONT §6.2.2 · CNACT §7.2.1 · CNCFG §7.2.2.
- * Режими збереження: усе AUTO_SAVE, крім CNACT (NO_SAVE — після ребута модема
- * контекст сам не встає; його піднімає Sim7070_Ensure_Pdp на кожному флаші,
- * sim7070_coap.h) і CNCFG (мануал режиму не називає).
+ * CPSMS §5.2.18 · CEDRXS §5.2.42 · CGDCONT §6.2.2 · CNCFG §7.2.2.
+ * Режими збереження: усе AUTO_SAVE, крім ATE (NO_SAVE, §2.2.3; ехо токенайзер
+ * минає) і CNCFG (мануал режиму не називає).
  * ⚠️ Мануал ≠ модем: живий транскрипт — firmware/scripts/bench/RUNBOOK.md 5.2.
  *
  * Pure C, без HAL. Канон — 03_02 §4 (таблиця init-команд).
@@ -23,7 +22,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "sim7070_coap.h"   /* SIM7070_CMD_LTE_ONLY · SIM7070_CMD_PDP_ACTIVATE */
+#include "sim7070_coap.h"   /* SIM7070_CMD_LTE_ONLY · SIM7070_PDP */
 
 /* [HW.41] APN — build-time config, НЕ хардкод одного оператора: `#ifndef`-гейт
  * (голий #define клобберить `-D`, клас FW2_CCM_ENABLED/ARCH34_HELIUM_ENABLED)
@@ -45,9 +44,8 @@
 #define SIM7070_CMD_CNCFG(apn)   ("AT+CNCFG=" SIM7070_PDP ",1,\"" apn "\"\r\n")
 
 typedef enum {
-    SIM7070_INIT_PLAIN      = 0,  /* провал не фатальний: модем міг ще прокидатись */
-    SIM7070_INIT_LTE_MODE   = 1,  /* вердикт → lte_only_ok (ворота HW.31) */
-    SIM7070_INIT_APP_APN    = 2   /* лише коли APN задано (див. Sim7070_Init_Step_Enabled) */
+    SIM7070_INIT_PLAIN      = 0,
+    SIM7070_INIT_APP_APN    = 1   /* лише коли APN задано (див. Sim7070_Init_Step_Enabled) */
 } Sim7070InitRole;
 
 typedef struct {
@@ -55,16 +53,15 @@ typedef struct {
     uint8_t     role;
 } Sim7070InitStep;
 
-/* Порядок несучий: радіо (режим, RAT) → APN → енергоповедінка; активація PDP
- * (CNACT) іде ОКРЕМО після таблиці — лише за підтвердженого «лише LTE». */
+/* Порядок несучий: радіо (режим, RAT) → APN → енергоповедінка. */
 static const Sim7070InitStep kSim7070Init[] = {
     /* Ехо геть (токенайзер його переживає, але ефір чистіший) і перевірка зв'язку. */
     { "ATE0\r\n", SIM7070_INIT_PLAIN },
     { "AT\r\n",   SIM7070_INIT_PLAIN },
     /* [HW.31] «Лише LTE» несе й відповідність антени поз. 11: GSM-стелі
      * підсилення модуля нижчі за пік рекомендованої антени (queen_antenna_shortlist
-     * §2.1). Не підтверджено — ворота flush'у повторять і до OK нічого не передадуть. */
-    { SIM7070_CMD_LTE_ONLY, SIM7070_INIT_LTE_MODE },
+     * §2.1). Чи режим справді такий, судять ворота flush'у (Sim7070_Ensure_Lte_Only). */
+    { SIM7070_CMD_LTE_ONLY, SIM7070_INIT_PLAIN },
     /* [HW.41] Cat-M ⊥ NB-IoT — ЯВНО (⚖️ founder 2026-09-26): =3 обидва, бо Kyivstar
      * публічно заявляє NB-IoT, а зі збереженим =1 Королева не підʼєдналась би. */
     { "AT+CMNB=3\r\n", SIM7070_INIT_PLAIN },
@@ -76,7 +73,9 @@ static const Sim7070InitStep kSim7070Init[] = {
     /* [HW.10] PSM вимкнено, доки прошивка не керує PWRKEY: із PSM модем виводять лише
      * PWRKEY або таймер TAU, UART його не будить (Hardware Design V1.05 §5.3.4 · Low Power
      * App Note V1.02 §3.1), тож флаш застав би його німим. Команда ЯВНА, бо режим —
-     * AUTO_SAVE: промовчати означало б лишити те, що модем зберіг. */
+     * AUTO_SAVE: промовчати означало б лишити те, що модем зберіг. ⚠️ Про ввімкнення той
+     * самий §5.3.4 каже, що воно діє після перезапуску модема; чи вимкнення теж — мануал
+     * мовчить (RUNBOOK 5.1). */
     { "AT+CPSMS=0\r\n", SIM7070_INIT_PLAIN },
     /* eDRX для ОБОХ AcT (4 = CAT-M, 5 = NB-IoT), бо RAT обирає мережа (CMNB=3);
      * "0010" = 20.48 с — короткий цикл для downlink-сприйнятливості. */
@@ -96,22 +95,16 @@ static inline int Sim7070_Init_Step_Enabled(const Sim7070InitStep *s, const char
 }
 
 /* Одна AT-розмова з бюджетом init'у — її подає викликач (main.c: SIM7070_Transact). */
-typedef AtTxResult (*Sim7070InitTransactFn)(void *ctx, const char *cmd);
+typedef void (*Sim7070InitTransactFn)(void *ctx, const char *cmd);
 
-/* Прогнати init: таблиця → запит активації PDP лише за підтвердженого «лише LTE» (HW.31:
- * на модемі з GSM активація пішла б 2G). Провал будь-якого кроку не фатальний, і вердикт
- * тримаємо з одного — режиму. Активація тут — розгін: OK означає «команду взято», не
- * «мережа є», тож про мережу перший flush питає модем сам (Sim7070_Ensure_Pdp, HW.41). */
-static inline void Sim7070_Init_Run(Sim7070InitTransactFn tx, void *ctx, uint8_t *out_lte_ok)
+/* Прогнати таблицю. Вердикту звідси немає: модем може ще прокидатись, і тоді OK на одну
+ * команду приходить уже на наступну. Режим і APP-мережу судить flush — за рядками стану
+ * (Sim7070_Ensure_Lte_Only · Sim7070_Ensure_Pdp), тож і активацію шле лише він: до
+ * «+CNMP: 38» вона могла б піти 2G (HW.31). */
+static inline void Sim7070_Init_Run(Sim7070InitTransactFn tx, void *ctx)
 {
-    *out_lte_ok = 0u;
-    for (size_t i = 0; i < SIM7070_INIT_STEPS; i++) {
-        const Sim7070InitStep *step = &kSim7070Init[i];
-        if (!Sim7070_Init_Step_Enabled(step, QUEEN_APN)) continue;
-        AtTxResult r = tx(ctx, step->cmd);
-        if (step->role == SIM7070_INIT_LTE_MODE) *out_lte_ok = (uint8_t)(r == AT_TX_OK);
-    }
-    if (*out_lte_ok) (void)tx(ctx, SIM7070_CMD_PDP_ACTIVATE);
+    for (size_t i = 0; i < SIM7070_INIT_STEPS; i++)
+        if (Sim7070_Init_Step_Enabled(&kSim7070Init[i], QUEEN_APN)) tx(ctx, kSim7070Init[i].cmd);
 }
 
 #endif /* SILKEN_SIM7070_INIT_H */

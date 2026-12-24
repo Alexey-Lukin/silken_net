@@ -929,7 +929,7 @@ Init → Radio.Init → Radio.SetChannel → Lora_Phy_Apply_Tx/Rx [FW.61] → Ra
 │    4. Process_And_Cache_Data(DID, payload, RSSI)       │
 │    5. Radio.Rx(0xFFFFFF) → next pop                    │
 │                                                         │
-│  if cache_count >= 45 OR timer >= 1hour + jitter:      │
+│  if Flush_Due(…) — кеш ≥ 45 (з паузою) або 1 год:      │
 │    Health-блок у QATT-v2 header (ARCH.54; DID=0 retired)│
 │    [MX_CRYP re-init → CRYP_KEYSIZE_256B + coap_key]   │
 │    Flush_Cache_To_Rails() → CoAP PUT (AES-256-CBC)     │
@@ -941,7 +941,7 @@ Init → Radio.Init → Radio.SetChannel → Lora_Phy_Apply_Tx/Rx [FW.61] → Ra
 
 Три ланки Queen-конвеєра описані в її власному домі, і кожна там **повніша**: `struct EdgeCache` + алгоритм евікції — [`03_02 §2`](03_02_Queen_Gateway_Firmware) · flush до Rails і повний цикл AT-взаємодії з модемом — [`03_02 §3`](03_02_Queen_Gateway_Firmware) + [`03_02 §4`](03_02_Queen_Gateway_Firmware) · OTA-бродкаст — [`03_02 §5`](03_02_Queen_Gateway_Firmware).
 
-> ⛔ **Не відтворювати їх тут — виміряно й відкинуто 2026-09-04 (DOC-T.98), і копія була НЕБЕЗПЕЧНА, а не просто зайва.** Оголошений периметр цієї сторінки — «життєвий цикл, переходи сну, ISR»; евікційна політика кешу, AT-послідовність модема й парсер OTA-чанка не є жодним із трьох. Три виміряні розходження: `struct EdgeCache` стояв **без поля `int8_t snr`** [E.8], але з підсумком дому (`50 слотів = 1150 байт` — при чотирьох полях це 22 Б × 50 = 1100, тобто арифметика ламалась на власному рядку) · крок flush вчив граматики `AT+CCOAPNEW`/`AT+CCOAPSEND`, яку дім називає **неіснуючою в сімействі SIMCom** (FW.56 додав обовʼязковий `AT+CDNSGIP`, FW.3 замінив блокувальний `HAL_Delay` на response-driven токенайзер) — тобто на кремнії ця послідовність не виконається · HAL-таблиця не знала `hspi1` → W25Q32JV (ARCH.35 Overflow Tier).
+> ⛔ **Не відтворювати їх тут — виміряно й відкинуто 2026-09-04 (DOC-T.98), і копія була НЕБЕЗПЕЧНА, а не просто зайва.** Оголошений периметр цієї сторінки — «життєвий цикл, переходи сну, ISR»; евікційна політика кешу, AT-послідовність модема й парсер OTA-чанка не є жодним із трьох. Три виміряні розходження: `struct EdgeCache` стояв **без поля `int8_t snr`** [E.8], але з підсумком дому (`50 слотів = 1150 байт` — при чотирьох полях це 22 Б × 50 = 1100, тобто арифметика ламалась на власному рядку) · крок flush вчив граматики `AT+CCOAPNEW`/`AT+CCOAPSEND`, яка, за домом, належить родині SIM7020, а в документах SIM7070 її немає (FW.56 додав обовʼязковий `AT+CDNSGIP`, FW.3 замінив блокувальний `HAL_Delay` на response-driven токенайзер) — тобто послідовності, якої документи нашого модема не знають · HAL-таблиця не знала `hspi1` → W25Q32JV (ARCH.35 Overflow Tier).
 
 ### 4.5а Downlink Opcode Map — Canonical SSOT [DOC.4]
 

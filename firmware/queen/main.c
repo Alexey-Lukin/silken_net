@@ -102,7 +102,7 @@
 #define OTA_FETCH_HINT_MARKER      0x9F  // [0x9F][firmware_id:4 BE][total:2 BE]
 #define OTA_FETCH_HINT_LEN         7
 #define QUEEN_POLL_MAX_PER_FLUSH   3u    // дренаж CMD-черги без вічного циклу
-#define QUEEN_OTA_FETCH_PER_FLUSH  4u    // IWDG-бюджет: розмови ≤ вікна пса
+#define QUEEN_OTA_FETCH_PER_FLUSH  4u    // докачка OTA за флаш; тривалість флашу звіряє спека FW.64
 #define QUEEN_POLL_REPLY_MAX       600u  // конверт ≤ 560 (buf 544 + IV) + тег відповіді 16 + CoAP-обгортка
 
 // [FW.23] Трейлер Ed25519-печатки OTA — backend пакує 64-байтний підпис у 6× 16-байтних
@@ -411,9 +411,8 @@ static UartRxRing        uart_rx_ring;
 static volatile uint32_t uart_rx_wraps;   // TC-переривання = повний оберт кільця
 static DMA_HandleTypeDef hdma_usart1_rx;
 static char     coap_server_ip[16];     // [FW.56] CDNSGIP-кеш адреси для CAOPEN
-static uint8_t  coap_consec_fail;       // [FW.58] flush-провали ПІДРЯД → re-resolve (reset на success)
+static uint8_t  coap_consec_fail;       // [FW.58] флаші ПІДРЯД, де сервер не відповів → re-resolve
 static uint16_t coap_mid;               // [FW.56] CoAP Message-ID наших PUT'ів
-static uint8_t  lte_only_ok;            // [HW.31] AT+CNMP=38 підтверджено (OK) — умова передачі
 
 // === LoRa RX Ring Helpers ================================================
 // Single-producer (ISR) / single-consumer (main loop): кожен інлайн —
@@ -691,7 +690,7 @@ static void Uptime_Minutes_Tick(void)
 
 // Сатуровані сліди відмов (u8 на дроті; RAM-стеля та сама — діагностика
 // перезапускається power-cycle'ом, як інші Queen-лічильники).
-static uint8_t g_coap_fail_count = 0;   // провалені flush-розмови (усі retry)
+static uint8_t g_coap_fail_count = 0;   // недоставлені флаші, хоч би де обірвались
 static uint8_t g_last_csq = QATT_CSQ_NOT_READ; // AT+CSQ перед flush; 0xFF до першого читання
 
 // Динамічний RAM-буфер для збирання OTA-байткоду з Rails через Handle_CoAP_Command.
@@ -916,14 +915,14 @@ static void MX_USART1_RX_DMA_Init(void); // [FW.3] circular-DMA вухо мод�
 
 /* USER CODE BEGIN PFP */
 // Функції-обгортки для роботи з модемом та транзитом
-static AtTxResult SIM7070_Transact(const char* command, uint32_t budget_ms);
+static void SIM7070_Transact(const char* command, uint32_t budget_ms);
 // [HW.41] Адаптер для Sim7070_Init_Run (sim7070_init.h): одна init-розмова з її бюджетом.
 // Пса годуємо щокроку: німий модем з'їдає бюджет кожної команди цілком.
-static AtTxResult Queen_Init_Transact(void *ctx, const char *cmd)
+static void Queen_Init_Transact(void *ctx, const char *cmd)
 {
     (void)ctx;
     HAL_IWDG_Refresh(&hiwdg);
-    return SIM7070_Transact(cmd, AT_INIT_BUDGET_MS);
+    SIM7070_Transact(cmd, AT_INIT_BUDGET_MS);
 }
 void Process_And_Cache_Data(uint32_t uid, const uint8_t* payload, int8_t rssi, int8_t snr,
                             uint8_t fmt);
@@ -1145,15 +1144,12 @@ int main(void)
 
   // 3. Ініціалізація модему SIM7070G
   // [FW.3] Response-driven: кожна команда чекає фінал (OK/ERROR), а не сліпий
-  // delay. Провал не фатальний — модем міг ще прокидатись. ⚠️ Flush цих команд не
-  // повторює: дві несучі — режим (CNMP=38, HW.31) і APP-мережу (HW.41) — він щоразу
-  // звіряє сам, решта лишається з тим, що модем зберіг.
+  // delay. Провал не фатальний, і вердикту звідси немає — модем міг ще прокидатись.
+  // ⚠️ Flush цих команд не повторює: дві несучі — режим «лише LTE» (HW.31) й активну
+  // APP-мережу (HW.41) — він щоразу звіряє сам, решта лишається з тим, що модем зберіг.
   // Послідовність, підстава кожної команди й звірка з мануалом V1.03 — sim7070_init.h
-  // (таблиця одна для прошивки й host-тесту). Вердикт тримаємо рівно з одного кроку —
-  // «лише LTE» (HW.31): не підтверджено → ворота flush'у повторять і до OK не передадуть.
-  // [HW.41] Запит активації APP-мережі наприкінці — розгін без вердикту: чи вона активна,
-  // flush питає модем. Живий транскрипт — bench/RUNBOOK.md 5.2.
-  Sim7070_Init_Run(Queen_Init_Transact, NULL, &lte_only_ok);
+  // (таблиця одна для прошивки й host-тесту). Живий транскрипт — bench/RUNBOOK.md 5.2.
+  Sim7070_Init_Run(Queen_Init_Transact, NULL);
 
   // [FW.61] Журнал робочого циклу — порожній від boot (стеля ребута — tx_duty.h).
   Tx_Duty_Init(&g_tx_duty);
@@ -1732,19 +1728,17 @@ static int Uart_At_Sink(void *io, const uint8_t *bytes, uint16_t n)
     return HAL_UART_Transmit(&huart1, (uint8_t *)bytes, n, 1000) == HAL_OK;
 }
 
-// Команда → фінал (OK/ERROR/+CME) у межах бюджету. URC дорогою ігноруються —
-// для URC-розмов є Sim7070_Resolve_Host / Sim7070_Coap_Put.
-static AtTxResult SIM7070_Transact(const char* command, uint32_t budget_ms)
+// Команда init'у: дочекатись фіналу (OK/ERROR/+CME) у межах бюджету. Розмови, де важить
+// відповідь, — Sim7070_* у sim7070_coap.h / sim7070_udp.h.
+static void SIM7070_Transact(const char* command, uint32_t budget_ms)
 {
     UartAtIo io = { HAL_GetTick() + budget_ms, budget_ms };
     At_Engine_Reset(&at_engine_state);
     Uart_Rx_Drain_Stale(); // init-шлях: відповідь мусить належати ЦІЙ команді
-    if (HAL_UART_Transmit(&huart1, (uint8_t*)command, strlen(command), 1000) != HAL_OK) {
-        return AT_TX_TIMEOUT;
-    }
+    if (HAL_UART_Transmit(&huart1, (uint8_t*)command, strlen(command), 1000) != HAL_OK) return;
     AtTransact t;
     At_Transact_Init(&t, NULL);
-    return At_Transact_Run(&at_engine_state, &t, Uart_At_Source, &io);
+    (void)At_Transact_Run(&at_engine_state, &t, Uart_At_Source, &io);
 }
 
 // =========================================================================
@@ -1778,7 +1772,7 @@ uint8_t Flush_Cache_To_Rails(void)
             }
             // ⚠️ [FW.2] Межа тут — буфер, а не модем: повний CCM-батч довший за один
             // AT+CASEND (SIM7070_CASEND_MAX, sim7070_udp.h), і розмова його не візьме —
-            // слоти житимуть, а uplink стоятиме. Поділ батча — робота дня фліпу (03_02 §3).
+            // слоти житимуть, а uplink стоятиме. Поділ батча — ДО фліпу (03_02 §3).
             if ((size_t)(offset + QUEEN_CCM_RECORD_LEN) > sizeof(binary_batch_buffer)) break;
             // Запис air+1 (rev2.1 = 31B): DID ‖ |RSSI| ‖ опаковий air-хвіст
             // (rx_route.h — той самий білдер, що host-тести звіряють golden'ом).
@@ -1959,23 +1953,23 @@ uint8_t Flush_Cache_To_Rails(void)
 
     // [FW.56] SIM7070G — UDP-труба: PDU (CON PUT /telemetry/batch/<uid> +
     // батч) будуємо самі, модем шле його сирим UDP.
-    // Доставка = відповідь сервера 2.xx з нашим MID — НЕ транспортний OK.
+    // Доставка = відповідь сервера 2.xx, для ACK — з нашим MID, — НЕ транспортний OK.
     // Уся розмова — pure-оркестратор sim7070_udp.h, host-тестований на
     // скриптованому модемі, той самий, що й у poll'а нижче.
     // [FW.3] Один drain на флеш: хвости минулих розмов геть.
     Uart_Rx_Drain_Stale();
 
-    // [HW.31] Ворота «лише LTE» — перед першою RF-командою (DNS), а отже й перед
-    // PUT, device-event хвостом і poll'ом, що живуть нижче. Режим перечитується
-    // (`AT+CNMP?`): 38 → далі; інакше CNMP=38 знову, і до OK — жодної передачі.
-    UartAtIo lte_io = AT_LIMITS_LOCAL(HAL_GetTick(), 2u);
+    // [HW.31] Ворота «лише LTE» — перед першою RF-командою (активація APP-мережі), а отже
+    // й перед DNS, PUT, device-event хвостом і poll'ом, що живуть нижче: до рядка
+    // «+CNMP: 38» — жодної передачі.
+    UartAtIo lte_io = AT_LIMITS_LOCAL(HAL_GetTick(), 3u);
     Sim7070Io lte_m = { Uart_At_Source, Uart_At_Sink, &lte_io };
-    uint8_t net_ok = (uint8_t)Sim7070_Ensure_Lte_Only(&lte_m, &at_engine_state, &lte_only_ok);
+    uint8_t net_ok = (uint8_t)Sim7070_Ensure_Lte_Only(&lte_m, &at_engine_state);
 
-    // [HW.41 · FW.56] Мережа: APP-мережа активна (зі слів модема), адреса сервера відома —
-    // одна CDNSGIP-резолюція, кеш на життя boot'а (скидає лише FW.58 нижче). Розмова своя,
-    // з мережевим бюджетом, а не воріт, і активація ділить його з DNS: суму бюджетів флашу
-    // дзеркалить FLUSH_SESSION_BUDGET_S у Rails, тож вона не росте.
+    // [HW.41 · FW.56] Мережа: APP-мережа активна (чи принаймні модем не каже, що ні) й
+    // адреса сервера відома — одна CDNSGIP-резолюція, кеш на життя boot'а (скидає лише FW.58
+    // нижче). Розмова своя, з мережевим бюджетом, а не воріт, і активація ділить його з DNS:
+    // суму бюджетів флашу дзеркалить FLUSH_SESSION_BUDGET_S у Rails (спека звіряє).
     if (net_ok) {
         HAL_IWDG_Refresh(&hiwdg);
         UartAtIo net_io = AT_LIMITS_NET(HAL_GetTick());
@@ -1985,11 +1979,6 @@ uint8_t Flush_Cache_To_Rails(void)
                             Sim7070_Resolve_Host(&net_m, &at_engine_state, COAP_SERVER_HOST,
                                                  coap_server_ip, sizeof coap_server_ip)));
     }
-    if (!net_ok) {
-        // [ARCH.54] Флаш не відбувся — слід у health; [FW.51] слоти живі.
-        if (g_coap_fail_count < 255u) g_coap_fail_count++;
-        return 0u;
-    }
 
     static uint8_t coap_pdu_buf[sizeof(batch_attest_buffer) + 64];
     coap_mid++;
@@ -1998,9 +1987,9 @@ uint8_t Flush_Cache_To_Rails(void)
                                       coap_payload, total_size);
     if (pdu_len == 0u) return 0u; // не зібрався PDU — слоти живі (FW.51)
 
+    // Без мережі спроб немає, а далі — той самий провал: лічильник, спіл у ринг (ARCH.35).
     uint8_t send_success = 0;
-    for (uint8_t retry = 0; retry < COAP_MAX_RETRIES && !send_success; retry++) {
-        // Розмова вкладається у COAP_CONV_BUDGET_MS < вікно IWDG — пес ситий.
+    for (uint8_t retry = 0; net_ok && retry < COAP_MAX_RETRIES && !send_success; retry++) {
         HAL_IWDG_Refresh(&hiwdg);
         UartAtIo io = AT_LIMITS_NET(HAL_GetTick());
         Sim7070Io m = { Uart_At_Source, Uart_At_Sink, &io };
@@ -2017,13 +2006,14 @@ uint8_t Flush_Cache_To_Rails(void)
     }
 
     // [ARCH.54 Шар 1] Слід провалу — у НАСТУПНИЙ health-блок (цей конверт
-    // уже підписаний): сатурований lifetime-лічильник розмов, де всі retry впали.
+    // уже підписаний): сатурований lifetime-лічильник недоставлених флашів.
     if (!send_success) {
         if (g_coap_fail_count < 255u) g_coap_fail_count++;
         // [FW.58] N провалів ПІДРЯД на резольвленому IP → мертвий → інвалідуємо
         // CDNSGIP-кеш → наступний flush ре-резолвить (A-запис flip = zero-infra
-        // failover, інакше довбли б мертвий IP до IWDG-ребута). Строго fail-гілка.
-        if (Coap_Reresolve_Due(++coap_consec_fail)) {
+        // failover, інакше довбли б мертвий IP до IWDG-ребута). Флаш без мережі про IP
+        // нічого не каже, тож сюди не лічиться.
+        if (net_ok && Coap_Reresolve_Due(++coap_consec_fail)) {
             coap_server_ip[0] = '\0';
             coap_consec_fail  = 0;
         }
@@ -2063,7 +2053,6 @@ uint8_t Flush_Cache_To_Rails(void)
             memcpy(evt_msg + mp, evt_env, body_len);
             mp += body_len;
 
-            HAL_IWDG_Refresh(&hiwdg); // software-Ed25519 — десятки-сотні мс
             crypto_ed25519_sign(evt_env + body_len, ed25519_secret, evt_msg, mp);
 
             static uint8_t evt_pdu_buf[96 + DEVENV_HEADER_LEN
@@ -2075,6 +2064,7 @@ uint8_t Flush_Cache_To_Rails(void)
                 "device", "event", queen_uid,
                 evt_env, (uint16_t)(body_len + DEVENV_SIG_LEN));
             if (evt_pdu_len != 0u) {
+                HAL_IWDG_Refresh(&hiwdg);
                 UartAtIo evt_io = AT_LIMITS_NET(HAL_GetTick());
                 Sim7070Io evt_m = { Uart_At_Source, Uart_At_Sink, &evt_io };
                 if (Sim7070_Coap_Put(&evt_m, &at_engine_state, coap_server_ip,
@@ -2138,7 +2128,7 @@ uint8_t Flush_Cache_To_Rails(void)
     }
 #if ARCH35_RING_ENABLED
     else if (queen_ring_mounted) {
-        // [ARCH.35] Retry вичерпано (LTE-діра): спіл свіжих записів у ring
+        // [ARCH.35] Не доставлено (мережі немає чи retry вичерпано): спіл свіжих записів у ring
         // звільняє RAM під нову годину телеметрії — дані чекають у флеші
         // (раніше FW.51 тримав їх у RAM, і евікшни губили нове). Перелиті
         // (is_active==2) не дублюємо — їхні flash-копії ще unconsumed.
@@ -2743,7 +2733,6 @@ static void Queen_Poll_Downlink(void)
     char qn[PULL_MAC_NONCE_QUERY_LEN + 1u]; // [FW.60] nonce кожного запиту (pull_mac.h)
 
     for (uint8_t i = 0; i < QUEEN_POLL_MAX_PER_FLUSH; i++) {
-        HAL_IWDG_Refresh(&hiwdg);
         // fw= несе повністю зібраний contract-id (0 після ребуту): Rails
         // звіряє з pending_firmware_id — спостережене підтвердження доставки.
         snprintf(q1, sizeof q1, "fw=%lu", (unsigned long)g_ota_delivered_fw_id);
@@ -2762,6 +2751,7 @@ static void Queen_Poll_Downlink(void)
                                           "poll", queen_uid, q1, q2_ptr, qn, qm);
         if (pdu_len == 0u) return;
 
+        HAL_IWDG_Refresh(&hiwdg);
         UartAtIo io = AT_LIMITS_NET(HAL_GetTick());
         Sim7070Io m = { Uart_At_Source, Uart_At_Sink, &io };
         uint16_t reply_len = Sim7070_Udp_Fetch(&m, &at_engine_state,
@@ -2800,7 +2790,6 @@ static void Queen_Poll_Downlink(void)
             ota_chunk_bitmap, seal_segments_received);
         if (ch >= g_ota_fetch_total) break; // нічого не бракує
         g_ota_fetch_next_ch = ch;
-        HAL_IWDG_Refresh(&hiwdg);
         snprintf(q1, sizeof q1, "v=%lu", (unsigned long)g_ota_fetch_fw_id);
         snprintf(q2, sizeof q2, "ch=%u", (unsigned)g_ota_fetch_next_ch);
         coap_mid++;
@@ -2810,6 +2799,7 @@ static void Queen_Poll_Downlink(void)
                                           "ota", queen_uid, q1, q2, qn, qm);
         if (pdu_len == 0u) return;
 
+        HAL_IWDG_Refresh(&hiwdg);
         UartAtIo io = AT_LIMITS_NET(HAL_GetTick());
         Sim7070Io m = { Uart_At_Source, Uart_At_Sink, &io };
         uint16_t reply_len = Sim7070_Udp_Fetch(&m, &at_engine_state,
@@ -3041,13 +3031,15 @@ int Queen_Parse_CCM_LoRa_Packet(const uint8_t in_packet[FW2_CCM_AIR_PACKET_LEN],
 // Без Сторожового Пса Королева може зависнути назавжди при HardFault або
 // глухому AT-діалозі з SIM7070G. Солдат вже давно під охороною (~26 с);
 // тепер і Королева отримує рівноцінного варту.
-// Формула таймауту: (Reload × Prescaler) / LSI = (3328 × 256) / 32000 ≈ 26.6 с.
+// Формула таймауту: (Reload × Prescaler) / LSI = (3328 × 256) / 32000 ≈ 26.6 с. Число — у
+// sim7070_coap.h, бо найдовше Королева чекає на модем, і там же _Static_assert тримає
+// бюджет розмови в найкоротшому вікні (LSI 34 кГц).
 static void MX_IWDG_Init(void)
 {
   hiwdg.Instance = IWDG;
   hiwdg.Init.Prescaler = IWDG_PRESCALER_256;  // LSI 32 kHz / 256 = 125 Hz tick
   hiwdg.Init.Window = IWDG_WINDOW_DISABLE;
-  hiwdg.Init.Reload = 3328;                    // 3328 / 125 ≈ 26.6 sec timeout
+  hiwdg.Init.Reload = QUEEN_IWDG_RELOAD;       // 3328 / 125 ≈ 26.6 sec timeout
   if (HAL_IWDG_Init(&hiwdg) != HAL_OK) {
     Error_Handler();
   }
