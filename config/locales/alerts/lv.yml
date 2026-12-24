@@ -69,9 +69,9 @@ lv:
       tree_left_active: Mezgls %{did} vairs nav aktīvs (%{status}) — statusu iestatīja cilvēks; klusums vairs nav anomālija.
       tree_returned: Mezgls %{did} atkal ēterā (%{seen_at}).
     row:
-      acknowledge: Apstiprināt un atrisināt →
-      resolve_confirm: 'Apstiprināt draudu lokalizāciju brīdinājumam #%{id}?'
-      resolved: "✓ Atrisināts"
+      acknowledge: Aizvērt brīdinājumu →
+      resolve_confirm: 'Aizvērt brīdinājumu #%{id}? Aizveriet tikai tad, kad cēloņa vairs nav.'
+      resolved: "✓ Aizvērts"
       severity_aria: 'Smagums: %{severity}'
     severities:
       critical: kritisks

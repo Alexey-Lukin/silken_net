@@ -8,7 +8,7 @@ module Alerts
     FILTER_SEVERITIES = %w[critical medium low].freeze
 
     # [UI.6] `current_user` тут транзитний — сам список його не вживає, але веде далі
-    # в `Alerts::Row`, де від нього залежить видимість «Acknowledge». Проводка мусить
+    # в `Alerts::Row`, де від нього залежить видимість кнопки закриття. Проводка мусить
     # пройти ОБИДВА щаблі: контролер → Index → Row.
     def initialize(alerts:, pagy:, organization: nil, current_user: nil, filters: {})
       @alerts = alerts

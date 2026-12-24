@@ -106,7 +106,7 @@ RSpec.describe Alerts::Index do
     it "renders a resolved alert in its resolved presentation, not the active one" do
       out = render_component(alerts: [ build_alert(status: :resolved) ], pagy: mock_pagy(count: 1), organization: org)
 
-      expect(out).to include("✓ Resolved")
+      expect(out).to include("✓ Closed")
       # [UI.3] Доти дискримінатором тут стояла `opacity-40` — і вона ж була
       # дефектом (2.46:1). Роль перебрав власний фон; пара «має sunken ⊥ не має
       # hover:sunken» лишається двобічною, як і задумано вище.
@@ -150,7 +150,7 @@ RSpec.describe Alerts::Index do
 
   # 🔴 [UI.6] Докстрінг компонента сам називає це проводкою в ДВА щаблі:
   # «current_user тут транзитний — сам список його не вживає, але веде далі в
-  # Alerts::Row, де від нього залежить видимість «Acknowledge». Проводка мусить
+  # Alerts::Row, де від нього залежить видимість кнопки закриття. Проводка мусить
   # пройти ОБИДВА щаблі: контролер → Index → Row.» Жоден приклад доти не подавав
   # `current_user:` узагалі (дефолт компонента — `nil`), тож сам факт передачі
   # `Index → Alerts::Row.new(current_user:)` не перевірявся тут НІКОЛИ — а
@@ -158,16 +158,16 @@ RSpec.describe Alerts::Index do
   # (`forest_commander?`) уже доведений мутацією в `row_spec`; тут — лише сам
   # ЩАБЕЛЬ проводки.
   describe "current_user проводка в Alerts::Row [UI.6]" do
-    it "forester+, поданий у Index, дістає кнопку Acknowledge в рядку" do
+    it "forester+, поданий у Index, дістає кнопку закриття в рядку" do
       out = render_component(alerts: [ build_alert(status: :active) ], pagy: mock_pagy(count: 1),
                              organization: org, current_user: build_stubbed(:user, :forester))
-      expect(out).to include("Acknowledge")
+      expect(out).to include("Close alert")
     end
 
     it "subscriber, поданий у Index, тієї самої кнопки не дістає" do
       out = render_component(alerts: [ build_alert(status: :active) ], pagy: mock_pagy(count: 1),
                              organization: org, current_user: build_stubbed(:user, :subscriber))
-      expect(out).not_to include("Acknowledge")
+      expect(out).not_to include("Close alert")
     end
   end
 end

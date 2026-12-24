@@ -128,7 +128,7 @@ RSpec.describe Alerts::Row do
     let(:html) { render_component(alert: build_alert(status: :resolved)) }
 
     it "shows resolved indicator instead of action button" do
-      expect(html).to include("Resolved")
+      expect(html).to include("✓ Closed")
     end
 
     # 🔴 [UI.3] Тут стояло `include("opacity-40")` — тобто сюїта ВИМАГАЛА дефекту:
@@ -154,7 +154,7 @@ RSpec.describe Alerts::Row do
     let(:html) { render_component(alert: build_alert(status: :active), current_user: build_stubbed(:user, :forester)) }
 
     it "renders the resolve button" do
-      expect(html).to include("Acknowledge")
+      expect(html).to include("Close alert")
     end
 
     it "includes hover transition styles" do
@@ -171,18 +171,18 @@ RSpec.describe Alerts::Row do
       render_component(alert: build_alert(status: :active), current_user: actor)
     end
 
-    it "ховає Acknowledge від subscriber" do
+    it "ховає кнопку закриття від subscriber" do
       html = render_for(build_stubbed(:user, :subscriber))
 
       expect(html).to include("Carpathian-7")   # рядок сам відрендерився
-      expect(html).not_to include("Acknowledge")
+      expect(html).not_to include("Close alert")
     end
 
     it "без актора звужується fail-CLOSED" do
       html = render_for(nil)
 
       expect(html).to include("Carpathian-7")
-      expect(html).not_to include("Acknowledge")
+      expect(html).not_to include("Close alert")
     end
   end
 

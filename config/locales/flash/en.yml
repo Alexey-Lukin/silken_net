@@ -8,7 +8,7 @@ en:
       gateway_maintenance: 'Command not accepted: this actuator’s gateway is under maintenance. Such a gateway receives no commands — if it went silent, the command would sit undelivered and without a trace.'
       idempotency_required: Idempotency-Key header is required for actuator command execution.
     alerts:
-      acknowledged: 'Alert #%{id} acknowledged.'
+      acknowledged: 'Alert #%{id} closed.'
       already_assigned: 'Alert #%{id} is already taken by another forester.'
       already_resolved: 'Alert #%{id} was already resolved.'
       claimed: 'Alert #%{id} is now yours.'

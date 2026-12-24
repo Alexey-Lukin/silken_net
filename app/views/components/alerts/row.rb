@@ -4,7 +4,7 @@
 # app/views/components/alerts/row.rb
 module Alerts
   class Row < ApplicationComponent
-    # [UI.6] `current_user` — лише для видимості «Acknowledge»: список тривог відкритий
+    # [UI.6] `current_user` — лише для видимості кнопки закриття: список тривог відкритий
     # УСІМ ролям (subscriber теж), а `alerts#resolve` стоїть за `authorize_forester!,
     # only: :resolve`, тож read-only глядач бачив бойову кнопку, яка після
     # turbo-confirm мовчки вмирала в 403. Дефолт `nil` fail-CLOSED.
@@ -105,7 +105,7 @@ module Alerts
         # turbo-submission помирала в JSON-403 без жодного пояснення.
         return unless @current_user&.forest_commander?
 
-        # Acknowledge form posts via Turbo Stream — single-row replace.
+        # The closing form posts via Turbo Stream — single-row replace.
         # [UI.20] Імʼя — видимий текст (WCAG 2.5.3); номер тривоги — sr-only, не `aria-label`.
         button_to(
           resolve_alert_path(@alert),

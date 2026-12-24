@@ -69,9 +69,9 @@ en:
       tree_left_active: Node %{did} left active (%{status}) — a person set this status; silence is no longer anomalous.
       tree_returned: Node %{did} is back on the air (%{seen_at}).
     row:
-      acknowledge: Acknowledge & Resolve →
-      resolve_confirm: 'Confirm threat localisation for alert #%{id}?'
-      resolved: "✓ Resolved"
+      acknowledge: Close alert →
+      resolve_confirm: 'Close alert #%{id}? Close it only once the cause is gone.'
+      resolved: "✓ Closed"
       severity_aria: 'Severity: %{severity}'
     severities:
       critical: critical

@@ -8,7 +8,7 @@ lv:
       gateway_maintenance: 'Komanda nav pieņemta: šī aktuatora vārtejai notiek apkope. Šāda vārteja komandas nesaņem — ja tā apklustu, komanda paliktu nepiegādāta un bez pēdām.'
       idempotency_required: Aktuatora komandas izpildei nepieciešama Idempotency-Key galvene.
     alerts:
-      acknowledged: 'Brīdinājums #%{id} apstiprināts.'
+      acknowledged: 'Brīdinājums #%{id} aizvērts.'
       already_assigned: 'Brīdinājumu #%{id} jau paņēmis cits mežsargs.'
       already_resolved: 'Brīdinājums #%{id} jau ir atrisināts.'
       claimed: 'Brīdinājums #%{id} tagad ir jūsu.'

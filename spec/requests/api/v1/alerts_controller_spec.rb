@@ -356,8 +356,8 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       expect(response.media_type).to eq("text/vnd.turbo-stream.html")
       expect(response.body).to include(%(action="replace"))
       expect(response.body).to include(%(target="ews_alert_#{own_alert.id}"))
-      expect(response.body).to include("✓ Resolved")
-      expect(response.body).not_to include("Acknowledge & Resolve")
+      expect(response.body).to include("✓ Closed")
+      expect(response.body).not_to include(I18n.t("alerts.row.acknowledge"))
     end
 
     # [ARCH.31] Замінений рядок стоїть у РЕЄСТРІ, тож мусить донести туди й
