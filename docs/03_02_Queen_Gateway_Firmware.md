@@ -61,8 +61,8 @@
 ║  [INIT]                                                                  ║
 ║    HAL_Init → SystemClock_Config → MX_GPIO_Init                         ║
 ║    MX_USART1_UART_Init (115200 baud → SIM7070G)                         ║
-║    MX_SUBGHZ_Init → MX_CRYP_Init (AES-128-ECB, LoRa channel)                         ║
-║    Radio.Init → Radio.SetChannel(868.2 MHz)                              ║
+║    MX_SUBGHZ_Init → Load_AES_Key → MX_CRYP_Init (AES-128-ECB, LoRa)      ║
+║    Radio.Init → SetChannel(868.2 MHz) → Queen_Apply_Lora_Baseline()      ║
 ║    memset(forest_cache) → memset(cmd_dedup_ring)                         ║
 ║    Sim7070_Init_Run(...)  ← таблиця init sim7070_init.h (§4; LTE only)   ║
 ║    Radio.Rx(LORA_RX_INFINITE)  ← Відкриваємо вуха                      ║
@@ -78,7 +78,7 @@
 ║    │    ├── [OTA REFLEX SHOT, if ota_is_active]             │          ║
 ║    │    │     Build chunk: [0x99][idx:2][total:2][data:11]  │          ║
 ║    │    │     HAL_CRYP_Encrypt(ECB) → Radio.Send(16 bytes)  │          ║
-║    │    │     HAL_Delay(60ms) → current_ota_chunk_idx++      │          ║
+║    │    │     HAL_Delay(≈175 мс) → current_ota_chunk_idx++   │          ║
 ║    │    │                                                     │          ║
 ║    │    ├── Extract DID (decrypted_payload[0..3])           │          ║
 ║    │    │                                                     │          ║
@@ -122,7 +122,7 @@
 | `CACHE_MAX_ENTRIES` | `50` | `queen/cifo_cache.h` | Місткість CIFO EdgeCache |
 | `CMD_DEDUP_SIZE` | `16` | main.c | Розмір кільцевого буфера dedup |
 | `UUID_STR_LEN` | `36` | main.c | Довжина UUID рядка (8-4-4-4-12) |
-| `CMD_DECRYPT_BUF_SIZE` | `544` | main.c | Буфер decrypt CoAP команд/OTA. **Деривація:** `512` OTA payload + `5` header + `2` CRC + `16` AES padding + `9` margin. Міняючи будь-який доданок, перерахуй суму тут, а не підганяй її |
+| `CMD_DECRYPT_BUF_SIZE` | `544` | main.c | Буфер decrypt CoAP команд/OTA. **Деривація:** `5` конверта часу `0x9C` + `7` заголовка (`OTA_COAP_HEADER_SIZE`) + `512` payload + `2` CRC = 526, з AES-вирівнюванням — `528`, плюс `16` запасу. Міняючи будь-який доданок, перерахуй суму тут, а не підганяй її |
 | `OTA_MARKER` | `0x99` | main.c | Маркер OTA-пакета |
 | `OTA_HEADER_SIZE` | `5` | main.c | Маркер + idx:2 + total:2 |
 | `OTA_CRC_SIZE` | `2` | main.c | CRC16-CCITT |
@@ -147,7 +147,7 @@
 
 ## 📡 1. LoRa Reception та ISR
 
-> **Роль у вирішенні Проблеми Рандеву:** Королева є **єдиним always-on listener** у мережі. Її SX1262 завжди в `Radio.Rx(LORA_RX_INFINITE)` — нескінченний таймаут прийому. 🔴 **І «завжди» тримає НЕ цей виклик, а `SetRxConfig(… rxContinuous = true)` у базлайні модуляції** ([FW.61], профіль — [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)): драйвер читає прапорець зі свого стану, і без нього `RadioInit` лишає `false`, тобто RX-**single** при будь-якому таймауті. Це вирішує фундаментальну Проблему Рандеву (Rendezvous Problem) для всіх вузлів у прямій видимості (150–200 м): Солдат може "вистрілити" пакетом у будь-яку мілісекунду — Королева завжди зловить. Це можливо завдяки зовнішньому живленню (сонячна панель / акумулятор), на відміну від Солдатів з EBFC біобатарейкою. Для вузлів за межами прямої видимості Queen потрібні Синхронні Вікна (TDMA, L2 — 🟡 host-half: розкладка в маяку INERT до bench, §5а.2а) та CAD (L3 — 🟡 host-half: Soldier-side нюх/преамбула, Queen-wire не додає) ([ARCH.26](00_07_Action_Plan_Tracker), деталі — [`03_01 §1.9`](03_01_Firmware_Lifecycle_and_DMA)).
+> **Роль у вирішенні Проблеми Рандеву:** Королева є **єдиним always-on listener** у мережі. Її SX1262 завжди в `Radio.Rx(LORA_RX_INFINITE)` — нескінченний таймаут прийому. 🔴 **І «завжди» тримає НЕ цей виклик, а `SetRxConfig(… rxContinuous = true)` у базлайні модуляції** ([FW.61], профіль — [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)): драйвер читає прапорець зі свого стану, і без нього `RadioInit` лишає `false`, тобто RX-**single** при будь-якому таймауті. Це вирішує фундаментальну Проблему Рандеву (Rendezvous Problem) для всіх вузлів у прямій видимості (150–200 м): Солдат може "вистрілити" пакетом у будь-яку мілісекунду — Королева завжди зловить. Це можливо завдяки зовнішньому живленню (сонячна панель / акумулятор), на відміну від Солдата, який живе з одного первинного елемента (⚖️ Б3, [`01_03 §4`](01_03_Node_Rulings)). Для вузлів за межами прямої видимості Queen потрібні Синхронні Вікна (TDMA, L2 — 🟡 host-half: розкладка в маяку INERT до bench, §5а.2а) та CAD (L3 — 🟡 host-half: Soldier-side нюх/преамбула, Queen-wire не додає) ([ARCH.26](00_07_Action_Plan_Tracker), деталі — [`03_01 §1.9`](03_01_Firmware_Lifecycle_and_DMA)).
 
 ### OnRxDone (Апаратне переривання)
 
@@ -186,7 +186,7 @@ void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)
 | `lora_rx_ring[16]` | `volatile LoRaRxSlot` | 16 × 19 = 304 B (ECB; у CCM-ері payload = air — леджер [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)) | FIFO слоти (payload + 1 байт `len` [FW.2] + 1 байт rssi + 1 байт snr [E.8]) |
 | `lora_rx_head` | `volatile uint8_t` | 1 B | Куди ISR кладе наступний пакет |
 | `lora_rx_tail` | `volatile uint8_t` | 1 B | Звідки main loop забирає |
-| `lora_rx_drops` | `volatile uint16_t` | 2 B | Лічильник переповнень (видимий для майбутнього gateway-health export) |
+| `lora_rx_drops` | `volatile uint16_t` | 2 B | Лічильник переповнень — їде в health-блоці QATT-v2 (§7) |
 
 Ефективна capacity = `LORA_RX_RING_SIZE - 1 = 15` (один слот віддано на розрізнення full vs empty). ARM Cortex-M4 атомарність 8-біт читання/запису гарантує lock-free ISR↔main coordination без `__disable_irq()`. На host-тестах volatile-лічильники поводяться як звичайні uint8 — single-thread детерміністичний доступ, логіка empty/full однакова.
 
@@ -547,11 +547,11 @@ call-site** усього inbound-тракту):
 
 ```
 1. Дренаж черги (≤ QUEEN_POLL_MAX_PER_FLUSH = 3 повідомлень):
-   GET poll/<uid>?fw=<delivered_id>&cmd=<last_acked_cmd_token>&m=<mac>
+   GET poll/<uid>?fw=<delivered_id>&cmd=<last_acked_cmd_token>&n=<nonce>&m=<mac>
      → Sim7070_Udp_Fetch (сирий CA*-тракт)
      → Coap_Reply_Extract_Payload (2.05, для ACK — наш MID) → конверт
-     → Handle_CoAP_Command: 0 = time-only «черга порожня» → стоп;
-       1 = контент (CMD / адресна команда 0x9E / 0x9F OTA-hint) → наступний poll.
+     → Handle_CoAP_Command: 0 = time-only «черга порожня» або OTA-hint 0x9F → стоп;
+       1 = інший контент (CMD / адресна команда 0x9E) → наступний poll.
    ?fw= несе повністю зібраний contract-id (0 після ребуту) — Rails
    звіряє з gateways.pending_firmware_id = спостережене підтвердження
    доставки (Downlink::PendingQueueService, 04_02).
@@ -606,8 +606,8 @@ call-site** усього inbound-тракту):
 > ⊕ **Третій раунд адверсара (2026-10-09) — досяжного хибного виходу не знайдено; знайдено, що ВСЯ гарантія лягла на один пускач без піна.** Зі зняттям світанку з 0x99 і липким «тіло зібране» предикат доставки став читати збирання, не знаючи, ЧИЄ воно: мутація «прибрати світанок із гілки hint'а» лишала б зібрану кампанію A, і hint B оголосив би B доставленою без жодного фетчу (Rails гасить hint, ліс B не дістає) — а сюїта мутацію пропускала зеленою, бо тест FW.53 після правки перевіряв тестовий хелпер, а не прошивку. **Виправлено:** світанок прив'язує збирання до `fw` hint'а, а доставку оголошують лише для кампанії, якій воно належить (`Ota_Hint_Starts_Campaign` · `Ota_Campaign_Delivered`, `ota_window.h`) — пропущений світанок тепер мовчить, і сторож ARCH.59 знімає кампанію чесним FAILED; світанок гасить і застаре `fw=` попередньої кампанії (її байтів у RAM уже немає). Мутаційно перевірено чотири піни: без звірки `fw`, без повної маски печатки, курсор від нуля замість від курсора, світанок на повторі того ж `fw` — кожна червона. **Битий блок печатки діри НЕ лишає**, і рядок «битий блок перезапитується» знято: Королева приймає `0x9B` за маркером і номером, цілісності блоку не звіряючи, тож спотворений блок лічиться прийнятим, курсор його не перетягне, а доставку оголошено; відкидає його Солдат печаткою — fail-closed (непідписане не пройде, пройти не пройде й кампанія), а лік — повторна OTA. Ймовірність такого блоку обмежує транспорт (LTE-канал і контрольна сума UDP), не наш код. **Тим самим ходом — енергія, якої подання не рахувало:** доки кампанія жива, кожен флаш тричі перечитував той самий hint (`Handle_CoAP_Command` повертав 1, і poll дренував далі до стелі `QUEEN_POLL_MAX_PER_FLUSH`); тепер hint зупиняє дренаж — нижче за нього в драбині лише пороги `0x9A`, яких він і так затінює до `fw=`. **Свідомо лишено:** прогрес-бар Rails іде НАЗАД, коли Королева перетягує діру (9/9 → 1/9) — бар показує пакет, що летить зараз, а монотонний максимум потребував би стану на сервері.
 
 Кожна відповідь — той самий конверт `[IV:16][AES-256-CBC KEYC]` з
-`[0x9C][ts:4]` усередині (`CoapEncryption`) → **кожен poll = RTC-sync
-Королеви**, навіть порожній (time-only, 32 Б). Дубль-MID (мережеве дублювання
+`[0x9C][ts:4]` усередині (`CoapEncryption`) → **кожен poll звіряє
+час Королеви** (`queen_unix_ts` у RAM; RTC у неї немає — §10), навіть порожній (time-only, 32 Б). Дубль-MID (мережеве дублювання
 датаграми) Rails віддає байт-ідентично (MID-кеш `CoapGate`) — ⚠️ **не** плутати
 з CON-ретрансмітом: його в poll-тракті немає (врізка «[FW.63] Відкинута теза» в [`03_02 §6`](03_02_Queen_Gateway_Firmware)).
 
@@ -642,7 +642,7 @@ poll-розмова обома маршрутами + verbatim `+CADATAIND`/`CAR
 
 ### Механізм "Рефлекторного Пострілу"
 
-Після отримання кожного LoRa-пакета від Солдата, Queen **негайно** відповідає OTA-чанком. Це працює тому що Солдат слухає ефір 500 ms після власного TX (Phase 4.5 в 03_01).
+На кожен почутий кадр Солдата, крім зойку `0x55` і hello `0x56`, Queen **негайно** робить щонайбільше ОДИН постріл: адресна команда (§5б, за гейтом), інакше блок боргу (§5.1.3), інакше — поки кампанія жива — наступний OTA-чанк чи блок печатки. Це працює, бо Солдат слухає ефір ≈ 500 мс після власного TX ([`03_01 §1.9`](03_01_Firmware_Lifecycle_and_DMA)).
 
 ```
 Солдат TX (16 bytes) → Queen OnRxDone ISR
@@ -681,9 +681,9 @@ if (current_ota_chunk_idx >= total_chunks):     ← тіло відлунало
 
 **Математика LoRa чанків:**
 - Корисне навантаження: 11 байт (16 − 5 байт заголовка)
-- Для 8192 байт bytecode: `(8192 + 10) / 11 = 745` LoRa-чанків
+- Кампанія — щонайбільше 72 LoRa-чанки (≤ 792 Б разом із CRC32): довшу відхиляє `Ota::DeploymentDispatcherService` (FW.67); 745 чанків на 8192 Б — місткість буфера Королеви, не кампанії
 - Кожен Солдат при кожному своєму TX отримує **один** послідовний чанк
-- Після 745-го чанка йде фаза печатки (7 трейлер-блоків 0x9B), і лише тоді вікно закривається; без зібраного трейлера — одразу
+- Після останнього чанка тіла йде фаза печатки (7 трейлер-блоків 0x9B), і лише тоді вікно закривається; без зібраного трейлера — одразу
 
 ### OTA Assembly (CoAP Downlink від Rails → RAM)
 
@@ -693,7 +693,7 @@ if (current_ota_chunk_idx >= total_chunks):     ← тіло відлунало
 | Тип | Джерело | Розмір payload | Макс чанків | Ліміт |
 |-----|---------|----------------|-------------|-------|
 | **CoAP downlink** (Rails → Queen) | `Handle_CoAP_Command` ← Queen-driven fetch §4а (CARECV-нога, [FW.60]) | ≤512 байт | 16 | `OTA_MAX_CHUNKS` (bitmap; Rails-дзеркало = oversized-гейт dispatcher'а, поруч зі стелею Солдата — FW.67) |
-| **LoRa Reflex Shot** (Queen → Soldier) | Main loop | 11 байт | ≤745 | `(pending_ota_size+10)/11` |
+| **LoRa Reflex Shot** (Queen → Soldier) | Main loop | 11 байт | ≤72 | `(pending_ota_size+10)/11`; довшу кампанію відхиляє диспетчер (стеля Солдата, FW.67) |
 
 ```
 Rails → CoAP → Handle_CoAP_Command(payload, len):
@@ -712,9 +712,15 @@ Rails → CoAP → Handle_CoAP_Command(payload, len):
 
 5. cmd_decrypt_buf[CMD_DECRYPT_BUF_SIZE-1] = '\0'  ← NUL terminator
 
-─── Маршрутизація за маркером ───────────────────────────────────────────
-  if cmd_decrypt_buf starts "CMD:" → actuator command (секція 6)
-  if cmd_decrypt_buf[0] == 0x99   → OTA downlink chunk
+─── Конверт часу, тоді маршрутизація за маркером ────────────────────────
+  if cmd_decrypt_buf[0] == 0x9C → Apply_Server_Time(ts); inner = буфер + 5
+     inner порожній (перший байт 0x00) → return 0: «черга порожня» (§4а)
+  Нижче cmd_decrypt_buf[…] — це inner[…], а aligned — без цих 5 байтів
+  if inner starts "CMD:" → actuator command (секція 6)
+  if inner[0] == 0x99    → OTA downlink chunk (решта цього блоку)
+  if inner[0] == 0x9B    → блок печатки OTA (усіх 7; §5)
+  if inner[0] == 0x9F    → OTA-hint (§4а)
+  if inner[0] == 0x9E    → черга адресних команд (§5б, за гейтом)
 
 ─── OTA Chunk Processing — [FIX AUDIT-2026-06-06] явний len + CRC16 ──────
 Wire (після зняття envelope): [0x99][idx:2 BE][total:2 BE][len:2 BE][bytecode:len][crc16:2 BE]
@@ -795,7 +801,7 @@ Guard 6: if (offset + payload_len > sizeof(pending_ota_bytecode)=8192) → retur
 
 ### 5.1 [FW.27] OTA Broadcast Reliability — ACK-Aggregation + Magic Re-Request (DESIGN)
 
-> **Статус:** 🤖 Дизайн завершено. Повна імплементація залежить від [ARCH.26 TDMA Sync Windows](00_07_Action_Plan_Tracker) — без скоординованого RX-вікна на Soldier'ах ACK-aggregation марна. Поточний broadcast — fire-and-forget, що документується тут чесно.
+> **Статус:** Дизайн B (перезапит `0x55`, §5.1.3) — у коді під host-тестами; рандеву на кремнії судить стенд ([`00_07`](00_07_Action_Plan_Tracker) FW.68). Дизайн A (ACK-агрегація, §5.1.2) не реалізовано: без TDMA-слотів ([`00_07`](00_07_Action_Plan_Tracker) ARCH.26) агрегація марна.
 
 #### 5.1.1 Проблема, яку вирішує
 
@@ -926,7 +932,7 @@ if (Ota_Rr_Admissible(req, body_total,
 1. **Self-healing:** Soldier ініціює recovery без потреби в TDMA — у нього вже є jitter (`random_jitter % 500ms`) для уникнення collision з іншими uplink-пакетами.
 2. **Targeted re-broadcast:** Queen відправляє лише missing chunks → 60-90% energy saving vs повторний wave.
 3. **Vector OTA на одному пакеті:** 1 ACK-payload фіксує до 72 missing chunks одночасно (bitmap 9 Б — `OTA_REQ_BITMAP_MAX_BYTES`).
-4. **Power-aware throttle:** Soldier перевіряє `vcap_voltage > VCAP_LISTEN_THRESHOLD` (2800 мВ) перед re-request — слабкі вузли не споживають енергію на uplink.
+4. **Окремого порогу немає — той самий, що у вуха:** зойк летить лише за `vcap_voltage > VCAP_LISTEN_THRESHOLD` (2800 мВ). Слабкого вузла це не береже: поле — напруга шини VDDA, а не запас енергії ([`03_01 §1.9`](03_01_Firmware_Lifecycle_and_DMA)), і за LDO 3.3 В про слабкий елемент вона мовчить, крім холодного dropout.
 
 **Обмеження / залишкові ризики:**
 
@@ -943,7 +949,7 @@ if (Ota_Rr_Admissible(req, body_total,
 2. **Magic Re-Request** (Дизайн B) залишається корисним як safety net поза TDMA-вікнами.
 3. Обидва дизайни ортогональні: A покриває collective recovery, B — individual recovery.
 
-**Black-list рекомендація:** реалізовувати **Дизайн B (Magic Re-Request)** першим — він не вимагає TDMA, дає 80% користі з 20% складності. Дизайн A реалізовуємо одночасно з ARCH.26.
+Дизайн B уже в коді (§5.1.3); Дизайн A чекає ARCH.26 — нога [`00_07`](00_07_Action_Plan_Tracker) FW.27.
 
 #### 5.1.5 [FW.27 follow-up] Soldier-side edge cases (host-test-only, 2026-05-03)
 
@@ -968,8 +974,8 @@ if (Ota_Rr_Admissible(req, body_total,
 
 Один повний reflex-shot OTA-цикл (§5) **повільний** (порядок днів-тижнів):
 
-1. **1 RX-пакет за пробудження (Soldier) — прийнято by-design [ADR, founder 2026-06-12].** RX-вікно обробляє максимум один пакет за wake-цикл — усі гілки (`firmware/soldier/main.c`: сценарій OTA `0x99`, mesh-естафета, трейлер печатки `0x9B`) завершуються `break` перед `Radio.Sleep()`. Отже OTA на `N` байтів = `⌈N/11⌉` reflex-чанків = стільки ж пробуджень (1024 B → ~94). **Чому прийнято, а не «пофіксено»:** (i) після E.63 `delta_t` — це економіка дерева: зайве RX-слухання → довший перезаряд → менше growth_points; (ii) `break` після одного пакета — анти-vampire захист (флуд `0x99`-чанками не тримає Солдата з відкритим вухом); (iii) OTA рідкісний, а швидкий security-важіль (ротація ключа `0x9E`) — однопакетний downlink поза OTA-збіркою. Vcap-гейтований re-arm RX лишається опцією перегляду **після** bench-даних E_cycle/recharge (FW.50, RUNBOOK 3.2/3.3) — поріг гейта без цих кривих був би здогадкою.
-2. **✅ (2026-06-12) Запізніла печатка воскрешає вікно (Queen) — було багом, виправлено.** Печатка (7 × `0x9B` з 2026-10-06) їде окремими CoAP-chunk'ами, порядок відносно тіла не гарантований. Коли тіло відлунало без зібраного трейлера, Queen слушно гасить `ota_is_active` ([PLAN 2.5] — не проповідувати в пустоту), але раніше запізнілий трейлер лягав у пам'ять **мовчки**: тіло в RAM ціле, печатка зібрана, Солдати кричать re-request — а вікно мертве до повторного повного Rails-push. Тепер `0x9B`-хендлер при довершенні трейлера (повна маска + тіло зібране й збірка idle + вікно згасле) **воскрешає вікно одразу у фазу печатки** — предикат `Ota_Late_Trailer_Resurrects` (`firmware/queen/ota_window.h`, pure; host-тести `test_queen_logic.c`), мутація стану в `main.c`. Анти-проповідь збережена: якщо трейлер так і не приїде, вікно лишається закритим (recovery = Rails re-push, як і було). Lifetime-обмеження `pending_ota_bytecode` (§5.1.3 — перезапис наступним push) незмінне.
+1. **1 RX-пакет за пробудження (Soldier) — прийнято by-design [ADR, founder 2026-06-12].** RX-вікно обробляє максимум один пакет за wake-цикл — усі гілки (`firmware/soldier/main.c`: сценарій OTA `0x99`, mesh-естафета, трейлер печатки `0x9B`) завершуються `break` перед `Radio.Sleep()`. Отже OTA на `N` байтів = `⌈N/11⌉` reflex-чанків = стільки ж пробуджень (1024 B → ~94). **Чому прийнято, а не «пофіксено»:** (i) після E.63 `delta_t` — це економіка дерева: зайве RX-слухання → довший перезаряд → менше growth_points; (ii) `break` після одного пакета — анти-vampire захист (флуд `0x99`-чанками не тримає Солдата з відкритим вухом); (iii) OTA рідкісний, а швидкий security-важіль (ротація ключа `0x9E`) — однопакетний downlink поза OTA-збіркою. Vcap-гейтований re-arm RX лишається опцією перегляду **після** bench-даних E_cycle/recharge (FW.50, RUNBOOK 3.2/3.3) — поріг гейта без цих кривих був би здогадкою. ⊕ 2026-12-24: підставу (i) і криву перезаряду писано до Б3 — перезаряду у вузлі немає (RUNBOOK 3.3 — ⛔ не міряти), `delta_t` — період пробудження ([`03_04 §4.3`](03_04_mruby_Lorenz_Attractor) ⊕ Б4), а зайве слухання платить строком елемента; з двох кривих лишається E_cycle (RUNBOOK 3.2).
+2. **✅ (2026-06-12) Запізніла печатка воскрешає вікно (Queen) — було багом, виправлено.** Печатка (7 × `0x9B` з 2026-10-06) їде окремими CoAP-chunk'ами, порядок відносно тіла не гарантований. Коли тіло відлунало без зібраного трейлера, Queen слушно гасить `ota_is_active` ([PLAN 2.5] — не проповідувати в пустоту), але раніше запізнілий трейлер лягав у пам'ять **мовчки**: тіло в RAM ціле, печатка зібрана, Солдати кричать re-request — а вікно мертве до повторного повного Rails-push. Тепер `0x9B`-хендлер при довершенні трейлера (повна маска + тіло зібране й збірка idle + вікно згасле) **воскрешає вікно одразу у фазу печатки** — предикат `Ota_Late_Trailer_Resurrects` (`firmware/queen/ota_window.h`, pure; host-тести `test_queen_logic.c`), мутація стану в `main.c`. Анти-проповідь збережена: якщо трейлер так і не приїде, вікно лишається закритим (відсутні блоки добирає фетч за hint'ом — §4а). Lifetime-обмеження `pending_ota_bytecode` (§5.1.3 — перезапис наступним push) незмінне.
 3. **Re-request на замороженому tick — ✅ вирішено (2026-06-11).** Стара 5-хв перевірка лічилась на `HAL_GetTick` (заморожений у STOP2 → міряла лише active-час, зойк запізнювався у ~6-15×). Тепер тиша = `OTA_REREQUEST_SILENT_WAKEUPS=10` пробуджень з відкритим вухом (§5.1.3) — STOP2-імунно за конструкцією і без залежності від FW.49 LSE; wall-clock лишається опцією уточнення post-bench, якщо знадобиться точний хвилинний інтервал.
 
 > **Cross-ref:** FW.52 (рішення + контекст), FW.49 (wall-clock tick), §5.1.3 (re-request), §5 (reflex-shot механізм).
@@ -1126,7 +1132,7 @@ Soldier — gossip-uplift (3-hop reach)
 - **Hot-path виклик** `Soldier_Pack_Gossip_Ts_Byte` у Phase 2 normal-telemetry pack + RX-обробник для прийому. (Дім у CCM-кадрі вже зарезервовано — AAD byte 4, wire-rev2: gossip переживає per-Soldier ключі; CCM-фліп вшиває pack-половину автоматично через параметр `Soldier_Build_CCM_LoRa_Packet`)
 - **Drift compensation** при ΔT = ±60°C lab-вимірювання (потребує термокамери — RUNBOOK 4.3)
 
-> **Закриття 00_07:** після цього хабу записи `FW.20`, `FW.20-S2 (1/5..5/5)` у [`00_07 §03a`](00_07_Action_Plan_Tracker#03a--firmware) шорткозамкнено — лишилося лише посилання сюди для аудиту прогресу.
+> **Відкрите у FW.20 — лише стенд** ([`00_07`](00_07_Action_Plan_Tracker)): mesh-flip на Flash-KV HAL і дрейф LSE — кімнатний та в термокамері. Поза ним — переведення порогів-«пробуджень» на wall-мітки (FW.54, врізка в §5а.4) і ноги SEC.42.
 
 ---
 
@@ -1257,7 +1263,7 @@ RDP замикає SWD за дизайном ([`00_07`](00_07_Action_Plan_Tracke
 - **Порядок декоду несучий:** внутрішній ресет підтягує ще й `PINRSTF`, тож перевірка PIN раніше за IWDG перетворила б кожен укус пса на «хтось натиснув кнопку». Пінить `test_queen_attest.c`.
 - **HardFault не виводиться з `RCC_CSR`:** наш handler виходить через `NVIC_SystemReset`, лишаючи той самий `SFTRSTF`, що й штатний ребут. Розрізняє їх маркер у `.noinit`, узятий **кон'юнктивно** з `SFTRSTF` — несвіжа RAM після холодного старту не може підняти хибний HardFault.
 - **Дзеркало масок:** `reset_cause.h` тримає власну копію бітів `RCC_CSR`, щоб лишатись HAL-free; кожна маса пінеться `_Static_assert`-ом проти CMSIS у `queen/main.c`, тобто розсинхрон із кремнієм падає в ARM-джобі, а не на стенді.
-- **Споживач:** `GatewayTelemetryLog#reset_cause`/`#reset_fault?` → `GatewayTelemetryWorker` → `EwsAlert` типу `firmware_fault` (vendor-attributable: не A-сет, не `comms_no_ack?`, поза `critical_unmaintained?` — оператор не платить за наш баг). Тривога — на пульсі після ребуту (`reset_fault_since?`), не на кожному. Гілка стоїть **першою** в ланцюзі вердиктів: провали флашу правдоподібно породжує сам збій, і симптом над причиною ховав би її.
+- **Споживач:** `GatewayTelemetryLog#reset_cause`/`#reset_fault?` → `GatewayTelemetryWorker` → `EwsAlert` типу `firmware_fault` (vendor-attributable: завис або впав наш код, не залізо й не оператор). Тривога — на пульсі після ребуту (`reset_fault_since?`), не на кожному. Гілка стоїть **першою** в ланцюзі вердиктів: провали флашу правдоподібно породжує сам збій, і симптом над причиною ховав би її.
 - ⚠️ **Дві оголошені стелі.** (1) Consec-лічильник на дріт **не їде** — поле вичерпано кодами; повторюваність читається бекендом із власної історії пульсу (`uptime_min` малий у низці флешів), а швидкий crash-loop, що не встигає флешнути, ловить dead-man switch (`queen_offline`, [`06_08 §1.3`](06_08_Resilience_and_Failover_Policy)) — **ціною того, що ПРИЧИНА такого циклу не доїжджає, доки вузол не стабілізується на один флеш**. (2) Винесення `.noinit` за зону обнулення робить лінкер-скрипт (👤 board-freeze `.ioc`); без нього HardFault чесно деградує у `software`. Деградація не бреше, але вона мовчазна: ARM-джоба збирає glue OBJECT-бібліотекою (compile-only), host-сюїта лінкера не має — **верифікація приладом на стенді, ніколи зеленим CI** (той самий присуд, що для тіла `MX_RTC_Init`, [`00_07`](00_07_Action_Plan_Tracker) FW.49). ⊕ 2026-10-10: у образу Солдата для LoRa-E5 mini — єдиного таргету, що лінкується, — розміщення вже стереже `ASSERT` його лінкер-карти (FW.59); стеля Королеви лишається, доки в неї немає лінкер-карти.
 
 ---
@@ -1317,7 +1323,7 @@ Per-channel режими (LoRa **AES-128** ECB→CCM · CoAP **AES-256-CBC**) �
 |--------|-----|--------|-------------|
 | `aes_key[4]` | `uint32_t` | 16 B | **AES-128 LoRa-ключ кластера** — один на всі вузли (значення KEYB) [post-ARCH.42] |
 | `coap_key[8]` | `uint32_t` | 32 B | **AES-256 CoAP ключ** Queen (для batch flush до Rails; окремий MX_CRYP re-init під час CoAP-сесії) |
-| `forest_cache[50]` | `EdgeCache` | 1150 B | CIFO EdgeCache (50 × 23 байти, після **[E.8]** додано `snr` 1 байт) |
+| `forest_cache[50]` | `EdgeCache` | 1200 B | CIFO EdgeCache (50 × 24 байти: `uid` 4 · `payload` 16 · `rssi` · `snr` · `is_active` · `fmt`) |
 | `binary_batch_buffer[2048]` | `uint8_t` | 2048 B | Бінарний буфер перед шифруванням |
 | `batch_attest_buffer[QATT_BUFFER_SIZE]` | `uint8_t static` | 2192 B | **static** конверт батча: [prefix-зона][header][IV][ct][sig] — розкладка One-Home `common/queen_attest.h` (замінив `encrypted_batch_buffer[2064]`, L1 QATT) |
 | `ed25519_secret[64]` + `ed25519_pub[32]` | `uint8_t` | 97 B | [L1 QATT] голос Королеви (деривується при boot з EDSK-сім'ї; +`ed25519_ready` 1 B) |
@@ -1330,15 +1336,14 @@ Per-channel режими (LoRa **AES-128** ECB→CCM · CoAP **AES-256-CBC**) �
 | `g_ota_rr` | `OtaRrTable` | 132 B | **[FW.68]** борг перепитувань `0x55`: `OTA_RR_SLOTS` = 8 слотів × 16 Б (DID · total · бітмап · ознака зайнятості) + курсор витіснення (`queen/ota_rerequest_table.h`, §5.1.3) |
 | `g_tx_duty` | `TxDutyLedger` | 60 B | **[FW.61]** журнал ефіру P2P-кадрів: 13 п'ятихвилинних кошиків — стеля робочого циклу ≤ 36 с у будь-яку годину (`queen/tx_duty.h`, §5) |
 | `cmd_decrypt_buf[544]` | `uint8_t` | 544 B | Decrypt buffer для CoAP команд/OTA |
-| `incoming_lora_payload` (видалено в FW.3) | — | 0 B | Замінено на `lora_rx_ring[16]` (288 B) |
-| `lora_rx_ring[16]` | `volatile LoRaRxSlot` | 288 B | **[FW.3 + E.8]** FIFO ring для ISR-пакетів (16 × 18 байтів = payload + rssi + snr) |
+| `lora_rx_ring[16]` | `volatile LoRaRxSlot` | 304 B | **[FW.3 + E.8]** FIFO ring для ISR-пакетів (16 × 19 байтів = payload + len + rssi + snr; у CCM-ері ширший — [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)) |
 | `decrypted_payload[16]` | `uint8_t` | 16 B | Розшифрований пакет |
 | `ota_chunk_bitmap` | `uint16_t` | 2 B | Bitmap отриманих OTA-чанків (16 біт) |
 | `ota_chunks_received` | `uint16_t` | 2 B | Лічильник отриманих CoAP-чанків |
 | `ota_total_expected_chunks` | `uint16_t` | 2 B | Очікуваний total від header |
 | `pending_ota_size` | `uint16_t` | 2 B | Реальний зібраний розмір байткоду |
 | Scalar variables | misc | ~24 B | `cache_count`, `current_rssi`, `lora_rx_head`, `lora_rx_tail`, `lora_rx_drops`, `ota_is_active`, `current_ota_chunk_idx`, `cmd_dedup_idx`, `cmd_dedup_used` |
-| **Разом** | | **~15.6 KB** | З 64 KB SRAM = ~24% використання |
+| **Разом** | | **≈ 17.6 KB** | Сума рядків вище, ≈ 27 % з 64 KB SRAM; повну статику `main.c` міряє CI-гейт [FW.26] (`firmware/scripts/check_ram_budget.sh --hal-objects`, бюджет 20 480 Б) |
 
 ---
 
@@ -1351,12 +1356,12 @@ Per-channel режими (LoRa **AES-128** ECB→CCM · CoAP **AES-256-CBC**) �
 | `hcryp` | AES | ECB для LoRa, CBC для CoAP батчів та команд |
 | `hrng` | RNG | HRNG для CBC IV та Thundering Herd jitter |
 | `hiwdg` | IWDG | Апаратний Watchdog (~26.6 с timeout, auto-reset при зависанні) |
-| `hspi1` | SPI1 | Зовнішня NOR Flash **Winbond W25Q32JV** (4 MB) — Overflow Tier CIFO ([ARCH.35](00_07_Action_Plan_Tracker), [`02_05 §7`](02_05_Queen_Hardware_and_Starlink) BOM поз. 16). Піни: `PB3=SCK`, `PB4=MISO`, `PB5=MOSI`, `PA4=CS` (GPIO software-driven). Driver (**planned, ARCH.35 — ще не реалізовано**): `firmware/queen/flash_buffer.c` (`w25q32_write_page` / `w25q32_read` / `w25q32_erase_sector`; **sector-based** ring — NOR стирається цілим 4 KB сектором, деталі та псевдокод у [`02_05 §2.1`](02_05_Queen_Hardware_and_Starlink)). |
+| `hspi1` | SPI1 | Зовнішня NOR Flash **Winbond W25Q32JV** (4 MB) — Overflow Tier CIFO ([ARCH.35](00_07_Action_Plan_Tracker), [`02_05 §7`](02_05_Queen_Hardware_and_Starlink) BOM поз. 16). Пінів ще не обрано (board-freeze); ⛔ `PA4` і `PA5` не брати — усередині модуля LoRa-E5 це лінії керування RF-перемикачем ([`03_01`](03_01_Firmware_Lifecycle_and_DMA), пін-мапа LoRa-E5 mini). Драйвер написано: `firmware/common/flash_ring.{h,c}` (host-тест `make -C firmware/test flash_ring`), SPI-глю — у `queen/main.c` за `ARCH35_RING_ENABLED 0`; дизайн — [`02_05 §2.1`](02_05_Queen_Hardware_and_Starlink). |
 | — | GPIO (1-Wire) | Термодатчик батареї **DS18B20+** ([`02_05 §7`](02_05_Queen_Hardware_and_Starlink) поз. 23) — open-drain, pull-up 4.7 кΩ; пін — board-freeze. Pure-транзакція над ops-швом `Ds18b20_Ops` — `firmware/common/ds18b20.h` (host-тест `make -C firmware/test ds18b20`); HAL-половини (опси) ще немає ([HW.16](00_07_Action_Plan_Tracker)). Мікросекундні слоти — без TIM (примітка ↓), кандидат — лічильник циклів DWT CYCCNT; таймінги судить осцилограф на стенді |
 
-**Примітка:** Queen **не має** ADC, TIM, RTC — на відміну від Soldier. HRNG та IWDG ініціалізуються при старті. HRNG де-ініціалізується "on-demand" (Wu-Wei підхід — нульове споживання між використаннями). `hspi1` ініціалізується тільки в момент drain CIFO→Flash (overflow event) і де-ініціалізується одразу після — енерго-нейтральний підхід (W25Q32JV power-down 1 µA, page write ~10 мА × 0.7 мс).
+**Примітка:** Queen **не має** ADC, TIM, RTC — на відміну від Soldier. HRNG та IWDG ініціалізуються при старті. HRNG де-ініціалізується "on-demand" (Wu-Wei підхід — нульове споживання між використаннями). Ініціалізації `hspi1` у дереві ще немає: `MX_SPI1_Init` і CS-пін прийдуть із board-freeze. Намір, ще не код: вмикати SPI лише на роботу з кільцем, а між нею тримати W25Q32JV у power-down (≈ 1 µA) — команди power-down SPI-глю поки не має.
 
-> **Compile-time guard:** при відсутності `hspi1` у `main.h` (CubeMX) функції `w25q32_*` повертають `STATUS_NOT_AVAILABLE`, CIFO залишається в RAM-only режимі, але система не падає. Це SSOT-bridge між картою периферії ([`03_02 §10`](03_02_Queen_Gateway_Firmware)) та overflow-логікою ([`02_05 §2.1`](02_05_Queen_Hardware_and_Starlink) Flash Ring Buffer).
+> **Гейт `ARCH35_RING_ENABLED`:** за `0` (сьогодні) SPI-глю не компілюється, і CIFO живе лише в RAM. За `1` невдалий mount кільця лишає той самий RAM-режим, а не зупиняє Королеву.
 
 ---
 
@@ -1393,11 +1398,11 @@ make -C firmware/test at_engine   # [FW.3/FW.56] AT-двигун + CoAP PDU + р
 | **[FW.1] Flash Key Loading** | `Load_AES_Key()` magic check, key-not-provisioned → Error_Handler |
 | **[FW.20] Time Sync Envelope + Beacon** | CMD_TIME_SYNC strip, beacon plaintext layout, ts=0 guard |
 | **[FW.20-S2] Beacon Authoritativeness Flag** | byte 9 bit 7 (`BEACON_AUTH_FLAG=0x80`) — Королева транслює `byte9 = 0x82` (auth=1 \| TTL=2). Relay-маяки Провідників — auth=0, TTL−1. Layout `[0x9C][ts_be:4][reserved:0×4][AUTH_FLAG\|TTL][magic 'B'][padding:0×5]` |
-| **[FW.27-B] Magic Re-Request Handler** | Bitmap accept/dedup, total mismatch, no-active-OTA |
+| **[FW.27-B] Magic Re-Request Handler** | Допуск зойку `0x55` (відмова на чужий `total`, порожній буфер і закрите вікно без збігу SHA-256; печатка — лише трейлером тієї ж кампанії), борг по блоку на почутий кадр того ж DID, повтор без дедупу, витіснення за повної таблиці, світанок кампанії гасить борг |
 | **[FW.23] Seal Trailer Relay** | 7 segs storage (`ota_seal_wire.h`), seg_idx>7 reject, marker mismatch, same-segment overwrite; FW.52б late-trailer resurrect fires on the 7th |
 | **[FW.20-Q2 · FW.17] Soldier Cmd Queue** (`test_soldier_cmd_queue.c`) | Структурна перевірка на golden downlink-кадрах (чужі опкоди й довжини), адресність за DID, порядок за DLFC із переходом 0xFFFF→0x0000, бюджет спроб у ціль, освіження дубліката, жертва — найдавніше поставлений, байт-у-байт прохід кадру Rails → Солдат |
 
 **Не покрито host-тестами (справжній HW-residual):**
 - живий транскрипт SIM7070G: порядок URC і таймінги реального модема (bench-runbook); host доводить оркестратор проти граматики мануала, а клей `Uart_At_Source` у `main.c` не виконує
-- Повна async UART DMA flush — наступна ітерація FW.3 (вимагає DMA controller hardware)
+- Кремнієве підтвердження DMA-вуха модема: circular-DMA RX уже в коді (§4), стенд — RUNBOOK 5.4
 - Реальні LTE-M / Starlink DTC мережеві помилки (скриптовані ERROR/+CME/тиша — покриті)

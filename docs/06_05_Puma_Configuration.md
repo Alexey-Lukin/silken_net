@@ -8,8 +8,8 @@
 
 ## ✅ Статус
 
-- **Поточний TRL:** TRL 6 — конфігурація відповідає SSOT; IO-bound пул, cluster hooks і graceful shutdown **зашиті й покриті host-тестами**. ⚠️ **Верифікація на живому трафіку судиться не тут:** дім факту «чи слот обслуговує» — [`06_01 §Статус`](06_01_Deployment_Kamal_Terraform), і читати треба ЙОГО, а не цитату звідси — ця цитата протухала двічі, обидва рази в бік БІДНОСТІ. Production verification → [`00_07`](00_07_Action_Plan_Tracker) S1.1.
-- **Версія:** `puma (8.0.4)` (`Gemfile.lock`)
+- **Поточний TRL:** TRL 6 — конфігурація відповідає SSOT; IO-bound пул, cluster hooks і graceful shutdown **зашиті**; спеки на `config/puma.rb` немає, перевірка — §Валідація. ⚠️ **Верифікація на живому трафіку судиться не тут:** дім факту «чи слот обслуговує» — [`06_01 §Статус`](06_01_Deployment_Kamal_Terraform), і читати треба ЙОГО, а не цитату звідси — ця цитата протухала двічі, обидва рази в бік БІДНОСТІ. Production verification → [`00_07`](00_07_Action_Plan_Tracker) S1.1.
+- **Версія:** Puma 8.x; точну тримає `Gemfile.lock`
 - **Конфігураційний SSOT:** `config/puma.rb`
 - **Runtime-архітектура:** `Cloudflare (TLS, HTTP/2) → kamal-proxy (origin-TLS) → Thruster (gzip, статика, буферизація) → Puma (clustered, preload_app!) → Rails 8.1` — Thruster TLS НЕ термінує і HTTP/2 не дає: обидва живуть на плечі Cloudflare, origin-TLS — у kamal-proxy ([`06_01 §TLS`](06_01_Deployment_Kamal_Terraform))
 - **Puma middleware:** немає — `MarkWeb3RequestsAsIoBound` знято 2026-08-14 ([ARCH.80]; обґрунтування було мертве на обох шляхах)
@@ -26,7 +26,7 @@
 | `config/application.rb` | Стек мідлварів: `Rack::Attack`, далі `PrometheusCollector` (після нього — НІЧОГО; те, що там стояло, знято [ARCH.80] — див. §IO-bound нижче) |
 | [`06_01` — Deployment Kamal Terraform](06_01_Deployment_Kamal_Terraform) | Kamal phased restart, `WEB_CONCURRENCY` |
 | [`06_03` — Prometheus Observability](06_03_Prometheus_Observability) | `/metrics` endpoint |
-| [`04_03` — REST API v1 Reference](04_03_REST_API_v1_Reference) | Список IO-bound endpoints |
+| [`04_03` — REST API v1 Reference](04_03_REST_API_v1_Reference) | `/up`, `/ready`, `/system_health` |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | production verification |
 
 ## 📑 Зміст
@@ -66,7 +66,7 @@ workers ENV.fetch("WEB_CONCURRENCY", default_workers)
 | Platform | vCPU | `WEB_CONCURRENCY` | RSS budget |
 |---|---|---|---|
 | Kamal app-хост | 2 vCPU (спека `config/deploy.yml`) | 2 | ~2 × 300 MB = 0.6 GB |
-| GCP Kamal (fallback) | 2 vCPU | 2 | ~2 × 300 MB = 600 MB |
+| Canopy (той самий хост — до першого production-деплою) | 2 vCPU спільно | 1 | ~300 MB |
 | Local dev | 8–16 cores | 0 (single-mode) | ~300 MB |
 
 **Development (workers=0):** У development Puma запускається в single-mode (без fork). Це відповідає блоку `cluster do … end` в `puma.rb`, чиї хуки reconnect-after-fork **ніколи** не виконуються в single mode. Single-mode спрощує debugging (`binding.irb`, `debug` gem) та уникає master/worker fork-танцю.
@@ -90,9 +90,9 @@ worker_timeout ENV.fetch("PUMA_WORKER_TIMEOUT", 60)
 shutdown_debug on_force: true
 ```
 
-**Worker timeout:** Web3 RPC (Alchemy, Infura, Polygon) може зависнути на секунди. 60s — достатньо для легітимних довгих операцій (batch telemetry insert, Lorenz), але жорстко вбиває справді завислих workers.
+**Worker timeout:** сторож ПРОЦЕСУ, не таймаут запиту: майстер шле SIGKILL воркеру, що 60 с не відмітився, а від повільного чи завислого запиту це не захищає (документація `worker_timeout` у Puma). RPC і розпакування телеметрії у веб-процесі не біжать — вони в Sidekiq.
 
-**`shutdown_debug on_force: true`:** дамп backtraces ВСІХ threads виключно при forced shutdown (SIGKILL після `worker_timeout`) — не при graceful Kamal phased restart. Без `on_force:` дамп спамив би кожен деплой. Backtraces потрапляють у GCP Cloud Logging як structured JSON з `sentry_trace_id` для cross-reference у Sentry UI ([`06_03 §3.3`](06_03_Prometheus_Observability)).
+**`shutdown_debug on_force: true`:** ⚠️ сьогодні не друкує нічого. Дамп стеків іде, лише коли вичерпано `force_shutdown_after`, а його ми не задаємо (дефолт Puma −1: чекати без ліміту); SIGKILL за `worker_timeout` шле майстер, і дампу перед ним немає. `on_force:` при цьому не знімати: без нього дамп ішов би на кожному деплої. Стеки живого процесу знімає `kill -PWR` (Runbooks нижче) — голим текстом у stdout контейнера; чи доходить stdout у Cloud Logging, не виміряно ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.127).
 
 ### 5. Port
 
@@ -100,16 +100,16 @@ shutdown_debug on_force: true
 port ENV.fetch("PORT", 3000)
 ```
 
-Thruster слухає на `PORT` (80 у Docker) і reverse-proxy'ть до Puma на 3000. Puma 8.0+ за замовчуванням bind'иться на `tcp://[::]:3000` (dual-stack IPv4+IPv6) якщо доступний non-loopback IPv6 інтерфейс. `IPV6_V6ONLY=0` на Linux = `[::]:3000` приймає і v4, і v6.
+Thruster слухає `HTTP_PORT` (дефолт 80) і проксіює на `TARGET_PORT` (дефолт 3000), сам виставляючи Puma `PORT` у це значення. Puma 8.0+ за замовчуванням bind'иться на `tcp://[::]:3000` (dual-stack IPv4+IPv6) якщо доступний non-loopback IPv6 інтерфейс. `IPV6_V6ONLY=0` на Linux = `[::]:3000` приймає і v4, і v6.
 
-Після першого Kamal-деплою на canopy перевірити **відповіддю, не переліком сокетів**:
+Після першого Kamal-деплою на canopy перевірити **відповіддю, не переліком сокетів** (з ноутбука — через `gcloud compute ssh` + `docker exec`, бо `kamal app exec` звідти падає на OS Login: [`06_01 §Kamal`](06_01_Deployment_Kamal_Terraform)):
 
 ```bash
-kamal app exec -i "curl -sf -o /dev/null -w '%{http_code}\n' http://[::1]:3000/up"   # → 200
+kamal app exec -i "curl -sf -o /dev/null -w '%{http_code}\n' http://[::1]:3000/up"   # canopy: 000 — v4-only, прийнято (Runbooks нижче)
 kamal app exec -i "grep -i ':0BB8 ' /proc/net/tcp6"                                  # zero-dependency дубль
 ```
 
-🔴 **`ss -tlnp | grep 3000` тут НЕ працює, і це не «незручно», а неможливо (виміряно 2026-08-31):** `ss` дає пакет `iproute2`, а образ ставить рівно `curl libjemalloc2 libvips postgresql-client` (`Dockerfile`) — тобто форма `kamal app exec -i 'ss -tlnp | grep 3000'`, що стояла в §8 нижче, віддала б `command not found`. На хості ж 3000 не видно взагалі: Kamal-ролі мають `network-alias`, а не `publish` (`config/deploy.yml` — `publish` несе лише роль `coap`, і то `5683/udp`). ⚠️ Саме твердження, яке крок перевіряє, при цьому чинне — переміряне проти гема: `puma-8.0.2` `Configuration.default_tcp_host` = `ipv6_interface_available? ? '::' : '0.0.0.0'` [⊕ 2026-11-15, `puma-8.0.3`: та сама гілка, тепер через константи `Const::UNSPECIFIED_IPV6` / `UNSPECIFIED_IPV4`] [⊕ 2026-11-23, `puma-8.0.4`: `lib/puma/configuration.rb` не змінено — дифф опублікованих гемів 8.0.3 → 8.0.4 торкнувся лише `History.md`, `mini_ssl.c`, `EnvKey.java` і `const.rb`]. Відповідь на **IPv6-loopback** можлива лише при bind на `::`; `/up` виключений із `force_ssl`-редиректу й `host_authorization` (`probe_paths` у `production.rb`), тож 200 не маскується ані 301, ані 403.
+🔴 **`ss -tlnp | grep 3000` тут НЕ працює, і це не «незручно», а неможливо (виміряно 2026-08-31):** `ss` дає пакет `iproute2`, а образ ставить рівно `curl libjemalloc2 libvips postgresql-client` (`Dockerfile`) — тобто форма `kamal app exec -i 'ss -tlnp | grep 3000'` віддала б `command not found`. На хості ж 3000 не видно взагалі: Kamal-ролі мають `network-alias`, а не `publish` (`config/deploy.yml` — `publish` несе лише роль `coap`, і то `5683/udp`). ⚠️ Саме твердження, яке крок перевіряє, при цьому чинне — переміряне проти гема: `Configuration.default_tcp_host` = `ipv6_interface_available? ? Const::UNSPECIFIED_IPV6 : Const::UNSPECIFIED_IPV4` (puma 8.2.0). Відповідь на **IPv6-loopback** можлива лише при bind на `::`; `/up` виключений із `force_ssl`-редиректу й `host_authorization` (`probe_paths` у `production.rb`), тож 200 не маскується ані 301, ані 403.
 
 Якщо потрібно примусово v4: `bind "tcp://0.0.0.0:#{ENV.fetch('PORT', 3000)}"` — поки не додаємо, dual-stack краще для майбутньої IPv6-only інфраструктури.
 
@@ -125,13 +125,13 @@ end
 `cluster do … end` — DSL Puma 8 — явно фіксує що хуки виконуються **лише** в clustered mode. В single mode (`workers 0`, dev) хуки no-op.
 
 - **`before_fork`:** відключає всі ActiveRecord connection pools та Sidekiq Redis pool у master перед fork. Без цього — stale file descriptors у forked workers → socket hijacking. ⚠️ Виняток у цьому хуку Puma друкує в stdout разом із повідомленням, а `URI::InvalidURIError` несе ВЕСЬ URL із креденшелами (виміряно 2026-09-02 на скаліченому `REDIS_URL`); скраб Sentry (`sentry.rb`) на stdout не поширюється → ротація [`06_04 §5`](06_04_Secrets_Checklist).
-- **`before_worker_boot`:** re-establish ActiveRecord connections + `Kredis.connections.clear` у кожному worker після fork. 🔴 **НЕ `Kredis.clear_all` — це не синонім, а FLUSHDB** ([INF.22], 2026-08-30): гем гілкується на наявність namespace і без нього спорожняє базу — ту саму, що тримає живі Web3-локи й прапорці circuit-breaker'а. Чистити треба кеш ЗʼЄДНАНЬ (`connections`), а не сховище. ⚠️ **Дефект (`clear_all` у `config/puma.rb` до [INF.22]) був ЛАТЕНТНИЙ, і це записано навмисно:** `clear_all` ітерує `connections.each_value`, тобто лише ВЖЕ закешовані зʼєднання, а майстер Puma на буті Kredis не торкається — успадкований хеш порожній, отже викликів до Redis було нуль. Озброївся б у день, коли щось прочитає Kredis-ключ у майстрі або ввімкнуть `fork_worker`. **Перша редакція цього рядка стверджувала, що воно «вимивало» локи на кожному деплої — це домисел, а не вимір** (гілку `flushdb` у гемі прочитали, досяжність не перевірили); поправка лишається тут, бо саме такий вигляд має підстава, вигадана заднім числом під правильний висновок.
+- **`before_worker_boot`:** re-establish ActiveRecord connections + `Kredis.connections.clear` у кожному worker після fork. 🔴 **НЕ `Kredis.clear_all` — це не синонім, а FLUSHDB** ([INF.22], 2026-08-30): гем гілкується на наявність namespace і без нього спорожняє базу — ту саму, що тримає черги Sidekiq, нонси анти-повтору (QATT, M2M) і лічильники Rack::Attack. Чистити треба кеш ЗʼЄДНАНЬ (`connections`), а не сховище. ⚠️ **Дефект (`clear_all` у `config/puma.rb` до [INF.22]) був ЛАТЕНТНИЙ, і це записано навмисно:** `clear_all` ітерує `connections.each_value`, тобто лише ВЖЕ закешовані зʼєднання, а майстер Puma на буті Kredis не торкається — успадкований хеш порожній, отже викликів до Redis було нуль. Озброївся б у день, коли щось прочитає Kredis-ключ у майстрі або ввімкнуть `fork_worker`. **Перша редакція цього рядка стверджувала, що воно «вимивало» локи на кожному деплої — це домисел, а не вимір** (гілку `flushdb` у гемі прочитали, досяжність не перевірили); поправка лишається тут, бо саме такий вигляд має підстава, вигадана заднім числом під правильний висновок.
 
 ---
 
 ### 7. `rack.response_finished` — відкладений запис кешу після flush (Puma 7.0+)
 
-`actuators#execute` зберігає Idempotency-Key через `Rails.cache.write(cache_key, response_body, expires_in: 24.hours)` у Solid Cache (PostgreSQL). Запис перенесено у `rack.response_finished` callback (Puma 7.0+):
+Протокол `Idempotency-Key` має один дім — concern `IdempotentRequest` (`app/controllers/concerns/idempotent_request.rb`); його підключають `actuators#execute` і `maintenance_records#create`, і новий майданчик теж підключає concern, а не копіює лямбду. Запис відповіді в Solid Cache (PostgreSQL, 24 год) стоїть у `rack.response_finished` callback (Puma 7.0+):
 
 ```ruby
 env["rack.response_finished"] << ->(_env, _status, _headers, _error) {
@@ -170,23 +170,21 @@ env["rack.response_finished"] << ->(_env, _status, _headers, _error) {
 Puma 8.0+ підтримує `kill -PWR <puma_pid>` на Linux для негайного дампу backtraces всіх threads у лог (без зупинки worker).
 
 ```bash
-# Команда для Kamal-хосту при підозрі на зависання Web3 RPC:
-sudo docker exec silken_net-web-1 sh -c '
-  PID=$(pgrep -f "puma .*cluster" | head -1)
-  [ -z "$PID" ] && PID=$(pgrep -f "puma" | head -1)
-  echo "Puma master PID: $PID"
-  kill -PWR "$PID"
-'
-sudo docker logs silken_net-web-1 --tail 200
+# На app-хості (вхід — IAP-ssh: 06_01 §Kamal). Завислий запит живе у ВОРКЕРІ Puma, тож сигнал іде воркерам, не майстрові.
+# Нижче — production; для canopy: grep web-canopy
+C=$(sudo docker ps --format "{{.Names}}" | grep '^silken_net-web-' | grep -v canopy | head -1)
+sudo docker exec "$C" pkill -PWR -f "puma: cluster worker"   # чи є pkill в образі — не перевірено
+sudo docker logs --since 1m "$C"   # не --tail 200: дамп усіх потоків може бути довший
 ```
 
-> У нашому контейнері PID 1 — Thruster (`CMD: thrust ./bin/rails server`). Puma — child. `pgrep -f "puma .*cluster"` знаходить master, `kill -PWR` дампить в STDERR → GCP Cloud Logging.
+> PID 1 у контейнері — Thruster, Puma — child. Сигнал майстрові друкує лише потоки майстра: запитів серед них немає. Дамп іде в stdout контейнера. RPC якоря біжить у job-контейнері (Sidekiq), і цей дамп його не покаже — там стеки друкує `kill -TTIN` процесу Sidekiq.
 
 ### IPv6 listen перевірка (після першого Kamal-deploy)
 
 ```bash
 # ⚠️ ВСІ три — УСЕРЕДИНІ контейнера: голий `curl` на 127.0.0.1:3000 з машини оператора
 # б'є в його ВЛАСНИЙ localhost (Kamal-ролі порт не публікують), тобто мовчки міряє не те.
+# З ноутбука `kamal app exec` падає на OS Login — ті самі команди через `gcloud compute ssh` + `docker exec` (06_01 §Kamal).
 kamal app exec -i "curl -sf -o /dev/null -w 'v4 %{http_code}\n' http://127.0.0.1:3000/up"
 kamal app exec -i "curl -sf -o /dev/null -w 'v6 %{http_code}\n' http://[::1]:3000/up"
 kamal app exec -i "grep -i ':0BB8 ' /proc/net/tcp6"   # 0x0BB8 = 3000; zero-dependency дубль
@@ -201,9 +199,9 @@ kamal app exec -i "grep -i ':0BB8 ' /proc/net/tcp6"   # 0x0BB8 = 3000; zero-depe
 | Endpoint | Перевіряє | Код | Роль |
 |---|---|---|---|
 | `GET /up` | процес живий (Rails `rails/health#show`, без залежностей) | 200 | **liveness** — рестарт-сигнал оркестратора (Kamal proxy / k8s) |
-| `GET /ready` | DB (primary) + Sidekiq Redis + Kredis (mint/burn locks) round-trip (`ReadinessController`) — два різні КЛІЄНТИ, одна база | 200 `ready` / 503 `not_ready` | **readiness** — оркестратор гейтить трафік, поки залежність недоступна (обидва Redis мають відповісти — money-path safety) |
+| `GET /ready` | DB (primary) + Sidekiq Redis + Kredis (нонси анти-повтору QATT і M2M) round-trip (`ReadinessController`) — два різні КЛІЄНТИ, одна база | 200 `ready` / 503 `not_ready` | **readiness** — оркестратор гейтить трафік, поки залежність недоступна (мають відповісти обидва клієнти Redis) |
 
-Обидва неавтентифіковані й виключені (production.rb) з `force_ssl`-redirect + host-authorization + Rack::Attack throttle — внутрішні HTTP/IP-проби працюють, часті проби не ловлять 429. Оркестратор (kamal-proxy / k8s) має вказувати `/ready` як healthcheck-ціль для readiness-gated cutover (не перемикати трафік, поки DB + Sidekiq-Redis + Kredis не готові); `/up` = liveness-рестарт. Багатий human-dashboard лишається admin-only `Api::V1::SystemHealthController` (CoAP / Sidekiq / DB; [`04_03 §4`](04_03_REST_API_v1_Reference)).
+Обидва неавтентифіковані й виключені (production.rb) з `force_ssl`-redirect + host-authorization + Rack::Attack throttle — внутрішні HTTP/IP-проби працюють, часті проби не ловлять 429. Canopy вже гейтить cutover на `/ready` (`config/deploy.canopy.yml`); production стоїть на дефолтному `/up`, і фліп на `/ready` — лише після першого деплою, що дав `/ready→200`: раніше холодний старт віддає 503 і Kamal відкочує деплой ([`06_01 §DEPLOY-DAY`](06_01_Deployment_Kamal_Terraform) Фаза 5). Багатий human-dashboard лишається admin-only `Api::V1::SystemHealthController` (CoAP / Sidekiq / DB; [`04_03 §4`](04_03_REST_API_v1_Reference)).
 
 ---
 
@@ -217,7 +215,7 @@ ruby -c config/puma.rb
 bin/rubocop config/puma.rb
 
 # 3. Програмний boot (Puma::Configuration)
-bundle exec ruby -e '
+RAILS_ENV=production bundle exec ruby -e '
   require "puma"; require "puma/configuration"
   cfg = Puma::Configuration.new { |c| c.load("config/puma.rb") }
   cfg.clamp

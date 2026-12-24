@@ -59,11 +59,11 @@
 | **AR-encryption трійка** (`ACTIVE_RECORD_ENCRYPTION_*`) | ENV + vault + offline ✅ 2026-09-01 | ручний (password manager) | 🔴 **Незамінна третім класом** — без неї `hardware_keys` (device AES / Lorenz-seed) і `users.otp_secret` нечитні назавжди |
 | **`PROVISIONING_MASTER_KEY`** | secrets store · ✅ vault + offline 2026-09-01 | ручний (password manager) | 🔴 **Незамінний** — без нього не деривувати нові per-device ключі (вже прошиті пристрої працюють; нове provisioning — ні) |
 | **On-chain state** (корені тижневого якоря; SCC-баланси й slashing — до зрізів W1/W2, SFC — W4) | Ethereum L1 | сам блокчейн = immutable backup | 🟢 N/A — мережа є джерелом правди для коренів, не для вмісту записів |
-| Oracle/anchor private keys, contract addresses | secrets ([`06_04`](06_04_Secrets_Checklist)) | ручний | 🟡 Високо — redeployable, але disruptive (revoke+redeploy) |
+| Ключ якоря (`ETHEREUM_ANCHOR_PRIVATE_KEY`) і адреса контракту | ключ — secrets ([`06_04`](06_04_Secrets_Checklist)), адреса — `config/deploy*.yml` | ручний | 🟡 Високо — відкликати роль нікому: адмін якоря, задеплоєного `DeployAnchor.s.sol`, — адреса без ключа (Sepolia-якір canopy до заміни — стара розводка). Ротація = новий контракт, а старий запечатує лише сам ключ (`renounceRole`), тож утрачений без копії печатки не дасть — [`05_04 §10`](05_04_Ethereum_L1_State_Anchor) |
 | **KMS `anchor-boot` key** (disk-CMEK, [`06_04 §5.6`](06_04_Secrets_Checklist)) | Cloud KMS `silken-disk-ew1` | `prevent_destroy` + 30-day restore-grace; **undeletable** | 🟠 Availability-critical — anchor boot-disk unbootable без key (key-**not**-data → не в backup; сам disk = cattle, rebuild з IaC + operator-injected `coap.env`). ⚠️ snapshot НЕ inherit'ить CMEK → майбутній anchor-snapshot потребує `--kms-key` |
-| **KMS `app-boot` key** (disk-CMEK, [`06_04 §5.6`](06_04_Secrets_Checklist)) | Cloud KMS `silken-disk-ew1` | ідентична постанова: `prevent_destroy` + 30-day restore-grace, 90d rotation; **undeletable** | 🔴 Availability-critical **і ставка ВИЩА за anchor-boot**: без ключа не бутиться машина, що тримає money-набір ключів підпису at-rest (kamal вивантажує його в `env/roles/job.env` 0600 — [`06_04 §5.6`](06_04_Secrets_Checklist)). Disk = cattle, rebuild з IaC; але доти вся Kamal-половина платформи стоїть, не лише інтейк. Заведено 2026-08-30 разом з app-хостом [OPS.37] |
+| **KMS `app-boot` key** (disk-CMEK, [`06_04 §5.6`](06_04_Secrets_Checklist)) | Cloud KMS `silken-disk-ew1` | ідентична постанова: `prevent_destroy` + 30-day restore-grace, 90d rotation; **undeletable** | 🔴 Availability-critical **і ставка ВИЩА за anchor-boot**: без ключа не бутиться машина, що тримає at-rest ключ підпису якоря `ETHEREUM_ANCHOR_PRIVATE_KEY` (kamal вивантажує його в `env/roles/job.env` 0600 — [`06_04 §5.6`](06_04_Secrets_Checklist)). Disk = cattle, rebuild з IaC; але доти вся Kamal-половина платформи стоїть, не лише інтейк. Заведено 2026-08-30 разом з app-хостом [OPS.37] |
 | **KMS `tfstate` key** (state-bucket CMEK, [SEC.22] → [`06_04 §5.6`](06_04_Secrets_Checklist)) | Cloud KMS `silken-tfstate-ew1` (bootstrap-owned, поза terraform) | KMS-версії undeletable без явного destroy; rotation 90d = нова PRIMARY, старі версії decrypt-capable | 🟠 Availability-critical для infra-ops — ручний destroy key-версії робить state-версії під нею назавжди нечитабельними (recovery = `terraform import` живих ресурсів з нуля, болісно але можливо; дані НЕ втрачаються — лише їх infra-проєкція) |
-| **Redis** (Sidekiq queue, Kredis locks, Rack::Attack) | Upstash (managed) | managed durability; **app-tolerant** | 🟢 Низько — jobs re-enqueue, locks re-acquire, rate-limit лічильники не критичні |
+| **Redis** (Sidekiq queue, Kredis locks, Rack::Attack) | Upstash (managed) | managed durability; **app-tolerant** | 🟢 Низько — губиться черга на момент втрати (прийняті батчі `uplink`, сповіщення — §5.4); нонси анти-повтору й rate-limit лічильники починаються з нуля |
 | Schema | `db/structure.sql` (git) | git | 🟢 Низько — у репозиторії |
 
 ---
@@ -80,7 +80,7 @@
 | `retained_backups` | `30` (COUNT) | 30 останніх snapshot'ів |
 | `availability_type` | `REGIONAL` (default) | **HA з автоматичним failover** між зонами |
 | `deletion_protection` | `true` (default) | 🔴 **Захистів ДВА під одним словом, і цей рядок роками описував лише перший.** (1) мета-аргумент Terraform на `google_sql_database_instance` — спиняє **виключно** `terraform destroy`, про GCP не знає нічого; (2) `settings.deletion_protection_enabled` — API-рівневий прапорець Cloud SQL, і **лише він** спиняє `gcloud sql instances delete`, кнопку в консолі та прямий виклик API. Виміряно на живому інстансі 2026-08-31: другий стояв `false`, тобто база з усіма продовими даними знімалась однією командою при бездоганному першому. Обидва тепер на `var.enable_deletion_protection`. ⊥ **На `google_compute_instance` слово те саме, а механізм ІНШИЙ:** там аргумент мапиться прямо в API, тож один прапорець покриває обидва шляхи — обидві VM теж стояли `false` і тепер закриті. ⚠️ Із Фазою ∅ не конфліктує: та ЗУПИНЯЄ компʼют, не видаляє |
-| `read_replica_count` | `0` (default) | Read-репліки вимкнені (увімкнути для read-scaling, не для DR) |
+| `db_read_replica_count` | `0` (default) | Read-репліки вимкнені (увімкнути для read-scaling, не для DR) |
 | `disk_autoresize` | `true` | Запобігає full-disk outage |
 
 > **Наслідок (ЦІЛЬ, не чинний деплой — обидві осі оверрайднуті, врізки нижче):** production має zone-failure resilience (REGIONAL auto-failover, ~хвилини) + 30-денне вікно PITR. ⚠️ Застереження «на default-конфігу» тут НЕ рятує: `transaction_log_retention_days` зашито в `database.tf`, тож 7 днів є і дефолтом теж. Read-репліка (`failover_target = false`) — НЕ для DR, лише read-scaling.
@@ -126,7 +126,8 @@
 # Відновити у НОВИЙ інстанс на момент ДО інциденту (не перезаписує prod):
 gcloud sql instances clone silken-db silken-db-restored \
   --point-in-time '2026-05-29T02:55:00Z'
-# Перевірити дані → за потреби оновити `POSTGRES_HOST` (GitHub secret / env.clear) на приватний IP restored-інстансу → redeploy (component style, config/database.yml).
+# Перевірити дані → за потреби вписати приватний IP restored-інстансу у ДВА місця: `POSTGRES_HOST` у config/deploy.yml (env.clear, не секрет) → redeploy;
+# і той самий рядок у /etc/silkennet/coap.env на Ingress Anchor → `sudo systemctl restart coap-daemon` (файл створюється раз, terraform його не оновить), інакше poll-відповіді Королевам ідуть зі старого інстансу.
 ```
 
 ### 5.2 Terraform state recovery
@@ -140,17 +141,17 @@ gcloud storage cp 'gs://silken-net-terraform-state/terraform/state/default.tfsta
 ```
 
 ### 5.3 Region loss (full rebuild)
-1. `terraform apply` у новому регіоні (`var.region`) — підніме Cloud SQL + Ingress Anchor + **app-хост** (`silken-net-app`; без нього крок 4 не має куди їхати — [OPS.37] 2026-08-30).
+1. `terraform apply` у новому регіоні (`region` і `zone` міняються в коміченому `terraform/posture.auto.tfvars`: він перебиває дефолти `variables.tf`) — підніме Cloud SQL + Ingress Anchor + **app-хост** (`silken-net-app`; без нього крок 4 не має куди їхати — [OPS.37] 2026-08-30).
 2. Restore Cloud SQL з backup у новий регіон (`gcloud sql backups restore`).
-3. Відновити секрети ([`06_04`](06_04_Secrets_Checklist)) + master-ключі (§4) у CI та `.kamal/secrets-common`.
-4. `kamal deploy` (production).
+3. Відновити секрети ([`06_04`](06_04_Secrets_Checklist)) + master-ключі (§4) у GitHub Secrets. Окремо заповнити `/etc/silkennet/coap.env` нового анкера: terraform кладе туди заглушки, і доки вони стоять, CoAP-демон не стартує (`PROVISIONING_MASTER_KEY` туди не вписувати). ⛔ У `.kamal/secrets-common` значень не вписувати: файл у git і тримає лише мапу імен `$VAR`.
+4. У `config/deploy.yml` замінити прибите до старого регіону — `POSTGRES_HOST`, `registry.server`, `--zone` у `ssh.proxy_command`, — а в `.github/workflows/deploy-production.yml` і `deploy.yml` — хост реєстру `europe-west1-docker.pkg.dev`; далі `kamal deploy` (production).
 5. ~~Backend re-індексує on-chain стан (баланси з Polygon)~~ — ⚫ знято зрізом W1: балансів немає; звір відновлене з останнім підтвердженим коренем якоря ([`05_04`](05_04_Ethereum_L1_State_Anchor)).
 6. Оновити DNS A-запис → новий `ingress_ip`.
 
 ### 5.4 Redis loss (Upstash production · self-hosted canopy)
-⊕ **Canopy** (self-hosted Kamal-accessory на app-хості, ⚖️ 2026-09-03 [`00_07`](00_07_Action_Plan_Tracker) INF.28): AOF на диску хоста, керованої durability немає — втрата хоста = втрата черги canopy й testnet-nonce-ів, і це прийнято як staging-ціна; відновлення = `kamal accessory reboot redis -d canopy` (порожній стан) + redeploy; пароль живе в `CANOPY_REDIS_URL` і в `coap.env` анкера — ротація = обидва + `kamal accessory reboot`. Production ↓ без змін.
+⊕ **Canopy** (self-hosted Kamal-accessory на app-хості, ⚖️ 2026-09-03 [`00_07`](00_07_Action_Plan_Tracker) INF.28): AOF на диску хоста, керованої durability немає — втрата хоста = втрата черги canopy й testnet-nonce-ів [⊕ 2026-12-24: локу nonce мінту в Redis із W1 немає — з нонсів губляться лише анти-повторні QATT і M2M], і це прийнято як staging-ціна; відновлення = `kamal accessory reboot redis -d canopy` (порожній стан) + redeploy; пароль живе в `CANOPY_REDIS_URL` і в `coap.env` анкера — ротація = обидва + `kamal accessory reboot`. Production ↓ без змін.
 
-Не потребує restore: Sidekiq jobs re-enqueue з БД-стану, Kredis locks re-acquire, Rack::Attack лічильники скидаються. Достатньо вказати новий `REDIS_URL` + redeploy (Kredis читає його як є — `config/redis/shared.yml`; `KREDIS_REDIS_URL` окремо **не** задавати, перебило б фолбек). ⚠️ Новий інстанс заводь у `europe-west1` — same-region із Cloud SQL є чинною властивістю, і втратити її можна мовчки ([`06_01 §Redis Isolation Strategy`](06_01_Deployment_Kamal_Terraform)).
+Відновлювати нема з чого, і частина роботи губиться: прийняті, ще не розпаковані батчі `uplink` (Королева звільнила їх по ACK 2.04) і вже поставлені в чергу сповіщення БД не перепоставить ([`00_07`](00_07_Action_Plan_Tracker) ARCH.59); нонси анти-повтору QATT/M2M і лічильники Rack::Attack починаються з порожнього. Новий `REDIS_URL` вписати у ДВА місця: `/etc/silkennet/coap.env` анкера + `sudo systemctl restart coap-daemon` (доти інтейк стоїть) і секрет + redeploy (Kredis читає його як є — `config/redis/shared.yml`; `KREDIS_REDIS_URL` окремо **не** задавати, перебило б фолбек). ⚠️ Новий інстанс заводь у `europe-west1` — same-region із Cloud SQL є чинною властивістю, і втратити її можна мовчки ([`06_01 §Redis Isolation Strategy`](06_01_Deployment_Kamal_Terraform)).
 
 ### 5.5 DEFAULT-партиція заблокувала обслуговування (`PartitionMaintenanceWorker` падає щодня)
 
@@ -236,7 +237,7 @@ gcloud sql import sql silken-db gs://silkennet-sql-dumps/canopy-<stamp>.sql --da
 Будь-яке відновлення в точку, давнішу за останній re-provision, ротацію ключа чи видану адресну команду (§5.1 PITR, §5.3, §5.7), лишає рядки `hardware_keys` позаду пристроїв, і обидва наслідки тихі:
 - **епоха / версія ратчета:** дерево, re-provision-нуте чи ротоване після точки бекапу, тримає ключ, якого рядок не знає — кожен кадр падає на MIC обома ключами ([`03_05 §3.8`](03_05_Hardware_Symmetric_Crypto_and_Security)), алерту немає, є лише `TELEMETRY_CCM_MIC_FAIL_TOTAL` і рядок логу `MIC verification failed chunk=<hex>`;
 - **DLFC:** пристрій уже прийняв лічильники, яких бекап не бачить — команду з меншим Солдат відкидає, а кадр ротації, що перевидається тим самим кадром, не відкриється ніколи ([`03_05 §2.5`](03_05_Hardware_Symmetric_Crypto_and_Security)).
-- **вікно анти-повтору CCM [SEC.40]:** відновлене вікно не памʼятає кадрів, прийнятих після точки бекапу, а їхні бали могли вже піти в ончейн-мінт — без фенса їхній повтор нараховує бали вдруге ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)) [⊕ 2026-12-04: мінту й гаманця з W1 немає — повтор дає дубль кадру в журналі (і в листі якоря), а не другий мінт].
+- **вікно анти-повтору CCM [SEC.40]:** відновлене вікно не памʼятає кадрів, прийнятих після точки бекапу, і без фенса їхній повтор пройде як новий кадр — у журнал і в лист якоря ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)).
 
 ```bash
 # 0. PROVISIONING_MASTER_KEY — у середовищі задачі (§4): ключі деривуються в процесі й не друкуються.

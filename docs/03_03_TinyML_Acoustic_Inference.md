@@ -4,7 +4,7 @@
 >
 > **Лишається — актив без носія на вузлі:** модель (self-owned ESC-50 baseline), рантайм INT8 (`silken_net_audio_model.h`, §4) і контракт log-mel (`Compute_LogMel`, §3.4). Можливий майбутній носій — мікрофон Королеви ([`00_07` HW.52](00_07_Action_Plan_Tracker): 🌿 далекий горизонт із тригером «чи потрібен реальний час узагалі», не план).
 >
-> **Історія дизайну, а не чинна поведінка** — матриця вибору DSP-шляху (§3.2: рішення — Path B, решта — порівняння, з якого його вибрано); fauna-вимір носія не має — §10 тримає лише джерело й те, що знадобиться при відродженні. Байт `acoustic_events` на дроті лишається й завжди дорівнює 0 (доля слота — [`00_07` FW.59](00_07_Action_Plan_Tracker)); вхід `acoustic` контракту Лоренца теж лишається — 0 легальний ([`03_04`](03_04_mruby_Lorenz_Attractor)).
+> **Історія дизайну, а не чинна поведінка** — матриця вибору DSP-шляху (§3.2: рішення — Path B, решта — порівняння, з якого його вибрано); fauna-вимір носія не має — §10 тримає лише джерело й те, що знадобиться при відродженні. Байт `acoustic_events` лишається тільки в ECB-кадрі й несе 0 або сентинел «час невідомий» `0xFE` ([`03_04 §2.1`](03_04_mruby_Lorenz_Attractor)); у CCM-кадрі його немає ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)); вхід `acoustic` контракту Лоренца теж лишається — 0 легальний ([`03_04`](03_04_mruby_Lorenz_Attractor)).
 
 ---
 
@@ -12,7 +12,7 @@
 
 Дім акустичного TinyML-активу — моделі, рантайму INT8 і контракту log-mel: від кадру 512 семплів 16 кГц через log-mel (§3.4) до класу й впевненості (§4: тиша / вітер / low-freq water-stress proxy / бензопила / фауна — ⚠️ клас 2 НЕ є самою кавітацією: її акустична емісія 25–150 кГц лежить поза Nyquist цього тракту, докладно §4.2). Носія на вузлі з 2026-09-29 немає — шапка документа.
 
-> **Критичної залежності від TinyML з 2026-09-29 немає:** байт `acoustic_events` на дроті завжди 0 (ECB-кадр; CCM-кадр wire-rev2.2 акустики не везе зовсім — FW.66), контракт Лоренца рахує з `acoustic = 0`, а `growth_points` беруться з `delta_t` ([`03_04 §4.3`](03_04_mruby_Lorenz_Attractor)) — мінтинг SCC від TinyML не залежить [⊕ 2026-12-16: мінту SCC з W1 немає — запис попереднього предмета].
+> **Критичної залежності від TinyML з 2026-09-29 немає:** байт `acoustic_events` на дроті — 0 або сентинел часу `0xFE` (ECB-кадр; CCM-кадр wire-rev2.2 акустики не везе зовсім — FW.66), контракт Лоренца рахує з `acoustic = 0`, а `growth_points` беруться з `delta_t` ([`03_04 §4.3`](03_04_mruby_Lorenz_Attractor)).
 
 ---
 
@@ -411,7 +411,7 @@ static inline uint8_t Run_Inference(const float* buffer, float* confidence);
 
 > ⚠️ **"Pivot" тут = augmentation, НЕ заміна:** carbon (`growth_points`→SCC) лишається ядром економіки; biodiversity — другий вимір ПОВЕРХ (5-й acoustic-клас + `biodiversity_score` метадані ForestNFT). Ратифіковано founder 2026-07-20. Дім рішення → [`E.59`](00_07_Action_Plan_Tracker) (архів 2026-10-12: вимір без носія; рамка й рецепт відродження — там).
 >
-> ⊕ **2026-12-16 — позначка, не переписування ратифікованого:** «carbon (`growth_points`→SCC) лишається ядром економіки» тут, токен «1 SCC = 0.5 кг CO₂» у §10.1 і «вуглець (`growth_points` → SCC) лишається ядром» у §10.5 — запис попереднього предмета: SCC, мінт і курс знято зрізом W1 (2026-12-04), токена в місії немає з фасаду 2026-12-01, вуглець лишився гіпотезою платника ([`00_01 §1`](00_01_Vision_Mission_and_Roadmap)); монетизацію біорізноманіття ([`BIZ.23`](00_07_Action_Plan_Tracker)) заархівовано 2026-12-16 разом із вуглецевим риштуванням; ForestNFT у коді й контрактах не існував (`git log -S ForestNFT -- contracts app` порожній). Сам вимір — 5-й клас як D-MRV сигнал — рамка відродження §10.5; кандидат-носій — мікрофон Королеви, 🌿 [`HW.52`](00_07_Action_Plan_Tracker) (не план).
+> ⊕ **2026-12-16 — позначка, не переписування ратифікованого:** «carbon (`growth_points`→SCC) лишається ядром економіки» тут — запис попереднього предмета: SCC, мінт і курс знято зрізом W1 (2026-12-04), токена в місії немає з фасаду 2026-12-01, вуглець лишився гіпотезою платника ([`00_01 §1`](00_01_Vision_Mission_and_Roadmap)); монетизацію біорізноманіття ([`BIZ.23`](00_07_Action_Plan_Tracker)) заархівовано 2026-12-16 разом із вуглецевим риштуванням; ForestNFT у коді й контрактах не існував (`git log -S ForestNFT -- contracts app` порожній). Сам вимір — 5-й клас як D-MRV сигнал — рамка відродження §10.5; кандидат-носій — мікрофон Королеви, 🌿 [`HW.52`](00_07_Action_Plan_Tracker) (не план).
 
 > ⚠️ **Носія fauna-виміру немає:** акустичного датчика на Солдаті з 2026-09-29 немає (пʼєзо зрізано, [`02_01 §6`](02_01_Hardware_Architecture_and_BOM)), тож fauna-сесій на Солдаті немає ([`02_03 §9.9`](02_03_BQ25570_MPPT_Nano_Power)). Звук — властивість ділянки, і кандидат-носій фауни — мікрофон Королеви ([`00_07` HW.52](00_07_Action_Plan_Tracker): 🌿 далекий горизонт, не план). Тут лишаються джерело (§10.1) і те, що знадобиться при відродженні (§10.5). ⛔ **Пітч «Ми чуємо ліс … TinyML-датчиком на дереві» не повертати без носія:** датчика на дереві немає, бо звук є властивістю ділянки, а не дерева ([`02_01 §6`](02_01_Hardware_Architecture_and_BOM)).
 
@@ -431,7 +431,7 @@ static inline uint8_t Run_Inference(const float* buffer, float* confidence);
 
 ### 10.5 Що знадобиться при відродженні (носій ділянки — HW.52)
 
-**Механізм виміру — рамка, не реалізація.** 5-й клас `fauna_activity` поверх чотирьох → індекс 0–63 → `AiInsight#biodiversity_trend` (enum у `app/models/ai_insight.rb` є, джерела даних не має) → метадані ForestNFT `biodiversity_score` 0.0–1.0; вуглець (`growth_points` → SCC) лишається ядром. Вікно — 5 с на світанку й у сутінках: 156 кадрів log-mel по 32 мс (`hop_length` 512 без overlap — §3.4), згорнутих Welford mean+M2 у вектор mean‖std, з якого модель рахує клас.
+**Механізм виміру — рамка, не реалізація.** 5-й клас `fauna_activity` поверх чотирьох → індекс 0–63 → `AiInsight#biodiversity_trend` (enum у `app/models/ai_insight.rb` є, джерела даних не має). Вікно — 5 с на світанку й у сутінках: 156 кадрів log-mel по 32 мс (`hop_length` 512 без overlap — §3.4), згорнутих Welford mean+M2 у вектор mean‖std, з якого модель рахує клас.
 
 **Вартість однієї сесії на STM32WL — оцінка, не вимір:** ADC + DMA ≈ 1 мА × 3.3 В × 5 с = 16.5 мДж · log-mel + INT8-інференс на кожному з 156 кадрів ≈ 12 мА × 3.3 В × 156 × 10 мс = 61.8 мДж — разом ≈ 78 мДж (оцінка Солдата рахувала інференс покадрово; за механізмом вище модель кличеться раз на вектор mean‖std, тож це верхня межа). На носії, чий сон стирає RAM, згортка мусить пройти монолітно в одному пробудженні: проміжна статистика 156 векторів у RTC Backup не вміщається.
 
@@ -459,7 +459,7 @@ static inline uint8_t Run_Inference(const float* buffer, float* confidence);
 | **TensorFlow Lite FlatBuffer** | `.tflite` | ✅ Квантизація/архів + OTA-граф | На пристрої — лише через TFLM-fallback-інтерпретатор (§4.1); baseline = fixed-topology forward-pass (OTA = weight-blob) |
 | TensorFlow Lite C-array | `.h` / `.cc` | ✅ Альтернативний | Скомпільований масив `const unsigned char model[]` — вбудовується у firmware |
 | X-CUBE-AI (STM) | `.c` / `.h` | ⚠️ Можливий | Проприєтарний ST; краща оптимізація для STM32, але vendor lock-in |
-| Ruby Marshal | `.marshal` | ❌ Заборонено | MCU не має Ruby VM |
+| Ruby Marshal | `.marshal` | ❌ Заборонено | На вузлі mruby, а `Marshal` у його складі немає |
 | Python Pickle | `.pkl` | ❌ Заборонено | MCU не має Python runtime |
 | ONNX | `.onnx` | ❌ Заборонено | Немає ONNX runtime для 64 KB SRAM |
 
@@ -489,7 +489,7 @@ Python ML Microservice (FastAPI + Celery / або Vertex AI Pipeline)
        │ 4. Валідація на hold-out тесті (accuracy > threshold)
        │
        ▼
-Rails: ActiveStorage upload .tflite → TinyMlModel.create!(binary_payload: ...)
+Rails: .tflite → TinyMlModel.create!(binary_weights_payload: ...)
        │ SHA-256 integrity check
        │
        ▼
@@ -497,10 +497,10 @@ OtaPackagerService → 512-byte chunks → Queen poll-fetch [FW.60] → LoRa →
 ```
 
 **Ключові обмеження:**
-- Rails **лише** приймає готовий `.tflite` через API, зберігає в ActiveStorage, рахує SHA-256
+- Rails **лише** приймає готовий `.tflite` через API, зберігає в `TinyMlModel#binary_weights_payload`, рахує SHA-256
 - Тренування виконується **поза** Rails (Python, GPU-сервер або хмарний ML pipeline)
-- `TinyMlModel` AR модель зберігає: `binary_payload`, `payload_size`, `binary_sha256`, `model_version`, `quantization_type` (`:int8`)
-- OTA chunk format: `[0x99][index:2][total:2][bytecode:11]` — AES-128-ECB (Queen→Soldier reflex, LoRa-ключ; режими — 03_05 §3.7), pacing 60ms
+- Поля `TinyMlModel` — [`04_01 §4`](04_01_Data_Models_and_Entities): ваги — `binary_weights_payload` у самій таблиці, версія — `version`, формат — `model_format`, SHA-256 — `checksum`
+- OTA на вузол: кадр, темп і стеля — [`03_02 §5`](03_02_Queen_Gateway_Firmware); 972 Б ваг baseline (§4.3) у чинну стелю 72 чанки (≤ 792 Б) не вміщаються
 
 **Статус:** Не реалізовано. Post-TRL 8. Прерквізити FW.4 ✅ (inference + `model.h` приземлено) — централізоване ретренування за схемою вище лишається TRL-8 надбудовою. ⚠️ З 2026-09-29 доставляти модель на Солдата нема куди — носія на вузлі немає (шапка).
 
@@ -529,8 +529,8 @@ OtaPackagerService → 512-byte chunks → Queen poll-fetch [FW.60] → LoRa →
 >
 > | Рівень | Що відбувається | Envelope |
 > |--------|----------------|----------|
-> | **L1 Soldier** | Inference-only: виконання **попередньо скомпільованого** mruby bytecode + емісія 1-bit stigmergic сигналу | STM32WLE5CC + первинний елемент без поповнення (⚖️ Б3, [`01_03 §4`](01_03_Node_Rulings)): ціна зайвого циклу — строк |
+> | **L1 Soldier** | Виконання **попередньо скомпільованого** mruby bytecode; інференсу немає з HW.30, а 1-bit stigmergic сигнал — ідея [`03_04 §6.3`](03_04_mruby_Lorenz_Attractor), у прошивці його немає | STM32WLE5CC + первинний елемент без поповнення (⚖️ Б3, [`01_03 §4`](01_03_Node_Rulings)): ціна зайвого циклу — строк |
 > | **L2 Conductor** | Кластерний агрегатор: локальний GA на (σ, ρ, β) для свого кластера → candidate sets до Queen | Solar + LiFePO4 (спека відкрита — [`00_07` ARCH.1](00_07_Action_Plan_Tracker)) |
 > | **L3 Queen** | Distributed parameter estimation (Lorenz); **TF fine-tune / `.tflite`-компіляція / `mrbc` / повний backprop — НІ** (обчислення — рядок над таблицею). Справжній FL — лише як Queen↔Rails обмін оновленнями моделі; сьогодні без предмета: моделі на вузлі немає з HW.30 (пʼєзо зрізано), а за носія-Королеви (мікрофон, [`00_07`](00_07_Action_Plan_Tracker) HW.52) OTA моделі стає питанням її прошивки | 20Ah LiFePO4 + Solar + LTE ([`02_05`](02_05_Queen_Hardware_and_Starlink)); обчислення — як у L1 |
 >
-> До Soldier приходить **готовий compiled bytecode через OTA** (магік `0x45544952 "RITE"`, `MRUBY_CONTRACT_FLASH_ADDR = 0x0803F000` — [`03_02`](03_02_Queen_Gateway_Firmware)). Це усуває парадокс «self-training on edge» і тримає SRL-roadmap чесним.
+> До Soldier приходить **готовий compiled bytecode через OTA** (магік `0x45544952 "RITE"`, `MRUBY_CONTRACT_FLASH_ADDR = 0x0803F000` — [`03_01 §2.3`](03_01_Firmware_Lifecycle_and_DMA)). Це усуває парадокс «self-training on edge» і тримає SRL-roadmap чесним.
