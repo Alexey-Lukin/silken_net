@@ -222,7 +222,7 @@
 |---|---|---|
 | Код (backend / firmware / tooling / IaC) | **GNU AGPL-3.0-or-later** — per-file SPDX (гейт `spdx_headers.rb --check`, [`00_06 §3`](00_06_SSOT_Documentation_Standard)) | `/LICENSE` |
 | Смарт-контракти (`contracts/*.sol`) | **MIT** — per-file SPDX (on-chain composability / audit-tooling / OpenZeppelin-consistency; ратифіковано DOC-T.47) | SPDX headers |
-| Залізо (gyroid / EBFC / PCB-дизайн) | **CERN-OHL-S-2.0** | `/LICENSE-HARDWARE.txt` |
+| Залізо (вузол, капсула, оснастка, плати; зняті gyroid і EBFC — теж) | **CERN-OHL-S-2.0** | `/LICENSE-HARDWARE.txt` |
 | Документація (`docs/**`) | **CC-BY-SA-4.0** | `/LICENSE-DOCS.txt` |
 | Мапа зон + third-party винятки (AF3 і Aggrescan3D — non-commercial, обидва лише в історії репо) + **inbound-обовʼязки** (нести чужий copyright-нотіс і текст ліцензії при поширенні — Leaflet BSD-2, JetBrains Mono OFL, OSM ODbL; інвентар → `/THIRD_PARTY_NOTICES`, гейт `spec/quality/vendored_component_inventory_spec.rb`, [UNI.3](00_07_Action_Plan_Tracker)) + pledge | — | `/NOTICE` |
 

@@ -12,8 +12,12 @@ one domain at a time; you do **not** need the whole stack set up to help.
 ## Getting the code
 
 See the **Quick Start** in the [README](README.md) — in short: `git clone`,
-`bundle install`, `bin/rails db:prepare`, `bin/dev`. Firmware, contracts, and the
-Python/CAD tooling have their own setup steps in the README and `docs/`.
+`bundle install`, `bin/rails db:prepare`, `bin/dev`. The README covers the
+contracts too. The firmware's host tests need only a C compiler and OpenSSL
+(`make -C firmware/test`); cross-building the images for the STM32 is described in
+[`docs/03_01`](docs/03_01_Firmware_Lifecycle_and_DMA.md) §12.4. The Python and CAD
+tooling is set up per directory: [`tools/ml`](tools/ml/README.md),
+[`tools/in_silico`](tools/in_silico/README.md), [`tools/cad`](tools/cad/README.md).
 
 ## Reporting bugs & requesting features
 

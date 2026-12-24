@@ -14,8 +14,10 @@ all forests and cannot be captured by anyone.
   CONTRACTS Solidity smart-contracts (contracts/*.sol)
             ... MIT (per-file SPDX; on-chain composability / audit-tooling /
             OpenZeppelin-consistency; ratified DOC-T.47)  -> SPDX headers
-  HARDWARE  gyroid anchor / EBFC / PCB design (sources in docs/01_*, docs/02_*
-            and any future CAD/gerbers) ... CERN-OHL-S-2.0 -> ./LICENSE-HARDWARE.txt
+  HARDWARE  node, capsule, fixture and PCB design - the retired gyroid anchor and
+            EBFC included (sources in docs/01_*, docs/02_*; drawings, laser
+            files and gerbers under tools/cad, tools/fixture, tools/pcb and
+            docs/images/cad) ... CERN-OHL-S-2.0 -> ./LICENSE-HARDWARE.txt
   DOCS      SSOT documentation (docs/**) ... CC-BY-SA-4.0   -> ./LICENSE-DOCS.txt
 
 Where a single file expresses a hardware design, that design is offered under
