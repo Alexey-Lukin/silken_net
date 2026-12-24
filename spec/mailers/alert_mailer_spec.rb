@@ -84,7 +84,7 @@ RSpec.describe AlertMailer, type: :mailer do
         fire = create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: Time.utc(2026, 7, 1, 9, 0),
                                          message_params: { temperature_c: 78, fire_limit: 60, crossed_at: "2026-08-20T23:30:00Z" })
 
-        expect(described_class.with(alert: fire).critical_notification.body.decoded).to include("Time: 21.08.2026 02:30 EEST")
+        expect(described_class.with(alert: fire).critical_notification.body.decoded).to include("Time: 21.08.26 // 02:30 EEST")
       end
 
       # ⚖️ 2026-12-01 «платформу-як-послугу» знято з місії, тож підпис її не обіцяє.
