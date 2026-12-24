@@ -34,7 +34,7 @@
 /* ── Шар 1: Soldier→Queen LoRa-кадр (16B = 1 AES-128-ECB блок) ──────────────
  *   [0]      0x57 EVT_MARKER      [10]     0x45 'E' magic (анти-DID-колізія)
  *   [1..4]   DID BE               [11]     TTL (=3, не panic)
- *   [5]      event_code           [12..13] event_seq BE (per-boot, діагностика)
+ *   [5]      event_code           [12..13] event_seq BE (котрий постріл про подію, діагностика)
  *   [6..9]   arg u32 BE           [14..15] vcap_mv BE
  */
 #define DEVICE_EVT_MARKER        0x57u
@@ -46,7 +46,7 @@
 /* Реєстр подій. 0x01 зарезервовано: baseline-revert їде state-report'ом
  * (fw_report.h) — код існує на випадок sub-cycle latency потреби. */
 #define DEVICE_EVT_BASELINE_REVERT 0x01u /* reserved — не емітиться */
-#define DEVICE_EVT_CANARY_TRIP     0x02u /* __stack_chk_fail слід (DR0[10]) */
+#define DEVICE_EVT_CANARY_TRIP     0x02u /* слід __stack_chk_fail; залишок пострілів — soldier_dr0.h */
 
 static inline void Device_Event_Build(uint8_t out[16], uint32_t did,
                                       uint8_t code, uint32_t arg,

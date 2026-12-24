@@ -129,11 +129,12 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
 // [SEC.20] Поспіль збоїв контракту (DR0[9:8]) → auto-fallback на embedded baseline: межа й вирок «чи
 // винен контракт» — contract_guard.h.
 #include "../common/contract_guard.h"
-// [SEC.21] DR0[10] = canary_tripped: __stack_chk_fail лишає слід перед
+// [SEC.21] DR0[15]·[10] = залишок пострілів 0x57 про канарку: __stack_chk_fail ставить три перед
 // перевтіленням — переписаний кадр стека то потенційний слід атаки, він
 // мусить пережити reset (RAM-слід згорів би разом зі стеком). Гасить його
-// wire-винос: три best-effort постріли event-кадру 0x57 (device_event.h),
-// після третього Фаза 5 пише DR0[10]=0; доти — sticky, видимий і SWD'ом.
+// wire-винос — по одному best-effort event-кадру (device_event.h) на пробудження;
+// доки не нуль — sticky, видимий і SWD'ом. Лічба саме в DR0: пробудження зі Standby
+// і укус пса — скид, тож лічильник у RAM щоразу починав би з трьох.
 #define PANIC_COUNTER_MAX         0xFFFFu     // Saturating maximum
 #define PANIC_COUNTER_PAD_HI      14          // panic_payload[14] = counter MSB
 #define PANIC_COUNTER_PAD_LO      15          // panic_payload[15] = counter LSB
@@ -286,9 +287,7 @@ uint8_t encrypted_payload[16] = {0}; // Буфер для зашифровани
 
 uint8_t ota_vm_error_streak       = 0;   // [SEC.20] DR0[9:8]-persist: N поспіль збоїв контракту → fallback
 uint8_t contract_window_open      = 0;   // [SEC.20] DR0[14]: біжить байткод; пише лише Soldier_Contract_Window
-uint8_t canary_tripped            = 0;   // [SEC.21] DR0[10]-persist: слід __stack_chk_fail з минулого втілення
-uint8_t canary_evt_shots          = 0;   // [SEC.21] залишок 0x57-пострілів (RAM — живе крізь STOP2)
-uint16_t canary_evt_seq           = 0;   // [SEC.21] per-boot seq 0x57 (дедуп — `ReplayNonce` у Rails)
+uint8_t canary_evt_shots          = 0;   // [SEC.21] DR0[15]·[10]-persist: залишок 0x57-пострілів про __stack_chk_fail
 // [SEC.20] Wire-звіт contract-стану (fw_report.h): рахується раз на boot у
 // contract-select. Дефолт = legacy C-image константа (semantic=0) — чесна
 // деградація, доки KV/contract не оглянуті.
@@ -1770,10 +1769,10 @@ __attribute__((noreturn)) void __stack_chk_fail(void)
     // Канарка мертва — кадр стека переписано (LoRa-RX/AT-парсери жують
     // untrusted байти ДО MIC-чеку; це потенційний слід атаки). Стеку більше
     // не віримо: мінімум рухів, прямі регістри без HAL-хендлів.
-    // DBP ідемпотентно (fail міг статись до main-init), слід у DR0[10],
+    // DBP ідемпотентно (fail міг статись до main-init), слід у DR0 — три постріли 0x57,
     // негайне перевтілення — замість hang'у чекати ласки Сторожового Пса.
     SET_BIT(PWR->CR1, PWR_CR1_DBP);
-    TAMP->BKP0R |= ((uint32_t)CANARY_TRIP_MASK << CANARY_TRIP_DR0_SHIFT);
+    TAMP->BKP0R |= CANARY_SHOTS_DR0_BITS;
     NVIC_SystemReset();
     for (;;) { } // недосяжно: заспокоює noreturn-аналіз
 }
@@ -1812,7 +1811,7 @@ static uint32_t Soldier_Dr0_Word(void)
         .panic_counter   = panic_frame_counter,
         .contract_open   = contract_window_open,
         .reset_cause     = soldier_reset_cause,
-        .canary_tripped  = canary_tripped,
+        .canary_shots    = canary_evt_shots,
         .vm_err_streak   = ota_vm_error_streak,
         .acoustic_events = acoustic_events,
     };
@@ -2046,11 +2045,8 @@ int main(void)
       // [SEC.20] Streak bytecode-збоїв переживає STOP2 у DR0[9:8] (RAM-only
       // згорів би щоцикл у RTC-only сні — клас Standby, 00_07 FW.54). Cold-boot DR0=0 → streak=0 природно.
       ota_vm_error_streak = dr0.vm_err_streak;
-      // [SEC.21] Слід канарки з минулого втілення: sticky до wire-виносу.
-      // Cold-boot DR0=0 → чисто природно. Слід є → заряджаємо 3 постріли
-      // 0x57 (LoRa губить кадри; повтори в наступних циклах best-effort).
-      canary_tripped = dr0.canary_tripped;
-      if (canary_tripped) canary_evt_shots = 3u;
+      // [SEC.21] Скільки пострілів 0x57 про канарку ще летіти. Cold-boot DR0=0 → нуль природно.
+      canary_evt_shots = dr0.canary_shots;
       // [FW.59] Справжній ребут — причину каже RCC_CSR (+ маркер HardFault'а); вихід зі Standby
       // ребутом не є, і причину несе DR0. Маркер пробудження тут НЕ потрібен: DR0 пишуть
       // безумовно перед кожним входом у Standby (Фаза 5 і рятувальний шлях PVD), тож довіру
@@ -2758,18 +2754,19 @@ int main(void)
     }
 
     // [SEC.21] Слід канарки → ефір: 0x57 ПОВЕРХ телеметрії (патерн
-    // drift-watchdog'а 0x56), по одному пострілу на пробудження, всього 3.
-    // Після третього слід гаситься — Phase 5 понесе DR0[10]=0; Королева
-    // читає кадр сама (транзишн-ключ, дзеркало 0x55/0x56) → ring → Rails.
+    // drift-watchdog'а 0x56), по одному пострілу на пробудження, всього 3 (LoRa
+    // губить кадри). Королева читає кадр сама (транзишн-ключ, дзеркало 0x55/0x56) → ring → Rails.
     if (canary_evt_shots > 0u) {
         uint8_t evt_plain[DEVICE_EVT_PACKET_SIZE];
-        Device_Event_Build(evt_plain, tree_did, DEVICE_EVT_CANARY_TRIP,
-                           0u /* arg — резерв (PC/LR-фрагмент) */,
-                           ++canary_evt_seq, vcap_voltage);
+        Device_Event_Build(evt_plain, tree_did, DEVICE_EVT_CANARY_TRIP, 0u,          // arg — резерв (PC/LR-фрагмент)
+                           (uint16_t)(CANARY_SHOTS_FULL + 1u - canary_evt_shots),    // seq — котрий із трьох
+                           vcap_voltage);
         // Попередній кадр уже відлетів цілком (кожен Send дочікує свого ефіру).
         HAL_CRYP_Encrypt(&hcryp, (uint32_t*)evt_plain, 4, (uint32_t*)encrypted_payload, 1000);
         HAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));
-        if (--canary_evt_shots == 0u) canary_tripped = 0;
+        canary_evt_shots--;
+        // Одразу, не у Фазі 5: скид у вусі нижче інакше повертав би вистрілений постріл.
+        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());
     }
 
     // =========================================================================
