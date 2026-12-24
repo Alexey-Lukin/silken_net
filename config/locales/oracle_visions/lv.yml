@@ -3,7 +3,6 @@ lv:
   oracle_visions:
     forecast_card:
       economic_impact: Ekonomiskā ietekme
-      impact_value: "%{value} SCC"
       predicted_window: Prognozētais notikuma logs
       probability: "%{value}%"
     index:

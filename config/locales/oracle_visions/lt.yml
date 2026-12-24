@@ -3,7 +3,6 @@ lt:
   oracle_visions:
     forecast_card:
       economic_impact: Ekonominis poveikis
-      impact_value: "%{value} SCC"
       predicted_window: Prognozuojamas įvykio langas
       probability: "%{value}%"
     index:

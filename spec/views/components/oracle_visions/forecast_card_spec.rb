@@ -121,9 +121,15 @@ RSpec.describe OracleVisions::ForecastCard do
       expect(html).to include("+0.08%")
     end
 
-    it "includes the SCC suffix" do
-      html = render_component(insight: mock_insight(yield_impact: "-0.12%"))
-      expect(html).to include("SCC")
+    # ⊕ [DOC-T.131 · W1] Одиницею був SCC — токен, якого більше немає. Нової одиниці джерело не
+    # називає (писачів нуль), тож картка друкує значення як є й нічого до нього не дописує.
+    it "prints the value as it came, with no unit of the retired token" do
+      %i[uk en lv lt].each do |locale|
+        html = I18n.with_locale(locale) { render_component(insight: mock_insight(yield_impact: -8.5)) }
+
+        expect(html).to include(">-8.5<"), locale.to_s
+        expect(html).not_to include("SCC"), locale.to_s
+      end
     end
   end
 

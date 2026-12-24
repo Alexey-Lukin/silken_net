@@ -3,7 +3,6 @@ en:
   oracle_visions:
     forecast_card:
       economic_impact: Economic Impact
-      impact_value: "%{value} SCC"
       predicted_window: Predicted Event Window
       probability: "%{value}%"
     index:

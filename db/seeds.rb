@@ -906,17 +906,6 @@ AiInsight.create!(
   }
 )
 
-# Інсайт на рівні організації
-AiInsight.create!(
-  analyzable: sosnovyi_bir,
-  insight_type: :carbon_yield_forecast,
-  target_date: 1.month.from_now.to_date,
-  probability_score: 78.0,
-  summary: "Прогноз: 1200 SCC токенів за наступний місяць при поточній динаміці.",
-  reasoning: { source: "CarbonYieldService", projected_tokens: 1200 },
-  prediction_data: { "yield_impact" => 12.0, "projected_scc" => 1200 }
-)
-
 # =========================================================================
 # 14. СЕСІЇ КОРИСТУВАЧІВ
 # =========================================================================

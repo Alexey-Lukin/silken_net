@@ -3,7 +3,6 @@ uk:
   oracle_visions:
     forecast_card:
       economic_impact: Економічний вплив
-      impact_value: "%{value} SCC"
       predicted_window: Прогнозоване вікно події
       probability: "%{value}%"
     index:

@@ -27,7 +27,7 @@ module OracleVisions
 
         header_section
         render_mini_trend
-        impact_assessment # Новий блок оцінки впливу на SCC
+        impact_assessment
       end
     end
 
@@ -114,10 +114,12 @@ module OracleVisions
       end
     end
 
+    # ⊕ [DOC-T.131 · W1] Одиниці немає свідомо: нею був SCC, а чим міряти вплив тепер, джерело не
+    # каже (писачів `yield_impact` нуль) — тож друкуємо значення як є.
     def impact_reading
       return t("ui.measurement.not_measured") if yield_impact.nil?
 
-      t(".impact_value", value: yield_impact)
+      yield_impact.to_s
     end
 
     # [UI.13] Присуд founder 2026-08-14: критичний прогноз ДІСТАЄ власний
