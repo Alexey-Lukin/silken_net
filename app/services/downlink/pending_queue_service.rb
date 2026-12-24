@@ -17,7 +17,7 @@ module Downlink
   # таргет кампанії (gateways.pending_firmware_id — canary-когорту пише
   # Ota::DeploymentDispatcherService) і спостерігає доставку через
   # `fw=<contract_id>` у poll-query (RAM-стан Королеви: 0 після ребуту →
-  # повторний hint → безпечний idempotent re-fetch).
+  # повторний hint, навіть уже по доставці → безпечний idempotent re-fetch).
   class PendingQueueService
     include CoapEncryption
 
@@ -74,6 +74,7 @@ module Downlink
     def poll_reply(query)
       return nil unless encryption_key
 
+      recall_delivered_firmware! if query["fw"] == "0"
       observe_delivered_firmware!(query["fw"])
       observe_delivered_command!(query["cmd"])
 
@@ -291,6 +292,21 @@ module Downlink
         state: @gateway.updating? ? :idle : @gateway.state
       )
       broadcast_ota_progress(0, 0, "COMPLETE")
+    end
+
+    # [FW.68] Кампанія живе лише в RAM Королеви, а дерева збирають її тижнями, тож `fw=0` після доставки — ребут посеред
+    # роздачі. Повертаємо ту саму чинну кампанію кластера, яку ця Королева вже раз зібрала: нової чи старішої не
+    # починаємо, а чужої ери не вертаємо, бо перешивка під неї — теж ребут (⚖️ FW.66 S4: жодного OTA посеред cutover'а).
+    # 🔴 Версію знімаємо — байтів у Королеви вже немає. На цьому стоять дві межі: повернену кампанію наступний `fw=0` не
+    # перезаводить (вік лічить сторож ARCH.59), а зняту ним — не повертає: повторну видає людина.
+    # Умова на NULL — у самому записі: диспетчер живе в іншому процесі, і його новіша кампанія мусить перемогти.
+    def recall_delivered_firmware!
+      firmware = BioContractFirmware.find_by(id: @gateway.cluster.ota_version_hiwater, version: @gateway.firmware_version)
+      return unless firmware && firmware.wire_era_ccm? == @gateway.latest_gateway_telemetry_log&.ccm_era?
+
+      Gateway.where(id: @gateway.id, pending_firmware_id: nil)
+             .update_all(pending_firmware_id: firmware.id, ota_started_at: Time.current, firmware_version: nil)
+      @gateway.reload
     end
 
     # [FW.63] Спостережене підтвердження CMD — дзеркало observe_delivered_firmware!

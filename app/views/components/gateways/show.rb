@@ -125,7 +125,7 @@ module Gateways
         div(class: "space-y-4 font-mono text-compact") do
           config_row(t(".config.cluster"), @gateway.cluster&.name || t(".config.unassigned"))
           config_row(t(".config.sleep_interval"), "#{@gateway.config_sleep_interval_s || 60}s")
-          # Колонку пише лише доставка контракту СОЛДАТІВ (`observe_delivered_firmware!`): прошивки самої Королеви OTA не міняє.
+          # Колонку веде лише доставка контракту СОЛДАТІВ (`Downlink::PendingQueueService`): прошивки самої Королеви OTA не міняє.
           config_row(t(".config.delivered_contract"), @gateway.firmware_version || t("ui.measurement.not_measured"))
           # [UI.10] Рядка «Firmware Hash» тут більше немає, і це присуд, а не
           # недогляд: джерела в системі не було ніколи. Єдиний кандидат —

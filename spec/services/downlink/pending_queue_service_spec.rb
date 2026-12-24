@@ -631,6 +631,86 @@ RSpec.describe Downlink::PendingQueueService do
     end
   end
 
+  # 🔴 [FW.68] Кампанія живе лише в RAM Королеви, а дерева збирають її тижнями. Сервер закриває її вже на `fw=N`, тож після
+  # ребуту посеред роздачі (`fw=0`) він мовчав, і новий контракт не доходив до жодного дерева. Кампанію видає справжній
+  # диспетчер, а кожен poll, як у демона, читає рядок шлюзу наново.
+  describe "Королева ребутнулась посеред роздачі" do
+    let(:firmware) { create(:bio_contract_firmware, bytecode_payload: "AB" * 64) }
+
+    before { create(:gateway_telemetry_log, gateway: gateway) } # ера Королеви — без пульсу диспетчер відмовить
+
+    def dispatch!(version)
+      Ota::DeploymentDispatcherService.call(firmware: version, organization: organization,
+                                            actor: create(:user, organization: organization))
+    end
+
+    def says(fw) = decrypt_inner(described_class.poll_reply(gateway: Gateway.find(gateway.id), query: { "fw" => fw.to_s }))
+
+    it "після доставки fw=0 знову дістає hint тієї самої кампанії, а chunk-сервер — її пакунки" do
+      dispatch!(firmware)
+      says(firmware.id)
+      expect(gateway.reload.pending_firmware_id).to be_nil
+
+      expect(says(0).unpack("CN")).to eq([ 0x9F, firmware.id ])
+      chunk = described_class.ota_chunk_reply(gateway: Gateway.find(gateway.id), query: { "v" => firmware.id.to_s, "ch" => "0" })
+      expect(decrypt_inner(chunk).getbyte(0)).to eq(0x99)
+    end
+
+    it "зібрала вдруге — кампанія знову закрита" do
+      dispatch!(firmware)
+      [ firmware.id, 0, firmware.id ].each { says(_1) }
+
+      expect(gateway.reload).to have_attributes(pending_firmware_id: nil, state: "idle", firmware_version: firmware.version)
+    end
+
+    it "Королеві, що кампанії не несла, нічого не починає" do
+      cluster.update_column(:ota_version_hiwater, firmware.id) # канарка дісталась сусідці
+
+      expect(says(0).bytes).to all(eq(0))
+      expect(gateway.reload.pending_firmware_id).to be_nil
+    end
+
+    it "старішої за чинну в кластері не повертає" do
+      dispatch!(firmware)
+      says(firmware.id)
+      cluster.update_column(:ota_version_hiwater, create(:bio_contract_firmware).id)
+
+      expect(says(0).bytes).to all(eq(0))
+    end
+
+    # Тривога сторожа каже людині «кампанію знято, цієї версії не повторити» — і машина не сміє цього скасувати.
+    it "кампанії, яку зняв сторож ARCH.59, вдруге не повертає" do
+      dispatch!(firmware)
+      [ firmware.id, 0 ].each { says(_1) }
+      travel(GatewayStalenessSweepWorker::OTA_STUCK_MARGIN + 1.minute) { GatewayStalenessSweepWorker.new.perform }
+      expect(EwsAlert.where(message_key: "queen_ota_stuck").count).to eq(1)
+
+      expect(says(0).bytes).to all(eq(0))
+      expect(gateway.reload.pending_firmware_id).to be_nil
+    end
+
+    # ⚖️ [FW.66 S4 (б)] «Жодного OTA в кластер посеред cutover'а»: перешивка Королеви під іншу еру — теж ребут.
+    it "контракту чужої ери не повертає" do
+      dispatch!(firmware)
+      says(firmware.id)
+      create(:gateway_telemetry_log, gateway: gateway, created_at: 1.second.from_now, health_flags: GatewayTelemetryLog::HFLAG_CCM_ERA)
+
+      expect(says(0).bytes).to all(eq(0))
+    end
+
+    # Диспетчер і демон — різні процеси: наказ, що ліг між читанням рядка й записом, старшою кампанією не перетирається.
+    it "не перетирає новішої кампанії, яку диспетчер поклав тієї ж миті" do
+      dispatch!(firmware)
+      says(firmware.id)
+      already_read = Gateway.find(gateway.id).tap(&:cluster)
+      dispatch!(newer = create(:bio_contract_firmware, bytecode_payload: "CD" * 64))
+
+      described_class.poll_reply(gateway: already_read, query: { "fw" => "0" })
+
+      expect(gateway.reload.pending_firmware_id).to eq(newer.id)
+    end
+  end
+
   # [FW.60 case 4, тріаж `04_06 §B.4` 2026-09-09] `gateways.pending_firmware_id` — голий
   # bigint без FK (structure.sql). Виміряно: `app/`+`lib/` не мають ЖОДНОГО
   # `destroy`/`delete`/`delete_all` на BioContractFirmware, а `resources
