@@ -559,8 +559,9 @@ call-site** усього inbound-тракту):
    після ребуту, нове виконання АБО дедуп-збіг повтору — обидва означають
    «конверт доїхав») — Rails звіряє зі `.status_sent` і робить
    `mark_active!`→`acknowledge!`→Reset-план ЛИШЕ на цьому echo
-   (`observe_delivered_command!`); build-час (видача CMD у кроці 1 вище)
-   робить лише `dispatch!`.
+   (`observe_delivered_command!`; override — STOP/EMERGENCY_* — `mark_active!`
+   не кличе: пристрій, що стоїть, лишається `idle`); build-час (видача CMD у
+   кроці 1 вище) робить лише `dispatch!`.
    ?m= [SEC.38, ⚖️ founder 2026-09-27] — MAC запиту, ОСТАННЬОЮ опцією, і на
    poll, і на ota/<uid>: перші 16 байт HMAC-SHA256(K_mac, canonical) у hex,
    K_mac = HMAC-SHA256(KEYC, "silken-poll-mac-v1"), canonical =
