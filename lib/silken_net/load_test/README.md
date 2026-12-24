@@ -18,7 +18,8 @@
 Тому dev-прогін = **(а) regression-детектор** (чи діф сповільнив) + **(б)
 structural-детектор** (де lock / serialization / GVL). Абсолютна стеля
 народжується **лише на staging з prod-адаптерами**. `LoadReport.banner` друкує
-клас над кожним числом; `capacity_valid` = `true` тільки коли адаптери prod-like.
+клас над кожним числом; `capacity_valid` = `true` тільки коли адаптери prod-like: кеш і
+кабель — Solid, Redis не локальний.
 
 ## Компоненти
 
@@ -80,8 +81,9 @@ bin/coap_load --arrival --trees 200 --lambda 5 --batches 300    # sustainable-λ
 
 ## Staging-runbook (👤 — де народжується справжнє число)
 
-1. **Prod-адаптери**: `REDIS_URL`=Upstash, `solid_cable`, `solid_cache`, Cloud SQL —
-   інакше `capacity_valid=false` (клас не збігається).
+1. **Слот — canopy**: Cloud SQL, `solid_cable` і `solid_cache`, як на production; Redis
+   там власний, на app-хості, а не Upstash. Тож число — стеля canopy (його машини, його
+   тредів, його Redis), і банер це каже; на production дренаж не ганяють (вище).
 2. **Realistic стан**: `--history` для warm cross-partition `previous_lorenz_state`
    + поточна+прев місячні партиції.
 3. **Живий Sidekiq і тихий слот**: симулятор лісу зупинено — його батчі їдуть тією самою

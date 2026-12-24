@@ -66,19 +66,35 @@ RSpec.describe SilkenNet::LoadTest::LoadReport do
       expect(described_class.banner(env)).to include("BOTTLENECK-CLASS", "НЕ capacity")
     end
 
-    # [INF.23 honesty-invariant] The prod-like stack (SolidCache + solid_cable + Upstash) is the
-    # ONLY combination that marks a benchmark number as a true capacity ceiling — cover it directly.
-    it "flags a prod-like IO-bound stack as capacity-valid (no dev-caveat in the banner)" do
-      allow(Rails.cache).to receive(:class).and_return(instance_double(Class, name: "SolidCache::Store"))
-      allow(described_class).to receive(:detect_cable_adapter).and_return("solid_cable")
-      allow(ENV).to receive(:[]).and_call_original
-      allow(ENV).to receive(:[]).with("REDIS_URL").and_return("rediss://eu1.upstash.io:6379")
+    # [INF.23 honesty-invariant] Only network-bound adapters (SolidCache + solid_cable + a non-local Redis) mark a
+    # benchmark number as a capacity ceiling; whose ceiling it is, the banner says.
+    describe "prod-like stack" do
+      def deployed_with(redis_url)
+        allow(Rails.cache).to receive(:class).and_return(instance_double(Class, name: "SolidCache::Store"))
+        allow(described_class).to receive(:detect_cable_adapter).and_return("solid_cable")
+        ENV["REDIS_URL"] = redis_url
+        described_class.environment_class
+      end
 
-      env = described_class.environment_class
+      it "flags a prod-like IO-bound stack as capacity-valid (no caveat in the banner)" do
+        env = deployed_with("rediss://eu1.upstash.io:6379")
 
-      expect(env[:capacity_valid]).to be(true)
-      expect(env[:bottleneck_class]).to include("io-bound (prod-like)")
-      expect(described_class.banner(env)).not_to include("НЕ capacity")
+        expect(env).to include(capacity_valid: true, bottleneck_class: "io-bound (prod-like)")
+        expect(described_class.banner(env).lines.first.chomp).to end_with("io-bound (prod-like)")
+      end
+
+      # Єдиний слот, де можна ганяти дренаж, — canopy, а там Redis власний, на app-хості.
+      it "визнає число слоту з власним Redis і каже, чия це стеля" do
+        env = deployed_with("redis://:ab12@10.10.0.5:6379/0")
+
+        expect(env).to include(capacity_valid: true, bottleneck_class: "io-bound (prod-like)")
+        expect(described_class.banner(env)).to include("ЦЬОГО слоту")
+        expect(described_class.banner(env)).not_to include("НЕ capacity")
+      end
+
+      it "локальний Redis лишає число dev-детектором, хоч кеш і кабель уже Solid" do
+        expect(deployed_with("redis://localhost:6379/0")[:capacity_valid]).to be(false)
+      end
     end
   end
 end

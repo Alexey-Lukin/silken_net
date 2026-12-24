@@ -50,7 +50,9 @@ module SilkenNet
         cache = Rails.cache.class.name
         cable = detect_cable_adapter
         redis = classify_redis(ENV["REDIS_URL"].to_s)
-        io_prod = cache.include?("SolidCache") && cable.to_s.include?("solid") && redis == "upstash(network)"
+        # Redis класу не вирішує: дренаж бере з нього одну джобу на батч, а з бази — кілька RTT на
+        # КАДР. Досить, щоб він не був локальним; чим він різниться від production, каже банер.
+        io_prod = cache.include?("SolidCache") && cable.to_s.include?("solid") && redis != "local"
 
         {
           db_rtt_us: measure_db_rtt_us,
@@ -62,7 +64,12 @@ module SilkenNet
 
       # Банер, який МУСИТЬ стояти над кожним числом бенчмарка.
       def banner(env = environment_class)
-        caveat = env[:capacity_valid] ? "" : " — dev-число = regression+structural detector, НЕ capacity (red-team #1)"
+        caveat =
+          if !env[:capacity_valid]
+            " — dev-число = regression+structural detector, НЕ capacity (red-team #1)"
+          elsif env[:redis] != "upstash(network)"
+            " — стеля ЦЬОГО слоту: Redis тут власний, а не Upstash, як на production"
+          end
         [
           "⚠️  BOTTLENECK-CLASS: #{env[:bottleneck_class]}#{caveat}",
           "    db_rtt=#{env[:db_rtt_us]}µs  cache=#{env[:cache_store]}  " \
