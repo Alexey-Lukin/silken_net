@@ -75,8 +75,9 @@ contract StateRootAnchor is AccessControl {
     /// @dev Кожен state root може бути записаний тільки один раз (immutability).
     ///      Мінімальний інтервал між записами — 6 днів (захист від спаму).
     ///      block.timestamp може відрізнятись від реального часу подання до ~12 секунд
-    ///      через Ethereum PoS validator timestamp flexibility. Для compliance-звітності
-    ///      використовуйте off-chain EthereumAnchor.anchored_at як точний timestamp.
+    ///      через Ethereum PoS validator timestamp flexibility, але незалежний лише він: для
+    ///      звітності беріть rootTimestamps(root). Off-chain EthereumAnchor.anchored_at — час
+    ///      за годинником видавця, його з часом блока звіряють (docs/05_04 §4).
     /// @param root 32-байтний SHA-256 дайджест глобального стану SilkenNet.
     function storeStateRoot(bytes32 root) external onlyRole(ANCHOR_ROLE) {
         require(root != bytes32(0), "StateRootAnchor: empty root");
