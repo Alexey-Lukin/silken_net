@@ -159,6 +159,15 @@ RSpec.describe SilkenNet::LoadTest::CoapFlood do
     end
   end
 
+  # Формулу drop-rate звіт друкує сам, тож сам мусить і сказати, що на анкері в неї входить не лише інтейк: надлишок
+  # понад ліміт на адресу `iptables` відкидає ще до слухача.
+  it "застерігає, що на анкері надлишок відкидає його власний ліміт, а не інтейк" do
+    allow(described_class).to receive_messages(flood_worker: 1, kernel_udp_drops: 7)
+
+    expect(described_class.run(host: "127.0.0.1", gateway_uid: "SNET-Q-DEADBEEF", offered_rps: 1, duration_s: 0.01))
+      .to include(caveat: a_string_including("iptables"))
+  end
+
   describe ".drops_delta" do
     it "returns nil when the before-count was unavailable (platform without a counter)" do
       expect(described_class.drops_delta(nil)).to be_nil

@@ -86,7 +86,7 @@ module SilkenNet
           offered_rps: offered_rps, achieved_rps: (sent / wall).round(1),
           sent: sent, duration_s: wall.round(3),
           kernel_udp_drops_delta: drops_delta(drops_before),
-          caveat: "loopback ховає NIC-ring-drop (Darwin recvspace); intake-число НЕ переноситься на Linux — re-run staging. drop-rate = offered − listener COAP_PACKETS{enqueued} (split-registry). kernel_udp_drops_delta=null — listener на іншій машині або лічильника тут немає: знімати на ній (nstat, RcvbufErrors)."
+          caveat: "loopback ховає NIC-ring-drop (Darwin recvspace); intake-число НЕ переноситься на Linux — re-run staging. drop-rate = offered − listener COAP_PACKETS{enqueued} (split-registry); на анкері туди входить і надлишок понад його ліміт на адресу (iptables, terraform/compute.tf) — це не втрати інтейку. kernel_udp_drops_delta=null — listener на іншій машині або лічильника тут немає: знімати на ній (nstat, RcvbufErrors)."
         }
       end
 
