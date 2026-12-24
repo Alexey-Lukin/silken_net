@@ -54,20 +54,20 @@ class HardwareKeyService
   # =========================================================================
   # ПРОВІЗІОНУВАННЯ (Zero-Trust Key Derivation, post-ARCH.42)
   # =========================================================================
-  # [P0 BLOCKER FIX + ARCH.42]: Замість генерації випадкового ключа та передачі
-  # через мережу, використовуємо HKDF (HMAC-based Key Derivation Function) для
-  # деривації однакового AES ключа на обох сторонах (бекенд + прошивка).
+  # [P0 BLOCKER FIX + ARCH.42]: ключ не генерується випадково й не їде мережею — його
+  # деривує HKDF (HMAC-based Key Derivation Function), і робить це лише БЕКЕНД: у пристрій
+  # фабричний конвеєр пише вже похідний ключ (`03_06 §2`).
   #
   # Post-ARCH.42 (2026-05-23, Variant B) — два різні info-strings за device type:
   #   • Tree   → derive_lora_key  (16 bytes, info "silken-aes-128-lora-key")
   #   • Gateway → derive_device_key (32 bytes, info "silken-aes-256-device-key")
   #
-  # Обидві сторони знають:
+  # Вхід деривації:
   #   1. Master key: явний `master_key:` параметр (фабричний конвеєр несе
   #      його від FactoryFlashing::MasterKeySource — SEC.3 DI) або
-  #      PROVISIONING_MASTER_KEY з env (runtime-fallback; прошивається при
-  #      Factory Flashing)
-  #   2. device_uid (унікальний серійник STM32)
+  #      PROVISIONING_MASTER_KEY з env (runtime-fallback). ⛔ У пристрій він не
+  #      пишеться ніколи: один зчитаний вузол віддав би ключі всього флоту.
+  #   2. device_uid (DID дерева або uid шлюзу)
   #
   # [SEC.11] Provisioning тепер також деривує Lorenz K_seed через
   # SilkenNet::SeedDerivation і зберігає його разом із AES ключем.

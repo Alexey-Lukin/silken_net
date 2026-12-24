@@ -15,9 +15,9 @@
 # NOT process-scoped (contrast web3_network_guard's signer_process:): the web
 # containers (provisioning / m2m / MFA) and the Sidekiq workers (telemetry unpack,
 # OTA, key rotation) both decrypt AR-encrypted columns, so every process that boots
-# the full app needs the keys. (The coap daemon only enqueues and never decrypts,
-# but these are narrow column-scoped keys — not the vault key — so a uniform check
-# is simpler than scoping it out.)
+# the full app needs the keys. ⛔ The coap daemon too: it checks a Queen's poll and seals
+# the reply with her key from `hardware_keys` (`lib/coap_gate.rb` → `Downlink::PullMac`),
+# so dropping the keys from `coap.env` would silence every downlink.
 
 Rails.application.config.after_initialize do
   # Canopy uses the same RAILS_ENV=production as mainnet; both are gated here.

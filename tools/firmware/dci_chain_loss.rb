@@ -61,7 +61,7 @@ ARGV.each do |arg|
 end
 abort "server=float32|double" unless %w[float32 double].include?(params["server"])
 abort "claim=honest|homeostasis" unless %w[honest homeostasis].include?(params["claim"])
-FORGER = params["claim"] == "homeostasis" # грошовий напрям підробки: «я в гомеостазі» на КОЖНОМУ кадрі
+FORGER = params["claim"] == "homeostasis" # вигідний підробці напрям: «я в гомеостазі» на КОЖНОМУ кадрі
 h, frames, trees, lost_at = params.values_at("h", "frames", "trees", "lost_at")
 FIXED_TEMP = params["temp"]
 SERVER_NARROWS = params["server"] == "float32"

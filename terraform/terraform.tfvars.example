@@ -53,6 +53,7 @@ ssh_source_ranges = []
 # Redis — REMOVED from GCP (Memorystore has no public IP).
 # Use Upstash (serverless Redis with TLS public endpoints) instead.
 # Set REDIS_URL=rediss://default:password@endpoint.upstash.io:6379 in secrets.
-# Free tier (256 MB, 500K commands/month) is sufficient through TRL 8.
+# ⛔ NOT the Free tier: it caps COMMANDS (500K a month), and an idle Sidekiq alone burns
+# ≈12.7M — the quota is gone in about a day and /ready goes 503 (06_01 §Redis Isolation Strategy).
 # Create the instance in GCP europe-west1 — same region as Cloud SQL.
 # See: docs/06_01_Deployment_Kamal_Terraform.md

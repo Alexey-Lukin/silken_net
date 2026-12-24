@@ -39,7 +39,7 @@ module SilkenGrowthSteps
     { wire: w, down_s: (w > gp_min ? edge.call(w - 0.5) : nil), up_s: (w < gp_max ? edge.call(w + 0.5) : nil) }
   end
 
-  # SCC/дерево/рік: пакети на добу × бали на пакет, де бал нараховується НА ПАКЕТ.
+  # Бали/дерево/рік: пакети на добу × бали на пакет, де бал нараховується НА ПАКЕТ.
   def gp_per_tree_year(delta_t_s:, stored_gp:)
     365.0 * (86_400.0 / delta_t_s) * stored_gp
   end

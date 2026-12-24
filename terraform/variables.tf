@@ -166,7 +166,7 @@ variable "iap_admin_members" {
 # [INF.21] CoAP-daemon image on the Ingress Anchor. Pin to an immutable tag for any
 # real bring-up: mirror-ghcr pushes `sha-<commit>` on every main push and `vX.Y.Z`
 # on releases — `:latest` moves under you on VM reboot/restart and has no rollback
-# target. The default stays :latest only as a dev convenience.
+# target, so the validation below refuses it and the default is not a real tag.
 variable "coap_daemon_image" {
   description = "Container image for the Anchor coap-daemon systemd unit (pin sha-<commit>/vX.Y.Z for deploys)"
   type        = string

@@ -69,8 +69,8 @@ metabolic_gp_core:
   - docs/03_04_mruby_Lorenz_Attractor.md §4.3 — m(delta_t) formula + GP table
   - CLAUDE.md §5 «Критичні інваріанти» (growth_points = m(delta_t); CRITICAL_Z_* —
     lorenz_core)
-  note: 'Post-E.63 the EMISSION MAGNITUDE is m(delta_t), not Z — so these consts ARE
-    the token rate (10 000 GP = 1 SCC). GP_HOMEO_MAX=31 is also the 5-bit wire ceiling
+  note: 'Post-E.63 the growth points of a frame are m(delta_t), not Z — so these consts set
+    the points in telemetry_logs and in the anchor leaf. GP_HOMEO_MAX=31 is also the 5-bit wire ceiling
     (status<<5|gp). [FW.66 S4] metabolic_core.rb is the ONE device home of the formula,
     compiled into BOTH contracts (ECB bio_contract.rb · CCM ccm_contract.rb); lorenz_core
     pins the chaos half (bio_contract.rb). On drift: reconcile mirrors, regen both
@@ -96,8 +96,8 @@ qatt_envelope:
     (no values of their own since FW.66 (Б) · S8b, 2026-10-11: lib is the one home
     the offline verifiers share)'
   note: 'Ed25519 signs DOMAIN_TAG‖uid_len‖uid‖body by CONCATENATION — a one-byte HEADER_LEN
-    skew or one letter in the domain-tag fails EVERY cluster batch, and telemetry
-    dies silently (minting stops). QATT_RESIDUE discriminates the CCM era from legacy
+    skew or one letter in the domain-tag fails EVERY cluster batch, and the backend
+    rejects them all without a retry. QATT_RESIDUE discriminates the CCM era from legacy
     [IV][ct] — a shift there mis-parses both. On drift: reconcile the C header + 03_05
     §2.2 + bin/rspec, then `rake docs:repin`.'
   repinned: '2026-10-11'

@@ -9,7 +9,7 @@ module SilkenNet
   #        K_seed = HKDF-SHA256(
   #          ikm    = master_key || ENV["PROVISIONING_MASTER_KEY"],
   #          salt   = "silken-lorenz-v1",
-  #          info   = device_uid,
+  #          info   = "silken-lorenz-seed|" || device_uid,
   #          length = 32 bytes
   #        )
   #      Used at provisioning. The factory pipeline threads the key from
