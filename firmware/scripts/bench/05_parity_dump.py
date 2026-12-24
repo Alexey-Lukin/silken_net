@@ -5,8 +5,8 @@
 QEMU-нога вже довела byte-exact ARM↔x86 на ISA-рівні + фіт у 64КБ SRAM
 (клас B, 03_01 §12.7); тут — останнє «той самий дамп на кремнії» (клас C,
 RUNBOOK 2.3). Плата стрімить раунди нескінченно (PARITY-BEGIN → C-лінії →
-PARITY-COMPLETE → heap/stack звіт) — скрипт чіпляється за перший BEGIN,
-тож порядок із reset'ом плати неважливий.
+PARITY-COMPLETE → heap/stack звіт) — скрипт чіпляється за перший BEGIN, тож RST
+після прошивки (сама вона плати не запускає) можна натиснути й до нього, і під час.
 
     05_parity_dump.py --plan                       # кроки
     05_parity_dump.py --port /dev/cu.usbserial-XXX # дамп + вердикт (FT232RL на J1-13 mini)
@@ -44,7 +44,8 @@ PLAN = """\
 — план FW.55 silicon-confirm (RUNBOOK 2.3) —
 1. firmware/scripts/qemu_parity.sh — host-голден (build-sim/host.txt) +
    parity_wle5.elf; працює і без локального qemu.
-2. firmware/scripts/bench/00_flash.sh --elf firmware/build-sim/parity_wle5.elf --execute
+2. firmware/scripts/bench/00_flash.sh --elf firmware/build-sim/parity_wle5.elf --execute,
+   тоді RST на платі: прошивка її не запускає.
 3. 05_parity_dump.py --port /dev/cu.usbserial-XXX  (FT232RL: RX ← J1-13 = PA2 LoRa-E5 mini,
    115200 8N1; на NUCLEO-WL55JC — ST-LINK VCP /dev/tty.usbmodemXXX). Імʼя — з `ls /dev/cu.*` до й
    після підключення FT232RL: глоб у --port при двох USB-UART розкривається у два аргументи.
@@ -175,6 +176,8 @@ def self_check() -> int:
     for port in (OSError(16, "Could not exclusively lock port"), Unplugged(["PARITY-BEGIN", "C1 a"])):
         rc, said = cli(port)
         assert rc == 2 and "це порт, не кремній" in said, (rc, said)  # код 1 — лише знахідка
+    rc, said = cli(FakeSerial([]))
+    assert rc == 2 and "натисни RST" in said and PLAN.index("--execute") < PLAN.index("RST") < PLAN.index("3. "), said
     print("✅ self-check: збирач раунду (шум · тиша · чужа розмова · ABORT) і вердикт (зокрема порожня множина)")
     return 0
 
@@ -215,7 +218,7 @@ def main() -> int:
         with serial.Serial(args.port, args.baud, timeout=args.timeout, exclusive=True) as ser:
             round_ = collect_round(ser, args.timeout)
             if round_ is None:
-                print("❌ маркери не прийшли — перевір порт/прошивку (00_flash.sh) і baud")
+                print("❌ маркери не прийшли — натисни RST на платі; не допомогло — перевір порт, baud і прошивку (00_flash.sh)")
                 return 2
             cases, fit = round_
             second = None

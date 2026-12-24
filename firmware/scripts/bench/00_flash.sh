@@ -59,4 +59,4 @@ for c in "${cmds[@]}"; do
   echo "▶ $c"
   eval "$c"
 done
-echo "✅ flash + verify завершено"
+echo "✅ flash + verify завершено — тепер RST на платі: прошивка її не запускає"
