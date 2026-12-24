@@ -36,6 +36,8 @@ ForestGEO/AutoDendrometers, 2022–2026; ibot-geoecology/myClim) — з НАШО
 («від доби до доби» ≤ −0.6, або нижче 0.2 при «усередині доби» ≤ −0.5) — це знак масштабу чи переплутані кінці доріжки, тож він
 «не обчислено», а не «провал».
 
+Не вимір і рядок, де прилад сам каже «не поміряно»: 255 у показі (рядок не враховано) чи −200 у T1 (враховано без температури) —
+tomst.com/support, «A value of 255 means there is no value». У мікрометрах це забирає й справжні 255, але лише їх.
 Показ TOMST на упорі (0 чи верх ходу) — не вимір, у референс не йде: інакше справний датчик судили б за нерухомим штоком. Мітка
 часу, під якою прилад дав два різні покази (так виглядає переведений годинник: ряд вертається на початок доби), — теж не вимір.
 
@@ -95,11 +97,11 @@ def tomst_unit(readings: list[float]) -> str | None:
     return "um" if low >= enough else "raw" if high >= enough else None
 
 
-def parse_tomst(texts: list[str], unit: str | None = None) -> tuple[dict[int, tuple[float, float]], list[str]]:
-    """Файли TOMST → {unix: (мкм, °C)} і застереження. Чужа форма — BadFile, а не мовчки менший ряд."""
-    out: dict[int, tuple[float, float]] = {}
+def parse_tomst(texts: list[str], unit: str | None = None) -> tuple[dict[int, tuple[float, float | None]], list[str]]:
+    """Файли TOMST → {unix: (мкм, °C | None)} і застереження. Чужа форма — BadFile, а не мовчки менший ряд."""
+    out: dict[int, tuple[float, float | None]] = {}
     twice: set[int] = set()
-    old = flagged = broken = 0
+    old = flagged = blank = broken = 0
     units = set()
     for i, text in enumerate(texts, 1):
         rows, odd = [], []
@@ -121,8 +123,10 @@ def parse_tomst(texts: list[str], unit: str | None = None) -> tuple[dict[int, tu
                 old += 1
             elif m.group(10) != "0":
                 flagged += 1
+            elif value == 255:
+                blank += 1
             else:
-                rows.append((stamp, value, t1))
+                rows.append((stamp, value, None if t1 <= -200 else t1))
         if len(odd) > max(3, len(lines) // 1000):  # поодинокий збій прилад дає сам (1 на ≈ 35 тис. рядків у SCBI)
             raise BadFile(f"файл TOMST {i}: {len(odd)} із {len(lines)} рядків не тієї форми (у дендрометра T2 = T3 = -200): {odd[0][:60]}")
         broken += len(odd)
@@ -145,7 +149,7 @@ def parse_tomst(texts: list[str], unit: str | None = None) -> tuple[dict[int, tu
     notes = [f"TOMST: одиниця показу — {' і '.join('сирі відліки' if u == 'raw' else 'мікрометри' for u in sorted(units))}"]
     notes += [f"TOMST: {n} {why} — не враховано" for n, why in
               ((old, "рядків із датою до 2015 (годинник приладу скинуто)"), (flagged, "рядків із прапорцем помилки"),
-               (broken, "рядків битої форми"),
+               (blank, "рядків без показу (255)"), (broken, "рядків битої форми"),
                (len(twice), "міток часу з двома різними показами (годинник переводили)")) if n]
     return out, notes
 
@@ -600,6 +604,18 @@ def selftest() -> int:
     lines, v = run(sound, [ref + "хвіст\n" + ref.splitlines()[5].replace(";-200;-200;", ";106.8;-200;") + "\n"])
     check("два биті рядки — названо, файла не відкинуто", v == "pass" and any("2 рядків битої форми" in x for x in lines), lines)
     refuses("кожен сотий рядок битий — відмова", ref + "хвіст\n" * 130, "не тієї форми")
+    # «не поміряно»: 255 у показі й −200 у T1 — кожен 33-й рядок; доти 255 давало провал справному датчику, а сирий файл — відмову
+    def holes(text: str, field: int, value: str) -> str:
+        rows_ = [x.split(";") for x in text.splitlines()]
+        for r in rows_[::33]:
+            r[field] = value
+        return "\n".join(";".join(r) for r in rows_) + "\n"
+    n = len(ref.splitlines()[::33])
+    for name, text in (("мікрометри", ref), ("сирі", as_tomst(mid, temp, raw=True))):
+        lines, v = run(sound, [holes(text, 6, "255")])
+        check(f"255 у показі ({name}) — не вимір і названо", v == "pass" and any(f"{n} рядків без показу (255)" in x for x in lines), lines)
+    lines, v = run(sound, [holes(ref, 3, "-200")])
+    check("−200 у T1 — рядок без температури, а не мороз", v == "pass" and "+0.0 год" in clock_line(lines), lines)
     back = as_tomst([(t, a + 300) for t, a in stem[4000:4096]], temp[4000:4096])
     lines, v = run(sound, [ref + back])
     check("переведений годинник: 96 міток із двома показами — не в рахунку і названо",
