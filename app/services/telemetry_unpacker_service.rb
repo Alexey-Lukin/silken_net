@@ -1151,6 +1151,7 @@ class TelemetryUnpackerService < ApplicationService
 
     # [FW.65] Ширина contract-id на дроті: 14 біт на ECB, 7 на CCM (транзієнт CCM-шляху).
     id_mask = attributes.fetch(:fw_report_id_mask, TelemetryLog::FW_REPORT_ID_MASK)
+    firmware_mismatch = nil
 
     # Транзакція фіксує телеметрію та стан дерева як єдине ціле.
     # Sidekiq jobs та alert dispatch винесено ЗА межі транзакції (див. нижче).
@@ -1179,9 +1180,9 @@ class TelemetryUnpackerService < ApplicationService
       # закривати біо-тривоги, а критерій не спростовував власний тригер (розбір —
       # `TelemetryLog` §знято + `00_07` ARCH.84).
 
-      # [OTA MISMATCH]: Якщо дерево повідомляє firmware_version_id, що відрізняється від
-      # актуальної прошивки — позначаємо дерево як fw_pending для повторної роздачі OTA.
-      check_firmware_mismatch!(tree, record.firmware_version_id, id_mask: id_mask)
+      # [OTA MISMATCH] Дерево звітує не ту прошивку, що актуальна, — лише спостереження (ARCH.85);
+      # лічильник — після коміту, поруч із лічильником чанків.
+      firmware_mismatch = check_firmware_mismatch!(tree, record.firmware_version_id, id_mask: id_mask)
 
       record
     end
@@ -1198,6 +1199,7 @@ class TelemetryUnpackerService < ApplicationService
     # би й ті чанки, яких у БД не існує. Це та сама межа, за якою вище винесено
     # Sidekiq-джоби й alert-dispatch — метрика просто не була в тому переліку.
     SilkenNet::Metrics::TELEMETRY_PROCESSED_TOTAL.increment
+    SilkenNet::Metrics::TELEMETRY_FIRMWARE_MISMATCH_TOTAL.increment if firmware_mismatch
 
     # [UI.16] ЄДИНА точка накопичення зведення конверта — свідомо тут, впритул до
     # лічильника вище, бо в них тотожна семантика «чанк справді ліг у БД». Розводити
@@ -1271,8 +1273,8 @@ class TelemetryUnpackerService < ApplicationService
     # захарднили). Замість нього — гілка, що ПИШЕ спостереження й не міняє
     # стану. Дієвий рядок (`update_all(firmware_update_status: :fw_pending)`)
     # знято, а не закоментовано: закоментований код гниє мовчки, а `git log -S`
-    # його віддає. Повертати — ПІСЛЯ того, як цей лічильник покаже правдоподібні
-    # числа на живому флоті.
+    # його віддає. Повертати — ПІСЛЯ того, як `TELEMETRY_FIRMWARE_MISMATCH_TOTAL`
+    # покаже правдоподібні числа на живому флоті (лічить викликач, за `true` звідси).
     #
     # ⚠️ Стрілка тут вела в `ARCH.85`, а той у §🗄️ і цієї умови НЕ несе: реф
     # резолвився ідеально, зміст помер. Живий дім тригера — `00_07` ARCH.59
@@ -1281,6 +1283,7 @@ class TelemetryUnpackerService < ApplicationService
       "🔄 [ARCH.85 OTA Mismatch · спостереження] Дерево #{tree.did}: " \
       "contract #{TelemetryLog.contract_id_label(reported_contract, id_mask)} != latest #{latest_id}. Стан НЕ змінено."
     )
+    true
   end
 
   # Lazy-кешований ID останньої активної прошивки для дерев (1 запит на весь батч)

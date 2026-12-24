@@ -547,6 +547,39 @@ end
         expect(tree.reload.firmware_update_status).to eq("fw_idle")
       end
 
+      # [ARCH.59] Обидві ноги `fw_pending` чекають ЧИСЛА з живого флоту, а лог вище — рівня info, якого прод не пише.
+      # Лічиться закомічений кадр (межа INF.26): відкочений ретрай принесе ще раз.
+      describe "fleet counter" do
+        let(:metric) { SilkenNet::Metrics::TELEMETRY_FIRMWARE_MISMATCH_TOTAL }
+
+        def frame_reporting(contract_id)
+          report = TelemetryLog::FW_REPORT_SEMANTIC_BIT | (contract_id & TelemetryLog::FW_REPORT_ID_MASK)
+          build_chunk_with_params(did_hex: did_hex, firmware_id: report)
+        end
+
+        before { allow(metric).to receive(:increment) }
+
+        it "counts a committed frame that reports another contract, and stays silent on the current one" do
+          described_class.call(frame_reporting(active_firmware.id))
+          expect(metric).not_to have_received(:increment)
+
+          described_class.call(frame_reporting(active_firmware.id + 1))
+          expect(metric).to have_received(:increment).once
+        end
+
+        # Збій настає ПІСЛЯ звірки, у тій самій транзакції — інакше приклад був би зелений і з інкрементом усередині неї.
+        it "does not count a frame whose row was rolled back after the check" do
+          service = described_class.new(frame_reporting(active_firmware.id + 1))
+          allow(service).to receive(:check_firmware_mismatch!).and_wrap_original do |check, *args, **options|
+            expect(check.call(*args, **options)).to be(true)
+            raise StandardError, "rolled back"
+          end
+
+          expect { service.perform }.not_to change(TelemetryLog, :count)
+          expect(metric).not_to have_received(:increment)
+        end
+      end
+
       # [FW.65] CCM везе contract-id7 — лише залишок за модулем 128. Порівняння за 14 бітами
       # давало хибний mismatch на КОЖНОМУ CCM-аплінку, щойно `BioContractFirmware.id ≥ 128`.
       context "when the report came over the CCM wire (id7)" do

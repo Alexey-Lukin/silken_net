@@ -46,6 +46,17 @@ module SilkenNet
       docstring: "Telemetry packets rejected (sensor noise, unknown DID) or flagged (metabolic divergence)"
     )
 
+    # [ARCH.59 · ARCH.85] Кадр, чий звіт прошивки не збігся з останнім активним контрактом дерев. Спостереження без
+    # дії: стану дерева не міняє (присуд ARCH.85). Саме цього числа чекають обидві ноги `fw_pending` — доти
+    # розбіжність писав лише лог рівня info, якого прод не пише. Котрі вузли — `telemetry_logs.firmware_version_id`.
+    TELEMETRY_FIRMWARE_MISMATCH_TOTAL = REGISTRY.counter(
+      :silkennet_telemetry_firmware_mismatch_total,
+      docstring: "ARCH.59: committed telemetry frames whose reported contract id differs from the latest active Tree " \
+                 "firmware, on trees that are not mid-OTA (an observation, no state change) " \
+                 "[ARCH.59; diagnostic tier: no consumer until a typed Tree release meets a live fleet — this number " \
+                 "then decides the two fw_pending legs, and a rollout alone raises it on every not-yet-updated tree]"
+    )
+
     # [SEC.10] Panic packets rejected as replay (Frame Counter nonce collision).
     # Сторожовий пес панічного каналу — кожен сплеск тут означає або
     # legitimate retransmission (LoRa mesh duplicate) або replay-attack.
