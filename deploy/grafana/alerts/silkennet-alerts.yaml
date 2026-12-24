@@ -668,7 +668,7 @@ groups:
         for: 5m
         annotations:
           summary: "Sidekiq DeadSet = {{ $values.B.Value | printf \"%.0f\" }} job(s) вичерпали retry."
-          description: "Job(и) вичерпали всі retry і осіли в DeadSet. Тут = робота без авто-відновлення (in-flight guard не діє — job не в черзі). Перевір Sidekiq Web UI → Dead, звір якорі в :sent. ARCH.45 / 06_03 §2.8."
+          description: "Job(и) вичерпали всі retry і осіли в DeadSet. Тут = робота без авто-відновлення (in-flight guard не діє — job не в черзі). Sidekiq Web UI → Dead: UnpackTelemetryWorker / DeviceEventWorker / GatewayTelemetryWorker — підтверджені Королевам батчі, після відновлення тієї самої бази повторити (06_06 §5.1; після drop + reseed — ні); решта — звір якорі в :sent. ARCH.45 / 06_03 §2.8."
           runbook_url: "docs/05_02_Proof_of_Growth_Pipeline.md"
         labels:
           severity: warning

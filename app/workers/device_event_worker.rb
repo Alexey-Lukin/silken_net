@@ -34,7 +34,8 @@
 # приймає, лише затримує.
 class DeviceEventWorker
   include Sidekiq::Worker
-  sidekiq_options queue: "uplink", retry: 2
+  include UplinkRetryPolicy
+  sidekiq_options queue: "uplink"
 
   DEVENV_VERSION    = 0x01
   DEVENV_HEADER_LEN = 6   # [ver:1][queen_unix_ts:4][count:1]

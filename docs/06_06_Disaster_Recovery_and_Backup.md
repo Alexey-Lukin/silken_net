@@ -130,6 +130,8 @@ gcloud sql instances clone silken-db silken-db-restored \
 # і той самий рядок у /etc/silkennet/coap.env на Ingress Anchor → `sudo systemctl restart coap-daemon` (файл створюється раз, terraform його не оновить), інакше poll-відповіді Королевам ідуть зі старого інстансу.
 ```
 
+**Останній крок будь-якої відмови бази — черга `uplink`.** Батчі, які Королеви вже вважають доставленими (ACK 2.04 потребує лише Redis), чекають у Retry до 16 год і доходять самі за лічені хвилини після повернення бази. Відмова довша — вони в DeadSet: `/sidekiq` → Dead → **Retry** поіменно для `UnpackTelemetryWorker`, `DeviceEventWorker`, `GatewayTelemetryWorker` (не «Retry All»). ⛔ Після `drop` + `reseed` не повторювати: аргументи адресують стару базу (скіл `deploy`, гоча #21).
+
 ### 5.2 Terraform state recovery
 ```bash
 # State у GCS з versioning (S5.6). Відкат до попередньої версії:

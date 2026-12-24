@@ -433,10 +433,6 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       expect(described_class.get_sidekiq_options["queue"]).to eq("uplink")
     end
 
-    it "retries 3 times" do
-      expect(described_class.get_sidekiq_options["retry"]).to eq(3)
-    end
-
     # 🔴 [ARCH.59, ⚖️ 2026-08-21] Пін на ВІДСУТНІСТЬ, і він несучий: без нього
     # присуд оборотний одним рядком, який виглядатиме як відновлення забутої
     # опції. Дроп протухлої джоби губить рядок `telemetry_logs` (кадр свідчення і

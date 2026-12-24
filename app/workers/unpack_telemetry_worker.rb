@@ -6,6 +6,7 @@ require "openssl"
 
 class UnpackTelemetryWorker
   include Sidekiq::Job
+  include UplinkRetryPolicy
   # 🔴 [ARCH.59, ⚖️ 2026-08-21] Тут СВІДОМО немає TTL у черзі (`expires_in`), і це не
   # пропуск. ⛔ Відкинута теза: «застаріла телеметрія лише витрачає CPU» — СПРОСТОВАНО:
   # цей воркер веде до `TelemetryUnpackerService` → `telemetry_logs`, тобто відкинутий
@@ -14,7 +15,7 @@ class UnpackTelemetryWorker
   # відкидалась би без виконання й без сліду (у батчі — як success), не купуємо
   # (⚖️ 2026-12-17). Backpressure на цій черзі вирішуємо ємністю та пріоритетом, ніколи
   # тихим дропом даних. Канон — `04_02 §11`.
-  sidekiq_options queue: "uplink", retry: 3
+  sidekiq_options queue: "uplink"
 
   # Розмір IV для AES-256-CBC (один AES-блок = 16 байт)
   AES_IV_SIZE = 16

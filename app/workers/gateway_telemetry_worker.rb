@@ -3,6 +3,7 @@
 
 class GatewayTelemetryWorker
   include Sidekiq::Job
+  include UplinkRetryPolicy
   # Телеметрія шлюзів — це вхідний потік даних, аналогічний UnpackTelemetryWorker.
   # Черга uplink гарантує, що діагностика Королев (пульс, сигнал, сліди відмов)
   # не затримується за рутинними задачами в default.
@@ -13,7 +14,7 @@ class GatewayTelemetryWorker
   # (`received_at_iso` третім аргументом) і вікно живості з латентністю `uplink`
   # (`Gateway.liveness_window_now_s`, ARCH.59 лік 2); присуд 2026-08-21 «опція лишається» і
   # його спростування — `04_02 §11` DOC-R.10.
-  sidekiq_options queue: "uplink", retry: 2
+  sidekiq_options queue: "uplink"
 
   # [SLASH-1 2026-09-04] One-Home мапи ключ→тип. Дім саме тут, а не в моделі:
   # `message_key` є словником ЦЬОГО воркера (гілки `health_message_key`), тож
