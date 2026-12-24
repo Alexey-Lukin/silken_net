@@ -63,6 +63,7 @@ RSpec.describe "Factory Flashing E2E (Rake trio)", :aggregate_failures do
     ENV.delete("SUPERVISOR_OTP")
     ENV.delete("CLUSTER_ID")
     ENV.delete("TREE_FAMILY_ID")
+    ENV.delete("RDP_LEVEL")
   end
 
   it "flash(UID) → approve → execute: one-pass — Tree створено з деривованим DID, ключі derivation-matching" do
@@ -113,6 +114,23 @@ RSpec.describe "Factory Flashing E2E (Rake trio)", :aggregate_failures do
 
     # [FW.54] AuditLog несе кремнієвий паспорт поряд з DID
     expect(AuditLog.where(action: "factory_flash").order(:id).last.metadata["silicon_uid_hex"]).to eq(g1_uid)
+  end
+
+  # [SEC.3] Дерево й сесія — одна транзакція: відхилена сесія не лишає дерева-привида, яке
+  # вже ввійшло б у число активних (лічильник кластера, leaf0 тижневого якоря).
+  it "відхилена сесія не лишає по собі дерева" do
+    allow($stdout).to receive(:puts)
+    cluster = create(:cluster)
+    ENV["CLUSTER_ID"]     = cluster.id.to_s
+    ENV["TREE_FAMILY_ID"] = create(:tree_family).id.to_s
+    ENV["RDP_LEVEL"]      = "2" # L2 конвеєр не палить — сесія такого рівня не створиться
+
+    expect {
+      invoke("factory:flash", g1_uid, "BATCH-L2", "A", operator.id.to_s, supervisor.id.to_s, "fw-e2e-1.0")
+    }.to raise_error(ActiveRecord::RecordInvalid)
+
+    expect(Tree.find_by(did: "SNET-80B12004")).to be_nil
+    expect(cluster.reload.active_trees_count).to eq(0)
   end
 
   it "flash по голому DID дерева БЕЗ паспорта → abort (footgun post-FW.54)" do

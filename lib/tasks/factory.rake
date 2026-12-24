@@ -27,40 +27,44 @@ namespace :factory do
     # приймається лише для дерева, що ВЖЕ має кремнієвий паспорт (re-flash),
     # та для Gateway (як досі).
     identifier = args[:device_uid].to_s.strip.upcase
-    device_uid =
-      if SilkenNet::DidDerivation::UID_HEX_FORMAT.match?(identifier)
-        begin
-          tree = FactoryFlashing::TreeResolver.resolve!(
+    device = session = nil
+
+    # Пристрій і сесія — одна транзакція: відхилена сесія (RDP_LEVEL=2, оператор = супервайзер,
+    # хибний id) не лишає по собі дерева, яке вже ввійшло б у число активних — аж до якоря L1.
+    begin
+      ActiveRecord::Base.transaction do
+        if SilkenNet::DidDerivation::UID_HEX_FORMAT.match?(identifier)
+          device = FactoryFlashing::TreeResolver.resolve!(
             uid_hex:        identifier,
             cluster_id:     ENV["CLUSTER_ID"],
             tree_family_id: ENV["TREE_FAMILY_ID"]
           )
-        rescue FactoryFlashing::TreeResolver::CollisionError,
-               FactoryFlashing::TreeResolver::MissingAttributesError,
-               ArgumentError => e
-          abort "⛔ #{e.message}"
+        else
+          device = Tree.find_by(did: identifier)
+          if device && device.silicon_uid_hex.blank?
+            abort "⛔ Tree #{identifier} без кремнієвого паспорта: post-FW.54 кремній оголосить " \
+                  "деривований DID, не цей. Передай 24-hex UID плати замість DID."
+          end
         end
-        puts "🌳 UID #{identifier} → DID #{tree.did}#{tree.previously_new_record? ? ' (Tree створено)' : ''}"
-        tree.did
-      else
-        tree = Tree.find_by(did: identifier)
-        if tree && tree.silicon_uid_hex.blank?
-          abort "⛔ Tree #{identifier} без кремнієвого паспорта: post-FW.54 кремній оголосить " \
-                "деривований DID, не цей. Передай 24-hex UID плати замість DID."
-        end
-        identifier
-      end
 
-    session = ProvisioningSession.create!(
-      device_uid:       device_uid,
-      batch_id:         args[:batch_id],
-      gilka:            args[:gilka],
-      operator_id:      Integer(args[:operator_id]),
-      supervisor_id:    Integer(args[:supervisor_id]),
-      firmware_version: args[:firmware_version],
-      se_serial_hex: (args[:gilka] == "B" ? ENV["ATECC_SERIAL"] : nil),
-      rdp_level:        Integer(ENV.fetch("RDP_LEVEL", 1))
-    )
+        session = ProvisioningSession.create!(
+          device_uid:       device&.did || identifier,
+          batch_id:         args[:batch_id],
+          gilka:            args[:gilka],
+          operator_id:      Integer(args[:operator_id]),
+          supervisor_id:    Integer(args[:supervisor_id]),
+          firmware_version: args[:firmware_version],
+          se_serial_hex: (args[:gilka] == "B" ? ENV["ATECC_SERIAL"] : nil),
+          rdp_level:        Integer(ENV.fetch("RDP_LEVEL", 1))
+        )
+      end
+    rescue FactoryFlashing::TreeResolver::CollisionError,
+           FactoryFlashing::TreeResolver::MissingAttributesError,
+           ArgumentError => e
+      abort "⛔ #{e.message}"
+    end
+
+    puts "🌳 #{identifier} → DID #{device.did}#{' (Tree створено)' if device.previously_new_record?}" if device
     puts "✅ Session ##{session.id} created (state=pending). Next: rake factory:approve[#{session.id}]"
   end
 
