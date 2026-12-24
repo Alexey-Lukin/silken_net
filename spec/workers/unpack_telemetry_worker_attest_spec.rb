@@ -840,6 +840,22 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       expect(Turbo::StreamsChannel).to have_received(:broadcast_prepend_to)
     end
 
+    # Порада правила шле до логу, тож судимо обидва кінці разом: фраза — з yaml, рядок — від справжнього батча. Правило
+    # запалює й той, з якого дещо лягло, і навіть той, що ліг цілком (бали поза смугою прошивки).
+    it "порада про непідписане веде до рядка з UID Королеви, хоч скільки кадрів лягло" do
+      advised = alert_rule("sn-alert-unattested-rejects").dig("annotations", "description")[/· Королева <UID>/]
+      create(:hardware_key, device_uid: create(:tree, did: "SNET-0000ABCD", cluster: cluster).did, aes_key_hex: SecureRandom.hex(16).upcase)
+      own, stranger = %w[0000ABCD FFFFFFFF].map { |did| build_chunk(did, -70, 3500, 25, 0, 100, 10, 3) }
+      off_band = build_chunk("0000ABCD", -70, 3500, 25, 0, 100, 2, 3)
+      allow(Rails.logger).to receive(:warn)
+
+      [ stranger, own + stranger, off_band ].each do |batch|
+        expect { deliver(encrypt_body(batch, key_record.binary_key)) }.to change { seen_by("sn-alert-unattested-rejects") }.by(1)
+      end
+      expect(TelemetryLog.count).to eq(2)
+      expect(Rails.logger).to have_received(:warn).with(a_string_including(advised.sub("<UID>", gateway.uid))).exactly(3).times
+    end
+
     # CCM: досить одного перехопленого батча. Біт IV перевертає байт gossip першого запису — він в AAD, і MIC не сходиться.
     it "перехоплений батч без підпису й зі зміненим бітом — не P0; розбитий MIC у підписаному — P0" do
       ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper

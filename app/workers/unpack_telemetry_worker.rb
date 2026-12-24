@@ -208,12 +208,7 @@ class UnpackTelemetryWorker
     # завадити — записи вже в БД. `rescue` всередині лишається, але його предмет
     # інший і скромніший: не втратити конверт через кабель, а не врятувати тракт.
     # 🔴 [ARCH.109] Рядок стрічки каже «Королева прислала», тож без доказу його немає: датаграму з її UID кладе будь-хто.
-    if gateway_attested || summary.committed.positive?
-      broadcast_to_matrix(gateway, summary)
-    else
-      Rails.logger.warn "⚠️ [Uplink] #{gateway.uid}: непідписаний батч без жодного прийнятого кадру (записів #{summary.records}) — " \
-                        "джерела не доведено."
-    end
+    broadcast_to_matrix(gateway, summary) if gateway_attested || summary.committed.positive?
 
     # [FW.66 (Б) · S8b] Довговічна половина «done» — ДО nonce: переживає втрату Redis, і свіжий claim
     # на розпакованому конверті читається повтором, а на нерозпакованому — дотисканням батча.
