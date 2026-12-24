@@ -40,6 +40,10 @@ class CoapServerPdu
   HEADER_SIZE     = 4
   MAX_TKL         = 8 # RFC 7252 §3: TKL 9..15 зарезервовано → format error
 
+  # Форма UID, яку кладе прошивка (`firmware/queen/queen_uid.h`, до 31 байта). Далі він іде в рядок логу, у JSON черги й
+  # у запит до бази, тож усе інше — новий рядок, не-ASCII, порожнеча — спиняється тут, як невідомий маршрут.
+  GATEWAY_UID = /\A[A-Za-z0-9-]{1,31}\z/
+
   Request = Struct.new(:version, :type, :tkl, :code, :message_id, :token,
                        :uri_path, :uri_query, :payload, keyword_init: true)
 
@@ -108,29 +112,32 @@ class CoapServerPdu
       reply = ->(code) { request.type == TYPE_CON ? build_ack(request, code: code) : nil }
 
       segments = request.uri_path
+      uid = segments[request.code == CODE_GET ? 1 : 2]
+      return Intake.new(status: :unknown_route, reply: reply.call(CODE_NOT_FOUND)) unless uid&.match?(GATEWAY_UID)
+
       if request.code == CODE_PUT && segments.first(2) == %w[telemetry batch] &&
          request.payload
         Intake.new(status: :telemetry_batch, reply: reply.call(CODE_CHANGED),
-                   gateway_uid: segments[2], payload: request.payload)
+                   gateway_uid: uid, payload: request.payload)
       elsif request.code == CODE_PUT && segments.first(2) == %w[device event] &&
             request.payload
         # [SEC.21 L1] Device-event 0x57: підписаний cleartext-конверт від
         # Королеви ([ver|ts|count|records|sig:64], тег SLKN-QEVT1) —
         # DeviceEventWorker верифікує gateway-origin (LoRa-ключа не торкається).
         Intake.new(status: :device_event, reply: reply.call(CODE_CHANGED),
-                   gateway_uid: segments[2], payload: request.payload)
-      elsif request.code == CODE_GET && segments.first == "poll" && segments[1]
+                   gateway_uid: uid, payload: request.payload)
+      elsif request.code == CODE_GET && segments.first == "poll"
         # [FW.60] Downlink-poll (Queen питає pending одразу після флашу,
         # LwM2M Queue-Mode). reply тут НЕ будується: CoapGate спершу derive'ить
         # чергу (Downlink::PendingQueueService), тоді build_content(request).
         # NON-GET легальний парсеру, але контракту не відповідає → мовчання
         # вирішує CoapGate (poll без CON не ретраїться Королевою — дроп чесніший).
-        Intake.new(status: :downlink_poll, gateway_uid: segments[1],
+        Intake.new(status: :downlink_poll, gateway_uid: uid,
                    request: request, query: parse_query(request.uri_query))
-      elsif request.code == CODE_GET && segments.first == "ota" && segments[1]
+      elsif request.code == CODE_GET && segments.first == "ota"
         # [FW.60] Stateless chunk-server: Queen-driven fetch відсутніх чанків
         # (?v=<firmware_id>&ch=<n>) — вона єдина знає свій bitmap.
-        Intake.new(status: :ota_chunk_fetch, gateway_uid: segments[1],
+        Intake.new(status: :ota_chunk_fetch, gateway_uid: uid,
                    request: request, query: parse_query(request.uri_query))
       else
         Intake.new(status: :unknown_route, reply: reply.call(CODE_NOT_FOUND))

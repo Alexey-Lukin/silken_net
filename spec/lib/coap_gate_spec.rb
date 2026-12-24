@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+require "coap_client"
 require "sentry/test_helper"
 
 # [FW.56] Money-path front-door: CoapGate.handle_datagram МУСИТЬ поставити батч
@@ -71,6 +72,32 @@ RSpec.describe CoapGate do
 
     expect(described_class.handle_datagram(data: "small", gateway_ip: gateway_ip)).to eq(reply_bytes)
     expect(UnpackTelemetryWorker).not_to have_received(:perform_async)
+  end
+
+  # 🔴 UID їде з дроту, а далі — у рядок логу, у JSON черги й у запит до бази. Рядок «Poll SNET-Q-…» цитує P0
+  # `sn-alert-gateway-faulty`: за ним черговий вирішує, їхати чи ні, тож новий рядок усередині UID не сміє його підробити,
+  # а не-ASCII — звести датаграму до винятку, тобто до події в Sentry.
+  it "answers 4.04 to a UID the firmware never writes — it reaches neither the log, nor the queue, nor the database" do
+    lines = []
+    allow($stdout).to receive(:puts) { |line| lines << line }
+    allow(UnpackTelemetryWorker).to receive(:perform_async)
+    allow(DeviceEventWorker).to receive(:perform_async)
+    allow(Gateway).to receive(:find_by).and_call_original
+
+    [ "x\n[12:00:01] Poll SNET-Q-AABBCCDD: 96", "SNET-Q-\xFF\xFE", "СНЕТ-Q-1", "S" * 32 ].map(&:b).each do |uid|
+      poll = [ 0x40, 0x01, 7 ].pack("CCn") + CoapClient.encode_option(11, "poll") + CoapClient.encode_option(0, uid)
+      datagrams = [ "telemetry/batch", "device/event" ].map { |route|
+        CoapClient.build_put(message_id: 7, path: "/#{route}/".b + uid, payload: "\x01".b)
+      }
+
+      replies = [ *datagrams, poll ].map { |data| described_class.handle_datagram(data: data, gateway_ip: gateway_ip) }
+      expect(replies).to all(eq([ "60840007" ].pack("H*")))
+    end
+
+    expect(lines).to all(satisfy { |line| line.exclude?("\n") && line.exclude?("Poll") })
+    expect(UnpackTelemetryWorker).not_to have_received(:perform_async)
+    expect(DeviceEventWorker).not_to have_received(:perform_async)
+    expect(Gateway).not_to have_received(:find_by)
   end
 
   # [INF.17 · FW.60] Анкер-демона ніхто не скрейпить, тож про відмову poll'а каже лише Sentry. Подію ловить тестовий

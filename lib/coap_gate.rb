@@ -105,7 +105,7 @@ module CoapGate
         raise
       end
       SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "enqueued" })
-      puts "📥 [#{timestamp.strftime('%T')}] Пакет від #{result.gateway_uid || gateway_ip} прийнято (#{result.payload.bytesize}б)"
+      puts "📥 [#{timestamp.strftime('%T')}] Пакет від #{result.gateway_uid} прийнято (#{result.payload.bytesize}б)"
     when :device_event
       # [SEC.21] той самий транспорт-шлях, що телеметрія: enqueue → ACK
       encoded = Base64.strict_encode64(result.payload)
@@ -119,7 +119,7 @@ module CoapGate
       return handle_queen_pull(result, timestamp)
     when :unknown_route
       SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "unknown_route" })
-      puts "⚠️  [#{timestamp.strftime('%T')}] Відхилено (4.04): невідомий маршрут від #{gateway_ip}"
+      puts "⚠️  [#{timestamp.strftime('%T')}] Відхилено (4.04): невідомий маршрут або UID від #{gateway_ip}"
     when :malformed
       SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "malformed" })
       puts "⚠️  [#{timestamp.strftime('%T')}] Нечитабельний датаграм від #{gateway_ip} (#{data.bytesize}б) — RST"
@@ -152,8 +152,7 @@ module CoapGate
     gateway = Gateway.find_by(uid: result.gateway_uid)
     unless gateway
       SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "poll_unknown_uid" })
-      # `inspect` — uid тут із дроту, не з бази: сирим він міг би підробити рядок логу.
-      puts "⛔ [#{timestamp.strftime('%T')}] Відхилено (4.04): poll від незареєстрованого #{result.gateway_uid.inspect}"
+      puts "⛔ [#{timestamp.strftime('%T')}] Відхилено (4.04): poll від незареєстрованого #{result.gateway_uid}"
       return CoapServerPdu.build_ack(request, code: CoapServerPdu::CODE_NOT_FOUND)
     end
 
