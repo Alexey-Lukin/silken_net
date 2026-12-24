@@ -70,6 +70,13 @@ RSpec.describe HeliumSosWorker, type: :worker do
       expect { described_class.new.perform(gateway.helium_dev_eui, sos_payload) }.to change(sos_alerts, :count).by(1)
     end
 
+    # Саме така кричить найімовірніше: її поставили там, де власного uplink-у немає.
+    it "Королева, якої бекенд ще не чув, чекає ту саму добу" do
+      gateway.update_columns(last_seen_at: nil)
+
+      expect { described_class.new.perform(gateway.helium_dev_eui, sos_payload) }.not_to change(sos_alerts, :count)
+    end
+
     it "озвалась і втратила звʼязок знову — нова подія, паузи не має" do
       sos_alerts.sole.update_columns(created_at: 2.hours.ago)
       gateway.update_columns(last_seen_at: 1.hour.ago)

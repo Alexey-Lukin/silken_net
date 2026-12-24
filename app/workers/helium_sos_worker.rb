@@ -95,10 +95,10 @@ class HeliumSosWorker
   # алерт іншої).
   # cluster_id завжди present (Gateway#belongs_to :cluster обов'язковий).
   # Кричить вона, доки uplink-у немає, тож тривогу, яку людина закрила, наступний крик вертає за добу, а не одразу; новий
-  # обрив — після того, як Королева озвалась, — паузи не має.
+  # обрив — після того, як Королева озвалась, — паузи не має. Не озивалась ніколи — обрив той самий від першого крику.
   def create_sos_alert(gateway, sos, reported_at)
     alerts = EwsAlert.comms_silence_of(gateway).alert_type_queen_uplink_lost
-    this_silence = alerts.where("created_at > ?", gateway.last_seen_at)
+    this_silence = alerts.where(created_at: gateway.last_seen_at..)
     return if alerts.unresolved.or(this_silence.closed_by_person_lately).exists?
 
     reason = ERROR_CODES.fetch(sos[:error_code], "code_#{sos[:error_code]}")
