@@ -231,7 +231,10 @@ module Api
         @record.assign_attributes(attrs)
         verify_maintainable_within_organization!(@record)
         assign_performed_at!(@record, performed_at) if performed_at_given && performed_at != printed
-        @record.photos.attach(new_photos) if new_photos.any?
+        # Присвоєння «наявні + нові», не `attach`: той на незміненому записі зберігає одразу, повз
+        # облік редактора нижче.
+        @record.photos = @record.photos.blobs.to_a + new_photos if new_photos.any?
+        @record.record_editor(current_user)
 
         if @record.save
           respond_to do |format|

@@ -671,6 +671,16 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(record.reload).not_to be_attested
     end
 
+    # Правка підписанта, закомічена вже після того, як його запит прочитав рядок: перевірка під
+    # замком бачить свіжий перелік редакторів.
+    it "refuses an editor whose edit landed after the record was loaded" do
+      stale = described_class.find(record.id)
+      described_class.where(id: record.id).update_all(edited_by_ids: [ auditor.id ])
+
+      expect { stale.attest!(auditor) }.to raise_error(described_class::SelfAttestation)
+      expect(record.reload).not_to be_attested
+    end
+
     # Дзеркало `EwsAlert#claim!`: повтор не сміє зсувати ЧАС засвідчення — саме
     # штамп робить запис доказом.
     # 🔴 [SEC.37] Подвійний клік ТОГО САМОГО засвідчувача: другий запит несе застарілий

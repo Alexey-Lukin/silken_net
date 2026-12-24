@@ -37,7 +37,7 @@ class MaintenanceRecord < ApplicationRecord
   # «організація атестатора ≠ організація власника» відкинуто виміром: читацький
   # скоуп деривується з `acting_organization!.clusters`, тож атестатор із чужої
   # орг запису не бачить, і вимагати цього означало б пробити крос-тенантне
-  # читання. Машинно тут перевірний рівно ОДИН інваріант — підписант ≠ автор.
+  # читання. Машинно тут перевірне одне: підписант змісту не писав — ні як автор, ні як редактор.
   belongs_to :attestor, class_name: "User", foreign_key: "attested_by_id", optional: true
 
   # Evidence Protocol (Trust Protocol) — фото до/після для аудиту.
@@ -274,6 +274,19 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
   # що підписав НЕ той, хто написав. Це слабший інваріант, ніж «інша організація»,
   # і канон каже це прямо, замість вдавати сильніший ([`04_01 §7`]).
   class SelfAttestation < StandardError; end
+
+  # 🔴 «Написав» — це автор І КОЖЕН, хто запис правив: адмін має право правити чужий, тож без
+  # другої половини він сам робив з огляду заявку на біомасу й сам її підписував. Читачів двоє —
+  # `attest!` і кнопка на сторінці.
+  def testified_by?(actor)
+    actor.id == user_id || edited_by_ids.include?(actor.id)
+  end
+
+  # Кличе кожна ЛЮДСЬКА правка змісту — до збереження. `verify` не кличе: там свідчить залізо.
+  def record_editor(actor)
+    self.edited_by_ids |= [ actor.id ] if changed? || attachment_changes.any?
+  end
+
   # [SEC.37] Другий засвідчувач на засвідченому записі — відмова, не перезапис: «хто й
   # коли підписав» і є доказом, а застаріла вкладка (сторінка на Turbo не підписана)
   # доти мовчки його підміняла.
@@ -284,7 +297,7 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
   # доказом. Дзеркало `EwsAlert#claim!`, і з тієї ж підстави.
   def attest!(actor)
     return true if attested_by_id == actor.id
-    raise SelfAttestation if actor.id == user_id
+    raise SelfAttestation if testified_by?(actor)
 
     # 🔴 [E.20] Підпис — ПУСКАЧ обох незворотних дій, а не лише їхній дозвіл.
     # Доти паспорт ставив у чергу `EcosystemHealingWorker` безумовно, тож атестатор
@@ -308,6 +321,8 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
     with_lock do
       return true if attested_by_id == actor.id
       raise AlreadyAttested if attested?
+      # Та сама перевірка вдруге: правка підписанта могла закомітитись, поки він тиснув кнопку.
+      raise SelfAttestation if testified_by?(actor)
 
       update!(attested_by_id: actor.id, attested_at: Time.current)
       maintainable.declare_deceased! if action_type_biomass_extraction? && !maintainable.deceased?

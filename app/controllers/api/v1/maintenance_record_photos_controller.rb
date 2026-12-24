@@ -48,6 +48,8 @@ module Api
         # лишаються єдиною ниткою, якою знищений блоб можна звірити із зовнішньою
         # копією (польовий телефон, експорт, лист).
         record_audit_trail_for_purge!
+        # [E.20] Набір фото — частина свідчення, тож хто зняв кадр, той запис правив.
+        @record.update_columns(edited_by_ids: @record.edited_by_ids | [ current_user.id ])
         @photo.purge_later # async — не блокуємо запит, S3 deletion в Sidekiq
         # ⚠️ `format.any`, а не `format.json`, — у кожному `respond_to` цього контролера: по фото
         # приходять і як по картинку (`Accept: image/*`, `.jpg`), а формат без гілки стає

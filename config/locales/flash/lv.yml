@@ -42,7 +42,7 @@ lv:
       photo_not_found: Fotogrāfija nav atrasta.
       record_created: Dziedināšanas ieraksts saglabāts. Ekosistēma atjaunināta.
       record_updated: Ieraksts atjaunināts.
-      self_attestation: Nevar apstiprināt savu ierakstu — otrs acu pāris ir visa jēga.
+      self_attestation: Nevar apstiprināt ierakstu, ko pats iesniedzāt vai labojāt — otrs acu pāris ir visa jēga.
     organizations:
       context_switched: 'Darba konteksts pārslēgts: %{name}.'
     provisioning:

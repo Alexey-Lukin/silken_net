@@ -1004,6 +1004,80 @@ end
       expect(record.reload).not_to be_attested
     end
 
+    # 🔴 [E.20] Смерть дерева оголошують ДВОЄ. Адмін має право правити чужий запис — і доти сам же
+    # його засвідчував: огляд лісника ставав заявкою на біомасу, а дерево мертвим, однією рукою.
+    describe "a person who edited the testimony is not its second pair of eyes" do
+      let(:admin) { create(:user, :admin, organization: organization) }
+      let(:admin_headers) { { "Authorization" => "Bearer #{admin.generate_token_for(:api_access)}" } }
+      let!(:record) do
+        MaintenanceRecord.create!(
+          maintainable: own_tree, user: forester, action_type: :inspection, performed_at: 1.hour.ago,
+          notes: "Inspection with a photo, filed by the forester.",
+          photos: [ { io: StringIO.new("evidence"), filename: "e.jpg", content_type: "image/jpeg" } ]
+        )
+      end
+
+      def edit(attributes, as_headers)
+        patch "/maintenance_records/#{record.id}", params: { maintenance_record: attributes },
+                                                   headers: as_headers, as: :json
+        expect(response).to have_http_status(:ok)
+      end
+
+      def attest_as_admin
+        patch "/maintenance_records/#{record.id}/attest", headers: admin_headers, as: :json
+      end
+
+      it "does not let the admin turn an inspection into a biomass claim and sign it" do
+        edit({ action_type: "biomass_extraction", biomass_yield_kg: 50 }, admin_headers)
+        attest_as_admin
+
+        expect(response).to have_http_status(:forbidden)
+        expect(own_tree.reload.status).to eq("active")
+        expect(record.reload).not_to be_attested
+      end
+
+      # «Останній редактор» цього не ловив би: після адміна запис торкнувся автор.
+      it "remembers the admin even after the author edits again" do
+        edit({ notes: "Reworded by the administrator of the org." }, admin_headers)
+        edit({ notes: "Reworded back by the forester himself." }, headers)
+        attest_as_admin
+
+        expect(response).to have_http_status(:forbidden)
+      end
+
+      it "counts an added and a removed photo as an edit too" do
+        blob = ActiveStorage::Blob.create_and_upload!(io: StringIO.new("late"), filename: "late.jpg",
+                                                      content_type: "image/jpeg")
+        edit({ photos: [ blob.signed_id ] }, admin_headers)
+        expect(record.reload.edited_by_ids).to eq([ admin.id ])
+
+        second_admin = create(:user, :admin, organization: organization)
+        delete "/maintenance_records/#{record.id}/photos/#{record.photos.first.id}",
+               headers: { "Authorization" => "Bearer #{second_admin.generate_token_for(:api_access)}" }, as: :json
+        expect(record.reload.edited_by_ids).to contain_exactly(admin.id, second_admin.id)
+      end
+
+      it "hides the attest button from the editor, as it does from the author" do
+        html = admin_headers.merge("Accept" => "text/html")
+        get "/maintenance_records/#{record.id}", headers: html
+        expect(response.body).to include("/maintenance_records/#{record.id}/attest")
+
+        edit({ notes: "Reworded by the administrator of the org." }, admin_headers)
+        get "/maintenance_records/#{record.id}", headers: html
+        expect(response.body).not_to include("/maintenance_records/#{record.id}/attest")
+      end
+
+      # Дзеркало: `verify` змісту не торкається (свідчить залізо), порожня правка — теж.
+      it "leaves the admin eligible after a verify and after an edit that changed nothing" do
+        own_tree.update!(last_seen_at: 1.minute.ago)
+        patch "/maintenance_records/#{record.id}/verify", headers: admin_headers, as: :json
+        edit({ notes: record.notes }, admin_headers)
+        attest_as_admin
+
+        expect(response).to have_http_status(:ok)
+      end
+    end
+
     # Асоціативний скоуп `set_record` — чужий запис не матеріалізується взагалі.
     it "does not reach a record outside the acting organization" do
       other_user = create(:user, :forester, organization: other_organization)

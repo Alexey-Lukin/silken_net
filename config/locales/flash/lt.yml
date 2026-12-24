@@ -42,7 +42,7 @@ lt:
       photo_not_found: Nuotrauka nerasta.
       record_created: Gydymo įrašas išsaugotas. Ekosistema atnaujinta.
       record_updated: Įrašas atnaujintas.
-      self_attestation: Negalima patvirtinti savo įrašo — esmė būtent antroji akių pora.
+      self_attestation: Negalima patvirtinti įrašo, kurį pats pateikėte ar taisėte — esmė būtent antroji akių pora.
     organizations:
       context_switched: 'Darbo kontekstas perjungtas: %{name}.'
     provisioning:

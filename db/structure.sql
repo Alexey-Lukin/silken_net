@@ -823,7 +823,8 @@ CREATE TABLE public.maintenance_records (
     biomass_yield_kg numeric(10,2),
     system_generated boolean DEFAULT false NOT NULL,
     attested_by_id bigint,
-    attested_at timestamp(6) without time zone
+    attested_at timestamp(6) without time zone,
+    edited_by_ids bigint[] DEFAULT '{}'::bigint[] NOT NULL
 );
 
 
