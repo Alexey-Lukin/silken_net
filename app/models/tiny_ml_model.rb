@@ -180,8 +180,9 @@ class TinyMlModel < ApplicationRecord
     clamped = percentage.to_i.clamp(1, 100)
 
     transaction do
-      # Деактивуємо застарілі знання для цієї породи
-      self.class.where(tree_family_id: tree_family_id).active.update_all(is_active: false)
+      # Деактивуємо застарілі знання для цієї породи. ⛔ Не себе: на наступній хвилі прапорець у памʼяті вже true, тож
+      # `update!` його не допише, і модель вимкнула б власним розгортанням саму себе.
+      self.class.where(tree_family_id: tree_family_id).active.where.not(id: id).update_all(is_active: false)
       update!(is_active: true, rollout_percentage: clamped)
 
       Rails.logger.info "🧠 [TinyML] Модель #{version} активована (#{clamped}%). Готовність до OTA-дифузії."
