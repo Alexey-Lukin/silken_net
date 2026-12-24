@@ -1681,6 +1681,16 @@ end
         expect(metric).to have_received(:observe).with(be_within(1).of(7200)).once
       end
 
+      # Мітки дерева гістограма не має, тож вузол називає ЛИШЕ лог — а прод пише від warn, і Cloud Logging нижчого
+      # не приймає (06_03 §3.2): на info слід коми не мав би адреси.
+      it "names the node at a level production actually writes" do
+        allow(Rails.logger).to receive(:warn)
+
+        call_at(coma_frame(fc: 60))
+
+        expect(Rails.logger).to have_received(:warn).with(a_string_including("[FW.49]", tree.did))
+      end
+
       # [ARCH.59 · сестра ліку 2] Від прийому до прийому: обробка годиною пізніше не додає години до сліду.
       it "measures the gap to THIS envelope's reception, not to its processing" do
         travel_to(now + 3600) do

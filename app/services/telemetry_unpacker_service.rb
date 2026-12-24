@@ -245,7 +245,8 @@ class TelemetryUnpackerService < ApplicationService
       next unless gap.positive?
 
       SilkenNet::Metrics::TELEMETRY_COMA_TRACE_GAP.observe(gap)
-      Rails.logger.info "[FW.49] Слід коми: #{did} — сирий delta_t = сентинел при відомому часі й виміряній EMA, " \
+      # `warn`: мітки дерева гістограма не має, а нижчого рівня прод не пише (06_03 §3.2).
+      Rails.logger.warn "[FW.49] Слід коми: #{did} — сирий delta_t = сентинел при відомому часі й виміряній EMA, " \
                         "від попереднього прийому #{gap.round} с"
     end
   end
@@ -273,9 +274,10 @@ class TelemetryUnpackerService < ApplicationService
     end
   end
 
-  # Гістограма — розподіл без атрибуції (мітка дерева неможлива за кардинальністю), тож вузол називає лог:
-  # лише на ненульовому відхиленні, щоб чесний вузол у сталому каденсі не шумів (зі зсувом періоду WUT —
-  # ⚖️ 2026-12-19, 03_01 §1.10 — пробудження без кадру шумітимуть і в чесного; строгість — 00_07 SEC.42).
+  # Гістограма — розподіл без атрибуції (мітка дерева неможлива за кардинальністю). Лог нижче називає вузол лише на
+  # ненульовому відхиленні й свідомо рівня info: зі зсувом періоду WUT (⚖️ 2026-12-19, 03_01 §1.10) пробудження
+  # без кадру шумітимуть і в чесного. Прод info за замовчуванням не пише (06_03 §3.2) — там вузол знаходять
+  # запитом по рядках. Строгість — 00_07 SEC.42.
   def observe_ema_deviation(frame, prev, deviation)
     SilkenNet::Metrics::TELEMETRY_EMA_RECURRENCE_DEVIATION
       .observe(deviation.abs, labels: { side: Telemetry::EmaRecurrence.side(deviation) })
