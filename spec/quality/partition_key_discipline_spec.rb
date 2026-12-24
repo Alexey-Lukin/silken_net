@@ -94,6 +94,11 @@ RSpec.describe "partition-key discipline [S6.16]" do # rubocop:disable RSpec/Des
   # вимагається декларація: дешево (виклики одиничні) і форсує саме те питання.
   let(:reload_declarations) do
     {
+      "app/workers/gateway_staleness_sweep_worker.rb" => {
+        calls: 2, model: "Gateway",
+        why: "gateways НЕ партиційована (db/structure.sql) — `return_to_service!` скидає незбережену мітку живості",
+        back: :none
+      },
       "app/workers/stuck_sent_anchor_sweeper_worker.rb" => {
         calls: 1, model: "EthereumAnchor",
         why: "ethereum_anchors НЕ партиційована (db/structure.sql) — plain .reload тут коректний",

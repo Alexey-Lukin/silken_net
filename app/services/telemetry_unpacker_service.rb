@@ -1195,7 +1195,7 @@ class TelemetryUnpackerService < ApplicationService
       # [ARCH.109] Перший рядок непідписаного батча — єдиний доказ, що почули саме цю Королеву (підписаний
       # штампує воркер за підписом). Тут, а не після циклу: аварійний протокол питає `Gateway#online?`
       # сповіщенням ЦЬОГО Ж кадру, і перша пожежа після тиші лишилась би без наказів.
-      @gateway&.mark_seen!(at: @received_at) if @committed.zero? && !@gateway_attested
+      @gateway&.heard!(at: @received_at) if @committed.zero? && !@gateway_attested
 
       # ⛔ [ARCH.84, ⚖️ 2026-08-16] Тут стояв `update_health_streak!` — `UPDATE trees`
       # на КОЖЕН chunk, поверх `mark_seen!` того ж рядка, з row-lock до кінця

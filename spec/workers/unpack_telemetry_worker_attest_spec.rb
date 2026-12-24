@@ -302,6 +302,18 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       end
     end
 
+    # [ARCH.75] Мовчазну Королеву підпис повертає в стрій ДО розпакування: сповіщення кадрів цього ж батча
+    # питають її стан (протокол відмовляє `faulty`), тож повернення після них спізнилось би на цілу пожежу.
+    it "повертає мовчазну Королеву в стрій до розпакування батча" do
+      gateway.update_columns(state: Gateway.states[:faulty], last_seen_at: 2.hours.ago)
+      state_at_unpack = nil
+      allow(TelemetryUnpackerService).to receive(:call) { state_at_unpack = gateway.reload.state; committed_summary }
+
+      described_class.new.perform(encoded, "10.0.0.1", gateway.uid)
+
+      expect(state_at_unpack).to eq("idle")
+    end
+
     it "відкидає replay того самого підписаного батча (nonce)" do
       described_class.new.perform(encoded, "10.0.0.1", gateway.uid)
       described_class.new.perform(encoded, "10.0.0.1", gateway.uid)

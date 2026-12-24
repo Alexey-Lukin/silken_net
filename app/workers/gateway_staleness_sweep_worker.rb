@@ -74,6 +74,22 @@ class GatewayStalenessSweepWorker
     )
   end
 
+  # [ARCH.75] Нога (2) для ОДНІЄЇ Королеви в мить доказу, що її чути (`Gateway#heard!`); прохід лишається
+  # підстраховкою. `reload` несучий: після `mark_seen!` рядок у памʼяті несе власну мітку незбереженою, і
+  # `recover!` записав би її повз `GREATEST` — позаду новішої. Savepoint — бо кличуть і з транзакції рядка
+  # телеметрії; rescue — бо хворий рядок шлюзу не сміє коштувати батча.
+  def self.return_to_service!(gateway)
+    gateway.reload.with_lock(requires_new: true) do
+      if gateway.faulty? && gateway.online?
+        gateway.recover!
+        new.send(:resolve_comms_alerts, gateway)
+      end
+    end
+  rescue ActiveRecord::RecordInvalid, AASM::InvalidTransition => e
+    Rails.logger.error "🛑 [ARCH.75] Королеву #{gateway.uid} чути, але в стрій не повернено: #{e.message}"
+    gateway.reload
+  end
+
   private
 
   # [FW.60] Писач `Ota::PackageStore` номер два — прогрів на промаху для кожної

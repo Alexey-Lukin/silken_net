@@ -80,6 +80,46 @@ RSpec.describe "Telemetry ingestion pipeline end-to-end" do
     end
   end
 
+  # [ARCH.75] Один годинний флаш не доїхав → дві години тиші проти вікна живості 77 хв → свіп оголосив Королеву
+  # мовчазною. Наступний її батч і приносить пожежу, а стан зняв би лише свіп за ≤ 5 хв. Аварійний протокол тут
+  # СПРАВЖНІЙ: доти пін стабив диспетчер і питав лише `online?`, тож відмови за станом не бачив.
+  describe "the first fire after a missed flush" do
+    let(:gateway) { create(:gateway, cluster: cluster, state: :active, last_seen_at: 2.hours.ago) }
+    let(:queen_key) { create(:hardware_key, device_uid: gateway.uid).binary_key }
+
+    before do
+      allow(EmergencyResponseService).to receive(:call).and_call_original
+      allow(SilkenNet::Attractor).to receive(:calculate_z_from_state).and_return([ 25.0, 0.1, 0.2, 25.0 ])
+      tree = create(:tree, did: "SNET-0000ABCD", cluster: cluster, tree_family: tree_family)
+      create(:hardware_key, device_uid: tree.did, aes_key_hex: SecureRandom.hex(16).upcase)
+      create(:actuator, :fire_siren, gateway: gateway)
+      create(:actuator, :water_valve, gateway: gateway)
+      GatewayStalenessSweepWorker.new.perform # faulty + queen_offline
+    end
+
+    def uplink!(did_hex:)
+      chunk = build_chunk(did_hex, -70, 3300, 80, 0, 120, 10, 5) # 80 °C
+      UnpackTelemetryWorker.new.perform(Base64.strict_encode64(encrypt_queen_batch(chunk, key: queen_key)),
+                                        "10.0.0.7", gateway.uid, Time.current.utc.iso8601)
+    end
+
+    it "gets the siren and the valve — the Queen we have just heard is back in service before the alert" do
+      uplink!(did_hex: "0000ABCD")
+
+      expect(ActuatorCommand.distinct.pluck(:command_payload)).to contain_exactly("ACTIVATE_SIREN", "OPEN_VALVE")
+      expect(gateway.reload).to be_idle
+      expect(EwsAlert.alert_type_queen_offline.sole).to be_status_resolved
+      expect(EwsAlert.where(message_key: "emergency_response_gateway_faulty")).to be_empty
+    end
+
+    it "keeps her out of service when no row of the batch proved it was her" do
+      uplink!(did_hex: "0000FFFF") # чужий DID — жодного рядка
+
+      expect(gateway.reload).to be_faulty
+      expect(EwsAlert.alert_type_queen_offline.sole).to be_status_active
+    end
+  end
+
   describe "telemetry triggers alert dispatch" do
     let!(:tree) { create(:tree, cluster: cluster, tree_family: tree_family) }
 

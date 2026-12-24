@@ -105,6 +105,60 @@ RSpec.describe Gateway, type: :model do
     end
   end
 
+  # [ARCH.75] Штамп + повернення в стрій у мить доказу. Правило «`faulty` відмовляє» не міняється —
+  # коротшає сам стан (наскрізний пін — `telemetry_ingestion_pipeline_spec`).
+  describe "#heard!" do
+    it "returns a Queen declared silent to service and closes her comms alerts only" do
+      gateway = create(:gateway, state: :faulty, last_seen_at: 3.hours.ago)
+      own = create(:ews_alert, cluster: gateway.cluster, tree: nil, alert_type: :queen_offline, message_params: { uid: gateway.uid })
+      neighbour = create(:ews_alert, cluster: gateway.cluster, tree: nil, alert_type: :queen_offline, message_params: { uid: "SNET-Q-00000009" })
+
+      gateway.heard!
+
+      expect(gateway).to be_idle
+      expect(own.reload).to be_status_resolved
+      expect(neighbour.reload).to be_status_active
+    end
+
+    # Батч, що пролежав у черзі довше за вікно, живості «зараз» не доводить: та сама межа, що в скоупі свіпу.
+    it "does not return her on a stamp older than the liveness window" do
+      gateway = create(:gateway, state: :faulty, last_seen_at: 5.hours.ago)
+
+      gateway.heard!(at: 3.hours.ago)
+
+      expect(gateway.reload).to be_faulty
+    end
+
+    # Стан, поставлений людиною, сигналом не знімається.
+    it "leaves a gateway in maintenance where the human put it" do
+      gateway = create(:gateway, state: :maintenance, last_seen_at: 3.hours.ago)
+
+      expect { gateway.heard! }.not_to change { gateway.reload.state }
+    end
+
+    # Рядок у памʼяті несе свою мітку незбереженою, а `recover!` зберігає весь рядок.
+    it "does not roll back a newer stamp another batch has already written" do
+      gateway = create(:gateway, state: :faulty, last_seen_at: 3.hours.ago)
+      newer = 1.minute.ago
+      described_class.where(id: gateway.id).update_all(last_seen_at: newer)
+
+      gateway.heard!(at: 10.minutes.ago)
+
+      expect(gateway.reload).to be_idle
+      expect(gateway.last_seen_at).to be_within(1.second).of(newer)
+    end
+
+    # Повернення — побічна дія прийому: його збій не сміє коштувати батча. Свіп лишається підстраховкою.
+    it "does not cost the batch when the return itself fails" do
+      gateway = create(:gateway, state: :faulty, last_seen_at: 3.hours.ago)
+      described_class.where(id: gateway.id).update_all(config_sleep_interval_s: 1) # рядок, що не проходить валідацію
+
+      expect { gateway.heard! }.not_to raise_error
+      expect(gateway.reload).to be_faulty
+      expect(gateway.last_seen_at).to be_within(5.seconds).of(Time.current)
+    end
+  end
+
   describe "#online?" do
     it "returns false when last_seen_at is nil" do
       gateway = build(:gateway, last_seen_at: nil)

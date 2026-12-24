@@ -130,7 +130,7 @@ class UnpackTelemetryWorker
       # саме цю Королеву: чинний підпис тут або, для L0, рядок, що ліг (нижче). ⛔ Не вище: доти штамп стояв
       # до перевірки, і три байти від будь-кого «оживляли» мертвий шлюз — гасили сторож тиші (`queen_offline`)
       # і сходились за «залізо підтвердило» (`MaintenanceRecord#hardware_pulse_confirmed?`).
-      gateway.mark_seen!(new_ip: sender_ip, at: @received_at) if verdict == :attested
+      gateway.heard!(new_ip: sender_ip, at: @received_at) if verdict == :attested
       binary_payload = binary_payload.byteslice(
         QATT_HEADER_LEN, binary_payload.bytesize - QATT_HEADER_LEN - QATT_SIG_LEN
       )
@@ -180,7 +180,7 @@ class UnpackTelemetryWorker
                                             received_at: @received_at)
     # [ARCH.109] L0: підпису немає, тож доказ — закомічений рядок. Час уже проштампував розпакувальник
     # (першим рядком, до сповіщень кадру); тут — IP і рядок у памʼяті, який читає зведення нижче.
-    gateway.mark_seen!(new_ip: sender_ip, at: @received_at) if !gateway_attested && summary.committed.positive?
+    gateway.heard!(new_ip: sender_ip, at: @received_at) if !gateway_attested && summary.committed.positive?
 
     # ⚡ [СИНХРОНІЗАЦІЯ]: Трансляція ЗВЕДЕННЯ конверта в Матрицю (UI).
     # 🔴 [UI.16] Виклик СТОЯВ ТУТ ВИЩЕ — перед розпакуванням, — і саме тому [UI.4]
