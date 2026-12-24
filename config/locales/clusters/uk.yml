@@ -14,6 +14,7 @@ uk:
       alerts:
         empty: Активних тривог немає.
         heading: Активні загрози
+        view_all: Усі тривоги сектора →
       doors:
         actuators: Актуатори й аварійна зупинка →
         trees: Дерева сектора →
@@ -34,6 +35,7 @@ uk:
         view_on_map: Переглянути на карті →
       header:
         eyebrow: Матриця кластера
+      shown: показано %{shown} з %{total}
       vitals:
         active_trees: Активні дерева
         env_config: Конфігурація середовища

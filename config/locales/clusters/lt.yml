@@ -14,6 +14,7 @@ lt:
       alerts:
         empty: Aktyvių įspėjimų nėra.
         heading: Aktyvios grėsmės
+        view_all: Visi sektoriaus įspėjimai →
       doors:
         actuators: Aktuatoriai ir avarinis stabdymas →
         trees: Sektoriaus medžiai →
@@ -34,6 +35,7 @@ lt:
         view_on_map: Žiūrėti žemėlapyje →
       header:
         eyebrow: Klasterio matrica
+      shown: rodoma %{shown} iš %{total}
       vitals:
         active_trees: Aktyvūs medžiai
         env_config: Aplinkos konfigūracija

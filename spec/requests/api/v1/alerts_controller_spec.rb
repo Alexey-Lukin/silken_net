@@ -288,6 +288,15 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       expect(Nokogiri::HTML(response.body).at_css("a[rel=next]")["href"]).to eq("/alerts?page=2&severity=critical")
     end
 
+    # Рівень — інша вісь, ніж кластер: чип, що мовчки скидав кластер, показував би тривоги чужих секторів під тим самим заголовком.
+    it "чипи рівня лишають список у межах того самого кластера" do
+      get "/alerts", params: { cluster_id: own_cluster.id, severity: "medium" }, headers: html_headers
+
+      chips = Nokogiri::HTML5(response.body).css("main a[href^='/alerts?']").map { |chip| Rack::Utils.parse_query(URI(chip["href"]).query) }
+      expect(chips).to include({ "cluster_id" => own_cluster.id.to_s, "severity" => "critical" }, { "cluster_id" => own_cluster.id.to_s })
+      expect(chips).to all(include("cluster_id" => own_cluster.id.to_s))
+    end
+
     it "масив кластерів не звужує список і не каже, що звузив" do
       neighbour = create(:ews_alert, :drought, cluster: create(:cluster, organization: organization))
 

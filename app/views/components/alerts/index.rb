@@ -85,13 +85,14 @@ module Alerts
           p(class: "text-xs text-gaia-text-muted mt-1") { t(".subtitle") }
         end
         div(class: "flex flex-wrap gap-2") do
+          # Рівень — окрема вісь: решту фільтрів (кластер, статус) чип лишає, а скидає їх усі `FilterNotice` нижче.
           a(
-            href: alerts_path,
+            href: alerts_path(**@filters.except(:severity)),
             class: filter_link_classes
           ) { t(".filter_all") }
           FILTER_SEVERITIES.each do |s|
             a(
-              href: alerts_path(severity: s),
+              href: alerts_path(**@filters, severity: s),
               aria_current: (@filters[:severity] == s ? "true" : nil),
               class: filter_link_classes
             ) { t("alerts.index.filter_#{s}") }

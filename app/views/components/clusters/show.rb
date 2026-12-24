@@ -6,8 +6,10 @@ module Clusters
     # All data must be pre-loaded in the controller — no fallback queries.
     #
     # @param cluster [Cluster] must respond to :name, :region, :health_index
-    # @param gateways [Array<Gateway>] pre-loaded gateways for this cluster
-    # @param recent_alerts [Array<EwsAlert>] pre-loaded unresolved alerts
+    # @param gateways [Array<Gateway>] pre-loaded gateways for this cluster — перші з них, до стелі таблиці
+    # @param gateways_total [Integer] скільки їх Є: розмір зрізаної вибірки їх не міряє [UI.4]
+    # @param recent_alerts [Array<EwsAlert>] pre-loaded unresolved alerts — спершу критичні, до стелі панелі
+    # @param alerts_total [Integer] скільки активних Є
     # @param health_measured [Integer, nil] скільки живих дерев сектора заговорило за добу, з якої пораховано `health_index`
     # @param health_total [Integer, nil] скільки їх усього живих; пара — підстава під `health_index`,
     #   і лише під ЧИСЛОМ: з E.64 (Б) інсайт буває без стресу, тож «не виміряно» підстави не має
@@ -22,14 +24,17 @@ module Clusters
     # ⊕ [ARCH.123] Панель договору NaaS (`active_contract:`) знято разом із договором (⚖️ 2026-12-20).
     # @param heard [Boolean] чи чути сектор зараз (`Cluster.heard`) — теж без дефолту
     # @param current_user [User, nil] актор — лише для дверей до актуаторів [UI.6]; `nil` fail-CLOSED
-    def initialize(cluster:, gateways:, recent_alerts:, health_measured:, health_total:, heard:, current_user: nil)
+    def initialize(cluster:, gateways:, gateways_total:, recent_alerts:, alerts_total:, health_measured:, health_total:,
+                   heard:, current_user: nil)
       raise ArgumentError, "cluster must respond to :name" unless cluster.respond_to?(:name)
 
       @cluster = cluster
       @gateways = gateways
+      @gateways_total = gateways_total
       @health_measured = health_measured
       @health_total = health_total
       @recent_alerts = recent_alerts
+      @alerts_total = alerts_total
       @heard = heard
       @current_user = current_user
     end
@@ -101,7 +106,7 @@ module Clusters
           vital_block(t(".vitals.health_index"), measured_percent(@cluster.health_index),
                       sub: (measurement_coverage(@health_measured, @health_total) unless @cluster.health_index.nil?))
           vital_block(t(".vitals.active_trees"), @cluster.total_active_trees.to_s)
-          vital_block(t(".vitals.queen_gateways"), @gateways.size.to_s)
+          vital_block(t(".vitals.queen_gateways"), @gateways_total.to_s)
         end
         # [SEC.37] Зона ділянки — обовʼязкова колонка, тож блок рендериться завжди: це в ній
         # лісник, засвідчувач і аудитор читають моменти записів обслуговування.
@@ -137,7 +142,7 @@ module Clusters
 
     def render_gateways_table
       div(class: "border border-gaia-border bg-gaia-surface overflow-x-auto w-full") do
-        h3(class: "p-4 text-tiny uppercase tracking-widest text-gaia-text-muted border-b border-gaia-border") { t(".gateways.heading") }
+        div(class: "p-4 border-b border-gaia-border") { panel_heading(t(".gateways.heading"), @gateways.size, @gateways_total) }
         table(role: "table", class: "w-full text-left font-mono text-tiny") do
           thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-micro tracking-widest") do
             tr do
@@ -169,7 +174,7 @@ module Clusters
 
     def render_alerts_panel
       div(class: "p-6 border border-gaia-border bg-gaia-surface") do
-        h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted mb-4") { t(".alerts.heading") }
+        div(class: "mb-4") { panel_heading(t(".alerts.heading"), @recent_alerts.size, @alerts_total) }
         # ⚡ [СИНХРОНІЗАЦІЯ]: alerts_list — ВЛАСНИЙ якір списку цієї сторінки, а
         # НЕ приймач броадкасту. Обидва продюсери `EwsAlert` шлють сигнал
         # (`broadcast_refresh_later_to`), тож сторінка переграє власний запит і
@@ -182,7 +187,11 @@ module Clusters
                   div(class: tokens("h-2 w-2 rounded-full", alert_severity_class(alert)))
                   # Через TextFormatter, як `Alerts::Row` — інакше тут жила б
                   # друга деривація тієї самої мітки (див. `04_04 §12.14`).
-                  span(class: "text-gaia-text uppercase") { TreeChronicle::TextFormatter.alert_title(alert) }
+                  a(
+                    href: alert_path(alert),
+                    class: "text-gaia-text uppercase hover:text-gaia-primary-strong transition-colors " \
+                           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong"
+                  ) { TreeChronicle::TextFormatter.alert_title(alert) }
                 end
                 span(class: "text-gaia-text-muted") { moment_label(alert.occurred_at, zone: @cluster.time_zone) }
               end
@@ -191,6 +200,15 @@ module Clusters
             p(class: "text-compact text-gaia-text italic") { t(".alerts.empty") }
           end
         end
+        div(class: "mt-6 flex") { door(alerts_path(cluster_id: @cluster.id), t(".alerts.view_all")) } if @recent_alerts.any?
+      end
+    end
+
+    # Стелю списку називає сам його заголовок.
+    def panel_heading(title, shown, total)
+      div(class: "flex flex-wrap items-baseline justify-between gap-3") do
+        h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { title }
+        p(class: "text-micro font-mono text-gaia-text-muted") { t(".shown", shown: shown, total: total) } if shown < total
       end
     end
 

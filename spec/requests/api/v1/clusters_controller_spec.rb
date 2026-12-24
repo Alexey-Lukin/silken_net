@@ -169,6 +169,32 @@ RSpec.describe Api::V1::ClustersController, type: :request do
       expect(rows.first).to include("Fire Detected")
     end
 
+    # Стеля за самим часом ховала пожежу за пʼятьма дрібними збоями: шапка казала «загрозу виявлено», а знайти її
+    # звідси було ніяк.
+    it "keeps an older fire above newer small faults, names the cut and leads to every alert of the sector" do
+      fire = create(:ews_alert, :fire, cluster: own_cluster, tree: nil, created_at: 3.hours.ago)
+      faults = create_list(:ews_alert, 5, cluster: own_cluster, tree: nil, severity: :low, alert_type: :firmware_fault)
+
+      get "/clusters/#{own_cluster.id}", headers: html_headers
+
+      panel = Nokogiri::HTML5(response.body).at_css("#alerts_list").parent
+      expect(panel.css("#alerts_list > div").map { |row| row["id"] })
+        .to eq([ fire, *faults.last(4).reverse ].map { |alert| "ews_alert_#{alert.id}" })
+      expect(panel.css("#alerts_list a").map { |link| link["href"] }).to include("/alerts/#{fire.id}")
+      expect(panel.text).to include("5 of 6 shown")
+      expect(panel.css("a").map { |link| link["href"] }).to include("/alerts?cluster_id=#{own_cluster.id}")
+    end
+
+    it "counts every Queen of the sector, not only those the table has room for" do
+      Prosopite.pause { create_list(:gateway, 51, cluster: own_cluster) }
+
+      get "/clusters/#{own_cluster.id}", headers: html_headers
+
+      page = Nokogiri::HTML5(response.body)
+      expect(page.css("p").find { |label| label.text == "Queen Gateways" }.next_element.text).to eq("51")
+      expect(page.text).to include("50 of 51 shown")
+    end
+
     # 🔴 [ARCH.84] Проводка пари покриття доводиться ЛИШЕ тут: компонентна спека
     # рендерить повз маршрутизатор І повз викликача, тож вона однаково зелена і
     # тоді, коли контролер узагалі не шукає інсайту (`04_06 §B.2` BP #14).
