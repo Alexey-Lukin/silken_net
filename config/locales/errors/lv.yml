@@ -34,6 +34,7 @@ lv:
             photos:
               required_for_action_type: nepieciešamas 'repair' un 'installation' darbību veidiem (Uzticības protokols)
               required_for_biomass_claim: nepieciešamas biomasas izņemšanas pieteikumam — tā apliecinājums neatgriezeniski pasludina koku par mirušu (Uzticības protokols)
+              storage_unavailable: "— fotogrāfiju krātuve neatbildēja, tāpēc ieraksts nav saglabāts; pievienojiet kadrus vēlreiz un atkārtojiet"
         tiny_ml_model:
           attributes:
             accuracy_score:

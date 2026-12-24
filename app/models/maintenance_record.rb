@@ -371,6 +371,14 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
     attested_by_id.present?
   end
 
+  # 🔴 [SEC.28] Збереження з форми: фото — у сховище ДО рядка. Гем вантажить його після коміту, тож
+  # збій сховища лишав запис із вкладенням без файлу: вимогу фото виконано, а замок доказу не дає
+  # прибрати порожнечу. Спершу валідації — неперевірене у сховище не пишуть [SEC.27]; збій — помилка
+  # на полі фото, запису немає. ⚠️ Ціна: не ляже рядок уже після завантаження — файл лишиться без рядка.
+  def save_with_evidence
+    valid? && upload_pending_photos && save
+  end
+
   # [ARCH.59] Постановка зцілення ("М'яз зцілення", NAM-ŠID Healing: актуатори, життєвий цикл дерева,
   # закриття EwsAlert) — один дім для колбека й свіпу `EcosystemHealingSweepWorker`, тому публічний.
   # 🔴 Виняток нагору не йде: рядок уже закомічено, і збій Redis показав би лісникові 500 на
@@ -479,6 +487,20 @@ rescue StandardError => e
   # 👤-оператором у полі, заради оновлення чужого екрана.
   Rails.logger.warn "📡 [UI.4] broadcast_maintenance_signal ##{id}: #{e.message}"
 end
+
+  # Список незавантажених гем тримає у зміні вкладення; спорожнений тут, він не вантажиться вдруге
+  # після коміту. `pending_uploads` — не публічний API: зміну в гемі ловить request-спека.
+  def upload_pending_photos
+    uploads = attachment_changes["photos"].try(:pending_uploads) || []
+    uploads.each(&:upload)
+    uploads.clear
+    true
+  rescue StandardError => e
+    Rails.logger.error "🛑 [SEC.28] Сховище не прийняло фото запису обслуговування (#{e.class}: #{e.message}) — запис не збережено."
+    Sentry.capture_exception(e)
+    errors.add(:photos, :storage_unavailable)
+    false
+  end
 
   # Trust Protocol: ремонт і монтаж без фото — не proof of care, а просто слова.
   # Платформа камери не має, тому її власні записи звільнені — і саме тому

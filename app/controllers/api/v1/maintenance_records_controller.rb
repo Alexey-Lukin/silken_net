@@ -355,7 +355,7 @@ module Api
       # `after_commit` вкладення, повз нашу мітку зцілення. 500 тут означав би другий запис про ту
       # саму роботу. ⚠️ Дзеркальної копії (GCS) такого кадру не доробить ніхто — слід лише в лозі.
       def save_record
-        @record.save
+        @record.save_with_evidence
       rescue RedisClient::Error => e
         raise unless @record.persisted?
 

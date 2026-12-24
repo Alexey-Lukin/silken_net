@@ -391,6 +391,68 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
     end
   end
 
+  # 🔴 Гем вантажить файл ПІСЛЯ коміту рядка, тож збій сховища лишав «Ремонт» із вкладенням без файлу:
+  # вимогу фото виконано, замок доказу не дає прибрати порожнечу, а лісник бачить 500 і подає вдруге.
+  describe "the photo reaches the storage before the record exists" do
+    let(:html_headers) { headers.merge("Accept" => "text/html") }
+    let(:service) { ActiveStorage::Blob.service }
+    let(:repair) do
+      { maintainable_type: "Tree", maintainable_id: own_tree.id, action_type: "repair",
+        performed_at: 1.hour.ago.iso8601, notes: "Sensor pod reseated after the storm." }
+    end
+
+    def photo(content_type: "image/jpeg")
+      Rack::Test::UploadedFile.new(StringIO.new("field photo"), content_type, original_filename: "field.jpg")
+    end
+
+    def submit(attributes)
+      post "/maintenance_records", params: { maintenance_record: attributes }, headers: html_headers
+    end
+
+    it "files no record when the storage is down, and says why" do
+      allow(service).to receive(:upload).and_raise(Errno::ECONNREFUSED)
+
+      expect { submit(repair.merge(photos: [ photo ])) }.not_to change(MaintenanceRecord, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include(ERB::Util.html_escape(
+        I18n.t("activerecord.errors.models.maintenance_record.attributes.photos.storage_unavailable")
+      ))
+      expect(EcosystemHealingWorker).not_to have_received(:perform_async)
+    end
+
+    it "keeps an edited record as it was when the storage is down" do
+      record = create(:maintenance_record, user: forester, maintainable: own_tree)
+      allow(service).to receive(:upload).and_raise(Errno::ECONNREFUSED)
+
+      patch "/maintenance_records/#{record.id}", headers: html_headers,
+            params: { maintenance_record: { notes: "Reworded with the photo attached.", photos: [ photo ] } }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(record.reload.photos).to be_empty
+      expect(record.notes).not_to eq("Reworded with the photo attached.")
+    end
+
+    it "uploads a filed photo once and can read it back" do
+      allow(service).to receive(:upload).and_call_original
+
+      submit(repair.merge(photos: [ photo ]))
+
+      expect(service).to have_received(:upload).once
+      expect(MaintenanceRecord.last.photos.first.download).to eq("field photo")
+    end
+
+    # Порядок несучий: валідації — ПЕРЕД сховищем, інакше туди писали б неперевірені файли [SEC.27].
+    it "sends nothing to the storage from a record that does not validate" do
+      allow(service).to receive(:upload).and_call_original
+
+      submit(repair.merge(photos: [ photo(content_type: "application/pdf") ]))
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(service).not_to have_received(:upload)
+    end
+  end
+
   describe "PATCH /maintenance_records/:id/verify" do
     let(:record) do
       MaintenanceRecord.create!(
