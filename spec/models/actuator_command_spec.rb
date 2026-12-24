@@ -291,6 +291,18 @@ RSpec.describe ActuatorCommand, type: :model do
 
       expect(other_pending.reload.status).to eq("issued")
     end
+
+    # Порядок «COMMIT · COMMIT · UPDATE · UPDATE» двох операторів: спільна транзакція ставить обидва коміти перед
+    # усім, що модель робить після коміту.
+    it "keeps the later STOP alive when both commits land before either cancellation" do
+      queued = create(:actuator_command, actuator: actuator, command_payload: "OPEN", duration_seconds: 60)
+
+      first, second = described_class.transaction do
+        Array.new(2) { create(:actuator_command, actuator: actuator, command_payload: "STOP", duration_seconds: 1) }
+      end
+
+      expect([ queued, first, second ].map { _1.reload.status }).to eq(%w[failed failed issued])
+    end
   end
 
   # =========================================================================
@@ -706,15 +718,27 @@ RSpec.describe ActuatorCommand, type: :model do
 
     it "records a bulk override-cancellation as one aggregate row (update_all bypasses callbacks)" do
       command = create(:actuator_command, status: :issued)
-      create(:actuator_command, actuator: command.actuator, status: :issued)
       AuditLogWorker.jobs.clear
 
-      expect { command.send(:cancel_pending_for_actuator!) }
-        .to change { AuditLogWorker.jobs.size }.by(1)
+      stop = create(:actuator_command, actuator: command.actuator, command_payload: "STOP", duration_seconds: 1)
 
-      attrs = AuditLogWorker.jobs.last["args"].first
+      attrs = AuditLogWorker.jobs.sole["args"].first
       expect(attrs["action"]).to eq("actuator_bulk_cancelled")
-      expect(attrs["metadata"]).to include("cancelled_count" => 1)
+      expect(attrs["metadata"]).to include("cancelled_count" => 1, "override_command_id" => stop.id)
+    end
+
+    # Скасування відкочується разом зі STOP, а джоба аудиту — ні.
+    it "leaves neither the cancellation nor its trace when the STOP rolls back" do
+      command = create(:actuator_command, status: :issued)
+      AuditLogWorker.jobs.clear
+
+      described_class.transaction do
+        create(:actuator_command, actuator: command.actuator, command_payload: "STOP", duration_seconds: 1)
+        raise ActiveRecord::Rollback
+      end
+
+      expect(command.reload.status).to eq("issued")
+      expect(AuditLogWorker.jobs).to be_empty
     end
   end
 end
