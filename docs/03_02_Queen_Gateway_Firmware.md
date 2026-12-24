@@ -360,7 +360,8 @@ HAL_CRYP_Init(&hcryp);                     // відмова → RCC-reset AES �
 >   SIM7070G, не міряно (за мануалом — `ERROR`).
 > - **[FW.60] Сокет.** `AT+CAOPEN=<cid 0-12>,<pdp>,"UDP","<host≤64>",<port>` → `CASEND` ≤ 1459 Б (промпт `>` — голий,
 >   без `\n`, читається посимвольно) → URC `+CADATAIND: <cid>` → `AT+CARECV=<cid>,≤1459` віддає **сирі** (не hex)
->   лічені байти, повнорозмірний PDU одним читанням → `CACLOSE`.
+>   лічені байти, повнорозмірний PDU одним читанням → `CACLOSE`. Адресу відправника модем додає в цей рядок лише за
+>   `AT+CASRIP=1` (V1.03 §5.2.37, NO_SAVE; форма — V1.04 §12.2.6); ми його не вмикаємо, і розбір її не чекає.
 >   `CASERVER` (UDP/TCP listen) у модемі є, але мережево мертвий за CGNAT (спостережена адреса шлюза = egress —
 >   [`04_01`](04_01_Data_Models_and_Entities)). Модемний DTLS-PSK (`CASSLCFG`+`PSKTABLE`) відхилено: ключ у модем і PSK
 >   plaintext'ом в AT — проти Zero-Trust.

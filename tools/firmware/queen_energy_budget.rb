@@ -29,7 +29,8 @@ PARAMS = {
   # ── споживачі (canonical-джерела в коментарях) ────────────────────────────
   mcu_ma: 7.0,             # STM32WLE5JC continuous RX @3.3V (02_05 §2.1)
   mcu_v: 3.3,
-  modem_idle_ma: 10.0,     # SIM7070G idle @3.7V (datasheet; PSM/eDRX знизить — bench)
+  modem_idle_ma: 10.0,     # SIM7070G idle @3.7V — ПРИПУЩЕННЯ: даташит (HD V1.05, Table 37) без PSM і сну дає
+  # 14 (NB-IoT) і 18 (CAT-M1), а PSM вимкнено; міняти разом із рядком BMS — 00_07 HW.15
   modem_v: 3.7,
   tx_sessions_per_day: 24, # CoAP flush 1×/год
   tx_session_s: 30.0,      # LTE-M сесія з RRC-хвостом, не чиста TX-мить

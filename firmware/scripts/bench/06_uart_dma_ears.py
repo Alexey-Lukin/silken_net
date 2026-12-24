@@ -50,7 +50,7 @@ PLAN = """\
    (ELF потрібен заради адрес static-символів uart_rx_wraps/uart_rx_buf;
    stripped образ → задай --addr-wraps/--addr-buf руками з map-файлу.)
 4. Вердикт ✅ ROUTE/FEED/WRAP/BOUNDARY → закрити 👤 DMA-частину 00_07 FW.3;
-   реальні таймінги SIM7070G — окремо, RUNBOOK 5.1/5.2 (minicom).
+   реальні таймінги SIM7070G — окремо, RUNBOOK 5.1/5.2.
 """
 
 
