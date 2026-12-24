@@ -390,6 +390,7 @@ module Api
       # `organization: nil` — системний ланцюг, дім спільних довідників. Нічого не змінилось — сліду немає.
       def save_with_trail(record, action:, organization:)
         record.class.transaction do
+          AuditLog.lock_chain!(organization&.id) # до `save`: нова назва тримає рядок організації, якого просить решта писачів
           saved = record.save
           fields = record.saved_changes.keys.without("id", "created_at", "updated_at") + record.attachment_changes.keys
           if saved && fields.any?
