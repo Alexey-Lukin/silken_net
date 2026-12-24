@@ -30,30 +30,19 @@ class DashboardEventRowPreview < Lookbook::Preview
 
   private
 
-  # 🔴 [TEST.12] `.allocate`, а НЕ `OpenStruct` з перевизначеним `is_a?`.
+  # 🔴 [TEST.12] Реальні незбережені записи, а НЕ `OpenStruct` з перевизначеним `is_a?`.
   # `EventRow` диспетчеризує типи через `case/when`, тобто через `Module#===`, який
   # Ruby-рівневого `is_a?` не бачить узагалі — перевірено рантаймом: override віддає
   # `true`, а `case` усе одно йде в `else`. Наслідок був не теоретичний: усі три
   # «типізовані» сценарії рендерили нейтральний `system_pulse`, тобто превʼю брехало
-  # рівно тому глядачеві, заради якого існує. `.allocate` обходить ініціалізацію
-  # ActiveRecord, зберігаючи класову ідентичність (той самий хід, що в `event_row_spec`).
+  # рівно тому глядачеві, заради якого існує.
   def mock_ews_alert
-    cluster = OpenStruct.new(name: "Carpathian-9")
-    alert = EwsAlert.allocate
     # Реальне значення enum'а, не display-рядок: із «Thermal Anomaly» компонент
     # їхав fail-open гілкою `humanize` — дефект, замаскований дефектом вище.
-    alert.define_singleton_method(:alert_type) { "fire_detected" }
-    alert.define_singleton_method(:cluster) { cluster }
-    alert.define_singleton_method(:created_at) { 12.seconds.ago }
-    alert
+    EwsAlert.new(alert_type: "fire_detected", cluster: Cluster.new(name: "Carpathian-9"), created_at: 12.seconds.ago)
   end
 
   def mock_maintenance_record
-    user = OpenStruct.new(first_name: "Olek")
-    record = MaintenanceRecord.allocate
-    record.define_singleton_method(:action_type) { "repair" }
-    record.define_singleton_method(:user) { user }
-    record.define_singleton_method(:created_at) { 2.minutes.ago }
-    record
+    MaintenanceRecord.new(action_type: "repair", user: User.new(first_name: "Olek"), performed_at: 2.minutes.ago)
   end
 end

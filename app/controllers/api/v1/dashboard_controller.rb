@@ -126,12 +126,12 @@ module Api
         # Збираємо мікс з останніх алертів та обслуговувань (scoped to organization);
         # грошові транзакції — третій домен стрічки — знято зрізом W1 (DOC-T.131).
         [
-          org.ews_alerts.includes(:cluster).order(created_at: :desc).limit(3),
+          org.ews_alerts.includes(:cluster).latest_first.limit(3),
           MaintenanceRecord.joins(:user)
                            .includes(:user)
                            .where(users: { organization_id: org.id })
-                           .order(created_at: :desc).limit(3)
-        ].flatten.sort_by(&:created_at).reverse.first(8)
+                           .order(performed_at: :desc, id: :desc).limit(3)
+        ].flatten.sort_by { |event| Dashboard::EventRow.moment_of(event) }.reverse.first(8)
       end
     end
   end

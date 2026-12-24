@@ -154,11 +154,12 @@ module TreeChronicle
     # що вирішили того ж дня). Форми для всіх наших мов уже несе `rails-i18n`
     # ([`04_04 §12.2`](../../../docs/04_04_Phlex_UI_and_Tailwind.md)), тож наш ключ
     # лишається рамкою з простою інтерполяцією й plural-осі не має взагалі.
+    # Лічимо від ПОДІЇ (`occurred_at`): рядок старої тривоги несе новий вогонь, і закрили саме його.
     def recovery_description(alert)
-      duration = if alert.resolved_at && alert.created_at
+      duration = if alert.resolved_at
                    template("recovery.duration",
                             duration: ActionController::Base.helpers.distance_of_time_in_words(
-                              alert.created_at, alert.resolved_at
+                              alert.occurred_at, alert.resolved_at
                             ))
       else
                    ""

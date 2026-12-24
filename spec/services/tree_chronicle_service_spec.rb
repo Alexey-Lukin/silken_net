@@ -340,6 +340,53 @@ RSpec.describe TreeChronicleService do
     end
   end
 
+  # Новий вогонь при незакритій старій тривозі пишеться в її рядок (`fire_recurred`): за народженням рядка серпнева
+  # пожежа стояла б у липні, а тривалість лічилась би звідти ж.
+  describe "a fire that recurred in an old alert" do
+    let(:first_fire) { Time.utc(2026, 7, 3, 8) }
+    let(:second_fire) { Time.utc(2026, 8, 14, 10, 5) }
+    let!(:alert) do
+      create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: first_fire, message_key: "fire_recurred",
+                                message_params: { temperature_c: 85, fire_limit: 60, crossed_at: second_fire.iso8601 })
+    end
+
+    def entries(type) = described_class.call(tree: tree)[:entries].select { |entry| entry.event_type == type }
+
+    it "dates the recurrence by the fire and keeps the first fire on its own day" do
+      expect(entries(:alert).map(&:date)).to eq([ second_fire, first_fire ])
+      expect(entries(:alert).map(&:title).uniq).to eq([ "Fire Detected" ])
+    end
+
+    # Температуру першого вогню повтор переписав: хроніка не приписує йому серпневої.
+    it "does not lend the first fire the temperature of the second" do
+      recurrence, first = entries(:alert).map(&:description)
+
+      expect(recurrence).to include("85")
+      expect(first).to eq("Alert triggered")
+    end
+
+    it "counts the duration from the fire that was put out" do
+      alert.update_columns(status: "resolved", resolved_at: second_fire + 2.hours)
+
+      expect(entries(:recovery).sole.description).to include("about 2 hours")
+    end
+
+    it "keeps it among the thirty latest alerts" do
+      create_list(:ews_alert, 30, :fire, cluster: cluster, tree: tree, status: :resolved, resolved_at: nil,
+                                         created_at: Time.utc(2026, 8, 1))
+
+      expect(entries(:alert).map(&:date)).to include(second_fire)
+    end
+  end
+
+  # Кадр, що перечекав відмову бази, кладе рядок пізніше за вогонь.
+  it "dates a fire processed late by the moment it was received" do
+    create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: Time.utc(2026, 8, 15, 2),
+                              message_params: { temperature_c: 85, fire_limit: 60, crossed_at: "2026-08-14T13:00:00Z" })
+
+    expect(described_class.call(tree: tree)[:entries].sole.date).to eq(Time.utc(2026, 8, 14, 13))
+  end
+
   # ⚖️ [SEC.37, founder 2026-10-25] Дата події в хроніці — у зоні ділянки дерева: біля опівночі
   # UTC-дата інша.
   describe "entry date in the site zone [SEC.37]" do

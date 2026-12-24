@@ -791,7 +791,7 @@ render Views::Shared::Web3::Address.new(address: nil, fallback: "NOT_PROVISIONED
 | `Dashboard::Home` | `dashboard/home.rb` | `stats:`, `events:`, `trees:`, `organization:`, `map_total:` | Головний дашборд: три картки статистики (⊕ четверту — бали й намінтований SCC — знято зрізом W1), геопросторова панель карти, живий потік подій |
 | `Dashboard::Map` | `dashboard/map.rb` | `trees:`, `organization:`, **`map_total:`** | Обгортка Leaflet-карти з потоком маркерів дерев через Turbo/Stimulus. `map_total` — підстава під лічильником HUD (`MAP_NODE_LIMIT` ріже флот); **без дефолту свідомо** [UI.4], бо `nil` мовчав би так само, як «стеля не досягнута» |
 | `Dashboard::MapNode` | `dashboard/map_node.rb` | `tree:` | Прихований Stimulus target-вузол для живих оновлень карти |
-| `Dashboard::EventRow` | `dashboard/event_row.rb` | `event:` | Поліморфний рядок події (EwsAlert / MaintenanceRecord; ⊕ гілку BlockchainTransaction знято зрізом W1) |
+| `Dashboard::EventRow` | `dashboard/event_row.rb` | `event:` | Поліморфний рядок події (EwsAlert / MaintenanceRecord; ⊕ гілку BlockchainTransaction знято зрізом W1). Час — мить події (`occurred_at` / `performed_at`), не народження рядка: `EventRow.moment_of`, ним же контролер сортує стрічку |
 
 #### Дерева
 

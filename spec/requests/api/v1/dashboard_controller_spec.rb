@@ -196,6 +196,34 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         expect(nodes).to eq([ threatened.did ])
       end
 
+      # Стрічка бере три останні тривоги: за народженням рядка вогонь, що горить ЗАРАЗ у рядку старої, у неї не
+      # потрапляв зовсім.
+      it "carries a fire that recurred in an old alert above the younger alerts" do
+        create(:ews_alert, :fire, cluster: cluster, created_at: 40.days.ago, message_key: "fire_recurred",
+                                  message_params: { temperature_c: 85, fire_limit: 60, crossed_at: 1.hour.ago.utc.iso8601 })
+        create(:ews_alert, cluster: cluster, tree: nil, created_at: 4.days.ago)
+        create(:ews_alert, cluster: cluster, tree: nil, created_at: 3.days.ago)
+        create(:ews_alert, cluster: cluster, tree: nil, created_at: 2.days.ago)
+
+        get "/dashboard", headers: headers
+
+        threats = Nokogiri::HTML5(response.body).css("span").map(&:text).grep(/Threat:/)
+        expect(threats.size).to eq(3)
+        expect(threats.first).to include("Fire Detected")
+      end
+
+      # Візит записують і через тиждень після роботи: стрічка каже, коли його зроблено, а не коли подано.
+      it "orders a visit by the moment of the work, not by its submission" do
+        tree = create(:tree, cluster: cluster)
+        create(:maintenance_record, maintainable: tree, user: user, performed_at: 9.days.ago, created_at: 1.minute.ago)
+        create(:ews_alert, cluster: cluster, tree: nil, created_at: 2.days.ago)
+
+        get "/dashboard", headers: headers
+
+        feed = Nokogiri::HTML5(response.body).css("time").map(&:text)
+        expect(feed).to eq([ "2 days ago", "9 days ago" ])
+      end
+
       it "stays silent about coverage when the whole fleet fits under the ceiling" do
         create(:tree, cluster: cluster, latitude: 49.40, longitude: 32.06)
         create(:tree, cluster: cluster, latitude: 49.41, longitude: 32.06)

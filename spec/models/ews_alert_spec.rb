@@ -365,14 +365,24 @@ RSpec.describe EwsAlert, type: :model do
       end
     end
 
-    describe ".recent" do
-      it "returns alerts ordered by created_at desc, limited to 20" do
-        old_alert = create(:ews_alert, created_at: 2.days.ago)
-        new_alert = create(:ews_alert, created_at: 1.minute.ago)
+    describe ".latest_first" do
+      it "puts a fire that recurred in an old row above the rows born after it" do
+        recurred = create(:ews_alert, :fire, created_at: 40.days.ago, message_key: "fire_recurred",
+                          message_params: { temperature_c: 85, fire_limit: 60, crossed_at: 1.hour.ago.utc.iso8601 })
+        younger = create(:ews_alert, created_at: 2.days.ago)
 
-        results = described_class.recent
-        expect(results.first).to eq(new_alert)
-        expect(results.last).to eq(old_alert)
+        expect(described_class.latest_first).to eq([ recurred, younger ])
+      end
+
+      # Порядок рахує SQL, дату друкує Ruby: розійдись вони — рядок стояв би не там, де каже його власний час.
+      it "agrees with #occurred_at on every row, whatever offset the moment is written in" do
+        create(:ews_alert, created_at: 3.days.ago)
+        create(:ews_alert, :fire, created_at: 9.days.ago, message_params: { crossed_at: 2.days.ago.iso8601 })
+        create(:ews_alert, :fire, created_at: 1.day.ago,
+                                  message_params: { crossed_at: 4.days.ago.in_time_zone("Asia/Tokyo").iso8601 })
+
+        moments = described_class.latest_first.map(&:occurred_at)
+        expect(moments).to eq(moments.sort.reverse)
       end
     end
   end

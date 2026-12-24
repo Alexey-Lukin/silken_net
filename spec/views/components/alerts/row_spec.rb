@@ -46,6 +46,15 @@ RSpec.describe Alerts::Row do
       expect(row_at(Time.utc(2026, 8, 20, 11, 3, 22), site)).to include("20.08.26 // 14:03 EEST")
     end
 
+    # Рядок старої тривоги несе новий вогонь: дата — того вогню, а не народження рядка.
+    it "prints the moment of the event, not the birth of the row" do
+      alert = build_alert(message_params: { temperature_c: 85, fire_limit: 60, crossed_at: "2026-08-14T10:05:00Z" })
+      alert.assign_attributes(created_at: Time.utc(2026, 7, 3, 8), cluster: nil)
+      clock = Nokogiri::HTML5.fragment("<table>#{render_component(alert: alert)}</table>").at_css("td[data-label='Timestamp']")
+
+      expect(clock.text).to eq("14.08.26 // 10:05 UTC")
+    end
+
     it "names UTC for an alert without a site" do
       expect(row_at(Time.utc(2026, 12, 17, 13, 2, 11), nil)).to include("17.12.26 // 13:02 UTC")
     end

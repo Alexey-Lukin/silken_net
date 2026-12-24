@@ -111,24 +111,18 @@ class TreeChronicleService < ApplicationService
   # --- EwsAlert entries ---
   def alert_entries
     @tree.ews_alerts
-         .order(created_at: :desc)
+         .latest_first
          .limit(30)
          .flat_map { |alert| format_alert(alert) }
   end
 
   def format_alert(alert)
-    entries = []
+    entries = [ alert_entry(alert, alert.occurred_at, TreeChronicle::TextFormatter.alert_description(alert)) ]
 
-    entries << Entry.new(
-      date: at_site(alert.created_at),
-      event_type: :alert,
-      icon: TreeChronicle::TextFormatter.alert_icon(alert.alert_type),
-      title: TreeChronicle::TextFormatter.alert_title(alert),
-      description: TreeChronicle::TextFormatter.alert_description(alert),
-      severity: chronicle_severity(alert),
-      source_type: "EwsAlert",
-      source_id: alert.id
-    )
+    # Новий вогонь переписав рядок старої тривоги: від першого лишився тільки його час, без температури.
+    if alert.message_key == "fire_recurred"
+      entries << alert_entry(alert, alert.created_at, TreeChronicle::TextFormatter.template("alert.fallback_description"))
+    end
 
     if alert.status_resolved? && alert.resolved_at.present?
       entries << Entry.new(
@@ -144,6 +138,19 @@ class TreeChronicleService < ApplicationService
     end
 
     entries
+  end
+
+  def alert_entry(alert, moment, description)
+    Entry.new(
+      date: at_site(moment),
+      event_type: :alert,
+      icon: TreeChronicle::TextFormatter.alert_icon(alert.alert_type),
+      title: TreeChronicle::TextFormatter.alert_title(alert),
+      description: description,
+      severity: chronicle_severity(alert),
+      source_type: "EwsAlert",
+      source_id: alert.id
+    )
   end
 
   # --- MaintenanceRecord entries ---

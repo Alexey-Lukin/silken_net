@@ -12,7 +12,7 @@
 #
 # ⚖️ Стеля — те, що вже бачить ТОЙ САМИЙ глядач на будь-якій своїй сторінці
 # (скіл `backend` #58a): контракт, задокументований у `04_03 §5.12`, ⊕ те, що
-# друкують `Alerts::Row`/`Alerts::Show` — тип, відрендерене повідомлення,
+# друкують `Alerts::Row`/`Alerts::Show` — тип, час події, відрендерене повідомлення,
 # призначення (без нього відповідь `claim`/`release` нічого не каже про дію) — і
 # `resolved_at`, який той самий глядач бачить у хроніці дерева.
 # ⛔ JSONB — лише ОГОЛОШЕНИМ ключем: `message` є рендером `message_key` +
@@ -24,7 +24,7 @@
 class AlertBlueprint < Blueprinter::Base
   identifier :id
 
-  fields :status, :severity, :alert_type, :created_at, :resolved_at, :assigned_to_id, :assigned_at
+  fields :status, :severity, :alert_type, :created_at, :occurred_at, :resolved_at, :assigned_to_id, :assigned_at
 
   field(:message) { |alert| alert.message }
   field(:coordinates) { |alert| alert.coordinates }

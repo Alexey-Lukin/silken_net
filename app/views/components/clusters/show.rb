@@ -172,7 +172,7 @@ module Clusters
                   # друга деривація тієї самої мітки (див. `04_04 §12.14`).
                   span(class: "text-gaia-text uppercase") { TreeChronicle::TextFormatter.alert_title(alert) }
                 end
-                span(class: "text-gaia-text-muted") { moment_label(alert.created_at, zone: @cluster.time_zone) }
+                span(class: "text-gaia-text-muted") { moment_label(alert.occurred_at, zone: @cluster.time_zone) }
               end
             end
           else

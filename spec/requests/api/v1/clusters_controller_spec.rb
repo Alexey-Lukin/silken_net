@@ -132,6 +132,18 @@ RSpec.describe Api::V1::ClustersController, type: :request do
       expect(response.content_type).to include("text/html")
     end
 
+    it "keeps a fire that recurred in an old alert among the five latest" do
+      create(:ews_alert, :fire, cluster: own_cluster, created_at: 40.days.ago, message_key: "fire_recurred",
+                                message_params: { temperature_c: 85, fire_limit: 60, crossed_at: 1.hour.ago.utc.iso8601 })
+      create_list(:ews_alert, 5, cluster: own_cluster, tree: nil, created_at: 2.days.ago)
+
+      get "/clusters/#{own_cluster.id}", headers: html_headers
+
+      rows = Nokogiri::HTML5(response.body).css("#alerts_list > div").map(&:text)
+      expect(rows.size).to eq(5)
+      expect(rows.first).to include("Fire Detected")
+    end
+
     # 🔴 [ARCH.84] Проводка пари покриття доводиться ЛИШЕ тут: компонентна спека
     # рендерить повз маршрутизатор І повз викликача, тож вона однаково зелена і
     # тоді, коли контролер узагалі не шукає інсайту (`04_06 §B.2` BP #14).

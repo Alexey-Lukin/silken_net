@@ -34,6 +34,13 @@ RSpec.describe Dashboard::EventRow do
     it "uses the danger accent for alert events" do
       expect(html).to include("text-status-danger-accent")
     end
+
+    # Новий вогонь живе в рядку старої тривоги: «місяць тому» казало б про вогонь, що горить зараз.
+    it "counts from the event, not from the birth of the row" do
+      event.assign_attributes(created_at: 40.days.ago, message_params: { crossed_at: 2.hours.ago.iso8601 })
+
+      expect(html).to include("about 2 hours ago")
+    end
   end
 
   # ⊕ [DOC-T.131 · W1] Гілку грошових транзакцій (`BlockchainTransaction`) знято разом із
@@ -42,7 +49,7 @@ RSpec.describe Dashboard::EventRow do
   describe "with a MaintenanceRecord event" do
     let(:event) do
       MaintenanceRecord.new(action_type: "repair", user: User.new(first_name: "Taras"),
-                            created_at: 5.minutes.ago)
+                            performed_at: 5.minutes.ago, created_at: 1.minute.ago)
     end
     let(:html) { render_component(event: event) }
 
@@ -53,6 +60,12 @@ RSpec.describe Dashboard::EventRow do
 
     it "uses warning color for maintenance events" do
       expect(html).to include("text-status-warning-text")
+    end
+
+    it "counts from the work, not from its submission" do
+      event.performed_at = 9.days.ago
+
+      expect(html).to include("9 days ago")
     end
   end
 
@@ -84,21 +97,8 @@ RSpec.describe Dashboard::EventRow do
   end
 
   describe "EwsAlert with no cluster" do
-    let(:event) do
-      alert = EwsAlert.allocate
-      # 🔴 [TEST.12] Доти тут стояло `"Seismic"` — значення поза enum (`EwsAlert.new`
-      # на ньому кидає `ArgumentError`). Приклад цього не асертував, тож дефект був
-      # ЛАТЕНТНИЙ: `.allocate` пропускає те, що конструктор відкинув би, а перший пін
-      # на заголовок зацементував би «Seismic» замість продового заголовка
-      # (виміряно тоді: локаль-ключа `alerts.types.Seismic` немає → fail-open `humanize`).
-      # [ARCH.102] Виправлений тоді `seismic_anomaly` сам покинув enum — семпл переїхав
-      # на `system_fault`: тип, що в проді СПРАВДІ буває без кластера (його пише
-      # монітор скарбниці, ARCH.82).
-      alert.define_singleton_method(:alert_type) { "system_fault" }
-      alert.define_singleton_method(:cluster) { nil }
-      alert.define_singleton_method(:created_at) { 1.minute.ago }
-      alert
-    end
+    # `system_fault` — тип, що в проді СПРАВДІ буває без кластера (газ гаманця якоря, ARCH.82).
+    let(:event) { EwsAlert.new(alert_type: "system_fault", created_at: 1.minute.ago) }
 
     it "falls back to the Unknown cluster label" do
       expect(render_component(event: event)).to include("Unknown")
@@ -106,13 +106,7 @@ RSpec.describe Dashboard::EventRow do
   end
 
   describe "MaintenanceRecord with no user or action" do
-    let(:event) do
-      record = MaintenanceRecord.allocate
-      record.define_singleton_method(:action_type) { nil }
-      record.define_singleton_method(:user) { nil }
-      record.define_singleton_method(:created_at) { 1.minute.ago }
-      record
-    end
+    let(:event) { MaintenanceRecord.new(performed_at: 1.minute.ago) }
 
     it "renders the maintenance summary with the System fallback user" do
       expect(render_component(event: event)).to include("by System")

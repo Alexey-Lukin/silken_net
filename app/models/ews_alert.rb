@@ -378,7 +378,12 @@ class EwsAlert < ApplicationRecord
   # --- СКОУПИ ---
   scope :unresolved, -> { status_active }
   scope :critical, -> { severity_critical.unresolved }
-  scope :recent, -> { order(created_at: :desc).limit(20) }
+  # SQL-двійник `#occurred_at`: ним сортують і ріжуть УСІ списки тривог. Новий вогонь при незакритій старій тривозі живе
+  # в її рядку, тож за `created_at` він стояв би під датою старої — або випадав би за стелю списку.
+  scope :latest_first, -> {
+    order(Arel.sql("COALESCE((ews_alerts.message_params ->> 'crossed_at')::timestamptz AT TIME ZONE 'UTC', " \
+                   "ews_alerts.created_at) DESC, ews_alerts.id DESC"))
+  }
 
   # [ARCH.110] РЕЄСТР причин cluster-level Field-Audit, розділений ОДНИМ питанням:
   # чи цей алерт СТВЕРДЖУЄ, що кластера не чути.
@@ -630,7 +635,8 @@ class EwsAlert < ApplicationRecord
   end
 
   # Коли це СТАЛОСЬ, а не коли ми записали: пожежа несе час ПРИЙОМУ кадру (`crossed_at`), решта — народження рядка. Від
-  # нього лічить вікна аварійний протокол, його ж друкує лист. `symbolize_keys` — до першого читання з бази ключі символьні.
+  # нього лічить вікна аварійний протокол, його друкують лист, реєстр, стрічки й хроніка; порядок за ним — `latest_first`.
+  # `symbolize_keys` — до першого читання з бази ключі символьні.
   def occurred_at
     crossed_at = message_params.to_h.symbolize_keys[:crossed_at]
     crossed_at ? Time.zone.iso8601(crossed_at) : created_at

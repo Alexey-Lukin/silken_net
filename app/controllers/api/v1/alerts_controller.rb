@@ -19,7 +19,7 @@ module Api
       def index
         @alerts = acting_organization!.ews_alerts
                               .includes(:cluster, :tree)
-                              .order(created_at: :desc, id: :desc)
+                              .latest_first
 
         # Фільтрація — параметри клієнта обмежуємо до enum-словника моделі,
         # інакше довільна строка ламає AR PG::InvalidTextRepresentation

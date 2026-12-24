@@ -44,6 +44,20 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       expect(response.parsed_body["data"].map { |a| a["id"] }).to eq([ *tied.map(&:id).sort.reverse, own_alert.id ])
     end
 
+    # Новий вогонь при незакритій старій тривозі пишеться в її рядок, тож за народженням рядка він стояв найнижче.
+    it "lists a fire that recurred in an old alert first, with the moment it happened" do
+      crossed_at = 1.hour.ago.utc.change(usec: 0)
+      own_alert.update_columns(created_at: 2.days.ago)
+      fire = create(:ews_alert, :fire, cluster: own_cluster, created_at: 40.days.ago, message_key: "fire_recurred",
+                                       message_params: { temperature_c: 85, fire_limit: 60, crossed_at: crossed_at.iso8601 })
+
+      get "/alerts", headers: headers, as: :json
+
+      rows = response.parsed_body["data"]
+      expect(rows.map { |a| a["id"] }).to eq([ fire.id, own_alert.id ])
+      expect(Time.iso8601(rows.first["occurred_at"])).to eq(crossed_at)
+    end
+
     # 🔴 [TEST.12 вісь D] Обидва приклади нижче доти міряли лише `:ok` — тобто були
     # зелені з видаленим `where`. І фікстура робила їх безнадійними навіть для піна
     # на вміст: єдина СВОЯ тривога — `:drought` (severity `medium`), а `:critical`
@@ -121,7 +135,7 @@ RSpec.describe Api::V1::AlertsController, type: :request do
   # ВІДСУТНІ разом — поодинці кожна половина зелена при зламаній парі.
   describe "JSON-контракт тривоги (SEC.36)" do
     let(:contract_keys) do
-      %w[id status severity alert_type created_at resolved_at assigned_to_id assigned_at
+      %w[id status severity alert_type created_at occurred_at resolved_at assigned_to_id assigned_at
          message coordinates actionable? cluster tree]
     end
     let(:alert_tree) { create(:tree, cluster: own_cluster) }

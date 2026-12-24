@@ -57,7 +57,7 @@ module Api
             # `.count`, і вона такою Є — але лише на ЗАВАНТАЖЕНІЙ колекції, а цю
             # умову з місця виклику не видно.
             @gateways = @cluster.gateways.order(:uid).limit(50).to_a
-            @recent_alerts = @cluster.ews_alerts.unresolved.order(created_at: :desc).limit(5).to_a
+            @recent_alerts = @cluster.ews_alerts.unresolved.latest_first.limit(5).to_a
             # [ARCH.84] Підстава під `health_index`: скільки живих дерев сектора
             # заговорило за звітну добу. Доба береться з ОДНОГО дому
             # (`AiInsight.reporting_date`, ARCH.100) — власного виразу тут бути не
