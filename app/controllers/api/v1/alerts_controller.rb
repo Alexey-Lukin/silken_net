@@ -108,8 +108,8 @@ module Api
                 # `default_url_options for nil` — 500 на дії оператора. Stream
                 # замінює рядок у РЕЄСТРІ, тож вхід на SOP-сторінку мусить пережити
                 # підтвердження тривоги — саме там, де оператор щойно діяв.
-                Alerts::Row.new(alert: @alert, current_user: current_user,
-                                detail_href: alert_path(@alert)).call
+                Alerts::Row.new(alert: @alert, current_user: current_user, detail_href: alert_path(@alert),
+                                tree_href: (tree_path(@alert.tree) if @alert.tree)).call
               )
             end
           format.html { redirect_to alerts_path, success: I18n.t("flash.alerts.resolved") }

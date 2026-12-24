@@ -71,7 +71,8 @@ module Api
                 gateways: @gateways,
                 recent_alerts: @recent_alerts,
                 health_measured: @health_insight&.measured_trees,
-                health_total: @health_insight&.total_trees
+                health_total: @health_insight&.total_trees,
+                current_user: current_user
               )
             )
           end

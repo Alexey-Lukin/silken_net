@@ -20,10 +20,12 @@ module Alerts
     #   оператора. Виміряно: сусідній `resolve_alert_path` уцілів лише тому, що
     #   в тій відповіді рядок ЗАВЖДИ резолвлений і його гілка не виконується.
     #   Дефолт fail-closed: забутий kwarg дає рядок без входу, не виняток.
-    def initialize(alert:, current_user: nil, detail_href: nil)
+    # @param tree_href [String, nil] сторінка дерева, якщо тривога про дерево, — з тієї ж причини від продюсера
+    def initialize(alert:, current_user: nil, detail_href: nil, tree_href: nil)
       @alert = alert
       @current_user = current_user
       @detail_href = detail_href
+      @tree_href = tree_href
     end
 
     def view_template
@@ -55,7 +57,12 @@ module Alerts
           end
         end
         td(class: "p-4 text-gaia-primary-strong", data_label: t("alerts.table.source")) do
-          "#{@alert.cluster&.name} // #{@alert.tree&.did || 'System'}"
+          plain "#{@alert.cluster&.name} // "
+          if @tree_href
+            a(href: @tree_href, class: tokens("underline underline-offset-4", alert_link_classes)) { @alert.tree.did }
+          else
+            plain @alert.tree&.did || "System"
+          end
         end
         td(class: "p-4 text-gaia-text-subtle", data_label: t("alerts.table.message")) do
           div { @alert.message }

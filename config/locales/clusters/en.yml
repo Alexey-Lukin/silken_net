@@ -14,6 +14,9 @@ en:
       alerts:
         heading: Active Threats
         nominal: No active threats. Sector is nominal.
+      doors:
+        actuators: Actuators and emergency stop →
+        trees: Sector trees →
       gateways:
         coordinates: Coordinates
         empty: No gateways deployed

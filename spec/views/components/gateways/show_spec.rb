@@ -57,7 +57,7 @@ RSpec.describe Gateways::Show do
   # (порожня асоціація без запиту); загрозна гілка дістається стабом САМОГО ридера —
   # той самий хід, що UI.4 на недосяжній дефолт-гілці.
   def mock_soldier(did: "SNET-00000001", active: true, under_threat: false)
-    soldier = Tree.new(did: did, status: active ? :active : :dormant)
+    soldier = Tree.new(id: 1, did: did, status: active ? :active : :dormant)
     allow(soldier).to receive(:under_threat?).and_return(true) if under_threat
     soldier
   end

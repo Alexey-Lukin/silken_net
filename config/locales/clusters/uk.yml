@@ -14,6 +14,9 @@ uk:
       alerts:
         heading: Активні загрози
         nominal: Жодних загроз. Сектор в нормі.
+      doors:
+        actuators: Актуатори й аварійна зупинка →
+        trees: Дерева сектора →
       gateways:
         coordinates: Координати
         empty: Шлюзи не розгорнуто

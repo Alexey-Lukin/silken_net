@@ -20,7 +20,8 @@ module Clusters
     # обовʼязковий kwarg їх розводить, і робить це гучно.
     # ⊕ [DOC-T.131 · W1] Рядок емісії кластера (`cluster_emission:`, ARCH.103) знято разом із мінтом.
     # ⊕ [ARCH.123] Панель договору NaaS (`active_contract:`) знято разом із договором (⚖️ 2026-12-20).
-    def initialize(cluster:, gateways:, recent_alerts:, health_measured:, health_total:)
+    # @param current_user [User, nil] актор — лише для дверей до актуаторів [UI.6]; `nil` fail-CLOSED
+    def initialize(cluster:, gateways:, recent_alerts:, health_measured:, health_total:, current_user: nil)
       raise ArgumentError, "cluster must respond to :name" unless cluster.respond_to?(:name)
 
       @cluster = cluster
@@ -28,6 +29,7 @@ module Clusters
       @health_measured = health_measured
       @health_total = health_total
       @recent_alerts = recent_alerts
+      @current_user = current_user
     end
 
     def view_template
@@ -73,7 +75,26 @@ module Clusters
             end
           end
         end
+        render_doors
       end
+    end
+
+    # Єдиний вхід до дерев сектора й до ручної зупинки його актуаторів: у меню їх немає, бо обидва списки — цього
+    # кластера. Актуатори бачить лише той, кого пустить `authorize_forester!` їхнього контролера.
+    def render_doors
+      div(class: "relative mt-6 flex flex-wrap gap-3") do
+        door(cluster_trees_path(@cluster), t(".doors.trees"))
+        door(cluster_actuators_path(@cluster), t(".doors.actuators")) if @current_user&.forest_commander?
+      end
+    end
+
+    def door(href, label)
+      a(
+        href: href,
+        class: "px-4 py-2 border border-gaia-border-strong text-tiny uppercase tracking-widest text-gaia-primary-strong " \
+               "hover:bg-gaia-surface-sunken hover:text-gaia-text-strong transition-all " \
+               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong"
+      ) { label }
     end
 
     def render_vitals_panel

@@ -205,18 +205,20 @@ module Gateways
     end
 
     def render_soldier_node_indicator(tree)
-      # Квадратик статусу дерева — маленька візуальна мапа флоту
-      div(
+      # Квадратик статусу дерева — маленька візуальна мапа флоту, і кожен веде на своє дерево.
+      a(
+        href: tree_path(tree),
         title: tree.did,
-        role: "img",
-        aria_label: tree.active? ? t(".soldier_active_aria", did: tree.did) : t(".soldier_inactive_aria", did: tree.did),
         class: tokens(
-          "h-4 w-4 border transition-colors",
+          "relative h-4 w-4 border transition-colors",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong",
           "border-gaia-primary-strong bg-gaia-primary-strong/10": tree.active?,
           "border-status-neutral-accent bg-gaia-surface-sunken": !tree.active?,
           "border-status-danger-accent bg-status-danger-accent/10 animate-pulse": tree.under_threat?
         )
-      )
+      ) do
+        span(class: "sr-only") { tree.active? ? t(".soldier_active_aria", did: tree.did) : t(".soldier_inactive_aria", did: tree.did) }
+      end
     end
 
     def config_row(label, value)

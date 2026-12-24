@@ -14,6 +14,9 @@ lv:
       alerts:
         heading: Aktīvie draudi
         nominal: Nav aktīvu draudu. Sektors ir normāls.
+      doors:
+        actuators: Aktuatori un avārijas apturēšana →
+        trees: Sektora koki →
       gateways:
         coordinates: Koordinātas
         empty: Nav izvietotu vārteju

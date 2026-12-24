@@ -110,7 +110,10 @@ module Alerts
               th(scope: "col", class: "p-4 text-right") { t("alerts.table.command") }
             end
           end
-          tbody { render Alerts::Row.new(alert: @alert, current_user: @current_user) }
+          tbody do
+            render Alerts::Row.new(alert: @alert, current_user: @current_user,
+                                   tree_href: (tree_path(@alert.tree) if @alert.tree))
+          end
         end
       end
     end
