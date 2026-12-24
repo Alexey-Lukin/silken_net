@@ -147,8 +147,8 @@ static inline uint8_t Qatt_Health_Reset_Bits(uint8_t cause)
 }
 
 /* Пише 17-байтний header [ver|unix_ts BE|flush_seq BE|health:8]. ts == 0
-   легітимний стан «Королева ще не бачила серверного часу» (Queen без RTC —
-   03_02 §5а); тому ts/seq — observability + майбутній high-water, НЕ основний
+   легітимний стан «часу не знаю»: сервера ще не чула або не чула понад добу
+   (Queen без RTC — 03_02 §5а, queen_time.h); тому ts/seq — observability + майбутній high-water, НЕ основний
    anti-replay (той — nonce-дайджест підпису на бекенді). Health-байти —
    [ARCH.54 Шар 1]; сатурації робить викликач (тут — чиста розкладка). */
 static inline void Qatt_Write_Header(uint8_t *hdr, uint32_t unix_ts,

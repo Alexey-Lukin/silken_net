@@ -51,7 +51,7 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 # ворота з локальною тишею → мережа своєю розмовою, до DNS → спроби лише за неї, з перевіркою між ними →
 # лічильники · мітка першого флашу · тригер із лічбою провалів · вікно пса · дренаж рингу: мить прийому з кадром, службові кадри й
 # downlink сусідки — ДО рефлексу й кешу, рефлекс — лише за щойно почутим кадром із перших рук і в CCM-ері не за 16 Б ·
-# вуха після маяка вертає сам маяк, а не кожен оберт із простроченим тактом.
+# вуха після маяка вертає сам маяк, а не кожен оберт із простроченим тактом · час — лише через Queen_Time_Now.
 # Окремо: перед КОЖНОЮ розмовою з мережею годують пса, а рефлекс кличуть рівно з двох місць.
 # Викинув виклик, дав воротам мережеву тишу, поставив DNS перед мережею чи взяв ворота в «#if 0» або
 # багаторядковий коментар — червоне. Змінив такий рядок свідомо — онови послідовність тим самим комітом.
@@ -76,6 +76,7 @@ queen: $(BINDIR)/test_queen
 	        need("if (decrypted_payload[0] == SYNC_REQ_MARKER &&\ndecrypted_payload[10] == SYNC_REQ_MAGIC_BYTE) {\nif (Queen_Reflex_In_Time(rx_ms, HAL_GetTick())) {\nlast_beacon_time = HAL_GetTick() - TIME_BEACON_INTERVAL_MS - 1u;\n}\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}\nif (Device_Event_Is(decrypted_payload)) {"); \
 	        need("queen_evt_count++;\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}\nif (Queen_Rx_Is_Downlink(decrypted_payload)) {\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}\nuint32_t sender_id = ((uint32_t)decrypted_payload[0] << 24) |"); \
 	        need("#if FW2_CCM_ENABLED\n(void)sender_id;\nif (Queen_Rx_First_Hand(decrypted_payload) && ccm_legacy_telemetry_drops < 0xFFFFu) {\nccm_legacy_telemetry_drops++;\n}\n#else\nQueen_Reflex_Shots(sender_id, Queen_Rx_First_Hand(decrypted_payload), rx_ms);\nProcess_And_Cache_Data(sender_id, decrypted_payload, current_rssi, current_snr,\nEDGE_FMT_ECB16);\n#endif"); \
+	        need("static uint32_t Get_Current_Unix_Ts(void)\n{\nreturn Queen_Time_Now(&queen_unix_ts, queen_unix_ts_local_tick, HAL_GetTick());\n}"); \
 	        need("if ((HAL_GetTick() - last_beacon_time) > TIME_BEACON_INTERVAL_MS) {\nif (Broadcast_Time_Beacon()) {\nlast_beacon_time = HAL_GetTick();\n}\n}\n}\n}"); \
 	        need("HAL_Delay(Lora_Phy_Send(ciphertext, 16, LORA_PHY_PREAMBLE_SYMBOLS));\nLora_Phy_Listen(LORA_RX_INFINITE);\nreturn 1u;"); \
 	        need("static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand, uint32_t heard_ms)\n{\nif (!first_hand || !Queen_Reflex_In_Time(heard_ms, HAL_GetTick())) return;"); \
@@ -567,7 +568,7 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  c ~ /HAL_FLASH_Program\(/ { w++ } \
 	  END { if (n != 6 || w != 1) { print "FAIL [FW.70]: HAL_FLASH_Unlock — " n + 0 " (пʼять стирань і один запис), HAL_FLASH_Program — " w + 0 " (один): пін осліп"; bad = 1 } exit bad }' ../soldier/main.c ../queen/main.c ../common/flash_eccd.h
 
-$(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../queen/cmd_token.h ../queen/queen_uid.h ../common/ota_seal_wire.h \
+$(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../queen/cmd_token.h ../queen/queen_uid.h ../queen/queen_time.h ../common/ota_seal_wire.h \
                      ../queen/cifo_cache.h ../queen/lora_rx_ring.h ../common/lora_ccm.h \
                      ../queen/sim7070_init.h ../queen/sim7070_coap.h ../queen/at_engine.h \
                      ../queen/ota_rerequest_table.h ../common/ota_rerequest_wire.h ../queen/ota_sha_guard.h

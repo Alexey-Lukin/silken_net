@@ -64,6 +64,7 @@
 // [FW.60] Токен CMD-конверта = ОСТАННЄ поле; локатор pure, host-тестований.
 #include "cmd_token.h"
 #include "queen_uid.h"   // [SEC.3] ім'я Королеви зі стор. 127 — читач, який кличе й host-тест
+#include "queen_time.h"  // [FW.20 · FW.46] UTC: мітка сервера + власний такт, доки мітка свіжа
 // [L1 QATT] Розкладка підписаного батч-конверта (pure, host-tested) — 03_05 §2.2
 #include "../common/queen_attest.h"
 // [FW.59] Декодер RCC_CSR → 3-бітна причина ребута (pure, host-tested) — 03_02 §7
@@ -627,8 +628,9 @@ uint8_t  current_seal_seg_idx   = 0;     // Хто з 7-ми трейлер-бл
 uint8_t  seal_broadcast_phase   = 0;     // 0 = bytecode-фаза; 1 = фаза печатки/версії
 
 // [FW.20] UTC-секунди від сервера як єдине джерело істини, отримані через
-// конверт CoAP TIME_SYNC. queen_unix_ts == 0 означає "ніколи не синхронізовано" —
-// у цьому стані маяки до Солдатів придушені, щоб не навчати ліс хибній епосі.
+// конверт CoAP TIME_SYNC. queen_unix_ts == 0 означає "часу немає" (сервера ще не чули або
+// мітка застаріла, queen_time.h) — у цьому стані маяки до Солдатів придушені, щоб не
+// навчати ліс хибній епосі. Читати — лише через Get_Current_Unix_Ts.
 volatile uint32_t queen_unix_ts          = 0;
 volatile uint32_t queen_unix_ts_local_tick = 0;  // HAL_GetTick() в момент синхронізації
 
@@ -2911,29 +2913,23 @@ static void Apply_Server_Time(uint32_t server_unix_ts)
     queen_unix_ts_local_tick = HAL_GetTick();
 }
 
-// Поточні UTC-секунди = остання синхронізація + локальні tick'и, що минули.
-// Повертає 0 (ще не синхронізовано) якщо Apply_Server_Time не викликався.
-// HAL_GetTick розгортається кожні ~49.7 діб; різниця uint32, тому overflow
-// неявно безпечний для розрахунку дельти.
+// Поточні UTC-секунди; 0 — часу немає: сервера ще не чули або мітка застаріла (queen_time.h).
 static uint32_t Get_Current_Unix_Ts(void)
 {
-    if (queen_unix_ts == 0) return 0;
-    uint32_t elapsed_ms = HAL_GetTick() - queen_unix_ts_local_tick;
-    return queen_unix_ts + (elapsed_ms / 1000U);
+    return Queen_Time_Now(&queen_unix_ts, queen_unix_ts_local_tick, HAL_GetTick());
 }
 
 // Транслюємо 16-байтний маяк синхронізації часу через LoRa (ECB-encrypted),
 // макет відкритого тексту:
 //   [0x9C][unix_ts_be:u32][резерв:0×4][AUTH|TTL][магія 'B'][pad:0×5]
-// Придушено якщо queen_unix_ts == 0 (щоб не навчати Солдатів хибній епосі
-// до нашого першого CoAP-роздтрипа). Кожен маяк коштує ≈ 165 мс ефірного часу
-// (16 Б @ SF9, `Lora_Phy_Time_On_Air_Ms`).
-// [FW.61] Повертає 1, коли маяк сказано АБО казати нічого (ще не синхронізовано);
+// Придушено, коли часу немає (щоб не навчати Солдатів хибній епосі). Кожен маяк
+// коштує ≈ 165 мс ефірного часу (16 Б @ SF9, `Lora_Phy_Time_On_Air_Ms`).
+// [FW.61] Повертає 1, коли маяк сказано АБО казати нічого (часу немає);
 // 0 — коли його відклав лімітер робочого циклу (резерв маяка вичерпано).
 static uint8_t Broadcast_Time_Beacon(void)
 {
     uint32_t now = Get_Current_Unix_Ts();
-    if (now == 0) return 1u;  // Ще не синхронізовано — нічого авторитетного транслювати
+    if (now == 0) return 1u;  // Часу немає — нічого авторитетного транслювати
     const uint32_t air = Lora_Phy_Time_On_Air_Ms(LORA_PHY_PREAMBLE_SYMBOLS, 16u);
     if (!Tx_Duty_Allows(&g_tx_duty, HAL_GetTick(), air, TX_DUTY_BEACON)) return 0u;
 

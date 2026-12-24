@@ -38,6 +38,7 @@ static uint32_t aes_key[4] = {0};  /* AES-128 LoRa (ARCH.42 Variant B) */
 #include "../queen/cifo_cache.h"
 #include "../queen/ota_window.h"   /* рішення про дубль тіла — те саме, що в main.c */
 #include "../queen/queen_uid.h"    /* ім'я Королеви зі стор. 127 — читач із main.c */
+#include "../queen/queen_time.h"   /* UTC Королеви — те саме, що читають маяк і конверт */
 
 /* ── Globals for testable functions ─────────────────────────────────── */
 static EdgeCache forest_cache[CACHE_MAX_ENTRIES];
@@ -2120,6 +2121,22 @@ TEST(test_time_beacon_ts_zero_caller_responsibility) {
  * Майбутні relay-маяки (Provisioner, ARCH.27 + ARCH.26) транслюватимуть
  * з очищеним битом 7. Soldier RX обирає authoritative для синхронізації.
  */
+TEST(test_queen_time_is_forgotten_before_it_lies) {
+    /* Сервер мовчить 60 діб, маяк питає час раз на 15 хв, тік переповнюється на 49,7-й. Час іде
+     * рівно, доки мітка свіжа; далі — «не знаю», і за обертом тіка стара мітка не воскресає. */
+    const uint32_t ts = 1766600000u, tick = 0xFFF00000u, step_ms = 900000u;
+    volatile uint32_t server_ts = ts;
+    for (uint32_t i = 0; i <= 60u * 96u; i++) {
+        const uint32_t now = Queen_Time_Now(&server_ts, tick, tick + i * step_ms);
+        ASSERT_EQ(now, (i <= QUEEN_TIME_MAX_AGE_MS / step_ms) ? ts + i * (step_ms / 1000u) : 0u);
+    }
+
+    server_ts = ts + 60u * 86400u;                          /* сервер озвався — час знову є */
+    ASSERT_EQ(Queen_Time_Now(&server_ts, 77u, 77u + 3600000u), ts + 60u * 86400u + 3600u);
+    server_ts = 0u;                                         /* ще ніколи не чули сервера */
+    ASSERT_EQ(Queen_Time_Now(&server_ts, 0u, 5000u), 0u);
+}
+
 TEST(test_fw20s2_queen_beacon_byte9_has_auth_bit_set) {
     uint8_t out[16];
     Build_Time_Beacon_Plaintext(0xAABBCCDDu, out);
@@ -3082,6 +3099,7 @@ int main(void)
     RUN(test_time_beacon_plaintext_layout);
     RUN(test_time_beacon_distinct_from_ota);
     RUN(test_time_beacon_ts_zero_caller_responsibility);
+    RUN(test_queen_time_is_forgotten_before_it_lies);
     RUN(test_fw20s2_queen_beacon_byte9_has_auth_bit_set);
     RUN(test_fw20s2_queen_beacon_byte9_exact_value);
 
