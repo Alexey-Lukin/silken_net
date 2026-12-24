@@ -35,6 +35,8 @@
 #   * Terraform interpolations (`${…}`) are replaced by a placeholder token before
 #     parsing, so a syntax error INSIDE an interpolation is invisible. That half
 #     belongs to `terraform validate`, which does read it.
+#   * A heredoc left open INSIDE `$( )` is seen by bash 5 (CI) only; macOS bash 3.2,
+#     the one pre-push runs, lets it through.
 #
 # HOW SUBJECTS ARE FOUND — deliberately DISCOVERED, never listed.
 #   A hard-coded list is a second home that rots: [OPS.28] itself recorded "20
@@ -147,34 +149,22 @@ def dedent(body)
   lines.map { |l| l.strip.empty? ? l : l[cut..] }.join
 end
 
-# Тег heredoc, що не закрився, або nil. Один відступ перед маркером — і решта скрипта стає тілом файлу, а
-# `bash -n` виходить з 0. Судимо так лише тіла terraform: у них `<<` поза коментарем — завжди heredoc, а в
-# решті дерева він трапляється і в рядках, і в арифметиці.
-def unclosed_heredoc(source)
-  tag = dash = nil
-  source.each_line(chomp: true) do |line|
-    if tag
-      tag = nil if (dash ? line.sub(/\A\t+/, "") : line) == tag
-    elsif !line.lstrip.start_with?("#") && (m = line.match(/(?<!<)<<(-?)\s*(["']?)(\w+)\2/))
-      dash = m[1] == "-"
-      tag = m[3]
-    end
-  end
-  tag
-end
-
-def parse_ok?(source, terraform: false)
-  tag = unclosed_heredoc(source) if terraform
-  return [ false, "heredoc <<#{tag} never closes — everything after it becomes its body" ] if tag
-
+def bash_n(source)
   Dir.mktmpdir("shell_parse") do |dir|
     f = File.join(dir, "subject.sh")
     File.write(f, source)
     _out, err, status = Open3.capture3("bash", "-n", f)
-    err = err.to_s.strip.gsub(f, "<subject>")
-    # Про незакритий heredoc bash 5 лише попереджає в stderr; bash 3.2 (macOS) мовчить і про це.
-    return [ status.success? && !err.include?("here-document"), err ]
+    [ status.success?, err.to_s.strip.gsub(f, "<subject>") ]
   end
+end
+
+# Незакритий heredoc (досить відступу перед маркером) ковтає решту файлу, а `bash -n` виходить з 0. Тож питаємо
+# bash удруге, дописавши рядок, що шеллом не є: змовчав і про нього — отже, той рядок став тілом heredoc.
+def parse_ok?(source)
+  ok, err = bash_n(source)
+  return [ ok, err ] unless ok && bash_n("#{source}\n)\n").first
+
+  [ false, "a heredoc never closes: everything after its opening line is its body. #{err}".strip ]
 end
 
 # --selftest — pins the two transforms the CORPUS cannot witness today.
@@ -203,9 +193,10 @@ def selftest
     [ "env-shebang is shell", -> { SHEBANG.match?("#!/usr/bin/env sh").to_s }, "true" ],
     [ "env-file first line is NOT shell", -> { SHEBANG.match?("RAILS_ENV=production").to_s }, "false" ],
     [ "ruby shebang is NOT shell", -> { SHEBANG.match?("#!/usr/bin/env ruby").to_s }, "false" ],
-    [ "indented marker leaves the heredoc open", -> { parse_ok?("cat > /u << 'UNIT'\n[Unit]\n  UNIT\nreload\n", terraform: true).first.to_s },
+    [ "indented marker leaves the heredoc open", -> { parse_ok?("cat > /u << 'UNIT'\n[Unit]\n  UNIT\nreload\n").first.to_s },
       "false" ],
-    [ "closed heredocs parse, `<<` in prose is no heredoc", -> { parse_ok?("# see << NOTE\ncat << UNIT\na << b\nUNIT\ncat <<-'T'\n\tT\n", terraform: true).first.to_s },
+    [ "closed heredocs parse", -> { parse_ok?("cat << END-X\na << b\nEND-X\ncat <<-'T'\n\tT\n").first.to_s }, "true" ],
+    [ "`<<` in a shift, a string and a comment opens nothing", -> { parse_ok?("m=$((1 << 3)); echo \"a << b\" # see << NOTE\n").first.to_s },
       "true" ]
   ]
   bad = cases.filter_map do |name, run, want|
@@ -228,7 +219,7 @@ subjects = git_files.select { |p| shell_file?(p) }
 subjects += terraform_heredocs
 
 failures = subjects.filter_map do |label, source|
-  ok, err = parse_ok?(source, terraform: label.include?("heredoc"))
+  ok, err = parse_ok?(source)
   ok ? nil : [ label, err ]
 end
 
