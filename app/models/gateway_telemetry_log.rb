@@ -25,8 +25,8 @@ class GatewayTelemetryLog < ApplicationRecord
   # приріст між двома пульсами: по провалу прошивка подвоює паузу до 16 хв, тож десять поспіль — це півтори години
   # тиші, про яку вже сказав сторож Королеви, а втрата кожного другого флашу такого приросту не дає ніколи.
   COAP_FAIL_ALERT_THRESHOLD = 10
-  # Стеля лічильника (`g_coap_fail_count`, u8): далі він стоїть, тож «не росте» на ньому не свідчить нічого.
-  COAP_FAIL_COUNTER_MAX = 255
+  # Лічильник прошивки (`g_coap_fail_count`, u8) йде по колу, а не стає на стелі: Королева живе без ребута місяцями.
+  COAP_FAIL_COUNTER_SPAN = 256
 
   # [ARCH.54] health_flags бітфілд (wire-дім: queen_attest.h QATT_HFLAG_*)
   HFLAG_CCM_ERA      = 0x01
@@ -152,14 +152,12 @@ class GatewayTelemetryLog < ApplicationRecord
   # Провалені flush-розмови за останню добу — ті, що видно: сума приростів між сусідніми пульсами, а на новому boot
   # лічильник пішов від нуля. Перший пульс доби — точка відліку: за який час набігло те, що він приніс, невідомо, хіба
   # що його boot сам молодший за добу.
-  # ⚠️ Стеля: насичений лічильник (`COAP_FAIL_COUNTER_MAX`) стоїть, і провалів за ним уже не видно — ні нових, ні
-  # того, що їх немає (`uplink_recovered?`); знімає її лише ребут.
   def failed_flushes_last_day
     first = pulses_of_the_day.first
     seen_from_zero = first.booted_at > created_at - 1.day ? first.failures : 0
 
     seen_from_zero + pulses_of_the_day.each_cons(2).sum do |earlier, later|
-      later.booted_at > earlier.at ? later.failures : [ later.failures - earlier.failures, 0 ].max
+      later.booted_at > earlier.at ? later.failures : new_failures(earlier, later)
     end
   end
 
@@ -169,8 +167,7 @@ class GatewayTelemetryLog < ApplicationRecord
   # Ребут нагляду не обриває, коли попередній boot замовк щойно; довша тиша перед ним — провали, яких не бачив ніхто.
   # 🔴 Доти будь-який boot, молодший за добу, відмовляв — і Королева, що ребутиться щодня, тривоги не позбувалась ніколи.
   def uplink_recovered?
-    # Насичений лічильник будь-якого boot доби ховає провали, яких уже не порахує ніхто.
-    return false if coap_fail_count.nil? || pulses_of_the_day.any? { |pulse| pulse.failures >= COAP_FAIL_COUNTER_MAX }
+    return false if coap_fail_count.nil?
 
     unseen = pulses_of_the_day.each_cons(2).map { |earlier, later| later.booted_at - earlier.at }.max || 0
     pulses_of_the_day.first.at <= created_at - 1.day + Gateway::LIVENESS_WINDOW_S.seconds &&
@@ -194,6 +191,13 @@ class GatewayTelemetryLog < ApplicationRecord
 
   Pulse = Data.define(:at, :booted_at, :failures)
   private_constant :Pulse
+
+  # Приріст за одним boot, по колу. Понад пів кола — не приріст, а пульс не за порядком: стільки флашів за добу не
+  # буває, бо після провалу Королева чекає до 16 хвилин.
+  def new_failures(earlier, later)
+    step = (later.failures - earlier.failures) % COAP_FAIL_COUNTER_SPAN
+    step < COAP_FAIL_COUNTER_SPAN / 2 ? step : 0
+  end
 
   # Пульси доби за порядком подій, останній — цей самий.
   def pulses_of_the_day

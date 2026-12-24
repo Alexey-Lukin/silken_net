@@ -336,6 +336,19 @@ RSpec.describe GatewayTelemetryLog, type: :model do
         expect(pulse(ago: 0.hours, uptime: 1.hour, failures: 11).failed_flushes_last_day).to eq(11)
       end
 
+      # Королева живе без ребута місяцями, тож лічильник не раз проходить нуль.
+      it "counts across the turn of the counter" do
+        pulse(ago: 2.hours, uptime: 90.days, failures: 250)
+
+        expect(pulse(ago: 0.hours, uptime: 90.days + 2.hours, failures: 4).failed_flushes_last_day).to eq(10)
+      end
+
+      it "does not take a pulse heard out of order for a full turn" do
+        pulse(ago: 1.hour, uptime: 5.days, failures: 12)
+
+        expect(pulse(ago: 0.hours, uptime: 5.days, failures: 11).failed_flushes_last_day).to eq(0)
+      end
+
       it "adds up the failures of every boot of the day, not only of the last one" do
         pulse(ago: 20.hours, uptime: 5.days, failures: 3)
         pulse(ago: 12.hours, uptime: 5.days + 8.hours, failures: 9)
@@ -387,10 +400,11 @@ RSpec.describe GatewayTelemetryLog, type: :model do
         expect(pulse(ago: 0.hours, uptime: 20.minutes, failures: 0)).to be_uplink_recovered
       end
 
-      it "refuses while a boot of the day stood at the ceiling of its counter, even after the reboot" do
-        24.downto(1) { |hour| pulse(ago: hour.hours, uptime: 9.days - hour.hours, failures: 255) }
+      # Доти 255 означало «лічильник став, далі не видно», і тривога такої Королеви не закривалась до ребута.
+      it "recovers whatever number the counter stands at" do
+        24.downto(1) { |hour| pulse(ago: hour.hours, uptime: 90.days - hour.hours, failures: 255) }
 
-        expect(pulse(ago: 0.hours, uptime: 20.minutes, failures: 0)).not_to be_uplink_recovered
+        expect(pulse(ago: 0.hours, uptime: 90.days, failures: 255)).to be_uplink_recovered
       end
 
       it "refuses when the previous boot had been silent for hours before the reboot" do
@@ -400,11 +414,9 @@ RSpec.describe GatewayTelemetryLog, type: :model do
         expect(pulse(ago: 0.hours, uptime: 20.minutes, failures: 0)).not_to be_uplink_recovered
       end
 
-      # Насичений лічильник стоїть завжди, тож про канал не свідчить.
-      it "refuses on a counter at its ceiling and on one never reported" do
-        pulse(ago: 23.5.hours, uptime: 5.days, failures: 255)
+      it "refuses on a counter never reported" do
+        pulse(ago: 23.5.hours, uptime: 5.days, failures: 0)
 
-        expect(pulse(ago: 0.hours, uptime: 6.days, failures: 255)).not_to be_uplink_recovered
         expect(pulse(ago: 0.hours, uptime: 6.days, failures: nil)).not_to be_uplink_recovered
       end
     end

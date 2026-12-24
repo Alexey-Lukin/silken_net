@@ -657,8 +657,9 @@ static void Uptime_Minutes_Tick(void)
     }
 }
 
-// Сатуровані сліди відмов (u8 на дроті; RAM-стеля та сама — діагностика
-// перезапускається power-cycle'ом, як інші Queen-лічильники).
+// Слід відмов каналу (u8 на дроті): по колу, а не до стелі — Королева живе без ребута місяцями, і на стелі
+// сервер не бачив би ні нових провалів, ні одужання. Приріст між пульсами він бере за модулем 256
+// (GatewayTelemetryLog). Ребут починає лічбу з нуля.
 static uint8_t g_coap_fail_count = 0;   // недоставлені флаші, хоч би де обірвались
 static uint8_t g_last_csq = QATT_CSQ_NOT_READ; // AT+CSQ перед flush; 0xFF до першого читання
 
@@ -1855,7 +1856,7 @@ uint8_t Flush_Cache_To_Rails(void)
     Restore_ECB_Mode();
     if (cbc_status != HAL_OK) {
         // У конверті — шифротекст МИНУЛОГО батча: під свіжий підпис він не сміє.
-        if (g_coap_fail_count < 255u) g_coap_fail_count++;
+        g_coap_fail_count++;
         return 0u; // [FW.51] слоти живі — наступний флеш повторить
     }
 
@@ -1975,9 +1976,9 @@ uint8_t Flush_Cache_To_Rails(void)
     }
 
     // [ARCH.54 Шар 1] Слід провалу — у НАСТУПНИЙ health-блок (цей конверт
-    // уже підписаний): сатурований lifetime-лічильник недоставлених флашів.
+    // уже підписаний): лічильник недоставлених флашів, по колу.
     if (!send_success) {
-        if (g_coap_fail_count < 255u) g_coap_fail_count++;
+        g_coap_fail_count++;
         // [FW.58] N провалів ПІДРЯД на резольвленому IP → мертвий → інвалідуємо
         // CDNSGIP-кеш → наступний flush ре-резолвить (A-запис flip = zero-infra
         // failover, інакше довбли б мертвий IP до IWDG-ребута). Флаш без мережі про IP
