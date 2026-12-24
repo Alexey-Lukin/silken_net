@@ -53,7 +53,9 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 # downlink сусідки — ДО рефлексу й кешу, рефлекс — лише за щойно почутим кадром із перших рук і в CCM-ері не за 16 Б ·
 # вуха після маяка вертає сам маяк, а не кожен оберт із простроченим тактом · час — лише через Queen_Time_Now ·
 # дедуп наказу перед луною й виконанням · зібране тіло OTA відкриває вікно й лишає свій SHA-256 ·
-# тишу до SOS і паузу між криками лічать хвилинами аптайму, і він же їде в пульсі конверта.
+# тишу до SOS і паузу між криками лічать хвилинами аптайму, і він же їде в пульсі конверта ·
+# відмова HRNG: IV батча й nonce poll-у — з ключа (coap_iv.h, його судить test_encryption), а не з тіка ·
+# після CBC блок AES вертають у LoRa: режим, розмір і ключ, в обох спробах (що це стається одразу — пін цілі ccm).
 # Окремо: перед КОЖНОЮ розмовою з мережею годують пса, а рефлекс кличуть рівно з двох місць.
 # Викинув виклик, дав воротам мережеву тишу, поставив DNS перед мережею чи взяв ворота в «#if 0» або
 # багаторядковий коментар — червоне. Змінив такий рядок свідомо — онови послідовність тим самим комітом.
@@ -100,6 +102,9 @@ queen: $(BINDIR)/test_queen
 	        need("if (queen_helium_lorawan_uplink(sos)) {\ng_helium_sos_min = uptime_min;\n}"); \
 	        need("if (send_success) {\ncoap_consec_fail = 0;\ng_uplink_ok_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());"); \
 	        need("Get_Current_Unix_Ts(), coap_flush_seq,\nQueen_Uptime_Minutes(&g_uptime, HAL_GetTick()),"); \
+	        need("static void Restore_ECB_Mode(void)\n{\nhcryp.Init.Algorithm = CRYP_AES_ECB;\nhcryp.Init.KeySize = CRYP_KEYSIZE_128B;\nhcryp.Init.pKey = aes_key;\nhcryp.Init.pInitVect = NULL;\nif (HAL_CRYP_Init(&hcryp) != HAL_OK) {\n__HAL_RCC_AES_FORCE_RESET();\n__HAL_RCC_AES_RELEASE_RESET();\nhcryp.Init.Algorithm = CRYP_AES_ECB;\nhcryp.Init.KeySize = CRYP_KEYSIZE_128B;\nhcryp.Init.pKey = aes_key;\nhcryp.Init.pInitVect = NULL;\nif (HAL_CRYP_Init(&hcryp) != HAL_OK) {\nNVIC_SystemReset();\n}\n}\n}"); \
+	        need("uint8_t hrng_ok = 1U;\nfor (uint8_t i = 0U; i < 4U; i++) {\nif (HAL_RNG_GenerateRandomNumber(&hrng, &batch_iv[i]) != HAL_OK) {\nhrng_ok = 0U;\nbreak;\n}\n}\nif (!hrng_ok) {\ncoap_fallback_iv((uint8_t *)batch_iv,\n(const uint8_t *)coap_key, sizeof(coap_key),\nHAL_GetTick(), djb2_hash(queen_uid, strlen(queen_uid)),\nqueen_unix_ts, coap_flush_seq);\n}"); \
+	        need("if (!ok) {\ncoap_poll_nonce_seq++;\ncoap_fallback_iv((uint8_t *)w, (const uint8_t *)coap_key, sizeof(coap_key),\nHAL_GetTick(), djb2_hash(queen_uid, strlen(queen_uid)),\nqueen_unix_ts, 0x80000000u | coap_poll_nonce_seq);\n}"); \
 	        exit bad }' ../queen/main.c
 
 # [SEC.42] Друга половина — носій ДИСЦИПЛІНИ календаря, якої host-тест не бачить (main.c хост

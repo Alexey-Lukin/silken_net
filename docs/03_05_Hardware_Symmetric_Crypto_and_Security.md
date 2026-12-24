@@ -1454,10 +1454,10 @@ Restore_ECB_Mode();  // три поля разом: ECB · CRYP_KEYSIZE_128B · 
 | Тест | Файл | Покриття |
 |------|------|---------|
 | AES-128-ECB (LoRa) і AES-256-CBC (CoAP) — NIST SP 800-38A [ARCH.42] | `firmware/test/test_sym_selftest.c` (мок блока AES за RM0461; той самий код — самотест на платі) | ✅ host / 🟡 bench silicon-confirm |
-| AES-256 CoAP batch encrypt + IV prepend [Queen only] | `firmware/test/test_queen_logic.c` | ✅ Часткове |
+| IV у конверті батча, перед шифротекстом [Queen only] | `firmware/test/test_queen_attest.c` (зсуви й збірка → backend-розбір); сам CBC — рядок вище | ✅ |
 | Load_AES_Key() Flash magic guard | `firmware/test/test_soldier_logic.c::test_load_key_unprovisioned_flash_error` | ✅ |
 | Emergency TX format | `firmware/test/test_soldier_logic.c` (`test_panic_*`) | ✅ |
-| HRNG fallback behavior | `firmware/test/test_encryption.c` (`test_coap_fallback_iv_*` — parity з OpenSSL) + `test_queen_logic.c` (`test_hrng_*`) | ✅ |
+| HRNG fallback behavior | `firmware/test/test_encryption.c` (`test_coap_fallback_iv_*` — parity з OpenSSL) + піни його викликів у `main.c` Королеви (ціль `queen`) | ✅ |
 | Key hardcoding detection | `app/services/security/weak_key_detector.rb` + boot guard | ✅ Backend |
 | **AES-128-CCM encrypt + MIC verify [FW.2 target]** | `firmware/test/test_ccm.c` (польовий прохід `Silken_Ccm_Run` на моку блока AES за RM0461 + tamper-bank + Phase-4/panic маршалінг e2e) + `test_ccm_selftest.c` (POST) + `spec/services/cryptography/lora_ccm_spec.rb` — KAT-parity з OpenSSL | ✅ host / 🟡 bench silicon-confirm |
 | **Queen RX-роутинг + 31B CoAP-запис (air+1) [FW.2]** | `firmware/test/test_queen_rx_route.c` (класифікація 16/30/шум, cleartext-DID, golden-звірка запису проти backend-контракту) + fmt-aware CIFO у `test_queen_logic.c` + RX size-guard у `test_soldier_logic.c` | ✅ host |

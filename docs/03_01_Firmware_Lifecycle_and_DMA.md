@@ -1291,7 +1291,7 @@ static inline int HAL_RNG_GenerateRandomNumber(RNG_HandleTypeDef *h, uint32_t *v
 }
 ```
 
-> ⚠️ **Наслідок:** `test_hrng_iv_all_words_filled` перевіряє що `iv[i] == 42`, але не може перевірити що значення справді випадкове. Тест лише підтверджує, що HRNG викликається коректно.
+> ⚠️ **Наслідок:** випадковості мок не судить, відмови HRNG — теж. Запасний IV батча й nonce poll-у виводить справжній `coap_fallback_iv` (`test_encryption.c`), а його виклики в `main.c` Королеви тримають піни цілі `queen`.
 
 **ADC Mock — завжди повертає 3000:**
 

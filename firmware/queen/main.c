@@ -1632,14 +1632,7 @@ uint8_t Flush_Cache_To_Rails(void)
         }
     }
     if (!hrng_ok) {
-        /* [SEC.12] HRNG failed → derive an UNPREDICTABLE fallback IV: HMAC-SHA256
-           keyed by the secret CoAP key over device (uid_hash) / reboot
-           (queen_unix_ts) / flush (coap_flush_seq) / tick context. Unique AND
-           unpredictable (an attacker without the CoAP key cannot guess it) —
-           closes the old XOR-mix predictability residual in pure software, no
-           AES-engine / SEC.8 restore / bench needed (03_05 §HRNG Fallback).
-           Derivation in coap_iv.h (pure → host-tested vs OpenSSL in
-           firmware/test/test_encryption.c). */
+        // [SEC.12] HRNG відмовив — IV виводиться з KEYC (coap_iv.h): без ключа його не вгадати.
         coap_fallback_iv((uint8_t *)batch_iv,
                          (const uint8_t *)coap_key, sizeof(coap_key),
                          HAL_GetTick(), djb2_hash(queen_uid, strlen(queen_uid)),

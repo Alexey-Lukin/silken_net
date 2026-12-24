@@ -1412,9 +1412,8 @@ make -C firmware/test at_engine   # [FW.3/FW.56] AT-двигун + CoAP PDU + р
 | OTA Assembly (CoAP→RAM) | Multi-chunk, duplicate ignore via bitmap, buffer overflow, invalid marker |
 | RSSI Clamp | Normal, edge values, overflow proof, int16→int8 truncation demo |
 | Пульс QATT-v2 (ARCH.54) | health-блок у header, empty-flush heartbeat, CSQ-читання, golden-парність 4 реалізацій |
-| ECB Restoration | CRYP mode state після CBC→ECB transition |
-| HRNG IV Generation | All 4 words filled, 16-byte size, power mgmt deinit |
-| CBC Command Decrypt | ECB restored після CBC decrypt, sequence correctness |
+| ECB назад після CBC | Піни тексту `main.c`: `Restore_ECB_Mode()` одразу за кожним проходом CBC (ціль `ccm`) і саме її тіло — режим, розмір і ключ LoRa в обох спробах, скид блоку, тоді MCU (ціль `queen`) |
+| Відмова HRNG | IV батча й nonce poll-у — з ключа, а не з тіка: деривацію судить `test_encryption.c`, виклики в `main.c` — піни цілі `queen` |
 | **[FW.3] AT-токенайзер** (`test_at_engine.c`) | Фінали OK/ERROR/`+CME ERROR: n`, echo, порожні лінії, truncation довгих URC, анти-кейс «BROKEN» (підстроковий "OK" старої impl), транзакції: URC-до-OK і URC-після-OK, тиша→timeout, шумові лінії |
 | **[FW.56] CoAP PDU** (`test_at_engine.c`) | Golden-розкладка CON PUT (опції Uri-Path + extended-length для UID), розбір чужої відповіді з ноти SIM7020 (`60457233…` → ACK 2.05 MID 0x7233), reject 4.xx/RST/чужий MID/куций PDU |
 | **[FW.56] Uplink-PUT** (`test_at_engine.c`) | Скриптований SIM7070G: транскрипт байт-у-байт без жодного чекання тиші, найбільший ECB-батч з усіма значеннями байта, відповідь за 9 с — ще доставка, відповідь без URC — теж, а порожній буфер (кожна його форма) — ні, 4.04 · чужий MID · куций заголовок → не доставка, відмова кожної фази видна одразу, тиша будь-якої закриває сокет, жоден OK не лишається наступній команді, відповідь, довша за буфер, у нього не лягає (канарка), `+CADATAIND` до фінала не губиться, батч обох ер проти стелі `CASEND` |
