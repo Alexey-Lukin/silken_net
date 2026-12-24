@@ -280,18 +280,18 @@ class User < ApplicationRecord
   # самого (перехопленого) коду всередині 30-с вікна — успіх персистить мітку.
   # ±1 крок дрейфу (drift 30 с) — годинник телефона не зобовʼязаний збігатись
   # із серверним до секунди.
+  # Замок перечитує рядок: інакше той самий код, надісланий двома запитами разом, відчиняв би двічі.
   def verify_totp!(code)
-    return false if otp_secret.blank?
+    with_lock do
+      next false if otp_secret.blank?
 
-    timestep = ROTP::TOTP.new(otp_secret).verify(
-      code.to_s.gsub(/\s+/, ""),
-      drift_behind: 30, drift_ahead: 30,
-      after: otp_last_used_at&.to_i
-    )
-    return false unless timestep
-
-    update!(otp_last_used_at: Time.zone.at(timestep))
-    true
+      timestep = ROTP::TOTP.new(otp_secret).verify(
+        code.to_s.gsub(/\s+/, ""),
+        drift_behind: 30, drift_ahead: 30,
+        after: otp_last_used_at&.to_i
+      )
+      timestep ? update!(otp_last_used_at: Time.zone.at(timestep)) : false
+    end
   end
 
   # Кількість невикористаних recovery codes
@@ -299,14 +299,13 @@ class User < ApplicationRecord
     parsed_recovery_codes.size
   end
 
-  # Перевірка recovery code (одноразового використання)
+  # Перевірка recovery code (одноразового використання). Набір пишеться цілком, тож без замка паралельний вхід чи ротація
+  # повертали б у нього вже використаний код.
   def consume_recovery_code!(code)
-    codes = parsed_recovery_codes
-    return false unless codes.include?(code)
-
-    codes.delete(code)
-    update!(recovery_codes: codes.to_json)
-    true
+    with_lock do
+      codes = parsed_recovery_codes
+      codes.delete(code) ? update!(recovery_codes: codes.to_json) : false
+    end
   end
 
   # Генерація нового набору recovery codes (10 штук)

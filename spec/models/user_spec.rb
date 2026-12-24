@@ -433,6 +433,49 @@ RSpec.describe User, type: :model do
     end
   end
 
+  # Два входи в одну мить. Зʼєднання справжні й окремі: транзакційні фікстури ділять одне на всі потоки, і гонка там
+  # неможлива на будь-якій реалізації. Тому без транзакції — і з прибиранням за собою.
+  describe "one-time codes under two sign-ins at once" do
+    self.use_transactional_tests = false
+
+    let!(:user) { create(:user, organization: nil, otp_secret: ROTP::Base32.random) }
+
+    after { described_class.where(id: user.id).delete_all }
+
+    def at_once(*codes)
+      barrier = Concurrent::CyclicBarrier.new(codes.size)
+      codes.map { |code|
+        Thread.new do
+          described_class.connection_pool.with_connection do
+            rival = described_class.find(user.id)
+            barrier.wait(5)
+            yield rival, code
+          end
+        end
+      }.map(&:value)
+    end
+
+    it "accepts one TOTP code once" do
+      code = ROTP::TOTP.new(user.otp_secret).now
+
+      expect(at_once(code, code) { |rival, c| rival.verify_totp!(c) }).to contain_exactly(true, false)
+    end
+
+    it "accepts one recovery code once" do
+      code = user.generate_recovery_codes!.first
+
+      expect(at_once(code, code) { |rival, c| rival.consume_recovery_code!(c) }).to contain_exactly(true, false)
+    end
+
+    it "burns both of two different recovery codes" do
+      codes = user.generate_recovery_codes!.first(2)
+
+      at_once(*codes) { |rival, c| rival.consume_recovery_code!(c) }
+
+      expect(user.reload.parsed_recovery_codes).not_to include(*codes)
+    end
+  end
+
   # --- АСОЦІАЦІЇ ---
 
   describe "associations" do
