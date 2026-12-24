@@ -47,10 +47,22 @@ module Api
         # чим саме він був, встановити вже нічим. Імʼя, розмір і checksum
         # лишаються єдиною ниткою, якою знищений блоб можна звірити із зовнішньою
         # копією (польовий телефон, експорт, лист).
-        record_audit_trail_for_purge!
-        # [E.20] Набір фото — частина свідчення, тож хто зняв кадр, той запис правив.
-        @record.update_columns(edited_by_ids: @record.edited_by_ids | [ current_user.id ])
-        @photo.purge_later # async — не блокуємо запит, S3 deletion в Sidekiq
+        #
+        # 🔒 [SEC.37] Гард вище читав рядок раніше, і підпис міг лягти між ними — тож замок питають ще
+        # раз, під `with_lock`, і вкладення зникає в тій самій транзакції. Байти — після коміту: джоба,
+        # що випередила б його, застала б вкладення живим і мовчки лишила файл.
+        removed = @record.with_lock do
+          next false if @record.evidence_locked?
+
+          record_audit_trail_for_purge!
+          @photo.delete
+          # [E.20] Набір фото — частина свідчення, тож хто зняв кадр, той запис правив.
+          @record.update_columns(edited_by_ids: @record.edited_by_ids | [ current_user.id ])
+          @record.touch
+        end
+        return refuse_evidence_purge unless removed
+
+        @photo.blob.purge_later # async — не блокуємо запит, S3 deletion в Sidekiq
         # ⚠️ `format.any`, а не `format.json`, — у кожному `respond_to` цього контролера: по фото
         # приходять і як по картинку (`Accept: image/*`, `.jpg`), а формат без гілки стає
         # `UnknownFormat` → 500 «збій ядра», навіть коли фото вже знищено.
@@ -72,7 +84,7 @@ module Api
 
       # [SEC.28] ⚖️ Присуд founder: доказ не має СТРОКУ зберігання — він має ГАРД
       # (форма з ратифікованої доктрини гаманця, `Wallet#guard_mrv_evidence!`, — гаманець знято зрізом W1). Умова
-      # живе на моделі — `MaintenanceRecord#evidence_backed?` — бо її читають ТРИ місця;
+      # живе на моделі — `MaintenanceRecord#evidence_locked?` — бо її читають ТРИ місця;
       # тут лише посадка.
       #
       # 🔴 Підстава виміряна: `purge_later` запис НЕ
@@ -87,8 +99,10 @@ module Api
       # на вилучення біомаси, знімався наступним кліком — а саме на ньому стоїть
       # незворотне оголошення загибелі дерева.
       def guard_evidence_purge!
-        return unless @record.evidence_locked?
+        refuse_evidence_purge if @record.evidence_locked?
+      end
 
+      def refuse_evidence_purge
         # [SEC.37] Під підписом «додайте виправлений кадр» — неправда: запис замерз цілком.
         message = I18n.t(@record.attested? ? "flash.maintenance.photo_attested_locked" : "flash.maintenance.photo_evidence_locked")
         respond_to do |format|

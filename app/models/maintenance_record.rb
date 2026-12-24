@@ -114,6 +114,8 @@ class MaintenanceRecord < ApplicationRecord
   # `save`, і виняток, що не переживає reload, робить запис невиправно
   # невалідним після першого ж `find` [ARCH.91].
   validate :photos_required_for_critical_actions
+  # Виняток каже «у платформи немає камери»; щойно тип міняє людина, запис уже її свідчення.
+  before_validation -> { self.system_generated = false }, on: :update, if: :action_type_changed?
   # [E.20, ⚖️ founder 2026-08-24] Заявка на вилучення біомаси веде до
   # `declare_deceased!` (термінальний, незворотний) — тож вона мусить приходити
   # з доказом ВІД ДВЕРЕЙ, а не ловитись за три ланки звідси.
@@ -136,6 +138,8 @@ class MaintenanceRecord < ApplicationRecord
   # якого гейт і будувався. `action_type` клієнт-керований (`maintenance_params`),
   # `attr_readonly` на ньому немає, політики теж — тож єдиний носій правила тут.
   validate :biomass_claim_is_one_way
+  # Той самий обхід на ремонті й монтажі: «Огляд» замка не має, тож перехід у нього відмикав «×».
+  validate :evidence_type_is_one_way
   # Підпис під заявкою оголошує мертвим ДЕРЕВО; шлюз такого стану не має, і заявка на нього
   # не засвідчувалась би ніколи.
   validate :biomass_claim_targets_a_tree
@@ -188,12 +192,12 @@ class MaintenanceRecord < ApplicationRecord
 # читає свіп, а друге збереження в тій самій транзакції її не стирає.
 HEALING_INPUTS = %w[action_type maintainable_type maintainable_id ews_alert_id].freeze
 before_save -> { self.healing_pending = true }, if: -> { new_record? || changed.intersect?(HEALING_INPUTS) }
+before_update :keep_every_editor, if: :edited_by_ids_changed?
 # [UI.7] Позначка «залізо підтвердило» сказана про конкретний вузол і час роботи: змінилось щось із
 # них — звірку проходять наново (`verify`).
 before_update -> { self.hardware_verified = false },
               if: -> { changed.intersect?(%w[performed_at maintainable_type maintainable_id]) }
 after_commit :trigger_ecosystem_healing!, on: %i[create update], if: :healing_pending?
-
 
 # [UI.4] Продюсер стрічки подій дашборда — дописаний за зразком
 # `EwsAlert#broadcast_org_refresh`, бо саме з цих доменів `fetch_recent_events` збирає
@@ -274,13 +278,14 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
   # валідація там оголошена БЕЗ `on:`, а системний писач `verify` робить `update` на
   # вже-створеному записі — вимога поїхала б на кожен його save (механіка — [ARCH.91]).
   # Для biomass доказ вимагається ОДИН раз, на створенні (`on: :create` вище).
-  # ⚠️ Власного `system_generated`-гарда тут НЕ ТРЕБА: `evidence_backed?` уже його
-  # несе, а biomass-заявка системною бути не може за побудовою (валідація нижче не
-  # має винятку). Додати його означало б завести гілку, якої ніщо не досягає.
+  # ⚠️ Винятку `system_generated` тут НЕМА: питання про замок постає лише над фото, яке вже є, а
+  # додати його до монтажу платформи могла тільки людина.
   # ⊕ [SEC.37] І будь-який ЗАСВІДЧЕНИЙ запис: знищити кадр під підписом — те саме,
   # що переписати свідчення, на якому підпис стоїть.
+  EVIDENCE_LOCKED_TYPES = %w[repair installation biomass_extraction].freeze
+
   def evidence_locked?
-    evidence_backed? || action_type_biomass_extraction? || attested?
+    EVIDENCE_LOCKED_TYPES.include?(action_type) || attested?
   end
 
   # [E.20] «Атестатор ≠ бенефіціар» у машинній частині. ⚖️ founder 2026-08-24:
@@ -509,6 +514,13 @@ end
     errors.add(:action_type, :biomass_claim_is_final)
   end
 
+  def evidence_type_is_one_way
+    return unless action_type_changed? && %w[repair installation].include?(action_type_was)
+    return if EVIDENCE_LOCKED_TYPES.include?(action_type)
+
+    errors.add(:action_type, :evidence_type_is_final)
+  end
+
   def biomass_claim_targets_a_tree
     return unless action_type_biomass_extraction?
     return if maintainable.nil? || maintainable.is_a?(Tree)
@@ -523,10 +535,18 @@ end
     errors.add(:base, :decommissioning_is_final)
   end
 
+  # Підпис питають у БАЗИ під замком рядка, а не в памʼяті запиту: правка, що прочитала рядок до
+  # підпису й зберігає після нього (суми великих фото рахуються секунди), лягла б під чужий підпис.
+  # Замок тримається до коміту — валідації біжать усередині транзакції `save`.
   def attested_record_is_frozen
-    return if attested_by_id_in_database.nil?
     return if (changed - WRITABLE_AFTER_ATTESTATION).empty? && !attachment_changes.key?("photos")
+    return if self.class.lock.where(id: id).pick(:attested_by_id).nil?
 
     errors.add(:base, :attested_record_frozen)
+  end
+
+  # Дві одночасні правки не затирають одна одній редактора — інакше перший знову міг би підписати.
+  def keep_every_editor
+    self.edited_by_ids |= self.class.lock.where(id: id).pick(:edited_by_ids)
   end
 end

@@ -25,6 +25,7 @@ lt:
           attributes:
             action_type:
               biomass_claim_is_final: negalima keisti po biomasės išgavimo paraiškos pateikimo — kartu nukristų įrodymų užraktas
+              evidence_type_is_final: negalima keisti į tipą be nuotraukų įrodymo — kartu nukristų remonto ar įrengimo nuotraukų užraktas; klaidą taisykite nauju įrašu
             base:
               attested_record_frozen: Patvirtinto įrašo keisti negalima — klaidą taisykite nauju įrašu.
               decommissioning_is_final: Išmontavimas jau pašalino medį iš parko, todėl šio įrašo veiksmo ir taikinio keisti negalima — klaidą taisykite nauju įrašu.

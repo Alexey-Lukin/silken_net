@@ -321,6 +321,19 @@ RSpec.describe MaintenanceRecord, type: :model do
           expect(reloaded.update(hardware_verified: true)).to be true
           expect(described_class.find(record.id).update(notes: "Corrected installation note")).to be true
         end
+
+        # Виняток каже «у платформи немає камери» — а тип міняє вже людина.
+        it "stops exempting the record once a person turns it into a repair" do
+          record = create(:maintenance_record, :installation, system_generated: true)
+
+          expect(described_class.find(record.id).update(action_type: :repair)).to be false
+          expect(described_class.find(record.id).tap { |r| r.update(action_type: :repair) }.errors[:photos]).to be_present
+        end
+
+        # Замок питає про фото, яке ВЖЕ є: додане людиною до монтажу платформи — такий самий доказ.
+        it "locks a photo attached to it" do
+          expect(create(:maintenance_record, :installation, :with_evidence, system_generated: true)).to be_evidence_locked
+        end
       end
     end
   end
@@ -781,6 +794,18 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(record.reload).not_to be_attested
     end
 
+    it "keeps both editors when two edits overlap" do
+      first = create(:user, :admin, organization: organization)
+      stale = described_class.find(record.id)
+      [ [ described_class.find(record.id), first ], [ stale, author ] ].each_with_index do |(copy, editor), i|
+        copy.notes = "Reworded by editor number #{i} of this record."
+        copy.record_editor(editor)
+        copy.save!
+      end
+
+      expect { record.reload.attest!(first) }.to raise_error(described_class::SelfAttestation)
+    end
+
     # Дзеркало `EwsAlert#claim!`: повтор не сміє зсувати ЧАС засвідчення — саме
     # штамп робить запис доказом.
     # 🔴 [SEC.37] Подвійний клік ТОГО САМОГО засвідчувача: другий запит несе застарілий
@@ -898,6 +923,18 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(record.reload.photos).to be_empty
     end
 
+    # Правка, що прочитала рядок ДО підпису, а зберігає ПІСЛЯ нього: замок мусить читати базу, не
+    # памʼять запиту — інакше під чужим підписом опиняється зміст, якого ніхто не засвідчував.
+    it "refuses an edit loaded before the signature and saved after it" do
+      draft = create(:maintenance_record, user: author)
+      stale = described_class.find(draft.id)
+      draft.attest!(auditor)
+
+      expect(stale.update(notes: "Landed right after the signature.")).to be false
+      expect(stale.errors).to be_of_kind(:base, :attested_record_frozen)
+      expect(stale.reload.update(hardware_verified: true)).to be true
+    end
+
     it "keeps the system writer open — the hardware pulse flag" do
       expect(record.update(hardware_verified: true)).to be true
     end
@@ -955,6 +992,23 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(on_gateway).not_to be_valid
       expect(on_gateway.errors).to be_of_kind(:maintainable, :biomass_claim_needs_tree)
       expect(claim.update(maintainable: create(:gateway))).to be false
+    end
+
+    # 🔴 Той самий обхід на ремонті й монтажі: «Огляд» замка не має, тож зміна типу відмикала «×»,
+    # кадри знищувались, і «Ремонт» повертали вже з іншим фото.
+    it "refuses taking a repair or an installation out of the evidence lock" do
+      %i[repair installation].each do |type|
+        record = create(:maintenance_record, type, :with_evidence)
+
+        expect(record.update(action_type: :inspection)).to be(false), type.to_s
+        expect(record.errors).to be_of_kind(:action_type, :evidence_type_is_final)
+      end
+    end
+
+    it "still allows moving between the types that keep the lock" do
+      record = create(:maintenance_record, :repair, :with_evidence)
+
+      expect(record.update(action_type: :installation)).to be true
     end
 
     # Дзеркало: інші типи лишаються редагованими — правило вузьке за наміром.

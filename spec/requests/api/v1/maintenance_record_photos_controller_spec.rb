@@ -397,6 +397,26 @@ RSpec.describe Api::V1::MaintenanceRecordPhotosController, type: :request do
       expect(other_record.reload.photos.count).to eq(0)
     end
 
+    # Підпис лягає МІЖ гардом, що прочитав рядок, і знищенням: замок перевіряється ще раз під
+    # `with_lock`, інакше підписаний кадр зникав би незворотно.
+    it "keeps the photo when the signature lands between the guard and the purge" do
+      Prosopite.pause do
+        record.photos.attach(io: StringIO.new("signed"), filename: "signed.jpg", content_type: "image/jpeg")
+      end
+      auditor = create(:user, :forester, organization: organization)
+      allow_any_instance_of(described_class).to receive(:guard_evidence_purge!) do
+        Prosopite.pause { MaintenanceRecord.find(record.id).attest!(auditor) }
+      end
+
+      expect {
+        delete "/maintenance_records/#{record.id}/photos/#{record.photos.first.id}", headers: headers, as: :json
+      }.not_to have_enqueued_job(ActiveStorage::PurgeJob)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(record.reload.photos.count).to eq(1)
+      expect(AuditLog.where(action: "maintenance_photo_purged")).to be_empty
+    end
+
     # 🔒 [SEC.37] Під підписом кадр незнищенний на БУДЬ-ЯКОМУ типі — і `inspection`,
     # який без підпису лишається вільним, тут найдискримінантніший: замок ставить
     # ПІДПИС, не тип. Повідомлення — власне: «додайте виправлений кадр» тут неправда.

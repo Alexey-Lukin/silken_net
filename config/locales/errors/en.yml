@@ -25,6 +25,7 @@ en:
           attributes:
             action_type:
               biomass_claim_is_final: cannot be changed once a biomass-extraction claim was filed — the evidence lock would fall with it
+              evidence_type_is_final: cannot be changed to a type without photo evidence — the lock on the repair or installation photos would fall with it; correct a mistake with a new record
             base:
               attested_record_frozen: An attested record cannot be changed — correct a mistake with a new record.
               decommissioning_is_final: The decommissioning has already removed the tree from the fleet, so this record's action and target cannot change — correct a mistake with a new record.
