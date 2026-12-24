@@ -280,6 +280,22 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         expect(feed).to eq([ "2 days ago", "9 days ago" ])
       end
 
+      # Стеля в три візити ріже за тим самим часом: сьогоднішню роботу, подану раніше за три давніші, вона лишає.
+      it "keeps the latest work among the three visits, however early it was submitted" do
+        tree = create(:tree, cluster: cluster)
+        Prosopite.pause do
+          create(:maintenance_record, maintainable: tree, user: user, action_type: :cleaning,
+                                      performed_at: 2.hours.ago, created_at: 1.hour.ago)
+          [ 3, 4, 5 ].each do |n|
+            create(:maintenance_record, maintainable: tree, user: user, performed_at: n.days.ago, created_at: n.minutes.ago)
+          end
+        end
+
+        get "/dashboard", headers: headers
+
+        expect(maintenance_feed).to match([ /Cleaning/, /Inspection/, /Inspection/ ])
+      end
+
       it "stays silent about coverage when the whole fleet fits under the ceiling" do
         create(:tree, cluster: cluster, latitude: 49.40, longitude: 32.06)
         create(:tree, cluster: cluster, latitude: 49.41, longitude: 32.06)
