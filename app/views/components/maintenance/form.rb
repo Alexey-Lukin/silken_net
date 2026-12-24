@@ -14,13 +14,16 @@ module Maintenance
     # і саме таку залежність правило UI.5/UI.6 і забороняє.
     # @param site_time_zone [ActiveSupport::TimeZone, nil] зона ділянки цілі [SEC.37] — подає
     #   контролер (компонент запитів не робить); `nil` — ціль ще невідома
-    def initialize(record:, existing_photos: [], photos_pagy: nil, current_user: nil, site_time_zone: nil)
+    # @param submission_key [String, nil] ключ відхиленого подання; щойно відкрита форма родить власний
+    def initialize(record:, existing_photos: [], photos_pagy: nil, current_user: nil, site_time_zone: nil,
+                   submission_key: nil)
       @record = record
       @editing = @record.persisted?
       @existing_photos = existing_photos
       @photos_pagy = photos_pagy
       @current_user = current_user
       @site_time_zone = site_time_zone
+      @submission_key = submission_key.presence || SecureRandom.uuid
     end
 
     def view_template
@@ -33,6 +36,8 @@ module Maintenance
           class: "space-y-8 p-8 border border-gaia-border bg-gaia-surface shadow-sm dark:shadow-none"
         ) do |f|
           render_form_header
+          # За ним сервер упізнає друге натискання тієї самої форми (`maintenance_records#create`).
+          input(type: "hidden", name: "submission_key", value: @submission_key) unless @editing
 
           # [SEC.25] Зведення стоїть ПЕРЕД полями. Доти воно рендерилось останнім —
           # нижче кнопки «Update», тобто причина відмови лежала за межами екрана

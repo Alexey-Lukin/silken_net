@@ -39,6 +39,7 @@ lv:
       uploaded: Jaunā evolūcija v%{version} augšupielādēta Okeānā.
     maintenance:
       already_attested: Šo ierakstu jau apstiprinājusi cita persona — parakstu nepārraksta.
+      already_filed: Šī veidlapa jau ir iesniegta — šeit ir tās ieraksts. Citu apmeklējumu iesniedziet ar jaunu veidlapu.
       attested: Apstiprināts ar otru acu pāri.
       content_changed: Ieraksts mainīts pēc tā atvēršanas — paraksts nav uzlikts. Pārskatiet jauno saturu un apstipriniet vēlreiz.
       hardware_pulse_missing: 'Pagaidām nav ar ko apstiprināt: tiek ieskaitīts tikai impulss, kas saņemts pēc darba un pēc šī ieraksta pēdējām izmaiņām, tāpēc sagaidiet nākamo mezgla ziņojumu. Kokam tas tiek ieskaitīts ne agrāk kā %{minutes} min pēc abiem: līdz tam Karaliene varēja nodot kadru, kas pārraidīts vēl pirms darba.'

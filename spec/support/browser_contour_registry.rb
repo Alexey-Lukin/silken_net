@@ -47,6 +47,11 @@ module BrowserContourRegistry
         back: "зʼявиться клієнт, що ходить машинним токеном І має UI (напр. installable " \
               "guild-PWA з device-credential) — тоді ця відмова потребує людського обличчя"
       },
+      "app/controllers/concerns/idempotent_request.rb#refuse_missing_idempotency_key!" => {
+        why:  "400 клієнтові, що не назвав ключа повтору; форму дашборда гард пропускає сам " \
+              "(`browser_form?`), тож сюди доходять лише ті, хто ходить в API",
+        back: "зникне гейт `browser_form?`"
+      },
       "app/controllers/api/v1/helium_sos_controller.rb#create" => {
         why:  "Helium Console webhook, HMAC-SHA256; клієнт — чужий оркестратор",
         back: :none
@@ -132,13 +137,9 @@ module BrowserContourRegistry
         back: "UI почне породжувати невалідну дату в query"
       },
       "app/controllers/concerns/idempotent_request.rb#handle_idempotency!" => {
-        why:  "ПЕРШИЙ сайт (400 на відсутній Idempotency-Key) пропускає `browser_form?`, тож " \
-              "браузер туди не доходить; ДРУГИЙ (віддача кешованої відповіді) гейта формату не має " \
-              "взагалі — його тримає лише те, що браузерна форма цього заголовка не шле. " \
-              "⊕ Рядок переїхав сюди з `actuators_controller#execute`, коли протокол дістав ОДИН дім: " \
-              "тепер запис покриває обидва майданчики (`actuators#execute` · `maintenance_records#create`) " \
-              "одразу — доти другий майданчик додав би ДРУГИЙ рядок про ту саму гілку",
-        back: "браузерна гілка почне слати Idempotency-Key, або зникне гейт `browser_form?`"
+        why:  "віддача кешованої відповіді на повтор наказу (`actuators#execute`): гейта формату не " \
+              "має — її тримає лише те, що кнопка дашборда заголовка Idempotency-Key не шле",
+        back: "браузерна гілка почне слати Idempotency-Key"
       }
     }.freeze
 

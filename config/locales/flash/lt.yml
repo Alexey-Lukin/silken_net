@@ -39,6 +39,7 @@ lt:
       uploaded: Nauja evoliucija v%{version} įkelta į Vandenyną.
     maintenance:
       already_attested: Šį įrašą jau patvirtino kitas asmuo — parašas neperrašomas.
+      already_filed: Ši forma jau pateikta — štai jos įrašas. Kitą apsilankymą teikite nauja forma.
       attested: Patvirtinta antrąja akių pora.
       content_changed: Įrašas pakeistas po to, kai jį atvėrėte — parašas nepadėtas. Peržiūrėkite naują turinį ir patvirtinkite dar kartą.
       hardware_pulse_missing: 'Kol kas nėra kuo patvirtinti: įskaitomas tik impulsas, gautas po darbo ir po paskutinio šio įrašo pakeitimo, tad palaukite kito mazgo pranešimo. Medžiui jis įskaitomas ne anksčiau kaip po %{minutes} min. nuo abiejų: iki tol Karalienė galėjo perduoti kadrą, išsiųstą dar prieš darbą.'

@@ -263,10 +263,9 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
 
     # =========================================================================
     # [UI.18 HARD-gate] Ідемпотентність — передумова offline-черги польового клієнта.
-    # Небезпека, заради якої це існує, не «подвійний клік»: service worker ставить
-    # у чергу запит, чия ВІДПОВІДЬ загубилась, хоча сервер його вже виконав, — і
-    # флаш створює ДРУГИЙ запис про те саме втручання. На записах обслуговування
-    # рахується `critical_unmaintained?` у слешинг-тракті.
+    # Небезпека, заради якої це існує, не «подвійний клік»: клієнт повторює запит,
+    # чия ВІДПОВІДЬ загубилась, хоча сервер його вже виконав, — і в журналі ДВА
+    # записи про те саме втручання. Браузерна половина — «pressed twice» нижче.
     # =========================================================================
     context "with idempotency key" do
       let(:valid_params) do
@@ -303,9 +302,9 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       end
 
       # 🔴 Ліхтар периметра: гард НАВМИСНО не накриває браузерний контур — форма
-      # дашборда заголовка не шле й слати не може. Без цього прикладу виняток для
-      # неї був би недоведеним, і наступний прохід «уніфікував» би гард на всі
-      # формати, зламавши живу сторінку.
+      # дашборда заголовка слати не може, її ключ їде прихованим полем. Без цього
+      # прикладу виняток був би недоведеним, і наступний прохід «уніфікував» би
+      # гард на всі формати, зламавши живу сторінку.
       it "does NOT demand the key on the browser (HTML) contour" do
         expect {
           post "/maintenance_records", params: valid_params,
@@ -315,7 +314,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
         expect(response).to have_http_status(:see_other).or have_http_status(:found)
       end
 
-      it "replays the original response and creates NO second record on a repeat" do
+      it "answers a repeat with the record already filed and creates NO second one" do
         key = SecureRandom.uuid
 
         expect {
@@ -325,8 +324,6 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
 
         expect(response).to have_http_status(:created)
         first_id = response.parsed_body["record"]["id"]
-
-        flush_response_finished!
 
         expect {
           post "/maintenance_records", params: valid_params,
@@ -340,35 +337,64 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
         expect(response.parsed_body["record"]["id"]).to eq(first_id)
       end
 
-      it "writes the idempotency cache under a USER-scoped key" do
+      # 🔴 Найімовірніший повтор: фото ще вантажаться, а звʼязок уже впав. Ключ, який памʼятали лише після
+      # відповіді, тут нічого не знав. Повтор закомічується першим, а перше подання приходить на зайняте.
+      it "files one record when the repeat lands while the first is still uploading" do
         key = SecureRandom.uuid
-        cache_key = idempotency_cache_key_for("maintenance_record:#{forester.id}", key)
+        submit = lambda do |client|
+          client.post "/maintenance_records", params: valid_params, headers: idempotent(headers, key: key), as: :json
+          client.response
+        end
+        repeat = nil
+        uploading = true
+        allow_any_instance_of(MaintenanceRecord).to receive(:save_with_evidence).and_wrap_original do |save|
+          if uploading
+            uploading = false
+            repeat = submit.call(open_session)
+          end
+          save.call
+        end
 
-        post "/maintenance_records", params: valid_params,
-             headers: idempotent(headers, key: key), as: :json
-        expect(response).to have_http_status(:created)
+        first = nil
+        expect { first = submit.call(self) }.to change(MaintenanceRecord, :count).by(1)
 
-        # Ліхтар: механізм відкладеного запису мусить бути ЗАРЕЄСТРОВАНИЙ, інакше
-        # приклад нижче був би зелений на кеші, записаному будь-чим іншим.
-        expect(flush_response_finished!).to be_present
-
-        cached = Rails.cache.read(cache_key)
-        expect(cached).to be_present
-        expect(cached[:record][:id]).to eq(response.parsed_body["record"]["id"])
+        expect(repeat).to have_http_status(:created)
+        expect(first).to have_http_status(:ok)
+        expect(first.parsed_body["record"]["id"]).to eq(repeat.parsed_body["record"]["id"])
       end
 
-      it "does not cache a FAILED save — a rejected record stays retryable" do
+      # Телефон без мережі довше за добу повторює те, що насправді виконалось.
+      it "still knows the key two days later" do
         key = SecureRandom.uuid
-        invalid = valid_params.deep_dup
-        invalid[:maintenance_record][:notes] = ""
+        post "/maintenance_records", params: valid_params, headers: idempotent(headers, key: key), as: :json
+        travel 2.days do
+          expect {
+            post "/maintenance_records", params: valid_params, headers: idempotent(headers, key: key), as: :json
+          }.not_to change(MaintenanceRecord, :count)
+        end
+        expect(response).to have_http_status(:ok)
+      end
 
-        post "/maintenance_records", params: invalid,
+      it "keeps a rejected submission retryable under the same key" do
+        key = SecureRandom.uuid
+        post "/maintenance_records", params: valid_params.deep_merge(maintenance_record: { notes: "" }),
              headers: idempotent(headers, key: key), as: :json
         expect(response).to have_http_status(:unprocessable_content)
+        post "/maintenance_records", params: valid_params, headers: idempotent(headers, key: key), as: :json
 
-        flush_response_finished!
+        expect(response).to have_http_status(:created)
+      end
 
-        expect(Rails.cache.read("idempotency:maintenance_record:#{forester.id}:#{Digest::SHA256.hexdigest(key)}")).to be_nil
+      it "takes the same key of another forester for another submission" do
+        key = SecureRandom.uuid
+        colleague = create(:user, :forester, organization: organization)
+        post "/maintenance_records", params: valid_params, headers: idempotent(headers, key: key), as: :json
+        post "/maintenance_records", params: valid_params, as: :json, headers: idempotent(
+          { "Authorization" => "Bearer #{colleague.generate_token_for(:api_access)}" }, key: key
+        )
+
+        expect(response).to have_http_status(:created)
+        expect(MaintenanceRecord.last.user).to eq(colleague)
       end
 
       it "creates separate records for different keys" do
@@ -379,6 +405,58 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
                headers: idempotent(headers), as: :json
         }.to change(MaintenanceRecord, :count).by(2)
       end
+    end
+  end
+
+  # 🔴 Відповідь загубилась, кнопка знову жива, лісник тисне вдруге — і журнал казав про два візити, а
+  # видалити зайвий нічим. Поля беруться з HTML форми: ключ мусить народитись у ній, а не в прикладі.
+  describe "the browser form pressed twice" do
+    let(:html_headers) { headers.merge("Accept" => "text/html") }
+    let(:form) do
+      get "/maintenance_records/new", headers: html_headers
+      opened_form(response.body)
+    end
+
+    def opened_form(html)
+      Nokogiri::HTML5(html).at_css("form:has(input[type=file])").css("input[type=hidden][name]")
+                           .to_h { |field| [ field["name"], field["value"] ] }
+    end
+
+    def photo = Rack::Test::UploadedFile.new(StringIO.new("field photo"), "image/jpeg", original_filename: "field.jpg")
+
+    def press(form, **typed)
+      visit = { maintainable_type: "Tree", maintainable_id: own_tree.id, action_type: "repair",
+                performed_at: 1.hour.ago.iso8601, notes: "Sensor pod reseated after the storm.", photos: [ photo ], **typed }
+      post "/maintenance_records", headers: html_headers, params: form.except("maintenance_record[photos][]").merge(maintenance_record: visit)
+    end
+
+    it "files one visit, uploads its photo once and shows the record already filed" do
+      allow(ActiveStorage::Blob.service).to receive(:upload).and_call_original
+
+      expect {
+        press(form)
+        press(form)
+      }.to change(MaintenanceRecord, :count).by(1)
+
+      expect(response).to redirect_to("/maintenance_records/#{MaintenanceRecord.last.id}")
+      expect(flash[:success]).to eq(I18n.t("flash.maintenance.already_filed"))
+      expect(ActiveStorage::Blob.service).to have_received(:upload).once
+    end
+
+    # Перше натискання могло ще вантажити фото, коли друге відхилили: новий ключ у поверненій формі
+    # робив би третє натискання іншим поданням.
+    it "gets its own key back with a rejection" do
+      press(form, notes: "")
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(opened_form(response.body)["submission_key"]).to eq(form["submission_key"])
+    end
+
+    it "files another visit from another form" do
+      press(form)
+      get "/maintenance_records/new", headers: html_headers
+
+      expect { press(opened_form(response.body)) }.to change(MaintenanceRecord, :count).by(1)
     end
   end
 
@@ -875,6 +953,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
 
       def form_after(method, path, alert_id)
         public_send(method, path, headers: html_headers, params: {
+          submission_key: "the same form",
           maintenance_record: {
             maintainable_type: "Tree", maintainable_id: own_tree.id, ews_alert_id: alert_id,
             action_type: "inspection", performed_at: "2026-05-23T10:00", latitude: "49.4285",
