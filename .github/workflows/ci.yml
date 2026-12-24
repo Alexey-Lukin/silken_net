@@ -109,7 +109,8 @@ jobs:
               # `spec/quality/brakeman_stance_parity_spec.rb`, яка пінить `app lib scripts config`.
               # ⚠️ `scripts/**` без `*.rb` — свідомо: тека на 100% Ruby (виміряно), тож звуження
               # нічого не купує, а розходження з rubocop-периметром повертає. Решта — точкові
-              # `*.rb`-глоби, щоб зміна firmware-C чи проза доків НЕ тягла Rails-сюїту.
+              # `*.rb`-глоби й поіменні входи спек (нижче): тека цілком тягла б Rails-сюїту на кожну
+              # зміну firmware-C чи прозу доків.
               # 🛡 Носій паритету — `spec/quality/ruby_filter_perimeter_spec.rb` (мутація:
               # зняття будь-якого рядка червонить ПОІМЕННО списком незакритих файлів).
               # ⊕ `.kamal/**` [INF.27, 2026-09-02]: `spec/deploy/kamal_secrets_parse_spec.rb` судить
@@ -148,10 +149,9 @@ jobs:
               - '.github/workflows/deploy.yml'
               - '.github/workflows/deploy-production.yml'
               # Файли інших дерев, які звіряють спеки, що біжать лише в `test`: діф, який чіпає тільки такий
-              # файл, інакше минав би свого єдиного сторожа. Точні шляхи, не теки, — щоб решта firmware-C і
-              # проза доків сюїти не тягли. Носій — `ruby_filter_perimeter_spec`; `.gitmodules`, conda-lock й
-              # environment читаються через `scripts/`, їх він не бачить.
-              # ⛔ Без `docs/00_07`: він міняється майже щокоміту, а живий трекер судить `tracker:check` у docs.yml.
+              # файл, інакше минав би свого єдиного сторожа. Носій — `ruby_filter_perimeter_spec`;
+              # `.gitmodules`, conda-lock й environment читаються через `scripts/`, їх він не бачить. Трекера
+              # й решти доків тут немає: спеки, що їх читають, біжать у смузі Docs.
               - '.github/workflows/mirror-ghcr.yml'
               - '.githooks/pre-push'
               - '.gitmodules'
@@ -178,6 +178,7 @@ jobs:
               - 'Gemfile.lock'
               - '.ruby-version'
               - 'Rakefile'
+              - '.rspec'
               - '.rubocop.yml'
               - '.rubocop_todo.yml'
             shell:

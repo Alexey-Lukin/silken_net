@@ -128,7 +128,8 @@ jobs:
       - name: Unit-test the doc linters (engine + ToC)
         # Pure-function specs (spec_helper, no Rails/DB). COVERAGE=0 skips the
         # whole-suite minimum_coverage gate — a subset run measures ≈0% overall.
-        run: COVERAGE=0 bin/rspec spec/lib/docs_linter_spec.rb spec/lib/docs_toc_spec.rb spec/lib/doc_relative_link_check_spec.rb
+        # Дві спеки трекера читають ще й живі доки, а з доків джобу `test` будять лише названі в ci.yml.
+        run: COVERAGE=0 bin/rspec spec/lib/docs_linter_spec.rb spec/lib/docs_toc_spec.rb spec/lib/doc_relative_link_check_spec.rb spec/lib/tracker/dashboard_spec.rb spec/quality/tracker_id_range_split_spec.rb
 
       - name: Cross-tree gates (specs whose INPUT lives outside app/lib/spec)
         # [DOC-T.75, присуд founder 2026-08-14 · розширено DOC-T.76 2026-08-15]

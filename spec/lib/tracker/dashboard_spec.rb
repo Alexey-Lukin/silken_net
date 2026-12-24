@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # frozen_string_literal: true
 
-require "rails_helper"
-require Rails.root.join("lib/tracker/dashboard")
+require "spec_helper"
+require_relative "../../../lib/tracker/dashboard"
 
 # [00_08 DRY tooling] Unit coverage for the tracker linter (rake tracker:check):
 # parses the §-registry meta-line format, flags #3 conformance gaps + dangling
-# canon refs. Pure functions over a fixture string — no DB, no file I/O except
-# the dangling-ref doc-existence glob (uses a non-existent 99_99 prefix).
+# canon refs. Mostly pure functions over a fixture string; the §-resolution examples and
+# the population lanterns read the LIVE docs/, which is why this file runs in the Docs lane.
 RSpec.describe Tracker::Dashboard do
   let(:markdown) do
     <<~MD

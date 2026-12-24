@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # frozen_string_literal: true
 
-require "rails_helper"
+require "spec_helper"
+require_relative "../support/repo_root"
+require_relative "../../lib/tracker/dashboard"
 
 # ⛔ ЦЕЙ ФАЙЛ ВИКЛЮЧЕНО З `scripts/code_tracker_id_check.rb` ЗА ІМЕНЕМ — і саме тому
 # напис стоїть ТУТ, а не лише там. Виняток названо пер-файлом (`EXEMPT` містить
@@ -34,7 +36,7 @@ require "rails_helper"
 # test»). Витяг із джерела означає, що спека червоніє і на послабленні форми, і
 # на її зникненні.
 module TrackerIdRangeSplit
-  SOURCE = Rails.root.join("scripts/code_tracker_id_check.rb")
+  SOURCE = REPO_ROOT.join("scripts/code_tracker_id_check.rb")
 
   # Рядок, що виконує розкол діапазону. Анкер — присвоєння `parts = tok.split(`,
   # бо саме воно є предметом; літерал регексу береться як є.

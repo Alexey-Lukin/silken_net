@@ -91,6 +91,12 @@ RSpec.describe "the ci.yml `ruby` filter covers every RuboCop target [OPS.28]" d
     end
   end
 
+  # Конфіг інструмента — теж вхід джоби: нова опція інакше бігла б уперше на чужому діфі.
+  it "wakes the jobs on the config of the tools they run" do
+    asleep = %w[.rspec .rubocop.yml].reject { |path| filter_patterns.any? { |pat| self.class.matches?(pat, path) } }
+    expect(asleep).to be_empty
+  end
+
   # Друга половина того самого класу: джоба `test` — це ще й спеки, що звіряють бекенд із файлами інших
   # дерев (прошивка, terraform, доки). Не будить файл `test` — діф, що міняє лише його, проходить повз
   # свого єдиного сторожа, і `CI passed` зелений. Спеки смуги Docs не судяться: там власний, ширший фільтр.
@@ -135,6 +141,16 @@ RSpec.describe "the ci.yml `ruby` filter covers every RuboCop target [OPS.28]" d
             .select { |dir| asleep.any? { |path| path.start_with?("#{dir}/") } }.map { |dir| "#{spec} ← #{dir}/…" }
       end
       expect(assembled).to be_empty, "write the whole path in one literal, or the example above cannot see it: #{assembled.inspect}"
+    end
+
+    # Живий трекер спеки читають через `lib/tracker`, без літерала шляху, тож приклад вище їх не бачить. Їхнє
+    # місце — смуга Docs: лише її фільтр прокидається від кожного файлу docs/.
+    it "keeps every spec that reads the live tracker in the Docs lane" do
+      readers = tracked.grep(%r{\Aspec/.+_spec\.rb\z}).select { |path| REPO_ROOT.join(path).read.include?("Tracker::Dashboard") }
+      aggregate_failures do
+        expect(readers).to include("spec/lib/tracker/dashboard_spec.rb")
+        expect(readers - docs_lane).to be_empty
+      end
     end
 
     it "reads a path and a glob, but not a header that only looks like one" do
