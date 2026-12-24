@@ -149,6 +149,10 @@ class Rack::Attack::Request
   def signed_in_key
     Digest::SHA256.hexdigest("#{session["session_id"]}:#{session["ps"]}") if session["ps"]
   end
+
+  def client_key
+    signed_in_key || network
+  end
 end
 
 # ---------------------------------------------------------------------------
@@ -193,7 +197,7 @@ TELEMETRY_PATH_PATTERN = %r{\A(?:/api/v1)?/((?:trees|gateways)/[^/]+/telemetry|t
 
 Rack::Attack.throttle("telemetry/uid", limit: 60, period: 1.minute) do |request|
   if request.path.match?(TELEMETRY_PATH_PATTERN)
-    request.env["HTTP_X_GATEWAY_UID"].presence || request.signed_in_key || request.network
+    request.env["HTTP_X_GATEWAY_UID"].presence || request.client_key
   end
 end
 
@@ -226,9 +230,7 @@ end
 # `spec/security/path_literal_route_consistency_spec.rb`.
 # ---------------------------------------------------------------------------
 Rack::Attack.throttle("account_security/session", limit: 10, period: 1.minute) do |request|
-  if request.path.start_with?("/account_security") && !request.get? && !request.head?
-    request.signed_in_key || request.network
-  end
+  request.client_key if request.path.start_with?("/account_security") && !request.get? && !request.head?
 end
 
 # ---------------------------------------------------------------------------
@@ -258,18 +260,21 @@ Rack::Attack.throttle("helium_sos/ip", limit: 30, period: 1.minute) do |request|
 end
 
 # ---------------------------------------------------------------------------
-# 6. FAIL2BAN — ban IPs that collect too many 404s and refused attempts (401)
+# 6. FAIL2BAN — ban clients that collect too many 404s and refused attempts (401)
 #
 # Rack::Attack blocklists run *before* the response, so we cannot inspect
 # the HTTP status directly. Instead we use a two-phase approach:
 #
 #   Phase A (after_response): A Rails middleware callback increments a
-#           per-IP failure counter in the cache on a 404 or a refused attempt.
-#   Phase B (blocklist):      On the *next* request from that IP, the
-#           blocklist checks the counter and bans the IP if the threshold
+#           per-client failure counter in the cache on a 404 or a refused attempt.
+#   Phase B (blocklist):      On the *next* request from that client, the
+#           blocklist checks the counter and bans the client if the threshold
 #           is exceeded.
 #
 # Thresholds: 15 failures within 5 minutes → 30-minute ban.
+#
+# 🔴 Хто ввійшов, той відповідає лише за себе: бан мережі забирав би дашборд у диспетчера через пʼятнадцять чужих
+# мертвих шляхів за тим самим NAT.
 # ---------------------------------------------------------------------------
 FAIL2BAN_CACHE_PREFIX = "rack::attack:fail2ban:"
 FAIL2BAN_MAXRETRY     = 15
@@ -277,8 +282,8 @@ FAIL2BAN_FINDTIME     = 5.minutes.to_i
 FAIL2BAN_BANTIME      = 30.minutes.to_i
 
 Rack::Attack.blocklist("fail2ban/scanners") do |request|
-  ban_key   = "#{FAIL2BAN_CACHE_PREFIX}ban:#{request.network}"
-  count_key = "#{FAIL2BAN_CACHE_PREFIX}count:#{request.network}"
+  ban_key   = "#{FAIL2BAN_CACHE_PREFIX}ban:#{request.client_key}"
+  count_key = "#{FAIL2BAN_CACHE_PREFIX}count:#{request.client_key}"
   store     = Rack::Attack.cache.store
 
   # Already banned?
@@ -287,7 +292,7 @@ Rack::Attack.blocklist("fail2ban/scanners") do |request|
   else
     count = store.read(count_key).to_i
     if count >= FAIL2BAN_MAXRETRY
-      # Ban the IP for the configured bantime
+      # Ban the client for the configured bantime
       store.write(ban_key, true, expires_in: FAIL2BAN_BANTIME)
       true
     else
@@ -296,7 +301,7 @@ Rack::Attack.blocklist("fail2ban/scanners") do |request|
   end
 end
 
-# Phase A: After each response, track failures per IP.
+# Phase A: After each response, track failures per client.
 module RackAttackFailCounter
   class Middleware
     def initialize(app)
@@ -305,10 +310,10 @@ module RackAttackFailCounter
 
     def call(env)
       status, headers, body = @app.call(env)
-      request = ActionDispatch::Request.new(env)
+      request = Rack::Attack::Request.new(env)
 
       if status == 404 || (status == 401 && attempt?(request))
-        count_key = "#{FAIL2BAN_CACHE_PREFIX}count:#{SilkenNet::ClientNetwork.of(request.ip)}"
+        count_key = "#{FAIL2BAN_CACHE_PREFIX}count:#{request.client_key}"
         store = Rack::Attack.cache.store
 
         # Atomic increment — avoids race conditions under concurrent requests.
@@ -323,7 +328,7 @@ module RackAttackFailCounter
     # 🔴 Захищена сторінка віддає людині без сесії форму входу з тим самим 401. Лічити такий показ —
     # банити всю контору за одним NAT, щойно пʼятнадцятеро відкриють сайт. Спроба — це токен або запис.
     def attempt?(request)
-      request.authorization.present? || !(request.get? || request.head?)
+      request.get_header("HTTP_AUTHORIZATION").present? || !(request.get? || request.head?)
     end
   end
 end

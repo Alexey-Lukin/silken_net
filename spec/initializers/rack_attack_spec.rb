@@ -417,6 +417,34 @@ RSpec.describe "Rack::Attack", type: :request do
 
       expect(response).to have_http_status(:forbidden)
     end
+
+    # 🔴 Пʼятнадцять чужих мертвих шляхів за тим самим NAT — і диспетчер у пожежу пів години без дашборда. Хто
+    # ввійшов, той відповідає за себе, і лише за себе.
+    describe "around people who have signed in" do
+      let(:office) { "6.6.6.8" }
+
+      it "leaves a signed-in colleague alone when the network is banned" do
+        sign_in_from(office)
+        own = session_cookie
+        reset!
+
+        (FAIL2BAN_MAXRETRY + 1).times { visit("/wp-login.php", office) }
+        expect(response).to have_http_status(:forbidden)
+
+        visit("/dashboard", office, "HTTP_COOKIE" => own)
+        expect(response).to have_http_status(:ok)
+      end
+
+      it "bans a signed-in scanner without shutting the office out" do
+        sign_in_from(office)
+        (FAIL2BAN_MAXRETRY + 1).times { visit("/wp-login.php", office) }
+        expect(response).to have_http_status(:forbidden)
+
+        reset!
+        visit("/login", office)
+        expect(response).to have_http_status(:ok)
+      end
+    end
   end
 
   # -----------------------------------------------------------------------
