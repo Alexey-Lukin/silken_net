@@ -248,14 +248,16 @@ tomst_rhythm:
 	@$(PYTHON) ../scripts/bench/11_tomst_rhythm.py --selftest
 
 # [FW.46] самоперевірки стендових скриптів без заліза: 02_selftest_attest.py (парсер nm/-r32 і вердикти),
-# 03_power_profile.py (розбиття на сплески для E_cycle і форма CSV), 04_lse_drift.py (дата з DR, фіт ppm)
-# і 05_parity_dump.py (збирач раунду, вердикт на порожній множині). Усі перший прогін на кремнії
-# мають у bench-день, тож логіку, яку можна судити без плати, судить ця ціль.
+# 03_power_profile.py (розбиття на сплески для E_cycle і форма CSV), 04_lse_drift.py (дата з DR, фіт ppm),
+# 05_parity_dump.py (збирач раунду, вердикт на порожній множині) і 06_uart_dma_ears.py (фази на підставному
+# кільці, коди виходу). Усі перший прогін на кремнії мають у bench-день, тож логіку, яку можна судити без
+# плати, судить ця ціль.
 bench_selfcheck:
 	@$(PYTHON) ../scripts/bench/02_selftest_attest.py --self-check
 	@$(PYTHON) ../scripts/bench/03_power_profile.py --self-check
 	@$(PYTHON) ../scripts/bench/04_lse_drift.py --self-check
 	@$(PYTHON) ../scripts/bench/05_parity_dump.py --self-check
+	@$(PYTHON) ../scripts/bench/06_uart_dma_ears.py --self-check
 
 pot_dendro: $(BINDIR)/test_pot_dendro
 	@./$(BINDIR)/test_pot_dendro

@@ -15,7 +15,8 @@ firmware/scripts/bench/07_ktr_stand.py шле консолі логера `M` і
   4. образ без датчика — консоль каже `ERR,M`, код 2, жодного рядка;
   5. фікстура консолі завершується з кодом 0 (під ASan — без звіту);
   6. збійний байт у буфері плати ще до першого `M` запису не обриває, а образ, що на `M` знає лише «?», — код 2;
-  7. ✅ — лише за добрих рядків: німа плата й самі збої датчика успіхом не друкуються.
+  7. ✅ — лише за добрих рядків: німа плата й самі збої датчика успіхом не друкуються;
+  8. порт, що зник посеред прогону, підсумку не забирає (код 5), а той, що не відкрився, — код 1 і рядок, не трейсбек.
 
 Стеля: труба не UART — таймінги вікна (5 с · 60 с · 10 хв), скид і форму сміття на справжній лінії судить
 стенд (аркуш docs/protocols/hardware/ktr_home_stand_sheet.md). Скид тут — банер після кожних чотирьох
@@ -31,7 +32,10 @@ import os
 import select
 import subprocess
 import sys
+import tempfile
 import time
+from pathlib import Path
+from unittest import mock
 
 GOOD_ROWS = 9          # разом зі збійним виміром — 10 рядків у трьох вікнах
 CMDS_PER_WINDOW = 4    # FX_WINDOW_CMDS фікстури
@@ -79,6 +83,38 @@ class Canned:
         time.sleep(0.005)
         out, self.out = self.out, b""
         return out
+
+
+class Unplugged(Canned):
+    """Плата відповідає рядком `#M`, а після rows рядків кабель вискакує — як у pyserial: read() кидає OSError."""
+
+    def __init__(self, rows: int):
+        super().__init__(b"#M,946684805,20007,0,1024000,307200,2150\n")
+        self.left = rows
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_) -> None:
+        pass
+
+    def read(self, n: int) -> bytes:
+        out = super().read(n)
+        self.left -= bool(out)
+        if self.left < 0:
+            raise OSError(6, "Device not configured")
+        return out
+
+
+def cli(stand, port) -> tuple[int, str]:
+    """main() скрипта на підставному pyserial: port — відкритий порт або виняток, з яким він не відкрився."""
+    said = io.StringIO()
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.object(sys, "stdout", said), \
+            mock.patch.dict(sys.modules, serial=mock.Mock(Serial=mock.Mock(side_effect=[port]))), \
+            mock.patch.object(sys, "argv", ["07", "--port", "x", "--interval", "0.01", "--minutes", "1",
+                                            "--out", str(Path(tmp) / "noise.csv")]):
+        rc = stand.main()
+    return rc, said.getvalue()
 
 
 def fail(msg: str) -> int:
@@ -182,8 +218,15 @@ def main() -> int:
     want = [("⚠️ ", 3), ("⚠️ ", 3), ("⚠️ ", 0), ("✅", 0), ("⚠️ ", 130)]
     if rows_dumb or not bad or got != want:
         return fail(f"позначка підсумку (німа плата · самі збої · один збій · усі добрі · Ctrl-C): {got}, чекав {want}")
+    # 8 — порт: зник посеред прогону · не відкрився
+    rc_gone, said = cli(stand, Unplugged(12))
+    if rc_gone != 5 or "рядків 12, із кодом ≠ 0: 0" not in said or "σ всередині вікон" not in said:
+        return fail(f"порт зник після 12 рядків: код {rc_gone}, чекав 5 і підсумок 12 рядків; вивід: {said[-400:]!r}")
+    rc_none, said = cli(stand, OSError(2, "could not open port x"))
+    if rc_none != 1 or "could not open port" not in said:
+        return fail(f"порт не відкрився: код {rc_none}, чекав 1 і рядок про порт; вивід: {said[-200:]!r}")
     print(f"✅ ktr_stand parity: {len(rows)} рядків `#M` із консолі прошивки дійшли в CSV ({windows} вікна, "
-          f"збій датчика, збійний байт, образ без датчика чи старий → код 2, німа плата → код 3)")
+          f"збій датчика, збійний байт, образ без датчика чи старий → код 2, німа плата → код 3, порт зник → підсумок і код 5)")
     return 0
 
 

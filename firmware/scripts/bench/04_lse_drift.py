@@ -24,7 +24,7 @@ t_rtc несе частку секунди з SSR і PREDIV_S (RTC_PRER): ціл
     04_lse_drift.py --self-check  # дата з DR, фіт на синтетиці з викидами
 
 Код виходу: 0 = ppm є · 1 = замало точок для фіту · 2 = pyocd немає, --out уже є (перезаписати —
---force), CSV для --fit не читається, регістри RTC не читаються (PREDIV_S = 0).
+--force), CSV для --fit не читається, зонда немає чи SWD не з'єднався, регістри RTC не читаються (PREDIV_S = 0).
 
 Залежність: pip install pyocd && pyocd pack --install stm32wl
 """
@@ -182,7 +182,8 @@ def bench_day(regs, *argv: str) -> tuple[int, str]:
     session.__exit__.return_value = False
     session.target.read32 = getattr(regs, "__getitem__", None)
     helpers = mock.Mock(ConnectHelper=mock.Mock(session_with_chosen_probe=lambda **_: regs and session))
-    with mock.patch.dict(sys.modules, {"pyocd": mock.Mock(), "pyocd.core": mock.Mock(), "pyocd.core.helpers": helpers}), \
+    with mock.patch.dict(sys.modules, {"pyocd": mock.Mock(), "pyocd.core": mock.Mock(), "pyocd.core.helpers": helpers,
+                                       "pyocd.core.exceptions": mock.Mock(Error=RuntimeError)}), \
             mock.patch.object(sys, "argv", ["04", *argv]), contextlib.redirect_stdout(io.StringIO()) as said:
         return main(), said.getvalue()
 
@@ -217,9 +218,14 @@ def self_check() -> int:
             rc, said = bench_day(regs, "--hours", "0.0001", "--interval", "0.1", "--out", str(out))
             assert rc == 2 and says in said, (rc, said)
         assert kept.read_text() == "перший відрізок\n" and not fresh.exists()
+        for regs, says in ((None, "зонда не видно"), (RuntimeError("SWD/JTAG communication failure"), "communication failure")):
+            for out in ((str(fresh),), (str(kept), "--force")):
+                rc, said = bench_day(regs, "--out", *out)
+                assert rc == 2 and says in said, (rc, said)
+        assert kept.read_text() == "перший відрізок\n" and not fresh.exists()
         bench_day(rtc, "--hours", "0.0001", "--interval", "0.1", "--out", str(kept), "--force")
         assert kept.read_text().startswith("t_host_unix,"), kept.read_text()
-    print("✅ self-check: дата з DR (межа місяця · WDU · поза календарем), фіт ppm з викидами й застиглими, наявний CSV цілий")
+    print("✅ self-check: дата з DR (межа місяця · WDU · поза календарем), фіт ppm з викидами й застиглими, наявний CSV цілий, SWD без зонда")
     return 0
 
 
@@ -250,6 +256,7 @@ def main() -> int:
         return report(points, args.fit, args.host_ms)
 
     try:
+        from pyocd.core.exceptions import Error as PyocdError  # type: ignore
         from pyocd.core.helpers import ConnectHelper  # type: ignore
     except ImportError:
         print(f"❌ у {sys.executable} немає pyocd — RUNBOOK §0, рядок «Python»; або --plan")
@@ -264,9 +271,14 @@ def main() -> int:
     # дефолт pyOCD — connect_mode="halt": зупинене ядро зупиняє вікно консолі
     # логера, а пес IWDG лічить далі (RUNBOOK §6, крок (5а))
     try:
-        with ConnectHelper.session_with_chosen_probe(
-            target_override="stm32wle5jcix", options={"connect_mode": "attach"}
-        ) as session, open(out, "w", newline="") as fh:
+        # blocking=False: без зонда pyOCD чекав би його вічно
+        session = ConnectHelper.session_with_chosen_probe(
+            blocking=False, target_override="stm32wle5jcix", options={"connect_mode": "attach"}
+        )
+        if session is None:
+            print("❌ зонда не видно — перевір ST-LINK і його USB")
+            return 2
+        with session, open(out, "w", newline="") as fh:
             target = session.target
             prediv_s = target.read32(RTC_PRER) & 0x7FFF
             if prediv_s == 0:
@@ -311,6 +323,9 @@ def main() -> int:
                 time.sleep(args.interval)
     except KeyboardInterrupt:
         print("⏹ перервано — фіт за тим, що встигло прийти")
+    except (OSError, PyocdError) as e:  # плата без живлення, дроти, USB — а код 1 тут — «замало точок»
+        print(f"❌ SWD: {type(e).__name__}: {e} — живлення плати, дроти SWDIO/SWCLK/GND, інша програма на зонді")
+        return 2
     finally:
         if fh and not points:  # відкрили, а нічого не виміряли — порожній файл не мусить заступати наступної спроби
             Path(out).unlink()

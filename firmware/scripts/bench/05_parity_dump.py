@@ -14,9 +14,9 @@ PARITY-COMPLETE → heap/stack звіт) — скрипт чіпляється �
 
 Код виходу: 0 = кремній ≡ host (або явний --plan) · 1 = КРЕМНІЙ ≠ host — два раунди однакові між
 собою, але не голдену (знахідка) · 2 = вердикту немає (без --port, pyserial чи голдена немає,
-голден порожній, маркери не прийшли, PARITY-ABORT на платі, раунди різняться між собою чи несуть
-U+FFFD — це транспорт UART, не кремній: кожен раунд стартує з того самого стану, тож мусить
-повторюватись байт у байт).
+порт не відкрився чи зник, голден порожній, маркери не прийшли, PARITY-ABORT на платі, раунди
+різняться між собою чи несуть U+FFFD — це транспорт UART, не кремній: кожен раунд стартує з того
+самого стану, тож мусить повторюватись байт у байт).
 
 Голден: firmware/build-sim/host.txt (народжує qemu_parity.sh — host-нога
 працює і без локального qemu). byte-exact → FW.55 остаточно, а з ним — залишок на кремнії
@@ -166,6 +166,15 @@ def self_check() -> int:
 
     rc, said = cli(FakeSerial(["PARITY-BEGIN", "C1 a", "C2 X", "PARITY-COMPLETE", "PARITY-STACK 1", "PARITY-HEAP 1"] * 2))
     assert rc == 1 and {"-C2 b", "+C2 X"} <= set(said.splitlines()), (rc, said)  # diff — рядками, його несуть у 00_07
+    class Unplugged(FakeSerial):
+        def read_until(self, *_):
+            if not self.lines:
+                raise OSError(6, "Device not configured")
+            return super().read_until()
+
+    for port in (OSError(16, "Could not exclusively lock port"), Unplugged(["PARITY-BEGIN", "C1 a"])):
+        rc, said = cli(port)
+        assert rc == 2 and "це порт, не кремній" in said, (rc, said)  # код 1 — лише знахідка
     print("✅ self-check: збирач раунду (шум · тиша · чужа розмова · ABORT) і вердикт (зокрема порожня множина)")
     return 0
 
@@ -202,17 +211,21 @@ def main() -> int:
               "і PASS був би на нулі предмета; перегенеруй qemu_parity.sh")
         return 2
 
-    with serial.Serial(args.port, args.baud, timeout=args.timeout) as ser:
-        round_ = collect_round(ser, args.timeout)
-        if round_ is None:
-            print("❌ маркери не прийшли — перевір порт/прошивку (00_flash.sh) і baud")
-            return 2
-        cases, fit = round_
-        second = None
-        if cases != golden:
-            print("… розбіжність — збираю другий раунд, щоб відрізнити транспорт UART від кремнію")
-            again = collect_round(ser, args.timeout)
-            second = again[0] if again else None
+    try:
+        with serial.Serial(args.port, args.baud, timeout=args.timeout, exclusive=True) as ser:
+            round_ = collect_round(ser, args.timeout)
+            if round_ is None:
+                print("❌ маркери не прийшли — перевір порт/прошивку (00_flash.sh) і baud")
+                return 2
+            cases, fit = round_
+            second = None
+            if cases != golden:
+                print("… розбіжність — збираю другий раунд, щоб відрізнити транспорт UART від кремнію")
+                again = collect_round(ser, args.timeout)
+                second = again[0] if again else None
+    except OSError as e:  # SerialException — його підклас: порту немає, його тримає інша програма, вискочив кабель
+        print(f"❌ вердикту немає: {e} — це порт, не кремній: закрий термінал, що його тримає, звір імʼя й кабель")
+        return 2
     code = judge(cases, second, golden)
     if code == 2:
         print(f"❌ вердикту немає: {'другий раунд не прийшов' if second is None else 'раунди різняться між собою чи несуть битий байт'}"

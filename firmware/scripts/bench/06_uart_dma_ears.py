@@ -10,6 +10,7 @@ NDTR-reload).
 
     06_uart_dma_ears.py --plan
     06_uart_dma_ears.py --port /dev/tty.usbserial-XXX --elf <queen.elf>
+    06_uart_dma_ears.py --self-check      # фази й коди виходу на підставних платі й порту
 
 Працює проти БОЙОВОГО образу Королеви: читає лише producer-сторону
 (uart_rx_wraps + CNDTR) по SWD без halt — Королева always-on (без STOP2),
@@ -18,14 +19,20 @@ NDTR-reload).
 плати у відповідь скрипт ігнорує.
 
 Код виходу: 0 = підтверджено (або явний --plan) · 1 = кремній розійшовся з host-доведеною логікою
-(знахідка) · 2 = вердикту немає (без --port, інструмента, проби, адрес символів чи сигналу на RX немає).
+(знахідка) · 2 = вердикту немає (без --port, інструмента, проби, адрес символів чи сигналу на RX немає;
+SWD чи порт обірвались — теж).
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
+import itertools
 import sys
+import termios
 import time
+from unittest import mock
 
 SIZE = 512  # UART_RX_RING_SIZE (queen/main.c)
 
@@ -137,6 +144,98 @@ def phase_boundary(target, ser, wraps_addr: int, rounds: int) -> bool:
     return ok
 
 
+def judge(target, ser, args: argparse.Namespace) -> int:
+    """ROUTE → FEED → WRAP/BOUNDARY на живій платі → код виходу."""
+    wraps_addr, buf_addr = args.addr_wraps, args.addr_buf
+    if args.elf and not (wraps_addr and buf_addr):
+        from pyocd.debug.elf.symbols import ELFSymbolProvider  # type: ignore
+        target.elf = args.elf
+        sym = ELFSymbolProvider(target.elf)
+        wraps_addr = wraps_addr or sym.get_symbol_value("uart_rx_wraps")
+        buf_addr = buf_addr or sym.get_symbol_value("uart_rx_buf")
+    if not (wraps_addr and buf_addr):
+        print("❌ адреси uart_rx_wraps/uart_rx_buf не знайдено — "
+              "дай --elf із символами або --addr-wraps/--addr-buf з map")
+        return 2
+
+    ser.reset_input_buffer()  # AT-балачка плати нас не цікавить
+
+    print("— ROUTE: регістри DMA/DMAMUX (init-глю на кремнії) —")
+    if not phase_route(target, buf_addr):
+        print("❌ роутинг не зійшовся — MX_USART1_RX_DMA_Init проти кремнію")
+        return 1
+
+    print("— FEED: зсув позиції рівно на K —")
+    k = 37
+    pos0, _, _ = settle(target, wraps_addr)
+    feed(ser, k)
+    pos1, _, _ = settle(target, wraps_addr)
+    if pos1 - pos0 != k:
+        print(f"❌ надіслав {k}Б, кільце зрушило на {pos1 - pos0} — "
+              f"{'немає сигналу: перевір TX→RX проводку' if pos1 == pos0 else 'байти губляться'}")
+        return 2 if pos1 == pos0 else 1
+    print(f"  ✅ +{k}Б ≡ +{k} позиції")
+
+    print(f"— WRAP+BOUNDARY: межовий байт, {args.rounds} раундів —")
+    if not phase_boundary(target, ser, wraps_addr, args.rounds):
+        return 1
+
+    print("✅ DMA-вуха підтверджено кремнієм: роутинг, NDTR/TC, межовий байт")
+    print("   → закрити DMA-частину 👤-bench у 00_07 FW.3; таймінги SIM7070G —")
+    print("   окремий рядок (RUNBOOK 5.1/5.2); SIM7070G повернути на USART1.")
+    return 0
+
+
+def self_check() -> int:
+    class Ring:
+        """Плата й порт разом: байти з порту рухають позицію DMA; lose — скільки їх губиться на межі кільця."""
+        def __init__(self, lose: int = 0, dies: Exception | None = None):
+            self.pos, self.lose, self.dies = 0, lose, dies
+            self.target = self
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_) -> None:
+            pass
+
+        def read32(self, addr: int) -> int:
+            return {DMA1_CCR1: CCR_EN | CCR_CIRC, DMAMUX1_C0CR: DMAREQ_USART1_RX, DMA1_CPAR1: USART1_RDR, DMA1_CMAR1: 0x20000100,
+                    0x20000400: self.pos // SIZE, DMA1_CNDTR1: SIZE - self.pos % SIZE}[addr]
+
+        def write(self, data: bytes) -> None:
+            self.pos += len(data) - (self.lose if (self.pos + len(data)) % SIZE == 0 else 0)
+
+        def flush(self) -> None:
+            if self.dies:
+                raise self.dies
+
+        def reset_input_buffer(self) -> None:
+            pass
+
+    def run(probe, port) -> tuple[int, str]:
+        modules = {"serial": mock.Mock(Serial=mock.Mock(side_effect=[port])), "pyocd": mock.Mock(), "pyocd.core": mock.Mock(),
+                   "pyocd.core.helpers": mock.Mock(ConnectHelper=mock.Mock(session_with_chosen_probe=lambda **_: probe)),
+                   "pyocd.core.exceptions": mock.Mock(Error=RuntimeError)}
+        argv = ["06", "--port", "x", "--rounds", "1", "--addr-wraps", "0x20000400", "--addr-buf", "0x20000100"]
+        with mock.patch.dict(sys.modules, modules), mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(time, "sleep"), mock.patch.object(time, "monotonic", side_effect=itertools.count()), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            return main(), said.getvalue()
+
+    good, lossy = Ring(), Ring(lose=1)
+    for probe, port, code in ((good, good, 0), (lossy, lossy, 1), (None, good, 2), (good, OSError("could not open port x"), 2)):
+        rc, said = run(probe, port)
+        assert rc == code, (code, rc, said)
+    # код 1 — лише знахідка: порт чи SWD, що обірвались посеред фази, вердикту не дають; termios.error — не OSError
+    for dies in (termios.error(6, "Device not configured"), OSError(6, "Device not configured"), RuntimeError("SWD fault")):
+        board = Ring(dies=dies)
+        rc, said = run(board, board)
+        assert rc == 2 and "це не кремній" in said, (dies, rc, said)
+    print("✅ self-check: фази на підставному кільці (ціле · губить межовий байт) і коди без зонда, порту чи SWD")
+    return 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--port")
@@ -147,65 +246,34 @@ def main() -> int:
     p.add_argument("--addr-wraps", type=lambda s: int(s, 0))
     p.add_argument("--addr-buf", type=lambda s: int(s, 0))
     p.add_argument("--plan", action="store_true")
+    p.add_argument("--self-check", action="store_true")
     args = p.parse_args()
 
+    if args.self_check:
+        return self_check()
     if args.plan or not args.port:
         print(PLAN)
         return 0 if args.plan else 2
 
     try:
         import serial  # type: ignore
+        from pyocd.core.exceptions import Error as PyocdError  # type: ignore
         from pyocd.core.helpers import ConnectHelper  # type: ignore
     except ImportError as exc:
         print(f"❌ у {sys.executable} немає {exc.name} — RUNBOOK §0, рядок «Python»; або --plan")
         return 2
 
-    session = ConnectHelper.session_with_chosen_probe(
-        target_override=args.target, options={"connect_mode": "attach"})
-    if session is None:
-        print("❌ SWD-проба не знайдена — перевір ST-LINK")
-        return 2
-
-    with session, serial.Serial(args.port, args.baud, timeout=1.0) as ser:
-        target = session.target
-        wraps_addr, buf_addr = args.addr_wraps, args.addr_buf
-        if args.elf and not (wraps_addr and buf_addr):
-            from pyocd.debug.elf.symbols import ELFSymbolProvider  # type: ignore
-            target.elf = args.elf
-            sym = ELFSymbolProvider(target.elf)
-            wraps_addr = wraps_addr or sym.get_symbol_value("uart_rx_wraps")
-            buf_addr = buf_addr or sym.get_symbol_value("uart_rx_buf")
-        if not (wraps_addr and buf_addr):
-            print("❌ адреси uart_rx_wraps/uart_rx_buf не знайдено — "
-                  "дай --elf із символами або --addr-wraps/--addr-buf з map")
+    try:
+        session = ConnectHelper.session_with_chosen_probe(       # blocking=False: без зонда pyOCD чекав би його вічно
+            blocking=False, target_override=args.target, options={"connect_mode": "attach"})
+        if session is None:
+            print("❌ SWD-проба не знайдена — перевір ST-LINK")
             return 2
-
-        ser.reset_input_buffer()  # AT-балачка плати нас не цікавить
-
-        print("— ROUTE: регістри DMA/DMAMUX (init-глю на кремнії) —")
-        if not phase_route(target, buf_addr):
-            print("❌ роутинг не зійшовся — MX_USART1_RX_DMA_Init проти кремнію")
-            return 1
-
-        print("— FEED: зсув позиції рівно на K —")
-        k = 37
-        pos0, _, _ = settle(target, wraps_addr)
-        feed(ser, k)
-        pos1, _, _ = settle(target, wraps_addr)
-        if pos1 - pos0 != k:
-            print(f"❌ надіслав {k}Б, кільце зрушило на {pos1 - pos0} — "
-                  f"{'немає сигналу: перевір TX→RX проводку' if pos1 == pos0 else 'байти губляться'}")
-            return 2 if pos1 == pos0 else 1
-        print(f"  ✅ +{k}Б ≡ +{k} позиції")
-
-        print(f"— WRAP+BOUNDARY: межовий байт, {args.rounds} раундів —")
-        if not phase_boundary(target, ser, wraps_addr, args.rounds):
-            return 1
-
-    print("✅ DMA-вуха підтверджено кремнієм: роутинг, NDTR/TC, межовий байт")
-    print("   → закрити DMA-частину 👤-bench у 00_07 FW.3; таймінги SIM7070G —")
-    print("   окремий рядок (RUNBOOK 5.1/5.2); SIM7070G повернути на USART1.")
-    return 0
+        with session, serial.Serial(args.port, args.baud, timeout=1.0, exclusive=True) as ser:
+            return judge(session.target, ser, args)
+    except (OSError, termios.error, PyocdError) as e:            # termios.error pyserial кидає сирим із flush()
+        print(f"❌ вердикту немає: {type(e).__name__}: {e} — порт чи SWD, це не кремній: дроти, живлення, інша програма")
+        return 2
 
 
 if __name__ == "__main__":

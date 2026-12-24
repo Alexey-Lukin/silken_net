@@ -7,7 +7,8 @@
 консолі, поруч із яким хост ставить власний UTC. Три режими:
 
   capture  RST біля плати → банер `#S` → скрипт одразу шле `D` (вікно чекає першого байта 5 с),
-           пише кожен рядок у файл, а після кожного `#S` — `#H,<UTC хоста>`; на `#E` шле `Q`.
+           пише кожен рядок у файл, а після кожного `#S` — `#H,<UTC хоста>`; на `#E` шле `Q`. Код: 0 дамп
+           цілий · 1 аргументи чи порт · 2 плата відповіла помилкою · 3 банера чи кінця дампа немає · 4 дамп неповний.
   map      УСІ файли захоплень у порядку часу → один CSV вимірів з UTC: кільце тримає ≈ 180 діб
            на каденсі 30 хв, тож старіші виміри зшивають із попередніх візитів за спільною парою.
 
@@ -97,9 +98,11 @@ import datetime as dt
 import io
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 from statistics import median
+from unittest import mock
 
 REASON_BOOT = 0
 REASON_TIME_SET = 1
@@ -1503,6 +1506,24 @@ def selftest() -> int:
     for code, says in ((2, "показ не стрибає"), (4, "показ стрибнув, разів — 2")):
         files = [cap(o + 1800 * q + 100, at(q + 100 / 1800), diary(q, code)) for q in (40, 900)]
         assert says in visit(diary(900, code)) and any(says in x for x in judge(files, M, E, None)[0]), says
+    # порт не відкрився чи кабель вискочив посеред дампа — рядок і код 1, не трейсбек
+    class Unplugged(Port):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_) -> None:
+            pass
+
+        def read(self, n: int) -> bytes:
+            if not self.left:
+                raise OSError(6, "Device not configured")
+            return super().read(n)
+
+    for port in (OSError(2, "could not open port x"), Unplugged(f"#S,{o + 3700},0,1,1,0,9,0,0,1\n{pair}")):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as told, \
+                mock.patch.dict(sys.modules, serial=mock.Mock(Serial=mock.Mock(side_effect=[port]))), \
+                mock.patch.object(sys, "argv", ["08", "capture", "--port", "x", "--out", str(Path(tmp) / "a.txt")]):
+            assert main() == 1 and "зніми ще раз" in told.getvalue(), (port, told.getvalue())
     # прапорець «час виставлено»: UTC календаря — лише без якоря
     rows, _, _ = map_captures(["#S,1,0,1,1,0,2,0,0\n" + f"{u0},1,5,NA\n#E,1\n"])
     assert rows[0]["map"] == "device-utc" and rows[0]["utc_unix"] == str(u0), rows
@@ -1590,17 +1611,22 @@ def main() -> int:
         print("❌ capture: потрібні --port і --out")
         return 1
     try:
+        import termios
+
         import serial  # type: ignore
     except ImportError:
         print("❌ pyserial не встановлено (pip install pyserial) — або --plan")
         return 1
-    with serial.Serial(args.port, args.baud, timeout=0.2) as ser, open(args.out, "w") as fh:
-        fh.write(f"# 08_logger_readout capture {dt.datetime.now(dt.timezone.utc).isoformat()} port={args.port}\n")
-        try:
+    try:                                           # exclusive — замок: поруч міг лишитись термінал, і рядки ділились би навпіл
+        with serial.Serial(args.port, args.baud, timeout=0.2, exclusive=True) as ser, open(args.out, "w") as fh:
+            fh.write(f"# 08_logger_readout capture {dt.datetime.now(dt.timezone.utc).isoformat()} port={args.port}\n")
             return capture(ser, fh, args.wait, args.jump)
-        except KeyboardInterrupt:
-            print("\n— перервано (Ctrl-C)")
-            return 130
+    except KeyboardInterrupt:
+        print("\n— перервано (Ctrl-C)")
+        return 130
+    except (OSError, termios.error) as e:          # порту немає, його тримають чи вискочив кабель; flush() pyserial кидає termios.error
+        print(f"❌ {e} — закрий термінал, що тримає порт, звір імʼя (`ls /dev/cu.*`) й кабель і зніми ще раз")
+        return 1
 
 
 if __name__ == "__main__":
