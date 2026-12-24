@@ -630,6 +630,14 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
         expect(flickering).to be > threshold
       end
 
+      # `increase()` дотягує приріст до країв вікна, тож два переходи читає як 2,00x: поріг «понад два» палав би вже на
+      # них, а текст правила обіцяє три.
+      it "мовчить про два обриви за вікно" do
+        two_transitions = 2 * window.to_f / (window - 2 * 15.seconds).to_f # скрейп кожні 15 с (`deploy/alloy/config.alloy`)
+
+        expect(two_transitions).to be_between(2.0001, threshold)
+      end
+
       it "мовчить про три різні Королеви, що замовкли за одну пів години" do
         3.times { create(:gateway, cluster: create(:cluster), state: :active, last_seen_at: 3.hours.ago) }
 

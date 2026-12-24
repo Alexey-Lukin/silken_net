@@ -1276,8 +1276,9 @@ groups:
       # означають, що шлюз встиг відновитись (recover!) і впасти знову —
       # ознака нестабільного зв'язку (LoRa/backhaul), не одного збою.
       # 📏 Вікно виведене з джерела: Королева дає щонайбільше один перехід на вікно живості
-      # (`Gateway::LIVENESS_WINDOW_S`), тож у вужче за (поріг + 1) таких вікон правило не
-      # спрацює на ній ніколи; вісім годин вміщують і ту, що губить кожен другий флаш.
+      # (`Gateway::LIVENESS_WINDOW_S`), тож у вужче за три таких вікна правило не спрацює на ній
+      # ніколи; вісім годин вміщують і ту, що губить кожен другий флаш. Поріг 2,5, а не 2:
+      # `increase()` дотягує приріст до країв вікна, і два переходи читались би як 2,00x.
       # Ряд — на кластер: злиті, три різні смерті читались би мерехтінням. ⚠️ Серія з міткою
       # народжується першим переходом одразу з 1, і `increase()` його не бачить, тож по
       # рестарту job-процесу правило чекає на один перехід довше. Пін пари —
@@ -1307,7 +1308,7 @@ groups:
               refId: C
               expression: B
               conditions:
-                - evaluator: { params: [2], type: gt }
+                - evaluator: { params: [2.5], type: gt }
                   operator: { type: and }
                   query: { params: [B] }
                   reducer: { params: [], type: last }
@@ -1315,7 +1316,7 @@ groups:
         execErrState: Error
         for: 5m
         annotations:
-          summary: "Кластер #{{ $labels.cluster_id }}: {{ $values.B.Value | printf \"%.0f\" }} офлайн-переходів шлюзів за 8 год (> 2) — можливий flapping."
+          summary: "Кластер #{{ $labels.cluster_id }}: {{ $values.B.Value | printf \"%.0f\" }} офлайн-переходів шлюзів за 8 год (≥ 3) — можливий flapping."
           description: "GatewayStalenessSweepWorker зафіксував у цьому кластері ≥3 online→faulty переходи за 8 год — це bounce (recover! + report_fault! наново), не один стабільний збій (той уже покриває sn-alert-gateway-faulty, P0). Ознака нестабільного backhaul-зв'язку Королеви; котрої саме — UID у тривогах queen_offline кластера. Перевір last_seen_at історію шлюзу, живлення/антену на майданчику. ARCH.54 / 06_08 §1.3."
         labels:
           severity: info
