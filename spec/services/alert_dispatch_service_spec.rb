@@ -530,7 +530,7 @@ end
       expect(EmergencyResponseService).to have_received(:call).with(old_fire).once
       expect(AlertNotificationWorker).to have_received(:perform_async).with(old_fire.id).once
       expect(old_fire.reload).to have_attributes(status: "active", message_key: "fire_recurred")
-      I18n.with_locale(:en) { expect(old_fire.message).to include("78", Time.current.utc.to_date.iso8601) }
+      I18n.with_locale(:en) { expect(old_fire.message).to include("78", Time.current.in_time_zone(old_fire.cluster.time_zone).strftime("%d.%m.%y")) }
     end
 
     it "treats continuous burning as the same fire" do

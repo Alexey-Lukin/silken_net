@@ -138,7 +138,12 @@ RSpec.describe HeliumSosWorker, type: :worker do
 
   it "вшиває reported_at Console'а у message (доказовий час крику)" do
     described_class.new.perform(gateway.helium_dev_eui, sos_payload, "1750000000000")
-    expect(EwsAlert.last.message).to include("reported_at=1750000000000")
+    alert = EwsAlert.last
+    alert.cluster.time_zone = "Europe/Kyiv"
+
+    # Console шле мілісекунди епохи: у базі лежить вимір, людина читає час ділянки.
+    expect(alert.message_params["reported_at"]).to eq("1750000000000")
+    expect(alert.message).to include("reported_at=15.06.25 // 18:06 EEST")
   end
 
   it "невідомий error-code віддає сирий code_N (майбутні прошивки)" do

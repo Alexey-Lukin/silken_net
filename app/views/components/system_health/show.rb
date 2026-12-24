@@ -52,7 +52,7 @@ module SystemHealth
     def overall_status_banner
       case overall_tone
       when :ok
-        banner("border-gaia-border bg-gaia-surface-sunken", "text-gaia-primary-strong") { t(".all_operational", at: @health[:checked_at]) }
+        banner("border-gaia-border bg-gaia-surface-sunken", "text-gaia-primary-strong") { t(".all_operational", at: checked_at) }
       when :unknown
         banner("border-status-warning-accent bg-status-warning/10", "text-status-warning-accent") { t(".system_incomplete") }
       else
@@ -161,9 +161,12 @@ module SystemHealth
 
     def render_footer
       div(class: "text-mini text-gaia-text-muted text-right mt-2 font-mono") do
-        t(".last_checked", at: @health[:checked_at])
+        t(".last_checked", at: checked_at)
       end
     end
+
+    # Платформа ділянки не має, тож зона тут — названий UTC [SEC.37].
+    def checked_at = moment_label(Time.zone.iso8601(@health[:checked_at]), seconds: true)
 
     def coap_tone
       COAP_TONES.fetch(@health.dig(:coap_listener, :status).to_s, :down)

@@ -184,8 +184,18 @@ RSpec.describe ApplicationComponent, type: :view do
 
     it "spells the zone out on an evidence page" do
       expect(component.moment_label(moment, zone: "America/Manaus", full_zone: true))
-        .to eq("23.12.2026 // 17:40 America/Manaus")
+        .to eq("23.12.2026 // 17:40 America/Manaus (-04:00)")
       expect(component.moment_label(moment, full_zone: true)).to eq("23.12.2026 // 21:40 UTC")
+    end
+
+    # Осіння ніч переведення: пізніший момент має МЕНШУ годину. Порядок тримає лише зсув — без
+    # нього підпис, поставлений через пів години після візиту, знову виглядав би ранішим.
+    it "keeps the order readable across the autumn clock change" do
+      visit, signature = [ Time.utc(2026, 10, 25, 0, 40), Time.utc(2026, 10, 25, 1, 10) ]
+                         .map { |at| component.moment_label(at, zone: "Europe/Kyiv", full_zone: true) }
+
+      expect(visit).to eq("25.10.2026 // 03:40 Europe/Kyiv (+03:00)")
+      expect(signature).to eq("25.10.2026 // 03:10 Europe/Kyiv (+02:00)")
     end
 
     it "leaves an absent moment to the caller's own word" do

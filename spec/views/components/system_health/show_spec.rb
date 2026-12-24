@@ -161,7 +161,7 @@ RSpec.describe SystemHealth::Show do
 
   describe "footer" do
     it "renders last checked timestamp" do
-      expect(html).to include("Last checked at 2024-01-15T12:00:00Z")
+      expect(html).to include("Last checked at 15.01.24 // 12:00:00 UTC")
     end
   end
 end

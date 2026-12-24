@@ -64,7 +64,19 @@ RSpec.describe AlertMailer, type: :mailer do
       it "dates the alert in the time zone of the site" do
         alert.update_columns(created_at: Time.utc(2026, 12, 17, 13, 2))
 
-        expect(body).to include("Time: 17.12.2026 15:02 EET")
+        expect(body).to include("Time: 17.12.26 // 15:02 EET")
+      end
+
+      # Проза тривоги несе власний момент — у листі він мусить говорити тим самим годинником.
+      it "speaks one clock: the moment inside the message is the site's too" do
+        silent = create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_offline,
+                                    message_key: "queen_silent",
+                                    message_params: { uid: "Q1", silent_for_min: 90, last_seen_at: "2026-12-17T11:30:00Z" })
+        silent.update_columns(created_at: Time.utc(2026, 12, 17, 13, 2))
+        text = described_class.with(alert: silent).critical_notification.body.decoded
+
+        expect(text).to include("17.12.26 // 13:30 EET", "17.12.26 // 15:02 EET")
+        expect(text).not_to match(/T\d\d:|\dZ|UTC/)
       end
 
       # ⚖️ 2026-12-01 «платформу-як-послугу» знято з місії, тож підпис її не обіцяє.

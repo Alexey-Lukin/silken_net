@@ -184,23 +184,10 @@ class ApplicationComponent < Phlex::HTML
     t("ui.measurement.coverage", measured: measured, total: total)
   end
 
-  # ⚖️ [SEC.37] Дім ПОЯВИ моменту на екрані: дата, час і ЗОНА їдуть разом. Зона — ділянки
-  # (`clusters.time_zone`), бо «коли» тут питання про місце, і кожен читач бачить ті самі
-  # цифри; де ділянки немає (журнал аудиту, прошивки) — явний UTC.
+  # ⚖️ [SEC.37] Момент на екрані — з датою й зоною ділянки; форма живе в `SilkenNet::MomentLabel`.
   # 🔴 Голий `strftime` у компоненті друкує UTC застосунку мовчки: підпис засвідчувача
   # виглядав раніше за візит, а триденна пожежа без дати — сьогоднішньою.
-  #
-  # `seconds:` — де порядок подій рахують секундами. `full_zone:` — доказова сторінка: зону
-  # названо повним іменем, бо абревіатура буває числом (`-04`) або спільною для кількох поясів.
-  def moment_label(moment, zone: nil, seconds: false, full_zone: false)
-    return if moment.nil?
-
-    local = moment.in_time_zone(zone || "UTC")
-    clock = seconds ? "%H:%M:%S" : "%H:%M"
-    return local.strftime("%d.%m.%y // #{clock} %Z") unless full_zone
-
-    "#{local.strftime("%d.%m.%Y // #{clock}")} #{zone ? local.time_zone.tzinfo.identifier : 'UTC'}"
-  end
+  def moment_label(moment, **options) = SilkenNet::MomentLabel.call(moment, **options)
 
   # Phlex формалізує в текст ЛИШЕ `Float` та `Integer`; на будь-що інше його
   # `format_object` віддає `nil`, і тоді в буфер не йде НІЧОГО — вузол виходить

@@ -658,7 +658,19 @@ class EwsAlert < ApplicationRecord
     PARAM_LABEL_RESOLVERS.each do |key, resolver|
       params[key] = resolver.call(params[key]) if params.key?(key)
     end
-    params
+    params.to_h { |key, value| [ key, key.end_with?("_at") ? moment_param_label(value) : value ] }
+  end
+
+  # [SEC.37] Момент у параметрі (`last_seen_at`, `seen_at`, `reported_at`, `crossed_at` …) писач
+  # кладе UTC-рядком, а друкується він у зоні ділянки — як клітинка часу поруч і як лист.
+  # Ключ тут СУФІКС, не перелік: наступний писач із `*_at` дістане зону, нічого не дописуючи.
+  # ⚠️ `reported_at` приходить від Helium Console мілісекундами епохи; решту невпізнаного
+  # друкуємо як є — текст тривоги не сміє впасти через чужий формат.
+  def moment_param_label(value)
+    moment = value.to_s.match?(/\A\d{13}\z/) ? Time.zone.at(value.to_i / 1000) : Time.zone.iso8601(value.to_s)
+    SilkenNet::MomentLabel.call(moment, zone: cluster&.time_zone)
+  rescue ArgumentError
+    value
   end
 
   # [INF.26] Єдиний дім лічильника створених тривог. Свідомо БЕЗ гарда: рахуємо кожну

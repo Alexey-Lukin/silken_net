@@ -513,6 +513,41 @@ RSpec.describe EwsAlert, type: :model do
     end
   end
 
+  # [SEC.37] Писачі кладуть момент UTC-рядком. Текст стоїть поруч із клітинкою часу ділянки і
+  # їде тим самим листом, тож сирий ISO тут — другий годинник на одному екрані.
+  describe "moments inside the prose" do
+    let(:site) { Cluster.new(name: "Riga-1", time_zone: "Europe/Riga") }
+
+    it "prints a moment parameter in the site zone, whatever its key" do
+      # Перелік — із самої локалі: новий ключ із `*_at` потрапляє сюди сам.
+      keys = I18n.t("alerts.messages", locale: :en).select { |_key, text| text.to_s.match?(/%\{\w+_at\}/) }
+      expect(keys).to include(:queen_silent, :queen_still_silent, :tree_silent, :fire_recurred, :queen_uplink_lost_reported)
+
+      keys.each do |key, text|
+        params = text.scan(/%\{(\w+)\}/).flatten.index_with { |name| name.end_with?("_at") ? "2026-12-24T09:00:00Z" : "7" }
+
+        expect(described_class.new(message_key: key.to_s, message_params: params, cluster: site).message)
+          .to include("24.12.26 // 11:00 EET"), "ключ #{key} друкує сирий момент"
+      end
+    end
+
+    it "does the same for the closing notes" do
+      alert = described_class.new(cluster: site)
+      alert.log_resolution(key: "gateway_returned", params: { uid: "Q1", seen_at: "2026-12-24T09:00:00Z" })
+
+      expect(alert.resolution_texts.first).to include("24.12.26 // 11:00 EET")
+    end
+
+    it "names UTC without a site and prints an unknown format as it came" do
+      params = { uid: "Q1", silent_for_min: 5 }
+
+      expect(described_class.new(message_key: "queen_silent", message_params: params.merge(last_seen_at: "2026-12-24T09:00:00Z")).message)
+        .to include("24.12.26 // 09:00 UTC")
+      expect(described_class.new(message_key: "queen_silent", message_params: params.merge(last_seen_at: "учора")).message)
+        .to include("учора")
+    end
+  end
+
   describe "#message (param-label resolve)" do
     # [I18N.1] Параметр несе ВИМІР, мітку збирає читач у локалі глядача. ⊕ [DOC-T.131 · W1]
     # Резолвер `token_type` знято разом із ключами детектора обсягу мінту; механізм свідчить

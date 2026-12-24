@@ -21,7 +21,7 @@
 <% end -%>
 <% end -%>
 <%= t(".message", value: @alert.message) %>
-<%= t(".time", value: @alert.created_at.in_time_zone(@cluster.time_zone).strftime("%d.%m.%Y %H:%M %Z")) %>
+<%= t(".time", value: SilkenNet::MomentLabel.call(@alert.created_at, zone: @cluster.time_zone)) %>
 <%= t(".link", value: alert_url(@alert)) %>
 
 ---
