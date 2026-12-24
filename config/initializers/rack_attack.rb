@@ -6,7 +6,7 @@
 # Protects the SilkenNet platform against:
 #   • Volumetric DDoS (global per-IP throttle)
 #   • Telemetry endpoint spam (burst-tolerant per-gateway throttle)
-#   • Credential stuffing / vulnerability scanning (Fail2Ban on 401/404)
+#   • Credential stuffing / vulnerability scanning (Fail2Ban on 404s and refused attempts)
 #
 # Cache store: RedisCacheStore in dev+prod, MemoryStore in test.
 # Redis is REQUIRED, not incidental. Puma runs clustered (WEB_CONCURRENCY=2-4
@@ -227,13 +227,13 @@ Rack::Attack.throttle("helium_sos/ip", limit: 30, period: 1.minute) do |request|
 end
 
 # ---------------------------------------------------------------------------
-# 6. FAIL2BAN — ban IPs that return too many 401/404 errors
+# 6. FAIL2BAN — ban IPs that collect too many 404s and refused attempts (401)
 #
 # Rack::Attack blocklists run *before* the response, so we cannot inspect
 # the HTTP status directly. Instead we use a two-phase approach:
 #
 #   Phase A (after_response): A Rails middleware callback increments a
-#           per-IP failure counter in the cache when a 401 or 404 is returned.
+#           per-IP failure counter in the cache on a 404 or a refused attempt.
 #   Phase B (blocklist):      On the *next* request from that IP, the
 #           blocklist checks the counter and bans the IP if the threshold
 #           is exceeded.
@@ -266,7 +266,7 @@ Rack::Attack.blocklist("fail2ban/scanners") do |request|
   end
 end
 
-# Phase A: After each response, track 401/404 failures per IP.
+# Phase A: After each response, track failures per IP.
 module RackAttackFailCounter
   class Middleware
     def initialize(app)
@@ -275,10 +275,10 @@ module RackAttackFailCounter
 
     def call(env)
       status, headers, body = @app.call(env)
+      request = ActionDispatch::Request.new(env)
 
-      if [ 401, 404 ].include?(status)
-        ip = ActionDispatch::Request.new(env).ip
-        count_key = "#{FAIL2BAN_CACHE_PREFIX}count:#{ip}"
+      if status == 404 || (status == 401 && attempt?(request))
+        count_key = "#{FAIL2BAN_CACHE_PREFIX}count:#{request.ip}"
         store = Rack::Attack.cache.store
 
         # Atomic increment — avoids race conditions under concurrent requests.
@@ -286,6 +286,14 @@ module RackAttackFailCounter
       end
 
       [ status, headers, body ]
+    end
+
+    private
+
+    # 🔴 Захищена сторінка віддає людині без сесії форму входу з тим самим 401. Лічити такий показ —
+    # банити всю контору за одним NAT, щойно пʼятнадцятеро відкриють сайт. Спроба — це токен або запис.
+    def attempt?(request)
+      request.authorization.present? || !(request.get? || request.head?)
     end
   end
 end

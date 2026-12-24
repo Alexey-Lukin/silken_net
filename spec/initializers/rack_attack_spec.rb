@@ -119,23 +119,10 @@ RSpec.describe "Rack::Attack", type: :request do
   # TELEMETRY THROTTLE (60 req / 1 min)
   # -----------------------------------------------------------------------
   describe "telemetry throttle (telemetry/uid)" do
-    # 🔴 [TEST.10] Доти тут стояла множина з двох кодів (бан і ліміт) під назвою
-    # «via throttle or fail2ban» — і хедж ховав те, що названий throttle не
-    # спрацьовував НІКОЛИ: неавтентифікований `/telemetry/live` віддає 401,
-    # Fail2Ban банить на 15-му, а ліміт цього правила — 60. Тобто `telemetry/uid`
-    # можна було зняти з ініціалізатора, і приклад лишався б зеленим (доведено
-    # мутацією 2026-08-03). ⚠️ Стару форму тут переказано, а не процитовано,
-    # свідомо: літерал у прозі тримає файл грепо-позитивним назавжди й отруює
-    # РУЧНИЙ лічильник класу (`04_06 §B.2` #15, пастка 2 — спрацювала вже тричі).
-    #
-    # Лік — розчепити механізми за їхніми ВЛАСНИМИ дискримінаторами: Fail2Ban
-    # рахує по IP, а цей throttle — по `X-Gateway-UID`. Розганяємо IP і тримаємо
-    # UID сталим: кожна адреса набирає одну відмову (далеко до 15), а лічильник
-    # правила добирає свої 60. Заразом це і є пін на сам дискримінатор — з
-    # IP-ключем приклад був би недосяжний за побудовою.
-    it "throttles a gateway UID at its own limit even across rotating IPs" do
-      limit = Rack::Attack.throttles["telemetry/uid"].limit
+    let(:limit) { Rack::Attack.throttles["telemetry/uid"].limit }
 
+    # Розганяємо IP і тримаємо UID сталим: з IP-ключем приклад був би недосяжний, тож він пінить сам дискримінатор.
+    it "throttles a gateway UID at its own limit even across rotating IPs" do
       (limit + 1).times do |i|
         get "/telemetry/live", headers: {
           "REMOTE_ADDR" => "5.6.#{i / 250}.#{i % 250 + 1}",
@@ -148,28 +135,12 @@ RSpec.describe "Rack::Attack", type: :request do
       expect(JSON.parse(response.body)).to eq("error" => "Rate limit exceeded")
     end
 
-    it "bans a single IP by Fail2Ban long before the telemetry limit is reached" do
-      61.times do
-        get "/telemetry/live", headers: { "REMOTE_ADDR" => "5.6.7.8" }
-      end
+    it "throttles one address that names no UID" do
+      (limit + 1).times { get "/telemetry/live", headers: { "REMOTE_ADDR" => "5.6.7.8" } }
 
-      # 401 з кожного запиту годує Fail2Ban, і той банить на 15-му — тобто на
-      # ОДНІЙ адресі до ліміту 60 черга не доходить. Точний код, а не множина:
-      # два коди тут означали б два різні механізми, і статус їх не розрізняє.
-      expect(response).to have_http_status(:forbidden)
-      expect(JSON.parse(response.body)).to eq("error" => "Forbidden")
+      expect(response).to have_http_status(:too_many_requests)
     end
 
-    it "registers the telemetry throttle rule" do
-      throttle = Rack::Attack.throttles["telemetry/uid"]
-      expect(throttle).to be_present
-    end
-
-    # 🔴 Диференціал «UID-A вичерпав ліміт, UID-B ще проходить» через HTTP
-    # недосяжний ЗА ПОБУДОВОЮ: неавтентифіковані запити віддають 401, той годує
-    # Fail2Ban, і на одній адресі бан настає на 15-му — тобто до ліміту 60
-    # черга не доходить ніколи (це прямо доводить сусідній приклад вище).
-    # Тому дискримінатор пінимо там, де він живе, а не по його тіні в статусі.
     it "buckets by X-Gateway-UID when present and falls back to the IP" do
       discriminator = Rack::Attack.throttles["telemetry/uid"].block
 
@@ -307,18 +278,31 @@ RSpec.describe "Rack::Attack", type: :request do
   # FAIL2BAN
   # -----------------------------------------------------------------------
   describe "fail2ban (401/404 scanner detection)" do
-    it "blocks an IP after accumulating too many 401/404 responses" do
-      # Generate 15+ failures (401 from unauthenticated requests)
-      16.times do
-        get "/users/me", headers: { "REMOTE_ADDR" => "6.6.6.6" }
-      end
+    def visit(path, ip, **headers)
+      get path, headers: { "REMOTE_ADDR" => ip }.merge(headers)
+    end
 
-      # The IP should now be banned — next request gets 403
-      get "/users/me", headers: { "REMOTE_ADDR" => "6.6.6.6" }
+    # 🔴 Захищена сторінка віддає людині без сесії форму входу зі статусом 401. Це не спроба: за одним NAT
+    # сайт за ранок відкривають і пʼятнадцятеро, а лист про пожежу веде на такі сторінки прямо.
+    it "never bans an office for opening the site without a session" do
+      (FAIL2BAN_MAXRETRY + 1).times { visit("/", "6.6.6.1", "Accept" => "text/html") }
+      expect(response).to have_http_status(:unauthorized)
+
+      visit("/login", "6.6.6.1")
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "bans an address that keeps guessing tokens" do
+      (FAIL2BAN_MAXRETRY + 1).times { visit("/users/me", "6.6.6.6", "Authorization" => "Bearer здогад") }
+
       expect(response).to have_http_status(:forbidden)
+      expect(JSON.parse(response.body)).to eq("error" => "Forbidden")
+    end
 
-      body = JSON.parse(response.body)
-      expect(body["error"]).to eq("Forbidden")
+    it "bans an address that probes for paths that do not exist" do
+      (FAIL2BAN_MAXRETRY + 1).times { visit("/wp-login.php", "6.6.6.7") }
+
+      expect(response).to have_http_status(:forbidden)
     end
   end
 
@@ -383,8 +367,8 @@ RSpec.describe "Rack::Attack", type: :request do
     # ⚠️ Критерій членства (щоб наступний throttle класифікували, а не вгадали):
     # дискримінатор = IP **І** ліміт ≥ порогу бану **І** шлях на невдалій спробі
     # віддає 401/404, тобто сам годує Fail2Ban. `logins/ip` і `account_security/ip`
-    # сюди не входять (ліміт 10 < 15 — досяжні), `telemetry/uid` теж ні: він
-    # ключиться на `X-Gateway-UID`, і саме тому має власний поведінковий приклад.
+    # сюди не входять (ліміт 10 < 15 — досяжні), `telemetry/uid` теж ні: читання
+    # без токена бану не годує, і саме тому він має власний поведінковий приклад.
     #
     # 🔴 [SEC.32] Але сам цей критерій знає лише ОДНОГО заступника, а їх ДВА:
     # другий — Rails-нативний `rate_limit` У КОНТРОЛЕРІ, і він не має жодної з
