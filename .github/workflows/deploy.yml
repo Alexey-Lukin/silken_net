@@ -52,7 +52,7 @@ jobs:
     permissions:
       contents: read
       actions: read   # workflow runs + jobs of THIS workflow — the deploy-relevance base
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
     outputs:
       deploy: ${{ steps.decide.outputs.deploy }}
     steps:
@@ -106,6 +106,12 @@ jobs:
               echo "deploy=false" >> "$GITHUB_OUTPUT"; exit 0
             fi
             echo "::warning::Фаза ∅ posture is TERMINATED but its review date '${review:-<none>}' has passed, is unset or malformed — deploying into a stopped VM WILL fail. Re-ask: raise the stack (RUNNING + apply) or move duty_cycle_review_by."
+          fi
+          # Деплой нижче бере вершину main (GITHUB_SHA), а CI судив HEAD_SHA; пішов main уперед —
+          # вершину привезе її власний зелений CI.
+          if [ "$GITHUB_SHA" != "$HEAD_SHA" ]; then
+            echo "::notice::main has moved on to ${GITHUB_SHA} since CI judged ${HEAD_SHA} — the tip waits for its own CI."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           # 🔴 [2026-09-02] The base of the diff is NOT the parent commit. `commits/${HEAD_SHA}`
           # lists the files of ONE commit, so a multi-commit push whose last commit is docs-only
