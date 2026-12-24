@@ -22,8 +22,9 @@
 #
 # Tags pushed to GHCR:
 #   - ghcr.io/alexey-lukin/silken_net:latest       (on main push)
-#   - ghcr.io/alexey-lukin/silken_net:sha-<commit>  (always)
-#   - ghcr.io/alexey-lukin/silken_net:v1.2.3        (on release)
+#   - ghcr.io/alexey-lukin/silken_net:sha-<7 hex>   (always — the form the Anchor pins)
+#   - ghcr.io/alexey-lukin/silken_net:1.2.3 · :1.2  (on release, without the «v»; a release cut by
+#     GITHUB_TOKEN does not trigger this workflow, so a version may have no image — docs/06_07 §1)
 # =============================================================================
 
 name: Deploy · GHCR Mirror

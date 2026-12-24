@@ -331,7 +331,7 @@ ExecStartPre=-/usr/bin/docker rm -f silkennet-coap
 # The image already declares ENTRYPOINT /rails/bin/docker-entrypoint (Dockerfile) —
 # repeating it as the first CMD arg made the entrypoint re-exec itself (double
 # schema_migrations wait, tripled cold start). Pass only the daemon command.
-# Image comes from var.coap_daemon_image (INF.21) — pin sha-/semver for deploys.
+# Image comes from var.coap_daemon_image (INF.21) — pin sha-<7 hex>.
 # Журнал із межею: на кожну сміттєву датаграму демон друкує рядок, а порт відкритий світові.
 ExecStart=/usr/bin/docker run --name silkennet-coap --network host \
   --log-opt max-size=10m --log-opt max-file=3 \

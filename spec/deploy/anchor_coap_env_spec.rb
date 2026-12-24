@@ -78,6 +78,18 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
     expect(coap_env_vars & forbidden).to be_empty
   end
 
+  # [INF.21] Тег, якого в реєстрі немає, мовчить аж до `docker pull` на анкері, тобто після apply і reset. Тож валідація
+  # пускає лише форму, яку дзеркало ставить на кожен образ, і сентинел дефолту.
+  # 🔒 Стеля: судить регекс, а не реєстр — образ саме з цим sha міг і не збиратись.
+  it "refuses at plan time every image tag the mirror does not publish" do
+    variable = REPO_ROOT.join("terraform/variables.tf").read[/^variable "coap_daemon_image" \{.*?^\}/m]
+    pattern  = variable[/can\(regex\("([^"]+)"/, 1].to_s
+    accepted = %w[sha-6677616 PIN_ME v0.12.0 0.12.0 latest sha-main].select { |tag| "ghcr.io/alexey-lukin/silken_net:#{tag}".match?(pattern) }
+
+    expect(accepted).to eq(%w[sha-6677616 PIN_ME])
+    expect(REPO_ROOT.join(".github/workflows/mirror-ghcr.yml").read).to match(/^ +type=sha,prefix=sha-$/)
+  end
+
   # [INF.17] Кінця потоку UDP не має, тож без `-T` socat лишає по процесу на кожну пару адреса:порт, яку будь-коли бачив.
   # Нижня межа — розмова самої Королеви: коротший строк обривав би відповідь, на яку вона ще чекає.
   it "frees the relay's process once a conversation is over, and not before the Queen gives up on it" do

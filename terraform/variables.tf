@@ -164,18 +164,20 @@ variable "iap_admin_members" {
 }
 
 # [INF.21] CoAP-daemon image on the Ingress Anchor. Pin to an immutable tag for any
-# real bring-up: mirror-ghcr pushes `sha-<commit>` on every main push and `vX.Y.Z`
-# on releases — `:latest` moves under you on VM reboot/restart and has no rollback
-# target, so the validation below refuses it and the default is not a real tag.
+# real bring-up: `sha-<7 hex>`, the one tag mirror-ghcr puts on EVERY image it builds.
+# `:latest` moves under you on VM reboot/restart and has no rollback target, so the
+# validation below refuses it and the default is not a real tag.
+# ⛔ Версією релізу не пінити: «v» дзеркало з тега знімає, а на реліз від бота не біжить
+# зовсім (docs/06_07 §1) — такий пін мовчав би аж до `docker pull` на анкері.
 variable "coap_daemon_image" {
-  description = "Container image for the Anchor coap-daemon systemd unit (pin sha-<commit>/vX.Y.Z for deploys)"
+  description = "Container image for the Anchor coap-daemon systemd unit (pin sha-<7 hex>)"
   type        = string
   # [INF.21] fail-closed: PIN_ME is NOT a real tag → forgetting to pin fails LOUD (docker pull
   # errors) instead of the systemd unit silently riding mutable :latest across VM reboots.
   default = "ghcr.io/alexey-lukin/silken_net:PIN_ME"
   validation {
-    condition     = !endswith(var.coap_daemon_image, ":latest")
-    error_message = "Pin an immutable sha-<commit>/vX.Y.Z image, never :latest — mutable tag = no rollback, non-reproducible deploy (INF.21)."
+    condition     = can(regex(":(sha-[0-9a-f]{7}|PIN_ME)$", var.coap_daemon_image))
+    error_message = "Pin the immutable sha-<7 hex> tag mirror-ghcr puts on every image: never :latest (mutable tag = no rollback, non-reproducible deploy), never a release version (INF.21)."
   }
 }
 
