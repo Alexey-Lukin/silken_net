@@ -91,6 +91,19 @@ RSpec.describe Api::V1::SettingsController, type: :request do
       expect(page.at_css("input[name='organization[name]']")["value"]).to eq(taken.name) # форма тримає введене
     end
 
+    # Панель «Контакти» — довідка, куди підуть листи, а не поле форми: відхилена адреса там читалась би як чинна.
+    it "лишає в «Контактах» чинну адресу, коли нову відхилено" do
+      patch "/settings",
+            headers: admin_headers.merge("Accept" => "text/html"),
+            params: { organization: { billing_email: "not-an-email" } }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      page = Nokogiri::HTML5(response.body)
+      label = page.css("p").find { |p| p.text == I18n.t("settings.show.vault.billing") }
+      expect(label.next_element.text).to eq(organization.billing_email)
+      expect(page.at_css("input[name='organization[billing_email]']")["value"]).to eq("not-an-email")
+    end
+
     # [UI.7] Вантаж тут НЕ вигаданий: `Settings::Show` малює «не обрано» як
     # `option(value: "")`, а форма рукописна, тож браузер серіалізує КОЖЕН
     # іменований контрол — отже `organization[locale]=""` їде на дріт при
