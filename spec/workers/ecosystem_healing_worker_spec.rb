@@ -191,6 +191,44 @@ RSpec.describe EcosystemHealingWorker, type: :worker do
       end
     end
 
+    # Те саме про дерево: запис «огляд: вузол мертвий, замовили» закривав повістку текстом «Відновлено обслуговуванням»,
+    # а за пʼять хвилин свіп ставив нову — без виконавця й з новим листом.
+    context "when the alert says a tree is silent" do
+      let(:tree) { create(:tree, last_seen_at: 30.hours.ago) }
+      let(:alert) do
+        EwsAlert.escalate_field_audit!(cluster: tree.cluster, tree: tree, message_key: TreeStalenessSweepWorker::SILENCE_MESSAGE_KEY)
+      end
+
+      def heal(**attributes)
+        described_class.new.perform(create(:maintenance_record, maintainable: tree, ews_alert: alert, **attributes).id)
+        alert.reload.status
+      end
+
+      it "leaves the summons active while the tree is still silent" do
+        expect(heal(action_type: :inspection)).to eq("active")
+      end
+
+      it "resolves it once the tree has spoken since" do
+        alert
+        tree.mark_seen!
+
+        expect(heal(action_type: :inspection)).to eq("resolved")
+      end
+
+      # Демонтаж міняє статус кроком раніше: у флоті дерева вже немає, і питання тиші знято.
+      it "resolves it when the record takes the tree out of the fleet" do
+        expect(heal(action_type: :decommissioning)).to eq("resolved")
+      end
+
+      it "asks no such question about another alert of the same silent tree" do
+        other = create(:ews_alert, :drought, cluster: tree.cluster, tree: tree)
+
+        described_class.new.perform(create(:maintenance_record, maintainable: tree, ews_alert: other, action_type: :inspection).id)
+
+        expect(other.reload.status).to eq("resolved")
+      end
+    end
+
     # 🔥 Пожежа — подія: робота, виконана до неї, її не гасила. Тривога вузла одна, і повторний перетин
     # переписує її ж рядок, тож липневий запис, у який вписали тривогу, закривав би серпневий вогонь.
     context "when the alert is a fire" do

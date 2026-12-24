@@ -39,6 +39,67 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
         .not_to change { EwsAlert.alert_type_field_audit.count }
     end
 
+    # Закриття тиші не спростовує: без паузи нова критична з новим листом ішла б за пʼять хвилин після кожного, а
+    # виконавець, якого щойно призначили, лишався б на закритому рядку.
+    describe "повістку закрила людина, а дерево далі мовчить" do
+      include FleetClock
+
+      let(:summons) { EwsAlert.alert_type_field_audit }
+
+      def close_the_summons(by: create(:user, :forester)) = summons.unresolved.sole.resolve!(user: by)
+
+      it "нагадує за добу, а не наступним проходом — і знову лише раз" do
+        silent_tree
+        sweep
+        close_the_summons
+
+        time_passes(23.hours)
+        expect { described_class.new.perform }.not_to change(summons, :count)
+
+        time_passes(2.hours)
+        expect { 2.times { described_class.new.perform } }.to change(summons, :count).by(1)
+      end
+
+      # Пауза — про ту саму мовчанку: дерево озвалось і замовкло знову — це вже нове питання.
+      it "нової мовчанки пауза не ховає" do
+        SystemParameter.set(:tree_silence_threshold_hours, 6, value_type: "integer", category: "alerts")
+        tree = silent_tree(silent_for: 7.hours)
+        sweep
+        close_the_summons
+        tree.reload.mark_seen!
+        time_passes(7.hours)
+
+        expect { described_class.new.perform }.to change(summons, :count).by(1)
+      end
+
+      it "закрите машиною паузи не дає" do
+        silent_tree
+        sweep
+        close_the_summons(by: nil)
+
+        expect { described_class.new.perform }.to change(summons, :count).by(1)
+      end
+
+      it "повістка з іншої причини, закрита людиною, про тишу не казала нічого" do
+        tree = silent_tree
+        EwsAlert.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "tamper_suspected")
+        close_the_summons
+
+        expect { sweep }.to change(summons, :count).by(1)
+      end
+
+      it "пауза одного дерева сусіда не глушить" do
+        silent_tree
+        sweep
+        close_the_summons
+        neighbour = silent_tree
+
+        described_class.new.perform
+
+        expect(summons.unresolved.sole.tree).to eq(neighbour)
+      end
+    end
+
     # Програна dedup-гонка (`escalate_field_audit!` → nil на RecordNotUnique/
     # RecordInvalid) НЕ рахується як флаг. Гонку двох одночасних проходів у
     # однопотоковому тесті не відтворити, тож пін іде по контракту колаборанта:

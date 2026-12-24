@@ -673,6 +673,12 @@ class EwsAlert < ApplicationRecord
     gateway.present? && !gateway.online?
   end
 
+  # Те саме про дерево. Порога тут питати не треба: будь-який кадр, новіший за саму повістку, її вже спростував. Зняте з
+  # флоту мовчить законно — питання знято разом зі статусом.
+  def tree_still_silent?
+    message_key == TreeStalenessSweepWorker::SILENCE_MESSAGE_KEY && tree.active? && tree.last_seen_at < created_at
+  end
+
   # Пожежа — подія: робота, виконана ДО неї, її не гасила. Мить — `occurred_at` (повторна тривога рухає її в тому
   # самому рядку); до хвилини — точніше поля «Виконано о» не буває.
   def fire_started_after?(moment)
