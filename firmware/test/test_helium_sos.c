@@ -77,9 +77,10 @@ static int test_pack_uptime_saturates_u24(void) {
 }
 
 static int test_should_fire_canon_gates(void) {
-    /* Усі три умови канону + пауза ретрансміту — кожна поодинці глушить. */
-    const uint32_t T = HELIUM_FALLBACK_THRESHOLD_MIN;
-    const uint32_t R = HELIUM_SOS_REPEAT_MIN;
+    /* Усі три умови канону + пауза ретрансміту — кожна поодинці глушить. T і R — найменші різниці
+     * міток, за яких поріг справді минув: рівно на порозі ще могло бракувати до хвилини. */
+    const uint32_t T = HELIUM_FALLBACK_THRESHOLD_MIN + 1u;
+    const uint32_t R = HELIUM_SOS_REPEAT_MIN + 1u;
     ASSERT_EQ(Helium_Sos_Should_Fire(T, R, 50, 1), 1);     /* усе дозріло   */
     ASSERT_EQ(Helium_Sos_Should_Fire(T - 1, R, 50, 1), 0); /* тиша < порога */
     ASSERT_EQ(Helium_Sos_Should_Fire(T, R - 1, 50, 1), 0); /* ретрансміт-пауза */
@@ -92,46 +93,65 @@ static int test_should_fire_canon_gates(void) {
      * Доти поріг 30 < 60 хв кричав на живому модемі при N ≈ 45–160 Солдатів. */
     ASSERT_EQ(Helium_Sos_Should_Fire(HELIUM_FLUSH_CADENCE_MIN, R, 100, 1), 0);
     ASSERT_EQ(Helium_Sos_Should_Fire(HELIUM_FLUSH_CADENCE_MIN + 1, R, 100, 1), 0);
-    ASSERT_EQ(T > HELIUM_FLUSH_CADENCE_MIN, 1);
+    ASSERT_EQ(HELIUM_FALLBACK_THRESHOLD_MIN > HELIUM_FLUSH_CADENCE_MIN, 1);
     printf("  test_should_fire_canon_gates                               ✅\n");
     return 0;
 }
 
-/* Кеш повний, доставка раз на каденс флашу — востаннє на хвилині last_ok (0 — ні разу від старту), далі
- * звʼязку немає. Мітки — як у main.c, крок циклу хвилині не кратний, а судить справжній час, без
- * обертів: кожен крик стає на свою хвилину — ані раніше, ані мовчки пізніше. */
-static int sos_keeps_true_time(uint32_t last_ok, uint32_t days)
+/* Доставка раз на каденс флашу, востаннє о last_ok (0 — ні разу від старту), кеш повний від full_at. Мітки —
+ * як у main.c, крок циклу хвилині не кратний, а судить справжній час у мілісекундах, без обертів тіка: крик
+ * не стає раніше порога тиші чи паузи, а запізнюється щонайбільше на хвилину — ціна цілих хвилин у мітках. */
+static int sos_keeps_true_time(uint64_t last_ok, uint64_t full_at, uint32_t days)
 {
+    const uint64_t minute = 60000u, step = 7919u;
+    const uint64_t quiet_min = HELIUM_FALLBACK_THRESHOLD_MIN * minute;
+    const uint64_t pause_min = HELIUM_SOS_REPEAT_MIN * minute;
     QueenUptime uptime = { 0 };
     uint32_t uplink_ok_min = 0u, sos_min = 0u;
-    uint64_t due = HELIUM_FALLBACK_THRESHOLD_MIN;
+    uint64_t uplink_ok_ms = 0u, sos_ms = 0u;
 
-    for (uint64_t ms = 35000u; ms < (uint64_t)days * 86400000u; ms += 7919u) {
-        const uint64_t true_min = ms / 60000u;
+    for (uint64_t ms = 35000u; ms < (uint64_t)days * 86400000u; ms += step) {
         const uint32_t now = Queen_Uptime_Minutes(&uptime, (uint32_t)ms);
-        ASSERT_EQ(now, true_min);
+        ASSERT_EQ(now, ms / minute);
 
-        if (true_min <= last_ok && (last_ok - true_min) % HELIUM_FLUSH_CADENCE_MIN == 0u) {
+        if (ms <= last_ok && (last_ok - ms) % (HELIUM_FLUSH_CADENCE_MIN * minute) < step) {
             uplink_ok_min = now;
-            due = true_min + HELIUM_FALLBACK_THRESHOLD_MIN;
+            uplink_ok_ms  = ms;
         }
-        if (Helium_Sos_Should_Fire(now - uplink_ok_min, now - sos_min, 100u, 1)) {
-            ASSERT_EQ(true_min, due);
+        const uint64_t quiet = ms - uplink_ok_ms, pause = ms - sos_ms;
+        const uint8_t  fill  = (ms >= full_at) ? 100u : 0u;
+        const int      early = quiet < quiet_min || pause < pause_min;
+        const int      late  = fill && quiet >= quiet_min + minute && pause >= pause_min + minute;
+        const int      cries = Helium_Sos_Should_Fire(now - uplink_ok_min, now - sos_min, fill, 1);
+        if (cries ? early : late) {
+            fprintf(stderr, "FAIL %s: %s о %.2f хв — тиші %.2f хв, від минулого крику %.2f хв\n", __FILE__,
+                    cries ? "крик зарано" : "крику немає", ms / 60000.0, quiet / 60000.0, pause / 60000.0);
+            return 1;
+        }
+        if (cries) {
             sos_min = now;
-            due += HELIUM_SOS_REPEAT_MIN;
+            sos_ms  = ms;
         }
-        ASSERT_EQ(true_min <= due, 1);
     }
     return 0;
 }
 
 static int test_dead_uplink_cries_past_the_tick_wrap(void) {
     /* Різниця тіків uint32 на 49,7-й добі тиші почалась би з нуля, і крик мовчав би 144 хв замість 30. */
-    if (sos_keeps_true_time(0u, 120u)) return 1;
+    if (sos_keeps_true_time(0u, 0u, 120u)) return 1;
     /* Пауза — той самий оберт, лічений від старту: Королева, що оглухла за дві години до нього,
      * закричала б на 20 хв пізніше. */
-    if (sos_keeps_true_time(71441u, 60u)) return 1;
+    if (sos_keeps_true_time(71441u * 60000u, 0u, 60u)) return 1;
     printf("  test_dead_uplink_cries_past_the_tick_wrap                  ✅\n");
+    return 0;
+}
+
+static int test_whole_minutes_never_cry_early(void) {
+    /* Доставка й крик посеред хвилини: мітки губили б до 59 с, і крик ставав би за 121 хв тиші
+     * замість 122, а пауза між криками — за 29 хв замість 30. */
+    if (sos_keeps_true_time(10u * 60000u + 59900u, 0u, 1u)) return 1;
+    if (sos_keeps_true_time(0u, 200u * 60000u + 59000u, 1u)) return 1;
+    printf("  test_whole_minutes_never_cry_early                         ✅\n");
     return 0;
 }
 
@@ -147,8 +167,8 @@ static int test_uptime_counts_a_long_turn(void) {
 static int test_error_code_at_trigger(void) {
     /* Причину питають лише ПІСЛЯ тригера, тож судимо її на заповненнях, на яких він стріляє:
      * доти обидва брали один поріг 50 %, і lte_down був недосяжний. */
-    const uint32_t T = HELIUM_FALLBACK_THRESHOLD_MIN;
-    const uint32_t R = HELIUM_SOS_REPEAT_MIN;
+    const uint32_t T = HELIUM_FALLBACK_THRESHOLD_MIN + 1u;
+    const uint32_t R = HELIUM_SOS_REPEAT_MIN + 1u;
     uint8_t fill;
     for (fill = HELIUM_BUFFER_FILL_MIN_PCT; fill < 100u; fill++) {
         ASSERT_EQ(Helium_Sos_Should_Fire(T, R, fill, 1), 1);
@@ -193,6 +213,7 @@ int main(void) {
     fails += test_pack_uptime_saturates_u24();
     fails += test_should_fire_canon_gates();
     fails += test_dead_uplink_cries_past_the_tick_wrap();
+    fails += test_whole_minutes_never_cry_early();
     fails += test_uptime_counts_a_long_turn();
     fails += test_error_code_at_trigger();
     fails += test_blind_budget_wrap_safe();
