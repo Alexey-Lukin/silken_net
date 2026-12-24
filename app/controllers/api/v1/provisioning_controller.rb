@@ -114,7 +114,7 @@ module Api
         # (нижче), бо доти вони стояли всередині: Sidekiq бачив джобу до коміту
         # (phantom-job), а HTTP-рендер тримав PG-транзакцію відкритою на весь
         # час серіалізації. Правильна форма стояла поруч увесь час —
-        # `MaintenanceRecord` вішає свій пост-ефект на `after_create_commit`.
+        # `MaintenanceRecord` вішає свій пост-ефект на `after_commit`.
         device_identifier = nil
 
         ActiveRecord::Base.transaction do
