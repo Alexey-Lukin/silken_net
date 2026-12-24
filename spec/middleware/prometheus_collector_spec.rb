@@ -40,7 +40,9 @@ RSpec.describe PrometheusCollector, type: :request do
         expect(response).to have_http_status(:ok)
         expect(response.content_type).to include("text/plain")
         expect(response.body).to include("silkennet_telemetry_processed_total")
-        expect(response.body).to include("silkennet_anchor_missed_weeks")
+        # Рядок TYPE, а не підрядок: стара назва `…_missed_weeks_total` містить нову, а лічильник
+        # замість ґейджа множив розрив на ретраї [ARCH.66].
+        expect(response.body).to match(/^# TYPE silkennet_anchor_missed_weeks gauge$/)
       end
     end
 

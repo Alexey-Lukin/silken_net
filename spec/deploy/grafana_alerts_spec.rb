@@ -90,21 +90,53 @@ it "no alert query window exceeds 24h (Mimir 11k-points resolution ceiling)" do
     "в PromQL-виразі, не в relativeTimeRange: #{oversized.join(", ")}"
 end
 
-# 🔴 [E.37, 2026-12-24] Вікно виразу не сміє бути довшим за збережене. Free-план Grafana Cloud
-# тримає метрики 14 діб (`06_03 §2.9` 📏), а `increase(x[30d])` відсутніх 16 діб не добудовує:
-# правило E.37 рахувало б два тижні проти місячного порога й заговорило б на ≈ 64M рядків на
-# місяць замість 30M. ⚠️ Стеля: судиться число в дужках, а не те, скільки стек справді тримає.
-it "no PromQL window looks back further than the 14-day metrics retention" do
-  seconds = { "s" => 1, "m" => 60, "h" => 3600, "d" => 86_400, "w" => 604_800 }
+# Наскільки глибоко в минуле дивиться кожен селектор виразу: фрагмент → доби. `offset` додається до
+# вікна, тривалість буває складеною (`30d12h`), рік Prometheus пише як `y`.
+def promql_lookbacks(expr)
+  days = { "ms" => 1 / 86_400_000r, "s" => 1 / 86_400r, "m" => 1 / 1440r, "h" => 1 / 24r, "d" => 1, "w" => 7, "y" => 365 }
+  duration = /(?:\d+(?:ms|[smhdwy]))+/
+  selector = /\[(#{duration})(?::[^\]]*)?\](?:\s*offset\s+(#{duration}))?|\boffset\s+(#{duration})/
+
+  expr.to_enum(:scan, selector).to_h do
+    match = Regexp.last_match
+    [ match[0], match.captures.join.scan(/(\d+)(ms|[smhdwy])/).sum { |count, unit| count.to_i * days.fetch(unit) } ]
+  end
+end
+
+# Позитивний контроль гейта нижче: форма, якої розбір не знає, для нього не «довга», а невидима.
+it "reads the lookback of every PromQL duration form" do
+  cases = { "increase(x[14d])" => 14, "increase(x[1y])" => 365, "increase(x[30d12h])" => 30.5, "x[720h]" => 30,
+            "increase(x[14d] offset 30d)" => 44, "x offset 2w" => 14, "max_over_time(rate(x[5m])[20d:1h])" => 20 }
+
+  expect(cases.keys.to_h { [ _1, promql_lookbacks(_1).values.max ] }).to eq(cases)
+end
+
+# 🔴 [E.37, 2026-12-24] Вираз не сміє дивитись далі за збережене. Free-план Grafana Cloud тримає
+# метрики 14 діб (`06_03 §2.9` 📏), а `increase(x[30d])` відсутніх 16 діб не добудовує: правило E.37
+# рахувало б два тижні проти місячного порога й заговорило б на ≈ 64M рядків на місяць замість 30M.
+# ⚠️ Стеля: судиться написане у виразі, а не те, скільки стек справді тримає.
+it "no PromQL expression looks back further than the 14-day metrics retention" do
   exprs = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map do |group|
     group.fetch("rules").flat_map { |rule| rule.fetch("data").filter_map { |d| d.dig("model", "expr") } }
   end
   exprs.concat(REPO_ROOT.glob("deploy/grafana/dashboards/*.json").map(&:read))
-  windows = exprs.flat_map { |expr| expr.scan(/\[(\d+)([smhdw])\b/) }
-  expect(windows).not_to be_empty, "жодного вікна не знайдено — регекс осліп"
+  lookbacks = exprs.map { |expr| promql_lookbacks(expr) }.reduce(:merge)
+  expect(lookbacks).not_to be_empty, "жодного вікна не знайдено — регекс осліп"
 
-  too_long = windows.select { |count, unit| count.to_i * seconds.fetch(unit) > 14 * 86_400 }.map(&:join)
-  expect(too_long).to be_empty, "вікна довші за збережені 14 діб: #{too_long.join(', ')}"
+  too_long = lookbacks.select { |_fragment, days| days > 14 }.keys
+  expect(too_long).to be_empty, "погляд довший за збережені 14 діб: #{too_long.join(', ')}"
+end
+
+# Пара, а не число: місячний поріг над двотижневим вікном і був вихідною хибою E.37, а гейт вище
+# судить саме лише вікно. 1M на добу = 30M на місяць.
+it "the E.37 volume threshold keeps its 30M-per-month pace over its own window" do
+  rules = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
+  models = rules.find { |rule| rule["uid"] == "sn-alert-telemetry-volume-approaching" }.fetch("data").map { |d| d["model"] }
+  window = promql_lookbacks(models.filter_map { |model| model["expr"] }.fetch(0)).values.max
+  threshold = models.filter_map { |model| model.dig("conditions", 0, "evaluator", "params", 0) }.fetch(0)
+
+  expect(threshold / window).to be <= 1_000_000,
+    "поріг #{threshold} за #{window} діб — це #{(threshold / window * 30).to_i} рядків на місяць, а не 30M"
 end
 
 # [S2.4 · ТРЕТІЙ клас «stored ≠ evaluates», виміряно на живому canopy 2026-09-03]
