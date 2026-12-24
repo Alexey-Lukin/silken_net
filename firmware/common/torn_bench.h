@@ -21,9 +21,9 @@
  * сховищах. Чого бракує, каже інше слово (Torn_Format).
  *
  * Стелі: рве СКИД, не втрата живлення — напруга тут не сповзає. USB посеред прогону висмикують руками: лічба тоді
- * починається з нуля, а знайдену доти втрату памʼятає сама Flash-KV. Чого після вимкнення не знає ніхто, крім рядка на
- * екрані, — чи не зникло все разом (порожні сховища — як на чистій платі) і чи дожили найновіші записи; тому останній
- * вимір і значення KV людина звіряє сама. «Сміття» в KV ловить crc16, і окремо його тут не лічать; старт, що завис ще
+ * починається з нуля, а знайдену доти втрату й код збою памʼятає сама Flash-KV (кнопку й просіле живлення вимкнення
+ * прощає). Чого після нього не знає ніхто, крім рядка на екрані, — чи не зникло все разом (порожні сховища — як на
+ * чистій платі) і чи дожили найновіші записи; тому останній вимір і значення KV людина звіряє сама. «Сміття» в KV ловить crc16, і окремо його тут не лічать; старт, що завис ще
  * до пса, видно лише з тиші; плату дерева на це не беруть — сторінки зношуються.
  *
  * One-Home: образ стенда й host-тест (`make -C firmware/test torn_bench`) компілюють цей самий код. Кроки — RUNBOOK §6.
@@ -38,7 +38,7 @@
 #define TORN_MAGIC   0x544F524Eu   /* "TORN" */
 #define TORN_TARGET  400u
 #define TORN_KV_KEY  0xF0u         /* поза реєстром 03_01 §2.3.1: лише стенд, сторінки після нього стирають */
-#define TORN_KV_OLD  0xF1u         /* там само; давній запис: TORN_MAGIC, а після першої втрати — 0 */
+#define TORN_KV_OLD  0xF1u         /* там само; давній запис: TORN_MAGIC, після збою — плюс його код, після втрати — 0 */
 #define TORN_CAD_MIN 1u            /* найменший: час n × каденс у u32 вистачає довше, ніж служать сторінки */
 
 enum { TORN_BOOT, TORN_ARMED, TORN_WROTE };   /* старт іще йде · пес озброєний · серія щось записала */
@@ -48,7 +48,7 @@ typedef struct {
     uint32_t build;       /* чий прогін (Torn_Build): регістри переживають і перепрошивку */
     uint16_t tears;       /* обривів звірено — номер рядка; парний — далі пише журнал, непарний — KV */
     uint8_t  phase;
-    uint8_t  odd_cause;   /* код останнього чужого скиду (reset_cause.h) */
+    uint8_t  odd_cause;   /* код чужого скиду (reset_cause.h): останнього, а якщо був збій — його */
     uint32_t n_ok;        /* останній вимір, чия пара записалась до кінця */
     uint32_t kv_ok;       /* останнє значення KV, чий запис повернувся */
     uint16_t unread[2];   /* обривів, що лишили нечитабельний dw (ECCD → 0): журнал · KV */
@@ -86,6 +86,9 @@ static inline uint32_t Torn_Build(const uint32_t *image, uint32_t words)
     return h | 1u;                       /* нуль — регістри після ввімкнення */
 }
 
+/* Чужий скид, з яким прогін спиняють. Кнопка й просіле живлення — не він: то рука людини. */
+static inline int torn_fault(uint32_t cause) { return cause > SILKEN_RESET_PIN; }
+
 /* Перша дія старту, ще до пса: старт, що зависне далі, лишить у регістрах TORN_BOOT, і наступний, кого пес таки
  * розбудить, прочитає це як чужий скид. 1 — цей прогін іще не писав: за еталон беруть, що є. */
 static inline uint8_t Torn_Start(Torn *t, uint32_t build, uint8_t cause)
@@ -93,8 +96,10 @@ static inline uint8_t Torn_Start(Torn *t, uint32_t build, uint8_t cause)
     if (t->build != build) { *t = (Torn){ .build = build }; return 1u; }
     if (t->tears >= TORN_TARGET) return 0u;                       /* вирок сказано: RST лише друкує його знову */
     const uint8_t fresh = t->tears == 0u && t->phase == TORN_BOOT;
-    if (cause != SILKEN_RESET_IWDG || t->phase == TORN_BOOT) { t->odd++; t->odd_cause = cause; }
-    else if (t->phase == TORN_ARMED) t->lost++;                   /* уся серія — і жодного підтвердженого запису */
+    if (cause != SILKEN_RESET_IWDG || t->phase == TORN_BOOT) {
+        t->odd++;
+        if (!torn_fault(t->odd_cause)) t->odd_cause = cause;
+    } else if (t->phase == TORN_ARMED) t->lost++;                 /* уся серія — і жодного підтвердженого запису */
     t->phase = TORN_BOOT;
     return fresh;
 }
@@ -173,8 +178,11 @@ static inline void Torn_Judge(Torn *t, uint8_t fresh, const LogJ *j, FlashKv *kv
         t->tears++;
     }
     (void)FlashKv_Get32(kv, TORN_KV_OLD, &old);
-    if (old != TORN_MAGIC || s->kv - t->kv_ok > 1u || !torn_whole(j, t->n_ok, s)) t->lost++;
-    if (t->lost != 0u && old == TORN_MAGIC) (void)torn_put(kv, TORN_KV_OLD, 0u);   /* зняте живлення втрати не прощає */
+    const uint32_t code = old - TORN_MAGIC;                       /* 0 — чисто; код — збій, що стався ще до вимкнення */
+    if (code > SILKEN_RESET_CAUSE_MAX || s->kv - t->kv_ok > 1u || !torn_whole(j, t->n_ok, s)) t->lost++;
+    else if (code != 0u && !torn_fault(t->odd_cause)) { t->odd++; t->odd_cause = (uint8_t)code; }
+    const uint32_t note = t->lost ? 0u : torn_fault(t->odd_cause) ? TORN_MAGIC + t->odd_cause : old;
+    if (note != old) (void)torn_put(kv, TORN_KV_OLD, note);       /* регістри зітре вимкнення, а це — лише стирання */
     t->nmi += *nmi;
 }
 
@@ -194,7 +202,7 @@ static inline void Torn_Step(Torn *t, uint32_t *n, LogJ *j, FlashKv *kv, void (*
     save(io, t);
 }
 
-/* «#T,<рядок>,<нечитабельних: журнал>,<KV>,<сміття>,<втрат>,<чужих скидів>,<код останнього>,<NMI>,<останній вимір>,
+/* «#T,<рядок>,<нечитабельних: журнал>,<KV>,<сміття>,<втрат>,<чужих скидів>,<код>,<NMI>,<останній вимір>,
  *  <поспіль>,<значення KV>,<хибних рядків>,<#X>[,END,<вирок>]\n». Що каже кожне слово людині — RUNBOOK §6, крок (6).
  * Нечитабельні при нулі NMI — теж PASS: ECCD погасило саме читання (flash_eccd.h). */
 #define TORN_FORMAT_CAP 160u

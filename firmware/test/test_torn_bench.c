@@ -265,6 +265,54 @@ static void test_only_the_dogs_bite_counts(void)
     }
 }
 
+/* Один чужий скид на рядку at; IWDG — старт, що завис. */
+static void foreign(uint32_t at, uint8_t why)
+{
+    go_on(at);
+    series();
+    if (why == SILKEN_RESET_IWDG) start(1);
+    G.cause = why;
+    start(0);
+}
+
+/* Збій — те, заради чого прогін спиняють, а рядок бачить людина аж наприкінці: кнопка, натиснута після збою, його коду
+ * не ховає. */
+static void test_a_button_does_not_hide_an_earlier_fault(void)
+{
+    for (uint8_t why = SILKEN_RESET_SOFTWARE; why <= SILKEN_RESET_CAUSE_MAX; why++) {
+        blank(why + 80u);
+        start(0);
+        foreign(20, why);
+        ASSERT_EQ(G.regs.odd_cause, why);
+        foreign(30, SILKEN_RESET_PIN);
+        ASSERT_EQ(G.regs.odd, 2);
+        ASSERT_EQ(G.regs.odd_cause, why);
+        ASSERT_ENDS(finish(), "RESET");
+    }
+}
+
+/* Прогін із висмикуванням живлення складено з часткових, а регістри кожного гинуть разом із живленням: збій, що трапився
+ * в одному з них, мусить дійти до останнього слова. Кнопку й просіле живлення вимкнення прощає — це рука людини. */
+static void test_a_fault_before_a_power_cut_stays_a_fault(void)
+{
+    for (uint8_t why = SILKEN_RESET_POWER_ON; why <= SILKEN_RESET_CAUSE_MAX; why++) {
+        const int fault = why > SILKEN_RESET_PIN;
+        blank(why + 90u);
+        start(0);
+        foreign(20u + (why & 1u), why);
+        for (int cut = 0; cut < 2; cut++) {
+            go_on(25);
+            series();
+            power_cut();
+            start(0);
+            ASSERT_EQ(G.regs.odd, fault);
+            ASSERT_EQ(G.regs.odd_cause, fault ? why : 0);
+            ASSERT_EQ(G.regs.lost, 0);
+        }
+        ASSERT_ENDS(finish(), fault ? "RESET" : "PASS");
+    }
+}
+
 static void test_both_stores_must_show_an_unreadable_dw(void)
 {
     for (int who = 1; who <= 3; who++) {
@@ -403,6 +451,8 @@ int main(void)
     RUN(test_a_broken_store_is_no_pass);
     RUN(test_a_lost_record_is_a_loss_however_old);
     RUN(test_only_the_dogs_bite_counts);
+    RUN(test_a_button_does_not_hide_an_earlier_fault);
+    RUN(test_a_fault_before_a_power_cut_stays_a_fault);
     RUN(test_both_stores_must_show_an_unreadable_dw);
     RUN(test_a_power_cut_restarts_the_count_not_the_history);
     RUN(test_a_loss_at_a_power_cut_stays_a_loss);

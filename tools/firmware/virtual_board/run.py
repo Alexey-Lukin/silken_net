@@ -279,7 +279,7 @@ def scene_cuts(d: Path, build: Path) -> list[str]:
 
 
 def torn_rows(b: Board) -> list[list[str]]:
-    """Рядки стенда обривів полями: 1 — номер, 5 — втрат, 6 — чужих скидів, 7 — код останнього (Torn_Format)."""
+    """Рядки стенда обривів полями: 1 — номер, 5 — втрат, 6 — чужих скидів, 7 — код (Torn_Format)."""
     return [x.split(",") for x in b.rx.decode("ascii", "replace").split("\n")[:-1] if x.startswith("#T,")]
 
 
@@ -341,6 +341,21 @@ def scene_storm_control(d: Path, build: Path) -> list[str]:
     expect("запис журналу падає в HardFault", odd, "6", patch("Logger_ProgramDw", "de00de00"))     # udf
     expect("натиснуто RST", odd, "2", ["nrst"])
     expect("старт завис на NMI поза читанням", odd, "4", ["w32 e000ed04 80000000"], at_boot=True)
+
+    b = Board(d / "vboard", path)                          # збій, а тоді вимкнення: регістрів немає, памʼятає Flash-KV
+    b.run(5)
+    at = elf.sym["Logger_ProgramDw"][0] & ~1
+    b.cmd(f"poke {at:x} de00de00")
+    while torn_rows(b)[-1][odd] == "0" and b.t < 20:
+        b.run(0.1)
+    b.cmd(f"poke {at:x} {struct.unpack_from('<I', elf.raw, elf.offset(at))[0]:x}")
+    b.run(1)
+    b.rx = b""
+    b.cmd("por 5")
+    b.run(1)
+    if (first := torn_rows(b)[0])[1] != "0" or first[lost:8] != ["0", "1", "6"]:
+        bad.append(f"HardFault до вимкнення: перший рядок після — {','.join(first)}, а має нести код 6")
+    b.close()
 
     b = Board(d / "vboard", path)                          # прошито інший образ без зняття живлення: лічба — його
     b.run(5)
