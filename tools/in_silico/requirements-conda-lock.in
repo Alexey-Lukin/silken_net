@@ -47,7 +47,8 @@ conda-lock==4.1.0
 # 4.3.2 — зелений. 4.1.0 вимагає Python ≥ 3.11: лок компілюється під 3.12, CI — ubuntu python3 3.12.
 # ⊕ 2026-12-20 — версії «Узято» вище застаріли: filelock · virtualenv · python-discovery підняті далі разом із
 # platformdirs · msgpack · pydantic (repo-GHSA мейнтейнерів при нулі алертів — dependency-update #60); версії,
-# дослідження й вимір гейта — тіло коміту `in-silico(requirements-conda-lock)` того дня; urllib3 тримано (OPS.22).
+# дослідження й вимір гейта — тіло коміту `in-silico(requirements-conda-lock)` того дня; urllib3, тоді
+# тримане карантином, узято 2026-12-24 (2.8.1, тіло того коміту).
 # ⚠️ Документований транзитивний КАП (клас скіла dependency-update, НЕ дрейф):
 # conda-lock 4.0.2 вимагає dulwich >=0.22.6,<0.25, а PYSEC-2026-2462..2466
 # (Scorecard OSV alert #47) fixed лише в 1.2.5 — floor неможливий без розриву
