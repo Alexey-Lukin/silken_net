@@ -72,10 +72,13 @@ module Mrv
       "of its batch (null = the batch was not attested). Those envelopes travel in this bundle " \
       "only, never in the public archive artifact: the verifier checks each one's hash, frame " \
       "and Ed25519 signature (strict, S < L) under the key named beside it. That this key is the " \
-      "Queen's is NOT proven by the file: cross-check `key_registration` against the org AuditLog " \
-      "export: the weekly anchor's leaf0 seals the heads of ALL AuditLog chains, and " \
-      "`audit_chain_seals` proves this organization's head under each anchor of the bundle " \
-      "(ARCH.122), so the export must show that registration row as an ancestor of that head. " \
+      "Queen's is what the issuer's registration row (`key_registration`) says, and the date of that " \
+      "row is NOT proven by the file: it carries the row and this organization's AuditLog head sealed " \
+      "under each anchor (`audit_chain_seals`, ARCH.122), but not the rows between them, and no ready " \
+      "export of those exists. The proof of the date is the rows themselves, held by the issuer, from " \
+      "the registration to the sealed head, with the payload and chain_hash of each: " \
+      "chain_hash = SHA-256(previous chain_hash|payload). Until you have checked them, the date is " \
+      "the issuer's word. " \
       "That a leaf's frame lies inside its envelope is issuer-asserted (the ciphertext is under " \
       "the Queen's key). THEN verify each printed state_root on-chain: the storeStateRoot tx " \
       "MUST target the canonical StateRootAnchor contract — cross-check the `anchor_contract` " \

@@ -494,6 +494,31 @@ RSpec.describe Mrv::LineageReportService do
       expect(run_lineage_verifier(envelope_bundle(leaves: 2))).to match([ false, a_string_including("несе щонайбільше 1 CCM-записів, а листів на нього 2") ])
     end
 
+    # Запис реєстрації й запечатану голову ланцюга файл несе, а рядків між ними — ні, і готового експорту їх немає.
+    # Тож інструкція називає, з чого складається доказ, — і цей рецепт мусить сходитись на справжньому ланцюгу.
+    it "не шле аудитора по експорт, якого немає, а каже, які рядки доводять дату ключа" do
+      envelope_bundle
+      AuditLog.create!(user: operator, organization: organization, action: "later_row", ip_address: "10.0.0.1")
+      create(:telemetry_log, tree: tree, created_at: 2.minutes.ago)
+      travel_to(1.hour.from_now) { anchor_confirmed! }
+      data = bundle(to: 2.hours.from_now)
+      registration = data["qatt_envelopes"].sole["key_registration"]
+
+      before, rows = AuditLog.where(organization: organization).order(:id).partition { |row| row.id < registration["audit_log_id"] }
+      expect(rows.size).to be > 1
+      expect(rows.first.chain_payload).to include(registration["public_key_hex"])
+      head = rows.reduce(before.last&.chain_hash || "GENESIS") do |previous, row|
+        Digest::SHA256.hexdigest("#{previous}|#{row.chain_payload}").tap { |hash| expect(hash).to eq(row.chain_hash) }
+      end
+      expect(head).to eq(data["audit_chain_seals"].last["chain_head"])
+
+      ok, out = run_lineage_verifier(data)
+      expect(ok).to be(true), out
+      expect(out).to include("chain_hash = SHA256(попередній chain_hash|payload)")
+      expect(data["verification_instructions"]).to include("chain_hash = SHA-256(previous chain_hash|payload)", "the issuer's word")
+      expect(out + data["verification_instructions"]).not_to match(/експортом|AuditLog export|the export must/)
+    end
+
     it "конверт без запису реєстрації проходить, але ✓ не обіцяє дати ключа" do
       expect(run_lineage_verifier(envelope_bundle(register: false)))
         .to match([ true, a_string_including("лише самоузгодженість", "без дати реєстрації ключа)") ])
