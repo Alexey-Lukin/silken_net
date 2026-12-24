@@ -383,10 +383,10 @@ RSpec.describe HardwareKeyService, type: :service do
     end
   end
 
-  # Ротація й сесія прошивки пишуть той самий рядок дерева, і кожна рахує нові значення зі старих.
-  # Транзакційна фікстура ділить одне зʼєднання на всі потоки, і чекати на чужий лок у ній нікому, тож
-  # тут — два справжні; рядок ключа живе без дерева, і прибрати після себе треба лише його.
-  describe "a rotation and a flashing session writing one key row" do
+  # Ротація, сесія прошивки й ремонт епохи (06_06 §5.8) пишуть той самий рядок дерева, і кожне судить зі
+  # старого стану. Транзакційна фікстура ділить одне зʼєднання на всі потоки, і чекати на чужий лок у ній
+  # нікому, тож тут — два справжні; рядок ключа живе без дерева, і прибрати після себе треба лише його.
+  describe "two writers of one key row" do
     self.use_transactional_tests = false
 
     let(:did)  { "SNET-0FACADE5" }
@@ -437,6 +437,16 @@ RSpec.describe HardwareKeyService, type: :service do
         HardwareKey.transaction { session.send(:ensure_hardware_key) }
       end
       expect(row).to have_attributes(epoch: 1, key_version: 0, downlink_frame_counter: 0)
+    end
+
+    it "the epoch repair waits, then refuses: the frame it goes by is older than the root on the chip", :aggregate_failures do
+      flashed = { epoch: 100, key_version: 0, aes_key_hex: next_key, previous_aes_key_hex: nil }
+      proven = Security::KeyEpochProbe::Finding.new(device_uid: did, epoch: 1, key_version: 0, frame_counter: 77)
+
+      while_another_writes(flashed) do
+        expect { Security::KeyEpochProbe.repair!(proven) }.to raise_error(/перепрошито/)
+      end
+      expect(row).to have_attributes(flashed)
     end
   end
 

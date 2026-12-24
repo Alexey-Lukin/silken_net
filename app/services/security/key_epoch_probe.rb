@@ -45,10 +45,17 @@ module Security
     # саме цей ключ, а попередній рядка — ключ давнішої, ніж вузол, точки.
     # Вікно анти-повтору доведеної епохи — тією ж транзакцією: без нього кадри,
     # прийняті між бекапом і аварією, пройшли б удруге (SEC.40).
+    # Доказ судиться проти рядка під локом: сесія прошивки тримає його, доки біжить
+    # CLI, і після неї на чипі вже вищий корінь, про який цей кадр не каже нічого.
     def repair!(finding, master_key: nil)
       key_record = HardwareKey.find_by!(device_uid: finding.device_uid)
       key_hex = key_hex_for(finding.device_uid, finding.epoch, finding.key_version, master_key)
       key_record.with_lock do
+        if key_record.epoch > finding.epoch
+          raise "#{finding.device_uid} тим часом перепрошито (у рядку вже епоха #{key_record.epoch}): кадр-доказ застарів, " \
+                "рядка не чіпано. Якщо дерево й далі глухе — keys:probe_epoch зі свіжим записом"
+        end
+
         key_record.update!(epoch: finding.epoch, key_version: finding.key_version,
                            aes_key_hex: key_hex, previous_aes_key_hex: nil, rotated_at: Time.current)
         CcmReplayWindow.fence_epoch!(device_uid: key_record.device_uid, key_epoch: finding.epoch,
