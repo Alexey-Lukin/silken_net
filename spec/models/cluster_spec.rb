@@ -90,16 +90,41 @@ RSpec.describe Cluster, type: :model do
       expect(cluster.geo_center).to be_nil
     end
 
-    it "calculates centroid from Polygon coordinates" do
-      polygon = {
-        "type" => "Polygon",
-        "coordinates" => [ [ [ 31.9, 49.4 ], [ 32.0, 49.4 ], [ 32.0, 49.5 ], [ 31.9, 49.5 ], [ 31.9, 49.4 ] ] ]
-      }
-      cluster = create(:cluster, geojson_polygon: polygon)
-      center = cluster.geo_center
+    # Ця точка йде в лист про критичну тривогу й у посилання на мапу — туди їдуть люди.
+    def center_of(type, coordinates) = build(:cluster, geojson_polygon: { "type" => type, "coordinates" => coordinates }).geo_center
 
-      expect(center[:lng]).to be_within(0.01).of(31.94)
-      expect(center[:lat]).to be_within(0.01).of(49.44)
+    def square(west, south, side)
+      [ [ west, south ], [ west + side, south ], [ west + side, south + side ], [ west, south + side ], [ west, south ] ]
+    end
+
+    it "is the centre of the plot, not pulled towards the corner that closes the ring" do
+      center = center_of("Polygon", [ square(31.9, 49.4, 0.1) ])
+
+      expect(center[:lng]).to be_within(1e-6).of(31.95)
+      expect(center[:lat]).to be_within(1e-6).of(49.45)
+    end
+
+    # Берег чи дорогу оцифровують густо: середнє вершин їде до них на кілометри, площа — ні.
+    it "is not pulled towards a side drawn with more vertices" do
+      shore = (1..60).map { |i| [ 31.9 + (0.1 * i / 61), 49.4 ] }
+      west_corner, *rest = square(31.9, 49.4, 0.1)
+      center = center_of("Polygon", [ [ west_corner, *shore, *rest ] ])
+
+      expect(center[:lng]).to be_within(1e-6).of(31.95)
+      expect(center[:lat]).to be_within(1e-6).of(49.45)
+    end
+
+    # Кільця обходять в обидва боки, а ділянка вдвічі ширша важить учетверо.
+    it "weighs the parts of a MultiPolygon by their area, whichever way each ring runs" do
+      center = center_of("MultiPolygon", [ [ square(30.0, 50.0, 0.2) ], [ square(31.0, 50.0, 0.1).reverse ] ])
+
+      expect(center[:lng]).to be_within(1e-6).of(((30.1 * 4) + 31.05) / 5)
+      expect(center[:lat]).to be_within(1e-6).of(((50.1 * 4) + 50.05) / 5)
+    end
+
+    # Лінія площі не має: ділення на неї дало б NaN, а JSON кластера з ним не збереться.
+    it "falls back to the middle of the vertices when the outline has no area" do
+      expect(center_of("Polygon", [ [ [ 31, 49 ], [ 32, 50 ] ] ])).to eq(lat: 49.5, lng: 31.5)
     end
 
     it "memoizes the result across multiple calls" do

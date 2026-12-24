@@ -221,8 +221,8 @@ class Cluster < ApplicationRecord
     ews_alerts.critical.exists?
   end
 
-  # [ВИПРАВЛЕНО]: Глибина GeoJSON (Resilient Centroid).
-  # Тепер метод збирає всі пари координат незалежно від того, чи це Polygon, чи MultiPolygon.
+  # Центр ПЛОЩІ ділянки: ця точка йде в лист про критичну тривогу й у посилання на мапу, коли дерево власних координат
+  # не має. Середнє вершин нею не є — його тягне до кута, що замикає кільце, і до густо оцифрованого берега.
   # [ОПТИМІЗАЦІЯ]: Мемоізація результату — при повторних викликах (UI-карта, EwsAlert#coordinates)
   # обробка масиву координат не повторюється.
   def geo_center
@@ -234,15 +234,31 @@ class Cluster < ApplicationRecord
   def compute_geo_center
     return nil unless mapped?
 
-    # Повністю розгортаємо масив і групуємо по два значення (lng, lat)
-    # Це імунітет до MultiPolygon, де вкладеність масивів глибша.
-    all_points = geojson_polygon["coordinates"].flatten.each_slice(2).to_a
-    return nil if all_points.empty?
+    # Зовнішні кільця; у MultiPolygon вони на рівень глибше.
+    coordinates = geojson_polygon["coordinates"]
+    rings = (geojson_polygon["type"] == "MultiPolygon" ? coordinates : [ coordinates ]).filter_map { |polygon| polygon.first.presence }
+    return nil if rings.empty?
 
-    avg_lat = all_points.map(&:last).sum / all_points.size
-    avg_lng = all_points.map(&:first).sum / all_points.size
+    # Відлік — від середнього вершин: мала ділянка не тоне в похибці float, а контурові без площі це вже й відповідь.
+    vertices = rings.flatten(1)
+    lng0 = vertices.sum(&:first).fdiv(vertices.size)
+    lat0 = vertices.sum(&:second).fdiv(vertices.size)
 
-    { lat: avg_lat, lng: avg_lng }
+    # Формула шнурівки: подвоєна площа кільця і два її моменти.
+    moments = rings.map do |ring|
+      local = ring.map { |x, y| [ x - lng0, y - lat0 ] }
+      sides = local.zip(local.rotate).map do |(x1, y1), (x2, y2)|
+        cross = (x1 * y2) - (x2 * y1)
+        [ cross, (x1 + x2) * cross, (y1 + y2) * cross ]
+      end
+      ring_moments = sides.transpose.map(&:sum)
+      # Кільця обходять у різні боки: без спільного знака дві частини віднімались би.
+      ring_moments.first.negative? ? ring_moments.map(&:-@) : ring_moments
+    end
+    area, lng, lat = moments.transpose.map(&:sum)
+    return { lat: lat0, lng: lng0 } if area < 1e-12 # квадратні градуси, ≈ 0.01 м²: лінія чи точка
+
+    { lat: lat0 + (lat / (3 * area)), lng: lng0 + (lng / (3 * area)) }
   end
 
   private :compute_geo_center
