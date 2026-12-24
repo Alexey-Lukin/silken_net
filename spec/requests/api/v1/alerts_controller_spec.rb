@@ -402,6 +402,20 @@ RSpec.describe Api::V1::AlertsController, type: :request do
         expect(place.css("a").map { |link| link["href"] }).to include("/gateways/#{queen.id}")
       end
 
+      # Королева — рухома: перевезли її до іншого клієнта, а `uid` у старій тривозі лишився.
+      it "Королеви, що стоїть тепер в іншій організації, не видає — ні сторінкою, ні списком" do
+        own_cluster.update!(geojson_polygon: polygon)
+        moved = create(:gateway, cluster: create(:cluster, organization: create(:organization)), latitude: 51.5, longitude: 30.5)
+        alert = create(:ews_alert, cluster: own_cluster, tree: nil, alert_type: :queen_offline, message_params: { "uid" => moved.uid })
+        place = place_of(alert)
+
+        expect(place.text).to include("Sector centre", "49.5, 31.5")
+        expect(place.at_css("a[href^='/gateways/']")).to be_nil
+
+        get "/alerts", headers: headers, as: :json
+        expect(response.parsed_body["data"].find { |row| row["id"] == alert.id }["coordinates"]).to eq([ 49.5, 31.5 ])
+      end
+
       it "центр ділянки — під власним імʼям, а не як місце події" do
         own_cluster.update!(geojson_polygon: polygon)
         place = place_of(create(:ews_alert, cluster: own_cluster, tree: nil))

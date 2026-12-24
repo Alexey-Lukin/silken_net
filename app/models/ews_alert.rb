@@ -642,13 +642,14 @@ class EwsAlert < ApplicationRecord
     # зʼявляється ЗАМІСТЬ виміру.
   end
 
-  # Шлюз, який тривога називає сама (`uid` у параметрах — FK на нього вона не несе), доки він є. Один дім
-  # на всіх читачів: точка вище, тиша нижче, ціль запису обслуговування і кнопка «польовий аудит».
+  # Шлюз, який тривога називає сама (`uid` у параметрах — FK на нього вона не несе), доки він є і стоїть у тій самій
+  # організації: перевезений до іншого клієнта видав би їй чужу точку. Один дім на всіх читачів: точка вище, тиша нижче,
+  # ціль запису обслуговування і кнопка «польовий аудит».
   def named_gateway
     return @named_gateway if defined?(@named_gateway)
 
     uid = message_params["uid"]
-    Gateway.find_by(uid: uid) if uid.present?
+    Gateway.joins(:cluster).find_by(uid: uid, clusters: { organization_id: cluster&.organization_id }) if uid.present?
   end
 
   # Екран питає шлюз у кожного рядка (точка в `AlertBlueprint`), тож дістає їх одним запитом наперед. Памʼятає шлюз лише
@@ -657,8 +658,9 @@ class EwsAlert < ApplicationRecord
 
   def self.preload_named_gateways(alerts)
     named = alerts.select { |alert| alert.message_params["uid"].present? }
-    gateways = Gateway.where(uid: named.map { |alert| alert.message_params["uid"] }).index_by(&:uid)
-    named.each { |alert| alert.named_gateway = gateways[alert.message_params["uid"]] }
+    gateways = Gateway.includes(:cluster).where(uid: named.map { |alert| alert.message_params["uid"] })
+                      .index_by { |gateway| [ gateway.uid, gateway.cluster.organization_id ] }
+    named.each { |alert| alert.named_gateway = gateways[[ alert.message_params["uid"], alert.cluster&.organization_id ]] }
   end
 
   # Чи каже вже те саме інша тривога — активна (повертати стару поруч нічого, а унікальність двох і не
