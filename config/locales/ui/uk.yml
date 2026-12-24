@@ -5,9 +5,11 @@ uk:
       actions:
         acting_organization_switched: Перемкнуто контекст організації
         actuator_bulk_cancelled: Чергу наказів скасовано
+        attestation_key_registered: Ключ атестації Королеви зареєстровано
         factory_flash: Фабрична прошивка
         firmware_deploy_ordered: Наказано розгорнути прошивку
         firmware_uploaded: Прошивку завантажено
+        hardware_key_recovered: Апаратний ключ відновлено
         hardware_key_rotated: Апаратний ключ ротовано
         maintenance_photo_purged: Фотодоказ знищено
         organization_settings_changed: Налаштування організації змінено
@@ -15,6 +17,7 @@ uk:
         system_parameter_changed: Системний параметр змінено
         tree_family_changed: Біологічні константи виду змінено
         tree_family_created: Новий вид дерев додано
+        user_anonymized: Акаунт користувача стерто
         user_role_changed: Роль користувача змінено
       transitions:
         actuator_command: Наказ → %{state}

@@ -16,8 +16,8 @@ module Views
         # `DashboardLayout.breadcrumb_segment_label`: рендерер і є дім мапи).
         # `AuditLog#action` — вільний varchar, не enum, тож парність гейтом
         # `enum_label_parity_spec` недосяжна за побудовою (множини не дає
-        # `Model.enum.keys`); повноту тримають fail-open на `humanize` (нова
-        # дія видима одразу сирою) + свідок у не-базовій локалі.
+        # `Model.enum.keys`); повноту тримає власна спека, яка бере дії з самих
+        # писачів, а fail-open на `humanize` — рядки, яких код уже не пише.
         # Повний шлях, не `t(".…")`: автоскоуп дав би `views.shared.ui.*`,
         # а shared/ui живе під `ui.*` (конвенція StatusBadge).
         ACTION_SCOPE = "ui.action_badge.actions"
@@ -74,9 +74,11 @@ module Views
         LITERAL_STYLES = {
           "acting_organization_switched"  => :mutative,
           "actuator_bulk_cancelled"       => :destructive,
+          "attestation_key_registered"    => :creative,
           "factory_flash"                 => :creative,
           "firmware_deploy_ordered"       => :mutative,
           "firmware_uploaded"             => :creative,
+          "hardware_key_recovered"        => :mutative,
           "hardware_key_rotated"          => :mutative,
           "maintenance_photo_purged"      => :destructive,
           "organization_settings_changed" => :mutative,
@@ -84,6 +86,7 @@ module Views
           "system_parameter_changed"      => :mutative,
           "tree_family_changed"           => :mutative,
           "tree_family_created"           => :creative,
+          "user_anonymized"               => :destructive,
           "user_role_changed"             => :mutative
         }.freeze
 
