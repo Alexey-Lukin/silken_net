@@ -218,7 +218,7 @@ module SilkenNet
 
     GATEWAYS_FAULTY = REGISTRY.gauge(
       :silkennet_gateways_faulty,
-      docstring: "Faulty gateways of a cluster that no gateway hears (0 = some gateway of the cluster is on the air), set on each staleness sweep",
+      docstring: "Faulty gateways of a cluster that no gateway hears (0 = some gateway of the cluster is on the air), set on each staleness sweep and at job-process start",
       labels: [ :cluster_id ]
     )
 
@@ -240,7 +240,7 @@ module SilkenNet
 
     TREES_SILENT = REGISTRY.gauge(
       :silkennet_trees_silent,
-      docstring: "Open per-tree silence summonses (field_audit, key tree_silent), set on each staleness sweep — trees of a cluster nobody hears get none, its P0 speaks for them"
+      docstring: "Open per-tree silence summonses (field_audit, key tree_silent), set on each staleness sweep and at job-process start — trees of a cluster nobody hears get none, its P0 speaks for them"
     )
 
     # 🔴 [SILENCE-1 · S2.4, 2026-09-05] Свідок СВІЖОСТІ для gauge вище — і без нього
@@ -427,8 +427,8 @@ module SilkenNet
     # sn-alert-anchor-stalled (той заговорить лише через 8 діб без підтвердженої печатки).
     # Рахує stuck-предикат (EthereumAnchor.stuck_sent), НЕ весь :sent —
     # інакше здоровий anchor у вікні підтвердження тримав би gauge>0 і пейджив щотижня.
-    # Семплить `EthereumAnchorSamplerWorker` (15-хв — freshness проти restart-обнулення
-    # in-process gauge; sweeper-repair окремо hourly). reverted = storeStateRoot revert on-chain
+    # Семплить `EthereumAnchorSamplerWorker` (15-хв, а перший раз — на старті job-процесу;
+    # sweeper-repair окремо hourly). reverted = storeStateRoot revert on-chain
     # (детермінований contract-revert «фінальної печатки» = аномалія, інакше видима лише
     # через 8-денний missed-weeks-лаг).
     ETHEREUM_ANCHOR_STUCK_SENT_DEPTH = REGISTRY.gauge(

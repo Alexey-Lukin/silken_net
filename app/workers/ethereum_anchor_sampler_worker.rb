@@ -14,10 +14,10 @@ require "bigdecimal"
 # ⛔ Дім цих вимірів — якір, а не грошовий монітор: тижневий якір переживає зріз
 # грошового шляху, тож і його спостережуваність не сміє жити в коді, який зріжуть.
 #
-# Каденс — 15 хвилин, і він не довільний: in-process ґейдж обнуляється на рестарті
-# job-процесу, а правило stuck-sent читає `min_over_time[2h]`. Годинний
-# `StuckSentAnchorSweeperWorker` лишав би в тому вікні одну-дві точки — тому він
-# лагодить, а семплить цей воркер.
+# Каденс — 15 хвилин, і він не довільний: правило stuck-sent читає `min_over_time[2h]`, і
+# годинний `StuckSentAnchorSweeperWorker` лишав би в тому вікні одну-дві точки — тому він
+# лагодить, а семплить цей воркер. Нуля після рестарту вікно не бачить: job-процес знімає
+# стан ще до першого скрейпу (`publish_state`, `config/initializers/sidekiq.rb`).
 class EthereumAnchorSamplerWorker
   include Sidekiq::Job
 
@@ -44,14 +44,18 @@ class EthereumAnchorSamplerWorker
     sample_gas
   end
 
+  def publish_state
+    SilkenNet::Metrics::ETHEREUM_ANCHOR_STUCK_SENT_DEPTH.set(EthereumAnchor.stuck_sent.count)
+    SilkenNet::Metrics::ETHEREUM_ANCHOR_MANUAL_REVIEW_DEPTH.set(EthereumAnchor.status_manual_review.count)
+    SilkenNet::Metrics::ANCHOR_MISSED_WEEKS.set(missed_weeks)
+  end
+
   private
 
   # Штамп свідчить саме про ці три виміри й стоїть ПІСЛЯ всіх: збій тут ковтається,
   # і голосом стає штамп, що не просунувся.
   def sample_depths
-    SilkenNet::Metrics::ETHEREUM_ANCHOR_STUCK_SENT_DEPTH.set(EthereumAnchor.stuck_sent.count)
-    SilkenNet::Metrics::ETHEREUM_ANCHOR_MANUAL_REVIEW_DEPTH.set(EthereumAnchor.status_manual_review.count)
-    SilkenNet::Metrics::ANCHOR_MISSED_WEEKS.set(missed_weeks)
+    publish_state
     SilkenNet::Metrics::ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP.set(Time.current.to_i)
   rescue StandardError => e
     Rails.logger.warn "⚠️ [ARCH.66] Глибини якоря не знято (сам якір НЕ зачеплено): #{e.class}: #{e.message}"
