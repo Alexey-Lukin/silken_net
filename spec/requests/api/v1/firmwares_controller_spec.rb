@@ -180,6 +180,18 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       expect(response.body).to include(I18n.t("firmwares.index.registry_title"))
       expect(response.body).not_to include(%(href="/firmwares/new"))
     end
+
+    # Відмову розгортання й тривогу про обірване оновлення читає адмін організації, а новий запис прошивки кладе вже не він:
+    # порада «завантажте» вела б його у 403.
+    it "tells the organization admin who uploads the replacement, in every locale" do
+      texts = %w[flash.firmwares.deployment_left_out flash.firmwares.deployment_not_for_every_soldier
+                 flash.firmwares.deployment_rejected_stale alerts.messages.queen_ota_stuck]
+      silent = I18n.available_locales.product(texts).reject do |locale, key|
+        I18n.t(key, locale: locale).downcase.include?(I18n.t("users.roles.super_admin", locale: locale).downcase)
+      end
+
+      expect(silent).to be_empty
+    end
   end
 
   describe "GET /firmwares (index)" do
