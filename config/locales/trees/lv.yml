@@ -19,7 +19,7 @@ lv:
         alert:
           fallback_description: Trauksme aktivizēta
         fraud:
-          description: 'AI sargs konstatēja anomāliju: novirze no klastera bāzlīnijas > %{deviation}%'
+          description: 'AI sargs konstatēja anomāliju: novirze no klastera bāzlīnijas > %{deviation}'
           title: AI sarga anomālija
         homeostasis:
           description: 'Vidējā Z dienā: %{z_value}. Z nosaka statusa joslu — tas ir aprēķina zīmogs, nevis koka mērījums.'
@@ -34,7 +34,7 @@ lv:
           duration: 'Ilgums: %{duration}.'
           title: Incidents atrisināts
         stress:
-          description: 'Stresa indekss: %{stress}. Maksimālā temperatūra: %{max_temp}°C. Ieteikums: novērošana'
+          description: 'Stresa indekss: %{stress}. Maksimālā temperatūra: %{max_temp}. Ieteikums: novērošana'
           title: Konstatēts paaugstināts stress
     index:
       eyebrow: Sektora matricas izvietojums

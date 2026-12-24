@@ -20,7 +20,7 @@ lt:
         alert:
           fallback_description: Įjungtas įspėjimas
         fraud:
-          description: 'DI sargybinis aptiko anomaliją: nuokrypis nuo klasterio bazinės linijos > %{deviation}%'
+          description: 'DI sargybinis aptiko anomaliją: nuokrypis nuo klasterio bazinės linijos > %{deviation}'
           title: DI sargybinio anomalija
         homeostasis:
           description: 'Vidutinė Z per parą: %{z_value}. Z nustato statuso juostą — tai skaičiavimo antspaudas, o ne medžio matavimas.'
@@ -35,7 +35,7 @@ lt:
           duration: 'Trukmė: %{duration}.'
           title: Incidentas išspręstas
         stress:
-          description: 'Streso indeksas: %{stress}. Maksimali temperatūra: %{max_temp}°C. Rekomendacija: stebėjimas'
+          description: 'Streso indeksas: %{stress}. Maksimali temperatūra: %{max_temp}. Rekomendacija: stebėjimas'
           title: Aptiktas padidėjęs stresas
     index:
       eyebrow: Sektoriaus matricos diegimas

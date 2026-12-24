@@ -764,6 +764,18 @@ RSpec.describe InsightGeneratorService, type: :service do
     end
   end
 
+  # Запис хроніки про стрес друкує максимум доби, а писача в поля не було — температуру виміряно, рядок казав «н/д».
+  it "keeps the day's maximum temperature for the chronicle" do
+    create(:telemetry_log, tree: tree, temperature_c: 10.0, created_at: date.beginning_of_day + 4.hours)
+    create(:telemetry_log, tree: tree, temperature_c: 31.4, created_at: date.beginning_of_day + 13.hours)
+
+    described_class.call(date)
+
+    insight = AiInsight.find_by(analyzable: tree, target_date: date)
+    expect(insight.max_temp).to eq(31.4)
+    expect(TreeChronicle::TextFormatter.stress_description(insight)).to include("Max temperature: 31.4°C.")
+  end
+
   # Нуль мВ живий MCU виміряти не може, і розпакувальник пише його NULL — тож доба без жодного виміру шини не браунаут.
   it "keeps avg_vcap nil for a day whose supply was never measured" do
     create(:telemetry_log, tree: tree, voltage_mv: nil, created_at: date.beginning_of_day + 12.hours)

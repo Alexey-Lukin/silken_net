@@ -117,7 +117,7 @@ RSpec.describe TreeChronicle::TextFormatter do
 
       it "falls back to N/A for temperature" do
         result = described_class.stress_description(insight)
-        expect(result).to include("N/A°C")
+        expect(result).to include("Max temperature: N/A.")
       end
     end
   end
@@ -146,7 +146,7 @@ RSpec.describe TreeChronicle::TextFormatter do
 
       it "falls back to N/A" do
         result = described_class.fraud_description(insight)
-        expect(result).to include("N/A%")
+        expect(result).to end_with("> N/A")
       end
     end
   end

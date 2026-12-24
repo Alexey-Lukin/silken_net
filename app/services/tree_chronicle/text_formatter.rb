@@ -44,12 +44,11 @@ module TreeChronicle
     # Stress Detected», тобто запис у хроніку дерева стверджував нульовий стрес
     # рівно там, де його оголошено підвищеним. `ai_insights.stress_index`
     # легально `NULL` (`allow_nil` + nullable-колонка), а нуль — досяжний виміряний
-    # стан, не синонім невиміру.
+    # стан, не синонім невиміру. Одиниця йде зі ЗНАЧЕННЯМ, не в шаблоні: «N/A» її не має.
     def stress_description(insight)
-      stress_pct = insight.stress_index ? "#{(insight.stress_index * 100).round(1)}%" : template("not_available")
       template("stress.description",
-               stress: stress_pct,
-               max_temp: insight.max_temp || template("not_available"))
+               stress: insight.stress_index ? "#{(insight.stress_index * 100).round(1)}%" : template("not_available"),
+               max_temp: insight.max_temp ? "#{insight.max_temp}°C" : template("not_available"))
     end
 
     # --- AiInsight: Fraud ---
@@ -63,7 +62,7 @@ module TreeChronicle
       # як робить stress_description для stress_index — раніше рендерилось "0.35%"
       # замість "35%" (заниження fraud-сигналу замовникам на два порядки).
       deviation = insight.deviation_from_baseline
-      deviation_pct = deviation ? (deviation.to_f * 100).round(1) : template("not_available")
+      deviation_pct = deviation ? "#{(deviation.to_f * 100).round(1)}%" : template("not_available")
       template("fraud.description", deviation: deviation_pct)
     end
 

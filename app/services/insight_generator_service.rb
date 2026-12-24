@@ -190,6 +190,7 @@ class InsightGeneratorService < ApplicationService
                 .select(
                   "tree_id",
                   "AVG(temperature_c) as avg_temp",
+                  "MAX(temperature_c) as max_temp",
                   "AVG(voltage_mv) as avg_vcap",
                   "AVG(z_value) as avg_z",
                   "AVG(vpd) as avg_vpd",
@@ -286,6 +287,7 @@ class InsightGeneratorService < ApplicationService
         # [FW.66 · wire-rev2.2] CCM-рядок акустики не везе (NULL) — `.to_i` зробив би з нього
         # виміряний нуль, той самий клас, що `avg_z` рядком нижче (backend #64).
         max_acoustic: stats.max_acoustic&.to_i,
+        max_temp: stats.max_temp&.to_f&.round(1),
         avg_vcap: stats.avg_vcap&.to_i,
         avg_vpd: stats.avg_vpd&.to_f&.round(3) # nil доки firmware не шле VPD (HW.32)
       }
