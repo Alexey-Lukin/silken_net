@@ -6,9 +6,8 @@
  * Sim7070_Udp_Fetch напряму).
  *
  * Чому не CoAP-команди модема: власний CoAP-клієнт SIM7070 складає пакет сам
- * із іменованих частин і готового PDU не приймає, а CCOAPNEW/CCOAPSEND, якими
- * uplink їхав до 2026-12-24, — граматика родини SIM7020: у мануалах SIM7070
- * таких команд немає (03_02 §4).
+ * із іменованих частин і готового PDU не приймає. ⛔ CCOAPNEW/CCOAPSEND, що його
+ * приймають, — граматика родини SIM7020: у документах SIM7070 їх немає (03_02 §4).
  *
  * `CAOPEN` (UDP-сокет, DNS уміє сам — але даємо кешований IP) → `CASEND`
  * (промпт '>' → сирі байти PDU) → URC `+CADATAIND: <cid>` (вхідне
@@ -16,9 +15,9 @@
  * → `CACLOSE`. Модем-факти звірено з AT Manual V1.03 і TCPUDP-нотою V1.03;
  * мануал ≠ модем: живий транскрипт — firmware/scripts/bench/RUNBOOK.md 5.2.
  *
- * FW.3-клас акуратності: заголовок `+CARECV: <n>,` читається посимвольно
- * ПОВЗ токенайзер (сирі байти після коми можуть нести 0x0A — line-збирання
- * зламалось би), тіло — ліченим At_Read_N.
+ * FW.3-клас акуратності: довжина з `+CARECV: <n>,` читається посимвольно, тіло —
+ * ліченим At_Read_N, обидва ПОВЗ токенайзер: сирі байти після коми можуть нести
+ * 0x0A, і line-збирання зламалось би.
  *
  * One-Home: Queen firmware ТА host-тести компілюють цей самий код.
  * Канон: 03_02 §4 + 00_07 FW.60.
@@ -37,44 +36,32 @@
  * test_batch_against_casend_ceiling. */
 #define SIM7070_CASEND_MAX 1459u
 
-/* Другий int лінії `+CAOPEN: <cid>,<result>` — 0 = сокет відкрито. */
-static inline int32_t Sim7070_Second_Int(const char *line, int32_t fallback)
+/* Чекати маркера, який токенайзер лінією не бачить: промпт CASEND — голий '>' БЕЗ \n, а за
+ * `+CARECV: ` ідуть лічені сирі байти. Усе до маркера (echo, чужі URC) віддаємо токенайзеру,
+ * щоб відмова (ERROR · +CME) обірвала чекання одразу, а не за тишею. 1 — маркер прочитано,
+ * і токенайзер чистий: початок лінії, спожитої маркером, до наступної не прилипне. */
+static inline int Sim7070_Await_Marker(Sim7070Io *m, AtEngine *e, const char *marker)
 {
-    const char *c = strchr(line, ',');
-    if (!c) return fallback;
-    char *end = NULL;
-    long v = strtol(c + 1, &end, 10);
-    return (end == c + 1) ? fallback : (int32_t)v;
-}
-
-/* Промпт CASEND — голий '>' БЕЗ \n (токенайзер його не побачить ніколи):
- * читаємо посимвольно до '>'. Решту лінії віддаємо токенайзеру, щоб відмова
- * (ERROR · +CME) обірвала чекання одразу, а не за тишею. */
-static inline int Sim7070_Await_Prompt(Sim7070Io *m, AtEngine *e)
-{
-    uint8_t b;
+    uint8_t b, matched = 0;
     while (m->src(m->io, &b)) {
-        if (b == (uint8_t)'>') return 1;
+        if ((char)b == marker[matched]) matched++;
+        else matched = ((char)b == marker[0]) ? 1u : 0u;
+        if (marker[matched] == '\0') {
+            At_Engine_Reset(e);
+            return 1;
+        }
         AtEvent evt = At_Engine_Feed(e, b);
         if (evt == AT_EVT_FINAL_ERROR || evt == AT_EVT_FINAL_CME) return 0;
     }
     return 0;
 }
 
-/* Заголовок відповіді читання: `+CARECV: <n>,` посимвольно (без токенайзера —
- * далі йдуть сирі байти). Повертає 1 + *n_out; 0 = тиша/чужа лінія. */
-static inline int Sim7070_Read_Carecv_Header(Sim7070Io *m, uint16_t *n_out)
+/* Заголовок відповіді читання: `+CARECV: <n>,`. Повертає 1 + *n_out; 0 = відмова, тиша
+ * чи чужа форма. */
+static inline int Sim7070_Read_Carecv_Header(Sim7070Io *m, AtEngine *e, uint16_t *n_out)
 {
-    static const char prefix[] = "+CARECV: ";
+    if (!Sim7070_Await_Marker(m, e, "+CARECV: ")) return 0;
     uint8_t b;
-    uint8_t matched = 0;
-    /* Фаза 1: знайти префікс у потоці (echo/\r\n/чужі URC проминаються). */
-    while (matched < (uint8_t)(sizeof prefix - 1u)) {
-        if (!m->src(m->io, &b)) return 0;
-        if ((char)b == prefix[matched]) matched++;
-        else matched = ((char)b == prefix[0]) ? 1u : 0u;
-    }
-    /* Фаза 2: цифри довжини до коми. */
     uint32_t n = 0;
     uint8_t digits = 0;
     while (m->src(m->io, &b)) {
@@ -94,7 +81,7 @@ static inline int Sim7070_Read_Carecv_Header(Sim7070Io *m, uint16_t *n_out)
  * у reply (0 = провал будь-якої фази). Сокет прибирається best-effort і після
  * невдалого відкриття: ребут Королеви посеред розмови лишає його відкритим у
  * модемі, і наступні спроби могли б упертись у зайнятий cid.
- * Дедлайн усієї розмови тримає джерело (UartAtIo). */
+ * Межі всієї розмови тримає джерело (AtLimits). */
 static inline uint16_t Sim7070_Udp_Fetch(Sim7070Io *m, AtEngine *e,
                                          const char *server_ip, uint16_t port,
                                          const uint8_t *pdu, uint16_t pdu_len,
@@ -119,7 +106,7 @@ static inline uint16_t Sim7070_Udp_Fetch(Sim7070Io *m, AtEngine *e,
     if (snprintf(cmd, sizeof cmd, "AT+CASEND=%d,%u\r\n",
                  SIM7070_UDP_CID, (unsigned)pdu_len) >= (int)sizeof cmd) goto close;
     if (!Sim7070_Send_Str(m, cmd)) goto close;
-    if (!Sim7070_Await_Prompt(m, e)) goto close;
+    if (!Sim7070_Await_Marker(m, e, ">")) goto close;
     if (!m->sink(m->io, pdu, pdu_len)) goto close;
 
     /* 3. OK = модем прийняв; відповідь він буферизує і будить коротким URC
@@ -134,7 +121,7 @@ static inline uint16_t Sim7070_Udp_Fetch(Sim7070Io *m, AtEngine *e,
     if (!Sim7070_Send_Str(m, cmd)) goto close;
     {
         uint16_t n = 0;
-        if (!Sim7070_Read_Carecv_Header(m, &n) || n == 0u || n > reply_max) goto close;
+        if (!Sim7070_Read_Carecv_Header(m, e, &n) || n == 0u || n > reply_max) goto close;
         if (At_Read_N(m->src, m->io, reply, n) != n) { got = 0; goto close; }
         got = n;
     }

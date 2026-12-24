@@ -86,9 +86,23 @@ static inline AtEvent At_Engine_Feed(AtEngine *e, uint8_t byte)
 /* ── Транзакція: команда вже передана, читаємо до фінала ─────────────────
  * Джерело байтів: 1 = байт є, 0 = відповіді вже не чекаємо (задовга тиша /
  * дедлайн розмови) — саме джерело володіє годинником (HAL_GetTick у firmware,
- * скрипт у тестах).
+ * віртуальний у тестах), а коли здатись, вирішує At_Keep_Waiting.
  */
 typedef int (*AtByteSource)(void *io, uint8_t *out_byte);
+
+/* Межі однієї розмови: коли вона скінчиться і скільки тиші поспіль терпить. Тиша —
+ * поле, а не стала: локальна команда відповідає одразу, сервер — за RTT. */
+typedef struct {
+    uint32_t deadline_tick;
+    uint32_t silence_ms;
+} AtLimits;
+
+/* 1 — чекати байта далі; quiet_since — тик, відколи джерело мовчить. Дедлайн чинний
+ * і тоді, коли модем говорить без упину. */
+static inline int At_Keep_Waiting(const AtLimits *l, uint32_t now, uint32_t quiet_since)
+{
+    return (int32_t)(now - l->deadline_tick) < 0 && now - quiet_since < l->silence_ms;
+}
 
 typedef enum {
     AT_TX_OK = 0,

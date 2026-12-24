@@ -45,8 +45,29 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 	@for t in $^; do grep -q "^$$t:" Makefile || { echo "❌ ціль «$${t}» зі списку all не має правила в Makefile — сюїта не біжить"; exit 1; }; done
 	@for t in $$(sed -n 's/^\([a-z0-9_]*\): $$(BINDIR)\/test_.*/\1/p' Makefile); do case " $^ " in *" $$t "*) ;; *) echo "❌ сюїта «$${t}» має правило в Makefile, але її немає у списку all — вона не біжить"; exit 1;; esac; done
 
+# [HW.31 · HW.41 · FW.56] Друга половина — місця виклику в queen/main.c, яких host не компілює. need() —
+# послідовності СУСІДНІХ рядків коду дослівно (коментарі й порожні рядки знято): джерело байтів за межами
+# розмови · ворота з локальною тишею → мережа своєю розмовою, до DNS → відмова будь-чого з цього = провал ·
+# перевірка мережі між спробами · тригер із лічбою провалів. Викинув виклик, дав воротам мережеву тишу чи
+# поставив DNS перед мережею — червоне. Змінив такий рядок свідомо — онови послідовність тим самим комітом.
+# Стеля: текст. Поведінку судять test_at_engine і test_queen на тих самих хедерах, а модем — стенд (RUNBOOK 5.2).
 queen: $(BINDIR)/test_queen
 	@./$(BINDIR)/test_queen
+	@awk 'function need(s,   k, p, r) { r = all; k = 0; while ((p = index(r, "\n" s "\n")) > 0) { k++; r = substr(r, p + length(s) + 1) } \
+	    if (k != 1) { print "FAIL [HW.31 · HW.41 · FW.56]: у queen/main.c " k " (очікувано 1) входжень рядків «" s "»"; bad = 1 } } \
+	  BEGIN { all = "\n" } \
+	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
+	  c == "" { next } \
+	  { all = all c "\n" } \
+	  c ~ /^UartAtIo [a-z_]+ = AT_LIMITS_NET\(HAL_GetTick\(\)\);$$/ { net++ } \
+	  c ~ /^UartAtIo [a-z_]+ = AT_LIMITS_LOCAL\(HAL_GetTick\(\), [12]u\);$$/ { loc++ } \
+	  END { if (net != 5 || loc != 2) { print "FAIL [FW.56]: розмов із мережевими межами " net + 0 ", із локальними " loc + 0 " — має бути 5 (мережа · батч · подія · poll · OTA) і 2 (CSQ · ворота)"; bad = 1 } \
+	        need("const uint32_t quiet_since = HAL_GetTick();\nwhile (At_Keep_Waiting((const UartAtIo *)io, HAL_GetTick(), quiet_since)) {\n(void)Uart_Ring_Sync();\nif (Uart_Ring_Pop(&uart_rx_ring, b)) return 1;\n}\nreturn 0;"); \
+	        need("UartAtIo lte_io = AT_LIMITS_LOCAL(HAL_GetTick(), 2u);\nSim7070Io lte_m = { Uart_At_Source, Uart_At_Sink, &lte_io };\nuint8_t net_ok = (uint8_t)Sim7070_Ensure_Lte_Only(&lte_m, &at_engine_state, &lte_only_ok);\nif (net_ok) {\nHAL_IWDG_Refresh(&hiwdg);\nUartAtIo net_io = AT_LIMITS_NET(HAL_GetTick());\nSim7070Io net_m = { Uart_At_Source, Uart_At_Sink, &net_io };\nnet_ok = (uint8_t)(Sim7070_Ensure_Pdp(&net_m, &at_engine_state) &&\n(coap_server_ip[0] != \047\\0\047 ||\nSim7070_Resolve_Host(&net_m, &at_engine_state, COAP_SERVER_HOST,\ncoap_server_ip, sizeof coap_server_ip)));\n}\nif (!net_ok) {\nif (g_coap_fail_count < 255u) g_coap_fail_count++;\nreturn 0u;\n}"); \
+	        need("HAL_IWDG_Refresh(&hiwdg);\nUartAtIo io = AT_LIMITS_NET(HAL_GetTick());\nSim7070Io m = { Uart_At_Source, Uart_At_Sink, &io };\nsend_success = (uint8_t)Sim7070_Coap_Put(&m, &at_engine_state,\ncoap_server_ip, COAP_SERVER_PORT,\ncoap_pdu_buf, pdu_len, coap_mid);\nif (!send_success && retry + 1u < COAP_MAX_RETRIES) {\n(void)Sim7070_Ensure_Pdp(&m, &at_engine_state);\n}\n}"); \
+	        need("if (Flush_Due(cache_count, flush_fails, HAL_GetTick() - last_flush_time, FLUSH_INTERVAL_MS + current_jitter)) {\nif (cache_count > 0 || ed25519_ready) {\nif (Flush_Cache_To_Rails()) flush_fails = 0u;\nelse if (flush_fails < 255u) flush_fails++;\nlast_flush_time = HAL_GetTick();"); \
+	        need("#endif\nreturn send_success;\n}"); \
+	        exit bad }' ../queen/main.c
 
 # [SEC.42] Друга половина — носій ДИСЦИПЛІНИ календаря, якої host-тест не бачить (main.c хост
 # не компілює): один виклик застосування маяка з тим самим станом, дослівний шов і його читач,

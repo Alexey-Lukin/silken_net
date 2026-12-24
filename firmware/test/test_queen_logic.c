@@ -896,6 +896,31 @@ TEST(test_cifo_count_tracks_inserts_through_flush) {
     ASSERT_EQ(cache_count, Cifo_Count_Active(forest_cache));
 }
 
+/* [FW.51 · 06_08 §1.2] Провал слотів не чистить, тож повний кеш без паузи запускав би флаш
+ * за флашем. Після провалу лічильниковий тригер мовчить 1, 2, 4, 8, 16 хв і далі по 16;
+ * доставка (fails = 0) паузу скидає, а таймер її не чекає. */
+TEST(test_flush_trigger_pauses_after_failures) {
+    const uint32_t hour = 3600000u;
+    const uint8_t  full = CACHE_MAX_ENTRIES - FLUSH_HEADROOM;
+
+    ASSERT_TRUE(Flush_Due(full, 0, 0, hour));               /* повний — одразу */
+    ASSERT_FALSE(Flush_Due((uint8_t)(full - 1), 0, hour, hour));
+    ASSERT_TRUE(Flush_Due(0, 0, hour + 1u, hour));          /* сплив інтервал */
+
+    static const uint32_t pause_min[] = { 1, 2, 4, 8, 16, 16, 16 };
+    for (uint8_t fails = 1; fails <= sizeof pause_min / sizeof pause_min[0]; fails++) {
+        uint32_t pause = pause_min[fails - 1u] * 60000u;
+        ASSERT_FALSE(Flush_Due(CACHE_MAX_ENTRIES, fails, pause - 1u, hour));
+        ASSERT_TRUE(Flush_Due(CACHE_MAX_ENTRIES, fails, pause, hour));
+    }
+    ASSERT_EQ(Flush_Pause_Ms(255), 16u * 60000u);
+
+    /* таймер паузи не чекає — і на 10-хв каденсі, коротшому за неї (FW.64) */
+    ASSERT_TRUE(Flush_Due(1, 7, hour + 1u, hour));
+    ASSERT_TRUE(Flush_Due(1, 7, 600001u, 600000u));
+    ASSERT_FALSE(Flush_Due((uint8_t)(full - 1), 1, 16u * 60000u, hour)); /* пауза — не тригер */
+}
+
 /* [FW.2] Витіснення пише ту саму довжину й fmt, що й вставка: CCM-голос, що
  * витісняє ECB-сусіда, лягає всім air-хвостом і з CCM-тегом — інакше flush
  * пакував би обрізаний хвіст під ECB-розкладкою. */
@@ -2804,15 +2829,15 @@ TEST(test_hw41_cncfg_wire_form_and_gate) {
  * transcript — CNCFG skipped (empty APN), CNACT last. */
 TEST(test_hw41_init_run_transcript_default_build) {
     InitRecorder r = { .n = 0, .fail_prefix = NULL };
-    uint8_t lte = 7u, suspect = 7u;
-    Sim7070_Init_Run(init_rec_tx, &r, &lte, &suspect);
+    uint8_t lte = 7u;
+    Sim7070_Init_Run(init_rec_tx, &r, &lte);
     static const char *const expected[] = {
         "ATE0\r\n",
         "AT\r\n",
         "AT+CNMP=38\r\n",
         "AT+CMNB=3\r\n",
         "AT+CGDCONT=1,\"IP\",\"\"\r\n",
-        "AT+CPSMS=1,,,\"00100001\",\"00000000\"\r\n",
+        "AT+CPSMS=0\r\n",   /* [HW.10] PSM off: nothing in this firmware drives PWRKEY to wake it */
         "AT+CEDRXS=1,4,\"0010\"\r\n",
         "AT+CEDRXS=1,5,\"0010\"\r\n",
         "AT+CNACT=0,1\r\n",
@@ -2821,15 +2846,14 @@ TEST(test_hw41_init_run_transcript_default_build) {
     for (size_t i = 0; i < r.n && i < sizeof(expected) / sizeof(expected[0]); i++)
         ASSERT_EQ(strcmp(r.sent[i], expected[i]), 0);
     ASSERT_EQ(lte, 1);
-    ASSERT_EQ(suspect, 0);
 }
 
 TEST(test_hw41_rat_selection_then_apn) {
     /* Radio first — network mode (CNMP) then the Cat-M ⊥ NB-IoT choice (CMNB)
      * — and only then which APN (ratified 2026-09-26, 00_07 HW.41). */
     InitRecorder r = { .n = 0, .fail_prefix = NULL };
-    uint8_t lte, suspect;
-    Sim7070_Init_Run(init_rec_tx, &r, &lte, &suspect);
+    uint8_t lte;
+    Sim7070_Init_Run(init_rec_tx, &r, &lte);
     int cnmp = init_idx(&r, "AT+CNMP="), cmnb = init_idx(&r, "AT+CMNB="),
         cgdcont = init_idx(&r, "AT+CGDCONT=");
     ASSERT_TRUE(cnmp >= 0);
@@ -2841,32 +2865,30 @@ TEST(test_hw41_edrx_requested_for_both_act) {
     /* AcT 4 = CAT-M, 5 = NB-IoT (V1.03 §5.2.42) — with CMNB=3 the network
      * picks the RAT, so both. */
     InitRecorder r = { .n = 0, .fail_prefix = NULL };
-    uint8_t lte, suspect;
-    Sim7070_Init_Run(init_rec_tx, &r, &lte, &suspect);
+    uint8_t lte;
+    Sim7070_Init_Run(init_rec_tx, &r, &lte);
     ASSERT_TRUE(init_idx(&r, "AT+CEDRXS=1,4,") >= 0);
     ASSERT_TRUE(init_idx(&r, "AT+CEDRXS=1,5,") >= 0);
 }
 
 /* 🔴 [HW.31] No confirmed LTE-only → NO activation at init: on a modem left in a
- * GSM-capable mode it would go out on 2G. The flush gate raises PDP later. */
+ * GSM-capable mode it would go out on 2G. The flush raises PDP later. */
 TEST(test_hw41_no_cnact_without_lte_only) {
     InitRecorder r = { .n = 0, .fail_prefix = "AT+CNMP=38" };
-    uint8_t lte = 7u, suspect = 7u;
-    Sim7070_Init_Run(init_rec_tx, &r, &lte, &suspect);
+    uint8_t lte = 7u;
+    Sim7070_Init_Run(init_rec_tx, &r, &lte);
     ASSERT_EQ(lte, 0);
     ASSERT_EQ(init_idx(&r, "AT+CNACT="), -1);
-    ASSERT_EQ(suspect, 0);   /* gate REASSERTED will activate PDP itself */
 }
 
-/* [HW.41] A failed init activation leaves the suspicion — the first flush
- * re-activates PDP before its first RF command (context is NO_SAVE). */
-TEST(test_hw41_failed_cnact_leaves_suspect) {
+/* [HW.41] The activation at init is a head start, not a verdict: whatever the modem
+ * answers, init keeps one verdict (the mode) and the flush asks the modem about PDP. */
+TEST(test_hw41_cnact_at_init_is_a_head_start) {
     InitRecorder r = { .n = 0, .fail_prefix = "AT+CNACT=" };
-    uint8_t lte, suspect;
-    Sim7070_Init_Run(init_rec_tx, &r, &lte, &suspect);
+    uint8_t lte = 7u;
+    Sim7070_Init_Run(init_rec_tx, &r, &lte);
     ASSERT_EQ(lte, 1);
-    ASSERT_EQ(suspect, 1);
-    ASSERT_EQ((size_t)init_idx(&r, "AT+CNACT="), r.n - 1);  /* activation still last */
+    ASSERT_EQ((size_t)init_idx(&r, "AT+CNACT="), r.n - 1);
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -2924,6 +2946,7 @@ int main(void)
     RUN(test_cache_cifo_fallback_all_critical);
     RUN(test_cache_uid_zero);
     RUN(test_cifo_count_tracks_inserts_through_flush);
+    RUN(test_flush_trigger_pauses_after_failures);
     RUN(test_fw2_ccm_evict_writes_full_tail_and_fmt);
     RUN(test_cifo_spill_hook_sees_victim_before_overwrite);
 
@@ -3094,7 +3117,7 @@ int main(void)
     RUN(test_hw41_rat_selection_then_apn);
     RUN(test_hw41_edrx_requested_for_both_act);
     RUN(test_hw41_no_cnact_without_lte_only);
-    RUN(test_hw41_failed_cnact_leaves_suspect);
+    RUN(test_hw41_cnact_at_init_is_a_head_start);
 
     printf("\n══════════════════════════════════════════════════════════════\n");
     printf("  Results: %d passed, %d failed\n\n", tests_passed, tests_failed);

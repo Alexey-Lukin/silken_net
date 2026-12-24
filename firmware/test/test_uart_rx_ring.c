@@ -204,19 +204,20 @@ TEST(test_uint32_counter_wraparound_survives)
     ASSERT_TRUE(Uart_Ring_Pop(&r, &b)); ASSERT_EQ(b, 'j');
 }
 
-TEST(test_late_urc_survives_between_reads)
+TEST(test_bytes_survive_between_reads)
 {
-    /* Сценарій, заради якого все це: +CADATAIND прилетів, поки хост був
-     * зайнятий (стара схема: ORE, байти мертві). Кільце їх тримає. */
+    /* Сценарій, заради якого все це: модем відповів, поки хост був зайнятий —
+     * ще передавав PDU або рахував між читаннями тієї ж розмови (без кільця: ORE,
+     * байти мертві). Кільце їх тримає. */
     FakeDma d = {0};
     UartRxRing r;
     uint8_t b;
     Uart_Ring_Init(&r, d.buf, RING_SZ);
 
-    fake_dma_write(&d, (const uint8_t *)"+CAD", 4);   /* «поки нас не було» */
+    fake_dma_write(&d, (const uint8_t *)"\r\nOK", 4);   /* «поки нас не було» */
     /* ...хост повернувся читати: */
     ASSERT_EQ(Uart_Ring_Advance(&r, fake_wraps(&d), fake_ndtr(&d)), 4);
-    const char *want = "+CAD";
+    const char *want = "\r\nOK";
     for (int i = 0; i < 4; i++) {
         ASSERT_TRUE(Uart_Ring_Pop(&r, &b));
         ASSERT_EQ(b, (uint8_t)want[i]);
@@ -260,7 +261,7 @@ int main(void)
     RUN(test_exactly_full_ring_still_readable);
     RUN(test_overrun_drops_all_and_counts);
     RUN(test_uint32_counter_wraparound_survives);
-    RUN(test_late_urc_survives_between_reads);
+    RUN(test_bytes_survive_between_reads);
     RUN(test_integration_at_engine_sees_final_through_ring);
 
     printf("\n  Results: %d passed, %d failed\n\n", tests_passed, tests_failed);

@@ -11,8 +11,8 @@
  * та гілка вставки брехали разом. Тому весь облік (інкремент при вставці,
  * порядок «спіл жертви → перезапис») живе ТУТ, а не в каллера.
  *
- * Лічильник — не прикраса: він тригерить флаш (≥ CACHE_MAX_ENTRIES −
- * FLUSH_HEADROOM у main.c) і дає fill_pct у health-блоці QATT.
+ * Лічильник — не прикраса: він тригерить флаш (Flush_Due внизу) і дає
+ * fill_pct у health-блоці QATT.
  */
 #ifndef QUEEN_CIFO_CACHE_H
 #define QUEEN_CIFO_CACHE_H
@@ -147,6 +147,27 @@ static inline CifoOutcome Cifo_Upsert(EdgeCache c[CACHE_MAX_ENTRIES], uint8_t *c
     if (out != CIFO_DEDUP) c[i].is_active = 1;
     if (out == CIFO_INSERT) (*count)++;
     return out;
+}
+
+/* ── Коли кеш їде на сервер ──────────────────────────────────────────────
+ * Сплив інтервал від кінця минулого флашу — або кеш повний (лишилось FLUSH_HEADROOM
+ * слотів). Провал слотів не чистить (FW.51), тож повний кеш запускав би флаш за флашем, а
+ * кожен невдалий — десятки секунд, коли Королева не відповідає почутому кадру рефлексом.
+ * Тому після провалу лічильниковий тригер мовчить 1, 2, 4, 8, 16 хв і далі по 16; доставка
+ * паузу скидає. Таймеру вона не потрібна: він і так чекає цілий інтервал. */
+#define FLUSH_HEADROOM 5u
+
+/* fails — скільки флашів поспіль не доставлено. */
+static inline uint32_t Flush_Pause_Ms(uint8_t fails)
+{
+    static const uint8_t minutes[] = { 0, 1, 2, 4, 8, 16 };
+    return 60000u * minutes[fails < sizeof minutes ? fails : sizeof minutes - 1u];
+}
+
+static inline int Flush_Due(uint8_t count, uint8_t fails, uint32_t since_ms, uint32_t interval_ms)
+{
+    return since_ms > interval_ms ||
+           (count >= CACHE_MAX_ENTRIES - FLUSH_HEADROOM && since_ms >= Flush_Pause_Ms(fails));
 }
 
 #endif /* QUEEN_CIFO_CACHE_H */
