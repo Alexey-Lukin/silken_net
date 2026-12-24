@@ -76,6 +76,15 @@ RSpec.describe Notifications::DeliveryChannels do
       expect(described_class.available?(:email)).to be(false)
     end
 
+    # Прапор `SILKENNET_SKIP_MAIL_TRANSPORT_CHECK` гасить саму відправку: лист рендериться й зникає без сліду, тож
+    # заповнені адреса й хост уже нічого не доводять.
+    it "лишається мертвою, доки відправку вимкнено, хоч би що стояло в конфізі" do
+      configure(from: "alerts@silkennet.com", smtp_address: "smtp.postmarkapp.com")
+      allow(ActionMailer::Base).to receive(:perform_deliveries).and_return(false)
+
+      expect(described_class.available?(:email)).to be(false)
+    end
+
     it "живий канал доводиться ТИМ САМИМ предикатом, що ним боот-гард пускає прод" do
       # [ARCH.60] `config/initializers/mail_transport_check.rb` питає рівно це.
       # Пін тримає зчеплення: розділити відповіді екрана й гарда означало б

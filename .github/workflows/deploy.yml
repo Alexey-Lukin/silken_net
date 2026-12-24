@@ -559,8 +559,8 @@ jobs:
           ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT: ${{ secrets.ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT }}
           # --- SMTP credentials [ARCH.60] — global env.secret, so kamal looks them up on
           #     this leg too and an unmapped entry injects "" (B1). Canopy itself declares
-          #     SILKENNET_SKIP_MAIL_TRANSPORT_CHECK=1 (no ESP provisioned yet — ARCH.60; a
-          #     deliver_later now reaches its Sidekiq and fails there loudly). ---
+          #     SILKENNET_SKIP_MAIL_TRANSPORT_CHECK=1 (no ESP provisioned yet — ARCH.60; the
+          #     same flag turns deliveries off, so a deliver_later renders and returns). ---
           SMTP_USER_NAME: ${{ secrets.SMTP_USER_NAME }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           # --- Turbo signed-stream key [SEC.25 Ф3] ---
