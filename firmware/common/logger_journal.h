@@ -94,6 +94,10 @@
  *     вцілів, лишає сторінку найстарішою, і частково стерте тіло лягає в дамп як є, доки наступне
  *     відкриття не зітре її знову. Другого слова в заголовку (як FINI у Flash-KV) немає свідомо:
  *     воно зʼїло б dw на сторінку, і 18 сторінок уже не тримали б 180 діб (тест);
+ *   · заголовок без жодного запису за ним монтування сторінкою не вважає, і наступне відкриття
+ *     стирає її знову: заголовок міг дописати сам обрив, а такий dw раз прочитається, а згодом —
+ *     ні (вмісту після обірваної операції RM0461 §3.3.6 не обіцяє), і за ним зникли б усі записи,
+ *     що лягли на сторінку. Ціна — одне стирання;
  *   · стирання, що повернуло успіх, але лишило нестертий dw (наприклад, сторінка, зношена
  *     петлею скидів), — така сама мертва сторінка, як відмова стирання: заголовок лягає лише на
  *     перевірено стерту; голову ж кільце не стирає ніколи — після n − 1 мертвих поспіль журнал
@@ -294,13 +298,13 @@ static inline int logj_in_ring(const LogJ *j, uint8_t page, uint8_t seq)
     return 0;
 }
 
-/* 1 = кожен dw сторінки стертий. Стирання, що повернуло успіх, ще не каже, що сторінка чиста
+/* 1 = кожен dw сторінки, починаючи з from, стертий. Стирання, що повернуло успіх, ще не каже, що сторінка чиста
  * (знос у петлі скидів; після обірваної операції вміст «not guaranteed» — RM0461 §3.3.6), —
  * заголовок лягає лише на перевірено стерту (взірець — VerifyPageFullyErased порту X-CUBE-EEPROM
  * для STM32WL). */
-static inline int logj_erased(const LogJ *j, uint8_t page)
+static inline int logj_erased(const LogJ *j, uint8_t page, uint16_t from)
 {
-    for (uint16_t i = 0; i < j->page_dws; i++)
+    for (uint16_t i = from; i < j->page_dws; i++)
         if (logj_rd(j, page, i) != UINT64_MAX) return 0;
     return 1;
 }
@@ -342,7 +346,7 @@ static inline int logj_open_next(LogJ *j, uint32_t t_s)
     uint8_t prev_seq = j->seq;
     j->cur = page;
     j->seq = (uint8_t)(prev_seq + 1u);
-    if (!j->ops->erase_page(j->io, page) || !logj_erased(j, page)) {
+    if (!j->ops->erase_page(j->io, page) || !logj_erased(j, page, 0u)) {
         j->dead_run++;
         j->write_fail++;
         return 0;
@@ -420,7 +424,8 @@ static inline int LogJ_Mount(LogJ *j, const LogJOps *ops, void *io,
     uint8_t best = 0;
     for (uint8_t p = 0; p < n_pages; p++) {
         uint64_t h = logj_rd(j, p, 0);
-        if (!logj_page_ok(h)) continue;        /* напівстерта чи з порваним заголовком — не сторінка */
+        /* Напівстерта, з порваним заголовком чи з самим лише заголовком — не сторінка (шапка, «Межі») */
+        if (!logj_page_ok(h) || logj_erased(j, p, 1u)) continue;
         const uint8_t s  = logj_page_seq(h);
         const int     in = logj_in_ring(j, p, s);
         /* Найновіша з тих, кого знає кільце; незнана — лише коли знаних немає (перша сторінка журналу) */

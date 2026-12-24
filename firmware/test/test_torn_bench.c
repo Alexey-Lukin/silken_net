@@ -48,7 +48,7 @@ typedef struct {
     uint8_t  ghost[PAGES * DWS];     /* читається стертим, запису не бере */
     int      flaw, from;             /* вада й номер обриву, з якого вона діє */
     int      never_eccd;             /* обірваний dw ніколи не читається нечитабельним */
-    uint16_t hdr;                    /* dw заголовка на початку сторінки */
+    uint16_t hdr;                    /* перші dw сторінки, яких мок не слабить (blank — чому) */
 } Chip;
 
 typedef struct {
@@ -101,7 +101,11 @@ static int chip_erase(void *io, uint8_t page)
     if (dead || faulty(c, ERASE_DEAD)) return 0;
     const int cut = dies(ERASE_US), how = cut ? (int)(rnd() % 3u) : 2;
     if (how == 1) for (int i = 0; i < DWS; i++) d[i] = rnd() % 4u ? d[i] | rnd64() : c->never_eccd ? UINT64_MAX : 0u;
-    if (how == 2) { memset(d, 0xFF, DWS * 8u); memset(&c->ghost[(uint32_t)page * DWS], 0, DWS); }
+    if (how == 2) {
+        memset(d, 0xFF, DWS * 8u); memset(&c->ghost[(uint32_t)page * DWS], 0, DWS);
+        if (weak >= d && weak < d + DWS) weak = NULL;                /* стерта комірка обриву вже не памʼятає */
+        if (weak_old >= d && weak_old < d + DWS) weak_old = NULL;
+    }
     if (faulty(c, ERASE_WIDE)) memset(&c->dw[(page + 1u) % (c == &K ? 2u : PAGES) * DWS], 0xFF, DWS * 8u);
     return !cut;
 }
@@ -116,7 +120,8 @@ static void blank(uint32_t seed)
 {
     memset(&J, 0, sizeof J); memset(&K, 0, sizeof K); memset(&G, 0, sizeof G);
     memset(J.dw, 0xFF, sizeof J.dw); memset(K.dw, 0xFF, sizeof K.dw);
-    J.hdr = 1u; K.hdr = 2u;
+    K.hdr = 2u;   /* FINI, що раз прочитався, а згодом — ні, забирає з собою всю сторінку Flash-KV. Лік — у зрізі ARCH.28;
+                   * щойно він у дереві, рядок зайвий */
     rnd_state = seed; weak_on = 0; weak = weak_old = NULL;
     G.build = 0xB1D1u; G.cause = SILKEN_RESET_POWER_ON;
 }
@@ -271,10 +276,10 @@ static void test_both_stores_must_show_an_unreadable_dw(void)
 }
 
 /* Живлення знімають посеред запису: лічба з нуля, сховища лишаються, і прогін після того — чистий. Обірваний ним dw
- * теж може прочитатися цілим лише раз. */
+ * теж може прочитатися цілим лише раз; на цьому насінні один із них — заголовок сторінки журналу. */
 static void test_a_power_cut_restarts_the_count_not_the_history(void)
 {
-    blank(77);
+    blank(96);
     weak_on = 1;
     start(0);
     for (int cut = 0; cut < 100; cut++) {

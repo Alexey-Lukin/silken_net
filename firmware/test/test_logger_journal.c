@@ -146,6 +146,17 @@ static void dump(const LogJ *j)
     }
 }
 
+/* 1 — десь у дампі поспіль лежать виміри from … to − 1 (показ — номер, час — T0 + номер × каденс). */
+static int has_run(uint32_t from, uint32_t to)
+{
+    uint32_t i = from;
+    for (int q = 0; q < D.n && i < to; q++) {
+        if (D.r[q] != (uint16_t)i || D.t[q] != T0 + i * CAD_S) i = from;      /* рядок сміття міг удати початок */
+        if (D.r[q] == (uint16_t)i && D.t[q] == T0 + i * CAD_S) i++;
+    }
+    return i == to;
+}
+
 /* ── тести ─────────────────────────────────────────────────────────── */
 
 TEST(test_valid_record_is_never_erased_pattern)
@@ -384,9 +395,9 @@ TEST(test_unreadable_dw_is_corrupt_in_dump_and_never_reprogrammed)
 TEST(test_unreadable_page_header_is_not_mounted_and_is_erased_before_reuse)
 {
     mock_init();
-    M.mem[0][0] = LogJ_Pack_Page(LOGJ_FLAG_TIME_VALID, CAD, 0xFFu, T0);
-    LogJ j;
-    ASSERT_EQ(LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD), 1);
+    LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
+    j.seq = 0xFEu;                                            /* перше відкриття — seq 0xFF */
+    LogJ_Anchor(&j, T0, 1, LOGJ_REASON_BOOT, 1);
     for (uint32_t i = 0; j.widx < PG_DWS; i++) LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
     M.mem[1][0] = LOGJ_UNREADABLE_DW;
     LogJ k;
@@ -397,6 +408,36 @@ TEST(test_unreadable_page_header_is_not_mounted_and_is_erased_before_reuse)
     ASSERT_EQ(M.erases[1], e1 + 1);
     ASSERT_EQ(LogJ_Type(M.mem[1][0]), LOGJ_TYPE_PAGE);
     ASSERT_EQ(logj_page_seq(M.mem[1][0]), 0);                 /* 0xFF + 1 */
+    ASSERT_EQ(M.reprogram_errors, 0);
+}
+
+/* Живлення зникло в мить, коли лягав заголовок нової сторінки. Він дописався й прочитався цілим, але вмісту після
+ * обірваної операції ніхто не обіцяє (RM0461 §3.3.6): не прочитайся він згодом, за ним зникли б усі записи сторінки.
+ * Тож сторінку, де є лише заголовок, журнал відкриває знову. */
+TEST(test_header_written_at_the_cut_is_written_again)
+{
+    static LogJ j;                                             /* static — переживають longjmp */
+    static uint32_t i;
+    mock_init();
+    LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
+    LogJ_Anchor(&j, T0, 1, LOGJ_REASON_BOOT, 1);
+    for (i = 0; j.widx < PG_DWS; i++) LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
+    LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
+    M.die_in = 1; M.die_how = 1;                               /* стирання пройшло; заголовок ліг цілим, але обірваним */
+    if (!setjmp(DIE)) LogJ_Record(&j, T0 + (i + 1u) * CAD_S, (uint16_t)(i + 1u), 0);
+    ASSERT_TRUE(logj_page_ok(M.mem[1][0]) && M.mem[1][1] == UINT64_MAX);
+    const int e1 = M.erases[1];
+
+    i += 2u;
+    ASSERT_EQ(LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD), 1);
+    LogJ_Arm_Boot(&j, 4, 1);
+    for (uint32_t n = 0; n < 10u; n++) LogJ_Record(&j, T0 + (i + n) * CAD_S, (uint16_t)(i + n), 0);
+    ASSERT_EQ(j.cur, 1); ASSERT_EQ(j.seq, 1);
+    if (M.erases[1] == e1) M.mem[1][0] = LOGJ_UNREADABLE_DW;   /* той самий обірваний dw одного дня не прочитався */
+    ASSERT_EQ(LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD), 1);
+    dump(&j);
+    ASSERT_TRUE(has_run(0, i - 2u));
+    ASSERT_TRUE(has_run(i, i + 10u));
     ASSERT_EQ(M.reprogram_errors, 0);
 }
 
@@ -727,17 +768,6 @@ TEST(test_torn_erase_header_is_not_a_page)
         ASSERT_EQ(D.r[D.n - 1], (int)(i - 1u));
         for (int q = 1; q < D.n; q++) ASSERT_EQ(D.t[q], D.t[q - 1] + CAD_S);
     }
-}
-
-/* 1 — десь у дампі поспіль лежать виміри from … to − 1 (показ — номер, час — T0 + номер × каденс). */
-static int has_run(uint32_t from, uint32_t to)
-{
-    uint32_t i = from;
-    for (int q = 0; q < D.n && i < to; q++) {
-        if (D.r[q] != (uint16_t)i || D.t[q] != T0 + i * CAD_S) i = from;      /* рядок сміття міг удати початок */
-        if (D.r[q] == (uint16_t)i && D.t[q] == T0 + i * CAD_S) i++;
-    }
-    return i == to;
 }
 
 /* CRC-8 пропускає ≈ 1 напівстертий заголовок на 256. Тут — саме такі, на тій самій моделі «стирання лише піднімає
@@ -2026,6 +2056,7 @@ int main(int argc, char **argv)
     RUN(test_mount_skips_hole_left_by_failed_program);
     RUN(test_unreadable_dw_is_corrupt_in_dump_and_never_reprogrammed);
     RUN(test_unreadable_page_header_is_not_mounted_and_is_erased_before_reuse);
+    RUN(test_header_written_at_the_cut_is_written_again);
     RUN(test_erase_failure_moves_to_next_page);
     RUN(test_time_set_anchor_marks_validity);
     RUN(test_format_lines);
