@@ -4,7 +4,7 @@
 
 ## 1. Що це
 
-Відкритий радіо-вузол для дерев-свідків (⚖️ фасад 2026-12-01 — токена в місії немає, `00_07` DOC-T.131): дендрометр на Ti-стрижні + первинний елемент (⚖️ 2026-11-22 **перекорінення**: EBFC знято; чинне — `00_07` DOC-T.131) → STM32 **«Soldier»** (sense→Lorenz→encrypt→LoRa 868) → **«Queen»** gateway (CoAP) → Rails 8.1 / Ruby 4.0.10 / Postgres / Sidekiq → тижневий якір L1 (Merkle-lineage; ⚖️ 2026-11-28 → 12-04 грошовий шлях зрізано блоками W5…W1 — `00_07` DOC-T.131: мінту SCC, гаманця й грошових транзакцій у бекенді немає; бали `m(delta_t)` лишились у листі якоря — Б4).
+Відкритий радіо-вузол для дерев-свідків (⚖️ фасад 2026-12-01 — токена в місії немає, `00_07` DOC-T.131): дендрометр на Ti-стрижні + первинний елемент (⚖️ 2026-11-22 **перекорінення**: EBFC знято; чинне — `00_01 §3`) → STM32 **«Soldier»** (sense→Lorenz→encrypt→LoRa 868) → **«Queen»** gateway (CoAP) → Rails 8.1 / Ruby 4.0.10 / Postgres / Sidekiq → тижневий якір L1 (Merkle-lineage; ⚖️ 2026-11-28 → 12-04 грошовий шлях зрізано блоками W5…W1 — `00_07` DOC-T.131: мінту SCC, гаманця й грошових транзакцій у бекенді немає; бали `m(delta_t)` лишились у листі якоря — Б4).
 
 **Чесний стан: System TRL = 3** — 🔴 **in-silico ≠ TRL 4 за NASA/ISO**, хоч би яким зеленим був Zero-Lab; найближча віха — польовий свідок (`00_07` 🚦). Per-module TRL — `docs/00_03 §1` (друкує `doc_structure_map.rb`). **Polyglot:** Rails (Ruby) · firmware-C (STM32) · mruby (`bio_contract`) · Solidity (Foundry) · in-silico Python · .NET C# (PicoGK CAD).
 
@@ -24,8 +24,8 @@
 | Backend Web2-core (моделі · REST API v1 · auth/RBAC · non-money сервіси·воркери · MaintenanceRecord) | `backend` | `04_01`–`04_03` (+`04_06`) |
 | TinyML / log-mel / INT8 | `ml-engineering` | `03_03` + `tools/ml` |
 | In-silico (механіка, теплова огинаюча капсули, радіотінь стовбура, PV; EBFC-хімію знято ⚖️ 11-22) | `in-silico` | `00_03 §3.6` + `protocols/ebfc/in_silico` |
-| Code-as-CAD (анкер/coin/radome) | `picogk` | `01_02 §6` (купон — `§2`; `01_01` — залишок після Б2) + `tools/cad` |
-| Hardware §02 (BOM · BQ25570 · pogo · Queen-HW) | — (bench-важка, скілу НЕМА): механіка → `in-silico`, CAD → `picogk`, PCB (KiCad-генератор) → `tools/pcb/*/README.md`, лазерні плоскі деталі → `tools/fixture/*/README.md`, bench-збірка → `02_04`, вартість заліза → `legal-business` | `02_01`–`02_06` |
+| Code-as-CAD (coin/radome) | `picogk` | `01_02 §6` (купон — `§2`; `01_01` — залишок після Б2) + `tools/cad` |
+| Hardware §02 (BOM · живлення · герметичність капсули · Queen-HW) | — (bench-важка, скілу НЕМА): механіка → `in-silico`, CAD → `picogk`, PCB (KiCad-генератор) → `tools/pcb/*/README.md`, лазерні плоскі деталі → `tools/fixture/*/README.md`, bench-збірка → `02_04`, вартість заліза → `legal-business` | `02_01`–`02_06` |
 | Деплой / Kamal / observability | `deploy` | `06_01`–`06_08` |
 | Юр/бізнес/академ/IP (договірний шар · вартість заліза · партнери · IP і бренд · чернетки `protocols/{legal,business,outreach,research}`) | `legal-business` | `00_04` · `00_02` · `02_06` (+ стан `00_07 §00b`) |
 | Оновлення залежностей — і будь-яка вразливість / Dependabot-алерт (та сама вісь; уже-ухвалене — `00_07` OPS.22, читай ТІЛО пункту перед виміром) | `dependency-update` | (polyglot) |

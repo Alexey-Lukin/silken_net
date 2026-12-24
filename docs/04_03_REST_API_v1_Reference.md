@@ -90,7 +90,7 @@ Authorization: Bearer <token>
 
 - Встановлюється автоматично при вході через форму `POST /login` (формат HTML).
 - Cookie-based session — ставиться єдиною точкою логіну `establish_session` (**[S6.21] дім — `BaseController`**, бо шляхів входу два: пароль · MFA-челендж — а формула одна, і друга рукописна копія salt-формули вже раз непомітно розширила периметр звіряльників; `/sidekiq`-constraint ARCH.61 реюзить READ-бік salt-stamp'а): `session[:user_id]` + **[SEC.16]** salt-stamp `session[:ps]` = `password_salt.last(10)`; `authenticate_user!` звіряє stamp — зміна пароля миттєво гасить усі інші cookie-сесії (дзеркало salt-bound `api_access`-токена; раніше викрадений cookie переживав password-reset до 14 днів).
-- **[S6.21] Другий фактор (TOTP)**: акаунт із `mfa_enabled?` після пароля сесії НЕ дістає — `sessions#create` кладе pending-мітку (`session[:mfa_pending_user_id]` + timestamp, TTL 5 хв) у ЧИСТУ сесію й шле на `/login/mfa` (row 113-114), де TOTP (анти-replay через `otp_last_used_at`) або одноразовий recovery-код завершує вхід тим самим `establish_session`. «Наполовину зайшов» не є станом; JSON-логін дістає 401 `code: "mfa_required"` без токена. Прапорець піднімається лише setup-флоу (row 115-117: провижн → QR → verify → rotation recovery-набору); набір показується РІВНО РАЗ (row 118, PRG + одноразовий session-маркер — секрети в cookie не їдуть), повторний показ існує лише як ротація НОВОГО набору зі step-up (row 119).
+- **[S6.21] Другий фактор (TOTP)**: акаунт із `mfa_enabled?` після пароля сесії НЕ дістає — `sessions#create` кладе pending-мітку (`session[:mfa_pending_user_id]` + timestamp, TTL 5 хв) у ЧИСТУ сесію й шле на `/login/mfa` (row 112-113), де TOTP (анти-replay через `otp_last_used_at`) або одноразовий recovery-код завершує вхід тим самим `establish_session`. «Наполовину зайшов» не є станом; JSON-логін дістає 401 `code: "mfa_required"` без токена. Прапорець піднімається лише setup-флоу (row 114-116: провижн → QR → verify → rotation recovery-набору); набір показується РІВНО РАЗ (row 117, PRG + одноразовий session-маркер — секрети в cookie не їдуть), повторний показ існує лише як ротація НОВОГО набору зі step-up (row 118).
 - Захист від Session Fixation: `reset_session` перед встановленням нової сесії — **і симетрично на виході** [SEC.16, 2026-08-15]. Логаут доти знімав рівно `session[:user_id]`, тобто ОДИН ключ із трьох: `:ps` і `:acting_org_id` переживали вихід і лежали в cookie до наступного логіну. Доступу це не давало (`authenticate_user!` вимагає `:user_id`), тож клас — не діра, а **залишковий слід**, і найдорожчий із трьох саме `:acting_org_id`: на спільному пристрої в браузері лишалась організація, в контексті якої працював попередній оператор.
 - 🔴 **Звіряльників salt-stamp'а ЧОТИРИ, спільного предка в них немає, і саме тому предикат живе на МОДЕЛІ** (`User#session_salt_matches?` / `#session_salt_stamp`, [SEC.16] 2026-08-15): `BaseController#authenticate_user!` · `LocalesController` (успадковує сестру `ApplicationController`, власного `current_user` не має) · `ApplicationCable::Connection#verified_user` (ActionCable, не ActionController) · route-constraint `/sidekiq` у `config/routes.rb`. **Розходження між ними означало б, що один шлях переживає ревокацію, яку інший уже застосував** — тож форма звірки мусить бути ОДНА, і тепер вона фізично одна. ⚠️ Найтихіша частина периметра — четвертий сайт: він живе в `config/`, тому рецепт «`rg password_salt app/`» його не бачить ЗА ПОБУДОВОЮ.
   **Форма fail-CLOSED, і це не оборонність:** `password_salt` віддає `nil`, поки нема `password_digest`, а попереднє порівняння `session[:ps].to_s == user.password_salt.to_s.last(10)` згортало ОБИДВА боки в `""` — тобто для акаунта без пароля перевірка ставала **істинною** в усіх чотирьох місцях одразу. Сьогодні недосяжно (валідація вимагає пароль) і лишиться недосяжним за побудовою — акаунт без пароля не створюється. Форма лишається (коштує один предикат) як захист без запланованого пускача, а не як конструкція, що чекає свого тригера. Носій — `spec/models/user_spec.rb` (мутація на стару форму червонить рівно fail-CLOSED-приклади, позитивні лишаються зеленими).
@@ -106,7 +106,7 @@ Authorization: Bearer <token>
 | Маршрут | Метод | Опис |
 |---|---|---|
 | `/login` | GET, POST | Форма та обробка входу |
-| `/logout` | DELETE | Вихід |
+| `/login/mfa` | GET, POST | Другий фактор; без pending-мітки після пароля — редирект на `/login` |
 | `/login/mfa` | GET, POST | [S6.21] Другий фактор — лише під pending-міткою пройденого пароля |
 | `/forgot_password` | GET, POST | Запит скидання пароля |
 | `/reset_password` | GET, PATCH | Форма та обробка нового пароля |
@@ -149,14 +149,14 @@ Authorization: Bearer <token>
 
 ### 1.4 M2M Auth (для прошивки Gateway)
 
-Gateway-пристрої використовують **Ed25519-підпис** для отримання та оновлення Bearer-токену без логіна/пароля. **[ARCH.77]** Один із п'яти машинних маршрутів — лишається під `/api/v1` (клієнт тут прошивка в полі, не браузер):
+Gateway-пристрої використовують **Ed25519-підпис** для отримання та оновлення Bearer-токену без логіна/пароля. **[ARCH.77]** Машинний маршрут (§4.2) — лишається під `/api/v1` (клієнт тут прошивка в полі, не браузер):
 
 ```
 POST /api/v1/auth/m2m_token
 {
-  "did": "SNET-A1B2C3D4",
+  "did": "SNET-Q-A1B2C3D4",
   "timestamp": "2026-03-29T12:00:00Z",
-  "signature": "<Ed25519 sig of 'SNET-A1B2C3D4:2026-03-29T12:00:00Z'>"
+  "signature": "<Ed25519 sig of 'SNET-Q-A1B2C3D4:2026-03-29T12:00:00Z'>"
 }
 ```
 
@@ -273,7 +273,7 @@ POST /api/v1/auth/m2m_token
 - ⚠️ **Форма посадки залежить від того, чи може людина виправити ввід.** Де може — назад у форму з помилкою в тому ж місці, де показується модельна валідація (інакше та сама помилка виглядає для користувача іншим класом події); де ні — редирект на сторінку, де живе кнопка. Сторінка відмови — інше **дієслово**, і для цих гілок вона хибна.
 - 🔴 **Фікс тут невидимий для сюїти в ОБИДВА боки без нового приклада:** наявні приклади цих гілок форсують `as: :json` і асертять лише статус, а статуси не змінювались. Пін мусить бути на **`media_type`**, не на статус — інакше він лишається зеленим і на зламаній поверхні.
 - ⚠️ **Порядок гілок усередині `respond_to` — `format.json` ПЕРШИМ.** На `Accept: */*` (тобто всі реальні машинні клієнти) Rails віддає ПЕРШИЙ оголошений формат, тож перестановка гілок «для читабельності» мовчки перемкнула б їх на HTML. Правило видно лише в діфі, а зламане — лише в проді.
-- ⚠️ **Периметр ≠ грубий лічильник `render json:`.** ⚠️ **Числа тут свідомо немає, і це куплено трьома промахами поспіль** — останній був не в арифметиці, а в ІНСТРУМЕНТІ: греп за цілим виразом не бачить форми `render(json:` без пробілу, тож будь-який рукописний лічильник тут занижений за побудовою. Єдиний чесний вимірювач периметра — екстрактор гейта (↓), не греп. Самих викликів у контролерах багато, але переважна більшість законна: JSON-only-за-задумом периметр — це машинний контур (`m2m_auth`, `oracle_callbacks`, `helium_sos`, `gateway_uplink`), і він лишається як є.
+- ⚠️ **Периметр ≠ грубий лічильник `render json:`.** ⚠️ **Числа тут свідомо немає, і це куплено трьома промахами поспіль** — останній був не в арифметиці, а в ІНСТРУМЕНТІ: греп за цілим виразом не бачить форми `render(json:` без пробілу, тож будь-який рукописний лічильник тут занижений за побудовою. Єдиний чесний вимірювач периметра — екстрактор гейта (↓), не греп. Самих викликів у контролерах багато, але переважна більшість законна: JSON-only-за-задумом периметр — це машинний контур (`m2m_auth`, `helium_sos`, `gateway_uplink`), і він лишається як є.
 
 ✅ **Обидва інваріанти §2.2 дістали регресійного сторожа 2026-08-03: `spec/security/browser_contour_json_spec.rb` + екстрактор `lib/browser_contour_inventory.rb` + реєстр `spec/support/browser_contour_registry.rb`.** Доти сім гілок було закрито вручну, і **жодна з них не могла почервоніти** — периметр міряли грепом тричі й тричі помилялись, тож наступний голий `render json:` приїхав би так само тихо.
 
@@ -295,9 +295,8 @@ POST /api/v1/auth/m2m_token
 | Query-параметр | Тип | За замовчуванням | Опис |
 |---|---|---|---|
 | `page` | Integer | 1 | Номер сторінки |
-| `limit` | Integer | 20 | Кількість записів на сторінку |
 
-> **Виключення розміру сторінки:** `maintenance_records#index` використовує `items: 50` (не 20); `maintenance_records#photos` використовує `items: 6`.
+> **Розмір сторінки клієнт не обирає** — `?limit=` Pagy ігнорує (`client_limit` не задано): 20 записів, `maintenance_records#index` — 50, `maintenance_records#photos` — 6. Виняток — `/audit_logs`, який читає `?limit=` сам (1..100, за замовчуванням 50).
 
 Відповідь містить об'єкт `pagy`:
 
@@ -322,7 +321,7 @@ POST /api/v1/auth/m2m_token
 |---|---|---|
 | `subscriber` | Читач (роль за замовчуванням) | Читання даних своєї організації — рядки 🔑 Auth у §4 |
 | `forester` | Лісник | + Provisioning, Actuators, Maintenance Records, Oracle Visions. Метод `forest_commander?` (User) охоплює `forester` + `admin` + `super_admin` |
-| `admin` | Адміністратор організації | + Firmwares, TreeFamilies, Settings, AuditLogs, SystemHealth, Users |
+| `admin` | Адміністратор організації | + Firmwares, TreeFamilies (лише читання; зміни — `super_admin`), Settings, AuditLogs, SystemHealth, Users |
 | `super_admin` | Суперадміністратор | + Organizations (реєстр усіх організацій) + перемикання acting-організації + системний аудит-ланцюг. **Дані бачить рівно тієї організації, в контексті якої працює** — як і всі. |
 
 Формула «`admin` ∪ `super_admin`» має ОДИН дім — `User#admin_or_above?`. Її читають три
@@ -347,7 +346,7 @@ POST /api/v1/auth/m2m_token
 `Scope`+предикат і крос-org піни. 🔴 **І «пара» означає ОДНАКОВУ відповідь, не просто наявність обох — розходження буває в ДВА боки, і другий не є діркою безпеки, тому й живе довше** ([ARCH.87], 2026-08-12). Небезпечний бік відомий: `Scope` вужчий за предикат = ілюзія ізоляції (список свій, а пряма адреса чужа). Тихий бік — дзеркальний: `WalletPolicy#show?` приймав ДВІ гілки (денормалізована колонка АБО ланцюг `tree → cluster → organization`), а `Scope` — лише першу, тож гаманець із порожньою колонкою зникав зі списку **й із суми ліквідності**, лишаючись відкритим за прямою адресою. Це не витік, а **діра видимості й обліку**, і жоден крос-org пін її не бачить за побудовою — він перевіряє, що ЧУЖЕ не видно, а не що СВОЄ видно. **Рефлекс: пару перевіряй симетрично — і «чуже не показується», і «своє не зникає»; друге вимагає субʼєкта, який резолвиться лише ДРУГОЮ гілкою.**
 
 ⚠️ **Pundit тут — не єдиний і не основний носій тенант-ізоляції.** `authorize`/
-`policy_scope` кличуть три контролери; решта скоуплять асоціацією від
+`policy_scope` кличе лише `users`; решта скоуплять асоціацією від
 `acting_organization!` (`acting_organization!.trees.find(...)`), і це **сильніша**
 форма: тенант-предикат живе всередині запиту, тож чужий запис не матеріалізується
 взагалі, а промах дає 404 без existence-оракула — тоді як предикат виконується вже
@@ -403,13 +402,12 @@ webhook'и, обидва auth-шляхи, `m2m_auth`, платформені) �
 🔴 **Периметр самого контракту — тобто РЕСУРСИ, до яких він не застосовний** (виміряно
 перебором 2026-08-13, [ARCH.83](00_07_Action_Plan_Tracker) — усі виклики
 `acting_organization!` у дереві; ⚠️ живий лічильник бери грепом, не звідси: присуд того ж
-дня перевів дві поверхні на не-bang форму). Власну колонку `organization_id` несуть **шість** таблиць
-(`actuator_commands` · `audit_logs` · `clusters` · `naas_contracts`
-· `users` · `wallets`; `parametric_insurances` знято зрізом W3; ⊕ `naas_contracts` — з договором NaaS, ARCH.123); тенанта **не мають за побудовою** — `bio_contract_firmwares` ·
-`ethereum_anchors` · `system_parameters` · `telemetry_archive_batches` ·
-`tiny_ml_models` · `tree_families` (⊕ `wallets` і `telemetry_archive_batches` знято зрізом W1 разом із таблицями — власну колонку сьогодні несуть пʼять [⊕ 2026-12-21: і `naas_contracts` знято — несуть `actuator_commands` · `audit_logs` · `clusters` · `users`]). **Читач такого ресурсу
+дня перевів дві поверхні на не-bang форму). Власну колонку `organization_id` несуть
+`actuator_commands` · `audit_logs` · `clusters` · `users`; тенанта **не мають за побудовою** —
+`bio_contract_firmwares` · `ethereum_anchors` · `system_parameters` · `tiny_ml_models` ·
+`tree_families`. **Читач такого ресурсу
 `acting_organization!` кликати НЕ повинен** — зразок форми: `tree_families#index`
-(`pagy(TreeFamily.alphabetical)`), так само `system_health` і `system_audits` (⊕ знято зрізом W1), усі троє під
+(`pagy(TreeFamily.alphabetical)`), так само `system_health`, обидва під
 `authorize_admin!`.
 
 ⚖️ **ПРИСУД founder'а 2026-08-13: третього, «першокласного» платформеного стану НЕ
@@ -528,9 +526,9 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 10 | PATCH | `/account_security/mfa` | `account_security#toggle_mfa` | 🔑 Auth | **Асиметричний за [S6.21], і асиметрія пережила білд:** *вимкнути* — працює, вимагає `current_password` (step-up auth); *увімкнути* — **409 `code: "mfa_setup_required"`** з редиректом у setup-флоу (row 115-117): сліпого підняття прапорця не існує — увімкнення вимагає доведеного володіння автентифікатором (verify свіжого коду). Історія: до 2026-08-20 напрямок тримав 501-гейт `mfa_not_implemented` (verify-on-login ще не існувало) — знявся рівно за власним контрактом |
 | 114 | GET | `/account_security/mfa_setup` | `mfa_setups#show` | 🔑 Auth | [S6.21] QR (інлайн-SVG) + секрет + форма verify; без провижну → redirect назад |
 | 115 | POST | `/account_security/mfa_setup` | `mfa_setups#create` | 🔑 Auth | [S6.21] Провижн/ротація секрета (до активації) → 303 на show; при enabled → 409 |
-| 116 | PATCH | `/account_security/mfa_setup` | `mfa_setups#update` | 🔑 Auth | [S6.21] Активація: verify свіжого коду → прапорець + rotation recovery-набору → 303 на row 118 (session-маркер одноразового показу; JSON-гілка віддає набір у самій відповіді) |
+| 116 | PATCH | `/account_security/mfa_setup` | `mfa_setups#update` | 🔑 Auth | [S6.21] Активація: verify свіжого коду → прапорець + rotation recovery-набору → 303 на row 117 (session-маркер одноразового показу; JSON-гілка віддає набір у самій відповіді) |
 | 117 | GET | `/account_security/mfa_recovery_codes` | `mfa_setups#recovery_codes` | 🔑 Auth | [S6.21] Одноразовий показ recovery-набору: `session.delete`-маркер — повторний GET (закладка, Back) → 303 на екран безпеки; коди в cookie не їдуть (маркер булевий, набір читається з БД) |
-| 118 | POST | `/account_security/mfa_recovery_codes` | `mfa_setups#rotate_recovery_codes` | 🔑 Auth | [S6.21] Ротація набору («загубив аркуш, телефон живий» — TOTP-секрет недоторканий): step-up `current_password` (дзеркало disable-гілки row 10) → новий набір → 303 на row 118 |
+| 118 | POST | `/account_security/mfa_recovery_codes` | `mfa_setups#rotate_recovery_codes` | 🔑 Auth | [S6.21] Ротація набору («загубив аркуш, телефон живий» — TOTP-секрет недоторканий): step-up `current_password` (дзеркало disable-гілки row 10) → новий набір → 303 на row 117 |
 | 11 | PATCH | `/account_security/password` | `account_security#change_password` | 🔑 Auth | Змінити пароль. **Усі інші Session-row відкликаються**, поточний request session виживає (IP+UA match → fallback на newest). **[SEC.16]** усі інші cookie-сесії гаснуть миттєво (salt-stamp §1); ініціаторова оновлює stamp і живе. |
 | **🏰 Dashboard** | | | | | |
 | 15 | GET | `/dashboard` | `dashboard#index` | 🔑 Auth | Зведена статистика організації (кеш 2 хв per-org). **[ARCH.77]** Той самий `dashboard#index` віддає й корінь застосунку — `root_path` існує. ⊕ **[ARCH.88 → W1]** Блок `economy` (`growth_points` · `minted_scc` · депрекований аліас `total_scc`) знято зрізом W1 разом із гаманцем і мінтом · тіло — тег `pre-w1-cut-2026-12-04`; заборона тихого ренейму `total_scc` втратила предмет разом із ключем. |
@@ -553,10 +551,10 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | **🧬 Біологічні Константи** | | | | | |
 | 29 | GET | `/tree_families` | `tree_families#index` | 👑 Admin | Список порід дерев |
 | 30 | GET | `/tree_families/:id` | `tree_families#show` | 👑 Admin | Деталі породи |
-| 31 | GET | `/tree_families/new` | `tree_families#new` | 👑 Admin | Форма нової породи |
-| 32 | POST | `/tree_families` | `tree_families#create` | 👑 Admin | Створити породу |
-| 33 | GET | `/tree_families/:id/edit` | `tree_families#edit` | 👑 Admin | Форма редагування |
-| 34 | PATCH | `/tree_families/:id` | `tree_families#update` | 👑 Admin | Оновити породу |
+| 31 | GET | `/tree_families/new` | `tree_families#new` | 👑👑 SuperAdmin | Форма нової породи |
+| 32 | POST | `/tree_families` | `tree_families#create` | 👑👑 SuperAdmin | Створити породу |
+| 33 | GET | `/tree_families/:id/edit` | `tree_families#edit` | 👑👑 SuperAdmin | Форма редагування |
+| 34 | PATCH | `/tree_families/:id` | `tree_families#update` | 👑👑 SuperAdmin | Оновити породу |
 | **📡 Шлюзи та Телеметрія** | | | | | |
 | 35 | GET | `/gateways` | `gateways#index` | 🔑 Auth | Список Gateway (Queens) |
 | 36 | GET | `/gateways/:id` | `gateways#show` | 🔑 Auth | Деталі Gateway |
@@ -725,7 +723,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 ```json
 {
   "provisioning": {
-    "hardware_uid": "GW-UID-E5F6G7H8",
+    "hardware_uid": "SNET-Q-E5F6A7B8",
     "device_type": "gateway",
     "cluster_id": 7,
     "latitude": 50.4510,
@@ -774,9 +772,9 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 > DID на кожному boot (`did_derive.h`). Сирий UID зберігається у
 > `trees.silicon_uid_hex` (re-flash vs DID-колізія).
 
-> **Zero-Trust: жодних секретів у відповіді.** Бекенд та прошивка незалежно деривують однаковий 32-байтний AES-ключ через `HKDF-SHA256(ikm: PROVISIONING_MASTER_KEY, salt: device_uid, info: "silken-aes-256-device-key")` (cross-ref: [`03_06 §2`](03_06_Factory_Flashing_and_Key_Provisioning)) **та** 32-байтний `K_seed` для атрактора Лоренца через `HKDF-SHA256(ikm: PROVISIONING_MASTER_KEY, salt: "silken-lorenz-v1", info: "silken-lorenz-seed|<DID>")` ([SEC.11], cross-ref: [`03_06 §3`](03_06_Factory_Flashing_and_Key_Provisioning)). Обидва секрети зберігаються в `HardwareKey` (AR Encryption non-deterministic) і **ніколи не передаються** через HTTP/мережу. `PROVISIONING_MASTER_KEY` повинен бути встановлений у ENV (no fallback): у проді без нього процес не бутиться (`config/initializers/master_key_strength_check.rb`, SEC.9), тож гілки `503` немає; поза цим гардом `HardwareKeyService` кидає `SecurityError`, який не є `StandardError` і минає обидва перехоплювачі, — транзакція відкочується, відповідь `500`. Прошивка отримує обидва секрети під час physical Factory Flashing через окремий захищений канал (UART/JTAG, поза цим API).
+> **Zero-Trust: жодних секретів у відповіді.** Бекенд деривує ключ пристрою через `HKDF-SHA256(ikm: PROVISIONING_MASTER_KEY, salt: device_uid)` — 16-байтний LoRa-ключ дерева (info `silken-aes-128-lora-key`) або 32-байтний CoAP-ключ шлюзу (info `silken-aes-256-device-key`) (cross-ref: [`03_06 §2`](03_06_Factory_Flashing_and_Key_Provisioning)) **та** 32-байтний `K_seed` для атрактора Лоренца через `HKDF-SHA256(ikm: PROVISIONING_MASTER_KEY, salt: "silken-lorenz-v1", info: "silken-lorenz-seed|<DID>")` ([SEC.11], cross-ref: [`03_06 §3`](03_06_Factory_Flashing_and_Key_Provisioning)). Обидва секрети зберігаються в `HardwareKey` (AR Encryption non-deterministic) і **ніколи не передаються** через HTTP/мережу. `PROVISIONING_MASTER_KEY` повинен бути встановлений у ENV (no fallback): у проді без нього процес не бутиться (`config/initializers/master_key_strength_check.rb`, SEC.9), тож гілки `503` немає; поза цим гардом `HardwareKeyService` кидає `SecurityError`, який не є `StandardError` і минає обидва перехоплювачі, — транзакція відкочується, відповідь `500`. Прошивка від майстер-ключа нічого не деривує: її ключі записує фабричне прошивання через SWD, поза цим API.
 
-> **Побічний ефект:** у тій самій транзакції створюється `MaintenanceRecord(action_type: :installation, system_generated: true)` — фіксація монтажу. Ознака провенансу тут несуча, бо `installation` вимагає фотодоказів, а провізія йде без камери; деталь і перелік машинних писачів — [`04_01 §7`](04_01_Data_Models_and_Entities). Запис народжується `hardware_verified: false`; підняти прапорець — окрема дія `PATCH /maintenance_records/:id/verify` (ендпоінт 64 у §4).
+> **Побічний ефект:** у тій самій транзакції створюється `MaintenanceRecord(action_type: :installation, system_generated: true)` — фіксація монтажу. Ознака провенансу тут несуча, бо `installation` вимагає фотодоказів, а провізія йде без камери; деталь і перелік машинних писачів — [`04_01 §7`](04_01_Data_Models_and_Entities). Запис народжується `hardware_verified: false`; підняти прапорець — окрема дія `PATCH /maintenance_records/:id/verify` (рядок 66 у §4).
 
 > **Дерево, яке створив завод** (`factory:flash`, [`03_06 §2`](03_06_Factory_Flashing_and_Key_Provisioning)), ця ж форма добудовує, а не відхиляє: рядок уже є, ключ уже прошито, бракує лише того, що знає поле. Умови — той самий деривований DID **і** `silicon_uid_hex`, кластер із форми в організації запиту, дерево в ньому, не зняте й без координат. Тоді пишуться `latitude` · `longitude` і порода з форми (заводська — дефолт партії) та той самий запис монтажу; `HardwareKey` не чіпається, а якщо сесія ще не виконана, то й не створюється — його напише прошивка. Відповідь — `201`, як після створення; без координат — `422`, бо запис монтажу лишався б, а вузла на мапі не було б. Повторна відправка бачить координати й дістає `409`. До 2026-12-24 такого шляху не було: кожне заводське дерево діставало `409`, а іншого писача координат у дерева немає.
 
@@ -876,7 +874,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 |---|---|
 | `timestamps` | Unix-часові мітки (секунди) — час ПРИЙОМУ на сервері, не годинник пристрою |
 | `z_value` | Координата атрактора Лоренца — **безрозмірна**, одиниці немає й бути не може |
-| `temperature` | Температура (°C) — внутрішній сенсор MCU у капсулі анкера + per-device офсет; це НЕ температура ксилеми |
+| `temperature` | Температура (°C) — внутрішній сенсор MCU у капсулі вузла + per-device офсет; це НЕ температура ксилеми |
 
 🔴 **[ARCH.86] Що цей ендпоінт СВІДОМО не віддає — і чому.** До 2026-08-13 він друкував `unit: "kOhm"` і ключ `impedance:`, куди клав `z_value`; поруч їхав `stress_index = 1 − z_value/baseline_impedance`. Імпедансу як величини не існує: пристрій його не міряє, поля немає в жодній ері wire-формату, у BOM немає компонента. Похідний «індекс стресу» при цьому був стиснутий у ~2 % шкали (ніколи не нижче 0.955) і **спадав** зі зростанням Z — тобто дерево біля стелі «зовнішнє втручання» читалось як найменш стресоване. Обидва поля знято; підстава — [`00_07 §🗄️`](00_07_Action_Plan_Tracker) ARCH.86.
 
@@ -884,7 +882,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 
 📌 **Індексу стресу тут немає за задумом.** Справжня метрика — `AiInsight#stress_index` (0..1 або `null` — «не виміряно»; без прямого сигналу сьогодні завжди `null`, ⚖️ E.64 (Б)) — має **добове** зерно, а телеметрія приходить кілька разів на добу; розмазати добове число по телеметричних мітках означало б виготовити роздільність, якої модель не має. Вона доступна на insight-поверхні ([`§5.9b`](04_03_REST_API_v1_Reference)) разом зі своїм `target_date`.
 
-✅ **Чому `z_value` лишається публічним, попри все вище:** він входить у Merkle-лист v1 (набір ключів — `lib/leaf_payload_shape.rb`; `TelemetryLog::LEAF_PAYLOAD_COLUMNS` — ширший список колонок під пломбою), тож без нього зовнішній аудитор не перерахує `archive_root` і не перевірить наш L1-якір (CCM-рядок z не несе — його лист v2 зобовʼязує щодо сирого кадру ефіру, хеша конверта QATT, входу формули балів і зарахованих балів, які аудитор бере з артефакту архіву, а не з цього API; [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline)) — це нога «**відтворювано**» критерію місії [`00_01 §1.1`](00_01_Vision_Mission_and_Roadmap).
+✅ **Чому `z_value` лишається публічним, попри все вище:** він входить у Merkle-лист v1 (набір ключів — `lib/leaf_payload_shape.rb`; `TelemetryLog::LEAF_PAYLOAD_COLUMNS` — ширший список колонок під пломбою), тож без нього зовнішній аудитор не перерахує субкорінь вікна й не перевірить наш L1-якір (сам лист він бере з lineage-бандла, а не з цього API: тут z округлено до сотих; CCM-рядок z не несе — його лист v2 зобовʼязує щодо сирого кадру ефіру, хеша конверта QATT, входу формули балів і балів кадру; [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline)) — це нога «**відтворювано**» критерію місії [`00_01 §1.1`](00_01_Vision_Mission_and_Roadmap).
 
 ---
 
@@ -954,7 +952,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 
 | Параметр | Тип | Опис |
 |---|---|---|
-| `action_payload` | String | Рядкова команда. Модель приймає **лише** `/\A[A-Z_]+(?::\d+)?\z/` — тобто ВЕЛИКІ літери. ✅ **Вокабуляр УНІФІКОВАНО (присуд власника 2026-08-14): доменний за `device_type`** — `OPEN_VALVE` · `ACTIVATE_SIREN` · `ACTIVATE_BEACON` · `STOP`. Підстава не стильова: **Королева реєстру пристроїв не має і мати не буде**, тож універсальний `OPEN` вимагав би від неї знати, що актуатор 42 — це клапан; самоописова дія є єдиною формою, що працює на stateless-шлюзі. 🔴 **Шару перекладу немає ніде й не буде:** `ActuatorCommand.override_payload?` звіряє префікс ТОЧНИМ збігом із `OVERRIDE_COMMANDS`, тож наївний `.upcase` у контролері зробив би `stop` override-командою, що гасить чергу актуатора. ⚠️ Ця таблиця сама донедавна несла форму, якої не приймає НІХТО (`VALVE_OPEN` — переставлені слова), і разом із нею — дорожчу брехню: `duration_seconds` значився «опційно» при `presence: true` у моделі, тож інтегратор, що повірив довіднику, діставав 500, а не 422. Писачі: автоматика ([`04_02 §7`](04_02_Business_Logic_and_Services)) · UI (лише `STOP`) · прошивка ([`03_02 §6`](03_02_Queen_Gateway_Firmware) — вона ACTION **не інтерпретує**, лише везе) |
+| `action_payload` | String | Рядкова команда. Модель приймає **лише** `/\A[A-Z_]+\z/` — ВЕЛИКІ літери й `_`, без двокрапки (`OPEN_VALVE:60` → 422, тривалість — окремим полем). ✅ **Вокабуляр УНІФІКОВАНО (присуд власника 2026-08-14): доменний за `device_type`** — `OPEN_VALVE` · `ACTIVATE_SIREN` · `ACTIVATE_BEACON` · `STOP`. Підстава не стильова: **Королева реєстру пристроїв не має і мати не буде**, тож універсальний `OPEN` вимагав би від неї знати, що актуатор 42 — це клапан; самоописова дія є єдиною формою, що працює на stateless-шлюзі. 🔴 **Шару перекладу немає ніде й не буде:** `ActuatorCommand.override_payload?` звіряє префікс ТОЧНИМ збігом із `OVERRIDE_COMMANDS`, тож наївний `.upcase` у контролері зробив би `stop` override-командою, що гасить чергу актуатора. ⚠️ Ця таблиця сама донедавна несла форму, якої не приймає НІХТО (`VALVE_OPEN` — переставлені слова), і разом із нею — дорожчу брехню: `duration_seconds` значився «опційно» при `presence: true` у моделі, тож інтегратор, що повірив довіднику, діставав 500, а не 422. Писачі: автоматика ([`04_02 §7`](04_02_Business_Logic_and_Services)) · UI (лише `STOP`) · прошивка ([`03_02 §6`](03_02_Queen_Gateway_Firmware) — вона ACTION **не інтерпретує**, лише везе) |
 | `duration_seconds` | Integer | Тривалість дії. 🔴 **ОБОВʼЯЗКОВИЙ** — `validates :duration_seconds, presence: true`; клієнт без нього чи з тривалістю понад `max_active_duration_s` актуатора дістає **422** з масивом `errors` (гілка валідації — ⊥ guard-гілкам вище з рядком `error`); ⛔ не `create!`: `RecordInvalid` долетів би в `rescue_from StandardError` → 500 (DOC-T.127). Для миттєвих дій (`STOP`) конвенція — `1` |
 
 **Success Response `202 Accepted`:**
@@ -980,7 +978,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 
 > **[ARCH.58] Override-команди 409 НЕ отримують.** `STOP` / `EMERGENCY_SHUTDOWN` / `EMERGENCY_STOP` (`ActuatorCommand::OVERRIDE_COMMANDS`, точний збіг — двокрапку в ACTION заборонено) проходять in-flight гард навіть коли черга зайнята — інакше оператор не подасть аварійну зупинку рівно тоді, коли вона потрібна. Override дорогою скасовує решту pending для цього актуатора (`cancel_pending_for_actuator!`) і минає readiness-перевірку `dispatch_to_edge!`, яка вимагає `idle?`.
 >
-> ⚠️ **`202 accepted` ≠ «виконається».** Команда може мовчки згаснути ще до видачі: (а) звичайна (не-override) команда на актуаторі в стані `active` одразу стає `failed` («Актуатор недоступний»); (б) команда з `expires_at` гине по TTL, якщо наступний poll шлюза не встиг у вікно ([`00_07`](00_07_Action_Plan_Tracker) ARCH.75). Реальний стан читається лише через `GET /actuator_commands/:id` (#48) — не з коду відповіді.
+> ⚠️ **`202 accepted` ≠ «виконається».** Команда може мовчки згаснути ще до видачі: (а) звичайна (не-override) команда на актуаторі в стані `active` одразу стає `failed` («Актуатор недоступний»); (б) команда з `expires_at` гине по TTL, якщо наступний poll шлюза не встиг у вікно ([`00_07`](00_07_Action_Plan_Tracker) ARCH.75). Реальний стан читається лише через `GET /actuator_commands/:id` (#49) — не з коду відповіді.
 >
 > 🔒 **[ARCH.75, ⚖️ founder 2026-10-24] Шлюз на обслуговуванні чи несправний — `409` ДО запису; override — ні.** Межа — `Gateway::COMMAND_REFUSING_STATES` (`maintenance` · `faulty`), той самий дім, що в аварійної відповіді ([`04_02 §7`](04_02_Business_Logic_and_Services)): доти `create!` проходив, відповідь казала «поставлено в чергу», а наказ за шлюзом на обслуговуванні лежав без доставки (свіп тиші такий шлюз не судить), за несправним — його знімав прибиральник. ⊕ [ARCH.109, 2026-12-24] Несправний шлюз, що далі поллить, наказ приймає: по чергу він приходить (`Gateway#refuses_commands?`, [`04_01`](04_01_Data_Models_and_Entities)). Ключ відповіді — `error` (`flash.actuators.gateway_maintenance` / `gateway_faulty`). Шлюз, що оновлює прошивку, наказ приймає — доти `ready_for_deployment?` відкидав саме його, дзеркально до ERS. ⛔ Override (`STOP`/`EMERGENCY_*`) межу минає свідомо, як і in-flight гард вище: його створення гасить чергу (`cancel_pending_for_actuator!`), і відмова лишила б живим наказ, що чекає повернення шлюзу; сам STOP тоді лежить `pending` до повернення (за несправним шлюзом його знімає прибиральник). **Ціна (з подання 2026-09-27):** оператор утрачає ручний наказ через справний шлюз на обслуговуванні. **Найслабша ланка:** `maintenance` досі не вмикає жоден код (`enter_maintenance` без викликачів), тож ця половина латентна; а актуатор не в `idle` (`active` · `offline` · `maintenance_needed`) і шлюз поза межею, що не `reachable?`, нею не ловляться — `create!` проходить, `202`, і `dispatch_to_edge!` гасить наказ `failed` «Актуатор недоступний» (override гейт готовності минає; скіл `backend` #16); операторський наказ і далі без `expires_at` — подання цього не просило.
 
@@ -990,7 +988,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 
 **Доступ:** Роль `admin`.
 
-Контролер валідує params + tenancy і делегує в `Ota::DeploymentDispatcherService` ([`04_02`](04_02_Business_Logic_and_Services)): anti-rollback guard `firmware.id > clusters.ota_version_hiwater` (строго `>`, [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning)) → canary-когорта per-cluster → таргет `gateways.pending_firmware_id` **per gateway** [FW.60] (eligible: є `ip_address` — проксі «шлюз виходив у мережу», НЕ доставочна адреса ([`04_01`](04_01_Data_Models_and_Entities) CGNAT-нотатка); state ∉ maintenance/faulty/updating); доставку тягне Королева poll'ом + oversized-гейт ДО burn — стеля Королеви 16×512=8КБ і стеля Солдата 93 LoRa-чанки ≈ 1 КБ (FW.67).
+Контролер валідує params + tenancy і делегує в `Ota::DeploymentDispatcherService` ([`04_02`](04_02_Business_Logic_and_Services)): anti-rollback guard `firmware.id > clusters.ota_version_hiwater` (строго `>`, [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning)) → canary-когорта per-cluster → таргет `gateways.pending_firmware_id` **per gateway** [FW.60] (eligible: є `ip_address` — проксі «шлюз виходив у мережу», НЕ доставочна адреса ([`04_01`](04_01_Data_Models_and_Entities) CGNAT-нотатка); state ∉ maintenance/faulty/updating); доставку тягне Королева poll'ом + oversized-гейт ДО burn — стеля Королеви 16×512=8КБ і стеля Солдата 72 LoRa-чанки ≈ 0.8 КБ — менша з двох: буфер 93, бітмапа перезапиту `0x55` 72 (FW.67).
 
 **Request Body:**
 
@@ -1098,20 +1096,12 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | `visions` | Array | Масив `AiInsight` (до 10 записів, `upcoming`, сортування за `target_date asc`). ⚠️ **У проді СТРУКТУРНО порожній** [ARCH.103, виміряно 2026-08-17]: писач штампує `reporting_date` = вчорашню UTC-добу, а `upcoming` бере `target_date >= сьогодні` — множини диз'юнктні за побудовою; ⊕ прогнозні члени enum'а пише лише `db/seeds.rb`. Клієнт мусить читати `[]` як «виробника немає», не як «зараз тихо» |
 | ⚫ *знято* | — | `emission_forecast` · `emission_forecast_coverage` — прогноз емісії SCC на 24 год і його покриття ([ARCH.84]; знаменник — поріг емісії `TokenomicsEvaluatorWorker`) — знято зрізом W1 разом із мінтом · тіло — тег `pre-w1-cut-2026-12-04` |
 
-🔴 **Чому покриття їде поруч, а не лишається деталлю реалізації.** ⊕ [W1] Предмет
-абзацу — прогноз емісії — знято зрізом W1; абзац лишається записом підстави, а правило
-«мовчазний пропуск = відбір» далі тримають `Cluster.health_coverage` і
-`ApplicationComponent#measurement_coverage` (§5.14б). Прогноз сумує
-`sap × (1 − stress)` і бере ЛИШЕ дерева з виміряним стресом: у дерева, якого нічний
-прохід ще не бачив, множника здоровʼя не існує. Доти `current_stress` віддавав `0.0`
-(колонка мала `DEFAULT 0.0`), тобто множник `(1.0 − 0)` = **повна вага** — щойно
-розгорнутий вузол, який уже в ефірі, віддавав у прогноз увесь свій sap як ідеально
-здоровий. Після зняття підстановки ([`04_01 §2`](04_01_Data_Models_and_Entities))
-мовчазний пропуск був би не полегшенням, а **відбором**, який критерій місії
-забороняє словом «невідбирано» ([`00_01 §1.1`](00_01_Vision_Mission_and_Roadmap)) —
-тож число віддається разом із тим, про яку частку флоту воно стверджує. Форма
-дзеркалить `Cluster.health_coverage`; HTML-гілка друкує підпис лише при
-ЧАСТКОВОМУ покритті (`ApplicationComponent#measurement_coverage`).
+🔴 **Агрегат без покриття — відбір:** число, пораховане лише за виміряною частиною набору,
+віддається разом із тим, скільки з чого виміряно: кластери — `Cluster.health_coverage`,
+дерева в добовому зведенні кластера — `measured_trees`/`total_trees` на `AiInsight`
+([`04_01 §2`](04_01_Data_Models_and_Entities)); при частковому покритті підпис друкує
+`ApplicationComponent#measurement_coverage`. Підстава — критерій «невідбирано»
+([`00_01 §1.1`](00_01_Vision_Mission_and_Roadmap)).
 
 ---
 
@@ -1135,12 +1125,12 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | `maintenance_record[parts_cost]` | Decimal | Вартість запчастин |
 | `maintenance_record[latitude]` | Float | GPS широта |
 | `maintenance_record[longitude]` | Float | GPS довгота |
-| `maintenance_record[photos][]` | File | Фото (масив файлів). Опційно для більшості типів; **обовʼязково** для `repair`/`installation` (Evidence Protocol) і для `biomass_extraction` ([E.20] — заявка йде в зовнішній реєстр незворотно) → інакше **422**. ⚠️ Уся форма — один запит, а Cloudflare Free ріже тіло на 100 МБ (**413**): решту кадрів додають наступною правкою, вони лише дописуються. Сховище не прийняло файл → **422** із помилкою `photos`, запису немає |
+| `maintenance_record[photos][]` | File | Фото (масив файлів). Опційно для більшості типів; **обовʼязково** для `repair`/`installation` (Evidence Protocol) і для `biomass_extraction` ([E.20] — підпис другого лісника під цією заявкою незворотно оголошує дерево загиблим) → інакше **422**. ⚠️ Уся форма — один запит, а Cloudflare Free ріже тіло на 100 МБ (**413**): решту кадрів додають наступною правкою, вони лише дописуються. Сховище не прийняло файл → **422** із помилкою `photos`, запису немає |
 | `maintenance_record[ews_alert_id]` | Integer | Прив'язка до EWS-тривоги (опційно; запис її закриває). Тривога іншого дерева чи кластера → **422**. Номер, якого в організації немає, → **422** з помилкою на цьому полі (у браузері — форма з усім введеним); відповідь для чужої й неіснуючої тривоги однакова, тож існування чужих номерів вона не видає |
 
 ⛔ **`hardware_verified` СВІДОМО не приймається** [UI.7] — прапорець «залізо підтвердило» має ЄДИНОГО легітимного писача, екшен `verify`, гейтований `#hardware_pulse_confirmed?` (вузол вийшов в ефір ПІСЛЯ `performed_at`). Клієнтський ключ робив його самоатестацією другого кліку. ⚠️ Рядок у цій таблиці жив довше за саму можливість — довідник обіцяв параметр, якого `permit` не приймає.
 
-✅ **`biomass_yield_kg` приймається з 2026-08-25** ([`00_07`](00_07_Action_Plan_Tracker) E.20). Доти поля не було ні в `permit`, ні у формі, тож вибір «Вилучення біомаси» впирався у 422 про величину, якої клієнт надіслати не міг, і заявку заводили з консолі. ⛔ **Писач безпечний лише ПОВЕРХ трьох інваріантів заявки** ([`04_01 §7`](04_01_Data_Models_and_Entities)): без `photo_required_for_biomass_claim` він відкривав би подання незворотної CORC-заявки взагалі без доказу — тобто порядок цих двох правок несучий, і зворотний зробив би діру.
+✅ **`biomass_yield_kg` приймається з 2026-08-25** ([`00_07`](00_07_Action_Plan_Tracker) E.20). Доти поля не було ні в `permit`, ні у формі, тож вибір «Вилучення біомаси» впирався у 422 про величину, якої клієнт надіслати не міг, і заявку заводили з консолі. ⛔ **Писач безпечний лише ПОВЕРХ трьох інваріантів заявки** ([`04_01 §7`](04_01_Data_Models_and_Entities)): без `photo_required_for_biomass_claim` він відкривав би незворотне оголошення загибелі дерева без жодного доказу — тобто порядок цих двох правок несучий, і зворотний зробив би діру.
 
 ⛔ **`system_generated` СВІДОМО не приймається** — це ознака провенансу, яку ставлять лише машинні писачі (дім і перелік — [`04_01 §7`](04_01_Data_Models_and_Entities)). Вона звільняє запис від Evidence Protocol, тож у permit-списку означала б, що лісник знімає з себе вимогу фотодоказів одним ключем payload'а. Носій — request-приклад, mutation-verified [ARCH.91].
 
@@ -1291,7 +1281,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 
 | Параметр | Тип | Обов'язковий | Опис |
 |---|---|---|---|
-| `did` | String | ✅ | Device ID (реєструється при provisioning) |
+| `did` | String | ✅ | uid шлюзу `SNET-Q-XXXXXXXX` (`hardware_keys.device_uid`), не DID дерева: Ed25519-ключ реєструється лише для Королеви, тож DID дерева дає 422, а невідомий uid — 404 |
 | `timestamp` | ISO8601 | ✅ | Поточний час UTC (максимальне відхилення ±5 хв від серверного часу) |
 | `signature` | String (HEX) | ✅ | Ed25519 підпис рядка `"#{did}:#{timestamp}"` приватним ключем пристрою |
 
@@ -1393,7 +1383,7 @@ if (days_until_token_expiry() < 7) {
 **Сценарії використання HTTP uplink:**
 1. CoAP/UDP заблоковано корпоративним фаєрволом або LTE-обмеженнями
 2. Phase 3 Starlink Mini з TCP/IP мостом (ESP32-S3 — рішення HW.18)
-3. Ручне завантаження телеметрії через Dashboard (forester upload)
+3. Ручне завантаження батчу Bearer-клієнтом (форми в дашборді немає)
 
 **Доступ:** `Authorization: Bearer <token>` — лісник і вище або машинний токен шлюзу (`m2m_access`); читачеві — 403.
 
@@ -1426,13 +1416,13 @@ if (days_until_token_expiry() < 7) {
 
 Нижче наведено типовий lifecycle запитів від прошивки Gateway.
 
-> **Примітка:** Основний канал **передачі телеметрії** від Queen до Backend — **CoAP/UDP на порт 5683** (CoAP listener daemon). HTTP API використовується для управління, реєстрації та звітності. HTTP fallback uplink реалізовано як `POST /api/v1/gateways/:id/telemetry`.
+> **Примітка:** Основний канал **передачі телеметрії** від Queen до Backend — **CoAP/UDP на порт 5683** (CoAP listener daemon). HTTP API використовується для управління, реєстрації та звітності. HTTP-половина (M2M-вхід і fallback uplink `POST /api/v1/gateways/:id/telemetry`) готова лише на сервері: прошивка Королеви HTTP сьогодні не робить (§1.4).
 
 ```text
 1. [Одноразово] POST /provisioning/register (браузерний контур, форма форестера — [ARCH.77])
-   → Передає STM32 UID + Ed25519 public key (опційно).
-   → Відповідь містить DID та key_derivation: "hkdf-sha256".
-   → Обидві сторони математично деривують AES-ключ через HKDF без передачі по мережі.
+   → Передає uid шлюзу (SNET-Q-XXXXXXXX, інша форма → 422) + Ed25519 public key (опційно).
+   → Відповідь: did = uid шлюзу, key_derivation: "hkdf-sha256".
+   → Ключі деривує бекенд (HKDF) і мережею не віддає; у шлюз їх пише фабричне прошивання (03_06).
    → Встановіть PROVISIONING_MASTER_KEY в ENV для Production режиму.
 
 2. [За потреби] POST /api/v1/auth/m2m_token

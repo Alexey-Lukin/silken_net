@@ -99,7 +99,7 @@ bin/rails db:prepare
 cp .env.example .env
 ```
 
-For local development and simulated telemetry most fields can stay empty — `REDIS_URL` (already in the template) and `WEB3_STRICT_MODE=false` are enough, the latter activating the Web3 stubs so no real keys are needed. Running the Web3 part against a real network (the weekly Ethereum L1 anchor) needs real credentials; the inventory of which, and where each comes from, is [`docs/06_04` — Secrets Checklist](docs/06_04_Secrets_Checklist.md).
+For local development and simulated telemetry most fields can stay empty — `REDIS_URL` (already in the template) and `WEB3_STRICT_MODE=false` are enough, since with the latter the chain boot guard stays off outside production and no real keys are needed. Running the Web3 part against a real network (the weekly Ethereum L1 anchor) needs real credentials; the inventory of which, and where each comes from, is [`docs/06_04` — Secrets Checklist](docs/06_04_Secrets_Checklist.md).
 
 ### 3. Run
 
@@ -153,9 +153,10 @@ Suites live in `contracts/test/*.t.sol` — unit tests of the anchor contract an
 
 ### 6. Deploy (Kamal)
 
+Production has never been deployed, and the staging hosts are powered down between verification sessions (`compute_desired_status` in `terraform/posture.auto.tfvars`). The current state and the phased runbook — Terraform and secrets first, staging before production — live in [`docs/06_01`](docs/06_01_Deployment_Kamal_Terraform.md) § DEPLOY-DAY; `kamal setup` is deliberately not part of it. Once those phases are done and the hosts are running, the staging slot is deployed with:
+
 ```bash
-kamal setup
-kamal deploy
+bin/kamal deploy -d canopy
 ```
 
 > 🔏 **Signed releases.** The production image mirrored to GHCR carries a Sigstore-signed SLSA build-provenance attestation — verify it before pulling, per [`SECURITY.md`](SECURITY.md): `gh attestation verify oci://ghcr.io/alexey-lukin/silken_net:<tag> --owner Alexey-Lukin`.

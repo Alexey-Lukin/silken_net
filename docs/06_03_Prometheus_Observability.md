@@ -10,7 +10,7 @@
 |-----|------------|--------|
 | **APM / Error Tracking** | Sentry | ✅ Реалізовано в коді |
 | **Time-series / Metrics** | Prometheus (`prometheus-client`) + Grafana Alloy | ✅ `/metrics` endpoint існує, ✅ Alloy scrapes + remote_write → Grafana Cloud |
-| **Logs** | GCP Cloud Logging + Structured JSON | ✅ GCP/Kamal-шлях (Cloud Logging, WARNING+, JSON+Sentry correlation); ⊕ **[OPS.37] Друга гілка знята разом із платформою:** мотив Rails-push у Loki був саме «ефемерний lease-log»; на GCP-VM stdout тече в Cloud Logging штатно, тож питання Loki звузилось до ретенції й пошуку ([`INF.22`](00_07_Action_Plan_Tracker)) |
+| **Logs** | GCP Cloud Logging + Structured JSON | 🟡 Rails пише JSON у stdout (кореляція з Sentry); чи доходить він у Cloud Logging, не виміряно — агента на хості немає ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.127, Частина III); Loki — [`INF.22`](00_07_Action_Plan_Tracker) |
 | **Visualization** | Grafana Cloud | ✅ **Імпортовано 2026-08-29** — дашборд `silkennet-overview-v1` у стеку (folder `SilkenNet`) |
 | **Alerting** | Grafana Cloud Alerting | ✅ **Імпортовано 2026-08-29** (⚠️ стек `violetmamba3330.grafana.net` — free trial 14 днів від 2026-08-30, далі ліміти free-тарифу: єдиний годинник, що цокає БЕЗ нашого коміту; ліміт правил проти імпортованого ЗВІРЕНО 2026-09-02 — §2.9 📏: Free = 500 правил, наших — десятки (лічбу друкує `import.rb --verify`), запас майже на порядок; дата кінця trial — ОДИН дім, §2.9 📏, тут свідомо не дублюється: рядок несе маркер завершення, тож майбутня дата в ньому непредставна за оголошеною стелею `no_future_dated_claims_spec`); ✅ **contact point (Email) + route `slot=canopy` задротовано 2026-08-30** — production-правила доставляються founder-у, а `slot=canopy` маршрутизовано в заглушку `empty` (виміряно 2026-09-07, [`00_07`](00_07_Action_Plan_Tracker) INF.22), тож canopy горить у СТАНІ, нікого не будячи (⊕ 2026-11-06: переміряно — «empty» доставляє пошту founder-у, і на нього веде й корінь, тож заглушкою він не є) ⊕ 2026-12-12: корінь — у контакт-поінті `silkennet-oncall`; ⊕ 2026-12-13: `slot=canopy` — у приймачі без інтеграцій `canopy-no-delivery` (⚖️ «повернути задум», §2.9), тож canopy горить у стані, нікого не будячи; «empty» не використовує жодна політика; заміна адресата на `ops@` потребує вхідної скриньки на домені, не ESP. Відкрите — [`00_07`](00_07_Action_Plan_Tracker) S2.4 (зняття silence · SLO-пороги · подієві штампи писачів, §2.9 · адресат `ops@` · ⚖️ `--verify` у CI · ⚖️ «empty» — не заглушка [⊕ 2026-12-12: обидва присуджено — ноги S2.4] [⊕ 2026-12-13: «empty» — застосовано цілком; з `--verify` лишилось увімкнення зі зняттям Фази ∅]) |
 
@@ -19,7 +19,7 @@
 ## ✅ Статус
 
 - **Поточний TRL:** TRL 6 — бібліотеки встановлені, кастомні метрики реалізовані та інструментовані (повний реєстр — §2.8; парність реєстру з кодом тримає гейт, не лічильник у прозі), структуровані JSON-логи активні; Grafana Alloy sidecar налаштований для scrape + remote_write до Grafana Cloud (Grafana Cloud SaaS, OBS.1); TRL 7 підтверджується після першого реального деплою з метриками в Grafana Cloud
-- **Відкрите:** перший деплой з метриками в Grafana Cloud (TRL 6→7). ⊕ **Імпорт дашборда й правил ЗРОБЛЕНО 2026-08-29; канал доставки задротовано 2026-08-30** (Email founder-а + route `slot=canopy`); останній переімпорт — 2026-12-13, машинно, дашборд і правила без кроку контакт-поінта (корінь не чіпано; того ж дня `sn-alert-rpc-errors` знято зі стеку поштучним DELETE — §2.8); попередній — 2026-12-12, машинно, разом із коренем маршрутизації (⚖️ «повернути задум», §2.9), звірка — 2026-12-13 Viewer-токеном, локально й джобою (`import.rb --verify` — осі й стелі в шапці режиму; рецепт — скіл `deploy` гоча 30); звірка ручна — денна джоба `grafana_verify.yml` готова, але вимкнена до зняття Фази ∅, тож дрейф стеку між запусками мовчить. Відкрите по спостережуваності → [`00_07`](00_07_Action_Plan_Tracker) (OBS.1, S2.4).
+- **Відкрите:** TRL 6→7 — метрики в Grafana Cloud віддавав лише canopy (2026-09-03, §2.9), production не деплоївся, а стек зупинено ([`06_01`](06_01_Deployment_Kamal_Terraform), Статус). ⊕ **Імпорт дашборда й правил ЗРОБЛЕНО 2026-08-29; канал доставки задротовано 2026-08-30** (Email founder-а + route `slot=canopy`); останній переімпорт — 2026-12-13, машинно, дашборд і правила без кроку контакт-поінта (корінь не чіпано; того ж дня `sn-alert-rpc-errors` знято зі стеку поштучним DELETE — §2.8); попередній — 2026-12-12, машинно, разом із коренем маршрутизації (⚖️ «повернути задум», §2.9), звірка — 2026-12-13 Viewer-токеном, локально й джобою (`import.rb --verify` — осі й стелі в шапці режиму; рецепт — скіл `deploy` гоча 30); звірка ручна — денна джоба `grafana_verify.yml` готова, але вимкнена до зняття Фази ∅, тож дрейф стеку між запусками мовчить. Відкрите по спостережуваності → [`00_07`](00_07_Action_Plan_Tracker) (S2.4, INF.22).
 
 ---
 
@@ -51,9 +51,9 @@
 
 | Компонент | Файл | Статус |
 |-----------|------|--------|
-| `sentry-ruby` gem | `Gemfile` | ✅ 7.2.0 |
-| `sentry-rails` gem | `Gemfile` | ✅ 7.2.0 (auto-instruments Rails) |
-| `sentry-sidekiq` gem | `Gemfile` | ✅ 7.2.0 (auto-instruments Sidekiq) |
+| `sentry-ruby` gem | `Gemfile` | ✅ версія — `Gemfile.lock` |
+| `sentry-rails` gem | `Gemfile` | ✅ (auto-instruments Rails) |
+| `sentry-sidekiq` gem | `Gemfile` | ✅ (auto-instruments Sidekiq) |
 | `prometheus-client` gem | `Gemfile` | ✅ 5.0.0 |
 | Sentry initializer | `config/initializers/sentry.rb` | ✅ Повністю налаштований |
 | Prometheus initializer | `config/initializers/prometheus.rb` | ✅ реєстр метрик визначено (перелік — §2.8) |
@@ -80,9 +80,9 @@
 
 ```ruby
 # Gemfile
-gem "sentry-ruby"    # 7.2.0 — core SDK
-gem "sentry-rails"   # 7.2.0 — auto-instruments Rails (exceptions, breadcrumbs, performance)
-gem "sentry-sidekiq" # 7.2.0 — auto-instruments Sidekiq
+gem "sentry-ruby"    # core SDK (версії — Gemfile.lock)
+gem "sentry-rails"   # auto-instruments Rails (exceptions, breadcrumbs, performance)
+gem "sentry-sidekiq" # auto-instruments Sidekiq
 ```
 
 ### 1.2 Налаштування (config/initializers/sentry.rb)
@@ -294,7 +294,7 @@ end
 
 🔴 **Подія дротування обовʼязкова, бо саме вона робить виняток ЗВОРОТНИМ.** Декларація без названої події означає «назавжди», а такого ярусу присуд не вводив. Гейт вимагає непорожню подію — але судить її **наявність, ніколи настання**: `back`-умова є передбаченням, і протухлий виняток виглядає точно як живий (`ssot-maintenance` §Guard-craft #53). Перечитувати їх — робота ревʼювера, не машини.
 
-⛔ **Декларація легітимна ЛИШЕ там, де питання справді немає.** Реєстр енфорсить **паритет, ніколи законність** (§Guard-craft #74): на грошовому, слешинговому, MRV-доказовому чи безпековому шляху «діагностична» **узаконює діру**, і гейт не відрізнить її від чесної. Виміряно на цьому ж проході: `lineage_root_failures_total` (кредит виданий, а witness-корінь NULL) і `fw2_fc_degraded_reports_total` (nonce-гарантія пристрою відпала, прошивка передає далі) обидва спокусливо читались як «діагностичні» — і обидва дістали споживача.
+⛔ **Декларація легітимна ЛИШЕ там, де питання справді немає.** Реєстр енфорсить **паритет, ніколи законність** (§Guard-craft #74): на грошовому, слешинговому, MRV-доказовому чи безпековому шляху «діагностична» **узаконює діру**, і гейт не відрізнить її від чесної. Виміряно на цьому ж проході: метрика `fw2_fc_degraded_reports_total` (nonce-гарантія пристрою відпала, прошивка передає далі) спокусливо читалась як «діагностична» — і дістала споживача.
 
 Носій — `spec/quality/metric_registry_doc_sync_spec.rb` (чотири осі: споживач ⊥ протухла декларація ⊥ названа подія ⊥ парність колонки `Ярус`); колонка виводиться з докстрінгів скриптом регенерації, руками її не правлять.
 
@@ -413,7 +413,7 @@ ruby scripts/metric_registry_table.rb --write    # застосувати
 | 3 | ✅ **Process/runtime метрики** (2026-05-29) — 9 gauges (RSS · GC count/major/heap_live · ruby_threads · Puma running/max/pool_capacity/backlog), sampled on-scrape (`sample_process_runtime!`) + 13 specs | Закрило сліпоту до memory leak / GC pause / thread saturation. Pure stdlib (GC.stat / Thread / /proc / Puma.stats) | ✅ DONE |
 | 4 | ✅ **Cardinality budget** (2026-06-04) — `prometheus.relabel` `labeldrop` per-identity (`config.alloy`) | `cluster_id` лишається (легітимна growth-вісь; власник — `silkennet_cluster_tree_count_drift`, SLASH-1 — ⛔ НЕ per-forest entropy: той тракт знято 2026-09-05, §2.6); per-DID labels (`did`/`tree_id`/`wallet_address`/`tx_hash`) дропаються до remote_write, щоб майбутня випадкова мітка не підірвала active-series біллінг (Grafana Cloud біллить за series / DPM) | ✅ DONE |
 | 5 | ✅ **`up` scrape-health alert** (IaC 2026-07-04) — `sn-alert-scrape-target-down`: `min by (slot, process) (up{job="silken_net_scraper"})` per-process і per-slot називає, КОТРИЙ з пʼяти таргетів мертвий (три production + два canopy з 2026-09-03); `NoData → Alerting` = сам Alloy впав. ✅ імпортовано (2026-08-29, переімпорт 09-03); правило ГОРИТЬ на трьох production-таргетах `up=0` — під silence з терміном до Фази 5 (S2.4) | ✅ DONE |
-| 6 | 🟡 **SLO + error-budget** — mint-half ✅ (IaC 2026-07-04): `sn-alert-mint-slo-breach` <80%/1h (єдина канон-ціль — [`06_08 §2.4`](06_08_Resilience_and_Failover_Policy); PromQL-guard `and attempts>0`). Інших грошових ratio не лишилось (slash знято зрізом W2, payout-SLO Solana — W5, insurance — W3), тож калібрувати поза mint нічого. **[ARCH.62]** `sn-alert-mint-volume-anomaly` (agg mint-volume ceiling ~MAX_SUPPLY, operator-калібрований) + per-token inert circuit-break. [⊕ 2026-12-04: мінт-SLO (`sn-alert-mint-slo-breach`) і детектор обсягу (`sn-alert-mint-volume-anomaly`) знято зрізом W1 разом із мінтом — грошових ratio не лишилось жодного, SLO-половина рядка без предмета] | ops |
+| 6 | ⚫ **SLO + error-budget** | Предмет знято зрізом W1 разом із мінтом (⚖️ «П4 — W1», [`01_03 §4`](01_03_Node_Rulings)); грошових ratio не лишилось | ⚫ |
 | 7 | Dashboards + alerts + **contact point** import у Grafana Cloud (IaC у `deploy/grafana/`) | S2.2 — IaC готовий; ✅ one-command `deploy/grafana/import.rb` (auto-discovery UID + ідемпотентний upsert + contact point/root notification policy з ENV off-by-default `ALERT_CONTACT_EMAIL`/`_TELEGRAM_*`, `--dry-run` без credentials); ✅ канал задротовано 2026-08-30 через UI (Email; реімпорт його не чіпає — ENV off-by-default) ⊕ 2026-12-12: корінь — кроком 5 з `ALERT_CONTACT_EMAIL` (⚖️ «повернути задум», абзац під таблицею); ⊕ 2026-12-13: route `slot=canopy` — поза IaC, у приймачі `canopy-no-delivery`; ✅ переімпорт + verify закрито 2026-09-03 (`58/58 evaluated, 0 error`) | ✅ DONE |
 
 ⊕ ⚖️ **Канал доставки: пошта founder-а — у контакт-поінті з чесною назвою на корені, `slot=canopy` — у справжню заглушку** (founder 2026-12-12 — «Повернути задум (Recommended)» на подання закритим списком у чаті; «Recommended» — рекомендація машини). Опис обраної опції дослівно: «Твоя пошта — у контакт-поінті з чесною назвою на корені (машинно, import.rb з ALERT_CONTACT_EMAIL), а slot=canopy — у справжню заглушку без доставки (правка в UI — твоя, MCP лише читає). Тоді чотири носії в каноні знову правдиві.» (Чотири носії, які називало подання: рядок Alerting ✅ Статусу цієї сторінки · нога Filecoin [`00_07`](00_07_Action_Plan_Tracker) INF.22 — знята зрізом W5 · `Стан` S2.4 · скіл `deploy` гоча 28.) Відкинуто «Так, свідомо» (переказ опису за записом у трекері: canopy будить founder-а в робочій сесії, і тоді лікують не стек, а носії). *Підстава, ціна, найслабша ланка й відкинуте* — з повної форми подання машини 2026-11-06 (вимір read-only), довіреної трекеру до застосування, а не з чатової опції. *Підстава:* «empty» — не заглушка: контакт-поінт у стеку був один, email на скриньку founder-а, і на нього вели і корінь, і route `slot=canopy`; носії «canopy горить у СТАНІ, нікого не будячи» описували вимір 2026-09-07 (чи «empty» доставляв і тоді, стек не каже — історії контакт-поінтів read-only MCP не віддає), а коли canopy підніметься, його вічно-червоні на демо-слоті правила (скіл `deploy` гоча 24) пішли б у ту саму пошту; рекомендація — повернути задум, задротований 2026-08-30 (стан видно, доставки немає). *Ціна:* корінь і контакт-поінт — машинно, кроком 5 `import.rb` з `ALERT_CONTACT_EMAIL` в оточенні одного процесу (адреса — секрет того процесу, не репо); лише справжня заглушка для route `slot=canopy` — правка в UI (MCP стоїть із `--disable-write`), і цей маршрут лишається поза IaC — `import.rb` веде лише корінь і свій контакт-поінт. *Найслабша ланка:* невідомо, чи адресу в «empty» вписано свідомо — щоб canopy будила founder-а в робочій сесії; тоді лік не стек, а носії (📌 машинне: відкинута опція «Так, свідомо» — саме ця гілка). *Відкинуто в поданні:* вирішити машиною — канал судять присуди founder-а 2026-08-30 · 2026-09-03 (обидва — шапка `deploy/grafana/alerts/silkennet-alerts.yaml`), тож запис — після «так», і там, де веде `import.rb`, машинно. **Застосування машинної половини — 2026-12-12** (прочитання машини, не частина присуду): імпорт за рецептом скіла `deploy` гоча 30, адреса для `ALERT_CONTACT_EMAIL` — читанням самого «empty» в тому ж процесі; корінь веде в контакт-поінт `silkennet-oncall` (та сама скринька), а таймінги кореня 30s / 5m / 4h тепер задано явно — доти не задано, тобто діяли ті самі дефолти Grafana, тож темп листів у сталому режимі не змінився; route `slot=canopy` → «empty» вцілів (крок 5 міняє `receiver` кореня, таймінги й `group_by`, якщо той порожній, — тут не був: читання `/api/v1/provisioning/policies` перед імпортом показало `grafana_folder`, `alertname`); `--verify` до й після — паритет; стан правил за хвилину — усі оцінені, нуль error, горять два треди NoData зупиненого стеку (⚖️ 2026-12-09 «Лишити як є», [`06_01 §DEPLOY-DAY`](06_01_Deployment_Kamal_Terraform)). Друга половина — 👤-нога [`00_07`](00_07_Action_Plan_Tracker) S2.4: доти «empty» лишається на route `slot=canopy` і доставляє, тож canopy, піднявшись, будитиме тією самою поштою [⊕ 2026-12-13: нечинне — другу половину застосовано, нижче]. ⊕ **Друга половина — застосовано 2026-12-13** (⚖️ founder того ж дня «сам зроби, на grafana, github я залогінений» — делеговано машині замість 👤-правки в UI; машина діяла в сесії founder-а в браузері, вхід через Grafana.com SSO, роль Admin): приймач `canopy-no-delivery` без жодної інтеграції (API приймачів `notifications.alerting.grafana.app/v0alpha1`: 201, `integrations: []`) — 📌 прочитання машини: буквальна «справжня заглушка без доставки», а не mute timing (інший механізм, яким присуд не був); в UI його не відкривали — створено через API, тож чи редагується він в UI, не перевірено; route `slot=canopy` переведено на нього (GET → `receiver` цього маршруту → PUT з `X-Disable-Provenance`), корінь, таймінги й `group_by` — без змін, звірено незалежним читанням MCP (`/api/v1/provisioning/policies`). «empty» тепер не використовує жодна політика й не видалений — присуд про нього мовчить. З чотирьох носіїв, яких назвало подання, три живі — рядок Alerting ✅ Статусу, `Стан` S2.4 і скіл `deploy` гоча 28 — оновлено 2026-12-13, а четвертий, ногу Filecoin INF.22, знято зрізом W5. Імпорт без `ALERT_CONTACT_*` крок 5 пропускає й корінь не чіпає, а `--verify` контакт-поінтів і маршрутів не звіряє (стеля в шапці режиму) — стан кореня читають `/api/v1/provisioning/policies` і `/api/v1/provisioning/contact-points`; приймача без інтеграцій (`canopy-no-delivery`) provisioning-список контакт-поінтів не показує — його читає лише API приймачів (`/apis/notifications.alerting.grafana.app/v0alpha1/namespaces/<стек>/receivers`).
@@ -428,7 +428,7 @@ ruby scripts/metric_registry_table.rb --write    # застосувати
 
 ## 🪵 Частина III: Logs — GCP Cloud Logging
 
-> ⚠️ **Scope: GCP/Kamal-шлях.** Ця частина описує Cloud Logging, куди тече stdout при деплої на GCP VM (Kamal). Закриття діри ретенції й пошуку (⚠️ нижче) = Rails-HTTP-push у Grafana Cloud Loki (backend **§04**, НЕ Alloy-scrape) — tracked [`INF.22`](00_07_Action_Plan_Tracker). 🔴 **Тригер — перший PRODUCTION-деплой:** «перший деплой» НАСТАВ (canopy 2026-09-02), і логи вже течуть. ⚠️ На чинному шляху діра звелась до РЕТЕНЦІЇ й пошуку, а не до відсутності логів: Rails пише JSON-stdout, Cloud Logging його приймає.
+> ⚠️ **Доставку не виміряно.** Rails пише JSON у stdout контейнера, але що він доходить у Cloud Logging, конфігурація не підкріплює: на хості `debian-12` немає Ops Agent, а `logging:` у `config/deploy*.yml` не задано. Замір після підняття стеку — [`00_07`](00_07_Action_Plan_Tracker) DOC-T.127; доти лог читають `docker logs` на хості. Пошук і ретенція — push у Grafana Cloud Loki: [`INF.22`](00_07_Action_Plan_Tracker), тригер — перший PRODUCTION-деплой. ⛔ Не Alloy із docker-сокетом: він читав би env кожного контейнера разом із ключем підпису; вибір між Rails-push і Alloy без сокета — ⚖️ DOC-T.127.
 
 ### 3.1 Поточна конфігурація
 
@@ -467,13 +467,14 @@ resource "google_logging_project_exclusion" "exclude_info_logs" {
 
 ```json
 {
+  "severity": "WARN",
   "timestamp": "2026-04-18T10:47:13.123Z",
-  "level": "INFO",
+  "message": "[<request_id>] ...",
+  "service": "silken_net",
+  "slot": "canopy",
   "pid": 12345,
-  "request_id": "abc123",
   "sentry_trace_id": "def456",
-  "sentry_span_id": "ghi789",
-  "message": "..."
+  "sentry_span_id": "ghi789"
 }
 ```
 
@@ -555,7 +556,7 @@ resource "google_logging_project_exclusion" "exclude_info_logs" {
 
 | Файл | Роль | Статус |
 |------|------|--------|
-| `Gemfile` | `prometheus-client` 5.0.0, `sentry-ruby/rails/sidekiq` 7.2.0 | ✅ |
+| `Gemfile` | `prometheus-client`, `sentry-ruby/rails/sidekiq` (версії — `Gemfile.lock`) | ✅ |
 | `config/initializers/sentry.rb` | Ініціалізація Sentry (DSN, sampling, exclusions, scrubbing) | ✅ |
 | `config/initializers/prometheus.rb` | Визначення `SilkenNet::Metrics` (реєстр + кількість — §2.8) | ✅ |
 | `app/middleware/prometheus_collector.rb` | Rack middleware: `/metrics` endpoint, IP allowlist, Basic Auth, Sidekiq gauge refresh | ✅ |
@@ -568,7 +569,7 @@ resource "google_logging_project_exclusion" "exclude_info_logs" {
 | `deploy/alloy/config.alloy` | Grafana Alloy конфігурація (scrape + remote_write) | ✅ Створено |
 | `prometheus.yml` (scrape config) | — | ✅ Замінено на `config.alloy` (Alloy agent) |
 | `grafana/` (дашборди+правила) | Grafana Cloud SaaS | ✅ Імпортовано 2026-08-29 |
-| `alertmanager.yml` | Grafana Cloud Alerting | 🟡 Операційна задача |
+| `alertmanager.yml` | Grafana Cloud Alerting | ✅ Правила — 2026-08-29, канал — 2026-08-30 (§2.9) |
 
 ---
 
@@ -582,7 +583,7 @@ resource "google_logging_project_exclusion" "exclude_info_logs" {
 | `SENTRY_TRACES_SAMPLE_RATE` | ❌ (default: 0.001) | `config/initializers/sentry.rb` | — |
 | `SENTRY_WORKER_THREADS` | ❌ (default: 2) | `config/initializers/sentry.rb` | — |
 | `RELEASE_VERSION` | ❌ (оверрайд) | `config.release` | Не постачається жодним Kamal-шляхом свідомо: release несе `KAMAL_VERSION` (§1.2); змінна лишається оверрайдом для не-Kamal процесів (анкер-демон) |
-| `PROMETHEUS_ALLOWED_IPS` | ❌ | `app/middleware/prometheus_collector.rb` | Не задана (RFC 1918 + loopback дозволені за замовчуванням — host-мережа accessory) |
+| `PROMETHEUS_ALLOWED_IPS` | ❌ | `app/middleware/prometheus_collector.rb` | Не задана (RFC 1918 + loopback дозволені за замовчуванням — accessory скрейпить із docker-мережі `kamal`) |
 | `PROMETHEUS_AUTH_USER` | ✅ (рекомендовано) | `app/middleware/prometheus_collector.rb`, Alloy `config.alloy` | ⚠️ deploy-поверхні не має — вона зникла з платформою (OPS.37); колектор auth-skip'ає приватні діапазони, тож unset = чесний skip |
 | `PROMETHEUS_AUTH_PASSWORD` | ✅ (рекомендовано) | `app/middleware/prometheus_collector.rb`, Alloy `config.alloy` | ⚠️ deploy-поверхні не має (OPS.37); unset = чесний auth-skip |
 | `GRAFANA_REMOTE_WRITE_URL` | ✅ Для production | `deploy/alloy/config.alloy` (Kamal accessory) | ✅ У `.kamal/secrets-common` |
@@ -597,24 +598,21 @@ resource "google_logging_project_exclusion" "exclude_info_logs" {
 
 1. **Prometheus-client інтегрований** — повний реєстр метрик визначено (кількість — §2.8), `/metrics` endpoint працює з IP-захистом + Basic Auth.
 2. **Sentry SDK встановлений і налаштований** — zero-noise конфігурація (набір виключень — SSOT `config/initializers/sentry.rb`), автоматична Sidekiq-інтеграція, PII-scrubbing.
-3. **Інструментація в бізнес-логіці** — всі критичні операції (RPC-помилки, телеметрія, OTA, EWS, CoAP; ⊕ мінтинг і слешинг знято зрізами W1 і W2) мають Prometheus-лічильники.
-4. **GCP Cloud Logging** — WARNING+ логи зберігаються, cost-control фільтр активний.
-5. **Structured JSON logging** — активовано у production: кожен рядок містить `timestamp`, `pid`, `request_id`, `sentry_trace_id`, `sentry_span_id`.
+3. **Інструментація в бізнес-логіці** — всі критичні операції (телеметрія, OTA, EWS, CoAP, тижневий якір) мають Prometheus-лічильники.
+4. **GCP Cloud Logging** — cost-control фільтр (WARNING+) заведено в terraform; доставку логів контейнерів не виміряно (Частина III).
+5. **Structured JSON logging** — активовано у production: `severity`, `timestamp`, `message` (у web-рядках — із `request_id` у дужках), `service`, `slot`, `pid`, а за активного спану — `sentry_trace_id` і `sentry_span_id`.
 6. **Grafana Alloy** — Kamal accessory скрейпить `/metrics` кожні 15s, пушить у Grafana Cloud через remote_write.
 
 ### Що залишилось (операційні задачі)
 
-1. **Grafana Cloud дашборди** — створити в Grafana Cloud UI: Sidekiq queues, Web3 RPC errors (⊕ знято ⚖️ 2026-12-13, §2.8), Telemetry ingest, Treasury.
-2. **Grafana Cloud алерти** — створити правила алертів: `web3_critical` > 100 (⊕ черги немає з W1), fraud rate > 0, RPC errors > 10/min (⊕ знято ⚖️ 2026-12-13, §2.8).
-3. **Notification channels** — налаштувати Email / PagerDuty у Grafana Cloud.
+Дашборд, правила й канал доставки вже в стеку (§2.9). ⛔ Руками в UI їх не створювати: правило поза IaC червонить `import.rb --verify`; зміна — правкою `deploy/grafana/**` та імпортом (`deploy/grafana/README.md`). Відкрите — [`00_07`](00_07_Action_Plan_Tracker) S2.4.
 
 ### Наступні кроки
 
 1. ✅ Prometheus Server — вирішено через Grafana Alloy → Grafana Cloud.
 2. ✅ Grafana — вирішено через Grafana Cloud SaaS.
 3. ✅ Alertmanager — вирішено через Grafana Cloud Alerting.
-4. 🟡 **Створити дашборди** — операційна задача в Grafana Cloud UI.
-5. 🟡 **Створити алерти** — операційна задача в Grafana Cloud UI.
+4. ✅ Дашборд і правила — у стеку з 2026-08-29, канал доставки — з 2026-08-30 (§2.9).
 
 ---
 

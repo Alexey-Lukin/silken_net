@@ -231,7 +231,7 @@ signer = Web3::OracleSigner.for(:anchor)   # LocalEnvSigner над ETHEREUM_ANCH
        │
        ▼
 balance = client.get_balance(signer.address)
-       │ balance < MIN_ANCHOR_BALANCE_WEI (0.01 ETH)?
+       │ balance < min_balance_wei (oracle_min_balance_eth, дефолт 0.01 ETH)?
        │   → anchor.update!(status: :failed) + raise   # resume з nonce — лише raise, рядок лишається :pending
        │
        ▼
@@ -292,18 +292,6 @@ return anchor   # EthereumAnchor (:sent → поллер доведе до :conf
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
-  },
-  {
-    "inputs": [
-      { "internalType": "uint256", "name": "index", "type": "uint256" }
-    ],
-    "name": "getRootAtIndex",
-    "outputs": [
-      { "internalType": "bytes32", "name": "root", "type": "bytes32" },
-      { "internalType": "uint256", "name": "timestamp", "type": "uint256" }
-    ],
-    "stateMutability": "view",
-    "type": "function"
   }
 ]
 ```
@@ -356,7 +344,7 @@ rescue Web3::NodeAnswer::Transport => e   # [INF.22] транспорт суди
 
 ### Double-Anchoring Guard
 
-**Проблема:** Якщо `client.transact()` відправив TX в мемпул Ethereum, але відповідь не дійшла (timeout), код маркує anchor як `:failed` і Sidekiq робить retry. На retry генерується новий `state_root` і відправляється нова TX. Обидві TX (з різними `state_root`) можуть підтвердитись на L1 (nonce, nonce+1), що призведе до двох state roots за один тиждень.
+**Проблема:** Якщо `client.transact()` відправив TX в мемпул Ethereum, але відповідь не дійшла (timeout), позначати anchor `:failed` не можна: retry згенерував би новий `state_root` і другу TX із сусіднім nonce, яку контракт ревертнув би (`MIN_ANCHOR_INTERVAL`), — газ і хибний `:failed`. Тому рядок лишається `:pending` (S6.7).
 
 **Рішення:** `anchor_to_l1!` перед генерацією нового `state_root` перевіряє `EthereumAnchor.in_flight`. Межа віку — `MIN_ANCHOR_INTERVAL` контракту (6 діб), і не обмежує вона лише `:pending` із `nonce`: його транзакція могла полетіти. `:pending` без `nonce` не транслювався ніколи, тож за межею це просто застарілий стан; `:sent` рахує вік від трансляції (`updated_at`), бо дослана сьогодні печатка створена ще минулого понеділка. ⊕ 2026-12-24 [ARCH.66]: доти межа дорівнювала періоду крона — чи побачить понеділок свій минулий рядок, вирішували секунди черги.
 
@@ -448,7 +436,7 @@ Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 
 - **Thread-safe:** кожен Sidekiq-потік отримує власний `Eth::Client` через `Thread.current`
 - **Кешування:** клієнт створюється один раз per-thread, перевикористовується для наступних викликів
-- **Fallback:** якщо `fallback:` не переданий (як у `StateAnchorService`) — `ENV.fetch` кидає `KeyError` при відсутній змінній (fail-fast поведінка)
+- **Без фолбека:** параметра `fallback:` немає — без змінної `ENV.fetch` кидає `KeyError`; запасного RPC для Ethereum не заведено, його роль тримає ретрай Sidekiq
 - **Reset:** `Web3::RpcConnectionPool.reset!` скидає всі кеші (використовується в тестах)
 
 ---
@@ -550,7 +538,7 @@ Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 ║    anchor_to_l1!:                                                    ║
 ║      ETH balance guard (>= 0.01 ETH)                                ║
 ║      Alchemy RPC → Ethereum Mainnet                                  ║
-║      storeStateRoot(bytes32, gas_limit:, max_fee:)                  ║
+║      storeStateRoot(bytes32, nonce:, gas_limit:)                    ║
 ║      EthereumAnchor.update!(status: :sent, tx_hash:)  [PostgreSQL] ║
 ║      Rails.logger.info "⚓ State Root anchored"                      ║
 ╚══════════════════════════════════════════════════════════════════════╝
@@ -588,7 +576,7 @@ L5  Rails Backend  ← Telemetry, Services, Workers (04_xx)
 | Що блокує | Причина |
 |-----------|---------|
 | Довіра того, хто читає дані збоку | Без L1 anchor система = Web2 БД без криптографічних гарантій |
-| Регуляторний D-MRV compliance | ISO 14064 / Verra VCS вимагають незмінного audit trail |
+| Lineage-бандл для аудитора ([`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline)) | Бандл збирається лише з `:confirmed`-якорів; самі ISO 14064 і Verra ланцюга не вимагають (розділ «Anchor-транспорт» нижче) |
 
 ---
 
@@ -597,7 +585,8 @@ L5  Rails Backend  ← Telemetry, Services, Workers (04_xx)
 ### Обов'язкові ENV (для деплою через Kamal)
 
 ```bash
-# Alchemy Ethereum Mainnet RPC
+# Alchemy Ethereum Mainnet RPC. Тестнет-слот: eth-sepolia-URL + WEB3_CHAIN_ENV=testnet,
+# інакше Security::Web3NetworkGuard не дасть процесу стартувати
 ALCHEMY_ETHEREUM_RPC_URL=https://eth-mainnet.g.alchemy.com/v2/YOUR_KEY
 
 # Oracle-гаманець для підпису L1 транзакцій
@@ -645,7 +634,7 @@ bin/rspec spec/services/ethereum/ spec/workers/ethereum_anchor_worker_spec.rb sp
 
 **Питання цієї таблиці не «які експлойти можливі», а «які повноваження ЛИШАЮТЬСЯ стояти після деплою, що кожне з них дає ОДНООСІБНО, і чи є подія, після якої воно мусить бути складене».** Підстава — не параноя, а спостереження: доказова вага системи стоїть проти **видовищного** супротивника (rogue MINTER · flash-loan · tamper), тоді як реалістичне захоплення протоколу є **адміністративним** — не зламом, а процедурою, виконаною тим, хто законно тримає важіль. Матриця ролей казала, ХТО що може (знято зрізом W1 — §Ієрархія Ролей розчиненої `05_03`, тег `pre-w1-cut-2026-12-04`); ця таблиця каже, що з цього **лишається назавжди**.
 
-⊕ **2026-12-04 — зріз W1** (⚖️ «П4 — W1», [`01_03 §4`](01_03_Node_Rulings)): контрактів SCC і Timelock у репо немає, mainnet-деплою не було. Їхні рядки нижче — датований запис тестнетного набору (Amoy 2026-09-01, Sepolia 2026-09-02; адреси — [`06_01 §DEPLOY-DAY`](06_01_Deployment_Kamal_Terraform) Фаза 2t), де `ADMIN_ADDRESS` — операторський EOA (`REQUIRE_SAFE_ADMIN` вимкнено), тож «Safe» у колонці тримача — розводка `Deploy.s.sol`, а не заведена кастодія. Ролі складає оператор через Timelock наприкінці кампанії разом із секретами ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131); після цього живими лишаються два рядки якоря. [⊕ 2026-12-21: складання не планується — ⚖️ «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_Node_Rulings)]: рядки тестнетного набору — датований запис, складання не планується; живих рядків — два якоря й ці записи. [⊕ 2026-12-21, пізніше: рядки тестнетного набору — у тегу `pre-05_03-dissolve-2026-12-21`; у таблиці — рядки якоря, серед них адмін Sepolia-якоря слоту canopy, решта набору — датованим абзацом під таблицею (⚖️ «П4 — крок 3, сторінка 05_03», [`01_03 §4`](01_03_Node_Rulings))]
+⊕ **2026-12-04 — зріз W1** (⚖️ «П4 — W1», [`01_03 §4`](01_03_Node_Rulings)): контрактів SCC і Timelock у репо немає, mainnet-деплою не було. У таблиці — повноваження над якорем, серед них адмін чинного Sepolia-якоря слоту canopy; решта тестнетного набору — датованим абзацом під нею, і складати ті ролі не планується (⚖️ «П4 — договір NaaS» Р3 · «П4 — крок 3, сторінка 05_03», [`01_03 §4`](01_03_Node_Rulings)).
 
 | Повноваження | Тримач | Що дає ОДНООСІБНО | Складається на події? |
 |---|---|---|---|
