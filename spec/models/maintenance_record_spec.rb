@@ -692,17 +692,18 @@ RSpec.describe MaintenanceRecord, type: :model do
       "maintenance_records_org_#{organization.id}_e#{organization.stream_epoch}"
     end
 
-    # ⚠️ Організація АВТОРА, не поліморфного `maintainable`: саме так стрічка
-    # скоупить обслуговування (`where(users: { organization_id: org.id })`). Дерево
-    # тут навмисне з ЧУЖОГО кластера — інакше приклад був би зелений і тоді, коли
-    # сигнал іде хибним шляхом, бо обидві організації збігалися б.
-    it "signals the organization of the record's AUTHOR, not of the maintainable" do
+    # ⚠️ Організація ЦІЛІ, не автора: саме так стрічка добирає обслуговування
+    # (`where(maintainable: [ org.trees, org.gateways ])`). Дерево тут навмисне з ЧУЖОГО
+    # кластера — інакше приклад був би зелений і тоді, коли сигнал іде хибним шляхом, бо
+    # обидві організації збігалися б.
+    it "signals the owner of the serviced tree, not the author's own organization" do
       author = create(:user)
-      foreign_tree = create(:tree, cluster: create(:cluster, organization: create(:organization)))
+      owner = create(:organization)
 
-      create(:maintenance_record, user: author, maintainable: foreign_tree)
+      create(:maintenance_record, user: author, maintainable: create(:tree, cluster: create(:cluster, organization: owner)))
 
-      expect(Turbo::StreamsChannel).to have_received(:broadcast_refresh_later_to)
+      expect(Turbo::StreamsChannel).to have_received(:broadcast_refresh_later_to).with(maintenance_stream_for(owner))
+      expect(Turbo::StreamsChannel).not_to have_received(:broadcast_refresh_later_to)
         .with(maintenance_stream_for(author.organization))
     end
 
@@ -715,16 +716,19 @@ RSpec.describe MaintenanceRecord, type: :model do
       record.update!(notes: "Follow-up inspection after the storm.")
 
       expect(Turbo::StreamsChannel).to have_received(:broadcast_refresh_later_to)
-        .with(maintenance_stream_for(record.user.organization)).at_least(:twice)
+        .with(maintenance_stream_for(record.maintainable.cluster.organization)).at_least(:twice)
     end
 
-    # `users.organization_id` nullable (платформений адмін створюється без орг.),
-    # тож гілка досяжна. `TurboStreams::Name.org` на `nil` кинув би `ArgumentError`,
-    # який власний `rescue` зʼїв би у WARN — гард робить цю тишу СВІДОМОЮ.
-    it "stays silent, and raises nothing, when the author has no organization" do
-      record = build(:maintenance_record, user: build(:user, organization: nil))
+    # `trees.cluster_id` nullable (дерево без кластера нічиє), тож гілка досяжна.
+    # `TurboStreams::Name.org` на `nil` кинув би `ArgumentError`, який власний `rescue`
+    # зʼїв би у WARN — гард робить цю тишу СВІДОМОЮ.
+    it "stays silent, and warns of nothing, when the tree stands in no cluster" do
+      allow(Rails.logger).to receive(:warn)
+      record = build(:maintenance_record, maintainable: build(:tree, cluster: nil))
 
-      expect { record.send(:broadcast_maintenance_signal) }.not_to raise_error
+      record.send(:broadcast_maintenance_signal)
+
+      expect(Rails.logger).not_to have_received(:warn)
       expect(Turbo::StreamsChannel).not_to have_received(:broadcast_refresh_later_to)
     end
 

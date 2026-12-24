@@ -51,7 +51,7 @@ RSpec.describe Organizations::Show do
   # голе число, без одиниці. Доти фікстура несла одиницю ВСЕРЕДИНІ значення («1234 SCC»), і пін шукав власний
   # вигаданий рядок: `StatCard` рендерить число й підпис у РІЗНИХ вузлах, тож така
   # послідовність не з'являється в розмітці ніколи, хай би що робив компонент.
-  let(:performance) { { total_trees: 42 } }
+  let(:performance) { { monitored_trees: 42 } }
   let(:html) { render_component(organization: org, clusters: clusters, performance: performance) }
 
   # [UI.6] Четверта посадка «права без переходу»: з рядка реєстру ведуть ДВІ дії, а
@@ -143,7 +143,7 @@ RSpec.describe Organizations::Show do
       expect(html).not_to include("Contracted Amount")
     end
 
-    it "renders total_trees count" do
+    it "renders the count of monitored trees" do
       expect(html).to include("42")
     end
   end

@@ -300,7 +300,8 @@ module Maintenance
         h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".metadata.heading") }
 
         div(class: "space-y-3 text-tiny font-mono") do
-          meta_row(t(".metadata.technician"), "#{@user&.first_name} #{@user&.last_name}")
+          meta_row(t(".metadata.technician"),
+                   @record.technician_name || t("trees.chronicle.templates.maintenance.unknown_technician"))
           # [I18N.1] `role_label`, не сирий enum: мітка поруч ПЕРЕКЛАДЕНА, тож
           # сире значення давало локалізований підпис із англійським токеном
           # у кожній із чотирьох мов. Дім деривації — `User::ROLE_LABEL_SCOPE`.

@@ -291,6 +291,12 @@ RSpec.describe DeviceEventWorker do
         .and change { counted("unknown_device") }.by(1)
         .and change { counted("device_event_rejected") }.by(0)
     end
+
+    # Старіший демон на анкері форми UID не судить, а нульового байта Postgres не приймає: така джоба ходила б у
+    # повторах, а не закривалась одразу.
+    it "takes a UID no Queen can carry for a stranger instead of retrying it" do
+      expect { perform(valid_payload, uid: "SNET\u0000Q") }.to change { counted("unknown_device") }.by(1)
+    end
   end
 
   # ⛔ [SILENCE-1 / ARCH.109] НОСІЙ присуду «канал живості пише лише той, хто почув

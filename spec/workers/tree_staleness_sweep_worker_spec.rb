@@ -303,7 +303,7 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
     end
 
     # 🔴 Обидві історії тримали кластер темним без кінця: вкрадене дерево повістки не діставало ніколи.
-    { "губить кожен другий годинний флаш" => [ 80.minutes, 40.minutes, 20 ],
+    { "озивається раз на дві години" => [ 80.minutes, 40.minutes, 20 ],
       "мовчить щоночі по чотирнадцять годин" => [ 10.hours, 14.hours, 3 ] }.each do |story, (heard_for, silent_for, cycles)|
       it "Королева, що #{story}, сторожа дерев не вимикає" do
         gateway = queen(last_seen_at: Time.current)

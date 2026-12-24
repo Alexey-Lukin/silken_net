@@ -237,6 +237,16 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         expect(TelemetryUnpackerService).not_to have_received(:call)
       end
 
+      # Демон на анкері — окремий образ: старший за перевірку форми, він кладе в чергу UID просто з датаграми. Нульового
+      # байта Postgres не приймає, і джоба з ним падала б у повторах 16 годин — на кожну чужу датаграму.
+      it "takes a UID no Queen can carry for a stranger instead of retrying it" do
+        encoded = Base64.strict_encode64(encrypt_payload("TEST", key_record.binary_key))
+        metric = SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL
+
+        expect { described_class.new.perform(encoded, "10.0.0.1", "SNET\u0000Q") }
+          .to change { metric.get(labels: { status: "unknown_device" }) }.by(1)
+      end
+
       it "returns early for unknown source" do
         encoded = Base64.strict_encode64("garbage" * 10)
 

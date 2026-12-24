@@ -158,7 +158,7 @@ RSpec.describe "Листи про мовчанку за добами", type: :wo
 
   # Кожен обрив, довший за вікно живості, — власна тривога: затримки на мерехтіння немає.
   { 1 => 12, 2 => 12 }.each do |queens, per_day|
-    it "губить кожен другий годинний флаш (Королев: #{queens})" do
+    it "озивається раз на дві години (Королев: #{queens})" do
       (gateway, trees), *living = fleet(queens)
 
       flickering = day(step: 1.hour) do |hour|

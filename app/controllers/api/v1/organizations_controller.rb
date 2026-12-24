@@ -41,7 +41,7 @@ module Api
         @clusters = @organization.clusters
 
         @performance = {
-          total_trees: @organization.cached_trees_count
+          monitored_trees: @organization.cached_trees_count
           # ⊕ [DOC-T.131 · W1] `carbon_minted` (ARCH.103) знято разом із мінтом.
         }
 

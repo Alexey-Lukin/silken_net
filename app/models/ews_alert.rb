@@ -413,8 +413,12 @@ class EwsAlert < ApplicationRecord
   # питає це поруч із відкритою тривогою: без паузи наступний прохід, пульс чи кадр вертав би її — новим листом і без
   # виконавця. ⛔ Подій (пожежа, укус пса) сюди не водити: друга за добу зникла б мовчки.
   # ⚠️ Доба — вибір машини (2026-12-24), не присуд founder-а (`06_08 §1.3`).
+  # Без імені буває й людське закриття — записом, який правив ще хтось; його виказує ключ у журналі.
   REMINDER_INTERVAL = 24.hours
-  scope :closed_by_person_lately, ->(now = Time.current) { where(resolved_at: (now - REMINDER_INTERVAL)..).where.not(resolved_by: nil) }
+  scope :closed_by_person_lately, ->(now = Time.current) {
+    where(resolved_at: (now - REMINDER_INTERVAL)..)
+      .where("ews_alerts.resolved_by IS NOT NULL OR ews_alerts.resolution_log -> -1 ->> 'key' = 'maintenance_restored'")
+  }
 
   # [ARCH.110] РЕЄСТР причин cluster-level Field-Audit, розділений ОДНИМ питанням:
   # чи цей алерт СТВЕРДЖУЄ, що кластера не чути.

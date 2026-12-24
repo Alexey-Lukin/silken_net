@@ -11,6 +11,6 @@ class IndexEwsAlertsOnNotificationPending < ActiveRecord::Migration[8.1]
   def change
     add_index :ews_alerts, :created_at, where: "notification_pending",
                                         name: "index_ews_alerts_on_created_at_notification_pending",
-                                        algorithm: :concurrently
+                                        algorithm: :concurrently, if_not_exists: true
   end
 end

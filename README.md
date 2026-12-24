@@ -38,7 +38,7 @@ Software choices are judged against a trillion trees (10¹²): one that is fine 
 
 Node firmware: C and mruby on the STM32WLE5. Server: Ruby on Rails, PostgreSQL/PostGIS, Sidekiq. Ethereum contract: Solidity. Calculations and CAD: Python and .NET. The node is designed for plain LoRa; LoRaWAN on the node is put off until the first frame gets through, not rejected. The gateway is a paper design, and the node has no complete schematic yet.
 
-No board is needed to check the firmware: `make -C firmware/test` runs its tests on a computer, and CI runs the logger image on [a software model of the chip](tools/firmware/virtual_board/README.md), which is not proof on silicon. Layer by layer: the system map on [the wiki's first page](https://github.com/Alexey-Lukin/silken_net/wiki).
+No board is needed to check the firmware: `make -C firmware/test` runs its tests on a computer ([what to install first](CONTRIBUTING.md#getting-the-code)), and CI runs the logger image on [a software model of the chip](tools/firmware/virtual_board/README.md), which is not proof on silicon. Layer by layer: the system map on [the wiki's first page](https://github.com/Alexey-Lukin/silken_net/wiki).
 
 ---
 
@@ -157,7 +157,7 @@ SilkenNet is **mission-first and defensive-publication-first**: we deliberately 
 |------|---------|------|
 | **Code** (backend / firmware / tooling / IaC) | **GNU AGPL-3.0-or-later** — per-file SPDX | [`LICENSE`](LICENSE) |
 | **Smart contracts** (`contracts/*.sol`) | **MIT** — per-file SPDX (on-chain composability and audit tooling) | [`LICENSE`](LICENSE) |
-| **Hardware** (PCB design; the gyroid anchor and EBFC designs, now cut from the product) | **CERN-OHL-S-2.0** | [`LICENSE-HARDWARE.txt`](LICENSE-HARDWARE.txt) |
+| **Hardware** (node, capsule, fixture and PCB design, the retired gyroid anchor and EBFC included: drawings, laser files, gerbers) | **CERN-OHL-S-2.0** | [`LICENSE-HARDWARE.txt`](LICENSE-HARDWARE.txt) |
 | **Documentation** (`docs/**`) | **CC-BY-SA-4.0** | [`LICENSE-DOCS.txt`](LICENSE-DOCS.txt) |
 
 - **Patent non-assertion pledge.** We neither file nor assert patents; the first design (fuel cell, gyroid anchor, radio network) is published as a defensive disclosure — [`docs/protocols/anchor/defensive_disclosure.md`](docs/protocols/anchor/defensive_disclosure.md); today's node is covered only by this public repository.

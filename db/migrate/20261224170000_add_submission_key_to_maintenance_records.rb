@@ -8,14 +8,13 @@
 #
 # Порожній — у машинних записів (провізія, завод) і наявних рядків: унікальність порожніх не порівнює.
 #
-# Поза транзакцією, бо `concurrently` інакше не вміє. Прогін, перерваний на індексі, повторюється
-# (`if_not_exists` пропустить колонку), але спершу зніми рукою INVALID-індекс, який він лишив: імʼя зайняте,
-# і другий `add_index` упаде.
+# Поза транзакцією, бо `concurrently` інакше не вміє. Перерваний прогін просто повторюється: готове пропустить
+# `if_not_exists`, а недобудований індекс знесе й збудує наново StrongMigrations (`remove_invalid_indexes`).
 class AddSubmissionKeyToMaintenanceRecords < ActiveRecord::Migration[8.1]
   disable_ddl_transaction!
 
   def change
     add_column :maintenance_records, :submission_key, :string, limit: 64, if_not_exists: true
-    add_index :maintenance_records, %i[user_id submission_key], unique: true, algorithm: :concurrently
+    add_index :maintenance_records, %i[user_id submission_key], unique: true, algorithm: :concurrently, if_not_exists: true
   end
 end

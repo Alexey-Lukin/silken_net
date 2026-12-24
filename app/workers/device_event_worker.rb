@@ -59,7 +59,9 @@ class DeviceEventWorker
   class Rejected < StandardError; end
 
   def perform(encoded_payload, gateway_uid)
-    gateway = Gateway.find_by(uid: gateway_uid.to_s.strip.upcase)
+    # Форму UID питаємо й тут — чому, каже `UnpackTelemetryWorker#perform`.
+    uid = gateway_uid.to_s.strip.upcase
+    gateway = Gateway.find_by(uid: uid) if uid.match?(CoapServerPdu::GATEWAY_UID)
     unless gateway
       # UID поза реєстром кладе будь-хто, тож мітка — без правила. Рядка тут немає свідомо: подія їде слідом за батчем
       # того самого флашу, і Королеву, якої бракує в реєстрі, вже назвав він.

@@ -91,6 +91,15 @@ class MaintenanceRecord < ApplicationRecord
     self.class.action_type_label(action_type)
   end
 
+  # Імʼя автора для екранів власника заліза. Свого без імені впізнають за адресою, а чужий (super_admin, що
+  # перемкнувся) і стертий за GDPR дістають `nil`: `full_name` віддав би клієнтові чужу пошту (скіл `backend` #27).
+  def technician_name
+    return if user.nil?
+    return user.full_name if user.organization_id == maintainable&.cluster&.organization_id
+
+    [ user.first_name, user.last_name ].compact_blank.join(" ").presence
+  end
+
   # Рік, набраний двома цифрами, приходить як 0026, а журнал друкує той самий «24.12.26». Межа стала:
   # валідації біжать на кожне збереження, і ковзна зробила б старі записи незасвідчуваними.
   EARLIEST_VISIT = Time.utc(2000)
@@ -528,12 +537,12 @@ private
 # заміна контейнера тягла б locale-залежний payload у стрім, спільний для всіх
 # глядачів організації (`04_04 §8.1б`).
 #
-# ⚠️ Організація береться від АВТОРА запису, і це не довільний вибір: стрічка
-# скоупить обслуговування саме так (`where(users: { organization_id: org.id })`).
-# Поліморфний `maintainable` дав би ІНШУ множину — тобто сигнал, що не збігається
-# з тим, що сторінка показує. Береться org-ЗАПИС, бо імʼя несе `stream_epoch`.
+# ⚠️ Організація — ЦІЛІ, не автора: стрічка добирає обслуговування саме так
+# (`where(maintainable: [ org.trees, org.gateways ])`). За автором сигнал ішов би
+# домівці того, хто працював на чужому залізі, а власник його не чув би.
+# Береться org-ЗАПИС, бо імʼя несе `stream_epoch`.
 def broadcast_maintenance_signal
-  owner = user&.organization
+  owner = maintainable.cluster&.organization
   # Fail-closed без тиші: `TurboStreams::Name.org` на `nil` кинув би `ArgumentError`,
   # який власний `rescue` нижче зʼїв би у WARN — рядок лишився б німим так само,
   # лише без сліду.

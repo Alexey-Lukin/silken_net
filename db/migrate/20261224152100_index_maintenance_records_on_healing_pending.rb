@@ -9,6 +9,6 @@ class IndexMaintenanceRecordsOnHealingPending < ActiveRecord::Migration[8.1]
   def change
     add_index :maintenance_records, :updated_at, where: "healing_pending",
                                                  name: "index_maintenance_records_on_updated_at_healing_pending",
-                                                 algorithm: :concurrently
+                                                 algorithm: :concurrently, if_not_exists: true
   end
 end
