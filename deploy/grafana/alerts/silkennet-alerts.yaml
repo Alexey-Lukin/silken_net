@@ -1357,9 +1357,11 @@ groups:
       # -----------------------------------------------------------------------
       # P2: Telemetry volume наближається до scale-порога (E.37). Row-count-
       # тригер «>100M рядків/міс» інакше СЛІПИЙ: метрика per-row існує давно,
-      # але дивитись на неї проти порога не було кому. warn на 30M/30d — рано
+      # але дивитись на неї проти порога не було кому. warn на темпі 30M/міс — рано
       # достатньо, щоб ⚖️-рішення (ClickHouse/Timescale Cloud/pg_partman;
       # TimescaleDB-extension на Cloud SQL недоступний) не приймалось у пожежі.
+      # Вікно й поріг — 14 діб і 14M, а не 30 і 30M: довше Free-план метрик не тримає
+      # (06_03 §2.9), і [30d] рахувало б ті самі 14 діб проти місячного порога.
       # -----------------------------------------------------------------------
       - uid: sn-alert-telemetry-volume-approaching
         title: "ℹ️ Telemetry volume approaching scale threshold (E.37)"
@@ -1369,7 +1371,7 @@ groups:
             relativeTimeRange: { from: 600, to: 0 }
             datasourceUid: ${DATASOURCE_UID}
             model:
-              expr: sum by (slot) (increase(silkennet_telemetry_processed_total[30d]))
+              expr: sum by (slot) (increase(silkennet_telemetry_processed_total[14d]))
               refId: A
           - refId: B
             datasourceUid: "__expr__"
@@ -1385,7 +1387,7 @@ groups:
               refId: C
               expression: B
               conditions:
-                - evaluator: { params: [30000000], type: gt }
+                - evaluator: { params: [14000000], type: gt }
                   operator: { type: and }
                   query: { params: [B] }
                   reducer: { params: [], type: last }
@@ -1393,7 +1395,7 @@ groups:
         execErrState: Error
         for: 1h
         annotations:
-          summary: "Телеметрія: {{ $values.B.Value | printf \"%.0f\" }} рядків за 30 днів (>30M) — RANGE-партиції ще тримають, час планувати scale-двигун."
+          summary: "Телеметрія: {{ $values.B.Value | printf \"%.0f\" }} рядків за 14 днів (>14M, темп понад 30M/міс) — RANGE-партиції ще тримають, час планувати scale-двигун."
           description: "Поріг E.37 (~100M/міс) наближається. Native RANGE + pruning покривають і більше — реальний driver рішення = compression/OLAP-latency. Дія: відкрити ⚖️ E.37 (ClickHouse vs Timescale Cloud vs pg_partman; Cloud SQL extension-шлях закритий). 04_01 §0."
           runbook_url: "docs/04_01_Data_Models_and_Entities.md"
         labels:

@@ -74,7 +74,7 @@ RSpec.describe "Grafana alert rules ↔ Prometheus registry consistency" do # ru
 # [S2.4] Ruler API ЗБЕРІГАЄ правило, чиє data-вікно Mimir потім ВІДМОВИТЬСЯ рахувати:
 # ліміт 11 000 точок/серію при step 15s = стеля ~45 год на relativeTimeRange. Три правила
 # (8d/1w/30d) імпортувались зеленими і падали в DatasourceError на першій оцінці. Довгий
-# lookback — робота PromQL (`increase(x[30d])` — серверний range vector), не вікна
+# lookback — робота PromQL (`increase(x[14d])` — серверний range vector), не вікна
 # запиту: вузол `reduce` (гейт нижче) читає одну останню точку. 86400 (24h = 5 760 точок) —
 # найбільше живе вікно, запас ~2× до стелі.
 it "no alert query window exceeds 24h (Mimir 11k-points resolution ceiling)" do
@@ -88,6 +88,23 @@ it "no alert query window exceeds 24h (Mimir 11k-points resolution ceiling)" do
   expect(oversized).to be_empty,
     "вікно запиту цих правил перевищить Mimir-ліміт точок — lookback має жити " \
     "в PromQL-виразі, не в relativeTimeRange: #{oversized.join(", ")}"
+end
+
+# 🔴 [E.37, 2026-12-24] Вікно виразу не сміє бути довшим за збережене. Free-план Grafana Cloud
+# тримає метрики 14 діб (`06_03 §2.9` 📏), а `increase(x[30d])` відсутніх 16 діб не добудовує:
+# правило E.37 рахувало б два тижні проти місячного порога й заговорило б на ≈ 64M рядків на
+# місяць замість 30M. ⚠️ Стеля: судиться число в дужках, а не те, скільки стек справді тримає.
+it "no PromQL window looks back further than the 14-day metrics retention" do
+  seconds = { "s" => 1, "m" => 60, "h" => 3600, "d" => 86_400, "w" => 604_800 }
+  exprs = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map do |group|
+    group.fetch("rules").flat_map { |rule| rule.fetch("data").filter_map { |d| d.dig("model", "expr") } }
+  end
+  exprs.concat(REPO_ROOT.glob("deploy/grafana/dashboards/*.json").map(&:read))
+  windows = exprs.flat_map { |expr| expr.scan(/\[(\d+)([smhdw])\b/) }
+  expect(windows).not_to be_empty, "жодного вікна не знайдено — регекс осліп"
+
+  too_long = windows.select { |count, unit| count.to_i * seconds.fetch(unit) > 14 * 86_400 }.map(&:join)
+  expect(too_long).to be_empty, "вікна довші за збережені 14 діб: #{too_long.join(', ')}"
 end
 
 # [S2.4 · ТРЕТІЙ клас «stored ≠ evaluates», виміряно на живому canopy 2026-09-03]
