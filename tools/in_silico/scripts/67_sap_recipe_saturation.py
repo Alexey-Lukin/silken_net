@@ -36,7 +36,7 @@ revision is read against.
       1995, Table 1 — natural stands; the fertilized plot is excluded); nitrate at the mid of the range read off the Scots pine sap figure (Henriksson 2012); malic
       acid not measured but SOLVED — the amount whose KOH to pH 5.75 (selected reading, 25 °C) makes exactly that
       potassium. Same questions as Q6: base, potassium total, ionic strength, buffer capacity.
-  Q8  THE BROADLEAF POINT (⚖️ founder 2026-10-18) — a model input for 85's broadleaf and oak anchor parts, NOT a
+  Q8  THE BROADLEAF POINT (⚖️ founder 2026-10-18) — a model input for the broadleaf and oak anchor parts, NOT a
       wet-test recipe. The same rule as Q7 on European beech sap from the bottom of the stem (Glavac et al. 1990,
       a stand whose methods name no fertilization or liming, medians of five trees on 26 dates read off its
       figures): Ca and Mg at the geometric mid of the dated medians, pH at their median; organic acids are not
@@ -126,7 +126,7 @@ POINT_2026_09_17_MM = {"malic": 2.2, "oxalic": 0.0, "kno3": 3.2, "cacl2": 1.0, "
 # for. Kept because Q6 prices it and the revision's price is read against it — never the live recipe again.
 #
 # ── The LIVE ratified point (⚖️ founder 2026-10-18) — canon 01_02 §2.1 specifies it, test_doc_cache_sync pins the
-# table to Q7, and 85 imports it by this name. Its ions stand on MEASUREMENTS, kept here in the units the source
+# table to Q7. Its ions stand on MEASUREMENTS, kept here in the units the source
 # prints so the mM are derived, never typed: Norway spruce sap displaced from the BOTTOM OF THE STEM (the anchor
 # sits at the trunk base), Dambrine et al. 1995, Plant Soil 168–169:233–241, doi:10.1007/BF00029333, Table 1 — the
 # «bottom of the stem» rows, read from the page image, EXCEPT the fertilized plot: years of complete nutrient solution
@@ -166,7 +166,7 @@ RATIFIED_PH = {"setpoint": (5.75, ("coin", "accelerated")), "side_series": (4.5,
 # Q1–Q5 keep pricing the TESTS bands the verdicts replaced.
 RATIFIED_T_C = {"coin": (20.0, 25.0), "accelerated": (40.0,)}
 #
-# ── Q8, the BROADLEAF point (⚖️ founder 2026-10-18) — a MODEL INPUT for 85's broadleaf and oak anchor parts, never a
+# ── Q8, the BROADLEAF point (⚖️ founder 2026-10-18) — a MODEL INPUT for the broadleaf and oak anchor parts, never a
 # wet-test recipe: the coin and the corrosion tests stay on the pine point above. Same rule as Q7: the bottom of the
 # stem, an unfertilized stand, the geometric mid of the measured range, malic acid solved from potassium. Source: European
 # beech (Fagus sylvatica), Glavac, Koenies & Ebben 1990, New Phytol. 116:47–54, doi:10.1111/j.1469-8137.1990.tb00509.x
@@ -199,8 +199,8 @@ BEECH_TRUNK_BASE_MEDIANS = {   # date: (Ca mg/L · Fig 2, Mg mg/L · Fig 4, K mg
 BEECH_SOURCE = ("Glavac V., Koenies H., Ebben U. 1990, New Phytol. 116:47-54, doi:10.1111/j.1469-8137.1990.tb00509.x, "
                 "Figs 2, 4, 7, 10 — Fagus sylvatica, lowest trunk segment, medians of five trees per date, read off the "
                 "page images")
-# The read-off error of one dated median off those figures (2026-10-18) — its one home: 85's flip control judges each
-# threshold against it, and the docs that quote it are pinned to it.
+# The read-off error of one dated median off those figures (2026-10-18) — its one home: beech_range_readings() moves
+# each end by it, and the docs that quote it are pinned to it.
 BEECH_READ_OFF_ERROR = {"Ca_mg_l": 2.0, "Mg_mg_l": 0.3, "K_mg_l": 2.0, "pH": 0.03}
 BEECH_ACID_DATES = ("1989-05-25", "1989-07-06", "1989-07-20")   # the paper's own named low-pH dates (p. 52)
 BEECH_LOWEST_TREE_PH = 3.81    # Fig. 10, the lowest whisker (6 Jul 1989), read off
@@ -961,54 +961,28 @@ def beech_nitrate_mm(reading: int | None = None) -> dict:
             for d, (n1, n2, s1, s2) in BEECH_TRUNK_BASE_NITRATE.items()}
 
 
-def broadleaf_k_total(malic: float, kno3: float, cacl2: float | None = None, ph: float | None = None) -> float:
+def broadleaf_k_total(malic: float, kno3: float) -> float:
     """Potassium total (mM) of the Q8 point at a malic acid and a KNO3: the KOH to BROADLEAF_PH (selected reading,
-    POINT_SOLVE_T_C) plus the KNO3 — the nitrate on potassium, as in revised_point(). 85's flip control can also set
-    the CaCl2 and the pH (default: the point's)."""
-    p = {**BROADLEAF_POINT_MM, "malic": malic, "kno3": kno3} | ({} if cacl2 is None else {"cacl2": cacl2})
-    ph = BROADLEAF_PH if ph is None else ph
-    return speciate(model_for(SC["selected"], POINT_SOLVE_T_C), totals_mm(p), ph).base_mol_l / MM + kno3
+    POINT_SOLVE_T_C) plus the KNO3 — the nitrate on potassium, as in revised_point()."""
+    p = {**BROADLEAF_POINT_MM, "malic": malic, "kno3": kno3}
+    return speciate(model_for(SC["selected"], POINT_SOLVE_T_C), totals_mm(p), BROADLEAF_PH).base_mol_l / MM + kno3
 
 
-def broadleaf_malic_solved(k_range_mg_l: tuple[float, float] | None = None, kno3: float | None = None,
-                           cacl2: float | None = None, ph: float | None = None) -> float:
+def broadleaf_malic_solved() -> float:
     """The Q8 malic solve (mM): the malic acid whose KOH to BROADLEAF_PH, with the KNO3, gives the geometric mid of the
-    dated beech potassium medians. By default the point's own solve; 85's flip control passes the potassium range's
-    ends (mg/L) after it has moved a dated median, and can set the KNO3, the CaCl2 and the pH."""
+    dated beech potassium medians."""
     k = [r[2] for r in BEECH_TRUNK_BASE_MEDIANS.values()]
-    lo, hi = (min(k), max(k)) if k_range_mg_l is None else k_range_mg_l
-    k_mid = math.sqrt(lo * hi) / MOLAR_G["K"]
-    kno3 = BROADLEAF_POINT_MM["kno3"] if kno3 is None else kno3
-    return brentq(lambda x: broadleaf_k_total(x, kno3, cacl2, ph) - k_mid, 0.01, 5.0, xtol=1e-9)   # no acid: pH 5.95 would need a negative base
-
-
-def broadleaf_rederived(shift: dict | None = None, kno3: float | None = None, rounded: bool = True) -> tuple[dict, float]:
-    """Q8's point (mM) and pH re-derived by broadleaf_point()'s rule after moving dated medians — 85's flip control.
-    `shift` maps (date, column) — "Ca_mg_l", "K_mg_l" or "pH" — to what is added to that date's median; the ranges'
-    ends and the pH median are then taken afresh over every date, so a moved end stops being the end once it passes
-    the next value. `kno3` replaces the point's nitrate. `rounded` keeps the rule's roundings (two significant figures
-    for the CaCl2 mid and the malate, the pH median on the transcription's 0.01 grid); False leaves them continuous.
-    MgSO4 stays the point's."""
-    col = {"Ca_mg_l": 0, "K_mg_l": 2, "pH": 3}
-    rows = {d: list(r) for d, r in BEECH_TRUNK_BASE_MEDIANS.items()}
-    for (date, c), v in (shift or {}).items():
-        rows[date][col[c]] += v
-    ca, k = [r[0] for r in rows.values()], [r[2] for r in rows.values()]
-    ph = float(np.median([r[3] for r in rows.values() if r[3] is not None]))
-    sig = _sig2 if rounded else float
-    ph = round(ph, 2) if rounded else ph
-    cacl2 = sig(math.sqrt(min(ca) * max(ca)) / MOLAR_G["Ca"])
-    kno3 = BROADLEAF_POINT_MM["kno3"] if kno3 is None else kno3
-    malic = sig(broadleaf_malic_solved((min(k), max(k)), kno3, cacl2, ph))
-    return {**BROADLEAF_POINT_MM, "malic": malic, "kno3": kno3, "cacl2": cacl2}, ph
+    k_mid = math.sqrt(min(k) * max(k)) / MOLAR_G["K"]
+    kno3 = BROADLEAF_POINT_MM["kno3"]
+    return brentq(lambda x: broadleaf_k_total(x, kno3) - k_mid, 0.01, 5.0, xtol=1e-9)   # no acid: pH 5.95 would need a negative base
 
 
 def beech_range_readings() -> list[dict]:
     """Every reading of the dated beech range behind Q8 within its read-off error (BEECH_READ_OFF_ERROR): the END of
     each ion's range — its lowest and its highest dated median — moved by −e, 0 or +e, independently over the three
     ions, 3⁶ readings of {ion: (lo, hi)} in mM. The END moves, not the one date that carries it: with every dated
-    median read within ±e, the true extreme lies within ±e of the read one, so this envelope also holds 85's flip
-    control, which moves one median at a time and re-takes the extremes (one move there can stop at the next date)."""
+    median read within ±e, the true extreme lies within ±e of the read one, so this envelope also holds any one
+    median moved within ±e with the extremes taken afresh (such a move can stop at the next date)."""
     per_ion = {}
     for i, ion in enumerate(("Ca", "Mg", "K")):
         vals = [r[i] for r in BEECH_TRUNK_BASE_MEDIANS.values()]
@@ -1045,7 +1019,7 @@ def crown_twig_readings() -> dict:
     the lowest month would lift the mid one-sidedly), each with its side of the point under every reading; which
     months fall outside the range of the dated beech medians, and whether the month's ± 1 SD covers Q8's mid; for
     Schneider, where its nitrate range lies against the dated beech nitrate and its mid. Built in main(), never inside
-    broadleaf_point(), so none of its asserts sits on 85's path. CAN catch a re-transcribed mean that crosses the beech
+    broadleaf_point(), so none of its asserts can stop the point itself. CAN catch a re-transcribed mean that crosses the beech
     range or the point's mid, an SD labelled «upper arm only» on a bar that does not reach the axis (or a bar that does,
     left unlabelled), and a count or a side that holds only on the nominal medians; CANNOT make crown twigs the trunk
     base, one season's monthly MEANS a series of dated medians, or the beech-and-spruce nitrate a beech number. The
@@ -1172,7 +1146,7 @@ def crown_twig_readings() -> dict:
 
 
 def broadleaf_point() -> dict:
-    """Q8 — the broadleaf point (⚖️ founder 2026-10-18), 85's input for the broadleaf and oak anchor parts. Asserts that
+    """Q8 — the broadleaf point (⚖️ founder 2026-10-18), the model input for the broadleaf and oak anchor parts. Asserts that
     BROADLEAF_POINT_MM and BROADLEAF_PH ARE their derivation from the beech medians: Ca and Mg at the geometric mid of
     the dated medians' range (two significant figures), pH at the median of the dated pH medians, nitrate at the
     geometric mid of the dated nitrate of the 1993 figures (two significant figures; balanced by K, as pine's), and the
@@ -1485,8 +1459,8 @@ def main() -> int:
           f"K+ ×{q7['against_point_2026_09_17_setpoint']['potassium_total_ratio']}; malic solved "
           f"{q7['measured']['malic_solved_mM']} mM")
     q8 = broadleaf_point()
-    q8["crown_twig_readings"] = crown_twig_readings()   # built here, off 85's path through broadleaf_point()
-    banner("Q8 — the broadleaf point (⚖️ 2026-10-18; beech trunk base — 85's broadleaf and oak parts, no wet test)")
+    q8["crown_twig_readings"] = crown_twig_readings()   # built here, not inside broadleaf_point()
+    banner("Q8 — the broadleaf point (⚖️ 2026-10-18; beech trunk base — broadleaf and oak anchor parts, no wet test)")
     c8 = q8["conditions"]["setpoint"]
     print(f"  recipe {q8['recipe_mM']} at pH {c8['ph']}: KOH {c8['base_koh_mM'][0]:.3f}–{c8['base_koh_mM'][1]:.3f} mM; "
           f"I {c8['ionic_strength_mol_l'][1] * 1e3:.2f} mM; β(25 °C) {c8['buffer_capacity_mM_per_pH_25c']:.3f} mM/pH")
