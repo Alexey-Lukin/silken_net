@@ -6,12 +6,15 @@ module Trees
     # All data must be pre-loaded in the controller — no fallback queries.
     # @param tree [Tree] must respond to :did, :status, :current_stress
     # @param latest_log [TelemetryLog, nil] pre-loaded latest telemetry
+    # @param active_alerts [Array<EwsAlert>] незакриті тривоги дерева, спершу критичні; без дефолту — забута проводка
+    #   читалась би як «тривог немає»
     # @param maintenance_history [Array<MaintenanceRecord>] pre-loaded records (includes :user)
-    def initialize(tree:, latest_log:, maintenance_history:)
+    def initialize(tree:, latest_log:, active_alerts:, maintenance_history:)
       raise ArgumentError, "tree must respond to :did" unless tree.respond_to?(:did)
 
       @tree = tree
       @latest_log = latest_log
+      @active_alerts = active_alerts
       @family = @tree.tree_family
       @maintenance_history = maintenance_history
       @hardware_key = @tree.hardware_key
@@ -20,6 +23,7 @@ module Trees
     def view_template
       div(class: "space-y-10") do
         render_header
+        render_active_alerts if @active_alerts.any?
 
         div(class: "grid grid-cols-1 xl:grid-cols-3 gap-8") do
           # ЛІВИЙ КОНТУР: Телеметрія вузла та Графіки
@@ -77,6 +81,31 @@ module Trees
       end
     end
 
+    # Перше, що треба знати про дерево, — чи на ньому тривога. Дуга стресу цього не каже: без виміру вона не малюється.
+    def render_active_alerts
+      critical = @active_alerts.any?(&:severity_critical?)
+
+      section(aria_labelledby: "tree-alerts",
+              class: tokens("p-6 border bg-gaia-surface space-y-3",
+                            "border-status-danger-accent": critical, "border-status-warning-accent": !critical)) do
+        h3(id: "tree-alerts",
+           class: tokens("text-tiny uppercase tracking-widest",
+                         "text-status-danger-accent": critical, "text-status-warning-accent": !critical)) { t(".headings.active_alerts") }
+        @active_alerts.each do |alert|
+          div(class: "flex flex-wrap items-baseline justify-between gap-3 font-mono text-compact") do
+            a(
+              href: alert_path(alert),
+              class: "text-gaia-text-strong underline underline-offset-4 hover:text-gaia-primary-strong transition-colors " \
+                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong"
+            ) { TreeChronicle::TextFormatter.alert_title(alert) }
+            span(class: "text-gaia-text-muted") do
+              "#{TreeChronicle::TextFormatter.alert_severity_label(alert)} · #{moment_label(alert.occurred_at, zone: @tree.cluster&.time_zone)}"
+            end
+          end
+        end
+      end
+    end
+
     def render_biometric_panel
       div(class: "p-8 border border-gaia-border bg-gaia-surface-sunken") do
         h3(class: "text-tiny uppercase tracking-[0.4em] text-gaia-text-muted mb-10") { t(".headings.biometrics") }
@@ -123,7 +152,6 @@ module Trees
             # стану «не виміряно» вже збудовано сайтом 1 того ж пункту.
             metric_row(t(".biometrics.stress_index"),
                        measured_percent(@tree.current_stress, precision: 1),
-                       danger: @tree.under_threat?,
                        unmeasured: @tree.current_stress.nil?)
           end
         end
@@ -233,18 +261,17 @@ module Trees
     # --- HELPERS ---
 
     # [ARCH.84] Третій стан — `unmeasured` — дзеркалив `Contracts::Show#metric_row` (знято з договором NaaS, ARCH.123)
-    # (той самий пункт, сайт 1): «не виміряно» мусить бути відрізнимим і від норми,
-    # і від тривоги, інакше воно читається як виміряне добре.
-    def metric_row(label, value, sub: nil, danger: false, unmeasured: false)
+    # (той самий пункт, сайт 1): «не виміряно» мусить бути відрізнимим від норми, інакше воно
+    # читається як виміряне добре. Тривогу ці рядки не несуть — вона стоїть над ними.
+    def metric_row(label, value, sub: nil, unmeasured: false)
       div(class: "flex justify-between items-end border-b border-gaia-border pb-2") do
         div do
           p(class: "text-mini text-gaia-text-muted uppercase") { label }
           p(class: "text-micro text-gaia-text-subtle font-mono") { sub } if sub
         end
         span(class: tokens("text-lg font-mono",
-                           "text-status-danger-accent": danger,
-                           "text-status-warning-accent": unmeasured && !danger,
-                           "text-gaia-text-strong": !danger && !unmeasured)) { value }
+                           "text-status-warning-accent": unmeasured,
+                           "text-gaia-text-strong": !unmeasured)) { value }
       end
     end
 
@@ -276,8 +303,8 @@ module Trees
           cx: "112", cy: "112", r: "88",
           class: tokens(
             "fill-none stroke-[3] transition-all duration-1000",
-            "stroke-status-danger-accent animate-pulse": @tree.under_threat?,
-            "stroke-gaia-primary-strong": !@tree.under_threat?
+            "stroke-status-danger-accent animate-pulse": @active_alerts.any?,
+            "stroke-gaia-primary-strong": @active_alerts.empty?
           ),
           style: "stroke-dasharray: 552; stroke-dashoffset: #{552 * (1 - stress_factor)};"
         )
@@ -304,7 +331,7 @@ module Trees
     # retention — і сторінка називала його мертвим, хоч `last_seen_at` живий.
     # [UI.1 сигнальна хвиля] Тиша — ТЬМЯНА, не червона: `trees/index` вже так каже
     # (три стани: загроза/тиша/сигнал), а сирий `bg-red-900` давав 1.92 у темній і
-    # робив тишу схожою на тривогу. Загрозу на цій сторінці несе SVG-дуга нижче.
+    # робив тишу схожою на тривогу. Загрозу на цій сторінці несе перелік активних тривог під шапкою.
     def status_led_class
       tokens("bg-gaia-primary-strong shadow-[0_0_8px_#10b981]": @tree.fresh_signal?,
              "bg-gaia-text-subtle": !@tree.fresh_signal?)

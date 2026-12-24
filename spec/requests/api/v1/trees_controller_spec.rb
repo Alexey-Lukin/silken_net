@@ -260,6 +260,28 @@ RSpec.describe Api::V1::TreesController, type: :request do
       siblings.each { |tree| expect(response.body).to include(tree.did.last(6)) }
     end
 
+    # Хроніка внизу вантажиться окремим фреймом, а дуга стресу без виміру не малюється: доти сторінка дерева, що
+    # горить, про пожежу не казала нічого.
+    it "says at the top which alerts are active on the tree, the critical one first, and leads to them" do
+      fault = create(:ews_alert, tree: own_tree, cluster: own_cluster, severity: :low, alert_type: :firmware_fault)
+      fire = create(:ews_alert, :fire, tree: own_tree, cluster: own_cluster, created_at: 2.hours.ago)
+      closed = create(:ews_alert, tree: own_tree, cluster: own_cluster, status: :resolved, resolved_at: 1.hour.ago)
+
+      get "/trees/#{own_tree.id}", headers: html_headers
+
+      panel = Nokogiri::HTML5(response.body).at_css("section[aria-labelledby='tree-alerts']")
+      expect(panel.css("a").map { |link| [ link["href"], link.text ] })
+        .to eq([ [ "/alerts/#{fire.id}", "Fire Detected" ], [ "/alerts/#{fault.id}", "Firmware Fault" ] ])
+      expect(response.body).not_to include("/alerts/#{closed.id}")
+    end
+
+    it "keeps quiet about alerts when none is active" do
+      get "/trees/#{own_tree.id}", headers: html_headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("tree-alerts")
+    end
+
     it "renders HTML for show" do
       get "/trees/#{own_tree.id}", headers: html_headers
       expect(response).to have_http_status(:ok)

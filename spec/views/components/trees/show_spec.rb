@@ -17,12 +17,16 @@ RSpec.describe Trees::Show do
     render_component(tree: tree, latest_log: latest_log, maintenance_history: maintenance_history)
   end
 
+  # Спокійне дерево — звичайний випадок файлу; перелік тривог судять власні приклади.
+  def render_component(active_alerts: [], **options)
+    super
+  end
+
   def build_tree(did: "SNET-00000042", status: "active", current_stress: 0.35,
                 family_name: "Quercus Robur",
                 device_uid: "HK-SOLDIER-042", cluster_name: "Carpathian-Alpha",
                 latitude: 49.4444, longitude: 32.0597,
-                supply_voltage_mv: 3800, last_seen_at: 1.minute.ago,
-                under_threat: false)
+                supply_voltage_mv: 3800, last_seen_at: 1.minute.ago)
     family = TreeFamily.new(name: family_name)
     # 🔴 [TEST.12] `device_uid` — не окремий ідентифікатор, а САМ зовнішній ключ
     # (`belongs_to :tree, foreign_key: :device_uid, primary_key: :did`), тож на реальному
@@ -35,8 +39,8 @@ RSpec.describe Trees::Show do
     # уже доведена в `trees/index` і `dashboard/map_node`: `supply_voltage_mv` сам НЕ колонка,
     # він виводиться з `latest_voltage_mv`; те саме `current_stress` ⇐ `latest_stress_index`.
     # Тож фікстура годує ПЕРШИЙ ярус, і саме перетворення стає перевірним.
-    # ⚠️ `under_threat?` лишається стабом — це запит у БД (`ews_alerts.unresolved.exists?`),
-    # а `active?` тепер приходить від справжнього статусу, не від синглтона.
+    # ⚠️ Тривоги дає викликач (`active_alerts:`), сам компонент бази не питає; `active?` приходить від
+    # справжнього статусу, не від синглтона.
     t = Tree.new(
       id: 1,
       did: did,
@@ -50,7 +54,6 @@ RSpec.describe Trees::Show do
       longitude: longitude,
       last_seen_at: last_seen_at
     )
-    allow(t).to receive(:under_threat?).and_return(under_threat)
     t
   end
 
@@ -90,7 +93,7 @@ RSpec.describe Trees::Show do
   describe "argument validation" do
     it "raises ArgumentError if tree does not respond to :did" do
       expect {
-        component_class.new(tree: Object.new, latest_log: nil, maintenance_history: [])
+        component_class.new(tree: Object.new, latest_log: nil, active_alerts: [], maintenance_history: [])
       }.to raise_error(ArgumentError, /did/)
     end
   end
@@ -220,8 +223,8 @@ RSpec.describe Trees::Show do
     end
 
     it "uses red pulse stroke when under threat" do
-      t = build_tree(under_threat: true)
-      rendered = render_component(tree: t, latest_log: latest_log, maintenance_history: maintenance_history)
+      rendered = render_component(tree: tree, latest_log: latest_log, maintenance_history: maintenance_history,
+                                  active_alerts: [ EwsAlert.new(id: 5, severity: :critical, alert_type: :fire_detected, created_at: Time.current) ])
       expect(rendered).to include("stroke-status-danger-accent")
       expect(rendered).to include("animate-pulse")
     end

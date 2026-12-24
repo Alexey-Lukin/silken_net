@@ -59,6 +59,7 @@ lt:
         supply_sub: MCU maitinimo šina, kalibruota VREFINT
         supply_voltage: Maitinimo įtampa
       headings:
+        active_alerts: Aktyvūs įspėjimai
         biometrics: Tiesioginė mazgo telemetrija
         deployment_matrix: Diegimo matrica
         hardware_vault: Aparatūros saugumo saugykla
