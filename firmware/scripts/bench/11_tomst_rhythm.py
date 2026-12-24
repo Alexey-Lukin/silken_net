@@ -6,7 +6,7 @@
 ρ «від доби до доби» і «усередині доби». Межі правити там, не тут. Скрипт написано ДО даних — щоб правило не добирали під них.
 
     08_logger_readout.py map install.txt readout_*.txt --out pilot.csv
-    11_tomst_rhythm.py --logger pilot.csv --tomst data_92230000_*.csv --um-per-reading 0.153
+    11_tomst_rhythm.py --logger pilot.csv --tomst data_92230000_*.csv --um-per-reading 0.153 --daily pilot_daily.csv
     11_tomst_rhythm.py --selftest                        # `make -C firmware/test tomst_rhythm`
 
 --um-per-reading — мкм РОСТУ СТОВБУРА на одиницю показу `reading`, ЗІ ЗНАКОМ, зі стенда KTR (docs/protocols/hardware/
@@ -15,6 +15,12 @@ ktr_home_stand_sheet.md): якщо стовбур росте, а показ па
 --mounted <дата монтажу>: тоді судиться й рядок «годинник» критерію логера. Кварц це чи LSI, каже стовпчик `clock` CSV режиму
 `map` (плата називає джерело сама, в рядку `#S`); для CSV без нього — --clock lse. Епоха без UTC після монтажу
 рахується як LSI: кварцу для UTC досить одного якоря, тож або він став, або якоря немає, і «пройшов» за рештою було б хибним.
+
+Разом із вироком — «числа без вироку»: скільки стовбур виріс за кожним приладом і де вони розійшлись найбільше. Присуд їх не
+судить; рахунок записано до даних, щоб і його не добирали. Хід — за добовими максимумами (найтовстіший стовбур доби, без
+денного зсихання), від другої доби після --mounted (без неї — від початку вікна) до кінця вікна; старт і кінець — медіана пʼяти діб. --daily —
+та сама крива рядком на добу, для графіка. ⚠️ Сходинку від підтягування пружини чи дотику вони рахують ростом: день із
+найбільшим кроком розходження названо, звірити з журналом візитів.
 
 Файл TOMST (Lolly, `data_<серійний>_….csv`), рядок: номер;дата час;пояс;T1;-200;-200;показ;206;помилка; — роздільник дати
 крапка чи скісна, рік спереду чи ззаду, десятковий знак крапка чи кома, хвіст «;», «;0.0» чи нічого, CRLF чи LF. Час — UTC:
@@ -73,6 +79,7 @@ RAW_MIN, RAW_MAX, SPAN_UM = 1279, 34000, 8890.0  # сирий діапазон �
 TOMST_TOP_UM = 8880.0                            # верх ходу: далі шток упирається
 TRACK = (100, 65420)                             # показ на упорі доріжки — дзеркало TRACK_EDGE у 08_logger_readout.py
 BIN, PER_DAY, TZ = 1800, 48, 3 * 3600
+EDGE_DAYS = 5                                    # старт і кінець росту — медіана стількох діб
 DAY_BINS, WINDOW_PAIRS, WEEK_CORR, MAX_LAG = 43, 20, 0.8, 23
 MAX_DAYS, DAYS_CORR, MIRROR_IN = 16, 0.6, -0.5
 ROW = re.compile(r"\d+;(\d{4}|\d\d)[./](\d\d)[./](\d\d\d\d|\d\d) (\d\d):(\d\d)(?::\d\d)?;-?\d+;"
@@ -326,6 +333,44 @@ def verdict(s: dict) -> tuple[str, str]:
     return "founder", "між межами"
 
 
+def growth(logger: dict, tomst: dict, lags: dict[int, int | None], first: int, days: int) -> list[tuple]:
+    """Добові максимуми й розмахи обох, від спільного старту: (доба, TOMST мкм, датчик мкм, розмах TOMST, розмах датчика).
+    Тиждень без доведеного годинника беремо як є: пів доби на максимум доби майже не впливає, а викинутий тиждень — це діра."""
+    r = cells((t, v[0]) for t, v in tomst.items() if 0 < v[0] < TOMST_TOP_UM)
+    x = cells(shifted(logger, {w: v or 0 for w, v in lags.items()}, 0))
+    rows = []
+    for d in range(days):
+        both = [k for k in range(first + d * PER_DAY, first + (d + 1) * PER_DAY) if k in r and k in x]
+        if len(both) >= DAY_BINS:
+            p, q = [r[k] for k in both], [x[k] for k in both]
+            rows.append((first // PER_DAY + d, max(p), max(q), max(p) - min(p), max(q) - min(q)))
+    if len(rows) < 2 * EDGE_DAYS:
+        return []
+    p0, q0 = (median(row[i] for row in rows[:EDGE_DAYS]) for i in (1, 2))
+    return [(d, p - p0, q - q0, a, b) for d, p, q, a, b in rows]
+
+
+def growth_lines(rows: list[tuple]) -> list[str]:
+    """«Числа без вироку» словами."""
+    def day(d: int) -> str:
+        return f"{dt.date(1970, 1, 1) + dt.timedelta(days=d):%Y-%m-%d}"
+
+    def gain(part: list[tuple], i: int) -> float:
+        n = min(EDGE_DAYS, len(part) // 2)
+        return median(r[i] for r in part[-n:]) - median(r[i] for r in part[:n])
+    a, b = gain(rows, 1), gain(rows, 2)
+    out = ["числа без вироку (присуд їх не судить):",
+           f"  ріст {day(rows[0][0])} … {day(rows[-1][0])}: TOMST {a:+.0f} мкм, датчик {b:+.0f} мкм, різниця {b - a:+.0f} мкм"
+           + (f" ({(b - a) / a:+.0%})" if a > 50 else "")]
+    months = [(m, list(g)) for m, g in itertools.groupby(rows, lambda r: day(r[0])[:7])]
+    out.append("  по місяцях, TOMST / датчик: " + " · ".join(f"{m} {gain(g, 1):+.0f} / {gain(g, 2):+.0f}" for m, g in months if len(g) >= 10))
+    d, far = max(((r[0], r[2] - r[1]) for r in rows), key=lambda v: abs(v[1]))
+    step = max(itertools.pairwise(rows), key=lambda v: abs((v[1][2] - v[1][1]) - (v[0][2] - v[0][1])))
+    jump = (step[1][2] - step[1][1]) - (step[0][2] - step[0][1])
+    out.append(f"  криві розійшлись найбільше {day(d)}: {far:+.0f} мкм; найбільший крок розходження за добу — {day(step[1][0])}: {jump:+.0f} мкм")
+    return out
+
+
 def clock_row(lags: dict[int, int | None], bad: dict[int, int | None], clock: str, mounted: float | None, until: float) -> list[str]:
     """Рядок «годинник» критерію логера: найгірший тиждень від монтажу до кінця вікна."""
     out = []
@@ -350,7 +395,8 @@ def clock_row(lags: dict[int, int | None], bad: dict[int, int | None], clock: st
 
 
 def report(logger_text: str, tomst_texts: list[str], scale: float | None, clock: str | None, start: str, end: str,
-           unit: str | None = None, mounted: str | None = None, today: str | None = None) -> tuple[list[str], str]:
+           unit: str | None = None, mounted: str | None = None, today: str | None = None,
+           daily: Path | None = None) -> tuple[list[str], str]:
     tomst, out = parse_tomst(tomst_texts, unit)
     logger, notes = parse_logger(logger_text, scale or 1.0)
     out += notes
@@ -375,6 +421,15 @@ def report(logger_text: str, tomst_texts: list[str], scale: float | None, clock:
     if s["breath"]:
         out.append(f"днів у рахунку {s['days']} із {s['of']}; добовий розмах: TOMST {s['breath'][0]:.0f} мкм"
                    + (f", датчик {s['breath'][1]:.0f} мкм" if scale else ", датчик — без масштабу"))
+    if scale:
+        start_cell = first if since is None else int((since + TZ) // BIN) + 2 * PER_DAY
+        rows = growth(logger, tomst, lags, start_cell, (first + days * PER_DAY - start_cell) // PER_DAY)
+        out += growth_lines(rows) if rows else ["числа без вироку: спільних діб замало"]
+        if daily and rows:
+            daily.write_text("day,tomst_um,sensor_um,tomst_breath_um,sensor_breath_um\n" + "".join(
+                f"{dt.date(1970, 1, 1) + dt.timedelta(days=r[0])}," + ",".join(f"{v:.1f}" for v in r[1:]) + "\n" for r in rows),
+                encoding="utf-8")
+            out.append(f"  крива по добах — {daily}")
     if (today or dt.date.today().isoformat()) <= end:
         return [*out, f"ДАТЧИК: ще рано — судимо після {end}"], "interim"
     for name, series in (("логера", logger), ("TOMST", tomst)):
@@ -458,6 +513,26 @@ def selftest() -> int:
     half = len(ref.splitlines()) // 2
     cut = ["\n".join(ref.splitlines()[:half + 500]), "\n".join(ref.splitlines()[half:])]
     check("два зчитування з перекриттям — той самий звіт", run(sound, cut)[0] == lines)
+
+    def grown(lines: list[str]) -> list[int]:
+        """TOMST, датчик, різниця — з рядка росту."""
+        return [int(x) for x in re.findall(r"([+-]\d+) мкм", next(x for x in lines if x.startswith("  ріст ")))]
+    peak: dict[int, float] = {}                   # правда моделі — рахунком, якого скрипт не вживає: сирі 15-хв точки
+    for t, um in stem:
+        peak[(t + TZ) // 86400] = max(peak.get((t + TZ) // 86400, 0.0), um)
+    tops = [um for _, um in sorted(peak.items())][2:]
+    a, b, gap = grown(lines)
+    truth = median(tops[-5:]) - median(tops[:5])
+    check("ріст за обома приладами — той, що закладено в модель", abs(a - truth) <= 5 and abs(b - truth) <= 12 and gap == b - a, (truth, lines))
+    check("ріст рахується від другої доби після монтажу", any("  ріст 2027-04-26 … 2027-08-31" in x for x in lines), lines)
+    check("без дати монтажу — від початку вікна", any("  ріст 2027-05-01 … 2027-08-31" in x for x in run(sound, mounted=None)[0]))
+    a, b, _ = grown(run(sound, sc=1.1 * k)[0])
+    check("масштаб, хибний на 10 %, видно в рості, а ритм його не бачить", 0.08 < b / a - 1 < 0.13 and run(sound, sc=1.1 * k)[1] == "pass", (a, b))
+    knock = int(dt.datetime(2027, 7, 10, 9, tzinfo=dt.timezone.utc).timestamp())
+    lines, _ = run(as_logger([(t, v_ + 400 * (t >= knock)) for t, v_ in stem], temp, k, 2.5))
+    check("сходинку названо днем і розміром", any("за добу — 2027-07-1" in x and re.search(r"\+(39|40)\d мкм$", x) for x in lines), lines)
+    check("без масштабу росту не вигадуємо", not any(x.startswith("  ріст") for x in run(sound, sc=None)[0]))
+    lines, v = run(sound)
 
     flat = [(t, 2000.0) for t, _ in stem]
     check("мертвий датчик — провал", run(as_logger(flat, temp, k, 2.5))[1] == "fail")
@@ -584,7 +659,7 @@ def selftest() -> int:
     mid = [(t, a + 2000) for t, a in stem]
     lines, v = run(sound, [as_tomst(mid, temp, raw=True)])
     def size(x):
-        return int(re.search(r"TOMST (\d+) мкм", x[-2]).group(1))
+        return int(re.search(r"розмах: TOMST (\d+) мкм", "\n".join(x)).group(1))
     check("сирі відліки — той самий розмах, що й мікрометри, одиницю названо", v == "pass" and "сирі відліки" in lines[0]
           and abs(size(lines) - size(run(sound, [as_tomst(mid, temp)], unit="um")[0])) <= 1, lines)
     refuses("покази в спільному діапазоні — відмова, доки не названо одиниці", as_tomst(mid, temp), "--tomst-unit")
@@ -672,6 +747,10 @@ def selftest() -> int:
         codes = [code("l.csv", "--um-per-reading", "0.153"), code("l.csv", "--um-per-reading", "0.153", tomst=both), code("l.csv"),
                  code("l.csv", "--um-per-reading", "0.153", "--end", "2027-09-14"), code("dead.csv", "--um-per-reading", "0.153"),
                  code("l.csv", "--um-per-reading", "0.153", "--today", "2027-07-01")]
+        code("l.csv", "--um-per-reading", "0.153", "--daily", str(box / "daily.csv"))
+        table = (box / "daily.csv").read_text().splitlines()
+        check("крива по добах: рядок на добу, обидва прилади", table[0].startswith("day,tomst_um,sensor_um") and len(table) == 124
+              and table[1].startswith("2027-05-01,"), table[:3])
         check("коди виходу: пройшов 0 · два прилади TOMST 1 · без масштабу 2 · бракує даних 3 · провал 4 · ще рано 5",
               codes == [0, 1, 2, 3, 4, 5], codes)
     print(f"{'✗ ' + str(len(bad)) + ' не пройшло' if bad else 'самотест: усе пройшло'}")
@@ -687,7 +766,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--clock", choices=("lsi", "lse"), help="джерело RTC образу логера — лише для CSV без стовпчика `clock`")
     p.add_argument("--start", default=SEASON[0], help="перша доба вікна (типово — з присуду)")
     p.add_argument("--end", default=SEASON[1], help="остання доба вікна (типово — з присуду)")
-    p.add_argument("--mounted", help="день монтажу, РРРР-ММ-ДД: від нього судиться годинник на кварці")
+    p.add_argument("--mounted", help="день монтажу, РРРР-ММ-ДД: від нього судиться годинник на кварці й рахується ріст")
+    p.add_argument("--daily", type=Path, help="куди записати криву росту обох приладів по добах (CSV для графіка)")
     p.add_argument("--today", help=argparse.SUPPRESS)                # лише для самотесту кодів виходу
     p.add_argument("--selftest", action="store_true")
     a = p.parse_args(argv)
@@ -703,7 +783,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         lines, kind = report(Path(a.logger).read_text(encoding="utf-8"),
                              [Path(f).read_text(encoding="utf-8", errors="replace") for f in a.tomst],
-                             a.um_per_reading, a.clock, a.start, a.end, a.tomst_unit, a.mounted, a.today)
+                             a.um_per_reading, a.clock, a.start, a.end, a.tomst_unit, a.mounted, a.today, a.daily)
     except BadFile as e:
         print(f"❌ {e}")
         return 1
