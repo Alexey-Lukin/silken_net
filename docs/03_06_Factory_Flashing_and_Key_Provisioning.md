@@ -928,7 +928,7 @@ PROVISIONING_MASTER_KEY
 
 **Tamper-evident retention policy:**
 - `AuditLog` — заборонено видаляти (Rails guard: `before_destroy` кидає `ActiveRecord::ReadOnlyRecord`, [`04_01 §7`](04_01_Data_Models_and_Entities)).
-- Chain hash звіряє `AuditLog.verify_chain_integrity(org_id)` — викликом уручну; автоматичного виклику в коді немає.
+- Chain hash звіряє `AuditLog.verify_chain_integrity(org_id)`: щотижня його кличе якір перед новим коренем ([`05_04 §3`](05_04_Ethereum_L1_State_Anchor)), і порваний ланцюг дає повідомлення в Sentry.
 - Мінімальний retention: ⚖️ **строк НЕ ухвалено** — дім рішення [`00_07`](00_07_Action_Plan_Tracker) SEC.18, і RoPA свідомо тримає `[TBD]`. 🔴 Відкинута теза: «7 років (GDPR Article 17(3)(b) — legal obligation exception)» — обидві половини не тримаються: число не ухвалене ніде (а сусідня нога SEC.18 прямо забороняє ВИГАДУВАТИ строки), а літера **(b)** до нас текстуально не тягнеться — [`dpia_art35`](protocols/legal/dpia_art35.md) R3 (2026-09-06) прочитав первинку: (b) вимагає обовʼязку «*by Union or Member State law*», якій ПКУ/ЗУ про бухоблік не відповідають, тож кандидати — **(e)** або Art.6(1)(f), і вибір належить юристу.
 
 **2-Person Rule (обовʼязкове для КОЖНОЇ сесії — AASM-гард):** supervisor схвалює сесію `rake factory:approve` власним паролем і поточним TOTP (`SUPERVISOR_PASSWORD` · `SUPERVISOR_OTP`); без активного MFA — відмова для будь-якої ролі (врізка «[SEC.3] Authenticated 2-Person approval» вище). Окремого Rails UI і session token немає. `ProvisioningSession` AASM: `pending → supervisor_approved → active → completed/failed`.

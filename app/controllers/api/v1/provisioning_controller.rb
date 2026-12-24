@@ -207,10 +207,10 @@ module Api
         respond_to do |format|
           format.json do
             # [P0 BLOCKER FIX] [SEC.11] Neither the AES key nor the
-            # Lorenz K_seed is ever returned over the network. Both
-            # backend and firmware derive them independently via HKDF
-            # from PROVISIONING_MASTER_KEY. Response carries only the
-            # DID and a derivation marker.
+            # Lorenz K_seed is ever returned over the network. The backend
+            # derives them via HKDF from PROVISIONING_MASTER_KEY, and the
+            # factory writes only the DERIVED keys into the device
+            # (03_06 §2). Response carries only the DID and a marker.
             render json: {
               did: device_identifier,
               device: @device.as_json(only: [ :id, :did, :status, :cluster_id ]),
