@@ -209,18 +209,26 @@ RSpec.describe "[UI.1] gaia:lint_tokens розпізнає всі сирі ко�
       expect(result[:status]).to eq(0), "HARD-периметр почервонів:\n#{result[:out]}"
     end
 
-    # 🔴 Ліхтар популяції на САМОМУ периметрі, а не лише на фікстурах. Без нього
-    # запис у `default_scopes`, що вказує на неіснуючий чи перейменований каталог,
-    # мовчки зменшує множину, і ✓ починає атестувати менше, ніж учора — а
-    # повідомлення гейта при цьому не змінюється жодним словом.
-    it "читає ВЕСЬ дефолт, а не саму `shared/`" do
+    # 🔴 Ліхтар популяції на САМОМУ периметрі: звужений дефолт друкує той самий ✓ про меншу
+    # множину, і видно це лише з числа прочитаних файлів.
+    it "читає кожен .rb вʼю-шару" do
       scanned = result[:out][/\((\d+) files scanned\)/, 1].to_i
-      shared_only = GaiaLintProbe.run("app/views/shared/")[:out][/\((\d+) files scanned\)/, 1].to_i
 
-      expect(shared_only).to be > 0
-      expect(scanned).to be > shared_only,
-        "дефолт прочитав #{scanned} файлів проти #{shared_only} у самій `shared/` — " \
-        "запис у `default_scopes` резолвиться в порожньо"
+      expect(scanned).to eq(Dir[Rails.root.join("app/views/**/*.rb")].size)
+      expect(scanned).to be > 0
+    end
+
+    it "судить каталог, якого ніхто нікуди не вносив" do
+      Dir.mktmpdir("gaia-lint-tree") do |dir|
+        { "shared/ui/ok.rb" => "bg-gaia-surface", "forester/card.rb" => "bg-red-500" }.each do |path, klass|
+          file = Pathname.new(dir).join("app/views", path)
+          file.dirname.mkpath
+          file.write("class: \"#{klass}\"\n")
+        end
+        run = Dir.chdir(dir) { GaiaLintProbe.run_default }
+
+        expect(run[:out]).to include("forester/card.rb", "bg-red-500")
+      end
     end
   end
 end
