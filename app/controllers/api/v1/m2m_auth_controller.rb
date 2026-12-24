@@ -120,6 +120,7 @@ module Api
             fresh = ReplayNonce.claim!(scope: M2M_FALLBACK_SCOPE, digest: nonce_digest, ttl: 10.minutes)
           rescue ActiveRecord::ActiveRecordError => db_error
             Rails.logger.error "🚨 [M2M Auth] Nonce store unavailable (Redis + Postgres) for #{did}: #{db_error.message}"
+            SilkenNet::SentryReport.capture_once(db_error)
             render json: { error: I18n.t("m2m_auth.nonce_store_unavailable") }, status: :service_unavailable
             return
           end
