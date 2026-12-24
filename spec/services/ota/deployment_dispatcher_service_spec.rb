@@ -292,7 +292,7 @@ RSpec.describe Ota::DeploymentDispatcherService do
     end
 
     # [FW.2 · FW.67] Буфер Королеви розміряно рівно під найдовше тіло, яке рій здатен перепитати.
-    # Тож стеля на чанк нижча відмовляла б чинним кампаніям, а вища — знову статика, якої немає.
+    # Тож стеля на чанк нижча відмовляла б чинним кампаніям, а вища — мертва статика.
     it "dispatches the longest body the swarm can re-request — the Queen holds it whole" do
       bytes = (described_class::SOLDIER_REREQUEST_MAX_CHUNKS * OtaPackagerService::LORA_MTU) -
               OtaPackagerService::LORA_CRC32_BYTES

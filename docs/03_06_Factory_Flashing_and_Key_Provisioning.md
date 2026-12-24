@@ -776,7 +776,7 @@ Ota_Seal_Try_Finalize(buf, bytes_received, chunks_received, total_chunks,
 | Підписане | `padded_bytecode ‖ version_id ‖ total_chunks` | anti-relabel + anti-truncation |
 | Бібліотека (вузол) | Monocypher 4.0.3, pinned submodule | `crypto_eddsa_check_equation` відкидає S ≥ L (malleability) |
 | Бібліотека (бекенд) | гем `ed25519` | паритет — золотий вектор: Ruby ⇒ прошивка ⇒ OpenSSL |
-| Wire overhead | +7 рефлекс-пострілів (16 Б @ SF9 ≈ 165 мс ефіру кожен) | ≥ 7 % ефіру кампанії: тіло — щонайбільше 93 чанки (стеля Солдата, [`FW.67`](00_07_Action_Plan_Tracker)) |
+| Wire overhead | +7 рефлекс-пострілів (16 Б @ SF9 ≈ 165 мс ефіру кожен) | ≥ 8,8 % ефіру кампанії: тіло — щонайбільше 72 чанки (бітмапа перезапиту `0x55`, [`FW.67`](00_07_Action_Plan_Tracker)) |
 
 ### Стелі печатки й відкриті дефекти доставки (адверсарне рев'ю, 2026-10-06)
 

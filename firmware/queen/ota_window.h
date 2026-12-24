@@ -10,8 +10,8 @@
 #include "rx_route.h"                  /* OTA_MARKER */
 
 // Скільки CoAP-чанків тіла тримає Королева — рівно на найдовшу кампанію, яку рій здатен добрати
-// (OTA_BODY_MAX_BYTES), і ні чанка більше: ширший буфер — мертва статика, якої під CCM бюджет не
-// вміщує (03_05 §2.1). Дзеркало в Rails — QUEEN_MAX_BYTECODE_CHUNKS; пару тримає спека диспетчера.
+// (OTA_BODY_MAX_BYTES), і ні чанка більше: ширший буфер — мертва статика. Дзеркало в Rails —
+// QUEEN_MAX_BYTECODE_CHUNKS; пару тримає спека диспетчера.
 #define MAX_OTA_CHUNK_PAYLOAD 512u   // байт тіла в чанку — дзеркало OtaChunkable::CHUNK_SIZE
 #define OTA_MAX_CHUNKS        2u
 _Static_assert(OTA_MAX_CHUNKS == (OTA_BODY_MAX_BYTES + MAX_OTA_CHUNK_PAYLOAD - 1u) / MAX_OTA_CHUNK_PAYLOAD,
