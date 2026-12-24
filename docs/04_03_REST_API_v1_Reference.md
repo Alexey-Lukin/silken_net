@@ -601,7 +601,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | **⊙ Оракул (AI Insights)** | | | | | |
 | 70 | GET | `/oracle_visions` | `oracle_visions#index` | 🌿 Forester | AI-прогнози (прогноз емісії SCC знято зрізом W1) |
 | **🔔 Сповіщення** | | | | | |
-| 76 | GET | `/notifications/settings` | `notifications#settings` | 🔑 Auth | Поточні канали сповіщень |
+| 76 | GET | `/notifications/settings` | `notifications#settings` | 🔑 Auth | Поточні канали сповіщень. Сторінка каже адресата прямо: лист — лише про критичну тривогу й лише на `billing_email` організації (саму адресу бачить адмін); `channels.email` у JSON — власна адреса людини, на неї йде тільки скидання пароля |
 | **📊 Звіти** | | | | | |
 | 77 | GET | `/reports` | `reports#index` | 🔑 Auth | Зведена аналітика організації |
 | **🧠 Налаштування** | | | | | |

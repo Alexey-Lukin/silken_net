@@ -22,6 +22,7 @@ module Api
               title: I18n.t("notifications.settings_title"),
               component: Notifications::Settings.new(
                 user: current_user,
+                organization: acting_organization,
                 available_channels: Notifications::DeliveryChannels.available
               )
             )

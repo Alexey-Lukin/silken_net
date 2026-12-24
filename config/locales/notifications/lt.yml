@@ -6,9 +6,11 @@ lt:
         configured: Sukonfigūruota
         email: "📧 El. paštas"
         heading: Aktyvūs kanalai
+        mail_address: 'Organizacijos adresas: %{address}'
+        mail_rule: El. paštu siunčiamas tik kritinis įspėjimas — organizacijos adresu, kurį tvarko administratorius. Kitus rodo tik ši svetainė. Jūsų asmeniniu adresu ateina tik slaptažodžio atkūrimas.
         not_configured: Nesukonfigūruota
         push: "🔔 Push"
         unavailable: Kanalas nepasiekiamas
       heading: "🔔 Neuralinis tinklas — Pranešimų kanalai"
-      subtitle: Konfigūruoti pranešimų kanalus — kur pristatyti įspėjimus ir įvykius.
+      subtitle: Kaip platforma praneša apie įspėjimus ir kam.
     settings_title: Pranešimų kanalai

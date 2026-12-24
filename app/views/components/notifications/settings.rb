@@ -7,8 +7,11 @@ module Notifications
     # DeliveryChannels`), бо це факт про платформу, а не про користувача.
     # Дефолт порожній СВІДОМО — fail-closed: компонент, якому забули передати
     # факт, применшує спроможність, а не вигадує її.
-    def initialize(user:, available_channels: [])
+    # @param organization [Organization, nil] чиї тривоги бачить глядач: листи йдуть на її адресу, не на його.
+    #   Без дефолту — забута проводка читалась би «пошту не налаштовано»
+    def initialize(user:, organization:, available_channels: [])
       @user = user
+      @organization = organization
       @available_channels = Array(available_channels).map(&:to_sym)
     end
 
@@ -60,8 +63,20 @@ module Notifications
       div(class: "p-6 border border-gaia-border bg-gaia-surface") do
         h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted mb-6") { t(".active_channels.heading") }
         div(class: "space-y-4") do
-          channel_status(t(".active_channels.email"), :email, @user.email_address)
+          channel_status(t(".active_channels.email"), :email, @organization&.billing_email)
+          mail_recipient if @available_channels.include?(:email)
           channel_status(t(".active_channels.push"), :push, @user.push_token)
+        end
+      end
+    end
+
+    # Хто й про що дістає лист (`AlertNotificationWorker`, гілка А): без цього «Налаштовано» людина читала б як
+    # «розбудять мене». Саму адресу — лише тому, хто її веде: для власника-ФОП це персональні дані.
+    def mail_recipient
+      div(class: "text-mini text-gaia-text-muted space-y-1") do
+        p { t(".active_channels.mail_rule") }
+        if @organization && @user.admin_or_above?
+          p(class: "font-mono") { t(".active_channels.mail_address", address: @organization.billing_email) }
         end
       end
     end
