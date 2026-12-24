@@ -90,6 +90,21 @@ RSpec.describe Organization, type: :model do
     end
   end
 
+  # Той самий лічильник, що в рядках кластерів, — без власного кешу, який годину показував би зняте дерево.
+  describe "#cached_trees_count" do
+    it "sums the active trees of its own clusters and follows a removal at once" do
+      organization = create(:organization)
+      watched = create(:tree, cluster: create(:cluster, organization: organization))
+      create(:tree, cluster: create(:cluster, organization: organization))
+      create(:tree)
+
+      expect(organization.cached_trees_count).to eq(2)
+
+      watched.decommission!
+      expect(organization.cached_trees_count).to eq(1)
+    end
+  end
+
   describe "#health_score" do
     # [ARCH.84] Доти: «returns 1.0 when organization has no clusters» — вигадане
     # ідеальне здоров'я на структурну порожнечу, тоді як та сама організація з

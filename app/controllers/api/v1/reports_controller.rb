@@ -19,7 +19,7 @@ module Api
         health = org.health_coverage
 
         @summary = {
-          total_trees: org.cached_trees_count,
+          monitored_trees: org.cached_trees_count,
           total_clusters: org.total_clusters,
           health_score: health.average,
           clusters_measured: health.measured,

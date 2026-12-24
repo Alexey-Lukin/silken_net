@@ -21,11 +21,11 @@ RSpec.describe Reports::Index do
   # Детектор механічний і дешевий: **звір МНОЖИНУ ключів фікстури з тією, що
   # будує контролер** — правило «бери значення з рядка контролера» стосувалось
   # ЗНАЧЕНЬ і про повноту набору мовчало.
-  def build_summary(total_trees: 300, health_score: 0.88,
+  def build_summary(monitored_trees: 300, health_score: 0.88,
                     total_clusters: 7, under_threat: false,
                     clusters_measured: 5, clusters_total: 7)
     {
-      total_trees: total_trees,
+      monitored_trees: monitored_trees,
       total_clusters: total_clusters,
       health_score: health_score,
       clusters_measured: clusters_measured,

@@ -75,11 +75,10 @@ class Organization < ApplicationRecord
 
   # --- БІЗНЕС-ЛОГІКА (Value Extraction) ---
 
-  # Кешований лічильник дерев для масштабування (уникає повільного COUNT на мільйонах записів)
+  # Дерева під моніторингом: лічильник-кеш кластерів, без COUNT по деревах. Знятих і загиблих тут немає — свідчень вони
+  # не дають, а `trees.count` лічив їх у звіт клієнтові вічно.
   def cached_trees_count
-    Rails.cache.fetch("organization_#{id}_trees_count", expires_in: 1.hour) do
-      trees.count
-    end
+    clusters.sum(:active_trees_count)
   end
 
   # ⊕ [DOC-T.131 · W1] Дім ключа кешу прогнозу емісії Оракула (і його інвалідатор) знято разом

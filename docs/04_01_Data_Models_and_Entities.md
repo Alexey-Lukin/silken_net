@@ -963,7 +963,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `health_coverage` | [ARCH.84] One-Home `Cluster.health_coverage(clusters)` — середнє **разом із покриттям** |
 | `health_score` | Тонка подача над ним: `average&.round(2)`, **nullable**. ⚠️ Доти цей метод мав ДВА взаємовиключні дефолти на дві форми «нічого» — `1.0` на порожню організацію й `0.0` на всі-NULL кластери, тобто вигадані числа, призначені задом наперед |
 | `total_clusters` | `clusters.size` — **не `.count`**, див. нижче |
-| `cached_trees_count` | 1 год кеш `organization_#{id}_trees_count` |
+| `cached_trees_count` | Дерева під моніторингом: сума лічильників `clusters.active_trees_count` — без COUNT і власного кешу. Знятих і загиблих не лічить, тож картка звіту сходиться з рядками кластерів і дашбордом |
 | `under_threat?` | `ews_alerts.unresolved.critical.exists?` |
 | `rotate_stream_epoch!` | [SEC.25 Ф3] Відкликати всі видані імена стрімів організації: bump `stream_epoch` → tombstone у покинуту адресу → слід ARCH.57. Ручний ops-важіль (рецепт — [`06_04 §5.9`](06_04_Secrets_Checklist)); автотригера немає свідомо, бо членство в цьому дереві незмінне |
 | `broadcast_stream_tombstone!(epoch)` | Повторно штовхнути минулу епоху на перезавантаження — **штатна** дія, не crash-recovery: tombstone доїжджає лише до підключених у ту мить сокетів ([`04_04 §8.1`](04_04_Phlex_UI_and_Tailwind)) |

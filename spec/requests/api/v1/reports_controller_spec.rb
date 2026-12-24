@@ -16,7 +16,7 @@ RSpec.describe Api::V1::ReportsController, type: :request do
 
       body = response.parsed_body
       expect(body["organization"]).to eq(organization.name)
-      expect(body["summary"]).to include("total_trees", "health_score")
+      expect(body["summary"]).to include("monitored_trees", "health_score")
       # ⊕ [DOC-T.131 · W1] Бали гаманців і звіт «carbon absorption» знято разом із гаманцем.
       expect(body["summary"]).not_to have_key("total_carbon_points")
       # ⊕ [ARCH.123] Договірну суму й список звітів знято разом із договором NaaS.
@@ -53,6 +53,18 @@ RSpec.describe Api::V1::ReportsController, type: :request do
       get "/reports", headers: html_headers
       expect(response).to have_http_status(:ok)
       expect(response.content_type).to include("text/html")
+    end
+
+    # Зі знятого й загиблого дерева свідчень немає: картка мусить казати те саме, що рядки кластерів і дашборд.
+    it "counts under «Monitored Trees» only the trees still standing watch" do
+      cluster = create(:cluster, organization: organization)
+      create(:tree, cluster: cluster)
+      create(:tree, cluster: cluster, status: :removed)
+      create(:tree, cluster: cluster, status: :deceased)
+
+      get "/reports", headers: html_headers
+
+      expect(response.body).to include("Monitored Trees: 1 Trees")
     end
   end
 end
