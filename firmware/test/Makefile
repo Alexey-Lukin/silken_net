@@ -225,9 +225,10 @@ rtc_source: $(BINDIR)/test_rtc_source
 	  if $(LOGGER_GATES) $$bad - >/dev/null 2>&1; then echo "❌ гейти логера: «$$bad» мусить падати на #error"; exit 1; fi; done
 	@echo "  гейти логера: заборонені пари не збираються"
 
-# [FW.70 · HW.54] стендовий скрипт KTR (scripts/bench/07_ktr_stand.py): його цикл `run` розмовляє
-# трубою з консоллю образу (`test_logger_journal --console-serve`); CSV звіряється з відданим швом measure.
+# [FW.70 · HW.54] стендовий скрипт KTR (scripts/bench/07_ktr_stand.py): самотест порівняння візиту з днем монтажу, а цикл `run`
+# розмовляє трубою з консоллю образу (`test_logger_journal --console-serve`); CSV звіряється з відданим швом measure.
 ktr_stand: $(BINDIR)/test_logger_journal
+	@$(PYTHON) ../scripts/bench/07_ktr_stand.py --selftest
 	@$(PYTHON) ktr_stand_parity.py ./$(BINDIR)/test_logger_journal ../scripts/bench/07_ktr_stand.py
 
 # [HW.57] генератор профілю стенда холодного першого кадру (scripts/bench/09_cold_frame_profile.py,

@@ -13,15 +13,20 @@
     07_ktr_stand.py --plan
     caffeinate -i python3 firmware/scripts/bench/07_ktr_stand.py --port /dev/cu.usbserial-XXX --interval 10 --minutes 60 --out noise.csv
     … --interval 2 --count 5 --out step_0.5_туди.csv         # caffeinate -i: на батареї Mac інакше засинає за кілька хвилин
+    … --interval 2 --count 15 --compare tree_set_2.csv --out visit_<дата>.csv     # візит: чи дроти ті самі, що в день монтажу
 
 Підсумок у кінці (і на Ctrl-C): рядки, рядки з кодом ≠ 0, вікна, середнє показу й σ ВСЕРЕДИНІ
 вікон після віднімання тренду кожного (присуд founder-а 2026-11-26, аркуш §1 А) — у відліках, поруч 2σ у мкм за масштабом
 продавця; офіційний масштаб дає прохід під індикатором (аркуш §3 крок 3: головка штовхає шток, зсув міряє індикатор 1МИГЦ).
 ✅ — лише коли рядки є і всі з кодом 0: час, що минув, сам нічого не доводить. Чи пройшов датчик, каже аркуш, не галочка.
 
+--compare (без --port — двох готових файлів) судить дроти, не стовбур: збудження проти файла дня монтажу й крок показу, поки
+ворушать кабель; код 4 — не ті самі. Стелі: кілька зайвих Ом у «землі» зсувають показ на десятки мкм, а збудження — на десяті
+частки відсотка, тож видно їх лише кроком; дріт, обірваний зовсім і тихий, може не показати нічого.
+
 Залежність: pyserial — RUNBOOK §0, рядок «Python» (Python 3.9 теж — пряму рахує сам скрипт)
 Суха репетиція циклу проти консолі образу: `make -C firmware/test ktr_stand`
-(firmware/test/ktr_stand_parity.py) — без плати й без pyserial.
+(firmware/test/ktr_stand_parity.py) — без плати й без pyserial; самотест порівняння — --selftest, у тій самій цілі.
 """
 
 from __future__ import annotations
@@ -31,12 +36,16 @@ import csv
 import math
 import statistics
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 FIELDS = ("host_unix", "segment", "board_s", "reading", "rc", "exc_sum", "wiper_sum", "t_centi")
 SILENCE_S = 20.0   # стільки без жодного `#M` — підказати RST (плата з ключами закриває консоль)
 SELLER_UM = 10_000 / 65_520   # мкм на відлік: 10 мм ходу на всю доріжку — слова продавця, не вимір
+# --compare, `[вибір]` машини 2026-12-24, на дереві не звірено. Збудження — R / (R + 330 + ключ): тепло дає до ≈ 0.9 % (оцінка на
+# 40 К), 2 % — це ≈ 28 зайвих Ом у дроті «D0». Крок: за 2 с стовбур не рушить, а 3σ різниці на межі проходу стенда — ≈ 70 відліків.
+EXC_TOL, STEP_MAX = 0.02, 100
 
 PLAN = """\
 — план домашнього стенда KTR (аркуш docs/protocols/hardware/ktr_home_stand_sheet.md) —
@@ -54,6 +63,9 @@ PLAN = """\
    (сходинки — stair_<n>_<туди|назад>.csv, замикання — close.csv: імена — аркуш §3 крок 3)
    (показ індикатора — у журнал сеансу поруч з іменем CSV; перевірки петлі — аркуш §3 крок 3 (г))
 7. Морозилка, без індикатора, фіксатор — у закритому пакеті: --interval 30 --minutes <кімната + морозилка + кімната> --out freezer.csv
+8. Візит до дерева, одразу після `08_logger_readout.py capture`: --interval 2 --count 15 --compare tree_set_2.csv --out visit_<дата>.csv
+   і кнопка на шнурі. Поки біжить, легко поворушити кабель біля датчика, біля затиску й біля коробки; рами не тягти. Усі рядки
+   порівняння з ✅ — дроти ті самі. tree_set_2.csv — останній файл дня монтажу (аркуш рами §4, крок 8): берегти весь сезон.
 """
 
 
@@ -111,6 +123,29 @@ def summary(rows: list[dict]) -> str:
     if temps:
         out.append(f"температура {min(temps) / 100:.2f}…{max(temps) / 100:.2f} °C")
     return "; ".join(out)
+
+
+def load(path: str) -> list[dict]:
+    """CSV цього скрипта → рядки, як у памʼяті."""
+    with open(path, newline="") as fh:
+        return [{k: None if r[k] == "NA" else float(r[k]) if k == "host_unix" else int(r[k]) for k in FIELDS} for r in csv.DictReader(fh)]
+
+
+def compare(ref: list[dict], now: list[dict]) -> tuple[list[str], int]:
+    """Прогін на візиті проти файла дня монтажу → (рядки, код: 0 — дроти ті самі · 3 — порівняти нема чим · 4 — ні)."""
+    base, fine = [r["exc_sum"] for r in ref if good(r)], [r for r in now if good(r)]
+    if not base or len(fine) < 2:
+        return ["❌ порівняти нема чим: у файлі дня монтажу чи в цьому прогоні бракує рядків із кодом 0"], 3
+    usual = statistics.median(base)
+    worst = max((r["exc_sum"] for r in fine), key=lambda e: abs(e - usual))
+    step = max(abs(fine[n]["reading"] - fine[n - 1]["reading"]) for n in range(1, len(fine)))
+    checks = (
+        (abs(worst - usual) <= EXC_TOL * usual, f"збудження проти дня монтажу: {(worst / usual - 1) * 100:+.1f} % (межа ±{EXC_TOL * 100:.0f} %)",
+         "контакт у дроті «D0», «A4» чи GND: оглянути пайку й кабель, повторити"),
+        (step <= STEP_MAX, f"найбільший крок показу, поки ворушили кабель: {step} відліків (межа {STEP_MAX})",
+         "скаче й вертається — дріт у тому місці; зсунувся й лишився — зачеплено раму; записати, від якої миті ряду не вірити"),
+        (len(fine) == len(now), f"рядків із кодом ≠ 0: {len(now) - len(fine)}", "коди — таблиця в ktr_home_stand_sheet §3, крок 1"))
+    return [f"✅ {said}" if ok else f"⚠️  {said} — {do}" for ok, said, do in checks], 0 if all(ok for ok, _, _ in checks) else 4
 
 
 def outcome(rc: int, rows: list[dict]) -> tuple[str, int]:
@@ -171,6 +206,29 @@ def run(ser, writer, fh, args, rows: list[dict]) -> int:
             print(line)
 
 
+def selftest() -> int:
+    """--compare: обидві межі з обох боків, збійний рядок, порожні файли, CSV туди й назад."""
+    def rows(*pairs: tuple) -> list[dict]:
+        return [{"host_unix": n + 0.5, "segment": 1, "board_s": n, "reading": v, "rc": -2 if v is None else 0, "exc_sum": e,
+                 "wiper_sum": 1, "t_centi": None} for n, (v, e) in enumerate(pairs)]
+
+    ref = rows((30000, 780000), (9000, 780100), (30000, 779900), (None, 0))    # у день монтажу датчик ще сунуть: показ скаче
+    calm = [(31000 + n % 3, 781000 - 200 * (n % 2)) for n in range(15)]
+    for more, code, says in (([], 0, "✅ збудження проти дня монтажу: +0.1 %"), ([], 0, "✅ найбільший крок показу, поки ворушили кабель: 2 відліків"),
+                             ([(31000, 764400)], 0, "-2.0 %"), ([(31000, 764399)], 4, "⚠️  збудження"), ([(31000, 795600)], 0, "+2.0 %"),
+                             ([(31000, 795601)], 4, "«D0»"), ([(31102, 781000)], 0, " 100 відліків"), ([(31103, 781000)], 4, "⚠️  найбільший крок"),
+                             ([(None, 0)], 4, "⚠️  рядків із кодом ≠ 0: 1")):
+        out, got = compare(ref, rows(*calm, *more))
+        assert got == code and any(says in x for x in out) and sum("⚠️" in x for x in out) == (code == 4), (more, code, says, out)
+    assert compare(rows((None, 0)), rows(*calm))[1] == compare(ref, rows((31000, 781000)))[1] == 3
+    with tempfile.TemporaryDirectory() as tmp:
+        with open(Path(tmp) / "x.csv", "w", newline="") as fh:
+            csv.writer(fh).writerows([FIELDS, *(["NA" if r[k] is None else r[k] for k in FIELDS] for r in ref)])
+        assert load(f"{tmp}/x.csv") == ref, load(f"{tmp}/x.csv")
+    print("✅ selftest: порівняння візиту з днем монтажу — межі збудження й кроку, збійний рядок, порожній файл, CSV туди й назад")
+    return 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--port")
@@ -180,12 +238,26 @@ def main() -> int:
     p.add_argument("--count", type=int, help="або: стільки рядків `#M` із кодом 0, і стоп")
     p.add_argument("--out", default="ktr_stand.csv")
     p.add_argument("--force", action="store_true", help="перезаписати наявний CSV")
+    p.add_argument("--compare", metavar="CSV", help="файл дня монтажу: порівняти з ним цей прогін, а без --port — готовий --out")
     p.add_argument("--plan", action="store_true")
+    p.add_argument("--selftest", action="store_true")
     args = p.parse_args()
 
-    if args.plan or not args.port:
+    if args.selftest:
+        return selftest()
+    if args.plan or not (args.port or args.compare):
         print(PLAN)
         return 0
+    try:                                  # файл дня монтажу читаємо ДО плати: інакше про нього дізнались би вже після прогону
+        ref = load(args.compare) if args.compare else None
+        ready = load(args.out) if not args.port else None
+    except (OSError, KeyError, ValueError) as e:
+        print(f"❌ --compare: не прочитано CSV цього скрипта — {type(e).__name__}: {e}")
+        return 1
+    if ready is not None:
+        lines, rc = compare(ref, ready)
+        print("\n".join(lines))
+        return rc
     if args.minutes is None and args.count is None:
         print("❌ потрібен --minutes або --count")
         return 1
@@ -210,8 +282,12 @@ def main() -> int:
             print("\n— перервано (Ctrl-C)")
             rc = 130
     mark, rc = outcome(rc, rows)
-    print(f"{mark} {args.out}: {summary(rows)}")
-    return rc
+    if ref is None:
+        print(f"{mark} {args.out}: {summary(rows)}")
+        return rc
+    lines, worse = compare(ref, rows)       # на візиті — лише дроти: σ і межа стенда тут збивали б
+    print(f"— {args.out}: рядків {len(rows)}", *lines, sep="\n")
+    return rc or worse
 
 
 if __name__ == "__main__":
