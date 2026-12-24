@@ -45,11 +45,14 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 	@for t in $^; do grep -q "^$$t:" Makefile || { echo "❌ ціль «$${t}» зі списку all не має правила в Makefile — сюїта не біжить"; exit 1; }; done
 	@for t in $$(sed -n 's/^\([a-z0-9_]*\): $$(BINDIR)\/test_.*/\1/p' Makefile); do case " $^ " in *" $$t "*) ;; *) echo "❌ сюїта «$${t}» має правило в Makefile, але її немає у списку all — вона не біжить"; exit 1;; esac; done
 
-# [HW.31 · HW.41 · FW.56] Друга половина — місця виклику в queen/main.c, яких host не компілює. need() —
+# [HW.31 · HW.41 · FW.56 · FW.68] Друга половина — місця виклику в queen/main.c, яких host не компілює. need() —
 # послідовності СУСІДНІХ рядків коду дослівно (коментарі в межах рядка й порожні рядки знято): init модема ·
 # межі його команд · джерело байтів за межами розмови · відмова AES і незібраний PDU = провал · свіжий CSQ ·
 # ворота з локальною тишею → мережа своєю розмовою, до DNS → спроби лише за неї, з перевіркою між ними →
-# лічильники · тригер із лічбою провалів · вікно пса. Окремо: перед КОЖНОЮ розмовою з мережею годують пса.
+# лічильники · мітка першого флашу · тригер із лічбою провалів · вікно пса · дренаж рингу: мить прийому з кадром, службові кадри й
+# downlink сусідки — ДО рефлексу й кешу, рефлекс — лише за щойно почутим кадром із перших рук і в CCM-ері не за 16 Б ·
+# вуха після маяка вертає сам маяк, а не кожен оберт із простроченим тактом · час — лише через Queen_Time_Now.
+# Окремо: перед КОЖНОЮ розмовою з мережею годують пса, а рефлекс кличуть рівно з двох місць.
 # Викинув виклик, дав воротам мережеву тишу, поставив DNS перед мережею чи взяв ворота в «#if 0» або
 # багаторядковий коментар — червоне. Змінив такий рядок свідомо — онови послідовність тим самим комітом.
 # Стеля: текст, і вимкнений цілком блок разом із крайніми рядками послідовності він не бачить. Поведінку
@@ -57,23 +60,36 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 queen: $(BINDIR)/test_queen
 	@./$(BINDIR)/test_queen
 	@awk 'function need(s,   k, p, r) { r = all; k = 0; while ((p = index(r, "\n" s "\n")) > 0) { k++; r = substr(r, p + length(s) + 1) } \
-	    if (k != 1) { print "FAIL [HW.31 · HW.41 · FW.56]: у queen/main.c " k " (очікувано 1) входжень рядків «" s "»"; bad = 1 } } \
+	    if (k != 1) { print "FAIL [HW.31 · HW.41 · FW.56 · FW.68]: у queen/main.c " k " (очікувано 1) входжень рядків «" s "»"; bad = 1 } } \
 	  BEGIN { all = "\n" } \
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
 	  c == "" { next } \
 	  { all = all c "\n" } \
 	  c ~ /^UartAtIo [a-z_]+ = AT_LIMITS_NET\(HAL_GetTick\(\)\);$$/ { net++; if (prev != "HAL_IWDG_Refresh(&hiwdg);") { print "FAIL [FW.3]: queen/main.c:" NR " — розмова з мережею, а пса перед нею не погодовано"; bad = 1 } } \
 	  c ~ /^UartAtIo [a-z_]+ = AT_LIMITS_LOCAL\(HAL_GetTick\(\), [13]u\);$$/ { loc++ } \
+	  c ~ /^Queen_Reflex_Shots\(/ { shots++ } \
 	  { prev = c } \
-	  END { if (net != 5 || loc != 2) { print "FAIL [FW.56]: розмов із мережевими межами " net + 0 ", із локальними " loc + 0 " — має бути 5 (мережа · батч · подія · poll · OTA) і 2 (CSQ · ворота)"; bad = 1 } \
+	  END { if (shots != 2) { print "FAIL [FW.68]: викликів рефлексу " shots + 0 " — має бути 2 (30-Б телеметрія CCM-ери · 16-Б телеметрія ECB-ери)"; bad = 1 } \
+	        need("LoRa_Rx_Accept(payload, size, rssi, snr, HAL_GetTick());"); \
+	        need("while (LoRa_Rx_Ring_Pop(rx_payload, &rx_len, &rx_rssi, &rx_snr, &rx_ms))\n{\nHAL_IWDG_Refresh(&hiwdg);"); \
+	        need("Queen_Reflex_Shots(ccm_did, 1u, rx_ms);\nProcess_And_Cache_Data(ccm_did, &rx_payload[4],"); \
+	        need("if (decrypted_payload[0] == SYNC_REQ_MARKER &&\ndecrypted_payload[10] == SYNC_REQ_MAGIC_BYTE) {\nif (Queen_Reflex_In_Time(rx_ms, HAL_GetTick())) {\nlast_beacon_time = HAL_GetTick() - TIME_BEACON_INTERVAL_MS - 1u;\n}\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}\nif (Device_Event_Is(decrypted_payload)) {"); \
+	        need("queen_evt_count++;\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}\nif (Queen_Rx_Is_Downlink(decrypted_payload)) {\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}\nuint32_t sender_id = ((uint32_t)decrypted_payload[0] << 24) |"); \
+	        need("#if FW2_CCM_ENABLED\n(void)sender_id;\nif (Queen_Rx_First_Hand(decrypted_payload) && ccm_legacy_telemetry_drops < 0xFFFFu) {\nccm_legacy_telemetry_drops++;\n}\n#else\nQueen_Reflex_Shots(sender_id, Queen_Rx_First_Hand(decrypted_payload), rx_ms);\nProcess_And_Cache_Data(sender_id, decrypted_payload, current_rssi, current_snr,\nEDGE_FMT_ECB16);\n#endif"); \
+	        need("static uint32_t Get_Current_Unix_Ts(void)\n{\nreturn Queen_Time_Now(&queen_unix_ts, queen_unix_ts_local_tick, HAL_GetTick());\n}"); \
+	        need("if ((HAL_GetTick() - last_beacon_time) > TIME_BEACON_INTERVAL_MS) {\nif (Broadcast_Time_Beacon()) {\nlast_beacon_time = HAL_GetTick();\n}\n}\n}\n}"); \
+	        need("HAL_Delay(Lora_Phy_Send(ciphertext, 16, LORA_PHY_PREAMBLE_SYMBOLS));\nLora_Phy_Listen(LORA_RX_INFINITE);\nreturn 1u;"); \
+	        need("static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand, uint32_t heard_ms)\n{\nif (!first_hand || !Queen_Reflex_In_Time(heard_ms, HAL_GetTick())) return;"); \
+	        if (net != 5 || loc != 2) { print "FAIL [FW.56]: розмов із мережевими межами " net + 0 ", із локальними " loc + 0 " — має бути 5 (мережа · батч · подія · poll · OTA) і 2 (CSQ · ворота)"; bad = 1 } \
 	        need("const uint32_t quiet_since = HAL_GetTick();\nwhile (At_Keep_Waiting((const UartAtIo *)io, HAL_GetTick(), quiet_since)) {\n(void)Uart_Ring_Sync();\nif (Uart_Ring_Pop(&uart_rx_ring, b)) return 1;\n}\nreturn 0;"); \
-	        need("Sim7070_Init_Run(Queen_Init_Transact, NULL);\nTx_Duty_Init(&g_tx_duty);"); \
+	        need("Sim7070_Init_Run(Queen_Init_Transact, NULL);\nTx_Duty_Init(&g_tx_duty, HAL_GetTick());"); \
 	        need("UartAtIo io = { HAL_GetTick() + budget_ms, budget_ms };\nAt_Engine_Reset(&at_engine_state);\nUart_Rx_Drain_Stale();\nif (HAL_UART_Transmit(&huart1, (uint8_t*)command, strlen(command), 1000) != HAL_OK) return;"); \
 	        need("if (cbc_status != HAL_OK) {\ng_coap_fail_count++;\nreturn 0u;\n}"); \
 	        need("UartAtIo csq_io = AT_LIMITS_LOCAL(HAL_GetTick(), 1u);\nSim7070Io csq_m = { Uart_At_Source, Uart_At_Sink, &csq_io };\nUart_Rx_Drain_Stale();\n(void)Sim7070_Read_Csq(&csq_m, &at_engine_state, &g_last_csq);"); \
 	        need("hiwdg.Init.Prescaler = IWDG_PRESCALER_256;\nhiwdg.Init.Window = IWDG_WINDOW_DISABLE;\nhiwdg.Init.Reload = QUEEN_IWDG_RELOAD;"); \
 	        need("Uart_Rx_Drain_Stale();\nUartAtIo lte_io = AT_LIMITS_LOCAL(HAL_GetTick(), 3u);\nSim7070Io lte_m = { Uart_At_Source, Uart_At_Sink, &lte_io };\nuint8_t net_ok = (uint8_t)Sim7070_Ensure_Lte_Only(&lte_m, &at_engine_state);\nif (net_ok) {\nHAL_IWDG_Refresh(&hiwdg);\nUartAtIo net_io = AT_LIMITS_NET(HAL_GetTick());\nSim7070Io net_m = { Uart_At_Source, Uart_At_Sink, &net_io };\nnet_ok = (uint8_t)(Sim7070_Ensure_Pdp(&net_m, &at_engine_state) &&\n(coap_server_ip[0] != \047\\0\047 ||\nSim7070_Resolve_Host(&net_m, &at_engine_state, COAP_SERVER_HOST,\ncoap_server_ip, sizeof coap_server_ip)));\n}\nstatic uint8_t coap_pdu_buf[sizeof(batch_attest_buffer) + 64];\ncoap_mid++;"); \
 	        need("if (pdu_len == 0u) return 0u;\nuint8_t send_success = 0;\nfor (uint8_t retry = 0; net_ok && retry < COAP_MAX_RETRIES && !send_success; retry++) {\nHAL_IWDG_Refresh(&hiwdg);\nUartAtIo io = AT_LIMITS_NET(HAL_GetTick());\nSim7070Io m = { Uart_At_Source, Uart_At_Sink, &io };\nsend_success = (uint8_t)Sim7070_Coap_Put(&m, &at_engine_state,\ncoap_server_ip, COAP_SERVER_PORT,\ncoap_pdu_buf, pdu_len, coap_mid);\nif (!send_success && retry + 1u < COAP_MAX_RETRIES) {\n(void)Sim7070_Ensure_Pdp(&m, &at_engine_state);\n}\n}\nif (!send_success) {\ng_coap_fail_count++;\nif (net_ok && Coap_Reresolve_Due(++coap_consec_fail)) {"); \
+	        need("uint32_t last_flush_time = HAL_GetTick() - FLUSH_INTERVAL_MS;\nuint8_t flush_fails = 0;"); \
 	        need("if (Flush_Due(cache_count, flush_fails, HAL_GetTick() - last_flush_time, FLUSH_INTERVAL_MS + current_jitter)) {\nif (cache_count > 0 || ed25519_ready) {\nif (Flush_Cache_To_Rails()) flush_fails = 0u;\nelse if (flush_fails < 255u) flush_fails++;\nlast_flush_time = HAL_GetTick();"); \
 	        need("#endif\nreturn send_success;\n}"); \
 	        exit bad }' ../queen/main.c
@@ -574,8 +590,8 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  c ~ /HAL_FLASH_Program\(/ { w++ } \
 	  END { if (n != 6 || w != 1) { print "FAIL [FW.70]: HAL_FLASH_Unlock — " n + 0 " (пʼять стирань і один запис), HAL_FLASH_Program — " w + 0 " (один): пін осліп"; bad = 1 } exit bad }' ../soldier/main.c ../queen/main.c ../common/flash_eccd.h
 
-$(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../queen/cmd_token.h ../queen/queen_uid.h ../common/ota_seal_wire.h \
-                     ../queen/cifo_cache.h ../common/lora_ccm.h \
+$(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../queen/cmd_token.h ../queen/queen_uid.h ../queen/queen_time.h ../common/ota_seal_wire.h \
+                     ../queen/cifo_cache.h ../queen/lora_rx_ring.h ../common/lora_ccm.h \
                      ../queen/sim7070_init.h ../queen/sim7070_coap.h ../queen/at_engine.h \
                      ../queen/ota_rerequest_table.h ../common/ota_rerequest_wire.h ../queen/ota_sha_guard.h
 	$(CC) $(CFLAGS) -o $@ test_queen_logic.c
@@ -710,7 +726,8 @@ $(BINDIR)/test_downlink_ccm: test_downlink_ccm.c hal_mock.h ../common/cryp_hal.h
 	$(CC) $(CFLAGS) $(OPENSSL_CFLAGS) -o $@ test_downlink_ccm.c $(OPENSSL_LIBS)
 
 # [FW.2] Queen RX route + 31B-запис — pure (golden-звірка проти KAT-констант).
-$(BINDIR)/test_queen_rx_route: test_queen_rx_route.c ../queen/rx_route.h ../common/lora_ccm.h ../common/ccm_kat_vectors.h ../common/downlink_ccm.h
+$(BINDIR)/test_queen_rx_route: test_queen_rx_route.c ../queen/rx_route.h ../queen/lora_rx_ring.h ../common/lora_ccm.h ../common/ccm_kat_vectors.h ../common/downlink_ccm.h \
+                              ../common/ota_seal_wire.h ../common/ttl_byte.h ../common/wall_time.h ../common/device_event.h
 	$(CC) $(CFLAGS) -o $@ test_queen_rx_route.c
 
 $(BINDIR)/test_helium_sos: test_helium_sos.c ../queen/helium_sos.h

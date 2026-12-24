@@ -34,11 +34,29 @@ static int g_tests_failed = 0;
 
 #define ASSERT_TRUE(cond) ASSERT_EQ(!!(cond), 1)
 
+/* Стеля: на відміну від ASSERT_TRUE друкує, СКІЛЬКИ вийшло. */
+#define ASSERT_AT_MOST(actual, limit) do { \
+    long long a_ = (long long)(actual); \
+    long long l_ = (long long)(limit); \
+    g_tests_run++; \
+    if (a_ > l_) { \
+        printf("  FAIL %s:%d — %s: отримано %lld, стеля %lld\n", \
+               __FILE__, __LINE__, #actual, a_, l_); \
+        g_tests_failed++; \
+    } \
+} while (0)
+
 /* Ефір 16-Б кадру @ SF9 — те, що віддає драйвер (`Lora_Phy_Time_On_Air_Ms`);
  * лімітеру число байдуже, тест бере реальне, щоб лічба кадрів була впізнавана. */
 #define AIR16 165u
 
 #define MIN_MS (60u * 1000u)
+
+/* Порожнім журнал буває не від старту, а через 65 хв після нього. */
+static void ledger_empty_at(TxDutyLedger *l, uint32_t t)
+{
+    Tx_Duty_Init(l, t - 65u * MIN_MS);
+}
 
 static unsigned send_greedy(TxDutyLedger *l, uint32_t now, TxDutyClass cls, unsigned max)
 {
@@ -54,8 +72,8 @@ static unsigned send_greedy(TxDutyLedger *l, uint32_t now, TxDutyClass cls, unsi
 static void test_bulk_stops_before_beacon_reserve(void)
 {
     TxDutyLedger l;
-    Tx_Duty_Init(&l);
     uint32_t t = 1000u;
+    ledger_empty_at(&l, t);
 
     unsigned bulk = send_greedy(&l, t, TX_DUTY_BULK, 1000u);
     ASSERT_EQ(bulk, (TX_DUTY_BUDGET_MS - TX_DUTY_BEACON_RESERVE_MS) / AIR16);   /* 196 */
@@ -71,8 +89,8 @@ static void test_bulk_stops_before_beacon_reserve(void)
 static void test_denied_frame_charges_nothing(void)
 {
     TxDutyLedger l;
-    Tx_Duty_Init(&l);
     uint32_t t = 5000u;
+    ledger_empty_at(&l, t);
     (void)send_greedy(&l, t, TX_DUTY_BEACON, 1000u);
     uint32_t before = Tx_Duty_Spent_Ms(&l, t);
     for (int i = 0; i < 50; i++) ASSERT_EQ(Tx_Duty_Allows(&l, t, AIR16, TX_DUTY_BULK), 0);
@@ -85,8 +103,8 @@ static void test_denied_frame_charges_nothing(void)
 static void test_budget_returns_only_after_ring(void)
 {
     TxDutyLedger l;
-    Tx_Duty_Init(&l);
     uint32_t t0 = 777u;
+    ledger_empty_at(&l, t0);
     (void)send_greedy(&l, t0, TX_DUTY_BULK, 1000u);
 
     ASSERT_EQ(Tx_Duty_Allows(&l, t0 + 30u * MIN_MS, AIR16, TX_DUTY_BULK), 0);
@@ -100,8 +118,8 @@ static void test_budget_returns_only_after_ring(void)
 static void test_tick_wraparound(void)
 {
     TxDutyLedger l;
-    Tx_Duty_Init(&l);
     uint32_t t0 = 0xFFFFFFFFu - 1000u;   /* за секунду до wrap */
+    ledger_empty_at(&l, t0);
     (void)send_greedy(&l, t0, TX_DUTY_BULK, 1000u);
 
     ASSERT_EQ(Tx_Duty_Allows(&l, t0 + 30u * MIN_MS, AIR16, TX_DUTY_BULK), 0); /* після wrap */
@@ -112,7 +130,7 @@ static void test_tick_wraparound(void)
 static void test_long_silence_clears_ring(void)
 {
     TxDutyLedger l;
-    Tx_Duty_Init(&l);
+    ledger_empty_at(&l, 42u);
     (void)send_greedy(&l, 42u, TX_DUTY_BEACON, 1000u);
     ASSERT_EQ(Tx_Duty_Spent_Ms(&l, 42u + 10u * 60u * MIN_MS), 0u);
     ASSERT_EQ(send_greedy(&l, 42u + 10u * 60u * MIN_MS, TX_DUTY_BULK, 1000u),
@@ -136,30 +154,31 @@ static uint32_t air_in_last_hour(uint32_t now)
     return sum;
 }
 
-static void try_send(TxDutyLedger *l, uint32_t now, TxDutyClass cls, uint32_t *worst)
+/* tick — те, що бачить лімітер; wall — те, що бачить регулятор. Розходяться вони на скиді. */
+static void try_send(TxDutyLedger *l, uint32_t tick, uint32_t wall, TxDutyClass cls, uint32_t *worst)
 {
-    if (!Tx_Duty_Allows(l, now, AIR16, cls)) return;
-    Tx_Duty_Charge(l, now, AIR16);
-    if (g_log_n < LOG_MAX) g_log_t[g_log_n++] = now;
-    uint32_t h = air_in_last_hour(now);
+    if (!Tx_Duty_Allows(l, tick, AIR16, cls)) return;
+    Tx_Duty_Charge(l, tick, AIR16);
+    if (g_log_n < LOG_MAX) g_log_t[g_log_n++] = wall;
+    uint32_t h = air_in_last_hour(wall);
     if (h > *worst) *worst = h;
 }
 
 static void test_sliding_hour_never_exceeds_budget(void)
 {
     TxDutyLedger l;
-    Tx_Duty_Init(&l);
     g_log_n = 0u;
     uint32_t worst = 0u;
     uint32_t lcg = 12345u;
     const uint32_t t0 = 3u;
+    ledger_empty_at(&l, t0);
 
     for (uint32_t s = 0; s < 12u * 3600u; s++) {
         uint32_t now = t0 + s * 1000u;
-        try_send(&l, now, TX_DUTY_BULK, &worst);
-        if (s % 900u == 0u) try_send(&l, now, TX_DUTY_BEACON, &worst);
+        try_send(&l, now, now, TX_DUTY_BULK, &worst);
+        if (s % 900u == 0u) try_send(&l, now, now, TX_DUTY_BEACON, &worst);
         lcg = lcg * 1103515245u + 12345u;
-        if ((lcg >> 16) % 97u == 0u) try_send(&l, now, TX_DUTY_BEACON, &worst);
+        if ((lcg >> 16) % 97u == 0u) try_send(&l, now, now, TX_DUTY_BEACON, &worst);
     }
     ASSERT_TRUE(g_log_n < LOG_MAX);            /* журнал не обрізано — вимір повний */
     ASSERT_TRUE(worst <= TX_DUTY_BUDGET_MS);   /* стеля ковзного вікна */
@@ -170,6 +189,45 @@ static void test_sliding_hour_never_exceeds_budget(void)
                 ((TX_DUTY_BUDGET_MS - TX_DUTY_BEACON_RESERVE_MS) / AIR16) * AIR16);
 }
 
+/* Регулятор лічить годину стінним часом і скидів не бачить, а журнал лімітера — в RAM. Жадібний
+ * відправник переживає скиди: тік щоразу з нуля, журнал тесту — далі. Повертає найгіршу годину. */
+static uint32_t worst_hour_with_resets(uint32_t every_min, uint32_t hours)
+{
+    TxDutyLedger l;
+    uint32_t worst = 0u, boot_s = 0u;
+    g_log_n = 0u;
+    Tx_Duty_Init(&l, 0u);
+    for (uint32_t s = 0; s < hours * 3600u; s++) {
+        if (s - boot_s == every_min * 60u) {
+            boot_s = s;
+            Tx_Duty_Init(&l, 0u);
+        }
+        try_send(&l, (s - boot_s) * 1000u, s * 1000u, TX_DUTY_BULK, &worst);
+        try_send(&l, (s - boot_s) * 1000u, s * 1000u, TX_DUTY_BEACON, &worst);
+    }
+    return worst;
+}
+
+static void test_reset_does_not_open_a_second_budget(void)
+{
+    ASSERT_AT_MOST(worst_hour_with_resets(150u, 12u), TX_DUTY_BUDGET_MS);
+    ASSERT_TRUE(g_log_n > (TX_DUTY_BUDGET_MS / AIR16));      /* між скидами ефір живий */
+    ASSERT_AT_MOST(worst_hour_with_resets(66u, 12u), TX_DUTY_BUDGET_MS);
+    ASSERT_AT_MOST(worst_hour_with_resets(7u, 12u), TX_DUTY_BUDGET_MS);   /* петля скидів */
+}
+
+/* Ціна того самого: після старту ефіру немає ні в кого, але й не довше за кільце. */
+static void test_air_is_closed_for_an_hour_after_start(void)
+{
+    TxDutyLedger l;
+    const uint32_t t0 = 20000u;
+    Tx_Duty_Init(&l, t0);
+    ASSERT_EQ(Tx_Duty_Allows(&l, t0, AIR16, TX_DUTY_BEACON), 0);
+    ASSERT_EQ(Tx_Duty_Allows(&l, t0 + 60u * MIN_MS, AIR16, TX_DUTY_BEACON), 0);
+    ASSERT_EQ(Tx_Duty_Allows(&l, t0 + 65u * MIN_MS, AIR16, TX_DUTY_BEACON), 1);
+    ASSERT_EQ(Tx_Duty_Allows(&l, t0 + 65u * MIN_MS, AIR16, TX_DUTY_BULK), 1);
+}
+
 /* Ціна, яку платить OTA: серія 8 КБ (745 кадрів тіла + 4 печатки) при
  * безперервному попиті закінчується не раніше ніж за три години — чотири
  * годинні порції по 196 кадрів. Верхня межа — невакуумність: кільце з
@@ -177,7 +235,7 @@ static void test_sliding_hour_never_exceeds_budget(void)
 static void test_ota_series_is_paced_over_hours(void)
 {
     TxDutyLedger l;
-    Tx_Duty_Init(&l);
+    ledger_empty_at(&l, 11u);
     const unsigned frames = 745u + 4u;
     unsigned sent = 0u;
     uint32_t done_s = 0u;
@@ -203,6 +261,8 @@ int main(void)
     printf("test_tick_wraparound\n");                   test_tick_wraparound();
     printf("test_long_silence_clears_ring\n");          test_long_silence_clears_ring();
     printf("test_sliding_hour_never_exceeds_budget\n"); test_sliding_hour_never_exceeds_budget();
+    printf("test_reset_does_not_open_a_second_budget\n");   test_reset_does_not_open_a_second_budget();
+    printf("test_air_is_closed_for_an_hour_after_start\n"); test_air_is_closed_for_an_hour_after_start();
     printf("test_ota_series_is_paced_over_hours\n");    test_ota_series_is_paced_over_hours();
 
     printf("──────────────────────────────────────────────────────────\n");

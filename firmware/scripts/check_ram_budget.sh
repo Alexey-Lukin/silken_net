@@ -14,7 +14,7 @@
 #   1) --hal-objects <cmake-build-dir>  — РЕАЛЬНІ ARM-статики обох main.c
 #      (compile-lane FW.46 .obj; працює ВЖЕ, до повного .elf). Per-TU бюджети:
 #      Soldier 8192,
-#      Queen  20480 (зараз ~18.4К: CIFO + OTA 8К + модемні буфери).
+#      Queen  20480 (CIFO + OTA 8К + модемні буфери; скільки зайнято, друкує сам гейт).
 #   2) ELF-режим (після HAL-link): бюджет per-target — soldier 14800 (леджер),
 #      queen 40960 (без mruby/arena; стек+heap модема).
 #   Нема інструмента/артефактів → чесний skip (exit 0), як інші bench-гейти.

@@ -932,7 +932,7 @@ Init → Radio.Init → Radio.SetChannel → Lora_Phy_Apply_Tx/Rx [FW.61] → Ra
 │    4. Process_And_Cache_Data(DID, payload, RSSI)       │
 │    5. Radio.Rx(0xFFFFFF) → next pop                    │
 │                                                         │
-│  if Flush_Due(…) — кеш ≥ 45 (з паузою) або 1 год:      │
+│  if Flush_Due(…) — кеш ≥ 45, 1 год або повтор:         │
 │    Health-блок у QATT-v2 header (ARCH.54; DID=0 retired)│
 │    [MX_CRYP re-init → CRYP_KEYSIZE_256B + coap_key]   │
 │    Flush_Cache_To_Rails() → CoAP PUT (AES-256-CBC)     │

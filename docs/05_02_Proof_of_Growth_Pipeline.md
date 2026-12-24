@@ -189,9 +189,10 @@ end
 #### CoAP Batch Flush
 
 ```
-Інтервал: FLUSH_INTERVAL_MS = 3_600_000 (1 година) + jitter 0–60 с
-Примусовий: cache_count >= CACHE_MAX_ENTRIES - FLUSH_HEADROOM (5 вільних слотів);
-            після невдалого флашу — з паузою 1…16 хв (03_02 §2)
+Інтервал: FLUSH_INTERVAL_MS = 3_600_000 (1 година) + jitter 0–60 с;
+          перший після старту — лише jitter
+Примусовий: cache_count >= CACHE_MAX_ENTRIES - FLUSH_HEADROOM (5 вільних слотів)
+Повтор недоставленого: через 1…16 хв, за будь-якого наповнення (03_02 §2)
 
 Binary batch format: [DID:4][RSSI:1][Payload:16] × N entries
 Транспорт: CoAP PUT /telemetry/batch/<QUEEN_UID>
@@ -204,11 +205,11 @@ URI-Path: third segment = queen_uid (Flash-provisioned або "UNPROV-{HEX}") �
 
 ```
 Rails → CoAP downlink → queen RAM assembly (pending_ota_bytecode[8192])
-Queen → LoRa broadcast (рефлекторний постріл після кожного RX):
+Queen → LoRa broadcast (рефлекторний постріл на щойно почуту телеметрію з перших рук, 03_02 §5):
   Chunk size: 11 bytes payload + 5 bytes header = 16 bytes (1 AES block)
   Format: [0x99][index:2][total:2][bytecode:11]; за тілом — 7 блоків печатки [0x9B] (FW.23, 03_06 §4)
   AES-128-ECB encrypted before TX (LoRa OTA reflex використовує той самий LoRa key, post-ARCH.42)
-  Pacing: один блок на кожен почутий uplink (рефлекс-постріл) під лімітером ефіру FW.61 — фіксованої затримки немає
+  Pacing: один блок на таку телеметрію, під лімітером ефіру FW.61 — фіксованої затримки немає
 Soldier:
   APPLY: CRC32 → KPUB → RITE → Ed25519 → свіжість SEC.20 (03_06 §4)
   MRUBY_CONTRACT_FLASH_ADDR = 0x0803F000
