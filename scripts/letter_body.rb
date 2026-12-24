@@ -56,7 +56,8 @@ module LetterBody
   SIGNATURE_PLACEHOLDER = /\A`\[[^\]]*(?:signature|підпис)[^\]]*\]`\s*\z/i
   # A bracketed span left in the body is an unfilled placeholder — unless a superscript charge follows the
   # bracket at once: that is a complex ion's formula («[Os(…)Cl]⁺/²⁺»), which chemistry writes in brackets.
-  PLACEHOLDER = /\[[^\]]{1,80}\](?![⁺⁻⁰¹²³⁴-⁹])/
+  # Довжину не обмежено: підказка в дужках буває завдовжки з речення, і забута вона так само їде вендорові.
+  PLACEHOLDER = /\[[^\]]+\](?![⁺⁻⁰¹²³⁴-⁹])/
   CLOSING = /\A(?:З повагою|З найкращими побажаннями|Kind regards|Best regards|With best regards|Sincerely|Regards),/
   LIST_ITEM = /\A(\s*)(?:[-*+]|\d+\.)\s+\S/
   NUMBERED = /\A\d+\.\s+\S/
@@ -258,6 +259,7 @@ module LetterBody
     g = assemble(region.(glued), signature: "Олексій Лукін")
     ok.("glued line detached", g[:detached] == 1 && g[:html].include?("<p>Рядок, що мав би стояти окремо.</p>"))
     bad.("placeholder leaked", region.(clean + [ "", "Адресат: [Імʼя Прізвище]" ]), signature: "x")
+    bad.("long placeholder leaked", region.(clean + [ "", "`[рядок доставки: #{'служба, місто, відділення, ' * 5}одержувач]`" ]), signature: "x")
     ion = assemble(region.(clean + [ "", "Продукт: [Os(dmbpy)₂(PVI)Cl]⁺/²⁺." ]), signature: "x")
     ok.("complex-ion formula is not a placeholder", ion[:html].include?("[Os(dmbpy)₂(PVI)Cl]⁺/²⁺"))
     bad.("bracket without a charge still leaks", region.(clean + [ "", "Продукт: [Os(dmbpy)₂(PVI)Cl] — уточнити." ]), signature: "x")
