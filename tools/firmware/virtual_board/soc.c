@@ -217,12 +217,18 @@ static void rtc_reclock(int was, int64_t s) { // такт RTC зʼявився �
   if (was == rtc_ck())
     return;
   cal_rebase(s);
-  if (was) { // лічильник WUT стоїть, де стояв
+  if (was) { // лічильник WUT стоїть, де стояв; WUTWF, що не встиг, чекає такту
     if (S.wut_next != NEVER)
       S.wut_left = S.wut_next - S.t;
     S.wut_next = NEVER;
+    if (S.t < S.wutwf_t)
+      S.wutwf_t = NEVER;
     return;
   }
+  // WUTWF «is set up to 1 ck_apre + 1 RTCCLK cycles after WUTE bit is cleared»
+  // (§30.3.9). Скільки по поверненні такту, довідник не каже — беремо стільки ж
+  if (S.wutwf_t == NEVER)
+    S.wutwf_t = S.t + (uint64_t)(129 * rtcclk_u());
   if (S.rtc_init) { // INIT чекав на такт: INITF встає «around 2 RTCCLK cycles»
     S.rtc_initf_t = S.t + (uint64_t)(2 * rtcclk_u()); // (§30.3.9)
     return;                                           // решта — вихід з INIT
@@ -1333,7 +1339,8 @@ static void rcc_wr(uint32_t o, uint32_t v) {
       S.lse_t = NEVER; // «only affects the LSE oscillator, the RTC, the backup
                        // registers and» BDCR — §6.1.3
       S.rtc_init = 0;  // ICSR теж: скидне значення 0x07 — без INIT, INITF, RSF
-      S.rtc_icsr_cfg = 0; // і BIN (§30.6.4)
+      S.rtc_icsr_cfg = 0; // і BIN, а WUTWF = 1 (§30.6.4)
+      S.wutwf_t = 0;
       S.rsf_cleared = 1;
       S.tamp_cr1 = 0xFFFF0000u; // внутрішні тампери знову ввімкнено (§31.6.1)
       S.rsf_t = S.shadow_ok_t = NEVER;
@@ -1457,7 +1464,7 @@ static uint32_t rtc_rd(uint32_t o) {
       v |= RTC_ICSR_INITS;
     if (S.t >= S.rsf_t || !S.rsf_cleared)
       v |= RTC_ICSR_RSF;
-    if (!(S.rtc_cr & RTC_CR_WUTE) && S.t >= S.wutwf_t && rtc_ck())
+    if (!(S.rtc_cr & RTC_CR_WUTE) && S.t >= S.wutwf_t) // стоїть і без такту
       v |= RTC_ICSR_WUTWF;
     return v;
   }
