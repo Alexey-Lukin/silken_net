@@ -122,7 +122,7 @@ jobs:
       # (`iac_scan.yml`, `image_cve_scan.yml`) already pinned theirs. Keep the three equal — a
       # payload pin has no bumper (dependency-update §Hard-won gotchas #43). Trivy's CycloneDX
       # writer has no spec-version switch, so THIS pin also sets the aggregate's specVersion
-      # (0.76.x → 1.7): a Trivy bump that moves it reds the merge step below until both
+      # (0.76.x and 0.77.0 → 1.7): a Trivy bump that moves it reds the merge step below until both
       # fragment scripts and `sbom_merge.rb` move with it — by design, not a defect.
       - name: Trivy → gems · npm (incl. dev) · conda names · NuGet (CPM)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -131,7 +131,7 @@ jobs:
         with:
           scan-type: fs
           scan-ref: .
-          version: v0.76.1
+          version: v0.77.0
           format: cyclonedx
           output: sbom/trivy.cdx.json
           skip-dirs: 'firmware/extern,tools/cad/extern,node_modules,coverage,tmp,log'

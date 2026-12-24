@@ -13,7 +13,7 @@
 #      declares SPEC_VERSION and writes the same, so a mixed-version aggregate
 #      cannot be produced silently. ⛔ The version moves only when EVERY producer
 #      moves: Trivy's CycloneDX writer has no spec-version switch (`trivy fs
-#      --help`, 0.76.1), so the Trivy pin in `sbom.yml` sets it, and both
+#      --help`, 0.77.0), so the Trivy pin in `sbom.yml` sets it, and both
 #      fragment scripts and this constant follow. That `cyclonedx merge` also
 #      defaults to 1.7 is a coincidence, not the reason.
 #   3. **Component-count inflation.** In that tool each input's
