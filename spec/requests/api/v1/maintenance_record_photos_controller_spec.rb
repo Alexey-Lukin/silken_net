@@ -248,6 +248,22 @@ RSpec.describe Api::V1::MaintenanceRecordPhotosController, type: :request do
       end
     end
 
+    # 🔴 Кадр уже знято і слід записано — впала лише постановка знищення файла. 500 казав би «збій ядра» про
+    # виконану дію, а повторити її нічим: другий клік відповідає «фото не знайдено».
+    it "answers a removal as done when the queue is down, and says so to Sentry" do
+      record.photos.attach(io: StringIO.new("fake-image-data"), filename: "evidence.jpg", content_type: "image/jpeg")
+      photo = record.photos.first
+      allow(ActiveStorage::PurgeJob).to receive(:perform_later).and_raise(RedisClient::CannotConnectError)
+      allow(SilkenNet::SentryReport).to receive(:capture)
+
+      delete "/maintenance_records/#{record.id}/photos/#{photo.id}", headers: headers.merge("Accept" => "text/html")
+
+      expect(response).to redirect_to(maintenance_record_path(record))
+      expect(flash[:success]).to eq(I18n.t("flash.maintenance.photo_deleted"))
+      expect(SilkenNet::SentryReport).to have_received(:capture)
+      expect(ActiveStorage::Blob.unattached).to eq([ photo.blob ])
+    end
+
     it "returns 404 for a record from another organization" do
       other_user = create(:user, :forester, organization: other_organization)
       other_record = MaintenanceRecord.create!(

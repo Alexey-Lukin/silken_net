@@ -179,3 +179,9 @@
     replay_nonce_purge:
       cron: '15 4 * * *' # 04:15 UTC щодня — поза нічними циклами
       class: ReplayNoncePurgeWorker
+
+    # [SEC.28] Файли у сховищі, яких уже ніхто не тримає, — знищене фото, чию джобу не поставлено:
+    # без свіпу оригінал з EXIF техніка лишався б там назавжди.
+    unattached_blob_sweep:
+      cron: '25 4 * * *' # 04:25 UTC щодня — поза нічними циклами
+      class: UnattachedBlobSweepWorker
