@@ -191,8 +191,9 @@ jobs:
           # the Polygon RPC left with the mint; the guard DEMANDS no key any more, but it refuses an
           # empty one, and that is what an unset secret becomes here — hence the anchor key below.
           # Canopy's lists and these are compared modulo the CANOPY_ prefix by
-          # spec/deploy/deploy_workflow_parity_spec.rb; that no RUNTIME name stops a boot by being
-          # empty is run by spec/deploy/web3_env_loudness_spec.rb.
+          # spec/deploy/deploy_workflow_parity_spec.rb. That `Web3NetworkGuard` refuses no RUNTIME name
+          # for being empty is run by spec/deploy/web3_env_loudness_spec.rb — that guard alone: the other
+          # boot gates are not judged against this list anywhere.
           BOOT_CRITICAL="SECRET_KEY_BASE PROVISIONING_MASTER_KEY ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT GCP_PROJECT_ID POSTGRES_PASSWORD REDIS_URL TLS_ORIGIN_CERT_PEM TLS_ORIGIN_KEY_PEM ETHEREUM_ANCHOR_PRIVATE_KEY"
           RUNTIME="SENTRY_DSN CARTO_API_KEY ALCHEMY_ETHEREUM_RPC_URL HELIUM_WEBHOOK_SECRET TURBO_SIGNED_STREAM_KEY GRAFANA_REMOTE_WRITE_URL GRAFANA_REMOTE_WRITE_USERNAME GRAFANA_REMOTE_WRITE_TOKEN"
 

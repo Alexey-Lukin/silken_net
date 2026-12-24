@@ -61,10 +61,13 @@ RSpec.describe "config/deploy.yml is accepted by Kamal itself" do # rubocop:disa
         ruby    = steps.find { |step| step["uses"].to_s.start_with?("ruby/setup-ruby@") }
 
         aggregate_failures do
-          expect(install["run"].lines.map(&:strip))
-            .to include("bundle config set --local only deploy", "bundle config set --local frozen true", "bundle install",
-                        'echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"')
-          expect(install.keys).to contain_exactly("name", "run")
+          # Line for line: an `include` let through a secret inlined in `run:`, and an install before its settings.
+          expect(install).to eq("name" => "Install Kamal", "run" => <<~'SH')
+            bundle config set --local only deploy
+            bundle config set --local frozen true
+            bundle install
+            echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
+          SH
           expect(ruby["with"].to_h).not_to include("ruby-version")
           expect(steps.filter_map { |step| step["run"] }.grep(/\bgem install\b/)).to be_empty
         end
