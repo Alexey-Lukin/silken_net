@@ -106,17 +106,18 @@ class MaintenanceRecord < ApplicationRecord
                           less_than_or_equal_to: ->(visit) { Time.current.in_time_zone(visit.site_time_zone || Time.zone) } },
             if: :maintainable
 
-  # OpEx-метрики для юніт-економіки
-  validates :labor_hours, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
-  validates :parts_cost,  numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
+  # OpEx-метрики для юніт-економіки. Верхня межа трьох чисел — розмір колонки: понад неї база відмовляє
+  # вже після вантаження фото, і замість помилки біля поля була б 500 із втраченою формою. Біомасу форма
+  # приймає за будь-якого типу дії, тож і межа не залежить від нього.
+  validates :labor_hours, numericality: { greater_than_or_equal_to: 0, less_than: 1_000_000 }, allow_nil: true
+  validates :parts_cost,  numericality: { greater_than_or_equal_to: 0, less_than: 100_000_000 }, allow_nil: true
+  validates :biomass_yield_kg, numericality: { less_than: 100_000_000 }, allow_nil: true
 
   # Hardware State Sync
   validates :hardware_verified, inclusion: { in: [ true, false ] }
 
   # Afterlife Economy: biomass yield is mandatory for extraction records (D-MRV proof)
-  validates :biomass_yield_kg, presence: true,
-            numericality: { greater_than: 0 },
-            if: :action_type_biomass_extraction?
+  validates :biomass_yield_kg, comparison: { greater_than: 0 }, if: :action_type_biomass_extraction?
 
   # Evidence Protocol: фото обов'язкові при монтажі та ремонті.
   # Виняток для системних записів несе КОЛОНКА `system_generated`, а не

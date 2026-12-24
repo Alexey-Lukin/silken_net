@@ -168,6 +168,18 @@ RSpec.describe MaintenanceRecord, type: :model do
       end
     end
 
+    # Стеля числа — розмір колонки. Понад неї база відмовляла вже після вантаження фото, і замість помилки
+    # біля поля лісник бачив 500. Друге число переповнює її лише після округлення.
+    { labor_hours: [ 999_999.99, 999_999.996 ], parts_cost: [ 99_999_999.99, 99_999_999.996 ],
+      biomass_yield_kg: [ 99_999_999.99, 99_999_999.996 ] }.each do |field, (largest, too_large)|
+      it "keeps #{field} within its column, whatever the action type" do
+        record = create(:maintenance_record, field => largest)
+
+        expect(record.update(field => too_large)).to be false
+        expect(record.errors).to be_of_kind(field, :less_than)
+      end
+    end
+
     # -----------------------------------------------------------------------
     # Hardware State Sync
     # -----------------------------------------------------------------------

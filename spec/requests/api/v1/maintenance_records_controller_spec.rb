@@ -572,6 +572,20 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       expect(MaintenanceRecord.last.photos.first.download).to eq("field photo")
     end
 
+    # Штрихкод у «Вартості деталей»: валідації його пропускали, фото вже лежали у сховищі, а INSERT падав —
+    # лісник бачив «збій ядра», і нотатки з візиту зникали.
+    it "gives the form back when a number does not fit, with everything typed and nothing uploaded" do
+      allow(service).to receive(:upload).and_call_original
+
+      expect { submit(repair.merge(photos: [ photo ], parts_cost: "4820012345678")) }.not_to change(MaintenanceRecord, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      page = Nokogiri::HTML5(response.body)
+      expect(page.at_css("input[name='maintenance_record[parts_cost]']")["aria-invalid"]).to eq("true")
+      expect(page.at_css("textarea[name='maintenance_record[notes]']").text).to include(repair[:notes])
+      expect(service).not_to have_received(:upload)
+    end
+
     # Порядок несучий: валідації — ПЕРЕД сховищем, інакше туди писали б неперевірені файли [SEC.27].
     it "sends nothing to the storage from a record that does not validate" do
       allow(service).to receive(:upload).and_call_original
