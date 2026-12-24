@@ -4,10 +4,10 @@
 require "rails_helper"
 
 RSpec.describe Maintenance::Form do
-  def render_component(record:, existing_photos: [], current_user: nil, site_time_zone: nil)
+  def render_component(record:, existing_photos: [], photos_pagy: nil, current_user: nil, site_time_zone: nil)
     ApplicationController.renderer.render(
-      component_class.new(record: record, existing_photos: existing_photos, current_user: current_user,
-                          site_time_zone: site_time_zone),
+      component_class.new(record: record, existing_photos: existing_photos, photos_pagy: photos_pagy,
+                          current_user: current_user, site_time_zone: site_time_zone),
       layout: false
     )
   end
@@ -267,11 +267,9 @@ RSpec.describe Maintenance::Form do
       )
       photo.define_singleton_method(:variant) { |_style| "variant_thumb" }
 
-      # [TEST.12] Доти тут підмінявся САМ КОНСТРУКТОР гема — `Pagy.define_singleton_method(:new)`
-      # з `**kwargs`, тоді як у 43.x `Pagy.new` не приймає аргументів узагалі. Тобто спека
-      # дописувала гему API, якого той не має, і рівно тому провал міграції на `Pagy::Offset`
-      # був невидимий: компонент валив 500 на кожному записі з фото, а приклад лишався зелений.
-      render_component(record: record, existing_photos: [ photo ], current_user: current_user)
+      # Кількість фото — дані контролера [TEST.12: справжній `Pagy::Offset`], форма її не рахує.
+      render_component(record: record, existing_photos: [ photo ], photos_pagy: mock_pagy(count: 1, last: 1),
+                       current_user: current_user)
     end
 
     # 🔴 [UI.6] ПАРА, без якої фікс невидимий: доти галерея діставала `editable: true`

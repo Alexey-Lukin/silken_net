@@ -167,7 +167,7 @@ module Api
 
       # --- ДЕТАЛІ ЗАПИСУ ---
       def show
-        @pagy_photos, @photos = pagy(@record.photos, limit: 6)
+        @pagy_photos, @photos = paginate_photos
         respond_to do |format|
           format.json { render json: MaintenanceRecordBlueprint.render_as_hash(@record, view: :show) }
           format.html do
@@ -194,11 +194,13 @@ module Api
                              error: I18n.t("activerecord.errors.models.maintenance_record.attributes.base.attested_record_frozen")
         end
 
+        @pagy_photos, @photos = paginate_photos
         render_dashboard(
           title: I18n.t("maintenance.edit_title", id: @record.id),
           component: Maintenance::Form.new(
             record: @record,
-            existing_photos: @record.photos.limit(6).to_a,
+            existing_photos: @photos,
+            photos_pagy: @pagy_photos,
             # [UI.6] Актор — явно: галерея вирішує, чи показувати кнопку НЕЗВОРОТНОГО
             # видалення фотодоказу, і компонент більше не деривує це право з маршруту.
             current_user: current_user,
@@ -210,7 +212,7 @@ module Api
       # --- ПАГІНАЦІЯ ФОТО (Turbo Frame Load More) ---
       # GET /maintenance_records/:id/photos?page=N
       def photos
-        @pagy_photos, @photos = pagy(@record.photos, limit: 6)
+        @pagy_photos, @photos = paginate_photos
         # [UI.6] `editable:` проводиться сюди ТЕЖ, і це найпідступніший із сайтів: без
         # нього дефолт `false` мовчки знімав би кнопку видалення на сторінках 2+ у самого
         # АВТОРА — тобто fail-closed бив би не по чужому, а по тому, хто має право.
@@ -262,14 +264,13 @@ module Api
           respond_to do |format|
             format.json { render_validation_error(@record) }
             format.html do
+              @pagy_photos, @photos = paginate_photos
               render_dashboard(
                 title: I18n.t("maintenance.edit_title", id: @record.id),
                 component: Maintenance::Form.new(
                   record: @record,
-                  # [SEC.37] `photos_attachments`, не `photos`: після відхиленого `attach` у
-                  # записі висять незбережені вкладення, і `photos` делегує вже не в SQL, а
-                  # в масив — `limit` там немає, тож кожна невдала правка з фото давала 500.
-                  existing_photos: @record.photos_attachments.limit(6).to_a,
+                  existing_photos: @photos,
+                  photos_pagy: @pagy_photos,
                   current_user: current_user,
                   site_time_zone: @record.site_time_zone
                 ),
@@ -374,6 +375,16 @@ module Api
         Rails.logger.error "🛑 [ARCH.59] Запис ##{@record.id} збережено, але черга після коміту впала (#{e.class}: #{e.message})."
         Sentry.capture_exception(e, extra: { maintenance_record_id: @record.id })
         true
+      end
+
+      # Сторінка фотодоказів для галереї. `photos_attachments`, не `photos` [SEC.37]: після
+      # відхиленого `attach` у записі висять незбережені вкладення, і `photos` делегує вже не
+      # в SQL, а в масив — `limit` там немає, тож невдала правка з фото давала 500. Порядок
+      # явний: без нього кадр міг потрапити на дві сторінки або на жодну.
+      def paginate_photos
+        page, photos = pagy(@record.photos_attachments.includes(:blob).order(:id),
+                            limit: Maintenance::PhotoGallery::PHOTOS_PER_PAGE)
+        [ page, photos.to_a ]
       end
 
       # Returns nil for malformed input, letting the caller produce a 400 instead

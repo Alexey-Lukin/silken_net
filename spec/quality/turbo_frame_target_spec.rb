@@ -61,11 +61,11 @@ RSpec.describe "ціль data-turbo-frame існує як turbo-frame", type: :m
   it "тримає перелік цілей і оголошень непорожнім (liveness)" do
     # Без цього прикладу зламаний регекс зробив би головний гейт вакуумним:
     # «нуль порушень» означало б «нуль перевірених сайтів».
-    gallery = File.read(Rails.root.join("app/views/components/maintenance/photo_gallery.rb"))
-    targets, declared = frame_usage(gallery)
+    photos_page = File.read(Rails.root.join("app/views/components/maintenance/photos_page.rb"))
+    targets, declared = frame_usage(photos_page)
 
-    expect(targets).to include("frame_id")
-    expect(declared).to include("frame_id")
+    expect(targets).to include("next_frame_id")
+    expect(declared).to include("next_frame_id")
   end
 
   it "не має цілі без відповідного turbo_frame_tag" do

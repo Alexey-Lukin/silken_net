@@ -945,6 +945,30 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("evidence.jpg")
     end
+
+    # Форма рахувала розмір обрізаного `limit(6)`, тож казала «6 фото» там, де їх сім, і
+    # лісник додавав кадр понад ліміт.
+    describe "a record with more photos than one page holds" do
+      before do
+        record.photos.attach(Array.new(7) do |i|
+          { io: StringIO.new("frame #{i}"), filename: "frame-#{i}.jpg", content_type: "image/jpeg" }
+        end)
+      end
+
+      it "states the real number of photos in the edit form" do
+        get "/maintenance_records/#{record.id}/edit", headers: headers
+
+        expect(response.body).to include("7 Photos", "frame-0.jpg", "Load More // 1 remaining")
+      end
+
+      it "states it in the form a rejected edit returns, too" do
+        patch "/maintenance_records/#{record.id}", params: { maintenance_record: { notes: "" } },
+                                                   headers: headers.merge("Accept" => "text/html")
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.body).to include("7 Photos")
+      end
+    end
   end
 
 # 🔴 [E.20] Двері, які форма `on: :create` НЕ закривала: `#update` пермітить

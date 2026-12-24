@@ -82,11 +82,11 @@ en:
         description: Upload evidence to begin documentation.
         title: No Photos
       evidence_heading: Evidence Protocol
-      load_more: Load More // %{remaining} remaining →
-      page_of: Page %{page} of %{total}
       photo_count:
         one: 1 Photo
         other: "%{count} Photos"
+    photos_page:
+      load_more: Load More // %{remaining} remaining →
     show:
       biomass_claim:
         action:

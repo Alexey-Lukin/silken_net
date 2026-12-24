@@ -3,6 +3,8 @@ module Maintenance
   class Form < ApplicationComponent
     # @param record [MaintenanceRecord] the record to edit/create
     # @param existing_photos [Array<ActiveStorage::Blob>] pre-loaded first page of photos (max 6, eager-load in controller)
+    # @param photos_pagy [Pagy, nil] пагінація ВСІХ фото запису: розмір першої сторінки — не їх
+    #   кількість, і форма казала «6 фото» там, де їх десять (додати одинадцяте — 422)
     # 🔴 [UI.6] `current_user:` з дефолтом `nil` — fail-CLOSED: компонент рендерить
     # ГЕЙТОВАНУ й НЕЗВОРОТНУ дію (кнопку видалення фотодоказу, `purge_later` у S3 —
     # [SEC.28]), а доти віддавав її літеральним `editable: true`, тобто не знав про
@@ -12,10 +14,11 @@ module Maintenance
     # і саме таку залежність правило UI.5/UI.6 і забороняє.
     # @param site_time_zone [ActiveSupport::TimeZone, nil] зона ділянки цілі [SEC.37] — подає
     #   контролер (компонент запитів не робить); `nil` — ціль ще невідома
-    def initialize(record:, existing_photos: [], current_user: nil, site_time_zone: nil)
+    def initialize(record:, existing_photos: [], photos_pagy: nil, current_user: nil, site_time_zone: nil)
       @record = record
       @editing = @record.persisted?
       @existing_photos = existing_photos
+      @photos_pagy = photos_pagy
       @current_user = current_user
       @site_time_zone = site_time_zone
     end
@@ -223,10 +226,7 @@ module Maintenance
         render Maintenance::PhotoGallery.new(
           record: @record,
           photos: @existing_photos,
-          # `Pagy::Offset`, а не `Pagy` — у 43.x базовий клас конструктора не має
-          # (`Pagy.new` кидає ArgumentError), тож стара форма валила цю гілку 500-ю
-          # на кожному записі з фото. Сусід `TreeChronicleService` уже на новій.
-          pagy: Pagy::Offset.new(count: @existing_photos.size, limit: PhotoGallery::PHOTOS_PER_PAGE, page: 1),
+          pagy: @photos_pagy,
           editable: @record.mutable_by?(@current_user)
         )
       end

@@ -2,9 +2,8 @@
 # frozen_string_literal: true
 
 module Maintenance
-  # Рендерить ТІЛЬКИ вміст Turbo Frame для пагінованого завантаження фото.
-  # Використовується в `photos` action контролера.
-  # Turbo замінює вміст фрейму `maintenance_photos_:id` новою сторінкою.
+  # Одна сторінка галереї у власному фреймі: сітка кадрів і під нею фрейм наступної сторінки
+  # з посиланням «ще». Перша приходить у `PhotoGallery`, решту віддає екшен `photos`.
   class PhotosPage < ApplicationComponent
     def initialize(record:, photos:, pagy:, editable: false)
       @record   = record
@@ -13,50 +12,48 @@ module Maintenance
       @editable = editable
     end
 
+    # `target` — уся галерея: видалення кадру з будь-якої сторінки мусить оновити й лічильник.
     def view_template
-      # Turbo Frame з тим самим id — замінює вміст попереднього фрейму
-      turbo_frame_tag(PhotoGallery.frame_dom_id(@record.id)) do
+      turbo_frame_tag(frame_id(@pagy.page), target: gallery_frame_id, class: "block") do
         render_grid
-        render_load_more
+        render_next_page
       end
     end
 
     private
+
+    def frame_id(page) = PhotoGallery.page_frame_dom_id(@record.id, page)
+
+    def next_frame_id = frame_id(@pagy.next)
+
+    def gallery_frame_id = PhotoGallery.frame_dom_id(@record.id)
 
     def render_grid
       div(
         class: "grid grid-cols-2 sm:grid-cols-3 gap-3",
         id: PhotoGallery.grid_dom_id(@pagy.page)
       ) do
-        @photos.each { |photo| render_photo_card(photo) }
+        @photos.each do |photo|
+          render Views::Shared::UI::PhotoCard.new(photo: photo, record: @record, editable: @editable)
+        end
       end
     end
 
-    def render_photo_card(photo)
-      render Views::Shared::UI::PhotoCard.new(photo: photo, record: @record, editable: @editable)
-    end
-
-    def render_load_more
+    def render_next_page
       return unless @pagy.next
 
-      remaining = [ @pagy.count - (@pagy.page * PhotoGallery::PHOTOS_PER_PAGE), 0 ].max
-      next_url  = photos_maintenance_record_path(@record, page: @pagy.next)
-
-      div(class: "mt-4 text-center") do
-        a(
-          href: next_url,
-          data: { turbo_frame: PhotoGallery.frame_dom_id(@record.id) },
-          class: "inline-block px-6 py-2 border border-gaia-border text-gaia-text-muted " \
-                 "hover:border-gaia-primary hover:text-gaia-primary-strong uppercase text-mini " \
-                 "tracking-widest transition-all font-mono"
+      turbo_frame_tag(next_frame_id, target: gallery_frame_id, class: "block mt-3") do
+        div(class: "text-center") do
+          a(
+            href: photos_maintenance_record_path(@record, page: @pagy.next),
+            data: { turbo_frame: next_frame_id },
+            class: "inline-block px-6 py-2 border border-gaia-border text-gaia-text-muted " \
+                   "hover:border-gaia-primary hover:text-gaia-primary-strong uppercase text-mini " \
+                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong " \
+                   "tracking-widest transition-all font-mono"
           ) do
-          # 🔴 [UI.4] Ключ АБСОЛЮТНИЙ і свідомо: `t(".load_more")` автоскоупиться за
-          # ІМЕНЕМ КЛАСУ (`maintenance.photos_page.*`), а фраза живе в скоупі сусіда —
-          # два компоненти малюють одну кнопку. ⚠️ Капкан у тому, що перейменування
-          # скоупа `PhotoGallery` зламає цей рядок ТИХО: `i18n-tasks` бачить ключ
-          # ужитим і не скаржиться. Дім фрази лишається у галереї, бо вона — власник
-          # першої сторінки; звідси на неї СВІДОМО показують повним шляхом.
-          t(PhotoGallery::LOAD_MORE_KEY, remaining: remaining)
+            t(".load_more", remaining: @pagy.count - (@pagy.page * PhotoGallery::PHOTOS_PER_PAGE))
+          end
         end
       end
     end

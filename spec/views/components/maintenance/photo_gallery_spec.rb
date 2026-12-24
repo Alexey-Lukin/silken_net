@@ -56,8 +56,11 @@ RSpec.describe Maintenance::PhotoGallery do
       expect(html).to include("1 Photo")
     end
 
-    it "renders page indicator" do
-      expect(html).to include("Page 1 of")
+    # Шапка стоїть усередині фрейма, який перемальовує видалення: інакше після «×» сітка
+    # меншає, а лічильник далі каже старе.
+    it "keeps the count inside the frame a deletion redraws" do
+      frame = Nokogiri::HTML5.fragment(html).at_css("turbo-frame#maintenance_photos_5")
+      expect(frame.text).to include("4 Photos")
     end
   end
 
@@ -68,27 +71,25 @@ RSpec.describe Maintenance::PhotoGallery do
   end
 
   describe "load more link" do
+    def first_of(count)
+      render_component(record: record, photos: [ build_photo ], pagy: build_pagy(count: count, page: 1))
+    end
+
     it "renders load more link when pagy.next is present" do
-      pagy_with_next = build_pagy(count: 12, page: 1)
-      html = render_component(record: record, photos: [], pagy: pagy_with_next)
-      expect(html).to include("Load More")
+      expect(first_of(12)).to include("Load More")
     end
 
     it "does not render load more link when on last page" do
-      html = render_component(record: record, photos: [], pagy: build_pagy(count: 4, page: 1))
-      expect(html).not_to include("Load More")
-    end
-
-    it "includes remaining count in load more link" do
-      pagy_with_next = build_pagy(count: 12, page: 1)
-      html = render_component(record: record, photos: [], pagy: pagy_with_next)
-      expect(html).to include("remaining")
+      expect(first_of(4)).not_to include("Load More")
     end
 
     it "includes the next page URL in the load more link" do
-      pagy_with_next = build_pagy(count: 12, page: 1)
-      html = render_component(record: record, photos: [], pagy: pagy_with_next)
-      expect(html).to include("page=2")
+      expect(first_of(12)).to include("page=2")
+    end
+
+    # Число фото — усіх, а не показаних: сторінка з шести кадрів із восьми каже «8».
+    it "states how many photos there are, not how many are shown" do
+      expect(first_of(8)).to include("8 Photos", "Load More // 2 remaining")
     end
   end
 

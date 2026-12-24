@@ -83,12 +83,12 @@ lt:
         description: Įkelkite įrodymus, kad pradėtumėte dokumentavimą.
         title: Nėra nuotraukų
       evidence_heading: Įrodymų protokolas
-      load_more: Įkelti daugiau // %{remaining} liko →
-      page_of: Puslapis %{page} iš %{total}
       photo_count:
         few: "%{count} nuotraukos"
         one: "%{count} nuotrauka"
         other: "%{count} nuotraukų"
+    photos_page:
+      load_more: Įkelti daugiau // %{remaining} liko →
     show:
       biomass_claim:
         action:

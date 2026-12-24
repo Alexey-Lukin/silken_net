@@ -33,13 +33,27 @@ RSpec.describe Maintenance::PhotosPage do
   let(:pagy) { build_pagy }
   let(:html) { render_component(record: record, photos: [], pagy: pagy) }
 
+  # Turbo кладе відповідь у фрейм із ТИМ САМИМ id, замінюючи вміст цілком. Доки id був один на
+  # всі сторінки, друга заміняла перші шість кадрів, і порівняти «до» з «після» було нічим.
   describe "turbo frame" do
-    it "renders a turbo frame with the correct record id" do
-      expect(html).to include('id="maintenance_photos_11"')
+    let(:doc) { Nokogiri::HTML5.fragment(render_component(record: record, photos: [ build_photo ], pagy: build_pagy(count: 18, page: 2))) }
+
+    it "answers into its OWN page's frame, never into the gallery's" do
+      expect(doc.at_css("turbo-frame")["id"]).to eq("maintenance_photos_11_page_2")
+      expect(doc.css("turbo-frame#maintenance_photos_11")).to be_empty
     end
 
-    it "uses the maintenance_photos_id pattern" do
-      expect(html).to include("maintenance_photos_11")
+    it "leaves a frame for the next page below the grid, and the link aims at it" do
+      following = doc.at_css("#maintenance_photos_11_page_2 > #photos_grid_page_2 + turbo-frame")
+
+      expect(following["id"]).to eq("maintenance_photos_11_page_3")
+      expect(following.at_css("a")["data-turbo-frame"]).to eq("maintenance_photos_11_page_3")
+      expect(following.at_css("a")["href"]).to eq("/maintenance_records/11/photos?page=3")
+    end
+
+    # Видалення кадру з другої сторінки мусить оновити й лічильник, що стоїть над усіма.
+    it "sends everything else back to the whole gallery" do
+      expect(doc.css("turbo-frame").map { |frame| frame["target"] }.uniq).to eq([ "maintenance_photos_11" ])
     end
   end
 
@@ -69,12 +83,6 @@ RSpec.describe Maintenance::PhotosPage do
       pagy_with_next = build_pagy(count: 18, page: 2)
       html = render_component(record: record, photos: [], pagy: pagy_with_next)
       expect(html).to include("page=3")
-    end
-
-    it "targets the same maintenance_photos frame in load more" do
-      pagy_with_next = build_pagy(count: 18, page: 2)
-      html = render_component(record: record, photos: [], pagy: pagy_with_next)
-      expect(html).to include("maintenance_photos_11")
     end
   end
 

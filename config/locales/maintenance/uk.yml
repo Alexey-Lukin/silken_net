@@ -84,13 +84,13 @@ uk:
         description: Завантажте докази для початку документування.
         title: Немає фото
       evidence_heading: Протокол доказів
-      load_more: Завантажити ще // %{remaining} залишилось →
-      page_of: Сторінка %{page} з %{total}
       photo_count:
         few: "%{count} фото"
         many: "%{count} фото"
         one: "%{count} фото"
         other: "%{count} фото"
+    photos_page:
+      load_more: Завантажити ще // %{remaining} залишилось →
     show:
       biomass_claim:
         action:

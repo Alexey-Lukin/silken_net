@@ -82,11 +82,11 @@ lv:
         description: Augšupielādējiet pierādījumus, lai sāktu dokumentēšanu.
         title: Nav fotogrāfiju
       evidence_heading: Pierādījumu protokols
-      load_more: Ielādēt vairāk // %{remaining} atlikušas →
-      page_of: Lapa %{page} no %{total}
       photo_count:
         one: "%{count} fotogrāfija"
         other: "%{count} fotogrāfijas"
+    photos_page:
+      load_more: Ielādēt vairāk // %{remaining} atlikušas →
     show:
       biomass_claim:
         action:
