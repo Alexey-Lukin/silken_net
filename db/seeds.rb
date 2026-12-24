@@ -407,12 +407,12 @@ fire_siren = Actuator.create!(
 # 6. ДІАГНОСТИКА КОРОЛЕВ (GatewayTelemetryLog)
 # =========================================================================
 puts "📊 Запис діагностики Королев..."
+# Лише сигнал: напруги й температури пульс Королеви не везе (`GatewayTelemetryWorker`), а сідова не шле й пульсу, тож
+# вигадане число лишалось би на її сторінці останнім показом приладу.
 gateways.each do |gw|
   GatewayTelemetryLog.create!(
     gateway_id: gw.id,
     queen_uid: gw.uid,
-    voltage_mv: 4200,
-    temperature_c: 28.5,
     cellular_signal_csq: 20
   )
 end
@@ -420,8 +420,6 @@ end
 GatewayTelemetryLog.create!(
   gateway_id: amazon_gw.id,
   queen_uid: amazon_gw.uid,
-  voltage_mv: 3100,
-  temperature_c: 42.0,
   cellular_signal_csq: 8
 )
 

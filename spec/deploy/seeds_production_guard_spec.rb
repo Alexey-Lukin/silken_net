@@ -86,6 +86,15 @@ it "не сіє літерального пароля — поза local-сер�
   expect(source).to match(/DEMO_PASSWORD\s*=\s*Rails\.env\.local\?\s*\?/)
 end
 
+  # Пульс Королеви напруги й температури не несе (`GatewayTelemetryWorker`), а сідова не шле й пульсу: таке число
+  # лишалось би на її сторінці останнім показом приладу назавжди.
+  it "не малює Королевам вимірів, яких їхній пульс не везе" do
+    diagnostics = source.scan(/^\s*GatewayTelemetryLog\.create!\(.*?^\s*\)/m)
+
+    expect(diagnostics).not_to be_empty # інакше приклад вакуумний
+    expect(diagnostics.join).not_to match(/voltage_mv|temperature_c/)
+  end
+
   # Повідомлення — частина механізму, не ввічливість: гард без названої альтернативи
   # закінчується тим, що перший же оператор дописує собі обхід (`DISABLE_*`).
   it "називає, що робити НАТОМІСТЬ" do
