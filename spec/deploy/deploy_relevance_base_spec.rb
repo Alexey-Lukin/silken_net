@@ -212,6 +212,50 @@ RSpec.describe "canopy deploy-relevance base [INF.9]" do # rubocop:disable RSpec
       it "reads a real production gate (non-vacuity)" do
         expect(production_decide.lines.size).to be > 8
       end
+
+      # Реліз і dispatch вердикту CI не несуть, тож production питає його сам — про той коміт, який везе.
+      describe "the CI verdict on the shipped commit" do
+        let(:posture_steps) { jobs.dig("posture", "steps") }
+        let(:ci_step) { posture_steps.find { |step| step["run"].to_s.include?("ci.yml") } }
+
+        # Підставний `gh` знає лише зелені push-прогони названих комітів і відповідає на одну форму запиту.
+        def run_ci_step(green: [], gh_exit: 0)
+          Dir.mktmpdir do |dir|
+            gh = File.join(dir, "gh")
+            File.write(gh, <<~SH)
+              #!/usr/bin/env bash
+              [ #{gh_exit} -eq 0 ] || { echo '{"message":"Not Found"}'; exit #{gh_exit}; }
+              runs='{"workflow_runs":[]}'
+              for sha in #{green.join(' ')}; do
+                [[ "$2" == "repos/o/r/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&status=success"* ]] && runs='{"workflow_runs":[{"id":7}]}'
+              done
+              jq -r "$4" <<<"$runs"
+            SH
+            File.chmod(0o755, gh)
+            env = { "PATH" => "#{dir}:#{ENV.fetch('PATH')}", "GITHUB_SHA" => "abc", "GH_TOKEN" => "x" }
+            script = ci_step.fetch("run").gsub("${{ github.repository }}", "o/r")
+            Open3.capture2e(env, "bash", "-e", "-c", script)
+          end
+        end
+
+        it "lets a commit through only on its own green push run" do
+          aggregate_failures do
+            expect(run_ci_step(green: %w[abc]).last).to be_success
+            [ run_ci_step(green: %w[def]), run_ci_step, run_ci_step(gh_exit: 1) ].each do |said, status|
+              expect(status).not_to be_success
+              expect(said).to include("::error::").and include("abc")
+            end
+          end
+        end
+
+        it "stands after the posture verdict, and only that verdict may skip it" do
+          aggregate_failures do
+            expect(posture_steps.index(ci_step)).to be > posture_steps.index { |step| step["id"] == "decide" }
+            expect(ci_step.keys).to contain_exactly("name", "if", "env", "run")
+            expect(ci_step["if"]).to eq("${{ steps.decide.outputs.deploy != 'false' }}")
+          end
+        end
+      end
     end
   end
 end

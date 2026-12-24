@@ -1314,7 +1314,7 @@ Puma dual-stack (PUMA-IPV6-1) — `kamal app exec -i "curl -sf -o /dev/null -w '
 ⏱️ [INF.22] Перший release-run **зависне ~10 хв PENDING ×2** (environment wait-timer,
 per-job: перед `verify-secrets` і перед `deploy`) — це НЕ зависання, НЕ скасовуй run;
 вікно = навмисний solo-approval-substitute ([`06_04 §1`](06_04_Secrets_Checklist)).
-`gh workflow run deploy-production.yml --ref <тег>` (реліз від release-please цього воркфлоу не запускає; тег — `v0.12.0` або новіший: у давніших немає джоби `posture`, яка не пускає деплой у зупинений стек) → повтор Фази 4 → `RAILS_ALLOWED_HOSTS=
+`gh workflow run deploy-production.yml --ref <тег>` (реліз від release-please цього воркфлоу не запускає; тег — `v0.12.0` або новіший: у давніших немає джоби `posture`, яка не пускає деплой у зупинений стек; у тегах, зрізаних після 2026-12-24, вона вимагає ще й зеленого push-прогону `CI · Code` на коміті тегу — [`06_07 §1`](06_07_CICD_and_Runbook_Index)) → повтор Фази 4 → `RAILS_ALLOWED_HOSTS=
 silkennet.app,canopy.silkennet.app,api.silkennet.com` у env.clear (S6.18 — ТРИ легітимні
 хости: app = Cloudflare-HTTPS, canopy = стейджинговий рендер того самого шляху,
 api = анкор-шлях). 🔴 **Канон-пара тут була ДВОМА хостами до 2026-08-31, і третій бракував
