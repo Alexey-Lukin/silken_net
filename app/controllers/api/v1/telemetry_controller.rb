@@ -20,12 +20,7 @@ module Api
       MAX_HISTORY_DAYS = 365
       DEFAULT_HISTORY_DAYS = 7
 
-      # [UI.16] Вікно пошуку останнього запису для плейсхолдера стрічки.
-      # ⚠️ Це НЕ `partition_pruned` (знятий зрізом W1): той хелпер прунив звертання за ВІДОМИМ рядком
-      # (секундне вікно навколо `created_at`), а тут множина невідомого розміру —
-      # її прунить ІНДЕКС плюс явна межа (`CLAUDE.md §6`). Межа скінченна свідомо:
-      # безмежний `ORDER BY created_at DESC LIMIT 1` сканував би всі партиції на
-      # сторінці, яку відкривають щодня. Порожньо за вікном → чесне «очікуємо».
+      # [UI.16] Плейсхолдер стрічки каже «останній запис» лише про почуте за цей час; за вікном — чесне «очікуємо».
       IDLE_NOTICE_WINDOW = 7.days
 
       # --- ЖИВИЙ ПОТІК ІСТИНИ (The Pulse) ---
@@ -155,12 +150,10 @@ module Api
       # не відтворення стрічки. Скоуп асоціативний (`acting_organization!`), тобто
       # чужий рядок не матеріалізується взагалі — та сама постава, що в решті
       # контролерів [SEC.25 Ф2].
+      # Ідемо через дерево, яке чули останнім (`last_seen_at` пишеться однією транзакцією з рядком телеметрії): порядок
+      # за часом на НАБІР дерев індексу не має, тож заради одного рядка читався б тиждень усього флоту.
       def last_telemetry_record
-        TelemetryLog
-          .where(tree_id: acting_organization!.trees.select(:id))
-          .where(created_at: IDLE_NOTICE_WINDOW.ago..)
-          .order(created_at: :desc)
-          .first
+        acting_organization!.trees.fresh_signal(IDLE_NOTICE_WINDOW).order(last_seen_at: :desc).first&.latest_telemetry_log
       end
 
       # `to_i` swallows non-numeric input as 0 (silently returning an empty
