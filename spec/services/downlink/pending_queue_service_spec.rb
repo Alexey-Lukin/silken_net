@@ -168,6 +168,18 @@ RSpec.describe Downlink::PendingQueueService do
       expect(actuator.reload.state).to eq("active")
     end
 
+    # Пристрій, що стоїть, STOP дістає буденно: сторож безпеки сам ставить `idle` тією ж транзакцією, що кладе STOP.
+    it "echo of a STOP leaves an idle actuator idle and never claims an activation" do
+      stop = create(:actuator_command, actuator: actuator, command_payload: "STOP", duration_seconds: 1)
+      decrypt_inner(poll)
+
+      decrypt_inner(echo(stop.idempotency_token))
+
+      expect(actuator.reload).to have_attributes(state: "idle", last_activated_at: nil)
+      ResetActuatorStateWorker.drain
+      expect(stop.reload.status).to eq("confirmed")
+    end
+
     # Обидва записи echo-кроку — одна транзакція: RecordInvalid на acknowledge! не сміє
     # лишити актуатор `active` без підтвердженого наказу — у свіпа безпеки для такого
     # немає вікна. Тривалість понад протокольну стелю робить перехід невалідним чесно.
