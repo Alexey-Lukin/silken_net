@@ -82,7 +82,7 @@ static int mock_program(void *io, uint32_t byte_off, uint64_t v)
     if (f->die_after_programs > 0) f->die_after_programs--;
     uint32_t dw = byte_off / 8u;
     if (f->mem[dw / MOCK_PAGE_DWS][dw % MOCK_PAGE_DWS] != 0xFFFFFFFFFFFFFFFFull) return 0; /* PROGERR: удруге не пишуть */
-    if ((int)dw == f->ghost) return 0;                        /* ES0506 Rev 5 §2.2.2 */
+    if ((int)dw == f->ghost) return 0;                        /* лише читається стертим — flash_kv.c, I1 */
     if ((int)dw == f->liar) { f->liar = -1; v &= ~1ull << 40; }
     f->mem[dw / MOCK_PAGE_DWS][dw % MOCK_PAGE_DWS] = v;
     f->program_count++;
