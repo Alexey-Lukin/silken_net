@@ -112,13 +112,14 @@ document.addEventListener("turbo:load", ({ detail: { timing } }) => {
 })
 
 // Перечитування й форма обривають одне одного: Turbo скасовує запит, що летить, і людина не дізнається, чи її дія
-// відбулась. Форма важливіша, перечитування чекає її кінця.
+// відбулась. Форма важливіша, перечитування чекає її кінця; обірване — нею чи її відповіддю — доганяємо.
 document.addEventListener("turbo:submit-start", () => {
   submitting = true
   behind ||= visiting
 })
 
 document.addEventListener("turbo:before-visit", (event) => {
+  behind ||= visiting
   if (!submitting || event.detail.url !== document.baseURI) return
 
   event.preventDefault()

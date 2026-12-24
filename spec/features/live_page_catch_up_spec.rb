@@ -251,6 +251,26 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     expect(page).to have_css(row_of(missed))
   end
 
+  # Відповідь форми — теж перехід, і її тіло їде довше за заголовки: за цей час перечитування вже летить, а перехід його
+  # обриває — разом із тривогою, яку те несло.
+  it "доганяє перечитування, яке обірвала відповідь форми" do
+    open_live "/alerts"
+    page.execute_script("document.addEventListener('turbo:submit-end', () => { window.begun = true })")
+    rest = Queue.new
+    next_answer_in_pieces(%r{\A/alerts\z}) { rest.pop }
+    select "UA · Українська", from: "locale"
+    wait_until("window.begun")
+
+    missed = fire
+    response_in_transit { signal }
+    rest.close
+
+    expect(page).to have_css(row_of(missed))
+    expect(page.evaluate_script("document.documentElement.lang")).to eq("uk")
+  ensure
+    rest&.close
+  end
+
   describe "коли перечитати не вдалося" do
     # На обрив Turbo відповідав повним перезавантаженням: список, потрібний саме без звʼязку, ставав сторінкою
     # браузера «немає інтернету».
