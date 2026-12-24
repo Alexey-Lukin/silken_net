@@ -211,9 +211,8 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
   # demanded on both, and the RHS example below is what keeps the two sources apart. Every
   # global entry is inherited by every role on BOTH slots and must be mapped on both.
   #
-  # 🔒 Declared ceiling: this judges the step's env KEYS, never their values or their RHS —
-  # `FOO: ${{ secrets.BAR }}` with the wrong secret name passes. That axis belongs to the
-  # existing LHS-capture example above, which is why both stay.
+  # 🔒 Declared ceiling: this judges the step's env KEYS, never their RHS — the wrong secret behind a
+  # right key is judged by the two RHS examples below.
   it "every secret the slot NEEDS reaches its `kamal deploy` STEP — per workflow (B1, delivery half)" do
     global_secret = deploy_env(:secret, scope: :global)
     signing_set   = deploy_env(:secret, scope: :roles) - global_secret
@@ -249,6 +248,18 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
                            "shell, so they arrive EMPTY in the container (B1)."
       end
     end
+  end
+
+  # Місце ключа підпису `deploy_secret_scan` судить за ІМЕНЕМ, тож імʼя не сміє змінитись і тут:
+  # `ANCHOR_KEY: ${{ secrets.ETHEREUM_ANCHOR_PRIVATE_KEY }}` поклав би ключ у глобальний env.secret, а
+  # решта ланцюга лишилась би зеленою. Токен реєстру карбує крок auth, секрету за ним немає.
+  it "the deploy step reads every secret under its own name (or that name's CANOPY_* twin)" do
+    renamed = deploy_step_env_values.flat_map do |label, env|
+      env.except("GCP_ARTIFACT_REGISTRY_KEY")
+         .reject { |key, rhs| rhs.match?(/\A\$\{\{\s*secrets\.(?:CANOPY_)?#{key}\s*\}\}\z/) }
+         .map { |key, rhs| "#{label}: #{key} ← #{rhs}" }
+    end
+    expect(renamed).to be_empty, "renamed on the way to `kamal deploy`: #{renamed.join(', ')}"
   end
 
   # 🔒 The SECURITY half of the delivery example, and the one axis the KEY-based examples

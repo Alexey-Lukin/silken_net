@@ -38,7 +38,10 @@ RSpec.describe "deploy_secret_scan: every form Kamal accepts" do # rubocop:disab
     end
   end
 
-  def scan_secrets(line) = scan { |dir| File.write(File.join(dir, ".kamal/secrets-common"), "#{line}\n", mode: "a") }
+  def scan_secrets(line, file: ".kamal/secrets-common") = scan { |dir| File.write(File.join(dir, file), "#{line}\n", mode: "a") }
+
+  # Гучна форма overlay — як у живому `.kamal/secrets.canopy`.
+  def loud(var, twin: "CANOPY_#{var}", marker: "#{twin}_NOT_SET") = %(#{var}=$(printf '%s' "\\${#{twin}:-#{marker}}"))
 
   it "passes the live tree and counts its subjects" do
     clean, said = scan
@@ -77,9 +80,49 @@ RSpec.describe "deploy_secret_scan: every form Kamal accepts" do # rubocop:disab
       [ "X_TOKEN=a-real-value", "export X_TOKEN=a-real-value", "X_TOKEN = a-real-value", "X_TOKEN: a-real-value" ].each do |line|
         clean, said = scan_secrets(line)
         expect(clean).to be(false), "#{line.inspect} passed"
-        expect(said).to include("X_TOKEN carries a non-reference literal")
+        expect(said).to include("X_TOKEN must be exactly")
       end
     end
+  end
+
+  # Інваріант B судить імена, тож рядок файлу секретів не сміє міняти імʼя: під чужим ключ підпису дістався б
+  # усім ролям. Усе після посилання — літерал, і секретом є кожен рядок, а не лише названий знайомим суфіксом.
+  it "accepts a secrets line only when it reads its own variable and nothing else" do
+    foreign = {
+      ".kamal/secrets-common" => [
+        "ANCHOR_KEY=$ETHEREUM_ANCHOR_PRIVATE_KEY", "ANCHOR_SIGNER=${ETHEREUM_ANCHOR_PRIVATE_KEY}",
+        "X_TOKEN=${X_TOKEN}a-real-value", "X_TOKEN=$X_TOKEN:a-real-value", "X_TOKEN=${X_TOKEN:-a-real-value}",
+        "TLS_ORIGIN_KEY_PEM=a-real-value", loud("X_TOKEN", twin: "ETHEREUM_ANCHOR_PRIVATE_KEY")
+      ],
+      ".kamal/secrets.canopy" => [
+        "X_TOKEN=$X_TOKEN", "X_TOKEN=${CANOPY_X_TOKEN:-CANOPY_X_TOKEN_NOT_SET}",
+        loud("ANCHOR_KEY", twin: "CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY"), loud("X_TOKEN", marker: "A_REAL_VALUE_NOT_SET")
+      ]
+    }
+    aggregate_failures do
+      foreign.each do |file, lines|
+        lines.each do |line|
+          clean, said = scan_secrets(line, file: file)
+          expect(clean).to be(false), "#{file}: #{line.inspect} passed"
+          expect(said).to include("#{file}: #{line[/\A\w+/]} must be exactly")
+        end
+      end
+    end
+  end
+
+  it "demands every canopy remap — without one the overlay inherits the production value" do
+    clean, said = scan do |dir|
+      path = File.join(dir, ".kamal/secrets.canopy")
+      File.write(path, File.readlines(path).grep_v(/\AREDIS_URL=/).join)
+    end
+    expect(clean).to be(false)
+    expect(said).to include(".kamal/secrets.canopy: no REDIS_URL remap")
+  end
+
+  it "refuses a secrets file it does not read" do
+    clean, said = scan_secrets("X_TOKEN=$X_TOKEN", file: ".kamal/secrets")
+    expect(clean).to be(false)
+    expect(said).to include(".kamal/secrets: a secrets file this scan does not read")
   end
 
   it "refuses a line it cannot read instead of skipping it" do
@@ -94,7 +137,8 @@ RSpec.describe "deploy_secret_scan: every form Kamal accepts" do # rubocop:disab
 
   it "accepts a reference whatever form carries it" do
     aggregate_failures do
-      [ "export X_TOKEN=$X_TOKEN", "X_TOKEN = $X_TOKEN" ].each { |line| expect(scan_secrets(line).first).to be(true), line }
+      [ "export X_TOKEN=$X_TOKEN", "X_TOKEN = ${X_TOKEN}" ].each { |line| expect(scan_secrets(line).first).to be(true), line }
+      expect(scan_secrets(loud("X_TOKEN"), file: ".kamal/secrets.canopy").first).to be(true)
     end
   end
 end
