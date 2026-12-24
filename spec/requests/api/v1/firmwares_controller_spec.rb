@@ -205,6 +205,15 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       expect(response.parsed_body["data"]).to be_an(Array)
     end
 
+    # Верхній рядок читається як найновіший, і наказ дають саме з нього. Текстом «1.10.0» менша за «1.9.0».
+    it "puts the firmware uploaded last on top, whatever its version string says" do
+      %w[1.9.0 1.10.0].each { |version| create(:bio_contract_firmware, version: version) }
+
+      get "/firmwares", headers: headers, as: :json
+
+      expect(response.parsed_body["data"].pluck("version")).to eq(%w[1.10.0 1.9.0 3.0.0])
+    end
+
     # [SEC.36] Каталог прошивок — платформний, а лічильник пристроїв на версії —
     # ні: `deployment_count` рахував дерева й шлюзи ВСІХ тенантів, і адмін
     # організації читав у JSON чужий парк, якого не показує жодна сторінка

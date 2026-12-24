@@ -25,7 +25,8 @@ module Api
       # --- РЕЄСТР ЕВОЛЮЦІЙ (The Evolution Hub) ---
       # GET /firmwares
       def index
-        @pagy, @firmwares = pagy(BioContractFirmware.order(version: :desc))
+        # За id: це порядок завантаження і вісь анти-відкату. Версія — рядок, і текстом «1.10.0» менша за «1.9.0».
+        @pagy, @firmwares = pagy(BioContractFirmware.order(id: :desc))
 
         # [ARCH.83] Каталог образів тенанта НЕ має за побудовою (`04_03 §3.1`), тож
         # рендериться й ДО вибору клану. Доти тут стояв `acting_organization!` — банг

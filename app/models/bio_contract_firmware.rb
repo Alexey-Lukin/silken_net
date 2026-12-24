@@ -82,7 +82,6 @@ class BioContractFirmware < ApplicationRecord
 
   # --- СКОУПИ ---
   scope :active, -> { where(is_active: true) }
-  scope :latest, -> { order(version: :desc) }
 
   # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
   # БІНАРНА МАТЕМАТИКА (OTA Chunking)

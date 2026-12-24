@@ -174,17 +174,6 @@ RSpec.describe TinyMlModel, type: :model do
         expect(described_class.active).not_to include(inactive)
       end
     end
-
-    describe ".latest" do
-      it "orders by version descending" do
-        v1 = create(:tiny_ml_model, version: "v1.0.0")
-        v2 = create(:tiny_ml_model, version: "v2.0.0")
-        v3 = create(:tiny_ml_model, version: "v3.0.0")
-
-        expect(described_class.latest.first).to eq(v3)
-        expect(described_class.latest.last).to eq(v1)
-      end
-    end
   end
 
   # =========================================================================

@@ -576,7 +576,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 48 | POST | `/actuators/:id/execute` | `actuators#execute` | 🌿 Forester | Виконати команду на актуаторі |
 | 49 | GET | `/actuator_commands/:id` | `actuators#command_status` | 🌿 Forester | Статус команди актуатора. Скоупиться через `actuator → gateway → cluster` до org caller-а (404 для чужої команди). Повертає `id`, `actuator_id`, `status`, `priority`, `command_payload`, `duration_seconds`, `issued_at`, `sent_at`, `executed_at`, `error_message`, `expires_at`. |
 | **🚀 Прошивка (OTA)** | | | | | |
-| 50 | GET | `/firmwares` | `firmwares#index` | 👑 Admin | Список версій прошивки |
+| 50 | GET | `/firmwares` | `firmwares#index` | 👑 Admin | Список версій прошивки, остання завантажена — перша (за `id`, віссю анти-відкату, а не за рядком версії) |
 | 51 | GET | `/firmwares/new` | `firmwares#new` | 👑👑 SuperAdmin | Форма завантаження прошивки |
 | 52 | POST | `/firmwares` | `firmwares#create` | 👑👑 SuperAdmin | Завантажити нову прошивку |
 | 53 | GET | `/firmwares/inventory` | `firmwares#inventory` | 👑 Admin | Статистика версій на пристроях |
