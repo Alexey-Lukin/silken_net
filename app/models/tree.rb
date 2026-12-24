@@ -161,6 +161,11 @@ class Tree < ApplicationRecord
   # свіжого сигналу не має) для вибірок, що питають «чи почутий вузол» у WHERE. Міняєш
   # предикат — міняй обидва (скіл `backend` #10); згоду пінить `tree_spec`.
   scope :fresh_signal, ->(threshold = SILENCE_THRESHOLD) { where(last_seen_at: threshold.ago..) }
+  # Порядок «під загрозою — першими»: SQL-двійник `#under_threat?` для вибірок, які ріже стеля.
+  # Зріз за самим id щоразу ховав би ті самі дерева — і ту саму загрозу; згоду пінить `tree_spec`.
+  scope :threatened_first, lambda {
+    order(EwsAlert.unresolved.where(EwsAlert.arel_table[:tree_id].eq(arel_table[:id])).arel.exists.desc)
+  }
 
   # --- МЕТОДИ (Intelligence) ---
 

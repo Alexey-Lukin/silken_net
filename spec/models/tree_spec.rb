@@ -158,6 +158,19 @@ RSpec.describe Tree, type: :model do
     end
   end
 
+  # Порядок для зрізаних вибірок мусить казати те саме, що предикат: закрита тривога не
+  # тримає дерево нагорі, активна — тримає, хоч яким старим є його id.
+  describe ".threatened_first" do
+    it "puts exactly the trees #under_threat? names ahead of the rest" do
+      calm, recovered, burning = Array.new(3) { create(:tree) }
+      create(:ews_alert, tree: recovered, cluster: recovered.cluster, status: :resolved)
+      create(:ews_alert, tree: burning, cluster: burning.cluster, status: :active)
+
+      expect(described_class.threatened_first.order(:id)).to eq([ burning, calm, recovered ])
+      expect([ burning, calm, recovered ].map(&:under_threat?)).to eq([ true, false, false ])
+    end
+  end
+
   describe "#current_stress" do
     # 🔴 [ARCH.84] Доти приклад звався «returns 0.0 when latest_stress_index is
     # default» — і саме той дефолт був дефектом: `numeric(4,3) DEFAULT 0.0 NOT NULL`

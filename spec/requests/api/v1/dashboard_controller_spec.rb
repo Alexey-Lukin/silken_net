@@ -184,6 +184,18 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         expect(response.body).to include(I18n.t("ui.measurement.coverage", measured: 2, total: 3))
       end
 
+      it "keeps a threatened tree on the map even when it stands beyond the ceiling" do
+        create(:tree, cluster: cluster, latitude: 49.40, longitude: 32.06)
+        threatened = create(:tree, cluster: cluster, latitude: 49.41, longitude: 32.06)
+        create(:ews_alert, tree: threatened, cluster: cluster, status: :active)
+        stub_const("#{described_class}::MAP_NODE_LIMIT", 1)
+
+        get "/dashboard", headers: headers
+
+        nodes = Nokogiri::HTML5(response.body).css("#map_data_nodes > div").map { |node| node["data-did"] }
+        expect(nodes).to eq([ threatened.did ])
+      end
+
       it "stays silent about coverage when the whole fleet fits under the ceiling" do
         create(:tree, cluster: cluster, latitude: 49.40, longitude: 32.06)
         create(:tree, cluster: cluster, latitude: 49.41, longitude: 32.06)

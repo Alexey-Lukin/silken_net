@@ -100,11 +100,12 @@ module Api
       # побудовою: `Dashboard::MapNode` читає виключно колонки `trees`
       # (latitude/longitude/status + денормалізовані latest_stress_index,
       # latest_voltage_mv), жодної асоціації.
-      # `order(:id)` не косметика: без нього `limit` віддає НЕДЕТЕРМІНОВАНУ
+      # Порядок не косметика: без нього `limit` віддає НЕДЕТЕРМІНОВАНУ
       # підмножину — понад стелею глядач бачив би різні дерева між
       # перезавантаженнями, а це виглядає як зникання вузлів, не як ліміт.
+      # Спершу — вузли під загрозою: за самим id стеля щоразу ховала б ту саму.
       def map_trees(org)
-        org.trees.geolocated.order(:id).limit(MAP_NODE_LIMIT)
+        org.trees.geolocated.threatened_first.order(:id).limit(MAP_NODE_LIMIT)
       end
 
       # 🔴 [UI.4] Скільки геолокованих вузлів організації Є НАСПРАВДІ — підстава під

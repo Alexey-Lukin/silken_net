@@ -159,6 +159,19 @@ RSpec.describe Api::V1::GatewaysController, type: :request do
       expect(response.body).to include("3 Active nodes", "2 of 3 shown")
     end
 
+    # Стеля ріже ТИХО: дерево в біді, що стоїть за нею, не побачив би ніхто й ніколи.
+    it "keeps a threatened node in the grid even when it stands beyond the ceiling" do
+      stub_const("#{described_class}::NODE_GRID_LIMIT", 2)
+      first, second, threatened = Prosopite.pause { create_list(:tree, 3, cluster: own_cluster, status: :active) }
+      Prosopite.pause { create(:ews_alert, tree: threatened, cluster: own_cluster, status: :active) }
+
+      get "/gateways/#{own_gateway.id}", headers: html_headers
+
+      grid = Nokogiri::HTML5(response.body).css("[role='img'][title^='SNET-']").map { |node| node["title"] }
+      expect(grid).to eq([ threatened.did, first.did ])
+      expect(grid).not_to include(second.did)
+    end
+
     # Пін на ІМʼЯ стріму, а не на скоуп — і різницю варто тримати в голові.
     # Скоуп цього сайту доведений сусіднім прикладом («returns 404 for a gateway
     # from another organization»), і доведений ТРАНЗИТИВНО: org-скоуплений `find`

@@ -58,13 +58,14 @@ module Api
             @latest_log = @gateway.latest_gateway_telemetry_log
             # [UI.3] Чотири властивості цього рядка несучі, і жодна не косметична.
             # `includes` — бо сітка кличе `under_threat?` на КОЖЕН вузол (до стелі
-            # EXISTS'ів на рендер). `order` — бо без нього `limit` лишає в сітці
-            # ВИПАДКОВУ підмножину. `.to_a` — бо компонент спершу лічить, а потім
-            # ітерує ту саму колекцію: на relation це COUNT + SELECT, на масиві
-            # один SELECT. І саме масив робить правдивим докстрінг компонента,
-            # який роками ЗАЯВЛЯВ `Array<Tree> pre-loaded`, отримуючи relation.
+            # EXISTS'ів на рендер). Порядок — спершу вузли ПІД ЗАГРОЗОЮ, далі id: без
+            # нього `limit` лишає в сітці випадкову підмножину, а за самим id — щоразу
+            # ту саму, і 201-ше дерево в біді не побачив би ніхто. `.to_a` — бо компонент
+            # спершу лічить, а потім ітерує ту саму колекцію: на relation це COUNT +
+            # SELECT, на масиві один SELECT. І саме масив робить правдивим докстрінг
+            # компонента, який роками ЗАЯВЛЯВ `Array<Tree> pre-loaded`, отримуючи relation.
             active_trees = @gateway.trees.where(status: :active)
-            @active_soldiers = active_trees.includes(:unresolved_ews_alerts)
+            @active_soldiers = active_trees.includes(:unresolved_ews_alerts).threatened_first
                                            .order(:id).limit(NODE_GRID_LIMIT).to_a
             # COUNT — лише впершись у стелю: нижче неї показане й ціле рівні за побудовою.
             active_total = @active_soldiers.size < NODE_GRID_LIMIT ? @active_soldiers.size : active_trees.count
