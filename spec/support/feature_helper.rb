@@ -93,6 +93,17 @@ module FeatureHelper
     network.call(false)
   end
 
+  # На кожен наступний запит цим методом відповідає не застосунок, а край перед ним — Cloudflare, проксі, ліміт запитів.
+  def edge_answers(method, status, headers = {})
+    page.driver.browser.network.intercept
+    page.driver.browser.on(:request) do |request|
+      next request.continue unless request.method == method
+
+      request.respond(responseCode: status, responseHeaders: { "Content-Type" => "text/html" }.merge(headers),
+                      body: "<!doctype html><title>edge</title><h1>edge</h1>")
+    end
+  end
+
   # [UI.3] Візит із перевіркою, що сторінка справді відкрилась. Прямий `visit` цього
   # не каже: гейтована сторінка від негейтованого актора віддає 403 на СВОЄМУ шляху,
   # тож `have_current_path` після неї зелений — саме так probe приладу контрасту

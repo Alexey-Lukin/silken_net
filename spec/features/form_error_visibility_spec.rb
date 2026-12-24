@@ -81,17 +81,6 @@ RSpec.describe "Причина відмови видима у справжньо
     expect(page).to have_no_css("#flash_assertive", text: /connection was lost/i)
   end
 
-  # Відповідає не застосунок, а край перед ним — Cloudflare, проксі, ліміт запитів, — і сторінка в нього своя.
-  def edge_answers(status, headers = {})
-    page.driver.browser.network.intercept
-    page.driver.browser.on(:request) do |request|
-      next request.continue unless request.method == "POST"
-
-      request.respond(responseCode: status, responseHeaders: { "Content-Type" => "text/html" }.merge(headers).compact,
-                      body: "<!doctype html><title>edge</title><h1>edge</h1>")
-    end
-  end
-
   # Тіло запиту, більше за 100 МБ, Cloudflare не пропускає, а на чужу сторінку Turbo перезавантажує форму: введене зникало
   # без жодного слова. Тож зайве спиняє сам браузер — до відправлення.
   it "не відправляє фото, яких край не пропустить, і лишає введене" do
@@ -100,7 +89,7 @@ RSpec.describe "Причина відмови видима у справжньо
     sign_in_as(admin, password: password)
     visit_ok "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{tree.id}"
     fill_in "maintenance_record[notes]", with: "Bark intact, sensor head reseated."
-    edge_answers(413)
+    edge_answers("POST", 413)
 
     attach_file "maintenance_record[photos][]", Rails.public_path.join("icon.png")
     within("main") { click_button(type: "submit") }
@@ -117,13 +106,14 @@ RSpec.describe "Причина відмови видима у справжньо
 
   # На чужу сторінку Turbo перезавантажував форму разом з уведеним, а на JSON — мовчав: людина або писала все наново, або
   # тиснула ще й ще. Ліміт просить повторити згодом, отже форма мусить дочекатись; проксі не знає, чи дійшов запит до сервера.
-  { 429 => /too many requests/i, 504 => /not known whether the request got through/i }.each do |status, word|
+  [ [ 429, { "Retry-After" => "60" }, /too many requests/i ],
+    [ 504, {}, /not known whether the request got through/i ] ].each do |status, headers, word|
     it "лишає введене й каже, що сталося, коли замість застосунку відповів край (#{status})" do
       tree = create(:tree, cluster: create(:cluster, organization: organization))
       sign_in_as(admin, password: password)
       visit_ok "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{tree.id}"
       fill_in "maintenance_record[notes]", with: "Bark intact, sensor head reseated."
-      edge_answers(status, "Retry-After" => ("60" if status == 429))
+      edge_answers("POST", status, headers)
 
       within("main") { click_button(type: "submit") }
 

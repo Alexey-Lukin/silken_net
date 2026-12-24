@@ -217,6 +217,18 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
       expect(page).to have_css(row_of(missed))
     end
 
+    # У пожежу кожна тривога змушує перечитатись кожен екран контори, і разом вони впираються в ліміт запитів. На його
+    # відповідь Turbo перезавантажував вкладку, і замість списку стояв рядок JSON.
+    it "не міняє списку на відмову ліміту запитів" do
+      known = fire
+      open_live "/alerts"
+      edge_answers("GET", 429, "Content-Type" => "application/json")
+      signal
+
+      expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+      expect(page).to have_css(row_of(known))
+    end
+
     # Стан наказу приходить заглушкою, яку сторінка дотягує сама: невдалий дотяг лишав вічний пульс без жодного слова.
     it "каже й про комірку, що не довантажилась" do
       command = create(:actuator_command, actuator: create(:actuator, gateway: create(:gateway, cluster: cluster)))
