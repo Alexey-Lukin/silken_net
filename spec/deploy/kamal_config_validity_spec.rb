@@ -198,33 +198,43 @@ RSpec.describe "config/deploy.yml is accepted by Kamal itself" do # rubocop:disa
   end
 
   # 🔴 [OPS.37 · 06_01 Фаза 5] Both slots share one machine until production's first render, then production
-  # gets its own (⚖️ 2026-09-03). The anchor stays the only public address, and its HAProxy sends all of 443
-  # to ONE backend — so the slot it does not point at goes dark behind a green `kamal deploy`, whose
-  # healthcheck is internal. Alloy likewise reaches only the docker network of its own machine.
-  # Green while the manifests name one host; RED the moment they name two. The cure is the route and the
-  # agent (steps in Фаза 5), not this example. Mutation 2026-12-24: production's roles on a second host →
-  # both red; plus an SNI route to a second backend and an agent there → green.
-  # 🔒 Ceiling: reads the anchor's heredoc as text — not the live HAProxy, not the metadata it fills in.
-  describe "every machine the manifests name is reachable and observed [OPS.37]" do
+  # gets its own (⚖️ 2026-09-03). The anchor stays the only public address and its HAProxy sends all of 443
+  # to ONE backend, so the slot it does not point at goes dark behind a green `kamal deploy`, whose
+  # healthcheck is internal. Green while the manifests name one machine, RED the moment they name two:
+  # the cure is the route and the agents (Фаза 5), not these examples.
+  # 🔒 Ceiling: the heredoc as written — not the live HAProxy, not the metadata it fills in, and not :80.
+  describe "two slots on two machines [OPS.37]" do
     let(:configs) { KAMAL_DESTINATIONS.transform_values { |destination| config_for(destination) } }
 
-    it "is routed to by the anchor: a 443 backend per web host, told apart by SNI" do
-      haproxy  = REPO_ROOT.join("terraform/compute.tf").read[/<< HAPROXY_CFG\n(.*?)\nHAPROXY_CFG$/m, 1]
-      backends = haproxy.scan(/^\s*server \S+ (\S+):443\b/).uniq
-      by_sni   = configs.values.map { |config| config.raw_config.dig("proxy", "host") }.select do |name|
-        haproxy.match?(/req\.ssl_sni\b[^\n]*(?<![\w.-])#{Regexp.escape(name)}(?![\w.-])/)
-      end
-      web_hosts = configs.values.flat_map(&:proxy_hosts).uniq
+    # Where HAProxy sends a TLS connection for `name`: comments do not count, an SNI rule acts only behind
+    # BOTH tcp-request lines, everything else is the default backend. Each way to get it wrong was run on
+    # HAProxy 2.6 (2026-12-24): the config loads as valid, and canopy lands on production.
+    def anchor_target_for(name)
+      heredoc  = REPO_ROOT.join("terraform/compute.tf").read[/<< HAPROXY_CFG\n(.*?)\nHAPROXY_CFG$/m, 1]
+      sections = heredoc.gsub(/#.*$/, "").split(/^(?=(?:frontend|backend) )/)
+      tls      = sections.find { |section| section.match?(/^\s*bind \*:443\b/) }
+      waits    = [ /^\s*tcp-request inspect-delay \d/, /^\s*tcp-request content accept if \{ req\.ssl_hello_type 1 \}/ ]
+      by_name  = tls[/^\s*use_backend (\S+) if \{ req\.ssl_sni -i #{Regexp.escape(name)} \}/, 1] if waits.all? { |line| tls.match?(line) }
+      backend  = by_name || tls[/^\s*default_backend (\S+)/, 1]
 
-      expect(backends.size).to be >= [ web_hosts.size, 1 ].max,
-                               "#{web_hosts.inspect} serve the web, the anchor routes 443 to #{backends.size} — 06_01 Фаза 5, step 3"
-      expect(by_sni.size).to be >= web_hosts.size - 1, "443 has several backends and no SNI rule choosing between them"
+      sections.find { |section| section.start_with?("backend #{backend}\n") }[/^\s*server \S+ (\S+):443\b/, 1]
     end
 
-    it "carries its own Alloy" do
-      agents = configs.values.flat_map(&:accessories).select { |accessory| accessory.name.start_with?("alloy") }
+    it "sends each slot's name to its own machine" do
+      machines = configs.values.flat_map { |config| config.role("web").hosts }.uniq
+      targets  = configs.values.map { |config| anchor_target_for(config.raw_config.dig("proxy", "host")) }
 
-      expect(configs.values.flat_map(&:app_hosts).uniq - agents.flat_map(&:hosts)).to be_empty
+      expect(targets).to all(match(/\A\S+\z/))
+      expect(targets.uniq.size).to be >= machines.size,
+                                   "#{machines.inspect} serve the web, the anchor sends every name to #{targets.uniq.inspect} (06_01 Фаза 5, step 3)"
+    end
+
+    # An accessory the canopy manifest does not override is inherited together with its HOST, and Kamal
+    # takes the deploy lock on every host a manifest names (`Cli::Base#ensure_run_directory`): a canopy
+    # deploy would log in to production's machine, and fail whenever that one is down.
+    it "keeps each manifest on one machine, with an Alloy there" do
+      expect(configs.transform_values { |config| config.all_hosts.size }).to eq("production" => 1, "canopy" => 1)
+      expect(configs.values.map { |config| config.accessories.map(&:name) }).to all(include("alloy"))
     end
   end
 
