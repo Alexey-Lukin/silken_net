@@ -311,10 +311,10 @@ return anchor   # EthereumAnchor (:sent → поллер доведе до :conf
 
 **Тип транзакції:** EIP-1559 (`legacy: false`)  
 **Метод контракту:** `storeStateRoot(bytes32 root)` — nonpayable  
-**View методи:** `lastAnchorTime()` — перед кожним новим коренем (§5) · `getRootAtIndex(uint256 index)` — повертає (root, timestamp) для ISO 14064 / Verra VCS compliance  
+**View методи:** `lastAnchorTime()` — перед кожним новим коренем (§5) · `rootTimestamps(bytes32 root)` — час блока, у який корінь ліг; 0 — кореня немає (його звіряє аудитор бандла) · `getRootAtIndex(uint256 index)` — повертає (root, timestamp) для ISO 14064 / Verra VCS compliance  
 **Газ:** `DEFAULT_GAS_LIMIT = 900_000` — за першим записом, таблиця нижче
 **Мінімальний інтервал:** `MIN_ANCHOR_INTERVAL = 6 days` — захист від спаму при компрометованому oracle; дзеркало — `EthereumAnchor::MIN_ANCHOR_INTERVAL` (межа `in_flight`, §5), рівність тримає спека моделі
-**block.timestamp:** Може відрізнятись від реального часу до ~12 секунд (Ethereum PoS). Для compliance-звітності використовуйте `EthereumAnchor.anchored_at`.
+**Час:** незалежний лише час блока — `rootTimestamps(root)`, від реального відходить до ~12 секунд (Ethereum PoS). `EthereumAnchor.anchored_at` — наш годинник у мить, коли знято стан: заява видавця, хоч і запечатана в корені, тож звіт назовні спирається на блок, а `anchored_at` з ним звіряють.
 
 **Газ `storeStateRoot` — виміряно 2026-12-24** (`eth_estimateGas`; mainnet — той самий байткод через override стану). Виклик пише шість слотів: перший запис — усі нові, далі чотири оновлення і два нові. Ліміт беруть за ПЕРШИМ записом за дорожчими правилами: доки він не ліг, кожна спроба знову перша, а Glamsterdam прийде й на mainnet.
 
@@ -640,7 +640,7 @@ bin/rspec spec/services/ethereum/ spec/workers/ethereum_anchor_worker_spec.rb sp
 - **Admin Protection:** Контракт блокує видалення останнього `DEFAULT_ADMIN_ROLE` через `_adminCount` лічильник — `renounceRole()` та `revokeRole()` ревертять якщо залишився один адмін (з адміном `0x…dEaD` ключа, щоб їх викликати, немає ні в кого; захист стереже лише `DEFAULT_ADMIN_ROLE`, тож `renounceRole` на `ANCHOR_ROLE` працює — це і є печатка)
 - **Anti-Spam:** `MIN_ANCHOR_INTERVAL = 6 days` запобігає спаму фейковими state roots компрометованим oracle
 - **Roles & Events:** запис авторизується роллю `ANCHOR_ROLE` (oracle-гаманець); кожен запис емітує `StateRootStored(bytes32 indexed root, uint256 timestamp, uint256 anchorIndex)` — джерело для індексації подій (субграф знято зрізом W5 — читати через `eth_getLogs`)
-- **Timestamp:** `block.timestamp` може відрізнятись від реального часу до ~12 секунд (Ethereum PoS). Для compliance-звітності крос-референс з `EthereumAnchor.anchored_at` в PostgreSQL
+- **Timestamp:** час для звітності дає блок (`rootTimestamps(root)`, похибка до ~12 секунд — Ethereum PoS); `EthereumAnchor.anchored_at` у PostgreSQL — заява видавця, яку з ним звіряють (§4)
 
 ---
 

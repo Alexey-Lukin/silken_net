@@ -80,7 +80,10 @@ module Mrv
       "the Queen's key). THEN verify each printed state_root on-chain: the storeStateRoot tx " \
       "MUST target the canonical StateRootAnchor contract — cross-check the `anchor_contract` " \
       "address against an INDEPENDENT source (project canon / official site), never against " \
-      "this file alone."
+      "this file alone. Take the time from the chain too: `rootTimestamps(0x<state_root>)` of that " \
+      "contract is the block time, and 0 means the root is not there (a reverted tx targets the " \
+      "same contract). Every date in this file is the issuer's own clock: the chain proves that the " \
+      "data existed by the block time, not that it is as old as it claims."
 
     def self.call(organization:, from:, to:)
       new(organization: organization, from: from, to: to).call

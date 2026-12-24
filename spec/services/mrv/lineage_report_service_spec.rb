@@ -333,6 +333,20 @@ RSpec.describe Mrv::LineageReportService do
     end
   end
 
+  # Узгоджені між собою дати видавець напише й заднім числом: незалежний час у цій історії один — час блока, і
+  # відкочена транзакція таргетить той самий контракт. Аудитор мусить почути обидва кроки — і у файлі, і з верифікатора.
+  it "посилає аудитора по час і долю кореня на контракт, а дату біля кореня називає заявою видавця" do
+    create(:telemetry_log, tree: tree, created_at: 2.hours.ago)
+    anchor = anchor_confirmed!
+    data = bundle
+
+    expect(Rails.root.join("contracts/StateRootAnchor.sol").read).to include("mapping(bytes32 => uint256) public rootTimestamps;")
+    expect(data["verification_instructions"]).to include("rootTimestamps(0x<state_root>)", "issuer's own clock")
+    expect(run_lineage_verifier(data)).to match([ true, a_string_including(
+      "rootTimestamps(0x<корінь>)", "0x#{anchor.state_root} · заявлено #{anchor.anchored_at.utc.iso8601}"
+    ) ])
+  end
+
   # Не той номер організації, переплутаний період, якір ще не підтверджено — усе це порожній файл, а код виходу 0
   # читався б як доведене свідчення.
   it "бандл без жодного вікна — відмова, бо доводити нема чого" do
