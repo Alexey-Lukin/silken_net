@@ -1321,9 +1321,6 @@ int main(void)
         if (Broadcast_Time_Beacon()) {
             last_beacon_time = HAL_GetTick();
         }
-
-        // Re-arm RX після TX маяка, щоб не оглушити себе для Солдатів
-        Lora_Phy_Listen(LORA_RX_INFINITE);
     }
 
     /* USER CODE END WHILE */
@@ -2963,8 +2960,11 @@ static uint8_t Broadcast_Time_Beacon(void)
 
     HAL_CRYP_Encrypt(&hcryp, (uint32_t*)plaintext, 4, (uint32_t*)ciphertext, 1000);
     Tx_Duty_Charge(&g_tx_duty, HAL_GetTick(), air);
-    // Даємо PHY фізично випромінити пакет перед re-arm RX (ефір + запас).
+    // Даємо PHY фізично випромінити пакет перед re-arm RX (ефір + запас). Вуха вертаємо
+    // тут, а не в циклі: за вичерпаного ефіру такт лишається простроченим, і цикл
+    // перезапускав би прийом щооберту — Королева не чула б нікого до кінця години.
     HAL_Delay(Lora_Phy_Send(ciphertext, 16, LORA_PHY_PREAMBLE_SYMBOLS));
+    Lora_Phy_Listen(LORA_RX_INFINITE);
     return 1u;
 }
 
