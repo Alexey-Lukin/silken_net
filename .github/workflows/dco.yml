@@ -17,11 +17,11 @@ name: Sec · DCO
 # (scripts/workflow_gate_perimeter.rb) recognises `DCO passed` as the required context
 # (flipped :flip_pending → :required 2026-07-25, live-verified against the API).
 #
-# Bot commits are exempt, and the reason is verified rather than assumed: Dependabot
-# DOES sign off, but as `support@github.com` while authoring as
-# `…+dependabot[bot]@users.noreply.github.com` — so a strict author-match check (the
+# Dependabot and GitHub Actions are exempt, by exact address, and the reason is verified
+# rather than assumed: Dependabot DOES sign off, but as `support@github.com` while authoring
+# as `…+dependabot[bot]@users.noreply.github.com` — so a strict author-match check (the
 # semantically correct one) would fail every Dependabot PR across all five weekly
-# ecosystems. Bots hold no copyright, so there is no origin to certify. Full note →
+# ecosystems. A coding agent is NOT exempt: a human signs for its change. Full note →
 # scripts/dco_check.rb header.
 #
 # Canon: contribution policy = 00_01 §8, CI inventory = 06_07 §1. Tracker: UNI.20.
@@ -48,7 +48,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - name: Verify DCO sign-off on every non-bot commit
+      - name: Verify DCO sign-off on every commit but those of our two bots
         env:
           DCO_RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
         run: ruby scripts/dco_check.rb

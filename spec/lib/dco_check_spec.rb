@@ -16,16 +16,13 @@ RSpec.describe DcoCheck do
   end
 
   describe ".bot_author?" do
-    it "recognises GitHub App identities by the [bot] suffix" do
-      expect(described_class.bot_author?("dependabot[bot]",
-                                         "49699333+dependabot[bot]@users.noreply.github.com")).to be(true)
-      expect(described_class.bot_author?("github-actions[bot]", "x@y")).to be(true)
+    it "knows the two bots that open pull requests here, by their exact address" do
+      expect(described_class.bot_author?("49699333+dependabot[bot]@users.noreply.github.com")).to be(true)
+      expect(described_class.bot_author?("41898282+github-actions[bot]@users.noreply.github.com")).to be(true)
     end
 
     it "does not mistake a human for a bot" do
-      expect(described_class.bot_author?("Oleksii Lukin", "realvirtuozzz@example.com")).to be(false)
-      # A human whose name merely mentions robots is still a human.
-      expect(described_class.bot_author?("Robot Enthusiast", "human@example.com")).to be(false)
+      expect(described_class.bot_author?("realvirtuozzz@example.com")).to be(false)
     end
   end
 
@@ -81,8 +78,20 @@ RSpec.describe DcoCheck do
     end
 
     it "exempts a bot that did not sign off at all" do
-      c = commit(name: "github-actions[bot]", email: "actions@github.com")
+      c = commit(name: "github-actions[bot]", email: "41898282+github-actions[bot]@users.noreply.github.com")
       expect(described_class.verdict(c)).to be_nil
+    end
+
+    # CONTRIBUTING.md: підпис належить людині, яка веде зміну, і ніколи агенту. Суфікс `[bot]` в імені автора
+    # цього не скасовує — ані справжній кодовий агент, ані той, хто дописав його собі сам.
+    it "demands a human sign-off for a coding agent and for a self-styled bot" do
+      aggregate_failures do
+        [ [ "devin-ai-integration[bot]", "158243242+devin-ai-integration[bot]@users.noreply.github.com" ],
+          [ "copilot-swe-agent[bot]", "198982749+Copilot@users.noreply.github.com" ],
+          [ "Eve [bot]", "eve@x.org" ] ].each do |name, email|
+          expect(described_class.verdict(commit(name:, email:))).to include("no Signed-off-by trailer"), name
+        end
+      end
     end
 
     it "matches the author email case-insensitively" do
