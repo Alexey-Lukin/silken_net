@@ -147,12 +147,33 @@ def dedent(body)
   lines.map { |l| l.strip.empty? ? l : l[cut..] }.join
 end
 
-def parse_ok?(source)
+# Тег heredoc, що не закрився, або nil. Один відступ перед маркером — і решта скрипта стає тілом файлу, а
+# `bash -n` виходить з 0. Судимо так лише тіла terraform: у них `<<` поза коментарем — завжди heredoc, а в
+# решті дерева він трапляється і в рядках, і в арифметиці.
+def unclosed_heredoc(source)
+  tag = dash = nil
+  source.each_line(chomp: true) do |line|
+    if tag
+      tag = nil if (dash ? line.sub(/\A\t+/, "") : line) == tag
+    elsif !line.lstrip.start_with?("#") && (m = line.match(/(?<!<)<<(-?)\s*(["']?)(\w+)\2/))
+      dash = m[1] == "-"
+      tag = m[3]
+    end
+  end
+  tag
+end
+
+def parse_ok?(source, terraform: false)
+  tag = unclosed_heredoc(source) if terraform
+  return [ false, "heredoc <<#{tag} never closes — everything after it becomes its body" ] if tag
+
   Dir.mktmpdir("shell_parse") do |dir|
     f = File.join(dir, "subject.sh")
     File.write(f, source)
     _out, err, status = Open3.capture3("bash", "-n", f)
-    return [ status.success?, err.to_s.strip.gsub(f, "<subject>") ]
+    err = err.to_s.strip.gsub(f, "<subject>")
+    # Про незакритий heredoc bash 5 лише попереджає в stderr; bash 3.2 (macOS) мовчить і про це.
+    return [ status.success? && !err.include?("here-document"), err ]
   end
 end
 
@@ -181,7 +202,11 @@ def selftest
     [ "shebang with args is shell", -> { SHEBANG.match?("#!/bin/bash -e").to_s }, "true" ],
     [ "env-shebang is shell", -> { SHEBANG.match?("#!/usr/bin/env sh").to_s }, "true" ],
     [ "env-file first line is NOT shell", -> { SHEBANG.match?("RAILS_ENV=production").to_s }, "false" ],
-    [ "ruby shebang is NOT shell", -> { SHEBANG.match?("#!/usr/bin/env ruby").to_s }, "false" ]
+    [ "ruby shebang is NOT shell", -> { SHEBANG.match?("#!/usr/bin/env ruby").to_s }, "false" ],
+    [ "indented marker leaves the heredoc open", -> { parse_ok?("cat > /u << 'UNIT'\n[Unit]\n  UNIT\nreload\n", terraform: true).first.to_s },
+      "false" ],
+    [ "closed heredocs parse, `<<` in prose is no heredoc", -> { parse_ok?("# see << NOTE\ncat << UNIT\na << b\nUNIT\ncat <<-'T'\n\tT\n", terraform: true).first.to_s },
+      "true" ]
   ]
   bad = cases.filter_map do |name, run, want|
     got = run.call
@@ -203,7 +228,7 @@ subjects = git_files.select { |p| shell_file?(p) }
 subjects += terraform_heredocs
 
 failures = subjects.filter_map do |label, source|
-  ok, err = parse_ok?(source)
+  ok, err = parse_ok?(source, terraform: label.include?("heredoc"))
   ok ? nil : [ label, err ]
 end
 
