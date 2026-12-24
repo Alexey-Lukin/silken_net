@@ -1064,7 +1064,7 @@ RSpec.describe DocsLinter do
 
     it "flags a relative-path href (docs/protocols/ refs canon by ../)" do
       expect(described_class.section_ref_after_doclink(
-        "SUMMARY", "база [`01_03`](../../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell) §3.2\n").size).to eq(1)
+        "SUMMARY", "база [`01_03`](../../../01_03_Node_Rulings) §3.2\n").size).to eq(1)
     end
 
     # 🔴 The case above passed for two months while the guard reached ZERO of the

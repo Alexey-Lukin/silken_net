@@ -250,7 +250,7 @@ end
 
 ### 2.7 Governance Parameter Sync Observability — ⚫ знято зрізом W4
 
-> ⚫ **On-chain-синк параметрів знято цілком 2026-12-03** — воркер `Governance::ParameterSyncWorker`, його крон, лічильник `silkennet_governance_param_rejected_total` і правило `sn-alert-governance-param-rejected` (⚖️ founder «П4 — W4», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell); [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131). Номер секції лишається адресою, щоб §2.8 не переїхала; тіло — тег `pre-w4-cut-2026-12-03`.
+> ⚫ **On-chain-синк параметрів знято цілком 2026-12-03** — воркер `Governance::ParameterSyncWorker`, його крон, лічильник `silkennet_governance_param_rejected_total` і правило `sn-alert-governance-param-rejected` (⚖️ founder «П4 — W4», [`01_03 §4`](01_03_Node_Rulings); [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131). Номер секції лишається адресою, щоб §2.8 не переїхала; тіло — тег `pre-w4-cut-2026-12-03`.
 >
 > **Що пережило зріз і де воно живе:** сховище `SystemParameter` і межі колишніх on-chain-ключів (`SystemParameter::BOUNDS`; ⊕ межі знято зрізом W1 разом із ключами емісії й Dynamic Tax) — [`04_01`](04_01_Data_Models_and_Entities); черга `web3_low` і її ґейджі — §2.3.
 

@@ -1,6 +1,6 @@
 # HW.54 — the carrier of one TMAG3001A1 (WCSP)
 
-The dendrometer's main line reads a magnetic scale with a TMAG3001A1 standing **edge-on** to the wall (the X–Y pair; [`01_03 §4`](../../../docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md) (в) (д)(е)), and the chip comes only as a 6-ball WCSP. This board carries one chip. The calibration session needs it ([`dendrometer_sensor_calibration_sheet`](../../../docs/protocols/hardware/dendrometer_sensor_calibration_sheet.md) §2), and so does «the door to (В)», the same sensor on the pilot's trunk: the session calibrates the chip as soldered, so the board that was calibrated is the one that goes to the tree. State, who assembles it and when — [`00_07`](../../../docs/00_07_Action_Plan_Tracker.md) HW.54.
+The dendrometer's main line reads a magnetic scale with a TMAG3001A1 standing **edge-on** to the wall (the X–Y pair; [`01_03 §4`](../../../docs/01_03_Node_Rulings.md) (в) (д)(е)), and the chip comes only as a 6-ball WCSP. This board carries one chip. The calibration session needs it ([`dendrometer_sensor_calibration_sheet`](../../../docs/protocols/hardware/dendrometer_sensor_calibration_sheet.md) §2), and so does «the door to (В)», the same sensor on the pilot's trunk: the session calibrates the chip as soldered, so the board that was calibrated is the one that goes to the tree. State, who assembles it and when — [`00_07`](../../../docs/00_07_Action_Plan_Tracker.md) HW.54.
 
 ⏳ As of 2026-12-22: files only — nothing ordered, nothing measured.
 

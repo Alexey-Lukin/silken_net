@@ -2008,7 +2008,7 @@ CHECKS += [
 ]
 
 
-EBFC = "docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md"
+EBFC = "docs/01_03_Node_Rulings.md"
 
 
 def _crown(d: dict) -> dict:
@@ -4220,7 +4220,7 @@ def test_pv_snow_frost_survivor_counts_and_bearings_are_the_cache_s():
         n = [sum(r[c][v] is not None for r in bf.values()) for c in ("favourable", "nominal")]
         assert f"{lead} {n[0]} and {n[1]}" in text, f"115 survivor count for {v} drifted: {n}"
         assert all(r["adverse"][v] is None for r in bf.values()), f"{v} keeps a face at the adverse corner"
-    canon = " ".join(doc("docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md").split())
+    canon = " ".join(doc("docs/01_03_Node_Rulings.md").split())
     cnt = {v: [sum(r[c][v] is not None for r in bf.values()) for c in ("favourable", "nominal")] for v in names}
     assert (f"стеля лишає {cnt['ceiling'][0]} і {cnt['ceiling'][1]}, бюджет пари {cnt['nrel_published'][0]} і "
             f"{cnt['nrel_published'][1]}" in canon and f"«лише танення» {cnt['melt_only'][0]} і {cnt['melt_only'][1]}" in canon
@@ -4351,9 +4351,9 @@ CHECKS += [
          lambda d: max(v["in_place_angle_calibration_yr_fast_slow"][1] for v in d["scale"].values())))],
     ("dendrometer two-month unwrap period → 114", SUMMARY, rf"over two the period must reach {N} mm", DEN,
      lambda d: d["unwrap"]["sensitivity_two_growing_months"]["period_required_mm"], 0.0),
-    ("dendrometer canon crossings → 114", "docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md",
+    ("dendrometer canon crossings → 114", "docs/01_03_Node_Rulings.md",
      rf"мілкіше {N} мм під посадкою фланця", DEN, lambda d: d["support"]["flange_on_bark:bonded"]["frames_crossing_depth_mm"], 0.0),
-    ("dendrometer canon read share → 114", "docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md",
+    ("dendrometer canon read share → 114", "docs/01_03_Node_Rulings.md",
      rf"193 мкДж, {N} % E_CYCLE", DEN, lambda d: d["energy"]["hall_read_share_of_E_cycle_pct"], 0.0),
 ]
 
@@ -4405,7 +4405,7 @@ CHECKS += [
         ("SS302 crossing B own bark", rf"under \(B\) near \*\*{N} mm\*\* on the thinnest bark",
          lambda h: h["ss302_crossing_B_own_bark_dbh_min_thin_mm"]),
       )],
-    *[(f"thin rod canon {lbl} → 130", "docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md", pat, THIN, lambda d, f=f: f(d), 0.0)
+    *[(f"thin rod canon {lbl} → 130", "docs/01_03_Node_Rulings.md", pat, THIN, lambda d, f=f: f(d), 0.0)
       for lbl, pat, f in (
         ("ti in-wood max", rf"титановий стрижень тримається не вище {N} мкм/К на всій осі", lambda d: d["headline"]["ti_in_wood_max_um_per_K_at_100mm"]),
         ("window low", rf"джерела не має\) і рам 0\.3 мкм/К не перетинає, доки α ксилеми лежить у {N}–[\d.]+ ppm/K", lambda d: d["headline"]["ti_alpha_w_window_intersection_at_100mm_ppm_K"][0]),
@@ -4486,31 +4486,31 @@ CHECKS += [
      lambda d: _den_knob_row(d, "t10:g2")["within_sensor_linear_range"]["80mT:max"]["b_r_needed_T"], 0.0),
     ("dendrometer wall gap inside the cap, high → 114", SUMMARY, rf"inside the cap is [\d.]+–{N} T for t 10 → 1 mm", DEN,
      lambda d: _den_knob_row(d, "t1:g2")["within_sensor_linear_range"]["80mT:max"]["b_r_needed_T"], 0.0),
-    *[(f"dendrometer canon knob {key} → 114", "docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md", rx, DEN,
+    *[(f"dendrometer canon knob {key} → 114", "docs/01_03_Node_Rulings.md", rx, DEN,
        lambda d, k=key: _den_knob_row(d, k)["within_sensor_linear_range"]["80mT:max"]["b_r_needed_T"], 0.0) for key, rx in (
         ("t2:g3", rf"потребує {N} Тл на періоді"), ("t3:g3", rf"на 3 мм — {N} · [\d.]+ · [\d.]+ Тл"),
         ("t5:g3", rf"на 3 мм — [\d.]+ · {N} · [\d.]+ Тл"), ("t10:g3", rf"на 3 мм — [\d.]+ · [\d.]+ · {N} Тл"))],
-    ("dendrometer canon P* of the passing cell → 114", "docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md", rf"на P\* {N} мм потреба нижча", DEN,
+    ("dendrometer canon P* of the passing cell → 114", "docs/01_03_Node_Rulings.md", rf"на P\* {N} мм потреба нижча", DEN,
      lambda d: d["scale"]["t2:g3"]["best_period_mm"], 0.0),
-    ("dendrometer canon need at P* → 114", "docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md", rf"потреба нижча — {N} Тл", DEN,
+    ("dendrometer canon need at P* → 114", "docs/01_03_Node_Rulings.md", rf"потреба нижча — {N} Тл", DEN,
      lambda d: d["scale"]["t2:g3"]["b_r_needed_T_offset_term_only"]["max"], 0.0),
-    ("dendrometer canon field at P* → 114", "docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md", rf"поле там {N} мТ", DEN,
+    ("dendrometer canon field at P* → 114", "docs/01_03_Node_Rulings.md", rf"поле там {N} мТ", DEN,
      lambda d: d["scale"]["t2:g3"]["field_at_sensor_mT_at_needed_b_r"]["max"], 0.0),
-    ("dendrometer canon knob ratio low → 114", "docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md", rf"до ×{N}–[\d.]+ від шкали 2 мм", DEN,
+    ("dendrometer canon knob ratio low → 114", "docs/01_03_Node_Rulings.md", rf"до ×{N}–[\d.]+ від шкали 2 мм", DEN,
      lambda d: min(r["b_r_needed_over_t2_same_gap"][x] for r in d[_KNOB]["rows"].values() for x in ("typ", "max")), 0.0),
-    ("dendrometer canon knob ratio high → 114", "docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md", rf"до ×[\d.]+–{N} від шкали 2 мм", DEN,
+    ("dendrometer canon knob ratio high → 114", "docs/01_03_Node_Rulings.md", rf"до ×[\d.]+–{N} від шкали 2 мм", DEN,
      lambda d: max(r["b_r_needed_over_t2_same_gap"][x] for r in d[_KNOB]["rows"].values() for x in ("typ", "max")), 0.0),
-    ("dendrometer canon base need inside the cap, low → 114", "docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md", rf"у межах стелі на максимальному — {N}–[\d.]+\)", DEN,
+    ("dendrometer canon base need inside the cap, low → 114", "docs/01_03_Node_Rulings.md", rf"у межах стелі на максимальному — {N}–[\d.]+\)", DEN,
      lambda d: min(d["scale"][k]["within_sensor_linear_range"]["80mT:max"]["b_r_needed_T"] for k in ("t1:g3", "t1:g4", "t2:g3", "t2:g4")), 0.0),
-    ("dendrometer canon base need inside the cap, high → 114", "docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md", rf"у межах стелі на максимальному — [\d.]+–{N}\)", DEN,
+    ("dendrometer canon base need inside the cap, high → 114", "docs/01_03_Node_Rulings.md", rf"у межах стелі на максимальному — [\d.]+–{N}\)", DEN,
      lambda d: max(d["scale"][k]["within_sensor_linear_range"]["80mT:max"]["b_r_needed_T"] for k in ("t1:g3", "t1:g4", "t2:g3", "t2:g4")), 0.0),
     ("dendrometer summary need inside the cap → 114", SUMMARY, rf"P\* figure to {N} T", DEN,
      lambda d: d["scale"]["t2:g3"]["within_sensor_linear_range"]["80mT:max"]["b_r_needed_T"], 0.0),
-    ("dendrometer canon cap → 114", "docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md", rf"на періоді {N} мм", DEN,
+    ("dendrometer canon cap → 114", "docs/01_03_Node_Rulings.md", rf"на періоді {N} мм", DEN,
      lambda d: d["scale"]["t2:g3"]["within_sensor_linear_range"]["80mT:max"]["period_cap_mm"], 0.0),
-    ("dendrometer canon g4 low → 114", "docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md", rf"жодна порахована товщина \({N}–[\d.]+ Тл\)", DEN,
+    ("dendrometer canon g4 low → 114", "docs/01_03_Node_Rulings.md", rf"жодна порахована товщина \({N}–[\d.]+ Тл\)", DEN,
      lambda d: min(_den_knob_row(d, f"t{t}:g4")["within_sensor_linear_range"]["80mT:max"]["b_r_needed_T"] for t in (3, 5, 10)), 0.0),
-    ("dendrometer canon g4 high → 114", "docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md", rf"жодна порахована товщина \([\d.]+–{N} Тл\)", DEN,
+    ("dendrometer canon g4 high → 114", "docs/01_03_Node_Rulings.md", rf"жодна порахована товщина \([\d.]+–{N} Тл\)", DEN,
      lambda d: max(_den_knob_row(d, f"t{t}:g4")["within_sensor_linear_range"]["80mT:max"]["b_r_needed_T"] for t in (3, 5, 10)), 0.0),
 ]
 
@@ -5117,7 +5117,7 @@ CHECKS += [
       for i, end, rx in ((0, "fast", pre + rf"{N}[–⊥ ]+[\d.]+ року"), (1, "slow", pre + rf"[\d.]+[–⊥ ]+{N} року"))],
     ("dendrometer 01_04 ⊕ radial travel → 114", CODIT, rf"радіальний хід від верху фланця до верху купола — {N} мм", DEN,
      lambda d: round(d["travel"]["radial_travel_flange_top_to_dome_top_mm"], 2), 0.0),
-    ("dendrometer 01_04 ⊕ inside the life above → 114", CODIT, rf"на кожній швидкості понад {N} мм/рік \(\[`01_03 §4`\]\(01_03_EBFC_Enzymatic_Bio_Fuel_Cell\) \(в\) ⊕ 2026-11-16\)", DEN,
+    ("dendrometer 01_04 ⊕ inside the life above → 114", CODIT, rf"на кожній швидкості понад {N} мм/рік \(\[`01_03 §4`\]\(01_03_Node_Rulings\) \(в\) ⊕ 2026-11-16\)", DEN,
      lambda d: d["travel"]["flange_top_to_dome_top_inside_life_above_mm_per_yr"], 0.0),
     *[(f"dendrometer canon ⊕ old verdict reproduced {fam} → 114", EBFC, rx, DEN,
        lambda d, fam=fam: _ceil(d[_ST]["rows"]["TMAG5273A1"]["pairs"]["x_y"]["cells"][f"{fam}:adverse:g3"]["offset_only"]["t_min_mm"]), 0.0)

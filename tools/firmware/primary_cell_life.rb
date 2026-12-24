@@ -30,7 +30,7 @@
 #     не називає — вони з подань Б3 (корпус естафет, `handoff/2026-11-23_b3_power_submission.md`).
 
 SECONDS_PER_YEAR = 365.25 * 86_400
-CANON = File.expand_path("../../docs/01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md", __dir__)
+CANON = File.expand_path("../../docs/01_03_Node_Rulings.md", __dir__)
 CADENCE = File.read(File.expand_path("tx_cadence_budget.rb", __dir__))
 
 def from_cadence(pattern, what) = Float(CADENCE[pattern, 1] || abort("tx_cadence_budget.rb: не знайдено #{what}"))

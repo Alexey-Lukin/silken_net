@@ -28,7 +28,7 @@ The argument below justifies these top-level claims:
    token is minted from them — by spoofing firmware, replaying old packets, or tampering on the radio link,
    without tripping at least one independent guard.
 2. ~~**Funds cannot be double-minted or double-spent.**~~ Removed with its subject by the W1 cut (2026-12-04,
-   founder verdict «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)): the backend issues no tokens and holds no
+   founder verdict «П4 — W1», [`01_03 §4`](01_03_Node_Rulings.md)): the backend issues no tokens and holds no
    funds; the only on-chain write left is the weekly anchor, with its double-anchoring guard
    ([`05_04`](05_04_Ethereum_L1_State_Anchor.md)).
 3. **Signing keys are appropriately separated.** Release-signing keys are ephemeral and never on the
@@ -49,7 +49,7 @@ Each claim is backed by the trust-boundary guards (§3), the secure-design argum
 | Asset | Where it lives | Why it matters |
 |---|---|---|
 | **Telemetry integrity** (sensor → anchored record) | `app/services/telemetry_unpacker_service.rb`, firmware sense path; canon [`03_04`](03_04_mruby_Lorenz_Attractor.md), [`05_02`](05_02_Proof_of_Growth_Pipeline.md) | Forged/replayed telemetry inflates `growth_points` → a false number in the leaf the weekly anchor seals (nothing is minted from it since W1). |
-| ~~**SCC funds & minting authority**~~ | — | Removed by the W1 cut (2026-12-04, founder verdict «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)): no mint path and no `MINTER_ROLE` holder in the backend; the testnet SCC deployments are a dated record until the operator revokes their roles at campaign end ([`05_04`](05_04_Ethereum_L1_State_Anchor.md), standing-authority registry) [⊕ 2026-12-21: no revocation is planned — the roles stand (founder verdict «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md))]. |
+| ~~**SCC funds & minting authority**~~ | — | Removed by the W1 cut (2026-12-04, founder verdict «П4 — W1», [`01_03 §4`](01_03_Node_Rulings.md)): no mint path and no `MINTER_ROLE` holder in the backend; the testnet SCC deployments are a dated record until the operator revokes their roles at campaign end ([`05_04`](05_04_Ethereum_L1_State_Anchor.md), standing-authority registry) [⊕ 2026-12-21: no revocation is planned — the roles stand (founder verdict «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_Node_Rulings.md))]. |
 | **Cryptographic keys** | LoRa AES (per-device, `firmware/common/`), CoAP AES-256 (Queen Flash), Ed25519 device identity (`HardwareKey`), Rails `master.key`, the weekly anchor's secp256k1 key (ENV); canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md), [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning.md) | Key compromise → decrypt history, impersonate device, or write the weekly anchor without authority. |
 | **DCI anti-fraud signal** (Lorenz Z) | backend `app/services/silken_net/attractor.rb` ⟷ device `firmware/bio_contracts/bio_contract.rb`; canon [`05_02`](05_02_Proof_of_Growth_Pipeline.md), [`03_04`](03_04_mruby_Lorenz_Attractor.md) | The cross-check that detects device tampering; its integrity is the fraud tripwire. ⚠️ (2026-10-05) Only while the warm chain holds — it breaks on a lost, duplicated or frost-deferred frame and on a device cold start, and the categorical check never sees a forger who always claims homeostasis ([`03_04 §7.3`](03_04_mruby_Lorenz_Attractor.md), [`00_07`](00_07_Action_Plan_Tracker.md) FW.66). Since the founder verdict of 2026-10-05 (FW.66 leg 1) a categorical mismatch no longer pages: it increments `silkennet_dci_categorical_mismatch_total`, an observation counter, while the fraud page keeps its other seven sources. Under the ratified branch (Б) Lorenz leaves the device and the seal passes to the CCM MIC + the replay bound SEC.40 + QATT + the E.60 raw-record anchor. |
 | **Audit-log integrity** | `app/models/audit_log.rb` (per-org SHA-256 hash chain) | A tamper-evident record for forensic reconstruction and dispute resolution. |
@@ -148,17 +148,17 @@ pattern lives on in `app/controllers/api/v1/helium_sos_controller.rb` (the Queen
 ### Boundary E — Minting gate — removed (W1, 2026-12-04)
 The Polygon mint of SCC, its guard clauses (beneficiary KYC, the dead Path 1 guard, the compromised-DID
 skip), the wallet and the `BlockchainTransaction` state machine with its `manual_review` double-spend guard
-were removed from the backend by the W1 cut (founder verdict «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)); body — tag
+were removed from the backend by the W1 cut (founder verdict «П4 — W1», [`01_03 §4`](01_03_Node_Rulings.md)); body — tag
 `pre-w1-cut-2026-12-04`. No backend path issues a token today. The SCC and Timelock contracts left the repo;
 the testnet deployments are a dated record whose `MINTER_ROLE`/`SLASHER_ROLE` the operator revokes through the
-Timelock at campaign end (canon [`05_04`](05_04_Ethereum_L1_State_Anchor.md), standing-authority registry) [⊕ 2026-12-21: no revocation is planned — the roles stand (founder verdict «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md))].
+Timelock at campaign end (canon [`05_04`](05_04_Ethereum_L1_State_Anchor.md), standing-authority registry) [⊕ 2026-12-21: no revocation is planned — the roles stand (founder verdict «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_Node_Rulings.md))].
 
 ### Boundary F — Slashing gate — removed (W2, 2026-12-03)
 The slashing verdict, its positive-A-evidence gate and the burn executor (`BlockchainBurningService`,
 `Slashing::CauseEvidence`) were removed from the backend by the W2 cut (founder verdict «П4 — W2»,
-[`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)); body — tag `pre-w2-cut-2026-12-03`. No backend path
+[`01_03 §4`](01_03_Node_Rulings.md)); body — tag `pre-w2-cut-2026-12-03`. No backend path
 reaches an irreversible burn today. The SCC contract with `slash()`/`slashUpTo()` left the repo with the W1 cut; on the
-testnet deployments `SLASHER_ROLE` stays until the operator revokes it (canon [`05_04`](05_04_Ethereum_L1_State_Anchor.md)) [⊕ 2026-12-21: no revocation is planned — the roles stand (founder verdict «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md))]; the principle «do not punish the victim» lives in
+testnet deployments `SLASHER_ROLE` stays until the operator revokes it (canon [`05_04`](05_04_Ethereum_L1_State_Anchor.md)) [⊕ 2026-12-21: no revocation is planned — the roles stand (founder verdict «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_Node_Rulings.md))]; the principle «do not punish the victim» lives in
 [`05_05 §1`](05_05_Slashing_and_Risk_Policy.md).
 ---
 

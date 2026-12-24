@@ -25,7 +25,7 @@
 > achieves anti-capture without the cost and exclusivity of a patent. Disclosure posture is owned by
 > [`00_01 §8`](../../00_01_Vision_Mission_and_Roadmap.md); novelty landscape →
 > [`prior_art_landscape.md`](prior_art_landscape.md); technical canon →
-> [`01_03`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md) (EBFC) ·
+> [`01_03`](../../01_03_Node_Rulings.md) (EBFC) ·
 > [`01_01`](../../01_01_Coaxial_Gyroid_Topology_and_PEEK.md) (gyroid).
 >
 > **Language note.** This document is written wholly in English, unlike the rest of this repository.
@@ -54,7 +54,7 @@ placed here into the public record:
   tell them apart from the tree ([`02_03 §12.4.2`](../../02_03_BQ25570_MPPT_Nano_Power.md) · [`02_01 §3.4`](../../02_01_Hardware_Architecture_and_BOM.md)).
   ⚠️ **Corrected 2026-10-25:** the reference design no longer holds that `delta_t` measures tree physiology.
   It measures the power of the cell — anode × enzyme kinetics × electrode, minus the node's own leakage — and
-  is treated as a probe of the cell's own state, not as a witness of growth ([`01_03 §4`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)).
+  is treated as a probe of the cell's own state, not as a witness of growth ([`01_03 §4`](../../01_03_Node_Rulings.md)).
   The reference implementation still maps `delta_t` to the growth reward (§2), as a transitional rule until a
   separate growth witness exists ([`03_04 §4.3`](../../03_04_mruby_Lorenz_Attractor.md)).
   What was disclosed stays disclosed: as prior art the combination stands whether or not the property holds.
@@ -114,8 +114,8 @@ comprising:
   protective scaffold that keeps catalysing if the enzyme denatures; laccase alone, or a trimetallic
   Cu-Co-Ce zeolitic-imidazolate-framework nanozyme alone operating by direct electron transfer, are
   disclosed, not practised — ⚠️ **corrected 2026-10-04:** earlier revisions named only these two
-  single-catalyst forms ([`01_03 §1`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md) ·
-  [`01_03 §2.2`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)). ⚠️ **corrected 2026-11-15:** of the three roles of the nanozyme named
+  single-catalyst forms ([`01_03 §1`](../../01_03_Node_Rulings.md) ·
+  [`01_03 §2.2`](../../01_03_Node_Rulings.md)). ⚠️ **corrected 2026-11-15:** of the three roles of the nanozyme named
   above, the second and third, and the reserve part of the first, are the reference design's intent, as is
   direct electron transfer in the nanozyme-alone form. Of the first role, the published source of the hybrid
   (Demkiv et al. 2026, *Bioelectrochemistry and Biosensors* 1(1):5, doi:10.53941/bebs.2026.100005) measured
@@ -128,7 +128,7 @@ comprising:
   mediator at this cathode is a computed estimate, conditional on the reorganisation energies of the Co and
   Cu sites and on the laccase T1 centre lying close to the framework, an assumption of the model; its first
   measurement is planned in the cathode tests on the Stage 2 coupons
-  ([`01_03 §1`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)). The forms stand as disclosed;
+  ([`01_03 §1`](../../01_03_Node_Rulings.md)). The forms stand as disclosed;
 - **(c) an energy store** (supercapacitor) charged by the EBFC and powering the electronics;
 - **(d) a compute node** that derives a health signal **from the charge dynamics of that energy store
   itself** — so that the EBFC **simultaneously** powers the device and serves as its sensor, with no
@@ -192,7 +192,7 @@ means field-proven. **Disclosed, not practised** — described only so that it s
 and absent from the reference design.
 
 ⚠️ **Corrected 2026-12-22:** the biofuel cell and the three-zone anchor left the reference design on 2026-11-22 and
-2026-11-24 ([`01_03 §4`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)), so «practised» below reads as of the print of 2026-10-06, not as of today. What was
+2026-11-24 ([`01_03 §4`](../../01_03_Node_Rulings.md)), so «practised» below reads as of the print of 2026-10-06, not as of today. What was
 disclosed stays disclosed.
 
 **(1) Three-zone coaxial anchor with a polymer thermal break.** The anchor, about 80–120 mm long, is three
@@ -300,7 +300,7 @@ anchors on one node remains one device identity, because identity derives from t
 anchors are passive. *Status:* the baseline node uses one anchor; parallel anchors within a trunk are the
 reference design's conditional mitigation, used only when a measured internal resistance calls for it;
 series between trees is disclosed, not practised
-([`01_03 §6.1`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md) ·
+([`01_03 §6.1`](../../01_03_Node_Rulings.md) ·
 [`02_03 §1.5`](../../02_03_BQ25570_MPPT_Nano_Power.md)).
 
 **(7) Blind-mate coaxial spring-pin interface.** The electronics capsule mates with the anchor blind, through
@@ -444,7 +444,7 @@ repository, on and since the dates above**, and is incorporated here by referenc
 
 | Referenced disclosure | Supplies |
 |---|---|
-| [`01_03`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md) | EBFC chemistry: enzyme, mediator, matrix, membrane, cathode; added 2026-10-04: connection of several anchors (§6.1) |
+| [`01_03`](../../01_03_Node_Rulings.md) | EBFC chemistry: enzyme, mediator, matrix, membrane, cathode; added 2026-10-04: connection of several anchors (§6.1) |
 | [`01_01`](../../01_01_Coaxial_Gyroid_Topology_and_PEEK.md) | Gyroid geometry, porosity, zonal architecture; added 2026-10-04: central bus, interference fit and barbs (§1.4, §3, §4) |
 | [`03_04`](../../03_04_mruby_Lorenz_Attractor.md) | Lorenz integrity seal: parameters, perturbation, dual recomputation and status bands (§5); the `delta_t` → reward mapping (§4.3) — corrected 2026-10-04 |
 | [`02_03`](../../02_03_BQ25570_MPPT_Nano_Power.md) | Energy-store charging path and voltage window; added 2026-10-04: open-circuit voltage through the MPPT window (§12.4.2) |
@@ -492,7 +492,7 @@ defensively, an irrevocable non-assertion pledge applies to all good-faith users
 |---|---|
 | [`00_01 §8`](../../00_01_Vision_Mission_and_Roadmap.md) | **owner** of the IP posture (defensive-publication-first, licences, pledge) |
 | [`prior_art_landscape.md`](prior_art_landscape.md) | novelty landscape and anti-capture (FTO-lite) scan plan |
-| [`01_03`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md) · [`01_01`](../../01_01_Coaxial_Gyroid_Topology_and_PEEK.md) | EBFC / gyroid technical canon |
+| [`01_03`](../../01_03_Node_Rulings.md) · [`01_01`](../../01_01_Coaxial_Gyroid_Topology_and_PEEK.md) | EBFC / gyroid technical canon |
 | [`01_02`](../../01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md) · [`01_04`](../../01_04_CODIT_and_Xylemointegration.md) | anchor surface, coatings and implantation canon |
 | [`02_01`](../../02_01_Hardware_Architecture_and_BOM.md) · [`02_02`](../../02_02_Blind_Mate_Pogo_Pin_Interface.md) · [`02_03`](../../02_03_BQ25570_MPPT_Nano_Power.md) · [`02_05`](../../02_05_Queen_Hardware_and_Starlink.md) | node, interface, power and gateway canon |
 | [`03_04`](../../03_04_mruby_Lorenz_Attractor.md) | Lorenz integrity seal and its status bands; the `delta_t` → reward mapping — corrected 2026-10-04 |
