@@ -159,7 +159,8 @@ Rails.application.configure do
     # HELO domain — some providers reject the container hostname Net::SMTP would
     # otherwise announce; nil is fine for those that don't care.
     domain: ENV["SMTP_DOMAIN"].presence,
-    authentication: ENV.fetch("SMTP_AUTHENTICATION", "plain").to_sym,
+    # Без імені автентифікації не просимо: Net::SMTP кинув би ще до зʼєднання, і пересилач без пароля мовчав би.
+    authentication: ((ENV["SMTP_AUTHENTICATION"].presence || "plain").to_sym if ENV["SMTP_USER_NAME"].present?),
     enable_starttls_auto: true
   }
 
