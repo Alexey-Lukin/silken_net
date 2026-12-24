@@ -192,7 +192,7 @@ RSpec.describe "Emergency response and actuator command flow" do
       expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
     end
 
-    # Біля клапана на обслуговуванні може стояти людина: лист каже «сама не повториться», і так воно й є.
+    # Біля клапана на обслуговуванні може стояти людина: лист каже, що нинішня тривога наказу не повторить, і так воно й є.
     it "is left to the human when the gateway was under maintenance" do
       gateway.update_columns(state: Gateway.states[:maintenance])
       hot_frame
