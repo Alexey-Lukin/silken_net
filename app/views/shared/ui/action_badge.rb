@@ -75,6 +75,7 @@ module Views
           "acting_organization_switched"  => :mutative,
           "actuator_bulk_cancelled"       => :destructive,
           "factory_flash"                 => :creative,
+          "factory_flash_failed"          => :destructive,
           "firmware_deploy_ordered"       => :mutative,
           "firmware_uploaded"             => :creative,
           "hardware_key_rotated"          => :mutative,

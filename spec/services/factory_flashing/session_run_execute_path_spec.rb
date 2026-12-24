@@ -257,6 +257,36 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
     end
   end
 
+  # Прогін, що забрав схвалення, вже міг стерти чи переписати ключі плати, а рядок сесії ніщо не запечатує: хто, що й
+  # під чиїм схваленням шив, каже ланцюг аудиту — і тоді, коли прогін упав.
+  describe "слід провалу в ланцюзі аудиту" do
+    def failure_trail = AuditLog.where(action: "factory_flash_failed")
+
+    it "провал після запису ключів лишає рядок з епохою, яку тепер тримає чип, і клас помилки" do
+      HardwareKeyService.provision(tree, master_key: "master")
+      ENV["FAKE_STM32_MODE"] = "rdp_fail"
+      session = make_session
+      expect { live_service(session).run }.to raise_error(FactoryFlashing::Executor::CommandFailedError)
+
+      expect(failure_trail.sole).to have_attributes(user: operator, organization: operator.organization,
+                                                    auditable: HardwareKey.find_by!(device_uid: tree.did))
+      expect(failure_trail.sole.metadata).to include(
+        "session_id" => session.id, "supervisor_id" => supervisor.id, "device_uid" => tree.did, "key_epoch" => 1,
+        "command_count" => shim_invocations.size, "error" => "FactoryFlashing::Executor::CommandFailedError"
+      )
+      expect(AuditLog.verify_chain_integrity(operator.organization_id)).to include(valid: true)
+    end
+
+    it "обірваний без підсумку дістає його від сесії, що його закрила, — від імені свого оператора" do
+      dead = make_session(state: "active", started_at: 1.hour.ago, operator: create(:user, :admin, organization: operator.organization))
+      live_service(fresh = make_session).run
+
+      expect(failure_trail.sole.user).to eq(dead.operator)
+      expect(failure_trail.sole.metadata).to include("session_id" => dead.id, "closed_by_session_id" => fresh.id, "key_epoch" => 0)
+      expect(failure_trail.sole.metadata).not_to include("command_count", "error")
+    end
+  end
+
   # Одне схвалення — один прогін, що дійшов до першої незворотної команди, — і не менше.
   describe "що витрачає схвалення" do
     let(:session) { make_session }
@@ -305,6 +335,7 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
         expect { service.run }.to raise_error(Exception)
         expect(shim_invocations.grep(/ -e | -w32 /)).to be_empty
         expect(session.reload).to have_attributes(state: "supervisor_approved", error_message: nil)
+        expect(AuditLog.count).to eq(0) # плати не торкались — і сліду провалу немає
       end
     end
 

@@ -236,7 +236,7 @@ end
 
       expect(session.reload).to have_attributes(state: "failed", error_message: /erase refused/)
       expect(HardwareKey.where(device_uid: session.device_uid)).to be_empty
-      expect(AuditLog.where(action: "factory_flash")).to be_empty
+      expect(AuditLog.sole).to have_attributes(action: "factory_flash_failed", auditable_type: nil)
     end
   end
 

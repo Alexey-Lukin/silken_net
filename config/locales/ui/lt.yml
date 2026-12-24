@@ -6,6 +6,7 @@ lt:
         acting_organization_switched: Perjungtas organizacijos kontekstas
         actuator_bulk_cancelled: Komandų eilė atšaukta
         factory_flash: Gamyklinis programavimas
+        factory_flash_failed: Gamyklinis programavimas nepavyko
         firmware_deploy_ordered: Mikroprograminės įrangos diegimo užsakymas
         firmware_uploaded: Mikroprograminė įranga įkelta
         hardware_key_rotated: Aparatūros raktas rotuotas

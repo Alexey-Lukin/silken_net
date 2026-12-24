@@ -6,6 +6,7 @@ en:
         acting_organization_switched: Organization context switched
         actuator_bulk_cancelled: Actuator queue cancelled
         factory_flash: Factory flash
+        factory_flash_failed: Factory flash failed
         firmware_deploy_ordered: Firmware deploy ordered
         firmware_uploaded: Firmware uploaded
         hardware_key_rotated: Hardware key rotated

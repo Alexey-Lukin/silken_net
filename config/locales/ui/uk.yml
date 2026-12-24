@@ -6,6 +6,7 @@ uk:
         acting_organization_switched: Перемкнуто контекст організації
         actuator_bulk_cancelled: Чергу наказів скасовано
         factory_flash: Фабрична прошивка
+        factory_flash_failed: Фабрична прошивка не вдалася
         firmware_deploy_ordered: Наказано розгорнути прошивку
         firmware_uploaded: Прошивку завантажено
         hardware_key_rotated: Апаратний ключ ротовано

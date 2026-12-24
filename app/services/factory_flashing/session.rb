@@ -29,7 +29,7 @@
 # irreversible command (#claim!) — a dry-run, a missing CLI or a wrong board spend
 # nothing. After it everything runs inside one ActiveRecord::Base.transaction, so a
 # downstream failure rolls back the HardwareKey + audit rows together and rolled-back
-# rows never enter the audit chain.
+# rows never enter the audit chain; the failure leaves a row of its own (#record_failure!).
 # The chip does not roll back. A tree key whose Flash write was launched is written
 # to the DB after the rollback (#keep_flashed_tree_key!), and a run that died without
 # a verdict stays :active until the board's next session closes it and pays for its
@@ -130,9 +130,15 @@ module FactoryFlashing
       ProvisioningSession.active.where(device_uid: @session.device_uid).find_each do |dead|
         dead.with_lock do
           ensure_hardware_key if @device.is_a?(Tree)
+          record_failure!(dead, closed_by_session_id: @session.id)
           dead.fail_with!("прогін обірвано без підсумку; закрито сесією ##{@session.id}")
         end
       end
+    end
+
+    def record_failure!(run, transcript: nil, **cause)
+      AuditTrail.new(session: run, device: @device, transcript: transcript,
+                     hardware_key: HardwareKey.find_by(device_uid: run.device_uid)).record_failure!(**cause)
     end
 
     # Одне схвалення — один прогін. Сесію забирають окремою закоміченою транзакцією рівно перед першою
@@ -434,6 +440,7 @@ module FactoryFlashing
         next unless @session.may_fail_with?
 
         keep_flashed_tree_key!
+        record_failure!(@session, transcript: @executor.results, error: error.class.name)
         @session.fail_with!(reason)
       end
     rescue StandardError => persist_error

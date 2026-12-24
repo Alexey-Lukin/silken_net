@@ -10,7 +10,8 @@
 #      — chain-hashed by AuditLog before_create callback. Metadata carries
 #        operator_id, supervisor_id, batch_id, flash_addr, rdp_level,
 #        se_serial_hex (Гілка B), firmware_version, command transcript count.
-#        Raw key bytes are NEVER persisted.
+#        Raw key bytes are NEVER persisted. A claimed run that failed leaves
+#        "factory_flash_failed" instead (#record_failure!).
 #   2. MaintenanceRecord(action_type: :installation, maintainable: device, ...)
 #      — LIVE runs only: a dry-run is a plan, and nobody touched the board.
 #        system_generated: true because the bench has no camera;
@@ -21,7 +22,8 @@
 # opened by Session, so a HardwareKey row that fails to materialize also
 # rolls back the audit entries. AuditLog#chain_hash is computed on
 # before_create; the chain stays intact because rolled-back rows never
-# reach the chain.
+# reach the chain. The failure row is written after that rollback, in one
+# transaction with the session's `failed`.
 module FactoryFlashing
   class AuditTrail
     Result = Struct.new(:audit_log, :maintenance_record, keyword_init: true)
@@ -29,7 +31,8 @@ module FactoryFlashing
     # @param session       [ProvisioningSession]
     # @param device        [Tree|Gateway]
     # @param hardware_key  [HardwareKey]
-    # @param transcript    [Array<FactoryFlashing::Executor::Result>]
+    # @param transcript    [Array<FactoryFlashing::Executor::Result>, nil] nil — прогін обірвався без підсумку, і
+    #   скільки команд він устиг, не знає ніхто
     # @param key_epoch     [Integer, nil] [FW.17] епоха кореня, яку ПРОШИВАЛИ (у
     #   dry-run — заплановану, БД її не бачить); nil → епоха рядка.
     def initialize(session:, device:, hardware_key:, transcript:, key_epoch: nil)
@@ -42,9 +45,15 @@ module FactoryFlashing
 
     def record!
       Result.new(
-        audit_log:          create_audit_log,
+        audit_log:          create_audit_log(action: "factory_flash", dry_run: dry_run?),
         maintenance_record: (create_maintenance_record unless dry_run?)
       )
+    end
+
+    # Прогін, що забрав схвалення, вже міг стерти чи переписати ключі плати, а рядок сесії ніщо не запечатує. Причина тут —
+    # клас помилки або сесія, що закрила обірваний прогін; проза лишається в `error_message`, бо рядка журналу не виправити.
+    def record_failure!(**cause)
+      create_audit_log(action: "factory_flash_failed", **cause)
     end
 
     private
@@ -54,13 +63,13 @@ module FactoryFlashing
       @transcript.all? { |r| r.status.nil? }
     end
 
-    def create_audit_log
+    def create_audit_log(action:, **details)
       AuditLog.create!(
         user:           @session.operator,
         organization:   @session.operator.organization,
-        action:         "factory_flash",
-        auditable:      (@hardware_key if @hardware_key.persisted?), # незбережений ключ плану асоціація зберегла б сама
-        metadata:       audit_metadata
+        action:         action,
+        auditable:      (@hardware_key if @hardware_key&.persisted?), # незбережений ключ плану асоціація зберегла б сама
+        metadata:       audit_metadata.merge(details).compact
       )
     end
 
@@ -79,9 +88,8 @@ module FactoryFlashing
         rdp_level:         @session.rdp_level,
         se_serial_hex:  @session.se_serial_hex,
         firmware_version:  @session.firmware_version,
-        command_count:     @transcript.size,
-        dry_run:           dry_run?
-      }.compact
+        command_count:     @transcript&.size
+      }
     end
 
     def create_maintenance_record

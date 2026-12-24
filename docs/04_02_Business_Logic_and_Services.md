@@ -507,7 +507,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | `FactoryFlashing::FlashKvImage` | [FW.17] образ журналу Flash-KV для кожного провіжну дерева — першого й повторного (⚖️ 2026-09-29): сторінка 122 = `SKV1`/`FINI` (seq 1) + записи `0x15` = `clusters.ota_version_hiwater` і `0x14` = 1 (якір FC, SEC.41), стор. 122–123 стираються обидві, з ними й сторінка контракту 126 (SEC.20); дзеркало `firmware/common/flash_kv.{h,c}` із golden-піном обабіч (`flash_kv_image_spec` ⟷ `test_flash_kv.c`) |
 | `FactoryFlashing::Executor` | Subprocess-запуск: dry-run за замовч.; `Open3.capture3` при `dry_run: false`, stop-on-first-fail; кожен рядок друкується і лягає в транскрипт ДО запуску; дані `-w32` (ключі) заступає лічильник слів і в друці, і в повідомленні помилки (його `Session` персистить у `error_message`), а числа з `0x` і 8-hex-слова в stderr CLI маскуються |
 | `FactoryFlashing::SecureElementProvisioner` | Гілка B skeleton: `atcab_*` slot-writes + config/data-zone lock (raw key bytes scrubbed; rename → SE050 у SE050-MIGRATION) |
-| `FactoryFlashing::AuditTrail` | `AuditLog(action:"factory_flash")` chain-hashed + `MaintenanceRecord(:installation)` — монтаж лише за живого прогону й без `hardware_verified` (його піднімає тільки `verify` за пульсом, UI.7) |
+| `FactoryFlashing::AuditTrail` | `AuditLog(action:"factory_flash")` chain-hashed (прогін, що забрав схвалення й упав чи обірвався, — `factory_flash_failed`, `#record_failure!`) + `MaintenanceRecord(:installation)` — монтаж лише за живого прогону й без `hardware_verified` (його піднімає тільки `verify` за пульсом, UI.7) |
 
 ---
 

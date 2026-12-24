@@ -6,6 +6,7 @@ lv:
         acting_organization_switched: Pārslēgts organizācijas konteksts
         actuator_bulk_cancelled: Komandu rinda atcelta
         factory_flash: Rūpnīcas programmēšana
+        factory_flash_failed: Rūpnīcas programmēšana neizdevās
         firmware_deploy_ordered: Programmaparatūras izvietošanas rīkojums
         firmware_uploaded: Programmaparatūra augšupielādēta
         hardware_key_rotated: Aparatūras atslēga rotēta
