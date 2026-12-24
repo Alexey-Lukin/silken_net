@@ -116,7 +116,7 @@ void NMI_Handler(void)
         silken_flash_eccd = 1u;
         silken_flash_eccd_nmi++;
         silken_flash_eccr_nmi = FLASH->ECCR;   /* форма псування — для стенда, RUNBOOK §6 */
-        Silken_Flash_Eccr_Clear();
+        __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_ECCR_ERRORS);   /* безумовно: у зіпсованому ECCR бітів може й не бути видно */
         __DSB();                               /* гасіння мусить дійти до виходу (ES0506 §2.1.2) */
         return;
     }

@@ -1306,14 +1306,17 @@ static void Bme280_Hal_Power(void *io, int on)
 }
 // Після збою шини: пауза дає майстрові дотягти байт до розтягування такту — лише там PE = 0 (його
 // ставить HAL_I2C_Init) відпускає датчик, а не лишає його тримати SDA (RM0461 §32.4.7).
-static void Bme280_Hal_Recover(void *io) { (void)io; HAL_Delay(1u); MX_I2C_Sense_Init(); }
+// ⚠️ Датчик, якого на постійному живленні застав посеред байта СКИД плати, цим не відпустити: без
+// зняття живлення треба 9 тактів SCL (00_07 FW.70, подання про живлення BME280 на дереві).
+volatile uint32_t g_bme280_bus_errors;   // повтор ховає збій шини — стенд (RUNBOOK 2.2б) вимагає тут 0
+static void Bme280_Hal_Recover(void *io) { (void)io; g_bme280_bus_errors++; HAL_Delay(1u); MX_I2C_Sense_Init(); }
 static const Bme280_Ops g_bme280_ops = { Bme280_Hal_Read, Bme280_Hal_Write, Bme280_Hal_Delay, Bme280_Hal_Recover };
 #endif
 #if defined(BME280_SELFTEST)
 // [HW.32] Бенч-POST: один замір на старті тим самим Bme280_Sense, що й кадр, у слова, які
 // firmware/scripts/bench/02_selftest_attest.py --bme читає через SWD (mode=UR). Вивід
 // бенч-образу, не стан циклу (як g_ccm_selftest_failed): переписується на кожному старті.
-// rc = 1 — POST не біг; 0 — BME280_OK; < 0 — код першого кроку, що впав (bme280.h).
+// rc = 1 — POST не біг; 0 — BME280_OK; < 0 — код кроку, на якому впала остання спроба (bme280.h).
 volatile int32_t g_bme280_post_rc = 1;
 volatile int32_t g_bme280_post_t_centi;
 volatile int32_t g_bme280_post_p_pa;
@@ -1351,8 +1354,10 @@ static void Derive_Cold_Start_State(float *x0, float *y0, float *z0);
 static uint32_t Wall_Seconds_Now(void);          // [FW.49 S1] RTC-календар → unix-секунди
 static void Wall_Calendar_Set(uint32_t unix_ts); // [FW.49 S1] beacon-UTC → RTC-календар
 static void Silken_Rtc_Resync(void);             // [FW.49 · FW.54] тіньові регістри календаря — до читання
+#if !FW54_STANDBY_ENABLED
 static void Soldier_Stop2_Prepare(void);         // [FW.54 · FW.70] чого вимагає вхід у Stop 2, а HAL не робить
 static void Soldier_Stop2_Enter(void);
+#endif
 // [SEC.42] Шов календаря для Silken_Beacon_Commit (wall_time.h): запис судить перечитування.
 static const SilkenCalendarOps soldier_calendar_ops = { Wall_Seconds_Now, Wall_Calendar_Set };
 /* USER CODE END PFP */
@@ -1721,8 +1726,8 @@ static uint8_t soldier_reset_cause = SILKEN_RESET_UNKNOWN;
 // ≈ 32 с вузол кусав пес — тобто HardFault читався б як IWDG, «завис головний цикл», а це вже
 // підміна причини, не її відсутність. (MemManage під SEC21_MPU_ENABLED досі падає в
 // Default_Handler — тіло MemManage є board-freeze-рішенням SEC.21, не цього зрізу; NMI має власний
-// обробник у common/flash_eccd.h: ECC double error Flash — повернення, решта джерел — та сама
-// петля до пса.) Тіло мінімальне: стек у fault-контексті може бути
+// обробник у common/flash_eccd.h: у вікні перевіреного читання Flash — повернення, поза ним — та
+// сама петля до пса.) Тіло мінімальне: стек у fault-контексті може бути
 // зіпсований, тож один запис у RAM і скид.
 __attribute__((noreturn)) void HardFault_Handler(void)
 {
@@ -3701,6 +3706,7 @@ static void Silken_Rtc_Resync(void)
     __HAL_RTC_WRITEPROTECTION_ENABLE(&hrtc);
 }
 
+#if !FW54_STANDBY_ENABLED   // під Standby у Stop 2 не входить ніхто: і Фаза 5, і кома PVD ідуть у Standby
 // [FW.54 · FW.70] Перед Stop 2 — чого HAL не робить, а кремній вимагає: I2C2 з PE = 0
 // (RM0461 §32.4.16) · LDORDY = 1 (ES0506 §2.2.11, ревізія Z: сон раніше ніж за 60 мкс після
 // пробудження; чи коротший за це наш порожній тік, скаже лише стенд, тож це дешева страховка) ·
@@ -3721,6 +3727,7 @@ static void Soldier_Stop2_Enter(void)
     HAL_ResumeTick();
     Silken_Rtc_Resync();   // тіньові регістри застигли на мить сну — до першого читання календаря
 }
+#endif
 
 // [FW.49 S1] Beacon-UTC → RTC-календар: відтепер wall-clock абсолютний, і
 // epoch_day (SEC.11) переживає будь-який STOP2 без tick-екстраполяції.

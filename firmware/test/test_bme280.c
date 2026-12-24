@@ -258,6 +258,7 @@ typedef struct {
     uint8_t  wr_reg[8], wr_val[8];
     int      n_wr;
     int      calls, fail_call;  /* fail_call-й I²C-виклик (з 1) → NACK; 0 = ніколи */
+    int      jams, jammed;      /* jams: збій лишає шину глухою, доки її не відпустить recover */
     uint32_t now_ms, busy_until_ms, delayed_ms, conv_ms, im_update_until_ms;
     int      stuck_measuring, ignore_forced;
     /* Ключ TPS22860 (HW.32): з require_power знеструмлений сенсор не відповідає на шині. */
@@ -277,7 +278,8 @@ static int fake_bus_dead(FakeBme *f)
 static int fake_read(void *io, uint8_t reg, uint8_t *buf, uint16_t len)
 {
     FakeBme *f = io;
-    if (++f->calls == f->fail_call || fake_bus_dead(f) || (unsigned)reg + len > sizeof f->reg) {
+    if (f->jammed || ++f->calls == f->fail_call || fake_bus_dead(f) || (unsigned)reg + len > sizeof f->reg) {
+        f->jammed = f->jams;
         return 0;
     }
     int busy = f->stuck_measuring || f->now_ms < f->busy_until_ms;
@@ -297,7 +299,8 @@ static int fake_read(void *io, uint8_t reg, uint8_t *buf, uint16_t len)
 static int fake_write(void *io, uint8_t reg, uint8_t val)
 {
     FakeBme *f = io;
-    if (++f->calls == f->fail_call || fake_bus_dead(f)) {
+    if (f->jammed || ++f->calls == f->fail_call || fake_bus_dead(f)) {
+        f->jammed = f->jams;
         return 0;
     }
     if (f->n_wr < (int)sizeof f->wr_reg) {
@@ -601,10 +604,11 @@ static void test_sense_every_bus_failure_is_sentinel_and_powers_off(void)
     }
 }
 
-/* Повтор після збою шини: один збій де завгодно — і замір усе одно той самий; мертва шина —
- * рівно дві спроби; несправність, що не шина (чужий чіп), повтору не варта. */
+/* Повтор після збою шини: один збій де завгодно — і замір усе одно той самий, але лише якщо шину
+ * відпустили ДО повтору; мертва шина — рівно дві спроби, і відпускають її після обох;
+ * несправність, що не шина (чужий чіп, завислий вимір), повтору не варта. */
 static int fake_recovers;
-static void fake_recover(void *io) { (void)io; fake_recovers++; }
+static void fake_recover(void *io) { ((FakeBme *)io)->jammed = 0; fake_recovers++; }
 static void test_sense_retries_one_bus_failure_once(void)
 {
     static const Bme280_Ops OPS = { fake_read, fake_write, fake_delay, fake_recover };
@@ -618,6 +622,7 @@ static void test_sense_retries_one_bus_failure_once(void)
         fake_init(&f);
         f.require_power = 1;
         f.fail_call = k;
+        f.jams = 1;
         fake_recovers = 0;
         ASSERT_EQ(Bme280_Sense_Vpd_Index(&OPS, &f, fake_power), want);
         ASSERT_EQ(fake_recovers, 1);
@@ -629,13 +634,17 @@ static void test_sense_retries_one_bus_failure_once(void)
     dead.require_power = 1;
     fake_recovers = 0;
     ASSERT_EQ(Bme280_Sense_Vpd_Index(&OPS, &dead, fake_power_stuck_off), BME280_VPD_INDEX_NONE);
-    ASSERT_EQ(fake_recovers, 1);
+    ASSERT_EQ(fake_recovers, 2);
     ASSERT_EQ(dead.n_power, 4);
     FakeBme foreign;
     fake_init(&foreign);
     foreign.reg[BME280_REG_ID] = 0x58;
     fake_recovers = 0;
     ASSERT_EQ(Bme280_Sense_Vpd_Index(&OPS, &foreign, fake_power), BME280_VPD_INDEX_NONE);
+    FakeBme hung;
+    fake_init(&hung);
+    hung.stuck_measuring = 1;
+    ASSERT_EQ(Bme280_Sense_Vpd_Index(&OPS, &hung, fake_power), BME280_VPD_INDEX_NONE);
     ASSERT_EQ(fake_recovers, 0);
 }
 

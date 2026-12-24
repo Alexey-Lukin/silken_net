@@ -208,7 +208,7 @@ typedef struct {
     int  (*read)(void *io, uint8_t reg, uint8_t *buf, uint16_t len);
     int  (*write)(void *io, uint8_t reg, uint8_t val);
     void (*delay_ms)(void *io, uint32_t ms);
-    void (*recover)(void *io);   /* після BME280_ERR_I2C, перед єдиним повтором; NULL — без повтору */
+    void (*recover)(void *io);   /* після кожного BME280_ERR_I2C, і останнього; NULL — без повтору */
 } Bme280_Ops;
 
 /* Сирі відліки АЦП — входи Bme280_Compensate_*: T/P 20 біт, H 16 біт (§4). */
@@ -391,10 +391,11 @@ static inline void Bme280_Sense_Once(const Bme280_Ops *ops, void *io,
 static inline void Bme280_Sense(const Bme280_Ops *ops, void *io,
                                 void (*power)(void *io, int on), Bme280_Reading *r)
 {
-    Bme280_Sense_Once(ops, io, power, r);
-    if (r->rc != BME280_ERR_I2C || ops->recover == NULL) return;
-    ops->recover(io);
-    Bme280_Sense_Once(ops, io, power, r);
+    for (int attempt = 0; attempt < 2; attempt++) {
+        Bme280_Sense_Once(ops, io, power, r);
+        if (r->rc != BME280_ERR_I2C || ops->recover == NULL) return;
+        ops->recover(io);   /* і після другої невдачі: інакше датчик на постійному живленні лишився б тримати SDA */
+    }
 }
 
 static inline uint8_t Bme280_Sense_Vpd_Index(const Bme280_Ops *ops, void *io,

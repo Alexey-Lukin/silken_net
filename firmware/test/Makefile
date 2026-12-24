@@ -391,7 +391,7 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  /^void HAL_PWR_PVDCallback/ { p = 1; p1 = ""; p2 = "" } \
 	  p == 1 && c ~ /^[ \t]*Radio\.Standby\(\);/ { if (p1 !~ /^[ \t]*MX_SUBGHZ_Init\(\);[ \t]*$$/ || p2 ~ /^[ \t]*#[ \t]*(if|ifdef|ifndef|else|elif)/ || p2 ~ B) { print "FAIL [FW.54]: у PVD-колбеку рядок перед Radio.Standby() — не безумовний MX_SUBGHZ_Init() (PVD будить і зі STOP2), рядок " NR; bad = 1 } else pv = 1; p = 2 } \
 	  p == 1 && c !~ /^[ \t]*$$/ { p2 = p1; p1 = c } \
-	  c ~ /HAL_PWREx_EnterSTOP2Mode\(/ { print "FAIL [FW.54]: вхід у STOP2 повз Soldier_Stop2_Enter, рядок " NR; bad = 1 } \
+	  c ~ /HAL_PWREx_EnterSTOP2Mode[ \t]*\(/ { print "FAIL [FW.54]: вхід у STOP2 повз Soldier_Stop2_Enter, рядок " NR; bad = 1 } \
 	  c ~ /^[ \t]*Soldier_Stop2_Enter\(\);[ \t]*$$/ { w = 1; dep = 0; r0 = 1; n++; next } \
 	  w == 1 && c ~ /^[ \t]*#[ \t]*if/ { if (dep || c !~ /^[ \t]*#if BME280_GLUE_ENABLED[ \t]*$$/) { print "FAIL [FW.54]: препроцесор у вікні пробудження (дозволено лише #if BME280_GLUE_ENABLED), рядок " NR; bad = 1 } dep++; next } \
 	  w == 1 && c ~ /^[ \t]*#[ \t]*(else|elif)/ { print "FAIL [FW.54]: #else/#elif у вікні пробудження, рядок " NR; bad = 1; next } \
@@ -434,6 +434,11 @@ standby_wake: $(BINDIR)/test_standby_wake
 	    E["prep",0] = "#if BME280_GLUE_ENABLED"; E["prep",1] = "if (hi2c_sense.Instance != NULL) __HAL_I2C_DISABLE(&hi2c_sense);"; E["prep",2] = "#endif"; \
 	    E["prep",3] = "for (uint32_t n = 0u; n < SOLDIER_LDORDY_POLLS && READ_BIT(PWR->SR2, PWR_SR2_LDORDY) == 0u; n++) { }"; \
 	    E["prep",4] = "HAL_SuspendTick();"; N["prep"] = 5; \
+	    E["meas",0] = "(void)io;"; E["meas",1] = "PotDendroReading pr;"; E["meas",2] = "Soldier_Adc_Power_Up();"; \
+	    E["meas",3] = "PotDendro_Sense(&logger_pot_ops, NULL, &pr);"; E["meas",4] = "Soldier_Adc_Power_Down();"; \
+	    E["meas",5] = "Bme280_Reading br;"; E["meas",6] = "MX_I2C_Sense_Init();"; \
+	    E["meas",7] = "Bme280_Sense(&g_bme280_ops, &hi2c_sense, Bme280_Hal_Power, &br);"; \
+	    E["meas",8] = "__HAL_I2C_DISABLE(&hi2c_sense);"; E["meas",9] = "LogM_From_Sensors(m, &pr, &br);"; N["meas"] = 10; \
 	    E["arm",0] = "uint32_t counter;"; E["arm",1] = "if (!Silken_Wut_Counter(period_s, &counter)) return 0u;"; \
 	    E["arm",2] = "HAL_PWR_EnableBkUpAccess();"; E["arm",3] = "HAL_NVIC_SetPriority(RTC_WKUP_IRQn, 1, 0);"; E["arm",4] = "HAL_NVIC_EnableIRQ(RTC_WKUP_IRQn);"; \
 	    E["arm",5] = "return (HAL_RTCEx_SetWakeUpTimer_IT(&hrtc, counter, RTC_WAKEUPCLOCK_CK_SPRE_16BITS, 0u) == HAL_OK) ? 1u : 0u;"; N["arm"] = 6; \
@@ -444,7 +449,11 @@ standby_wake: $(BINDIR)/test_standby_wake
 	    Q[3] = "static uint8_t Logger_Cycle_Arm(void *io, uint32_t period_s) { (void)io; return Soldier_Wut_Arm(period_s); }"; \
 	    Q[4] = "static void Logger_Cycle_Wait(void *io, uint32_t s) { (void)io; HAL_Delay(s * 1000u); }"; \
 	    Q[5] = ".dog = Logger_Cycle_Dog, .now = Logger_Con_Now, .measure = Logger_Measure,"; \
-	    Q[6] = ".arm = Logger_Cycle_Arm, .sleep = Logger_Cycle_Sleep, .wait = Logger_Cycle_Wait };"; nq = 6 } \
+	    Q[6] = ".arm = Logger_Cycle_Arm, .sleep = Logger_Cycle_Sleep, .wait = Logger_Cycle_Wait };"; \
+	    Q[7] = "static void Standby_Enter_Hw(void) { HAL_SuspendTick(); HAL_PWR_EnterSTANDBYMode(); HAL_ResumeTick(); }"; \
+	    Q[8] = "static const Bme280_Ops g_bme280_ops = { Bme280_Hal_Read, Bme280_Hal_Write, Bme280_Hal_Delay, Bme280_Hal_Recover };"; \
+	    Q[9] = "static void Bme280_Hal_Recover(void *io) { (void)io; g_bme280_bus_errors++; HAL_Delay(1u); MX_I2C_Sense_Init(); }"; \
+	    Q[10] = "#define SOLDIER_LDORDY_POLLS 1000u"; nq = 10 } \
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
 	  c == "" { next } \
 	  c ~ /WakeUpTimer(_IT)?\(|WAKEUPTIMER_(ENABLE|DISABLE)|RTC->WUTR|RTC_CR_WUTE/ && c != Q[1] { nw++ } \
@@ -453,6 +462,12 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  c == "static void Logger_Cycle_Sleep(void *io)" { b = "sleep"; k = 0; seen[b]++; next } \
 	  c == "static void Soldier_Stop2_Enter(void)" { b = "enter"; k = 0; seen[b]++; next } \
 	  c == "static void Soldier_Stop2_Prepare(void)" { b = "prep"; k = 0; seen[b]++; next } \
+	  c == "static void Logger_Measure(void *io, LogCMeas *m)" { b = "meas"; k = 0; seen[b]++; next } \
+	  c == "void HAL_PWR_PVDCallback(void)" { cb = 1; asleep = 0 } \
+	  cb && $$0 ~ /^}/ { cb = 0 } \
+	  cb && c == "Radio.Sleep();" { asleep = 1 } \
+	  cb && asleep && c == "Soldier_Stop2_Prepare();" && p1 !~ /^(if|else|for|while|#)/ { npvd++ } \
+	  c == "Soldier_Stop2_Enter();" && b == "" { nph++; if (p1 != "#else") { print "FAIL [FW.54]: вхід у сон Фази 5 — не безумовний у гілці #else гейта Standby, рядок " NR; bad = 1 } } \
 	  c == "Soldier_Stop2_Prepare();" { npr++ } \
 	  c == "static uint8_t Soldier_Wut_Arm(uint32_t period_s)" { b = "arm"; k = 0; seen[b]++; next } \
 	  c == "__attribute__((noreturn)) static void Logger_Run(void)" { b = "run"; k = 0; seen[b]++; next } \
@@ -467,8 +482,14 @@ standby_wake: $(BINDIR)/test_standby_wake
 	        for (q = 1; q <= nq; q++) if (got[q] != 1) { print "FAIL [FW.70]: рука циклу логера — рядків «" Q[q] "» " got[q] + 0 ", має бути рівно один"; bad = 1 } \
 	        if (seen["sleep"] != 1 || seen["enter"] != 1 || seen["prep"] != 1 || seen["arm"] != 1 || seen["run"] != 1) { print "FAIL [FW.70]: тіл сну · входу в Stop 2 · підготовки · армінгу · Logger_Run — " seen["sleep"] + 0 " · " seen["enter"] + 0 " · " seen["prep"] + 0 " · " seen["arm"] + 0 " · " seen["run"] + 0 ", має бути по одному"; bad = 1 } \
 	        if (npr != 2) { print "FAIL [FW.54]: Soldier_Stop2_Prepare — викликів " npr + 0 ", має бути два (Soldier_Stop2_Enter і кома PVD)"; bad = 1 } \
+	        if (npvd != 1 || nph != 1 || seen["meas"] != 1) { print "FAIL [FW.54]: підготовка сну в комі PVD після Radio.Sleep() · вхід Фази 5 · тіло Logger_Measure — " npvd + 0 " · " nph + 0 " · " seen["meas"] + 0 ", має бути по одному"; bad = 1 } \
 	        if (nrun != 1) { print "FAIL [FW.70]: Logger_Run() не стоїть одразу за Logger_Boot під гейтом циклу"; bad = 1 } \
 	        exit bad }' ../soldier/main.c
+# [гоча firmware #30] Чужий прапорець FLASH->SR валить НАСТУПНУ операцію: одразу за кожним Unlock — гасіння.
+	@awk '{ c = $$0; sub("//.*", "", c); gsub(/[ \t]+/, "", c) } c == "" { next } \
+	  u && c != "__HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_SR_ERRORS);" { print "FAIL [FW.70]: після HAL_FLASH_Unlock() немає гасіння FLASH_FLAG_SR_ERRORS, " FILENAME ":" FNR; bad = 1 } \
+	  { u = (c == "HAL_FLASH_Unlock();"); n += u } \
+	  END { if (n < 10) { print "FAIL [FW.70]: HAL_FLASH_Unlock — " n + 0 ", а було десять: пін осліп"; bad = 1 } exit bad }' ../soldier/main.c ../queen/main.c
 
 $(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../queen/cmd_token.h ../common/ota_seal_wire.h \
                      ../queen/cifo_cache.h ../common/lora_ccm.h \
