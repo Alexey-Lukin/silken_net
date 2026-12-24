@@ -7,8 +7,8 @@
 
 Задум: розбіжності між кресленнями різних продавців поглинають пази, ковзання й підкладки, тож виміряне міняє складання, а не
 файл. Кожен неміряний розмір — рядок UNKNOWN із діапазоном і джерелом; `--check` перебирає всі кути діапазонів на ТІЙ САМІЙ
-плиті, звіряє кожен гвинт із контурами, які ріжуть, і судить кожну деталь аркуша: лік, габарит, вирізи, пази. Діапазони — з
-чужих креслень, не з нашої деталі: прогнати `--set` із виміряним (перелік — README).
+плиті, звіряє кожен гвинт із контурами, які ріжуть, судить кожну деталь аркуша — лік, габарит, вирізи, пази — і читає DXF назад:
+чи в ньому ті самі контури. Діапазони — з чужих креслень, не з нашої деталі: прогнати `--set` із виміряним (перелік — README).
 
     build_plate.py                        # fab/*.dxf, assembly.svg
     build_plate.py --check                # кути діапазонів, підсаджені вади, файли в дереві ≡ коду
@@ -73,7 +73,7 @@ BACK, BACK_H = 8.0, 16.0
 UNKNOWN = {  # імʼя: (низ, номінал, верх, звідки)
     "axis_h": (6.5, 7.5, 8.5, "вісь штока над площиною скоб: з фото торця 2026-12-23, камера ≈ 9 см, поправка на перспективу"),
     "pitch": (24.5, 25.5, 27.0, "крок отворів скоби: founder — «десь 25», за фото 25.5–26.5"),
-    "screw_top": (10.0, 11.0, 11.5, "верх головки гвинта скоби над її площиною: скоба ≈ 6.9 за фото + головка М4"),
+    "screw_top": (9.5, 11.0, 11.5, "верх головки гвинта скоби над її площиною: скоба ≈ 6.9 за фото + головка М4 — циліндрична 4.0, шестигранна 2.8"),
     "body_l": (49.5, 50.0, 53.5, "довжина корпусу датчика: founder 50; за фото 49–53.5, посібник продавця 53"),
     "reach": (54.5, 58.0, 58.5, "ніс корпусу → кінчик у повному висуві, наконечник із пакетика: 108 (founder) − корпус; з гвинтом стенда — голий кінець штока + головка"),
     "flag_back": (4.0, 7.5, 18.0, "кінчик → грань прапорця: під наконечником ≈ 7.4 за фото; з гвинтом стенда — висота головки; далі 18 — подовжувач щупа М2.5"),
@@ -102,6 +102,8 @@ KIT = {"плита": 1, "нога": 2, "підкладка": 6, "щока": 1}  
 ARC = (0.0, 16.0)                                               # перевірка грані (аркуш §3, крок 0): низ прапорця до людини, градуси
 FLAG_LOW = 6.0                                                  # прапорець нижче дотику щупа
 FLAG_T, FLAG_UP, FLAG_W = 4.0, 8.0, 20.0                       # ширина — не менша; вужчий гнеться понад 1 мкм під 1.5 Н
+FLAG_MAX, LOOSE = 32.0, 0.5                                     # ширший за потрібний — лише досі; отвір у прапорці над різьбою
+M4_HEAD = 2.8                                                   # найнижча головка М4, шестигранна: під неї рахують довжину
 
 
 class NoFit(ValueError):
@@ -365,16 +367,16 @@ def cheek() -> list:
 
 
 def cheek_faults(part: list) -> list:
-    """Судить контури, які ріжуть: стебло входить у щоку, вісь — на AXIS, кутники — навпроти пазів плити."""
+    """Судить контури, які ріжуть: стебло входить у щоку, вісь — на AXIS, кутники — на ±CHEEK_Y; пази плити навпроти судить judge()."""
     outer, holes = points(part[0]), [tuple(zip(*points(c), strict=True)) for c in part[1:]]
-    bad = [] if min(y for _, y in outer) == 0 else ["щока не стоїть на плиті"]
+    bad = [] if min(y for _, y in outer) == 0 else ["щока: не стоїть на плиті"]
     round_ = [c for c in holes if abs(max(c[0]) - min(c[0]) - max(c[1]) + min(c[1])) < 0.05]
     size = max(round_[0][0]) - min(round_[0][0]) if len(round_) == 1 else 0.0
     if not HEAD["stem"] + 0.1 <= size <= HEAD["stem"] + 0.5:
-        bad.append("отвір щоки не під стебло головки")
+        bad.append("щока: отвір не під стебло головки")
     elif math.dist(((max(round_[0][0]) + min(round_[0][0])) / 2, (max(round_[0][1]) + min(round_[0][1])) / 2), (0.0, AXIS)) > 0.05:
-        bad.append("отвір щоки не на осі")
-    bolts = [("щока", y, z, 5.0) for y in sorted({sum(c[1]) / len(c[1]) for c in outlines()[6:8]}) for z in ANGLE]
+        bad.append("щока: отвір не на осі")
+    bolts = [("щока", side * CHEEK_Y, z, 5.0) for side in (-1, 1) for z in ANGLE]
     return bad + misses(bolts, [c for c in holes if c not in round_])
 
 
@@ -442,29 +444,28 @@ def passes(part: list, x: float, y: float, d: float) -> bool:
 
 
 def faults(parts: list) -> list:
-    """Судить усі деталі аркуша: лік, габарит, ноги з кутниками, підкладки, щоку. Порожній список — складаються."""
+    """Судить усі деталі аркуша: лік, габарит, ноги з кутниками, підкладки, щоку. Вада названа своєю деталлю; порожній список — складаються."""
     mine, bad = own(parts, boxes())
     if bad := bad + short(mine, KIT):
         return list(dict.fromkeys(bad))
-    for p, f in itertools.product(mine["плита"], mine["нога"]):
-        for fx, way in zip(FOOT_X, (1, -1), strict=True):                    # кутник — на внутрішньому боці ноги
-            cut = (*notch(p[0], PLATE[2] + 1, fx), fx), (*notch(f[0], FOOT_H - 1, -T / 2), -T / 2)
-            if not all(T + 0.5 <= wide <= T + 1.2 and abs(mid - at) < 0.1 for wide, mid, at in cut):
-                bad.append("нога: виріз не під лист")
-            seat = crossings(p[0], fx, 1)[0] - crossings(f[0], -T / 2, 1)[-1]                   # де стає низ ноги, коли вирізи зійшлися
-            if abs(seat - PLATE[2]) > 0.05:
-                bad.append("нога: глибини двох вирізів разом — не її висота, стенд хитається")
-            y = PLATE[2] + FOOT_H / 2
-            if not all(passes(p, fx + way * (T / 2 + a), y, 5.0) and passes(f, a, y - seat, 5.0) for a in ANGLE):
-                bad.append("нога: гвинт кутника не проходить")
+    low, mid, level = PLATE[2], -T / 2, FOOT_H / 2                          # кутник — на внутрішньому боці ноги, на середині її висоти
+    seats = [("плита", p, notch(p[0], low + 1, fx), fx, [(fx + way * (T / 2 + a), low + level) for a in ANGLE])
+             for p in mine["плита"] for fx, way in zip(FOOT_X, (1, -1), strict=True)]
+    seats += [("нога", f, notch(f[0], FOOT_H - 1, mid), mid, [(a, level) for a in ANGLE]) for f in mine["нога"]]
+    loose = [name for name, _, (wide, centre), at, _ in seats if not T + 0.5 <= wide <= T + 1.2 or abs(centre - at) >= 0.1]
+    bad += [f"{name}: виріз не під лист" for name in loose]
+    bad += [f"{name}: гвинт кутника ноги не проходить" for name, part, _, _, bolts in seats if not all(passes(part, x, y, 5.0) for x, y in bolts)]
+    for p, f, fx in itertools.product(mine["плита"], mine["нога"], FOOT_X):
+        deep, left = crossings(p[0], fx, 1)[0] - low, crossings(f[0], mid, 1)[-1]          # виріз плити сідає на те, що лишилось від ноги
+        if not loose and abs(deep - left) > 0.05:
+            bad.append(f"плита й нога: вирізи {deep:.1f} і {FOOT_H - left:.1f} мм завглибшки разом — не висота ноги {FOOT_H:.0f}, стенд хитається")
     bolts = [(side * x, d) for side in (-1, 1) for x, d in ((UNKNOWN["pitch"][0] / 2, 4.0), (UNKNOWN["pitch"][2] / 2, 4.0), (SK_B / 2, 5.0))]
     for p in mine["підкладка"]:
         if not all(passes(p, x, 0.0, d) for x, d in bolts):
             bad.append("підкладка: гвинт не входить у паз")
     if PAD_L < SK_W or PAD_W < SK_L:
         bad.append("підкладка: менша за основу опори")
-    if least(parts) < T - 0.05:
-        bad.append("аркуш: проріз вужчий за товщину листа")
+    bad += [f"{name}: проріз вужчий за товщину листа" for name, part in parts if least(part) < T - 0.05]
     return list(dict.fromkeys(bad + [m for c in mine["щока"] for m in cheek_faults(c)]))
 
 
@@ -474,9 +475,14 @@ def less(parts: list, kind: str) -> list:
     return parts[:at] + parts[at + 1:]
 
 
-def least(parts: list) -> float:
-    """Найменший отвір чи паз аркуша впоперек."""
-    return min(min(max(v) - min(v) for v in zip(*points(c), strict=True)) for _, part in parts for c in part[1:])
+def named(kind: str, wrong: list) -> list:
+    """Вада, названа чужою деталлю, веде шукати не там — для підсадженої вади її однаково що немає."""
+    return wrong if all(kind in j.split(":")[0] for j in wrong) else []
+
+
+def least(part: list) -> float:
+    """Найменший отвір чи паз деталі впоперек."""
+    return min((max(v) - min(v) for c in part[1:] for v in zip(*points(c), strict=True)), default=math.inf)
 
 
 def spoiled(scope: dict, word: str, judged, **const) -> bool:
@@ -531,6 +537,39 @@ def dxf(parts: list) -> str:
     return "\n".join([*out, "0", "ENDSEC", "0", "EOF", ""])
 
 
+def unlike(text: str, parts: list) -> list:
+    """Читає DXF назад за правилами формату, а не через dxf(): ті самі контури, замкнені, у міліметрах, дуги в той самий бік."""
+    rows, kind, found, bad = text.splitlines(), "", [], []
+    for code, value in zip(rows[::2], rows[1::2], strict=True):
+        if code == "0":
+            kind = value
+            if kind == "POLYLINE":
+                found.append([0, []])
+            elif kind == "VERTEX":
+                found[-1][1].append([0.0, 0.0, 0.0])
+            elif kind not in ("SECTION", "ENDSEC", "SEQEND", "EOF"):
+                bad.append(f"файл: {kind} замість ламаної")
+        elif kind == "POLYLINE" and code == "70":
+            found[-1][0] = int(value) % 2
+        elif kind == "VERTEX" and code in ("10", "20", "42"):
+            found[-1][1][-1][("10", "20", "42").index(code)] = float(value)
+    want = [c for _, part in parts for c in part]
+    if [len(p) for _, p in found] != [len(c) for c in want]:
+        return [*bad, f"файл: контурів {len(found)}, судили {len(want)}, або в котрогось інше число точок"]
+    if not all(closed for closed, _ in found):
+        bad.append("файл: контур не замкнений")
+    if any(abs(a - b) > 1e-3 for (_, p), c in zip(found, want, strict=True) for q, v in zip(p, c, strict=True) for a, b in zip(q, v, strict=True)):
+        bad.append("файл: точка чи дуга не та, яку судили")
+    if math.dist(points([(1, 0, math.tan(math.pi / 8)), (0, 1, 0)])[2], (math.sqrt(0.5), math.sqrt(0.5))) > 1e-6:
+        bad.append("суддя: «+» дуги для нього — не проти годинникової, як у DXF")
+    return bad
+
+
+def garbled(parts: list, change) -> str:
+    """DXF, у якому кожну вершину записано через change(x, y, bulge), — для підсадженої вади."""
+    return dxf([(name, [[change(*v) for v in c] for c in part]) for name, part in parts])
+
+
 def svg(u: dict) -> str:
     """Вид спереду: плита й тіла на своїх місцях; TOMST — пунктиром, бо стає замість датчика."""
     s, k = solve(u), 4.0
@@ -564,7 +603,7 @@ def recipe(u: dict) -> None:
     reach, width, lift = R + FLAG_LOW + FLAG_UP, flag_width(s), s["ind"][0] * T + s["ind"][1]
     bend = 1000 * 1.5 * R**3 / (3 * 206e3 * width * FLAG_T**3 / 12)
     print(f"  під кожну скобу датчика: підкладок {s['ktr'][0]}, шайб 1 мм {s['ktr'][1]}; вісь штока {s['base'] + u['axis_h']:.1f} мм над плитою, у головки {AXIS:.0f}; "
-          f"гвинти М4×{bolt(T + s['base'] + u['screw_top'] - 4 + 1 + 3.2 + 1.5)}")
+          f"гвинти М4×{bolt(T + s['base'] + u['screw_top'] - M4_HEAD + 1 + 3.2 + 1.5)}")
     print(f"  під опору індикатора SK8: підкладок {s['ind'][0]}, шайб 1 мм {s['ind'][1]}; гвинти М5×{bolt(T + lift + SK_G + 2 + 4.7 + 1.5)}, опора TOMST — М5×{bolt(T + SK_G + 2 + 4.7 + 1.5)}")
     print(f"  від лівої кромки плити: середина опори індикатора {s['ind_x'] - PLATE[0]:.1f}, задня грань щоки {s['rear'] - PLATE[0]:.1f}, ніс датчика — {s['nose'] - PLATE[0]:.1f}")
     if u["flag_back"] > 4.0:
@@ -572,17 +611,20 @@ def recipe(u: dict) -> None:
               "щока стане ≈ на 4 мм лівіше, а без цього головка не дотисне весь прохід")
     if s["deepest"] > IND_LIMIT + 1e-6:
         print(f"  ⚠️ головка здатна втиснути {s['deepest']:.1f} мм, а індикатор сідає на упор на {IND_LIMIT + 0.4:.1f}: далі 12 мм від першого дотику не крутити")
-    keep = "не рухати" if abs(tom["ind_x"] - s["ind_x"]) < 0.05 else f"пересунути на {tom['ind_x'] - PLATE[0]:.1f}"
-    print(f"  прапорець датчика: {width:.0f} × {reach:.0f} × {FLAG_T:.0f} мм, ширший можна до 32; отвір під гвинт за {FLAG_UP:.0f} мм від верху посередині; "
+    keep = "та сама, що з датчиком" if abs(tom["ind_x"] - s["ind_x"]) < 0.05 else "з датчиком — інша"
+    wider = f", ширший можна до {FLAG_MAX:.0f}" if width < FLAG_MAX else ""
+    print(f"  прапорець датчика: {width:.0f} × {reach:.0f} × {FLAG_T:.0f} мм{wider}; отвір — за {FLAG_UP:.0f} мм від верху посередині, на {LOOSE} мм ширший за різьбу гвинта (М2.5 — Ø{2.5 + LOOSE}); "
           f"щуп — на {R:.0f} мм нижче осі й {s['dz']:.0f} мм до людини; згин під 1.5 Н — {bend:.2f} мкм")
-    print(f"  крок 0, грань: низ прапорця — до людини на {(R + FLAG_LOW) * math.sin(math.radians(ARC[1])):.0f} мм ({ARC[1]:.0f}°); ⛔ не до плити: щуп зійде з краю")
+    print(f"  крок 0, грань: низ прапорця — до людини на {(R + FLAG_LOW) * math.sin(math.radians(ARC[1])):.0f} мм ({ARC[1]:.0f}°), тоді повернути риску під щуп; ⛔ не до плити: щуп зійде з краю")
     near, far = (s["rear"] - x for x in BR_X)
     print(f"  крок 4, морозилка: L — {near:.0f} мм до передньої скоби і {far:.0f} до задньої (сталь: {STEEL * near:.2f} і {STEEL * far:.2f} мкм/К); "
           f"a — {HEAD['len'] + u['spindle_out']:.1f} мм мінус відлік барабана; прапорець у петлі — {STEEL * FLAG_T:.2f} мкм/К")
     print(f"  крок 5, TOMST на шпильці М6 (не на власному шурупі): вісь корпусу — {tom['body'] - PLATE[0]:.1f} від лівої кромки; "
-          f"індикатор {keep}, задня грань щоки {tom['rear'] - PLATE[0]:.1f}; ⛔ далі {TOMST_LIMIT:.1f} мм від першого дотику не крутити: прилад міряє {TOMST['span']}")
-    print(f"  прапорець TOMST: той самий розмір, але замість середнього отвору два Ø3.5, теж за {FLAG_UP:.0f} мм від верху, по 7 мм обабіч середини (диск на кінчику ширший за 9 мм — пів диска + 2.5); "
+          f"середина опори індикатора {tom['ind_x'] - PLATE[0]:.1f}, {keep}; задня грань щоки {tom['rear'] - PLATE[0]:.1f}; ⛔ далі {TOMST_LIMIT:.1f} мм від першого дотику не крутити: прилад міряє {TOMST['span']}")
+    print(f"  прапорець TOMST: той самий розмір, але замість середнього отвору два Ø{3 + LOOSE}, теж за {FLAG_UP:.0f} мм від верху, по 7 мм обабіч середини (диск на кінчику ширший за 9 мм — пів диска + 2.5); "
           f"за диск — пластинка 30 × {BACK_H:.0f} × {FLAG_T:.0f} мм: такі самі два отвори посередині висоти і проріз 6 мм від краю до осі (пружина товща за 5.5 — її Ø + 0.5); два М3×12, гайки ззаду")
+    print("    робити так: смугу навпіл, половини стиснути струбцинами, верхні краї врівень, і свердлити обидва отвори крізь обидві — так вони збіжаться; тоді відрізати; "
+          "проріз — отвір Ø6.0 на осі й два пропили ножівкою до краю")
 
 
 def corners() -> list:
@@ -601,10 +643,11 @@ def limits(name: str, cuts: list) -> str:
 
 
 def told() -> list:
-    """Чого рецепт не сказав із того, на що спирається аркуш стенда (§3, кроки 4 і 5)."""
+    """Чого рецепт не сказав із того, на що спираються аркуш стенда (§3, кроки 4 і 5) і людина біля дриля."""
     with contextlib.redirect_stdout(io.StringIO()) as out:
         recipe(NOMINAL)
-    return [f"рецепт мовчить: {w}" for w in ("далі 8.5 мм від першого дотику", "L — 102 мм до передньої скоби і 124 до задньої", "прапорець у петлі — 0.05") if w not in out.getvalue()]
+    return [f"рецепт мовчить: {w}" for w in ("далі 8.5 мм від першого дотику", "L — 102 мм до передньої скоби і 124 до задньої", "прапорець у петлі — 0.05",
+                                             "(М2.5 — Ø3.0)", "опори індикатора 79.8, та сама, що з датчиком") if w not in out.getvalue()]
 
 
 def check() -> int:
@@ -624,6 +667,7 @@ def check() -> int:
     screwed = [u | {"reach": u["reach"] - NOMINAL["flag_back"] + k, "flag_back": k} for u in every[::4] if u["flag_back"] == UNKNOWN["flag_back"][0] for k in (1.5, 4.0)]
     bad = [(u, j) for u in screwed if (j := judge(u, cuts))]
     ok("…і з гвинтом під прапорець замість наконечника, головка 1.5–4 мм", not bad, f"{len(bad)} не склалось, перший: {bad[0]}" if bad else "")
+    ok(f"…і з прапорцем {FLAG_MAX:.0f} мм завширшки", not spoiled(globals(), "", lambda: [j for u in (NOMINAL, *every[::4]) for j in judge(u, cuts)], FLAG_W=FLAG_MAX))
     wrong = faults(parts)
     ok("аркуш: " + ", ".join(f"{k} × {n}" for k, n in KIT.items()) + f" — габарит, вирізи, пази й отвори кожної на місці, проріз не вужчий за {T:.0f} мм", not wrong, "; ".join(wrong))
     thin = min(web(p) for _, p in parts)
@@ -643,7 +687,9 @@ def check() -> int:
     ok(f"головка на позначці 0 не доводить індикатор до упору (≤ {IND_LIMIT:.1f} мм) і дає ≥ {STROKE}", min(deep) >= STROKE - 1e-6 and max(deep) <= IND_LIMIT + 1e-6, f"{min(deep):.1f}…{max(deep):.1f}")
     ok("прапорець під наконечником: глибину головки рахують від висунутого ним кінчика, в обох фазах",
        all(abs(q["push_at"] - q["tip"] - FLAG_T) < 1e-9 for q in solve(NOMINAL).values()))
-    ok("рецепт називає межу ходу TOMST, обидві довжини L і внесок прапорця", not told(), "; ".join(told()))
+    ok("рецепт називає межу ходу TOMST, обидві довжини L, внесок прапорця, його отвір і місце опори індикатора", not told(), "; ".join(told()))
+    wrong = unlike(DXF.read_text(encoding="utf-8") if DXF.exists() else "", parts)
+    ok(f"{DXF.relative_to(HERE)}, прочитаний назад: ті самі замкнені контури, у міліметрах, дуги в той самий бік", not wrong, "; ".join(wrong))
 
     if not all(results):
         print("\n  вад не підсаджую: спершу полагодити те, що вже червоне")
@@ -651,7 +697,7 @@ def check() -> int:
 
     # Вади, на яких самоперевірка мусить червоніти, і саме цим словом: інакше «складається» нічого не каже.
     def bent(kind, change):
-        return faults([(name, change(p) if name == kind else p) for name, p in parts])
+        return named(kind, faults([(name, change(p) if name == kind else p) for name, p in parts]))
 
     flaw("індикатор лише на одній підкладці — зачіпає гвинти скоб", "скоба й гвинт", lambda: judge(NOMINAL, raise_pads=1))
     flaw("плече 30 мм — індикатор у корпусі датчика", "датчик/корпус", lambda: judge(NOMINAL), R=30.0)
@@ -672,13 +718,17 @@ def check() -> int:
     flaw("рецепт каже вести TOMST на всю шкалу", "далі 8.5 мм", told, TOMST_LIMIT=TOMST["span"])
     flaw("задня скоба на 5 мм ближче, а аркуш рахує за старою L", "L — 102 мм", told, BR_X=(BR_X[0], BR_X[1] + 5))
     flaw("прапорця в петлі немає", "прапорець у петлі", told, STEEL=0.0)
+    flaw("отвір у прапорці — рівно за різьбою", "Ø3.0", told, LOOSE=0.0)
+    flaw("у кроці 5 індикатор довелось би рухати", "та сама, що з датчиком", told, TOM_X=40.0)
     for kind in KIT:
         flaw(f"на аркуші на одну деталь менше: {kind}", f"на аркуші {kind}", lambda kind=kind: faults(less(parts, kind)))
     flaw("ногу вкорочено на 30 мм", "нога: габарит", lambda: bent("нога", lambda p: [[(max(x, min(v[0] for v in p[0]) + 30), y, b) for x, y, b in p[0]], *p[1:]]))
     flaw("вирізи під ноги 3.4 мм завширшки", "виріз не під лист", lambda: faults(sheet()), NOTCH=3.4)
     flaw("вирізи під ноги 6 мм завглибшки", "стенд хитається", lambda: faults(sheet()), LAP=6.0)
-    flaw("пазів під кутники ніг у плиті немає", "гвинт кутника", lambda: bent("плита", lambda p: p[:-2]))
-    flaw("паз ноги зсунуто на 20 мм", "гвинт кутника", lambda: bent("нога", lambda p: [p[0], *move(p[1:], 20, 0)]))
+    flaw("виріз лише в плиті 9 мм завглибшки", "9.0 і 12.0 мм", lambda: bent("плита", lambda p: [[(x, 9.0 if y == LAP else y, b) for x, y, b in p[0]], *p[1:]]))
+    flaw("лівий виріз плити зсунуто на 5 мм", "плита: виріз", lambda: bent("плита", lambda p: [[(x + 5 * (6 < x < 14), y, b) for x, y, b in p[0]], *p[1:]]))
+    flaw("пазів під кутники ніг у плиті немає", "плита: гвинт кутника", lambda: bent("плита", lambda p: p[:-2]))
+    flaw("паз ноги зсунуто на 20 мм", "нога: гвинт кутника", lambda: bent("нога", lambda p: [p[0], *move(p[1:], 20, 0)]))
     flaw("пази підкладки 3 мм завширшки", "підкладка: гвинт", lambda: faults(sheet()), W=3.0)
     flaw("пази підкладки на 5 мм коротші", "підкладка: гвинт", lambda: faults(sheet()), PAD_IN=14.0)
     flaw("підкладка 12 мм завширшки", "основу опори", lambda: faults(sheet()), PAD_W=12.0)
@@ -686,6 +736,12 @@ def check() -> int:
     flaw("отвір щоки Ø9", "не під стебло", lambda: faults(sheet()), HOLE=9.0)
     flaw("щоку зсунуто на 3 мм по висоті", "не на осі", lambda: cheek_faults(move(cheek(), 0, 3)))
     flaw("пазів щоки немає", "щока: гвинт", lambda: bent("щока", lambda p: p[:2]))
+    for what, change in (("дуги навиворіт", lambda x, y, b: (x, y, -b)), ("дуг немає", lambda x, y, b: (x, y, 0)), ("дюйми замість міліметрів", lambda x, y, b: (x / 25.4, y / 25.4, b))):
+        flaw(f"запис DXF: {what}", "файл: точка чи дуга", lambda change=change: unlike(garbled(parts, change), parts))
+    flaw("запис DXF: контури не замкнені", "не замкнений", lambda: unlike(dxf(parts).replace("\n70\n1\n", "\n70\n0\n"), parts))
+    flaw("запис DXF: останньої деталі немає", "контурів", lambda: unlike(dxf(parts[:-1]), parts))
+    flaw("запис DXF: коло замість ламаної", "замість ламаної", lambda: unlike(dxf(parts).replace("SEQEND", "CIRCLE", 1), parts))
+    flaw("суддя читає дуги навиворіт", "суддя:", lambda: unlike(dxf(parts), parts), points=lambda c, step=0.5, real=points: real([(x, y, -b) for x, y, b in c], step))
     for path, text in ((DXF, dxf(sheet())), (SVG, svg(NOMINAL))):
         ok(f"{path.relative_to(HERE)} ≡ коду", path.exists() and path.read_text(encoding="utf-8") == text)
 

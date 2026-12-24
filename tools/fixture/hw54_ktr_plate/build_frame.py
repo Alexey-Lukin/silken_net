@@ -91,9 +91,7 @@ def faults(parts: list) -> list:
             bad.append("рама: паз під стрижень не той завширшки чи не на осі")
     if any(not b.passes(s, STRAP[1] / 2 + side * STRAP_Y, STRAP[0] / 2, 4.0) for s in mine["накладка"] for side in (-1, 1)):
         bad.append("накладка: гвинт М4 не проходить")
-    if min(b.least(parts), GROOVE) < T - 0.05:
-        bad.append("аркуш: проріз вужчий за товщину листа")
-    return bad
+    return bad + [f"{name}: проріз вужчий за товщину листа" for name, part in parts if min(b.least(part), GROOVE if name == "рама" else T) < T - 0.05]
 
 
 def place(u: dict) -> dict:
@@ -190,7 +188,7 @@ def recipe(u: dict) -> None:
     print(f"  стрижень: 40 у деревині + {ROD_OUT:.0f} над корою = {40 + ROD_OUT:.0f} мм; скоби — {s['front']:.0f} і {s['rear']:.0f} мм від кори, від носа датчика {s['near']:.0f} і {s['near'] + PITCH:.0f}")
     tilt = math.degrees(math.atan2(s["side"], 150.0))
     print(f"  щуп збоку від стрижня уздовж кола — {s['side']:.1f} мм: на стовбурі Ø30 см {tilt:.1f}° до кори, хід завищено на {100 * (1 / math.cos(math.radians(tilt)) - 1):.2f} %")
-    print(f"  затиск — М4 під ключ 7 мм, по {CLAMP_N / 2 * 0.2 * 4e-3:.1f} Н·м на гвинт, не сильніше; по дві звичайні гайки; під накладку М4×{b.bolt(T + ROD_Z + ROD / 2 + STRAP[2] * T + 1 + 2 * 3.2 + 1.5)}, під скоби М4×{b.bolt(T + u['screw_top'] - 4 + 2 + 2 * 3.2 + 1.5)}")
+    print(f"  затиск — М4 під ключ 7 мм, по {CLAMP_N / 2 * 0.2 * 4e-3:.1f} Н·м на гвинт, не сильніше; по дві звичайні гайки; під накладку М4×{b.bolt(T + ROD_Z + ROD / 2 + STRAP[2] * T + 1 + 2 * 3.2 + 1.5)}, під скоби М4×{b.bolt(T + u['screw_top'] - b.M4_HEAD + 2 + 2 * 3.2 + 1.5)}")
     print(f"  маса без кожуха {kg:.2f} кг; навколо стрижня {twist:+.3f} Н·м, вниз {droop:.2f} Н·м")
 
 
@@ -219,12 +217,14 @@ def check() -> int:
     ok("накладка й щоки паза під притиском ≤ 0.75 плинності", max(bend, cheek) <= 0.75 * YIELD_MPA and GROOVE_END + GROOVE / 2 <= 30 and PRONG >= 20,
        f"накладка {bend:.0f}, щоки {cheek:.0f} МПа з {YIELD_MPA:.0f}; розрахунок щік чинний лише для паза до 30 і щік від ±20")
     ok("отвори кожуха й кабелю — поза скобами й гофром", all(y + 2.5 < D - 20.5 for _, y in (*COVER, CABLE)))
+    wrong = b.unlike(DXF.read_text(encoding="utf-8") if DXF.exists() else "", parts)
+    ok(f"{DXF.relative_to(b.HERE)}, прочитаний назад: ті самі замкнені контури, у міліметрах, дуги в той самий бік", not wrong, "; ".join(wrong))
     if not all(results):
         print("\n  вад не підсаджую: спершу полагодити те, що вже червоне")
         return 1
 
     def bent(kind, change):
-        return faults([(name, change(p) if name == kind else p) for name, p in parts])
+        return b.named(kind, faults([(name, change(p) if name == kind else p) for name, p in parts]))
 
     flaw("пазів скоб немає", "скоба: гвинт", lambda: judge(NOMINAL, cuts[:2] + cuts[4:]))
     flaw("скоба з кроком 36 мм", "скоба: гвинт", lambda: judge(NOMINAL | {"pitch": 36.0}))
@@ -242,6 +242,7 @@ def check() -> int:
     flaw("отвори накладки Ø3", "М4 не проходить", lambda: bent("накладка", lambda p: [p[0], *(hole((c[0][0] + c[1][0]) / 2, c[0][1], 3.0) for c in p[1:])]))
     flaw("отвір під кабель Ø3 у листі 4 мм", "вужчий за товщину", lambda: bent("рама", lambda p: [*p[:-1], hole((p[-1][0][0] + p[-1][1][0]) / 2, p[-1][0][1], 3.0)]))
     flaw("паз у контурі 6 мм, а рахували 5", "паз під стрижень", lambda: bent("рама", lambda p: [[(x, PRONG + math.copysign(3.0, y - PRONG) if abs(y - PRONG) == GROOVE / 2 else y, r) for x, y, r in p[0]], *p[1:]]))
+    flaw("запис DXF: дуги навиворіт", "файл: точка чи дуга", lambda: b.unlike(b.garbled(parts, lambda x, y, r: (x, y, -r)), parts))
     for path, text in ((DXF, b.dxf(sheet())), (SVG, svg())):
         ok(f"{path.relative_to(b.HERE)} ≡ коду", path.exists() and path.read_text(encoding="utf-8") == text)
     return 0 if all(results) else 1
