@@ -353,6 +353,34 @@ RSpec.describe HardwareKeyService, type: :service do
         described_class.rotate("NONEXISTENT-DID")
       }.to raise_error(RuntimeError, /не знайдено/)
     end
+
+    # Під відкритим grace `previous_aes_key_hex` — єдиний ключ, який пристрій тримає. Порада закрити
+    # його рукою стерла б цей ключ, тож відмова мусить називати те, що закриває grace насправді.
+    describe "the way out it names while a rotation is pending" do
+      def refusal_for(device_uid)
+        described_class.rotate(device_uid)
+        described_class.rotate(device_uid)
+      rescue HardwareKeyService::RotationPendingError => e
+        e.message
+      end
+
+      it "sends a Queen to the re-flash that delivers the rotated key" do
+        gateway = create(:gateway, cluster: cluster)
+        described_class.provision(gateway)
+
+        refusal = refusal_for(gateway.uid)
+        expect(refusal).to include("REFLASH_ACK=#{gateway.uid}")
+        expect(refusal).not_to include("вручну")
+      end
+
+      it "makes a tree wait for the first frame under the new key" do
+        open_ratchet_gate!
+
+        refusal = refusal_for(tree.did)
+        expect(refusal).to include("першого кадру новим ключем")
+        expect(refusal).not_to include("вручну")
+      end
+    end
   end
 
   # =========================================================================

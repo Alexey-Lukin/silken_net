@@ -198,7 +198,7 @@ class HardwareKeyService
     # Повторна ротація затре old_key і ми назавжди втратимо доступ.
     if key_record.previous_aes_key_hex.present?
       raise RotationPendingError, "Ротація заблокована для #{@device_uid}: пристрій ще не підтвердив попередню ротацію. " \
-            "Дочекайтесь першого пакету на новому ключі або очистіть Grace Period вручну."
+                                  "#{pending_rotation_way_out}"
     end
 
     new_hex_key = if @device.is_a?(Tree)
@@ -219,6 +219,15 @@ class HardwareKeyService
   end
 
   private
+
+  # Те, що закриває grace насправді. ⛔ Закривати його рукою не радимо: `previous_aes_key_hex` — єдиний
+  # ключ, який пристрій зараз тримає, і стертий він лишає бекенд говорити ключем, якого на чипі немає.
+  def pending_rotation_way_out
+    return "Дочекайтесь першого кадру новим ключем — його MIC і закриє grace." if @device.is_a?(Tree)
+
+    "Прошийте її на стенді (factory:flash → factory:approve → EXECUTE=1 REFLASH_ACK=#{@device_uid} factory:execute): " \
+      "сесія заллє вже ротований ключ і сама закриє grace. Вдруге не ротуйте."
+  end
 
   # [ARCH.57] Ротація = привілейований security-акт → запис у ланцюг (сам ключ у
   # metadata не потрапляє ніколи).
