@@ -4,7 +4,7 @@
 # = Rack::Attack — Enterprise DDoS / Brute-Force / Bot-Scanner Shield
 #
 # Protects the SilkenNet platform against:
-#   • Volumetric DDoS (global per-IP throttle)
+#   • Volumetric DDoS (global throttle per IP, per session once signed in)
 #   • Telemetry endpoint spam (burst-tolerant per-gateway throttle)
 #   • Credential stuffing / vulnerability scanning (Fail2Ban on 404s and refused attempts)
 #
@@ -125,12 +125,27 @@ rescue IPAddr::InvalidAddressError
   false
 end
 
+class Rack::Attack::Request
+  # Хто ввійшов, того рахуємо за сесією, а не за адресою, яку він ділить з усією конторою. Сіль у ключі — бо
+  # відкликана cookie несе той самий user_id; дайджест — бо ключ осідає в Redis. Cookie підписана, тож чужого
+  # ключа собі не вигадати. Сесію вже розібрано вище в стеку.
+  def signed_in_key
+    Digest::SHA256.hexdigest("#{session["user_id"]}:#{session["ps"]}") if session["user_id"]
+  end
+end
+
 # ---------------------------------------------------------------------------
-# 3. GLOBAL THROTTLE — 300 requests per 5 minutes per IP
+# 3. GLOBAL THROTTLE — 300 requests per 5 minutes per IP, 3000 per signed-in session
+#
+# 🔴 Кожна нова тривога змушує кожну відкриту вкладку перечитати сторінку (`EwsAlert#broadcast_org_refresh`), тож
+# у пожежу спільний ліміт адреси вичерпав би сам сервер. І стеля сесії тому вища: на настінному екрані й на
+# пʼяти вкладках сидить один запис, і перечитують вони разом.
 # ---------------------------------------------------------------------------
 Rack::Attack.throttle("req/ip", limit: 300, period: 5.minutes) do |request|
-  request.ip unless request.path.start_with?("/assets", "/up", "/ready")
+  request.ip unless request.signed_in_key || request.path.start_with?("/assets", "/up", "/ready")
 end
+
+Rack::Attack.throttle("req/session", limit: 3000, period: 5.minutes, &:signed_in_key)
 
 # ---------------------------------------------------------------------------
 # 4. TELEMETRY INGESTION THROTTLE — protect high-value IoT endpoints
@@ -155,13 +170,13 @@ end
 # до числа, тож `/trees/1-x/telemetry` віддавав те саме дерево повз ліміт.
 #
 # Allows bursts (60 req/min) but blocks sustained spamming.
-# Discriminator: Gateway UID (from "X-Gateway-UID" header) or IP.
+# Discriminator: Gateway UID (from "X-Gateway-UID" header), signed-in session or IP.
 # ---------------------------------------------------------------------------
 TELEMETRY_PATH_PATTERN = %r{\A(?:/api/v1)?/((?:trees|gateways)/[^/]+/telemetry|telemetry/live|provisioning/register)}
 
 Rack::Attack.throttle("telemetry/uid", limit: 60, period: 1.minute) do |request|
   if request.path.match?(TELEMETRY_PATH_PATTERN)
-    request.env["HTTP_X_GATEWAY_UID"].presence || request.ip
+    request.env["HTTP_X_GATEWAY_UID"].presence || request.signed_in_key || request.ip
   end
 end
 
@@ -186,17 +201,16 @@ end
 # ---------------------------------------------------------------------------
 # 5c. ACCOUNT SECURITY THROTTLE [SEC.16] — step-up brute-force guard:
 # підбір current_password на password-change / MFA-toggle / erase / ротації
-# recovery-кодів. Keyed на IP (Rack::Attack сидить перед session-middleware —
-# user_id тут недоступний; IP = actor-проксі, дзеркало logins/ip вище).
+# recovery-кодів. Ключ — сесія: із краденою cookie адресу міняли б щозапиту.
 #
 # 🔴 [SEC.29] «Усе, крім читання», а не список дієслів: список `PATCH`+`DELETE`
 # не виріс разом із `POST …/mfa_recovery_codes`, і перебір пароля через ротацію
 # рахував лише загальний ліміт. Повноту стереже
 # `spec/security/path_literal_route_consistency_spec.rb`.
 # ---------------------------------------------------------------------------
-Rack::Attack.throttle("account_security/ip", limit: 10, period: 1.minute) do |request|
+Rack::Attack.throttle("account_security/session", limit: 10, period: 1.minute) do |request|
   if request.path.start_with?("/account_security") && !request.get? && !request.head?
-    request.ip
+    request.signed_in_key || request.ip
   end
 end
 

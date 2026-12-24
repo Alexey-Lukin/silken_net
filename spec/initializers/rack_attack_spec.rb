@@ -106,6 +106,48 @@ RSpec.describe "Rack::Attack", type: :request do
       expect(response.headers["Retry-After"]).to be_present
     end
 
+    # 🔴 Кожна нова тривога змушує кожну відкриту вкладку перечитати сторінку, тож у пожежу ліміт адреси вичерпав би
+    # сам сервер, і контора за одним NAT лишилась би без дашборда.
+    describe "for people who have signed in" do
+      let(:office) { "203.0.113.20" }
+
+      def sign_in_from(address)
+        user = create(:user, password: "password12345", organization: create(:organization))
+        post "/login", params: { email: user.email_address, password: "password12345" }, headers: { "REMOTE_ADDR" => address }
+      end
+
+      def key_for(session)
+        Rack::Attack::Request.new("rack.session" => session, "rack.input" => StringIO.new).signed_in_key
+      end
+
+      it "counts them apart from the address they share" do
+        sign_in_from(office)
+        301.times { get "/login", headers: { "REMOTE_ADDR" => office } }
+        expect(response).to have_http_status(:ok)
+
+        reset!
+        301.times { get "/login", headers: { "REMOTE_ADDR" => office } }
+        expect(response).to have_http_status(:too_many_requests)
+      end
+
+      it "still has a ceiling for one session" do
+        sign_in_from(office)
+        rule = Rack::Attack.throttles["req/session"]
+        key = key_for(session.to_h)
+        rule.limit.times { Rack::Attack.cache.count("req/session:#{key}", rule.period) }
+
+        get "/login", headers: { "REMOTE_ADDR" => office }
+
+        expect(response).to have_http_status(:too_many_requests)
+      end
+
+      # Стара cookie несе той самий user_id, тож без солі нею можна було б вичерпати ліміт того, хто змінив пароль.
+      it "does not let a revoked cookie spend the owner's limit" do
+        expect(key_for({ "user_id" => 7, "ps" => "нова" })).not_to eq(key_for({ "user_id" => 7, "ps" => "стара" }))
+        expect(key_for({})).to be_nil
+      end
+    end
+
     it "does not throttle requests to /assets or /up" do
       301.times do
         get "/up", headers: { "REMOTE_ADDR" => "1.2.3.6" }
@@ -139,6 +181,16 @@ RSpec.describe "Rack::Attack", type: :request do
       (limit + 1).times { get "/telemetry/live", headers: { "REMOTE_ADDR" => "5.6.7.8" } }
 
       expect(response).to have_http_status(:too_many_requests)
+    end
+
+    it "counts a signed-in reader by session, not by the office address" do
+      env = { "PATH_INFO" => "/telemetry/live", "REMOTE_ADDR" => "5.6.7.9", "rack.input" => StringIO.new }
+      keys = [ 1, 2 ].map do |id|
+        Rack::Attack.throttles["telemetry/uid"].block.call(Rack::Attack::Request.new(env.merge("rack.session" => { "user_id" => id })))
+      end
+
+      expect(keys.uniq.size).to eq(2)
+      expect(keys).not_to include("5.6.7.9")
     end
 
     it "buckets by X-Gateway-UID when present and falls back to the IP" do
@@ -220,7 +272,21 @@ RSpec.describe "Rack::Attack", type: :request do
   # поріг Fail2Ban (15), а обидва механізми ключаться на ту саму IP, тож 429
   # приходить на 11-му запиті — раніше, ніж бан на 15-му. (Саме цією перевіркою
   # `m2m_auth/ip` виявився недосяжним: там ліміт 15 не менший за 15.)
-  describe "account security throttle (account_security/ip)" do
+  describe "account security throttle (account_security/session)" do
+    # Краденою cookie пароль підбирали б із нової адреси щоразу.
+    it "stops guessing the current password with one session from many addresses" do
+      user = create(:user, password: "password12345", organization: create(:organization))
+      post "/login", params: { email: user.email_address, password: "password12345" }, headers: { "REMOTE_ADDR" => "198.51.100.1" }
+
+      11.times do |i|
+        patch "/account_security/password",
+          params: { user: { current_password: "wrong", password: "x" } },
+          headers: { "REMOTE_ADDR" => "198.51.100.#{i + 2}" }
+      end
+
+      expect(response).to have_http_status(:too_many_requests)
+    end
+
     it "throttles password-change PATCHes after 10 per minute" do
       11.times do
         patch "/account_security/password",
@@ -366,7 +432,7 @@ RSpec.describe "Rack::Attack", type: :request do
     #
     # ⚠️ Критерій членства (щоб наступний throttle класифікували, а не вгадали):
     # дискримінатор = IP **І** ліміт ≥ порогу бану **І** шлях на невдалій спробі
-    # віддає 401/404, тобто сам годує Fail2Ban. `logins/ip` і `account_security/ip`
+    # віддає 401/404, тобто сам годує Fail2Ban. `logins/ip` і `account_security/session`
     # сюди не входять (ліміт 10 < 15 — досяжні), `telemetry/uid` теж ні: читання
     # без токена бану не годує, і саме тому він має власний поведінковий приклад.
     #
@@ -390,8 +456,8 @@ RSpec.describe "Rack::Attack", type: :request do
     it "registers all expected throttle rules" do
       # Order doesn't matter — `contain_exactly` is set-equality.
       expect(Rack::Attack.throttles.keys).to contain_exactly(
-        "req/ip", "telemetry/uid", "logins/ip", "m2m_auth/ip",
-        "helium_sos/ip", "account_security/ip"
+        "req/ip", "req/session", "telemetry/uid", "logins/ip", "m2m_auth/ip",
+        "helium_sos/ip", "account_security/session"
       )
     end
 
