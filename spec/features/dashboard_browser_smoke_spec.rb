@@ -158,6 +158,42 @@ RSpec.describe "Dashboard in a real browser", :js do
 
   def marker_named(name) = find(".custom-tree-marker[title='#{name}']", visible: :all)
 
+  # Turbo кладе сторінку в кеш уже ПІСЛЯ прибирання контролера: усе, що він стер разом зі своїм, «Назад» показує
+  # стертим — напис «вузлів на мапі: 2» стояв над порожньою мапою.
+  it "still shows the forest after the Back button" do
+    cluster = create(:cluster, organization: organization)
+    trees = Array.new(2) { create(:tree, cluster: cluster) }
+
+    sign_in_as(user, password: password)
+    expect(page).to have_css(".custom-tree-marker", count: 2, visible: :all)
+
+    page.execute_script("Turbo.visit('/clusters')")
+    expect(page).to have_current_path("/clusters")
+    page.go_back
+
+    expect(page).to have_css(".leaflet-pane", visible: :all)
+    trees.each { |tree| expect(marker_named(tree.did)).to be_present }
+  end
+
+  # Перечитана сторінка морфиться, а полотно для морфу непрозоре — тож свіжі вузли мають доїхати до маркерів повз нього:
+  # змінений перемальовується, новий зʼявляється, а той, якого сервер уже не віддає, зникає.
+  it "carries a re-read page onto the markers" do
+    cluster = create(:cluster, organization: organization)
+    dying, leaving = Array.new(2) { create(:tree, cluster: cluster) }
+
+    sign_in_as(user, password: password)
+    expect(page).to have_css(".custom-tree-marker", count: 2, visible: :all)
+
+    dying.update_columns(status: "deceased")
+    leaving.update_columns(latitude: nil)
+    planted = create(:tree, cluster: cluster)
+    page.execute_script("document.body.insertAdjacentHTML('beforeend', '<turbo-stream action=\"refresh\"></turbo-stream>')")
+
+    expect(marker_named("#{dying.did} — DECEASED")).to be_present
+    expect(marker_named(planted.did)).to be_present
+    expect(page).to have_css(".custom-tree-marker", count: 2, visible: :all)
+  end
+
   # 🔴 [UI.11 крок 3] Половина, недоказовна нижче В ПРИНЦИПІ: Turbo в компонентній
   # спеці не існує, а весь дефект жив саме в тому, що робить Turbo з вузлом при
   # візиті — permanent-вузол пересаджується, і локалізований рядок В АТРИБУТІ
