@@ -21,7 +21,7 @@ RSpec.describe "scripts/homoglyph_check.rb" do # rubocop:disable RSpec/DescribeC
     end
   end
 
-  it "називає зіпсоване слово, хоч би яке коротке чи змішане навпіл, і пише справжнє" do
+  it "називає зіпсоване слово від трьох літер, зокрема змішане навпіл, і пише справжнє" do
     words = { "бланкет" => "бл\u0061нкет", "KEYL" => "\u041A\u0415YL", "TRL" => "\u0422RL", "SEC" => "S\u0415C",
               "TOP" => "\u0422OP" }
     status, out = run_over("docs/a.md" => words.values.join("\n"))

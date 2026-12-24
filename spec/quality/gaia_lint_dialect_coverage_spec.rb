@@ -178,7 +178,8 @@ RSpec.describe "[UI.1] gaia:lint_tokens розпізнає всі сирі ко�
     expect(families).to include("red", "emerald", "zinc")
 
     out = GaiaLintProbe.run_over("palette.rb", families.map { |f| "bg-#{f}-500" })[:out]
-    expect(families.reject { |f| out.include?("bg-#{f}-500") }).to be_empty
+    expect(families.reject { |f| out.include?("bg-#{f}-500") }).to be_empty,
+      "родини Tailwind, яких не знає `palette` у gaia_lint.rake — допиши їх там; вивід:\n#{out}"
   end
 
   describe "GREEN — найближча законна форма лишається тихою" do
