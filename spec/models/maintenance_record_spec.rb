@@ -112,8 +112,12 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(build(:maintenance_record, action_type: nil)).not_to be_valid
     end
 
-    it "requires performed_at" do
-      expect(build(:maintenance_record, performed_at: nil)).not_to be_valid
+    # Порівняння з межами саме додає «порожнє»: біля поля стояло б те саме речення двічі.
+    it "requires performed_at, and says so once" do
+      record = build(:maintenance_record, performed_at: nil)
+
+      expect(record).not_to be_valid
+      expect(record.errors[:performed_at]).to eq([ "can't be blank" ])
     end
 
     it "requires notes" do

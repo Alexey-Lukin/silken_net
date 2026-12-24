@@ -104,7 +104,7 @@ class MaintenanceRecord < ApplicationRecord
   validates :performed_at,
             comparison: { greater_than_or_equal_to: EARLIEST_VISIT,
                           less_than_or_equal_to: ->(visit) { Time.current.in_time_zone(visit.site_time_zone || Time.zone) } },
-            if: :maintainable
+            allow_nil: true, if: :maintainable
 
   # OpEx-метрики для юніт-економіки. Верхня межа трьох чисел — розмір колонки: понад неї база відмовляє
   # вже після вантаження фото, і замість помилки біля поля була б 500 із втраченою формою. Біомасу форма
