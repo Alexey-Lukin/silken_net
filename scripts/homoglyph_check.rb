@@ -77,7 +77,8 @@ GLOBS = %w[
   firmware/bio_contracts/**/*.rb
 ].freeze
 
-EXCLUDE = %r{/(node_modules|extern|vendor)/}
+# `.claude/worktrees/` — повні копії дерева зі старих гілок, не наш текст.
+EXCLUDE = %r{/(node_modules|extern|vendor)/|\A\.claude/worktrees/}
 
 # A word is CORRUPT when it is overwhelmingly one alphabet and carries one or two
 # look-alikes from the other. Both minorities must be homoglyphs — a whole foreign

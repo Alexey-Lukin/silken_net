@@ -107,8 +107,9 @@ module WorkflowGatePerimeter
   # which `--live` independently verifies against the API on a manual run.
   CLAIM_TREES = %w[docs .github .claude scripts].freeze
   CLAIM_EXTS  = %w[.md .yml .yaml .rb].freeze
-  # release-please generates CHANGELOG.md from commit subjects — not a claim surface.
-  CLAIM_SKIP  = /(^|\/)CHANGELOG\.md$/.freeze
+  # release-please generates CHANGELOG.md from commit subjects — not a claim surface; a
+  # nested working copy under `.claude/worktrees/` is an old branch, not our prose.
+  CLAIM_SKIP  = %r{(?:\A|/)CHANGELOG\.md\z|\A\.claude/worktrees/}
 
   # The anchor is a COLLOCATION, not a word. `required` and `deterministic` alone
   # are among the commonest words in this canon — anchoring on them made the check

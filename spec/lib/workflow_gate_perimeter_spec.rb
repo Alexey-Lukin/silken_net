@@ -133,6 +133,19 @@ RSpec.describe WorkflowGatePerimeter do
     end
   end
 
+  describe ".each_claim_line" do
+    it "не читає заяв із вкладених робочих копій" do
+      Dir.mktmpdir do |root|
+        { ".claude/skills/a.md" => "живе", ".claude/worktrees/old/docs/a.md" => "копія" }.each do |rel, text|
+          FileUtils.mkdir_p(File.join(root, File.dirname(rel)))
+          File.write(File.join(root, rel), "#{text}\n")
+        end
+
+        expect(described_class.each_claim_line(root).to_a).to eq([ [ ".claude/skills/a.md", 1, "живе" ] ])
+      end
+    end
+  end
+
   describe ".audit — the real repo (regression guard)" do
     subject(:result) { described_class.audit }
 
