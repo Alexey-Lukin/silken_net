@@ -27,4 +27,12 @@ RSpec.describe "bin/coap_load" do # rubocop:disable RSpec/DescribeClass
       expect(SilkenNet::LoadTest::Provisioning).not_to have_received(:provision)
     end
   end
+
+  it "друкує звіт до прибирання: збій прибирання не забирає виміряного" do
+    allow(SilkenNet::LoadTest::DrainBench).to receive(:run_backlog).and_return({ throughput_jobs_s: 12.3 })
+    allow(SilkenNet::LoadTest::Provisioning).to receive(:teardown).and_raise(ActiveRecord::InvalidForeignKey)
+
+    expect { expect { run_cli("--drain") }.to raise_error(ActiveRecord::InvalidForeignKey) }
+      .to output(/"throughput_jobs_s": 12.3/).to_stdout
+  end
 end

@@ -11,8 +11,9 @@
 ~30µs + localhost Redis + `async`-cable + memory-cache). На prod він
 **network-IO-bound**: Cloud SQL через auth-proxy (~0.5-1ms) + **Upstash** Redis
 (мережа) + **`solid_cable`** (Postgres INSERT) + **`solid_cache`** (Cloud SQL).
-Один пакет = ~8-9 DB-RTT + 2N Redis-LPUSH. dev-число **завищує prod у 10-50×** і
-**не переноситься множником**.
+Один пакет = кілька DB-RTT; Redis бачить лише джобу батча — кадр гомеостазу далі по
+чергах нічого не ставить. dev-число **завищує prod у 10-50×** і **не переноситься
+множником**.
 
 Тому dev-прогін = **(а) regression-детектор** (чи діф сповільнив) + **(б)
 structural-детектор** (де lock / serialization / GVL). Абсолютна стеля
@@ -26,7 +27,7 @@ structural-детектор** (де lock / serialization / GVL). Абсолют�
 | `telemetry_batch_factory.rb` | детермінований валідний вхід (CoAP + AES-256-CBC батчі) |
 | `coap_flood.rb` | intake UDP-flood (pre-gen + persistent socket + offered/achieved + kernel-drop) |
 | `provisioning.rb` | realistic кластер (M дерев + партиції + warm cross-partition історія) |
-| `drain_bench.rb` | drain: **backlog**→μ, **arrival**→sustainable-λ; композитний done-signal |
+| `drain_bench.rb` | drain: **backlog**→μ, **arrival**→sustainable-λ; кінець — останній рядок прогону в базі, не лічильники Sidekiq |
 | `lorenz_microbench.rb` | ізольований pure-compute GVL-knee |
 | `load_report.rb` | sorted-array перцентилі + Little's Law + CoV-гейт + bottleneck-банер |
 
@@ -69,6 +70,9 @@ bin/coap_load --drain  --trees 200 --batches 500 --history 90   # μ (потре
 bin/coap_load --arrival --trees 200 --lambda 5 --batches 300    # sustainable-λ check
 ```
 
+Як читати звіт дренажу: `rows_landed` менше за `rows_expected` — решта рядків не лягла, і μ
+пораховано лише за тими, що лягли.
+
 На слоті production `--drain` і `--arrival` відмовляються: вони кладуть у журнал рядки вигаданих
 дерев, а тижневий якір бере його без відбору.
 
@@ -78,8 +82,8 @@ bin/coap_load --arrival --trees 200 --lambda 5 --batches 300    # sustainable-λ
    інакше `capacity_valid=false` (клас не збігається).
 2. **Realistic стан**: `--history` для warm cross-partition `previous_lorenz_state`
    + поточна+прев місячні партиції.
-3. **Живий Sidekiq** із **money-path у виділеному процесі** (ARCH.52) — інакше
-   strict-serialization завищить cascade-drain.
+3. **Живий Sidekiq і тихий слот**: симулятор лісу зупинено — його батчі їдуть тією самою
+   чергою й забрали б частину стелі.
 4. **Kernel UDP counters** (Linux `nstat -az | grep -i Udp` `RcvbufErrors`) — гарнес
    читає їх, бо loopback ховає NIC-ring-drop, а demon ковтає Redis-fail (PERF.1).
 5. **DB-пули під час дренажу** — з job-процесу: `silkennet_db_pool_waiting` і
