@@ -383,6 +383,14 @@ RSpec.describe Cluster, type: :model do
       expect(cluster).not_to be_valid
     end
 
+    # Поріг, якого виміряна температура не досягає ніколи, — це вимкнена пожежна тривога без жодного сліду.
+    it "rejects a custom_fire_threshold above the measurable temperature" do
+      ceiling = TelemetryUnpackerService::SAFE_TEMP_RANGE.max
+
+      expect(build(:cluster, custom_fire_threshold: ceiling)).to be_valid
+      expect(build(:cluster, custom_fire_threshold: ceiling + 1)).not_to be_valid
+    end
+
     it "accepts positive custom_fire_threshold" do
       cluster = build(:cluster, custom_fire_threshold: 75)
       expect(cluster).to be_valid

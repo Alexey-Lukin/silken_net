@@ -29,8 +29,12 @@ class TreeFamily < ApplicationRecord
 
   # [ВИПРАВЛЕНО: Типізація JSONB-полів]:
   # Виганяємо "Data Type Phantom" — гарантуємо, що параметри для TinyML є числами
-  validates :bark_thickness, :foliage_density, :fire_resistance_rating,
+  validates :bark_thickness, :foliage_density,
             numericality: true,
+            allow_nil: true
+  # Поріг, вищий за межу прийому температури, мовчки вимикав би пожежну тривогу всієї породи.
+  validates :fire_resistance_rating,
+            numericality: { less_than_or_equal_to: TelemetryUnpackerService::SAFE_TEMP_RANGE.max },
             allow_nil: true
 
   # --- КОЛБЕКИ ---

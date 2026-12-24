@@ -119,6 +119,13 @@ RSpec.describe TreeFamily, type: :model do
         expect(family).to be_valid
       end
 
+      it "rejects a fire_resistance_rating above the measurable temperature — it would silence the fire alert" do
+        ceiling = TelemetryUnpackerService::SAFE_TEMP_RANGE.max
+
+        expect(build(:tree_family, fire_resistance_rating: ceiling)).to be_valid
+        expect(build(:tree_family, fire_resistance_rating: ceiling + 1)).not_to be_valid
+      end
+
       it "validates fire_resistance_rating numericality when present" do
         family = build(:tree_family, fire_resistance_rating: "high")
         expect(family).not_to be_valid

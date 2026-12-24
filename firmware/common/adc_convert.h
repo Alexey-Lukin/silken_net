@@ -50,7 +50,7 @@ static inline uint16_t Adc_Vdda_Mv(uint16_t vrefint_raw, uint16_t vrefint_cal)
 
 /* [FW.50 · FW.66 (Б)] «Температуру не виміряно» — байт температури CCM-кадру на невдалому
  * відліку. INT8_MIN лежить поза будь-якою температурою MCU і поза межею розбору бекенду
- * (SAFE_TEMP_RANGE −45..90): бекенд розпізнає його ДО межі й пише NULL
+ * (SAFE_TEMP_RANGE −45..127): бекенд розпізнає його ДО межі й пише NULL
  * (TelemetryUnpackerService::CCM_TEMP_UNMEASURED_C — дзеркало, рівність пінить спека). */
 #define ADC_TEMP_UNMEASURED_C  (-128)
 
@@ -97,7 +97,7 @@ static inline uint16_t Adc_Temp_Ref_Mv(uint16_t vdda_mv)
 /* Байт температури для дроту. Невдалий відлік чи помилка обчислення — сентинел, а не °C,
  * які формула зробила б із сирого нуля (клас ARCH.102: фабрикація замість «не виміряно»).
  * Виміряне значення обрізається до [−127, 127], тож чесний вимір зі сентинелом не
- * збігається ніколи. */
+ * збігається ніколи. 127 — і стеля розбору бекенду (SAFE_TEMP_RANGE; рівність пінить спека). */
 static inline int8_t Adc_Temp_Wire_C(int read_ok, int32_t celsius)
 {
     if (!read_ok || celsius == ADC_TEMP_CALC_ERROR_C) return (int8_t)ADC_TEMP_UNMEASURED_C;

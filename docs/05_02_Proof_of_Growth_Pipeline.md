@@ -96,7 +96,7 @@
 | Сигнал | Джерело | Формат |
 |--------|---------|--------|
 | `vcap_voltage` | ADC → VREFINT канал | uint16 (мВ, 0–5000; ⚠️ сирий до FW.50 — [`03_01 §1.4`](03_01_Firmware_Lifecycle_and_DMA)) |
-| `internal_temp` | ADC → внутрішній датчик | int8 (°C, −45..90) |
+| `internal_temp` | ADC → внутрішній датчик | int8 (°C; інтейк приймає −45..127 — `SAFE_TEMP_RANGE`) |
 | `acoustic_events` | з HW.30 джерела немає — завжди 0: пʼєзо зрізано ([`02_01 §6`](02_01_Hardware_Architecture_and_BOM)); байт лишається, доля слота — [`00_07` FW.59](00_07_Action_Plan_Tracker) | uint8 (0–255) |
 | `delta_t_seconds` | wall-секунди RTC-календаря мінус база останнього не-EXTI циклу (`Silken_Wake_Delta_Seconds`, [`03_01 §1.4`](03_01_Firmware_Lifecycle_and_DMA)); п'єзо-кадр — сентинел «не виміряно» (з HW.30 таких кадрів немає — пʼєзо зрізано) | uint32 (с — період пробудження, ⚖️ Б4) |
 

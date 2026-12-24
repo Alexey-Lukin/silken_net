@@ -57,8 +57,11 @@ class Cluster < ApplicationRecord
   validates :time_zone, presence: true,
                         inclusion: { in: ->(_) { TZInfo::Timezone.all_identifiers } }
 
-  validates :custom_fire_threshold, :seismic_sensitivity_threshold,
-            numericality: { greater_than: 0 }, allow_nil: true
+  # Стеля порога — межа прийому температури: вищий мовчки вимикав би пожежну тривогу всього кластера.
+  validates :custom_fire_threshold,
+            numericality: { greater_than: 0, less_than_or_equal_to: TelemetryUnpackerService::SAFE_TEMP_RANGE.max },
+            allow_nil: true
+  validates :seismic_sensitivity_threshold, numericality: { greater_than: 0 }, allow_nil: true
 
   # [FW.66] Ключ `lorenz_overrides_by_species` знято разом із видачею смуги FW.8, єдиним
   # його читачем; історичні значення в jsonb нешкідливі, операторської поверхні він не мав.

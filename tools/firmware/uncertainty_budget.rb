@@ -45,7 +45,7 @@ PARAMS = {
   u_delta_t_raw_pct: 8.0, # сирий RTC-джитер до фільтра (03_01)
   ema_alpha: 0.2,         # EMA_ALPHA_NUM/DEN = 2/10 (firmware/soldier/main.c)
   u_temp_drift_c: 5.0,    # MAX_TEMP_DRIFT — АПРІОРНА межа (DeviceCalibration)
-  temp_span_c: 135.0,     # SAFE_TEMP_RANGE = -45..90 → domain of validity
+  temp_span_c: 135.0,     # робоча смуга −45..90 °C; ширша межа ПРИЙОМУ (SAFE_TEMP_RANGE, до 127) точності не додає
   u_vcap_coeff: 0.2,      # MAX_VCAP_TOLERANCE — 20%, теж апріорна межа
   # ── розширена невизначеність ───────────────────────────────────────────────
   coverage_k: 2.0                  # k=2 ≈ 95% (GUM §6.2 розширена невизначеність)

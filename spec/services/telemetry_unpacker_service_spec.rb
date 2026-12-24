@@ -231,10 +231,39 @@ end
     expect { described_class.call(chunk) }.not_to change(TelemetryLog, :count)
   end
 
-  it "rejects sensor data outside safe temperature range" do
-    chunk = build_chunk(did_hex, -70, 3500, 91, 5, 100, 0, 3)
+  # Гарячого краю тут немає навмисно: 127 — стеля самого дроту, тож «занадто гаряче» він сказати не вміє.
+  it "rejects sensor data below the safe temperature range" do
+    chunk = build_chunk(did_hex, -70, 3500, -46, 5, 100, 0, 3)
 
     expect { described_class.call(chunk) }.not_to change(TelemetryLog, :count)
+  end
+
+  # 🔴 На стелі 90 найгарячіша пожежа виглядала як шум АЦП: ні рядка, ні тривоги, а черговому — P0 «fraud».
+  # Наскрізно й навмисно: `alert_dispatch_service_spec` подає 95 °C через instance_double, тобто рядком, якого
+  # розпакувальник тоді не створював.
+  describe "the hot edge of the wire is a measurement, not ADC noise" do
+    before do
+      allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_call_original
+      allow(EmergencyResponseService).to receive(:call)
+      allow(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to receive(:increment)
+    end
+
+    [ 91, 127 ].each do |celsius|
+      it "raises fire_detected from an ECB frame at #{celsius} °C and never counts it as fraud" do
+        expect { described_class.call(build_chunk(did_hex, -70, 3300, celsius, 0, 3600, 18, 3)) }
+          .to change(TelemetryLog, :count).by(1)
+          .and change { tree.ews_alerts.alert_type_fire_detected.count }.by(1)
+
+        expect(TelemetryLog.last.temperature_c).to eq(celsius)
+        expect(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).not_to have_received(:increment)
+      end
+    end
+
+    # Стеля приходить із прошивки, тож рівність пінимо читанням її заголовка, а не двома коментарями.
+    it "takes its upper bound from the clamp in firmware/common/adc_convert.h" do
+      header = Rails.root.join("firmware/common/adc_convert.h").read
+      expect(header[/if \(celsius > (\d+)\) return \1;/, 1]&.to_i).to eq(described_class::SAFE_TEMP_RANGE.max)
+    end
   end
 
   # [FW.50] Сентинел температури — лише CCM-ери: ECB-розбір і далі судить −128 межею
@@ -682,7 +711,7 @@ end
 
       it "rejects out-of-range temperature" do
         service = described_class.new("", nil)
-        data = [ 0, 4200, 100, 5, 120, 0, 5, "\x00\x00\x00\x00" ]
+        data = [ 0, 4200, -46, 5, 120, 0, 5, "\x00\x00\x00\x00" ]
         expect(service.send(:valid_sensor_data?, data)).to be false
       end
 
@@ -716,16 +745,10 @@ end
         expect(service.send(:valid_sensor_data?, data)).to be true
       end
 
-      it "accepts temperature at upper boundary (90°C)" do
+      it "accepts temperature at upper boundary (127°C — the ceiling of the wire itself)" do
         service = described_class.new("", nil)
-        data = [ 0, 3500, 90, 5, 120, 0, 5, "\x00\x00\x00\x00" ]
+        data = [ 0, 3500, 127, 5, 120, 0, 5, "\x00\x00\x00\x00" ]
         expect(service.send(:valid_sensor_data?, data)).to be true
-      end
-
-      it "rejects temperature just above upper boundary (91°C)" do
-        service = described_class.new("", nil)
-        data = [ 0, 3500, 91, 5, 120, 0, 5, "\x00\x00\x00\x00" ]
-        expect(service.send(:valid_sensor_data?, data)).to be false
       end
 
       it "rejects temperature just below lower boundary (-46°C)" do
@@ -1811,6 +1834,19 @@ end
 
       expect { described_class.call(chunk) }.to change(TelemetryLog, :count).by(1)
       expect(TelemetryLog.last.temperature_c).to be_nil
+      expect(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).not_to have_received(:increment)
+    end
+
+    # CCM-кадр уже пройшов MIC, тож гаряче в ньому не може бути сміттям (дзеркало ECB-прикладів вище).
+    it "raises fire_detected from an authenticated frame at the hot edge, with no fraud count" do
+      allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_call_original
+      allow(EmergencyResponseService).to receive(:call)
+      allow(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to receive(:increment)
+
+      expect { described_class.call(build_ccm_chunk(rssi: -70, vcap: 3300, temp: 95, dt: 0, ema: 0, status: 0, ttl: 3, fc: 50)) }
+        .to change(TelemetryLog, :count).by(1)
+        .and change { tree.ews_alerts.alert_type_fire_detected.count }.by(1)
+
       expect(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).not_to have_received(:increment)
     end
 

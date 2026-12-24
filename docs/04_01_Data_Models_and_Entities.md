@@ -213,7 +213,7 @@ normalize_identifier :device_uid  # HardwareKey
 |------|-----|------|
 | `name` | string | Унікальна назва (напр. "Сосна Звичайна") |
 | `scientific_name` | string | Латинська назва (nullable, для міжнародних контрактів); унікальна, коли заповнена — порожній рядок форми зберігається як NULL |
-| `biological_properties` | jsonb | `bark_thickness`, `foliage_density`, `fire_resistance_rating` (`sap_flow_index` знято [ARCH.102] ⚖️ 08-20 — споживача не існувало; `optimal_z_target` [FW.66] — разом із родинною смугою; історичні ключі в jsonb нешкідливі) |
+| `biological_properties` | jsonb | `bark_thickness`, `foliage_density`, `fire_resistance_rating` (поріг пожежі, °C; не вищий за межу прийому температури `TelemetryUnpackerService::SAFE_TEMP_RANGE` — вищий вимкнув би тривогу мовчки; `sap_flow_index` знято [ARCH.102] ⚖️ 08-20 — споживача не існувало; `optimal_z_target` [FW.66] — разом із родинною смугою; історичні ключі в jsonb нешкідливі) |
 
 **Ключові методи:**
 
@@ -374,7 +374,7 @@ dormant ──reactivate──► active
 | `health_index` | **double precision, nullable** | Денормалізований індекс `1.0 - stress_index` (0..1). ⚡ **`NULL` = «не виміряно» — окремий СТАН, не нуль і не порожнеча** [ARCH.84], див. нижче. ⚠️ Саме `double precision`, не `decimal` — і в цьому дереві різниця не косметична: `decimal` приходить у Ruby BigDecimal'ом, а `CLAUDE.md §6` окремо вимагає Float (IEEE 754) на Lorenz-шляху, бо він бітово дзеркалить mruby |
 | `active_trees_count` | bigint | Counter cache (оновлюється Tree callbacks) |
 | `climate_type` | string | Кліматичний тип зони (напр. "temperate_continental") |
-| `environmental_settings` | jsonb | `custom_fire_threshold`, `seismic_sensitivity_threshold` (ключ `timezone` переїхав у колонку `time_zone` нижче [SEC.37]; ключ `lorenz_overrides_by_species` знято [FW.66] разом із видачею смуги FW.8, єдиним читачем; історичні значення нешкідливі) |
+| `environmental_settings` | jsonb | `custom_fire_threshold` (та сама стеля, що у `fire_resistance_rating`), `seismic_sensitivity_threshold` (ключ `timezone` переїхав у колонку `time_zone` нижче [SEC.37]; ключ `lorenz_overrides_by_species` знято [FW.66] разом із видачею смуги FW.8, єдиним читачем; історичні значення нешкідливі) |
 | `time_zone` | string, NOT NULL | ⚖️ [SEC.37, founder 2026-10-25] Зона ДІЛЯНКИ (IANA; валідація проти того самого системного tzdata, на якому стоїть `Time.zone`, рейлзові імена на кшталт «Kyiv» не приймаються) — у ній читається й друкується момент, внесений рукою (`MaintenanceRecord#site_time_zone`, рядок `performed_at` у §7). Ділянка на межі зон бере одну з них. Добового арбітражу не годує [ARCH.100]. Задає сід чи консоль — UI створення кластера немає |
 | `ota_version_hiwater` | bigint | [SEC.20] Anti-rollback high-water: максимальний `BioContractFirmware#id`, ВЖЕ dispatch-нутий у кластер. Guard `firmware.id > hiwater` + бамп — `Ota::DeploymentDispatcherService` ([`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning)); default 0 = кампаній не було |
 
@@ -670,7 +670,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | Поле | Тип | Опис |
 |------|-----|------|
 | `bio_status` | enum | `homeostasis(0) / stress(1) / anomaly(2) / vm_error(3)` — **[SLASH-1 P0]** код 3 = `BIO_STATUS_VM_ERROR` (софт-збій прошивки: mruby-crash/OOM/unprovisioned), НЕ tamper; фізичного tamper-каналу на дроті сьогодні немає — PANIC_FLAG з HW.30 писача не має (стара назва `tamper_detected` інвертувала semantics → хибний positive-A slash) |
-| `temperature_c` | decimal | Температура кристала STM32 у капсулі анкера (°C), після `DeviceCalibration#normalize_temperature`. ⚠️ **[ARCH.99]** НЕ температура ксилеми — окремого сенсора в деревині немає; сирий wire-градус (той, з якого прошивка рахувала Z) живе окремо, [FW.57 F2] |
+| `temperature_c` | decimal | Температура кристала STM32 у капсулі анкера (°C), після `DeviceCalibration#normalize_temperature`. ⚠️ **[ARCH.99]** НЕ температура ксилеми — окремого сенсора в деревині немає; сирий wire-градус (той, з якого прошивка рахувала Z) живе окремо, [FW.57 F2]. Межі прийому — `SAFE_TEMP_RANGE` (−45..127 °C): верхня є стелею самого дроту (`Adc_Temp_Wire_C`), тож гарячий кадр — вимір і йде в пожежну гілку, а не «шум» |
 | `voltage_mv` | integer | **[ARCH.99]** Напруга шини живлення MCU (мВ VDDA, VREFINT-калібрування — [`03_01`](03_01_Firmware_Lifecycle_and_DMA) FW.50). ⚠️ НЕ напруга EBFC і не заряд іоністора: обидві ті величини вузол не міряє (ADC має рівно два канали — внутрішня температура + VREFINT) ⊕ 0 мВ із дроту — слід відмови АЦП, не вимір: розпакувальник пише NULL (`TelemetryUnpackerService#supply_mv`, на сирому значенні, з warn-логом) [FW.50] |
 | `z_value` | decimal | Z-значення Атрактора Лоренца |
 | `acoustic_events` | integer | ⛔ **З HW.30 (2026-09-29) писача немає** — пʼєзо з Солдата зрізано, байт на дроті завжди 0 (доля слоту — [`00_07`](00_07_Action_Plan_Tracker) FW.59); `0xFE` — сентинел часу, нейтралізується до DCI (обидва — ECB-кадр; CCM-рядок wire-rev2.2 пише NULL: акустики кадр не везе, а час невідомий їде бітом diag → `time_unsynced_fallback`, FW.66). Історичні рядки несуть детекції TinyML від останнього УСПІШНОГО uplink'а (кавітація й пилка злиті в один лічильник). На panic-рядку NULL: байт `0xFF` там — код паніки, не лічба [ARCH.102] |
