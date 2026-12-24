@@ -237,7 +237,7 @@ signer = Web3::OracleSigner.for(:anchor)   # LocalEnvSigner над ETHEREUM_ANCH
        ▼
 balance = client.get_balance(signer.address)
        │ balance < MIN_ANCHOR_BALANCE_WEI (0.01 ETH)?
-       │   → anchor.update!(status: :failed) + raise
+       │   → anchor.update!(status: :failed) + raise   # resume з nonce — лише raise, рядок лишається :pending
        │
        ▼
 Eth::Contract.from_abi(name: "StateRootAnchor", address: ETHEREUM_ANCHOR_CONTRACT, abi: ANCHOR_ABI)
@@ -348,7 +348,7 @@ rescue Web3::NodeAnswer::Transport => e   # [INF.22] транспорт суди
 
 | Помилка | Джерело | Дія |
 |---------|---------|-----|
-| Insufficient balance | `balance < MIN_ANCHOR_BALANCE_WEI` | `anchor.update!(status: :failed)` + raise → retry |
+| Insufficient balance | `balance < MIN_ANCHOR_BALANCE_WEI` | `nonce` ще немає — `anchor.update!(status: :failed)` + raise → retry; `nonce` персистовано (resume) — **keep `:pending`** + raise: транзакція могла лягти й сама опустити баланс [ARCH.66], долю зʼясує повтор на тому самому `nonce` після поповнення |
 | `Net::OpenTimeout` | RPC endpoint недоступний | **keep `:pending`** (S6.7 — TX може бути в мемпулі) + raise → retry відновить |
 | `Net::ReadTimeout` | Відповідь від Alchemy перевищила таймаут | **keep `:pending`** (S6.7) + raise → retry відновить |
 | `HTTPX::TimeoutError` | Таймаут HTTP-клієнта пулу | **keep `:pending`** (S6.7) + raise → retry відновить |
@@ -467,6 +467,7 @@ Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 | `creates EthereumAnchor with status: pending before TX` | Crash recovery: запис до TX |
 | `updates EthereumAnchor to sent with tx_hash on success` | Persistence BLOCKER-2 |
 | `raises and sets status: failed if ETH balance too low` | Balance guard BLOCKER-4 |
+| `keeps a possibly broadcast row :pending when the retry finds the balance …` | Той самий гард на resume: `nonce` персистовано → `:pending`, не `:failed` [ARCH.66] |
 | `puts the ENV fee-cap on the client attributes the gem actually reads` | Gas management BLOCKER-3 — пін на АТРИБУТИ, не на kwargʼи [SEC.17] |
 | `gives storeStateRoot a gas limit that covers the FIRST write` | Дефолтний ліміт газу не нижчий за виміряну ціну першого запису (§4) |
 | `stores all state_root components for independent verification` | BLOCKER-6 |

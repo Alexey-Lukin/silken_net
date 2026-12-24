@@ -254,12 +254,17 @@ module Ethereum
       # ⚠️ Тут це дорожче, ніж у сусідів: рядок ще й ПЕРСИСТИТЬСЯ в
       # `anchor.error_message`, тобто хибний діагноз переживає інцидент і читається
       # пізніше як факт.
+      # 🔴 [ARCH.66, 2026-12-24] `:failed` — лише рядку, чий broadcast ще не починався. Персистований
+      # `nonce` означає, що транзакція могла лягти й сама опустити баланс: `:failed` без tx_hash
+      # вивів би такий рядок і з `in_flight` (далі — другий корінь), і з гардованих переходів моделі.
+      # Йому гард лише кидає; рядок лишається `:pending`, як і на `KeySigner#assert_gas_reserve!`.
+      never_broadcast = anchor.nonce.nil?
       if balance.zero?
-        anchor.update!(status: :failed, error_message: "Anchor wallet NOT PROVISIONED: balance is exactly 0")
+        anchor.update!(status: :failed, error_message: "Anchor wallet NOT PROVISIONED: balance is exactly 0") if never_broadcast
         raise "🚨 [Ethereum L1] Якір НЕ ПРОВІЖИНЕНО: баланс рівно 0 — стан НАЛАШТУВАННЯ, не вичерпання. " \
               "⛔ Не шукати витік: звір `nonce` (0 = з адреси не йшло нічого)."
       elsif balance < min_balance_wei
-        anchor.update!(status: :failed, error_message: "Insufficient ETH balance: #{balance}")
+        anchor.update!(status: :failed, error_message: "Insufficient ETH balance: #{balance}") if never_broadcast
         raise "🚨 [Ethereum L1] Баланс якоря НИЖЧИЙ ЗА МІНІМУМ: #{balance} wei " \
               "(поріг #{min_balance_wei} wei) — витрачено більше, ніж поповнено."
       end

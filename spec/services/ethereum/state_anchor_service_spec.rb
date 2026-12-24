@@ -693,6 +693,23 @@ RSpec.describe Ethereum::StateAnchorService do
         expect(result.nonce).to eq(99)
         expect(EthereumAnchor.count).to eq(1) # resume-гілка перевикористала pending, не створила новий
       end
+
+      # 🔴 [ARCH.66, 2026-12-24] Відповідь ноди загубилась, а газ тієї ж транзакції опустив баланс під
+      # поріг: доти ретрай ставив такому рядку `:failed` без tx_hash — корінь на L1 лежав, у БД ні.
+      { "below the threshold" => 9_500_000_000_000_000, "exactly zero" => 0 }.each do |label, balance|
+        it "keeps a possibly broadcast row :pending when the retry finds the balance #{label}" do
+          allow(mock_client).to receive(:get_balance).and_return(10_500_000_000_000_000, balance)
+          allow(mock_client).to receive(:transact).and_raise(Net::ReadTimeout, "response lost")
+
+          expect { described_class.new.anchor_to_l1! }.to raise_error(/Ethereum L1 Timeout/)
+          expect { described_class.new.anchor_to_l1! }.to raise_error(/НИЖЧИЙ ЗА МІНІМУМ|НЕ ПРОВІЖИНЕНО/)
+
+          anchor = EthereumAnchor.sole
+          expect(anchor).to be_status_pending
+          expect(anchor.nonce).to eq(42)
+          expect(anchor.error_message).to include("TX may be in-flight")
+        end
+      end
     end
 
     context "when a resume re-broadcast is rejected — nonce already landed → escalate (ARCH.66 companion)" do
