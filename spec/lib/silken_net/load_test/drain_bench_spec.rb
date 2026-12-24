@@ -62,9 +62,35 @@ RSpec.describe SilkenNet::LoadTest::DrainBench do
     end
   end
 
+  # 🔴 [INF.23, 2026-12-24] Звіт складається ПІСЛЯ дренажу, і саме цей рядок не виконувала жодна
+  # спека: він кликав метод пулів, якого Rails 8.1 не має, тож прогін на staging віддренажив би
+  # все й упав `NoMethodError` замість числа. Дренаж тут застаблено, решта методу — справжня.
+  describe "звіт після завершеного дренажу" do
+    before do
+      stub_sidekiq
+      allow(described_class).to receive(:wait_for_drain).and_return(4.0)
+    end
+
+    it "backlog → μ" do
+      allow(described_class).to receive(:enqueue_backlog).and_return(100)
+
+      expect(described_class.run_backlog(Object.new, batches: 100))
+        .to include(mode: :backlog, jobs: 100, wall_s: 4.0, throughput_jobs_s: 25.0)
+    end
+
+    it "arrival → траєкторія backlog і хвіст дренажу" do
+      result = SilkenNet::LoadTest::Provisioning.provision(trees: 3)
+
+      expect(described_class.run_arrival(result, batches: 6, lambda_per_s: 1000.0))
+        .to include(mode: :arrival, batches: 6, backlog_trajectory: [ 0 ] * 6, backlog_diverged: false, drain_tail_s: 4.0)
+    ensure
+      SilkenNet::LoadTest::Provisioning.teardown(result) if result
+    end
+  end
+
   # The drain/arrival LOOPS themselves need a live Sidekiq process (bin/coap_load vs a
   # dev/staging stack) — integration-class, out of host-unit scope (04_06 §B.1.3). Only the
-  # pure input-guard is unit-checkable here.
+  # report above and the pure input-guard are unit-checkable here.
   describe "run_arrival input guard" do
     it "rejects a non-positive arrival rate before enqueueing anything" do
       expect { described_class.run_arrival(Object.new, batches: 1, lambda_per_s: 0) }

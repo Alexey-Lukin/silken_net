@@ -23,8 +23,9 @@ module SilkenNet
     # (bin/coap_load проти dev/staging-стека). Done-signal — КОМПОЗИТНИЙ по
     # всьому каскаду (red-team #2): uplink==0 — це лише stage-1, бо
     # закомічений пакет фанаутить далі по чергах (алерти, сповіщення; гроші — знято зрізом W1).
-    # DB-pool скрейпиться по ТРЬОХ Postgres-DB (drain-cost TOP-1: primary +
-    # Solid Cache + Solid Cable — «Rails.cache»/broadcast НЕ Redis).
+    # ⛔ DB-пулів звіт не несе [INF.23, 2026-12-24]: дренажить ІНШИЙ процес, тож гарнес бачив би
+    # власний порожній пул. Пули всіх трьох Postgres-DB (drain-cost TOP-1: primary + Solid
+    # Cache + Solid Cable — «Rails.cache»/broadcast НЕ Redis) каже job-процес: `silkennet_db_pool_*`.
     class DrainBench
       # Повний strict-ланцюг — done-signal мусить бачити ВСІ черги, не лише
       # uplink (інакше «drained» бреше, поки фанаут ще біжить). Читаємо
@@ -78,17 +79,6 @@ module SilkenNet
           end
         end
 
-        # 3-DB snapshot (drain-cost TOP-1): один пакет б'є primary + _cache
-        # (Solid Cache) + _cable (Solid Cable) — усі Postgres. waiting > 0 на
-        # будь-якій = saturation-сигнал.
-        def pool_snapshot
-          ActiveRecord::Base.connection_handler.all_connection_pools.to_h do |pool|
-            [ pool.db_config.name,
-              { size: pool.size, in_use: pool.connections.count(&:in_use?),
-                waiting: pool.num_waiting_in_queue } ]
-          end
-        end
-
         # BACKLOG-режим → μ. Насипати все, зміряти повний cascade-drain.
         def run_backlog(result, batches:, batch_size: 45, timeout: 300)
           jobs = enqueue_backlog(result, batches: batches, batch_size: batch_size)
@@ -96,7 +86,6 @@ module SilkenNet
           {
             mode: :backlog, jobs: jobs, wall_s: wall.round(3),
             throughput_jobs_s: (jobs / wall).round(1),
-            pools: pool_snapshot,
             caveat: "μ = max-backlog throughput; НЕ sustainable λ. Латентність = queue-wait."
           }
         end
@@ -123,7 +112,7 @@ module SilkenNet
           {
             mode: :arrival, lambda_per_s: lambda_per_s, batches: batches,
             backlog_trajectory: depths, backlog_diverged: diverging?(depths),
-            drain_tail_s: drain_wall.round(3), pools: pool_snapshot
+            drain_tail_s: drain_wall.round(3)
           }
         end
 
