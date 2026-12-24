@@ -4,6 +4,7 @@ en:
     index:
       clear_filter: Show all active
       filter_all: all
+      filter_closed: closed
       filter_critical: critical
       filter_low: low
       filter_medium: medium
@@ -86,6 +87,9 @@ en:
         since: since %{at}
         title: Assignee
         unassigned: Nobody has taken this alert yet
+      closing:
+        system: System
+        title: Closing
       location:
         coordinates: Coordinates
         node: Node

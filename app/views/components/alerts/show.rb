@@ -31,7 +31,8 @@ module Alerts
       div(class: "space-y-8") do
         alert_table
         location_panel
-        assignment_panel
+        closing_panel if @alert.status_resolved?
+        assignment_panel if @alert.status_active? || @alert.assignee
         sop_panel
       end
     end
@@ -79,9 +80,22 @@ module Alerts
                            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong") { label }
     end
 
-    # [E.20] «Хто зараз на гачку». Доти сторінка вміла показати лише «хто закрив»
-    # (`resolver`), тобто адресата в неї не було взагалі — а Field-Audit саме
-    # адресата й не мав.
+    # Хто, коли й чому закрив. Протокол нижче обіцяє, що закриття це записує, — а прочитати запис мусить бути де:
+    # помилково закриту пожежу бачить лише той, хто відкриє цю сторінку. Без людини — її закрила система.
+    def closing_panel
+      section(aria_labelledby: "closing-heading",
+              class: "border border-gaia-border bg-gaia-surface p-6 space-y-3") do
+        h3(id: "closing-heading", class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".closing.title") }
+
+        p(class: "text-compact") do
+          person_at(@alert.resolver ? person_name(@alert.resolver) : t(".closing.system"),
+                    moment_label(@alert.resolved_at, zone: @alert.cluster&.time_zone))
+        end
+        @alert.resolution_texts.each { |text| p(class: "text-compact text-gaia-text") { text } }
+      end
+    end
+
+    # [E.20] «Хто зараз на гачку» — інша роль, ніж «хто закрив» вище: Field-Audit потребує саме адресата.
     def assignment_panel
       section(aria_labelledby: "assignment-heading",
               class: "border border-gaia-border bg-gaia-surface p-6 space-y-3") do
@@ -100,13 +114,25 @@ module Alerts
         return
       end
 
-      span(class: "text-gaia-text-strong font-bold") { @alert.assignee.full_name }
       # Без гарда на `assigned_at` свідомо: пару (виконавець, час) пише ОДНА
       # операція (`claim!`), тож захисна гілка тут була б мертвим кодом із
       # виглядом обачності — її й спіймала гілкова підлога покриття.
-      span(class: "text-mini text-gaia-text-muted ml-2") do
-        t(".assignment.since", at: moment_label(@alert.assigned_at, zone: @alert.cluster&.time_zone))
-      end
+      person_at(person_name(@alert.assignee),
+                t(".assignment.since", at: moment_label(@alert.assigned_at, zone: @alert.cluster&.time_zone)))
+    end
+
+    def person_at(name, moment)
+      span(class: "text-gaia-text-strong font-bold") { name }
+      span(class: "text-mini text-gaia-text-muted ml-2") { moment }
+    end
+
+    # Свого без імені впізнають за адресою. Чужому (адмін платформи, що перемкнувся) її не друкуємо: сторінку читає
+    # вся організація (скіл `backend` #27).
+    def person_name(user)
+      return user.full_name if user.organization_id == @alert.cluster&.organization_id
+
+      [ user.first_name, user.last_name ].compact_blank.join(" ").presence ||
+        t("trees.chronicle.templates.maintenance.unknown_technician")
     end
 
     # [UI.6] Обидві дії стоять за `authorize_forester!`, тож нижчій ролі кнопки не

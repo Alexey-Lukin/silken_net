@@ -23,7 +23,9 @@ module Dashboard
       # Сире значення enum'а, інтерпольоване в ПЕРЕКЛАДЕНЕ речення, — гірший
       # різновид промаху: фраза виглядає локалізованою, а всередині англійський
       # токен. Мітку бере той самий TextFormatter, що й `Alerts::Row`.
-      when EwsAlert then t(".threat", type: TreeChronicle::TextFormatter.alert_title(@event), cluster: @event.cluster&.name || t(".unknown_cluster"))
+      when EwsAlert
+        alert = { type: TreeChronicle::TextFormatter.alert_title(@event), cluster: @event.cluster&.name || t(".unknown_cluster") }
+        @event.status_active? ? t(".threat", **alert) : t(".threat_closed", **alert)
       # Без імені — стертий акаунт, і робота лишається людини, не «Системи». ⛔ Не `full_name`: він падає на адресу, а
       # автор буває з чужої організації (скіл `backend` #27).
       when MaintenanceRecord
@@ -35,7 +37,7 @@ module Dashboard
 
     def event_color
       case @event
-      when EwsAlert then "text-status-danger-accent"
+      when EwsAlert then @event.status_active? ? "text-status-danger-accent" : "text-gaia-text-muted"
       when MaintenanceRecord then "text-status-warning-text"
       else "text-gaia-text-subtle"
       end

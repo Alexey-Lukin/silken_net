@@ -4,6 +4,7 @@ lv:
     index:
       clear_filter: Rādīt visus aktīvos
       filter_all: visi
+      filter_closed: aizvērtie
       filter_critical: kritisks
       filter_low: zems
       filter_medium: vidējs
@@ -86,6 +87,9 @@ lv:
         since: kopš %{at}
         title: Atbildīgais
         unassigned: Brīdinājumu vēl neviens nav paņēmis
+      closing:
+        system: Sistēma
+        title: Aizvēršana
       location:
         coordinates: Koordinātas
         node: Mezgls

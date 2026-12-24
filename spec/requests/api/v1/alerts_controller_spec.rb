@@ -351,6 +351,30 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       expect(response.body).to include("maintainable_id=#{gateway.id}&maintainable_type=Gateway")
     end
 
+    # Підказка протоколу обіцяє, що закриття записує оператора й час, — а прочитати цей запис не було де.
+    describe "закрита тривога" do
+      before { own_alert.resolve!(user: user, notes: "помилково, пожежі не бачив") }
+
+      it "досяжна з реєстру — і в межах того самого кластера" do
+        get "/alerts", params: { cluster_id: own_cluster.id }, headers: html_headers
+        chip = Nokogiri::HTML5(response.body).css("main a").find { |link| link["href"].include?("status=resolved") }
+        expect(chip).to be_present, "у реєстрі немає входу до закритих тривог"
+
+        get chip["href"], headers: html_headers
+        expect(response.body).to include("/alerts/#{own_alert.id}")
+        expect(Nokogiri::HTML5(response.body).at_css("main a[aria-current='true']")["href"]).to eq(chip["href"])
+      end
+
+      it "каже, хто, коли й чому її закрив, — і не каже, що її ніхто не взяв" do
+        get "/alerts/#{own_alert.id}", headers: html_headers
+
+        closing = Nokogiri::HTML5(response.body).at_css("section[aria-labelledby='closing-heading']")
+        expect(closing.text).to include("Dmytro Bondarenko", "помилково, пожежі не бачив",
+                                        SilkenNet::MomentLabel.call(own_alert.resolved_at, zone: own_cluster.time_zone))
+        expect(response.body).not_to include(I18n.t("alerts.show.assignment.unassigned"))
+      end
+    end
+
     # Лист і JSON точку вже мали, а людина на сторінці тривоги читала «виряджайте польовий аудит» — без слова, куди.
     describe "куди їхати" do
       let(:polygon) { { "type" => "Polygon", "coordinates" => [ [ [ 31.0, 49.0 ], [ 32.0, 49.0 ], [ 32.0, 50.0 ], [ 31.0, 50.0 ] ] ] } }

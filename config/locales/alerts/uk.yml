@@ -4,6 +4,7 @@ uk:
     index:
       clear_filter: Показати всі активні
       filter_all: усі
+      filter_closed: закриті
       filter_critical: критичні
       filter_low: низькі
       filter_medium: середні
@@ -86,6 +87,9 @@ uk:
         since: з %{at}
         title: Виконавець
         unassigned: Тривогу ще ніхто не взяв
+      closing:
+        system: Система
+        title: Закриття
       location:
         coordinates: Координати
         node: Вузол

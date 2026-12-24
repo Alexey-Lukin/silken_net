@@ -210,11 +210,12 @@ RSpec.describe Alerts::Show do
       expect(rendered).to include("/alerts/42/release")
     end
 
-    it "offers nothing on a resolved alert" do
-      rendered = render_for(forester, build_alert(id: 42, status: :resolved))
+    it "offers nothing on a resolved alert, but still says who held it" do
+      rendered = render_for(forester, build_alert(id: 42, status: :resolved, assignee: forester, assigned_at: Time.utc(2026, 8, 24, 9)))
 
-      expect(rendered).to include(I18n.t("alerts.show.assignment.title"))  # панель відрендерилась
+      expect(rendered).to include(I18n.t("alerts.show.assignment.title"), forester.full_name)
       expect(rendered).not_to include("/alerts/42/claim")
+      expect(rendered).not_to include("/alerts/42/release")
     end
 
     it "hides the actions from subscriber and fails closed without an actor" do
@@ -224,6 +225,32 @@ RSpec.describe Alerts::Show do
         expect(rendered).to include(I18n.t("alerts.show.assignment.title"))
         expect(rendered).not_to include("/alerts/42/claim")
       end
+    end
+  end
+
+  describe "closing panel" do
+    def closing_of(**attributes)
+      rendered = render_component(alert: build_alert(id: 42, status: :resolved, resolved_at: Time.utc(2026, 8, 24, 9), **attributes))
+      Nokogiri::HTML5.fragment(rendered).at_css("section[aria-labelledby='closing-heading']")
+    end
+
+    it "is absent while the alert is active" do
+      expect(html).not_to include("closing-heading")
+    end
+
+    # Порожній `resolver` — не «невідомо хто»: так закривають свіпи, і людини за рядком немає.
+    it "names the system when no person closed it, with the reason it left" do
+      closing = closing_of(resolution_log: [ { "key" => "gateway_returned", "params" => { "uid" => "SNET-Q-00000001", "seen_at" => "2026-08-24T09:00:00Z" } } ])
+
+      expect(closing.text).to include("System", "Queen SNET-Q-00000001 is back on the air")
+    end
+
+    # Закриває й адмін платформи, що перемкнувся в чужу організацію: імʼя — так, його адреса — ні.
+    it "never prints the address of a person from another organization" do
+      stranger = build_stubbed(:user, :super_admin, first_name: nil, last_name: nil)
+
+      expect(closing_of(resolver: stranger).text).to include("Unknown")
+      expect(closing_of(resolver: stranger).text).not_to include(stranger.email_address)
     end
   end
 

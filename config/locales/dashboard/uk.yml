@@ -5,6 +5,7 @@ uk:
       maintenance: "🔧 %{action}: виконавець %{user}"
       system_pulse: "● Виявлено пульс системи"
       threat: "⚠ Загроза: %{type} в %{cluster}"
+      threat_closed: "✓ Закрито: %{type} в %{cluster}"
       unknown_cluster: Невідомо
     home:
       feed:

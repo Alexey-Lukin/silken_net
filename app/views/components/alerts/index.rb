@@ -97,6 +97,12 @@ module Alerts
               class: filter_link_classes
             ) { t("alerts.index.filter_#{s}") }
           end
+          # Єдиний вхід до закритих: помилково погашену тривогу інакше не знайти.
+          a(
+            href: alerts_path(**@filters, status: "resolved"),
+            aria_current: (@filters[:status] == "resolved" ? "true" : nil),
+            class: filter_link_classes
+          ) { t(".filter_closed") }
         end
       end
     end

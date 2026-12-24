@@ -4,6 +4,7 @@ lt:
     index:
       clear_filter: Rodyti visus aktyvius
       filter_all: visi
+      filter_closed: uždaryti
       filter_critical: kritinis
       filter_low: žemas
       filter_medium: vidutinis
@@ -86,6 +87,9 @@ lt:
         since: nuo %{at}
         title: Atsakingas
         unassigned: Įspėjimo dar niekas nepaėmė
+      closing:
+        system: Sistema
+        title: Uždarymas
       location:
         coordinates: Koordinatės
         node: Mazgas

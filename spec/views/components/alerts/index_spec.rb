@@ -128,7 +128,7 @@ RSpec.describe Alerts::Index do
       )
 
       expect(doc.at_css("a[rel=next]")["href"]).to eq("/alerts?page=2&severity=critical&status=resolved")
-      expect(doc.css("a[aria-current]").map { |link| link.text.strip }).to eq([ "critical" ])
+      expect(doc.css("a[aria-current]").map { |link| link.text.strip }).to eq([ "critical", "closed" ])
       expect(doc.text).to include("Filtered view")
     end
 
