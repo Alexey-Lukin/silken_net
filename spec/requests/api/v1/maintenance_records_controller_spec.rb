@@ -2,6 +2,8 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+# Гем підвантажує сервіс лише з `storage.yml`, а в тестах там Disk.
+require "active_storage/service/mirror_service"
 
 RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
   let(:organization) { create(:organization) }
@@ -367,13 +369,24 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
 
   # 🔴 Redis відмовив у мить подання: рядок уже закомічено, тож 500 означав би другий запис про ту
   # саму роботу. З фото черг дві — зцілення ставимо ми, аналіз і дзеркало кадру ставить гем.
+  #
+  # Сервіс — Mirror, як у production (`production_mirror`), а не Disk сюїти: він кладе файл в основне
+  # сховище й тут же ставить джобу дзеркала, тож мовчання Redis прилітає ще з ВАНТАЖЕННЯ, до рядка.
   describe "a queue outage does not hide a saved record from the forester" do
     let(:html_headers) { headers.merge("Accept" => "text/html") }
-    let(:photo) { Rack::Test::UploadedFile.new(StringIO.new("field photo"), "image/jpeg", original_filename: "f.jpg") }
+
+    def photo(name = "f.jpg", bytes = "field photo")
+      Rack::Test::UploadedFile.new(StringIO.new(bytes), "image/jpeg", original_filename: name)
+    end
 
     before do
+      disk = ActiveStorage::Blob.service
+      mirror = ActiveStorage::Service::MirrorService.new(primary: disk, mirrors: [ disk ])
+      allow_any_instance_of(ActiveStorage::Blob).to receive(:service).and_return(mirror)
+      [ ActiveStorage::MirrorJob, ActiveStorage::AnalyzeJob ].each do |job|
+        allow(job).to receive(:perform_later).and_raise(RedisClient::CannotConnectError)
+      end
       allow(EcosystemHealingWorker).to receive(:perform_async).and_raise(RedisClient::CannotConnectError)
-      allow(ActiveStorage::AnalyzeJob).to receive(:perform_later).and_raise(RedisClient::CannotConnectError)
     end
 
     it "answers a submitted repair with its page, one record and the healing mark" do
@@ -381,13 +394,13 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
         post "/maintenance_records", headers: html_headers, params: {
           maintenance_record: { maintainable_type: "Tree", maintainable_id: own_tree.id, action_type: "repair",
                                 performed_at: 1.hour.ago.iso8601, notes: "Sensor pod reseated after the storm.",
-                                photos: [ photo ] }
+                                photos: [ photo("before.jpg", "before"), photo("after.jpg", "after") ] }
         }
       }.to change(MaintenanceRecord, :count).by(1)
 
       record = MaintenanceRecord.last
       expect(response).to redirect_to("/maintenance_records/#{record.id}")
-      expect(record.photos.count).to eq(1)
+      expect(record.photos.blobs.map(&:download)).to contain_exactly("before", "after")
       expect(record.healing_pending).to be(true)
     end
 

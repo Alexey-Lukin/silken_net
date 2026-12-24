@@ -497,7 +497,13 @@ end
   # після коміту. `pending_uploads` — не публічний API: зміну в гемі ловить request-спека.
   def upload_pending_photos
     uploads = attachment_changes["photos"].try(:pending_uploads) || []
-    uploads.each(&:upload)
+    uploads.each do |photo|
+      photo.upload
+    rescue RedisClient::Error => e
+      # Файл ПРИЙНЯТО: Mirror-сервіс production кладе його в основне сховище й лише тоді ставить джобу
+      # дзеркала — мовчав Redis, а не сховище. Другу спробу дзеркала робить саме вкладення після коміту.
+      Rails.logger.warn "🪞 [SEC.28] Фото у сховищі, джобу дзеркала не поставлено (#{e.class}: #{e.message})."
+    end
     uploads.clear
     true
   rescue StandardError => e
