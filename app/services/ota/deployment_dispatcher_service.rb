@@ -19,7 +19,7 @@ module Ota
     # кампанія висіла б до сторожа, тож відхиляємо її ДО burn.
     QUEEN_MAX_BYTECODE_CHUNKS = 2
 
-    # [FW.67] Дзеркало стелі збирання Солдата: `ota_buffer[1024]` (firmware/soldier/main.c)
+    # [FW.67] Дзеркало стелі збирання Солдата: `ota_buffer[1024]` (firmware/soldier/ota_assembly.h)
     # бере LoRa-чанк, лише коли offset + 11 ≤ 1024, — щонайбільше 93 чанки (тіло ≤ 1 019 Б).
     # Понад — хвіст мовчки відкидається, збирання стає на 93 і печатку не перевіряють ніколи.
     SOLDIER_OTA_BUFFER_BYTES = 1024

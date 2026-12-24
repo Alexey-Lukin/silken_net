@@ -550,7 +550,7 @@ log.update!(lorenz_state_(x|y|z): Attractor.as_rtc_state(x_f, y_f, z_f),
 | Firmware (дріт) | `firmware/common/ota_seal_wire.h` | константи трейлера + `Ota_Seal_Parse_Chunk` — одна копія для Королеви й Солдата, pure, без криптографії |
 | Firmware (перевірка) | `firmware/common/ota_seal.h` | `Ota_Seal_Verify` (Monocypher: стрімінговий SHA-512 → `crypto_eddsa_reduce` → `crypto_eddsa_check_equation`, без копії тіла) · `Ota_Seal_Try_Finalize` (вердикт WAIT·APPLY·REJECT) |
 | Firmware Queen | `firmware/queen/ota_window.h` · `main.c` | сліпий гонець: `pending_ota_seal_chunks[7][16]`, ready-mask `OTA_SEAL_ALL_RECEIVED` = `0x7F`; один блок на рефлекс-постріл після почутого uplink'у (FW.27-B, duty-лімітер FW.61), трейлер тримається до світанку наступної кампанії, а недобране Солдат перепитує сентинелом `0x55` ([`FW.68`](00_07_Action_Plan_Tracker)); криптографії не включає |
-| Firmware Soldier | `firmware/soldier/main.c` | `Load_Ota_Seal_Pubkey` (Protected Flash `0x0803E800`, magic `"KPUB"`, ненульовий ключ, інакше `ota_seal_pubkey_valid=0` → fail-closed) · `Ota_Seal_Parse_Chunk` / `Ota_Seal_Try_Finalize` з обох RX-гілок (тіло `0x99` / печатка `0x9B`) |
+| Firmware Soldier | `firmware/soldier/ota_assembly.h` · `main.c` | збирання тіла `0x99` і печатки `0x9B` з вердиктом після кожного нового слова (`Soldier_Ota_Accept` → `Ota_Seal_Parse_Chunk` / `Ota_Seal_Try_Finalize`), чужа кампанія, свіжість SEC.20 і зойк `0x55`; у `main.c` — `Load_Ota_Seal_Pubkey` (Protected Flash `0x0803E800`, magic `"KPUB"`, ненульовий ключ, інакше `ota_seal_pubkey_valid=0` → fail-closed) і руки APPLY |
 | Factory | `FactoryFlashing::CommandBuilder` · `Session` · `SecureElementProvisioner` | сторінка 125: `KPUB`-блок (magic `0x4B505542` + 8 слів публічного ключа) на місці колишнього `KOTA`; `Session` тягне `OtaSealKeyService.public_key_hex_for`; SE Slot 3 (superseded Гілка B) — той самий публічний ключ |
 | Backend specs | `spec/services/ota_seal_key_service_spec.rb` · `ota_packager_service_spec.rb` · `spec/integration/ota_firmware_flow_spec.rb` · factory-специ | золотий вектор · детермінізм повторного пакування (байт-у-байт) · relabel / truncation / tamper / чужий кластер → `Ed25519::VerifyError` · маніфест · KPUB-транскрипт |
 | Firmware host-tests | `firmware/test/test_ota_seal.c` · `test_soldier_logic.c` · `test_queen_logic.c` | золотий вектор Ruby перевіряють прошивка, Monocypher і OpenSSL · стрімінг ≡ `crypto_ed25519_check` · кожен змінений вхід ламає перевірку · збирання 7 блоків (поза порядком, дублікат, seg 6 = 9 Б, криві блоки) · `Ota_Seal_Try_Finalize` APPLY·WAIT·REJECT · реле Королеви 7 блоків, FW.52б воскресіння рівно на сьомому |
@@ -649,7 +649,7 @@ seal   = sk.sign(seal_message(padded_bytecode, firmware.id, lora_total_chunks)) 
 
 ### Dual-Gate Verification — Soldier перед Flash write
 
-Магічний marker `0x45544952` (`"RITE"` LE) — **необхідний, але недостатній**: підтверджує формат, не походження. Печатка — **достатня**, але дорожча. Вердикт — pure-функція `Ota_Seal_Try_Finalize` (`common/ota_seal.h`; host-тести кличуть той самий код, що вшито в Солдата), яку кличуть **обидві** RX-гілки (`0x99` тіло / `0x9B` печатка), бо печатка приходить ПІСЛЯ тіла:
+Магічний marker `0x45544952` (`"RITE"` LE) — **необхідний, але недостатній**: підтверджує формат, не походження. Печатка — **достатня**, але дорожча. Вердикт — pure-функція `Ota_Seal_Try_Finalize` (`common/ota_seal.h`; host-тести кличуть той самий код, що вшито в Солдата), і збирання (`Soldier_Ota_Accept`, `firmware/soldier/ota_assembly.h`) питає його після кожного нового слова — тіла `0x99` чи печатки `0x9B`: останнім може прийти будь-яке з двох:
 
 ```
 Ota_Seal_Try_Finalize(buf, bytes_received, chunks_received, total_chunks,
@@ -662,10 +662,10 @@ Ota_Seal_Try_Finalize(buf, bytes_received, chunks_received, total_chunks,
   6. Ota_Seal_Verify(pubkey, sig, buf, data_len,
                      version_be ‖ total_be)         → APPLY | REJECT  (брама 2)
 
-Викликач (обидві гілки):
-  APPLY  → Ota_Version_Is_Fresh (SEC.20; інакше REJECT) → Write_OTA_Contract_To_Flash (до 3 записів)
-           → Ota_Version_Commit → NVIC_SystemReset
+Soldier_Ota_Accept:
+  APPLY  → Ota_Version_Is_Fresh (SEC.20; інакше REJECT)
   REJECT → buf[0..3]=0 (жертовний magic-wipe); Reset_Ota_Assembly()
+main.c на APPLY: Write_OTA_Contract_To_Flash (до 3 записів) → Ota_Version_Commit → NVIC_SystemReset
   WAIT   → нічого (тіло зібране, печатка ще летить — або навпаки)
 ```
 
@@ -710,7 +710,7 @@ Ota_Seal_Try_Finalize(buf, bytes_received, chunks_received, total_chunks,
 
 ### Test Coverage — ✅
 - **Backend:** `ota_seal_key_service_spec` (формула HKDF, детермінізм, ізоляція кластерів, SEC.11, публічний ключ) · `ota_packager_service_spec` (золотий вектор, повторний `prepare` байт-у-байт, relabel/truncation/tamper, 7 блоків, маніфест) · `spec/integration/ota_firmware_flow_spec.rb` (трейлер → печатка → публічний ключ кластера приймає; підмінене тіло, чужа версія, обрізання, чужий кластер — ні)
-- **Firmware:** `test_ota_seal.c` (золотий вектор Ruby перевіряють прошивка, Monocypher і OpenSSL; кожен змінений вхід ламає перевірку; OpenSSL ≡ Monocypher у ключах і підписах; стрімінг ≡ `crypto_ed25519_check`) · `test_soldier_logic.c` (збирання трейлера, `Ota_Seal_Try_Finalize` APPLY·WAIT·REJECT) · `test_queen_logic.c` (реле 7 блоків, FW.52б воскресіння на сьомому)
+- **Firmware:** `test_ota_seal.c` (золотий вектор Ruby перевіряють прошивка, Monocypher і OpenSSL; кожен змінений вхід ламає перевірку; OpenSSL ≡ Monocypher у ключах і підписах; стрімінг ≡ `crypto_ed25519_check`) · `test_soldier_logic.c` (збирання трейлера, `Ota_Seal_Try_Finalize` APPLY·WAIT·REJECT; кампанія наскрізь на справжньому `soldier/ota_assembly.h` — будь-який порядок, replay, чужа кампанія, відмова без сліду) · `test_queen_logic.c` (реле 7 блоків, FW.52б воскресіння на сьомому)
 - **Шов фабрика → Flash → прошивка** — той самий золотий ключ з обох мов: деривація Ruby → слова фабрики → розпак читачем слота `Flash_Key_Read_Bytes` (старшим байтом уперед, FW.30) → перевірка Ruby-печатки (`test_ota_seal.c` ⟷ `command_builder_spec`).
 - **Золотий вектор** (master `"silken-fw23-golden-master-key"`, кластер `"cluster-golden-1"`) — один на обидві мови: міняєш формат повідомлення чи деривацію → перегенеровуєш у ОБОХ (`ota_packager_service_spec` ⟷ `test_ota_seal.c`). Мутаційно перевірено (2026-10-06): прибраний `version_id` у підписаному (Ruby) і нехешований суфікс (C) — обидва червоні.
 

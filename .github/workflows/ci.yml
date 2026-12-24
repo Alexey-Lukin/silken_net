@@ -172,7 +172,7 @@ jobs:
               - 'firmware/queen/main.c'
               - 'firmware/queen/ota_window.h'
               - 'firmware/queen/sim7070_coap.h'
-              - 'firmware/soldier/main.c'
+              - 'firmware/soldier/ota_assembly.h'
               - 'firmware/test/test_ccm.c'
               - 'firmware/test/test_soldier_logic.c'
               - 'tools/in_silico/conda-lock.yml'

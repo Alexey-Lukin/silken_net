@@ -71,9 +71,9 @@ _Static_assert((OTA_REREQUEST_SILENT_WAKEUPS << OTA_REREQUEST_BACKOFF_MAX) <= 25
                "найдовша пауза мусить влазити в uint8_t лічильника тиші");
 
 /* Епілог вуха Фази 4.5: якщо є що перепитувати і Королеву вже чули, ця тиха ніч
- * іде в лічильник; 1 — час зойкнути. Лічильник у нуль скидає ВИКЛИКАЧ, коли зойк
- * справді відлетів, а новий блок (тіла чи печатки) — у гілці прийому; він же гасить
- * відступ `backoff` (OTA_REREQUEST_BACKOFF_MAX). */
+ * іде в лічильник; 1 — час зойкнути. Лічильник у нуль скидає ВИКЛИКАЧ разом із готовим
+ * зойком, а новий блок (тіла чи печатки) — на прийомі; він же гасить відступ `backoff`
+ * (OTA_REREQUEST_BACKOFF_MAX). Обидва — firmware/soldier/ota_assembly.h. */
 static inline uint8_t Ota_Req_Silence_Due(OtaReqKind kind, uint8_t heard_before,
                                           uint8_t *silent_wakeups, uint8_t backoff)
 {

@@ -128,7 +128,8 @@ soldier: $(BINDIR)/test_soldier
 # вирок зі стиранням · запис біта · межа · застосування OTA · рятівник PVD · [SEC.21] слід канарки й
 # постріл 0x57 одразу за джитером із негайним записом залишку · [FW.1 · FW.2 (в)] ключі на старті: порядок (KEYB — після
 # KEYL, бо відступає на нього; MX_CRYP_Init — після всіх і на KEYB) і тіла завантажувачів, тобто котрий слот і що робить порожній
-# (сам читач — flash_keys.h, його судить тест) · [FW.2 I-HW] сторожа межі FC одразу
+# (сам читач — flash_keys.h, його судить тест) · [FW.23 · FW.27-B] кадр OTA веде у збирання (ota_assembly.h, судить тест),
+# а APPLY — запис, приплив, скид саме в цьому порядку; зойк — між кінцем прийому й сном · [FW.2 I-HW] сторожа межі FC одразу
 # перед пакуванням обох CCM-кадрів, телеметрії й паніки (третій кадр приходить сюди разом зі своєю). Тож «#if 0», «if (0)» чи
 # перестановка всередині червоніють; вимкнений цілком блок разом із якорями — ні. Змінив такий рядок
 # свідомо — онови послідовність тим самим комітом.
@@ -138,7 +139,7 @@ soldier: $(BINDIR)/test_soldier
 # виклику функції, яка сама передає (така одна — паніка, без викликача), він не бачить.
 # Стеля: текст. Що біт переживає скид, каже RM0461 §2.3 (SRAM «Retained» за SRAM_RST = 1); сам біт — стенд (RUNBOOK 2.5).
 	@awk 'function need(n, s,   k, p, r) { r = all; k = 0; while ((p = index(r, "\n" s "\n")) > 0) { k++; r = substr(r, p + length(s) + 1) } \
-	    if (k != n) { print "FAIL [SEC.20 · SEC.21 · FW.1 · FW.2]: у main.c " k " (очікувано " n ") входжень рядків «" s "»"; bad = 1 } } \
+	    if (k != n) { print "FAIL [SEC.20 · SEC.21 · FW.1 · FW.2 · FW.23]: у main.c " k " (очікувано " n ") входжень рядків «" s "»"; bad = 1 } } \
 	  BEGIN { all = "\n" } \
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
 	  c == "" { next } \
@@ -167,6 +168,8 @@ soldier: $(BINDIR)/test_soldier
 	        need(1, "SET_BIT(PWR->CR1, PWR_CR1_DBP);\nTAMP->BKP0R |= CANARY_SHOTS_DR0_BITS;\nNVIC_SystemReset();"); need(1, ".canary_shots = canary_evt_shots,"); \
 	        need(1, "HAL_Delay(random_jitter % TX_JITTER_MAX_MS);\n}\nif (canary_evt_shots > 0u) {\nuint8_t evt_plain[DEVICE_EVT_PACKET_SIZE];\nDevice_Event_Build(evt_plain, tree_did, DEVICE_EVT_CANARY_TRIP, 0u,\n(uint16_t)(CANARY_SHOTS_FULL + 1u - canary_evt_shots),\nvcap_voltage);\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)evt_plain, 4, (uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));\ncanary_evt_shots--;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());\n}\nif (has_mesh_relay) {"); \
 	        need(1, "wakeups_since_sync_request = 0;\nsync_request_ever = 1;\n}\n}\nif (vcap_voltage > VCAP_LISTEN_THRESHOLD) {"); \
+	        need(1, "if (decrypted_rx_payload[0] == OTA_MARKER || decrypted_rx_payload[0] == OTA_SEAL_MARKER) {\nuint16_t data_len = 0;\nif (Soldier_Ota_Accept(decrypted_rx_payload, incoming_lora_size, HAL_GetTick(),\n&soldier_kv, soldier_kv_mounted, &data_len) == OTA_FINALIZE_APPLY) {\nWrite_OTA_Contract_To_Flash(ota_buffer, data_len, received_ota_version);\nOta_Version_Commit(&soldier_kv, soldier_kv_mounted, received_ota_version);\nNVIC_SystemReset();\n}\n}"); \
+	        need(1, "Radio.Standby();\nuint8_t req_payload[OTA_REQ_PACKET_SIZE] = {0};\nif (Soldier_Ota_Silent_Wakeup(tree_did, req_payload)) {\nuint8_t encrypted_req[OTA_REQ_PACKET_SIZE] = {0};\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)req_payload, 4,\n(uint32_t*)encrypted_req, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_req, OTA_REQ_PACKET_SIZE,\nLORA_PHY_PREAMBLE_SYMBOLS));\n}\n}\nphase5_kenosis:"); \
 	        need(1, "Load_AES_Key();\nLoad_Broadcast_Key();\n#if !FW2_CCM_ENABLED\nLoad_Lorenz_Seed();\n#endif\nLoad_Ota_Seal_Pubkey();\nLoad_Node_Role();\nMX_CRYP_Init();"); \
 	        need(1, "static void MX_CRYP_Init(void)\n{\nhcryp.Instance = AES;\n(void)Silken_Ecb128_Init(&hcryp, bcast_key);\n}"); \
 	        need(1, "static void Load_AES_Key(void)\n{\nif (!Flash_Key_Read((const uint32_t *)FLASH_KEY_ADDR, FLASH_KEY_MAGIC, aes_key, FLASH_KEY_WORDS)) Error_Handler();\n}"); \
@@ -629,8 +632,9 @@ $(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../co
                      ../queen/ota_rerequest_table.h ../common/ota_rerequest_wire.h ../queen/ota_sha_guard.h
 	$(CC) $(CFLAGS) -o $@ test_queen_logic.c
 
-$(BINDIR)/test_soldier: test_soldier_logic.c hal_mock.h ../common/flash_keys.h ../common/ema_filter.h ../common/soldier_dr0.h ../common/contract_guard.h ../common/reset_cause.h ../common/standby_wake.h ../common/lorenz_seed.h ../common/silken_sha256.h ../common/silken_crc.h ../common/adc_convert.h ../common/wall_time.h ../common/beacon_dedup.h ../common/tx_defer.h ../common/acoustic_ledger.h ../common/ota_seal.h ../common/ota_seal_wire.h ../common/ota_rerequest_wire.h $(MONOCYPHER_C)
-	$(CC) $(CFLAGS) $(MONOCYPHER_INC) -o $@ test_soldier_logic.c $(MONOCYPHER_C)
+$(BINDIR)/test_soldier: test_soldier_logic.c hal_mock.h ../common/flash_keys.h ../common/ema_filter.h ../common/soldier_dr0.h ../common/contract_guard.h ../common/reset_cause.h ../common/standby_wake.h ../common/lorenz_seed.h ../common/silken_sha256.h ../common/silken_crc.h ../common/adc_convert.h ../common/wall_time.h ../common/beacon_dedup.h ../common/tx_defer.h ../common/acoustic_ledger.h ../common/ota_seal.h ../common/ota_seal_wire.h ../common/ota_rerequest_wire.h \
+                       ../soldier/ota_assembly.h ../soldier/did_derive.h ../common/ota_antirollback.h ../common/flash_kv.h ../common/flash_kv.c $(MONOCYPHER_C)
+	$(CC) $(CFLAGS) $(MONOCYPHER_INC) -o $@ test_soldier_logic.c ../common/flash_kv.c $(MONOCYPHER_C)
 
 # [FW.23] Ed25519-печатка OTA — паритет поза Monocypher: золотий вектор Ruby-пакувальника,
 # OpenSSL як незалежний підписувач/перевіряльник, стрімінг ≡ crypto_ed25519_check.

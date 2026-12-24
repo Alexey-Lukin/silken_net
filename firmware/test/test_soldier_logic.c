@@ -21,14 +21,13 @@
 #include "../common/mpu_regions.h" /* [SEC.21] MPU region-math (draft, pure-half) */
 #include "../common/device_event.h" /* [SEC.21] uplink 0x57 device-event пакувальник */
 #include "../common/flash_keys.h" /* слоти ключів Protected Flash і їхній читач — ті самі, що в обох main.c */
+#include "../soldier/ota_assembly.h" /* збирання OTA разом зі станом — той самий код, що в main.c */
 
 /* ════════════════════════════════════════════════════════════════════
  * CONSTANTS (from soldier/main.c)
  * ════════════════════════════════════════════════════════════════════ */
 #define MRUBY_CONTRACT_FLASH_ADDR  0x0803F000
 #define MESH_DID_CACHE_SIZE        3  /* [FW.21] 3 slots; DR8/DR9/DR11 mesh, DR10/DR12 EMA */
-#define OTA_BUFFER_SIZE            1024
-#define OTA_CHUNK_MAP_SIZE         256
 #define PANIC_FLAG_BIT             0x80  /* [FW.29] Bit 7 of StatusByte: panic flag */
 
 /* [SEC.11 / FW.30] K_seed (same as in soldier/main.c) */
@@ -211,119 +210,6 @@ static MeshRelayResult Mesh_Relay_Decision(
     if (incoming_did == own_did) return MESH_RELAY_OWN_ECHO;
     if (Mesh_DID_Is_Known(incoming_did)) return MESH_RELAY_KNOWN;
     return MESH_RELAY_OK;
-}
-
-/* ---------- OTA assembly with CRC32 verification ---------- */
-static uint8_t  ota_buffer[OTA_BUFFER_SIZE];
-static uint16_t ota_bytes_received = 0;
-static uint16_t ota_total_chunks = 0;
-static uint16_t ota_chunks_received = 0;
-static uint8_t  ota_chunk_received[OTA_CHUNK_MAP_SIZE];
-
-/* [FW.53] Campaign-change deadlock guard (mirrors soldier/main.c):
- * a dead half-assembled campaign must not block a live one forever. */
-#define OTA_MISMATCH_RESET_THRESHOLD 3
-static uint8_t ota_total_mismatch_streak = 0;
-
-static void OTA_Init(void)
-{
-    memset(ota_buffer, 0, sizeof(ota_buffer));
-    memset(ota_chunk_received, 0, sizeof(ota_chunk_received));
-    ota_bytes_received = 0;
-    ota_total_chunks = 0;
-    ota_chunks_received = 0;
-    ota_total_mismatch_streak = 0;
-}
-
-/* CRC32 (ISO 3309 / ITU-T V.42) — software implementation for OTA integrity.
- * [FIX: Risk 2] This must be checked before Write_OTA_Contract_To_Flash. */
-static uint32_t CRC32_Calculate(const uint8_t* data, uint16_t length)
-{
-    uint32_t crc = 0xFFFFFFFF;
-    for (uint16_t i = 0; i < length; i++) {
-        crc ^= data[i];
-        for (uint8_t bit = 0; bit < 8; bit++) {
-            if (crc & 1)
-                crc = (crc >> 1) ^ 0xEDB88320;
-            else
-                crc >>= 1;
-        }
-    }
-    return ~crc;
-}
-
-/* Process a single OTA chunk. Returns:
- *  0 = chunk stored successfully
- *  1 = duplicate chunk (ignored)
- *  2 = out-of-bounds (buffer overflow protection)
- *  3 = all chunks complete (ready for flash)
- *  4 = campaign change detected — stale assembly state wiped [FW.53]
- *
- * [FIX: AUDIT] Added bounds checks for chunk_idx, offset, and chunk_size. */
-static uint8_t OTA_Process_Chunk(const uint8_t* decrypted, uint16_t payload_size)
-{
-    if (payload_size < 6) return 2; /* [FIX] minimum: 5-byte header + 1 byte data */
-
-    uint16_t chunk_idx    = ((uint16_t)decrypted[1] << 8) | decrypted[2];
-    uint16_t total_chunks = ((uint16_t)decrypted[3] << 8) | decrypted[4];
-    uint8_t  chunk_size   = (uint8_t)(payload_size - 5);
-
-    /* [FIX: AUDIT] Validate chunk_size won't underflow (payload_size >= 5 checked above) */
-    if (chunk_size == 0) return 2;
-
-    /* [FIX: AUDIT] Bounds: chunk_idx must fit in dedup bitmap */
-    if (chunk_idx >= OTA_CHUNK_MAP_SIZE) return 2;
-
-    /* [FIX: AUDIT] Prevent ota_total_chunks from being set to wildly different values.
-     * [FW.53] ...but a dead campaign must not block a live one:
-     * N consecutive foreign totals → wipe the stale half-assembly (mirrors main.c). */
-    if (ota_total_chunks != 0 && total_chunks != ota_total_chunks) {
-        if (++ota_total_mismatch_streak >= OTA_MISMATCH_RESET_THRESHOLD) {
-            memset(ota_buffer, 0, sizeof(ota_buffer));
-            memset(ota_chunk_received, 0, sizeof(ota_chunk_received));
-            ota_bytes_received = 0;
-            ota_total_chunks = 0;
-            ota_chunks_received = 0;
-            ota_total_mismatch_streak = 0;
-            return 4;
-        }
-        return 2;
-    }
-    ota_total_mismatch_streak = 0;
-    ota_total_chunks = total_chunks;
-
-    /* [FIX: AUDIT] Duplicate detection */
-    if (ota_chunk_received[chunk_idx]) return 1;
-
-    /* [FIX: AUDIT CRITICAL] Buffer overflow protection:
-     * offset = chunk_idx * chunk_size can exceed OTA_BUFFER_SIZE */
-    uint32_t offset = (uint32_t)chunk_idx * (uint32_t)chunk_size;
-    if (offset + chunk_size > OTA_BUFFER_SIZE) return 2;
-
-    memcpy(&ota_buffer[offset], &decrypted[5], chunk_size);
-    ota_chunk_received[chunk_idx] = 1;
-    ota_chunks_received++;
-    ota_bytes_received += chunk_size;
-
-    if (ota_chunks_received >= ota_total_chunks) return 3; /* Complete */
-    return 0;
-}
-
-/* Verify OTA integrity before flash write.
- * Expected CRC32 is appended as last 4 bytes of the OTA payload.
- * [FIX: Risk 2 — OTA Integrity Gap] */
-static uint8_t OTA_Verify_CRC(uint16_t total_size)
-{
-    if (total_size < 5) return 0; /* Too small to contain CRC + data */
-
-    uint16_t data_size = total_size - 4;
-    uint32_t expected_crc = ((uint32_t)ota_buffer[data_size] << 24) |
-                            ((uint32_t)ota_buffer[data_size + 1] << 16) |
-                            ((uint32_t)ota_buffer[data_size + 2] << 8)  |
-                            (uint32_t)ota_buffer[data_size + 3];
-
-    uint32_t actual_crc = CRC32_Calculate(ota_buffer, data_size);
-    return (actual_crc == expected_crc) ? 1 : 0;
 }
 
 /* ---------- Bio-contract byte packing/unpacking ---------- */
@@ -622,110 +508,16 @@ TEST(test_mesh_relay_ttl_decrement) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * 4. OTA ASSEMBLY TESTS
+ * 5. CRC32 (збирання OTA — розділ 16, поруч із печаткою)
  * ════════════════════════════════════════════════════════════════════ */
 
-TEST(test_ota_single_chunk) {
-    OTA_Init();
-    /* Fake OTA packet: marker + idx(0) + total(1) + 6 bytes data */
-    uint8_t pkt[16] = {0x99, 0x00, 0x00, 0x00, 0x01,
-                       0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0, 0, 0, 0, 0};
-    uint8_t r = OTA_Process_Chunk(pkt, 11); /* 5 header + 6 data */
-    ASSERT_EQ(r, 3); /* Complete */
-    ASSERT_EQ(ota_bytes_received, 6);
-    ASSERT_EQ(ota_buffer[0], 0xAA);
-}
-
-TEST(test_ota_multi_chunk_assembly) {
-    OTA_Init();
-    /* 2 chunks of 5 bytes each */
-    uint8_t pkt1[16] = {0x99, 0x00, 0x00, 0x00, 0x02,  1, 2, 3, 4, 5, 0,0,0,0,0,0};
-    uint8_t pkt2[16] = {0x99, 0x00, 0x01, 0x00, 0x02,  6, 7, 8, 9, 10, 0,0,0,0,0,0};
-
-    ASSERT_EQ(OTA_Process_Chunk(pkt1, 10), 0); /* Stored */
-    ASSERT_EQ(OTA_Process_Chunk(pkt2, 10), 3); /* Complete */
-
-    ASSERT_EQ(ota_buffer[0], 1);
-    ASSERT_EQ(ota_buffer[4], 5);
-    ASSERT_EQ(ota_buffer[5], 6);
-    ASSERT_EQ(ota_buffer[9], 10);
-}
-
-TEST(test_ota_duplicate_ignored) {
-    OTA_Init();
-    uint8_t pkt[16] = {0x99, 0x00, 0x00, 0x00, 0x02, 0xAA, 0,0,0,0,0,0,0,0,0,0};
-    ASSERT_EQ(OTA_Process_Chunk(pkt, 6), 0);
-    ASSERT_EQ(OTA_Process_Chunk(pkt, 6), 1); /* Duplicate */
-    ASSERT_EQ(ota_chunks_received, 1);        /* Counter NOT inflated */
-}
-
-TEST(test_ota_buffer_overflow_protection) {
-    OTA_Init();
-    /* chunk_idx=200, chunk_size=11 → offset=2200 > 1024 → reject */
-    uint8_t pkt[16] = {0x99, 0x00, 200, 0x01, 0x00,
-                       1,2,3,4,5,6,7,8,9,10,11};
-    ASSERT_EQ(OTA_Process_Chunk(pkt, 16), 2); /* Out of bounds */
-}
-
-TEST(test_ota_chunk_idx_exceeds_bitmap) {
-    OTA_Init();
-    /* chunk_idx=256 (== OTA_CHUNK_MAP_SIZE) → should be rejected */
-    uint8_t pkt[16] = {0x99, 0x01, 0x00, 0x02, 0x00, 0xAA, 0,0,0,0,0,0,0,0,0,0};
-    ASSERT_EQ(OTA_Process_Chunk(pkt, 6), 2);
-}
-
-TEST(test_ota_too_small_packet) {
-    OTA_Init();
-    /* Only 5 bytes = header only, no data */
-    uint8_t pkt[16] = {0x99, 0x00, 0x00, 0x00, 0x01};
-    ASSERT_EQ(OTA_Process_Chunk(pkt, 5), 2);
-}
-
-TEST(test_ota_total_chunks_mismatch) {
-    OTA_Init();
-    /* First chunk says total=2, second says total=5 → reject second */
-    uint8_t pkt1[16] = {0x99, 0x00, 0x00, 0x00, 0x02, 0xAA, 0,0,0,0,0,0,0,0,0,0};
-    uint8_t pkt2[16] = {0x99, 0x00, 0x01, 0x00, 0x05, 0xBB, 0,0,0,0,0,0,0,0,0,0};
-    ASSERT_EQ(OTA_Process_Chunk(pkt1, 6), 0);
-    ASSERT_EQ(OTA_Process_Chunk(pkt2, 6), 2); /* Mismatch */
-}
-
-/* [FW.53] Campaign-change deadlock: стара недозібрана кампанія
- * (total=2) не сміє блокувати нову (total=5) довіку. N поспіль чужих total →
- * жертовний reset; наступні чанки нової кампанії приймаються з чистого стану. */
-TEST(test_ota_campaign_change_resets_after_streak) {
-    OTA_Init();
-    uint8_t old_pkt[16] = {0x99, 0x00, 0x00, 0x00, 0x02, 0xAA, 0,0,0,0,0,0,0,0,0,0};
-    ASSERT_EQ(OTA_Process_Chunk(old_pkt, 6), 0);       /* Стара кампанія, чанк 0 з 2 */
-
-    uint8_t new_pkt[16] = {0x99, 0x00, 0x00, 0x00, 0x05, 0xBB, 0,0,0,0,0,0,0,0,0,0};
-    ASSERT_EQ(OTA_Process_Chunk(new_pkt, 6), 2);       /* mismatch #1 — ще терпимо */
-    ASSERT_EQ(OTA_Process_Chunk(new_pkt, 6), 2);       /* mismatch #2 */
-    ASSERT_EQ(OTA_Process_Chunk(new_pkt, 6), 4);       /* mismatch #3 → wipe */
-    ASSERT_EQ(ota_total_chunks, 0);                    /* Стан стерто */
-    ASSERT_EQ(ota_chunks_received, 0);
-
-    ASSERT_EQ(OTA_Process_Chunk(new_pkt, 6), 0);       /* Нова кампанія прийнята */
-    ASSERT_EQ(ota_total_chunks, 5);
-    ASSERT_EQ(ota_buffer[0], 0xBB);
-}
-
-/* [FW.53] Накопичений streak гаситься валідним чанком своєї
- * кампанії — поодинокі чужі пакети (sусідній кластер, ефірне сміття) не
- * повинні зрештою стерти живу збірку. */
-TEST(test_ota_mismatch_streak_clears_on_valid_chunk) {
-    OTA_Init();
-    uint8_t own0[16]    = {0x99, 0x00, 0x00, 0x00, 0x03, 0xAA, 0,0,0,0,0,0,0,0,0,0};
-    uint8_t own1[16]    = {0x99, 0x00, 0x01, 0x00, 0x03, 0xCC, 0,0,0,0,0,0,0,0,0,0};
-    uint8_t foreign[16] = {0x99, 0x00, 0x00, 0x00, 0x07, 0xBB, 0,0,0,0,0,0,0,0,0,0};
-
-    ASSERT_EQ(OTA_Process_Chunk(own0, 6), 0);
-    ASSERT_EQ(OTA_Process_Chunk(foreign, 6), 2);   /* streak = 1 */
-    ASSERT_EQ(OTA_Process_Chunk(foreign, 6), 2);   /* streak = 2 */
-    ASSERT_EQ(OTA_Process_Chunk(own1, 6), 0);      /* свій чанк → streak = 0 */
-    ASSERT_EQ(OTA_Process_Chunk(foreign, 6), 2);   /* знову 1, НЕ 3 → без wipe */
-    ASSERT_EQ(ota_total_chunks, 3);                /* Жива кампанія неторкана */
-    ASSERT_EQ(ota_chunks_received, 2);
+TEST(test_crc32_known_value) {
+    /* Крок, яким рахують і хвіст OTA, і сторінку контракту: ISO 3309, CRC32("123456789") = 0xCBF43926. */
+    static const uint8_t data[] = "123456789";
+    uint32_t crc = SILKEN_CRC32_INIT;
+    ASSERT_EQ((uint32_t)~crc, 0x00000000u);                       /* порожній потік */
+    for (int i = 0; i < 9; i++) crc = Silken_Crc32_Step(crc, data[i]);
+    ASSERT_EQ((uint32_t)~crc, 0xCBF43926u);
 }
 
 /* [FW.29] VM_ERROR wire-контракт: 0x60 = [panic:0|status:tamper|gp:0].
@@ -740,168 +532,6 @@ TEST(test_vm_error_wire_byte_is_tamper_with_zero_growth) {
     Unpack_BioContract(masked, &status_out, &gp_out);
     ASSERT_EQ(status_out, 3);                      /* tamper_detected */
     ASSERT_EQ(gp_out, 0);                          /* Жодної емісії за помилку VM */
-}
-
-/* ─── [FW.27 follow-up edge cases, 2026-05-03] ─────────────────────────
- * Сторожовий пес OTA-збірки повинен витримати реальні шуми ефіру:
- *   (a) Дублікат з ІНШИМ payload — anti-tamper guard. Зловмисник
- *       може спробувати переписати уже отриманий чанк іншим вмістом,
- *       сподіваючись що Солдат «оновиться». Production guard
- *       `!ota_chunk_received[chunk_idx]` (main.c — за символом, не за номером
- *       рядка: попереднє посилання вже вказувало не туди) це блокує —
- *       але донині не було тесту, який би перевіряв БАЙТНУ
- *       незмінність попередньо записаного payload'у.
- *   (b) STOP2 між OTA-чанками: bitmap-стан ota_chunk_received[]
- *       живе в SRAM і перетривати STOP2 (RAM зберігається). Тест
- *       симулює: chunk 0 → "сон" (no-op call sequence) → chunk 2 →
- *       "сон" → chunk 1; перевіряємо що counter та offsets коректні.
- *   (c) Bitmap full @ 72 chunks з ЧАСТКОВИМ паттерном missing —
- *       у `test_rereq_*` уже є full-missing і edge cases, але не
- *       partial pattern (e.g. missing chunks 17, 35, 71 з 72) — типова
- *       реальна картина після RF dead zone.
- * Cross-ref: docs/03_02 §5.1.3 (FW.27-B Magic Re-Request).
- * ─────────────────────────────────────────────────────────────────── */
-TEST(test_ota_duplicate_with_different_payload_preserves_original) {
-    OTA_Init();
-    /* First arrival: chunk_idx=0, total=2, data byte = 0xAA */
-    uint8_t pkt_orig[16] = {0x99, 0x00, 0x00, 0x00, 0x02, 0xAA, 0,0,0,0,0,0,0,0,0,0};
-    ASSERT_EQ(OTA_Process_Chunk(pkt_orig, 6), 0);
-    ASSERT_EQ(ota_buffer[0], 0xAA);
-
-    /* Second arrival: same chunk_idx=0 BUT different data byte = 0x55 (anti-tamper).
-     * Production guard !ota_chunk_received[chunk_idx] rejects → return code 1 (duplicate),
-     * AND original payload byte 0xAA must remain in ota_buffer[0]. */
-    uint8_t pkt_attack[16] = {0x99, 0x00, 0x00, 0x00, 0x02, 0x55, 0,0,0,0,0,0,0,0,0,0};
-    ASSERT_EQ(OTA_Process_Chunk(pkt_attack, 6), 1);  /* Duplicate flag */
-    ASSERT_EQ(ota_buffer[0], 0xAA);                  /* Original NOT overwritten */
-    ASSERT_EQ(ota_chunks_received, 1);               /* Counter NOT inflated */
-}
-
-TEST(test_ota_stop2_simulation_chunks_arrive_out_of_order) {
-    OTA_Init();
-    /* Soldier wakes, processes chunk 0; sleeps STOP2; wakes, processes chunk 2;
-     * sleeps STOP2; wakes, processes chunk 1 (last missing). Test simulates
-     * the dedup bitmap stability across discrete Process invocations.
-     * Each chunk has chunk_size=6 (so offsets are 0, 6, 12). */
-    uint8_t pkt0[11] = {0x99, 0x00, 0x00, 0x00, 0x03, 0x10,0x11,0x12,0x13,0x14,0x15};
-    uint8_t pkt2[11] = {0x99, 0x00, 0x02, 0x00, 0x03, 0x30,0x31,0x32,0x33,0x34,0x35};
-    uint8_t pkt1[11] = {0x99, 0x00, 0x01, 0x00, 0x03, 0x20,0x21,0x22,0x23,0x24,0x25};
-
-    ASSERT_EQ(OTA_Process_Chunk(pkt0, 11), 0); /* stored, !complete */
-    ASSERT_EQ(ota_chunks_received, 1);
-    /* simulated STOP2 — no state mutation expected */
-    ASSERT_EQ(OTA_Process_Chunk(pkt2, 11), 0); /* stored at offset 12 */
-    ASSERT_EQ(ota_chunks_received, 2);
-    /* simulated STOP2 again */
-    ASSERT_EQ(OTA_Process_Chunk(pkt1, 11), 3); /* stored at offset 6, COMPLETE */
-    ASSERT_EQ(ota_chunks_received, 3);
-
-    /* Verify byte-level integrity of all three chunks at correct offsets */
-    ASSERT_EQ(ota_buffer[0],  0x10);
-    ASSERT_EQ(ota_buffer[5],  0x15);
-    ASSERT_EQ(ota_buffer[6],  0x20);  /* chunk 1 at offset 6 */
-    ASSERT_EQ(ota_buffer[11], 0x25);
-    ASSERT_EQ(ota_buffer[12], 0x30);  /* chunk 2 at offset 12 */
-    ASSERT_EQ(ota_buffer[17], 0x35);
-}
-
-TEST(test_ota_stop2_simulation_duplicate_after_sleep_still_rejected) {
-    /* Дедуп через сон (у межах одного збирання — не транспортний анти-повтор,
-     * якого OTA-кадри не мають): chunk прийшов, sleep, той самий chunk прийшов
-     * знов (наприклад, Queen reflex shot повторив бо ми не ACK'нули). */
-    OTA_Init();
-    uint8_t pkt[11] = {0x99, 0x00, 0x00, 0x00, 0x02, 0xAA,0xBB,0xCC,0xDD,0xEE,0xFF};
-    ASSERT_EQ(OTA_Process_Chunk(pkt, 11), 0);
-    ASSERT_EQ(ota_chunks_received, 1);
-    /* sleep cycle simulated */
-    ASSERT_EQ(OTA_Process_Chunk(pkt, 11), 1);  /* Still detected as dup */
-    ASSERT_EQ(ota_chunks_received, 1);          /* No double-count */
-    /* All bytes from original arrival intact */
-    ASSERT_EQ(ota_buffer[0], 0xAA);
-    ASSERT_EQ(ota_buffer[5], 0xFF);
-}
-
-TEST(test_ota_total_chunks_zero_rejected) {
-    /* Edge case: malformed packet declaring total_chunks=0. The dedup
-     * `!ota_chunk_received[0]` would pass, but completion check
-     * `>= ota_total_chunks=0` fires immediately → return 3 (complete)
-     * with zero data — which is wrong. Test pins the current behaviour
-     * for regression detection. Production code path: such a packet
-     * would never pass the seal dual-gate (FW.23) since OTA total
-     * chunks are part of the Ed25519-signed message — defence-in-depth. */
-    OTA_Init();
-    uint8_t pkt[16] = {0x99, 0x00, 0x00, 0x00, 0x00, 0xAA, 0,0,0,0,0,0,0,0,0,0};
-    /* Production OTA_Process_Chunk sets ota_total_chunks=0, increments
-     * received to 1, then checks `received(1) >= total(0)` → true → returns 3.
-     * This is benign: completion handler verifies CRC32 over actual bytes,
-     * which would fail on zero-length data → no flash write. */
-    uint8_t rc = OTA_Process_Chunk(pkt, 6);
-    ASSERT_TRUE(rc == 3 || rc == 2);  /* either complete-degenerate or rejected */
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * 5. CRC32 TESTS
- * ════════════════════════════════════════════════════════════════════ */
-
-TEST(test_crc32_empty) {
-    uint32_t crc = CRC32_Calculate(NULL, 0);
-    /* CRC32 of empty data = 0x00000000 */
-    ASSERT_EQ(crc, (long long)0x00000000);
-}
-
-TEST(test_crc32_known_value) {
-    /* CRC32("123456789") = 0xCBF43926 */
-    const uint8_t data[] = "123456789";
-    uint32_t crc = CRC32_Calculate(data, 9);
-    ASSERT_EQ(crc, (long long)0xCBF43926);
-}
-
-TEST(test_crc32_deterministic) {
-    uint8_t data[] = {0x52, 0x49, 0x54, 0x45};
-    uint32_t a = CRC32_Calculate(data, 4);
-    uint32_t b = CRC32_Calculate(data, 4);
-    ASSERT_EQ(a, b);
-}
-
-TEST(test_crc32_single_bit_flip) {
-    uint8_t data1[] = {0x52, 0x49, 0x54, 0x45};
-    uint8_t data2[] = {0x52, 0x49, 0x54, 0x44}; /* Last bit flipped */
-    ASSERT_NE(CRC32_Calculate(data1, 4), CRC32_Calculate(data2, 4));
-}
-
-TEST(test_ota_crc_verify_valid) {
-    OTA_Init();
-    /* Write test data to ota_buffer */
-    uint8_t test_data[] = {0x52, 0x49, 0x54, 0x45, 0x30}; /* 5 bytes */
-    memcpy(ota_buffer, test_data, 5);
-    /* Append CRC32 */
-    uint32_t crc = CRC32_Calculate(test_data, 5);
-    ota_buffer[5] = (uint8_t)(crc >> 24);
-    ota_buffer[6] = (uint8_t)(crc >> 16);
-    ota_buffer[7] = (uint8_t)(crc >> 8);
-    ota_buffer[8] = (uint8_t)(crc & 0xFF);
-
-    ASSERT_TRUE(OTA_Verify_CRC(9));
-}
-
-TEST(test_ota_crc_verify_corrupted) {
-    OTA_Init();
-    uint8_t test_data[] = {0x52, 0x49, 0x54, 0x45, 0x30};
-    memcpy(ota_buffer, test_data, 5);
-    uint32_t crc = CRC32_Calculate(test_data, 5);
-    ota_buffer[5] = (uint8_t)(crc >> 24);
-    ota_buffer[6] = (uint8_t)(crc >> 16);
-    ota_buffer[7] = (uint8_t)(crc >> 8);
-    ota_buffer[8] = (uint8_t)(crc & 0xFF);
-
-    /* Corrupt one byte */
-    ota_buffer[2] = 0x00;
-    ASSERT_FALSE(OTA_Verify_CRC(9));
-}
-
-TEST(test_ota_crc_too_small) {
-    OTA_Init();
-    ASSERT_FALSE(OTA_Verify_CRC(4)); /* Less than 5 bytes */
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -2314,23 +1944,8 @@ TEST(test_beacon_rx_does_not_collide_with_ota) {
  * OTA_REREQUEST_SILENT_WAKEUPS тихих пробуджень поспіль (≈5 хв wall —
  * tick-різниця мертва у STOP2, лічимо пробудження з відкритим вухом).
  * ════════════════════════════════════════════════════════════════════ */
-/* Справжні будівник і рішення про тишу — ті самі, що кличе soldier/main.c і читає
- * Королева (../common/ota_rerequest_wire.h), не копія (скіл firmware #19). */
-#include "../common/ota_rerequest_wire.h"
-
-/* Епілог Фази 4.5 так, як його пише main.c: рішення — Ota_Req_Silence_Due, а
- * лічильник у нуль скидає викликач, коли зойк відлетів. Печатка тут повна, тож
- * «збирання відкрите» = бракує тіла; печатку пінять окремі тести нижче. */
-static uint8_t Test_OTA_Silent_Wakeup_Tick(uint16_t total, uint16_t received,
-                                           uint32_t last_rx_tick,
-                                           uint8_t *silent_wakeups)
-{
-    OtaReqKind kind = Ota_Req_Kind(total, received, OTA_SEAL_ALL_RECEIVED);
-    if (!Ota_Req_Silence_Due(kind, (uint8_t)(last_rx_tick != 0), silent_wakeups, 0u)) return 0;
-    *silent_wakeups = 0;
-    return 1;
-}
-
+/* Справжні будівник і рішення про тишу — ті самі, що кличе збирання Солдата й читає
+ * Королева (../common/ota_rerequest_wire.h); епілог Фази 4.5 цілком — розділ 16. */
 TEST(test_rereq_full_bitmap_when_no_chunks) {
     uint32_t did = 0xDEADBEEFu;
     uint16_t total = 16;
@@ -2435,46 +2050,11 @@ TEST(test_rereq_chunk_71_set_72_unset) {
     ASSERT_EQ(out[15], 0xFF);
 }
 
-TEST(test_rereq_fires_on_10th_silent_wakeup_and_resets) {
-    /* total=10, received=3: 9 тихих пробуджень мовчимо, 10-те — зойк,
-     * лічильник у нуль (Королеві — таке ж вікно на ретрансляцію). */
+TEST(test_rereq_silence_needs_an_open_assembly_and_a_heard_queen) {
     uint8_t silent = 0;
-    for (int w = 1; w <= 9; w++)
-        ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(10, 3, 1000, &silent), 0);
-    ASSERT_EQ(silent, 9);
-    ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(10, 3, 1000, &silent), 1);
-    ASSERT_EQ(silent, 0);
-}
-
-TEST(test_rereq_chunk_rx_reset_restarts_silence_window) {
-    /* 7 тихих → чанк прийшов (епілог RX скидає лічильник) → знову повних
-     * 10 тихих до зойку. */
-    uint8_t silent = 0;
-    for (int w = 0; w < 7; w++) Test_OTA_Silent_Wakeup_Tick(10, 3, 1000, &silent);
-    silent = 0; /* дзеркало RX-гілки: ota_silent_wakeups = 0 при новому чанку */
-    for (int w = 1; w <= 9; w++)
-        ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(10, 4, 1000, &silent), 0);
-    ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(10, 4, 1000, &silent), 1);
-}
-
-TEST(test_rereq_should_NOT_tick_when_complete) {
-    uint8_t silent = 0;
-    ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(10, 10, 1000, &silent), 0);
-    ASSERT_EQ(silent, 0); /* закрите вікно не накопичує тиші */
-}
-
-TEST(test_rereq_should_NOT_tick_when_window_inactive) {
-    /* total=0 ⇒ no OTA window */
-    uint8_t silent = 0;
-    ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(0, 0, 1000, &silent), 0);
-    ASSERT_EQ(silent, 0);
-}
-
-TEST(test_rereq_should_NOT_tick_when_last_tick_zero) {
-    /* last_rx_tick == 0 ⇒ ще не чули жодного чанку — нічого перепитувати */
-    uint8_t silent = 0;
-    ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(10, 0, 0, &silent), 0);
-    ASSERT_EQ(silent, 0);
+    ASSERT_EQ(Ota_Req_Silence_Due(OTA_REQ_NONE, 1, &silent, 0u), 0);  /* збирання немає або воно повне */
+    ASSERT_EQ(Ota_Req_Silence_Due(OTA_REQ_BODY, 0, &silent, 0u), 0);  /* Королеви ще не чули */
+    ASSERT_EQ(silent, 0);                                             /* і тиші таке пробудження не накопичує */
 }
 
 TEST(test_rereq_silent_counter_saturates_no_wrap) {
@@ -2482,9 +2062,10 @@ TEST(test_rereq_silent_counter_saturates_no_wrap) {
      * >72-чанкових кампаній) — лічильник не повинен обернутись через 255 у
      * тишу. Сатурація тримає поведінку «час подавати голос». */
     uint8_t silent = 254;
-    (void)Test_OTA_Silent_Wakeup_Tick(100, 80, 1000, &silent); /* 255 → fire */
-    silent = 255;
-    ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(100, 80, 1000, &silent), 1);
+    ASSERT_EQ(Ota_Req_Silence_Due(OTA_REQ_BODY, 1, &silent, 0u), 1);
+    ASSERT_EQ(silent, 255);
+    ASSERT_EQ(Ota_Req_Silence_Due(OTA_REQ_BODY, 1, &silent, 0u), 1);
+    ASSERT_EQ(silent, 255);
 }
 
 /* ── [FW.68] Перезапит печатки: сентинел total = 0xFFFF + маска відсутніх блоків ── */
@@ -2563,10 +2144,9 @@ TEST(test_seal_block_belongs_only_to_active_assembly) {
  * ════════════════════════════════════════════════════════════════════
  * Справжній спільний код, не дзеркало (скіл firmware #19): Ota_Seal_Parse_Chunk
  * (ota_seal_wire.h) і Ota_Seal_Verify / Ota_Seal_Try_Finalize (ota_seal.h) — ті самі
- * функції, що кличе soldier/main.c. Підпис у тестах — crypto_ed25519_sign Monocypher'а
+ * функції, що кличе збирання Солдата. Підпис у тестах — crypto_ed25519_sign Monocypher'а
  * (RFC 8032, детермінований); паритет із Ruby-пакувальником і OpenSSL — test_ota_seal.c.
  */
-#include "../common/ota_seal.h"
 
 /* CRC32 (ISO 3309 / zlib) — незалежний від прошивки розрахунок, щоб кувати валідні
  * CRC-хвости OTA-потоку для тестів фіналізації (печатку ловить окрема брама). */
@@ -2612,7 +2192,7 @@ static void compose_seal_chunk(uint16_t seg, uint16_t total, const uint8_t sig[O
 static void seal_body(const uint8_t sk[64], const uint8_t *body, uint16_t body_len,
                       uint32_t version, uint16_t total, uint8_t sig[OTA_SEAL_SIG_BYTES])
 {
-    uint8_t msg[OTA_BUFFER_SIZE + OTA_SEAL_SUFFIX_BYTES];
+    uint8_t msg[sizeof(ota_buffer) + OTA_SEAL_SUFFIX_BYTES];
     memcpy(msg, body, body_len);
     msg[body_len + 0] = (uint8_t)(version >> 24); msg[body_len + 1] = (uint8_t)(version >> 16);
     msg[body_len + 2] = (uint8_t)(version >> 8);  msg[body_len + 3] = (uint8_t)version;
@@ -2736,7 +2316,7 @@ TEST(test_hmac_concat_equals_oneshot) {
 
 /* Спільна обвʼязка: справжній образ, справжня печатка ключем кластера, повний трейлер. */
 typedef struct {
-    uint8_t  buf[OTA_BUFFER_SIZE];
+    uint8_t  buf[sizeof(ota_buffer)];
     uint16_t bytes;
     uint8_t  sk[64], pk[32], sig[64], recv[64];
     uint32_t ver;
@@ -2816,6 +2396,9 @@ TEST(test_ota_finalize_rejects_without_pubkey_bad_magic_or_bad_crc) {
     SealFixture f;
     seal_fixture(&f, 42, 7);
     ASSERT_EQ(finalize(&f, 7, 0), OTA_FINALIZE_REJECT);       /* KPUB не прошито — fail-closed */
+    uint16_t data_len = 0;
+    ASSERT_EQ(Ota_Seal_Try_Finalize(f.buf, 4, 1, 1, f.segs, f.pk, 1, f.ver, f.recv, &data_len),
+              OTA_FINALIZE_REJECT);                             /* коротше за хвіст CRC — не прошивка */
     seal_fixture(&f, 42, 7);
     f.buf[f.bytes - 1] ^= 0xFF;
     ASSERT_EQ(finalize(&f, 7, 1), OTA_FINALIZE_REJECT);       /* CRC */
@@ -2846,6 +2429,321 @@ TEST(test_ota_finalize_rejects_a_trailer_stitched_from_two_seals) {
         ASSERT_EQ(Ota_Seal_Parse_Chunk(chunk, 16, f.recv, &f.ver, &f.segs), 1);
     }
     ASSERT_EQ(finalize(&f, 7, 1), OTA_FINALIZE_REJECT);
+}
+
+/* ════════════════════════════════════════════════════════════════════
+ * 16. ЗБИРАННЯ OTA НАСКРІЗЬ (soldier/ota_assembly.h — код і стан main.c)
+ * ════════════════════════════════════════════════════════════════════
+ * Кампанія — справжній образ із печаткою ключем кластера, порізаний на LoRa-кадри, як ріже Королева:
+ * чанки 0x99 по 11 байт і сім блоків 0x9B. Приплив версії живе у справжньому Flash-KV на RAM-сторінках.
+ * Що main.c на APPLY пише сторінку, підіймає приплив і скидається — пін цілі soldier. */
+#define OTA_KV_PAGE_DWS 256u
+static uint64_t ota_kv_mem[2][OTA_KV_PAGE_DWS];
+static uint64_t ota_kv_read(void *io, uint32_t off) { (void)io; return ota_kv_mem[off / 8u / OTA_KV_PAGE_DWS][off / 8u % OTA_KV_PAGE_DWS]; }
+static int ota_kv_program(void *io, uint32_t off, uint64_t v) {
+    uint64_t *dw = &ota_kv_mem[off / 8u / OTA_KV_PAGE_DWS][off / 8u % OTA_KV_PAGE_DWS];
+    (void)io;
+    if (*dw != 0xFFFFFFFFFFFFFFFFull) return 0;
+    *dw = v;
+    return 1;
+}
+static int ota_kv_erase(void *io, uint8_t page) { (void)io; memset(ota_kv_mem[page], 0xFF, sizeof(ota_kv_mem[page])); return 1; }
+static const FlashKvOps ota_kv_ops = { ota_kv_read, ota_kv_program, ota_kv_erase };
+static FlashKv ota_kv;
+static int     ota_kv_mounted;
+
+typedef struct {
+    uint8_t  stream[sizeof(ota_buffer)];
+    uint8_t  sig[OTA_SEAL_SIG_BYTES];
+    uint16_t total;
+    uint32_t version;
+} Campaign;
+
+/* Чистий вузол: порожній журнал, ключ кластера на місці, збирання не почато. */
+static void ota_node_boot(void) {
+    uint8_t sk[64];
+    memset(ota_kv_mem, 0xFF, sizeof(ota_kv_mem));
+    ota_kv_mounted = FlashKv_Mount(&ota_kv, &ota_kv_ops, NULL, OTA_KV_PAGE_DWS);
+    seal_test_keypair(0x21, sk, ota_seal_pubkey);
+    ota_seal_pubkey_valid = 1;
+    memset(ota_buffer, 0xEE, sizeof(ota_buffer));
+    Reset_Ota_Assembly();
+    ota_silent_wakeups = 0;
+}
+
+static void campaign_make(Campaign *c, uint16_t total, uint32_t version, uint8_t fill) {
+    uint8_t sk[64], pk[32];
+    memset(c, 0, sizeof(*c));
+    c->total = total; c->version = version;
+    seal_test_keypair(0x21, sk, pk);
+    (void)build_ota_image(c->stream, (uint16_t)(total * 11u - 4u), fill);
+    seal_body(sk, c->stream, (uint16_t)(total * 11u - 4u), version, total, c->sig);
+}
+
+static uint16_t ota_heard_len;                                    /* data_len останнього APPLY */
+static OtaFinalizeVerdict hear_frame(const uint8_t *frame, uint16_t size) {
+    return Soldier_Ota_Accept(frame, size, 1000u, &ota_kv, ota_kv_mounted, &ota_heard_len);
+}
+static OtaFinalizeVerdict hear_chunk(const Campaign *c, uint16_t idx) {
+    uint8_t f[16] = { OTA_MARKER, (uint8_t)(idx >> 8), (uint8_t)idx, (uint8_t)(c->total >> 8), (uint8_t)c->total };
+    memcpy(&f[5], &c->stream[idx * 11u], 11);
+    return hear_frame(f, 16);
+}
+static OtaFinalizeVerdict hear_seal(const Campaign *c, uint16_t seg) {
+    uint8_t f[16];
+    compose_seal_chunk(seg, c->total, c->sig, c->version, f);
+    return hear_frame(f, 16);
+}
+/* Уся кампанія; останнім приходить тіло або печатка. Вердикт — за останнім кадром, доти мусить бути WAIT. */
+static int hear_campaign(const Campaign *c, int body_last) {
+    const uint16_t held = (uint16_t)(c->total - 1u);
+    for (uint16_t i = 0; i < c->total; i++)
+        if (!(body_last && i == held) && hear_chunk(c, i) != OTA_FINALIZE_WAIT) return -1;
+    for (uint16_t seg = 1; seg <= OTA_SEAL_TRAILER_CHUNKS; seg++) {
+        OtaFinalizeVerdict v = hear_seal(c, seg);
+        if (!body_last && seg == OTA_SEAL_TRAILER_CHUNKS) return (int)v;
+        if (v != OTA_FINALIZE_WAIT) return -1;
+    }
+    return (int)hear_chunk(c, held);
+}
+
+/* [FW.27-B · FW.68] Епілог вуха: скільки тихих пробуджень до зойку (0 — не дочекались за max). */
+static int silent_wakeups_until_cry(uint8_t req[OTA_REQ_PACKET_SIZE], int max) {
+    for (int w = 1; w <= max; w++)
+        if (Soldier_Ota_Silent_Wakeup(0xDEADBEEFu, req)) return w;
+    return 0;
+}
+
+TEST(test_ota_campaign_applies_whichever_half_arrives_last) {
+    for (int body_last = 0; body_last <= 1; body_last++) {
+        Campaign c;
+        campaign_make(&c, 7, 42, 0x30);
+        ota_node_boot();
+        ASSERT_EQ(ota_kv_mounted, 1);
+        ASSERT_EQ(hear_campaign(&c, body_last), OTA_FINALIZE_APPLY);
+        ASSERT_EQ(ota_heard_len, 73);                             /* 7 × 11 без хвоста CRC */
+        ASSERT_EQ(memcmp(ota_buffer, c.stream, 77), 0);
+        ASSERT_EQ(ota_buffer[77], 0xEE);                          /* за тілом нічого не писано */
+        ASSERT_EQ(received_ota_version, 42u);                     /* її main.c пише у сторінку й приплив */
+    }
+}
+
+TEST(test_ota_stop2_simulation_chunks_arrive_out_of_order) {
+    /* Один кадр за пробудження, порядок довільний: стан живе в SRAM, STOP2 його не чіпає. */
+    static const uint16_t order[5] = { 3, 0, 4, 1, 2 };
+    Campaign c;
+    campaign_make(&c, 5, 42, 0x41);
+    ota_node_boot();
+    for (int i = 0; i < 5; i++) ASSERT_EQ(hear_chunk(&c, order[i]), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(ota_chunks_received, 5);
+    ASSERT_EQ(ota_bytes_received, 55);
+    ASSERT_EQ(memcmp(ota_buffer, c.stream, 55), 0);
+    for (uint16_t seg = 7; seg > 1; seg--) ASSERT_EQ(hear_seal(&c, seg), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(hear_seal(&c, 1), OTA_FINALIZE_APPLY);
+}
+
+TEST(test_ota_stop2_simulation_duplicate_after_sleep_still_rejected) {
+    /* Дедуп у межах одного збирання, не транспортний анти-повтор: рефлекс Королеви приносить той
+     * самий чанк удруге, і лічильник не сміє зарахувати його за той, якого ще бракує. */
+    Campaign c;
+    campaign_make(&c, 5, 42, 0x41);
+    ota_node_boot();
+    for (int again = 0; again < 5; again++) ASSERT_EQ(hear_chunk(&c, 0), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(ota_chunks_received, 1);
+    ASSERT_EQ(ota_bytes_received, 11);
+    for (uint16_t seg = 1; seg <= 7; seg++) ASSERT_EQ(hear_seal(&c, seg), OTA_FINALIZE_WAIT);
+    for (uint16_t i = 1; i < 4; i++) ASSERT_EQ(hear_chunk(&c, i), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(hear_chunk(&c, 4), OTA_FINALIZE_APPLY);
+}
+
+TEST(test_ota_duplicate_with_different_payload_preserves_original) {
+    Campaign c;
+    campaign_make(&c, 5, 42, 0x41);
+    ota_node_boot();
+    ASSERT_EQ(hear_chunk(&c, 0), OTA_FINALIZE_WAIT);
+    uint8_t forged[16] = { OTA_MARKER, 0, 0, 0, 5, 'X','X','X','X','X','X','X','X','X','X','X' };
+    ASSERT_EQ(hear_frame(forged, 16), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(memcmp(ota_buffer, c.stream, 11), 0);
+    ASSERT_EQ(ota_chunks_received, 1);
+}
+
+TEST(test_ota_chunk_beyond_the_buffer_or_the_map_is_noise) {
+    uint8_t f[16] = { OTA_MARKER, 0, 93, 1, 0, 1,2,3,4,5,6,7,8,9,10,11 };
+    uint8_t req[OTA_REQ_PACKET_SIZE];
+    ota_node_boot();
+    ASSERT_EQ(hear_frame(f, 16), OTA_FINALIZE_WAIT);              /* 93 × 11 + 11 > 1024 */
+    ASSERT_EQ(ota_chunks_received, 0);
+    ASSERT_EQ(silent_wakeups_until_cry(req, 300), 0);             /* жодного слова не чули — нема й чого просити */
+    f[2] = 92;
+    ASSERT_EQ(hear_frame(f, 16), OTA_FINALIZE_WAIT);              /* 92 × 11 + 11 = 1023 — останній, що влазить */
+    ASSERT_EQ(ota_chunks_received, 1);
+    ASSERT_EQ(ota_buffer[1022], 11);
+    f[2] = 93;
+    ASSERT_EQ(hear_frame(f, 16), OTA_FINALIZE_WAIT);
+    f[1] = 1; f[2] = 0;                                           /* 256 по одному байту: у буфер влазить, у мапу — ні */
+    ASSERT_EQ(hear_frame(f, 6), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(ota_chunks_received, 1);
+    ASSERT_EQ(ota_buffer[1023], 0xEE);
+    f[1] = 0; f[2] = 0;
+    ASSERT_EQ(hear_frame(f, 5), OTA_FINALIZE_WAIT);               /* сам заголовок, без даних */
+    ASSERT_EQ(ota_chunks_received, 1);
+}
+
+/* [SEC.20] Печатка справжня, а версія не вища за приплив: replay і відкат гинуть там, де й підробка. */
+TEST(test_ota_replayed_or_older_version_never_applies) {
+    for (int body_last = 0; body_last <= 1; body_last++) {
+        Campaign c;
+        ota_node_boot();
+        Ota_Version_Commit(&ota_kv, ota_kv_mounted, 42);          /* main.c підіймає приплив після запису */
+        campaign_make(&c, 7, 42, 0x30);
+        ASSERT_EQ(hear_campaign(&c, body_last), OTA_FINALIZE_REJECT);
+        campaign_make(&c, 7, 41, 0x30);
+        ASSERT_EQ(hear_campaign(&c, body_last), OTA_FINALIZE_REJECT);
+        campaign_make(&c, 7, 43, 0x30);
+        ASSERT_EQ(hear_campaign(&c, body_last), OTA_FINALIZE_APPLY);
+    }
+    /* Журнал не змонтовано — припливу немає: оновлення дорожче (ota_antirollback.h). */
+    Campaign c;
+    campaign_make(&c, 7, 1, 0x30);
+    ota_node_boot();
+    Ota_Version_Commit(&ota_kv, ota_kv_mounted, 42);
+    ota_kv_mounted = 0;
+    ASSERT_EQ(hear_campaign(&c, 0), OTA_FINALIZE_APPLY);
+}
+
+/* Відмова прибирає все: ту саму кампанію, почуту вдруге чисто, вузол застосовує. */
+TEST(test_ota_reject_leaves_a_clean_assembly) {
+    Campaign c, bad;
+    campaign_make(&c, 7, 42, 0x30);
+    bad = c;
+    bad.stream[20] ^= 0x01;
+    ota_node_boot();
+    ASSERT_EQ(hear_campaign(&bad, 0), OTA_FINALIZE_REJECT);
+    ASSERT_EQ(ota_buffer[0] | ota_buffer[1] | ota_buffer[2] | ota_buffer[3], 0);  /* лжемагії немає */
+    ASSERT_EQ(ota_total_chunks, 0);
+    ASSERT_EQ(ota_chunks_received, 0);
+    ASSERT_EQ(ota_bytes_received, 0);
+    ASSERT_EQ(ota_seal_segments_received, 0);
+    ASSERT_EQ(received_ota_version, 0u);
+    ASSERT_EQ(ota_last_chunk_rx_tick, 0u);
+    for (int i = 0; i < 64; i++) ASSERT_EQ(received_ota_seal[i], 0);
+    ASSERT_EQ(hear_campaign(&c, 0), OTA_FINALIZE_APPLY);
+
+    ota_node_boot();
+    ota_seal_pubkey_valid = 0;                                    /* KPUB не прошито */
+    ASSERT_EQ(hear_campaign(&c, 1), OTA_FINALIZE_REJECT);
+}
+
+/* [FW.53] Недозібрана стара кампанія не блокує нову довіку — і тіло, і печатка нової ведуть той самий лік. */
+TEST(test_ota_campaign_change_resets_after_streak) {
+    Campaign old, now;
+    uint8_t req[OTA_REQ_PACKET_SIZE];
+    campaign_make(&old, 5, 42, 0x41);
+    campaign_make(&now, 7, 43, 0x30);
+    for (int by_seal = 0; by_seal <= 1; by_seal++) {
+        ota_node_boot();
+        for (uint16_t i = 0; i < 5; i++) ASSERT_EQ(hear_chunk(&old, i), OTA_FINALIZE_WAIT);
+        for (uint16_t seg = 1; seg <= 3; seg++) ASSERT_EQ(hear_seal(&old, seg), OTA_FINALIZE_WAIT);  /* печатку проспали */
+        ASSERT_EQ(silent_wakeups_until_cry(req, 300), 10);        /* …і даремно про неї просили */
+        for (int k = 1; k <= 3; k++) {
+            ASSERT_EQ(ota_total_chunks, 5);
+            ASSERT_EQ(by_seal ? hear_seal(&now, 4) : hear_chunk(&now, 0), OTA_FINALIZE_WAIT);
+        }
+        ASSERT_EQ(ota_total_chunks, 0);                           /* третій поспіль відпустив мертву */
+        ASSERT_EQ(ota_total_mismatch_streak, 0);
+        ASSERT_EQ(ota_rereq_backoff, 0);
+        /* …і нічого від неї не лишив: три її блоки печатки за блоки нової не лічаться. */
+        for (uint16_t i = 0; i < 7; i++) ASSERT_EQ(hear_chunk(&now, i), OTA_FINALIZE_WAIT);
+        for (uint16_t seg = 4; seg <= 7; seg++) ASSERT_EQ(hear_seal(&now, seg), OTA_FINALIZE_WAIT);
+        for (uint16_t seg = 1; seg <= 2; seg++) ASSERT_EQ(hear_seal(&now, seg), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(hear_seal(&now, 3), OTA_FINALIZE_APPLY);
+    }
+}
+
+/* Поодинокі чужі кадри живої збірки не стирають і печатки не псують: свій кадр гасить лік. */
+TEST(test_ota_mismatch_streak_clears_on_own_frame) {
+    Campaign own, alien;
+    campaign_make(&own, 7, 42, 0x30);
+    campaign_make(&alien, 9, 42, 0x55);
+    ota_node_boot();
+    ASSERT_EQ(hear_chunk(&own, 0), OTA_FINALIZE_WAIT);
+    for (uint16_t i = 1; i < 7; i++) {
+        ASSERT_EQ(hear_chunk(&alien, i), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(hear_seal(&alien, i), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(hear_chunk(&own, i), OTA_FINALIZE_WAIT);
+    }
+    for (uint16_t seg = 1; seg <= 7; seg++) {
+        ASSERT_EQ(hear_seal(&alien, seg), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(hear_chunk(&alien, seg), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(hear_seal(&own, seg), seg == 7 ? OTA_FINALIZE_APPLY : OTA_FINALIZE_WAIT);
+    }
+}
+
+TEST(test_ota_seal_without_an_assembly_is_nobodys) {
+    Campaign c;
+    campaign_make(&c, 7, 42, 0x30);
+    ota_node_boot();
+    for (int k = 0; k < 4; k++) ASSERT_EQ(hear_seal(&c, 1), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(ota_seal_segments_received, 0);
+    ASSERT_EQ(ota_total_mismatch_streak, 0);                      /* і наступній кампанії ліку не вкорочує */
+}
+
+/* Кадр, що заявляє нуль чанків, до Flash не веде, але лягає на місце чужого: кампанія, яку він
+ * отруїв, дістає REJECT і збирається з другого разу. Захист від такого — печатка, не розбір. */
+TEST(test_ota_total_chunks_zero_never_reaches_flash) {
+    Campaign c;
+    uint8_t zero[16] = { OTA_MARKER, 0, 0, 0, 0, 'R','I','T','E',1,2,3,4,5,6,7 };
+    uint8_t req[OTA_REQ_PACKET_SIZE];
+    campaign_make(&c, 7, 42, 0x30);
+    ota_node_boot();
+    ASSERT_EQ(hear_frame(zero, 16), OTA_FINALIZE_WAIT);
+    for (int w = 0; w < 200; w++) ASSERT_EQ(Soldier_Ota_Silent_Wakeup(1u, req), 0);  /* і зойку не будить */
+    for (uint16_t i = 0; i < 7; i++) ASSERT_EQ(hear_chunk(&c, i), OTA_FINALIZE_WAIT);
+    for (uint16_t seg = 1; seg <= 6; seg++) ASSERT_EQ(hear_seal(&c, seg), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(hear_seal(&c, 7), OTA_FINALIZE_REJECT);
+    ASSERT_EQ(hear_campaign(&c, 0), OTA_FINALIZE_APPLY);
+}
+
+TEST(test_rereq_fires_on_10th_silent_wakeup_and_doubles_the_pause) {
+    Campaign c;
+    uint8_t req[OTA_REQ_PACKET_SIZE];
+    campaign_make(&c, 7, 42, 0x30);
+    ota_node_boot();
+    ASSERT_EQ(silent_wakeups_until_cry(req, 300), 0);             /* збирання не почато — мовчить */
+    ASSERT_EQ(hear_chunk(&c, 0), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(hear_chunk(&c, 3), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(silent_wakeups_until_cry(req, 300), 10);
+    ASSERT_EQ(req[0], OTA_REQ_MARKER);
+    ASSERT_EQ(Ota_Req_Did(req), 0xDEADBEEFu);
+    ASSERT_EQ(Ota_Req_Total(req), 7);
+    ASSERT_EQ(req[7], 0x76);                                      /* бракує 1, 2, 4, 5, 6 */
+    static const int pauses[6] = { 20, 40, 80, 160, 160, 160 };   /* без відповіді — удвічі, до стелі */
+    for (int i = 0; i < 6; i++) ASSERT_EQ(silent_wakeups_until_cry(req, 300), pauses[i]);
+}
+
+TEST(test_rereq_new_word_restarts_silence_and_backoff) {
+    Campaign c;
+    uint8_t req[OTA_REQ_PACKET_SIZE];
+    campaign_make(&c, 7, 42, 0x30);
+    ota_node_boot();
+    ASSERT_EQ(hear_chunk(&c, 0), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(silent_wakeups_until_cry(req, 300), 10);
+    ASSERT_EQ(silent_wakeups_until_cry(req, 7), 0);               /* сім тихих у подвоєну паузу… */
+    ASSERT_EQ(hear_chunk(&c, 0), OTA_FINALIZE_WAIT);              /* …повтор — не нове слово… */
+    ASSERT_EQ(silent_wakeups_until_cry(req, 300), 13);
+    ASSERT_EQ(silent_wakeups_until_cry(req, 7), 0);
+    ASSERT_EQ(hear_chunk(&c, 1), OTA_FINALIZE_WAIT);              /* …а новий чанк — так: лік і відступ спочатку */
+    ASSERT_EQ(silent_wakeups_until_cry(req, 300), 10);
+
+    for (uint16_t i = 2; i < 7; i++) ASSERT_EQ(hear_chunk(&c, i), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(silent_wakeups_until_cry(req, 7), 0);
+    ASSERT_EQ(hear_seal(&c, 4), OTA_FINALIZE_WAIT);               /* блок печатки — теж нове слово */
+    ASSERT_EQ(silent_wakeups_until_cry(req, 7), 0);
+    ASSERT_EQ(hear_seal(&c, 4), OTA_FINALIZE_WAIT);               /* а його повтор — ні */
+    ASSERT_EQ(silent_wakeups_until_cry(req, 300), 3);
+    ASSERT_EQ(Ota_Req_Total(req), OTA_REQ_SEAL_SENTINEL);         /* тіло повне — просить печатку */
+    ASSERT_EQ(req[7], 0x77);                                      /* бракує всіх, крім четвертого */
+    ASSERT_EQ(Ota_Req_Seal_Total(req), 7);
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -5081,32 +4979,11 @@ int main(void)
     RUN(test_mesh_relay_ok);
     RUN(test_mesh_relay_ttl_decrement);
 
-    printf("\n  OTA Assembly:\n");
-    RUN(test_ota_single_chunk);
-    RUN(test_ota_multi_chunk_assembly);
-    RUN(test_ota_duplicate_ignored);
-    RUN(test_ota_buffer_overflow_protection);
-    RUN(test_ota_chunk_idx_exceeds_bitmap);
-    RUN(test_ota_too_small_packet);
-    RUN(test_ota_total_chunks_mismatch);
-    RUN(test_ota_campaign_change_resets_after_streak);
-    RUN(test_ota_mismatch_streak_clears_on_valid_chunk);
-    RUN(test_vm_error_wire_byte_is_tamper_with_zero_growth);
-    RUN(test_ota_duplicate_with_different_payload_preserves_original);
-    RUN(test_ota_stop2_simulation_chunks_arrive_out_of_order);
-    RUN(test_ota_stop2_simulation_duplicate_after_sleep_still_rejected);
-    RUN(test_ota_total_chunks_zero_rejected);
-
     printf("\n  CRC32:\n");
-    RUN(test_crc32_empty);
     RUN(test_crc32_known_value);
-    RUN(test_crc32_deterministic);
-    RUN(test_crc32_single_bit_flip);
-    RUN(test_ota_crc_verify_valid);
-    RUN(test_ota_crc_verify_corrupted);
-    RUN(test_ota_crc_too_small);
 
     printf("\n  Bio-Contract Byte:\n");
+    RUN(test_vm_error_wire_byte_is_tamper_with_zero_growth);
     RUN(test_bio_pack_homeostasis);
     RUN(test_bio_pack_stress);
     RUN(test_bio_pack_anomaly);
@@ -5252,12 +5129,8 @@ int main(void)
     RUN(test_fw2_rx_guard_accepts_only_16);
     RUN(test_rereq_bitmap_capped_at_72_chunks);
     RUN(test_rereq_chunk_71_set_72_unset);
-    RUN(test_rereq_fires_on_10th_silent_wakeup_and_resets);
-    RUN(test_rereq_chunk_rx_reset_restarts_silence_window);
-    RUN(test_rereq_should_NOT_tick_when_complete);
-    RUN(test_rereq_should_NOT_tick_when_window_inactive);
+    RUN(test_rereq_silence_needs_an_open_assembly_and_a_heard_queen);
     RUN(test_rereq_silent_counter_saturates_no_wrap);
-    RUN(test_rereq_should_NOT_tick_when_last_tick_zero);
     RUN(test_rereq_seal_sentinel_and_missing_mask);
     RUN(test_rereq_seal_none_when_trailer_complete);
     RUN(test_rereq_body_builder_refuses_sentinel_total);
@@ -5281,6 +5154,21 @@ int main(void)
     RUN(test_ota_finalize_rejects_relabelled_version_and_truncation);
     RUN(test_ota_finalize_rejects_without_pubkey_bad_magic_or_bad_crc);
     RUN(test_ota_finalize_rejects_a_trailer_stitched_from_two_seals);
+
+    printf("\n  Збирання OTA наскрізь (ota_assembly.h):\n");
+    RUN(test_ota_campaign_applies_whichever_half_arrives_last);
+    RUN(test_ota_stop2_simulation_chunks_arrive_out_of_order);
+    RUN(test_ota_stop2_simulation_duplicate_after_sleep_still_rejected);
+    RUN(test_ota_duplicate_with_different_payload_preserves_original);
+    RUN(test_ota_chunk_beyond_the_buffer_or_the_map_is_noise);
+    RUN(test_ota_replayed_or_older_version_never_applies);
+    RUN(test_ota_reject_leaves_a_clean_assembly);
+    RUN(test_ota_campaign_change_resets_after_streak);
+    RUN(test_ota_mismatch_streak_clears_on_own_frame);
+    RUN(test_ota_seal_without_an_assembly_is_nobodys);
+    RUN(test_ota_total_chunks_zero_never_reaches_flash);
+    RUN(test_rereq_fires_on_10th_silent_wakeup_and_doubles_the_pause);
+    RUN(test_rereq_new_word_restarts_silence_and_backoff);
 
     printf("\n  Panic Frame Counter Anti-Replay (SEC.10):\n");
     RUN(test_sec10_dr0_pack_roundtrip);
