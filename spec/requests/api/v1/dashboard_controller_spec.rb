@@ -211,6 +211,22 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         expect(threats.first).to include("Fire Detected")
       end
 
+      # Пожежа в кластері без сирени й клапана сама пише ще дві тривоги — по одній на крок, якого нема кому виконати.
+      # За спільної стелі вони забирали місце вогню на сусідній ділянці.
+      it "shows both burning sites, though each fire has brought its own undelivered steps" do
+        sites = [ cluster, create(:cluster, organization: organization) ]
+        Prosopite.pause do # запис, не запит
+          sites.each { |site| EmergencyResponseService.call(create(:ews_alert, :fire, cluster: site, tree: create(:tree, cluster: site))) }
+        end
+        expect(EwsAlert.alert_type_emergency_response_undeliverable.count).to eq(4)
+
+        get "/dashboard", headers: headers
+
+        threats = Nokogiri::HTML5(response.body).css("span").map(&:text).grep(/Threat:/)
+        expect(threats.grep(/Fire Detected/)).to match_array(sites.map { |site| a_string_including(site.name) })
+        expect(threats).to include(/Response at Risk/)
+      end
+
       # Кадр доїхав через пів доби, обидва кроки протоколу вже спізнились і самі стали тривогами: за часом ПОДІЇ
       # пожежа, якої ще ніхто не бачив, лягала б під них і під усе, записане відтоді.
       describe "with a fire whose frame waited out an outage" do
@@ -229,7 +245,8 @@ RSpec.describe Api::V1::DashboardController, type: :request do
           create(:maintenance_record, maintainable: tree, user: user, performed_at: 2.hours.ago)
 
           expect(feed_after_the_late_frame).to match([ /minute ago/, /Response at Risk/, /minute ago/, /Response at Risk/,
-                                                       /13 hours ago/, /Fire Detected/, /2 hours ago/, /Inspection/ ])
+                                                       /13 hours ago/, /Fire Detected/, /7 minutes ago/, /Threat:/,
+                                                       /2 hours ago/, /Inspection/ ])
         end
 
         it "carries it when it recurred in an old alert" do
