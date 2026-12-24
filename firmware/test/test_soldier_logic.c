@@ -1369,7 +1369,7 @@ TEST(test_lorenz_first_boot_no_magic) {
 
     uint32_t magic = HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR19);
     ASSERT_NE(magic, LORENZ_STATE_MAGIC_TEST);
-    /* System should fall back to chaos_seed initialization */
+    /* Далі — cold-start із K_seed (HKDF/HMAC) */
 }
 
 TEST(test_lorenz_state_nan_rejected) {

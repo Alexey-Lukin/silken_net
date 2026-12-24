@@ -100,7 +100,7 @@
 | `acoustic_events` | з HW.30 джерела немає — завжди 0: пʼєзо зрізано ([`02_01 §6`](02_01_Hardware_Architecture_and_BOM)); байт лишається, доля слота — [`00_07` FW.59](00_07_Action_Plan_Tracker) | uint8 (0–255) |
 | `delta_t_seconds` | wall-секунди RTC-календаря мінус база останнього не-EXTI циклу (`Silken_Wake_Delta_Seconds`, [`03_01 §1.4`](03_01_Firmware_Lifecycle_and_DMA)); п'єзо-кадр — сентинел «не виміряно» (з HW.30 таких кадрів немає — пʼєзо зрізано) | uint32 (с — період пробудження, ⚖️ Б4) |
 
-> **[SEC.11]** `chaos_seed = HAL_RNG_GenerateRandomNumber()` як вхід Лоренца — **видалено** (hard cutover). Початкова точка `(x₀, y₀, z₀)` тепер деривується з per-device `K_seed` (Flash) через `HMAC-SHA256(K_seed, "init|" || epoch_day_be)` лише при cold-start після VBAT loss; у норму FW.6 RTC continuation (DR16-DR18 magic `"LZST"`) пропускає re-init. HRNG залишається лише для AES IV jitter, mesh anti-pingpong та CoAP nonce. Деталі — [`03_06 §3`](03_06_Factory_Flashing_and_Key_Provisioning).
+> **[SEC.11]** `chaos_seed = HAL_RNG_GenerateRandomNumber()` як вхід Лоренца — **видалено** (hard cutover). Початкова точка `(x₀, y₀, z₀)` тепер деривується з per-device `K_seed` (Flash) через `HMAC-SHA256(K_seed, "init|" || epoch_day_be)` лише при cold-start після VBAT loss; у норму FW.6 RTC continuation (DR16-DR18 magic `"LZST"`) пропускає re-init. HRNG лишився не Лоренцу: Солдат бере з нього канарку, зерна лічильників і джитер TX, Королева — канарку, IV батча, CoAP MID і джитер флешу. Деталі — [`03_06 §3`](03_06_Factory_Flashing_and_Key_Provisioning).
 
 **TinyML класи** (`silken_net_audio_model.h`): 0=Тиша, 1=Вітер, 2=Кавітація, 3=Пилка, 4=Фауна — модель є активом без носія на вузлі, на Солдаті з HW.30 не працює ([`03_03`](03_03_TinyML_Acoustic_Inference)).
 

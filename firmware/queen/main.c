@@ -311,13 +311,13 @@ static uint8_t Read_Queen_UID_From_Flash(void)
 // chainsaw-сигналами) пропадали безслідно — це було серце BLOCKER-2.
 //
 // Тепер між ISR (продюсер) і main loop (споживач) лежить FIFO-ринг:
-// 16 слотів × 17 байтів = 272 байти RAM. Single-producer / single-consumer,
+// 16 слотів × sizeof(LoRaRxSlot): 19 байтів → 304 (ECB), 33 → 528 (CCM).
+// Single-producer / single-consumer,
 // тому head і tail — окремі volatile-лічильники без mutex'а
 // (атомарні uint8_t-записи на ARM Cortex-M4). Capacity = 15 (один слот
 // віддано на розрізнення full vs empty — класична FIFO-математика).
 // При переповненні ISR не псує існуючі голоси: інкрементує
-// `lora_rx_drops`, щоб слід жертви залишився видимим для майбутньої
-// gateway-телеметрії та аудиту.
+// `lora_rx_drops`, і слід жертви їде на сервер у заголовку QATT.
 #define LORA_RX_RING_SIZE      16U                   // степінь двійки → дешеве modulo
 #define LORA_RX_RING_MASK      (LORA_RX_RING_SIZE - 1U)
 
@@ -613,7 +613,7 @@ uint8_t  cmd_dedup_idx  = 0;            // Поточна позиція зап�
 uint8_t  cmd_dedup_used = 0;            // Кількість заповнених слотів (≤ CMD_DEDUP_SIZE)
 
 // Єдиний буфер для дешифровки вхідних CoAP-команд (розділяємо з LoRa тільки поза ISR)
-// 544 байти: достатньо для CMD-команд (≤96 байт) та OTA-чанків (≤528 байт = 512 payload + 5 header + 2 CRC + padding)
+// 544 байти: достатньо для CMD-команд (≤96 байт) та OTA-чанків (≤528 байт = 5 конверт часу + 7 заголовок + 512 payload + 2 CRC + padding)
 #define CMD_DECRYPT_BUF_SIZE 544
 uint8_t cmd_decrypt_buf[CMD_DECRYPT_BUF_SIZE];
 
@@ -1448,7 +1448,7 @@ void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)
     // записи мають однаковий RSSI. Нижчий SNR = шумніший канал = preferred to evict.
 
     // [FW.2] Легальні розміри ефіру: 16B (ECB-світ) та — лише у CCM-ері —
-    // air-кадр (wire-rev2.1 телеметрія). Решта гине ще тут: ані ECB-декрипту
+    // air-кадр (wire-rev2.2 телеметрія). Решта гине ще тут: ані ECB-декрипту
     // сміття, ані слоту рингу для чужого формату (rx_route.h — та сама
     // класифікація, що у main-loop; ISR тримає лише size-гейт).
 #if FW2_CCM_ENABLED
@@ -2928,7 +2928,7 @@ static void MX_CRYP_Init(void)
 }
 
 // ============================================================================
-// [FW.2 / ARCH.42 Variant B] AES-128-CCM 30-byte LoRa packet (wire-rev2.1) — freeze-contract
+// [FW.2 / ARCH.42 Variant B] AES-128-CCM 30-byte LoRa packet (wire-rev2.2) — freeze-contract
 // ============================================================================
 // Замкнено (`#define FW2_CCM_ENABLED 0`) до bench-атестації CCM-двигуна на
 // кремнії. Host-тести у `firmware/test/test_ccm.c` ганяють той самий прохід
@@ -2947,7 +2947,7 @@ static void MX_CRYP_Init(void)
 // LORA_RX_INFINITE — його споживає весь RX/CIFO/flush-тракт, не лише ця секція.)
 
 #if FW2_CCM_ENABLED || defined(HAL_MOCK_CCM_ENABLED)
-// Розшифрувати 30-байтний CCM LoRa-пакет (wire-rev2.1) від Солдата.
+// Розшифрувати 30-байтний CCM LoRa-пакет (wire-rev2.2) від Солдата.
 // Повертає HAL_OK і заповнює:
 //   *out_did, *out_fc           — з відкритого AAD (DID + FC24)
 //   out_sensor[14]              — розшифрований сенсорний payload

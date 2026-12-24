@@ -120,10 +120,10 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
 
 // [SEC.10] Frame Counter anti-replay для panic packets.
 // Кенозис лічильника: панічна плоть несе монотонне число у байтах 14..15
-// (BE), а Королева бачить його як nonce. Сервер рубає replay через Redis SETNX.
+// (BE), а Королева бачить його як nonce. Сервер рубає replay унікальним записом у Postgres.
 // Сторожовий пес вмирає при cold boot — перший boot після VBAT-loss заново
 // сіє лічильник з HRNG (range 0x0001..0xFFFF), щоб після відродження старі
-// nonce'и Redis не закрили нову трансляцію.
+// nonce'и не закрили нову трансляцію.
 // Розкладка DR0 — firmware/common/soldier_dr0.h (поля, non-overlap static-assert і
 // пакувальник, який кличуть усі писачі DR0 нижче); тут лише логіка навколо полів.
 // [SEC.20] Поспіль збоїв контракту (DR0[9:8]) → auto-fallback на embedded baseline: межа й вирок «чи
@@ -262,7 +262,7 @@ uint32_t tree_did = 0;                 // Decentralized Identity (Гаманец
 // дублюється (дубль уже раз протух і заходив на чужий біт). Сторожовий пес
 // панічного каналу: інкрементується (saturating) перед кожним
 // Trigger_Emergency_LoRa_TX, передається у байтах 14..15 panic_payload (BE),
-// сервер рубає replay через Redis SETNX nonce-key. Cold-boot RTC reset
+// сервер рубає replay унікальним записом у Postgres. Cold-boot RTC reset
 // → 0 → код Phase 0 пересіє з HRNG (range 0x0001..0xFFFF), щоб не
 // зіткнутися з ще-не-протухлими nonce'ами попереднього втілення.
 uint16_t panic_frame_counter = 0;
@@ -288,7 +288,7 @@ uint8_t ota_vm_error_streak       = 0;   // [SEC.20] DR0[9:8]-persist: N пос�
 uint8_t contract_window_open      = 0;   // [SEC.20] DR0[14]: біжить байткод; пише лише Soldier_Contract_Window
 uint8_t canary_tripped            = 0;   // [SEC.21] DR0[10]-persist: слід __stack_chk_fail з минулого втілення
 uint8_t canary_evt_shots          = 0;   // [SEC.21] залишок 0x57-пострілів (RAM — живе крізь STOP2)
-uint16_t canary_evt_seq           = 0;   // [SEC.21] per-boot seq 0x57 (дедуп Rails SETNX)
+uint16_t canary_evt_seq           = 0;   // [SEC.21] per-boot seq 0x57 (дедуп — `ReplayNonce` у Rails)
 // [SEC.20] Wire-звіт contract-стану (fw_report.h): рахується раз на boot у
 // contract-select. Дефолт = legacy C-image константа (semantic=0) — чесна
 // деградація, доки KV/contract не оглянуті.
@@ -360,7 +360,7 @@ uint8_t* current_contract_bytecode;
 // Зберігаємо (x, y, z) між циклами STOP2 через RTC Backup Registers DR16-DR18.
 // DR19 = маркер валідності (LORENZ_STATE_MAGIC = 0x4C5A5354 "LZST").
 // [SEC.11 / FW.30] При першому старті (DR19 != MAGIC) — cold-start з K_seed
-// через HKDF-SHA256/HMAC-SHA256 деривацію (замість chaos_seed).
+// через HKDF-SHA256/HMAC-SHA256 деривацію.
 // При наступних — продовження безперервної траєкторії на атракторі.
 // ⚖️ [FW.66 (Б) · S5] Лише ECB-збірка: у CCM-збірці стану Лоренца немає, і DR16–DR19 вона не
 // пише й не читає (мапа — docs/03_01 §2). Маркер пробудження FW.54 від DR19 не залежить — свій.
@@ -1990,7 +1990,7 @@ int main(void)
   // 2. Відновлюємо пам'ять з RTC (якщо було перезавантаження)
   // [SEC.10/SEC.20/SEC.21/FW.59] DR0 — розкладка й пакувальник у soldier_dr0.h.
   // При cold-boot DR0 == 0 → лічильник пересіємо з HRNG нижче, щоб уникнути
-  // колізії з nonce'ами Redis від попереднього втілення вузла.
+  // колізії з nonce'ами попереднього втілення вузла.
   {
       const SoldierDr0 dr0 = Soldier_Dr0_Unpack(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR0));
       acoustic_events     = dr0.acoustic_events;
@@ -2328,12 +2328,6 @@ int main(void)
     // сентинелі й віддавала число, за яким виміру не стояло — фабрикація на крок пізніше.
     EMA_Feed(&soldier_ema, delta_t_seconds, vcap_voltage, DELTA_T_UNKNOWN_S);
 
-    // 3. Квантовий Хаос (Зерно для mesh anti-pingpong, TX jitter, CoAP nonce)
-    // [SEC.11 / FW.30] chaos_seed більше НЕ використовується для Lorenz attractor.
-    // Початковий стан (x₀,y₀,z₀) ECB-збірка деривує з K_seed через HKDF/HMAC (CCM-збірка Лоренца не має).
-    uint32_t chaos_seed = 0;
-    HAL_RNG_GenerateRandomNumber(&hrng, &chaos_seed);
-
     // =========================================================================
     // ФАЗА 2: БІТОВЕ ПАКУВАННЯ (DID та Mesh-маршрутизація)
     // =========================================================================
@@ -2357,10 +2351,8 @@ int main(void)
     uint16_t temp_vref_mv = Adc_Temp_Ref_Mv(vcap_voltage);
 #if FW2_CCM_ENABLED
     // [FW.50 · FW.66 (Б)] CCM-ера: невдалий відлік датчика — сентинел «не виміряно» (adc_convert.h),
-    // а не °C, які формула зробила б із сирого нуля. ⚠️ Перехідний стан: Лоренц у
-    // CCM-збірці ще живий до (Б), і −128 доходить і до нього — ρ клампиться до RHO_MIN;
-    // зміряно на 2000 фазах, що статус циклу лишається гомеостазом (stress — ≈0.05 %), а
-    // бекенд CCM-ери z не судить; зникне разом із Лоренцом.
+    // а не °C, які формула зробила б із сирого нуля. Лоренца в CCM-збірці немає;
+    // −128 читають дріт і `Should_Defer_TX` — на ньому передача не відкладається (tx_defer.h).
     lora_payload[6] = (uint8_t)Adc_Temp_Wire_C(temp_read_ok,
         Adc_Temp_C(internal_temp, temp_vref_mv, *TEMPSENSOR_CAL1_ADDR, *TEMPSENSOR_CAL2_ADDR));
 #else
@@ -2463,9 +2455,9 @@ int main(void)
     // вписує статус (Ccm_Pt_Set_Status). Два складання могли б розійтись мовчки (гоча firmware
     // #25). Джерела — ті САМІ живі значення, що вже лягли в lora_payload (байт-парність
     // семантики): сирий vcap_voltage, dt_wire із сатурацією 0xFFFF. mesh_ctrl = [TTL:4|fw_low:4]
-    // (low-nibble — 16-епох ротація через OTA-config). Байт 11 — SEC.20-звіт (акустики й коду
+    // (low-nibble — молодші біти FIRMWARE_VERSION_ID; OTA їх не міняє). Байт 11 — SEC.20-звіт (акустики й коду
     // 0xFE у CCM-кадрі більше немає: час невідомий їде бітом diag). Поля без джерела пишуться
-    // власним «не виміряно», а не вигаданим числом: voc_mv — HAL-половини V_OC ще немає (HW.19).
+    // власним «не виміряно», а не вигаданим числом: voc_mv — зонда V_OC немає (знято).
     // vpd_index — замір BME280 цього циклу (HW.32): збій будь-якого кроку дає «немає сенсора»,
     // ніколи минуле значення; кадр, що не полетить (grace-hello · морозна відмова), сенсор не
     // будить — пакування біжить і тоді, а 19 мс бадьорого ядра на мовчазному морозі — найдорожчі.
@@ -3425,7 +3417,7 @@ void Trigger_Emergency_LoRa_TX(void)
     // [SEC.10] Інкрементуємо лічильник panic-кадрів (saturating @ 0xFFFF)
     // ПЕРЕД пакуванням, щоб кожен зойк ніс новий nonce. Перший виклик
     // після cold-boot отримає HRNG-сів значення з Phase 0, тому колізія
-    // з Redis-nonce'ами попереднього втілення малоймовірна.
+    // з nonce'ами попереднього втілення малоймовірна.
     if (panic_frame_counter < PANIC_COUNTER_MAX) {
         panic_frame_counter++;
     }
@@ -3450,7 +3442,7 @@ void Trigger_Emergency_LoRa_TX(void)
     panic_payload[11] = Ttl_Byte_Pack(PANIC_TTL, 0u);
 
     // [SEC.10] Лічильник panic-кадрів у байтах PAD 14..15 (BE).
-    // Бекенд читає `pad_data[2..3].unpack1("n")` як nonce для SETNX.
+    // Бекенд читає `pad_data[2..3].unpack1("n")` як nonce (`ReplayNonce`).
     panic_payload[PANIC_COUNTER_PAD_HI] = (uint8_t)(panic_frame_counter >> 8);
     panic_payload[PANIC_COUNTER_PAD_LO] = (uint8_t)(panic_frame_counter & 0xFFu);
 
@@ -3830,7 +3822,7 @@ static void MX_CRYP_Init(void)
 }
 
 // ============================================================================
-// [FW.2 / ARCH.42 Variant B] AES-128-CCM 30-byte LoRa packet (wire-rev2.1) — freeze-contract
+// [FW.2 / ARCH.42 Variant B] AES-128-CCM 30-byte LoRa packet (wire-rev2.2) — freeze-contract
 // ============================================================================
 // Гілка вмикається `#define FW2_CCM_ENABLED 1` після hardware bench
 // атестації CCM-двигуна (ccm_selftest KAT) на STM32WLE5JC. До flip — функції
