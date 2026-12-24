@@ -48,7 +48,8 @@ module FactoryFlashing
     class WrongBoardError < StandardError; end
 
     def self.run(session:, device: nil, executor: nil, master_key_source: MasterKeySource.default,
-                 reflash_ack: ENV["REFLASH_ACK"], new_master_ack: ENV["NEW_MASTER_ACK"], probe_sn: ENV["STLINK_SN"])
+                 reflash_ack: ENV["REFLASH_ACK"], new_master_ack: ENV["NEW_MASTER_ACK"],
+                 epoch_floor: ENV["EPOCH_FLOOR"], probe_sn: ENV["STLINK_SN"])
       new(
         session: session,
         device: device,
@@ -56,6 +57,7 @@ module FactoryFlashing
         master_key_source: master_key_source,
         reflash_ack: reflash_ack,
         new_master_ack: new_master_ack,
+        epoch_floor: epoch_floor,
         probe_sn: probe_sn
       ).run
     end
@@ -64,13 +66,15 @@ module FactoryFlashing
       Zlib.crc32("silkennet:factory_flashing:#{device_uid}")
     end
 
-    def initialize(session:, device:, executor:, master_key_source:, reflash_ack: nil, new_master_ack: nil, probe_sn: nil)
+    def initialize(session:, device:, executor:, master_key_source:, reflash_ack: nil, new_master_ack: nil,
+                   epoch_floor: nil, probe_sn: nil)
       @session = session
       @device = device || locate_device!
       @executor = executor
       @master_key_source = master_key_source
       @reflash_ack = reflash_ack
       @new_master_ack = new_master_ack
+      @epoch_floor = Integer(epoch_floor.presence || 0)
       @probe_sn = probe_sn
     end
 
@@ -227,11 +231,12 @@ module FactoryFlashing
       # чужий журнал — вціліла версія ратчета 0x13 оглушила б вузол на K0, а DLFC
       # 0x12 = N глушив би команди нового рядка, доки лічильник Rails не переросте N.
       @kv_journal_words = FlashKvImage.words(ota_hiwater: @device.cluster&.ota_version_hiwater.to_i) if @device.is_a?(Tree)
-      return provision_first_key unless existing
       # Королева: re-flash і є доставкою ротованого KEYC (SEC.3) — ключ як є.
-      return existing unless @device.is_a?(Tree)
+      return existing || provision_first_key unless @device.is_a?(Tree)
+      # Без рядка епоха 0 — але після відкату бази чип міг уже жити під її коренем: з підлогою йдемо далі.
+      return provision_first_key if existing.nil? && @epoch_floor.zero?
 
-      reprovision_tree_key!(existing)
+      reprovision_tree_key!(existing || provision_first_key)
     end
 
     # HardwareKeyService.provision raises if the master key is blank (тут
@@ -252,8 +257,11 @@ module FactoryFlashing
     # під незмінним master це той самий сід, під новим — рівно лік компрометації,
     # який обіцяє ранбук 06_04 §5.8 A.3; без цього LSED лишався б старим сідом.
     # Dry-run лише ПЛАНУЄ: піднята в БД епоха без прошитого чипа оглушила б вузол.
+    # `EPOCH_FLOOR` — DR (06_06 §5.8): відкат бази забув епоху, яку чип уже тримає, а деривація детермінована,
+    # тож «наступна» за рядком дала б той самий KEYL. Grace за стрибок не несемо: `previous_key_epoch` рахує
+    # попередній ключ рівно епохою нижче, і старий кадр ліг би в чуже вікно анти-повтору.
     def reprovision_tree_key!(key)
-      epoch = key.epoch + 1
+      epoch = [ key.epoch + 1, @epoch_floor ].max
       @flash_aes_key_hex = HardwareKeyService.derive_lora_key(@session.device_uid, epoch: epoch, master_key: @master_key)
       @flash_lorenz_seed_hex = SilkenNet::SeedDerivation.derive_seed(@session.device_uid, master_key: @master_key)
       @flash_key_epoch = epoch
@@ -262,7 +270,7 @@ module FactoryFlashing
       # DLFC → 0 тією ж транзакцією: свіжий журнал запису 0x12 не несе, а нова
       # епоха ключа робить повтор нонса неможливим (03_05 §2.5).
       key.update!(epoch: epoch, key_version: 0, aes_key_hex: @flash_aes_key_hex,
-                  previous_aes_key_hex: key.aes_key_hex, downlink_frame_counter: 0,
+                  previous_aes_key_hex: (key.aes_key_hex if epoch == key.epoch + 1), downlink_frame_counter: 0,
                   lorenz_seed_hex: @flash_lorenz_seed_hex, rotated_at: Time.current)
       key
     end

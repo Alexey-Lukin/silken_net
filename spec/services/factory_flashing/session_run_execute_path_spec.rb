@@ -674,6 +674,40 @@ end
       end
     end
 
+    # Відкат бази з бекапу забуває епоху чипа, а деривація детермінована: «наступна» за рядком епоха — та,
+    # що вже на чипі. Підлогу називає людина, бо в базі її більше немає ніде (06_06 §5.8).
+    describe "після відкату бази" do
+      around do |example|
+        example.run
+      ensure
+        ENV.delete("EPOCH_FLOOR")
+      end
+
+      it "підлога веде дерево повз епоху, яку чип уже тримає, і grace старим ключем не відкриває" do
+        HardwareKeyService.provision(tree, master_key: "master")
+        backup = key_row.attributes.except("id", "created_at", "updated_at")
+        run_mode("ok")
+        on_chip = flashed_keyl
+        key_row.update_columns(backup)
+
+        ENV["EPOCH_FLOOR"] = "100"
+        run_mode("ok")
+        expect(flashed_keyl).not_to eq(on_chip)
+        expect(key_row).to have_attributes(epoch: 100, aes_key_hex: flashed_keyl, previous_aes_key_hex: nil)
+      end
+
+      it "дерево, чийого рядка бекап не знає, теж не дістає кореня нульової епохи вдруге" do
+        run_mode("ok")
+        on_chip = flashed_keyl
+        key_row.delete
+
+        ENV["EPOCH_FLOOR"] = "100"
+        run_mode("ok")
+        expect(flashed_keyl).not_to eq(on_chip)
+        expect(key_row).to have_attributes(epoch: 100, aes_key_hex: flashed_keyl, previous_aes_key_hex: nil)
+      end
+    end
+
     it "провал ДО запису ключів епохи не чіпає — на чипі досі старий" do
       HardwareKeyService.provision(tree, master_key: "master")
 
