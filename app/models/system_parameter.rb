@@ -99,7 +99,7 @@ class SystemParameter < ApplicationRecord
     record
   end
 
-  # Returns the value coerced to the declared value_type; nil — a numeric value that is not a number.
+  # Returns the value coerced to the declared value_type; nil — a value that does not read as its numeric type.
   def typed_value
     case value_type
     when "integer" then number&.to_i
@@ -124,15 +124,16 @@ class SystemParameter < ApplicationRecord
     )
   end
 
-  # Одна читанка на межі й на читача: `to_f` бачив у «0,05» нуль, а межі — «не число» і мовчки пропускали.
+  # Одна читанка на межі й на читача: `to_f` бачив у «0,05» нуль, а межі — «не число» і мовчки пропускали. Дріб у
+  # `integer` — з того ж роду: межі судили б 0.5, а читач дістав би нуль.
   def number
     parsed = BigDecimal(value, exception: false)
-    parsed if parsed&.finite?
+    parsed if parsed&.finite? && (value_type != "integer" || parsed.frac.zero?)
   end
 
   def value_within_bounds
     if number.nil?
-      errors.add(:value, "must be a number (decimal point, no spaces)") if value_type.in?(%w[integer float decimal])
+      errors.add(:value, "must be a valid #{value_type} (no comma, no spaces)") if value_type.in?(%w[integer float decimal])
       return
     end
 
