@@ -203,9 +203,10 @@ module Maintenance
         # «×» бачив і МІГ натиснути кожен форестер організації.
         # 🔴 Галерея — і за НУЛЯ фото: видалення останнього кадру відповідає цією сторінкою,
         # і без її фрейма Turbo пише на місці доказів «Content missing».
-        render Maintenance::PhotoGallery.new(
+        # Дужки навколо компонента несучі: без них блок дістається `new`, а не `render`, і Phlex 3 його губить.
+        render(Maintenance::PhotoGallery.new(
           record: @record, photos: @photos, pagy: @pagy_photos, editable: mutable?
-        ) { render_no_photos_placeholder }
+        )) { render_no_photos_placeholder }
       end
     end
 
