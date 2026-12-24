@@ -61,6 +61,12 @@ RSpec.describe "scripts/docs_band.rb — ліхтар незастейджени
     expect(reported).to eq([ 1, [ "notes/x.rb" ] ])
   end
 
+  it "називає в такій теці й маніфест пакета — його заяву про ліцензію гейт звіряє з картою" do
+    write("notes/package.json", "{ \"license\": \"MIT\" }\n")
+
+    expect(reported).to eq([ 1, [ "notes/package.json" ] ])
+  end
+
   it "називає новий вендорений файл — його інвентар теж читає індекс" do
     write("vendor/javascript/probe.js", "x\n")
 

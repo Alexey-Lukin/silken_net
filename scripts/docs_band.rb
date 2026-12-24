@@ -107,8 +107,8 @@ end
 
 # ── ліхтар дерева: untracked ламає spdx-крок мовчки (стеля 2) ───────────────
 # Теки бере з карти самого SPDX-гейта — свій перелік відставав рівно на міграціях, — і додає ті,
-# що їх читають решта кроків. Джерело в теці, якої карта не знає, той гейт червонить теж, тож про
-# нього питають сам гейт. `-z`, бо інакше git друкує шлях із кирилицею в лапках.
+# що їх читають решта кроків. Джерело чи маніфест пакета в теці, якої карта не знає, той гейт
+# червонить теж, тож про них питають сам гейт. `-z`, бо інакше git друкує шлях із кирилицею в лапках.
 IN_SCOPE = (SpdxHeaders::ALLOW.map(&:first) + %w[docs/ .claude/ .github/ vendor/]).freeze
 
 def untracked_in_scope
@@ -117,7 +117,9 @@ def untracked_in_scope
   # означав би «untracked немає», тобто ліхтар світив би зелене на власній сліпоті.
   abort("docs_band: `git ls-files --others` провалився — ліхтар untracked сліпий") unless $?.success?
 
-  out.split("\0").select { |f| f.start_with?(*IN_SCOPE) || SpdxHeaders.unclassified?(f) }
+  out.split("\0").select do |f|
+    f.start_with?(*IN_SCOPE) || SpdxHeaders.unclassified?(f) || SpdxHeaders::MANIFEST_LICENCE_RE.key?(File.basename(f))
+  end
 end
 
 steps = band_steps
