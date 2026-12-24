@@ -279,6 +279,17 @@ end
       "Без матчера панель зливає canopy з production в одну лінію — а розводить їх лише ця мітка."
   end
 
+  # [S2.4] «= alert» в описі панелі каже черговому, що про це прийде лист, — тож правило над тією ж метрикою мусить бути.
+  # 🔒 Стеля: судить метрику, а не те, чи однаковий поріг у панелі й у правила.
+  it "promises an alert on a dashboard panel only where a rule reads the same metric" do
+    panels = JSON.parse(REPO_ROOT.join("deploy/grafana/dashboards/silkennet-overview.json").read).fetch("panels")
+    promising = panels.select { |panel| panel["description"].to_s.include?("= alert") }
+    expect(promising).not_to be_empty, "жодна панель не обіцяє тривоги — змінилась форма опису?"
+
+    unbacked = promising.reject { |panel| panel["targets"].any? { |t| t["expr"].scan(/silkennet_[a-z0-9_]+/).intersect?(referenced) } }
+    expect(unbacked.map { |panel| panel["title"] }).to be_empty
+  end
+
   # [S2.4 · ⚖️ founder 2026-08-29] Алерти РОЗЩЕПЛЕНІ по `slot`, а не відфільтровані — і
   # різниця несуча, бо фільтр `{slot="production"}` заглушив би `sn-alert-db-pool-saturation`
   # (Cloud SQL — ОДИН інстанс на обидва слоти, бюджет зʼєднань спільний, тож насичення з боку
