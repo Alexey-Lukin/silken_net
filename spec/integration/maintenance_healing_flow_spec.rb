@@ -166,6 +166,27 @@ RSpec.describe "Maintenance and ecosystem healing flow" do
       expect(alert.resolution_log.last["params"]["record_id"]).to eq(record.id)
     end
 
+    # Без імені — не означає «закрила машина»: стану запис не міняє, тож без доби паузи наступний слабкий пульс
+    # вертав би щойно закриту тривогу новим листом.
+    it "gives the nameless closing the same day of quiet as one with a name" do
+      gateway = create(:gateway, cluster: cluster)
+      weak_pulse = lambda do
+        GatewayTelemetryWorker.new.perform(gateway.uid, { "uptime_min" => 5310, "cifo_fill" => 12, "cellular_signal_csq" => 3 })
+      end
+      weak_pulse.call
+      alert = EwsAlert.find_by!(message_key: "gateway_weak_signal")
+      record = create(:maintenance_record, user: create(:user, :forester, organization: organization), maintainable: gateway)
+
+      record.ews_alert = alert
+      record.record_editor(admin)
+      record.save!
+      EcosystemHealingWorker.new.perform(record.id)
+      expect(alert.reload).to have_attributes(status: "resolved", resolver: nil)
+
+      expect { weak_pulse.call }.not_to change(EwsAlert, :count)
+      travel_to(25.hours.from_now) { expect { weak_pulse.call }.to change(EwsAlert, :count).by(1) }
+    end
+
     it "resolves associated EWS alert" do
       alert = create(:ews_alert, cluster: cluster, tree: tree, status: :active)
       record = create(:maintenance_record, user: admin, maintainable: tree,
