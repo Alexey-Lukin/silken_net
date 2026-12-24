@@ -4,6 +4,9 @@
 require "spec_helper"
 require "tmpdir"
 require "fileutils"
+require "json"
+require "open3"
+require "rbconfig"
 require_relative "../../scripts/workflow_gate_perimeter"
 
 # [OPS.14] Unit coverage for the gate-perimeter meta-guard. Pure functions +
@@ -160,6 +163,40 @@ RSpec.describe WorkflowGatePerimeter do
     it "surfaces the flip_pending workflows as advisories (never errors)" do
       flips = WorkflowGatePerimeter::PERIMETER.select { |_b, (c, _)| c == :flip_pending }.keys
       expect(result[:advisories].size).to eq(flips.size)
+    end
+  end
+
+  # `--live` запускає людина, щоб дізнатись, чи захист main справді вимагає цих чеків. Пропущена звірка
+  # мусить так і зватись: зелений підсумок зі словом «verified» ховав би знятий чек.
+  describe "the --live tail says what was actually checked" do
+    def run_live(gh)
+      Dir.mktmpdir do |bin|
+        if gh
+          File.write(File.join(bin, "gh"), "#!/bin/sh\n#{gh}\n")
+          File.chmod(0o755, File.join(bin, "gh"))
+        end
+        script = File.expand_path("../../scripts/workflow_gate_perimeter.rb", __dir__)
+        out, status = Open3.capture2e({ "PATH" => bin }, RbConfig.ruby, script, "--live")
+        [ out, status.success? ]
+      end
+    end
+
+    it "never claims a verified branch protection when gh is absent or refused" do
+      aggregate_failures do
+        [ nil, "echo 'gh: Not Found (HTTP 404)' >&2; exit 1" ].each do |gh|
+          out, passed = run_live(gh)
+          expect(passed).to be(true) # пропуск ручної звірки не робить периметр хибним
+          expect(out).not_to include("verified")
+          expect(out).to include("branch protection NOT checked")
+        end
+      end
+    end
+
+    it "claims it when the API answered" do
+      required = WorkflowGatePerimeter::PERIMETER.values.filter_map { |cls, label| label if cls == :required }
+      out, passed = run_live("echo '#{JSON.dump('contexts' => required)}'")
+      expect(passed).to be(true)
+      expect(out).to include("live branch-protection verified")
     end
   end
 
