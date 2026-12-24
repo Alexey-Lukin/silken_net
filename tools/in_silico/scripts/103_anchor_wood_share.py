@@ -9,14 +9,15 @@ sway shift the wood imposes on the anchor, and prices the heat on the PEEK sleev
 heat). Two of its conclusions wait on that share: where the seam requirement lies between its gentle and adverse
 corners (HW.34), and whether the centre pad's seasonal travel past `90`'s L1 margin survives the wood holding the span.
 
-CHAIN (in-silico §Critical Rules #15; 01_04 §2, §3.1, §3.3; spans from `55`/`77`/`78`). The wood reaches the anchor at
-three places, and canon says what holds each: the ANODE — a Ø11 gyroid in the Ø15 narrow-step channel (01_04 §3.3),
-free until the callus fills it and bonded after (01_04 §2, phases 2–4); the SLEEVE — snug in the same Ø15 channel, its
-grip there not in the tree, and in the mature state wrapped by a callus ring below the bark (01_04 §2, phase 4; §3.1,
-step 4); the FLANGE — seated on faced dead bark (01_04 §3.1, step 3), a bearing whose stiffness and preload are not in
-the tree: the bark rises against the flange as the stem grows (01_04 §3.1, «кора, що підіймається»), and dead bark
-swells and shrinks with humidity (Oberhuber et al. 2020). The anchor between the anode's face and the flange's seat is
-the PEEK sleeve (`102`'s 32 mm span). The thermal mismatch PEEK ⊥ Ti is the anchor's own and exists in every state.
+CHAIN (in-silico §Critical Rules #15; 01_04 §2, §3.1, §3.3 as they stood at tags pre-b2-cut-2026-12-04 and
+pre-01_04-cut-2026-12-24; spans from `55`/`77`/`78`). The wood reaches the anchor at three places, and canon says what
+holds each: the ANODE — a Ø11 gyroid in the Ø15 narrow-step channel (01_04 §3.3), free until the callus fills it and
+bonded after (01_04 §2, phases 2–4); the SLEEVE — snug in the same Ø15 channel, its grip there not in the tree, and in
+the mature state wrapped by a callus ring below the bark (01_04 §2, phase 4; §3.1, step 4); the FLANGE — seated on
+faced dead bark (01_04 §3.1, step 3), a bearing whose stiffness and preload are not in the tree: the bark rises against
+the flange as the stem grows (01_04 §3.1, «кора, що підіймається»), and dead bark swells and shrinks with humidity
+(Oberhuber et al. 2020). The anchor between the anode's face and the flange's seat is the PEEK sleeve (`102`'s 32 mm
+span). The thermal mismatch PEEK ⊥ Ti is the anchor's own and exists in every state.
 
 TWO PREMISES for what locates the flange on the sleeve — the joint between them is the Zone-3 shank (01_01 §1: a Ø11
 bore under interference; the CEM still carries a clearance placeholder, 00_07 HW.8.9). (a) FLANGE ON THE BARK: the

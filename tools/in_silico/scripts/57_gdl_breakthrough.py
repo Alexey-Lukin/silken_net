@@ -116,7 +116,7 @@ X_O2_AIR = 0.2095            # mole fraction of O2 in dry air
 P_ATM = 101325.0             # Pa
 POROSITY_GDL = 0.5           # open porosity of e-PTFE (typical 0.4-0.8) — swept below
 TORTUOSITY_GDL = 2.0         # typical for a stretched-node PTFE web
-N_E_PER_O2 = 4               # ORR: O2 + 4H+ + 4e- -> 2H2O (01_04 §5.1)
+N_E_PER_O2 = 4               # ORR: O2 + 4H+ + 4e- -> 2H2O (01_04 §5.1 at tag pre-01_04-cut-2026-12-24)
 
 
 def liquid_entry_pressure(pore_d_um: float, theta_deg: float, gamma: float = GAMMA_WATER) -> float:

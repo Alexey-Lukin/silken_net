@@ -243,12 +243,6 @@ CHECKS += [
         "kinetics/gdl_breakthrough.json",
         lambda d: d["bench_inversion"]["pore_failed_by_apparatus_um"], 0.1,
     ),
-    (
-        "O₂ transport margin at the canon lower bound → gdl_breakthrough.json (01_04 §5.3)",
-        CODIT, r"запас \*\*([\d]+)×\*\*",
-        "kinetics/gdl_breakthrough.json",
-        lambda d: d["o2_budget"]["per_pore"]["0.02um"]["margin_x"], 1.0,
-    ),
     # The RATIFIED flood (02_02 §3.3) — its own cache block, so the hand-set headline above never moves.
     (
         "ratified-flood head → gdl_breakthrough.json (SUMMARY §HW.25)",
@@ -1781,9 +1775,6 @@ CHECKS += [
     ("HW.6 · dead-bark floor at the specified finish → flange_cambium_heat.json",
      CODIT, rf"лишається менше ≈ \*\*{N} мм\*\* мертвої кори", FLANGE_HEAT,
      lambda d: _V78(d)["dead_bark_floor_mm_at_specified_alpha"], 0.05),
-    ("HW.6 · shift of the hottest cambium hour under a crown, specified finish → flange_cambium_heat.json",
-     CODIT, rf"на \*\*\+{N} K\*\* проти кори без нього", FLANGE_HEAT,
-     lambda d: _V78(d)["shift_under_crown_K"]["0.50"], 0.05),
     ("HW.6 → HW.37 · the radome finish's second ground: cambium crossing α → flange_cambium_heat.json",
      HW_BOM, rf"досягає порога 50 °C понад α ≈ \*\*{N}\*\*", FLANGE_HEAT,
      lambda d: _V78(d)["alpha_crossing_sunlit_still_air"]["thin"], 0.005),
@@ -1797,62 +1788,16 @@ CHECKS += [
 
 
 # ── HW.6 (2026-10-03): the frost half of the same path, owner = script 79 ──
-# The canon home (01_04 §3.1) quotes the sky × sun ends at the tied end, the mechanism fields and the decoupled range.
+# 01_04 §3.1 keeps the sky's and the sun's inputs, bare bark and the flange's worst day. The flange half is frozen until the
+# capsule's mount (⚖️ «Б2 — застосування», П2); its other numbers left the page on 2026-12-24 — the cache and the tag
+# pre-01_04-cut-2026-12-24 hold them.
 FLANGE_FROST = "thermal/flange_cambium_frost.json"
-_R79 = lambda d, regime, cp="tied": d["regimes"][regime][cp]  # noqa: E731
 _NN = rf"[{_DASHES}\-+]?[\d.]+"   # the other end of a quoted range, not pinned by that row
 CHECKS += [
     ("HW.6 · frost: winter clear-sky emissivity, median → flange_cambium_frost.json",
      CODIT, rf"медіана ε \*\*{N}\*\*", FLANGE_FROST, lambda d: d["clear_sky_emissivity_winter"]["median"], 0.006),   # canon rounds to 0.01
-    ("HW.6 · frost: decoupled fin over the contact ring → flange_cambium_frost.json",
-     CODIT, rf"\*\*{N}\*\* площі кільця Ø15", FLANGE_FROST, lambda d: d["areas"]["fin_ratio"]["decoupled"], 0.005),
-    ("HW.6 · frost: tied fin over the contact ring → flange_cambium_frost.json",
-     CODIT, rf"\*\*{N}\*\* площі кільця\.", FLANGE_FROST, lambda d: d["areas"]["fin_ratio"]["tied"], 0.05),
-    ("HW.6 · frost: tied median, clear sky no sun, low end → flange_cambium_frost.json",
-     CODIT, rf"ясне небо без сонця — {N}…{_NN} K", FLANGE_FROST, lambda d: _R79(d, "clear_no_sun")["median_K_range"][0], 0.005),
-    ("HW.6 · frost: tied median, clear sky no sun, high end → flange_cambium_frost.json",
-     CODIT, rf"ясне небо без сонця — {_NN}…{N} K", FLANGE_FROST, lambda d: _R79(d, "clear_no_sun")["median_K_range"][1], 0.005),
-    ("HW.6 · frost: mechanism — bark equilibrium below air at the reference hour → flange_cambium_frost.json",
-     CODIT, rf"кора \*\*{N} K\*\* від повітря", FLANGE_FROST, lambda d: d["mechanism"]["bark"]["equilibrium_minus_air_K"], 0.05),
-    ("HW.6 · frost: mechanism — capsule equilibrium below air at the reference hour → flange_cambium_frost.json",
-     CODIT, rf"капсула \*\*{N} K\*\*\)", FLANGE_FROST, lambda d: d["mechanism"]["capsule"]["equilibrium_minus_air_K"], 0.05),
-    ("HW.6 · frost: mechanism — tied median with the capsule's h_c set to bark's → flange_cambium_frost.json",
-     CODIT, rf"медіана стає \*\*\+{N} K\*\*", FLANGE_FROST,
-     lambda d: d["sensitivity_thin_bark_still_air_clear_no_sun"]["capsule_h_c_as_bark"]["tied"]["median"], 0.005),
-    ("HW.6 · frost: tied median, overcast no sun, low end → flange_cambium_frost.json",
-     CODIT, rf"Суцільна хмарність без сонця — \+{N}…{_NN} K", FLANGE_FROST,
-     lambda d: _R79(d, "overcast_no_sun")["median_K_range"][0], 0.005),
-    ("HW.6 · frost: tied median, overcast no sun, high end → flange_cambium_frost.json",
-     CODIT, rf"Суцільна хмарність без сонця — {_NN}…\+{N} K", FLANGE_FROST,
-     lambda d: _R79(d, "overcast_no_sun")["median_K_range"][1], 0.005),
-    ("HW.6 · frost: mechanism — tied conductance to the air over bark's → flange_cambium_frost.json",
-     CODIT, rf"в \*\*{N}\*\* раза більша за корову", FLANGE_FROST, lambda d: d["mechanism"]["tied_over_bark_conductance"], 0.05),
-    ("HW.6 · frost: tied median, clear sky diffuse sun, low end → flange_cambium_frost.json",
-     CODIT, rf"ясне небо \*\*{N}…{_NN} K\*\*, хмарність", FLANGE_FROST,
-     lambda d: _R79(d, "clear_diffuse_sun")["median_K_range"][0], 0.005),
-    ("HW.6 · frost: tied median, clear sky diffuse sun, high end → flange_cambium_frost.json",
-     CODIT, rf"ясне небо \*\*{_NN}…\+{N} K\*\*, хмарність", FLANGE_FROST,
-     lambda d: _R79(d, "clear_diffuse_sun")["median_K_range"][1], 0.005),
-    ("HW.6 · frost: tied median, overcast diffuse sun, low end → flange_cambium_frost.json",
-     CODIT, rf"хмарність \*\*\+{N}…{_NN} K\*\*; найгірша", FLANGE_FROST,
-     lambda d: _R79(d, "overcast_diffuse_sun")["median_K_range"][0], 0.005),
-    ("HW.6 · frost: tied median, overcast diffuse sun, high end → flange_cambium_frost.json",
-     CODIT, rf"хмарність \*\*{_NN}…\+{N} K\*\*; найгірша", FLANGE_FROST,
-     lambda d: _R79(d, "overcast_diffuse_sun")["median_K_range"][1], 0.005),
     ("HW.6 · frost: the worst day across all ends, tied → flange_cambium_frost.json",
      CODIT, rf"найгірша доба серед усіх кінців — \*\*\+{N} K\*\*", FLANGE_FROST, lambda d: d["verdict"]["tied_max_K"], 0.05),
-    ("HW.6 · frost: decoupled median, clear sky no sun, low end → flange_cambium_frost.json",
-     CODIT, rf"від \*\*{N}…{_NN} K\*\* \(ясне небо без сонця\)", FLANGE_FROST,
-     lambda d: _R79(d, "clear_no_sun", "decoupled")["median_K_range"][0], 0.005),
-    ("HW.6 · frost: decoupled median, clear sky no sun, high end → flange_cambium_frost.json",
-     CODIT, rf"від \*\*{_NN}…{N} K\*\* \(ясне небо без сонця\)", FLANGE_FROST,
-     lambda d: _R79(d, "clear_no_sun", "decoupled")["median_K_range"][1], 0.005),
-    ("HW.6 · frost: decoupled median, overcast diffuse sun, low end → flange_cambium_frost.json",
-     CODIT, rf"до \*\*\+{N}…{_NN} K\*\* \(хмарність", FLANGE_FROST,
-     lambda d: _R79(d, "overcast_diffuse_sun", "decoupled")["median_K_range"][0], 0.005),
-    ("HW.6 · frost: decoupled median, overcast diffuse sun, high end → flange_cambium_frost.json",
-     CODIT, rf"до \*\*{_NN}…\+{N} K\*\* \(хмарність", FLANGE_FROST,
-     lambda d: _R79(d, "overcast_diffuse_sun", "decoupled")["median_K_range"][1], 0.005),
 ]
 
 # The canon numbers lib.constants mirrors for 77/78 (BARK_DEAD_RIDGE_DBH38_MM · INSTALL_ANGLE_DEG · DBH_MIN_CM), read back
@@ -1919,24 +1864,7 @@ CHECKS += [
      SAP, lambda d: d["q8_broadleaf_point"]["oak_own_sap_reading"]["beech_same_season_ph"][0], 0.0),
 ]
 
-# ── HW.6 frost, real cloud (2026-10-12): ERA5 cover weighs 79's sky ends — canon 01_04 §3.1 ⊕ ──
-_C79 = lambda d, name, cp="tied": d["real_cloud"]["regimes"][name][cp]  # noqa: E731
-
-
-def _c79_month(d, month, key):
-    row = next(r for r in d["real_cloud"]["runs"]
-               if (r["regime"], r["coupling"], r["wind_k"], r["bark_side"]) == ("cloud_b82_diffuse_sun", "tied", 0.0, "thin"))
-    return row["by_month"][month][key]
-
-
-def _share(d, name, end, cp="tied"):
-    return _C79(d, name, cp)["colder_share_range"][end] * 100
-
-
-def _cold(d, name, key, end):
-    return _C79(d, name)["cold_days"][key][end] * (100 if key == "colder_share_range" else 1)
-
-
+# ── HW.6 frost, real cloud (2026-10-12): the site's ERA5 cover — canon 01_04 §3.1 ──
 CHECKS += [
     ("HW.6 · real cloud: winter median cover → 79", CODIT, rf"медіана покриву за зимові години \*\*{N}\*\*",
      FLANGE_FROST, lambda d: d["real_cloud"]["climate"]["winter_hours_median"], 0.006),
@@ -1944,59 +1872,10 @@ CHECKS += [
      FLANGE_FROST, lambda d: d["real_cloud"]["climate"]["winter_share_above_0.8"] * 100, 0.6),
     ("HW.6 · real cloud: winter hours below 0.2 → 79", CODIT, rf"нижче 0\.2 — у \*\*{N} %\*\*",
      FLANGE_FROST, lambda d: d["real_cloud"]["climate"]["winter_share_below_0.2"] * 100, 0.6),
-    ("HW.6 · real cloud: linear, no sun, low → 79", CODIT, rf"лінійної суміші — \*\*{N}–[\d.]+ %\*\* без сонця",
-     FLANGE_FROST, lambda d: _share(d, "cloud_linear_no_sun", 0), 0.6),
-    ("HW.6 · real cloud: linear, no sun, high → 79", CODIT, rf"лінійної суміші — \*\*[\d.]+–{N} %\*\* без сонця",
-     FLANGE_FROST, lambda d: _share(d, "cloud_linear_no_sun", 1), 0.6),
-    ("HW.6 · real cloud: linear, diffuse sun, low → 79", CODIT, rf"й \*\*{N}–[\d.]+ %\*\* із розсіяним сонцем ERA5",
-     FLANGE_FROST, lambda d: _share(d, "cloud_linear_diffuse_sun", 0), 0.6),
-    ("HW.6 · real cloud: linear, diffuse sun, high → 79", CODIT, rf"й \*\*[\d.]+–{N} %\*\* із розсіяним сонцем ERA5",
-     FLANGE_FROST, lambda d: _share(d, "cloud_linear_diffuse_sun", 1), 0.6),
-    ("HW.6 · real cloud: linear, diffuse sun, median low → 79", CODIT, rf"\(медіана \*\*\+{N}…{_NN} K\*\*\); за B82",
-     FLANGE_FROST, lambda d: _C79(d, "cloud_linear_diffuse_sun")["median_K_range"][0], 0.005),
-    ("HW.6 · real cloud: linear, diffuse sun, median high → 79", CODIT, rf"\(медіана \*\*{_NN}…\+{N} K\*\*\); за B82",
-     FLANGE_FROST, lambda d: _C79(d, "cloud_linear_diffuse_sun")["median_K_range"][1], 0.005),
-    ("HW.6 · real cloud: B82, no sun, low → 79", CODIT, rf"за B82 — \*\*{N}–[\d.]+ %\*\* і",
-     FLANGE_FROST, lambda d: _share(d, "cloud_b82_no_sun", 0), 0.6),
-    ("HW.6 · real cloud: B82, no sun, high → 79", CODIT, rf"за B82 — \*\*[\d.]+–{N} %\*\* і",
-     FLANGE_FROST, lambda d: _share(d, "cloud_b82_no_sun", 1), 0.6),
-    ("HW.6 · real cloud: B82, diffuse sun, low → 79", CODIT, rf"%\*\* і \*\*{N}–[\d.]+ %\*\*\. Смуга",
-     FLANGE_FROST, lambda d: _share(d, "cloud_b82_diffuse_sun", 0), 0.6),
-    ("HW.6 · real cloud: B82, diffuse sun, high → 79", CODIT, rf"%\*\* і \*\*[\d.]+–{N} %\*\*\. Смуга",
-     FLANGE_FROST, lambda d: _share(d, "cloud_b82_diffuse_sun", 1), 0.6),
-    ("HW.6 · real cloud: decoupled, linear, diffuse sun, low → 79", CODIT, rf"із розсіяним сонцем — \*\*{N}–[\d.]+ %\*\* за",
-     FLANGE_FROST, lambda d: _share(d, "cloud_linear_diffuse_sun", 0, "decoupled"), 0.6),
-    ("HW.6 · real cloud: decoupled, linear, diffuse sun, high → 79", CODIT, rf"із розсіяним сонцем — \*\*[\d.]+–{N} %\*\* за",
-     FLANGE_FROST, lambda d: _share(d, "cloud_linear_diffuse_sun", 1, "decoupled"), 0.6),
-    ("HW.6 · real cloud: cold days, linear, diffuse sun, low → 79", CODIT, rf"холодніше в \*\*{N}–[\d.]+ %\*\* із них",
-     FLANGE_FROST, lambda d: _cold(d, "cloud_linear_diffuse_sun", "colder_share_range", 0), 0.6),
-    ("HW.6 · real cloud: cold days, linear, diffuse sun, high → 79", CODIT, rf"холодніше в \*\*[\d.]+–{N} %\*\* із них",
-     FLANGE_FROST, lambda d: _cold(d, "cloud_linear_diffuse_sun", "colder_share_range", 1), 0.6),
-    ("HW.6 · real cloud: cold days, B82, no sun, high → 79", CODIT, rf"у \*\*0–{N} %\*\* \(медіана",
-     FLANGE_FROST, lambda d: _cold(d, "cloud_b82_no_sun", "colder_share_range", 1), 0.6),
-    ("HW.6 · real cloud: cold days, B82, no sun, median low → 79", CODIT, rf"\(медіана \*\*{N}…{_NN} K\*\*\)\. Єдиний",
-     FLANGE_FROST, lambda d: _cold(d, "cloud_b82_no_sun", "median_K_range", 0), 0.005),
-    ("HW.6 · real cloud: cold days, B82, no sun, median high → 79", CODIT, rf"\(медіана \*\*{_NN}…\+{N} K\*\*\)\. Єдиний",
-     FLANGE_FROST, lambda d: _cold(d, "cloud_b82_no_sun", "median_K_range", 1), 0.005),
-    ("HW.6 · real cloud: December median → 79", CODIT, rf"\*\*\+{N} K\*\* медіани у грудні",
-     FLANGE_FROST, lambda d: _c79_month(d, "12", "median"), 0.005),
-    ("HW.6 · real cloud: March median → 79", CODIT, rf"\*\*\+{N} K\*\* у березні",
-     FLANGE_FROST, lambda d: _c79_month(d, "3", "median"), 0.005),
-    ("HW.6 · real cloud: March colder share → 79", CODIT, rf"у березні \(\*\*{N} %\*\* холодніших діб\)",
-     FLANGE_FROST, lambda d: _c79_month(d, "3", "colder_share") * 100, 0.6),
-    ("HW.6 · real cloud: April median → 79", CODIT, rf"\*\*\+{N} K\*\* у квітні",
-     FLANGE_FROST, lambda d: _c79_month(d, "4", "median"), 0.005),
-    ("HW.6 · real cloud: April colder share → 79", CODIT, rf"у квітні \(\*\*{N} %\*\* із",
-     FLANGE_FROST, lambda d: _c79_month(d, "4", "colder_share") * 100, 0.6),
-    ("HW.6 · real cloud: April frost days → 79", CODIT, rf"%\*\* із {N} морозних діб\)",
-     FLANGE_FROST, lambda d: _c79_month(d, "4", "frost_days"), 0.0),
 ]
 
-# ── HW.6 frost, beam sun by azimuth (2026-10-14): 79's `beam_sun` block — canon 01_04 §3.1 ⊕ ──
-# ⛔ The paragraph's message is a PAIR per face — the shift against the bark beside the flange ⊥ the coldest hour under
-# the flange itself (south minus north) — so both halves are pinned: the first draft quoted only the cold ends of the
-# floor ranges and read «the same floor» where the floor is warmer on the south in EVERY cell (adversarial review
-# 2026-10-14); a doc that kept the shift and let the floor rot would make the same mistake again.
+# ── HW.6 frost, beam sun by azimuth (2026-10-14): 79's `beam_sun` block — canon 01_04 §3.1 ──
+# The page keeps the beam's clock check and the BARE bark's hours and maximum; the shift under the flange left with its half.
 _B79 = lambda d, az, cp="tied": d["beam_sun"]["by_azimuth"][str(az)][cp]  # noqa: E731
 
 
@@ -2010,62 +1889,21 @@ CHECKS += [
     ("HW.6 · beam: smallest DNI share under a clock shift → 79", CODIT, rf"дає вже ≥ \*\*{N} %\*\*",
      FLANGE_FROST, lambda d: 100 * min(v for k, v in d["beam_sun"]["sun_clock_check_dni_share_in_sun_down_hours"].items()
                                        if k != "+0.0"), 0.0005),
-    ("HW.6 · beam: north tied median, low → 79", CODIT, rf"повного звʼязку — \*\*{N}…{_NN} K\*\*; південна",
-     FLANGE_FROST, lambda d: _B79(d, 0)["median_K_range"][0], 0.005),
-    ("HW.6 · beam: north tied median, high → 79", CODIT, rf"повного звʼязку — \*\*{_NN}…\+{N} K\*\*; південна",
-     FLANGE_FROST, lambda d: _B79(d, 0)["median_K_range"][1], 0.005),
-    ("HW.6 · beam: south tied median, low → 79", CODIT, rf"південна — \*\*\+{N}…{_NN} K\*\*",
-     FLANGE_FROST, lambda d: _B79(d, 180)["median_K_range"][0], 0.005),
-    ("HW.6 · beam: south tied median, high → 79", CODIT, rf"південна — \*\*{_NN}…\+{N} K\*\*",
-     FLANGE_FROST, lambda d: _B79(d, 180)["median_K_range"][1], 0.005),
-    ("HW.6 · beam: south colder share, low → 79", CODIT, rf"холодніше в \*\*{N}–[\d.]+ %\*\* морозних діб: кора",
-     FLANGE_FROST, lambda d: _B79(d, 180)["colder_share_range"][0] * 100, 0.6),
-    ("HW.6 · beam: south colder share, high → 79", CODIT, rf"холодніше в \*\*[\d.]+–{N} %\*\* морозних діб: кора",
-     FLANGE_FROST, lambda d: _B79(d, 180)["colder_share_range"][1] * 100, 0.6),
-    ("HW.6 · beam: coldest hour under the tied flange, south minus north, low → 79", CODIT,
-     rf"на \*\*\+{N}…{_NN} K\*\* на краю повного звʼязку й", FLANGE_FROST,
-     lambda d: d["beam_sun"]["coldest_hour_under_flange_south_minus_north_K"]["tied"][0], 0.005),
-    ("HW.6 · beam: coldest hour under the tied flange, south minus north, high → 79", CODIT,
-     rf"на \*\*{_NN}…\+{N} K\*\* на краю повного звʼязку й", FLANGE_FROST,
-     lambda d: d["beam_sun"]["coldest_hour_under_flange_south_minus_north_K"]["tied"][1], 0.005),
-    ("HW.6 · beam: coldest hour under the band alone, south minus north, low → 79", CODIT,
-     rf"й на \*\*\+{N}…{_NN} K\*\* під смугою самою", FLANGE_FROST,
-     lambda d: d["beam_sun"]["coldest_hour_under_flange_south_minus_north_K"]["decoupled"][0], 0.005),
-    ("HW.6 · beam: coldest hour under the band alone, south minus north, high → 79", CODIT,
-     rf"й на \*\*{_NN}…\+{N} K\*\* під смугою самою", FLANGE_FROST,
-     lambda d: d["beam_sun"]["coldest_hour_under_flange_south_minus_north_K"]["decoupled"][1], 0.005),
-    ("HW.6 · beam: south hours above 13 °C under bark, low → 79", CODIT, rf"під корою — \*\*{N}–[\d.]+\*\*, під фланцем",
+    ("HW.6 · beam: south hours above 13 °C under bark, low → 79", CODIT, rf"на південній грані — \*\*{N}–[\d.]+\*\* без відбитого світла",
      FLANGE_FROST, lambda d: _b79_hours(d, 180, "no_flange", 0), 0.6),
-    ("HW.6 · beam: south hours above 13 °C under bark, high → 79", CODIT, rf"під корою — \*\*[\d.]+–{N}\*\*, під фланцем",
+    ("HW.6 · beam: south hours above 13 °C under bark, high → 79", CODIT, rf"на південній грані — \*\*[\d.]+–{N}\*\* без відбитого світла",
      FLANGE_FROST, lambda d: _b79_hours(d, 180, "no_flange", 1), 0.6),
-    ("HW.6 · beam: south hours above 13 °C under the tied flange, low → 79", CODIT, rf"на повному звʼязку — \*\*{N}–[\d.]+\*\*, під смугою",
-     FLANGE_FROST, lambda d: _b79_hours(d, 180, "flange", 0), 0.6),
-    ("HW.6 · beam: south hours above 13 °C under the tied flange, high → 79", CODIT, rf"на повному звʼязку — \*\*[\d.]+–{N}\*\*, під смугою",
-     FLANGE_FROST, lambda d: _b79_hours(d, 180, "flange", 1), 0.6),
-    ("HW.6 · beam: south hours above 13 °C under the band alone, low → 79", CODIT, rf"під смугою самою — \*\*{N}–[\d.]+\*\*",
-     FLANGE_FROST, lambda d: _b79_hours(d, 180, "flange", 0, "decoupled"), 0.6),
-    ("HW.6 · beam: south hours above 13 °C under the band alone, high → 79", CODIT, rf"під смугою самою — \*\*[\d.]+–{N}\*\*",
-     FLANGE_FROST, lambda d: _b79_hours(d, 180, "flange", 1, "decoupled"), 0.6),
-    ("HW.6 · beam: north hours above 13 °C under bark, low → 79", CODIT, rf"на північній — \*\*{N}–[\d.]+\*\* під корою",
+    ("HW.6 · beam: north hours above 13 °C under bark, low → 79", CODIT, rf"з ним, на північній — \*\*{N}–[\d.]+\*\* і",
      FLANGE_FROST, lambda d: _b79_hours(d, 0, "no_flange", 0), 0.6),
-    ("HW.6 · beam: north hours above 13 °C under bark, high → 79", CODIT, rf"на північній — \*\*[\d.]+–{N}\*\* під корою",
+    ("HW.6 · beam: north hours above 13 °C under bark, high → 79", CODIT, rf"з ним, на північній — \*\*[\d.]+–{N}\*\* і",
      FLANGE_FROST, lambda d: _b79_hours(d, 0, "no_flange", 1), 0.6),
-    ("HW.6 · beam: north hours above 13 °C under the tied flange, low → 79", CODIT, rf"під корою й \*\*{N}–[\d.]+\*\* під фланцем",
-     FLANGE_FROST, lambda d: _b79_hours(d, 0, "flange", 0), 0.6),
-    ("HW.6 · beam: north hours above 13 °C under the tied flange, high → 79", CODIT, rf"під корою й \*\*[\d.]+–{N}\*\* під фланцем",
-     FLANGE_FROST, lambda d: _b79_hours(d, 0, "flange", 1), 0.6),
     ("HW.6 · beam: warmest winter cambium under bark, south → 79", CODIT, rf"південної грані — \*\*{N}\*\* °C під корою",
      FLANGE_FROST, lambda d: _B79(d, 180)["winter_cambium_max_C"]["no_flange"], 0.05),
-    ("HW.6 · beam: warmest winter cambium under the tied flange, south → 79", CODIT, rf"°C під корою й \*\*{N}\*\* °C під фланцем",
-     FLANGE_FROST, lambda d: _B79(d, 180)["winter_cambium_max_C"]["flange"], 0.05),
 ]
 
-# ── HW.6 frost, ground-reflected light (2026-10-18): 79's `beam_sun.ground_reflected` — canon 01_04 §3.1 ⊕ ──
-# ⛔ Two sentences of that block are CLAIMS about booleans, not numbers — «the declared north-below-south reading does not
-# hold at either end» and «the floor is warmer on the south in every cell of both ends» (with «never more hours under the
-# flange in a winter total»). Their rows resolve to NaN when a re-run flips the boolean, so the sentence is refused as
-# phrased instead of passing on a number that still matches. The cell-wise ratio is computed here from the runs, on the
-# same cells (form · wind · bark side, tied) the floor reading uses — the like-for-like reading on one tree.
+# ── HW.6 frost, ground-reflected light (2026-10-18): 79's `beam_sun.ground_reflected` — canon 01_04 §3.1 ──
+# The page keeps the snow, the albedo and the BARE bark's hours over both ends; what the light does under the flange left with
+# the flange's half.
 _G79 = lambda d: d["beam_sun"]["ground_reflected"]  # noqa: E731
 _G79_ENDS = ("low", "high")
 
@@ -2073,28 +1911,6 @@ _G79_ENDS = ("low", "high")
 def _r79_span(d, az, key, end, cp="tied"):
     rows = [_G79(d)["by_azimuth"][e][str(az)][cp]["winter_hours_above_deharden_per_year"][key] for e in _G79_ENDS]
     return min(r[0] for r in rows) if end == 0 else max(r[1] for r in rows)
-
-
-def _r79_end_span(d, end, az, cp="tied"):
-    return _G79(d)["by_azimuth"][end][str(az)][cp]["winter_hours_above_deharden_per_year"]["flange"]
-
-
-def _r79_declared_broken(d):
-    return not any(_G79(d)["readings"][e]["deharden_fewer_north_than_south_under_tied_flange"] for e in _G79_ENDS)
-
-
-def _r79_floor_holds(d):
-    g = _G79(d)
-    return all(g["readings"][e]["floor_south_warmer_every_cell"] and g["flange_never_above_bark_in_hours"][e] for e in _G79_ENDS)
-
-
-def _r79_cellwise_ratio(d, cp="tied"):
-    cells = {}
-    for r in _G79(d)["runs"]:
-        if r["coupling"] == cp:
-            cells.setdefault((r["reflect"], r["form"], r["wind_k"], r["bark_side"]), {})[r["azimuth_deg"]] = \
-                r["winter_hours_above_deharden"]["flange"]
-    return _down2(min(v[180] / v[0] for v in cells.values()))
 
 
 def _r79_kappas(d):
@@ -2118,57 +1934,14 @@ CHECKS += [
      FLANGE_FROST, lambda d: _G79(d)["ends"]["low"]["reflected_on_vertical_over_model_diffuse"], 0.05),
     ("HW.6 · reflected: over the model's diffuse, high end → 79", CODIT, rf"відбите додає \*\*≈ [\d.]+…{N}\*\*",
      FLANGE_FROST, lambda d: _G79(d)["ends"]["high"]["reflected_on_vertical_over_model_diffuse"], 0.05),
-    ("HW.6 · reflected: median shift move, low → 79", CODIT, rf"воно зсуває на \*\*\+{N}…{_NN} K\*\*",
-     FLANGE_FROST, lambda d: min(_G79(d)["readings"][e]["median_shift_minus_no_reflection_K"][0] for e in _G79_ENDS), 0.005),
-    ("HW.6 · reflected: median shift move, high → 79", CODIT, rf"воно зсуває на \*\*{_NN}…\+{N} K\*\*",
-     FLANGE_FROST, lambda d: max(_G79(d)["readings"][e]["median_shift_minus_no_reflection_K"][1] for e in _G79_ENDS), 0.005),
-    ("HW.6 · reflected: coldest hour under the flange move, low → 79", CODIT, rf"під фланцем гріє на \*\*\+{N}…{_NN} K\*\*",
-     FLANGE_FROST, lambda d: min(_G79(d)["readings"][e]["coldest_hour_under_flange_minus_no_reflection_K"][0] for e in _G79_ENDS), 0.005),
-    ("HW.6 · reflected: coldest hour under the flange move, high → 79", CODIT, rf"під фланцем гріє на \*\*{_NN}…\+{N} K\*\*",
-     FLANGE_FROST, lambda d: max(_G79(d)["readings"][e]["coldest_hour_under_flange_minus_no_reflection_K"][1] for e in _G79_ENDS), 0.005),
-    ("HW.6 · reflected: floor south minus north, tied, low (every cell, both ends) → 79", CODIT,
-     rf"обох кінців \(\*\*\+{N}…{_NN} K\*\* на повному", FLANGE_FROST,
-     lambda d: min(_G79(d)["coldest_hour_under_flange_south_minus_north_K"][e]["tied"][0] for e in _G79_ENDS)
-     if _r79_floor_holds(d) else float("nan"), 0.005),
-    ("HW.6 · reflected: floor south minus north, tied, high → 79", CODIT,
-     rf"обох кінців \(\*\*{_NN}…\+{N} K\*\* на повному", FLANGE_FROST,
-     lambda d: max(_G79(d)["coldest_hour_under_flange_south_minus_north_K"][e]["tied"][1] for e in _G79_ENDS), 0.005),
-    ("HW.6 · reflected: south hours above 13 °C under bark, low → 79", CODIT, rf"на південній грані — \*\*{N}–[\d.]+\*\* під корою, ",
+    ("HW.6 · reflected: south hours above 13 °C under bark, low → 79", CODIT, rf"без відбитого світла і \*\*{N}–[\d.]+\*\* з ним",
      FLANGE_FROST, lambda d: _r79_span(d, 180, "no_flange", 0), 0.6),
-    ("HW.6 · reflected: south hours above 13 °C under bark, high → 79", CODIT, rf"на південній грані — \*\*[\d.]+–{N}\*\* під корою, ",
+    ("HW.6 · reflected: south hours above 13 °C under bark, high → 79", CODIT, rf"без відбитого світла і \*\*[\d.]+–{N}\*\* з ним",
      FLANGE_FROST, lambda d: _r79_span(d, 180, "no_flange", 1), 0.6),
-    ("HW.6 · reflected: south hours above 13 °C under the tied flange, low → 79", CODIT, rf"під корою, \*\*{N}–[\d.]+\*\* під фланцем на повному",
-     FLANGE_FROST, lambda d: _r79_span(d, 180, "flange", 0), 0.6),
-    ("HW.6 · reflected: south hours above 13 °C under the tied flange, high → 79", CODIT, rf"під корою, \*\*[\d.]+–{N}\*\* під фланцем на повному",
-     FLANGE_FROST, lambda d: _r79_span(d, 180, "flange", 1), 0.6),
-    ("HW.6 · reflected: north hours above 13 °C under bark, low → 79", CODIT, rf"на північній — \*\*{N}–[\d.]+\*\* і \*\*",
+    ("HW.6 · reflected: north hours above 13 °C under bark, low → 79", CODIT, rf"на північній — \*\*[\d.]+–[\d.]+\*\* і \*\*{N}–[\d.]+\*\*; найтепліша",
      FLANGE_FROST, lambda d: _r79_span(d, 0, "no_flange", 0), 0.6),
-    ("HW.6 · reflected: north hours above 13 °C under bark, high → 79", CODIT, rf"на північній — \*\*[\d.]+–{N}\*\* і \*\*",
+    ("HW.6 · reflected: north hours above 13 °C under bark, high → 79", CODIT, rf"на північній — \*\*[\d.]+–[\d.]+\*\* і \*\*[\d.]+–{N}\*\*; найтепліша",
      FLANGE_FROST, lambda d: _r79_span(d, 0, "no_flange", 1), 0.6),
-    ("HW.6 · reflected: north hours above 13 °C under the tied flange, low → 79", CODIT, rf"\*\* і \*\*{N}–[\d.]+\*\*\. За сумою зими",
-     FLANGE_FROST, lambda d: _r79_span(d, 0, "flange", 0), 0.6),
-    ("HW.6 · reflected: north hours above 13 °C under the tied flange, high (never more than bark in a winter total) → 79", CODIT,
-     rf"\*\* і \*\*[\d.]+–{N}\*\*\. За сумою зими", FLANGE_FROST,
-     lambda d: _r79_span(d, 0, "flange", 1) if _r79_floor_holds(d) else float("nan"), 0.6),
-    ("HW.6 · reflected: month cells with more hours under the flange, low end → 79", CODIT, rf"помісячних винятків — \*\*{N}\*\* клітинки",
-     FLANGE_FROST, lambda d: len(_G79(d)["month_cells_flange_above_bark"]["low"]), 0.0),
-    ("HW.6 · reflected: month cells with more hours under the flange, high end → 79", CODIT, rf"і \*\*{N}\*\* на верхньому",
-     FLANGE_FROST, lambda d: len(_G79(d)["month_cells_flange_above_bark"]["high"]), 0.0),
-    # the declared range reading, per END — a north top of one end against a south bottom of the other is no pairing
-    ("HW.6 · reflected: declared reading broken — north top under the flange, low end → 79", CODIT,
-     rf"на нижньому кінці північ до \*\*{N}\*\*", FLANGE_FROST,
-     lambda d: _r79_end_span(d, "low", 0)[1] if _r79_declared_broken(d) else float("nan"), 0.05),
-    ("HW.6 · reflected: declared reading broken — south bottom under the flange, low end → 79", CODIT,
-     rf"південь від \*\*{N}\*\* годин за зиму; на верхньому", FLANGE_FROST,
-     lambda d: _r79_end_span(d, "low", 180)[0], 0.05),
-    ("HW.6 · reflected: declared reading broken — north top under the flange, high end → 79", CODIT,
-     rf"на верхньому — до \*\*{N}\*\* і від", FLANGE_FROST, lambda d: _r79_end_span(d, "high", 0)[1], 0.05),
-    ("HW.6 · reflected: declared reading broken — south bottom under the flange, high end → 79", CODIT,
-     rf"і від \*\*{N}\*\*\): на обох кінцях", FLANGE_FROST, lambda d: _r79_end_span(d, "high", 180)[0], 0.05),
-    ("HW.6 · reflected: declared reading's margin without reflected light → 79", CODIT,
-     rf"трималося із запасом лише \*\*{N}\*\* години", FLANGE_FROST,
-     lambda d: _G79(d)["readings"]["none"]["deharden_range_margin_south_min_minus_north_max_per_year"]
-     if _G79(d)["readings"]["none"]["deharden_fewer_north_than_south_under_tied_flange"] else float("nan"), 0.05),
     # which reanalysis takes each end is asserted from the data (`check_reflect_ends`) — the shares the doc quotes for it
     ("HW.6 · reflected: winter daylight snow share, ERA5-Land ≥ 11 cm (low end) → 79", CODIT,
      rf"частка зимових світлових годин зі снігом \*\*{N}\*\* проти", FLANGE_FROST,
@@ -2182,10 +1955,6 @@ CHECKS += [
     ("HW.6 · reflected: winter daylight snow share, CERRA ≥ 1 cm → 79", CODIT,
      rf"проти \*\*{N}\*\* на ≥ 1 см", FLANGE_FROST,
      lambda d: _G79(d)["end_source_check_winter_daylight_snow_share"]["cerra/0.01"], 0.005),
-    ("HW.6 · reflected: south over north under the flange, cell by cell (floored) → 79", CODIT, rf"щонайменше \*\*{N}×\*\* годин північної",
-     FLANGE_FROST, _r79_cellwise_ratio, 0.0),
-    ("HW.6 · reflected: south over north under the decoupled flange, cell by cell (floored) → 79", CODIT,
-     rf"на розвʼязаному — щонайменше \*\*{N}×\*\*", FLANGE_FROST, lambda d: _r79_cellwise_ratio(d, "decoupled"), 0.0),
 ]
 
 
@@ -3214,49 +2983,13 @@ CHECKS += [
                        for p in POLS_SHADOW) else math.nan), 0.0),
     ("shadow sweep deepest TM null off the line → 107", SUMMARY, rf"moves up to {N}° off the straight line", SHADOW,
      lambda d: math.ceil(180.0 - _SWD(d)["extremes"]["TM"]["phi_min_deg"]["min"]), 0.0),
-    # 01_04 §3.1 — the dated ⊕ beside the ratified text (the sweep; «на шістнадцяти» the named readings; «на тринадцяти»
-    # the record the ratified text was written on)
+    # 01_04 §3.1 — the dated ⊕ beside the ratified text: what it keeps of the width sweep (the rest is SUMMARY's)
     ("shadow 01_04 ⊕ sapwood wavelength → 107", CODIT, rf"довжина хвилі в ній ≈ {N} см", SHADOW,
      lambda d: _SWD(d)["sapwood_wavelength_cm"], 0.0),
     ("shadow 01_04 ⊕ swing period → 107", CODIT, rf"з шириною з періодом ≈ {N} см", SHADOW,
      lambda d: round(_SWD(d)["half_wavelength_cm"], 1), 0.0),
-    ("shadow 01_04 ⊕ axis low → 107", CODIT, rf"прочісує ширину {N}–{_SHX} см кроком", SHADOW, lambda d: _SWD(d)["axis_cm"][0], 0.0),
-    ("shadow 01_04 ⊕ axis high → 107", CODIT, rf"прочісує ширину {_SHX}–{N} см кроком", SHADOW, lambda d: _SWD(d)["axis_cm"][1], 0.0),
-    ("shadow 01_04 ⊕ step → 107", CODIT, rf"см кроком {N} см під кожною корою", SHADOW, lambda d: _SWD(d)["step_cm"], 0.0),
     ("shadow 01_04 ⊕ TM 3-dB sector on the axis → 107", CODIT, rf"сектор 3 дБ для E вздовж стовбура — \*\*від {N}°\*\*",
      SHADOW, _SW_SECTOR, 0.0),
-    ("shadow 01_04 ⊕ TM 3-dB sector, named readings → 107", CODIT, rf"названих прочитаннях — {N}–{_SHX}°, на тринадцяти",
-     SHADOW, _shf("TM", "within_3dB_of_front_to_deg", 0), 0.0),
-    ("shadow 01_04 ⊕ TM 3-dB sector, named readings, top → 107", CODIT, rf"названих прочитаннях — {_SHX}–{N}°, на тринадцяти",
-     SHADOW, _shf("TM", "within_3dB_of_front_to_deg", 1), 0.0),
-    ("shadow 01_04 ⊕ sector of the record (thirteen readings) → 107", CODIT, rf"де ратифіковано, — {N}–{_SHX}°\)", SHADOW,
-     _sh13("TM", "within_3dB_of_front_to_deg", 0), 0.0),
-    ("shadow 01_04 ⊕ sector of the record, top (thirteen readings) → 107", CODIT, rf"де ратифіковано, — {_SHX}–{N}°\)",
-     SHADOW, _sh13("TM", "within_3dB_of_front_to_deg", 1), 0.0),
-    *[(f"shadow 01_04 ⊕ narrowest sector widths [{k}] → 107", CODIT,
-       r"найвужчий дає заболонь " + (N if k == 0 else _SHX) + "–" + (N if k == 1 else _SHX) + " і "
-       + (N if k == 2 else _SHX) + "–" + (N if k == 3 else _SHX) + r" см під «флоемною» корою", SHADOW,
-       _sw_bands("TM", "within_3dB_of_front_to_deg", 0, k), 0.0) for k in range(4)],
-    ("shadow 01_04 ⊕ ±50° holds on the whole axis → 107", CODIT, rf"\*\*±{N}° тримає 3 дБ і на всій осі ширини", SHADOW,
-     lambda d: 50.0 if _SW_SECTOR(d) >= 50 else math.nan, 0.0),
-    ("shadow 01_04 ⊕ margin now → 107", CODIT, rf"але запас — {N}° замість", SHADOW, lambda d: _SW_SECTOR(d) - 50, 0.0),
-    ("shadow 01_04 ⊕ margin before (thirteen readings) → 107", CODIT, rf"замість {N}°\*\*", SHADOW,
-     lambda d: _sh13("TM", "within_3dB_of_front_to_deg", 0)(d) - 50, 0.0),
-    ("shadow 01_04 ⊕ north-face sector → 107", CODIT, rf"на цій осі — ±{N}° від північної грані", SHADOW, _SW_SECTOR, 0.0),
-    ("shadow 01_04 ⊕ TM at 90° on the axis → 107", CODIT, rf"на 90° E вздовж стовбура втрачає до {N} дБ", SHADOW,
-     _sw("TM", "front_minus_side_dB", 1), 0.0),
-    ("shadow 01_04 ⊕ TM at 90°, width → 107", CODIT, rf"втрачає до {_SHX} дБ \(на {N} см\)", SHADOW,
-     _sw_unique_at("TM", "front_minus_side_dB", 1), 0.0),
-    ("shadow 01_04 ⊕ TM back floor on the axis → 107", CODIT, rf"для E вздовж стовбура від {N} дБ \(на", SHADOW,
-     _sw("TM", "front_minus_back_dB", 0), 0.0),
-    ("shadow 01_04 ⊕ TM back floor, width → 107", CODIT, rf"від {_SHX} дБ \(на {N} см, а не на тонкому кінці\)", SHADOW,
-     _sw_unique_at("TM", "front_minus_back_dB", 0), 0.0),
-    ("shadow 01_04 ⊕ TM back top on the axis → 107", CODIT, rf"а не на тонкому кінці\) до {N} дБ", SHADOW,
-     _sw("TM", "front_minus_back_dB", 1), 0.0),
-    ("shadow 01_04 ⊕ TE back floor on the axis → 107", CODIT, rf"E горизонтального від {N} до {_SHX} дБ", SHADOW,
-     _sw("TE", "front_minus_back_dB", 0), 0.0),
-    ("shadow 01_04 ⊕ TE back top on the axis → 107", CODIT, rf"E горизонтального від {_SHX} до {N} дБ", SHADOW,
-     _sw("TE", "front_minus_back_dB", 1), 0.0),
     # 02_01 §5.3 — the widths, the swept axis, the budget's shadow term
     ("shadow 02_01 staining width → 107", HW_BOM, rf"фарбування {N} ⊥ томографія", SHADOW,
      _sh_width_cm("scots_sapwood_8cm_bark_dry"), 0.0),
@@ -3430,7 +3163,6 @@ CHECKS += [
     ("canon bark table SUMMARY DBH 38 thick → 107", SUMMARY, rf"dead bark runs [\d.]+ – {N} mm at DBH 38 and", SHADOW, lambda d: _BS(d)["bark_mm_by_dbh_cm"]["38.0"][1], 0.0),
     ("canon bark table SUMMARY DBH 50 thin → 107", SUMMARY, rf"mm at DBH 38 and {N} – [\d.]+ at DBH 50 \(`01_04 §3\.2`\)", SHADOW, lambda d: _BS(d)["bark_mm_by_dbh_cm"]["50.0"][0], 0.0),
     ("canon bark table SUMMARY DBH 50 thick → 107", SUMMARY, rf"mm at DBH 38 and [\d.]+ – {N} at DBH 50 \(`01_04 §3\.2`\)", SHADOW, lambda d: _BS(d)["bark_mm_by_dbh_cm"]["50.0"][1], 0.0),
-    ("canon bark table 01_04 ⊕ DBH 50 thick → 107", CODIT, rf"вилка канону [\d.]+–[\d.]+ мм при DBH 38 і [\d.]+–{N} при DBH 50 — ≪ λ не є", SHADOW, lambda d: _BS(d)["bark_mm_by_dbh_cm"]["50.0"][1], 0.0),
     ("canon bark table SUMMARY phloem thin end → 107", SUMMARY, rf"is {N} mm at the thin end, as canon says", SHADOW, lambda d: _BS(d)["canon_bark_table"]["live_phloem_mm"]["thin_end"], 0.0),
     ("canon bark table SUMMARY phloem thick end (our reading) → 107", SUMMARY, rf"and {N} mm at the thick end, OUR reading", SHADOW, lambda d: _BS(d)["canon_bark_table"]["live_phloem_mm"]["thick_end_reading"], 0.0),
     ("shadow bark beyond thick min crossing → 107", SUMMARY, rf"falls further before it turns\s+\({N}° at {_SHX} mm, the lowest of the probe", SHADOW, lambda d: _floor2(_BT(d)["min_crossing_deg"]), 0.0),
@@ -3453,36 +3185,11 @@ CHECKS += [
     ("shadow sweeps efficiency floor (named + axes) → 107", SUMMARY, rf"\(on the\s+swept axes down to {N}\)", SHADOW, _eff_floor2, 0.0),
     ("shadow beyond axis low → 107", SUMMARY, rf"past the bark table, {N} – {_SHX} cm on the TM", SHADOW, lambda d: _DSB(d)["axis_cm"][0], 0.0),
     ("shadow beyond axis high → 107", SUMMARY, rf"past the bark table, {_SHX} – {N} cm on the TM", SHADOW, lambda d: _DSB(d)["axis_cm"][1], 0.0),
-    # 01_04 §3.1 — the ⊕ of 2026-10-23
+    # 01_04 §3.1 — the same ⊕, its DBH and bark axes (2026-10-23)
     ("shadow 01_04 DBH ⊕ axis → 107", CODIT, rf"кожен стовбур {N}–{_SHX} см кроком", SHADOW, lambda d: _DS(d)["axis_cm"][0], 0.0),
     ("shadow 01_04 DBH ⊕ axis, top → 107", CODIT, rf"кожен стовбур {_SHX}–{N} см кроком", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("shadow 01_04 DBH ⊕ sector floor → 107", CODIT, rf"має підлогу {N}° на сітці 1° \(перетин", SHADOW, lambda d: _DSR(d)["min_sector_deg"], 0.0),
     ("shadow 01_04 DBH ⊕ crossing grid floor → 107", CODIT, rf"\(перетин −3 дБ на сітці {N}°;", SHADOW, lambda d: _floor2(_DSR(d)["min_crossing_deg"]), 0.0),
-    *[(f"shadow 01_04 DBH ⊕ floor stems [{k}] → 107", CODIT, r"— на DBH " + (N if k == 0 else _SHX) + "–" + (N if k == 1 else _SHX) + " і " + (N if k == 2 else _SHX) + "–" + (N if k == 3 else _SHX) + r" см під «флоемною» корою на зазорі", SHADOW,
-       _ds_floor_stems(k), 0.0) for k in range(4)],
-    ("shadow 01_04 DBH ⊕ floor deck → 107", CODIT, rf"корою на зазорі {N} мм при заболоні", SHADOW, _ds_floor_deck, 0.0),
-    ("shadow 01_04 DBH ⊕ floor width low → 107", CODIT, rf"при заболоні {N}–{_SHX} см; названі", SHADOW, _ds_floor_w(0), 0.0),
-    ("shadow 01_04 DBH ⊕ floor width high → 107", CODIT, rf"при заболоні {_SHX}–{N} см; названі", SHADOW, _ds_floor_w(1), 0.0),
-    ("shadow 01_04 DBH ⊕ named 38 → 107", CODIT, rf"не влучають \({N}° на 38,", SHADOW, _ds_named_sector(38.0), 0.0),
-    ("shadow 01_04 DBH ⊕ named 50 → 107", CODIT, rf"° на 38, {N}° на 50,", SHADOW, _ds_named_sector(50.0), 0.0),
-    ("shadow 01_04 DBH ⊕ named 60 → 107", CODIT, rf"° на 50, {N}° на 60 см\)", SHADOW, _ds_named_sector(60.0), 0.0),
-    ("shadow 01_04 DBH ⊕ dry/wet floor → 107", CODIT, rf"під сухою і мокрою корою підлога {N}°\. \*\*На тонкому", SHADOW, _ds_bark_floor, 0.0),
-    ("shadow 01_04 DBH ⊕ margin → 107", CODIT, rf"на всій осі діаметра із запасом {N}° на перетині", SHADOW, lambda d: _floor2(_DSR(d)["margin_deg_fine"]), 0.0),
-    ("shadow 01_04 DBH ⊕ A.36 span low → 107", CODIT, rf"інтерполяціями A\.36 — {N}–{_SHX}°\), і так близько", SHADOW, lambda d: _floor2(_DS(d)["rule_floor_under_a36_readings"]["span_over_single_readings"][0]), 0.0),
-    ("shadow 01_04 DBH ⊕ A.36 span high (outward) → 107", CODIT, rf"інтерполяціями A\.36 — {_SHX}–{N}°\), і так близько", SHADOW, lambda d: _ceil2(_DS(d)["rule_floor_under_a36_readings"]["span_over_single_readings"][1]), 0.0),
-    ("shadow 01_04 DBH ⊕ TE cells → 107", CODIT, rf"звужує перетин −3 дБ у кожній із {N} клітинок", SHADOW, lambda d: _BP(d, "TE", "cells"), 0.0),
-    ("shadow 01_04 DBH ⊕ TE sector-narrower → 107", CODIT, rf"\(цілий сектор — у {N}; вища дека", SHADOW, lambda d: _BP(d, "TE", "sector_narrower_at_higher_deck"), 0.0),
-    ("shadow 01_04 DBH ⊕ TM violations → 107", CODIT, rf"для E вздовж стовбура у {N} із {_SHX} клітинок", SHADOW, lambda d: _BP(d, "TM", "crossing_narrower_at_higher_deck"), 0.0),
-    ("shadow 01_04 DBH ⊕ TM cells → 107", CODIT, rf"для E вздовж стовбура у {_SHX} із {N} клітинок", SHADOW, lambda d: _BP(d, "TM", "cells"), 0.0),
-    ("shadow 01_04 DBH ⊕ TM sector violations → 107", CODIT, rf"на вищій деці \({N} — на цілому секторі\)", SHADOW, lambda d: _BP(d, "TM", "sector_narrower_at_higher_deck"), 0.0),
-    ("shadow 01_04 DBH ⊕ TM back floor → 107", CODIT, rf"тил на осі діаметра — від {N} дБ \(DBH", SHADOW, _ds_ext("TM", "front_minus_back_dB", 0, rounding=_floor1), 0.0),
-    ("shadow 01_04 DBH ⊕ TM back floor stem → 107", CODIT, rf"осі діаметра — від {_SHX} дБ \(DBH {N} см, заболонь", SHADOW, _ds_ext("TM", "front_minus_back_dB", 0, "dbh_cm"), 0.0),
-    ("shadow 01_04 DBH ⊕ TM back floor width → 107", CODIT, rf"\(DBH {_SHX} см, заболонь {N} см, «флоемна» кора;", SHADOW, _ds_ext("TM", "front_minus_back_dB", 0, "w_cm"), 0.0),
-    ("shadow 01_04 DBH ⊕ TM back floor A.36 low → 107", CODIT, rf"«флоемна» кора; над інтерполяціями A\.36 — {N}–{_SHX}\) до нулів", SHADOW, lambda d: _floor1(_DS(d)["tm_back_floor_under_a36_readings"]["span_over_single_readings"][0]), 0.0),
-    ("shadow 01_04 DBH ⊕ TM back floor A.36 high (outward) → 107", CODIT, rf"«флоемна» кора; над інтерполяціями A\.36 — {_SHX}–{N}\) до нулів", SHADOW, lambda d: _ceil1(_DS(d)["tm_back_floor_under_a36_readings"]["span_over_single_readings"][1]), 0.0),
-    ("shadow 01_04 DBH ⊕ TM back top (≥) → 107", CODIT, rf"не обмежує \(на сітці ≥ {N} дБ\)\. \*\*Мертва кора", SHADOW, _ds_ext("TM", "front_minus_back_dB", 1, rounding=_floor1), 0.0),
-    ("shadow 01_04 bark ⊕ step → 107", CODIT, rf"кінця таблиці кроком {N} мм \(кінці", SHADOW, lambda d: _BS(d)["step_mm"], 0.0),
-    ("shadow 01_04 bark ⊕ thick end at 60 → 107", CODIT, rf"товстий кінець при DBH 60 — {N} мм із 36\)", SHADOW, lambda d: _BS(d)["thick_end_named_stems_mm"]["60.0"], 0.0),
     ("shadow 01_04 bark ⊕ sector floor → 107", CODIT, rf"вона дає підлогу {N}° \(перетин на сітці", SHADOW, lambda d: _BSR(d)["min_sector_deg"], 0.0),
     ("shadow 01_04 bark ⊕ crossing grid floor → 107", CODIT, rf"вона дає підлогу {_SHX}° \(перетин на сітці {N}°, DBH", SHADOW, lambda d: _floor2(_BSR(d)["min_crossing_deg"]), 0.0),
     ("shadow 01_04 bark ⊕ floor stem → 107", CODIT, rf"\(перетин на сітці {_SHX}°, DBH {N} см, кора", SHADOW, _bs_at("dbh_cm"), 0.0),
@@ -3497,18 +3204,8 @@ CHECKS += [
     ("shadow 01_04 bark ⊕ loss high → 107", CODIT, rf"втрата на ±50° там {_SHX}–{N} дБ, на рядку підлоги", SHADOW, lambda d: _LOSS(d)["over_sector_floor_rows"][1], 0.0),
     ("shadow 01_04 bark ⊕ loss floor row → 107", CODIT, rf"на рядку підлоги {N} \(над інтерполяціями A\.36 — {_SHX}–{_SHX}\)", SHADOW, lambda d: max(_LOSS(d)["at_crossing_floor"]), 0.0),
     ("shadow 01_04 bark ⊕ loss A.36 high → 107", CODIT, rf"на рядку підлоги {_SHX} \(над інтерполяціями A\.36 — {_SHX}–{N}\)", SHADOW, lambda d: _BS(d)["loss_at_rule_under_a36_readings"]["span_over_single_readings"][1], 0.0),
-    ("shadow 01_04 bark ⊕ refinement → 107", CODIT, rf"у межах таблиці — дає {N}° при DBH", SHADOW, lambda d: _floor2(_REF(d)["min_crossing_deg"]), 0.0),
-    ("shadow 01_04 bark ⊕ refinement below node (outward) → 107", CODIT, rf"— на {N}° нижче вузла, однобічне", SHADOW, lambda d: _ceil2(_REF(d)["below_the_grid_node_deg"]), 0.0),
-    ("shadow 01_04 bark ⊕ refinement deepening → 107", CODIT, rf"нижче вузла, однобічне поглиблення на {N} дБ\)", SHADOW, lambda d: round(_REF(d)["at"]["loss_at_rule_deg_dB"] - max(_LOSS(d)["at_crossing_floor"]), 3), 0.0),
-    ("shadow 01_04 bark ⊕ edge deepening → 107", CODIT, rf"ще одне однобічне поглиблення на {N} дБ;", SHADOW, lambda d: round(min(_BT(d)["rows"], key=lambda r: r[2])[3] - max(_LOSS(d)["at_crossing_floor"]), 3), 0.0),
     ("shadow 01_04 bark ⊕ deck slope → 107", CODIT, rf"±1 мм його рухає перетин на ≈ {N}°, а втрату", SHADOW, lambda d: round(_BS(d)["deck_sensitivity_at_floor_row"]["crossing_deg_per_mm_about_the_floor_row"], 1), 0.0),
     ("shadow 01_04 bark ⊕ deck loss slope → 107", CODIT, rf"а втрату на ±50° на ≈ {N} дБ — більше за сам надлишок", SHADOW, lambda d: round(_BS(d)["deck_sensitivity_at_floor_row"]["loss_dB_per_mm_about_the_floor_row"], 2), 0.0),
-    ("shadow 01_04 bark ⊕ beyond thick min → 107", CODIT, rf"\(найнижче — {N}° при {_SHX} мм; знову над правилом", SHADOW, lambda d: _floor2(_BT(d)["min_crossing_deg"]), 0.0),
-    ("shadow 01_04 bark ⊕ beyond thick back above → 107", CODIT, rf"знову над правилом від {N} мм; SD гребенів у каноні", SHADOW, lambda d: next((row[0] for row in _BT(d)["rows"] if row[2] >= _BSR(d)["sector_deg"]), math.nan), 0.0),
-    ("shadow 01_04 bark ⊕ deck +1 → 107", CODIT, rf"повертає правило — {N}° при {_SHX} мм, на 1 мм нижче", SHADOW, lambda d: _floor2(_DECK(d, 1.0, 3)), 0.0),
-    ("shadow 01_04 bark ⊕ deck −1 → 107", CODIT, rf"на 1 мм нижче — {N}°\)\. ", SHADOW, lambda d: _floor2(_DECK(d, -1.0, 3)), 0.0),
-    ("shadow 01_04 bark ⊕ dry/wet thin → 107", CODIT, rf"Під сухою і мокрою корою підлога {N}° на тонкому кінці й", SHADOW, _ds_bark_floor, 0.0),
-    ("shadow 01_04 bark ⊕ dry/wet thick → 107", CODIT, rf"на тонкому кінці й {N}° на товстому\. Тил на осі кори", SHADOW, lambda d: min(v["min_sector_deg"] for v in _BS(d)["thick_end_dry_wet"].values()), 0.0),
     ("shadow 01_04 bark ⊕ TM back floor → 107", CODIT, rf"Тил на осі кори — від {N} дБ \(DBH", SHADOW, lambda d: _floor1(_BBF(d)["min"]), 0.0),
     ("shadow 01_04 bark ⊕ TM back floor bark → 107", CODIT, rf"Тил на осі кори — від {_SHX} дБ \(DBH {_SHX} см, кора {N} мм", SHADOW, _bbf_at("bark_mm", 1), 0.0),
     ("shadow 01_04 beyond axis → 107", CODIT, rf"проба за таблицею кори, {N}–{_SHX} см на E", SHADOW, lambda d: _DSB(d)["axis_cm"][0], 0.0),
@@ -3530,7 +3227,6 @@ CHECKS += [
     ("max DBH · forest-access application §2 → 107", FOREST_APP, rf"сосна \*\*DBH 38–{N} см\*\*;", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · forest-access application, the text that goes out → 107", FOREST_APP, rf"на висоті грудей від 38 до {N} см\.", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · 00_07 HW.6 Стан → 107", TRACKER, rf"максимум DBH господаря ≤ {N} см \(⚖️ 2026-10-24\)", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
-    ("max DBH · the 10-23 ⊕ marker in 01_04 §3.1 → 107", CODIT, rf"з 2026-10-24 — DBH ≤ {N} см, ⊕ у §3\.2", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · SUMMARY largest host → 107", SUMMARY, rf"Canon's largest host — DBH {N} cm", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · PIPELINE_STATUS 107 row → 107", PIPELINE, rf"DBH 38–{N} cm under three barks", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
     ("max DBH · in-silico README 107 row → 107", "tools/in_silico/README.md", rf"the stem's diameter \(38–{N} cm, the bark derived per stem", SHADOW, lambda d: _DS(d)["axis_cm"][1], 0.0),
@@ -3540,7 +3236,6 @@ CHECKS += [
     # 01_04 §3.1 — the ⊕ of 2026-10-24 (the ratified re-pricing): what it carries that the 10-23 ⊕ does not
     ("shadow 01_04 ⊕ 10-24 loss in the ground, low → 107", CODIT, rf"гребеневої кори вона падає на соті децибела \({N}–{_SHX} дБ", SHADOW, lambda d: _LOSS(d)["over_sector_floor_rows"][0], 0.0),
     ("shadow 01_04 ⊕ 10-24 loss in the ground, high → 107", CODIT, rf"гребеневої кори вона падає на соті децибела \({_SHX}–{N} дБ", SHADOW, lambda d: _LOSS(d)["over_sector_floor_rows"][1], 0.0),
-    ("shadow 01_04 ⊕ 10-23 deck +1 standoff → 107", CODIT, rf"повертає правило — {_SHX}° при {N} мм, на 1 мм нижче", SHADOW, lambda d: _DECK(d, 1.0, 1), 0.0),
     ("shadow 01_04 ⊕ 10-24 beyond-thick probe, thinnest → 107", CODIT, rf"на одному рядку підлоги \({N}–{_SHX} мм\)", SHADOW, lambda d: _BT(d)["rows"][0][0], 0.0),
     ("shadow 01_04 ⊕ 10-24 beyond-thick probe, thickest → 107", CODIT, rf"на одному рядку підлоги \({_SHX}–{N} мм\)", SHADOW, lambda d: _BT(d)["rows"][-1][0], 0.0),
     ("shadow 01_04 ⊕ 10-24 ±45° margin → 107", CODIT, rf"вужчий сектор ±45°\*\* \(запас ≈ {N}° над усією віссю кори на сітці\)", SHADOW, lambda d: _floor1(_BSR(d)["min_crossing_deg"] - 45), 0.0),
@@ -3613,13 +3308,10 @@ def test_shadow_dbh_sentences_follow_the_cache():
     # end, EDGE ⊥ extremum, «returns the rule», «hundredths of a decibel» outside SUMMARY, and the ground's «only one exceeds»
     ref, bt, deck = d["bark_sweep"]["rule_floor_refinement"], d["bark_sweep"]["beyond_thick_end_at_floor_stem"], d["bark_sweep"]["deck_sensitivity_at_floor_row"]
     assert ("The grid minimum is an UPPER bound on the true floor" in text) == (ref["below_the_grid_node_deg"] >= 0)
-    assert ("мінімум сітки — ВЕРХНЯ межа справжньої підлоги" in codit) == (ref["below_the_grid_node_deg"] >= 0)
     assert ("the higher deck is TE's adverse end" in text) == (bp["TE"]["crossing_narrower_at_higher_deck"] == bp["TE"]["cells"])
     assert ("The floor sits on the table's EDGE, not at an extremum" in text) == bt["thick_end_is_an_edge_not_an_extremum"]
-    assert ("підлога стоїть на КРАЮ таблиці, не на екстремумі — за товстим кінцем перетин падає ще, перш ніж розвернутись" in codit) == bt["thick_end_is_an_edge_not_an_extremum"]
-    assert ("а кожен рядок підлиги — на нижній" not in codit) and (("а кожен рядок підлоги — на нижній" in codit) == all(a["standoff_mm"] == min(x["standoff_mm"] for x in ds["rule"]["min_sector_at"]) for a in ds["rule"]["min_sector_at"]))
     returns = deck["rule_holds_from_offset_mm"] == 1.0
-    assert ("deck 1 mm higher returns the rule" in text) == returns and ("дека на 1 мм вище повертає правило" in codit) == returns
+    assert ("deck 1 mm higher returns the rule" in text) == returns
     assert ("a deck 1 mm higher returns it" in " ".join(doc(PIPELINE).split())) == returns
     excess_ok = all(3.0 < v < 3.1 for v in bk["loss_at_rule_deg_dB"]["over_sector_floor_rows"])
     assert ("падає на соті децибела" in codit) == excess_ok and ("falls by hundredths of a decibel" in " ".join(doc(PIPELINE).split())) == excess_ok
@@ -3628,7 +3320,7 @@ def test_shadow_dbh_sentences_follow_the_cache():
     excess = bk["loss_at_rule_deg_dB"]["over_sector_floor_rows"][1] - 3.0
     only_deck = (deck["loss_dB_per_mm_about_the_floor_row"] > excess and ref["at"]["loss_at_rule_deg_dB"] - loss_floor < excess
                  and min(bt["rows"], key=lambda r: r[2])[3] - loss_floor < excess)
-    assert ("and only one of them exceeds the excess" in text) == only_deck and ("і лише одна з них перевищує надлишок" in codit) == only_deck
+    assert ("and only one of them exceeds the excess" in text) == only_deck
     assert ("з трьох меж цієї підлоги (сітка · край таблиці · дека) цей надлишок перекриває лише одна — дека" in codit) == only_deck  # the ⊕ of 2026-10-24
     assert ("±50° лишається граничним правилом, не правилом із запасом" in codit) == (excess_ok and not bk["holds_on_1deg_grid"])
     assert ("у букві не тримається" in codit) == (not bk["holds_on_1deg_grid"])  # the ⊕ of 2026-10-24
@@ -4784,7 +4476,6 @@ CHECKS += [
        lambda d, i=i: d["travel"]["outer_bark_flange_top_to_dome_top_yr_fast_slow"][i], 0.0)
       for where, doc_rel, pre in (
           ("01_04 table", CODIT, r"радіальний хід від верху фланця до верху купола — [\d.]+ мм, "),
-          ("01_04 119 bracket", CODIT, r"несе той самий нахил і дає верхові корони "),
           ("01_03 window", EBFC, r"після перепрогону `114` з нахилом монтажу — "))
       for i, end, rx in ((0, "fast", pre + rf"{N}[–⊥ ]+[\d.]+ року"), (1, "slow", pre + rf"[\d.]+[–⊥ ]+{N} року"))],
     ("dendrometer 01_04 ⊕ radial travel → 114", CODIT, rf"радіальний хід від верху фланця до верху купола — {N} мм", DEN,
@@ -5532,12 +5223,8 @@ _R78 = lambda d: HW6_RATIFIED_BARK_MM  # noqa: E731
 CHECKS += [
     ("HW.6 · h_c × 0.7 crossing, thinnest contact → 01_04 §3.1 → 78", CODIT,
      rf"поріг досягається вже понад α ≈ \*\*{N}\*\* на найтоншому контакті", FLANGE_HEAT, _X78, 0.005),
-    ("HW.6 · h_c × 0.7 crossing, thick end → 01_04 §3.1 → 78", CODIT, rf"на найтоншому контакті \(≈ {N} на товстому\)",
-     FLANGE_HEAT, _low78("alpha_crossing_sunlit_still_air", "thick"), 0.005),
     ("HW.6 · h_c × 0.7 dead-bark floor → 01_04 §3.1 → 78", CODIT,
      rf"мертвої кори лишається менше ≈ \*\*{N} мм\*\* \(`78`, блок `h_c_x0_7`\)", FLANGE_HEAT, _F78, 0.05),
-    ("HW.6 · h_c × 0.7 hottest cambium hour at α 0.50 → 01_04 §3.1 → 78", CODIT,
-     rf"найгарячіша година за × 0\.7 — {N} °C", FLANGE_HEAT, _low78("specified_alpha_thin", "cambium_max_C"), 0.05),
     ("HW.6 → HW.37 · h_c × 0.7 crossing → 02_01 §5.2 → 78", HW_BOM, rf"перетин — ≈ \*\*{N}\*\* \(`78`, блок `h_c_x0_7`\)",
      FLANGE_HEAT, _X78, 0.005),
     ("HW.6 → HW.37 · h_c × 0.7 headroom → 02_01 §5.2 → 78", HW_BOM,
@@ -5551,14 +5238,7 @@ CHECKS += [
      _X78, 0.005),
     # the ⚖️ 2026-10-28 verdict (HW.6 так) — its full form lived in 01_04 §3.1 until the Б2 cut 2026-12-06 (body in tag
     # pre-b2-cut-2026-12-04, its pins went with it); what stays pinned: the pointer in 78's block and the sheet (the tracker's mirrors left with the HW.6 narrowing 2026-12-13)
-    ("HW.6 ⚖️ · the pointer to the verdict → 01_04 §3.1 → 78", CODIT, rf"Приймання на дні колод судить ≥ ≈ {N} мм", FLANGE_HEAT,
-     _R78, 0.05),
     ("HW.6 ⚖️ · day verdict → bench sheet §A.1 → 78", BENCH, rf"\*\*Тепловий критерій — вирок дня ≥ ≈ {N} мм\*\*", FLANGE_HEAT, _R78, 0.05),
-("HW.6 ⚖️ · the 10-03 record's nominal reading → 01_04 §3.1 → 78", CODIT,
- rf"для такого торцювання ≈ {N} мм — тепловий критерій", FLANGE_HEAT,
- lambda d: d["verdict"]["dead_bark_floor_mm_at_specified_alpha"], 0.05),
-("HW.6 ⚖️ · the 10-03 record's mark → 01_04 §3.1", CODIT, rf"номінального `h_c`; приймання судить ≥ ≈ {N} мм — ⚖️ ↓",
- FLANGE_HEAT, _R78, 0.05),
 ("HW.6 ⚖️ · the α bound on the acceptance number → bench sheet §A.1", BENCH, rf"за залишку рівно {N} мм запасу α",
  FLANGE_HEAT, _R78, 0.05),
     ("HW.6 → HW.37 · thinnest contact of the headroom → 02_01 §5.2 → 78", HW_BOM,
@@ -5568,7 +5248,8 @@ CHECKS += [
 ]
 
 
-# ── HW.6 · 120: the cloudy winter sky read from a satellite product (SUMMARY §HW.6 · 01_04 §3.1 ⊕ 2026-11-13) ──
+# ── HW.6 · 120: the cloudy winter sky read from a satellite product (SUMMARY §HW.6 · 01_04 §3.1, 2026-11-13) ──
+# 01_04 keeps the two sentences about the SKY; what that sky does under the flange left the page on 2026-12-24 (SUMMARY has it).
 # Every sentence of the two pages that carries a number, a set or a direction is BUILT here from the cache and required
 # verbatim — a numeric pin never sees «between», «do not overlap» or «negative in every cell» (in-silico §When Modifying
 # #5), and the first draft of this page said «the sky's form does not decide the sign» against its own table.
@@ -5576,7 +5257,7 @@ SKY_PRODUCT = "thermal/sky_longwave_product.json"
 _SKY120_SKIES = (("`79` linear", "cloud_linear_{}"), ("`79` B82", "cloud_b82_{}"), ("product, «emissivity» reading", "product_{}_emissivity"),
                  ("product, «flux» reading", "product_{}_flux"), ("product, «air» reading", "product_{}_air"))
 _SKY120_READINGS = ("emissivity", "flux", "air")
-_SKY120_SUNS = (("no_sun", "without sun", "без сонця"), ("diffuse_sun", "with diffuse sun", "з розсіяним сонцем"))
+_SKY120_SUNS = (("no_sun", "without sun"), ("diffuse_sun", "with diffuse sun"))
 _SKY120_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 
 
@@ -5625,7 +5306,7 @@ def _sky120_facts(rows: list) -> dict:
 
 
 def _sky120_paragraphs(d: dict) -> dict:
-    """Every sentence of SUMMARY §HW.6 (`120`) and of the 01_04 §3.1 ⊕ 2026-11-13 that carries a number, a set or a
+    """Every sentence of SUMMARY §HW.6 (`120`) and of the product-sky bullet of 01_04 §3.1 that carries a number, a set or a
     direction — built from the cache, never typed."""
     a, ctl, data, model = d["forms_vs_product"], d["controls"], d["data"], d["model"]
     regimes, runs = d["frost_half_2001_2020"]["by_regime"], d["frost_half_2001_2020"]["runs"]
@@ -5653,12 +5334,12 @@ def _sky120_paragraphs(d: dict) -> dict:
         lo, hi = regimes[name][cp]["colder_share_range"]
         return f"{lo * 100:.0f}–{hi * 100:.0f} %"
 
-    def skies(keys: list, lang: int) -> str:      # «emissivity» and «air» with diffuse sun
+    def skies(keys: list) -> str:      # «emissivity» and «air» with diffuse sun
         parts = []
-        for sun, *labels in _SKY120_SUNS:
+        for sun, label in _SKY120_SUNS:
             mine = [f"«{rd}»" for s, rd in keys if s == sun]
             if mine:
-                parts.append((" and " if lang == 0 else " і ").join(mine) + " " + labels[lang])
+                parts.append(" and ".join(mine) + " " + label)
         return "; ".join(parts)
 
     for key in ("brutsaert_minus_product_Wm2", "brutsaert_with_frost_point_minus_product_Wm2", "brutsaert_on_era5_minus_product_Wm2"):
@@ -5675,43 +5356,29 @@ def _sky120_paragraphs(d: dict) -> dict:
 
     dec, tied = f["median"]["decoupled"], f["median"]["tied"]
     dec_en = "negative in every cell of every reading" if dec[1] < 0 else "not of one sign"
-    dec_ua = "відʼємна в кожній клітинці кожного прочитання" if dec[1] < 0 else "не одного знаку"
     both, pos, neg = f["tied_skies_of_both_signs"], f["tied_skies_all_positive"], f["tied_skies_all_negative"]
-    one_en = " and ".join(x for x in (f"positive in every cell of {len(pos)} ({skies(pos, 0)})" if pos else "",
-                                      f"negative in every cell of {len(neg)} ({skies(neg, 0)})" if neg else "") if x) or "of one sign in none"
-    one_ua = " і ".join(x for x in (f"у {len(pos)} ({skies(pos, 1)}) медіана додатна в кожній клітинці" if pos else "",
-                                    f"у {len(neg)} ({skies(neg, 1)}) — відʼємна в кожній клітинці" if neg else "") if x) or "одного знаку — у жодному"
+    one_en = " and ".join(x for x in (f"positive in every cell of {len(pos)} ({skies(pos)})" if pos else "",
+                                      f"negative in every cell of {len(neg)} ({skies(neg)})" if neg else "") if x) or "of one sign in none"
     unsettled = bool(both) or f["tied_cells_where_the_reading_sets_the_sign"] > 0
     settle_en = "So a read sky does not settle the sign under the flange." if unsettled else "So under the read sky the tied end keeps one sign."
-    settle_ua = ("Тобто прочитане небо питання знаку під фланцем не знімає." if unsettled
-                 else "Тобто під прочитаним небом край повного звʼязку тримає один знак.")
     block_en = {("diffuse_sun", "decoupled"): "the decoupled end with diffuse sun", ("diffuse_sun", "tied"): "the tied end with diffuse sun",
                 ("no_sun", "decoupled"): "the decoupled end without sun", ("no_sun", "tied"): "the tied end without sun"}
     disjoint_en = "; ".join(f"{block_en[(sun, cp)]}, {lin[0] * 100:.1f}–{lin[1] * 100:.1f} % ⊥ {b82[0] * 100:.1f}–{b82[1] * 100:.1f} %"
                             for sun, cp, lin, b82 in f["disjoint"])
     forms_en = (f"their ranges do not overlap in {len(f['disjoint'])} of {f['blocks']} sun-and-coupling blocks ({disjoint_en}), and their median shifts "
                 f"have opposite signs in {f['opposite']} of {f['tied_cells']} tied cells")
-    forms_ua = (f"їхні діапазони не перетинаються в {len(f['disjoint'])} із {f['blocks']} блоків «сонце × звʼязок», а медіани зсуву мають протилежний "
-                f"знак у {f['opposite']} із {f['tied_cells']} клітинок повного звʼязку")
     if f["between"] == f["pairs"]:
         if f["touching"]:
             level_en = (f"{f['touching']} of them at 0 % together with B82" if f["touching_at_zero_with_b82"]
                         else f"{f['touching']} of them level with one of the forms")
-            level_ua = (f"у {f['touching']} із них — 0 % разом із B82" if f["touching_at_zero_with_b82"]
-                        else f"у {f['touching']} із них — урівень з однією з форм")
         else:
-            level_en, level_ua = f"the tightest by {f['margin'] * 100:.2f} points", f"найтісніша — на {f['margin'] * 100:.2f} п.п."
+            level_en = f"the tightest by {f['margin'] * 100:.2f} points"
         between_en = (f"Cell by cell, each sky over its own frost days, each reading of the read sky lies between `79`'s two forms — {f['pairs']} of "
                       f"{f['pairs']} cell-and-reading pairs, {level_en}. `79`'s two forms themselves stand further apart: {forms_en}. Reading the sky "
                       f"narrows that bracket without closing it: under")
-        between_ua = (f"У кожній із {f['pairs']} пар «клітинка × прочитання» — кожне небо на власних морозних добах — частка під небом продукту "
-                      f"лежить між двома формами ({level_ua}). Самі дві форми розходяться сильніше: {forms_ua}. Під")
     else:
         between_en = (f"Each sky over its own frost days: in {f['between']} of {f['pairs']} cell-and-reading pairs the product's share lies between "
                       f"`79`'s two forms'; the widest miss is {abs(f['margin']) * 100:.1f} points. Of `79`'s two forms, {forms_en}. Under")
-        between_ua = (f"Кожне небо на власних морозних добах: у {f['between']} із {f['pairs']} пар «клітинка × прочитання» частка під небом "
-                      f"продукту лежить між двома формами (найбільший вихід за них — {abs(f['margin']) * 100:.1f} п.п.). У самих двох форм "
-                      f"{forms_ua}. Під")
     r_lag = ctl["clock_against_era5"]["correlation_by_row_lag"]
     above = ctl["sky_above_black_body"]
     spin = model["spin_up_days"]
@@ -5793,16 +5460,6 @@ def _sky120_paragraphs(d: dict) -> dict:
         "clear": (f"Окремо, на морозних годинах: ясне небо за Брутсертом на температурі й точці роси MERRA-2, які POWER віддає поруч із потоком, "
                   f"нижче за ясний потік продукту на **{abs(frost['brutsaert_minus_product_Wm2']):.1f}** Вт/м², а як його рахує сама `79`, на "
                   f"ERA5, — на **{abs(frost['brutsaert_on_era5_minus_product_Wm2']):.1f}** Вт/м²."),
-        "shares": (f"без сонця — **{rng('product_no_sun_emissivity')}**, **{rng('product_no_sun_flux')}** і **{rng('product_no_sun_air')}** за трьома "
-                   f"названими прочитаннями (лінійна форма на тих самих роках — {rng('cloud_linear_no_sun')}, B82 — {rng('cloud_b82_no_sun')}); з "
-                   f"розсіяним сонцем — **{rng('product_diffuse_sun_emissivity')}**, **{rng('product_diffuse_sun_flux')}** і "
-                   f"**{rng('product_diffuse_sun_air')}** (лінійна — {rng('cloud_linear_diffuse_sun')}, B82 — {rng('cloud_b82_diffuse_sun')})."),
-        "says": (f"{between_ua} прочитаним небом медіана зсуву на розвʼязаному краї — {m(dec[0])}…{m(dec[1])} K ({dec_ua}), на краї повного звʼязку — "
-                 f"{m(tied[0])}…{m(tied[1])} K: обидва знаки в межах одного неба — у {len(both)} із {f['product_skies']} неб продукту, {one_ua}; у "
-                 f"{f['tied_cells_where_the_reading_sets_the_sign']} із {f['tied_cells']} клітинок знак залежить від прочитання (між двома формами "
-                 f"`79` — у {f['opposite']} із {f['tied_cells']}). {settle_ua}"),
-        "air": (f"три прочитання розходяться, бо повітря ERA5 на морозних годинах тепліше за повітря продукту на **{d_t:.2f}** K, і жодне з них не "
-                f"обрано"),
     }
     return {"en": en, "ua": ua}
 
@@ -5815,12 +5472,8 @@ _SKY120_ANCHORS = {
               "on a winter window where B82's black-sky cap never binds",
               "is paired as the temperature at the end of its hour — up to half an hour late",
               "the sign at the site stays the pair's"),
-    CODIT: ("край повного звʼязку, частка морозних діб «холодніше під фланцем»",
-            "дужку воно звужує й не закриває",
+    CODIT: ("дужку воно звужує й не закриває",
             "Формулу 2026-10-14 це не замінює",
-            "неба (⊕ 2026-11-13 нижче). Модель бере дві форми.",
-            "тож вони лишаються дужкою (⊕ 2026-11-13 нижче).",
-            "діє на ділянці (про неї — ⊕ 2026-11-13 нижче;",
             "— з 2001 року."),
 }
 
@@ -6747,25 +6400,25 @@ def test_doc_matches_cache(label, doc_rel, pattern, cache_rel, resolver, tol):
 
 
 def test_sky_product_pages_are_built_from_the_cache():
-    """SUMMARY §HW.6 (`120`) and the 01_04 §3.1 ⊕ 2026-11-13 carry, verbatim, the paragraphs `_sky120_paragraphs` builds
+    """SUMMARY §HW.6 (`120`) and the product-sky bullet of 01_04 §3.1 carry, verbatim, the paragraphs `_sky120_paragraphs` builds
     from the cache — every number at the precision printed, every «between», «do not overlap», «negative in every
     cell», «below», the table with its header, and the «to 10⁻¹³ K» of the control.
 
     CAN catch: a re-run moving any figure while the prose stays · a column or a reading swapped · a sentence about a
     set or a direction outliving the cells it was read from · the clear-sky gap changing sign under «below» · a
     control residual growing past the page's «10⁻¹³ K» · the plain-word conventions the builder does not build
-    (which end of the hour the stamp is, which way the row lands, «no cap», the three pointers of 01_04) being
+    (which end of the hour the stamp is, which way the row lands, «no cap», 01_04's bounds on the product) being
     reworded away — `_SKY120_ANCHORS`.
     CANNOT catch: whether the product is right about the sky, or `79` about the bark — the page is held to the cache,
     the cache to nothing here. The prose around these paragraphs (ceilings, the question) is not pinned.
-    Remedy when the 01_04 half reds after a re-run: the ⊕ is dated — append a new dated ⊕ beside it, do not rewrite it."""
+    Remedy when the 01_04 half reds after a re-run: the bullet is dated — put the new numbers with the new date."""
     d = C(SKY_PRODUCT)
     built = _sky120_paragraphs(d)
     summary, codit = doc(SUMMARY), doc(CODIT)
     for name, text in built["en"].items():
         assert text in summary, f"SUMMARY §HW.6 (`120`) does not carry its «{name}» paragraph as the cache builds it:\n{text}"
     for name, text in built["ua"].items():
-        assert text in codit, f"01_04 §3.1 ⊕ 2026-11-13 does not carry its «{name}» sentence as the cache builds it:\n{text}"
+        assert text in codit, f"01_04 §3.1 (product sky) does not carry its «{name}» sentence as the cache builds it:\n{text}"
     for rel, anchors in _SKY120_ANCHORS.items():
         for anchor in anchors:
             assert anchor in doc(rel), f"{rel} lost the wording `120`'s page stands on: «{anchor}»"
@@ -7533,10 +7186,6 @@ def _overgrowth_doc_lines(d):
                 else f"корона над корою або щонайбільше на {_og_up(-min(out)):.2f} мм під нею")
     alt20, alt80 = atm["by_depth_mm"]["20"]["front_as_they_stand_minus_overgrown_dB"], atm["by_depth_mm"]["80"]["front_as_they_stand_minus_overgrown_dB"]
     c114 = m["crown_top_yr_fast_slow_114"]
-    # the untilted reading of the crown, rebuilt here: 01_04 §5.5 C's dated ⊕ 2026-11-13 attributes it to `114` («що
-    # нахилу не несе»), which carries the tilt since its re-run of 2026-11-16 — the ⊕ 2026-11-16 bracket beside it says so;
-    # the number itself stays the untilted arithmetic, pinned
-    unt = [round(m["clock"]["crown_top"]["over_flange_top_mm"] / i["radial_rate_mm_per_yr"][k], 1) for k in (1, 0)]
     # the crown's pit on the closed cells themselves (the deck's two references), not over the four install references
     pit_cells = [-tm["after_life"][c]["crown_over_surface_mm"] for c in closed["cells"]]
     pit_rng = [_og_down(min(pit_cells), 1), _og_up(max(pit_cells), 1)]
@@ -7612,13 +7261,6 @@ def _overgrowth_doc_lines(d):
      "codit_marks": (f"обід (стик радома з фланцем) — на рівні верху фланця; нижній край отвору вента — {h(vent):.2f} мм над ним, {ts(vent)} року; "
                      f"RF-дек — {h('rf_deck_alt_low'):g} мм (названа альтернатива) і {h('rf_deck_bom_low'):g}–{h('rf_deck_bom_high'):g} мм (ряди BOM): {ts('rf_deck_alt_low')} і "
                      f"{ts('rf_deck_bom_low')} … {ts('rf_deck_bom_high')} року; верх корони — {h('crown_top'):.1f} мм, {ts('crown_top')} року"),
-     "codit_tilt": f"у годиннику — нахил {i['tilt_deg']:g}°: мітку на осі кора минає на {(1 - i['cos_tilt']) * 100:.1f} % раніше, ніж без нього, тож `114`, що нахилу не несе, дає верхові корони {_og_pair(unt)} року",
-     "codit_mid": f"від середньої лінії — {ts(vent, 'mid_seat')} року",
-     "codit_need": (f"кора в день монтажу мусить стояти щонайменше на {_og_up(sl['bark_below_flange_top_at_install_mm']):.2f} мм нижче верху фланця — це фланець {thick(sl)} мм "
-                    f"на мілкому краї ⊥ середній лінії ⊥ глибокому краї посадки; на швидкому краю — {_og_up(fa['bark_below_flange_top_at_install_mm']):.2f} мм, і це вже не фланець"),
-     "codit_u": f"частку слідування U до {_og_up(u_hi * 100, 1):.1f} %",
-     "codit_highu": f"з нею на повільному краю отвір вента доживає до {high_u} року (верх фланця · глибокий край · середня лінія · мілкий край)",
-     "codit_half": f"дістає половину ізотропного поля до глибини {pit['by_disc']['crown_flat']['half_share_depth_mm']:.2f} мм ({_og_pair(pit['by_disc']['crown_flat']['half_share_yr_after_the_crown_fast_slow'])} року після того, як кора дійшла до верху)",
      "bom_deck": (f"дек стоїть {h('rf_deck_alt_low'):g} (названа альтернатива) і {h('rf_deck_bom_low'):g}–{h('rf_deck_bom_high'):g} мм (ряди BOM) над верхом фланця, і за нерухомої капсули з корою на верху фланця в день монтажу "
                   f"кора доходить до нього за {ts('rf_deck_alt_low')} і {ts('rf_deck_bom_low')} … {ts('rf_deck_bom_high')} року"),
      "bom_change": (f"зсунутий на {_og_span(closed['change_against_install_day_dB'])} дБ для E вздовж стовбура і на "
