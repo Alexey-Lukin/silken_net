@@ -154,7 +154,7 @@ GEM
     cuprite (1.0)
       capybara (~> 3.0)
       ferrum (~> 1.0)
-    date (3.6.0)
+    date (3.7.1)
     debug (1.11.2)
       irb (~> 1.10)
       reline (>= 0.3.8)
@@ -170,7 +170,7 @@ GEM
     dumb_delegator (1.1.0)
     ecdsa (1.2.0)
     ed25519 (1.4.0)
-    erb (6.0.7)
+    erb (6.1.0)
     erubi (1.13.1)
     et-orbi (1.4.2)
       tzinfo
@@ -309,7 +309,7 @@ GEM
       rdoc (>= 4.0.0)
       reline (>= 0.4.2)
     jmespath (1.7.0)
-    json (3.2.0)
+    json (3.3.1)
     jwt (3.4.0)
       base64
     kamal (2.13.0)
@@ -366,7 +366,7 @@ GEM
     net-http (0.11.1)
       net-protocol (>= 0.3.0)
       uri (>= 0.11.1)
-    net-imap (0.6.8)
+    net-imap (0.6.9)
       date
       net-protocol
     net-pop (0.1.2)
@@ -526,7 +526,7 @@ GEM
       trailblazer-option (>= 0.1.1, < 0.2.0)
       uber (< 0.2.0)
     retriable (5.0.2)
-    rexml (3.4.7)
+    rexml (3.4.8)
     rotp (6.4.0)
     rouge (5.1.0)
       strscan (~> 3.1)
