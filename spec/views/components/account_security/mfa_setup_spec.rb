@@ -36,6 +36,14 @@ RSpec.describe AccountSecurity::MfaSetup do
       expect(html).to include('name="otp_code"')
     end
 
+    it "asks for the account password in the same form" do
+      form = Nokogiri::HTML5.fragment(html).at_css('form[action="/account_security/mfa_setup"]')
+      field = form.at_css('input[type="password"][name="current_password"]')
+
+      expect(field).to be_present
+      expect(form.at_css("label[for='#{field['id']}']").text).to eq(I18n.t("account_security.show.password.current_label"))
+    end
+
     it "labels the flow in the viewer's locale (uk)" do
       uk = I18n.with_locale(:uk) { render_component }
       expect(uk).to include("Підключення автентифікатора")

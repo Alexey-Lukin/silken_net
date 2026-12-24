@@ -6,7 +6,7 @@ module Api
     # [S6.21] Setup-флоу TOTP: провижн секрета → QR/URI → verify-код → активація.
     #
     # Прапорець `otp_required_for_login` піднімається ЛИШЕ тут і ЛИШЕ після того,
-    # як користувач довів володіння authenticator-ом (verify свіжого коду) —
+    # як користувач довів володіння authenticator-ом (verify свіжого коду) і паролем —
     # сліпого «увімкнути» не існує, бо саме воно й було security-theatre
     # (заявка без механізму, закрита 501-гейтом 2026-08-17).
     class MfaSetupsController < BaseController
@@ -30,33 +30,34 @@ module Api
         render_setup_page
       end
 
-      # --- АКТИВАЦІЯ (verify свіжого коду) ---
+      # --- АКТИВАЦІЯ (пароль + verify свіжого коду) ---
       # PATCH /account_security/mfa_setup
       def update
         return render_already_enabled if current_user.mfa_enabled?
         return redirect_to account_security_path if current_user.otp_secret.blank?
 
-        if current_user.verify_totp!(params[:otp_code])
-          current_user.update!(otp_required_for_login: true)
-          # Rotation при активації: старий набір (від попередньої спроби чи
-          # знятого MFA) не сміє переживати нову заявку.
-          codes = current_user.generate_recovery_codes!
+        # Step-up тут fail-CLOSED, як в `erase_account`: чуже ввімкнення для ВЛАСНИКА незворотне — пароль у нього правильний,
+        # а код у чужому телефоні, і скидання пароля другого фактора не знімає. Пароль — перед кодом: друкарська помилка
+        # не мусить спалити чинний код.
+        unless current_user.authenticate(params[:current_password].to_s)
+          return refuse_activation(t("account_security.password.current_invalid"))
+        end
+        return refuse_activation(t("account_security.mfa_setup.invalid_code")) unless current_user.verify_totp!(params[:otp_code])
 
-          respond_to do |format|
-            # JSON-клієнт дістає набір РАЗОМ із підтвердженням — це його єдиний
-            # показ (наступний GET reveal-сторінки без маркера редиректить).
-            format.json { render json: { message: t("account_security.mfa.enabled"), mfa_enabled: true, recovery_codes: codes }, status: :ok }
-            # [S6.21] PRG на reveal-сторінку: КОДИ в cookie не їдуть (маркер
-            # булевий), сам набір читається з БД під автентифікацією рівно раз.
-            format.html do
-              session[:mfa_codes_reveal] = true
-              redirect_to mfa_recovery_codes_path, status: :see_other, security: t("account_security.mfa.enabled")
-            end
-          end
-        else
-          respond_to do |format|
-            format.json { render json: { error: t("account_security.mfa_setup.invalid_code") }, status: :unprocessable_content }
-            format.html { render_setup_page(error: t("account_security.mfa_setup.invalid_code"), status: :unprocessable_content) }
+        current_user.update!(otp_required_for_login: true)
+        # Rotation при активації: старий набір (від попередньої спроби чи
+        # знятого MFA) не сміє переживати нову заявку.
+        codes = current_user.generate_recovery_codes!
+
+        respond_to do |format|
+          # JSON-клієнт дістає набір РАЗОМ із підтвердженням — це його єдиний
+          # показ (наступний GET reveal-сторінки без маркера редиректить).
+          format.json { render json: { message: t("account_security.mfa.enabled"), mfa_enabled: true, recovery_codes: codes }, status: :ok }
+          # [S6.21] PRG на reveal-сторінку: КОДИ в cookie не їдуть (маркер
+          # булевий), сам набір читається з БД під автентифікацією рівно раз.
+          format.html do
+            session[:mfa_codes_reveal] = true
+            redirect_to mfa_recovery_codes_path, status: :see_other, security: t("account_security.mfa.enabled")
           end
         end
       end
@@ -118,6 +119,13 @@ module Api
           component: AccountSecurity::MfaSetup.new(user: current_user, error: error),
           status: status
         )
+      end
+
+      def refuse_activation(message)
+        respond_to do |format|
+          format.json { render json: { error: message }, status: :unprocessable_content }
+          format.html { render_setup_page(error: message, status: :unprocessable_content) }
+        end
       end
 
       def render_already_enabled

@@ -3,7 +3,7 @@
 
 module AccountSecurity
   # [S6.21] Екран підключення authenticator-а: QR (offline-SVG, rqrcode) + секрет
-  # для ручного введення + форма verify-коду, що і активує MFA.
+  # для ручного введення + форма «пароль і код», що і активує MFA.
   #
   # ⚠️ QR — інлайн-SVG з НАШОГО ж `otp_provisioning_uri`, не зовнішній ресурс
   # (CSP-чистий); `raw safe(...)` тут легальний, бо вміст генерує rqrcode із
@@ -69,10 +69,17 @@ module AccountSecurity
                      "text-tiny uppercase tracking-widest text-center", role: "alert") { @error }
         end
 
+        # Пароль стоїть над кодом: код живе 30 секунд, тож його вводять останнім.
+        div(class: "space-y-2") do
+          label(for: f.field_id(:current_password),
+                class: "text-tiny text-gaia-text-muted uppercase tracking-widest") { t("account_security.show.password.current_label") }
+          f.password_field :current_password, class: input_classes, required: true, autofocus: true, autocomplete: "current-password"
+        end
+
         div(class: "space-y-2") do
           label(for: f.field_id(:otp_code), class: "text-tiny text-gaia-text-muted uppercase tracking-widest") { t(".confirm_label") }
           f.text_field :otp_code, class: input_classes, placeholder: "000000",
-                                  autofocus: true, autocomplete: "one-time-code", inputmode: "numeric"
+                                  autocomplete: "one-time-code", inputmode: "numeric"
         end
 
         button(type: "submit", class: "px-6 py-2 bg-gaia-primary/10 border border-gaia-primary-strong text-tiny text-gaia-primary-strong " \

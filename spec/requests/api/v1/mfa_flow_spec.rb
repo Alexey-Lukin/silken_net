@@ -31,7 +31,7 @@ RSpec.describe "MFA flow", type: :request do
       expect(user.otp_secret).to be_present
       expect(user.mfa_enabled?).to be(false)
 
-      patch "/account_security/mfa_setup", params: { otp_code: ROTP::TOTP.new(user.otp_secret).now }
+      patch "/account_security/mfa_setup", params: { otp_code: ROTP::TOTP.new(user.otp_secret).now, current_password: password }
 
       user.reload
       expect(user.mfa_enabled?).to be(true)
@@ -42,15 +42,33 @@ RSpec.describe "MFA flow", type: :request do
     it "does not raise the flag on a wrong code" do
       post "/account_security/mfa_setup"
 
-      patch "/account_security/mfa_setup", params: { otp_code: "000000" }
+      patch "/account_security/mfa_setup", params: { otp_code: "000000", current_password: password }
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(user.reload.mfa_enabled?).to be(false)
     end
 
+    # Для власника чуже ввімкнення незворотне: пароль у нього правильний, а код — у чужому телефоні, і скидання пароля
+    # другого фактора не знімає.
+    it "does not raise the flag for whoever merely sits at an open session" do
+      post "/account_security/mfa_setup"
+      code = ROTP::TOTP.new(user.reload.otp_secret).now
+
+      patch "/account_security/mfa_setup", params: { otp_code: code, current_password: "not-the-password" }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include(I18n.t("account_security.password.current_invalid"))
+      expect(user.reload.mfa_enabled?).to be(false)
+      expect(user.recovery_codes).to be_nil
+
+      # Друкарська помилка в паролі коду не спалює: той самий код ще годиться.
+      patch "/account_security/mfa_setup", params: { otp_code: code, current_password: password }
+      expect(user.reload.mfa_enabled?).to be(true)
+    end
+
     it "refuses a second setup while MFA is already enabled" do
       post "/account_security/mfa_setup"
-      patch "/account_security/mfa_setup", params: { otp_code: ROTP::TOTP.new(user.reload.otp_secret).now }
+      patch "/account_security/mfa_setup", params: { otp_code: ROTP::TOTP.new(user.reload.otp_secret).now, current_password: password }
       old_secret = user.reload.otp_secret
 
       post "/account_security/mfa_setup"
@@ -70,29 +88,29 @@ RSpec.describe "MFA flow", type: :request do
 
     it "bounces every setup verb off an already-enabled account" do
       post "/account_security/mfa_setup"
-      patch "/account_security/mfa_setup", params: { otp_code: ROTP::TOTP.new(user.reload.otp_secret).now }
+      patch "/account_security/mfa_setup", params: { otp_code: ROTP::TOTP.new(user.reload.otp_secret).now, current_password: password }
 
       get "/account_security/mfa_setup"
       expect(response).to redirect_to("/account_security")
 
-      patch "/account_security/mfa_setup", params: { otp_code: "000000" }
+      patch "/account_security/mfa_setup", params: { otp_code: "000000", current_password: password }
       expect(response).to redirect_to("/account_security")
       expect(user.reload.mfa_enabled?).to be(true)
     end
 
     it "sends a PATCH without a provisioned secret back to account security" do
-      patch "/account_security/mfa_setup", params: { otp_code: "123456" }
+      patch "/account_security/mfa_setup", params: { otp_code: "123456", current_password: password }
       expect(response).to redirect_to("/account_security")
     end
 
     it "serves the JSON halves of activation (success and mismatch)" do
       post "/account_security/mfa_setup"
 
-      patch "/account_security/mfa_setup", params: { otp_code: "000000" }, as: :json
+      patch "/account_security/mfa_setup", params: { otp_code: "000000", current_password: password }, as: :json
       expect(response).to have_http_status(:unprocessable_content)
 
       patch "/account_security/mfa_setup",
-            params: { otp_code: ROTP::TOTP.new(user.reload.otp_secret).now }, as: :json
+            params: { otp_code: ROTP::TOTP.new(user.reload.otp_secret).now, current_password: password }, as: :json
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["mfa_enabled"]).to be(true)
     end
@@ -212,7 +230,7 @@ RSpec.describe "MFA flow", type: :request do
 
     def activate_mfa!
       post "/account_security/mfa_setup"
-      patch "/account_security/mfa_setup", params: { otp_code: ROTP::TOTP.new(user.reload.otp_secret).now }
+      patch "/account_security/mfa_setup", params: { otp_code: ROTP::TOTP.new(user.reload.otp_secret).now, current_password: password }
     end
 
     it "shows the full set exactly once after activation, then never again" do
@@ -285,7 +303,7 @@ RSpec.describe "MFA flow", type: :request do
     it "hands the JSON client its set inside the activation and rotation responses" do
       post "/account_security/mfa_setup"
       patch "/account_security/mfa_setup",
-            params: { otp_code: ROTP::TOTP.new(user.reload.otp_secret).now }, as: :json
+            params: { otp_code: ROTP::TOTP.new(user.reload.otp_secret).now, current_password: password }, as: :json
 
       activation_codes = response.parsed_body["recovery_codes"]
       expect(activation_codes).to match_array(user.reload.parsed_recovery_codes)
