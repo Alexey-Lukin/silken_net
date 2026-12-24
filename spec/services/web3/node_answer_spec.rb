@@ -59,6 +59,18 @@ RSpec.describe Web3::NodeAnswer do
     end
   end
 
+  # Половини тієї самої множини: tx у блоці ⊥ tx ще в мемпулі. Наступну з того самого ключа якір
+  # шле лише на першій — на другій вона стала б у чергу й відкотилась.
+  describe ".nonce_spent?" do
+    it "is true only for the answer that proves a block, not the mempool" do
+      expect(described_class.nonce_spent?(rpc("nonce too low: next nonce 8, tx nonce 7"))).to be true
+
+      [ "already known", "already imported", "replacement transaction underpriced" ].each do |message|
+        expect(described_class.nonce_spent?(rpc(message))).to be false
+      end
+    end
+  end
+
   describe ".answered?" do
     it "is true for a node's JSON-RPC answer about our request" do
       expect(described_class.answered?(rpc("execution reverted"))).to be true

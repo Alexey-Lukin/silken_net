@@ -48,8 +48,8 @@ module Web3
     # `key_signer_transact_spec`). ⊕ [DOC-T.131 · W1] Продового ЧИТАЧА цього тексту більше
     # немає: класифікатор мінту, що вирішував за ним `fail!` ⊥ `manual_review`, пішов із мінтом;
     # `NodeAnswer.answered?` (читача після зняття ряду RPC-збоїв ⚖️ 2026-12-13 немає) дивиться лише на
-    # `Eth::Client::RpcError` у ланцюгу причин, а `Ethereum::StateAnchorService` цей виняток не
-    # рескʼюїть — рядок якоря лишається `:pending` з персистованим nonce до Sidekiq-ретраю.
+    # `Eth::Client::RpcError` у ланцюгу причин, а `Ethereum::StateAnchorService` рескʼює КЛАС, не
+    # текст: нічого не транслювалось, тож рядок, якому nonce дав цей прогін, — `:failed` [ARCH.66].
     # Маркер чекає наступного класифікатора.
     class InsufficientGasReserve < StandardError; end
 

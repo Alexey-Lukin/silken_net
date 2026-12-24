@@ -8,7 +8,7 @@
 # broadcast). Цей cron — backstop для випадку, коли САМ поллер загинув до вичерпання
 # ретраїв (container OOM/eviction під час ~3год поллінгу): anchor лишається :sent,
 # retries не вичерпані (job зник) → жоден escalate не спрацює, double-anchor guard
-# деградує до тижневого таймера (00_07 ARCH.66).
+# деградує до голого таймера (00_07 ARCH.66).
 #
 # Fix: періодично re-arm EthereumAnchorConfirmationWorker для будь-якого anchor, що
 # завис у :sent довше за STUCK_SENT_THRESHOLD (модель, One-Home предикат `stuck_sent`).

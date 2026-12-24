@@ -1301,7 +1301,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `pending` | 0 | State root обчислено, TX ще не відправлена |
 | `sent` | 1 | TX відправлена в мемпул, поллер опитує receipt [ARCH.66] |
 | `confirmed` | 2 | TX підтверджена в L1 блоці (reorg-depth пройдено; `block_number`/`gas_used` заповнені) |
-| `failed` | 3 | storeStateRoot revert on-chain, або guard відправлення (balance) |
+| `failed` | 3 | storeStateRoot revert on-chain, або guard відправлення (баланс, резерв газу) |
 | `manual_review` | 4 | [ARCH.66] broadcast, доля невідома після poll-SLA — людська звірка (виходить з `in_flight`) |
 
 **Валідації:**
@@ -1309,7 +1309,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 - `tx_hash` — uniqueness, format `/\A0x[a-fA-F0-9]{64}\z/` (when present); presence required for `sent`/`confirmed`
 - `chain_hash`, `anchored_at` — presence
 
-**Scopes:** `recent`, `successful` (confirmed), `latest_confirmed`, `in_flight` (`:pending` будь-якого віку або `:sent` за тиждень — предикат double-anchoring guard, [`05_04 §5`](05_04_Ethereum_L1_State_Anchor)), `stuck_sent` [ARCH.66] (`:sent` AND `updated_at < STUCK_SENT_THRESHOLD`=6год — One-Home предикат для reconcile-sweeper + gauge).
+**Scopes:** `recent`, `successful` (confirmed), `latest_confirmed`, `in_flight` (`:pending` із `nonce` — будь-якого віку; `:pending` без нього й `:sent` — у межах `MIN_ANCHOR_INTERVAL` контракту; предикат double-anchoring guard, [`05_04 §5`](05_04_Ethereum_L1_State_Anchor)), `stuck_sent` [ARCH.66] (`:sent` AND `updated_at < STUCK_SENT_THRESHOLD`=6год — One-Home предикат для reconcile-sweeper + gauge).
 
 **Методи:**
 - `verify_state_root` — незалежно відтворює leaf0 з `active_tree_count|chain_hash|anchored_at.iso8601` (грошових сум немає — [DOC-T.131]) і корінь зі збережених `subtree_roots` та порівнює з `state_root` (для зовнішнього аудитора; працює на будь-якому статусі — компоненти заповнюються ще при `:pending`)

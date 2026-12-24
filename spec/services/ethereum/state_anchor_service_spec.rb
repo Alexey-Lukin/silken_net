@@ -539,8 +539,38 @@ RSpec.describe Ethereum::StateAnchorService do
         expect(EthereumAnchor.sole).to be_status_sent
       end
 
-      it "ignores a :sent anchor older than one week" do
-        travel_to(8.days.ago) do
+      # Дослано сьогодні, хоч створено тиждень тому: вік `:sent` рахують від трансляції, інакше
+      # повторний прогін (ручний enqueue, джоб вмираючого контейнера) слав би другий корінь того ж дня.
+      it "sends no second root when the run repeats after re-sending last Monday's row" do
+        travel_to((1.week + 1.second).ago) { create(:ethereum_anchor, nonce: 7) }
+        allow(mock_client).to receive(:transact) { "0x#{SecureRandom.hex(32)}" }
+
+        2.times { described_class.new.anchor_to_l1! }
+
+        expect(EthereumAnchor.sole).to be_status_sent
+        expect(mock_client).to have_received(:transact).once
+      end
+
+      # 🔴 [ARCH.66, 2026-12-24] «`:pending` будь-якого віку» брало й рядки, які ніколи не
+      # транслювались: після тижнів без ключа першою печаткою ліг би стан першого понеділка.
+      it "seals the CURRENT state after weeks without a key, not the first Monday's" do
+        allow(ENV).to receive(:fetch).with("ETHEREUM_ANCHOR_PRIVATE_KEY").and_raise(KeyError, "key not found")
+        5.downto(1) do |weeks|
+          travel_to(weeks.weeks.ago) { expect { described_class.new.anchor_to_l1! }.to raise_error(KeyError) }
+        end
+        allow(ENV).to receive(:fetch).with("ETHEREUM_ANCHOR_PRIVATE_KEY").and_return("0x" + "ab" * 32)
+        allow(mock_client).to receive(:transact).and_return("0x#{"ab" * 32}")
+
+        result = described_class.new.anchor_to_l1!
+
+        expect(result).to be_status_sent
+        expect(result.anchored_at).to be_within(1.minute).of(Time.current)
+      end
+
+      # Прогін стартує на 35 секунд РАНІШЕ в годині, ніж минулого понеділка: межа, рівна періоду
+      # крона, тримала б тут `:sent` і пропустила б тиждень.
+      it "ignores last Monday's :sent anchor whichever second this run starts at" do
+        travel_to((1.week - 35.seconds).ago) do
           EthereumAnchor.create!(
             state_root: "e" * 64,
             subtree_roots: [ { "root" => "0" * 64 } ], window_to: Time.current,
@@ -662,10 +692,17 @@ RSpec.describe Ethereum::StateAnchorService do
 
     context "with nonce-persist (ARCH.66 F2a double-send guard)" do
       it "persists the broadcast nonce before sending and passes it explicitly to transact" do
-        allow(mock_client).to receive_messages(get_nonce: 42, transact: "0x#{"ab" * 32}")
+        # Читається БАЗА посеред broadcast: nonce лише в памʼяті крах процесу забрав би з собою.
+        nonce_in_db = nil
+        allow(mock_client).to receive(:get_nonce).and_return(42)
+        allow(mock_client).to receive(:transact) do
+          nonce_in_db = EthereumAnchor.sole.nonce
+          "0x#{"ab" * 32}"
+        end
 
         result = described_class.new.anchor_to_l1!
 
+        expect(nonce_in_db).to eq(42)
         expect(result.nonce).to eq(42)
         expect(mock_client).to have_received(:transact) do |_contract, _method, _root, **opts|
           expect(opts[:nonce]).to eq(42)
@@ -721,6 +758,40 @@ RSpec.describe Ethereum::StateAnchorService do
           expect(anchor.error_message).to include("TX may be in-flight")
         end
       end
+
+      # Гарди підписанта: `nonce` уже в рядку, а підпису не було. Баланс 0.05 ETH — поріг 0.01
+      # пройдено, резерв 0.09 (900 000 газу × 100 Gwei) — ні.
+      context "when the signer refuses before signing" do
+        before do
+          allow(mock_client).to receive(:is_a?) { |klass| klass == Eth::Client }
+          allow(mock_client).to receive_messages(max_fee_per_gas: 100 * (10**9), get_balance: 50_000_000_000_000_000)
+          allow(mock_client).to receive(:transact)
+        end
+
+        # 🔴 [ARCH.66, 2026-12-24] Доти рядок із `nonce` читався «міг полетіти» й лишався
+        # `:pending`: після поповнення першою печаткою ліг би стан найпершого понеділка.
+        { "the gas reserve" => [ 100 * (10**9), Web3::KeySigner::InsufficientGasReserve, "insufficient funds" ],
+          "a zero fee cap" => [ 0, Web3::KeySigner::NonPositiveFeeCap, "ETHEREUM_MAX_FEE_GWEI" ] }
+          .each do |label, (max_fee, refusal, reason)|
+          it "fails the row it has just given a nonce — nothing was broadcast (#{label})" do
+            allow(mock_client).to receive(:max_fee_per_gas).and_return(max_fee)
+
+            expect { described_class.new.anchor_to_l1! }.to raise_error(refusal)
+
+            expect(EthereumAnchor.sole).to be_status_failed
+            expect(EthereumAnchor.sole.error_message).to include(reason)
+            expect(mock_client).not_to have_received(:transact)
+          end
+        end
+
+        it "keeps a row whose nonce predates this run :pending — its tx may have landed" do
+          create(:ethereum_anchor, nonce: 7)
+
+          expect { described_class.new.anchor_to_l1! }.to raise_error(Web3::KeySigner::InsufficientGasReserve)
+
+          expect(EthereumAnchor.sole).to be_status_pending
+        end
+      end
     end
 
     context "when a resume re-broadcast is rejected — nonce already landed → escalate (ARCH.66 companion)" do
@@ -763,6 +834,37 @@ RSpec.describe Ethereum::StateAnchorService do
         allow(mock_client).to receive(:transact).and_raise(Eth::Client::RpcError.new("already known"))
 
         expect(described_class.new.anchor_to_l1!.reload).to be_status_manual_review
+      end
+
+      # 🔴 [ARCH.66, 2026-12-24] Доти прогін на цьому й закінчувався: джоба зелена, а тиждень без
+      # кореня. Стара транзакція лягла тиждень тому, тож контракт уже прийме новий.
+      it "escalates last Monday's landed row and seals THIS week in the same run" do
+        last_monday = travel_to((1.week + 1.second).ago) { create(:ethereum_anchor, nonce: 7) }
+        allow(mock_client).to receive(:get_nonce).and_return(8)
+        allow(mock_client).to receive(:transact) do |*_args, nonce:, **_opts|
+          raise Eth::Client::RpcError, "nonce too low: next nonce 8, tx nonce 7" if nonce == 7
+
+          "0x#{"ab" * 32}"
+        end
+
+        result = described_class.new.anchor_to_l1!
+
+        expect(last_monday.reload).to be_status_manual_review
+        expect(result).to be_status_sent
+        expect(result.nonce).to eq(8)
+        expect(result.anchored_at).to be_within(1.minute).of(Time.current)
+      end
+
+      # Стара ще в мемпулі: новий корінь ліг би одразу за нею й відкотився — `MIN_ANCHOR_INTERVAL`
+      # рахує від неї (виміряно на anvil: старий `status 1`, новий `status 0`).
+      [ "already known", "already imported", "replacement transaction underpriced" ].each do |answer|
+        it "sends no new root while last Monday's tx still waits in the mempool («#{answer}»)" do
+          last_monday = travel_to((1.week + 1.second).ago) { create(:ethereum_anchor, nonce: 7) }
+          allow(mock_client).to receive(:transact).and_raise(Eth::Client::RpcError.new(answer))
+
+          expect(described_class.new.anchor_to_l1!).to eq(last_monday)
+          expect(EthereumAnchor.sole).to be_status_manual_review
+        end
       end
 
       it "re-raises a NON-ambiguous RpcError (fresh insufficient-funds) without escalating" do

@@ -7,7 +7,7 @@
 # `StateAnchorService#anchor_to_l1!` broadcast'ить storeStateRoot і ставить :sent — але НІЩО
 # не опитувало receipt → anchor НІКОЛИ не :confirmed (fire-and-forget). scopes successful/
 # latest_confirmed вічно порожні, block_number/gas_used не заповнюються, double-anchor guard
-# деградує до тижневого таймера (завислий :sent після 7д випадає з guard → ризик подвійного
+# деградує до голого таймера (завислий :sent за його межею випадає з guard → ризик подвійного
 # state_root, якщо старий tx приземлиться).
 #
 # Цей поллер довершує lifecycle (дзеркало CeloConfirmationWorker — знятого зрізом W5, L1-специфіка):

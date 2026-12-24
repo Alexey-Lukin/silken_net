@@ -191,8 +191,8 @@ module Ethereum
     end
 
     def anchor_under_run_lock!
-      # [DOUBLE-ANCHOR GUARD] Якщо існує anchor у :pending (будь-якого віку) або в :sent за останній
-      # тиждень, це означає, що попередня TX може бути в мемпулі Ethereum. Створення нового state_root
+      # [DOUBLE-ANCHOR GUARD] Незакінчений anchor (`in_flight`; хто до нього належить — у моделі)
+      # означає, що попередня TX може бути в мемпулі Ethereum. Створення нового state_root
       # призведе до подвійного якорення (два state_root за один тиждень на L1).
       # Замість цього пробуємо дослати існуючий anchor.
       existing_anchor = EthereumAnchor.in_flight.order(created_at: :desc).first
@@ -257,7 +257,8 @@ module Ethereum
       # 🔴 [ARCH.66, 2026-12-24] `:failed` — лише рядку, чий broadcast ще не починався. Персистований
       # `nonce` означає, що транзакція могла лягти й сама опустити баланс: `:failed` без tx_hash
       # вивів би такий рядок і з `in_flight` (далі — другий корінь), і з гардованих переходів моделі.
-      # Йому гард лише кидає; рядок лишається `:pending`, як і на `KeySigner#assert_gas_reserve!`.
+      # Йому гард лише кидає; рядок лишається `:pending`. Те саме правило — на гардах підписанта
+      # (`rescue` нижче).
       never_broadcast = anchor.nonce.nil?
       if balance.zero?
         anchor.update!(status: :failed, error_message: "Anchor wallet NOT PROVISIONED: balance is exactly 0") if never_broadcast
@@ -331,12 +332,18 @@ module Ethereum
 
       # [ARCH.66] Довершуємо lifecycle: поллер receipt'а → :confirmed/:failed/:manual_review.
       # Без цього anchor вічно :sent (fire-and-forget) → double-anchor guard деградує до
-      # тижневого таймера. perform_in(30s) — receipt рідко готовий миттєво (дзеркало money-path).
+      # голого таймера. perform_in(30s) — receipt рідко готовий миттєво (дзеркало money-path).
       EthereumAnchorConfirmationWorker.perform_in(30.seconds, anchor.id)
 
       Rails.logger.info "⚓ [Ethereum L1] State Root anchored: #{state_root} → TX: #{tx_hash}"
 
       anchor
+    rescue Web3::KeySigner::InsufficientGasReserve, Web3::KeySigner::NonPositiveFeeCap => e
+      # 🔴 [ARCH.66, 2026-12-24] Ці гарди стоять ДО підпису, а `nonce` у рядку вже є. Рядкові, якому
+      # його дав цей самий прогін, — `:failed`, як і на гарді балансу: доти він читався «міг
+      # полетіти», і після тижнів без резерву першим на L1 ліг би стан найпершого понеділка.
+      anchor.update!(status: :failed, error_message: e.message.truncate(450)) if never_broadcast
+      raise
     rescue Net::OpenTimeout, Net::ReadTimeout, HTTPX::TimeoutError => e
       # [INF.22] HTTPX — транспорт клієнта пулу; його помилки доходять сюди класом лише після
       # `Web3::RpcConnectionPool::TransportErrors` (доти гем ховав їх у `NoMethodError`).
@@ -369,7 +376,15 @@ module Ethereum
         )
         Rails.logger.warn "⚓ [ARCH.66] Resume ambiguous ##{anchor.id} (nonce #{anchor.nonce} spent) → " \
                           ":manual_review (tx_hash lost, оператор звіряє etherscan)."
-        return anchor
+        # 🔴 [ARCH.66, 2026-12-24] Рядок минулого понеділка вийшов з `in_flight`, а його tx уже в блоці —
+        # контракт прийме новий корінь, тож той самий прогін печатає ЦЕЙ тиждень. Доти джоба
+        # закінчувалась тут зеленою, не пославши нічого. ⛔ Лише `nonce_spent?`: доки стара в мемпулі,
+        # новий корінь стане за нею й відкотиться (`MIN_ANCHOR_INTERVAL` рахує від неї).
+        # ⚠️ Стеля: коли саме вона лягла, вузол не каже; якщо менш ніж 6 діб тому — один відкіт.
+        return anchor unless Web3::NodeAnswer.nonce_spent?(e) &&
+                             anchor.created_at <= EthereumAnchor::MIN_ANCHOR_INTERVAL.ago
+
+        return anchor_under_run_lock!
       end
       raise "Ethereum L1 RPC Error: #{e.message}"
     rescue Web3::NodeAnswer::Transport => e

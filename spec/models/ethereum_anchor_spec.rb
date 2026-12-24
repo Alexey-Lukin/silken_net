@@ -258,30 +258,32 @@ RSpec.describe EthereumAnchor, type: :model do
       expect(described_class.recent.first.state_root).to eq("b" * 64)
     end
 
-    it ".in_flight returns :pending anchors of any age and :sent ones from the last week" do
-      pending_anchor = described_class.create!(
-        state_root: "c" * 64,
-        subtree_roots: [ { "root" => "0" * 64 } ],
-        window_to: Time.current,
-        chain_hash: "hash3",
-        anchored_at: 1.hour.ago,
-        status: :pending
-      )
-      sent_anchor = described_class.create!(
-        state_root: "d" * 64,
-        subtree_roots: [ { "root" => "0" * 64 } ],
-        window_to: Time.current,
-        chain_hash: "hash4",
-        anchored_at: 2.hours.ago,
-        status: :sent,
-        tx_hash: "0x#{"cc" * 32}"
-      )
+    # [ARCH.66] Віку не обмежує лише `nonce`: він каже, що транзакція могла полетіти. Рядок без
+    # нього не летів, тож за межею він — просто застарілий стан.
+    it ".in_flight keeps a possibly broadcast :pending at any age and the rest within MIN_ANCHOR_INTERVAL" do
+      fresh = [ create(:ethereum_anchor), create(:ethereum_anchor, :sent) ]
+      possibly_broadcast = travel_to(1.month.ago) { create(:ethereum_anchor, nonce: 7) }
+      travel_to((described_class::MIN_ANCHOR_INTERVAL + 1.minute).ago) do
+        create(:ethereum_anchor)
+        create(:ethereum_anchor, :sent)
+      end
 
-      old_pending = travel_to(1.month.ago) { create(:ethereum_anchor) }
-      travel_to(1.month.ago) { create(:ethereum_anchor, :sent) }
-
-      expect(described_class.in_flight).to contain_exactly(pending_anchor, sent_anchor, old_pending)
+      expect(described_class.in_flight).to contain_exactly(*fresh, possibly_broadcast)
     end
+
+    it ".in_flight ages a :sent row from its broadcast, not from its creation" do
+      resent = travel_to(1.week.ago) { create(:ethereum_anchor, nonce: 7) }
+      resent.update!(status: :sent, tx_hash: "0x#{"cc" * 32}")
+
+      expect(described_class.in_flight).to contain_exactly(resent)
+    end
+  end
+
+  # Дім числа — контракт: поки не минув його інтервал від `:sent`, що ліг, новий корінь відкотиться.
+  it "MIN_ANCHOR_INTERVAL mirrors the contract's own constant" do
+    days = Rails.root.join("contracts/StateRootAnchor.sol").read[/MIN_ANCHOR_INTERVAL = (\d+) days;/, 1]
+
+    expect(described_class::MIN_ANCHOR_INTERVAL).to eq(Integer(days).days)
   end
 
   describe ".stuck_sent scope [ARCH.66]" do

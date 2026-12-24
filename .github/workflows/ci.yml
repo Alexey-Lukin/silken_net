@@ -115,6 +115,10 @@ jobs:
               # на своєму класі: він існує заради «оголошення стоїть, файл зник», а
               # саме видалення woff2 не запускало б джобу, у якій він біжить.
               - 'vendor/assets/fonts/**'
+              # [ARCH.66] Вхід спеки `ethereum_anchor_spec`: рівність `EthereumAnchor::MIN_ANCHOR_INTERVAL`
+              # контрактному числу. Без цього рядка діф, що міняє лише контракт, — рівно її предмет —
+              # джоби `test` не запускав би.
+              - 'contracts/StateRootAnchor.sol'
               - 'Gemfile'
               - 'Gemfile.lock'
               - '.ruby-version'

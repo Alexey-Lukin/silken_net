@@ -10,8 +10,8 @@ module Web3
   # Один дім питання, яке доти ставили ЧОТИРИ місця кожне своїм словником (класифікатор
   # мінту, Celo-сервіс, L1-якір і обидва circuit breaker'и). Ціна розходження виміряна:
   # газ-лімітну родину (нижче) 2026-09-05 вивчив лише класифікатор мінту. Сьогодні
-  # читачів два: L1-якір (`Ethereum::StateAnchorService`) читає `ALREADY_SUBMITTED` і —
-  # гілкою обриву — `Transport`, `ApplicationWeb3Worker` — `Transport` (у
+  # читачів два: L1-якір (`Ethereum::StateAnchorService`) читає `ALREADY_SUBMITTED`, `nonce_spent?`
+  # і — гілкою обриву — `Transport`, `ApplicationWeb3Worker` — `Transport` (у
   # `RPC_TRANSIENT_ERRORS` поллера). (Мінт, Celo й обидва breaker'и знято зрізами W5/W1,
   # DOC-T.131; ряд RPC-збоїв, що читав `answered?`, — ⚖️ 2026-12-13, абзац нижче.)
   #
@@ -32,7 +32,7 @@ module Web3
   # `insufficient funds` саме для того, щоб читатись як вирок ноди — класова перевірка
   # тут зробила б гард виробником `manual_review`-лімбу. ⊕ [DOC-T.131 · W1] Читача, що вирішував
   # би за цим текстом долю рядка, після зрізу немає: `answered?` бачить лише `RpcError` у
-  # ланцюгу причин, а якір виняток гарда не рескʼюїть (шапка `InsufficientGasReserve`).
+  # ланцюгу причин, а якір рескʼює гард за класом (шапка `InsufficientGasReserve`).
   #
   # 🔑 `answered?` — питання писачів метрики RPC-збоїв (ряд знято ⚖️ 2026-12-13 — ⊕ нижче), і воно ВУЖЧЕ: чи НАЙБЛИЖЧА мережева причина в
   # ланцюгу — JSON-RPC-відповідь вузла (`Eth::Client::RpcError`) з однієї з множин.
@@ -55,7 +55,11 @@ module Web3
 
     REJECTED = /revert|insufficient funds|intrinsic gas|gas required exceeds|gas limit is too low|exceeds block gas limit|invalid sender|out of gas/i
 
-    ALREADY_SUBMITTED = /nonce too low|already known|replacement transaction underpriced|already imported/i
+    # [ARCH.66] Частина `ALREADY_SUBMITTED`, що доводить БЛОК: слот nonce витрачено. Решта тієї
+    # множини — tx під ним ще в мемпулі, і наступна з того самого ключа стане в чергу за нею.
+    NONCE_SPENT = /nonce too low/i
+
+    ALREADY_SUBMITTED = /#{NONCE_SPENT}|already known|replacement transaction underpriced|already imported/i
 
     # Найближча причина цього роду — транспорт, не відповідь (`Net::*Timeout < Timeout::Error`,
     # `Errno::* < SystemCallError`; `RpcError < IOError` перевіряється ДО цього переліку).
@@ -77,6 +81,10 @@ module Web3
 
     def already_submitted?(error)
       ALREADY_SUBMITTED.match?(error.message.to_s)
+    end
+
+    def nonce_spent?(error)
+      NONCE_SPENT.match?(error.message.to_s)
     end
 
     def answered?(error)

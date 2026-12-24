@@ -152,7 +152,7 @@
     # --- ЦИКЛ АНКОР-ВІДНОВЛЕННЯ (The L1 Confirmation Net) [ARCH.66] ---
     # Backstop для EthereumAnchorConfirmationWorker: якщо поллер загинув до вичерпання
     # ретраїв (OOM під час ~3год поллінгу), anchor лишається :sent без escalate → re-arm
-    # re-poll. Без цього double-anchor guard деградує до тижневого таймера. Anchor-обсяг
+    # re-poll. Без цього double-anchor guard деградує до голого таймера. Anchor-обсяг
     # мізерний (1/тиждень) → hourly достатньо; :40 вільна від інших hourly recovery-кронів
     # (*/5-крони — інші класи/черги, без спільного lock).
     ethereum_anchor_reconcile:
