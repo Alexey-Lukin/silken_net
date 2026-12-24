@@ -50,6 +50,7 @@ on:
       - '**/Dockerfile.*'
       - '**/*.dockerfile'
       - 'terraform/**'
+      - '.trivyignore'
       - '.github/workflows/iac_scan.yml'
   workflow_dispatch:
 
@@ -75,9 +76,16 @@ jobs:
         id: filter
         with:
           filters: |
+            # Той самий перелік, що й `push.paths` вище: вужчий пропускав би скан саме того файлу, заради
+            # якого воркфлоу прокинувся, а на PR вирішує лише він. `.trivyignore` міняє вердикт, не код.
             iac:
+              - '**/*.tf'
+              - '**/*.tfvars'
+              - '**/Dockerfile'
+              - '**/Dockerfile.*'
+              - '**/*.dockerfile'
               - 'terraform/**'
-              - 'Dockerfile'
+              - '.trivyignore'
               - '.github/workflows/iac_scan.yml'
 
   scan:

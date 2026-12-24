@@ -26,6 +26,24 @@ RSpec.describe "workflow step contracts" do # rubocop:disable RSpec/DescribeClas
     end
   end
 
+  # `push.paths` будить воркфлоу, а внутрішній фільтр вирішує, чи щось побіжить: вужчий фільтр дає зелений
+  # агрегат саме над тим файлом, заради якого воркфлоу прокинувся.
+  it "judges every path that wakes the workflow" do
+    unjudged = Dir[REPO_ROOT.join(".github/workflows/*.yml")].filter_map do |path|
+      yaml  = workflow(File.basename(path))
+      push  = (yaml["on"] || yaml[true]).then { |on| on.is_a?(Hash) ? on["push"] : nil } # YAML 1.1 читає `on:` як true
+      inner = Array(yaml.dig("jobs", "changes", "steps")).filter_map { |step| step.dig("with", "filters") }.first
+      next unless push&.key?("paths") && inner
+
+      [ File.basename(path), push["paths"] - YAML.safe_load(inner).values.flatten ]
+    end.to_h
+
+    aggregate_failures do
+      expect(unjudged.keys).to include("iac_scan.yml", "solidity_audit.yml", "cad_smoke.yml", "ml_smoke.yml", "in_silico_smoke.yml")
+      expect(unjudged.reject { |_name, paths| paths.empty? }).to be_empty
+    end
+  end
+
   # Сканер, що валить крок на знахідці, без `always()` забирає із собою й звіт про неї: у файлі SARIF
   # причина є, а в лозі й Security tab — ні.
   it "uploads the SARIF report of every scanner that reds on a finding" do
