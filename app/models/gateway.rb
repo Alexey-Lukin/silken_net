@@ -207,6 +207,14 @@ class Gateway < ApplicationRecord
     where("last_seen_at IS NULL OR last_seen_at < CURRENT_TIMESTAMP - make_interval(secs => ?)", liveness_window_now_s)
   }
 
+  # Королеви, про яких досі записано «мовчить»: станом `faulty` або відкритою тривогою. Друге буває й без першого — шлюз
+  # тим часом узяли на обслуговування, — а знімає його те саме: ефір (`GatewayStalenessSweepWorker.return_to_service!`).
+  scope :declared_silent, -> {
+    open_alert = EwsAlert.unresolved.where(alert_type: EwsAlert::COMMS_SILENCE_TYPES)
+                         .where("ews_alerts.cluster_id = gateways.cluster_id AND ews_alerts.message_params ->> 'uid' = gateways.uid")
+    faulty.or(where(open_alert.arel.exists))
+  }
+
   scope :ready_for_commands, -> { idle.online }
 
   # [ARCH.75 · ARCH.109] Королева прийшла по накази: свіжий poll із чинним HMAC під її KEYC (пише `CoapGate`). ⛔ Живості
@@ -285,7 +293,7 @@ class Gateway < ApplicationRecord
   def heard!(new_ip: nil, at: nil)
     end_closed_silences!(at || Time.current)
     mark_seen!(new_ip: new_ip, at: at)
-    GatewayStalenessSweepWorker.return_to_service!(self) if self.class.faulty.exists?(id)
+    GatewayStalenessSweepWorker.return_to_service!(self) if self.class.declared_silent.exists?(id)
   end
 
   # Тривогу про мовчанку людина закрила, коли кластера вже не чув ніхто, — кінчає мовчанку перший голос по тому, чий би

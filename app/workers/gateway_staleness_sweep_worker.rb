@@ -17,7 +17,7 @@
 #   1. offline + робочий стан → report_fault! + EwsAlert(queen_offline)
 #      (критичний: кластер осліп); `faulty`, що далі
 #      мовчить без тривоги, → нагадування.
-#   2. faulty + знову online → recover! + resolve відповідного алерту
+#   2. знову online → resolve відповідного алерту, а з faulty ще й recover!
 #      (симетрія: тиша скінчилась — лісник не їде дарма).
 #   3. attest-lapse спостереження: QATT-Королева (є ed25519 pubkey), батчі
 #      ходять (online), а підписи зникли > ATTEST_LAPSE_HOURS — можлива
@@ -85,8 +85,8 @@ class GatewayStalenessSweepWorker
   # телеметрії; rescue — бо хворий рядок шлюзу не сміє коштувати батча.
   def self.return_to_service!(gateway)
     gateway.reload.with_lock(requires_new: true) do
-      if gateway.faulty? && gateway.online?
-        gateway.recover!
+      if gateway.online?
+        gateway.recover! if gateway.faulty?
         new.send(:resolve_comms_alerts, gateway)
       end
     end
@@ -365,11 +365,10 @@ class GatewayStalenessSweepWorker
 
   def recover_returned_gateways
     count = 0
-    Gateway.online.faulty.includes(:cluster).find_each do |gateway|
-      # Та сама пара, що в ноги (1), і та сама транзакція: `recover!` без закриття тривоги вивів би шлюз
-      # зі скоупу цієї ноги, а рядок «мовчить» про живу Королеву стояв би далі й затемнював кластер.
+    Gateway.online.declared_silent.includes(:cluster).find_each do |gateway|
+      # Та сама пара, що в ноги (1), і та сама транзакція: стан і рядок про одну мовчанку знімаються разом.
       ActiveRecord::Base.transaction do
-        gateway.recover!
+        gateway.recover! if gateway.faulty?
         resolve_comms_alerts(gateway)
       end
       count += 1

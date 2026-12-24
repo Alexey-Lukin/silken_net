@@ -426,7 +426,7 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       expect(alert.reload.message_params["returned_at"]).to eq(first_return)
     end
 
-    # Дзеркало пари «перехід + тривога»: `recover!` без закриття вивів би шлюз зі скоупу, а рядок «мовчить» лишився б.
+    # Дзеркало пари «перехід + тривога»: стан і рядок про одну мовчанку знімаються разом, тож збій лишає обидва.
     it "збій закриття тривоги лишає шлюз faulty — наступний прохід дотисне обидва" do
       gateway = silent_gateway
       sweep
@@ -436,6 +436,56 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       described_class.new.perform
 
       expect(gateway.reload.state).to eq("faulty")
+    end
+
+    # Обслуговування — стан, поставлений людиною, а «мовчить» — рядок про ефір: спростовує його лише ефір, за
+    # будь-якого стану. Доти рядок стояв над живою Королевою, доки його не закриє людина.
+    describe "шлюз тим часом узяли на обслуговування" do
+      let(:gateway) { silent_gateway }
+      let(:alert) { EwsAlert.alert_type_queen_offline.sole }
+
+      before do
+        gateway
+        sweep
+        gateway.reload.enter_maintenance!
+      end
+
+      it "озвався — тривогу закрито, а стан лишається людині" do
+        gateway.mark_seen!
+
+        described_class.new.perform
+
+        expect(alert).to have_attributes(status: "resolved", resolved_by: nil)
+        expect(gateway.reload.state).to eq("maintenance")
+      end
+
+      it "озвався вже в строю — теж" do
+        gateway.exit_maintenance!
+        gateway.mark_seen!
+
+        described_class.new.perform
+
+        expect(alert.status).to eq("resolved")
+        expect(gateway.reload.state).to eq("idle")
+      end
+
+      it "далі мовчить — тривога стоїть" do
+        described_class.new.perform
+
+        expect(alert.status).to eq("active")
+      end
+
+      # Однаковий `uid` в іншому кластері — не той рядок, що закриває її повернення, і щопроходу «повертати» її нема чого.
+      it "тривогу з іншого кластера повернення не чіпає" do
+        alert.update!(cluster: create(:cluster))
+        gateway.exit_maintenance!
+        gateway.mark_seen!
+
+        expect(Gateway.online.declared_silent).to be_empty
+        described_class.new.perform
+
+        expect(alert.status).to eq("active")
+      end
     end
 
     # [ARCH.34] Helium-SOS-алерт не мав резолвера ЖОДНОГО: HeliumSosWorker обіцяв

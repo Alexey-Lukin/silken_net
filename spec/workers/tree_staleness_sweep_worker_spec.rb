@@ -195,6 +195,21 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
       expect { described_class.new.perform }.to change(summons, :count).by(3)
     end
 
+    # 🔴 Відкритий рядок про Королеву, яку вже чути, ховав би це дерево «до тепер» — без кінця.
+    it "Королева повернулась на обслуговуванні — дерево, що замовкло ще до неї, за поріг повістку дістає" do
+      gateway = silent_queen(silent_for: 14.hours)
+      tree_heard_by(gateway)
+      gateway.enter_maintenance!
+      gateway.mark_seen!
+
+      expect { sweep }.not_to change(summons, :count)
+
+      time_passes(25.hours)
+      gateway.reload.heard!
+
+      expect { described_class.new.perform }.to change(summons, :count).by(1)
+    end
+
     # Мовчанка забирає з тиші дерева рівно себе: дві години нечутності відкладають повістку на дві години.
     it "дві години мовчанки відкладають повістку на той самий час, а не на добу" do
       gateway = silent_queen(silent_for: Gateway::LIVENESS_WINDOW_S.seconds + 61.seconds + 2.hours)

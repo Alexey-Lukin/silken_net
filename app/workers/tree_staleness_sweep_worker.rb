@@ -37,9 +37,9 @@ class TreeStalenessSweepWorker
 
   def perform
     threshold = silence_threshold
-    # Кінець мовчанки Королеви пише лише її повернення в стрій, а цей прохід міг його випередити: без кінця дерева,
-    # яких вона ще не переслала, дістали б повістки всі разом.
-    Gateway.online.faulty.find_each { |gateway| GatewayStalenessSweepWorker.return_to_service!(gateway) }
+    # Кінець мовчанки Королеви пише лише її повернення, а цей прохід міг його випередити: без кінця дерева, яких вона ще
+    # не переслала, дістали б повістки всі разом.
+    Gateway.online.declared_silent.find_each { |gateway| GatewayStalenessSweepWorker.return_to_service!(gateway) }
 
     flagged   = escalate_silent_trees(threshold)
     resolved  = resolve_returned_trees(threshold)

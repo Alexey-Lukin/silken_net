@@ -202,11 +202,13 @@ RSpec.describe Gateway, type: :model do
       end
     end
 
-    # Стан, поставлений людиною, сигналом не знімається.
-    it "leaves a gateway in maintenance where the human put it" do
+    # Стан, поставлений людиною, сигналом не знімається, а рядок «мовчить» — знімається: про ефір каже лише ефір.
+    it "leaves a gateway in maintenance where the human put it, but closes the alert that she is silent" do
       gateway = create(:gateway, state: :maintenance, last_seen_at: 3.hours.ago)
+      alert = create(:ews_alert, cluster: gateway.cluster, tree: nil, alert_type: :queen_offline, message_params: { uid: gateway.uid })
 
       expect { gateway.heard! }.not_to change { gateway.reload.state }
+      expect(alert.reload).to be_status_resolved
     end
 
     # Рядок у памʼяті несе свою мітку незбереженою, а `recover!` зберігає весь рядок.
@@ -232,7 +234,7 @@ RSpec.describe Gateway, type: :model do
     end
 
     # Кличуть і з транзакції рядка телеметрії, тож повернення має власний savepoint. Без нього рядок комітив би
-    # Королеву «в строю» з відкритою тривогою мовчання, а свіп її вже не закрив би: він шукає лише `faulty`.
+    # Королеву «в строю» з відкритою тривогою мовчання — половину пари, яку читачі стану й рядка бачать порізно.
     it "takes the state back together with the alert when closing it fails inside the row's transaction" do
       gateway = create(:gateway, state: :faulty, last_seen_at: 3.hours.ago)
       alert = create(:ews_alert, cluster: gateway.cluster, tree: nil, alert_type: :queen_offline, message_params: { uid: gateway.uid })
