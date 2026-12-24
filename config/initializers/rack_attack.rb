@@ -182,8 +182,10 @@ end
 # `account_security`-throttle цю вісь уже знав (`%w[PATCH DELETE]`) — розходження
 # сиділо в межах одного файла. Over-inclusive тут безпечне: зайве дієслово на
 # живому шляху лише рахує запит, якого роутер однаково не прийме.
+# `(\.|\z)`, а не `\z`: роутер приймає ті самі шляхи й із суфіксом формату, тож
+# `PATCH /reset_password.json` ішов повз ліміт.
 Rack::Attack.throttle("logins/ip", limit: 10, period: 1.minute) do |request|
-  if request.path.match?(%r{\A/(login|forgot_password|reset_password)\z}) &&
+  if request.path.match?(%r{\A/(login|forgot_password|reset_password)(\.|\z)}) &&
      (request.post? || request.patch?)
     request.ip
   end
@@ -223,10 +225,11 @@ end
 # ---------------------------------------------------------------------------
 # 5b'. HELIUM SOS THROTTLE — [ARCH.34 L3] webhook Helium Console.
 # Легітимний трафік = поодинокі SOS-ретрансміти аварійної Королеви (частки
-# кадру/хв на шлюз); 30/хв на IP душить flood ще до HMAC-перевірки.
+# кадру/хв на шлюз); 30/хв на IP душить flood ще до HMAC-перевірки. Префікс, а не
+# `==`, — той самий суфікс формату, що й у `logins/ip`.
 # ---------------------------------------------------------------------------
 Rack::Attack.throttle("helium_sos/ip", limit: 30, period: 1.minute) do |request|
-  if request.path == "/api/v1/telemetry/helium" && request.post?
+  if request.path.start_with?("/api/v1/telemetry/helium") && request.post?
     request.ip
   end
 end

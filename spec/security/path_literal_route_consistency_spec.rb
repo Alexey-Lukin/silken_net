@@ -150,6 +150,20 @@ RSpec.describe "path literals vs router", type: :request do
     end
   end
 
+  # 🔴 Роутер приймає кожен шлях і з суфіксом формату (`(.:format)`), а правило, що кінчається
+  # на `\z` чи `==`, такого шляху не бачить: `PATCH /reset_password.json` і
+  # `POST /api/v1/telemetry/helium.json` ішли повз свої ліміти.
+  it "жоден суфікс формату не виводить шлях з-під його правила" do
+    probes = THROTTLE_PATH_REGISTRY.flat_map do |name, config|
+      config[:paths].flat_map do |path|
+        self.class.live_verbs_for("#{path}.json", config[:verbs]).map { |verb| [ name, "#{path}.json", verb ] }
+      end
+    end
+
+    expect(probes).not_to be_empty
+    expect(probes.reject { |probe| rule_fires?(*probe) }).to be_empty
+  end
+
   # 🔴 Префіксне правило боронить СІМʼЮ шляхів, тож повноту сімʼї судить роутер, а не реєстр:
   # `POST …/mfa_recovery_codes` (той самий `current_password`) приїхав через місяць після правила,
   # і воно його не бачило, а реєстр, що називав лише два шляхи, лишався зеленим.
