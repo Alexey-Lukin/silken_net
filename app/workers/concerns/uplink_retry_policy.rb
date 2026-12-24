@@ -8,18 +8,29 @@
 module UplinkRetryPolicy
   extend ActiveSupport::Concern
 
-  # Ніч без нагляду. ⛔ Не «доба»: пауза Sidekiq росте як count⁴, і на добі остання спроба виходила б за 25 год —
-  # далі за одноразовий ключ device-event (`DeviceEventWorker::NONCE_TTL`); звідси вона — не пізніше 17,2 год.
-  # Довше тримає DeadSet, і повтор звідти — крок рунбука (`06_06 §5.1`).
+  # Ніч без нагляду. ⛔ Не «доба»: остання спроба лягає ЗА край вікна — на паузу з джитером далі, і на добі виходила б
+  # за 25 год — далі за одноразовий ключ device-event (`DeviceEventWorker::NONCE_TTL`); звідси вона — не пізніше
+  # 17,6 год. Довше тримає DeadSet, і повтор звідти — крок рунбука (`06_06 §5.1`).
   RETRY_WINDOW = 16.hours
 
-  # База не відповідає — питаємо рівно, а не дедалі рідше: інакше після годинної відмови батч чекав би ще
-  # десятки хвилин, а пожежний кадр у ньому — без тривоги. Решта помилок — на паузі Sidekiq: битий батч
-  # щопʼять хвилин не повторюють.
+  # Стелі паузи; до них вона росте, як у самого Sidekiq, тож блимання бази чи вичерпаний пул коштує секунд.
+  #
+  # База не відповідає або обірвала запит (та сама пара класів, що в `retryable_connection_error?` Rails): дедалі рідше
+  # питати не можна — після годинної відмови батч чекав би ще десятки хвилин, а пожежний кадр у ньому — без тривоги.
+  # ⚠️ Рівно теж не виходить: Sidekiq додає джитер до 10 с на кожен зроблений повтор, тож після години відмови пауза —
+  # до 8 хв, після восьми — до 16, наприкінці вікна — до 23.
   DATABASE_DOWN_PAUSE_S = 300
+
+  # Решта: битий батч щопʼять хвилин не повторюють. 🔴 Та стеля потрібна й тут: лічильник СПІЛЬНИЙ, за дві години
+  # відмови він доходить до двох десятків, і перша ж інша помилка (deadlock, таймаут запиту — звичайні після
+  # повернення бази) на голому count⁴ відкладала б батч на дні, а наприкінці вікна — на роки.
+  OTHER_ERROR_PAUSE_S = 3600
 
   included do
     sidekiq_options retry_for: RETRY_WINDOW
-    sidekiq_retry_in { |_count, error| DATABASE_DOWN_PAUSE_S if error.is_a?(ActiveRecord::ConnectionNotEstablished) }
+    sidekiq_retry_in do |count, error|
+      database_down = error.is_a?(ActiveRecord::ConnectionNotEstablished) || error.is_a?(ActiveRecord::ConnectionFailed)
+      [ count**4 + 15, database_down ? DATABASE_DOWN_PAUSE_S : OTHER_ERROR_PAUSE_S ].min
+    end
   end
 end
