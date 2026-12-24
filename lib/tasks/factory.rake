@@ -107,7 +107,7 @@ namespace :factory do
     else
       puts "✅ Session ##{session.id} completed (gilka=#{session.gilka})"
     end
-    puts "   HardwareKey:  ##{outcome.hardware_key.id}"
+    puts "   HardwareKey:  ##{outcome.hardware_key.id}" if outcome.hardware_key.persisted? # план першого провіжну рядка не пише
     puts "   AuditLog:     ##{outcome.audit_log.id}"
     puts "   Commands:     #{outcome.transcript.size}"
     if outcome.se_transcript

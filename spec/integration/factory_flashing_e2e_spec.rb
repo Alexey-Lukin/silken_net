@@ -94,12 +94,15 @@ RSpec.describe "Factory Flashing E2E (Rake trio)", :aggregate_failures do
     supervisor_credentials!
     invoke("factory:approve", session.id.to_s)
 
-    # Без EXECUTE=1 — план: схвалення лишається, і та сама сесія йде вживу.
+    # Без EXECUTE=1 — план: схвалення лишається, ключа в базі ще немає, і та сама сесія йде вживу.
     expect {
       invoke("factory:execute", session.id.to_s)
-    }.to change(HardwareKey, :count).by(1)
-       .and change(AuditLog.where(action: "factory_flash"), :count).by(1)
+    }.to change(AuditLog.where(action: "factory_flash"), :count).by(1)
+    expect(HardwareKey.count).to eq(0)
     expect(session.reload).to have_attributes(state: "supervisor_approved", error_message: nil)
+
+    with_fake_programmer { invoke("factory:execute", session.id.to_s) }
+    expect(session.reload).to have_attributes(state: "completed", error_message: nil)
 
     hw_key = HardwareKey.find_by!(device_uid: "SNET-80B12004")
     expect(hw_key.aes_key_hex.length).to eq(32) # 16-byte LoRa key for Tree
@@ -110,11 +113,8 @@ RSpec.describe "Factory Flashing E2E (Rake trio)", :aggregate_failures do
     expect(hw_key.aes_key_hex).to eq(HardwareKeyService.derive_lora_key("SNET-80B12004"))
 
     # [FW.54] AuditLog несе кремнієвий паспорт поряд з DID
-    expect(AuditLog.where(action: "factory_flash").order(:id).last.metadata["silicon_uid_hex"]).to eq(g1_uid)
-
-    with_fake_programmer { invoke("factory:execute", session.id.to_s) }
-    expect(session.reload).to have_attributes(state: "completed", error_message: nil)
-    expect(AuditLog.where(action: "factory_flash").order(:id).last.metadata).to include("dry_run" => false)
+    expect(AuditLog.where(action: "factory_flash").order(:id).last.metadata)
+      .to include("silicon_uid_hex" => g1_uid, "dry_run" => false)
   end
 
   # Сімʼя голосу лишається на чипі, а pubkey — лише в базі: після її відкату друк станції — єдине місце,

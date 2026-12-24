@@ -25,18 +25,20 @@ RSpec.describe FactoryFlashing::Session do
   describe "happy path — Гілка A Tree (dry-run)" do
     let!(:session) { make_session(gilka: "A") }
 
-    it "leaves the session approved, persists HardwareKey, emits commands, writes AuditLog" do
+    it "leaves the session approved and the key unwritten, emits commands, writes AuditLog" do
       outcome = described_class.run(
         session: session, executor: executor, master_key_source: master_key_source
       )
 
       # план плати не торкається, тож і схвалення не витрачає
       expect(session.reload).to have_attributes(state: "supervisor_approved", started_at: nil, error_message: nil)
-      expect(outcome.hardware_key).to be_persisted
+      # рядок ключа описував би чип, якого ще не прошито, і жива прошивка пішла б уже епохою 1
+      expect(HardwareKey.where(device_uid: tree.did)).to be_empty
+      expect(outcome.hardware_key.aes_key_hex).to eq(HardwareKeyService.derive_lora_key(tree.did, master_key: "master"))
       expect(outcome.transcript.size).to be > 1
       expect(outcome.transcript.first.command).to include("STM32_Programmer_CLI -c port=SWD")
       expect(outcome.audit_log).to be_persisted
-      expect(outcome.audit_log.action).to eq("factory_flash")
+      expect(outcome.audit_log).to have_attributes(action: "factory_flash", auditable_type: nil, auditable_id: nil)
       # план, не монтаж: у хроніці дерева від нього нічого немає
       expect(MaintenanceRecord.where(maintainable: tree)).to be_empty
     end
@@ -316,7 +318,7 @@ end
       image = flash_image(outcome.transcript.map(&:command))
       expect(image.values_at(0x0803E040, 0x0803E064)).to eq(%w[0x4B455943 0x4544534B]) # KEYC · EDSK
       # план, не прошивка: pubkey голосу пишеться лише живим прогоном
-      expect(outcome.hardware_key.reload.ed25519_public_key_hex).to be_nil
+      expect(outcome.hardware_key.ed25519_public_key_hex).to be_nil
     end
   end
 

@@ -285,6 +285,8 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       expect(session.reload).to have_attributes(state: "supervisor_approved", started_at: nil)
 
       expect(live_service(session).run.session).to be_completed
+      # перша прошивка лишається першою: корінь нульової епохи, і попереднього ключа в неї немає
+      expect(HardwareKey.find_by!(device_uid: tree.did)).to have_attributes(epoch: 0, previous_aes_key_hex: nil)
     end
 
     # Немає CLI, master key, зонда з таким серійником чи плати, яку чекали: стирання ще не було.

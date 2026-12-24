@@ -6,7 +6,7 @@
 # Closes the "physically flashed ↔ DB-registered" loop required by
 # docs/03_06 §5 C. Each completed provisioning session materializes:
 #
-#   1. AuditLog(action: "factory_flash", auditable: hardware_key, ...)
+#   1. AuditLog(action: "factory_flash", auditable: hardware_key — a plan of a first provision has none, ...)
 #      — chain-hashed by AuditLog before_create callback. Metadata carries
 #        operator_id, supervisor_id, batch_id, flash_addr, rdp_level,
 #        se_serial_hex (Гілка B), firmware_version, command transcript count.
@@ -59,7 +59,7 @@ module FactoryFlashing
         user:           @session.operator,
         organization:   @session.operator.organization,
         action:         "factory_flash",
-        auditable:      @hardware_key,
+        auditable:      (@hardware_key if @hardware_key.persisted?), # незбережений ключ плану асоціація зберегла б сама
         metadata:       audit_metadata
       )
     end

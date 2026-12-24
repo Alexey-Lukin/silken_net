@@ -12,10 +12,11 @@
 #      (#guard_fleet_master!); the fetched key is then threaded into
 #      every HKDF derivation below (SEC.3 DI — so a non-ENV adapter is
 #      honoured, not bypassed).
-#   2. Materialize the HardwareKey row through HardwareKeyService.provision
+#   2. Materialize the HardwareKey row through HardwareKeyService.build
 #      (the row's HKDF — same derivation firmware will run; KEYB and the epoch
 #      KEYL come from HardwareKeyService too, the seed from SeedDerivation,
-#      the OTA-seal pubkey from OtaSealKeyService — no fourth path).
+#      the OTA-seal pubkey from OtaSealKeyService — no fourth path). A dry-run
+#      derives the same and writes no row.
 #   3. Generate the STM32CubeProgrammer command sequence (CommandBuilder).
 #   4. For Гілка B — also emit the ATCA write-zone transcript.
 #   5. Execute (dry-run or live subprocess via Executor).
@@ -238,11 +239,12 @@ module FactoryFlashing
       reprovision_tree_key!(existing || provision_first_key)
     end
 
-    # HardwareKeyService.provision raises if the master key is blank (тут
+    # HardwareKeyService.build raises if the master key is blank (тут
     # @master_key — уже провалідований адаптером; SEC.11 hard cutover).
+    # План рядка не пише: той описував би чип, якого ще не прошито, і перша жива
+    # прошивка читалась би повторною — епохою 1 з попереднім ключем, якого не було ніде.
     def provision_first_key
-      HardwareKeyService.provision(@device, master_key: @master_key)
-      HardwareKey.find_by!(device_uid: @session.device_uid)
+      HardwareKeyService.build(@device, master_key: @master_key).tap { |key| key.save! unless @executor.dry_run? }
     end
 
     # [FW.17] Re-provision дерева = нова ЕПОХА ключа (⚖️ founder 2026-09-28,

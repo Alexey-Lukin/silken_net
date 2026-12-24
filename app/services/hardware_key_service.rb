@@ -76,17 +76,17 @@ class HardwareKeyService
   #
   # Ключ НІКОЛИ не передається по мережі.
   def self.provision(device, master_key: nil)
-    device_uid  = device.respond_to?(:did) ? device.did : device.uid
-    new_hex_key = derive_key_for(device, master_key: master_key)
-    lorenz_seed = SilkenNet::SeedDerivation.derive_seed(device_uid, master_key: master_key)
+    build(device, master_key: master_key).tap(&:save!).aes_key_hex
+  end
 
-    HardwareKey.create!(
+  # Той самий рядок, ще не записаний: план прошивки деривує справжні ключі, а чип їх ще не тримає.
+  def self.build(device, master_key: nil)
+    device_uid = device.respond_to?(:did) ? device.did : device.uid
+    HardwareKey.new(
       device_uid: device_uid,
-      aes_key_hex: new_hex_key,
-      lorenz_seed_hex: lorenz_seed
+      aes_key_hex: derive_key_for(device, master_key: master_key),
+      lorenz_seed_hex: SilkenNet::SeedDerivation.derive_seed(device_uid, master_key: master_key)
     )
-
-    new_hex_key
   end
 
   # Post-ARCH.42 (2026-05-23): обираємо derivation за device type.
