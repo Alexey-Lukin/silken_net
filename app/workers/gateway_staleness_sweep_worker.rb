@@ -3,7 +3,7 @@
 
 # [ARCH.54 Шар 0] Dead-man switch Королеви: Rails сам детектить тишу шлюзу,
 # не покладаючись на здатність хворого кричати (heartbeat/SOS — Шари 1-2,
-# вони ЗБАГАЧУЮТЬ, а цей sweeper — первинний permanence-сторож NaaS).
+# вони ЗБАГАЧУЮТЬ, а цей sweeper — первинний сторож тиші).
 #
 # Канон: 06_08 §1.3 (Queen Health Heartbeat → Rails). Тиша = last_seen_at
 # прострочив `Gateway.liveness_window_now_s` — вікно + латентність `uplink` (скоуп Gateway.offline — One-Home
@@ -15,7 +15,7 @@
 #
 # Три обов'язки за один прохід:
 #   1. offline + робочий стан → report_fault! + EwsAlert(queen_offline)
-#      (критичний: кластер осліп, емісія його дерев без нагляду); `faulty`, що далі
+#      (критичний: кластер осліп); `faulty`, що далі
 #      мовчить без тривоги, → нагадування.
 #   2. faulty + знову online → recover! + resolve відповідного алерту
 #      (симетрія: тиша скінчилась — лісник не їде дарма).
@@ -27,7 +27,7 @@
 #   5. [ARCH.75] накази до `faulty`-Королеви, що не поллить → `failed` (див. нижче).
 class GatewayStalenessSweepWorker
   include Sidekiq::Job
-  # alerts(2): народжує life-safety сигнали EWS — вище за critical(3)-slash
+  # alerts(2): народжує life-safety сигнали EWS — вище за critical(3)
   # у strict-дренажі; сам прохід — кілька легких запитів.
   sidekiq_options queue: "alerts", retry: 2
 

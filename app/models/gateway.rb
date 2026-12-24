@@ -116,7 +116,7 @@ class Gateway < ApplicationRecord
   # --- КОНСТАНТИ ---
   # Zero-Trust: Формат UID відповідає апаратній специфікації шлюзу (SNET-Q-[8 hex digits])
   UID_FORMAT = /\ASNET-Q-[0-9A-F]{8}\z/
-  LOW_POWER_MV = 3300  # Поріг критичного рівня енергії (аналогічно Tree::LOW_POWER_MV)
+  LOW_POWER_MV = 3300  # Поріг критичного рівня енергії шлюзу
 
   # --- КОЛБЕКИ ТА ВАЛІДАЦІЇ ---
   normalize_identifier :uid

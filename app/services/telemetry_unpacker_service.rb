@@ -6,7 +6,7 @@ class TelemetryUnpackerService < ApplicationService
   CHUNK_SIZE     = 21
   ECB_CHUNK_SIZE = 21
 
-  # [FW.2 wire-rev2.1] CCM 31-byte chunk = Queen-prepended RSSI(1) + 30B LoRa
+  # [FW.2 wire-rev2.2] CCM 31-byte chunk = Queen-prepended RSSI(1) + 30B LoRa
   # air format ([DID:4][gossip:1][FC:3 BE] AAD + [ciphertext:14] + [MIC:8]).
   # Enabled via ENV `TELEMETRY_CCM_ENABLED=true`; defaults to ECB so the
   # production wire format is unchanged until firmware ships CCM emission.
@@ -491,7 +491,7 @@ class TelemetryUnpackerService < ApplicationService
     Rails.logger.error "🛑 [Telemetry Error] DID #{hex_did || 'UNKNOWN'}: #{e.message}\n#{trace}"
   end
 
-  # [FW.2 wire-rev2.1] AES-128-CCM 31-byte chunk path. Activated via
+  # [FW.2 wire-rev2.2] AES-128-CCM 31-byte chunk path. Activated via
   # `TELEMETRY_CCM_ENABLED=true`. Chunk layout:
   #
   #   [DID:4][RSSI:1][gossip_ts_lsb:1][FrameCounter:3 BE][ciphertext:14][MIC:8]
@@ -511,12 +511,10 @@ class TelemetryUnpackerService < ApplicationService
     ciphertext    = chunk[9..22]
     mic           = chunk[23..30]
 
-    # Queen sentinel — see ECB path. In CCM mode the Queen does not
-    # encrypt its own self-telemetry as a fake Soldier (different key
-    # domain). If it ever needs to, route via the dedicated CoAP
-    # endpoint instead. Until then, drop silently.
+    # Queen sentinel — see ECB path. A Queen never speaks as a Soldier: her pulse
+    # rides the signed QATT-v2 header (`UnpackTelemetryWorker#enqueue_envelope_health`).
     if raw_did.zero?
-      Rails.logger.info "👑 [CCM] Drop Queen sentinel packet on CCM path — use CoAP self-telemetry channel instead."
+      Rails.logger.info "👑 [CCM] Drop Queen sentinel packet on CCM path — her pulse rides the QATT-v2 header."
       return
     end
 
@@ -558,10 +556,9 @@ class TelemetryUnpackerService < ApplicationService
     SilkenNet::Metrics::TELEMETRY_CCM_DECRYPT_OK_TOTAL.increment
 
     sensor   = plaintext.unpack(CCM_SENSOR_PAYLOAD_FORMAT)
-    # [FW.66 · wire-rev2.2] Розкладка — ledger `03_05 §2.1`. Байти 16..17 (`voc_mv`, HW.19) і
-    # 19 (`vpd_index`, HW.32) споживача тут ще не мають: колонка `voc_mv` і VOC-корекція —
-    # гейтована нога HW.19 (0 читати «не виміряно», ніколи нулем вольт), VPD-колонка чекає
-    # шкали index→kPa. Тож іменовані, але не персистяться — вигадувати їм колонки рано.
+    # [FW.66 · wire-rev2.2] Розкладка — ledger `03_05 §2.1`. Байти 16..17 (`voc_mv`) писача не
+    # мають: зонд V_OC знято, слот їде нулем = «не виміряно» (`firmware/common/lora_ccm.h`).
+    # Байт 19 (`vpd_index`, HW.32) споживача ще не має — VPD-колонка чекає шкали index→kPa.
     vcap_mv, temp_c, fw_report7, delta_t_s, status_byte, mesh_ctrl,
       _voc_mv, diag_byte, _vpd_index, ema_delta_t_s = sensor
 
@@ -624,7 +621,7 @@ class TelemetryUnpackerService < ApplicationService
     # причина останнього справжнього ребуту, колонка; алерт на переході судить
     # AlertDispatchService), fc_degraded (FW.2 I-HW; метрика без per-DID мітки, дерево — у лозі)
     # і time_uncertain (ARCH.41-B; у rev2.1 він їхав кодом 0xFE в акустичному байті).
-    # voc_attempt (HW.19) споживача ще не має — ⛔ не декодуй старші біти як колишні
+    # voc_attempt писача не має (зонд V_OC знято) — ⛔ не декодуй старші біти як колишні
     # thr_invalid/fauna: ті біти з HW.30 без писача, і старий декодер прочитав би код ребуту
     # «відкинутими порогами TinyML».
     log_attributes[:reset_cause] = (diag_byte >> CCM_DIAG_RESET_CAUSE_SHIFT) & CCM_DIAG_RESET_CAUSE_MASK

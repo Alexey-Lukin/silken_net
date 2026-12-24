@@ -73,7 +73,7 @@ class EwsAlert < ApplicationRecord
     field_audit: 7,
     # [ARCH.54 Шар 0] Rails сам помітив тишу шлюзу (dead-man switch,
     # GatewayStalenessSweepWorker): last_seen_at прострочив sleep-інтервал з
-    # люфтом → кластер осліп, permanence-моніторинг NaaS провис. ОКРЕМИЙ від
+    # люфтом → кластер осліп. ОКРЕМИЙ від
     # system_fault (там Королева ДОПОВІЛА про свій збій; тут вона МОВЧИТЬ —
     # протилежні сигнали для тріажу лісника).
     queen_offline: 8,
