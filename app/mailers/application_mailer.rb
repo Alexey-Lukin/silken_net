@@ -5,6 +5,19 @@ class ApplicationMailer < ActionMailer::Base
   default from: Notifications::DeliveryChannels.configured_sender
   layout "mailer"
 
+  # 🔴 [ARCH.60] Відмова зʼєднання з SMTP інакше німа: Sentry ці чотири класи виключає як шум RPC-вузлів
+  # (`config/initializers/sentry.rb`), а DeadSet заговорить після 25 повторів — за двадцять діб, доки жоден лист
+  # про тривогу не доходить ні до кого. Список винятків судить лише ВИНЯТКИ, тож шлемо повідомлення й кидаємо
+  # далі: повтори лишаються, і щойно SMTP оживе, лист піде. Без адресата в тексті — це PII.
+  # `is_a?(Class)`: `MailDeliveryJob` кличе той самий обробник удруге, вже на класі, — удруге не звітуємо.
+  rescue_from "Net::OpenTimeout", "Net::ReadTimeout", "Errno::ECONNREFUSED", "Errno::ECONNRESET" do |error|
+    unless is_a?(Class)
+      Rails.logger.error "📮 [ARCH.60] SMTP не відповідає (#{error.class}): лист #{self.class.name}##{action_name} не пішов, повтор за Sidekiq."
+      Sentry.capture_message("SMTP не відповідає (#{error.class}): листи #{self.class.name} не йдуть", level: :error)
+    end
+    raise error
+  end
+
   private
 
   # [I18N.1] Межа доставки — ЄДИНЕ місце, де локаль отримувача ще можна дізнатись.

@@ -122,7 +122,9 @@ Rails.application.configure do
 
   # `raise_delivery_errors` is left at the Rails default (`true`, measured) so a
   # refused SMTP connection surfaces as a failed Sidekiq job instead of a silent
-  # no-op. The scaffold comment that used to sit here suggested setting it to
+  # no-op. The failed job alone is no signal: Sentry excludes the connection-level classes
+  # as RPC noise and the DeadSet speaks after ~20 days of retries, so `ApplicationMailer`
+  # reports them itself. The scaffold comment that used to sit here suggested setting it to
   # `false` — on this platform that would hide exactly the failure ARCH.60 is about.
 
   # Set host to be used by links generated in mailer templates.

@@ -175,6 +175,8 @@ Sentry.init do |config|
     "CoapClient::NetworkError",
 
     # --- Web3 / Blockchain transient errors (Sidekiq retries handle these) ---
+    # ⚠️ An unreachable SMTP server raises the same four stdlib classes below, and a lost alert
+    # letter is not noise: `ApplicationMailer` reports it as a MESSAGE, which this list never judges.
     "HTTPX::TimeoutError",
     "HTTPX::ConnectionError",
     "Net::OpenTimeout",

@@ -33,6 +33,37 @@ RSpec.describe AlertMailer, type: :mailer do
       expect(mail.body.encoded).to be_present
     end
 
+    # 🔴 Лист — єдиний зовнішній канал критичної тривоги, а відмова зʼєднання з SMTP була німа: як ВИНЯТОК ці
+    # класи Sentry виключає (шум RPC), а DeadSet заговорив би за двадцять діб.
+    describe "an SMTP server that does not answer" do
+      before { allow(Sentry).to receive(:capture_message) }
+
+      [ Net::OpenTimeout, Net::ReadTimeout, Errno::ECONNREFUSED, Errno::ECONNRESET ].each do |failure|
+        it "reports #{failure} as a message and re-raises it for the retry" do
+          expect(Sentry.configuration.exception_class_allowed?(failure.new)).to be(false) # передумова: винятком — німий
+          allow_any_instance_of(Mail::Message).to receive(:deliver).and_raise(failure)
+
+          expect { mail.deliver_now }.to raise_error(failure)
+
+          expect(Sentry).to have_received(:capture_message)
+            .with(a_string_including("SMTP", failure.name, "AlertMailer"), level: :error).once
+        end
+      end
+
+      # Прод іде через джобу, а вона кличе обробник удруге — вже на класі мейлера.
+      it "reports once per attempt through the delivery job and never names the recipient" do
+        allow_any_instance_of(Mail::Message).to receive(:deliver).and_raise(Net::OpenTimeout)
+
+        expect do
+          ActionMailer::MailDeliveryJob.perform_now("AlertMailer", "critical_notification", "deliver_now",
+                                                    args: [], params: { alert: alert })
+        end.to raise_error(Net::OpenTimeout)
+
+        expect(Sentry).to have_received(:capture_message).once
+        expect(Sentry).not_to have_received(:capture_message).with(a_string_including("ops@forest.ua"), any_args)
+      end
+    end
+
     # [I18N.1] Тут локаль ОРГАНІЗАЦІЇ, а не користувача: лист іде на
     # `billing_email`, за яким може не стояти жоден User-запис. Це не дублювання
     # `users.locale` — це інший адресат.
