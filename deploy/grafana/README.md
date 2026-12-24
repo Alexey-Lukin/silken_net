@@ -91,6 +91,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 |----|------|----------|-------|
 | sn-alert-partition-maintenance-failed | partition maintenance failures > 0 за 24h | critical | 0m |
 | sn-alert-fraud-detected | fraud rate > 0/s, лише підписані батчі (`attested="true"`) | critical | 2m |
+| sn-alert-ccm-mic-fail | ccm_mic_fail rate[5m] > 0, лише підписані батчі (`attested="true"`) — чужий ключ або підробка | critical | 0m |
 | sn-alert-wire-era-mismatch | coap_packets_received (wire_era_mismatch) increase[2h] > 0 — підписані батчі не тієї ери, що TELEMETRY_CCM_ENABLED: жоден не розпаковано | critical | 0m |
 | sn-alert-oracle-balance-critical | oracle_balance_ratio < 0.2 | critical | 5m |
 | sn-alert-panic-replay | panic replay > 0/s, лише підписані батчі (`attested="true"`) | critical | 2m |
@@ -99,15 +100,21 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-sidekiq-sample-stale | time() − sidekiq_sample_timestamp > 120 с у job-процесі — Redis черг не відповідає, правила про черги читають ЗАМЕРЗЛЕ (INF.22) | critical | 5m |
 | sn-alert-gateway-faulty | gateways_faulty > 0 — ряд на кластер, якого не чує жодна Королева (dead-man switch ARCH.54) | critical | 5m |
 | sn-alert-trees-silent | trees_silent > 0 (відкриті повістки «дерево мовчить» — per-tree field_audit) | warning | 30m |
+| sn-alert-tree-sweep-stale | time() − tree_sweep_timestamp > 6 год — свіп тиші дерев не доходив до кінця, dead-man сліпий (SILENCE-1) | warning | 30m |
+| sn-alert-cluster-tree-count-drift | abs(cluster_tree_count_drift) > 0 — показане число дерев розійшлося з живим COUNT | warning | 0m |
 | sn-alert-sidekiq-latency | queue latency > 300s | warning | 5m |
 | sn-alert-sidekiq-deadset | sidekiq_dead_set_size > 0 | warning | 5m |
 | sn-alert-qatt-bad-signature | coap_packets_received (attest_bad_signature · attest_bad_stored_key · device_event_rejected) increase[1h] > 0 — підпис Королеви не пройшов або подію вузла відкинуто | warning | 5m |
+| sn-alert-ccm-fc-replay | ccm_fc_replay_rejected rate[15m] > 0 — кадр відкинуло вікно анти-повтору (SEC.40) | warning | 5m |
+| sn-alert-gp-conformance-mismatch | gp_conformance_mismatch increase[1h] > 0 — бали, які заявило дерево, не збіглися з перерахунком (FW.66) | warning | 5m |
+| sn-alert-fw2-fc-degraded | fw2_fc_degraded_reports increase[1h] > 0 — Flash дерева не бере межі лічильника кадрів | warning | 5m |
 | sn-alert-unattested-rejects | fraud + ccm_mic_fail + panic_replay (`attested="false"`) increase[1h] > 0 — відхилені кадри непідписаного батча, джерела не доведено | warning | 5m |
 | sn-alert-anchor-stalled | anchor_missed_weeks > 0 (скількох тижневих печаток бракує зараз; 1 з 4 anchor-сигналів ARCH.66) | warning | 1h |
 | sn-alert-ethereum-anchor-stuck-sent | ethereum_anchor_stuck_sent_depth min_over_time[2h] > 0 (:sent не досяг :confirmed; ARCH.66) | warning | 1h |
 | sn-alert-ethereum-anchor-manual-review | ethereum_anchor_manual_review_depth > 0 (seal чекає людської звірки; ARCH.66) | warning | 1h |
 | sn-alert-ethereum-anchor-sample-stale | time() − ethereum_anchor_sample_timestamp > 2h (три виміри якоря вище читають ЗАМЕРЗЛЕ значення) | warning | 30m |
 | sn-alert-ethereum-anchor-reverted | ethereum_anchor_reverted_total increase[1w] > 0 (storeStateRoot revert on-chain; ARCH.66) | info | 5m |
+| sn-alert-treasury-check-errors | treasury_check_errors increase[1h] > 2.5 — баланс підписанта не читається з третього збою за годину | critical | 15m |
 | sn-alert-oracle-balance-warning | oracle_balance_ratio < 1.0 | info | 15m |
 | sn-alert-gateway-flapping | gateways_offline_total increase[8h] > 2.5, тобто ≥ 3 переходи в кластері (нестабільний зв'язок однієї Королеви або спільний збій кількох, ARCH.54) | info | 5m |
 | sn-alert-m2m-nonce-fallback | time() − m2m_nonce_fallback_timestamp < 10 хв (Redis→DB, S6.1); гасне саме | info | 0m |
