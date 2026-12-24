@@ -43,8 +43,10 @@ public class RadomeTests
         // 02_01 §5.2: PEEK wall 1.5–2.0 mm (RF loss vs strength). ⛔ The wall is NOT what closes the seal any
         // more — the assert that stood here (`groove width ≤ wall`) asked whether a GROOVE fits the WALL and
         // never whether the RING fits the GROOVE; the seal-land pins below ask the second question.
-        RadomeCem cem = new();
-        Assert.InRange(cem.WallThicknessMm, 1.5f, 2.0f);
+        // The shipped manifest AND the record default: the part is built from the first, the assemblies from the second.
+        RadomeCem shipped = Cem.Parse<RadomeCem>(File.ReadAllText(Path.Combine(CemFixtures.Dir(), "radome.json")));
+        Assert.InRange(shipped.WallThicknessMm, 1.5f, 2.0f);
+        Assert.InRange(new RadomeCem().WallThicknessMm, 1.5f, 2.0f);
     }
 
     // ── Branch (а): the ring fits its GLAND, and the land is wider than the gland — STRICT, never `<=` ──

@@ -2,7 +2,7 @@
 
 One 6 mm steel sheet holds three bodies in line for `[bench:ktr-home]`: the sensor (KTR-10, in its own brackets), the micrometer head (through a laser-cut cheek, on its own nut) and the indicator (in a catalogue shaft support, SK8). In step 5 the TOMST stands in the sensor's place, on a screw through its own mounting hole — the way it sits on the tree. Procedure, limits and the verdict behind the plate (⚖️ 2026-12-23) — [`ktr_home_stand_sheet`](../../../docs/protocols/hardware/ktr_home_stand_sheet.md) §2; state — [`00_07`](../../../docs/00_07_Action_Plan_Tracker.md) HW.54.
 
-⏳ As of 2026-12-23: nothing cut, nothing bought. The founder measured the sensor and the head that day, and the files carry those numbers; what was read off photos is marked so in `UNKNOWN`.
+⏳ Nothing is cut yet; the shop has had both files since 2026-12-24, and the state of the order lives in [`00_07`](../../../docs/00_07_Action_Plan_Tracker.md) HW.54. The founder measured the sensor and the head on 2026-12-23, and the files carry those numbers; what was read off photos is marked so in `UNKNOWN`.
 
 | File | Role |
 |---|---|
@@ -16,7 +16,11 @@ The design outputs are hardware design under **CERN-OHL-S-2.0** by the zone map 
 ```bash
 python3 build_plate.py --check                                # must exit 0 before anything is cut
 python3 build_plate.py --set axis_h=7.5 pitch=25.5            # measured numbers in, assembly recipe out
+python3 build_frame.py --check                                # the tree frame: the same rule
+python3 build_frame.py --set reach=58 axis_h=7.5              # where its brackets go
 ```
+
+⚠️ Run without arguments, either script REWRITES its files in `fab/`. The shop already has both, so a changed DXF is a new file to send, not only a commit.
 
 ## Measured, and what is still open
 

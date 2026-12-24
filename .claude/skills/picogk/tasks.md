@@ -21,9 +21,17 @@
   When it moves: the carrier inventory of gotcha #21, in its order, with the readers taken from the tree and never from a list;
   and every verdict taken as a lever under the old size (gland fill, cord — `02_02 §3.2`) is RE-JUDGED by the move, not carried over.
   The radome as built — `tools/cad/README.md` «Radome / Деталь 4 (shipped)».
+- **Change one number of a live part (a wall, a hole, a clearance)**: read that field's `from:` in `tools/cad/cem/_provenance.json` BEFORE
+  the edit — it names the canon band and what else the number sizes — and after it read the `verify` LINES, not only the verdict.
+  ⚠️ The radome's wall is the trap: canon allows 1.5–2.0 mm (`02_01 §5.2`), yet the same wall carries the bayonet socket, whose skin is
+  `wall − (lug_radius + slot_clearance)` = wall − 1.8. Below 2.0 the skin is under two voxels; below 1.8 the socket cuts through the shell
+  and the rim boss stands proud of it. Measured 2026-12-24 at 1.2 mm: bbox Ø31.0 on a Ø29.8 dome, `skin -0.60`, and `verify` still ends
+  in `VERIFY OK` — the red comes only from `ResolutionTests` (`rim_boss_socket_skin`). So a thinner radome is not a field edit: it waits
+  for the mount that replaces the socket (`00_07` DOC-T.131 «Б2 — подання»), and under 1.5 mm for a ruling on the band as well.
+- **Generate an engineering drawing (`Drawing.cs` / `draw`, SHIPPED)**:
   ⛔ `draw radome` stays refused until the LAST of its three inputs lands — the mount (DOC-T.131), the BME280 pocket floor
   (HW.29), the gasket gap (HW.32); the live list is the `draw radome` leg of `00_07` HW.17, mirrored in `radome.json`.
-- **Generate an engineering drawing (`Drawing.cs` / `draw`, SHIPPED)**: `draw <cem>` emits
+  For every shipped kind `draw <cem>` emits
   **SVG (human) + DXF via netDxf (factory, opens in AutoCAD/Fusion)** — no PDF (scoped in research, never
   built); ⚠️ read gotcha #11 BEFORE touching notes/tolerances — pure-managed, no Library.Go,
   consuming the CEM `ToleranceSpec`/`NotesSpec` (zero hard-coded eng-text; `DrawingStandard` ISO/ASME
@@ -82,6 +90,14 @@
   which runs `Program.Draw` itself. Measured: unwiring ONE case reds only that row while every pin that calls
   `Drawing.X` directly stays green. 🔑 A test that hands the emitter a value of its own making proves the
   emitter, never the wiring — so adding a kind means passing `cemSha256:` to BOTH halves.
+- **Change a coupon note (roughness, etch, heat treatment)**: first ask WHICH roughness changed.
+  ① *Measured on the batch in hand* — not a manifest edit. The 55 Ti-6Al-4V coupons were accepted as printed, HIP and etch not ordered
+  (⚖️ 2026-11-24, `01_03 §4` ⊕ Б2), so the sheet's `Sa 0.5-5 um` was never theirs; the reading goes with the batch (`00_07` HW.3, «Build-record» ↓).
+  ② *The requirement itself* — canon holds no home for it now: `01_02 §1.2` is a tombstone, and the coupons' processing is the open fork of
+  `00_07` HW.3 (`01_02 §6`, ⊕ 2026-12-07). Submit it there; a sheet must not settle a verdict by what it prints (gotcha #11, third half).
+  ③ *After the ruling* — the sentence stands in all seven `cem/ti_coin*.json`, in `surface_finish` and again as the SEM frames of `inspection`
+  (`ti_coin.au.json` words both its own way): find the carriers by value (`git grep -n 'Sa 0.5' -- docs tools`), edit as text (gotcha #19),
+  redraw the one published sheet (`ti_coin`), and move `anchor_alloy_rfq` before the next order.
 - **Build-record of a printed batch** (`build-record`; live leg — `00_07` HW.3, norm and ceilings — `01_02 §6`): cut it from the
   revision the vendor's sheet was drawn from, never from HEAD — a manifest edited after dispatch gives a `cem_sha256` that no
   sheet the vendor holds carries (2026-12-07, `abec9e48e` · `85af55088`). In a clean worktree at that revision, submodules
@@ -90,10 +106,10 @@
   one `builds[]` entry per build × powder lot; batch and build numbers, the lot and the certificate are the vendor's operational
   facts, so the filled file stays out of this public repo (`legal-business §Межі #3`).
 - **Render / section for presentation (`render`/`section`, SHIPPED)**: `render cem/<x>.json` writes `out/<name>.tga` (the PicoGK
-  viewer's native frame — never PNG, whatever `help` prints), `section cem/<x>.json` writes `out/<name>_section.tga`, a −X cutaway for
+  viewer's native frame — never PNG), `section cem/<x>.json` writes `out/<name>_section.tga`, a −X cutaway for
   the inside `ColorFloat` alpha can't show. Display-gated (gotcha #10). PNG appears only in `docs/images/cad/`, through
-  `tools/cad/scripts/render_gallery.sh` — ⚠️ whose last loop converts EVERY `out/*.tga`, so delete stray frames first or a private
-  section lands in the public gallery. The gallery is NOT SSOT, but **not-SSOT is not a licence to lag**: the PNGs have no pin at
+  `tools/cad/scripts/render_gallery.sh`, which converts ONLY the frames its own `RENDERS` list drew: a private section in `out/` stays
+  private, and a new gallery render is a name added there. The gallery is NOT SSOT, but **not-SSOT is not a licence to lag**: the PNGs have no pin at
   all, so a stale render is invisible to everything (gotcha #20).
 - **Check resolution adequacy** — every declared thickness/gap against the voxel its own assembly asks for, `2·voxel` represented / `4·voxel` volume-honest. Hard carrier `ResolutionTests`, operator line inside `verify`. 🔑 Walks the PARSED RECORD TREE: a composite manifest declares a handful of numbers and inherits dozens of `Cem.cs` defaults written for a PART voxel — that inheritance is the defect class, not a detail.
 - **Local-verify** (from `tools/cad`; `export DOTNET_ROOT=$HOME/.dotnet PATH="$HOME/.dotnet:$PATH"` in EVERY Bash call — the SDK is NOT on

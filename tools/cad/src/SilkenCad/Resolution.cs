@@ -45,9 +45,11 @@ internal static class Resolution
 
     // A zero is the corpus's "absent" sentinel on several of these fields (no rod, no liner, solid
     // shank, no rim taper), never a zero-thickness feature — so it is skipped rather than failed.
+    // A DERIVED value has no such sentinel: zero or below is a collision (radome wall 1.2 ⇒ socket skin −0.6: the socket cuts
+    // through the shell and the boss stands proud of the dome), so it stays on the list and reads as unrepresented.
     private static void Add(List<Feature> a, string strPath, double dValueMm, double dVoxelMm, bool bDerived = false)
     {
-        if (dValueMm > 0.0) a.Add(new Feature(strPath, dValueMm, dVoxelMm, bDerived));
+        if (bDerived || dValueMm > 0.0) a.Add(new Feature(strPath, dValueMm, dVoxelMm, bDerived));
     }
 
     internal static IReadOnlyList<Feature> Features(CathodeFlangeCem cem, double dVoxelMm, string strPrefix = "")

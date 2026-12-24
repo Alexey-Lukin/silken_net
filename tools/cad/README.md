@@ -65,7 +65,7 @@ for f in cem/*.json; do case $f in *_provenance*|*anchor_zone1.*) continue;; esa
 dotnet run --project src/SilkenCad -- build  cem/anchor_assembly.json --parts      # + out/<name>.<part>.stl per body, all in the assembly frame
 dotnet run --project src/SilkenCad -- verify cem/radome.json               # → out/*.metrics.json (exit 0/1)
 dotnet run --project src/SilkenCad -- draw   cem/ti_coin.json               # → out/*.svg + *.dxf (engineering drawing, pure-managed)
-dotnet run --project src/SilkenCad -- render cem/radome.json               # → out/*.png (PicoGK viewer; needs a display — macOS desktop, not headless CI)
+dotnet run --project src/SilkenCad -- render cem/radome.json               # → out/*.tga (PicoGK viewer; needs a display — macOS desktop, not headless CI)
 ```
 
 `out/` is gitignored, so an STL there is as old as the last time someone built it, and no gate sees it go stale — a manifest or a generator can move on while the file stays. Rebuild the whole set (above) before looking at the parts or attaching them to a letter; the capsule end is `anchor_assembly.stl`, and `--parts` on it writes each body beside it in the same frame (`out/<name>.<part>.stl`) together with the ⛔ lines of what the CEM does not model.

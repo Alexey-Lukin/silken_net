@@ -314,7 +314,7 @@ internal static class Program
                 // (HW.32) — a sheet issued from today's generator would print all three as decisions. It ships
                 // with the LAST of those changes. (Flat rim + rim boss
                 // applied 2026-09-14, crown 09-22.)
-                return Fail($"draw: supports ti_coin | cathode_flange | mechanical_lock | zone2_sleeve (got '{strKind}') — roadmap in tools/cad/docs/drawings_program.md");
+                return Fail($"draw: supports ti_coin | cathode_flange | mechanical_lock | zone2_sleeve (got '{strKind}'); a kind deliberately NOT drawn (the radome) and its grounds — tools/cad/docs/drawings_program.md §7");
         }
 
         string strSvgPath = Path.Combine(strOutDir, $"{strName}.drawing.svg");
@@ -735,7 +735,7 @@ internal static class Program
             "  verify <cem.json> measure metrics → out/<name>.metrics.json (exit 0/1)\n" +
             "  draw <cem.json>   CEM-native engineering drawing → out/<name>.drawing.svg + .dxf (ti_coin | cathode_flange | mechanical_lock | zone2_sleeve)\n" +
             "  build-record <cem.json>...  one batch's build-record JSON → stdout (commit + manifest sha256 + golden metrics; vendor fields EMPTY, filled from the order)\n" +
-            "  render <cem.json> PicoGK native-viewer screenshot → out/*.png (needs a display)\n" +
+            "  render <cem.json> PicoGK native-viewer screenshot → out/*.tga (needs a display)\n" +
             "  section <cem.json>  the same as a −X cutaway\n" +
             "  probe <voxel-mm>  falsifiable probes of PicoGK-kernel assumptions, not of our geometry");
         return 0;

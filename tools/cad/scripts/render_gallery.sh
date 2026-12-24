@@ -46,14 +46,15 @@ cp out/mechanical_lock_zone3.drawing.svg "$GAL/mechanical_lock_zone3.drawing.svg
 # changed `Drawing.cs` or a CEM's notes, run just the drawings loop and `git checkout` any PNG noise —
 # committing a re-render that means nothing costs review attention on the one diff that does mean something.
 echo "▸ 3D renders (PicoGK → TGA)…"
-for c in ti_coin cathode_flange anchor_assembly; do
+RENDERS="ti_coin cathode_flange anchor_assembly"
+for c in $RENDERS; do
   run render "cem/$c.json"
 done
 
 echo "▸ TGA → PNG (presentation-sized 1600px)…"
-for t in out/*.tga; do
-  b="$(basename "$t" .tga)"
-  sips -s format png -Z 1600 "$t" --out "$GAL/$b.png" >/dev/null    # macOS; CI: magick convert
+# Only what THIS run rendered: `out/` also collects private frames (`section`, a radome render), and a glob here published them.
+for c in $RENDERS; do
+  sips -s format png -Z 1600 "out/$c.tga" --out "$GAL/$c.png" >/dev/null    # macOS; CI: magick convert
 done
 
 echo "▸ gallery → docs/images/cad/"
