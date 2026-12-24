@@ -41,9 +41,14 @@ module SilkenNet
     )
 
     # Telemetry fraud/anomaly detections (monotonic counter)
+    # 🔴 [ARCH.109 · S2.4] `attested` — чи стоїть за кадром чинний підпис Королеви; P0 читає лише `true`. Непідписаний
+    # батч кладе будь-хто, хто знає її UID, а він їде відкритим текстом у кожному PUT, — інакше чергового будить одна
+    # датаграма шуму. Непідписане читає warning `sn-alert-unattested-rejects`.
     TELEMETRY_FRAUD_DETECTED_TOTAL = REGISTRY.counter(
       :silkennet_telemetry_fraud_detected_total,
-      docstring: "Telemetry packets rejected (sensor noise, unknown DID) or flagged (metabolic divergence)"
+      docstring: "Telemetry packets rejected (sensor noise, unknown or mismatched DID) or flagged (metabolic divergence); " \
+                 "attested=true means the batch carried a valid Queen signature",
+      labels: [ :attested ]
     )
 
     # [ARCH.59 · ARCH.85] Кадр, чий звіт прошивки не збігся з останнім активним контрактом дерев. Спостереження без
@@ -148,11 +153,17 @@ module SilkenNet
 
     # [FW.2] CCM MIC verification failed — wrong key, tampered ciphertext,
     # mutilated AAD, or wrong DID/FrameCounter pairing. Any nonzero rate
-    # in production is a security signal worth paging on.
+    # in a SIGNED batch is a security signal worth paging on (`attested` — see the fraud counter above).
     TELEMETRY_CCM_MIC_FAIL_TOTAL = REGISTRY.counter(
       :silkennet_telemetry_ccm_mic_fail_total,
-      docstring: "FW.2 CCM packets rejected due to MIC verification failure"
+      docstring: "FW.2 CCM packets rejected due to MIC verification failure; " \
+                 "attested=true means the batch carried a valid Queen signature",
+      labels: [ :attested ]
     )
+    # Мітку читають правила, тож обидві серії стоять із нуля від старту процесу (чому — біля COAP_PACKETS_RECEIVED_TOTAL).
+    [ TELEMETRY_FRAUD_DETECTED_TOTAL, TELEMETRY_CCM_MIC_FAIL_TOTAL ].each do |counter|
+      [ true, false ].each { |attested| counter.init_label_set({ attested: attested }) }
+    end
 
     # ⚖️ [SEC.40, founder 2026-10-05] CCM-кадр відкинуто ковзним вікном анти-повтору на
     # (DID, епоха ключа) — `CcmReplayWindow`: або дубль усередині вікна (mesh-ретрансляція,
@@ -380,8 +391,9 @@ module SilkenNet
     # CoAP UDP packets received by the daemon. Status values split by owner
     # process and never overlap: daemon-level (coap container — enqueued /
     # malformed / unknown_route / oversized) vs worker-level (job container —
-    # success / decrypt_error / unknown_device / attest_*). The exhaustive
-    # list lives at the call sites (coap_listener + UnpackTelemetryWorker);
+    # success / decrypt_error / unknown_device / attest_* / device_event_rejected / wire_era_mismatch —
+    # the last one counts attempts, not packets: the batch waits in the retries). The exhaustive
+    # list lives at the call sites (CoapGate + UnpackTelemetryWorker + DeviceEventWorker);
     # sum by (status) across scrape targets is the honest full picture.
     # 🔴 `oversized` IS A BOUNDARY COUNTER, AND MISREADING IT COSTS AN INVESTIGATION [INF.17]:
     # it means the KERNEL truncated an oversized UDP datagram before we ever saw it. Without
@@ -394,9 +406,10 @@ module SilkenNet
       docstring: "Total CoAP UDP packets received by the telemetry daemon",
       labels: [ :status ]
     )
-    # [L1 QATT] Ці дві серії читає `sn-alert-qatt-bad-signature`, тож вони мусять існувати з нуля: мітка народжується
-    # першим інкрементом одразу з 1, і `increase()` ПЕРШОЇ підробки не бачив би — а вона зазвичай і єдина.
-    %w[attest_bad_signature attest_bad_stored_key].each do |status|
+    # [L1 QATT · SEC.21 · FW.2] Ці серії читають правила (`sn-alert-qatt-bad-signature`, `sn-alert-wire-era-mismatch`), тож
+    # вони мусять існувати з нуля: мітка народжується першим інкрементом одразу з 1, і `increase()` ПЕРШОЇ відмови не
+    # бачив би — а вона зазвичай і єдина.
+    %w[attest_bad_signature attest_bad_stored_key device_event_rejected wire_era_mismatch].each do |status|
       COAP_PACKETS_RECEIVED_TOTAL.init_label_set({ status: status })
     end
 

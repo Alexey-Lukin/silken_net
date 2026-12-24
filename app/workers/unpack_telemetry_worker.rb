@@ -17,6 +17,9 @@ class UnpackTelemetryWorker
   # тихим дропом даних. Канон — `04_02 §11`.
   sidekiq_options queue: "uplink"
 
+  # [FW.2] Підписаний батч іншої ери дроту, ніж `TELEMETRY_CCM_ENABLED`.
+  class WireEraMismatchError < StandardError; end
+
   # Розмір IV для AES-256-CBC (один AES-блок = 16 байт)
   AES_IV_SIZE = 16
 
@@ -61,9 +64,10 @@ class UnpackTelemetryWorker
   QATT_NONCE_DONE = "done"
 
   # Сигнатура perform: encoded_payload, sender_ip, gateway_uid, received_at_iso
-  # (два останні — необов'язкові).
-  # gateway_uid — незашифрований UID з CoAP URI-Path (/telemetry/batch/<UID>).
-  # Дозволяє коректно ідентифікувати шлюзи за NAT / динамічним Starlink IP.
+  # (останній — необов'язковий).
+  # gateway_uid — незашифрований UID з CoAP URI-Path (/telemetry/batch/<UID>), і шлюз шукають ЛИШЕ за ним.
+  # ⛔ Не за `sender_ip`: адреса — вихід CGNAT чи роутера, спільний для багатьох Королев, тож батч незнайомої читався б
+  # ключем сусідки, і хибний слід вів би до здорової (`03_02 §4`). Адреса тут — лише для запису на доведений шлюз.
   #
   # 🔴 `received_at_iso` — момент ПРИЙОМУ пакета, зафіксований інтейком і
   # серіалізований у job-аргументи, тобто він ПЕРЕЖИВАЄ Sidekiq-ретрай [ARCH.41].
@@ -79,18 +83,17 @@ class UnpackTelemetryWorker
   # 🔒 `nil` лишається легальним (bench/HIL/спеки кличуть воркер напряму) і
   # означає «прийом = зараз»; обидва ПРОДОВІ enqueuer'и передають його явно, і
   # це пінує `spec/quality/telemetry_received_at_propagation_spec.rb`.
-  def perform(encoded_payload, sender_ip, gateway_uid = nil, received_at_iso = nil)
+  def perform(encoded_payload, sender_ip, gateway_uid, received_at_iso = nil)
     # Sentry context: tag with gateway UID for error correlation
     Sentry.set_tags(gateway_uid: gateway_uid || "unknown")
 
     # 1. ДЕКОДУВАННЯ (Extraction)
-    # Отримуємо сирі байти, що прийшли через CoAP/UDP
-    binary_payload = Base64.strict_decode64(encoded_payload)
+    # Отримуємо сирі байти, що прийшли через CoAP/UDP. Декод нестрогий: бите не кидає, а спиняється на розшифруванні під
+    # його ж міткою. Ловити ArgumentError довкола всього `perform` не можна — він проковтнув би й нашу помилку.
+    binary_payload = Base64.decode64(encoded_payload)
 
     # 2. ІДЕНТИФІКАЦІЯ ШЛЮЗУ (The Queen Node)
-    # Пріоритет: UID з заголовка пакета (стабільний) → IP (може змінитись після NAT)
-    gateway = gateway_uid.present? ? Gateway.find_by(uid: gateway_uid.to_s.strip.upcase) : nil
-    gateway ||= Gateway.find_by(ip_address: sender_ip)
+    gateway = Gateway.find_by(uid: gateway_uid.to_s.strip.upcase)
 
     unless gateway
       Rails.logger.warn "⚠️ [Uplink] Невідоме джерело: UID=#{gateway_uid.inspect}, IP=#{sender_ip}. Скидання з'єднання."
@@ -108,6 +111,7 @@ class UnpackTelemetryWorker
 
     unless key_record
       Rails.logger.error "🚨 [Security] Відсутній HardwareKey для Королеви #{gateway.uid}!"
+      SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "decrypt_error" })
       return
     end
 
@@ -144,6 +148,18 @@ class UnpackTelemetryWorker
         SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "success" })
         finalize_qatt_nonce! if @qatt_nonce_digest
         return
+      end
+
+      # 🔴 [FW.2] Прапорець ери один на всі кластери, а біт ери (останній байт header'а) підписаний разом із батчем, тож
+      # чужої розкладки не вгадуємо: ECB-розбір CCM-батча дає вигадані рядки й пожежі, а решта кадрів зникає за
+      # «успіхом». Виняток лишає батч у повторах: прапорець наздожене — той самий jid його дотисне, ні — DeadSet.
+      # Доти рядків немає ні від кого, а Королева на вигляд здорова (живість і пульс уже стоять), тож кожна спроба
+      # лічиться: мітку читає P0 `sn-alert-wire-era-mismatch`.
+      # Непідписаному біту ери вірити не можна — там пасок стоїть у розборі (`TelemetryUnpackerService#process_chunk`).
+      if gateway_attested &&
+         envelope.getbyte(QATT_HEADER_LEN - 1).anybits?(GatewayTelemetryLog::HFLAG_CCM_ERA) != TelemetryUnpackerService.ccm_enabled?
+        SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "wire_era_mismatch" })
+        raise WireEraMismatchError, "#{gateway.uid}: ера підписаного батча розійшлась із TELEMETRY_CCM_ENABLED"
       end
 
       # ⚖️ [FW.66 (Б) · S8b — `05_02 §E.60`] Конверт АТЕСТОВАНОГО батча — доказ листа Меркла v2: його
@@ -192,7 +208,8 @@ class UnpackTelemetryWorker
     # СТРУКТУРНО, а не гардом: після цього рядка збій рендера фізично не має чого
     # завадити — записи вже в БД. `rescue` всередині лишається, але його предмет
     # інший і скромніший: не втратити конверт через кабель, а не врятувати тракт.
-    broadcast_to_matrix(gateway, summary)
+    # 🔴 [ARCH.109] Рядок стрічки каже «Королева прислала», тож без доказу його немає: датаграму з її UID кладе будь-хто.
+    broadcast_to_matrix(gateway, summary) if gateway_attested || summary.committed.positive?
 
     # [FW.66 (Б) · S8b] Довговічна половина «done» — ДО nonce: переживає втрату Redis, і свіжий claim
     # на розпакованому конверті читається повтором, а на нерозпакованому — дотисканням батча.
@@ -208,8 +225,6 @@ class UnpackTelemetryWorker
     # [S2.4] Track successful CoAP packet processing for Prometheus
     SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "success" })
 
-  rescue ArgumentError => e
-    Rails.logger.warn "🛑 [Uplink] Корупція Base64 від #{sender_ip}: #{e.message}"
   rescue StandardError => e
     # [ВИПРАВЛЕНО: Broad Rescue Trace]: Додано перші 10 рядків трейсу для швидкої діагностики у продакшені
     backtrace_summary = e.backtrace.first(10).join("\n")
@@ -331,7 +346,9 @@ class UnpackTelemetryWorker
     # Пульс — один на батч: на повторі тим самим jid він уже в черзі. Першим після claim, бо збій запису нижче
     # лишив би батч без нього — повтор прийде вже як `:resumed`.
     enqueue_envelope_health(gateway, payload) unless claim == :resumed
-    gateway.update_column(:last_attested_at, Time.current)
+    # Момент прийому й лише вперед, як у `Gateway#mark_seen!`: батч, дотиснутий після відмови бази, не показує черговому
+    # свіжого підпису Королеви, якої давно не чути.
+    Gateway.where(id: gateway.id).update_all([ "last_attested_at = GREATEST(last_attested_at, ?)", @received_at || Time.current ])
     Rails.logger.info "🛡️ [L1 QATT] #{gateway.uid}: батч атестовано (ts=#{unix_ts}, seq=#{flush_seq})."
     :attested
   rescue Ed25519Crypto::SigningService::SigningError => e
@@ -513,7 +530,7 @@ class UnpackTelemetryWorker
       html: Telemetry::BatchSummary.new(
         gateway: gateway,
         summary: summary,
-        timestamp: Time.current
+        timestamp: @received_at || Time.current
       ).call
     )
 

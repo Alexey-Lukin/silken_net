@@ -130,8 +130,8 @@ class TelemetryUnpackerService < ApplicationService
   # Розпакувальник — єдиний, хто знає, скільки записів справді ЛЯГЛО і що вони кажуть.
   #
   # 🔑 `dropped` ВИВОДИТЬСЯ (`records − committed`), а не лічиться на місцях відкидання,
-  # і це не економія: шляхів відкидання тут шість (DID=0 · сенсорний шум · невідомий
-  # DID · MIC-fail · replay · `rescue`), вони додаються з часом, і будь-який перелік
+  # і це не економія: шляхів відкидання тут кілька (DID=0 · чужий DID · сенсорний шум ·
+  # невідомий DID · MIC-fail · replay · `rescue`), вони додаються з часом, і будь-який перелік
   # старів би тільки в бік ЗАНИЖЕННЯ — тобто зведення тихо казало б «усе гаразд».
   # Тому інкремент стоїть в ОДНОМУ місці — `commit_telemetry`, поруч із
   # `TELEMETRY_PROCESSED_TOTAL`, який має рівно ту саму семантику.
@@ -236,6 +236,13 @@ class TelemetryUnpackerService < ApplicationService
   end
 
   private
+
+  # Кадр, якому не вірять (відкинутий чи лише позначений), лишає рядок і лічильник разом. Правила лічать його без імені,
+  # тож котра Королева його принесла, каже рядок, — сюди веде порада `sn-alert-unattested-rejects`.
+  def distrust(line, counter = SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL)
+    Rails.logger.warn "#{line} · Королева #{@gateway&.uid}"
+    counter.increment(labels: { attested: @gateway_attested })
+  end
 
   def observing
     yield
@@ -389,18 +396,24 @@ class TelemetryUnpackerService < ApplicationService
       return
     end
 
+    # 🔴 [FW.2] Королева бере DID запису з самого кадру (`sender_id`, queen/main.c), тож у чесному вони рівні завжди.
+    # Незбіг — чужа розкладка (CCM-запис під ECB-розбором) або переписаний запис: справжній у ньому лише зовнішній DID, а
+    # виміри вигадані.
+    unless parsed_data[0] == raw_did
+      distrust "⚠️ [Uplink] Запис #{hex_did} несе кадр іншого DID (#{format('SNET-%08X', parsed_data[0])}) — відкинуто."
+      return
+    end
+
     # [СЕНСОРНИЙ ШУМ]: Перевірка на "адекватність" значень перед коммітом
     unless valid_sensor_data?(parsed_data)
-      Rails.logger.warn "📡 [Sensor Noise] Пакет від #{hex_did} відхилено: аномальні показники ADC."
-      SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment
+      distrust "📡 [Sensor Noise] Пакет від #{hex_did} відхилено: аномальні показники ADC."
       return
     end
 
     # [ОПТИМІЗАЦІЯ]: Беремо дерево з нашого Hash-кешу
     tree = @trees_cache[hex_did]
     unless tree
-      Rails.logger.warn "⚠️ [Uplink] DID #{hex_did} не знайдено в реєстрі."
-      SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment
+      distrust "⚠️ [Uplink] DID #{hex_did} не знайдено в реєстрі."
       return
     end
 
@@ -539,16 +552,15 @@ class TelemetryUnpackerService < ApplicationService
 
     tree = @trees_cache[hex_did]
     unless tree
-      Rails.logger.warn "⚠️ [CCM Uplink] DID #{hex_did} не знайдено в реєстрі."
-      SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment
+      distrust "⚠️ [CCM Uplink] DID #{hex_did} не знайдено в реєстрі."
       return
     end
 
     key_record = tree.hardware_key
     aes_key = key_record&.binary_key
     if aes_key.nil? || aes_key.bytesize != 16
-      Rails.logger.warn "🛑 [CCM] DID #{hex_did}: missing/invalid LoRa AES-128 key (expected 16 bytes, got #{aes_key&.bytesize.inspect})."
-      SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL.increment
+      distrust "🛑 [CCM] DID #{hex_did}: missing/invalid LoRa AES-128 key (expected 16 bytes, got #{aes_key&.bytesize.inspect}).",
+               SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL
       return
     end
 
@@ -558,8 +570,8 @@ class TelemetryUnpackerService < ApplicationService
     unless plaintext
       # [FW.17 DR] Сирий запис — вхід `rake keys:probe_epoch` (06_06 §5.8): після відкату БД
       # саме ці кадри кажуть, яку епоху й версію тримає вузол. Шифротекст і MIC і так летіли ефіром.
-      Rails.logger.warn "🛡️ [CCM] DID #{hex_did} fc=#{frame_counter} MIC verification failed chunk=#{chunk.unpack1('H*')}"
-      SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL.increment
+      distrust "🛡️ [CCM] DID #{hex_did} fc=#{frame_counter} MIC verification failed chunk=#{chunk.unpack1('H*')}",
+               SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL
       return
     end
 
@@ -583,8 +595,7 @@ class TelemetryUnpackerService < ApplicationService
 
     temp_unmeasured = temp_c == CCM_TEMP_UNMEASURED_C
     unless SAFE_VOLTAGE_RANGE.cover?(vcap_mv) && (temp_unmeasured || SAFE_TEMP_RANGE.cover?(temp_c))
-      Rails.logger.warn "📡 [CCM Sensor Noise] DID #{hex_did}: vcap=#{vcap_mv} temp=#{temp_c} — out of physical bounds."
-      SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment
+      distrust "📡 [CCM Sensor Noise] DID #{hex_did}: vcap=#{vcap_mv} temp=#{temp_c} — out of physical bounds."
       return
     end
 
@@ -732,7 +743,8 @@ class TelemetryUnpackerService < ApplicationService
   # він і є неявним ACK ратчета: кадр пройшов поточним → Солдат пересів → grace
   # закрито. Закривати на ПЕРШОМУ кадрі безпечно лише тому, що Солдат перемикає
   # ключ ПІСЛЯ запису версії у Flash-KV (`Key_Ratchet_Commit`, key_ratchet.h):
-  # кадр новим ключем означає, що й boot уже відтворить новий. Не пройшов →
+  # кадр новим ключем означає, що й boot уже відтворить новий. ⚠️ Бэклогу кільця, що
+  # їде після живого кадру старим ключем, це не рятує — `03_05 §3.8`. Не пройшов →
   # попередній, доки grace живий (0x9E ще не дійшов або запис не вдався).
   # ⚠️ Королеви це не стосується: її AES-CBC без MAC розшифровується будь-яким
   # ключем, тож там grace закриває re-provision (`HardwareKey#coap_binary_key`).
@@ -1034,12 +1046,9 @@ class TelemetryUnpackerService < ApplicationService
 
     return if conformant
 
-    Rails.logger.warn(
-      "🔍 [Metabolic Divergence] DID #{tree.did}: status=#{attributes[:bio_status]}, " \
-      "wire_growth_points=#{wire_gp} outside the firmware-guaranteed band. " \
-      "Structural growth_points conformance violation."
-    )
-    SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment
+    distrust "🔍 [Metabolic Divergence] DID #{tree.did}: status=#{attributes[:bio_status]}, " \
+             "wire_growth_points=#{wire_gp} outside the firmware-guaranteed band. " \
+             "Structural growth_points conformance violation."
   end
 
   # [DUAL COMPUTATION INTEGRITY] [SEC.11] Both server and device now

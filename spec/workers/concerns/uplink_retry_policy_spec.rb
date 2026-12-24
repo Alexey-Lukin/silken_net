@@ -69,12 +69,13 @@ RSpec.describe UplinkRetryPolicy do
     end
   end
 
-  # Одноразовий ключ події тамперу живе 25 год від першої спроби: повтор після нього вже не «свій». Найпізніше остання
-  # спроба лягає, коли відмову бази змінює інша помилка під самий край вікна: і пауза, і джитер там найдовші.
+  # Одноразовий ключ живе від першої спроби: повтор після нього вже не «свій». Найпізніше остання спроба лягає, коли
+  # відмову бази змінює інша помилка під самий край вікна: і пауза, і джитер там найдовші.
   it "makes its last attempt while the anti-replay nonce still knows the job, whatever the errors" do
     window = described_class::RETRY_WINDOW.to_i
 
-    { DeviceEventWorker => DeviceEventWorker::NONCE_TTL, UnpackTelemetryWorker => UnpackTelemetryWorker::QATT_NONCE_TTL }.each do |job, ttl|
+    # Подія має два строки; судимо коротший.
+    { DeviceEventWorker => DeviceEventWorker::CLOCKLESS_NONCE_TTL, UnpackTelemetryWorker => UnpackTelemetryWorker::QATT_NONCE_TTL }.each do |job, ttl|
       latest = (window - 7200).step(window, 300).map { |outage| schedule(job, deadlock_after(outage)).last.first }.max
       expect(latest).to be < ttl
     end

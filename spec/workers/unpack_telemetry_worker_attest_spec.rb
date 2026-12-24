@@ -46,6 +46,9 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       coap_fail: 1, csq: 17, flags: 0 }
   end
 
+  # Королева CCM-ери ставить біт ери в заголовку кожного конверта (`queen/main.c`, `QATT_HFLAG_CCM_ERA`).
+  def ccm_health = golden_health.merge(flags: GatewayTelemetryLog::HFLAG_CCM_ERA)
+
   def pack_health(h)
     up = h[:uptime_min]
     [ (up >> 16) & 0xFF, (up >> 8) & 0xFF, up & 0xFF,
@@ -59,6 +62,20 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
     message = described_class::QATT_DOMAIN_TAG + [ uid.bytesize ].pack("C") + uid.b + body
     sig_hex = Ed25519Crypto::SigningService.sign(seed_hex, message)
     body + [ sig_hex ].pack("H*")
+  end
+
+  def alert_rule(uid)
+    YAML.safe_load(Rails.root.join("deploy/grafana/alerts/silkennet-alerts.yaml").read, aliases: true)
+        .fetch("groups").flat_map { |group| group.fetch("rules") }.find { |rule| rule["uid"] == uid }
+  end
+
+  # Очима правила: селектор — з yaml, приріст — зі справжнього реєстру.
+  def seen_by(uid)
+    expr = alert_rule(uid).fetch("data").filter_map { |datum| datum.dig("model", "expr") }.join
+    expr.scan(/(silkennet_\w+)(?:\{([^}]*)\})?/).sum do |name, matchers|
+      wanted = matchers.to_s.scan(/(\w+)="([^"]*)"/).to_h.transform_keys(&:to_sym)
+      SilkenNet::Metrics::REGISTRY.get(name.to_sym).values.sum { |labels, value| wanted <= labels ? value : 0 }
+    end
   end
 
   describe "golden-KAT parity (дзеркало firmware/test/test_queen_attest.c)" do
@@ -107,6 +124,20 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
     it "ставить gateways.last_attested_at" do
       expect { described_class.new.perform(encoded, "10.0.0.1", gateway.uid) }
         .to change { gateway.reload.last_attested_at }.from(nil)
+    end
+
+    # [ARCH.59] Поруч стоїть `last_seen_at` моментом прийому, і порада правила на підпис звіряє саме цю мітку: штамп
+    # часом обробки показував би після відмови бази свіжий підпис Королеви, якої давно не чути.
+    it "штампує last_attested_at моментом прийому, а запізнілий батч свіжішої мітки назад не рухає" do
+      received = 5.hours.ago.utc.change(usec: 0)
+      described_class.new.perform(encoded, "10.0.0.1", gateway.uid, received.iso8601)
+      expect(gateway.reload.last_attested_at).to eq(received)
+
+      fresher = 1.hour.ago.change(usec: 0)
+      gateway.update_column(:last_attested_at, fresher)
+      late = build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: iv_ct, seq: 8)
+      described_class.new.perform(Base64.strict_encode64(late), "10.0.0.1", gateway.uid, received.iso8601)
+      expect(gateway.reload.last_attested_at).to eq(fresher)
     end
 
     it "[ARCH.54] енкʼює пульс з ПІДПИСАНОГО health-блоку (byte-parity з wire)" do
@@ -159,7 +190,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       let(:fire_batch) do
         frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 85,
                                 dt: 100, status: 0, ttl: 3, fc: 7)
-        Base64.strict_encode64(build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid,
+        Base64.strict_encode64(build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, health: ccm_health,
                                                     iv_ct: encrypt_body(frame, key_record.binary_key)))
       end
 
@@ -519,10 +550,10 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       it "збій запису одразу після claim не лишає батч без пульсу" do
         allow(GatewayTelemetryWorker).to receive(:perform_async)
         failures = [ true ]
-        allow_any_instance_of(Gateway).to receive(:update_column).and_wrap_original do |write, *args|
-          raise ActiveRecord::ConnectionFailed, "server closed the connection" if failures.shift
+        allow(Gateway).to receive(:where).and_wrap_original do |where, *args, **conditions|
+          raise ActiveRecord::ConnectionFailed, "server closed the connection" if conditions.key?(:id) && failures.shift
 
-          write.call(*args)
+          where.call(*args, **conditions)
         end
 
         expect { perform_with_jid(worker_jid) }.to raise_error(ActiveRecord::ConnectionFailed)
@@ -575,7 +606,8 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         expect(SilkenNet::SentryReport).to have_received(:capture).with(an_instance_of(Redis::CommandError))
 
         ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
-        expect { perform_with_jid(worker_jid) }.to raise_error(Redis::CommandError)
+        ccm = build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: iv_ct, health: ccm_health)
+        expect { perform_with_jid(worker_jid, Base64.strict_encode64(ccm)) }.to raise_error(Redis::CommandError)
       end
 
       # 🔴 Справжній розпакувальник, не стаб: «crash mid-unpack» вище виймає виняток ЗОВНІ, а збій бази народжується
@@ -588,7 +620,8 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
                                 dt: 100, status: 0, ttl: 3, fc: 7)
         batch = Base64.strict_encode64(
-          build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: encrypt_body(frame, key_record.binary_key))
+          build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, health: ccm_health,
+                               iv_ct: encrypt_body(frame, key_record.binary_key))
         )
         outage = true
         allow(CcmReplayWindow).to receive(:admit!).and_wrap_original do |admit, **args|
@@ -611,7 +644,8 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
                                 dt: 100, status: 0, ttl: 3, fc: 7)
         batch = Base64.strict_encode64(
-          build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: encrypt_body(frame, key_record.binary_key))
+          build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, health: ccm_health,
+                               iv_ct: encrypt_body(frame, key_record.binary_key))
         )
         outage = true
         allow(TelemetryUnpackerService).to receive(:call).and_wrap_original do |unpack, *args, **attrs|
@@ -729,6 +763,116 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
             .to have_received(:increment).with(labels: { status: "attest_replay" })
         end
       end
+    end
+  end
+
+  # 🔴 [FW.2] Прапорець ери один на всі кластери, а батчі іншої ери ще лежать у черзі й повторах (фліп, відкат, прапорець,
+  # загублений у деплої). Прочитані чужою розкладкою, вони дають вигадані виміри, а решта кадрів зникає за «успіхом».
+  # Біт ери підписаний разом із батчем, тож розбіжність — це повтор, а не здогад.
+  describe "батч іншої ери, ніж прапорець" do
+    let(:tree_key) { create(:hardware_key, device_uid: create(:tree, did: "SNET-0000ABCD").did, aes_key_hex: SecureRandom.hex(16).upcase) }
+    let(:ccm_batch) do
+      frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
+                              dt: 100, status: 0, ttl: 3, fc: 7)
+      build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, health: ccm_health,
+                           iv_ct: encrypt_body(frame, key_record.binary_key))
+    end
+    let(:ecb_batch) do
+      build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: encrypt_body("ECB_BATCH", key_record.binary_key))
+    end
+
+    before { allow(TelemetryUnpackerService).to receive(:call).and_call_original }
+
+    def perform_as(jid, payload)
+      worker = described_class.new
+      worker.jid = jid
+      worker.perform(Base64.strict_encode64(payload), "10.0.0.1", gateway.uid)
+    end
+
+    it "лишається в повторах непрочитаним, а коли прапорець наздоганяє — лягає тим самим jid" do
+      allow(GatewayTelemetryWorker).to receive(:perform_async)
+
+      expect { perform_as("a" * 24, ccm_batch) }.to raise_error(described_class::WireEraMismatchError)
+      expect(TelemetryUnpackerService).not_to have_received(:call)
+
+      ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
+      expect { perform_as("a" * 24, ccm_batch) }.to change(TelemetryLog, :count).by(1)
+      expect(GatewayTelemetryWorker).to have_received(:perform_async).once
+    end
+
+    # Королева при цьому здорова на вигляд: підпис вона довела, живість і пульс є. А рядків немає ні від кого, разом із
+    # пожежами, і DeadSet скаже про це лише за вікном повторів — тож дзвонить перша ж спроба.
+    it "в обидва боки будить чергового одразу й лишає в лозі рядок, до якого веде порада" do
+      rule = alert_rule("sn-alert-wire-era-mismatch")
+      advised = rule.dig("annotations", "description")[/рядок «([^»]+)»/, 1]
+      allow(Rails.logger).to receive(:error)
+
+      { "false" => ccm_batch, "true" => ecb_batch }.each do |flag, batch|
+        ENV["TELEMETRY_CCM_ENABLED"] = flag # cleanup: глобальний ENV-snapshot у rails_helper
+        expect { expect { perform_as(SecureRandom.hex(12), batch) }.to raise_error(described_class::WireEraMismatchError) }
+          .to change { seen_by("sn-alert-wire-era-mismatch") }.by(1)
+      end
+      expect(rule.dig("labels", "severity")).to eq("critical")
+      expect(Rails.logger).to have_received(:error).with(a_string_including(gateway.uid, advised)).twice
+    end
+  end
+
+  # 🔴 [ARCH.109 · S2.4] Порт інтейку відкритий світові, а UID їде відкритим текстом: 48 випадкових байтів під ним
+  # розшифровуються в шум. Черговий прокидається лише від того, що сказала сама Королева, — від підписаного батча.
+  describe "хто може розбудити чергового" do
+    before { allow(TelemetryUnpackerService).to receive(:call).and_call_original }
+
+    def deliver(payload)
+      described_class.new.perform(Base64.strict_encode64(payload), "203.0.113.7", gateway.uid)
+    end
+
+    def signed(iv_ct, health: nil) = build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct:, health:)
+
+    it "випадкові байти під відомим UID — warning, а не P0, і рядка в стрічці організації немає" do
+      expect { deliver(OpenSSL::Random.random_bytes(48)) }
+        .to change { seen_by("sn-alert-fraud-detected") }.by(0)
+        .and change { seen_by("sn-alert-unattested-rejects") }.by(1)
+      expect(Turbo::StreamsChannel).not_to have_received(:broadcast_prepend_to)
+    end
+
+    it "той самий невідомий DID у підписаному батчі — P0, і стрічка його показує" do
+      stranger = build_chunk("FFFFFFFF", -70, 3500, 25, 0, 100, 10, 3)
+
+      expect { deliver(signed(encrypt_body(stranger, key_record.binary_key))) }
+        .to change { seen_by("sn-alert-fraud-detected") }.by(1)
+        .and change { seen_by("sn-alert-unattested-rejects") }.by(0)
+      expect(Turbo::StreamsChannel).to have_received(:broadcast_prepend_to)
+    end
+
+    # Порада правила шле до логу, тож судимо обидва кінці разом: фраза — з yaml, рядок — від справжнього батча. Правило
+    # запалює й той, з якого дещо лягло, і навіть той, що ліг цілком (бали поза смугою прошивки).
+    it "порада про непідписане веде до рядка з UID Королеви, хоч скільки кадрів лягло" do
+      advised = alert_rule("sn-alert-unattested-rejects").dig("annotations", "description")[/· Королева <UID>/]
+      create(:hardware_key, device_uid: create(:tree, did: "SNET-0000ABCD", cluster: cluster).did, aes_key_hex: SecureRandom.hex(16).upcase)
+      own, stranger = %w[0000ABCD FFFFFFFF].map { |did| build_chunk(did, -70, 3500, 25, 0, 100, 10, 3) }
+      off_band = build_chunk("0000ABCD", -70, 3500, 25, 0, 100, 2, 3)
+      allow(Rails.logger).to receive(:warn)
+
+      [ stranger, own + stranger, off_band ].each do |batch|
+        expect { deliver(encrypt_body(batch, key_record.binary_key)) }.to change { seen_by("sn-alert-unattested-rejects") }.by(1)
+      end
+      expect(TelemetryLog.count).to eq(2)
+      expect(Rails.logger).to have_received(:warn).with(a_string_including(advised.sub("<UID>", gateway.uid))).exactly(3).times
+    end
+
+    # CCM: досить одного перехопленого батча. Біт IV перевертає байт gossip першого запису — він в AAD, і MIC не сходиться.
+    it "перехоплений батч без підпису й зі зміненим бітом — не P0; розбитий MIC у підписаному — P0" do
+      ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
+      tree_key = create(:hardware_key, device_uid: create(:tree, did: "SNET-0000ABCD").did, aes_key_hex: SecureRandom.hex(16).upcase)
+      frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
+                              dt: 100, status: 0, ttl: 3, fc: 7)
+      tampered = encrypt_body(frame, key_record.binary_key)
+      tampered.setbyte(5, tampered.getbyte(5) ^ 0x01)
+
+      expect { deliver(tampered) }
+        .to change { seen_by("sn-alert-ccm-mic-fail") }.by(0)
+        .and change { seen_by("sn-alert-unattested-rejects") }.by(1)
+      expect { deliver(signed(tampered, health: ccm_health)) }.to change { seen_by("sn-alert-ccm-mic-fail") }.by(1)
     end
   end
 

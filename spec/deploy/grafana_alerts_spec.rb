@@ -174,7 +174,8 @@ it "no expression reads a raw datasource query — only a reduce may" do
   # лік. Відтворити: `ruby -ryaml -e 'puts YAML.load_file("deploy/grafana/alerts/silkennet-alerts.yaml")["groups"].sum { |g| g["rules"].size }'`.
   # ⊕ [⚖️ founder 2026-12-13 «Зняти все троє», INF.22] 33 → 32: `sn-alert-rpc-errors` пішов разом зі
   # своїм рядом — свідома зміна популяції, не колапс парсера. ⊕ [2026-12-24] 32 → 33: `sn-alert-qatt-bad-signature`.
-  expect(rules.size).to be >= 33, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
+  # ⊕ 33 → 34: `sn-alert-unattested-rejects`. ⊕ 34 → 35: `sn-alert-wire-era-mismatch`.
+  expect(rules.size).to be >= 35, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
 
   offenders = rules.filter_map do |rule|
     data = rule.fetch("data")
@@ -323,33 +324,47 @@ end
 
   # 🔴 Фільтр мітки ⟷ мітки, які ПИШЕ код (`06_03 §2.9`: перше правило з таким фільтром заводить і пін). Парність
   # нижче бачить лише ІМʼЯ метрики, тож друкарська помилка в ЗНАЧЕННІ мітки дала б правило, що мовчить від
-  # народження. Популяція деривується з воркера, присуд поіменний: новий `attest_*`-статус червонить, доки його
-  # не віднесуть до однієї з груп.
-  describe "the rejected-signature rule [L1 QATT, 03_05 §2.2]" do
-    let(:expr) do
-      rules = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
-      rule = rules.find { |r| r["uid"] == "sn-alert-qatt-bad-signature" }
-      rule.fetch("data").filter_map { |d| d.dig("model", "expr") }.join
+  # народження. Популяція деривується з воркерів, присуд поіменний: новий статус червонить, доки його не віднесуть
+  # до правила або до тих, що лише лічаться.
+  describe "the uplink status rules [L1 QATT · FW.2, 03_05 §2.2]" do
+    let(:alerting) do
+      { "sn-alert-qatt-bad-signature" => %w[attest_bad_signature attest_bad_stored_key device_event_rejected],
+        "sn-alert-wire-era-mismatch" => %w[wire_era_mismatch] }
     end
-    let(:paged) { %w[attest_bad_signature attest_bad_stored_key] }
+    let(:paged) { alerting.values.flatten }
 
-    it "filters on exactly the attest statuses that promise an alert" do
-      counted_only = %w[attest_rejected attest_no_pubkey attest_unknown_version attest_replay]
-      written = REPO_ROOT.join("app/workers/unpack_telemetry_worker.rb").read.scan(/status: "(attest_[a-z_]+)"/).flatten.uniq
+    it "each filter on exactly the statuses that promise their alert" do
+      counted_only = %w[success unknown_device decrypt_error attest_rejected attest_no_pubkey attest_unknown_version attest_replay]
+      written = %w[unpack_telemetry_worker device_event_worker].flat_map { |worker|
+        REPO_ROOT.join("app/workers/#{worker}.rb").read.scan(/status: "([a-z_]+)"/)
+      }.flatten.uniq
+      rules = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
 
       expect(written).to match_array(paged + counted_only)
-      expect(written.grep(/\A(?:#{expr[/status=~"([^"]+)"/, 1]})\z/)).to match_array(paged)
+      alerting.each do |uid, statuses|
+        expr = rules.find { |r| r["uid"] == uid }.fetch("data").filter_map { |d| d.dig("model", "expr") }.join
+        expect(written.grep(/\A(?:#{expr[/status=~?"([^"]+)"/, 1]})\z/)).to match_array(statuses), uid
+      end
     end
 
     # Серія з міткою народжується першим же інкрементом — одразу зі значенням 1, тож `increase()` ПЕРШОЇ підробки
     # не бачить, а вона зазвичай і єдина. Ініціалізатор виконується начисто: у повній сюїті спільний реєстр уже
     # забруднений чужими інкрементами, і пін був би зелений без нуля.
     it "sees the very first forgery — its series exist at zero from process start" do
-      sandbox = Module.new
-      sandbox.module_eval(REPO_ROOT.join("config/initializers/prometheus.rb").read)
-
-      expect(sandbox::SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.values)
+      expect(fresh_metrics::COAP_PACKETS_RECEIVED_TOTAL.values)
         .to eq(paged.to_h { |status| [ { status: status }, 0.0 ] })
+    end
+
+    # Те саме для пари «P0 ⊥ warning» над відхиленими кадрами: котрий із рядів котре правило читає, судить
+    # `unpack_telemetry_worker_attest_spec` справжнім батчем.
+    it "sees the very first rejected frame, whether the batch was signed or not" do
+      counters = [ fresh_metrics::TELEMETRY_FRAUD_DETECTED_TOTAL, fresh_metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL ]
+
+      expect(counters.map(&:values)).to all(eq({ attested: "true" } => 0.0, { attested: "false" } => 0.0))
+    end
+
+    def fresh_metrics
+      @fresh_metrics ||= Module.new.tap { |sandbox| sandbox.module_eval(REPO_ROOT.join("config/initializers/prometheus.rb").read) }::SilkenNet::Metrics
     end
   end
 

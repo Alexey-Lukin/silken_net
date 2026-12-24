@@ -117,6 +117,17 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       expect(Turbo::StreamsChannel).not_to have_received(:broadcast_prepend_to).with("telemetry_stream", anything)
     end
 
+    # [ARCH.59] Рядок друкує абсолютний час, а батч, дотиснутий після відмови бази, приїхав тоді, коли його прийняли.
+    it "dates the live-feed row by the reception, not by the processing" do
+      received = 5.hours.ago.utc.change(usec: 0)
+      allow(Telemetry::BatchSummary).to receive(:new).and_call_original
+
+      described_class.new.perform(Base64.strict_encode64(encrypt_payload("LATE_BATCH", key_record.binary_key)), "10.0.0.1",
+                                  gateway.uid, received.iso8601)
+
+      expect(Telemetry::BatchSummary).to have_received(:new).with(hash_including(timestamp: received))
+    end
+
     # 🔴 [UI.4] Найдорожча вісь цього воркера, і доти вона не мала піна взагалі.
     #
     # ⚠️ **ПІДСТАВА ЗМІНИЛАСЬ 2026-09-06 [UI.16], а приклади лишились — і це присуд,
@@ -212,14 +223,18 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         expect(TelemetryUnpackerService).to have_received(:call)
       end
 
-      it "falls back to IP when UID is nil" do
-        raw_data = "TEST"
-        encrypted = encrypt_payload(raw_data, key_record.binary_key)
-        encoded = Base64.strict_encode64(encrypted)
+      # 🔴 Адреса — вихід CGNAT, роутер стенда чи анкер у запасному режимі, спільні для багатьох Королев. Приписаний за
+      # нею батч читається чужим ключем: чергового ведуть до здорової Королеви, а справжньої причини («такого шлюзу в
+      # реєстрі немає») не каже ніхто.
+      it "never charges a batch to the neighbour behind the same address" do
+        encoded = Base64.strict_encode64(encrypt_payload("TEST", key_record.binary_key))
+        metric = SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL
 
-        described_class.new.perform(encoded, gateway.ip_address, nil)
-
-        expect(TelemetryUnpackerService).to have_received(:call)
+        expect do
+          described_class.new.perform(encoded, gateway.ip_address, "UNPROV-1234ABCD")
+          described_class.new.perform(encoded, gateway.ip_address, nil)
+        end.to change { metric.get(labels: { status: "unknown_device" }) }.by(2)
+        expect(TelemetryUnpackerService).not_to have_received(:call)
       end
 
       it "returns early for unknown source" do
@@ -231,36 +246,34 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       end
     end
 
-    context "when hardware key is missing" do
-      it "returns early without processing" do
+    # Королева такий батч уже стерла за 2.04, тож кожна відмова — під міткою, а не лише рядком у лозі: інакше панель
+    # показує прийнятих більше, ніж оброблених, і не каже чому.
+    describe "a batch from a registered Queen that cannot be decrypted" do
+      def undecryptable = SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.get(labels: { status: "decrypt_error" })
+
+      # Коротший за два блоки AES — і битий Base64, якого наші відправники не шлють.
+      it "is counted when its bytes are broken" do
+        [ Base64.strict_encode64("\x00" * 16), "not-valid-base64!!!" ].each do |encoded|
+          expect { described_class.new.perform(encoded, "10.0.0.1", gateway.uid) }.to change { undecryptable }.by(1)
+        end
+        expect(TelemetryUnpackerService).not_to have_received(:call)
+      end
+
+      it "is counted when the registry holds no key for her" do
+        encoded = Base64.strict_encode64(encrypt_payload("TEST", key_record.binary_key))
         key_record.destroy!
 
-        raw_data = "TEST"
-        encoded = Base64.strict_encode64(raw_data)
-
-        described_class.new.perform(encoded, "10.0.0.1", gateway.uid)
-
+        expect { described_class.new.perform(encoded, "10.0.0.1", gateway.uid) }.to change { undecryptable }.by(1)
         expect(TelemetryUnpackerService).not_to have_received(:call)
       end
     end
 
-    context "when decryption fails completely" do
-      it "returns early without calling unpacker" do
-        # Payload коротший за 2 AES блоки (32 байти) — дешифрація відхиляється
-        encoded = Base64.strict_encode64("\x00" * 16)
+    # Наша помилка — не «бита датаграма»: проковтнута, вона губила б батч, якого Королева вже не тримає.
+    it "retries our own ArgumentError instead of passing it off as a corrupt payload" do
+      allow(TelemetryUnpackerService).to receive(:call).and_raise(ArgumentError, "'x' is not a valid status")
 
-        described_class.new.perform(encoded, "10.0.0.1", gateway.uid)
-
-        expect(TelemetryUnpackerService).not_to have_received(:call)
-      end
-    end
-
-    it "handles Base64 corruption gracefully" do
-      expect {
-        described_class.new.perform("not-valid-base64!!!", "10.0.0.1", gateway.uid)
-      }.not_to raise_error
-
-      expect(TelemetryUnpackerService).not_to have_received(:call)
+      expect { described_class.new.perform(Base64.strict_encode64(encrypt_payload("TEST", key_record.binary_key)), "10.0.0.1", gateway.uid) }
+        .to raise_error(ArgumentError)
     end
 
     it "re-raises unexpected errors for Sidekiq retry" do

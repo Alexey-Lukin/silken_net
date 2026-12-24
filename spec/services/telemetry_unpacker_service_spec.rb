@@ -274,6 +274,17 @@ end
     expect { described_class.call(chunk) }.not_to change(TelemetryLog, :count)
   end
 
+  # 🔴 [FW.2] Королева бере DID запису з самого кадру, тож у чесному вони рівні завжди. CCM-запис, розрізаний по 21 байту,
+  # несе справжній DID лише ззовні: далі стоять байти шифротексту — тут вони читаються як 3300 мВ і 79 °C.
+  it "never reads a record whose inner DID is not the record's own — no invented row, no invented fire" do
+    allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_call_original
+    allow(EmergencyResponseService).to receive(:call)
+    ccm_record = [ did_hex.to_i(16), 70 ].pack("NC") + [ 0x42, 0, 7 ].pack("CCn") + [ 3300, 79 ].pack("nc") + "\x00".b * 19
+
+    expect { described_class.call(ccm_record) }.not_to change(TelemetryLog, :count)
+    expect(tree.ews_alerts).to be_empty
+  end
+
   it "skips chunks shorter than 21 bytes" do
     chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)[0..19]
 

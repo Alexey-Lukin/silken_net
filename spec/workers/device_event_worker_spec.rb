@@ -40,8 +40,8 @@ RSpec.describe DeviceEventWorker do
     described_class.new.perform(Base64.strict_encode64(payload), uid)
   end
 
-  def valid_payload(records: [ record(tree) ])
-    signed_envelope(seed_hex: keypair[:seed_hex], uid: gateway.uid, records: records)
+  def valid_payload(records: [ record(tree) ], **header)
+    signed_envelope(seed_hex: keypair[:seed_hex], uid: gateway.uid, records: records, **header)
   end
 
   it "raises a critical firmware_canary_trip alert for a valid signed envelope" do
@@ -83,6 +83,30 @@ RSpec.describe DeviceEventWorker do
     expect { perform(payload) }.to change(EwsAlert, :count).by(1)
     EwsAlert.last.update!(status: :resolved) # звільнити uniqueness [tree,type,status]
     expect { perform(payload) }.not_to change(EwsAlert, :count) # той самий sig → nonce skip
+  end
+
+  # 🔴 Підпис строку не має, тож одноразовий ключ мусить пережити будь-яке чекання: інакше одна перехоплена датаграма
+  # піднімає критичну тривогу й лист знову, щойно людина закриє попередню, — раз на добу з лишком, роками.
+  it "refuses the same envelope a day later and years later, once the alert is closed" do
+    payload = valid_payload
+    perform(payload)
+
+    [ 26.hours, 10.years ].each do |later|
+      EwsAlert.update_all(status: EwsAlert.statuses[:resolved])
+      travel(later) { expect { perform(payload) }.not_to change(EwsAlert, :count) }
+    end
+  end
+
+  # Дзеркало: часу в конверті немає («Королева ще не чула нашого», перший флаш після ребуту), а seq у кожного спрацювання
+  # той самий. Тож дві справжні канарки одного дерева рівні байт у байт, і ключ на роки ховав би другу.
+  it "raises a genuine second canary a day later when neither envelope carried the time" do
+    first, second = Array.new(2) { valid_payload(ts: 0) }
+    expect(second).to eq(first)
+    perform(first)
+    EwsAlert.update_all(status: EwsAlert.statuses[:resolved])
+
+    travel(24.hours) { expect { perform(second) }.not_to change(EwsAlert, :count) }
+    travel(26.hours) { expect { perform(second) }.to change(EwsAlert, :count).by(1) }
   end
 
   # =========================================================================
@@ -203,6 +227,70 @@ RSpec.describe DeviceEventWorker do
     payload = valid_payload.dup
     payload.setbyte(0, 0x99)
     expect { perform(payload) }.not_to change(EwsAlert, :count)
+  end
+
+  # 🔴 Королева стирає подію вже за 2.04, а Солдат гасить слід після третього пострілу, тож відкинуте тут не прийде вдруге:
+  # лог і мітка — єдине, звідки видно, що канарка кричала. Наприклад, коли Королеву перепрошито, а реєстр ще зі старим
+  # ключем.
+  describe "a dropped event leaves a trace" do
+    let(:metric) { SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL }
+    let(:foreign_seed) { Ed25519Crypto::SigningService.generate_keypair[:seed_hex] }
+
+    before { allow(Rails.logger).to receive(:warn) }
+
+    def counted(status) = metric.get(labels: { status: status })
+
+    it "names the Queen, keeps the envelope and counts every rejection" do
+      wrong_key  = signed_envelope(seed_hex: foreign_seed, uid: gateway.uid, records: [ record(tree) ])
+      over_claim = signed_envelope(seed_hex: keypair[:seed_hex], uid: gateway.uid, records: [ record(tree) ], count: 3)
+      future     = signed_envelope(seed_hex: keypair[:seed_hex], uid: gateway.uid, records: [ record(tree) ], ver: 0x02)
+
+      [ wrong_key, over_claim, future, "\x01".b * 10 ].each do |envelope|
+        expect { perform(envelope) }.to change { counted("device_event_rejected") }.by(1)
+        expect(Rails.logger).to have_received(:warn)
+          .with(a_string_including(gateway.uid, Base64.strict_encode64(envelope))).at_least(:once)
+      end
+      expect(EwsAlert.count).to eq(0)
+    end
+
+    # Конверт із повним кільцем Королеви: обрізаний у лозі підпису вже не пройшов би. Ключа немає зовсім — або
+    # зареєстрований пошкоджено: подія справжня в обох випадках.
+    [ nil, "zz" ].each do |broken_key|
+      it "raises the alarm from the logged envelope once the registered key (now #{broken_key.inspect}) is repaired" do
+        slots = Rails.root.join("firmware/common/device_event.h").read[/DEVENV_MAX_RECORDS\s+(\d+)u/, 1].to_i
+        full_ring = valid_payload(records: Array.new(slots) { |shot| record(tree, seq: shot + 1) })
+        key_record.update_columns(ed25519_public_key_hex: broken_key)
+        expect { perform(full_ring) }.to change { counted("device_event_rejected") }.by(1)
+        logged = nil
+        expect(Rails.logger).to have_received(:warn) { |line| logged = line[%r{[A-Za-z0-9+/]{90,}={0,2}}] }
+
+        key_record.update_columns(ed25519_public_key_hex: keypair[:public_key_hex])
+        expect { described_class.new.perform(logged, gateway.uid) }.to change(EwsAlert, :count).by(1)
+      end
+    end
+
+    # Наша помилка всередині диспетчу — не бита датаграма: ключ уже взято, тож конверт із логу не повторити, а ретрай
+    # тим самим jid подію дотисне.
+    it "lets our own failure past the signature retry instead of passing it off as a bad envelope" do
+      allow(EwsAlert).to receive(:create!).and_raise(ArgumentError, "'x' is not a valid severity")
+
+      expect do
+        expect { perform(valid_payload) }.to raise_error(ArgumentError)
+      end.to change { counted("device_event_rejected") }.by(0)
+    end
+
+    # UID поза реєстром кладе будь-хто, тож він лічиться як у батчів і чергового не кличе; повтор — теж, як у батчів.
+    it "keeps strangers and replays out of the alerting series" do
+      payload = valid_payload
+      perform(payload)
+
+      expect do
+        perform(payload)
+        perform(payload, uid: "SNET-Q-DEADBEEF")
+      end.to change { counted("attest_replay") }.by(1)
+        .and change { counted("unknown_device") }.by(1)
+        .and change { counted("device_event_rejected") }.by(0)
+    end
   end
 
   # ⛔ [SILENCE-1 / ARCH.109] НОСІЙ присуду «канал живості пише лише той, хто почув

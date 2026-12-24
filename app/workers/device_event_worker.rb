@@ -16,7 +16,8 @@
 #
 # Anti-replay: SHA256(Королевин sig), атомарна unique-вставка — кожен Королевин flush несе свіжий
 # підпис (свіжий unix_ts+count), тож справжня повторна канарка НЕ глушиться (дедуп за
-# Солдатовим seq глушив би: у кожного спрацювання він той самий 1..3). Дедуп реальних подій = EwsAlert
+# Солдатовим seq глушив би: у кожного спрацювання він той самий 1..3); конверт без часу —
+# виняток, `CLOCKLESS_NONCE_TTL`. Дедуп реальних подій = EwsAlert
 # uniqueness [tree,type,status] (один активний canary/дерево).
 #
 # 🔴 [ARCH.105] Протокол ДВОФАЗНИЙ, і однофазним бути не може: claim ПЕРЕД
@@ -43,27 +44,48 @@ class DeviceEventWorker
   DEVENV_SIG_LEN    = 64
   DEVENV_DOMAIN_TAG = "SLKN-QEVT1".b.freeze
   EVT_CANARY_TRIP   = 0x02
-  NONCE_TTL         = 25.hours
+  # 🔴 Підпис чинний, доки чинний ключ Королеви, тож і одноразовий ключ живе стільки ж — обрій служби вузла: коротший
+  # приймав би один перехоплений конверт знову, щойно людина закриє тривогу. Подій одиниці, рядків від цього не росте.
+  # ⛔ Підписаним часом не судимо: конверт їде до poll-а, і на першому флаші після ребуту Королеви він законно 0.
+  NONCE_TTL         = 25.years
+  # 🔴 Конверт без часу свіжого не несе нічого: seq у кожного спрацювання той самий 1..3, тож дві справжні канарки
+  # одного дерева рівні байт у байт, і ключ на роки ховав би другу. Зайва тривога за повтором дешевша за втрачену
+  # канарку, тому тут — доба з лишком; коротшим за вікно повторів черги ключ бути не може.
+  CLOCKLESS_NONCE_TTL = 25.hours
   NONCE_SCOPE       = "device_event"
   NONCE_DONE        = "done"
 
-  def perform(encoded_payload, gateway_uid)
-    payload = Base64.strict_decode64(encoded_payload)
-    return if payload.bytesize < DEVENV_HEADER_LEN + DEVENV_SIG_LEN
-    return unless payload.getbyte(0) == DEVENV_VERSION
+  # Конверт, який не став подією; причина — в тексті.
+  class Rejected < StandardError; end
 
+  def perform(encoded_payload, gateway_uid)
     gateway = Gateway.find_by(uid: gateway_uid.to_s.strip.upcase)
-    return unless gateway
+    unless gateway
+      # UID поза реєстром кладе будь-хто, тож мітка — без правила. Рядка тут немає свідомо: подія їде слідом за батчем
+      # того самого флашу, і Королеву, якої бракує в реєстрі, вже назвав він.
+      SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "unknown_device" })
+      return
+    end
+
+    # Нестрогий декод: бите не кидає ArgumentError, а падає на довжині чи підписі. Ловити той довкола всього `perform` не
+    # можна — він проковтнув би й нашу помилку в диспетчі, вже по взятому ключу.
+    payload = Base64.decode64(encoded_payload)
+    raise Rejected, "конверт закороткий" if payload.bytesize < DEVENV_HEADER_LEN + DEVENV_SIG_LEN
+    raise Rejected, "невідома версія конверта 0x#{payload.getbyte(0).to_s(16)}" unless payload.getbyte(0) == DEVENV_VERSION
 
     key_record = HardwareKey.find_by(device_uid: gateway.uid)
-    return if key_record&.ed25519_public_key_hex.blank?
+    raise Rejected, "ключ підпису Королеви не зареєстровано" if key_record&.ed25519_public_key_hex.blank?
 
     sig  = payload.byteslice(-DEVENV_SIG_LEN, DEVENV_SIG_LEN)
     body = payload.byteslice(0, payload.bytesize - DEVENV_SIG_LEN)
-    return unless verify_signature(gateway, key_record, sig, body)
+    raise Rejected, "підпис не збігся із зареєстрованим ключем" unless verify_signature(gateway, key_record, sig, body)
+    # Лічба з підписаного body довірена за походженням, але не за величиною: за буфер вона не виведе.
+    raise Rejected, "заявлено більше записів, ніж є" if body.bytesize < DEVENV_HEADER_LEN + body.getbyte(5) * DEVENV_RECORD_LEN
 
-    case claim_nonce(sig)
+    case claim_nonce(sig, body.unpack1("@1N"))
     when :replay
+      Rails.logger.warn "⚠️ [SEC.21] #{gateway.uid}: повтор підписаного device-event заблоковано."
+      SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "attest_replay" })
       return
     when :resumed
       Rails.logger.info "🔁 [SEC.21] crash-retry власного device-event батча (#{nonce_owner_token}) — resume без спалення nonce."
@@ -71,11 +93,14 @@ class DeviceEventWorker
 
     dispatch_records(body, gateway)
     finalize_nonce!
-  rescue ArgumentError => e
-    Rails.logger.warn "🛑 [SEC.21] Корупція Base64 device-event від #{gateway_uid.inspect}: #{e.message}"
-  rescue Ed25519Crypto::SigningService::SigningError => e
-    # Malformed ЗБЕРЕЖЕНИЙ pubkey (misprovisioning) — не drop-crash, лише лог
-    Rails.logger.warn "🛑 [SEC.21] Битий gateway-pubkey #{gateway_uid.inspect}: #{e.message}"
+  rescue Rejected, Ed25519Crypto::SigningService::SigningError => e
+    # 🔴 Королева стерла подію вже за 2.04, тож вдруге вона не прийде, а канарка могла кричати справді — наприклад, коли
+    # Королеву перепрошито, а реєстр ще зі старим ключем (`SigningError` — пошкоджено сам зареєстрований). Тому конверт
+    # лишається в лозі цілим: по ремонті ключа його ставлять у чергу тими самими аргументами. Обрізано лише від сміття —
+    # конверт із повним кільцем Королеви вміщається.
+    Rails.logger.warn "🛑 [SEC.21] device-event від #{gateway_uid.inspect} відкинуто: #{e.message}. " \
+                      "Конверт: #{encoded_payload.to_s.first(200)}"
+    SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "device_event_rejected" })
   end
 
   private
@@ -93,10 +118,11 @@ class DeviceEventWorker
 
   # Фаза 1 — claim. `:acquired` = ми перші · `:resumed` = наш власний ретрай
   # (той самий `jid`) · `:replay` = хтось інший уже обробив або обробляє.
-  def claim_nonce(signature)
+  def claim_nonce(signature, queen_unix_ts)
     @nonce_digest = Digest::SHA256.hexdigest(signature)
+    @nonce_ttl = queen_unix_ts.zero? ? CLOCKLESS_NONCE_TTL : NONCE_TTL
     return :acquired if ReplayNonce.claim!(scope: NONCE_SCOPE, digest: @nonce_digest,
-                                           owner: nonce_owner_token, ttl: NONCE_TTL)
+                                           owner: nonce_owner_token, ttl: @nonce_ttl)
 
     ReplayNonce.owner_of(scope: NONCE_SCOPE, digest: @nonce_digest) == nonce_owner_token ? :resumed : :replay
   end
@@ -104,7 +130,7 @@ class DeviceEventWorker
   # Фаза 2 — робота завершена, токен замінюється термінальним маркером: відтепер
   # навіть наш власний `jid` не зможе резюмувати цей батч.
   def finalize_nonce!
-    ReplayNonce.finalize!(scope: NONCE_SCOPE, digest: @nonce_digest, owner: NONCE_DONE, ttl: NONCE_TTL)
+    ReplayNonce.finalize!(scope: NONCE_SCOPE, digest: @nonce_digest, owner: NONCE_DONE, ttl: @nonce_ttl)
   end
 
   # `jid` переживає ретраї того самого джоба — саме це й робить «мій краш»
@@ -115,12 +141,7 @@ class DeviceEventWorker
   end
 
   def dispatch_records(body, gateway)
-    count = body.getbyte(5)
-    records = body.byteslice(DEVENV_HEADER_LEN, count * DEVENV_RECORD_LEN)
-    # count з ПІДПИСАНОГО body довірений, але межа — захисно (битий count не
-    # виведе за буфер).
-    return unless records && records.bytesize == count * DEVENV_RECORD_LEN
-
+    records = body.byteslice(DEVENV_HEADER_LEN, body.getbyte(5) * DEVENV_RECORD_LEN)
     records.each_char.each_slice(DEVENV_RECORD_LEN) do |rec|
       r = rec.join
       dispatch_one(r[0, 4].unpack1("N"), r.getbyte(4), r[5, 2].unpack1("n"), gateway)
