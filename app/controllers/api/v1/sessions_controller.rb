@@ -9,28 +9,11 @@ module Api
 
       # Захист від перебору (Brute Force): обмеження кількості спроб входу.
       #
-      # 🔴 [SEC.25] HTML-гілка тут несуча: без неї пʼять невдалих входів за хвилину
-      # віддавали сирий JSON-блоб на САМІЙ сторінці входу — найвидніша неавтентифікована
-      # поверхня дерева. Сиблінг `PasswordsController` цю ж лямбду мав із `respond_to`
-      # уже давно; периметр фіксу просто не дійшов сюди.
-      #
-      # Рендер НА МІСЦІ, а не редирект (на відміну від сиблінга): та сама форма, що й
-      # у `render_login_failure` двома методами нижче — статус зберігається, введений
-      # email не губиться. Лямбда виконується в контексті контролера
-      # (`ActionController::RateLimiting` — «evaluated within the context of the
-      # controller processing the request»), тож приватні рендерери їй доступні.
-      rate_limit to: 5, within: 1.minute, only: :create, with: -> {
-        respond_to do |format|
-          format.json { render json: { error: I18n.t("flash.sessions.rate_limited") }, status: :too_many_requests }
-          format.html do
-            render_auth_page(
-              title: I18n.t("sessions.login_title"),
-              component: Sessions::New.new(flash_alert: I18n.t("flash.sessions.rate_limited")),
-              status: :too_many_requests
-            )
-          end
-        end
-      }
+      # 🔴 [SEC.32] Ключ — пара «обліковий запис + мережа». Сама мережа не годиться: контора за одним NAT ділить її з
+      # людьми, які свої паролі знають. Сам запис — теж: хто знає пошту, той тримав би людину за дверима, шлючи
+      # хибні входи з кількох мереж.
+      rate_limit to: 5, within: 1.minute, only: :create, with: :render_rate_limited,
+                 by: -> { "#{login_account_key}:#{client_network}" }
 
       # --- ПОРТАЛ ВХОДУ ---
       def new
@@ -47,7 +30,7 @@ module Api
       # (`session[:login_id]`) не існує до другого фактора — «наполовину зайшов»
       # не є станом.
       def create
-        user = User.find_by(email_address: params[:email])
+        user = User.find_by(email_address: login_email)
 
         if user&.authenticate(params[:password])
           if user.mfa_enabled?
@@ -117,6 +100,24 @@ module Api
           # клієнту чесний 401 із кодом, а не половина входу.
           format.json { render json: { error: I18n.t("sessions.mfa_challenge.required"), code: "mfa_required" }, status: :unauthorized }
           format.html { redirect_to mfa_challenge_path, status: :see_other }
+        end
+      end
+
+      # 🔴 [SEC.25] HTML-гілка тут несуча: без неї пʼять невдалих входів за хвилину
+      # віддавали сирий JSON-блоб на САМІЙ сторінці входу — найвидніша неавтентифікована
+      # поверхня дерева. Рендер НА МІСЦІ, а не редирект (на відміну від сиблінга
+      # `PasswordsController`): та сама форма, що й у `render_login_failure` нижче —
+      # статус зберігається, введений email не губиться.
+      def render_rate_limited
+        respond_to do |format|
+          format.json { render json: { error: I18n.t("flash.sessions.rate_limited") }, status: :too_many_requests }
+          format.html do
+            render_auth_page(
+              title: I18n.t("sessions.login_title"),
+              component: Sessions::New.new(flash_alert: I18n.t("flash.sessions.rate_limited")),
+              status: :too_many_requests
+            )
+          end
         end
       end
 

@@ -16,8 +16,9 @@
 # got a guess. A probe belongs to one home precisely because two of them drift.
 #
 # Inherits `ActionController::Base` directly (like `Rails::HealthController`) to
-# stay outside any `ApplicationController` auth/CSRF chain. `/ready` is exempt
-# from the Rack::Attack global throttle (see `config/initializers/rack_attack.rb`).
+# stay outside any `ApplicationController` auth/CSRF chain. The probe comes from a
+# private address, so Rack::Attack never limits it; a stranger is limited here as
+# anywhere else — every hit costs a database and two Redis round-trips.
 class ReadinessController < ActionController::Base
   def show
     checks = { database: database_ok?, redis: redis_ok? }

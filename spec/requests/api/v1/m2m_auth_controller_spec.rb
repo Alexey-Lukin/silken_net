@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+require "sentry/test_helper"
 
 RSpec.describe Api::V1::M2mAuthController, type: :request do
   let(:organization) { create(:organization) }
@@ -234,6 +235,41 @@ RSpec.describe Api::V1::M2mAuthController, type: :request do
 
         expect(response).to have_http_status(:service_unavailable)
         expect(response.parsed_body["error"]).to eq(I18n.t("m2m_auth.nonce_store_unavailable"))
+      end
+
+      # 🔴 503 не йде через обробник 500, тож без власного звіту пропущену міграцію знав би лише лог хоста, а токена не
+      # діставав би жоден шлюз. Подію ловить тестовий транспорт — чому не стаб, каже `sentry_report_spec`.
+      describe "звіт людині" do
+        include Sentry::TestHelper
+
+        before do
+          Prosopite.pause if defined?(Prosopite) # той самий запит тричі — предмет прикладу, а не N+1
+          SilkenNet::SentryReport::REPORTED_AT.clear
+          setup_sentry_test
+        end
+
+        after do
+          teardown_sentry_test
+          Prosopite.resume if defined?(Prosopite)
+        end
+
+        around do |example|
+          client = Sentry.get_current_client
+          example.run
+          Sentry.get_main_hub.bind_client(client)
+          Sentry.clone_hub_to_current_thread # запит лишає нитці копію з тестовим клієнтом
+        end
+
+        it "каже раз, що жоден шлюз не дістане токена" do
+          allow(ReplayNonce).to receive(:claim!).and_raise(ActiveRecord::StatementInvalid, "PG::UndefinedTable: replay_nonces")
+
+          3.times do
+            post "/api/v1/auth/m2m_token", params: { did: gateway.uid, timestamp: timestamp, signature: signature }, as: :json
+          end
+
+          expect(response).to have_http_status(:service_unavailable)
+          expect(extract_sentry_exceptions(sentry_events.sole).map(&:type)).to include("ActiveRecord::StatementInvalid")
+        end
       end
 
       it "still blocks replay attacks via DB fallback" do

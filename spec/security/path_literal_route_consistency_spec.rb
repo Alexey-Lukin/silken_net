@@ -43,6 +43,7 @@ require "rails_helper"
 # не розрізняє, тож перевіряються всі.
 THROTTLE_PATH_REGISTRY = {
   "req/ip" => { paths: [], verbs: nil },
+  "req/session" => { paths: [], verbs: nil },
   # [ARCH.77] Єдине правило, що накриває ОБИДВА контури: читання телеметрії шлюза
   # браузерне (корінь), запис — машинний (`/api/v1`). Обидві адреси перелічені
   # явно, бо ліміт стереже РЕСУРС; розвівши їх, ми подвоїли б стелю на ту саму
@@ -60,7 +61,7 @@ THROTTLE_PATH_REGISTRY = {
   },
   # Правило матчить ПРЕФІКСОМ, тож накриває сімʼю підшляхів: базовий — GET-сторінка,
   # а мутації, заради яких throttle і стоїть, живуть глибше. Перелічуємо саме їх.
-  "account_security/ip" => {
+  "account_security/session" => {
     paths: %w[/account_security/password /account_security/erase /account_security/mfa_recovery_codes],
     verbs: %w[POST PATCH DELETE]
   },
@@ -169,14 +170,14 @@ RSpec.describe "path literals vs router", type: :request do
   # 🔴 Префіксне правило боронить СІМʼЮ шляхів, тож повноту сімʼї судить роутер, а не реєстр:
   # `POST …/mfa_recovery_codes` (той самий `current_password`) приїхав через місяць після правила,
   # і воно його не бачило, а реєстр, що називав лише два шляхи, лишався зеленим.
-  it "account_security/ip бачить кожен записуючий маршрут під своїм префіксом" do
+  it "account_security/session бачить кожен записуючий маршрут під своїм префіксом" do
     writes = Rails.application.routes.routes.filter_map do |route|
       path = route.path.spec.to_s.delete_suffix("(.:format)")
       [ route.verb, path ] if path.start_with?("/account_security") && route.verb != "GET"
     end
 
     expect(writes).not_to be_empty
-    expect(writes.reject { |verb, path| rule_fires?("account_security/ip", path, verb) }).to be_empty
+    expect(writes.reject { |verb, path| rule_fires?("account_security/session", path, verb) }).to be_empty
   end
 
   # Та сама вісь, але з боку роутера: шлях існує, правило матчить його регексом —

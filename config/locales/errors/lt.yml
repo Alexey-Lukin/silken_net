@@ -73,6 +73,9 @@ lt:
       unauthorized: Reikalinga autentifikacija. Vartai uždaryti.
       validation_failed: Citadelė atmetė šias reikšmes. Grįžkite į formą ir jas pataisykite.
       validation_failed_title: Patikra nepavyko
+    edge:
+      banned: Iš čia atėjo per daug atmestų užklausų, todėl prieiga uždaryta iki %{minutes} min. Puslapis bus įkeltas iš naujo automatiškai.
+      throttled: Per daug užklausų per trumpą laiką. Puslapis bus įkeltas iš naujo automatiškai.
     messages:
       accepted: "— reikalingas sutikimas"
       blank: "— reikalinga reikšmė"

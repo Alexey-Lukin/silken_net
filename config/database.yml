@@ -15,6 +15,13 @@ default: &default
   port: <%= ENV.fetch("POSTGRES_PORT", 5432) %>
   username: <%= ENV.fetch("POSTGRES_USER", "postgres") %>
   password: <%= ENV.fetch("POSTGRES_PASSWORD", "password") %>
+  # Вузол бази, що зник без закриття сокетів, не відмовляє, а мовчить: без цих строків потік чекав би, доки не
+  # здасться ядро, а це години. Живої бази з довгим запитом вони не чіпають: на keepalive відповідає її ядро.
+  connect_timeout: 5
+  keepalives_idle: 30
+  keepalives_interval: 10
+  keepalives_count: 3
+  tcp_user_timeout: 30000
   # Pool size per process per database.
   # ---------------------------------------------------------------------------
   # Every thread that touches the database needs its own connection checkout.

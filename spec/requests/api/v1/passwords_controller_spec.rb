@@ -236,6 +236,23 @@ RSpec.describe Api::V1::PasswordsController, type: :request do
     ensure
       Prosopite.resume if defined?(Prosopite)
     end
+
+    # [SEC.32] Ключ — пошта: листами засипають скриньку, а не адресу, з якої просять.
+    it "counts the mailbox, not the address the request came from" do
+      Prosopite.pause if defined?(Prosopite)
+      colleagues = create_list(:user, 4, organization: create(:organization))
+      colleagues.each do |person|
+        post "/forgot_password", params: { email: person.email_address }, headers: { "REMOTE_ADDR" => "203.0.113.9" }, as: :json
+        expect(response).to have_http_status(:ok)
+      end
+
+      4.times do |i|
+        post "/forgot_password", params: { email: user.email_address }, headers: { "REMOTE_ADDR" => "198.51.100.#{i + 1}" }, as: :json
+      end
+      expect(response).to have_http_status(:too_many_requests)
+    ensure
+      Prosopite.resume if defined?(Prosopite)
+    end
   end
 
   describe "HTML error paths" do

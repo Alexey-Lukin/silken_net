@@ -505,7 +505,7 @@
     },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Puma worker-треди: running/max — зайнятість пулу; pool_capacity=0 = насичення (запити чекають); backlog>0 стійко = недостатньо тредів.",
+      "description": "Puma worker-треди: running/max — зайнятість пулу; pool_capacity=0 = насичення (запити чекають); backlog>0 стійко = недостатньо тредів. Число — одного випадкового воркера web-ролі, не сума; сам скрейп займає в ньому один потік.",
       "fieldConfig": {
         "defaults": { "color": { "mode": "palette-classic" }, "unit": "short" },
         "overrides": []

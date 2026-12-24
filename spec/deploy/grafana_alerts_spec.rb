@@ -173,9 +173,9 @@ it "no expression reads a raw datasource query — only a reduce may" do
   # писачами (p0 7 · p1 14 · p2 12) — свідома зміна популяції, не колапс парсера; підлога = живий
   # лік. Відтворити: `ruby -ryaml -e 'puts YAML.load_file("deploy/grafana/alerts/silkennet-alerts.yaml")["groups"].sum { |g| g["rules"].size }'`.
   # ⊕ [⚖️ founder 2026-12-13 «Зняти все троє», INF.22] 33 → 32: `sn-alert-rpc-errors` пішов разом зі
-  # своїм рядом — свідома зміна популяції, не колапс парсера. ⊕ [2026-12-24] 32 → 33: `sn-alert-qatt-bad-signature`.
-  # ⊕ 33 → 34: `sn-alert-unattested-rejects`. ⊕ 34 → 35: `sn-alert-wire-era-mismatch`.
-  expect(rules.size).to be >= 35, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
+  # своїм рядом — свідома зміна популяції, не колапс парсера. ⊕ [2026-12-24] 32 → 36: `sn-alert-qatt-bad-signature` ·
+  # `sn-alert-unattested-rejects` · `sn-alert-wire-era-mismatch` · `sn-alert-sidekiq-sample-stale`.
+  expect(rules.size).to be >= 36, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
 
   offenders = rules.filter_map do |rule|
     data = rule.fetch("data")
@@ -368,6 +368,42 @@ end
     end
   end
 
+  # 🔴 [INF.22] У web-ролі реєстр свій у КОЖНОГО воркера Puma, а скрейп бачить випадкового. Після одного збою їхні
+  # лічильники розходяться назавжди, `increase()` читає кожен перескок як новий приріст, і правило горить до
+  # перезапуску контейнера, ховаючи наступний збій. Подію web-ролі читають часом останнього випадку.
+  it "never counts an event the web role writes with increase() or rate()" do
+    registry = REPO_ROOT.join("config/initializers/prometheus.rb").read
+    writers = [ REPO_ROOT.join("config/initializers/rack_attack.rb"), *REPO_ROOT.glob("app/controllers/**/*.rb") ]
+    counters = writers.flat_map { |path| path.read.scan(/Metrics::([A-Z0-9_]+)\s*\.increment/).flatten }.uniq
+                      .map { |const| registry[/\b#{const} = REGISTRY\.counter\(\s*:(silkennet_\w+)/, 1] }
+    expect(counters).to include("silkennet_m2m_nonce_fallback_total"), "писача web-ролі не видно — регекс осліп"
+
+    exprs = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
+                .flat_map { |rule| rule.fetch("data").filter_map { |d| d.dig("model", "expr") } }
+    counted = counters.select { |name| exprs.any? { |expr| expr.match?(/\b(?:increase|rate)\(#{name}\b/) } }
+
+    # Фолбек M2M-нонсу має ту саму хибу; його правило ще чекає ліку (`00_07` INF.22).
+    expect(counted - %w[silkennet_m2m_nonce_fallback_total]).to be_empty
+  end
+
+  # Друга половина тієї ж форми: «з останнього випадку минуло менше N» істинне всі N секунд після ОДНОГО випадку. Доки
+  # `for` коротший, критичне правило будить чергового через мить, яка давно минула. Інформаційне нікого не будить, і
+  # поодинокий випадок для нього — вже сигнал.
+  it "waits out its own window before paging about the last event" do
+    rules = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
+    windows = rules.select { |rule| rule.dig("labels", "severity") == "critical" }.filter_map do |rule|
+      models = rule.fetch("data").map { |datum| datum.fetch("model") }
+      evaluator = models.filter_map { |model| model["conditions"]&.first&.fetch("evaluator") }.first
+      next unless evaluator&.fetch("type") == "lt" && models.any? { |model| model["expr"].to_s.start_with?("time() - ") }
+
+      [ rule.fetch("uid"), rule.fetch("for"), evaluator.fetch("params").first ]
+    end
+    expect(windows.map(&:first)).to include("sn-alert-rate-limit-store-errors")
+
+    too_eager = windows.reject { |_uid, wait, window| wait[/\A\d+(?=m\z)/].to_i * 60 >= window }
+    expect(too_eager).to be_empty
+  end
+
   # 🔴 [ARCH.54 · ARCH.109] P0 «Queen offline» каже черговому, їхати чи ні, тож порада мусить стояти на тому, чого
   # сторонній не підробить. Правило на підпис такою ознакою не є: його запалює будь-яка датаграма з відомим UID, тож
   # один фальшивий пакет на годину відвертав би виїзд до вкраденої Королеви. Poll рухає лише чинний HMAC
@@ -383,6 +419,7 @@ end
   it "the INF.22 observability metrics are wired to an alert" do
     %w[
       silkennet_anchor_missed_weeks
+      silkennet_sidekiq_sample_timestamp_seconds
     ].each do |name|
       expect(referenced).to include(name), "#{name} втратив alert-правило (INF.22 регресія)"
     end

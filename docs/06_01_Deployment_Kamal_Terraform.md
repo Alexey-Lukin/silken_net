@@ -306,7 +306,7 @@ REDIS_URL=rediss://default:password@endpoint.upstash.io:6379/0
 
 1. **Sidekiq**: Найбільший обсяг даних — мільйони телеметричних job'ів щогодини, і саме він є джерелом тиску, від якого решту треба захищати. Захист сьогодні = eviction OFF; за зростання — власний інстанс.
 2. **Kredis (`silken:*`)**: анти-повтор M2M-nonce і QATT-nonce. ⊕ [W1] Distributed locks для Web3 nonce management (`BlockchainMintingService`; `BlockchainBurningService` — W2) і durable money-path idempotency [ARCH.45] (`BlockchainTransaction.in_flight`) знято зрізом W1 разом із мінтом (⚖️ «П4 — W1», [`01_03 §4`](01_03_Node_Rulings)); тіло — тег `pre-w1-cut-2026-12-04`.
-3. **Rack::Attack (`rack-attack:*`)**: Rate-limit counters з TTL 10 min. Менший обсяг, але потребує ізоляції від Sidekiq, щоб counters не губились при spike-ах. 🔴 І це єдиний споживач, чия відмова **не має голосу за замовчуванням**: `RedisCacheStore` ковтає будь-який `Redis::BaseError` і віддає `nil`, тобто щит не деградує, а зникає — throttle не рахує, fail2ban не банить, лог порожній. Тому store несе `error_handler`, а той — лічильник `silkennet_rate_limit_store_errors_total` з алертом `sn-alert-rate-limit-store-errors` ([`06_03 §2.8`](06_03_Prometheus_Observability)).
+3. **Rack::Attack (`rack-attack:*`)**: Rate-limit counters з TTL 10 min. Менший обсяг, але потребує ізоляції від Sidekiq, щоб counters не губились при spike-ах. 🔴 І це єдиний споживач, чия відмова **не має голосу за замовчуванням**: `RedisCacheStore` ковтає будь-який `Redis::BaseError` і віддає `nil`, тобто щит не деградує, а зникає — throttle не рахує, fail2ban не банить, лог порожній. Тому store несе `error_handler`, а той — штамп часу `silkennet_rate_limit_store_error_timestamp_seconds` з алертом `sn-alert-rate-limit-store-errors` ([`06_03 §2.8`](06_03_Prometheus_Observability)). Мовчазний Redis лімітер пропускає, а не чекає: строк операції 0,2 с і запобіжник після трьох невдач (`RACK_ATTACK_STORE_OPTIONS`), інакше кожен чужий відвідувач стояв би секундами ще до застосунку, якому Redis для сторінки не потрібен.
 4. **Solid Cache (PostgreSQL)**: Rails.cache для dashboard stats, alert silence windows (стан Web3 circuit breaker — до зрізу W1). PostgreSQL гарантує durability — стан не зникає при Redis restart.
 5. **Solid Cable (PostgreSQL)**: ActionCable через PostgreSQL — zero Redis dependency, multi-replica safe без sticky sessions. ⚠️ Механізм — **опитування**, не `LISTEN/NOTIFY`: кожен web-процес тримає listener-тред, що `SELECT`-ить нові рядки кожні `polling_interval`. Три наслідки для ємності (дім — `config/cable.yml`): латентність має підлогу ~`polling_interval`; вартість опитування росте з кількістю процесів, не подій; ціна броадкасту платиться НА ЗАПИСІ, навіть за нуля підписників. ⚠️ Метод адаптера НАЗВАНИЙ `listen`, тож греп по «listen» дає хибне підтвердження pub/sub — усередині це `loop { … sleep polling_interval }`.
 6. **In-Process RAM**: AES hardware keys — Zero Network Exposure. Ключі ніколи не серіалізуються і не передаються по мережі.
@@ -631,8 +631,9 @@ Origin CA** — CA, якого немає в жодному публічному
    Саме тому це заміна, а не увімкнення. (Чому не ACME, поки CF у шляху, — §Сертифікат НА ORIGIN.)
 4. Втрачається на час інциденту: CDN/WAF/DDoS-щит Cloudflare — прийнято як ціна fallback'у.
    ⊕ Виміряно 2026-12-24, у прийняту ціну не входило: разом із ним зникають і наші обмежувачі. Кожен
-   відвідувач приходить із приватної адреси анкера, тож Rack::Attack не лімітує нікого, а ліміт входу
-   (5 спроб за хвилину) стає одним на всю платформу.
+   відвідувач приходить із приватної адреси анкера, тож Rack::Attack не лімітує нікого. Ліміт входу
+   лишається — він на обліковий запис, — але мережа в його ключі тепер одна на всіх: п'ять хибних спроб
+   будь-кого за хвилину закривають вхід цій людині.
 
 🔴 **Передумова, без якої кроку 1 не існує: реєстратор доменів ≠ Cloudflare Registrar.**
 CF Registrar не дозволяє чужі NS — домен, куплений там, у CF-інцидент перемкнути нікуди.
@@ -815,7 +816,7 @@ Kamal 2.12 бере обидві половини як **імена kamal-сек
 - [x] **Адреса відвідувача доходить до застосунку — `proxy.forward_headers: true` у базовому маніфесті**
       (2026-12-24; canopy успадковує). Без нього kamal-proxy, термінуючи TLS, відкидає `X-Forwarded-For`
       від Cloudflare, і кожен запит приходить із приватної адреси анкера: Rack::Attack її пропускає,
-      а ліміт входу стає спільним на всіх. Виміряно крізь kamal-proxy v0.10.5.
+      а ліміт входу перестає розрізняти, хто саме перебирає пароль. Виміряно крізь kamal-proxy v0.10.5.
       🔴 Діє це лише на шляху крізь Cloudflare. `allow-web` (§Firewall) пускає `0.0.0.0/0`, а HAProxy анкера —
       `mode tcp`, тож будь-який прямий запит на анкер, навіть звичайний, без жодного підробленого заголовка,
       приходить із його приватної адреси, і жоден ліміт Rack::Attack його не бачить; у TLS-fallback вище

@@ -218,6 +218,13 @@ module SilkenNet
       docstring: "Current size of the Sidekiq DeadSet (jobs that exhausted all retries)"
     )
 
+    # Свідок свіжості трьох ґейджів вище: без Redis вони стоять на останньому, тобто здоровому, числі саме тоді, коли
+    # не обробляється нічого. Ставиться ПІСЛЯ повного зняття.
+    SIDEKIQ_SAMPLE_TIMESTAMP = REGISTRY.gauge(
+      :silkennet_sidekiq_sample_timestamp_seconds,
+      docstring: "Unix time of the last complete read of the Sidekiq queues and DeadSet from Redis (freshness witness for the queue-size, queue-latency and DeadSet gauges)"
+    )
+
     # [ARCH.54 Шар 0] Dead-man switch Королеви (GatewayStalenessSweepWorker):
     # переходи offline→faulty (counter) + поточний стан флоту (gauges).
     GATEWAYS_OFFLINE_TOTAL = REGISTRY.counter(
@@ -495,13 +502,15 @@ module SilkenNet
     # threshold is never reached, on a public surface, with an empty log.
     # Measured 2026-08-30 against our own Upstash instance: write/read/increment
     # all returned nil with no exception raised.
-    # ⛔ This counter is NOT diagnostic-tier and must never be demoted to one:
+    # ⛔ This metric is NOT diagnostic-tier and must never be demoted to one:
     # rate limiting is a security path, and [INF.26] rules that a declared
     # diagnostic tier there legalises the hole instead of closing it. Its
     # consumer is `sn-alert-rate-limit-store-errors`.
-    RATE_LIMIT_STORE_ERRORS_TOTAL = REGISTRY.counter(
-      :silkennet_rate_limit_store_errors_total,
-      docstring: "Rack::Attack cache-store operations that failed and were swallowed by the RedisCacheStore failsafe (rate limiting is silently OFF while this climbs)"
+    # 🔴 Час, а не лічильник: реєстр у кожного воркера Puma свій, скрейп бачить випадкового, і `increase()` читав би
+    # кожен перескок між ними як новий приріст — після одного збою правило горіло б до перезапуску.
+    RATE_LIMIT_STORE_ERROR_TIMESTAMP = REGISTRY.gauge(
+      :silkennet_rate_limit_store_error_timestamp_seconds,
+      docstring: "Unix time of the last Rack::Attack cache-store failure swallowed by the RedisCacheStore failsafe (rate limiting is silently OFF while this keeps moving; 0 = none since process start)"
     )
 
     # ⛔ [HW.30 ⚖️ 2026-09-29] `silkennet_telemetry_acoustic_overflow_total` (FW.22) ЗНЯТО
@@ -616,7 +625,7 @@ module SilkenNet
     # [06_03 §2.9 Process / runtime health] Ruby VM, GC, memory + Puma pool.
     # Refreshed on each scrape (sample_process_runtime!) — gives prod visibility
     # into memory leaks, GC pressure, and thread/worker saturation that business
-    # metrics cannot. Pure Ruby stdlib (GC.stat / Thread.list / /proc / Puma.stats),
+    # metrics cannot. Pure Ruby stdlib (GC.stat / Thread.list / /proc / Puma::Server),
     # no extra gems (consistent with §"Чому prometheus-client").
     # -----------------------------------------------------------------------
     PROCESS_RESIDENT_MEMORY_BYTES = REGISTRY.gauge(
@@ -716,34 +725,19 @@ module SilkenNet
       0
     end
 
-    # Puma thread-pool stats (web process only). Handles single + clustered modes.
-    # No-op when Puma is absent or stats unparseable (e.g. the Sidekiq process).
+    # Пул того сервера Puma, що відповідає на скрейп. ⛔ Не `Puma.stats`: після fork дані є лише в майстра, і воркер
+    # віддає порожній перелік — нулі саме тоді, коли всі потоки зайняті.
+    # ⚠️ Стеля: у кластері видно одного випадкового воркера, а не суму (06_03 §2.9, стеля (а)).
+    # У job і coap сервер — сам експортер з одним власним потоком, тож про пул процесу він не каже нічого.
     def self.sample_puma_pool!
-      return unless defined?(::Puma) && ::Puma.respond_to?(:stats)
+      server = ::Puma::Server.current if defined?(::Puma::Server)
+      return if server.nil? || server.app.is_a?(PrometheusCollector)
 
-      raw = ::Puma.stats
-      stats = raw.is_a?(String) ? JSON.parse(raw) : raw
-      return unless stats.is_a?(Hash)
-
-      if (workers = stats["worker_status"])
-        running = capacity = backlog = max = 0
-        workers.each do |w|
-          ls = w["last_status"] || {}
-          running  += ls["running"].to_i
-          capacity += ls["pool_capacity"].to_i
-          backlog  += ls["backlog"].to_i
-          max      += ls["max_threads"].to_i
-        end
-        PUMA_RUNNING_THREADS.set(running)
-        PUMA_POOL_CAPACITY.set(capacity)
-        PUMA_BACKLOG.set(backlog)
-        PUMA_MAX_THREADS.set(max)
-      else
-        PUMA_RUNNING_THREADS.set(stats["running"].to_i)
-        PUMA_POOL_CAPACITY.set(stats["pool_capacity"].to_i)
-        PUMA_BACKLOG.set(stats["backlog"].to_i)
-        PUMA_MAX_THREADS.set(stats["max_threads"].to_i)
-      end
+      stats = server.stats
+      PUMA_RUNNING_THREADS.set(stats[:running].to_i)
+      PUMA_POOL_CAPACITY.set(stats[:pool_capacity].to_i)
+      PUMA_BACKLOG.set(stats[:backlog].to_i)
+      PUMA_MAX_THREADS.set(stats[:max_threads].to_i)
     rescue StandardError => e
       Rails.logger.warn "⚠️ [Prometheus] Puma stats sampling failed: #{e.message}"
     end

@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+require "sentry/test_helper"
 
 RSpec.describe Api::V1::BaseController, type: :request do
   # Ці приклади пінять ДИСПЕТЧЕР — «гард кличе відмову», — а не її форму. Форму
@@ -108,6 +109,61 @@ RSpec.describe Api::V1::BaseController, type: :request do
       get "/dashboard", headers: headers.merge("Accept" => "text/html")
 
       expect(response.body).not_to include("sidebar-navigation")
+    end
+
+    # 🔴 `rescue_from` гасить виняток раніше за middleware Sentry, тож без явного звіту про 500 знає лише
+    # лог на хості. Подію ловить тестовий транспорт — чому не стаб, каже `sentry_report_spec`.
+    describe "звіт людині" do
+      include Sentry::TestHelper
+
+      before do
+        SilkenNet::SentryReport::REPORTED_AT.clear
+        setup_sentry_test
+      end
+
+      after { teardown_sentry_test }
+
+      around do |example|
+        client = Sentry.get_current_client
+        example.run
+        Sentry.get_main_hub.bind_client(client)
+        Sentry.clone_hub_to_current_thread # запит лишає нитці копію з тестовим клієнтом
+      end
+
+      # Сторінка входу бази не торкається, тож кілька запитів поспіль — це лише запити.
+      def break_login_with(*error)
+        allow_any_instance_of(Api::V1::SessionsController).to receive(:new).and_raise(*error)
+      end
+
+      it "про збій екшена дізнається Sentry" do
+        break_login_with(NoMethodError, "undefined method 'x' for nil")
+
+        get "/login"
+
+        expect(response).to have_http_status(:internal_server_error)
+        expect(extract_sentry_exceptions(sentry_events.sole).map(&:type)).to eq([ "NoMethodError" ])
+      end
+
+      # Мертва база бʼє по кожному запиту: подія на кожен вичерпала б квоту, і Sentry оглух би до решти.
+      it "про мертву базу каже раз, а не на кожен запит" do
+        break_login_with(ActiveRecord::ConnectionNotEstablished, "нема бази")
+
+        3.times { get "/login" }
+
+        expect(response).to have_http_status(:internal_server_error)
+        expect(sentry_events.size).to eq(1)
+      end
+
+      # Обидва доходять до того самого обробника, і сканер слав би їх у Sentry скільки схоче.
+      it "мовчить про помилку самого запиту — чужий Accept і битий JSON" do
+        get "/login", headers: { "Accept" => "image/png" }
+        expect(response).to have_http_status(:internal_server_error)
+
+        post "/login", params: "{", headers: { "CONTENT_TYPE" => "application/json" }
+        expect(response).to have_http_status(:internal_server_error)
+
+        expect(sentry_events).to be_empty
+      end
     end
   end
 

@@ -4,9 +4,9 @@
 # = Rack::Attack — Enterprise DDoS / Brute-Force / Bot-Scanner Shield
 #
 # Protects the SilkenNet platform against:
-#   • Volumetric DDoS (global per-IP throttle)
+#   • Volumetric DDoS (global throttle per IP, per session once signed in)
 #   • Telemetry endpoint spam (burst-tolerant per-gateway throttle)
-#   • Credential stuffing / vulnerability scanning (Fail2Ban on 401/404)
+#   • Credential stuffing / vulnerability scanning (Fail2Ban on 404s and refused attempts)
 #
 # Cache store: RedisCacheStore in dev+prod, MemoryStore in test.
 # Redis is REQUIRED, not incidental. Puma runs clustered (WEB_CONCURRENCY=2-4
@@ -59,39 +59,35 @@
 # failure it exists to announce survived in the first place. Extracting it lets
 # `spec/initializers/rack_attack_store_spec.rb` CALL it.
 #
-# **Adding an explicit handler is an OVERRIDE, not an addition — read what the default did
-# before replacing it.** That rule stands; the example this comment used to give for it does
-# NOT, and the correction is worth more than the claim was [INF.22, measured 2026-08-31].
-# 🔴 This paragraph asserted "supplying this handler REPLACED SENTRY on this class, the
-# failure reached Sentry for free". Half true, and the false half was load-bearing.
-# TRUE: `RedisCacheStore::DEFAULT_ERROR_HANDLER` (activesupport 8.1.3.1) logs AND calls
-# `ActiveSupport.error_reporter&.report(..., source: "redis_cache_store.active_support")`.
-# FALSE, in THIS app: that report went nowhere. `sentry-rails` ships
-# `@register_error_subscriber = false` by default — the gem's own rationale is in its
-# configuration.rb ("seemed to cause serious troubles to some users") — and we never flip it,
-# so `ActiveSupport::ErrorReporter#report` fans out to an EMPTY subscriber list, which is a
-# silent no-op with no logger fallback. So before the override this class was log-only and
-# UN-ALERTED; after it, log + counter + one critical Grafana rule
-# (`sn-alert-rate-limit-store-errors`). The override is a net INCREASE in visibility.
-# ⚠️ What survives unchanged: that one rule IS now the whole alerting surface — delete or
-# mis-wire it and the class goes quiet. Routing this to Sentry would need BOTH
-# `config.rails.register_error_subscriber = true` (a GLOBAL change to event volume, against
-# an initializer tuned for 0.1% trace sampling) and an explicit `report` call here, since our
-# lambda replaces the default entirely. A narrower option is a direct `Sentry.capture_exception`.
-# ⚠️ Second note, same lambda, also corrected: the STRICT kwargs are not a deviation — Rails'
-# own default carries the identical `|method:, returning:, exception:|` shape, and the current
-# call site passes exactly those three. The real (latent) risk is that `.call` sits INSIDE the
-# store's `rescue`, so anything it raises escapes `failsafe` and every request 500s during a
-# Redis outage. Re-check the arity on a major ActiveSupport upgrade; a `**` splat would be
-# permissive but would silently swallow whatever new argument Rails began passing.
+# 🔴 Власний обробник ЗАМІНЮЄ дефолт `RedisCacheStore`, а не доповнює його: дефолт логує й віддає помилку
+# в `Rails.error`, звідки вона йде в Sentry; цей логує й рухає метрику правила
+# `sn-alert-rate-limit-store-errors`. Тож, крім того правила, про сховище не скаже ніхто [INF.22].
+# ⚠️ `.call` стоїть усередині `rescue` самого сховища, тож кинуте звідси виходить назовні: за мертвого
+# Redis кожен запит дістав би 500. Аргументи названо строго — на мажорному бампі ActiveSupport звір їх.
 RACK_ATTACK_STORE_ERROR_HANDLER = lambda { |method:, returning:, exception:|
-  SilkenNet::Metrics::RATE_LIMIT_STORE_ERRORS_TOTAL.increment
+  SilkenNet::Metrics::RATE_LIMIT_STORE_ERROR_TIMESTAMP.set(Time.current.to_i)
   Rails.logger.error(
     "[rack_attack] cache store #{method} failed — RATE LIMITING IS NOT ENFORCED " \
     "while this persists (returned #{returning.inspect}): " \
     "#{exception.class}: #{exception.message}"
   )
 }
+
+# 🔴 Redis, що мовчить, гірший за мертвий: відмова приходить одразу, а кожна з чотирьох операцій лімітера чекала б
+# повний строк, ще до застосунку. Тож строк короткий, а після трьох невдач запобіжник пропускає сховище й пробує
+# знову за кілька секунд. ⛔ Повтор (дефолт гема) не вимикай: сокет, закритий сервером у простої, став би помилкою
+# сховища, тобто хибною тривогою «ліміт не діє».
+RACK_ATTACK_STORE_OPTIONS = {
+  namespace: "rack-attack",
+  expires_in: 10.minutes,
+  connect_timeout: 0.2,
+  read_timeout: 0.2,
+  write_timeout: 0.2,
+  circuit_breaker: { error_threshold: 3, error_timeout: 5 },
+  # Give the silence a voice. Without this the store's failsafe returns nil and
+  # nothing anywhere records that the shield stopped counting.
+  error_handler: RACK_ATTACK_STORE_ERROR_HANDLER
+}.freeze
 
 if Rails.env.test?
   # Use in-memory store for tests — no Redis dependency required.
@@ -104,13 +100,9 @@ else
     # and from both deploy workflows, so using it costs those two surfaces plus a
     # secret — not "no code change", as this comment claimed. Unset (today), the
     # counters share the one database with Sidekiq and Kredis, kept apart by the
-    # namespace below.
+    # namespace above.
     url: ENV.fetch("RACK_ATTACK_REDIS_URL") { ENV.fetch("REDIS_URL", "redis://localhost:6379/0") },
-    namespace: "rack-attack",
-    expires_in: 10.minutes,
-    # Give the silence a voice. Without this the store's failsafe returns nil and
-    # nothing anywhere records that the shield stopped counting.
-    error_handler: RACK_ATTACK_STORE_ERROR_HANDLER
+    **RACK_ATTACK_STORE_OPTIONS
   )
 end
 
@@ -145,12 +137,36 @@ rescue IPAddr::InvalidAddressError
   false
 end
 
+class Rack::Attack::Request
+  # Лічать мережу, а не повну адресу: одна /64 — один клієнт, хоч би скільки адрес у ній він перебрав.
+  def network
+    SilkenNet::ClientNetwork.of(ip)
+  end
+
+  # Хто ввійшов, того рахуємо за сесією, а не за адресою, яку він ділить з усією конторою. `session_id` новий на
+  # кожному вході, `ps` — на кожній зміні пароля, тож відкликана копія cookie чужого ліміту не їсть; дайджест — бо
+  # ключ осідає в Redis. Cookie зашифрована, тож чужого ключа собі не вигадати. Сесію вже розібрано вище в стеку.
+  def signed_in_key
+    Digest::SHA256.hexdigest("#{session["session_id"]}:#{session["ps"]}") if session["ps"]
+  end
+
+  def client_key
+    signed_in_key || network
+  end
+end
+
 # ---------------------------------------------------------------------------
-# 3. GLOBAL THROTTLE — 300 requests per 5 minutes per IP
+# 3. GLOBAL THROTTLE — 300 requests per 5 minutes per IP, 3000 per signed-in session
+#
+# 🔴 Кожна нова тривога змушує кожну відкриту вкладку перечитати сторінку (`EwsAlert#broadcast_org_refresh`), тож
+# у пожежу спільний ліміт адреси вичерпав би сам сервер. І стеля сесії тому вища: вкладки одного браузера — одна
+# сесія, і перечитують вони разом.
 # ---------------------------------------------------------------------------
 Rack::Attack.throttle("req/ip", limit: 300, period: 5.minutes) do |request|
-  request.ip unless request.path.start_with?("/assets", "/up", "/ready")
+  request.network unless request.signed_in_key || request.path.start_with?("/assets", "/up")
 end
+
+Rack::Attack.throttle("req/session", limit: 3000, period: 5.minutes, &:signed_in_key)
 
 # ---------------------------------------------------------------------------
 # 4. TELEMETRY INGESTION THROTTLE — protect high-value IoT endpoints
@@ -175,13 +191,13 @@ end
 # до числа, тож `/trees/1-x/telemetry` віддавав те саме дерево повз ліміт.
 #
 # Allows bursts (60 req/min) but blocks sustained spamming.
-# Discriminator: Gateway UID (from "X-Gateway-UID" header) or IP.
+# Discriminator: Gateway UID (from "X-Gateway-UID" header), signed-in session or IP.
 # ---------------------------------------------------------------------------
 TELEMETRY_PATH_PATTERN = %r{\A(?:/api/v1)?/((?:trees|gateways)/[^/]+/telemetry|telemetry/live|provisioning/register)}
 
 Rack::Attack.throttle("telemetry/uid", limit: 60, period: 1.minute) do |request|
   if request.path.match?(TELEMETRY_PATH_PATTERN)
-    request.env["HTTP_X_GATEWAY_UID"].presence || request.ip
+    request.env["HTTP_X_GATEWAY_UID"].presence || request.client_key
   end
 end
 
@@ -199,25 +215,22 @@ end
 Rack::Attack.throttle("logins/ip", limit: 10, period: 1.minute) do |request|
   if request.path.match?(%r{\A/(login|forgot_password|reset_password)(\.|\z)}) &&
      (request.post? || request.patch?)
-    request.ip
+    request.network
   end
 end
 
 # ---------------------------------------------------------------------------
 # 5c. ACCOUNT SECURITY THROTTLE [SEC.16] — step-up brute-force guard:
 # підбір current_password на password-change / MFA-toggle / erase / ротації
-# recovery-кодів. Keyed на IP (Rack::Attack сидить перед session-middleware —
-# user_id тут недоступний; IP = actor-проксі, дзеркало logins/ip вище).
+# recovery-кодів. Ключ — сесія: із краденою cookie адресу міняли б щозапиту.
 #
 # 🔴 [SEC.29] «Усе, крім читання», а не список дієслів: список `PATCH`+`DELETE`
 # не виріс разом із `POST …/mfa_recovery_codes`, і перебір пароля через ротацію
 # рахував лише загальний ліміт. Повноту стереже
 # `spec/security/path_literal_route_consistency_spec.rb`.
 # ---------------------------------------------------------------------------
-Rack::Attack.throttle("account_security/ip", limit: 10, period: 1.minute) do |request|
-  if request.path.start_with?("/account_security") && !request.get? && !request.head?
-    request.ip
-  end
+Rack::Attack.throttle("account_security/session", limit: 10, period: 1.minute) do |request|
+  request.client_key if request.path.start_with?("/account_security") && !request.get? && !request.head?
 end
 
 # ---------------------------------------------------------------------------
@@ -230,7 +243,7 @@ end
 # весь шлях, який саме́ ж і декларує захищати.
 Rack::Attack.throttle("m2m_auth/ip", limit: 15, period: 1.minute) do |request|
   if request.path.start_with?("/api/v1/auth/m2m_token") && request.post?
-    request.ip
+    request.network
   end
 end
 
@@ -242,23 +255,26 @@ end
 # ---------------------------------------------------------------------------
 Rack::Attack.throttle("helium_sos/ip", limit: 30, period: 1.minute) do |request|
   if request.path.start_with?("/api/v1/telemetry/helium") && request.post?
-    request.ip
+    request.network
   end
 end
 
 # ---------------------------------------------------------------------------
-# 6. FAIL2BAN — ban IPs that return too many 401/404 errors
+# 6. FAIL2BAN — ban clients that collect too many 404s and refused attempts (401)
 #
 # Rack::Attack blocklists run *before* the response, so we cannot inspect
 # the HTTP status directly. Instead we use a two-phase approach:
 #
 #   Phase A (after_response): A Rails middleware callback increments a
-#           per-IP failure counter in the cache when a 401 or 404 is returned.
-#   Phase B (blocklist):      On the *next* request from that IP, the
-#           blocklist checks the counter and bans the IP if the threshold
+#           per-client failure counter in the cache on a 404 or a refused attempt.
+#   Phase B (blocklist):      On the *next* request from that client, the
+#           blocklist checks the counter and bans the client if the threshold
 #           is exceeded.
 #
 # Thresholds: 15 failures within 5 minutes → 30-minute ban.
+#
+# 🔴 Хто ввійшов, той відповідає лише за себе: бан мережі забирав би дашборд у диспетчера через чужі мертві шляхи
+# за тим самим NAT.
 # ---------------------------------------------------------------------------
 FAIL2BAN_CACHE_PREFIX = "rack::attack:fail2ban:"
 FAIL2BAN_MAXRETRY     = 15
@@ -266,9 +282,8 @@ FAIL2BAN_FINDTIME     = 5.minutes.to_i
 FAIL2BAN_BANTIME      = 30.minutes.to_i
 
 Rack::Attack.blocklist("fail2ban/scanners") do |request|
-  ip = request.ip
-  ban_key   = "#{FAIL2BAN_CACHE_PREFIX}ban:#{ip}"
-  count_key = "#{FAIL2BAN_CACHE_PREFIX}count:#{ip}"
+  ban_key   = "#{FAIL2BAN_CACHE_PREFIX}ban:#{request.client_key}"
+  count_key = "#{FAIL2BAN_CACHE_PREFIX}count:#{request.client_key}"
   store     = Rack::Attack.cache.store
 
   # Already banned?
@@ -277,7 +292,7 @@ Rack::Attack.blocklist("fail2ban/scanners") do |request|
   else
     count = store.read(count_key).to_i
     if count >= FAIL2BAN_MAXRETRY
-      # Ban the IP for the configured bantime
+      # Ban the client for the configured bantime
       store.write(ban_key, true, expires_in: FAIL2BAN_BANTIME)
       true
     else
@@ -286,7 +301,7 @@ Rack::Attack.blocklist("fail2ban/scanners") do |request|
   end
 end
 
-# Phase A: After each response, track 401/404 failures per IP.
+# Phase A: After each response, track failures per client.
 module RackAttackFailCounter
   class Middleware
     def initialize(app)
@@ -295,10 +310,10 @@ module RackAttackFailCounter
 
     def call(env)
       status, headers, body = @app.call(env)
+      request = Rack::Attack::Request.new(env)
 
-      if [ 401, 404 ].include?(status)
-        ip = ActionDispatch::Request.new(env).ip
-        count_key = "#{FAIL2BAN_CACHE_PREFIX}count:#{ip}"
+      if status == 404 || (status == 401 && attempt?(request))
+        count_key = "#{FAIL2BAN_CACHE_PREFIX}count:#{request.client_key}"
         store = Rack::Attack.cache.store
 
         # Atomic increment — avoids race conditions under concurrent requests.
@@ -307,37 +322,70 @@ module RackAttackFailCounter
 
       [ status, headers, body ]
     end
+
+    private
+
+    # 🔴 Захищена сторінка віддає людині без сесії форму входу з тим самим 401. Лічити такий показ —
+    # банити всю контору за одним NAT, щойно пʼятнадцятеро відкриють сайт. Спроба — це токен або запис.
+    def attempt?(request)
+      request.get_header("HTTP_AUTHORIZATION").present? || !(request.get? || request.head?)
+    end
   end
 end
 
 Rails.application.config.middleware.insert_after Rack::Attack, RackAttackFailCounter::Middleware
 
 # ---------------------------------------------------------------------------
-# 7. THROTTLED RESPONSE — minimal JSON, no wasted CPU on HTML rendering
+# 7. REFUSAL — a ready string, no rendering: the limit stands exactly where CPU is dearest
+#
+# 🔴 Браузерові — сторінка, решті — JSON. На не-HTML відповідь Turbo перезавантажує вкладку цілком, і замість списку
+# тривог на екрані лишився б голий JSON: без скрипта й сокета він уже не оновиться. Сторінка вертається сама. Текст —
+# усіма мовами застосунку одразу: чий це екран, край не знає. Іконка своя, бо без неї браузер іде по /favicon.ico, а
+# той 404 годує бан.
 # ---------------------------------------------------------------------------
-Rack::Attack.throttled_responder = lambda do |request|
-  match_data = request.env["rack.attack.match_data"] || {}
-  retry_after = (match_data[:period] || 300).to_i
+RACK_ATTACK_REFUSAL = lambda do |request, status:, error:, notice:, retry_after:|
+  html = request.get_header("HTTP_ACCEPT").to_s.include?("text/html")
+  say = ->(locale) { I18n.t(notice, scope: "errors.edge", locale: locale, minutes: FAIL2BAN_BANTIME / 60) }
+  body = html ? <<~HTML : JSON.generate({ error: error })
+    <!doctype html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="color-scheme" content="light dark">
+        <meta http-equiv="refresh" content="#{retry_after}">
+        <link rel="icon" href="/icon.png">
+        <title>Silken Net // #{status}</title>
+      </head>
+      <body>
+        #{I18n.available_locales.map { |locale| %(<p lang="#{locale}">#{say.(locale)}</p>) }.join}
+      </body>
+    </html>
+  HTML
 
   headers = {
-    "Content-Type" => "application/json; charset=utf-8",
-    "Retry-After" => retry_after.to_s
+    "content-type" => "#{html ? "text/html" : "application/json"}; charset=utf-8",
+    "retry-after" => retry_after.to_s
   }
 
-  body = JSON.generate({ error: "Rate limit exceeded" })
-
-  [ 429, headers, [ body ] ]
+  [ status, headers, [ body ] ]
 end
 
+Rack::Attack.throttled_responder = lambda do |request|
+  window = request.env.fetch("rack.attack.match_data")
+
+  RACK_ATTACK_REFUSAL.call(
+    request,
+    status: 429,
+    error: "Rate limit exceeded",
+    notice: :throttled,
+    retry_after: window[:period] - window[:epoch_time] % window[:period] # до кінця вікна, а не на ціле вікно
+  )
+end
+
+# Вкладка натрапляє на бан будь-якої миті, а не на його початку, тож перепитує щохвилини; читання бану не подовжує.
 Rack::Attack.blocklisted_responder = lambda do |request|
-  headers = {
-    "Content-Type" => "application/json; charset=utf-8",
-    "Retry-After" => "1800"
-  }
-
-  body = JSON.generate({ error: "Forbidden" })
-
-  [ 403, headers, [ body ] ]
+  RACK_ATTACK_REFUSAL.call(request, status: 403, error: "Forbidden", notice: :banned, retry_after: 1.minute.to_i)
 end
 
 # ---------------------------------------------------------------------------

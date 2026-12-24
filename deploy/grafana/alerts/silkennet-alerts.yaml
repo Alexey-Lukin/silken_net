@@ -473,6 +473,54 @@ groups:
           team: ops
 
       # -----------------------------------------------------------------------
+      # P0: Redis черг не читається — не обробляється нічого [INF.22].
+      # Ґейджі черг і DeadSet job-процес знімає на кожному скрейпі, а збій ковтає, щоб не
+      # валити /metrics. Тож за мертвого Redis вони стоять на останньому, здоровому числі, і
+      # sn-alert-sidekiq-latency та sn-alert-sidekiq-deadset мовчать саме тоді. Штамп ставиться
+      # ПІСЛЯ повного зняття. `process="job"` несучий: мертвий job-контейнер каже
+      # sn-alert-scrape-target-down, і друге P0 з діагнозом «Redis» вело б не туди.
+      # -----------------------------------------------------------------------
+      - uid: sn-alert-sidekiq-sample-stale
+        title: "🔴 Sidekiq Redis unreachable (queues are not being read)"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: ${DATASOURCE_UID}
+            model:
+              expr: time() - max by (slot) (silkennet_sidekiq_sample_timestamp_seconds{process="job"})
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              refId: B
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              refId: C
+              expression: B
+              conditions:
+                - evaluator: { params: [120], type: gt }
+                  operator: { type: and }
+                  query: { params: [B] }
+                  reducer: { params: [], type: last }
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: "Job-процес не читає черг Sidekiq {{ $values.B.Value | printf \"%.0f\" }} с — Redis не відповідає, і не обробляється нічого."
+          description: "Job-контейнер живий (мертвий каже sn-alert-scrape-target-down), а Redis черг — ні: ні телеметрія, ні тривоги, ні листи не йдуть. Правила про черги й DeadSet зараз мовчать, бо їхні числа застигли. Королеви батчів не гублять — без ACK тримають їх у кеші, — але той кеш скінченний. Дії: доступність Redis (`REDIS_URL`; production — Upstash, canopy — accessory `redis`), далі лог job-ролі. Після відновлення Sidekiq піднімає черги сам. Втрачено сам Redis — 06_06 §5.4."
+          runbook_url: "docs/06_06_Disaster_Recovery_and_Backup.md"
+        labels:
+          severity: critical
+          component: sidekiq
+          team: ops
+
+      # -----------------------------------------------------------------------
       # P0: Queen offline — dead-man switch спрацював (ARCH.54 Шар 0).
       # Кластер без uplink: телеметрія дерев не надходить, permanence-нагляд
       # NaaS провис. Джерело: GatewayStalenessSweepWorker (06_08 §1.3).
@@ -1833,7 +1881,7 @@ groups:
             relativeTimeRange: { from: 3600, to: 0 }
             datasourceUid: ${DATASOURCE_UID}
             model:
-              expr: sum by (slot) (increase(silkennet_rate_limit_store_errors_total[1h]))
+              expr: time() - max by (slot) (max_over_time(silkennet_rate_limit_store_error_timestamp_seconds[10m]))
               refId: A
           - refId: B
             datasourceUid: "__expr__"
@@ -1849,16 +1897,16 @@ groups:
               refId: C
               expression: B
               conditions:
-                - evaluator: { params: [0], type: gt }
+                - evaluator: { params: [600], type: lt }
                   operator: { type: and }
                   query: { params: [B] }
                   reducer: { params: [], type: last }
         noDataState: OK
         execErrState: Error
-        for: 5m
+        for: 10m # = вікну виразу: після ОДНОГО збою він істинний рівно стільки, і коротше чекання будило б через мить, що минула
         annotations:
-          summary: "Rack::Attack cache-store дає помилки — throttle і fail2ban зараз НЕ рахують. (Кількість свідомо не показана — див. опис.)"
-          description: "🔴 Це НЕ деградація, як у двох nonce-fallback правил поруч: там запит завершується, і лічильник каже, ЯКИМ шляхом. Тут фолбеку немає — `ActiveSupport::Cache::RedisCacheStore` ковтає будь-який `Redis::BaseError` своїм failsafe і віддає nil, а nil-читання невідрізненне від «у цього IP нуль страйків». Тобто щит не слабшає, а ЗНИКАЄ: throttle не інкрементується, поріг fail2ban не досягається ніколи, сканери не баняться, і в лог не йде нічого. Виміряно 2026-08-30 на власному інстансі Upstash: write/read/increment віддали nil без жодного винятку. Саме тому store має `error_handler` (`config/initializers/rack_attack.rb`) — цей лічильник і є той голос. ⛔ Ярус НЕ діагностичний і не сміє ним стати: rate limiting є безпековим шляхом, а [INF.26] судить, що там декларація ярусу узаконює діру замість закривати. Дії: перевірити доступність Redis (`REDIS_URL` / `RACK_ATTACK_REDIS_URL`) і чи не адресує конфіг неіснуючу логічну базу — Upstash має рівно одну (`SELECT 1` → `ERR Only 0th database is supported!`). 🔢 **Чому в summary НЕМАЄ числа (знято 2026-08-31, [INF.22]):** реєстр `Prometheus::Client` тримає дані в памʼяті ПРОЦЕСУ, а web біжить `WEB_CONCURRENCY=2` без pid-лейбла — тож дві монотонні послідовності віддають ОДНУ серію, скрейп потрапляє у випадковий воркер, і `increase(...[1h])` читає кожен перескок як reset+приріст. **Вердикт `>0` від цього не страждає** (при реальному збої помиляються ОБИДВА воркери на кожному запиті, поріг перетинається), а от ВЕЛИЧИНА завищена — і саме її читала людина. ⚖️ Обрано зняти число, а не ставити `DirectFileStore`: той привʼязується при СТВОРЕННІ метрики, тобто мусив би стояти перед побудовою реєстру й накрив би всі метрики разом із fork-хуками Puma й per-metric `store_settings` для гейджів — лік, дорожчий за дефект. Ціна відмови названа вголос: **точного числа помилок за годину звідси більше не дізнатись**, і якщо воно колись знадобиться, шлях один — `DirectFileStore`. ⊕ Blast-radius виміряно: з 11 critical-правил на web-писаному лічильнику стоїть РІВНО це; решта 10 пишуть job/coap, а ті однопроцесні й до фрагментації імунні структурно."
+          summary: "Rack::Attack cache-store дає помилки (остання {{ $values.B.Value | printf \"%.0f\" }} с тому) — throttle і fail2ban зараз НЕ рахують. (Кількість свідомо не показана — див. опис.)"
+          description: "🔴 Це НЕ деградація, як у двох nonce-fallback правил поруч: там запит завершується, і лічильник каже, ЯКИМ шляхом. Тут фолбеку немає — `ActiveSupport::Cache::RedisCacheStore` ковтає будь-який `Redis::BaseError` своїм failsafe і віддає nil, а nil-читання невідрізненне від «у цього IP нуль страйків». Тобто щит не слабшає, а ЗНИКАЄ: throttle не інкрементується, поріг fail2ban не досягається ніколи, сканери не баняться, і в лог не йде нічого. Виміряно 2026-08-30 на власному інстансі Upstash: write/read/increment віддали nil без жодного винятку. Саме тому store має `error_handler` (`config/initializers/rack_attack.rb`) — штамп часу останнього збою і є той голос. ⛔ Ярус НЕ діагностичний і не сміє ним стати: rate limiting є безпековим шляхом, а [INF.26] судить, що там декларація ярусу узаконює діру замість закривати. Дії: перевірити доступність Redis (`REDIS_URL` / `RACK_ATTACK_REDIS_URL`) і чи не адресує конфіг неіснуючу логічну базу — Upstash має рівно одну (`SELECT 1` → `ERR Only 0th database is supported!`). Горить — збій не поодинокий: від першої помилки минуло щонайменше 10 хв, від останньої — менше. Гасне САМЕ, коли 10 хв мине від останньої. 🔢 **Чому в summary НЕМАЄ числа (знято 2026-08-31, [INF.22]):** реєстр `Prometheus::Client` тримає дані в памʼяті ПРОЦЕСУ, а web біжить `WEB_CONCURRENCY=2` без pid-лейбла, тож скрейп бачить випадкового воркера. Лічильник під `increase()` від цього брехав двічі: завищував величину, а після ОДНОГО збою горів до перезапуску контейнера, ховаючи наступний. Тому тут час останнього збою, найсвіжіший із воркерів. ⚖️ Обрано зняти число, а не ставити `DirectFileStore`: той привʼязується при СТВОРЕННІ метрики, тобто мусив би стояти перед побудовою реєстру й накрив би всі метрики разом із fork-хуками Puma й per-metric `store_settings` для гейджів — лік, дорожчий за дефект. Ціна відмови названа вголос: **точного числа помилок за годину звідси більше не дізнатись**, і якщо воно колись знадобиться, шлях один — `DirectFileStore`."
         labels:
           severity: critical
           component: redis

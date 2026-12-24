@@ -27,6 +27,14 @@ RSpec.describe "Rack::Attack", type: :request do
     Prosopite.resume if defined?(Prosopite)
   end
 
+  def session_cookie = cookies.get_cookie(Rails.application.config.session_options[:key]).raw
+
+  def sign_in_from(address, user = create(:user, password: "password12345", organization: create(:organization)))
+    post "/login", params: { email: user.email_address, password: "password12345" }, headers: { "REMOTE_ADDR" => address }
+    expect(response).to have_http_status(:redirect)
+    user
+  end
+
   # -----------------------------------------------------------------------
   # SAFELIST
   # -----------------------------------------------------------------------
@@ -34,14 +42,7 @@ RSpec.describe "Rack::Attack", type: :request do
     # 🔴 Доти цей приклад ганяв 301 запит на `/up` — шлях, ВИВЕДЕНИЙ із throttle
     # НЕЗАЛЕЖНО від IP (це доводить сусід нижче з не-safelisted адреси), тож
     # safelist у ньому не брав участі й приклад лишався зеленим навіть із
-    # повністю знятим правилом.
-    #
-    # ⚠️ Поведінкову форму («safelisted адреса не ловить 429 там, де чужа ловить»)
-    # на цьому дереві збудувати НЕ ВИЙДЕ, і причина варта запису: єдині шляхи з
-    # досяжним лімітом (`/login`, `/forgot_password`) обмежуються Rails-нативним
-    # `rate_limit` у самому контролері, а він Rack::Attack не бачить — тобто
-    # safelist від нього не звільняє (виміряно: 429 на шостому POST з
-    # `127.0.0.1`). Тому пін іде туди, де правило живе.
+    # повністю знятим правилом. Приватну мережу доводить поведінкою приклад про `/ready` нижче.
     it "exempts loopback from every Rack::Attack throttle" do
       loopback = Rack::Attack::Request.new(Rack::MockRequest.env_for("/login", "REMOTE_ADDR" => "127.0.0.1"))
       foreign  = Rack::Attack::Request.new(Rack::MockRequest.env_for("/login", "REMOTE_ADDR" => "1.2.3.4"))
@@ -97,13 +98,81 @@ RSpec.describe "Rack::Attack", type: :request do
 
     it "throttles the 301st request from the same IP" do
       301.times do
-        get "/login", headers: { "REMOTE_ADDR" => "1.2.3.5" }
+        get "/login", headers: { "REMOTE_ADDR" => "1.2.3.5", "Accept" => "application/json" }
       end
 
       expect(response).to have_http_status(:too_many_requests)
       body = JSON.parse(response.body)
       expect(body["error"]).to eq("Rate limit exceeded")
       expect(response.headers["Retry-After"]).to be_present
+    end
+
+    # 🔴 Кожна нова тривога змушує кожну відкриту вкладку перечитати сторінку, тож у пожежу ліміт адреси вичерпав би
+    # сам сервер, і контора за одним NAT лишилась би без дашборда.
+    describe "for people who have signed in" do
+      let(:office) { "203.0.113.20" }
+
+      it "counts them apart from the address they share" do
+        sign_in_from(office)
+        301.times { get "/login", headers: { "REMOTE_ADDR" => office } }
+        expect(response).to have_http_status(:ok)
+
+        reset!
+        301.times { get "/login", headers: { "REMOTE_ADDR" => office } }
+        expect(response).to have_http_status(:too_many_requests)
+      end
+
+      it "still has a ceiling for one session" do
+        sign_in_from(office)
+        rule = Rack::Attack.throttles["req/session"]
+        key = Rack::Attack::Request.new("rack.session" => session, "rack.input" => StringIO.new).signed_in_key
+        rule.limit.times { Rack::Attack.cache.count("req/session:#{key}", rule.period) }
+
+        get "/login", headers: { "REMOTE_ADDR" => office }
+
+        expect(response).to have_http_status(:too_many_requests)
+      end
+
+      # Копія cookie живе в того, хто її вкрав, і після зміни пароля: спільний із власником лічильник давав би їй
+      # тримати його кабінет закритим.
+      it "does not let a revoked cookie spend the owner's limit" do
+        sign_in_from(office)
+        stolen = session_cookie
+        patch "/account_security/password", headers: { "REMOTE_ADDR" => office },
+          params: { current_password: "password12345", new_password: "new-password12345", new_password_confirmation: "new-password12345" }
+        expect(response).to have_http_status(:redirect)
+        own = session_cookie # банка cookie тут одна: відповідь злодієві затерла б у ній cookie власника
+
+        11.times { patch "/account_security/password", headers: { "REMOTE_ADDR" => "198.51.100.1", "HTTP_COOKIE" => stolen } }
+        expect(response).to have_http_status(:too_many_requests)
+        patch "/account_security/password", params: { current_password: "wrong" }, headers: { "REMOTE_ADDR" => office, "HTTP_COOKIE" => own }
+
+        expect(response).to have_http_status(:unprocessable_content)
+      end
+
+      # Копія чинної cookie ділить лічильник із власником, доки він не ввійде наново: тоді його кабінет знову його.
+      it "gives the owner a fresh limit with a fresh sign-in" do
+        user = sign_in_from(office)
+        11.times { patch "/account_security/password", headers: { "REMOTE_ADDR" => office } }
+        expect(response).to have_http_status(:too_many_requests)
+
+        reset!
+        sign_in_from(office, user)
+        patch "/account_security/password", headers: { "REMOTE_ADDR" => office }
+        expect(response).to have_http_status(:unprocessable_content)
+      end
+    end
+
+    # Кожен /ready ходить у базу й двічі в Redis, тож без ліміту це найдорожчі двері, відчинені чужим. Проба
+    # kamal-proxy приходить із приватної адреси, і її звільняє safelist, а не виняток за шляхом.
+    it "throttles strangers on /ready, but never the proxy's own probe" do
+      allow(SilkenNet::HealthProbes).to receive_messages(database_reachable?: true, redis_reachable?: true)
+
+      301.times { get "/ready", headers: { "REMOTE_ADDR" => "172.18.0.5" } }
+      expect(response).to have_http_status(:ok)
+
+      301.times { get "/ready", headers: { "REMOTE_ADDR" => "1.2.3.7" } }
+      expect(response).to have_http_status(:too_many_requests)
     end
 
     it "does not throttle requests to /assets or /up" do
@@ -119,27 +188,15 @@ RSpec.describe "Rack::Attack", type: :request do
   # TELEMETRY THROTTLE (60 req / 1 min)
   # -----------------------------------------------------------------------
   describe "telemetry throttle (telemetry/uid)" do
-    # 🔴 [TEST.10] Доти тут стояла множина з двох кодів (бан і ліміт) під назвою
-    # «via throttle or fail2ban» — і хедж ховав те, що названий throttle не
-    # спрацьовував НІКОЛИ: неавтентифікований `/telemetry/live` віддає 401,
-    # Fail2Ban банить на 15-му, а ліміт цього правила — 60. Тобто `telemetry/uid`
-    # можна було зняти з ініціалізатора, і приклад лишався б зеленим (доведено
-    # мутацією 2026-08-03). ⚠️ Стару форму тут переказано, а не процитовано,
-    # свідомо: літерал у прозі тримає файл грепо-позитивним назавжди й отруює
-    # РУЧНИЙ лічильник класу (`04_06 §B.2` #15, пастка 2 — спрацювала вже тричі).
-    #
-    # Лік — розчепити механізми за їхніми ВЛАСНИМИ дискримінаторами: Fail2Ban
-    # рахує по IP, а цей throttle — по `X-Gateway-UID`. Розганяємо IP і тримаємо
-    # UID сталим: кожна адреса набирає одну відмову (далеко до 15), а лічильник
-    # правила добирає свої 60. Заразом це і є пін на сам дискримінатор — з
-    # IP-ключем приклад був би недосяжний за побудовою.
-    it "throttles a gateway UID at its own limit even across rotating IPs" do
-      limit = Rack::Attack.throttles["telemetry/uid"].limit
+    let(:limit) { Rack::Attack.throttles["telemetry/uid"].limit }
 
+    # Розганяємо IP і тримаємо UID сталим: з IP-ключем приклад був би недосяжний, тож він пінить сам дискримінатор.
+    it "throttles a gateway UID at its own limit even across rotating IPs" do
       (limit + 1).times do |i|
         get "/telemetry/live", headers: {
           "REMOTE_ADDR" => "5.6.#{i / 250}.#{i % 250 + 1}",
-          "HTTP_X_GATEWAY_UID" => "UID-SUSTAINED"
+          "HTTP_X_GATEWAY_UID" => "UID-SUSTAINED",
+          "Accept" => "application/json"
         }
       end
 
@@ -148,28 +205,23 @@ RSpec.describe "Rack::Attack", type: :request do
       expect(JSON.parse(response.body)).to eq("error" => "Rate limit exceeded")
     end
 
-    it "bans a single IP by Fail2Ban long before the telemetry limit is reached" do
-      61.times do
-        get "/telemetry/live", headers: { "REMOTE_ADDR" => "5.6.7.8" }
-      end
+    it "throttles one address that names no UID" do
+      (limit + 1).times { get "/telemetry/live", headers: { "REMOTE_ADDR" => "5.6.7.8" } }
 
-      # 401 з кожного запиту годує Fail2Ban, і той банить на 15-му — тобто на
-      # ОДНІЙ адресі до ліміту 60 черга не доходить. Точний код, а не множина:
-      # два коди тут означали б два різні механізми, і статус їх не розрізняє.
-      expect(response).to have_http_status(:forbidden)
-      expect(JSON.parse(response.body)).to eq("error" => "Forbidden")
+      expect(response).to have_http_status(:too_many_requests)
     end
 
-    it "registers the telemetry throttle rule" do
-      throttle = Rack::Attack.throttles["telemetry/uid"]
-      expect(throttle).to be_present
+    it "counts a signed-in reader by session, not by the office address" do
+      sign_in_from("5.6.7.9")
+      (limit + 1).times { get "/telemetry/live", headers: { "REMOTE_ADDR" => "5.6.7.9" } }
+      expect(response).to have_http_status(:too_many_requests)
+
+      reset!
+      sign_in_from("5.6.7.9")
+      get "/telemetry/live", headers: { "REMOTE_ADDR" => "5.6.7.9" }
+      expect(response).to have_http_status(:ok)
     end
 
-    # 🔴 Диференціал «UID-A вичерпав ліміт, UID-B ще проходить» через HTTP
-    # недосяжний ЗА ПОБУДОВОЮ: неавтентифіковані запити віддають 401, той годує
-    # Fail2Ban, і на одній адресі бан настає на 15-му — тобто до ліміту 60
-    # черга не доходить ніколи (це прямо доводить сусідній приклад вище).
-    # Тому дискримінатор пінимо там, де він живе, а не по його тіні в статусі.
     it "buckets by X-Gateway-UID when present and falls back to the IP" do
       discriminator = Rack::Attack.throttles["telemetry/uid"].block
 
@@ -195,14 +247,8 @@ RSpec.describe "Rack::Attack", type: :request do
   # LOGIN THROTTLE (10 req / 1 min)
   # -----------------------------------------------------------------------
   describe "login throttle (logins/ip)" do
-    # 🔴 [SEC.32] На POST-шляхах `logins/ip` НЕДОСЯЖНИЙ: контролерний `rate_limit`
-    # відповідає раніше (5/хв на `/login`, 3/5хв на `/forgot_password` проти 10),
-    # тож будь-який приклад, що ганяє POST'и на `/login`, міряє КОНТРОЛЕР — хай
-    # би як він називався. Живий шлях правила один: `PATCH /reset_password`
-    # (`passwords#update`, де контролерний ліміт стоїть `only: :create`).
-    # Тому тут пін на саму МЕЖУ між двома механізмами, а поведінку самого
-    # throttle'а тримає приклад нижче. Заступників у критерію досяжності
-    # (§configuration) ДВА, не один: Fail2Ban і контролерний ліміт.
+    # [SEC.32] Обмежувачів тут два, і лічать вони різне: контролерний — обліковий запис, крайовий — мережу. Тож
+    # один запис спиняє контролер, а багатьох людей з однієї мережі — край. Кожна межа має свій приклад.
     it "тримає контролерний ліміт /login НИЖЧЕ за поріг logins/ip" do
       6.times do
         post "/login",
@@ -211,12 +257,20 @@ RSpec.describe "Rack::Attack", type: :request do
       end
 
       # 6 < 11, тож Rack::Attack тут спрацювати не може за побудовою: 429 на
-      # шостому запиті доводить, що відповів КОНТРОЛЕР. Підніми той ліміт вище 10
-      # (або зніми його) — приклад почервоніє, і це саме той момент, коли
-      # `logins/ip` на цьому шляху стає досяжним і потребує власного приклада.
-      # Форму цієї відповіді (HTML-сторінка, не JSON-блоб) пінить
-      # `spec/requests/api/v1/sessions_controller_spec.rb` [SEC.25].
+      # шостому запиті доводить, що відповів КОНТРОЛЕР. Форму цієї відповіді
+      # (HTML-сторінка, не JSON-блоб) пінить `sessions_controller_spec` [SEC.25].
       expect(response).to have_http_status(:too_many_requests)
+    end
+
+    it "stops the eleventh sign-in a minute from one network, whoever it is for" do
+      11.times do |i|
+        post "/login",
+          params: { email: "person-#{i}@example.com", password: "wrong" },
+          headers: { "REMOTE_ADDR" => "9.8.7.11", "Accept" => "application/json" }
+      end
+
+      expect(response).to have_http_status(:too_many_requests)
+      expect(JSON.parse(response.body)).to eq("error" => "Rate limit exceeded")
     end
 
     # 🔴 [SEC.29] Фінальний крок ланцюга зареєстровано як **PATCH** (`routes.rb`), а
@@ -249,7 +303,21 @@ RSpec.describe "Rack::Attack", type: :request do
   # поріг Fail2Ban (15), а обидва механізми ключаться на ту саму IP, тож 429
   # приходить на 11-му запиті — раніше, ніж бан на 15-му. (Саме цією перевіркою
   # `m2m_auth/ip` виявився недосяжним: там ліміт 15 не менший за 15.)
-  describe "account security throttle (account_security/ip)" do
+  describe "account security throttle (account_security/session)" do
+    # Краденою cookie пароль підбирали б із нової адреси щоразу.
+    it "stops guessing the current password with one session from many addresses" do
+      user = create(:user, password: "password12345", organization: create(:organization))
+      post "/login", params: { email: user.email_address, password: "password12345" }, headers: { "REMOTE_ADDR" => "198.51.100.1" }
+
+      11.times do |i|
+        patch "/account_security/password",
+          params: { user: { current_password: "wrong", password: "x" } },
+          headers: { "REMOTE_ADDR" => "198.51.100.#{i + 2}" }
+      end
+
+      expect(response).to have_http_status(:too_many_requests)
+    end
+
     it "throttles password-change PATCHes after 10 per minute" do
       11.times do
         patch "/account_security/password",
@@ -307,18 +375,68 @@ RSpec.describe "Rack::Attack", type: :request do
   # FAIL2BAN
   # -----------------------------------------------------------------------
   describe "fail2ban (401/404 scanner detection)" do
-    it "blocks an IP after accumulating too many 401/404 responses" do
-      # Generate 15+ failures (401 from unauthenticated requests)
-      16.times do
-        get "/users/me", headers: { "REMOTE_ADDR" => "6.6.6.6" }
+    def visit(path, ip, **headers)
+      get path, headers: { "REMOTE_ADDR" => ip }.merge(headers)
+    end
+
+    # 🔴 Захищена сторінка віддає людині без сесії форму входу зі статусом 401. Це не спроба: за одним NAT
+    # сайт за ранок відкривають і пʼятнадцятеро, а лист про пожежу веде на такі сторінки прямо.
+    it "never bans an office for opening the site without a session" do
+      (FAIL2BAN_MAXRETRY + 1).times { visit("/", "6.6.6.1", "Accept" => "text/html") }
+      expect(response).to have_http_status(:unauthorized)
+
+      visit("/login", "6.6.6.1")
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "bans an address that keeps guessing tokens" do
+      (FAIL2BAN_MAXRETRY + 1).times do
+        visit("/users/me", "6.6.6.6", "Authorization" => "Bearer здогад", "Accept" => "application/json")
       end
 
-      # The IP should now be banned — next request gets 403
-      get "/users/me", headers: { "REMOTE_ADDR" => "6.6.6.6" }
       expect(response).to have_http_status(:forbidden)
+      expect(JSON.parse(response.body)).to eq("error" => "Forbidden")
+    end
 
-      body = JSON.parse(response.body)
-      expect(body["error"]).to eq("Forbidden")
+    # Одна /64 — один клієнт: адресу в ній міняють щозапиту.
+    it "bans the whole IPv6 /64 a scanner rotates through" do
+      (FAIL2BAN_MAXRETRY + 1).times { |i| visit("/wp-login.php", "2001:db8:6:6::#{(i + 1).to_s(16)}") }
+
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it "bans an address that probes for paths that do not exist" do
+      (FAIL2BAN_MAXRETRY + 1).times { visit("/wp-login.php", "6.6.6.7") }
+
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    # 🔴 Чужі мертві шляхи за тим самим NAT забирали б у диспетчера дашборд посеред пожежі. Хто ввійшов, той
+    # відповідає за себе, і лише за себе.
+    describe "around people who have signed in" do
+      let(:office) { "6.6.6.8" }
+
+      it "leaves a signed-in colleague alone when the network is banned" do
+        sign_in_from(office)
+        own = session_cookie
+        reset!
+
+        (FAIL2BAN_MAXRETRY + 1).times { visit("/wp-login.php", office) }
+        expect(response).to have_http_status(:forbidden)
+
+        visit("/dashboard", office, "HTTP_COOKIE" => own)
+        expect(response).to have_http_status(:ok)
+      end
+
+      it "bans a signed-in scanner without shutting the office out" do
+        sign_in_from(office)
+        (FAIL2BAN_MAXRETRY + 1).times { visit("/wp-login.php", office) }
+        expect(response).to have_http_status(:forbidden)
+
+        reset!
+        visit("/login", office)
+        expect(response).to have_http_status(:ok)
+      end
     end
   end
 
@@ -326,25 +444,74 @@ RSpec.describe "Rack::Attack", type: :request do
   # THROTTLED RESPONSE FORMAT
   # -----------------------------------------------------------------------
   describe "throttled response" do
-    it "returns JSON with error message and Retry-After header" do
-      # Trigger the logins/ip throttle (limit: 10/min, POST only) — 11 requests
-      # reliably exceeds the threshold without relying on the global 300-req
-      # throttle period timing. Requests 1–10 reach the app (401 each; fail2ban
-      # counter stays at 10 < FAIL2BAN_MAXRETRY=15). Request 11 is intercepted
-      # by Rack::Attack before reaching the app and returns 429.
-      11.times do
-        post "/login",
-          params: { email: "test@example.com", password: "wrong" },
-          headers: { "REMOTE_ADDR" => "2.3.4.5" }
-      end
+    # Вікно — хвилина, тож на її 13-й секунді лишається 47: ціле вікно, віддане замість решти, тут видно.
+    before { travel_to Time.zone.local(2027, 1, 1, 12, 0, 13) }
+
+    def refused_login(ip, **headers)
+      11.times { |i| post "/login", params: { email: "person-#{i}@example.com", password: "wrong" }, headers: { "REMOTE_ADDR" => ip }.merge(headers) }
+    end
+
+    def ban(ip)
+      (FAIL2BAN_MAXRETRY + 1).times { get "/wp-login.php", headers: { "REMOTE_ADDR" => ip, "Accept" => "text/html" } }
+    end
+
+    def page = Nokogiri::HTML5(response.body)
+
+    def page_refresh = page.at_css('meta[http-equiv="refresh"]')["content"]
+
+    it "returns JSON with error message and the seconds left in the window" do
+      refused_login("2.3.4.5", "Accept" => "application/json")
 
       expect(response).to have_http_status(:too_many_requests)
-      expect(response.content_type).to include("application/json")
+      expect(response.media_type).to eq("application/json")
+      expect(JSON.parse(response.body)).to eq("error" => "Rate limit exceeded")
+      expect(response.headers["Retry-After"]).to eq("47")
+    end
 
-      body = JSON.parse(response.body)
-      expect(body).to eq("error" => "Rate limit exceeded")
-      expect(response.headers["Retry-After"]).to be_present
-      expect(response.headers["Retry-After"].to_i).to be > 0
+    # 🔴 На не-HTML відповідь Turbo перезавантажує вкладку цілком: замість списку тривог — голий JSON без скрипта й
+    # сокета, і нові пожежі на тому екрані не зʼявляться, доки хтось не оновить його руками.
+    it "gives a browser a page that comes back by itself once the window is over" do
+      refused_login("2.3.4.6", "Accept" => "text/html, application/xhtml+xml")
+
+      expect(response).to have_http_status(:too_many_requests)
+      expect(response.media_type).to eq("text/html")
+      expect([ page_refresh, response.headers["Retry-After"] ]).to eq(%w[47 47])
+    end
+
+    # Вкладка натрапляє на бан будь-якої миті, а не на його початку: повний строк від миті запиту тримав би її мертвою
+    # і після кінця.
+    it "brings a banned tab back within a minute of the end, wherever in the ban it started" do
+      ban("2.3.4.7")
+      travel 29.minutes
+      get "/login", headers: { "REMOTE_ADDR" => "2.3.4.7", "Accept" => "text/html" }
+
+      expect(response).to have_http_status(:forbidden)
+      expect(response.media_type).to eq("text/html")
+      expect(page_refresh.to_i).to be_between(1, 60)
+
+      travel page_refresh.to_i.seconds
+      get "/login", headers: { "REMOTE_ADDR" => "2.3.4.7", "Accept" => "text/html" }
+      expect(response).to have_http_status(:ok)
+    end
+
+    # Чий це екран, край не знає: запис людини ще не прочитано.
+    it "explains itself in every language of the app" do
+      refusals = [ -> { refused_login("2.3.4.8", "Accept" => "text/html") }, -> { ban("2.3.4.9") } ]
+      refusals.each do |refuse|
+        refuse.call
+        texts = page.css("p").to_h { |paragraph| [ paragraph["lang"], paragraph.text ] }
+
+        expect(texts.keys).to match_array(I18n.available_locales.map(&:to_s))
+        expect(texts.values.uniq.size).to eq(I18n.available_locales.size)
+      end
+      expect(page.css("p").map(&:text)).to all(include((FAIL2BAN_BANTIME / 60).to_s)) # строк бану — зі сталої, не з перекладу
+    end
+
+    # Без власної іконки браузер іде по /favicon.ico, а це 404 — лічильник бану тієї самої контори.
+    it "brings its own icon" do
+      refused_login("2.3.4.10", "Accept" => "text/html")
+
+      expect(Rails.public_path.join(page.at_css('link[rel="icon"]')["href"].delete_prefix("/"))).to exist
     end
   end
 
@@ -382,32 +549,40 @@ RSpec.describe "Rack::Attack", type: :request do
     #
     # ⚠️ Критерій членства (щоб наступний throttle класифікували, а не вгадали):
     # дискримінатор = IP **І** ліміт ≥ порогу бану **І** шлях на невдалій спробі
-    # віддає 401/404, тобто сам годує Fail2Ban. `logins/ip` і `account_security/ip`
-    # сюди не входять (ліміт 10 < 15 — досяжні), `telemetry/uid` теж ні: він
-    # ключиться на `X-Gateway-UID`, і саме тому має власний поведінковий приклад.
+    # віддає 401/404, тобто сам годує Fail2Ban. `logins/ip` і `account_security/session`
+    # сюди не входять (ліміт 10 < 15 — досяжні), `telemetry/uid` теж ні: читання
+    # без токена бану не годує, і саме тому він має власний поведінковий приклад.
     #
     # 🔴 [SEC.32] Але сам цей критерій знає лише ОДНОГО заступника, а їх ДВА:
     # другий — Rails-нативний `rate_limit` У КОНТРОЛЕРІ, і він не має жодної з
     # трьох ознак вище (порогу бану немає, статус на невдалій спробі байдужий),
     # тобто критерій відсіював би його завжди. Заступає він за іншим правилом:
-    # менший ліміт на тому самому шляху відповідає РАНІШЕ. У дереві таких лімітів
-    # рівно два (`sessions#create` 5/хв, `passwords#create` 3/5хв — обидва в
-    # auth-ланцюзі), тож із десяти інших throttle'ів жоден не зачеплений, а
-    # вердикт «`logins/ip` досяжний» правдивий лише на ОДНОМУ з трьох його шляхів
-    # (`PATCH /reset_password`). Класифікуючи наступний throttle, питай не лише
-    # «чи годує він Fail2Ban», а «який ЩЕ механізм на цьому шляху відповість
-    # раніше» — носій цієї межі стоїть у describe `logins/ip` вище.
+    # менший ліміт на тому самому шляху відповідає РАНІШЕ. Класифікуючи наступний
+    # throttle, питай не лише «чи годує він Fail2Ban», а «який ЩЕ механізм на цьому
+    # шляху відповість раніше і чи лічить він те саме» — перелік бери прогоном
+    # `grep -rn rate_limit app/controllers/`.
     # 🔴 `helium_sos/ip` доданий 2026-08-03 після adversarial-проходу: він підпадає
     # під усі три умови (30 ≥ 15, IP-keyed, невдалий HMAC → 401), а список без
     # нього суперечив власній назві «every» — рівно той розрив назви й твердження,
     # який цей пункт і полює.
     let(:shadowed_by_fail2ban) { %w[m2m_auth/ip helium_sos/ip] }
 
+    # Кожне правило, що лічить адресу, мусить лічити мережу: з повною адресою IPv6 воно не спрацює ніколи.
+    it "never keys a rule by a full IPv6 address" do
+      env = { "REMOTE_ADDR" => "2001:db8:1:2:aaaa::1", "rack.input" => StringIO.new, "REQUEST_METHOD" => "POST" }
+      paths = %w[/login /telemetry/live /account_security/password /api/v1/auth/m2m_token /api/v1/telemetry/helium]
+      keys = paths.flat_map do |path|
+        Rack::Attack.throttles.values.filter_map { |rule| rule.block.call(Rack::Attack::Request.new(env.merge("PATH_INFO" => path))) }
+      end
+
+      expect(keys.uniq).to eq([ "2001:db8:1:2::" ])
+    end
+
     it "registers all expected throttle rules" do
       # Order doesn't matter — `contain_exactly` is set-equality.
       expect(Rack::Attack.throttles.keys).to contain_exactly(
-        "req/ip", "telemetry/uid", "logins/ip", "m2m_auth/ip",
-        "helium_sos/ip", "account_security/ip"
+        "req/ip", "req/session", "telemetry/uid", "logins/ip", "m2m_auth/ip",
+        "helium_sos/ip", "account_security/session"
       )
     end
 

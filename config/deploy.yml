@@ -140,8 +140,8 @@ proxy:
   #    terminates TLS it drops the incoming X-Forwarded-For (`--forward-headers` defaults to `!tls`),
   #    and the anchor's HAProxy is `mode tcp` — so without it every request comes from the anchor's
   #    private IP. Private is exactly what Rack::Attack safelists: no throttle or ban stops anybody,
-  #    while the /login `rate_limit` becomes one bucket for the whole platform. Measured 2026-12-24
-  #    through the pinned proxy; canopy inherits it by deep_merge. Pinned by
+  #    while the /login limit can no longer tell an attacker's network from the owner's. Measured
+  #    2026-12-24 through the pinned proxy; canopy inherits it by deep_merge. Pinned by
   #    `spec/deploy/kamal_config_validity_spec.rb`.
   # ⚠️ It covers the path THROUGH CLOUDFLARE and nothing else. Any request sent straight to the anchor's
   #    public IP — a plain one, no forged header needed — still arrives under the anchor's private

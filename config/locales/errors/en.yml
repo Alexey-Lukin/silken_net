@@ -73,6 +73,9 @@ en:
       unauthorized: Authentication required. The Gate is closed.
       validation_failed: The Citadel rejected these values. Return to the form and correct them.
       validation_failed_title: Validation Failed
+    edge:
+      banned: Too many refused requests came from here, so access is closed for up to %{minutes} min. This page will reload by itself.
+      throttled: Too many requests in a short time. This page will reload by itself.
     no_organization:
       body_1: Your account is not currently linked to any organization in the Forest Matrix. Without a Cluster, the Citadel cannot scope telemetry or alerts.
       body_2: Contact your administrator to be onboarded into a cluster.

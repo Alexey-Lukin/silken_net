@@ -123,8 +123,9 @@ class PrometheusCollector
 
     # [ARCH.45] DeadSet — job-и, що вичерпали retry.
     SilkenNet::Metrics::SIDEKIQ_DEAD_SET_SIZE.set(Sidekiq::DeadSet.new.size)
+    SilkenNet::Metrics::SIDEKIQ_SAMPLE_TIMESTAMP.set(Time.current.to_i)
   rescue => e
-    # Don't let Sidekiq/Redis errors break the metrics endpoint
+    # Don't let Sidekiq/Redis errors break the metrics endpoint: the gauges freeze, and the stamp above says so
     Rails.logger.warn "[Prometheus] Failed to refresh Sidekiq gauges: #{e.message}"
   end
 

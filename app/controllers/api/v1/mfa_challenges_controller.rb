@@ -15,8 +15,10 @@ module Api
       PENDING_TTL = 5.minutes
 
       # Той самий брутфорс-бар, що на паролі (sessions#create: 5/хв) — інакше
-      # другий фактор перебирається швидше за перший.
-      rate_limit to: 5, within: 1.minute, only: :create, with: -> {
+      # другий фактор перебирається швидше за перший. Ключ — сам запис [SEC.32]: шість
+      # цифр, міняючи адресу, перебрали б за години. 🔴 І лише за живою міткою: її має
+      # той, хто щойно назвав чинний пароль, а стара cookie несе її й після зміни пароля.
+      rate_limit to: 5, within: 1.minute, only: :create, by: -> { pending_user&.id || client_network }, with: -> {
         respond_to do |format|
           format.json { render json: { error: I18n.t("flash.sessions.rate_limited") }, status: :too_many_requests }
           format.html do

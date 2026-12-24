@@ -67,11 +67,11 @@ Rails.application.configure do
   # Compatible with Cloud Logging cost exclusion (severity field used for filtering).
   if ENV["RAILS_LOG_JSON"] != "false"
     json_logger = ActiveSupport::Logger.new(STDOUT)
-    current_pid = Process.pid
     # 🎰 [INF.27] `service` is constant across both deploys and `severity`/`pid` say nothing
     # about origin — so until this field existed, canopy and production log lines were
-    # INDISTINGUISHABLE in Cloud Logging / Loki. Hoisted out of the proc like `pid`: the slot
-    # cannot change inside a process, and re-reading ENV per log line is a hot-path cost.
+    # INDISTINGUISHABLE in Cloud Logging / Loki. Hoisted out of the proc: the slot cannot
+    # change inside a process, and re-reading ENV per log line is a hot-path cost. `pid` stays
+    # inside: Puma's master builds this formatter and forked workers inherit it (Ruby caches the number).
     current_slot = SilkenNet::DeploymentSlot.current
     json_logger.formatter = proc do |severity, timestamp, progname, msg|
       payload = {
@@ -80,7 +80,7 @@ Rails.application.configure do
         message: msg.is_a?(String) ? msg : msg.inspect,
         service: "silken_net",
         slot: current_slot,
-        pid: current_pid
+        pid: Process.pid
       }
       # Sentry trace correlation (if available)
       if defined?(Sentry) && (scope = Sentry.get_current_scope)
@@ -159,7 +159,8 @@ Rails.application.configure do
     # HELO domain — some providers reject the container hostname Net::SMTP would
     # otherwise announce; nil is fine for those that don't care.
     domain: ENV["SMTP_DOMAIN"].presence,
-    authentication: ENV.fetch("SMTP_AUTHENTICATION", "plain").to_sym,
+    # Без імені автентифікації не просимо: Net::SMTP кинув би ще до зʼєднання, і пересилач без пароля мовчав би.
+    authentication: ((ENV["SMTP_AUTHENTICATION"].presence || "plain").to_sym if ENV["SMTP_USER_NAME"].present?),
     enable_starttls_auto: true
   }
 

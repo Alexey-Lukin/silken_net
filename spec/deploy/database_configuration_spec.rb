@@ -28,4 +28,13 @@ RSpec.describe "production database.yml configuration" do # rubocop:disable RSpe
     expect(by_name["cache"]).to eq("#{by_name['primary']}_cache")
     expect(by_name["cable"]).to eq("#{by_name['primary']}_cable")
   end
+
+  # 🔴 [INF.22] Вузол бази, що зник без закриття сокетів, не відмовляє, а мовчить, і потік Puma чи Sidekiq чекав би,
+  # доки не здасться ядро. Перевіряється й те, що ключі знає сам libpq: незнайомий адаптер відкидає мовчки.
+  it "gives every connection a deadline for a database that goes silent" do
+    deadlines = %i[connect_timeout keepalives_idle keepalives_interval keepalives_count tcp_user_timeout]
+
+    expect(configs.map { |c| deadlines - c.configuration_hash.keys }).to all(be_empty)
+    expect(PG::Connection.conndefaults_hash.keys).to include(*deadlines)
+  end
 end
