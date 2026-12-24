@@ -84,7 +84,7 @@ namespace :docs do
     existing = files.map { |f| File.basename(f, ".md") }.to_set
     valid_ids = existing.filter_map { |b| b[/\A\d\d_\d\d/] }.to_set  # NN_NN of every current doc
     headings = files.to_h do |f|
-      [ File.basename(f, ".md"), File.readlines(f).grep(/^\#{1,6}\s/).join("\n").downcase ]
+      [ File.basename(f, ".md"), DocsLinter.heading_lines(File.read(f)).join("\n").downcase ]
     end
 
     dangling    = []  # hard: link target doc missing

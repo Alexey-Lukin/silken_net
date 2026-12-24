@@ -89,6 +89,13 @@ RSpec.describe DocsLinter do
     end
   end
 
+  describe ".heading_lines" do
+    it "бере рядки-заголовки всіх рівнів поза ```-блоками" do
+      md = "# H1\nпроза\n## 1. A\n```bash\n# 7. крок\n## 8. ще крок\n```\n###### Глибокий\n#x не заголовок\n"
+      expect(described_class.heading_lines(md)).to eq([ "# H1\n", "## 1. A\n", "###### Глибокий\n" ])
+    end
+  end
+
   describe ".canon_blocker_sections" do
     it "flags a '## 🛑 Блокери' section heading" do
       md = "## 🎯 Мета\n## 🛑 Блокери\n### 🟡 BLOCKER-2: AT blocking\n"

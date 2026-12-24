@@ -11,6 +11,8 @@
 # hand-curated Critical Path in the doc (DOC-T.16); there is no auto-render.
 #
 # Pure Ruby (no Rails) — runnable from a rake task or CI without booting the app.
+require_relative "../docs_linter"
+
 module Tracker
   class Dashboard
     DEFAULT_PATH = File.expand_path("../../docs/00_07_Action_Plan_Tracker.md", __dir__)
@@ -333,7 +335,7 @@ module Tracker
     def self.section_dangling_refs(items, docs_dir = DOCS_DIR)
       heads = Dir.glob(File.join(docs_dir, "*.md")).each_with_object({}) do |f, h|
         id = File.basename(f, ".md")[0, 5]
-        h[id] = File.readlines(f).grep(/^\#{1,6}\s/).join("\n").downcase if id =~ /\A\d\d_\d\d/
+        h[id] = DocsLinter.heading_lines(File.read(f)).join("\n").downcase if id =~ /\A\d\d_\d\d/
       end
       items.filter_map do |it|
         next unless it.canon
@@ -402,7 +404,7 @@ DOC_SECTION_REF   = %r{(\d\d_\d\d)(?:_[A-Za-z][A-Za-z0-9_]*)?(?:\.md)?`?\s*((?:�
     # Pure.
     def self.heading_anchors(text)
       num_at_level = {} # heading level → its numeric anchor, to parent letter-subsections
-      text.lines.grep(/^\#{1,6}\s/).each_with_object([]) do |h, acc|
+      DocsLinter.heading_lines(text).each_with_object([]) do |h, acc|
         level = h[/\A#+/].length
         body  = h.sub(/^#+\s*/, "").sub(/^[^\p{L}\p{N}]+/, "")
         if body =~ /\A((?:\p{L}\.)?[0-9][\p{L}0-9.]*)/

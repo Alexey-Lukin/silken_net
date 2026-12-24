@@ -30,6 +30,8 @@
 # Subdir targets get ../-relative hrefs WITH .md (protocols/ convention); canon docs/*.md
 # keep the bare wiki-name href. Fences + table rows skipped.
 
+require_relative "../lib/docs_linter"
+
 APPLY = ARGV.delete("--apply")
 root  = File.expand_path("..", __dir__)
 docs_dir = File.join(root, "docs")
@@ -43,7 +45,7 @@ corpus.each do |f|
   b = File.basename(f, ".md")
   next unless b =~ /\A\d\d_\d\d_/
   MAP[b[0, 5]] = b
-  HEADINGS[b] = File.readlines(f).grep(/^\#{1,6}\s/).join("\n").downcase
+  HEADINGS[b] = DocsLinter.heading_lines(File.read(f)).join("\n").downcase
 end
 
 # Href from a target file's dir to a canon doc: docs-root target → bare wiki-name (no .md,

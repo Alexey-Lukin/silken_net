@@ -93,6 +93,16 @@ module DocsLinter
     out
   end
 
+  # Рядки-заголовки доку — ОДИН читач для резолверів §-рефів і §-міток. Коментар `# 7. крок`
+  # усередині ```-блоку заголовком не є: зарахований, він робить живим реф на секцію, якої немає.
+  def heading_lines(text)
+    in_fence = false
+    text.each_line.select do |line|
+      in_fence = !in_fence if line.start_with?(FENCE_PREFIX)
+      !in_fence && line.match?(/\A\#{1,6}\s/)
+    end
+  end
+
   # Blockers live in 00_07, not canon (decided 2026-05-29). Canon docs must not
   # host a blocker SECTION — neither open ("🛑 Блокери", "🛑 Відкриті Блокери")
   # nor a resolved-archive ("✅ Архів", "✅ Закриті Блокери (PR #…)"). ALL blockers

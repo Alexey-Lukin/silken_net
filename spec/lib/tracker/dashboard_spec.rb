@@ -236,6 +236,16 @@ RSpec.describe Tracker::Dashboard do
     expect(res).not_to include(a_string_matching(/FW\.95/))
   end
 
+  # Коментар `# 9.9 …` у bash-блоці — не секція: зарахований, він оживляє реф у порожнечу.
+  it "не вважає секцією коментар усередині код-блоку цілі" do
+    md = "## §03 · Firmware\n#### FW.96 — item\n- **P0** · 🤖 · → `03_05 §9.9`\n"
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "03_05_Sample.md"), "# 03_05\n## 1. A\n```bash\n# 9.9 крок\n```\n")
+      expect(described_class.section_dangling_refs(described_class.parse(md), dir))
+        .to contain_exactly(a_string_matching(/FW\.96.*§9\.9 absent in 03_05/))
+    end
+  end
+
   # [whole-file §-ref guard, 2026-06-09] catches bare code-span §-refs in 📌/🗄️ cells +
   # prose that section_dangling_refs (#### meta-refs only) misses. Uses the real docs.
   describe ".file_section_dangling_refs (whole-file §-ref resolution)" do
@@ -371,6 +381,11 @@ RSpec.describe Tracker::Dashboard do
     it "extracts leading single-letter LABEL anchors (A.4 / B.1.1 / E.60)" do
       expect(described_class.heading_anchors("## A.4 Assertions\n### B.1.1 Firmware\n### 🔬 E.60 — Merkle"))
         .to contain_exactly("a.4", "b.1.1", "e.60")
+    end
+
+    it "не дає якоря рядку-коментарю всередині код-блоку" do
+      expect(described_class.heading_anchors("## 1. A\n```bash\n# 7. крок\n```\n### 1.1. B\n"))
+        .to contain_exactly("1", "1.1")
     end
 
     it "still skips a WORD-led heading (no digit after the letter)" do
