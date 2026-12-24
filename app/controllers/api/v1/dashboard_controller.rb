@@ -11,10 +11,8 @@ module Api
           # Агрегація Війська (scoped to organization)
           total_trees = org.trees.count
           active_trees = org.trees.active.count
-          # [ARCH.84] One-Home `Cluster.health_coverage`. Доти тут стояла ДРУГА, вручну
-          # продубльована копія формули `Organization#health_score` — з тим самим
-          # `nil.to_f`, тобто «жоден кластер не виміряно» друкувалось як **0%**
-          # життєздатності лісу. У кеш кладемо скаляри, не Struct.
+          # [ARCH.84] One-Home `Cluster.health_coverage`, не власне середнє: через `nil.to_f` «жоден кластер не
+          # виміряно» друкувалось би як **0%** життєздатності лісу. У кеш кладемо скаляри, не Struct.
           health = Cluster.health_coverage(org.clusters)
 
           # Агрегація енергії: середня напруга шини живлення MCU (мВ VDDA)
