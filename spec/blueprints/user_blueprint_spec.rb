@@ -10,29 +10,6 @@ RSpec.describe UserBlueprint, type: :model do
                   role: :admin, organization: organization)
   end
 
-  describe ":minimal view" do
-    subject(:parsed) { JSON.parse(described_class.render(user, view: :minimal)) }
-
-    it "includes identifier" do
-      expect(parsed["id"]).to eq(user.id)
-    end
-
-    it "includes first_name and last_name" do
-      expect(parsed["first_name"]).to eq("Taras")
-      expect(parsed["last_name"]).to eq("Shevchenko")
-    end
-
-    it "includes computed full_name" do
-      expect(parsed["full_name"]).to eq("Taras Shevchenko")
-    end
-
-    it "excludes fields from other views" do
-      expect(parsed).not_to have_key("email_address")
-      expect(parsed).not_to have_key("role")
-      expect(parsed).not_to have_key("mfa_enabled")
-    end
-  end
-
   describe ":profile view" do
     subject(:parsed) { JSON.parse(described_class.render(user, view: :profile)) }
 
@@ -101,7 +78,7 @@ RSpec.describe UserBlueprint, type: :model do
       let(:user) { create(:user, first_name: "Taras", last_name: "", organization: organization) }
 
       it "returns first_name only" do
-        parsed = JSON.parse(described_class.render(user, view: :minimal))
+        parsed = JSON.parse(described_class.render(user, view: :crew))
         expect(parsed["full_name"]).to eq("Taras")
       end
     end
@@ -110,7 +87,7 @@ RSpec.describe UserBlueprint, type: :model do
       let(:user) { create(:user, first_name: "", last_name: "", organization: organization) }
 
       it "falls back to email_address" do
-        parsed = JSON.parse(described_class.render(user, view: :minimal))
+        parsed = JSON.parse(described_class.render(user, view: :crew))
         expect(parsed["full_name"]).to eq(user.email_address)
       end
     end

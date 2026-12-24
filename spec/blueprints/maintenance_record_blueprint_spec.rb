@@ -61,7 +61,7 @@ RSpec.describe MaintenanceRecordBlueprint, type: :model do
       expect(parsed["maintainable_label"]).to eq("Tree // #{tree.did}")
     end
 
-    it "includes user association in :minimal view" do
+    it "includes the author by name" do
       user_data = parsed["user"]
       expect(user_data).to be_a(Hash)
       expect(user_data["first_name"]).to eq("Andriy")
@@ -69,10 +69,8 @@ RSpec.describe MaintenanceRecordBlueprint, type: :model do
       expect(user_data["full_name"]).to eq("Andriy Melnyk")
     end
 
-    it "user does not include fields beyond :minimal" do
-      user_data = parsed["user"]
-      expect(user_data).not_to have_key("email_address")
-      expect(user_data).not_to have_key("role")
+    it "says nothing about the author beyond the name" do
+      expect(parsed["user"].keys).to contain_exactly("id", "first_name", "last_name", "full_name")
     end
   end
 
@@ -90,6 +88,24 @@ RSpec.describe MaintenanceRecordBlueprint, type: :model do
 
     it "includes photo_urls as an empty array when no photos attached" do
       expect(parsed["photo_urls"]).to eq([])
+    end
+  end
+
+  # `User#full_name` без імені віддає адресу, а запис читає власник заліза: чужий (адмін платформи, що перемкнувся)
+  # їхав би йому поштою і в JSON, хоч сторінка того ж запису пише «Невідомий».
+  describe "people without a name" do
+    let(:own) { create(:user, organization: tree.cluster.organization, first_name: nil, last_name: nil) }
+    let(:outsider) { create(:user, :super_admin, organization: create(:organization), first_name: nil, last_name: nil) }
+
+    def names_in_json(author:, editor:)
+      record = create(:maintenance_record, maintainable: tree, user: author, edited_by_ids: [ editor.id ])
+      json = described_class.render_as_hash(record, view: :show)
+      [ json[:user], *json[:edited_by] ].pluck(:full_name)
+    end
+
+    it "gives the e-mail of a colleague and nothing for a stranger, author or editor" do
+      expect(names_in_json(author: own, editor: outsider)).to eq([ own.email_address, nil ])
+      expect(names_in_json(author: outsider, editor: own)).to eq([ nil, own.email_address ])
     end
   end
 

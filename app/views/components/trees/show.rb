@@ -176,9 +176,7 @@ module Trees
               if @maintenance_history.any?
                 @maintenance_history.each do |record|
                   tr(class: "hover:bg-gaia-surface-sunken transition-colors") do
-                    # [I18N.1] Внутрішній екран — full_name легальний (межа = хто читає
-                    # сторінку); локалізовано лише фолбек безіменного техніка.
-                    td(class: "p-4 text-gaia-text-strong") { record.user&.full_name || t(".ledger.unknown_technician") }
+                    td(class: "p-4 text-gaia-text-strong") { record.technician_name || t(".ledger.unknown_technician") }
                     td(class: "p-4 uppercase text-gaia-primary-strong") { record.action_type_label }
                     td(class: "p-4 text-gaia-text-muted italic") { record.notes&.truncate(50) || "—" }
                     # [SEC.37] Дата візиту — у зоні ділянки дерева: біля опівночі UTC-дата інша.

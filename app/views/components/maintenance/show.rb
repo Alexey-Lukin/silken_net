@@ -155,7 +155,7 @@ module Maintenance
       # була б мертвим кодом із виглядом обачності (її й спіймала гілкова
       # підлога покриття). Якщо інваріант колись зламають, чесніше впасти
       # гучно, ніж намалювати правдоподібний напівряд.
-      label = "#{@record.attestor.full_name} — #{site_moment(@record.attested_at)}"
+      label = "#{person_name(@record.attestor)} — #{site_moment(@record.attested_at)}"
       return label unless @record.attested_outside_owner_organization?
 
       # [E.20] Ратифікована незалежність — акаунт У організації власника плюс
@@ -306,7 +306,7 @@ module Maintenance
           # сире значення давало локалізований підпис із англійським токеном
           # у кожній із чотирьох мов. Дім деривації — `User::ROLE_LABEL_SCOPE`.
           meta_row(t(".metadata.role"), @user&.role_label&.upcase)
-          meta_row(t(".metadata.edited_by"), @editors.map(&:full_name).join(", ")) if @editors.any?
+          meta_row(t(".metadata.edited_by"), @editors.map { |editor| person_name(editor) }.join(", ")) if @editors.any?
           meta_row(t(".metadata.target"), "#{@record.maintainable_type} // #{@record.maintainable&.display_identifier || '—'}")
           meta_row(t(".metadata.action"), @record.action_type_label.upcase)
           meta_row(t(".metadata.photos"), @pagy_photos.count.to_s)
@@ -458,6 +458,10 @@ module Maintenance
           t(".hardware_badge.pending")
         end
       end
+    end
+
+    def person_name(user)
+      @record.name_of(user) || t("trees.chronicle.templates.maintenance.unknown_technician")
     end
 
     def meta_row(label, value)

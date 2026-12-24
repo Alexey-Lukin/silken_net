@@ -141,12 +141,8 @@ module Alerts
       span(class: "text-mini text-gaia-text-muted ml-2") { moment }
     end
 
-    # Свого без імені впізнають за адресою. Чужому (адмін платформи, що перемкнувся) її не друкуємо: сторінку читає
-    # вся організація (скіл `backend` #27).
     def person_name(user)
-      return user.full_name if user.organization_id == @alert.cluster&.organization_id
-
-      [ user.first_name, user.last_name ].compact_blank.join(" ").presence || unknown_person
+      user.name_for(@alert.cluster&.organization_id) || unknown_person
     end
 
     def unknown_person = t("trees.chronicle.templates.maintenance.unknown_technician")

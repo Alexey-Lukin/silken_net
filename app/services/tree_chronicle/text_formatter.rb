@@ -180,7 +180,7 @@ module TreeChronicle
 
     def maintenance_description(record)
       template("maintenance.description",
-               technician: record.user&.full_name || template("maintenance.unknown_technician"),
+               technician: record.technician_name || template("maintenance.unknown_technician"),
                notes: record.notes.presence&.truncate(120) || template("maintenance.no_notes"))
     end
   end

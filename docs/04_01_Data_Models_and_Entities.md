@@ -1012,7 +1012,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 **Системний бот:** `User.oracle_executioner` — `oracle.executioner@system.silkennet.com` (super_admin без org). Використовується для автоматичних операцій системи.
 
-**Ключові методи:** `access_level`, `forest_commander?`, `full_name`, `touch_visit!`, `mfa_enabled?`, `consume_recovery_code!`, `generate_recovery_codes!`.
+**Ключові методи:** `access_level`, `forest_commander?`, `full_name` (без імені — адреса, тож лише для своєї організації), `name_for(організація-власник)` (чужому й стертому без імені — `nil`), `touch_visit!`, `mfa_enabled?`, `consume_recovery_code!`, `generate_recovery_codes!`.
 
 ---
 

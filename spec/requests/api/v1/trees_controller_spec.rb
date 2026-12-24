@@ -227,6 +227,21 @@ RSpec.describe Api::V1::TreesController, type: :request do
     end
   end
 
+  # Сторінку дерева й хроніку читає вся організація власника.
+  it "never shows the address of a nameless technician from another organization" do
+    outsider = create(:user, :super_admin, organization: other_organization, first_name: nil, last_name: nil)
+    tree = create(:tree, cluster: own_cluster)
+    create_list(:maintenance_record, 2, user: outsider, maintainable: tree)
+
+    get "/trees/#{tree.id}", headers: html_headers
+    ledger = Nokogiri::HTML5(response.body).css("tbody tr td:first-child").map(&:text)
+    get "/trees/#{tree.id}/chronicle", headers: headers, as: :json
+    chronicle = response.parsed_body["data"].pluck("description")
+
+    expect(ledger).to eq([ "Unknown" ] * 2)
+    expect(chronicle).to all(start_with("Technician Unknown"))
+  end
+
   context "with format.html responses" do
     # [UI.3] 🔴 Ліхтар на РОЗМІР колекції, а не декорація навколо smoke-піна.
     # Prosopite сканує КОЖЕН request-приклад (`rails_helper`), але ловить лише

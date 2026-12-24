@@ -2,6 +2,11 @@
 # frozen_string_literal: true
 
 class MaintenanceRecordBlueprint < Blueprinter::Base
+  # `full_name` — тим самим правилом, що на сторінці: запис читає власник заліза, а чужа пошта — не його дані.
+  def self.person(record, user)
+    { id: user.id, first_name: user.first_name, last_name: user.last_name, full_name: record.name_of(user) }
+  end
+
   identifier :id
 
   view :index do
@@ -22,7 +27,7 @@ class MaintenanceRecordBlueprint < Blueprinter::Base
     field(:photo_count) { |r| r.photos.size }
     field(:maintainable_label) { |r| "#{r.maintainable_type} // #{r.maintainable&.display_identifier}" }
 
-    association :user, blueprint: UserBlueprint, view: :minimal
+    field(:user) { |r| person(r, r.user) }
   end
 
   view :show do
@@ -34,7 +39,7 @@ class MaintenanceRecordBlueprint < Blueprinter::Base
     # [E.20] JSON-клієнт повертає її в `PATCH …/attest` — підпис лягає на зміст, який він бачив.
     field(:content_version) { |r| r.content_version }
     # Хто, крім автора, правив зміст — засвідчувач мусить знати, чий текст підписує.
-    association :editors, name: :edited_by, blueprint: UserBlueprint, view: :minimal
+    field(:edited_by) { |r| r.editors.map { |editor| person(r, editor) } }
 
     field(:photo_urls) do |r|
       routes = Rails.application.routes.url_helpers
