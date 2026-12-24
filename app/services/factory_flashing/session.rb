@@ -203,18 +203,17 @@ module FactoryFlashing
       guard_fleet_master!
     end
 
-    # KEYB і KPUB виводяться з майстра, а в базу не лягають: під чужим плата дійшла б до «completed» і не чула
-    # б ні Королеви, ні OTA, а перешита Королева оглухла б для всього кластера. Свідок — сід дерева, яке завод
-    # дошив останнім: майстер один на всі кластери, а сіди демо-дерев і Королев після ротації — не з нього.
-    # Ротацію майстра оголошують на пристрій, як `REFLASH_ACK`: забуте в ENV оголошення сусідньої плати не пустить.
+    # Під чужим майстром плата дійшла б до «completed» і не чула б ні Королеви, ні OTA, а перешита Королева
+    # оглухла б для всього кластера. Ротацію майстра оголошують на пристрій, як `REFLASH_ACK`: забуте в ENV
+    # оголошення сусідньої плати не пустить.
     def guard_fleet_master!
-      flashed = ProvisioningSession.completed.where(device_uid: Tree.select(:did)).order(:completed_at).last
-      witness = HardwareKey.find_by(device_uid: flashed.device_uid) if flashed
-      return if witness.nil? || @new_master_ack == @session.device_uid
-      return if SilkenNet::SeedDerivation.derive_seed(witness.device_uid, master_key: @master_key) == witness.lorenz_seed_hex
+      return if @new_master_ack == @session.device_uid
+
+      witness = MasterKeySource.foreign_witness(Tree.all, master_key: @master_key)
+      return if witness.nil?
 
       raise PreflightError,
-            "майстер-ключ станції — не той, під яким прошито #{witness.device_uid}: плата під ним не чула б ні Королеви, " \
+            "майстер-ключ станції — не той, під яким прошито #{witness}: плата під ним не чула б ні Королеви, " \
             "ні OTA. Звір PROVISIONING_MASTER_KEY зі сховищем; справжню ротацію (06_04 §5.8) оголоси: " \
             "NEW_MASTER_ACK=#{@session.device_uid}"
     end

@@ -125,6 +125,13 @@ module Ota
             next
           end
 
+          # [SEC.3] Печатку підписує майстер сервера, а KPUB на плату поклала станція — від свого. Розійшлись — образ
+          # відкине кожен вузол, а версію вже спалено. Судить кожен кластер за своїми платами: ротація йде по одному.
+          if FactoryFlashing::MasterKeySource.foreign_witness(cluster.trees)
+            skipped << SkippedCluster.new(cluster.id, cluster.name, "foreign_master_key")
+            next
+          end
+
           # [FW.60] Пакуємо ТУТ, бо coap-процес, що віддаватиме чанки, master-key
           # не має (SEC.22) і сам пакувати не сміє — `Ota::PackageStore`. До
           # спалення hiwater: збій пакування відкочує транзакцію, і та сама версія

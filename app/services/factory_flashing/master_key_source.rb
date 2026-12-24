@@ -72,5 +72,16 @@ module FactoryFlashing
     def self.default
       EnvAdapter.new
     end
+
+    # Форму ключа судить адаптер, а чи це майстер флоту — лише сам флот: KEYB і KPUB виводяться з майстра, а в базу не
+    # лягають. Свідок — сід того з `trees`, яке завод дошив останнім: майстер один на всі кластери, а сіди демо-дерев і
+    # Королев після ротації — не з нього. Повертає його DID, коли майстер інший; nil — той самий або звіряти нема з чим.
+    def self.foreign_witness(trees, master_key: nil)
+      flashed = ProvisioningSession.completed.where(device_uid: trees.select(:did)).order(:completed_at).last
+      witness = HardwareKey.find_by(device_uid: flashed.device_uid) if flashed
+      return if witness.nil?
+
+      witness.device_uid unless SilkenNet::SeedDerivation.derive_seed(witness.device_uid, master_key: master_key) == witness.lorenz_seed_hex
+    end
   end
 end

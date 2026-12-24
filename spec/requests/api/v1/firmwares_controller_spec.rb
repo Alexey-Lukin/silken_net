@@ -117,6 +117,19 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       expect(gateway.reload.pending_firmware_id).to be_nil
     end
 
+    # Вада не в прошивці: новий запис тут не поможе, і порада мусить казати про ключ сервера.
+    it "names the server's key when the boards were flashed under another master" do
+      board = create(:tree, cluster: cluster)
+      HardwareKeyService.provision(board, master_key: "the station's own master")
+      create(:provisioning_session, device_uid: board.did, state: "completed", completed_at: Time.current)
+
+      post "/firmwares/#{firmware.id}/deploy", params: { cluster_id: cluster.id }, headers: headers, as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["error"]).to eq(I18n.t("flash.firmwares.deployment_foreign_master_key"))
+      expect(response.parsed_body["skipped_clusters"].sole["reason"]).to eq("foreign_master_key")
+    end
+
     # =========================================================================
     # INPUT GUARDS: the guards live in the controller (params + authz);
     # the dispatcher re-scopes tenancy as belt-and-suspenders.
@@ -182,10 +195,11 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
     end
 
     # Відмову розгортання й тривогу про обірване оновлення читає адмін організації, а новий запис прошивки кладе вже не він:
-    # порада «завантажте» вела б його у 403.
+    # порада «завантажте» вела б його у 403. Ключ сервера звіряє теж не він.
     it "tells the organization admin who uploads the replacement, in every locale" do
       texts = %w[flash.firmwares.deployment_left_out flash.firmwares.deployment_not_for_every_soldier
-                 flash.firmwares.deployment_rejected_stale alerts.messages.queen_ota_stuck]
+                 flash.firmwares.deployment_rejected_stale flash.firmwares.deployment_foreign_master_key
+                 alerts.messages.queen_ota_stuck]
       silent = I18n.available_locales.product(texts).reject do |locale, key|
         I18n.t(key, locale: locale).downcase.include?(I18n.t("users.roles.super_admin", locale: locale).downcase)
       end
@@ -605,7 +619,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
                      .scan(/SkippedCluster\.new\([^)]*, "(\w+)"\)|return "(\w+)"/).flatten.compact
 
       expect(reasons).to include("rollback", "no_gateways", "oversized_firmware", "wire_era_mismatch", "no_era_pulse",
-                                 "not_for_every_soldier")
+                                 "not_for_every_soldier", "foreign_master_key")
       missing = I18n.available_locales.product(reasons).reject { |l, r| I18n.exists?("flash.firmwares.skip_reasons.#{r}", l) }
       expect(missing).to be_empty
     end

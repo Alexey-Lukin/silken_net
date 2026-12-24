@@ -20,6 +20,7 @@ lt:
     firmwares:
       deployment_dispatched: Diegimo užsakymas v%{version} įtrauktas į eilę — Queen šliuzai jį paims kitame poll užklausime.
       deployment_era_mismatch: 'OTA atmesta: kontrakto ryšio era (ECB/CCM) nesutampa su klasterio Queen era, arba Queen dar neatsiuntė pulso, iš kurio skaitoma era.'
+      deployment_foreign_master_key: 'OTA atmesta: klasterio plokštės užprogramuotos su kitu pagrindiniu raktu, nei turi serveris, todėl kiekvienas Soldier šį atvaizdą atmestų. Serverio raktą patikrina platformos administratorius; po to tą pačią versiją galima diegti dar kartą.'
       deployment_left_out: 'Be užsakymo liko Queen šliuzų: %{skipped} — %{list}. Šios versijos jie nebegaus — reikia naujo mikroprograminės įrangos įrašo, jį įkelia platformos administratorius.'
       deployment_no_targets: 'OTA atmesta: nėra tinkamų šliuzų diegimui.'
       deployment_not_for_every_soldier: 'OTA atmesta: kontraktą girdi kiekvienas klasterio Soldier, o ši mikroprograminė įranga skirta kitai aparatūrai arba vienai rūšiai, arba jos tipas nenurodytas. Reikia naujo įrašo, skirto Soldier, — jį įkelia platformos administratorius.'
@@ -32,6 +33,7 @@ lt:
       gateway_without_address: dar nebuvo prisijungęs
       invalid_target_type: 'target_type turi būti vienas iš: %{allowed}.'
       skip_reasons:
+        foreign_master_key: klasterio plokštės užprogramuotos su kitu pagrindiniu raktu, nei turi serveris
         no_era_pulse: Queen dar neatsiuntė pulso, iš kurio skaitoma era
         no_gateways: nėra tinkamų Queen šliuzų
         not_for_every_soldier: mikroprograminė įranga skirta ne kiekvienam klasterio Soldier
