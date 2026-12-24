@@ -25945,6 +25945,23 @@
             "sensor_table_best_gap_t10_mm": 3.1602855598626256,
             "sensor_table_best_gap_t10_reachable": "no",
             "sensor_table_best_gap_t10_edge_reading_mm": 1.8069162770404887,
+            "t_min_mm_at_the_package_gap_REFeB": {
+              "favourable_end": {
+                "gap_mm": 3.2350000000000003,
+                "kind": null,
+                "adverse": null
+              },
+              "middle": {
+                "gap_mm": 3.3850000000000002,
+                "kind": null,
+                "adverse": null
+              },
+              "other_end": {
+                "gap_mm": 3.535,
+                "kind": null,
+                "adverse": null
+              }
+            },
             "end_on_tilt_REFeB": {
               "kind": {
                 "margin_mm": -0.0897144401373744,
@@ -36572,6 +36589,25 @@
             "TMAG3001A1 x_y",
             "TMAG3001A1 x_z"
           ],
+          "t_min_mm_at_the_package_gap_REFeB": {
+            "TLE493D-P3B6_comp x_y": {
+              "favourable_end": {
+                "gap_mm": 3.2350000000000003,
+                "kind": null,
+                "adverse": null
+              },
+              "middle": {
+                "gap_mm": 3.3850000000000002,
+                "kind": null,
+                "adverse": null
+              },
+              "other_end": {
+                "gap_mm": 3.535,
+                "kind": null,
+                "adverse": null
+              }
+            }
+          },
           "end_on_tilt_margin_mm_REFeB": {
             "TLE493D-P3B6_comp x_y": {
               "kind": -0.0897144401373744,
@@ -37169,6 +37205,25 @@
             "TMAG3001A1 x_y",
             "TMAG3001A1 x_z"
           ],
+          "t_min_mm_at_the_package_gap_REFeB": {
+            "TLE493D-P3B6_comp x_y": {
+              "favourable_end": {
+                "gap_mm": 3.2350000000000003,
+                "kind": 2.33600943084545,
+                "adverse": 2.4149184128957435
+              },
+              "middle": {
+                "gap_mm": 3.3850000000000002,
+                "kind": 3.5335108562954978,
+                "adverse": 3.748041668970548
+              },
+              "other_end": {
+                "gap_mm": 3.535,
+                "kind": null,
+                "adverse": null
+              }
+            }
+          },
           "end_on_tilt_margin_mm_REFeB": {
             "TLE493D-P3B6_comp x_y": {
               "kind": 0.2436856152508673,
@@ -37747,6 +37802,25 @@
             "TMAG3001A1 x_y",
             "TMAG3001A1 x_z"
           ],
+          "t_min_mm_at_the_package_gap_REFeB": {
+            "TLE493D-P3B6_comp x_y": {
+              "favourable_end": {
+                "gap_mm": 3.2350000000000003,
+                "kind": null,
+                "adverse": null
+              },
+              "middle": {
+                "gap_mm": 3.3850000000000002,
+                "kind": null,
+                "adverse": null
+              },
+              "other_end": {
+                "gap_mm": 3.535,
+                "kind": null,
+                "adverse": null
+              }
+            }
+          },
           "end_on_tilt_margin_mm_REFeB": {
             "TLE493D-P3B6_comp x_y": {
               "kind": -0.0897144401373744,
@@ -38344,6 +38418,25 @@
             "TMAG3001A1 x_y",
             "TMAG3001A1 x_z"
           ],
+          "t_min_mm_at_the_package_gap_REFeB": {
+            "TLE493D-P3B6_comp x_y": {
+              "favourable_end": {
+                "gap_mm": 3.2350000000000003,
+                "kind": 2.33600943084545,
+                "adverse": 2.4149184128957435
+              },
+              "middle": {
+                "gap_mm": 3.3850000000000002,
+                "kind": 3.5335108562954978,
+                "adverse": 3.7480416689705556
+              },
+              "other_end": {
+                "gap_mm": 3.535,
+                "kind": null,
+                "adverse": null
+              }
+            }
+          },
           "end_on_tilt_margin_mm_REFeB": {
             "TLE493D-P3B6_comp x_y": {
               "kind": 0.2436856152508673,

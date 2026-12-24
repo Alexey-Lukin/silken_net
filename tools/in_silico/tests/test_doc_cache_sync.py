@@ -4718,6 +4718,8 @@ def _second_readings114(d: dict) -> tuple[str, str, list]:
     edge, tilt = sq["sensor_table_gap_mm_at_t10_REFeB_band_at_the_edge"][p3], sq["end_on_tilt_margin_mm_REFeB"][p3]
     assert half["no_reachable_gap_even_at_t10"] == [p3] and not sq["no_reachable_gap_even_at_t10"] and sq["end_on_tilt_helps"] == [p3]
     p3_lo, p3_hi = d[_RCH]["rows"][_P3]["pairs"]["x_y"]["min_gap_mm"]
+    near, mid, far = ([sq["t_min_mm_at_the_package_gap_REFeB"][p3][end][c] for c in kinds] for end in ("favourable_end", "middle", "other_end"))
+    assert None not in near + mid and far == [None, None] and all(x[c] is None for x in half["t_min_mm_at_the_package_gap_REFeB"][p3].values() for c in kinds)
     assert p3_lo < min(gaps[p3].values()) and max(gaps[p3].values()) < p3_hi and max(edge.values()) < 3.0 and min(tilt.values()) > 0
     # «holds» that falls: a (2c) thickness limit on 3 mm sits ON the period cap, i.e. it fills the range at the coldest hour on ½·B_r
     base = d[_ST]["rows"][d["inputs"]["base_sensor"]]["pairs"]["x_y"]
@@ -4748,8 +4750,9 @@ def _second_readings114(d: dict) -> tuple[str, str, list]:
         f"{_floor2(lo_gap(ti[1])):.2f} its package needs; ferrite at the maximum drift holds up to {_floor(fe[0]):.2f}–{_floor(fe[-1]):.2f} mm, at t 10 mm just the "
         f"wall; and the TLE493D-P3B6's X–Y holds 3 mm from {pair(*p3_t['REFeB_sintered'])} on REFeB and {pair(*p3_t['RE2Co17'])} on RE₂Co₁₇, and at "
         f"t 10 mm up to **{_floor(gaps[p3]['kind']):.2f} ⊥ {_floor(gaps[p3]['adverse']):.2f} mm** — inside the {_floor2(p3_lo):.2f}–{p3_hi:.2f} mm its package needs edge-on, clear of the "
-        f"end-on corner by {_floor2(min(tilt.values())):.2f} mm at least. That is a gap on paper: on a scale 10 mm thick, on the linear reading of Infineon's band "
-        f"(reached at the window's edge it holds {_floor(edge['kind']):.2f} ⊥ {_floor(edge['adverse']):.2f} mm), with nothing left for a board or a holder. **«Holds» that falls:** on the "
+        f"end-on corner by {_floor2(min(tilt.values())):.2f} mm at least. At its package's own gap it needs a REFeB scale of {pair(*map(_ceil, near))} at the drawing's favourable end and "
+        f"{pair(*map(_ceil, mid))} in the middle, and holds the other end at no thickness — on the linear reading of Infineon's band only (reached at the window's "
+        f"edge it holds {_floor(edge['kind']):.2f} ⊥ {_floor(edge['adverse']):.2f} mm), with nothing left for a board or a holder. **«Holds» that falls:** on the "
         f"wall's own 2 mm the cross-season unwrap floor leaves REFeB only at t {' · '.join(left(sq, 'REFeB_sintered'))} mm, RE₂Co₁₇ at t {' · '.join(left(sq, 'RE2Co17'))} and RECo₅ at "
         f"t {' · '.join(left(sq, 'RECo5'))} — on ½·B_r it took out REFeB alone, at t 5 and 10; and a scale built exactly to a thickness (2c) prints for 3 mm would put "
         f"×{ratio:.2f} the range on the sensor at the coldest hour. So a scale is chosen between the two forms, never off one, and its own amplitude at "

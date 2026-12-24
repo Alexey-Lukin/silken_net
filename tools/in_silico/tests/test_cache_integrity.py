@@ -4161,6 +4161,10 @@ def test_dendrometer_verdicts_are_read_on_both_forms_of_the_field():
     def gap(name, pair, c, form, t_cold):  # (2d): with the mismatch term, a 10 mm REFeB scale
         return root(lambda g: over(10.0, g, inp["sensors"][name], pair, "REFeB_sintered", c, form, True, t_cold), 0.2, 12.0)
 
+    @functools.cache
+    def thickness_at_the_package(name, pair, g, c, form, t_cold):   # (2h): the same sum rule, at a gap the package reaches
+        return root(lambda t: over(t, g, inp["sensors"][name], pair, "REFeB_sintered", c, form, True, t_cold), 0.05, 1e4)
+
     thermal, pairs = ("kind", "adverse"), [(n, q) for n in inp["sensors"] for q in ("x_y", "x_z")]
     air = mt["inputs"]["t_cold_C"][mt["corners"]["kind"]["cold"]]
     held = [(n, q) for n, q in pairs if reach["rows"][n]["pairs"][q]["sensor_table_holds"]["g3"]]
@@ -4183,6 +4187,11 @@ def test_dendrometer_verdicts_are_read_on_both_forms_of_the_field():
                 t_cold = air if c == "kind" else hours[h]
                 cells = [(thickness(fam, c, form, t_cold), view["thickness_limit_mm_at_realistic_gap"][fam][c], fam) for fam in fam_max]
                 cells += [(gap(n, q, c, form, t_cold), view["sensor_table_gap_mm_at_t10_REFeB"][f"{n} {q}"][c], f"{n} {q}") for n, q in pairs]
+                for n, q in held:   # the package's own interval: its favourable end, its middle, its other end
+                    lo, hi = reach["rows"][n]["pairs"][q]["min_gap_mm"]
+                    ends = view["t_min_mm_at_the_package_gap_REFeB"][f"{n} {q}"].values()
+                    assert [x["gap_mm"] for x in ends] == pytest.approx([lo, (lo + hi) / 2, hi], rel=1e-12)
+                    cells += [(thickness_at_the_package(n, q, x["gap_mm"], c, form, t_cold), x[c], f"{n} {q} at {x['gap_mm']:.3f} mm") for x in ends]
                 for want, got, what in cells:
                     assert (got is None) == (want is None) and (want is None or got == pytest.approx(want, rel=2e-3)), (h, form, c, what)
 

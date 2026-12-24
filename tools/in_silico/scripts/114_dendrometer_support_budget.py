@@ -161,7 +161,8 @@ MODEL.
     sensor-location figures and outlines, as an interval over the drawings' tolerances, with a holder's clearance zero;
     per row and pair it prints whether 3 · 4 mm are reachable (yes ⊥ no ⊥ within tolerance), which of (2d)'s and (2e)'s
     3 mm holds sit at a gap the package cannot reach, the best gap a 10 mm scale holds against the interval, what 3 mm
-    leaves for a holder, and — for an X–Y pair that holds 3 mm — the package tilted end-on by β (`end_on_tilt`): the
+    leaves for a holder, and — for an X–Y pair that holds 3 mm — the thickness it needs at the package's own gaps (the
+    interval's favourable end, its middle, its other end) and the package tilted end-on by β (`end_on_tilt`): the
     off-plane axis reads the normal component as sin β, its offset term grows by 1/sin β, and the gap shrinks to the top-
     end corner; the largest margin over β.
 (2i) THE SESSION SCALE (2026-12-09). No serial multipole REFeB tape with a period at or above the unwrap floor was found
@@ -2126,6 +2127,10 @@ def package_reach(st: dict, lin: dict, wall_mm: float, args) -> dict:
                      "sensor_table_best_gap_t10_reachable": reach(fav, lo, hi),
                      "sensor_table_best_gap_t10_edge_reading_mm": max((e or 0.0) for e in edge) if edge else None}
             if pair == "x_y" and holds["g3"]:
+                ln, b_max = make_lane(SENSORS[name], pair, 1, True), MAGNET_FAMILIES_BR_T["REFeB_sintered"][1]
+                entry["t_min_mm_at_the_package_gap_REFeB"] = {
+                    end: {"gap_mm": g, **{c: thickness_limit_lane(g, ln, args("REFeB_sintered", c), b_max) for c in ("kind", "adverse")}}
+                    for end, g in (("favourable_end", lo), ("middle", (lo + hi) / 2), ("other_end", hi))}
                 entry["end_on_tilt_REFeB"] = end_on_tilt(SENSORS[name], pair, pk, args, wall_mm)
             if name in lin["rows"]:
                 lp_all = lin["rows"][name]["pairs"][pair]
@@ -2695,6 +2700,8 @@ def verdict_view(v: dict) -> dict:
                                                                        ("own_min_gap", "holds_at_own_min_gap_REFeB_with_floor"))},
         **{w: rch[w] for w in ("held_at_3mm_but_unreachable", "no_reachable_gap_even_at_t10", "end_on_tilt_helps",
                                "linearity_3mm_reachable")},
+        "t_min_mm_at_the_package_gap_REFeB": {f"{n} {p}": e["t_min_mm_at_the_package_gap_REFeB"] for n, r in rch["rows"].items()
+                                              for p, e in r["pairs"].items() if "t_min_mm_at_the_package_gap_REFeB" in e},
         "end_on_tilt_margin_mm_REFeB": {f"{n} {p}": {c: None if b is None else b["margin_mm"] for c, b in e["end_on_tilt_REFeB"].items()}
                                         for n, r in rch["rows"].items() for p, e in r["pairs"].items() if "end_on_tilt_REFeB" in e},
         "session_gap_window_mm_t2": {ro: r["gap_window_mm"]["t2"] for ro, r in v["bscale"]["main_line"]["readings"].items()}}
