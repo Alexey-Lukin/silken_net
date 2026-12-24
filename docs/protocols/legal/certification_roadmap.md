@@ -69,7 +69,7 @@
 
 ### 2.3. Наш профіль проти дозволеного
 
-Наші числа — з дерева: `firmware/common/lora_phy.h` (канал, SF, BW, потужність), [`03_05 §2.1`](../../03_05_Hardware_Symmetric_Crypto_and_Security.md) (airtime, duty cycle), [`02_05 §7`](../../02_05_Queen_Hardware_and_Starlink.md) поз. 12 (антена Королеви «5 dBi Fiberglass collinear omni … зʼєднувач N»; модель для заяви — RAKARG18 + LMR-240 ≤ 0.5 м, ⚖️ 2026-09-26), [`02_01 §5`](../../02_01_Hardware_Architecture_and_BOM.md) (антена Солдата: вимога «≥ −2 dBi», «Носій: ПОРОЖНІЙ»), [`02_03 §9`](../../02_03_BQ25570_MPPT_Nano_Power.md) (каденція Сценарію C).
+Наші числа — з дерева: `firmware/common/lora_phy.h` (канал, SF, BW, потужність), [`03_05 §2.1`](../../03_05_Hardware_Symmetric_Crypto_and_Security.md) (airtime, duty cycle), [`02_05 §7`](../../02_05_Queen_Hardware_and_Starlink.md) поз. 12 (антена Королеви «5 dBi Fiberglass collinear omni … зʼєднувач N»; модель для заяви — RAKARG18 + LMR-240 ≤ 0.5 м, ⚖️ 2026-09-26), [`02_01 §5`](../../02_01_Hardware_Architecture_and_BOM.md) (антена Солдата: вимога «≥ −2 dBi», «Носій: ПОРОЖНІЙ»), [`02_03 §9.6`](../../02_03_BQ25570_MPPT_Nano_Power.md) (каденція Сценарію C).
 
 | Параметр | Наш | Дозволено | Джерело дозволу | Вердикт |
 |---|---|---|---|---|
@@ -190,7 +190,7 @@
 | [`eu_market_entry.md`](eu_market_entry.md) | EU-половина: порядок інструментів, дати, EN 18031-обмеження, класифікація — **посиланням, не копією** |
 | [`nkek_temporary_use_application`](nkek_temporary_use_application.md) | маршрут (б) §3.2 у виконанні: текст заяви за розд. VII п. 4 + пакет питань до НКЕК одним листом; звірка Переліку стандартів (§4 там) |
 | [`03_05 §2.1`](../../03_05_Hardware_Symmetric_Crypto_and_Security.md) | дім PHY-профілю й airtime-таблиці (дзеркало для компілятора — `firmware/common/lora_phy.h`) |
-| [`02_03 §9`](../../02_03_BQ25570_MPPT_Nano_Power.md) | енергетичний дім потужності +14 дБм і каденції (чому не +22) |
+| [`02_03 §9.8`](../../02_03_BQ25570_MPPT_Nano_Power.md) | затверджена потужність +14 дБм і каденція; ціна кадру — §9.6, чому не +22 — §9.5 |
 | [`02_01 §5`](../../02_01_Hardware_Architecture_and_BOM.md) · [`02_05 §7`](../../02_05_Queen_Hardware_and_Starlink.md) | антени Солдата (вимога, деталі немає) і Королеви (5 dBi) |
 | [`export_control_ua.md`](export_control_ua.md) | сусідній UA-режим (подвійне використання) — **інша вісь**, той самий виріб |
 | [`legal_registry.md`](legal_registry.md) | індекс юр-концерну |

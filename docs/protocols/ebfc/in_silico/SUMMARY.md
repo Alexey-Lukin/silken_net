@@ -575,7 +575,8 @@ no FEA, no fabricated numbers where the open literature genuinely does not have 
 
 ## HW.37 — EDLC Endurance-Hours: Temperature + Voltage (script 51, generalized)
 
-Canon home → [`02_03 §12.1`](../../../02_03_BQ25570_MPPT_Nano_Power.md); decision → `00_07` HW.37.
+Home → this section since 2026-12-24: the canon row in `02_03 §12.1` was cut with the EDLC as the node's store (its body —
+tag `pre-02_03-cut-2026-12-24`); decision → `00_07` HW.37.
 
 `02_03 §12.1` justified a 20-year EDLC claim via >500,000 cycles (vendor marketing), but the
 node only does ~99k cycles/20yr — cycle-count is not the binding constraint. Real end-of-life is
@@ -604,14 +605,15 @@ minimum is checked by brute force across the voltage range (`bound_control`), mu
 while the true thermal step is no shallower than 10 K, and below row B's 3.6 V the rows give no voltage credit — so
 at 25 °C no `VBAT_OV` holds 20 yr on it. Decision → `00_07` HW.37.
 The
-cycle-count argument in `02_03 §12.1` is not wrong, only insufficient on its own; both axes now
-stand side by side there. (`kinetics/gusak_degradation.json` → `edlc_endurance_hours`)
+cycle-count argument in `02_03 §12.1` was not wrong, only insufficient on its own; both axes stood
+side by side there until the cut. (`kinetics/gusak_degradation.json` → `edlc_endurance_hours`)
 
 ---
 
 ## HW.37 — Capsule Thermal Envelope vs the EDLC Rating (script 71)
 
-Canon home → [`02_03 §12.1`](../../../02_03_BQ25570_MPPT_Nano_Power.md); decision → `00_07` HW.37.
+Canon home → [`02_03 §12.1`](../../../02_03_BQ25570_MPPT_Nano_Power.md) for the hot bound, the rating and the cold count; the
+aging half left canon on 2026-12-24, and its home is this section. Decision → `00_07` HW.37.
 
 The surviving EDLC (`KR-5R5H474-R`) is rated −25…70 °C, while `02_02 §2.1` gives the capsule
 −40…+85 °C. Script 71 asks the BOUND question — does any hour of thirty Cherkasy years put the
@@ -769,13 +771,13 @@ the lug's load, and the ring's own contraction takes squeeze in the cold (`89` �
 
 ## HW.42 — Does a Second Power Source Contaminate `delta_t`? (script 63)
 
-Canon home → [`02_03 §9`](../../../02_03_BQ25570_MPPT_Nano_Power.md); decision → `00_07` HW.42.
+Canon home → [`02_03 §9.11`](../../../02_03_BQ25570_MPPT_Nano_Power.md); decision → `00_07` HW.42.
 
 Since [E.63], the EDLC recharge interval `delta_t` drives `growth_points` directly — a
 money-minting signal. `HW.21` carried (until the 2026-09-09 verdict below) a checkbox to put a TEG on the SAME
 BQ25570 charging rail as the EBFC; this script supplies the axis "a second power source on the shared rail" that
 the canon's list of what moves `delta_t` (`01_03 §4`) carries. Closed form: `delta_t = E_window / (P·η_boost)`, where
-`E_window` is the EDLC window ON VSTOR at the ratified `VBAT_OV` (`02_03 §8`, doc↔cache-pinned — the
+`E_window` is the EDLC window ON VSTOR at the ratified `VBAT_OV` (`EDLC_WINDOW_VSTOR_J` in `lib/constants.py`, cache-pinned — the
 energy the boost puts in; the post-buck figure is the discharge side and never a charging time),
 swept over auxiliary power P_aux = 10-200 µW (spanning HW.21's own 50-200 µW TEG estimate),
 reported as a 3-way bracket (shared-boost floor / direct-injection ceiling / BQ25570's own
@@ -978,7 +980,7 @@ the hard bound does not cover; and the Davies activity model, although the large
 
 **The question (2026-10-26, [`00_07`](../../../00_07_Action_Plan_Tracker.md) HW.54, leg Р3(б)(2)).** The desk pass left PV on the capsule's dome as the only power candidate without consumables, and only as an estimate: the EDLC carries the node a few days without sun, so the measure is the worst multi-day stretch of winter light — a number the tree did not hold. How large must a cell's effective aperture be for the store never to empty over 1991–2020?
 
-**What is published, and on which side.** A NECESSARY condition per demand: below the effective aperture A_eff = η_pv · T · A the store empties somewhere in the record. The cell enters only through that product, so its efficiency at daylight and the canopy's winter transmittance — the next legs' unknowns — stay inputs. Three demands are printed and none is picked: the Standby sleep target alone, cadence C and the shipped STOP2 sleep at cadence C. Within a demand every other input is a reading at three corners. The favourable one puts each input the specifications bound at the end of the widest band the canon carries that lowers the threshold — the capacitance's +80 % tolerance, VBAT_OV and OK_PROG at their worst-case bands on our 1 % resistors (`02_03 §4.Б`, `§4.Г`), the low end of the wake energy, no leak — and takes the boost at its `§9.1` plateau's top, **0.90**, at any input, because a PV cell's input voltage is not the EBFC's the anchors were read at; the reflected light is the brighter of `79`'s two readings, not the end of a band (brighter ground would lower the threshold). The threshold is rounded down. The store empties at OK_PROG, not at `§8`'s OK_HYST: from a full store the buck stays on down to the falling threshold, so the window to the first outage is the full one `§9.10` uses — **2.8863** J nominal, **6.1467** favourable, **1.3247** adverse. The adverse corner (the capacitance's low tolerance edge with the end-of-life loss, the least efficient boost curve through the EBFC anchors at V_OP 0.5 V, the high end of the wake energy, `§9.3`'s 1 µA leak illustration, the darker reflected light) says how high the same requirement climbs inside those bands. Neither is sufficient.
+**What is published, and on which side.** A NECESSARY condition per demand: below the effective aperture A_eff = η_pv · T · A the store empties somewhere in the record. The cell enters only through that product, so its efficiency at daylight and the canopy's winter transmittance — the next legs' unknowns — stay inputs. Three demands are printed and none is picked: the Standby sleep target alone, cadence C and the shipped STOP2 sleep at cadence C. Within a demand every other input is a reading at three corners. The favourable one puts each input the specifications bound at the end of the widest band the canon carries that lowers the threshold — the capacitance's +80 % tolerance, VBAT_OV and OK_PROG at their worst-case bands on our 1 % resistors (`02_03 §4.Б`, `§4.Г`), the low end of the wake energy, no leak — and takes the boost at its plateau's top, **0.90** (`ETA_BQ_PLATEAU_READING` in `lib/constants.py`, home of the boost readings since `02_03 §9.1` was cut 2026-12-24), at any input, because a PV cell's input voltage is not the EBFC's the anchors were read at; the reflected light is the brighter of `79`'s two readings, not the end of a band (brighter ground would lower the threshold). The threshold is rounded down. The store empties at OK_PROG, not at OK_HYST, where lib's 2.75 J window stops: from a full store the buck stays on down to the falling threshold, so the window to the first outage is the full one — **2.8863** J nominal, **6.1467** favourable, **1.3247** adverse. The adverse corner (the capacitance's low tolerance edge with the end-of-life loss, the least efficient boost curve through the EBFC anchors at V_OP 0.5 V, the high end of the wake energy, the lib's 1 µA leak illustration, the darker reflected light) says how high the same requirement climbs inside those bands. Neither is sufficient.
 
 **Light.** ERA5 at the Cherkasy grid point, hourly; the face is vertical. Open field: the beam on the face plus half the diffuse and half the reflected light, four faces printed (the gateway sets the azimuth, not the sun). Closed stand: two forms, and which one fits a closed stand is not established — the desk's isotropic ½(1 + ρ)·GHI and the beam through the gaps (the open face's light) — with the canopy's T folded into A_eff either way, so the closed stand takes the lower. December's mean daily GHI comes out **651.9** Wh/m² against the desk's PVGIS-SARAH3 636 and NASA POWER 663; the worst 7-day December–January running mean of GHI is **330.5** Wh/m²/day (from 1993-12-25), the median of the season minima **400.5**, over **29** winters — the desk's 331 and 401, within 1 Wh/m²/day. Over November–March the worst single day is **87.0** Wh/m², the worst three days average **159.0**, the worst fortnight **393.1**.
 
@@ -992,7 +994,7 @@ the hard bound does not cover; and the Davies activity model, although the large
 
 The desk's bracket of A_eff on the dome face (6.975 cm²; η_pv 3–5 % ASSUMED, T 0.21–0.55 from Sonohat 2004) is **0.0439–0.1918** cm² under the closed stand and **0.2092–0.3487** in the open. At cadence C the favourable threshold sits 7–10 times below the closed-stand bracket's low end (the isotropic form gives the 7, the beam the 10); the adverse one, **0.103**, sits inside it — the bracket's range below it fails — and below the whole open-field bracket. The record does not rule PV on the dome out; on the adverse readings it rules out the low part of the desk's closed-stand range.
 
-**What binds.** On the favourable readings, weeks of weak light: the store is last full on 1996-11-21 and empty on 1996-12-16 (the isotropic form; on the south face 2012-11-24 → 2012-12-13). On the adverse ones, a 41-hour overcast stretch, 2017-12-01 → 2017-12-03, with no direct beam at all — so every face and both closed-stand forms need the same aperture. Without any light the window carries cadence C **7.57** days on the favourable corner, **3.27** nominal and **0.93** adverse (the Standby sleep alone 17.01 · 7.99 · 1.76; STOP2 at cadence C 4.91 · 2.18 · 0.71; all rounded down). On `§8`'s 2.75 J window with the nominal capacitance and the 1 µA leak illustration — the reading `01_03 §4`'s desk line names — the span is **1.6–3.66** days, not «≈ 1.4–3.6».
+**What binds.** On the favourable readings, weeks of weak light: the store is last full on 1996-11-21 and empty on 1996-12-16 (the isotropic form; on the south face 2012-11-24 → 2012-12-13). On the adverse ones, a 41-hour overcast stretch, 2017-12-01 → 2017-12-03, with no direct beam at all — so every face and both closed-stand forms need the same aperture. Without any light the window carries cadence C **7.57** days on the favourable corner, **3.27** nominal and **0.93** adverse (the Standby sleep alone 17.01 · 7.99 · 1.76; STOP2 at cadence C 4.91 · 2.18 · 0.71; all rounded down). On lib's 2.75 J window (`EDLC_WINDOW_VSTOR_J`) with the nominal capacitance and the 1 µA leak illustration — the reading `01_03 §4`'s desk line names — the span is **1.6–3.66** days, not «≈ 1.4–3.6».
 
 **The threshold the winter measurement is read against (2026-10-27, before the data — [`00_07`](../../../00_07_Action_Plan_Tracker.md) HW.54, leg Р3(б)(4)).** The field sheet [`stem_face_winter_light`](../stem_face_winter_light.md) measures R, the ratio of the light on a vertical stem face at the anchor's height to an open horizontal's. Read as G = R·GHI, the canopy's T, the face's geometry and its horizon sit inside R, so the effective aperture is η·A with A the outer dome face — an upper bound on a cell's area, not a cell the dome holds: the cell sits inside the capsule behind a window, and the radome's flat crown is only Ø19.8 mm (3.08 cm²) before any glue land; a smaller cell raises R in inverse proportion to its area, and the packaged cells and die strings that fit there need more R on the adverse corner than its diffuse-only stretch gives even in the open (`01_03 §4` ⊕; the per-area thresholds and that bound are in the cache's `measured_form_r`). The harvest depends on η·A·R alone (the boost read in power, as everywhere in this model), so one bisection on GHI per lane gives the R below which the store empties at any η — a necessary condition, rounded down, R taken constant over the record — here at the two ends of the efficiency bracket `01_03 §4` carries: 3 % (a-Si's low end) and 8 % (a good c-Si cell's top, which that source reaches at 5 % of open light; at the few per cent of open light the favourable and nominal rows sit at, it gives c-Si at most 5 %, so there the 8 % column is an optimistic pairing):
 
@@ -1006,7 +1008,7 @@ At cadence C the binding stretches on this form run inside the sheet's window, t
 
 **Controls.** Each says in the script what it can and cannot catch: the store's recurrence against closed forms without harvest and after blinding hours (its ceiling), the harvest arm against a closed form on a constant field, the vector against a scalar boost curve, `79`'s sun and clock gates, the faces' orientation at the winter solstice, December's GHI against the desk's sources, the desk's 7-day number, monotone outages around every threshold.
 
-**What it cannot see.** Snow, rime and dirt on the dome, and the dome's optics (PEEK has no optical path — PV is a radome change); the cell's temperature and its efficiency's dependence on light; the boost's dependence on its input voltage (the `§9.1` anchors are an EBFC's; a PV cell sits near its own MPP); the capacitance and the leak at frost, which the leg asks for and `§12.1` does not rate; what follows an outage — the hysteresis, the warm-up cost, a cold start below 0 °C; the canon's state-dependent winter mode (`§9.8`); winter light under a canopy on a vertical face; the canopy's own ground light (the reflected ends are open-field ones, neither an extreme); a winter worse than the record's worst.
+**What it cannot see.** Snow, rime and dirt on the dome, and the dome's optics (PEEK has no optical path — PV is a radome change); the cell's temperature and its efficiency's dependence on light; the boost's dependence on its input voltage (the lib's anchors are an EBFC's; a PV cell sits near its own MPP); the capacitance and the leak at frost, which the leg asks for and `§12.1` does not rate; what follows an outage — the hysteresis, the warm-up cost, a cold start below 0 °C; a state-dependent winter mode, TX only above a higher threshold; winter light under a canopy on a vertical face; the canopy's own ground light (the reflected ends are open-field ones, neither an extreme); a winter worse than the record's worst.
 
 ## HW.54 — How Much Does a Dark PV Window in the Dome Heat the Capsule and the Cambium? (script 111)
 

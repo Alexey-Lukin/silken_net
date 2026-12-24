@@ -49,8 +49,8 @@ TWO CASES — keep them apart:
   (b) SHADED — no direct beam, open-sky diffuse only: an UPPER bound on the under-crown case the leg names
       (a crown also cuts most of the diffuse).
 
-SECOND OUTPUT — the temperature the EDLC AGES at. 02_03 §12.1 prices the EDLC life at two reference points,
-10 °C and 25 °C (00_07 HW.37/HW.7). The rate that matters is the vendor's doubling rule, rate ∝ 2^(T/10),
+SECOND OUTPUT — the temperature the EDLC AGES at. SUMMARY §HW.37 prices the EDLC life at two reference points (02_03
+§12.1 did until 2026-12-24, tag pre-02_03-cut-2026-12-24), 10 °C and 25 °C (00_07 HW.37/HW.7). The rate that matters is the vendor's doubling rule, rate ∝ 2^(T/10),
 averaged over the hours, so the equivalent constant temperature is T_eff = 10·log2⟨2^(T/10)⟩ — the same
 construction as `51`'s Arrhenius-effective field temperature, with the vendor's rule in place of a fixed Ea.
 Life at T_eff comes from `51`'s own kernel and readings (`readings_years`, both datasheet Life rows), imported, never re-implemented.

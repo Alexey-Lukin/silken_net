@@ -1650,8 +1650,8 @@ def test_delta_t_aux_power_cache_on_ratified_window():
     every absolute delta_t still carry the old one); (b) an absolute delta_t that is not the VSTOR
     window over P·η — e.g. the post-buck window back in the charging role, where η_buck does not
     act; (c) a percentage shift that stops being its window-FREE closed form — HW.42's verdict rests
-    on the shift not depending on the window. Does NOT catch: canon stating a different window
-    (`test_doc_cache_sync`, the `02_03 §8` rows), nor which floor — VBAT_OK ON or OFF — canon should use.
+    on the shift not depending on the window. Does NOT catch: a doc quoting a different window (canon's own row,
+    `02_03 §8`, left with the cut of 2026-12-24, and its pin with it), nor which floor — VBAT_OK ON or OFF — is right.
     """
     import sys
     sys.path.insert(0, str(REPO / "tools/in_silico"))

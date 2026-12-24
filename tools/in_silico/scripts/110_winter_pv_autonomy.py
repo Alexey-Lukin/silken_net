@@ -11,6 +11,9 @@ worst MULTI-DAY stretch of light — a number the tree did not hold (the collect
 script holds it (and reproduces the desk's horizontal number, control 8), and turns it into the requirement the next
 legs need: the effective aperture below which no cell on the dome can carry the node through the record.
 
+⚠️ 2026-12-24: the 02_03 bodies cited below — §8, §9.1, §9.3, §9.8's winter mode, §9.10's budget — were cut in place
+(tag pre-02_03-cut-2026-12-24); their numbers live in lib/constants.py, §4.Б, §4.Г, §9.4 and §12.1 stand.
+
 WHAT IS PUBLISHED, AND WHICH SIDE IT STANDS ON. A NECESSARY condition, per DEMAND. The cell enters only through its
 EFFECTIVE APERTURE A_eff = η_pv · T · A (cm²) — its efficiency at daylight, the canopy's transmittance, its area — so
 the unknowns the next legs ask (η at 1–15 W/m², winter light on a vertical face under the canopy) stay inputs. The

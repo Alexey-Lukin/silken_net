@@ -772,45 +772,20 @@ CHECKS += [
     # because a bracket quoted as its middle is exactly how that drift read. It is the 40 °C ISOTHERM,
     # which the protocol itself is since 2026-09-24 (⚖️ founder, 01_02 §2 «Концепція»; the earlier
     # 20–40 °C cycle never had a computed equivalence).
-    # EDLC life at the RATIFIED VBAT_OV (HW.37, 02_03 §12.1): the two UNSOURCED readings (0.4 · 0.2 V per part)
-    # the canon row still quotes, all four ends; since 2026-11-07 the vendor-grounded lower bound is pinned below.
-    (
-        "EDLC life @ 10 °C, ratified VBAT_OV, unsourced 0.4 V/part → gusak_degradation.json §edlc_endurance_hours",
-        "docs/02_03_BQ25570_MPPT_Nano_Power.md", rf"\*\*{N}–[\d.]+ року @ 10 °C\*\*",
-        "kinetics/gusak_degradation.json", lambda d: d["edlc_endurance_hours"]["Eaton_KR-5R5H474-R"]["ratified_vbat_ov"]["10.0"]["unsourced_0v4_part_yr"], 0.05,
-    ),
-    (
-        "EDLC life @ 10 °C, ratified VBAT_OV, unsourced 0.2 V/part → gusak_degradation.json §edlc_endurance_hours",
-        "docs/02_03_BQ25570_MPPT_Nano_Power.md", rf"\*\*[\d.]+–{N} року @ 10 °C\*\*",
-        "kinetics/gusak_degradation.json", lambda d: d["edlc_endurance_hours"]["Eaton_KR-5R5H474-R"]["ratified_vbat_ov"]["10.0"]["unsourced_0v2_part_yr"], 0.05,
-    ),
-    (
-        "EDLC life @ 25 °C, ratified VBAT_OV, unsourced 0.4 V/part → gusak_degradation.json §edlc_endurance_hours",
-        "docs/02_03_BQ25570_MPPT_Nano_Power.md", rf"\*\*{N}–[\d.]+ року @ 25 °C\*\*",
-        "kinetics/gusak_degradation.json", lambda d: d["edlc_endurance_hours"]["Eaton_KR-5R5H474-R"]["ratified_vbat_ov"]["25.0"]["unsourced_0v4_part_yr"], 0.05,
-    ),
-    (
-        "EDLC life @ 25 °C, ratified VBAT_OV, unsourced 0.2 V/part → gusak_degradation.json §edlc_endurance_hours",
-        "docs/02_03_BQ25570_MPPT_Nano_Power.md", rf"\*\*[\d.]+–{N} року @ 25 °C\*\*",
-        "kinetics/gusak_degradation.json", lambda d: d["edlc_endurance_hours"]["Eaton_KR-5R5H474-R"]["ratified_vbat_ov"]["25.0"]["unsourced_0v2_part_yr"], 0.05,
-    ),
-    # The vendor-grounded LOWER bound (both datasheet Life rows under PS-5006's text rule, 2026-11-07) and the
-    # VBAT_OV that holds 20 years on it — the numbers the derate re-submission stands on.
-    (
-        "EDLC lower bound @ 10 °C, ratified VBAT_OV → gusak_degradation.json §two_row_bound",
-        "docs/02_03_BQ25570_MPPT_Nano_Power.md", rf"\*\*{N} року @ 10 °C\*\* і \*\*[\d.]+ року @ 25 °C\*\*, а 20 років на ній",
-        "kinetics/gusak_degradation.json", lambda d: d["edlc_endurance_hours"]["Eaton_KR-5R5H474-R"]["ratified_vbat_ov"]["10.0"]["two_row_bound_yr"], 0.05,
-    ),
-    (
-        "EDLC lower bound @ 25 °C, ratified VBAT_OV → gusak_degradation.json §two_row_bound",
-        "docs/02_03_BQ25570_MPPT_Nano_Power.md", rf"\*\*[\d.]+ року @ 10 °C\*\* і \*\*{N} року @ 25 °C\*\*, а 20 років на ній",
-        "kinetics/gusak_degradation.json", lambda d: d["edlc_endurance_hours"]["Eaton_KR-5R5H474-R"]["ratified_vbat_ov"]["25.0"]["two_row_bound_yr"], 0.05,
-    ),
-    (
-        "VBAT_OV for 20 yr @ 10 °C on the lower bound → gusak_degradation.json §vbat_ov_for_service_life",
-        "docs/02_03_BQ25570_MPPT_Nano_Power.md", rf"дає лише\s+`VBAT_OV` ≤ \*\*{N} В\*\*",
-        "kinetics/gusak_degradation.json", lambda d: d["edlc_endurance_hours"]["Eaton_KR-5R5H474-R"]["vbat_ov_for_service_life"]["10.0"]["two_row_bound"], 0.0005,
-    ),
+    # EDLC life at the RATIFIED VBAT_OV (HW.37): the two UNSOURCED readings (0.4 · 0.2 V per part), all four ends. The canon
+    # row 02_03 §12.1 left with the cut of 2026-12-24 (tag pre-02_03-cut-2026-12-24); the numbers stay in 51's row of
+    # PIPELINE_STATUS, so the pins read that row. The vendor-grounded lower bound is pinned in SUMMARY, below.
+    *[(
+        f"PIPELINE_STATUS · EDLC life @ {t_c} °C, ratified VBAT_OV, unsourced {v} V/part → gusak_degradation.json §edlc_endurance_hours",
+        PIPELINE, r"4\.822 V point \(2026-09-25\): " + pat + r" \(0\.4–0\.2 V, unsourced\)",
+        "kinetics/gusak_degradation.json",
+        lambda d, t_c=t_c, key=key: d["edlc_endurance_hours"]["Eaton_KR-5R5H474-R"]["ratified_vbat_ov"][f"{t_c}.0"][key], 0.05,
+    ) for t_c, v, key, pat in (
+        (10, "0.4", "unsourced_0v4_part_yr", rf"{N}–[\d.]+ yr @10°C · [\d.]+–[\d.]+ yr @25°C"),
+        (10, "0.2", "unsourced_0v2_part_yr", rf"[\d.]+–{N} yr @10°C · [\d.]+–[\d.]+ yr @25°C"),
+        (25, "0.4", "unsourced_0v4_part_yr", rf"[\d.]+–[\d.]+ yr @10°C · {N}–[\d.]+ yr @25°C"),
+        (25, "0.2", "unsourced_0v2_part_yr", rf"[\d.]+–[\d.]+ yr @10°C · [\d.]+–{N} yr @25°C"),
+    )],
     (
         "SUMMARY · VBAT_OV for 20 yr @ 10 °C on the lower bound → gusak_degradation.json",
         SUMMARY, rf"lower bound \(both rows, PS-5006 text 2×/10°C\): ≤ {N} V",
@@ -840,19 +815,6 @@ CHECKS += [
         "SUMMARY · Figure-1 slope @ 10 °C → gusak_degradation.json",
         SUMMARY, rf"same rows give {N} yr @ 10°C",
         "kinetics/gusak_degradation.json", lambda d: d["edlc_endurance_hours"]["Eaton_KR-5R5H474-R"]["ratified_vbat_ov"]["10.0"]["two_row_fig1_slope_yr"], 0.05,
-    ),
-    # EDLC window at the ratified VBAT_OV (HW.37 → HW.42): `02_03 §8` is the window's home and script 63
-    # divides it (history: `test_delta_t_aux_power_cache_on_ratified_window`). Both §8 rows are pinned,
-    # because they carry two ROLES — VSTOR = charging, post-buck = discharge.
-    (
-        "EDLC window on VSTOR @ ratified VBAT_OV (canon 02_03 §8 → script 63 premise: re-run 63 on a window change)",
-        "docs/02_03_BQ25570_MPPT_Nano_Power.md", rf"\*\*Енергія робочого вікна \(на VSTOR, 3\.4В→VBAT_OV\)\*\* \| \*\*{N} Дж\*\*",
-        "kinetics/delta_t_aux_power_sensitivity.json", lambda d: d["constants"]["E_window_vstor_J"], 0.006,
-    ),
-    (
-        "EDLC usable window after buck @ ratified VBAT_OV (canon 02_03 §8 → script 63 premise: re-run 63 on a window change)",
-        "docs/02_03_BQ25570_MPPT_Nano_Power.md", rf"\*\*Корисна енергія на VOUT після Buck @ η=0\.88\*\* \| \*\*≈ {N} Дж\*\*",
-        "kinetics/delta_t_aux_power_sensitivity.json", lambda d: d["constants"]["E_window_usable_J"], 0.006,
     ),
     (
         "Arrhenius-effective T_field, Ea low end → gusak_degradation.json §arrhenius_field_temperature",
@@ -1176,9 +1138,10 @@ _LMC_SUM = lambda d: d["summary"]  # noqa: E731
 
 
 # ── HW.37 capsule thermal envelope (script 71) — canon 02_03 §12.1 and SUMMARY §HW.37 ──
-# Every number of both tables and of the canon paragraph is pinned: the canon quotes the hot bound, the
-# margin a dark finish keeps, the aging temperature and the life at it, and the cold count — and the
-# rating ITSELF is a canon premise the cache mirrors (via lib/constants.py), so a canon edit re-runs 71.
+# Every number of both tables and of the canon paragraph is pinned: the canon quotes the hot bound, the margin a dark
+# finish keeps and the cold count — and the rating ITSELF is a canon premise the cache mirrors (via lib/constants.py), so
+# a canon edit re-runs 71. The aging temperature and the EDLC's life at it left canon with the cut of 2026-12-24 (tag
+# pre-02_03-cut-2026-12-24): SUMMARY is their home and carries their pins.
 POWER = "docs/02_03_BQ25570_MPPT_Nano_Power.md"
 THERMAL = "thermal/capsule_envelope.json"
 
@@ -1225,42 +1188,6 @@ CHECKS += [
      POWER, rf"повітря було нижче −25 °C \*\*{N} години\*\*", THERMAL, lambda d: d["cold_hours_below_edlc_floor"]["hours"], 0.5),
     ("HW.37 · 02_03 coldest air hour → capsule_envelope.json",
      POWER, rf"9 днів, мінімум {N} °C\)", THERMAL, lambda d: d["cold_hours_below_edlc_floor"]["coldest_air_c"], 0.05),
-    ("HW.37 · 02_03 aging T_eff in open air → capsule_envelope.json",
-     POWER, rf"— \*\*{N} °C\*\* у повітрі", THERMAL, lambda d: d["aging"]["air"]["t_eff_c"], 0.05),
-    ("HW.37 · 02_03 aging T_eff shaded, low end → capsule_envelope.json",
-     POWER, rf"під радомом \*\*{N}–[\d.]+ °C\*\* у тіні", THERMAL, _aging_span("shaded", "t_eff_c", min), 0.05),
-    ("HW.37 · 02_03 aging T_eff shaded, high end → capsule_envelope.json",
-     POWER, rf"під радомом \*\*[\d.]+–{N} °C\*\* у тіні", THERMAL, _aging_span("shaded", "t_eff_c", max), 0.05),
-    ("HW.37 · 02_03 aging T_eff sunlit, low end → capsule_envelope.json",
-     POWER, rf"у тіні й \*\*{N}–[\d.]+ °C\*\* на сонці", THERMAL, _aging_span("sunlit", "t_eff_c", min), 0.05),
-    ("HW.37 · 02_03 aging T_eff sunlit, high end → capsule_envelope.json",
-     POWER, rf"у тіні й \*\*[\d.]+–{N} °C\*\* на сонці", THERMAL, _aging_span("sunlit", "t_eff_c", max), 0.05),
-    ("HW.37 · 02_03 life in open air, unsourced 0.4 V/part → capsule_envelope.json",
-     POWER, rf"\(⊕ 2026-11-03: \*\*{N}\*\*–[\d.]+ на сирому T_eff", THERMAL,     # the measurement appended to the derate verdict keeps its 19.1 (00_05 §7)
-     lambda d: d["aging"]["air"]["life_at_ratified_vbat_ov"]["unsourced_0v4_part_yr"], 0.05),
-    ("HW.37 · 02_03 life in open air, unsourced 0.2 V/part → capsule_envelope.json",
-     POWER, rf"строк у повітрі — \*\*[\d.]+–{N} року\*\*", THERMAL,
-     lambda d: d["aging"]["air"]["life_at_ratified_vbat_ov"]["unsourced_0v2_part_yr"], 0.05),
-    ("HW.37 · 02_03 lower bound in open air → capsule_envelope.json",
-     POWER, rf"Нижня межа з обох рядків паспорта — \*\*{N} року\*\* в повітрі", THERMAL,
-     lambda d: d["aging"]["air"]["life_at_ratified_vbat_ov"]["two_row_bound_yr"], 0.05),
-    ("HW.37 · 02_03 lower bound shaded α 0.5, low → capsule_envelope.json",
-     POWER, rf"в повітрі, \*\*{N}–[\d.]+\*\* у тіні", THERMAL, _aging_span("shaded_alpha0.50", "two_row_bound_yr", min), 0.05),
-    ("HW.37 · 02_03 lower bound shaded α 0.5, high → capsule_envelope.json",
-     POWER, rf"в повітрі, \*\*[\d.]+–{N}\*\* у тіні", THERMAL, _aging_span("shaded_alpha0.50", "two_row_bound_yr", max), 0.05),
-    ("HW.37 · 02_03 lower bound sunlit α 0.5, low → capsule_envelope.json",
-     POWER, rf"у тіні й\s+\*\*{N}–[\d.]+\*\* на сонці під радомом", THERMAL, _aging_span("sunlit_alpha0.50", "two_row_bound_yr", min), 0.05),
-    ("HW.37 · 02_03 lower bound sunlit α 0.5, high → capsule_envelope.json",
-     POWER, rf"у тіні й\s+\*\*[\d.]+–{N}\*\* на сонці під радомом", THERMAL, _aging_span("sunlit_alpha0.50", "two_row_bound_yr", max), 0.05),
-    ("HW.37 · 02_03 VBAT_OV for 20 yr on the bound, open air → capsule_envelope.json",
-     POWER, rf"мав би стати ≤ \*\*{N} В\*\* у повітрі", THERMAL,
-     lambda d: d["aging"]["air"]["vbat_ov_for_service_life_v"]["two_row_bound"], 0.005),
-    ("HW.37 · 02_03 Figure-1 slope, α ≤ 0.5 and air, low → capsule_envelope.json",
-     POWER, rf"рядки дають \*\*{N}–[\d.]+\*\* року в повітрі", THERMAL,
-     lambda d: min(r["life_at_ratified_vbat_ov"]["two_row_fig1_slope_yr"] for k, r in d["aging"].items() if k == "air" or "alpha0.50" in k), 0.05),
-    ("HW.37 · 02_03 Figure-1 slope, α ≤ 0.5 and air, high → capsule_envelope.json",
-     POWER, rf"рядки дають \*\*[\d.]+–{N}\*\* року в повітрі", THERMAL,
-     lambda d: max(r["life_at_ratified_vbat_ov"]["two_row_fig1_slope_yr"] for k, r in d["aging"].items() if k == "air" or "alpha0.50" in k), 0.05),
     ("HW.37 · SUMMARY VBAT_OV for 20 yr on the bound, every case → capsule_envelope.json",
      SUMMARY, rf"needs `VBAT_OV` ≤ {N}–[\d.]+ V where any voltage can", THERMAL,
      lambda d: min(r["vbat_ov_for_service_life_v"]["two_row_bound"] for r in d["aging"].values() if r["vbat_ov_for_service_life_v"]["two_row_bound"] is not None), 0.005),
@@ -1852,29 +1779,6 @@ def test_beech_read_off_error_mirrors_67():
     assert _to_float(k[0]) == err["K_mg_l"]
     assert _to_float(ph[0]) == err["pH"]
     assert _to_float(ca_k[0]) == err["Ca_mg_l"] == err["K_mg_l"]
-
-
-def test_power_chain_constants_mirror_02_03():
-    """The lib mirrors of 02_03 §9.1/§9.3 that `110` and `63` read still say what 02_03 says: the boost η table and its
-    read error, the low-current η reading and the table's V_OP, the STOP2 sleep drain and the EDLC-leak example — the
-    literals read from the SOURCE (`_literal_in_code`), the η table imported because it is built from ETA_BQ. CAN catch: an edit to only one side of a mirror. CANNOT judge whether
-    02_03's readings are right."""
-    text = doc(POWER)
-    lo, hi = (round(100 * x) for x in _literal_in_code("ETA_BQ_10UA_READING"))
-    assert f"~{lo}-{hi}% на 10 µA" in text, "02_03 §9.1's low-current reading moved — re-mirror lib ETA_BQ_10UA_READING"
-    assert f"V_OP={round(1000 * _literal_in_code('V_OP_02_03_TABLE'))} мВ" in text, "02_03 §9.1's table V_OP moved"
-    p_sleep = _literal_in_code("P_SLEEP_VSTOR_STOP2")
-    assert f"= 7.06 + 2.20 = {p_sleep * 1e6:.2f} µW" in text, "02_03 §9.3's STOP2 drain moved — re-mirror lib"
-    p_leak = _literal_in_code("P_EDLC_LEAK_1UA_ILLUSTRATION")
-    assert f"+1 мкА на 4.5 В = +{p_leak * 1e6:.1f} мкВт" in text, "02_03 §9.3's EDLC example moved — re-mirror lib"
-    import sys
-    sys.path.insert(0, str(REPO / "tools/in_silico"))
-    from lib.constants import ETA_BOOST_TABLE_UW  # built from ETA_BQ, not a literal — imported, as before
-    for p_uw, eta in ETA_BOOST_TABLE_UW:
-        assert re.search(rf"(?m)^\| P_EBFC={p_uw:g} µW[^|]*\| ~\d+ µA \| \**~{eta:.2f}\** \|$", text), \
-            f"02_03 §9.1 η row {p_uw} moved — re-mirror lib ETA_BOOST_TABLE_UW"
-    err = round(100 * _literal_in_code("ETA_TABLE_READ_ERROR"))
-    assert f"порядку ±10-{err} в.п." in text, "02_03 §9.1's read error moved — re-mirror lib ETA_TABLE_READ_ERROR"
 
 
 def test_e63_premise_constants_mirror_02_03():
@@ -4135,8 +4039,6 @@ def test_winter_pv_prose_claims_hold():
         C_EDLC_EOL_DROP,
         C_EDLC_TOLERANCE_HIGH,
         C_EDLC_TOLERANCE_LOW,
-        ETA_BQ_PLATEAU_READING,
-        I_ETA_10UA,
         VBAT_OK_OFF_V,
         VBAT_OK_OFF_WORST_CASE_V,
         VBAT_OV_WORST_CASE_V,
@@ -4144,9 +4046,6 @@ def test_winter_pv_prose_claims_hold():
     text = doc(POWER)
     assert f"−{round(100 * C_EDLC_TOLERANCE_LOW)} %…+{round(100 * C_EDLC_TOLERANCE_HIGH)} %" in text, "02_03 §12.1 tolerance moved"
     assert f"EOL ΔC {round(100 * C_EDLC_EOL_DROP)} %" in text, "02_03 §12.1's end-of-life loss moved — re-mirror lib"
-    lo, hi = (round(100 * x) for x in ETA_BQ_PLATEAU_READING)
-    assert f"плато {lo}-{hi}% лише від ~1 мА" in text, "02_03 §9.1's plateau moved — re-mirror lib ETA_BQ_PLATEAU_READING"
-    assert f"на {I_ETA_10UA:g} µA" in text, "02_03 §9.1's low-current anchor moved — re-mirror lib I_ETA_10UA"
     assert f"**{VBAT_OV_WORST_CASE_V[0]} … {VBAT_OV_WORST_CASE_V[1]} В**" in text, "02_03 §4.Б's VBAT_OV band moved"
     assert f"**{VBAT_OK_OFF_WORST_CASE_V[0]} … {VBAT_OK_OFF_WORST_CASE_V[1]:.3f} В**" in text, "02_03 §4.Г's OK_PROG band moved"
     assert f"OK_PROG = 1.21 × (1 + 8.25/4.75)          = {VBAT_OK_OFF_V:.3f} В ✓" in text, "02_03 §4.Г's OK_PROG moved"
@@ -6983,23 +6882,12 @@ CHECKS += [
                             *_cyd_range("south", rf"{_CYD_R} \| ", "south_face_total_kept"))],
 ]
 
-# Kept numbers whose cache has ALREADY moved: the dated ⊕ beside each took the live pin over, so these rows carry no
-# resolver of their own — the registry below gives them a frozen one (an unregistered row here fails loudly).
-CHECKS += [
-    ("HW.37 · 02_03 life in open air, unsourced 0.4 V/part, the 2026-09-26 number → capsule_envelope.json",
-     POWER, rf"строк у повітрі — \*\*{N}–[\d.]+ року\*\* \(⊕ 2026-11-03: ", THERMAL, None, 0.05),
-]
-
 # label → the number the preserved form carries (as ratified, or as its dated ⊕ wrote it). A re-run that moves one
 # of these: keep the entry, map its label in `_PRESERVED_WITHOUT_LIVE` to the row of the dated ⊕ you append beside
 # the form, and give THAT ⊕ its own row and its own entry here.
 # ⚠️ Not every pin on a preserved form is registered yet (00_07 DOC-T.131, the preserved-forms pins leg) — a row outside this table still reads the
 # live cache, and its drift message names the same remedy; register it here the day it is touched.
 _PRESERVED_AT = {
-    # the measurement of 2026-09-26 appended to the derate verdict, 02_03 §12.1, and its ⊕ 2026-11-03 mark
-    "HW.37 · 02_03 life in open air, unsourced 0.2 V/part → capsule_envelope.json": 62.0,
-    "HW.37 · 02_03 life in open air, unsourced 0.4 V/part → capsule_envelope.json": 19.2,
-    "HW.37 · 02_03 life in open air, unsourced 0.4 V/part, the 2026-09-26 number → capsule_envelope.json": 19.1,
     # 01_03 §4 ⊕ (в) 2026-11-01 — the read's share on 114's convention of then (N the max over both lanes), and the
     # dated ⊕ 2026-11-16 beside it that carries N from the verdict lane
     "dendrometer canon read share → 114": 0.58,
@@ -7008,8 +6896,6 @@ _PRESERVED_AT = {
 # kept label → the label of the dated ⊕ row beside it that took the live pin over. Mapping to an heir — not a bare
 # set — is the point: dropping a live half without naming the row that now reads the cache would silence the gate.
 _PRESERVED_WITHOUT_LIVE = {
-    "HW.37 · 02_03 life in open air, unsourced 0.4 V/part, the 2026-09-26 number → capsule_envelope.json":
-        "HW.37 · 02_03 life in open air, unsourced 0.4 V/part → capsule_envelope.json",
     "dendrometer canon read share → 114": "dendrometer canon read share, the ⊕ 2026-11-16 → 114",
 }
 CHECKS += [

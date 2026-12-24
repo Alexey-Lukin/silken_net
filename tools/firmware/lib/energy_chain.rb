@@ -16,7 +16,7 @@ module SilkenEnergyChain
 
   # Сон-стік із VSTOR (µW): buck-гілка (STM32 у STOP2, через ККД idle-buck)
   # плюс ПРЯМА квієсцентна гілка BQ25570, що живиться з VSTOR без buck'а.
-  # Відтворює 02_03 §9.3 крок-у-крок.
+  # Канон друкує той самий розклад для точки C — блок під Сценарієм C, 02_03 §9.6.
   def sleep_drain_uw(i_stm32_sleep_na:, v_out:, eta_buck_sleep:, i_bq_quiescent_na:, v_vstor_avg:)
     p_stm32_sleep_uw = (i_stm32_sleep_na / 1000.0) * v_out
     p_drawn_from_vstor_uw = p_stm32_sleep_uw / eta_buck_sleep

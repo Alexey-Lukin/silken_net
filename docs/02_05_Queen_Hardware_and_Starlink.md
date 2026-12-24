@@ -26,7 +26,7 @@
 
 | Ресурс | Зв'язок |
 |---|---|
-| [`02_03` — BQ25570 MPPT Nano Power](02_03_BQ25570_MPPT_Nano_Power) | MPPT (живлення, cold-start) + EDLC суперконденсатор-буфер (§12) |
+| [`02_03` — BQ25570 MPPT Nano Power](02_03_BQ25570_MPPT_Nano_Power) | Каденція кадрів Солдата (§9.6), холодний край повітря в Черкасах (§12.1), ступені розвʼязки на шині (§6.2) |
 | [`03_02` — Queen Gateway Firmware](03_02_Queen_Gateway_Firmware) | Прошивка Королеви (CIFO, OTA, AT) |
 | [`03_05` — Hardware Symmetric Crypto and Security](03_05_Hardware_Symmetric_Crypto_and_Security) | Аудит безпеки (ECB/CBC, ключі) |
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | Бізнес-логіка (gateway telemetry) |
@@ -362,7 +362,7 @@ ESR-крок:  2 A × 9.4 mΩ ≈ 19 mV   ·   0.6 A × 9.4 mΩ ≈ 6 mV
 - ❌ Bulk cap далі ніж 15 мм від модему — паразитна індуктивність доріжки (~10 нГн/см) формує LC-tank, що дзвенить на спадаючому фронті
 - ❌ Економія на C_RF — без 33 pF cap RF-burst антени потрапляє назад у VBAT та збиває MCU UART (виглядає як «AT command no response»)
 
-> **Cross-ref:** ці п'ять компонентів — у BOM §7 (поз.17–20). Опора — SIMCom «SIM7070 Series Hardware Design» V1.05 §3.1–§3.1.1 (Power Supply · Power Supply Design Guide; Fig. 6 — три полярні 100 µF + 1 µF + 100 nF, ферит FB101 і TVS зі списку Table 8) та принцип tiered-decoupling [`02_03 §6.3`](02_03_BQ25570_MPPT_Nano_Power). Ферит і TVS із Fig. 6 — BOM §7 поз. 21–22 (⚖️ 2026-09-28, врізка про DC-DC поз. 9 вище).
+> **Cross-ref:** ці п'ять компонентів — у BOM §7 (поз.17–20). Опора — SIMCom «SIM7070 Series Hardware Design» V1.05 §3.1–§3.1.1 (Power Supply · Power Supply Design Guide; Fig. 6 — три полярні 100 µF + 1 µF + 100 nF, ферит FB101 і TVS зі списку Table 8) та принцип tiered-decoupling [`02_03 §6.2`](02_03_BQ25570_MPPT_Nano_Power). Ферит і TVS із Fig. 6 — BOM §7 поз. 21–22 (⚖️ 2026-09-28, врізка про DC-DC поз. 9 вище).
 
 ---
 

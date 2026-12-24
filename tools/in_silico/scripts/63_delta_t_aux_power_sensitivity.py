@@ -54,9 +54,9 @@ neither that topology nor HW.42's rail-split (v):
     Flagged EXTRAPOLATED wherever P_gen+P_aux exceeds the table's 100 uW top point.
 
 The window is DERIVED in `lib/constants.py` from C and the two thresholds — one truth, so a
-moved VBAT_OV reaches it. Its controls live where they can fail: `test_doc_cache_sync` pins
-the cached window to `02_03 §8` (canon ⟷ machine), `test_cache_integrity` pins the cache to
-the constants and every absolute delta_t to E_window/(P·eta). Re-deriving the same formula
+moved VBAT_OV reaches it. Its control lives where it can fail: `test_cache_integrity` pins the cache to
+the constants and every absolute delta_t to E_window/(P·eta). (The `02_03` bodies cited here — §8, §9.1, §9.2, §9.8's
+winter, §12.2–§12.3 — left canon on 2026-12-24, tag pre-02_03-cut-2026-12-24; the numbers live in the lib.) Re-deriving the same formula
 here would be an identity, not a check (in-silico §When Modifying #8), so the script prints
 the derivation and asserts nothing about it.
 

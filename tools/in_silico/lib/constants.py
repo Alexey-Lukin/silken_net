@@ -80,8 +80,10 @@ A_ELECTRODE = 2.0            # cm² — ONE face of the Ø16×1 mm Ti-coin COUPO
 # 30-60×: the CAD `SpecificSurface` proxy puts it at 65-123 cm² depending on topology.
 # So every ABSOLUTE number derived from this constant is a coupon prediction, and the
 # Stage-2 coin is exactly what it is meant to be compared against. [E.63, 2026-09-11]
-ETA_BQ = 0.68                 # BQ25570 boost efficiency at P_EBFC≈15 µW — mirror of
-# docs/02_03 §9.1 table (source of truth; edit there, not here). [HW.47, 2026-09-09]
+ETA_BQ = 0.68                 # BQ25570 boost efficiency at P_EBFC≈15 µW. [HW.47, 2026-09-09]
+# ⚠️ 2026-12-24 — docs/02_03 was cut in place with the BQ25570 tract (DOC-T.131; bodies — tag pre-02_03-cut-2026-12-24). It no longer
+# carries the boost η readings, the STOP2 drain and leak example, the winter figures and the 2.75 J window, so for those
+# literals THIS file is the home. Still mirrored, edit there first: §1.1 · §4.Б · §4.Г · §9.4 · §9.6 Scenario C · §12.1.
 # 0.85 was an unvalidated orphan value with no table/citation; SLUSBH2G Figures 6-7
 # (Charger Efficiency vs Input Current, VIN=0.5V/0.2V) put I_IN≈15-46µA solidly on the
 # steep low-current rise of the curve — eyeball range ~45-80% across the plotted VSTOR
@@ -95,7 +97,7 @@ ETA_BQ = 0.68                 # BQ25570 boost efficiency at P_EBFC≈15 µW — 
 # ── BQ25570 cold-start thresholds — MIRRORS of 02_03 §1.1 (SLUSBH2G §6.5); edit there, not here.
 # They were the Stage-2 coin ACCEPTANCE gates (01_03 §3.5); the coin and the scripts that read them left with Б1 and Б2,
 # and only the canon mirror test reads them now. The R_int ceiling
-# R_int ≤ (V_OC − VIN(CS)) × VIN(CS) / PIN(CS) is derived in 02_03 §1.5. VIN(CS) has no MIN column,
+# R_int ≤ (V_OC − VIN(CS)) × VIN(CS) / PIN(CS) was derived in 02_03 §1.5 (tag pre-02_03-cut-2026-12-24). VIN(CS) has no MIN column,
 # so MAX is the guaranteed threshold — the V_OC gate is ratified on it (⚖️ founder 2026-09-27). ──
 BQ25570_VIN_CS_TYP_MV = 600.0    # mV
 BQ25570_VIN_CS_MAX_MV = 700.0    # mV
@@ -109,27 +111,27 @@ BQ25570_PIN_CS_UW = 15.0         # µW — a POWER, not 15 µA (02_03 §1.1)
 # sense» verdict included — inherited that factor. Now L4 uses the SAME cycle cost and
 # the SAME sleep drain as the canon's H = E_active / (E_gen − E_sleep). ⚠️ The gap to §9.6
 # is NOT the input power alone: L4 applies ETA_BQ (the 15 µW point) at ≈369 µW, while
-# ETA_BOOST_TABLE_UW below says η rises with P_IN — a named model axis (02_03 §9.1).
-# And EDLC self-discharge is absent from BOTH (no number yet, §9.3), though +1 µA would
+# ETA_BOOST_TABLE_UW below says η rises with P_IN — a named model axis.
+# And EDLC self-discharge is absent from BOTH (no number yet), though +1 µA would
 # outweigh the whole sleep drain.
-# The two other readings of 02_03 §9.1 (mirrors — edit there, not here; `110` reads both, 00_07 HW.54): the text under its
-# table puts the boost on the steep low-current rise at «~20-30 % на 10 µA» (SLUSBH2G Figs 4-7, read by eye), and the
-# table itself runs at V_OP 325 mV — the OTHER unreconciled V_OP guess beside V_OP above (⛔ not merged, ⚖️ 2026-09-10).
+# Two other readings of the same boost η (`110` reads both, 00_07 HW.54): on the steep low-current rise it is
+# «~20-30 % на 10 µA» (SLUSBH2G Figs 4-7, read by eye), and the table below runs at V_OP 325 mV — the OTHER unreconciled
+# V_OP guess beside V_OP above (⛔ not merged, ⚖️ 2026-09-10).
 ETA_BQ_10UA_READING = (0.20, 0.30)
 I_ETA_10UA = 10.0            # µA — the input current that reading is taken at
-# … and the same text's plateau, «85-90 % лише від ~1 мА»: with η non-decreasing in the input current, its top is the
-# boost's ceiling below that current. Mirror — edit there.
+# … and the plateau of the same figures, «85-90 % лише від ~1 мА»: with η non-decreasing in the input current, its top is
+# the boost's ceiling below that current.
 ETA_BQ_PLATEAU_READING = (0.85, 0.90)
-# §9.1 also gives its TABLE readings an error — «порядку ±10-15 в.п., не ±1» (read by eye off the same figures) — so a
-# consumer that needs a bound takes each table η as an interval of ± this outer end, never as a point. Mirror — edit there.
+# The table's readings carry an error — «порядку ±10-15 в.п., не ±1» (read by eye off the same figures) — so a
+# consumer that needs a bound takes each table η as an interval of ± this outer end, never as a point.
 ETA_TABLE_READ_ERROR = 0.15
 V_OP_02_03_TABLE = 0.325     # V
-# The SHIPPED STOP2 sleep at VSTOR (02_03 §9.3: 1.07 µA × 3.3 V through η_buck 0.50, plus the BQ's 488 nA × 4.5 V) —
+# The SHIPPED STOP2 sleep at VSTOR (1.07 µA × 3.3 V through η_buck 0.50, plus the BQ's 488 nA × 4.5 V: 7.06 + 2.20) —
 # P_SLEEP_VSTOR above is §9.6 Scenario C's TARGET, whose mechanism a primary refuted (FW.54) while the target stands.
-# And §9.3's own illustration of the EDLC leak no balance carries: «+1 мкА на 4.5 В = +4.5 мкВт» — an illustration,
-# not a measurement (the part's leak is unmeasured). Mirrors — edit in 02_03 §9.3.
+# And an illustration of the EDLC leak no balance carries: +1 µA at 4.5 V = +4.5 µW — an illustration, not a
+# measurement (the part's leak is unmeasured).
 # Both sleep drains (P_SLEEP_VSTOR · P_SLEEP_VSTOR_STOP2) carry the BQ's quiescent P_BQ_Q 2.20 µW (488 nA × 4.5 V) as a
-# NAMED conservative margin (⚖️ founder 2026-11-09, 02_03 §9.3 · 00_07 HW.54): if the datasheet η of §9.1 is net-like,
+# NAMED conservative margin (⚖️ founder 2026-11-09, 02_03 §9.3 · 00_07 HW.54): if the datasheet boost η is net-like,
 # at least ≈ 2.0 µW of it is counted twice — kept, because removing it would make the model optimistic exactly there.
 P_SLEEP_VSTOR_STOP2 = 9.26e-6       # W
 P_EDLC_LEAK_1UA_ILLUSTRATION = 4.5e-6  # W
@@ -391,9 +393,9 @@ SWAY_F0_HZ_HIGH_READING = 0.74           # Hz — Schindler & Kolbe 2020, one tr
 ANCHOR_SERVICE_LIFE_YEARS = 20.0         # yr — the span the cycle budget is counted over (01_02 §2.2)
 SECONDS_PER_YEAR = 365.25 * 86400.0      # s — Julian year
 
-# ── EDLC energy budget (HW.42, script 63; 02_03 §8/§9/§12) — delta_t sensitivity to a
-# second power source landing on the SAME BQ25570 charging rail. Mirror of canon;
-# edit `02_03`, not here (same discipline as ETA_BQ above). ──
+# ── EDLC energy budget (HW.42, script 63) — delta_t sensitivity to a second power source
+# landing on the SAME BQ25570 charging rail. The capacitance and its bands mirror 02_03 §12.1,
+# the thresholds §4.Б/§4.Г; the window and the generation figures live here (see ETA_BQ above). ──
 C_EDLC_F = 0.47                  # F — EDLC capacitance (02_03 §12.1)
 # ⚠️ 0.47 F is a NOMINAL, not a guarantee (02_03 §12.1 — the surviving KR-5R5H474-R's Technical Data 4327, June 2026):
 # capacitance tolerance −20 %…+80 % at +20 °C; ΔC 30 % is the end-of-life criterion of §12.1's life calculation; no
@@ -406,27 +408,27 @@ VBAT_OV_RATIFIED_V = 4.822       # V — the RATIFIED VBAT_OV (Derate, founder 2
 # 02_03 §4.Б's row «наші 1 % E96: worst-case» — the datasheet's ±2 % plus the arms' 1 % (`tools/firmware/
 # bq25570_dividers.rb` computes it). A band of the threshold the store is filled to, for a consumer that needs a bound.
 VBAT_OV_WORST_CASE_V = (4.665, 4.979)
-VBAT_OK_ON_V = 3.40              # V — buck re-enable threshold (OK_HYST), window floor (02_03 §4.Г, §8)
+VBAT_OK_ON_V = 3.40              # V — buck re-enable threshold (OK_HYST, 02_03 §4.Г), window floor
 # OK_PROG — the falling threshold: from a full store the buck stays on down to it (02_03 §4.Г), so the store EMPTIES
-# there; §8's window stops at OK_HYST above it, the reserve above the restart threshold. Its band — §4.Г's row «наші 1 %
+# there; the window below stops at OK_HYST above it, the reserve above the restart threshold. Its band — §4.Г's row «наші 1 %
 # E96: worst-case» (the datasheet's ±2 % plus the arms'; `tools/firmware/bq25570_dividers.rb` computes it).
 VBAT_OK_OFF_V = 3.312            # V
 VBAT_OK_OFF_WORST_CASE_V = (3.203, 3.420)
-ETA_BUCK_ACTIVE = 0.88           # — buck efficiency, active load (02_03 §9.1 buck table)
+ETA_BUCK_ACTIVE = 0.88           # — buck efficiency, active load (02_03 §9.6 Scenario B)
 # The window is DERIVED from the thresholds above, never typed: a typed 3.87 J stayed on the part's 5.5 V
 # rating after the derate was ratified, because nothing tied it to VBAT_OV (00_07 HW.37).
 # ⛔ The ceiling is the ratified VBAT_OV, NOT the 5.5 V rating (EATON_KR_RATED_VOLTAGE_V below; the BQ25570
 #    VSTOR absolute max) — the rating bounds the PART, the OV threshold bounds the WINDOW.
-EDLC_WINDOW_VSTOR_J = 0.5 * C_EDLC_F * (VBAT_OV_RATIFIED_V**2 - VBAT_OK_ON_V**2)  # J ≈ 2.748 (02_03 §8 «2.75 Дж»)
-EDLC_WINDOW_USABLE_J = EDLC_WINDOW_VSTOR_J * ETA_BUCK_ACTIVE                      # J ≈ 2.418 (02_03 §8 «≈ 2.42 Дж»)
+EDLC_WINDOW_VSTOR_J = 0.5 * C_EDLC_F * (VBAT_OV_RATIFIED_V**2 - VBAT_OK_ON_V**2)  # J ≈ 2.748 — the «2.75 J window» the docs quote
+EDLC_WINDOW_USABLE_J = EDLC_WINDOW_VSTOR_J * ETA_BUCK_ACTIVE                      # J ≈ 2.418
 # ⚠️ Two ROLES, not two precisions: the VSTOR window is what the boost must PUT IN, so a charging time
 #    (`delta_t`) is it over P·η_boost; the usable one is what the load GETS OUT through the buck. η_buck
 #    sits on the discharge side and never enters a charging time.
 P_GEN_SUMMER_UW = 15.0           # µW — typical Gen 2.0 EBFC, summer (02_03 §9.2)
-P_GEN_WINTER_RANGE_UW = (3.0, 5.0)   # µW — winter range (02_03 §9.8 prose)
-ETA_BOOST_WINTER = 0.65          # — boost eta at P_gen≈5µW winter (02_03 §9.8: "eta_boost
+P_GEN_WINTER_RANGE_UW = (3.0, 5.0)   # µW — winter range
+ETA_BOOST_WINTER = 0.65          # — boost eta at P_gen≈5µW winter ("eta_boost
 # lower at lower I_IN"); summer counterpart is ETA_BQ above — do not re-hardcode 0.68.
-# 3-point MEASURED eta_boost(P_IN) curve (02_03 §9.1 table, TI SLUSBH2G Fig.4-7 read).
+# 3-point MEASURED eta_boost(P_IN) curve (TI SLUSBH2G Fig.4-7 read).
 # First pair mirrors ETA_BQ (HW.47 One-Home) — do not re-hardcode 0.68.
 ETA_BOOST_TABLE_UW = ((15.0, ETA_BQ), (30.0, 0.75), (100.0, 0.82))
 
@@ -452,11 +454,11 @@ E_CYCLE_HIGH = E_CYCLE + (6.7e-3 + _CORE_IDLE_J_PER_S * 0.175) / ETA_BUCK_ACTIVE
 # GUARANTEED minimum to the end of life ΔC ≤ 30 % · ESR ≤ 400 %. Row 0 is the anchor the kernel scales from.
 EATON_KR_LIFE_ROWS = ((1000.0, 70.0, 5.5), (2000.0, 85.0, 3.6))
 EATON_KR_RATED_HOURS, EATON_KR_RATED_TEMP_C, EATON_KR_RATED_VOLTAGE_V = EATON_KR_LIFE_ROWS[0]
-KEMET_FG_RATED_HOURS = 1000.0      # h — KEMET FG0H474ZF endurance rating (02_03 §12.1)
+KEMET_FG_RATED_HOURS = 1000.0      # h — KEMET FG0H474ZF endurance rating (SUMMARY §HW.37)
 KEMET_FG_RATED_TEMP_C = 70.0       # °C — rated-life test temperature (same as Eaton KR)
-KEMET_FG_RATED_VOLTAGE_V = 5.5     # V — rated voltage (0.47F/5.5V SKU, 02_03 §12.1)
+KEMET_FG_RATED_VOLTAGE_V = 5.5     # V — rated voltage (0.47F/5.5V SKU)
 # Eaton Technical Note PS-5006 «Application guidelines» (Effective December 2017), p. 2 «Ambient temperature» — the
-# vendor's own words, read 2026-11-07 (02_03 §12.1):
+# vendor's own words, read 2026-11-07:
 THERMAL_DOUBLING_INTERVAL_K = 10.0     # K — «raising the ambient temperature by 10 °C will decrease the lifetime of a
                                        #     supercapacitor by a factor of two»; its Figure 1 is STEEPER (below)
 PS5006_V_PER_CELL_AT_85C = 1.8         # V — «+85 °C ambient temperature can be reached if the applied voltage is
@@ -479,10 +481,10 @@ PS5006_FIG1_50PCT_2V5 = ((42.85, 3.17e5), (70.0, 1.49e4))   # ΔC 50 % at 2.5 V 
 # (in-silico §When Modifying #11); the vendor-grounded bound is script 51's `two_row_bound`.
 VOLTAGE_DOUBLING_UNSOURCED_0V2_V = 0.2  # V per part
 VOLTAGE_DOUBLING_UNSOURCED_0V4_V = 0.4  # V per part
-# KEMET's OWN voltage-doubling coefficient was not confirmed from a public datasheet (02_03 §12.1); its row carries
+# KEMET's OWN voltage-doubling coefficient was not confirmed from a public datasheet (SUMMARY §HW.37); its row carries
 # the two unsourced readings only — the two-row bound is Eaton's rows and does not transfer.
-FIELD_TEMPS_C = (25.0, 10.0)       # °C — reference points of the EDLC life bracket (02_03 §12.1; the derate was judged at 10 °C, §4.Б)
-# ⚠️ NOT the site: the aging T_eff there is 13.0 °C in open air and warmer under the radome (script 71, 02_03 §12.1).
+FIELD_TEMPS_C = (25.0, 10.0)       # °C — reference points of the EDLC life bracket (SUMMARY §HW.37; the derate was judged at 10 °C)
+# ⚠️ NOT the site: the aging T_eff there is 13.0 °C in open air and warmer under the radome (script 71, SUMMARY §HW.37).
 # The ratified operating voltage these ratings are derated to is VBAT_OV_RATIFIED_V (EDLC energy block above).
 # ⛔ The OPERATING range is a different datasheet parameter from the endurance TEST point above, even
 # where the two print the same 70: the test point prices LIFE, the range bounds USE (in-silico
