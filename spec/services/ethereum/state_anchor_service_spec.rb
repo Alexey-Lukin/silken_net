@@ -1006,7 +1006,7 @@ RSpec.describe Ethereum::StateAnchorService do
     # Тексти — з geth (`core/error.go`, `core/txpool/errors.go`) і anvil.
     context "when the node refuses the very first send of a fresh row" do
       let(:frames) { [] }
-      let(:node) { { refusal: nil } } # текст, яким вузол відповідає на кадр; nil — прийняв
+      let(:node) { { refusal: nil, sealed_at: 0 } } # чим вузол відповідає на кадр (nil — прийняв) і коли контракт узяв корінь
 
       before do
         allow(Eth::Key).to receive(:new).and_call_original
@@ -1020,7 +1020,7 @@ RSpec.describe Ethereum::StateAnchorService do
 
       def node_reply(request)
         case request["method"]
-        when "eth_call" then { "result" => "0x#{"0" * 64}" } # lastAnchorTime: контракт ще нічого не приймав
+        when "eth_call" then { "result" => "0x#{node[:sealed_at].to_i.to_s(16).rjust(64, "0")}" } # lastAnchorTime
         when "eth_getBalance" then { "result" => "0x#{(10**18).to_s(16)}" }
         when "eth_getTransactionCount" then { "result" => "0x2a" }
         when "eth_chainId" then { "result" => "0xaa36a7" }
@@ -1075,6 +1075,19 @@ RSpec.describe Ethereum::StateAnchorService do
 
         expect(described_class.new.anchor_to_l1!).to eq(winner)
         expect(loser.reload).to be_status_failed
+        expect(frames.size).to eq(1)
+      end
+
+      # Шлюз переслав кадр двічі, і перша відправка вже в блоці: «nonce too low» — про нашу ж tx. Другого кореня ретрай не
+      # шле, а рядок посилає читача на контракт. Довга відповідь шлюзу кореня з рядка не витісняє.
+      it "sends whoever reads the failed row to the contract, because a refusal may be about our own landed frame" do
+        node[:refusal] = "nonce too low: next nonce 43, tx nonce 42 #{"x" * 400}"
+        expect { described_class.new.anchor_to_l1! }.to raise_error(/Ethereum L1 RPC Error/)
+        row = EthereumAnchor.sole
+        expect(row.error_message).to include("nonce too low", "rootTimestamps(0x#{row.state_root})")
+
+        node[:sealed_at] = Time.current
+        expect(described_class.new.anchor_to_l1!).to be_nil
         expect(frames.size).to eq(1)
       end
 

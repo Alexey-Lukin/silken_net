@@ -355,12 +355,15 @@ module Ethereum
       # перший broadcast під цим nonce уже досяг мережі до crash (tx_hash втрачено у вікні) — N+1
       # неможливий (той самий слот), тож escalate людині замість осідання у `:pending`-limbo (що
       # rescue IOError нижче й робив би). Невідома відповідь → raise, рядок лишається `:pending`.
-      # ⊕ [ARCH.66] На ПЕРШІЙ відправці рядка відмова вузла — те саме, що гард підписанта вище: у мережі
-      # нічого немає, тож `:failed`, і ретрай печатає поточний стан зі свіжим nonce. Сюди ж «nonce too
-      # low»: свіжий рядок своєї tx мати ще не може — вузол віддав застарілий nonce.
+      # ⊕ [ARCH.66] На ПЕРШІЙ відправці рядка відмова вузла — те саме, що гард підписанта вище: кадру не взято,
+      # тож `:failed`, і ретрай печатає поточний стан зі свіжим nonce. Сюди ж «nonce too low»: вузол віддав
+      # застарілий nonce, і слот уже чужий. ⚠️ Стеля: відповідь каже про ОСТАННЮ відправку, а шлюз міг переслати
+      # кадр двічі. Перша вже в блоці — geth каже «nonce too low» про нашу ж tx, і `:failed` дістає рядок, чий
+      # корінь на L1. Другого кореня контракт не прийме; чи ліг цей, скаже `rootTimestamps`, і рядок посилає туди сам.
       if never_broadcast && Web3::NodeAnswer.first_send_refused?(e)
-        anchor.update!(status: :failed, error_message: "Вузол відхилив першу відправку (nonce #{anchor.nonce}), у мережу " \
-                                                       "нічого не пішло: #{e.message}".truncate(450))
+        anchor.update!(status: :failed, error_message: "Вузол не взяв першої відправки (nonce #{anchor.nonce}): " \
+                                                       "#{e.message.truncate(200)}. Якщо rootTimestamps(0x#{anchor.state_root}) " \
+                                                       "контракту ≠ 0, корінь усе ж ліг.")
       elsif anchor&.persisted? && anchor.status_pending? && ambiguous_already_landed?(e.message)
         # [ARCH.66] Звірка людини — за КОРЕНЕМ, не лише за адресою+nonce: під тим самим nonce може
         # лежати чужий запис того ж ключа (ручний `cast send`), і `confirm!` кореня не перевіряє.
