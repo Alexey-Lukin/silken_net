@@ -350,16 +350,17 @@ jobs:
         # soldier_lora_e5_cycle — логер із власним циклом на таймері пробудження (FW.70, ⚖️ 2026-12-23
         # «Писати за гейтом»): лінк, не пробудження — те доведе лише стенд.
         # soldier_lora_e5_cycle_lse — той самий логер, RTC від кварцу модуля з відступом на LSI (FW.49): лінк, не кварц.
+        # soldier_lora_e5_torn — стенд обривів запису Flash (FW.70, RUNBOOK §6 крок 6): лише на стенд, не на дерево.
         run: |
           cmake -B firmware/build -S firmware -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$PWD/firmware/cmake/arm-none-eabi.cmake" \
             -DCMSISCORE="$PWD/firmware/extern/CMSIS_6/CMSIS/Core" \
             -DSILKEN_WITH_HAL=ON
-          cmake --build firmware/build --target hal_check hal_check_ccm lorawan_mac_check soldier_lora_e5 soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_radio soldier_lora_e5_cycle soldier_lora_e5_cycle_lse
+          cmake --build firmware/build --target hal_check hal_check_ccm lorawan_mac_check soldier_lora_e5 soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_radio soldier_lora_e5_cycle soldier_lora_e5_cycle_lse soldier_lora_e5_torn
 
       - name: '[FW.70] Віртуальна плата mini — зібрані образи проти RM0461 (кремнію не атестує)'
         # Ті самі .elf, що підуть у чип, на моделі STM32WLE5: самотест, доба сну, мороз, хибний BERR,
-        # порваний запис Flash, обрив живлення на кожній операції, кварц, що не став чи став. Сцена `aes` звіряє модель із
+        # порваний запис Flash, обрив живлення на кожній операції, 400 обривів псом поспіль, кварц, що не став чи став. Сцена `aes` звіряє модель із
         # векторами ST, `control` псує образ і вимагає червоного. Межі — README поруч, docs/03_01 §12.8.
         run: python3 tools/firmware/virtual_board/run.py --build firmware/build
 
@@ -406,7 +407,7 @@ jobs:
           test -f firmware/build/soldier_lora_e5.elf \
             || { echo "❌ FW.46: soldier_lora_e5.elf немає — HAL compile-lane мав його злінкувати"; exit 1; }
           firmware/scripts/check_ram_budget.sh firmware/build/soldier_lora_e5.elf
-          for img in soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_radio soldier_lora_e5_cycle soldier_lora_e5_cycle_lse; do
+          for img in soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_radio soldier_lora_e5_cycle soldier_lora_e5_cycle_lse soldier_lora_e5_torn; do
             test -f "firmware/build/$img.elf" \
               || { echo "❌ FW.46: $img.elf немає — HAL compile-lane мав його злінкувати"; exit 1; }
             firmware/scripts/check_ram_budget.sh "firmware/build/$img.elf"

@@ -12,7 +12,7 @@ STM32WLE5: інтерпретатор Cortex-M4 і периферія, якої 
 ## Вирок (так кличе CI)
 
 ```bash
-cmake --build firmware/build --target soldier_lora_e5 soldier_lora_e5_cycle soldier_lora_e5_cycle_lse soldier_lora_e5_selftest soldier_lora_e5_gated
+cmake --build firmware/build --target soldier_lora_e5 soldier_lora_e5_cycle soldier_lora_e5_cycle_lse soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_torn
 python3 tools/firmware/virtual_board/run.py --build firmware/build            # код 0 — усі сцени пройшли
 python3 tools/firmware/virtual_board/run.py --build firmware/build --only day # одна сцена
 ```
@@ -39,7 +39,7 @@ python3 tools/firmware/virtual_board/run.py --build firmware/build --only day # 
 
 - **Є:** ядро й система команд Thumb-2 без FPU · NVIC, SysTick, NMI, HardFault · RCC з тактами ядра периферії ·
   PWR (Stop 2, Standby) · RTC/WUT/TAMP від LSI чи від кварцу (LSE: час старту, привід, «став») · IWDG · Flash із
-  ECC і обривами запису · I2C2 з BME280 · АЦП із потенціометром · USART2 · RNG · AES (ECB, CBC, CTR, CCM) · GPIO з
+  ECC і обривами запису (живлення — командою `cut`, скид — псом, чий строк припав на саму операцію) · I2C2 з BME280 · АЦП із потенціометром · USART2 · RNG · AES (ECB, CBC, CTR, CCM) · GPIO з
   перевіркою альтернативних функцій.
 - **Немає:** радіо SUBGHZ, DMA, PLL, HSE, сторожа кварцу (LSECSS), точної тривалості інструкцій, струму. Звернення,
   якого модель не знає, друкується в журнал, а не ковтається.

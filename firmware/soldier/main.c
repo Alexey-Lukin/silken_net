@@ -1285,6 +1285,14 @@ static void MX_CRYP_Init(void); // Ініціалізація шифруванн
 #if FW70_LOGGER_LSE_ENABLED && !FW70_LOGGER_CYCLE_ENABLED
 #error "[FW.70] кварц — лише з власним циклом логера: зміна джерела стирає DR0..DR19, а в Солдата там база delta_t і лічильник кадрів"
 #endif
+// [FW.70 · ARCH.28] Стенд обривів запису (torn_bench.h): плата рве власний запис псом і звіряє, що вціліло.
+// Лише образ soldier_lora_e5_torn, лише на стенді — він затирає журнал і Flash-KV.
+#ifndef FW70_TORN_BENCH_ENABLED
+#define FW70_TORN_BENCH_ENABLED 0
+#endif
+#if FW70_TORN_BENCH_ENABLED && (!FW70_LOGGER_ENABLED || FW70_LOGGER_CYCLE_ENABLED)
+#error "[FW.70] стенд обривів — окремий образ на консолі логера, без його циклу"
+#endif
 #if FW2_CCM_ENABLED || defined(BME280_SELFTEST) || FW70_LOGGER_ENABLED
 #define BME280_GLUE_ENABLED 1
 #else
@@ -1679,6 +1687,57 @@ __attribute__((noreturn)) static void Logger_Run(void)
     for (;;) LogRun_Tick(&run, &logger_journal, &logger_run_ops, NULL);
 }
 #endif // FW70_LOGGER_CYCLE_ENABLED
+
+#if FW70_TORN_BENCH_ENABLED
+#include "../common/torn_bench.h"
+// Стан — DR8..DR15: до циклу Солдата, який там тримає своє (мапа 03_01 §2), цей образ не доходить, а втрата живлення їх стирає.
+// Регістри — поіменно: так їх лічить гейт SEC.42.
+static void Torn_Save(void *io, const Torn *t)
+{
+    (void)io;
+    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR8,  t->magic);
+    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR9,  t->tears);
+    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR10, t->n_ok);
+    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR11, t->kv_ok);
+    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR12, t->unread);
+    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR13, t->garbage);
+    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR14, t->lost);
+    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR15, t->nmi);
+}
+
+// Коло стенда: звірка після минулого обриву → рядок → пес на 50–180 мс → запис без упину. Останнє коло
+// лишає звичайну консоль логера: `D` віддає журнал, що пережив усі обриви.
+__attribute__((noreturn)) static void Torn_Run(uint8_t reset_cause)
+{
+    TornScan s;
+    HAL_PWR_EnableBkUpAccess();
+    Torn t = { .magic   = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR8),  .tears = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR9),
+               .n_ok    = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR10), .kv_ok = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR11),
+               .unread  = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR12), .garbage = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR13),
+               .lost    = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR14), .nmi = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR15) };
+    (void)LogJ_Mount(&logger_journal, &logger_journal_ops, NULL,
+                     LOGGER_JOURNAL_PAGE_DWS, LOGGER_JOURNAL_PAGES, TORN_CAD_MIN);
+    if (!FlashKv_Mount(&soldier_kv, &soldier_kv_ops, NULL, LOGGER_JOURNAL_PAGE_DWS)) t.lost++;
+    Torn_Judge(&t, &logger_journal, &soldier_kv, &s);
+    t.nmi += silken_flash_eccd_nmi;
+    Torn_Save(NULL, &t);
+    if (MX_Console_Uart_Init()) {
+        char line[TORN_FORMAT_CAP];
+        Logger_Con_Emit(NULL, line, Torn_Format(line, &t, &s));
+    }
+    (void)HAL_UART_DeInit(&huart_console);
+    while (t.tears >= TORN_TARGET) Logger_Boot(0u, reset_cause);
+
+    // Строк випадковий, а рахує його LSI: фаза укусу не залежить від фази запису.
+    uint32_t r = 0, n = t.n_ok;
+    (void)HAL_RNG_GenerateRandomNumber(&hrng, &r);
+    LogJ_Arm_Boot(&logger_journal, reset_cause, 0u);
+    hiwdg.Init.Prescaler = IWDG_PRESCALER_4;
+    hiwdg.Init.Reload    = 400u + (r & 0x3FFu);
+    (void)HAL_IWDG_Init(&hiwdg);
+    for (;;) Torn_Step(&t, &n, &logger_journal, &soldier_kv, Torn_Save, NULL);
+}
+#endif // FW70_TORN_BENCH_ENABLED
 #endif // FW70_LOGGER_ENABLED
 
 // [FW.46 Шлях A] Прототипи radio-колбеків для events-реєстрації в main():
@@ -1951,6 +2010,10 @@ int main(void)
   // сміття. Після POST відновлюємо бойовий ECB-контекст.
   g_sym_selftest_failed = Sym_Run_Self_Test(&hcryp, NULL);
   MX_CRYP_Init();
+#endif
+
+#if FW70_TORN_BENCH_ENABLED
+  Torn_Run(Silken_Reset_Cause_Decode(boot_rcc_csr, boot_fault_marker));   // [FW.70] стенд обривів — звідси не повертається
 #endif
 
 #if FW70_LOGGER_ENABLED

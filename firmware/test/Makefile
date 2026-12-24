@@ -34,9 +34,9 @@ MONOCYPHER_SRC = ../extern/monocypher/src
 MONOCYPHER_C   = $(MONOCYPHER_SRC)/monocypher.c $(MONOCYPHER_SRC)/optional/monocypher-ed25519.c
 MONOCYPHER_INC = -I$(MONOCYPHER_SRC) -I$(MONOCYPHER_SRC)/optional
 
-.PHONY: all queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm bench_selfcheck pot_dendro ota_sha_guard pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty coverage size-check asan clean standby_wake rtc_source
+.PHONY: all queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal torn_bench logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm bench_selfcheck pot_dendro ota_sha_guard pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty coverage size-check asan clean standby_wake rtc_source
 
-all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm bench_selfcheck pot_dendro ota_sha_guard pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty standby_wake rtc_source
+all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal torn_bench logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm bench_selfcheck pot_dendro ota_sha_guard pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty standby_wake rtc_source
 # Склад списку судиться в обидва боки: кожне слово має правило, і кожне правило сюїти
 # (`імʼя: $(BINDIR)/test_…`) стоїть у списку. Без цього друкарська помилка тиха: те саме слово
 # стоїть у .PHONY, тож make бачить законну порожню ціль (мовчки, exit 0), і сюїта просто перестає
@@ -258,6 +258,10 @@ bench_selfcheck:
 
 pot_dendro: $(BINDIR)/test_pot_dendro
 	@./$(BINDIR)/test_pot_dendro
+
+# [FW.70 · ARCH.28] Стенд обривів запису Flash: тисячі обривів поспіль на мокі, що рветься посеред операції.
+torn_bench: $(BINDIR)/test_torn_bench
+	@./$(BINDIR)/test_torn_bench
 
 ota_sha_guard: $(BINDIR)/test_ota_sha_guard
 	@./$(BINDIR)/test_ota_sha_guard
@@ -624,6 +628,9 @@ $(BINDIR)/test_rtc_source: test_rtc_source.c ../common/rtc_source.h
 $(BINDIR)/test_pot_dendro: test_pot_dendro.c ../common/pot_dendro.h ../common/logger_journal.h
 	$(CC) $(CFLAGS) -o $@ test_pot_dendro.c
 
+$(BINDIR)/test_torn_bench: test_torn_bench.c ../common/torn_bench.h ../common/logger_journal.h ../common/flash_kv.c ../common/flash_kv.h ../common/silken_crc.h
+	$(CC) $(CFLAGS) -I../common -o $@ test_torn_bench.c ../common/flash_kv.c
+
 $(BINDIR)/test_flash_ota: test_flash_ota.c ../common/flash_ota.c ../common/flash_ota.h ../common/flash_kv.h
 	$(CC) $(CFLAGS) -I../common -o $@ test_flash_ota.c ../common/flash_ota.c
 
@@ -727,7 +734,7 @@ clean:
 	      $(BINDIR)/test_queen_rx_route $(BINDIR)/test_helium_sos \
 	      $(BINDIR)/test_soft_timer $(BINDIR)/test_helium_mac_smoke \
 	      $(BINDIR)/test_at_engine $(BINDIR)/test_uart_rx_ring \
-	      $(BINDIR)/test_flash_kv $(BINDIR)/test_flash_ring $(BINDIR)/test_flash_ota $(BINDIR)/test_logger_journal $(BINDIR)/test_pot_dendro \
+	      $(BINDIR)/test_flash_kv $(BINDIR)/test_flash_ring $(BINDIR)/test_flash_ota $(BINDIR)/test_logger_journal $(BINDIR)/test_torn_bench $(BINDIR)/test_pot_dendro \
 	      $(BINDIR)/test_ota_sha_guard $(BINDIR)/test_pull_mac \
 	      $(BINDIR)/test_key_ratchet $(BINDIR)/test_soldier_cmd_queue \
 	      $(BINDIR)/test_bme280 $(BINDIR)/test_ds18b20 $(BINDIR)/test_audio_model \

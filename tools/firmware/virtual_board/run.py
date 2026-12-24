@@ -32,7 +32,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 CMSIS = REPO / "firmware/extern/cmsis-device-wl/Include/stm32wle5xx.h"
 BENCH = REPO / "firmware/scripts/bench"
-CYCLE, SELFTEST, LOGGER, GATED, QUARTZ = (f"soldier_lora_e5{x}" for x in ("_cycle", "_selftest", "", "_gated", "_cycle_lse"))
+CYCLE, SELFTEST, LOGGER, GATED, QUARTZ, TORN = (f"soldier_lora_e5{x}" for x in ("_cycle", "_selftest", "", "_gated", "_cycle_lse", "_torn"))
 UTC0 = 1_798_848_000.0          # 2027-01-02: годинник «ноутбука» біля віртуальної плати
 CADENCE_S = 1800                # LOGC_CADENCE_S: вимір що 30 хв
 TEMP_CENTI, POT = 2140, 27518   # що показують датчики моделі без сценарію; журнал пише кроком 0.5 °C
@@ -273,6 +273,19 @@ def scene_cuts(d: Path, build: Path) -> list[str]:
                 bad.append(f"{here}: епох живлення {len(epochs)}, а втрата одна")
             bad += done(b)
     return bad
+
+
+def scene_storm(d: Path, build: Path) -> list[str]:
+    """Стенд обривів (RUNBOOK §6, крок 6): пес рве запис 400 разів поспіль — підтвердженого не зникло."""
+    b, bad = Board(d / "vboard", build / f"{TORN}.elf"), []
+    while b",END," not in b.rx and b.t < 600 and not b.halted:
+        b.run(20)
+    said = [x for x in b.rx.decode("ascii", "replace").splitlines() if x.startswith("#T,")]
+    if [x.split(",")[1] for x in said] != [str(i) for i in range(401)]:
+        bad.append(f"обриви йдуть не поспіль: рядків {len(said)}, останній — {said[-1:]}")
+    elif not said[-1].endswith(",END,PASS"):
+        bad.append(f"вирок стенда: {said[-1]}")
+    return bad + done(b)
 
 
 def scene_boot(d: Path, build: Path) -> list[str]:

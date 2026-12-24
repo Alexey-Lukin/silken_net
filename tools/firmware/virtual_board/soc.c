@@ -1111,10 +1111,21 @@ static void adc_wr(uint32_t o, uint32_t v) {
 }
 
 // ── Flash ──────────────────────────────────────────────────────────────────
-static void power_cut(void) { S.power_lost = 1; }
-static int cut_now(void) {
+// Частка операції, що встигла до обриву; 1 — операція дійшла кінця. Рвуть двоє: сценарій (`cut`, живлення) і пес, чий
+// строк припав на саму операцію, — скид посеред неї лишає вміст «not guaranteed» (RM0461 §3.3.6).
+static double op_done(uint64_t dur) {
   S.flash_ops++;
-  return S.cut_at_op >= 0 && S.flash_ops - 1 == S.cut_at_op;
+  if (S.cut_at_op >= 0 && S.flash_ops - 1 == S.cut_at_op) {
+    S.power_lost = 1;
+    return S.cut_frac;
+  }
+  if (S.wd_deadline >= S.t + dur) {
+    S.t += dur; // код у тій самій Flash — ядро стоїть
+    return 1;
+  }
+  double f = S.wd_deadline > S.t ? (double)(S.wd_deadline - S.t) / (double)dur : 0;
+  S.t = S.wd_deadline > S.t ? S.wd_deadline : S.t;
+  return f;
 }
 static void flash_program(uint32_t off, uint32_t lo, uint32_t hi) {
   uint32_t olo, ohi;
@@ -1126,8 +1137,8 @@ static void flash_program(uint32_t off, uint32_t lo, uint32_t hi) {
     return;
   }
   S.n_dw++;
-  if (cut_now()) {
-    double f = S.cut_frac; // <0.2 — стертий, <0.5 — ECC-помилка, інакше цілий
+  double f = op_done(US(82)); // <0.2 — стертий, <0.5 — ECC-помилка, інакше цілий
+  if (f < 1) {
     if (f >= 0.2 &&
         f < 0.5) { // недописаний dw. Код (72,64): ≈ 28 % випадкових слів
                    // читаються як «одна помилка, виправлено» — сміттям без ECCD
@@ -1144,25 +1155,24 @@ static void flash_program(uint32_t off, uint32_t lo, uint32_t hi) {
       memcpy(S.flash + off, &lo, 4);
       memcpy(S.flash + off + 4, &hi, 4);
     }
-    power_cut();
     return;
   }
   memcpy(S.flash + off, &lo, 4);
   memcpy(S.flash + off + 4, &hi, 4);
   S.ecc_bad[off / 8] = S.ecc_one[off / 8] = 0;
   S.fsr |= (S.fcr & FLASH_CR_EOPIE) ? FLASH_SR_EOP : 0;
-  S.t += US(82); // код у тій самій Flash — ядро стоїть
 }
 static void flash_erase(uint32_t pg) {
   S.n_erase++;
   S.page_erases[pg]++;
-  if (cut_now()) {
-    if (S.cut_frac >= 0.2)
+  double f = op_done(MS(22));
+  if (f < 1) {
+    if (f >= 0.2)
       for (uint32_t i = 0; i < 2048; i += 8) {
         uint32_t a, b;
         memcpy(&a, S.flash + pg * 2048 + i, 4);
         memcpy(&b, S.flash + pg * 2048 + i + 4, 4);
-        if (S.cut_frac >= 0.8)
+        if (f >= 0.8)
           a = b = 0xFFFFFFFFu;
         else {
           a |= xr();
@@ -1172,13 +1182,11 @@ static void flash_erase(uint32_t pg) {
         memcpy(S.flash + pg * 2048 + i + 4, &b, 4);
         S.ecc_bad[(pg * 2048 + i) / 8] = (a & b) != 0xFFFFFFFFu && (xr() & 1);
       }
-    power_cut();
     return;
   }
   memset(S.flash + pg * 2048, 0xFF, 2048);
   memset(S.ecc_bad + pg * 256, 0, 256);
   memset(S.ecc_one + pg * 256, 0, 256);
-  S.t += MS(22);
 }
 static uint32_t fl_rd(uint32_t o) {
   switch (o) {
