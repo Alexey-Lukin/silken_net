@@ -546,17 +546,95 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
   end
 
   describe "метрики" do
-    it "ставить gauge флоту та інкрементить лічильник переходів" do
+    it "лічить перехід і attest-lapse" do
       silent_gateway
       allow(SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL).to receive(:increment)
-      allow(SilkenNet::Metrics::GATEWAYS_FAULTY).to receive(:set).with(1)
       allow(SilkenNet::Metrics::GATEWAY_ATTEST_LAPSED).to receive(:set).with(0)
 
       sweep
 
-      expect(SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL).to have_received(:increment)
-      expect(SilkenNet::Metrics::GATEWAYS_FAULTY).to have_received(:set).with(1)
+      expect(SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL).to have_received(:increment).with(labels: { cluster_id: cluster.id.to_s })
       expect(SilkenNet::Metrics::GATEWAY_ATTEST_LAPSED).to have_received(:set).with(0)
+    end
+
+    # P0 «кластер осліп» судить кожен кластер окремо. Одне число на флот тримала б запаленим перша ж замінена Королева —
+    # списання для шлюзу немає (ARCH.76), — і наступна справжня смерть міняла б число, а не стан правила.
+    describe "ґейдж сліпих кластерів" do
+      # `fetch`, не `get`: той віддає нуль і за ряд, якого немає.
+      def blind(cluster) = SilkenNet::Metrics::GATEWAYS_FAULTY.values.fetch({ cluster_id: cluster.id.to_s })
+
+      it "замінена Королева поруч із живою мовчить, а кластер без жодної дістає власний ряд" do
+        silent_gateway
+        create(:gateway, cluster: cluster, last_seen_at: 1.minute.ago)
+        sweep
+        expect(blind(cluster)).to eq(0)
+
+        elsewhere = create(:cluster)
+        2.times { create(:gateway, cluster: elsewhere, state: :active, last_seen_at: 3.hours.ago) }
+        described_class.new.perform
+
+        expect([ blind(cluster), blind(elsewhere) ]).to eq([ 0, 2 ])
+      end
+
+      it "гасне, щойно Королева повернулась, і тоді, коли шлюзів у кластері вже немає" do
+        returning = silent_gateway
+        gone = create(:gateway, cluster: create(:cluster), state: :active, last_seen_at: 3.hours.ago)
+        sweep
+        expect([ blind(cluster), blind(gone.cluster) ]).to eq([ 1, 1 ])
+
+        returning.reload.mark_seen!
+        emptied = gone.cluster
+        gone.reload.update!(cluster: cluster, state: :maintenance)
+        described_class.new.perform
+
+        expect([ blind(cluster), blind(emptied) ]).to eq([ 0, 0 ])
+      end
+    end
+
+    # Правило й лічильник, який воно читає, — дві половини одного твердження: окрема Королева не дає більше за один
+    # перехід на вікно живості, тож вужче вікно правила не спрацювало б на ній ніколи.
+    describe "правило sn-alert-gateway-flapping" do
+      include FleetClock
+
+      let(:rule) do
+        YAML.safe_load(Rails.root.join("deploy/grafana/alerts/silkennet-alerts.yaml").read, aliases: true)
+            .fetch("groups").flat_map { |group| group.fetch("rules") }.find { |rule| rule["uid"] == "sn-alert-gateway-flapping" }
+      end
+      let(:models) { rule.fetch("data").map { |datum| datum.fetch("model") } }
+      let(:expr) { models.filter_map { |model| model["expr"] }.sole }
+      let(:threshold) { models.filter_map { |model| model.dig("conditions", 0, "evaluator", "params", 0) }.sole }
+      let(:window) { expr[/\[(\d+)[mh]\]/, 1].to_i.public_send(expr[/\[\d+m\]/] ? :minutes : :hours) }
+
+      # Найбільший приріст серед рядів, як його бачить `sum by (…)` правила: мітки, яких вираз не називає, злито.
+      def worst_increase
+        grouped = -> { SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL.values.each_with_object(Hash.new(0)) { |(labels, value), sums| sums[labels.slice(*kept_labels)] += value } }
+        before = grouped.call
+        yield
+        grouped.call.map { |labels, value| value - before[labels] }.max.to_i
+      end
+
+      def kept_labels = expr[/by \(([^)]+)\)/, 1].split(", ").map(&:to_sym)
+
+      it "говорить про Королеву, що губить кожен другий годинний флаш" do
+        gateway = create(:gateway, cluster: cluster, state: :active, last_seen_at: Time.current)
+
+        flickering = worst_increase do
+          (window / 2.hours).to_i.times do
+            time_passes(80.minutes)
+            described_class.new.perform
+            time_passes(40.minutes)
+            gateway.reload.heard!
+          end
+        end
+
+        expect(flickering).to be > threshold
+      end
+
+      it "мовчить про три різні Королеви, що замовкли за одну пів години" do
+        3.times { create(:gateway, cluster: create(:cluster), state: :active, last_seen_at: 3.hours.ago) }
+
+        expect(worst_increase { sweep }).to be_between(1, threshold)
+      end
     end
   end
 

@@ -69,13 +69,27 @@ class GatewayStalenessSweepWorker
     # safety-кроків вище — пакування не сміє їх затримати.
     warmed    = rewarm_ota_packages
 
-    SilkenNet::Metrics::GATEWAYS_FAULTY.set(Gateway.faulty.count)
+    publish_state
     SilkenNet::Metrics::GATEWAY_ATTEST_LAPSED.set(lapsed)
 
     Rails.logger.info(
       "👑 [ARCH.54] Staleness sweep: flagged=#{flagged} recovered=#{recovered} " \
       "attest_lapsed=#{lapsed} ota_released=#{released} cmd_reaped=#{reaped} ota_warmed=#{warmed}"
     )
+  end
+
+  # Ґейдж P0 «кластер осліп» — ряд на кластер: скільки Королев `faulty`, якщо його не чує жодна, і нуль, якщо чує хоч
+  # одна. Числа на весь флот замало: стану списання в шлюзу немає (ARCH.76), тож замінена Королева тримала б правило
+  # запаленим, і наступна справжня смерть міняла б число, а не стан, — без нового виклику.
+  # Ряди, які процес уже тримає, теж пише: кластер, з якого шлюзи забрали, інакше застиг би сліпим.
+  def publish_state
+    gauge = SilkenNet::Metrics::GATEWAYS_FAULTY
+    faulty = Gateway.faulty.where.not(cluster_id: Gateway.online.select(:cluster_id)).group(:cluster_id).count
+    held = gauge.values.keys.map { |labels| labels[:cluster_id].to_i }
+
+    (Gateway.distinct.pluck(:cluster_id) | held).each do |cluster_id|
+      gauge.set(faulty.fetch(cluster_id, 0), labels: { cluster_id: cluster_id.to_s })
+    end
   end
 
   # [ARCH.75] Нога (2) для ОДНІЄЇ Королеви в мить доказу, що її чути (`Gateway#heard!`); прохід лишається
@@ -132,7 +146,7 @@ class GatewayStalenessSweepWorker
       next if awaiting_our_database?(gateway)
       next unless flag_silence!(gateway)
 
-      SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL.increment
+      SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL.increment(labels: { cluster_id: gateway.cluster_id.to_s })
       count += 1
     rescue ActiveRecord::ActiveRecordError, AASM::InvalidTransition => e
       # Rescue НА ЗАПИС (дзеркало ніг 4 і 5): одна Королева не сміє обірвати прохід для решти.

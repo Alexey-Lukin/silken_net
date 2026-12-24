@@ -421,6 +421,9 @@ groups:
       # P0: Queen offline — dead-man switch спрацював (ARCH.54 Шар 0).
       # Кластер без uplink: телеметрія дерев не надходить, permanence-нагляд
       # NaaS провис. Джерело: GatewayStalenessSweepWorker (06_08 §1.3).
+      # Ряд — на кластер, і жодної агрегації у виразі: кожен новий сліпий кластер є окремим
+      # інстансом і дає власний виклик. Одне число на флот тримала б запаленим перша ж
+      # замінена Королева (списання для шлюзу немає), і наступна смерть міняла б лише його.
       # (Перенесено з p2-info групи 2026-07-04 — P0-правило жило в info-фолдері.)
       # -----------------------------------------------------------------------
       - uid: sn-alert-gateway-faulty
@@ -455,7 +458,7 @@ groups:
         execErrState: Error
         for: 5m
         annotations:
-          summary: "{{ $values.B.Value }} Королев(а) у faulty — кластер(и) без uplink."
+          summary: "Кластер #{{ $labels.cluster_id }} осліп: {{ $values.B.Value }} Королев(а) у faulty, жодної в ефірі."
           description: "GatewayStalenessSweepWorker перевів шлюз(и) у faulty (last_seen_at прострочив вікно живості) і створив EwsAlert(queen_offline). UID і деталі — стрічка EWS кластера; відновлення автоматичне (recover), щойно Королева доведе себе знову. ⚠️ Правило sn-alert-qatt-bad-signature поруч — НЕ доказ життя: його запалює будь-яка датаграма з відомим UID. Перш ніж вирішувати, глянь, чи поллить саме ЦЯ Королева: рядок «Poll SNET-Q-…» у docker logs silkennet-coap на анкері і gateways.last_poll_at у базі рухає лише чинний HMAC. Не поллить — їдь. Поллить — причину назве рядок «[L1 QATT]» з її UID у лозі job-процесу (підпис не сходиться, ключ не зареєстровано, старий час); полагодь її (ключ — HardwareKey#register_attestation_key!), і найближчий флаш, до години, мусить Королеву повернути; не повернув — їдь, бо повтор перехопленого poll-а HMAC теж проходить. 06_08 §1.3 / ARCH.54 / ARCH.109."
         labels:
           severity: critical
@@ -472,7 +475,8 @@ groups:
       # Активні дерева мовчать довше порога при ЖИВОМУ кластері (dark-cluster
       # suppression: масова тиша через Queen-down несе P0 gateway-faulty ↑,
       # сюди не дублюється). Мовчазне здоров'я ↔ смерть/крадіжка нерозрізнимі
-      # до heartbeat — Field-Audit уже ескальовано per-tree, це дзеркало в ops.
+      # до heartbeat — Field-Audit уже ескальовано per-tree, це дзеркало в ops:
+      # ряд лічить саме відкриті повістки, а не всі мовчазні дерева.
       # -----------------------------------------------------------------------
       - uid: sn-alert-trees-silent
         title: "⚠️ Silent trees (per-tree dead-man switch, SILENCE-1)"
@@ -506,7 +510,7 @@ groups:
         execErrState: Error
         for: 30m
         annotations:
-          summary: "{{ $values.B.Value }} дерев(о) мовчить довше порога тиші."
+          summary: "{{ $values.B.Value }} дерев(о) мовчить довше порога тиші — повістки відкрито."
           description: "TreeStalenessSweepWorker зафіксував аномальну тишу active-дерев (поріг SystemParameter tree_silence_threshold_hours, 24h transitional) і ескалював per-tree EwsAlert(field_audit). Тиша — відсутність сигналу, не вирок — виїхати слухати (пеньки/крадіжка/розряд). 06_08 §1.3 / SILENCE-1."
         labels:
           severity: warning
@@ -1271,16 +1275,23 @@ groups:
       # покриває sn-alert-gateway-faulty, P0). Повторні інкременти в межах вікна
       # означають, що шлюз встиг відновитись (recover!) і впасти знову —
       # ознака нестабільного зв'язку (LoRa/backhaul), не одного збою.
+      # 📏 Вікно виведене з джерела: Королева дає щонайбільше один перехід на вікно живості
+      # (`Gateway::LIVENESS_WINDOW_S`), тож у вужче за (поріг + 1) таких вікон правило не
+      # спрацює на ній ніколи; вісім годин вміщують і ту, що губить кожен другий флаш.
+      # Ряд — на кластер: злиті, три різні смерті читались би мерехтінням. ⚠️ Серія з міткою
+      # народжується першим переходом одразу з 1, і `increase()` його не бачить, тож по
+      # рестарту job-процесу правило чекає на один перехід довше. Пін пари —
+      # `gateway_staleness_sweep_worker_spec` «правило sn-alert-gateway-flapping».
       # -----------------------------------------------------------------------
       - uid: sn-alert-gateway-flapping
         title: "ℹ️ Gateway offline flapping (unstable link)"
         condition: C
         data:
           - refId: A
-            relativeTimeRange: { from: 1800, to: 0 }
+            relativeTimeRange: { from: 600, to: 0 }
             datasourceUid: ${DATASOURCE_UID}
             model:
-              expr: sum by (slot) (increase(silkennet_gateways_offline_total[30m]))
+              expr: sum by (slot, cluster_id) (increase(silkennet_gateways_offline_total[8h]))
               refId: A
           - refId: B
             datasourceUid: "__expr__"
@@ -1304,8 +1315,8 @@ groups:
         execErrState: Error
         for: 5m
         annotations:
-          summary: "{{ $values.B.Value | printf \"%.0f\" }} офлайн-переходів шлюзів за 30 хв (> 2) — можливий flapping."
-          description: "GatewayStalenessSweepWorker зафіксував ≥3 online→faulty переходи за 30 хв — це bounce (recover! + report_fault! наново), не один стабільний збій (той уже покриває sn-alert-gateway-faulty, P0). Ознака нестабільного LoRa/backhaul-зв'язку конкретного кластера. Перевір last_seen_at історію шлюзу, живлення/антену на майданчику. ARCH.54 / 06_08 §1.3."
+          summary: "Кластер #{{ $labels.cluster_id }}: {{ $values.B.Value | printf \"%.0f\" }} офлайн-переходів шлюзів за 8 год (> 2) — можливий flapping."
+          description: "GatewayStalenessSweepWorker зафіксував у цьому кластері ≥3 online→faulty переходи за 8 год — це bounce (recover! + report_fault! наново), не один стабільний збій (той уже покриває sn-alert-gateway-faulty, P0). Ознака нестабільного backhaul-зв'язку Королеви; котрої саме — UID у тривогах queen_offline кластера. Перевір last_seen_at історію шлюзу, живлення/антену на майданчику. ARCH.54 / 06_08 §1.3."
         labels:
           severity: info
           component: gateway

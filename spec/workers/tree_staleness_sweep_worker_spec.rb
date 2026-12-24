@@ -550,6 +550,21 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
   end
 
   describe "метрики" do
+    # Правило P1 каже «повістки відкрито — виїхати слухати», тож ґейдж лічить самі повістки: у глухому кластері їх
+    # свідомо немає, а про нього вже кричить P0.
+    it "лічить відкриті повістки, а не всі мовчазні дерева" do
+      create(:gateway, cluster: cluster, state: :faulty, last_seen_at: 30.hours.ago)
+      3.times { silent_tree(silent_for: 30.hours) }
+      heard = create(:cluster)
+      create(:gateway, cluster: heard, last_seen_at: 1.minute.ago)
+      create(:tree, cluster: heard).update_columns(last_seen_at: 30.hours.ago)
+      EwsAlert.escalate_field_audit!(cluster: heard, tree: create(:tree, cluster: heard), message_key: "tamper_suspected")
+
+      sweep
+
+      expect(SilkenNet::Metrics::TREES_SILENT.get).to eq(1)
+    end
+
     it "ставить gauge флоту та інкрементить лічильник переходів" do
       silent_tree
       allow(SilkenNet::Metrics::TREE_SILENCE_TOTAL).to receive(:increment)

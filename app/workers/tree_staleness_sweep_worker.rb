@@ -44,7 +44,7 @@ class TreeStalenessSweepWorker
     flagged   = escalate_silent_trees(threshold)
     resolved  = resolve_returned_trees(threshold)
 
-    SilkenNet::Metrics::TREES_SILENT.set(Tree.silent(threshold).count)
+    publish_state
     # [S2.4] Штамп ПІСЛЯ обох операцій: він свідчить не «воркер стартував», а
     # «прохід дійшов до кінця» — інакше падіння на середині лишало б свіжий
     # штамп над застиглим числом, тобто брехало б переконливіше за відсутність.
@@ -54,6 +54,12 @@ class TreeStalenessSweepWorker
       "🌳 [SILENCE-1] Tree staleness sweep: flagged=#{flagged} resolved=#{resolved} " \
       "(поріг #{threshold.in_hours.round} год)"
     )
+  end
+
+  # Ґейдж P1 каже рівно те, що обіцяє його правило: скільки повісток відкрито. Усіх мовчазних дерев він не лічить — у
+  # глухому кластері повісток свідомо немає, а про нього вже кричить P0.
+  def publish_state
+    SilkenNet::Metrics::TREES_SILENT.set(EwsAlert.unresolved.alert_type_field_audit.where(message_key: SILENCE_MESSAGE_KEY).count)
   end
 
   private

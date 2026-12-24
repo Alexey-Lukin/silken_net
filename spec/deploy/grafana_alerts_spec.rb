@@ -365,6 +365,20 @@ end
     expect(advice).to include("sn-alert-qatt-bad-signature", "НЕ доказ життя", "[L1 QATT]", "Poll SNET-Q-", "last_poll_at", "їдь")
   end
 
+  # [ARCH.54] Обидва правила про мовчанку Королеви судять кожен кластер окремо: злита в одне число, друга смерть
+  # міняла б лише його, а не стан правила, і нового виклику не було б.
+  it "keeps every cluster apart in both silent-Queen rules" do
+    rules = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
+
+    %w[sn-alert-gateway-faulty sn-alert-gateway-flapping].each do |uid|
+      rule = rules.find { |r| r["uid"] == uid }
+      expr = rule.fetch("data").filter_map { |d| d.dig("model", "expr") }.fetch(0)
+
+      expect(expr.scan(/by \(([^)]*)\)/).flatten).to all(include("cluster_id")), "#{uid}: #{expr}"
+      expect(rule.dig("annotations", "summary")).to include("$labels.cluster_id"), uid
+    end
+  end
+
   it "the INF.22 observability metrics are wired to an alert" do
     %w[
       silkennet_anchor_missed_weeks

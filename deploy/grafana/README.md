@@ -88,8 +88,8 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-oracle-balance-critical | oracle_balance_ratio < 0.2 | critical | 5m |
 | sn-alert-panic-replay | panic replay > 0.1/s | critical | 2m |
 | sn-alert-scrape-target-down | min by (slot, process) up{job="silken_net_scraper"} < 1 (5 таргетів: 3 production + 2 canopy; NoData→Alerting = Alloy впав) | critical | 5m |
-| sn-alert-gateway-faulty | gateways_faulty > 0 (dead-man switch ARCH.54) | critical | 5m |
-| sn-alert-trees-silent | trees_silent > 0 (дерево замовкло — per-tree field_audit) | warning | 30m |
+| sn-alert-gateway-faulty | gateways_faulty > 0 — ряд на кластер, якого не чує жодна Королева (dead-man switch ARCH.54) | critical | 5m |
+| sn-alert-trees-silent | trees_silent > 0 (відкриті повістки «дерево мовчить» — per-tree field_audit) | warning | 30m |
 | sn-alert-sidekiq-latency | queue latency > 300s | warning | 5m |
 | sn-alert-sidekiq-deadset | sidekiq_dead_set_size > 0 | warning | 5m |
 | sn-alert-qatt-bad-signature | coap_packets_received (attest_bad_signature · attest_bad_stored_key) increase[1h] > 0 — підпис Королеви не пройшов | warning | 5m |
@@ -100,7 +100,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-ethereum-anchor-reverted | ethereum_anchor_reverted_total increase[1w] > 0 (storeStateRoot revert on-chain; ARCH.66) | info | 5m |
 | sn-alert-oracle-balance-warning | oracle_balance_ratio < 1.0 | info | 15m |
 | sn-alert-db-pool-saturation | db_pool_waiting > 5 | info | 2m |
-| sn-alert-gateway-flapping | gateways_offline_total increase > 2 за 30хв (нестабільний зв'язок, ARCH.54) | info | 5m |
+| sn-alert-gateway-flapping | gateways_offline_total increase[8h] > 2 у кластері (нестабільний зв'язок, ARCH.54) | info | 5m |
 | sn-alert-m2m-nonce-fallback | m2m_nonce_fallback increase[1h] > 0 (Redis→DB, S6.1) | info | 0m |
 | sn-alert-qatt-nonce-fallback | qatt_nonce_fallback increase[1h] > 0 (Redis→DB на батч-стрімі, S6.1) | info | 0m |
 | sn-alert-telemetry-volume-approaching | telemetry_processed increase[14d] > 14M (темп 30M/міс; scale-двигун ⚖️ E.37) | info | 1h |

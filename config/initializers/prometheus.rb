@@ -208,15 +208,18 @@ module SilkenNet
     )
 
     # [ARCH.54 Шар 0] Dead-man switch Королеви (GatewayStalenessSweepWorker):
-    # переходи offline→faulty (counter) + поточний стан флоту (gauges).
+    # переходи offline→faulty (counter) + поточний стан флоту (gauges). Обидва правила, що їх читають, судять КОЖЕН
+    # кластер окремо: злиті в одне число, різні ділянки глушили б одна одну.
     GATEWAYS_OFFLINE_TOTAL = REGISTRY.counter(
       :silkennet_gateways_offline_total,
-      docstring: "Total gateway offline transitions detected by the staleness sweeper (queen_offline alerts)"
+      docstring: "Total gateway offline transitions detected by the staleness sweeper (queen_offline alerts), by cluster",
+      labels: [ :cluster_id ]
     )
 
     GATEWAYS_FAULTY = REGISTRY.gauge(
       :silkennet_gateways_faulty,
-      docstring: "Current number of gateways in the faulty state (set on each staleness sweep)"
+      docstring: "Faulty gateways of a cluster that no gateway hears (0 = some gateway of the cluster is on the air), set on each staleness sweep",
+      labels: [ :cluster_id ]
     )
 
     GATEWAY_ATTEST_LAPSED = REGISTRY.gauge(
@@ -231,12 +234,13 @@ module SilkenNet
       docstring: "Total tree silence transitions detected by the staleness sweeper (per-tree field_audit escalations) " \
                  "[SILENCE-1; diagnostic tier: no alert until a fleet gives flapping a baseline — the INF.26 verdict (2026-08-30) closed half (a): " \
                  "this counter means NEW silence escalations (dedup'd by the unresolved-field_audit scope), i.e. the future flapping signal; " \
-                 "standing silence is already read by sn-alert-trees-silent (gauge), and sn-alert-gateway-flapping is the shape to copy]"
+                 "standing silence is already read by sn-alert-trees-silent (gauge), and sn-alert-gateway-flapping is the shape to copy: " \
+                 "per cluster, over a window that fits more transitions than the threshold]"
     )
 
     TREES_SILENT = REGISTRY.gauge(
       :silkennet_trees_silent,
-      docstring: "Current number of active trees silent beyond the silence threshold (set on each staleness sweep)"
+      docstring: "Open per-tree silence summonses (field_audit, key tree_silent), set on each staleness sweep — trees of a cluster nobody hears get none, its P0 speaks for them"
     )
 
     # 🔴 [SILENCE-1 · S2.4, 2026-09-05] Свідок СВІЖОСТІ для gauge вище — і без нього

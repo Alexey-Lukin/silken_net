@@ -552,7 +552,7 @@
     },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Кількість шлюзів (Queen) у стані faulty (ARCH.54 dead-man switch). >0 = кластер(и) без uplink.",
+      "description": "Скільки Королев faulty у кластерах, яких не чує жодна (ARCH.54 dead-man switch); замінена поруч із живою сюди не йде. >0 = кластер(и) без uplink, котрі саме — мітка cluster_id.",
       "fieldConfig": {
         "defaults": {
           "color": { "fixedColor": "red", "mode": "fixed" },
@@ -567,7 +567,7 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "max(silkennet_gateways_faulty{slot=~\"$slot\"})",
+          "expr": "sum(silkennet_gateways_faulty{slot=~\"$slot\"})",
           "legendFormat": "Faulty gateways",
           "refId": "A"
         }
