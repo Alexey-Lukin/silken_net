@@ -86,6 +86,17 @@ class EcosystemHealingWorker
         alert.resolve!(user: (record.user if (record.edited_by_ids - [ record.user_id ]).empty?), key: "maintenance_restored",
                        params: { record_id: record.id })
       end
+
+      # 4. ТРИВОГА, ЯКУ ЗАПИС БІЛЬШЕ НЕ ПОЯСНЮЄ
+      # Одрук у номері чи часі гасив чужу пожежу, а виправлений запис лишав її закритою: у списку активних її
+      # вже немає, а журнал посилається на роботу про інше. Повертаємо лише те, що закрив саме він.
+      EwsAlert.closed_by_maintenance(record).includes(cluster: :organization).find_each do |closed|
+        next if closed == record.ews_alert && !closed.fire_started_after?(record.performed_at)
+        next if closed.superseded?
+
+        closed.log_resolution(key: "maintenance_withdrawn", params: { record_id: record.id })
+        closed.reopen!
+      end
     end
   end
 end

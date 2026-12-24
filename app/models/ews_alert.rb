@@ -232,7 +232,10 @@ class EwsAlert < ApplicationRecord
       transitions from: :active, to: :ignored
     end
 
+    # Мітки закриття йдуть разом із ним: свіпи тиші читають `resolved_at`/`resolved_by` як «людина вже
+    # відповіла». Чим і коли закривали, памʼятає `resolution_log`.
     event :reopen do
+      before { self.resolved_at = self.resolver = nil }
       transitions from: [ :resolved, :ignored ], to: :active
     end
   end
@@ -379,6 +382,14 @@ class EwsAlert < ApplicationRecord
   scope :unresolved, -> { status_active }
   scope :critical, -> { severity_critical.unresolved }
   scope :recent, -> { order(created_at: :desc).limit(20) }
+  # Закриті саме цим записом обслуговування. Судить ОСТАННІЙ запис журналу: тривога, яку відтоді закрила
+  # людина, — вже її. Межа часу — під індекс `resolved_at`.
+  scope :closed_by_maintenance, ->(record) {
+    status_resolved.where(resolved_at: record.created_at..).where(
+      "resolution_log -> -1 ->> 'key' = 'maintenance_restored' AND " \
+      "resolution_log -> -1 -> 'params' ->> 'record_id' = ?", record.id.to_s
+    )
+  }
 
   # [ARCH.110] РЕЄСТР причин cluster-level Field-Audit, розділений ОДНИМ питанням:
   # чи цей алерт СТВЕРДЖУЄ, що кластера не чути.
@@ -627,6 +638,15 @@ class EwsAlert < ApplicationRecord
   def named_gateway
     uid = message_params["uid"]
     Gateway.find_by(uid: uid) if uid.present?
+  end
+
+  # Чи стоїть уже інша активна тривога про те саме: повертати стару поруч із нею нічого, а унікальність двох
+  # і не пустить. `uid` — бо в одному кластері дві Королеви кричать тим самим ключем.
+  def superseded?
+    same = self.class.status_active.where(alert_type: alert_type, tree_id: tree_id, cluster_id: cluster_id)
+    same = same.where(message_key: message_key)
+               .where("message_params ->> 'uid' IS NOT DISTINCT FROM ?", message_params["uid"]) unless tree_id
+    same.exists?
   end
 
   # Коли це СТАЛОСЬ, а не коли ми записали: пожежа несе час ПРИЙОМУ кадру (`crossed_at`), решта — народження рядка. Від

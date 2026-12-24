@@ -60,6 +60,7 @@ lv:
       gateway_returned: Vārteja %{uid} atkal ēterā (%{seen_at}).
       gateway_uplink_recovered: 'Vārtejas %{uid} augšupsaite ir atjaunojusies: pēdējās diennakts laikā neizdevušos flush sarunu — %{fail_count} (pulss %{seen_at}).'
       maintenance_restored: 'Atjaunots ar apkopi (ieraksts #%{record_id}).'
+      maintenance_withdrawn: 'Atkal atvērts: ieraksts #%{record_id} ir labots un vairs nepaskaidro šo aizvēršanu.'
       non_fire_peril: FIRMS ugunsgrēku satelīts neapstiprina ne-uguns apdraudējumu — Field Audit (C kat.); īsta sausuma orākula vēl nav.
       obscured_critical_fire: Kritisks ugunsgrēka brīdinājums aizsegts (mākonis/vainags) — tūlītējs Field Audit 48h orbitālās atkārtošanas vietā (dzīvības drošība).
       operator_closed: Slēdzis operators.

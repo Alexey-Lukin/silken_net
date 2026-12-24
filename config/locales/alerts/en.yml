@@ -60,6 +60,7 @@ en:
       gateway_returned: Queen %{uid} is back on the air (%{seen_at}).
       gateway_uplink_recovered: 'The uplink of Queen %{uid} has recovered: failed flushes over the last day — %{fail_count} (pulse at %{seen_at}).'
       maintenance_restored: 'Restored by maintenance (record #%{record_id}).'
+      maintenance_withdrawn: 'Reopened: record #%{record_id} was corrected and no longer explains this closing.'
       non_fire_peril: The FIRMS fire satellite does not adjudicate a non-fire peril — Field Audit (Cat-C); no real drought oracle exists yet.
       obscured_critical_fire: Critical fire alert obscured (cloud/canopy) — immediate Field Audit instead of the 48h orbital retry (life-safety).
       operator_closed: Closed by the operator.
