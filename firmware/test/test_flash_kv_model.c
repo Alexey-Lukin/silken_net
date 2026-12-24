@@ -313,12 +313,23 @@ static void test_one_refusal_on_ruined_pages_still_mounts(void)
         }
 }
 
-/* FINI ліг не до кінця: на першому старті читається, далі — ні. */
+/* FINI ліг не до кінця: на першому старті читається, далі — ні. Перенести журнал мусить сам старт, тож другий прохід
+ * дає після нього один запис без ущільнення: воно перенесло б журнал замість старту й сховало б, що той не зробив нічого. */
 static void test_a_fini_that_fades_costs_nothing(void)
 {
     const Plan p = plan_of(NONE, PUTS, -1);
-    for (int n = 0; n < p.ops; n++)
-        for (int puts = 0; puts < 2 && !p.erase[n]; puts++) ASSERT_TRUE(survives(cut_at(NONE, n, FADING), PUTS, NONE, puts));
+    for (int n = 0; n < p.ops; n++) {
+        if (p.erase[n]) continue;
+        const Fault a = cut_at(NONE, n, FADING);
+        for (int puts = 0; puts < 2; puts++) ASSERT_TRUE(survives(a, PUTS, NONE, puts));
+        factory();
+        life(a, PUTS);
+        life(NONE, 0);
+        put(OFTEN);
+        life(NONE, 0);
+        if (broken) printf(" %s: обрив %d/%x, далі один запис без ущільнення", broken, n, a.how);
+        ASSERT_TRUE(!broken);
+    }
 }
 
 /* Операція не відбулась: у справному житті й після кожного обриву. */
