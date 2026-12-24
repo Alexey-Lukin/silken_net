@@ -173,8 +173,8 @@ it "no expression reads a raw datasource query — only a reduce may" do
   # писачами (p0 7 · p1 14 · p2 12) — свідома зміна популяції, не колапс парсера; підлога = живий
   # лік. Відтворити: `ruby -ryaml -e 'puts YAML.load_file("deploy/grafana/alerts/silkennet-alerts.yaml")["groups"].sum { |g| g["rules"].size }'`.
   # ⊕ [⚖️ founder 2026-12-13 «Зняти все троє», INF.22] 33 → 32: `sn-alert-rpc-errors` пішов разом зі
-  # своїм рядом — свідома зміна популяції, не колапс парсера. ⊕ [2026-12-24] 32 → 33: `sn-alert-qatt-bad-signature`.
-  expect(rules.size).to be >= 33, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
+  # своїм рядом — свідома зміна популяції, не колапс парсера. ⊕ [2026-12-24] 32 → 34: `sn-alert-qatt-bad-signature` · `sn-alert-sidekiq-sample-stale`.
+  expect(rules.size).to be >= 34, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
 
   offenders = rules.filter_map do |rule|
     data = rule.fetch("data")
@@ -386,6 +386,7 @@ end
   it "the INF.22 observability metrics are wired to an alert" do
     %w[
       silkennet_anchor_missed_weeks
+      silkennet_sidekiq_sample_timestamp_seconds
     ].each do |name|
       expect(referenced).to include(name), "#{name} втратив alert-правило (INF.22 регресія)"
     end

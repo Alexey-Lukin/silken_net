@@ -290,6 +290,24 @@ RSpec.describe PrometheusCollector, type: :request do
         get "/metrics", headers: { "REMOTE_ADDR" => "127.0.0.1" }
         expect(response).to have_http_status(:ok)
       end
+
+      # 🔴 [S2.4] Без Redis не обробляється нічого, а ґейджі черг і DeadSet стоять на останньому, тобто здоровому, числі.
+      # Каже про це штамп зняття: з живим Redis він «зараз», з мертвим — стоїть.
+      it "stops the sample stamp, so frozen queue gauges cannot pass for a healthy queue" do
+        allow(Sidekiq).to receive(:server?).and_return(true)
+        freeze_time
+        scrape = lambda do
+          get "/metrics", headers: { "REMOTE_ADDR" => "127.0.0.1" }
+          response.body[/^silkennet_sidekiq_sample_timestamp_seconds (\S+)$/, 1].to_f
+        end
+
+        sampled_at = Time.current.to_i
+        expect(scrape.call).to eq(sampled_at)
+
+        travel 1.minute
+        allow(Sidekiq::DeadSet).to receive(:new).and_raise(RedisClient::CannotConnectError) # збій на останньому кроці зняття
+        expect(scrape.call).to eq(sampled_at)
+      end
     end
   end
 

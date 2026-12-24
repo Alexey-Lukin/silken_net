@@ -207,6 +207,13 @@ module SilkenNet
       docstring: "Current size of the Sidekiq DeadSet (jobs that exhausted all retries)"
     )
 
+    # Свідок свіжості трьох ґейджів вище: без Redis вони стоять на останньому, тобто здоровому, числі саме тоді, коли
+    # не обробляється нічого. Ставиться ПІСЛЯ повного зняття.
+    SIDEKIQ_SAMPLE_TIMESTAMP = REGISTRY.gauge(
+      :silkennet_sidekiq_sample_timestamp_seconds,
+      docstring: "Unix time of the last complete read of the Sidekiq queues and DeadSet from Redis (freshness witness for the queue-size, queue-latency and DeadSet gauges)"
+    )
+
     # [ARCH.54 Шар 0] Dead-man switch Королеви (GatewayStalenessSweepWorker):
     # переходи offline→faulty (counter) + поточний стан флоту (gauges).
     GATEWAYS_OFFLINE_TOTAL = REGISTRY.counter(
