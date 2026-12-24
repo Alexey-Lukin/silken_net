@@ -1,8 +1,6 @@
 <!DOCTYPE html>
-<!-- Бланки пілота «перший польовий свідок» (docs/00_07 HW.54): «Монтаж» — с. 1–2, «Візит» — с. 3–4. Робочий артефакт, не канон.
-     Числа-підказки — дзеркало: монтаж — pilot_frame_sheet.md §4 (поля — крок 10 і крок 11), візит — план зчитувача
-     firmware/scripts/bench/08_logger_readout.py, пп. 3–5. Розійшлось — правити там, потім тут.
-     ⚖️ 2026-12-24 «до сосни двічі»: с. 1 — перший виїзд, с. 2 — другий; устигли одним днем — бланк той самий. -->
+<!-- Бланки пілота (docs/00_07 HW.54), не канон. Поля живуть тут; числа-підказки — дзеркало:
+     монтаж — pilot_frame_sheet.md §4, візит — firmware/scripts/bench/08_logger_readout.py, план, пп. 3–5. -->
 <html lang="uk">
 <head>
 <meta charset="utf-8">
@@ -28,21 +26,19 @@ label::before { content: ""; display: inline-block; width: 3.4mm; height: 3.4mm;
 .ln { height: var(--l, 8mm); border-bottom: .2mm solid #000 }
 table { width: 100%; border-collapse: collapse; table-layout: fixed }
 th, td { border: .25mm solid #000; padding: .7mm 1mm; text-align: left; font-weight: 400; vertical-align: top }
-thead th { font-size: 8.2pt; font-weight: 700 }
-td { height: 8.6mm }
-.t td { height: 10mm }
+td { height: var(--r, 8.6mm) }
 code { font: 8pt Menlo, monospace }
 .m { font-size: 10.5pt; line-height: 2 }
 footer { margin-top: auto; padding-top: 1mm }
-.note { max-width: 190mm; margin: 6mm auto; font-size: 11pt; line-height: 1.4 }
+.note { max-width: 190mm; margin: 6mm auto; font-size: 11pt }
 @media screen { body { background: #ddd } .page { margin: 6mm auto; background: #fff } }
 @media print { .note { display: none } }
 </style>
 </head>
 <body>
-<p class="note">Друк: Cmd+P → папір A4, масштаб 100 %. «Монтаж» — сторінка 1 на перший виїзд, 2 — на другий; «Візит» — сторінки 3–4, на кожен візит свій примірник. Писати олівцем: ручка на холоді й вогкому папері не пише.</p>
+<p class="note">Друк: Cmd+P → папір A4, масштаб 100 %. «Монтаж»: на перший виїзд — сторінка 1, на другий — вона ж, заповнена, і 2; «Візит» — 3–4, щоразу нові. Писати олівцем: ручка на холоді й вогкому не пише.</p>
 
-<section class="page" style="--h:13mm">
+<section class="page" style="--h:12.6mm">
 <header><h1>Пілот на сосні · Монтаж · 1 з 2</h1><span>перший виїзд: отвори, стрижень, TOMST — аркуш рами §4, кроки 1–5</span></header>
 <h2>Удома, напередодні</h2>
 <div class="g">
@@ -54,7 +50,7 @@ footer { margin-top: auto; padding-top: 1mm }
 <div class="f">Дата · приїхав о</div><div class="f">Погода зараз, °C</div><div class="f">Середня за три доби, °C</div>
 <div class="f">Стовбур<br><label>мерзлий</label><label>ні</label></div>
 <div class="f s6">Фото до дотику<br><label>дерево цілком</label><label>зліва</label><label>справа</label><label>місце з рулеткою</label></div>
-<div class="f s6">Точка зйомки: звідки знімав — на візитах стати туди ж</div>
+<div class="f s6">Точка зйомки — на візитах стати туди ж</div>
 <div class="f">Обхват на 1,3 м, см</div><div class="f">Азимут боку, °</div><div class="f">Висота щупів, м</div><div class="f">Глибина борозен кори, мм</div>
 </div>
 <h2>Кора й отвори</h2>
@@ -67,59 +63,74 @@ footer { margin-top: auto; padding-top: 1mm }
 <h2>Стрижень і TOMST</h2>
 <div class="g">
 <div class="f">Довжина стрижня, мм<br><small>до того, як забити</small></div><div class="f"><label>фото голого стрижня</label><br><label>протерто спиртом</label></div>
-<div class="f">Виліт над смугою, мм<br><small>добре 24,5–26; ні — крок 4</small></div><div class="f">Стрижень стоїть о</div>
-<div class="f">Показ TOMST після натягу<br><small>≈ 2 000 мкм або ≈ 8 600 сирих</small></div><div class="f">Одиниця<br><label>мкм</label><label>сирі відліки</label></div>
-<div class="f s6"><label>ковпачок переставлено на задній бік</label><label>щуп після натиску вертається сам</label><label>рама — іншим днем: на стрижні корок</label></div>
+<div class="f s6">Виліт над смугою, мм, тричі<br><small>місце позначити; добре 24,5–26; ні — крок 4</small></div>
+<div class="f">Стрижень стоїть о</div><div class="f">Показ TOMST після натягу<br><small>≈ 2 000 мкм або ≈ 8 600 сирих</small></div><div class="f">Одиниця<br><label>мкм</label><label>сирі відліки</label></div>
+<div class="f"><label>ковпачок — ззаду</label><br><label>щуп вертається сам</label></div>
+<div class="f k s12">Рама — іншим днем: <label>корок, до кори щілина</label><label>картка на мотузці</label><label>фото «як лишив»</label><label>на землі нічого</label><br>Знімок із карткою надіслано: <label>хто дав дозвіл</label><label>сторож</label><label>робітник</label></div>
 </div>
-<h2>Що вийшло не за аркушем <small>· і хто був поруч</small></h2>
+<h2>Що вийшло не за аркушем <small>· чого забракло в сумці · хто був поруч</small></h2>
 <div class="ln"></div><div class="ln"></div>
 <h2>Скільки це коштувало</h2>
 <div class="g">
-<div class="f">Від дверей до дверей, год</div><div class="f">Біля дерева, год</div><div class="f">Дорога, ₴ · решта, ₴</div><div class="f">Чого забракло в сумці</div>
-<div class="f k s12">Того ж вечора: &nbsp;<label>фото й ця сторінка — листом собі</label><label>те саме — у теку пілота</label></div>
+<div class="f">Від дверей до дверей, год</div><div class="f">Біля дерева, год</div><div class="f">Поїхав о</div><div class="f">Дорога, ₴ · решта, ₴</div>
+<div class="f k s12">Увечері: <label>фото й сторінка — листом собі</label><label>і в теку <code>~/pilot_2027</code>, не в репозиторій</label><small>немає — <code>mkdir ~/pilot_2027</code></small></div>
 </div>
 <h2>Удома, перед виїздом із датчиком <small>· обидва виїзди одним днем — заповнити напередодні</small></h2>
-<div class="g" style="--h:15mm">
+<div class="g" style="--h:14.4mm">
 <div class="f">Плата логера, №</div><div class="f">Образ, дописати хвіст<br><code>soldier_lora_e5</code></div>
 <div class="f s6">SHA прошивки — з дня, коли шив, не сьогоднішній<br><small>тоді: <code>git rev-parse --short=12 HEAD</code> у теці збірки</small></div>
-<div class="f">Годинник, кінець рядка #S<br><small>1 — кварц · 0 чи 2 — LSI</small></div><div class="f">Елемент: код дати на корпусі</div>
+<div class="f">Годинник, кінець рядка #S<br><small>1 — кварц · 0 чи 2 — LSI</small></div><div class="f">Елемент: код дати на корпусі<br><small>записати, коли вставляєш</small></div>
 <div class="f">Елемент, В</div><div class="f">install.txt знято, коли<br><small>≥ 6 год до mount_1.txt</small></div>
 <div class="f">Магніт на шток, голе місце<br><label>тягне</label><label>ледь</label><label>ні</label></div>
 <div class="f">Магніт на пластину<br><label>тягне</label><label>ледь</label><label>ні</label></div>
 <div class="f">Шток усередину — показ<br><label>росте</label><label>падає</label></div>
 <div class="f">Стенд: показ на упорі</div>
 <div class="f s6">Стенд: мкм на відлік, зі знаком<br><small>1 : (відліків на мкм) ≈ 0,153, не 6,5; показ падає — з мінусом</small></div>
-<div class="f s6">Тека пілота, де лежать усі файли<br><small>не в репозиторії: він публічний</small></div>
+<div class="f s6">Пластинка під щупи: товщина, мм, тричі<br><small>позначеної, індикатором; розійшлось понад 0,005 — ще раз</small></div>
 </div>
-<footer>Числа-підказки повторюють аркуш рами; розійшлись — правий аркуш.</footer>
+<footer>Розійшлось з аркушем рами — правий аркуш.</footer>
 </section>
 
-<section class="page" style="--h:12.6mm;--l:7.6mm">
+<section class="page" style="--h:11.8mm;--l:7.8mm;--r:8.2mm">
 <header><h1>Пілот на сосні · Монтаж · 2 з 2</h1><span>другий виїзд: пластина, датчик, коробка — кроки 6–11</span></header>
 <h2>Перед початком</h2>
 <div class="g">
 <div class="f">Дата · приїхав о</div><div class="f">Погода зараз, °C</div>
-<div class="f s6"><label>той самий день</label><label>інший: фото «як знайшов», тоді TOMST</label><br><label>корок зі стрижня знято</label></div>
-<div class="f">TOMST: показ зараз<br><label>файл зчитано</label></div><div class="f">mount_1.txt, кнопка о<br><small>одним днем — до зрізу</small></div>
-<div class="f s6"><label>без ❌ і без ⚠️</label>Інакше — що написав:</div>
+<div class="f s6"><label>той самий день</label><label>інший: фото «як знайшов», тоді TOMST</label></div>
+<div class="f">TOMST: показ зараз<br><label>файл зчитано</label></div><div class="f">mount_1.txt, кнопка о<br><label>без ❌ і ⚠️</label></div>
+<div class="f s6">Корок знято: виліт, мм, тричі<br><small>на с. 1 було ________; виліз понад 0,5 — стоп</small></div>
 </div>
-<h2>Пластина <small>· перші три числа повторюють на кожному візиті</small></h2>
+<h2>Пластина й ремені</h2>
 <div class="g">
-<div class="f s6">Від кінця гвинта TOMST до риски на пластині, мм</div><div class="f">Нахил за рівнем, °</div><div class="f">Від корпусу KTR до краю, мм</div>
-<div class="f">Зазор до кори h_c, мм<br><small>10, якщо виліт 25</small></div><div class="f">Від стрижня до щупа d, мм<br><small>50</small></div>
-<div class="f s6">Скоби: від носа корпусу до ближчої й дальшої, мм</div>
+<div class="f">Зазор до кори h_c, мм<br><small>виліт мінус 15</small></div>
+<div class="f s9">Обхват уздовж верху ременя коробки, мм<br><small>двічі; різниця понад 2 — втретє</small></div>
+<div class="f k s12"><label>порт донизу</label><label>ремінь не ходить, риска на корі є</label><label>датчик температури закрито від дощу</label><label>картка на приладі</label></div>
 </div>
 <h2>Датчик <small>· рядок <code>#M,секунди,ПОКАЗ,КОД,ЗБУДЖЕННЯ,…</code></small></h2>
 <div class="g">
 <div class="f">Робоча точка зі стенда<br><small>переписати вдома</small></div><div class="f">Показ, скоби затягнуто<br><small>робоча точка ± 2 000</small></div>
-<div class="f">Код · збудження<br><small>код — 0</small></div><div class="f">Виліт штока від носа, мм</div>
-<div class="f">Файл-еталон, берегти<br><code>tree_set_</code></div>
-<div class="f s6">«Натиснув — відпустив»: різниця показів, відліків<br><small>до 130 — добре; більше — щуп на рівніше місце</small></div><div class="f">Показ, коли все накрито<br><small>зрушив — поправити</small></div>
+<div class="f">Код · збудження<br><small>код — 0</small></div><div class="f">Скоби від носа, мм<br><small>ближча · дальша</small></div>
+<div class="f">Файл-еталон, берегти<br><code>tree_set_</code></div><div class="f">«Натиснув — відпустив»<br><small>до 130; ні — рівніше місце</small></div>
+<div class="f">Виліт штока від носа, мм</div><div class="f">Від стрижня до щупа d, мм<br><small>50</small></div>
 </div>
-<h2>Коробка</h2>
-<div class="g"><div class="f k s12"><label>порт донизу</label><label>ремінь не ходить, риска на корі є</label><label>кабелі петлею вниз, раму не тягнуть</label><label>датчик температури закрито від дощу</label><label>картка на приладі</label></div></div>
-<h2>Фото <small>· з точки зйомки сторінки 1</small></h2>
-<div class="g"><div class="f k s12"><label>дерево цілком</label><label>зліва</label><label>справа</label><label>знизу: порт</label><label>рама з лінійкою</label><label>гирло збоку, крізь щілину під рамою</label></div></div>
+<h2>Пластинка під щупи, до дашка <small>· рами не торкатись; не сходиться — рівніше й ще раз; потім зняти й підкладку</small></h2>
+<table>
+<tr><th style="width:27%"><th>без<th>з<th>без<th>з<th>без<th>з<th>без
+<tr><th>TOMST о<br><label>мкм</label><label>сирі</label><td><td><td><td><td><td><td>
+<tr><th>Датчик, <code>plate_1.csv</code> · о<td><td><td><td><td><td><td>
+</table>
+<p class="hint">«Без» — те саме: ±130 відліків; TOMST ±20 мкм чи ±75 сирих. Різниця — товщина ±5 %: 1,5 мм — ≈ 9 800 відліків, ≈ 5 500 сирих TOMST.</p>
+<div class="g"><div class="f k s12">Між щупами по корі, мм: ________ <small>за кресленням 94–114</small> &nbsp;<label>фото до дашка: обидва прилади, між щупами лінійка</label></div></div>
+<h2>Коли все накрито <small>· перші два — пʼять разів, щоразу знявши прилад</small></h2>
+<table>
+<tr><th style="width:40%">Від кінця гвинта TOMST до риски, мм<td><td><td><td><td>
+<tr><th>Нахил пластини, °, телефоном<td><td><td><td><td>
+</table>
+<div class="g">
+<div class="f">Корпус KTR до краю, мм</div><div class="f">Показ датчика<br><small>зрушив — поправити</small></div>
+<div class="f s6"><label>кабелі петлею вниз, раму не тягнуть</label><label>дашок рами не торкається</label></div>
+<div class="f k s12">Фото: <label>дерево цілком</label><label>зліва</label><label>справа</label><label>знизу: порт</label><label>рама з лінійкою</label><label>гирло збоку, під рамою</label></div>
+</div>
 <h2>Перед відʼїздом</h2>
 <div class="g">
 <div class="f">Остання кнопка о<br><small>це --mounted</small></div><div class="f">mount_2.txt, кнопка о<br><small>не раніше ніж за 45 хв</small></div>
@@ -129,25 +140,22 @@ footer { margin-top: auto; padding-top: 1mm }
 </div>
 <h2>Скільки це коштувало</h2>
 <div class="g">
-<div class="f">Від дверей до дверей, год</div><div class="f">Біля дерева, год</div><div class="f">З них: логер, хв · TOMST, хв</div><div class="f">Не зчиталось: логер · TOMST</div>
-<div class="f">Поїхав о</div><div class="f">Дорога, ₴ · решта, ₴</div><div class="f s6">Чого забракло в сумці</div>
+<div class="f">Від дверей до дверей, год</div><div class="f">Біля дерева, год</div><div class="f">Поїхав о</div><div class="f">Дорога, ₴ · решта, ₴</div>
 </div>
-<h2>Хто був поруч <small>· імʼя, підпис</small></h2>
-<div class="ln"></div><div class="ln"></div>
-<h2>Що вийшло не за аркушем</h2>
+<h2>Що вийшло не за аркушем <small>· чого забракло в сумці · хто був поруч: імʼя, підпис</small></h2>
 <div class="ln"></div><div class="ln"></div>
 <h2>Того ж вечора</h2>
 <div class="g"><div class="f k s12"><label>файли, фото й цей бланк — листом собі</label><label>те саме — у теку пілота</label><label>обидві копії відкриваються</label></div></div>
-<footer>Заповнений бланк у репозиторій не класти: він публічний, а тут імена й місце.</footer>
+<footer>Заповнений бланк у репозиторій не класти: він публічний.</footer>
 </section>
 
-<section class="page" style="--h:13mm">
+<section class="page" style="--h:13.4mm;--l:8.6mm;--r:9.6mm">
 <header><h1>Пілот на сосні · Візит · 1 з 2</h1><span>роби саме в цьому порядку</span></header>
 <h2>Коли</h2>
 <div class="g">
 <div class="f">Дата</div><div class="f">Візит №</div><div class="f">Приїхав о</div><div class="f">Погода зараз, °C<br><label>сухо</label><label>мокро</label><label>сніг</label></div>
 </div>
-<h2>1. Як знайшов <small>· фото ДО будь-якого дотику, з точки зйомки дня монтажу</small></h2>
+<h2>1. Як знайшов <small>· фото ДО будь-якого дотику, з точки зйомки «Монтажу»</small></h2>
 <div class="g">
 <div class="f k s12"><label>дерево цілком</label><label>зліва</label><label>справа</label><label>знизу: порт і кабель</label><label>рама з лінійкою поруч, не торкаючись</label></div>
 <div class="f k s12">На місці: &nbsp;<label>рама</label><label>дашок</label><label>ремені, риска на корі збігається</label><label>кабелі</label><label>трубка й чохол цілі</label><label>заглушка</label><label>картка</label></div>
@@ -159,7 +167,7 @@ footer { margin-top: auto; padding-top: 1mm }
 <div class="ln"></div><div class="ln"></div>
 <h2>3. TOMST — першим</h2>
 <div class="g">
-<div class="f">Годинник телефона</div><div class="f">Ноутбука, тієї ж миті</div><div class="f">Показ зараз</div><div class="f">«Show micrometres»<br><label>як у день монтажу</label><label>ні</label></div>
+<div class="f">Годинник телефона</div><div class="f">Ноутбука, тієї ж миті</div><div class="f">Показ зараз</div><div class="f">«Show micrometres»<br><label>як у «Монтажі»</label><label>ні</label></div>
 <div class="f s9">Файл: &nbsp;<code>data_</code></div><div class="f">Не зчитався, спроб</div>
 </div>
 <h2>4. Напруга, тоді логер <small>· <code>08_logger_readout.py capture</code>, кнопка; елемента поки не міняти</small></h2>
@@ -170,20 +178,17 @@ footer { margin-top: auto; padding-top: 1mm }
 <div class="f">Звичайний крок<br><small>у сосен 7–38</small></div><div class="f">Найбільший крок<br><small>межа 650</small></div>
 <div class="f s6">Файл: &nbsp;<code>readout_</code></div><div class="f">Останній показ · °C</div><div class="f">Не зчитався, спроб</div>
 </div>
-<h2>5. Рама <small>· спершу поміряти, тоді поправляти; «день монтажу» переписати вдома</small></h2>
+<h2>5. Рама <small>· «день рами» й «востаннє» — середні, вписати вдома; спершу міряти, тоді поправляти; перші два — пʼять разів, щоразу знявши прилад</small></h2>
 <table>
-<thead><tr><th style="width:39%">Що міряти</th><th>День монтажу</th><th>Минулого разу</th><th>Сьогодні</th><th>Зміна</th></tr></thead>
-<tbody>
-<tr><th>Від кінця гвинта TOMST до риски, мм</th><td></td><td></td><td></td><td></td></tr>
-<tr><th>Нахил пластини за рівнем, °</th><td></td><td></td><td></td><td></td></tr>
-<tr><th>Від корпусу KTR до краю пластини, мм</th><td></td><td></td><td></td><td></td></tr>
-<tr><th>Виліт стрижня над корою, мм</th><td></td><td></td><td></td><td></td></tr>
-<tr><th>Показ датчика, відліків</th><td></td><td></td><td></td><td></td></tr>
-<tr><th>Показ TOMST</th><td></td><td></td><td></td><td></td></tr>
-</tbody>
+<tr><th style="width:34%">Що міряти<th style="width:11%">День рами<th style="width:11%">Востаннє<th colspan="5">Сьогодні
+<tr><th>Від кінця гвинта TOMST до риски, мм<td><td><td><td><td><td><td>
+<tr><th>Нахил пластини, °, телефоном<td><td><td><td><td><td><td>
+<tr><th>Обхват уздовж верху ременя коробки, мм<td><td><td colspan="5"><small>двічі</small>
+<tr><th>Від корпусу KTR до краю пластини, мм<td><td><td colspan="5">
+<tr><th>Виліт стрижня над корою, мм<td><td><td colspan="5">
 </table>
 <p class="hint">Рама сповзла на 1 мм — перший рядок зміниться лише на ≈ 0,5–0,7 мм; 1° нахилу виглядає як ≈ 1 мм сповзання.</p>
-<footer>Рядок із ⚠️, ❌ чи «СТРИБАЄ» — сфотографувати екран. Далі — сторінка 2: стрижень, дріт, елемент, запис.</footer>
+<footer>Рядок із ⚠️, ❌ чи «СТРИБАЄ» — сфотографувати екран.</footer>
 </section>
 
 <section class="page" style="--h:11mm;--l:7.2mm">
@@ -193,6 +198,12 @@ footer { margin-top: auto; padding-top: 1mm }
 <div class="f">Смола на стику<br><label>немає</label><label>є</label></div><div class="f">Кільце калюсу<br><label>немає</label><label>є, мм:</label></div>
 <div class="f">Видимий стрижень<br><label>чистий</label><label>сліди тертя</label></div><div class="f"><label>фото гирла збоку,</label><br>крізь щілину під рамою</div>
 </div>
+<h2>6а. Лише у вересні: пластинка під щупи <small>· дашок геть; товщина, мм: ______ · як — аркуш, крок 8; тоді зняти обидві</small></h2>
+<table>
+<tr><th style="width:27%"><th>без<th>з<th>без<th>з<th>без<th>з<th>без
+<tr><th>TOMST, Lolly · о<td><td><td><td><td><td><td>
+<tr><th>Датчик, <code>plate_2.csv</code> · о<td><td><td><td><td><td><td>
+</table>
 <h2>7. Дріт — остання кнопка <small>· <code>07_ktr_stand.py … --compare</code>; рами вже не чіпати; 10 с тихо, тоді по 20 с на місце</small></h2>
 <div class="g">
 <div class="f">Збудження, % від монтажу<br><small>межа ± 2</small></div><div class="f">Найбільший крок<br><small>межа 130</small></div>
@@ -210,32 +221,28 @@ footer { margin-top: auto; padding-top: 1mm }
 <div class="f">Живлення чи календар<br><label>не зникало</label><label>скидались</label></div><div class="f">Без показу · на упорі</div>
 <div class="f s6">Показ від монтажу<br><label>не стрибає</label><label>стрибнув, разів ____</label><label>СТРИБАЄ, від:</label></div>
 </div>
-<h2>10. Що стало <small>· логер, датчик, TOMST, рама; нічого — так і написати: порожньо й «нічого» — різні речі</small></h2>
-<table class="t">
-<thead><tr><th style="width:31%">Що стало</th><th style="width:19%">Коли стало (з файла)</th><th style="width:16%">Коли дізнались</th><th style="width:12%">Діб тиші</th><th>Чого коштувало: год, ₴</th></tr></thead>
-<tbody>
-<tr><td></td><td></td><td></td><td></td><td></td></tr>
-<tr><td></td><td></td><td></td><td></td><td></td></tr>
-<tr><td></td><td></td><td></td><td></td><td></td></tr>
-</tbody>
+<h2>10. Що стало <small>· логер, датчик, TOMST, рама; нічого — так і написати</small></h2>
+<table>
+<tr><th style="width:31%">Що стало<th style="width:19%">Коли стало (з файла)<th style="width:16%">Коли дізнались<th style="width:12%">Діб тиші<th>Чого коштувало: год, ₴
+<tr><td><td><td><td><td>
+<tr><td><td><td><td><td>
 </table>
 <h2>11. Що змінив чи полагодив на дереві <small>· з часом</small></h2>
 <div class="ln"></div><div class="ln"></div>
 <h2>12. Перед відʼїздом</h2>
-<div class="g"><div class="f k s12"><label>порт сухий, заглушка</label><label>кабелі петлею вниз</label><label>картка на місці</label><label>на землі нічого</label><label>фото «як лишив» з тієї самої точки</label></div></div>
+<div class="g"><div class="f k s12"><label>порт сухий, заглушка</label><label>кабелі петлею вниз</label><label>дашок і картка на місці</label><label>на землі нічого</label><label>фото «як лишив» з тієї самої точки</label></div></div>
 <h2>13. Скільки це коштувало</h2>
 <div class="g">
-<div class="f">Від дверей до дверей, год</div><div class="f">Біля дерева, год</div><div class="f">З них: логер, хв · TOMST, хв</div><div class="f">Поїхав о</div>
-<div class="f">Дорога, ₴ · решта, ₴</div><div class="f s9">Чого забракло в сумці</div>
+<div class="f">Від дверей до дверей, год</div><div class="f">Біля дерева, год<br><small>логер · TOMST, хв</small></div><div class="f">Поїхав о</div><div class="f">Дорога, ₴ · решта, ₴</div>
 </div>
 <h2>14. Хто був поруч і що сказав</h2>
-<div class="ln"></div><div class="ln"></div>
+<div class="ln"></div>
 <h2>15. Того ж вечора</h2>
 <div class="g">
 <div class="f k s12"><label>файли логера, файл TOMST, visit_….csv, фото й цей бланк — листом собі</label><label>те саме — у теку пілота</label><label>обидві копії відкриваються</label></div>
-<div class="f s6">Наступний візит — не пізніше ніж<br><small>за 5 місяців: далі журнал затирає найстаріше</small></div><div class="f s6">Полагодити чи взяти наступного разу</div>
+<div class="f s6">Наступний візит — не пізніше ніж<br><small>за 5 місяців: далі журнал затирає найстаріше</small></div><div class="f s6">Чого забракло, що взяти чи полагодити</div>
 </div>
-<footer>Логера й TOMST не стирати, доки не прочитано обидві копії. Заповнений бланк у репозиторій не класти: він публічний, а тут імена й місце.</footer>
+<footer>Логера й TOMST не стирати, доки не прочитано обидві копії. Заповнений бланк у репозиторій не класти: він публічний.</footer>
 </section>
 </body>
 </html>
