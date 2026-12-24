@@ -46,7 +46,7 @@ module SilkenNet
     # датаграма шуму. Непідписане читає warning `sn-alert-unattested-rejects`.
     TELEMETRY_FRAUD_DETECTED_TOTAL = REGISTRY.counter(
       :silkennet_telemetry_fraud_detected_total,
-      docstring: "Telemetry packets rejected (sensor noise, unknown DID) or flagged (metabolic divergence); " \
+      docstring: "Telemetry packets rejected (sensor noise, unknown or mismatched DID) or flagged (metabolic divergence); " \
                  "attested=true means the batch carried a valid Queen signature",
       labels: [ :attested ]
     )

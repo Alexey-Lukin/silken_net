@@ -46,6 +46,9 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       coap_fail: 1, csq: 17, flags: 0 }
   end
 
+  # Королева CCM-ери ставить біт ери в заголовку кожного конверта (`queen/main.c`, `QATT_HFLAG_CCM_ERA`).
+  def ccm_health = golden_health.merge(flags: GatewayTelemetryLog::HFLAG_CCM_ERA)
+
   def pack_health(h)
     up = h[:uptime_min]
     [ (up >> 16) & 0xFF, (up >> 8) & 0xFF, up & 0xFF,
@@ -159,7 +162,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       let(:fire_batch) do
         frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 85,
                                 dt: 100, status: 0, ttl: 3, fc: 7)
-        Base64.strict_encode64(build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid,
+        Base64.strict_encode64(build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, health: ccm_health,
                                                     iv_ct: encrypt_body(frame, key_record.binary_key)))
       end
 
@@ -575,7 +578,8 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         expect(SilkenNet::SentryReport).to have_received(:capture).with(an_instance_of(Redis::CommandError))
 
         ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
-        expect { perform_with_jid(worker_jid) }.to raise_error(Redis::CommandError)
+        ccm = build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: iv_ct, health: ccm_health)
+        expect { perform_with_jid(worker_jid, Base64.strict_encode64(ccm)) }.to raise_error(Redis::CommandError)
       end
 
       # 🔴 Справжній розпакувальник, не стаб: «crash mid-unpack» вище виймає виняток ЗОВНІ, а збій бази народжується
@@ -588,7 +592,8 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
                                 dt: 100, status: 0, ttl: 3, fc: 7)
         batch = Base64.strict_encode64(
-          build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: encrypt_body(frame, key_record.binary_key))
+          build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, health: ccm_health,
+                               iv_ct: encrypt_body(frame, key_record.binary_key))
         )
         outage = true
         allow(CcmReplayWindow).to receive(:admit!).and_wrap_original do |admit, **args|
@@ -611,7 +616,8 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
                                 dt: 100, status: 0, ttl: 3, fc: 7)
         batch = Base64.strict_encode64(
-          build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: encrypt_body(frame, key_record.binary_key))
+          build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, health: ccm_health,
+                               iv_ct: encrypt_body(frame, key_record.binary_key))
         )
         outage = true
         allow(TelemetryUnpackerService).to receive(:call).and_wrap_original do |unpack, *args, **attrs|
@@ -732,6 +738,46 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
     end
   end
 
+  # 🔴 [FW.2] Прапорець ери один на всі кластери, а батчі іншої ери ще лежать у черзі й повторах (фліп, відкат, прапорець,
+  # загублений у деплої). Прочитані чужою розкладкою, вони дають вигадані виміри, а решта кадрів зникає за «успіхом».
+  # Біт ери підписаний разом із батчем, тож розбіжність — це повтор, а не здогад.
+  describe "батч іншої ери, ніж прапорець" do
+    let(:tree_key) { create(:hardware_key, device_uid: create(:tree, did: "SNET-0000ABCD").did, aes_key_hex: SecureRandom.hex(16).upcase) }
+    let(:ccm_batch) do
+      frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
+                              dt: 100, status: 0, ttl: 3, fc: 7)
+      build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, health: ccm_health,
+                           iv_ct: encrypt_body(frame, key_record.binary_key))
+    end
+
+    before { allow(TelemetryUnpackerService).to receive(:call).and_call_original }
+
+    def perform_as(jid, payload)
+      worker = described_class.new
+      worker.jid = jid
+      worker.perform(Base64.strict_encode64(payload), "10.0.0.1", gateway.uid)
+    end
+
+    it "лишається в повторах непрочитаним, а коли прапорець наздоганяє — лягає тим самим jid" do
+      allow(GatewayTelemetryWorker).to receive(:perform_async)
+
+      expect { perform_as("a" * 24, ccm_batch) }.to raise_error(described_class::WireEraMismatchError)
+      expect(TelemetryUnpackerService).not_to have_received(:call)
+
+      ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
+      expect { perform_as("a" * 24, ccm_batch) }.to change(TelemetryLog, :count).by(1)
+      expect(GatewayTelemetryWorker).to have_received(:perform_async).once
+    end
+
+    it "у зворотний бік так само: ECB-батч за ввімкненого прапорця чекає, а не падає на MIC" do
+      ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
+      ecb_batch = build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid,
+                                       iv_ct: encrypt_body("ECB_BATCH", key_record.binary_key))
+
+      expect { perform_as("b" * 24, ecb_batch) }.to raise_error(described_class::WireEraMismatchError)
+    end
+  end
+
   # 🔴 [ARCH.109 · S2.4] Порт інтейку відкритий світові, а UID їде відкритим текстом: 48 випадкових байтів під ним
   # розшифровуються в шум. Черговий прокидається лише від того, що сказала сама Королева, — від підписаного батча.
   # Судимо очима правила: селектор — з yaml, приріст — зі справжнього реєстру.
@@ -752,7 +798,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       described_class.new.perform(Base64.strict_encode64(payload), "203.0.113.7", gateway.uid)
     end
 
-    def signed(iv_ct) = build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: iv_ct)
+    def signed(iv_ct, health: nil) = build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct:, health:)
 
     it "випадкові байти під відомим UID — warning, а не P0, і рядка в стрічці організації немає" do
       expect { deliver(OpenSSL::Random.random_bytes(48)) }
@@ -782,7 +828,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       expect { deliver(tampered) }
         .to change { seen_by("sn-alert-ccm-mic-fail") }.by(0)
         .and change { seen_by("sn-alert-unattested-rejects") }.by(1)
-      expect { deliver(signed(tampered)) }.to change { seen_by("sn-alert-ccm-mic-fail") }.by(1)
+      expect { deliver(signed(tampered, health: ccm_health)) }.to change { seen_by("sn-alert-ccm-mic-fail") }.by(1)
     end
   end
 

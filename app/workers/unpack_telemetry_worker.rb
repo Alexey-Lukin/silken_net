@@ -17,6 +17,9 @@ class UnpackTelemetryWorker
   # тихим дропом даних. Канон — `04_02 §11`.
   sidekiq_options queue: "uplink"
 
+  # [FW.2] Підписаний батч іншої ери дроту, ніж `TELEMETRY_CCM_ENABLED`.
+  class WireEraMismatchError < StandardError; end
+
   # Розмір IV для AES-256-CBC (один AES-блок = 16 байт)
   AES_IV_SIZE = 16
 
@@ -144,6 +147,16 @@ class UnpackTelemetryWorker
         SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "success" })
         finalize_qatt_nonce! if @qatt_nonce_digest
         return
+      end
+
+      # 🔴 [FW.2] Прапорець ери один на всі кластери, а біт ери (останній байт header'а) підписаний разом із батчем, тож
+      # чужої розкладки не вгадуємо: ECB-розбір CCM-батча дає вигадані рядки й пожежі, а решта кадрів зникає за
+      # «успіхом». Виняток лишає батч у повторах: прапорець наздожене — той самий jid його дотисне, ні — DeadSet і його
+      # правило. ⛔ Не ArgumentError: його нижче ковтає гілка Base64. Непідписаному біту ери вірити не можна — там пасок
+      # стоїть у розборі (`TelemetryUnpackerService#process_chunk`).
+      if gateway_attested &&
+         envelope.getbyte(QATT_HEADER_LEN - 1).anybits?(GatewayTelemetryLog::HFLAG_CCM_ERA) != TelemetryUnpackerService.ccm_enabled?
+        raise WireEraMismatchError, "#{gateway.uid}: ера підписаного батча розійшлась із TELEMETRY_CCM_ENABLED"
       end
 
       # ⚖️ [FW.66 (Б) · S8b — `05_02 §E.60`] Конверт АТЕСТОВАНОГО батча — доказ листа Меркла v2: його

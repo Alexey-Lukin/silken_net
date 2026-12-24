@@ -130,8 +130,8 @@ class TelemetryUnpackerService < ApplicationService
   # Розпакувальник — єдиний, хто знає, скільки записів справді ЛЯГЛО і що вони кажуть.
   #
   # 🔑 `dropped` ВИВОДИТЬСЯ (`records − committed`), а не лічиться на місцях відкидання,
-  # і це не економія: шляхів відкидання тут шість (DID=0 · сенсорний шум · невідомий
-  # DID · MIC-fail · replay · `rescue`), вони додаються з часом, і будь-який перелік
+  # і це не економія: шляхів відкидання тут кілька (DID=0 · чужий DID · сенсорний шум ·
+  # невідомий DID · MIC-fail · replay · `rescue`), вони додаються з часом, і будь-який перелік
   # старів би тільки в бік ЗАНИЖЕННЯ — тобто зведення тихо казало б «усе гаразд».
   # Тому інкремент стоїть в ОДНОМУ місці — `commit_telemetry`, поруч із
   # `TELEMETRY_PROCESSED_TOTAL`, який має рівно ту саму семантику.
@@ -386,6 +386,15 @@ class TelemetryUnpackerService < ApplicationService
     # як CSQ (Солдатські окуляри) — 21B-запис з нулем тут = спуф/легасі.
     if raw_did.zero?
       Rails.logger.info "👑 [ARCH.54] Drop DID=0 запису на ECB-шляху — health їде QATT-v2 конвертом."
+      return
+    end
+
+    # 🔴 [FW.2] Королева бере DID запису з самого кадру (`sender_id`, queen/main.c), тож у чесному вони рівні завжди.
+    # Незбіг — чужа розкладка (CCM-запис під ECB-розбором) або переписаний запис: справжній у ньому лише зовнішній DID, а
+    # виміри вигадані.
+    unless parsed_data[0] == raw_did
+      Rails.logger.warn "⚠️ [Uplink] Запис #{hex_did} несе кадр іншого DID (#{format('SNET-%08X', parsed_data[0])}) — відкинуто."
+      SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL.increment(labels: { attested: @gateway_attested })
       return
     end
 
