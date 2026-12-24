@@ -153,6 +153,9 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     arrive
 
     expect(page).to have_css(row_of(missed))
+    # Наздогнала — і замовкла: інакше кожен екран перечитував би себе по колу.
+    rereads = -> { page.evaluate_script("performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('/alerts')).length") }
+    expect { sleep 1 }.not_to change(&rereads)
   end
 
   # Перечитування скасовувало форму, що саме летіла: людина не знала, чи її дія відбулась.
@@ -229,6 +232,17 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
       expect(page).to have_css(row_of(known))
     end
 
+    # Дзеркало: про перехід людина просила сама, тож помилку бачить як помилку, а не старий список під плашкою.
+    it "показує помилку, коли впав звичайний перехід" do
+      known = fire
+      open_live "/alerts"
+      allow(Clusters::Grid).to receive(:new).and_raise("база не відповідає")
+      find("#sidebar-navigation a[href='/clusters']").click
+
+      expect(page).to have_no_css(row_of(known))
+      expect(page).to have_no_text(/could not be refreshed/i)
+    end
+
     # Стан наказу приходить заглушкою, яку сторінка дотягує сама: невдалий дотяг лишав вічний пульс без жодного слова.
     it "каже й про комірку, що не довантажилась" do
       command = create(:actuator_command, actuator: create(:actuator, gateway: create(:gateway, cluster: cluster)))
@@ -240,11 +254,12 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
 
       ActuatorCommandWorker.broadcast_command_state_static(command)
 
-      expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+      # Комірок дві — у картці й у журналі, — а слово одне.
+      expect(page).to have_css("#flash_assertive > div", text: /could not be refreshed/i, count: 1)
     end
 
-    # Дзеркало: плашка про натискання, що не дійшло, каже те, чого на перечитаній сторінці не знайти. Сторінку людина
-    # вже відкривала — тоді Turbo на перечитуванні знімає її в кеш і прибирає плашки ще до морфу.
+    # Плашка про натискання, що не дійшло, каже те, чого на перечитаній сторінці не знайти. Сторінку людина вже
+    # відкривала, а відповідь іде довше за кадр — тоді Turbo знімає її в кеш і прибирає плашки ще до морфу.
     it "не змиває слів про форму, що не дійшла" do
       alert = fire
       open_live "/alerts"
@@ -257,8 +272,9 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
         acknowledge(alert)
         expect(page).to have_css("#flash_assertive", text: /connection was lost/i)
       end
-      missed = nil
-      asleep { missed = fire }
+      missed = fire
+      response_in_transit { signal }
+      arrive
 
       expect(page).to have_css(row_of(missed))
       expect(page).to have_css("#flash_assertive", text: /connection was lost/i)
