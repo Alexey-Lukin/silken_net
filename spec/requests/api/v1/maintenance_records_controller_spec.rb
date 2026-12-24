@@ -354,6 +354,43 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
     end
   end
 
+  # 🔴 Redis відмовив у мить подання: рядок уже закомічено, тож 500 означав би другий запис про ту
+  # саму роботу. З фото черг дві — зцілення ставимо ми, аналіз і дзеркало кадру ставить гем.
+  describe "a queue outage does not hide a saved record from the forester" do
+    let(:html_headers) { headers.merge("Accept" => "text/html") }
+    let(:photo) { Rack::Test::UploadedFile.new(StringIO.new("field photo"), "image/jpeg", original_filename: "f.jpg") }
+
+    before do
+      allow(EcosystemHealingWorker).to receive(:perform_async).and_raise(RedisClient::CannotConnectError)
+      allow(ActiveStorage::AnalyzeJob).to receive(:perform_later).and_raise(RedisClient::CannotConnectError)
+    end
+
+    it "answers a submitted repair with its page, one record and the healing mark" do
+      expect {
+        post "/maintenance_records", headers: html_headers, params: {
+          maintenance_record: { maintainable_type: "Tree", maintainable_id: own_tree.id, action_type: "repair",
+                                performed_at: 1.hour.ago.iso8601, notes: "Sensor pod reseated after the storm.",
+                                photos: [ photo ] }
+        }
+      }.to change(MaintenanceRecord, :count).by(1)
+
+      record = MaintenanceRecord.last
+      expect(response).to redirect_to("/maintenance_records/#{record.id}")
+      expect(record.photos.count).to eq(1)
+      expect(record.healing_pending).to be(true)
+    end
+
+    it "answers an edit the same way" do
+      record = create(:maintenance_record, user: forester, maintainable: own_tree)
+
+      patch "/maintenance_records/#{record.id}", headers: html_headers,
+            params: { maintenance_record: { notes: "Reworded with the photo attached.", photos: [ photo ] } }
+
+      expect(response).to redirect_to("/maintenance_records/#{record.id}")
+      expect(record.reload.notes).to eq("Reworded with the photo attached.")
+    end
+  end
+
   describe "PATCH /maintenance_records/:id/verify" do
     let(:record) do
       MaintenanceRecord.create!(

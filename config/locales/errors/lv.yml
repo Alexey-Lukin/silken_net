@@ -27,6 +27,7 @@ lv:
               biomass_claim_is_final: nevar mainīt pēc biomasas izņemšanas pieteikuma iesniegšanas — līdz ar to nokristu pierādījumu slēdzene
             base:
               attested_record_frozen: Apstiprinātu ierakstu nevar mainīt — kļūdu labojiet ar jaunu ierakstu.
+              decommissioning_is_final: Demontāža jau izņēma koku no flotes, tāpēc šī ieraksta darbību un mērķi mainīt nevar — kļūdu labojiet ar jaunu ierakstu.
             maintainable:
               biomass_claim_needs_tree: "— biomasas izņemšanas pieteikumu iesniedz tikai par koku"
             photos:

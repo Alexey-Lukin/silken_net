@@ -433,6 +433,68 @@ RSpec.describe MaintenanceRecord, type: :model do
     end
   end
 
+  # Мітка `healing_pending` — «воркера ще не поставлено»: дзеркало `EwsAlert#notification_pending`.
+  describe "healing mark" do
+    it "is cleared by a successful enqueue" do
+      expect(create(:maintenance_record).reload.healing_pending).to be(false)
+    end
+
+    it "is raised again by an edit of the action, the target or the alert — and by nothing else" do
+      tree = create(:tree)
+      record = create(:maintenance_record, maintainable: tree)
+      alert = create(:ews_alert, cluster: tree.cluster, tree: tree)
+
+      record.update!(notes: "Reworded, the work stays the same.")
+      expect(EcosystemHealingWorker).to have_received(:perform_async).once
+
+      record.update!(ews_alert: alert)
+      record.update!(maintainable: create(:tree, cluster: tree.cluster), ews_alert: nil)
+      record.update!(action_type: :decommissioning)
+      expect(EcosystemHealingWorker).to have_received(:perform_async).with(record.id).exactly(4).times
+    end
+
+    # Після коміту `saved_change_to_*` описує лише ОСТАННЄ збереження транзакції, тож як пускач він
+    # загубив би зміну типу, за якою в тій самій транзакції йшла ще одна правка.
+    it "survives a second save inside the same transaction" do
+      record = create(:maintenance_record)
+      described_class.transaction do
+        record.update!(action_type: :cleaning)
+        record.update!(notes: "Reworded within the same transaction.")
+      end
+
+      expect(EcosystemHealingWorker).to have_received(:perform_async).with(record.id).twice
+    end
+
+    # Цим шляхом ідуть і завод, і провізія: плату вже прошито, запис закомічено — виняток після
+    # коміту читався б як провал прошивки.
+    it "survives a Redis outage: the record stays, the mark waits for the sweep" do
+      allow(EcosystemHealingWorker).to receive(:perform_async).and_raise(RedisClient::CannotConnectError)
+
+      record = nil
+      expect { record = create(:maintenance_record, :installation, system_generated: true) }.not_to raise_error
+      expect(record.reload.healing_pending).to be(true)
+    end
+  end
+
+  # «Демонтаж» дерева виконується за секунди й назад не відкочується. Правка, що переводить його на
+  # інше дерево чи іншу дію, стирала б єдине пояснення, чому перше дерево знято з флоту.
+  describe "a decommissioning of a tree is final" do
+    let(:record) { create(:maintenance_record, action_type: :decommissioning) }
+
+    it "refuses changing its target or its action" do
+      expect(record.update(maintainable: create(:tree))).to be false
+      expect(record.errors).to be_of_kind(:base, :decommissioning_is_final)
+      expect(described_class.find(record.id).update(action_type: :inspection)).to be false
+    end
+
+    it "still allows correcting everything else, and a decommissioning filed on a gateway" do
+      on_gateway = create(:maintenance_record, action_type: :decommissioning, maintainable: create(:gateway))
+
+      expect(record.update(notes: "The unit went back to the workshop.")).to be true
+      expect(on_gateway.update(maintainable: create(:tree))).to be true
+    end
+  end
+
   # =========================================================================
   # FACTORY
   # =========================================================================

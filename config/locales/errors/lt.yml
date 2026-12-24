@@ -27,6 +27,7 @@ lt:
               biomass_claim_is_final: negalima keisti po biomasės išgavimo paraiškos pateikimo — kartu nukristų įrodymų užraktas
             base:
               attested_record_frozen: Patvirtinto įrašo keisti negalima — klaidą taisykite nauju įrašu.
+              decommissioning_is_final: Išmontavimas jau pašalino medį iš parko, todėl šio įrašo veiksmo ir taikinio keisti negalima — klaidą taisykite nauju įrašu.
             maintainable:
               biomass_claim_needs_tree: "— biomasės išgavimo paraiška teikiama tik medžiui"
             photos:

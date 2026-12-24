@@ -139,6 +139,9 @@ class MaintenanceRecord < ApplicationRecord
   # Підпис під заявкою оголошує мертвим ДЕРЕВО; шлюз такого стану не має, і заявка на нього
   # не засвідчувалась би ніколи.
   validate :biomass_claim_targets_a_tree
+  # «Демонтаж» дерева виконується за секунди й відкату не має (`removed`), тож його дія й ціль —
+  # єдине пояснення, чому дерево знято з флоту: помилку в них виправляє новий запис.
+  validate :tree_decommissioning_is_final, on: :update
   # 🔒 [SEC.37, ⚖️ founder 2026-10-24] Засвідчений запис НЕЗМІННИЙ: помилку виправляє
   # НОВИЙ запис, не правка під чужим підписом. Форма fail-closed — перелічено те, що
   # після підпису ще ПИШЕТЬСЯ, тож нова колонка замерзає сама. Писач винятку —
@@ -179,7 +182,13 @@ class MaintenanceRecord < ApplicationRecord
 # [ВИПРАВЛЕНО]: Ми відмовилися від heal_ecosystem! всередині моделі.
 # Замість цього запускаємо асинхронний воркер, що гарантує 100% доставку
 # змін статусу навіть при тимчасових збоях бази даних.
-after_create_commit :trigger_ecosystem_healing!
+#
+# [ARCH.59] Входи зцілення — яка дія, над чим і яку тривогу закриває: їх зміна правкою є такою самою
+# роботою, як нове подання. Пускач — МІТКА в рядку, а не `saved_change_to_*`: її після збою Redis
+# читає свіп, а друге збереження в тій самій транзакції її не стирає.
+HEALING_INPUTS = %w[action_type maintainable_type maintainable_id ews_alert_id].freeze
+before_save -> { self.healing_pending = true }, if: -> { new_record? || changed.intersect?(HEALING_INPUTS) }
+after_commit :trigger_ecosystem_healing!, on: %i[create update], if: :healing_pending?
 
 # [UI.4] Продюсер стрічки подій дашборда — дописаний за зразком
 # `EwsAlert#broadcast_org_refresh`, бо саме з цих доменів `fetch_recent_events` збирає
@@ -352,6 +361,19 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
     attested_by_id.present?
   end
 
+  # [ARCH.59] Постановка зцілення ("М'яз зцілення", NAM-ŠID Healing: актуатори, життєвий цикл дерева,
+  # закриття EwsAlert) — один дім для колбека й свіпу `EcosystemHealingSweepWorker`, тому публічний.
+  # 🔴 Виняток нагору не йде: рядок уже закомічено, і збій Redis показав би лісникові 500 на
+  # збереженому записі, а заводу — «провал» прошитої плати. Мітку знімає лише успішна постановка,
+  # тож загублене дожене свіп.
+  def trigger_ecosystem_healing!
+    EcosystemHealingWorker.perform_async(id)
+    update_column(:healing_pending, false)
+  rescue StandardError => e
+    Rails.logger.error "🛑 [ARCH.59] Зцілення запису ##{id} не поставлено (#{e.class}: #{e.message}) — дожене свіп."
+    Sentry.capture_exception(e, extra: { maintenance_record_id: id })
+  end
+
   # [E.20] Дім питання «чи чекає заявка на біомасу підпису другого лісника», і він
   # ОДИН, бо читачів троє: сторінка запису, рядок реєстру й блупринт. Стан один —
   # `:awaiting_attestation`; підписана заявка стану не має (nil), бо заявку CORC у
@@ -440,12 +462,6 @@ rescue StandardError => e
   Rails.logger.warn "📡 [UI.4] broadcast_maintenance_signal ##{id}: #{e.message}"
 end
 
-  def trigger_ecosystem_healing!
-    # Викликаємо "М'яз зцілення" (NAM-ŠID Healing).
-    # Він обробить і логіку актуаторів, і закриття EwsAlert із вірними префіксами (status_resolved?).
-    EcosystemHealingWorker.perform_async(self.id)
-  end
-
   # Trust Protocol: ремонт і монтаж без фото — не proof of care, а просто слова.
   # Платформа камери не має, тому її власні записи звільнені — і саме тому
   # `system_generated` не входить у `maintenance_params`: інакше клієнт знімав
@@ -485,6 +501,13 @@ end
     return if maintainable.nil? || maintainable.is_a?(Tree)
 
     errors.add(:maintainable, :biomass_claim_needs_tree)
+  end
+
+  def tree_decommissioning_is_final
+    return unless action_type_was == "decommissioning" && maintainable_type_was == "Tree"
+    return unless changed.intersect?(%w[action_type maintainable_type maintainable_id])
+
+    errors.add(:base, :decommissioning_is_final)
   end
 
   def attested_record_is_frozen

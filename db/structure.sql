@@ -825,7 +825,8 @@ CREATE TABLE public.maintenance_records (
     attested_by_id bigint,
     attested_at timestamp(6) without time zone,
     edited_by_ids bigint[] DEFAULT '{}'::bigint[] NOT NULL,
-    attested_outside_owner_organization boolean DEFAULT false NOT NULL
+    attested_outside_owner_organization boolean DEFAULT false NOT NULL,
+    healing_pending boolean DEFAULT false NOT NULL
 );
 
 
@@ -2609,6 +2610,13 @@ CREATE INDEX index_maintenance_records_on_maintainable ON public.maintenance_rec
 
 
 --
+-- Name: index_maintenance_records_on_updated_at_healing_pending; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_maintenance_records_on_updated_at_healing_pending ON public.maintenance_records USING btree (updated_at) WHERE healing_pending;
+
+
+--
 -- Name: index_maintenance_records_on_user_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3446,6 +3454,8 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261224142100'),
+('20261224142000'),
 ('20261224141000'),
 ('20261224140000'),
 ('20261221120000'),

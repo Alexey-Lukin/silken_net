@@ -32,6 +32,19 @@ RSpec.describe "Maintenance and ecosystem healing flow" do
       expect(tree.reload.status).to eq("removed")
     end
 
+    # Те саме правкою: журнал каже «Демонтаж» — дерево знято, тривогу вписано — тривогу закрито.
+    it "heals an edited record the way it heals a created one" do
+      alert = create(:ews_alert, cluster: cluster, tree: tree, status: :active)
+      record = create(:maintenance_record, user: admin, maintainable: tree, action_type: :inspection)
+      EcosystemHealingWorker.clear
+
+      record.update!(action_type: :decommissioning, ews_alert: alert)
+      EcosystemHealingWorker.drain
+
+      expect(tree.reload.status).to eq("removed")
+      expect(alert.reload.status).to eq("resolved")
+    end
+
     it "resolves associated EWS alert" do
       alert = create(:ews_alert, cluster: cluster, tree: tree, status: :active)
       record = create(:maintenance_record, user: admin, maintainable: tree,

@@ -27,6 +27,7 @@ en:
               biomass_claim_is_final: cannot be changed once a biomass-extraction claim was filed — the evidence lock would fall with it
             base:
               attested_record_frozen: An attested record cannot be changed — correct a mistake with a new record.
+              decommissioning_is_final: The decommissioning has already removed the tree from the fleet, so this record's action and target cannot change — correct a mistake with a new record.
             maintainable:
               biomass_claim_needs_tree: must be a tree — a biomass-extraction claim cannot be filed on a gateway
             photos:

@@ -114,7 +114,7 @@ module Api
         verify_maintainable_within_organization!(@record)
         assign_performed_at!(@record, performed_at)
 
-        if @record.save
+        if save_record
           remember_idempotent_response!(
             message: I18n.t("flash.maintenance.record_created"),
             record: MaintenanceRecordBlueprint.render_as_hash(@record, view: :show)
@@ -236,7 +236,7 @@ module Api
         @record.photos = @record.photos.blobs.to_a + new_photos if new_photos.any?
         @record.record_editor(current_user)
 
-        if @record.save
+        if save_record
           respond_to do |format|
             format.json do
               render json: {
@@ -349,6 +349,19 @@ module Api
       end
 
       private
+
+      # Рядок уже закомічено, а впала черга після нього: аналіз і дзеркало кадру гем ставить у
+      # `after_commit` вкладення, повз нашу мітку зцілення. 500 тут означав би другий запис про ту
+      # саму роботу. ⚠️ Дзеркальної копії (GCS) такого кадру не доробить ніхто — слід лише в лозі.
+      def save_record
+        @record.save
+      rescue RedisClient::Error => e
+        raise unless @record.persisted?
+
+        Rails.logger.error "🛑 [ARCH.59] Запис ##{@record.id} збережено, але черга після коміту впала (#{e.class}: #{e.message})."
+        Sentry.capture_exception(e, extra: { maintenance_record_id: @record.id })
+        true
+      end
 
       # Returns nil for malformed input, letting the caller produce a 400 instead
       # of leaking a server-side exception.

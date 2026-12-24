@@ -133,6 +133,13 @@
       cron: '*/5 * * * *'
       class: AlertNotificationSweepWorker
 
+    # --- [ARCH.59] СТОРОЖ ЗАГУБЛЕНОГО ЗЦІЛЕННЯ ---
+    # Запис обслуговування з міткою `healing_pending` старший за запас воркера = EcosystemHealingWorker
+    # не поставили (Redis відмовив у мить збереження): дерево лишилось би у флоті, тривога — відкритою.
+    ecosystem_healing_sweep:
+      cron: '*/5 * * * *'
+      class: EcosystemHealingSweepWorker
+
     # --- [ARCH.58] СТОРОЖ ЗАГУБЛЕНОГО СЛІДУ (The Lost-Track Watchdog) ---
     # Актуатор числиться active довше за вікно своєї найновішої команди =
     # Rails загубив слід власного наказу (втрачена scheduled-джоба Reset,
