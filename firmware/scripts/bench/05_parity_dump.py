@@ -29,11 +29,14 @@ import argparse
 import contextlib
 import difflib
 import io
+import re
 import sys
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 GOLDEN = REPO / "firmware" / "build-sim" / "host.txt"
+CASE = re.compile(r"C\d+ ")  # рядок кейса: «C07 p=1F …» (firmware/sim/parity_core.h)
 
 PLAN = """\
 — план FW.55 silicon-confirm (RUNBOOK 2.3) —
@@ -48,21 +51,27 @@ PLAN = """\
 """
 
 
-def collect_round(ser) -> tuple[list[str], list[str]] | None:
+def collect_round(ser, timeout: float) -> tuple[list[str], list[str]] | None:
     """Чекає PARITY-BEGIN, збирає C-лінії до PARITY-COMPLETE + фіт-звіт після.
 
-    None = тиша довша за timeout (немає прошивки/не той порт). Фолт на платі
+    None = за timeout жодного рядка раннера, хоч би що ще йшло в порт: банер іншого
+    образу чи сміття не тієї швидкості тишею не бувають. Фолт на платі
     видно як PARITY-ABORT у потоці — раунд переривається з вердиктом 2.
     """
     cases: list[str] = []
     fit: list[str] = []
     in_round = False
+    own = time.monotonic()
     while True:
-        raw = ser.readline()
+        raw = ser.read_until(b"\n", 4096)  # не readline: той чекає по байту й на потоці без \n не вертається ніколи
         if not raw:
             return None
         line = raw.decode(errors="replace").rstrip()
-        print(line)
+        print(line[:200])
+        if line.startswith("PARITY-") or CASE.match(line):
+            own = time.monotonic()
+        elif time.monotonic() - own > timeout:
+            return None
         if line.startswith("PARITY-BEGIN"):
             cases.clear()
             in_round = True
@@ -77,7 +86,7 @@ def collect_round(ser) -> tuple[list[str], list[str]] | None:
             continue
         if line.startswith("PARITY-COMPLETE"):
             for _ in range(2):  # PARITY-STACK + PARITY-HEAP одразу після
-                raw2 = ser.readline()
+                raw2 = ser.read_until(b"\n", 4096)
                 if not raw2:
                     break
                 line2 = raw2.decode(errors="replace").rstrip()
@@ -104,32 +113,42 @@ def self_check() -> int:
         def __init__(self, lines):
             self.lines = [ln.encode() + b"\n" for ln in lines]
 
-        def readline(self):
+        def read_until(self, *_):
             return self.lines.pop(0) if self.lines else b""
+
+    class Foreign:
+        """Порт, що говорить без кінця, але не раннером: банер логера або потік без жодного \\n."""
+        def __init__(self, chunk):
+            self.chunk = chunk
+
+        def read_until(self, *_):
+            return self.chunk
 
     # приєднання посеред попереднього раунду: його хвіст і COMPLETE — не наш раунд
     stream = ["C7 tail", "PARITY-COMPLETE", "PARITY-STACK 1", "PARITY-HEAP 1", "boot noise",
               "PARITY-BEGIN", "C1 x", "PARITY-BEGIN", "C1 a", "C2 b", "PARITY-COMPLETE",
               "PARITY-STACK 812", "PARITY-HEAP 4096"]  # другий BEGIN починає раунд наново
     with contextlib.redirect_stdout(io.StringIO()):  # збирач друкує потік — гейтові він не потрібен
-        cases, fit = collect_round(FakeSerial(stream))
-        silent = collect_round(FakeSerial(["PARITY-BEGIN", "C1 a"]))  # тиша посеред раунду
+        cases, fit = collect_round(FakeSerial(stream), 60.0)
+        silent = collect_round(FakeSerial(["PARITY-BEGIN", "C1 a"]), 60.0)  # тиша посеред раунду
+        foreign = [collect_round(Foreign(c), 0.05) for c in (b"#S,946684805,0,1,0,255,0,0,0\n", b"\xf8\x00C\xe0")]
         aborts = []
         for s in (["PARITY-BEGIN", "C1 a", "PARITY-ABORT hardfault"], ["PARITY-ABORT hardfault"]):
             try:
-                collect_round(FakeSerial(s))
+                collect_round(FakeSerial(s), 60.0)
                 aborts.append(None)
             except SystemExit as e:
                 aborts.append(e.code)
     assert cases == ["C1 a", "C2 b"] and fit == ["PARITY-STACK 812", "PARITY-HEAP 4096"], (cases, fit)
     assert silent is None and aborts == [2, 2], (silent, aborts)  # ABORT і до першого BEGIN
+    assert foreign == [None, None], foreign  # чужа розмова — теж «раннера немає»
     g = ["C1 a", "C2 b"]
     assert judge(g, None, g) == 0                                 # ≡ голдену
     assert judge(["C1 a", "C2 X"], ["C1 a", "C2 X"], g) == 1      # двічі однаково, але не голдену — знахідка
     assert judge(["C1 a", "C2 X"], ["C1 a", "C2 Y"], g) == 2      # раунди різні — транспорт
     assert judge(["C1 a", "C2 \ufffd"], ["C1 a", "C2 \ufffd"], g) == 2  # битий байт — транспорт
     assert judge(["C1 a"], None, g) == 2 and judge([], [], []) == 2       # без другого раунду · порожня множина
-    print("✅ self-check: збирач раунду (шум · тиша · ABORT) і вердикт (зокрема порожня множина)")
+    print("✅ self-check: збирач раунду (шум · тиша · чужа розмова · ABORT) і вердикт (зокрема порожня множина)")
     return 0
 
 
@@ -138,7 +157,7 @@ def main() -> int:
     p.add_argument("--port")
     p.add_argument("--baud", type=int, default=115200)
     p.add_argument("--timeout", type=float, default=120.0,
-                   help="на РЯДОК; кейс на 16 МГц soft-double — секунди")
+                   help="секунд без жодного рядка раннера; кейс на 16 МГц soft-double — секунди")
     p.add_argument("--golden", type=Path, default=GOLDEN)
     p.add_argument("--plan", action="store_true")
     p.add_argument("--self-check", action="store_true")
@@ -166,7 +185,7 @@ def main() -> int:
         return 2
 
     with serial.Serial(args.port, args.baud, timeout=args.timeout) as ser:
-        round_ = collect_round(ser)
+        round_ = collect_round(ser, args.timeout)
         if round_ is None:
             print("❌ маркери не прийшли — перевір порт/прошивку (00_flash.sh) і baud")
             return 2
@@ -174,7 +193,7 @@ def main() -> int:
         second = None
         if cases != golden:
             print("… розбіжність — збираю другий раунд, щоб відрізнити транспорт UART від кремнію")
-            again = collect_round(ser)
+            again = collect_round(ser, args.timeout)
             second = again[0] if again else None
     code = judge(cases, second, golden)
     if code == 2:
