@@ -673,6 +673,52 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         expect(QattEnvelope.sole.unpacked_at).to be_present
       end
 
+      # [ARCH.59] Батч не вклався в `:timeout:`: Sidekiq кладе джобу назад у чергу й убиває тред посеред нього. Дедупу
+      # кадрів на ECB немає, тож повтор із початку подвоював те, що лягло, а відкинутий цілком губив би решту — Королева
+      # батча вже не тримає.
+      describe "жорстка зупинка Sidekiq посеред ECB-батча" do
+        let(:batch) do
+          records = [ [ "0000ABCD", 100, 20 ], [ "0000ABCE", 200, 110 ], [ "0000ABCD", 300, 20 ] ]
+          records.map(&:first).uniq.each { |did| create(:hardware_key, :for_tree, tree: create(:tree, did: "SNET-#{did}")) }
+          body = records.map { |did, dt, temp| build_chunk(did, -70, 3300, temp, 0, dt, 0, 3) }.join
+          Base64.strict_encode64(build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: encrypt_body(body, key_record.binary_key)))
+        end
+
+        before { allow(TelemetryUnpackerService).to receive(:call).and_call_original }
+
+        # Убитий тред лишає по собі рядок цього кадру й нічого після нього.
+        def killed_after(delta_t)
+          dispatched = 0
+          allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_wrap_original do |dispatch, log, **options|
+            raise Sidekiq::Shutdown if log.metabolism_s == delta_t && (dispatched += 1) == 1
+
+            dispatch.call(log, **options)
+          end
+          expect { perform_with_jid(worker_jid, batch) }.to raise_error(Sidekiq::Shutdown)
+        end
+
+        # Середній кадр — пожежа: тред убито між його рядком і тривогою.
+        it "повтор дотискає лише записи, що не лягли, і тривогу обірваного кадру, а ланцюга Лоренца вдруге не крокує" do
+          killed_after(200)
+          perform_with_jid(worker_jid, batch)
+
+          rows = TelemetryLog.order(:id)
+          expect(rows.pluck(:metabolism_s)).to eq([ 100, 200, 300 ])
+          expect(rows.pluck(:cold_start_flag)).to eq([ true, true, false ])
+          expect(EwsAlert.alert_type_fire_detected.sole.tree.did).to eq("SNET-0000ABCE")
+          expect(QattEnvelope.sole.unpacked_at).to be_present
+        end
+
+        # Нема чого дотискати — але конверт мусить стати розпакованим: інакше його повтор після строку nonce ліг би ще раз.
+        it "ліг увесь — повтор не пише нічого, а конверт позначає розпакованим" do
+          killed_after(300)
+          perform_with_jid(worker_jid, batch)
+
+          expect(TelemetryLog.order(:id).pluck(:metabolism_s)).to eq([ 100, 200, 300 ])
+          expect(QattEnvelope.sole.unpacked_at).to be_present
+        end
+      end
+
       it "in-flight claim чужим jid → reject як replay (CoAP-ретрансміт без подвійного unpack)" do
         unpacker_raises_once!
         allow(SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL).to receive(:increment)

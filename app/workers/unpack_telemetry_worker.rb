@@ -190,6 +190,16 @@ class UnpackTelemetryWorker
       return
     end
 
+    # [ARCH.59] Жорстка зупинка Sidekiq (`:timeout:`) вертає джобу в чергу з початку, а дедупу кадрів на ECB немає: те,
+    # що вже лягло, подвоїло б рядки й удруге крокнуло б ланцюг Лоренца. Дотискаємо лише решту — Королева батча вже не
+    # тримає. ⚠️ Стеля: рядки непідписаного батча свого конверта не називають, тож він лягає ще раз.
+    landed = @resumed && qatt_envelope_sha256 && !TelemetryUnpackerService.replay_safe? ? landed_rows(qatt_envelope_sha256) : []
+    if landed.any?
+      decrypted_data = records_not_landed(decrypted_data, landed)
+      # Останній рядок міг лягти без тривоги: тред убито між ними. Ту, що вже є, сервіс упізнає сам.
+      after_unpack { AlertDispatchService.analyze_and_trigger!(landed.last, received_at: @received_at) }
+    end
+
     # 4. ПЕРЕДАЧА В СЕРВІС РОЗПАКОВКИ
     # Конвеєр: [DID:4][RSSI:1][Payload:16] x N
     # [L1 QATT] gateway_attested протягується до кожного TelemetryLog-рядка.
@@ -219,7 +229,7 @@ class UnpackTelemetryWorker
     # «Розпаковано» = закомічено хоч один рядок. Нуль рядків тут — ВІДКИНУТІ кадри (шум, чужий DID, MIC), а не
     # збій бази: той `TelemetryUnpackerService#perform` піднімає сам, і nonce лишається за цією джобою — ретрай
     # тим самим jid дотисне батч (`:resumed`), а не прочитається повтором.
-    if qatt_envelope_sha256 && summary.committed.positive?
+    if qatt_envelope_sha256 && (summary.committed.positive? || landed.any?)
       after_unpack { QattEnvelope.where(sha256: qatt_envelope_sha256).update_all(unpacked_at: Time.current) }
     end
     # [L1 QATT] Фаза 2: батч розпаковано — nonce стає незворотним ("done").
@@ -251,6 +261,22 @@ class UnpackTelemetryWorker
     Rails.logger.error "🛑 [Uplink] Крок після розпакування не вдався (#{e.class}: #{e.message}) — рядки в базі, " \
                        "ECB-батч не повторюємо."
     SilkenNet::SentryReport.capture(e)
+  end
+
+  # [ARCH.59] Рядки, які цей конверт уже поклав, у порядку запису. Доба запасу під межею — на розбіжність годинників
+  # демона й job-процесу.
+  def landed_rows(envelope_sha256)
+    TelemetryLog.includes(:tree).where(qatt_envelope_sha256: envelope_sha256,
+                                       created_at: ((@received_at || Time.current) - 1.day)..).order(:id).to_a
+  end
+
+  # Записи лягають у порядку батча, тож у кожного дерева рядки вже мають перші — стільки, скільки їх лежить.
+  def records_not_landed(batch, landed)
+    left = landed.map { |row| row.tree.did }.tally
+    batch.b.scan(/.{#{TelemetryUnpackerService::ECB_CHUNK_SIZE}}/m).reject { |record|
+      did = format("SNET-%08X", record.unpack1("N"))
+      (left[did] = left.fetch(did, 0) - 1) >= 0
+    }.join
   end
 
   # [ARCH.41] Момент прийому з job-аргументів → `Time`. `nil` (bench/HIL/спеки,
@@ -320,6 +346,7 @@ class UnpackTelemetryWorker
     # Питання до бази — ДО claim: збій після нього робив повтор `:resumed`, і пульсу батча не ставив уже ніхто.
     already_unpacked = QattEnvelope.where(sha256: QattEnvelopeSignature.sha256(payload)).where.not(unpacked_at: nil).exists?
     claim = claim_qatt_nonce(signature, gateway)
+    @resumed = claim == :resumed
     case claim
     when :replay
       return :reject
@@ -348,7 +375,7 @@ class UnpackTelemetryWorker
 
     # Пульс — один на батч: на повторі тим самим jid він уже в черзі. Першим після claim, бо збій запису нижче
     # лишив би батч без нього — повтор прийде вже як `:resumed`.
-    enqueue_envelope_health(gateway, payload) unless claim == :resumed
+    enqueue_envelope_health(gateway, payload) unless @resumed
     # Момент прийому й лише вперед, як у `Gateway#mark_seen!`: батч, дотиснутий після відмови бази, не показує черговому
     # свіжого підпису Королеви, якої давно не чути.
     Gateway.where(id: gateway.id).update_all([ "last_attested_at = GREATEST(last_attested_at, ?)", @received_at || Time.current ])
