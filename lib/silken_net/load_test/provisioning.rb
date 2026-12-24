@@ -16,14 +16,15 @@ module SilkenNet
     class Provisioning
       Result = Struct.new(:gateway, :trees, :cluster, :organization, :tag, keyword_init: true)
 
-      # Високий DID-діапазон — не колізує з db:seed (SNET-00000001..64).
+      # Високий DID-діапазон — не колізує з db:seed. Справжній DID (хеш на всі 32 біти) влучити сюди може: тоді
+      # `create!` відмовить за унікальністю, чужого не перезаписавши.
       DID_BASE = 0x0F00_0000
 
       class << self
         def provision(trees:, history_per_tree: 0, tag: SecureRandom.hex(4))
           raise ArgumentError, "trees має бути >= 1 (drain-каскад потребує дерев)" unless trees.positive?
 
-          purge_leftover_trees! # crash-recovery: попередній прогін міг лишити DID-хвіст
+          purge_leftovers! # crash-recovery: попередній прогін міг лишити хвіст
           ensure_partitions!
 
           org, cluster, family = provision_context(tag)
@@ -53,13 +54,14 @@ module SilkenNet
 
         private
 
-        def purge_leftover_trees!
-          lo = format("SNET-%08X", DID_BASE)
-          hi = format("SNET-%08X", DID_BASE + 1_000_000)
-          ::Tree.where(did: lo..hi).find_each(&:destroy) # BETWEEN, не materialised IN
-          ::HardwareKey.where(device_uid: lo..hi).delete_all
-          ::Gateway.where(uid: format("SNET-Q-%08X", DID_BASE)).find_each(&:destroy)
-          ::Cluster.where(region: "loadtest").find_each(&:destroy)
+        # Хвіст — за міткою ВЛАСНОГО кластера, ніколи за діапазоном DID чи UID: справжній пристрій, що влучив би в
+        # нього, втратив би ключ і телеметрію назавжди. Ключі йдуть слідом за пристроєм (`dependent: :destroy`).
+        def purge_leftovers!
+          ::Cluster.where(region: "loadtest").find_each do |cluster|
+            cluster.trees.find_each(&:destroy)
+            cluster.gateways.find_each(&:destroy)
+            cluster.destroy
+          end
           ::TreeFamily.where("name LIKE ?", "loadtest-family-%").delete_all
           ::Organization.where("name LIKE ?", "loadtest-org-%").find_each(&:destroy)
         rescue StandardError => e
@@ -77,8 +79,10 @@ module SilkenNet
           [ org, cluster, family ]
         end
 
-        def provision_gateway(cluster, _tag)
-          uid = format("SNET-Q-%08X", DID_BASE)
+        def provision_gateway(cluster, tag)
+          # З мітки прогону, не сталий: батч, що лишився в черзі від минулого, мусить відпасти як невідоме джерело, а не
+          # дістатись новій Королеві, яка прочитає його своїм ключем у сміття.
+          uid = "SNET-Q-#{tag.upcase}"
           gateway = ::Gateway.create!(
             uid: uid, ip_address: "127.0.0.1", latitude: 49.4, longitude: 32.0,
             cluster: cluster, config_sleep_interval_s: 3600,

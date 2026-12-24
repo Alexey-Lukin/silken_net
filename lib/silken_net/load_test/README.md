@@ -11,13 +11,15 @@
 ~30µs + localhost Redis + `async`-cable + memory-cache). На prod він
 **network-IO-bound**: Cloud SQL через auth-proxy (~0.5-1ms) + **Upstash** Redis
 (мережа) + **`solid_cable`** (Postgres INSERT) + **`solid_cache`** (Cloud SQL).
-Один пакет = ~8-9 DB-RTT + 2N Redis-LPUSH. dev-число **завищує prod у 10-50×** і
-**не переноситься множником**.
+Один пакет = кілька DB-RTT; Redis бачить лише джобу батча — кадр гомеостазу далі по
+чергах нічого не ставить. dev-число **завищує prod у 10-50×** і **не переноситься
+множником**.
 
 Тому dev-прогін = **(а) regression-детектор** (чи діф сповільнив) + **(б)
 structural-детектор** (де lock / serialization / GVL). Абсолютна стеля
 народжується **лише на staging з prod-адаптерами**. `LoadReport.banner` друкує
-клас над кожним числом; `capacity_valid` = `true` тільки коли адаптери prod-like.
+клас над кожним числом; `capacity_valid` = `true` тільки коли адаптери prod-like: кеш і
+кабель — Solid, Redis не локальний.
 
 ## Компоненти
 
@@ -26,7 +28,7 @@ structural-детектор** (де lock / serialization / GVL). Абсолют�
 | `telemetry_batch_factory.rb` | детермінований валідний вхід (CoAP + AES-256-CBC батчі) |
 | `coap_flood.rb` | intake UDP-flood (pre-gen + persistent socket + offered/achieved + kernel-drop) |
 | `provisioning.rb` | realistic кластер (M дерев + партиції + warm cross-partition історія) |
-| `drain_bench.rb` | drain: **backlog**→μ, **arrival**→sustainable-λ; композитний done-signal |
+| `drain_bench.rb` | drain: **backlog**→μ, **arrival**→sustainable-λ; кінець — останній рядок прогону в базі, не лічильники Sidekiq |
 | `lorenz_microbench.rb` | ізольований pure-compute GVL-knee |
 | `load_report.rb` | sorted-array перцентилі + Little's Law + CoV-гейт + bottleneck-банер |
 
@@ -69,16 +71,32 @@ bin/coap_load --drain  --trees 200 --batches 500 --history 90   # μ (потре
 bin/coap_load --arrival --trees 200 --lambda 5 --batches 300    # sustainable-λ check
 ```
 
+Як читати звіт дренажу: `rows_landed` менше за `rows_expected` — решта рядків не лягла: μ
+пораховано лише за тими, що лягли, а `drain_tail_s` — `null`. `achieved_lambda` помітно нижча за
+`lambda_per_s` — не встигав подавати сам гарнес, і `backlog_diverged` каже про досягнутий темп, а
+не про запитаний. Біля самої стелі (λ ≈ μ) цей вердикт хитається — суди за `backlog_trajectory`.
+
+Коли рядків бракує, батчі могли лишитись у черзі: воркер став, гарнес за хвилину вийшов і прибрав
+ліс, а черги не чіпав. Піднятий воркер відкине їх як `unknown_device`. Наступний прогін починай на
+порожній `uplink`, інакше час на них ляже в його число.
+
+На слоті production `--drain` і `--arrival` відмовляються: вони кладуть у журнал рядки вигаданих
+дерев, а тижневий якір бере його без відбору.
+
 ## Staging-runbook (👤 — де народжується справжнє число)
 
-1. **Prod-адаптери**: `REDIS_URL`=Upstash, `solid_cable`, `solid_cache`, Cloud SQL —
-   інакше `capacity_valid=false` (клас не збігається).
+1. **Слот — canopy**: Cloud SQL, `solid_cable` і `solid_cache`, як на production; Redis
+   там власний, на app-хості, а не Upstash. Тож число — стеля canopy (його машини, його
+   тредів, його Redis), і банер це каже; на production дренаж не ганяють (вище).
 2. **Realistic стан**: `--history` для warm cross-partition `previous_lorenz_state`
    + поточна+прев місячні партиції.
-3. **Живий Sidekiq** із **money-path у виділеному процесі** (ARCH.52) — інакше
-   strict-serialization завищить cascade-drain.
-4. **Kernel UDP counters** (Linux `nstat -az | grep -i Udp` `RcvbufErrors`) — гарнес
-   читає їх, бо loopback ховає NIC-ring-drop, а demon ковтає Redis-fail (PERF.1).
+3. **Живий Sidekiq і тихий слот**: симулятор лісу зупинено — його батчі їдуть тією самою
+   чергою й забрали б частину стелі.
+4. **Kernel UDP counters** — на АНКЕРІ, де слухає демон: `nstat -az | grep -i Udp`,
+   `RcvbufErrors`, до й після флуду; з іншої машини звіт гарнеса каже `null`. На самому анкері він
+   читає їх сам; loopback при цьому ховає NIC-ring-drop. ⚠️ Понад 100 датаграм/с з однієї адреси
+   анкер відкидає ще до слухача (`iptables`, `terraform/compute.tf`), і в цей лічильник вони не
+   йдуть: вищий `--rps` міряє його правило, а не інтейк.
 5. **DB-пули під час дренажу** — з job-процесу: частка зайнятих зʼєднань,
    `silkennet_db_pool_connections` ÷ `silkennet_db_pool_size`, по трьох базах (панель
    Grafana «DB Pool Utilization»). Її стеля — не 1, а concurrency Sidekiq ÷ `DB_POOL`: на ній
@@ -95,4 +113,4 @@ bin/coap_load --arrival --trees 200 --lambda 5 --batches 300    # sustainable-λ
   не треди (підтверджує ARCH.52).
 - Performance-борги, підсвічені «діставанням нутрощів» → `00_07 §06` (PERF-*):
   `previous_lorenz_state_for` cross-partition MergeAppend (per-packet), 3-Postgres-DB
-  pool-tripling, listener Redis-enqueue-fail без метрики.
+  pool-tripling.

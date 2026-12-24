@@ -21,6 +21,17 @@ RSpec.describe "db/seeds.rb Kenosis list" do # rubocop:disable RSpec/DescribeCla
     expect(wiped).to match_array(expected)
   end
 
+  # Порядок судить сама схема, тож нова таблиця з зовнішнім ключем червоніє тут без окремого прикладу.
+  it "wipes every child table before the table it points at" do
+    order = wiped.map(&:table_name)
+    parents_first = order.flat_map do |child|
+      parents = ActiveRecord::Base.connection.foreign_keys(child).map(&:to_table).uniq & order
+      parents.select { |parent| order.index(parent) < order.index(child) }.map { |parent| "#{parent} before #{child}" }
+    end
+
+    expect(parents_first).to be_empty
+  end
+
   it "clears a forest that already holds an attested batch" do
     tree = create(:tree)
     gateway = create(:gateway, cluster: tree.cluster)

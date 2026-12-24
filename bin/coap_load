@@ -6,7 +6,7 @@
 # flood/microbench теж бутають для Zeitwerk-autoload SilkenNet::LoadTest).
 # Кожен режим друкує СПЕРШУ bottleneck-class банер (dev ≠ capacity, red-team #1),
 # тоді JSON-звіт. Проти живого стека: --drain/--arrival потребують РЕАЛЬНОГО
-# Sidekiq-процесу, що дренажить (інакше wait_for_drain впреться в timeout).
+# Sidekiq-процесу, що дренажить (без нього прогін скаже, що не ліг жоден рядок).
 # ⚠️ Гард Web3 класифікує цей скрипт як **web** (не Sidekiq, не coap_listener), тож він
 # ВИМАГАЄ `ETHEREUM_ANCHOR_CONTRACT` — хоч якоря тут не торкається жодного разу
 # (до зрізу W1 — `CARBON_COIN_CONTRACT_ADDRESS`, DOC-T.131).
@@ -52,29 +52,37 @@ abort parser.help unless mode
 puts M::LoadReport.banner
 puts "─" * 72
 
-report =
-  case mode
-  when :flood
-    abort("--host + --uid обов'язкові для --flood") unless opts[:host] && opts[:uid]
-    abort("--rps має бути > 0") unless opts[:rps].positive?
-    M::CoapFlood.run(host: opts[:host], port: opts[:port], gateway_uid: opts[:uid],
-                     offered_rps: opts[:rps], duration_s: opts[:duration], workers: opts[:workers])
-  when :microbench
-    M::LorenzMicrobench.run(iterations_per_thread: opts[:iterations])
-  when :drain, :arrival
-    warn "🌱 provisioning #{opts[:trees]} дерев (history=#{opts[:history]})..."
-    result = M::Provisioning.provision(trees: opts[:trees], history_per_tree: opts[:history])
-    begin
+begin
+  report =
+    case mode
+    when :flood
+      abort("--host + --uid обов'язкові для --flood") unless opts[:host] && opts[:uid]
+      abort("--rps має бути > 0") unless opts[:rps].positive?
+      M::CoapFlood.run(host: opts[:host], port: opts[:port], gateway_uid: opts[:uid],
+                       offered_rps: opts[:rps], duration_s: opts[:duration], workers: opts[:workers])
+    when :microbench
+      M::LorenzMicrobench.run(iterations_per_thread: opts[:iterations])
+    when :drain, :arrival
+      # ⛔ Прогін кладе в `telemetry_logs` вигадані рядки, а тижневий якір бере журнал без відбору за походженням.
+      # Слот, а не `Rails.env`, — підстава в `db/seeds.rb`.
+      if SilkenNet::DeploymentSlot.current == "production"
+        abort "⛔ --#{mode} заблоковано на слоті `production`: рядки вигаданих дерев пішли б у тижневий якір. " \
+              "Місце прогону — canopy."
+      end
+      abort("--lambda обов'язковий і > 0 для --arrival") if mode == :arrival && !opts[:lambda]&.positive?
+
+      warn "🌱 provisioning #{opts[:trees]} дерев (history=#{opts[:history]})..."
+      forest = M::Provisioning.provision(trees: opts[:trees], history_per_tree: opts[:history])
       if mode == :drain
-        M::DrainBench.run_backlog(result, batches: opts[:batches], batch_size: opts[:batch_size])
+        M::DrainBench.run_backlog(forest, batches: opts[:batches], batch_size: opts[:batch_size])
       else
-        abort("--lambda обов'язковий і > 0 для --arrival") unless opts[:lambda]&.positive?
-        M::DrainBench.run_arrival(result, batches: opts[:batches], lambda_per_s: opts[:lambda],
+        M::DrainBench.run_arrival(forest, batches: opts[:batches], lambda_per_s: opts[:lambda],
                                   batch_size: opts[:batch_size])
       end
-    ensure
-      M::Provisioning.teardown(result)
     end
-  end
 
-puts JSON.pretty_generate(report)
+  puts JSON.pretty_generate(report)
+ensure
+  # Після друку: збій прибирання не сміє забрати вже виміряне.
+  M::Provisioning.teardown(forest) if forest
+end

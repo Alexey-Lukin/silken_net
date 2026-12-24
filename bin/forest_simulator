@@ -30,6 +30,18 @@
 $stdout.sync = true # перед завантаженням — підстава в lib/daemons/coap_listener
 require_relative "../config/environment"
 
+# ⛔ Рядки вигаданого лісу пішли б у листя тижневого якоря, а звідти їх уже не забрати. Слот, а не `Rails.env`, —
+# підстава в `db/seeds.rb`.
+if SilkenNet::DeploymentSlot.current == "production"
+  abort "⛔ Симулятор лісу заблоковано на слоті `production`: тут говорять лише справжні пристрої. Його місце — canopy."
+end
+
+# Тут, а не винятком із фабрики: цикл нижче ловить усе й повторював би відмову щопʼять секунд.
+if TelemetryUnpackerService.ccm_enabled?
+  abort "⛔ TELEMETRY_CCM_ENABLED=true: симулятор вміє лише ECB-кадр. З його батча в CCM-ері не ляже жоден рядок, " \
+        "зате піднімуться дві критичні тривоги — MIC і fraud."
+end
+
 # --- КОНСТАНТИ СИМУЛЯЦІЇ ---
 BATCH_SIZE_RANGE = (5..15)
 SLEEP_RANGE = (3..8)
@@ -58,53 +70,43 @@ puts "📦 Розмір: #{BATCH_SIZE_RANGE} дерев / батч"
 puts "=" * 56
 puts ""
 
-# Кешуємо останню активну firmware для дерев (1 запит)
-latest_firmware_id = BioContractFirmware.active
-                                        .where(target_hardware_type: "Tree")
-                                        .order(id: :desc)
-                                        .pick(:id) || 0
-
-puts "🔧 Актуальна прошивка: #{latest_firmware_id.zero? ? 'не знайдено' : "##{latest_firmware_id}"}"
-puts ""
-
 # [E.64] Модель Солдата — ОДИН дім, `lib/hil/soldier_node.rb` (там і повна врізка про
 # те, чому `rand` тут був не «спрощенням», а спростуванням DCI за побудовою, і три
-# оголошені стелі емуляції). Тут — лише виклик: скрипт тонкий, бо інакше правило
-# лишається без носія, а спеки в `bin/` не буває.
+# оголошені стелі емуляції). Тут — лише виклик; оберт самого скрипта ганяє `spec/bin/forest_simulator_spec.rb`.
 soldier = Hil::SoldierNode.new
 
 loop do
-  # 1. ВИБІР КОРОЛЕВИ (Gateway з HardwareKey)
-  gateway = Gateway.joins(:hardware_key).order("RANDOM()").first
+  # 1. ВИБІР КОРОЛЕВИ — лише сідової: батч від імені справжньої підробляв би саме те, чим стенд доводить тракт, — рядок у
+  # `TelemetryLog` і живість (RUNBOOK 5.3). Справжню видає запис монтажу, який форма пише разом зі шлюзом, або ключ
+  # атестації. Самого ключа мало: форма його не питає, а прошивка реєструє його в базі машини, де шиють плату.
+  gateway = Gateway.joins(:hardware_key).where(hardware_keys: { ed25519_public_key_hex: [ nil, "" ] })
+                   .where.not(id: Gateway.joins(:maintenance_records).merge(MaintenanceRecord.action_type_installation))
+                   .order("RANDOM()").first
 
   unless gateway
-    puts "⚠️  Немає жодного шлюзу з HardwareKey. Запустіть: rails db:seed"
+    puts "⚠️  Немає жодної сідової Королеви (ключ у базі є, запису монтажу й ключа атестації немає). " \
+         "Її кладе rails db:seed, але він спершу стирає базу — разом зі справжніми пристроями"
     sleep 5
     next
   end
 
-  hw_key = gateway.hardware_key
-
-  # 2. ВИБІР СОЛДАТІВ (Активні дерева з кластеру Королеви)
+  # 2. ВИБІР СОЛДАТІВ — активні дерева її кластера, теж лише сідові: кремнієвий паспорт пишуть обидва творці
+  # справжніх дерев, завод і форма.
   # [E.64] `includes(:hardware_key)` — не оптимізація «про запас»: кожне дерево тепер
   # читає власний `K_seed` для Lorenz-ланцюга, тож без preload'у це N+1 на КОЖЕН батч.
-  trees = if gateway.cluster
-            gateway.cluster.trees.active.includes(:hardware_key).order("RANDOM()").limit(rand(BATCH_SIZE_RANGE))
-  else
-            Tree.active.includes(:hardware_key).order("RANDOM()").limit(rand(BATCH_SIZE_RANGE))
-  end
+  trees = gateway.cluster.trees.active.where(silicon_uid_hex: nil).includes(:hardware_key)
+                 .order("RANDOM()").limit(rand(BATCH_SIZE_RANGE))
 
   if trees.empty?
-    puts "⚠️  #{gateway.uid}: немає активних дерев у кластері. Пропуск..."
+    puts "⚠️  #{gateway.uid}: немає активних сідових дерев у кластері. Пропуск..."
     sleep rand(SLEEP_RANGE)
     next
   end
 
   puts "👑 Queen #{gateway.uid} готує батч із #{trees.size} Солдатів..."
 
-  # 3. ПАКУВАННЯ + 4. AES-256-CBC — reuse TelemetryBatchFactory (One-Home:
-  #    chunk-layout і uplink-шифр авто-адаптуються під wire-rev через
-  #    PAYLOAD_FORMAT; тут лишається тільки реалістична генерація значень).
+  # 3. ПАКУВАННЯ + 4. AES-256-CBC — reuse TelemetryBatchFactory (One-Home розкладки
+  #    ECB-кадру й uplink-шифру; тут лишається тільки реалістична генерація значень).
   batch_data = "".b
 
   trees.each do |tree|
@@ -129,7 +131,7 @@ loop do
     batch_data << SilkenNet::LoadTest::TelemetryBatchFactory.chunk(
       did_int: did_int, rssi: rssi, voltage_mv: voltage, temperature_c: temperature,
       acoustic: acoustic, metabolism_s: metabolism, growth_points: reading.growth_points,
-      ttl: ttl, bio_status: reading.bio_status, firmware_id: latest_firmware_id
+      ttl: ttl, bio_status: reading.bio_status
     )
 
     puts "   🌳 #{tree.did} | #{voltage}mV #{temperature}°C | " \
@@ -143,7 +145,7 @@ loop do
     next
   end
 
-  final_payload = SilkenNet::LoadTest::TelemetryBatchFactory.encrypt(batch_data, hw_key.binary_key)
+  final_payload = SilkenNet::LoadTest::TelemetryBatchFactory.encrypt(batch_data, gateway.hardware_key.coap_binary_key)
 
   puts "   🔐 Зашифровано: #{batch_data.bytesize}б → #{final_payload.bytesize}б (IV:16 + CT)"
 

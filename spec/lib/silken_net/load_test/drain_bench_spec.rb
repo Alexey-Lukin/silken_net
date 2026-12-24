@@ -4,50 +4,154 @@
 require "rails_helper"
 
 RSpec.describe SilkenNet::LoadTest::DrainBench do
-  def stub_sidekiq(queue_sizes: Hash.new(0), busy: 0, retries: 0, scheduled: 0)
-    allow(Sidekiq::Queue).to receive(:new) { |q| instance_double(Sidekiq::Queue, size: queue_sizes[q]) }
+  # Історія — рядки тих самих дерев, покладені ДО старту: у звіті їх бути не сміє.
+  let(:forest)     { SilkenNet::LoadTest::Provisioning.provision(trees: 2, history_per_tree: 1) }
+  let(:started_at) { Time.current }
+  let(:pushed_at)  { [] }
+  let(:worker)     { {} } # `done_at` — коли він закінчить батч, який уже взяв із черги
+
+  before do
+    freeze_time
+    sidekiq_says
+    forest
+    travel(1.second)
+    started_at
+  end
+
+  # Що каже про себе Sidekiq. Кінець прогону від цього залежати не сміє: «зайнятих» він оновлює раз на десять секунд, а
+  # retry й scheduled у нього спільні на весь Redis.
+  def sidekiq_says(busy: 0, retries: 0, scheduled: 0)
+    allow(Sidekiq::Queue).to receive(:new) do |name|
+      waiting = UnpackTelemetryWorker.jobs.size - (worker[:done_at] ? 1 : 0)
+      instance_double(Sidekiq::Queue, size: name == "uplink" ? waiting : 0)
+    end
     allow(Sidekiq::Workers).to receive(:new).and_return(instance_double(Sidekiq::Workers, size: busy))
     allow(Sidekiq::RetrySet).to receive(:new).and_return(instance_double(Sidekiq::RetrySet, size: retries))
     allow(Sidekiq::ScheduledSet).to receive(:new).and_return(instance_double(Sidekiq::ScheduledSet, size: scheduled))
   end
 
-  describe ".cascade_drained?" do
-    it "true лише коли всі черги + busy + retry + scheduled нульові" do
-      stub_sidekiq
-      expect(described_class.cascade_drained?).to be(true)
-    end
-
-    # ⊕ [DOC-T.131 · W1] Свідок — `web3_low` (черга якоря): `web3_critical` знято разом із мінтом.
-    it "false коли web3_low ще повна (uplink==0 недостатньо — red-team #2)" do
-      stub_sidekiq(queue_sizes: Hash.new(0).merge("web3_low" => 5))
-      expect(described_class.cascade_drained?).to be(false)
-    end
-
-    it "false коли є busy-воркер (job знятий, size==0, але ще виконується)" do
-      stub_sidekiq(busy: 2)
-      expect(described_class.cascade_drained?).to be(false)
-    end
-
-    it "false коли RetrySet непорожній (невидимий для голого queue.size)" do
-      stub_sidekiq(retries: 1)
-      expect(described_class.cascade_drained?).to be(false)
+  # Один воркер у віртуальному часі: `service` секунд на батч, і дренажить він увесь час, поки гарнес ставить джоби
+  # (`push` секунд на звернення до Redis) чи спить. Рядки кладе справжній `UnpackTelemetryWorker`.
+  def run_worker(service:, push: 0)
+    allow(described_class).to receive(:sleep) { |seconds| work_for(seconds, service) }
+    %i[perform_async perform_bulk].each do |enqueue|
+      allow(UnpackTelemetryWorker).to receive(enqueue).and_wrap_original do |original, *args, **options|
+        pushed_at << (Time.current - started_at)
+        original.call(*args, **options)
+        work_for(push, service)
+      end
     end
   end
 
-  describe "згенерований батч реально проходить каскад (валідний вхід → commit)" do
-    it "UnpackTelemetryWorker декриптить + комітить рядок на кожне дерево" do
-      result = SilkenNet::LoadTest::Provisioning.provision(trees: 3)
-      key     = result.gateway.hardware_key.binary_key
-      dids    = result.trees.map { |t| t.did.delete_prefix("SNET-").to_i(16) }
-      payload = SilkenNet::LoadTest::TelemetryBatchFactory.encrypted_batch(key: key, dids: dids)
+  def work_for(seconds, service)
+    till = Time.current + seconds
+    loop do
+      worker[:done_at] ||= Time.current + service if UnpackTelemetryWorker.jobs.any?
+      break if worker[:done_at].nil? || worker[:done_at] > till
 
-      expect do
-        UnpackTelemetryWorker.new.perform(
-          Base64.strict_encode64(payload), result.gateway.ip_address, result.gateway.uid
-        )
-      end.to change(TelemetryLog, :count).by(3)
+      travel_to(worker.delete(:done_at), with_usec: true)
+      UnpackTelemetryWorker.perform_one
+    end
+    travel_to(till, with_usec: true)
+  end
 
-      SilkenNet::LoadTest::Provisioning.teardown(result)
+  # На цьому стоїть критерій кінця: якби кадр гарнеса ставив щось далі по чергах, останній рядок кінцем уже не був би.
+  it "кадр гарнеса далі по чергах не ставить нічого" do
+    run_worker(service: 1)
+
+    expect { described_class.run_backlog(forest, batches: 1) }.not_to have_enqueued_job
+    expect(Sidekiq::Job.jobs).to be_empty
+  end
+
+  describe "backlog → μ" do
+    # Стеля воркера — батч за секунду, постановка триває три: три батчі лягають ще протягом неї.
+    it "рахує час від першої постановки, а не від останньої" do
+      run_worker(service: 1, push: 3)
+
+      expect(described_class.run_backlog(forest, batches: 4))
+        .to include(mode: :backlog, jobs: 4, wall_s: 4.0, throughput_jobs_s: 1.0, rows_landed: 8, rows_expected: 8)
+    end
+
+    {
+      "черги порожні й «зайнятих» нуль, а воркер ще працює" => {},
+      "чужі джоби в retry і scheduled, «зайнятий» за старим серцем" => { busy: 1, retries: 1, scheduled: 1 }
+    }.each do |state, counters|
+      it "закінчує на останньому рядку прогону: #{state}" do
+        sidekiq_says(**counters)
+        run_worker(service: 5)
+
+        expect(described_class.run_backlog(forest, batches: 2))
+          .to include(wall_s: 10.0, throughput_jobs_s: 0.2, rows_landed: 4)
+      end
+    end
+
+    it "каже, скільки рядків не лягло, і в пропускну здатність їх не бере" do
+      forest.trees.last.destroy!
+      run_worker(service: 1)
+
+      expect(described_class.run_backlog(forest, batches: 4))
+        .to include(wall_s: 4.0, throughput_jobs_s: 0.5, rows_landed: 4, rows_expected: 8)
+    end
+
+    it "без жодного рядка числа не вигадує, а питає про Sidekiq" do
+      allow(described_class).to receive(:sleep) { |seconds| travel_to(Time.current + seconds, with_usec: true) }
+
+      expect { described_class.run_backlog(forest, batches: 1) }.to raise_error(/Sidekiq/)
+    end
+
+    # `rails runner` загортає код у кеш запитів: повторне опитування віддавало б перший нуль, хоч рядки вже лягли.
+    it "опитує базу, а не кеш запитів" do
+      allow(described_class).to receive(:sleep) { |seconds| travel_to(Time.current + seconds, with_usec: true) }
+      asked = Hash.new(0)
+      count = ->(*, query) { asked[query[:cached].present?] += 1 if query[:sql].start_with?("SELECT COUNT(*) FROM \"telemetry_logs\"") }
+
+      ActiveSupport::Notifications.subscribed(count, "sql.active_record") do
+        ActiveRecord::Base.cache { expect { described_class.run_backlog(forest, batches: 1) }.to raise_error(/Sidekiq/) }
+      end
+
+      expect(asked).to match(false => be > 1)
+    end
+  end
+
+  describe "arrival → чи встигає дренаж" do
+    it "подає за розкладом, а не спить повний інтервал поверх постановки" do
+      run_worker(service: 0.1, push: 0.4)
+
+      report = described_class.run_arrival(forest, batches: 4, lambda_per_s: 2)
+
+      expect(pushed_at).to eq([ 0.0, 0.5, 1.0, 1.5 ])
+      expect(report).to include(achieved_lambda: 2.0)
+    end
+
+    it "називає темп, якого справді досяг, коли постановка повільніша за запитаний" do
+      run_worker(service: 0.1, push: 1)
+
+      expect(described_class.run_arrival(forest, batches: 4, lambda_per_s: 2))
+        .to include(lambda_per_s: 2, achieved_lambda: 1.0)
+    end
+
+    it "λ вдвічі вища за стелю воркера: черга росте, а хвіст — від останньої подачі до останнього рядка" do
+      run_worker(service: 1)
+
+      expect(described_class.run_arrival(forest, batches: 6, lambda_per_s: 2))
+        .to include(mode: :arrival, batches: 6, backlog_trajectory: [ 0, 1, 1, 2, 2, 3 ], backlog_diverged: true,
+                    drain_tail_s: 3.5, rows_landed: 12, rows_expected: 12)
+    end
+
+    it "хвоста не називає, коли лягло не все: останній рядок тоді старший за останню подачу" do
+      run_worker(service: 1)
+      allow(UnpackTelemetryWorker).to receive(:perform_one).and_wrap_original do |original|
+        original.call
+        worker[:done_at] = 1.day.from_now # наступний батч узяв і завис
+      end
+
+      expect(described_class.run_arrival(forest, batches: 4, lambda_per_s: 1))
+        .to include(drain_tail_s: nil, rows_landed: 2, rows_expected: 8)
+    end
+
+    it "відмовляє на непозитивному темпі ще до постановки" do
+      expect { described_class.run_arrival(forest, batches: 1, lambda_per_s: 0) }
+        .to raise_error(ArgumentError, /lambda_per_s/)
     end
   end
 
@@ -57,44 +161,14 @@ RSpec.describe SilkenNet::LoadTest::DrainBench do
       expect(described_class.send(:diverging?, Array.new(12, 5))).to be(false)
     end
 
+    # Другий ряд — із живого прогону під стелею: черга хитається й наприкінці порожня.
+    it "не бракує здорову λ, коли черга, порожня на старті, раз у раз порожніє й далі" do
+      expect(described_class.send(:diverging?, ([ 0 ] * 299) + [ 1 ])).to be(false)
+      expect(described_class.send(:diverging?, [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 1, 1, 2, 1, 0, 1, 2, 3, 2, 1, 1, 0 ])).to be(false)
+    end
+
     it "withholds a verdict on fewer than six samples (too short to judge a trend)" do
       expect(described_class.send(:diverging?, [ 1, 2, 3, 4, 5 ])).to be(false)
-    end
-  end
-
-  # 🔴 [INF.23, 2026-12-24] Звіт складається ПІСЛЯ дренажу, і саме цей рядок не виконувала жодна
-  # спека: він кликав метод пулів, якого Rails 8.1 не має, тож прогін на staging віддренажив би
-  # все й упав `NoMethodError` замість числа. Дренаж тут застаблено, решта методу — справжня.
-  describe "звіт після завершеного дренажу" do
-    before do
-      stub_sidekiq
-      allow(described_class).to receive(:wait_for_drain).and_return(4.0)
-    end
-
-    it "backlog → μ" do
-      allow(described_class).to receive(:enqueue_backlog).and_return(100)
-
-      expect(described_class.run_backlog(Object.new, batches: 100))
-        .to include(mode: :backlog, jobs: 100, wall_s: 4.0, throughput_jobs_s: 25.0)
-    end
-
-    it "arrival → траєкторія backlog і хвіст дренажу" do
-      result = SilkenNet::LoadTest::Provisioning.provision(trees: 3)
-
-      expect(described_class.run_arrival(result, batches: 6, lambda_per_s: 1000.0))
-        .to include(mode: :arrival, batches: 6, backlog_trajectory: [ 0 ] * 6, backlog_diverged: false, drain_tail_s: 4.0)
-    ensure
-      SilkenNet::LoadTest::Provisioning.teardown(result) if result
-    end
-  end
-
-  # The drain/arrival LOOPS themselves need a live Sidekiq process (bin/coap_load vs a
-  # dev/staging stack) — integration-class, out of host-unit scope (04_06 §B.1.3). Only the
-  # report above and the pure input-guard are unit-checkable here.
-  describe "run_arrival input guard" do
-    it "rejects a non-positive arrival rate before enqueueing anything" do
-      expect { described_class.run_arrival(Object.new, batches: 1, lambda_per_s: 0) }
-        .to raise_error(ArgumentError, /lambda_per_s/)
     end
   end
 end

@@ -137,6 +137,37 @@ RSpec.describe SilkenNet::LoadTest::CoapFlood do
     end
   end
 
+  # Ядро лічить втрати своєї машини, а listener буває на іншій.
+  describe "kernel_udp_drops_delta" do
+    before do
+      allow(described_class).to receive_messages(flood_worker: 1, kernel_udp_drops: 7)
+      allow(Socket).to receive(:ip_address_list).and_return([ Addrinfo.ip("127.0.0.1"), Addrinfo.ip("10.10.0.5") ])
+    end
+
+    def drops_against(host)
+      described_class.run(host: host, gateway_uid: "SNET-Q-DEADBEEF", offered_rps: 1, duration_s: 0.01)
+                     .fetch(:kernel_udp_drops_delta)
+    end
+
+    it "є, коли listener на цій самій машині — і за loopback, і за її приватною адресою" do
+      expect(drops_against("localhost")).to eq(0)
+      expect(drops_against("10.10.0.5")).to eq(0)
+    end
+
+    it "nil проти іншої машини: її втрат звідси не видно" do
+      expect(drops_against("192.0.2.1")).to be_nil
+    end
+  end
+
+  # Формулу drop-rate звіт друкує сам, тож сам мусить і сказати, що на анкері в неї входить не лише інтейк: надлишок
+  # понад ліміт на адресу `iptables` відкидає ще до слухача.
+  it "застерігає, що на анкері надлишок відкидає його власний ліміт, а не інтейк" do
+    allow(described_class).to receive_messages(flood_worker: 1, kernel_udp_drops: 7)
+
+    expect(described_class.run(host: "127.0.0.1", gateway_uid: "SNET-Q-DEADBEEF", offered_rps: 1, duration_s: 0.01))
+      .to include(caveat: a_string_including("iptables"))
+  end
+
   describe ".drops_delta" do
     it "returns nil when the before-count was unavailable (platform without a counter)" do
       expect(described_class.drops_delta(nil)).to be_nil
