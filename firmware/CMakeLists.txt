@@ -3,9 +3,9 @@
 #
 # Owned-code foundation (docs/03_01 §12.4): cross-compiles the portable code we
 # own — firmware/common/logmel.c under LOGMEL_USE_CMSIS against vendored
-# CMSIS-DSP — and reports a real arm-none-eabi-size footprint. The full
-# HAL-linked Soldier/Queen .elf (true total FW.26 size) is gated behind
-# SILKEN_WITH_HAL=OFF until the CubeMX/HAL project is vendored.
+# CMSIS-DSP — and reports a real arm-none-eabi-size footprint. The HAL lane
+# (SILKEN_WITH_HAL=ON, off by default) compiles both main.c against the vendored
+# HAL and links the bench-carrier images; the node's own .elf waits for its board.
 #
 # ARM build (cross):
 #   cmake -B build -S firmware \

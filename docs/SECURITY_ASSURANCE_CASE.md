@@ -23,7 +23,9 @@
 
 The argument below justifies these top-level claims:
 
-1. **Telemetry cannot be forged or replayed into the anchored record without detection.** A device cannot
+1. **Without the device's own key, telemetry cannot be forged or replayed into the anchored record without
+   detection** — a claim of the CCM era: the ECB path live today carries no integrity tag, and a holder of the
+   device key is bounded only by the 5-bit cap (the DCI bullet below says so). A device cannot
    inflate `growth_points` — carried in the leaf the weekly anchor seals; since the W1 cut (2026-12-04) no
    token is minted from them — by spoofing firmware, replaying old packets, or tampering on the radio link,
    without tripping at least one independent guard.
