@@ -3,8 +3,12 @@ lt:
   alert_mailer:
     critical_notification:
       cluster: 'Klasteris: %{value}'
+      cluster_center: 'Klasterio centras: %{value}'
+      coordinates: 'Koordinatės: %{value}'
       heading: "🚨 KRITINIS ĮSPĖJIMAS — S-NET"
+      link: 'Atidaryti įspėjimą: %{value}'
       message: 'Pranešimas: %{value}'
+      node: 'Mazgas: %{value}'
       subject: "🚨 [S-NET] Kritinis įspėjimas: %{type} — %{cluster}"
       time: 'Laikas: %{value}'
       type: 'Tipas: %{value}'

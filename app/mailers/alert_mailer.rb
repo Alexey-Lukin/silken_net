@@ -21,6 +21,14 @@ class AlertMailer < ApplicationMailer
 
   def critical_notification
     @alert = params[:alert]
+    # 🔴 [ARCH.59] Третя ланка того ж гарда, що в обох воркерів: вони судять стан ДО постановки, а лист чекає в
+    # повторах SMTP до двадцяти діб. Без нього після відновлення пошти пачка «КРИТИЧНА ТРИВОГА» приходила б про вже
+    # закрите. Без виклику `mail` ActionMailer не шле нічого.
+    unless @alert.status_active?
+      Rails.logger.info "📮 [Notification] Алерт ##{@alert.id} уже #{@alert.status} — листа не шлю."
+      return
+    end
+
     @cluster = @alert.cluster
     @organization = @cluster.organization
 

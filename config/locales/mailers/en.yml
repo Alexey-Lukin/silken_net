@@ -3,8 +3,12 @@ en:
   alert_mailer:
     critical_notification:
       cluster: 'Cluster: %{value}'
+      cluster_center: 'Cluster centre: %{value}'
+      coordinates: 'Coordinates: %{value}'
       heading: "🚨 CRITICAL ALERT — S-NET"
+      link: 'Open the alert: %{value}'
       message: 'Message: %{value}'
+      node: 'Node: %{value}'
       subject: "🚨 [S-NET] Critical alert: %{type} — %{cluster}"
       time: 'Time: %{value}'
       type: 'Type: %{value}'

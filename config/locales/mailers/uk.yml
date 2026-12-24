@@ -3,8 +3,12 @@ uk:
   alert_mailer:
     critical_notification:
       cluster: 'Кластер: %{value}'
+      cluster_center: 'Центр кластера: %{value}'
+      coordinates: 'Координати: %{value}'
       heading: "🚨 КРИТИЧНА ТРИВОГА — S-NET"
+      link: 'Відкрити тривогу: %{value}'
       message: 'Повідомлення: %{value}'
+      node: 'Вузол: %{value}'
       subject: "🚨 [S-NET] Критична тривога: %{type} — %{cluster}"
       time: 'Час: %{value}'
       type: 'Тип: %{value}'

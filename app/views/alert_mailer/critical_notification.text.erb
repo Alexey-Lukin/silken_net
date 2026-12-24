@@ -1,14 +1,28 @@
 <%# [I18N.1] Кожен рядок — ЦІЛИЙ ключ з інтерполяцією, а не «мітка» + значення поруч:
     у відмінюваних мовах маркер може стояти в іншому місці фрази, і конкатенацією
-    це не виражається. Бренд-рядок нижче свідомо лишається літералом — тагляйн
-    однаковий у всіх мовах, а в YAML parity-гейт вимагав би копію в КОЖНІЙ локалі
-    каталогу (`04_04 §12.14`). -%>
+    це не виражається. Підпис нижче свідомо лишається літералом — імʼя однакове в
+    усіх мовах, а в YAML parity-гейт вимагав би копію в КОЖНІЙ локалі каталогу
+    (`04_04 §12.14`).
+    Адресат — `billing_email`, за яким акаунта може не бути, тож лист сам каже, ЩО горить
+    і де: вузол, координати, посилання. Центр кластера має власний підпис — видати його за
+    місце дерева означало б послати людей не туди. Час — у зоні ДІЛЯНКИ [SEC.37]. -%>
 <%= t(".heading") %>
 
 <%= t(".type", value: TreeChronicle::TextFormatter.alert_title(@alert)) %>
 <%= t(".cluster", value: @cluster.name) %>
+<% if (tree = @alert.tree) -%>
+<%= t(".node", value: tree.did) %>
+<% end -%>
+<% if (point = @alert.coordinates&.map { |degrees| degrees.to_f.round(5) }&.join(", ")) -%>
+<% if tree&.geolocated? -%>
+<%= t(".coordinates", value: point) %>
+<% else -%>
+<%= t(".cluster_center", value: point) %>
+<% end -%>
+<% end -%>
 <%= t(".message", value: @alert.message) %>
-<%= t(".time", value: @alert.created_at) %>
+<%= t(".time", value: @alert.created_at.in_time_zone(@cluster.time_zone).strftime("%d.%m.%Y %H:%M %Z")) %>
+<%= t(".link", value: alert_url(@alert)) %>
 
 ---
-Silken Net — Nature as a Service
+Silken Net

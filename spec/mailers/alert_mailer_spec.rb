@@ -29,8 +29,61 @@ RSpec.describe AlertMailer, type: :mailer do
       expect(mail.subject).to include("[S-NET]")
     end
 
-    it "renders the body" do
-      expect(mail.body.encoded).to be_present
+    # Адресат — `billing_email`, за яким акаунта може не бути: лист мусить сам сказати, ЩО горить і де. Сто дерев
+    # доти давали сто листів, які різнились лише градусами.
+    describe "what a reader without an account needs to act" do
+      let(:body) { mail.body.decoded }
+      let(:tree) { create(:tree, cluster: cluster, latitude: 49.41123, longitude: 31.82456) }
+      let(:alert) { create(:ews_alert, :fire, cluster: cluster, tree: tree) }
+
+      it "names the node, its coordinates and the address of the alert" do
+        expect(body).to include("Node: #{tree.did}", "Coordinates: 49.41123, 31.82456",
+                                Rails.application.routes.url_helpers.alert_url(alert, host: "example.com"))
+      end
+
+      # Центр кластера за місце дерева не видаємо: це різні точки за кілометри одна від одної.
+      it "labels the cluster centre as such when the tree has no position of its own" do
+        tree.update!(latitude: nil, longitude: nil)
+        cluster.update!(geojson_polygon: { "type" => "Polygon",
+                                           "coordinates" => [ [ [ 31.0, 49.0 ], [ 32.0, 49.0 ], [ 32.0, 50.0 ], [ 31.0, 50.0 ] ] ] })
+
+        expect(body).to include("Cluster centre: 49.5, 31.5")
+        expect(body).not_to include("Coordinates:")
+      end
+
+      it "renders a cluster-level alert without a node line or invented coordinates" do
+        cluster.update!(geojson_polygon: nil)
+        clusterwide = create(:ews_alert, cluster: cluster, tree: nil, severity: :critical,
+                                         alert_type: :queen_offline, message_key: "queen_silent")
+        text = described_class.with(alert: clusterwide).critical_notification.body.decoded
+
+        expect(text).to include("Queen Offline") # ліхтар: лист зібрано
+        expect(text).not_to match(/Node:|Coordinates:|Cluster centre:/)
+      end
+
+      it "dates the alert in the time zone of the site" do
+        alert.update_columns(created_at: Time.utc(2026, 12, 17, 13, 2))
+
+        expect(body).to include("Time: 17.12.2026 15:02 EET")
+      end
+
+      # ⚖️ 2026-12-01 «платформу-як-послугу» знято з місії, тож підпис її не обіцяє.
+      it "signs with the name alone" do
+        expect(body.lines.map(&:strip).reject(&:empty?).last).to eq("Silken Net")
+      end
+    end
+
+    # 🔴 [ARCH.59] Лист чекає в повторах SMTP до двадцяти діб, а тривогу за цей час закривають.
+    describe "an alert closed before the letter leaves" do
+      it "sends nothing" do
+        alert.resolve!
+
+        expect { mail.deliver_now }.not_to change { ActionMailer::Base.deliveries.size }
+      end
+
+      it "still sends for an active one" do
+        expect { mail.deliver_now }.to change { ActionMailer::Base.deliveries.size }.by(1)
+      end
     end
 
     # 🔴 Лист — єдиний зовнішній канал критичної тривоги, а відмова зʼєднання з SMTP була німа: як ВИНЯТОК ці

@@ -3,8 +3,12 @@ lv:
   alert_mailer:
     critical_notification:
       cluster: 'Klasteris: %{value}'
+      cluster_center: 'Klastera centrs: %{value}'
+      coordinates: 'Koordinātas: %{value}'
       heading: "🚨 KRITISKS BRĪDINĀJUMS — S-NET"
+      link: 'Atvērt brīdinājumu: %{value}'
       message: 'Ziņojums: %{value}'
+      node: 'Mezgls: %{value}'
       subject: "🚨 [S-NET] Kritisks brīdinājums: %{type} — %{cluster}"
       time: 'Laiks: %{value}'
       type: 'Veids: %{value}'
