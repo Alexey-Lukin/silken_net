@@ -73,6 +73,7 @@ class EmergencyResponseService
                                 .to_a
 
     by_device_type = cluster_actuators.select { available?(_1) }.group_by(&:device_type)
+    waiting = waiting_orders(cluster_actuators, ews_alert)
 
     protocol.each do |step|
       serving = by_device_type.fetch(step[:device_type], [])
@@ -90,7 +91,7 @@ class EmergencyResponseService
 
       dispatch_commands(
         serving, step[:payload],
-        duration: step[:duration], relevance: step[:relevance], alert: ews_alert
+        duration: step[:duration], relevance: step[:relevance], alert: ews_alert, waiting: waiting
       )
     end
   end
@@ -137,7 +138,7 @@ class EmergencyResponseService
   private_class_method def self.fit?(actuator) = actuator.idle? || actuator.active?
   private_class_method def self.available?(actuator) = fit?(actuator) && actuator.gateway.reachable?
 
-  private_class_method def self.dispatch_commands(actuators, command_code, duration:, relevance:, alert:)
+  private_class_method def self.dispatch_commands(actuators, command_code, duration:, relevance:, alert:, waiting:)
     return if actuators.empty?
 
     # Розбиваємо тривалість на серії по `ActuatorCommand::MAX_DURATION_S` —
@@ -149,6 +150,8 @@ class EmergencyResponseService
     # перша з них чесна. Відсіяний актуатор дістає власний гучний алерт; сусіди по
     # кластеру, які доставку витримують, свої накази отримують.
     deliverable = actuators.select { |actuator| deliverable?(actuator, chunks.max, alert) }
+    # Кому цей самий крок уже чекає в черзі, копії не пишемо — ПІСЛЯ `deliverable?`, щоб відмова лишала слід.
+    deliverable = deliverable.reject { |a| renewed?(waiting.fetch([ a.id, command_code ], []), chunks.size, relevance) }
     return if deliverable.empty?
 
     now = Time.current
@@ -193,6 +196,36 @@ class EmergencyResponseService
     end
 
     warn_if_not_guaranteed(deliverable, relevance, alert)
+  end
+
+  # [ARCH.75] Одна пожежа — багато дерев: тривога народжується на кожне, а сирена й клапан ті самі. Доки ВЕСЬ
+  # цей крок ще чекає в черзі шлюзу, копія фізично нічого не додає (Королева бере ≤ 3 накази за флаш, решта
+  # протухає), зате множить на дерева критичні «запізно» й «протухло» і ставить сирену наступної хвилі за
+  # сотнею живих наказів клапана. Тож крок не дублюємо, а ПОДОВЖУЄМО: `expires_at` — до вікна нового дерева,
+  # рівно доти жила б і копія. Тут — одним запитом на весь протокол: `{ [actuator_id, payload] => [id, …] }`.
+  #
+  # ⛔ Умова — весь крок (накази в черзі ≥ чанків кроку), а не «є хоч один»: щойно Королева почала його забирати, нове
+  # дерево — нова хвиля, і вона дістає власні накази й власне попередження; інакше останній чанк клапана в черзі
+  # не давав би пізнішій пожежі подовжити полив. Рід загрози — той самий: посушливий полив тим самим клапаном є
+  # іншою відповіддю з іншим вікном, а наказ людини — не наш крок.
+  # ⚠️ Стелі: локу немає, тож дві тривоги з РІЗНИХ батчів, оброблювані в ту саму мить, можуть обидві записати
+  # крок; STOP оператора чистить чергу, і наступне дерево пише крок наново — зупинка за рішенням людини є
+  # частиною залізного пакета (`00_07` ARCH.75), не цього методу.
+  private_class_method def self.waiting_orders(actuators, alert)
+    ActuatorCommand.live_pending.joins(:ews_alert)
+                   .where(actuator: actuators, ews_alerts: { alert_type: alert.alert_type })
+                   .pluck(:actuator_id, :command_payload, :id)
+                   .each_with_object({}) { |(actuator_id, payload, id), map| (map[[ actuator_id, payload ]] ||= []) << id }
+  end
+
+  # Судить за ПОДОВЖЕНИМИ рядками, не за прочитаними: наказ, що між читанням і записом протух чи доїхав, кроку вже
+  # не тримає, і дерево дістає власний — інакше пожежа в цю мить лишилась би без сирени.
+  private_class_method def self.renewed?(command_ids, step_size, relevance)
+    return false if command_ids.size < step_size
+
+    now = Time.current
+    ActuatorCommand.live_pending.where(id: command_ids)
+                   .update_all(expires_at: now + relevance, updated_at: now) >= step_size
   end
 
   # [ARCH.75] Дві причини ВІДМОВИ конкретному пристрою, і кожна зупиняє запис:

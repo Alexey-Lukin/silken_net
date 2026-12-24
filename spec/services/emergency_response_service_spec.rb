@@ -95,7 +95,7 @@ RSpec.describe EmergencyResponseService do
       alert = create(:ews_alert, :drought, cluster: cluster, tree: tree)
       expect {
         described_class.send(:dispatch_commands, [], "OPEN_VALVE",
-                             duration: 3600, relevance: 1.hour, alert: alert)
+                             duration: 3600, relevance: 1.hour, alert: alert, waiting: {})
       }.not_to change(ActuatorCommand, :count)
     end
   end
@@ -487,13 +487,15 @@ RSpec.describe EmergencyResponseService do
 
       # Попередження — про ПОДІЮ: стоячий алерт першої пожежі не сміє глушити другу
       # (адверсарне рев'ю 2026-09-27: доти дедуп по актуатору мовчав на кожній наступній).
+      # Між пожежами — вікно сирени: у тій самій хвилі друге дерево нового наказу не дає (блок «one fire,
+      # many trees» нижче), тож і попереджати нема про що.
       it "warns again on the next fire instead of hiding behind the first warning" do
         create(:actuator, :fire_siren, gateway: gateway, state: :idle)
         first = create(:ews_alert, :fire, cluster: cluster, tree: tree)
         second = create(:ews_alert, :fire, cluster: cluster, tree: create(:tree, cluster: cluster))
 
         described_class.call(first)
-        described_class.call(second)
+        travel_to(16.minutes.from_now) { described_class.call(second) }
 
         warnings = EwsAlert.alert_type_emergency_response_undeliverable.where(message_key: "emergency_response_too_slow")
         expect(warnings.map { _1.message_params["ews_alert_id"] }).to contain_exactly(first.id, second.id)
@@ -539,6 +541,70 @@ RSpec.describe EmergencyResponseService do
       described_class.call(second)
 
       expect(EwsAlert.alert_type_emergency_response_undeliverable.count).to eq(1)
+    end
+  end
+
+  # =========================================================================
+  # [ARCH.75] Одна пожежа — багато дерев: тривога на кожне, а сирена й клапан ті самі
+  # =========================================================================
+  describe "one fire, many trees" do
+    let!(:siren) { create(:actuator, :fire_siren, gateway: gateway, state: :idle) }
+    let!(:valve) { create(:actuator, :water_valve, gateway: gateway, state: :idle) }
+
+    def fire! = described_class.call(create(:ews_alert, :fire, cluster: cluster, tree: create(:tree, cluster: cluster)))
+
+    def queued(payload) = ActuatorCommand.live_pending.where(command_payload: payload)
+
+    it "queues the protocol once and warns once, however many trees it trips" do
+      3.times { fire! }
+
+      expect(queued("ACTIVATE_SIREN").count).to eq(1)
+      expect(queued("OPEN_VALVE").count).to eq(4)
+      expect(EwsAlert.where(message_key: "emergency_response_too_slow").count).to eq(1)
+    end
+
+    # Без подовження пізніше дерево тієї ж хвилі втрачало б шанс, який дала б йому копія: наказ першого
+    # протухав би за своїм вікном, а poll приходить уже після нього.
+    it "keeps the waiting step alive for the later tree's window, as its own copy would" do
+      fire!
+      later = 10.minutes.from_now
+      travel_to(later) { fire! }
+
+      expect(queued("ACTIVATE_SIREN").sole.expires_at).to be_within(2.seconds).of(later + 15.minutes)
+      expect(queued("OPEN_VALVE").pluck(:expires_at)).to all(be_within(2.seconds).of(later + 2.hours))
+    end
+
+    # Хвиля скінчилась, щойно Королева забрала бодай один наказ кроку: далі нове дерево — нова пожежа.
+    it "gives a tree that ignites after the Queen has started taking the step its own orders" do
+      fire!
+      queued("ACTIVATE_SIREN").sole.update_columns(status: ActuatorCommand.statuses[:acknowledged])
+      queued("OPEN_VALVE").first.update_columns(status: ActuatorCommand.statuses[:acknowledged])
+
+      expect { fire! }.to change { ActuatorCommand.where(actuator: siren).count }.by(1)
+        .and change { ActuatorCommand.where(actuator: valve).count }.by(4)
+        .and change { EwsAlert.where(message_key: "emergency_response_too_slow").count }.by(1)
+    end
+
+    # Між читанням черги й подовженням наказ може протухнути чи доїхати; повірити прочитаному означало б
+    # лишити пожежу цієї миті без сирени.
+    it "writes its own order when the waiting one is gone by the time it is renewed" do
+      fire!
+      allow(described_class).to receive(:waiting_orders).and_wrap_original do |original, *args|
+        original.call(*args).tap { ActuatorCommand.where(actuator: siren).update_all(status: ActuatorCommand.statuses[:failed]) }
+      end
+
+      expect { fire! }.to change { ActuatorCommand.where(actuator: siren).count }.by(1)
+      expect(queued("ACTIVATE_SIREN").count).to eq(1)
+    end
+
+    it "does not take another threat's step, or a human's order, for its own" do
+      fire!
+      ActuatorCommand.where(actuator: siren).delete_all
+      create(:actuator_command, actuator: siren, command_payload: "ACTIVATE_SIREN", duration_seconds: 60, ews_alert: nil)
+
+      expect { fire! }.to change { ActuatorCommand.where(actuator: siren).where.not(ews_alert_id: nil).count }.by(1)
+      drought = create(:ews_alert, :drought, cluster: cluster, tree: tree)
+      expect { described_class.call(drought) }.to change { ActuatorCommand.where(ews_alert: drought).count }.by(2)
     end
   end
 
