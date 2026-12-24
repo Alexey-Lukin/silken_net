@@ -1314,7 +1314,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `pending` | 0 | State root обчислено, TX ще не відправлена |
 | `sent` | 1 | TX відправлена в мемпул, поллер опитує receipt [ARCH.66] |
 | `confirmed` | 2 | TX підтверджена в L1 блоці (reorg-depth пройдено; `block_number`/`gas_used` заповнені) |
-| `failed` | 3 | storeStateRoot revert on-chain, або guard відправлення (баланс, резерв газу) |
+| `failed` | 3 | storeStateRoot revert on-chain, або відмова до мережі: гард відправлення (баланс, резерв газу) чи вузол, що не взяв першої відправки |
 | `manual_review` | 4 | [ARCH.66] broadcast, доля невідома після poll-SLA — людська звірка (виходить з `in_flight`) |
 
 **Валідації:**

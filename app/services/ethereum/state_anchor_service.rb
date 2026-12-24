@@ -328,8 +328,9 @@ module Ethereum
       Rails.logger.info "⚓ [Ethereum L1] State Root anchored: #{state_root} → TX: #{tx_hash}"
 
       anchor
-    rescue Web3::KeySigner::InsufficientGasReserve, Web3::KeySigner::NonPositiveFeeCap => e
-      # 🔴 [ARCH.66, 2026-12-24] Ці гарди стоять ДО підпису, а `nonce` у рядку вже є. Рядкові, якому
+    rescue Web3::KeySigner::InsufficientGasReserve, Web3::KeySigner::NonPositiveFeeCap, Eth::Tx::ParameterError => e
+      # 🔴 [ARCH.66, 2026-12-24] Ці відмови — ДО підпису (`ParameterError` — гем не збирає транзакції:
+      # `ETHEREUM_GAS_LIMIT=900k` читається як 900), а `nonce` у рядку вже є. Рядкові, якому
       # його дав цей самий прогін, — `:failed`, як і на гарді балансу: доти він читався «міг
       # полетіти», і після тижнів без резерву першим на L1 ліг би стан найпершого понеділка.
       anchor.update!(status: :failed, error_message: e.message.truncate(450)) if never_broadcast
@@ -353,9 +354,14 @@ module Ethereum
       # (`:pending` з персистованим nonce) node-відмова `nonce too low`/`already known` доводить, що
       # перший broadcast під цим nonce уже досяг мережі до crash (tx_hash втрачено у вікні) — N+1
       # неможливий (той самий слот), тож escalate людині замість осідання у `:pending`-limbo (що
-      # rescue IOError нижче й робив би). Не-ambiguous RpcError (fresh send: revert/insufficient
-      # funds) → raise (Sidekiq retry / ConfirmationWorker вирішить долю). Дзеркало money-path.
-      if anchor&.persisted? && anchor.status_pending? && ambiguous_already_landed?(e.message)
+      # rescue IOError нижче й робив би). Невідома відповідь → raise, рядок лишається `:pending`.
+      # ⊕ [ARCH.66] На ПЕРШІЙ відправці рядка відмова вузла — те саме, що гард підписанта вище: у мережі
+      # нічого немає, тож `:failed`, і ретрай печатає поточний стан зі свіжим nonce. Сюди ж «nonce too
+      # low»: свіжий рядок своєї tx мати ще не може — вузол віддав застарілий nonce.
+      if never_broadcast && Web3::NodeAnswer.first_send_refused?(e)
+        anchor.update!(status: :failed, error_message: "Вузол відхилив першу відправку (nonce #{anchor.nonce}), у мережу " \
+                                                       "нічого не пішло: #{e.message}".truncate(450))
+      elsif anchor&.persisted? && anchor.status_pending? && ambiguous_already_landed?(e.message)
         # [ARCH.66] Звірка людини — за КОРЕНЕМ, не лише за адресою+nonce: під тим самим nonce може
         # лежати чужий запис того ж ключа (ручний `cast send`), і `confirm!` кореня не перевіряє.
         # Корінь — ПЕРЕД відповіддю ноди: `truncate(450)` зрізає хвіст, і першою має йти вона.

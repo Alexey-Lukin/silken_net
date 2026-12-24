@@ -12,7 +12,7 @@ class EthereumAnchor < ApplicationRecord
     pending: 0,     # State root обчислено, транзакція ще не відправлена
     sent: 1,        # Транзакція відправлена в мемпул, чекаємо підтвердження
     confirmed: 2,   # Транзакція підтверджена в L1 блоці (з достатньою глибиною проти reorg)
-    failed: 3,      # storeStateRoot revert на рівні контракту, або guard відправлення (balance)
+    failed: 3,      # storeStateRoot revert на рівні контракту, або відмова ДО мережі: гард чи вузол не взяли першої відправки
     manual_review: 4 # [ARCH.66] broadcast, але доля невідома після poll-SLA — людська звірка на etherscan
   }, prefix: true
 

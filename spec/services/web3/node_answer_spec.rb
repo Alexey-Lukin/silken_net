@@ -18,7 +18,12 @@ RSpec.describe Web3::NodeAnswer do
       "intrinsic gas too low",
       "gas required exceeds allowance (30000000)",
       "invalid sender",
-      "out of gas"
+      "out of gas",
+      # Відмови за ціною: чайова над стелею · стеля під base fee · чайова під мінімумом вузла · повний пул.
+      "max priority fee per gas higher than max fee per gas",
+      "max fee per gas less than block base fee",
+      "transaction gas price below minimum: gas tip cap 0, minimum needed 1",
+      "transaction underpriced"
     ].each do |message|
       it "reads «#{message}» as a pre-broadcast rejection" do
         expect(described_class.rejected?(rpc(message))).to be true
@@ -68,6 +73,18 @@ RSpec.describe Web3::NodeAnswer do
       [ "already known", "already imported", "replacement transaction underpriced" ].each do |message|
         expect(described_class.nonce_spent?(rpc(message))).to be false
       end
+    end
+  end
+
+  # Те саме речення вузла на першій відправці й на повторі означає різне: свіжий кадр чужого слота не займав, а на
+  # повторі там лежить, можливо, наша ж попередня tx. Тому «already known» не сюди — він про саме цей кадр.
+  describe ".first_send_refused?" do
+    it "adds the taken nonce slot to the plain rejections, never the frame the node already holds" do
+      [ "insufficient funds for gas * price + value", "nonce too low: next nonce 8, tx nonce 7", "replacement transaction underpriced" ]
+        .each { |message| expect(described_class.first_send_refused?(rpc(message))).to be(true), message }
+
+      [ "already known", "transaction already imported", "upstream request timeout" ]
+        .each { |message| expect(described_class.first_send_refused?(rpc(message))).to be(false), message }
     end
   end
 
