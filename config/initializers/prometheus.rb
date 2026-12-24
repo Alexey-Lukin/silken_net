@@ -170,8 +170,8 @@ module SilkenNet
     # бітів немає. Декодування й warn-логи лишились у `TelemetryUnpackerService`.
 
     # [FW.2] CCM diag-байт (fc_degraded bit): інваріант I-HW (Flash
-    # high-water > усіх переданих FC) тимчасово втрачено — Flash відмовляв
-    # багато КЕНОЗИСІВ поспіль. Будь-який ненульовий rate() — деградація
+    # high-water > усіх переданих FC) для цього кадру втрачено — запис межі
+    # не ліг або журнал не змонтовано. Будь-який ненульовий rate() — деградація
     # nonce-гарантії конкретного вузла (DID у warn-лозі поруч).
     FW2_FC_DEGRADED_REPORTS_TOTAL = REGISTRY.counter(
       :silkennet_fw2_fc_degraded_reports_total,
