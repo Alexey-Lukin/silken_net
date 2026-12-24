@@ -4,9 +4,10 @@ permissions:
   contents: read
 
 # Cancel a superseded run when a new commit is pushed to the SAME PR — only the
-# latest revision needs validating. main pushes are NOT cancelled (the group key
-# is the ref, and cancel-in-progress is gated to PRs), so every commit that lands
-# on main still gets a full, independent CI run.
+# latest revision needs validating. A RUNNING main push is never cancelled, but the
+# group queues one pending run, so a newer push displaces the waiting one. Nothing
+# escapes judgement: the `changes` job diffs from the last GREEN run on main, so the
+# run that displaced it judges the displaced commits too.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -31,16 +32,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
-      firmware: ${{ steps.filter.outputs.firmware }}
-      ruby: ${{ steps.filter.outputs.ruby }}
-      js: ${{ steps.filter.outputs.js }}
-      python: ${{ steps.filter.outputs.python }}
-      alloy: ${{ steps.filter.outputs.alloy }}
-      ci: ${{ steps.filter.outputs.ci }}
-      workflows: ${{ steps.filter.outputs.workflows }}
-      terraform: ${{ steps.filter.outputs.terraform }}
-      docker: ${{ steps.filter.outputs.docker }}
-      shell: ${{ steps.filter.outputs.shell }}
+      # Порожній вихід = фільтр не біг, бо немає бази діфу: тоді судимо все.
+      firmware: ${{ steps.filter.outputs.firmware || 'true' }}
+      ruby: ${{ steps.filter.outputs.ruby || 'true' }}
+      js: ${{ steps.filter.outputs.js || 'true' }}
+      python: ${{ steps.filter.outputs.python || 'true' }}
+      alloy: ${{ steps.filter.outputs.alloy || 'true' }}
+      ci: ${{ steps.filter.outputs.ci || 'true' }}
+      workflows: ${{ steps.filter.outputs.workflows || 'true' }}
+      terraform: ${{ steps.filter.outputs.terraform || 'true' }}
+      docker: ${{ steps.filter.outputs.docker || 'true' }}
+      shell: ${{ steps.filter.outputs.shell || 'true' }}
     steps:
       - name: Harden runner (egress audit)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -48,10 +50,28 @@ jobs:
           egress-policy: audit
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Діф пуша судимо від голови останнього зеленого прогону, а не від попереднього пуша: дзеркало
+      # GHCR і canopy-деплой читають зелений агрегат як вердикт про все дерево, тож червоний чи
+      # витіснений із черги коміт мусить судити той прогін, що йде за ним.
+      - name: Find the head of the last green CI run on main
+        id: base
+        if: ${{ github.event_name == 'push' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" \
+            -q '.workflow_runs[0].head_sha') || sha=""
+          if [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No green CI run on main to diff from (none yet, or the API is silent) — judging the whole tree."
+          fi
       - name: Detect changed areas
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
+        if: ${{ github.event_name != 'push' || steps.base.outputs.sha != '' }}
         with:
+          base: ${{ steps.base.outputs.sha }}
           filters: |
             ci:
               - '.github/workflows/ci.yml'
@@ -83,8 +103,8 @@ jobs:
               # `docs.yml`» (його фільтр УЖЕ має `scripts/**`) їх не покривав.
               # 💰 Ціна прийнята ВИМІРЯНОЮ, не оціненою: 10.4хв раннера (`test` 6.0 ·
               # `feature-test` 2.9 · решта по 0.5), ≈6хв настінних — вони паралельні — на ≤4.2%
-              # комітів (58/1393 за 30д; 111/3157 за 90д). «≤» чесна СТЕЛЯ: CI фільтрує за дифом
-              # ПУША, а пуш батчить коміти. ⊕ Заразом зникає розходження з
+              # комітів (58/1393 за 30д; 111/3157 за 90д). «≤» чесна СТЕЛЯ, поки main зелений: діф
+              # від останнього зеленого прогону батчить коміти. ⊕ Заразом зникає розходження з
               # `spec/quality/brakeman_stance_parity_spec.rb`, яка пінить `app lib scripts config`.
               # ⚠️ `scripts/**` без `*.rb` — свідомо: тека на 100% Ruby (виміряно), тож звуження
               # нічого не купує, а розходження з rubocop-периметром повертає. Решта — точкові

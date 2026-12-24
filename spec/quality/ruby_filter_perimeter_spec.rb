@@ -25,9 +25,9 @@ require_relative "../support/repo_root"
 # filter already carries `scripts/**`) could not reach them.
 #
 # 💰 Perimeter priced BEFORE switching on (00_08 §5): the widening fires on ≤4.2% of commits
-# (58/1393 over 30d; 111/3157 over 90d — "≤" because CI filters on the PUSH diff and a push
-# batches commits), at ~6 min wall / 10.4 min runner. This spec itself costs one
-# `--list-target-files` run.
+# (58/1393 over 30d; 111/3157 over 90d — "≤" while main is green, because CI filters on the diff
+# since its last green run, and that batches commits), at ~6 min wall / 10.4 min runner. This
+# spec itself costs one `--list-target-files` run.
 #
 # 🔴 THIS SPEC LIVES IN THE `Docs` LANE, NOT IN `test`, AND THE REASON IS SELF-REFERENTIAL:
 # a gate that catches "a file outside the `ruby` filter" cannot be gated BY that filter — it
