@@ -10,8 +10,8 @@ image: silkennet/silken-net/silken_net
 # Deploy to these servers (host IP from Terraform). Rails + Sidekiq run here via Kamal on GCP;
 # the Ingress Anchor (e2-small) stays a separate machine carrying the PRIMARY CoAP daemon.
 # [OPS.37] The host is `google_compute_instance.app` (terraform/compute.tf) since 2026-08-30;
-# this IP stays a placeholder until the first `terraform apply` — take the real one from
-# `terraform output -raw app_host_ip` (private IP: the Anchor fronts 80/443 and 5683).
+# `hosts:` carries the INSTANCE NAME, never its IP: the IAP tunnel resolves %h by name, and an
+# IP answers 4047. The Anchor fronts 80/443 and 5683.
 servers:
   web:
     hosts:
@@ -42,7 +42,7 @@ servers:
     env:
       clear:
         # Sidekiq concurrency=15 (config/sidekiq.yml); DB pool must match + headroom.
-        # Without this, database.yml falls back to RAILS_MAX_THREADS+2=5 → pool starvation at 15.
+        # Without this, database.yml gives the web formula, 21 — more than 06_01 §max_connections counts.
         DB_POOL: 17
       secret:
         # Signing keys are JOB-ONLY: every signing call site is a Sidekiq
@@ -320,7 +320,7 @@ env:
 
     # 🔑 TWO AXES, deliberately separate [OPS.37]. `production` used to answer both
     # questions at once, and a staging slot needs the first WITHOUT the second:
-    #   WEB3_STRICT_MODE — "hardened runtime": no stubs, fail-closed guards. ON everywhere.
+    #   WEB3_STRICT_MODE — "hardened runtime": fail-closed guards. ON everywhere.
     #   WEB3_CHAIN_ENV   — "which chain may this slot touch": mainnet ⊥ testnet.
     #
     # Web3 fail-closed in prod regardless of the flag: the Web3NetworkGuard boot guard and the

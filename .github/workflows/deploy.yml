@@ -43,8 +43,7 @@ permissions:
 # `terraform_drift.yml` (єдиний, хто справді біжить проти реальних vars) + локальний
 # apply founder'а; `GCP_BILLING_ACCOUNT_ID` став drift-only → `06_04 §1`.
 # SSH secrets removed (INF.20 (в)): admin path = IAP tunnel + OS Login; the CI
-# kamal leg needs the (б) glue (ssh.proxy_command + SA tunnel role) before it can
-# reach the Anchor — until then the kamal step is honestly non-functional.
+# kamal leg reaches the app host the same way (ssh.proxy_command in config/deploy.yml).
 
 jobs:
   changes:

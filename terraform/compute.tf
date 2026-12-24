@@ -474,11 +474,8 @@ SYSTEMD_DAEMON
 # holds the money keys.
 # ⚠️ RESIDUAL, named rather than discovered on deploy day: kamal's other bootstrap
 # step, `sudo -n usermod -aG docker`, needs the same sudo. So the OS Login
-# identity still has to reach the docker socket somehow, and HOW is part of the
-# INF.20 (б) glue (ssh.proxy_command over an IAP tunnel + the SSH user, which
-# under OS Login is `sa_<numeric>`, not the `deploy` in config/deploy.yml). This
-# host is the blueprint; the CI kamal leg stays honestly non-functional until
-# that glue lands.
+# identity reaches the docker socket through a group membership the startup script
+# writes ahead (INF.20 (б) move (3) below); SSH itself rides the IAP tunnel.
 resource "google_compute_instance" "app" {
   name = "silken-net-app"
   # See SIZE above: sized by the rolling-deploy overlap, not steady state.

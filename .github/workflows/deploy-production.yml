@@ -16,8 +16,7 @@ permissions:
 # підстава й механіка гейта `terraform_workflow_var_parity_spec` описані в
 # дзеркальному блоці `deploy.yml`; тут не дублюємо.
 # SSH secrets removed (INF.20 (в)): admin path = IAP tunnel + OS Login; the CI
-# kamal leg needs the (б) glue (ssh.proxy_command + SA tunnel role) before it can
-# reach the Anchor — until then the kamal step is honestly non-functional.
+# kamal leg reaches the app host the same way (ssh.proxy_command in config/deploy.yml).
 
 jobs:
   # ⏳ [Фаза ∅ · амана — 00_07 DEPLOY-1, 2026-12-03] The production twin of the canopy posture
