@@ -20,13 +20,16 @@ lv:
     firmwares:
       deployment_dispatched: Izvietošanas rīkojums v%{version} ierindots — Queen vārtejas to paņems nākamajā poll pieprasījumā.
       deployment_era_mismatch: 'OTA noraidīta: līguma sakaru ēra (ECB/CCM) nesakrīt ar klastera Queen ēru, vai Queen vēl nav nosūtījusi pulsu, no kura nolasa ēru.'
+      deployment_left_out: 'Bez rīkojuma palika Queen vārtejas: %{skipped} — %{list}. Šo versiju tās vairs nesaņems — nepieciešams jauns programmaparatūras ieraksts.'
       deployment_no_targets: 'OTA noraidīta: nav piemērotu vārteju izvietošanai.'
       deployment_not_for_every_soldier: 'OTA noraidīta: līgumu dzird katrs klastera Soldier, bet šī programmaparatūra ir citai aparatūrai vai vienai sugai, vai arī tās tips nav norādīts. Augšupielādējiet jaunu ierakstu priekš Soldier.'
       deployment_oversized: 'OTA noraidīta: programmaparatūra pārsniedz montāžas griestus — Queen (16 gabali x 512 B = 8 KB) vai Soldier (72 LoRa gabali, aptuveni 0,8 KB).'
+      deployment_reached: 'Rīkojumu saņēma vārtejas: %{gateways}.'
       deployment_rejected_stale: 'OTA noraidīta: versija nepārsniedz klastera augstākā ūdens atzīmi (anti-rollback). Izveidojiet jaunu programmaparatūras ierakstu.'
-      deployment_skipped: 'Rīkojumu saņēma vārtejas: %{gateways}; izlaisti klasteri: %{skipped} — %{list}.'
+      deployment_skipped: 'Izlaisti klasteri: %{skipped} — %{list}.'
       deployment_skipped_more: un vēl %{number}
       file_too_large: Faila izmērs pārsniedz %{limit} KB ierobežojumu.
+      gateway_without_address: vēl nav bijusi tiešsaistē
       invalid_target_type: 'target_type jābūt vienam no: %{allowed}.'
       skip_reasons:
         no_era_pulse: Queen vēl nav nosūtījusi pulsu, no kura nolasa ēru

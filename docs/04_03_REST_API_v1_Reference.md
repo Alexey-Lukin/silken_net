@@ -1024,11 +1024,14 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
   "target": "Кластер #7",
   "canary_percentage": 10,
   "dispatched_gateways": 3,
-  "skipped_clusters": []
+  "skipped_clusters": [],
+  "skipped_gateways": [{ "uid": "SNET-Q-0000000B", "cluster_id": 7, "reason": "faulty" }]
 }
 ```
 
-HTML-відповідь (кнопка на `/firmwares`, завжди весь ліс) — редирект із flash `pending`, який теж називає пропущені кластери й причину кожного (`flash.firmwares.skip_reasons.*`): не більше пʼяти назв, далі «і ще N», бо flash їде в cookie-сесії з межею 4 КБ.
+`skipped_gateways` — непридатні шлюзи кластерів, що отримали наказ (`reason`: `maintenance` · `faulty` · `updating` · `no_address` — ще не виходив у мережу). Версію для кластера вже спалено, тож саме її вони не дістануть ніколи — потрібен новий запис прошивки. Решта канарки сюди не входить: її лишено свідомо (`canary_percentage`).
+
+HTML-відповідь (кнопка на `/firmwares`, завжди весь ліс) — редирект із flash `pending`, який теж називає пропущені кластери з причиною кожного (`flash.firmwares.skip_reasons.*`) і Королев, що лишились без наказу: у кожному переліку не більше пʼяти назв, далі «і ще N», бо flash їде в cookie-сесії з межею 4 КБ.
 
 **Rejected Response `422 Unprocessable Content`** — жодного шлюзу не відправлено: прошивка не для кожного Солдата кластера (`reason: "not_for_every_soldier"` — тип не `Tree`, не названий, або контракт однієї породи: іншого OTA-шляху, ніж бродкаст Солдатам, немає), або всі цільові кластери відсіяні anti-rollback guard'ом (`reason: "rollback"` — версія ≤ high-water, слот спалений при попередньому dispatch: «фікс завжди НОВИЙ запис»), не мають eligible-шлюзів (`reason: "no_gateways"` — hiwater такому кластеру НЕ палиться) та/або не пройшли гард ери [FW.66 S4] (`reason: "wire_era_mismatch"` — ера контракту ≠ ера Королев когорти з їхнього останнього пульсу; `"no_era_pulse"` — Королева когорти ще не надіслала свіжого пульсу; hiwater не палиться). Текст `error` — за першою причиною в порядку `not_for_every_soldier` → `oversized_firmware` → `rollback` → ери (`flash.firmwares.deployment_era_mismatch`) → `deployment_no_targets`; повний перелік — `skipped_clusters`:
 

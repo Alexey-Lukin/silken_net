@@ -20,13 +20,16 @@ uk:
     firmwares:
       deployment_dispatched: Наказ на еволюцію v%{version} поставлено в чергу — Королеви заберуть його власним poll-ом після наступного флашу.
       deployment_era_mismatch: 'OTA відхилено: ера контракту (ECB/CCM) не збігається з ерою Королев кластера, або Королева ще не надіслала пульсу, з якого ера читається.'
+      deployment_left_out: 'Без наказу лишились Королеви: %{skipped} — %{list}. Цієї версії вони вже не дістануть — потрібен новий запис прошивки.'
       deployment_no_targets: 'OTA відхилено: немає придатних шлюзів для розгортання.'
       deployment_not_for_every_soldier: 'OTA відхилено: контракт чує кожен Солдат кластера, а ця прошивка — для іншого обладнання чи однієї породи, або її тип не названо. Завантажте новий запис для Солдата.'
       deployment_oversized: 'OTA відхилено: прошивка понад стелю збирання — Королеви (16 чанків × 512 Б = 8 КБ) або Солдата (72 LoRa-чанки ≈ 0,8 КБ).'
+      deployment_reached: 'Наказ отримали шлюзи: %{gateways}.'
       deployment_rejected_stale: 'OTA відхилено: версія не перевищує high-water кластера (anti-rollback). Створіть новий запис прошивки.'
-      deployment_skipped: 'Наказ отримали шлюзи: %{gateways}; пропущено кластерів: %{skipped} — %{list}.'
+      deployment_skipped: 'Пропущено кластерів: %{skipped} — %{list}.'
       deployment_skipped_more: і ще %{number}
       file_too_large: Розмір файлу перевищує ліміт %{limit} КБ.
+      gateway_without_address: ще не виходила в ефір
       invalid_target_type: 'target_type має бути одним з: %{allowed}.'
       skip_reasons:
         no_era_pulse: Королева ще не надіслала пульсу, з якого читається ера

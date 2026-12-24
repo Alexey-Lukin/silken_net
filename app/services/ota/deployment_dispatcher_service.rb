@@ -32,7 +32,10 @@ module Ota
     SOLDIER_REREQUEST_MAX_CHUNKS = 72
 
     SkippedCluster = Struct.new(:id, :name, :reason)
-    Result = Struct.new(:dispatched_gateways, :skipped_clusters, keyword_init: true) do
+    SkippedGateway = Struct.new(:uid, :cluster_id, :reason)
+    # `skipped_gateways` — лише непридатні шлюзи кластерів, що ОТРИМАЛИ наказ; решта канарки сюди не входить:
+    # її лишено свідомо, а не через ваду.
+    Result = Struct.new(:dispatched_gateways, :skipped_clusters, :skipped_gateways, keyword_init: true) do
       def dispatched? = dispatched_gateways.positive?
     end
 
@@ -49,16 +52,16 @@ module Ota
     def call
       if (reason = firmware_rejection)
         skipped = target_clusters.map { |c| SkippedCluster.new(c.id, c.name, reason) }
-        return Result.new(dispatched_gateways: 0, skipped_clusters: skipped)
+        return Result.new(dispatched_gateways: 0, skipped_clusters: skipped, skipped_gateways: [])
       end
 
-      cohort_uids, skipped = plan_and_burn_hiwater!
+      cohort_uids, skipped, unfit = plan_and_burn_hiwater!
 
       # Оживлення read-live шва: TelemetryUnpackerService#latest_tree_firmware_id
       # читає .active — без активації check_firmware_mismatch! лишається no-op.
       @firmware.deploy_globally!(percentage: @canary_percentage) if cohort_uids.any?
 
-      Result.new(dispatched_gateways: cohort_uids.size, skipped_clusters: skipped)
+      Result.new(dispatched_gateways: cohort_uids.size, skipped_clusters: skipped, skipped_gateways: unfit)
     end
 
     private
@@ -99,6 +102,7 @@ module Ota
       cohort_uids = []
       burned_ids = []
       skipped = []
+      unfit = []
 
       Cluster.transaction do
         clusters = target_clusters.lock.order(:id).to_a
@@ -143,10 +147,22 @@ module Ota
           burned_ids << cluster.id
         end
 
-        record_order!(burned_ids, cohort_uids.size) if burned_ids.any?
+        if burned_ids.any?
+          unfit = unfit_gateways(burned_ids, cohort_uids)
+          record_order!(burned_ids, cohort_uids.size)
+        end
       end
 
-      [ cohort_uids, skipped ]
+      [ cohort_uids, skipped, unfit ]
+    end
+
+    # Версію цих кластерів щойно спалено, тож саме її відсіяні шлюзи вже не дістануть. Когорту виключено
+    # поіменно: poll міг устигнути перевести її в `updating`, і отримувач прочитався б відсіяним.
+    def unfit_gateways(cluster_ids, cohort_uids)
+      Gateway.where(cluster_id: cluster_ids).where.not(uid: cohort_uids).where.not(id: Gateway.ota_deployable).order(:id)
+             .pluck(:uid, :cluster_id, :state).map do |uid, cluster_id, state|
+        SkippedGateway.new(uid, cluster_id, state.in?(%w[idle active]) ? "no_address" : state)
+      end
     end
 
     # [ARCH.57] Слід наказу — у тій самій транзакції, що й спалення версії: дія незворотна й накриває ліс,

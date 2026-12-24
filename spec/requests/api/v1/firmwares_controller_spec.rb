@@ -532,6 +532,21 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       expect(flash[:pending]).not_to include(cluster.name)
     end
 
+    # Несправна в мить кампанії Королева випадала з неї мовчки, а версію для її кластера вже спалено: оператор читав
+    # «Королеви заберуть», і дерева, що чують лише її, лишались на старому контракті.
+    it "names the Queens the campaign left behind, on the page and in JSON" do
+      create(:gateway, cluster: cluster).tap { |queen| create(:gateway_telemetry_log, gateway: queen) }
+      faulty = create(:gateway, cluster: cluster, state: :faulty)
+
+      post "/firmwares/#{firmware.id}/deploy",
+           headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
+      expect(flash[:pending]).to include("#{faulty.uid} (#{I18n.t('ui.status.faulty')})")
+
+      post "/firmwares/#{create(:bio_contract_firmware).id}/deploy", headers: headers, as: :json
+      expect(response.parsed_body["skipped_gateways"])
+        .to eq([ { "uid" => faulty.uid, "cluster_id" => cluster.id, "reason" => "faulty" } ])
+    end
+
     it "says nothing about skipped clusters when there are none" do
       create(:gateway, cluster: cluster).tap { |queen| create(:gateway_telemetry_log, gateway: queen) }
 
@@ -542,16 +557,20 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
     end
 
     # Flash їде в cookie-сесії (межа 4 КБ), а назва кластера довжини не має: без стискання перелік давав би
-    # `CookieOverflow` — 500 замість сторінки, хоча кампанію вже розіслано.
-    it "keeps a long list of skipped clusters inside the session cookie" do
+    # `CookieOverflow` — 500 замість сторінки, хоча кампанію вже розіслано. Найгірший випадок: справжня сесія,
+    # кирилиця й обидва переліки одразу.
+    it "keeps both long lists inside the session cookie" do
       create(:gateway, cluster: cluster).tap { |queen| create(:gateway_telemetry_log, gateway: queen) }
+      Array.new(8) { create(:gateway, cluster: cluster, ip_address: nil) }
       Array.new(8) { |i| create(:cluster, organization: organization, name: "#{i} #{'Черкаський бір ' * 20}") }
+      admin.update!(locale: "uk")
+      sign_in_via_form(admin, password: "password12345")
 
-      post "/firmwares/#{firmware.id}/deploy",
-           headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
+      post "/firmwares/#{firmware.id}/deploy", params: { organization_id: organization.id }
 
       expect(response).to redirect_to(firmwares_path)
-      expect(flash[:pending]).to include(I18n.t("flash.firmwares.deployment_skipped_more", number: 3))
+      expect(flash[:pending].scan(I18n.t("flash.firmwares.deployment_skipped_more", number: 3, locale: :uk)).size).to eq(2)
+      expect(response.headers["set-cookie"].to_s.bytesize).to be < 4096
     end
 
     it "has a label for every reason the dispatcher can give, in every locale" do

@@ -168,6 +168,42 @@ RSpec.describe Ota::DeploymentDispatcherService do
       expect(Gateway.where.not(id: eligible.id).pluck(:pending_firmware_id)).to all(be_nil)
     end
 
+    # Версію для кластера спалено, тож саме її відсіяна Королева вже не дістане ніколи: мовчання про неї читалось
+    # як повна кампанія. Решту канарки лишено свідомо — вона сюди не входить.
+    describe "whom the campaign left behind" do
+      it "is every unfit gateway of the clusters it reached, with the reason" do
+        queen(cluster: cluster)
+        unfit = { "no_address" => queen(cluster: cluster, ip_address: nil),
+                  "maintenance" => queen(cluster: cluster, state: :maintenance),
+                  "faulty" => queen(cluster: cluster, state: :faulty, ip_address: nil),
+                  "updating" => queen(cluster: cluster, state: :updating) }
+        bare = create(:cluster, organization: organization)
+        queen(cluster: bare, state: :faulty) # кластер без наказу: його версію не спалено
+
+        left = call_service(cluster_id: nil).skipped_gateways
+
+        expect(left.map { |gateway| [ gateway.reason, gateway.uid ] }).to match_array(unfit.map { |reason, gw| [ reason, gw.uid ] })
+        expect(left.map(&:cluster_id)).to all(eq(cluster.id))
+      end
+
+      # Королева тягне попередню кампанію: її poll переводить стан уже після відбору когорти.
+      it "never names a gateway that got the order, even if a poll has moved it to updating meanwhile" do
+        gateway = queen(cluster: cluster)
+        allow(Ota::PackageStore).to receive(:warm!) { gateway.update_columns(state: :updating) }
+
+        result = call_service
+
+        expect(result.dispatched_gateways).to eq(1)
+        expect(result.skipped_gateways).to eq([])
+      end
+
+      it "never names the healthy rest of a canary" do
+        Array.new(4) { queen(cluster: cluster) }
+
+        expect(call_service(canary_percentage: 25).skipped_gateways).to eq([])
+      end
+    end
+
     it "does NOT burn hiwater for a cluster with zero eligible gateways" do
       queen(cluster: cluster, ip_address: nil)
 

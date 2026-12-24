@@ -18,7 +18,7 @@ module Api
       DEPLOY_TARGET_TYPES = %w[Tree Gateway].freeze
 
       # Flash їде в cookie-сесії (межа 4 КБ, понад — `CookieOverflow` замість сторінки), а назва
-      # кластера довжини не має, тож перелік пропущених стискається по обох осях.
+      # кластера довжини не має, тож кожен перелік пропущених стискається по обох осях.
       MAX_SKIPPED_IN_FLASH = 5
       MAX_CLUSTER_NAME_IN_FLASH = 40
 
@@ -209,7 +209,8 @@ module Api
                 target: cluster_id ? I18n.t("flash.firmwares.target_cluster", id: cluster_id) : I18n.t("flash.firmwares.target_all"),
                 canary_percentage: canary_percentage,
                 dispatched_gateways: result.dispatched_gateways,
-                skipped_clusters: skipped_clusters_json(result)
+                skipped_clusters: skipped_clusters_json(result),
+                skipped_gateways: result.skipped_gateways.map(&:to_h)
               }, status: :accepted
             end
             format.html do
@@ -286,20 +287,34 @@ module Api
       end
 
       # Кнопка на `/firmwares` розгортає на ВЕСЬ ліс (`cluster_id` не передає), тож частковий успіх —
-      # штатний випадок: без переліку пропущених кампанія, що минула пів лісу, читалась повною.
+      # штатний випадок: без переліку пропущених кластерів і Королев кампанія, що минула пів лісу, читалась повною.
       def deployment_notice(result)
-        notice = I18n.t("flash.firmwares.deployment_dispatched", version: @firmware.version)
-        skipped = result.skipped_clusters
-        return notice if skipped.empty?
-
-        list = skipped.first(MAX_SKIPPED_IN_FLASH).map do |sc|
+        dispatched = I18n.t("flash.firmwares.deployment_dispatched", version: @firmware.version)
+        clusters = skipped_sentence("deployment_skipped", result.skipped_clusters) do |sc|
           "#{sc.name.truncate(MAX_CLUSTER_NAME_IN_FLASH)} (#{I18n.t("flash.firmwares.skip_reasons.#{sc.reason}")})"
         end
-        rest = skipped.size - list.size
-        list << I18n.t("flash.firmwares.deployment_skipped_more", number: rest) if rest.positive?
+        gateways = skipped_sentence("deployment_left_out", result.skipped_gateways) do |gateway|
+          "#{gateway.uid} (#{gateway_reason_label(gateway.reason)})"
+        end
+        return dispatched unless clusters || gateways
 
-        "#{notice} " + I18n.t("flash.firmwares.deployment_skipped", gateways: result.dispatched_gateways,
-                                                                    skipped: skipped.size, list: list.join(", "))
+        reached = I18n.t("flash.firmwares.deployment_reached", gateways: result.dispatched_gateways)
+        [ dispatched, reached, clusters, gateways ].compact.join(" ")
+      end
+
+      def skipped_sentence(key, items, &)
+        return if items.empty?
+
+        list = items.first(MAX_SKIPPED_IN_FLASH).map(&)
+        rest = items.size - list.size
+        list << I18n.t("flash.firmwares.deployment_skipped_more", number: rest) if rest.positive?
+        I18n.t("flash.firmwares.#{key}", skipped: items.size, list: list.join(", "))
+      end
+
+      def gateway_reason_label(reason)
+        return I18n.t("flash.firmwares.gateway_without_address") if reason == "no_address"
+
+        Views::Shared::UI::StatusBadge.label(reason)
       end
 
       def skipped_clusters_json(result)
