@@ -29,7 +29,7 @@ The canon lives in [`docs/`](docs/) as SSOT documents grouped into modules 00–
 
 > **Start at [`docs/00_00` — SSOT Index](docs/00_00_SSOT_Index.md):** reading order, the eight-layer system map, and a one-line description of every document. That index is the **single home of the list** — it is deliberately not restated here, so it cannot drift in two places.
 
-- **Module 00 — foundation** (read first): vision, roadmap and the IP posture · academic integration and IP instruments · the TRL matrix with HIL simulators · Nature-as-a-Service contract terms · the AI-native operating model and its execution discipline · the SSOT documentation standard · the action-plan tracker
+- **Module 00 — foundation** (read first): vision, roadmap and the IP posture · academic integration and IP instruments · the TRL matrix with HIL simulators · the contractual skeleton left from the cut Nature-as-a-Service model · the AI-native operating model and its execution discipline · the SSOT documentation standard · the action-plan tracker
 - **Modules 01–06 — the system:** the tree support and point dendrometer (the three-zone anchor and the biofuel cell are cut; the pages are still being rewritten) · capsule and gateway hardware (with the unit economics and BOM) · firmware and edge AI · the Rails core · Web3 and economics (the money path is removed; the weekly anchor stays) · deploy and observability
 
 🔴 **Everything still unfinished — including the honest blockers — lives in [`docs/00_07` — Action Plan Tracker](docs/00_07_Action_Plan_Tracker.md).** It is a working document, not a highlight reel: open defects, refused proposals and named ceilings are in it on purpose.

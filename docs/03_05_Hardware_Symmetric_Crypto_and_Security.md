@@ -1,7 +1,7 @@
 # 03_05: Апаратне симетричне шифрування та Безпека (Криптографія Пакетів)
 
 > 📜 **Архітектурна нота (ARCH.42 Варіант B, 2026-05-23):** Силова частина криптостеку розділена на дві категорії:
-> 1. **LoRa-канал (Soldier ↔ Queen + OTA broadcast):** AES-128-CCM (ARCH.42 LoRa-вибір; SE = SE050 — §3.7 [⊕ ⚖️ 2026-12-09: сімейство SE відкрито, SE05x — кандидат])
+> 1. **LoRa-канал (Soldier ↔ Queen + OTA broadcast):** сьогодні AES-128-ECB, ціль за фліпом FW.2 — AES-128-CCM (ARCH.42 LoRa-вибір; SE = SE050 — §3.7 [⊕ ⚖️ 2026-12-09: сімейство SE відкрито, SE05x — кандидат])
 > 2. **CoAP-магістраль (Queen ↔ Rails) + AR-Encryption у Postgres:** AES-256-CBC / AES-256-GCM (без апаратного SE-constraint; ключ Queen зберігається у Protected Flash MCU)
 >
 > Постквантовий горизонт + ratchet-rotation описано у новому **§10 PQC Migration Roadmap**.
@@ -10,7 +10,7 @@
 
 ## 🎯 Мета
 
-Зафіксувати детальний криптографічний пайплайн вузлів **Soldier** (датчик дерева) та **Queen** (шлюз-агрегатор): режими роботи AES (CCM для LoRa, CBC для CoAP), структуру зашифрованих пакетів, управління ключами (SE050 Secure Element — голос-дерева Ed25519/attestation, SEC.6, §3.7 [⊕ ⚖️ 2026-12-09: сімейство SE відкрито, SE05x — кандидат]; per-device HKDF-деривація + фабричний provisioning виокремлені в [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning)), генерацію вектора ініціалізації (IV/Nonce) та довгостроковий PQC migration roadmap. Документ є SSOT для Hardware Security Audit перед масовим виробничим розгортанням.
+Зафіксувати детальний криптографічний пайплайн вузлів **Soldier** (датчик дерева) та **Queen** (шлюз-агрегатор): режими роботи AES (для LoRa — ECB сьогодні й CCM за фліпом FW.2, для CoAP — CBC), структуру зашифрованих пакетів, управління ключами (SE050 Secure Element — голос-дерева Ed25519/attestation, SEC.6, §3.7 [⊕ ⚖️ 2026-12-09: сімейство SE відкрито, SE05x — кандидат]; per-device HKDF-деривація + фабричний provisioning виокремлені в [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning)), генерацію вектора ініціалізації (IV/Nonce) та довгостроковий PQC migration roadmap. Документ є SSOT для Hardware Security Audit перед масовим виробничим розгортанням.
 
 ---
 
@@ -88,7 +88,7 @@ uint32_t aes_key[8] = {0xXXXXXXXX, 0xXXXXXXXX, 0xXXXXXXXX, 0xXXXXXXXX,
 
 - ✅ `HKDF(PROVISIONING_MASTER_KEY, device_uid, "silken-aes-128-lora-key")` → Protected Flash (`FLASH_KEY_ADDR`) — per-device unique key (⊕ 2026-11-03: деривація й розкладка — у коді, host-тестах і dry-run SEC.3; запис у справжню Flash чекає стенда, RUNBOOK §1).
 - ✅ `Load_AES_Key()` + magic `"KEYL"` guard — boot відмовляє без provisioning (infinite reset loop; тест: `test_load_key_unprovisioned_flash_error`).
-- ✅ Per-device ізоляція: злам одного Soldier не розкриває ключі сусідів.
+- ✅ Per-device ізоляція — у CCM-ері: злам одного Soldier не розкриває ключів сусідів. ⚠️ У нинішній ECB-ері ключ один на кластер, і злам одного вузла відкриває трафік усіх.
 - ✅ `Security::WeakKeyDetector` + boot-time guard (§3.1а, SEC.9) — FIPS-197 test vector не може потрапити в production.
 
 **Залишається** (трекер — [`00_07`](00_07_Action_Plan_Tracker) SEC.2/SEC.3): SEC.3 Factory Flashing Pipeline tool (✅ 2026-05-24, dry-run; real `STM32_Programmer_CLI` subprocess + live `cryptoauthlib` I²C — deferred до HW bench; threat model → 03_06 §5); SEC.2 RDP Level 2 activation (необоротний final lock перед field deployment).
