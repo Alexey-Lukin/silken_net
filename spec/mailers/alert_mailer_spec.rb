@@ -109,7 +109,10 @@ RSpec.describe AlertMailer, type: :mailer do
     # 🔴 Лист — єдиний зовнішній канал критичної тривоги, а відмова зʼєднання з SMTP була німа: як ВИНЯТОК ці
     # класи Sentry виключає (шум RPC), а DeadSet заговорив би за двадцять діб.
     describe "an SMTP server that does not answer" do
-      before { allow(Sentry).to receive(:capture_message) }
+      before do
+        ApplicationMailer::FAILURE_REPORTED_AT.clear
+        allow(Sentry).to receive(:capture_message)
+      end
 
       [ Net::OpenTimeout, Net::ReadTimeout, Errno::ECONNREFUSED, Errno::ECONNRESET ].each do |failure|
         it "reports #{failure} as a message and re-raises it for the retry" do
@@ -119,8 +122,40 @@ RSpec.describe AlertMailer, type: :mailer do
           expect { mail.deliver_now }.to raise_error(failure)
 
           expect(Sentry).to have_received(:capture_message)
-            .with(a_string_including("SMTP", failure.name, "AlertMailer"), level: :error).once
+            .with("smtp: #{failure.name}", hash_including(level: :error)).once
         end
+      end
+
+      # Відмова сервера: сам текст помилки — адреса людини, тож далі йдуть лише клас і код.
+      it "reports a refused recipient by class and status, without the address" do
+        refusal = Net::SMTPFatalError.new(Net::SMTP::Response.new("550", "550 5.1.1 <ops@forest.ua>: Recipient address rejected"))
+        expect(Sentry.configuration.exception_class_allowed?(refusal)).to be(false)
+        allow_any_instance_of(Mail::Message).to receive(:deliver).and_raise(refusal)
+
+        expect { mail.deliver_now }.to raise_error(refusal)
+
+        expect(Sentry).to have_received(:capture_message).once do |message, **options|
+          expect(message).to eq("smtp: Net::SMTPFatalError")
+          expect(options.dig(:extra, :status)).to eq("550")
+          expect([ message, options ].inspect).not_to include("ops@forest.ua")
+        end
+      end
+
+      # Повтори одного листа — до чотирнадцяти подій на добу, а мертвий SMTP бʼє по всіх листах одразу.
+      it "speaks once an hour per class, however many letters fail" do
+        failure = Net::OpenTimeout
+        allow_any_instance_of(Mail::Message).to receive(:deliver) { raise failure }
+        attempt = -> { expect { described_class.with(alert: alert).critical_notification.deliver_now }.to raise_error(failure) }
+
+        3.times { attempt.call }
+        expect(Sentry).to have_received(:capture_message).once
+
+        failure = Errno::ECONNREFUSED
+        attempt.call
+        expect(Sentry).to have_received(:capture_message).twice
+
+        travel(ApplicationMailer::FAILURE_REPORT_INTERVAL + 1.second) { attempt.call }
+        expect(Sentry).to have_received(:capture_message).exactly(3).times
       end
 
       # Прод іде через джобу, а вона кличе обробник удруге — вже на класі мейлера.

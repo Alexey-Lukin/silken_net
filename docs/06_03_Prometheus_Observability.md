@@ -131,7 +131,7 @@ Gem `sentry-sidekiq` автоматично додає Sentry middleware до Si
 | Rails/Rack (очікувані HTTP) | `RoutingError`, `RecordNotFound`, `ParameterMissing` |
 | Auth/Authorization | `Pundit::NotAuthorizedError` |
 | CoAP/IoT transient | `CoapClient::Error`, `CoapClient::NetworkError` |
-| Web3 transient (Sidekiq retries обробляють); відмову SMTP тих самих класів `ApplicationMailer` звітує повідомленням | `HTTPX::TimeoutError`, `Errno::ECONNREFUSED` |
+| Web3 transient (Sidekiq retries обробляють); відмову SMTP тих самих класів і самого сервера (`Net::SMTPError` — її текст несе адресата) `ApplicationMailer` звітує повідомленням, раз на клас за годину | `HTTPX::TimeoutError`, `Errno::ECONNREFUSED` |
 | Domain-specific handled errors | `HardwareKeyService::RotationPendingError` та ін. |
 
 **Принцип:** Sentry отримує лише **невідомі збої** (справжні 5xx), а не очікувані операційні виключення.
