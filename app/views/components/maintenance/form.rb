@@ -15,8 +15,9 @@ module Maintenance
     # @param site_time_zone [ActiveSupport::TimeZone, nil] зона ділянки цілі [SEC.37] — подає
     #   контролер (компонент запитів не робить); `nil` — ціль ще невідома
     # @param submission_key [String, nil] ключ відхиленого подання; щойно відкрита форма родить власний
+    # @param typed_identifier [String, nil] номер пристрою з відхиленого подання — вертається як набраний
     def initialize(record:, existing_photos: [], photos_pagy: nil, current_user: nil, site_time_zone: nil,
-                   submission_key: nil)
+                   submission_key: nil, typed_identifier: nil)
       @record = record
       @editing = @record.persisted?
       @existing_photos = existing_photos
@@ -24,6 +25,7 @@ module Maintenance
       @current_user = current_user
       @site_time_zone = site_time_zone
       @submission_key = submission_key.presence || SecureRandom.uuid
+      @typed_identifier = typed_identifier
     end
 
     def view_template
@@ -46,22 +48,16 @@ module Maintenance
 
           # --- РЯДОК 1: Target + EWS ---
           div(class: "grid grid-cols-2 gap-6") do
-            field_container(f, :maintainable_type, t(".target_type")) do |aria|
-              # [I18N.1] Пара [мітка, значення]: "Tree"/"Gateway" — імена Ruby-класів
-              # поліморфної асоціації, значення мусить лишатись дослівним (переклад
-              # плоского масиву зламав би сабміт — та сама пастка, що action_type нижче).
-              f.select :maintainable_type,
-                       [ [ t(".type_tree"), "Tree" ], [ t(".type_gateway"), "Gateway" ] ],
-                       {}, class: input_classes, **aria
+            # Тип каже сам номер (DID ⊥ UID), тож окремого поля для нього немає.
+            field_container(f, :maintainable_identifier, t(".target")) do |aria|
+              f.text_field :maintainable_identifier,
+                           value: @typed_identifier || @record.maintainable&.display_identifier,
+                           class: input_classes, placeholder: "SNET-0000002A", **aria
             end
-            field_container(f, :maintainable_id, t(".target_id")) do |aria|
-              f.number_field :maintainable_id, class: input_classes, placeholder: "e.g. 42", **aria
+            field_container(f, :ews_alert_id, t(".ews_association")) do |aria|
+              f.number_field :ews_alert_id, class: input_classes,
+                             placeholder: t(".ews_placeholder"), **aria
             end
-          end
-
-          field_container(f, :ews_alert_id, t(".ews_association")) do |aria|
-            f.number_field :ews_alert_id, class: input_classes,
-                           placeholder: t(".ews_placeholder"), **aria
           end
 
           # --- РЯДОК 2: Action + Timestamp ---
@@ -288,7 +284,7 @@ module Maintenance
     # Помилка про ціль живе на асоціації, а на формі ціль — це номер: без цього поле, у якому
     # одрук, лишалось би єдиним непозначеним.
     def field_error_messages(form, attribute)
-      super(form, attribute == :maintainable_id ? :maintainable : attribute)
+      super(form, attribute == :maintainable_identifier ? :maintainable : attribute)
     end
 
     def field_container(form, attribute, label_text, &)

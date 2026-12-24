@@ -47,10 +47,7 @@ en:
       submit:
         create: Commit to Matrix
         update: Update Record
-      target_id: Target ID
-      target_type: Target Type
-      type_gateway: Gateway
-      type_tree: Tree
+      target: Tree or gateway — DID or UID
     index:
       filter:
         by_aria: Filter by %{type}

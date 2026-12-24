@@ -86,17 +86,11 @@ module Api
 
       # --- НОВА ФОРМА ---
       def new
-        @record = current_user.maintenance_records.build(
-          maintainable_type: params[:maintainable_type] || "Tree",
-          maintainable_id: params[:maintainable_id],
-          ews_alert_id: params[:ews_alert_id]
-        )
+        @record = current_user.maintenance_records.build(maintainable: linked_target, ews_alert_id: params[:ews_alert_id])
 
         render_dashboard(
           title: I18n.t("maintenance.new_title"),
-          component: Maintenance::Form.new(
-            record: @record, site_time_zone: site_time_zone_within_organization(@record)
-          )
+          component: Maintenance::Form.new(record: @record, site_time_zone: @record.site_time_zone)
         )
       end
 
@@ -115,7 +109,9 @@ module Api
 
         attrs = maintenance_params
         performed_at = attrs.delete(:performed_at)
+        identifier = attrs.delete(:maintainable_identifier)
         @record = current_user.maintenance_records.build(attrs)
+        @record.maintainable = target_by_identifier(identifier) if identifier
         @record.submission_key = submission_key
         verify_maintainable_within_organization!(@record)
         assign_performed_at!(@record, performed_at)
@@ -143,7 +139,8 @@ module Api
                   # so it is never `persisted?` here — no photos can exist yet.
                   existing_photos: [],
                   site_time_zone: @record.site_time_zone,
-                  submission_key: params[:submission_key].to_s
+                  submission_key: params[:submission_key].to_s,
+                  typed_identifier: identifier
                 ),
                 # [SEC.25] Дзеркалить статус JSON-гілки: на `200` без редиректу Turbo
                 # відповідь викидає, тож лісник у полі, чий запис не пройшов валідацію
@@ -233,12 +230,14 @@ module Api
         new_photos = Array(attrs.delete(:photos)).compact_blank
         performed_at_given = attrs.key?(:performed_at)
         performed_at = attrs.delete(:performed_at)
+        identifier = attrs.delete(:maintainable_identifier)
         # [SEC.37] Цифри, які форма надрукувала (зона СТАРОЇ цілі), — до присвоєння цілі.
         # Повернуті без змін — момент не перечитується: інакше кожне повторне збереження
         # різало б секунди, осіння «друга» 03:30 ставала б першою, а зміна цілі перечитувала б
         # цифри старої зони в новій — і все це тихо рухало б `performed_at`.
         printed = @record.performed_at_site_digits
         @record.assign_attributes(attrs)
+        @record.maintainable = target_by_identifier(identifier) if identifier
         verify_maintainable_within_organization!(@record)
         assign_performed_at!(@record, performed_at) if performed_at_given && performed_at != printed
         linked = linked_alert_within_organization?(@record)
@@ -267,7 +266,8 @@ module Api
                   existing_photos: @photos,
                   photos_pagy: @pagy_photos,
                   current_user: current_user,
-                  site_time_zone: @record.site_time_zone
+                  site_time_zone: @record.site_time_zone,
+                  typed_identifier: identifier
                 ),
                 status: :unprocessable_content
               )
@@ -543,21 +543,24 @@ module Api
         record.performed_at = Time.use_zone(record.site_time_zone || Time.zone) { caster.cast(raw) }
       end
 
-      # Префіл `new` бере ціль із параметрів БЕЗ гарда, тож зону чужої ділянки форма не
-      # друкує — та сама межа, що в `organization_scoped_records`; тип звіряється ДО
-      # `record.maintainable`, інакше названий клієнтом клас став би оракулом (SEC.36-B).
-      def site_time_zone_within_organization(record)
-        return if MAINTAINABLE_TYPES.exclude?(record.maintainable_type)
+      # Лісник називає ціль номером пристрою: id рядка не друкує жоден його екран, а сусіднє число мовчки
+      # поставило б роботу — і «Демонтаж» — іншому дереву. Шукаємо лише серед своїх, тож чужий номер і
+      # неіснуючий дають ТУ САМУ помилку на полі.
+      def target_by_identifier(identifier)
+        organization = acting_organization!
+        organization.trees.find_by(did: identifier) || organization.gateways.find_by(uid: identifier)
+      end
 
-        target = record.maintainable
-        return if target.nil? || !acting_organization!.clusters.exists?(id: target.cluster_id)
-
-        record.site_time_zone
+      # Ціль із посилання (тривога, попередній запис): чужої форма не називає — ні номера її, ні зони.
+      def linked_target
+        organization = acting_organization!
+        devices = params[:maintainable_type] == "Gateway" ? organization.gateways : organization.trees
+        devices.find_by(id: params[:maintainable_id])
       end
 
       def maintenance_params
         params.require(:maintenance_record).permit(
-          :maintainable_id, :maintainable_type, :ews_alert_id,
+          :maintainable_identifier, :maintainable_id, :maintainable_type, :ews_alert_id,
           :action_type, :notes, :performed_at,
           :labor_hours, :parts_cost,
           # [E.20] Писач `biomass_yield_kg` — інакше форма пропонує «Вилучення

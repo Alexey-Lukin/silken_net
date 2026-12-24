@@ -36,7 +36,7 @@ lt:
               not_found_in_organization: nerastas tarp jūsų organizacijos įspėjimų
             maintainable:
               biomass_claim_needs_tree: "— biomasės išgavimo paraiška teikiama tik medžiui"
-              required: "— nenurodyta arba tokio numerio nėra; patikrinkite tipą ir numerį"
+              required: "— nenurodyta, arba tokio numerio nėra tarp jūsų organizacijos medžių ir šliuzų"
             photos:
               required_for_action_type: reikalingos 'repair' ir 'installation' veiksmų tipams (Pasitikėjimo protokolas)
               required_for_biomass_claim: reikalingos biomasės išgavimo paraiškai — jos patvirtinimas negrįžtamai paskelbia medį negyvu (Pasitikėjimo protokolas)

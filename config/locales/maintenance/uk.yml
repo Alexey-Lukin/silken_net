@@ -47,10 +47,7 @@ uk:
       submit:
         create: Зберегти в матрицю
         update: Оновити запис
-      target_id: ID цілі
-      target_type: Тип цілі
-      type_gateway: Шлюз
-      type_tree: Дерево
+      target: Дерево або шлюз — DID чи UID
     index:
       filter:
         by_aria: Фільтрувати за %{type}

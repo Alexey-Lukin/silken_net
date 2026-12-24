@@ -1028,6 +1028,82 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       end
     end
 
+    # Номера рядка бази лісникові не друкує жоден екран, а сусіднє число мовчки ставило роботу сусідньому дереву —
+    # і «Демонтаж» знімав би з флоту не те. Чужий номер мусить дати дослівно ту саму відповідь, що й неіснуючий.
+    describe "ціль названо номером пристрою" do
+      def submit(identifier, method: :post, path: "/maintenance_records")
+        public_send(method, path, headers: html_headers, params: {
+          submission_key: "the form with #{identifier}",
+          maintenance_record: {
+            maintainable_identifier: identifier, action_type: "inspection", performed_at: "2026-05-23T10:00",
+            notes: "Bark intact, sensor head reseated on the north side."
+          }
+        })
+        Nokogiri::HTML5(response.body)
+      end
+
+      def target_field(page) = page.at_css("input[name='maintenance_record[maintainable_identifier]']")
+
+      it "кладе запис на дерево з цим DID і на шлюз із цим UID, хоч як номер набрано" do
+        gateway = create(:gateway, cluster: own_cluster)
+
+        targets = Prosopite.pause do
+          [ " #{own_tree.did.downcase} ", gateway.uid ].map do |identifier|
+            submit(identifier)
+            MaintenanceRecord.last.maintainable
+          end
+        end
+
+        expect(targets).to eq([ own_tree, gateway ])
+      end
+
+      it "не відрізняє чужого номера від неіснуючого, а набраного не губить" do
+        absent, foreign = Prosopite.pause do
+          [ "SNET-0BADF00D", other_tree.did ].map do |did|
+            page = submit(did)
+            expect(response).to have_http_status(:unprocessable_content)
+
+            field = target_field(page)
+            expect(field["value"]).to eq(did)
+            expect(page.at_css("##{field['aria-describedby']}").text).to include("no such number")
+            # Лише те, чим подання й мусять різнитись: набраний номер і ключ форми.
+            field["value"] = page.at_css("input[name=submission_key]")["value"] = "N"
+            page.at_css("main").to_html
+          end
+        end
+
+        expect(foreign).to eq(absent)
+        expect(MaintenanceRecord.count).to eq(1)
+      end
+
+      it "переставляє запис на названий правкою пристрій, а одрук лишає його де був" do
+        second = create(:tree, cluster: own_cluster)
+        path = "/maintenance_records/#{record.id}"
+
+        page = Prosopite.pause { submit("SNET-0BADF00D", method: :patch, path: path) }
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(target_field(page)["value"]).to eq("SNET-0BADF00D")
+        expect(record.reload.maintainable).to eq(own_tree)
+
+        Prosopite.pause { submit(second.did, method: :patch, path: path) }
+        expect(record.reload.maintainable).to eq(second)
+      end
+
+      it "форма називає дерево з посилання й запису, а чужого не називає" do
+        named = Prosopite.pause do
+          [ "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{own_tree.id}",
+            "/maintenance_records/#{record.id}/edit",
+            "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{other_tree.id}" ].map do |path|
+            get path, headers: html_headers
+            target_field(Nokogiri::HTML5(response.body))["value"]
+          end
+        end
+
+        expect(named).to eq([ own_tree.did, own_tree.did, nil ])
+        expect(response.body).not_to include(other_tree.did)
+      end
+    end
+
     # Стирання акаунта знімає імена, а доказ лишається за людиною: порожній виконавець читався б як «ніхто».
     it "still names the technician in the journal and on the record after the account is erased" do
       Gdpr::AnonymizeUserService.call(record.user)
@@ -1106,7 +1182,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("value=\"#{alert.id}\"")
-      expect(response.body).to include("value=\"#{own_tree.id}\"")
+      expect(response.body).to include("value=\"#{own_tree.did}\"")
     end
 
     it "re-renders the form with visible reasons when create fails" do

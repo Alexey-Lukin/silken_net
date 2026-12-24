@@ -47,10 +47,7 @@ lv:
       submit:
         create: Saglabāt matricā
         update: Atjaunināt ierakstu
-      target_id: Mērķa ID
-      target_type: Mērķa veids
-      type_gateway: Vārteja
-      type_tree: Koks
+      target: Koks vai vārteja — DID vai UID
     index:
       filter:
         by_aria: Filtrēt pēc %{type}

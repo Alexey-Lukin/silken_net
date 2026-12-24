@@ -47,10 +47,7 @@ lt:
       submit:
         create: Išsaugoti matricoje
         update: Atnaujinti įrašą
-      target_id: Taikinio ID
-      target_type: Taikinio tipas
-      type_gateway: Šliuzas
-      type_tree: Medis
+      target: Medis arba šliuzas — DID ar UID
     index:
       filter:
         by_aria: Filtruoti pagal %{type}
