@@ -35,9 +35,6 @@ Rails.application.configure do
   # Requires libvips system library (already in Dockerfile base image).
   config.active_storage.variant_processor = :vips
 
-  # Queue variant generation as background jobs — never block the request cycle.
-  config.active_storage.resolve_model_to_route = :rails_storage_proxy
-
   # [PROD] Assume all access to the app is happening through an SSL-terminating reverse proxy
   # (Kamal proxy, GCP Load Balancer, Cloudflare). This makes Rails treat upstream HTTP
   # requests as HTTPS and emit secure cookies/links accordingly. Override with DISABLE_SSL=true

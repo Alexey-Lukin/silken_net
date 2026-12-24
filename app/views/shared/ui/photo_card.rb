@@ -6,7 +6,7 @@ module Views
     module UI
       class PhotoCard < ApplicationComponent
         # @param photo [ActiveStorage::Blob] must respond to :filename, :byte_size, :representable?
-        # @param record [MaintenanceRecord] parent record for delete path
+        # @param record [MaintenanceRecord] parent record of the photo's own address
         # @param editable [Boolean] show delete button
         def initialize(photo:, record:, editable: false)
           raise ArgumentError, "photo must respond to :filename" unless photo.respond_to?(:filename)
@@ -34,7 +34,7 @@ module Views
 
         def render_preview
           a(
-            href: rails_blob_path(@photo, disposition: "inline"),
+            href: maintenance_record_photo_path(@record, @photo),
             target: "_blank",
             rel: "noopener noreferrer",
             # [UI.20] Мітка — лише на гілці-зображенні (видимого тексту там немає); fallback
@@ -44,7 +44,7 @@ module Views
           ) do
             if @photo.representable?
               img(
-                src: rails_representation_path(@photo.variant(:thumb)),
+                src: maintenance_record_photo_path(@record, @photo, variant: :thumb),
                 alt: @photo.filename.to_s,
                 loading: "lazy",
                 class: "w-full h-full object-cover hover:scale-105 transition-transform duration-300"

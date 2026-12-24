@@ -158,7 +158,7 @@ RSpec.describe MaintenanceRecordBlueprint, type: :model do
   describe "show view photo_urls edge cases" do
     it "renders empty photo_urls when no photos attached" do
       record = create(:maintenance_record, user: user, maintainable: tree)
-      json = described_class.render_as_hash(record, view: :show, url_helpers: nil)
+      json = described_class.render_as_hash(record, view: :show)
 
       expect(json[:photo_urls]).to eq([])
     end
@@ -182,55 +182,24 @@ RSpec.describe MaintenanceRecordBlueprint, type: :model do
     end
   end
 
-  describe "show view photo_urls without url_helpers" do
+  describe "show view photo_urls with photos attached" do
     let(:record_with_cost) { create(:maintenance_record, :with_cost, user: user, maintainable: tree) }
 
-    it "returns empty strings for thumb_url and full_url when url_helpers is nil" do
-      json = described_class.render_as_hash(record_with_cost, view: :show)
-      expect(json[:photo_urls]).to eq([])
-    end
-  end
-
-  describe "show view photo_urls with url_helpers" do
-    let(:record_with_cost) { create(:maintenance_record, :with_cost, user: user, maintainable: tree) }
-
-    it "uses url_helpers when provided and photos are attached" do
+    # Доти адреси чекали `url_helpers:` від викликача, а його не передавав ніхто — JSON
+    # віддавав порожні рядки під іменами «thumb_url» і «full_url».
+    it "points at the photo's own org-scoped address" do
       record_with_cost.photos.attach(
         io: StringIO.new("fake image data for test"),
         filename: "test.jpg",
         content_type: "image/jpeg"
       )
+      photo = record_with_cost.photos.first
+      json = described_class.render_as_hash(record_with_cost, view: :show)
 
-      url_helpers = object_double(Rails.application.routes.url_helpers)
-      allow(url_helpers).to receive_messages(rails_representation_url: "/thumb.jpg", rails_blob_url: "/full.jpg")
-
-      json = described_class.render_as_hash(
-        record_with_cost,
-        view: :show,
-        url_helpers: url_helpers
+      expect(json[:photo_urls].first).to include(
+        full_url: "/maintenance_records/#{record_with_cost.id}/photos/#{photo.id}",
+        thumb_url: "/maintenance_records/#{record_with_cost.id}/photos/#{photo.id}?variant=thumb"
       )
-
-      expect(json[:photo_urls]).not_to be_empty
-      expect(json[:photo_urls].first[:thumb_url]).to eq("/thumb.jpg")
-      expect(json[:photo_urls].first[:full_url]).to eq("/full.jpg")
-    end
-
-    it "returns empty strings for thumb_url and full_url when url_helpers is nil but photos exist" do
-      record_with_cost.photos.attach(
-        io: StringIO.new("fake image data for test"),
-        filename: "test_no_helpers.jpg",
-        content_type: "image/jpeg"
-      )
-
-      json = described_class.render_as_hash(
-        record_with_cost,
-        view: :show,
-        url_helpers: nil
-      )
-
-      expect(json[:photo_urls]).not_to be_empty
-      expect(json[:photo_urls].first[:thumb_url]).to eq("")
-      expect(json[:photo_urls].first[:full_url]).to eq("")
     end
   end
 end

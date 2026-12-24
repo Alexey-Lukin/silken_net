@@ -32,14 +32,13 @@ class MaintenanceRecordBlueprint < Blueprinter::Base
     # відсутність доти робила JSON-споживача сліпим рівно там само, де UI.
     fields :biomass_yield_kg
 
-    field(:photo_urls) do |r, options|
+    field(:photo_urls) do |r|
+      routes = Rails.application.routes.url_helpers
       r.photos.map do |photo|
         {
           id:        photo.id,
-          thumb_url: options[:url_helpers]&.rails_representation_url(
-                       photo.variant(:thumb), only_path: true
-                     ) || "",
-          full_url:  options[:url_helpers]&.rails_blob_url(photo, only_path: true) || "",
+          thumb_url: routes.maintenance_record_photo_path(r, photo, variant: :thumb),
+          full_url:  routes.maintenance_record_photo_path(r, photo),
           filename:  photo.filename.to_s,
           byte_size: photo.byte_size
         }

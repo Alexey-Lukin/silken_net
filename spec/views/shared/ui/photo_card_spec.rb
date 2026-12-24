@@ -3,18 +3,9 @@
 
 require "rails_helper"
 
-# [UI.6] Стабимо лише БЛОБИ (мок-об'єкти замість файлів ActiveStorage) — маршрут-хелпер
-# кнопки видалення тепер справжній. Доти він теж був стабом, і саме тому не існував:
-# зайвий `as:` подвоював префікс, а стаб дописував відсутній метод, тож 500 на сторінці
-# запису з фото лишалась невидимою для всіх чотирьох спек цієї родини.
-unless Views::Shared::UI::PhotoCard.method_defined?(:_test_blob_helpers_stubbed)
-  Views::Shared::UI::PhotoCard.prepend(Module.new do
-    def _test_blob_helpers_stubbed = true
-    def rails_blob_path(*, **) = "/rails/blobs/mock"
-    def rails_representation_path(*, **) = "/rails/representations/mock"
-  end)
-end
-
+# [UI.6] Блоби — мок-об'єкти, маршрут-хелпери — справжні. Доти хелпер кнопки видалення був
+# стабом, і саме тому не існував: зайвий `as:` подвоював префікс, а стаб дописував відсутній
+# метод, тож 500 на сторінці запису з фото лишалась невидимою для всіх чотирьох спек родини.
 RSpec.describe Views::Shared::UI::PhotoCard do
   # Minimal mock for ActiveStorage::Blob interface
   let(:mock_photo) do

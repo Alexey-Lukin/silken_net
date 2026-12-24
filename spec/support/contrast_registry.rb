@@ -179,7 +179,7 @@ module ContrastRegistry
   # ─────────────────────────────────────────────────────────────────────────────
   WAVES = {
     machine: {
-      why: "JSON/CSV-only: екшен не рендерить HTML узагалі (доведено читанням тіла, " \
+      why: "JSON/CSV/байти файла: екшен не рендерить HTML узагалі (доведено читанням тіла, " \
            "не виведено з імені) — критерій 1.4.3 до нього незастосовний за побудовою",
       back: :none,
       routes: %w[
@@ -187,6 +187,7 @@ module ContrastRegistry
         api/v1/telemetry#tree_history
         api/v1/telemetry#gateway_history
         api/v1/account_security#data_export
+        api/v1/maintenance_record_photos#show
         readiness#show
       ]
     },

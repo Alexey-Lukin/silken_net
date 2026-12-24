@@ -21,7 +21,7 @@ RSpec.describe Api::V1::SettingsController, type: :request do
       expect(body["organization"]["name"]).to eq(organization.name)
       expect(body["organization"]["billing_email"]).to eq(organization.billing_email)
       expect(body["organization"]).to have_key("ai_sensitivity")
-      expect(body["organization"]).to have_key("logo_url")
+      expect(body["organization"]).to have_key("logo_filename")
     end
 
     it "returns 403 for non-admin users" do
@@ -150,15 +150,15 @@ RSpec.describe Api::V1::SettingsController, type: :request do
     end
   end
 
-  describe "GET /settings logo_url" do
-    it "returns nil logo_url when no logo is attached" do
+  describe "GET /settings logo_filename" do
+    it "returns nil logo_filename when no logo is attached" do
       get "/settings", headers: admin_headers, as: :json
 
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body["organization"]["logo_url"]).to be_nil
+      expect(response.parsed_body["organization"]["logo_filename"]).to be_nil
     end
 
-    it "returns logo_url when logo is attached" do
+    it "returns the attached logo's filename" do
       organization.logo.attach(
         io: StringIO.new("fake-logo-data"),
         filename: "logo.png",
@@ -167,12 +167,12 @@ RSpec.describe Api::V1::SettingsController, type: :request do
 
       get "/settings", headers: admin_headers, as: :json
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body["organization"]["logo_url"]).to be_present
+      expect(response.parsed_body["organization"]["logo_filename"]).to eq("logo.png")
     end
   end
 
   describe "PATCH /settings with logo" do
-    it "returns logo_url after successful update when logo is attached" do
+    it "returns the logo's filename after a successful update" do
       organization.logo.attach(
         io: StringIO.new("fake-logo-data"),
         filename: "logo.png",
@@ -185,7 +185,7 @@ RSpec.describe Api::V1::SettingsController, type: :request do
             as: :json
 
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body["organization"]["logo_url"]).to be_present
+      expect(response.parsed_body["organization"]["logo_filename"]).to eq("logo.png")
     end
   end
 

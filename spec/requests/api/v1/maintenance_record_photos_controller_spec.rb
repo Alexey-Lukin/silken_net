@@ -24,6 +24,49 @@ RSpec.describe Api::V1::MaintenanceRecordPhotosController, type: :request do
     allow(EcosystemHealingWorker).to receive(:perform_async)
   end
 
+  # 🔴 [SEC.18 · DPIA M7] Посилання береться зі СТОРІНКИ, а не з маршруту: доти картка друкувала адресу
+  # Active Storage, і оригінал з EXIF (GPS техніка) відкривався будь-кому, без входу й без строку.
+  describe "GET /maintenance_records/:maintenance_record_id/photos/:id" do
+    let(:record) do
+      create(:maintenance_record, maintainable: own_tree, user: forester, action_type: :inspection).tap do |r|
+        r.photos.attach(io: StringIO.new(original), filename: "evidence.png", content_type: "image/png")
+      end
+    end
+    let(:original) { Vips::Image.black(400, 400, bands: 3).copy(interpretation: :srgb).pngsave_buffer }
+    let(:card) do
+      get "/maintenance_records/#{record.id}", headers: headers
+      Nokogiri::HTML5(response.body).at_css("a[target=_blank]:has(img[alt='evidence.png'])")
+    end
+
+    it "gives the original to the record's organization only" do
+      link = card["href"]
+      other_forester = create(:user, :forester, organization: other_organization)
+
+      get link
+      expect(response).to have_http_status(:unauthorized)
+
+      get link, headers: { "Authorization" => "Bearer #{other_forester.generate_token_for(:api_access)}" }
+      expect(response).to have_http_status(:not_found)
+
+      get link, headers: subscriber_headers
+      expect(response).to have_http_status(:forbidden)
+
+      get link, headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to eq(original)
+      expect(response.media_type).to eq("image/png")
+      # Спільний кеш (Cloudflare стоїть перед сайтом) копії не тримає.
+      expect(response.headers["cache-control"]).to include("private")
+    end
+
+    it "gives the thumbnail variant, not the original, to the card preview" do
+      get card.at_css("img")["src"], headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(Vips::Image.new_from_buffer(response.body, "").width).to eq(200)
+    end
+  end
+
   describe "DELETE /maintenance_records/:maintenance_record_id/photos/:id" do
     let(:record) do
       MaintenanceRecord.create!(

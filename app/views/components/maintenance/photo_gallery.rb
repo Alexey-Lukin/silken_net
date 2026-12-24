@@ -5,7 +5,7 @@ module Maintenance
   # Відображає сітку фотодоказів з Turbo Frame пагінацією.
   # Перша сторінка (6 фото) рендериться серверно в Show.
   # "Load More" підвантажує наступну сторінку через той самий Turbo Frame
-  # без перезавантаження сторінки — файли вже на S3/CDN.
+  # без перезавантаження сторінки.
   class PhotoGallery < ApplicationComponent
     PHOTOS_PER_PAGE = 6
 

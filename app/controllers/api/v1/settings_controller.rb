@@ -19,7 +19,8 @@ module Api
                 name: org.name,
                 billing_email: org.billing_email,
                 ai_sensitivity: org.ai_sensitivity,
-                logo_url: org.logo.attached? ? url_for(org.logo) : nil,
+                # Імʼя, а не адреса — рівно те, що показує сторінка; публічних адрес файлів немає.
+                logo_filename: org.logo.filename&.to_s,
                 created_at: org.created_at
               }
             }
@@ -48,7 +49,7 @@ module Api
                   name: org.name,
                   billing_email: org.billing_email,
                   ai_sensitivity: org.ai_sensitivity,
-                  logo_url: org.logo.attached? ? url_for(org.logo) : nil
+                  logo_filename: org.logo.filename&.to_s
                 }
               }
             end

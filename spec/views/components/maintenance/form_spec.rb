@@ -3,15 +3,6 @@
 
 require "rails_helper"
 
-# [UI.6] Лише блоб-стаби — маршрут-хелпер справжній (див. `photo_card_spec`).
-unless Views::Shared::UI::PhotoCard.method_defined?(:_test_blob_helpers_stubbed)
-  Views::Shared::UI::PhotoCard.prepend(Module.new do
-    def _test_blob_helpers_stubbed = true
-    def rails_blob_path(*, **) = "/rails/blobs/mock"
-    def rails_representation_path(*, **) = "/rails/representations/mock"
-  end)
-end
-
 RSpec.describe Maintenance::Form do
   def render_component(record:, existing_photos: [], current_user: nil, site_time_zone: nil)
     ApplicationController.renderer.render(

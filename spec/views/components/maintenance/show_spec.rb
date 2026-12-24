@@ -10,15 +10,7 @@ require "rails_helper"
 #   · `maintenance_record_photo_path` — НЕ існував, бо зайвий `as:` подвоював
 #     префікс, і стаб дописував застосунку метод, якого в ньому не було: сторінка
 #     запису з фото падала в 500, а компонентні спеки лишались зелені.
-# Стаби ActiveStorage лишаються — вони підміняють БЛОБИ (мок-об'єкти замість файлів),
-# а не наші маршрути.
-unless Views::Shared::UI::PhotoCard.method_defined?(:_test_blob_helpers_stubbed)
-  Views::Shared::UI::PhotoCard.prepend(Module.new do
-    def _test_blob_helpers_stubbed = true
-    def rails_blob_path(*, **) = "/rails/blobs/mock"
-    def rails_representation_path(*, **) = "/rails/representations/mock"
-  end)
-end
+# Блоби лишаються мок-об'єктами: картка читає з них лише імʼя, розмір і `representable?`.
 
 RSpec.describe Maintenance::Show do
   def mock_pagy_photos(count: 0, page: 1)
@@ -553,7 +545,7 @@ RSpec.describe Maintenance::Show do
         pagy_photos: mock_pagy_photos(count: 1)
       )
 
-      expect(out).not_to include("/photos/")
+      expect(out).not_to match(%r{action="[^"]*/photos/})
     end
 
     it "пропонує видалення фотодоказу тому, кому запис підвладний" do
@@ -562,7 +554,7 @@ RSpec.describe Maintenance::Show do
         pagy_photos: mock_pagy_photos(count: 1)
       )
 
-      expect(out).to include("/photos/")
+      expect(out).to match(%r{action="[^"]*/photos/})
     end
   end
 

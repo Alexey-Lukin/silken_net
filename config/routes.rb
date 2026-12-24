@@ -207,7 +207,7 @@ Rails.application.routes.draw do
       # (`PhotoCard#render_delete_button`) писався під природне ім'я і був
       # правий — тобто ламав маршрут, а не компонент, і сторінка запису з
       # будь-яким фото падала в `NoMethodError` → 500.
-      resources :photos, only: [ :destroy ], controller: "maintenance_record_photos"
+      resources :photos, only: [ :show, :destroy ], controller: "maintenance_record_photos"
     end
 
     # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::

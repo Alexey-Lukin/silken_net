@@ -3,8 +3,8 @@
 
 module Api
   module V1
-    # Видалення окремого фото з MaintenanceRecord.
-    # DELETE /maintenance_records/:maintenance_record_id/photos/:id
+    # Окреме фото MaintenanceRecord: показ і видалення.
+    # GET / DELETE /maintenance_records/:maintenance_record_id/photos/:id
     class MaintenanceRecordPhotosController < BaseController
       before_action :authorize_forester!
       before_action :set_record
@@ -14,12 +14,25 @@ module Api
       # видаляв фотодокази з чужого. Наслідок важчий за батьківський: там посадка мʼяка
       # (403), тут дія ПРОХОДИЛА — незворотно (`purge_later` → S3) і безслідно
       # (`MaintenanceRecord` поза `Auditable`-периметром, [SEC.28]).
-      # Стоїть ПІСЛЯ `set_record`, бо читає `@record`; без `only:` — екшен тут один.
-      before_action :authorize_record_mutation!
+      # Стоїть ПІСЛЯ `set_record`, бо читає `@record`. `except: :show`, а не `only: :destroy`:
+      # новий екшен мусить народитись під гардом, а не без нього.
+      before_action :authorize_record_mutation!, except: :show
       before_action :set_photo
       # [SEC.28] Стоїть ПІСЛЯ `set_photo` і ПЕРЕД `destroy`: відмова мусить статися до
       # того, як щось незворотне почалось.
-      before_action :guard_evidence_purge!
+      before_action :guard_evidence_purge!, except: :show
+
+      # 🔴 [SEC.18 · DPIA M7] Двері до байтів фото — під входом, а не публічна адреса Active Storage.
+      # Періметр той самий, що в сторінки запису, — лісник своєї організації. Оригінал їде з EXIF
+      # свідомо (⚖️ 2026-08-20), мініатюра (`?variant=thumb`) — без метаданих.
+      def show
+        file = params[:variant] == "thumb" ? @photo.variant(:thumb).processed : @photo.blob
+
+        send_data file.download,
+                  filename: file.filename.to_s,
+                  type: file.content_type_for_serving,
+                  disposition: file.forced_disposition_for_serving || "inline"
+      end
 
       def destroy
         # 🔴 [SEC.28] Слід ПЕРЕД знищенням, і він мусить нести ІДЕНТИЧНІСТЬ блоба,

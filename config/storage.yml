@@ -44,7 +44,7 @@ amazon:
   # Enable server-side encryption at rest
   upload:
     server_side_encryption: "AES256"
-  # Use presigned URLs so files are served directly from S3/CDN — bypasses Rails
+  # Private bucket: files leave it only through our own actions, behind the login and the org scope.
   public: false
 
 # --- DISASTER RECOVERY MIRROR: Google Cloud Storage ---

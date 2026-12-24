@@ -42,7 +42,8 @@ class MaintenanceRecord < ApplicationRecord
 
   # Evidence Protocol (Trust Protocol) — фото до/після для аудиту.
   # Variant :thumb генерується VIPS у фоні (queued job), не блокуючи запит.
-  # При десятках мільйонів записів: зберігання на S3 + GCS mirror, роздача через CDN.
+  # При десятках мільйонів записів: зберігання на S3 + GCS mirror; роздача — лише власним
+  # екшеном під входом (`maintenance_record_photos#show`), не публічним посиланням [SEC.18].
   #
   # ⚖️ [SEC.18, 2026-08-20] EXIF: стрип із ПОКАЗУ, оригінал ТРИМАЄМО. Мініатюра —
   # єдина поверхня показу глядачам — іде без метаданих (`strip: true`: смартфонний

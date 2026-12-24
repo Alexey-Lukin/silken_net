@@ -563,7 +563,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       get "/maintenance_records/#{record.id}/photos",
           headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
 
-      expect(response.body).to include("/photos/")
+      expect(response.body).to match(%r{action="[^"]*/photos/})
     end
 
     # 🔴 Дзеркало позитивних пінів, і воно НЕ зайве — вони покривають рівно одну мутацію
@@ -587,7 +587,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.body).not_to include(verify_maintenance_record_path(record))
       expect(response.body).not_to include(edit_maintenance_record_path(record))
-      expect(response.body).not_to include("/photos/")
+      expect(response.body).not_to match(%r{action="[^"]*/photos/})
     end
 
     it "не пропонує видалення у Turbo-фреймі пагінації іншому форестеру" do
@@ -603,7 +603,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
           headers: { "Authorization" => "Bearer #{other_token}", "Accept" => "text/html" }
 
       expect(response).to have_http_status(:ok)
-      expect(response.body).not_to include("/photos/")
+      expect(response.body).not_to match(%r{action="[^"]*/photos/})
     end
 
     it "рендерить галерею доказів, а не падає на маршрут-хелпері" do
