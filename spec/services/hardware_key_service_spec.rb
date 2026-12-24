@@ -371,6 +371,7 @@ RSpec.describe HardwareKeyService, type: :service do
         refusal = refusal_for(gateway.uid)
         expect(refusal).to include("REFLASH_ACK=#{gateway.uid}")
         expect(refusal).not_to include("вручну")
+        expect(refusal).to include("06_06 §5.8") # відкат бази міг забути прошивку, що вже була: тоді стенд зайвий
       end
 
       it "makes a tree wait for the first frame under the new key" do
