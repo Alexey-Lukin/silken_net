@@ -35,6 +35,13 @@ module Ethereum
         "outputs" => [],
         "stateMutability" => "nonpayable",
         "type" => "function"
+      },
+      {
+        "inputs" => [],
+        "name" => "lastAnchorTime",
+        "outputs" => [ { "internalType" => "uint256", "name" => "", "type" => "uint256" } ],
+        "stateMutability" => "view",
+        "type" => "function"
       }
     ].to_json
 
@@ -77,6 +84,10 @@ module Ethereum
     # (commit довший за GRACE) — теоретичний, задокументовано в 05_04. Історичні вікна
     # НЕ залежать від значення — обидві межі персистуються. One-Home значення = Mrv.
     WINDOW_GRACE = Mrv::WINDOW_GRACE
+
+    # [ARCH.66] Запас понад 6 діб контракту для відкладеної спроби: час блоку розходиться з нашим до ≈ 12 с, а
+    # спроба на секунду раніше коштує газу цілого відкоту.
+    ANCHOR_INTERVAL_MARGIN = 10.minutes
 
     # [ARCH.66] Ключ сесійного advisory-лока ПРОГОНУ якоря. Без нього guard `in_flight` читає без
     # локу, і два одночасні прогони створюють два `:pending` з різними коренями: ручний enqueue
@@ -162,7 +173,8 @@ module Ethereum
     # [DOUBLE-ANCHOR GUARD] Перевіряє наявність in-flight anchor перед створенням нового —
     # під локом прогону [ARCH.66], тож перевірка, запис наміру й broadcast належать одному прогону.
     #
-    # @return [EthereumAnchor] Збережений запис з tx_hash та state_root.
+    # @return [EthereumAnchor, nil] Збережений запис з tx_hash та state_root; nil — контракт нового кореня ще не
+    #   прийме (`defer_until_accepted`).
     # @raise [RunInProgress] лок прогону тримає інша сесія — нічого не записано, повторить ретрай.
     def anchor_to_l1!
       connection = ActiveRecord::Base.connection
@@ -215,6 +227,9 @@ module Ethereum
         state_root = anchor.state_root
         Rails.logger.info "⚓ [Ethereum L1] Resuming pending anchor (state_root: #{state_root[0..15]}...)."
       else
+        last_sealed_at = last_anchor_on_chain
+        return defer_until_accepted(last_sealed_at) if last_sealed_at > EthereumAnchor::MIN_ANCHOR_INTERVAL.ago
+
         root_data = generate_state_root
         state_root = root_data[:state_root]
 
@@ -270,13 +285,6 @@ module Ethereum
               "(поріг #{min_balance_wei} wei) — витрачено більше, ніж поповнено."
       end
 
-      contract_address = ENV.fetch("ETHEREUM_ANCHOR_CONTRACT")
-      contract = Eth::Contract.from_abi(
-        name: "StateRootAnchor",
-        address: contract_address,
-        abi: ANCHOR_ABI
-      )
-
       # Конвертуємо SHA256 hex string → bytes32 для EVM
       root_bytes = "0x#{state_root}"
 
@@ -321,7 +329,7 @@ module Ethereum
       # (`DEFAULT_GAS_LIMIT`), а не мережі.
 
       tx_hash = signer.transact(
-        client, contract, "storeStateRoot", root_bytes,
+        client, anchor_contract, "storeStateRoot", root_bytes,
         nonce: anchor.nonce,
         legacy: false,
         gas_limit: gas_limit
@@ -379,8 +387,8 @@ module Ethereum
         # 🔴 [ARCH.66, 2026-12-24] Рядок минулого понеділка вийшов з `in_flight`, а його tx уже в блоці —
         # контракт прийме новий корінь, тож той самий прогін печатає ЦЕЙ тиждень. Доти джоба
         # закінчувалась тут зеленою, не пославши нічого. ⛔ Лише `nonce_spent?`: доки стара в мемпулі,
-        # новий корінь стане за нею й відкотиться (`MIN_ANCHOR_INTERVAL` рахує від неї).
-        # ⚠️ Стеля: коли саме вона лягла, вузол не каже; якщо менш ніж 6 діб тому — один відкіт.
+        # новий корінь стане за нею й відкотиться (`MIN_ANCHOR_INTERVAL` рахує від неї). Коли саме вона
+        # лягла, скаже `lastAnchorTime`: менш ніж 6 діб тому — корінь цього тижня відкладеться.
         return anchor unless Web3::NodeAnswer.nonce_spent?(e) &&
                              anchor.created_at <= EthereumAnchor::MIN_ANCHOR_INTERVAL.ago
 
@@ -402,6 +410,38 @@ module Ethereum
                           "(TX may be in mempool). Next retry will resume. Error: #{e.message}"
       end
       raise "Ethereum L1 Connection Error: #{e.message}"
+    end
+
+    # [ARCH.66] Коли контракт востаннє прийняв корінь. Лише з ланцюга: база миті майнінгу не зберігає, а рядок із
+    # `:manual_review` міг лягти будь-коли. Збій читання — звичайний ретрай, рядка ще немає.
+    def last_anchor_on_chain
+      seconds = Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL").call(anchor_contract, "lastAnchorTime")
+      # Порожня відповідь — коду за адресою немає; нуль замість неї читався б «ще не якорились», і корінь пішов би
+      # транзакцією в порожнечу, яку вузол підтвердив би успіхом.
+      raise "🚨 [Ethereum L1] За адресою ETHEREUM_ANCHOR_CONTRACT контракту немає: lastAnchorTime без відповіді." if seconds.nil?
+
+      Time.zone.at(seconds)
+    end
+
+    # [ARCH.66] Попередня печатка лягла менш ніж 6 діб тому (газ, поповнення посеред тижня, gas-bump оператора): новий
+    # корінь відкотився б — газ, `:failed` і тиждень без печатки, бо джоба на `:sent` уже зелена. Тож ні рядка, ні
+    # транзакції, а спроба — на мить, коли контракт прийме; за тиждень-два розклад сам вертається на понеділок.
+    # Якщо ж на L1 уже печатка ЦЬОГО тижня (повторний ручний запуск), наступну зробить крон: спроба «за 6 діб»
+    # печатала б у неділю, і кожен понеділок зсував би розклад ще на добу назад.
+    def defer_until_accepted(last_sealed_at)
+      if last_sealed_at >= Time.current.utc.beginning_of_week
+        Rails.logger.warn "⚓ [Ethereum L1] Печатка цього тижня вже на L1 (#{last_sealed_at.iso8601}) — нового кореня не шлемо."
+      else
+        accepted_at = last_sealed_at + EthereumAnchor::MIN_ANCHOR_INTERVAL + ANCHOR_INTERVAL_MARGIN
+        EthereumAnchorWorker.perform_at(accepted_at)
+        Rails.logger.warn "⚓ [Ethereum L1] Попередня печатка лягла #{last_sealed_at.iso8601}, менш ніж 6 діб тому, — " \
+                          "корінь цього тижня відкладено до #{accepted_at.iso8601}."
+      end
+      nil
+    end
+
+    def anchor_contract
+      Eth::Contract.from_abi(name: "StateRootAnchor", address: ENV.fetch("ETHEREUM_ANCHOR_CONTRACT"), abi: ANCHOR_ABI)
     end
 
     # [ARCH.12] Cluster-субкорені вікна (from, to]: детермінований порядок = cluster_id asc,

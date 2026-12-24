@@ -203,6 +203,19 @@ RSpec.describe Ethereum::StateAnchorService do
     end
   end
 
+  # Приклади нижче підставляють відповідь контракту, тож хибний ABI вони б не побачили: тут кодує справжній гем,
+  # а імʼя гетера звірено з джерелом контракту.
+  it "reads the contract's own lastAnchorTime getter" do
+    client = Eth::Client.create("https://rpc.invalid")
+    contract = Eth::Contract.from_abi(name: "StateRootAnchor", address: "0x#{'cd' * 20}", abi: described_class::ANCHOR_ABI)
+    allow(client).to receive(:eth_call).and_return("result" => "0x#{1_800_000_000.to_s(16).rjust(64, '0')}")
+
+    expect(client.call(contract, "lastAnchorTime")).to eq(1_800_000_000)
+    selector = Eth::Util.bin_to_prefixed_hex(Eth::Util.keccak256("lastAnchorTime()")[0, 4])
+    expect(client).to have_received(:eth_call).with(hash_including(data: a_string_starting_with(selector)))
+    expect(Rails.root.join("contracts/StateRootAnchor.sol").read).to include("uint256 public lastAnchorTime;")
+  end
+
   describe "#anchor_to_l1!" do
     let(:mock_client) { instance_double(Eth::Client) }
     let(:mock_key) { instance_double(Eth::Key, address: "0x" + "ab" * 20) }
@@ -225,7 +238,8 @@ RSpec.describe Ethereum::StateAnchorService do
       # [BLOCKER-4] Mock balance check — sufficient balance by default
 
       # [ARCH.66 companion] get_nonce кличеться для нового anchor (nonce nil) перед broadcast.
-      allow(mock_client).to receive_messages(get_balance: 1 * (10**18), get_nonce: 42)
+      # `call` — lastAnchorTime контракту: 0 = він ще жодного кореня не приймав.
+      allow(mock_client).to receive_messages(get_balance: 1 * (10**18), get_nonce: 42, call: 0)
 
       # [SEC.17] fee-cap ставиться АТРИБУТАМИ клієнта — гем fee-kwargʼи ігнорує, тож
       # кожен шлях, що доходить до broadcast, тепер їх присвоює.
@@ -606,6 +620,66 @@ RSpec.describe Ethereum::StateAnchorService do
         expect(result.state_root).not_to eq("f" * 64)
         expect(result).to be_status_sent
         expect(EthereumAnchor.count).to eq(2)
+      end
+    end
+
+    # [ARCH.66] Контракт приймає корінь не частіше ніж раз на 6 діб від ОСТАННЬОГО, а не від понеділка. Печатка, що
+    # лягла пізно (газ, поповнення в середу, gas-bump оператора), робила наступний понеділок певним відкотом: газ і
+    # тиждень без кореня, бо джоба на `:sent` уже зелена.
+    context "when the previous seal landed late" do
+      let(:monday) { Time.utc(2027, 2, 8, 3) }
+
+      before { allow(mock_client).to receive(:transact).and_return("0x#{"ab" * 32}") }
+
+      it "sends no root the contract would refuse — it comes back the moment the contract accepts one" do
+        landed = Time.utc(2027, 2, 2, 4) # вівторок: до понеділка 03:00 — 5,96 доби
+        allow(mock_client).to receive(:call).and_return(landed.to_i)
+
+        travel_to(monday) { expect(described_class.new.anchor_to_l1!).to be_nil }
+
+        expect(mock_client).not_to have_received(:transact)
+        expect(EthereumAnchor.count).to eq(0)
+        expect(Time.zone.at(EthereumAnchorWorker.jobs.sole["at"])).to be_between(landed + 6.days + 1.minute, landed + 6.days + 1.hour)
+      end
+
+      it "seals as usual once six days have passed" do
+        allow(mock_client).to receive(:call).and_return((monday - 6.days - 1.minute).to_i)
+
+        travel_to(monday) { expect(described_class.new.anchor_to_l1!).to be_status_sent }
+        expect(EthereumAnchorWorker.jobs).to be_empty
+      end
+
+      # Повторний ручний запуск того ж понеділка: печатка цього тижня вже лягла. Поставлена на «+6 діб» спроба
+      # печатала б у неділю, і розклад щотижня повз би на добу назад.
+      it "leaves the next seal to the cron when this week's is already on chain" do
+        allow(mock_client).to receive(:call).and_return((monday + 5.minutes).to_i)
+
+        travel_to(monday + 7.hours) { expect(described_class.new.anchor_to_l1!).to be_nil }
+
+        expect(mock_client).not_to have_received(:transact)
+        expect(EthereumAnchorWorker.jobs).to be_empty
+      end
+
+      # Рядок минулого понеділка дотиснути не вдалось — його tx уже в блоці, і лягла вона щойно в середу.
+      it "defers this week's root when last Monday's landed row turns out to be younger than six days" do
+        travel_to(monday - 1.week) { create(:ethereum_anchor, nonce: 7) }
+        allow(mock_client).to receive(:transact).and_raise(Eth::Client::RpcError.new("nonce too low"))
+        allow(mock_client).to receive(:call).and_return((monday - 5.days).to_i)
+
+        travel_to(monday) { described_class.new.anchor_to_l1! }
+
+        expect(mock_client).to have_received(:transact).once
+        expect(EthereumAnchor.sole).to be_status_manual_review
+        expect(EthereumAnchorWorker.jobs.size).to eq(1)
+      end
+
+      # Порожня відповідь — коду за адресою немає. Нуль замість неї читався б «ще не якорились».
+      it "refuses to write into an address that holds no contract" do
+        allow(mock_client).to receive(:call).and_return(nil)
+
+        expect { described_class.new.anchor_to_l1! }.to raise_error(/контракту немає/)
+        expect(mock_client).not_to have_received(:transact)
+        expect(EthereumAnchor.count).to eq(0)
       end
     end
 

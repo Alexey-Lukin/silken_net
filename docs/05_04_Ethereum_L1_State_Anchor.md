@@ -216,6 +216,9 @@ pg_try_advisory_lock(RUN_LOCK_KEY)   # [ARCH.66] лок прогону; не в�
 EthereumAnchor.in_flight   # :sent → return його · :pending → resume (той самий state_root і nonce)
        │ немає in-flight
        ▼
+lastAnchorTime()   # eth_call [ARCH.66]: менш ніж 6 діб тому → ні рядка, ні TX, спроба на +6 діб (§5) → return nil
+       │ контракт корінь прийме
+       ▼
 generate_state_root()  →  { state_root, active_tree_count, chain_hash, anchored_at, window_from, window_to, leaf_count, subtree_roots, root_version }
        │
        ▼
@@ -292,13 +295,22 @@ return anchor   # EthereumAnchor (:sent → поллер доведе до :conf
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "lastAnchorTime",
+    "outputs": [
+      { "internalType": "uint256", "name": "", "type": "uint256" }
+    ],
+    "stateMutability": "view",
+    "type": "function"
   }
 ]
 ```
 
 **Тип транзакції:** EIP-1559 (`legacy: false`)  
 **Метод контракту:** `storeStateRoot(bytes32 root)` — nonpayable  
-**View метод:** `getRootAtIndex(uint256 index)` — повертає (root, timestamp) для ISO 14064 / Verra VCS compliance  
+**View методи:** `lastAnchorTime()` — перед кожним новим коренем (§5) · `getRootAtIndex(uint256 index)` — повертає (root, timestamp) для ISO 14064 / Verra VCS compliance  
 **Газ:** `DEFAULT_GAS_LIMIT = 900_000` — за першим записом, таблиця нижче
 **Мінімальний інтервал:** `MIN_ANCHOR_INTERVAL = 6 days` — захист від спаму при компрометованому oracle; дзеркало — `EthereumAnchor::MIN_ANCHOR_INTERVAL` (межа `in_flight`, §5), рівність тримає спека моделі
 **block.timestamp:** Може відрізнятись від реального часу до ~12 секунд (Ethereum PoS). Для compliance-звітності використовуйте `EthereumAnchor.anchored_at`.
@@ -338,7 +350,8 @@ rescue Web3::NodeAnswer::Transport => e   # [INF.22] транспорт суди
 | `Net::ReadTimeout` | Відповідь від Alchemy перевищила таймаут | **keep `:pending`** (S6.7) + raise → retry відновить |
 | `HTTPX::TimeoutError` | Таймаут HTTP-клієнта пулу | **keep `:pending`** (S6.7) + raise → retry відновить |
 | Транспорт за `Web3::NodeAnswer.transport?` — `IOError`, сирі `Errno::*` · `SocketError` · TLS · помилки гема http-2, класи HTTPX (обрив фази зʼєднання, DNS) | TCP розірвано, DNS, TLS, закритий h2 — HTTPX віддає їх через шов `Web3::RpcConnectionPool::TransportErrors` (гем ховав обрив у `NoMethodError`, [`00_07`](00_07_Action_Plan_Tracker) INF.22) | **keep `:pending`** (S6.7) + raise → retry відновить; `HTTPX::HTTPError` — відповідь зі статусом, не транспорт |
-| `KeyError` | `ENV.fetch(...)` якщо не встановлено | raise → 5 повторів (ENV сам не з'явиться) → Dead Queue; рядок лишається `:pending` без `nonce`: до 6 діб його відновить будь-який запуск, а наступний понеділок печатає вже поточний стан |
+| `KeyError` | `ENV.fetch(...)` якщо не встановлено | raise → 5 повторів (ENV сам не з'явиться) → Dead Queue. Без RPC чи адреси контракту рядка не буде взагалі — їх питає вже читання `lastAnchorTime`; без ключа рядок лишається `:pending` без `nonce`: до 6 діб його відновить будь-який запуск, а наступний понеділок печатає вже поточний стан |
+| `lastAnchorTime` не прочитано або порожній | RPC-збій · за адресою немає контракту | raise → ретрай; рядка ще немає. Порожня відповідь — теж відмова: нуль замість неї читався б «ще не якорились», і корінь пішов би в порожнечу |
 
 > **Важливо:** Після вичерпання 5 retry-спроб Sidekiq переміщує задачу в Dead Queue. Що зробить наступний понеділок із рядком, що лишився в `:pending`, вирішує `nonce` [ARCH.66, 2026-12-24]. **`nonce` є** — транзакція могла полетіти: прогін дошле той самий `state_root` на тому самому `nonce`, хай якої давнини; якщо вузол відповів `nonce too low` (стара таки лягла), рядок іде людині в `:manual_review`, а корінь цього тижня шле той самий прогін (§5.1). **`nonce` немає** — нічого не транслювалось: прогін печатає поточний стан, а старий рядок лишається `:pending` лише слідом спроби, його вже не дошлють. **Пропущений тиждень не буде перезаписано**.
 
@@ -352,7 +365,9 @@ rescue Web3::NodeAnswer::Transport => e   # [INF.22] транспорт суди
 |-----------------|-----------|
 | `:sent` | TX може бути в мемпулі — **повертає існуючий anchor без нової TX** |
 | `:pending` | Anchor створено, але TX не відправлена (crash recovery) — **перевикористовує існуючий anchor** і відправляє TX з його `state_root`; якщо стара TX уже лягла — ↓ §5.1 nonce-persist |
-| Немає in-flight | Стандартний флоу: `generate_state_root()` → `EthereumAnchor.create!` → `client.transact()` |
+| Немає in-flight | Стандартний флоу: `lastAnchorTime()` ↓ → `generate_state_root()` → `EthereumAnchor.create!` → `client.transact()` |
+
+**Пізня печатка [ARCH.66, 2026-12-24].** `in_flight` не бачить `:confirmed` і `:manual_review`, а контракт рахує свої 6 діб від миті, коли останній корінь ЛІГ. Тож печатка, що лягла пізніше за 03:00 вівторка (газ, поповнення посеред тижня, gas-bump оператора), робила наступний понеділок певним відкотом: газ і тиждень без кореня, бо джоба на `:sent` уже зелена. Тепер перед новим коренем сервіс читає `lastAnchorTime`: ще зарано — ні рядка, ні транзакції, а `EthereumAnchorWorker` ставиться на `lastAnchorTime + 6 діб + 10 хв`; розклад вертається на понеділок сам, за один-два кроки. Якщо на L1 уже печатка ЦЬОГО тижня (повторний ручний запуск), наступну лишено крону. База цього не порахує: миті майнінгу вона не зберігає. ⚠️ Стеля: вузол, що відстав і щойно влитого блоку ще не бачить, поверне стару мить — тоді той самий один відкіт.
 
 **Паралельний прогін [ARCH.66, 2026-12-17].** Таблиця вище стереже ПОСЛІДОВНИЙ перезапуск: `in_flight` читається без локу, тож два одночасні прогони (ручний enqueue поверх крона — при concurrency 15 потоки одного процесу; або джоб вмираючого прогону, який Sidekiq на жорсткому вимкненні повертає в Redis ДО того, як вбити потік, а у вікні rolling-деплою підхоплює новий контейнер) створювали два `:pending` з різними коренями. Сусідні nonce дають реверт другого кореня (`MIN_ANCHOR_INTERVAL`) — газ і `:failed`; той самий nonce — «replacement underpriced» для програвшого, resume-гілка ескалює його в `:manual_review`, а за адресою+nonce на експлорері лежить корінь сусіда. Тому `anchor_to_l1!` спершу бере сесійний advisory-лок Postgres (`StateAnchorService::RUN_LOCK_KEY`, неблокувальний try): не взяв — кидає `RunInProgress`, нічого не записавши (ретрай через ≈ 15 с знайде лок вільним, а guard відновить чи пропустить; тихий `nil` тут хибний — власником буває вмираючий прогін, і Sidekiq записав би тиждень без якоря як успіх); взяв — тримає його через перевірку, запис наміру й broadcast і знімає в `ensure`. Сесійний, а не транзакційний, бо намір комітиться ДО broadcast, а `generate_state_root` відкриває власну REPEATABLE READ транзакцію. TTL немає: лок живе, доки жива сесія-власник; коли вмирає процес, Postgres знімає лок одразу, а після краху VM чи напіввідкритого TCP — лише за keepalive (дефолт ОС — години). Подвійного ТІКУ крона немає за побудовою: `sidekiq-scheduler` реєструє кожен тік у Redis один раз на всі процеси (зокрема старий і новий контейнер у вікні rolling-деплою) — це про тіки, не про дублі джоба. Піни — `spec/services/ethereum/state_anchor_service_spec.rb` (лок тримає друга справжня сесія; кожна з мутацій — без перевірки · `nil` замість винятку · зняття до broadcast · без `ensure` · без `rescue` у знятті — червона на своєму прикладі). ⚠️ Стеля: прозорий reconnect ActiveRecord посеред прогону лишив би живий потік без лока; слід — `false` від unlock, який сервіс логує.
 
@@ -394,7 +409,7 @@ Backstop, коли САМ поллер загинув до вичерпання 
 
 `anchor_to_l1!` персистить `nonce` broadcast'у в колонку `ethereum_anchors.nonce` **ПЕРЕД** `client.transact` (новий anchor → `client.get_nonce` pending-tag + persist; resume `:pending` → колонка вже заповнена, `get_nonce` НЕ кличеться) і передає його явним `nonce:` у `transact`. **F2a, яку закриває:** crash між broadcast і `update!(status: :sent)` лишає anchor `:pending` без `tx_hash`, а завислий tx — у мемпулі під тим nonce. Без персисту resume-гілка (double-anchor guard, `existing_anchor&.status_pending?`) кликала б авто-nonce: `eth_get_transaction_count(pending)` уже врахував би завислий tx → `nonce+1` → **другий незалежний on-chain запис** (обидва майнились би; контракт revert'нув би дубль через `rootTimestamps[root]==0` + 6-day `MIN_ANCHOR_INTERVAL`, але спалений gas + брехливий `:failed`). Persisted nonce → resume ре-броадкастить на ТОМУ Ж слоті → node відповідає `replace` / `already known` / `nonce too low` = **щонайбільше один on-chain tx на anchor**, не N+1. **Classify-and-escalate half** (без неї persist = напівфікс): ці node-rejection'и приходять як `Eth::Client::RpcError` (< `IOError`), тож service ловить їх у `rescue Eth::Client::RpcError` **ПЕРЕД** generic `rescue IOError`; на resume (`:pending` + персистований nonce) → `EthereumAnchor#escalate_pending_ambiguous!` → `:manual_review` (перший broadcast досяг мережі, `tx_hash` втрачено у crash-вікні → людська звірка за `address`+`nonce` на etherscan **і за коренем у `input`** — під тим самим nonce може лежати чужий запис того ж ключа, а `confirm!` кореня не перевіряє; очікуваний корінь несе сам `error_message` [ARCH.66, 2026-12-17]), а НЕ blind-retry чи `:pending`-orphan (поллер enqueue'иться лише після `:sent` → `tx_hash` ніколи не писався б, а тиждень рахувався б пропущеним). Не-ambiguous `RpcError` (insufficient-funds/revert на fresh send) → `raise`. `:manual_review` без `tx_hash` легітимний (presence-валідація лише для sent/confirmed). Поллер (↑) уже конвертував limbo у benign transient — nonce-persist прибирає й спалений-gas-хвіст. **Ніколи авто-gas-bump на resume**: «розстопорення» застряглого tx = операторський ручний same-nonce gas-bump (console).
 
-**Ескалація старого рядка не забирає тижня [ARCH.66, 2026-12-24].** Коли рядкові понад 6 діб, а вузол відповів саме `nonce too low` (`Web3::NodeAnswer.nonce_spent?` — стара транзакція в блоці), той самий прогін після ескалації будує й шле корінь ЦЬОГО тижня; доти джоба закінчувалась зеленою, не пославши нічого. На решті родини (`already known`, `already imported`, `replacement transaction underpriced`) стара ще в мемпулі, і нового кореня не шлють: він став би за нею в чергу й відкотився, бо `MIN_ANCHOR_INTERVAL` рахує від неї (виміряно на anvil проти контракту: старий корінь — `status 1`, новий — `status 0`, «too soon since last anchor»). ⚠️ Стеля: коли саме стара лягла, вузол не каже — якщо менш ніж 6 діб тому, це один відкочений виклик.
+**Ескалація старого рядка не забирає тижня [ARCH.66, 2026-12-24].** Коли рядкові понад 6 діб, а вузол відповів саме `nonce too low` (`Web3::NodeAnswer.nonce_spent?` — стара транзакція в блоці), той самий прогін після ескалації будує й шле корінь ЦЬОГО тижня; доти джоба закінчувалась зеленою, не пославши нічого. На решті родини (`already known`, `already imported`, `replacement transaction underpriced`) стара ще в мемпулі, і нового кореня не шлють: він став би за нею в чергу й відкотився, бо `MIN_ANCHOR_INTERVAL` рахує від неї (виміряно на anvil проти контракту: старий корінь — `status 1`, новий — `status 0`, «too soon since last anchor»). Коли саме стара лягла, каже `lastAnchorTime`: менш ніж 6 діб тому — корінь цього тижня відкладається (§5, «Пізня печатка»).
 
 ### Observability
 
