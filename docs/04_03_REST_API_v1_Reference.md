@@ -299,7 +299,7 @@ POST /api/v1/auth/m2m_token
 |---|---|---|---|
 | `page` | Integer | 1 | Номер сторінки. За останньою: JSON — порожній `data` (кінець списку), браузер — редирект на останню |
 
-> **Розмір сторінки клієнт не обирає** — `?limit=` Pagy ігнорує (`client_limit` не задано): 20 записів, `maintenance_records#index` — 50, `maintenance_records#photos` — 6. Виняток — `/audit_logs`, який читає `?limit=` сам (1..100, за замовчуванням 50).
+> **Розмір сторінки клієнт не обирає** — `?limit=` Pagy ігнорує (`client_limit` не задано): 20 записів, `maintenance_records#index` — 50, `maintenance_records#photos` — 6. Виняток — `/audit_logs` (`client_limit` = 100): 1..100, а без числа чи з нулем — 50; цей розмір лишається і в посиланнях сторінок, і в редиректі на останню.
 
 Відповідь містить об'єкт `pagy`:
 

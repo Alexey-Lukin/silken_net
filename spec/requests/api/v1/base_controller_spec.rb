@@ -454,7 +454,7 @@ RSpec.describe Api::V1::BaseController, type: :request do
     end
 
     it "так відповідає кожен гортаний список" do
-      paths = %w[/alerts /audit_logs /clusters /firmwares /gateways /maintenance_records /organizations /tree_families /users] +
+      paths = %w[/alerts /clusters /firmwares /gateways /maintenance_records /organizations /tree_families /users] +
               [ "/clusters/#{cluster.id}/trees", "/clusters/#{cluster.id}/actuators" ]
 
       answers = Prosopite.pause do
@@ -462,6 +462,15 @@ RSpec.describe Api::V1::BaseController, type: :request do
       end
 
       expect(answers).to eq(paths.map { |path| "#{path}?page=1" })
+    end
+
+    # Тут розмір сторінки обирає клієнт, і від нього залежить, що таке остання: без нього номер рахували б за одним
+    # розміром, а відкривали за іншим.
+    it "журнал аудиту — з тим самим розміром сторінки" do
+      Prosopite.pause { create_list(:audit_log, 3, organization: organization) }
+
+      get "/audit_logs?limit=2&page=9", headers: html
+      expect(response).to redirect_to("/audit_logs?limit=2&page=2")
     end
 
     # Клієнт рахує сторінки сам: порожня відповідь для нього — кінець списку. `*/*` — теж клієнт, не браузер.
