@@ -416,7 +416,7 @@ env:
 > **Ціна:** `coap` лежить, доки піднімається web. **Межа:** якщо web не піднявся, `coap` лежить до наступного вдалого деплою (`sn-alert-scrape-target-down` назве його за 5 хв). Поки інтейк веде демон анкера, це не коштує нічого; ⛔ якщо трафік несе fallback (`coap-relay`), спершу поверни `coap-daemon`, потім деплой.
 > *Виміряно локально:* відмова порту — двома контейнерами Docker; порядок ролей, вкладений виклик і замок — справжнім CLI kamal 2.13 із підставним SSH. *Не міряно:* живий деплой. Правило «роль, що роллиться, не тримає порт хоста без цього хука» судить `spec/deploy/kamal_config_validity_spec.rb`.
 
-> **🔴 Boot-time guard rationale:** Container injects ТІЛЬКИ ті secrets, що явно перелічені у `env: secret:`. Відсутність `PROVISIONING_MASTER_KEY` → `SecurityError` від `config/initializers/master_key_strength_check.rb` → Puma crash до accept. Відсутність `ALCHEMY_ETHEREUM_RPC_URL` → `StateAnchorService` падає при тижневому anchor TX → рядок `EthereumAnchor` лишається `:pending` без `nonce`: ретрай його відновить, а наступний понеділок запечатає вже поточний стан ([`05_04 §5`](05_04_Ethereum_L1_State_Anchor)). **Bind these in `.kamal/secrets-common` first**, потім додавай у `env: secret:` блок.
+> **🔴 Boot-time guard rationale:** Container injects ТІЛЬКИ ті secrets, що явно перелічені у `env: secret:`. Відсутність `PROVISIONING_MASTER_KEY` → `SecurityError` від `config/initializers/master_key_strength_check.rb` → Puma crash до accept. Відсутність `ALCHEMY_ETHEREUM_RPC_URL` → `StateAnchorService` падає при тижневому anchor TX → рядок `EthereumAnchor` лишається `:pending` без `nonce`: ретрай його відновить, а наступний понеділок запечатає вже поточний стан ([`05_04 §5`](05_04_Ethereum_L1_State_Anchor)). Незаданий `ETHEREUM_ANCHOR_PRIVATE_KEY` → job-контейнер не бутиться: імʼя з `env: secret:` доїжджає завжди, щонайменше порожнім, а порожнє `Web3NetworkGuard` відкидає ([`06_04 §1.4`](06_04_Secrets_Checklist)). **Bind these in `.kamal/secrets-common` first**, потім додавай у `env: secret:` блок.
 
 > **Нові ENV змінні безпеки** (деталі у [`06_04 §2.1`](06_04_Secrets_Checklist)):
 >
@@ -1022,7 +1022,8 @@ GitHub Secrets **Batch B** — ДВА доми [INF.22]: repo-level = `REDIS_URL
 `HELIUM_WEBHOOK_SECRET`; **набір ключів підпису (`ETHEREUM_ANCHOR_PRIVATE_KEY`; MINTER знято зрізом W1,
 SLASHER — W2, Celo й Solana — W5) = ЛИШЕ environment
 `production`** (`gh secret set <NAME> --env production`; environment уже створений API з
-wait-timer + ref-policy — [`06_04 §1`](06_04_Secrets_Checklist)). ⚠️ Пастка wrong-home:
+wait-timer + ref-policy — [`06_04 §1`](06_04_Secrets_Checklist)); без цього ключа `verify-secrets`
+production червоний — він boot-critical, [`06_04 §1.4`](06_04_Secrets_Checklist). ⚠️ Пастка wrong-home:
 покладеш набір ключів підпису repo-level — деплой лишиться ЗЕЛЕНИМ (environment-jobs бачать
 repo-секрети як fallback), але ізоляція тихо знульована, а реверс = ручне повторне
 введення значень (GitHub секретів назад не віддає) → **verify scope ДО деплою:** `ruby scripts/audit_deploy_secret_scope.rb` (S1.1 — read-only `gh`-preflight: money-набір ключів підпису ∈ env `production` ТІЛЬКИ (не repo), WIF-ids = Variables, retired ∉, імена, що озброюють воркфлоу старих ref-ів, ∉ ([`06_04 §1.1`](06_04_Secrets_Checklist)); ловить wrong-home перш ніж деплой його замаскує) → DNS: `api.silkennet.com` **A → ingress_ip

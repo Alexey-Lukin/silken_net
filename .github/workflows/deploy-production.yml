@@ -154,10 +154,13 @@ jobs:
           # starts draining the mainnet money queue. Not a deploy input; never mapped below.
           CANOPY_REDIS_URL: ${{ secrets.CANOPY_REDIS_URL }}
           HELIUM_WEBHOOK_SECRET: ${{ secrets.HELIUM_WEBHOOK_SECRET }}
+          # [S1.1, 2026-12-24] Boot-critical for the JOB role, and it is the delivery that makes it so:
+          # a name listed in env.secret is never absent in a container — unset, it arrives as "" —
+          # and `Web3NetworkGuard` refuses "" as a malformed key. Until that day it sat in RUNTIME.
+          ETHEREUM_ANCHOR_PRIVATE_KEY: ${{ secrets.ETHEREUM_ANCHOR_PRIVATE_KEY }}
           # Runtime (lazy): feature degraded until provisioned, not a boot crash. Warn only.
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           CARTO_API_KEY: ${{ secrets.CARTO_API_KEY }}
-          ETHEREUM_ANCHOR_PRIVATE_KEY: ${{ secrets.ETHEREUM_ANCHOR_PRIVATE_KEY }}
           ALCHEMY_ETHEREUM_RPC_URL: ${{ secrets.ALCHEMY_ETHEREUM_RPC_URL }}
           TURBO_SIGNED_STREAM_KEY: ${{ secrets.TURBO_SIGNED_STREAM_KEY }}
           GRAFANA_REMOTE_WRITE_URL: ${{ secrets.GRAFANA_REMOTE_WRITE_URL }}
@@ -185,10 +188,13 @@ jobs:
           # Polygon RPC (`SILENT_RPC_ENVS`, web+job) were
           # RUNTIME here while the same guard already demanded them — a green verify, then a
           # job container that refuses to boot on a tagged release. ⊕ [W1] The minter key and
-          # the Polygon RPC left with the mint; the guard demands no key at boot any more. Canopy's lists and these are
-          # compared modulo the CANOPY_ prefix by spec/deploy/deploy_workflow_parity_spec.rb.
-          BOOT_CRITICAL="SECRET_KEY_BASE PROVISIONING_MASTER_KEY ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT GCP_PROJECT_ID POSTGRES_PASSWORD REDIS_URL TLS_ORIGIN_CERT_PEM TLS_ORIGIN_KEY_PEM"
-          RUNTIME="SENTRY_DSN CARTO_API_KEY ETHEREUM_ANCHOR_PRIVATE_KEY ALCHEMY_ETHEREUM_RPC_URL HELIUM_WEBHOOK_SECRET TURBO_SIGNED_STREAM_KEY GRAFANA_REMOTE_WRITE_URL GRAFANA_REMOTE_WRITE_USERNAME GRAFANA_REMOTE_WRITE_TOKEN"
+          # the Polygon RPC left with the mint; the guard DEMANDS no key any more, but it refuses an
+          # empty one, and that is what an unset secret becomes here — hence the anchor key below.
+          # Canopy's lists and these are compared modulo the CANOPY_ prefix by
+          # spec/deploy/deploy_workflow_parity_spec.rb; that no RUNTIME name stops a boot by being
+          # empty is run by spec/deploy/web3_env_loudness_spec.rb.
+          BOOT_CRITICAL="SECRET_KEY_BASE PROVISIONING_MASTER_KEY ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT GCP_PROJECT_ID POSTGRES_PASSWORD REDIS_URL TLS_ORIGIN_CERT_PEM TLS_ORIGIN_KEY_PEM ETHEREUM_ANCHOR_PRIVATE_KEY"
+          RUNTIME="SENTRY_DSN CARTO_API_KEY ALCHEMY_ETHEREUM_RPC_URL HELIUM_WEBHOOK_SECRET TURBO_SIGNED_STREAM_KEY GRAFANA_REMOTE_WRITE_URL GRAFANA_REMOTE_WRITE_USERNAME GRAFANA_REMOTE_WRITE_TOKEN"
 
           missing=""
           for v in $BOOT_CRITICAL; do

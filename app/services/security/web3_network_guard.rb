@@ -11,8 +11,10 @@
 #   mint half of this guard (the Polygon RPC and its keyless fallbacks, the boot-critical
 #   minter key and its Cloud-KMS twin, the DAO-treasury and SCC addresses, the silent-RPC
 #   presence rule they fed) left with the mint (01_03 §4 ⊕ «П4 — W1»). With it went the
-#   one demand «a signer process must hold a key»: the anchor key stays RUNTIME — read
-#   lazily by its own worker, format-checked here whenever present.
+#   one demand «a signer process must hold a key»: an ABSENT anchor key passes here (its own
+#   worker reads it lazily), a present one is format-checked. ⚠️ On the Kamal surface «absent»
+#   does not exist — a name from `env.secret` arrives at least as "", and "" is refused below —
+#   so for a deploy the key is boot-critical and `verify-secrets` gates it (06_04 §1.4).
 #
 # Chain identity. The realistic misconfiguration — an `*_RPC_URL` left on the wrong
 #   chain family — is caught by a host/marker scan, since there is NO chain-id constant
@@ -173,7 +175,8 @@ module Security
         key = env[var]
         # An empty / whitespace value is NOT skipped: `ENV.fetch` returns "" when the KEY
         # exists-but-blank (a known Kamal empty-inject) → `Eth::Key` raises at signing.
-        # `nil` = genuinely absent → fine here (the anchor key is read lazily by its own path).
+        # `nil` = genuinely absent → fine here (the anchor key is read lazily by its own path);
+        # no Kamal container is ever in that state — see the header.
         next if key.nil? || key.match?(HEX64)
 
         "[oracle-key] #{var} is set but is not a 32-byte hex secp256k1 key " \

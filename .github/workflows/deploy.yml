@@ -222,9 +222,9 @@ jobs:
           # production signing set stays Environment-scoped and unreadable here; the minter twin
           # left with W1, DOC-T.131). It is JOB-critical, not "lazy" — adversarial review 2026-09-02: every twinned name
           # passes through `.kamal/secrets.canopy`, which turns an ABSENT twin into a PRESENT
-          # `…_NOT_SET` placeholder, and the guard refuses that at boot even for the anchor
-          # key production may leave unset (key FORMAT; the Solana set and its `_NOT_SET` tripwire
-          # left with the Solana rail, DOC-T.131 · W5). A missing twin therefore drops the JOB ROLE ONLY
+          # `…_NOT_SET` placeholder, and the guard refuses that at boot (key FORMAT; production's own
+          # key is boot-critical too, since 2026-12-24 — unset, it arrives as ""; the Solana set and its
+          # `_NOT_SET` tripwire left with the Solana rail, DOC-T.131 · W5). A missing twin therefore drops the JOB ROLE ONLY
           # (`roles=web`, below) — the web half has no signer and keeps
           # deploying — never a boot on the placeholder, never a slot-wide skip for a role's need.
           CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY: ${{ secrets.CANOPY_ETHEREUM_ANCHOR_PRIVATE_KEY }}

@@ -99,6 +99,26 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
     end
   end
 
+  # 🔴 [S1.1, 2026-12-24] «RUNTIME» is what verify-secrets promises the operator: leave the secret out and
+  # only a feature degrades. But a name listed in `env.secret` is never ABSENT in a Kamal container — unset,
+  # it arrives as "" — so a name this guard refuses when empty is boot-critical whatever the workflow calls
+  # it. The anchor key stood in RUNTIME that way: verify green, web rolled out, the job container refused.
+  # 🔒 Ceiling: this guard only, and emptiness only — a malformed key passes verify-secrets as before.
+  it "calls no secret lazy that the guard refuses when it arrives empty" do
+    guard   = Security::Web3NetworkGuard
+    booting = { "ETHEREUM_ANCHOR_CONTRACT" => "0x#{'ab' * 20}" }
+    lazy = %w[deploy.yml deploy-production.yml].to_h do |workflow|
+      [ workflow, Rails.root.join(".github/workflows", workflow).read[/^\s*RUNTIME="([^"]+)"/, 1].to_s.split ]
+    end
+
+    aggregate_failures do
+      expect(guard.violations(booting)).to be_empty, "the control env itself is refused — the verdict below means nothing"
+      expect(lazy.values.map(&:size)).to all(be > 3), "RUNTIME did not parse: #{lazy.inspect}"
+      expect(lazy.transform_values { |names| names.select { |name| guard.violations(booting.merge(name => "")).any? } })
+        .to eq("deploy.yml" => [], "deploy-production.yml" => [])
+    end
+  end
+
   # [INF.27] The guard against the LIVE manifests, resolved the way Kamal resolves them, per
   # process class. Every example above judges the guard's SETS; none judged what the guard
   # would SAY about the container we actually ship — and the two disagreed twice in one day

@@ -129,11 +129,13 @@ RSpec.describe "deploy workflow mechanism parity [S1.1]" do # rubocop:disable RS
   # boot. So this reads exactly the assignment lines and compares MEMBERSHIP modulo the
   # `CANOPY_` prefix. The declared remainder, `overlay_fatal`, is the set production may leave
   # unset (lazy read-sites) but the canopy overlay turns into a PRESENT placeholder the guard
-  # refuses (key format · testnet chain scan) — boot-critical on canopy by construction of
-  # `.kamal/secrets.canopy`, not by drift. Anything else that differs is drift.
+  # refuses (testnet chain scan) — boot-critical on canopy by construction of
+  # `.kamal/secrets.canopy`, not by drift. Anything else that differs is drift. ⊕ 2026-12-24: the
+  # anchor key left this set — production may NOT leave it unset, the guard refuses the "" it
+  # becomes (that half is run by `web3_env_loudness_spec`, «calls no secret lazy»).
   describe "verify-secrets membership modulo the CANOPY_ prefix" do
     let(:overlay_fatal) do
-      %w[ETHEREUM_ANCHOR_PRIVATE_KEY ALCHEMY_ETHEREUM_RPC_URL] # SOLANA_RPC_URL left with the Solana rail (W5)
+      %w[ALCHEMY_ETHEREUM_RPC_URL] # SOLANA_RPC_URL left with the Solana rail (W5)
     end
     let(:lists) do
       workflows.to_h do |path|

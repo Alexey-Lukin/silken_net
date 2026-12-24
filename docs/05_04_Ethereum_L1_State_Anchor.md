@@ -430,7 +430,7 @@ Backstop, коли САМ поллер загинув до вичерпання 
 - ⊕ ряд `RPC_ERRORS_TOTAL` і правило `sn-alert-rpc-errors` знято ⚖️ founder 2026-12-13 ([`06_03 §2.8`](06_03_Prometheus_Observability)) — сигнал якоря несуть його власні ряди й правила (↑ Observability);
 - `EwsAlert.oracle_balance_low!` / `EwsAlert.oracle_balance_recovered!` — алерт газу гаманця якоря (↑ Observability);
 - `Mrv::TelemetryLeaf` + `lib/leaf_payload_shape.rb` — лист і його форма для субкоренів кластерів і lineage-вікон (§3, [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline));
-- половина `Security::Web3NetworkGuard` ([`04_02 §8`](04_02_Business_Logic_and_Services)) — `ALCHEMY_ETHEREUM_RPC_URL`, `ETHEREUM_ANCHOR_*`, `chain_env` (`WEB3_CHAIN_ENV`) і `WEB3_STRICT_MODE`; ключ якоря — `RUNTIME`, не boot-critical.
+- половина `Security::Web3NetworkGuard` ([`04_02 §8`](04_02_Business_Logic_and_Services)) — `ALCHEMY_ETHEREUM_RPC_URL`, `ETHEREUM_ANCHOR_*`, `chain_env` (`WEB3_CHAIN_ENV`) і `WEB3_STRICT_MODE`; ключа якоря гард не вимагає, але порожнього не пускає, тож для деплою він boot-critical (⊕ 2026-12-24, доти тут стояло «`RUNTIME`» — [`06_04 §1.4`](06_04_Secrets_Checklist)).
 
 ⚠️ Як і перелік присуду вище, це знайдене, не доведена повнота: клас, який якір тримає, а цей перелік не назвав, піде разом із кодом W1 мовчки — тоді його голосом буде сюїта якоря на дереві зрізу.
 

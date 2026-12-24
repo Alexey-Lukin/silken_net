@@ -89,8 +89,9 @@ RSpec.describe Security::Web3NetworkGuard do
     # --- oracle signer keys: format + retired names ------------------------
 
     # ⊕ [W1] The guard demands no signer key at boot any more: the one role that did (the
-    # minter) left with the mint, and the anchor key stays RUNTIME — read lazily by its worker.
-    it "boots a keyless signer process — the anchor key is RUNTIME" do
+    # minter) left with the mint, and the anchor key is read lazily by its worker. That is about a
+    # key which is ABSENT; a Kamal container only ever has it empty, and empty is refused (below).
+    it "boots a signer process with no anchor key in its env at all" do
       expect(described_class.violations(clean_env, signer_process: true, web_process: false)).to be_empty
     end
 

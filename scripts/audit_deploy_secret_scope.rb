@@ -89,7 +89,8 @@ def audit(repo_secrets:, env_secrets:, variables:, org_secrets: [])
                 "(org-scope видимий кожному repo+workflow орг = R3c breach). Перенеси: " \
                 "gh secret set #{k} --env production && gh secret delete #{k} --org <org>"
     end
-    warnings << "#{k} відсутній в Environment `production` — deploy-production не підпише поки не заведений " \
+    warnings << "#{k} відсутній в Environment `production` — deploy-production не стартує: `verify-secrets` тримає " \
+                "ключ boot-critical, бо незаданий він доїжджає порожнім і job-контейнер не бутиться " \
                 "(gh secret set #{k} --env production)" unless env_secrets.include?(k)
   end
 
