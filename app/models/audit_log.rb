@@ -26,6 +26,9 @@ class AuditLog < ApplicationRecord
   # першому ж повторному `save` (валідація бачить уже шифротекст).
 
   # --- КОЛБЕКИ ---
+  # [SEC.25 Ф2] Мітку «виконавець прийшов ззовні» синхронний рядок ставить собі сам, ПЕРЕД хешем: шляхові
+  # через чергу її кладе `Auditable#with_acting_context`, бо у воркері `Current` порожній.
+  before_create :mark_acting_context
   # ⚖️ [SEC.18 форма B — crypto-shredding, founder 2026-11-04] ip/ua шифруються ключем
   # СУБʼЄКТА (актора `user_id` — це його запит і його адреса) ДО хешу: ланцюг хешує
   # ШИФРОТЕКСТ, тож знищення ключа (`Gdpr::AnonymizeUserService`) стирає дані, не
@@ -270,6 +273,14 @@ class AuditLog < ApplicationRecord
     self.class.pii_encryptor(key).decrypt_and_verify(ciphertext)
   rescue ActiveSupport::MessageEncryptor::InvalidMessage
     nil
+  end
+
+  # ⛔ [SEC.36] Лише на рядок ТІЄЇ організації, в контексті якої діють: під час перемикання запит ще
+  # тримає попередню, і її id ліг би в незмінний журнал нової.
+  def mark_acting_context
+    return unless Current.switched_context? && organization_id == Current.acting_organization_id
+
+    self.metadata = metadata.merge("acting_organization_id" => organization_id)
   end
 
   def seal_subject_pii

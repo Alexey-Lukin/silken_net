@@ -103,6 +103,18 @@ RSpec.describe Auditable do
       expect(AuditLogWorker.jobs.last["args"].first["metadata"]).to be_empty
     end
 
+    # Синхронний рядок цього хука не проходить, тож мітку ставить сам — і вона мусить лягти ДО хешу.
+    it "несе мітку й на рядку, записаному синхронно" do
+      org = create(:organization)
+      Current.acting_organization_id = org.id
+      Current.home_organization_id = org.id + 1
+
+      log = AuditLog.create!(action: "probe", organization: org, user: human, metadata: { note: "x" })
+
+      expect(log.reload.metadata).to eq("note" => "x", "acting_organization_id" => org.id)
+      expect(AuditLog.verify_chain_integrity(org.id)[:valid]).to be(true)
+    end
+
     # Sidekiq `Current` не виставляє: відсутність мітки має читатись як «системна
     # дія», а не як загублений слід.
     it "НЕ додає мітки на системному шляху, де контексту немає взагалі" do

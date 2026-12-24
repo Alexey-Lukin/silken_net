@@ -204,6 +204,23 @@ RSpec.describe Api::V1::MaintenanceRecordPhotosController, type: :request do
         expect(trail.metadata["byte_size"]).to be_positive
       end
 
+      # [SEC.25 Ф2] Слід тут синхронний, тож штатна мітка перемкнутого контексту (її кладе черга) його
+      # минала: адмін організації не бачив, що доказ знищив сторонній.
+      it "marks the trail when the photo is purged from a switched context" do
+        outsider = create(:user, :super_admin, organization: other_organization)
+        record.photos.attach(
+          io: StringIO.new("fake-image-data"), filename: "evidence.jpg", content_type: "image/jpeg"
+        )
+        sign_in_via_form(outsider, password: "password12345")
+        post "/organizations/#{organization.id}/switch"
+
+        delete "/maintenance_records/#{record.id}/photos/#{record.photos.first.id}"
+
+        trail = AuditLog.where(action: "maintenance_photo_purged").sole
+        expect(trail.metadata["acting_organization_id"]).to eq(organization.id)
+        expect(trail.metadata["checksum"]).to be_present
+      end
+
       it "returns 404 for a non-existent photo" do
         delete "/maintenance_records/#{record.id}/photos/999999",
                headers: headers, as: :json

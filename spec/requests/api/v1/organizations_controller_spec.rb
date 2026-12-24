@@ -178,6 +178,17 @@ RSpec.describe Api::V1::OrganizationsController, type: :request do
       expect(log.chain_hash).to be_present
     end
 
+    # 🔴 [SEC.36 ⚖️ 2026-11-04] Під час другого перемикання контекст запиту — ще ПОПЕРЕДНЯ організація, а
+    # рядок лягає вже в журнал нової: мітка, поставлена не дивлячись на ланцюг, занесла б туди чужий id.
+    it "не несе в журнал нової організації id попередньої" do
+      third = create(:organization)
+      post "/organizations/#{other_organization.id}/switch", as: :json
+
+      post "/organizations/#{third.id}/switch", as: :json
+
+      expect(AuditLog.where(organization_id: third.id).sole.metadata).to eq({})
+    end
+
     # За seeds людський super_admin створюється БЕЗ організації — тобто це не
     # екзотика, а типовий перший вхід: домашньої організації немає, і перше
     # перемикання йде «нізвідки».
