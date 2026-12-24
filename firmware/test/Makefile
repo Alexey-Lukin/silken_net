@@ -529,7 +529,7 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  { u = (c == "HAL_FLASH_Unlock();"); n += u } \
 	  END { if (n < 10) { print "FAIL [FW.70]: HAL_FLASH_Unlock — " n + 0 ", а було десять: пін осліп"; bad = 1 } exit bad }' ../soldier/main.c ../queen/main.c
 
-$(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../queen/cmd_token.h ../common/ota_seal_wire.h \
+$(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../queen/cmd_token.h ../queen/queen_uid.h ../common/ota_seal_wire.h \
                      ../queen/cifo_cache.h ../common/lora_ccm.h \
                      ../queen/sim7070_init.h ../queen/sim7070_coap.h ../queen/at_engine.h \
                      ../queen/ota_rerequest_table.h ../common/ota_rerequest_wire.h ../queen/ota_sha_guard.h

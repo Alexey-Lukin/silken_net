@@ -37,6 +37,7 @@ static uint32_t aes_key[4] = {0};  /* AES-128 LoRa (ARCH.42 Variant B) */
 #define EDGE_SLOT_PAYLOAD_MAX (FW2_CCM_AIR_PACKET_LEN - 4u)
 #include "../queen/cifo_cache.h"
 #include "../queen/ota_window.h"   /* рішення про дубль тіла — те саме, що в main.c */
+#include "../queen/queen_uid.h"    /* ім'я Королеви зі стор. 127 — читач із main.c */
 
 /* ── Globals for testable functions ─────────────────────────────────── */
 static EdgeCache forest_cache[CACHE_MAX_ENTRIES];
@@ -1950,6 +1951,57 @@ TEST(test_queen_load_key_overwrite) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
+ * 10а. [SEC.3] ІМ'Я КОРОЛЕВИ — СТОРІНКА 127 (queen_uid.h)
+ *
+ * Слова — ті самі, що конвеєр пише `-w32 0x0803F800` для SNET-Q-0000000A
+ * (command_builder_spec.rb). Міняєш тут → міняй там: доти завод цієї сторінки
+ * не писав, і кожна прошита ним Королева говорила б як UNPROV-….
+ * ════════════════════════════════════════════════════════════════════ */
+
+static const uint32_t factory_uid_page[6] = {
+    0x51554944, 0x454E530F, 0x2D512D54, 0x30303030, 0x41303030, 0xFFFFFFFF
+};
+static const uint32_t mock_hw_uid[3] = { 0x0039002F, 0x31385115, 0x38323634 };
+
+TEST(test_queen_uid_reads_the_words_the_factory_writes) {
+    char uid[QUEEN_UID_MAX_LEN];
+
+    ASSERT_EQ(Queen_Uid_Read(factory_uid_page, mock_hw_uid, uid), 1);
+    ASSERT_EQ(strcmp(uid, "SNET-Q-0000000A"), 0);
+}
+
+TEST(test_queen_uid_falls_back_without_the_magic) {
+    uint32_t page[6];
+    char uid[QUEEN_UID_MAX_LEN];
+
+    memset(page, 0xFF, sizeof(page));        /* стерта сторінка */
+    ASSERT_EQ(Queen_Uid_Read(page, mock_hw_uid, uid), 0);
+    ASSERT_EQ(strcmp(uid, "UNPROV-38323634"), 0);
+
+    memcpy(page, factory_uid_page, sizeof(page));
+    page[0] = FLASH_KEY_MAGIC;               /* довжина чинна, а магія чужа */
+    ASSERT_EQ(Queen_Uid_Read(page, mock_hw_uid, uid), 0);
+    ASSERT_EQ(strcmp(uid, "UNPROV-38323634"), 0);
+}
+
+TEST(test_queen_uid_length_must_fit_the_buffer) {
+    uint32_t page[9];
+    uint8_t *bytes = (uint8_t *)page;
+    char uid[QUEEN_UID_MAX_LEN];
+    memset(page, 'Q', sizeof(page));
+    page[0] = QUEEN_UID_MAGIC;
+
+    bytes[4] = 0;
+    ASSERT_EQ(Queen_Uid_Read(page, mock_hw_uid, uid), 0);
+    bytes[4] = QUEEN_UID_MAX_LEN;            /* NUL уже не влазить */
+    ASSERT_EQ(Queen_Uid_Read(page, mock_hw_uid, uid), 0);
+    ASSERT_EQ(strcmp(uid, "UNPROV-38323634"), 0);
+    bytes[4] = QUEEN_UID_MAX_LEN - 1;
+    ASSERT_EQ(Queen_Uid_Read(page, mock_hw_uid, uid), 1);
+    ASSERT_EQ(strlen(uid), QUEEN_UID_MAX_LEN - 1);
+}
+
+/* ════════════════════════════════════════════════════════════════════
  * [FW.20] CMD_TIME_SYNC envelope + LoRa time beacon
  * ════════════════════════════════════════════════════════════════════ */
 
@@ -3015,6 +3067,11 @@ int main(void)
     RUN(test_queen_load_key_preserves_4_words);  /* post-ARCH.42: AES-128 LoRa = 4 words */
     RUN(test_queen_load_key_magic_value_correct);
     RUN(test_queen_load_key_overwrite);
+
+    printf("\n  Queen UID — factory page 127 (SEC.3):\n");
+    RUN(test_queen_uid_reads_the_words_the_factory_writes);
+    RUN(test_queen_uid_falls_back_without_the_magic);
+    RUN(test_queen_uid_length_must_fit_the_buffer);
 
     printf("\n  Time Sync Envelope + Beacon (FW.20):\n");
     RUN(test_time_sync_envelope_strips_5_bytes);

@@ -63,6 +63,7 @@
 #include "rx_route.h"
 // [FW.60] Токен CMD-конверта = ОСТАННЄ поле; локатор pure, host-тестований.
 #include "cmd_token.h"
+#include "queen_uid.h"   // [SEC.3] ім'я Королеви зі стор. 127 — читач, який кличе й host-тест
 // [L1 QATT] Розкладка підписаного батч-конверта (pure, host-tested) — 03_05 §2.2
 #include "../common/queen_attest.h"
 // [FW.59] Декодер RCC_CSR → 3-бітна причина ребута (pure, host-tested) — 03_02 §7
@@ -149,8 +150,6 @@
 // via SWD/JTAG (e.g., ST-Link: `st-flash write uid.bin 0x0803F800`).
 // Flash page 127 (last 2KB page on STM32WLE5JC with 256KB Flash).
 #define QUEEN_UID_FLASH_ADDR  0x0803F800UL
-#define QUEEN_UID_MAX_LEN     32         // Max UID string length including null terminator
-#define QUEEN_UID_MAGIC       0x51554944UL // "QUID" — magic marker for provisioned UID
 
 // [PLAN 2.11 → FW.3] Бюджети й межі тиші розмов із модемом — sim7070_coap.h, один дім
 // для прошивки й host-тестів. Двигун (at_engine.h) — early-exit: латентність дорівнює
@@ -296,37 +295,7 @@ static char queen_uid[QUEEN_UID_MAX_LEN];
 // Returns 1 if provisioned UID found, 0 if using fallback.
 static uint8_t Read_Queen_UID_From_Flash(void)
 {
-    const uint32_t* flash_ptr = (const uint32_t*)QUEEN_UID_FLASH_ADDR;
-
-    // Check magic marker. Unprogrammed Flash reads as 0xFFFFFFFF,
-    // which won't match QUEEN_UID_MAGIC ("QUID" = 0x51554944).
-    if (flash_ptr[0] != QUEEN_UID_MAGIC) {
-        // Not provisioned — generate unique fallback from STM32 hardware UID
-        // (96-bit unique ID at 0x1FFF7590). Last 4 bytes → 8 hex chars.
-        // Each physical MCU gets a distinct ID even without provisioning.
-        const uint32_t* hw_uid = (const uint32_t*)0x1FFF7590UL;
-        snprintf(queen_uid, QUEEN_UID_MAX_LEN, "UNPROV-%08lX",
-                 (unsigned long)hw_uid[2]);
-        return 0;
-    }
-
-    // Read UID length (byte 4) and string (bytes 5+)
-    const uint8_t* byte_ptr = (const uint8_t*)QUEEN_UID_FLASH_ADDR;
-    uint8_t uid_len = byte_ptr[4];
-
-    // Валідація uid_len: ненульова і в межах буфера призначення. uid_len — uint8_t
-    // (≤255), а QUEEN_UID_MAX_LEN (32) ≪ 2 КБ Flash-сторінки, тож межа буфера
-    // зв'язує першою (попередня перевірка `(5+uid_len)>2048` була завжди-хибною).
-    if (uid_len == 0 || uid_len >= QUEEN_UID_MAX_LEN) {
-        const uint32_t* hw_uid = (const uint32_t*)0x1FFF7590UL;
-        snprintf(queen_uid, QUEEN_UID_MAX_LEN, "UNPROV-%08lX",
-                 (unsigned long)hw_uid[2]);
-        return 0;
-    }
-
-    memcpy(queen_uid, &byte_ptr[5], uid_len);
-    queen_uid[uid_len] = '\0';
-    return 1;
+    return Queen_Uid_Read((const uint32_t*)QUEEN_UID_FLASH_ADDR, (const uint32_t*)0x1FFF7590UL, queen_uid);
 }
 
 // =========================================================================

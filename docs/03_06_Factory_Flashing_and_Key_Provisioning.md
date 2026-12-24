@@ -259,16 +259,19 @@ STEP 2: Factory Flashing (конвеєр на заводі)
      guard (Session звіряє паспорт плати з trees.silicon_uid_hex; чужа плата
      → WrongBoardError, жодного -w32; безпаспортну вже прошиту плату —
      Королеву — стирає лише REFLASH_ACK=<device_uid>) →
-     -e сторінок ключів (Солдат 124 125, Королева 124: -w32 не стирає, і
+     -e сторінок ключів (Солдат 124 125, Королева 124 127: -w32 не стирає, і
      re-flash без цього впав би; КОЖЕН провіжн дерева, перший теж (⚖️ founder
      2026-09-29), додає 122 123 126 і пише свіжий журнал Flash-KV — FlashKvImage, FW.17) → -w32 KEYL/LSED/KPUB/KEYB (Tree; Gateway —
-     KEYL=KEYB-значення/KEYC/EDSK) цілими doubleword'ами: WL програмує
+     KEYL=KEYB-значення/KEYC/EDSK/QUID) цілими doubleword'ами: WL програмує
      64 біти + ECC лише по стертому, тож суміжні слова йдуть одним -w32,
      а діру в зачепленому doubleword'і добиває 0xFFFFFFFF → -ob IWDG_SW=1
      IWDG_STOP=0 IWDG_STDBY=0 (SEC.15: пес заморожений у STOP2 — ДО RDP,
      бо L2 робить option bytes read-only) → RDP
      # 0x0803E000 = FLASH_KEY_ADDR. Гілка B пише ТОЙ САМИЙ набір тим самим
      # SWD -w32 (⚖️ делеговано 2026-09-27, §1 крок 3); SE-кроки — окремо
+     # QUID (0x0803F800, стор. 127) — ім'я Королеви: [магія][len:1][uid]. Прошивка
+     # читає його БАЙТАМИ (firmware/queen/queen_uid.h), тож слова -w32 тут
+     # little-endian, а не BE, як у ключів (FW.30); golden-пін обабіч.
      # ⊕ FW.59: SRAM_RST = 1 (FLASH_OPTR біт 25; 0 стирає SRAM1+2 на кожному системному
      # скиді разом із маркером HardFault у .noinit) — у тому ж -ob ДО RDP; імʼя поля для CLI
      # звіряє дамп `-ob displ` на стенді, доти в конвеєр не пишеться (00_07 FW.59)
@@ -803,7 +806,7 @@ Ota_Seal_Try_Finalize(buf, bytes_received, chunks_received, total_chunks,
 | Master key source | `app/services/factory_flashing/master_key_source.rb` | ✅ `EnvAdapter` (з `Security::WeakKeyDetector` SEC.9), `BitwardenAdapter` skeleton (raise `NotImplementedError` — TODO live `bws` — CLI Secrets Manager, токен машинного акаунта `BWS_ACCESS_TOKEN`). Fetched ключ **наскрізно живить деривацію** (SEC.3 DI): Session тримає його у `@master_key` і передає параметром — non-ENV adapter підключається без правок сервісів |
 | UID→DID resolver | `app/services/factory_flashing/tree_resolver.rb` | ✅ [FW.54] one-pass прив'язка: 24-hex UID → `DidDerivation.wire_did` → Tree create (`CLUSTER_ID`+`TREE_FAMILY_ID`) / re-flash (`trees.silicon_uid_hex` збігся) / bind (legacy) / **DID-колізія → `CollisionError` = quarantine юніта** (03_01 §7). Peaq свідомо НЕ enqueue'иться (offline-фабрика; peaq — за польовим register) |
 | UID-readout parser | `app/services/factory_flashing/uid_readout.rb` | ✅ [FW.54] толерантний парсер `-r32 0x1FFF7590`-виводу (keyed на адресу) → три слова → 24-hex; точний формат live-CLI = bench-confirm (RUNBOOK 1.3) |
-| Command emission | `app/services/factory_flashing/command_builder.rb` | ✅ `preflight_commands` (`-c` + `-r32 0x1FFF7590 12` UID-read одним викликом, обидві гілки) + Гілка A — `-e` сторінок ключів і `STM32_Programmer_CLI -w32` цілими doubleword'ами (суміжні слова одним рядком, діру добиває `0xFFFFFFFF`; кожен рядок несе власний `-c`): Tree — `KEYL`/`LSED`/`KPUB`/`KEYB`, Gateway — `KEYL` (= KEYB-значення)/`KEYC`/`EDSK` (EDSK = L1 QATT сім'я голосу Королеви, Gateway-only; генерується `Session`'ом на фабричному хості — НЕ HKDF, у БД лише pubkey), IWDG-заморозка + RDP L0/L1 (байта L2 у `RDP_OPTION_BYTE` немає — ⚖️ SEC.2 2026-09-28); Гілка B — **той самий** `-w32`-набір обох типів (`protected_flash_commands`; Гілка B = A + identity-chip, ⚖️ делеговано 2026-09-27 — врізка «Набір ключів Гілки B», §1; доти skip-key-writes = цегла на першому boot, а Gilka-B Королева не мала ні KEYC, ні EDSK) |
+| Command emission | `app/services/factory_flashing/command_builder.rb` | ✅ `preflight_commands` (`-c` + `-r32 0x1FFF7590 12` UID-read одним викликом, обидві гілки) + Гілка A — `-e` сторінок ключів і `STM32_Programmer_CLI -w32` цілими doubleword'ами (суміжні слова одним рядком, діру добиває `0xFFFFFFFF`; кожен рядок несе власний `-c`): Tree — `KEYL`/`LSED`/`KPUB`/`KEYB`, Gateway — `KEYL` (= KEYB-значення)/`KEYC`/`EDSK` (EDSK = L1 QATT сім'я голосу Королеви, Gateway-only; генерується `Session`'ом на фабричному хості — НЕ HKDF, у БД лише pubkey) і `QUID` — ім'я Королеви на стор. 127 (⚠️ до 2026-12-24 сторінки не писав ніхто: прошита заводом Королева говорила б як `UNPROV-<HW UID>`, і бекенд, що такого шлюзу не знає, викидав би кожен її батч уже після 2.04), IWDG-заморозка + RDP L0/L1 (байта L2 у `RDP_OPTION_BYTE` немає — ⚖️ SEC.2 2026-09-28); Гілка B — **той самий** `-w32`-набір обох типів (`protected_flash_commands`; Гілка B = A + identity-chip, ⚖️ делеговано 2026-09-27 — врізка «Набір ключів Гілки B», §1; доти skip-key-writes = цегла на першому boot, а Gilka-B Королева не мала ні KEYC, ні EDSK) |
 | Subprocess executor | `app/services/factory_flashing/executor.rb` | ✅ dry-run default (`[dry-run] cmd`); `dry_run: false` → `Open3.capture3` з `ProgrammerMissingError` коли CLI відсутній у PATH; `CommandFailedError` зупиняє на першому non-zero exit. Дані `-w32` — ключі зі справжнього master key, тож і друк dry-run, і повідомлення помилки (його `Session` персистить у `provisioning_sessions.error_message`) несуть лише адресу й лічильник слів (`Executor.redact`, позиційно), а 8-hex-слова stderr маскуються. ⚠️ У argv процесу CLI ключі все одно є — вимога до фабричного хоста, §5 |
 | ATECC provisioning | `app/services/factory_flashing/secure_element_provisioner.rb` | ✅ Гілка B skeleton — emit `atcab_init` + `atcab_read_serial_number` + slot writes (1/2/3; Slot 0 reserved — не пишеться з 2026-09-27) + `atcab_lock_config_zone` + `atcab_lock_data_zone`; raw key bytes scrubbed (`/* NB elided */`) |
 | Audit trail | `app/services/factory_flashing/audit_trail.rb` | ✅ `AuditLog(action: "factory_flash")` chain-hashed + `MaintenanceRecord(action_type: :installation, system_generated: true)`; metadata містить `operator_id`/`supervisor_id`/`batch_id`/`flash_addr`/`rdp_level`/`se_serial_hex`/`firmware_version`/`command_count`/`dry_run` |

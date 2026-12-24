@@ -243,7 +243,7 @@ end
 
       image = flash_image(shim_invocations)
       seed_hex = (1..8).map { |i| image.fetch(0x0803E064 + (4 * i)).delete_prefix("0x") }.join
-      expect(shim_invocations.grep(/ -e 124\z/)).not_to be_empty
+      expect(shim_invocations.grep(/ -e 124 127\z/)).not_to be_empty
       expect(Ed25519Crypto::SigningService.public_key_from_seed(seed_hex))
         .to eq(outcome.hardware_key.reload.ed25519_public_key_hex)
       # [S8b] Прошита сім'я — у ланцюг аудиту від оператора станції, тим самим ключем.

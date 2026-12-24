@@ -140,9 +140,10 @@ RSpec.describe FactoryFlashing::CommandBuilder do
     it "writes KEYC magic + 8 AES-256 words at FLASH_COAP_KEY_ADDR" do
       expect(commands.first).to eq("STM32_Programmer_CLI -c port=SWD mode=UR -r32 0x1FFF7590 12 -r32 0x0803E000 4")
       expect(flash_image(commands)[0x0803E040]).to eq("0x4B455943")
-      # KEYL(broadcast, 5) + стерте слово · KEYC(9) + стерте слово — FW.2 (в)
+      # KEYL(broadcast, 5) + стерте слово · KEYC(9) + стерте слово — FW.2 (в) · QUID(5) + стерте слово
       expect(flash_image(commands).keys).to eq((0x0803E000...0x0803E018).step(4).to_a +
-                                               (0x0803E040...0x0803E068).step(4).to_a)
+                                               (0x0803E040...0x0803E068).step(4).to_a +
+                                               (0x0803F800...0x0803F818).step(4).to_a)
       expect(commands.last).to eq("STM32_Programmer_CLI -c port=SWD mode=UR -ob RDP=0xBB")
     end
 
@@ -150,6 +151,25 @@ RSpec.describe FactoryFlashing::CommandBuilder do
       # До 2026-07-03 Gateway KEYL не писався взагалі → Queen Load_AES_Key()
       # без magic = Error_Handler → reset-петля на першому boot.
       expect(flash_image(commands).values_at(0x0803E000, 0x0803E004)).to eq(%w[0x4B45594C 0xB0B1B2B3])
+    end
+
+    # [SEC.3] Ім'я Королеви на стор. 127: до 2026-12-24 завод його не писав, тож прошита ним
+    # Королева говорила б як `UNPROV-…`, і бекенд викидав би кожен її батч після 2.04.
+    # Ті самі слова firmware/test/test_queen_logic.c віддає справжньому читачеві
+    # (queen/queen_uid.h) і дістає ім'я назад. Міняєш тут → міняй там.
+    it "writes the golden Queen UID as the words the firmware reads back byte by byte" do
+      gateway.update!(uid: "SNET-Q-0000000A")
+
+      expect(flash_image(commands).select { |addr, _| addr >= 0x0803F800 }).to eq(
+        0x0803F800 => "0x51554944", 0x0803F804 => "0x454E530F", 0x0803F808 => "0x2D512D54",
+        0x0803F80C => "0x30303030", 0x0803F810 => "0x41303030", 0x0803F814 => "0xFFFFFFFF"
+      )
+    end
+
+    it "writes that UID to the address the firmware reads it from" do
+      main_c = File.read(Rails.root.join("firmware/queen/main.c"))
+
+      expect(main_c[/#define\s+QUEEN_UID_FLASH_ADDR\s+(0x\h+)UL/, 1]).to eq(described_class::FLASH_QUEEN_UID_ADDR)
     end
 
     it "refuses Gilka A Gateway without bcast_key_hex — інакше Королева цеглиться на boot" do
@@ -186,8 +206,8 @@ RSpec.describe FactoryFlashing::CommandBuilder do
       image = flash_image(commands)
       expect(image[0x0803E064]).to eq("0x4544534B")
       # KEYL-broadcast (5) + стерте слово + KEYC (9) + EDSK (9): KEYC·EDSK
-      # закінчуються рівно на межі doubleword'а — FW.2 (в)
-      expect(image.size).to eq(24)
+      # закінчуються рівно на межі doubleword'а — FW.2 (в); + QUID (5) зі стертим словом
+      expect(image.size).to eq(30)
       # перше seed-слово BE — firmware розгортає word→BE-байти (FW.30-конвенція)
       expect(image[0x0803E068]).to eq("0x53494C4B")
     end
@@ -345,7 +365,7 @@ RSpec.describe FactoryFlashing::CommandBuilder do
     it "стирає ДО запису рівно сторінки ключів — Королевину 125 (рантайм-OTA-SHA, FW.52) ніколи" do
       expect(transcripts[:tree].grep(/ -e /)).to eq([ "STM32_Programmer_CLI -c port=SWD mode=UR -e 124 125" ])
       expect(transcripts.values_at(:queen, :queen_voice).map { |c| c.grep(/ -e /) })
-        .to all(eq([ "STM32_Programmer_CLI -c port=SWD mode=UR -e 124" ]))
+        .to all(eq([ "STM32_Programmer_CLI -c port=SWD mode=UR -e 124 127" ]))
       transcripts.each_value do |cmds|
         expect(cmds.index { |c| c.include?(" -e ") }).to be < cmds.index { |c| c.include?(" -w32 ") }
       end

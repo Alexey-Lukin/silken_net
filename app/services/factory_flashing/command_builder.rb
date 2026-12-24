@@ -14,6 +14,7 @@
 #   0x0803E064  [magic "EDSK" :4 ][ ed25519_seed :32 ]                 # Gateway only — L1 QATT
 #   0x0803E800  [magic "KPUB" :4 ][ ota_seal_pub :32 ]                 # Tree only — FW.23 публічний ключ Ed25519-печатки OTA кластера (стор. 125; 0x0803D000 належить Flash-KV)
 #   0x0803E828  [magic "KEYB" :4 ][ bcast_key    :16 ]                 # Tree only — FW.2 (в) cluster control-plane; +40 (не +36): dw-вирівнювання WL
+#   0x0803F800  [magic "QUID" :4 ][ len :1 ][ uid :len ]                # Gateway only — ім'я Королеви (стор. 127); байтами, не BE-словами
 #   0x0803D000  [журнал Flash-KV: SKV1 · FINI · 0x15 · 0x14]                 # Tree, кожен провіжн — FW.17 (FlashKvImage); стор. 122–123 стираються обидві, з ними й 126 (контракт OTA)
 #
 # [FW.2 гейт (в), двоключова модель] Gateway KEYL-слот прошивається
@@ -34,6 +35,7 @@ module FactoryFlashing
     FLASH_COAP_KEY_ADDR = "0x0803E040"   # After K_seed (4 magic + 32 = 36 bytes) — see Queen flash layout
     FLASH_EDSK_ADDR     = "0x0803E064"   # After CoAP key (4 magic + 32) — L1 QATT голос Королеви
     FLASH_BCAST_KEY_ADDR = "0x0803E828"  # KPUB (36B) + 4B dw-паддінг — FW.2 (в) KEYB (firmware: FLASH_BCAST_KEY_ADDR)
+    FLASH_QUEEN_UID_ADDR = "0x0803F800"  # Сторінка 127 Королеви — її ім'я (firmware: QUEEN_UID_FLASH_ADDR)
 
     # ⚖️ [FW.23, founder 2026-10-05/06] "KPUB", не "KOTA": той самий слот несе тепер ПУБЛІЧНИЙ
     # Ed25519-ключ печатки, а новий magic — це версія формату: стара HMAC-прошивка не
@@ -44,6 +46,7 @@ module FactoryFlashing
     LSED_MAGIC = "0x4C534544" # "LSED" Lorenz K_seed magic (firmware: FLASH_SEED_MAGIC)
     KEYC_MAGIC = "0x4B455943" # "KEYC" CoAP key magic (firmware: FLASH_COAP_KEY_MAGIC)
     EDSK_MAGIC = "0x4544534B" # "EDSK" Ed25519 seed magic (firmware: FLASH_ED25519_SEED_MAGIC)
+    QUID_MAGIC = "0x51554944" # "QUID" Queen UID magic (firmware: QUEEN_UID_MAGIC, queen/queen_uid.h)
 
     PROGRAMMER = "STM32_Programmer_CLI"
     # Кожен рядок транскрипту — окремий процес CLI, а з'єднання живе лише в межах
@@ -188,6 +191,9 @@ module FactoryFlashing
         # [L1 QATT] Голос Королеви: сім'я підпису батчів. Відсутня → Queen
         # свідомо лишається на L0 (legacy-батчі без підпису).
         words.merge!(block_words(FLASH_EDSK_ADDR, EDSK_MAGIC, @ed25519_seed_hex)) if @ed25519_seed_hex.present?
+        # [SEC.3] Ім'я Королеви: без нього вона говорить як `UNPROV-<HW UID>`, а такого
+        # шлюзу бекенд не знає — кожен батч зникав би вже після 2.04.
+        words.merge!(block_words(FLASH_QUEEN_UID_ADDR, QUID_MAGIC, queen_uid_hex))
       end
 
       # Сторінка контракту — разом із журналом (⚖️ founder 2026-12-23, 03_06 §4): стара програма на
@@ -228,6 +234,15 @@ module FactoryFlashing
 
     def iwdg_freeze_command
       "#{PROGRAMMER} #{@connect} -ob #{IWDG_FREEZE_OPTION_BYTES}"
+    end
+
+    # Прошивка читає ім'я БАЙТАМИ (`[len:1][uid]` від +4 — queen/queen_uid.h), тож слова
+    # `-w32` тут little-endian, а не BE, як у ключів (FW.30). Golden-пін обабіч:
+    # `command_builder_spec` ⟷ `firmware/test/test_queen_logic.c`.
+    def queen_uid_hex
+      name = [ @device.uid.bytesize, @device.uid ].pack("Ca*")
+      name += "\xFF".b * (-name.bytesize % 4)
+      name.unpack("L<*").pack("L>*").unpack1("H*")
     end
 
     # { addr => "0x…" } — magic першим словом, далі payload по 4 байти.
