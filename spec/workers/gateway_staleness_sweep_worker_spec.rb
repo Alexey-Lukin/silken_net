@@ -591,6 +591,19 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       expect(alert.message_params["firmware_id"]).to eq(42)
     end
 
+    # Версію шлюзу могло вже стерти повернення після ребуту [FW.68], а частина дерев — устигнути зібрати новий контракт,
+    # тож «версія лишилась старою» була б неправдою. Правдиве завжди одне: хто саме лишився на попередньому.
+    it "тривога каже про дерева, що контракту не зібрали, — кожною мовою" do
+      updating_gateway(started_ago: 30.hours)
+      sweep
+      alert = EwsAlert.find_by(message_key: "queen_ota_stuck")
+
+      silent = I18n.available_locales.reject do |locale|
+        I18n.with_locale(locale) { alert.message.include?(I18n.t("navigation.breadcrumb.segments.trees").downcase) }
+      end
+      expect(silent).to be_empty
+    end
+
     # Дедуп по `uid`: друга залипла кампанія того самого шлюза, поки перший алерт не розвʼязано
     # людиною, звільняє шлюз, але другого `queen_ota_stuck` не плодить. ⊕ [DOC-T.131 · W1] Пін
     # куплено підлогою гілкового покриття Workers: зріз мінт-воркерів схуд знаменник групи, і ця
