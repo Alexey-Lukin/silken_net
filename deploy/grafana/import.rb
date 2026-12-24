@@ -21,8 +21,8 @@
 #      групи best-effort через rule-groups endpoint.
 #
 # `--verify` — READ-ONLY звірка живого стека проти IaC (потребує credentials, нічого
-#   не пише): чи всі правила сіли, чи привʼязався datasource, чи немає правил,
-#   створених повз репо. Оголошені стелі — у шапці самого режиму. 🔴 Четверта стеля,
+#   не пише): чи всі правила сіли, чи кожен запит іде в наше джерело, чи жодне не на
+#   паузі, чи немає правил, створених повз репо. Оголошені стелі — у шапці самого режиму. 🔴 Четверта стеля,
 #   куплена живим тіком 2026-08-30: --verify НЕ судить, чи ЗБЕРЕЖЕНЕ правило реально
 #   ОБЧИСЛЮЄТЬСЯ Ruler-ом — той приймає й неparsабельний SSE-вираз (валідація запису
 #   слабша за evaluation; 57 правил без `expression:` у threshold-model пройшли POST
@@ -229,7 +229,7 @@ end
 # прогонами будь-який дрейф стеку мовчить так само, як до цього режиму.
 #
 # 🔴 ОГОЛОШЕНА СТЕЛЯ — читай як перелік того, чого цей режим НЕ доводить:
-#  1. Судиться НАЯВНІСТЬ, ПРИВʼЯЗКА і ЗБІГ ІЗ РЕПО, ніколи ПРАВИЛЬНІСТЬ: поріг
+#  1. Судиться НАЯВНІСТЬ, ПРИВʼЯЗКА, ПАУЗА і ЗБІГ ІЗ РЕПО, ніколи ПРАВИЛЬНІСТЬ: поріг
 #     може бути безглуздий, `expr` — про сусідню метрику, `description` — точно
 #     як у репо й водночас хибний по суті. Той самий паритет-⊥-законність, що в
 #     реєстрі метрик (§Guard-craft #74).
@@ -265,14 +265,12 @@ if ARGV.include?("--verify")
   missing = want - live_by_uid.keys
   extra   = live_by_uid.keys - want
 
-  # Плейсхолдер, що доїхав у стек живим, означає рулі, які НІКОЛИ не спрацюють:
-  # запит іде в неіснуючий datasource. Мовчазний клас — у UI воно виглядає як рул.
-  unbound = want.filter_map do |uid|
-    r = live_by_uid[uid]
-    next unless r
-
-    uid if Array(r["data"]).any? { |d| d["datasourceUid"].to_s == PLACEHOLDER }
+  # Два способи не спрацювати НІКОЛИ, не показавши помилки: запит іде не в наше джерело (плейсхолдер, що доїхав
+  # живим, — той самий випадок) або правило на паузі. Поіменно й лише правила IaC: решту назве `extra`.
+  misbound = want.select do |uid|
+    Array(live_by_uid.dig(uid, "data")).any? { |d| d.dig("model", "expr") && d["datasourceUid"] != ds_uid }
   end
+  paused = want.select { |uid| live_by_uid.dig(uid, "isPaused") }
 
   puts "── Grafana ⟷ IaC (read-only) ──"
   puts "  folder «#{FOLDER}»: #{folder ? "є (uid #{folder['uid']})" : 'НЕМАЄ'}"
@@ -317,15 +315,10 @@ if ARGV.include?("--verify")
     puts "     розрізняє це git-історія `deploy/grafana/alerts/`, не цей звіт. Імпорт їх НЕ чіпатиме."
     puts "     Лік — рівно два: завести правило в IaC, або видалити зі стеку руками."
   end
-  # Стеля №1 у дії: «плейсхолдера немає» ще НЕ означає «привʼязано куди треба».
-  # Тому друкуємо ФАКТИЧНИЙ набір джерел живих правил — рішення лишається читачеві.
-  bound = live.flat_map { |r| Array(r["data"]).map { |d| d["datasourceUid"] } }
-              .compact.reject { |u| u == "__expr__" }.tally
-  puts "  джерела живих правил: #{bound.empty? ? '—' : bound.map { |u, n| "#{u}×#{n}" }.join(', ')}"
-  puts "  ⚠ очікуване за автовиявленням: #{ds_uid} — розбіжність означає правила, що не спрацюють НІКОЛИ" \
-    unless bound.empty? || bound.keys == [ ds_uid ]
-  puts "  ✓ плейсхолдер datasource ніде не лишився" if unbound.empty?
-  puts "  ✗ НЕПРИВʼЯЗАНІ (#{unbound.size}): #{unbound.join(', ')} — запит іде в неіснуючий datasource, правило не спрацює НІКОЛИ" unless unbound.empty?
+  puts "  ✓ кожен запит іде в datasource #{ds_uid}" if misbound.empty?
+  puts "  ✗ НЕ ТЕ ДЖЕРЕЛО (#{misbound.size}): #{misbound.join(', ')} — запит іде повз #{ds_uid}, правило не спрацює НІКОЛИ" unless misbound.empty?
+  puts "  ✓ жодне не на паузі" if paused.empty?
+  puts "  ✗ НА ПАУЗІ (#{paused.size}): #{paused.join(', ')} — стек їх не рахує" unless paused.empty?
 
   # 🔴 [S2.4, 2026-09-06] ЧЕТВЕРТА вісь — ТЕКСТ, ЯКИЙ ЧИТАЄ ОПЕРАТОР, і вона додана
   # тому, що її відсутність ВИМІРЯНА, а не уявлена. Ратифікована форма звірки
@@ -431,7 +424,7 @@ if ARGV.include?("--verify")
     expr_drift.each { |d| puts "     · #{d}" }
   end
 
-  drift = !missing.empty? || !unbound.empty? || !bad_interval.empty? || !text_drift.empty? || !extra.empty? || !expr_drift.empty?
+  drift = !missing.empty? || !misbound.empty? || !paused.empty? || !bad_interval.empty? || !text_drift.empty? || !extra.empty? || !expr_drift.empty?
   puts(drift ? "\n✗ розходження — прожени імпорт без `--verify`" : "\n✅ стек у паритеті з IaC (у межах оголошених стель у шапці режиму)")
   exit(drift ? 1 : 0)
 end

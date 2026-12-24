@@ -3,6 +3,8 @@
 
 require "spec_helper"
 require "json"
+require "open3"
+require "socket"
 require "yaml"
 require_relative "../support/repo_root"
 
@@ -53,6 +55,59 @@ RSpec.describe "Grafana alert rules ↔ Prometheus registry consistency" do # ru
     expect(branch).not_to match(/request\(:(post|put|delete|patch)\b/),
       "у гілці `--verify` зʼявився мутуючий виклик — режим оголошений read-only, " \
       "і його ганяють проти живого стека саме на цій підставі."
+  end
+
+  # [S2.4] Денна джоба судить звірку лише за кодом виходу, тож правило, яке не спрацює ніколи, мусить валити саме його.
+  # `import.rb` тут справжній, підставний лише стек: HTTP на loopback, що віддає правила цього ж репозиторію.
+  describe "the --verify exit code over a stack that carries every rule" do
+    let(:groups) { YAML.safe_load(File.read(alerts_file).gsub("${DATASOURCE_UID}", "prom"), aliases: true).fetch("groups") }
+    let(:live)   { groups.flat_map { |group| group.fetch("rules") }.map { |rule| rule.merge("isPaused" => false) } }
+
+    def verify
+      stack = TCPServer.new("127.0.0.1", 0)
+      answering = Thread.new { loop { answer(stack.accept) } }
+      env = { "GRAFANA_URL" => "http://127.0.0.1:#{stack.addr[1]}", "GRAFANA_API_TOKEN" => "stub", "DATASOURCE_UID" => nil }
+      out, status = Open3.capture2e(env, RbConfig.ruby, REPO_ROOT.join("deploy/grafana/import.rb").to_s, "--verify")
+      [ status.exitstatus, out ]
+    ensure
+      answering&.kill
+      stack&.close
+    end
+
+    def answer(client)
+      path = client.gets.split[1]
+      nil until client.gets.to_s.strip.empty?
+      body = JSON.generate(
+        case path
+        when "/api/datasources" then [ { uid: "billing", type: "prometheus" }, { uid: "prom", type: "prometheus", isDefault: true } ]
+        when "/api/folders" then [ { uid: "folder", title: "SilkenNet" } ]
+        when "/api/v1/provisioning/alert-rules" then live
+        else
+          count, unit = groups.find { |group| path.end_with?("/#{group["name"]}") }.fetch("interval").match(/\A(\d+)([ms])\z/).captures
+          { interval: count.to_i * { "s" => 1, "m" => 60 }.fetch(unit) }
+        end
+      )
+      client.write("HTTP/1.1 200 OK\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}")
+      client.close
+    end
+
+    it "is zero when the stack is the repository" do
+      expect(verify).to match([ 0, include("стек у паритеті") ])
+    end
+
+    it "is one, naming the rule, when somebody left it paused" do
+      live.first["isPaused"] = true
+
+      expect(verify).to match([ 1, include(live.first["uid"]) ])
+    end
+
+    [ "billing", "${DATASOURCE_UID}" ].each do |uid|
+      it "is one, naming the rule, when it queries #{uid} instead of our datasource" do
+        live.first["data"].first["datasourceUid"] = uid
+
+        expect(verify).to match([ 1, include(live.first["uid"]) ])
+      end
+    end
   end
 
   # Черговий іде за `runbook_url` і мусить потрапити на дію: доти посилання вело на 05_02, де про
