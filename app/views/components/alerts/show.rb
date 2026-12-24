@@ -58,7 +58,7 @@ module Alerts
     end
 
     def location_point
-      point = @alert.coordinates&.map { |degrees| degrees.to_f.round(5) }
+      point = @alert.coordinates&.map { |degrees| degrees.round(5) }
       return p(class: "text-gaia-text-muted") { t(".location.unknown") } unless point
 
       location_row(@alert.located_device ? t(".location.coordinates") : t(".location.sector_centre")) { plain point.join(", ") }
