@@ -28,7 +28,8 @@ lv:
               evidence_type_is_final: nevar mainīt uz veidu bez foto pierādījuma — līdz ar to nokristu remonta vai uzstādīšanas fotogrāfiju slēdzene; kļūdu labojiet ar jaunu ierakstu
             base:
               attested_record_frozen: Apstiprinātu ierakstu nevar mainīt — kļūdu labojiet ar jaunu ierakstu.
-              decommissioning_is_final: Demontāža jau izņēma koku no flotes, tāpēc šī ieraksta darbību un mērķi mainīt nevar — kļūdu labojiet ar jaunu ierakstu.
+              decommissioning_is_final: 'Demontāžas darbība un mērķis nemainās: ieraksts paskaidro, kāpēc koks izņemts no flotes. Kļūdu paskaidrojiet ar jaunu ierakstu — koku flotē tas neatgriezīs.'
+              decommissioning_needs_new_record: 'Demontāžu iesniedz tikai ar jaunu ierakstu, savā vārdā: tā dažās sekundēs izņem koku no flotes, un to nevar atsaukt.'
             ews_alert_id:
               about_another_target: "— par citu koku vai klasteri; pārbaudiet numuru, citādi ieraksts aizvērtu svešu"
               not_found_in_organization: nav atrasts jūsu organizācijas brīdinājumos

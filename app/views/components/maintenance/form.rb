@@ -66,7 +66,7 @@ module Maintenance
               # обидва роди вжитку стоять в одному літералі, і сплутати їх коштує
               # зламаного сабміту, а не англійського слова.
               f.select :action_type,
-                MaintenanceRecord.action_types.keys.map { |k| [ MaintenanceRecord.action_type_label(k), k ] },
+                offered_action_types.map { |k| [ MaintenanceRecord.action_type_label(k), k ] },
                 { prompt: t(".action_prompt") },
                 class: input_classes, **aria
             end
@@ -258,6 +258,15 @@ module Maintenance
       zone = @site_time_zone || Time.zone
       moment = @record.performed_at || (Time.current if @site_time_zone)
       moment&.in_time_zone(zone)&.strftime(MaintenanceRecord::SITE_TIME_INPUT_FORMAT)
+    end
+
+    # [E.20] «Демонтаж» — лише новим записом (`MaintenanceRecord#decommissioning_is_filed_once`): правка
+    # його не пропонує, бо сервер відмовить. Уже поданий демонтаж свій тип, звісно, показує.
+    def offered_action_types
+      types = MaintenanceRecord.action_types.keys
+      return types if !@editing || @record.action_type_was == "decommissioning"
+
+      types - [ "decommissioning" ]
     end
 
     def performed_at_zone_hint

@@ -462,7 +462,7 @@ RSpec.describe MaintenanceRecord, type: :model do
 
       record.update!(ews_alert: alert)
       record.update!(maintainable: create(:tree, cluster: tree.cluster), ews_alert: nil)
-      record.update!(action_type: :decommissioning)
+      record.update!(action_type: :cleaning)
       expect(EcosystemHealingWorker).to have_received(:perform_async).with(record.id).exactly(4).times
     end
 
@@ -527,9 +527,25 @@ RSpec.describe MaintenanceRecord, type: :model do
   end
 
   # «Демонтаж» дерева виконується за секунди й назад не відкочується. Правка, що переводить його на
-  # інше дерево чи іншу дію, стирала б єдине пояснення, чому перше дерево знято з флоту.
-  describe "a decommissioning of a tree is final" do
+  # інше дерево чи іншу дію, стирала б єдине пояснення, чому перше дерево знято з флоту; а правка, що
+  # СТАВИТЬ його, знімала б живе дерево одним хибним вибором — у чужому записі й під чужим імʼям.
+  describe "a decommissioning is filed once, as a new record" do
     let(:record) { create(:maintenance_record, action_type: :decommissioning) }
+
+    it "refuses turning an existing record into one" do
+      inspection = create(:maintenance_record)
+
+      expect(inspection.update(action_type: :decommissioning)).to be false
+      expect(inspection.errors).to be_of_kind(:base, :decommissioning_needs_new_record)
+    end
+
+    # Шлюз «Демонтажу» не виконує (ARCH.76), тож другі двері — подати на шлюз і перевести на дерево.
+    it "refuses retargeting a gateway's decommissioning to a tree" do
+      on_gateway = create(:maintenance_record, action_type: :decommissioning, maintainable: create(:gateway))
+
+      expect(on_gateway.update(maintainable: create(:tree))).to be false
+      expect(on_gateway.errors).to be_of_kind(:base, :decommissioning_needs_new_record)
+    end
 
     it "refuses changing its target or its action" do
       expect(record.update(maintainable: create(:tree))).to be false
@@ -537,11 +553,8 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(described_class.find(record.id).update(action_type: :inspection)).to be false
     end
 
-    it "still allows correcting everything else, and a decommissioning filed on a gateway" do
-      on_gateway = create(:maintenance_record, action_type: :decommissioning, maintainable: create(:gateway))
-
+    it "still allows correcting everything else" do
       expect(record.update(notes: "The unit went back to the workshop.")).to be true
-      expect(on_gateway.update(maintainable: create(:tree))).to be true
     end
   end
 

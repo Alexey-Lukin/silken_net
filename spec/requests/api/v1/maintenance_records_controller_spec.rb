@@ -1089,6 +1089,39 @@ describe "PATCH /maintenance_records/:id — переведення типу в 
   end
 end
 
+# 🔴 Адмін править нотатку в ЧУЖОМУ огляді й хибно обирає «Демонтаж»: за секунди живе дерево ставало
+# `removed` без вороття, а журнал казав, що зняв його лісник. Форма правки цього типу й не пропонує.
+describe "PATCH /maintenance_records/:id — «Демонтаж» лише новим записом" do
+  let(:admin) { create(:user, :admin, organization: organization) }
+  let(:admin_headers) { { "Authorization" => "Bearer #{admin.generate_token_for(:api_access)}" } }
+  let!(:inspection) do
+    MaintenanceRecord.create!(maintainable: own_tree, user: forester, action_type: :inspection,
+                              performed_at: 1.hour.ago, notes: "Routine inspection of the node.")
+  end
+
+  it "refuses the edit, heals nothing and leaves the tree in the fleet" do
+    allow(EcosystemHealingWorker).to receive(:perform_async) { |id| EcosystemHealingWorker.new.perform(id) }
+
+    patch "/maintenance_records/#{inspection.id}",
+          params: { maintenance_record: { notes: "Reworded by the admin.", action_type: "decommissioning" } },
+          headers: admin_headers, as: :json
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(own_tree.reload.status).to eq("active")
+    expect(inspection.reload.action_type).to eq("inspection")
+  end
+
+  it "does not offer the type on the edit form, and still offers it on the new one" do
+    offered = lambda do |path|
+      get path, headers: admin_headers.merge("Accept" => "text/html")
+      Nokogiri::HTML5(response.body).css("select[name='maintenance_record[action_type]'] option").map { |o| o["value"] }
+    end
+
+    expect(offered.call("/maintenance_records/#{inspection.id}/edit")).not_to include("decommissioning")
+    expect(offered.call("/maintenance_records/new")).to include("decommissioning")
+  end
+end
+
 # [SEC.36-B] `update` пермітить ті самі `maintainable_id`/`ews_alert_id`, що й
 # `create`, а IDOR-гард доти стояв лише в `create`: `set_record` скоупить ЗАПИС,
 # не нову ціль, тож власний запис можна було переприв'язати до чужого дерева

@@ -148,9 +148,11 @@ class MaintenanceRecord < ApplicationRecord
   # Судиться, коли пара міняється: дерево, перенесене згодом, не робить старі записи невиправними.
   validate :alert_is_about_the_target,
            if: -> { ews_alert_id_changed? || maintainable_id_changed? || maintainable_type_changed? }
-  # «Демонтаж» дерева виконується за секунди й відкату не має (`removed`), тож його дія й ціль —
-  # єдине пояснення, чому дерево знято з флоту: помилку в них виправляє новий запис.
-  validate :tree_decommissioning_is_final, on: :update
+  # 🔴 «Демонтаж» дерева виконується за секунди, одною рукою й без вороття (`removed`), тож правкою його
+  # не ставлять: хибний вибір адміна в чужому огляді знімав би живе дерево під імʼям лісника. А дія й
+  # ціль уже поданого — єдине пояснення, чому дерево знято з флоту. Помилку пояснює новий запис; дерево
+  # у флот він не повертає.
+  validate :decommissioning_is_filed_once, on: :update
   # 🔒 [SEC.37, ⚖️ founder 2026-10-24] Засвідчений запис НЕЗМІННИЙ: помилку виправляє
   # НОВИЙ запис, не правка під чужим підписом. Форма fail-closed — перелічено те, що
   # після підпису ще ПИШЕТЬСЯ, тож нова колонка замерзає сама. Писач винятку —
@@ -572,11 +574,15 @@ end
     errors.add(:ews_alert_id, :about_another_target) unless same
   end
 
-  def tree_decommissioning_is_final
-    return unless action_type_was == "decommissioning" && maintainable_type_was == "Tree"
+  # Шлюз «Демонтажу» не виконує (ARCH.76), тож перевести такий запис на дерево — ті самі двері.
+  def decommissioning_is_filed_once
     return unless changed.intersect?(%w[action_type maintainable_type maintainable_id])
 
-    errors.add(:base, :decommissioning_is_final)
+    if action_type_was == "decommissioning" && maintainable_type_was == "Tree"
+      errors.add(:base, :decommissioning_is_final)
+    elsif action_type_decommissioning?
+      errors.add(:base, :decommissioning_needs_new_record)
+    end
   end
 
   # Підпис питають у БАЗИ під замком рядка, а не в памʼяті запиту: правка, що прочитала рядок до
