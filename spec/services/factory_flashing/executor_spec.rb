@@ -135,6 +135,16 @@ RSpec.describe FactoryFlashing::Executor do
           expect(error.message).to include("stderr=Error: expected <hex>, found <hex>")
         }
     end
+
+    # Так CubeProgrammer пише про незбіг verify: по байту ключа за раз.
+    it "masks single key bytes too, not only whole words" do
+      allow(described_class).to receive(:programmer_available?).and_return(true)
+      bad = instance_double(Process::Status, success?: false, exitstatus: 7)
+      allow(Open3).to receive(:capture3).and_return([ "", "Error: Data mismatch found at address 0x0803E004 (byte = 0x4C instead of 0x53)", bad ])
+
+      expect { executor.run([ "STM32_Programmer_CLI -c port=SWD mode=UR -w32 0x0803E000 0x4B45594C" ]) }
+        .to raise_error(described_class::CommandFailedError, /at address <hex> \(byte = <hex> instead of <hex>\)/)
+    end
   end
 
   # The run/execute specs above stub .programmer_available?; these exercise the

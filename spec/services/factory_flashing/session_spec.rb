@@ -202,6 +202,21 @@ end
         service.send(:verify_silicon_uid!)
       }.to raise_error(described_class::WrongBoardError, /не розпарсився/)
     end
+
+    # Сусідній рядок того самого виводу — сторінка ключів чужої плати; у відмову він не йде.
+    it "показує з виводу лише рядок UID" do
+      passport_tree = create(:tree, silicon_uid_hex: "0039002F3138511538323634")
+      read = FactoryFlashing::Executor::Result.new(command: "-r32", status: 0, stderr: "",
+                                                   stdout: "0x1FFF7590 : 0039002F\n0x0803E000 : 4B45594C DEADBEEF\n")
+      live_executor = instance_double(FactoryFlashing::Executor, dry_run?: false, results: [ read ])
+      service = described_class.new(session: make_session(device_uid: passport_tree.did), device: passport_tree,
+                                    executor: live_executor, master_key_source: master_key_source)
+
+      expect { service.send(:verify_silicon_uid!) }.to raise_error(described_class::WrongBoardError) { |error|
+        expect(error.message).to end_with("0x1FFF7590 : 0039002F")
+        expect(error.message).not_to match(/DEADBEEF|4B45594C/)
+      }
+    end
   end
 
   describe "failure recovery" do

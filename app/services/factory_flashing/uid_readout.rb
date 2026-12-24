@@ -26,6 +26,11 @@ module FactoryFlashing
       hex.first(3).map { |w| Integer(w, 16) }
     end
 
+    # Сам рядок UID — для повідомлення про відмову. Решти виводу туди не нести: у ньому Flash плати.
+    def line(stdout)
+      stdout.to_s.gsub(ANSI, "")[/^.*1FFF7590\s*:.*$/i]&.strip
+    end
+
     # [w0, w1, w2] → канонічний 24-hex рядок (форма trees.silicon_uid_hex).
     def uid_hex(words)
       words.map { |w| format("%08X", w) }.join

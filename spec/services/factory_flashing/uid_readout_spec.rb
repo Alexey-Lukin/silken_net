@@ -38,6 +38,16 @@ RSpec.describe FactoryFlashing::UidReadout do
     end
   end
 
+  # У повідомлення про відмову йде лише рядок UID: решта виводу — це Flash плати на джизі.
+  describe ".line" do
+    it "віддає рядок з даними UID, а не шапку читання й не сусідню сторінку ключів" do
+      stdout = "  Address:      : 0x1fff7590\n\e[39;49m0x1FFF7590 : 0039002F 31385115\n0x0803E000 : 4B45594C\n"
+
+      expect(described_class.line(stdout)).to eq("0x1FFF7590 : 0039002F 31385115")
+      expect(described_class.line("0x0803E000 : 4B45594C")).to be_nil
+    end
+  end
+
   describe ".key_page_word" do
     it "читає перше слово сторінки ключів і крізь кольорові коди CLI" do
       expect(described_class.key_page_word("0x0803E000 : FFFFFFFF")).to eq(0xFFFFFFFF)

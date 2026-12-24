@@ -315,7 +315,7 @@ module FactoryFlashing
       if words.nil?
         raise WrongBoardError,
               "UID-read не розпарсився — запис заборонено (bench: звір формат " \
-              "`-r32`-виводу, RUNBOOK 1.3): …#{stdout.to_s.strip.last(120)}"
+              "`-r32`-виводу, RUNBOOK 1.3): #{UidReadout.line(stdout) || 'рядка 0x1FFF7590 у виводі немає'}"
       end
 
       board_uid = UidReadout.uid_hex(words)
