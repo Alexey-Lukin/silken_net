@@ -171,7 +171,9 @@ module AccountSecurity
         h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted mb-4") { t(".data_export.heading") }
         p(class: "text-tiny text-gaia-text-muted mb-4") { t(".data_export.hint") }
 
-        a(href: account_security_data_export_path,
+        # Відповідь — файл, а не сторінка: Turbo збирав би його сам, викидав і просив браузер удруге. ⛔ Не `download`:
+        # на протухлій сесії той мовчить, а так браузер показує вхід.
+        a(href: account_security_data_export_path, data: { turbo: "false" },
           class: "inline-block text-mini text-gaia-primary-strong uppercase tracking-widest hover:text-gaia-text-strong transition-colors border border-gaia-border-strong px-3 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong") do
           t(".data_export.button")
         end
