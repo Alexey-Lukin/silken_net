@@ -629,6 +629,13 @@ class EwsAlert < ApplicationRecord
     Gateway.find_by(uid: uid) if uid.present?
   end
 
+  # Коли це СТАЛОСЬ, а не коли ми записали: пожежа несе час ПРИЙОМУ кадру (`crossed_at`), решта — народження рядка. Від
+  # нього лічить вікна аварійний протокол, його ж друкує лист. `symbolize_keys` — до першого читання з бази ключі символьні.
+  def occurred_at
+    crossed_at = message_params.to_h.symbolize_keys[:crossed_at]
+    crossed_at ? Time.zone.iso8601(crossed_at) : created_at
+  end
+
   # Тривога каже «Королеви не чути», і це досі правда. Шлюзу вже немає → питання зняте, і тривога
   # закривається як звичайна.
   def queen_still_silent?
@@ -638,13 +645,10 @@ class EwsAlert < ApplicationRecord
     gateway.present? && !gateway.online?
   end
 
-  # Пожежа — подія: робота, виконана ДО неї, її не гасила. Мить — останній перетин порога (`crossed_at`
-  # повторної тривоги, той самий рядок) або поява тривоги; до хвилини — точніше поля «Виконано о» не буває.
+  # Пожежа — подія: робота, виконана ДО неї, її не гасила. Мить — `occurred_at` (повторна тривога рухає її в тому
+  # самому рядку); до хвилини — точніше поля «Виконано о» не буває.
   def fire_started_after?(moment)
-    return false unless alert_type_fire_detected?
-
-    crossed_at = message_params["crossed_at"]
-    (crossed_at ? Time.zone.iso8601(crossed_at) : created_at).beginning_of_minute > moment
+    alert_type_fire_detected? && occurred_at.beginning_of_minute > moment
   end
 
   # Чи потребує цей інцидент негайного втручання актуаторів?

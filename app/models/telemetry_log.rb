@@ -181,12 +181,17 @@ class TelemetryLog < ApplicationRecord
     previous != reset_cause
   end
 
-  # Гарячий кадр на дереві з відкритою пожежною тривогою: той самий вогонь чи новий ПЕРЕТИН порога? Судить попередній
-  # кадр із ВИМІРЯНОЮ температурою; немає його у вікні — теж перетин: помилка в цей бік коштує зайвого листа, в інший — тиші.
-  def temperature_crossed_since_previous_frame?(limit)
-    previous = TelemetryLog.where(tree_id: tree_id, created_at: (created_at - PREVIOUS_FRAME_WINDOW)...created_at)
-                           .where.not(temperature_c: nil).order(created_at: :desc).pick(:temperature_c)
-    previous.nil? || previous < limit
+  # Гарячий кадр на дереві з відкритою пожежною тривогою: той самий вогонь чи новий? Новий — якщо відтоді, як про
+  # старий сказали, був ВИМІРЯНИЙ кадр, холодніший за поріг, або дві доби не виміряли нічого: помилка в цей бік коштує
+  # зайвого листа, в інший — тиші. 🔴 Судимо стан від оголошення, а не перехід від попереднього кадру: перехід дає ОДНУ
+  # спробу, і збій бази саме на ньому лишав новий вогонь без листа й сирени до кінця горіння — наступний кадр був уже
+  # гарячим після гарячого. ⚠️ `announced_at` — годинник ОБРОБКИ: мітка рядка — його вставка, часу прийому він не несе.
+  def heat_interrupted_since?(announced_at, limit)
+    measured = TelemetryLog.where(tree_id: tree_id, created_at: announced_at..created_at).where.not(temperature_c: nil)
+    return true if measured.where(temperature_c: ...limit).exists?
+
+    [ announced_at, *measured.order(:created_at).pluck(:created_at) ]
+      .each_cons(2).any? { |earlier, later| later - earlier > PREVIOUS_FRAME_WINDOW }
   end
 
   # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::

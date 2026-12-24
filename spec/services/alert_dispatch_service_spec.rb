@@ -512,7 +512,7 @@ end
   end
 
   # 🔴 Дедуп міряє СТАН, а пожежа — подія: тривога, яку взяли й не закрили місяць тому, ковтала новий вогонь на тому ж
-  # дереві — ні листа, ні сирени. Рядки справжні: перетин читає попередній кадр із БД.
+  # дереві — ні листа, ні сирени. Рядки справжні: чи вогонь новий, судять кадри з БД.
   describe "a new fire on a tree whose old fire alert is still open" do
     let!(:old_fire) do
       create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: 30.days.ago, notification_pending: false)
@@ -534,6 +534,7 @@ end
     end
 
     it "treats continuous burning as the same fire" do
+      old_fire.update_columns(created_at: 3.hours.ago)
       frame(78, at: 1.hour.ago)
 
       described_class.analyze_and_trigger!(frame(80))
@@ -544,6 +545,7 @@ end
 
     # Кадр без вимірюваної температури (сентинел, паніка) вогню не гасить: суддя — останній ВИМІРЯНИЙ.
     it "looks past a frame that did not measure the temperature" do
+      old_fire.update_columns(created_at: 3.hours.ago)
       frame(78, at: 2.hours.ago)
       frame(nil, at: 1.hour.ago)
 
@@ -560,6 +562,64 @@ end
       expect(EmergencyResponseService).to have_received(:call).with(old_fire).once
     end
 
+    # 🔴 Новий вогонь мав ОДНУ спробу: блимнула база на самому перетині — і наступний кадр був уже «гарячим після
+    # гарячого». Судимо стан від останнього оголошення, тож не сказане повторить перший же гарячий кадр.
+    describe "when the crossing itself could not be announced" do
+      before { frame(20, at: 1.hour.ago) }
+
+      def next_hot_frame
+        travel(6.minutes) { described_class.analyze_and_trigger!(frame(81, at: Time.current)) } # тиша типу — 5 хв
+      end
+
+      it "announces it on the next hot frame after the database blinked on the record" do
+        blinking = true
+        allow_any_instance_of(EwsAlert).to receive(:save!).and_wrap_original do |original, *args|
+          blinking ? raise(ActiveRecord::ConnectionNotEstablished, "blink") : original.call(*args)
+        end
+        expect { described_class.analyze_and_trigger!(frame(78)) }.to raise_error(ActiveRecord::ConnectionNotEstablished)
+
+        blinking = false
+        next_hot_frame
+
+        expect(old_fire.reload.message_key).to eq("fire_recurred")
+        expect(AlertNotificationWorker).to have_received(:perform_async).with(old_fire.id).once
+      end
+
+      # «Сказано» пишеться останнім: інакше вогонь лишився б оголошеним, а сирени не замовив би вже ніхто.
+      it "asks for the siren again when the protocol itself fell" do
+        calls = 0
+        allow(EmergencyResponseService).to receive(:call) { raise "protocol down" if (calls += 1) == 1 }
+        expect { described_class.analyze_and_trigger!(frame(78)) }.to raise_error("protocol down")
+        expect(old_fire.reload.message_key).to eq("fire_detected")
+
+        next_hot_frame
+
+        expect(calls).to eq(2)
+        expect(old_fire.reload.message_key).to eq("fire_recurred")
+      end
+    end
+
+    it "does not repeat a fire it has already announced, however late its cold frame is" do
+      frame(20, at: 1.hour.ago)
+      described_class.analyze_and_trigger!(frame(78), received_at: 3.hours.ago) # прийнято раніше за холодний рядок
+
+      travel(6.minutes) { described_class.analyze_and_trigger!(frame(81, at: Time.current)) }
+
+      expect(EmergencyResponseService).to have_received(:call).once
+    end
+
+    # Липневу тривогу взяв один, а горить у серпні: колеги бачили б чужого виконавця, а `claim!` діставав би 409.
+    it "takes the old assignee off — the new fire has not been claimed by anyone" do
+      july = create(:user, :forester, organization: cluster.organization)
+      old_fire.claim!(july)
+      frame(20, at: 1.hour.ago)
+
+      described_class.analyze_and_trigger!(frame(78))
+
+      expect(old_fire.reload).to have_attributes(assigned_to_id: nil, assigned_at: nil)
+      expect(old_fire.claim!(create(:user, :forester, organization: cluster.organization))).to be(true)
+    end
+
     # Протокол важить більше за лист: відмова Redis сирени не забирає, а мітка лишає лист свіпові.
     it "issues the protocol even when Redis refuses the notification, and leaves the letter to the sweep" do
       frame(20, at: 1.hour.ago)
@@ -569,6 +629,37 @@ end
 
       expect(EmergencyResponseService).to have_received(:call).with(old_fire).once
       expect(old_fire.reload.notification_pending).to be(true)
+    end
+  end
+
+  # 🔴 Батч, що перечекав відмову бази, датував вогонь часом обробки: лист казав «07:05» замість «02:30», а протокол
+  # лічив від того своє вікно. Час події — прийом.
+  describe "when the frame waited for the database" do
+    let(:received_at) { Time.current.change(usec: 0) - 4.hours }
+
+    def hot_frame = create(:telemetry_log, tree: tree, temperature_c: 78)
+
+    it "dates a first fire by the moment its batch was received" do
+      described_class.analyze_and_trigger!(hot_frame, received_at: received_at)
+
+      expect(tree.ews_alerts.alert_type_fire_detected.sole.occurred_at).to eq(received_at)
+    end
+
+    it "dates a recurring fire the same way" do
+      old_fire = create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: 30.days.ago)
+
+      described_class.analyze_and_trigger!(hot_frame, received_at: received_at)
+
+      expect(old_fire.reload).to have_attributes(message_key: "fire_recurred", occurred_at: received_at)
+    end
+
+    it "hands the protocol an alert that already knows that moment" do
+      seen = nil
+      allow(EmergencyResponseService).to receive(:call) { |alert| seen = alert.occurred_at }
+
+      described_class.analyze_and_trigger!(hot_frame, received_at: received_at)
+
+      expect(seen).to eq(received_at)
     end
   end
 

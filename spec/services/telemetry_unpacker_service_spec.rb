@@ -303,7 +303,17 @@ end
 
     # [FW.65] ECB-шлях подає ширину свого дроту — 14 біт contract-id.
     expect(AlertDispatchService).to have_received(:analyze_and_trigger!)
-      .with(an_instance_of(TelemetryLog), fw_report_id_mask: TelemetryLog::FW_REPORT_ID_MASK)
+      .with(an_instance_of(TelemetryLog), fw_report_id_mask: TelemetryLog::FW_REPORT_ID_MASK, received_at: nil)
+  end
+
+  # Без цього батч, що перечекав відмову бази, датував би пожежу часом обробки, і протокол лічив би від нього вікно.
+  it "hands the alerting service the moment the batch was received" do
+    received_at = 3.hours.ago
+
+    described_class.call(build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3), received_at: received_at)
+
+    expect(AlertDispatchService).to have_received(:analyze_and_trigger!)
+      .with(an_instance_of(TelemetryLog), hash_including(received_at: received_at))
   end
 
   context "when transaction rolls back (P1-7 phantom job prevention)" do
@@ -2090,7 +2100,7 @@ end
       # Сервіс алертів у цьому файлі застаблено (рядок 28), тож тут пінимо ДОСТАВКУ ширини;
       # рендер «N (mod 128)» тримає alert_dispatch_service_spec.
       expect(AlertDispatchService).to have_received(:analyze_and_trigger!)
-        .with(an_instance_of(TelemetryLog), fw_report_id_mask: TelemetryLog::FW_REPORT_CCM_ID_MASK)
+        .with(an_instance_of(TelemetryLog), hash_including(fw_report_id_mask: TelemetryLog::FW_REPORT_CCM_ID_MASK))
     end
 
     it "rejects a replayed frame counter for the same DID" do

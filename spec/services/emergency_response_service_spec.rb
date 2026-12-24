@@ -95,7 +95,7 @@ RSpec.describe EmergencyResponseService do
       alert = create(:ews_alert, :drought, cluster: cluster, tree: tree)
       expect {
         described_class.send(:dispatch_commands, [], "OPEN_VALVE",
-                             duration: 3600, relevance: 1.hour, alert: alert, waiting: {})
+                             duration: 3600, deadline: 1.hour.from_now, alert: alert, waiting: {})
       }.not_to change(ActuatorCommand, :count)
     end
   end
@@ -492,13 +492,32 @@ RSpec.describe EmergencyResponseService do
       it "warns again on the next fire instead of hiding behind the first warning" do
         create(:actuator, :fire_siren, gateway: gateway, state: :idle)
         first = create(:ews_alert, :fire, cluster: cluster, tree: tree)
-        second = create(:ews_alert, :fire, cluster: cluster, tree: create(:tree, cluster: cluster))
+        second = nil
 
         described_class.call(first)
-        travel_to(16.minutes.from_now) { described_class.call(second) }
+        travel_to(16.minutes.from_now) do
+          second = create(:ews_alert, :fire, cluster: cluster, tree: create(:tree, cluster: cluster))
+          described_class.call(second)
+        end
 
         warnings = EwsAlert.alert_type_emergency_response_undeliverable.where(message_key: "emergency_response_too_slow")
         expect(warnings.map { _1.message_params["ews_alert_id"] }).to contain_exactly(first.id, second.id)
+      end
+
+      # 🔴 Друга пожежа того самого дерева йде ТИМ САМИМ рядком, тож id тривоги події не називає: липневе
+      # попередження глушило серпневе.
+      it "warns again when the same alert row carries a new fire" do
+        create(:actuator, :fire_siren, gateway: gateway, state: :idle)
+        fire = create(:ews_alert, :fire, cluster: cluster, tree: tree)
+        described_class.call(fire)
+
+        travel_to(16.minutes.from_now) do
+          fire.update!(message_key: "fire_recurred", message_params: fire.message_params.merge(crossed_at: Time.current.utc.iso8601))
+          described_class.call(fire)
+        end
+
+        warnings = EwsAlert.alert_type_emergency_response_undeliverable.where(message_key: "emergency_response_too_slow")
+        expect(warnings.map { _1.message_params["ews_alert_id"] }).to eq([ fire.id, fire.id ])
       end
 
       # «Поставлено в чергу» пишеться ПІСЛЯ запису: збій `insert_all` не сміє лишити
@@ -605,6 +624,59 @@ RSpec.describe EmergencyResponseService do
       expect { fire! }.to change { ActuatorCommand.where(actuator: siren).where.not(ews_alert_id: nil).count }.by(1)
       drought = create(:ews_alert, :drought, cluster: cluster, tree: tree)
       expect { described_class.call(drought) }.to change { ActuatorCommand.where(ews_alert: drought).count }.by(2)
+    end
+  end
+
+  # =========================================================================
+  # [ARCH.59 · ⚖️ 2026-08-20] Вікно релевантності лічиться від події, а не від запису наказу
+  # =========================================================================
+  describe "a fire whose frame waited for the database" do
+    let!(:siren) { create(:actuator, :fire_siren, gateway: gateway, state: :idle) }
+    let!(:valve) { create(:actuator, :water_valve, gateway: gateway, state: :idle) }
+    let(:too_late) { EwsAlert.where(message_key: "emergency_response_too_late") }
+
+    def fire!(received_at)
+      described_class.call(create(:ews_alert, :fire, cluster: cluster, tree: create(:tree, cluster: cluster),
+                                                     message_params: { crossed_at: received_at.utc.iso8601 }))
+    end
+
+    # 🔴 Доти сирена вмикалась «зараз», за години після вогню, і поливали теж від «зараз».
+    it "does not order the step whose window has passed, says so, and orders the rest until ITS end" do
+      received_at = 90.minutes.ago
+      fire!(received_at)
+
+      expect(ActuatorCommand.where(actuator: siren)).to be_empty
+      expect(too_late.sole).to have_attributes(severity: "critical", alert_type: "emergency_response_undeliverable")
+      expect(too_late.sole.message_params).to include("device_type" => "fire_siren", "late_min" => 90, "relevance_min" => 15)
+      I18n.with_locale(:uk) { expect(too_late.sole.message).to include("НЕ замовлено", "90 хв", "15 хв") }
+
+      expect(ActuatorCommand.where(actuator: valve).pluck(:expires_at)).to all(be_within(2.seconds).of(received_at + 2.hours))
+    end
+
+    # Гарантію теж міряють залишком: пів години до кінця вікна проти години до poll-а.
+    it "warns about delivery by what is left of the window" do
+      fire!(90.minutes.ago)
+
+      warning = EwsAlert.where(message_key: "emergency_response_too_slow").sole
+      expect(warning.message_params).to include("actuator_id" => valve.id, "relevance_min" => 30)
+    end
+
+    it "tells once per hour of the event, however many trees burned in it" do
+      hour = 5.hours.ago.beginning_of_hour
+      [ hour + 5.minutes, hour + 25.minutes, hour + 45.minutes ].each { |received_at| fire!(received_at) }
+
+      expect(too_late.map { _1.message_params["device_type"] }).to contain_exactly("fire_siren", "water_valve")
+
+      fire!(hour + 65.minutes)
+
+      expect(too_late.count).to eq(4)
+    end
+
+    # Черга не за порядком: старіша подія, оброблена пізніше, вже замовленого кроку не вкорочує.
+    it "never shortens a waiting step" do
+      fire!(Time.current)
+
+      expect { fire!(10.minutes.ago) }.not_to change { ActuatorCommand.order(:id).pluck(:expires_at) }
     end
   end
 

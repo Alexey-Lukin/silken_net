@@ -79,6 +79,14 @@ RSpec.describe AlertMailer, type: :mailer do
         expect(text).not_to match(/T\d\d:|\dZ|UTC/)
       end
 
+      # Стара тривога, під якою загорілось удруге, датована місяцем раніше, а пізно оброблений кадр — годинами пізніше.
+      it "dates a fire by its own moment, not by the moment the row was written" do
+        fire = create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: Time.utc(2026, 7, 1, 9, 0),
+                                         message_params: { temperature_c: 78, fire_limit: 60, crossed_at: "2026-08-20T23:30:00Z" })
+
+        expect(described_class.with(alert: fire).critical_notification.body.decoded).to include("Time: 21.08.2026 02:30 EEST")
+      end
+
       # ⚖️ 2026-12-01 «платформу-як-послугу» знято з місії, тож підпис її не обіцяє.
       it "signs with the name alone" do
         expect(body.lines.map(&:strip).reject(&:empty?).last).to eq("Silken Net")

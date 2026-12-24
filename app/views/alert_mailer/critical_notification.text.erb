@@ -5,7 +5,7 @@
     (`04_04 §12.14`).
     Адресат — `billing_email`, за яким акаунта може не бути, тож лист сам каже, ЩО горить
     і де: вузол, координати, посилання. Центр кластера має власний підпис — видати його за
-    місце дерева означало б послати людей не туди. Час — у зоні ДІЛЯНКИ [SEC.37]. -%>
+    місце дерева означало б послати людей не туди. Час — події, не рядка (`occurred_at`), у зоні ДІЛЯНКИ [SEC.37]. -%>
 <%= t(".heading") %>
 
 <%= t(".type", value: TreeChronicle::TextFormatter.alert_title(@alert)) %>
@@ -21,7 +21,7 @@
 <% end -%>
 <% end -%>
 <%= t(".message", value: @alert.message) %>
-<%= t(".time", value: SilkenNet::MomentLabel.call(@alert.created_at, zone: @cluster.time_zone)) %>
+<%= t(".time", value: SilkenNet::MomentLabel.call(@alert.occurred_at, zone: @cluster.time_zone)) %>
 <%= t(".link", value: alert_url(@alert)) %>
 
 ---

@@ -76,6 +76,14 @@ class EmergencyResponseService
     waiting = waiting_orders(cluster_actuators, ews_alert)
 
     protocol.each do |step|
+      # Вікно релевантності лічимо від ПОДІЇ, не від запису наказу (прочитання машини, `04_02 §7`): кадр, що перечекав
+      # відмову бази, вмикав би сирену через години після вогню.
+      deadline = ews_alert.occurred_at + step[:relevance]
+      if deadline.past?
+        report_step_too_late(ews_alert, step)
+        next
+      end
+
       serving = by_device_type.fetch(step[:device_type], [])
 
       # 🔴 [ARCH.75] Крок без жодного придатного актуатора — це НЕ-ДІЯ, і вона мусить
@@ -91,7 +99,7 @@ class EmergencyResponseService
 
       dispatch_commands(
         serving, step[:payload],
-        duration: step[:duration], relevance: step[:relevance], alert: ews_alert, waiting: waiting
+        duration: step[:duration], deadline: deadline, alert: ews_alert, waiting: waiting
       )
     end
   end
@@ -138,7 +146,7 @@ class EmergencyResponseService
   private_class_method def self.fit?(actuator) = actuator.idle? || actuator.active?
   private_class_method def self.available?(actuator) = fit?(actuator) && actuator.gateway.reachable?
 
-  private_class_method def self.dispatch_commands(actuators, command_code, duration:, relevance:, alert:, waiting:)
+  private_class_method def self.dispatch_commands(actuators, command_code, duration:, deadline:, alert:, waiting:)
     return if actuators.empty?
 
     # Розбиваємо тривалість на серії по `ActuatorCommand::MAX_DURATION_S` —
@@ -151,7 +159,7 @@ class EmergencyResponseService
     # кластеру, які доставку витримують, свої накази отримують.
     deliverable = actuators.select { |actuator| deliverable?(actuator, chunks.max, alert) }
     # Кому цей самий крок уже чекає в черзі, копії не пишемо — ПІСЛЯ `deliverable?`, щоб відмова лишала слід.
-    deliverable = deliverable.reject { |a| renewed?(waiting.fetch([ a.id, command_code ], []), chunks.size, relevance) }
+    deliverable = deliverable.reject { |a| renewed?(waiting.fetch([ a.id, command_code ], []), chunks.size, deadline) }
     return if deliverable.empty?
 
     now = Time.current
@@ -174,8 +182,8 @@ class EmergencyResponseService
           idempotency_token: SecureRandom.uuid,
           # 🚦 Priority: EWS-команди завжди high (критичне реагування)
           priority: ActuatorCommand.priorities[:high],
-          # ⏱️ TTL = вікно релевантності кроку (див. PROTOCOLS)
-          expires_at: now + relevance,
+          # ⏱️ TTL = кінець вікна релевантності кроку, від події (див. PROTOCOLS)
+          expires_at: deadline,
           # 📈 Денормалізація organization_id
           organization_id: org_id,
           created_at: now,
@@ -195,13 +203,13 @@ class EmergencyResponseService
       return
     end
 
-    warn_if_not_guaranteed(deliverable, relevance, alert)
+    warn_if_not_guaranteed(deliverable, deadline - now, alert)
   end
 
   # [ARCH.75] Одна пожежа — багато дерев: тривога народжується на кожне, а сирена й клапан ті самі. Доки ВЕСЬ
   # цей крок ще чекає в черзі шлюзу, копія фізично нічого не додає (Королева бере ≤ 3 накази за флаш, решта
   # протухає), зате множить на дерева критичні «запізно» й «протухло» і ставить сирену наступної хвилі за
-  # сотнею живих наказів клапана. Тож крок не дублюємо, а ПОДОВЖУЄМО: `expires_at` — до вікна нового дерева,
+  # сотнею живих наказів клапана. Тож крок не дублюємо, а ПОДОВЖУЄМО: `expires_at` — до пізнішого з двох вікон,
   # рівно доти жила б і копія. Тут — одним запитом на весь протокол: `{ [actuator_id, payload] => [id, …] }`.
   #
   # ⛔ Умова — весь крок (накази в черзі ≥ чанків кроку), а не «є хоч один»: щойно Королева почала його забирати, нове
@@ -220,12 +228,11 @@ class EmergencyResponseService
 
   # Судить за ПОДОВЖЕНИМИ рядками, не за прочитаними: наказ, що між читанням і записом протух чи доїхав, кроку вже
   # не тримає, і дерево дістає власний — інакше пожежа в цю мить лишилась би без сирени.
-  private_class_method def self.renewed?(command_ids, step_size, relevance)
+  private_class_method def self.renewed?(command_ids, step_size, deadline)
     return false if command_ids.size < step_size
 
-    now = Time.current
     ActuatorCommand.live_pending.where(id: command_ids)
-                   .update_all(expires_at: now + relevance, updated_at: now) >= step_size
+                   .update_all([ "expires_at = GREATEST(expires_at, ?), updated_at = ?", deadline, Time.current ]) >= step_size
   end
 
   # [ARCH.75] Дві причини ВІДМОВИ конкретному пристрою, і кожна зупиняє запис:
@@ -286,13 +293,14 @@ class EmergencyResponseService
   #     фактичне протухання звітує `report_expired`. ⚠️ Стеля: за таймерного режиму наказ із
   #     k ≥ 7 протухає при вікні 2 год ПЕВНО (третій флаш > 7 200 с), а не в гіршому разі —
   #     Rails режиму шлюзу не знає (кеш-флаш великого кластера приходить раніше).
-  private_class_method def self.warn_if_not_guaranteed(actuators, relevance, alert)
-    return if Downlink::PendingQueueService.reachable_within?(relevance)
+  #     `window` — скільки вікна ЛИШИЛОСЬ: у події, обробленої із запізненням, воно вже коротше.
+  private_class_method def self.warn_if_not_guaranteed(actuators, window, alert)
+    return if Downlink::PendingQueueService.reachable_within?(window)
 
     cadence_min = (Downlink::PendingQueueService::WORST_CASE_POLL_INTERVAL_S / 60.0).round
     actuators.each do |actuator|
       report_undeliverable(alert, actuator, "emergency_response_too_slow", per_event: true,
-                           relevance_min: (relevance.to_i / 60.0).round, cadence_min: cadence_min)
+                           relevance_min: (window / 60.0).round, cadence_min: cadence_min)
     end
   end
 
@@ -302,11 +310,12 @@ class EmergencyResponseService
   # на одному пристрої є двома різними фактами й обидва мусять бути видні.
   # `actuator_id` у тексті не інтерполюється — він тут ключ ідентичності, не вимір.
   # `per_event:` — для ФАКТІВ і ПОПЕРЕДЖЕНЬ однієї тривоги (протухання, «не гарантовано»):
-  # дедуп ще й по `ews_alert_id`, бо відмова за стелею — стан пристрою, а ці сліди — про
-  # подію, і стоячий алерт першої пожежі глушив би другу (адверсарне рев'ю 2026-09-27).
+  # дедуп ще й по ПОДІЇ, бо відмова за стелею — стан пристрою, а ці сліди — про подію, і
+  # стоячий алерт першої пожежі глушив би другу (адверсарне рев'ю 2026-09-27). Подія — тривога
+  # ПЛЮС її час: друга пожежа того самого дерева йде тим самим рядком (`fire_recurred`).
   private_class_method def self.report_undeliverable(alert, actuator, key, per_event: false, **measurements)
     dedup = { actuator_id: actuator.id }
-    dedup[:ews_alert_id] = alert.id if per_event
+    dedup = { **dedup, ews_alert_id: alert.id, occurred_at: alert.occurred_at.utc.iso8601 } if per_event
     record_undeliverable(alert, key, dedup: dedup,
                                      params: { name: actuator.name, endpoint: actuator.endpoint, **measurements })
   end
@@ -344,7 +353,18 @@ class EmergencyResponseService
     )
   end
 
-  # Один писач на обидві осі дедупу (актуатор ⊥ тип пристрою) — щоб rescue-межа,
+  # [ARCH.59] Вікно кроку минуло, доки кадр чекав обробки. Свій ключ, бо наявні тут неправдиві: `too_slow` каже
+  # «поставлено в чергу», `expired` — «протермінувався в черзі шлюзу», а наказу не було зовсім. Дедуп — тип пристрою і
+  # ГОДИНА події: тривога народжується на кожне дерево, а крок на всіх один.
+  private_class_method def self.report_step_too_late(alert, step)
+    record_undeliverable(
+      alert, "emergency_response_too_late",
+      dedup: { device_type: step[:device_type], occurred_hour: alert.occurred_at.utc.strftime("%Y-%m-%dT%H") },
+      params: { late_min: ((Time.current - alert.occurred_at) / 60.0).round, relevance_min: step[:relevance].in_minutes.to_i }
+    )
+  end
+
+  # Один писач на всі осі дедупу (актуатор ⊥ тип пристрою) — щоб rescue-межа,
   # куплена виміром нижче, існувала в ОДНОМУ екземплярі, а не копіювалась разом
   # із кожним новим родом не-дії.
   private_class_method def self.record_undeliverable(alert, key, dedup:, params:)
@@ -370,9 +390,9 @@ class EmergencyResponseService
     Rails.logger.error "🛑 [ARCH.75] Алерт про недоставну відповідь не створено або не поставлено в чергу: #{e.message}"
   end
 
-  # Дедуп — набір полів, бо осей три: `actuator_id` (відмова конкретному пристрою) ⊥
-  # `device_type` (крок, який нема кому виконати) ⊥ `actuator_id` + `ews_alert_id` (факт чи
-  # попередження ОДНІЄЇ тривоги). Імʼя кожного поля йде bind-параметром у сам оператор
+  # Дедуп — набір полів, бо осі різні: `actuator_id` (відмова конкретному пристрою) ⊥
+  # `device_type` (крок, який нема кому виконати) ⊥ `actuator_id` + `ews_alert_id` + `occurred_at` (факт чи
+  # попередження ОДНІЄЇ події) ⊥ `device_type` + `occurred_hour` (крок, що спізнився). Імʼя кожного поля йде bind-параметром у сам оператор
   # `->>`, тож нова вісь не приносить ані другого запиту, ані склеєного SQL.
   private_class_method def self.undeliverable_alert_exists?(cluster_id, key, dedup)
     dedup.reduce(EwsAlert.unresolved.alert_type_emergency_response_undeliverable

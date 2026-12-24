@@ -14,7 +14,8 @@ class AlertDispatchService
 
   # `fw_report_id_mask` — ширина contract-id на дроті ери запису (TelemetryUnpackerService): на CCM
   # це лише залишок за модулем 128, і алерт мусить так його й назвати (FW.65).
-  def self.analyze_and_trigger!(telemetry_log, fw_report_id_mask: TelemetryLog::FW_REPORT_ID_MASK)
+  # `received_at` — момент ПРИЙОМУ батча; без нього (bench/HIL) — «зараз».
+  def self.analyze_and_trigger!(telemetry_log, fw_report_id_mask: TelemetryLog::FW_REPORT_ID_MASK, received_at: nil)
     tree = telemetry_log.tree
     cluster = tree.cluster
     family = tree.tree_family
@@ -96,12 +97,15 @@ class AlertDispatchService
     # [ARCH.102] Температури, якої не міряли (NULL panic-рядка), вогонь не судить —
     # і саме тому panic-кадр доходить до свого лог-рядка нижче.
     if telemetry_log.temperature_c && telemetry_log.temperature_c >= fire_limit
+      # Час ПРИЙОМУ, не обробки: батч, що перечекав відмову бази, інакше датував би вогонь годинами пізніше, а
+      # протокол лічив би від тієї мітки свої вікна (`EwsAlert#occurred_at`).
+      heat = { temperature_c: telemetry_log.temperature_c, fire_limit: fire_limit,
+               crossed_at: (received_at || Time.current).utc.iso8601 }
       create_and_dispatch_alert!(
         cluster: cluster, tree: tree,
         alert_type: :fire_detected,
-        message_key: "fire_detected",
-        message_params: { temperature_c: telemetry_log.temperature_c, fire_limit: fire_limit },
-        on_duplicate: -> { repeat_fire_alarm!(telemetry_log, fire_limit) }
+        message_key: "fire_detected", message_params: heat,
+        on_duplicate: -> { repeat_fire_alarm!(telemetry_log, heat) }
       )
       return
     end
@@ -272,19 +276,23 @@ class AlertDispatchService
   # 🔴 Пожежа — подія, а не стан: липнева тривога, яку взяли й не закрили, ковтала серпневий вогонь на тому ж дереві —
   # ні листа, ні сирени, ні сліду вище за info. Другого рядка бути не може (один активний на вузол), а закрити старий —
   # справа людини, тож рядок каже про НОВИЙ перетин, а протокол і сповіщення йдуть удруге. Безперервне горіння — дубль.
+  # Взяв стару тривогу один, а горить удруге — виконавця знімаємо: нову ще не взяв ніхто.
   # ⚠️ Ціна: капсула, що коливається довкола порога, кличе на кожному перетині — рівно як і без відкритої тривоги.
-  private_class_method def self.repeat_fire_alarm!(telemetry_log, fire_limit)
-    return unless telemetry_log.temperature_crossed_since_previous_frame?(fire_limit)
-
+  private_class_method def self.repeat_fire_alarm!(telemetry_log, heat)
     tree = telemetry_log.tree
     tree.ews_alerts.status_active.alert_type_fire_detected.find_each do |alert|
-      # Мітка — ДО протоколу: якщо Redis відмовить нижче, лист дожене `AlertNotificationSweepWorker`.
-      alert.update!(message_key: "fire_recurred", notification_pending: true,
-                    message_params: { temperature_c: telemetry_log.temperature_c, fire_limit: fire_limit,
-                                      crossed_at: telemetry_log.created_at.utc.iso8601 })
+      announced_at = alert.message_params["announced_at"]&.then { |iso| Time.zone.iso8601(iso) } || alert.created_at
+      next unless telemetry_log.heat_interrupted_since?(announced_at, heat[:fire_limit])
+
       Rails.logger.warn "🔥 [EWS ALERT] fire_detected | #{tree.did}: новий перетин порога при незакритій тривозі " \
                         "##{alert.id} — протокол і сповіщення йдуть удруге."
+      alert.assign_attributes(message_key: "fire_recurred", notification_pending: true, assigned_to_id: nil, assigned_at: nil,
+                              message_params: { **heat, announced_at: Time.current.utc.iso8601(6) })
+      # 🔴 Порядок несучий: «сказано» пишемо ОСТАННІМ. Впало щось раніше — наступний гарячий кадр повторить усе, і
+      # протокол копії не напише (`renewed?`); навпаки збій між записом і протоколом лишив би вогонь без сирени. Лист
+      # після запису вже не губиться: мітку `notification_pending` дожене `AlertNotificationSweepWorker`.
       EmergencyResponseService.call(alert)
+      alert.save!
       alert.dispatch_notifications!
     end
   end

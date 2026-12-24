@@ -1262,7 +1262,7 @@ class TelemetryUnpackerService < ApplicationService
     # гаманець знято зрізом W1, DOC-T.131.) ⚠️ `RecordInvalid`/`RecordNotUnique` Sentry відсіює
     # конфігом (`excluded_exceptions`): їхній слід — лише цей лог.
     begin
-      AlertDispatchService.analyze_and_trigger!(log, fw_report_id_mask: id_mask)
+      AlertDispatchService.analyze_and_trigger!(log, fw_report_id_mask: id_mask, received_at: @received_at)
     rescue StandardError => e
       Rails.logger.error "🛑 [Alert Dispatch] DID #{tree.did}: #{e.class}: #{e.message} — " \
                          "рядок закомічено; сповіщення кадру втрачено.\n" \
