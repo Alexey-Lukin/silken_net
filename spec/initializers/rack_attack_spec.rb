@@ -411,8 +411,8 @@ RSpec.describe "Rack::Attack", type: :request do
       expect(response).to have_http_status(:forbidden)
     end
 
-    # 🔴 Пʼятнадцять чужих мертвих шляхів за тим самим NAT — і диспетчер у пожежу пів години без дашборда. Хто
-    # ввійшов, той відповідає за себе, і лише за себе.
+    # 🔴 Чужі мертві шляхи за тим самим NAT забирали б у диспетчера дашборд посеред пожежі. Хто ввійшов, той
+    # відповідає за себе, і лише за себе.
     describe "around people who have signed in" do
       let(:office) { "6.6.6.8" }
 
@@ -478,8 +478,8 @@ RSpec.describe "Rack::Attack", type: :request do
       expect([ page_refresh, response.headers["Retry-After"] ]).to eq(%w[47 47])
     end
 
-    # Вкладка натрапляє на бан будь-якої миті, а не на його початку: строк від миті запиту тримав би її мертвою ще
-    # пів години після кінця.
+    # Вкладка натрапляє на бан будь-якої миті, а не на його початку: повний строк від миті запиту тримав би її мертвою
+    # і після кінця.
     it "brings a banned tab back within a minute of the end, wherever in the ban it started" do
       ban("2.3.4.7")
       travel 29.minutes
@@ -504,6 +504,7 @@ RSpec.describe "Rack::Attack", type: :request do
         expect(texts.keys).to match_array(I18n.available_locales.map(&:to_s))
         expect(texts.values.uniq.size).to eq(I18n.available_locales.size)
       end
+      expect(page.css("p").map(&:text)).to all(include((FAIL2BAN_BANTIME / 60).to_s)) # строк бану — зі сталої, не з перекладу
     end
 
     # Без власної іконки браузер іде по /favicon.ico, а це 404 — лічильник бану тієї самої контори.

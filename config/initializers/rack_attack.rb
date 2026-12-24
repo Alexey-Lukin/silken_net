@@ -273,8 +273,8 @@ end
 #
 # Thresholds: 15 failures within 5 minutes → 30-minute ban.
 #
-# 🔴 Хто ввійшов, той відповідає лише за себе: бан мережі забирав би дашборд у диспетчера через пʼятнадцять чужих
-# мертвих шляхів за тим самим NAT.
+# 🔴 Хто ввійшов, той відповідає лише за себе: бан мережі забирав би дашборд у диспетчера через чужі мертві шляхи
+# за тим самим NAT.
 # ---------------------------------------------------------------------------
 FAIL2BAN_CACHE_PREFIX = "rack::attack:fail2ban:"
 FAIL2BAN_MAXRETRY     = 15
@@ -345,6 +345,7 @@ Rails.application.config.middleware.insert_after Rack::Attack, RackAttackFailCou
 # ---------------------------------------------------------------------------
 RACK_ATTACK_REFUSAL = lambda do |request, status:, error:, notice:, retry_after:|
   html = request.get_header("HTTP_ACCEPT").to_s.include?("text/html")
+  say = ->(locale) { I18n.t(notice, scope: "errors.edge", locale: locale, minutes: FAIL2BAN_BANTIME / 60) }
   body = html ? <<~HTML : JSON.generate({ error: error })
     <!doctype html>
     <html lang="en">
@@ -357,7 +358,7 @@ RACK_ATTACK_REFUSAL = lambda do |request, status:, error:, notice:, retry_after:
         <title>Silken Net // #{status}</title>
       </head>
       <body>
-        #{I18n.available_locales.map { |locale| %(<p lang="#{locale}">#{I18n.t(notice, scope: "errors.edge", locale: locale)}</p>) }.join}
+        #{I18n.available_locales.map { |locale| %(<p lang="#{locale}">#{say.(locale)}</p>) }.join}
       </body>
     </html>
   HTML
