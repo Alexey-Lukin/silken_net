@@ -23,8 +23,7 @@
 module IdempotentRequest
   extend ActiveSupport::Concern
 
-  # Доба — стільки живе вікно повтору offline-черги; довше не потрібно, бо
-  # флаш прив'язаний до відновлення зв'язку, а не до календаря.
+  # Скільки памʼятають відповідь на наказ: старший за добу повтор — уже новий наказ.
   IDEMPOTENCY_TTL = 24.hours
 
   private
@@ -58,18 +57,14 @@ module IdempotentRequest
     }
   end
 
-  # `true` — клієнтові без ключа вже відповіли 400.
+  # `true` — клієнтові без ключа вже відповіли 400. Форма дашборда заголовка слати не може, решта — може,
+  # отже мусить. Розрізняє їх спосіб входу, а не `Accept` чи тіло: multipart від axios Rails читає як HTML.
+  # Без Bearer мутацію пускає лише CSRF-токен нашої сторінки, тож сесія тут і є форма дашборда.
   def refuse_missing_idempotency_key!(error)
-    return false if request.headers["Idempotency-Key"].present? || browser_form?
+    return false if request.headers["Idempotency-Key"].present? || !bearer_token_request?
 
     render json: { error: error }, status: :bad_request
     true
-  end
-
-  # Форма дашборда заголовка слати не може; решта клієнтів — може, отже мусить. Впізнається вона, а не
-  # вони: `Accept` curl, fetch і axios не звужують, тож «просить JSON» пропускало JSON-тіло й multipart.
-  def browser_form?
-    request.format.html? && request.content_mime_type != :json
   end
 
   def idempotency_cache_key

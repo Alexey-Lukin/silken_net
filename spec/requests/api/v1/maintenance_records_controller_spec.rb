@@ -210,7 +210,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
   # є ознакою ПРОВЕНАНСУ, а не полем форми: щойно воно потрапить у permit-список,
   # будь-який лісник зніме з себе вимогу фотодоказів одним ключем у payload'і.
   describe "POST /maintenance_records (Evidence Protocol не обходиться payload'ом)" do
-    # [E.20] JSON-гілка `create` вимагає `Idempotency-Key` (400 без нього), тож
+    # [E.20] `create` вимагає від Bearer-клієнта `Idempotency-Key` (400 без нього), тож
     # приклади нижче мусять його нести — інакше вони перестають доводити те, що
     # заявлено їхніми іменами, і мовчки стають тестами на 400.
     let(:idem_headers) { idempotent(headers) }
@@ -286,10 +286,13 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
         expect(response.parsed_body["error"]).to include("Idempotency-Key")
       end
 
-      # Впізнавати клієнта за самим `Accept` замало: `*/*` — дефолт curl і fetch, а фото їдуть multipart-ом.
+      # Ні `Accept`, ні тіло клієнта не видають: `*/*` — дефолт curl і fetch, запит axios чи зовсім без
+      # `Accept` Rails читає як HTML, а фото їдуть multipart-ом — точнісінько як із форми дашборда.
       { "JSON under */*" => [ :json, "*/*" ],
         "JSON under axios defaults" => [ :json, "application/json, text/plain, */*" ],
-        "a multipart form with a photo under */*" => [ :multipart, "*/*" ] }.each do |name, (body, accept)|
+        "a multipart form with a photo under */*" => [ :multipart, "*/*" ],
+        "a multipart form with a photo under axios defaults" => [ :multipart, "application/json, text/plain, */*" ],
+        "a multipart form with a photo and no Accept" => [ :multipart, nil ] }.each do |name, (body, accept)|
         it "demands it from a client that sends #{name}" do
           photo = Rack::Test::UploadedFile.new(StringIO.new("field photo"), "image/jpeg", original_filename: "field.jpg")
           sent = headers.merge("Accept" => accept)
@@ -301,14 +304,15 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
         end
       end
 
-      # 🔴 Ліхтар периметра: гард НАВМИСНО не накриває браузерний контур — форма
-      # дашборда заголовка слати не може, її ключ їде прихованим полем. Без цього
-      # прикладу виняток був би недоведеним, і наступний прохід «уніфікував» би
-      # гард на всі формати, зламавши живу сторінку.
-      it "does NOT demand the key on the browser (HTML) contour" do
+      # 🔴 Ліхтар периметра: гард НАВМИСНО не накриває дашборд — він ходить сесією, його форма
+      # заголовка слати не може, а ключ везе прихованим полем. Без цього прикладу виняток
+      # був би недоведеним, і наступний прохід «уніфікував» би гард на всіх, зламавши
+      # живу сторінку.
+      it "does NOT demand the key from the dashboard, which comes with a session" do
+        sign_in_via_form(forester, password: "password12345")
+
         expect {
-          post "/maintenance_records", params: valid_params,
-               headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
+          post "/maintenance_records", params: valid_params, headers: { "Accept" => "text/html" }
         }.to change(MaintenanceRecord, :count).by(1)
 
         expect(response).to have_http_status(:see_other).or have_http_status(:found)
@@ -411,7 +415,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
   # 🔴 Відповідь загубилась, кнопка знову жива, лісник тисне вдруге — і журнал казав про два візити, а
   # видалити зайвий нічим. Поля беруться з HTML форми: ключ мусить народитись у ній, а не в прикладі.
   describe "the browser form pressed twice" do
-    let(:html_headers) { headers.merge("Accept" => "text/html") }
+    let(:html_headers) { { "Accept" => "text/html" } }
     let(:form) do
       get "/maintenance_records/new", headers: html_headers
       opened_form(response.body)
@@ -429,6 +433,8 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
                 performed_at: 1.hour.ago.iso8601, notes: "Sensor pod reseated after the storm.", photos: [ photo ], **typed }
       post "/maintenance_records", headers: html_headers, params: form.except("maintenance_record[photos][]").merge(maintenance_record: visit)
     end
+
+    before { sign_in_via_form(forester, password: "password12345") }
 
     it "files one visit, uploads its photo once and shows the record already filed" do
       allow(ActiveStorage::Blob.service).to receive(:upload).and_call_original
@@ -466,13 +472,14 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
   # Сервіс — Mirror, як у production (`production_mirror`), а не Disk сюїти: він кладе файл в основне
   # сховище й тут же ставить джобу дзеркала, тож мовчання Redis прилітає ще з ВАНТАЖЕННЯ, до рядка.
   describe "a queue outage does not hide a saved record from the forester" do
-    let(:html_headers) { headers.merge("Accept" => "text/html") }
+    let(:html_headers) { { "Accept" => "text/html" } }
 
     def photo(name = "f.jpg", bytes = "field photo")
       Rack::Test::UploadedFile.new(StringIO.new(bytes), "image/jpeg", original_filename: name)
     end
 
     before do
+      sign_in_via_form(forester, password: "password12345")
       disk = ActiveStorage::Blob.service
       mirror = ActiveStorage::Service::MirrorService.new(primary: disk, mirrors: [ disk ])
       allow_any_instance_of(ActiveStorage::Blob).to receive(:service).and_return(mirror)
@@ -524,7 +531,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
   # 🔴 Гем вантажить файл ПІСЛЯ коміту рядка, тож збій сховища лишав «Ремонт» із вкладенням без файлу:
   # вимогу фото виконано, замок доказу не дає прибрати порожнечу, а лісник бачить 500 і подає вдруге.
   describe "the photo reaches the storage before the record exists" do
-    let(:html_headers) { headers.merge("Accept" => "text/html") }
+    let(:html_headers) { { "Accept" => "text/html" } }
     let(:service) { ActiveStorage::Blob.service }
     let(:repair) do
       { maintainable_type: "Tree", maintainable_id: own_tree.id, action_type: "repair",
@@ -538,6 +545,8 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
     def submit(attributes)
       post "/maintenance_records", params: { maintenance_record: attributes }, headers: html_headers
     end
+
+    before { sign_in_via_form(forester, password: "password12345") }
 
     it "files no record when the storage is down, and says why" do
       allow(service).to receive(:upload).and_raise(Errno::ECONNREFUSED)
@@ -901,9 +910,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
   end
 
   context "with format.html responses" do
-    let(:html_headers) do
-      { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
-    end
+    let(:html_headers) { { "Accept" => "text/html" } }
 
     let!(:record) do
       MaintenanceRecord.create!(
@@ -914,6 +921,8 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
         notes: "Routine inspection for HTML format test."
       )
     end
+
+    before { sign_in_via_form(forester, password: "password12345") }
 
     it "renders HTML for index" do
       get "/maintenance_records", headers: html_headers
@@ -998,11 +1007,14 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       end
 
       it "не відрізняє чужу тривогу від неіснуючої" do
-        absent, foreign = [ absent_id, foreign_id ].map do |id|
-          page = form_after(:post, "/maintenance_records", id)
-          # Лише значення поля: заміна номера по всій сторінці зачепила б і «150.00» за номера 15.
-          page.at_css("input[name='maintenance_record[ews_alert_id]']")["value"] = "N"
-          page.at_css("main").to_html
+        # Два окремі подання одним рядком детектор читає як N+1 — кожне шукає своє раз.
+        absent, foreign = Prosopite.pause do
+          [ absent_id, foreign_id ].map do |id|
+            page = form_after(:post, "/maintenance_records", id)
+            # Лише значення поля: заміна номера по всій сторінці зачепила б і «150.00» за номера 15.
+            page.at_css("input[name='maintenance_record[ews_alert_id]']")["value"] = "N"
+            page.at_css("main").to_html
+          end
         end
 
         expect(foreign).to eq(absent)
@@ -1106,7 +1118,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
     end
 
     # ⚠️ [E.20] Три IDOR-приклади нижче НЕСУТЬ `Idempotency-Key` НАВМИСНО, і знімати
-    # його не можна: JSON-гілка `create` без нього віддає 400 РАНІШЕ за IDOR-гард,
+    # його не можна: Bearer-клієнтові без нього `create` віддає 400 РАНІШЕ за IDOR-гард,
     # тож приклад лишився б зеленим, довівши помилку формату замість відмови
     # доступу — тобто пін із назвою про безпеку перестав би стерегти безпеку.
     it "rejects creating a record against another organization's tree (IDOR)" do

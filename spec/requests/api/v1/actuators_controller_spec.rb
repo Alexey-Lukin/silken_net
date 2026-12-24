@@ -134,7 +134,8 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
     # на регістрі. Компонентна спека це половину не закриває: вона рендерить
     # повз маршрутизатор (`04_06 §B.2` BP #14).
     it "accepts the whole payload the actuator page actually renders" do
-      get "/actuators/#{own_actuator.id}", headers: headers
+      sign_in_via_form(user, password: "password12345")
+      get "/actuators/#{own_actuator.id}"
       expect(response).to have_http_status(:ok)
 
       # Береться ВЕСЬ query кнопки, не одне поле: саме неповнота вантажу й була
@@ -147,7 +148,7 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
       # Ліхтар: без нього приклад лишався б зеленим на сторінці ЗОВСІМ без кнопки.
       expect(params).to include("action_payload")
 
-      post "/actuators/#{own_actuator.id}/execute", params: params, headers: headers
+      post "/actuators/#{own_actuator.id}/execute", params: params
 
       expect(response).to have_http_status(:see_other)
       expect(own_actuator.commands.reload.last.command_payload).to eq(params["action_payload"])
@@ -213,6 +214,7 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
     # несе `Idempotency-Key`, тож 400-гард його не перехоплює. Пін на ФОРМУ:
     # статус не змінювався, тож пін на нього лишався б зеленим і на блобі.
     it "redirects instead of blobbing JSON when the browser double-submits" do
+      sign_in_via_form(user, password: "password12345")
       silence_side_effects!(:actuator_dispatch)
       own_actuator.commands.create!(
         user: user, command_payload: "TEST", duration_seconds: 10, status: :issued
@@ -220,7 +222,7 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
 
       post "/actuators/#{own_actuator.id}/execute",
            params: { action_payload: "OPEN_VALVE", duration_seconds: 30 },
-           headers: headers.merge("Accept" => "text/html")
+           headers: { "Accept" => "text/html" }
 
       expect(response).to have_http_status(:see_other)
       expect(response).to redirect_to(actuator_path(own_actuator))
@@ -235,12 +237,14 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
     # того, як наказ уже створено. Пін на форму + на КАТЕГОРІЮ: `pending`, бо
     # команда тут лише поставлена в чергу, а не виконана.
     it "відповідає редиректом, коли браузер шле звичайний text/html" do
+      sign_in_via_form(user, password: "password12345")
+      get "/actuators/#{own_actuator.id}" # сторінка, з якої тиснуть; вона ж показує плашку входу
       silence_side_effects!(:actuator_dispatch)
 
       expect {
         post "/actuators/#{own_actuator.id}/execute",
              params: { action_payload: "OPEN_VALVE", duration_seconds: 30 },
-             headers: headers.merge("Accept" => "text/html")
+             headers: { "Accept" => "text/html" }
       }.to change(ActuatorCommand, :count).by(1)
 
       expect(response).to have_http_status(:see_other)
@@ -356,15 +360,15 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
         expect(response.parsed_body["error"]).to include("Idempotency-Key")
       end
 
-      # Клієнта впізнавали за `Accept`, а curl, fetch і axios його не звужують: наказ у JSON без ключа
+      # Клієнта впізнавали за `Accept` і тілом, а curl, fetch і axios їх не звужують: наказ без ключа
       # виконувався, і повтор після його завершення рушив би залізо вдруге.
-      [ "*/*", "application/json, text/plain, */*" ].each do |accept|
-        it "demands the key from a client that sends JSON under Accept «#{accept}»" do
-          expect {
-            post "/actuators/#{own_actuator.id}/execute",
-                 params: { action_payload: "OPEN_VALVE", duration_seconds: 30 }.to_json,
-                 headers: headers.merge("Content-Type" => "application/json", "Accept" => accept)
-          }.not_to change(ActuatorCommand, :count)
+      [ :json, :form ].product([ "*/*", "application/json, text/plain, */*", nil ]).each do |body, accept|
+        it "demands the key from a client that sends #{body} under Accept #{accept.inspect}" do
+          params, sent = { action_payload: "OPEN_VALVE", duration_seconds: 30 }, headers.merge("Accept" => accept)
+          params, sent = params.to_json, sent.merge("Content-Type" => "application/json") if body == :json
+
+          expect { post "/actuators/#{own_actuator.id}/execute", params: params, headers: sent }
+            .not_to change(ActuatorCommand, :count)
 
           expect(response).to have_http_status(:bad_request)
         end
@@ -539,6 +543,7 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
 
   context "with turbo_stream format" do
     before do
+      sign_in_via_form(user, password: "password12345")
       silence_side_effects!(:actuator_dispatch)
     end
 
@@ -559,7 +564,7 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
     it "renders a turbo_stream whose target matches the id it actually renders" do
       post "/actuators/#{own_actuator.id}/execute",
            params: { action_payload: "OPEN_VALVE", duration_seconds: 30 },
-           headers: headers.merge("Accept" => "text/vnd.turbo-stream.html")
+           headers: { "Accept" => "text/vnd.turbo-stream.html" }
 
       expect(response).to have_http_status(:ok)
       expect(response.media_type).to eq("text/vnd.turbo-stream.html")
@@ -574,7 +579,7 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
     it "лишає «Аварійну зупинку» на картці після першого STOP" do
       post "/actuators/#{own_actuator.id}/execute",
            params: { action_payload: "STOP", duration_seconds: 1 },
-           headers: headers.merge("Accept" => "text/vnd.turbo-stream.html")
+           headers: { "Accept" => "text/vnd.turbo-stream.html" }
 
       form = Nokogiri::HTML.fragment(response.body[%r{<template>(.*)</template>}m, 1]).at_css("form")
       expect(form["action"]).to eq("/actuators/#{own_actuator.id}/execute?action_payload=STOP&duration_seconds=1")

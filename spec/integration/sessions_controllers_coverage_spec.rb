@@ -147,7 +147,7 @@ RSpec.describe "Controller coverage — uncovered paths" do
     end
 
     describe "POST /maintenance_records — validation error" do
-      # [E.20] JSON-гілка `create` вимагає `Idempotency-Key` і віддає 400 РАНІШЕ
+      # [E.20] Bearer-клієнтові без `Idempotency-Key` `create` віддає 400 РАНІШЕ
       # за валідацію, тож без нього обидва приклади нижче доводили б формат
       # запиту замість валідації моделі, яку називають їхні імена.
       let(:idem_headers) { forester_headers.merge("Idempotency-Key" => SecureRandom.uuid) }

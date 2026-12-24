@@ -92,10 +92,8 @@ module Api
       end
 
       # --- ПРЯМЕ ВИКОНАННЯ КОМАНДИ ---
-      # [IDEMPOTENCY FIX]: POST /actuators/:id/execute requires Idempotency-Key header
-      # for JSON requests. This prevents duplicate physical actuations caused by network retries
-      # (e.g., a forester's mobile client in a forest with poor connectivity).
-      # Протокол цілком — `IdempotentRequest` (один дім на обидва майданчики).
+      # Ключ повтору обовʼязковий для кожного клієнта, крім форми дашборда: повтор запиту, чия відповідь
+      # загубилась, рушив би залізо вдруге. Протокол — `IdempotentRequest` (один дім на обидва майданчики).
       def execute
         # Скоуп — сам АКТУАТОР: об'єкт існує до запиту, тож він і є стабільною
         # координатою. `202 Accepted` на повторі — бо наказ виконується

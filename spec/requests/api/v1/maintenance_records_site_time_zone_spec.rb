@@ -162,8 +162,10 @@ RSpec.describe "Maintenance record — site time zone [SEC.37]", type: :request 
   # Візит щойно, за годинником ділянки. Без відомої цілі зони немає, і ті самі цифри, прочитані як UTC, —
   # майбутнє: форма радила б зіпсувати правильний час, а хибний номер лишала б непозначеним.
   describe "a new record rejected by the form" do
+    before { sign_in_via_form(forester, password: "password12345") }
+
     def submit(target_id, performed_at)
-      post "/maintenance_records", headers: headers.merge("Accept" => "text/html"), params: {
+      post "/maintenance_records", headers: { "Accept" => "text/html" }, params: {
         maintenance_record: { maintainable_type: "Tree", maintainable_id: target_id, action_type: "inspection",
                               performed_at: performed_at, notes: "Routine inspection of the node completed." }
       }

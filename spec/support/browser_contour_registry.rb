@@ -48,9 +48,9 @@ module BrowserContourRegistry
               "guild-PWA з device-credential) — тоді ця відмова потребує людського обличчя"
       },
       "app/controllers/concerns/idempotent_request.rb#refuse_missing_idempotency_key!" => {
-        why:  "400 клієнтові, що не назвав ключа повтору; форму дашборда гард пропускає сам " \
-              "(`browser_form?`), тож сюди доходять лише ті, хто ходить в API",
-        back: "зникне гейт `browser_form?`"
+        why:  "400 клієнтові, що не назвав ключа повтору; сесію дашборда гард пропускає сам " \
+              "(`bearer_token_request?`), тож сюди доходять лише ті, хто ходить в API",
+        back: "зникне гейт `bearer_token_request?`"
       },
       "app/controllers/api/v1/helium_sos_controller.rb#create" => {
         why:  "Helium Console webhook, HMAC-SHA256; клієнт — чужий оркестратор",
