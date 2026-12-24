@@ -616,6 +616,12 @@ class EwsAlert < ApplicationRecord
     end
   end
 
+  # Запис обслуговування, яким тривогу закрито. Судить ОСТАННІЙ запис журналу, як `closed_by_maintenance`.
+  def closing_record_id
+    last = Array(resolution_log).last
+    last.dig("params", "record_id") if last && last["key"] == "maintenance_restored"
+  end
+
   # Пристрій, до якого їхати: дерево, про яке тривога, а в тривоги про шлюз — той, кого вона називає. Без координат
   # обох лишається центр ділянки, і видати його за місце пристрою — послати людей на кілометри вбік.
   def located_device

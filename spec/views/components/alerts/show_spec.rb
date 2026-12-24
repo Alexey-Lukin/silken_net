@@ -234,8 +234,9 @@ RSpec.describe Alerts::Show do
   end
 
   describe "closing panel" do
-    def closing_of(**attributes)
-      rendered = render_component(alert: build_alert(id: 42, status: :resolved, resolved_at: Time.utc(2026, 8, 24, 9), **attributes))
+    def closing_of(actor: nil, **attributes)
+      closed = build_alert(id: 42, status: :resolved, resolved_at: Time.utc(2026, 8, 24, 9), **attributes)
+      rendered = render_component(alert: closed, current_user: actor)
       Nokogiri::HTML5.fragment(rendered).at_css("section[aria-labelledby='closing-heading']")
     end
 
@@ -243,11 +244,19 @@ RSpec.describe Alerts::Show do
       expect(html).not_to include("closing-heading")
     end
 
-    # Порожній `resolver` — не «невідомо хто»: так закривають свіпи, і людини за рядком немає.
+    # Порожній `resolver` лишають свіпи, і людини за рядком немає — крім закриття записом, який правив ще хтось.
     it "names the system when no person closed it, with the reason it left" do
       closing = closing_of(resolution_log: [ { "key" => "gateway_returned", "params" => { "uid" => "SNET-Q-00000001", "seen_at" => "2026-08-24T09:00:00Z" } } ])
 
       expect(closing.text).to include("System", "Queen SNET-Q-00000001 is back on the air")
+    end
+
+    # [UI.6] Записи обслуговування читає лише forester+: нижчій ролі двері вели б у 403.
+    it "leads to the record that closed it only those who may open one" do
+      by_record = { resolution_log: [ { "key" => "maintenance_restored", "params" => { "record_id" => 17 } } ] }
+
+      expect(closing_of(actor: build_stubbed(:user, :forester), **by_record).at_css("a")&.[]("href")).to eq("/maintenance_records/17")
+      expect(closing_of(actor: build_stubbed(:user, :subscriber), **by_record).css("a")).to be_empty
     end
 
     # Закриває й адмін платформи, що перемкнувся в чужу організацію: імʼя — так, його адреса — ні.

@@ -84,18 +84,30 @@ module Alerts
     end
 
     # Хто, коли й чому закрив. Протокол нижче обіцяє, що закриття це записує, — а прочитати запис мусить бути де:
-    # помилково закриту пожежу бачить лише той, хто відкриє цю сторінку. Без людини — її закрила система.
+    # помилково закриту пожежу бачить лише той, хто відкриє цю сторінку. Закрив її запис обслуговування — сторінка веде
+    # до нього; двері за роллю, бо нижчій вони вели б у 403 [UI.6].
     def closing_panel
+      record_id = @alert.closing_record_id
+
       section(aria_labelledby: "closing-heading",
               class: "border border-gaia-border bg-gaia-surface p-6 space-y-3") do
         h3(id: "closing-heading", class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".closing.title") }
 
         p(class: "text-compact") do
-          person_at(@alert.resolver ? person_name(@alert.resolver) : t(".closing.system"),
-                    moment_label(@alert.resolved_at, zone: @alert.cluster&.time_zone))
+          person_at(closer_name(record_id), moment_label(@alert.resolved_at, zone: @alert.cluster&.time_zone))
         end
         @alert.resolution_texts.each { |text| p(class: "text-compact text-gaia-text") { text } }
+        if record_id && @current_user&.forest_commander?
+          a(href: maintenance_record_path(record_id), class: cta_classes) { t("maintenance.show_title", id: record_id) }
+        end
       end
+    end
+
+    # Без імені закриває система — крім запису, який правив ще хтось: хто з людей вписав тривогу, він не памʼятає.
+    def closer_name(record_id)
+      return person_name(@alert.resolver) if @alert.resolver
+
+      record_id ? unknown_person : t(".closing.system")
     end
 
     # [E.20] «Хто зараз на гачку» — інша роль, ніж «хто закрив» вище: Field-Audit потребує саме адресата.
@@ -134,9 +146,10 @@ module Alerts
     def person_name(user)
       return user.full_name if user.organization_id == @alert.cluster&.organization_id
 
-      [ user.first_name, user.last_name ].compact_blank.join(" ").presence ||
-        t("trees.chronicle.templates.maintenance.unknown_technician")
+      [ user.first_name, user.last_name ].compact_blank.join(" ").presence || unknown_person
     end
+
+    def unknown_person = t("trees.chronicle.templates.maintenance.unknown_technician")
 
     # [UI.6] Обидві дії стоять за `authorize_forester!`, тож нижчій ролі кнопки не
     # показуємо — інакше вона обіцяла б дію, якої актор не має, і вмирала б у 403.

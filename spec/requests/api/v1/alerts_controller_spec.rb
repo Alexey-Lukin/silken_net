@@ -373,6 +373,22 @@ RSpec.describe Api::V1::AlertsController, type: :request do
                                         SilkenNet::MomentLabel.call(own_alert.resolved_at, zone: own_cluster.time_zone))
         expect(response.body).not_to include(I18n.t("alerts.show.assignment.unassigned"))
       end
+
+      # Лісник подав запис, адмін правкою вписав у нього тривогу: хто з двох її закрив, запис не памʼятає — але то люди.
+      it "закриту записом, який правили двоє, системі не приписує, а веде до самого запису" do
+        tree = create(:tree, cluster: own_cluster)
+        fire = create(:ews_alert, :fire, cluster: own_cluster, tree: tree, created_at: 1.day.ago)
+        record = create(:maintenance_record, user: user, maintainable: tree, ews_alert: fire,
+                                             edited_by_ids: [ create(:user, :admin, organization: organization).id ])
+        EcosystemHealingWorker.new.perform(record.id)
+
+        get "/alerts/#{fire.id}", headers: html_headers
+
+        closing = Nokogiri::HTML5(response.body).at_css("section[aria-labelledby='closing-heading']")
+        expect(closing.text).to include("Unknown", "Restored by maintenance (record ##{record.id})")
+        expect(closing.text).not_to include("System")
+        expect(closing.css("a").map { |link| link["href"] }).to eq([ "/maintenance_records/#{record.id}" ])
+      end
     end
 
     # Лист і JSON точку вже мали, а людина на сторінці тривоги читала «виряджайте польовий аудит» — без слова, куди.
