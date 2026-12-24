@@ -641,10 +641,11 @@ class EwsAlert < ApplicationRecord
   end
 
   # Чи стоїть уже інша активна тривога про те саме: повертати стару поруч із нею нічого, а унікальність двох
-  # і не пустить. `uid` — бо в одному кластері дві Королеви кричать тим самим ключем.
+  # і не пустить. Тривога дерева унікальна за деревом (кластер міг змінитись), решта — за ключем у кластері;
+  # `uid` — бо дві його Королеви кричать тим самим ключем.
   def superseded?
-    same = self.class.status_active.where(alert_type: alert_type, tree_id: tree_id, cluster_id: cluster_id)
-    same = same.where(message_key: message_key)
+    same = self.class.status_active.where(alert_type: alert_type, tree_id: tree_id)
+    same = same.where(cluster_id: cluster_id, message_key: message_key)
                .where("message_params ->> 'uid' IS NOT DISTINCT FROM ?", message_params["uid"]) unless tree_id
     same.exists?
   end

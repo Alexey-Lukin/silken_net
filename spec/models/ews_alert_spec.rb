@@ -961,6 +961,14 @@ RSpec.describe EwsAlert, type: :model do
         expect(old).to be_superseded
       end
 
+      # Унікальність тривоги дерева про кластер не питає: дерево могли перенести, поки стара лежала закритою.
+      it "sees it after the tree moved to another cluster" do
+        old = create(:ews_alert, :fire, cluster: cluster, tree: tree, status: :resolved)
+        create(:ews_alert, :fire, cluster: create(:cluster), tree: tree)
+
+        expect(old).to be_superseded
+      end
+
       # Тривога про шлюз дерева не має: дві Королеви одного кластера розрізняє лише `uid`.
       it "does not take another Queen's alert for the same one" do
         old, = %w[SNET-Q-0000000A SNET-Q-0000000B].zip(%i[resolved active]).map do |uid, status|
