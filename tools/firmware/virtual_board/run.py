@@ -375,6 +375,10 @@ def scene_quartz(d: Path, build: Path) -> list[str]:
     b.cmd("w32 58000090 8118")
     b.run(0.01)
     b.cmd("w32 58000090 811c")
+    b.rx = b.cmd("send Q")                                       # і далі плати не чіпають: скидає її пес
+    b.run(45)
+    if b",2\n" not in b.rx:
+        bad.append("проба відмови (RUNBOOK 4.1): за 45 с після `Q` банера з `2` немає")
     visit(b, "кварц погашено через SWD", "2", 2, 28)
     bad += done(b)
 
