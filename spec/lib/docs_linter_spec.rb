@@ -175,6 +175,22 @@ RSpec.describe DocsLinter do
         .to contain_exactly("# H1 heading (first non-blank line)")
     end
 
+    # Без пари START … END `DocsToc` пропускає сторінку мовчки — ні звірки, ні регенерації, —
+    # а 00_07 несе зміст, хоч від скелета й звільнений.
+    it "називає непарні маркери змісту, зокрема на звільненій від скелета сторінці" do
+      no_end = ok.sub("<!-- TOC:AUTO:END -->\n", "")
+      expect(described_class.conformance_violations("03_05_Crypto", no_end))
+        .to contain_exactly(a_string_including("TOC:AUTO pair"))
+      expect(described_class.conformance_violations("00_07_Action_Plan_Tracker", no_end))
+        .to contain_exactly(a_string_including("TOC:AUTO pair"))
+    end
+
+    it "маркери у зворотному порядку парою не вважає" do
+      swapped = "#{h1}<!-- TOC:AUTO:END -->\n- зміст\n<!-- TOC:AUTO:START -->\n"
+      expect(described_class.conformance_violations("00_07_Action_Plan_Tracker", swapped))
+        .to contain_exactly(a_string_including("TOC:AUTO pair"))
+    end
+
     it "tolerates leading blank lines before the H1" do
       expect(described_class.conformance_violations("00_07_Action_Plan_Tracker", "\n\n# Title\n")).to be_empty
     end

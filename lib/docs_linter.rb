@@ -148,6 +148,10 @@ module DocsLinter
     # and every doc gate stayed green for a whole commit. First NON-BLANK line, so leading
     # blank lines are tolerated; `#x` without a space correctly fails (it is not a heading).
     miss << "# H1 heading (first non-blank line)" unless text.lines.find { |l| !l.strip.empty? }&.start_with?("# ")
+    # Без пари START … END `DocsToc` пропускає сторінку мовчки — ні звірки змісту, ні регенерації, —
+    # тож пара обовʼязкова всюди, де є бодай один маркер, зокрема на звільненій від скелета 00_07.
+    miss << "TOC:AUTO pair (START … END)" if text.include?("<!-- TOC:AUTO:") &&
+                                             !text.match?(/<!-- TOC:AUTO:START -->.*<!-- TOC:AUTO:END -->/m)
     return miss if basename.match?(CONFORMANCE_EXEMPT)
 
     miss << "## ✅ Статус" unless text.include?("## ✅ Статус")
