@@ -27,7 +27,7 @@
 | Code-as-CAD (анкер/coin/radome) | `picogk` | `01_02 §6` (купон — `§2`; `01_01` — залишок після Б2) + `tools/cad` |
 | Hardware §02 (BOM · BQ25570 · pogo · Queen-HW) | — (bench-важка, скілу НЕМА): механіка → `in-silico`, CAD → `picogk`, PCB (KiCad-генератор) → `tools/pcb/*/README.md`, лазерні плоскі деталі → `tools/fixture/*/README.md`, bench-збірка → `02_04`, BOM/юніт-економіка → `legal-business` | `02_01`–`02_06` |
 | Деплой / Kamal / observability | `deploy` | `06_01`–`06_08` |
-| Юр/бізнес/академ/IP (NaaS · юніт-економіка · партнери · IP і бренд · чернетки `protocols/{legal,business,outreach,research}`) | `legal-business` | `00_04` · `00_02` · `02_06` (+ стан `00_07 §00b`) |
+| Юр/бізнес/академ/IP (договірний шар · вартість заліза · партнери · IP і бренд · чернетки `protocols/{legal,business,outreach,research}`) | `legal-business` | `00_04` · `00_02` · `02_06` (+ стан `00_07 §00b`) |
 | Оновлення залежностей — і будь-яка вразливість / Dependabot-алерт (та сама вісь; уже-ухвалене — `00_07` OPS.22, читай ТІЛО пункту перед виміром) | `dependency-update` | (polyglot) |
 | SSOT-доки / drift-hunt / wiki-sync | `ssot-maintenance` | `00_06` |
 | **Подія, а не домен:** будуєш ГЕЙТ · питаєш «чи ця спека ВЗАГАЛІ здатна впасти» · масово ВИДАЛЯЄШ · ЗВУЖУЄШ правило · ведеш КАМПАНІЮ | `ssot-maintenance` → `guard-craft-index.md` (⊥ ФОРМА спеки — `04_06`) | `00_06 §3` |

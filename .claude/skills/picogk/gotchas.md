@@ -33,7 +33,7 @@
    (osx-arm64 · win-x64 only in 2.2 AND 2.3 — read off the 2.3.0 `.nupkg` 2026-11-04; `Directory.Packages.props`), so xvfb is no way out. CI `verify` is
    therefore best-effort (`continue-on-error`) and **local `verify` is the gate** (#10).
 
-4. **Retired — gyroid `wallParam`: a dimensionless level that sheet and network read differently, and the refuted SDF-band cause of the coarse-voxel porosity collapse (verdict: `01_02 §6` «Контракт поля SDF»; «measure porosity per voxel» stays in `SKILL.md` and `tools/cad/README.md`); body at tag `pre-b2-cut-2026-12-04`.**
+4. **Retired — gyroid `wallParam`: a dimensionless level that sheet and network read differently, and the refuted SDF-band cause of the coarse-voxel porosity collapse (verdict: one line in `01_02 §6` «Контракт поля SDF», numbers at tag `pre-canon-cut-2026-12-24`; «measure porosity per voxel» stays in `SKILL.md` and `tools/cad/README.md`); body at tag `pre-b2-cut-2026-12-04`.**
 
 4a. **Retired — pointer to #4: «porosity is voxel-dependent → MEASURE it» and the refuted coarse-voxel cause, both retired with #4; body at tag `pre-b2-cut-2026-12-04`.**
 
@@ -274,9 +274,9 @@
     it used. 🔴 The floor also sets the measurement grid, `min(adaptive, floor/4)`, so halving the vendor
     floor is ~8× the cells and about an order of magnitude more time — a cheaper machine is not a cheaper
     run. The sub-floor share tracks the rim wall; per-SKU values are pinned in `cem/*.golden.json`
-    (`print_fidelity_sub_floor_solid_fraction`) and narrated in `01_02 §6` — read them there, never from
+    (`print_fidelity_sub_floor_solid_fraction`) and narrated at tag `pre-canon-cut-2026-12-24`, `01_02 §6` — read them there, never from
     prose here.
-    🔴 **On `stepped` the share is not a wall property but a ZONE-VOLUME property, and that is why it moves with things that look unrelated** (measured 2026-09-20, `00_07` HW.1 → `01_02 §6`): its rim zone's sheet wall sits BELOW the floor while its core zone's clears it, so the sub-floor share ≈ the rim zone's volume fraction. `ZonedGyroid` takes the boundary as `(InnerRadiusMm + R)/2` — so a change to the INNER radius, which reads like a clipping change, resizes the zones and moves the share several points (0.5 → 0 mm: boundary 3.00 → 2.75 mm, share 71.0 → 75.4 %, predicted 70.8 → 75.0 % from volumes alone).
+    🔴 **On `stepped` the share is not a wall property but a ZONE-VOLUME property, and that is why it moves with things that look unrelated** (measured 2026-09-20, `00_07` HW.1 → tag `pre-canon-cut-2026-12-24`, `01_02 §6`): its rim zone's sheet wall sits BELOW the floor while its core zone's clears it, so the sub-floor share ≈ the rim zone's volume fraction. `ZonedGyroid` takes the boundary as `(InnerRadiusMm + R)/2` — so a change to the INNER radius, which reads like a clipping change, resizes the zones and moves the share several points (0.5 → 0 mm: boundary 3.00 → 2.75 mm, share 71.0 → 75.4 %, predicted 70.8 → 75.0 % from volumes alone).
     🔴 **The golden tolerance on this field (±0.003) is NARROWER than the instrument's own grid-phase scatter on `stepped` (≈0.006 across grid-origin shifts)** — so a change that only moves the sampler's ORIGIN reds `stepped`'s golden with no change in geometry. Read such a red as the instrument first; a real geometry change shows up as a Δ that is STABLE across phases, which is how the two were told apart.
     🔴 **Read `print_fidelity_matches` only WITH `print_fidelity_sub_floor_solid_fraction`:** the boolean
     compares topology CLASS — `stepped` reads ✓ while losing the most metal, and a sheet SKU reads ⚠
@@ -284,7 +284,7 @@
     is coarser BEFORE its ⚠ means anything** (the first form of this check, a coarse resample, compared the
     finer grid with the coarser on most SKUs and reported intent under-resolution as a print defect —
     `ssot-maintenance` §Guard-craft) — and a class-level boolean must ship beside the magnitude it is
-    blind to. Design-justification + numbers → [`01_02 §6`](../../../docs/01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md); the legs it routed to (vendor min-wall · physical validation, [`00_07` HW.33](../../../docs/00_07_Action_Plan_Tracker.md)) were removed by the HW.33 narrowing of 2026-12-10 (Б2 — application; leg bodies with their 2026-12-08 marks — `git show 0345c50f6:docs/00_07_Action_Plan_Tracker.md`, item HW.33; unmarked, at tag `pre-b2-cut-2026-12-04`) — no open leg carries them now.
+    blind to. Design-justification + numbers → tag `pre-canon-cut-2026-12-24`, `01_02 §6`; the legs it routed to (vendor min-wall · physical validation, [`00_07` HW.33](../../../docs/00_07_Action_Plan_Tracker.md)) were removed by the HW.33 narrowing of 2026-12-10 (Б2 — application; leg bodies with their 2026-12-08 marks — `git show 0345c50f6:docs/00_07_Action_Plan_Tracker.md`, item HW.33; unmarked, at tag `pre-b2-cut-2026-12-04`) — no open leg carries them now.
 
 13. 🔴 **Every numeric field of every `cem/*.json` must carry a DECLARED GROUND, and this is a HARD gate since 2026-09-12 — adding a field without one reds `docs.yml`** (`scripts/cem_provenance.rb`, home `tools/cad/cem/_provenance.json`, canon [`01_02 §6`](../../../docs/01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md), `00_07` HW.48).
     ⚖️ Founder ratified the CARRIER, not the inversion: a full requirement-driven CEM (`porosity ← E_target`, `wall_param ← porosity`) was REFUSED as «heavy» — it touches every SKU and every gate for a property that is cheaper to get another way. So the ground lives BESIDE the value, in `tools/cad/cem/_provenance.json`, which no C# glob parses because it carries no `kind` — `Cem.ManifestFiles` filters on that absence, never on the filename; the `_` prefix only steers `cem_provenance.rb`.
