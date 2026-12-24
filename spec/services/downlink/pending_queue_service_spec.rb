@@ -485,6 +485,17 @@ RSpec.describe Downlink::PendingQueueService do
       expect(gateway.ota_started_at).to be_present
     end
 
+    # Hint кампанії не затримує стан, а стан не сміє минути свого виходу: `faulty` знімає свіп разом із тривогою
+    # (ланцюг цілком — `gateway_staleness_sweep_worker_spec`), `maintenance` — людина.
+    %i[faulty maintenance].each do |state|
+      it "видає hint і шлюзу в #{state}, але стану не переписує" do
+        gateway.update!(state: state)
+
+        expect(decrypt_inner(poll).getbyte(0)).to eq(0x9F)
+        expect(gateway.reload.state).to eq(state.to_s)
+      end
+    end
+
     # [ARCH.59] Якір міряє вік КАМПАНІЇ, не вік передачі: його ставить диспетчер
     # при таргетингу, і перший hint НЕ сміє його обнулити. Інакше шлюз, що поллить
     # рідко, щоразу отримував би свіжий годинник — і кампанія, яка провисіла добу

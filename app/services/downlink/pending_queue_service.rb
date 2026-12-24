@@ -242,7 +242,11 @@ module Downlink
       packages = ota_packages(firmware_id)
       return nil unless packages
 
-      unless @gateway.updating?
+      # 🔴 Лише з `idle`/`active` — рівно те, що дозволяє `begin_update`. Доти запис повз AASM брав і `faulty`:
+      # Королева, що озвалась посеред кампанії, ставала `updating`, свіп її вже не бачив, тож `queen_offline`
+      # лишалась активною й глушила сторожа тиші дерев на весь кластер. Hint видаємо й так: `faulty` зніме свіп
+      # (≤ 5 хв) разом із тривогою, а `updating` поставить наступний hint.
+      if @gateway.may_begin_update?
         # ARCH.59-якір: watchdog ловить stuck-:updating саме за цією парою.
         # ⚠️ `ota_started_at` тут НЕ перезаписується, якщо його вже поставив
         # диспетчер: якір міряє вік КАМПАНІЇ, а не вік передачі, інакше шлюз,

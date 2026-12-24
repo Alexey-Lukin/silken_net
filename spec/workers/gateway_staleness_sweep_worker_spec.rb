@@ -213,6 +213,29 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       expect(alert.resolution_texts.join).to include(gateway.uid)
     end
 
+    # 🔴 Батч і poll ідуть одним сеансом, секундами один по одному, тож свіп між ними майже не встигає. Доти hint
+    # переводив `faulty` прямо в `updating`, і повернення не бачив ніхто: рядок «мовчить» про живу Королеву стояв
+    # далі, а кластер лічився темним. Ланцюг тут увесь: кампанія → тиша → свіп → батч і poll → свіп → наступний poll.
+    it "закриває queen_offline і тоді, коли Королева повернулась посеред OTA-кампанії" do
+      firmware = create(:bio_contract_firmware, bytecode_payload: "AB" * 64)
+      gateway = silent_gateway(state: :updating)
+      create(:hardware_key, device_uid: gateway.uid)
+      gateway.update!(pending_firmware_id: firmware.id, ota_started_at: 2.hours.ago)
+      Ota::PackageStore.warm!(firmware, cluster.id)
+      sweep
+      alert = EwsAlert.alert_type_queen_offline.sole
+
+      gateway.reload.mark_seen!
+      Downlink::PendingQueueService.poll_reply(gateway: gateway, query: { "fw" => "0" })
+      described_class.new.perform
+
+      expect(alert.reload.status).to eq("resolved")
+      expect(gateway.reload).to have_attributes(state: "idle", pending_firmware_id: firmware.id)
+
+      Downlink::PendingQueueService.poll_reply(gateway: gateway, query: { "fw" => "0" })
+      expect(gateway.reload.state).to eq("updating")
+    end
+
     # Дзеркало пари «перехід + тривога»: `recover!` без закриття вивів би шлюз зі скоупу, а рядок «мовчить» лишився б.
     it "збій закриття тривоги лишає шлюз faulty — наступний прохід дотисне обидва" do
       gateway = silent_gateway
