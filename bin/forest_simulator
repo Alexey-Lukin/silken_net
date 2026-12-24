@@ -35,6 +35,12 @@ if SilkenNet::DeploymentSlot.current == "production"
   abort "⛔ Симулятор лісу заблоковано на слоті `production`: тут говорять лише справжні пристрої. Його місце — canopy."
 end
 
+# Тут, а не винятком із фабрики: цикл нижче ловить усе й повторював би відмову щопʼять секунд.
+if TelemetryUnpackerService.ccm_enabled?
+  abort "⛔ TELEMETRY_CCM_ENABLED=true: симулятор вміє лише ECB-кадр. З його батча в CCM-ері не ляже жоден рядок, " \
+        "зате піднімуться дві критичні тривоги — MIC і fraud."
+end
+
 # --- КОНСТАНТИ СИМУЛЯЦІЇ ---
 BATCH_SIZE_RANGE = (5..15)
 SLEEP_RANGE = (3..8)
@@ -98,9 +104,8 @@ loop do
 
   puts "👑 Queen #{gateway.uid} готує батч із #{trees.size} Солдатів..."
 
-  # 3. ПАКУВАННЯ + 4. AES-256-CBC — reuse TelemetryBatchFactory (One-Home:
-  #    chunk-layout і uplink-шифр авто-адаптуються під wire-rev через
-  #    PAYLOAD_FORMAT; тут лишається тільки реалістична генерація значень).
+  # 3. ПАКУВАННЯ + 4. AES-256-CBC — reuse TelemetryBatchFactory (One-Home розкладки
+  #    ECB-кадру й uplink-шифру; тут лишається тільки реалістична генерація значень).
   batch_data = "".b
 
   trees.each do |tree|

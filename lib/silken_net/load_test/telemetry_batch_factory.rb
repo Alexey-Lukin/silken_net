@@ -39,12 +39,15 @@ module SilkenNet
       # TelemetryUnpackerService::PAYLOAD_FORMAT ("N n c C n C C a4"):
       #   [DID:4 BE][RSSI:1] ‖ [DID:4][Vcap:2][Temp:1i][Acoustic:1][Metab:2]
       #   [Status:1][TTL:1][Pad:4] (Pad[0..1] = звіт контракту, `fw_report.h`).
-      # Дефолти свідомо у Sanity Bounds (voltage 0..5000, temp -45..90) +
+      # Дефолти свідомо у Sanity Bounds розпакувальника (`SAFE_*_RANGE`) +
       # homeostasis, щоб пакет проходив valid_sensor_data? і повний каскад.
       # `acoustic: 0` — з HW.30 (пʼєзо зрізано) Солдат інших значень не шле.
       def chunk(did_int:, rssi: 60, voltage_mv: 4000,
                 temperature_c: 20, acoustic: 0, metabolism_s: 30,
                 growth_points: DEFAULT_GROWTH_POINTS, ttl: 3, bio_status: 0)
+        # У CCM-ері сервер ріже батч по 31 байту: з ECB-кадрів не ліг би жоден рядок, а викликач рахував би їх поданими.
+        raise "TELEMETRY_CCM_ENABLED=true: фабрика збирає лише ECB-кадр" if TelemetryUnpackerService.ccm_enabled?
+
         status_byte  = ((bio_status & 0x03) << 5) | (growth_points & 0x1F)
         # Віртуальному вузлу OTA не доїжджає, тож він чесно звітує заводську базу.
         firmware_pad = [ TelemetryLog::FW_REPORT_SEMANTIC_BIT, 0 ].pack("n n")

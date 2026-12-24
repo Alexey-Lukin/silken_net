@@ -46,6 +46,12 @@ RSpec.describe SilkenNet::LoadTest::TelemetryBatchFactory do
     end
   end
 
+  it "у CCM-ері відмовляється збирати кадр" do
+    ENV["TELEMETRY_CCM_ENABLED"] = "true"
+
+    expect { described_class.chunk(did_int: 1) }.to raise_error(/CCM/)
+  end
+
   describe ".coap_datagram" do
     it "будує CoAP CON PUT, який Брама маршрутизує як telemetry_batch" do
       uid      = "SNET-Q-DEADBEEF"

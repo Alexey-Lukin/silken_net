@@ -81,4 +81,12 @@ RSpec.describe "bin/forest_simulator" do # rubocop:disable RSpec/DescribeClass
 
     expect(TelemetryLog.sole).to have_attributes("firmware_report_semantic?": true, firmware_report_contract_id: 0)
   end
+
+  it "у CCM-ері відмовляється одразу, а не шле батчі, з яких не ляже жоден рядок" do
+    plant
+    ENV["TELEMETRY_CCM_ENABLED"] = "true"
+
+    expect { one_turn }.to output(/CCM/).to_stderr
+    expect(sent).to be_empty
+  end
 end
