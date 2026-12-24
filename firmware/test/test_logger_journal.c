@@ -728,6 +728,70 @@ TEST(test_torn_erase_header_is_not_a_page)
     }
 }
 
+/* CRC-8 пропускає ≈ 1 напівстертий заголовок на 256. Тут — саме такі, на тій самій моделі «стирання лише піднімає
+ * біти»: сума зійшлась, а seq читається найновішим або дорівнює seq живої сторінки 3. За сторінку свідчить тіло: у
+ * напівстертої сміття більше, ніж записів, — тож голова лишається справжньою, а в дамп іде справжня сторінка 3. */
+TEST(test_torn_erase_header_that_passes_crc_is_judged_by_its_body)
+{
+    for (int v = 0; v < 2; v++) {
+        mock_init();
+        LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
+        LogJ_Anchor(&j, T0, 1, LOGJ_REASON_BOOT, 1);
+        uint32_t i = 0;
+        for (; i < 100000u && !(j.open && j.cur == 0 && j.seq == 4 && j.widx == PG_DWS); i++)
+            LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
+        const uint64_t old = M.mem[1][0];
+        uint64_t torn = 0, x = 0x9E3779B97F4A7C15ull;
+        for (int k = 0; k < 1000000 && !torn; k++) {           /* стирання лише піднімає біти; нібл типу вцілів */
+            x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+            const uint64_t h = old | (x & 0x0FFFFFFFFFFFFFFFull);
+            const uint8_t  q = logj_page_seq(h);
+            if (logj_page_ok(h) && (v ? q == 3u : (int8_t)(uint8_t)(q - 4u) > 0)) torn = h;
+        }
+        ASSERT_TRUE(torn != 0);
+        M.mem[1][0] = torn;
+        for (uint16_t d = 1; d < PG_DWS; d++) {                /* тіло піднялось разом із заголовком; подвійна помилка — 0 */
+            x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+            M.mem[1][d] = (d % 3u == 0u) ? LOGJ_UNREADABLE_DW : (M.mem[1][d] | x);
+        }
+        LogJ k;
+        ASSERT_EQ(LogJ_Mount(&k, &OPS, NULL, PG_DWS, 4, CAD), 1);
+        ASSERT_EQ(k.cur, 0); ASSERT_EQ(k.seq, 4);
+        dump(&k);
+        ASSERT_EQ(D.corrupt, 0);
+        ASSERT_EQ(D.n, (int)(PG_DWS - 1u) * 2 * 3);
+        ASSERT_EQ(D.r[D.n - 1], (int)(i - 1u));
+        for (int q = 1; q < D.n; q++) ASSERT_EQ(D.t[q], D.t[q - 1] + CAD_S);
+    }
+}
+
+/* Зворотний бік: сторінку зі справжніми записами порвані dw сторінкою бути не заважають — ні голову, порвану
+ * наполовину, ні щойно відкриту, де після першої пари живлення зникало кілька разів поспіль. */
+TEST(test_torn_dws_do_not_cost_a_page_its_records)
+{
+    mock_init();
+    LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
+    LogJ_Anchor(&j, T0, 1, LOGJ_REASON_BOOT, 1);
+    uint32_t i = 0;
+    for (; j.widx < PG_DWS; i++) LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
+    for (uint16_t d = 1; d < PG_DWS / 2u; d++) M.mem[0][d] = LOGJ_UNREADABLE_DW;
+    LogJ k;
+    ASSERT_EQ(LogJ_Mount(&k, &OPS, NULL, PG_DWS, 4, CAD), 1);
+    ASSERT_EQ(k.cur, 0);
+    dump(&k);
+    ASSERT_EQ(D.corrupt, (int)PG_DWS / 2 - 1);
+    ASSERT_EQ(D.r[D.n - 1], (int)(i - 1u));
+
+    LogJ_Arm_Boot(&k, 4, 1);
+    for (int q = 0; q < 2; q++, i++) LogJ_Record(&k, T0 + i * CAD_S, (uint16_t)i, 0);
+    ASSERT_EQ(k.cur, 1); ASSERT_EQ(k.widx, 3);                 /* заголовок · якір старту · пара */
+    for (int q = 0; q < 6; q++) M.mem[1][k.widx + q] = LOGJ_UNREADABLE_DW;
+    ASSERT_EQ(LogJ_Mount(&k, &OPS, NULL, PG_DWS, 4, CAD), 1);
+    ASSERT_EQ(k.cur, 1); ASSERT_EQ(k.widx, 9);
+    dump(&k);
+    ASSERT_EQ(D.r[D.n - 1], (int)(i - 1u));
+}
+
 /* Скид посеред програмування пари лишив DATA (нібл 0x1) недопрограмованим до ніблю заголовка
  * 0x3. Без CRC монтування взяло б його за якір (секунди — показ виміру) і писало б якір розриву,
  * а дамп датував би від нього все далі на сторінці; з CRC це «#X», а сітка тече далі. */
@@ -1951,6 +2015,8 @@ int main(int argc, char **argv)
     RUN(test_mount_picks_newest_across_seq_wrap);
     RUN(test_page_header_crc_catches_every_1_to_3_bit_change);
     RUN(test_torn_erase_header_is_not_a_page);
+    RUN(test_torn_erase_header_that_passes_crc_is_judged_by_its_body);
+    RUN(test_torn_dws_do_not_cost_a_page_its_records);
     RUN(test_torn_dw_with_page_nibble_is_corrupt_not_an_anchor);
     RUN(test_erase_that_leaves_a_dirty_dw_is_a_dead_page);
     RUN(test_dead_erase_streak_never_erases_the_head);
