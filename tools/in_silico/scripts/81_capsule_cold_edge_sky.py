@@ -143,14 +143,18 @@ def t_env4(overcast: bool, t_air, t_dew):
 
 
 def control_mechanism(d_m: float) -> dict:
-    """Control 1: `79`'s reference hour must come out at `79`'s own cached depression."""
+    """Control 1: `79`'s reference hour must come out at the depression `79`'s own `mechanism` gives — recomputed, not read off
+    its cache, so a moved ε or kernel does not hold this script to `79`'s hours-long re-run; a lagging cache is said out loud."""
     cache79 = json.loads((OUT_DIR / "flange_cambium_frost.json").read_text())
-    want = float(cache79["mechanism"]["capsule"]["equilibrium_minus_air_K"])
-    ref = cache79["mechanism"]["reference_hour"]
+    now79 = S79.mechanism(cache79["areas"])
+    want, cached = (float(m["capsule"]["equilibrium_minus_air_K"]) for m in (now79, cache79["mechanism"]))
+    if cached != want:
+        print(f"  ⚠ `79`'s cache lags its own code: {cached:+.2f} K cached, {want:+.2f} K computed — re-run `79` before quoting it")
+    ref = now79["reference_hour"]
     ta, td = np.array([ref["t_air_C"]]), np.array([ref["t_dew_C"]])
     got = float(solve(ta, np.zeros(1), t_env4(False, ta, td), d_m, np.zeros(1))[0] - ta[0])
     if abs(got - want) > MECHANISM_TOL_K:
-        raise SystemExit(f"control 1 failed: reference hour gives {got:.3f} K, `79` caches {want:.2f} K")
+        raise SystemExit(f"control 1 failed: reference hour gives {got:.3f} K, `79` computes {want:.2f} K")
     return {"reference_hour": ref, "depression_here_K": round(got, 3), "depression_in_79_K": want}
 
 

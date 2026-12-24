@@ -138,6 +138,7 @@ head, compressed, and what the rule forbids is in the body (instance — head of
 59. A sensor whose two channels sit at DIFFERENT distances from the source is judged per bound on the channel that binds it — the range on the NEARER, the sum rule on the FARTHER — and one gap for both widens every window by the split
 60. Cutting a script is a campaign of its own — list its readers, pins, orphan artefacts and every comment that names it as living BEFORE the delete
 61. Before a FULL re-run of the live caches the numpy/scipy bump of `00_07` OPS.22 goes first (⚖️ founder 2026-09-21) — one baseline, not two
+62. The stem models stand on one host, Scots pine of DBH 38–60 cm — another species is a set of readings you bring and run BESIDE the cache, never a new value in `lib` and never a re-run of the script
 
 <!-- /INSILICO-MODIFYING-INDEX -->
 
@@ -163,6 +164,11 @@ Place a script here BEFORE you re-run, extend or quote it (rulings — `01_03 §
 - **Hybrid branch only** (element + PV — the 🌿 legs of `00_07` HW.54): `110` · `111` · `115` · `117` · `118` · `124` · `125`.
 - **Kept only until `114` is rewritten for the rod, then cut** (П2): `55` · `68` · `77` · `82` · `86` · `87` · `90` · `102` · `103`. Do not extend them and do not add a reader; the cut itself — §When Modifying #60.
 - **Frozen or a record — do not re-run for the product:** `52` (its header names the live readers) · `58` (a retired procedure) · `73` · `88` (collar, O-ring) · `78`, the flange half of `79`, `119` (they stand on the removed flange, until the capsule's mounting is submitted) · `57` (above) · `63` and the EDLC half of `51` (no EDLC in the node; `51`'s Arrhenius kernel is live, `01_02 §2`) · `62` · `98` · `123` (wind; HW.43 archived 2026-12-19, returns with a named consumer of stem strain).
+- **Not here at all:** how deep a stem freezes — `79` steps a conduction column with no heat of fusion (Scots pine, DBH 38, 100 mm of sapwood) and
+  caches the CAMBIUM only (its shifts and its hours below −5 … −20 °C); never quote that as a depth · whether a cell lasts — `tools/firmware/primary_cell_life.rb`
+  (skill `firmware`; its cold-capacity rows are read off a graph by eye), while `71` · `81` · `110` are written against an EDLC the node no longer has ·
+  the pilot's data logger — `00_07` FW.70 · HW.54: the «logger» of `117` · `118` · `124` · `125` is a light meter on the stem's face.
+- **One host everywhere:** the stem models stand on Scots pine, DBH 38–60 cm, and no script takes a species — §When Modifying #62.
 
 ## Citations (DOI-verify)
 
@@ -175,6 +181,10 @@ The rules are Critical Rules #36–#46 above (bodies in `rules.md`); cite them b
 Edges only — `A → B` means B reads A's cache or imports A. The roster is `ls scripts/` and per-script status is
 `PIPELINE_STATUS`. A change re-runs everything LIVE downstream of it (§When Modifying #15); the frozen and the records
 stay as they are (§When Modifying #37), and a FULL re-run waits for the numpy/scipy bump (§When Modifying #61).
+
+⚠️ **Price the cascade first** — the cost column of `tools/in_silico/README.md`. One edge costs a night: `79`, ≈ 6.4 h as last measured
+(2026-10-18), and it takes `71`'s ε, sky view and convection kernels. So a new literature value enters `71` as a NAMED reading beside the old one
+(§When Modifying #11): when the diff of its cache (#15) shows only new keys, and no name its readers import has moved, nothing downstream is re-run.
 
 ```
 Membrane (CPU, seconds):
