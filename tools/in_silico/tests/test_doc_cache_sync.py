@@ -6223,8 +6223,15 @@ def _cap122_paragraphs(d: dict) -> dict:
                         f"Тож один послаблений множник на весь ряд дає три холодні хвилі нижче вимоги ({', '.join(spells)}), а найглибше — "
                         f"{k_worst:.2f} K"),
     }
-    envelope = (f"з множником ядра конвекції капсула у найхолодніші доби добового ряду лежить нижче {u(req, 0)} °C на "
-                f"{min(k_wet.values()):.2f}–{k_worst:.2f} K, а холодних хвиль, на яких стоїть перетин, за весь ряд три, а не дві")
+    # the depth wave by wave: the deepest one is not the other two
+    inside = [req - x["coldest_C"] for x in (kf, k_capped, k_frost)]
+    assert all(x["at"][:7] == spells[2] for x in (kf, k_capped, k_frost)) and {x[:7] for x in hit_days} == {spells[0]} and joined[0][:7] == spells[1]
+    assert max(k_dry[joined[0]], *inside) < 1.0 < min(k_wet.values()), \
+        "the two shallow waves are no longer inside the «частки кельвіна чи кельвін» the verdict's price names, or the deep one is — rewrite the 02_02 ⊕"
+    month = lambda x: f"{x[5:]}.{x[:4]}"  # noqa: E731
+    envelope = (f"з множником ядра конвекції на весь ряд перетин стоїть на трьох холодних хвилях, а не на двох, і глибини в них різні: у {month(spells[0])} "
+                f"капсула лежить нижче {u(req, 0)} °C на {min(k_wet.values()):.2f}–{k_worst:.2f} K, у {month(spells[1])} — щонайбільше на "
+                f"{k_dry[joined[0]]:.2f} K, у {month(spells[2])} — на {min(inside):.2f}–{max(inside):.2f} K за прочитанням колонки роси")
     return {"en": en, "ua": ua, "envelope": envelope}
 
 
@@ -6786,7 +6793,8 @@ def test_capsule_second_reading_pages_are_built_from_the_cache():
     all of MERRA-2's own humidity · the sky ratio the crossing needs lies between the
     formula's and CERES's on every one of those days, with either kernel · the scaled kernel leaves the wind the two days
     need where it was, and the third needs stiller air · with CERES's ratios (either kernel) and with `71`'s shares k of the
-    daily-mean wind the lump is above the requirement on those days · the station carries exactly the second day, its coldest report is above
+    daily-mean wind the lump is above the requirement on those days · of the three cold spells only the first is deeper than
+    the envelope's price names · the station carries exactly the second day, its coldest report is above
     MERRA-2's daily mean and its mean below MERRA-2's maximum · in days below −25 °C the station sits nearer MERRA-2 · `81`
     has no run below the requirement and its windy clear-sky runs are warmer than its calm one · read as a frost point the
     capsule is colder · every control the cache records passed · the plain-word sentences being reworded away
