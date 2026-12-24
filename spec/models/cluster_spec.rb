@@ -122,6 +122,19 @@ RSpec.describe Cluster, type: :model do
       expect(center[:lat]).to be_within(1e-6).of(((50.1 * 4) + 50.05) / 5)
     end
 
+    # Форму контуру база перевіряє лише разом із `type`, а кличе цей метод і лист про пожежу: на чужій формі він мусить
+    # промовчати, а не впасти й забрати лист із собою.
+    it "gives no centre for a shape that is not an outline, instead of raising" do
+      expect(center_of("Point", [ 31.9, 49.4 ])).to be_nil
+      expect(center_of(nil, [ [ 31.9, 49.4 ], [ 32.0, 49.4 ], [ 32.0, 49.5 ] ])).to be_nil
+    end
+
+    it "reads every outline the database accepts: numbers as strings, the type in lower case" do
+      as_strings = square(31.0, 49.0, 1.0).map { |point| point.map(&:to_s) }
+
+      expect(center_of("polygon", [ as_strings ])).to eq(lat: 49.5, lng: 31.5)
+    end
+
     # Лінія площі не має: ділення на неї дало б NaN, а JSON кластера з ним не збереться.
     it "falls back to the middle of the vertices when the outline has no area" do
       expect(center_of("Polygon", [ [ [ 31, 49 ], [ 32, 50 ] ] ])).to eq(lat: 49.5, lng: 31.5)

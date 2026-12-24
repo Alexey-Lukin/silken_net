@@ -234,9 +234,14 @@ class Cluster < ApplicationRecord
   def compute_geo_center
     return nil unless mapped?
 
-    # Зовнішні кільця; у MultiPolygon вони на рівень глибше.
-    coordinates = geojson_polygon["coordinates"]
-    rings = (geojson_polygon["type"] == "MultiPolygon" ? coordinates : [ coordinates ]).filter_map { |polygon| polygon.first.presence }
+    # Зовнішні кільця. Вкладеність база перевіряє лише разом із `type` (регістр і числа рядками вона пробачає), тож на
+    # іншій формі мовчимо: лист про пожежу мусить вийти й без центру.
+    polygons = case geojson_polygon["type"].to_s.downcase
+    when "polygon" then [ geojson_polygon["coordinates"] ]
+    when "multipolygon" then geojson_polygon["coordinates"]
+    else []
+    end
+    rings = polygons.filter_map { |polygon| polygon.first.presence&.map { |x, y| [ x.to_f, y.to_f ] } }
     return nil if rings.empty?
 
     # Відлік — від середнього вершин: мала ділянка не тоне в похибці float, а контурові без площі це вже й відповідь.
