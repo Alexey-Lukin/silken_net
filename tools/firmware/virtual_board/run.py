@@ -337,9 +337,9 @@ def scene_storm_control(d: Path, build: Path) -> list[str]:
                 b.run(0.002)
             b.run(0.01)
         if at == "series":                                 # наступна серія щойно підтвердила перший запис
-            while phase(b) > 1 and b.t < 10:
-                b.run(0.002)
-            while phase(b) < 2 and b.t < 10:
+            while phase(b) != 1 and b.t < 10:              # саме 1: одразу після скиду DR9 ще без такту, а тоді — з минулої серії
+                b.run(0.0003)
+            while (phase(b) < 2 or b.word(elf, "silken_flash_reading") & 0xFF) and b.t < 10:   # у вікні читання NMI — ECCD, не зависання
                 b.run(0.0003)
         clean = torn_rows(b)[-1]
         for line in cmds:
