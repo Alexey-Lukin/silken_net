@@ -8,7 +8,7 @@ module Clusters
     # @param cluster [Cluster] must respond to :name, :region, :health_index
     # @param gateways [Array<Gateway>] pre-loaded gateways for this cluster
     # @param recent_alerts [Array<EwsAlert>] pre-loaded unresolved alerts
-    # @param health_measured [Integer, nil] скільки живих дерев сектора заговорило за звітну добу
+    # @param health_measured [Integer, nil] скільки живих дерев сектора заговорило за добу, з якої пораховано `health_index`
     # @param health_total [Integer, nil] скільки їх усього живих; пара — підстава під `health_index`,
     #   і лише під ЧИСЛОМ: з E.64 (Б) інсайт буває без стресу, тож «не виміряно» підстави не має
     #
@@ -16,7 +16,7 @@ module Clusters
     # `Gateways::Index#latest_logs` (PERF.1): `nil`-дефолт зробив би забуту проводку
     # невідрізнимою від «виміряно повністю» — `measurement_coverage` мовчить в обох
     # випадках, тобто екран читався б як здоровий. Явний `nil` від контролера — це
-    # рішення («інсайту за добу немає»), пропущений аргумент — недогляд; тільки
+    # рішення («добового інсайту немає»), пропущений аргумент — недогляд; тільки
     # обовʼязковий kwarg їх розводить, і робить це гучно.
     # ⊕ [DOC-T.131 · W1] Рядок емісії кластера (`cluster_emission:`, ARCH.103) знято разом із мінтом.
     # ⊕ [ARCH.123] Панель договору NaaS (`active_contract:`) знято разом із договором (⚖️ 2026-12-20).
@@ -172,7 +172,7 @@ module Clusters
                   # друга деривація тієї самої мітки (див. `04_04 §12.14`).
                   span(class: "text-gaia-text uppercase") { TreeChronicle::TextFormatter.alert_title(alert) }
                 end
-                span(class: "text-gaia-text-muted") { moment_label(alert.created_at, zone: @cluster.time_zone) }
+                span(class: "text-gaia-text-muted") { moment_label(alert.occurred_at, zone: @cluster.time_zone) }
               end
             end
           else

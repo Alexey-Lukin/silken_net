@@ -15,11 +15,12 @@ en:
         one: "%{count} event"
         other: "%{count} events"
       heading: Digital Chronicle
+      older_not_shown: 'Older alerts, maintenance records and daily summaries not shown: %{count}'
       templates:
         alert:
           fallback_description: Alert triggered
         fraud:
-          description: 'AI Guard detected anomaly: deviation from the cluster baseline > %{deviation}%'
+          description: 'AI Guard detected anomaly: deviation from the cluster baseline > %{deviation}'
           title: AI Guard Anomaly
         homeostasis:
           description: 'Mean Z for the day: %{z_value}. Z sets the status band — a seal of the computation, not a measurement of the tree.'
@@ -34,7 +35,7 @@ en:
           duration: 'Duration: %{duration}.'
           title: Incident Resolved
         stress:
-          description: 'Stress index: %{stress}. Max temperature: %{max_temp}°C. Recommendation: monitoring'
+          description: 'Stress index: %{stress}. Max temperature: %{max_temp}. Recommendation: monitoring'
           title: Elevated Stress Detected
     index:
       eyebrow: Sector Matrix Deployment

@@ -289,8 +289,7 @@ class AlertDispatchService
 
     # Судимо й пишемо під замком: два кадри з різних батчів інакше обидва оголосили б той самий новий вогонь.
     new_fire = alert.with_lock do
-      announced_at = alert.message_params["announced_at"]&.then { |iso| Time.zone.iso8601(iso) } || alert.created_at
-      next false unless telemetry_log.heat_interrupted_since?(announced_at, heat[:fire_limit], burning_since: alert.occurred_at)
+      next false unless telemetry_log.heat_interrupted_since?(alert.announced_at, heat[:fire_limit], burning_since: alert.occurred_at)
 
       # Спершу запис, далі дії: обірваний лист дожене свіп за міткою `notification_pending`, обірваний протокол —
       # наступний гарячий кадр, бо зроблені кроки тривога памʼятає сама (`EwsAlert#answered_steps`).

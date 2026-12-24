@@ -90,7 +90,7 @@ module Actuators
             @commands.each do |cmd|
               tr(class: "hover:bg-gaia-surface-sunken") do
                 td(class: "p-4 text-gaia-text-subtle") { "##{cmd.id}" }
-                td(class: "p-4 text-gaia-text") { cmd.user&.first_name || t(".system_operator") }
+                td(class: "p-4 text-gaia-text") { operator_name(cmd.user) }
                 td(class: "p-4 font-bold text-gaia-text-strong") { cmd.command_payload }
                 td(class: "p-4") do
                   render Actuators::CommandStatusFrame.new(command: cmd)
@@ -102,6 +102,14 @@ module Actuators
           end
         end
       end
+    end
+
+    # «Система» — лише наказ, за яким людини немає (аварійний протокол, сторож актуатора). Людина без імені — стертий
+    # акаунт, і наказ лишається її.
+    def operator_name(user)
+      return t(".system_operator") if user.nil?
+
+      user.first_name || t("trees.chronicle.templates.maintenance.unknown_technician")
     end
   end
 end

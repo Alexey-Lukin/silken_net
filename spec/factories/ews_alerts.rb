@@ -31,5 +31,19 @@ FactoryBot.define do
       message_key { "fire_detected" }
       message_params { { temperature_c: 61.0, fire_limit: 60 } }
     end
+
+    # Новий вогонь у рядку незакритої старої тривоги — форма `AlertDispatchService.repeat_fire_alarm!`; `created_at`
+    # лишається від старої, тож його задає приклад.
+    trait :fire_recurred do
+      fire
+      transient do
+        crossed_at { 1.hour.ago }
+        announced_at { crossed_at }
+      end
+      message_key { "fire_recurred" }
+      message_params do
+        { temperature_c: 85, fire_limit: 60, crossed_at: crossed_at.utc.iso8601, announced_at: announced_at.utc.iso8601(6) }
+      end
+    end
   end
 end

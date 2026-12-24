@@ -310,8 +310,26 @@ RSpec.describe TreeChronicleService do
         create(:ai_insight, :daily_health_summary, analyzable: tree,
                target_date: 1.day.ago, stress_index: 0.1)
 
-        result = described_class.call(tree: tree, page: 999)
-        expect(result[:entries]).to be_empty
+        # Друга сторінка довша за машинне ціле: `Array#[]` на такому зсуві кидає RangeError, тобто 500.
+        expect([ 999, "9" * 30 ].map { |page| described_class.call(tree: tree, page: page)[:entries] }).to all(be_empty)
+      end
+    end
+
+    # Стеля джерела — твердження: обрізане, подане як повне, читається «тривог тоді не було».
+    context "when a source holds more than the chronicle reads" do
+      # Одиниці різні: закрита тривога дає в хроніці ДВІ події, а сховане лічиться тривогами.
+      it "says how many older alerts are not shown, not how many of their events" do
+        create_list(:ews_alert, 32, tree: tree, cluster: cluster, status: :resolved, resolved_at: 1.hour.ago)
+
+        result = described_class.call(tree: tree)
+        expect(result[:pagy].count).to eq(60)
+        expect(result[:older_not_shown]).to eq(2)
+      end
+
+      it "claims nothing hidden when the source ends exactly at its ceiling" do
+        create_list(:ews_alert, 30, tree: tree, cluster: cluster, status: :resolved, resolved_at: 1.hour.ago)
+
+        expect(described_class.call(tree: tree)[:older_not_shown]).to eq(0)
       end
     end
 
@@ -338,6 +356,52 @@ RSpec.describe TreeChronicleService do
         expect(dates).to eq(dates.sort.reverse)
       end
     end
+  end
+
+  # Новий вогонь при незакритій старій тривозі пишеться в її рядок (`fire_recurred`): за народженням рядка серпнева
+  # пожежа стояла б у липні, а тривалість лічилась би звідти ж.
+  describe "a fire that recurred in an old alert" do
+    let(:first_fire) { Time.utc(2026, 7, 3, 8) }
+    let(:second_fire) { Time.utc(2026, 8, 14, 10, 5) }
+    let!(:alert) do
+      create(:ews_alert, :fire_recurred, cluster: cluster, tree: tree, created_at: first_fire, crossed_at: second_fire)
+    end
+
+    def entries(type) = described_class.call(tree: tree)[:entries].select { |entry| entry.event_type == type }
+
+    it "dates the recurrence by the fire and keeps the first fire on its own day" do
+      expect(entries(:alert).map(&:date)).to eq([ second_fire, first_fire ])
+      expect(entries(:alert).map(&:title).uniq).to eq([ "Fire Detected" ])
+    end
+
+    # Температуру першого вогню повтор переписав: хроніка не приписує йому серпневої.
+    it "does not lend the first fire the temperature of the second" do
+      recurrence, first = entries(:alert).map(&:description)
+
+      expect(recurrence).to include("85")
+      expect(first).to eq("Alert triggered")
+    end
+
+    it "counts the duration from the fire that was put out" do
+      alert.update_columns(status: "resolved", resolved_at: second_fire + 2.hours)
+
+      expect(entries(:recovery).sole.description).to include("about 2 hours")
+    end
+
+    it "keeps it among the thirty latest alerts" do
+      create_list(:ews_alert, 30, :fire, cluster: cluster, tree: tree, status: :resolved, resolved_at: nil,
+                                         created_at: Time.utc(2026, 8, 1))
+
+      expect(entries(:alert).map(&:date)).to include(second_fire)
+    end
+  end
+
+  # Кадр, що перечекав відмову бази, кладе рядок пізніше за вогонь.
+  it "dates a fire processed late by the moment it was received" do
+    create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: Time.utc(2026, 8, 15, 2),
+                              message_params: { temperature_c: 85, fire_limit: 60, crossed_at: "2026-08-14T13:00:00Z" })
+
+    expect(described_class.call(tree: tree)[:entries].sole.date).to eq(Time.utc(2026, 8, 14, 13))
   end
 
   # ⚖️ [SEC.37, founder 2026-10-25] Дата події в хроніці — у зоні ділянки дерева: біля опівночі

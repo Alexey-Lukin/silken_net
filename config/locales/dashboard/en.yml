@@ -4,7 +4,6 @@ en:
     event_row:
       maintenance: "🔧 %{action}: by %{user}"
       system_pulse: "● System pulse detected"
-      system_user: System
       threat: "⚠ Threat: %{type} in %{cluster}"
       unknown_cluster: Unknown
     home:

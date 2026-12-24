@@ -4,7 +4,6 @@ lv:
     event_row:
       maintenance: "🔧 %{action}: veica %{user}"
       system_pulse: "● Sistēmas impulss konstatēts"
-      system_user: Sistēma
       threat: "⚠ Draudi: %{type} %{cluster}"
       unknown_cluster: Nezināms
     home:

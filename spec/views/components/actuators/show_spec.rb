@@ -99,6 +99,14 @@ RSpec.describe Actuators::Show do
       html = render_component(actuator: build_actuator, commands: [ build_command(user: nil) ])
       expect(html).to include("SYSTEM")
     end
+
+    # Наказ залізу дала людина, і стирання її акаунта автора не міняє.
+    it "does not hand a person's order to SYSTEM once the account is erased" do
+      html = render_component(actuator: build_actuator, commands: [ build_command(user: User.new) ])
+
+      expect(html).to include("Unknown")
+      expect(html).not_to include("SYSTEM")
+    end
   end
 
   # [I18N.1] Тут раніше жили сім пінів на ВЛАСНУ палітру `cmd_status_class` —

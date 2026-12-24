@@ -377,7 +377,13 @@ class EwsAlert < ApplicationRecord
   # --- СКОУПИ ---
   scope :unresolved, -> { status_active }
   scope :critical, -> { severity_critical.unresolved }
-  scope :recent, -> { order(created_at: :desc).limit(20) }
+  # SQL-двійник `#announced_at`: ним сортують і ріжуть УСІ списки тривог, а друкують вони `#occurred_at`. За народженням
+  # рядка новий вогонь, що живе в рядку старої тривоги, стояв би під її датою; за часом події кадр, що перечекав відмову
+  # бази, ліг би під усе, записане відтоді, — і стеля списку зрізала б пожежу, якої ще ніхто не бачив.
+  scope :latest_first, -> {
+    order(Arel.sql("COALESCE((ews_alerts.message_params ->> 'announced_at')::timestamptz AT TIME ZONE 'UTC', " \
+                   "ews_alerts.created_at) DESC, ews_alerts.id DESC"))
+  }
 
   # [ARCH.110] РЕЄСТР причин cluster-level Field-Audit, розділений ОДНИМ питанням:
   # чи цей алерт СТВЕРДЖУЄ, що кластера не чути.
@@ -629,11 +635,12 @@ class EwsAlert < ApplicationRecord
   end
 
   # Коли це СТАЛОСЬ, а не коли ми записали: пожежа несе час ПРИЙОМУ кадру (`crossed_at`), решта — народження рядка. Від
-  # нього лічить вікна аварійний протокол, його ж друкує лист. `symbolize_keys` — до першого читання з бази ключі символьні.
-  def occurred_at
-    crossed_at = message_params.to_h.symbolize_keys[:crossed_at]
-    crossed_at ? Time.zone.iso8601(crossed_at) : created_at
-  end
+  # нього лічить вікна аварійний протокол, його друкують лист, реєстр, стрічки й хроніка.
+  def occurred_at = param_moment(:crossed_at)
+
+  # Коли про це СКАЗАЛИ: народження рядка, а новий вогонь у рядку старої тривоги несе мить власного оголошення
+  # (`AlertDispatchService.repeat_fire_alarm!`). За нею стоять списки (`latest_first`) і судиться, чи вогонь той самий.
+  def announced_at = param_moment(:announced_at)
 
   # [ARCH.75] Які кроки аварійного протоколу за цю подію вже зроблено — роди пристроїв. Без цього сліду крок, що
   # спізнився чи обірвався, не відрізнити від зробленого. Нова пожежа в тому самому рядку пише параметри наново, тож
@@ -686,6 +693,12 @@ class EwsAlert < ApplicationRecord
   end
 
   private
+
+  # `symbolize_keys` — до першого читання з бази ключі символьні.
+  def param_moment(key)
+    moment = message_params.to_h.symbolize_keys[key]
+    moment ? Time.zone.iso8601(moment) : created_at
+  end
 
   # Обидва читачі прози (`#message`, `#resolution_texts`) конвертують named-
   # параметри в мітки ТУТ — на межі, де видно і сирий вимір, і локаль глядача.

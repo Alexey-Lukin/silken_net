@@ -60,6 +60,46 @@ RSpec.describe Api::V1::TelemetryController, type: :request do
 
         expect(subscribed_stream_for(user)).not_to eq(before_rotation)
       end
+
+      # Плейсхолдер каже, кого чули останнім, — з дерев СВОЄЇ організації й лише за вікном.
+      describe "the last record the placeholder names" do
+        def heard(queen, ago, cluster: own_cluster)
+          tree = create(:tree, cluster: cluster, last_seen_at: ago.ago)
+          create(:telemetry_log, tree: tree, queen_uid: queen, created_at: ago.ago)
+        end
+
+        def placeholder
+          get "/telemetry/live", headers: headers
+          Nokogiri::HTML5(response.body).at_css("#feed_placeholder").text
+        end
+
+        it "names the queen of the tree heard last" do
+          heard("SNET-Q-00000001", 3.hours)
+          heard("SNET-Q-00000002", 1.hour)
+          heard("SNET-Q-00000003", 1.minute, cluster: other_cluster)
+
+          expect(placeholder).to include("SNET-Q-00000002", "about 1 hour ago")
+        end
+
+        it "keeps awaiting when nobody was heard within the week" do
+          heard("SNET-Q-00000001", 8.days)
+
+          expect(placeholder).to include("Awaiting")
+        end
+
+        # Порядок за часом на НАБІР дерев індексу не має, тож заради одного рядка читався б весь тиждень флоту. Ознака в
+        # запиті: телеметрію питають про одне дерево, а не про перелік.
+        it "reads the telemetry of one tree, not a week of the whole fleet" do
+          heard("SNET-Q-00000001", 3.hours)
+          heard("SNET-Q-00000002", 1.hour)
+
+          queries = []
+          reader = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "telemetry_logs"') }
+          ActiveSupport::Notifications.subscribed(reader, "sql.active_record") { placeholder }
+
+          expect(queries).to contain_exactly(a_string_matching(/"telemetry_logs"\."tree_id" = /))
+        end
+      end
     end
 
     it "returns 401 without authentication" do

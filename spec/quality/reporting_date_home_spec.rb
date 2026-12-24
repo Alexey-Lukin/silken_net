@@ -66,6 +66,7 @@ RSpec.describe ReportingDateHome, type: :quality do
     # ⊕ [DOC-T.131 · W2] Переміряно 2026-12-03: 9 → 6 (пішли сервіс спалення, добовий суд
     # договорів і `NaasContract#check_cluster_health!`) — свідома зміна популяції; запас той
     # самий, один файл (було 9 при `>= 8`). Відтворити: `ReportingDateHome.files_matching(HOME_CALL).size`.
+    # ⊕ 2026-12-24: 7 → 6 — підпис покриття на сторінці кластера доби більше не питає, він бере останній інсайт.
     expect(consumers.size).to be >= 5
     # І сам дім мусить існувати з тією арністю, яку піни викликають обома способами.
     expect(AiInsight.method(:reporting_date).arity).to eq(-1)

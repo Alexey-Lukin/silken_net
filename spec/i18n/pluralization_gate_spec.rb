@@ -61,7 +61,7 @@ RSpec.describe "pluralized strings declare a plural block" do # rubocop:disable 
   # категорії, а не як числівникову групу. Отже звільняє не ПОЗИЦІЯ числа, а
   # його РОЛЬ — підпис «категорія: значення» ⊥ числівникова група, — і цей
   # критерій мовно-нейтральний, тож більше не роздає дозволів мовам, яких він
-  # не бачить. Усі три записи нижче проходять саме за ним.
+  # не бачить. Усі записи нижче проходять саме за ним.
   # ⚠️ [I18N.4] Коментар стоїть ТУТ, а не всередині `%w[]`: там `#` — звичайний
   # символ, тож слова коментаря стають ЕЛЕМЕНТАМИ (спіймано dead-entry-прикладом).
   # Останній запис: число стоїть у кінці рядка, після двокрапки — узгоджувати нема
@@ -70,6 +70,7 @@ RSpec.describe "pluralized strings declare a plural block" do # rubocop:disable 
   let(:exempt) do
     %w[
       dashboard.map.nodes_on_map
+      trees.chronicle.older_not_shown
       account_security.show.mfa.enabled_with_remaining
       activerecord.errors.models.bio_contract_firmware.attributes.bytecode_payload.exceeds_size_limit
     ]

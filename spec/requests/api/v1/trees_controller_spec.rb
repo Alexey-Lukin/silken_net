@@ -193,13 +193,14 @@ RSpec.describe Api::V1::TreesController, type: :request do
           "limit" => 20,
           "count" => 21,
           "pages" => 2
-        }
+        },
+        "older_not_shown" => 7
       }
     end
 
     before do
       allow(TreeChronicleService).to receive(:call).and_return(
-        { entries: [ dated_entry, undated_entry ], pagy: chronicle_pagy }
+        { entries: [ dated_entry, undated_entry ], pagy: chronicle_pagy, older_not_shown: 7 }
       )
     end
 

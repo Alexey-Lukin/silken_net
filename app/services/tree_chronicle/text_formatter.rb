@@ -44,12 +44,11 @@ module TreeChronicle
     # Stress Detected», тобто запис у хроніку дерева стверджував нульовий стрес
     # рівно там, де його оголошено підвищеним. `ai_insights.stress_index`
     # легально `NULL` (`allow_nil` + nullable-колонка), а нуль — досяжний виміряний
-    # стан, не синонім невиміру.
+    # стан, не синонім невиміру. Одиниця йде зі ЗНАЧЕННЯМ, не в шаблоні: «N/A» її не має.
     def stress_description(insight)
-      stress_pct = insight.stress_index ? "#{(insight.stress_index * 100).round(1)}%" : template("not_available")
       template("stress.description",
-               stress: stress_pct,
-               max_temp: insight.max_temp || template("not_available"))
+               stress: insight.stress_index ? "#{(insight.stress_index * 100).round(1)}%" : template("not_available"),
+               max_temp: insight.max_temp ? "#{insight.max_temp}°C" : template("not_available"))
     end
 
     # --- AiInsight: Fraud ---
@@ -63,7 +62,7 @@ module TreeChronicle
       # як робить stress_description для stress_index — раніше рендерилось "0.35%"
       # замість "35%" (заниження fraud-сигналу замовникам на два порядки).
       deviation = insight.deviation_from_baseline
-      deviation_pct = deviation ? (deviation.to_f * 100).round(1) : template("not_available")
+      deviation_pct = deviation ? "#{(deviation.to_f * 100).round(1)}%" : template("not_available")
       template("fraud.description", deviation: deviation_pct)
     end
 
@@ -154,11 +153,12 @@ module TreeChronicle
     # що вирішили того ж дня). Форми для всіх наших мов уже несе `rails-i18n`
     # ([`04_04 §12.2`](../../../docs/04_04_Phlex_UI_and_Tailwind.md)), тож наш ключ
     # лишається рамкою з простою інтерполяцією й plural-осі не має взагалі.
+    # Лічимо від ПОДІЇ (`occurred_at`): рядок старої тривоги несе новий вогонь, і закрили саме його.
     def recovery_description(alert)
-      duration = if alert.resolved_at && alert.created_at
+      duration = if alert.resolved_at
                    template("recovery.duration",
                             duration: ActionController::Base.helpers.distance_of_time_in_words(
-                              alert.created_at, alert.resolved_at
+                              alert.occurred_at, alert.resolved_at
                             ))
       else
                    ""

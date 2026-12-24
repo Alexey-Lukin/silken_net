@@ -357,6 +357,14 @@ RSpec.describe Clusters::Show do
     expect(out).to include("24.12.26 // 00:05:00 EET", "24.12.26 // 11:00 EET")
   end
 
+  it "dates an alert by its event, not by the birth of its row" do
+    fire = mock_alert.tap do |record|
+      record.assign_attributes(created_at: Time.utc(2026, 7, 3, 8), message_params: { crossed_at: "2026-08-14T10:05:00Z" })
+    end
+
+    expect(render_component(cluster: cluster, gateways: [], recent_alerts: [ fire ])).to include("14.08.26 // 13:05 EEST")
+  end
+
   describe "gateway row last_seen_at fallback" do
     # 🔴 Пін доти читав `include("—")` по ДОКУМЕНТУ, а риска є фолбеком і в
     # сусідніх поверхнях сторінки — тобто він не відрізняв «шлюз без часу» від

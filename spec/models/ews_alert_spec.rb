@@ -365,14 +365,17 @@ RSpec.describe EwsAlert, type: :model do
       end
     end
 
-    describe ".recent" do
-      it "returns alerts ordered by created_at desc, limited to 20" do
-        old_alert = create(:ews_alert, created_at: 2.days.ago)
-        new_alert = create(:ews_alert, created_at: 1.minute.ago)
+    # Чотири рядки, на яких розходяться всі хибні ключі: народження рядка, час події й пізніше з цих двох.
+    describe ".latest_first" do
+      it "orders by the moment people were told, whatever the row or the fire is dated by" do
+        plain = create(:ews_alert, created_at: 3.days.ago)
+        recurred = create(:ews_alert, :fire_recurred, created_at: 9.days.ago, crossed_at: 2.days.ago)
+        late = create(:ews_alert, :fire, created_at: 1.day.ago, message_params: { crossed_at: 4.days.ago.utc.iso8601 })
+        late_recurred = create(:ews_alert, :fire_recurred, created_at: 8.days.ago, crossed_at: 6.days.ago, announced_at: 1.hour.ago)
 
-        results = described_class.recent
-        expect(results.first).to eq(new_alert)
-        expect(results.last).to eq(old_alert)
+        ordered = described_class.latest_first
+        expect(ordered).to eq([ late_recurred, late, recurred, plain ])
+        expect(ordered.map(&:announced_at)).to eq(ordered.map(&:announced_at).sort.reverse) # SQL і Ruby — одне правило
       end
     end
   end
@@ -971,8 +974,8 @@ RSpec.describe EwsAlert, type: :model do
 
       # 🔴 Найдорожчий пін групи: `update!` на повторі зсунув би `assigned_at`,
       # тобто другий клік по власній кнопці МОВЧКИ покращував би власний SLA —
-      # а саме різниця `assigned_at − created_at` і є мірою «неприєднання Forester'а
-      # до інциденту в SLA» (до зрізу W2 — ще й Кат-A-сигналом слешингу).
+      # а саме ним міряють «неприєднання Forester'а до інциденту в SLA» (формула —
+      # `04_01 §7`; до зрізу W2 — ще й Кат-A-сигнал слешингу).
       it "is a no-op on re-claim by the same user — the SLA clock must not move" do
         alert.claim!(forester)
         original = alert.reload.assigned_at

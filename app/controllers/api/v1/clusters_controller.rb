@@ -57,15 +57,13 @@ module Api
             # `.count`, і вона такою Є — але лише на ЗАВАНТАЖЕНІЙ колекції, а цю
             # умову з місця виклику не видно.
             @gateways = @cluster.gateways.order(:uid).limit(50).to_a
-            @recent_alerts = @cluster.ews_alerts.unresolved.order(created_at: :desc).limit(5).to_a
-            # [ARCH.84] Підстава під `health_index`: скільки живих дерев сектора
-            # заговорило за звітну добу. Доба береться з ОДНОГО дому
-            # (`AiInsight.reporting_date`, ARCH.100) — власного виразу тут бути не
-            # може, інакше читач промахнеться повз запис писача, і промах ТИХИЙ.
-            # `nil` = інсайту за добу немає, і тоді `health_index` теж `nil`; ⊕ [E.64 (Б)] інсайт є,
-            # а стрес у ньому `nil` (свідки без прямого сигналу) — `health_index` теж `nil`.
-            @health_insight = @cluster.ai_insights.daily_health_summary
-                                      .for_date(AiInsight.reporting_date).first
+            @recent_alerts = @cluster.ews_alerts.unresolved.latest_first.limit(5).to_a
+            # [ARCH.84] Підстава під `health_index`: на скількох деревах стоїть це число. Беремо
+            # ОСТАННІЙ добовий інсайт — з нього колонку й пораховано. Доби звіту (`reporting_date`)
+            # тут не питаємо: вона змінюється опівночі UTC, а колонку перепише лише нічний прохід,
+            # тож доти під учорашнім числом зникав би підпис «виміряно 1 з 5». Замовклому кластеру
+            # старого підпису це не дає: сторінка ховає пару, коли `health_index` порожній.
+            @health_insight = @cluster.ai_insights.daily_health_summary.order(target_date: :desc).first
             render_dashboard(
               title: I18n.t("clusters.show_title", name: @cluster.name),
               component: Clusters::Show.new(

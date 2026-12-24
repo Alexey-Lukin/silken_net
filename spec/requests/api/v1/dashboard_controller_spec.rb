@@ -138,7 +138,7 @@ RSpec.describe Api::V1::DashboardController, type: :request do
       # відповідність набору ЦЬОМУ списку, а не складу `fetch_recent_events`. Дрейф
       # між ними лишається людською відповідальністю — сигнал у домен, якого стрічка
       # більше не показує, тут зелений. Статичного гейта на цю вісь немає: склад
-      # стрічки — рантайм-масив із трьох ORM-ланцюгів, і жоден екстрактор не виводить
+      # стрічки — рантайм-масив з ORM-ланцюгів, і жоден екстрактор не виводить
       # із нього символ домену.
       it "subscribes to exactly the domains its event feed is built from" do
         expect(subscribed_streams_for(user)).to eq(expected_streams_for(organization))
@@ -194,6 +194,106 @@ RSpec.describe Api::V1::DashboardController, type: :request do
 
         nodes = Nokogiri::HTML5(response.body).css("#map_data_nodes > div").map { |node| node["data-did"] }
         expect(nodes).to eq([ threatened.did ])
+      end
+
+      # Стрічка бере три останні тривоги: за народженням рядка вогонь, що горить ЗАРАЗ у рядку старої, у неї не
+      # потрапив би зовсім.
+      it "carries a fire that recurred in an old alert above the younger alerts" do
+        create(:ews_alert, :fire_recurred, cluster: cluster, created_at: 40.days.ago)
+        create(:ews_alert, cluster: cluster, tree: nil, created_at: 4.days.ago)
+        create(:ews_alert, cluster: cluster, tree: nil, created_at: 3.days.ago)
+        create(:ews_alert, cluster: cluster, tree: nil, created_at: 2.days.ago)
+
+        get "/dashboard", headers: headers
+
+        threats = Nokogiri::HTML5(response.body).css("span").map(&:text).grep(/Threat:/)
+        expect(threats.size).to eq(3)
+        expect(threats.first).to include("Fire Detected")
+      end
+
+      # Кадр доїхав через пів доби, обидва кроки протоколу вже спізнились і самі стали тривогами: за часом ПОДІЇ
+      # пожежа, якої ще ніхто не бачив, лягала б під них і під усе, записане відтоді.
+      describe "with a fire whose frame waited out an outage" do
+        let(:tree) { create(:tree, cluster: cluster) }
+
+        before { create(:ews_alert, cluster: cluster, tree: nil, created_at: 7.minutes.ago) }
+
+        def feed_after_the_late_frame
+          log = create(:telemetry_log, tree: tree, temperature_c: 78)
+          Prosopite.pause { AlertDispatchService.analyze_and_trigger!(log, received_at: 13.hours.ago) } # запис, не запит
+          get "/dashboard", headers: headers
+          Nokogiri::HTML5(response.body).css("span").map(&:text).grep(/Threat:|🔧|ago/)
+        end
+
+        it "carries it beside its own late steps, above an older visit, and still dates it by the fire" do
+          create(:maintenance_record, maintainable: tree, user: user, performed_at: 2.hours.ago)
+
+          expect(feed_after_the_late_frame).to match([ /minute ago/, /Response at Risk/, /minute ago/, /Response at Risk/,
+                                                       /13 hours ago/, /Fire Detected/, /2 hours ago/, /Inspection/ ])
+        end
+
+        it "carries it when it recurred in an old alert" do
+          create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: 40.days.ago)
+
+          expect(feed_after_the_late_frame).to include(/Fire Detected/)
+        end
+      end
+
+      # Роботу на дереві чи шлюзі подає й людина з іншої домівки — super_admin, що перемкнувся, чи заводський
+      # оператор: стрічка належить власникові заліза, а не домівці виконавця.
+      it "shows a visit to the owner of the tree or gateway, not to the home organization of its author" do
+        visitor = create(:user, :super_admin, organization: create(:organization), first_name: "Orest")
+        create(:maintenance_record, maintainable: create(:tree, cluster: cluster), user: visitor, action_type: :cleaning)
+        create(:maintenance_record, maintainable: create(:gateway, cluster: cluster), user: visitor)
+
+        get "/dashboard", headers: headers
+        expect(maintenance_feed).to contain_exactly(/Cleaning.*Orest/, /Inspection.*Orest/)
+
+        colleague = create(:user, organization: visitor.organization)
+        get "/dashboard", headers: { "Authorization" => "Bearer #{colleague.generate_token_for(:api_access)}" }
+        expect(maintenance_feed).to be_empty
+      end
+
+      # Стирання за GDPR знімає з людини організацію й імʼя, а її візити лишаються свідченням про дерева клієнта —
+      # і лишаються роботою людини, не платформи.
+      it "keeps the visits of an author whose account was erased, and does not sign them by the platform" do
+        author = create(:user, organization: organization)
+        create(:maintenance_record, maintainable: create(:tree, cluster: cluster), user: author)
+        Prosopite.pause { Gdpr::AnonymizeUserService.call(author) }
+
+        get "/dashboard", headers: headers
+
+        expect(maintenance_feed).to contain_exactly("🔧 Inspection: by Unknown")
+      end
+
+      def maintenance_feed = Nokogiri::HTML5(response.body).css("span").map(&:text).grep(/\A🔧/)
+
+      # Візит записують і через тиждень після роботи: стрічка каже, коли його зроблено, а не коли подано.
+      it "orders a visit by the moment of the work, not by its submission" do
+        tree = create(:tree, cluster: cluster)
+        create(:maintenance_record, maintainable: tree, user: user, performed_at: 9.days.ago, created_at: 1.minute.ago)
+        create(:ews_alert, cluster: cluster, tree: nil, created_at: 2.days.ago)
+
+        get "/dashboard", headers: headers
+
+        feed = Nokogiri::HTML5(response.body).css("time").map(&:text)
+        expect(feed).to eq([ "2 days ago", "9 days ago" ])
+      end
+
+      # Стеля в три візити ріже за тим самим часом: сьогоднішню роботу, подану раніше за три давніші, вона лишає.
+      it "keeps the latest work among the three visits, however early it was submitted" do
+        tree = create(:tree, cluster: cluster)
+        Prosopite.pause do
+          create(:maintenance_record, maintainable: tree, user: user, action_type: :cleaning,
+                                      performed_at: 2.hours.ago, created_at: 1.hour.ago)
+          [ 3, 4, 5 ].each do |n|
+            create(:maintenance_record, maintainable: tree, user: user, performed_at: n.days.ago, created_at: n.minutes.ago)
+          end
+        end
+
+        get "/dashboard", headers: headers
+
+        expect(maintenance_feed).to match([ /Cleaning/, /Inspection/, /Inspection/ ])
       end
 
       it "stays silent about coverage when the whole fleet fits under the ceiling" do

@@ -79,11 +79,10 @@ class Organization < ApplicationRecord
 
   # --- БІЗНЕС-ЛОГІКА (Value Extraction) ---
 
-  # Кешований лічильник дерев для масштабування (уникає повільного COUNT на мільйонах записів)
+  # Дерева під моніторингом: лічильник-кеш кластерів, без COUNT по деревах. ⛔ Не `trees.count`: зняті й загиблі свідчень
+  # не дають, і з ними число у звіті клієнтові з роками лише росло б.
   def cached_trees_count
-    Rails.cache.fetch("organization_#{id}_trees_count", expires_in: 1.hour) do
-      trees.count
-    end
+    clusters.sum(:active_trees_count)
   end
 
   # [UI.11] Число для бейджа тривог, що стоїть на кожній сторінці. Строку кеш не має — живе, доки число чинне. Гасить його
@@ -189,18 +188,10 @@ class Organization < ApplicationRecord
   # Тому AVG виконується на кешованих значеннях.
   #
   # [ARCH.84] Обчислення живе в One-Home `Cluster.health_coverage`; тут лишається
-  # доменне ім'я. ⚠️ Доти цей метод мав ДВА взаємовиключні дефолти на дві форми
-  # «нічого»: `return 1.0 if clusters.empty?` (нема чого міряти → ідеально) і
-  # `nil.to_f` на всіх-NULL (не змогли виміряти → **0.0**, тобто мертвий ліс).
-  # Обидва вигадані, і призначені задом наперед.
+  # доменне ім'я. Середнє `nil` — міряти або нема чого, або не вийшло: що саме, каже
+  # покриття поруч.
   def health_coverage
     Cluster.health_coverage(clusters)
-  end
-
-  # `nil` = міряти або нема чого, або не вийшло; що саме — питай `health_coverage`.
-  # Два знаки — власна подача цього методу, не властивість дому обчислення.
-  def health_score
-    health_coverage.average&.round(2)
   end
 
   private

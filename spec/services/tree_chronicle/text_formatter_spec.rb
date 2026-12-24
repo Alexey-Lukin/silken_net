@@ -117,7 +117,7 @@ RSpec.describe TreeChronicle::TextFormatter do
 
       it "falls back to N/A for temperature" do
         result = described_class.stress_description(insight)
-        expect(result).to include("N/A°C")
+        expect(result).to include("Max temperature: N/A.")
       end
     end
   end
@@ -146,7 +146,7 @@ RSpec.describe TreeChronicle::TextFormatter do
 
       it "falls back to N/A" do
         result = described_class.fraud_description(insight)
-        expect(result).to include("N/A%")
+        expect(result).to end_with("> N/A")
       end
     end
   end
@@ -214,20 +214,23 @@ RSpec.describe TreeChronicle::TextFormatter do
   end
 
   describe ".recovery_description" do
-    context "with resolved_at and created_at" do
-      let(:alert) do
-        OpenStruct.new(
-          resolved_at: Time.current,
-          created_at: 3.days.ago,
-          resolution_texts: []
-        )
-      end
+    # Реальний запис: тривалість лічить `EwsAlert#occurred_at`, і підробка віддавала б те, чого модель не каже.
+    def closed_alert(created_at:, resolved_at: Time.current, **attributes)
+      EwsAlert.new(created_at: created_at, resolved_at: resolved_at, **attributes)
+    end
 
-      it "includes the duration in days" do
-        result = described_class.recovery_description(alert)
-        expect(result).to include("Incident closed.")
-        expect(result).to include("Duration: 3 days.")
-      end
+    it "includes the duration in days" do
+      result = described_class.recovery_description(closed_alert(created_at: 3.days.ago))
+
+      expect(result).to include("Incident closed.")
+      expect(result).to include("Duration: 3 days.")
+    end
+
+    # Рядок старої тривоги несе новий вогонь — закрили саме його.
+    it "counts from the event, not from the birth of the row" do
+      alert = closed_alert(created_at: 40.days.ago, message_params: { crossed_at: 2.hours.ago.iso8601 })
+
+      expect(described_class.recovery_description(alert)).to include("Duration: about 2 hours.")
     end
 
     # 🔴 Носій ОДИНИЦІ, а не форми слова. Доти тривалість рахувалась як
@@ -236,67 +239,32 @@ RSpec.describe TreeChronicle::TextFormatter do
     # від «щойно закрито» й від «даних немає». Негативна половина тут несуча:
     # позитив («about 3 hours») зелений і на будь-якій іншій справній шкалі,
     # а червоніє на поверненні до діб саме `0 days`.
-    context "with a sub-day incident (the unit itself must not round away)" do
-      let(:alert) do
-        OpenStruct.new(
-          resolved_at: Time.current,
-          created_at: 3.hours.ago,
-          resolution_texts: []
-        )
-      end
+    it "renders the honest unit of a sub-day incident instead of a zero-day duration" do
+      result = described_class.recovery_description(closed_alert(created_at: 3.hours.ago))
 
-      it "renders the honest unit instead of a zero-day duration" do
-        result = described_class.recovery_description(alert)
-        expect(result).to include("about 3 hours")
-        expect(result).not_to match(/\b0 days?\b/)
-      end
+      expect(result).to include("about 3 hours")
+      expect(result).not_to match(/\b0 days?\b/)
     end
 
-    context "with resolved_at, created_at, and resolution entries" do
-      let(:alert) do
-        OpenStruct.new(
-          resolved_at: Time.current,
-          created_at: 1.day.ago,
-          resolution_texts: [ "Root cause identified" ]
-        )
-      end
+    it "includes duration and notes" do
+      result = described_class.recovery_description(
+        closed_alert(created_at: 1.day.ago, resolution_log: [ { "text" => "Root cause identified" } ])
+      )
 
-      it "includes duration and notes" do
-        result = described_class.recovery_description(alert)
-        expect(result).to include("Duration: 1 day.")
-        expect(result).to include("Root cause identified")
-      end
+      expect(result).to include("Duration: 1 day.")
+      expect(result).to include("Root cause identified")
     end
 
-    context "without resolved_at" do
-      let(:alert) do
-        OpenStruct.new(
-          resolved_at: nil,
-          created_at: 2.days.ago,
-          resolution_texts: []
-        )
-      end
+    it "omits the duration without resolved_at" do
+      result = described_class.recovery_description(closed_alert(created_at: 2.days.ago, resolved_at: nil))
 
-      it "omits duration" do
-        result = described_class.recovery_description(alert)
-        expect(result).to include("Incident closed.")
-        expect(result).not_to include("Duration")
-      end
+      expect(result).to include("Incident closed.")
+      expect(result).not_to include("Duration")
     end
 
-    context "without resolution entries" do
-      let(:alert) do
-        OpenStruct.new(
-          resolved_at: Time.current,
-          created_at: 5.days.ago,
-          resolution_texts: []
-        )
-      end
-
-      it "omits notes section" do
-        result = described_class.recovery_description(alert)
-        expect(result).not_to include("Root cause")
-      end
+    it "omits the notes section without resolution entries" do
+      expect(described_class.recovery_description(closed_alert(created_at: 5.days.ago)))
+        .to eq("Incident closed. Duration: 5 days.")
     end
   end
 
