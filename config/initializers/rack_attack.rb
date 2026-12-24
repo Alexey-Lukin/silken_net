@@ -331,31 +331,55 @@ end
 Rails.application.config.middleware.insert_after Rack::Attack, RackAttackFailCounter::Middleware
 
 # ---------------------------------------------------------------------------
-# 7. THROTTLED RESPONSE — minimal JSON, no wasted CPU on HTML rendering
+# 7. REFUSAL — a ready string, no rendering: the limit stands exactly where CPU is dearest
+#
+# 🔴 Браузерові — сторінка, решті — JSON. На не-HTML відповідь Turbo перезавантажує вкладку цілком, і замість списку
+# тривог на екрані лишився б голий JSON: без скрипта й сокета він уже не оновиться. Сторінка вертається сама, щойно
+# мине строк. Текст англійський, як у `public/404.html`: до застосунку з його мовами запит не дійшов.
 # ---------------------------------------------------------------------------
-Rack::Attack.throttled_responder = lambda do |request|
-  match_data = request.env["rack.attack.match_data"] || {}
-  retry_after = (match_data[:period] || 300).to_i
+RACK_ATTACK_REFUSAL = lambda do |request, status:, error:, notice:, retry_after:|
+  html = request.get_header("HTTP_ACCEPT").to_s.include?("text/html")
+  body = html ? <<~HTML : JSON.generate({ error: error })
+    <!doctype html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8">
+        <meta name="color-scheme" content="light dark">
+        <meta http-equiv="refresh" content="#{retry_after}">
+        <title>#{error}</title>
+      </head>
+      <body><p>#{notice} This page will reload by itself.</p></body>
+    </html>
+  HTML
 
   headers = {
-    "Content-Type" => "application/json; charset=utf-8",
-    "Retry-After" => retry_after.to_s
+    "content-type" => "#{html ? "text/html" : "application/json"}; charset=utf-8",
+    "retry-after" => retry_after.to_s
   }
 
-  body = JSON.generate({ error: "Rate limit exceeded" })
+  [ status, headers, [ body ] ]
+end
 
-  [ 429, headers, [ body ] ]
+Rack::Attack.throttled_responder = lambda do |request|
+  window = request.env.fetch("rack.attack.match_data")
+
+  RACK_ATTACK_REFUSAL.call(
+    request,
+    status: 429,
+    error: "Rate limit exceeded",
+    notice: "Too many requests came from here in a short time.",
+    retry_after: window[:period] - window[:epoch_time] % window[:period] # до кінця вікна, а не на ціле вікно
+  )
 end
 
 Rack::Attack.blocklisted_responder = lambda do |request|
-  headers = {
-    "Content-Type" => "application/json; charset=utf-8",
-    "Retry-After" => "1800"
-  }
-
-  body = JSON.generate({ error: "Forbidden" })
-
-  [ 403, headers, [ body ] ]
+  RACK_ATTACK_REFUSAL.call(
+    request,
+    status: 403,
+    error: "Forbidden",
+    notice: "Too many refused requests came from this network, so it is locked out for half an hour.",
+    retry_after: FAIL2BAN_BANTIME
+  )
 end
 
 # ---------------------------------------------------------------------------

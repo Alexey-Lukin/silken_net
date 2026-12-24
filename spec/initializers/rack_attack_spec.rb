@@ -97,7 +97,7 @@ RSpec.describe "Rack::Attack", type: :request do
 
     it "throttles the 301st request from the same IP" do
       301.times do
-        get "/login", headers: { "REMOTE_ADDR" => "1.2.3.5" }
+        get "/login", headers: { "REMOTE_ADDR" => "1.2.3.5", "Accept" => "application/json" }
       end
 
       expect(response).to have_http_status(:too_many_requests)
@@ -180,7 +180,8 @@ RSpec.describe "Rack::Attack", type: :request do
       (limit + 1).times do |i|
         get "/telemetry/live", headers: {
           "REMOTE_ADDR" => "5.6.#{i / 250}.#{i % 250 + 1}",
-          "HTTP_X_GATEWAY_UID" => "UID-SUSTAINED"
+          "HTTP_X_GATEWAY_UID" => "UID-SUSTAINED",
+          "Accept" => "application/json"
         }
       end
 
@@ -247,7 +248,9 @@ RSpec.describe "Rack::Attack", type: :request do
 
     it "stops the eleventh sign-in a minute from one network, whoever it is for" do
       11.times do |i|
-        post "/login", params: { email: "person-#{i}@example.com", password: "wrong" }, headers: { "REMOTE_ADDR" => "9.8.7.11" }
+        post "/login",
+          params: { email: "person-#{i}@example.com", password: "wrong" },
+          headers: { "REMOTE_ADDR" => "9.8.7.11", "Accept" => "application/json" }
       end
 
       expect(response).to have_http_status(:too_many_requests)
@@ -371,7 +374,9 @@ RSpec.describe "Rack::Attack", type: :request do
     end
 
     it "bans an address that keeps guessing tokens" do
-      (FAIL2BAN_MAXRETRY + 1).times { visit("/users/me", "6.6.6.6", "Authorization" => "Bearer здогад") }
+      (FAIL2BAN_MAXRETRY + 1).times do
+        visit("/users/me", "6.6.6.6", "Authorization" => "Bearer здогад", "Accept" => "application/json")
+      end
 
       expect(response).to have_http_status(:forbidden)
       expect(JSON.parse(response.body)).to eq("error" => "Forbidden")
@@ -395,25 +400,39 @@ RSpec.describe "Rack::Attack", type: :request do
   # THROTTLED RESPONSE FORMAT
   # -----------------------------------------------------------------------
   describe "throttled response" do
+    def refused_login(ip, **headers)
+      11.times { |i| post "/login", params: { email: "person-#{i}@example.com", password: "wrong" }, headers: { "REMOTE_ADDR" => ip }.merge(headers) }
+    end
+
+    def page_refresh
+      Nokogiri::HTML5(response.body).at_css('meta[http-equiv="refresh"]')["content"]
+    end
+
     it "returns JSON with error message and Retry-After header" do
-      # Trigger the logins/ip throttle (limit: 10/min, POST only) — 11 requests
-      # reliably exceeds the threshold without relying on the global 300-req
-      # throttle period timing. Requests 1–10 reach the app (401 each; fail2ban
-      # counter stays at 10 < FAIL2BAN_MAXRETRY=15). Request 11 is intercepted
-      # by Rack::Attack before reaching the app and returns 429.
-      11.times do
-        post "/login",
-          params: { email: "test@example.com", password: "wrong" },
-          headers: { "REMOTE_ADDR" => "2.3.4.5" }
-      end
+      refused_login("2.3.4.5", "Accept" => "application/json")
 
       expect(response).to have_http_status(:too_many_requests)
-      expect(response.content_type).to include("application/json")
+      expect(response.media_type).to eq("application/json")
+      expect(JSON.parse(response.body)).to eq("error" => "Rate limit exceeded")
+      expect(response.headers["Retry-After"].to_i).to be_between(1, 60)
+    end
 
-      body = JSON.parse(response.body)
-      expect(body).to eq("error" => "Rate limit exceeded")
-      expect(response.headers["Retry-After"]).to be_present
-      expect(response.headers["Retry-After"].to_i).to be > 0
+    # 🔴 На не-HTML відповідь Turbo перезавантажує вкладку цілком: замість списку тривог — голий JSON без скрипта й
+    # сокета, і нові пожежі на тому екрані не зʼявляться, доки хтось не оновить його руками.
+    it "gives a browser a page that comes back by itself once the window is over" do
+      refused_login("2.3.4.6", "Accept" => "text/html, application/xhtml+xml")
+
+      expect(response).to have_http_status(:too_many_requests)
+      expect(response.media_type).to eq("text/html")
+      expect(page_refresh).to eq(response.headers["Retry-After"])
+    end
+
+    it "does the same for a banned network" do
+      (FAIL2BAN_MAXRETRY + 1).times { get "/wp-login.php", headers: { "REMOTE_ADDR" => "2.3.4.7", "Accept" => "text/html" } }
+
+      expect(response).to have_http_status(:forbidden)
+      expect(response.media_type).to eq("text/html")
+      expect(page_refresh).to eq(response.headers["Retry-After"])
     end
   end
 
