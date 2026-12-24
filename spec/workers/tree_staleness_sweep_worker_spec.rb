@@ -445,6 +445,22 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
       end
     end
 
+    # Часу останнього доказу крик SOS не несе, тож його мовчанка лічиться від самого крику.
+    it "крик SOS пояснює тишу дерев так само, як тривога свіпу" do
+      gateway = queen(last_seen_at: 30.hours.ago)
+      tree_heard_by(gateway)
+      create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_uplink_lost,
+                         message_key: "queen_uplink_lost", message_params: { uid: gateway.uid }, created_at: 28.hours.ago)
+      gateway.heard!
+
+      expect { sweep }.not_to change(summons, :count)
+
+      time_passes(23.hours)
+      gateway.reload.heard!
+
+      expect { described_class.new.perform }.to change(summons, :count).by(1) # 2 год 20 хв до крику + 23
+    end
+
     # ⊕ [ARCH.123] Реєстр порожній з «П4 — договір NaaS» Р2 — продюсера немає, а гілку
     # лишено для детектора SILENCE-1. Тож ключ оголошено фікстурою: пін тримає саму гілку
     # глушника, а не ключ, якого вже немає.
