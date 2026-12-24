@@ -135,7 +135,7 @@ Gem `sentry-sidekiq` автоматично додає Sentry middleware до Si
 | Web3 transient (Sidekiq retries обробляють); відмову SMTP тих самих класів і самого сервера (`Net::SMTPError` — її текст несе адресата) `ApplicationMailer` звітує повідомленням, раз на клас за годину | `HTTPX::TimeoutError`, `Errno::ECONNREFUSED` |
 | Domain-specific handled errors | `HardwareKeyService::RotationPendingError` та ін. |
 
-**Принцип:** Sentry отримує лише **невідомі збої** (справжні 5xx), а не очікувані операційні виключення.
+**Принцип:** Sentry отримує лише **невідомі збої** (справжні 5xx), а не очікувані операційні виключення. ⚠️ 500 контролера доходить туди не сам: `rescue_from` гасить виняток раніше за middleware Sentry, тож звітує обробник — `render_internal_server_error` → `SilkenNet::SentryReport.capture_once`, і та сама помилка з того самого рядка нашого коду йде раз на годину: мертва база бʼє по кожному запиту й вичерпала б квоту подій. Носій — `spec/requests/api/v1/base_controller_spec.rb` §«звіт людині» [S2.4].
 
 **Канал анкер-демона цю межу обходить свідомо:** там Sentry — єдине, що саме прийде до людини (§2.9), а відмови бази й Redis (`PG::ConnectionBad`, `RedisClient::CannotConnectError`) виключено, і SDK судить увесь ланцюг причин. Тож `CoapGate.report_failure` шле ПОВІДОМЛЕННЯ з класом помилки, а не виняток, — раз на 15 хв на клас і без тексту, бо той буває URL-ом із паролем.
 

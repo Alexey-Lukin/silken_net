@@ -58,6 +58,32 @@ RSpec.describe SilkenNet::SentryReport do
     expect(extract_sentry_exceptions(sentry_events.sole).map(&:type)).to eq([ "RuntimeError" ])
   end
 
+  # Місця, куди та сама помилка приходить із кожним запитом (500) чи пакетом (броадкаст).
+  describe ".capture_once" do
+    before { described_class::REPORTED_AT.clear }
+
+    def error_from(place, message = "збій")
+      RuntimeError.new(message).tap { |e| e.set_backtrace([ "/gems/pg/lib/pg.rb:1:in 'connect'", "#{Rails.root}/#{place}:in 'x'" ]) }
+    end
+
+    it "says the same thing from the same line of our code once an hour" do
+      3.times { described_class.capture_once(error_from("app/a.rb:1")) }
+      expect(sentry_events.size).to eq(1)
+
+      travel_to((described_class::REPEAT_INTERVAL + 1.second).from_now) { described_class.capture_once(error_from("app/a.rb:1")) }
+      expect(sentry_events.size).to eq(2)
+    end
+
+    # Перший кадр у всіх таких помилок спільний — рядок гема, тож судити за ним означало б ховати другу ваду за першою.
+    it "lets another line of our code, or another class, speak at once" do
+      described_class.capture_once(error_from("app/a.rb:1"))
+      described_class.capture_once(error_from("app/b.rb:9"))
+      described_class.capture_once(ArgumentError.new("збій").tap { |e| e.set_backtrace(error_from("app/a.rb:1").backtrace) })
+
+      expect(sentry_events.size).to eq(3)
+    end
+  end
+
   # Явний виклик у rescue каже «код пішов далі, скажіть людині» — і саме його список шуму глушив би мовчки.
   it "is the only way app and lib report an error they have swallowed" do
     home = Rails.root.join("lib/silken_net/sentry_report.rb")

@@ -599,6 +599,9 @@ module Api
       def render_internal_server_error(exception)
         # Логуємо детальну помилку в консоль/файл, але не показуємо її клієнту
         Rails.logger.fatal "🚨 [API CRITICAL] #{exception.message}\n#{exception.backtrace.first(5).join("\n")}"
+        # `rescue_from` гасить виняток раніше за middleware Sentry, тож людині про 500 каже лише цей рядок.
+        # Чужий Accept сюди теж доходить, але то помилка запиту, а не наша поломка.
+        SilkenNet::SentryReport.capture_once(exception) unless exception.is_a?(ActionController::UnknownFormat)
         respond_to do |format|
           format.json { render json: { error: I18n.t("errors.api.internal") }, status: :internal_server_error }
           format.any { render json: { error: I18n.t("errors.api.internal") }, status: :internal_server_error }
