@@ -96,36 +96,34 @@ RSpec.describe "the ci.yml `ruby` filter covers every RuboCop target [OPS.28]" d
   # свого єдиного сторожа, і `CI passed` зелений. Спеки смуги Docs не судяться: там власний, ширший фільтр.
   #
   # 🔒 Стеля: шлях видно лише тоді, коли його записано в спеці одним літералом. Те, що спека читає через
-  # `scripts/` чи `lib/`, невидиме, тож такі входи додають у фільтр руками.
+  # `scripts/`, `lib/` чи `spec/support/`, невидиме, тож такі входи додають у фільтр руками.
   describe "files read by specs that run only in the `test` job" do
-    # Ці спеки лише називають шляхи рядками — класифікують їх чи кладуть у тимчасове дерево.
-    let(:mention_only) do
-      %w[spec/lib/spdx_headers_spec.rb spec/lib/sbom_submodules_spec.rb spec/lib/offering_lexicon_check_spec.rb
-         spec/lib/wiki_link_normalizer_spec.rb]
-    end
     let(:tracked) { Open3.capture2("git", "ls-files", "-z", chdir: REPO_ROOT.to_s).first.split("\0") }
     let(:docs_lane) do
       YAML.safe_load(File.read(REPO_ROOT.join(".github/workflows/docs.yml")), aliases: true)
           .dig("jobs", "docs_check", "steps").filter_map { |step| step["run"] }.join("\n").scan(%r{spec/\S+_spec\.rb})
     end
+    # Лише спеки, що читають від кореня репо: решта називає шляхи рядками або пише їх у тимчасове дерево.
+    # `require Rails.root.join(…)` не рахується — це код, а не вхід.
     let(:test_only) do
-      (tracked.grep(%r{\Aspec/.+_spec\.rb\z}) - docs_lane - mention_only).to_h do |path|
-        [ path, File.readlines(REPO_ROOT.join(path)).reject { |line| line.lstrip.start_with?("#") }.join ]
-      end
+      (tracked.grep(%r{\Aspec/.+_spec\.rb\z}) - docs_lane).to_h do |path|
+        [ path, File.readlines(REPO_ROOT.join(path)).reject { |line| line.lstrip.start_with?("#", "require") }.join ]
+      end.select { |_path, code| code.match?(/Rails\.(?:root|public_path)|REPO_ROOT/) }
     end
     let(:asleep) do
       waking = filter_patterns + filters.fetch("ci")
       tracked.reject { |path| waking.any? { |pattern| self.class.matches?(pattern, path) } }
     end
 
-    def literals(code) = code.scan(/"([^"\n]+)"|'([^'\n]+)'/).flatten.compact + code.scan(/%w\[([^\]]*)\]/).flatten.flat_map(&:split)
+    # Глобом шляху вважаємо лише той, що починається зі сталої теки: `*/*` — це заголовок Accept, а не дерево.
+    def sleeping_paths(code)
+      texts = code.scan(/"([^"\n]+)"|'([^'\n]+)'/).flatten.compact + code.scan(/%w\[([^\]]*)\]/).flatten.flat_map(&:split)
+      globs = texts.uniq.grep(%r{\A[\w.-]+/\S*\*})
+      (texts & asleep) | asleep.select { |path| globs.any? { |glob| self.class.matches?(glob, path) } }
+    end
 
     it "leaves none of them outside the filter that starts the job" do
-      missed = test_only.filter_map do |spec, code|
-        globs, names = literals(code).uniq.partition { |text| text.include?("*") && text.include?("/") }
-        hit = (names & asleep) + asleep.select { |path| globs.any? { |glob| self.class.matches?(glob, path) } }
-        "#{spec} ← #{hit.uniq.join(', ')}" if hit.any?
-      end
+      missed = test_only.filter_map { |spec, code| "#{spec} ← #{sleeping_paths(code).join(', ')}" if sleeping_paths(code).any? }
       expect(missed).to be_empty,
                         "a diff touching only these files does not start `test`, so the spec that reads them stays " \
                         "silent — add the exact path to the `ruby` filter in ci.yml:\n#{missed.join("\n")}"
@@ -139,12 +137,19 @@ RSpec.describe "the ci.yml `ruby` filter covers every RuboCop target [OPS.28]" d
       expect(assembled).to be_empty, "write the whole path in one literal, or the example above cannot see it: #{assembled.inspect}"
     end
 
+    it "reads a path and a glob, but not a header that only looks like one" do
+      aggregate_failures do
+        expect(sleeping_paths('Rails.root.join("firmware/common/silken_crc.h").read')).to eq(%w[firmware/common/silken_crc.h])
+        expect(sleeping_paths('Dir["firmware/common/*.h"]')).to include("firmware/common/silken_crc.h")
+        expect(sleeping_paths('get "/x", headers: { "Accept" => "*/*" }')).to be_empty
+      end
+    end
+
     it "judges a live population" do
       aggregate_failures do
         expect(docs_lane.size).to be > 10
-        expect(test_only.size).to be > 300
-        expect(tracked).to include(*mention_only)
-        expect(asleep).to include("docs/00_07_Action_Plan_Tracker.md").and include("firmware/common/lorenz_seed.h")
+        expect(test_only.size).to be > 30
+        expect(asleep).to include("docs/00_07_Action_Plan_Tracker.md").and include("firmware/common/silken_crc.h")
       end
     end
   end
