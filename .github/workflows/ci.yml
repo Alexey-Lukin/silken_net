@@ -27,9 +27,9 @@ jobs:
     # Per-area change detection so the heavy jobs below run ONLY when relevant:
     # a Ruby-only change skips the 25-min firmware ARM build; a firmware-only
     # change skips the 15-min RSpec suite unless a parity spec reads that file.
-    # A change to ci.yml itself or to the
-    # shared composite action flips `ci` true → the whole matrix self-validates
-    # (same self-test posture as solidity_audit re-running on its own edits).
+    # A change to ci.yml itself or to the shared composite action flips `ci` true →
+    # the whole matrix self-validates (same self-test posture as solidity_audit
+    # re-running on its own edits).
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
@@ -52,7 +52,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # Діф пуша судимо від голови останнього зеленого прогону, а не від попереднього пуша: дзеркало
-      # GHCR і canopy-деплой читають зелений агрегат як вердикт про все дерево, тож червоний чи
+      # GHCR і canopy-деплой читають зелений прогін як вердикт про все дерево, тож червоний чи
       # витіснений із черги коміт мусить судити той прогін, що йде за ним.
       - name: Find the head of the last green CI run on main
         id: base
