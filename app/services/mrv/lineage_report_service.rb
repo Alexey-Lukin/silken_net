@@ -31,7 +31,7 @@ module Mrv
   # скану (той тримає CID одного кластера за раз), тож стеля ARCH.52 для бандла нижча.
   # ==========================================================================
   class LineageReportService
-    SCHEMA = "silken.mrv.windows.v1"
+    SCHEMA = "silken.mrv.windows.v2"
 
     VERIFICATION_INSTRUCTIONS =
       "Run `ruby scripts/verify_lineage_bundle.rb <bundle.json>` (pure Ruby, offline). " \
@@ -39,8 +39,11 @@ module Mrv
       "window (anchor, cluster) the cluster subroot recomputed from ALL its leaves in array order " \
       "against the subroot stored in the anchor; stored subroot -> tier2 path -> state_root; this " \
       "organization's AuditLog chain head -> anchor chains root -> leaf0 -> state_root " \
-      "(`audit_chain_seals`); leaf v2 also: the first 4 bytes of raw_record are the device DID, " \
-      "and a raw frame never appears under two different leaves — this catches VERBATIM repeats " \
+      "(`audit_chain_seals`); the dates against each other: `anchored_at` equals the date sealed in " \
+      "that anchor's aggregate row (leaf0), every leaf's created_at falls into its window, and no " \
+      "window closes after its anchor or misses `period`; leaf v2 also: the first 4 bytes of " \
+      "raw_record are the device DID, and a raw frame never appears under two different leaves — " \
+      "this catches VERBATIM repeats " \
       "only, since the issuer holds the keys; one telemetry_log_id is one leaf across the bundle " \
       "(the same leaf legitimately appears under two anchors whose windows overlap). " \
       "COMPLETENESS HOLDS ONLY WITHIN THE SUBMITTED WINDOWS: in an `anchored` window no frame can " \
@@ -98,7 +101,7 @@ module Mrv
         schema: SCHEMA,
         generated_at: Time.current.utc.iso8601,
         organization: { id: @organization.id, name: @organization.name },
-        period: { from: @from.utc.iso8601, to: @to.utc.iso8601 },
+        period: { from: @from.utc.iso8601(6), to: @to.utc.iso8601(6) },
         anchor_contract: ENV["ETHEREUM_ANCHOR_CONTRACT"],
         cluster_ids: cluster_ids,
         anchors: anchors,
@@ -219,19 +222,21 @@ module Mrv
       }
     end
 
-    # [ARCH.122] Печатка ланцюга організації на кожному якорі бандла: голова ЇЇ ланцюга на мить якоря,
-    # шлях від неї до кореня голів, рядок агрегату (його хеш — leaf0) і tier2-шлях leaf0 → state_root.
+    # [ARCH.122] Печатка на кожному якорі бандла: рядок агрегату (його хеш — leaf0) і tier2-шлях
+    # leaf0 → state_root — завжди, бо в рядку запечатано дату якоря, і без нього її нема з чим звірити;
+    # голова ланцюга організації на мить якоря й шлях від неї до кореня голів — якщо ланцюг тоді був.
     def audit_chain_seal(anchor)
       heads = anchor.subtree_roots.first["chain_heads"] || []
       index = heads.index { |org, _head| org == @organization.id }
-      seal = { anchor_id: anchor.id, state_root: anchor.state_root, anchored_at: anchor.anchored_at.utc.iso8601 }
+      seal = {
+        anchor_id: anchor.id, state_root: anchor.state_root, aggregate_payload: anchor.components_payload,
+        tier2_path: MerkleTree.proof(anchor.subtree_roots.map { |entry| entry["root"] }, 0)
+      }
       return seal.merge(status: "no_chain_at_anchor") if index.nil?
 
       seal.merge(
         status: "sealed", organization_id: @organization.id, chain_head: heads[index].last,
-        chain_path: MerkleTree.proof(heads.map { |org, head| EthereumAnchor.chain_head_leaf(org, head) }, index),
-        aggregate_payload: anchor.components_payload,
-        tier2_path: MerkleTree.proof(anchor.subtree_roots.map { |entry| entry["root"] }, 0)
+        chain_path: MerkleTree.proof(heads.map { |org, head| EthereumAnchor.chain_head_leaf(org, head) }, index)
       )
     end
   end

@@ -4,7 +4,7 @@
 
 #
 # scripts/verify_lineage_bundle.rb — офлайн-верифікатор lineage-бандла організації
-# (ARCH.12, схема `silken.mrv.windows.v1`). Pure Ruby, БЕЗ Rails/БД/мережі — аудитор ганяє його
+# (ARCH.12, схема `silken.mrv.windows.v2`). Pure Ruby, БЕЗ Rails/БД/мережі — аудитор ганяє його
 # на власній машині проти bundle-файлу і довіряє лише on-chain кореням.
 #
 # Бандл — вікна (якір, кластер): усе листя кластера в тижневому вікні якоря [DOC-T.131].
@@ -31,9 +31,12 @@
 #      UID (OpenSSL, строгий S < L — самоперевірка на векторі RFC 8032 перед першим конвертом);
 #      кожен v2-лист із хешем знаходить свій конверт, зайвий конверт — відмова; запис реєстрації
 #      ключа (якщо є) — той самий ключ і до прийому конверта
-#   8. [ARCH.122] печатка ланцюга організації на КОЖНОМУ якорі бандла й лише на них: голова →
-#      корінь голів (поле ланцюга в рядку агрегату), SHA256(рядок агрегату) = leaf0 → tier2-шлях →
-#      state_root якоря
+#   8. [ARCH.122] печатка на КОЖНОМУ якорі бандла й лише на них: SHA256(рядок агрегату) = leaf0 →
+#      tier2-шлях → state_root якоря; голова ланцюга організації → корінь голів (поле ланцюга в тому
+#      рядку) — якщо на мить якоря ланцюг був
+#   9. дати не суперечать одна одній: `anchored_at` якоря = дата, запечатана в рядку агрегату; кожен
+#      лист (його created_at — під CID) створено в межах вікна; вікно закрито не пізніше за якір і
+#      перетинає період бандла
 #
 # Межа довіри (свідома, задекларована): повнота — лише В МЕЖАХ поданих вікон. Які кластери
 # організації й які якорі (тижні) подано — issuer-asserted: звʼязок кластер → організація живе в
@@ -86,8 +89,11 @@ begin
 rescue JSON::ParserError => e
   abort "✗ Bundle відхилено: #{e.message}"
 end
-SCHEMA = "silken.mrv.windows.v1"
-abort "Невідома схема: #{bundle['schema']} (цей верифікатор читає #{SCHEMA})" unless bundle["schema"] == SCHEMA
+SCHEMA = "silken.mrv.windows.v2"
+unless bundle["schema"] == SCHEMA
+  abort "✗ Невідома схема: #{bundle['schema']} (цей верифікатор читає #{SCHEMA}). У старішому бандлі дату якоря " \
+        "звірити нема з чим — попроси видавця зібрати його заново за той самий період."
+end
 
 failures = []
 anchored_windows = 0
@@ -95,20 +101,28 @@ diverged_windows = 0
 anchored_leaves = 0
 total_leaves = 0
 trees = {}
-roots_to_check = {}
 raw_seen = {}
 id_cid = {}
 v2_payloads = {} # leaf_cid → payload: той самий лист під двома якорями рахується раз
 cluster_ids = Array(bundle["cluster_ids"])
-anchor_roots = []
+anchored_at_by_root = {}
 anchor_ids = []
 
 bundle.fetch("anchors").each do |anchor|
   state_root = anchor.fetch("state_root")
   label = "якір ##{anchor['id']}"
-  failures << "#{label}: якір повторюється в бандлі" if anchor_roots.include?(state_root) || anchor_ids.include?(anchor["id"])
-  anchor_roots << state_root
+  failures << "#{label}: якір повторюється в бандлі" if anchored_at_by_root.key?(state_root) || anchor_ids.include?(anchor["id"])
+  anchored_at_by_root[state_root] = anchor["anchored_at"]
   anchor_ids << anchor["id"]
+  # 9. Межі вікна й період у корінь не входять, тож довести їх нема чим — але суперечити листю й
+  # запечатаній даті вони не сміють: сервіс вибирає листя рівно цими межами
+  window_from = anchor["window_from"] && Time.iso8601(anchor["window_from"])
+  window_to = Time.iso8601(anchor["window_to"].to_s)
+  failures << "#{label}: вікно закрито пізніше за дату якоря" if window_to > Time.iso8601(anchor["anchored_at"].to_s)
+  if window_to < Time.iso8601(bundle.dig("period", "from").to_s) ||
+     (window_from && window_from >= Time.iso8601(bundle.dig("period", "to").to_s))
+    failures << "#{label}: вікно не перетинає періоду бандла"
+  end
   seen_clusters = {}
   seen_logs = {}
   seen_subroots = {}
@@ -121,6 +135,7 @@ bundle.fetch("anchors").each do |anchor|
     failures << "#{wlabel}: кластера немає в поданому наборі cluster_ids" unless cluster_ids.include?(cluster_id)
 
     cids = []
+    outside = 0
     window.fetch("leaves").each do |leaf|
       total_leaves += 1
       log_id = leaf.fetch("telemetry_log_id")
@@ -139,6 +154,8 @@ bundle.fetch("anchors").each do |anchor|
         failures << "#{wlabel} / log #{log_id}: payload.telemetry_log_id #{payload['telemetry_log_id'].inspect} ≠ leaf-id"
       end
       trees[payload["device_uid"]] = true
+      created_at = Time.iso8601(payload["created_at"].to_s)
+      outside += 1 unless created_at <= window_to && (window_from.nil? || created_at > window_from)
       # Вікно, скопійоване під іншою міткою, несе ті самі записи, а бандл групує за поточною
       # приналежністю — дерево зараз в одному кластері, тож запис стоїть в одному вікні якоря
       failures << "#{wlabel} / log #{log_id}: запис уже стоїть у цьому якорі" if seen_logs.key?(log_id)
@@ -158,6 +175,7 @@ bundle.fetch("anchors").each do |anchor|
 
     repeated = cids.tally.select { |_cid, n| n > 1 }.keys
     failures << "#{wlabel}: лист повторюється в межах вікна (#{repeated.size})" if repeated.any?
+    failures << "#{wlabel}: листів, створених поза вікном якоря, — #{outside}" if outside.positive?
 
     # 3. Субкорінь з УСЬОГО листя вікна проти збереженого; статус виводиться, мітка судиться
     stored = window["stored_subroot"]
@@ -172,7 +190,6 @@ bundle.fetch("anchors").each do |anchor|
       failures << "#{wlabel}: tier2 path не веде від збереженого субкореня до state_root якоря"
       next
     end
-    roots_to_check[state_root] = anchor["etherscan_url"] unless stored.nil?
     if derived == "anchored"
       anchored_windows += 1
       anchored_leaves += cids.size
@@ -183,6 +200,8 @@ bundle.fetch("anchors").each do |anchor|
       diverged_windows += 1
     end
   end
+rescue ArgumentError, TypeError => e
+  failures << "якір ##{anchor['id']}: #{e.message}"
 end
 
 # 7. Конверти QATT: секція несе рівно ті, на які посилається v2-листя
@@ -258,32 +277,39 @@ referenced = leaves_by_envelope.keys
 without_envelope = v2_payloads.values.count { |p| p["qatt_envelope_sha256"].nil? }
 held = v2_payloads.values.count { |p| LeafPayloadShape.v2_points_held?(p) }
 
-# 8. [ARCH.122] Печатка ланцюга організації на кожному якорі бандла: голова її ланцюга → корінь голів
-# (поле ланцюга в рядку агрегату), SHA256(рядок) = leaf0, leaf0 → state_root. Що key_registration —
+# 8. [ARCH.122] Печатка на кожному якорі бандла: SHA256(рядок агрегату) = leaf0, leaf0 → state_root —
+# для обох статусів, бо в рядку запечатано дату якоря (9), і мітка «ланцюга не було» не сміє від неї
+# рятувати. Голова ланцюга організації → корінь голів (поле ланцюга в рядку). Що key_registration —
 # предок цієї голови, файл не несе: звір експорт AuditLog.
 chains_sealed = 0
 chains_absent = 0
 seal_roots = []
 Array(bundle["audit_chain_seals"]).each do |seal|
-  seal_roots << seal["state_root"]
+  root = seal["state_root"]
+  seal_roots << root
   label = "печатка ланцюга / якір ##{seal['anchor_id']}"
+  payload = seal["aggregate_payload"].to_s
+  fields = payload.split("|", -1)
+  if fields.size != 3 || fields[1] !~ /\A(?:\h{64}|GENESIS)\z/
+    failures << "#{label}: рядок агрегату не тієї форми (3 поля, поле ланцюга — друге, 64 hex)"
+    next
+  elsif !MerkleTree.verify(Digest::SHA256.hexdigest(payload), Array(seal["tier2_path"]), root)
+    failures << "#{label}: рядок агрегату не веде до state_root якоря"
+    next
+  elsif anchored_at_by_root[root] != fields[2]
+    failures << "#{label}: дата якоря у файлі #{anchored_at_by_root[root].inspect}, а запечатано #{fields[2].inspect}"
+  end
+
   case seal["status"]
   when "no_chain_at_anchor"
     chains_absent += 1
   when "sealed"
-    payload = seal["aggregate_payload"].to_s
-    fields = payload.split("|", -1)
-    if fields.size != 3 || fields[1] !~ /\A(?:\h{64}|GENESIS)\z/
-      failures << "#{label}: рядок агрегату не тієї форми (3 поля, поле ланцюга — друге, 64 hex)"
-    elsif seal["organization_id"] != bundle.dig("organization", "id")
+    if seal["organization_id"] != bundle.dig("organization", "id")
       failures << "#{label}: печатка іншої організації (#{seal['organization_id'].inspect})"
     elsif !MerkleTree.verify("#{seal['organization_id']}|#{seal['chain_head']}", Array(seal["chain_path"]), fields[1])
       failures << "#{label}: голова ланцюга не веде до кореня голів у рядку агрегату"
-    elsif !MerkleTree.verify(Digest::SHA256.hexdigest(payload), Array(seal["tier2_path"]), seal["state_root"])
-      failures << "#{label}: рядок агрегату не веде до state_root якоря"
     else
       chains_sealed += 1
-      roots_to_check[seal["state_root"]] ||= nil
     end
   else
     failures << "#{label}: невідомий статус #{seal['status'].inspect}"
@@ -291,8 +317,8 @@ Array(bundle["audit_chain_seals"]).each do |seal|
 end
 # Печатка — на КОЖЕН якір бандла й лише на них: інакше емітент пропустив би печатку чи підклав
 # чужу, а ✓ однаково обіцяв би «ланцюг запечатано».
-(anchor_roots - seal_roots).uniq.each { |root| failures << "якір #{root.to_s[0, 16]}…: печатки ланцюга в бандлі немає" }
-(seal_roots - anchor_roots).uniq.each { |root| failures << "печатка ланцюга для якоря #{root.to_s[0, 16]}…, якого бандл не несе" }
+(anchored_at_by_root.keys - seal_roots).each { |root| failures << "якір #{root.to_s[0, 16]}…: печатки ланцюга в бандлі немає" }
+(seal_roots - anchored_at_by_root.keys).uniq.each { |root| failures << "печатка ланцюга для якоря #{root.to_s[0, 16]}…, якого бандл не несе" }
 failures << "audit_chain_seals: на один якір — одна печатка" if seal_roots.size != seal_roots.uniq.size
 
 puts "── Lineage bundle: #{bundle['anchors'].size} якор(і) · кластерів подано=#{cluster_ids.size} " \
@@ -331,12 +357,12 @@ if anchored_windows.zero? && total_leaves.positive?
   puts "   ⚠️  ЖОДНЕ вікно не збіглося з якорем — ланцюг листя до on-chain кореня НЕ доведено."
 end
 
-unless roots_to_check.empty?
+if bundle["anchors"].any?
   contract = bundle["anchor_contract"]
   puts "   Звір state_root(и) on-chain сам (StateRootAnchor):"
   puts "   ⚠️  tx МУСИТЬ таргетити контракт #{contract || '(anchor_contract не задано — pre-deploy)'}" \
        " — адресу звіряй з НЕЗАЛЕЖНИМ джерелом (канон/сайт), не з цим файлом."
-  roots_to_check.each { |root, url| puts "     #{root} → #{url || '(tx ще без etherscan-URL)'}" }
+  bundle["anchors"].each { |a| puts "     #{a['state_root']} → #{a['etherscan_url'] || '(tx ще без etherscan-URL)'}" }
 end
 
 if failures.any?

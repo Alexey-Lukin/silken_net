@@ -44,7 +44,7 @@ RSpec.describe Mrv::LineageReportService do
     data = bundle
 
     expect(defined?(BlockchainTransaction)).to be_nil
-    expect(data["schema"]).to eq("silken.mrv.windows.v1")
+    expect(data["schema"]).to eq("silken.mrv.windows.v2")
     expect(data["anchors"].sole["state_root"]).to eq(anchor.state_root)
     expect(first_window(data)).to include("cluster_id" => cluster.id, "status" => "anchored")
     expect(first_window(data)["leaves"].map { |l| l["telemetry_log_id"] }).to eq([ log.id ])
@@ -128,12 +128,15 @@ RSpec.describe Mrv::LineageReportService do
     expect(run_lineage_verifier(dup_json)).to match([ false, a_string_including("duplicate") ])
   end
 
-  it "відкидає бандл старої схеми — кредитів у новій немає, і v1/v2 читати нема чим" do
+  # Старіший бандл не несе рядка агрегату там, де ланцюга організації ще не було, — дату його якоря звірити нема з чим.
+  it "відкидає бандл старої схеми й каже, що робити" do
     create(:telemetry_log, tree: tree, created_at: 2.hours.ago)
     anchor_confirmed!
 
-    expect(run_lineage_verifier(bundle.merge("schema" => "silken.mrv.lineage.v2")))
-      .to match([ false, a_string_including("Невідома схема: silken.mrv.lineage.v2") ])
+    %w[silken.mrv.lineage.v2 silken.mrv.windows.v1].each do |old|
+      expect(run_lineage_verifier(bundle.merge("schema" => old)))
+        .to match([ false, a_string_including("Невідома схема: #{old}", "зібрати його заново") ])
+    end
   end
 
   # `05_04` §Merkle, overlap-правило: `manual_review`-якір, підтверджений оператором пізніше, і
@@ -292,6 +295,53 @@ RSpec.describe Mrv::LineageReportService do
 
     detached = copy(good).tap { |b| b["audit_chain_seals"][0]["tier2_path"] = [] }
     expect(run_lineage_verifier(detached)).to match([ false, /рядок агрегату не веде до state_root/ ])
+  end
+
+  # Дату якоря запечатано в рядку агрегату, час листя — під його CID; межі вікна, період і дата в полі якоря — лише
+  # підписи видавця поруч. Доки їх ніхто не звіряв, грудневі виміри під травневою датою проходили з ✓.
+  [ true, false ].each do |chain|
+    describe "дати бандла, #{chain ? "ланцюг організації запечатано" : "ланцюга на мить якоря немає"}" do
+      let!(:log) { create(:telemetry_log, tree: tree, created_at: 2.hours.ago) }
+      let(:clean) do
+        AuditLog.create!(user: create(:user, organization: organization), organization: organization, action: "own_row") if chain
+        freeze_time do
+          create(:telemetry_log, tree: tree, created_at: Mrv::WINDOW_GRACE.ago) # рівно на межі вікна — ще в ньому
+          anchor_confirmed!
+          bundle
+        end
+      end
+
+      def shifted(field, time) = copy(clean).tap { |b| b["anchors"][0][field] = time.utc.iso8601(6) }
+
+      it "чесний бандл проходить, а кожна зсунута дата — відмова" do
+        expect(run_lineage_verifier(clean)).to match([ true, a_string_including("anchored=1") ])
+
+        backdated = copy(clean).tap { |b| b["anchors"][0]["anchored_at"] = 7.months.ago.utc.iso8601 }
+        expect(run_lineage_verifier(backdated)).to match([ false, a_string_including("дата якоря", "запечатано") ])
+
+        [ shifted("window_to", log.created_at - 1.minute), shifted("window_from", log.created_at) ].each do |moved|
+          expect(run_lineage_verifier(moved)).to match([ false, a_string_including("поза вікном якоря") ])
+        end
+        expect(run_lineage_verifier(shifted("window_to", 1.hour.from_now))).to match([ false, a_string_including("вікно закрито пізніше за дату якоря") ])
+
+        [ [ 8.months.ago, 7.months.ago ], [ 1.day.from_now, 2.days.from_now ] ].each do |from, to|
+          relabelled = shifted("window_from", 1.day.ago)
+          relabelled["period"] = { "from" => from.utc.iso8601, "to" => to.utc.iso8601 }
+          expect(run_lineage_verifier(relabelled)).to match([ false, a_string_including("не перетинає періоду бандла") ])
+        end
+      end
+    end
+  end
+
+  # Битої дати верифікатор не читає — і каже це, а не падає трасою.
+  it "якір без дати чи з битою датою — відмова з причиною, а не виняток" do
+    create(:telemetry_log, tree: tree, created_at: 2.hours.ago)
+    anchor_confirmed!
+
+    [ nil, "торік" ].each do |broken|
+      data = bundle.tap { |b| b["anchors"][0]["window_to"] = broken }
+      expect(run_lineage_verifier(data)).to match([ false, a_string_including("✗ ВІДМОВА", "якір ##{data["anchors"][0]["id"]}") ])
+    end
   end
 
   # ⚖️ [FW.66 (Б) · S8b — ратифіковано 2026-10-11] Бандл несе підписані конверти, на які посилається
