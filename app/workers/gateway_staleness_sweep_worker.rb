@@ -451,15 +451,12 @@ class GatewayStalenessSweepWorker
   # від народження, а продового флоту не було; людський шлях
   # (`alerts_controller#resolve`) від цього не залежить узагалі.
   def resolve_comms_alerts(gateway)
-    returned_at = gateway.last_seen_at.utc.iso8601 # online ⇒ present
+    seen_at = gateway.last_seen_at # online ⇒ present
     EwsAlert.comms_silence_of(gateway).unresolved.find_each do |alert|
-      alert.resolve!(key: "gateway_returned", params: { uid: gateway.uid, seen_at: returned_at })
+      alert.resolve!(key: "gateway_returned", params: { uid: gateway.uid, seen_at: seen_at.utc.iso8601 })
     end
 
-    # Тривогу закрила людина, а Королева мовчала далі: кінець мовчанки дописуємо на той самий рядок — інакше його не
-    # знав би ніхто, і сторож дерев лічив би їм тишу за час, коли їх не було кому чути.
-    EwsAlert.comms_silence_of(gateway).where.not(resolved_by: nil).where("message_params -> 'returned_at' IS NULL")
-            .update_all([ "message_params = message_params || jsonb_build_object('returned_at', ?::text)", returned_at ])
+    EwsAlert.comms_silence_of(gateway).silence_ended!("returned_at", seen_at)
   end
 
   # QATT-джерело правди: HardwareKey#ed25519_public_key_hex (той самий

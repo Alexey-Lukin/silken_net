@@ -151,6 +151,57 @@ RSpec.describe Gateway, type: :model do
       expect(described_class.find(loaded_earlier.id)).to be_idle
     end
 
+    # Сторож дерев віднімає від їхньої тиші мовчанку Королеви, а рядок, закритий людиною, сам її кінця не знає.
+    describe "the end of a silence whose alert a person has closed" do
+      let(:cluster) { create(:cluster) }
+      let(:dead) { create(:gateway, cluster: cluster, last_seen_at: 5.days.ago) }
+      let(:heir) { create(:gateway, cluster: cluster, last_seen_at: nil) }
+      let!(:alert) { closed_alert(dead, closed_at: 4.days.ago) }
+
+      def closed_alert(gateway, closed_at:)
+        create(:ews_alert, cluster: gateway.cluster, tree: nil, alert_type: :queen_offline, message_key: "queen_silent",
+                           message_params: { uid: gateway.uid }, status: :resolved, resolved_at: closed_at,
+                           resolver: create(:user, :forester))
+      end
+
+      def cluster_heard_at = alert.reload.message_params["cluster_heard_at"]
+
+      it "is the first voice of the deaf cluster, whoever speaks, by the moment it was received" do
+        received = 3.hours.ago.floor
+
+        heir.heard!(at: received)
+        heir.heard!
+
+        expect(cluster_heard_at).to eq(received.utc.iso8601)
+      end
+
+      it "is the first voice even when the silent Queen has left the cluster" do
+        dead.update!(cluster: create(:cluster))
+
+        expect { heir.heard! }.to change { cluster_heard_at }.from(nil)
+      end
+
+      it "stays the closure when a neighbour could hear the cluster then" do
+        create(:gateway, cluster: cluster, last_seen_at: 1.minute.ago)
+
+        expect { heir.heard! }.not_to change { cluster_heard_at }
+      end
+
+      # Повтор батча, прийнятого ще до мовчанки, — не голос: інакше справжнього першого слова рядок уже не взяв би.
+      it "is not a retried batch received before the silence began" do
+        expect { dead.heard!(at: 6.days.ago) }.not_to change { cluster_heard_at }
+      end
+
+      it "leaves another cluster and an alert closed by the machine alone" do
+        other = closed_alert(create(:gateway, last_seen_at: 5.days.ago), closed_at: 4.days.ago)
+        alert.update!(resolver: nil)
+
+        heir.heard!
+
+        expect([ cluster_heard_at, other.reload.message_params["cluster_heard_at"] ]).to eq([ nil, nil ])
+      end
+    end
+
     # Стан, поставлений людиною, сигналом не знімається.
     it "leaves a gateway in maintenance where the human put it" do
       gateway = create(:gateway, state: :maintenance, last_seen_at: 3.hours.ago)

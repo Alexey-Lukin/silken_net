@@ -336,6 +336,39 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
       expect { sweep }.not_to change(summons, :count)
     end
 
+    # Рядок про мовчанку народжується тоді, коли її помітили, а не коли вона почалась: лежав увесь стек або шлюз довго
+    # стояв на обслуговуванні. Обидва приклади — перший прохід свіпу по довгій перерві.
+    describe "мовчанку помічено запізно" do
+      it "віднімається все одно від останнього доказу Королеви" do
+        gateway = queen(last_seen_at: 40.hours.ago)
+        tree_heard_by(gateway)
+        gateway_sweep
+        gateway.reload.heard!
+
+        expect { sweep }.not_to change(summons, :count)
+      end
+
+      # Його голос прийняв той самий шлюз, лише записали пізно: про іншу Королеву він не свідчить.
+      it "дерево з батча, записаного по довгій перерві, теж чекає повороту" do
+        gateway = queen(last_seen_at: 40.hours.ago)
+        gateway_sweep
+        create(:tree, cluster: cluster).update_columns(last_seen_at: 30.hours.ago)
+        gateway.reload.heard!
+
+        expect { sweep }.not_to change(summons, :count)
+      end
+
+      # Обидва рядки народив один прохід, тож порядок їхньої появи про порядок мовчанок не каже нічого.
+      it "дві мовчанки, помічені разом, накладаються за часом, а не за номером рядка" do
+        queen(last_seen_at: 3.hours.ago)
+        tree_heard_by(queen(last_seen_at: 40.hours.ago))
+        gateway_sweep
+        queen(last_seen_at: 1.minute.ago) # кластер чує третя
+
+        expect { sweep }.not_to change(summons, :count)
+      end
+    end
+
     # ⊕ [ARCH.123] Реєстр порожній з «П4 — договір NaaS» Р2 — продюсера немає, а гілку
     # лишено для детектора SILENCE-1. Тож ключ оголошено фікстурою: пін тримає саму гілку
     # глушника, а не ключ, якого вже немає.

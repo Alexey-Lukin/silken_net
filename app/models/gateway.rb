@@ -283,9 +283,22 @@ class Gateway < ApplicationRecord
   # «чути» — `online?`, та сама, що в скоупі свіпу (батч, що перележав вікно в черзі, не повертає).
   # Стан питаємо в БАЗИ: рядок у памʼяті старший за батч, і свіп міг оголосити її мовчазною, доки той розпаковувався.
   def heard!(new_ip: nil, at: nil)
+    end_closed_silences!(at || Time.current)
     mark_seen!(new_ip: new_ip, at: at)
     GatewayStalenessSweepWorker.return_to_service!(self) if self.class.faulty.exists?(id)
   end
+
+  # Тривогу про мовчанку людина закрила, коли кластера вже не чув ніхто, — кінчає мовчанку перший голос по тому, чий би
+  # він не був: замінену Королеву чує наступниця. Без цього дні, коли слухати не було кому, лягали деревам у тишу, і
+  # перший же пульс наступниці розсилав повістки на весь кластер. Поруч чула сусідка — кінцем лишається закриття.
+  # ДО штампа, бо від нього «останній голос» уже інший: збій посередині поверне батч на повтор, і той допише.
+  def end_closed_silences!(voice)
+    last_voice = self.class.where(cluster_id: cluster_id).maximum(:last_seen_at)
+    deaf_since = last_voice + LIVENESS_WINDOW_S if last_voice
+    EwsAlert.where(cluster_id: cluster_id, alert_type: EwsAlert::COMMS_SILENCE_TYPES, resolved_at: deaf_since..voice)
+            .silence_ended!("cluster_heard_at", voice)
+  end
+  private :end_closed_silences!
 
   # [ARCH.115] Те саме вікно, що в скоупах `online`/`offline` — і спільна константа тут
   # несуча, а не охайність: предикат і скоуп відповідають на ОДНЕ питання, тож

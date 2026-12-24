@@ -216,6 +216,14 @@ class EwsAlert < ApplicationRecord
     where(cluster_id: gateway.cluster_id, alert_type: COMMS_SILENCE_TYPES).where("message_params ->> 'uid' = ?", gateway.uid)
   end
 
+  # Дописує кінець мовчанки на рядки, які закрила людина: `returned_at` — озвалась сама Королева, `cluster_heard_at` —
+  # кластер почув хтось інший. Сам рядок цього вже не скаже, а сторож дерев лічив би їм тишу за час, коли їх не було кому
+  # чути. Раз на рядок: пізніший голос кінчає вже іншу мовчанку.
+  def self.silence_ended!(param, moment)
+    where.not(resolved_by: nil).where("message_params -> ? IS NULL", param)
+         .update_all([ "message_params = message_params || jsonb_build_object(?::text, ?::text)", param, moment.utc.iso8601 ])
+  end
+
   # =========================================================================
   # ЖИТТЄВИЙ ЦИКЛ ТРИВОГИ (AASM State Machine)
   # =========================================================================
