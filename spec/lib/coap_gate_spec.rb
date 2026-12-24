@@ -192,12 +192,15 @@ RSpec.describe CoapGate do
 
       it "чинний HMAC ставить її моментом poll-а і не чіпає ні живості, ні стану" do
         expect(receive_poll).to have_attributes(last_poll_at: now, last_seen_at: 3.hours.ago.change(usec: 0), state: "faulty")
+        # Рядок цитує P0 `sn-alert-gateway-faulty`: за ним черговий вирішує, їхати чи лікувати ключ.
+        expect($stdout).to have_received(:puts).with(a_string_including("Poll #{gateway.uid}:"))
       end
 
       it "без чинного MAC мітки немає" do
         allow(Downlink::PullMac).to receive(:authentic?).and_return(false)
 
         expect(receive_poll.last_poll_at).to be_nil
+        expect($stdout).not_to have_received(:puts).with(a_string_including("Poll "))
       end
 
       it "ota-фетч її не ставить — черги наказів він не забирає" do

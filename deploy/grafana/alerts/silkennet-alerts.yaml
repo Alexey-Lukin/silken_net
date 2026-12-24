@@ -456,7 +456,7 @@ groups:
         for: 5m
         annotations:
           summary: "{{ $values.B.Value }} Королев(а) у faulty — кластер(и) без uplink."
-          description: "GatewayStalenessSweepWorker перевів шлюз(и) у faulty (last_seen_at прострочив вікно живості) і створив EwsAlert(queen_offline). Деталі — стрічка EWS кластера; відновлення автоматичне (recover) при поверненні в ефір. ⚠️ Перш ніж їхати: горить поруч sn-alert-qatt-bad-signature — Королева в ефірі, але її батчі відкидають, а живість рухає лише доведений батч (ARCH.109); тоді лікувати ключ, а не шлюз. 06_08 §1.3 / ARCH.54."
+          description: "GatewayStalenessSweepWorker перевів шлюз(и) у faulty (last_seen_at прострочив вікно живості) і створив EwsAlert(queen_offline). UID і деталі — стрічка EWS кластера; відновлення автоматичне (recover), щойно Королева доведе себе знову. ⚠️ Правило sn-alert-qatt-bad-signature поруч — НЕ доказ життя: його запалює будь-яка датаграма з відомим UID. Перш ніж вирішувати, глянь, чи поллить саме ЦЯ Королева: рядок «Poll SNET-Q-…» у docker logs silkennet-coap на анкері і gateways.last_poll_at у базі рухає лише чинний HMAC. Не поллить — їдь. Поллить — причину назве рядок «[L1 QATT]» з її UID у лозі job-процесу (підпис не сходиться, ключ не зареєстровано, старий час); полагодь її (ключ — HardwareKey#register_attestation_key!), і найближчий флаш, до години, мусить Королеву повернути; не повернув — їдь, бо повтор перехопленого poll-а HMAC теж проходить. 06_08 §1.3 / ARCH.54 / ARCH.109."
         labels:
           severity: critical
           component: gateway
@@ -1111,7 +1111,7 @@ groups:
         for: 5m
         annotations:
           summary: "Підпис батча Королеви не пройшов: {{ $values.B.Value | printf \"%.0f\" }} за 1h ({{ $labels.status }})."
-          description: "attest_bad_signature — Ed25519-підпис не зійшовся із зареєстрованим ключем, батч відкинуто цілком. (1) Ключ Королеви й реєстр розійшлись (re-provision без перереєстрації): відкидається КОЖЕН її батч, дані кластера не доходять, і слідом прийде sn-alert-gateway-faulty, бо без доказу батч живості не дає (ARCH.109); лік — зареєструвати чинний ключ (HardwareKey#register_attestation_key!). (2) Підробка: тоді справжні батчі тієї ж Королеви йдуть далі, і її last_attested_at свіжий. attest_bad_stored_key — пошкоджено сам ЗАРЕЄСТРОВАНИЙ ключ (наш провіжинг, не атака): батчі приймаються без атестації, як L0, а пульс Королеви зникає; лік той самий. UID — у лозі «[L1 QATT]». 03_05 §2.2."
+          description: "attest_bad_signature — Ed25519-підпис не зійшовся із зареєстрованим ключем, батч відкинуто цілком. (1) Ключ Королеви й реєстр розійшлись (re-provision без перереєстрації): відкидається КОЖЕН її батч, дані кластера не доходять, і слідом прийде sn-alert-gateway-faulty, бо без доказу батч живості не дає (ARCH.109); лік — зареєструвати чинний ключ (HardwareKey#register_attestation_key!). (2) Підробка: справжні батчі тієї ж Королеви йдуть далі, і її last_attested_at свіжий. ⚠️ Несвіжий ще не означає (1): підробка від імені Королеви, якої в ефірі немає, виглядає так само — розрізняє poll (gateways.last_poll_at, рядок «Poll SNET-Q-…» демона coap): поллить — ключ, не поллить — діє sn-alert-gateway-faulty. attest_bad_stored_key — пошкоджено сам ЗАРЕЄСТРОВАНИЙ ключ (наш провіжинг, не атака): батчі приймаються без атестації, як L0, а пульс Королеви зникає; лік той самий. UID — у лозі «[L1 QATT]». 03_05 §2.2."
           runbook_url: "docs/03_05_Hardware_Symmetric_Crypto_and_Security.md"
         labels:
           severity: warning

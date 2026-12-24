@@ -344,6 +344,18 @@ end
     end
   end
 
+  # 🔴 [ARCH.54 · ARCH.109] P0 «Queen offline» каже черговому, їхати чи ні, тож порада мусить стояти на тому, чого
+  # сторонній не підробить. Правило на підпис такою ознакою не є: його запалює будь-яка датаграма з відомим UID, тож
+  # один фальшивий пакет на годину відвертав би виїзд до вкраденої Королеви. Poll рухає лише чинний HMAC
+  # (рядок демона й мітку пінить `coap_gate_spec`).
+  it "never lets the neighbouring signature rule call off the trip to a silent Queen" do
+    rules = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
+    advice = rules.find { |r| r["uid"] == "sn-alert-gateway-faulty" }.dig("annotations", "description")
+
+    expect(advice).not_to include("в ефірі")
+    expect(advice).to include("sn-alert-qatt-bad-signature", "НЕ доказ життя", "[L1 QATT]", "Poll SNET-Q-", "last_poll_at", "їдь")
+  end
+
   it "the INF.22 observability metrics are wired to an alert" do
     %w[
       silkennet_anchor_missed_weeks
