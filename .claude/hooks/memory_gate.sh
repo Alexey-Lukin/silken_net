@@ -2295,6 +2295,8 @@ _st_build() {
   local _root; _root=$(cd "$(dirname "$SELF")/../.." 2>/dev/null && pwd)
   mkdir -p "$d.repo/lib/tracker" "$d.repo/docs"
   [ -f "$_root/lib/tracker/dashboard.rb" ] && cp "$_root/lib/tracker/dashboard.rb" "$d.repo/lib/tracker/"
+  # Резолвер вантажить docs_linter (далі лише stdlib): без нього копія падає й перевірка темна.
+  [ -f "$_root/lib/docs_linter.rb" ] && cp "$_root/lib/docs_linter.rb" "$d.repo/lib/"
   cat >"$d.repo/docs/04_06_Testing_Guide_and_Coverage.md" <<'EOF'
 # Testing Guide (fixture)
 

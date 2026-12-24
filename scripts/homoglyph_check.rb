@@ -19,8 +19,8 @@
 #   · Latin-inside-Cyrillic: 8 hits, 7 distinct words, **8 of 8 genuine** —
 #     100% precision. The legitimate hybrids this corpus writes on purpose
 #     (`callerів`, `guardами`, `legalізовано`, `specмапу`) are excluded by
-#     construction, because their Latin part is a whole English STEM, not one
-#     or two look-alike characters.
+#     construction, because their Latin part is a whole English STEM, and a whole
+#     stem always carries a letter that has no Cyrillic look-alike.
 #   · Cyrillic-inside-Latin: **0 hits** across docs, skills, app, lib, config,
 #     spec, contracts, subgraph, workflows, terraform and firmware. The
 #     extension is therefore free (measure the perimeter's price BEFORE
@@ -31,6 +31,9 @@
 #   · a word written ENTIRELY in the wrong alphabet — `config` with ONE Cyrillic
 #     look-alike is caught, `конфіг` spelled out in Cyrillic is not, because that
 #     is a translation choice rather than a corruption;
+#   · a TWO-letter word (`WORD` starts at three): in this corpus such a mix is a
+#     character class glued across alphabets, not a typo, bar the tracker heading —
+#     and an unreadable ID there is red in `tracker:check` already;
 #   · homoglyphs outside the Latin/Cyrillic pair (Greek ο, fullwidth forms);
 #   · anything inside a fenced code block — deliberately NOT excluded, because
 #     the mirror direction is at its most dangerous exactly there;
@@ -54,16 +57,10 @@ require "set"
 LATIN_TO_CYRILLIC = {
   "a" => "а", "c" => "с", "e" => "е", "i" => "і", "o" => "о", "p" => "р",
   "x" => "х", "y" => "у", "A" => "А", "B" => "В", "C" => "С", "E" => "Е",
-  "H" => "Н", "K" => "К", "M" => "М", "O" => "О", "P" => "Р", "T" => "Т",
+  "H" => "Н", "I" => "І", "K" => "К", "M" => "М", "O" => "О", "P" => "Р", "T" => "Т",
   "X" => "Х", "Y" => "У"
 }.freeze
-
-CYRILLIC_TO_LATIN = {
-  "а" => "a", "с" => "c", "е" => "e", "і" => "i", "о" => "o", "р" => "p",
-  "х" => "x", "у" => "y", "А" => "A", "В" => "B", "С" => "C", "Е" => "E",
-  "Н" => "H", "К" => "K", "М" => "M", "О" => "O", "Р" => "P", "Т" => "T",
-  "Х" => "X", "У" => "Y"
-}.freeze
+CYRILLIC_TO_LATIN = LATIN_TO_CYRILLIC.invert.freeze
 
 CYRILLIC = /[А-Яа-яІіЇїЄєҐґЁё]/
 LATIN    = /[A-Za-z]/
@@ -77,25 +74,21 @@ GLOBS = %w[
   firmware/bio_contracts/**/*.rb
 ].freeze
 
-EXCLUDE = %r{/(node_modules|extern|vendor)/}
+# `.claude/worktrees/` — повні копії дерева зі старих гілок, не наш текст.
+EXCLUDE = %r{/(node_modules|extern|vendor)/|\A\.claude/worktrees/}
 
-# A word is CORRUPT when it is overwhelmingly one alphabet and carries one or two
-# look-alikes from the other. Both minorities must be homoglyphs — a whole foreign
-# stem (`callerів`) is a deliberate hybrid this corpus writes on purpose.
+# A word is CORRUPT when EVERY letter of one alphabet in it is a look-alike from the
+# other — a whole foreign stem (`callerів`) always carries one that is not. No count
+# threshold: a short or evenly mixed word is just as deaf to its own name. When both
+# readings fit, the rarer letters are the strays.
 def diagnose(word)
-  cyr = word.chars.count { |c| c.match?(CYRILLIC) }
-  lat = word.chars.count { |c| c.match?(LATIN) }
-  return nil if cyr.zero? || lat.zero?
+  letters = word.chars
+  sides = { latin_in_cyrillic: [ letters.grep(LATIN), LATIN_TO_CYRILLIC ],
+            cyrillic_in_latin: [ letters.grep(CYRILLIC), CYRILLIC_TO_LATIN ] }
+  return nil if sides.values.any? { |strays, _| strays.empty? }
 
-  if lat <= 2 && cyr >= 3
-    strays = word.chars.select { |c| c.match?(LATIN) }
-    return nil unless strays.all? { |c| LATIN_TO_CYRILLIC.key?(c) }
-    [ :latin_in_cyrillic, word.chars.map { |c| LATIN_TO_CYRILLIC.fetch(c, c) }.join, strays.uniq ]
-  elsif cyr <= 2 && lat >= 3
-    strays = word.chars.select { |c| c.match?(CYRILLIC) }
-    return nil unless strays.all? { |c| CYRILLIC_TO_LATIN.key?(c) }
-    [ :cyrillic_in_latin, word.chars.map { |c| CYRILLIC_TO_LATIN.fetch(c, c) }.join, strays.uniq ]
-  end
+  kind, (strays, map) = sides.select { |_, (found, to)| found.all? { |c| to.key?(c) } }.min_by { |_, (found, _)| found.size }
+  kind && [ kind, letters.map { |c| map.fetch(c, c) }.join, strays.uniq ]
 end
 
 findings = []

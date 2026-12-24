@@ -41,6 +41,21 @@ RSpec.describe MemFind do
     end
   end
 
+  # Корінь фікстури сам лежить у `.claude/worktrees/`: відсів за підрядком у повному шляху
+  # осліпив би пошук, запущений із робочої копії.
+  describe ".files_in" do
+    it "не бере вкладених робочих копій, а з середини копії чи за явним шляхом до неї — бере" do
+      Dir.mktmpdir do |dir|
+        repo = File.join(dir, ".claude/worktrees/night")
+        own, copy = %w[.claude/skills/a.md .claude/worktrees/other/docs/a.md].map { |f| File.join(repo, f) }
+        [ own, copy ].each { |f| FileUtils.mkdir_p(File.dirname(f)) && File.write(f, "x\n") }
+
+        expect(described_class.files_in([ File.join(repo, ".claude") ])).to eq([ own ])
+        expect(described_class.files_in([ File.join(repo, ".claude/worktrees/other") ])).to eq([ copy ])
+      end
+    end
+  end
+
   describe ".scan" do
     let(:dir) { Dir.mktmpdir }
 

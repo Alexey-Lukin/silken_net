@@ -11,6 +11,8 @@
 # hand-curated Critical Path in the doc (DOC-T.16); there is no auto-render.
 #
 # Pure Ruby (no Rails) — runnable from a rake task or CI without booting the app.
+require_relative "../docs_linter"
+
 module Tracker
   class Dashboard
     DEFAULT_PATH = File.expand_path("../../docs/00_07_Action_Plan_Tracker.md", __dir__)
@@ -146,35 +148,21 @@ module Tracker
     TABLE_ID_RE = /\A\|[\s✅\p{So}\p{Sk}\u{FE0F}]*\*{0,2}([A-Z][A-Za-z0-9]*[.\-][0-9A-Za-z.\-]+)\*{0,2}\s*\|/
 
     # --- inbound 00_07 item-ref resolution ---
-    # Other docs reference a tracker item as `[`00_07` — <ID>](00_07_…)`. Nothing
-    # validated that <ID> is REAL, so `06_02 → 00_07 DOC.5` rotted silently after the
-    # item was renamed/removed (the dangling-inbound-ref blind spot the DOC.N namespace
-    # work surfaced). `all_item_ids` collects EVERY 00_07 item ID — all #### headings +
-    # all table-row first-cells, across ALL sections incl. 📌 Backlog / 🗄️ Архів (NOT
-    # section-filtered like parse/table_row_ids, since inbound refs point into those too).
-    # `inbound_ref_violations` flags any such ref to a non-existent ID. The em-dash is
-    # OPTIONAL (DOC-T.42): the no-dash dialect `[`00_07` DOC.5](00_07_…)` is the same ref
-    # and was covered by NOTHING (tracker:check saw only the em-dash form). The captured ID
-    # REQUIRES a `.`/`-` separator (`INF.4`, `DOC-T.5`) so a directory-title link
-    # (`[`00_07` — Action Plan Tracker](…)`) is NOT a false positive. Pure (caller passes docs_dir).
-    ANY_ITEM_HEAD  = /^####\s+(?:[✅\p{So}\p{Sk}\u{FE0F}]+\s+)*([A-Z][A-Za-z0-9]*[.\-][0-9A-Za-z.\-]+)/
-    INBOUND_REF_RE = /\[`00_07`\s*(?:[—-]\s*)?([A-Z][A-Za-z0-9]*[.\-][0-9A-Za-z.\-]+)\]\(00_07/
-    # Second DIALECT of the same reference [DOC-T.92], and the DOMINANT one — gated by
-    # nothing at all until now: the ID sits in the LINK LABEL with no `00_07` prefix,
-    # `` [`ARCH.9`](00_07_Action_Plan_Tracker) ``. That is precisely what this corpus's own
-    # cross-ref standard produces (code-span label + doc href), so it is HOUSE STYLE, not
-    # an edge case — the shape a resolver is most likely to be written blind to, because
-    # the author reads the two dialects as one thing (§Guard-craft #83: enumerate what a
-    # citation legitimately OMITS). `INBOUND_REF_RE` cannot see it — it anchors on the
-    # literal `00_07` INSIDE the label — and `code_tracker_id_check` cannot either, since
-    # `docs/` sits outside its TREES by measurement (36 candidates there: work-then-gate).
-    # `[`00_07` — ID](…)` never false-matches: its label opens with a digit.
-    #
-    # 🔴 00_07 is deliberately NOT skipped for this dialect, unlike the directory form: a
-    # tracker item citing a SIBLING item makes the same claim a foreign doc does, and it is
-    # the LARGER population by 2:1 (190 inside vs 99 outside when this shipped, zero broken
-    # on either side — the perimeter was priced before it was switched on, 00_08 §5).
-    INBOUND_LABEL_REF_RE = /\[`([A-Z][A-Za-z0-9]*(?:-[A-Z][A-Za-z0-9]*)*[.\-][0-9A-Za-z.\-]+)`\]\(00_07/
+    # Доки посилаються на пункт його ID у мітці лінка на 00_07, а перейменований чи знятий
+    # пункт лишає такий реф гнити мовчки (`06_02 → 00_07 DOC.5`). Судиться кожен ID у МІТЦІ, а
+    # не форма рефа: з префіксом `00_07`, без нього, голий чи кілька разом — перелік форм щоразу
+    # відставав від корпусу. Сам трекер не виняток: пункт, що цитує сусідній, твердить те саме.
+    # ID вимагає `.` чи `-`, тож directory-мітка «Action Plan Tracker» рефом не є. `all_item_ids`
+    # бере пункти ВСІХ секцій: рефи ведуть і в 🗄️ Архів.
+    ANY_ITEM_HEAD = /^####\s+(?:[✅\p{So}\p{Sk}\u{FE0F}]+\s+)*([A-Z][A-Za-z0-9]*[.\-][0-9A-Za-z.\-]+)/
+    # Скорочена родина `INF.3/4/6` — це три ID. `/06` з `INF.13/06_04` — номер доку, а не її член.
+    FAMILY_TAIL   = %r{(?:/\d+(?![\d_]))*}
+    ITEM_ID       = /[A-Z][A-Za-z0-9]*[.\-][0-9A-Za-z.\-]+#{FAMILY_TAIL}/
+
+    def self.expand_family(token)
+      head, *tails = token.split("/")
+      [ head, *tails.map { |digits| head.sub(/\d+[A-Za-z]*\z/, digits) } ]
+    end
 
     def self.all_item_ids(markdown)
       markdown.each_line.filter_map { |l| (l.match(ANY_ITEM_HEAD) || l.match(TABLE_ID_RE))&.captures&.first }
@@ -206,18 +194,17 @@ module Tracker
     # so "what IDs exist" has one definition. Returns the >1 tally (id => count).
     def self.duplicate_ids(markdown) = all_item_ids(markdown).tally.select { |_, count| count > 1 }
 
-    # Both dialects share ONE resolver: the directory form (`[`00_07` — ID](…)`, foreign
-    # docs only) and the label form (`[`ID`](00_07…)`, everywhere INCLUDING the tracker).
+    # Yields [basename, id] for every ID in the label of a link to 00_07, `docs/protocols/**`
+    # included (it links by relative path — `LINK_HREF_RE` reads both href forms).
     def self.each_inbound_ref(docs_dir = DOCS_DIR)
       return to_enum(:each_inbound_ref, docs_dir) unless block_given?
 
-      Dir.glob(File.join(docs_dir, "*.md")).sort.each do |f|
-        base = File.basename(f, ".md")
-        text = File.read(f)
-        text.scan(INBOUND_LABEL_REF_RE).flatten.each { |id| yield base, id }
-        next if base.start_with?("00_07")
+      Dir.glob(File.join(docs_dir, "**", "*.md")).sort.each do |f|
+        DocsLinter.labelled_links(File.read(f), DocsLinter::LINK_HREF_RE).each do |label, link|
+          next unless link[1] == "00_07"
 
-        text.scan(INBOUND_REF_RE).flatten.each { |id| yield base, id }
+          label.scan(ITEM_ID).flat_map { |token| expand_family(token) }.each { |id| yield File.basename(f, ".md"), id }
+        end
       end
     end
 
@@ -232,8 +219,8 @@ module Tracker
     end
 
     # Lantern — this gate WINS on an empty set, so its liveness is the POPULATION, never
-    # the finding count (§Guard-craft #61). Without it, a regex that stops matching either
-    # dialect reports «all resolve ✓» about nothing at all.
+    # the finding count (§Guard-craft #61). Without it, a label reader that stops matching
+    # reports «all resolve ✓» about nothing at all.
     def self.inbound_ref_population(docs_dir = DOCS_DIR) = each_inbound_ref(docs_dir).count
 
     # --- prose ID-list refs after a 00_07 link ---
@@ -246,15 +233,9 @@ module Tracker
     # digit → skipped naturally), expands `/`-digit families (`INF.3/4/6`), flags any not a
     # real item. Token-shape filtered so prose words / `§X` aren't FPs. Pure (caller passes dir).
     PROSE_LIST_AFTER_LINK = /\]\(00_07_Action_Plan_Tracker[^)]*\)\s*\(([^)]+)\)/
-    PROSE_ID_TOKEN        = %r{[A-Z][A-Z0-9]*(?:-[A-Z]+)?[.\-]\d+[A-Za-z]*(?:/\d+)*}
+    PROSE_ID_TOKEN        = /[A-Z][A-Z0-9]*(?:-[A-Z]+)?[.\-]\d+[A-Za-z]*#{FAMILY_TAIL}/
 
-    def self.expand_prose_ids(list)
-      list.scan(PROSE_ID_TOKEN).flat_map do |tok|
-        segs   = tok.split("/")
-        prefix = segs.first[/\A[A-Z][A-Z0-9]*(?:-[A-Z]+)?[.\-]/]
-        segs.map { |s| s.match?(/\A\d/) ? "#{prefix}#{s}" : s }
-      end
-    end
+    def self.expand_prose_ids(list) = list.scan(PROSE_ID_TOKEN).flat_map { |token| expand_family(token) }
 
     def self.inbound_prose_ref_violations(docs_dir = DOCS_DIR)
       tracker = File.join(docs_dir, "00_07_Action_Plan_Tracker.md")
@@ -333,7 +314,7 @@ module Tracker
     def self.section_dangling_refs(items, docs_dir = DOCS_DIR)
       heads = Dir.glob(File.join(docs_dir, "*.md")).each_with_object({}) do |f, h|
         id = File.basename(f, ".md")[0, 5]
-        h[id] = File.readlines(f).grep(/^\#{1,6}\s/).join("\n").downcase if id =~ /\A\d\d_\d\d/
+        h[id] = DocsLinter.heading_lines(File.read(f)).join("\n").downcase if id =~ /\A\d\d_\d\d/
       end
       items.filter_map do |it|
         next unless it.canon
@@ -402,7 +383,7 @@ DOC_SECTION_REF   = %r{(\d\d_\d\d)(?:_[A-Za-z][A-Za-z0-9_]*)?(?:\.md)?`?\s*((?:�
     # Pure.
     def self.heading_anchors(text)
       num_at_level = {} # heading level → its numeric anchor, to parent letter-subsections
-      text.lines.grep(/^\#{1,6}\s/).each_with_object([]) do |h, acc|
+      DocsLinter.heading_lines(text).each_with_object([]) do |h, acc|
         level = h[/\A#+/].length
         body  = h.sub(/^#+\s*/, "").sub(/^[^\p{L}\p{N}]+/, "")
         if body =~ /\A((?:\p{L}\.)?[0-9][\p{L}0-9.]*)/
@@ -482,18 +463,28 @@ DOC_SECTION_REF   = %r{(\d\d_\d\d)(?:_[A-Za-z][A-Za-z0-9_]*)?(?:\.md)?`?\s*((?:�
     # iterate the PARSED set). They then check blind and stay GREEN on a corrupted file — the
     # same false-green shape a glued table row produces. Not hypothetical: an editing accident
     # glued away 00_07's H1 and left DOC-T.48 stranded above every section for a whole commit
-    # (225 of 226 items parsed; both doc gates green). Mirror-guard: re-scans with the SAME
-    # `####` predicate `parse` uses, so it stays self-consistent with what it protects.
+    # (225 of 226 items parsed; both doc gates green).
+    #
+    # Судить РЯДОК, а не ID: заголовок, якого регекс ID не читає (кирилична літера, `⊕` попереду,
+    # `###`), випадає і з `parse`, і з будь-якої звірки тим самим регексом. Тож у секції реєстру
+    # кожен заголовок, глибший за `## `, мусить прочитатись парсером. Відступ до трьох пробілів
+    # Markdown однаково показує заголовком, а парсер його не бачить.
     def self.orphan_item_violations(markdown = File.read(DEFAULT_PATH))
-      seen = parse(markdown).map(&:id)
+      in_registry = false
       in_fence = false
       markdown.each_line.with_object([]) do |line, bad|
         in_fence = !in_fence if line.lstrip.start_with?("```")
         next if in_fence
-        next unless (m = line.match(ANY_ITEM_HEAD))
-        next if seen.include?(m[1])
 
-        bad << "#{m[1]} — `#### ` item outside any `## §NN` registry section → invisible to every tracker gate"
+        if line.start_with?("## ")
+          in_registry = line.match?(REGISTRY_SECTION) && !line.match?(SKIP_SECTION)
+        elsif in_registry
+          next if line.match?(ITEM_HEAD) || !line.match?(/\A {0,3}\#{3,6}/)
+
+          bad << "«#{line.strip[0, 60]}» — парсер не читає заголовка (форма `#### ID — назва`) → invisible to every tracker gate"
+        elsif line.match?(/\A {0,3}\#{4} /)
+          bad << "«#{line.strip[0, 60]}» — `#### ` item outside any `## §NN` registry section → invisible to every tracker gate"
+        end
       end
     end
 

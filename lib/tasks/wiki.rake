@@ -76,15 +76,18 @@ namespace :wiki do
 
       # 3. Diff + (optionally) push.
       Dir.chdir(wiki) do
-        system("git", "add", "-A")
+        # Порожній індекс після збою `add` чи `commit` читається далі як «без змін» або як
+        # успішний push, тож відмова кожного кроку спиняє таск.
+        abort "wiki:sync — git add failed." unless system("git", "add", "-A")
         if system("git", "diff", "--cached", "--quiet")
           puts "wiki:sync — wiki already up to date (no changes)."
         else
           puts "── staged changes ──"
           system("git", "--no-pager", "diff", "--cached", "--stat")
           if push
-            system("git", "-c", "user.name=SilkenNet Docs Bot", "-c", "user.email=docs@silkennet.com",
-                   "commit", "--quiet", "-m", "docs: sync SSOT canon from repo @ #{head}")
+            committed = system("git", "-c", "user.name=SilkenNet Docs Bot", "-c", "user.email=docs@silkennet.com",
+                               "commit", "--quiet", "-m", "docs: sync SSOT canon from repo @ #{head}")
+            abort "wiki:sync — git commit failed." unless committed
             abort "wiki:sync — git push failed." unless system("git", "push", "--quiet", "origin", "HEAD")
             puts "✅ wiki:sync — published #{canon.size} pages."
           else

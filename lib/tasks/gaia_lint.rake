@@ -2,57 +2,22 @@
 # frozen_string_literal: true
 
 # Lints Phlex views for raw Tailwind colour utilities that should be design
-# tokens (docs/04_04 § 3.1) — and its DEFAULT PERIMETER is the surface where
-# that rule is actually binding.
+# tokens (docs/04_04 § 3.1).
 #
-# 🔴 [UI.1] The default used to be `app/views/components/`, which inverted the
-# gate: `04_04 § 3.5` back then ALLOWED raw Tailwind in domain page-components
-# ("вони не переповикористовуються у різних контекстах") and FORBADE it in
-# `app/views/shared/**`. So the linter scanned the permissive surface — where a
-# hit was not a violation — and was blind to the strict one, which it never
-# looked at at all. Measured at the flip: shared/ = 0 hits over every file,
-# components/ = several hundred then-legal ones.
+# Дефолтний периметр — увесь `app/views/` одним коренем, а не переліком каталогів:
+# перелік мовчки меншав від перейменування й не бачив нового каталогу, а ✓ друкувався
+# тими самими словами. Сирий колір, що мусить лишитись (scrim шухляди, watermark), —
+# запис у `allowlist` нижче, відбитком форми, а не виняток каталогу.
 #
-# ⚠️ READ THAT PARAGRAPH AS HISTORY — the permission it cites is DEAD. It was
-# withdrawn on 2026-08-07 (§3.5 narrowed to theme-invariant *and declared*), yet
-# this comment kept asserting it in the PRESENT tense until 2026-08-15, i.e. the
-# gate that enforces the rule justified its own perimeter by a licence the rule
-# no longer grants — the SEVENTH surviving copy found that day (two component
-# headers, a spec comment, a spec's NAME, two canon lines, and this). A raw
-# colour under `app/views/components/**` is a THEME DEFECT today; it sits
-# outside this gate's default PERIMETER, never outside the RULE. Repealing a
-# rule means sweeping its CITATIONS, not its section: the section has an owner,
-# the citations do not.
-#
-#   bin/rails gaia:lint_tokens                          # the HARD default — see
-#                                                       # `default_scopes` below
+#   bin/rails gaia:lint_tokens                          # HARD-дефолт — весь вʼю-шар
 #   LINT_SCOPE=app/views/components/clusters/ \
 #     bin/rails gaia:lint_tokens                        # any subtree, on demand
 #
-# ⚠️ The default is a LIST since 2026-08-19 (UI.1) and its members live in
-# `default_scopes` — do not enumerate them here. A domain joins that list the
-# moment it measures clean under BOTH instruments (this gate ⊥ an independent
-# grep for palette / bracketed colour / inline `style:`), and thereby loses the
-# right to regress. `LINT_SCOPE=` still takes exactly ONE path.
-#
-# ⚠️ `app/views/layouts/` IS IN the default since 2026-08-20 (wave 11) — see the
-# entry in `default_scopes`. Its one hit, `backdrop:bg-black/60` (the scrim behind
-# the mobile drawer), must stay black in BOTH themes — a surface token there would
-# pale the light-theme scrim — so it rides an allowlist variant-fingerprint, which
-# is exactly what admitting the directory required.
-# 🔴 This paragraph said the OPPOSITE ("deliberately OUT … adding layouts means
-# adding that allowlist entry first") for a week after the constant changed —
-# a gate's header contradicting its own list, with nothing able to red (§Guard-craft
-# #4). Corrected 2026-08-27 [DOC-T.91]. Reflex when you touch `default_scopes`:
-# the header is a MIRROR, and mirrors are what the campaign that moved the list
-# never remembers to move.
-#
-# ⚠️ LINT_SCOPE= takes ONE path. The `.then` below branches on `directory?`, so a
-# space-separated pair yields a non-directory Pathname and silently lints one
-# nonexistent file — green with zero files scanned, the decorative-gate shape.
+# ⚠️ LINT_SCOPE= takes ONE path: a space-separated pair is neither a directory nor a
+# file, so nothing is read — and the population lantern below aborts instead of a ✓.
 #
 # Allowlist: see `allowlist` below — brand / decorative colours that are raw on
-# purpose (e.g. `bg-emerald-500/10` for the login button's brand-glow).
+# purpose (e.g. the 8px LED glow `shadow-[0_0_8px_#10b981]`).
 #
 # ✅ [UI.3 (б), 2026-08-15] ОБИДВА раніше оголошені сліпі діалекти ЗАКРИТО — GRADIENT
 # stops (`from-`/`via-`/`to-black`) і ARBITRARY colour values (`bg-[#000]`,
@@ -91,7 +56,14 @@
 # коштував пункту чотири місяці відкладання. Ratchet виконано так само, як два
 # попередні розширення: периметр поміряно ПЕРЕД внесенням.
 #
+# 🔑 Палітру й колір у дужках гейт судить за ФОРМОЮ під будь-якою утилітою: перелік носіїв
+# щоразу відставав від Tailwind (`border-l-`, `ring-offset-`, `scrollbar-thumb-`). Рукописними
+# лишились родини палітри — їх звіряє з темою встановленого Tailwind спека діалектів — і носії
+# `white`/`black`.
+#
 # 🔴 ЩО ЛИШАЄТЬСЯ ЗА СТЕЛЕЮ (гейт судить КЛАСИ в СИРОМУ ТЕКСТІ файла):
+#   · `white`/`black` під утилітою поза переліком `carriers` — без переліку ці слова
+#     ловились би в прозі й іменах файлів;
 #   · інлайн `style:` із кольором — класу не має взагалі, тож не існує тут за
 #     побудовою (живих екземплярів у дереві нуль, `00_07` UI.1);
 #   · клас, зібраний інтерполяцією чи взятий із константи/БД;
@@ -127,69 +99,26 @@ namespace :gaia do
     # [UI.1] Стара назва (`COMPONENTS=`) відмовляє ГУЧНО, а не ігнорується.
     # Мовчазний скип був би найгіршим із можливих виходів: дефолт — існуючий
     # каталог із файлами, тож ліхтар порожнього набору нижче НЕ спрацював би, і
-    # прогін надрукував би ✓ про `shared/` людині, яка просила доменний каталог —
+    # прогін надрукував би ✓ про весь вʼю-шар людині, яка просила доменний каталог —
     # зелений вердикт про НЕ ТУ множину.
     if ENV["COMPONENTS"]
       abort "✗ gaia:lint_tokens — `COMPONENTS=` перейменовано на `LINT_SCOPE=`. " \
-            "Стара назва брехала: дефолт — `shared/`, `layouts/` і домени `components/`, а не самі `components/`."
+            "Стара назва брехала: дефолт — увесь `app/views/`, а не самі `components/`."
     end
 
-    # [UI.1] Дефолт — СПИСОК, бо ratchet доменний: каталог заходить сюди в мить,
-    # коли зміряний чистим, і більше не має права зрегресувати. `LINT_SCOPE=`
-    # лишається ОДНИМ шляхом (див. шапку) — міняється дефолт, не контракт змінної.
-    # ⚠️ Кожен запис тут вимагає ДВОХ вимірів, а не одного: гейт зелений ⊥
-    # незалежний греп по палітрі/дужках/інлайн-`style:` теж нульовий. Інакше
-    # «чисто» означало б лише «наш регекс сюди не дотягується».
-    default_scopes = [
-      "app/views/shared/",              # HARD із 2026-08-07 — §3.5 забороняє тут сиру Tailwind
-      "app/views/components/alerts/",   # зміряно чистим 2026-08-19 (обома вимірами)
-      "app/views/components/navigation/", # те саме; сайдбар стоїть на КОЖНІЙ сторінці
-      "app/views/components/settings/",  # зміряно чистим 2026-08-20 (codemod 29 + 9 ручних: gaia-input-* тріада, пара primary/-text)
-      "app/views/components/audit_logs/", # зміряно чистим 2026-08-20 (codemod-хвиля + ручні divide/бейдж, обидва виміри)
-      "app/views/components/reports/",    # те саме, 2026-08-20; watermark text-emerald-900/5 — оголошений виняток гейта
-      "app/views/components/gateways/",   # 2026-08-20 після сигнальної хвилі (LED/кільця → -strong/-accent; обидва виміри)
-      "app/views/components/clusters/",   # те саме; watermark SECTOR — оголошений виняток гейта
-      "app/views/components/tree_families/", # 2026-08-20 пʼята порція (codemod 23 + ручні; watermark /5 — виняток)
-      "app/views/components/actuators/",  # те саме (STATUS_STYLES бейджа → status-*-пари; LED — сигнальна хвиля)
-      "app/views/components/maintenance/", # 2026-08-20 шоста порція (codemod 114-на-два-домени + ручні: action_badge → -accent-родина, кнопки → -strong-пара; watermark /5 — виняток)
-      "app/views/components/users/",             # 2026-08-20 сьома порція (codemod + role_color → status-пари; закрив і "0%-домен")
-      "app/views/components/account_security/",  # те саме (gaia-input тріада, кнопки → primary-пара; QR bg-white — оголошений виняток ↓)
-      "app/views/components/organizations/",     # 2026-08-20 восьма порція (codemod 46 + ручні: таблиці divide/thead, кнопки → primary-пара; watermark /5 — виняток)
-      "app/views/components/oracle_visions/",    # те саме (hero → surface/80, картка → surface, impact-хелпери → -accent/neutral-accent LED)
-      "app/views/components/provisioning/",      # те саме (gaia-input тріада)
-      "app/views/components/system_health/",     # те саме (банери → -accent-контури на /10-пастелі, статус-хелпери → -accent)
-      "app/views/components/notifications/",     # те саме (input-тріада + primary-пара кнопки)
-      "app/views/components/firmwares/",         # 2026-08-20 девʼята порція (codemod + ручні: OTA-бар → сигнальна форма 8px-глоу, статуси → info/danger-accent, кнопки → primary-пара)
-      # [UI.1 порція 10, 2026-08-20 — КАМПАНІЮ ВИЧЕРПАНО: периметр = ВЕСЬ components/ + shared/]
-      "app/views/components/passwords/",         # auth-екрани: дот-грід → var(--gaia-primary) (allowlist-відбиток), глоу зняті, submit → primary-пара
-      "app/views/components/sessions/",          # те саме (+ mfa_challenge)
-      "app/views/components/errors/",            # те саме; TONES info → status-info-accent (умова відкладення настала — токен існує з 08-20)
-      "app/views/components/dashboard/",         # HUD мапи → surface/80 + primary-strong; event_row EwsAlert → danger-accent
-      "app/views/components/telemetry/",         # обидва rgba-глоу зняті
-      "app/views/components/trees/",             # гібрид text-emerald-100 на gaia-поверхні закрито; SVG-канавка → stroke-gaia-border; watermark /5 — виняток
-      "app/views/components/application_component.rb", # кореневий файл — поза каталогами, тож поіменно
-      "app/views/layouts/"                       # 2026-08-20 порція 11: єдиний хіт — оголошений drawer-scrim (allowlist відбитком варіанта ↑)
-    ]
+    scope = Pathname.new(ENV["LINT_SCOPE"] || "app/views/")
+    paths = scope.directory? ? scope.glob("**/*.rb") : [ scope ]
 
-    scopes = ENV["LINT_SCOPE"] ? [ ENV["LINT_SCOPE"] ] : default_scopes
-    paths = scopes.flat_map do |p|
-      Pathname.new(p).directory? ? Pathname.glob("#{p}/**/*.rb") : [ Pathname.new(p) ]
-    end
-
-    # 🔴 ПОВНА палітра Tailwind, а не її підмножина. Доти перелічувались лише
-    # пʼять НЕЙТРАЛЬНИХ родин, тож `bg-red-500` не існував для гейта — а сира
-    # хроматика саме на сигнальних поверхнях і живе (LED тривоги, severity-рамка).
-    # Дві родини мають синоніми (`gray`/`grey` не є Tailwind-класом, але
-    # `rebeccapurple` тощо ловить іменований перелік нижче).
+    # 🔴 ПОВНА палітра Tailwind, а не її підмножина: сира хроматика саме на сигнальних
+    # поверхнях і живе (LED тривоги, severity-рамка). Повноту переліку проти теми
+    # встановленого Tailwind тримає `gaia_lint_dialect_coverage_spec`.
     palette = "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|" \
-              "emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose"
+              "emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|" \
+              "mauve|olive|mist|taupe"
 
-    # 🔴 УСІ носії кольору, а не чотири. `divide-`/`decoration-`/`stroke-`/`fill-`
-    # були відсутні цілком, і кожен має живих носіїв у дереві (`divide-emerald-900`
-    # ×21, `stroke-red-600` на severity-дузі `trees/show`). Той самий перелік
-    # обслуговує й arbitrary-гілку — межа була штучна.
+    # Носії `white`/`black` — і лише їх.
     carriers = "bg|text|border|from|via|to|ring|fill|stroke|shadow|outline|" \
-               "decoration|divide|accent|caret|placeholder"
+               "decoration|divide|accent|caret|placeholder|scrollbar"
 
     # Іменовані CSS-кольори (CSS Color 4) — третій діалект, яким сирий колір
     # заходить у дужках повз hex-тест. Живі носії: `shadow-[0_0_8px_red]` на
@@ -230,13 +159,17 @@ namespace :gaia do
 
     # Patterns that indicate a class slipped past gaia-token migration.
     raw_patterns = [
-      # Один патерн замість чотирьох: носій × родина × шкала. Шкала — рівно 2–3
-      # цифри (Tailwind має 50…950), тож `stroke-[3]` та `border-2` не зачіпає.
-      /\b((?:#{carriers})-(?:white|black|(?:#{palette})-\d{2,3}))\b/,
-      # [UI.3 (б)] Arbitrary-значення, що НЕСЕ колір. Дужка без кольору — законна утиліта.
+      # Будь-яка утиліта × родина × шкала. Шкала — рівно 2–3 цифри (Tailwind має
+      # 50…950), тож `stroke-[3]` та `border-2` не зачіпає.
+      /\b([a-z][a-z-]*-(?:#{palette})-\d{2,3})\b/,
+      # Між носієм і кольором буває уточнення: `border-x-black`, `ring-offset-white`.
+      /\b((?:#{carriers})(?:-[a-z]+)*-(?:white|black))\b/,
+      # [UI.3 (б)] Arbitrary-значення, що НЕСЕ колір, — за утилітою чи у формі
+      # `[властивість:…]`. Дужка без кольору — законна утиліта, а дужка перед
+      # двокрапкою — умова варіанта (`data-[tone=red]:…`), не значення.
       # ⚠️ Дужка з `url(` виключена свідомо: там колірне слово є частиною ШЛЯХУ,
       # а не значенням (`bg-[url('…transparenttextures.com…')]`).
-      /(\b(?:#{carriers})-\[(?![^\]]*url\()[^\]]*(?:#{colour_in_brackets})[^\]]*\])/
+      /((?:\b[a-z][a-z-]*-\[|\[[a-z-]+:)(?![^\]]*url\()[^\]]*(?:#{colour_in_brackets})[^\]]*\])(?!\]*(?:\/[\w-]+)?:)/
     ]
 
     # Decorative / brand allowlist — these are intentional and not migrated.
@@ -261,7 +194,7 @@ namespace :gaia do
       "bg-[radial-gradient(var(--gaia-primary)_1px,transparent_1px)]",
       # [UI.1 порція 11, 2026-08-20] Drawer-scrim мобільного сайдбара: затемнення
       # МУСИТЬ лишатись чорним в обох темах (surface-токен зробив би light-scrim
-      # блідим — шапка цього файла описує це від 08-07). Запис несе ВАРІАНТ
+      # блідим). Запис несе ВАРІАНТ
       # (`backdrop:`), тож голий `bg-black` у розмітці й далі червонить.
       "backdrop:bg-black/60",
       # watermark `/5` (15 сайтів, деліберейт 1.09:1 — реєстр декорацій `contrast_audit`)
@@ -309,7 +242,7 @@ namespace :gaia do
     # closing. Same shape as the `expect(scanned_files.size).to be > N` floor every
     # spec/quality gate carries.
     if scanned.zero?
-      abort "✗ gaia:lint_tokens — НУЛЬ файлів прочитано (scope: #{ENV['LINT_SCOPE'] || 'дефолтний перелік'}). " \
+      abort "✗ gaia:lint_tokens — НУЛЬ файлів прочитано (scope: #{scope}). " \
             "Вердикту немає: перевірка не бігла. LINT_SCOPE= бере ОДИН шлях."
     end
 

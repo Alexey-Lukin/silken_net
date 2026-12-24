@@ -9,8 +9,9 @@
 #                     "label cites a section that isn't there" drift, e.g. the
 #                     06_02 §Workload-Identity / 07_05 §SLA refs found 2026-05-29).
 #   HARD  (gates CI): every doc with a `## ✅ Статус` section declares a TRL there
-#                     (Поточний TRL / Conceptual (TRL …)) — catches the 06_04-class
-#                     "Статус without a readiness level" gap. All 50 docs pass today.
+#                     in the one form the parser reads (`**Поточний TRL:** TRL N` —
+#                     DocsLinter.member_trl) — catches the 06_04-class "Статус without
+#                     a readiness level" gap.
 #   HARD  (gates CI): the 00_03 §1 per-module TRL matrix has single-value cells
 #                     (1-9), never a range — 00_03 §1 fixes the NASA 1-9 scale.
 #   HARD  (gates CI): no canon doc hosts a blocker section (🛑/✅ + Блокери/Архів) —
@@ -84,7 +85,7 @@ namespace :docs do
     existing = files.map { |f| File.basename(f, ".md") }.to_set
     valid_ids = existing.filter_map { |b| b[/\A\d\d_\d\d/] }.to_set  # NN_NN of every current doc
     headings = files.to_h do |f|
-      [ File.basename(f, ".md"), File.readlines(f).grep(/^\#{1,6}\s/).join("\n").downcase ]
+      [ File.basename(f, ".md"), DocsLinter.heading_lines(File.read(f)).join("\n").downcase ]
     end
 
     dangling    = []  # hard: link target doc missing
@@ -92,7 +93,7 @@ namespace :docs do
     # weeks after the flip, while line ~628 pushes it into `failed`. A gate's own comment
     # about its own severity is the one claim nothing checks (§Guard-craft #4).
     suspect     = []  # hard: §-section label not found in target headings
-    trl_missing = []  # hard: ## ✅ Статус section without a TRL declaration
+    trl_missing = []  # hard: ## ✅ Статус section without a readable TRL declaration
     trl_misapplied = [] # hard: a declared non-technology page that states a TRL anyway
     # hard: an exemption whose SUBJECT is gone. A page can be dissolved or renumbered
     # (DOC-T.68 does exactly that to 00_02/00_05/00_08), and a stale entry here would
@@ -164,9 +165,10 @@ namespace :docs do
         rest = lines[(si + 1)..] || []
         ei = rest.index { |l| l =~ /^\#{2}\s/ }
         section = (ei ? rest[0...ei] : rest).join
-        trl_missing << base unless section =~ /Поточний TRL|TRL\s*\d|Conceptual\s*\(TRL/
-        if (mt = section[/Поточний TRL[^\n]*?TRL\s*(\d)/, 1] || section[/Conceptual\s*\(TRL\s*(\d)/, 1] || section[/TRL\s*(\d)/, 1])
-          doc_trls[base] = mt.to_i
+        if (member = DocsLinter.member_trl(section))
+          doc_trls[base] = member
+        else
+          trl_missing << base
         end
       elsif si
         # Reverse half of the two-way pin: a page declared non-technology must ALSO be
@@ -490,7 +492,7 @@ namespace :docs do
     if trl_missing.empty?
       puts "  TRL presence:   every ✅ Статус doc declares a TRL ✓"
     else
-      puts "  MISSING TRL in ✅ Статус (#{trl_missing.size}):"
+      puts "  MISSING or unreadable TRL in ✅ Статус (#{trl_missing.size}) — the form is `**Поточний TRL:** TRL N`:"
       trl_missing.sort.uniq.each { |d| puts "    ✗ #{d}" }
     end
     unless trl_exempt_dead.empty?

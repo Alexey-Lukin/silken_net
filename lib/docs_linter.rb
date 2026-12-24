@@ -26,6 +26,14 @@ module DocsLinter
     end
   end
 
+  # TRL, який сторінка заявляє у своєму ✅ Статус, або nil. Форма одна — `**Поточний TRL:** TRL N`,
+  # і на цьому читанні стоять обидві перевірки: наявність TRL і смуга модуля. Відступ від форми
+  # мусить червоніти як брак TRL, а не читатись здогадом із сусіднього числа — і перша цифра
+  # діапазону, дробу чи переходу («7–9», «8.5», «4→5») такий самий здогад.
+  def member_trl(status_section)
+    status_section[/\*\*Поточний TRL[^*\n]*\*\*[ \t]*TRL[ \t]*([1-9])\b(?!\S*\d|[ \t]*[–→\/-][ \t]*\d)/, 1]&.to_i
+  end
+
   # [SSOT anti-drift] TRL range-consistency (HARD; owner 00_03 §1). The per-module
   # TRL band lives in the "Per-module TRL" table (module → current | target). That
   # row is the MINIMUM member-TRL of a module's *critical-path* sub-docs — so a
@@ -39,7 +47,10 @@ module DocsLinter
   #       (the row is a min; it may never sit above EVERY member);
   #   (c) doc ceiling     — a sub-doc's member-TRL ≤ its module's target (a doc cannot
   #       declare itself more ready than its own module's goal → inflated claim or a
-  #       stale target governance forgot to raise).
+  #       stale target governance forgot to raise);
+  #   (d) row readable    — кожен модуль, чия сторінка заявляє TRL, має рядок смуги, який
+  #       прочитався: інакше (a)–(c) для нього не бігли, і мовчання читалось би як згода.
+  #       00 — виняток за побудовою: 00_03 звітує System-TRL, рядка модуля в нього немає.
   # The caller passes the 00_03 matrix text + {basename => member_TRL int} and gets
   # ready, self-prefixed strings (mixed module- and doc-scoped, like the sibling). Rows
   # are detected exactly as trl_matrix_range_violations (first cell "NN <name>"), so the
@@ -63,7 +74,9 @@ module DocsLinter
     members = doc_trls.group_by { |base, _| base[0, 2] }.transform_values { |pairs| pairs.map(&:last) }
     by_doc  = doc_trls.group_by { |base, _| base[0, 2] }
 
-    out = []
+    out = (members.keys - bands.keys - [ "00" ]).map do |mod|
+      "00_03 §1: module #{mod} has no readable band row (`| #{mod} … | current | target |`, single 1-9) — its docs were judged against nothing"
+    end
     bands.each do |mod, (cur, tgt)|
       out << "00_03 §1: module #{mod} current TRL #{cur} > target #{tgt} (band inverted)" if cur > tgt
       max = members[mod]&.max
@@ -91,6 +104,16 @@ module DocsLinter
       out << "#{base}: member-TRL #{trl} > module #{base[0, 2]} target #{tgt} (00_03 §1 — inflated claim or stale target)" if tgt && trl > tgt
     end
     out
+  end
+
+  # Рядки-заголовки доку — ОДИН читач для резолверів §-рефів і §-міток. Коментар `# 7. крок`
+  # усередині ```-блоку заголовком не є: зарахований, він робить живим реф на секцію, якої немає.
+  def heading_lines(text)
+    in_fence = false
+    text.each_line.select do |line|
+      in_fence = !in_fence if line.start_with?(FENCE_PREFIX)
+      !in_fence && line.match?(/\A\#{1,6}\s/)
+    end
   end
 
   # Blockers live in 00_07, not canon (decided 2026-05-29). Canon docs must not
@@ -138,6 +161,10 @@ module DocsLinter
     # and every doc gate stayed green for a whole commit. First NON-BLANK line, so leading
     # blank lines are tolerated; `#x` without a space correctly fails (it is not a heading).
     miss << "# H1 heading (first non-blank line)" unless text.lines.find { |l| !l.strip.empty? }&.start_with?("# ")
+    # Без пари START … END `DocsToc` пропускає сторінку мовчки — ні звірки змісту, ні регенерації, —
+    # тож пара обовʼязкова всюди, де є бодай один маркер, зокрема на звільненій від скелета 00_07.
+    miss << "TOC:AUTO pair (START … END)" if text.include?("<!-- TOC:AUTO:") &&
+                                             !text.match?(/<!-- TOC:AUTO:START -->.*<!-- TOC:AUTO:END -->/m)
     return miss if basename.match?(CONFORMANCE_EXEMPT)
 
     miss << "## ✅ Статус" unless text.include?("## ✅ Статус")

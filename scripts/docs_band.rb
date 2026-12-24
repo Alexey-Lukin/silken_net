@@ -31,11 +31,11 @@
 #      зробив половину перевірок і вмер, для смуги виглядає як FAIL — а якщо він
 #      сам ковтає власну непридатність, то й як PASS. Це не лікується звідси:
 #      ліхтар усередині кроку — обовʼязок самого кроку.
-#   2. 🔴 `spdx_headers.rb` перелічує файли через `git ls-files`, тобто через
-#      ІНДЕКС. Новий, ще не `git add`-нутий файл для нього НЕВИДИМИЙ — і саме
-#      таким був інцидент 2026-08-09. Тому смуга ВИМАГАЄ, щоб робоче дерево не
-#      мало untracked-файлів у in-scope теках, і червоніє, якщо має: інакше вона
-#      друкує зелене на дереві, яке покладе CI.
+#   2. 🔴 `spdx_headers.rb` та інвентар `vendor/` перелічують файли через
+#      `git ls-files`, тобто через ІНДЕКС. Новий, ще не `git add`-нутий файл для
+#      них НЕВИДИМИЙ — і саме таким був інцидент 2026-08-09. Тому смуга ВИМАГАЄ,
+#      щоб робоче дерево не мало untracked-файлів, які вони судять, і червоніє,
+#      якщо має: інакше вона друкує зелене на дереві, яке покладе CI.
 #   3. ✅ **[TEST.15] Знято 2026-08-13:** `bin/rspec`-крок БІЛЬШЕ не чіпає
 #      локальний `coverage/` — `COVERAGE=0` тепер вимикає сам ЗАПИС (SimpleCov
 #      не стартує), а не лише поріг. Доти ця стеля стояла тут як данність, і
@@ -52,6 +52,7 @@
 
 require "yaml"
 require "shellwords"
+require_relative "spdx_headers"
 
 ROOT = File.expand_path("..", __dir__)
 WORKFLOW = File.join(ROOT, ".github", "workflows", "docs.yml")
@@ -105,13 +106,18 @@ def unfit_reason(cmd)
 end
 
 # ── ліхтар дерева: untracked ламає spdx-крок мовчки (стеля 2) ───────────────
+# Теки бере з карти самого SPDX-гейта — свій перелік відставав рівно на міграціях, — і додає ті,
+# що їх читають решта кроків. Джерело в теці, якої карта не знає, той гейт червонить теж, тож про
+# нього питають сам гейт. `-z`, бо інакше git друкує шлях із кирилицею в лапках.
+IN_SCOPE = (SpdxHeaders::ALLOW.map(&:first) + %w[docs/ .claude/ .github/ vendor/]).freeze
+
 def untracked_in_scope
-  out = IO.popen([ "git", "-C", ROOT, "ls-files", "--others", "--exclude-standard" ], &:read)
+  out = IO.popen([ "git", "-C", ROOT, "ls-files", "-z", "--others", "--exclude-standard" ], &:read)
   # git мовчки віддає порожньо при `dubious ownership` — порожній перелік тоді
   # означав би «untracked немає», тобто ліхтар світив би зелене на власній сліпоті.
   abort("docs_band: `git ls-files --others` провалився — ліхтар untracked сліпий") unless $?.success?
 
-  out.split("\n").grep(%r{\A(app|lib|scripts|spec|tools|firmware|contracts|docs|\.claude|\.github)/})
+  out.split("\0").select { |f| f.start_with?(*IN_SCOPE) || SpdxHeaders.unclassified?(f) }
 end
 
 steps = band_steps
@@ -121,7 +127,7 @@ puts "смуга `CI · Docs` — #{steps.size} run-кроків із #{File.bas
 
 untracked = untracked_in_scope
 unless untracked.empty?
-  warn "\n::error::docs_band: #{untracked.size} untracked-файл(ів) у in-scope теках — крок `spdx_headers` їх НЕ ПОБАЧИТЬ"
+  warn "\n::error::docs_band: #{untracked.size} untracked-файл(ів) — кроки, що читають індекс (`spdx_headers`, інвентар `vendor/`), їх НЕ ПОБАЧАТЬ"
   untracked.first(10).each { |f| warn "  ? #{f}" }
   warn "  `git add` їх перед смугою, інакше вона зелена на дереві, яке покладе CI (стеля 2 в шапці)."
   warn "  ⚠️ Крім ТЕПЛОГО виходу фонового обчислення (кеш, який ще пишеться; in-silico §When Modifying #21) і ЧУЖОГО файла"

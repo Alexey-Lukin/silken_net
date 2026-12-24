@@ -103,6 +103,13 @@ RSpec.describe DocsToc do
       expect(described_class.regen(plain)).to eq([ plain, false ])
     end
 
+    it "лишає бекслеші курованого опису дослівно" do
+      entry = '- [1. Ops](#1-ops) — шлях C:\\\\logs, заміна \0'
+      md = "# T\n<!-- TOC:AUTO:START -->\n#{entry}\n<!-- TOC:AUTO:END -->\n\n## 1. Ops\n"
+
+      expect(described_class.regen(md)).to eq([ md, false ])
+    end
+
     it "preserves a curated `— description` across regeneration (keyed by anchor)" do
       md = <<~MD
         ## 📑 Зміст

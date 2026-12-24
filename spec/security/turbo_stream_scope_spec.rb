@@ -179,6 +179,10 @@ RSpec.describe "Turbo stream scope axis" do # rubocop:disable RSpec/DescribeClas
 
   def rel(path) = Pathname.new(path).relative_path_from(Rails.root).to_s
 
+  # Місця успадкованого `broadcast_*` рядками для повідомлення гейта.
+  def implicit_self_sites(sites)
+    sites.select { |s| s.arg_kind == :implicit_self }.map { |s| "#{rel(s.file)}:#{s.line} — #{s.call_name}" }
+  end
 
   # 🔒 Стеля, названа чесно, бо файлове покриття купило стабільність ЦІНОЮ
   # чутливості: воно бачить «файл узагалі видний», а не «всі його виклики видні».
@@ -276,8 +280,7 @@ RSpec.describe "Turbo stream scope axis" do # rubocop:disable RSpec/DescribeClas
   # батч-цикл, лишивши `locked_balance` замороженим). `broadcast_refresh` не
   # впаде — але створить стрім без імені й без обовʼязку доказу.
   it "never calls a model's inherited broadcast_* (implicit self-stream)" do
-    implicit = producers.select { |p| p.arg_kind == :implicit_self }
-                        .map { |p| "#{rel(p.file)}:#{p.line} — #{p.method}" }
+    implicit = implicit_self_sites(producers)
 
     expect(implicit).to be_empty, <<~MSG
       успадкований `broadcast_*` моделі: рендер-форми кидають MissingTemplate у
@@ -285,6 +288,17 @@ RSpec.describe "Turbo stream scope axis" do # rubocop:disable RSpec/DescribeClas
       стрім, якого не знає ані реєстр §8.1, ані цей гейт. Використовуй явний
       `Turbo::StreamsChannel.broadcast_*_to` з `html:`. Знайдено: #{implicit.join(', ')}
     MSG
+  end
+
+  # На чистому дереві рядок порушення не будується, тож його тримає підсаджений виклик.
+  it "називає файл, рядок і метод успадкованого broadcast_*" do
+    Dir.mktmpdir do |dir|
+      model = File.join(dir, "probe.rb")
+      File.write(model, "class Probe\n  def bump!\n    broadcast_refresh\n  end\nend\n")
+
+      expect(implicit_self_sites(TurboStreamInventory.producers([ model ], methods: gem_broadcast_methods)))
+        .to contain_exactly(end_with("/probe.rb:3 — broadcast_refresh"))
+    end
   end
 
   it "mints no stream name by hand — every string name comes from TurboStreams::Name" do

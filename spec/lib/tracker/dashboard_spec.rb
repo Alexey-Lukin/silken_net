@@ -236,6 +236,16 @@ RSpec.describe Tracker::Dashboard do
     expect(res).not_to include(a_string_matching(/FW\.95/))
   end
 
+  # Коментар `# 9.9 …` у bash-блоці — не секція: зарахований, він оживляє реф у порожнечу.
+  it "не вважає секцією коментар усередині код-блоку цілі" do
+    md = "## §03 · Firmware\n#### FW.96 — item\n- **P0** · 🤖 · → `03_05 §9.9`\n"
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "03_05_Sample.md"), "# 03_05\n## 1. A\n```bash\n# 9.9 крок\n```\n")
+      expect(described_class.section_dangling_refs(described_class.parse(md), dir))
+        .to contain_exactly(a_string_matching(/FW\.96.*§9\.9 absent in 03_05/))
+    end
+  end
+
   # [whole-file §-ref guard, 2026-06-09] catches bare code-span §-refs in 📌/🗄️ cells +
   # prose that section_dangling_refs (#### meta-refs only) misses. Uses the real docs.
   describe ".file_section_dangling_refs (whole-file §-ref resolution)" do
@@ -373,6 +383,11 @@ RSpec.describe Tracker::Dashboard do
         .to contain_exactly("a.4", "b.1.1", "e.60")
     end
 
+    it "не дає якоря рядку-коментарю всередині код-блоку" do
+      expect(described_class.heading_anchors("## 1. A\n```bash\n# 7. крок\n```\n### 1.1. B\n"))
+        .to contain_exactly("1", "1.1")
+    end
+
     it "still skips a WORD-led heading (no digit after the letter)" do
       expect(described_class.heading_anchors("## Модель довіри\n## Стаття 1: Bar")).to be_empty
     end
@@ -460,16 +475,34 @@ RSpec.describe Tracker::Dashboard do
       expect(described_class.all_item_ids(md)).to include("FW.1", "E.60", "DOC-T.13")
     end
 
-    it "captures an em-dash ID ref but NOT a directory-title link (FP guard)" do
-      expect("див. [`00_07` — DOC.5](00_07_Action_Plan_Tracker)".scan(described_class::INBOUND_REF_RE).flatten)
-        .to eq([ "DOC.5" ])
-      expect("[`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker)".scan(described_class::INBOUND_REF_RE).flatten)
-        .to be_empty
+    # Кожна форма мітки, якою корпус називає пункт, — і мітки, що пункту не називають.
+    {
+      "[`00_07` — DOC.5](00_07_Action_Plan_Tracker)" => %w[DOC.5],
+      "[`00_07` DOC.5](00_07_Action_Plan_Tracker)" => %w[DOC.5],
+      "[`ARCH.9`](00_07_Action_Plan_Tracker)" => %w[ARCH.9],
+      "[ARCH.9](00_07_Action_Plan_Tracker)" => %w[ARCH.9],
+      "[`00_07` BIZ.2/BIZ.20](00_07_Action_Plan_Tracker)" => %w[BIZ.2 BIZ.20],
+      "[`INF.3/4/999`](00_07_Action_Plan_Tracker)" => %w[INF.3 INF.4 INF.999],
+      "[`00_07` INF.13/06_04](00_07_Action_Plan_Tracker)" => %w[INF.13],
+      "[`SE050-MIGRATION`](00_07_Action_Plan_Tracker)" => %w[SE050-MIGRATION],
+      "[`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker)" => [],
+      "[`00_07 §00a`](00_07_Action_Plan_Tracker)" => [],
+      "[`03_05` — FW.2](03_05_Hardware_Symmetric_Crypto_and_Security)" => []
+    }.each do |link, ids|
+      it "читає з мітки #{link} — #{ids.empty? ? 'жодного ID' : ids.join(' і ')}" do
+        Dir.mktmpdir do |dir|
+          File.write(File.join(dir, "06_99_Sample.md"), "див. #{link}\n")
+          expect(described_class.each_inbound_ref(dir).to_a).to eq(ids.map { |id| [ "06_99_Sample", id ] })
+        end
+      end
     end
 
-    it "captures the no-dash dialect too (DOC-T.42 ③ — the form nothing covered)" do
-      expect("[`00_07` DOC.5](00_07_Action_Plan_Tracker)".scan(described_class::INBOUND_REF_RE).flatten)
-        .to eq([ "DOC.5" ])
+    it "читає й піддерево docs/protocols, що лінкує трекер відносним шляхом" do
+      Dir.mktmpdir do |dir|
+        FileUtils.mkdir_p(File.join(dir, "protocols/legal"))
+        File.write(File.join(dir, "protocols/legal/brief.md"), "[`BIZ.2`](../../00_07_Action_Plan_Tracker.md)\n")
+        expect(described_class.each_inbound_ref(dir).to_a).to eq([ %w[brief BIZ.2] ])
+      end
     end
 
     it "flags an inbound ref to a non-existent 00_07 item, passes a real one" do
@@ -484,23 +517,7 @@ RSpec.describe Tracker::Dashboard do
       end
     end
 
-    # [DOC-T.92] Третій — і ДОМІНАНТНИЙ — діалект: ID у ТЕКСТІ лінка без префікса.
-    # Саме його виробляє власний cross-ref-стандарт корпусу, тож він house style,
-    # а не край; обидва наявні резолвери були до нього сліпі за побудовою.
-    it "ловить label-діалект (ID у тексті лінка) і не FP-ить на directory-формі" do
-      expect("[`ARCH.9`](00_07_Action_Plan_Tracker)".scan(described_class::INBOUND_LABEL_REF_RE).flatten)
-        .to eq([ "ARCH.9" ])
-      # мітка, що починається з ЦИФРИ (сам doc-id), не є ID-рефом
-      expect("[`00_07`](00_07_Action_Plan_Tracker)".scan(described_class::INBOUND_LABEL_REF_RE).flatten)
-        .to be_empty
-      expect("[`00_07 §00a`](00_07_Action_Plan_Tracker)".scan(described_class::INBOUND_LABEL_REF_RE).flatten)
-        .to be_empty
-      # directory-діалект не має ловитись двічі
-      expect("[`00_07` — DOC.5](00_07_Action_Plan_Tracker)".scan(described_class::INBOUND_LABEL_REF_RE).flatten)
-        .to be_empty
-    end
-
-    it "судить label-діалект і ВСЕРЕДИНІ 00_07 — пункт, що цитує сусіда, робить те саме твердження" do
+    it "судить мітки і ВСЕРЕДИНІ 00_07 — пункт, що цитує сусіда, робить те саме твердження" do
       require "tmpdir"
       Dir.mktmpdir do |dir|
         File.write(File.join(dir, "00_07_Action_Plan_Tracker.md"), <<~MD)
@@ -516,9 +533,8 @@ RSpec.describe Tracker::Dashboard do
     end
 
     # 🔴 Ліхтар: гейт ПЕРЕМАГАЄ порожньою множиною, тож живість доводить лише популяція
-    # (§Guard-craft #61) — інакше регекс, що перестав матчити діалект, друкує «всі
-    # резолвяться ✓» про ніщо.
-    it "рахує популяцію ОБОХ діалектів, і вона непорожня на живому корпусі" do
+    # (§Guard-craft #61) — інакше читач міток, що осліп, друкує «всі резолвяться ✓» про ніщо.
+    it "рахує популяцію рефів, і вона непорожня на живому корпусі" do
       require "tmpdir"
       Dir.mktmpdir do |dir|
         File.write(File.join(dir, "00_07_Action_Plan_Tracker.md"),
@@ -560,6 +576,10 @@ RSpec.describe Tracker::Dashboard do
         .to contain_exactly("S4.3", "INF.3", "INF.4", "INF.6")
       expect(described_class.expand_prose_ids("HW.14/15/18, S2.2/S2.3"))
         .to contain_exactly("HW.14", "HW.15", "HW.18", "S2.2", "S2.3")
+    end
+
+    it "не бере номера доку за члена родини" do
+      expect(described_class.expand_prose_ids("INF.13/06_04, DOC-T.60/61")).to eq(%w[INF.13 DOC-T.60 DOC-T.61])
     end
 
     it "flags a wrong/missing prose ID after a 00_07 link, passes real ones" do
@@ -650,6 +670,37 @@ RSpec.describe Tracker::Dashboard do
       buried = "#{md}## 🗄️ Архів\n#### GHOST.1 — under a skipped section\n- **P3** · 🤖 · ⚪ · → `00_06 §3`\n"
       expect(described_class.orphan_item_violations(buried))
         .to contain_exactly(a_string_matching(/GHOST\.1.*invisible/))
+    end
+
+    # Заголовок, якого регекс ID не читає, випадає і з парсера, і зі звірки тим самим регексом:
+    # пункт без WHO, стадії та Стану проходив би зеленим, а ноги його приписувались сусідові згори.
+    {
+      "кирилична літера в ID" => "#### НW.9 — x",
+      "знак перед ID" => "#### ⊕ HW.9 — x",
+      "ID без крапки" => "#### HW9 — x",
+      "немає назви" => "#### HW.9",
+      "зайвий рівень" => "##### HW.9 — x",
+      "бракує рівня" => "### HW.9 — x",
+      "немає пробілу" => "####HW.9 — x",
+      "відступ попереду, який Markdown однаково показує заголовком" => "   #### HW.9 — x"
+    }.each do |axis, heading|
+      it "називає нечитаний заголовок у секції реєстру: #{axis}" do
+        expect(described_class.orphan_item_violations("## §03a · Firmware\n#{heading}\n- **P0** · 🤖\n"))
+          .to contain_exactly(a_string_including(heading.strip, "не читає"))
+      end
+    end
+
+    it "називає пункт із відступом і поза секціями реєстру" do
+      expect(described_class.orphan_item_violations("#{md}## 🗄️ Архів\n #### GHOST.1 — x\n"))
+        .to contain_exactly(a_string_matching(/GHOST\.1.*outside/))
+    end
+
+    it "мовчить про рядок із відступом у чотири пробіли — це код, а не заголовок" do
+      expect(described_class.orphan_item_violations("#{md}    #### HW.9 — приклад форми\n")).to be_empty
+    end
+
+    it "мовчить про `### ` поза секціями реєстру — там це не пункт" do
+      expect(described_class.orphan_item_violations("## 🚦 Critical Path\n### ⛓️ Кластери\n#{md}")).to be_empty
     end
 
     it "ignores a #### heading inside a fenced code block" do

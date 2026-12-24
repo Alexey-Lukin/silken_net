@@ -6,13 +6,10 @@
 # scripts/tracker_sort.rb — stable-sort `docs/00_07_Action_Plan_Tracker.md` `#### `
 # item-blocks by priority (P0→P3) WITHIN each group.
 #
-# A "group" = the run of items under a `## ` or `### ` header (so §08 sub-groups
-# 🌐 External Stakeholders sort independently; the 🚦 Dashboard's
-# `### ` buckets hold no `#### ` items → untouched; 📌/🗄️/DOC-T tables → untouched).
-#
-# An item-block = `#### …` through every following line until the next
-# `####`/`###`/`## ` header — so a block carries its meta-line, Стан, residuals,
-# trailing blank, AND any `##### ` children (sub-lists of one item).
+# A "group" = the run of items under a `## ` header (the 🚦 section's `### ` buckets and
+# the 🗄️ tables hold no `#### ` items → untouched). Inside a §-section no other heading
+# level is legal — `tracker:check` reds it — so an item-block = `#### …` through every
+# following line until the next header: meta-line, Стан, residuals, trailing blank.
 #
 # Stable: items of equal priority keep their current relative order (idempotent —
 # re-running a sorted file is a no-op). Zero-loss by construction: the output is a

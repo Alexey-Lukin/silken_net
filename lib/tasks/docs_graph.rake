@@ -21,7 +21,7 @@ namespace :docs do
     # NB: section_label_drift does a SUBSTRING `.include?` on a joined heading
     # STRING (mirrors docs.rake) — keyed by full basename, as the §-guard expects.
     headings = files.to_h do |f|
-      [ File.basename(f, ".md"), File.readlines(f).grep(/\A#+\s/).join("\n").downcase ]
+      [ File.basename(f, ".md"), DocsLinter.heading_lines(File.read(f)).join("\n").downcase ]
     end
     anchors = docs.transform_values { |t| DocsGraph.anchor_set(t) }
 

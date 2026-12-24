@@ -91,7 +91,8 @@ module DocsToc
     return [ markdown, false ] unless markers?(markdown)
 
     replacement = "#{START_MARK}\n#{render_body(markdown)}\n#{END_MARK}"
-    new_md = markdown.sub(/#{Regexp.escape(START_MARK)}.*?#{Regexp.escape(END_MARK)}/m, replacement)
+    # Блоком, а не рядком: у рядку заміни бекслеш опису читався б як посилання на групу.
+    new_md = markdown.sub(/#{Regexp.escape(START_MARK)}.*?#{Regexp.escape(END_MARK)}/m) { replacement }
     [ new_md, new_md != markdown ]
   end
 end

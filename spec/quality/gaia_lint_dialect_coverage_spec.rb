@@ -33,9 +33,9 @@ require "tmpdir"
 #     другий бік цієї стелі — браузерний збирач `spec/support/contrast_audit.rb`.
 #   · Стелі самого гейта (інлайн `style:`, інтерпольований клас, клас із БД)
 #     лишаються його стелями — цей пін їх НЕ закриває й не претендує.
-#   · Перелік діалектів нижче — не популяція дерева, а набір ФОРМ. Нова форма
-#     (ще один носій Tailwind) вимагає нового рядка тут, і нічого про це не
-#     скаже: пін стереже те, що вже названо.
+#   · Перелік діалектів нижче — набір ФОРМ, а не популяція дерева. Родини палітри
+#     приклад звіряє з темою встановленого Tailwind, утиліт гейт не перелічує;
+#     новий СПОСІБ записати колір вимагає нового рядка тут, і нічого про це не скаже.
 module GaiaLintProbe
   TASK = "gaia:lint_tokens"
 
@@ -91,7 +91,13 @@ module GaiaLintProbe
     "носій `stroke-`" => "stroke-red-600",
     "носій `fill-`" => "fill-emerald-500",
     "іменований CSS-колір у arbitrary" => "shadow-[0_0_8px_red]",
-    "сучасна колірна функція у arbitrary" => "bg-[oklch(0.7_0.1_150)]"
+    "сучасна колірна функція у arbitrary" => "bg-[oklch(0.7_0.1_150)]",
+    "окремий бік рамки" => "border-l-red-500",
+    "утиліта, якої не називав жоден перелік" => "scrollbar-thumb-red-500",
+    "`ring-offset-`" => "ring-offset-red-500",
+    "окремий бік рамки з `black`" => "border-x-black",
+    "arbitrary на окремому боці рамки" => "border-t-[#ef4444]",
+    "довільна властивість замість утиліти" => "[color:#ef4444]"
   }.freeze
 
   # Найближча ЗАКОННА форма до кожного діалекта вище. Пін, що не тримає цієї
@@ -101,6 +107,11 @@ module GaiaLintProbe
     "ring-gaia-primary-strong", "bg-status-danger-accent", "text-token-forest",
     "min-h-[60vh]", "tracking-[0.3em]", "stroke-[3]", "text-[40px]",
     "border-2", "shadow-lg", "divide-y", "fill-none", "outline-none",
+    "border-l-2", "translate-x-100", "transition-[color,background-color]",
+    "[background-size:20px_20px]", "[color:var(--gaia-text)]",
+    # Дужка перед двокрапкою — умова варіанта, а не колір.
+    "data-[tone=red]:bg-status-danger", "has-[[data-tone=red]]:border-gaia-border",
+    "group-data-[tone=red]/card:text-gaia-text",
     # Allowlist — лише те, що досі оголошене. Голий `bg-emerald-500` знято ще
     # сигнальною хвилею; пару `/10`+`/20` і `border-emerald-500/20` — порцією 10
     # (2026-08-20): останні носії мігрували на `bg-gaia-primary/10`, тож і вони
@@ -158,6 +169,29 @@ RSpec.describe "[UI.1] gaia:lint_tokens розпізнає всі сирі ко�
     end
   end
 
+  it "ловить сирий колір поруч з умовою варіанта, а саму умову не називає" do
+    out = GaiaLintProbe.run_over("variant.rb", [ "data-[tone=red]:bg-[#ef4444] hover:underline" ])[:out]
+
+    expect(out).to include("bg-[#ef4444]")
+    expect(out).not_to include("data-[tone=red]")
+  end
+
+  # Перелік родин у таску рукописний, а додає їх Tailwind: бамп гема мусить почервонити цей
+  # приклад, а не лишити нову родину невидимою.
+  it "знає кожну родину палітри встановленого Tailwind" do
+    families = Dir.mktmpdir("gaia-lint-theme") do |dir|
+      File.write(File.join(dir, "in.css"), "@import \"tailwindcss\" theme(static);\n")
+      css = File.join(dir, "out.css")
+      expect(system(Tailwindcss::Ruby.executable, "-i", "in.css", "-o", css, chdir: dir, err: File::NULL)).to be(true)
+      File.read(css).scan(/--color-([a-z]+)-\d+:/).flatten.uniq
+    end
+    expect(families).to include("red", "emerald", "zinc")
+
+    out = GaiaLintProbe.run_over("palette.rb", families.map { |f| "bg-#{f}-500" })[:out]
+    expect(families.reject { |f| out.include?("bg-#{f}-500") }).to be_empty,
+      "родини Tailwind, яких не знає `palette` у gaia_lint.rake — допиши їх там; вивід:\n#{out}"
+  end
+
   describe "GREEN — найближча законна форма лишається тихою" do
     let(:result) do
       GaiaLintProbe.run_over(
@@ -186,18 +220,26 @@ RSpec.describe "[UI.1] gaia:lint_tokens розпізнає всі сирі ко�
       expect(result[:status]).to eq(0), "HARD-периметр почервонів:\n#{result[:out]}"
     end
 
-    # 🔴 Ліхтар популяції на САМОМУ периметрі, а не лише на фікстурах. Без нього
-    # запис у `default_scopes`, що вказує на неіснуючий чи перейменований каталог,
-    # мовчки зменшує множину, і ✓ починає атестувати менше, ніж учора — а
-    # повідомлення гейта при цьому не змінюється жодним словом.
-    it "читає ВЕСЬ дефолт, а не саму `shared/`" do
+    # 🔴 Ліхтар популяції на САМОМУ периметрі: звужений дефолт друкує той самий ✓ про меншу
+    # множину, і видно це лише з числа прочитаних файлів.
+    it "читає кожен .rb вʼю-шару" do
       scanned = result[:out][/\((\d+) files scanned\)/, 1].to_i
-      shared_only = GaiaLintProbe.run("app/views/shared/")[:out][/\((\d+) files scanned\)/, 1].to_i
 
-      expect(shared_only).to be > 0
-      expect(scanned).to be > shared_only,
-        "дефолт прочитав #{scanned} файлів проти #{shared_only} у самій `shared/` — " \
-        "запис у `default_scopes` резолвиться в порожньо"
+      expect(scanned).to eq(Dir[Rails.root.join("app/views/**/*.rb")].size)
+      expect(scanned).to be > 0
+    end
+
+    it "судить каталог, якого ніхто нікуди не вносив" do
+      Dir.mktmpdir("gaia-lint-tree") do |dir|
+        { "shared/ui/ok.rb" => "bg-gaia-surface", "forester/card.rb" => "bg-red-500" }.each do |path, klass|
+          file = Pathname.new(dir).join("app/views", path)
+          file.dirname.mkpath
+          file.write("class: \"#{klass}\"\n")
+        end
+        run = Dir.chdir(dir) { GaiaLintProbe.run_default }
+
+        expect(run[:out]).to include("forester/card.rb", "bg-red-500")
+      end
     end
   end
 end

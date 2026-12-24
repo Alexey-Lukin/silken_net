@@ -20,7 +20,7 @@
 # [FW.2 гейт (в), двоключова модель] Gateway KEYL-слот прошивається
 # BROADCAST-значенням (HKDF cluster-домену, derive_broadcast_key) — Королева
 # живе цим ключем як єдиним LoRa-ключем (шифрує downlink, читає 0x55/0x56).
-# До 2026-07-03 Gateway-гілка КЕYL не писала взагалі («LoRa slot unused»),
+# До 2026-07-03 Gateway-гілка KEYL не писала взагалі («LoRa slot unused»),
 # а Queen Load_AES_Key() без magic = Error_Handler → фабрична Королева
 # цеглилась на першому boot. Tree KEYL лишається session (per-device).
 #

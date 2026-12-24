@@ -96,8 +96,14 @@ module MemFind
     end
   end
 
+  # `.claude/worktrees/` тримає повні копії дерева зі старих гілок: вони множили б кожен хіт.
+  # Відсів — від кореня обходу, бо пошук запускають і з самої копії.
   def files_in(roots)
-    roots.flat_map { |r| File.directory?(r) ? Dir.glob("#{r}/**/*.md") : [ r ] }.uniq.sort
+    roots.flat_map do |r|
+      next [ r ] unless File.directory?(r)
+
+      Dir.glob("#{r}/**/*.md").reject { |f| f.start_with?("#{r}/worktrees/") }
+    end.uniq.sort
   end
 
   def run(argv)

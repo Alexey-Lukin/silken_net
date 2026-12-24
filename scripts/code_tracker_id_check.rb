@@ -61,7 +61,7 @@ ROOT  = File.expand_path("..", __dir__)
 #
 # So the widening costs five separate exemption mechanisms, two of which trade away
 # real sensitivity, to supervise a surface whose LINK form is already gated on the
-# other side (`Tracker::Dashboard::INBOUND_LABEL_REF_RE`). Named price of refusing
+# other side (`Tracker::Dashboard.each_inbound_ref`). Named price of refusing
 # (00_08 §5 — a refusal has no red to remind anyone of it): a dead ID cited in canon
 # prose, in the form `(S5.1)` rather than a link, stays uncaught. The 7 above were
 # found by hand, and the next batch will need the same hand.
