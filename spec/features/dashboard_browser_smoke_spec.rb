@@ -143,7 +143,8 @@ RSpec.describe "Dashboard in a real browser", :js do
   # роду, бо критичною буває й тиша вузла; тривога приходить на відкриту мапу з тим самим сигналом, що й у стрічку.
   it "tells a burning tree from a silent and a calm one, and lets it calm down again" do
     cluster = create(:cluster, organization: organization)
-    burning, silent, calm = Array.new(3) { create(:tree, cluster: cluster) }
+    burning = create(:tree, cluster: cluster, latitude: 49.4600, longitude: 32.0600) # найпівнічніше — Leaflet клав би його під сусідів
+    silent, calm = [ 49.4500, 49.4400 ].map { |latitude| create(:tree, cluster: cluster, latitude: latitude, longitude: 32.0600) }
     create(:ews_alert, tree: silent, cluster: cluster, severity: :critical, alert_type: :field_audit)
     create(:ews_alert, tree: calm, cluster: cluster) # середня — у списку, не на мапі
 
@@ -156,6 +157,7 @@ RSpec.describe "Dashboard in a real browser", :js do
     reread_page
     marker = marker_named("#{burning.did} — Fire Detected")
     expect(marker).to have_text("🔥")
+    expect(marker.style("z-index")["z-index"].to_i).to be > marker_named(calm.did).style("z-index")["z-index"].to_i
     marker.trigger(:click)
     expect(page).to have_css(".leaflet-popup-content", text: "Fire Detected")
 
@@ -166,11 +168,13 @@ RSpec.describe "Dashboard in a real browser", :js do
 
   # Дерево помирає, поки мапа відкрита: броадкаст міняє вузол, а Leaflet лишає той самий
   # елемент маркера — і без окремого рядка імʼя для скрінрідера й далі казало б «живе».
+  # Попап, який людина відкрила, жива заміна вузла теж не закриває.
   it "renames the marker when a tree dies under an open map" do
     tree = create(:tree, cluster: create(:cluster, organization: organization))
 
     sign_in_as(user, password: password)
-    expect(marker_named(tree.did)).to be_present
+    marker_named(tree.did).trigger(:click)
+    expect(page).to have_css(".leaflet-popup-content", text: "Stress")
 
     tree.update_columns(status: "deceased")
     page.execute_script(<<~JS, Dashboard::MapNode.new(tree: tree.reload).call)
@@ -179,6 +183,7 @@ RSpec.describe "Dashboard in a real browser", :js do
     JS
 
     expect(marker_named("#{tree.did} — DECEASED")).to have_no_css(".border-dashed", visible: :all)
+    expect(page).to have_css(".leaflet-popup-content", text: "DECEASED")
   end
 
   def marker_named(name) = find(".custom-tree-marker[title='#{name}']", visible: :all)
