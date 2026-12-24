@@ -45,7 +45,8 @@ THE LUMP'S OWN SPREAD. `71` prices its still-air kernel at ×0.7 off its home ge
 a measured band) and prints the hot bound with it. The same factor is run here on the cold edge, where a weaker
 kernel makes the capsule COLDER, so every STILL-AIR margin of the page is printed beside its ×0.7 reading: the hourly
 runs, the two other readings of the dew column, and the days before the hourly record — under the formula sky as well as
-under the product's ratios. The runs with a wind do not take it: there the forced kernel holds the lump.
+under the product's ratios, with the sky ratio and the wind that would lift each of those days back onto the requirement.
+The runs with a wind do not take it: there the forced kernel holds the lump.
 
 DIRECTION. For a GIVEN air and a GIVEN clear-sky form, four choices put the capsule's TEMPERATURE below a real one:
 isolated from the bark, clear every hour, no sun, still air; with no heat capacity the minimum cannot be deeper than
@@ -337,6 +338,29 @@ def days_below(daily: dict, first_hourly_day: str, d_m: float) -> dict:
     return out
 
 
+def lump_at(t_air: float, dd: float, d_m: float, u: float = 0.0) -> float:
+    """The lump at one air temperature under the formula sky, the air `dd` K above its dew point; still air unless a wind is given."""
+    ta = np.array([t_air])
+    return float(lump(ta, S81.t_env4(False, ta, ta - dd), d_m, np.array([u]))[0])
+
+
+def back_on_the_requirement(row: dict, eps_prod: dict, d_m: float) -> dict:
+    """What lifts a day's lump back onto the requirement, on the kernel in force: the sky ratio and, at each end of the sweep that
+    sits below, the wind at the capsule — beside the lump under the product's clear-sky ratios."""
+    t0 = row["T2M_MIN"]
+    ta = np.array([t0])
+
+    def under(eps: float) -> float:
+        return float(lump(ta, env4_emissivity(ta, eps), d_m)[0])
+
+    wind = {f"{dd:g}": bisect(lambda u, dd=dd: lump_at(t0, dd, d_m, u) - REQUIREMENT_C, 0.0, 5.0)
+            for dd in (DEW_SWEEP_K[0], DEW_SWEEP_K[-1]) if lump_at(t0, dd, d_m) < REQUIREMENT_C}
+    return {"sky_emissivity_on_the_requirement": bisect(lambda e: under(e) - REQUIREMENT_C, 0.2, 1.0),
+            "capsule_at_product_clear_sky_emissivity_C": {k: under(e) for k, e in eps_prod.items()},
+            "wind_at_the_capsule_on_the_requirement_m_s": wind,
+            "that_wind_as_a_share_of_the_daily_mean_10m_wind": {k: u / row["WS10M"] for k, u in wind.items()}}
+
+
 def days_before(edge121: dict, m2: dict, daily: dict, d_m: float) -> dict:
     """The capsule at every daily minimum the daily file carries before the hourly record. Control 4."""
     days = edge121["lowest_days"]
@@ -347,14 +371,10 @@ def days_before(edge121: dict, m2: dict, daily: dict, d_m: float) -> dict:
     if daily.get(days[0], {}).get("T2M_MIN") != air:
         raise AssertionError(f"control 4: the daily file reads {daily.get(days[0])} on {days[0]}, `121` caches {air}")
 
-    def at(t_air: float, dd: float, u: float = 0.0) -> float:
-        ta = np.array([t_air])
-        return float(lump(ta, S81.t_env4(False, ta, ta - dd), d_m, np.array([u]))[0])
-
     def eps_formula(t_air: float, dd: float) -> float:
         return float(S81.S79.sky_emissivity(np.array([t_air]), np.array([t_air - dd]))[0])
 
-    sweep = [{"air_minus_dew_K": dd, "sky_emissivity": eps_formula(air, dd), "capsule_C": at(air, dd), "minus_air_K": at(air, dd) - air}
+    sweep = [{"air_minus_dew_K": dd, "sky_emissivity": eps_formula(air, dd), "capsule_C": lump_at(air, dd, d_m), "minus_air_K": lump_at(air, dd, d_m) - air}
              for dd in DEW_SWEEP_K]
     before = sorted(d for d in daily if d < m2["file_first_day"])
     ends = days_below(daily, m2["file_first_day"], d_m)
@@ -364,20 +384,14 @@ def days_before(edge121: dict, m2: dict, daily: dict, d_m: float) -> dict:
     eps_prod = spread(m2["eps_clear"][coldest])
     those = {}
     for day in sorted({h["day"] for hits in ends.values() for h in hits}):
-        row = daily[day]
-        ta = np.array([row["T2M_MIN"]])
-        need = {f"{dd:g}": bisect(lambda u, t0=row["T2M_MIN"], dd=dd: at(t0, dd, u) - REQUIREMENT_C, 0.0, 5.0)
-                for dd in (DEW_SWEEP_K[0], DEW_SWEEP_K[-1]) if at(row["T2M_MIN"], dd) < REQUIREMENT_C}
-        st = station_row(day)
+        row, st = daily[day], station_row(day)
+        lift = back_on_the_requirement(row, eps_prod, d_m)
         those[day] = {
             "merra2": {"min_C": row["T2M_MIN"], "mean_C": row["T2M"], "max_C": row["T2M_MAX"],
                        "wind_10m_mean_m_s": row["WS10M"], "wind_10m_max_m_s": row["WS10M_MAX"]},
-            "sky_emissivity_on_the_requirement": bisect(lambda e, ta=ta: float(lump(ta, env4_emissivity(ta, e), d_m)[0]) - REQUIREMENT_C, 0.2, 1.0),
-            "capsule_at_product_clear_sky_emissivity_C": {k: float(lump(ta, env4_emissivity(ta, e), d_m)[0]) for k, e in eps_prod.items()},
-            "wind_at_the_capsule_on_the_requirement_m_s": need,
-            "that_wind_as_a_share_of_the_daily_mean_10m_wind": {k: u / row["WS10M"] for k, u in need.items()},
-            "that_wind_as_a_share_of_the_station_mean_wind": {k: u / st["wind_mean_m_s"] for k, u in need.items()} if st else None,
-            "capsule_with_a_share_of_the_daily_mean_wind_C": {f"k={k}": {f"{dd:g}": at(row["T2M_MIN"], dd, k * row["WS10M"])
+            **lift,
+            "that_wind_as_a_share_of_the_station_mean_wind": {k: u / st["wind_mean_m_s"] for k, u in lift["wind_at_the_capsule_on_the_requirement_m_s"].items()} if st else None,
+            "capsule_with_a_share_of_the_daily_mean_wind_C": {f"k={k}": {f"{dd:g}": lump_at(row["T2M_MIN"], dd, d_m, k * row["WS10M"])
                                                                          for dd in (DEW_SWEEP_K[0], DEW_SWEEP_K[-1])} for k in WIND_K},
             "station": st,
         }
@@ -470,10 +484,7 @@ def main() -> int:
                    "product_clear": summary(lump(ta, env4_flux(ta, m2["lw_clear"]), d_m), time, ta),
                    "product_all_sky": summary(lump(ta, env4_flux(ta, m2["lw_all"]), d_m), time, ta)}
         k_era5 = summary(deep_edge(era5["t_air"], era5["t_dew"], d_m), era5["time"], era5["t_air"])
-        k_days = {}
-        for day, x in out_day["days_below_the_requirement"].items():
-            t0 = np.array([x["merra2"]["min_C"]])
-            k_days[day] = {key: float(lump(t0, env4_emissivity(t0, e), d_m)[0]) for key, e in eps_prod.items()}
+        k_lift = {day: back_on_the_requirement(daily[day], eps_prod, d_m) for day in k_dry}
     if summary(deep_edge(ta, m2["t_dew"], d_m), time, ta) != m:
         raise AssertionError("control 7: `71`'s kernels were not restored after the sensitivity run")
     if not all(k_skies[k]["coldest_C"] < skies[k]["coldest_C"] for k in skies):
@@ -491,7 +502,8 @@ def main() -> int:
         print(f"      with the kernel × {KERNEL_SCALE}: {len(k_below[dd])} — {', '.join(x['day'] for x in k_below[dd])}")
     for day, x in out_day["days_below_the_requirement"].items():
         st = x["station"]
-        print(f"    {day}: sky emissivity on the requirement {x['sky_emissivity_on_the_requirement']:.3f}; MERRA-2 wind "
+        print(f"    {day}: sky emissivity on the requirement {x['sky_emissivity_on_the_requirement']:.3f} "
+              f"(kernel × {KERNEL_SCALE}: {k_lift[day]['sky_emissivity_on_the_requirement']:.3f}); MERRA-2 wind "
               f"{x['merra2']['wind_10m_mean_m_s']:.2f} m/s; station " + (f"mean {deg(st['mean_C'])} °C, min {deg(st['min_C'])} °C" if st else "has no row"))
 
     sweep_c = [s["capsule_C"] for s in out_day["sweep"]]
@@ -537,8 +549,8 @@ def main() -> int:
         "kernel_sensitivity": {"scale": KERNEL_SCALE, "merra2_air_by_sky": k_skies, "era5_formula_clear": k_era5, "merra2_dew": k_dews,
                                "days_below_the_requirement_inside_the_hourly_record": sorted({str(h)[:10] for h in k_hours}),
                                "days_before_the_hourly_record": {"below_requirement_at_air_minus_dew_K": k_below,
-                                                                 "air_minus_dew_on_the_requirement_K": k_joins},
-                               "capsule_at_product_clear_sky_emissivity_on_the_days_below_the_requirement_C": k_days},
+                                                                 "air_minus_dew_on_the_requirement_K": k_joins,
+                                                                 "back_on_the_requirement": k_lift}},
         "day_before_the_hourly_record": out_day,
         "verdict": verdict,
     }

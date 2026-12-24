@@ -325,18 +325,54 @@
       },
       "air_minus_dew_on_the_requirement_K": {
         "1998-12-02": -1.67390021198662
-      }
-    },
-    "capsule_at_product_clear_sky_emissivity_on_the_days_below_the_requirement_C": {
-      "1997-12-16": {
-        "lowest": -39.48332962632179,
-        "median": -38.47338852524757,
-        "highest": -37.57684585690498
       },
-      "1997-12-17": {
-        "lowest": -39.16934152007103,
-        "median": -38.15557916522026,
-        "highest": -37.25572575688362
+      "back_on_the_requirement": {
+        "1997-12-16": {
+          "sky_emissivity_on_the_requirement": 0.6464603308588265,
+          "capsule_at_product_clear_sky_emissivity_C": {
+            "lowest": -39.48332962632179,
+            "median": -38.47338852524757,
+            "highest": -37.57684585690498
+          },
+          "wind_at_the_capsule_on_the_requirement_m_s": {
+            "-2": 0.07754158839816228,
+            "5": 0.10122421401320025
+          },
+          "that_wind_as_a_share_of_the_daily_mean_10m_wind": {
+            "-2": 0.0163935704858694,
+            "5": 0.021400468078900687
+          }
+        },
+        "1997-12-17": {
+          "sky_emissivity_on_the_requirement": 0.6219585295766593,
+          "capsule_at_product_clear_sky_emissivity_C": {
+            "lowest": -39.16934152007103,
+            "median": -38.15557916522026,
+            "highest": -37.25572575688362
+          },
+          "wind_at_the_capsule_on_the_requirement_m_s": {
+            "-2": 0.06384333391906694,
+            "5": 0.0842711076256819
+          },
+          "that_wind_as_a_share_of_the_daily_mean_10m_wind": {
+            "-2": 0.022091119003137347,
+            "5": 0.029159552811654638
+          }
+        },
+        "1998-12-02": {
+          "sky_emissivity_on_the_requirement": 0.5055303532630205,
+          "capsule_at_product_clear_sky_emissivity_C": {
+            "lowest": -37.67568702340125,
+            "median": -36.64368743538856,
+            "highest": -35.72804028630256
+          },
+          "wind_at_the_capsule_on_the_requirement_m_s": {
+            "5": 0.037176690238993615
+          },
+          "that_wind_as_a_share_of_the_daily_mean_10m_wind": {
+            "5": 0.01332497858028445
+          }
+        }
       }
     }
   },
