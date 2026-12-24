@@ -23,8 +23,16 @@ lt:
       deployment_no_targets: 'OTA atmesta: nėra tinkamų šliuzų diegimui.'
       deployment_oversized: 'OTA atmesta: mikroprograminė įranga viršija surinkimo lubas — Queen (16 gabalų x 512 B = 8 KB) arba Soldier (93 LoRa gabalai, apie 1 KB).'
       deployment_rejected_stale: 'OTA atmesta: versija neviršija klasterio aukščiausios žymos (anti-rollback). Sukurkite naują mikroprograminės įrangos įrašą.'
+      deployment_skipped: 'Užsakymą gavo šliuzų: %{gateways}; praleista klasterių: %{skipped} — %{list}.'
+      deployment_skipped_more: ir dar %{number}
       file_too_large: Failo dydis viršija %{limit} MB limitą.
       invalid_target_type: 'target_type turi būti vienas iš: %{allowed}.'
+      skip_reasons:
+        no_era_pulse: Queen dar neatsiuntė pulso, iš kurio skaitoma era
+        no_gateways: nėra tinkamų Queen šliuzų
+        oversized_firmware: mikroprograminė įranga viršija surinkimo lubas
+        rollback: versija ne aukštesnė už jau išsiųstą
+        wire_era_mismatch: kontrakto era nesutampa su Queen era
       target_all: Visas miškas
       target_cluster: 'Klasteris #%{id}'
       target_type_mismatch: target_type neatitinka mikroprograminės įrangos aparatūros tipo (%{expected}).

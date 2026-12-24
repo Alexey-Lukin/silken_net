@@ -19,6 +19,11 @@ module Api
       # reached from `#deploy` in this controller.
       DEPLOY_TARGET_TYPES = %w[Tree Gateway].freeze
 
+      # Flash їде в cookie-сесії (межа 4 КБ, понад — `CookieOverflow` замість сторінки), а назва
+      # кластера довжини не має, тож перелік пропущених стискається по обох осях.
+      MAX_SKIPPED_IN_FLASH = 5
+      MAX_CLUSTER_NAME_IN_FLASH = 40
+
       # --- РЕЄСТР ЕВОЛЮЦІЙ (The Evolution Hub) ---
       # GET /firmwares
       def index
@@ -221,7 +226,7 @@ module Api
               }, status: :accepted
             end
             format.html do
-              redirect_to firmwares_path, pending: I18n.t("flash.firmwares.deployment_dispatched", version: @firmware.version)
+              redirect_to firmwares_path, pending: deployment_notice(result)
             end
           end
         else
@@ -289,6 +294,23 @@ module Api
             )
           end
         end
+      end
+
+      # Кнопка на `/firmwares` розгортає на ВЕСЬ ліс (`cluster_id` не передає), тож частковий успіх —
+      # штатний випадок: без переліку пропущених кампанія, що минула пів лісу, читалась повною.
+      def deployment_notice(result)
+        notice = I18n.t("flash.firmwares.deployment_dispatched", version: @firmware.version)
+        skipped = result.skipped_clusters
+        return notice if skipped.empty?
+
+        list = skipped.first(MAX_SKIPPED_IN_FLASH).map do |sc|
+          "#{sc.name.truncate(MAX_CLUSTER_NAME_IN_FLASH)} (#{I18n.t("flash.firmwares.skip_reasons.#{sc.reason}")})"
+        end
+        rest = skipped.size - list.size
+        list << I18n.t("flash.firmwares.deployment_skipped_more", number: rest) if rest.positive?
+
+        "#{notice} " + I18n.t("flash.firmwares.deployment_skipped", gateways: result.dispatched_gateways,
+                                                                    skipped: skipped.size, list: list.join(", "))
       end
 
       def skipped_clusters_json(result)

@@ -1018,6 +1018,8 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 }
 ```
 
+HTML-відповідь (кнопка на `/firmwares`, завжди весь ліс) — редирект із flash `pending`, який теж називає пропущені кластери й причину кожного (`flash.firmwares.skip_reasons.*`): не більше пʼяти назв, далі «і ще N», бо flash їде в cookie-сесії з межею 4 КБ.
+
 **Rejected Response `422 Unprocessable Content`** — жодного шлюзу не відправлено: усі цільові кластери відсіяні anti-rollback guard'ом (`reason: "rollback"` — версія ≤ high-water, слот спалений при попередньому dispatch: «фікс завжди НОВИЙ запис»), не мають eligible-шлюзів (`reason: "no_gateways"` — hiwater такому кластеру НЕ палиться) та/або не пройшли гард ери [FW.66 S4] (`reason: "wire_era_mismatch"` — ера контракту ≠ ера Королев когорти з їхнього останнього пульсу; `"no_era_pulse"` — Королева когорти ще не надіслала свіжого пульсу; hiwater не палиться). Текст `error` — за першою причиною в порядку `oversized_firmware` → `rollback` → ери (`flash.firmwares.deployment_era_mismatch`) → `deployment_no_targets`; повний перелік — `skipped_clusters`:
 
 ```json

@@ -23,8 +23,16 @@ uk:
       deployment_no_targets: 'OTA відхилено: немає придатних шлюзів для розгортання.'
       deployment_oversized: 'OTA відхилено: прошивка понад стелю збирання — Королеви (16 чанків × 512 Б = 8 КБ) або Солдата (93 LoRa-чанки ≈ 1 КБ).'
       deployment_rejected_stale: 'OTA відхилено: версія не перевищує high-water кластера (anti-rollback). Створіть новий запис прошивки.'
+      deployment_skipped: 'Наказ отримали шлюзи: %{gateways}; пропущено кластерів: %{skipped} — %{list}.'
+      deployment_skipped_more: і ще %{number}
       file_too_large: Розмір файлу перевищує ліміт %{limit} МБ.
       invalid_target_type: 'target_type має бути одним з: %{allowed}.'
+      skip_reasons:
+        no_era_pulse: Королева ще не надіслала пульсу, з якого читається ера
+        no_gateways: немає придатних Королев
+        oversized_firmware: прошивка понад стелю збирання
+        rollback: версія не вища за вже розіслану
+        wire_era_mismatch: ера контракту не збігається з ерою Королев
       target_all: Весь ліс
       target_cluster: 'Кластер #%{id}'
       target_type_mismatch: target_type не відповідає типу обладнання прошивки (%{expected}).

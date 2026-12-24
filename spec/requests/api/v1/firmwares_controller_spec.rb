@@ -402,5 +402,49 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       expect(flash[:error]).to be_present
       expect(flash[:pending]).to be_blank
     end
+
+    # Кнопка /firmwares `cluster_id` не передає, тож частковий успіх — штатний випадок: без переліку пропущених
+    # кампанія, що минула пів лісу, читалась повною.
+    it "names the clusters a partial campaign skipped, and why" do
+      create(:gateway, cluster: cluster).tap { |queen| create(:gateway_telemetry_log, gateway: queen) }
+      bare = create(:cluster, organization: organization)
+
+      post "/firmwares/#{firmware.id}/deploy",
+           headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
+
+      expect(flash[:pending]).to include("#{bare.name} (#{I18n.t('flash.firmwares.skip_reasons.no_gateways')})")
+      expect(flash[:pending]).not_to include(cluster.name)
+    end
+
+    it "says nothing about skipped clusters when there are none" do
+      create(:gateway, cluster: cluster).tap { |queen| create(:gateway_telemetry_log, gateway: queen) }
+
+      post "/firmwares/#{firmware.id}/deploy",
+           headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
+
+      expect(flash[:pending]).to eq(I18n.t("flash.firmwares.deployment_dispatched", version: "5.0.0"))
+    end
+
+    # Flash їде в cookie-сесії (межа 4 КБ), а назва кластера довжини не має: без стискання перелік давав би
+    # `CookieOverflow` — 500 замість сторінки, хоча кампанію вже розіслано.
+    it "keeps a long list of skipped clusters inside the session cookie" do
+      create(:gateway, cluster: cluster).tap { |queen| create(:gateway_telemetry_log, gateway: queen) }
+      Array.new(8) { |i| create(:cluster, organization: organization, name: "#{i} #{'Черкаський бір ' * 20}") }
+
+      post "/firmwares/#{firmware.id}/deploy",
+           headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
+
+      expect(response).to redirect_to(firmwares_path)
+      expect(flash[:pending]).to include(I18n.t("flash.firmwares.deployment_skipped_more", number: 3))
+    end
+
+    it "has a label for every reason the dispatcher can give, in every locale" do
+      reasons = Rails.root.join("app/services/ota/deployment_dispatcher_service.rb").read
+                     .scan(/SkippedCluster\.new\([^)]*, "(\w+)"\)|return "(\w+)"/).flatten.compact
+
+      expect(reasons).to include("rollback", "no_gateways", "oversized_firmware", "wire_era_mismatch", "no_era_pulse")
+      missing = I18n.available_locales.product(reasons).reject { |l, r| I18n.exists?("flash.firmwares.skip_reasons.#{r}", l) }
+      expect(missing).to be_empty
+    end
   end
 end

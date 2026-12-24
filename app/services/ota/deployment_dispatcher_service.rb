@@ -85,13 +85,18 @@ module Ota
       skipped = []
 
       Cluster.transaction do
-        target_clusters.lock.order(:id).each do |cluster|
+        clusters = target_clusters.lock.order(:id).to_a
+        # Одним запитом на весь ліс, а не по одному на кластер: кнопка `/firmwares` розгортає саме так.
+        deployable = Gateway.ota_deployable.where(cluster_id: clusters.map(&:id)).order(:id)
+                            .pluck(:cluster_id, :uid).group_by(&:first).transform_values { |rows| rows.map(&:last) }
+
+        clusters.each do |cluster|
           if cluster.ota_version_hiwater >= @firmware.id
             skipped << SkippedCluster.new(cluster.id, cluster.name, "rollback")
             next
           end
 
-          uids = canary_cohort_uids(cluster)
+          uids = canary_cohort(deployable.fetch(cluster.id, []))
           if uids.empty?
             skipped << SkippedCluster.new(cluster.id, cluster.name, "no_gateways")
             next
@@ -155,10 +160,9 @@ module Ota
       @cluster_id ? scope.where(id: @cluster_id) : scope
     end
 
-    # Canary = стабільна когорта: перші N% ota_deployable-шлюзів за id,
+    # Canary = стабільна когорта: перші N% ota_deployable-шлюзів кластера за id,
     # ceil (мінімум 1 шлюз на непорожній кластер).
-    def canary_cohort_uids(cluster)
-      uids = cluster.gateways.ota_deployable.order(:id).pluck(:uid)
+    def canary_cohort(uids)
       return uids if @canary_percentage == 100
 
       uids.first((uids.size * @canary_percentage / 100.0).ceil)

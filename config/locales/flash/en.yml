@@ -23,8 +23,16 @@ en:
       deployment_no_targets: 'OTA rejected: no eligible gateways to deploy to.'
       deployment_oversized: 'OTA rejected: firmware exceeds an assembly ceiling — the Queen (16 chunks x 512 B = 8 KB) or the Soldier (93 LoRa chunks, about 1 KB).'
       deployment_rejected_stale: 'OTA rejected: version does not exceed the cluster high-water mark (anti-rollback). Create a new firmware record.'
+      deployment_skipped: 'Gateways ordered: %{gateways}; clusters skipped: %{skipped} — %{list}.'
+      deployment_skipped_more: and %{number} more
       file_too_large: File size exceeds the %{limit} MB limit.
       invalid_target_type: 'target_type must be one of: %{allowed}.'
+      skip_reasons:
+        no_era_pulse: a Queen has not yet sent the pulse the era is read from
+        no_gateways: no eligible Queens
+        oversized_firmware: firmware exceeds an assembly ceiling
+        rollback: version is not above the one already dispatched
+        wire_era_mismatch: contract era does not match the Queens
       target_all: Entire forest
       target_cluster: 'Cluster #%{id}'
       target_type_mismatch: target_type does not match the firmware hardware type (%{expected}).
