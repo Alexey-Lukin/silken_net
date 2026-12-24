@@ -7,7 +7,8 @@ require "bigdecimal"
 # 📏 ETHEREUM ANCHOR SAMPLER (спостережуваність тижневого якоря)
 # = ===================================================================
 # Знімає те, чого якір про себе не каже сам: скільки печаток зависло в `:sent`,
-# скільки чекає людини в `:manual_review`, і чи є газ у гаманця, що їх підписує.
+# скільки чекає людини в `:manual_review`, скількох тижневих бракує, і чи є газ у
+# гаманця, що їх підписує.
 # Прилад, не тракт: у мережу йде одне читання балансу, у базу — хіба алерт про газ.
 #
 # ⛔ Дім цих вимірів — якір, а не грошовий монітор: тижневий якір переживає зріз
@@ -45,14 +46,27 @@ class EthereumAnchorSamplerWorker
 
   private
 
-  # Штамп свідчить саме про ці дві глибини й стоїть ПІСЛЯ обох: збій тут ковтається,
+  # Штамп свідчить саме про ці три виміри й стоїть ПІСЛЯ всіх: збій тут ковтається,
   # і голосом стає штамп, що не просунувся.
   def sample_depths
     SilkenNet::Metrics::ETHEREUM_ANCHOR_STUCK_SENT_DEPTH.set(EthereumAnchor.stuck_sent.count)
     SilkenNet::Metrics::ETHEREUM_ANCHOR_MANUAL_REVIEW_DEPTH.set(EthereumAnchor.status_manual_review.count)
+    SilkenNet::Metrics::ANCHOR_MISSED_WEEKS.set(missed_weeks)
     SilkenNet::Metrics::ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP.set(Time.current.to_i)
   rescue StandardError => e
     Rails.logger.warn "⚠️ [ARCH.66] Глибини якоря не знято (сам якір НЕ зачеплено): #{e.class}: #{e.message}"
+  end
+
+  # [S6.6] Скількох тижневих печаток бракує НА ЦЮ МИТЬ: повні тижні понад добу запасу на
+  # ретраї й фіналізацію. Вік — від `created_at` останньої :confirmed, тобто миті, коли стан
+  # ЗНЯТО, а не підтверджено: дослана тижнем пізніше печатка запечатує старий стан. Лише
+  # :confirmed — завислий :sent розриву не маскує [ARCH.66]; а доки не підтверджено жодної,
+  # міряти розрив нема від чого.
+  def missed_weeks
+    last_seal = EthereumAnchor.status_confirmed.maximum(:created_at)
+    return 0 if last_seal.nil?
+
+    [ ((1.day.ago - last_seal) / 1.week).floor, 0 ].max
   end
 
   # Газ гаманця якоря: ґейджі балансу, алерт нижче порогу, закриття алерту на

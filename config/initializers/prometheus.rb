@@ -392,15 +392,18 @@ module SilkenNet
       buckets: [ 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5 ]
     )
 
-    # [S6.6] Missed Ethereum L1 anchor weeks detected
-    ANCHOR_MISSED_WEEKS_TOTAL = REGISTRY.counter(
-      :silkennet_anchor_missed_weeks_total,
-      docstring: "Total missed Ethereum L1 anchor weeks detected (gap > 8 days)"
+    # [S6.6] Ґейдж, а не лічильник, і це несуче [ARCH.66, 2026-12-24]: питання алерту —
+    # «скількох печаток бракує зараз». Лічильник у тілі тижневої джоби відповідав на інше: шість
+    # спроб множили розрив на шість, а кожен наступний тиждень додавав минулі удруге.
+    # Пише `EthereumAnchorSamplerWorker` разом із глибинами нижче — свіжість стереже їхній штамп.
+    ANCHOR_MISSED_WEEKS = REGISTRY.gauge(
+      :silkennet_anchor_missed_weeks,
+      docstring: "Weekly L1 seals missing right now: whole weeks past a one-day grace since the newest confirmed anchor was taken (0 = on schedule, or no anchor confirmed yet)"
     )
 
     # [ARCH.66] Anchor confirmation-lifecycle видимість. stuck_sent_depth закриває сліпу пляму
-    # sn-alert-anchor-stalled (той бачить лише «чи БУВ спробуваний broadcast за 8д», НЕ «чи хоч
-    # один підтвердився»). Рахує stuck-предикат (EthereumAnchor.stuck_sent), НЕ весь :sent —
+    # sn-alert-anchor-stalled (той заговорить лише через 8 діб без підтвердженої печатки).
+    # Рахує stuck-предикат (EthereumAnchor.stuck_sent), НЕ весь :sent —
     # інакше здоровий anchor у вікні підтвердження тримав би gauge>0 і пейджив щотижня.
     # Семплить `EthereumAnchorSamplerWorker` (15-хв — freshness проти restart-обнулення
     # in-process gauge; sweeper-repair окремо hourly). reverted = storeStateRoot revert on-chain
@@ -411,7 +414,7 @@ module SilkenNet
       docstring: "Count of EthereumAnchor rows stuck in :sent past the confirmation-poll SLA (ARCH.66)"
     )
     # [ARCH.66] Anchor у :manual_review = «фінальна печатка» broadcast'нута, але не досягла
-    # :confirmed за poll-SLA (людська звірка на etherscan). Термінальний, поза sweeper/detect_missed
+    # :confirmed за poll-SLA (людська звірка на etherscan). Термінальний, поза sweeper-ом
     # → без цього gauge невидимий (лише 8-денний missed-weeks-лаг ловив би, і то з :confirmed-baseline).
     ETHEREUM_ANCHOR_MANUAL_REVIEW_DEPTH = REGISTRY.gauge(
       :silkennet_ethereum_anchor_manual_review_depth,
@@ -421,14 +424,14 @@ module SilkenNet
       :silkennet_ethereum_anchor_reverted_total,
       docstring: "EthereumAnchor storeStateRoot txs that reverted on-chain (ARCH.66)"
     )
-    # Свідок СВІЖОСТІ двох глибин вище — форма `TREE_SWEEP_TIMESTAMP`. Обидві в нормі
-    # нуль, тож мертвий семплер заморожує їх саме на значенні, яке правила читають як
-    # здоровʼя. Пишеться ПІСЛЯ зрізу обох глибин: не просувається ні коли семплер не біг,
-    # ні коли кинув на зрізі глибин. ⚠️ Збій ЧИТАННЯ газу гаманця якоря штамп не засвідчує — його голос
+    # Свідок СВІЖОСТІ двох глибин вище й `ANCHOR_MISSED_WEEKS` — форма `TREE_SWEEP_TIMESTAMP`.
+    # Усі три в нормі нуль, тож мертвий семплер заморожує їх саме на значенні, яке правила
+    # читають як здоровʼя. Пишеться ПІСЛЯ зрізу всіх трьох: не просувається ні коли семплер
+    # не біг, ні коли кинув на зрізі. ⚠️ Збій ЧИТАННЯ газу гаманця якоря штамп не засвідчує — його голос
     # `TREASURY_CHECK_ERRORS_TOTAL`; коли ж семплер не біжить зовсім, застигає й газ.
     ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP = REGISTRY.gauge(
       :silkennet_ethereum_anchor_sample_timestamp_seconds,
-      docstring: "Unix time of the last completed depth sample of the L1 anchor (freshness witness for the stuck-sent and manual-review depth gauges)"
+      docstring: "Unix time of the last completed depth sample of the L1 anchor (freshness witness for the stuck-sent, manual-review and missed-weeks gauges)"
     )
     # [S6.19]: M2M nonce Redis → DB fallback counter.
     # `Api::V1::M2mAuthController#create` падає з Redis SET NX на Postgres-nonce

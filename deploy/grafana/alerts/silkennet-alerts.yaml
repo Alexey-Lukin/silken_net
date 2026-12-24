@@ -765,11 +765,12 @@ groups:
           team: ops
       
       # -----------------------------------------------------------------------
-      # P1: Ethereum L1 anchor stalled — weekly state-root не приземлявся >8 днів.
-      # detect_missed_anchor_weeks! інкрементить лічильник при gap>MISSED_ANCHOR_THRESHOLD (8д).
-      # Finality-сигнал (не runtime). Один із 4 anchor-liveness сигналів (ARCH.66): цей
-      # (missed-weeks) ловить broadcast-liveness (чи ЙШОВ weekly-anchor); stuck-sent /
-      # manual-review / reverted — confirmation-liveness (чи ДОХОДИТЬ до :confirmed).
+      # P1: Ethereum L1 anchor stalled — останній підтверджений стан старший за 8 днів.
+      # `EthereumAnchorSamplerWorker` ставить ґейдж: повні тижні від останньої :confirmed
+      # понад добу запасу. Ґейдж, а не increase() лічильника: той множив розрив на ретраї
+      # джоби й щотижня додавав минулий удруге, тож число в тексті брехало (ARCH.66).
+      # Finality-сигнал (не runtime). Один із 4 anchor-сигналів: цей каже, СКІЛЬКОХ печаток
+      # бракує; stuck-sent / manual-review / reverted — ДЕ застрягла чинна.
       # -----------------------------------------------------------------------
       - uid: sn-alert-anchor-stalled
         title: "🟠 Ethereum L1 anchor stalled (>8 днів без state-root)"
@@ -779,7 +780,7 @@ groups:
             relativeTimeRange: { from: 600, to: 0 }
             datasourceUid: ${DATASOURCE_UID}
             model:
-              expr: sum by (slot) (increase(silkennet_anchor_missed_weeks_total[8d]))
+              expr: max by (slot) (silkennet_anchor_missed_weeks)
               refId: A
           - refId: B
             datasourceUid: "__expr__"
@@ -803,8 +804,8 @@ groups:
         execErrState: Error
         for: 1h
         annotations:
-          summary: "Ethereum L1 anchor пропустив {{ $values.B.Value }} тижн(і) — weekly state-root не приземлявся >8 днів."
-          description: "detect_missed_anchor_weeks! зафіксував gap>8днів між CONFIRMED anchor'ами (ARCH.66 звузив підрахунок на :confirmed). State-root тижня не запечатано на L1 (finality-деградація, не runtime-збій). Причини: RPC down / порожній ETH-баланс anchor-гаманця / контракт не задеплоєно / поллер не доводить до :confirmed. Один із 4 anchor-liveness сигналів (+ stuck-sent / manual-review / reverted). Звір EthereumAnchorWorker + EthereumAnchorConfirmationWorker логи + anchor-wallet баланс. 05_04 §5.1 / 06_08 §2.2."
+          summary: "Ethereum L1 anchor пропустив {{ $values.B.Value }} тижн(і) — останньому підтвердженому state-root понад 8 днів."
+          description: "Число — повні тижні понад добу запасу відтоді, як знято стан останнього CONFIRMED anchor'а (EthereumAnchorSamplerWorker, */15), не лічба спроб; заднім числом тижні не відтворюються, розрив накривають наступні печатки. State-root не запечатано на L1 (finality-деградація, не runtime-збій). Причини: RPC down / порожній ETH-баланс anchor-гаманця / контракт не задеплоєно / поллер не доводить до :confirmed. Один із 4 anchor-liveness сигналів (+ stuck-sent / manual-review / reverted). Звір EthereumAnchorWorker + EthereumAnchorConfirmationWorker логи + anchor-wallet баланс. 05_04 §5.1 / 06_08 §2.2."
           runbook_url: "docs/05_04_Ethereum_L1_State_Anchor.md"
         labels:
           severity: warning
@@ -814,8 +815,8 @@ groups:
       # -----------------------------------------------------------------------
       # P1: Ethereum L1 anchor stuck in :sent — broadcast приземлився, але жоден receipt-poll
       # не довів до :confirmed >6h (RPC/gas-затримка АБО крах поллера). [ARCH.66] Закриває
-      # сліпу пляму sn-alert-anchor-stalled (той бачить лише broadcast-liveness, не
-      # confirmation). depth рахує stuck-предикат (не весь :sent) → >0 аномальне. min_over_time
+      # сліпу пляму sn-alert-anchor-stalled (той заговорить лише через 8 діб без
+      # підтвердженої печатки). depth рахує stuck-предикат (не весь :sent) → >0 аномальне. min_over_time
       # [2h] = sustained (не транзієнтний RPC-lag). Поріг 0: anchor-обсяг мізерний (1/тиждень).
       # -----------------------------------------------------------------------
       - uid: sn-alert-ethereum-anchor-stuck-sent
@@ -861,7 +862,7 @@ groups:
       # -----------------------------------------------------------------------
       # P1: Ethereum L1 anchor escalated to :manual_review — broadcast'нута «фінальна печатка»
       # не досягла :confirmed за poll-SLA (~3год), tx-доля ambiguous → людська звірка. [ARCH.66]
-      # Термінальний стан поза sweeper/detect_missed → без цього alert невидимий (лише 8-денний
+      # Термінальний стан поза sweeper-ом → без цього alert невидимий (лише 8-денний
       # missed-weeks-лаг ловив би, і то з :confirmed-baseline). depth>0 = anchor чекає рішення.
       # -----------------------------------------------------------------------
       - uid: sn-alert-ethereum-anchor-manual-review
@@ -905,12 +906,12 @@ groups:
           team: ops
 
       # -----------------------------------------------------------------------
-      # P1: L1 anchor sampler has not COMPLETED — свідок свіжості двох глибин якоря.
-      # Обидві глибини вище (stuck-sent · manual-review) у нормі НУЛЬ, тож мертвий
+      # P1: L1 anchor sampler has not COMPLETED — свідок свіжості трьох вимірів якоря.
+      # Усі три ґейджі вище (missed-weeks · stuck-sent · manual-review) у нормі НУЛЬ, тож мертвий
       # `EthereumAnchorSamplerWorker` заморожує їх саме на значенні, яке їхні правила
-      # читають як здоровʼя: зависла печатка лишалась би невидимою до 8-денного
-      # missed-weeks-лагу. Смертей у писача дві — не біг (черга `web3_low` голодна, крон не
-      # піднявся) і кинув на зрізі глибин; штамп ставиться ПІСЛЯ обох глибин і накриває обидві.
+      # читають як здоровʼя: зависла печатка й пропущений тиждень лишались би невидимими.
+      # Смертей у писача дві — не біг (черга `web3_low` голодна, крон не піднявся) і кинув на
+      # зрізі; штамп ставиться ПІСЛЯ всіх трьох вимірів і накриває обидві.
       # Поріг 2 год = вікно `min_over_time[2h]` правила stuck-sent: довше за нього те правило
       # читає вже лише замерзле. `for: 30m` довший за крон `*/15`, тож здоровий рестарт
       # job-процесу (штамп = 0 до першого прогону) розвʼязується в Pending.
@@ -921,7 +922,7 @@ groups:
       # зовсім, разом із глибинами застигає й газ, і свідок тоді — це правило.
       # -----------------------------------------------------------------------
       - uid: sn-alert-ethereum-anchor-sample-stale
-        title: "⚠️ L1 anchor sampler has not completed for 2h (anchor depth gauges are frozen)"
+        title: "⚠️ L1 anchor sampler has not completed for 2h (anchor gauges are frozen)"
         condition: C
         data:
           - refId: A
@@ -952,8 +953,8 @@ groups:
         execErrState: Error
         for: 30m
         annotations:
-          summary: "Семплер якоря не завершувався {{ $values.B.Value | printf \"%.0f\" }} с (>2 год) — глибини stuck-sent і manual-review показують ОСТАННЄ ВІДОМЕ, не поточне."
-          description: "EthereumAnchorSamplerWorker (cron */15, config/sidekiq.yml, черга web3_low) не доходить до штампа: або не запускається, або кидає на зрізі глибин (газова нога штампа не тримає). Наслідок тихий: silkennet_ethereum_anchor_stuck_sent_depth і _manual_review_depth замерзають, найчастіше на нулі, а sn-alert-ethereum-anchor-stuck-sent і -manual-review лишаються зеленими над старим числом — зависла печатка L1 невидима. Дії: sidekiq-cron, глибина й latency черги web3_low, лог '⚠️ [ARCH.66] Глибини якоря не знято'. Збій читання газу гаманця якоря сюди не входить (його голос — sn-alert-treasury-check-errors); якщо ж семплер не біжить зовсім, застигає й газ якоря."
+          summary: "Семплер якоря не завершувався {{ $values.B.Value | printf \"%.0f\" }} с (>2 год) — глибини stuck-sent і manual-review та лік пропущених тижнів показують ОСТАННЄ ВІДОМЕ, не поточне."
+          description: "EthereumAnchorSamplerWorker (cron */15, config/sidekiq.yml, черга web3_low) не доходить до штампа: або не запускається, або кидає на зрізі глибин (газова нога штампа не тримає). Наслідок тихий: silkennet_ethereum_anchor_stuck_sent_depth, _manual_review_depth і silkennet_anchor_missed_weeks замерзають, найчастіше на нулі, а sn-alert-ethereum-anchor-stuck-sent, -manual-review і sn-alert-anchor-stalled лишаються зеленими над старим числом — зависла печатка L1 невидима. Дії: sidekiq-cron, глибина й latency черги web3_low, лог '⚠️ [ARCH.66] Глибини якоря не знято'. Збій читання газу гаманця якоря сюди не входить (його голос — sn-alert-treasury-check-errors); якщо ж семплер не біжить зовсім, застигає й газ якоря."
           runbook_url: "docs/05_04_Ethereum_L1_State_Anchor.md"
         labels:
           severity: warning

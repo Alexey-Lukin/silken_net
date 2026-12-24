@@ -265,7 +265,7 @@ end
 
   it "the INF.22 observability metrics are wired to an alert" do
     %w[
-      silkennet_anchor_missed_weeks_total
+      silkennet_anchor_missed_weeks
     ].each do |name|
       expect(referenced).to include(name), "#{name} втратив alert-правило (INF.22 регресія)"
     end

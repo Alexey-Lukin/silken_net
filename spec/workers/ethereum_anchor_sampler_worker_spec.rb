@@ -46,6 +46,40 @@ RSpec.describe EthereumAnchorSamplerWorker, type: :worker do
     end
   end
 
+  describe "пропущені тижні (S6.6)" do
+    def missed_weeks_sampled
+      described_class.new.perform
+      metrics::ANCHOR_MISSED_WEEKS.get
+    end
+
+    # 🔴 [ARCH.66, 2026-12-24] Доти рахував лічильник у тілі тижневої джоби: шість спроб одного
+    # прогону множили розрив на шість, а наступний тиждень додавав минулий удруге — один пропуск
+    # читався як 6, два — як 18. Ґейдж каже стан, тож число не залежить від того, скільки разів
+    # його зняли.
+    [ [ 8.days - 1.minute, 0 ], [ 8.days, 1 ], [ 14.days, 1 ], [ 15.days, 2 ], [ 36.days, 5 ] ].each do |age, weeks|
+      it "#{age.in_days.round(3)} доби від останньої підтвердженої печатки — бракує #{weeks}" do
+        travel_to(age.ago) { create(:ethereum_anchor, :confirmed) }
+
+        expect([ missed_weeks_sampled, missed_weeks_sampled ]).to eq([ weeks, weeks ])
+      end
+    end
+
+    # [ARCH.66] Свіжий :sent — ще не печатка: завислий, він маскував би розрив назавжди.
+    it "розриву не маскують ні свіжий :sent, ні :failed" do
+      travel_to(10.days.ago) { create(:ethereum_anchor, :confirmed) }
+      create(:ethereum_anchor, :sent)
+      create(:ethereum_anchor, :failed)
+
+      expect(missed_weeks_sampled).to eq(1)
+    end
+
+    it "без жодної підтвердженої печатки розриву немає — міряти нема від чого" do
+      travel_to(1.month.ago) { create(:ethereum_anchor, :failed) }
+
+      expect(missed_weeks_sampled).to eq(0)
+    end
+  end
+
   describe "штамп свіжості" do
     it "ставиться після завершеного зрізу глибин" do
       allow(metrics::ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP).to receive(:set)
@@ -57,9 +91,9 @@ RSpec.describe EthereumAnchorSamplerWorker, type: :worker do
       end
     end
 
-    # Штамп, що просунувся над незнятою глибиною, свідчив би вимір, якого не було —
-    # на котрій із двох глибин зріз не кинув би. Газ при цьому не заручник: читається.
-    %i[stuck_sent status_manual_review].each do |scope|
+    # Штамп, що просунувся над незнятим виміром, свідчив би вимір, якого не було —
+    # на котрому з трьох зріз не кинув би. Газ при цьому не заручник: читається.
+    %i[stuck_sent status_manual_review status_confirmed].each do |scope|
       it "не просувається, коли кинув зріз #{scope}, воркер не падає, а газ читається" do
         allow(EthereumAnchor).to receive(scope).and_raise(StandardError, "db down")
         allow(metrics::ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP).to receive(:set)

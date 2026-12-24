@@ -915,7 +915,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | **Retry** | 1 |
 | **Тригер** | Sidekiq cron: `*/15 * * * *` |
 | **Вхід** | — |
-| **Side Effects** | Спостережуваність тижневого якоря у власному домі (не в `Treasury::MonitorService`, знятому зрізом W1 — якір пережив зріз грошового шляху): ґейджі `ETHEREUM_ANCHOR_STUCK_SENT_DEPTH` · `ETHEREUM_ANCHOR_MANUAL_REVIEW_DEPTH` і штамп свіжості `ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP` ПІСЛЯ обох глибин; газ гаманця якоря — `ORACLE_BALANCE` · `ORACLE_BALANCE_RATIO` під парою ethereum/anchor, `EwsAlert.oracle_balance_low!` нижче порога (`Ethereum::StateAnchorService.min_balance_wei`), `EwsAlert.oracle_balance_recovered!` на виміряному одужанні. Дві ноги з окремими голосами: збій на глибинах ковтається, і голос — штамп, що не просунувся (газ при цьому читається); збій читання балансу — `TREASURY_CHECK_ERRORS_TOTAL`, без обнулення ґейджів і без закриття алерту; будь-який інший збій газової ноги (поріг, запис алерту) летить у Sidekiq — саме його й дістає `retry`. Поріг нуль — «мінімуму не задано»: без відношення, виміряний баланс закриває алерт. Роль без бекенду підпису (якір не активовано) — газ мовчить. Механіка й правила — [`05_04 §5.1`](05_04_Ethereum_L1_State_Anchor) |
+| **Side Effects** | Спостережуваність тижневого якоря у власному домі (не в `Treasury::MonitorService`, знятому зрізом W1 — якір пережив зріз грошового шляху): ґейджі `ETHEREUM_ANCHOR_STUCK_SENT_DEPTH` · `ETHEREUM_ANCHOR_MANUAL_REVIEW_DEPTH` · `ANCHOR_MISSED_WEEKS` (скількох тижневих печаток бракує зараз) і штамп свіжості `ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP` ПІСЛЯ всіх трьох; газ гаманця якоря — `ORACLE_BALANCE` · `ORACLE_BALANCE_RATIO` під парою ethereum/anchor, `EwsAlert.oracle_balance_low!` нижче порога (`Ethereum::StateAnchorService.min_balance_wei`), `EwsAlert.oracle_balance_recovered!` на виміряному одужанні. Дві ноги з окремими голосами: збій на глибинах ковтається, і голос — штамп, що не просунувся (газ при цьому читається); збій читання балансу — `TREASURY_CHECK_ERRORS_TOTAL`, без обнулення ґейджів і без закриття алерту; будь-який інший збій газової ноги (поріг, запис алерту) летить у Sidekiq — саме його й дістає `retry`. Поріг нуль — «мінімуму не задано»: без відношення, виміряний баланс закриває алерт. Роль без бекенду підпису (якір не активовано) — газ мовчить. Механіка й правила — [`05_04 §5.1`](05_04_Ethereum_L1_State_Anchor) |
 
 > ⚫ `TreasuryMonitorWorker` (черга `web3_low`, cron `*/15` — прохід `Treasury::MonitorService`) — знято зрізом W1 (2026-12-04) · тіло — тег `pre-w1-cut-2026-12-04`; [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131, присуд — [`01_03 §4`](01_03_Node_Rulings) ⊕ «П4 — W1».
 
@@ -1017,7 +1017,7 @@ Sidekiq Cron Monday 03:00 UTC
 ```
 Sidekiq Cron */15 * * * *
   └─→ EthereumAnchorSamplerWorker [web3_low]
-        ├─→ EthereumAnchor.stuck_sent / status_manual_review → глибини
+        ├─→ EthereumAnchor.stuck_sent / status_manual_review / остання :confirmed → глибини, пропущені тижні
         ├─→ штамп свіжості ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP
         └─→ Ethereum: Eth::Client.get_balance (ETH, гаманець якоря) → ORACLE_BALANCE, ORACLE_BALANCE_RATIO, EwsAlert
 ```
