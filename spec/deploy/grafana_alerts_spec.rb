@@ -371,6 +371,23 @@ end
     expect(counted - %w[silkennet_m2m_nonce_fallback_total]).to be_empty
   end
 
+  # Друга половина тієї ж форми: «з останнього випадку минуло менше N» істинне всі N секунд після ОДНОГО випадку. Доки
+  # `for` коротший, критичне правило будить чергового через мить, яка давно минула.
+  it "waits out its own window before paging about the last event" do
+    rules = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
+    windows = rules.filter_map do |rule|
+      models = rule.fetch("data").map { |datum| datum.fetch("model") }
+      evaluator = models.filter_map { |model| model["conditions"]&.first&.fetch("evaluator") }.first
+      next unless evaluator&.fetch("type") == "lt" && models.any? { |model| model["expr"].to_s.start_with?("time() - ") }
+
+      [ rule.fetch("uid"), rule.fetch("for"), evaluator.fetch("params").first ]
+    end
+    expect(windows.map(&:first)).to include("sn-alert-rate-limit-store-errors")
+
+    too_eager = windows.reject { |_uid, wait, window| wait[/\A\d+(?=m\z)/].to_i * 60 >= window }
+    expect(too_eager).to be_empty
+  end
+
   # 🔴 [ARCH.54 · ARCH.109] P0 «Queen offline» каже черговому, їхати чи ні, тож порада мусить стояти на тому, чого
   # сторонній не підробить. Правило на підпис такою ознакою не є: його запалює будь-яка датаграма з відомим UID, тож
   # один фальшивий пакет на годину відвертав би виїзд до вкраденої Королеви. Poll рухає лише чинний HMAC
