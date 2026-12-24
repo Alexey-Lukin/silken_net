@@ -41,7 +41,8 @@
   · джерело годинника кожна епоха бере з останнього поля `#S` своїх захоплень (0 — LSI, 1 — кварц, 2 — LSI
     після відмови кварцу; firmware/common/rtc_source.h), і `--clock` тоді не потрібен: `lse` поверх LSI — відмова,
     а `lsi` поверх кварцу `map` приймає з попередженням і позначкою `@lsi` у стовпчику `map` — так дістає UTC ряд,
-    де кварц часом стояв (швидкість поза ±200 ppm). Поля немає в жодному файлі епохи — `--clock`, типово LSI.
+    де кварц часом стояв (швидкість поза ±200 ppm); кварцова епоха з одним якорем лишається зі сталим зсувом. Поля
+    немає в жодному файлі епохи — `--clock`, типово LSI.
 
     08_logger_readout.py --plan
     08_logger_readout.py capture --port /dev/cu.usbserial-XXX --out install.txt
@@ -606,6 +607,8 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
             anc = []
         src = said[k].pop() if len(said[k]) == 1 else None
         ck = clock or src or "lsi"                 # чиї межі швидкості ставлять мапу
+        if src == "lse" and make_map(anc, "lse")[1] == "offset":
+            ck = "lse"                             # один якір кварцу швидкості не має, тож --clock lsi їй нічого не лікує — лише забрав би UTC
         mark = f"@{ck}" if src and ck != src else ""       # межі назвав --clock поверх поля `#S`
         if anc and not (clock or src):
             report.append(f"епоха {base + k}: джерела годинника не каже жоден рядок `#S` — взято LSI; якщо це кварц — --clock lse")
@@ -1391,6 +1394,14 @@ def selftest() -> int:
     rows, rep, _ = map_captures(stood, "lsi")
     assert {(r["map"], r["clock"]) for r in rows} <= {("piecewise@lsi", "lse"), ("piecewise-extrap@lsi", "lse")} and any("@lsi" in m for m in rep), rep
     assert not any("@" in r["map"] for r in map_captures([src(t, "0") for t in cut], "lsi")[0])
+    # після простою міняли елемент, і нова епоха має один візит: `--clock lsi` повертає UTC першій і не забирає в другої, а `judge`,
+    # що ставить його сам, 22.5 доби мовчання нової епохи лічить без ± на хід LSI
+    fresh = [k for k in range(1, 1601) if not 200 <= k < 1280]
+    back = [*stood[:2], src(cap(o + 1800 * 1600 + 100, E, stood[1].split("\n", 4)[-1].rsplit("#E", 1)[0] + f"#R,0,1,{o + 1800},0,30\n"
+                                + "".join(f"{o + 1800 * k},0,{20000 + k},-1.5\n" for k in fresh)), "1")]
+    maps = {(r["epoch"], r["map"].replace("-extrap", ""), r["utc_unix"] == "NA") for r in map_captures(back, "lsi")[0]}
+    assert maps == {(0, "linear@lsi", False), (1, "offset", False)}, maps
+    verdict("fail", back, M, E, "перерва 22.5 доби", "map --clock lsi", clock=None)
     verdict("founder", stood, M, E, "(±200 ppm)", "map --clock lsi", clock=None)
     # якорі епохи суперечать: на LSI рядок годинника про кварц мовчить, а домашня епоха кварцу дерева не судить
     def life(*hosts: int) -> list[str]:            # епохи по 20 год, у кожній два візити; hosts — скільки це за годинником хоста
