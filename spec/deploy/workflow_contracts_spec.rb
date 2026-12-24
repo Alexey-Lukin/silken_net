@@ -26,6 +26,23 @@ RSpec.describe "workflow step contracts" do # rubocop:disable RSpec/DescribeClas
     end
   end
 
+  # Сканер, що валить крок на знахідці, без `always()` забирає із собою й звіт про неї: у файлі SARIF
+  # причина є, а в лозі й Security tab — ні.
+  it "uploads the SARIF report of every scanner that reds on a finding" do
+    jobs = Dir[REPO_ROOT.join(".github/workflows/*.yml")].flat_map do |path|
+      workflow(File.basename(path)).fetch("jobs").map { |id, job| [ "#{File.basename(path)} · #{id}", Array(job["steps"]) ] }
+    end
+    uploads = jobs.flat_map do |label, steps|
+      gate = steps.index { |step| step.dig("with", "exit-code").to_s == "1" || step.dig("with", "fail-on") } or next []
+      steps.drop(gate).select { |step| step["uses"].to_s.include?("upload-sarif") }.map { |step| [ label, step["if"].to_s ] }
+    end
+
+    aggregate_failures do
+      expect(uploads.map(&:first)).to include("iac_scan.yml · scan", "solidity_audit.yml · slither")
+      expect(uploads.reject { |_label, condition| condition.include?("always()") }).to be_empty
+    end
+  end
+
   describe "Ops · TF Drift" do
     let(:plan) { workflow("terraform_drift.yml").dig("jobs", "drift", "steps").find { |step| step["id"] == "plan" }.fetch("run") }
 
