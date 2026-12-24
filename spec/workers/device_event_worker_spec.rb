@@ -85,6 +85,18 @@ RSpec.describe DeviceEventWorker do
     expect { perform(payload) }.not_to change(EwsAlert, :count) # той самий sig → nonce skip
   end
 
+  # 🔴 Підпис строку не має, тож одноразовий ключ мусить пережити будь-яке чекання: інакше одна перехоплена датаграма
+  # піднімає критичну тривогу й лист знову, щойно людина закриє попередню, — раз на добу з лишком, роками.
+  it "refuses the same envelope a day later and years later, once the alert is closed" do
+    payload = valid_payload
+    perform(payload)
+
+    [ 26.hours, 10.years ].each do |later|
+      EwsAlert.update_all(status: EwsAlert.statuses[:resolved])
+      travel(later) { expect { perform(payload) }.not_to change(EwsAlert, :count) }
+    end
+  end
+
   # =========================================================================
   # [ARCH.105] Двофазний nonce. Однофазний спалював би токен ДО диспетчу, тож
   # будь-який raise усередині нього віддавав би батч у Sidekiq-retry, де claim
