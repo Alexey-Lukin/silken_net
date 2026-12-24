@@ -180,6 +180,8 @@ MODEL.
     binds on the hot hour nearer 25 °C with the larger coefficient and the colder reference; the bottom on the coldest
     hour). (2d) · (2e) keep the farther-element convention for the range; (2i) alone folds the split in. It answers
     which blocks the session can use and at what gap; the product's gap is not named (00_07 DOC-T.131, «Б2 — подання»).
+    For a grade that holds the realistic gap it prints what the main line LEAVES of the frames there, and the drift of the
+    phase between the two channels that spends it — the member the sum rule does not have.
 (2j) THE VERDICTS ON THE SECOND READINGS THE TREE HOLDS (2026-12-24), two axes, every combination.
     THE FORM OF THE FIELD. The tables of (2) and the verdicts (2c)–(2h) write the field at ½·B_r, a sinusoidal magnetisation; alternating blocks magnetised through their thickness give (2/π)·B_r, 27 % more,
     and (2i) judges its blocks on both. The session's blocks sit on the second (control 16); what
@@ -258,7 +260,11 @@ WHAT IT CANNOT SEE.
       preview, which says only that «new and high-performance grades of REFeB and RE₂Co₁₇ sintered magnets» were added
       (it stops before Tables 12–13), so (2c) prints the need a class must reach, cell by cell. The base sensor's
       mismatch drift is a typical total with no ΔT (its per-kelvin figure stands on our linear spread), and its offset
-      drift is one row for both ranges. (2d) cannot see: a guaranteed column is a bound over the population, not a unit;
+      drift is one row for both ranges. (2d) cannot see: the drift of the PHASE between a pair's two channels (their non-orthogonality) — no Hall row prints it,
+      so the sum here, in (2e) and in (2i) takes it as zero, while the bench judges it: a phase error of one channel moves
+      the atan2 by up to itself, (P/2π)·δφ′; the one guaranteed row that covers it, the TMAG3001's angle error over
+      temperature, carries the raw offset and mismatch too and cannot be parted ((2i) prints what the main line leaves for
+      it); a guaranteed column is a bound over the population, not a unit;
       noise, current and timing rows the datasheet gives only at another range or supply (each row's `assumed`); the
       sensors not in the table (`SENSOR_GAPS`); the cyclic terms at the scale's own phase (the sum is at the worst phase);
       a drift given as a BAND over a span spread linearly over it (our assumption, `branch_span_K`) — the band may be
@@ -2301,6 +2307,24 @@ def block_scale(args, floor_mm: float, two_month_mm: float, rch: dict) -> dict:
                      and w[0] <= GAP_REALISTIC_MM <= w[1]] for g in BLOCK_GRADES_BR_T} for tk in tks}
     reach_xy = rch["rows"][BLOCK_ROW]["pairs"]["x_y"]["min_gap_mm"]
 
+    def left(ro, t, lo):
+        """What the main line leaves of the frames' 0.3 µm/K at the realistic gap on a batch's weakest block — the least over the
+        corner inputs, the forms of the field and the branches — and the phase drift between the channels that spends it."""
+        (k_off, basis), terms = OFFSET_LIN_READINGS[ro], []
+        for ck, a in combos.items():
+            *_, t_hot, t_cold, _s = a
+            d_t = {"cold": BRANCH_SPLIT_C - t_cold, "hot": t_hot - BRANCH_SPLIT_C}
+            f, ln = edge_factors(a), lin_lane(row, "x_y", k_off, None, d_t, basis)
+            terms += [(TARGET_MM - p / (2 * math.pi) * (ln["dbp"][e] / (pf * lo * f[e] * block_geom(p, t, GAP_REALISTIC_MM)) + ln["eps"][e] / 2),
+                       ck, pk, e, d_t[e]) for pk, pf in BLOCK_PREFACTORS.items() for e in d_t]
+        least, ck, pk, e, span = min(terms)
+        per_k = math.degrees(least * 2 * math.pi / p)
+        return {"um_per_K": least * 1e3, "corner_input": ck, "prefactor": pk, "branch": e, "branch_K": span,
+                "phase_drift_that_spends_it_deg_per_K": per_k, "phase_drift_that_spends_it_deg": per_k * span}
+
+    for ro, r in main.items():
+        r["left_at_realistic_gap"] = {tk: {g: left(ro, float(tk[1:]), BLOCK_GRADES_BR_T[g][0]) for g, on in held[tk].items() if ro in on} for tk in tks}
+
     def fmt(win):   # printed narrower: the bottom up, the top down
         return "none" if win is None else f"{_ceil2(win[0]):.2f}–{_floor2(win[1]):.2f} mm"
 
@@ -2316,6 +2340,11 @@ def block_scale(args, floor_mm: float, two_month_mm: float, rch: dict) -> dict:
                + f"; {GAP_REALISTIC_MM:g} mm held on both readings by: "
                + "; ".join(f"{tk} — " + (", ".join(g for g, v in held[tk].items() if len(v) == len(main)) or "none")
                            for tk in tks)
+               + "; what is left of the frames there: "
+               + "; ".join(f"{tk} {g} " + " ⊥ ".join(f"{main[ro]['left_at_realistic_gap'][tk][g]['um_per_K']:.3f}" for ro in main) + " µm/K, spent by a phase "
+                           "drift between the channels of " + " ⊥ ".join(f"{main[ro]['left_at_realistic_gap'][tk][g]['phase_drift_that_spends_it_deg']:.3f}°" for ro in main)
+                           + " over the binding branch — no row of the datasheet gives that drift"
+                           for tk in tks for g, v in held[tk].items() if len(v) == len(main))
                + f"; the edge-on package's floor behind the wall is {reach_xy[0]:.2f}–{reach_xy[1]:.2f} mm (to the farther "
                  f"element); P clears the unwrap floor {floor_mm:g} mm {'yes' if p >= floor_mm else 'no'}, the two-month "
                  f"basis {two_month_mm:g} mm {'yes' if p >= two_month_mm else 'no'}")
@@ -2324,6 +2353,10 @@ def block_scale(args, floor_mm: float, two_month_mm: float, rch: dict) -> dict:
             "element_split_mm": split, "unwrap_floor_mm": floor_mm, "clears_unwrap_floor": p >= floor_mm,
             "two_month_unwrap_period_mm": two_month_mm, "clears_two_month_unwrap_period": p >= two_month_mm,
             "edge_on_package_floor_mm_x_y": reach_xy,
+            "phase_between_the_channels": {
+                "in_the_sum": False, "weight": "(P/2π)·δφ′ — a phase error of one channel moves the atan2 by up to itself",
+                "why": "no Hall row prints its drift; the guaranteed angle error over temperature carries the raw offset and mismatch too",
+                "guaranteed_angle_error_over_T_deg_x_y": row["angle_error_over_T_deg"]["x_y"]},
             "iec_minima_size_validity": "IEC 60404-8-1:2023 §5.2 — class minima only for magnets ≥ 5 mm in all three "
                                         "directions; a 4 mm-wide block 2–4 mm thick is below it on two — moot here (the "
                                         "bands are a vendor's), but no class guarantee backs them either",

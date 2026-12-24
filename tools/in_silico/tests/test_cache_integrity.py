@@ -4213,6 +4213,43 @@ def test_dendrometer_adverse_corner_reads_every_named_cold_hour():
     assert set(d["second_readings"]["verdicts"]) == set(named)
 
 
+def test_dendrometer_session_scale_prints_what_the_gap_leaves_for_the_phase():
+    """114 (HW.54, (2i)) — the sum rule has two members, the offset and the axes' mismatch; the drift of the phase between the two
+    channels, which no Hall row prints and the bench judges at full weight, is taken as zero. So the main line must print
+    what it leaves of the frames at the realistic gap and the phase drift that spends it.
+
+    CAN catch: a remainder that is not the least over the corner inputs, the forms of the field and the branches · a phase
+    allowance off its weight (P/2π)·δφ′ or spread over another branch · a held grade left without one. CANNOT catch: the
+    chip's own phase drift — the bench measures it.
+    """
+    d = json.loads((CACHE / "mechanical/dendrometer_support_budget.json").read_text())
+    b, target = d["sensor_session_block_scale"], d["inputs"]["frame_sensitivity_um_per_K"] * 1e-3
+    row, p, g = d["inputs"]["sensors"][b["row"]], b["period_mm"], b["realistic_gap_mm"]
+    k, main = 2 * math.pi / p, b["main_line"]
+    pct = dict(row["drift_linearity"]["offset_pct_of_range_by_range_T"])[row["verdict_range_T"]]
+    l_off = {"best_fit": pct * row["verdict_range_T"],
+             "ti_total_drift": pct * max(v[1] for ax in row["offset_T_per_K"].values() for v in ax.values()) * (row["operating_C"][1] - row["operating_C"][0])}
+    for tk, by_grade in main["held_at_realistic_gap_by_reading"].items():
+        geom = (1 - math.exp(-k * float(tk[1:]))) * math.exp(-k * g)
+        for grade, readings in by_grade.items():
+            for ro in readings:
+                left = {}
+                for ck, (alpha, ref, _cap, hot, cold, _s) in main["corner_inputs"].items():
+                    for e, t_far, t_weak in (("hot", hot, hot), ("cold", cold, 25.0)):   # the branch's end ⊥ the hour its field is weakest at
+                        off = math.sqrt(2) * 2 * l_off[ro] / abs(t_far - 25.0)
+                        for form, pf in b["prefactors"].items():
+                            field = pf * b["grades_br_T"][grade][0] * (1 + alpha * (t_weak - ref)) * geom
+                            left[ck, e, form, abs(t_far - 25.0)] = target - p / (2 * math.pi) * (off / field + row["mismatch"]["x_y"][e][1] / 2)
+                at, least = min(left.items(), key=lambda kv: kv[1])
+                got = main["readings"][ro].get("left_at_realistic_gap", {}).get(tk, {}).get(grade)
+                assert got, (f"{grade} at {tk} holds {g:g} mm with {least * 1e3:.3f} µm/K to spare ({ro}), a phase drift of "
+                             f"{math.degrees(least * k) * at[3]:.3f}° over {at[3]:.1f} K spends it, and the cache says neither")
+                assert got["um_per_K"] == pytest.approx(least * 1e3, rel=1e-9) and got["branch"] == at[1] and got["branch_K"] == pytest.approx(at[3], rel=1e-12)
+                assert got["phase_drift_that_spends_it_deg_per_K"] * math.pi / 180 * p / (2 * math.pi) == pytest.approx(least, rel=1e-9)
+                assert got["phase_drift_that_spends_it_deg"] == pytest.approx(got["phase_drift_that_spends_it_deg_per_K"] * got["branch_K"], rel=1e-12)
+    assert main["readings"]["best_fit"]["left_at_realistic_gap"]["t2"]["N38"]["um_per_K"] < main["readings"]["ti_total_drift"]["left_at_realistic_gap"]["t2"]["N38"]["um_per_K"]
+
+
 def test_dendrometer_energy_control_stands_on_the_reads_own_buck():
     """114's control (5) promises to catch «a buck applied the wrong way», so the efficiency must enter in ONE place, and the
     control must go through it: with that division turned into a multiplication the script has to stop at control (5).

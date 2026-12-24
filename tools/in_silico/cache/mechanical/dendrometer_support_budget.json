@@ -25684,6 +25684,12 @@
       2.373,
       2.403
     ],
+    "phase_between_the_channels": {
+      "in_the_sum": false,
+      "weight": "(P/2π)·δφ′ — a phase error of one channel moves the atan2 by up to itself",
+      "why": "no Hall row prints its drift; the guaranteed angle error over temperature carries the raw offset and mismatch too",
+      "guaranteed_angle_error_over_T_deg_x_y": 2.3
+    },
     "iec_minima_size_validity": "IEC 60404-8-1:2023 §5.2 — class minima only for magnets ≥ 5 mm in all three directions; a 4 mm-wide block 2–4 mm thick is below it on two — moot here (the bands are a vendor's), but no class guarantee backs them either",
     "lanes": {
       "x_y:kind:offset_raw:mismatch_raw": {
@@ -34749,6 +34755,21 @@
                 3.4517588299718405
               ]
             }
+          },
+          "left_at_realistic_gap": {
+            "t2": {
+              "N38": {
+                "um_per_K": 0.008036877647212882,
+                "corner_input": "alpha_adverse:ref_18C:hot_kind:cold_adverse",
+                "prefactor": "sinusoidal_half",
+                "branch": "hot",
+                "branch_K": 27.901622820107306,
+                "phase_drift_that_spends_it_deg_per_K": 0.0003616594941245797,
+                "phase_drift_that_spends_it_deg": 0.010090886794374837
+              }
+            },
+            "t3": {},
+            "t4": {}
           }
         },
         "ti_total_drift": {
@@ -35417,6 +35438,21 @@
                 8.363324708172122
               ]
             }
+          },
+          "left_at_realistic_gap": {
+            "t2": {
+              "N38": {
+                "um_per_K": 0.0944179427678521,
+                "corner_input": "alpha_adverse:ref_18C:hot_kind:cold_adverse",
+                "prefactor": "sinusoidal_half",
+                "branch": "hot",
+                "branch_K": 27.901622820107306,
+                "phase_drift_that_spends_it_deg_per_K": 0.004248807424553344,
+                "phase_drift_that_spends_it_deg": 0.11854862219515894
+              }
+            },
+            "t3": {},
+            "t4": {}
           }
         }
       },
@@ -35448,7 +35484,7 @@
         }
       }
     },
-    "verdict": "blocks 4 mm wide (P 8 mm) on TMAG3001A1 X–Y edge-on — the gap to the pair's farther element, the nearer one 0.1 mm closer and judged against the range — the mismatch on its guaranteed raw row, over every combination of the corners' inputs and both prefactors: the period cap is at least 9.17 mm ⊥ 11.71 mm (our adverse bound ⊥ TI's reading); at t 2 mm the gap window on our bound is N38 2.92–3.11 mm · N45 3.02–3.21 mm · 44H 3.01–3.21 mm, on TI's reading N38 2.92–8.02 mm · N45 3.02–8.12 mm · 44H 3.01–8.12 mm; 3 mm held on both readings by: t2 — N38; t3 — none; t4 — none; the edge-on package's floor behind the wall is 2.37–2.40 mm (to the farther element); P clears the unwrap floor 6.9 mm yes, the two-month basis 9.4 mm no",
+    "verdict": "blocks 4 mm wide (P 8 mm) on TMAG3001A1 X–Y edge-on — the gap to the pair's farther element, the nearer one 0.1 mm closer and judged against the range — the mismatch on its guaranteed raw row, over every combination of the corners' inputs and both prefactors: the period cap is at least 9.17 mm ⊥ 11.71 mm (our adverse bound ⊥ TI's reading); at t 2 mm the gap window on our bound is N38 2.92–3.11 mm · N45 3.02–3.21 mm · 44H 3.01–3.21 mm, on TI's reading N38 2.92–8.02 mm · N45 3.02–8.12 mm · 44H 3.01–8.12 mm; 3 mm held on both readings by: t2 — N38; t3 — none; t4 — none; what is left of the frames there: t2 N38 0.008 ⊥ 0.094 µm/K, spent by a phase drift between the channels of 0.010° ⊥ 0.119° over the binding branch — no row of the datasheet gives that drift; the edge-on package's floor behind the wall is 2.37–2.40 mm (to the farther element); P clears the unwrap floor 6.9 mm yes, the two-month basis 9.4 mm no",
     "reading": "the gap is measured to the pair's FARTHER element ((2h)'s convention); per lane the B_r window at the realistic gap is [the weakest unit's need there, the strongest unit's field cap at the nearer element], both at the corner's reference temperatures; a grade band [lo, hi] holds a gap when lo ≥ the need and hi ≤ the cap; `gap_window_mm` is that set solved. A window exists exactly when P ≤ `cap_lane_mm` at the spread (hi/lo)·e^{2πδ/P} − 1 (δ the element split) — the zero-spread cap is necessary, not sufficient. The main line is met over every combination of the corners' inputs; the named lanes are the two corners only"
   },
   "second_readings": {

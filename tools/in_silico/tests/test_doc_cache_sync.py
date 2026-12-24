@@ -8073,6 +8073,23 @@ def test_no_module_name_is_rebound_with_another_definition(module):
     assert not rebound, f"{module}: top-level names bound twice with different definitions — {rebound}"
 
 
+def _phase114(d: dict) -> str:
+    """SUMMARY (2i): what 3 mm leaves of the frames for the member the sum does not have — the phase between the channels."""
+    b = d["sensor_session_block_scale"]
+    ours, ti = (b["main_line"]["readings"][ro]["left_at_realistic_gap"] for ro in ("best_fit", "ti_total_drift"))
+    assert all({g for tk in x for g in x[tk]} == {"N38"} and x["t2"] for x in (ours, ti)), "another grade holds the realistic gap — rewrite «What 3 mm leaves»"
+    ours, ti = ours["t2"]["N38"], ti["t2"]["N38"]
+    assert ours["branch"] == ti["branch"] == "hot" and ours["branch_K"] == ti["branch_K"] and 0 < ours["um_per_K"] < 0.1 * d["inputs"]["frame_sensitivity_um_per_K"]
+    aerr = b["phase_between_the_channels"]["guaranteed_angle_error_over_T_deg_x_y"]
+    assert not b["phase_between_the_channels"]["in_the_sum"] and aerr > 10 * ti["phase_drift_that_spends_it_deg"]
+    return (f"**What 3 mm leaves (2026-12-24)** is thin: over the same combinations N38 leaves **{_floor(ours['um_per_K'], 3):.3f} ⊥ {_floor(ti['um_per_K'], 3):.3f} µm/K** of the "
+            f"frames' {d['inputs']['frame_sensitivity_um_per_K']:g} (our bound ⊥ TI's reading). The sum has two members, the offset and the axes' mismatch; the third, the drift of the phase "
+            f"between the two channels, it takes as zero, because no row of the datasheet gives it — the guaranteed ±{aerr:g}° of angle error over temperature carries the raw offset "
+            f"and mismatch too and cannot be parted. A phase error of one channel moves the reading by up to itself, so a drift of about "
+            f"**{ours['phase_drift_that_spends_it_deg']:.3f} ⊥ {ti['phase_drift_that_spends_it_deg']:.3f}°** over the {ours['branch_K']:.0f} K from 25 °C to the hot hour spends what is left: a chip this "
+            f"model passes can still fail the bench's criterion Б on its phase, and that is a member missing here, not a broken sensor.")
+
+
 def test_session_block_scale_set_sentences_recompose_from_the_cache():
     """The SET and DIRECTION sentences of SUMMARY's 2026-12-09 paragraph «The session's scale» (114 (2i)) and of its ⊕ marker
     in 01_03 §4 (в) (е) — a numeric pin never sees «alone», «neither», «the same», «beyond», «a mixed input», so each is
@@ -8122,6 +8139,8 @@ def test_session_block_scale_set_sentences_recompose_from_the_cache():
     # «Thicker blocks …, under both prefactors together, hold 3 mm on neither reading at t 3 or 4 mm, for any of the three grades»
     assert all(not held[tk][g] for tk in ("t3", "t4") for g in ("N38", "N45", "44H"))
     assert "under both prefactors together, hold 3 mm on neither reading at t 3 or 4 mm, for any of the three grades" in text
+    assert _phase114(d) in text, f"SUMMARY (2i) does not say what 3 mm leaves for the phase as the cache has it:\n{_phase114(d)}"
+    assert "the drift of the phase between a pair's two channels (no row prints it; what the session's scale leaves for it — below)" in text
     # 01_03 §4 (в) (е), the ⊕ 2026-12-09 marker after the 2026-11-21 submission — the same sets in Ukrainian
     assert "тримають обома префакторами на обох прочитаннях зміщення лише в марці N38, а на нашій несприятливій межі" in canon
     assert "(на прочитанні TI верх — за кілька міліметрів); N45 · 44H — менш як за дві соті міліметра далі за 3 мм" in canon
