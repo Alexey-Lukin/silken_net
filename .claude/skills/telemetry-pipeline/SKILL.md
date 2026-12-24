@@ -47,6 +47,7 @@ description: "Use when working on the silken_net telemetry / Proof-of-Growth pip
 22. Анти-повтор CCM — ковзне вікно `CcmReplayWindow` у Postgres на (DID, епоха ключа, що пройшов MIC), а не `Rails.cache`: пре-фільтр `rejection` стоїть до побічних ефектів кадру, авторитетний `admit!` — у транзакції рядка `TelemetryLog`
 23. Знято зі зрізом W1 (DOC-T.131, 2026-12-04): зарахування балів кадру в гаманець дерева — `Wallet#credit_telemetry!` з відром ліміту E.64 і зважуванням породою — більше немає
 24. Збій бази в чанку — не битий кадр: `ActiveRecord::AdapterError` `perform` піднімає після циклу, і новий `rescue` на чанк не сміє його знову проковтнути
+25. Лічильник повторів Sidekiq спільний для всіх помилок: коротка пауза для однієї без стелі для решти кладе джобу спати на дні
 
 <!-- /TELEMETRY-GOTCHAS-INDEX -->
 
