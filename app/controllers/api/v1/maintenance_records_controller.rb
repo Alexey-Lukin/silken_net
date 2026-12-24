@@ -413,10 +413,11 @@ module Api
       # Сторінка фотодоказів для галереї. `photos_attachments`, не `photos` [SEC.37]: після
       # відхиленого `attach` у записі висять незбережені вкладення, і `photos` делегує вже не
       # в SQL, а в масив — `limit` там немає, тож невдала правка з фото давала 500. Порядок
-      # явний: без нього кадр міг потрапити на дві сторінки або на жодну.
+      # явний: без нього кадр міг потрапити на дві сторінки або на жодну. За останню не перевозимо: фрейм
+      # несе id СВОЄЇ сторінки, і чужого Turbo на його місце не покладе.
       def paginate_photos
         page, photos = pagy(@record.photos_attachments.includes(:blob).order(:id),
-                            limit: Maintenance::PhotoGallery::PHOTOS_PER_PAGE)
+                            limit: Maintenance::PhotoGallery::PHOTOS_PER_PAGE, raise_range_error: false)
         [ page, photos.to_a ]
       end
 

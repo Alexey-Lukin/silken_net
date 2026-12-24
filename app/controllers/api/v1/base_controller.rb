@@ -105,6 +105,7 @@ module Api
       rescue_from ActionController::ParameterMissing, with: :render_parameter_missing
       rescue_from ActionController::InvalidAuthenticityToken, with: :render_unverified_request
       rescue_from Pundit::NotAuthorizedError, with: :render_forbidden_pundit
+      rescue_from(Pagy::RangeError) { |error| redirect_to error.pagy.page_url(:last) }
 
       # ⚠️ `ActiveModel::ValidationError` тут БУВ і знятий свідомо: його кидає лише
       # `validate!`, якого в дереві нема жодного, а сам виняток несе `#model`, не
@@ -655,10 +656,18 @@ module Api
         end
       end
 
-      # 5. PAGINATION METADATA (Pagy Helper)
+      # 5. ГОРТАННЯ (Pagy)
       # 🔴 Гортати можна лише впорядкований список, і порядок мусить бути ПОВНИМ (унікальна
       # колонка в хвості): без нього PostgreSQL вільний переставити рядки між запитами — шлюз
       # оновлюється з кожним батчем, — і рядок потрапляє на дві сторінки або на жодну.
+      #
+      # Сторінка за останньою — буденна мить: рядок закрили, а чужий екран перечитує ту саму адресу. Порожня таблиця
+      # читалась би як «тривог немає», тож браузер їде на останню (`rescue_from` вище). Клієнтові порожня сторінка
+      # й каже, що список скінчився; `*/*` — теж клієнт, а `request.format.html?` на ньому істинний.
+      def pagy(*, **options)
+        super(*, raise_range_error: request.format == Mime[:html], **options)
+      end
+
       def pagy_metadata(pagy)
         { page: pagy.page, limit: pagy.limit, count: pagy.count, pages: pagy.last }
       end
