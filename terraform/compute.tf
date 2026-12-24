@@ -382,8 +382,12 @@ SYSTEMD_DAEMON
         logger -t ingress-anchor "CoAP daemon (PRIMARY) started on :5683; socat fallback stopped"
       else
         logger -t ingress-anchor "CoAP daemon NOT started: image ${var.coap_daemon_image} ABSENT after pull (unpinned tag, or registry refused) — coap.env is filled, so this is the image, not the secrets"
-        # Демон минулого піна systemd уже підняв; де його не було, порт бере релей — якщо є куди.
-        [ "$APP_HOST_IP" = "APP_HOST_IP_NOT_SET" ] || systemctl is-active --quiet coap-daemon || systemctl restart coap-relay
+        # Увімкнений демон systemd тримає сам: підняв минулий пін або пробує новий далі, і релей на його порту не дав би
+        # йому стати, коли образ зʼявиться. Тож релей — лише там, де демона ще не було, і якщо є куди слати.
+        if [ "$APP_HOST_IP" != "APP_HOST_IP_NOT_SET" ] && ! systemctl is-enabled --quiet coap-daemon; then
+          systemctl restart coap-relay
+          logger -t ingress-anchor "CoAP socat FALLBACK started: :5683 → $APP_HOST_IP:5683 (no daemon image yet; reset the anchor once it is there)"
+        fi
       fi
     elif [ "$APP_HOST_IP" != "APP_HOST_IP_NOT_SET" ]; then
       systemctl restart coap-relay

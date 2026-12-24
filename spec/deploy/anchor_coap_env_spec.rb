@@ -213,13 +213,22 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
       end
     end
 
-    # Хибний пін: демон минулого піна systemd підняв ще до скрипта, а де його не було — лишається релей.
-    it "never leaves the port empty because the pinned image is absent" do
+    # Хибний пін: демон минулого піна systemd підняв ще до скрипта, а де його ніколи не було — порт бере релей.
+    it "keeps somebody on the port on the first boot under a pin whose image is absent" do
       on_an_anchor(enabled: %w[coap-daemon], coap_env: "REDIS_URL=redis://filled\n", images: []) do |dir, shell|
         expect(intake_after_reset(dir, shell)).to eq(%w[coap-daemon])
       end
       on_an_anchor(enabled: [], coap_env: "REDIS_URL=redis://filled\n", images: []) do |dir, shell|
         expect(intake_after_reset(dir, shell)).to eq(%w[coap-relay])
+      end
+    end
+
+    # Друге таке завантаження поспіль: юніт на диску вже несе новий пін, демон увімкнений, але не живий, і systemd пробує
+    # його далі. Релей на тому порту не дав би йому стати, коли образ зʼявиться, — аж до наступного reset.
+    it "keeps the relay off the port of a daemon systemd is still retrying" do
+      on_an_anchor(enabled: %w[coap-daemon], coap_env: "REDIS_URL=redis://filled\n", images: []) do |dir, shell|
+        shell.call(startup_script)
+        expect(Dir.children("#{dir}/active")).to be_empty
       end
     end
   end
