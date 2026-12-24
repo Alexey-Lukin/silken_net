@@ -419,6 +419,48 @@ describe "K_seed на re-provision дерева" do
   end
 end
 
+  # [SEC.3] KEYB і KPUB виводяться з майстра станції, а в базу не лягають: чужий майстер дійшов би до
+  # «completed» мовчки. Видно його лише проти сіда дерева, яке завод уже дошив.
+  describe "майстер станції проти майстра флоту" do
+    let(:foreign) { instance_double(FactoryFlashing::MasterKeySource::EnvAdapter, fetch_master_key: "master-2") }
+
+    before { live_service(make_session).run }
+
+    {
+      "перша плата іншого кластера" => -> { create(:tree).did },
+      "Королева"                    => -> { create(:gateway).uid }
+    }.each do |kind, uid|
+      it "#{kind}: чужий майстер — відмова до дотику, схвалення ціле" do
+        session = make_session(device_uid: instance_exec(&uid))
+        touched = shim_invocations.size
+
+        expect { live_service(session, source: foreign).run }
+          .to raise_error(described_class::PreflightError, /не той, під яким прошито #{tree.did}.*NEW_MASTER_ACK=#{session.device_uid}/)
+        expect(shim_invocations.size).to eq(touched)
+        expect(session.reload).to be_supervisor_approved
+      end
+    end
+
+    # Королева перешивається останньою, але її сід лишається від старого майстра — свідком вона не є.
+    it "оголошена ротація пропускає названу плату, і далі флот судять уже за нею" do
+      HardwareKeyService.provision(queen = create(:gateway), master_key: "master")
+      announced = make_session(device_uid: create(:tree).did)
+      live_service(announced, source: foreign, new_master_ack: announced.device_uid).run
+
+      live_service(make_session(device_uid: queen.uid), source: foreign).run
+      expect(live_service(make_session(device_uid: create(:tree).did), source: foreign).run.session).to be_completed
+      expect { live_service(make_session(device_uid: create(:tree).did)).run }
+        .to raise_error(described_class::PreflightError, /не той, під яким прошито/)
+    end
+
+    # Сід, якого конвеєр не писав (db/seeds, стенд), про майстра не каже нічого — навіть наймолодший.
+    it "своєму майстрові не заважає молодше дерево з чужим сідом" do
+      create(:hardware_key, :for_tree)
+
+      expect(live_service(make_session(device_uid: create(:tree).did)).run.session).to be_completed
+    end
+  end
+
   # [SEC.3] Королеву за чипом конвеєр не впізнає (паспорта немає), а `-e` стор. 124
   # незворотний: уже прошиту плату стирає лише оголошення саме цього пристрою.
   describe "Королева без паспорта — стирання лише чистої плати або за REFLASH_ACK" do

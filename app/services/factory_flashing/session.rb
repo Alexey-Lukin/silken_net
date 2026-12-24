@@ -8,7 +8,8 @@
 # Responsibilities (in execution order):
 #
 #   1. Fetch master key (MasterKeySource) and refuse to proceed if the
-#      WeakKeyDetector flags it; the fetched key is then threaded into
+#      WeakKeyDetector flags it or it is not the one the fleet was made with
+#      (#guard_fleet_master!); the fetched key is then threaded into
 #      every HKDF derivation below (SEC.3 DI — so a non-ENV adapter is
 #      honoured, not bypassed).
 #   2. Materialize the HardwareKey row through HardwareKeyService.provision
@@ -47,13 +48,14 @@ module FactoryFlashing
     class WrongBoardError < StandardError; end
 
     def self.run(session:, device: nil, executor: nil, master_key_source: MasterKeySource.default,
-                 reflash_ack: ENV["REFLASH_ACK"], probe_sn: ENV["STLINK_SN"])
+                 reflash_ack: ENV["REFLASH_ACK"], new_master_ack: ENV["NEW_MASTER_ACK"], probe_sn: ENV["STLINK_SN"])
       new(
         session: session,
         device: device,
         executor: executor || Executor.new,
         master_key_source: master_key_source,
         reflash_ack: reflash_ack,
+        new_master_ack: new_master_ack,
         probe_sn: probe_sn
       ).run
     end
@@ -62,12 +64,13 @@ module FactoryFlashing
       Zlib.crc32("silkennet:factory_flashing:#{device_uid}")
     end
 
-    def initialize(session:, device:, executor:, master_key_source:, reflash_ack: nil, probe_sn: nil)
+    def initialize(session:, device:, executor:, master_key_source:, reflash_ack: nil, new_master_ack: nil, probe_sn: nil)
       @session = session
       @device = device || locate_device!
       @executor = executor
       @master_key_source = master_key_source
       @reflash_ack = reflash_ack
+      @new_master_ack = new_master_ack
       @probe_sn = probe_sn
     end
 
@@ -193,6 +196,23 @@ module FactoryFlashing
       # retained and threaded into every derivation below — the point of the
       # adapter (SEC.3 DI): vault-sourced keys must actually feed HKDF.
       @master_key = @master_key_source.fetch_master_key
+      guard_fleet_master!
+    end
+
+    # KEYB і KPUB виводяться з майстра, а в базу не лягають: під чужим плата дійшла б до «completed» і не чула
+    # б ні Королеви, ні OTA, а перешита Королева оглухла б для всього кластера. Свідок — сід дерева, яке завод
+    # дошив останнім: майстер один на всі кластери, а сіди демо-дерев і Королев після ротації — не з нього.
+    # Ротацію майстра оголошують на пристрій, як `REFLASH_ACK`: забуте в ENV оголошення сусідньої плати не пустить.
+    def guard_fleet_master!
+      flashed = ProvisioningSession.completed.where(device_uid: Tree.select(:did)).order(:completed_at).last
+      witness = HardwareKey.find_by(device_uid: flashed.device_uid) if flashed
+      return if witness.nil? || @new_master_ack == @session.device_uid
+      return if SilkenNet::SeedDerivation.derive_seed(witness.device_uid, master_key: @master_key) == witness.lorenz_seed_hex
+
+      raise PreflightError,
+            "майстер-ключ станції — не той, під яким прошито #{witness.device_uid}: плата під ним не чула б ні Королеви, " \
+            "ні OTA. Звір PROVISIONING_MASTER_KEY зі сховищем; справжню ротацію (06_04 §5.8) оголоси: " \
+            "NEW_MASTER_ACK=#{@session.device_uid}"
     end
 
     def locate_device!
