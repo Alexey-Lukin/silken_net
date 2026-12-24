@@ -238,6 +238,16 @@ RSpec.describe Api::V1::M2mAuthController, type: :request do
         expect(response.parsed_body["device_uid"]).to eq(gateway.uid)
       end
 
+      it "stamps the time that sn-alert-m2m-nonce-fallback reads" do
+        freeze_time do
+          post "/api/v1/auth/m2m_token",
+               params: { did: gateway.uid, timestamp: timestamp, signature: signature },
+               as: :json
+
+          expect(SilkenNet::Metrics::M2M_NONCE_FALLBACK_TIMESTAMP.get).to eq(Time.current.to_i)
+        end
+      end
+
       # 🔴 [SEC.39, ⚖️ founder 2026-10-24] Упав і Postgres-фолбек — відмова 503 з поясненням,
       # а не «replay»: доти збій бази кешу відхилявся як повтор підпису.
       it "refuses with 503 when the Postgres fallback is down too — not as a replay" do

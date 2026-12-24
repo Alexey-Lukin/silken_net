@@ -475,30 +475,30 @@ module SilkenNet
       :silkennet_ethereum_anchor_sample_timestamp_seconds,
       docstring: "Unix time of the last completed depth sample of the L1 anchor (freshness witness for the stuck-sent, manual-review and missed-weeks gauges)"
     )
-    # [S6.19]: M2M nonce Redis → DB fallback counter.
+    # [S6.19]: M2M nonce Redis → DB fallback.
     # `Api::V1::M2mAuthController#create` падає з Redis SET NX на Postgres-nonce
     # (`ReplayNonce`, атомарна unique-вставка — SEC.39) коли Redis недоступний
-    # (Upstash outage / network blip); падає й Postgres — 503.
-    # Counter дозволяє виміряти actual outage frequency; alert-правило
-    # sn-alert-m2m-nonce-fallback (семантика — 04_03 §5.15).
-    M2M_NONCE_FALLBACK_TOTAL = REGISTRY.counter(
-      :silkennet_m2m_nonce_fallback_total,
-      docstring: "Total M2M nonce checks falling back from Redis to the Postgres nonce table (Redis outage indicator; SEC.39)"
+    # (Upstash outage / network blip); падає й Postgres — 503. Читає alert-правило
+    # sn-alert-m2m-nonce-fallback (семантика — 04_03 §5.15). Час, а не лічильник, — з тієї
+    # самої підстави, що й у RATE_LIMIT_STORE_ERROR_TIMESTAMP нижче: пише web-роль.
+    M2M_NONCE_FALLBACK_TIMESTAMP = REGISTRY.gauge(
+      :silkennet_m2m_nonce_fallback_timestamp_seconds,
+      docstring: "Unix time of the last M2M nonce check that fell back from Redis to the Postgres nonce table (Redis outage indicator; SEC.39; 0 = none since process start)"
     )
 
     # [L1 QATT]: Queen-attestation batch nonce Redis → DB fallback counter.
     # `UnpackTelemetryWorker#claim_qatt_nonce` падає з Redis SET NX на
     # Postgres-nonce (`ReplayNonce`, SEC.39) коли Redis недоступний — той самий S6.1/S6.19 патерн,
-    # що й M2M, але окремий counter: змішування шляхів зробило б M2M-алерт
+    # що й M2M, але окрема метрика: змішування шляхів зробило б M2M-алерт
     # сліпим до батч-стріму (різні частоти: auth ~1/30д vs батчі щогодини).
     QATT_NONCE_FALLBACK_TOTAL = REGISTRY.counter(
       :silkennet_qatt_nonce_fallback_total,
       docstring: "Total Queen-attestation batch nonce checks falling back from Redis to the Postgres nonce table (Redis outage indicator; SEC.39)"
     )
 
-    # 🔴 [INF.22] Rate-limit store failures. The two nonce counters above exist
+    # 🔴 [INF.22] Rate-limit store failures. The two nonce metrics above exist
     # because their fallback is VISIBLE — the request still completes, and the
-    # counter says which path served it. Rack::Attack has no fallback: its store
+    # metric says which path served it. Rack::Attack has no fallback: its store
     # is `ActiveSupport::Cache::RedisCacheStore`, whose failsafe swallows every
     # `Redis::BaseError` and returns nil. A nil read is indistinguishable from
     # "this IP has no strikes", so a broken store does not degrade the shield —
