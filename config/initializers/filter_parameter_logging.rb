@@ -28,7 +28,8 @@ Rails.application.config.filter_parameters += [
   # фільтроване імʼя має колонку» — він не перевіряє й перевіряти НЕ ПОВИНЕН: саме
   # вона червонила б на цих трьох рядках, тобто на коректному вжитку.
   :phone_number, :telegram_chat_id, :push_token,
-  # [SEC.18] Імена — теж PII (текли повз перший список); recovery_codes =
-  # креденшели другого фактора.
-  :first_name, :last_name, :recovery_codes
+  # [SEC.18] Імена — теж PII (текли повз перший список); запасні коди = креденшели
+  # другого фактора. Однина свідома: збіг — за підрядком, тож вона накриває і поле
+  # форми `recovery_code`, і колонку `recovery_codes`; множина поля не бачила.
+  :first_name, :last_name, :recovery_code
 ]
