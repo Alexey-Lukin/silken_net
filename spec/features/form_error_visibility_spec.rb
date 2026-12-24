@@ -68,7 +68,7 @@ RSpec.describe "Причина відмови видима у справжньо
     fill_in "maintenance_record[notes]", with: "Bark intact, sensor head reseated."
 
     offline do
-      click_button(type: "submit", match: :first)
+      within("main") { click_button(type: "submit") }
       expect(page).to have_css("#flash_assertive", text: /connection was lost/i)
     end
 
