@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/*
+ * test_flash_kv_model.c — [ARCH.28] модель двох сторінок Flash-KV: кожна біда на кожній операції.
+ *
+ * test_flash_kv.c тримає сценарії з іменами, стенд обривів — випадкову бурю; тут повний перебір. Сторінка мала й
+ * ущільнюється що кілька записів, тож біди можна перебрати всі: обрив будь-якої операції (програмування лишає
+ * один із пʼяти слідів, стирання — будь-яку підмножину dw), другий обрив на відновленні, хибне читання.
+ *
+ * Оракул. Підтверджене — те, про що Put32 сказав 1. Після будь-якої біди Mount вдається, а Get32 віддає
+ * підтверджене або новіше, яке встигли спробувати; старішого — ніколи.
+ *
+ * Мутація, що вбиває кожен інваріант flash_kv.c (найвужчий тест, який червоніє):
+ *   I1  курсор стає на перший стертий dw, а не за останній зайнятий → test_a_second_cut_during_recovery
+ *   I2  FINI програмується до записів                               → test_a_cut_at_any_operation
+ *   I3  стару сторінку стирають до побудови нової                   → test_a_cut_at_any_operation
+ *   I4  kv_read вірить першому читанню                              → test_one_misread_anywhere
+ *
+ * Кремнію не атестує: які сліди лишає обрив насправді, судить стенд (RUNBOOK §6).
+ *
+ * Build: make -C firmware/test flash_kv
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "../common/flash_kv.h"
+
+static int tests_passed = 0;
+static int tests_failed = 0;
+
+#define RUN(name) do { \
+    int _f = tests_failed; \
+    late_nmi = 0; \
+    printf("  %-58s", #name); \
+    name(); \
+    if (tests_failed == _f) { printf(" ✅\n"); tests_passed++; } \
+} while (0)
+#define ASSERT_TRUE(e) do { if (!(e)) { printf(" ❌ FAIL (line %d)\n", __LINE__); tests_failed++; return; } } while (0)
+
+/* ── Дві сторінки ── */
+enum { DWS = 8, OPS = 256 };
+#define ERASED UINT64_MAX
+#define UNDONE 0x0000FF0000000000ull    /* біти, яких обрив не встиг запрограмувати: ключ цілий, значення — ні */
+
+typedef enum {
+    WHOLE,
+    GHOST,          /* читається стертим, а запису не бере */
+    UNREADABLE,     /* ECCD → 0 (flash_eccd.h) */
+    DEAD            /* GHOST, якого не лікує й стирання */
+} Trace;
+typedef struct { uint64_t v; uint8_t trace; } Dw;
+
+/* Що лишає обірване програмування; обірване стирання — маска dw, що вціліли, і їхній слід (KEPT · TORN · STUCK). */
+enum { NOTHING, GHOSTLY, BROKEN, SPOILT, LANDED, HOWS };
+enum { KEPT = 0, TORN = 1 << DWS, STUCK = 2 << DWS, MASKS = 3 << DWS };
+
+/* Біда одного старту: номер операції чи читання; -1 — немає. */
+typedef struct { int cut, how, refuse, landed, misread; uint64_t as; } Fault;
+static const Fault NONE = { -1, 0, -1, -1, -1, 0 };
+static Fault cut_at(Fault f, int n, int how)  { f.cut = n; f.how = how; return f; }
+static Fault misread_at(int n, uint64_t as)   { Fault f = NONE; f.misread = n; f.as = as; return f; }
+
+static Dw      flash[2 * DWS];
+static Fault   fault;
+static int     op, rd, dead;
+static int     late_nmi, nmi;       /* NMI запізнюється: нуль дістає не порваний dw, а наступне читання */
+static uint8_t erases[OPS];         /* котрі операції цього старту — стирання */
+
+static uint64_t flash_read(void *io, uint32_t off)
+{
+    (void)io;
+    const Dw *d = &flash[off / 8u];
+    const int unreadable = d->trace == UNREADABLE;
+    uint64_t v = (d->trace == GHOST || d->trace == DEAD) ? ERASED : unreadable ? 0u : d->v;
+    if (nmi) v = 0u;
+    nmi = late_nmi && unreadable;
+    return rd++ == fault.misread ? fault.as : v;
+}
+
+static int flash_program(void *io, uint32_t off, uint64_t v)
+{
+    (void)io;
+    Dw *d = &flash[off / 8u];
+    if (dead) return 0;
+    const int n = op++;
+    erases[n % OPS] = 0;
+    dead = n == fault.cut;
+    if (n == fault.refuse || d->trace != WHOLE || d->v != ERASED) return 0;   /* PROGERR: удруге не пишуть */
+    if (dead && fault.how == NOTHING) return 0;
+    d->v = (dead && fault.how == SPOILT) ? v | UNDONE : v;
+    if (dead && fault.how == GHOSTLY) d->trace = GHOST;
+    if (dead && fault.how == BROKEN)  d->trace = UNREADABLE;
+    return !dead && n != fault.landed;
+}
+
+static int flash_erase(void *io, uint8_t page)
+{
+    (void)io;
+    if (dead) return 0;
+    const int n = op++;
+    erases[n % OPS] = 1;
+    dead = n == fault.cut;
+    if (n == fault.refuse) return 0;
+    for (int i = 0; i < DWS; i++) {
+        Dw *d = &flash[page * DWS + i];
+        if (dead && (fault.how >> i & 1)) {
+            if (d->v != ERASED && fault.how & TORN)  d->trace = UNREADABLE;
+            if (d->v != ERASED && fault.how & STUCK) d->trace = GHOST;
+            continue;
+        }
+        d->v = ERASED;
+        if (d->trace != DEAD) d->trace = WHOLE;
+    }
+    return !dead && n != fault.landed;
+}
+static const FlashKvOps flash_ops = { flash_read, flash_program, flash_erase };
+
+/* ── Вузол і оракул ── */
+static const uint8_t KEY[] = { 0x13, 0x14, 0x15 };   /* перший пишуть раз: далі його носить лише ущільнення */
+enum { ONCE, RARE, OFTEN, KEYS };
+static FlashKv     kv;
+static uint32_t    sure[KEYS], tried[KEYS];
+static int         put_no, compact_no;               /* відмови за живого живлення */
+static const char *broken;
+
+static void put(int k)
+{
+    if (dead) return;
+    const int ok = FlashKv_Put32(&kv, KEY[k], ++tried[k]);
+    if (dead) return;
+    if (ok) sure[k] = tried[k]; else put_no++;
+}
+
+static void judge(void)
+{
+    for (int k = 0; k < KEYS && !dead; k++) {
+        uint32_t v = 0;
+        if (!FlashKv_Get32(&kv, KEY[k], &v)) v = 0;
+        if (v < sure[k]) broken = "підтверджене зникло";
+        if (v > tried[k]) broken = "віддано те, чого не писали";
+    }
+}
+
+static void life(Fault f, int puts)
+{
+    fault = f;
+    op = rd = dead = nmi = 0;
+    if (!FlashKv_Mount(&kv, &flash_ops, NULL, DWS) && !dead) broken = "не змонтувалось";
+    if (broken) return;
+    judge();
+    if (sure[ONCE] == 0u) put(ONCE);
+    for (int i = 0; i < puts && !dead; i++) {
+        put(OFTEN);
+        if (i % 3 == 0) put(RARE);
+        if (!dead && FlashKv_NeedsCompact(&kv, 1u) && !FlashKv_Compact(&kv) && !dead) compact_no++;
+    }
+    judge();
+}
+
+/* Свіжий вузол: журнал уже відформатовано, записів немає. */
+static void factory(void)
+{
+    for (int i = 0; i < 2 * DWS; i++) flash[i] = (Dw){ ERASED, WHOLE };
+    memset(sure, 0, sizeof sure);
+    memset(tried, 0, sizeof tried);
+    broken = NULL;
+    fault = NONE;
+    op = rd = dead = nmi = 0;
+    if (!FlashKv_Mount(&kv, &flash_ops, NULL, DWS)) broken = "не відформатувалось";
+    put_no = compact_no = 0;
+}
+
+/* Старт із бідою a, старт із бідою b, далі справне життя. 1 — усе підтверджене на місці. Довжину життя перебирають
+ * там, де скид одразу після біди гірший за спокій: дальші ущільнення прибрали б її слід. */
+enum { PUTS = 10, FEW = 4 };
+static int survives(Fault a, int puts_a, Fault b, int puts_b)
+{
+    factory();
+    life(a, puts_a);
+    life(b, puts_b);
+    life(NONE, FEW);
+    life(NONE, 0);
+    if (broken) printf(" %s: обрив %d/%x відмова %d лягла %d читання %d · потім обрив %d/%x відмова %d читання %d",
+                       broken, a.cut, a.how, a.refuse, a.landed, a.misread, b.cut, b.how, b.refuse, b.misread);
+    return !broken;
+}
+
+/* План старту: скільки в ньому операцій, читань і котрі операції — стирання. puts_b < 0 — план самого життя a. */
+typedef struct { int ops, reads; uint8_t erase[OPS]; } Plan;
+static Plan plan_of(Fault a, int puts_a, int puts_b)
+{
+    Plan p;
+    factory();
+    life(a, puts_a);
+    if (puts_b >= 0) life(NONE, puts_b);
+    p.ops = op;
+    p.reads = rd;
+    memcpy(p.erase, erases, sizeof p.erase);
+    return p;
+}
+
+/* Підмножини вцілілих dw для подвійних бід: ніщо · усе · лише заголовок · лише тіло · половини · через одного. */
+static const int MASK[] = { 0x00, 0xFF, 0x03, 0xFC, 0x01, 0x02, 0xF0, 0x0F, 0x55 | TORN, 0xFF | TORN, 0xFC | TORN, 0x01 | STUCK };
+enum { N_MASKS = sizeof MASK / sizeof MASK[0] };
+static int hows(const Plan *p, int n)         { return p->erase[n] ? N_MASKS : HOWS; }
+static int how(const Plan *p, int n, int i)   { return p->erase[n] ? MASK[i] : i; }
+
+/* ── Біди ── */
+static void test_a_cut_at_any_operation(void)
+{
+    const Plan p = plan_of(NONE, PUTS, -1);
+    ASSERT_TRUE(!broken && p.ops > 40 && p.ops < OPS);
+    for (late_nmi = 0; late_nmi < 2; late_nmi++)
+        for (int n = 0; n < p.ops; n++)
+            for (int h = 0; h < (p.erase[n] ? (int)MASKS : (int)HOWS); h++) ASSERT_TRUE(survives(cut_at(NONE, n, h), PUTS, NONE, FEW));
+}
+
+static void test_a_second_cut_during_recovery(void)
+{
+    const Plan p = plan_of(NONE, PUTS, -1);
+    for (int n = 0; n < p.ops; n++)
+        for (int i = 0; i < hows(&p, n); i++) {
+            const Fault a = cut_at(NONE, n, how(&p, n, i));
+            const Plan  q = plan_of(a, PUTS, FEW);
+            for (int m = 0; m < q.ops; m++)
+                for (int j = 0; j < hows(&q, m); j++) ASSERT_TRUE(survives(a, PUTS, cut_at(NONE, m, how(&q, m, j)), FEW));
+        }
+}
+
+/* Хибне читання будь-де: у справному житті й після кожного обриву. */
+static void test_one_misread_anywhere(void)
+{
+    static const uint64_t AS[] = { 0u, ERASED, UNDONE };
+    for (int puts = 1; puts <= PUTS; puts++) {
+        const Plan p = plan_of(NONE, puts, -1);
+        for (int r = 0; r < p.reads; r++)
+            for (int k = 0; k < 3; k++) ASSERT_TRUE(survives(misread_at(r, AS[k]), puts, NONE, FEW));
+    }
+    const Plan p = plan_of(NONE, PUTS, -1);
+    for (int n = 0; n < p.ops; n++)
+        for (int i = 0; i < hows(&p, n); i++) {
+            const Fault a = cut_at(NONE, n, how(&p, n, i));
+            const Plan  q = plan_of(a, PUTS, FEW);
+            for (int r = 0; r < q.reads; r++) ASSERT_TRUE(survives(a, PUTS, misread_at(r, AS[r % 3]), FEW));
+        }
+}
+
+int main(void)
+{
+    printf("\n[ARCH.28] Flash-KV — модель сторінки: кожна біда на кожній операції\n");
+    RUN(test_a_cut_at_any_operation);
+    RUN(test_a_second_cut_during_recovery);
+    RUN(test_one_misread_anywhere);
+    printf("\n  %d passed, %d failed\n\n", tests_passed, tests_failed);
+    return tests_failed ? 1 : 0;
+}

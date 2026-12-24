@@ -191,8 +191,9 @@ at_engine: $(BINDIR)/test_at_engine
 uart_ring: $(BINDIR)/test_uart_rx_ring
 	@./$(BINDIR)/test_uart_rx_ring
 
-flash_kv: $(BINDIR)/test_flash_kv
+flash_kv: $(BINDIR)/test_flash_kv $(BINDIR)/test_flash_kv_model
 	@./$(BINDIR)/test_flash_kv
+	@./$(BINDIR)/test_flash_kv_model
 
 flash_ring: $(BINDIR)/test_flash_ring
 	@./$(BINDIR)/test_flash_ring
@@ -614,6 +615,10 @@ $(BINDIR)/test_uart_rx_ring: test_uart_rx_ring.c ../queen/uart_rx_ring.h ../quee
 $(BINDIR)/test_flash_kv: test_flash_kv.c ../common/flash_kv.c ../common/flash_kv.h ../common/silken_crc.h ../common/fc_hiwater.h ../common/lora_ccm.h ../common/beacon_dedup.h ../common/ota_antirollback.h
 	$(CC) $(CFLAGS) -I../common -o $@ test_flash_kv.c ../common/flash_kv.c
 
+# [ARCH.28] та сама ціль: модель сторінки — кожна біда на кожній операції.
+$(BINDIR)/test_flash_kv_model: test_flash_kv_model.c ../common/flash_kv.c ../common/flash_kv.h ../common/silken_crc.h
+	$(CC) $(CFLAGS) -I../common -o $@ test_flash_kv_model.c ../common/flash_kv.c
+
 # [ARCH.35] W25Q32 sector-ring — NOR-мок (program 1→0) + power-cut fault-injection.
 $(BINDIR)/test_flash_ring: test_flash_ring.c ../common/flash_ring.c ../common/flash_ring.h
 	$(CC) $(CFLAGS) -I../common -o $@ test_flash_ring.c ../common/flash_ring.c
@@ -742,7 +747,7 @@ clean:
 	      $(BINDIR)/test_queen_rx_route $(BINDIR)/test_helium_sos \
 	      $(BINDIR)/test_soft_timer $(BINDIR)/test_helium_mac_smoke \
 	      $(BINDIR)/test_at_engine $(BINDIR)/test_uart_rx_ring \
-	      $(BINDIR)/test_flash_kv $(BINDIR)/test_flash_ring $(BINDIR)/test_flash_ota $(BINDIR)/test_logger_journal $(BINDIR)/test_torn_bench $(BINDIR)/test_pot_dendro \
+	      $(BINDIR)/test_flash_kv $(BINDIR)/test_flash_kv_model $(BINDIR)/test_flash_ring $(BINDIR)/test_flash_ota $(BINDIR)/test_logger_journal $(BINDIR)/test_torn_bench $(BINDIR)/test_pot_dendro \
 	      $(BINDIR)/test_ota_sha_guard $(BINDIR)/test_pull_mac \
 	      $(BINDIR)/test_key_ratchet $(BINDIR)/test_soldier_cmd_queue \
 	      $(BINDIR)/test_bme280 $(BINDIR)/test_ds18b20 $(BINDIR)/test_audio_model \

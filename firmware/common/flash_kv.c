@@ -2,7 +2,8 @@
 /*
  * flash_kv.c — [ARCH.28 шлях A] імплементація журнального KV (див. flash_kv.h).
  *
- * Інваріанти, на яких стоїть відновлення після power-cut:
+ * Інваріанти, на яких стоїть відновлення після power-cut; кожен судить модель
+ * сторінки — firmware/test/test_flash_kv_model.c:
  *   I1. Елемент — один dw. Обірване програмування лишає dw, що читається
  *       стертим, сміттям (його ловить crc16 і мовчки скіпає) або з ECC double
  *       error — тоді на WL NMI, і перевірене читання віддає 0
@@ -17,8 +18,9 @@
  *       разі живуть дві повні валідні: виграє вища seq, нижча стирається
  *       при Mount. Відмова цього стирання голови не міняє: RAM стає на нову
  *       сторінку ДО нього, а Mount через сусідку не здається.
- *   I4. Одне хибне читання заголовка не вирок: невалідну сторінку Mount
- *       перечитує, перш ніж форматувати журнал чи стати на стару.
+ *   I4. Одне хибне читання — не вирок, хоч би що ним прочиталось: kv_read
+ *       читає двічі, а розійшлось — судить третє. Нуль замість справного dw
+ *       дає, зокрема, запізнілий NMI чужого порваного (flash_eccd.h).
  */
 #include <string.h>
 
@@ -96,9 +98,12 @@ static uint32_t kv_off(const FlashKv *kv, uint8_t page, uint16_t dw_idx)
     return ((uint32_t)page * kv->page_dws + dw_idx) * 8u;
 }
 
+/* I4: двічі однаково — так і є, розійшлось — судить третє. */
 static uint64_t kv_read(const FlashKv *kv, uint8_t page, uint16_t dw_idx)
 {
-    return kv->ops->read_dw(kv->io, kv_off(kv, page, dw_idx));
+    const uint32_t off = kv_off(kv, page, dw_idx);
+    const uint64_t dw = kv->ops->read_dw(kv->io, off);
+    return kv->ops->read_dw(kv->io, off) == dw ? dw : kv->ops->read_dw(kv->io, off);
 }
 
 /* Запрограмувати й перечитати. HAL_OK сам не доказ: dw, який лише читався стертим, міг лягти хибно. Кеш даних
@@ -147,9 +152,6 @@ int FlashKv_Mount(FlashKv *kv, const FlashKvOps *ops, void *io, uint16_t page_dw
     uint16_t seq0 = 0, seq1 = 0;
     int v0 = kv_page_valid(kv, 0, &seq0);
     int v1 = kv_page_valid(kv, 1, &seq1);
-    /* I4. Спершу сторінка 1: запізнілий NMI від читання недобудови на сторінці 0 падає саме на неї. */
-    if (!v1) v1 = kv_page_valid(kv, 1, &seq1);
-    if (!v0) v0 = kv_page_valid(kv, 0, &seq0);
 
     if (v0 && v1) {
         /* Power-cut після FINI нової, до erase старої: вища seq виграє.
