@@ -138,7 +138,8 @@ module Settings
 
         div do
           p(class: "text-mini text-gaia-text-muted uppercase mb-2") { t(".vault.billing") }
-          p(class: "text-compact text-gaia-text-subtle") { @organization.billing_email || "N/A" }
+          # З бази, як і логотип: після відмови обʼєкт несе щойно відхилену адресу.
+          p(class: "text-compact text-gaia-text-subtle") { @organization.billing_email_in_database || "N/A" }
         end
       end
     end

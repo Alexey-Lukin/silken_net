@@ -197,6 +197,18 @@ RSpec.describe Api::V1::SettingsController, type: :request do
       expect(organization.reload.ai_sensitivity).to eq(0.85)
     end
 
+    # Картка контактів каже, куди листи йдуть ЗАРАЗ, тож відхилена адреса читалась на ній чинною. Поле форми лишає введене.
+    it "keeps the stored contact on the card when a new one is refused" do
+      patch "/settings", headers: admin_headers.merge("Accept" => "text/html"),
+                         params: { organization: { billing_email: "зіпсовано" } }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      page = Nokogiri::HTML5(response.body)
+      label = page.css("p").find { |p| p.text == I18n.t("settings.show.vault.billing") }
+      expect(label.next_element.text).to eq(organization.billing_email)
+      expect(page.at_css('input[name="organization[billing_email]"]')["value"]).to eq("зіпсовано")
+    end
+
     it "returns 403 for non-admin users" do
       patch "/settings",
             headers: regular_headers,

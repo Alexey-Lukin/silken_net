@@ -28,6 +28,7 @@ RSpec.describe Settings::Show do
     if logo_attached
       org.logo_attachment = ActiveStorage::Attachment.new(name: "logo", blob: ActiveStorage::Blob.new(filename: "logo.png"))
     end
+    org.changes_applied # наче прочитано з бази: картка контактів друкує збережене, а не введене
     org
   end
 
