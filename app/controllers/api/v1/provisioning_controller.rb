@@ -128,7 +128,7 @@ module Api
             device_identifier = @device.uid
           end
 
-          next unless @device.save
+          next if @device.errors.any? || !@device.save
 
           # КРИПТОГРАФІЧНА ПРОПИСКА
           # [SEC.11] HardwareKeyService.provision derives both the AES
@@ -137,25 +137,20 @@ module Api
           HardwareKeyService.provision(@device)
 
           # [M2M Auth]: Реєструємо Ed25519 public key для M2M автентифікації шлюзу
-          if provisioning_params[:ed25519_public_key].present?
-            hw_key = HardwareKey.find_by!(device_uid: device_identifier)
-            hw_key.register_attestation_key!(provisioning_params[:ed25519_public_key], user_id: current_user.id)
-          end
+          register_attestation_key!(device_identifier) if @device.is_a?(Gateway) && provisioning_params[:ed25519_public_key].present?
 
           record_installation!(device_identifier)
         end
 
         respond_registered(device_identifier)
       rescue StandardError => e
-        # [SEC.25 Ф4] Доти цей локальний перехоплювач стояв ПЕРЕД класовим
-        # `rescue_from` і віддавав голий JSON — тобто локально відтворював рівно
-        # той дефект, який глобально вже закрито (сира JSON у браузері).
-        # Рендер делегується — дублювати `respond_to` немає навіщо, у базового він
-        # повний. ⚠️ Доменний лог лишається СВІДОМО, хоч делегат теж логує (той
-        # пише `fatal` без доменного префікса): аварія провізії лягає в лог двічі,
-        # і це прийнята ціна за те, щоб її можна було грепнути за `[Provisioning]`.
+        # Перехоплювач екшена стоїть ПЕРЕД класовою драбиною `rescue_from`, тож лише пише доменний лог і віддає
+        # виняток їй: відповідь (422 без організації, 400 без параметра, 500 решті) обирає вона. ⛔ Не рендерити тут —
+        # зʼїдений типізований виняток читався б як «збій ядра». ⚠️ Лог лишається СВІДОМО, хоч драбина теж логує
+        # (`fatal` без доменного префікса): аварія провізії лягає в лог двічі, і це прийнята ціна за те, щоб її
+        # можна було грепнути за `[Provisioning]`.
         Rails.logger.error "🚨 [Provisioning] Збій ініціації: #{e.message}\n#{e.backtrace.first(5).join("\n")}"
-        render_internal_server_error(e)
+        raise
       end
 
       private
@@ -182,6 +177,18 @@ module Api
           record_installation!(did) if tree.errors.empty? && tree.save
           tree
         end
+      end
+
+      # Ключ підпису судить модель, а її відмова — помилка вводу: відкочуємо ритуал і кажемо її там само, де й решту
+      # помилок форми. ⛔ Лише про сам ключ: рядок аудиту, що не ліг, — наша поломка, і 422 її сховала б.
+      def register_attestation_key!(device_identifier)
+        hw_key = HardwareKey.find_by!(device_uid: device_identifier)
+        hw_key.register_attestation_key!(provisioning_params[:ed25519_public_key], user_id: current_user.id)
+      rescue ActiveRecord::RecordInvalid => e
+        raise unless e.record == hw_key
+
+        @device.errors.merge!(hw_key.errors)
+        raise ActiveRecord::Rollback
       end
 
       # ФІКСАЦІЯ МОНТАЖУ
@@ -288,7 +295,8 @@ module Api
             config_sleep_interval_s: 3600
           )
         else
-          raise "Невідомий тип вузла в матриці"
+          # Форма знає лише два типи; сюди доходить хіба API-клієнт.
+          Tree.new.tap { _1.errors.add(:base, I18n.t("flash.provisioning.unknown_device_type", type: params[:device_type])) }
         end
       end
 

@@ -58,6 +58,7 @@ uk:
       invalid_uid: Невалідний hardware UID %{uid} — очікуються 24 hex символи (три 32-бітні слова кремнієвого UID STM32).
       node_initiated: 'Ініціація вузла завершена. DID: %{did}. Hardware UID: %{uid}'
       uid_taken: Пристрій з UID %{uid} вже зареєстрований в системі.
+      unknown_device_type: Невідомий тип вузла «%{type}» — очікується tree або gateway.
     sessions:
       invalid_credentials: Невірні координати доступу.
       logout_success: Вихід успішний. Брама закрита.

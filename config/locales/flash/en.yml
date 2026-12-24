@@ -58,6 +58,7 @@ en:
       invalid_uid: Invalid hardware UID %{uid} — expected 24 hex chars (three 32-bit words of the STM32 silicon UID).
       node_initiated: 'Node initiation complete. DID: %{did}. Hardware UID: %{uid}'
       uid_taken: Device with UID %{uid} is already registered in the system.
+      unknown_device_type: Unknown node type ‘%{type}’ — expected tree or gateway.
     sessions:
       invalid_credentials: Invalid access coordinates.
       logout_success: Logout successful. The Gate is closed.

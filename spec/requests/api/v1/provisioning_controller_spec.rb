@@ -206,6 +206,37 @@ RSpec.describe Api::V1::ProvisioningController, type: :request do
         expect(registration.user_id).to eq(forester.id)
         expect(registration.metadata["public_key_hex"]).to eq(ed25519_key_hex.downcase)
       end
+
+      it "refuses a malformed key with 422 naming it, and provisions nothing" do
+        bad = ed25519_gateway_params.deep_merge(provisioning: { ed25519_public_key: "zz" })
+
+        expect { post "/provisioning/register", params: bad, headers: headers, as: :json }
+          .not_to change { [ Gateway.count, HardwareKey.count, MaintenanceRecord.count ] }
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["errors"]).to include(a_string_including("Ed25519"))
+      end
+
+      # Дискримінатор: рядок аудиту, що не ліг, — наша поломка, і 422 списала б її на людину.
+      it "keeps a failed audit row a 500, not the client's mistake" do
+        allow(AuditLog).to receive(:create!).and_raise(ActiveRecord::RecordInvalid.new(AuditLog.new))
+
+        post "/provisioning/register", params: ed25519_gateway_params, headers: headers, as: :json
+
+        expect(response).to have_http_status(:internal_server_error)
+        expect(Gateway.find_by(uid: "SNET-Q-ED250001")).to be_nil
+      end
+
+      # Ключ підпису має лише Королева; для дерева він зайвий, як `family_id` для шлюзу.
+      it "ignores the key when the node is a tree" do
+        post "/provisioning/register", headers: headers, as: :json, params: {
+          provisioning: { hardware_uid: "0039002F3138511538323634", device_type: "tree", cluster_id: own_cluster.id,
+                          family_id: tree_family.id, latitude: 49.4285, longitude: 32.0620, ed25519_public_key: ed25519_key_hex }
+        }
+
+        expect(response).to have_http_status(:created)
+        expect(HardwareKey.find_by!(device_uid: "SNET-80B12004").ed25519_public_key_hex).to be_nil
+      end
     end
 
     context "when registering a gateway" do
@@ -239,11 +270,43 @@ RSpec.describe Api::V1::ProvisioningController, type: :request do
         }
       end
 
-      it "returns internal server error" do
+      it "refuses it with 422 naming the type" do
         post "/provisioning/register", params: bad_type_params, headers: headers, as: :json
 
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["errors"]).to eq([ I18n.t("flash.provisioning.unknown_device_type", type: "quantum_sensor") ])
+      end
+    end
+
+    # 🔴 Перехоплювач екшена стоїть ПЕРЕД класовою драбиною: доти він зʼїдав типізовані винятки, і людині без
+    # організації чи клієнтові без параметра застосунок казав «збій ядра».
+    describe "typed refusals reach the class-level ladder" do
+      it "answers an actor without an organization with 422 no_organization" do
+        platform_admin = create(:user, :super_admin, organization: nil)
+
+        post "/provisioning/register", params: valid_params, as: :json,
+                                       headers: { "Authorization" => "Bearer #{platform_admin.generate_token_for(:api_access)}" }
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["code"]).to eq("no_organization")
+      end
+
+      it "answers a request without the provisioning key with 400 naming it" do
+        post "/provisioning/register", params: {}, headers: headers, as: :json
+
+        expect(response).to have_http_status(:bad_request)
+        expect(response.parsed_body["error"]).to include("provisioning")
+      end
+
+      it "still answers our own failure with 500 and a greppable line" do
+        allow(HardwareKeyService).to receive(:provision).and_raise(StandardError, "boom")
+        allow(Rails.logger).to receive(:error)
+
+        post "/provisioning/register", params: valid_params.deep_merge(provisioning: { hardware_uid: "SNET-Q-0000B00B" }),
+                                       headers: headers, as: :json
+
         expect(response).to have_http_status(:internal_server_error)
-        expect(response.parsed_body["error"]).to include("Core fault in the Ocean")
+        expect(Rails.logger).to have_received(:error).with(/\[Provisioning\].*boom/)
       end
     end
 
