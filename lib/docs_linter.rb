@@ -26,6 +26,13 @@ module DocsLinter
     end
   end
 
+  # TRL, який сторінка заявляє у своєму ✅ Статус, або nil. Форма одна — `**Поточний TRL:** TRL N`,
+  # і на цьому читанні стоять обидві перевірки: наявність TRL і смуга модуля. Відступ від форми
+  # мусить червоніти як брак TRL, а не читатись здогадом із сусіднього числа.
+  def member_trl(status_section)
+    status_section[/\*\*Поточний TRL[^*\n]*\*\*[ \t]*TRL[ \t]*([1-9])\b/, 1]&.to_i
+  end
+
   # [SSOT anti-drift] TRL range-consistency (HARD; owner 00_03 §1). The per-module
   # TRL band lives in the "Per-module TRL" table (module → current | target). That
   # row is the MINIMUM member-TRL of a module's *critical-path* sub-docs — so a
@@ -39,7 +46,10 @@ module DocsLinter
   #       (the row is a min; it may never sit above EVERY member);
   #   (c) doc ceiling     — a sub-doc's member-TRL ≤ its module's target (a doc cannot
   #       declare itself more ready than its own module's goal → inflated claim or a
-  #       stale target governance forgot to raise).
+  #       stale target governance forgot to raise);
+  #   (d) row readable    — кожен модуль, чия сторінка заявляє TRL, має рядок смуги, який
+  #       прочитався: інакше (a)–(c) для нього не бігли, і мовчання читалось би як згода.
+  #       00 — виняток за побудовою: 00_03 звітує System-TRL, рядка модуля в нього немає.
   # The caller passes the 00_03 matrix text + {basename => member_TRL int} and gets
   # ready, self-prefixed strings (mixed module- and doc-scoped, like the sibling). Rows
   # are detected exactly as trl_matrix_range_violations (first cell "NN <name>"), so the
@@ -63,7 +73,9 @@ module DocsLinter
     members = doc_trls.group_by { |base, _| base[0, 2] }.transform_values { |pairs| pairs.map(&:last) }
     by_doc  = doc_trls.group_by { |base, _| base[0, 2] }
 
-    out = []
+    out = (members.keys - bands.keys - [ "00" ]).map do |mod|
+      "00_03 §1: module #{mod} has no readable band row (`| #{mod} … | current | target |`, single 1-9) — its docs were judged against nothing"
+    end
     bands.each do |mod, (cur, tgt)|
       out << "00_03 §1: module #{mod} current TRL #{cur} > target #{tgt} (band inverted)" if cur > tgt
       max = members[mod]&.max

@@ -34,6 +34,24 @@ RSpec.describe DocsLinter do
     end
   end
 
+  describe ".member_trl" do
+    it "читає обидві живі форми заяви" do
+      expect(described_class.member_trl("- **Поточний TRL:** TRL 4 (⚖️ founder, 6→4)\n")).to eq(4)
+      expect(described_class.member_trl("- **Поточний TRL (System):** TRL 3 — його тримають модулі\n")).to eq(3)
+    end
+
+    # Нечитану форму мусить бути видно: здогад або nil, що минає перевірку наявності, випускає
+    # сторінку зі смуги модуля мовчки.
+    {
+      "число без слова TRL" => "9 — дорога до TRL 4", "дефіс" => "TRL-9", "кирилична Т" => "\u0422RL 9",
+      "нерозривний пробіл" => "TRL\u00A09", "поза шкалою 1–9" => "TRL 10"
+    }.each do |axis, value|
+      it "не вгадує TRL, коли форма відійшла від запису: #{axis}" do
+        expect(described_class.member_trl("- **Поточний TRL:** #{value}\n- далі TRL 5\n")).to be_nil
+      end
+    end
+  end
+
   describe ".trl_range_consistency" do
     let(:matrix) do
       <<~MD
@@ -82,10 +100,18 @@ RSpec.describe DocsLinter do
       expect(hits).to contain_exactly(a_string_matching(/module 06 current TRL 5 > its highest sub-doc member-TRL 4/))
     end
 
-    it "ignores the NASA-stage table rows ('**TRL n-m**', not 'NN ...') and module-less docs" do
+    it "ignores the NASA-stage table rows ('**TRL n-m**', not 'NN ...')" do
       expect(described_class.trl_range_consistency("| **TRL 7-8** | Кваліфікація | Prod |\n", {}))
         .to contain_exactly(a_string_matching(/band unreadable.*never ran/))
-      expect(described_class.trl_range_consistency(matrix, { "99_99_Ghost" => 9 })).to be_empty
+    end
+
+    # Модуль без прочитаного рядка судився б проти порожнечі: рядок видалено чи записано не
+    # одинарними цифрами. 00 несе System-TRL, рядка в нього немає за побудовою.
+    it "називає модуль, чия сторінка заявляє TRL, а рядка смуги не прочитано" do
+      expect(described_class.trl_range_consistency(matrix, { "05_04_Anchor" => 4, "00_03_TRL" => 3 }))
+        .to contain_exactly(a_string_matching(/module 05 has no readable band row/))
+      expect(described_class.trl_range_consistency(matrix.sub("| 6 | 8 |", "| 6 | 7–8 |"), { "03_05_Crypto" => 9 }))
+        .to contain_exactly(a_string_matching(/module 03 has no readable band row/))
     end
   end
 
