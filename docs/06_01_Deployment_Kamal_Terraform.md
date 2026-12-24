@@ -625,6 +625,9 @@ Origin CA** — CA, якого немає в жодному публічному
    ЛИШЕ по HTTPS, тож челендж не доставлявся; **без CF у шляху** :80 доходить напряму крізь
    HAProxy, і передумова зникає разом із Cloudflare. Саме тому це заміна, а не увімкнення.
 4. Втрачається на час інциденту: CDN/WAF/DDoS-щит Cloudflare — прийнято як ціна fallback'у.
+   ⊕ Виміряно 2026-12-24, у прийняту ціну не входило: разом із ним зникають і наші обмежувачі. Кожен
+   відвідувач приходить із приватної адреси анкера, тож Rack::Attack не лімітує нікого, а ліміт входу
+   (5 спроб за хвилину) стає одним на всю платформу.
 
 🔴 **Передумова, без якої кроку 1 не існує: реєстратор доменів ≠ Cloudflare Registrar.**
 CF Registrar не дозволяє чужі NS — домен, куплений там, у CF-інцидент перемкнути нікуди.
@@ -803,10 +806,13 @@ Kamal 2.12 бере обидві половини як **імена kamal-сек
 - [x] **Адреса відвідувача доходить до застосунку — `proxy.forward_headers: true` у базовому маніфесті**
       (2026-12-24; canopy успадковує). Без нього kamal-proxy, термінуючи TLS, відкидає `X-Forwarded-For`
       від Cloudflare, і кожен запит приходить із приватної адреси анкера: Rack::Attack її пропускає,
-      `/metrics` пускає, а ліміт входу стає спільним на всіх. Виміряно крізь kamal-proxy v0.10.5.
-      ⚠️ Заголовок чесний лише за Cloudflare: `allow-web` (§Firewall) пускає `0.0.0.0/0`, тож прямий запит
-      на анкер пише його сам і знову обходить ліміти — звуження до діапазонів Cloudflare чекає ⚖️, бо
-      на цей прямий шлях спирається TLS-fallback вище.
+      а ліміт входу стає спільним на всіх. Виміряно крізь kamal-proxy v0.10.5.
+      🔴 Діє це лише на шляху крізь Cloudflare. `allow-web` (§Firewall) пускає `0.0.0.0/0`, а HAProxy анкера —
+      `mode tcp`, тож будь-який прямий запит на анкер, навіть звичайний, без жодного підробленого заголовка,
+      приходить із його приватної адреси, і жоден ліміт Rack::Attack його не бачить; у TLS-fallback вище
+      так ходитимуть усі. `/metrics` такому запиту відмовляє сам
+      ([`06_03 §2.2`](06_03_Prometheus_Observability)). Звуження до діапазонів Cloudflare чекає ⚖️, бо на цей
+      прямий шлях спирається TLS-fallback.
       ⚠️ Той самий ключ пропускає й клієнтський `X-Forwarded-Host` (виміряно: редирект веде на чужий
       хост). Відсікає його лише `RAILS_ALLOWED_HOSTS` — на canopy він у маніфесті, на production його
       ставить оператор (Фаза 5), тож без нього production не піднімати.
@@ -837,9 +843,10 @@ curl -sI https://silkennet.app/ | grep -i "cf-ray\|server"
 # Знайти origin: dig +short silkennet.app, потім перевірити що direct hit blocked WAF/IP rules
 # або повертає Cloudflare 403
 # ⚠️ Поки `allow-web` = 0.0.0.0/0, прямий запит ПРОЙДЕ — це відомий стан, а не збій перевірки.
-# Заразом — що застосунок бачить відвідувача, а не анкер (`proxy.forward_headers`):
-curl -s -o /dev/null -w '%{http_code}\n' https://silkennet.app/metrics
-# Очікуємо: 403; 200 = кожен запит іде з приватної адреси, і обмежувачі не діють
+# Заразом — що застосунок бачить відвідувача, а не анкер (`proxy.forward_headers`). Свідок — ліміт входу:
+# /metrics віддає 403 в обох випадках, а бан на 404 замкнув би вашу власну адресу на 30 хв.
+for i in $(seq 21); do curl -s -o /dev/null -w '%{http_code} ' -d '' https://silkennet.app/login; done; echo
+# Очікуємо: 422 (запит без CSRF-токена) і серед них 429; самі 422 = обмежувачі відвідувача не бачать
 
 # 6. WebSocket / Turbo Stream підключення (важливо для Hotwire)
 # Браузер DevTools → Network → WS → ws://… → має бути wss://
@@ -1447,7 +1454,9 @@ gcloud compute ssh silken-net-app --tunnel-through-iap --zone europe-west1-d --p
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://canopy.silkennet.app/up       # 200
 curl -s -o /dev/null -w '%{http_code}\n' https://canopy.silkennet.app/ready    # 200
-curl -s -o /dev/null -w '%{http_code}\n' https://canopy.silkennet.app/metrics  # 403 — застосунок бачить адресу відвідувача (§TLS); 200 — обмежувачі не діють
+curl -s -o /dev/null -w '%{http_code}\n' https://canopy.silkennet.app/metrics  # 403 — назовні метрик немає
+for i in $(seq 21); do curl -s -o /dev/null -w '%{http_code} ' -d '' https://canopy.silkennet.app/login; done; echo
+# 422 і серед них 429 — застосунок бачить адресу відвідувача (§TLS, крок 5); самі 422 — обмежувачі не діють
 gcloud compute ssh silken-net-app --tunnel-through-iap --zone europe-west1-d --project silkennet \
   --command 'C=$(sudo docker ps --format "{{.Names}}" | grep web-canopy | head -1); sudo docker ps --filter status=running --format "{{.Names}}" | grep -c job-canopy; sudo docker inspect -f "{{.RestartCount}}" "$C"; sudo docker exec -i "$C" bin/rails runner "m = Time.current.utc.strftime(%(y%Ym%m)); puts %(Session: #{Session.count} · TelemetryLog: #{TelemetryLog.count}); %w[telemetry_logs gateway_telemetry_logs].each { |t| puts [t, ActiveRecord::Base.connection.select_value(%(SELECT count(*) FROM #{t}_default)), ActiveRecord::Base.connection.table_exists?(%(#{t}_#{m}))].join(%( · )) }"'
 # очікувано: 1 (job-роль працює) · 0 (цей web-контейнер не перезапускався) · Session і TelemetryLog — не нулі (сесії сід пише ОСТАННІМИ — це свідок його кінця) · два рядки «<таблиця> · 0 · true» (`blockchain_transactions` знято зрізом W1)

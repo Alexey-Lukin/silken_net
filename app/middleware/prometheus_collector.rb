@@ -10,8 +10,8 @@ require "sidekiq/api"
 # Rack middleware that serves the /metrics endpoint for Prometheus scraping.
 #
 # Security (Task 3):
-#   1. IP Allowlist — only localhost, private networks (RFC 1918/4193),
-#      and IPs from PROMETHEUS_ALLOWED_IPS env var are permitted.
+#   1. IP Allowlist — only localhost and private networks (RFC 1918/4193) that did
+#      not come through kamal-proxy, and IPs from PROMETHEUS_ALLOWED_IPS env var.
 #   2. HTTP Basic Auth — when PROMETHEUS_AUTH_USER and PROMETHEUS_AUTH_PASSWORD
 #      are set, requests must provide valid credentials.
 #   3. Non-matching IPs or failed auth → 403 Forbidden.
@@ -42,7 +42,7 @@ class PrometheusCollector
     end
 
     # --- SECURITY GATE ---
-    return forbidden_response unless allowed_ip?(request.ip)
+    return forbidden_response unless allowed_ip?(request)
     return forbidden_response unless authorized?(env)
 
     # --- REFRESH ON-SCRAPE GAUGES (Sidekiq queues + DB pool + process/runtime) ---
@@ -66,11 +66,18 @@ class PrometheusCollector
   private
 
   # Check if the request IP is in the allowlist
-  def allowed_ip?(ip)
-    parsed = IPAddr.new(ip)
+  #
+  # 🔴 [INF.4] A private address is OUR scraper only with at most one X-Forwarded-For entry: Alloy
+  # reaches the container past kamal-proxy, and Thruster adds the single one. Through kamal-proxy there
+  # are always two or more — a client can add entries, never remove them. That is how a plain request
+  # to the anchor's public IP arrives: under the ANCHOR's private address (its HAProxy is `mode tcp`).
+  # The raw header is counted because `request.forwarded_for` would read `Forwarded` first.
+  def allowed_ip?(request)
+    parsed = IPAddr.new(request.ip)
 
-    # Always allow private/localhost
-    return true if PRIVATE_RANGES.any? { |range| range.include?(parsed) }
+    if PRIVATE_RANGES.any? { |range| range.include?(parsed) }
+      return request.get_header("HTTP_X_FORWARDED_FOR").to_s.split(",").size <= 1
+    end
 
     # Check custom allowlist from ENV
     extra_ips = ENV["PROMETHEUS_ALLOWED_IPS"]

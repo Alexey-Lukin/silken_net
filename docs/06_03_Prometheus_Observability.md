@@ -176,11 +176,13 @@ end
 ```
 Запит → /metrics
     │
-    ├─ IP Allowlist → 403 Forbidden (якщо публічна IP)
+    ├─ IP Allowlist → 403 Forbidden (публічна IP або приватна крізь kamal-proxy)
     │   ✓ 127.0.0.0/8 (localhost)
     │   ✓ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 (RFC 1918)
     │   ✓ fc00::/7 (RFC 4193 IPv6)
-    │   ✓ PROMETHEUS_ALLOWED_IPS env (custom CIDR список)
+    │     ⚠️ ці три — лише поки в X-Forwarded-For не більше однієї адреси [INF.4]: Alloy іде
+    │       повз kamal-proxy, а прямий запит на анкер приходить із приватної адреси анкера
+    │   ✓ PROMETHEUS_ALLOWED_IPS env (custom CIDR список публічних адрес)
     │
     └─ HTTP Basic Auth → 403 Forbidden (якщо credentials невірні)
         Активний ЛИШЕ коли обидва PROMETHEUS_AUTH_USER + PROMETHEUS_AUTH_PASSWORD непорожні.

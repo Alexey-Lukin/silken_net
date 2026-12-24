@@ -33,6 +33,11 @@ RSpec.describe PrometheusCollector, type: :request do
   # /metrics ENDPOINT — ACCESS CONTROL
   # -----------------------------------------------------------------------
   describe "GET /metrics" do
+    # Запит із контейнерної мережі, як його бачить Puma: сусід — Thruster, решту шляху несе заголовок.
+    def scrape(forwarded_for, extra = {})
+      get "/metrics", headers: { "REMOTE_ADDR" => "127.0.0.1", "X-Forwarded-For" => forwarded_for }.merge(extra)
+    end
+
     context "when accessed from localhost (127.0.0.1)" do
       it "returns Prometheus text output" do
         get "/metrics", headers: { "REMOTE_ADDR" => "127.0.0.1" }
@@ -78,6 +83,26 @@ RSpec.describe PrometheusCollector, type: :request do
       end
     end
 
+    # 🔴 [INF.4] Приватна адреса за проксі — це адреса АНКЕРА, а не скрейпера: його HAProxy `mode tcp`, тож
+    # прямий запит повз Cloudflare, навіть без жодного заголовка, приходить із 10.0.0.x і діставав 200.
+    # Скрейп від публічного запиту відрізняє довжина ланцюга: Alloy іде повз kamal-proxy (адресу дописує
+    # один Thruster), а крізь нього їх щонайменше дві.
+    context "when the request came through proxies" do
+      it "admits the scraper, whose only hop is Thruster" do
+        expect(scrape("172.18.0.5")).to eq(200)
+      end
+
+      it "refuses a direct hit on the anchor, with and without a forged header" do
+        expect(scrape("10.0.0.2, 172.18.0.3")).to eq(403)
+        expect(scrape("10.1.1.1, 10.0.0.2, 172.18.0.3")).to eq(403)
+        expect(scrape("10.0.0.2, 172.18.0.3", "Forwarded" => "for=10.1.1.1")).to eq(403)
+      end
+
+      it "refuses a visitor behind Cloudflare" do
+        expect(scrape("198.51.100.7, 10.0.0.2, 172.18.0.3")).to eq(403)
+      end
+    end
+
     context "when accessed from IP in PROMETHEUS_ALLOWED_IPS env" do
       around do |example|
         original = ENV["PROMETHEUS_ALLOWED_IPS"]
@@ -104,6 +129,15 @@ RSpec.describe PrometheusCollector, type: :request do
       it "rejects IPs not in the custom allowlist" do
         get "/metrics", headers: { "REMOTE_ADDR" => "198.51.100.6" }
         expect(response).to have_http_status(:forbidden)
+      end
+
+      # Приватна адреса в переліку (`.env.example` має саме `127.0.0.1`) не відчиняє прямого шляху:
+      # за проксі її пише сам клієнт.
+      it "admits a listed scraper through the proxies, but never a listed private address" do
+        ENV["PROMETHEUS_ALLOWED_IPS"] += ",127.0.0.1"
+
+        expect(scrape("203.0.113.42, 10.0.0.2, 172.18.0.3")).to eq(200)
+        expect(scrape("127.0.0.1, 10.0.0.2, 172.18.0.3")).to eq(403)
       end
     end
 
