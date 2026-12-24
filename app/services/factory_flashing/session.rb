@@ -200,7 +200,8 @@ module FactoryFlashing
     end
 
     def ensure_hardware_key
-      existing = HardwareKey.find_by(device_uid: @session.device_uid)
+      # Під локом рядка: ротація, закомічена між читанням і записом, лишила б новій епосі свою версію ратчета.
+      existing = HardwareKey.lock.find_by(device_uid: @session.device_uid)
       # [FW.17] Свіжий журнал Flash-KV — на КОЖНОМУ провіжні дерева, першому теж
       # (⚖️ founder 2026-09-29, 03_06 §5): плата, що вже бувала на стенді, несе
       # чужий журнал — вціліла версія ратчета 0x13 оглушила б вузол на K0, а DLFC

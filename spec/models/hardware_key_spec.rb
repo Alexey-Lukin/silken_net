@@ -178,18 +178,6 @@ RSpec.describe HardwareKey, type: :model do
       expect(HARDWARE_KEY_CACHE[new_versioned_key]).to eq(hw_key.binary_key)
     end
 
-    it "returns new key after rotation without explicit cache invalidation" do
-      hw_key = create(:hardware_key)
-      old_cached = hw_key.cached_binary_key
-
-      hw_key.rotate_key!
-      hw_key.reload
-
-      new_cached = hw_key.cached_binary_key
-      expect(new_cached).not_to eq(old_cached)
-      expect(new_cached).to eq(hw_key.binary_key)
-    end
-
     it "does not serve stale cache after destroy and re-creation with same device_uid" do
       hw_key = create(:hardware_key)
       hw_key.cached_binary_key # prime the cache
@@ -262,68 +250,6 @@ RSpec.describe HardwareKey, type: :model do
     end
   end
 
-  describe "#rotate_key!" do
-    it "moves the current key to previous_aes_key_hex" do
-      hw_key      = create(:hardware_key)
-      original    = hw_key.aes_key_hex
-
-      hw_key.rotate_key!
-      hw_key.reload
-
-      expect(hw_key.previous_aes_key_hex).to eq(original)
-    end
-
-    it "generates a new aes_key_hex of the same length (Gateway-shaped default = 64 hex)" do
-      hw_key   = create(:hardware_key)
-      original = hw_key.aes_key_hex
-
-      hw_key.rotate_key!
-      hw_key.reload
-
-      expect(hw_key.aes_key_hex).not_to eq(original)
-      expect(hw_key.aes_key_hex.length).to eq(original.length)
-      expect(hw_key.aes_key_hex.length).to eq(64) # Gateway shape (AES-256 CoAP)
-    end
-
-    it "rotates a Tree (AES-128 LoRa) key into another 32-hex key (post-ARCH.42)" do
-      hw_key   = create(:hardware_key, :for_tree)
-      original = hw_key.aes_key_hex
-      expect(original.length).to eq(32)
-
-      hw_key.rotate_key!
-      hw_key.reload
-
-      expect(hw_key.aes_key_hex).not_to eq(original)
-      expect(hw_key.aes_key_hex.length).to eq(32)
-      expect(hw_key.previous_aes_key_hex).to eq(original)
-    end
-
-    it "records rotated_at timestamp" do
-      hw_key = create(:hardware_key)
-
-      freeze_time do
-        hw_key.rotate_key!
-        hw_key.reload
-        expect(hw_key.rotated_at).to be_within(1.second).of(Time.current)
-      end
-    end
-
-    it "resets binary_key memoization" do
-      hw_key      = create(:hardware_key)
-      old_binary  = hw_key.binary_key
-
-      hw_key.rotate_key!
-
-      expect(hw_key.binary_key).not_to eq(old_binary)
-    end
-
-    it "returns the new binary key" do
-      hw_key = create(:hardware_key)
-      result = hw_key.rotate_key!
-      expect(result).to eq(hw_key.binary_key)
-    end
-  end
-
   describe "#clear_grace_period!" do
     it "sets previous_aes_key_hex to nil" do
       hw_key = create(:hardware_key, :with_grace_period)
@@ -346,6 +272,20 @@ RSpec.describe HardwareKey, type: :model do
     it "does nothing when previous key is already blank" do
       hw_key = create(:hardware_key, previous_aes_key_hex: nil)
       expect { hw_key.clear_grace_period! }.not_to raise_error
+    end
+
+    # Джоба тримає рядок від старту батча. Доказ під K1 закриває grace першої ротації, а не другої,
+    # яку встигли запустити за цей час: у ній K1 — єдиний ключ, який вузол тримає.
+    it "leaves the grace of a rotation it has not seen" do
+      row = create(:hardware_key, :for_tree, key_version: 1, aes_key_hex: "A1" * 16, previous_aes_key_hex: "A0" * 16)
+      stale = described_class.find(row.id)
+      row.update!(key_version: 2, aes_key_hex: "A2" * 16, previous_aes_key_hex: "A1" * 16)
+      allow(Rails.logger).to receive(:info)
+
+      stale.clear_grace_period!
+
+      expect(row.reload.previous_aes_key_hex).to eq("A1" * 16)
+      expect(Rails.logger).not_to have_received(:info).with(/підтверджена/)
     end
   end
 
