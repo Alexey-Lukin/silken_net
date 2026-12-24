@@ -147,7 +147,7 @@
 | `SIM7070_DNS_RECOUNT` · `SIM7070_DNS_TIMEOUT_MS` | `2` · `3000` | sim7070_coap.h | [FW.56] Хвостові параметри `AT+CDNSGIP` за мануалом (§4): повтори й інтервал (мс) самого модема |
 | `SIM7070_CASEND_MAX` | `1459` | sim7070_udp.h | [FW.56] Стеля одного `AT+CASEND` (мануал V1.03; з V1.04 — 1460); найбільший батч проти неї — §3 |
 | `QATT_*` (layout) | — | `common/queen_attest.h` | [L1 QATT] One-Home розкладка підписаного батч-конверта (зсуви/residue/префікс); wire-дім — [`03_05 §2.2`](03_05_Hardware_Symmetric_Crypto_and_Security) |
-| `FLASH_ED25519_SEED_MAGIC` | `"EDSK"` | main.c | [L1 QATT] Magic сім'ї голосу Королеви (слот після KEYC; дзеркало CommandBuilder) |
+| `FLASH_ED25519_SEED_MAGIC` | `"EDSK"` | `common/flash_keys.h` | [L1 QATT] Magic сім'ї голосу Королеви (слот після KEYC; дзеркало CommandBuilder) |
 
 ---
 
@@ -1457,7 +1457,7 @@ make -C firmware/test at_engine   # [FW.3/FW.56] AT-двигун + CoAP PDU + р
 | **[HW.31 · HW.41] Ворота, APP-мережа, DNS** (`test_at_engine.c`) | Той самий модем із віртуальним годинником і чергою відповідей: ворота відчиняє лише «+CNMP: 38», пізній OK — не згода, загублені відповіді не зачиняють, доки режим стоїть; активна мережа — жодної зайвої команди; OK → 8 с → ACTIVE, ACTIVE до OK; DEACTIVE — відмова одразу; після ERROR чи тиші судить стан: 0 — відмова, незнайомий чи нечитаний — до сокета; `CDNSPDPID` перед `CDNSGIP` з трьома параметрами, URC до й після OK |
 | **[FW.3] LoRa RX Ring Buffer** | FIFO семантика, переповнення → drop counter, RSSI clamp passthrough, flush-вікно сценарій (ISR-пакети під час розмови з модемом), довжина й мить прийому їдуть із кадром — на справжньому `queen/lora_rx_ring.h` |
 | **[FW.68] За ким рефлекс** (`test_queen_rx_route.c`) | Лише кадр автора (ретрансляція, PANIC і чужий KEYB — ні), лише щойно почутий (кадр, що перечекав флаш, — ні, і через переповнення тіка), маяк · чанк · печатка іншої Королеви — не дерево, а власне дерево з DID-маркером лишається деревом; порядок у дренажі `main.c` тримають текстові піни цілі `queen` |
-| **[FW.1] Flash Key Loading** | `Load_AES_Key()` magic check, key-not-provisioned → Error_Handler |
+| **[FW.1] Flash Key Loading** | Слоти KEYL · KEYC · EDSK словами заводської сторінки через справжній читач (`common/flash_keys.h`), стерта сторінка — «немає»; що порожній KEYL веде в `Error_Handler`, а ключі лягають до `MX_CRYP_Init`, тримають піни цілі `queen` |
 | **[FW.20] Time Sync Envelope + Beacon** | CMD_TIME_SYNC strip, beacon plaintext layout, ts=0 guard |
 | **[FW.20-S2] Beacon Authoritativeness Flag** | byte 9 bit 7 (`BEACON_AUTH_FLAG=0x80`) — Королева транслює `byte9 = 0x82` (auth=1 \| TTL=2). Relay-маяки Провідників — auth=0, TTL−1. Layout `[0x9C][ts_be:4][reserved:0×4][AUTH_FLAG\|TTL][magic 'B'][padding:0×5]` |
 | **[FW.27-B] Magic Re-Request Handler** | Допуск зойку `0x55` (відмова на чужий `total`, порожній буфер і закрите вікно без збігу SHA-256; печатка — лише трейлером тієї ж кампанії), борг по блоку на почутий кадр того ж DID, повтор без дедупу, витіснення за повної таблиці, світанок кампанії гасить борг |

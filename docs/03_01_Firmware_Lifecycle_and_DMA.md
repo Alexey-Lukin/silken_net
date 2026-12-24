@@ -696,7 +696,7 @@ Fallback на `ROLE_SOLDIER` безпечний — переважна біль�
 
 **Runtime.** Глобальний `volatile uint8_t g_node_role` встановлюється `Load_Node_Role()` у `main()` після завантаження ключів (останнім — `Load_Ota_Seal_Pubkey()`; `Load_Lorenz_Seed()` перед ним — лише ECB-збірка, FW.66 (Б) · S5). Споживачі: **ARCH.26 L3** — роль-гейт CAD-нюху (`Cad_Sniff_Due` першим аргументом, Phase 4.5 за `ARCH26_CAD_ENABLED`) та повний FW.20-S2 (mesh time-sync relay, guard 1 `Soldier_Try_Relay_Time_Beacon`). Backend `HardwareKeyService` не зачіпається — це чистий firmware-flag (інкрементальний патч, 2026-05-03).
 
-**Тести.** 5 host-тестів (`test_arch27_*` у `firmware/test/test_soldier_logic.c`): `"SOLD"` / `"PROV"` / unprovisioned `0xFFFFFFFF` / zero / corrupted magic → коректний fallback.
+**Тести.** Host-тести `test_arch27_*` (`firmware/test/test_soldier_logic.c`, справжній `Flash_Node_Role`): `"SOLD"` / `"PROV"` / unprovisioned `0xFFFFFFFF` / zero / corrupted magic → коректний fallback.
 
 **Cross-ref:** ARCH.26 ([`00_07` — ARCH.26](00_07_Action_Plan_Tracker); §1.9 RX-вікно), [SEC.11] K_seed Flash layout, §2.1 (чому роль у Flash, не RTC).
 

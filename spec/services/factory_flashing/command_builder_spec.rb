@@ -31,6 +31,8 @@ RSpec.describe FactoryFlashing::CommandBuilder do
 
     # Golden-транскрипт атомарний (один eq-масив = повний фабричний контракт) —
     # різати на шматки шкідливо для читабельності діфа при зміні layout'у.
+    # Обидві сторінки тими самими словами firmware/test/test_soldier_logic.c віддає
+    # справжньому читачеві (common/flash_keys.h). Міняєш тут → міняй там.
     it "reads the UID, erases the key pages, writes KEYL·LSED and KPUB·KEYB as whole doublewords, then IWDG and RDP" do
       expect(commands).to eq([
         # [FW.54] SWD-read кремнієвого паспорта — wrong-board guard (Session)
@@ -187,7 +189,8 @@ RSpec.describe FactoryFlashing::CommandBuilder do
     end
   end
 
-  # [L1 QATT] Голос Королеви — сім'я Ed25519 у Protected Flash (05_02 ladder L1)
+  # [L1 QATT] Голос Королеви — сім'я Ed25519 у Protected Flash (05_02 ladder L1). Сторінка 124
+  # цими словами стоїть і в firmware/test/test_queen_logic.c. Міняєш тут → міняй там.
   describe "Гілка A — Gateway з ed25519_seed_hex" do
     subject(:commands) do
       described_class.new(

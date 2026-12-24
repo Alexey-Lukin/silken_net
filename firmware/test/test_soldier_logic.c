@@ -20,6 +20,7 @@
 #include "../common/fw_report.h" /* [SEC.20] wire-звіт contract-стану [sem:1|rev:1|id14] */
 #include "../common/mpu_regions.h" /* [SEC.21] MPU region-math (draft, pure-half) */
 #include "../common/device_event.h" /* [SEC.21] uplink 0x57 device-event пакувальник */
+#include "../common/flash_keys.h" /* слоти ключів Protected Flash і їхній читач — ті самі, що в обох main.c */
 
 /* ════════════════════════════════════════════════════════════════════
  * CONSTANTS (from soldier/main.c)
@@ -30,35 +31,8 @@
 #define OTA_CHUNK_MAP_SIZE         256
 #define PANIC_FLAG_BIT             0x80  /* [FW.29] Bit 7 of StatusByte: panic flag */
 
-/* [FW.1] Flash-based AES key provisioning constants */
-#define FLASH_KEY_ADDR             ((uintptr_t)_mock_flash_key_region)
-#define FLASH_KEY_WORDS            4  /* ARCH.42 Variant B: 16 bytes = AES-128 LoRa */
-#define FLASH_KEY_MAGIC            0x4B45594CUL  /* "KEYL" — LoRa key (post-ARCH.42; was "SKEY" / 0x534B4559) */
-
-/* [SEC.11 / FW.30] Flash-based Lorenz K_seed provisioning constants */
-#define FLASH_SEED_ADDR            ((uintptr_t)_mock_flash_seed_region)
-#define FLASH_SEED_WORDS           8
-#define FLASH_SEED_MAGIC           0x4C534544UL  /* "LSED" */
-#define EPOCH_SECONDS              86400UL
-
-/* [FW.2 (в)] Flash-based cluster broadcast key (KEYB) provisioning constants */
-#define FLASH_BCAST_KEY_ADDR       ((uintptr_t)_mock_flash_bcast_region)
-#define FLASH_BCAST_KEY_WORDS      4
-#define FLASH_BCAST_KEY_MAGIC      0x4B455942UL  /* "KEYB" */
-
-/* [FW.1] Error_Handler mock for Load_AES_Key tests */
-static void Error_Handler(void) { _mock_error_handler_called++; }
-
-/* [FW.1] AES key array (same as in soldier/main.c) */
-static uint32_t aes_key[4] = {0};  /* AES-128 LoRa (ARCH.42 Variant B) */
-
-/* [FW.2 (в)] Cluster control-plane key mirror (same as in soldier/main.c) */
-static uint32_t bcast_key[4] = {0};
-static uint8_t  bcast_key_is_fallback = 0xFF; /* = main.c: 0xFF — Load_Broadcast_Key не бігла */
-
-/* [SEC.11 / FW.30] K_seed + validity flag (same as in soldier/main.c) */
+/* [SEC.11 / FW.30] K_seed (same as in soldier/main.c) */
 static uint8_t lorenz_seed[32] = {0};
-static uint8_t lorenz_seed_valid = 0;
 
 /* Lorenz state persistence */
 #define LORENZ_STATE_MAGIC 0x4C5A5354UL  /* "LZST" */
@@ -67,87 +41,6 @@ static RTC_HandleTypeDef hrtc;
 /* ════════════════════════════════════════════════════════════════════
  * EXTRACTED PURE-LOGIC FUNCTIONS
  * ════════════════════════════════════════════════════════════════════ */
-
-/* ---------- [FW.1] Load AES Key from Flash ---------- */
-static void Load_AES_Key(void)
-{
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_KEY_ADDR;
-
-    if (flash_ptr[0] != FLASH_KEY_MAGIC) {
-        Error_Handler();
-        return;
-    }
-
-    uint32_t key_or = 0;
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        key_or |= flash_ptr[1 + i];
-    }
-    if (key_or == 0) {
-        Error_Handler();
-        return;
-    }
-
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        aes_key[i] = flash_ptr[1 + i];
-    }
-}
-
-/* ---------- [FW.2 (в)] Load cluster broadcast key (KEYB) from Flash ----------
- * Mirror of soldier/main.c Load_Broadcast_Key: fail-open (НЕ Error_Handler) —
- * порожній KEYB = bench-плата до KEYB-ери → fallback на session (KEYL). */
-static void Load_Broadcast_Key(void)
-{
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_BCAST_KEY_ADDR;
-    uint32_t key_or = 0;
-
-    if (flash_ptr[0] == FLASH_BCAST_KEY_MAGIC) {
-        for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-            key_or |= flash_ptr[1 + i];
-        }
-    }
-
-    if (key_or != 0) {
-        for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-            bcast_key[i] = flash_ptr[1 + i];
-        }
-        bcast_key_is_fallback = 0;
-        return;
-    }
-
-    for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-        bcast_key[i] = aes_key[i];
-    }
-    bcast_key_is_fallback = 1;
-}
-
-/* ---------- [SEC.11 / FW.30] Load Lorenz Seed from Flash ---------- */
-static void Load_Lorenz_Seed(void)
-{
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_SEED_ADDR;
-
-    if (flash_ptr[0] != FLASH_SEED_MAGIC) {
-        lorenz_seed_valid = 0;
-        return;
-    }
-
-    uint32_t seed_or = 0;
-    for (int i = 0; i < FLASH_SEED_WORDS; i++) {
-        seed_or |= flash_ptr[1 + i];
-    }
-    if (seed_or == 0) {
-        lorenz_seed_valid = 0;
-        return;
-    }
-
-    for (int i = 0; i < FLASH_SEED_WORDS; i++) {
-        uint32_t word = flash_ptr[1 + i];
-        lorenz_seed[i * 4 + 0] = (uint8_t)(word >> 24);
-        lorenz_seed[i * 4 + 1] = (uint8_t)(word >> 16);
-        lorenz_seed[i * 4 + 2] = (uint8_t)(word >> 8);
-        lorenz_seed[i * 4 + 3] = (uint8_t)(word & 0xFF);
-    }
-    lorenz_seed_valid = 1;
-}
 
 /* ---------- [SEC.11 / FW.30] Derive Cold-Start Lorenz State ----------
  * [FW.30] Knuth-плейсхолдер замінено shared-header контрактом
@@ -2002,286 +1895,130 @@ TEST(test_fw5_zero_inputs_after_warmup_still_forwarded) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * 12. [FW.1] FLASH-BASED AES KEY LOADING TESTS
- * ════════════════════════════════════════════════════════════════════ */
-
-/* Helper: standard provisioned test key */
-static const uint32_t _test_provisioned_key[8] = {
-    0xAABBCCDD, 0x11223344, 0x55667788, 0x99AABBCC,
-    0xDDEEFF00, 0x12345678, 0x9ABCDEF0, 0xFEDCBA98
+ * 12. [FW.1 · FW.2 (в) · SEC.11] СЛОТИ КЛЮЧІВ У PROTECTED FLASH (flash_keys.h)
+ * ════════════════════════════════════════════════════════════════════
+ * Сторінки 124 і 125 — рівно тими словами, які пише конвеєр: golden-транскрипт дерева Гілки A у
+ * spec/services/factory_flashing/command_builder_spec.rb. Міняєш тут → міняй там. Слот дістаємо
+ * за адресою з flash_keys.h, тож тест судить і магію, і зсув, і порядок байтів, а не лише читача.
+ */
+static const uint32_t factory_page_124[14] = {
+    0x4B45594C, 0x01234567, 0x89ABCDEF, 0x01234567, 0x89ABCDEF,
+    0x4C534544, 0x00112233, 0x44556677, 0x8899AABB, 0xCCDDEEFF, 0xFFEEDDCC, 0xBBAA9988, 0x77665544, 0x33221100
 };
+static const uint32_t factory_page_125[16] = {
+    0x4B505542, 0xA1B2C3D4, 0xE5F60718, 0x293A4B5C, 0x6D7E8F90, 0x0F1E2D3C, 0x4B5A6978, 0x8796A5B4, 0xC3D2E1F0, 0xFFFFFFFF,
+    0x4B455942, 0xB0B1B2B3, 0xC0C1C2C3, 0xD0D1D2D3, 0xE0E1E2E3, 0xFFFFFFFF
+};
+#define SLOT_124(addr) (&factory_page_124[((addr) - FLASH_KEY_ADDR) / 4u])
+#define SLOT_125(addr) (&factory_page_125[((addr) - FLASH_OTA_KEY_ADDR) / 4u])
+static const uint32_t erased_slot[9] = { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+                                         0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF };
 
 TEST(test_load_key_provisioned_success) {
-    /* Flash has magic + valid key → aes_key loaded, no error */
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0, sizeof(aes_key));
-
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, _test_provisioned_key);
-    Load_AES_Key();
-
-    ASSERT_EQ(_mock_error_handler_called, 0);
-    /* Post-ARCH.42: FLASH_KEY_WORDS=4 (AES-128 LoRa, 16 bytes) */
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        ASSERT_EQ(aes_key[i], _test_provisioned_key[i]);
-    }
+    ASSERT_EQ(FLASH_KEY_ADDR, 0x0803E000u);                      /* транскрипт: `-w32 0x0803E000 …` */
+    uint32_t key[FLASH_KEY_WORDS + 1];
+    memset(key, 0xAA, sizeof(key));
+    ASSERT_EQ(Flash_Key_Read(SLOT_124(FLASH_KEY_ADDR), FLASH_KEY_MAGIC, key, FLASH_KEY_WORDS), 1);
+    ASSERT_EQ(key[0], 0x01234567);
+    ASSERT_EQ(key[1], 0x89ABCDEF);
+    ASSERT_EQ(key[2], 0x01234567);
+    ASSERT_EQ(key[3], 0x89ABCDEF);
+    ASSERT_EQ(key[4], 0xAAAAAAAA);                               /* сусіда ключа не зачеплено */
 }
 
+/* Порожній слот усіх трьох родів: читач каже 0 і ключа не чіпає, а Load_AES_Key обох main.c на цьому
+ * кличе Error_Handler (пін цілей soldier і queen). */
 TEST(test_load_key_unprovisioned_flash_error) {
-    /* Flash is 0xFFFFFFFF (unprogrammed) → Error_Handler called */
-    _mock_flash_key_reset();  /* fills with 0xFF */
-    _mock_error_handler_reset();
-    memset(aes_key, 0, sizeof(aes_key));
-
-    Load_AES_Key();
-
-    ASSERT_TRUE(_mock_error_handler_called > 0);
-    /* aes_key should remain zeros (unchanged) */
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        ASSERT_EQ(aes_key[i], 0);
-    }
+    uint32_t key[FLASH_KEY_WORDS] = {0};
+    ASSERT_EQ(Flash_Key_Read(erased_slot, FLASH_KEY_MAGIC, key, FLASH_KEY_WORDS), 0);
+    for (int i = 0; i < FLASH_KEY_WORDS; i++) ASSERT_EQ(key[i], 0);
 }
 
 TEST(test_load_key_magic_present_key_all_zeros_error) {
-    /* Magic is correct but key is all zeros → Error_Handler */
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0, sizeof(aes_key));
-
-    uint32_t zero_key[8] = {0};
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, zero_key);
-    Load_AES_Key();
-
-    ASSERT_TRUE(_mock_error_handler_called > 0);
+    const uint32_t slot[5] = { FLASH_KEY_MAGIC, 0, 0, 0, 0 };
+    uint32_t key[FLASH_KEY_WORDS] = { 1, 1, 1, 1 };
+    ASSERT_EQ(Flash_Key_Read(slot, FLASH_KEY_MAGIC, key, FLASH_KEY_WORDS), 0);
+    ASSERT_EQ(key[0], 1);
 }
 
 TEST(test_load_key_wrong_magic_error) {
-    /* Wrong magic marker → Error_Handler */
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0, sizeof(aes_key));
-
-    _mock_flash_key_provision(0xDEADBEEF, _test_provisioned_key);
-    Load_AES_Key();
-
-    ASSERT_TRUE(_mock_error_handler_called > 0);
-    /* Key should NOT be loaded */
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        ASSERT_EQ(aes_key[i], 0);
-    }
+    uint32_t key[FLASH_KEY_WORDS] = {0};
+    ASSERT_EQ(Flash_Key_Read(SLOT_124(FLASH_SEED_ADDR), FLASH_KEY_MAGIC, key, FLASH_KEY_WORDS), 0);  /* сусідній слот */
+    for (int i = 0; i < FLASH_KEY_WORDS; i++) ASSERT_EQ(key[i], 0);
 }
 
 TEST(test_load_key_partial_key_accepted) {
-    /* Post-ARCH.42: AES-128 LoRa key — будь-який non-zero серед 4 слів = valid (key_or != 0). */
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0, sizeof(aes_key));
-
-    uint32_t partial_key[8] = {0, 0, 0, 0x00000001, 0, 0, 0, 0};
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, partial_key);
-    Load_AES_Key();
-
-    ASSERT_EQ(_mock_error_handler_called, 0);
-    ASSERT_EQ(aes_key[3], 0x00000001);
+    /* Досить одного ненульового слова, і перевірка доходить до ОСТАННЬОГО. */
+    const uint32_t slot[5] = { FLASH_KEY_MAGIC, 0, 0, 0, 0x00000001 };
+    uint32_t key[FLASH_KEY_WORDS] = {0};
+    ASSERT_EQ(Flash_Key_Read(slot, FLASH_KEY_MAGIC, key, FLASH_KEY_WORDS), 1);
+    ASSERT_EQ(key[3], 0x00000001);
 }
 
-TEST(test_load_key_preserves_all_4_words) {
-    /* Post-ARCH.42: AES-128 LoRa key = перші 4 words копіюються коректно */
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0xAA, sizeof(aes_key));
-
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, _test_provisioned_key);
-    Load_AES_Key();
-
-    ASSERT_EQ(_mock_error_handler_called, 0);
-    ASSERT_EQ(aes_key[0], 0xAABBCCDD);
-    ASSERT_EQ(aes_key[1], 0x11223344);
-    ASSERT_EQ(aes_key[2], 0x55667788);
-    ASSERT_EQ(aes_key[3], 0x99AABBCC);
-}
-
-TEST(test_load_key_magic_value_correct) {
-    /* Verify FLASH_KEY_MAGIC = "KEYL" = 0x4B45594CUL (post-ARCH.42; was "SKEY"). */
-    ASSERT_EQ(FLASH_KEY_MAGIC, 0x4B45594CUL);
-}
-
-TEST(test_load_key_second_load_overwrites) {
-    /* Loading a new key overwrites the previous one */
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, _test_provisioned_key);
-    Load_AES_Key();
-    ASSERT_EQ(aes_key[0], 0xAABBCCDD);
-
-    /* Load a different key */
-    uint32_t key2[8] = {0x11111111, 0x22222222, 0x33333333, 0x44444444,
-                        0x55555555, 0x66666666, 0x77777777, 0x88888888};
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, key2);
-    Load_AES_Key();
-    ASSERT_EQ(aes_key[0], 0x11111111);
-    ASSERT_EQ(aes_key[3], 0x44444444);  /* Останнє слово AES-128 LoRa (post-ARCH.42) */
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * [FW.2 (в)] CLUSTER BROADCAST KEY (KEYB) LOADING TESTS
- * ════════════════════════════════════════════════════════════════════ */
-
-static const uint32_t _test_bcast_key[4] = {
-    0xB0B1B2B3, 0xC0C1C2C3, 0xD0D1D2D3, 0xE0E1E2E3
-};
-
-/* Спільна підготовка: session-ключ уже в RAM (Load_Broadcast_Key
-   викликається ПІСЛЯ Load_AES_Key — порядок несучий, main.c). */
-static void _bcast_test_arrange_session(void) {
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, _test_provisioned_key);
-    Load_AES_Key();
-    memset(bcast_key, 0, sizeof(bcast_key));
-    bcast_key_is_fallback = 0xFF; /* мітка «ще не виставлено» */
-}
+/* ── KEYB: порожній слот — законна bench-плата, вона живе на ключі сесії й каже про це ── */
+static const uint32_t session_key[4] = { 0x01234567, 0x89ABCDEF, 0x01234567, 0x89ABCDEF };
 
 TEST(test_load_bcast_provisioned_success) {
-    /* KEYB прошито → bcast_key = KEYB-значення, НЕ fallback */
-    _bcast_test_arrange_session();
-    _mock_flash_bcast_reset();
-    _mock_flash_bcast_provision(FLASH_BCAST_KEY_MAGIC, _test_bcast_key);
-
-    Load_Broadcast_Key();
-
-    ASSERT_EQ(bcast_key_is_fallback, 0);
-    for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-        ASSERT_EQ(bcast_key[i], _test_bcast_key[i]);
-    }
-    /* Session недоторканий — двоключовість реальна */
-    ASSERT_EQ(aes_key[0], 0xAABBCCDD);
-    ASSERT_NE(bcast_key[0], aes_key[0]);
+    ASSERT_EQ(FLASH_OTA_KEY_ADDR, 0x0803E800u);                  /* транскрипт: `-w32 0x0803E800 …` */
+    uint32_t key[FLASH_BCAST_KEY_WORDS] = {0};
+    ASSERT_EQ(Flash_Key_Read_Or(SLOT_125(FLASH_BCAST_KEY_ADDR), FLASH_BCAST_KEY_MAGIC, session_key,
+                                key, FLASH_BCAST_KEY_WORDS), 0);
+    ASSERT_EQ(key[0], 0xB0B1B2B3);
+    ASSERT_EQ(key[1], 0xC0C1C2C3);
+    ASSERT_EQ(key[2], 0xD0D1D2D3);
+    ASSERT_EQ(key[3], 0xE0E1E2E3);
 }
 
-TEST(test_load_bcast_unprovisioned_falls_back_to_session) {
-    /* KEYB відсутній (0xFF-стертий Flash) → fail-open: bcast = KEYL,
-       прапорець піднято, Error_Handler НЕ кликано (bench-плата живе) */
-    _bcast_test_arrange_session();
-    _mock_flash_bcast_reset();
-
-    Load_Broadcast_Key();
-
-    ASSERT_EQ(_mock_error_handler_called, 0);
-    ASSERT_EQ(bcast_key_is_fallback, 1);
-    for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-        ASSERT_EQ(bcast_key[i], aes_key[i]);
+TEST(test_load_bcast_empty_slot_falls_back_to_session) {
+    /* Стертий · чужа магія · магія без ключа: нульовий амбієнт зробив би downlink тихо-нечитним. */
+    const uint32_t zero_key[5] = { FLASH_BCAST_KEY_MAGIC, 0, 0, 0, 0 };
+    const uint32_t *empty[3] = { erased_slot, SLOT_125(FLASH_OTA_KEY_ADDR), zero_key };
+    for (int k = 0; k < 3; k++) {
+        uint32_t key[FLASH_BCAST_KEY_WORDS] = {0};
+        ASSERT_EQ(Flash_Key_Read_Or(empty[k], FLASH_BCAST_KEY_MAGIC, session_key, key, FLASH_BCAST_KEY_WORDS), 1);
+        for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) ASSERT_EQ(key[i], session_key[i]);
     }
 }
 
-TEST(test_load_bcast_wrong_magic_falls_back) {
-    /* Чужий magic → та сама fail-open деградація */
-    _bcast_test_arrange_session();
-    _mock_flash_bcast_reset();
-    _mock_flash_bcast_provision(0xDEADBEEF, _test_bcast_key);
-
-    Load_Broadcast_Key();
-
-    ASSERT_EQ(bcast_key_is_fallback, 1);
-    ASSERT_EQ(bcast_key[0], aes_key[0]);
+TEST(test_factory_page_125_opens_with_the_seal_key) {
+    /* Золотий ключ печатки звіряє test_ota_seal.c; тут — що слот стоїть там, де його пише завод. */
+    uint8_t pub[32] = {0};
+    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_125(FLASH_OTA_KEY_ADDR), FLASH_OTA_PUBKEY_MAGIC, pub, FLASH_OTA_PUBKEY_WORDS), 1);
+    ASSERT_EQ(pub[0], 0xA1);
+    ASSERT_EQ(pub[31], 0xF0);
 }
 
-TEST(test_load_bcast_zero_key_falls_back) {
-    /* Magic є, ключ нульовий (битий provisioning) → fallback, не нулі:
-       нульовий амбієнт-ключ зробив би downlink тихо-нечитним */
-    _bcast_test_arrange_session();
-    _mock_flash_bcast_reset();
-    const uint32_t zero_key[4] = {0, 0, 0, 0};
-    _mock_flash_bcast_provision(FLASH_BCAST_KEY_MAGIC, zero_key);
-
-    Load_Broadcast_Key();
-
-    ASSERT_EQ(bcast_key_is_fallback, 1);
-    ASSERT_EQ(bcast_key[0], aes_key[0]);
-    ASSERT_NE(bcast_key[0], 0);
+/* ── K_seed ── */
+TEST(test_load_seed_provisioned_success) {
+    /* Слово 0x00112233 → байти 00 11 22 33: hex-рядок бекенда, а не памʼять LE-ядра. */
+    static const uint8_t want[32] = {
+        0x00,0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,0x99,0xAA,0xBB,0xCC,0xDD,0xEE,0xFF,
+        0xFF,0xEE,0xDD,0xCC,0xBB,0xAA,0x99,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11,0x00 };
+    uint8_t seed[33];
+    memset(seed, 0xAA, sizeof(seed));
+    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_124(FLASH_SEED_ADDR), FLASH_SEED_MAGIC, seed, FLASH_SEED_WORDS), 1);
+    ASSERT_EQ(memcmp(seed, want, 32), 0);
+    ASSERT_EQ(seed[32], 0xAA);
 }
 
-TEST(test_load_bcast_magic_value_correct) {
-    /* "KEYB" = 0x4B455942 — дзеркало FLASH_BCAST_KEY_MAGIC у main.c */
-    ASSERT_EQ(FLASH_BCAST_KEY_MAGIC, 0x4B455942UL);
+TEST(test_load_seed_empty_slot_leaves_the_seed_alone) {
+    const uint32_t zero_seed[9] = { FLASH_SEED_MAGIC };
+    const uint32_t *empty[3] = { erased_slot, SLOT_124(FLASH_KEY_ADDR), zero_seed };
+    for (int k = 0; k < 3; k++) {
+        uint8_t seed[32];
+        memset(seed, 0xAA, sizeof(seed));
+        ASSERT_EQ(Flash_Key_Read_Bytes(empty[k], FLASH_SEED_MAGIC, seed, FLASH_SEED_WORDS), 0);
+        for (int i = 0; i < 32; i++) ASSERT_EQ(seed[i], 0xAA);
+    }
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [SEC.11 / FW.30] LORENZ SEED LOADING + COLD-START DERIVATION TESTS
+ * [SEC.11 / FW.30] COLD-START DERIVATION TESTS
  * ════════════════════════════════════════════════════════════════════ */
-
-static const uint32_t _test_provisioned_seed[8] = {
-    0x01020304, 0x05060708, 0x090A0B0C, 0x0D0E0F10,
-    0x11121314, 0x15161718, 0x191A1B1C, 0x1D1E1F20
-};
-
-TEST(test_load_seed_provisioned_success) {
-    _mock_flash_seed_reset();
-    lorenz_seed_valid = 0;
-    memset(lorenz_seed, 0, sizeof(lorenz_seed));
-
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, _test_provisioned_seed);
-    Load_Lorenz_Seed();
-
-    ASSERT_EQ(lorenz_seed_valid, 1);
-    /* Verify first byte: word 0x01020304 → bytes [0x01, 0x02, 0x03, 0x04] */
-    ASSERT_EQ(lorenz_seed[0], 0x01);
-    ASSERT_EQ(lorenz_seed[1], 0x02);
-    ASSERT_EQ(lorenz_seed[2], 0x03);
-    ASSERT_EQ(lorenz_seed[3], 0x04);
-    /* Verify last byte: word 0x1D1E1F20 → bytes [..., 0x1D, 0x1E, 0x1F, 0x20] */
-    ASSERT_EQ(lorenz_seed[31], 0x20);
-}
-
-TEST(test_load_seed_unprovisioned_flash) {
-    _mock_flash_seed_reset();  /* all 0xFF */
-    lorenz_seed_valid = 1;  /* pre-set to verify it gets cleared */
-
-    Load_Lorenz_Seed();
-    ASSERT_EQ(lorenz_seed_valid, 0);
-}
-
-TEST(test_load_seed_wrong_magic) {
-    _mock_flash_seed_reset();
-    _mock_flash_seed_provision(0xDEADBEEF, _test_provisioned_seed);
-    lorenz_seed_valid = 1;
-
-    Load_Lorenz_Seed();
-    ASSERT_EQ(lorenz_seed_valid, 0);
-}
-
-TEST(test_load_seed_magic_present_but_all_zeros) {
-    _mock_flash_seed_reset();
-    uint32_t zero_seed[8] = {0};
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, zero_seed);
-    lorenz_seed_valid = 1;
-
-    Load_Lorenz_Seed();
-    ASSERT_EQ(lorenz_seed_valid, 0);
-}
-
-TEST(test_load_seed_magic_value_correct) {
-    /* Verify FLASH_SEED_MAGIC = "LSED" = 0x4C534544 */
-    ASSERT_EQ(FLASH_SEED_MAGIC, 0x4C534544UL);
-}
-
-TEST(test_load_seed_does_not_call_error_handler) {
-    /* Unlike AES key, missing seed is non-fatal */
-    _mock_flash_seed_reset();
-    _mock_error_handler_reset();
-
-    Load_Lorenz_Seed();
-    ASSERT_EQ(_mock_error_handler_called, 0);
-    ASSERT_EQ(lorenz_seed_valid, 0);
-}
 
 TEST(test_cold_start_state_in_unit_band) {
     /* With a valid seed, cold-start produces (x,y,z) ∈ [-1, +1] */
-    _mock_flash_seed_reset();
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, _test_provisioned_seed);
-    Load_Lorenz_Seed();
-    ASSERT_EQ(lorenz_seed_valid, 1);
+    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_124(FLASH_SEED_ADDR), FLASH_SEED_MAGIC, lorenz_seed, FLASH_SEED_WORDS), 1);
 
     float x0 = 0.0f, y0 = 0.0f, z0 = 0.0f;
     Derive_Cold_Start_State(&x0, &y0, &z0);
@@ -2293,9 +2030,7 @@ TEST(test_cold_start_state_in_unit_band) {
 
 TEST(test_cold_start_state_deterministic) {
     /* Same seed + same date → identical output */
-    _mock_flash_seed_reset();
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, _test_provisioned_seed);
-    Load_Lorenz_Seed();
+    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_124(FLASH_SEED_ADDR), FLASH_SEED_MAGIC, lorenz_seed, FLASH_SEED_WORDS), 1);
 
     float x1, y1, z1, x2, y2, z2;
     Derive_Cold_Start_State(&x1, &y1, &z1);
@@ -2306,9 +2041,7 @@ TEST(test_cold_start_state_deterministic) {
 
 TEST(test_cold_start_state_changes_with_date) {
     /* Different dates → different coordinates */
-    _mock_flash_seed_reset();
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, _test_provisioned_seed);
-    Load_Lorenz_Seed();
+    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_124(FLASH_SEED_ADDR), FLASH_SEED_MAGIC, lorenz_seed, FLASH_SEED_WORDS), 1);
 
     _mock_rtc_date = 2;  /* May 2 */
     _mock_rtc_month = 5;
@@ -2330,16 +2063,10 @@ TEST(test_cold_start_state_changes_with_seed) {
     /* Different seeds → different coordinates */
     float x1, y1, z1, x2, y2, z2;
 
-    _mock_flash_seed_reset();
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, _test_provisioned_seed);
-    Load_Lorenz_Seed();
+    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_124(FLASH_SEED_ADDR), FLASH_SEED_MAGIC, lorenz_seed, FLASH_SEED_WORDS), 1);
     Derive_Cold_Start_State(&x1, &y1, &z1);
 
-    uint32_t other_seed[8] = {0xFF112233, 0xEE445566, 0xDD778899, 0xCCAABBCC,
-                              0xBBDDEEFF, 0xAA001122, 0x99334455, 0x88667788};
-    _mock_flash_seed_reset();
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, other_seed);
-    Load_Lorenz_Seed();
+    lorenz_seed[0] ^= 0xFF;
     Derive_Cold_Start_State(&x2, &y2, &z2);
 
     ASSERT_TRUE(x1 != x2 || y1 != y2 || z1 != z2);
@@ -2366,9 +2093,7 @@ TEST(test_epoch_day_from_unix_boundaries) {
  * походить з UTC (точний збіг з backend-кандидатами today/yesterday), а не
  * з RTC-календаря. Старий код обіцяв це коментарем, але ігнорував unix_ts. */
 TEST(test_cold_start_prefers_beacon_unix_ts_over_rtc) {
-    _mock_flash_seed_reset();
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, _test_provisioned_seed);
-    Load_Lorenz_Seed();
+    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_124(FLASH_SEED_ADDR), FLASH_SEED_MAGIC, lorenz_seed, FLASH_SEED_WORDS), 1);
 
     /* RTC-фолбек (unix_ts = 0): мок-дата 2026-05-02 */
     soldier_unix_ts = 0;
@@ -4018,63 +3743,33 @@ TEST(test_fw29pack_arch21_tamper_after_brownout_decodes_correctly) {
  * [ARCH.27] Node Role Differentiation у Flash
  * ════════════════════════════════════════════════════════════════════
  */
-#define ARCH27_FLASH_ROLE_ADDR     ((uintptr_t)_mock_flash_role_region)
-#define ROLE_SOLDIER_MAGIC         0x534F4C44UL  /* "SOLD" */
-#define ROLE_PROVISIONER_MAGIC     0x50524F56UL  /* "PROV" */
-#define ROLE_SOLDIER               0
-#define ROLE_PROVISIONER           1
-
-static uint32_t _mock_flash_role_region[1] = {0xFFFFFFFFu};
-static volatile uint8_t test_g_node_role = ROLE_SOLDIER;
-
-/* Mirror of Load_Node_Role from soldier/main.c. */
-static void Test_Load_Node_Role(void) {
-    const uint32_t *flash_ptr = (const uint32_t *)ARCH27_FLASH_ROLE_ADDR;
-    uint32_t role_word = flash_ptr[0];
-    if (role_word == ROLE_PROVISIONER_MAGIC) {
-        test_g_node_role = ROLE_PROVISIONER;
-    } else if (role_word == ROLE_SOLDIER_MAGIC) {
-        test_g_node_role = ROLE_SOLDIER;
-    } else {
-        test_g_node_role = ROLE_SOLDIER;  /* Безпечний дефолт */
-    }
-}
-
+/* Flash_Node_Role — справжній вирок (flash_keys.h); слова — ті, що стоять у слоті. */
 TEST(test_arch27_role_soldier_magic_loads_soldier) {
-    _mock_flash_role_region[0] = ROLE_SOLDIER_MAGIC;
-    test_g_node_role = 0xFF;  /* sentinel */
-    Test_Load_Node_Role();
-    ASSERT_EQ(test_g_node_role, ROLE_SOLDIER);
+    ASSERT_EQ(ROLE_SOLDIER_MAGIC, 0x534F4C44u);                  /* "SOLD" */
+    ASSERT_EQ(Flash_Node_Role(0x534F4C44u), ROLE_SOLDIER);
 }
 
 TEST(test_arch27_role_provisioner_magic_loads_provisioner) {
-    _mock_flash_role_region[0] = ROLE_PROVISIONER_MAGIC;
-    test_g_node_role = 0xFF;
-    Test_Load_Node_Role();
-    ASSERT_EQ(test_g_node_role, ROLE_PROVISIONER);
+    ASSERT_EQ(Flash_Node_Role(0x50524F56u), ROLE_PROVISIONER);   /* "PROV" */
 }
 
 TEST(test_arch27_role_unprovisioned_falls_back_to_soldier) {
-    /* Flash erased state = 0xFFFFFFFF; вузол повинен працювати як Солдат. */
-    _mock_flash_role_region[0] = 0xFFFFFFFFu;
-    test_g_node_role = ROLE_PROVISIONER;  /* поплутати */
-    Test_Load_Node_Role();
-    ASSERT_EQ(test_g_node_role, ROLE_SOLDIER);
+    ASSERT_EQ(Flash_Node_Role(0xFFFFFFFFu), ROLE_SOLDIER);       /* стертий слот */
 }
 
 TEST(test_arch27_role_zero_flash_falls_back_to_soldier) {
-    /* Програмний erase часто дає 0x00000000 — теж невалідне magic. */
-    _mock_flash_role_region[0] = 0x00000000u;
-    test_g_node_role = ROLE_PROVISIONER;
-    Test_Load_Node_Role();
-    ASSERT_EQ(test_g_node_role, ROLE_SOLDIER);
+    ASSERT_EQ(Flash_Node_Role(0x00000000u), ROLE_SOLDIER);
 }
 
 TEST(test_arch27_role_corrupted_magic_falls_back_to_soldier) {
-    /* Бітові помилки в Flash — теж не повинні підняти Provisioner-роль. */
-    _mock_flash_role_region[0] = 0x534F4C45u;  /* "SOLE" замість "SOLD" */
-    Test_Load_Node_Role();
-    ASSERT_EQ(test_g_node_role, ROLE_SOLDIER);
+    ASSERT_EQ(Flash_Node_Role(0x534F4C45u), ROLE_SOLDIER);       /* "SOLE" замість "SOLD" */
+    for (int bit = 0; bit < 32; bit++)
+        ASSERT_EQ(Flash_Node_Role(ROLE_PROVISIONER_MAGIC ^ (1u << bit)), ROLE_SOLDIER);
+}
+
+/* Слот ролі — одразу за K_seed; завод його не пише, тож у транскрипті там кінчаються слова. */
+TEST(test_arch27_role_slot_follows_the_seed) {
+    ASSERT_EQ((FLASH_ROLE_ADDR - FLASH_KEY_ADDR) / 4u, sizeof(factory_page_124) / 4u);
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -5514,24 +5209,15 @@ int main(void)
     RUN(test_load_key_magic_present_key_all_zeros_error);
     RUN(test_load_key_wrong_magic_error);
     RUN(test_load_key_partial_key_accepted);
-    RUN(test_load_key_preserves_all_4_words);  /* post-ARCH.42: AES-128 LoRa = 4 words */
-    RUN(test_load_key_magic_value_correct);
-    RUN(test_load_key_second_load_overwrites);
 
     printf("\n  [FW.2 (в)] Cluster Broadcast Key (KEYB) Loading:\n");
     RUN(test_load_bcast_provisioned_success);
-    RUN(test_load_bcast_unprovisioned_falls_back_to_session);
-    RUN(test_load_bcast_wrong_magic_falls_back);
-    RUN(test_load_bcast_zero_key_falls_back);
-    RUN(test_load_bcast_magic_value_correct);
+    RUN(test_load_bcast_empty_slot_falls_back_to_session);
+    RUN(test_factory_page_125_opens_with_the_seal_key);
 
     printf("\n  Flash-Based Lorenz Seed Loading (SEC.11 / FW.30):\n");
     RUN(test_load_seed_provisioned_success);
-    RUN(test_load_seed_unprovisioned_flash);
-    RUN(test_load_seed_wrong_magic);
-    RUN(test_load_seed_magic_present_but_all_zeros);
-    RUN(test_load_seed_magic_value_correct);
-    RUN(test_load_seed_does_not_call_error_handler);
+    RUN(test_load_seed_empty_slot_leaves_the_seed_alone);
 
     printf("\n  Cold-Start Lorenz Derivation (SEC.11 / FW.30):\n");
     RUN(test_cold_start_state_in_unit_band);
@@ -5674,6 +5360,7 @@ int main(void)
     RUN(test_arch27_role_unprovisioned_falls_back_to_soldier);
     RUN(test_arch27_role_zero_flash_falls_back_to_soldier);
     RUN(test_arch27_role_corrupted_magic_falls_back_to_soldier);
+    RUN(test_arch27_role_slot_follows_the_seed);
 
     printf("\n  Beacon Authoritativeness Flag (FW.20-S2):\n");
     RUN(test_fw20s2_authoritative_beacon_sets_flag);

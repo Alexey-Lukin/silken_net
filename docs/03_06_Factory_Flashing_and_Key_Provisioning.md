@@ -356,104 +356,25 @@ OpenSSL::KDF.hkdf(master_key, salt: device_uid.to_s, info: COAP_HKDF_INFO,
 
 ### Firmware — зчитування ключа з Protected Flash Sector (AES-128 LoRa)
 
-```c
-// firmware/soldier/main.c — post-ARCH.42 (4 words замість 8):
+Розкладка слотів обох вузлів, магії й читач — `firmware/common/flash_keys.h`: один код на обидва `main.c` і host-тести, а `main.c` лишає собі тіла `Load_*` — котрий слот і що робити з порожнім. Порожній — це стерта сторінка, чужа магія (сирий чіп або зсув на сусідній слот) чи самі нулі (провіжн, що обірвався).
 
-// Flash Protected Key Sector (0x0803E000 — 4 KB, protected via WRPROT option bytes)
-#define FLASH_KEY_ADDR   0x0803E000UL
-#define FLASH_KEY_WORDS  4                // 4 × uint32_t = 16 bytes (AES-128)
-#define FLASH_KEY_MAGIC       0x4B45594CUL     // "KEYL" — LoRa key
-
-uint32_t aes_key[FLASH_KEY_WORDS] = {0};
-
-void Load_AES_Key(void)
-{
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_KEY_ADDR;
-    // 1. Magic check (захист від unprovisioned chip)
-    if (flash_ptr[0] != FLASH_KEY_MAGIC) {
-        Error_Handler();   // infinite reset loop (захист від випуску партії без provisioning)
-    }
-    // 2. Non-zero check
-    uint32_t key_sum = 0;
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) key_sum |= flash_ptr[1 + i];
-    if (key_sum == 0) { Error_Handler(); }
-    // 3. Copy into RAM mirror
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        aes_key[i] = flash_ptr[1 + i];
-    }
-}
-
-// MX_CRYP_Init() then sets: hcryp.Init.KeySize = CRYP_KEYSIZE_128B; pKey — the Queen: aes_key, the Soldier: bcast_key (03_05 §3.1)
-```
+`Load_AES_Key()` на порожньому слоті кличе `Error_Handler()`, і плата скидається без кінця: партію без провіжну не випустити. Далі `MX_CRYP_Init()` ставить `KeySize = CRYP_KEYSIZE_128B`, а `pKey` — у Королеви `aes_key`, у Солдата `bcast_key` ([`03_05 §3.1`](03_05_Hardware_Symmetric_Crypto_and_Security)). Порядок на старті й тіла `Load_*` тримають піни цілей `soldier` і `queen`, а читача й розкладку — ті самі слова, які пише конвеєр: `command_builder_spec` ⟷ `test_soldier_logic.c` · `test_queen_logic.c` · `test_ota_seal.c`.
 
 ### [FW.30] Lorenz K_seed — зчитування з Protected Flash Sector
 
-K_seed зберігається одразу після AES ключа у тій самій Protected Flash сторінці:
-
-```c
-// firmware/soldier/main.c — [SEC.11 / FW.30]:
-
-// Flash layout (post-ARCH.42 — AES-128 LoRa key only):
-//   [LORA_KEY_MAGIC:4][AES_KEY:16] | [SEED_MAGIC:4][K_SEED:32]
-//   ^FLASH_KEY_ADDR        ^FLASH_SEED_ADDR
-// (Gateway-only Queen також має окрему пару [COAP_MAGIC:4][COAP_KEY:32] у наступному slot)
-#define FLASH_SEED_ADDR   (FLASH_KEY_ADDR + 20)  // 0x0803E014 (4 magic + 16 key = 20)
-#define FLASH_SEED_WORDS  8                        // 8 × uint32_t = 32 bytes
-#define FLASH_SEED_MAGIC  0x4C534544UL             // "LSED" — Lorenz Seed
-
-uint8_t lorenz_seed[32] = {0};
-uint8_t lorenz_seed_valid = 0;
-
-void Load_Lorenz_Seed(void)
-{
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_SEED_ADDR;
-    if (flash_ptr[0] != FLASH_SEED_MAGIC) { lorenz_seed_valid = 0; return; }
-    uint32_t seed_or = 0;
-    for (int i = 0; i < FLASH_SEED_WORDS; i++) seed_or |= flash_ptr[1 + i];
-    if (seed_or == 0) { lorenz_seed_valid = 0; return; }
-    for (int i = 0; i < FLASH_SEED_WORDS; i++) {
-        uint32_t word = flash_ptr[1 + i];
-        lorenz_seed[i*4+0] = (uint8_t)(word >> 24);
-        lorenz_seed[i*4+1] = (uint8_t)(word >> 16);
-        lorenz_seed[i*4+2] = (uint8_t)(word >>  8);
-        lorenz_seed[i*4+3] = (uint8_t)(word & 0xFF);
-    }
-    lorenz_seed_valid = 1;
-}
-```
+K_seed зберігається одразу після AES ключа у тій самій Protected Flash сторінці (`FLASH_SEED_ADDR` = `0x0803E014`, магія `"LSED"`, 32 байти); читає його `Load_Lorenz_Seed()` Солдата, лише в ECB-збірці (FW.66 (Б) · S5).
 
 > **Відмінності від Load_AES_Key():** (1) відсутність K_seed не є фатальною — `Error_Handler()` НЕ викликається (warm continuation через RTC — за кодом; на кремнії не ганялось); (2) big-endian byte order для сумісності з HMAC-SHA256; (3) magic marker `"LSED"` відрізняється від `"KEYL"` для захисту від помилкового cross-read.
 
 ### [ARCH.27] Node Role — окремий Flash slot після K_seed (2026-05-03)
 
-`g_node_role` персистується у тому ж Protected Flash Sector одразу після K_seed — **без створення нового сектора**:
-
-```c
-// Flash layout (post-ARCH.42): [LORA_KEY_MAGIC:4][AES_KEY:16] | [SEED_MAGIC:4][K_SEED:32] | [ROLE:4]
-//   ^FLASH_KEY_ADDR (0x0803E000)  ^FLASH_SEED_ADDR (+20 = 0x0803E014)  ^FLASH_ROLE_ADDR (+56 = 0x0803E038)
-#define FLASH_ROLE_ADDR        (FLASH_KEY_ADDR + 56)   // 0x0803E038 (20 + 4 magic + 32 seed = 56)
-#define ROLE_SOLDIER_MAGIC     0x534F4C44UL            // "SOLD"
-#define ROLE_PROVISIONER_MAGIC 0x50524F56UL            // "PROV"
-#define ROLE_SOLDIER           0
-#define ROLE_PROVISIONER       1
-
-volatile uint8_t g_node_role = ROLE_SOLDIER;  // безпечний дефолт
-
-void Load_Node_Role(void)
-{
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_ROLE_ADDR;
-    uint32_t role_word = flash_ptr[0];
-    if      (role_word == ROLE_PROVISIONER_MAGIC) g_node_role = ROLE_PROVISIONER;
-    else if (role_word == ROLE_SOLDIER_MAGIC)     g_node_role = ROLE_SOLDIER;
-    else                                          g_node_role = ROLE_SOLDIER; // fallback
-}
-```
+`g_node_role` персистується у тому ж Protected Flash Sector одразу після K_seed — **без створення нового сектора**: одне слово-магія на `FLASH_ROLE_ADDR` (`0x0803E038`). Вирок — `Flash_Node_Role` (`firmware/common/flash_keys.h`): `"PROV"` — Провідник, `"SOLD"` і все інше — Солдат.
 
 > **Чому fallback на Soldier:** більшість вузлів — звичайні датчики (Soldier=TX-only). Provisioner (TX+CAD) — еліта з надлишком енергії, яку factory pipeline мусить прошивати явно; ⚠️ сьогодні `CommandBuilder` `FLASH_ROLE_ADDR` не пише зовсім, тож кожен фабричний юніт вантажиться Солдатом через цей fallback (роль Провідника — ARCH.26); а re-flash конвеєром стирає й раніше записану роль — стор. 124 стирається перед записом ключів, тож роль пишуть уручну після кожного прогону, до WRP (процедура — [`03_05 §3.6`](03_05_Hardware_Symmetric_Crypto_and_Security), RUNBOOK §1). Корупція/erase Flash (`0xFFFFFFFF` unprovisioned, `0x00000000` erased, бітові помилки) → безпечний дефолт без CAD-режиму, який спалив би слабкого Солдата енерго-голодним радіо.
 
 > **Споживачі прапорця:** ARCH.26 L3 (CAD-нюх Провідника; ретрансляція — mesh-вісь ARCH.43), повний FW.20-S2 (mesh time-sync relay) — без додаткової логіки в `HardwareKeyService`/backend; це чистий firmware-flag. Backend не повинен довіряти claimed role з пакету (TX-сторона може брехати) — `g_node_role` локально визначає поведінку, серверна сторона вирішує доверу через ECC підпис при provisioning.
 
-> **5 host-тестів** у `test_soldier_logic.c`: SOLD / PROV / unprovisioned 0xFFFFFFFF / zero / corrupted magic → all fallback paths.
+> **Host-тести** `test_arch27_*` у `test_soldier_logic.c`: SOLD / PROV / unprovisioned 0xFFFFFFFF / zero / corrupted magic → all fallback paths.
 
 ### Захист Flash Key Sector (WRPROT)
 
@@ -783,14 +704,14 @@ Ota_Seal_Try_Finalize(buf, bytes_received, chunks_received, total_chunks,
 Рев'ю застосування в рамці атакувальника (KEYB відомий, дамп вузла, захоплена Королева; модель асемблера Солдата, ~268 тис. ворожих кадрів) **непідписаного запису не знайшло**: перевірка й запис у Flash беруть той самий `ota_buffer`/`data_len`, той самий `received_ota_version` годує і свіжість, і commit, а довжина підписаного повідомлення прив'язує `data_len` до total. Знайшло інше:
 - 🔴 **Доставка — стелі, ширші за FW.23** ([`FW.67`](00_07_Action_Plan_Tracker), ⚖️ founder 2026-10-06). Стель ЧОТИРИ, з різними порогами: покриття перезапиту `0x55` — 72 чанки (`OTA_REQ_BITMAP_MAX_BYTES × 8`; тіло ≤ 788 Б — у рої чанк із індексом ≥ 72, пропущений першим проходом, не добирається) · `ota_buffer` — 93 чанки ≈ 1 019 Б · Flash-слот — одна сторінка, 2 040 Б (ще 8 — контрольне слово, SEC.20) · RAM-стан збирання (як він переживе Standby, вирішує ⚖️ RAM-стану [`FW.54`](00_07_Action_Plan_Tracker)). Гейт диспетчера відмовляє кампанії понад стелі Королеви, `ota_buffer` і бітмапи перезапиту ДО burn (третю — з 2026-10-11, `SOLDIER_REREQUEST_MAX_CHUNKS`). ⚖️ Місткість не піднімали до реалізації гілки (Б), бо після неї пристроєвий контракт тоншає, і правило таке: контракт, що перетне стелю, піднімає її тією ж ревізією — від нижчої: сторінкування перезапиту `0x55` обабіч · `ota_buffer` ↑ · друга Flash-сторінка (сусідню звірити з freeze-контрактом [`03_01 §2.3`](03_01_Firmware_Lifecycle_and_DMA)). ⊕ **Виміряно 2026-10-11 (FW.66 S4):** контракт CCM-ери — 740 Б, 68 LoRa-чанків — не перетинає жодної, тож підйому не було; пін `deployment_dispatcher_service_spec` («fits the real CCM-era contract…») пакує справжній `ccm_bytecode.h` і червоніє, щойно контракт виросте понад бітмапу перезапиту. ⊕ **2026-12-24 — буфер Королеви окремої стелі не дає:** він виведений з найнижчої (`OTA_MAX_CHUNKS` = 2 CoAP-чанки, `_Static_assert` у `queen/ota_window.h`), тож ревізія, що підніме перезапит понад 93 чанки, мусить підняти і його — інакше не збереться. Контракт ECB-ери (3 019 Б) OTA не доставляється й не буде — ECB-ланцюг зноситься після фліпу. Недобраний трейлер Солдат перепитує зойком `0x55`, а Королева віддає борг рефлекс-пострілом на наступні кадри того ж дерева (механізм і присуди — [`03_02 §5.1.3`](03_02_Queen_Gateway_Firmware)); живий рій — стенд, [`FW.68`](00_07_Action_Plan_Tracker).
 - **Печатка прив'язує кластер, версію й total — і більше нічого.** Ні canary-когорти, ні `target_hardware_type`/`tree_family` (диспетчер Rails такої прошивки не розгортає — [`04_02`](04_02_Business_Logic_and_Services)), ні ери дроту (її звіряє лише диспетчер Rails із пульсом Королеви, ⚖️ FW.66 S4 — Солдат перевіряє тільки магію `RITE`), ні строку, ні відкликання: власник KEYB чи захоплена Королева може доставити будь-яку перехоплену справжню кампанію свого кластера з версією вище за приплив вузла — зокрема відкликану чи canary-only — на будь-якого Солдата кластера.
-- **Малопорядковий публічний ключ приймає будь-яку печатку** (перевірка Monocypher кофакторна), а `Ota_Seal_Pubkey_From_Words` відкидає лише нульовий. Шлях туди — лише запис сторінки 125, а хто її пише, той і так ставить свій ключ; HKDF-ключ бекенду малопорядковим не буває.
+- **Малопорядковий публічний ключ приймає будь-яку печатку** (перевірка Monocypher кофакторна), а читач слота (`firmware/common/flash_keys.h`) відкидає лише нульовий. Шлях туди — лише запис сторінки 125, а хто її пише, той і так ставить свій ключ; HKDF-ключ бекенду малопорядковим не буває.
 - **Тегу типу в підписаному нема:** OTA моделі (`TinyMlModel`), якщо її колись збудують, запечатала б модель тим самим ключем, з id іншої таблиці як версією, — будуючи цей шлях, додай тег типу.
 - Атакувальник може змусити щонайбільше одну перевірку на 8 пробуджень Солдата (1 чанк тіла + 7 блоків із валідним CRC і `RITE`); вікно IWDG (~26 с, [`03_01`](03_01_Firmware_Lifecycle_and_DMA)) перевірку не обриває.
 
 ### Test Coverage — ✅
 - **Backend:** `ota_seal_key_service_spec` (формула HKDF, детермінізм, ізоляція кластерів, SEC.11, публічний ключ) · `ota_packager_service_spec` (золотий вектор, повторний `prepare` байт-у-байт, relabel/truncation/tamper, 7 блоків, маніфест) · `spec/integration/ota_firmware_flow_spec.rb` (трейлер → печатка → публічний ключ кластера приймає; підмінене тіло, чужа версія, обрізання, чужий кластер — ні)
 - **Firmware:** `test_ota_seal.c` (золотий вектор Ruby перевіряють прошивка, Monocypher і OpenSSL; кожен змінений вхід ламає перевірку; OpenSSL ≡ Monocypher у ключах і підписах; стрімінг ≡ `crypto_ed25519_check`) · `test_soldier_logic.c` (збирання трейлера, `Ota_Seal_Try_Finalize` APPLY·WAIT·REJECT) · `test_queen_logic.c` (реле 7 блоків, FW.52б воскресіння на сьомому)
-- **Шов фабрика → Flash → прошивка** — той самий золотий ключ з обох мов: деривація Ruby → слова фабрики → розпак `Ota_Seal_Pubkey_From_Words` (старшим байтом уперед, FW.30) → перевірка Ruby-печатки (`test_ota_seal.c` ⟷ `command_builder_spec`).
+- **Шов фабрика → Flash → прошивка** — той самий золотий ключ з обох мов: деривація Ruby → слова фабрики → розпак читачем слота `Flash_Key_Read_Bytes` (старшим байтом уперед, FW.30) → перевірка Ruby-печатки (`test_ota_seal.c` ⟷ `command_builder_spec`).
 - **Золотий вектор** (master `"silken-fw23-golden-master-key"`, кластер `"cluster-golden-1"`) — один на обидві мови: міняєш формат повідомлення чи деривацію → перегенеровуєш у ОБОХ (`ota_packager_service_spec` ⟷ `test_ota_seal.c`). Мутаційно перевірено (2026-10-06): прибраний `version_id` у підписаному (Ruby) і нехешований суфікс (C) — обидва червоні.
 
 > **Cross-ref:** FW.1 (HKDF master-key), FW.2 (CCM MIC телеметрії — паралельний concept), SEC.20 (anti-rollback), [`03_05 §6`](03_05_Hardware_Symmetric_Crypto_and_Security) «Queen → Soldier (OTA LoRa)», [`03_01 §4.5а`](03_01_Firmware_Lifecycle_and_DMA) опкод `0x9B`.

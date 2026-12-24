@@ -62,6 +62,7 @@
 // [FW.60] Токен CMD-конверта = ОСТАННЄ поле; локатор pure, host-тестований.
 #include "cmd_token.h"
 #include "queen_uid.h"   // [SEC.3] ім'я Королеви зі стор. 127 — читач, який кличе й host-тест
+#include "../common/flash_keys.h"   // [FW.1 · ARCH.42 · L1 QATT] слоти її ключів у Protected Flash і їхній читач (One-Home із Солдатом)
 #include "queen_time.h"  // [FW.20 · FW.46] UTC: мітка сервера + власний такт, доки мітка свіжа; аптайм у хвилинах
 // [L1 QATT] Розкладка підписаного батч-конверта (pure, host-tested) — 03_05 §2.2
 #include "../common/queen_attest.h"
@@ -191,36 +192,6 @@
 #define TDMA_SLOT_COUNT            4u    // фазові групи uplink'ів (FW.27-A)
 #define TDMA_PHASE_4S              0u    // зсув сітки (розводити кластери)
 
-// [FW.1] Flash-based AES key provisioning — per-device unique key via HKDF.
-// Factory Flashing writes device_key to protected Flash sector 0x0803E000
-// via SWD (STM32CubeProgrammer). Key is derived from master_key via HKDF-SHA256
-// on the backend (HardwareKeyService.derive_device_key).
-// See docs/03_06 §2 for full protocol design.
-// [ARCH.42 Variant B, 2026-05-23] Two protected Flash slots: LoRa AES-128 key
-// (per-Soldier lookup) + CoAP AES-256 key (Queen↔Rails magistral).
-//   FLASH_KEY_ADDR     → LoRa AES-128 key (16 bytes, magic "KEYL")
-//   FLASH_COAP_KEY_ADDR → CoAP AES-256 key (32 bytes, magic "KEYC") — slot after K_seed
-// Узгоджено з SE050 Secure Element (03_05 §3.7): Slot 0 (AES-128 LoRa), Queen Protected Flash
-// (AES-256 CoAP — без SE constraint, бо CoAP канал не проходить через SE).
-#define FLASH_KEY_ADDR            0x0803E000UL  // Protected Flash sector for LoRa AES-128 key
-#define FLASH_KEY_WORDS           4             // 4 × uint32_t = 16 bytes = 128 bits (ARCH.42)
-#define FLASH_KEY_MAGIC           0x4B45594CUL  // "KEYL" — LoRa key magic (post-ARCH.42; was "SKEY")
-
-// [ARCH.42] Окремий CoAP AES-256 key — завантажується Load_CoAP_Key() при boot
-// з цього Protected Flash slot ([KEYC][32B], який пише CommandBuilder бекенду).
-// М'який fallback: dev/sim без KEYC лишаються з нулями (не Error_Handler, на
-// відміну від LoRa-ключа; виявлення — бекенд decrypt-метрика).
-#define FLASH_COAP_KEY_ADDR       0x0803E040UL  // [KEYC][aes_coap:32] — дзеркало CommandBuilder FLASH_COAP_KEY_ADDR
-#define FLASH_COAP_KEY_WORDS      8             // 8 × uint32_t = 32 bytes = 256 bits CoAP
-#define FLASH_COAP_KEY_MAGIC      0x4B455943UL  // "KEYC" — CoAP key magic
-
-// [L1 QATT] Ed25519-сім'я голосу Королеви — слот одразу після KEYC-блоку (4+32).
-// Сім'я ГЕНЕРУЄТЬСЯ на фабричному хості (SecureRandom), НЕ HKDF-від-master:
-// бекенд НЕ МОЖЕ її вивести — інакше backend-compromise підробляв би підпис,
-// і рунг L1 не захищав би від того, від чого заявлений (канон: 05_02 ladder).
-#define FLASH_ED25519_SEED_ADDR   0x0803E064UL  // [EDSK][seed:32]
-#define FLASH_ED25519_SEED_WORDS  8             // 8 × uint32_t = 32 bytes seed
-#define FLASH_ED25519_SEED_MAGIC  0x4544534BUL  // "EDSK" — Ed25519 seed magic
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -2479,98 +2450,30 @@ static void Queen_Poll_Downlink(void)
 }
 
 // =========================================================================
-// [FW.1 + ARCH.42 Variant B, 2026-05-23] ЗАВАНТАЖЕННЯ LoRa AES-128 КЛЮЧА
-// З PROTECTED FLASH SECTOR
+// ЗАВАНТАЖЕННЯ КЛЮЧІВ З PROTECTED FLASH — розкладка слотів і читач: ../common/flash_keys.h
 // =========================================================================
-// Формат Flash-регіону на FLASH_KEY_ADDR (0x0803E000) — post-ARCH.42:
-//   [0] FLASH_KEY_MAGIC (0x4B45594C = "KEYL") — маркер LoRa-ключа
-//   [1..4] aes_key[0..3] — 4 × uint32_t = 128 bits LoRa AES-128 key
-// Загальний розмір регіону = 4 + 16 = 20 байт (було 4 + 32 = 36 для AES-256).
-// CoAP AES-256 ключ для Queen↔Rails — окремий FLASH_COAP_KEY_ADDR slot (Load_CoAP_Key @boot).
-//
-// Якщо magic відсутній або ключ нульовий — пристрій не provisioned,
-// Error_Handler() викликає software reset. Пристрій не може працювати
-// без валідного ключа (BLOCKER-1 mitigation).
-//
-// Записується при Factory Flashing через SWD — factory:execute: `-e` сторінки
-//   ключів + `-w32` цілими doubleword-ами (docs/03_06 §2, STEP 2 d).
-// Ключ деривується на backend: HKDF-SHA256(master_key, device_uid, "silken-aes-128-lora-key") [post-ARCH.42]
-// Див. docs/03_06 §2 для повного протоколу.
+// [FW.1 + ARCH.42] Її LoRa-ключ (KEYL-слот зі значенням KEYB). Без нього пристрій не працює: порожній
+// слот — software reset (BLOCKER-1 mitigation). Пише його завод (factory:execute) — docs/03_06 §2.
 static void Load_AES_Key(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_KEY_ADDR;
-
-    // 1. Перевірка magic marker — чи ключ записаний при provisioning
-    if (flash_ptr[0] != FLASH_KEY_MAGIC) {
-        // Flash не provisioned (0xFFFFFFFF або стертий).
-        // Пристрій не може шифрувати/дешифрувати без ключа.
-        Error_Handler();
-        return;  // unreachable (Error_Handler resets), але для static analysis
-    }
-
-    // 2. Перевірка що ключ не нульовий (magic є, але ключ порожній — corrupted provisioning)
-    uint32_t key_or = 0;
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        key_or |= flash_ptr[1 + i];
-    }
-    if (key_or == 0) {
-        // Magic записано, але ключ = 0x00...00 — невалідний стан
-        Error_Handler();
-        return;
-    }
-
-    // 3. Копіюємо ключ з Flash у RAM (aes_key використовується MX_CRYP_Init)
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        aes_key[i] = flash_ptr[1 + i];
-    }
+    if (!Flash_Key_Read((const uint32_t *)FLASH_KEY_ADDR, FLASH_KEY_MAGIC, aes_key, FLASH_KEY_WORDS)) Error_Handler();
 }
 
-// =========================================================================
-// [ARCH.42 — закриває давній TODO] ЗАВАНТАЖЕННЯ CoAP AES-256 КЛЮЧА
-// =========================================================================
-// CommandBuilder (бекенд) ВЖЕ пише [KEYC][32B] на FLASH_COAP_KEY_ADDR для
-// шлюзів — а прошивка досі не читала: coap_key лишався нулями, і жоден
-// батч фабрично прошитої Королеви бекенд не зміг би розшифрувати.
-// М'який fallback (НЕ Error_Handler, на відміну від LoRa-ключа): dev/sim
-// плати без KEYC живуть як раніше; виявлення — бекендова decrypt-метрика.
+// [ARCH.42] CoAP AES-256 (KEYC). М'який fallback (НЕ Error_Handler, на відміну від LoRa-ключа): порожній
+// слот лишає нулі, dev/sim-плати без KEYC живуть як раніше; виявлення — бекендова decrypt-метрика.
 static void Load_CoAP_Key(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_COAP_KEY_ADDR;
-    if (flash_ptr[0] != FLASH_COAP_KEY_MAGIC) return;  // не прошито — нулі лишаються
-    uint32_t key_or = 0;
-    for (int i = 0; i < FLASH_COAP_KEY_WORDS; i++) key_or |= flash_ptr[1 + i];
-    if (key_or == 0) return;                           // битий provisioning
-    for (int i = 0; i < FLASH_COAP_KEY_WORDS; i++) coap_key[i] = flash_ptr[1 + i];
+    (void)Flash_Key_Read((const uint32_t *)FLASH_COAP_KEY_ADDR, FLASH_COAP_KEY_MAGIC, coap_key, FLASH_COAP_KEY_WORDS);
 }
 
-// =========================================================================
-// [L1 QATT] ЗАВАНТАЖЕННЯ Ed25519-СІМ'Ї ГОЛОСУ КОРОЛЕВИ
-// =========================================================================
-// [EDSK][seed:32] @ FLASH_ED25519_SEED_ADDR. Word→BE-байти РІВНО як
-// Load_Lorenz_Seed (FW.30-конвенція): CommandBuilder пише hex-слова через
-// `-w32`, тож на LE Cortex-M4 наївний memcpy перевернув би кожне слово —
-// і деривований pubkey не зійшовся б із зареєстрованим на бекенді.
-// crypto_ed25519_key_pair ВИТИРАЄ seed-копію (контракт Monocypher) —
-// Flash недоторканий. Magic відсутній → ready = 0 → Flush шле
-// legacy-формат: старий флот не ламається ні на байт.
+// [L1 QATT] Ed25519-сім'я голосу Королеви (EDSK). crypto_ed25519_key_pair ВИТИРАЄ seed-копію (контракт
+// Monocypher) — Flash недоторканий. Порожній слот → ready = 0 → Flush шле legacy-формат: старий флот не
+// ламається ні на байт.
 static void Load_Ed25519_Seed(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_ED25519_SEED_ADDR;
-    if (flash_ptr[0] != FLASH_ED25519_SEED_MAGIC) return;
-
-    uint32_t seed_or = 0;
-    for (int i = 0; i < FLASH_ED25519_SEED_WORDS; i++) seed_or |= flash_ptr[1 + i];
-    if (seed_or == 0) return;                          // битий provisioning
-
     uint8_t seed[32];
-    for (int i = 0; i < FLASH_ED25519_SEED_WORDS; i++) {
-        uint32_t word = flash_ptr[1 + i];
-        seed[i * 4 + 0] = (uint8_t)(word >> 24);
-        seed[i * 4 + 1] = (uint8_t)(word >> 16);
-        seed[i * 4 + 2] = (uint8_t)(word >> 8);
-        seed[i * 4 + 3] = (uint8_t)(word & 0xFFu);
-    }
-
+    if (!Flash_Key_Read_Bytes((const uint32_t *)FLASH_ED25519_SEED_ADDR, FLASH_ED25519_SEED_MAGIC,
+                              seed, FLASH_ED25519_SEED_WORDS)) return;
     crypto_ed25519_key_pair(ed25519_secret, ed25519_pub, seed);  // seed wiped тут
     ed25519_ready = 1;
 }

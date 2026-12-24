@@ -38,6 +38,7 @@ volatile int g_sym_selftest_failed = -1;  // читати через SWD: 0 = PA
 #include "../common/lorenz_seed.h"
 #include "../common/ttl_byte.h"   // [FW.18b] бітфілд байта 11: [thr_invalid:5|TTL:3]
 #include "did_derive.h"           // [FW.54 Вісь 2] DID = f(UID), recompute на boot
+#include "../common/flash_keys.h" // [FW.1 · SEC.11 · FW.2 (в) · ARCH.27] слоти ключів Protected Flash і їхній читач (One-Home з Королевою й host-тестами)
 #include "../common/adc_convert.h" // [FW.50] VREFINT-калібровані мВ (One-Home з host-тестами)
 // [FW.50] Каліброванку VREFINT на WL знято при Vref+ = 3.3 В: рівність із вендорською
 // константою тримає компілятор, бо 3.0 В інших родин занижувало б кожен відлік на ~9 %.
@@ -139,80 +140,6 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
 #define PANIC_COUNTER_PAD_HI      14          // panic_payload[14] = counter MSB
 #define PANIC_COUNTER_PAD_LO      15          // panic_payload[15] = counter LSB
 
-// [FW.1 + ARCH.42 Variant B, 2026-05-23] Flash-based LoRa AES-128 key provisioning.
-// Per-device unique key derived via HKDF-SHA256 on backend with info
-// "silken-aes-128-lora-key" (HardwareKeyService.derive_lora_key). 16 bytes
-// (4 × uint32_t). Узгоджено з SE050 Secure Element Slot 0 (AES-128 LoRa вибір,
-// не SE-constraint). See docs/03_05 §3.7 (SE), §3.1 + docs/03_06 §2 (HKDF protocol).
-//
-// Factory Flashing writes lora_key to protected Flash sector 0x0803E000 via SWD
-// (STM32CubeProgrammer). Magic marker "KEYL" guards against unprovisioned chips.
-#define FLASH_KEY_ADDR            0x0803E000UL  // Protected Flash sector for LoRa AES-128 key
-#define FLASH_KEY_WORDS           4             // 4 × uint32_t = 16 bytes = 128 bits (ARCH.42)
-#define FLASH_KEY_MAGIC           0x4B45594CUL  // "KEYL" — LoRa key magic (post-ARCH.42; was "SKEY")
-
-// [SEC.11 / FW.30] Flash-based Lorenz K_seed provisioning — per-device secret seed
-// for HKDF-derived (x₀,y₀,z₀) cold start. Stored in the same Protected Flash Sector
-// right after the AES key: [MAGIC:4][lora_key:16] | [SEED_MAGIC:4][seed[0]:4]...[seed[7]:4]
-// = 20 + 36 = 56 bytes total before role byte (post-ARCH.42 layout, was 4+32=36 for AES-256).
-// Factory Flashing writes K_seed via HardwareKeyService.provision (HKDF-SHA256).
-// See docs/03_06 §3 for full protocol design.
-#define FLASH_SEED_ADDR           (FLASH_KEY_ADDR + 20)  // After LoRa key (4 magic + 16 key = 20 bytes)
-#define FLASH_SEED_WORDS          8             // 8 × uint32_t = 32 bytes
-#define FLASH_SEED_MAGIC          0x4C534544UL  // "LSED" — Lorenz Seed magic marker
-// EPOCH_SECONDS видалено [FW.30]: epoch_day тепер рахує
-// lorenz_seed.h (SILKEN_EPOCH_SECONDS) — One-Home, без дубля константи.
-
-// ⚖️ [FW.23, founder 2026-10-05/06] ПУБЛІЧНИЙ Ed25519-ключ печатки OTA кластера. Окрема
-// Protected Flash сторінка 125 (0x0803E800, одразу після per-device key-сторінки 124),
-// бо ключ — per-КЛАСТЕР, тоді як LoRa AES-key — per-DEVICE: заміна стирає СВОЮ сторінку,
-// не чіпаючи per-device ключі. Сторінка 125 = канонічний «буфер росту key-блоку»
-// (03_01 §2.3). Factory Flashing пише публічний ключ пари, чий seed =
-// HKDF-SHA256(master, salt="cluster:<id>", info="silken-ota-ed25519-v1"); приватний
-// ключ вузла не покидає бекенд. Доти тут лежав симетричний K_ota (magic "KOTA"), і
-// витягнутий вузол підписував контракт для всього кластера; новий magic — версія
-// формату: стара прошивка не прочитає ключ як K_ota, нова — K_ota як ключ.
-// Якщо magic відсутній — ota_seal_pubkey_valid=0: вузол НЕ застосує жоден OTA (fail-
-// safe — без ключа нема як довести походження). НЕ Error_Handler() (телеметрія
-// й Lorenz працюють без нього). Канон: docs/03_06 §4.
-#define FLASH_OTA_KEY_ADDR        0x0803E800UL  // Сторінка 125 — за per-device key-сторінкою
-#define FLASH_OTA_PUBKEY_MAGIC    0x4B505542UL  // "KPUB" — OTA seal public key magic marker
-
-// [FW.2 гейт (в), двоключова модель] Cluster control-plane ключ (KEYB) —
-// спільний AES-128 всього кластера для ВСЬОГО, що не є телеметрією/panic:
-// downlink-broadcast Королеви (0x99/0x9B/0x9C — один TX на
-// всіх → один ключ by construction) + uplink-запити 0x55/0x56 (Королева
-// читає їх сама, session-ключів вона не тримає — 03_05 §3.1). Телеметрія й
-// panic натомість їдуть CCM'ом на per-device session-ключі (KEYL вище).
-// Сторінка 125 = cluster-membership (KPUB+KEYB): переїзд дерева між
-// кластерами стирає/пише ЛИШЕ її, per-device identity (стор. 124) живе.
-// Зсув +40, не +36: KPUB займає 36 Б, а WL програмує Flash 64-бітними
-// doubleword'ами — старт KEYB у другій половині недописаного dw
-// спричинив би ECC-fault при фабричному -w32. Деривація —
-// HKDF(master, "cluster:<id>", "silken-aes-128-broadcast-key") — дзеркало
-// HardwareKeyService.derive_broadcast_key; ротація = re-provision (як
-// ключ печатки OTA; FW.17-ратчет цього ключа СВІДОМО не торкається). Канон: 03_05 §2.1
-// flip-checklist (в) + §3.1.
-#define FLASH_BCAST_KEY_ADDR      (FLASH_OTA_KEY_ADDR + 40)  // після KPUB (36 Б) + dw-паддінг
-#define FLASH_BCAST_KEY_WORDS     4             // 4 × uint32_t = 16 bytes = AES-128
-#define FLASH_BCAST_KEY_MAGIC     0x4B455942UL  // "KEYB" — cluster broadcast/control key
-
-// [ARCH.27] Node Role Differentiation — плоть і кров mesh-розшарування.
-// Один і той самий бінарник прошивки тече венами Солдата та Провідника;
-// роль розрізняється єдиним 32-бітним словом у тій самій Protected Flash
-// сторінці одразу після K_seed (теж під WRPROT). Magic-слово саме служить
-// носієм ролі — без додаткового sentinel-байту. Сторінка не provisioned
-// або корумпована → fallback на ROLE_SOLDIER (безпечний дефолт).
-//
-// Layout (post-ARCH.42 Variant B):
-//   [LORA_KEY_MAGIC:4][AES_KEY:16] | [SEED_MAGIC:4][K_SEED:32] | [ROLE_WORD:4]
-//   ^FLASH_KEY_ADDR (0x0803E000)     ^FLASH_SEED_ADDR (+20)      ^FLASH_ROLE_ADDR (+56)
-// Total: 4 + 16 + 4 + 32 + 4 = 60 bytes (was 4+32+4+32+4 = 76 before ARCH.42).
-#define FLASH_ROLE_ADDR           (FLASH_KEY_ADDR + 56)  // After K_seed (20 LoRa key block + 36 seed block = 56 bytes)
-#define ROLE_SOLDIER_MAGIC        0x534F4C44UL  // "SOLD" — звичайний Солдат-датчик
-#define ROLE_PROVISIONER_MAGIC    0x50524F56UL  // "PROV" — Провідник для CAD relay (ARCH.26)
-#define ROLE_SOLDIER              0
-#define ROLE_PROVISIONER          1
 /* USER CODE BEGIN PD */
 /* USER CODE END PD */
 
@@ -3571,51 +3498,13 @@ void Trigger_Emergency_LoRa_TX(void)
 }
 
 // =========================================================================
-// [FW.1 + ARCH.42 Variant B, 2026-05-23] ЗАВАНТАЖЕННЯ LoRa AES-128 КЛЮЧА
-// З PROTECTED FLASH SECTOR
+// ЗАВАНТАЖЕННЯ КЛЮЧІВ З PROTECTED FLASH — розкладка слотів і читач: ../common/flash_keys.h
 // =========================================================================
-// Формат Flash-регіону на FLASH_KEY_ADDR (0x0803E000) — post-ARCH.42:
-//   [0] FLASH_KEY_MAGIC (0x4B45594C = "KEYL") — маркер provisioned LoRa-ключа
-//   [1..4] aes_key[0..3] — 4 × uint32_t = 128 bits AES-128 key
-//
-// Загальний розмір регіону = 4 + 16 = 20 байт (раніше 4 + 32 = 36 байт для AES-256).
-//
-// Якщо magic відсутній або ключ нульовий — пристрій не provisioned,
-// Error_Handler() викликає software reset. Пристрій не може працювати
-// без валідного ключа (BLOCKER-1 mitigation).
-//
-// Записується при Factory Flashing через SWD — factory:execute: `-e` сторінки
-//   ключів + `-w32` цілими doubleword-ами (docs/03_06 §2, STEP 2 d).
-// Ключ деривується на backend: HKDF-SHA256(master_key, device_uid, "silken-aes-128-lora-key")
-// — info-string відрізняється від CoAP-каналу (Gateway) "silken-aes-256-device-key"
-// для domain separation. Див. docs/03_05 §3.1 + docs/03_06 §2 для повного протоколу.
+// [FW.1 + ARCH.42] Ключ сесії (KEYL). Без нього пристрій не працює: порожній слот — software reset
+// (BLOCKER-1 mitigation). Пише його завод (factory:execute), деривація й протокол — docs/03_06 §2.
 static void Load_AES_Key(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_KEY_ADDR;
-
-    // 1. Перевірка magic marker — чи ключ записаний при provisioning
-    if (flash_ptr[0] != FLASH_KEY_MAGIC) {
-        // Flash не provisioned (0xFFFFFFFF або стертий).
-        // Пристрій не може шифрувати/дешифрувати без ключа.
-        Error_Handler();
-        return;  // unreachable (Error_Handler resets), але для static analysis
-    }
-
-    // 2. Перевірка що ключ не нульовий (magic є, але ключ порожній — corrupted provisioning)
-    uint32_t key_or = 0;
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        key_or |= flash_ptr[1 + i];
-    }
-    if (key_or == 0) {
-        // Magic записано, але ключ = 0x00...00 — невалідний стан
-        Error_Handler();
-        return;
-    }
-
-    // 3. Копіюємо ключ з Flash у RAM (aes_key використовується MX_CRYP_Init)
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        aes_key[i] = flash_ptr[1 + i];
-    }
+    if (!Flash_Key_Read((const uint32_t *)FLASH_KEY_ADDR, FLASH_KEY_MAGIC, aes_key, FLASH_KEY_WORDS)) Error_Handler();
 }
 
 // [FW.2 гейт (в)] Завантаження cluster control-plane ключа (KEYB, стор. 125).
@@ -3623,38 +3512,16 @@ static void Load_AES_Key(void)
 // KEYB-ери, вона деградує до односхемної поведінки на KEYL і чесно
 // позначає це прапорцем. Fail-open тут безпечний, бо fallback-ключ — той
 // самий, на якому такий кластер і живе; конвеєр пише обидва слоти в
-// будь-якій ері (command_builder), тож у полі прапорець мусить бути 0. Патерн — Load_Ota_Seal_Pubkey (fail-open + valid-флаг),
-// НЕ Load_AES_Key (fatal). Порядок у main() несучий: виклик ПЕРЕДУЄ
+// будь-якій ері (command_builder), тож у полі прапорець мусить бути 0. Порядок у main() несучий: виклик ПЕРЕДУЄ
 // FW17_Restore_Key_Version — fallback бере K0, ратчений session не сміє
 // текти в амбієнт. Канон: 03_05 §2.1 (в) + §3.1.
 static void Load_Broadcast_Key(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_BCAST_KEY_ADDR;
-    uint32_t key_or = 0;
-
-    if (flash_ptr[0] == FLASH_BCAST_KEY_MAGIC) {
-        for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-            key_or |= flash_ptr[1 + i];
-        }
-    }
-
-    if (key_or != 0) {
-        for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-            bcast_key[i] = flash_ptr[1 + i];
-        }
-        bcast_key_is_fallback = 0;
-        return;
-    }
-
-    // Magic відсутній або ключ нульовий → fallback на session (KEYL).
-    for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-        bcast_key[i] = aes_key[i];
-    }
-    bcast_key_is_fallback = 1;
+    bcast_key_is_fallback = Flash_Key_Read_Or((const uint32_t *)FLASH_BCAST_KEY_ADDR, FLASH_BCAST_KEY_MAGIC, aes_key,
+                                              bcast_key, FLASH_BCAST_KEY_WORDS);
 }
 
 // [SEC.11 / FW.30] Завантаження Lorenz K_seed з Protected Flash Sector.
-// Flash layout: [FLASH_SEED_MAGIC:4][seed_word[0]:4]...[seed_word[7]:4] = 36 bytes.
 // Якщо seed не provisioned — lorenz_seed_valid = 0 (пристрій працює, але cold-start
 // видасть BIO_STATUS_VM_ERROR замість деривованих координат).
 // НЕ викликає Error_Handler() — на відміну від AES key, відсутність K_seed не є
@@ -3662,88 +3529,27 @@ static void Load_Broadcast_Key(void)
 #if !FW2_CCM_ENABLED  // [FW.66 (Б) · S5] CCM-збірка K_seed не читає
 static void Load_Lorenz_Seed(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_SEED_ADDR;
-
-    // 1. Перевірка magic marker
-    if (flash_ptr[0] != FLASH_SEED_MAGIC) {
-        lorenz_seed_valid = 0;
-        return;
-    }
-
-    // 2. Перевірка що seed не нульовий
-    uint32_t seed_or = 0;
-    for (int i = 0; i < FLASH_SEED_WORDS; i++) {
-        seed_or |= flash_ptr[1 + i];
-    }
-    if (seed_or == 0) {
-        lorenz_seed_valid = 0;
-        return;
-    }
-
-    // 3. Копіюємо seed з Flash у RAM (big-endian byte order for HMAC)
-    for (int i = 0; i < FLASH_SEED_WORDS; i++) {
-        uint32_t word = flash_ptr[1 + i];
-        lorenz_seed[i * 4 + 0] = (uint8_t)(word >> 24);
-        lorenz_seed[i * 4 + 1] = (uint8_t)(word >> 16);
-        lorenz_seed[i * 4 + 2] = (uint8_t)(word >> 8);
-        lorenz_seed[i * 4 + 3] = (uint8_t)(word & 0xFF);
-    }
-    lorenz_seed_valid = 1;
+    lorenz_seed_valid = Flash_Key_Read_Bytes((const uint32_t *)FLASH_SEED_ADDR, FLASH_SEED_MAGIC,
+                                             lorenz_seed, FLASH_SEED_WORDS);
 }
 #endif
 
-// [FW.23] Завантаження публічного Ed25519-ключа печатки OTA кластера з Protected Flash.
-// Flash layout на FLASH_OTA_KEY_ADDR (0x0803E800, сторінка 125):
-//   [FLASH_OTA_PUBKEY_MAGIC:4]["KPUB"][pub[0]:4]...[pub[7]:4] = 4 + 32 = 36 байт
-// Якщо magic відсутній/стертий (зокрема старий "KOTA" — симетричний ключ, який ця
-// прошивка свідомо не читає) або ключ нульовий — ota_seal_pubkey_valid=0: печатка
-// не пройде ⇒ жоден OTA не запишеться (fail-safe; без ключа походження не довести).
-// НЕ Error_Handler() — телеметрія й Lorenz працюють без нього; лише OTA-канал
-// лишається замкненим до provisioning. Байтовий порядок — BE-слова → байти, як пише
-// FactoryFlashing::CommandBuilder (`block_words`) з 64-hex публічного ключа.
+// [FW.23] Публічний Ed25519-ключ печатки OTA кластера (KPUB, стор. 125). Порожній слот (зокрема старий "KOTA" —
+// симетричний ключ, який ця прошивка свідомо не читає) — ota_seal_pubkey_valid=0: печатка не пройде ⇒ жоден
+// OTA не запишеться (fail-safe; без ключа походження не довести). НЕ Error_Handler() — телеметрія й Lorenz
+// працюють без нього; лише OTA-канал лишається замкненим до provisioning.
 static void Load_Ota_Seal_Pubkey(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_OTA_KEY_ADDR;
-
-    // 1. Magic — чи публічний ключ записано при provisioning кластера
-    if (flash_ptr[0] != FLASH_OTA_PUBKEY_MAGIC) {
-        ota_seal_pubkey_valid = 0;
-        return;
-    }
-
-    // 2. Ключ — BE-слова → байти, як пише фабрика; нульовий (magic є, ключа нема —
-    //    зіпсований провіжн) ⇒ invalid. Розпак — common/ota_seal.h, пін наскрізь.
-    ota_seal_pubkey_valid = (uint8_t)Ota_Seal_Pubkey_From_Words(&flash_ptr[1], ota_seal_pubkey);
+    ota_seal_pubkey_valid = Flash_Key_Read_Bytes((const uint32_t *)FLASH_OTA_KEY_ADDR, FLASH_OTA_PUBKEY_MAGIC,
+                                                 ota_seal_pubkey, FLASH_OTA_PUBKEY_WORDS);
 }
 
-// [ARCH.27] Завантаження ролі вузла з Protected Flash Sector.
-// Flash layout: один uint32_t magic-word на FLASH_ROLE_ADDR.
-//   0x534F4C44 ("SOLD") → ROLE_SOLDIER
-//   0x50524F56 ("PROV") → ROLE_PROVISIONER
-//   будь-що інше (0xFFFFFFFF unprovisioned, 0x00000000 erased, корупція) →
-//   fallback на ROLE_SOLDIER (безпечний дефолт — більшість вузлів є датчиками).
-//
-// Не виконує Error_Handler() — навіть unprovisioned вузол має працювати
-// як звичайний Солдат, поки factory flashing pipeline не запише роль.
-//
-// Прапорець читається при boot до MX_CRYP_Init, і ARCH.26 (CAD relay) разом
-// з FW.20-S2 (mesh time authoritativeness) будуть споживати його через
-// глобальний `g_node_role` без додаткової перевірки Flash.
+// [ARCH.27] Роль вузла. НЕ Error_Handler(): навіть непрошитий вузол працює звичайним Солдатом, поки
+// роль не записано. Споживачі — ARCH.26 (CAD relay) і FW.20-S2 — читають глобальний `g_node_role`, а
+// не Flash.
 static void Load_Node_Role(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_ROLE_ADDR;
-    uint32_t role_word = flash_ptr[0];
-
-    if (role_word == ROLE_PROVISIONER_MAGIC) {
-        g_node_role = ROLE_PROVISIONER;
-    } else if (role_word == ROLE_SOLDIER_MAGIC) {
-        g_node_role = ROLE_SOLDIER;
-    } else {
-        // Unprovisioned (0xFFFFFFFF), erased (0x00000000), або корупція —
-        // безпечний дефолт. Сторожовий пес ролі вибирає мовчання Солдата
-        // замість непередбачуваної поведінки.
-        g_node_role = ROLE_SOLDIER;
-    }
+    g_node_role = Flash_Node_Role(*(const uint32_t *)FLASH_ROLE_ADDR);
 }
 
 // [SEC.11 / FW.30] Деривація початкового стану Лоренца при cold-start.

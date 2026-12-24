@@ -22,17 +22,6 @@
 #define UUID_STR_LEN          36
 #define CMD_DECRYPT_BUF_SIZE  544
 
-/* [FW.1] Flash-based AES key provisioning constants */
-#define FLASH_KEY_ADDR             ((uintptr_t)_mock_flash_key_region)
-#define FLASH_KEY_WORDS            4  /* ARCH.42 Variant B: 16 bytes = AES-128 LoRa */
-#define FLASH_KEY_MAGIC            0x4B45594CUL  /* "KEYL" — LoRa key (post-ARCH.42; was "SKEY" / 0x534B4559) */
-
-/* [FW.1] Error_Handler mock for Load_AES_Key tests */
-static void Error_Handler(void) { _mock_error_handler_called++; }
-
-/* [FW.1] AES key array (same as in queen/main.c) */
-static uint32_t aes_key[4] = {0};  /* AES-128 LoRa (ARCH.42 Variant B) */
-
 /* ── Edge-кеш: СПРАВЖНІЙ код прошивки (queen/cifo_cache.h), не дзеркало ──
  * [FW.2] Ширина слота тут — суперсет обох ер (air-хвіст CCM), щоб одна
  * збірка тестувала і ECB16, і CCM_AIR; у main.c ширина гейтована. */
@@ -42,6 +31,7 @@ static uint32_t aes_key[4] = {0};  /* AES-128 LoRa (ARCH.42 Variant B) */
 #include "../common/ota_rerequest_wire.h"   /* OTA_REQ_BODY_CAP — звідси стеля тіла */
 #include "../queen/ota_window.h"   /* збирання тіла й печатки OTA разом зі сховищем — те саме, що в main.c */
 #include "../queen/queen_uid.h"    /* ім'я Королеви зі стор. 127 — читач із main.c */
+#include "../common/flash_keys.h"  /* слоти ключів Protected Flash і їхній читач — ті самі, що в обох main.c */
 #include "../queen/queen_time.h"   /* UTC Королеви — те саме, що читають маяк і конверт */
 
 /* ── Globals for testable functions ─────────────────────────────────── */
@@ -81,30 +71,6 @@ static void ota_assembly_reset(void)
 /* ════════════════════════════════════════════════════════════════════
  * EXTRACTED FUNCTIONS (matching queen/main.c with bug fixes marked)
  * ════════════════════════════════════════════════════════════════════ */
-
-/* ---------- [FW.1] Load AES Key from Flash ---------- */
-static void Load_AES_Key(void)
-{
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_KEY_ADDR;
-
-    if (flash_ptr[0] != FLASH_KEY_MAGIC) {
-        Error_Handler();
-        return;
-    }
-
-    uint32_t key_or = 0;
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        key_or |= flash_ptr[1 + i];
-    }
-    if (key_or == 0) {
-        Error_Handler();
-        return;
-    }
-
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        aes_key[i] = flash_ptr[1 + i];
-    }
-}
 
 /* [FW.63] cmd= echo token — the locator + copy now live in the pure header
  * ../queen/cmd_token.h (One-Home, compiled into main.c AND here — no mirror).
@@ -1695,114 +1661,43 @@ TEST(test_rssi_old_truncation_was_wrong) {
  * 10. [FW.1] FLASH-BASED AES KEY LOADING TESTS
  * ════════════════════════════════════════════════════════════════════ */
 
-/* Helper: standard provisioned test key */
-static const uint32_t _queen_test_key[8] = {
-    0xAABBCCDD, 0x11223344, 0x55667788, 0x99AABBCC,
-    0xDDEEFF00, 0x12345678, 0x9ABCDEF0, 0xFEDCBA98
+/* Сторінка 124 рівно тими словами, які пише конвеєр: KEYL зі значенням KEYB · KEYC · EDSK
+ * (command_builder_spec.rb, «Гілка A — Gateway з ed25519_seed_hex»). Міняєш тут → міняй там. Решту
+ * випадків читача — чужу магію, нулі, останнє слово — судить test_soldier_logic.c на тому ж коді. */
+static const uint32_t factory_queen_page_124[34] = {
+    0x4B45594C, 0xB0B1B2B3, 0xC0C1C2C3, 0xD0D1D2D3, 0xE0E1E2E3, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+    0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+    0x4B455943, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+    0x4544534B, 0x53494C4B, 0x454E2D4E, 0x45542D4C, 0x312D5141, 0x54542D47, 0x4F4C4445, 0x4E2D5345, 0x45442121
 };
+#define QUEEN_SLOT(addr) (&factory_queen_page_124[((addr) - FLASH_KEY_ADDR) / 4u])
 
-TEST(test_queen_load_key_provisioned_success) {
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0, sizeof(aes_key));
+TEST(test_queen_load_keys_from_the_factory_page) {
+    uint32_t lora[4] = {0}, coap[8] = {0};
+    uint8_t  seed[32] = {0};
 
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, _queen_test_key);
-    Load_AES_Key();
-
-    ASSERT_EQ(_mock_error_handler_called, 0);
-    /* Post-ARCH.42: FLASH_KEY_WORDS=4 (AES-128 LoRa, 16 bytes) */
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        ASSERT_EQ(aes_key[i], _queen_test_key[i]);
-    }
+    ASSERT_EQ(Flash_Key_Read(QUEEN_SLOT(FLASH_KEY_ADDR), FLASH_KEY_MAGIC, lora, FLASH_KEY_WORDS), 1);
+    ASSERT_EQ(lora[0], 0xB0B1B2B3);
+    ASSERT_EQ(lora[3], 0xE0E1E2E3);
+    /* Ключ із самих одиниць від стертого слота відрізняє лише магія. */
+    ASSERT_EQ(Flash_Key_Read(QUEEN_SLOT(FLASH_COAP_KEY_ADDR), FLASH_COAP_KEY_MAGIC, coap, FLASH_COAP_KEY_WORDS), 1);
+    for (int i = 0; i < 8; i++) ASSERT_EQ(coap[i], 0xFFFFFFFF);
+    /* Золота сімʼя — читний рядок: перевернуті слова було б видно оком. */
+    ASSERT_EQ(Flash_Key_Read_Bytes(QUEEN_SLOT(FLASH_ED25519_SEED_ADDR), FLASH_ED25519_SEED_MAGIC,
+                                   seed, FLASH_ED25519_SEED_WORDS), 1);
+    ASSERT_EQ(memcmp(seed, "SILKEN-NET-L1-QATT-GOLDEN-SEED!!", 32), 0);
 }
 
 TEST(test_queen_load_key_unprovisioned_error) {
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0, sizeof(aes_key));
-
-    Load_AES_Key();
-
-    ASSERT_TRUE(_mock_error_handler_called > 0);
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        ASSERT_EQ(aes_key[i], 0);
-    }
-}
-
-TEST(test_queen_load_key_all_zeros_error) {
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0, sizeof(aes_key));
-
-    uint32_t zero_key[8] = {0};
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, zero_key);
-    Load_AES_Key();
-
-    ASSERT_TRUE(_mock_error_handler_called > 0);
-}
-
-TEST(test_queen_load_key_wrong_magic_error) {
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0, sizeof(aes_key));
-
-    _mock_flash_key_provision(0xBADDCAFE, _queen_test_key);
-    Load_AES_Key();
-
-    ASSERT_TRUE(_mock_error_handler_called > 0);
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        ASSERT_EQ(aes_key[i], 0);
-    }
-}
-
-TEST(test_queen_load_key_partial_key_accepted) {
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0, sizeof(aes_key));
-
-    /* Post-ARCH.42: AES-128 (4 words). Non-zero у будь-якому з 4 → accepted. */
-    uint32_t partial_key[8] = {0, 0, 0, 0x00000001, 0, 0, 0, 0};
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, partial_key);
-    Load_AES_Key();
-
-    ASSERT_EQ(_mock_error_handler_called, 0);
-    ASSERT_EQ(aes_key[3], 0x00000001);
-}
-
-TEST(test_queen_load_key_preserves_4_words) {
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0xAA, sizeof(aes_key));
-
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, _queen_test_key);
-    Load_AES_Key();
-
-    ASSERT_EQ(_mock_error_handler_called, 0);
-    /* AES-128 LoRa key = first 4 words of test fixture (post-ARCH.42) */
-    ASSERT_EQ(aes_key[0], 0xAABBCCDD);
-    ASSERT_EQ(aes_key[1], 0x11223344);
-    ASSERT_EQ(aes_key[2], 0x55667788);
-    ASSERT_EQ(aes_key[3], 0x99AABBCC);
-}
-
-TEST(test_queen_load_key_magic_value_correct) {
-    ASSERT_EQ(FLASH_KEY_MAGIC, 0x4B45594CUL);  /* "KEYL" post-ARCH.42 */
-}
-
-TEST(test_queen_load_key_overwrite) {
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, _queen_test_key);
-    Load_AES_Key();
-    ASSERT_EQ(aes_key[0], 0xAABBCCDD);
-
-    uint32_t key2[8] = {0x01010101, 0x02020202, 0x03030303, 0x04040404,
-                        0x05050505, 0x06060606, 0x07070707, 0x08080808};
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, key2);
-    Load_AES_Key();
-    ASSERT_EQ(aes_key[0], 0x01010101);
-    ASSERT_EQ(aes_key[3], 0x04040404);  /* Останнє слово AES-128 LoRa key */
+    /* Стерта сторінка: LoRa-ключ — скид (пін Load_AES_Key), решта слотів — «немає», і буфери цілі. */
+    const uint32_t *erased = &factory_queen_page_124[6];
+    uint32_t key[FLASH_COAP_KEY_WORDS] = {0};
+    uint8_t  seed[32] = {0};
+    ASSERT_EQ(Flash_Key_Read(erased, FLASH_KEY_MAGIC, key, FLASH_KEY_WORDS), 0);
+    ASSERT_EQ(Flash_Key_Read(erased, FLASH_COAP_KEY_MAGIC, key, FLASH_COAP_KEY_WORDS), 0);
+    ASSERT_EQ(Flash_Key_Read_Bytes(erased, FLASH_ED25519_SEED_MAGIC, seed, FLASH_ED25519_SEED_WORDS), 0);
+    for (int i = 0; i < FLASH_COAP_KEY_WORDS; i++) ASSERT_EQ(key[i], 0);
+    for (int i = 0; i < 32; i++) ASSERT_EQ(seed[i], 0);
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -2939,14 +2834,8 @@ int main(void)
        fail→retry→no-loss — test_fw51_* нижче (COAP_MAX_RETRIES — main.c #define) */
 
     printf("\n  Flash-Based AES Key Loading (FW.1):\n");
-    RUN(test_queen_load_key_provisioned_success);
+    RUN(test_queen_load_keys_from_the_factory_page);
     RUN(test_queen_load_key_unprovisioned_error);
-    RUN(test_queen_load_key_all_zeros_error);
-    RUN(test_queen_load_key_wrong_magic_error);
-    RUN(test_queen_load_key_partial_key_accepted);
-    RUN(test_queen_load_key_preserves_4_words);  /* post-ARCH.42: AES-128 LoRa = 4 words */
-    RUN(test_queen_load_key_magic_value_correct);
-    RUN(test_queen_load_key_overwrite);
 
     printf("\n  Queen UID — factory page 127 (SEC.3):\n");
     RUN(test_queen_uid_reads_the_words_the_factory_writes);

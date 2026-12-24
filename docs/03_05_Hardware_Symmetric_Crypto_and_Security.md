@@ -818,12 +818,11 @@ uint32_t coap_key[8] = {0};   // 32 bytes — CoAP AES-256 (тільки Queen)
 #endif
 
 // У main() перед MX_CRYP_Init():
-Load_AES_Key();  // reads from FLASH_KEY_ADDR, validates magic "KEYL",
-                 // populates aes_key[4] in RAM
+Load_AES_Key();  // слот KEYL → aes_key[4]; порожній — Error_Handler (читач — common/flash_keys.h)
 // Queen додатково: Load_CoAP_Key() ("KEYC" → coap_key[8]; м'який fallback — нулі)
 // та Load_Ed25519_Seed() ("EDSK" → сім'я голосу L1 QATT, §2.2; відсутня → legacy-батчі).
-// Word→BE-байти за FW.30-конвенцією (дзеркало Load_Lorenz_Seed) — наївний memcpy
-// на LE Cortex-M4 перевернув би слова, і pubkey не зійшовся б із зареєстрованим.
+// Сім'ю розгортає в байти той самий читач, що й K_seed, — старший уперед (FW.30): наївний
+// memcpy на LE Cortex-M4 перевернув би слова, і pubkey не зійшовся б із зареєстрованим.
 ```
 
 > 🚫 **Архітектурний baseline:** "ідентичний на ВСІХ вузлах" — **історична форма §Hardcoded AES Key**, закрита FW.1. Цей блок документа явно зберігає згадку як warning для аудиторів, що інспектують стару прошивку до FW.1. При відсутності magic `"KEYL"` у Flash (raw чіп з фабрики) — `Load_AES_Key()` відмовляє у boot і enter'ить infinite reset loop (захист від випуску партії без provisioning). Цей invariant перевіряється у `firmware/test/test_soldier_logic.c::test_load_key_unprovisioned_flash_error`.
@@ -1456,7 +1455,7 @@ Restore_ECB_Mode();  // три поля разом: ECB · CRYP_KEYSIZE_128B · 
 |------|------|---------|
 | AES-128-ECB (LoRa) і AES-256-CBC (CoAP) — NIST SP 800-38A [ARCH.42] | `firmware/test/test_sym_selftest.c` (мок блока AES за RM0461; той самий код — самотест на платі) | ✅ host / 🟡 bench silicon-confirm |
 | IV у конверті батча, перед шифротекстом [Queen only] | `firmware/test/test_queen_attest.c` (зсуви й збірка → backend-розбір); сам CBC — рядок вище | ✅ |
-| Load_AES_Key() Flash magic guard | `firmware/test/test_soldier_logic.c::test_load_key_unprovisioned_flash_error` | ✅ |
+| Load_AES_Key() Flash magic guard | `firmware/test/test_soldier_logic.c::test_load_key_unprovisioned_flash_error` (читач слота) + піни `Error_Handler` і порядку старту (цілі `soldier` · `queen`) | ✅ |
 | Emergency TX format | `firmware/test/test_soldier_logic.c` (`test_panic_*`) | ✅ |
 | HRNG fallback behavior | `firmware/test/test_encryption.c` (`test_coap_fallback_iv_*` — parity з OpenSSL) + піни його викликів у `main.c` Королеви (ціль `queen`) | ✅ |
 | Key hardcoding detection | `app/services/security/weak_key_detector.rb` + boot guard | ✅ Backend |
