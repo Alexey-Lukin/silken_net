@@ -1807,7 +1807,8 @@ TEST(test_hrng_iv_not_tick_based) {
 
 /* [FW.3] Старі FW.9-тести AT-парсера (дзеркало підстрокового пошуку "OK")
  * прибрано разом із реалізацією: модемна розмова тепер — pure-хедери
- * at_engine.h / coap_pdu.h / sim7070_coap.h, покриті test_at_engine.c. */
+ * at_engine.h / coap_pdu.h / sim7070_coap.h / sim7070_udp.h, покриті
+ * test_at_engine.c. */
 
 /* ════════════════════════════════════════════════════════════════════
  * 10. [FW.1] FLASH-BASED AES KEY LOADING TESTS
@@ -2788,7 +2789,7 @@ TEST(test_hw41_cgdcont_configured_apn_wire_form) {
  * the same "IP" CGDCONT asks for. */
 TEST(test_hw41_cncfg_wire_form_and_gate) {
     ASSERT_EQ(strcmp(SIM7070_CMD_CNCFG("kyivstar.internet"),
-                      "AT+CNCFG=1,1,\"kyivstar.internet\"\r\n"), 0);
+                      "AT+CNCFG=0,1,\"kyivstar.internet\"\r\n"), 0);
     const Sim7070InitStep *cncfg = NULL;
     for (size_t i = 0; i < SIM7070_INIT_STEPS; i++)
         if (kSim7070Init[i].role == SIM7070_INIT_APP_APN) cncfg = &kSim7070Init[i];
@@ -2814,7 +2815,7 @@ TEST(test_hw41_init_run_transcript_default_build) {
         "AT+CPSMS=1,,,\"00100001\",\"00000000\"\r\n",
         "AT+CEDRXS=1,4,\"0010\"\r\n",
         "AT+CEDRXS=1,5,\"0010\"\r\n",
-        "AT+CNACT=1,1\r\n",
+        "AT+CNACT=0,1\r\n",
     };
     ASSERT_EQ(r.n, sizeof(expected) / sizeof(expected[0]));
     for (size_t i = 0; i < r.n && i < sizeof(expected) / sizeof(expected[0]); i++)

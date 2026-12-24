@@ -279,7 +279,7 @@ SIM7070G на CAT-M1/NB-IoT споживає імпульсно до **~0.6 А**
 | VCC | Рег. 12V → 3.7V | VCC (3.7V) | Живлення від LiFePO4 через DC-DC |
 | GND | GND | GND | — |
 
-**AT-команди — дім [`03_02 §4`](03_02_Queen_Gateway_Firmware).** Init-послідовність — одна таблиця `firmware/queen/sim7070_init.h`, яку виконують і прошивка, і host-тест. Трактів у модема два, і це не дві версії однієї граматики: uplink-флаш іде через `CCOAP*` (сирий CoAP PDU, який будує Королева, hex-ом; відповідь — URC `+CCOAPNMI`), poll-downlink — сирим UDP `CA*` (§4а там само). Живий транскрипт на стенді — `firmware/scripts/bench/RUNBOOK.md` §5.2. ⛔ Граматики `AT+CCOAPNEW="coap://<host>:<port>"` з URI всередині `AT+CCOAPSEND` у сімействі SIMCom немає (FW.56, [`03_02 §4`](03_02_Queen_Gateway_Firmware)) — не відтворювати.
+**AT-команди — дім [`03_02 §4`](03_02_Queen_Gateway_Firmware).** Init-послідовність — одна таблиця `firmware/queen/sim7070_init.h`, яку виконують і прошивка, і host-тест. Тракт у модема один на обидва напрямки: uplink-флаш і poll-downlink їдуть сирим UDP-сокетом `CA*`, а CoAP PDU будує Королева. Живий транскрипт на стенді — `firmware/scripts/bench/RUNBOOK.md` §5.2. ⛔ Команд `AT+CCOAPNEW`/`AT+CCOAPSEND`, якими флаш ішов до 2026-12-24, у SIM7070 немає в жодній формі — це граматика родини SIM7020 (FW.56, [`03_02 §4`](03_02_Queen_Gateway_Firmware)); не відтворювати.
 
 **Пікові струми SIM7070G:**
 
@@ -595,7 +595,7 @@ Starlink Mini — компактний термінал LEO-супутника �
            │ 5. HRNG → 128-бітний IV
            │ 6. AES-256-CBC шифрує весь батч (CoAP магістраль)
            │ 7. Restore CRYP_KEYSIZE_128B + LoRa aes_key (SEC.8)
-           │ 8. AT+CCOAPNEW + AT+CCOAPSEND → SIM7070G UART
+           │ 8. AT+CAOPEN + AT+CASEND (сирий UDP) → SIM7070G UART
            │
            ▼
 [Uplink за фазою]

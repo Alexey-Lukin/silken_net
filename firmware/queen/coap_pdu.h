@@ -2,10 +2,9 @@
 /*
  * coap_pdu.h — [FW.56] мінімальний CoAP PDU builder/parser (RFC 7252, pure).
  *
- * Знахідка FW.56: SIM7070G — НЕ CoAP-стек, а UDP-труба. `AT+CCOAPSEND` шле
- * hex-байти ЯК Є, тож CoAP-заголовок, Uri-Path і payload будує хост-MCU;
- * відповідь сервера прилітає URC'ом `+CCOAPNMI` тим самим hex-PDU. Стара
- * граматика (`method=2, URI у лапках`) у сімействі SIMCom не існує.
+ * CoAP-заголовок, Uri-Path, Uri-Query і payload будує хост-MCU, а SIM7070G
+ * лише несе готові байти сирим UDP-сокетом (sim7070_udp.h) — там і чому не
+ * власний CoAP-клієнт модема.
  *
  * Builder покриває рівно наш wire-контракт: CON PUT
  * /telemetry/batch/<queen_uid> з бінарним payload (формат батча — 03_02 §3).
@@ -13,8 +12,8 @@
  * саме на нього ключується звільнення кешу (FW.51).
  *
  * One-Home: Queen firmware ТА host-тести компілюють цей самий код.
- * Канон: 03_02 §4 + 00_07 FW.56. Golden-вектор відповіді — з офіційної
- * SIMCom CoAP App Note (test_at_engine.c).
+ * Канон: 03_02 §4 + 00_07 FW.56. Golden-вектор відповіді (test_at_engine.c) —
+ * з CoAP-ноти SIM7020: байти RFC 7252, не свідок граматики SIM7070.
  */
 #ifndef SILKEN_COAP_PDU_H
 #define SILKEN_COAP_PDU_H
@@ -124,7 +123,7 @@ static inline uint16_t Coap_Build_Get(uint8_t *out, uint16_t out_max,
     return pos;
 }
 
-/* ── Відповідь сервера (з +CCOAPNMI) ────────────────────────────────── */
+/* ── Відповідь сервера ──────────────────────────────────────────────── */
 
 typedef struct {
     uint8_t  version;   /* мусить бути 1 */
@@ -172,8 +171,8 @@ static inline int Coap_Reply_Client_Error(const uint8_t *in, uint16_t len,
 
 /* [FW.60] Payload з підтвердженої відповіді: той самий вердикт, що
  * Coap_Reply_Confirms, плюс skip token (TKL) і опцій до маркера 0xFF —
- * досі RX-байти після заголовка викидались, хоч і прилітали (golden-вектор
- * SIMCom-ноти несе payload з 2020 року). 1 = відповідь 2.xx з нашим MID;
+ * досі RX-байти після заголовка викидались, хоч і прилітали. 1 = відповідь
+ * 2.xx з нашим MID;
  * *payload_len == 0 — легальне «2.xx без тіла». Опції проминаються
  * покроково (delta/len-нібли, 13 → +1 ext-байт, 14 → +2 BE) — глобальний
  * пошук 0xFF ловив би 0xFF у MID/опціях (клас бага FW.56 на Rails-боці). */

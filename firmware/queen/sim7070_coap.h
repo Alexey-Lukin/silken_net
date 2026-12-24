@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * sim7070_coap.h — [FW.3/FW.56] CoAP-PUT розмова з SIM7070G (pure-оркестратор).
+ * sim7070_coap.h — [FW.3/FW.56] короткі AT-розмови з SIM7070G довкола сокета
+ * (pure): DNS, сила сигналу, ворота «лише LTE», активація PDP. Сам CoAP-обмін
+ * (батч, device-event, poll, OTA-фетч) — сирий UDP, sim7070_udp.h.
  *
- * Уся послідовність CCOAPNEW → CCOAPSEND(hex-PDU) → +CCOAPNMI → CCOAPDEL
- * живе тут, над callback'ами TX/RX — без HAL. main.c дає лише UART-клей;
- * host-тести підставляють скриптований модем і ганяють ті самі байти.
- *
- * Доставка = відповідь сервера класу 2.xx у +CCOAPNMI (Coap_Reply_Confirms),
- * НЕ транспортний `OK` — саме на цьому ключується звільнення кешу (FW.51):
- * `OK` каже «модем прийняв», NMI каже «ліс почуто».
- *
- * Hex летить чанками (AT_HEX_CHUNK байт PDU за виклик sink) — старий
- * побайтовий TX робив флеш багатосекундним без жодної потреби.
+ * Усе — над callback'ами TX/RX, без HAL: main.c дає лише UART-клей, host-тести
+ * підставляють скриптований модем і ганяють ті самі байти.
  *
  * Канон: 03_02 §4 + 00_07 FW.3/FW.56.
  */
@@ -21,15 +15,12 @@
 #include <stdio.h>
 
 #include "at_engine.h"
-#include "coap_pdu.h"
-
-#define AT_HEX_CHUNK 32u /* 32 байти PDU → 64 hex-символи на один UART TX */
 
 /* UART TX: 1 = передано, 0 = відмова транспорту. */
 typedef int (*AtSink)(void *io, const uint8_t *bytes, uint16_t n);
 
 typedef struct {
-    AtByteSource src; /* RX: володіє interbyte/deadline годинником */
+    AtByteSource src; /* RX: володіє годинником (тиша · дедлайн розмови) */
     AtSink       sink;
     void        *io;
 } Sim7070Io;
@@ -39,13 +30,22 @@ static inline int Sim7070_Send_Str(Sim7070Io *m, const char *s)
     return m->sink(m->io, (const uint8_t *)s, (uint16_t)strlen(s));
 }
 
-/* DNS сімейства SIMCom: AT+CDNSGIP="host" → URC `+CDNSGIP: 1,"host","ip"`.
- * CCOAPNEW приймає IP, не домен. 1 = ip заповнено. */
+/* [FW.56] AT+CDNSGIP=<URL>,<recount 0…10>,<timeout 0…60000 мс> — обидва хвостові
+ * параметри обовʼязкові (AT Manual V1.03 §19.2.3; форма з самим доменом — граматика
+ * SIM7020). Інтервал довший за RTT супутника, а вся серія коротша за тишу, яку
+ * терпить UART-джерело (AT_SILENCE_TIMEOUT_MS), — межу стереже main.c. */
+#define SIM7070_DNS_RECOUNT    2
+#define SIM7070_DNS_TIMEOUT_MS 3000
+
+/* Домен → URC `+CDNSGIP: 1,"host","ip"`. CAOPEN узяв би й домен, але адресу
+ * тримаємо самі: її інвалідація — наш failover (Coap_Reresolve_Due нижче).
+ * 1 = ip заповнено. */
 static inline int Sim7070_Resolve_Host(Sim7070Io *m, AtEngine *e,
                                        const char *host, char *ip, uint16_t ip_max)
 {
     char cmd[96];
-    if (snprintf(cmd, sizeof cmd, "AT+CDNSGIP=\"%s\"\r\n", host) >= (int)sizeof cmd) return 0;
+    if (snprintf(cmd, sizeof cmd, "AT+CDNSGIP=\"%s\",%d,%d\r\n", host,
+                 SIM7070_DNS_RECOUNT, SIM7070_DNS_TIMEOUT_MS) >= (int)sizeof cmd) return 0;
     if (!Sim7070_Send_Str(m, cmd)) return 0;
 
     AtTransact t;
@@ -64,7 +64,7 @@ static inline int Sim7070_Resolve_Host(Sim7070Io *m, AtEngine *e,
  * розмова провалилась (модем спить/ефір мовчить) — викликач лишає
  * попереднє значення (сентинель 0xFF до першого успіху). CSQ — рядок
  * ВІДПОВІДІ (не URC-подія), тож він приходить ДО фіналу OK і читається
- * з capture-слоту тим самим механізмом, що +CDNSGIP/+CCOAPNEW. */
+ * з capture-слоту тим самим механізмом, що +CDNSGIP. */
 static inline int Sim7070_Read_Csq(Sim7070Io *m, AtEngine *e, uint8_t *csq_out)
 {
     if (!Sim7070_Send_Str(m, "AT+CSQ\r\n")) return 0;
@@ -88,12 +88,18 @@ static inline int Sim7070_Read_Csq(Sim7070Io *m, AtEngine *e, uint8_t *csq_out)
 #define SIM7070_CMD_READ_MODE "AT+CNMP?\r\n"
 #define SIM7070_MODE_LTE_ONLY 38  /* той самий 38, що в рядку команди вище */
 
-/* PDP-контекст APP-мережі: pdpidx 1, action 1 = Active (V1.03 §7.2.1). ⚠️ Режим
- * NO_SAVE: після самочинного ребута модема контекст не встає сам. action 2 (Auto
- * Active — модем сам повторює невдалу активацію) свідомо НЕ взято: фоновий
- * повтор при недоступній мережі може тримати модем поза PSM, а цю ціну ніхто
- * не міряв (03_02 §4, кандидат стенда). */
-#define SIM7070_CMD_PDP_ACTIVATE "AT+CNACT=1,1\r\n"
+/* [FW.56] Індекс APP-мережі SIMCom — ОДИН на активацію (CNACT), її APN (CNCFG) і
+ * сокет (CAOPEN): для сокета на неактивному індексі мануал має код 21 «Network not
+ * active» (V1.03 §12.2.3). 0 — як у кожному прикладі TCPUDP-ноти SIMCom. Це не cid
+ * із CGDCONT: простори номерів різні (sim7070_init.h). */
+#define SIM7070_PDP "0"
+
+/* Активація APP-мережі: action 1 = Active (V1.03 §7.2.1). ⚠️ Режим NO_SAVE: після
+ * самочинного ребута модема контекст не встає сам. action 2 (Auto Active — модем
+ * сам повторює невдалу активацію) свідомо НЕ взято: фоновий повтор при недоступній
+ * мережі може тримати модем поза PSM, а цю ціну ніхто не міряв (03_02 §4, кандидат
+ * стенда). */
+#define SIM7070_CMD_PDP_ACTIVATE "AT+CNACT=" SIM7070_PDP ",1\r\n"
 
 /* Вердикт воріт. REFUSED — не передавати; HELD — режим перечитано й він 38;
  * REASSERTED — режим стверджено заново, і PDP уже переактивовано в LTE. */
@@ -147,62 +153,6 @@ static inline int Sim7070_Reactivate_Pdp(Sim7070Io *m, AtEngine *e)
     At_Transact_Init(&t, NULL);
     if (!Sim7070_Send_Str(m, SIM7070_CMD_PDP_ACTIVATE)) return 0;
     return At_Transact_Run(e, &t, m->src, m->io) == AT_TX_OK;
-}
-
-/* Повна PUT-розмова. Повертає 1 лише при підтвердженій доставці (2.xx,
- * наш MID). CCOAPDEL — best-effort: сесію прибираємо, але вердикт уже є. */
-static inline int Sim7070_Coap_Put(Sim7070Io *m, AtEngine *e,
-                                   const char *server_ip, uint16_t port,
-                                   const uint8_t *pdu, uint16_t pdu_len, uint16_t mid)
-{
-    char cmd[80];
-    AtTransact t;
-
-    /* 1. Сесія: запитуємо cid 0, віримо тому, що модем поверне в URC. */
-    if (snprintf(cmd, sizeof cmd, "AT+CCOAPNEW=\"%s\",%u,0\r\n",
-                 server_ip, (unsigned)port) >= (int)sizeof cmd) return 0;
-    if (!Sim7070_Send_Str(m, cmd)) return 0;
-    At_Transact_Init(&t, "+CCOAPNEW:");
-    if (At_Transact_Run(e, &t, m->src, m->io) != AT_TX_OK) return 0;
-    int32_t cid = t.urc_seen ? At_Int_After_Colon(t.urc, 0) : 0;
-
-    /* 2. PDU як hex: заголовок команди, чанки, закривні лапки. */
-    if (snprintf(cmd, sizeof cmd, "AT+CCOAPSEND=%ld,%u,\"",
-                 (long)cid, (unsigned)pdu_len) >= (int)sizeof cmd) return 0;
-    if (!Sim7070_Send_Str(m, cmd)) return 0;
-
-    char hex[2u * AT_HEX_CHUNK];
-    for (uint16_t off = 0; off < pdu_len; off += AT_HEX_CHUNK) {
-        uint16_t rem = (uint16_t)(pdu_len - off);
-        uint16_t n = (rem < AT_HEX_CHUNK) ? rem : (uint16_t)AT_HEX_CHUNK;
-        At_Hex_Encode(hex, pdu + off, n);
-        if (!m->sink(m->io, (const uint8_t *)hex, (uint16_t)(2u * n))) return 0;
-    }
-    if (!Sim7070_Send_Str(m, "\"\r\n")) return 0;
-
-    At_Transact_Init(&t, NULL);
-    if (At_Transact_Run(e, &t, m->src, m->io) != AT_TX_OK) return 0;
-
-    /* 3. Вердикт доставки: +CCOAPNMI з hex-відповіддю сервера. */
-    char urc[AT_LINE_MAX];
-    int confirmed = 0;
-    if (At_Await_Urc(e, "+CCOAPNMI:", urc, m->src, m->io)) {
-        char    reply_hex[AT_LINE_MAX];
-        uint8_t reply[AT_LINE_MAX / 2u];
-        uint16_t reply_len = 0;
-        if (At_Extract_Quoted(urc, 1, reply_hex, sizeof reply_hex) &&
-            At_Hex_Decode(reply, sizeof reply, reply_hex, &reply_len)) {
-            confirmed = Coap_Reply_Confirms(reply, reply_len, mid);
-        }
-    }
-
-    /* 4. Прибрати сесію (модем тримає обмежений пул інстансів). */
-    if (snprintf(cmd, sizeof cmd, "AT+CCOAPDEL=%ld\r\n", (long)cid) < (int)sizeof cmd &&
-        Sim7070_Send_Str(m, cmd)) {
-        At_Transact_Init(&t, NULL);
-        (void)At_Transact_Run(e, &t, m->src, m->io);
-    }
-    return confirmed;
 }
 
 /* [FW.58] Скільки flush-РОЗМОВ поспіль (де ВСІ retry впали) до інвалідації

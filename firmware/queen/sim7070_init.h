@@ -11,7 +11,8 @@
  * Series AT Command Manual V1.03 (2026-09-27): CNMP §5.2.16 · CMNB §5.2.17 ·
  * CPSMS §5.2.18 · CEDRXS §5.2.42 · CGDCONT §6.2.2 · CNACT §7.2.1 · CNCFG §7.2.2.
  * Режими збереження: усе AUTO_SAVE, крім CNACT (NO_SAVE — після ребута модема
- * контекст сам не встає; його підхоплюють ворота flush'у, sim7070_coap.h).
+ * контекст сам не встає; його підхоплюють ворота flush'у, sim7070_coap.h) і
+ * CNCFG (мануал режиму не називає).
  * ⚠️ Мануал ≠ модем: живий транскрипт — firmware/scripts/bench/RUNBOOK.md 5.2.
  *
  * Pure C, без HAL. Канон — 03_02 §4 (таблиця init-команд).
@@ -34,13 +35,14 @@
 #endif
 
 /* Дві сім'ї PDP-контекстів, і номери в них — РІЗНІ простори: 3GPP `cid`
- * (CGDCONT, 1…15) ⊥ SIMCom APP-мережа `pdpidx` (CNACT/CNCFG, 0…3). Що
- * «pdpidx 1 = cid 1», мануал не стверджує — тож APN APP-мережі задаємо ЯВНО її
- * власною командою, а не сподіваємось, що модем візьме його з CGDCONT. */
+ * (CGDCONT, 1…15) ⊥ SIMCom APP-мережа `pdpidx` (CNACT/CNCFG, 0…3; наш —
+ * SIM7070_PDP, його ж бере сокет). Відповідності між ними мануал не стверджує — тож
+ * APN APP-мережі задаємо ЯВНО її власною командою, а не сподіваємось, що модем візьме
+ * його з CGDCONT. */
 #define SIM7070_CMD_CGDCONT(apn) ("AT+CGDCONT=1,\"IP\",\"" apn "\"\r\n")
 /* CNCFG=<pdpidx>,<ip_type>,<APN>: ip_type 1 = IPv4 (той самий «IP», що CGDCONT).
  * APN null/відсутній → модем просить підписочний (V1.03 §7.2.2, дефолт NULL). */
-#define SIM7070_CMD_CNCFG(apn)   ("AT+CNCFG=1,1,\"" apn "\"\r\n")
+#define SIM7070_CMD_CNCFG(apn)   ("AT+CNCFG=" SIM7070_PDP ",1,\"" apn "\"\r\n")
 
 typedef enum {
     SIM7070_INIT_PLAIN      = 0,  /* провал не фатальний: модем міг ще прокидатись */

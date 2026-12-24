@@ -493,7 +493,7 @@ standby_wake: $(BINDIR)/test_standby_wake
 
 $(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../queen/cmd_token.h ../common/ota_seal_wire.h \
                      ../queen/cifo_cache.h ../common/lora_ccm.h \
-                     ../queen/sim7070_init.h ../queen/sim7070_coap.h ../queen/at_engine.h ../queen/coap_pdu.h \
+                     ../queen/sim7070_init.h ../queen/sim7070_coap.h ../queen/at_engine.h \
                      ../queen/ota_rerequest_table.h ../common/ota_rerequest_wire.h ../queen/ota_sha_guard.h
 	$(CC) $(CFLAGS) -o $@ test_queen_logic.c
 
@@ -538,8 +538,9 @@ $(BINDIR)/test_logmel: test_logmel.c ../common/logmel.c ../common/logmel.h \
 $(BINDIR)/test_encryption: test_encryption.c hal_mock.h ../queen/coap_iv.h
 	$(CC) $(CFLAGS) $(OPENSSL_CFLAGS) -o $@ test_encryption.c $(OPENSSL_LIBS)
 
-# [FW.3/FW.56] AT-токенайзер + CoAP PDU + SIM7070G розмова — pure, без OpenSSL.
-$(BINDIR)/test_at_engine: test_at_engine.c ../queen/at_engine.h ../queen/coap_pdu.h ../queen/sim7070_coap.h ../queen/sim7070_udp.h
+# [FW.3/FW.56/FW.60] AT-токенайзер + CoAP PDU + розмови з SIM7070G — pure, без OpenSSL.
+$(BINDIR)/test_at_engine: test_at_engine.c ../queen/at_engine.h ../queen/coap_pdu.h ../queen/sim7070_coap.h ../queen/sim7070_udp.h \
+                          ../queen/cifo_cache.h ../queen/rx_route.h ../common/lora_ccm.h ../common/queen_attest.h
 	$(CC) $(CFLAGS) -o $@ test_at_engine.c
 
 # [FW.3] Кільце-вид поверх circular-DMA RX — гонки знімка/IRQ, overrun, wrap.

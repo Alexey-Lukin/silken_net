@@ -206,17 +206,17 @@ TEST(test_uint32_counter_wraparound_survives)
 
 TEST(test_late_urc_survives_between_reads)
 {
-    /* Сценарій, заради якого все це: +CCOAPNMI прилетів, поки хост був
+    /* Сценарій, заради якого все це: +CADATAIND прилетів, поки хост був
      * зайнятий (стара схема: ORE, байти мертві). Кільце їх тримає. */
     FakeDma d = {0};
     UartRxRing r;
     uint8_t b;
     Uart_Ring_Init(&r, d.buf, RING_SZ);
 
-    fake_dma_write(&d, (const uint8_t *)"+NMI", 4);   /* «поки нас не було» */
+    fake_dma_write(&d, (const uint8_t *)"+CAD", 4);   /* «поки нас не було» */
     /* ...хост повернувся читати: */
     ASSERT_EQ(Uart_Ring_Advance(&r, fake_wraps(&d), fake_ndtr(&d)), 4);
-    const char *want = "+NMI";
+    const char *want = "+CAD";
     for (int i = 0; i < 4; i++) {
         ASSERT_TRUE(Uart_Ring_Pop(&r, &b));
         ASSERT_EQ(b, (uint8_t)want[i]);

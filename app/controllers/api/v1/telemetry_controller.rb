@@ -74,7 +74,7 @@ module Api
 
       # --- HTTP TELEMETRY UPLINK (POST /api/v1/gateways/:id/telemetry) ---
       # Основний канал передачі телеметрії від Gateway — CoAP/UDP на порт 5683
-      # через Starlink Direct-to-Cell / LTE (SIM7070G AT+CCOAPSEND).
+      # через Starlink Direct-to-Cell / LTE (SIM7070G, сирий UDP-сокет).
       # Цей HTTP ендпоінт доступний для:
       #   1. Сценаріїв, де CoAP/UDP заблоковано (корпоративні фаєрволи, LTE UDP обмеження)
       #   2. Phase 3 Starlink Mini з TCP/IP мостом (ESP32/SIM8200G-M2)

@@ -130,14 +130,16 @@
 | `MAX_OTA_CHUNK_PAYLOAD` | `512` | main.c | Макс. байткод у CoAP-чанку |
 | `OTA_COAP_HEADER_SIZE` | `7` | main.c | [FW.53] CoAP-шар (Rails→Queen): `[0x99][index:2][total:2][len:2]` — явний len |
 | `OTA_COAP_MIN_FRAME` | `10` | main.c | [FW.53] `OTA_COAP_HEADER_SIZE + 1 + OTA_CRC_SIZE` — мін. валідний CoAP-чанк |
-| `AT_INTERBYTE_TIMEOUT_MS` | `150` | main.c | [FW.3] Пауза між байтами UART = «модем дослухав» |
+| `AT_SILENCE_TIMEOUT_MS` | `10000` | main.c | [FW.56] Тиша UART, після якої відповіді вже не чекаємо: довша за найгірший RTT, коротша за `COAP_CONV_BUDGET_MS`, щоб лишився час на `CACLOSE` (обидві межі й серію DNS стереже `_Static_assert`; чому не 150 мс — §4, ⊕ 2026-12-24) |
 | `AT_INIT_BUDGET_MS` | `2000` | main.c | [FW.3] Бюджет однієї init-команди (ATE0/AT/CNMP/CMNB/CGDCONT/CNCFG/CPSMS/CEDRXS/CNACT) |
-| `COAP_CONV_BUDGET_MS` | `15000` | main.c | [FW.3] Повна CoAP-розмова NEW→SEND→NMI→DEL (< вікно IWDG) |
+| `COAP_CONV_BUDGET_MS` | `15000` | main.c | [FW.3] Повна CoAP-розмова `CAOPEN`→`CASEND`→`CARECV`→`CACLOSE` (< вікно IWDG) |
 | `COAP_MAX_RETRIES` | `3` | main.c | [FW.9] Спроби доставки батча |
-| `COAP_SERVER_HOST` | `"api.silkennet.com"` | main.c | [FW.56] Хост для CDNSGIP (CCOAPNEW приймає лише IP) |
+| `COAP_SERVER_HOST` | `"api.silkennet.com"` | main.c | [FW.56] Хост для `CDNSGIP` (`CAOPEN` дістає вже адресу) |
 | `COAP_SERVER_PORT` | `5683` | main.c | CoAP UDP-порт |
 | `AT_LINE_MAX` | `160` | at_engine.h | [FW.3] Стеля AT-лінії (довші — truncated, класифікація живе) |
-| `AT_HEX_CHUNK` | `32` | sim7070_coap.h | [FW.3] Байтів PDU на один UART TX (64 hex-символи) |
+| `SIM7070_PDP` | `"0"` | sim7070_coap.h | [FW.56] Індекс APP-мережі SIMCom — один на `CNACT`, `CNCFG` і `CAOPEN` (§4) |
+| `SIM7070_DNS_RECOUNT` · `SIM7070_DNS_TIMEOUT_MS` | `2` · `3000` | sim7070_coap.h | [FW.56] Обовʼязкові параметри `AT+CDNSGIP`: повтори й інтервал (мс) самого модема |
+| `SIM7070_CASEND_MAX` | `1459` | sim7070_udp.h | [FW.56] Стеля одного `AT+CASEND` (мануал V1.03; з V1.04 — 1460); найбільший батч проти неї — §3 |
 | `QATT_*` (layout) | — | `common/queen_attest.h` | [L1 QATT] One-Home розкладка підписаного батч-конверта (зсуви/residue/префікс); wire-дім — [`03_05 §2.2`](03_05_Hardware_Symmetric_Crypto_and_Security) |
 | `FLASH_ED25519_SEED_MAGIC` | `"EDSK"` | main.c | [L1 QATT] Magic сім'ї голосу Королеви (слот після KEYC; дзеркало CommandBuilder) |
 
@@ -276,6 +278,8 @@ Buffer size: binary_batch_buffer[2048] — достатньо з запасом
 ```
 
 > **[FW.2, INERT]** CCM-ера: запис = **31 Б** (air+1, rev2.2; розкладка — 📐 [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security) cross-ref; білдер `firmware/queen/rx_route.h`, golden-звірений), 50 × 31 = 1550 ≤ 2048 — запас лишається. Батч ОДНОРІДНИЙ (Rails тримає один stride): 16B-телеметрія не-прошитих Солдатів дропається з лічильником, health-запис DID=0 не пакується (фліп-гейти → [`00_07`](00_07_Action_Plan_Tracker) FW.2).
+>
+> ⊕ **2026-12-24 [FW.56] — межу ставить не буфер, а модем.** PDU їде одним `AT+CASEND` зі стелею `SIM7070_CASEND_MAX` = 1459 Б (§4). Найбільший підписаний PDU (повний кеш, UID на 31 символ): **ECB — 1207 Б, влазить; CCM — 1703 Б, не влазить**, межа CCM — 41 запис (1431 Б, а 42 — уже 1463). Тож фліп FW.2 потребує поділу батча: інакше розмова відмовляє, слоти живуть, і uplink кластера понад 41 дерево стоїть. ⚠️ Обірвати пакування на 41-му записі — не лік: вставка бере перший вільний слот (§2), тож ті самі хвостові слоти лишались би невідправленими щофлашу. Числа тримає host-пін `test_batch_against_casend_ceiling` (`firmware/test/test_at_engine.c`).
 
 **RSSI інверсія:** `(uint8_t)(-(int16_t)rssi)` — `int16_t` cast запобігає UB при rssi == −128 (мінімум int8_t).
 
@@ -337,7 +341,7 @@ HAL_CRYP_Init(&hcryp);                     // відмова → RCC-reset AES �
 
 > **[FW.3] Порядок:** restore тепер стоїть **одразу після** шифрування,
 > ще до модемної розмови (§4) — вікно чужого CRYP-режиму нульове, скільки б
-> не тривали DNS/NEW/NMI.
+> та розмова не тривала.
 
 ---
 
@@ -353,6 +357,29 @@ HAL_CRYP_Init(&hcryp);                     // відмова → RCC-reset AES �
 > хост-MCU; відповідь сервера прилітає URC `+CCOAPNMI: <cid>,<len>,"<hex>"`
 > (теж сирий PDU). Доменів CCOAPNEW не приймає → потрібен крок `AT+CDNSGIP`.
 > **Bench-рядок:** verbatim-звірка SIM7070-ноти V1.03 (`firmware/scripts/bench/RUNBOOK.md`).
+>
+> ⊕ **2026-12-24 — і ця граматика чужа.** Нота, з якої її взято, описує родину SIM7020 (її перелік продуктів —
+> SIM7020C/E/G і SIM7060G): `CCOAPNEW` · `CCOAPSEND` · `CCOAPDEL` · `+CCOAPNMI` є лише в документах SIM7020.
+> У документах SIM7070/SIM7080/SIM7090 — AT Command Manual V1.03, V1.04, V1.05, V1.07 і CoAP(S) Application
+> Note V1.03 — цих команд немає: глава 18 описує інший, власний CoAP-клієнт модема (`CCOAPINIT` · `CCOAPURL` ·
+> `CCOAPPARA` · `CCOAPACTION` …), який складає пакет сам із іменованих частин і готового PDU не приймає.
+> Звірено двома незалежними прочитаннями PDF і повторним пошуком по тексту. **Наслідок:** флаш не дійшов би й до
+> відправки PDU, а з ним мовчав би poll, що стоїть після `send_success`. **Тепер** uplink їде тим самим сирим
+> UDP-сокетом, що й poll (тракт (б) нижче); PDU, як і доти, будує хост. **Не доведено:** що відповідає на
+> `AT+CCOAPNEW` живий SIM7070G (за мануалом — `ERROR`) і вся CA\*-розмова на залізі —
+> `firmware/scripts/bench/RUNBOOK.md` 5.1–5.3.
+>
+> ⊕ **Тією ж звіркою, 2026-12-24, — три вади, що зупинили б і правильну розмову.** (1) **Індекс APP-мережі:**
+> `CNACT` і `CNCFG` ішли на pdpidx 1, а сокет відкривався на 0. Другий параметр `CAOPEN` — «Index of PDP
+> connection», нота TCPUDP вживає в обох командах той самий номер («Activate 0th PDP» → «with 0th PDP on 0th
+> connection»), а для неактивного є код 21 «Network not active» (V1.03 §12.2.3). Тепер індекс один —
+> `SIM7070_PDP` = 0, як у кожному прикладі SIMCom і в живому лозі UDP на SIM7070G (форум DFRobot, тред 369989).
+> (2) **`AT+CDNSGIP`** має три параметри, `<URL>,<recount>,<timeout>` (V1.03 §19.2.3); форма з самим доменом —
+> теж граматика SIM7020 (один живий лог SIM7080G її приймає, для SIM7070G даних немає). (3) **Тиша UART:**
+> `Uart_At_Source` здавався після 150 мс без байтів, тож відповіді сервера з довшим RTT не дочекались би ні DNS,
+> ні poll, ні uplink — попри бюджет розмови 15 с. Тепер межа — `AT_SILENCE_TIMEOUT_MS` (§0). Host-тести цього
+> не бачили, бо скриптований модем відповідає без пауз; разова симуляція зі справжнім `Uart_At_Source` дала
+> доставку на RTT до 9 с і після двох втрачених відповідей.
 
 > **📡 [FW.60] Inbound-тракти модема (розвідка 2026-07-12; AT Manual V1.03 + TCPUDP-нота V1.02, звірено посторінково):**
 > для *вхідних* байтів у модема два тракти. **(а) CCOAP-розмова:** відповідь сервера = один
@@ -370,16 +397,19 @@ HAL_CRYP_Init(&hcryp);                     // відмова → RCC-reset AES �
 > фальсифікувало «CMD ≤60 Б через CCOAP»: найменший CMD-конверт (UUID-36 + 0x9C-конверт +
 > CBC-pad + IV) = ~80 Б > NMI-стеля, обрізаний hex = втрачена сирена; тракт (а) лишається
 > чистим uplink'ом. Механіка poll'а — §4а нижче; бенч-residual — [`00_07` FW.60](00_07_Action_Plan_Tracker).
+>
+> ⊕ 2026-12-24: тракту (а) в SIM7070 немає (⊕ у врізці вище) — обидва напрямки їдуть трактом (б), однією
+> розмовою `Sim7070_Udp_Fetch`.
 
 ### Архітектура (FW.3 + FW.56): три pure-шари + UART-клей
 
 | Шар | Файл | Відповідальність | Host-тести |
 |-----|------|------------------|------------|
 | RX-кільце | `firmware/queen/uart_rx_ring.h` | Кільце-вид поверх circular-DMA: абсолютні лічильники (wraps·size + NDTR), монотонний clamp проти IRQ-латентності, overrun-детект + лічильник | `firmware/test/test_uart_rx_ring.c` (гонки знімка, wrap, overrun, інтеграція з токенайзером) |
-| Токенайзер | `firmware/queen/at_engine.h` | Байт→лінія→подія (`OK`/`ERROR`/`+CME ERROR: n`/URC), early-exit, транзакції, hex-кодек, парсери лапок; **[FW.60]** `At_Read_N` — лічене binary-read повз токенайзер (сирі байти `CARECV` несуть `0x0A`) | `firmware/test/test_at_engine.c` |
-| CoAP PDU | `firmware/queen/coap_pdu.h` | RFC 7252: CON PUT `/telemetry/batch/<uid>` builder + розбір відповіді (клас 2.xx, MID); **[FW.60]** `Coap_Build_Get` (Uri-Path + Uri-Query, опція на пару) + `Coap_Reply_Extract_Payload` (skip token/options до `0xFF`) | ↑ (golden-вектор — дослівно з SIMCom-ноти; GET-golden = freeze-contract зі `spec/lib/coap_server_pdu_spec.rb`) |
-| Оркестратор uplink | `firmware/queen/sim7070_coap.h` | `CDNSGIP → CCOAPNEW → CCOAPSEND(hex чанками) → +CCOAPNMI → CCOAPDEL` | ↑ (скриптований модем, повні розмови) |
-| Оркестратор poll **[FW.60]** | `firmware/queen/sim7070_udp.h` | Сира UDP-розмова: `CAOPEN → '>'-промпт → CASEND(сирий PDU) → +CADATAIND → CARECV(лічені сирі байти ≤1459) → CACLOSE`; `+CARECV: n,`-заголовок читається посимвольно | ↑ (happy-path + 3 fail-шляхи, сирі байти з `0x0A`) |
+| Токенайзер | `firmware/queen/at_engine.h` | Байт→лінія→подія (`OK`/`ERROR`/`+CME ERROR: n`/URC), early-exit, транзакції, парсери лапок; **[FW.60]** `At_Read_N` — лічене binary-read повз токенайзер (сирі байти `CARECV` несуть `0x0A`) | `firmware/test/test_at_engine.c` |
+| CoAP PDU | `firmware/queen/coap_pdu.h` | RFC 7252: CON PUT `/telemetry/batch/<uid>` builder + розбір відповіді (клас 2.xx, MID); **[FW.60]** `Coap_Build_Get` (Uri-Path + Uri-Query, опція на пару) + `Coap_Reply_Extract_Payload` (skip token/options до `0xFF`) | ↑ (golden-вектор відповіді — з ноти SIM7020: байти RFC 7252, не свідок граматики SIM7070; PUT- і GET-golden = freeze-contract зі `spec/lib/coap_server_pdu_spec.rb`) |
+| Короткі AT-розмови | `firmware/queen/sim7070_coap.h` | Довкола сокета: DNS (`CDNSGIP`), сила сигналу (`CSQ`), ворота «лише LTE» (`CNMP`), активація PDP (`CNACT`) | ↑ (скриптований модем) |
+| CoAP-обмін **[FW.56 · FW.60]** | `firmware/queen/sim7070_udp.h` | Одна сира UDP-розмова на обидва напрямки: `CAOPEN → '>'-промпт → CASEND(сирий PDU) → +CADATAIND → CARECV(лічені сирі байти) → CACLOSE`; `+CARECV: n,`-заголовок читається посимвольно. Poll і OTA-фетч беруть відповідь (`Sim7070_Udp_Fetch`), батч і device-event — вердикт `Coap_Reply_Confirms` над нею (`Sim7070_Coap_Put`) | ↑ (транскрипт uplink'у байт-у-байт, найбільший ECB-батч, відмова кожної фази; poll — сирі байти з `0x0A`) |
 | UART-клей | `main.c` (`MX_USART1_RX_DMA_Init`, `Uart_Ring_Sync`, `Uart_At_Source/Sink`, `SIM7070_Transact`) | DMA-ініт + консистентний знімок (double-read wraps довкола NDTR) + владар дедлайнів (`UartAtIo`) | компілюється cppcheck-гейтом |
 
 Латентність: токенайзер виходить на фіналі — обмін коштує реальний час
@@ -387,14 +417,15 @@ HAL_CRYP_Init(&hcryp);                     // відмова → RCC-reset AES �
 поверталась лише по таймауту → кожна команда «коштувала» весь бюджет).
 
 **RX-вухо (FW.3, circular-DMA):** залізо пише в кільце безперервно і без
-CPU — байти й URC поза вікном читання (запізнілий `+CCOAPNMI`, `RDY` після
+CPU — байти й URC поза вікном читання (запізнілий `+CADATAIND`, `RDY` після
 ребуту модема) більше не гинуть в ORE, як у попередній побайтовій схемі.
-Семантика `AT_INTERBYTE_TIMEOUT_MS` збережена (тиша = «модем дослухав»).
+Скільки тиші терпить читач, вирішує `AT_SILENCE_TIMEOUT_MS` (§0).
 **Гігієна свіжості:** drain застояних байтів — перед кожною init-командою
 (`SIM7070_Transact`: відповідь мусить належати *цій* команді; пізній `OK`
-від таймаутнутого `CCOAPDEL` годину тому не сміє підтвердити нову) та один
-раз на старті CoAP-розмови — але **НЕ** між retry: запізнілий `+CCOAPNMI`
-з MID цієї розмови = законна доставка, заради якої кільце й існує.
+від таймаутнутого `CACLOSE` годину тому не сміє підтвердити нову) та один
+раз на старті флашу. Між retry його немає: кожна спроба відкриває й закриває
+власний сокет, тож відповідь, що спізнилась, губиться в модемі, а наступна
+спроба шле той самий PDU з тим самим MID.
 
 ### Ініціалізація (один раз при старті, response-driven)
 
@@ -406,12 +437,12 @@ CPU — байти й URC поза вікном читання (запізніл
 |------------|--------|-------------|
 | `ATE0` | `AT_INIT_BUDGET_MS` | Вимкнути ехо (токенайзер його переживає, але ефір чистіший) |
 | `AT` | `AT_INIT_BUDGET_MS` | Перевірка зв'язку з модемом |
-| `AT+CNMP=38` | `AT_INIT_BUDGET_MS` | Режим «лише LTE» (вимикає GSM, не NB-IoT) — SIMCom AT Command Manual V1.03 §5.2.16. ⚠️ Несучий і для антени поз. 11: GSM-стелі підсилення модуля нижчі за пік рекомендованої антени ([`queen_antenna_shortlist`](protocols/hardware/queen_antenna_shortlist.md) §2.1). Тому це **ворота передачі** (HW.31, 2026-09-26): init тримає результат (`lte_only_ok`), а flush перед першою RF-командою кличе `Sim7070_Ensure_Lte_Only` (`sim7070_coap.h`). Режим — стан заліза, тож ознаку щофлешу **перечитують** (`AT+CNMP?`, 2026-09-27): «+CNMP: 38» → далі без жодного байта більше; режим інший чи нечитаний, або ознаки ще нема → CNMP=38 знову, і до OK ні DNS, ні PUT, ні poll; на OK — переактивація PDP (`AT+CNACT=1,1`). Host-тест `test_hw31_lte_only_gate` покриває саму функцію воріт, не її місце в `main.c` (його host не компілює). Init шле `AT+CNACT` лише за підтвердженого режиму. ⚠️ Дві стелі: реєстрацію модем робить сам, тож ворота тримають ДАНІ й PDP, не сигналізацію реєстрації свіжого модема до першого OK; і режим **AUTO_SAVE** (V1.03 §5.2.16, звірено 2026-09-27) — самочинний ребут модема його НЕ скидає, тож readback стереже вужче: втрату NVRAM чи заводський скид модема без ребута Королеви |
+| `AT+CNMP=38` | `AT_INIT_BUDGET_MS` | Режим «лише LTE» (вимикає GSM, не NB-IoT) — SIMCom AT Command Manual V1.03 §5.2.16. ⚠️ Несучий і для антени поз. 11: GSM-стелі підсилення модуля нижчі за пік рекомендованої антени ([`queen_antenna_shortlist`](protocols/hardware/queen_antenna_shortlist.md) §2.1). Тому це **ворота передачі** (HW.31, 2026-09-26): init тримає результат (`lte_only_ok`), а flush перед першою RF-командою кличе `Sim7070_Ensure_Lte_Only` (`sim7070_coap.h`). Режим — стан заліза, тож ознаку щофлешу **перечитують** (`AT+CNMP?`, 2026-09-27): «+CNMP: 38» → далі без жодного байта більше; режим інший чи нечитаний, або ознаки ще нема → CNMP=38 знову, і до OK ні DNS, ні PUT, ні poll; на OK — переактивація PDP (`AT+CNACT=0,1`). Host-тест `test_hw31_lte_only_gate` покриває саму функцію воріт, не її місце в `main.c` (його host не компілює). Init шле `AT+CNACT` лише за підтвердженого режиму. ⚠️ Дві стелі: реєстрацію модем робить сам, тож ворота тримають ДАНІ й PDP, не сигналізацію реєстрації свіжого модема до першого OK; і режим **AUTO_SAVE** (V1.03 §5.2.16, звірено 2026-09-27) — самочинний ребут модема його НЕ скидає, тож readback стереже вужче: втрату NVRAM чи заводський скид модема без ребута Королеви |
 | `AT+CMNB=3` | `AT_INIT_BUDGET_MS` | [HW.41] Cat-M **і** NB-IoT — вибір RAT явно, а не збереженим у модемі станом (`CMNB` — AUTO_SAVE, дефолт мануал не називає; §5.2.17) |
 | `AT+CGDCONT=1,"IP","<QUEEN_APN>"` | `AT_INIT_BUDGET_MS` | [HW.41] Явний 3GPP PDP-контекст (cid 1…15, AUTO_SAVE — V1.03 §6.2.2, звірено 2026-09-27) — `QUEEN_APN` build-time `#ifndef`-override (дефолт `""`, 3GPP-порожній APN, behavior-identical з до-HW.41 auto-APN) |
-| `AT+CNCFG=1,1,"<QUEEN_APN>"` | `AT_INIT_BUDGET_MS` | [HW.41] APN **APP-мережі** SIMCom — окрема сім'я контекстів із власним простором номерів (`pdpidx` 0…3 ⊥ `cid` CGDCONT 1…15, V1.03 §7.2.2), тож APN з CGDCONT вона не бере; шлеться ЛИШЕ за заданого `QUEEN_APN` — порожній рядок модем може прочитати не як null, а неконфігурований білд лишає підписочний дефолт (APN null) недоторканим. Живий транскрипт — `firmware/scripts/bench/RUNBOOK.md` 5.2 |
+| `AT+CNCFG=0,1,"<QUEEN_APN>"` | `AT_INIT_BUDGET_MS` | [HW.41] APN **APP-мережі** SIMCom (індекс — `SIM7070_PDP`) — окрема сім'я контекстів із власним простором номерів (`pdpidx` 0…3 ⊥ `cid` CGDCONT 1…15, V1.03 §7.2.2), тож APN з CGDCONT вона не бере; шлеться ЛИШЕ за заданого `QUEEN_APN` — порожній рядок модем може прочитати не як null, а неконфігурований білд лишає підписочний дефолт (APN null) недоторканим. Живий транскрипт — `firmware/scripts/bench/RUNBOOK.md` 5.2 |
 | `AT+CPSMS=…` / `AT+CEDRXS=1,4,…` + `AT+CEDRXS=1,5,…` | `AT_INIT_BUDGET_MS` | PSM/eDRX (деталі 3GPP — коментарі в `main.c`); eDRX запитано для ОБОХ AcT — 4 = CAT-M, 5 = NB-IoT (§5.2.42), бо RAT обирає мережа (`CMNB=3`) |
-| `AT+CNACT=1,1` | `AT_INIT_BUDGET_MS` | [HW.41] Активація APP-мережі (pdpidx 1). Синтаксис і режим звірено з V1.03 §7.2.1 (2026-09-27): `<action>` 0 Deactive · 1 Active · 2 Auto Active, режим **NO_SAVE** — після самочинного ребута модема контекст сам не встає, тому провал лікує наступна розмова (абзац нижче). ⛔ Auto Active (`=1,2` — модем сам повторює невдалу активацію) свідомо не взято: фоновий повтор при недоступній мережі може тримати модем поза PSM, а цієї енергії ніхто не міряв — кандидат стенда `[bench:coap]`. APN цього контексту задає `AT+CNCFG` (рядок вище). Живий транскрипт — `firmware/scripts/bench/RUNBOOK.md` 5.2, [`00_07`](00_07_Action_Plan_Tracker) HW.41 |
+| `AT+CNACT=0,1` | `AT_INIT_BUDGET_MS` | [HW.41] Активація APP-мережі (індекс — `SIM7070_PDP`; ⊕ до 2026-12-24 був 1, а сокет відкривався на 0 — врізка на початку §4). Синтаксис і режим звірено з V1.03 §7.2.1 (2026-09-27): `<action>` 0 Deactive · 1 Active · 2 Auto Active, режим **NO_SAVE** — після самочинного ребута модема контекст сам не встає, тому провал лікує наступна розмова (абзац нижче). ⛔ Auto Active (`=0,2` — модем сам повторює невдалу активацію) свідомо не взято: фоновий повтор при недоступній мережі може тримати модем поза PSM, а цієї енергії ніхто не міряв — кандидат стенда `[bench:coap]`. APN цього контексту задає `AT+CNCFG` (рядок вище). Живий транскрипт — `firmware/scripts/bench/RUNBOOK.md` 5.2, [`00_07`](00_07_Action_Plan_Tracker) HW.41 |
 
 Провал init не фатальний: модем міг ще прокидатись. ⚠️ Але flush повторює лише CoAP-розмову (DNS/PUT), не
 init-команди: несучу з них (`AT+CNMP=38`, HW.31) перевіряють ворота кроку 0а, решта лишається з тим, що модем зберіг.
@@ -427,12 +458,12 @@ PDP (`Sim7070_Reactivate_Pdp`, best-effort — ERROR тут може означ�
 
 0а. [HW.31] Ворота «лише LTE» (Sim7070_Ensure_Lte_Only) — перед першою RF-командою:
    AT+CNMP? → «+CNMP: 38» → HELD, далі; інакше (чи ознаки ще нема) → AT+CNMP=38 →
-   OK → AT+CNACT=1,1 (PDP уже в LTE) → REASSERTED; ERROR · +CME · тиша → return:
+   OK → AT+CNACT=0,1 (PDP уже в LTE) → REASSERTED; ERROR · +CME · тиша → return:
    слоти живі (FW.51), провал у health. Режим AUTO_SAVE (V1.03 §5.2.16).
-   [HW.41] Попередня розмова впала → AT+CNACT=1,1 тут же (якщо ворота щойно самі
+   [HW.41] Попередня розмова впала → AT+CNACT=0,1 тут же (якщо ворота щойно самі
    не переактивували PDP), best-effort.
 
-1. DNS (кеш порожній → резолв): AT+CDNSGIP="api.silkennet.com"
+1. DNS (кеш порожній → резолв): AT+CDNSGIP="api.silkennet.com",2,3000
    ↳ URC +CDNSGIP: 1,"<host>","<ip>" (до АБО після OK — двигун ловить обидва
      порядки) → кеш coap_server_ip. Фейл → return: слоти живі (FW.51),
      наступний flush повторить і DNS.
@@ -446,21 +477,25 @@ PDP (`Sim7070_Reactivate_Pdp`, best-effort — ERROR тут може означ�
                        [header][IV][ct][sig] — L1 QATT, wire-дім 03_05 §2.2)
    → coap_pdu_buf. MID = ++coap_mid (анти-дублі на CoAP-сервері).
 
-3. Retry loop ≤ COAP_MAX_RETRIES, бюджет розмови COAP_CONV_BUDGET_MS (< IWDG):
-   a. AT+CCOAPNEW="<ip>",5683,0      → +CCOAPNEW: <cid> → OK (cid — від модема)
-   b. AT+CCOAPSEND=<cid>,<len_PDU>," + hex PDU чанками AT_HEX_CHUNK + "\r\n
+3. Retry loop ≤ COAP_MAX_RETRIES, бюджет розмови COAP_CONV_BUDGET_MS (< IWDG);
+   кожна спроба — власний сокет (Sim7070_Coap_Put → Sim7070_Udp_Fetch):
+   a. AT+CAOPEN=0,0,"UDP","<ip>",5683 → +CAOPEN: 0,<result> → OK
+      (result 0 = відкрито; інакше — одразу крок e)
+   b. AT+CASEND=0,<len_PDU> → голий промпт '>' → сирі байти PDU
    c. фінал OK = «модем прийняв» (ще НЕ доставка)
-   d. URC +CCOAPNMI: <cid>,<n>,"<hex-PDU відповіді>" → Coap_Reply_Confirms:
-      валідний заголовок + клас 2.xx + (для ACK) наш MID → send_success=1
-   e. AT+CCOAPDEL=<cid> — best-effort прибирання сесії
+   d. URC +CADATAIND: 0 → AT+CARECV=0,16 → +CARECV: <n>,<сирі байти> →
+      Coap_Reply_Confirms: валідний заголовок + клас 2.xx + (для ACK) наш MID
+      → send_success=1
+   e. AT+CACLOSE=0 — best-effort і завжди, навіть після невдалого відкриття:
+      сокет міг лишитись від розмови, яку обірвав ребут Королеви
 
 4. [FW.51] Кеш звільняється ЛИШЕ при send_success (= підтверджена ДОСТАВКА,
    не транспортний OK). Усі спроби впали → слоти живі, наступний flush
    повторить; дедуплікація оновить ті самі DID найсвіжішим.
 ```
 
-Час flush тепер домінується RTT мережі (NEW + NMI), а не UART: hex летить
-чанками по `AT_HEX_CHUNK`, не побайтово.
+Час flush домінується RTT мережі, а не UART: найбільший PDU (§3) на 115200 бод —
+≈ 105 мс.
 
 **Важливо про URI-Path:** `/telemetry/batch/<queen_uid>` живе всередині
 PDU (опції Uri-Path) — сервер знаходить шлюз за UID, а не за IP (вирішує
@@ -491,7 +526,8 @@ loopback-довід `spec/lib/coap_smoke_spec.rb`) заведений post-deplo
 (активація = host-Variable).
 
 **Що лишається bench (HW-residual FW.3):**
-- verbatim-звірка граматики SIM7070-ноти V1.03 + реальні таймінги модему;
+- живий транскрипт CA\*-розмови й реальні таймінги модема (граматику звірено з
+  мануалами 2026-12-24, але мануал ≠ модем);
 - кремнієве підтвердження DMA-вуха: DMAMUX-роутинг USART1_RX, поведінка
   NDTR/TC на реальному кремнії, межовий байт рівно-повного кільця у гонці
   (логіка кільця host-доведена — `test_uart_rx_ring.c`; ✅ архітектурне
@@ -1349,8 +1385,8 @@ make -C firmware/test at_engine   # [FW.3/FW.56] AT-двигун + CoAP PDU + р
 | HRNG IV Generation | All 4 words filled, 16-byte size, power mgmt deinit |
 | CBC Command Decrypt | ECB restored після CBC decrypt, sequence correctness |
 | **[FW.3] AT-токенайзер** (`test_at_engine.c`) | Фінали OK/ERROR/`+CME ERROR: n`, echo, порожні лінії, truncation довгих URC, анти-кейс «BROKEN» (підстроковий "OK" старої impl), транзакції: URC-до-OK і URC-після-OK, тиша→timeout, шумові лінії |
-| **[FW.56] CoAP PDU** (`test_at_engine.c`) | Golden-розкладка CON PUT (опції Uri-Path + extended-length для UID), розбір відповіді **дослівно з SIMCom-ноти** (`60457233…` → ACK 2.05 MID 0x7233), reject 4.xx/RST/чужий MID/куций PDU |
-| **[FW.3/FW.56] Повна розмова** (`test_at_engine.c`) | Скриптований SIM7070G: happy path (cid від модема, hex чанками), NEW-fail → SEND не летить, OK-без-NMI ≠ доставка, NMI 4.04 reject, fallback cid=0, lowercase hex, CDNSGIP (URC до/після OK, фейл → слоти живі) |
+| **[FW.56] CoAP PDU** (`test_at_engine.c`) | Golden-розкладка CON PUT (опції Uri-Path + extended-length для UID), розбір чужої відповіді з ноти SIM7020 (`60457233…` → ACK 2.05 MID 0x7233), reject 4.xx/RST/чужий MID/куций PDU |
+| **[FW.56] Uplink-PUT** (`test_at_engine.c`) | Скриптований SIM7070G: транскрипт байт-у-байт без жодного чекання тиші, найбільший ECB-батч з усіма значеннями байта, OK без відповіді ≠ доставка, 4.04 · чужий MID · куций заголовок → не доставка, відмова кожної фази закриває сокет, `+CADATAIND` до фінала не губиться, батч обох ер проти стелі `CASEND`; `CDNSGIP` (три параметри, URC до/після OK, відмова → слоти живі) |
 | **[FW.3] LoRa RX Ring Buffer** | FIFO семантика, переповнення → drop counter, RSSI clamp passthrough, flush-вікно сценарій (ISR-пакети під час розмови з модемом) |
 | **[FW.1] Flash Key Loading** | `Load_AES_Key()` magic check, key-not-provisioned → Error_Handler |
 | **[FW.20] Time Sync Envelope + Beacon** | CMD_TIME_SYNC strip, beacon plaintext layout, ts=0 guard |
@@ -1360,6 +1396,6 @@ make -C firmware/test at_engine   # [FW.3/FW.56] AT-двигун + CoAP PDU + р
 | **[FW.20-Q2 · FW.17] Soldier Cmd Queue** (`test_soldier_cmd_queue.c`) | Структурна перевірка на golden downlink-кадрах (чужі опкоди й довжини), адресність за DID, порядок за DLFC із переходом 0xFFFF→0x0000, бюджет спроб у ціль, освіження дубліката, жертва — найдавніше поставлений, байт-у-байт прохід кадру Rails → Солдат |
 
 **Не покрито host-тестами (справжній HW-residual):**
-- verbatim-звірка граматики SIM7070-ноти V1.03 + реальні таймінги/URC реального модему (bench-runbook)
+- живий транскрипт SIM7070G: порядок URC і таймінги реального модема (bench-runbook); host доводить оркестратор проти граматики мануала, а клей `Uart_At_Source` у `main.c` не виконує
 - Повна async UART DMA flush — наступна ітерація FW.3 (вимагає DMA controller hardware)
 - Реальні LTE-M / Starlink DTC мережеві помилки (скриптовані ERROR/+CME/тиша — покриті)

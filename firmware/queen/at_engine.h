@@ -11,11 +11,10 @@
  * самий код. Жодного HAL — джерело байтів передається callback'ом, тому
  * транскрипти SIM7070G ганяються на host із довільною сегментацією потоку.
  *
- * Граматика сімейства SIMCom (офіційна CoAP App Note; verbatim-звірка
- * SIM7070-ноти V1.03 — рядок у bench-runbook): фінали `OK` / `ERROR` /
- * `+CME ERROR: <n>`; URC (`+CCOAPNEW:`, `+CCOAPNMI:`, `+CDNSGIP:`) можуть
- * лунати як ДО фінала, так і ПІСЛЯ нього — тому транзакція збирає префіксний
- * URC дорогою, а пост-фінальні чекає At_Await_Urc.
+ * Граматика — SIMCom SIM7070_SIM7080_SIM7090 (AT Manual V1.03, TCPUDP-нота):
+ * фінали `OK` / `ERROR` / `+CME ERROR: <n>`; URC (`+CAOPEN:`, `+CADATAIND:`,
+ * `+CDNSGIP:`) можуть лунати як ДО фінала, так і ПІСЛЯ нього — тому транзакція
+ * збирає префіксний URC дорогою, а пост-фінальні чекає At_Await_Urc.
  *
  * Канон: 03_02 §4 (модем) + 00_07 FW.3/FW.56.
  */
@@ -26,9 +25,9 @@
 #include <string.h>
 #include <stdlib.h>
 
-/* Найдовша корисна лінія — +CCOAPNMI з hex-PDU відповіді сервера (ACK 2.04
- * на наш PUT — десятки байт). Довші лінії обрізаються з прапорцем truncated:
- * класифікація за префіксом усе одно працює. */
+/* Найдовша корисна лінія — +CDNSGIP з доменом і адресою (тіло відповіді сервера
+ * лініями не їде: його читає At_Read_N). Довші лінії обрізаються з прапорцем
+ * truncated: класифікація за префіксом усе одно працює. */
 #define AT_LINE_MAX 160
 
 typedef enum {
@@ -85,8 +84,9 @@ static inline AtEvent At_Engine_Feed(AtEngine *e, uint8_t byte)
 }
 
 /* ── Транзакція: команда вже передана, читаємо до фінала ─────────────────
- * Джерело байтів: 1 = байт є, 0 = тиша (interbyte-timeout / дедлайн) —
- * саме джерело володіє годинником (HAL_GetTick у firmware, скрипт у тестах).
+ * Джерело байтів: 1 = байт є, 0 = відповіді вже не чекаємо (задовга тиша /
+ * дедлайн розмови) — саме джерело володіє годинником (HAL_GetTick у firmware,
+ * скрипт у тестах).
  */
 typedef int (*AtByteSource)(void *io, uint8_t *out_byte);
 
@@ -110,7 +110,7 @@ static inline void At_Transact_Init(AtTransact *t, const char *urc_prefix)
 }
 
 /* Читає потік до фінала. URC з префіксом (якщо задано) ловиться дорогою —
- * сімейство SIMCom шле `+CCOAPNEW: <cid>` ПЕРЕД OK. Echo та сторонні лінії
+ * сімейство SIMCom шле `+CAOPEN: <cid>,<result>` ПЕРЕД OK. Echo та сторонні лінії
  * («RDY», шум) проминаються. */
 static inline AtTxResult At_Transact_Run(AtEngine *e, AtTransact *t,
                                          AtByteSource src, void *io)
@@ -137,7 +137,7 @@ static inline AtTxResult At_Transact_Run(AtEngine *e, AtTransact *t,
     return AT_TX_TIMEOUT;
 }
 
-/* Пост-фінальний URC (`+CCOAPNMI:` приходить ПІСЛЯ OK, коли сервер
+/* Пост-фінальний URC (`+CADATAIND:` приходить ПІСЛЯ OK, коли сервер
  * відповів по радіо). 1 = впіймано (лінія у out), 0 = джерело замовкло. */
 static inline int At_Await_Urc(AtEngine *e, const char *urc_prefix,
                                char *out, AtByteSource src, void *io)
@@ -155,8 +155,8 @@ static inline int At_Await_Urc(AtEngine *e, const char *urc_prefix,
 
 /* [FW.60] Лічене бінарне читання ПОВЗ токенайзер: `AT+CARECV` віддає сирі
  * байти (не hex), і будь-який 0x0A всередині зламав би line-збирання. Читає
- * рівно n байтів з того самого джерела (interbyte/deadline-годинник у нього);
- * повертає фактично прочитане — < n означає тишу до дедлайну. */
+ * рівно n байтів з того самого джерела (годинник у нього); повертає фактично
+ * прочитане — < n означає, що джерело замовкло. */
 static inline uint16_t At_Read_N(AtByteSource src, void *io,
                                  uint8_t *dst, uint16_t n)
 {
@@ -191,7 +191,7 @@ static inline int At_Extract_Quoted(const char *line, uint8_t n,
     return 0;
 }
 
-/* Перше ціле після двокрапки: `+CCOAPNEW: 1` → 1. Нема/сміття → fallback. */
+/* Перше ціле після двокрапки: `+CNMP: 38` → 38. Нема/сміття → fallback. */
 static inline int32_t At_Int_After_Colon(const char *line, int32_t fallback)
 {
     const char *c = strchr(line, ':');
@@ -199,42 +199,6 @@ static inline int32_t At_Int_After_Colon(const char *line, int32_t fallback)
     char *end = NULL;
     long v = strtol(c + 1, &end, 10);
     return (end == c + 1) ? fallback : (int32_t)v;
-}
-
-/* ── Hex-кодек AT-ліній (CCOAPSEND шле PDU як hex-ASCII) ────────────── */
-
-static inline void At_Hex_Encode(char *dst, const uint8_t *src, uint16_t n)
-{
-    static const char lut[] = "0123456789ABCDEF";
-    for (uint16_t i = 0; i < n; i++) {
-        dst[2u * i]      = lut[src[i] >> 4];
-        dst[2u * i + 1u] = lut[src[i] & 0x0Fu];
-    }
-}
-
-/* 1=ок, 0=непарна довжина чи не-hex символ. Регістр байдужий. */
-static inline int At_Hex_Decode(uint8_t *dst, uint16_t dst_max,
-                                const char *src, uint16_t *out_len)
-{
-    uint16_t n = (uint16_t)strlen(src);
-    if (n & 1u) return 0;
-    n /= 2u;
-    if (n > dst_max) return 0;
-    for (uint16_t i = 0; i < n; i++) {
-        uint8_t hi, lo;
-        char a = src[2u * i], b = src[2u * i + 1u];
-        if      (a >= '0' && a <= '9') hi = (uint8_t)(a - '0');
-        else if (a >= 'A' && a <= 'F') hi = (uint8_t)(a - 'A' + 10);
-        else if (a >= 'a' && a <= 'f') hi = (uint8_t)(a - 'a' + 10);
-        else return 0;
-        if      (b >= '0' && b <= '9') lo = (uint8_t)(b - '0');
-        else if (b >= 'A' && b <= 'F') lo = (uint8_t)(b - 'A' + 10);
-        else if (b >= 'a' && b <= 'f') lo = (uint8_t)(b - 'a' + 10);
-        else return 0;
-        dst[i] = (uint8_t)((hi << 4) | lo);
-    }
-    *out_len = n;
-    return 1;
 }
 
 #endif /* SILKEN_AT_ENGINE_H */
