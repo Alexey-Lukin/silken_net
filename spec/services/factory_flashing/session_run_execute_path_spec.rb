@@ -111,6 +111,9 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       expect(log.last).to include("-ob RDP=")
 
       expect(outcome.audit_log).to be_persisted
+      # монтаж записано, а «залізо підтвердило» скаже лише пульс вузла (UI.7)
+      expect(MaintenanceRecord.find_by!(maintainable: tree))
+        .to have_attributes(action_type: "installation", hardware_verified: false)
     end
   end
 

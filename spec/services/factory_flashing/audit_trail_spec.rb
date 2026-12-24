@@ -25,6 +25,14 @@ RSpec.describe FactoryFlashing::AuditTrail do
     ]
   end
 
+  # Живий прогін — той, де команду справді запускали: exit-status є лише в неї.
+  let(:live_transcript) do
+    [ FactoryFlashing::Executor::Result.new(command: "cmd1", stdout: "OK", stderr: "", status: 0) ]
+  end
+  let(:live_trail) do
+    described_class.new(session: session, device: tree, hardware_key: hw_key, transcript: live_transcript)
+  end
+
   describe "#record!" do
     it "creates an AuditLog with factory_flash action and chain_hash populated" do
       result = trail.record!
@@ -53,8 +61,21 @@ RSpec.describe FactoryFlashing::AuditTrail do
       expect(meta.to_s).not_to include(hw_key.aes_key_hex)
     end
 
+    # Dry-run — дефолт `factory:execute`: плати ніхто не торкався, тож і монтажу немає.
+    it "leaves no MaintenanceRecord on a dry run" do
+      result = nil
+      expect { result = trail.record! }.not_to change(MaintenanceRecord, :count)
+      expect(result.maintenance_record).to be_nil
+    end
+
+    # [UI.7] Прапорець має одного писача — `verify` за пульсом вузла після performed_at;
+    # на стенді вузол в ефір ще не виходив.
+    it "leaves the live record unverified — only the node's own pulse verifies it" do
+      expect(live_trail.record!.maintenance_record.hardware_verified).to be(false)
+    end
+
     it "creates a MaintenanceRecord(installation) tied to the device" do
-      result = trail.record!
+      result = live_trail.record!
       expect(result.maintenance_record).to be_persisted
       expect(result.maintenance_record).to be_action_type_installation
       expect(result.maintenance_record.maintainable).to eq(tree)
@@ -68,7 +89,7 @@ RSpec.describe FactoryFlashing::AuditTrail do
     # `be_valid` на тому самому інстансі, якому щойно виставили ознаку, тож
     # світ, у якому дефект можливий, до нього не доходив.
     it "skips photo validation (factory bench has no camera) even after a reload" do
-      result = trail.record!
+      result = live_trail.record!
       expect(result.maintenance_record.photos).to be_empty
 
       reloaded = MaintenanceRecord.find(result.maintenance_record.id)
@@ -78,11 +99,7 @@ RSpec.describe FactoryFlashing::AuditTrail do
     end
 
     it "marks dry_run: false when transcript carries exit statuses" do
-      live_transcript = [
-        FactoryFlashing::Executor::Result.new(command: "cmd1", stdout: "OK", stderr: "", status: 0)
-      ]
-      trail = described_class.new(session: session, device: tree, hardware_key: hw_key, transcript: live_transcript)
-      expect(trail.record!.audit_log.metadata["dry_run"]).to be false
+      expect(live_trail.record!.audit_log.metadata["dry_run"]).to be false
     end
   end
 
@@ -95,7 +112,7 @@ RSpec.describe FactoryFlashing::AuditTrail do
     end
 
     it "records se_serial_hex in audit metadata and notes" do
-      result = trail.record!
+      result = live_trail.record!
       expect(result.audit_log.metadata["gilka"]).to eq("B")
       expect(result.audit_log.metadata["se_serial_hex"]).to eq("0123456789ABCDEF01")
       expect(result.maintenance_record.notes).to include("ATECC serial: 0123456789ABCDEF01")

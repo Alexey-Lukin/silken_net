@@ -4,8 +4,7 @@
 # [SEC.3] Factory Flashing — append-only audit trail writer.
 #
 # Closes the "physically flashed ↔ DB-registered" loop required by
-# docs/03_06 §5 C. Each successful (or failed) provisioning session
-# materializes:
+# docs/03_06 §5 C. Each completed provisioning session materializes:
 #
 #   1. AuditLog(action: "factory_flash", auditable: hardware_key, ...)
 #      — chain-hashed by AuditLog before_create callback. Metadata carries
@@ -13,8 +12,10 @@
 #        se_serial_hex (Гілка B), firmware_version, command transcript count.
 #        Raw key bytes are NEVER persisted.
 #   2. MaintenanceRecord(action_type: :installation, maintainable: device, ...)
-#      — keeps the device-history view consistent with the new monitor;
-#        system_generated: true because the bench has no camera.
+#      — LIVE runs only: a dry-run is a plan, and nobody touched the board.
+#        system_generated: true because the bench has no camera;
+#        hardware_verified stays false — only the `verify` action raises it, by
+#        the node's own pulse after performed_at (⚖️ UI.7).
 #
 # Both writes occur inside the surrounding ActiveRecord::Base.transaction
 # opened by Session, so a HardwareKey row that fails to materialize also
@@ -42,11 +43,16 @@ module FactoryFlashing
     def record!
       Result.new(
         audit_log:          create_audit_log,
-        maintenance_record: create_maintenance_record
+        maintenance_record: (create_maintenance_record unless dry_run?)
       )
     end
 
     private
+
+    # Exit-status є лише в команди, яку справді запускали (Executor).
+    def dry_run?
+      @transcript.all? { |r| r.status.nil? }
+    end
 
     def create_audit_log
       AuditLog.create!(
@@ -74,7 +80,7 @@ module FactoryFlashing
         se_serial_hex:  @session.se_serial_hex,
         firmware_version:  @session.firmware_version,
         command_count:     @transcript.size,
-        dry_run:           @transcript.all? { |r| r.status.nil? }
+        dry_run:           dry_run?
       }.compact
     end
 
@@ -85,8 +91,7 @@ module FactoryFlashing
         action_type:  :installation,
         performed_at: Time.current,
         notes:        notes_text,
-        system_generated: true,
-        hardware_verified: true
+        system_generated: true
       )
     end
 

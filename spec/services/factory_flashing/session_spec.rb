@@ -38,6 +38,8 @@ RSpec.describe FactoryFlashing::Session do
       expect(outcome.transcript.first.command).to include("STM32_Programmer_CLI -c port=SWD")
       expect(outcome.audit_log).to be_persisted
       expect(outcome.audit_log.action).to eq("factory_flash")
+      # план, не монтаж: у хроніці дерева від нього нічого немає
+      expect(MaintenanceRecord.where(maintainable: tree)).to be_empty
     end
   end
 
