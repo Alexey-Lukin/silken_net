@@ -140,7 +140,8 @@ module Api
                   existing_photos: [],
                   site_time_zone: @record.site_time_zone,
                   submission_key: params[:submission_key].to_s,
-                  typed_identifier: identifier
+                  typed_identifier: identifier,
+                  lost_photos: Array(attrs[:photos]).compact_blank.size
                 ),
                 # [SEC.25] Дзеркалить статус JSON-гілки: на `200` без редиректу Turbo
                 # відповідь викидає, тож лісник у полі, чий запис не пройшов валідацію
@@ -267,7 +268,8 @@ module Api
                   photos_pagy: @pagy_photos,
                   current_user: current_user,
                   site_time_zone: @record.site_time_zone,
-                  typed_identifier: identifier
+                  typed_identifier: identifier,
+                  lost_photos: new_photos.size
                 ),
                 status: :unprocessable_content
               )

@@ -11,6 +11,7 @@ en:
         locale: Email Language
         locale_unset: Default
         logo: Organization Logo
+        logo_lost: The chosen file was not saved. Choose a file again.
         org_name: Organization Name
       heading: "🧠 Brain Map — Organization Settings"
       metadata:

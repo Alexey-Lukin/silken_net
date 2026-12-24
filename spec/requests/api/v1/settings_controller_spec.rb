@@ -282,6 +282,25 @@ RSpec.describe Api::V1::SettingsController, type: :request do
     end
   end
 
+  # Поле файлу браузер назад не заповнює: виправлена адреса зберігалась уже без логотипа, і мовчки.
+  describe "PATCH /settings with a logo beside a mistyped address" do
+    def logo_field_after(**extra)
+      patch "/settings", params: { organization: { billing_email: "not-an-address", **extra } },
+                         headers: admin_headers.merge("Accept" => "text/html")
+      expect(response).to have_http_status(:unprocessable_content)
+      Nokogiri::HTML5(response.body).at_css("div:has(> #organization_logo)").text
+    end
+
+    it "says the chosen file has to be chosen again, and only when there was one" do
+      png = Rack::Test::UploadedFile.new(StringIO.new("png"), "image/png", original_filename: "l.png")
+
+      with_file, without = Prosopite.pause { [ logo_field_after(logo: png), logo_field_after ] }
+
+      expect(with_file).to include("The chosen file was not saved")
+      expect(without).not_to include("not saved")
+    end
+  end
+
   # [SEC.27] Форма пропонувала SVG, якого модель не приймає, і після відмови друкувала відхилений файл
   # «поточним»: `logo.attached?` істинний і для вкладення, якого не збережено.
   describe "PATCH /settings with a logo the model refuses" do

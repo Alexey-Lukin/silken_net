@@ -11,6 +11,7 @@ lt:
         locale: El. laiškų kalba
         locale_unset: Numatytoji
         logo: Organizacijos logotipas
+        logo_lost: Pasirinktas failas neišsaugotas. Pasirinkite failą dar kartą.
         org_name: Organizacijos pavadinimas
       heading: "🧠 Smegenų žemėlapis — Organizacijos nustatymai"
       metadata:

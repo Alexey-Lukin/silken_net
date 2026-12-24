@@ -1166,6 +1166,37 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       expect(MaintenanceRecord.last.photos.blobs.pluck(:filename)).to eq([ "field.jpg" ])
     end
 
+    # Поле файлу браузер назад не заповнює, тож форма верталась уже без кадрів і мовчала: виправлений огляд
+    # лягав без доказу, який людина щойно прикріпила.
+    describe "форма, відхилена разом із фото" do
+      def evidence_after(method, path, photos)
+        public_send(method, path, headers: html_headers, params: { maintenance_record: {
+          maintainable_identifier: own_tree.did, action_type: "inspection", performed_at: "2026-05-23T10:00",
+          notes: "short", photos: photos
+        } })
+        expect(response).to have_http_status(:unprocessable_content)
+        Nokogiri::HTML5(response.body).at_css("#photo_upload_section").text
+      end
+
+      def frames(count)
+        Array.new(count) { |i| Rack::Test::UploadedFile.new(StringIO.new("frame #{i}"), "image/jpeg", original_filename: "#{i}.jpg") }
+      end
+
+      # Порожній рядок браузер шле завжди (приховане поле `multiple`), і фото він не є.
+      it "каже, скільки їх треба обрати знову, — і в новому записі, і в правці" do
+        lost = Prosopite.pause do
+          [ evidence_after(:post, "/maintenance_records", [ "", *frames(2) ]),
+            evidence_after(:patch, "/maintenance_records/#{record.id}", [ "", *frames(1) ]) ]
+        end
+
+        expect(lost).to match([ include("Chosen photos not saved: 2"), include("Chosen photos not saved: 1") ])
+      end
+
+      it "без фото не каже нічого" do
+        expect(evidence_after(:post, "/maintenance_records", [ "" ])).not_to include("not saved")
+      end
+    end
+
     # [E.20] Round-trip лінка з SOP-панелі тривоги. Компонентна спека доводить, що
     # `Alerts::Show` будує ЦЕЙ query — вона рендерить повз маршрутизатор і повз
     # контролер, тож не бачить, чи параметри взагалі доїжджають у форму. Пін

@@ -16,8 +16,10 @@ module Maintenance
     #   контролер (компонент запитів не робить); `nil` — ціль ще невідома
     # @param submission_key [String, nil] ключ відхиленого подання; щойно відкрита форма родить власний
     # @param typed_identifier [String, nil] номер пристрою з відхиленого подання — вертається як набраний
+    # @param lost_photos [Integer] скільки кадрів несло відхилене подання: поле файлу назад не заповнюється,
+    #   тож мовчки виправлений запис ліг би без доказу
     def initialize(record:, existing_photos: [], photos_pagy: nil, current_user: nil, site_time_zone: nil,
-                   submission_key: nil, typed_identifier: nil)
+                   submission_key: nil, typed_identifier: nil, lost_photos: 0)
       @record = record
       @editing = @record.persisted?
       @existing_photos = existing_photos
@@ -26,6 +28,7 @@ module Maintenance
       @site_time_zone = site_time_zone
       @submission_key = submission_key.presence || SecureRandom.uuid
       @typed_identifier = typed_identifier
+      @lost_photos = lost_photos
     end
 
     def view_template
@@ -160,6 +163,9 @@ module Maintenance
             p(class: "text-mini uppercase tracking-widest text-gaia-text-muted") { t(".evidence.heading") }
             p(class: "text-micro text-gaia-text-muted mb-3") do
               t(".evidence.hint")
+            end
+            if @lost_photos.positive?
+              p(class: "text-tiny text-status-warning-accent") { t(".evidence.lost", number: @lost_photos) }
             end
 
             # Без `direct_upload:` — той шлях писав у сховище ДО валідацій і без входу [SEC.27].
