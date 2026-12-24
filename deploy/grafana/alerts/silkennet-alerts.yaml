@@ -1074,24 +1074,24 @@ groups:
           team: security
 
       # -----------------------------------------------------------------------
-      # P1: Підпис батча Королеви не пройшов [L1 QATT, 03_05 §2.2]. Канон і коментар
+      # P1: Підпис батча чи події Королеви не пройшов [L1 QATT, 03_05 §2.2 · §2.2а]. Канон і коментар
       # воркера обіцяли це правило від народження підпису, а читала лейбл лише панель
       # «CoAP received (status)».
       # ⚠️ Не P0 СВІДОМО: датаграму на UDP-порт інтейку кладе будь-хто, хто знає UID
       # Королеви, тож P0 віддав би стороннім кнопку «розбудити чергового».
       # Поріг `gt 0` не шумить: чесна Королева підписує зареєстрованим ключем, тож база
-      # нульова. Обидві серії стоять із нуля від старту процесу (prometheus.rb) — інакше
+      # нульова. Усі серії стоять із нуля від старту процесу (prometheus.rb) — інакше
       # мітка народжувалась би одразу з 1, і `increase` першої події не бачив би.
       # -----------------------------------------------------------------------
       - uid: sn-alert-qatt-bad-signature
-        title: "⚠️ Queen batch signature failed (forgery / key mismatch)"
+        title: "⚠️ Queen signature failed — batch or device event (forgery / key mismatch)"
         condition: C
         data:
           - refId: A
             relativeTimeRange: { from: 3600, to: 0 }
             datasourceUid: ${DATASOURCE_UID}
             model:
-              expr: 'sum by (slot, status) (increase(silkennet_coap_packets_received_total{status=~"attest_bad_signature|attest_bad_stored_key"}[1h]))'
+              expr: 'sum by (slot, status) (increase(silkennet_coap_packets_received_total{status=~"attest_bad_signature|attest_bad_stored_key|device_event_rejected"}[1h]))'
               refId: A
           - refId: B
             datasourceUid: "__expr__"
@@ -1115,8 +1115,8 @@ groups:
         execErrState: Error
         for: 5m
         annotations:
-          summary: "Підпис батча Королеви не пройшов: {{ $values.B.Value | printf \"%.0f\" }} за 1h ({{ $labels.status }})."
-          description: "attest_bad_signature — Ed25519-підпис не зійшовся із зареєстрованим ключем, батч відкинуто цілком. (1) Ключ Королеви й реєстр розійшлись (re-provision без перереєстрації): відкидається КОЖЕН її батч, дані кластера не доходять, і слідом прийде sn-alert-gateway-faulty, бо без доказу батч живості не дає (ARCH.109); лік — зареєструвати чинний ключ (HardwareKey#register_attestation_key!). (2) Підробка: справжні батчі тієї ж Королеви йдуть далі, і її last_attested_at свіжий. ⚠️ Несвіжий ще не означає (1): підробка від імені Королеви, якої в ефірі немає, виглядає так само — розрізняє poll (gateways.last_poll_at, рядок «Poll SNET-Q-…» демона coap): поллить — ключ, не поллить — діє sn-alert-gateway-faulty. attest_bad_stored_key — пошкоджено сам ЗАРЕЄСТРОВАНИЙ ключ (наш провіжинг, не атака): батчі приймаються без атестації, як L0, а пульс Королеви зникає; лік той самий. UID — у лозі «[L1 QATT]». 03_05 §2.2."
+          summary: "Конверт Королеви не пройшов перевірки: {{ $values.B.Value | printf \"%.0f\" }} за 1h ({{ $labels.status }})."
+          description: "attest_bad_signature — Ed25519-підпис не зійшовся із зареєстрованим ключем, батч відкинуто цілком. (1) Ключ Королеви й реєстр розійшлись (re-provision без перереєстрації): відкидається КОЖЕН її батч, дані кластера не доходять, і слідом прийде sn-alert-gateway-faulty, бо без доказу батч живості не дає (ARCH.109); лік — зареєструвати чинний ключ (HardwareKey#register_attestation_key!). (2) Підробка: справжні батчі тієї ж Королеви йдуть далі, і її last_attested_at свіжий. ⚠️ Несвіжий ще не означає (1): підробка від імені Королеви, якої в ефірі немає, виглядає так само — розрізняє poll (gateways.last_poll_at, рядок «Poll SNET-Q-…» демона coap): поллить — ключ, не поллить — діє sn-alert-gateway-faulty. attest_bad_stored_key — пошкоджено сам ЗАРЕЄСТРОВАНИЙ ключ (наш провіжинг, не атака): батчі приймаються без атестації, як L0, а пульс Королеви зникає; лік той самий. UID — у лозі «[L1 QATT]». device_event_rejected — відкинуто подію безпеки вузла (0x57, «канарка»): Королева стерла її за 2.04, і вдруге вона не прийде, тож не гаси, доки не прочитав причини. Причина, UID і сам конверт — рядок «[SEC.21] device-event від … відкинуто» у лозі job-процесу; якщо це ключ — зареєструй чинний і постав конверт у чергу знову: DeviceEventWorker.perform_async(<конверт>, <UID>). 03_05 §2.2."
           runbook_url: "docs/03_05_Hardware_Symmetric_Crypto_and_Security.md"
         labels:
           severity: warning

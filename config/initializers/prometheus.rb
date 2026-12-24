@@ -391,8 +391,8 @@ module SilkenNet
     # CoAP UDP packets received by the daemon. Status values split by owner
     # process and never overlap: daemon-level (coap container — enqueued /
     # malformed / unknown_route / oversized) vs worker-level (job container —
-    # success / decrypt_error / unknown_device / attest_*). The exhaustive
-    # list lives at the call sites (coap_listener + UnpackTelemetryWorker);
+    # success / decrypt_error / unknown_device / attest_* / device_event_rejected). The exhaustive
+    # list lives at the call sites (CoapGate + UnpackTelemetryWorker + DeviceEventWorker);
     # sum by (status) across scrape targets is the honest full picture.
     # 🔴 `oversized` IS A BOUNDARY COUNTER, AND MISREADING IT COSTS AN INVESTIGATION [INF.17]:
     # it means the KERNEL truncated an oversized UDP datagram before we ever saw it. Without
@@ -405,9 +405,9 @@ module SilkenNet
       docstring: "Total CoAP UDP packets received by the telemetry daemon",
       labels: [ :status ]
     )
-    # [L1 QATT] Ці дві серії читає `sn-alert-qatt-bad-signature`, тож вони мусять існувати з нуля: мітка народжується
-    # першим інкрементом одразу з 1, і `increase()` ПЕРШОЇ підробки не бачив би — а вона зазвичай і єдина.
-    %w[attest_bad_signature attest_bad_stored_key].each do |status|
+    # [L1 QATT · SEC.21] Ці серії читає `sn-alert-qatt-bad-signature`, тож вони мусять існувати з нуля: мітка народжується
+    # першим інкрементом одразу з 1, і `increase()` ПЕРШОЇ відмови не бачив би — а вона зазвичай і єдина.
+    %w[attest_bad_signature attest_bad_stored_key device_event_rejected].each do |status|
       COAP_PACKETS_RECEIVED_TOTAL.init_label_set({ status: status })
     end
 

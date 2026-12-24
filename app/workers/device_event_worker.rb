@@ -52,23 +52,34 @@ class DeviceEventWorker
   NONCE_SCOPE       = "device_event"
   NONCE_DONE        = "done"
 
-  def perform(encoded_payload, gateway_uid)
-    payload = Base64.strict_decode64(encoded_payload)
-    return if payload.bytesize < DEVENV_HEADER_LEN + DEVENV_SIG_LEN
-    return unless payload.getbyte(0) == DEVENV_VERSION
+  # Конверт, який не став подією; причина — в тексті.
+  class Rejected < StandardError; end
 
+  def perform(encoded_payload, gateway_uid)
     gateway = Gateway.find_by(uid: gateway_uid.to_s.strip.upcase)
-    return unless gateway
+    unless gateway
+      # Як у батчів: UID поза реєстром кладе будь-хто, тож лише мітка, без рядка в лозі й без правила.
+      SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "unknown_device" })
+      return
+    end
+
+    payload = Base64.strict_decode64(encoded_payload)
+    raise Rejected, "конверт закороткий" if payload.bytesize < DEVENV_HEADER_LEN + DEVENV_SIG_LEN
+    raise Rejected, "невідома версія конверта 0x#{payload.getbyte(0).to_s(16)}" unless payload.getbyte(0) == DEVENV_VERSION
 
     key_record = HardwareKey.find_by(device_uid: gateway.uid)
-    return if key_record&.ed25519_public_key_hex.blank?
+    raise Rejected, "ключ підпису Королеви не зареєстровано" if key_record&.ed25519_public_key_hex.blank?
 
     sig  = payload.byteslice(-DEVENV_SIG_LEN, DEVENV_SIG_LEN)
     body = payload.byteslice(0, payload.bytesize - DEVENV_SIG_LEN)
-    return unless verify_signature(gateway, key_record, sig, body)
+    raise Rejected, "підпис не збігся із зареєстрованим ключем" unless verify_signature(gateway, key_record, sig, body)
+    # Лічба з підписаного body довірена за походженням, але не за величиною: за буфер вона не виведе.
+    raise Rejected, "заявлено більше записів, ніж є" if body.bytesize < DEVENV_HEADER_LEN + body.getbyte(5) * DEVENV_RECORD_LEN
 
     case claim_nonce(sig)
     when :replay
+      Rails.logger.warn "⚠️ [SEC.21] #{gateway.uid}: повтор підписаного device-event заблоковано."
+      SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "attest_replay" })
       return
     when :resumed
       Rails.logger.info "🔁 [SEC.21] crash-retry власного device-event батча (#{nonce_owner_token}) — resume без спалення nonce."
@@ -76,11 +87,14 @@ class DeviceEventWorker
 
     dispatch_records(body, gateway)
     finalize_nonce!
-  rescue ArgumentError => e
-    Rails.logger.warn "🛑 [SEC.21] Корупція Base64 device-event від #{gateway_uid.inspect}: #{e.message}"
-  rescue Ed25519Crypto::SigningService::SigningError => e
-    # Malformed ЗБЕРЕЖЕНИЙ pubkey (misprovisioning) — не drop-crash, лише лог
-    Rails.logger.warn "🛑 [SEC.21] Битий gateway-pubkey #{gateway_uid.inspect}: #{e.message}"
+  rescue Rejected, ArgumentError, Ed25519Crypto::SigningService::SigningError => e
+    # 🔴 Королева стерла подію вже за 2.04, тож вдруге вона не прийде, а канарка могла кричати справді — наприклад, коли
+    # Королеву перепрошито, а реєстр ще зі старим ключем (`SigningError` — пошкоджено сам зареєстрований). Тому конверт
+    # лишається в лозі цілим: по ремонті ключа його ставлять у чергу тими самими аргументами. Обрізано лише від сміття:
+    # чесний — до 132 символів.
+    Rails.logger.warn "🛑 [SEC.21] device-event від #{gateway_uid.inspect} відкинуто: #{e.message}. " \
+                      "Конверт: #{encoded_payload.to_s.first(200)}"
+    SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "device_event_rejected" })
   end
 
   private
@@ -120,12 +134,7 @@ class DeviceEventWorker
   end
 
   def dispatch_records(body, gateway)
-    count = body.getbyte(5)
-    records = body.byteslice(DEVENV_HEADER_LEN, count * DEVENV_RECORD_LEN)
-    # count з ПІДПИСАНОГО body довірений, але межа — захисно (битий count не
-    # виведе за буфер).
-    return unless records && records.bytesize == count * DEVENV_RECORD_LEN
-
+    records = body.byteslice(DEVENV_HEADER_LEN, body.getbyte(5) * DEVENV_RECORD_LEN)
     records.each_char.each_slice(DEVENV_RECORD_LEN) do |rec|
       r = rec.join
       dispatch_one(r[0, 4].unpack1("N"), r.getbyte(4), r[5, 2].unpack1("n"), gateway)

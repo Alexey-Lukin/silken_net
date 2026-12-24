@@ -224,7 +224,7 @@ end
 |-------------|-----|--------|--------|
 | `silkennet_ota_chunks_sent_total` | Counter | `Downlink::PendingQueueService` (chunk-server [FW.60]) | `firmware_version` |
 | `silkennet_ews_alerts_total` | Counter | `EwsAlert` (`after_create_commit`) — [INF.26] дім переїхав із `DclimateVerificationWorker` (знятого зрізом W3), який лічив лише супутниково верифіковану підмножину | `alert_type` |
-| `silkennet_coap_packets_received_total` | Counter | `UnpackTelemetryWorker` | `status` |
+| `silkennet_coap_packets_received_total` | Counter | `CoapGate` (демон) · `UnpackTelemetryWorker` · `DeviceEventWorker` | `status` |
 
 ### 2.4.1 RSpec покриття нових метрик (S2.4 — Виконано)
 
@@ -306,7 +306,7 @@ end
 | Metric | Ярус | Labels | Призначення |
 |---|---|---|---|
 | `silkennet_actuator_stuck_recovered_total` | діагностична | `device_type` | Actuators found recorded active past their command window and reset by the safety sweep |
-| `silkennet_coap_packets_received_total` | алертна | `status` | Total CoAP UDP packets received by the telemetry daemon. Читачі — панель «Telemetry Ingest Rate» і warning-правило `sn-alert-qatt-bad-signature` (`attest_bad_signature` · `attest_bad_stored_key`, [`03_05 §2.2`](03_05_Hardware_Symmetric_Crypto_and_Security)) |
+| `silkennet_coap_packets_received_total` | алертна | `status` | Total CoAP UDP packets received by the telemetry daemon. Читачі — панель «Telemetry Ingest Rate» і warning-правило `sn-alert-qatt-bad-signature` (`attest_bad_signature` · `attest_bad_stored_key` · `device_event_rejected`, [`03_05 §2.2`](03_05_Hardware_Symmetric_Crypto_and_Security) · §2.2а) |
 | `silkennet_dci_categorical_mismatch_total` | алертна | — | FW.66: telemetry packets whose claimed band status disagrees with the server raw z band membership (an observation, mostly an honest Lorenz-chain desync, not a fraud page). ⚖️ founder 2026-10-05: алерту немає свідомо — читач панель «Telemetry Ingest Rate»; ярус «алертна» означає «має читача», не «будить» |
 | `silkennet_ethereum_anchor_reverted_total` | алертна | — | EthereumAnchor storeStateRoot txs that reverted on-chain (ARCH.66) |
 | `silkennet_ews_alerts_total` | діагностична | `alert_type` | Total EWS alerts created — [INF.26] «created», бо інкремент живе в `after_create_commit`; доставка ([`ARCH.60`](00_07_Action_Plan_Tracker)) — окрема подія й власного лічильника не має |

@@ -332,11 +332,13 @@ end
       rule = rules.find { |r| r["uid"] == "sn-alert-qatt-bad-signature" }
       rule.fetch("data").filter_map { |d| d.dig("model", "expr") }.join
     end
-    let(:paged) { %w[attest_bad_signature attest_bad_stored_key] }
+    let(:paged) { %w[attest_bad_signature attest_bad_stored_key device_event_rejected] }
 
-    it "filters on exactly the attest statuses that promise an alert" do
+    it "filters on exactly the attest and device-event statuses that promise an alert" do
       counted_only = %w[attest_rejected attest_no_pubkey attest_unknown_version attest_replay]
-      written = REPO_ROOT.join("app/workers/unpack_telemetry_worker.rb").read.scan(/status: "(attest_[a-z_]+)"/).flatten.uniq
+      written = %w[unpack_telemetry_worker device_event_worker].flat_map { |worker|
+        REPO_ROOT.join("app/workers/#{worker}.rb").read.scan(/status: "((?:attest|device_event)_[a-z_]+)"/)
+      }.flatten.uniq
 
       expect(written).to match_array(paged + counted_only)
       expect(written.grep(/\A(?:#{expr[/status=~"([^"]+)"/, 1]})\z/)).to match_array(paged)

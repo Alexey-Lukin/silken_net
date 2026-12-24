@@ -217,6 +217,54 @@ RSpec.describe DeviceEventWorker do
     expect { perform(payload) }.not_to change(EwsAlert, :count)
   end
 
+  # 🔴 Королева стирає подію вже за 2.04, а Солдат гасить слід після третього пострілу, тож відкинуте тут не прийде вдруге:
+  # лог і мітка — єдине, звідки видно, що канарка кричала. Наприклад, коли Королеву перепрошито, а реєстр ще зі старим
+  # ключем.
+  describe "a dropped event leaves a trace" do
+    let(:metric) { SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL }
+    let(:foreign_seed) { Ed25519Crypto::SigningService.generate_keypair[:seed_hex] }
+
+    before { allow(Rails.logger).to receive(:warn) }
+
+    def counted(status) = metric.get(labels: { status: status })
+
+    it "names the Queen, keeps the envelope and counts every rejection" do
+      wrong_key  = signed_envelope(seed_hex: foreign_seed, uid: gateway.uid, records: [ record(tree) ])
+      over_claim = signed_envelope(seed_hex: keypair[:seed_hex], uid: gateway.uid, records: [ record(tree) ], count: 3)
+      future     = signed_envelope(seed_hex: keypair[:seed_hex], uid: gateway.uid, records: [ record(tree) ], ver: 0x02)
+
+      [ wrong_key, over_claim, future, "\x01".b * 10 ].each do |envelope|
+        expect { perform(envelope) }.to change { counted("device_event_rejected") }.by(1)
+        expect(Rails.logger).to have_received(:warn)
+          .with(a_string_including(gateway.uid, Base64.strict_encode64(envelope))).at_least(:once)
+      end
+      expect(EwsAlert.count).to eq(0)
+    end
+
+    it "raises the alarm from the logged envelope once the key is registered" do
+      key_record.update_columns(ed25519_public_key_hex: nil)
+      expect { perform(valid_payload) }.to change { counted("device_event_rejected") }.by(1)
+      logged = nil
+      expect(Rails.logger).to have_received(:warn) { |line| logged = line[%r{[A-Za-z0-9+/]{90,}={0,2}}] }
+
+      key_record.update_columns(ed25519_public_key_hex: keypair[:public_key_hex])
+      expect { described_class.new.perform(logged, gateway.uid) }.to change(EwsAlert, :count).by(1)
+    end
+
+    # UID поза реєстром кладе будь-хто, тож він лічиться як у батчів і чергового не кличе; повтор — теж, як у батчів.
+    it "keeps strangers and replays out of the alerting series" do
+      payload = valid_payload
+      perform(payload)
+
+      expect do
+        perform(payload)
+        perform(payload, uid: "SNET-Q-DEADBEEF")
+      end.to change { counted("attest_replay") }.by(1)
+        .and change { counted("unknown_device") }.by(1)
+        .and change { counted("device_event_rejected") }.by(0)
+    end
+  end
+
   # ⛔ [SILENCE-1 / ARCH.109] НОСІЙ присуду «канал живості пише лише той, хто почув
   # САМЕ ЦЕЙ вузол». Доти заборона жила ЛИШЕ коментарем над `dispatch_one`, тобто
   # дописаний `tree.mark_seen!` проходив би зеленим — а він ховає дерево від
