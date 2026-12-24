@@ -48,6 +48,8 @@ RSpec.describe SilkenNet::SentryReport do
     allow(Sentry).to receive(:configuration).and_return(nil)
 
     expect { described_class.capture(RuntimeError.new("битий кадр")) }.not_to raise_error
+
+    allow(Sentry).to receive(:configuration).and_call_original # прибирання тестового транспорту питає її саме
   end
 
   it "leaves every other error an exception with its own stack" do
