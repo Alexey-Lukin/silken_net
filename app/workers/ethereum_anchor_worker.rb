@@ -10,7 +10,7 @@ class EthereumAnchorWorker
   # купуємо), і вона тут не потрібна: `Ethereum::StateAnchorService` тримає лок прогону
   # (сесійний advisory-лок Postgres, `RUN_LOCK_KEY`) — одночасний прогін кидає
   # `RunInProgress`, нічого не записавши, і його повторить ретрай, — а під локом
-  # DOUBLE-ANCHOR GUARD (`:pending`/`:sent` за тиждень → resume або вихід) і персистований
+  # DOUBLE-ANCHOR GUARD (`EthereumAnchor.in_flight` → resume або вихід) і персистований
   # nonce проти double-send [ARCH.66].
   sidekiq_options queue: "web3_low", retry: 5
 

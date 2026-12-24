@@ -191,8 +191,8 @@ module Ethereum
     end
 
     def anchor_under_run_lock!
-      # [DOUBLE-ANCHOR GUARD] Якщо існує anchor зі статусом :pending або :sent за останній тиждень,
-      # це означає, що попередня TX може бути в мемпулі Ethereum. Створення нового state_root
+      # [DOUBLE-ANCHOR GUARD] Якщо існує anchor у :pending (будь-якого віку) або в :sent за останній
+      # тиждень, це означає, що попередня TX може бути в мемпулі Ethereum. Створення нового state_root
       # призведе до подвійного якорення (два state_root за один тиждень на L1).
       # Замість цього пробуємо дослати існуючий anchor.
       existing_anchor = EthereumAnchor.in_flight.order(created_at: :desc).first

@@ -355,13 +355,13 @@ rescue Web3::NodeAnswer::Transport => e   # [INF.22] транспорт суди
 | Транспорт за `Web3::NodeAnswer.transport?` — `IOError`, сирі `Errno::*` · `SocketError` · TLS · помилки гема http-2, класи HTTPX (обрив фази зʼєднання, DNS) | TCP розірвано, DNS, TLS, закритий h2 — HTTPX віддає їх через шов `Web3::RpcConnectionPool::TransportErrors` (гем ховав обрив у `NoMethodError`, [`00_07`](00_07_Action_Plan_Tracker) INF.22) | **keep `:pending`** (S6.7) + raise → retry відновить; `HTTPX::HTTPError` — відповідь зі статусом, не транспорт |
 | `KeyError` | `ENV.fetch(...)` якщо не встановлено | raise → 5 повторів (ENV сам не з'явиться) → Dead Queue; `:pending`-рядок відновить наступний запуск |
 
-> **Важливо:** Після вичерпання 5 retry-спроб Sidekiq переміщує задачу в Dead Queue. Чергове спрацювання cron (наступний понеділок) відправить новий `state_root` з іншим `anchored_at` — **пропущений тиждень не буде перезаписано**.
+> **Важливо:** Після вичерпання 5 retry-спроб Sidekiq переміщує задачу в Dead Queue. Чергове спрацювання cron (наступний понеділок) дошле рядок, що лишився в `:pending`, — з тим самим `state_root`, навіть тижневої давнини, а решту вікна запечатає понеділок після нього; новий `state_root` з іншим `anchored_at` воно будує, лише коли `:pending` немає (рядок пішов у `:failed`). **Пропущений тиждень не буде перезаписано**.
 
 ### Double-Anchoring Guard
 
 **Проблема:** Якщо `client.transact()` відправив TX в мемпул Ethereum, але відповідь не дійшла (timeout), код маркує anchor як `:failed` і Sidekiq робить retry. На retry генерується новий `state_root` і відправляється нова TX. Обидві TX (з різними `state_root`) можуть підтвердитись на L1 (nonce, nonce+1), що призведе до двох state roots за один тиждень.
 
-**Рішення:** `anchor_to_l1!` перед генерацією нового `state_root` перевіряє `EthereumAnchor.in_flight` (статус `:pending` або `:sent`, `created_at > 1.week.ago`):
+**Рішення:** `anchor_to_l1!` перед генерацією нового `state_root` перевіряє `EthereumAnchor.in_flight` — `:pending` будь-якого віку або `:sent`, створений за останній тиждень (доти тижнева межа стояла на обох і дорівнювала періоду крона, тож долю `:pending` вирішували секунди черги [ARCH.66, 2026-12-24]):
 
 | In-flight статус | Поведінка |
 |-----------------|-----------|

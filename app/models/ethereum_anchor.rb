@@ -46,7 +46,12 @@ class EthereumAnchor < ApplicationRecord
   scope :recent, -> { order(created_at: :desc) }
   scope :successful, -> { where(status: :confirmed) }
   scope :latest_confirmed, -> { status_confirmed.order(created_at: :desc).first }
-  scope :in_flight, -> { where(status: [ :pending, :sent ]).where("created_at > ?", 1.week.ago) }
+  # [S6.7 · ARCH.66] Незакінчений якір, повз який прогін не будує нового кореня. `:pending` — будь-якого
+  # віку: його транзакція могла полетіти (`nonce` персиститься ДО broadcast), а з'ясовує це лише прогін,
+  # що його відновить. Доти межа «молодший за тиждень» стояла й на ньому, а тиждень — період самого
+  # крона, тож чи побачить понеділок свій минулий рядок, вирішували секунди черги. `:sent` її тримає:
+  # його веде поллер зі свіпером, і зламаний поллер не сміє зупинити тижневу печатку назавжди.
+  scope :in_flight, -> { status_pending.or(status_sent.where("created_at > ?", 1.week.ago)) }
 
   # [ARCH.66] Anchor, що завис у :sent довше за poll-SLA (RPC/gas-затримка АБО крах поллера
   # під час підтвердження). Здоровий anchor підтверджується за хвилини → у нормі порожній;

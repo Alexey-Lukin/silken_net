@@ -258,7 +258,7 @@ RSpec.describe EthereumAnchor, type: :model do
       expect(described_class.recent.first.state_root).to eq("b" * 64)
     end
 
-    it ".in_flight returns only pending/sent anchors from the last week" do
+    it ".in_flight returns :pending anchors of any age and :sent ones from the last week" do
       pending_anchor = described_class.create!(
         state_root: "c" * 64,
         subtree_roots: [ { "root" => "0" * 64 } ],
@@ -277,10 +277,10 @@ RSpec.describe EthereumAnchor, type: :model do
         tx_hash: "0x#{"cc" * 32}"
       )
 
-      in_flight = described_class.in_flight
-      expect(in_flight).to include(pending_anchor, sent_anchor)
-      expect(in_flight).not_to include(described_class.find_by(state_root: "a" * 64))
-      expect(in_flight).not_to include(described_class.find_by(state_root: "b" * 64))
+      old_pending = travel_to(1.month.ago) { create(:ethereum_anchor) }
+      travel_to(1.month.ago) { create(:ethereum_anchor, :sent) }
+
+      expect(described_class.in_flight).to contain_exactly(pending_anchor, sent_anchor, old_pending)
     end
   end
 

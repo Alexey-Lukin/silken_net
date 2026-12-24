@@ -528,7 +528,18 @@ RSpec.describe Ethereum::StateAnchorService do
         expect(EthereumAnchor.count).to eq(1)
       end
 
-      it "ignores anchors older than one week" do
+      # 🔴 [ARCH.66, 2026-12-24] Крон ходить рівно раз на тиждень, і вікно `in_flight` теж було рівно
+      # тижнем: рядок понеділка 03:00:00 наступного понеділка о 03:00:01 уже випадав, поруч ставав
+      # другий корінь, а транзакція першого могла лежати на L1 без сліду для оператора.
+      it "resumes last Monday's :pending anchor even when this run starts a second later in the hour" do
+        last_monday = travel_to((1.week + 1.second).ago) { create(:ethereum_anchor, nonce: 7) }
+        allow(mock_client).to receive(:transact).and_return("0x#{"ab" * 32}")
+
+        expect(described_class.new.anchor_to_l1!).to eq(last_monday)
+        expect(EthereumAnchor.sole).to be_status_sent
+      end
+
+      it "ignores a :sent anchor older than one week" do
         travel_to(8.days.ago) do
           EthereumAnchor.create!(
             state_root: "e" * 64,
