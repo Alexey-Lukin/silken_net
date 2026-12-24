@@ -657,7 +657,7 @@ render Views::Shared::UI::StatusBadge.new(status: "confirmed", class: "mt-2")
 | **FilterNotice** | `filter_notice.rb` | `filters:`, `clear_href:`, `clear_label:` (дефолт «показати всі»; `/alerts` каже «всі активні» — без фільтрів там лише вони) | Рядок «відфільтровано — показати всі» над списком; без активних фільтрів не рендериться. Пара до `Pagination(filters:)`: відфільтрована видача інакше невідрізнима від повної [UI.7] |
 | **EmptyState** | `empty_state.rb` | `title:`, `description:`, `icon:`, `colspan:`, `class:` | Плейсхолдер порожніх даних (grid або `<tr><td>` режим). `class:` зливається через `tokens()` поверх дефолтної коробки `p-20` — для споживача, чия коробка вже стоїть довкола (хроніка дерева бере `p-4`, §8.2) |
 | **ActionBadge** | `action_badge.rb` | `action:`, `metadata:`, `class:` | Бейдж дії журналу аудиту; дім міток `ActionBadge.label` — 3 transition-родини через дім стану СВОЄЇ родини + літерали з fail-open (§12.14) |
-| **PhotoCard** | `photo_card.rb` | `photo:`, `record:`, `editable:` | Картка ActiveStorage blob з hover-оверлеєм |
+| **PhotoCard** | `photo_card.rb` | `photo:`, `record:`, `editable:` | Картка ActiveStorage blob: підпис файлу й кнопка видалення зʼявляються під курсором, а на сенсорному екрані видні завжди |
 | **RelativeTime** | `relative_time.rb` | `datetime:`, `css_class:`, `prefix:` | "5 хвилин тому" з повною міткою часу (UTC, `moment_label`) у `title`-підказці |
 | **Skeleton** | `skeleton.rb` | `lines:`, `decorative:`, `class:` | Кістки плейсхолдера lazy-фрейма — **і нічого, крім них**: коробку дає власник вмісту (обгортка довкола фрейма чи константа `PANEL` компонента вмісту — §8.2), висоту — виклик через `lines:`. `BONE` = один словник кістки й для broadcast-стабів; `decorative: true` — без `t()`, для payload класу 2 (§8.1а). Носій збігу коробки — §8.2 |
 | **LocaleSwitcher** | `locale_switcher.rb` | `current_locale: nil` | Вибір мови в top-bar: нативний `<select>` + auto-submit (`data-autosubmit`, слухач у `application.js`), із видимою submit-кнопкою як progressive-enhancement для no-JS. Перелік мов має ОДИН дім — `config.i18n.available_locales`; `SHORT_CODE_OVERRIDES` тримає рівно ті коди, де мова розходиться з очікуваною країною (`uk`→«UA») [I18N.3]. Форма несе `data-turbo-action="advance"` — без нього same-path редирект став би morph-рефрешем і зніс би полотно Leaflet [UI.11] |
@@ -2572,5 +2572,5 @@ DORA-вісь є CI/CD-предметом, а не фронтендовим, і 
 - **Довгі рядки класів** — виносити у приватні методи компонента, особливо у shared/ui (не inline-портянки).
 - **SVG — `stroke="currentColor"`** (успадковує колір тексту → працює з токенами/темами).
 - **`tracking-widest`** для uppercase-міток; **`leading-tight`** для заголовків.
-- **`group` / `group-hover:`** для вкладених hover-взаємодій (PhotoCard, Sidebar).
+- **`group` / `group-hover:`** для вкладених hover-взаємодій (PhotoCard, Sidebar). Tailwind v4 загортає `hover:` у `@media (hover: hover)`, тож дія чи дані, сховані до наведення, на телефоні не зʼявляться ніколи — а прозора кнопка дотик усе одно приймає: поруч ставлять `[@media(hover:none)]:opacity-100`.
 

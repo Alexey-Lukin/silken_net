@@ -83,6 +83,16 @@ RSpec.describe "Evidence gallery in a real browser", :js do
     expect(page).to have_no_css("#flash_assertive", text: /connection was lost/i)
   end
 
+  # Пальцем наводити нічим: хрестик лишався невидимим, але дотик приймав — людина торкалась кута фото, щоб його
+  # відкрити, а діставала «видалити?».
+  it "shows the delete button and the file name on a touch screen, where nothing hovers" do
+    page.driver.browser.page.command("Emulation.setTouchEmulationEnabled", enabled: true)
+    open_record_with(1)
+
+    expect(page).to have_css("button[aria-label*='frame-0.png']")
+    expect(page).to have_css("p", text: "frame-0.png")
+  end
+
   it "adds the remaining photos below the first six" do
     open_record_with(8)
     expect(page).to have_css("a[href*='/photos/']", count: 6)
