@@ -85,6 +85,14 @@ RSpec.describe CoapGate do
 
     after { teardown_sentry_test }
 
+    # `teardown_sentry_test` знімає лише верхній шар: у базовому лишається клієнт із тестовим конфігом
+    # (`background_worker_threads = 0`), і `sentry_spec`, що біжить після, судив би вже його.
+    around do |example|
+      client = Sentry.get_current_client
+      example.run
+      Sentry.get_main_hub.bind_client(client)
+    end
+
     # Генерований, а не літерал: подія несе рядки коду навколо кадрів стека, і літерал знайшовся б у самій спеці.
     let(:password) { SecureRandom.hex(8) }
 
