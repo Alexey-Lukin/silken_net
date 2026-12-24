@@ -84,8 +84,7 @@ class EcosystemHealingWorker
       # Одрук у номері чи часі гасив чужу пожежу, а виправлений запис лишав її закритою: у списку активних її
       # вже немає, а журнал посилається на роботу про інше. Повертаємо лише те, що закрив саме він.
       EwsAlert.closed_by_maintenance(record).includes(cluster: :organization).find_each do |closed|
-        next if closed == record.ews_alert && !closed.fire_started_after?(record.performed_at)
-        next if closed.superseded?(record.ews_alert)
+        next unless closed.withdrawn_by?(record)
 
         closed.log_resolution(key: "maintenance_withdrawn", params: { record_id: record.id })
         closed.reopen!

@@ -46,8 +46,9 @@ lt:
       uploaded: Nauja evoliucija v%{version} įkelta į Vandenyną.
     maintenance:
       alert_left_open:
-        later_fire: 'Įspėjimas lieka atviras: gaisras gautas jau po šio apsilankymo. Uždarykite jį patys, kai įsitikinsite, kad niekas nedega, arba vėlesnio darbo įrašu.'
+        later_fire: 'Įspėjimas atviras: gaisras gautas jau po šio apsilankymo. Uždarykite jį patys, kai įsitikinsite, kad niekas nedega, arba vėlesnio darbo įrašu.'
         silence: 'Įspėjimas lieka atviras: mazgas vis dar tyli, o įrašas tylos nepaneigia. Jį uždarys pirmas mazgo signalas — arba jūs patys, kai reikalas bus išspręstas.'
+      alert_reopened: 'Įspėjimas, kurį šis įrašas buvo uždaręs, vėl atviras: įrašas jo nebemini. Uždarykite jį patys, jei reikalas išspręstas, arba atskiru įrašu.'
       already_attested: Šį įrašą jau patvirtino kitas asmuo — parašas neperrašomas.
       already_filed: Ši forma jau pateikta — štai jos įrašas. Kitą apsilankymą teikite nauja forma.
       attested: Patvirtinta antrąja akių pora.

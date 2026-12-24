@@ -46,8 +46,9 @@ lv:
       uploaded: Jaunā evolūcija v%{version} augšupielādēta Okeānā.
     maintenance:
       alert_left_open:
-        later_fire: 'Brīdinājums paliek atvērts: ugunsgrēks saņemts jau pēc šī apmeklējuma. Aizveriet to paši, kad pārliecināsieties, ka nekas nedeg, vai ar ierakstu par vēlāku darbu.'
+        later_fire: 'Brīdinājums ir atvērts: ugunsgrēks saņemts jau pēc šī apmeklējuma. Aizveriet to paši, kad pārliecināsieties, ka nekas nedeg, vai ar ierakstu par vēlāku darbu.'
         silence: 'Brīdinājums paliek atvērts: mezgls joprojām klusē, un ieraksts klusumu neatspēko. To aizvērs pirmais mezgla signāls — vai jūs paši, kad jautājums ir atrisināts.'
+      alert_reopened: 'Brīdinājums, ko šis ieraksts bija aizvēris, atkal ir atvērts: ieraksts to vairs nemin. Aizveriet to paši, ja jautājums ir atrisināts, vai ar atsevišķu ierakstu.'
       already_attested: Šo ierakstu jau apstiprinājusi cita persona — parakstu nepārraksta.
       already_filed: Šī veidlapa jau ir iesniegta — šeit ir tās ieraksts. Citu apmeklējumu iesniedziet ar jaunu veidlapu.
       attested: Apstiprināts ar otru acu pāri.

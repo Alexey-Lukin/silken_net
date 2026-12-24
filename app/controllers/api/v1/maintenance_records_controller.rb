@@ -121,7 +121,7 @@ module Api
         assign_performed_at!(@record, performed_at)
 
         if linked_alert_within_organization?(@record) && save_record
-          message = outcome_message("record_created", otherwise: "ecosystem_updated")
+          message = outcome_message(@record, "record_created", otherwise: "ecosystem_updated")
           respond_to do |format|
             format.json do
               render json: {
@@ -245,9 +245,13 @@ module Api
         linked = linked_alert_within_organization?(@record)
         @record.add_photos(new_photos) if linked && new_photos.any?
         @record.record_editor(current_user)
+        # Тривогу, яку запис закривав, а тепер не називає, воркер відкриє знову. Питаємо ДО збереження: після нього він міг
+        # уже встигнути, і слова залежали б від гонки.
+        reopened = linked && EwsAlert.closed_by_maintenance(@record).where.not(id: @record.ews_alert_id)
+                                     .any? { |alert| alert.withdrawn_by?(@record) }
 
         if linked && save_record
-          message = outcome_message("record_updated")
+          message = outcome_message(@record, "record_updated", also: ("alert_reopened" if reopened))
           respond_to do |format|
             format.json do
               render json: {
@@ -385,16 +389,16 @@ module Api
 
       # Тривогу закриває воркер, уже після цієї відповіді, тож чи закриє — питаємо того самого, кого й він. Лишену
       # відкритою називаємо тут: інакше про неї знає тільки його лог.
-      def outcome_message(done, otherwise: nil)
-        reason = @record.ews_alert&.outlasts(@record)
+      def outcome_message(record, done, otherwise: nil, also: nil)
+        reason = record.ews_alert&.outlasts(record)
         tail = reason ? "alert_left_open.#{reason}" : otherwise
-        [ done, tail ].compact.map { |key| I18n.t("flash.maintenance.#{key}") }.join(" ")
+        [ done, tail, also ].compact.map { |key| I18n.t("flash.maintenance.#{key}") }.join(" ")
       end
 
       # `200`, а не `201`: цим запитом не створено нічого. І не `202`, як в `actuators#execute`, — там
-      # наказ ще виконується, а тут робота вже завершена.
+      # наказ ще виконується, а тут робота вже завершена. Перша відповідь загубилась, тож про лишену тривогу кажемо й тут.
       def render_already_filed(record)
-        message = I18n.t("flash.maintenance.already_filed")
+        message = outcome_message(record, "already_filed")
 
         respond_to do |format|
           format.json do
