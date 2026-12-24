@@ -229,7 +229,7 @@ definition of the drift-linearity rows (case CS3699089, 2026-11-17 — `DRIFT_LI
 their primaries (Infineon TLE5501 Rev. 1.0, TI TMAG6180-Q1 SLYS037A, TDK's TAS series catalog of November 2017, NXP
 KMZ60 Rev. 2 Fig. 11 off the page image; MultiDimension TMR3004 · TMR3005 read and named a gap), read 2026-11-17; the encoder's, the frames' temperature sensitivity and the growth rates from the primaries the 2026-10-26
 collection read (provenance: handoff `2026-10-26_r3v_dendrometer.json`); the frost swing, the daily swing and the radial
-rate's ends from 01_03 §4 ⊕ (в).
+rate's ends from 01_03 §4 ⊕ (в); the session blocks' exact field from the bench script (firmware/scripts/bench/10_dendro_cal.py).
 
 WHAT IT CANNOT SEE.
   (1) Where the anchor is held — an axis of named points; a hold shared between bearing, tie and bond is priced only as

@@ -6984,8 +6984,34 @@ def _quoted_list_after(text: str, key_regex: str) -> list[str]:
     return []
 
 
+def _firmware_inputs() -> set[str]:
+    """Files of the firmware tree the scripts open at RUN time, off their own string literals (prose names a file in backticks)."""
+    return {m for path in (REPO / "tools/in_silico/scripts").glob("*.py")
+            for m in re.findall(r'"(?:\.\./)*(firmware/[\w./-]+)"', path.read_text(encoding="utf-8"))}
+
+
+def test_caches_built_on_the_firmware_tree_are_fresh():
+    """Two caches stand on files outside this tree, read by their scripts at run time: `114`'s control 16 runs the bench script's exact
+    field of the session's blocks (SUMMARY quotes it), `107` takes the radio's carrier from the firmware's PHY header.
+
+    CAN catch: the blocks' remanence, sizes, gap or field formula moving under `114`'s amplitude · the carrier moving under `107`'s
+    cache · a script that opens a third such file with no row here. CANNOT catch: such a file named by a path built in pieces.
+    """
+    import importlib.util
+    bench_py, phy_h = "firmware/scripts/bench/10_dendro_cal.py", "firmware/common/lora_phy.h"
+    assert _firmware_inputs() == {bench_py, phy_h}, "a script opens a firmware file whose cache nothing here holds to it — add its row"
+    spec = importlib.util.spec_from_file_location("bench_dendro_cal", REPO / bench_py)
+    bench = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bench)
+    blocks = C(DEN)["second_readings"]["session_blocks_field"]
+    assert (blocks["br_T"], blocks["gap_mm"]) == (bench.BR_T, bench.GAP_MM) and blocks["exact_mT"] == pytest.approx(bench.abreast(0.0)[1], rel=1e-9), \
+        f"the bench's block field moved: B_r {bench.BR_T} T at {bench.GAP_MM} mm gives {bench.abreast(0.0)[1]:.2f} mT, the cache keeps {blocks} — re-run `114`"
+    carrier = re.search(r"#define\s+LORA_PHY_FREQ_HZ\s+(\d+)u", (REPO / phy_h).read_text(encoding="utf-8"))
+    assert C("radio/stem_radio_shadow.json")["frequency_Hz"] == float(carrier.group(1)), "the firmware's carrier moved under `107`'s cache — re-run `107`, then `119`"
+
+
 def _doc_targets() -> set[str]:
-    """Every doc THIS FILE reads — CHECKS rows plus the doc↔code pins.
+    """Every doc THIS FILE reads — CHECKS rows plus the doc↔code pins — and the firmware files whose caches it holds to them.
 
     ⛔ Not `{row[1] for row in CHECKS}`: on 2026-09-21 this file grew a pin that reads a doc no
     CHECKS row names (`ebfc_chem_rfq.md`, the order sheet), so a CHECKS-only perimeter would have
@@ -6995,7 +7021,7 @@ def _doc_targets() -> set[str]:
     did not read — three letters and five sheets sat outside both workflow lists while the guard stayed green.
     """
     return ({row[1] for row in CHECKS} | {p[1] for p in _PRESS_FIT_PINS} | {p[1] for p in _DATE_PINS}
-            | {p[1] for p in _LETTER_EXIT_PINS} | _sap_mirror_docs())
+            | {p[1] for p in _LETTER_EXIT_PINS} | _sap_mirror_docs() | _firmware_inputs())
 
 
 def test_every_doc_target_triggers_this_guard():
@@ -7027,7 +7053,7 @@ def test_every_doc_target_triggers_this_guard():
         if not any(fnmatch.fnmatchcase(target, p) for p in patterns)
     ]
     assert not missing, (
-        f"doc targets outside {WORKFLOW} — their pins cannot fire on a change to the doc alone:\n  "
+        f"targets outside {WORKFLOW} — their pins cannot fire on a change to that file alone:\n  "
         + "\n  ".join(missing))
 
 
