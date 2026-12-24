@@ -247,13 +247,18 @@ module Trees
         h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".headings.deployment_matrix") }
         div(class: "space-y-3 text-tiny font-mono") do
           meta_row(t(".metadata.cluster"), @tree.cluster&.name)
-          meta_row(t(".metadata.coordinates"), "#{@tree.latitude}, #{@tree.longitude}")
+          # Дерево із заводу координат ще не має — їх пише лише польовий ритуал, і мапи без точки не пропонуємо.
+          if @tree.geolocated?
+            meta_row(t(".metadata.coordinates"), "#{@tree.latitude}, #{@tree.longitude}")
 
-          a(
-            href: "https://www.google.com/maps?q=#{@tree.latitude},#{@tree.longitude}",
-            target: "_blank", rel: "noopener noreferrer",
-            class: "block mt-4 text-center p-2 border border-gaia-border-strong text-gaia-primary-strong hover:bg-gaia-surface-sunken hover:text-gaia-text-strong transition-all uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong"
-          ) { t(".actions.locate_node") }
+            a(
+              href: "https://www.google.com/maps?q=#{@tree.latitude},#{@tree.longitude}",
+              target: "_blank", rel: "noopener noreferrer",
+              class: "block mt-4 text-center p-2 border border-gaia-border-strong text-gaia-primary-strong hover:bg-gaia-surface-sunken hover:text-gaia-text-strong transition-all uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong"
+            ) { t(".actions.locate_node") }
+          else
+            meta_row(t(".metadata.coordinates"), t("ui.position.not_set"))
+          end
         end
       end
     end

@@ -398,6 +398,17 @@ RSpec.describe Trees::Show do
     it "includes focus-visible accessibility ring" do
       expect(html).to include("focus-visible:ring-2")
     end
+
+    # Координати пише лише польовий ритуал: дерево із заводу їх ще не має, а кома й мапа з порожньою точкою видають
+    # їх за втрачені. Пів координати — теж не місце.
+    [ { latitude: nil, longitude: nil }, { latitude: 49.4444, longitude: nil } ].each do |position|
+      it "says in words that the node has no position yet, and offers no map (#{position})" do
+        rendered = render_component(tree: build_tree(**position), latest_log: latest_log, maintenance_history: maintenance_history)
+
+        expect(rendered).to include("not set yet")
+        expect(rendered).not_to include("google.com/maps")
+      end
+    end
   end
 
   describe "chronicle turbo frame" do

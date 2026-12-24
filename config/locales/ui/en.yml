@@ -32,6 +32,8 @@ en:
       confirm_remove: Remove this photo from the evidence record?
       remove_photo: 'Remove photo: %{filename}'
       view_photo: 'View photo: %{filename}'
+    position:
+      not_set: not set yet
     relative_time:
       ago: "%{time} ago"
     skeleton:

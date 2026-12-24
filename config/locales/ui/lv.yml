@@ -32,6 +32,8 @@ lv:
       confirm_remove: Noņemt šo fotogrāfiju no pierādījumu ieraksta?
       remove_photo: 'Noņemt fotogrāfiju: %{filename}'
       view_photo: 'Skatīt fotogrāfiju: %{filename}'
+    position:
+      not_set: vēl nav
     relative_time:
       ago: pirms %{time}
     skeleton:

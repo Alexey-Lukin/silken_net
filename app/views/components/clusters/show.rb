@@ -167,7 +167,7 @@ module Clusters
       tr(class: "hover:bg-gaia-surface-sunken transition-colors") do
         td(class: "p-4 text-gaia-text") { gw.uid }
         td(class: "p-4") { render Views::Shared::UI::StatusBadge.new(status: gw.state) }
-        td(class: "p-4 text-gaia-text-muted") { "#{gw.latitude}, #{gw.longitude}" }
+        td(class: "p-4 text-gaia-text-muted") { gw.geolocated? ? "#{gw.latitude}, #{gw.longitude}" : t("ui.position.not_set") }
         td(class: "p-4 text-right text-gaia-text-muted") { moment_label(gw.last_seen_at, zone: @cluster.time_zone, seconds: true) || "—" }
       end
     end

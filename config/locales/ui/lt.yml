@@ -32,6 +32,8 @@ lt:
       confirm_remove: Pašalinti šią nuotrauką iš įrodymų įrašo?
       remove_photo: 'Pašalinti nuotrauką: %{filename}'
       view_photo: 'Peržiūrėti nuotrauką: %{filename}'
+    position:
+      not_set: dar nėra
     relative_time:
       ago: prieš %{time}
     skeleton:

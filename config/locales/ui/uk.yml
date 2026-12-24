@@ -32,6 +32,8 @@ uk:
       confirm_remove: Видалити це фото з документації обслуговування?
       remove_photo: 'Видалити фото: %{filename}'
       view_photo: 'Переглянути фото: %{filename}'
+    position:
+      not_set: ще немає
     relative_time:
       ago: "%{time} тому"
     skeleton:

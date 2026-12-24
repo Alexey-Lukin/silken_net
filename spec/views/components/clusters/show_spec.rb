@@ -155,6 +155,12 @@ RSpec.describe Clusters::Show do
       expect(html).to include("QUEEN-01")
     end
 
+    it "says in words that a gateway has no position yet, instead of a lone comma" do
+      page = Nokogiri::HTML5.fragment(render_component(cluster: cluster, gateways: [ mock_gateway(latitude: nil, longitude: nil) ], recent_alerts: []))
+
+      expect(page.css("tbody td")[2].text).to eq("not set yet")
+    end
+
     it "shows empty state when no gateways" do
       html = render_component(cluster: cluster, gateways: [], recent_alerts: [])
       expect(html).to include("No gateways deployed")
