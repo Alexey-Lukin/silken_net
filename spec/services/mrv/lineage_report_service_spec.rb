@@ -495,8 +495,10 @@ RSpec.describe Mrv::LineageReportService do
     end
 
     # Запис реєстрації й запечатану голову ланцюга файл несе, а рядків між ними — ні, і готового експорту їх немає.
-    # Тож інструкція називає, з чого складається доказ, — і цей рецепт мусить сходитись на справжньому ланцюгу.
-    it "не шле аудитора по експорт, якого немає, а каже, які рядки доводять дату ключа" do
+    # Тож інструкція називає, з чого складається доказ, — і цей рецепт мусить сходитись на справжньому ланцюгу. Дату в
+    # самому записі тримає лише хеш рядка ПЕРЕД ним: решта ланок сходиться й із підміненою.
+    it "не шле аудитора по експорт, якого немає, а каже, з чого складається доказ дати ключа" do
+      travel_to(4.hours.ago) { AuditLog.create!(user: operator, organization: organization, action: "earlier_row") }
       envelope_bundle
       AuditLog.create!(user: operator, organization: organization, action: "later_row", ip_address: "10.0.0.1")
       create(:telemetry_log, tree: tree, created_at: 2.minutes.ago)
@@ -506,16 +508,20 @@ RSpec.describe Mrv::LineageReportService do
 
       before, rows = AuditLog.where(organization: organization).order(:id).partition { |row| row.id < registration["audit_log_id"] }
       expect(rows.size).to be > 1
-      expect(rows.first.chain_payload).to include(registration["public_key_hex"])
-      head = rows.reduce(before.last&.chain_hash || "GENESIS") do |previous, row|
+      expect(rows.first.chain_payload).to include(registration["public_key_hex"], registration["created_at"])
+      head = rows.reduce(before.last.chain_hash) do |previous, row|
         Digest::SHA256.hexdigest("#{previous}|#{row.chain_payload}").tap { |hash| expect(hash).to eq(row.chain_hash) }
       end
       expect(head).to eq(data["audit_chain_seals"].last["chain_head"])
 
       ok, out = run_lineage_verifier(data)
       expect(ok).to be(true), out
-      expect(out).to include("chain_hash = SHA256(попередній chain_hash|payload)")
-      expect(data["verification_instructions"]).to include("chain_hash = SHA-256(previous chain_hash|payload)", "the issuer's word")
+      expect(out).to include("chain_hash рядка ПЕРЕД записом (GENESIS, якщо запис перший)", "chain_hash = SHA256(попередній chain_hash|payload)",
+                             "на час блока того якоря")
+      expect(data["verification_instructions"]).to include(
+        "chain_hash of the row BEFORE the registration (GENESIS if it is the first)", "chain_hash = SHA-256(previous chain_hash|payload)",
+        "by the block time of that anchor", "the issuer's word"
+      )
       expect(out + data["verification_instructions"]).not_to match(/експортом|AuditLog export|the export must/)
     end
 

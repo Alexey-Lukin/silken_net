@@ -75,10 +75,12 @@ module Mrv
       "Queen's is what the issuer's registration row (`key_registration`) says, and the date of that " \
       "row is NOT proven by the file: it carries the row and this organization's AuditLog head sealed " \
       "under each anchor (`audit_chain_seals`, ARCH.122), but not the rows between them, and no ready " \
-      "export of those exists. The proof of the date is the rows themselves, held by the issuer, from " \
-      "the registration to the sealed head, with the payload and chain_hash of each: " \
-      "chain_hash = SHA-256(previous chain_hash|payload). Until you have checked them, the date is " \
-      "the issuer's word. " \
+      "export of those exists. Ask the issuer for the payload and chain_hash of every row from the " \
+      "registration to the head sealed under an anchor, and for the chain_hash of the row BEFORE the " \
+      "registration (GENESIS if it is the first) — without it a changed date in the registration row " \
+      "itself goes unnoticed. Every chain_hash = SHA-256(previous chain_hash|payload). If they add up, " \
+      "the row stood in the chain with that date by the block time of that anchor; until you have " \
+      "checked them, the date is the issuer's word. " \
       "That a leaf's frame lies inside its envelope is issuer-asserted (the ciphertext is under " \
       "the Queen's key). THEN verify each printed state_root on-chain: the storeStateRoot tx " \
       "MUST target the canonical StateRootAnchor contract — cross-check the `anchor_contract` " \
