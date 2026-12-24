@@ -48,6 +48,25 @@ module CoapGate
   # Повний лік = TTL на слот; свідомо не будується (машинне рішення, `03_02 §6`), ціну не міряно.
   REPLY_CACHE = {} # uid => [message_id, request_fingerprint, reply_bytes]
 
+  # [INF.17] Відмова, яку зловив rescue демона, — у Sentry: іншого каналу, що сам прийде до людини, в анкер-демона
+  # немає (`06_03 §2.9`: його метрик ніхто не скрейпить, stdout лежить на хості). Доти кожен poll міг падати після
+  # ротації пароля бази, а телеметрія йшла (їй досить Redis), і всі проби були зелені.
+  # 🔴 `capture_message`, НЕ `capture_exception`: недоступна база несе причиною `PG::ConnectionBad`, Redis —
+  # `CannotConnectError`, обидва в `excluded_exceptions`, і SDK, що дивиться на весь ланцюг причин, відкинув би
+  # саме ті збої, заради яких канал існує. ⛔ Тексту помилки не слати: він буває URL-ом із паролем.
+  # Раз на клас за вікно — poll і батч приходять від КОЖНОЇ Королеви, а мертва база бʼє по всіх одразу.
+  FAILURE_REPORT_INTERVAL = 15.minutes
+  FAILURE_REPORTED_AT = {} # клас помилки => Time; демон однопотоковий, mutex не потрібен
+
+  def self.report_failure(error)
+    name = error.class.name
+    now = Time.current
+    return if FAILURE_REPORTED_AT[name] && FAILURE_REPORTED_AT[name] > now - FAILURE_REPORT_INTERVAL
+
+    FAILURE_REPORTED_AT[name] = now
+    Sentry.capture_message("coap: #{name}", level: :error, extra: { at: error.backtrace&.first })
+  end
+
   # Обробляє одну датаграму. Повертає CoAP-reply (String) для відправки, або
   # nil = мовчазний дроп (oversized/truncate — FW.51 Королева тримає кеш і
   # ретраїть). Кидає далі, якщо enqueue впав (Redis) — демон-rescue логне,
@@ -133,6 +152,8 @@ module CoapGate
     gateway = Gateway.find_by(uid: result.gateway_uid)
     unless gateway
       SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "poll_unknown_uid" })
+      # `inspect` — uid тут із дроту, не з бази: сирим він міг би підробити рядок логу.
+      puts "⛔ [#{timestamp.strftime('%T')}] Відхилено (4.04): poll від незареєстрованого #{result.gateway_uid.inspect}"
       return CoapServerPdu.build_ack(request, code: CoapServerPdu::CODE_NOT_FOUND)
     end
 
@@ -141,6 +162,7 @@ module CoapGate
     # Відмову НЕ кешуємо — справжній запит із тим самим MID мусить пройти.
     unless Downlink::PullMac.authentic?(gateway: gateway, result: result)
       SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "pull_bad_mac" })
+      puts "⛔ [#{timestamp.strftime('%T')}] Відхилено (4.01): у запиті від #{gateway.uid} немає чинного MAC"
       return CoapServerPdu.build_ack(request, code: CoapServerPdu::CODE_UNAUTHORIZED)
     end
 

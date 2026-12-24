@@ -66,6 +66,7 @@ while running
   rescue StandardError => e
     puts "🛑 [Sanctum Error] #{e.message}"
     Rails.logger.error "🛑 [Sanctum] Збій у матриці: #{e.message}\n#{e.backtrace.first(3).join("\n")}"
+    CoapGate.report_failure(e)
   end
 end
 

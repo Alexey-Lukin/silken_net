@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+require "sentry/test_helper"
 
 # [FW.56] Money-path front-door: CoapGate.handle_datagram МУСИТЬ поставити батч
 # у чергу ПЕРЕД поверненням reply (яким демон шле ACK 2.04). Інакше Королева
@@ -72,6 +73,57 @@ RSpec.describe CoapGate do
     expect(UnpackTelemetryWorker).not_to have_received(:perform_async)
   end
 
+  # [INF.17 · FW.60] Анкер-демона ніхто не скрейпить, тож про відмову poll'а каже лише Sentry. Подію ловить тестовий
+  # ТРАНСПОРТ, а не стаб виклику: стаб був би зелений і на формі, яку Sentry відкидає ще до відправки.
+  describe ".report_failure" do
+    include Sentry::TestHelper
+
+    before do
+      described_class::FAILURE_REPORTED_AT.clear
+      setup_sentry_test
+    end
+
+    after { teardown_sentry_test }
+
+    # Генерований, а не літерал: подія несе рядки коду навколо кадрів стека, і літерал знайшовся б у самій спеці.
+    let(:password) { SecureRandom.hex(8) }
+
+    # Відмова пароля бази після ротації: `PG::ConnectionBad` стоїть в `excluded_exceptions`, і Sentry дивиться
+    # на весь ланцюг причин.
+    def refused_database
+      raise PG::ConnectionBad, "password authentication failed for user silken"
+    rescue PG::ConnectionBad
+      begin
+        raise ActiveRecord::DatabaseConnectionError, "postgres://silken:#{password}@10.0.0.3/silken_net"
+      rescue ActiveRecord::DatabaseConnectionError => e
+        e
+      end
+    end
+
+    it "reaches Sentry with the error class even when the cause is on the exclusion list — and without its text" do
+      described_class.report_failure(refused_database)
+
+      expect(sentry_events.map(&:message)).to eq([ "coap: ActiveRecord::DatabaseConnectionError" ])
+      expect(sentry_events.sole.to_h.to_s).not_to include(password)
+    end
+
+    it "reports a class once per window, not once per datagram of every Queen" do
+      3.times { described_class.report_failure(refused_database) }
+      expect(sentry_events.size).to eq(1)
+
+      described_class.report_failure(ArgumentError.new("інша відмова"))
+      travel_to((described_class::FAILURE_REPORT_INTERVAL + 1.second).from_now) { described_class.report_failure(refused_database) }
+      expect(sentry_events.size).to eq(3)
+    end
+
+    # Сам цикл демона жодна спека не виконує, тож дріт — пін на тексті: без виклику тут метод вище мертвий.
+    it "is what the daemon's rescue calls" do
+      daemon = Rails.root.join("lib/daemons/coap_listener").read
+
+      expect(daemon[/rescue StandardError => e\n(.*?)\n  end/m, 1]).to include("CoapGate.report_failure(e)")
+    end
+  end
+
   # [FW.60] Queen-pull гілки: poll + ota chunk-server
   describe "downlink poll (FW.60)" do
     let(:request) do
@@ -110,6 +162,7 @@ RSpec.describe CoapGate do
 
       expect(described_class.handle_datagram(data: "x", gateway_ip: gateway_ip)).to eq("ACK404".b)
       expect(Downlink::PendingQueueService).not_to have_received(:poll_reply)
+      expect($stdout).to have_received(:puts).with(/4\.04.*SNET-Q-DEADBEEF/)
     end
 
     it "NON-poll → мовчазний дроп (контракт = CON)" do
@@ -172,6 +225,7 @@ RSpec.describe CoapGate do
       expect(CoapServerPdu).to have_received(:build_ack).with(request, code: CoapServerPdu::CODE_UNAUTHORIZED)
       expect(Downlink::PendingQueueService).not_to have_received(:poll_reply)
       expect(CoapGate::REPLY_CACHE[gateway.uid]).to be_nil
+      expect($stdout).to have_received(:puts).with(/4\.01.*#{gateway.uid}/)
     end
 
     # [ARCH.75 · ARCH.109] Мітка «прийшла по накази»: MAC свіжості не несе, тож живості вона не рухає.
