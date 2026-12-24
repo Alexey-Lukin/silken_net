@@ -246,6 +246,32 @@ RSpec.describe Api::V1::SettingsController, type: :request do
     end
   end
 
+  # [SEC.27] Форма пропонувала SVG, якого модель не приймає, і після відмови друкувала відхилений файл
+  # «поточним»: `logo.attached?` істинний і для вкладення, якого не збережено.
+  describe "PATCH /settings with a logo the model refuses" do
+    let(:svg) { Rack::Test::UploadedFile.new(StringIO.new("<svg/>"), "image/svg+xml", original_filename: "refused.svg") }
+
+    def refuse_svg
+      patch "/settings", params: { organization: { logo: svg } }, headers: admin_headers.merge("Accept" => "text/html")
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it "does not print the refused file as the current logo" do
+      refuse_svg
+
+      expect(response.body).not_to include("refused.svg")
+    end
+
+    it "keeps printing the logo that is actually stored" do
+      organization.logo.attach(io: StringIO.new("png"), filename: "stored.png", content_type: "image/png")
+
+      refuse_svg
+
+      expect(response.body).to include(I18n.t("settings.show.fields.current_logo", filename: "stored.png"))
+      expect(response.body).not_to include("refused.svg")
+    end
+  end
+
   describe "PATCH /settings failure" do
     it "returns errors when organization update fails" do
       patch "/settings",

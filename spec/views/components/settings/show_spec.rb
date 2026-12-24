@@ -24,18 +24,10 @@ RSpec.describe Settings::Show do
       updated_at: updated_at
     )
     error_messages.each { |m| org.errors.add(:base, m) }
-    # Блоб без БД не збудувати — стаб іде через RSpec-API, тож `verify_partial_doubles`
-    # звіряє, що `logo` на моделі взагалі існує (`OpenStruct` цього не робив).
-    #
-    # ⚠️ Сам повернений об'єкт verifying double бути НЕ може: справжній клас —
-    # `ActiveStorage::Attached::One`, а `filename` там не оголошено статично, він
-    # їде через `delegate_missing_to :attachment`. `instance_double` бачить лише
-    # реальні методи класу, тож падає «does not implement … filename» (виміряно на
-    # всіх 23 прикладах). `object_double` теж не рятує: без attachment
-    # `respond_to?(:filename)` == false.
-    allow(org).to receive(:logo).and_return(
-      double("logo", attached?: logo_attached, filename: ActiveStorage::Filename.new("logo.png")) # rubocop:disable RSpec/VerifiedDoubles
-    )
+    # Збережене вкладення — асоціація `logo_attachment`; на незбереженій організації вона в базу не ходить.
+    if logo_attached
+      org.logo_attachment = ActiveStorage::Attachment.new(name: "logo", blob: ActiveStorage::Blob.new(filename: "logo.png"))
+    end
     org
   end
 
@@ -117,6 +109,14 @@ RSpec.describe Settings::Show do
   describe "logo upload" do
     it "renders the Organization Logo field" do
       expect(html).to include("Organization Logo")
+    end
+
+    # Перелік типів — той самий, що у валідації: форма, яка пропонує інше, веде людину просто у відмову.
+    it "offers exactly the file types the model accepts" do
+      input = Nokogiri::HTML5.fragment(html).at_css('input[name="organization[logo]"]')
+      validator = Organization.validators_on(:logo).find { |v| v.is_a?(ActiveStorageValidations::ContentTypeValidator) }
+
+      expect(input["accept"].split(",")).to match_array(validator.options[:in])
     end
 
     it "renders a file input for the logo" do

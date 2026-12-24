@@ -116,16 +116,17 @@ module Settings
     def render_logo_field
       div(class: "space-y-2") do
         label(for: "organization_logo", class: "text-mini text-gaia-text-muted uppercase tracking-widest block") { t(".fields.logo") }
-        if @organization.logo.attached?
+        # `logo_attachment` — те, що лежить у базі; `logo` після відмови віддає щойно відхилений файл.
+        if (stored = @organization.logo_attachment)
           div(class: "flex items-center gap-4 mb-2") do
-            span(class: "text-tiny text-gaia-primary-strong font-mono") { t(".fields.current_logo", filename: @organization.logo.filename) }
+            span(class: "text-tiny text-gaia-primary-strong font-mono") { t(".fields.current_logo", filename: stored.filename) }
           end
         end
         input(
           id: "organization_logo",
           type: "file",
           name: "organization[logo]",
-          accept: "image/png,image/jpeg,image/svg+xml",
+          accept: Organization::LOGO_CONTENT_TYPES.join(","),
           class: "w-full bg-gaia-input-bg border border-gaia-input-border text-compact font-mono text-gaia-input-text px-4 py-3 file:mr-4 file:border-0 file:bg-gaia-primary/10 file:text-gaia-primary-strong file:text-tiny file:px-4 file:py-2"
         )
       end
