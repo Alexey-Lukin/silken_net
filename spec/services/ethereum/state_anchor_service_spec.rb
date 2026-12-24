@@ -1066,6 +1066,18 @@ RSpec.describe Ethereum::StateAnchorService do
         end
       end
 
+      # Так скінчився б паралельний прогін на тому самому nonce, якби не лок: тиждень лишається за тим, хто встиг.
+      it "leaves the week to the row that took the nonce first" do
+        node[:refusal] = "replacement transaction underpriced"
+        expect { described_class.new.anchor_to_l1! }.to raise_error(/Ethereum L1 RPC Error/)
+        loser = EthereumAnchor.sole
+        winner = create(:ethereum_anchor, :sent, nonce: 42)
+
+        expect(described_class.new.anchor_to_l1!).to eq(winner)
+        expect(loser.reload).to be_status_failed
+        expect(frames.size).to eq(1)
+      end
+
       # «Уже відомо» — про САМЕ ЦЕЙ кадр: корінь щойно народжений, іншої такої tx не існує. Він у мемпулі.
       [ "already known", "transaction already imported" ].each do |answer|
         it "does not fail a frame the node already holds («#{answer}»)" do
