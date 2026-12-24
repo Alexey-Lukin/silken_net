@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+require "coap_client"
 
 # [SEC.20 Rails-half + FW.60] Шов-тест deploy-тракту poll-ерою: HTTP deploy →
 # Ota::DeploymentDispatcherService (pending_firmware_id-таргет) → Queen-poll
@@ -174,6 +175,26 @@ RSpec.describe "OTA deploy tract (FW.60 poll-ера)", type: :request do
     expect { CoapGate.handle_datagram(data: captured, gateway_ip: "10.6.6.6") }
       .not_to(change { gateway.reload.attributes.slice(*campaign) }
         .from("pending_firmware_id" => nil, "firmware_version" => firmware.version, "ota_started_at" => nil, "state" => "idle"))
+  end
+
+  # [FW.68] Дзеркало прикладу вище: той самий `fw=0`, але перед ним — підписаний heartbeat нового життя, крізь ту саму
+  # Браму. Часу на першому флаші після ребуту Королева ще не знає, тож `ts` у ньому 0.
+  it "a signed heartbeat of a new boot brings the delivered campaign back" do
+    seed = SecureRandom.hex(32)
+    key_record.update!(ed25519_public_key_hex: Ed25519Crypto::SigningService.public_key_from_seed(seed))
+    deploy!
+    poll(fw: firmware.id, mid: 0x1002)
+
+    health = [ 0, 0, 0, 0, 0, 0, 22, 0 ].pack("C8") # аптайм 0 хв
+    body = [ 0x02, 0, 1 ].pack("CNN") + health + OpenSSL::Random.random_bytes(16)
+    signed = UnpackTelemetryWorker::QATT_DOMAIN_TAG + [ gateway.uid.bytesize ].pack("C") + gateway.uid.b + body
+    heartbeat = body + [ Ed25519Crypto::SigningService.sign(seed, signed) ].pack("H*")
+    CoapGate.handle_datagram(gateway_ip: "10.0.0.9", data: CoapClient.build_put(
+      message_id: 0x2001, path: "/telemetry/batch/#{gateway.uid}", payload: heartbeat
+    ))
+    [ UnpackTelemetryWorker, GatewayTelemetryWorker ].each(&:drain)
+
+    expect(unwrap(poll(fw: 0, mid: 0x2002)).unpack("CN")).to eq([ 0x9F, firmware.id ])
   end
 
   it "answers a duplicated datagram (same MID and same request) with byte-identical reply without re-derivation" do

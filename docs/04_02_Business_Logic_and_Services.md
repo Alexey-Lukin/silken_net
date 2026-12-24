@@ -1003,6 +1003,7 @@ CoAP UDP (port 5683)
         │                 └─ insert_all у чергу ActuatorCommand; доставляє poll-тракт
         │                    Downlink::PendingQueueService, Reset планує луна ?cmd= [FW.60/FW.63]
         └─→ GatewayTelemetryWorker [uplink] (пульс з QATT-v2 header'а — ARCH.54; DID=0 retired)
+              ├─→ Downlink::PendingQueueService.recall_delivered_firmware! (перший пульс після ребуту — FW.68)
               └─→ (AlertNotificationWorker [alerts] — через EwsAlert.after_create_commit при critical_fault)
 ```
 
