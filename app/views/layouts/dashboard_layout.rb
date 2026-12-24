@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 class DashboardLayout < ApplicationComponent
-  include Phlex::Rails::Layout
+  include Phlex::Rails::Layout::Helpers
 
   # @param title [String] page title
   # @param current_user [User] authenticated user (passed from controller)

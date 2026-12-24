@@ -88,7 +88,7 @@ ApplicationComponent (Phlex::HTML)
 │            ButtonTo, AssetPath, FormAuthenticityToken
 │   Визначає: tokens(), TailwindMerge::Merger, CUSTOM_TEXT_SCALE
 │
-├── app/views/layouts/          # Layout-обгортки (include Phlex::Rails::Layout)
+├── app/views/layouts/          # Layout-обгортки (include Phlex::Rails::Layout::Helpers)
 │   ├── DashboardLayout         ← Основний layout (sidebar + top bar + breadcrumbs)
 │   │                             Приймає content: параметр з domain component
 │   └── AuthLayout              ← Легкий layout для login/password (без sidebar)
@@ -159,8 +159,8 @@ HTTP Request (Auth pages — login, forgot/reset password, no-organization quara
 
 | Layout | Файл | Включає | Призначення |
 |---|---|---|---|
-| `DashboardLayout` | `app/views/layouts/dashboard_layout.rb` | `Phlex::Rails::Layout` | Основний layout з sidebar, top bar, breadcrumbs, **flash-регіонами** (↓). Топ-бар несе **індикатор робочого контексту** (`acting_organization:`, super_admin-only) — і це не оздоба: перемикач ставить і `success`-flash [SEC.25 Ф3], але індикатор лишається несучим тому, що показує стан **постійно**, тоді як повідомлення живе один запит [UI.6]. Станів свідомо два («обрано X» / «не обрано»): дім формули розходження (`Current#switched_context?`) **амбієнтний**, а `Current` як джерело даних у в'ю заборонений його ж шапкою; третій стан має сенс лише для super_admin із домашньою організацією й додається одним рядком, коли такий зʼявиться. ⚠️ Назва організації інтерпольована в `aria-label` — інакше він замінив би доступне імʼя цілком і SR-користувач чув би «змінити організацію», ніколи — яку саме ([UI.3] у сайдбарі) |
-| `AuthLayout` | `app/views/layouts/auth_layout.rb` | `Phlex::Rails::Layout` | Легкий layout для login/password сторінок; несе ті самі **flash-регіони** (↓) |
+| `DashboardLayout` | `app/views/layouts/dashboard_layout.rb` | `Phlex::Rails::Layout::Helpers` | Основний layout з sidebar, top bar, breadcrumbs, **flash-регіонами** (↓). Топ-бар несе **індикатор робочого контексту** (`acting_organization:`, super_admin-only) — і це не оздоба: перемикач ставить і `success`-flash [SEC.25 Ф3], але індикатор лишається несучим тому, що показує стан **постійно**, тоді як повідомлення живе один запит [UI.6]. Станів свідомо два («обрано X» / «не обрано»): дім формули розходження (`Current#switched_context?`) **амбієнтний**, а `Current` як джерело даних у в'ю заборонений його ж шапкою; третій стан має сенс лише для super_admin із домашньою організацією й додається одним рядком, коли такий зʼявиться. ⚠️ Назва організації інтерпольована в `aria-label` — інакше він замінив би доступне імʼя цілком і SR-користувач чув би «змінити організацію», ніколи — яку саме ([UI.3] у сайдбарі) |
+| `AuthLayout` | `app/views/layouts/auth_layout.rb` | `Phlex::Rails::Layout::Helpers` | Легкий layout для login/password сторінок; несе ті самі **flash-регіони** (↓) |
 
 #### Flash-поверхня [SEC.25]
 
@@ -183,8 +183,12 @@ HTTP Request (Auth pages — login, forgot/reset password, no-organization quara
 
 ⚠️ **Морф і flash:** вузол, якого немає у свіжій відповіді, Idiomorph видаляє — але Turbo **перехоплює** це, підставляючи власний колбек (`beforeNodeRemoved = node => this.beforeNodeMorphed(node)` → cancelable `turbo:before-morph-element`, гард `instanceof Element`). Тобто утримати повідомлення через морф **можливо**, і для наших регіонів навіть простіше: вони рендеряться завжди, тож при морфі мають пару й подія приходить штатним шляхом. ⛔ **Але утримувати його ми свідомо НЕ будемо (won't-do 2026-08-01):** редиректів «на ту саму адресу» серед усіх flash-сайтів рівно три, і flash на morph-підписаній сторінці садять два рядки одного контролера. (⚠️ Загальне число сайтів тут навмисно не називається — воно дрейфує з кожною хвилею: Ф3+Ф4 додали чотири нові; несуча величина — саме «три same-location», і вона від них не змінилась.) Гард ще й виробляв би БРЕХЛИВЕ підтвердження при роботі пачкою (утримана плашка першої дії лишалась би за другу) і осідав у кеші снапшотів, тобто «Назад» оголошував би дію десятихвилинної давнини. 🔴 **І дві підстави, видимі лише з коду, а не з дизайну — саме вони роблять «просто додай гард» пасткою.** (а) `beforeNodeRemoved` кличе `beforeNodeMorphed(node)` з ОДНИМ аргументом, тож `detail.newElement` буває `undefined`: предикат, написаний по ньому, кинув би `TypeError`, а виняток у слухачі `defaultPrevented` **не ставить** — вузол зникає все одно, лишаючи по собі самий шум у консолі. (б) Селектор за РОЛЛЮ колізує живо: `Alerts::Row` несе `role="status"` двічі, тож гард заморозив би рівно той канал, який на цій сторінці й визнано правильним. ⚠️ Якщо колись знадобиться — селектор рівно `#flash_assertive, #flash_polite` (не за роллю), предикат по `newElement`, а `data-turbo-temporary` на **ВНУТРІШНЬОМУ** `div`, ніколи на самому регіоні: інакше зникає регіон, і падає a11y-інваріант «обидва присутні завжди». Канал підтвердження на таких сторінках — **СТАН** (як `Alerts::Row` уже робить), не повідомлення.
 
-Обидва layout-компоненти включають `Phlex::Rails::Layout`, який автоматично додає необхідні
+Обидва layout-компоненти включають `Phlex::Rails::Layout::Helpers`, який автоматично додає необхідні
 Rails view helpers: `csp_meta_tag`, `csrf_meta_tags`, `stylesheet_link_tag`, `javascript_importmap_tags`.
+⛔ Не `Phlex::Rails::Layout`: із phlex-rails 3 такий клас рендериться лише як Rails-layout, а наші лейаути —
+компоненти (`render DashboardLayout.new(…)`), тож кожна сторінка впала б із `Phlex::ArgumentError`.
+
+Компілятор шаблонів Phlex 3 вимкнено (`config.phlex.compile`; підстава — коментар у `config/application.rb`).
 
 ---
 

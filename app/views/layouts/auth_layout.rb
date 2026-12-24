@@ -5,7 +5,7 @@
 # These pages render outside the DashboardLayout since the user is not authenticated yet.
 # Provides the minimal HTML document structure with CSS/JS includes.
 class AuthLayout < ApplicationComponent
-  include Phlex::Rails::Layout
+  include Phlex::Rails::Layout::Helpers
 
   # @param title [String] page title
   # @param flash [Hash] повідомлення поточного запиту

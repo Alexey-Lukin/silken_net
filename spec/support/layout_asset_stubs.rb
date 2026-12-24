@@ -3,7 +3,7 @@
 
 # Fallback for asset-resolving helpers on DashboardLayout and AuthLayout in test.
 #
-# `Phlex::Rails::Layout` кличе `stylesheet_link_tag` / `javascript_importmap_tags`,
+# Лейаути кличуть `stylesheet_link_tag` / `javascript_importmap_tags`,
 # а ті вимагають зібраних assets (Propshaft + Tailwind). Без `public/assets`
 # кожна request-спека, що рендерить повний layout, падала б на
 # `Propshaft::MissingAssetError` — тож фолбек лишається.
