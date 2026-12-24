@@ -129,6 +129,10 @@ class Gateway < ApplicationRecord
   # IP адреса модему SIM7070G (Starlink/LTE)
   validates :ip_address, format: { with: Resolv::AddressRegex }, allow_blank: true
 
+  # Переведену в новому кластері ще не чув ніхто, а міткою живості судять, чи чують КЛАСТЕР: з чужою глухий здавався б
+  # чутним, і повістку діставало б кожне його дерево. Доти, доки не озветься, вона тут — щойно поставлена.
+  before_update(if: :will_save_change_to_cluster_id?) { self.last_seen_at = nil }
+
   # --- СКОУПИ (The Watchers) ---
   # [ВИПРАВЛЕНО]: Індексоване обчислення порогу (make_interval замість string-concat).
   #

@@ -196,6 +196,21 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       expect(EwsAlert.alert_type_queen_offline.count).to eq(1)
     end
 
+    # Переїзд забуває голос, тож судити нема від чого, — а міряти «скільки мовчить» від порожньої мітки обірвало б прохід.
+    it "Королева, яку посеред проходу перевели в інший кластер, листа не дістає, а прохід іде далі" do
+      silent_gateway
+      moved = silent_gateway
+      allow(EwsAlert).to receive(:create!).and_wrap_original do |original, **attributes|
+        Gateway.find(moved.id).update!(cluster: create(:cluster))
+        original.call(**attributes)
+      end
+
+      sweep
+
+      expect(moved.reload).to have_attributes(state: "active", last_seen_at: nil)
+      expect(EwsAlert.alert_type_queen_offline.count).to eq(1)
+    end
+
     # 🔴 На звʼязку, а доказу немає: «мовчить, кластер без uplink» гнало б людину до лісу, коли лагодити треба ключ.
     describe "приходить по накази, а жоден її батч не проходить перевірки" do
       let(:open_keys) { -> { EwsAlert.unresolved.alert_type_queen_offline.pluck(:message_key) } }

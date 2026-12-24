@@ -111,6 +111,22 @@ RSpec.describe "Листи про мовчанку за добами", type: :wo
       end
     end
 
+    # Мітку живості переведена здобула деінде: тут її ще не чув ніхто, тож до першого її слова кластер глухий.
+    { "щойно" => 1.minute, "вчора" => 1.day }.each do |heard_there, ago|
+      it "на місце замовклої перевели Королеву, яку інший кластер чув #{heard_there}" do
+        ((_dead, living),) = fall_silent_and_close(1)
+        heir = create(:gateway, last_seen_at: ago.ago)
+        heir.update!(cluster: cluster)
+
+        TreeStalenessSweepWorker.new.perform
+        expect(summons.count).to eq(0)
+
+        flush(heir, living.first(50))
+        TreeStalenessSweepWorker.new.perform
+        expect(summons.count).to eq(0)
+      end
+    end
+
     it "лежав увесь стек, і мовчанку свіп помітив уже на старті" do
       ((gateway, (stolen, *living)),) = fleet(1)
       time_passes(30.hours)

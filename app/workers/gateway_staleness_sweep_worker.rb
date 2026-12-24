@@ -138,7 +138,7 @@ class GatewayStalenessSweepWorker
   # maintenance (людина вже знає) і last_seen_at IS NULL (шлюз зареєстрований,
   # але ще ніколи не виходив в ефір — «мовчання ненародженого» ≠ деградація;
   # стеля позначена: field-інсталяція без першого зв'язку лишається невидимою
-  # до першого mark_seen!).
+  # до першого mark_seen!, і переведена в інший кластер — теж).
   def flag_silent_gateways
     count = 0
     Gateway.offline.where.not(last_seen_at: nil)
@@ -156,11 +156,12 @@ class GatewayStalenessSweepWorker
   end
 
   # Перехід і тривога — ОДНА транзакція, і судять вони рядок, ПЕРЕЧИТАНИЙ під замком: пачка `find_each` старіша за
-  # прохід, і Королева, чий батч доїхав посеред нього (`Gateway#heard!`), діставала хибний лист «мовчить».
+  # прохід, і Королева, чий батч доїхав посеред нього (`Gateway#heard!`), діставала хибний лист «мовчить». Мітка, що тим
+  # часом зникла, — переїзд в інший кластер.
   # true — лише на переході: лічильник рахує нові мовчанки, не проходи.
   def flag_silence!(gateway)
     gateway.with_lock do
-      silent = !gateway.online? && !gateway.maintenance?
+      silent = gateway.last_seen_at && !gateway.online? && !gateway.maintenance?
       newly_silent = silent && gateway.may_report_fault?
       gateway.report_fault! if newly_silent
       create_offline_alert(gateway) if silent

@@ -181,6 +181,14 @@ RSpec.describe Gateway, type: :model do
         expect { heir.heard! }.to change { cluster_heard_at }.from(nil)
       end
 
+      # Її мітка — голос з іншого кластера: тут її ще не чув ніхто.
+      it "is the first voice of a Queen moved in from a cluster that heard her only yesterday" do
+        moved = create(:gateway, last_seen_at: 1.day.ago)
+        moved.update!(cluster: cluster)
+
+        expect { moved.heard! }.to change { cluster_heard_at }.from(nil)
+      end
+
       it "stays the closure when a neighbour could hear the cluster then" do
         create(:gateway, cluster: cluster, last_seen_at: 1.minute.ago)
 
