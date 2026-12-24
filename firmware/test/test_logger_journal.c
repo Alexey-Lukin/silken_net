@@ -190,6 +190,7 @@ TEST(test_fresh_mount_is_empty_and_first_anchor_opens_page0)
     ASSERT_EQ(LogJ_Type(M.mem[0][0]), LOGJ_TYPE_PAGE);
     ASSERT_TRUE(logj_page_ok(M.mem[0][0]));
     ASSERT_EQ(logj_page_seq(M.mem[0][0]), 0);                 /* seq 0 */
+    ASSERT_TRUE(!logj_in_ring(&j, 0, 0));                     /* стерта сусідка читалась би seq 255, тобто «попередньою» */
     ASSERT_EQ(LogJ_Type(M.mem[0][1]), LOGJ_TYPE_RESUME);
     ASSERT_EQ((uint16_t)(M.mem[0][1] >> 32), (LOGJ_REASON_BOOT << 8) | 1);
     ASSERT_EQ((uint32_t)M.mem[0][1], T0);
@@ -679,16 +680,16 @@ TEST(test_page_header_crc_catches_every_1_to_3_bit_change)
 }
 
 /* Голова — сторінка 0 (seq 4), повна; наступне відкриття стирає найстарішу — сторінку 1 (seq 1),
- * і живлення зникає посеред стирання. Дві форми напівстертого заголовка, обидві на моделі
- * «стирання лише піднімає біти»: seq поповз у 5 = «найновіший + 1» — ланцюг seq не відрізнив би
- * його від щойно відкритої сторінки — і в 3, seq живої сторінки 3, яку дамп тоді підмінив би
- * сміттям. Монтування бере справжню голову, дамп сміття не несе, наступне відкриття стирає
- * сторінку 1 знову. */
+ * і живлення зникає посеред стирання. Три форми напівстертого заголовка на моделі
+ * «стирання лише піднімає біти»: seq поповз у 5 = «найновіший + 1» — за самим місцем його не
+ * відрізнити від щойно відкритої сторінки; у 3, seq живої сторінки 3; лишився своїм, а поповзли
+ * секунди — дамп датував би сторінку хибно. Монтування бере справжню голову, дамп сміття не несе,
+ * наступне відкриття стирає сторінку 1 знову. */
 TEST(test_torn_erase_header_is_not_a_page)
 {
-    static const uint64_t creep[2]  = { 0x04ull << 40, 0x02ull << 40 };
-    static const uint8_t  claims[2] = { 5u, 3u };
-    for (int v = 0; v < 2; v++) {
+    static const uint64_t creep[3]  = { 0x04ull << 40, 0x02ull << 40, 0u };
+    static const uint8_t  claims[3] = { 5u, 3u, 1u };
+    for (int v = 0; v < 3; v++) {
         mock_init();
         LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
         LogJ_Anchor(&j, T0, 1, LOGJ_REASON_BOOT, 1);
@@ -728,68 +729,95 @@ TEST(test_torn_erase_header_is_not_a_page)
     }
 }
 
-/* CRC-8 пропускає ≈ 1 напівстертий заголовок на 256. Тут — саме такі, на тій самій моделі «стирання лише піднімає
- * біти»: сума зійшлась, а seq читається найновішим або дорівнює seq живої сторінки 3. За сторінку свідчить тіло: у
- * напівстертої сміття більше, ніж записів, — тож голова лишається справжньою, а в дамп іде справжня сторінка 3. */
-TEST(test_torn_erase_header_that_passes_crc_is_judged_by_its_body)
+/* 1 — десь у дампі поспіль лежать виміри from … to − 1 (показ — номер, час — T0 + номер × каденс). */
+static int has_run(uint32_t from, uint32_t to)
 {
-    for (int v = 0; v < 2; v++) {
-        mock_init();
-        LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
-        LogJ_Anchor(&j, T0, 1, LOGJ_REASON_BOOT, 1);
-        uint32_t i = 0;
-        for (; i < 100000u && !(j.open && j.cur == 0 && j.seq == 4 && j.widx == PG_DWS); i++)
-            LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
-        const uint64_t old = M.mem[1][0];
-        uint64_t torn = 0, x = 0x9E3779B97F4A7C15ull;
-        for (int k = 0; k < 1000000 && !torn; k++) {           /* стирання лише піднімає біти; нібл типу вцілів */
-            x ^= x << 13; x ^= x >> 7; x ^= x << 17;
-            const uint64_t h = old | (x & 0x0FFFFFFFFFFFFFFFull);
-            const uint8_t  q = logj_page_seq(h);
-            if (logj_page_ok(h) && (v ? q == 3u : (int8_t)(uint8_t)(q - 4u) > 0)) torn = h;
-        }
-        ASSERT_TRUE(torn != 0);
-        M.mem[1][0] = torn;
-        for (uint16_t d = 1; d < PG_DWS; d++) {                /* тіло піднялось разом із заголовком; подвійна помилка — 0 */
-            x ^= x << 13; x ^= x >> 7; x ^= x << 17;
-            M.mem[1][d] = (d % 3u == 0u) ? LOGJ_UNREADABLE_DW : (M.mem[1][d] | x);
-        }
-        LogJ k;
-        ASSERT_EQ(LogJ_Mount(&k, &OPS, NULL, PG_DWS, 4, CAD), 1);
-        ASSERT_EQ(k.cur, 0); ASSERT_EQ(k.seq, 4);
-        dump(&k);
-        ASSERT_EQ(D.corrupt, 0);
-        ASSERT_EQ(D.n, (int)(PG_DWS - 1u) * 2 * 3);
-        ASSERT_EQ(D.r[D.n - 1], (int)(i - 1u));
-        for (int q = 1; q < D.n; q++) ASSERT_EQ(D.t[q], D.t[q - 1] + CAD_S);
+    uint32_t i = from;
+    for (int q = 0; q < D.n && i < to; q++) {
+        if (D.r[q] != (uint16_t)i || D.t[q] != T0 + i * CAD_S) i = from;      /* рядок сміття міг удати початок */
+        if (D.r[q] == (uint16_t)i && D.t[q] == T0 + i * CAD_S) i++;
     }
+    return i == to;
 }
 
-/* Зворотний бік: сторінку зі справжніми записами порвані dw сторінкою бути не заважають — ні голову, порвану
- * наполовину, ні щойно відкриту, де після першої пари живлення зникало кілька разів поспіль. */
-TEST(test_torn_dws_do_not_cost_a_page_its_records)
+/* CRC-8 пропускає ≈ 1 напівстертий заголовок на 256. Тут — саме такі, на тій самій моделі «стирання лише піднімає
+ * біти»: сторінка стерта наполовину (0) чи ледь зачеплена, і тіло ще читається записами (1). Ким би заголовок не
+ * назвався, три справжні сторінки лишаються в дампі, а наступне відкриття забирає щонайбільше одну, найстарішу. */
+TEST(test_torn_erase_that_passes_crc_never_hides_the_ring)
 {
     mock_init();
     LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
     LogJ_Anchor(&j, T0, 1, LOGJ_REASON_BOOT, 1);
     uint32_t i = 0;
-    for (; j.widx < PG_DWS; i++) LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
-    for (uint16_t d = 1; d < PG_DWS / 2u; d++) M.mem[0][d] = LOGJ_UNREADABLE_DW;
-    LogJ k;
-    ASSERT_EQ(LogJ_Mount(&k, &OPS, NULL, PG_DWS, 4, CAD), 1);
-    ASSERT_EQ(k.cur, 0);
-    dump(&k);
-    ASSERT_EQ(D.corrupt, (int)PG_DWS / 2 - 1);
-    ASSERT_EQ(D.r[D.n - 1], (int)(i - 1u));
+    for (; i < 100000u && !(j.open && j.cur == 0 && j.seq == 4 && j.widx == PG_DWS); i++)
+        LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
+    static uint64_t whole[MAX_PG][PG_DWS];
+    memcpy(whole, M.mem, sizeof whole);
+    const uint32_t per = (PG_DWS - 1u) * 2u;
+    uint64_t x = 0x9E3779B97F4A7C15ull;
+    for (int slight = 0; slight < 2; slight++) {
+        int newest = 0, live = 0, next = 0;                    /* ким назвався: найновішим · живою сторінкою · рівно «наступною» */
+        while (newest < 20 || live < 3 || next < 3) {
+            uint64_t up[PG_DWS], h = 0;
+            for (unsigned d = 0; d < PG_DWS; d++) {
+                up[d] = UINT64_MAX;                            /* піднявся кожен другий нульовий біт — або один із 32 */
+                for (int k = 0; k < (slight ? 5 : 1); k++) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; up[d] &= x; }
+                if (d == 0u) h = whole[1][0] | up[0];
+                if (h == whole[1][0] || !logj_page_ok(h)) break;
+            }
+            if (h == whole[1][0] || !logj_page_ok(h)) continue;
+            const uint8_t q = logj_page_seq(h);
+            newest += (int8_t)(uint8_t)(q - 5u) > 0; live += q >= 2u && q <= 4u; next += q == 5u;
+            memcpy(M.mem, whole, sizeof whole);
+            for (unsigned d = 0; d < PG_DWS; d++) M.mem[1][d] |= up[d];
 
-    LogJ_Arm_Boot(&k, 4, 1);
-    for (int q = 0; q < 2; q++, i++) LogJ_Record(&k, T0 + i * CAD_S, (uint16_t)i, 0);
-    ASSERT_EQ(k.cur, 1); ASSERT_EQ(k.widx, 3);                 /* заголовок · якір старту · пара */
-    for (int q = 0; q < 6; q++) M.mem[1][k.widx + q] = LOGJ_UNREADABLE_DW;
-    ASSERT_EQ(LogJ_Mount(&k, &OPS, NULL, PG_DWS, 4, CAD), 1);
-    ASSERT_EQ(k.cur, 1); ASSERT_EQ(k.widx, 9);
-    dump(&k);
-    ASSERT_EQ(D.r[D.n - 1], (int)(i - 1u));
+            LogJ k;
+            ASSERT_EQ(LogJ_Mount(&k, &OPS, NULL, PG_DWS, 4, CAD), 1);
+            dump(&k);
+            ASSERT_TRUE(has_run(i - 3u * per, i));             /* сторінки 2 · 3 · 0, кожна повна */
+            LogJ_Arm_Boot(&k, 4, 1);
+            for (uint32_t w = 0; w < 4u; w++) LogJ_Record(&k, T0 + (i + w) * CAD_S, (uint16_t)(i + w), 0);
+            ASSERT_EQ(LogJ_Mount(&k, &OPS, NULL, PG_DWS, 4, CAD), 1);
+            dump(&k);
+            ASSERT_TRUE(has_run(i - 2u * per, i) && has_run(i, i + 4u));   /* між ними — сміття, що назвалось «наступною» */
+        }
+    }
+}
+
+/* Елемент, що просідає щоночі: старт за стартом рветься на першому ж записі, а вдень журнал пише. Порваних dw на
+ * сторінці тоді більше, ніж записів, і вона однаково сторінка: зникнути не сміє жоден підтверджений вимір. */
+TEST(test_torn_nights_cost_only_what_they_tore)
+{
+    static uint8_t sure[3000];
+    static LogJ j;                                             /* static — переживають longjmp */
+    static uint32_t i;
+    static int night, k;
+    mock_init();
+    memset(sure, 0, sizeof sure);
+    i = 0;
+    for (night = 0; night <= 60; night++) {
+        M.die_in = -1;
+        LogJ_Mount(&j, &OPS, NULL, PG_DWS, MAX_PG, CAD);
+        LogJ_Arm_Boot(&j, 4, 1);
+        ASSERT_TRUE(i + 100u < sizeof sure);
+        for (int n = night ? 10 : 40; n; n--, i++) { LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0); sure[i] = 1; }
+        for (k = night ? 14 : 40; k; k--, i += 2) {            /* перша ніч — довша за все, що сторінка встигла записати */
+            LogJ_Mount(&j, &OPS, NULL, PG_DWS, MAX_PG, CAD);
+            LogJ_Arm_Boot(&j, 4, 1);
+            LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
+            M.die_in = 0; M.die_how = 2;
+            if (!setjmp(DIE)) LogJ_Record(&j, T0 + (i + 1u) * CAD_S, (uint16_t)(i + 1u), 0);
+        }
+        if (night % 60) continue;
+        LogJ_Mount(&j, &OPS, NULL, PG_DWS, MAX_PG, CAD);
+        dump(&j);
+        int q = 0;
+        for (uint32_t n = 0; n < i; n++) {
+            if (!sure[n]) continue;
+            while (q < D.n && D.r[q] != n) q++;
+            ASSERT_TRUE(q < D.n && D.t[q] == T0 + n * CAD_S);
+        }
+    }
 }
 
 /* Скид посеред програмування пари лишив DATA (нібл 0x1) недопрограмованим до ніблю заголовка
@@ -2015,8 +2043,8 @@ int main(int argc, char **argv)
     RUN(test_mount_picks_newest_across_seq_wrap);
     RUN(test_page_header_crc_catches_every_1_to_3_bit_change);
     RUN(test_torn_erase_header_is_not_a_page);
-    RUN(test_torn_erase_header_that_passes_crc_is_judged_by_its_body);
-    RUN(test_torn_dws_do_not_cost_a_page_its_records);
+    RUN(test_torn_erase_that_passes_crc_never_hides_the_ring);
+    RUN(test_torn_nights_cost_only_what_they_tore);
     RUN(test_torn_dw_with_page_nibble_is_corrupt_not_an_anchor);
     RUN(test_erase_that_leaves_a_dirty_dw_is_a_dead_page);
     RUN(test_dead_erase_streak_never_erases_the_head);
