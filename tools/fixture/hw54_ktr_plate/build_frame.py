@@ -11,7 +11,8 @@
 
 Осі: x — від поверхні живої кори назовні, y — угору вздовж стовбура (0 — вісь стрижня), z — від лиця пластини, уздовж кола.
 Розміри датчика й місце скоб — рядки build_plate.py. ⚠️ Чого скрипт НЕ бачить: теплового члена (формула `130`, аркуш рами §3),
-тримання стрижня в деревині, форми кожуха, мертвої кори поза заявленою висотою.
+тримання стрижня в деревині, форми кожуха, мертвої кори поза заявленою висотою; трьох запасних отворів, під кожух і кабель, не
+судить — на дереві вони порожні (аркуш рами §2).
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ COVER, CABLE = [(64.0, 20.0), (99.0, 22.0)], (46.0, 6.0)
 RANGES = {k: b.UNKNOWN[k] for k in ("axis_h", "pitch", "screw_top", "body_l", "reach", "nose_cap")}
 NOMINAL = {k: v[1] for k, v in RANGES.items()}
 SENSOR_KG, SCREWS_KG = 0.060, 0.025                             # Welltek: 59 г; гвинти — оцінка
+KIT = {"рама": 1, "накладка": 2}                                # скільки чого мусить лежати на аркуші
 
 
 def hole(x: float, y: float, d: float = 5.0) -> list:
@@ -64,6 +66,34 @@ def strap() -> list:
 def sheet() -> list:
     x0, y0 = min(p[0] for p in OUTLINE), min(p[1] for p in OUTLINE)
     return [("рама", b.move(plate(), -x0, -y0))] + [("накладка", b.move(strap(), 0, 60 + i * (STRAP[0] + 6))) for i in range(STRAP[2])]
+
+
+def boxes() -> dict:
+    xs, ys = zip(*OUTLINE, strict=True)
+    return {"рама": (min(xs), max(xs), min(ys), max(ys)), "накладка": (0.0, STRAP[1], 0.0, STRAP[0])}
+
+
+def outlines() -> list:
+    """Прорізи пластини — з аркуша, у її власних осях."""
+    return [tuple(zip(*b.points(c), strict=True)) for part in b.own(sheet(), boxes())[0]["рама"] for c in part[1:]]
+
+
+def faults(parts: list) -> list:
+    """Судить усі деталі аркуша: лік, габарит, контур, паз і прорізи пластини, гвинти М4 крізь накладки. Порожній список — складаються."""
+    mine, bad = b.own(parts, boxes())
+    if bad := bad + b.short(mine, KIT):
+        return list(dict.fromkeys(bad))
+    for p in mine["рама"]:
+        if [(round(x, 6), round(y, 6)) for x, y, _ in p[0]] != [(round(x, 6), round(y, 6)) for x, y in OUTLINE]:
+            bad.append("рама: контур не той, який судять")
+        wide, middle = b.notch(p[0], STRAP_X, 0.0, 1)
+        if abs(wide - GROOVE) > 0.05 or abs(middle) > 0.05:
+            bad.append("рама: паз під стрижень не той завширшки чи не на осі")
+    if any(not b.passes(s, STRAP[1] / 2 + side * STRAP_Y, STRAP[0] / 2, 4.0) for s in mine["накладка"] for side in (-1, 1)):
+        bad.append("накладка: гвинт М4 не проходить")
+    if min(b.least(parts), GROOVE) < T - 0.05:
+        bad.append("аркуш: проріз вужчий за товщину листа")
+    return bad
 
 
 def place(u: dict) -> dict:
@@ -96,7 +126,7 @@ def load() -> tuple[float, float, float]:
 
 def judge(u: dict, cuts: list | None = None) -> list:
     s, bad = place(u), []
-    cuts = cuts or [tuple(zip(*b.points(c), strict=True)) for c in plate()[1:]]
+    cuts = cuts or outlines()
     # Гвинти накладки — там, де їх ставить сама накладка, а не там, де їх чекає пластина.
     row = [sum(x for x, _, _ in c) / 2 - STRAP[1] / 2 for c in strap()[1:]]
     screws = [("накладка", STRAP_X, y, 4.0) for y in row]
@@ -165,22 +195,23 @@ def recipe(u: dict) -> None:
 
 
 def check() -> int:
-    global OUTLINE, GROOVE, ROD_Z, STRAP_Y
     results = []
 
     def ok(name, good, extra=""):
         results.append(good)
         print(("  ✓ " if good else "  ✗ ") + name + (f" — {extra}" if extra else ""))
 
-    def says(word, u=NOMINAL, cuts=None):
-        return any(word in j for j in judge(u, cuts))
+    def flaw(name, word, judged, **const):
+        ok(f"вада: {name}", b.spoiled(globals(), word, judged, **const))
 
     every = [dict(zip(RANGES, c, strict=True)) for c in itertools.product(*((v[0], v[2]) for v in RANGES.values()))]
-    bad = [(u, j) for u in [NOMINAL, *every] if (j := judge(u))]
+    cuts, parts = outlines(), sheet()
+    bad = [(u, j) for u in [NOMINAL, *every] if (j := judge(u, cuts))]
     ok(f"та сама рама складається на всіх {len(every)} кутах діапазонів", not bad, f"{len(bad)} не склалось, перший: {bad[0]}" if bad else "")
-    thin = min(b.web(p) for _, p in sheet())
+    wrong = faults(parts)
+    ok("аркуш: " + ", ".join(f"{k} × {n}" for k, n in KIT.items()) + f" — габарит, паз під стрижень, М4 крізь кожну накладку, проріз не вужчий за {T:.0f} мм", not wrong, "; ".join(wrong))
+    thin = min(b.web(p) for _, p in parts)
     ok("перемички між прорізами й до краю ≥ товщини листа", thin >= T - 0.05, f"найтонша {thin:.1f}")
-    ok("найменший проріз не менший за товщину листа", min(4.5, GROOVE, SLOT_W) >= T)
     kg, twist, droop = load()
     ok("врівноважена навколо стрижня: |скрут| ≤ 0.02 Н·м", abs(twist) <= 0.02, f"{twist:+.3f} Н·м; маса {kg:.2f} кг, вниз {droop:.2f} Н·м")
     bend = CLAMP_N * 2 * STRAP_Y / 4 / (STRAP[2] * STRAP[0] * T * T / 6)
@@ -188,23 +219,29 @@ def check() -> int:
     ok("накладка й щоки паза під притиском ≤ 0.75 плинності", max(bend, cheek) <= 0.75 * YIELD_MPA and GROOVE_END + GROOVE / 2 <= 30 and PRONG >= 20,
        f"накладка {bend:.0f}, щоки {cheek:.0f} МПа з {YIELD_MPA:.0f}; розрахунок щік чинний лише для паза до 30 і щік від ±20")
     ok("отвори кожуха й кабелю — поза скобами й гофром", all(y + 2.5 < D - 20.5 for _, y in (*COVER, CABLE)))
-    cuts = [tuple(zip(*b.points(c), strict=True)) for c in plate()[1:]]
-    ok("вада: пазів скоб немає", says("скоба: гвинт", cuts=cuts[:2] + cuts[4:]))
-    ok("вада: скоба з кроком 36 мм", says("скоба: гвинт", NOMINAL | {"pitch": 36.0}))
-    ok("вада: виліт штока 70 мм", says("натяг", NOMINAL | {"reach": 70.0}))
-    ok("вада: корпус датчика 40 мм", says("скоби не вміщаються", NOMINAL | {"body_l": 40.0}))
-    keep = OUTLINE, GROOVE, ROD_Z, STRAP_Y
-    for what, shape, word in (("пластину зсунуто до кори", [(x - 4, y) for x, y in keep[0]], "ближче 10"), ("пластину вкорочено", [(min(x, 80.0), y) for x, y in keep[0]], "немає на чому"),
-                              ("низ пластини на −30", [(x, min(y, -30.0) if y == -PRONG else y) for x, y in keep[0]], "знизу смуги"), ("паза під стрижень немає", keep[0][:8], "немає паза"),
-                              ("пластина під гофром, вісь датчика низька", [(36.0 if x == 56.0 else x, y) for x, y in keep[0]], "гофр")):
-        OUTLINE = shape
-        ok(f"вада: {what}", says(word, NOMINAL | ({"axis_h": 9.0} if word == "гофр" else {})))
-    OUTLINE = keep[0]
-    STRAP_Y = 12.0
-    ok("вада: отвори накладки не навпроти отворів пластини", says("накладка: гвинт", cuts=cuts))
-    STRAP_Y, GROOVE, ROD_Z = keep[3], 6.5, 0.0
-    ok("вада: паз ширший за стрижень", says("не сидить"))
-    GROOVE, ROD_Z = keep[1], keep[2]
+    if not all(results):
+        print("\n  вад не підсаджую: спершу полагодити те, що вже червоне")
+        return 1
+
+    def bent(kind, change):
+        return faults([(name, change(p) if name == kind else p) for name, p in parts])
+
+    flaw("пазів скоб немає", "скоба: гвинт", lambda: judge(NOMINAL, cuts[:2] + cuts[4:]))
+    flaw("скоба з кроком 36 мм", "скоба: гвинт", lambda: judge(NOMINAL | {"pitch": 36.0}))
+    flaw("виліт штока 70 мм", "натяг", lambda: judge(NOMINAL | {"reach": 70.0}))
+    flaw("корпус датчика 40 мм", "скоби не вміщаються", lambda: judge(NOMINAL | {"body_l": 40.0}))
+    for what, shape, word in (("пластину зсунуто до кори", [(x - 4, y) for x, y in OUTLINE], "ближче 10"), ("пластину вкорочено", [(min(x, 80.0), y) for x, y in OUTLINE], "немає на чому"),
+                              ("низ пластини на −30", [(x, min(y, -30.0) if y == -PRONG else y) for x, y in OUTLINE], "знизу смуги"), ("паза під стрижень немає", OUTLINE[:8], "немає паза")):
+        flaw(what, word, lambda: judge(NOMINAL), OUTLINE=shape)
+    flaw("пластина під гофром, вісь датчика низька", "гофр", lambda: judge(NOMINAL | {"axis_h": 9.0}), OUTLINE=[(36.0 if x == 56.0 else x, y) for x, y in OUTLINE])
+    flaw("отвори накладки не навпроти отворів пластини", "накладка: гвинт", lambda: judge(NOMINAL, cuts), STRAP_Y=12.0)
+    flaw("паз ширший за стрижень", "не сидить", lambda: judge(NOMINAL), GROOVE=6.5, ROD_Z=0.0)
+    for kind in KIT:
+        flaw(f"на аркуші на одну деталь менше: {kind}", f"на аркуші {kind}", lambda kind=kind: faults(b.less(parts, kind)))
+    flaw("накладку вкорочено на 5 мм", "накладка: габарит", lambda: bent("накладка", lambda p: [[(min(x, 27.0), y, r) for x, y, r in p[0]], *p[1:]]))
+    flaw("отвори накладки Ø3", "М4 не проходить", lambda: bent("накладка", lambda p: [p[0], *(hole((c[0][0] + c[1][0]) / 2, c[0][1], 3.0) for c in p[1:])]))
+    flaw("отвір під кабель Ø3 у листі 4 мм", "вужчий за товщину", lambda: bent("рама", lambda p: [*p[:-1], hole((p[-1][0][0] + p[-1][1][0]) / 2, p[-1][0][1], 3.0)]))
+    flaw("паз у контурі 6 мм, а рахували 5", "паз під стрижень", lambda: bent("рама", lambda p: [[(x, PRONG + math.copysign(3.0, y - PRONG) if abs(y - PRONG) == GROOVE / 2 else y, r) for x, y, r in p[0]], *p[1:]]))
     for path, text in ((DXF, b.dxf(sheet())), (SVG, svg())):
         ok(f"{path.relative_to(b.HERE)} ≡ коду", path.exists() and path.read_text(encoding="utf-8") == text)
     return 0 if all(results) else 1
