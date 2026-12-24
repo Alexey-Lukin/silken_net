@@ -90,7 +90,10 @@ module Api
         #     individually, but at 100k+ devices and burst auth flows it adds up) without
         #     additional security benefit since timestamps older than 5 min are already rejected.
         # Redis SET NX ensures atomicity: first request wins, replays are rejected.
-        nonce_digest = Digest::SHA256.hexdigest(signature)
+        # 🔴 [SEC.43] The digest is over the signature BYTES (as in QATT and device-event), never
+        # over the hex string: `verify` accepts both hex cases, so a string digest handed the very
+        # same signature a fresh nonce once upcased — a replay past the guard.
+        nonce_digest = Digest::SHA256.hexdigest([ signature ].pack("H*"))
 
         begin
           nonce_key = Kredis.namespaced_key("m2m_nonce:#{nonce_digest}")
@@ -185,8 +188,8 @@ module Api
       # POST /api/v1/auth/m2m_token/refresh
       # [S3.4 M2M REFRESH]: Sliding-window token renewal.
       # Gateway надсилає поточний валідний Bearer-токен і отримує новий 30-денний токен
-      # без необхідності Ed25519 re-authentication. Дозволено лише в останні 7 днів
-      # терміну дії (REFRESH_WINDOW), щоб зменшити ризик зловживання.
+      # без необхідності Ed25519 re-authentication. ⚠️ Вікно «останні 7 днів» нижче — розклад
+      # прошивки, а не наша перевірка: сервер перевидає будь-який чинний токен у будь-який день.
       #
       # Firmware flow:
       #   1. Gateway зберігає timestamp видачі токена

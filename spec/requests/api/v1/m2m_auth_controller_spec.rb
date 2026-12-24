@@ -174,6 +174,21 @@ RSpec.describe Api::V1::M2mAuthController, type: :request do
         expect(response.parsed_body["error"]).to eq(I18n.t("m2m_auth.replay_detected"))
       end
 
+      # 🔴 [SEC.43] Hex не розрізняє регістру, а дайджест рядка — розрізняє: доки nonce рахувався від
+      # hex-рядка, той самий підпис великими літерами був «свіжим» і діставав ще один токен.
+      it "rejects the same signature replayed in another hex case" do
+        post "/api/v1/auth/m2m_token",
+             params: { did: gateway.uid, timestamp: timestamp, signature: signature },
+             as: :json
+        expect(response).to have_http_status(:created)
+
+        post "/api/v1/auth/m2m_token",
+             params: { did: gateway.uid, timestamp: timestamp, signature: signature.upcase },
+             as: :json
+        expect(response).to have_http_status(:unauthorized)
+        expect(response.parsed_body["error"]).to eq(I18n.t("m2m_auth.replay_detected"))
+      end
+
       it "allows new auth with different timestamp and signature" do
         post "/api/v1/auth/m2m_token",
              params: { did: gateway.uid, timestamp: timestamp, signature: signature },
