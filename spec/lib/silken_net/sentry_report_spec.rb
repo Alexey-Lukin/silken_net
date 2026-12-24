@@ -84,6 +84,38 @@ RSpec.describe SilkenNet::SentryReport do
     end
   end
 
+  # Solid Cable, Solid Cache і пул ActiveRecord віддають проковтнуте в `Rails.error`.
+  describe "errors libraries swallow" do
+    before { described_class::REPORTED_AT.clear }
+
+    # 🔴 Справжній писач, а не ручний `Rails.error.report`: `executor.wrap` усередині нього звітує першим, з
+    # `handled: false`, а повторного звіту про ту саму помилку Rails уже не приймає.
+    it "hears a live update the cable database refused" do
+      stub_const("SolidCable::Message", Class.new { def self.broadcast_batch(*) = raise(ActiveRecord::ConnectionNotEstablished, "нема бази") })
+
+      writer = SolidCable::BatchedBroadcaster.new
+      writer.broadcast("stream", "payload")
+      writer.shutdown
+
+      expect(extract_sentry_exceptions(sentry_events.sole).map(&:type)).to eq([ "ActiveRecord::ConnectionNotEstablished" ])
+    end
+
+    it "hears an error reported as handled" do
+      Rails.error.report(lost_database)
+
+      expect(sentry_events.sole.message).to eq("ActiveRecord::ConnectionFailed")
+    end
+
+    # Їх беруть власні інтеграції Sentry, і список відсіяних там чинний: звідси він був би обійдений.
+    it "leaves an unhandled job or request error to Sentry's own integrations" do
+      %w[job.sidekiq application.action_dispatch application.action_cable].each do |source|
+        Rails.error.report(RuntimeError.new("збій"), handled: false, source: source)
+      end
+
+      expect(sentry_events).to be_empty
+    end
+  end
+
   # Явний виклик у rescue каже «код пішов далі, скажіть людині» — і саме його список шуму глушив би мовчки.
   it "is the only way app and lib report an error they have swallowed" do
     home = Rails.root.join("lib/silken_net/sentry_report.rb")

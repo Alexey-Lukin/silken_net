@@ -32,5 +32,13 @@ module SilkenNet
       REPORTED_AT[key] = now
       capture(error)
     end
+
+    # Підписник `Rails.error`: туди Solid Cable, Solid Cache і пул ActiveRecord віддають проковтнуте.
+    # 🔴 Самого `handled` замало. Писач Solid Cable загортає запис у голий `executor.wrap`, а той звітує першим, як
+    # про необроблене, і повторного звіту Rails уже не приймає. Решту необробленого — запити, джоби, вебсокети —
+    # Sentry бере сам, і там чинний список відсіяних, який звідси був би обійдений.
+    def report(error, handled:, source: nil, **)
+      capture_once(error) if handled || source == "application.active_support"
+    end
   end
 end

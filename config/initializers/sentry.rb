@@ -224,3 +224,6 @@ Sentry.init do |config|
   # its name ("User Load") stays, the text does not.
   config.rails.active_support_logger_subscription_items["sql.active_record"] = %i[name statement_name cached]
 end
+
+# Власний підписник гема (`register_error_subscriber`) бере й необроблене, тобто звітував би його вдруге.
+Rails.application.config.after_initialize { Rails.error.subscribe(SilkenNet::SentryReport) }
