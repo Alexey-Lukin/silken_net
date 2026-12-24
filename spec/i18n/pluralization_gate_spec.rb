@@ -53,11 +53,11 @@ RSpec.describe "pluralized strings declare a plural block" do # rubocop:disable 
   # 🔴 Критерій ПЕРЕПИСАНО 2026-08-21 (I18N.1, нативний пас), і замінилась саме
   # підстава, а не вердикт. Доти тут стояло «число останнє», а стеля чесно
   # називала критерій АНГЛОЦЕНТРИЧНИМ і роутила сумнів у трекер: мовляв, uk дає
-  # «Живих активних вузлів: 1» з іменником, замороженим у родовому множини.
+  # «Вузлів на мапі: 1» з іменником, замороженим у родовому множини.
   # Вимір мовами показав, що замороження тут ЗАКОННЕ: це штатна українська
   # конструкція лічильника («Повідомлень: 1»), де іменник узгоджується з
-  # неявною «кількістю», а не з числом; lv (`Aktīvie tiešraides mezgli:`) і lt
-  # (`Aktyvūs tiesioginiai mazgai:`) так само беруть називний множини як НАЗВУ
+  # неявною «кількістю», а не з числом; lv (`Mezgli kartē:`) і lt
+  # (`Mazgai žemėlapyje:`) так само беруть називний множини як НАЗВУ
   # категорії, а не як числівникову групу. Отже звільняє не ПОЗИЦІЯ числа, а
   # його РОЛЬ — підпис «категорія: значення» ⊥ числівникова група, — і цей
   # критерій мовно-нейтральний, тож більше не роздає дозволів мовам, яких він
@@ -69,7 +69,7 @@ RSpec.describe "pluralized strings declare a plural block" do # rubocop:disable 
   # після числа, і цей гейт її законно завернув.
   let(:exempt) do
     %w[
-      dashboard.map.live_nodes
+      dashboard.map.nodes_on_map
       account_security.show.mfa.enabled_with_remaining
       activerecord.errors.models.bio_contract_firmware.attributes.bytecode_payload.exceeds_size_limit
     ]

@@ -7,7 +7,7 @@ export default class extends Controller {
   // [ARCH.84] Підпис стану «не виміряно» приходить із i18n через контейнер, а не
   // зашитим рядком: попап уже несе два англійські літерали (DID/Stress) — це борг
   // I18N.1, і збільшувати його новим станом не можна.
-  static values = { unmeasuredLabel: String, apiKey: String }
+  static values = { unmeasuredLabel: String, deceasedLabel: String, apiKey: String }
 
   // 🔴 [UI.11] Полотно оголошує себе НЕПРОЗОРИМ для морфу — і це лік КОРЕНЯ, а не
   // обхід. Виміряно браузером: під `turbo-refresh-method: morph` (глобальний
@@ -186,16 +186,23 @@ export default class extends Controller {
     `
     const icon = L.divIcon({ html: iconHtml, className: 'custom-tree-marker', iconSize: [16, 16], iconAnchor: [8, 8] })
 
+    // Смерть мусить мати СЛОВО, не лише колір: у попапі й в імені маркера, яке читає
+    // скрінрідер. Слово приходить зі сторінки (локаль глядача), а не з броадкасту вузла.
+    const deceased = data.status === "deceased" ? this.deceasedLabelValue : null
+    const popup = this.popupTemplate(did, stress, deceased)
+    const name = deceased ? `${did} — ${deceased}` : did
+
     if (this.markers[did]) {
-      // Якщо дерево вже на карті — просто оновлюємо його колір/іконку
+      // Якщо дерево вже на карті — просто оновлюємо його колір/іконку. Імʼя — окремо:
+      // Leaflet переживає `setIcon` на тому самому елементі й `title` удруге не ставить.
       this.markers[did].setIcon(icon)
-      this.markers[did].setPopupContent(this.popupTemplate(did, stress))
+      this.markers[did].setPopupContent(popup)
+      this.markers[did].getElement().title = name
     } else {
       // Нове дерево — розміщуємо його. `title:` несучий, не декор: Leaflet дає
       // маркеру role="button", і без імені це [serious] aria-command-name
-      // (перша знахідка axe-lens, 2026-08-20). DID — locale-інваріантний,
-      // тож class-1 контракт мапи (жодної локале-залежної прози) цілий.
-      const marker = L.marker([lat, lng], { icon: icon, title: did }).bindPopup(this.popupTemplate(did, stress))
+      // (перша знахідка axe-lens, 2026-08-20).
+      const marker = L.marker([lat, lng], { icon: icon, title: name }).bindPopup(popup)
       marker.addTo(this.markerLayer)
       this.markers[did] = marker
 
@@ -205,7 +212,11 @@ export default class extends Controller {
     }
   }
 
-  popupTemplate(did, stress) {
+  popupTemplate(did, stress, deceased) {
+    // Останній стрес мертвого дерева не друкуємо: поруч зі словом про смерть він читався б
+    // як його теперішній стан.
+    if (deceased) return `<div class="font-mono text-[10px] text-black"><b>DID: ${did}</b><br>${deceased}</div>`
+
     const value = stress === null
       ? (this.unmeasuredLabelValue || "—")
       : `${(stress * 100).toFixed(1)}%`

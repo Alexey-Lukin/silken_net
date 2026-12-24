@@ -18,6 +18,7 @@ uk:
         supply_voltage: Напруга живлення
     index_title: Командування Цитаделі // Глобальний огляд
     map:
+      deceased: ЗАГИБЛЕ
       heading: Геопросторова матриця
-      live_nodes: 'Живих активних вузлів: %{count}'
+      nodes_on_map: 'Вузлів на мапі: %{count}'
       unmeasured: НЕ ВИМІРЯНО

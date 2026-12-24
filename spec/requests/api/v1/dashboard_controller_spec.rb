@@ -190,7 +190,7 @@ RSpec.describe Api::V1::DashboardController, type: :request do
 
         get "/dashboard", headers: headers
 
-        expect(response.body).to include("Live Active Nodes: 2")
+        expect(response.body).to include("Nodes on the map: 2")
         expect(response.body).not_to include(I18n.t("ui.measurement.coverage", measured: 2, total: 2))
       end
     end

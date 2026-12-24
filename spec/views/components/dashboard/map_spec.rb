@@ -84,14 +84,27 @@ RSpec.describe Dashboard::Map do
     end
   end
 
-  describe "live active nodes count" do
-    it "renders the count of active trees" do
-      expect(html).to include("Live Active Nodes: 2")
+  describe "count of nodes on the map" do
+    # Мапа навмисно показує й загиблі, й зняті дерева, тож назвати їх «живими» — неправда.
+    it "counts a deceased tree among the nodes without calling it alive" do
+      out = render_component(trees: [ build_tree(id: 1), build_tree(id: 2, did: "SNET-00000002", status: :deceased) ])
+
+      expect(out).to include("Nodes on the map: 2")
+      expect(I18n.available_locales.map { |locale| I18n.t("dashboard.map.nodes_on_map", locale: locale, count: 2) })
+        .to all(satisfy { |label| !label.match?(/live|active|жив|актив|aktīv|aktyv/i) })
+    end
+
+    it "hands the page's own word for death to the canvas" do
+      expect(html).to include('data-map-deceased-label-value="DECEASED"')
+    end
+
+    it "renders the count of trees" do
+      expect(html).to include("Nodes on the map: 2")
     end
 
     it "renders correct count for single tree" do
       html = render_component(trees: [ build_tree ])
-      expect(html).to include("Live Active Nodes: 1")
+      expect(html).to include("Nodes on the map: 1")
     end
   end
 
@@ -124,7 +137,7 @@ RSpec.describe Dashboard::Map do
   describe "empty trees" do
     it "renders without errors when no trees provided" do
       html = render_component(trees: [])
-      expect(html).to include("Live Active Nodes: 0")
+      expect(html).to include("Nodes on the map: 0")
     end
   end
 
@@ -149,14 +162,14 @@ RSpec.describe Dashboard::Map do
     it "prints the ground under the node count" do
       truncated = render_component(trees: trees, map_total: 137)
 
-      expect(truncated).to include("Live Active Nodes: 2")
+      expect(truncated).to include("Nodes on the map: 2")
       expect(truncated).to include(I18n.t("ui.measurement.coverage", measured: 2, total: 137))
     end
 
     it "stays SILENT about coverage when the whole fleet fits on the map" do
       full = render_component(trees: trees, map_total: 2)
 
-      expect(full).to include("Live Active Nodes: 2")
+      expect(full).to include("Nodes on the map: 2")
       expect(full).not_to include(I18n.t("ui.measurement.coverage", measured: 2, total: 2))
     end
 

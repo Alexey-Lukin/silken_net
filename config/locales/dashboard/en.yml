@@ -18,6 +18,7 @@ en:
         supply_voltage: Supply Voltage
     index_title: Citadel Command // Global Overview
     map:
+      deceased: DECEASED
       heading: Geospatial Matrix
-      live_nodes: 'Live Active Nodes: %{count}'
+      nodes_on_map: 'Nodes on the map: %{count}'
       unmeasured: NOT MEASURED

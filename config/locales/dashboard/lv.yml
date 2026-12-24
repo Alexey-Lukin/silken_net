@@ -18,6 +18,7 @@ lv:
         supply_voltage: Barošanas spriegums
     index_title: Citadeles pavēlniecība // Globālais pārskats
     map:
+      deceased: MIRIS
       heading: Ģeotelpiskā matrica
-      live_nodes: 'Aktīvie tiešraides mezgli: %{count}'
+      nodes_on_map: 'Mezgli kartē: %{count}'
       unmeasured: NAV IZMĒRĪTS

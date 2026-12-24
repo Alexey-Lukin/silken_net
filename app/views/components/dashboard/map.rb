@@ -44,6 +44,7 @@ module Dashboard
             # [UI.19] CARTO-ключ — публічний за природою (їде в URL тайла); у деплої він в env.secret,
             # лише щоб не осісти в git. `nil` Phlex не рендерить → без ключа лишається keyless URL.
             data: { controller: "map", map_unmeasured_label_value: t(".unmeasured"),
+                    map_deceased_label_value: t(".deceased"),
                     map_api_key_value: ENV["CARTO_API_KEY"].presence },
             class: "w-full h-full z-0") do
           # Прихований блок даних. Stimulus "зчитує" звідси.
@@ -60,8 +61,9 @@ module Dashboard
           end
           # `.size`, а не `.count`: колекція вже завантажена рендером вузлів
           # вище, тож `.count` слав би ДРУГИЙ SQL (обгорнутий COUNT) на кожен
-          # показ дашборду.
-          p(class: "text-mini text-gaia-text-subtle font-mono") { t(".live_nodes", count: @trees.size) }
+          # показ дашборду. ⚠️ Підпис каже «на мапі», а не «живих активних»: набір — усі
+          # геолоковані дерева, і мапа навмисно показує й загиблі, й зняті.
+          p(class: "text-mini text-gaia-text-subtle font-mono") { t(".nodes_on_map", count: @trees.size) }
           # 🔴 [UI.4] Стеля `MAP_NODE_LIMIT` доти була видима ЛИШЕ тому, хто читав
           # контролер: екран друкував зрізане число як факт про флот, тобто підмножина
           # подавалась виміром цілого. `measurement_coverage` мовчить на повному

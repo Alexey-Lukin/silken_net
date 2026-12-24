@@ -126,13 +126,37 @@ RSpec.describe "Dashboard in a real browser", :js do
 
     sign_in_as(user, password: password)
 
-    marker = ->(tree) { find(".custom-tree-marker[title='#{tree.did}']", visible: :all) }
-    expect(marker[living]).to have_css(".border-dashed", visible: :all)
+    expect(marker_named(living.did)).to have_css(".border-dashed", visible: :all)
     [ silent_dead, measured_dead ].each do |tree|
-      expect(marker[tree]).to have_css(".rounded-full", count: 1, visible: :all)
-      expect(marker[tree]).to have_no_css(".border-dashed, .animate-ping", visible: :all)
+      marker = marker_named("#{tree.did} — DECEASED")
+      expect(marker).to have_css(".rounded-full", count: 1, visible: :all)
+      expect(marker).to have_no_css(".border-dashed, .animate-ping", visible: :all)
     end
+
+    # Попап каже слово, а не останній стрес: 12 % поруч зі смертю читались би як теперішній стан.
+    marker_named("#{measured_dead.did} — DECEASED").trigger(:click)
+    expect(page).to have_css(".leaflet-popup-content", text: "DECEASED")
+    expect(page).to have_no_css(".leaflet-popup-content", text: "Stress")
   end
+
+  # Дерево помирає, поки мапа відкрита: броадкаст міняє вузол, а Leaflet лишає той самий
+  # елемент маркера — і без окремого рядка імʼя для скрінрідера й далі казало б «живе».
+  it "renames the marker when a tree dies under an open map" do
+    tree = create(:tree, cluster: create(:cluster, organization: organization))
+
+    sign_in_as(user, password: password)
+    expect(marker_named(tree.did)).to be_present
+
+    tree.update_columns(status: "deceased")
+    page.execute_script(<<~JS, Dashboard::MapNode.new(tree: tree.reload).call)
+      document.body.insertAdjacentHTML('beforeend',
+        `<turbo-stream action="replace" target="map_node_#{tree.id}"><template>${arguments[0]}</template></turbo-stream>`)
+    JS
+
+    expect(marker_named("#{tree.did} — DECEASED")).to have_no_css(".border-dashed", visible: :all)
+  end
+
+  def marker_named(name) = find(".custom-tree-marker[title='#{name}']", visible: :all)
 
   # 🔴 [UI.11 крок 3] Половина, недоказовна нижче В ПРИНЦИПІ: Turbo в компонентній
   # спеці не існує, а весь дефект жив саме в тому, що робить Turbo з вузлом при
