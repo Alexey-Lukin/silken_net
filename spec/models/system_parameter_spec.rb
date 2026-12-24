@@ -105,6 +105,29 @@ RSpec.describe SystemParameter, type: :model do
       expect(param).to be_valid
     end
 
+    # 🔴 Межа судить те саме число, яке дістане читач: «0,05» він читав нулем, «5 000» — пʼятіркою, «0.5» у цілого — теж
+    # нулем, а межі мовчали.
+    it "rejects a value that does not read as its numeric type, bounds or no bounds" do
+      { "float" => [ "0,05", "abc", "NaN" ], "integer" => [ "5 000", "24h", "0.5" ], "decimal" => [ "0,05" ] }.each do |type, values|
+        values.each do |value|
+          [ {}, { min_value: 0.001, max_value: 1_000 } ].each do |bounds|
+            param = build(:system_parameter, value: value, value_type: type, **bounds)
+
+            expect(param).not_to be_valid, "#{type} #{value.inspect} #{bounds} пройшло"
+            expect(param.errors[:value]).to be_present
+          end
+        end
+      end
+    end
+
+    # `2.days.in_hours` — це 48.0: ціле, записане з крапкою, лишається цілим.
+    it "takes a whole number written with a decimal point" do
+      param = build(:system_parameter, value: "48.0", value_type: "integer", min_value: 1, max_value: 720)
+
+      expect(param).to be_valid
+      expect(param.typed_value).to eq(48)
+    end
+
     it "skips bounds validation for non-numeric values" do
       param = build(:system_parameter, value: "hello", value_type: "string",
                                        min_value: 5.0)
@@ -160,6 +183,13 @@ RSpec.describe SystemParameter, type: :model do
 
     it "returns default when parameter not found" do
       expect(described_class.current(:nonexistent, default: 42)).to eq(42)
+    end
+
+    # Рядок, що ліг повз валідацію: нуль замість дефолту вимкнув би поріг, який із нього читають.
+    it "returns the default when a numeric row does not read as a number" do
+      create(:system_parameter, :probe_float).update_columns(value: "10,0")
+
+      expect(described_class.current(:probe_float, default: 42)).to eq(42)
     end
 
     it "returns nil when parameter not found and no default" do

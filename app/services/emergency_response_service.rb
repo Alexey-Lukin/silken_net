@@ -51,8 +51,11 @@ class EmergencyResponseService
       return
     end
 
-    # Зроблені кроки тривога памʼятає сама: крок, що спізнився, обірвався чи не мав живого шлюзу, лишається незробленим,
-    # і його добирає наступний гарячий кадр.
+    # Зроблені кроки тривога памʼятає сама: крок, що спізнився, обірвався чи не мав жодного живого шлюзу, лишається
+    # незробленим, і його добирає наступний гарячий кадр.
+    # ⚠️ Стеля: позначка — за РОДОМ пристрою. Крок, наказаний бодай одному, зроблено, тож решті того ж роду за
+    # мовчазним чи несправним шлюзом ЦЯ тривога вже не замовить (нова — замовить) — про кожен каже його власний слід
+    # (`deliverable?`) → `00_07` ARCH.59.
     steps = steps_left(ews_alert)
     return if steps.empty?
 
@@ -81,7 +84,7 @@ class EmergencyResponseService
                                 .where(gateways: { cluster_id: cluster.id })
                                 .to_a
 
-    by_device_type = cluster_actuators.select { available?(_1) }.group_by(&:device_type)
+    by_device_type = cluster_actuators.select { fit?(_1) }.group_by(&:device_type)
     waiting = waiting_orders(cluster_actuators, ews_alert)
 
     steps.each do |step|
@@ -93,7 +96,7 @@ class EmergencyResponseService
         next
       end
 
-      serving = by_device_type.fetch(step[:device_type], [])
+      fit = by_device_type.fetch(step[:device_type], [])
 
       # 🔴 [ARCH.75] Крок без жодного придатного актуатора — це НЕ-ДІЯ, і вона мусить
       # свідчити про себе так само гучно, як недоставний наказ. Доти мовчали ОБИДВІ її
@@ -101,14 +104,14 @@ class EmergencyResponseService
       # без сирени, виконував пожежний протокол НАПОЛОВИНУ — полив їхав, евакуаційний
       # сигнал не існував, а слід був невідрізнимий від повного успіху. Дедуп тут
       # ключується на ТИПІ пристрою, не на актуаторі: актуатора може не бути взагалі.
-      if serving.empty?
+      if fit.none? { available?(_1) }
         report_step_unserved(ews_alert, step[:device_type], cluster_actuators)
         # Заліза цього роду в кластері немає — добирати нічого; а мовчазний шлюз до наступного кадру може озватись.
         ews_alert.answer_step!(step[:device_type]) if cluster_actuators.none? { _1.device_type == step[:device_type] }
         next
       end
 
-      dispatch_commands(serving, step, deadline: deadline, alert: ews_alert, waiting: waiting)
+      dispatch_commands(fit, step, deadline: deadline, alert: ews_alert, waiting: waiting)
     end
   end
 
@@ -155,8 +158,8 @@ class EmergencyResponseService
   end
 
   # Придатність = робочий стан пристрою І живий шлюз. Дві НЕЗАЛЕЖНІ причини
-  # недоступності, і саме тому звіт нижче рахує їх окремо. Шлюз на обслуговуванні
-  # сюди свідомо НЕ входить: його відмова поактуаторна (`deliverable?`), інакше
+  # недоступності, і саме тому звіт нижче рахує їх окремо. Питає вона лише «чи крок узагалі
+  # є кому виконати»: кого саме не дістати, каже поактуаторна відмова (`deliverable?`), інакше
   # частково обслужений крок лишав би такий клапан без наказу мовчки.
   # ⚠️ `Actuator#offline?` (стан самого пристрою) ⊥ `Gateway#reachable?` (чи прийде шлюз по
   # наказ) — плутати їх тут коштувало б мовчазного пропуску.
@@ -177,8 +180,9 @@ class EmergencyResponseService
     deliverable = actuators.select { |actuator| deliverable?(actuator, chunks.max, alert) }
     if deliverable.empty?
       # Стеля пристрою сама не мине, а біля шлюзу на обслуговуванні може стояти людина: далі вирішує вона, і лист це
-      # каже. Несправний шлюз озветься сам — крок добере наступний гарячий кадр.
-      alert.answer_step!(device_type) if actuators.none? { |actuator| actuator.gateway.faulty? }
+      # каже. Несправний чи мовчазний шлюз озветься сам — крок добере наступний гарячий кадр.
+      gateway_may_return = actuators.map(&:gateway).any? { _1.faulty? || (!_1.reachable? && !_1.maintenance?) }
+      alert.answer_step!(device_type) unless gateway_may_return
       return
     end
 
@@ -274,6 +278,8 @@ class EmergencyResponseService
   #     тож наказ за ним, якщо шлюз змовкне ПІСЛЯ запису, помер би без жодного сліду.
   #     Відмова ПОАКТУАТОРНА, як і стеля: доти фільтр стояв на рівні кроку, і частково
   #     обслужений крок лишав такий клапан без наказу мовчки (адверсарне рев'ю 2026-09-27).
+  #     Так само шлюз, що мовчить: по наказ ніхто не прийде. Обслуговування питаємо ПЕРЕД тишею —
+  #     шлюз, вимкнений на час робіт, мовчить, а людина біля нього є.
   #
   # Каденс поллу запису НЕ зупиняє — це попередження, `warn_if_not_guaranteed` нижче.
   private_class_method def self.deliverable?(actuator, chunk_duration, alert)
@@ -287,13 +293,15 @@ class EmergencyResponseService
     # (`available?` вище його пропускає): втрату звʼязку вже оголошено, і наказ за ним
     # лише чекав би прибиральника. Межа — `Gateway#refuses_commands?` (`faulty`, що далі
     # поллить, наказ забере — її вона не зачіпає).
-    if actuator.gateway.refuses_commands?
-      key = actuator.gateway.faulty? ? "emergency_response_gateway_faulty" : "emergency_response_gateway_maintenance"
-      report_undeliverable(alert, actuator, key)
-      return false
-    end
+    gateway = actuator.gateway
+    return true if gateway.reachable? && !gateway.refuses_commands?
 
-    true
+    key = if gateway.maintenance? then "emergency_response_gateway_maintenance"
+    elsif gateway.reachable? then "emergency_response_gateway_faulty"
+    else "emergency_response_gateway_silent"
+    end
+    report_undeliverable(alert, actuator, key)
+    false
   end
 
   # (3) **Каденс поллу — ПОПЕРЕДЖЕННЯ, не відмова** (⚖️ founder 2026-09-27, FW.64). Наказ, чиє

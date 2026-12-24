@@ -63,6 +63,7 @@ lt:
       invalid_uid: Neteisingas aparatūros UID %{uid} — tikimasi 24 hex simbolių (trys STM32 silicio UID 32 bitų žodžiai).
       node_initiated: 'Mazgo inicijavimas baigtas. DID: %{did}. Aparatūros UID: %{uid}'
       uid_taken: Įrenginys su UID %{uid} jau užregistruotas sistemoje.
+      unknown_device_type: Nežinomas mazgo tipas „%{type}“ — tikimasi tree arba gateway.
     sessions:
       invalid_credentials: Neteisingos prieigos koordinatės.
       logout_success: Atsijungta sėkmingai. Vartai uždaryti.

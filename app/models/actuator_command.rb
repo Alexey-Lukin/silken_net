@@ -138,9 +138,10 @@ class ActuatorCommand < ApplicationRecord
   validate :duration_within_safety_envelope
   validate :expires_at_in_future, on: :create
 
+  # 🛑 Override гасить чергу в ТІЙ САМІЙ транзакції, що пише його самого. ⛔ Не `after_commit`: два STOP, закомічені
+  # раніше за обидва скасування, гасили б один одного, а обрив між ними лишав би живими і STOP, і OPEN за ним.
+  after_create :cancel_pending_for_actuator!, if: :priority_override?
   after_commit :dispatch_to_edge!, on: :create
-  # 🛑 Override: скасовуємо всі pending-команди для актуатора при STOP/EMERGENCY_SHUTDOWN
-  after_commit :cancel_pending_for_actuator!, on: :create, if: :priority_override?
 
   scope :recent, -> { order(created_at: :desc).limit(10) }
   scope :pending, -> { where(status: [ :issued, :sent ]) }
@@ -269,7 +270,8 @@ class ActuatorCommand < ApplicationRecord
   end
 
   # 🛑 Override: скасовуємо ВСІ pending-команди для цього актуатора (крім поточної).
-  # Це гарантує, що STOP не чекатиме в черзі за OPEN.
+  # Це гарантує, що STOP не чекатиме в черзі за OPEN. Два STOP з паралельних запитів одне одного ще не бачать і
+  # лишаються обидва — зайвий STOP безпечний.
   def cancel_pending_for_actuator!
     cancelled_count = actuator.commands
       .pending
@@ -279,7 +281,10 @@ class ActuatorCommand < ApplicationRecord
         error_message: "Скасовано override-командою ##{id} (#{command_payload})"
       )
 
-    if cancelled_count > 0
+    return if cancelled_count.zero?
+
+    # Після коміту, бо push у Sidekiq не відкочується: відкочений STOP лишав би слід про скасування, якого не було.
+    self.class.current_transaction.after_commit do
       Rails.logger.warn "🛑 [OVERRIDE] Команда ##{id} (#{command_payload}) скасувала #{cancelled_count} pending-команд для актуатора #{actuator_id}."
       # [ARCH.57] update_all обходить колбеки → один сукупний audit-рядок за bulk-скасування
       # (physical-safety trail: emergency-override не сміє бути невидимим у ланцюзі).
@@ -306,8 +311,8 @@ class ActuatorCommand < ApplicationRecord
     # `ready_for_deployment?` вимагає `idle?`, тож аварійна зупинка гинула саме
     # на ПРАЦЮЮЧОМУ актуаторі — рівно в тому стані, заради якого override існує.
     # Виміряно: команда лишалась `failed` «Актуатор недоступний», а
-    # `cancel_pending_for_actuator!` (той самий after_commit) встигав знести
-    # решту черги — нетто гірше за бездіяльність. Ширше: гейт — артефакт
+    # `cancel_pending_for_actuator!` тим часом зносив решту черги — нетто
+    # гірше за бездіяльність. Ширше: гейт — артефакт
     # push-ери, коли «зайнято» справді означало «не доставимо»; під
     # poll-семантикою [FW.60] команда просто чекає в `.pending`, а чесний
     # строк життя дає `expires_at`.

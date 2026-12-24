@@ -13,6 +13,17 @@ RSpec.describe Ethereum::StateAnchorService do
     silence_broadcasts!(:tree_map)
   end
 
+  # Консольний `set` на новому ключі створює рядок без типу, тож модель його числом не судить — судить читач.
+  describe ".min_balance_wei" do
+    it "falls back to the default when the parameter does not read as a number, instead of a zero threshold" do
+      SystemParameter.set(:oracle_min_balance_eth, "0,05", source: "admin")
+      expect(described_class.min_balance_wei).to eq(10**16)
+
+      SystemParameter.set(:oracle_min_balance_eth, "0.05", source: "admin")
+      expect(described_class.min_balance_wei).to eq(5 * 10**16)
+    end
+  end
+
   describe "#generate_state_root" do
     it "returns a Hash with state_root as a 64-character SHA256 hex string" do
       result = described_class.new.generate_state_root

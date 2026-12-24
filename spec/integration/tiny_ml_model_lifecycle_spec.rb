@@ -209,8 +209,9 @@ RSpec.describe "TinyML model lifecycle and drift tracking" do
       new_model.activate!(percentage: 0)
       expect(new_model.reload.rollout_percentage).to eq(1)
 
+      # Друга хвиля тієї самої моделі: вона й далі активна, а не вимкнена власним розгортанням.
       new_model.activate!(percentage: 200)
-      expect(new_model.reload.rollout_percentage).to eq(100)
+      expect(new_model.reload).to have_attributes(rollout_percentage: 100, is_active: true)
     end
   end
 

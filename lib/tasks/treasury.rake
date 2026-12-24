@@ -68,9 +68,7 @@ namespace :treasury do
         next
       end
 
-      min_native = (SystemParameter.current(wallet[:param_key], default: wallet[:min_balance]) ||
-                    wallet[:min_balance]).to_f
-      min_raw = (BigDecimal(min_native.to_s) * (10**wallet[:decimals])).to_i
+      min_raw = Ethereum::StateAnchorService.min_balance_wei
 
       begin
         client  = Web3::RpcConnectionPool.client_for(wallet[:env_rpc_key])
@@ -96,7 +94,7 @@ namespace :treasury do
 
       puts format("%-18s %s", key, address)
       puts format("%-18s %.6f %s (поріг %.6f · ratio %.2f · nonce %d)",
-                  "", human, wallet[:currency], min_native,
+                  "", human, wallet[:currency], min_raw.to_f / (10**wallet[:decimals]),
                   min_raw.positive? ? balance.to_f / min_raw : 0.0, nonce.to_i)
       puts format("%-18s %s", "", verdict)
       puts
