@@ -328,6 +328,10 @@ def scene_quartz(d: Path, build: Path) -> list[str]:
             bad.append(f"{where}: `capture` про відмову кварцу " + ("мовчить" if source == "2" else "каже даремно"))
         return b.t - (int(status[-1][1]) - r.CAL0)
 
+    def armed(b: Board) -> bool:
+        """RTC_CR.WUTE — чи армовано таймер пробудження: без нього логер не спить."""
+        return bool(int(b.cmd("r32 40002818").split()[-1], 16) & 0x400)
+
     # LSI на верхньому краї паспорта (DS13105 Table 64): календар від нього втік би за добу на 1.5 год
     b = Board(d / "vboard", elf, "--lsi", "34000")
     b.run(86400)
@@ -399,7 +403,10 @@ def scene_quartz(d: Path, build: Path) -> list[str]:
     b = Board(d / "vboard", elf)
     b.run(4)                                                     # кварц став на вікні консолі
     b.cmd("lse 0")
-    b.run(7200)
+    b.run(20)                                                    # вікно вже скінчилось, а пес іще не кусав
+    if not armed(b):
+        bad.append("кварц став на вікні консолі першого старту: таймера не армовано — плата лишилась наяву")
+    b.run(7180)
     if b.resets != 2:
         bad.append(f"кварц став на вікні консолі першого старту: скидів — {b.resets - 1}, а не один")
     visit(b, "кварц став на вікні консолі першого старту", "2", 1, 4)
@@ -412,17 +419,27 @@ def scene_quartz(d: Path, build: Path) -> list[str]:
     b.cmd("nrst")
     b.run(3)
     b.cmd("lse 0")
-    b.run(7200)
+    b.run(20)
+    if armed(b):
+        bad.append("кварц став на вікні консолі візиту: таймер переармовано без такту, а WUTWF чекає на такт (RM0461 §30.3.9)")
+    b.run(7180)
     if b.resets != 3:
         bad.append(f"кварц став на вікні консолі візиту: скидів після RST — {b.resets - 2}, а не один")
     visit(b, "кварц став на вікні консолі візиту", "2", 2, 6)
     bad += done(b)
 
-    # Кварц затнувся рівно на армінг і ожив, доки пес чекає: ні скиду, ні нової епохи, і плата знову спить
+    # Кварц затнувся рівно на армінг — WUTE вже погашено, а WUTWF, якому треба ≈ 4 мс такту, ще в дорозі, — і ожив,
+    # доки пес чекає: ні скиду, ні нової епохи, і плата знову спить
     b = Board(d / "vboard", elf)
     b.run(3700)
     b.cmd("nrst")
-    b.run(3)
+    b.run(5)                                                     # вікно консолі
+    for _ in range(5000):
+        b.run(0.001)
+        if not armed(b):
+            break
+    else:
+        bad.append("кварц затнувся на армінг: за 10 с після RST таймера ніхто не переармовував")
     b.cmd("lse 0")
     b.run(10)
     b.cmd("lse 32768")
