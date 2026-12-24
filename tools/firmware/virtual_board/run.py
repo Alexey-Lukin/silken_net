@@ -379,7 +379,34 @@ def scene_quartz(d: Path, build: Path) -> list[str]:
     if b.resets != 2:
         bad.append(f"кварц став на вікні консолі першого старту: скидів — {b.resets - 1}, а не один")
     visit(b, "кварц став на вікні консолі першого старту", "2", 1, 4)
-    bad += done(b)
+    bad += done(b, sleeps=99)
+
+    # Те саме на візиті: таймер уже був армований, WUTE пережив скид, і без такту HAL його не переармує — сну немає.
+    # Календар стоїть — пес голодний: один укус, і плата спить уже на LSI
+    b = Board(d / "vboard", elf)
+    b.run(3700)
+    b.cmd("nrst")
+    b.run(3)
+    b.cmd("lse 0")
+    b.run(7200)
+    if b.resets != 3:
+        bad.append(f"кварц став на вікні консолі візиту: скидів після RST — {b.resets - 2}, а не один")
+    visit(b, "кварц став на вікні консолі візиту", "2", 2, 6)
+    bad += done(b, sleeps=99)
+
+    # Кварц затнувся рівно на армінг і ожив, доки пес чекає: ні скиду, ні нової епохи, і плата знову спить
+    b = Board(d / "vboard", elf)
+    b.run(3700)
+    b.cmd("nrst")
+    b.run(3)
+    b.cmd("lse 0")
+    b.run(10)
+    b.cmd("lse 32768")
+    b.run(7200)
+    if b.resets != 2:
+        bad.append(f"кварц затнувся на армінг: скидів після RST — {b.resets - 2}, а не жодного")
+    visit(b, "кварц затнувся на армінг", "1", 1, 6)
+    bad += done(b, sleeps=99)
 
     # Просідання VDD: домен живий, кварц розгойдується наново. Чи стоїть доти LSERDY, довідник не каже — тож обидва.
     # Епох дві: BOR — теж «живлення», і зчитувач ділить на ньому з обережності; цілість календаря судить відставання
@@ -461,16 +488,19 @@ def judge_rows(rc: int, lines: list[str], said: str, want: int) -> list[str]:
     return bad
 
 
-def done(b: Board) -> list[str]:
-    """Спільний вирок кожної сцени: плата жива, довідника не порушено."""
+def done(b: Board, sleeps: float = 0) -> list[str]:
+    """Спільний вирок кожної сцени: плата жива, довідника не порушено; sleeps — найменша частка часу у Stop 2, %."""
     halted, violations = b.halted, b.violations
     log = b.close()
     if halted:
         return ["плата зупинилась: " + log.strip()[-300:]]
-    if not violations:
-        return []
-    kinds = sorted(set(re.findall(r"ПОРУШЕННЯ: (.*)", log)))
-    return [f"порушень довідника — {violations}: " + " · ".join(kinds[:4])]
+    bad = []
+    if violations:
+        kinds = sorted(set(re.findall(r"ПОРУШЕННЯ: (.*)", log)))
+        bad.append(f"порушень довідника — {violations}: " + " · ".join(kinds[:4]))
+    if (share := float(re.findall(r"Stop2=\d+ \(([\d.]+)%", log)[-1])) < sleeps:
+        bad.append(f"сон: у Stop 2 — {share:.1f} % із {b.t:.0f} с, а має бути ≥ {sleeps}")
+    return bad
 
 
 SCENES = {n[6:]: f for n, f in list(globals().items()) if n.startswith("scene_")}
