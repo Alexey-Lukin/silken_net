@@ -171,7 +171,7 @@ state_root = MerkleTree.root([leaf0] + cluster-субкорені вікна)
 
 Код — `Ethereum::StateAnchorService#generate_state_root`; копії методу тут свідомо немає (вона протухала б від кожної правки сервісу). Кроки, усе в одній транзакції `REPEATABLE READ` (лічильник дерев, голови ланцюгів і листя телеметрії бачать один знімок):
 1. `active_tree_count = Tree.active.count` ([E.54]).
-2. `chain_hash = EthereumAnchor.chain_heads_root(AuditLog.chain_heads)` ([ARCH.122]).
+2. `chain_hash = EthereumAnchor.chain_heads_root(AuditLog.chain_heads)` ([ARCH.122]). Перед цим журнал звіряють: `AuditLog.broken_chains` перераховує кожен ланцюг і шукає в журналі голови, які запечатав останній підтверджений якір. Порвано — повідомлення в Sentry, а печатка йде далі: один зіпсований рядок не сміє позбавити її всю телеметрію.
 3. `anchored_at = Time.current.utc`.
 4. `leaf0 = SHA256(EthereumAnchor.aggregate_payload(...))` — One-Home рядка, спільний із `verify_state_root`.
 5. `state_root = MerkleTree.root([leaf0] + субкорені кластерів вікна (window_from, window_to])` — механіка вікна й листя — §Merkle нижче.

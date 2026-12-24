@@ -136,6 +136,19 @@ class AuditLog < ApplicationRecord
     { valid: true, verified_count: count }
   end
 
+  # [ARCH.66] Порвані ланцюги: рядок, чий хеш не сходиться, — або голова, яку вже запечатав якір, а в
+  # журналі її немає. Друге ловить хвіст, переписаний РАЗОМ із хешами: сам собі він не суперечить.
+  # ⛔ Стеля: так само переписаних рядків, новіших за останню печатку, не видно нікому.
+  def self.broken_chains(sealed_heads: [])
+    torn = distinct.pluck(:organization_id).filter_map do |org|
+      verdict = verify_chain_integrity(org)
+      { organization_id: org, broken_at: verdict[:broken_at] } unless verdict[:valid]
+    end
+    lost = sealed_heads.reject { |org, head| exists?(organization_id: org, chain_hash: head) }
+
+    torn + lost.map { |org, _head| { organization_id: org, broken_at: "sealed_head" } }
+  end
+
   # Канонічний payload для chain hash — детермінований рядок з бізнес-полів.
   # [ARCH.57] created_at/ip_address/user_agent У ЛАНЦЮЗІ: без них timestamp/actor-tamper
   # через update_all (повз append-only колбек) був невидимий для verify_chain_integrity.

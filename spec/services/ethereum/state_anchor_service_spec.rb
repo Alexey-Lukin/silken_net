@@ -500,6 +500,51 @@ RSpec.describe Ethereum::StateAnchorService do
       expect(Rails.logger).to have_received(:info).with(/State Root anchored/)
     end
 
+    # [ARCH.66] Голови ланцюгів корінь бере на віру, тож порваний журнал без звірки ліг би в L1 як справний.
+    describe "the audit journal check before a seal" do
+      let(:user) { create(:user, organization: organization) }
+
+      before do
+        allow(mock_client).to receive(:transact).and_return("0x" + "fa" * 32)
+        allow(Sentry).to receive(:capture_message)
+      end
+
+      it "reports a torn chain — and seals all the same" do
+        log = AuditLog.create!(user: user, organization: organization, action: "priv")
+        AuditLog.where(id: log.id).update_all(action: "harmless")
+
+        expect(described_class.new.anchor_to_l1!).to be_status_sent
+        expect(Sentry).to have_received(:capture_message)
+          .with("Журнал аудиту порвано", level: :error, extra: { broken: [ { organization_id: organization.id, broken_at: log.id } ] })
+      end
+
+      it "compares the journal with the heads the last confirmed anchor sealed" do
+        AuditLog.create!(user: user, organization: organization, action: "priv")
+        create(:ethereum_anchor, :confirmed, anchored_at: 8.days.ago,
+                                             subtree_roots: [ { "kind" => "aggregate", "root" => "ab" * 32, "chain_heads" => [ [ organization.id, "de" * 32 ] ] } ])
+
+        described_class.new.anchor_to_l1!
+
+        expect(Sentry).to have_received(:capture_message)
+          .with("Журнал аудиту порвано", level: :error, extra: { broken: [ { organization_id: organization.id, broken_at: "sealed_head" } ] })
+      end
+
+      it "says nothing while the journal holds" do
+        AuditLog.create!(user: user, organization: organization, action: "priv")
+
+        described_class.new.anchor_to_l1!
+
+        expect(Sentry).not_to have_received(:capture_message)
+      end
+
+      it "does not let its own failure cost the seal — and says it did not look" do
+        allow(AuditLog).to receive(:broken_chains).and_raise(ActiveRecord::QueryCanceled)
+
+        expect(described_class.new.anchor_to_l1!).to be_status_sent
+        expect(Sentry).to have_received(:capture_message).with(/не звірено \(ActiveRecord::QueryCanceled\)/, level: :error)
+      end
+    end
+
     context "with double-anchoring guard" do
       it "skips when a sent anchor exists within the last week" do
         sent_anchor = EthereumAnchor.create!(

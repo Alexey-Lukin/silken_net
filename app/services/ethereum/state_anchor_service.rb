@@ -230,6 +230,7 @@ module Ethereum
         last_sealed_at = last_anchor_on_chain
         return defer_until_accepted(last_sealed_at) if last_sealed_at > EthereumAnchor::MIN_ANCHOR_INTERVAL.ago
 
+        report_broken_audit_chains
         root_data = generate_state_root
         state_root = root_data[:state_root]
 
@@ -410,6 +411,21 @@ module Ethereum
                           "(TX may be in mempool). Next retry will resume. Error: #{e.message}"
       end
       raise "Ethereum L1 Connection Error: #{e.message}"
+    end
+
+    # [ARCH.66] Голови ланцюгів `generate_state_root` читає, не перераховуючи, тож без цієї звірки
+    # порваний журнал ліг би в L1 як справний. Печатки розрив НЕ спиняє: один зіпсований рядок не сміє
+    # позбавити її всю телеметрію, — а каже про нього Sentry. Відмова самої звірки печатки теж не коштує.
+    def report_broken_audit_chains
+      sealed = EthereumAnchor.status_confirmed.order(anchored_at: :desc, id: :desc).first
+      broken = AuditLog.broken_chains(sealed_heads: sealed&.subtree_roots&.first&.dig("chain_heads") || [])
+      return if broken.empty?
+
+      Rails.logger.error "🛑 [ARCH.66] Журнал аудиту порвано, печатка йде далі: #{broken.inspect}"
+      Sentry.capture_message("Журнал аудиту порвано", level: :error, extra: { broken: broken })
+    rescue StandardError => e
+      Rails.logger.error "🛑 [ARCH.66] Журнал аудиту не звірено: #{e.class}"
+      Sentry.capture_message("Журнал аудиту не звірено (#{e.class})", level: :error)
     end
 
     # [ARCH.66] Коли контракт востаннє прийняв корінь. Лише з ланцюга: база миті майнінгу не зберігає, а рядок із

@@ -76,6 +76,38 @@ RSpec.describe AuditLog, type: :model do
       expect(described_class.verify_chain_integrity(organization.id)[:valid]).to be true
     end
 
+    # [ARCH.66] Перелік для звірки перед печаткою. Порвати ланцюг можна двома способами: рядком, що не
+    # сходиться, і хвостом, переписаним РАЗОМ із хешами, — той сам собі не суперечить.
+    describe ".broken_chains" do
+      it "is empty while every chain holds, the system one included" do
+        described_class.create!(user: user, organization: organization, action: "priv")
+        described_class.create!(user: user, organization: nil, action: "system_row")
+
+        expect(described_class.broken_chains(sealed_heads: described_class.chain_heads)).to eq([])
+      end
+
+      it "names the chain and the row that does not hold, and leaves its neighbour out" do
+        neighbour = create(:organization)
+        described_class.create!(user: create(:user, organization: neighbour), organization: neighbour, action: "priv")
+        log = described_class.create!(user: user, organization: organization, action: "priv")
+        described_class.where(id: log.id).update_all(action: "harmless")
+
+        expect(described_class.broken_chains).to eq([ { organization_id: organization.id, broken_at: log.id } ])
+      end
+
+      it "finds a tail rewritten together with its hash by the head an anchor has sealed" do
+        log = described_class.create!(user: user, organization: organization, action: "priv")
+        sealed = described_class.chain_heads
+        described_class.where(id: log.id).update_all(action: "harmless")
+        forged = Digest::SHA256.hexdigest("#{described_class::GENESIS_HASH}|#{log.reload.chain_payload}")
+        described_class.where(id: log.id).update_all(chain_hash: forged)
+
+        expect(described_class.verify_chain_integrity(organization.id)[:valid]).to be true
+        expect(described_class.broken_chains(sealed_heads: sealed))
+          .to eq([ { organization_id: organization.id, broken_at: "sealed_head" } ])
+      end
+    end
+
     describe ".canonical_timestamp" do
       it "returns an empty string for blank input" do
         expect(described_class.canonical_timestamp(nil)).to eq("")
