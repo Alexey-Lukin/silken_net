@@ -3,43 +3,56 @@
 
 require "rails_helper"
 
-# Міграції жене entrypoint web-контейнера, а Docker перезапускає його сам, тож повтор після обриву йде раніше за людину.
-# Обірваний `CREATE INDEX CONCURRENTLY` лишає негодящий індекс під тим самим іменем: без перемикача кожен наступний
-# деплой падав би на «already exists», доки хтось не зніме його з psql.
-RSpec.describe StrongMigrations do
-  # `concurrently` поза транзакцією, тож транзакція прикладу тут заважала б.
-  self.use_transactional_tests = false
+# [INF.22] Схему мігрує старт web-контейнера (`bin/docker-entrypoint`), і обірвану міграцію рукою ніхто не добиває:
+# контейнер лише стартує наново. CONCURRENTLY рветься на два лади, і повтор мусить пережити обидва.
+RSpec.describe "StrongMigrations initializer" do # rubocop:disable RSpec/DescribeClass
+  self.use_transactional_tests = false # у транзакції CONCURRENTLY не працює
 
-  let(:connection) { ActiveRecord::Base.lease_connection }
-  let(:migration) do
-    Class.new(ActiveRecord::Migration[8.1]) do
-      disable_ddl_transaction!
+  let(:connection) { ActiveRecord::Base.connection }
 
-      def change = add_index(:index_probes, :key, unique: true, algorithm: :concurrently)
+  around do |example|
+    verbose, ActiveRecord::Migration.verbose = ActiveRecord::Migration.verbose, false
+    example.run
+  ensure
+    ActiveRecord::Migration.verbose = verbose
+    connection.reset! # міграція лишає сесії свої таймаути
+  end
+
+  # Чужа транзакція, довша за `lock_timeout`, або дубль у даних: імʼя вже зайняте, а індекс недобудований.
+  describe "індекс, на якому міграція впала" do
+    let(:migration) do
+      Class.new(ActiveRecord::Migration[8.1]) do
+        disable_ddl_transaction!
+
+        def change
+          add_index :interrupted_indexes, :a, unique: true, algorithm: :concurrently, if_not_exists: true
+        end
+      end
+    end
+
+    before { connection.create_table(:interrupted_indexes, force: true) { |t| t.integer :a } }
+    after { connection.drop_table(:interrupted_indexes) }
+
+    it "повтор будує наново, а не видає за готовий" do
+      connection.execute("INSERT INTO interrupted_indexes (a) VALUES (1), (1)")
+      expect { migration.new.migrate(:up) }.to raise_error(ActiveRecord::RecordNotUnique)
+      connection.execute("TRUNCATE interrupted_indexes")
+
+      expect { migration.new.migrate(:up) }
+        .to change { connection.indexes(:interrupted_indexes).sole.valid? }.from(false).to(true)
     end
   end
 
-  before do
-    connection.create_table(:index_probes) { |t| t.integer :key }
-    connection.execute("INSERT INTO index_probes (key) VALUES (1), (1)")
-  end
+  # Контейнер убито посеред побудови: сервер бази індекс добудовує, а версію в `schema_migrations` записати вже нікому.
+  # Тестова база для цих міграцій саме така.
+  describe "індекс, який сервер добудував без міграції" do
+    %w[index_ews_alerts_on_notification_pending index_maintenance_records_on_healing_pending
+       add_submission_key_to_maintenance_records].each do |name|
+      it "не заважає повторити #{name}" do
+        require Rails.root.glob("db/migrate/*_#{name}.rb").sole
 
-  after do
-    connection.drop_table(:index_probes)
-    connection.reset! # гем ставить сесії власні таймаути
-  end
-
-  def run_migration
-    ActiveRecord::Migration.suppress_messages { migration.new("Probe", 9999_12_31_00_00_00).migrate(:up) }
-  end
-
-  it "rebuilds an index whose first run was cut short, with nobody in between" do
-    expect { run_migration }.to raise_error(ActiveRecord::RecordNotUnique)
-    expect(connection.indexes(:index_probes)).to contain_exactly(have_attributes(valid: false))
-    connection.execute("DELETE FROM index_probes WHERE id = 2")
-
-    run_migration
-
-    expect(connection.indexes(:index_probes)).to contain_exactly(have_attributes(valid: true, unique: true))
+        expect { name.camelize.constantize.new.migrate(:up) }.not_to raise_error
+      end
+    end
   end
 end

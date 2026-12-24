@@ -30,14 +30,15 @@ StrongMigrations.start_after = File.basename(squash_anchor)[/\A\d+/].to_i
 # 10 секунд — безпечний ліміт для IoT uplink pipeline (телеметрія не чекатиме довше).
 StrongMigrations.lock_timeout = 10.seconds
 
-# Відміна за цим лімітом лишає по собі негодящий індекс: `CREATE INDEX CONCURRENTLY` не відкочується, а імʼя вже зайняте.
-# Міграцію жене entrypoint web-контейнера, і Docker повторює її сам, раніше за людину, — тож зняти його мусить сам
-# повтор: інакше кожен наступний деплой падав би на «already exists».
-StrongMigrations.remove_invalid_indexes = true
-
 # Час виконання одного SQL statement.
 # 1 година — для масивних backfill на мільярдах рядків (telemetry_logs).
 StrongMigrations.statement_timeout = 1.hour
+
+# Обірваний CREATE INDEX CONCURRENTLY (чужа транзакція довша за `lock_timeout` вище, дубль у даних) лишає недобудований
+# індекс, і імʼя вже зайняте. Міграцію жене старт web-контейнера, тож без цього рядка він падав би, доки індекс не знімуть
+# рукою; з ним повтор будує наново. Він же робить безпечним `if_not_exists` в самій міграції: той пропускає індекс, який
+# сервер добудував без нас, а недобудований прийняв би за готовий.
+StrongMigrations.remove_invalid_indexes = true
 
 # Мажор, проти якого StrongMigrations судить безпечність операції.
 # 🔴 Мусить дорівнювати ПРОДОВОМУ (`terraform/database.tf` = POSTGRES_17), інакше
