@@ -148,35 +148,14 @@ module Tracker
     TABLE_ID_RE = /\A\|[\s✅\p{So}\p{Sk}\u{FE0F}]*\*{0,2}([A-Z][A-Za-z0-9]*[.\-][0-9A-Za-z.\-]+)\*{0,2}\s*\|/
 
     # --- inbound 00_07 item-ref resolution ---
-    # Other docs reference a tracker item as `[`00_07` — <ID>](00_07_…)`. Nothing
-    # validated that <ID> is REAL, so `06_02 → 00_07 DOC.5` rotted silently after the
-    # item was renamed/removed (the dangling-inbound-ref blind spot the DOC.N namespace
-    # work surfaced). `all_item_ids` collects EVERY 00_07 item ID — all #### headings +
-    # all table-row first-cells, across ALL sections incl. 📌 Backlog / 🗄️ Архів (NOT
-    # section-filtered like parse/table_row_ids, since inbound refs point into those too).
-    # `inbound_ref_violations` flags any such ref to a non-existent ID. The em-dash is
-    # OPTIONAL (DOC-T.42): the no-dash dialect `[`00_07` DOC.5](00_07_…)` is the same ref
-    # and was covered by NOTHING (tracker:check saw only the em-dash form). The captured ID
-    # REQUIRES a `.`/`-` separator (`INF.4`, `DOC-T.5`) so a directory-title link
-    # (`[`00_07` — Action Plan Tracker](…)`) is NOT a false positive. Pure (caller passes docs_dir).
-    ANY_ITEM_HEAD  = /^####\s+(?:[✅\p{So}\p{Sk}\u{FE0F}]+\s+)*([A-Z][A-Za-z0-9]*[.\-][0-9A-Za-z.\-]+)/
-    INBOUND_REF_RE = /\[`00_07`\s*(?:[—-]\s*)?([A-Z][A-Za-z0-9]*[.\-][0-9A-Za-z.\-]+)\]\(00_07/
-    # Second DIALECT of the same reference [DOC-T.92], and the DOMINANT one — gated by
-    # nothing at all until now: the ID sits in the LINK LABEL with no `00_07` prefix,
-    # `` [`ARCH.9`](00_07_Action_Plan_Tracker) ``. That is precisely what this corpus's own
-    # cross-ref standard produces (code-span label + doc href), so it is HOUSE STYLE, not
-    # an edge case — the shape a resolver is most likely to be written blind to, because
-    # the author reads the two dialects as one thing (§Guard-craft #83: enumerate what a
-    # citation legitimately OMITS). `INBOUND_REF_RE` cannot see it — it anchors on the
-    # literal `00_07` INSIDE the label — and `code_tracker_id_check` cannot either, since
-    # `docs/` sits outside its TREES by measurement (36 candidates there: work-then-gate).
-    # `[`00_07` — ID](…)` never false-matches: its label opens with a digit.
-    #
-    # 🔴 00_07 is deliberately NOT skipped for this dialect, unlike the directory form: a
-    # tracker item citing a SIBLING item makes the same claim a foreign doc does, and it is
-    # the LARGER population by 2:1 (190 inside vs 99 outside when this shipped, zero broken
-    # on either side — the perimeter was priced before it was switched on, 00_08 §5).
-    INBOUND_LABEL_REF_RE = /\[`([A-Z][A-Za-z0-9]*(?:-[A-Z][A-Za-z0-9]*)*[.\-][0-9A-Za-z.\-]+)`\]\(00_07/
+    # Доки посилаються на пункт його ID у мітці лінка на 00_07, а перейменований чи знятий
+    # пункт лишає такий реф гнити мовчки (`06_02 → 00_07 DOC.5`). Судиться кожен ID у МІТЦІ, а
+    # не форма рефа: з префіксом `00_07`, без нього, голий чи кілька разом — перелік форм щоразу
+    # відставав від корпусу. Сам трекер не виняток: пункт, що цитує сусідній, твердить те саме.
+    # ID вимагає `.` чи `-`, тож directory-мітка «Action Plan Tracker» рефом не є. `all_item_ids`
+    # бере пункти ВСІХ секцій: рефи ведуть і в 🗄️ Архів.
+    ANY_ITEM_HEAD = /^####\s+(?:[✅\p{So}\p{Sk}\u{FE0F}]+\s+)*([A-Z][A-Za-z0-9]*[.\-][0-9A-Za-z.\-]+)/
+    ITEM_ID       = /[A-Z][A-Za-z0-9]*[.\-][0-9A-Za-z.\-]+/
 
     def self.all_item_ids(markdown)
       markdown.each_line.filter_map { |l| (l.match(ANY_ITEM_HEAD) || l.match(TABLE_ID_RE))&.captures&.first }
@@ -208,18 +187,15 @@ module Tracker
     # so "what IDs exist" has one definition. Returns the >1 tally (id => count).
     def self.duplicate_ids(markdown) = all_item_ids(markdown).tally.select { |_, count| count > 1 }
 
-    # Both dialects share ONE resolver: the directory form (`[`00_07` — ID](…)`, foreign
-    # docs only) and the label form (`[`ID`](00_07…)`, everywhere INCLUDING the tracker).
+    # Yields [basename, id] for every ID in the label of a link to 00_07, `docs/protocols/**`
+    # included (it links by relative path — `LINK_HREF_RE` reads both href forms).
     def self.each_inbound_ref(docs_dir = DOCS_DIR)
       return to_enum(:each_inbound_ref, docs_dir) unless block_given?
 
-      Dir.glob(File.join(docs_dir, "*.md")).sort.each do |f|
-        base = File.basename(f, ".md")
-        text = File.read(f)
-        text.scan(INBOUND_LABEL_REF_RE).flatten.each { |id| yield base, id }
-        next if base.start_with?("00_07")
-
-        text.scan(INBOUND_REF_RE).flatten.each { |id| yield base, id }
+      Dir.glob(File.join(docs_dir, "**", "*.md")).sort.each do |f|
+        DocsLinter.labelled_links(File.read(f), DocsLinter::LINK_HREF_RE).each do |label, link|
+          label.scan(ITEM_ID) { |id| yield File.basename(f, ".md"), id } if link[1] == "00_07"
+        end
       end
     end
 
@@ -234,8 +210,8 @@ module Tracker
     end
 
     # Lantern — this gate WINS on an empty set, so its liveness is the POPULATION, never
-    # the finding count (§Guard-craft #61). Without it, a regex that stops matching either
-    # dialect reports «all resolve ✓» about nothing at all.
+    # the finding count (§Guard-craft #61). Without it, a label reader that stops matching
+    # reports «all resolve ✓» about nothing at all.
     def self.inbound_ref_population(docs_dir = DOCS_DIR) = each_inbound_ref(docs_dir).count
 
     # --- prose ID-list refs after a 00_07 link ---

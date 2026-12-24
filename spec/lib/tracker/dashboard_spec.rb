@@ -475,16 +475,32 @@ RSpec.describe Tracker::Dashboard do
       expect(described_class.all_item_ids(md)).to include("FW.1", "E.60", "DOC-T.13")
     end
 
-    it "captures an em-dash ID ref but NOT a directory-title link (FP guard)" do
-      expect("див. [`00_07` — DOC.5](00_07_Action_Plan_Tracker)".scan(described_class::INBOUND_REF_RE).flatten)
-        .to eq([ "DOC.5" ])
-      expect("[`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker)".scan(described_class::INBOUND_REF_RE).flatten)
-        .to be_empty
+    # Кожна форма мітки, якою корпус називає пункт, — і мітки, що пункту не називають.
+    {
+      "[`00_07` — DOC.5](00_07_Action_Plan_Tracker)" => %w[DOC.5],
+      "[`00_07` DOC.5](00_07_Action_Plan_Tracker)" => %w[DOC.5],
+      "[`ARCH.9`](00_07_Action_Plan_Tracker)" => %w[ARCH.9],
+      "[ARCH.9](00_07_Action_Plan_Tracker)" => %w[ARCH.9],
+      "[`00_07` BIZ.2/BIZ.20](00_07_Action_Plan_Tracker)" => %w[BIZ.2 BIZ.20],
+      "[`SE050-MIGRATION`](00_07_Action_Plan_Tracker)" => %w[SE050-MIGRATION],
+      "[`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker)" => [],
+      "[`00_07 §00a`](00_07_Action_Plan_Tracker)" => [],
+      "[`03_05` — FW.2](03_05_Hardware_Symmetric_Crypto_and_Security)" => []
+    }.each do |link, ids|
+      it "читає з мітки #{link} — #{ids.empty? ? 'жодного ID' : ids.join(' і ')}" do
+        Dir.mktmpdir do |dir|
+          File.write(File.join(dir, "06_99_Sample.md"), "див. #{link}\n")
+          expect(described_class.each_inbound_ref(dir).to_a).to eq(ids.map { |id| [ "06_99_Sample", id ] })
+        end
+      end
     end
 
-    it "captures the no-dash dialect too (DOC-T.42 ③ — the form nothing covered)" do
-      expect("[`00_07` DOC.5](00_07_Action_Plan_Tracker)".scan(described_class::INBOUND_REF_RE).flatten)
-        .to eq([ "DOC.5" ])
+    it "читає й піддерево docs/protocols, що лінкує трекер відносним шляхом" do
+      Dir.mktmpdir do |dir|
+        FileUtils.mkdir_p(File.join(dir, "protocols/legal"))
+        File.write(File.join(dir, "protocols/legal/brief.md"), "[`BIZ.2`](../../00_07_Action_Plan_Tracker.md)\n")
+        expect(described_class.each_inbound_ref(dir).to_a).to eq([ %w[brief BIZ.2] ])
+      end
     end
 
     it "flags an inbound ref to a non-existent 00_07 item, passes a real one" do
@@ -499,23 +515,7 @@ RSpec.describe Tracker::Dashboard do
       end
     end
 
-    # [DOC-T.92] Третій — і ДОМІНАНТНИЙ — діалект: ID у ТЕКСТІ лінка без префікса.
-    # Саме його виробляє власний cross-ref-стандарт корпусу, тож він house style,
-    # а не край; обидва наявні резолвери були до нього сліпі за побудовою.
-    it "ловить label-діалект (ID у тексті лінка) і не FP-ить на directory-формі" do
-      expect("[`ARCH.9`](00_07_Action_Plan_Tracker)".scan(described_class::INBOUND_LABEL_REF_RE).flatten)
-        .to eq([ "ARCH.9" ])
-      # мітка, що починається з ЦИФРИ (сам doc-id), не є ID-рефом
-      expect("[`00_07`](00_07_Action_Plan_Tracker)".scan(described_class::INBOUND_LABEL_REF_RE).flatten)
-        .to be_empty
-      expect("[`00_07 §00a`](00_07_Action_Plan_Tracker)".scan(described_class::INBOUND_LABEL_REF_RE).flatten)
-        .to be_empty
-      # directory-діалект не має ловитись двічі
-      expect("[`00_07` — DOC.5](00_07_Action_Plan_Tracker)".scan(described_class::INBOUND_LABEL_REF_RE).flatten)
-        .to be_empty
-    end
-
-    it "судить label-діалект і ВСЕРЕДИНІ 00_07 — пункт, що цитує сусіда, робить те саме твердження" do
+    it "судить мітки і ВСЕРЕДИНІ 00_07 — пункт, що цитує сусіда, робить те саме твердження" do
       require "tmpdir"
       Dir.mktmpdir do |dir|
         File.write(File.join(dir, "00_07_Action_Plan_Tracker.md"), <<~MD)
@@ -531,9 +531,8 @@ RSpec.describe Tracker::Dashboard do
     end
 
     # 🔴 Ліхтар: гейт ПЕРЕМАГАЄ порожньою множиною, тож живість доводить лише популяція
-    # (§Guard-craft #61) — інакше регекс, що перестав матчити діалект, друкує «всі
-    # резолвяться ✓» про ніщо.
-    it "рахує популяцію ОБОХ діалектів, і вона непорожня на живому корпусі" do
+    # (§Guard-craft #61) — інакше читач міток, що осліп, друкує «всі резолвяться ✓» про ніщо.
+    it "рахує популяцію рефів, і вона непорожня на живому корпусі" do
       require "tmpdir"
       Dir.mktmpdir do |dir|
         File.write(File.join(dir, "00_07_Action_Plan_Tracker.md"),

@@ -89,7 +89,7 @@ namespace :tracker do
       orphan.each { |o| puts "    - #{o}" }
     end
     if inbound.empty?
-      puts "  inbound refs:     every 00_07 item-ref resolves ✓ (#{inbndpop} refs, both dialects)"
+      puts "  inbound refs:     every item ID in a 00_07 link label resolves ✓ (#{inbndpop} refs)"
     else
       puts "  dangling inbound 00_07 item-refs (#{inbound.size}) — ref to a non-existent tracker ID:"
       inbound.each { |i| puts "    - #{i}" }
