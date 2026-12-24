@@ -2,4 +2,16 @@
 # Audit all gems listed in the Gemfile for known security problems by running bin/bundler-audit.
 # CVEs that are not relevant to the application can be enumerated on the ignore list below.
 
-ignore: []
+ignore:
+  # css_parser ≤ 3.6.0 — CVE-2026-152881 / GHSA-6ggc-xqfj-9wpf (medium): блок оголошень із
+  # незакритою дужкою й тисячами крапок із комою розбирається за квадратичний час (≈ 17 с на 640 КБ).
+  # Латки немає: 3.6.0 — найновіша, фікс лежить відкритим PR premailer/css_parser#201 (2026-12-24).
+  #
+  # Недосяжність: гем тягне лише `lookbook` із групи development; образ її не несе
+  # (`BUNDLE_WITHOUT` у Dockerfile), а `config/routes.rb` монтує Lookbook тільки в development.
+  # Розбирає він там одне — блоки `<style>` наших власних превʼю компонентів (`StylesExtractor`).
+  #
+  # ⚖️ founder 2026-12-24. ⏳ Зняття: вийшов css_parser > 3.6.0 — бамп, і обидва рядки геть.
+  # Дім спостереження — `00_07` OPS.22 (WATCH-рядок), не цей файл.
+  - CVE-2026-152881
+  - GHSA-6ggc-xqfj-9wpf
