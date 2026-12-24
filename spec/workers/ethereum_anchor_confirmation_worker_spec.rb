@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+require "sidekiq/job_retry"
 
 RSpec.describe EthereumAnchorConfirmationWorker, type: :worker do
   let(:anchor) { create(:ethereum_anchor, :sent) }
@@ -22,10 +23,38 @@ RSpec.describe EthereumAnchorConfirmationWorker, type: :worker do
 
   describe "sidekiq_options" do
     it("uses the web3_low queue") { expect(described_class.sidekiq_options["queue"]).to eq("web3_low") }
-    it("has a long retry horizon for slow L1 inclusion") { expect(described_class.sidekiq_options["retry"]).to eq(60) }
 
     it "uses a FIXED 180s retry interval (NOT exponential — bounded ~3h horizon)" do
       expect(described_class.sidekiq_retry_in_block.call(5, StandardError.new)).to eq(180)
+    end
+
+    # Від першого поллу до останнього. Розклад складає сам Sidekiq: до кожної паузи він додає `rand(10 × номер повтору)`,
+    # тож «повторів × 180 с» — не горизонт. `share` — яку частку джитера взяти.
+    def horizon(share)
+      retrier = Sidekiq::JobRetry.new(Sidekiq.default_configuration)
+      allow(retrier).to receive(:rand) { |limit| limit * share }
+      job = described_class.get_sidekiq_options.merge("class" => described_class.name, "jid" => SecureRandom.hex(12), "args" => [ -1 ])
+      payload = Sidekiq.dump_json(job)
+      elapsed = 0
+
+      freeze_time do
+        loop do
+          expect { retrier.local(described_class.new, payload, "web3_low") { raise "ще зарано" } }.to raise_error(Sidekiq::JobRetry::Handled)
+          return elapsed unless (retried = Sidekiq::RetrySet.new.find_job(job["jid"]))
+
+          elapsed += retried.at - Time.current
+          payload = retried.value
+          retried.delete
+        end
+      end
+    ensure
+      [ Sidekiq::RetrySet, Sidekiq::DeadSet ].each { |set| set.new.clear }
+    end
+
+    # «≈ 3 год» стоїть у каноні, алерті й у подані про стелю fee, а поріг свіпера мусить лишатись вищим за живий поллер.
+    it "polls for about three hours, and never as long as the sweeper waits before it calls the poller dead" do
+      expect(horizon(0.5)).to be_within(15.minutes).of(3.hours)
+      expect(horizon(1)).to be < EthereumAnchor::STUCK_SENT_THRESHOLD
     end
   end
 

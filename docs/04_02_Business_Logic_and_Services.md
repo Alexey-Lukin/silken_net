@@ -909,7 +909,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | Параметр | Значення |
 |----------|----------|
 | **Черга** | `web3_low` |
-| **Retry** | 60, фіксований `sidekiq_retry_in { 180 }` (~3год горизонт — L1 slow-inclusion); дедуплікації на рівні черги немає (⚖️ 2026-12-17, §11 DOC-R.10) — дубль поллера є шумом, не шкодою: переходи моделі стоять під `with_lock` + status-гардом |
+| **Retry** | 39, фіксований `sidekiq_retry_in { 180 }` плюс джитер Sidekiq (~3год горизонт — L1 slow-inclusion); дедуплікації на рівні черги немає (⚖️ 2026-12-17, §11 DOC-R.10) — дубль поллера є шумом, не шкодою: переходи моделі стоять під `with_lock` + status-гардом |
 | **Тригер** | `perform_in(30s)` після `StateAnchorService` `:sent`; re-arm зі `StuckSentAnchorSweeperWorker` |
 | **Вхід** | `anchor_id` |
 | **Side Effects** | poll `eth_get_transaction_receipt` → `Web3::EvmReceiptClassifier` → `confirm!`/`mark_failed!`(+reverted-counter)/`:pending`-raise; **reorg-depth gate** (`ETHEREUM_ANCHOR_MIN_CONFIRMATIONS`=64). Exhausted → **фінальний receipt re-check** → confirm/fail, і лише все ще pending → `escalate_to_review!` (`:manual_review`; дзеркалив `MintingRollbackService`, знятий зрізом W1). **Ніколи re-broadcast** (лише poll receipt; nonce персиститься перед broadcast — ARCH.66 companion). Дім — [`05_04 §5.1`](05_04_Ethereum_L1_State_Anchor) |
