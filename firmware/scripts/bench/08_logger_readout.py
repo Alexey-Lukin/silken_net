@@ -423,8 +423,8 @@ def one_board(old: list[dict], new: list[dict], at: list[tuple[int, int]], later
     мітки після ввімкнення бувають ті самі. Цілий дамп, знятий пізніше (later), несе все, що ряд мав від першого спільного виміру;
     раніший чи битий — сам лежить у ряді. Половина — запас на нечитабельні dw і биті рядки."""
     def held(a: list[dict], b: list[dict]) -> bool:
-        keys = {meas_key(r) for r in b if r["kind"] == "meas"}
-        own = [meas_key(r) in keys for r in a if r["kind"] == "meas"]
+        keys = {meas_key(r)[1:] for r in b if r["kind"] == "meas"}      # без сторінки: її номер битий дамп міг загубити
+        own = [meas_key(r)[1:] in keys for r in a if r["kind"] == "meas"]
         return 2 * sum(own) >= len(own)
 
     i, k = at[0]
@@ -1356,6 +1356,11 @@ def selftest() -> int:
     again = cap(o + 7300, u0, two)
     rows, rep, _ = map_captures([again.replace(f"{o + 7200},0,204,-1.5\n", ""), again])
     assert [r["epoch"] for r in rows] == [0] * 4 + [1] * 4, (rows, rep)
+    # биті обидва дампи, і в старшому немає рядків двох сторінок: номери розійшлись, а плата та сама — розриву немає
+    rough = [v[1].replace(f"#P,1,{o + 1800 * 21},0,30\n", "").replace(f"#P,2,{o + 1800 * 41},0,30\n", ""),
+             cap(o + 1800 * 80 + 100, ru(o + 1800 * 80 + 100), p0 + p1 + p2 + p3).replace(f"{o + 1800 * 70},0,31070,-1.5\n", "")]
+    rep = map_captures(rough)[1]
+    assert any("дамп зчитування неповний" in m for m in rep) and not any("РЯД ПОРВАНО" in m for m in rep), rep
     # якір без пари в дампі (одразу після першого запису — вимір ще в RAM) або без дампа — не призначено
     for early in (cap(o + 1900, u0, f"#P,0,{o + 1800},0,30\n#R,0,1,{o + 1800},0,30\n"), cap(o + 100, u0)):
         rows, rep, _ = map_captures([early, cap(o + 93700, ru(o + 93700), after)])
