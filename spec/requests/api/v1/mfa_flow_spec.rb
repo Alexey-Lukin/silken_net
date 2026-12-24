@@ -144,6 +144,24 @@ RSpec.describe "MFA flow", type: :request do
       Prosopite.resume if defined?(Prosopite)
     end
 
+    # 🔴 Cookie з міткою можна зберегти, а мертвою її робить лише строк. Лічити за мертвою означало б дати тому, чий
+    # пароль уже змінено, тримати власника на 429 перед самою перевіркою коду.
+    it "does not let a stale challenge lock the owner out" do
+      Prosopite.pause if defined?(Prosopite)
+      sign_in!(as_user: mfa_user)
+      stale = cookies.get_cookie(Rails.application.config.session_options[:key]).raw
+
+      travel (Api::V1::MfaChallengesController::PENDING_TTL + 1.minute) do
+        6.times { post "/login/mfa", params: { otp_code: "000000" }, headers: { "REMOTE_ADDR" => "198.51.100.7", "HTTP_COOKIE" => stale } }
+
+        sign_in!(as_user: mfa_user)
+        post "/login/mfa", params: { otp_code: "000000" }
+        expect(response).to have_http_status(:unauthorized)
+      end
+    ensure
+      Prosopite.resume if defined?(Prosopite)
+    end
+
     # Анти-replay: перехоплений код не дає ДРУГОГО входу всередині вікна.
     it "rejects the same TOTP code replayed after a successful login" do
       code = ROTP::TOTP.new(mfa_user.otp_secret).now
