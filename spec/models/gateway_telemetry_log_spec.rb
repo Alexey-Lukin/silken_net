@@ -387,6 +387,12 @@ RSpec.describe GatewayTelemetryLog, type: :model do
         expect(pulse(ago: 0.hours, uptime: 20.minutes, failures: 0)).to be_uplink_recovered
       end
 
+      it "refuses while a boot of the day stood at the ceiling of its counter, even after the reboot" do
+        24.downto(1) { |hour| pulse(ago: hour.hours, uptime: 9.days - hour.hours, failures: 255) }
+
+        expect(pulse(ago: 0.hours, uptime: 20.minutes, failures: 0)).not_to be_uplink_recovered
+      end
+
       it "refuses when the previous boot had been silent for hours before the reboot" do
         pulse(ago: 23.5.hours, uptime: 5.days, failures: 0)
         pulse(ago: 10.hours, uptime: 5.days + 13.5.hours, failures: 0)

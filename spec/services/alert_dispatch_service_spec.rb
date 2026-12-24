@@ -10,7 +10,7 @@ RSpec.describe AlertDispatchService, type: :service do
 
   before do
     allow(AlertNotificationWorker).to receive(:perform_async)
-    allow(EmergencyResponseService).to receive(:call)
+    allow(EmergencyResponseService).to receive_messages(call: nil, unfinished?: false)
     silence_broadcasts!(:alert_notify)
     allow(SilkenNet::Attractor).to receive(:homeostatic?).and_return(true)
   end

@@ -53,7 +53,7 @@ class EmergencyResponseService
 
     # Зроблені кроки тривога памʼятає сама: крок, що спізнився, обірвався чи не мав живого шлюзу, лишається незробленим,
     # і його добирає наступний гарячий кадр.
-    steps = protocol.reject { |step| ews_alert.answered_steps.include?(step[:device_type]) }
+    steps = steps_left(ews_alert)
     return if steps.empty?
 
     # Знаходимо всі актуатори сектора (Кластера) — ОДНИМ запитом, із розкладкою за
@@ -89,7 +89,7 @@ class EmergencyResponseService
       # відмову бази, вмикав би сирену через години після вогню.
       deadline = since + step[:relevance]
       if deadline.past?
-        report_step_too_late(ews_alert, step)
+        report_step_too_late(ews_alert, step, since)
         next
       end
 
@@ -110,6 +110,15 @@ class EmergencyResponseService
 
       dispatch_commands(serving, step, deadline: deadline, alert: ews_alert, waiting: waiting)
     end
+  end
+
+  # Чи лишились кроки, за які за цей вогонь ще не відповіли. Читає базу: `answer_step!` копії в памʼяті не чіпає.
+  def self.unfinished?(ews_alert)
+    PROTOCOLS.key?(ews_alert.alert_type.to_sym) && ews_alert.cluster.present? && steps_left(ews_alert.reload).any?
+  end
+
+  private_class_method def self.steps_left(ews_alert)
+    PROTOCOLS.fetch(ews_alert.alert_type.to_sym).reject { |step| ews_alert.answered_steps.include?(step[:device_type]) }
   end
 
   # [FW.64] Фактичне протухання EWS-наказу в черзі шлюзу — той самий гучний слід, що й решта
@@ -166,7 +175,12 @@ class EmergencyResponseService
     # перша з них чесна. Відсіяний актуатор дістає власний гучний алерт; сусіди по
     # кластеру, які доставку витримують, свої накази отримують.
     deliverable = actuators.select { |actuator| deliverable?(actuator, chunks.max, alert) }
-    return if deliverable.empty?
+    if deliverable.empty?
+      # Стеля пристрою сама не мине, а біля шлюзу на обслуговуванні може стояти людина: далі вирішує вона, і лист це
+      # каже. Несправний шлюз озветься сам — крок добере наступний гарячий кадр.
+      alert.answer_step!(device_type) if actuators.none? { |actuator| actuator.gateway.faulty? }
+      return
+    end
 
     # Кому цей самий крок уже чекає в черзі, копії не пишемо — ПІСЛЯ `deliverable?`, щоб відмова лишала слід.
     deliverable = deliverable.reject { |a| renewed?(waiting.fetch([ a.id, command_code ], []), chunks.size, deadline) }
@@ -207,11 +221,9 @@ class EmergencyResponseService
       # команди (:issued) вже в .pending — Королева забере їх власним poll'ом
       # (Downlink::PendingQueueService, CMD найпріоритетніший). Push-ретраї
       # в CGNAT-діру fail!'или б сирену ДО першого poll'а.
-      # Накази й позначка «зроблено» — разом: одне без другого дало б або глухий крок, або його копію.
-      ActuatorCommand.transaction(requires_new: true) do
-        ActuatorCommand.insert_all(attrs)
-        alert.answer_step!(device_type)
-      end
+      # Накази й позначка «зроблено» — разом: два кадри одного дерева з різних батчів інакше замовили б крок двічі, а
+      # обрив посеред запису лишив би або глухий крок, або його копію.
+      return unless alert.answer_step!(device_type) { ActuatorCommand.insert_all(attrs) }
     rescue StandardError => e
       Rails.logger.error "🛑 [Emergency Error] Масове створення наказів провалене: #{e.message} — крок добере наступний гарячий кадр."
       SilkenNet::SentryReport.capture(e, extra: { ews_alert_id: alert.id })
@@ -371,11 +383,11 @@ class EmergencyResponseService
   # [ARCH.59] Вікно кроку минуло, доки кадр чекав обробки. Свій ключ, бо наявні тут неправдиві: `too_slow` каже
   # «поставлено в чергу», `expired` — «протермінувався в черзі шлюзу», а наказу не було зовсім. Дедуп — тип пристрою і
   # ГОДИНА події: тривога народжується на кожне дерево, а крок на всіх один.
-  private_class_method def self.report_step_too_late(alert, step)
+  private_class_method def self.report_step_too_late(alert, step, since)
     record_undeliverable(
       alert, "emergency_response_too_late",
       dedup: { device_type: step[:device_type], occurred_hour: alert.occurred_at.utc.strftime("%Y-%m-%dT%H") },
-      params: { late_min: ((Time.current - alert.occurred_at) / 60.0).round, relevance_min: step[:relevance].in_minutes.to_i }
+      params: { late_min: ((Time.current - since) / 60.0).round, relevance_min: step[:relevance].in_minutes.to_i }
     )
   end
 

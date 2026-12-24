@@ -169,7 +169,8 @@ class GatewayTelemetryLog < ApplicationRecord
   # Ребут нагляду не обриває, коли попередній boot замовк щойно; довша тиша перед ним — провали, яких не бачив ніхто.
   # 🔴 Доти будь-який boot, молодший за добу, відмовляв — і Королева, що ребутиться щодня, тривоги не позбувалась ніколи.
   def uplink_recovered?
-    return false if coap_fail_count.nil? || coap_fail_count >= COAP_FAIL_COUNTER_MAX
+    # Насичений лічильник будь-якого boot доби ховає провали, яких уже не порахує ніхто.
+    return false if coap_fail_count.nil? || pulses_of_the_day.any? { |pulse| pulse.failures >= COAP_FAIL_COUNTER_MAX }
 
     unseen = pulses_of_the_day.each_cons(2).map { |earlier, later| later.booted_at - earlier.at }.max || 0
     pulses_of_the_day.first.at <= created_at - 1.day + Gateway::LIVENESS_WINDOW_S.seconds &&

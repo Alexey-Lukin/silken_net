@@ -139,6 +139,68 @@ RSpec.describe "Emergency response and actuator command flow" do
       expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
     end
 
+    # Тиша типу (5 хв) ковтала й той свіжий кадр, що приходив за хвилину після спізнілого.
+    it "does not wait out the five-minute silence while steps are left" do
+      hot_frame(received_at: 20.minutes.ago)
+      travel(1.minute) { hot_frame }
+
+      expect(orders).to include("ACTIVATE_SIREN" => 1)
+    end
+
+    # Шлюз озвався, але першим доходить батч, прийнятий ще до тривоги: вікно лічиться від молодшої з двох подій.
+    it "is not judged by a frame older than the alert itself" do
+      gateway.update_columns(last_seen_at: 3.hours.ago)
+      hot_frame
+
+      gateway.update_columns(last_seen_at: Time.current)
+      travel(6.minutes) { hot_frame(received_at: 40.minutes.ago) }
+
+      expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
+      expect(EwsAlert.where(message_key: "emergency_response_too_late")).to be_empty
+    end
+
+    # Два кадри одного дерева з різних батчів ідуть двома потоками: другий тримає копію тривоги, прочитану ДО кроку.
+    it "is made once by two frames that raced each other" do
+      hot_frame
+      fire = tree.ews_alerts.alert_type_fire_detected.sole
+      fire.update_columns(message_params: fire.message_params.except("answered"))
+      ActuatorCommand.delete_all
+      racers = Array.new(2) { EwsAlert.find(fire.id) }
+
+      racers.each do |stale|
+        EmergencyResponseService.call(stale)
+        ActuatorCommand.find_each { |order| order.update_columns(status: :confirmed) } # Королева забрала між ними
+      end
+
+      expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
+    end
+
+    # Обрив між наказами й COMMIT: у базі кроку немає, а копія в памʼяті вже казала «зроблено» — і наступний крок
+    # записував її перелік цілим.
+    it "is not taken for made when its transaction rolled back" do
+      allow(SilkenNet::SentryReport).to receive(:capture)
+      falls = 1
+      allow(ActuatorCommand).to receive(:insert_all).and_wrap_original do |original, orders|
+        original.call(orders)
+        raise ActiveRecord::StatementInvalid, "обрив на COMMIT" if (falls -= 1) >= 0
+      end
+      hot_frame
+      expect(orders).to eq("OPEN_VALVE" => 4)
+
+      next_hot_frame
+
+      expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
+    end
+
+    # Біля клапана на обслуговуванні може стояти людина: лист каже «сама не повториться», і так воно й є.
+    it "is left to the human when the gateway was under maintenance" do
+      gateway.update_columns(state: Gateway.states[:maintenance])
+      hot_frame
+
+      gateway.update_columns(state: Gateway.states[:active])
+      expect { next_hot_frame }.not_to change(ActuatorCommand, :count)
+    end
+
     # Сирени в кластері немає зовсім: добирати нічого, і закритий людиною слід наступний кадр не вертає.
     it "is not asked for again when the cluster has no such hardware at all" do
       Actuator.device_type_fire_siren.destroy_all

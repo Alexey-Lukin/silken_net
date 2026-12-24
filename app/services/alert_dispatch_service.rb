@@ -257,13 +257,17 @@ class AlertDispatchService
     Rails.cache.write(silence_key, true, expires_in: 5.minutes)
     if alert.nil?
       Rails.logger.info "🔕 [EWS DEDUP] #{alert_type} | #{tree.did}: активний алерт цього типу вже є — дубль не створюємо, тишу поновлено."
-      on_duplicate&.call
+      Rails.cache.delete(silence_key) if on_duplicate&.call == :unfinished
       return
     end
 
     Rails.logger.warn "🚨 [EWS ALERT] #{alert_type} | #{tree.did}"
 
-    EmergencyResponseService.call(alert) if defined?(EmergencyResponseService)
+    if defined?(EmergencyResponseService)
+      EmergencyResponseService.call(alert)
+      # Кроки лишились — тиші не ставимо: свіжий кадр за хвилину після спізнілого мусить їх добрати.
+      Rails.cache.delete(silence_key) if EmergencyResponseService.unfinished?(alert)
+    end
 
     # [A-1 FIX: Transactional Outbox — Wiki 04_02 §2 AlertDispatchService]
     # AlertNotificationWorker.perform_async видалено.
@@ -278,24 +282,34 @@ class AlertDispatchService
   # справа людини, тож рядок каже про НОВИЙ перетин, а протокол і сповіщення йдуть удруге. Безперервне горіння — дубль.
   # Взяв стару тривогу один, а горить удруге — виконавця знімаємо: нову ще не взяв ніхто.
   # ⚠️ Ціна: капсула, що коливається довкола порога, кличе на кожному перетині — рівно як і без відкритої тривоги.
+  # @return [Symbol, nil] `:unfinished`, коли кроки протоколу ще лишились
   private_class_method def self.repeat_fire_alarm!(telemetry_log, heat)
-    tree = telemetry_log.tree
-    tree.ews_alerts.status_active.alert_type_fire_detected.find_each do |alert|
+    alert = telemetry_log.tree.ews_alerts.status_active.find_by(alert_type: :fire_detected) # один активний — індекс бази
+    return if alert.nil?
+
+    # Судимо й пишемо під замком: два кадри з різних батчів інакше обидва оголосили б той самий новий вогонь.
+    new_fire = alert.with_lock do
       announced_at = alert.message_params["announced_at"]&.then { |iso| Time.zone.iso8601(iso) } || alert.created_at
-      if telemetry_log.heat_interrupted_since?(announced_at, heat[:fire_limit], burning_since: alert.occurred_at)
-        Rails.logger.warn "🔥 [EWS ALERT] fire_detected | #{tree.did}: новий перетин порога при незакритій тривозі " \
-                          "##{alert.id} — протокол і сповіщення йдуть удруге."
-        # Спершу запис, далі дії: обірваний лист дожене свіп за міткою `notification_pending`, обірваний протокол —
-        # наступний гарячий кадр, бо зроблені кроки тривога памʼятає сама (`EwsAlert#answered_steps`).
-        alert.update!(message_key: "fire_recurred", notification_pending: true, assigned_to_id: nil, assigned_at: nil,
-                      message_params: { **heat, announced_at: Time.current.utc.iso8601(6) })
-        EmergencyResponseService.call(alert)
-        alert.dispatch_notifications!
-      else
-        # Той самий вогонь, але горить він ЗАРАЗ. Крок, що спізнився (кадр перечекав відмову бази) чи обірвався на
-        # півдорозі, добирає цей кадр — від власного прийому. Доти він читався дублем, і сирени не було до кінця горіння.
-        EmergencyResponseService.call(alert, since: Time.zone.iso8601(heat[:crossed_at]))
-      end
+      next false unless telemetry_log.heat_interrupted_since?(announced_at, heat[:fire_limit], burning_since: alert.occurred_at)
+
+      # Спершу запис, далі дії: обірваний лист дожене свіп за міткою `notification_pending`, обірваний протокол —
+      # наступний гарячий кадр, бо зроблені кроки тривога памʼятає сама (`EwsAlert#answered_steps`).
+      alert.update!(message_key: "fire_recurred", notification_pending: true, assigned_to_id: nil, assigned_at: nil,
+                    message_params: { **heat, announced_at: Time.current.utc.iso8601(6) })
     end
+
+    if new_fire
+      Rails.logger.warn "🔥 [EWS ALERT] fire_detected | #{telemetry_log.tree.did}: новий перетин порога при незакритій тривозі " \
+                        "##{alert.id} — протокол і сповіщення йдуть удруге."
+      EmergencyResponseService.call(alert)
+      alert.dispatch_notifications!
+    else
+      # Той самий вогонь, але горить він ЗАРАЗ. Крок, що спізнився (кадр перечекав відмову бази) чи обірвався на
+      # півдорозі, добирає цей кадр — від власного прийому. Доти він читався дублем, і сирени не було до кінця горіння.
+      # Кадр, старший за саму тривогу, вікна не вкорочує.
+      EmergencyResponseService.call(alert, since: [ Time.zone.iso8601(heat[:crossed_at]), alert.occurred_at ].max)
+    end
+
+    :unfinished if EmergencyResponseService.unfinished?(alert)
   end
 end

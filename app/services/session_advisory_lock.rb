@@ -34,7 +34,8 @@ class SessionAdvisoryLock
   end
 
   def verify!
-    held = @connection.select_value(<<~SQL.squish)
+    # Повз кеш запитів: у джобі він увімкнений і вдруге віддав би стару відповідь.
+    held = @connection.uncached { @connection.select_value(<<~SQL.squish) }
       SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = #{@key}
                      AND objsubid = 1 AND granted AND pid = pg_backend_pid())
     SQL

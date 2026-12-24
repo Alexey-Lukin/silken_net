@@ -12,7 +12,7 @@ RSpec.describe "Maintenance and ecosystem healing flow" do
   before do
     silence_broadcasts!(:tree_map)
     allow(AlertNotificationWorker).to receive(:perform_async)
-    allow(EmergencyResponseService).to receive(:call)
+    allow(EmergencyResponseService).to receive_messages(call: nil, unfinished?: false)
   end
 
   describe "MaintenanceRecord triggers EcosystemHealingWorker" do

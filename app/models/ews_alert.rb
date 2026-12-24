@@ -641,8 +641,20 @@ class EwsAlert < ApplicationRecord
   # починає з порожнього переліку.
   def answered_steps = Array(message_params.to_h.symbolize_keys[:answered])
 
+  # Робить крок рівно раз: позначка — один UPDATE у базі, тож другий кадр чекає на рядку й бачить, що крок уже зроблено, а
+  # сусідніх параметрів застаріла копія не затирає. Блок (накази) — тією самою транзакцією: відкотився він — відкотилась
+  # і позначка.
+  # @return [Boolean] чи зробили крок саме ми
   def answer_step!(device_type)
-    update_column(:message_params, message_params.to_h.symbolize_keys.merge(answered: answered_steps | [ device_type ]))
+    done = "COALESCE(message_params -> 'answered', '[]'::jsonb)"
+    transaction(requires_new: true) do
+      claimed = self.class.where(id: id).where("NOT #{done} @> to_jsonb(?::text)", device_type)
+                    .update_all([ "message_params = jsonb_set(message_params, '{answered}', #{done} || to_jsonb(?::text))", device_type ])
+      next false if claimed.zero?
+
+      yield if block_given?
+      true
+    end
   end
 
   # Тривога каже «Королеви не чути», і це досі правда. Шлюзу вже немає → питання зняте, і тривога
