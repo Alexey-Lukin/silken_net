@@ -336,7 +336,12 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
       raise SelfAttestation if testified_by?(actor)
       raise ContentChanged if seen_version && seen_version != content_version
 
-      update!(attested_by_id: actor.id, attested_at: Time.current)
+      # Ратифікована форма незалежності — акаунт У організації власника плюс ДОГОВІР. Підписант поза
+      # нею — не порушення (super_admin рятує орг з одним лісником від глухого кута), але СЛАБША
+      # форма, і сторінка мусить її показувати ([`04_01 §7`]). Власник — той, чиє дерево, а не
+      # автор запису; судиться раз, тут: організацію акаунта згодом може забрати стирання.
+      update!(attested_by_id: actor.id, attested_at: Time.current,
+              attested_outside_owner_organization: actor.organization_id != maintainable.cluster&.organization_id)
       maintainable.declare_deceased! if action_type_biomass_extraction? && !maintainable.deceased?
     end
 
@@ -373,17 +378,6 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
   def biomass_claim_state_label
     state = biomass_claim_state
     state && self.class.biomass_claim_state_label(state)
-  end
-
-  # [E.20] Ратифікована форма незалежності — акаунт У організації власника плюс
-  # ДОГОВІР. Підписант поза нею це не порушення (super_admin рятує орг з одним
-  # лісником від глухого кута), але це СЛАБША форма, ніж ратифікована, — і доти
-  # вона не була видима ніде: у полі лежить лише `attested_by_id`. Поверхня
-  # мусить її ПОКАЗУВАТИ, а не ховати ([`04_01 §7`]).
-  def attested_outside_owner_organization?
-    return false unless attested?
-
-    attestor.organization_id != user.organization_id
   end
 
   # [UI.7, ⚖️ 2026-08-20] Дім питання «чи залізо ПІДТВЕРДИЛО обслуговування» —

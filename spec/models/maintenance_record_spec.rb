@@ -594,24 +594,45 @@ RSpec.describe MaintenanceRecord, type: :model do
 
   # [E.20] Ратифікована незалежність — акаунт У організації власника + ДОГОВІР.
   # Підпис super_admin рятує орг з одним лісником від глухого кута, але це СЛАБША
-  # форма, і поверхня мусить її показувати, а не ховати.
+  # форма, і поверхня мусить її показувати, а не ховати. Власник — організація ДЕРЕВА, і судиться
+  # він у мить підпису: доти питали автора запису, а стирання акаунта забирає в людини організацію.
   describe "#attested_outside_owner_organization?" do
     let(:owner_org) { create(:organization) }
     let(:author)    { create(:user, :forester, organization: owner_org) }
-    let(:record)    { create(:maintenance_record, user: author) }
+    let(:colleague) { create(:user, :forester, organization: owner_org) }
+    let(:tree)      { create(:tree, cluster: create(:cluster, organization: owner_org)) }
+    let(:record)    { create(:maintenance_record, user: author, maintainable: tree) }
+
+    def outside? = described_class.find(record.id).attested_outside_owner_organization?
 
     it "is false for an unsigned record" do
       expect(record.attested_outside_owner_organization?).to be false
     end
 
     it "is false when the attestor lives in the owner organization" do
-      record.attest!(create(:user, :forester, organization: owner_org))
-      expect(record.reload.attested_outside_owner_organization?).to be false
+      record.attest!(colleague)
+      expect(outside?).to be false
     end
 
     it "is true when the platform signs from another organization" do
       record.attest!(create(:user, :super_admin, organization: create(:organization)))
-      expect(record.reload.attested_outside_owner_organization?).to be true
+      expect(outside?).to be true
+    end
+
+    it "does not turn a colleague's signature into an outside one once an account is erased" do
+      record.attest!(colleague)
+
+      Gdpr::AnonymizeUserService.call(author)
+      expect(outside?).to be false
+      Gdpr::AnonymizeUserService.call(colleague)
+      expect(outside?).to be false
+    end
+
+    it "names the platform's signature even when the platform also filed the record" do
+      record.update_columns(user_id: create(:user, :super_admin, organization: nil).id)
+      described_class.find(record.id).attest!(create(:user, :super_admin, organization: nil))
+
+      expect(outside?).to be true
     end
   end
 

@@ -606,25 +606,14 @@ RSpec.describe Maintenance::Show do
     # [E.20] Підміна атестатора платформою мусить бути ВИДИМОЮ. Доти єдиним
     # її слідом було голе `attested_by_id`, якого людина не читає.
     it "оголошує підписанта поза організацією власника" do
-      author   = build_user
-      author.organization_id = 1
-      platform = build_user(first_name: "Super", last_name: "Admin", role: :super_admin)
-      platform.organization_id = 2
-
-      record = biomass_record(attested_by: platform)
-      record.user = author
+      record = biomass_record(attested_by: build_user(first_name: "Super", last_name: "Admin", role: :super_admin))
+      record.attested_outside_owner_organization = true
 
       expect(render_claim(record)).to include("outside the owner organisation")
     end
 
     it "мовчить про організацію, коли підписант живе в організації власника" do
-      author   = build_user
-      author.organization_id = 1
-      auditor  = build_user(first_name: "Petro", last_name: "Lys")
-      auditor.organization_id = 1
-
-      record = biomass_record(attested_by: auditor)
-      record.user = author
+      record = biomass_record(attested_by: build_user(first_name: "Petro", last_name: "Lys"))
 
       expect(render_claim(record)).not_to include("outside the owner organisation")
     end

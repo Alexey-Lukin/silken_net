@@ -824,7 +824,8 @@ CREATE TABLE public.maintenance_records (
     system_generated boolean DEFAULT false NOT NULL,
     attested_by_id bigint,
     attested_at timestamp(6) without time zone,
-    edited_by_ids bigint[] DEFAULT '{}'::bigint[] NOT NULL
+    edited_by_ids bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+    attested_outside_owner_organization boolean DEFAULT false NOT NULL
 );
 
 
@@ -3445,6 +3446,7 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261224141000'),
 ('20261224140000'),
 ('20261221120000'),
 ('20261218100100'),
