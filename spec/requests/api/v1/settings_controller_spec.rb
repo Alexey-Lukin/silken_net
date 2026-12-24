@@ -75,6 +75,22 @@ RSpec.describe Api::V1::SettingsController, type: :request do
       expect(organization.reload.name.length).to be < 1100
     end
 
+    # Форма й шапка тримають той самий обʼєкт, тож відхилена назва світилась у шапці робочим контекстом — іменем іншого,
+    # справжнього клану.
+    it "лишає в шапці справжній контекст, коли назву відхилено" do
+      super_admin = create(:user, :super_admin, organization: organization)
+      taken = create(:organization)
+
+      patch "/settings",
+            headers: { "Authorization" => "Bearer #{super_admin.generate_token_for(:api_access)}", "Accept" => "text/html" },
+            params: { organization: { name: taken.name } }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      page = Nokogiri::HTML5(response.body)
+      expect(page.at_css("header a[href='/organizations']").text).to include(organization.name)
+      expect(page.at_css("input[name='organization[name]']")["value"]).to eq(taken.name) # форма тримає введене
+    end
+
     # [UI.7] Вантаж тут НЕ вигаданий: `Settings::Show` малює «не обрано» як
     # `option(value: "")`, а форма рукописна, тож браузер серіалізує КОЖЕН
     # іменований контрол — отже `organization[locale]=""` їде на дріт при
