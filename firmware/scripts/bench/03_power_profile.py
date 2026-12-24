@@ -31,13 +31,14 @@ README ppk2-api: «Regular version will struggle to get all samples») і зві
 прийшло за вікно, з поправкою на хвіст, який бібліотека не віддає (пачка 0.1 с). Недобір понад 5 %
 — E_cycle не дається; floor тоді друкується з попередженням.
 
-    03_power_profile.py --mode floor|cycle|recharge [--seconds N] [--settle S] [--out CSV] [--wake-ua µA]
+    03_power_profile.py --mode floor|cycle|recharge [--seconds N] [--settle S] [--out CSV [--force]] [--wake-ua µA]
     03_power_profile.py --mode cycle --wake-ua 1000 --simulate   # синтетика для пайплайна
     03_power_profile.py --self-check                             # розбиття на сплески й форма CSV
 
 Код виходу: 0 = результат є (floor з недобором — теж 0, з попередженням) · 1 = нуль семплів (чи всі —
-старт) або нуль повних циклів · 2 = аргументи (зокрема --seconds, не довші за --settle), ppk2-api чи
-PPK2 немає, порт зайнятий, recharge на залізі · 3 = E_cycle не дається (недобір семплів).
+старт) або нуль повних циклів · 2 = аргументи (зокрема --seconds, не довші за --settle), --out уже є
+(перезаписати — --force), ppk2-api чи PPK2 немає, порт зайнятий, recharge на залізі · 3 = E_cycle не
+дається (недобір семплів).
 
 Залежність: pip install ppk2-api  (https://pypi.org/project/ppk2-api/)
 """
@@ -50,7 +51,9 @@ import csv
 import io
 import math
 import sys
+import tempfile
 import time
+from pathlib import Path
 from unittest import mock
 
 SAMPLE_HZ = 100_000  # PPK2: «100k 4-byte samples per second» (ppk2_api.py, буфер PPK_Fetch)
@@ -69,6 +72,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--wake-ua", type=float,
                    help="cycle: поріг сплеску, µA — вище за floor кроку 3.1, нижче за активне ядро")
     p.add_argument("--out", default=None, help="CSV (default: bench_<mode>_<ts>.csv)")
+    p.add_argument("--force", action="store_true", help="перезаписати наявний --out")
     p.add_argument(
         "--simulate",
         action="store_true",
@@ -101,7 +105,8 @@ def sample_simulated(mode: str, seconds: int):
         yield t, ua
 
 
-def sample_ppk2(args: argparse.Namespace, meta: dict):
+def open_ppk2():
+    """PPK2 на USB; немає його чи порт тримає інша програма — код 2, і CSV ще не відкрито."""
     try:
         from ppk2_api.ppk2_api import PPK2_MP  # type: ignore
     except ImportError:
@@ -116,10 +121,13 @@ def sample_ppk2(args: argparse.Namespace, meta: dict):
     # list_devices: у PyPI 0.9.2 — голий порт, у master бібліотеки — (порт, серійник)
     port = ports[0][0] if isinstance(ports[0], tuple) else ports[0]
     try:
-        ppk2 = PPK2_MP(port)
+        return PPK2_MP(port)
     except OSError as e:  # SerialException — підклас OSError: порт тримає інша програма
         print(f"❌ порт PPK2 {port} не відкрився ({e}) — закрий nRF Connect Power Profiler чи інший скрипт")
         sys.exit(2)
+
+
+def sample_ppk2(ppk2, args: argparse.Namespace, meta: dict):
     ppk2.get_modifiers()
     ppk2.use_source_meter()
     ppk2.set_source_voltage(args.voltage_mv)
@@ -216,13 +224,14 @@ class FakePpk2:
 
 
 def bench_day(load, *argv: str) -> tuple[int, str]:
-    """main() на підставному PPK2; load(с від увімкнення) → мкА плати."""
+    """main() на підставному PPK2; load(с від увімкнення) → мкА плати, None — PPK2 не видно."""
     def sleep(s):
         FakePpk2.now += s
     clock = mock.Mock(monotonic=lambda: FakePpk2.now, sleep=sleep, time=time.time)
     api = {"ppk2_api": mock.Mock(), "ppk2_api.ppk2_api": mock.Mock(PPK2_MP=FakePpk2)}
     with mock.patch.dict(sys.modules, api), mock.patch.dict(globals(), time=clock, SAMPLE_HZ=1000), \
-            mock.patch.object(FakePpk2, "load", staticmethod(load)), mock.patch.object(sys, "argv", ["03", "--out", "/dev/null", *argv]), \
+            mock.patch.object(FakePpk2, "load", staticmethod(load)), mock.patch.object(sys, "argv", ["03", *argv]), \
+            mock.patch.object(FakePpk2, "list_devices", lambda: ["port"] if load else []), \
             contextlib.redirect_stdout(io.StringIO()) as said, contextlib.redirect_stderr(said):
         try:
             return main(), said.getvalue()
@@ -250,14 +259,25 @@ def self_check() -> int:
         woke = wut_s and t > 6 and t % wut_s < 0.5
         return 300e3 if t < 0.005 else 500.0 if t < 0.02 else 4000.0 if t < 5.3 else 20e3 if woke else 67.0
 
-    rc, said = bench_day(board, "--mode", "floor")
+    null = ("--out", "/dev/null", "--force")
+    rc, said = bench_day(board, *null, "--mode", "floor")
     assert rc == 0 and "mean=67.000 µA peak=67.0 µA" in said and "старт плати: у середньому" in said, (rc, said)
-    rc, said = bench_day(board, "--mode", "cycle", "--wake-ua", "1000")          # WUT не армовано: старт — не цикл
+    rc, said = bench_day(board, *null, "--mode", "cycle", "--wake-ua", "1000")          # WUT не армовано: старт — не цикл
     assert rc == 1 and "жодного повного циклу" in said and "сплесків 2 — не цикл" in said, (rc, said)
-    rc, said = bench_day(lambda t: board(t, 25.0), "--mode", "cycle", "--wake-ua", "1000", "--seconds", "80")
+    rc, said = bench_day(lambda t: board(t, 25.0), *null, "--mode", "cycle", "--wake-ua", "1000", "--seconds", "80")
     assert rc == 0 and "E_cycle ≈ 33.0" in said and "повних циклів 3" in said, (rc, said)      # 20 мА × 0.5 с × 3.3 В
-    assert bench_day(board, "--mode", "floor", "--seconds", "15")[0] == 2                       # самий старт — відмова до виміру
-    print("✅ self-check: сплески (повні · з країв · жодного · тривалість), старт плати окремо від сну й циклів, форма CSV")
+    assert bench_day(board, *null, "--mode", "floor", "--seconds", "15")[0] == 2                       # самий старт — відмова до виміру
+    # повтор під тим самим імʼям виміру не стирає, а без PPK2 — і з --force; порожнього файла не лишається
+    with tempfile.TemporaryDirectory() as tmp:
+        kept, fresh = Path(tmp) / "floor.csv", Path(tmp) / "new.csv"
+        kept.write_text("учорашній вимір\n")
+        rc, said = bench_day(board, "--mode", "floor", "--out", str(kept))
+        assert rc == 2 and "--force" in said and kept.read_text() == "учорашній вимір\n", (rc, said)
+        for more in ((str(fresh),), (str(kept), "--force")):                    # PPK2 не видно
+            assert bench_day(None, "--mode", "floor", "--out", *more)[0] == 2
+        assert kept.read_text() == "учорашній вимір\n" and not fresh.exists()
+        assert bench_day(board, "--mode", "floor", "--out", str(kept), "--force")[0] == 0 and len(kept.read_text()) > 1e6
+    print("✅ self-check: сплески (повні · з країв · жодного · тривалість), старт плати окремо від сну й циклів, форма CSV, наявний файл цілий")
     return 0
 
 
@@ -281,8 +301,11 @@ def main() -> int:
         print(RECHARGE_REFUSAL)
         return 2
     out = args.out or f"bench_{args.mode}_{int(time.time())}.csv"
+    if Path(out).exists() and not args.force:
+        print(f"❌ {out} уже є — інше --out або --force")
+        return 2
     meta: dict = {}
-    source = sample_simulated(args.mode, args.seconds) if args.simulate else sample_ppk2(args, meta)
+    source = sample_simulated(args.mode, args.seconds) if args.simulate else sample_ppk2(open_ppk2(), args, meta)
     stats, start_s = dict(STATS), args.settle and POWER_ON_DELAY_S + args.settle
 
     try:  # Ctrl-C поза кадром генератора інакше лишив би живим потік PPK2_MP і плату під живленням

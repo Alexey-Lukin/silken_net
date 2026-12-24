@@ -18,13 +18,13 @@ t_rtc несе частку секунди з SSR і PREDIV_S (RTC_PRER): ціл
 дефолт тіньових регістрів одразу після скиду (2000-01-01 00:00:00) чи застаріле перше читання
 після сну. Фолт SWD на зразку пише рядок і не зупиняє прогін; 10 поспіль — зупинка й фіт.
 
-    04_lse_drift.py --hours 24 [--interval 60] [--out CSV] [--host-ms 20]
+    04_lse_drift.py --hours 24 [--interval 60] [--out CSV [--force]] [--host-ms 20]
     04_lse_drift.py --fit CSV     # ppm із наявного CSV (перерваний чи камерний прогін)
     04_lse_drift.py --plan        # лише кроки, без заліза
     04_lse_drift.py --self-check  # дата з DR, фіт на синтетиці з викидами
 
-Код виходу: 0 = ppm є · 1 = замало точок для фіту · 2 = pyocd немає, CSV не читається,
-регістри RTC не читаються (PREDIV_S = 0).
+Код виходу: 0 = ppm є · 1 = замало точок для фіту · 2 = pyocd немає, --out уже є (перезаписати —
+--force), CSV для --fit не читається, регістри RTC не читаються (PREDIV_S = 0).
 
 Залежність: pip install pyocd && pyocd pack --install stm32wl
 """
@@ -33,12 +33,17 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import contextlib
 import csv
 import datetime
+import io
 import math
 import statistics
 import sys
+import tempfile
 import time
+from pathlib import Path
+from unittest import mock
 
 # RM0461: RTC base 0x4000_2800; зсуви — stm32wle5xx.h, RTC_TypeDef
 RTC_BASE = 0x40002800
@@ -170,6 +175,18 @@ def read_csv(path: str) -> list[tuple[float, float | None]]:
     return [(float(r["t_host_unix"]), float(r["rtc_unix"]) if r["rtc_unix"] else None) for r in rows]
 
 
+def bench_day(regs, *argv: str) -> tuple[int, str]:
+    """main() на підставному pyOCD: regs — регістри плати; виняток — SWD не з'єднався; None — зонда немає."""
+    session = mock.MagicMock()
+    session.__enter__.side_effect = [regs if isinstance(regs, Exception) else session]
+    session.__exit__.return_value = False
+    session.target.read32 = getattr(regs, "__getitem__", None)
+    helpers = mock.Mock(ConnectHelper=mock.Mock(session_with_chosen_probe=lambda **_: regs and session))
+    with mock.patch.dict(sys.modules, {"pyocd": mock.Mock(), "pyocd.core": mock.Mock(), "pyocd.core.helpers": helpers}), \
+            mock.patch.object(sys, "argv", ["04", *argv]), contextlib.redirect_stdout(io.StringIO()) as said:
+        return main(), said.getvalue()
+
+
 def self_check() -> int:
     tr, dr = 0x235959, 0x260131  # 2026-01-31 23:59:59
     assert rtc_unix(tr, dr) == calendar.timegm((2026, 1, 31, 23, 59, 59, 0, 0, 0))
@@ -191,7 +208,18 @@ def self_check() -> int:
     ppm, se, n, span, out = fit_ppm(pts)
     assert missing == 1 and frozen == 1 and out == 2 and abs(ppm - 20.0) < 0.5, (missing, frozen, out, ppm)
     assert fit_ppm([(0.0, 0.0), (1.0, 1.0)]) is None
-    print("✅ self-check: дата з DR (межа місяця · WDU · поза календарем) і фіт ppm з викидами й застиглими")
+    # другий відрізок під імʼям першого не стирає його; відмова на регістрах RTC порожнього файла не лишає
+    rtc = {RTC_PRER: 249, RTC_ICSR: ICSR_INITS, RTC_SSR: 0, RTC_TR: 0x235959, RTC_DR: 0x260131}
+    with tempfile.TemporaryDirectory() as tmp:
+        kept, fresh = Path(tmp) / "lsi_i.csv", Path(tmp) / "lsi_ii.csv"
+        kept.write_text("перший відрізок\n")
+        for regs, out, says in ((rtc, kept, "--force"), ({**rtc, RTC_PRER: 0}, fresh, "PREDIV_S = 0")):
+            rc, said = bench_day(regs, "--hours", "0.0001", "--interval", "0.1", "--out", str(out))
+            assert rc == 2 and says in said, (rc, said)
+        assert kept.read_text() == "перший відрізок\n" and not fresh.exists()
+        bench_day(rtc, "--hours", "0.0001", "--interval", "0.1", "--out", str(kept), "--force")
+        assert kept.read_text().startswith("t_host_unix,"), kept.read_text()
+    print("✅ self-check: дата з DR (межа місяця · WDU · поза календарем), фіт ppm з викидами й застиглими, наявний CSV цілий")
     return 0
 
 
@@ -200,6 +228,7 @@ def main() -> int:
     p.add_argument("--hours", type=float, default=24.0)
     p.add_argument("--interval", type=float, default=60.0)
     p.add_argument("--out", default=None)
+    p.add_argument("--force", action="store_true", help="перезаписати наявний --out")
     p.add_argument("--fit", metavar="CSV", help="ppm із наявного CSV цього скрипта")
     p.add_argument("--host-ms", type=float, default=20.0,
                    help="припущене блукання годинника хоста (NTP), мс — межа точності поруч із σ")
@@ -227,7 +256,11 @@ def main() -> int:
         return 2
 
     out = args.out or f"bench_lse_drift_{int(time.time())}.csv"
+    if Path(out).exists() and not args.force:  # відрізки (і) та (іі) кроку (5а) різняться в команді однією літерою
+        print(f"❌ {out} уже є — інше --out або --force")
+        return 2
     points: list[tuple[float, float | None]] = []
+    fh = None
     # дефолт pyOCD — connect_mode="halt": зупинене ядро зупиняє вікно консолі
     # логера, а пес IWDG лічить далі (RUNBOOK §6, крок (5а))
     try:
@@ -278,6 +311,9 @@ def main() -> int:
                 time.sleep(args.interval)
     except KeyboardInterrupt:
         print("⏹ перервано — фіт за тим, що встигло прийти")
+    finally:
+        if fh and not points:  # відкрили, а нічого не виміряли — порожній файл не мусить заступати наступної спроби
+            Path(out).unlink()
     return report(points, out, args.host_ms)
 
 
