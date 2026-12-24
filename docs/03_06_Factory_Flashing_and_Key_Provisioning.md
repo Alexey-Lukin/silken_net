@@ -297,7 +297,8 @@ STEP 2: Factory Flashing (конвеєр на заводі)
   # POST /provisioning/register (04_03 §5.2) — той самий wire_did
   # від 24-hex UID; координати заводяться там (peaq DID — знято зрізом W5).
   # Дерево, створене кроком b, та сама форма ДОБУДОВУЄ: координати й порода з
-  # поля, ключ не чіпається (умови — 04_03 §5.2); решта дублів — 409.
+  # поля, ключ не чіпається (умови — 04_03 §5.2). Решта дублів — відмова:
+  # 409, коли ключ уже є; 422 за унікальністю DID, доки сесії не виконано.
 
 ═══════════════════════════════════════════════════════════════════════
 STEP 3: Runtime — Soldier читає свій LoRa AES-128 ключ
@@ -938,7 +939,7 @@ PROVISIONING_MASTER_KEY
 |-------------|----------------------------------|-----------------------------------|
 | **Фізичне вилучення ключа з чіпа** | RDP Level 1: ускладнено (voltage glitching можливий на старих ревізіях); RDP Level 2: практично неможливо | Лише вміст SE (сьогодні — копія KPUB у Slot 3, публічна; ідентичність — ціль): ATECC data zone lock + DPA-hardened silicon — key never leaves chip в plaintext; fault injection → self-erase. Runtime-ключі — як Гілка A (RDP) |
 | **Chip swap (ворог замінює STM32/ATECC на інший)** | UID кремнію прив'язано до дерева (`trees.silicon_uid_hex`, FW.54): на провіжні чужу плату відкидає wrong-board guard, а в полі інший чип із нашою прошивкою оголосить інший DID, якого Rails не знайде в реєстрі. Чип, що видає себе за це дерево, спиняє лише ключ: у CCM-ері — MIC під KEYL; в ECB-ері ключ один на кластер, тож чип із ним пройде | ATECC serial (9 байт, factory-burned) мусить пінитись у пару `(device_uid, серійник SE)` — ⚠️ ціль: сьогодні він лише в `provisioning_sessions.se_serial_hex`, `HardwareKey` колонки не має. Чужий ATECC → provisioning API reject з 409 |
-| **Replay provisioning request** | `POST /provisioning/register` — ідемпотентний через duplicate DID check (409); заводське дерево форма добудовує координатами один раз, далі теж 409 ([`04_03 §5.2`](04_03_REST_API_v1_Reference)) | Те саме + ATECC serial pinning |
+| **Replay provisioning request** | `POST /provisioning/register` — дубль відхиляється: `409`, коли ключ під цим DID уже є, `422` за унікальністю DID, доки його немає; заводське дерево форма добудовує координатами один раз ([`04_03 §5.2`](04_03_REST_API_v1_Reference)) | Те саме + ATECC serial pinning |
 | **Factory insider attack (оператор копіює ключ)** | Ризик: SWD adapter може перехопити байти під час write якщо не використовується HSM injection | Не нижчий, ніж у Гілці A: runtime-ключі йдуть тим самим SWD `-w32` з хоста, копія в Slot 3 з 2026-10-06 публічна, тож її I²C-запис секрету не несе, а ідентичність у легасі-скетчі народжується на хості (крок 3 §1); нижчим ризик стане лише з on-chip keygen SE05x — ціль, не код |
 | **Cold-boot attack на factory laptop RAM** | Ризик: `device_key` у RAM до wipe (~мс) | Той самий, що в Гілці A: runtime-ключі деривує Rails-хост і пише SWD, а ідентичність сьогодні теж народжується на хості (кроки 3–4 §1) — поза RAM хоста її виведе лише on-chip keygen SE05x, а це ціль, не код (`SecureElementProvisioner`: TODO) |
 | **Перехід Гілка A → Гілка B** | Можливо (re-flash MCU + добавити ATECC до PCBA = новий PCB revision) | — |

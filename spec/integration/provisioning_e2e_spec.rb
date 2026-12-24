@@ -372,6 +372,15 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
       expect(factory_tree.reload).to be_geolocated
     end
 
+    # 409 стоїть на ключі, а не на дереві: доки сесії не виконано, повтор спиняє унікальність DID.
+    it "answers a repeated submission of a board without a key with 422 on the DID" do
+      register(as: :json)
+
+      expect { register(as: :json) }.not_to change(MaintenanceRecord, :count)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["errors"].join).to match(/did/i)
+    end
+
     it "refuses blank coordinates — that would leave only an empty installation record" do
       flash_board!
 
