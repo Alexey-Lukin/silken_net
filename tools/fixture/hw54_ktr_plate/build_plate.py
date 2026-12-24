@@ -7,7 +7,7 @@
 
 Задум: розбіжності між кресленнями різних продавців поглинають пази, ковзання й підкладки, тож виміряне міняє складання, а не
 файл. Кожен неміряний розмір — рядок UNKNOWN із діапазоном і джерелом; `--check` перебирає всі кути діапазонів на ТІЙ САМІЙ
-плиті, звіряє кожен гвинт із контурами, які ріжуть, судить кожну деталь аркуша — лік, габарит, вирізи, пази — і читає DXF назад:
+плиті, звіряє кожен гвинт із контурами, які ріжуть, судить кожну деталь аркуша — лік, габарит, площу, вирізи, пази — і читає DXF назад:
 чи в ньому ті самі контури. Діапазони — з чужих креслень, не з нашої деталі: прогнати `--set` із виміряним (перелік — README).
 
     build_plate.py                        # fab/*.dxf, assembly.svg
@@ -424,6 +424,12 @@ def short(mine: dict, kit: dict) -> list:
     return [f"на аркуші {name}: {len(mine[name])}, а треба {n}" for name, n in kit.items() if len(mine[name]) != n]
 
 
+def skewed(mine: dict, sizes: dict) -> list:
+    """Площа зовнішнього контуру проти формули: кута, вирізу чи дуги, перекошених у межах габариту, решта перевірок не бачить."""
+    return [f"{name}: площа контуру {area(p[0]):.0f} мм², а мала б {size:.0f} — перекошено кут, виріз чи дугу"
+            for name, size in sizes.items() for p in mine[name] if abs(area(p[0]) - size) > 1]
+
+
 def crossings(contour: list, at: float, along: int = 0) -> list:
     """Де пряма y = at (along = 0) чи x = at (along = 1) перетинає контур; між 0-м і 1-м перетином — метал, між 1-м і 2-м — виріз."""
     p, k = points(contour), 1 - along
@@ -466,6 +472,9 @@ def faults(parts: list) -> list:
     if PAD_L < SK_W or PAD_W < SK_L:
         bad.append("підкладка: менша за основу опори")
     bad += [f"{name}: проріз вужчий за товщину листа" for name, part in parts if least(part) < T - 0.05]
+    bad += skewed(mine, {"плита": (PLATE[1] - PLATE[0]) * (PLATE[3] - PLATE[2]) - 2 * NOTCH * LAP - 2 * (1 - math.pi / 4) * 6**2,      # два кути R6
+                         "нога": (FOOT_Z[1] - FOOT_Z[0]) * FOOT_H - NOTCH * LAP, "щока": CHEEK_W * CHEEK_H,
+                         "підкладка": PAD_L * PAD_W - 2 * W * (PAD_L / 2 - PAD_IN - W / 2) - math.pi * (W / 2) ** 2})
     return list(dict.fromkeys(bad + [m for c in mine["щока"] for m in cheek_faults(c)]))
 
 
@@ -538,9 +547,12 @@ def dxf(parts: list) -> str:
 
 
 def unlike(text: str, parts: list) -> list:
-    """Читає DXF назад за правилами формату, а не через dxf(): ті самі контури, замкнені, у міліметрах, дуги в той самий бік."""
+    """Читає DXF назад за правилами формату, а не через dxf(): R12, шар CUT, ті самі контури, замкнені, у міліметрах, дуги в той самий бік."""
     rows, kind, found, bad = text.splitlines(), "", [], []
-    for code, value in zip(rows[::2], rows[1::2], strict=True):
+    pairs = list(zip(rows[::2], rows[1::2], strict=True))
+    if ("1", "AC1009") not in pairs or {value for code, value in pairs if code == "8"} != {"CUT"}:
+        bad.append("файл: не R12 або шар не CUT, а цехові названо саме їх")
+    for code, value in pairs:
         if code == "0":
             kind = value
             if kind == "POLYLINE":
@@ -669,7 +681,7 @@ def check() -> int:
     ok("…і з гвинтом під прапорець замість наконечника, головка 1.5–4 мм", not bad, f"{len(bad)} не склалось, перший: {bad[0]}" if bad else "")
     ok(f"…і з прапорцем {FLAG_MAX:.0f} мм завширшки", not spoiled(globals(), "", lambda: [j for u in (NOMINAL, *every[::4]) for j in judge(u, cuts)], FLAG_W=FLAG_MAX))
     wrong = faults(parts)
-    ok("аркуш: " + ", ".join(f"{k} × {n}" for k, n in KIT.items()) + f" — габарит, вирізи, пази й отвори кожної на місці, проріз не вужчий за {T:.0f} мм", not wrong, "; ".join(wrong))
+    ok("аркуш: " + ", ".join(f"{k} × {n}" for k, n in KIT.items()) + f" — габарит, площа, вирізи, пази й отвори кожної на місці, проріз не вужчий за {T:.0f} мм", not wrong, "; ".join(wrong))
     thin = min(web(p) for _, p in parts)
     ok(f"перемички між прорізами й до краю ≥ {T:.0f} мм", thin >= T - 0.05, f"найтонша {thin:.2f}")
     span = [(min(x for x, _ in q), max(x for x, _ in q), min(y for _, y in q), max(y for _, y in q)) for _, p in parts for q in [points(p[0])]]
@@ -689,7 +701,7 @@ def check() -> int:
        all(abs(q["push_at"] - q["tip"] - FLAG_T) < 1e-9 for q in solve(NOMINAL).values()))
     ok("рецепт називає межу ходу TOMST, обидві довжини L, внесок прапорця, його отвір і місце опори індикатора", not told(), "; ".join(told()))
     wrong = unlike(DXF.read_text(encoding="utf-8") if DXF.exists() else "", parts)
-    ok(f"{DXF.relative_to(HERE)}, прочитаний назад: ті самі замкнені контури, у міліметрах, дуги в той самий бік", not wrong, "; ".join(wrong))
+    ok(f"{DXF.relative_to(HERE)}, прочитаний назад: R12, шар CUT, ті самі замкнені контури, у міліметрах, дуги в той самий бік", not wrong, "; ".join(wrong))
 
     if not all(results):
         print("\n  вад не підсаджую: спершу полагодити те, що вже червоне")
@@ -727,6 +739,8 @@ def check() -> int:
     flaw("вирізи під ноги 6 мм завглибшки", "стенд хитається", lambda: faults(sheet()), LAP=6.0)
     flaw("виріз лише в плиті 9 мм завглибшки", "9.0 і 12.0 мм", lambda: bent("плита", lambda p: [[(x, 9.0 if y == LAP else y, b) for x, y, b in p[0]], *p[1:]]))
     flaw("лівий виріз плити зсунуто на 5 мм", "плита: виріз", lambda: bent("плита", lambda p: [[(x + 5 * (6 < x < 14), y, b) for x, y, b in p[0]], *p[1:]]))
+    flaw("виріз плити вужчає до дна на 2 мм", "плита: площа", lambda: bent("плита", lambda p: [[(x + 2 * (i == 2), y, b) for i, (x, y, b) in enumerate(p[0])], *p[1:]]))
+    flaw("кут ноги піднято на 2 мм", "нога: площа", lambda: bent("нога", lambda p: [[(x, y + 2 * (i == 0), b) for i, (x, y, b) in enumerate(p[0])], *p[1:]]))
     flaw("пазів під кутники ніг у плиті немає", "плита: гвинт кутника", lambda: bent("плита", lambda p: p[:-2]))
     flaw("паз ноги зсунуто на 20 мм", "нога: гвинт кутника", lambda: bent("нога", lambda p: [p[0], *move(p[1:], 20, 0)]))
     flaw("пази підкладки 3 мм завширшки", "підкладка: гвинт", lambda: faults(sheet()), W=3.0)
@@ -738,9 +752,10 @@ def check() -> int:
     flaw("пазів щоки немає", "щока: гвинт", lambda: bent("щока", lambda p: p[:2]))
     for what, change in (("дуги навиворіт", lambda x, y, b: (x, y, -b)), ("дуг немає", lambda x, y, b: (x, y, 0)), ("дюйми замість міліметрів", lambda x, y, b: (x / 25.4, y / 25.4, b))):
         flaw(f"запис DXF: {what}", "файл: точка чи дуга", lambda change=change: unlike(garbled(parts, change), parts))
-    flaw("запис DXF: контури не замкнені", "не замкнений", lambda: unlike(dxf(parts).replace("\n70\n1\n", "\n70\n0\n"), parts))
+    for what, word, was, now in (("контури не замкнені", "не замкнений", "\n70\n1\n", "\n70\n0\n"), ("коло замість ламаної", "замість ламаної", "SEQEND", "CIRCLE"),
+                                 ("версія не R12", "не R12", "AC1009", "AC1032"), ("шар 0 замість CUT", "шар не CUT", "\n8\nCUT\n", "\n8\n0\n")):
+        flaw(f"запис DXF: {what}", word, lambda was=was, now=now: unlike(dxf(parts).replace(was, now), parts))
     flaw("запис DXF: останньої деталі немає", "контурів", lambda: unlike(dxf(parts[:-1]), parts))
-    flaw("запис DXF: коло замість ламаної", "замість ламаної", lambda: unlike(dxf(parts).replace("SEQEND", "CIRCLE", 1), parts))
     flaw("суддя читає дуги навиворіт", "суддя:", lambda: unlike(dxf(parts), parts), points=lambda c, step=0.5, real=points: real([(x, y, -b) for x, y, b in c], step))
     for path, text in ((DXF, dxf(sheet())), (SVG, svg(NOMINAL))):
         ok(f"{path.relative_to(HERE)} ≡ коду", path.exists() and path.read_text(encoding="utf-8") == text)
