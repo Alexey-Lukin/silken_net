@@ -57,7 +57,9 @@ class Organization < ApplicationRecord
   normalizes :locale, with: ->(l) { l.presence }
 
   # --- ВАЛІДАЦІЇ ---
-  validates :name, presence: true, uniqueness: true
+  # Межа — не смак: назва їде в повідомленні про перемикання, тобто в cookie сесії, а понад 4 КБ це `CookieOverflow`
+  # замість сторінки, вже після запису в журнал.
+  validates :name, presence: true, uniqueness: true, length: { maximum: 120 }
   validates :billing_email, presence: true, format: { with: URI::MailTo::EMAIL_REGEXP }
 
   # AI-чутливість (The Brain Map)

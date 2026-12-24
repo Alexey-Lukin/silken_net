@@ -67,6 +67,14 @@ RSpec.describe Api::V1::SettingsController, type: :request do
       expect(organization.billing_email).to eq("new@example.org")
     end
 
+    # Довга назва валила б перемикання в цю організацію (`organizations_controller_spec`), тож зупиняє її запис.
+    it "відмовляє назві, довшій за дозволену" do
+      patch "/settings", headers: admin_headers, params: { organization: { name: "Л" * 1100 } }, as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(organization.reload.name.length).to be < 1100
+    end
+
     # [UI.7] Вантаж тут НЕ вигаданий: `Settings::Show` малює «не обрано» як
     # `option(value: "")`, а форма рукописна, тож браузер серіалізує КОЖЕН
     # іменований контрол — отже `organization[locale]=""` їде на дріт при

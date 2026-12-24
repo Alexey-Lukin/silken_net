@@ -843,7 +843,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 | Поле | Тип | Опис |
 |------|-----|------|
-| `version` | string | Унікальна версія |
+| `version` | string | Унікальна версія, ≤ 120 символів (їде в cookie сесії разом із повідомленням) |
 | `bytecode_payload` | string | HEX-рядок (≤ MAX_BYTECODE_SIZE = 512 KB) |
 | `target_hardware_type` | string | Цільова архітектура апаратури |
 | `is_active` | boolean | Активна версія |
@@ -948,7 +948,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 | Поле | Тип | Опис |
 |------|-----|------|
-| `name` | string | Унікальна назва |
+| `name` | string | Унікальна назва, ≤ 120 символів: при перемиканні вона їде в cookie сесії (межа 4 КБ) |
 | `billing_email` | string | Нормалізований (lowercase) |
 | ⚫ *знято* | `crypto_public_address` (+ унікальний індекс) і `hadron_kyc_status` — адреса бенефіціара custodial-мінту та її KYC, ⚫ знято зрізом W1 (DOC-T.131, 2026-12-04) (Q1: читав лише мінт) |
 | `data_region` | string | `eu-west / eu-central / us-east / us-west / ap-southeast` (GDPR sharding) |

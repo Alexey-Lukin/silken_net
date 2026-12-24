@@ -288,6 +288,21 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       expect(saved&.wire_era).to eq("ccm")
     end
 
+    # Версія теж їде в повідомленні, тобто в cookie: задовга зберігала рядок і віддавала 500 замість сторінки.
+    it "відмовляє версії, що не вмістилась би в cookie, і вміщає найдовшу дозволену" do
+      html_headers = { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
+      upload = ->(version) do
+        post "/firmwares", params: { firmware: { version: version, bytecode_payload: "DEADBEEF", wire_era: "ecb" } }, headers: html_headers
+      end
+
+      expect { upload.call("1.#{"0" * 4000}") }.not_to change(BioContractFirmware, :count)
+      expect(response).to have_http_status(:unprocessable_content)
+
+      longest = BioContractFirmware.validators_on(:version).filter_map { |validator| validator.options[:maximum] }.sole
+      upload.call("9" * longest)
+      expect(response).to redirect_to(firmwares_path)
+    end
+
     # Дзеркало round-trip'а з боку API: застарілий клієнт шле ключі, яких на моделі
     # немає. Доти вони стояли в `permit`, тобто летіли в мас-присвоєння й валили
     # сервер; тепер strong-params відкидає їх мовчки, і 500 неможливий незалежно від
