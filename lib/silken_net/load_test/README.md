@@ -69,6 +69,9 @@ bin/coap_load --drain  --trees 200 --batches 500 --history 90   # μ (потре
 bin/coap_load --arrival --trees 200 --lambda 5 --batches 300    # sustainable-λ check
 ```
 
+На слоті production `--drain` і `--arrival` відмовляються: вони кладуть у журнал рядки вигаданих
+дерев, а тижневий якір бере його без відбору.
+
 ## Staging-runbook (👤 — де народжується справжнє число)
 
 1. **Prod-адаптери**: `REDIS_URL`=Upstash, `solid_cable`, `solid_cache`, Cloud SQL —

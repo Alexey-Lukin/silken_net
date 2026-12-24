@@ -1268,7 +1268,9 @@ dead-man switch Королев, тижневий якір (sweep застряг�
 його, а демон друкував лише український рядок — перший grep оператора в день деплою не знайшов
 би нічого (клас «файл ⊥ сам собі»); тепер ASCII-половину друкує сам `lib/daemons/coap_listener`.
 🌲 **На canopy Королеви нема — ліс говорить СИМУЛЯТОРОМ** (`bin/forest_simulator` = емулятор
-Королеви: бере шлюзи й ключі з БД слоту, шле CoAP-UDP), з job-контейнера canopy на ПРИВАТНУ
+Королеви: бере з БД слоту шлюзи й ключі, але лише СІДОВІ — без ключа атестації, а дерева без
+кремнієвого паспорта, — тож рядок стендового дня він не підробить; на слоті production
+відмовляється зовсім; шле CoAP-UDP), з job-контейнера canopy на ПРИВАТНУ
 адресу анкера (`terraform output -raw ingress_private_ip`; firewall `allow_internal` пускає UDP
 всередині VPC; ціль — `SIMULATOR_COAP_URL`, бо `COAP_HOST` зайнятий пробою адмін-панелі):
 ```bash
@@ -1339,7 +1341,8 @@ cold-start → підняти deploy_timeout (canopy несе `deploy_timeout: 3
 
 **Фаза 6 — Залізо (Pre-Flight #4/#5):**
 антена ДО живлення · AES-парність Soldier↔Queen побітово · прошивка Queens
-(`COAP_SERVER_HOST=api.silkennet.com`) · перший boundary-smoke з Queen/`bin/forest_simulator`.
+(`COAP_SERVER_HOST=api.silkennet.com`) · перший boundary-smoke — зі справжньої Королеви (симулятор на
+цьому слоті відмовляється).
 
 **💰 Фаза ∅ — ЗУПИНКА між сесіями верифікації (⚖️ founder 2026-08-31):**
 Pre-fleet стек не має обовʼязку бути піднятим: Фази 3-5 доводять ШЛЯХ, а не обслуговують

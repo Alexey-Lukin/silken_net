@@ -29,6 +29,12 @@
 #  читає засіяні дерева й шле CoAP, — тож для нього виняток окремо не судився; over-refuse той самий.]
 require_relative "../config/environment"
 
+# ⛔ Рядки вигаданого лісу пішли б у листя тижневого якоря, а звідти їх уже не забрати. Слот, а не `Rails.env`, —
+# підстава в `db/seeds.rb`.
+if SilkenNet::DeploymentSlot.current == "production"
+  abort "⛔ Симулятор лісу заблоковано на слоті `production`: тут говорять лише справжні пристрої. Його місце — canopy."
+end
+
 # --- КОНСТАНТИ СИМУЛЯЦІЇ ---
 BATCH_SIZE_RANGE = (5..15)
 SLEEP_RANGE = (3..8)
@@ -70,33 +76,33 @@ puts ""
 
 # [E.64] Модель Солдата — ОДИН дім, `lib/hil/soldier_node.rb` (там і повна врізка про
 # те, чому `rand` тут був не «спрощенням», а спростуванням DCI за побудовою, і три
-# оголошені стелі емуляції). Тут — лише виклик: скрипт тонкий, бо інакше правило
-# лишається без носія, а спеки в `bin/` не буває.
+# оголошені стелі емуляції). Тут — лише виклик; оберт самого скрипта ганяє `spec/bin/forest_simulator_spec.rb`.
 soldier = Hil::SoldierNode.new
 
 loop do
-  # 1. ВИБІР КОРОЛЕВИ (Gateway з HardwareKey)
-  gateway = Gateway.joins(:hardware_key).order("RANDOM()").first
+  # 1. ВИБІР КОРОЛЕВИ — лише сідової. Ключ атестації реєструє прошивка справжньої, і батч від її імені підробляв би
+  # саме те, чим стенд доводить тракт: рядок у `TelemetryLog` і живість (RUNBOOK 5.3).
+  gateway = Gateway.joins(:hardware_key).where(hardware_keys: { ed25519_public_key_hex: [ nil, "" ] })
+                   .order("RANDOM()").first
 
   unless gateway
-    puts "⚠️  Немає жодного шлюзу з HardwareKey. Запустіть: rails db:seed"
+    puts "⚠️  Немає жодної сідової Королеви (ключ у базі є, ключа атестації немає). Її кладе rails db:seed, " \
+         "але він спершу стирає базу — разом зі справжніми пристроями"
     sleep 5
     next
   end
 
   hw_key = gateway.hardware_key
 
-  # 2. ВИБІР СОЛДАТІВ (Активні дерева з кластеру Королеви)
+  # 2. ВИБІР СОЛДАТІВ — активні дерева її кластера, теж лише сідові: кремнієвий паспорт пишуть обидва творці
+  # справжніх дерев, завод і форма.
   # [E.64] `includes(:hardware_key)` — не оптимізація «про запас»: кожне дерево тепер
   # читає власний `K_seed` для Lorenz-ланцюга, тож без preload'у це N+1 на КОЖЕН батч.
-  trees = if gateway.cluster
-            gateway.cluster.trees.active.includes(:hardware_key).order("RANDOM()").limit(rand(BATCH_SIZE_RANGE))
-  else
-            Tree.active.includes(:hardware_key).order("RANDOM()").limit(rand(BATCH_SIZE_RANGE))
-  end
+  trees = gateway.cluster.trees.active.where(silicon_uid_hex: nil).includes(:hardware_key)
+                 .order("RANDOM()").limit(rand(BATCH_SIZE_RANGE))
 
   if trees.empty?
-    puts "⚠️  #{gateway.uid}: немає активних дерев у кластері. Пропуск..."
+    puts "⚠️  #{gateway.uid}: немає активних сідових дерев у кластері. Пропуск..."
     sleep rand(SLEEP_RANGE)
     next
   end

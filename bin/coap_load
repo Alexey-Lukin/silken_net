@@ -62,6 +62,12 @@ report =
   when :microbench
     M::LorenzMicrobench.run(iterations_per_thread: opts[:iterations])
   when :drain, :arrival
+    # ⛔ Прогін кладе в `telemetry_logs` вигадані рядки, а тижневий якір бере журнал без відбору за походженням.
+    # Слот, а не `Rails.env`, — підстава в `db/seeds.rb`.
+    if SilkenNet::DeploymentSlot.current == "production"
+      abort "⛔ --#{mode} заблоковано на слоті `production`: рядки вигаданих дерев пішли б у тижневий якір. " \
+            "Місце прогону — canopy."
+    end
     warn "🌱 provisioning #{opts[:trees]} дерев (history=#{opts[:history]})..."
     result = M::Provisioning.provision(trees: opts[:trees], history_per_tree: opts[:history])
     begin
