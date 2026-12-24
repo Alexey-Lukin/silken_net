@@ -44,8 +44,11 @@ RSpec.describe "Скелетон lazy-фрейма займає коробку �
   # той самий вигляд різним порядком класів — не розбіжність.
   # `await` шле скрипт новим шляхом Ferrum (0.20+): проміс чекається, повертається
   # останній вираз — колбек `arguments[0]` (`evaluate_async`) Ferrum 0.21 знімає.
+  # Перелік фреймів — із розмітки сервера: завантажений мітки `loading` уже не має (`application.js`).
   def measure_js = <<~JS
-    const frames = Array.from(document.querySelectorAll('turbo-frame[loading="lazy"]'));
+    const html = await fetch(location.href, { headers: { Accept: 'text/html' } }).then((r) => r.text());
+    const served = new DOMParser().parseFromString(html, 'text/html');
+    const frames = Array.from(served.querySelectorAll('turbo-frame[loading="lazy"]'), (f) => document.getElementById(f.id));
     const snap = () => frames.map((f) => {
       const box = f.getBoundingClientRect();
       const first = f.firstElementChild;
@@ -63,8 +66,6 @@ RSpec.describe "Скелетон lazy-фрейма займає коробку �
       };
     });
     const loaded = snap();
-    const html = await fetch(location.href, { headers: { Accept: 'text/html' } }).then((r) => r.text());
-    const served = new DOMParser().parseFromString(html, 'text/html');
     frames.forEach((f) => { f.innerHTML = served.getElementById(f.id).innerHTML; });
     ({ loaded, skeleton: snap() });
   JS

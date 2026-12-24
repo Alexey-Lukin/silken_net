@@ -31,3 +31,7 @@ document.addEventListener("turbo:frame-missing", (event) => {
   event.preventDefault()
   event.detail.visit(event.detail.response)
 })
+
+// А завантажився — і далі в ньому тисне людина (гортання хроніки), тож мітку знімаємо. Другого запиту це
+// не робить: фрейм уже `complete`.
+document.addEventListener("turbo:frame-load", ({ target }) => target.removeAttribute("loading"))
