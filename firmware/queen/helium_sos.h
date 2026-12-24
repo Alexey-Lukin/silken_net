@@ -39,6 +39,7 @@
 #define HELIUM_FALLBACK_THRESHOLD_MIN  (2u * HELIUM_FLUSH_CADENCE_MIN) /* хв тиші */
 #define HELIUM_SOS_REPEAT_MIN          30u    /* мін. пауза між SOS-кадрами   */
 #define HELIUM_BUFFER_FILL_MIN_PCT     50u    /* заповнення CIFO/ринга        */
+#define HELIUM_BUFFER_FULL_PCT         100u   /* повний: нові голоси витісняють старі */
 #define HELIUM_BLIND_WINDOW_MAX_MS     20000u /* стеля radio-сліпоти < IWDG   */
 
 /* error_code — дзеркало HeliumSosWorker::ERROR_CODES (бекенд-SSOT). */
@@ -80,12 +81,13 @@ static inline int Helium_Sos_Should_Fire(uint32_t min_since_uplink_ok,
         && min_since_last_sos >= HELIUM_SOS_REPEAT_MIN;
 }
 
-/* Причина SOS: буфер уже тисне → buffer_pressure; інакше — впав єдиний
- * transitional-uplink (SIM7070G LTE-M). Starlink/Q2Q-коди чекають на своє
- * залізо (02_05 Phase 2). */
+/* Причина SOS: впав єдиний transitional-uplink (SIM7070G LTE-M), а коли буфер уже
+ * ПОВНИЙ, тобто телеметрія губиться просто зараз, — buffer_pressure. Поріг
+ * тригера (50 %) тут не судить: він істинний на КОЖНОМУ пострілі й робив би
+ * lte_down недосяжним. Starlink/Q2Q-коди чекають на своє залізо (02_05 Phase 2). */
 static inline uint8_t Helium_Sos_Error_Code(uint8_t buffer_fill_pct)
 {
-    return (buffer_fill_pct >= HELIUM_BUFFER_FILL_MIN_PCT)
+    return (buffer_fill_pct >= HELIUM_BUFFER_FULL_PCT)
         ? HELIUM_ERR_BUFFER_PRESSURE
         : HELIUM_ERR_LTE_DOWN;
 }

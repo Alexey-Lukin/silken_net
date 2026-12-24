@@ -96,13 +96,19 @@ static int test_should_fire_canon_gates(void) {
     return 0;
 }
 
-static int test_error_code_choice(void) {
-    /* Буфер тисне → buffer_pressure; інакше впав єдиний LTE-uplink. */
-    ASSERT_EQ(Helium_Sos_Error_Code(50), HELIUM_ERR_BUFFER_PRESSURE);
+static int test_error_code_at_trigger(void) {
+    /* Причину питають лише ПІСЛЯ тригера, тож судимо її на заповненнях, на яких він стріляє:
+     * доти обидва брали один поріг 50 %, і lte_down був недосяжний. */
+    const uint32_t T = HELIUM_FALLBACK_THRESHOLD_MIN;
+    const uint32_t R = HELIUM_SOS_REPEAT_MIN;
+    uint8_t fill;
+    for (fill = HELIUM_BUFFER_FILL_MIN_PCT; fill < 100u; fill++) {
+        ASSERT_EQ(Helium_Sos_Should_Fire(T, R, fill, 1), 1);
+        ASSERT_EQ(Helium_Sos_Error_Code(fill), HELIUM_ERR_LTE_DOWN);
+    }
+    ASSERT_EQ(Helium_Sos_Should_Fire(T, R, 100, 1), 1);
     ASSERT_EQ(Helium_Sos_Error_Code(100), HELIUM_ERR_BUFFER_PRESSURE);
-    ASSERT_EQ(Helium_Sos_Error_Code(49), HELIUM_ERR_LTE_DOWN);
-    ASSERT_EQ(Helium_Sos_Error_Code(0), HELIUM_ERR_LTE_DOWN);
-    printf("  test_error_code_choice                                     ✅\n");
+    printf("  test_error_code_at_trigger                                 ✅\n");
     return 0;
 }
 
@@ -138,7 +144,7 @@ int main(void) {
     fails += test_pack_backend_fixture();
     fails += test_pack_uptime_saturates_u24();
     fails += test_should_fire_canon_gates();
-    fails += test_error_code_choice();
+    fails += test_error_code_at_trigger();
     fails += test_blind_budget_wrap_safe();
     fails += test_did_from_uid();
     if (fails) {

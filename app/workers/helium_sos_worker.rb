@@ -26,7 +26,7 @@ class HeliumSosWorker
     1 => "starlink_down",
     2 => "lte_down",
     3 => "q2q_unreachable",
-    4 => "buffer_pressure" # Flash-ринг > 50% (умова активації, 02_05 §6.1)
+    4 => "buffer_pressure" # буфер повний, телеметрія вже губиться (`Helium_Sos_Error_Code`)
   }.freeze
 
   def perform(dev_eui, payload_b64, reported_at = nil)
