@@ -57,38 +57,32 @@ module SilkenNet
     # Cohen's κ — chance-corrected agreement between two categorical raters
     # (e.g. device-reported bio_status vs expert health label). 1.0 = perfect,
     # 0.0 = chance-level, <0 = worse than chance.
-    # nil — розійтись не було на чому: κ ≈ 0 є ОЧІКУВАНИМ значенням негативного контролю, а
-    # ненульове читають дефектом (05_05 §8.4), тож ні 0.0 на порожньому, ні 1.0 на одній мітці.
+    # nil — збігтись чи розійтись не було на чому: ряд порожній чи сталий або спільної мітки немає. Формула дала б там
+    # тотожний нуль (на спільній сталій — 1.0), а κ ≈ 0 є ОЧІКУВАНИМ значенням негативного контролю (05_05 §8.4).
     def cohens_kappa(rater_a, rater_b)
       refuse_unmeasured!(rater_a, rater_b)
-      labels = (rater_a + rater_b).uniq
-      return if labels.size < 2
+      return if [ rater_a, rater_b ].any? { |rater| rater.uniq.size < 2 } || (rater_a & rater_b).empty?
 
       n = rater_a.size
       observed = rater_a.each_index.count { |i| rater_a[i] == rater_b[i] }.to_f / n
-      expected = labels.sum do |label|
+      expected = (rater_a | rater_b).sum do |label|
         (rater_a.count(label).to_f / n) * (rater_b.count(label).to_f / n)
       end
 
       ((observed - expected) / (1.0 - expected)).round(4)
     end
 
-    # Confusion matrix + rates for a binary stress detector. `predicted` and
-    # `actual` are arrays of truthy/falsy. FPR is the safety metric: the rate of
+    # Confusion matrix + rates for a binary stress detector. FPR is the safety metric: the rate of
     # healthy trees wrongly flagged as stressed (→ a false verdict against the witness).
+    # `predicted` і `actual` — лише true чи false: для Ruby істинні й «false», і нуль з чужого CSV.
     # Частка, де лічити нема чого, — nil: 0.0 без жодного здорового дерева читалось би «пройшов».
     def binary_metrics(predicted, actual)
-      refuse_unmeasured!(predicted, actual)
-      tp = fp = tn = fn = 0
-      predicted.each_index do |i|
-        p = predicted[i] ? true : false
-        a = actual[i] ? true : false
-        if p && a then tp += 1
-        elsif p then fp += 1
-        elsif a then fn += 1
-        else tn += 1
-        end
-      end
+      refuse_unmeasured!(predicted, actual, only: [ true, false ])
+      pairs = predicted.zip(actual)
+      tp = pairs.count([ true, true ])
+      fp = pairs.count([ true, false ])
+      fn = pairs.count([ false, true ])
+      tn = pairs.count([ false, false ])
 
       {
         tp: tp, fp: fp, tn: tn, fn: fn,
@@ -119,11 +113,11 @@ module SilkenNet
     class MissingSampleKeyError < ArgumentError; end
 
     def report(samples)
-      descriptive = DESCRIPTIVE_RHOS.select { |key, _| samples.any? { |s| !s[key].nil? } }
+      descriptive = DESCRIPTIVE_RHOS.select { |key, _| samples.any? { |s| !gap?(s[key]) } }
 
       samples.each_with_index do |s, i|
         # [E.64 (Б)] `nil` — теж «не виміряно» (стрес без прямого сигналу саме такий).
-        missing = [ *MANDATORY_KEYS, *descriptive.keys ].select { |k| s[k].nil? }
+        missing = [ *MANDATORY_KEYS, *descriptive.keys ].select { |k| gap?(s[k]) }
         next if missing.empty?
 
         raise MissingSampleKeyError,
@@ -139,17 +133,23 @@ module SilkenNet
     end
 
     # ── helpers ──────────────────────────────────────────────────────────
+    # Пропуск — це `nil`, а з чужого CSV — і рядок: порожній чи «NA».
+    def gap?(value) = value.to_s.match?(%r{\A\s*(n/?a)?\s*\z}i)
+
     # ⛔ Пропуск і пара різної довжини — не вимір, і це відмова, а не нуль: інакше «не
     # порахував» читалось би «пройшов».
-    def refuse_unmeasured!(xs, ys)
-      gaps = [ xs, ys ].flat_map { |series| series.each_index.select { |i| series[i].nil? } }.uniq
+    def refuse_unmeasured!(xs, ys, only: nil)
+      gaps = [ xs, ys ].flat_map do |series|
+        series.each_index.select { |i| only ? only.exclude?(series[i]) : gap?(series[i]) }
+      end.uniq
       return if gaps.empty? && xs.size == ys.size
 
-      raise ArgumentError, "ряди з #{xs.size} і #{ys.size} значень, пропуски на позиціях #{gaps} — вимір НЕ зроблено. " \
-                           "⛔ Не підставляй 0 чи false: непарні зразки відкидають парами (05_05 §8.4)."
+      raise ArgumentError, "ряди з #{xs.size} і #{ys.size} значень, на позиціях #{gaps} виміру немає — НЕ пораховано. " \
+                           "⛔ Не підставляй 0 чи false: непарні зразки відкидають парами, а вирок детектора й мітка " \
+                           "мусять бути true чи false (05_05 §8.4)."
     end
 
-    # `Float()`, не `to_f`: текст із чужого CSV («NA», порожня клітинка) мусить упасти, а не стати нулем.
+    # `Float()`, не `to_f`: інший текст замість числа мусить упасти, а не стати нулем.
     def ranks(arr)
       indexed = arr.map { |value| Float(value) }.each_with_index.sort_by(&:first)
       out = Array.new(arr.size)
