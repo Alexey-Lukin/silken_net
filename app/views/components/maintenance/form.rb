@@ -165,7 +165,7 @@ module Maintenance
               t(".evidence.hint")
             end
             if @lost_photos.positive?
-              p(class: "text-tiny text-status-warning-accent") { t(".evidence.lost", number: @lost_photos) }
+              p(class: "text-tiny text-status-warning-accent") { t(".evidence.chosen_lost", number: @lost_photos) }
             end
 
             # Без `direct_upload:` — той шлях писав у сховище ДО валідацій і без входу [SEC.27].
