@@ -22,9 +22,10 @@
  *     повторний brownout стартував би з того самого floor і повторив
  *     nonce. Відмова запису → чесний відкат на HRNG-reseed (стара
  *     політика, не гірше за неї).
- *   • Перетин межі без запису (Flash стабільно мертвий) — TX дозволений
- *     (телеметрія дорожча за теоретичний replay), але викликач палить
- *     діагностичний degraded-прапорець.
+ *   • Перед пакуванням КОЖНОГО кадру — Fc_Hiwater_Guard: останній рубіж,
+ *     коли КЕНОЗИС межі не просунув. Перетин без запису (Flash відмовляє,
+ *     журнал не змонтовано) TX не забороняє — телеметрія дорожча за
+ *     теоретичний replay, — але цей самий кадр каже про нього бітом diag.
  *
  * Край простору: 24-bit FC одноразовий за конструкцією — біля 0xFFFFFF
  * межа клемпиться і unique-гарантію далі дає лише re-provision у нову
@@ -89,6 +90,18 @@ static inline int Fc_Hiwater_Advance(FlashKv *kv, uint32_t target,
     if (!FlashKv_Put32(kv, FW2_FC_KV_KEY_HIWATER, target)) return 0;
     *hiwater_io = target;
     return 1;
+}
+
+/* Сторожа I-HW перед кадром із лічильником next_fc. Межа не вище за нього → спершу
+ * просунути; 1 = не вдалось, і кадр іде поза гарантією. Викликач кладе відповідь у біт
+ * diag ТОГО САМОГО кадру: вирок після пакування спізнюється на кадр, а прапорець у RAM
+ * Standby стирає щопробудження — і в ефір не потрапляє ніколи. ⚠️ Лічильник, пересіяний
+ * HRNG нижче старої межі (Flash не взяв floor), від здорового не відрізнити — 03_05 §2.1. */
+static inline uint8_t Fc_Hiwater_Guard(FlashKv *kv, uint8_t mounted, uint32_t next_fc,
+                                       uint32_t *hiwater_io)
+{
+    if (next_fc < *hiwater_io) return 0u;
+    return (mounted && Fc_Hiwater_Advance(kv, Fc_Hiwater_Target(next_fc), hiwater_io)) ? 0u : 1u;
 }
 
 #endif /* SILKEN_FC_HIWATER_H */

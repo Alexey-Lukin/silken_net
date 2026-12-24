@@ -89,16 +89,18 @@ soldier: $(BINDIR)/test_soldier
 # послідовності СУСІДНІХ рядків коду дослівно, від рядка-якоря до якоря: відновлення DR0 до запису вікна ·
 # вирок зі стиранням · запис біта · межа · застосування OTA · рятівник PVD · [SEC.21] слід канарки й
 # постріл 0x57 із негайним записом залишку — ПЕРШИМ кадром пробудження, а між кадрами, на які Королева
-# відповідає, і вухом нічого не летить: її відповідь накрила б (half-duplex). Тож «#if 0», «if (0)» чи
+# відповідає, і вухом нічого не летить: її відповідь накрила б (half-duplex) · [FW.2 I-HW] сторожа межі FC одразу
+# перед пакуванням обох CCM-кадрів, телеметрії й паніки (третій кадр приходить сюди разом зі своєю). Тож «#if 0», «if (0)» чи
 # перестановка всередині червоніють; вимкнений цілком блок разом із якорями — ні. Змінив такий рядок
 # свідомо — онови послідовність тим самим комітом.
 # Стеля: текст. Що біт переживає скид, каже RM0461 §2.3 (SRAM «Retained» за SRAM_RST = 1); сам біт — стенд (RUNBOOK 2.5).
 	@awk 'function need(n, s,   k, p, r) { r = all; k = 0; while ((p = index(r, "\n" s "\n")) > 0) { k++; r = substr(r, p + length(s) + 1) } \
-	    if (k != n) { print "FAIL [SEC.20 · SEC.21]: у main.c " k " (очікувано " n ") входжень рядків «" s "»"; bad = 1 } } \
+	    if (k != n) { print "FAIL [SEC.20 · SEC.21 · FW.2]: у main.c " k " (очікувано " n ") входжень рядків «" s "»"; bad = 1 } } \
 	  BEGIN { all = "\n" } \
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
 	  c == "" { next } \
 	  { all = all c "\n" } \
+	  c ~ /Soldier_Build_CCM_LoRa_Packet\(/ { nccm++ } \
 	  c == "Soldier_Contract_Window(1u);" { if (w) { print "FAIL [SEC.20]: вікно контракту відкрито двічі, рядок " NR; bad = 1 } w = 1; no++; next } \
 	  c == "Soldier_Contract_Window(0u);" { if (w) nc++; else nf++; w = 0; next } \
 	  c ~ /(mrb_load_irep|mrb_funcall_argv|mrb_funcall|mrb_full_gc)\(/ { nv++; if (!w) { print "FAIL [SEC.20]: байткод контракту поза вікном DR0[14] — його зависання старт не полічить, рядок " NR ": " c; bad = 1 } } \
@@ -118,6 +120,10 @@ soldier: $(BINDIR)/test_soldier
 	        need(1, "SET_BIT(PWR->CR1, PWR_CR1_DBP);\nTAMP->BKP0R |= CANARY_SHOTS_DR0_BITS;\nNVIC_SystemReset();"); need(1, ".canary_shots = canary_evt_shots,"); \
 	        need(1, "HAL_Delay(random_jitter % TX_JITTER_MAX_MS);\n}\nif (canary_evt_shots > 0u) {\nuint8_t evt_plain[DEVICE_EVT_PACKET_SIZE];\nDevice_Event_Build(evt_plain, tree_did, DEVICE_EVT_CANARY_TRIP, 0u,\n(uint16_t)(CANARY_SHOTS_FULL + 1u - canary_evt_shots),\nvcap_voltage);\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)evt_plain, 4, (uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));\ncanary_evt_shots--;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());\n}\nif (has_mesh_relay) {"); \
 	        need(1, "wakeups_since_sync_request = 0;\nsync_request_ever = 1;\n}\n}\nif (vcap_voltage > VCAP_LISTEN_THRESHOLD) {"); \
+	        if (nccm != 4) { print "FAIL [FW.2]: Soldier_Build_CCM_LoRa_Packet у main.c — рядків " nccm + 0 ", пін знає чотири (прототип, телеметрія, паніка, тіло): новий кадр мусить мати Fc_Hiwater_Guard перед пакуванням"; bad = 1 } \
+	        need(1, "uint8_t ccm_pt[FW2_CCM_PLAINTEXT_LEN];\nconst uint8_t fc_degraded = (grace_hello || tx_deferred) ? 0u\n: Fc_Hiwater_Guard(&soldier_kv, soldier_kv_mounted, Load_Frame_Counter() + 1u, &fc_hiwater_cache);\nPack_CCM_Sensor_Payload(vcap_voltage, (int8_t)lora_payload[6],"); \
+	        need(1, "Pack_FW2_Diag(soldier_reset_cause, time_uncertain,\n0u , fc_degraded),"); \
+	        need(1, "const uint8_t fc_degraded = Fc_Hiwater_Guard(&soldier_kv, soldier_kv_mounted,\nLoad_Frame_Counter() + 1u, &fc_hiwater_cache);\nPack_CCM_Panic_Payload(Fw_Report_To_Ccm7(fw_contract_report), panic_mesh_ctrl,\nPack_FW2_Diag(soldier_reset_cause,\n(soldier_unix_ts == 0u) ? 1u : 0u,\n0u , fc_degraded),\npanic_pt);\nint panic_built = Soldier_Build_CCM_LoRa_Packet(tree_did, panic_pt,"); \
 	        exit bad }' ../soldier/main.c
 
 ota_seal: $(BINDIR)/test_ota_seal

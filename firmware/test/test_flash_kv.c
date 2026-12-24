@@ -748,6 +748,94 @@ TEST(test_fw17_factory_journal_mounts_with_ota_hiwater_and_fc_floor) {
     ASSERT_TRUE(Ota_Version_Is_Fresh(&kv, 1, FW17_GOLDEN_HIWATER + 1u));  /* наступна кампанія — так */
 }
 
+/* [FW.2 I-HW] Сторожа межі перед пакуванням (Fc_Hiwater_Guard): вузол як послідовність пробуджень.
+ * Журнал, межа і сторожа — справжні; порядок кроків повторює main.c (старт → сторожа → кадр → КЕНОЗИС),
+ * а місця виклику тримає awk-пін цілі `soldier`. ram_dies = 1 — Standby: кеш межі щоразу з Flash.
+ * Оракул — сам Flash: біт кадру мусить дорівнювати «кадр пішов поза межею, що лежить у журналі». */
+typedef struct {
+    uint32_t fc, cache;
+    uint8_t  mounted, ram_dies;
+    int      flagged, above, lies;
+} FcNode;
+static void fc_boot(FcNode *n) {
+    n->mounted = (uint8_t)FlashKv_Mount(&kv, &mock_ops, &flash, MOCK_PAGE_DWS);
+    n->cache = n->mounted ? Fc_Hiwater_Load(&kv) : 0u;
+}
+static void fc_wake(FcNode *n) {
+    if (n->ram_dies) fc_boot(n);
+    const uint8_t bit = Fc_Hiwater_Guard(&kv, n->mounted, n->fc + 1u, &n->cache);
+    n->fc++;                                                                       /* TX */
+    const int above = n->fc >= (n->mounted ? Fc_Hiwater_Load(&kv) : 0u);
+    n->flagged += bit;
+    n->above += above;
+    n->lies += (bit != above);
+    if (n->mounted && Fc_Hiwater_Should_Advance(n->cache, n->fc + 1u))
+        (void)Fc_Hiwater_Advance(&kv, Fc_Hiwater_Target(n->fc), &n->cache);
+    if (n->mounted && FlashKv_NeedsCompact(&kv, 8)) (void)FlashKv_Compact(&kv);
+}
+/* Прогін: journal 1 — заводський (0x14 = 1), 0 — чисті сторінки; Flash мертвий на кадрах [dead_from, dead_to). */
+static FcNode fc_life(uint8_t ram_dies, int journal, uint32_t dr15, int frames, int dead_from, int dead_to) {
+    if (journal) load_factory_image(); else mock_init(&flash);
+    FcNode n = { .fc = dr15, .ram_dies = ram_dies };
+    for (int i = 0; i < frames; i++) {
+        flash.die_after_programs = (i >= dead_from && i < dead_to) ? 0 : -1;
+        if (i == 0) fc_boot(&n);
+        fc_wake(&n);
+    }
+    return n;
+}
+
+TEST(test_fw2_guard_healthy_node_never_cries) {
+    for (uint8_t standby = 0; standby < 2; standby++) {
+        FcNode n = fc_life(standby, 1, 0u, 5000, 0, 0);
+        ASSERT_EQ(n.lies, 0);
+        ASSERT_EQ(n.flagged, 0);
+        /* Чиста сторінка, якоря ще немає: сторожа ставить межу ДО першого кадру. */
+        n = fc_life(standby, 0, 777000u, 300, 0, 0);
+        ASSERT_EQ(n.lies, 0);
+        ASSERT_EQ(n.flagged, 0);
+        /* Re-provision: журнал свіжий, а DR15 живий — справний вузол, не тривога. */
+        n = fc_life(standby, 1, 5000u, 1000, 0, 0);
+        ASSERT_EQ(n.lies, 0);
+        ASSERT_EQ(n.flagged, 0);
+    }
+}
+
+TEST(test_fw2_guard_flags_every_frame_past_the_boundary) {
+    for (uint8_t standby = 0; standby < 2; standby++) {
+        FcNode n = fc_life(standby, 1, 0u, 1000, 100, 1000);       /* журнал перестав писати */
+        ASSERT_EQ(n.lies, 0);
+        ASSERT_EQ(n.flagged, 744);                                 /* від межі 257 і далі — кожен */
+        n = fc_life(standby, 0, 0u, 1000, 0, 1000);                /* журнал не змонтовано зовсім */
+        ASSERT_EQ(n.mounted, 0);
+        ASSERT_EQ(n.lies, 0);
+        ASSERT_EQ(n.flagged, 1000);
+    }
+}
+
+TEST(test_fw2_guard_falls_silent_once_the_flash_writes_again) {
+    for (uint8_t standby = 0; standby < 2; standby++) {
+        /* Перше пробудження живої Flash може ще кричати, і по правді: провали спалили слоти сторінки, а
+         * ущільнює її лише КЕНОЗИС. Далі — тиша: прапорець не залипає. */
+        FcNode n = fc_life(standby, 1, 0u, 401, 100, 400);
+        const int cried = n.flagged;
+        ASSERT_TRUE(cried >= 144);
+        for (int i = 0; i < 600; i++) fc_wake(&n);
+        ASSERT_EQ(n.flagged, cried);
+        ASSERT_EQ(n.lies, 0);
+    }
+}
+
+TEST(test_fw2_guard_at_the_epoch_edge_spends_no_flash) {
+    load_factory_image();
+    FcNode n = { .fc = 0u };
+    fc_boot(&n);
+    ASSERT_TRUE(Fc_Hiwater_Advance(&kv, FW2_FC_VALUE_MASK, &n.cache));
+    const int programs = flash.program_count;
+    ASSERT_EQ(Fc_Hiwater_Guard(&kv, n.mounted, FW2_FC_VALUE_MASK + 1u, &n.cache), 0); /* простір вичерпано: TX відмовить сам */
+    ASSERT_EQ(flash.program_count, programs);
+}
+
 TEST(test_fw17_factory_journal_equals_firmware_first_life) {
     /* Образ ≡ те, що прошивка сама лишає на чистому флеші після Put32(0x15) + Put32(0x14, 1). */
     fresh_mount();
@@ -905,6 +993,12 @@ int main(void)
     RUN(test_fw17_factory_journal_mounts_with_ota_hiwater_and_fc_floor);
     RUN(test_fw17_factory_journal_equals_firmware_first_life);
     RUN(test_fw17_factory_journal_loses_to_unerased_sibling);
+
+    printf("\n— [FW.2 I-HW] Сторожа межі перед пакуванням —\n");
+    RUN(test_fw2_guard_healthy_node_never_cries);
+    RUN(test_fw2_guard_flags_every_frame_past_the_boundary);
+    RUN(test_fw2_guard_falls_silent_once_the_flash_writes_again);
+    RUN(test_fw2_guard_at_the_epoch_edge_spends_no_flash);
 
     printf("\n════════════════════════════════════════════════════════════════════\n");
     printf("Passed: %d, Failed: %d\n", tests_passed, tests_failed);

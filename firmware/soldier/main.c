@@ -560,8 +560,9 @@ static const SilkenStandbyOps g_standby_ops = {
 #include "../common/fc_hiwater.h"
 
 #if FW2_CCM_ENABLED || defined(HAL_MOCK_CCM_ENABLED)
-// Прототип: тіло живе у freeze-contract секції внизу файла, а call-sites
-// (Фаза 4 TX + Trigger_Emergency_LoRa_TX) — вище за течією.
+// Прототипи: тіла живуть у freeze-contract секції внизу файла, а call-sites
+// (Фази 3–4 + Trigger_Emergency_LoRa_TX) — вище за течією.
+static uint32_t Load_Frame_Counter(void);
 int Soldier_Build_CCM_LoRa_Packet(
     uint32_t did, const uint8_t pt[FW2_CCM_PLAINTEXT_LEN], uint8_t gossip_ts_lsb,
     uint8_t out_packet[FW2_CCM_AIR_PACKET_LEN]);
@@ -569,9 +570,6 @@ int Soldier_Build_CCM_LoRa_Packet(
 
 #if FW2_CCM_ENABLED
 static uint32_t fc_hiwater_cache    = 0; // RAM-кеш межі; істина — Flash-KV 0x14
-static uint8_t  fc_hiwater_degraded = 0; // TX перетнув межу, Flash мовчить —
-                                         // діагностика; wire-транспорту поки
-                                         // нема (PAD повний — патерн FW.42)
 #endif
 
 // [FW.2 гейт (в), двоключова модель] Cluster control-plane ключ (KEYB,
@@ -2508,6 +2506,10 @@ int main(void)
     // reset_cause — стан (FW.59): причина
     // останнього справжнього ребуту, вирішена на boot.
     uint8_t ccm_pt[FW2_CCM_PLAINTEXT_LEN];
+    // [FW.2 I-HW] Сторожа межі FC — ДО пакування: її біт їде цим самим кадром (fc_hiwater.h).
+    // Кадр, що не полетить, лічильника не рухає — ні межі, ні floor'у холодного старту він не коштує.
+    const uint8_t fc_degraded = (grace_hello || tx_deferred) ? 0u
+        : Fc_Hiwater_Guard(&soldier_kv, soldier_kv_mounted, Load_Frame_Counter() + 1u, &fc_hiwater_cache);
     Pack_CCM_Sensor_Payload(vcap_voltage, (int8_t)lora_payload[6],
                             Fw_Report_To_Ccm7(fw_contract_report),
                             (uint16_t)dt_wire, 0u /* статус — від контракту ↓ */,
@@ -2515,7 +2517,7 @@ int main(void)
                                       (FIRMWARE_VERSION_ID & FW2_MESH_FW_NIBBLE_MASK)),
                             (uint16_t)FW2_VOC_MV_UNKNOWN,
                             Pack_FW2_Diag(soldier_reset_cause, time_uncertain,
-                                          0u /* voc_attempt */, fc_hiwater_degraded),
+                                          0u /* voc_attempt */, fc_degraded),
                             (grace_hello || tx_deferred)
                                 ? (uint8_t)FW2_VPD_INDEX_NONE
                                 : Bme280_Sense_Vpd_Index(&g_bme280_ops, &hi2c_sense,
@@ -3234,17 +3236,14 @@ int main(void)
 #if FW2_CCM_ENABLED
     // [FW.2 TRL-7] Проактивне просування межі FC — у тій самій безпечній
     // фазі. Наступний TX підбирається до межі ближче ніж на MARGIN →
-    // один dw-program ставить її на STRIDE уперед, і сторожа у Build_CCM
-    // лишається мертвим кодом. fc_now == 0 — CCM у цьому втіленні ще не
-    // передавав (магія DR15 не зведена), межі нічого не загрожує.
+    // один dw-program ставить її на STRIDE уперед, і сторожа перед пакуванням
+    // (Fc_Hiwater_Guard) Flash не торкається; відмову скаже вона ж. fc_now == 0 —
+    // CCM у цьому втіленні ще не передавав (магія DR15 не зведена), межі нічого не загрожує.
     if (soldier_kv_mounted) {
         uint32_t fc_now = Unpack_FW2_Frame_Counter(
             HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR15));
-        if (fc_now != 0 &&
-            Fc_Hiwater_Should_Advance(fc_hiwater_cache, fc_now + 1u) &&
-            Fc_Hiwater_Advance(&soldier_kv, Fc_Hiwater_Target(fc_now),
-                               &fc_hiwater_cache)) {
-            fc_hiwater_degraded = 0; // межа знову попереду всіх переданих
+        if (fc_now != 0 && Fc_Hiwater_Should_Advance(fc_hiwater_cache, fc_now + 1u)) {
+            (void)Fc_Hiwater_Advance(&soldier_kv, Fc_Hiwater_Target(fc_now), &fc_hiwater_cache);
         }
     }
 #endif
@@ -3451,10 +3450,12 @@ void Trigger_Emergency_LoRa_TX(void)
     uint8_t panic_mesh_ctrl = (uint8_t)(((PANIC_TTL & FW2_MESH_TTL_MASK)
                                          << FW2_MESH_TTL_SHIFT) |
                                         (FIRMWARE_VERSION_ID & FW2_MESH_FW_NIBBLE_MASK));
+    const uint8_t fc_degraded = Fc_Hiwater_Guard(&soldier_kv, soldier_kv_mounted,
+                                                 Load_Frame_Counter() + 1u, &fc_hiwater_cache);
     Pack_CCM_Panic_Payload(Fw_Report_To_Ccm7(fw_contract_report), panic_mesh_ctrl,
                            Pack_FW2_Diag(soldier_reset_cause,
                                          (soldier_unix_ts == 0u) ? 1u : 0u,
-                                         0u /* voc_attempt */, fc_hiwater_degraded),
+                                         0u /* voc_attempt */, fc_degraded),
                            panic_pt);
     int panic_built = Soldier_Build_CCM_LoRa_Packet(tree_did, panic_pt,
                           Soldier_Pack_Gossip_Ts_Byte(soldier_unix_ts),
@@ -3960,30 +3961,7 @@ int Soldier_Build_CCM_LoRa_Packet(
     // start повторював nonce під тим самим KEYL.
     uint32_t next_fc;
     if (!Fw2_Next_Frame_Counter(fc, &next_fc)) return HAL_ERROR;
-
-    // [FW.2 TRL-7] Сторожа межі (інваріант I-HW, fc_hiwater.h): за
-    // дисципліни КЕНОЗИС-advance (запас MARGIN) сюди не заходимо ніколи —
-    // це останній рубіж, коли Flash відмовляв багато циклів поспіль.
-    // Energy-gate: один dw-program дозволяємо лише при напрузі, якої
-    // вистачає й на RX-вікно (vcap_mv — мВ, конверсія на боці викликача).
-    // ⚠️ [ARCH.99] Задум, не поле: vcap_mv — мВ VDDA. За LDO 3.3 В це ≈3300 > 2800,
-    // і гейт пропускає завжди — ще один вироджений сайт на цій шині; на прямій
-    // шині елемента поріг 2800 оживає (03_01 §1.4).
-    // Відмова → TX усе одно (телеметрія дорожча за теоретичний replay),
-    // але інваріант чесно позначається втраченим до наступного advance.
-    // (Гейт окремий від HAL_MOCK_CCM_ENABLED: host-мок живе без Flash-KV.)
-#if FW2_CCM_ENABLED
-    // Енергогейт читає Vcap самого кадру (plaintext-байти 0..1) — той самий, що доти
-    // приходив окремим аргументом.
-    uint16_t vcap_mv = (uint16_t)((pt[0] << 8) | pt[1]);
-    if (fc_hiwater_cache != 0 && next_fc >= fc_hiwater_cache) {
-        if (!soldier_kv_mounted || vcap_mv < VCAP_LISTEN_THRESHOLD ||
-            !Fc_Hiwater_Advance(&soldier_kv, Fc_Hiwater_Target(next_fc),
-                                &fc_hiwater_cache)) {
-            fc_hiwater_degraded = 1;
-        }
-    }
-#endif
+    // Межу (інваріант I-HW) вже спитав викликач — Fc_Hiwater_Guard до пакування: відповідь їде в pt.
 
     // Пакет до ефіру: AAD-заголовок || шифротекст || MIC-печатка — одразу на свої місця.
     uint8_t nonce[FW2_CCM_NONCE_LEN];
