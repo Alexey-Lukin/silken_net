@@ -617,12 +617,19 @@ class EwsAlert < ApplicationRecord
     # зʼявляється ЗАМІСТЬ виміру.
   end
 
-  # Тривога каже «Королеви не чути», і це досі правда. Шлюз шукаємо за `uid` у параметрах — FK на нього тривога
-  # не несе; шлюзу вже немає → питання зняте, і тривога закривається як звичайна.
+  # Шлюз, який тривога називає сама (`uid` у параметрах — FK на нього вона не несе), доки він є. Один дім
+  # на трьох читачів: тиша нижче, ціль запису обслуговування і кнопка «польовий аудит».
+  def named_gateway
+    uid = message_params["uid"]
+    Gateway.find_by(uid: uid) if uid.present?
+  end
+
+  # Тривога каже «Королеви не чути», і це досі правда. Шлюзу вже немає → питання зняте, і тривога
+  # закривається як звичайна.
   def queen_still_silent?
     return false unless COMMS_SILENCE_TYPES.include?(alert_type.to_sym)
 
-    gateway = Gateway.find_by(uid: message_params["uid"])
+    gateway = named_gateway
     gateway.present? && !gateway.online?
   end
 

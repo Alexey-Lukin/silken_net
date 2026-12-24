@@ -199,10 +199,11 @@ class MaintenanceRecord < ApplicationRecord
 # Замість цього запускаємо асинхронний воркер, що гарантує 100% доставку
 # змін статусу навіть при тимчасових збоях бази даних.
 #
-# [ARCH.59] Входи зцілення — яка дія, над чим і яку тривогу закриває: їх зміна правкою є такою самою
-# роботою, як нове подання. Пускач — МІТКА в рядку, а не `saved_change_to_*`: її після збою Redis
+# [ARCH.59] Входи зцілення — яка дія, над чим, коли і яку тривогу закриває: їх зміна правкою є такою самою
+# роботою, як нове подання. Час — бо пожежі, пізнішої за візит, запис не закриває (`fire_started_after?`):
+# виправлений час мусить перепитати. Пускач — МІТКА в рядку, а не `saved_change_to_*`: її після збою Redis
 # читає свіп, а друге збереження в тій самій транзакції її не стирає.
-HEALING_INPUTS = %w[action_type maintainable_type maintainable_id ews_alert_id].freeze
+HEALING_INPUTS = %w[action_type maintainable_type maintainable_id ews_alert_id performed_at].freeze
 before_save -> { self.healing_pending = true }, if: -> { new_record? || changed.intersect?(HEALING_INPUTS) }
 before_update :keep_every_editor, if: :edited_by_ids_changed?
 # [UI.7] Позначка «залізо підтвердило» сказана про конкретний вузол і час роботи: змінилось щось із
@@ -580,7 +581,7 @@ end
 
     same = if ews_alert.tree_id && maintainable.is_a?(Tree)
       ews_alert.tree_id == maintainable.id
-    elsif (named = Gateway.find_by(uid: ews_alert.message_params["uid"]))
+    elsif (named = ews_alert.named_gateway)
       named == maintainable
     else
       ews_alert.cluster_id == maintainable.cluster_id
@@ -594,7 +595,7 @@ end
 
     if action_type_was == "decommissioning" && maintainable_type_was == "Tree"
       errors.add(:base, :decommissioning_is_final)
-    elsif action_type_decommissioning?
+    elsif action_type_decommissioning? && maintainable_type == "Tree"
       errors.add(:base, :decommissioning_needs_new_record)
     end
   end

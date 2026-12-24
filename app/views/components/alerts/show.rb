@@ -21,9 +21,10 @@ module Alerts
     # Дім кроків тут, поки їх читає одна сторінка; третій читач => константа моделі.
     SOP_STEPS = %i[acknowledge verify field_audit].freeze
 
-    def initialize(alert:, current_user: nil)
+    def initialize(alert:, current_user: nil, named_gateway: nil)
       @alert = alert
       @current_user = current_user
+      @named_gateway = named_gateway
     end
 
     def view_template
@@ -154,14 +155,16 @@ module Alerts
       end
     end
 
-    # Дерево прокидаємо ЛИШЕ коли воно є: cluster-level тривога (`tree_id` NULL —
-    # так пишуться blackout і staleness-ескалації) єдиного `maintainable` не має,
-    # і підставлений сюди id зробив би запис про НЕ ТОЙ об'єкт. `maintainable_type`
-    # контролер дефолтить на "Tree" сам, тож без дерева не шлемо й тип.
+    # Ціль прокидаємо ЛИШЕ коли тривога її називає: дерево або шлюз (`uid`). Без неї форма відкривалась на
+    # типі «Дерево», а такого запису модель не прийме — тривога про шлюз закривається лише записом про нього.
+    # Решта кластерних (blackout) єдиного `maintainable` не має, і підставлений сюди id зробив би запис про
+    # НЕ ТОЙ об'єкт; `maintainable_type` контролер дефолтить на "Tree" сам, тож без цілі не шлемо й тип.
     def field_audit_query
-      return { ews_alert_id: @alert.id } if @alert.tree_id.blank?
+      type, id = if @alert.tree_id then [ "Tree", @alert.tree_id ]
+      elsif @named_gateway then [ "Gateway", @named_gateway.id ]
+      end
 
-      { ews_alert_id: @alert.id, maintainable_type: "Tree", maintainable_id: @alert.tree_id }
+      { ews_alert_id: @alert.id, maintainable_type: type, maintainable_id: id }.compact
     end
 
     def cta_classes

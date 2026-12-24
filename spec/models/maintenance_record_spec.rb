@@ -460,7 +460,7 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(create(:maintenance_record).reload.healing_pending).to be(false)
     end
 
-    it "is raised again by an edit of the action, the target or the alert — and by nothing else" do
+    it "is raised again by an edit of the action, the target, the time or the alert — and by nothing else" do
       tree = create(:tree)
       record = create(:maintenance_record, maintainable: tree)
       alert = create(:ews_alert, cluster: tree.cluster, tree: tree)
@@ -471,7 +471,8 @@ RSpec.describe MaintenanceRecord, type: :model do
       record.update!(ews_alert: alert)
       record.update!(maintainable: create(:tree, cluster: tree.cluster), ews_alert: nil)
       record.update!(action_type: :cleaning)
-      expect(EcosystemHealingWorker).to have_received(:perform_async).with(record.id).exactly(4).times
+      record.update!(performed_at: 3.hours.ago)
+      expect(EcosystemHealingWorker).to have_received(:perform_async).with(record.id).exactly(5).times
     end
 
     # Після коміту `saved_change_to_*` описує лише ОСТАННЄ збереження транзакції, тож як пускач він

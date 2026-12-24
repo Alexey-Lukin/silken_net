@@ -306,6 +306,16 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       expect(response.body).to include(I18n.t("alerts.show.sop.steps.acknowledge.title"))
     end
 
+    # Провід контролера: компонент шлюзу сам не шукає, і без аргументу кнопка мовчки вела б на форму дерева.
+    it "сторінка тривоги про шлюз веде лісника на запис саме про нього" do
+      gateway = create(:gateway, cluster: own_cluster)
+      alert = create(:ews_alert, cluster: own_cluster, tree: nil, message_params: { "uid" => gateway.uid })
+
+      get "/alerts/#{alert.id}", headers: html_headers
+
+      expect(response.body).to include("maintainable_id=#{gateway.id}&maintainable_type=Gateway")
+    end
+
     # Дзеркало піна `telemetry_controller_spec` / `dashboard_controller_spec`:
     # єдиний рядок, що вирішує ЧИЯ організація, живе в контролері, і компонентна
     # спека його не бачить (вона дістає організацію моком). Підписане імʼя стріму —

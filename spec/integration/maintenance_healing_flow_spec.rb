@@ -48,6 +48,22 @@ RSpec.describe "Maintenance and ecosystem healing flow" do
       expect(alert.resolver).to eq(admin)
     end
 
+    # Дату вписали хибну: пожежі, пізнішої за візит, запис не закриває. Виправлений час — новий вхід, і
+    # питання ставлять знову; доти правка дати нічого не запускала, і тривога лишалась активною.
+    it "asks again once a mistyped visit time is corrected" do
+      fire = create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: 3.hours.ago)
+      record = create(:maintenance_record, user: admin, maintainable: tree, ews_alert: fire, performed_at: 2.days.ago)
+      EcosystemHealingWorker.drain
+      expect(fire.reload.status).to eq("active")
+
+      record.performed_at = 1.hour.ago
+      record.record_editor(admin)
+      record.save!
+      EcosystemHealingWorker.drain
+
+      expect(fire.reload.status).to eq("resolved")
+    end
+
     # Хто саме вписав тривогу, запис не памʼятає: імʼя автора під закриттям було б здогадом.
     it "signs the closing with nobody's name once someone else edited the record" do
       forester = create(:user, :forester, organization: organization)

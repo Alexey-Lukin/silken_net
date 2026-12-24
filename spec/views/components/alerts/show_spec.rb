@@ -127,8 +127,18 @@ RSpec.describe Alerts::Show do
       expect(rendered).to include("maintainable_type=Tree")
     end
 
-    # Cluster-level тривога (`tree_id` NULL — так пишуться blackout і staleness)
-    # єдиного maintainable НЕ має; підставлений id завів би запис про не той об'єкт.
+    # Тривога про шлюз називає його `uid`, і запис про дерево модель до неї не прийме: без цілі у формі
+    # єдина кнопка сторінки вела б лісника у 422.
+    it "prefills the gateway when the alert names one" do
+      gateway = build_stubbed(:gateway)
+      rendered = render_component(alert: alert, current_user: forester, named_gateway: gateway)
+
+      expect(rendered).to include("maintainable_type=Gateway")
+      expect(rendered).to include("maintainable_id=#{gateway.id}")
+    end
+
+    # Решта кластерних тривог (`tree_id` NULL, шлюзу не названо — blackout) єдиного maintainable НЕ має;
+    # підставлений id завів би запис про не той об'єкт.
     it "does not fabricate a maintainable for a cluster-level alert" do
       rendered = render_for(forester)
 

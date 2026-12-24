@@ -76,14 +76,14 @@ class EcosystemHealingWorker
       elsif alert&.fire_started_after?(record.performed_at)
         # Липневий візит, у який вписали тривогу, серпневого вогню не гасив: повторний перетин порога
         # переписує той самий рядок тривоги. Закриє її людина або запис про пізнішу роботу.
-        Rails.logger.warn "[ARCH.75] Запис ##{record.id} пожежу ##{alert.id} не закриває: вона почалась після візиту."
+        Rails.logger.warn "[ARCH.75] Запис ##{record.id} пожежу ##{alert.id} не закриває: її прийнято після візиту."
       elsif alert.present? && !alert.status_resolved?
         # [I18N.1] Ключ замість зашитої укр. прози з `.humanize`-токеном усередині:
         # тип дії у фразу НЕ інтерпольовано свідомо — його видно з самого запису
         # за `record_id`, а сирий enum у перекладеному реченні — окремий клас.
         # Запис правив ще хтось — хто саме вписав тривогу, він не памʼятає, тож закриття без імені;
         # до людей веде `record_id`.
-        alert.resolve!(user: (record.user if record.editors.none?), key: "maintenance_restored",
+        alert.resolve!(user: (record.user if (record.edited_by_ids - [ record.user_id ]).empty?), key: "maintenance_restored",
                        params: { record_id: record.id })
       end
     end

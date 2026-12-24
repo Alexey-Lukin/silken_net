@@ -76,7 +76,7 @@ module Api
             # (доти рендерився голий <tr> поза table — браузер викидав його з DOM).
             render_dashboard(
               title: I18n.t("alerts.show_title", id: @alert.id),
-              component: Alerts::Show.new(alert: @alert, current_user: current_user)
+              component: Alerts::Show.new(alert: @alert, current_user: current_user, named_gateway: @alert.named_gateway)
             )
           end
         end

@@ -32,7 +32,7 @@ lt:
               decommissioning_is_final: 'Išmontavimo veiksmas ir taikinys nekeičiami: įrašas paaiškina, kodėl medis pašalintas iš parko. Klaidą paaiškinkite nauju įrašu — medžio į parką jis negrąžins.'
               decommissioning_needs_new_record: 'Išmontavimas teikiamas tik nauju įrašu, savo vardu: jis per kelias sekundes pašalina medį iš parko, ir to atšaukti negalima.'
             ews_alert_id:
-              about_another_target: "— apie kitą medį, šliuzą ar klasterį; patikrinkite numerį, kitaip įrašas uždarytų svetimą"
+              about_another_target: "— apie kitą medį, šliuzą ar klasterį; patikrinkite numerį ir objektą, kitaip įrašas uždarytų svetimą"
               not_found_in_organization: nerastas tarp jūsų organizacijos įspėjimų
             maintainable:
               biomass_claim_needs_tree: "— biomasės išgavimo paraiška teikiama tik medžiui"
