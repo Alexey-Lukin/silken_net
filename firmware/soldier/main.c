@@ -22,8 +22,8 @@
 #if defined(CCM_SELFTEST)
 #include "../common/ccm_selftest.h"
 // [ARCH.42] + POST транзитних шляхів ARCH.42 (ECB LoRa / CBC CoAP):
-// ловить DataType/endianness-клас (DATATYPE_32B word-swap), невидимий для
-// host-тестів і symmetric mesh-обміну, але фатальний для OpenSSL-бекенду.
+// симетричний обмін Солдат ↔ Королева збігся б і на хибних байтах, а бекенд
+// на OpenSSL — ні (cryp_hal.h).
 #include "../common/sym_selftest.h"
 volatile int g_ccm_selftest_failed = -1;  // читати через SWD: 0 = PASS (silicon == OpenSSL == backend)
 volatile int g_sym_selftest_failed = -1;  // читати через SWD: 0 = PASS (ECB-128 + CBC-256 KAT)
@@ -57,6 +57,7 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
 #include "../common/device_event.h" // [SEC.21] uplink 0x57 device-event (canary-слід → Rails)
 #include "../common/tdma_schedule.h" // [ARCH.26 L2] розклад синхронних вікон з маяка (One-Home)
 #include "../common/lora_phy.h"      // [FW.61] базлайн модуляції raw-LoRa P2P (One-Home)
+#include "../common/cryp_hal.h"      // [FW.2 · ARCH.42] проходи CCM і CBC крізь блок AES — один дім на поле й самотест
 #include "../common/cad_sniff.h"     // [ARCH.26 L3] CAD-нюх + PANIC-преамбула (One-Home)
 #include "../common/tx_defer.h"      // [FW.10] зимовий кенозис TX: Should_Defer_TX (One-Home)
 #include "../common/acoustic_ledger.h" // [ARCH.102] ледж акустики: споживає лише доставлене (One-Home)
@@ -697,7 +698,7 @@ static void FW17_Restore_Key_Version(uint32_t did)
     Key_Ratchet_Words_To_Bytes(aes_key, key_bytes);
     Key_Ratchet_Apply(key_bytes, lora_key_version, did);
     Key_Ratchet_Bytes_To_Words(key_bytes, aes_key);
-    MX_CRYP_Init(); // амбієнт лишається KEYB; K_v бере лише CCM-скоуп (MX_CRYP_Init_CCM ставить pKey явно)
+    MX_CRYP_Init(); // амбієнт лишається KEYB; K_v бере лише CCM-скоуп (Silken_Ccm_Run ставить pKey явно)
 }
 #endif // FW17_RATCHET_ENABLED
 
@@ -1153,7 +1154,6 @@ static uint32_t dl_cmd_dlfc    = 0;
 static uint32_t dl_dlfc_settle = 0; // DLFC команди, чий ефект ще не в журналі; 0 = немає
 static uint8_t  dl_cmd_body[DL_CCM_BODY_MAX];
 
-static void MX_CRYP_Restore_From_CCM(void);
 
 // Опкод, чий приймач у цій збірці живий; решту кадрів навіть не відкриваємо.
 static uint8_t Soldier_Dl_Opcode_Live(uint8_t op)
@@ -1161,6 +1161,7 @@ static uint8_t Soldier_Dl_Opcode_Live(uint8_t op)
     return (uint8_t)(FW17_RATCHET_ENABLED && op == DL_CCM_OP_ROTATE_KEY);
 }
 
+static void MX_CRYP_Init(void); // повний прототип нижче — базова лінія після проходу
 // RX-вікно: відкрити кадр сесійним ключем (KEYL / K_v). Відмова будь-якого
 // роду — чужий DID, підробка, повтор — мовчить, як ефірний шум.
 static void Soldier_Dl_Cmd_Receive(const uint8_t *frame, uint16_t len)
@@ -1169,7 +1170,7 @@ static void Soldier_Dl_Cmd_Receive(const uint8_t *frame, uint16_t len)
     uint32_t dlfc = 0;
     DlCcmResult r = Dl_Ccm_Open(&hcryp, aes_key, frame, len, tree_did,
                                 dl_last_dlfc, dl_cmd_body, &dlfc);
-    MX_CRYP_Restore_From_CCM(); // ECB + KEYB назад (гоча 1), і на відмові теж
+    MX_CRYP_Init(); // ECB + KEYB назад (гоча 1), і на відмові теж
     if (r != DL_CCM_OK) return;
     dl_cmd_op      = frame[0];
     dl_cmd_dlfc    = dlfc;
@@ -1910,14 +1911,13 @@ int main(void)
   MX_CRYP_Init();
   // [FW.2] POST: бенч-атестація CCM-двигуна на реальному кремнії. Результат у
   // g_ccm_selftest_failed (читати через SWD): 0 → кремній == OpenSSL == backend
-  // → дозволено flip FW2_CCM_ENABLED; >0 → HAL/endianness/errata → CCM не вмикати.
+  // → дозволено flip FW2_CCM_ENABLED; >0 → CCM не вмикати, де шукати — RUNBOOK 2.1.
   // KAT-вектори: firmware/common/ccm_kat_vectors.h (єдине джерело, спільне з host).
   g_ccm_selftest_failed = Ccm_Run_Self_Test(&hcryp, NULL);
-  MX_CRYP_Init(); // бойова конфігурація (ECB, 32B) ПЕРЕД sym-KAT — саме її він і міряє
+  MX_CRYP_Init(); // бойова конфігурація ECB ПЕРЕД sym-KAT — саме її він і міряє
   // [ARCH.42] POST транзитних шляхів: ECB-128 (LoRa) + CBC-256 (CoAP)
-  // проти NIST SP 800-38A. FAIL тут = DataType/endianness-конфіг CRYP видає
-  // НЕ-OpenSSL байти (DATATYPE_32B word-swap) → бекенд бачив би сміття;
-  // лік — CRYP_DATATYPE_8B. Після POST відновлюємо бойовий ECB-контекст.
+  // проти NIST SP 800-38A. FAIL = байти НЕ ті, що в OpenSSL, і бекенд бачив би
+  // сміття. Після POST відновлюємо бойовий ECB-контекст.
   g_sym_selftest_failed = Sym_Run_Self_Test(&hcryp, NULL);
   MX_CRYP_Init();
 #endif
@@ -3151,7 +3151,7 @@ int main(void)
             // [FW.2 (в)] Ратчет ротує ЛИШЕ session (KEYL): MX_CRYP_Init
             // повертає амбієнт = bcast_key, тож downlink НЕ глухне від ротації
             // (двоключова розв'язка); новий K_v застосує наступний
-            // MX_CRYP_Init_CCM. KEYB ратчет НЕ торкається — його ротація =
+            // Silken_Ccm_Run. KEYB ратчет НЕ торкається — його ротація =
             // re-provision (як ключ печатки OTA).
             MX_CRYP_Init();
             lora_key_version_dirty = 0;
@@ -3762,18 +3762,17 @@ static void Derive_Cold_Start_State(float *x0, float *y0, float *z0)
 
 // Функція конфігурації апаратного AES (Створюється автоматично CubeMX)
 // Post-ARCH.42 Variant B (2026-05-23): LoRa-канал на AES-128 (вибір; SE = SE050 — 03_05 §3.7).
-// FW.2 target — `CRYP_AES_CCM` 30B wire-rev2.1 двофазним WL-флоу (B0 +
-// HAL_CRYP_Encrypt + GenerateAuthTAG — lora_ccm.h); bench верифікує кремній
-// проти OpenSSL (ccm_selftest, RM0461 §27.4).
+// FW.2 target — `CRYP_AES_CCM` 30B wire-rev2.2 проходом Silken_Ccm_Run
+// (cryp_hal.h); bench верифікує кремній проти OpenSSL (ccm_selftest).
 static void MX_CRYP_Init(void)
 {
   hcryp.Instance = AES;
-  hcryp.Init.DataType = CRYP_DATATYPE_32B;
+  hcryp.Init.DataType = SILKEN_CRYP_DATATYPE;   // байтопотік, як OpenSSL на сервері — cryp_hal.h
   hcryp.Init.KeySize = CRYP_KEYSIZE_128B; // ARCH.42 Variant B — AES-128 LoRa (вибір; SE = SE050 — 03_05 §3.7)
   // [FW.2 гейт (в)] Амбієнтний ECB обох ер = cluster-plane (KEYB): RX-decrypt
   // downlink'а Королеви + TX 0x55/0x56, а в ECB-ері — і телеметрія. Session
-  // (aes_key) живе ЛИШЕ всередині CCM-скоупа (MX_CRYP_Init_CCM → Restore
-  // повертає сюди). 03_05 §3.1.
+  // (aes_key) живе ЛИШЕ всередині CCM-проходу (Silken_Ccm_Run), і цей Init
+  // повертає сюди після нього. 03_05 §3.1.
   hcryp.Init.pKey = bcast_key;
   hcryp.Init.Algorithm = CRYP_AES_ECB;    // ECB transitional → TARGET: CRYP_AES_CCM (FW.2)
   HAL_CRYP_Init(&hcryp);
@@ -3785,65 +3784,15 @@ static void MX_CRYP_Init(void)
 // Гілка вмикається `#define FW2_CCM_ENABLED 1` після hardware bench
 // атестації CCM-двигуна (ccm_selftest KAT) на STM32WLE5JC. До flip — функції
 // нижче не викликаються з production cycle (Build_LoRa_Payload + ECB
-// продовжує жити), але host-тести у `firmware/test/test_ccm.c` верифікують
-// логіку через mock HAL CCM (libcrypto-backed, той самий двофазний shape).
+// продовжує жити), але host-тести у `firmware/test/test_ccm.c` ганяють той самий
+// прохід на моку блока AES за RM0461.
 //
-// Структура пакета, packing helpers, та RTC_BKP_DR15 layout — SSOT у
-// `firmware/common/lora_ccm.h`. Тут лише: (a) CRYP_AES_CCM реконфігурація,
-// (b) HAL_CRYPEx виклик, (c) RTC FC management через HAL_RTCEx_BKUPRead/Write.
-#include "../common/lora_ccm.h"
+// Структура пакета, packing helpers та RTC_BKP_DR15 layout — SSOT у
+// `firmware/common/lora_ccm.h`, сам прохід крізь CRYP — `cryp_hal.h`. Тут лише
+// RTC FC management через HAL_RTCEx_BKUPRead/Write і складання кадру.
 
 // FW2_CCM_ENABLED визначений угорі, біля Flash-KV гейтів — FC high-water
 // (TRL-7) вмикає спільний KV-mount, тож define мусить жити до нього.
-
-#if FW2_CCM_ENABLED || defined(HAL_MOCK_CCM_ENABLED)
-// Reconfigure hcryp для CCM-режиму — WL-ІСТИННИЙ двофазний флоу (знахідка
-// 2026-07-03: HAL_CRYPEx_AESCCM_Encrypt/Decrypt у WL-HAL НЕ існують, то
-// F4/F7/L4-API; shape-дім — lora_ccm.h). Нонс живе всередині B0-блоку
-// (Build_CCM_B0), AAD — окремим Header; Size обох фаз — у БАЙТАХ
-// (DataWidthUnit=BYTE), DataType=8B — байтопотік без word-swap
-// двозначностей (32B-swap клас ловить ccm_selftest KAT на bench).
-// Після CCM-операції ОБОВ'ЯЗКОВО MX_CRYP_Init() (ECB restore) + занулити
-// B0/Header — інакше в Init лишаються вказівники на мертвий стек-фрейм.
-static void MX_CRYP_Init_CCM(uint32_t *b0_4w, uint32_t *aad_2w)
-{
-    hcryp.Init.Algorithm       = CRYP_AES_CCM;
-    hcryp.Init.DataType        = CRYP_DATATYPE_8B;
-    // [FW.2 гейт (в)] CCM = session per-device (KEYL): телеметрія/panic — то
-    // money-path, ізольований per-device; амбієнт-ECB натомість живе на
-    // cluster-plane KEYB (MX_CRYP_Init). Явний pKey тут ОБОВ'ЯЗКОВИЙ —
-    // успадкований амбієнт дав би bcast_key, і Rails (per-DID lookup)
-    // MIC-fail'ив би кожен кадр.
-    hcryp.Init.pKey            = aes_key;
-    hcryp.Init.B0              = b0_4w;
-    hcryp.Init.Header          = aad_2w;
-    hcryp.Init.HeaderSize      = FW2_CCM_AAD_LEN;
-    hcryp.Init.DataWidthUnit   = CRYP_DATAWIDTHUNIT_BYTE;
-    hcryp.Init.HeaderWidthUnit = CRYP_HEADERWIDTHUNIT_BYTE;
-    HAL_CRYP_Init(&hcryp);
-}
-#endif
-
-#if FW2_CCM_ENABLED || defined(HAL_MOCK_CCM_ENABLED)
-// Гігієна після CCM: ECB-контекст назад (дисципліна Restore_ECB_Mode) і
-// жодного висячого вказівника у Init — B0/Header жили на стеку викликача.
-// Width-unit'и ОБОВ'ЯЗКОВО назад у WORD: MX_CRYP_Init їх не чіпає, а
-// production-ECB передає Size у словах — липкий BYTE зламав би decrypt.
-// [FW.2 (в)] Вкладений MX_CRYP_Init повертає й КЛЮЧ: session (aes_key)
-// скоупований CCM-фазою, амбієнт знову cluster-plane (bcast_key) — RX-вікно
-// Фази 4.5 декриптує downlink Королеви правильним ключем автоматично.
-// [FW.17] Кличе й відкриття адресної команди (секція 1.14) — та живе лише в
-// CCM-ері (FW17_RATCHET_ENABLED без FW2_CCM_ENABLED — #error), тож гейт той самий.
-static void MX_CRYP_Restore_From_CCM(void)
-{
-    hcryp.Init.B0              = NULL;
-    hcryp.Init.Header          = NULL;
-    hcryp.Init.HeaderSize      = 0;
-    hcryp.Init.DataWidthUnit   = CRYP_DATAWIDTHUNIT_WORD;
-    hcryp.Init.HeaderWidthUnit = CRYP_HEADERWIDTHUNIT_WORD;
-    MX_CRYP_Init();
-}
-#endif
 
 #if FW2_CCM_ENABLED || defined(HAL_MOCK_CCM_ENABLED)
 // Load / Save Frame Counter to RTC_BKP_DR15.
@@ -3944,37 +3893,18 @@ int Soldier_Build_CCM_LoRa_Packet(
     }
 #endif
 
-    // Word-aligned плоть: STM32 CRYP HAL споживає uint32_t* — байтові
-    // масиви на стеку такого вирівнювання не обіцяють. Розмір — заокруглення
-    // ВГОРУ до слова (rev2.1: PT=14 Б → 4 слова; цілочисельне /4 дало б 3
-    // і зрізало б хвіст EMA-поля).
-    uint32_t aad_w[FW2_CCM_AAD_LEN / 4];
-    uint32_t b0_w[FW2_CCM_B0_LEN / 4];
-    uint32_t pt_w[(FW2_CCM_PLAINTEXT_LEN + 3u) / 4];
-    uint32_t ct_w[(FW2_CCM_PLAINTEXT_LEN + 3u) / 4];
-    uint32_t tag_w[4]; // 16B: WL HAL пише повний блок, MIC = перші 8 байт
-
-    Build_CCM_AAD(did, gossip_ts_lsb, next_fc, (uint8_t *)aad_w);
-    Build_CCM_B0(did, next_fc, (uint8_t *)b0_w); // нонс живе всередині B0
-    memcpy(pt_w, pt, FW2_CCM_PLAINTEXT_LEN);
-
-    // Двофазний WL-флоу: payload-фаза → тег-фаза (invocation shape — lora_ccm.h).
-    MX_CRYP_Init_CCM(b0_w, aad_w);
-    int status = HAL_CRYP_Encrypt(&hcryp, pt_w, FW2_CCM_PLAINTEXT_LEN, ct_w, 1000);
-    if (status == HAL_OK) {
-        status = HAL_CRYPEx_AESCCM_GenerateAuthTAG(&hcryp, tag_w, 1000);
-    }
+    // Пакет до ефіру: AAD-заголовок || шифротекст || MIC-печатка — одразу на свої місця.
+    uint8_t nonce[FW2_CCM_NONCE_LEN];
+    Build_CCM_Nonce(did, next_fc, nonce);
+    Build_CCM_AAD(did, gossip_ts_lsb, next_fc, out_packet);
+    HAL_StatusTypeDef status = Silken_Ccm_Run(&hcryp, aes_key, 1, nonce, out_packet, FW2_CCM_AAD_LEN,
+                                              pt, &out_packet[FW2_CCM_AAD_LEN], FW2_CCM_PLAINTEXT_LEN,
+                                              &out_packet[FW2_CCM_AAD_LEN + FW2_CCM_PLAINTEXT_LEN]);
     // Відновлюємо ECB-режим негайно — LoRa control-frames чекають свого ключа.
-    MX_CRYP_Restore_From_CCM();
+    MX_CRYP_Init();
     if (status != HAL_OK) {
         return HAL_ERROR; // Збій шифрування — лічильник кадрів не просуваємо.
     }
-
-    // Складаємо пакет до ефіру: AAD-заголовок || шифротекст || MIC-печатка.
-    memcpy(&out_packet[0], aad_w, FW2_CCM_AAD_LEN);
-    memcpy(&out_packet[FW2_CCM_AAD_LEN], ct_w, FW2_CCM_PLAINTEXT_LEN);
-    memcpy(&out_packet[FW2_CCM_AAD_LEN + FW2_CCM_PLAINTEXT_LEN],
-           tag_w, FW2_CCM_MIC_LEN);
 
     Save_Frame_Counter(next_fc);
     return HAL_OK;

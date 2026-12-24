@@ -301,7 +301,7 @@ firmware/soldier/main.c (післі ARCH.42):
   // FLASH_KEY_ADDR layout: [magic "KEYL":4][aes_key:16] = 20 bytes total
   // При ініціалізації:
   Load_AES_Key();              // populates aes_key[4] from Protected Flash
-  MX_CRYP_Init();              // hcryp.Init.KeySize = CRYP_KEYSIZE_128B; hcryp.Init.pKey = aes_key;
+  MX_CRYP_Init();              // hcryp.Init.KeySize = CRYP_KEYSIZE_128B; pKey: Королева — aes_key, Солдат — bcast_key (03_05 §3.1)
 
 ═══════════════════════════════════════════════════════════════════════
 STEP 4: Queen і ключі Soldiers — ✅ ВИРІШЕНО (FW.2 (в), 2026-07-03)
@@ -373,7 +373,7 @@ void Load_AES_Key(void)
     }
 }
 
-// MX_CRYP_Init() then sets: hcryp.Init.KeySize = CRYP_KEYSIZE_128B; hcryp.Init.pKey = aes_key;
+// MX_CRYP_Init() then sets: hcryp.Init.KeySize = CRYP_KEYSIZE_128B; pKey — the Queen: aes_key, the Soldier: bcast_key (03_05 §3.1)
 ```
 
 ### [FW.30] Lorenz K_seed — зчитування з Protected Flash Sector

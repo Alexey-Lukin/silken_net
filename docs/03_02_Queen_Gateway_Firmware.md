@@ -299,13 +299,12 @@ Buffer size: binary_batch_buffer[2048] — достатньо з запасом
          ключа; host-tested проти OpenSSL у firmware/test/test_encryption.c
    HAL_RNG_DeInit(&hrng)  ← деініціалізація зразу після
 
-3. Switch CRYP: hcryp.Init.Algorithm = CRYP_AES_CBC
-   hcryp.Init.pInitVect = batch_iv
-   HAL_CRYP_Init(&hcryp)
+3. IV лягає на QATT_IV_OFFSET конверта batch_attest_buffer.
 
-4. Encrypt: HAL_CRYP_Encrypt(binary_batch_buffer, padded_size/4,
-                             batch_attest_buffer + QATT_CT_OFFSET, 2000)
-   IV лягає на QATT_IV_OFFSET того ж буфера.
+4. Encrypt: Silken_Cbc256_Run(&hcryp, coap_key, 1, IV з конверта, binary_batch_buffer,
+                              batch_attest_buffer + QATT_CT_OFFSET, padded_size/4)
+   (common/cryp_hal.h — той самий прохід міряє самотест кремнію). Відмова → після
+   Restore флаш повертається: слоти живі, шифротекст минулого батча під підпис не йде.
 
 5. Restore ECB → [L1 QATT, якщо EDSK-сім'я прошита] header + право-вирівняний
    префікс домену+UID + Ed25519-підпис хвостом (розкладка/повідомлення —
@@ -335,7 +334,7 @@ HAL_CRYP_Init(&hcryp);                     // відмова → RCC-reset AES �
 // Без усіх трьох полів — всі наступні LoRa decrypt дають сміття
 ```
 
-> **[FW.3] Порядок:** restore тепер стоїть **одразу після** `HAL_CRYP_Encrypt`,
+> **[FW.3] Порядок:** restore тепер стоїть **одразу після** шифрування,
 > ще до модемної розмови (§4) — вікно чужого CRYP-режиму нульове, скільки б
 > не тривали DNS/NEW/NMI.
 
@@ -665,11 +664,11 @@ Rails → CoAP → Handle_CoAP_Command(payload, len):
 1. len < 32 OR len > (CMD_DECRYPT_BUF_SIZE + 16=544+16=560) → return
    (мінімум: IV 16 + 1 AES-блок 16 = 32 байти)
 
-2. Витягти IV з payload[0..15]: memcpy(cmd_iv, payload, 16)
+2. aligned = ((len-16 + 15) / 16) * 16
+   if (aligned > CMD_DECRYPT_BUF_SIZE=544) → return
 
-3. Switch CRYP → CBC, decrypt payload+16 → cmd_decrypt_buf[544]
-   aligned = ((len-16 + 15) / 16) * 16
-   if (aligned > CMD_DECRYPT_BUF_SIZE=544) → restore ECB → return
+3. Silken_Cbc256_Run(&hcryp, coap_key, 0, IV = payload[0..15],
+                     payload+16 → cmd_decrypt_buf[544]); відмова → return після кроку 4
 
 4. Restore ECB ← обов'язково ДО обробки, щоб LoRa не зламалось!
 

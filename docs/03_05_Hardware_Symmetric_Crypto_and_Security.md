@@ -26,7 +26,8 @@
 
 | Ресурс | Зв'язок |
 |---|---|
-| `firmware/soldier/main.c` · `firmware/queen/main.c` | Крипто call-sites: `MX_CRYP_Init`, `HAL_CRYP_Encrypt/Decrypt`, `Flush_Cache_To_Rails` (CBC), `Handle_CoAP_Command` (ECB restore) |
+| `firmware/common/cryp_hal.h` | Проходи CCM і CBC крізь блок AES (`Silken_Ccm_Run` · `Silken_Cbc256_Run`): як байти лягають у регістри — один дім на поле й самотест |
+| `firmware/soldier/main.c` · `firmware/queen/main.c` | Крипто call-sites: `MX_CRYP_Init`, `HAL_CRYP_Encrypt/Decrypt` (ECB), `Flush_Cache_To_Rails` (CBC), `Handle_CoAP_Command` (ECB restore) |
 | `app/services/telemetry_unpacker_service.rb` | Rails-сторона дешифрування батча |
 | [`03_01` — Firmware Lifecycle and DMA](03_01_Firmware_Lifecycle_and_DMA) | Фази 0-5, RTC, IWDG, key loading |
 | [`03_02` — Queen Gateway Firmware](03_02_Queen_Gateway_Firmware) | Прошивка Королеви (CBC flush, ECB restore) |
@@ -220,27 +221,29 @@ nonce[12] = DID[0..3] || FC32[0..3 BE, top-байт 0] || 0x00 × 4
 
 **Конфігурація `hcryp` для CCM (AES-128) — WL-істинний двофазний флоу:**
 
-> ⚠️ **WL-HAL знахідка (2026-07-03, зловлено compile-варіантом hal_check_ccm):** `HAL_CRYPEx_AESCCM_Encrypt/Decrypt` у STM32WLxx HAL **НЕ ІСНУЮТЬ** — то API старших родин (F4/F7/L4). WL дає лише `HAL_CRYP_Encrypt/Decrypt` (payload-фаза, CCM-алгоритм конфігом) + `HAL_CRYPEx_AESCCM_GenerateAuthTAG` (тег-фаза окремо); на decrypt HAL тег **не звіряє** — вирок виносить викликач константним порівнянням (`Fw2_Ccm_Tag_Equal`). Первісний freeze-contract кликав неіснуючий API і впав би на першому ж залізному лінку. Shape-дім: `firmware/common/lora_ccm.h` (шапка + `Build_CCM_B0*`); обидва call-sites (`Soldier_Build_CCM_LoRa_Packet` / `Queen_Parse_CCM_LoRa_Packet`) вже на двофазному флоу, host-мок дзеркалить його і **валідує B0** проти білдера.
+> ⚠️ **WL-HAL знахідка (2026-07-03, зловлено compile-варіантом hal_check_ccm):** `HAL_CRYPEx_AESCCM_Encrypt/Decrypt` у STM32WLxx HAL **НЕ ІСНУЮТЬ** — то API старших родин (F4/F7/L4). WL дає лише `HAL_CRYP_Encrypt/Decrypt` (payload-фаза, CCM-алгоритм конфігом) + `HAL_CRYPEx_AESCCM_GenerateAuthTAG` (тег-фаза окремо); на decrypt HAL тег **не звіряє** — вирок виносить викликач константним порівнянням (`Fw2_Ccm_Tag_Equal`). Первісний freeze-contract кликав неіснуючий API і впав би на першому ж залізному лінку. Дім звернення — `firmware/common/cryp_hal.h`: один прохід `Silken_Ccm_Run`, яким ходять аплінк Солдата, відкриття адресної команди (§2.5), розбір Королеви й самотест кремнію.
+
+> 🔴 **Друга знахідка на тому ж шві (2026-12-24, прогін образу самотесту на моделі чипа): наші байти лягали в блок AES хибно, і кожен тест був зелений.** Правила — RM0461 розділ 21, шапка вендорського `stm32wlxx_hal_cryp.c` і приклади ST для NUCLEO-WL55JC та STM32L562E-DK; дім — шапка `cryp_hal.h`. Чотири хиби, у кожного шляху свій набір:
+>
+> | Шлях (стан до 2026-12-24) | IV чи B0 — байтами, а не словами зі старшим байтом попереду | тип даних `32B` замість нашого `8B` | AAD без довжини `[a]16` (блок B1) | сміття стека в хвості останнього слова |
+> |---|---|---|---|---|
+> | аплінк CCM (за прапорцем) | B0 | — | так | так |
+> | відкриття адресної команди (за прапорцем) | B0 | — | так | — |
+> | конверт CoAP, обидва боки | IV | так | — | — |
+> | ECB LoRa | — | так | — | — |
+> | самотест CCM | B0 і ключ | — | так | ні — свій буфер він обнуляв |
+> | самотест ECB/CBC | IV і ключ | так | — | — |
+>
+> **Чому мовчало:** ECB-пара Солдат — Королева зійшлася б (обоє помиляються однаково), а кадр CCM Королева не розшифровує, тож першим свідком був би Rails; host-мок віддавав OpenSSL те, чого хотів викликач. **Чим загрожувало:** на стенді червоніли б усі сім векторів самотесту, і записаний у ньому лік («перемкнути на `8B`») не зеленив жодного — виміряно; а хвоста самотест не побачив би й зеленим. **Доказ:** гейтований образ, перезібраний без Standby, на моделі чипа — 15 кадрів, знятих із памʼяті (радіо там заглушка): до правки `Cryptography::LoraCcm` відхиляє всі, після — приймає всі; незалежно від моделі — справжній вендорський HAL в емуляторі ядра: 60 випадкових кадрів і всі поєднання довжин AAD 1–8 та тіла 1–14 байт у байт з OpenSSL. ⛔ Кремнію це не атестує ([`00_03 §3.5`](00_03_TRL_Matrix_HIL_and_Beyond), принцип (1)) — RUNBOOK 2.1 чинний. ⚠️ Образи до і після правки ECB-кадрів одне одного не читають — Солдата й Королеву шити разом.
 
 ```c
-// Фаза 0 (конфіг): нонс живе всередині B0-блоку (NIST 800-38C: flags 0x5A ‖
-// nonce[12] ‖ Q=FW2_CCM_PLAINTEXT_LEN = 14), AAD — окремим Header; Size обох фаз — у БАЙТАХ.
-hcryp.Init.KeySize         = CRYP_KEYSIZE_128B;   // ARCH.42 — AES-128 LoRa (SE = SE050 — §3.7)
-hcryp.Init.pKey            = aes_key;             // uint32_t aes_key[4] (16 bytes)
-hcryp.Init.Algorithm       = CRYP_AES_CCM;
-hcryp.Init.DataType        = CRYP_DATATYPE_8B;    // байтопотік (32B word-swap клас — KAT на bench)
-hcryp.Init.B0              = b0_w;                // Build_CCM_B0(did, fc, …) — 16B
-hcryp.Init.Header          = aad_w;               // AAD = DID(4)+gossip(1)+FC24(3)
-hcryp.Init.HeaderSize      = 8;
-hcryp.Init.DataWidthUnit   = CRYP_DATAWIDTHUNIT_BYTE;
-hcryp.Init.HeaderWidthUnit = CRYP_HEADERWIDTHUNIT_BYTE;
-HAL_CRYP_Init(&hcryp);
-// Фаза 1 (payload): 14B sensor → 14B ciphertext (rev2.1)
-HAL_CRYP_Encrypt(&hcryp, pt_w, FW2_CCM_PLAINTEXT_LEN, ct_w, 1000);
-// Фаза 2 (тег): повний 16B-блок, MIC = перші 8 байт
-HAL_CRYPEx_AESCCM_GenerateAuthTAG(&hcryp, tag_w, 1000);
-// Після CCM: MX_CRYP_Restore_From_CCM() — ECB назад + width-units у WORD
-// (липкий BYTE зламав би word-Size усіх ECB/CBC шляхів) + NULL B0/Header.
+// Нонс, AAD, тіло й MIC — байти в порядку дроту; ключ — слова, як їх тримає aes_key після
+// Load_AES_Key. Дві фази HAL, B0, B1 і width-unit'и — всередині проходу (common/cryp_hal.h).
+HAL_StatusTypeDef status = Silken_Ccm_Run(&hcryp, aes_key, 1 /* шифрувати */, nonce,
+                                          aad, FW2_CCM_AAD_LEN,             // DID(4)+gossip(1)+FC24(3)
+                                          pt, ct, FW2_CCM_PLAINTEXT_LEN,    // 14 Б
+                                          mic);                             // обчислений тег, 8 Б
+MX_CRYP_Init();   // ECB + амбієнтний ключ назад: прохід лишає CRYP у CCM із session-ключем
 ```
 
 > **Примітка airtime:** 30-байтний пакет rev2.1 коштує ті самі **226.3 мс**, що й 28B rev2 — обидва в одному символьному блоці (27..30 Б), тож **+2B EMA rev2.1 їдуть задарма**, як і планувалось. Duty cycle — з двопорядковим запасом (розрахунок нижче). ⛔ **Межі блоку тут більше не переказуються** — вони в колонці «Блок» таблиці нижче, яку перераховує `ruby tools/firmware/lora_airtime.rb`: переказ уже раз пережив власне джерело. Детальний розрахунок + wire-budget ledger — нижче.
@@ -353,9 +356,9 @@ if (HAL_CRYP_Init(&hcryp) != HAL_OK) {
 static void MX_CRYP_Init(void)
 {
   hcryp.Instance = AES;
-  hcryp.Init.DataType    = CRYP_DATATYPE_32B;   // 32-бітний порядок слів
+  hcryp.Init.DataType    = SILKEN_CRYP_DATATYPE; // = 8B: байтопотік, як в OpenSSL на сервері (common/cryp_hal.h)
   hcryp.Init.KeySize     = CRYP_KEYSIZE_128B;    // ARCH.42 (2026-05-23): AES-128 LoRa (SE = SE050 — §3.7)
-  hcryp.Init.pKey        = aes_key;              // Per-device HKDF-derived LoRa key (RAM mirror, populated by Load_AES_Key() at boot — see 03_06 §2; uint32_t aes_key[4] = 16 bytes)
+  hcryp.Init.pKey        = bcast_key;            // KEYB — амбієнт обох ер (§3.1); session aes_key живе лише всередині CCM-проходу
   hcryp.Init.Algorithm   = CRYP_AES_ECB;         // ECB transitional — TARGET: CRYP_AES_CCM після FW.2 30B-packet rollout (wire-rev2.1)
   HAL_CRYP_Init(&hcryp);
 }
@@ -367,7 +370,7 @@ static void MX_CRYP_Init(void)
 static void MX_CRYP_Init(void)
 {
   hcryp.Instance = AES;
-  hcryp.Init.DataType    = CRYP_DATATYPE_32B;   // 32-бітний порядок слів
+  hcryp.Init.DataType    = SILKEN_CRYP_DATATYPE; // = 8B: байтопотік, як в OpenSSL на сервері (common/cryp_hal.h)
   hcryp.Init.KeySize     = CRYP_KEYSIZE_128B;    // ARCH.42 — LoRa-сесія за замовчуванням AES-128 (per-Soldier key lookup)
   hcryp.Init.pKey        = aes_key;              // Per-Soldier HKDF-derived 128-bit LoRa key (CIFO cache); during CoAP flush — пересувається на coap_key[8] (AES-256)
   hcryp.Init.Algorithm   = CRYP_AES_ECB;         // ECB transitional — TARGET: CRYP_AES_CCM
@@ -383,8 +386,8 @@ static void MX_CRYP_Init(void)
 | Параметр | Значення | Примітка |
 |----------|----------|---------|
 | `KeySize` | `CRYP_KEYSIZE_128B` | 128-бітний ключ (16 байт, 4 × uint32_t) — ARCH.42 |
-| `DataType` | `CRYP_DATATYPE_32B` | Endianness: 32-бітний порядок байтів |
-| `pKey` | `&aes_key[0]` | RAM-адреса per-device HKDF-derived ключа (завантажується з Protected Flash Sector через `Load_AES_Key()` — 03_06 §2, §Hardcoded AES Key closed via FW.1) |
+| `DataType` | `SILKEN_CRYP_DATATYPE` = `CRYP_DATATYPE_8B` | Байтопотік — ті самі байти, що в OpenSSL (`cryp_hal.h`; до 2026-12-24 — `32B`, §2.1) |
+| `pKey` | Солдат — `bcast_key`, Королева — `aes_key` | Те саме значення кластера: KEYB Солдата й KEYL-слот Королеви (§3.1); session-ключ Солдата живе лише всередині CCM-проходу. Завантаження з Protected Flash — [`03_06 §2`](03_06_Factory_Flashing_and_Key_Provisioning) |
 
 **Параметри ключа (CoAP-режим, тільки Queen, для batch flush + downlink):**
 
@@ -540,7 +543,7 @@ Duty cycle = T_airtime / T_period       (кадр 30B rev2.1, T_air = 226.3 мс
 **Висновок:** перехід з ECB-кадру 16B на CCM 30B (wire-rev2.1) коштує **+61.4 мс airtime (+37 %)** — 164.9 → 226.3 мс; у джоулях це рахує [`02_03 §9.6`](02_03_BQ25570_MPPT_Nano_Power). Зміна key size 256→128 (ARCH.42) airtime **не змінює** взагалі (block size = 128 біт в обох; різниця лише в кількості раундів 14→10). Duty cycle лишається з двопорядковим запасом (вище). **LoRa airtime budget верифіковано: AES-128-CCM 28B (wire-rev2) схвалено founder'ом 2026-06-12**, і поправка моделі 2026-09-11 цього висновку не зачепила — `+2 B` під EMA у rev2.1 і далі коштують нуль, бо 28B і 30B лежать в одному символьному блоці (27..30, таблиця вище). ✅ ⚠️ Числа поза таблицею на цій сторінці стоять у кількох місцях — цей абзац, duty-cycle-блок, примітка airtime вгорі, bullet-и ledger'а про headroom і ціну VPD-байта, символьна квантизація, врізка «Ефірний час — не лише ціна кадру», рядок «Кадр» ⚖️-таблиці §2.5 і «48-символьний блок» у присуді (г) flip-checklist'а, — і ЖОДНЕ з них `--check-canon` не читає. Змінюючи профіль, перечитай усі; гейт стереже лише таблицю.
 
 **Альтернативні рішення (якщо `CRYP_AES_CCM` не підтвердиться при STM32WLE5JC bench-тестуванні):**
-- **AES-128-GCM** — аналогічно CCM, але апаратна підтримка на цій ревізії може відрізнятися (треба перевірити RM0461 §27.4).
+- **AES-128-GCM** — аналогічно CCM; апаратно підтримано тим самим блоком (RM0461 Rev 11 §21.1).
 - **AES-128-CTR + окремий HMAC-SHA256 MIC** — потребує більше коду, але гнучкіше; CTR не вимагає nonce-padding як CCM.
 - **AES-128 CMAC-LoRaWAN-style** — нативний LoRaWAN формат, готовий ecosystem (Helium/Sigfox bridge через ARCH.34).
 - **Збереження ECB + 4-байтний HMAC суфікс** — мінімальні зміни, але без захисту від pattern analysis (не рекомендовано).
@@ -799,7 +802,7 @@ CMD:<ACTION>:<DURATION>:<ACTUATOR_ID>:<IDEMPOTENCY_TOKEN>
 | **Захист** | RDP Level 1/2 — див. §3.3 | Те саме | Те саме |
 | **Ротація** | Hash-Ratchet §3.8 (ротує ЛИШЕ session; активація gated) — [`00_07` — FW.17](00_07_Action_Plan_Tracker) | **re-provision only** (як і KPUB тієї ж сторінки 125; Dual-Key Grace незастосовний — grace підтверджується uplink'ом, якого broadcast-ключ не має) | Re-provision (SEC.3) |
 | **Унікальність** | **Per-device**: HKDF(`PROVISIONING_MASTER_KEY`, salt=`device_uid`, info=`"silken-aes-128-lora-key"`) | **Per-cluster**: HKDF(master, salt=`"cluster:<id>"`, info=`"silken-aes-128-broadcast-key"`) — `HardwareKeyService.derive_broadcast_key` | HKDF(master, salt=`device_uid`, info=`"silken-aes-256-device-key"`) |
-| **Завантаження у RAM** | `Load_AES_Key()` → `aes_key[4]`; у CCM-еру session живе ЛИШЕ в CCM-скоупі (`MX_CRYP_Init_CCM` ставить його явно, Restore повертає амбієнт) | `Load_Broadcast_Key()` → `bcast_key[4]` = амбієнтний ECB-ключ обох ер (з 2026-09-28; доти — лише за гейтом `FW2_CCM_ENABLED`); KEYB-слот порожній → fail-open fallback на KEYL (bench-плата до KEYB-ери, прапорець `bcast_key_is_fallback`) | `Load_CoAP_Key()` → `coap_key[8]` (динамічне re-init для CoAP) |
+| **Завантаження у RAM** | `Load_AES_Key()` → `aes_key[4]`; у CCM-еру session живе ЛИШЕ в CCM-скоупі (`Silken_Ccm_Run` бере його явно, `MX_CRYP_Init` після нього повертає амбієнт) | `Load_Broadcast_Key()` → `bcast_key[4]` = амбієнтний ECB-ключ обох ер (з 2026-09-28; доти — лише за гейтом `FW2_CCM_ENABLED`); KEYB-слот порожній → fail-open fallback на KEYL (bench-плата до KEYB-ери, прапорець `bcast_key_is_fallback`) | `Load_CoAP_Key()` → `coap_key[8]` (динамічне re-init для CoAP) |
 
 > **ECB-ера (сьогодні, до фліпа):** працює односхемна модель — один ключ на все, кластер на спільному значенні (чесність-блок §Hardcoded вище). **З 2026-09-28 цим спільним значенням є KEYB:** Солдат читає KEYB-слот в обох ерах, і амбієнт `MX_CRYP_Init` = `bcast_key` безумовно, тож ECB-телеметрія, downlink і `0x55`/`0x56` їдуть на тому, чим Королева знімає ECB-шар. Двоключовість (session KEYL у CCM-скоупі) вмикається фліпом `FW2_CCM_ENABLED` разом з усім CCM-трактом.
 >
@@ -1325,15 +1328,13 @@ if (!hrng_ok) {
 
 HAL_RNG_DeInit(&hrng);                  // Де-ініціалізація: нульове споживання у сні
 
-hcryp.Init.pInitVect = batch_iv;        // Встановлюємо IV у крипто-модуль
-HAL_CRYP_Init(&hcryp);                  // Оновлюємо конфігурацію CRYP
-
-// IV лягає на свій зсув спільного конверта (розкладка: common/queen_attest.h):
+// IV лягає на свій зсув спільного конверта (розкладка: common/queen_attest.h), і звідти ж
+// його бере прохід: у регістри — словами зі старшим байтом попереду (common/cryp_hal.h).
 memcpy(batch_attest_buffer + QATT_IV_OFFSET, batch_iv, 16);
-HAL_CRYP_Encrypt(&hcryp, (uint32_t*)binary_batch_buffer,
-                 padded_size / 4,
-                 (uint32_t*)(batch_attest_buffer + QATT_CT_OFFSET),
-                 2000);
+Silken_Cbc256_Run(&hcryp, coap_key, 1 /* шифрувати */, batch_attest_buffer + QATT_IV_OFFSET,
+                  (uint32_t*)binary_batch_buffer,
+                  (uint32_t*)(batch_attest_buffer + QATT_CT_OFFSET), padded_size / 4);
+// далі Restore_ECB_Mode(); відмова шифрування → флаш повертається, слоти живі (FW.51)
 ```
 
 **Характеристики IV:**
@@ -1354,14 +1355,8 @@ HAL_CRYP_Encrypt(&hcryp, (uint32_t*)binary_batch_buffer,
 IV надходить від Rails Backend як перші 16 байтів payload:
 
 ```c
-uint32_t cmd_iv[4];
-memcpy(cmd_iv, payload, 16);           // Витягуємо IV з перших 16 байтів
-
-hcryp.Init.Algorithm = CRYP_AES_CBC;
-hcryp.Init.pInitVect = cmd_iv;
-HAL_CRYP_Init(&hcryp);
-
-HAL_CRYP_Decrypt(&hcryp, (uint32_t*)(payload + 16), ...);  // Дешифруємо після IV
+Silken_Cbc256_Run(&hcryp, coap_key, 0 /* розшифрувати */, payload /* IV — перші 16 байт */,
+                  (uint32_t*)(payload + 16), (uint32_t*)cmd_decrypt_buf, aligned / 4);
 ```
 
 ---
@@ -1411,11 +1406,11 @@ RAILS BACKEND
          ▼
 Pull_Mac_Reply_Verify(): тег над [IV][ct] під K_rmac, прив'язаний до m= запиту — чужий → відмова
 Handle_CoAP_Command():
-  1. cmd_iv = payload[0..15]
-  2. hcryp → CBC mode, pInitVect = cmd_iv
-  3. HAL_CRYP_Decrypt(CBC, payload+16, ...)
-  4. Route: CMD:* → Actuator | 0x99 → OTA assembly
-  5. Restore: hcryp → ECB mode, pInitVect = NULL
+  1. IV = payload[0..15]
+  2. Silken_Cbc256_Run: CBC-256, coap_key, IV
+  3. розшифрування payload+16 → cmd_decrypt_buf
+  4. Restore_ECB_Mode(): блок AES назад на LoRa
+  5. Route: CMD:* → Actuator | 0x99 → OTA assembly
 ```
 
 ---
@@ -1461,17 +1456,17 @@ HAL_CRYP_Init(&hcryp);
 
 | Тест | Файл | Покриття |
 |------|------|---------|
-| AES-128 LoRa block encrypt/decrypt round-trip [post-ARCH.42] | `firmware/test/test_encryption.c` | ✅ ECB single-block 128B |
+| AES-128-ECB (LoRa) і AES-256-CBC (CoAP) — NIST SP 800-38A [ARCH.42] | `firmware/test/test_sym_selftest.c` (мок блока AES за RM0461; той самий код — самотест на платі) | ✅ host / 🟡 bench silicon-confirm |
 | AES-256 CoAP batch encrypt + IV prepend [Queen only] | `firmware/test/test_queen_logic.c` | ✅ Часткове |
 | Load_AES_Key() Flash magic guard | `firmware/test/test_soldier_logic.c::test_load_key_unprovisioned_flash_error` | ✅ |
 | Emergency TX format | `firmware/test/test_soldier_logic.c` (`test_panic_*`) | ✅ |
 | HRNG fallback behavior | `firmware/test/test_encryption.c` (`test_coap_fallback_iv_*` — parity з OpenSSL) + `test_queen_logic.c` (`test_hrng_*`) | ✅ |
 | Key hardcoding detection | `app/services/security/weak_key_detector.rb` + boot guard | ✅ Backend |
-| **AES-128-CCM encrypt + MIC verify [FW.2 target]** | `firmware/test/test_ccm.c` (двофазний WL-флоу + B0-валідація + tamper-bank + Phase-4/panic маршалінг e2e) + `test_ccm_selftest.c` (POST) + `spec/services/cryptography/lora_ccm_spec.rb` — KAT-parity з OpenSSL | ✅ host / 🟡 bench silicon-confirm |
+| **AES-128-CCM encrypt + MIC verify [FW.2 target]** | `firmware/test/test_ccm.c` (польовий прохід `Silken_Ccm_Run` на моку блока AES за RM0461 + tamper-bank + Phase-4/panic маршалінг e2e) + `test_ccm_selftest.c` (POST) + `spec/services/cryptography/lora_ccm_spec.rb` — KAT-parity з OpenSSL | ✅ host / 🟡 bench silicon-confirm |
 | **Queen RX-роутинг + 31B CoAP-запис (air+1) [FW.2]** | `firmware/test/test_queen_rx_route.c` (класифікація 16/30/шум, cleartext-DID, golden-звірка запису проти backend-контракту) + fmt-aware CIFO у `test_queen_logic.c` + RX size-guard у `test_soldier_logic.c` | ✅ host |
-| **Двоключова модель [FW.2 (в)]: KEYB-load + key-scoping** | `test_soldier_logic.c` (KEYB provisioned/fallback/wrong-magic/zero-key/magic-value) + `test_ccm.c::test_two_key_scoping_contract` (session у CCM-скоупі ≡ golden-KAT, амбієнт = bcast після Restore, «липкий ключ» ловиться) + `spec/services/hardware_key_service_spec.rb` (derive_broadcast_key: детермінізм, per-cluster ізоляція, domain-sep від KEYL/ключа печатки OTA) + `command_builder_spec.rb` (KEYB-блок Tree, KEYL-broadcast Gateway) | ✅ host |
+| **Двоключова модель [FW.2 (в)]: KEYB-load + key-scoping** | `test_soldier_logic.c` (KEYB provisioned/fallback/wrong-magic/zero-key/magic-value) + `test_ccm.c::test_two_key_scoping_contract` (session у CCM-проході ≡ golden-KAT, «липкий ключ» ловиться, Init лишається без висячих вказівників) + `spec/services/hardware_key_service_spec.rb` (derive_broadcast_key: детермінізм, per-cluster ізоляція, domain-sep від KEYL/ключа печатки OTA) + `command_builder_spec.rb` (KEYB-блок Tree, KEYL-broadcast Gateway) | ✅ host |
 
-**Загальний статус:** host-based тести проходять (`make -C firmware/test`). HRNG fallback, panic-кадр і CCM-флоу покриті host-тестами (рядки вище); відкритою лишається лише кремнієва звірка CCM (`CRYP_AES_CCM` HAL на STM32WLE5 — bench).
+**Загальний статус:** host-based тести проходять (`make -C firmware/test`). HRNG fallback, panic-кадр і CCM-флоу покриті host-тестами (рядки вище); відкритою лишається кремнієва звірка всіх трьох режимів — ECB, CBC і CCM (RUNBOOK 2.1).
 
 ---
 

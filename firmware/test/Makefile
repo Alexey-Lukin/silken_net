@@ -107,8 +107,19 @@ encryption: $(BINDIR)/test_encryption
 seed_derivation: $(BINDIR)/test_seed_derivation
 	@./$(BINDIR)/test_seed_derivation
 
+# [FW.16 · FW.2] Прохід CRYP (cryp_hal.h) лишає блок у режимі й із ключем виклику, а host main.c не
+# компілює — тож текстом: наступний оператор після кожного проходу повертає амбієнтний ECB.
 ccm: $(BINDIR)/test_ccm
 	@./$(BINDIR)/test_ccm
+	@awk 'FNR == 1 { w = ""; o = 0 } \
+	  { c = $$0; sub("//.*", "", c); gsub(/^[ \t]+|[ \t]+$$/, "", c) } \
+	  c == "" || c == "}" { next } \
+	  w != "" && !o { if (c != w) { print "FAIL [FW.16 · FW.2]: після проходу CRYP не одразу " w " — " FILENAME ":" FNR ": " c; bad = 1 } w = "" } \
+	  c ~ /(Silken_Ccm_Run|Dl_Ccm_Open)\(/ { w = "MX_CRYP_Init();"; o = 1; n++ } \
+	  c ~ /Silken_Cbc256_Run\(/ { w = "Restore_ECB_Mode();"; o = 1; n++ } \
+	  o && c ~ /;$$/ { o = 0 } \
+	  END { if (n != 5) { print "FAIL [FW.16 · FW.2]: проходів CRYP у main.c — " n + 0 ", пін знає пʼять (Солдат: аплінк і команда; Королева: конверт, команда, розбір)"; bad = 1 } \
+	        exit bad }' ../soldier/main.c ../queen/main.c
 
 downlink_ccm: $(BINDIR)/test_downlink_ccm
 	@./$(BINDIR)/test_downlink_ccm
@@ -572,15 +583,15 @@ $(BINDIR)/test_seed_derivation: test_seed_derivation.c ../common/lorenz_seed.h .
 	$(CC) $(CFLAGS) $(OPENSSL_CFLAGS) -o $@ test_seed_derivation.c $(OPENSSL_LIBS) -lm
 
 # [FW.2] AES-128-CCM packet roundtrip — links libcrypto for the mock HAL.
-$(BINDIR)/test_ccm: test_ccm.c hal_mock.h ../common/lora_ccm.h ../common/ccm_kat_vectors.h ../common/downlink_ccm.h ../common/fw_report.h ../common/reset_cause.h
-	$(CC) $(CFLAGS) $(OPENSSL_CFLAGS) -o $@ test_ccm.c $(OPENSSL_LIBS)
+$(BINDIR)/test_ccm: test_ccm.c hal_mock.h ../common/cryp_hal.h ../common/lora_ccm.h ../common/ccm_kat_vectors.h ../common/downlink_ccm.h ../common/fw_report.h ../common/reset_cause.h
+	$(CC) $(CFLAGS) -ftrivial-auto-var-init=pattern $(OPENSSL_CFLAGS) -o $@ test_ccm.c $(OPENSSL_LIBS)
 
-# [FW.2] On-target CCM self-test (POST) — host verification via OpenSSL mock.
-$(BINDIR)/test_ccm_selftest: test_ccm_selftest.c hal_mock.h ../common/lora_ccm.h ../common/ccm_selftest.h ../common/ccm_kat_vectors.h ../common/downlink_ccm.h ../common/downlink_ccm_open.h
+# [FW.2] On-target CCM self-test (POST) — host verification на моку блока AES за RM0461.
+$(BINDIR)/test_ccm_selftest: test_ccm_selftest.c hal_mock.h ../common/cryp_hal.h ../common/lora_ccm.h ../common/ccm_selftest.h ../common/ccm_kat_vectors.h ../common/downlink_ccm.h ../common/downlink_ccm_open.h
 	$(CC) $(CFLAGS) $(OPENSSL_CFLAGS) -o $@ test_ccm_selftest.c $(OPENSSL_LIBS)
 
 # [FW.17 · 03_05 §2.5] Downlink-CCM: адресні команди Rails → Солдат (libcrypto-мок).
-$(BINDIR)/test_downlink_ccm: test_downlink_ccm.c hal_mock.h ../common/lora_ccm.h ../common/downlink_ccm.h ../common/downlink_ccm_open.h ../common/ccm_selftest.h ../common/ccm_kat_vectors.h
+$(BINDIR)/test_downlink_ccm: test_downlink_ccm.c hal_mock.h ../common/cryp_hal.h ../common/lora_ccm.h ../common/downlink_ccm.h ../common/downlink_ccm_open.h ../common/ccm_selftest.h ../common/ccm_kat_vectors.h
 	$(CC) $(CFLAGS) $(OPENSSL_CFLAGS) -o $@ test_downlink_ccm.c $(OPENSSL_LIBS)
 
 # [FW.2] Queen RX route + 31B-запис — pure (golden-звірка проти KAT-констант).
@@ -625,8 +636,8 @@ $(BINDIR)/test_helium_mac_smoke: test_helium_mac_smoke.c $(LORAWAN_SRCS) ../quee
 	$(CC) $(CFLAGS) -Wno-unused-parameter -DAES_DEC_PREKEYED $(LORAWAN_INC) -o $@ test_helium_mac_smoke.c $(LORAWAN_SRCS) -lm
 
 # [ARCH.42] On-target ECB/CBC self-test (ARCH.42 transitional paths) —
-# host verification via OpenSSL mock (HAL_MOCK_SYM_ENABLED).
-$(BINDIR)/test_sym_selftest: test_sym_selftest.c hal_mock.h ../common/sym_selftest.h ../common/sym_kat_vectors.h
+# host verification на моку блока AES за RM0461 (HAL_MOCK_SYM_ENABLED).
+$(BINDIR)/test_sym_selftest: test_sym_selftest.c hal_mock.h ../common/cryp_hal.h ../common/lora_ccm.h ../common/sym_selftest.h ../common/sym_kat_vectors.h
 	$(CC) $(CFLAGS) $(OPENSSL_CFLAGS) -o $@ test_sym_selftest.c $(OPENSSL_LIBS)
 
 clean:

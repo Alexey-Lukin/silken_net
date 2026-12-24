@@ -40,7 +40,7 @@ static DlCcmResult Open_Vector_Frame(const CcmDownlinkKatVector *v, const uint8_
                                      uint8_t body[DL_CCM_BODY_MAX], uint32_t *dlfc)
 {
     uint32_t key_w[4];
-    memcpy(key_w, v->key, 16);
+    Silken_Cryp_Words(key_w, v->key, 4u);
     return Dl_Ccm_Open(&hcryp, key_w, frame, Dl_Ccm_Frame_Len(frame[0]),
                        self_did, last_dlfc, body, dlfc);
 }
@@ -175,7 +175,7 @@ static int test_every_region_is_authenticated(void)
     memcpy(frame, v->frame, len);
     frame[0] = 0x9Au; /* 0x9E→знятий 0x9A: команди такої довжини немає */
     uint32_t key_w[4];
-    memcpy(key_w, v->key, 16);
+    Silken_Cryp_Words(key_w, v->key, 4u);
     ASSERT_EQ(Dl_Ccm_Open(&hcryp, key_w, frame, len, v->did, 0u, body, &dlfc), DL_CCM_MALFORMED);
     printf("  test_every_region_is_authenticated                         ✅\n");
     return 0;
@@ -185,7 +185,7 @@ static int test_wrong_key_rejected(void)
 {
     const CcmDownlinkKatVector *v = &CCM_KAT_DOWNLINK[0];
     uint32_t key_w[4];
-    memcpy(key_w, v->key, 16);
+    Silken_Cryp_Words(key_w, v->key, 4u);
     key_w[3] ^= 0x80000000u;
     uint8_t  body[DL_CCM_BODY_MAX];
     uint32_t dlfc = 0;
@@ -201,29 +201,16 @@ static int test_uplink_direction_nonce_does_not_open(void)
 {
     const CcmDownlinkKatVector *v = &CCM_KAT_DOWNLINK[1];
     const uint8_t n = Dl_Ccm_Body_Len(v->frame[0]);
-    uint32_t key_w[4], b0_w[4], aad_w[2] = {0}, pt_w[2] = {0}, ct_w[2] = {0}, tag_w[4];
-    uint8_t  nonce[FW2_CCM_NONCE_LEN];
-    memcpy(key_w, v->key, 16);
+    uint32_t key_w[4];
+    uint8_t  nonce[FW2_CCM_NONCE_LEN], ct[DL_CCM_BODY_MAX], mic[DL_CCM_MIC_LEN];
+    Silken_Cryp_Words(key_w, v->key, 4u);
     Build_CCM_Nonce(v->did, v->dlfc, nonce);
-    Build_CCM_B0_From_Nonce(nonce, n, (uint8_t *)b0_w);
-    memcpy(aad_w, v->frame, DL_CCM_AAD_LEN);
-    memcpy(pt_w, v->body, n);
-    hcryp.Init.KeySize = CRYP_KEYSIZE_128B;
-    hcryp.Init.Algorithm = CRYP_AES_CCM;
-    hcryp.Init.DataType = CRYP_DATATYPE_8B;
-    hcryp.Init.pKey = key_w;
-    hcryp.Init.B0 = b0_w;
-    hcryp.Init.Header = aad_w;
-    hcryp.Init.HeaderSize = DL_CCM_AAD_LEN;
-    hcryp.Init.DataWidthUnit = CRYP_DATAWIDTHUNIT_BYTE;
-    hcryp.Init.HeaderWidthUnit = CRYP_HEADERWIDTHUNIT_BYTE;
-    ASSERT_EQ(HAL_CRYP_Encrypt(&hcryp, pt_w, n, ct_w, 1000), HAL_OK);
-    ASSERT_EQ(HAL_CRYPEx_AESCCM_GenerateAuthTAG(&hcryp, tag_w, 1000), HAL_OK);
+    ASSERT_EQ(Silken_Ccm_Run(&hcryp, key_w, 1, nonce, v->frame, DL_CCM_AAD_LEN, v->body, ct, n, mic), HAL_OK);
 
     uint8_t frame[DL_CCM_FRAME_MAX];
     memcpy(frame, v->frame, DL_CCM_AAD_LEN);
-    memcpy(&frame[DL_CCM_AAD_LEN], ct_w, n);
-    memcpy(&frame[DL_CCM_AAD_LEN + n], tag_w, DL_CCM_MIC_LEN);
+    memcpy(&frame[DL_CCM_AAD_LEN], ct, n);
+    memcpy(&frame[DL_CCM_AAD_LEN + n], mic, DL_CCM_MIC_LEN);
     uint8_t  body[DL_CCM_BODY_MAX];
     uint32_t dlfc = 0;
     ASSERT_EQ(Open_Vector_Frame(v, frame, v->did, v->dlfc - 1u, body, &dlfc), DL_CCM_BAD_MIC);

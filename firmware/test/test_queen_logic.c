@@ -1805,107 +1805,6 @@ TEST(test_hrng_iv_not_tick_based) {
     ASSERT_NE(iv[1], ~tick);
 }
 
-/* ════════════════════════════════════════════════════════════════════
- * 8. ECB RESTORATION TESTS
- * ════════════════════════════════════════════════════════════════════ */
-
-/* Simulate the CRYP state transitions during Flush_Cache_To_Rails */
-static CRYP_HandleTypeDef test_cryp;
-
-static void init_cryp_ecb(void)
-{
-    test_cryp.Init.Algorithm = CRYP_AES_ECB;
-    test_cryp.Init.pInitVect = NULL;
-}
-
-/* Simulates what Flush_Cache_To_Rails does: switches to CBC then back to ECB */
-static void simulate_flush_cryp_transition(void)
-{
-    /* During flush: switch to CBC with IV */
-    static uint32_t batch_iv[4] = {1, 2, 3, 4};
-    test_cryp.Init.Algorithm = CRYP_AES_CBC;
-    test_cryp.Init.pInitVect = batch_iv;
-    HAL_CRYP_Init(&test_cryp);
-
-    /* [FIX] Restore ECB after flush */
-    test_cryp.Init.Algorithm = CRYP_AES_ECB;
-    test_cryp.Init.pInitVect = NULL;
-    HAL_CRYP_Init(&test_cryp);
-}
-
-TEST(test_ecb_restored_after_flush) {
-    init_cryp_ecb();
-    ASSERT_EQ(test_cryp.Init.Algorithm, CRYP_AES_ECB);
-    simulate_flush_cryp_transition();
-    ASSERT_EQ(test_cryp.Init.Algorithm, CRYP_AES_ECB);
-    ASSERT_NULL(test_cryp.Init.pInitVect);
-}
-
-TEST(test_ecb_before_flush_is_ecb) {
-    init_cryp_ecb();
-    ASSERT_EQ(test_cryp.Init.Algorithm, CRYP_AES_ECB);
-}
-
-TEST(test_cbc_during_flush) {
-    init_cryp_ecb();
-    /* Before fix: after switching to CBC, it would stay in CBC */
-    static uint32_t iv[4] = {1, 2, 3, 4};
-    test_cryp.Init.Algorithm = CRYP_AES_CBC;
-    test_cryp.Init.pInitVect = iv;
-    ASSERT_EQ(test_cryp.Init.Algorithm, CRYP_AES_CBC);
-    ASSERT_NOT_NULL(test_cryp.Init.pInitVect);
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * 9. CBC COMMAND DECRYPTION TESTS
- * ════════════════════════════════════════════════════════════════════ */
-
-/* Simulates Handle_CoAP_Command CBC→ECB transition:
- * [СИНХРОНІЗОВАНО з Rails]: Downlink::PendingQueueService serves [IV:16][CBC ciphertext]
- * Queen must switch to CBC for decryption, then restore ECB for LoRa. */
-static void simulate_cmd_cbc_decrypt(void)
-{
-    /* Command arrives: extract IV, switch to CBC */
-    static uint32_t cmd_iv[4] = {0xAA, 0xBB, 0xCC, 0xDD};
-    test_cryp.Init.Algorithm = CRYP_AES_CBC;
-    test_cryp.Init.pInitVect = cmd_iv;
-    HAL_CRYP_Init(&test_cryp);
-
-    /* After decryption: restore ECB for LoRa traffic */
-    test_cryp.Init.Algorithm = CRYP_AES_ECB;
-    test_cryp.Init.pInitVect = NULL;
-    HAL_CRYP_Init(&test_cryp);
-}
-
-TEST(test_cmd_cbc_ecb_restored) {
-    /* ECB must be restored after CBC command decryption */
-    init_cryp_ecb();
-    simulate_cmd_cbc_decrypt();
-    ASSERT_EQ(test_cryp.Init.Algorithm, CRYP_AES_ECB);
-    ASSERT_NULL(test_cryp.Init.pInitVect);
-}
-
-TEST(test_cmd_cbc_during_decrypt) {
-    /* During command decryption, CRYP must be in CBC mode */
-    init_cryp_ecb();
-    static uint32_t cmd_iv[4] = {0x11, 0x22, 0x33, 0x44};
-    test_cryp.Init.Algorithm = CRYP_AES_CBC;
-    test_cryp.Init.pInitVect = cmd_iv;
-    ASSERT_EQ(test_cryp.Init.Algorithm, CRYP_AES_CBC);
-    ASSERT_NOT_NULL(test_cryp.Init.pInitVect);
-}
-
-TEST(test_cmd_cbc_then_flush_cbc_both_restore) {
-    /* Both Handle_CoAP_Command and Flush_Cache_To_Rails use CBC
-     * and both must restore ECB. Simulate both in sequence. */
-    init_cryp_ecb();
-    simulate_cmd_cbc_decrypt();
-    ASSERT_EQ(test_cryp.Init.Algorithm, CRYP_AES_ECB);
-    simulate_flush_cryp_transition();
-    ASSERT_EQ(test_cryp.Init.Algorithm, CRYP_AES_ECB);
-    ASSERT_NULL(test_cryp.Init.pInitVect);
-}
-
 /* [FW.3] Старі FW.9-тести AT-парсера (дзеркало підстрокового пошуку "OK")
  * прибрано разом із реалізацією: модемна розмова тепер — pure-хедери
  * at_engine.h / coap_pdu.h / sim7070_coap.h, покриті test_at_engine.c. */
@@ -3097,9 +2996,6 @@ int main(void)
     RUN(test_rssi_old_truncation_was_wrong);
 
     printf("\n  ECB Restoration:\n");
-    RUN(test_ecb_restored_after_flush);
-    RUN(test_ecb_before_flush_is_ecb);
-    RUN(test_cbc_during_flush);
 
     printf("\n  HRNG IV Generation:\n");
     RUN(test_hrng_iv_all_words_filled);
@@ -3109,9 +3005,6 @@ int main(void)
     RUN(test_hrng_iv_not_tick_based);
 
     printf("\n  CBC Command Decryption:\n");
-    RUN(test_cmd_cbc_ecb_restored);
-    RUN(test_cmd_cbc_during_decrypt);
-    RUN(test_cmd_cbc_then_flush_cbc_both_restore);
 
     /* [FW.3/FW.9] CoAP retry: per-attempt conversation-fail — у test_at_engine.c;
        fail→retry→no-loss — test_fw51_* нижче (COAP_MAX_RETRIES — main.c #define) */

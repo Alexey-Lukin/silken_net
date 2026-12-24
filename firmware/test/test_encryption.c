@@ -6,20 +6,17 @@
  *   - ECB mode for LoRa packet decryption (Soldier → Queen)
  *   - CBC mode for batch encryption (Queen → Rails CoAP uplink)
  *   - CBC mode for command decryption (Rails CoAP downlink → Queen)
- *   - ECB restoration after every CBC operation (FW.16)
+ *     (сам CBC — Silken_Cbc256_Run, його судить sym_selftest; що після нього Королева
+ *     повертає ECB, стереже текстовий пін `make ccm`)
  *   - Error recovery path: RCC reset + retry on HAL_CRYP_Init failure
  *
  * Build: make -C firmware/test encryption
  *
  * Coverage:
  *   - ECB/CBC mode switching correctness
- *   - ECB restore after Flush_Cache_To_Rails (CBC encrypt)
- *   - ECB restore after Handle_CoAP_Command (CBC decrypt)
- *   - ECB restore on error path (aligned > CMD_DECRYPT_BUF_SIZE)
  *   - HAL_CRYP_Init failure → RCC reset → retry → NVIC_SystemReset
  *   - IV handling (NULL for ECB, non-NULL for CBC)
  *   - Key preservation across mode switches
- *   - Sequential CBC→ECB→CBC→ECB transitions
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,11 +27,6 @@
 #include "../queen/coap_iv.h"  /* [HRNG-IV] real fallback-IV derivation under test */
 #include <openssl/hmac.h>      /* [SEC.12] independent HMAC oracle for the keyed IV */
 #include <openssl/evp.h>
-
-/* ══════════════════════════════════════════════════════════════════
- * CONSTANTS (from queen/main.c)
- * ══════════════════════════════════════════════════════════════════ */
-#define CMD_DECRYPT_BUF_SIZE  544
 
 /* ══════════════════════════════════════════════════════════════════
  * MOCK STATE for HAL_CRYP_Init failure simulation
@@ -126,7 +118,7 @@ static void Init_CRYP_ECB(void)
 
     test_cryp.Init.Algorithm = CRYP_AES_ECB;
     test_cryp.Init.KeySize = CRYP_KEYSIZE_128B;  /* ARCH.42 LoRa AES-128 */
-    test_cryp.Init.DataType = CRYP_DATATYPE_32B;
+    test_cryp.Init.DataType = CRYP_DATATYPE_8B;
     test_cryp.Init.pKey = test_aes_key;
     test_cryp.Init.pInitVect = NULL;
     HAL_CRYP_Init(&test_cryp);
@@ -152,46 +144,6 @@ static void Restore_ECB_Mode_Testable(
             nvic_reset();
         }
     }
-}
-
-/* Simulate Flush_Cache_To_Rails CBC→ECB transition */
-static void Simulate_Flush_CBC_Then_ECB(CRYP_HandleTypeDef *hcryp)
-{
-    /* Switch to CBC for batch encryption */
-    uint32_t batch_iv[4] = {0x11111111, 0x22222222, 0x33333333, 0x44444444};
-    hcryp->Init.Algorithm = CRYP_AES_CBC;
-    hcryp->Init.pInitVect = batch_iv;
-    HAL_CRYP_Init(hcryp);
-
-    /* Encrypt data (mock just copies) */
-    uint32_t plain[4] = {0xAA, 0xBB, 0xCC, 0xDD};
-    uint32_t cipher[4];
-    HAL_CRYP_Encrypt(hcryp, plain, 4, cipher, 2000);
-
-    /* Restore ECB */
-    Restore_ECB_Mode_Testable(hcryp, Mock_HAL_CRYP_Init,
-        Mock_RCC_CRYP_FORCE_RESET, Mock_RCC_CRYP_RELEASE_RESET,
-        Mock_NVIC_SystemReset);
-}
-
-/* Simulate Handle_CoAP_Command CBC→ECB transition */
-static void Simulate_CoAP_Command_CBC_Then_ECB(CRYP_HandleTypeDef *hcryp)
-{
-    /* Switch to CBC for command decryption */
-    uint32_t cmd_iv[4] = {0x55555555, 0x66666666, 0x77777777, 0x88888888};
-    hcryp->Init.Algorithm = CRYP_AES_CBC;
-    hcryp->Init.pInitVect = cmd_iv;
-    HAL_CRYP_Init(hcryp);
-
-    /* Decrypt data (mock just copies) */
-    uint32_t cipher[4] = {0xEE, 0xFF, 0x00, 0x11};
-    uint32_t plain[4];
-    HAL_CRYP_Decrypt(hcryp, cipher, 4, plain, 2000);
-
-    /* Restore ECB */
-    Restore_ECB_Mode_Testable(hcryp, Mock_HAL_CRYP_Init,
-        Mock_RCC_CRYP_FORCE_RESET, Mock_RCC_CRYP_RELEASE_RESET,
-        Mock_NVIC_SystemReset);
 }
 
 /* ══════════════════════════════════════════════════════════════════
@@ -280,59 +232,6 @@ TEST(test_key_preserved_across_mode_switch)
 }
 
 /* ══════════════════════════════════════════════════════════════════
- * 2. ECB RESTORE AFTER FLUSH (Flush_Cache_To_Rails)
- * ══════════════════════════════════════════════════════════════════ */
-
-TEST(test_ecb_restored_after_flush_simulation)
-{
-    Init_CRYP_ECB();
-    reset_crypto_mocks();
-
-    Simulate_Flush_CBC_Then_ECB(&test_cryp);
-
-    ASSERT_EQ(test_cryp.Init.Algorithm, CRYP_AES_ECB);
-    ASSERT_NULL(test_cryp.Init.pInitVect);
-    ASSERT_EQ(mock_rcc_reset_called, 0); /* No error recovery needed */
-}
-
-TEST(test_ecb_restored_after_coap_command_simulation)
-{
-    Init_CRYP_ECB();
-    reset_crypto_mocks();
-
-    Simulate_CoAP_Command_CBC_Then_ECB(&test_cryp);
-
-    ASSERT_EQ(test_cryp.Init.Algorithm, CRYP_AES_ECB);
-    ASSERT_NULL(test_cryp.Init.pInitVect);
-}
-
-TEST(test_sequential_flush_then_command_both_restore)
-{
-    Init_CRYP_ECB();
-    reset_crypto_mocks();
-
-    /* First: Flush (CBC encrypt → ECB restore) */
-    Simulate_Flush_CBC_Then_ECB(&test_cryp);
-    ASSERT_EQ(test_cryp.Init.Algorithm, CRYP_AES_ECB);
-
-    /* Second: CoAP Command (CBC decrypt → ECB restore) */
-    Simulate_CoAP_Command_CBC_Then_ECB(&test_cryp);
-    ASSERT_EQ(test_cryp.Init.Algorithm, CRYP_AES_ECB);
-}
-
-TEST(test_multiple_consecutive_flushes)
-{
-    Init_CRYP_ECB();
-    reset_crypto_mocks();
-
-    for (int i = 0; i < 5; i++) {
-        Simulate_Flush_CBC_Then_ECB(&test_cryp);
-        ASSERT_EQ(test_cryp.Init.Algorithm, CRYP_AES_ECB);
-        ASSERT_NULL(test_cryp.Init.pInitVect);
-    }
-}
-
-/* ══════════════════════════════════════════════════════════════════
  * 3. ERROR RECOVERY TESTS (FW.16)
  * ══════════════════════════════════════════════════════════════════ */
 
@@ -391,29 +290,6 @@ TEST(test_ecb_restore_both_fail_nvic_system_reset)
     ASSERT_EQ(mock_rcc_reset_called, 1);   /* RCC reset attempted */
     ASSERT_EQ(mock_nvic_reset_called, 1);  /* System reset triggered */
     ASSERT_EQ(mock_cryp_init_call_count, 2); /* Called twice */
-}
-
-/* ══════════════════════════════════════════════════════════════════
- * 4. ERROR PATH ECB RESTORE (Handle_CoAP_Command overflow)
- * ══════════════════════════════════════════════════════════════════ */
-
-TEST(test_error_path_ecb_restore_on_overflow)
-{
-    /* When aligned > CMD_DECRYPT_BUF_SIZE, the function must restore ECB
-     * before returning. This tests that error path. */
-    Init_CRYP_ECB();
-    reset_crypto_mocks();
-
-    /* Switch to CBC as Handle_CoAP_Command would */
-    test_cryp.Init.Algorithm = CRYP_AES_CBC;
-
-    /* Simulate overflow detection → early exit → must restore ECB */
-    Restore_ECB_Mode_Testable(&test_cryp, Mock_HAL_CRYP_Init,
-        Mock_RCC_CRYP_FORCE_RESET, Mock_RCC_CRYP_RELEASE_RESET,
-        Mock_NVIC_SystemReset);
-
-    ASSERT_EQ(test_cryp.Init.Algorithm, CRYP_AES_ECB);
-    ASSERT_NULL(test_cryp.Init.pInitVect);
 }
 
 /* ══════════════════════════════════════════════════════════════════
@@ -516,7 +392,7 @@ TEST(test_load_key_then_cryp_init_uses_flash_key)
     /* Simulate MX_CRYP_Init (same as in firmware) */
     test_cryp.Init.Algorithm = CRYP_AES_ECB;
     test_cryp.Init.KeySize = CRYP_KEYSIZE_128B;  /* ARCH.42 LoRa AES-128 */
-    test_cryp.Init.DataType = CRYP_DATATYPE_32B;
+    test_cryp.Init.DataType = CRYP_DATATYPE_8B;
     test_cryp.Init.pKey = test_aes_key;
     HAL_CRYP_Init(&test_cryp);
 
@@ -667,19 +543,10 @@ int main(void)
     RUN(test_ecb_restore_clears_iv);
     RUN(test_key_preserved_across_mode_switch);
 
-    printf("\n  ECB Restore After Flush/Command:\n");
-    RUN(test_ecb_restored_after_flush_simulation);
-    RUN(test_ecb_restored_after_coap_command_simulation);
-    RUN(test_sequential_flush_then_command_both_restore);
-    RUN(test_multiple_consecutive_flushes);
-
     printf("\n  Error Recovery (FW.16):\n");
     RUN(test_ecb_restore_first_init_success);
     RUN(test_ecb_restore_first_fail_rcc_reset_then_success);
     RUN(test_ecb_restore_both_fail_nvic_system_reset);
-
-    printf("\n  Error Path ECB Restore:\n");
-    RUN(test_error_path_ecb_restore_on_overflow);
 
     printf("\n  IV Handling:\n");
     RUN(test_ecb_mode_iv_is_null);

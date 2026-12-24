@@ -2,17 +2,17 @@
 /*
  * test_sym_selftest.c — Host verification of the on-target ECB/CBC self-test.
  *
- * [ARCH.42] Builds `firmware/common/sym_selftest.h` against the
- * OpenSSL-backed mock HAL (HAL_MOCK_SYM_ENABLED) and asserts the NIST
- * SP 800-38A KATs pass. This proves the self-test LOGIC + baked vectors, so
- * a bench FAIL on STM32WLE5JC unambiguously points at the CRYP config
- * (DataType/endianness — DATATYPE_32B word-swap class) or silicon, not the
- * test. A bench PASS = «кремній == OpenSSL == backend» для ECB LoRa та
- * CBC CoAP транзитних шляхів ARCH.42.
+ * [ARCH.42] Builds `firmware/common/sym_selftest.h` against a mock that computes what
+ * RM0461 says the AES block computes from the same Init words (hal_mock.h) and asserts the
+ * NIST SP 800-38A KATs pass. DataType стоїть той, що його ставить MX_CRYP_Init обох
+ * прошивок, — SILKEN_CRYP_DATATYPE. A bench PASS = «кремній == OpenSSL == backend» для ECB
+ * LoRa та CBC CoAP; a bench FAIL after a green host run — our call, the HAL or the silicon
+ * (RUNBOOK 2.1): the mock is our reading of RM0461.
  *
  * Build & run:  make -C firmware/test sym_selftest
  */
 #define HAL_MOCK_SYM_ENABLED
+#define HAL_MOCK_CCM_ENABLED   /* cryp_hal.h несе й CCM-прохід */
 
 #include "hal_mock.h"
 #include "../common/sym_selftest.h"
@@ -28,13 +28,26 @@ static void report(const char *name, int pass) {
 
 int main(void) {
     printf("════════════════════════════════════════════════════════════════════\n");
-    printf("  [ARCH.42] ECB/CBC on-target self-test — host (OpenSSL mock)\n");
+    printf("  [ARCH.42] ECB/CBC on-target self-test — host (AES за RM0461)\n");
     printf("════════════════════════════════════════════════════════════════════\n");
 
+    hcryp.Init.DataType = SILKEN_CRYP_DATATYPE;   /* як MX_CRYP_Init обох прошивок */
     int failed = Sym_Run_Self_Test(&hcryp, report);
+
+    /* CBC-прохід не вірить чужій конфігурації, не лишає вказівника на свій стек і не віддає
+     * HAL_OK зі слідом тайм-ауту в ErrorCode (саме так HAL мовчить про мертвий блок). */
+    uint32_t key_w[8], pt_w[4], ct_w[4];
+    Silken_Cryp_Words(key_w, SYM_CBC256_KEY, 8u);
+    memcpy(pt_w, SYM_CBC256_PT, 16);
+    hcryp.Init.DataType = CRYP_DATATYPE_32B;
+    report("hygiene: own DataType, no dangling IV",
+           Silken_Cbc256_Run(&hcryp, key_w, 1, SYM_CBC256_IV, pt_w, ct_w, 4u) == HAL_OK &&
+           memcmp(ct_w, SYM_CBC256_CT, 16) == 0 && hcryp.Init.pInitVect == NULL);
+    hcryp.ErrorCode = 0x10u;
+    report("verdict: ErrorCode after HAL_OK is an error", Silken_Cryp_Verdict(&hcryp, HAL_OK) == HAL_ERROR);
 
     printf("════════════════════════════════════════════════════════════════════\n");
     printf("SYM KAT vectors failed: %d\n", failed);
-    /* On host the mock IS OpenSSL → MUST be 0; non-zero = vector/logic bug. */
+    /* Non-zero on host = a vector, logic or byte-order bug of ours — not silicon. */
     return (failed == 0 && !g_any_fail) ? 0 : 1;
 }

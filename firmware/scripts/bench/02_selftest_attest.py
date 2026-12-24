@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """02_selftest_attest.py — [bench] атестація кремнію: крипто (FW.2 CCM + sym KAT) і BME280 (HW.32).
 
-Host-сторона selftest'ів уже доведена (test_ccm_selftest/test_sym_selftest:
-логіка + KAT-вектори коректні) — PASS на платі означає «кремній ≡ OpenSSL»,
-FAIL однозначно вказує на HAL/кремній.
+Host-сторона (test_ccm_selftest/test_sym_selftest) ганяє ті самі вектори на моку блока AES
+за RM0461. PASS на платі означає «кремній ≡ OpenSSL»; FAIL за зеленого host — не той .elf,
+наше звернення до CRYP, HAL або кремній, у такому порядку перевірки (RUNBOOK 2.1).
 
 Шлях звіту — той, що має прошивка: POST у `firmware/soldier/main.c`
 (`#if defined(CCM_SELFTEST)`) кладе результат у два глобали,
@@ -112,7 +112,7 @@ def verdict(values: dict[str, int]) -> tuple[int, str]:
         return 3, "POST не виконувався — startup відпрацював, а до POST у main() плата не дійшла"
     failed = {k: v for k, v in values.items() if v != 0}
     if failed:
-        return 1, f"FAIL: {failed} — HAL/endianness/errata, CCM не вмикати"
+        return 1, f"FAIL: {failed} — CCM не вмикати; де шукати — RUNBOOK 2.1"
     return 0, "PASS: кремній ≡ OpenSSL ≡ backend за обома наборами KAT"
 
 

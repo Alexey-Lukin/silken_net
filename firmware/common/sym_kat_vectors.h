@@ -2,11 +2,9 @@
 /*
  * sym_kat_vectors.h — NIST SP 800-38A Known-Answer вектори для ECB/CBC POST.
  *
- * [ARCH.42] Транзитні шляхи ARCH.42 (AES-128-ECB LoRa та AES-256-CBC
- * CoAP) досі не мали жодного KAT — а саме вони чутливі до DataType/endianness
- * конфігурації CRYP (CRYP_DATATYPE_32B + little-endian word-load дає
- * per-word byte-reversal відносно байтового потоку, який очікує OpenSSL на
- * бекенді). CCM мав ccm_kat_vectors.h; цей файл закриває решту.
+ * [ARCH.42] Еталон для транзитних шляхів — AES-128-ECB (LoRa) і AES-256-CBC (CoAP):
+ * їх бекенд розшифровує OpenSSL-ом, тож кремній мусить дати ті самі байти. CCM має свої
+ * (ccm_kat_vectors.h). Як ці байти лягають у регістри — cryp_hal.h.
  *
  * Вектори — дослівно з NIST SP 800-38A (вічні константи):
  *   F.1.1 ECB-AES128.Encrypt, block #1

@@ -37,11 +37,11 @@ typedef struct {
         int KeySize;
         uint32_t* pKey;
         int Algorithm;
-        uint32_t* pInitVect;  /* ECB/CBC IV. Для CCM НЕ використовується — WL бере нонс із B0. */
+        uint32_t* pInitVect;  /* CBC IV. Для CCM НЕ використовується — WL бере нонс із B0. */
         /* [FW.2 / ARCH.42] CCM-поля — ДЗЕРКАЛО справжнього WL CRYP_ConfigTypeDef
-         * (stm32wlxx_hal_cryp.h): B0 = форматований 16B-блок (flags‖nonce‖Q,
-         * будує lora_ccm.h::Build_CCM_B0 — мок його ВАЛІДУЄ, не пропускає),
-         * Header/HeaderSize = AAD, width-unit'и = семантика Size-параметрів.
+         * (stm32wlxx_hal_cryp.h): B0 = форматований 16B-блок, Header/HeaderSize = блок B1
+         * (довжина AAD + AAD), width-unit'и = семантика Size-параметрів. Як ці слова читає
+         * залізо — блок «AES за RM0461» нижче.
          * WL-флоу двофазний: HAL_CRYP_Encrypt/Decrypt (payload) →
          * HAL_CRYPEx_AESCCM_GenerateAuthTAG (тег окремо); AESCCM_Encrypt/
          * Decrypt як у F4/F7/L4 у WL-HAL НЕ ІСНУЮТЬ. */
@@ -51,12 +51,18 @@ typedef struct {
         uint32_t DataWidthUnit;
         uint32_t HeaderWidthUnit;
     } Init;
+    /* Регістр CR: режим, розмір ключа й тип даних блок бере ЗВІДСИ, а не з Init, — їх защіпає
+     * лише HAL_CRYP_Init. Пропущений Init на платі дає байти минулого режиму, і тут теж. */
+    struct { int DataType, KeySize, Algorithm; } CR;
+    uint32_t ErrorCode;
 } CRYP_HandleTypeDef;
 
 /* ── Constants ─────────────────────────────────────────────────────── */
 #define RNG             ((void*)0x58001000UL) /* RNG peripheral base (mock) */
 #define CRYP_DATATYPE_32B   0
-#define CRYP_DATATYPE_8B    2   /* байтопотік без word-swap — CCM-контекст (lora_ccm.h) */
+#define CRYP_DATATYPE_8B    2   /* байтопотік — тип усіх наших режимів (cryp_hal.h) */
+#define HAL_CRYP_ERROR_NONE 0u
+#define __HAL_CRYP_DISABLE(h) ((void)(h))
 #define CRYP_KEYSIZE_256B   1   /* CoAP-канал AES-256 (Queen↔Rails) */
 #define CRYP_KEYSIZE_128B   2   /* LoRa-канал AES-128 (Soldier↔Queen) — post-ARCH.42 Variant B */
 #define CRYP_AES_ECB        0
@@ -106,7 +112,13 @@ static inline void MX_RNG_Init(void) {}
 static inline void MX_RTC_Init(void) {}
 static inline void MX_SUBGHZ_Init(void) {}
 static inline void MX_USART1_UART_Init(void) {}
-static inline int  HAL_CRYP_Init(CRYP_HandleTypeDef *h) { (void)h; return HAL_OK; }
+static inline int  HAL_CRYP_Init(CRYP_HandleTypeDef *h) {
+    h->CR.DataType  = h->Init.DataType;
+    h->CR.KeySize   = h->Init.KeySize;
+    h->CR.Algorithm = h->Init.Algorithm;
+    h->ErrorCode    = HAL_CRYP_ERROR_NONE;
+    return HAL_OK;
+}
 static inline int  HAL_RNG_Init(RNG_HandleTypeDef *h) { (void)h; return HAL_OK; }
 static inline int  HAL_RNG_DeInit(RNG_HandleTypeDef *h) { (void)h; return HAL_OK; }
 
@@ -154,133 +166,160 @@ static inline int HAL_ADC_PollForConversion(ADC_HandleTypeDef *h, uint32_t t) { 
 static inline uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef *h) { (void)h; return 3000; }
 static inline void HAL_ADCEx_Calibration_Start(ADC_HandleTypeDef *h) { (void)h; }
 
-/* ── [FW.2] AES-128-CCM мок: WL-true ДВОФАЗНИЙ флоу через OpenSSL EVP ──
+/* ── [FW.2 · ARCH.42] AES за RM0461 ─────────────────────────────────────
  *
- * Дзеркалить справжній STM32WLxx HAL (НЕ F4/F7-стиль AESCCM_Encrypt —
- * його у WL нема): payload-фаза HAL_CRYP_Encrypt/Decrypt(CCM) + окрема
- * тег-фаза HAL_CRYPEx_AESCCM_GenerateAuthTAG. На decrypt тег НЕ
- * звіряється моком — як і кремній, він лише віддає ОБЧИСЛЕНИЙ тег, а
- * порівняння (константним часом) робить викликач (Fw2_Ccm_Tag_Equal).
+ * Мок рахує те, що за RM0461 порахує блок із тими самими словами в Init, а не те, чого
+ * хотів викликач (кремнію це не атестує — він наш). Правила — RM0461 розділ 21, шапка вендорського stm32wlxx_hal_cryp.c і
+ * приклади ST (перелік — common/cryp_hal.h):
+ *   · ключ, IV і B0 — слова ЯК ЧИСЛА, старший байт перший: перестановка DATATYPE
+ *     регістрів KEYR/IVR не зачіпає;
+ *   · дані й AAD — за DATATYPE (8B — байтопотік; 32B на LE — кожне слово навпаки);
+ *   · AAD — рівно Init.Header: довжини (блок B1) HAL не додає;
+ *   · хвіст останнього слова відкритого тексту йде в MIC як є: HAL його не маскує.
+ * Криве звернення тут не HAL_ERROR, а байти, що не зійдуться з OpenSSL, — рівно як на
+ * платі. ⚠️ До 2026-12-24 мок передавав OpenSSL готові нонс, AAD і ключ, тож чотири
+ * хиби звернення до CRYP були зелені в кожному тесті й червоніли б лише на стенді.
  *
- * B0 тут ВАЛІДУЄТЬСЯ проти lora_ccm.h::Build_CCM_B0 (flags 0x5A, Q =
- * Size) — старий мок його пропускав і TODO висів до bench; тепер
- * байт-ряд B0 доведений host-тестами, bench лишає тільки silicon.
- *
- * Decrypt-емуляція без сирої AES: CTR-симетрія CCM — EVP-*encrypt*
- * шифротексту тим самим нонсом повертає plaintext (C=P⊕S ⇒ P=C⊕S);
- * тег того проходу хибний (рахований над ct-як-pt), тому другий
- * encrypt-прохід над відновленим pt дає чесний tag(pt) для тег-фази.
- *
- * Enable per-test: #define HAL_MOCK_CCM_ENABLED ДО включення hal_mock.h;
- * бінарник лінкує -lcrypto. */
-#ifdef HAL_MOCK_CCM_ENABLED
+ * Enable per-test: #define HAL_MOCK_CCM_ENABLED / HAL_MOCK_SYM_ENABLED ДО включення
+ * hal_mock.h; бінарник лінкує -lcrypto. */
+#if defined(HAL_MOCK_CCM_ENABLED) || defined(HAL_MOCK_SYM_ENABLED)
 #include <openssl/evp.h>
 
-#define CCM_MOCK_NONCE_LEN  12
-#define CCM_MOCK_TAG_LEN    8
-#define CCM_MOCK_MAX_PAYLOAD 64
-
-static uint8_t _ccm_mock_tag[CCM_MOCK_TAG_LEN];
-static int     _ccm_mock_tag_valid = 0;
-
-/* B0-привратник: flags/Q мусять збігатися з Build_CCM_B0, нонс — назовні. */
-static inline int _ccm_mock_parse_b0(const CRYP_HandleTypeDef *h, uint16_t size_bytes,
-                                     uint8_t nonce_out[CCM_MOCK_NONCE_LEN]) {
-    const uint8_t *b0 = (const uint8_t *)h->Init.B0;
-    if (!b0) return 0;
-    if (b0[0] != 0x5Au) return 0;  /* FW2_CCM_B0_FLAGS: Adata=1, t=8, q=3 */
-    if (b0[13] != 0x00u) return 0;
-    if ((uint16_t)(((uint16_t)b0[14] << 8) | b0[15]) != size_bytes) return 0;
-    memcpy(nonce_out, &b0[1], CCM_MOCK_NONCE_LEN);
-    return 1;
+/* Слова → байти так, як їх бере регістр: старший байт числа — перший. */
+static inline void _cryp_mock_reg_bytes(uint8_t *bytes, const uint32_t *words, int n_words) {
+    for (int i = 0; i < n_words; i++) {
+        bytes[4 * i]     = (uint8_t)(words[i] >> 24);
+        bytes[4 * i + 1] = (uint8_t)(words[i] >> 16);
+        bytes[4 * i + 2] = (uint8_t)(words[i] >> 8);
+        bytes[4 * i + 3] = (uint8_t)(words[i]);
+    }
 }
 
-/* Один EVP-CCM-encrypt прохід: out=шифропотік(in), tag_out=tag(in). */
-static inline int _ccm_mock_evp_pass(const CRYP_HandleTypeDef *h,
-                                     const uint8_t *nonce,
-                                     const uint8_t *in, uint16_t size_bytes,
-                                     uint8_t *out, uint8_t tag_out[CCM_MOCK_TAG_LEN]) {
+/* Слово, яке викликач поклав у DINR (або забере з DOUTR), ⟷ байти блока AES. */
+static inline uint32_t _cryp_mock_data_word(const CRYP_HandleTypeDef *h, uint32_t w) {
+    uint32_t rev = (w >> 24) | ((w >> 8) & 0xFF00u) | ((w << 8) & 0xFF0000u) | (w << 24);
+    return h->CR.DataType == CRYP_DATATYPE_8B ? rev : w;
+}
+
+static inline int _cryp_mock_key_len(const CRYP_HandleTypeDef *h) {
+    return h->CR.KeySize == CRYP_KEYSIZE_256B ? 32 : 16;
+}
+#endif
+
+#ifdef HAL_MOCK_CCM_ENABLED
+#define CCM_MOCK_MAX_WORDS 16u
+
+static uint32_t _ccm_mock_tag[4];
+static int      _ccm_mock_tag_valid = 0;
+
+/* Один блок AES-ECB шифруванням — єдине, що бере з OpenSSL уся арифметика CCM нижче. */
+static inline int _ccm_mock_block(const CRYP_HandleTypeDef *h, const uint8_t in[16], uint8_t out[16]) {
+    uint8_t key[32];
+    int len = 0;
+    _cryp_mock_reg_bytes(key, h->Init.pKey, _cryp_mock_key_len(h) / 4);
     EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
     if (!ctx) return 0;
-    int ok = 1, len = 0, final_len = 0;
-    ok &= EVP_EncryptInit_ex(ctx, EVP_aes_128_ccm(), NULL, NULL, NULL);
-    ok &= EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_CCM_SET_IVLEN, CCM_MOCK_NONCE_LEN, NULL);
-    ok &= EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_CCM_SET_TAG, CCM_MOCK_TAG_LEN, NULL);
-    ok &= EVP_EncryptInit_ex(ctx, NULL, NULL,
-                             (const unsigned char *)h->Init.pKey, nonce);
-    ok &= EVP_EncryptUpdate(ctx, NULL, &len, NULL, (int)size_bytes);
-    if (h->Init.Header && h->Init.HeaderSize > 0) {
-        ok &= EVP_EncryptUpdate(ctx, NULL, &len,
-                                (const unsigned char *)h->Init.Header,
-                                (int)h->Init.HeaderSize);
-    }
-    ok &= EVP_EncryptUpdate(ctx, out, &len, in, (int)size_bytes);
-    ok &= EVP_EncryptFinal_ex(ctx, out + len, &final_len);
-    ok &= EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_CCM_GET_TAG, CCM_MOCK_TAG_LEN, tag_out);
+    int ok = EVP_EncryptInit_ex(ctx, _cryp_mock_key_len(h) == 32 ? EVP_aes_256_ecb() : EVP_aes_128_ecb(),
+                                NULL, key, NULL);
+    EVP_CIPHER_CTX_set_padding(ctx, 0);
+    ok &= EVP_EncryptUpdate(ctx, out, &len, in, 16);
     EVP_CIPHER_CTX_free(ctx);
-    return ok;
+    return ok && len == 16;
 }
 
-/* Payload-фаза (спільна для encrypt/decrypt). Size — у БАЙТАХ:
- * контракт lora_ccm.h вимагає DataWidthUnit=BYTE + HeaderWidthUnit=BYTE
- * (мок фейлить інакше — ловить неправильно зібраний Init до bench). */
+static inline int _ccm_mock_mac(const CRYP_HandleTypeDef *h, uint8_t x[16], const uint8_t block[16]) {
+    uint8_t t[16];
+    for (int i = 0; i < 16; i++) t[i] = x[i] ^ block[i];
+    return _ccm_mock_block(h, t, x);
+}
+
+/* Payload-фаза: Init (B0 з IVR) → Header (DINR) → Payload (DINR/DOUTR), як CRYP_AESCCM_Process. */
 static inline int _ccm_mock_payload(CRYP_HandleTypeDef *h, int encrypt,
                                     uint32_t *in, uint16_t size_bytes, uint32_t *out) {
-    uint8_t nonce[CCM_MOCK_NONCE_LEN];
-    /* Будь-яка спроба payload-фази інвалідовує стешований тег ДО привратників —
-     * інакше провалений виклик лишав би живим тег ПОПЕРЕДНЬОЇ операції і
-     * GenerateAuthTAG віддавав би сталу істину (кремній так не милосердний). */
+    uint8_t b0[16], x[16], ctr[16], ks[16], blk[16], res[16];
+    /* Будь-яка спроба інвалідовує тег ПОПЕРЕДНЬОЇ операції ДО перевірок — інакше
+     * провалений виклик лишав би його живим. */
     _ccm_mock_tag_valid = 0;
-    if (!h || !in || !out) return HAL_ERROR;
-    if (h->Init.KeySize != CRYP_KEYSIZE_128B) return HAL_ERROR;
+    if (!h || !in || !out || !h->Init.B0 || !h->Init.pKey) return HAL_ERROR;
+    /* Байтові Size — контракт усіх наших викликів; у словах HAL читав би поза буфером. */
     if (h->Init.DataWidthUnit != CRYP_DATAWIDTHUNIT_BYTE) return HAL_ERROR;
     if (h->Init.HeaderWidthUnit != CRYP_HEADERWIDTHUNIT_BYTE) return HAL_ERROR;
-    if (size_bytes > CCM_MOCK_MAX_PAYLOAD) return HAL_ERROR;
-    if (!_ccm_mock_parse_b0(h, size_bytes, nonce)) return HAL_ERROR;
+    if (size_bytes == 0 || size_bytes > 4u * CCM_MOCK_MAX_WORDS) return HAL_ERROR;
+    if (h->Init.HeaderSize > 4u * CCM_MOCK_MAX_WORDS) return HAL_ERROR;
 
-    if (encrypt) {
-        if (!_ccm_mock_evp_pass(h, nonce, (const uint8_t *)in, size_bytes,
-                                (uint8_t *)out, _ccm_mock_tag)) return HAL_ERROR;
-    } else {
-        uint8_t scratch_tag[CCM_MOCK_TAG_LEN];
-        uint8_t ct_scratch[CCM_MOCK_MAX_PAYLOAD];
-        /* CTR-симетрія: encrypt(ct) → pt; тег цього проходу — сміття. */
-        if (!_ccm_mock_evp_pass(h, nonce, (const uint8_t *)in, size_bytes,
-                                (uint8_t *)out, scratch_tag)) return HAL_ERROR;
-        /* Другий прохід над відновленим pt → чесний tag(pt) для тег-фази. */
-        if (!_ccm_mock_evp_pass(h, nonce, (const uint8_t *)out, size_bytes,
-                                ct_scratch, _ccm_mock_tag)) return HAL_ERROR;
+    _cryp_mock_reg_bytes(b0, h->Init.B0, 4);
+    if (!_ccm_mock_block(h, b0, x)) return HAL_ERROR;
+    const int q = (b0[0] & 7) + 1;              /* ширина лічильника = q із прапорців B0 */
+    memcpy(ctr, b0, 16);
+    ctr[0] = b0[0] & 7u;
+    memset(&ctr[16 - q], 0, (size_t)q);
+
+    for (uint32_t off = 0; off < h->Init.HeaderSize; off += 16u) {
+        uint32_t w[4] = {0};
+        for (uint32_t i = 0; i < 4u && off + 4u * i < h->Init.HeaderSize; i++) {
+            uint32_t v = h->Init.Header[off / 4u + i];
+            uint32_t left = h->Init.HeaderSize - (off + 4u * i);
+            if (left < 4u) v &= (1u << (8u * left)) - 1u;   /* маска HAL для DATATYPE_8B */
+            w[i] = _cryp_mock_data_word(h, v);
+        }
+        _cryp_mock_reg_bytes(blk, w, 4);
+        if (!_ccm_mock_mac(h, x, blk)) return HAL_ERROR;
+    }
+
+    const uint32_t n_words = (size_bytes + 3u) / 4u;
+    for (uint32_t off = 0; off < n_words; off += 4u) {
+        uint32_t w[4] = {0};
+        for (uint32_t i = 0; i < 4u && off + i < n_words; i++) w[i] = _cryp_mock_data_word(h, in[off + i]);
+        _cryp_mock_reg_bytes(blk, w, 4);
+        for (int i = 15; i >= 16 - q; i--) if (++ctr[i]) break;
+        if (!_ccm_mock_block(h, ctr, ks)) return HAL_ERROR;
+        for (int i = 0; i < 16; i++) res[i] = blk[i] ^ ks[i];
+        uint8_t plain[16];
+        memcpy(plain, encrypt ? blk : res, 16);
+        const uint32_t valid = size_bytes - 4u * off;
+        if (!encrypt && valid < 16u) memset(&plain[valid], 0, 16u - valid);  /* NPBLB — лише на розшифруванні */
+        if (!_ccm_mock_mac(h, x, plain)) return HAL_ERROR;
+        for (uint32_t i = 0; i < 4u && off + i < n_words; i++) {
+            uint32_t v = ((uint32_t)res[4 * i] << 24) | ((uint32_t)res[4 * i + 1] << 16) |
+                         ((uint32_t)res[4 * i + 2] << 8) | res[4 * i + 3];
+            out[off + i] = _cryp_mock_data_word(h, v);
+        }
+    }
+
+    memset(&ctr[16 - q], 0, (size_t)q);          /* тег = X ⊕ E(A0) */
+    if (!_ccm_mock_block(h, ctr, ks)) return HAL_ERROR;
+    for (int i = 0; i < 4; i++) {
+        uint32_t v = ((uint32_t)(x[4 * i] ^ ks[4 * i]) << 24) | ((uint32_t)(x[4 * i + 1] ^ ks[4 * i + 1]) << 16) |
+                     ((uint32_t)(x[4 * i + 2] ^ ks[4 * i + 2]) << 8) | (uint32_t)(x[4 * i + 3] ^ ks[4 * i + 3]);
+        _ccm_mock_tag[i] = _cryp_mock_data_word(h, v);
     }
     _ccm_mock_tag_valid = 1;
     return HAL_OK;
 }
 
-/* Тег-фаза. Пише CCM_MOCK_TAG_LEN=8 байт (MIC). Викликач тримає
- * uint32_t tag_w[4] (16B): справжній WL HAL пише повний 16B-блок,
- * контракт lora_ccm.h — «перші 8 байт = MIC» — валідний обабіч.
- * const у сигнатурі — wart справжнього HAL-прототипу (він теж пише). */
+/* Тег-фаза: повний 16-байтний блок, як справжній WL HAL; MIC — його перші 8 байт.
+ * На decrypt HAL тегу НЕ звіряє — вирок виносить викликач. const у сигнатурі — wart
+ * справжнього HAL-прототипу (він теж пише). */
 static inline int HAL_CRYPEx_AESCCM_GenerateAuthTAG(CRYP_HandleTypeDef *h,
                                                     const uint32_t *AuthTag,
                                                     uint32_t Timeout) {
     (void)Timeout;
     if (!h || !AuthTag) return HAL_ERROR;
     if (!_ccm_mock_tag_valid) return HAL_ERROR; /* тег без payload-фази = помилка порядку */
-    memcpy((void *)AuthTag, _ccm_mock_tag, CCM_MOCK_TAG_LEN);
+    _ccm_mock_tag_valid = 0;
+    memcpy((void *)(uintptr_t)AuthTag, _ccm_mock_tag, sizeof _ccm_mock_tag);
     return HAL_OK;
 }
 #endif /* HAL_MOCK_CCM_ENABLED */
 
-/* AES encrypt/decrypt stubs: just copy data through (no actual crypto).
- * [ARCH.42] Гардовано: test_sym_selftest визначає HAL_MOCK_SYM_ENABLED
- * і отримує OpenSSL-backed реалізацію (нижче) — байтопотокова
- * семантика = контракт бекенду. CCM-гілка (якщо ввімкнена) має
- * пріоритет за Algorithm — обидва варіанти диспетчеризують у неї. */
+/* AES без крипти: копіює дані. Дефолт для сюїт, яким шифр не потрібен; справжній AES за
+ * RM0461 вмикають HAL_MOCK_SYM_ENABLED (ECB/CBC, нижче) і HAL_MOCK_CCM_ENABLED (CCM). */
 #ifndef HAL_MOCK_SYM_ENABLED
 static inline int HAL_CRYP_Encrypt(CRYP_HandleTypeDef *h, uint32_t *in, uint16_t sz,
                                     uint32_t *out, uint32_t to) {
     (void)to;
 #ifdef HAL_MOCK_CCM_ENABLED
-    if (h->Init.Algorithm == CRYP_AES_CCM) return _ccm_mock_payload(h, 1, in, sz, out);
+    if (h->CR.Algorithm == CRYP_AES_CCM) return _ccm_mock_payload(h, 1, in, sz, out);
 #endif
     (void)h;
     memcpy(out, in, sz * 4);
@@ -290,7 +329,7 @@ static inline int HAL_CRYP_Decrypt(CRYP_HandleTypeDef *h, uint32_t *in, uint16_t
                                     uint32_t *out, uint32_t to) {
     (void)to;
 #ifdef HAL_MOCK_CCM_ENABLED
-    if (h->Init.Algorithm == CRYP_AES_CCM) return _ccm_mock_payload(h, 0, in, sz, out);
+    if (h->CR.Algorithm == CRYP_AES_CCM) return _ccm_mock_payload(h, 0, in, sz, out);
 #endif
     (void)h;
     memcpy(out, in, sz * 4);
@@ -430,23 +469,19 @@ static inline int HAL_RTC_GetDate(RTC_HandleTypeDef *h, RTC_DateTypeDef *d, int 
     return HAL_OK;
 }
 
-/* ── [ARCH.42] OpenSSL-backed ECB/CBC mock ──────────────────────
- * Дзеркало CCM-mock'а для ТРАНЗИТНИХ шляхів ARCH.42: рахує справжній AES
- * через EVP з БАЙТОПОТОКОВОЮ семантикою (sz — у 32-бітних словах, як у
- * STM32 HAL; bytes = sz*4). Це КОНТРАКТ, який бекенд (Ruby OpenSSL)
- * очікує від кремнію — sym_selftest.h ганяє через нього NIST-вектори,
- * верифікуючи власну логіку + вектори до bench-дня.
+/* ── [ARCH.42] ECB/CBC-мок ──────────────────────────────────────
+ * Справжній AES через EVP, слова — за правилами блока «AES за RM0461» вище:
+ * ключ і IV числами, дані за DATATYPE (sz — у 32-бітних словах, як у STM32 HAL).
  * Enable per-test: #define HAL_MOCK_SYM_ENABLED BEFORE including hal_mock.h
- * (вимикає passthrough-пару вище). Потрібен libcrypto (як CCM-mock). */
+ * (вимикає passthrough-пару вище). */
 #ifdef HAL_MOCK_SYM_ENABLED
-#include <openssl/evp.h>
 
 static inline const EVP_CIPHER *_sym_mock_cipher(const CRYP_HandleTypeDef *h) {
-    if (h->Init.Algorithm == CRYP_AES_ECB && h->Init.KeySize == CRYP_KEYSIZE_128B)
+    if (h->CR.Algorithm == CRYP_AES_ECB && h->CR.KeySize == CRYP_KEYSIZE_128B)
         return EVP_aes_128_ecb();
-    if (h->Init.Algorithm == CRYP_AES_CBC && h->Init.KeySize == CRYP_KEYSIZE_256B)
+    if (h->CR.Algorithm == CRYP_AES_CBC && h->CR.KeySize == CRYP_KEYSIZE_256B)
         return EVP_aes_256_cbc();
-    if (h->Init.Algorithm == CRYP_AES_CBC && h->Init.KeySize == CRYP_KEYSIZE_128B)
+    if (h->CR.Algorithm == CRYP_AES_CBC && h->CR.KeySize == CRYP_KEYSIZE_128B)
         return EVP_aes_128_cbc();
     return NULL;
 }
@@ -455,20 +490,33 @@ static inline int _sym_mock_run(CRYP_HandleTypeDef *h, int encrypt,
                                 uint32_t *in, uint16_t sz_words, uint32_t *out) {
     const EVP_CIPHER *cipher = _sym_mock_cipher(h);
     if (!cipher || !in || !out) return HAL_ERROR;
+    if (h->Init.DataWidthUnit == CRYP_DATAWIDTHUNIT_BYTE) sz_words = (uint16_t)((sz_words + 3u) / 4u);  /* sz тоді — байти: блок обрізано */
+
+    uint8_t key[32], iv[16] = {0};
+    _cryp_mock_reg_bytes(key, h->Init.pKey, _cryp_mock_key_len(h) / 4);
+    if (h->CR.Algorithm != CRYP_AES_ECB) {
+        if (!h->Init.pInitVect) return HAL_ERROR;
+        _cryp_mock_reg_bytes(iv, h->Init.pInitVect, 4);
+    }
 
     EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
     if (!ctx) return HAL_ERROR;
-
-    int ok = EVP_CipherInit_ex(ctx, cipher, NULL,
-                               (const unsigned char *)h->Init.pKey,
-                               (const unsigned char *)h->Init.pInitVect,
-                               encrypt);
+    int ok = EVP_CipherInit_ex(ctx, cipher, NULL, key, iv, encrypt);
     EVP_CIPHER_CTX_set_padding(ctx, 0);  /* firmware зеро-паддить сам */
 
-    int len = 0, final_len = 0;
-    ok &= EVP_CipherUpdate(ctx, (unsigned char *)out, &len,
-                           (const unsigned char *)in, (int)sz_words * 4);
-    ok &= EVP_CipherFinal_ex(ctx, (unsigned char *)out + len, &final_len);
+    int len = 0;
+    for (uint16_t off = 0; ok && off < sz_words; off = (uint16_t)(off + 4u)) {
+        uint32_t w[4] = {0};
+        uint8_t  blk[16], res[32];
+        for (int i = 0; i < 4 && off + i < sz_words; i++) w[i] = _cryp_mock_data_word(h, in[off + i]);
+        _cryp_mock_reg_bytes(blk, w, 4);
+        ok &= EVP_CipherUpdate(ctx, res, &len, blk, 16) && len == 16;
+        for (int i = 0; ok && i < 4 && off + i < sz_words; i++) {
+            uint32_t v = ((uint32_t)res[4 * i] << 24) | ((uint32_t)res[4 * i + 1] << 16) |
+                         ((uint32_t)res[4 * i + 2] << 8) | res[4 * i + 3];
+            out[off + i] = _cryp_mock_data_word(h, v);
+        }
+    }
     EVP_CIPHER_CTX_free(ctx);
     return ok ? HAL_OK : HAL_ERROR;
 }
@@ -477,7 +525,7 @@ static inline int HAL_CRYP_Encrypt(CRYP_HandleTypeDef *h, uint32_t *in, uint16_t
                                     uint32_t *out, uint32_t to) {
     (void)to;
 #ifdef HAL_MOCK_CCM_ENABLED
-    if (h->Init.Algorithm == CRYP_AES_CCM) return _ccm_mock_payload(h, 1, in, sz, out);
+    if (h->CR.Algorithm == CRYP_AES_CCM) return _ccm_mock_payload(h, 1, in, sz, out);
 #endif
     return _sym_mock_run(h, 1, in, sz, out);
 }
@@ -485,7 +533,7 @@ static inline int HAL_CRYP_Decrypt(CRYP_HandleTypeDef *h, uint32_t *in, uint16_t
                                     uint32_t *out, uint32_t to) {
     (void)to;
 #ifdef HAL_MOCK_CCM_ENABLED
-    if (h->Init.Algorithm == CRYP_AES_CCM) return _ccm_mock_payload(h, 0, in, sz, out);
+    if (h->CR.Algorithm == CRYP_AES_CCM) return _ccm_mock_payload(h, 0, in, sz, out);
 #endif
     return _sym_mock_run(h, 0, in, sz, out);
 }

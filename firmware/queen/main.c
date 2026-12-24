@@ -67,6 +67,7 @@
 #include "../common/reset_cause.h"
 // [ARCH.26 L2] TDMA слот-розкладка маяка (байти 5..8) — One-Home математика
 #include "../common/tdma_schedule.h"
+#include "../common/cryp_hal.h"     // [FW.2 · ARCH.42] проходи CCM і CBC крізь блок AES — один дім на поле й самотест
 #include "../common/lora_phy.h"     // [FW.61] базлайн модуляції raw-LoRa P2P (One-Home)
 // [L1 QATT] Ed25519 (Monocypher, pinned submodule — 03_01 §12.5): голос Королеви
 #include "monocypher-ed25519.h"
@@ -1856,16 +1857,9 @@ void Flush_Cache_To_Rails(void)
 
     HAL_RNG_DeInit(&hrng);
 
-    // 3. Перемикаємо CRYP на CoAP context (post-ARCH.42 Variant B):
-    //    AES-256-CBC + coap_key[8] + batch_iv. Після CoAP-операції Restore_ECB_Mode()
-    //    повертає LoRa context (CRYP_KEYSIZE_128B + aes_key[4] + ECB).
-    hcryp.Init.Algorithm = CRYP_AES_CBC;
-    hcryp.Init.KeySize   = CRYP_KEYSIZE_256B;   // CoAP AES-256 (без SE constraint)
-    hcryp.Init.pKey      = coap_key;            // 8 × uint32_t = 32 bytes (Load_CoAP_Key @boot з FLASH_COAP_KEY_ADDR)
-    hcryp.Init.pInitVect = batch_iv;
-    HAL_CRYP_Init(&hcryp);
-
-    // 4. Шифруємо батч. Довжина в 32-бітних словах = padded_size / 4.
+    // 3. Шифруємо батч: AES-256-CBC + coap_key[8] + batch_iv (Silken_Cbc256_Run). Після
+    //    нього Restore_ECB_Mode() повертає LoRa context (128B + aes_key[4] + ECB).
+    //    Довжина в 32-бітних словах = padded_size / 4.
     //    Буфер [L1 QATT]: [prefix-зона][header 17][IV 16][ct][sig 64] — один
     //    static-конверт (розкладка: common/queen_attest.h, канон 03_05 §2.2).
     //    IV+ct лягають на свої зсуви ОДРАЗУ — legacy і signed шляхи ділять
@@ -1876,15 +1870,22 @@ void Flush_Cache_To_Rails(void)
     memcpy(batch_attest_buffer + QATT_IV_OFFSET, batch_iv, QATT_IV_LEN);
     // [ARCH.54] padded_size == 0 (heartbeat) → CBC нема чого жувати; IV
     // лишається у конверті (residue-контракт рахує його завжди).
+    HAL_StatusTypeDef cbc_status = HAL_OK;
     if (padded_size > 0) {
-        HAL_CRYP_Encrypt(&hcryp, (uint32_t*)binary_batch_buffer, padded_size / 4,
-                         (uint32_t*)(batch_attest_buffer + QATT_CT_OFFSET), 2000);
+        cbc_status = Silken_Cbc256_Run(&hcryp, coap_key, 1, batch_attest_buffer + QATT_IV_OFFSET,
+                                       (uint32_t*)binary_batch_buffer,
+                                       (uint32_t*)(batch_attest_buffer + QATT_CT_OFFSET), padded_size / 4);
     }
 
     // [FIX FW.16 → FW.3] CRYP назад у LoRa-ECB ОДРАЗУ після CBC-шифрування:
     // модемна розмова попереду довга, а вікно чужого CRYP-режиму має бути
     // нульовим — інакше наступні HAL_CRYP_Decrypt() LoRa-пакетів жували б CBC.
     Restore_ECB_Mode();
+    if (cbc_status != HAL_OK) {
+        // У конверті — шифротекст МИНУЛОГО батча: під свіжий підпис він не сміє.
+        if (g_coap_fail_count < 255u) g_coap_fail_count++;
+        return; // [FW.51] слоти живі — наступний флеш повторить
+    }
 
     // [ARCH.54 Шар 1] Свіжий CSQ — раз на flush, ДО побудови header'а:
     // модем уже прокинутий до розмови, одна коротка AT-транзакція.
@@ -2221,31 +2222,17 @@ int Handle_CoAP_Command(uint8_t* payload, uint16_t len)
     // Мінімум: IV (16 байт) + один AES-блок (16 байт) = 32 байти
     if (len < 32 || len > (CMD_DECRYPT_BUF_SIZE + 16)) return 0;
 
-    // 1. Витягуємо IV з перших 16 байтів пейлоада
-    uint32_t cmd_iv[4];
-    memcpy(cmd_iv, payload, 16);
-
-    // 2. Перемикаємо CRYP на CoAP context (post-ARCH.42 Variant B):
-    //    AES-256-CBC + coap_key + cmd_iv. Restore_ECB_Mode() далі поверне LoRa context.
-    hcryp.Init.Algorithm = CRYP_AES_CBC;
-    hcryp.Init.KeySize   = CRYP_KEYSIZE_256B;   // CoAP AES-256 (без SE constraint)
-    hcryp.Init.pKey      = coap_key;            // 8 × uint32_t = 32 bytes
-    hcryp.Init.pInitVect = cmd_iv;
-    HAL_CRYP_Init(&hcryp);
-
-    // 3. Дешифруємо шифротекст (після IV)
+    // 1. Дешифруємо: AES-256-CBC + coap_key + IV — перші 16 байт пейлоада.
     uint16_t ciphertext_len = len - 16;
     uint16_t aligned = ((ciphertext_len + 15) / 16) * 16;
-    if (aligned > CMD_DECRYPT_BUF_SIZE) {
-        // [FIX FW.16] Відновлюємо ECB перед виходом (з error recovery)
-        Restore_ECB_Mode();
-        return 0;
-    }
-    HAL_CRYP_Decrypt(&hcryp, (uint32_t*)(payload + 16), aligned / 4,
-                     (uint32_t*)cmd_decrypt_buf, 2000);
+    if (aligned > CMD_DECRYPT_BUF_SIZE) return 0;
+    HAL_StatusTypeDef cbc_status = Silken_Cbc256_Run(&hcryp, coap_key, 0, payload,
+                                                     (uint32_t*)(payload + 16),
+                                                     (uint32_t*)cmd_decrypt_buf, aligned / 4);
 
-    // 4. [FIX FW.16] Відновлюємо ECB для LoRa-трафіку (з error recovery)
+    // 2. [FIX FW.16] Відновлюємо ECB для LoRa-трафіку (з error recovery)
     Restore_ECB_Mode();
+    if (cbc_status != HAL_OK) return 0;  // у буфері — залишок минулої команди, не ця
 
     cmd_decrypt_buf[CMD_DECRYPT_BUF_SIZE - 1] = '\0';
 
@@ -2963,7 +2950,7 @@ static void Load_Ed25519_Seed(void)
 static void MX_CRYP_Init(void)
 {
   hcryp.Instance = AES;
-  hcryp.Init.DataType = CRYP_DATATYPE_32B;
+  hcryp.Init.DataType = SILKEN_CRYP_DATATYPE;   // байтопотік, як OpenSSL на сервері — cryp_hal.h
   // Post-ARCH.42 Variant B (2026-05-23): LoRa-канал на AES-128 (вибір; SE = SE050 — 03_05 §3.7).
   // CoAP-канал (Queen→Rails) залишається AES-256-CBC — динамічна re-init в
   // Flush_Cache_To_Rails на CRYP_KEYSIZE_256B + coap_key, потім restore назад.
@@ -2973,7 +2960,7 @@ static void MX_CRYP_Init(void)
   // Батч до сервера шифрується CBC динамічно в Flush_Cache_To_Rails (з coap_key),
   // команди від сервера дешифруються CBC динамічно в Handle_CoAP_Command (з coap_key),
   // після чого CRYP відновлюється до ECB + KeySize_128B + aes_key (SEC.8 Restoration).
-  // FW.2 target — `CRYP_AES_CCM` 24B packet + 8B MIC (потребує hardware bench).
+  // FW.2 target — AES-128-CCM: кадр 30 Б, у hot path Королева його не розшифровує (блок нижче).
   hcryp.Init.Algorithm = CRYP_AES_ECB;
   HAL_CRYP_Init(&hcryp);
 }
@@ -2982,9 +2969,8 @@ static void MX_CRYP_Init(void)
 // [FW.2 / ARCH.42 Variant B] AES-128-CCM 30-byte LoRa packet (wire-rev2.1) — freeze-contract
 // ============================================================================
 // Замкнено (`#define FW2_CCM_ENABLED 0`) до bench-атестації CCM-двигуна на
-// кремнії. Host-тести у `firmware/test/test_ccm.c` верифікують через mock
-// HAL CCM (libcrypto-backed, той самий двофазний WL-shape — lora_ccm.h;
-// F4-стильних HAL_CRYPEx_AESCCM_Encrypt/Decrypt у WL-HAL НЕ існує).
+// кремнії. Host-тести у `firmware/test/test_ccm.c` ганяють той самий прохід
+// (cryp_hal.h) на моку блока AES за RM0461.
 //
 // РОЛЬ ЦІЄЇ ФУНКЦІЇ (post-2026-07-03, інверсія довіри wire-rev2):
 // hot path Королеви CCM-кадри НЕ розшифровує — DID/FC читаються з
@@ -2994,47 +2980,19 @@ static void MX_CRYP_Init(void)
 // для (а) bench-атестації RX-тракту на кремнії, (б) епохи спільного
 // транзит-ключа як опційний ранній валідатор — обидва поза hot path.
 //
-// SSOT для packet layout та packing helpers — `firmware/common/lora_ccm.h`.
-// (FW2_CCM_ENABLED визначений угорі, біля LORA_RX_INFINITE — його споживає
-// весь RX/CIFO/flush-тракт, не лише ця секція.)
-#include "../common/lora_ccm.h"
+// SSOT для packet layout та packing helpers — `firmware/common/lora_ccm.h`, прохід
+// крізь CRYP — `cryp_hal.h`. (FW2_CCM_ENABLED визначений угорі, біля
+// LORA_RX_INFINITE — його споживає весь RX/CIFO/flush-тракт, не лише ця секція.)
 
 #if FW2_CCM_ENABLED || defined(HAL_MOCK_CCM_ENABLED)
-// Reconfigure hcryp для CCM-режиму (LoRa decrypt) — WL-істинний двофазний
-// флоу: нонс усередині B0, AAD окремо, Size у БАЙТАХ, DataType=8B.
-// Після завершення — MX_CRYP_Restore_From_CCM() (ECB + без висячих B0/Header).
-static void MX_CRYP_Init_CCM_Decrypt(uint32_t *b0_4w, uint32_t *aad_2w)
-{
-    hcryp.Init.Algorithm       = CRYP_AES_CCM;
-    hcryp.Init.DataType        = CRYP_DATATYPE_8B;
-    hcryp.Init.B0              = b0_4w;
-    hcryp.Init.Header          = aad_2w;
-    hcryp.Init.HeaderSize      = FW2_CCM_AAD_LEN;
-    hcryp.Init.DataWidthUnit   = CRYP_DATAWIDTHUNIT_BYTE;
-    hcryp.Init.HeaderWidthUnit = CRYP_HEADERWIDTHUNIT_BYTE;
-    HAL_CRYP_Init(&hcryp);
-}
-
-// Гігієна після CCM (дзеркало Солдата): width-unit'и назад у WORD — ECB/CBC
-// шляхи Королеви рахують Size у словах; B0/Header жили на стеку викликача.
-static void MX_CRYP_Restore_From_CCM(void)
-{
-    hcryp.Init.B0              = NULL;
-    hcryp.Init.Header          = NULL;
-    hcryp.Init.HeaderSize      = 0;
-    hcryp.Init.DataWidthUnit   = CRYP_DATAWIDTHUNIT_WORD;
-    hcryp.Init.HeaderWidthUnit = CRYP_HEADERWIDTHUNIT_WORD;
-    MX_CRYP_Init();
-}
-
 // Розшифрувати 30-байтний CCM LoRa-пакет (wire-rev2.1) від Солдата.
 // Повертає HAL_OK і заповнює:
 //   *out_did, *out_fc           — з відкритого AAD (DID + FC24)
 //   out_sensor[14]              — розшифрований сенсорний payload
 // (gossip-байт AAD[4] Королеві не потрібен — вона має власний LTE-час;
 //  він адресований Солдатам-сусідам і їде у CoAP-chunk як є.)
-// WL-флоу: HAL тег НЕ звіряє — payload-фаза + тег-фаза, а вирок виносить
-// константна звірка Fw2_Ccm_Tag_Equal тут. MIC не б'ється / формат кривий /
+// WL HAL тег НЕ звіряє — вирок виносить константна звірка Fw2_Ccm_Tag_Equal тут.
+// MIC не б'ється / формат кривий /
 // HAL захрип → HAL_ERROR; ловець зобов'язаний дропнути пакет.
 //
 // Монотонність FC тут НЕ перевіряється: повтор відкидає Rails — ковзне вікно на
@@ -3049,37 +3007,25 @@ int Queen_Parse_CCM_LoRa_Packet(const uint8_t in_packet[FW2_CCM_AIR_PACKET_LEN],
     uint32_t did =
         ((uint32_t)in_packet[0] << 24) | ((uint32_t)in_packet[1] << 16) |
         ((uint32_t)in_packet[2] << 8)  | (uint32_t)in_packet[3];
-    uint8_t  gossip = in_packet[4];
     uint32_t fc =
         ((uint32_t)in_packet[5] << 16) | ((uint32_t)in_packet[6] << 8) |
         (uint32_t)in_packet[7];
 
-    // Word-aligned плоть — CRYP HAL споживає uint32_t*. Розмір — заокруглення
-    // ВГОРУ до слова (rev2.1: PT=14 Б → 4 слова; /4 зрізав би EMA-хвіст).
-    uint32_t b0_w[FW2_CCM_B0_LEN / 4];
-    uint32_t aad_w[FW2_CCM_AAD_LEN / 4];
-    uint32_t ct_w[(FW2_CCM_PLAINTEXT_LEN + 3u) / 4];
-    uint32_t pt_w[(FW2_CCM_PLAINTEXT_LEN + 3u) / 4];
-    uint32_t tag_w[4]; // 16B: WL HAL пише повний блок, MIC = перші 8 байт
-    Build_CCM_AAD(did, gossip, fc, (uint8_t *)aad_w);
-    Build_CCM_B0(did, fc, (uint8_t *)b0_w);
-    memcpy(ct_w, &in_packet[FW2_CCM_AAD_LEN], FW2_CCM_PLAINTEXT_LEN);
-
-    MX_CRYP_Init_CCM_Decrypt(b0_w, aad_w);
-    int status = HAL_CRYP_Decrypt(&hcryp, ct_w, FW2_CCM_PLAINTEXT_LEN, pt_w, 1000);
-    if (status == HAL_OK) {
-        status = HAL_CRYPEx_AESCCM_GenerateAuthTAG(&hcryp, tag_w, 1000);
-    }
-    MX_CRYP_Restore_From_CCM(); // ECB назад: LoRa control-frames чекають свого ключа.
-
+    // AAD — перші 8 байт кадру як є: MIC судить рівно те, що прилетіло.
+    uint8_t nonce[FW2_CCM_NONCE_LEN];
+    uint8_t pt[FW2_CCM_PLAINTEXT_LEN];
+    uint8_t mic[FW2_CCM_MIC_LEN];
+    Build_CCM_Nonce(did, fc, nonce);
+    HAL_StatusTypeDef status = Silken_Ccm_Run(&hcryp, aes_key, 0, nonce, in_packet, FW2_CCM_AAD_LEN,
+                                              &in_packet[FW2_CCM_AAD_LEN], pt, FW2_CCM_PLAINTEXT_LEN, mic);
+    MX_CRYP_Init(); // ECB назад: LoRa control-frames чекають свого ключа.
     if (status != HAL_OK) return HAL_ERROR;
 
-    // Вирок MIC — константним часом, проти wire-байтів 22..29 (rev2.1).
-    if (!Fw2_Ccm_Tag_Equal((const uint8_t *)tag_w,
-                           &in_packet[FW2_CCM_AAD_LEN + FW2_CCM_PLAINTEXT_LEN]))
+    // Вирок MIC — константним часом, проти wire-байтів 22..29.
+    if (!Fw2_Ccm_Tag_Equal(mic, &in_packet[FW2_CCM_AAD_LEN + FW2_CCM_PLAINTEXT_LEN]))
         return HAL_ERROR;
 
-    memcpy(out_sensor, pt_w, FW2_CCM_PLAINTEXT_LEN);
+    memcpy(out_sensor, pt, FW2_CCM_PLAINTEXT_LEN);
     *out_did = did;
     *out_fc  = fc;
     return HAL_OK;

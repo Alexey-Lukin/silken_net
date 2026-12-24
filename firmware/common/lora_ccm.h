@@ -7,12 +7,12 @@
  *
  * Single source of truth for the CCM LoRa packet format (air =
  * FW2_CCM_AIR_PACKET_LEN — 30 B since rev2.1),
- * Frame Counter packing into RTC_BKP_DR15, and CCM HAL invocation
- * shape. Used by:
+ * Frame Counter packing into RTC_BKP_DR15, and the B0/B1 blocks of CCM (how
+ * they reach the AES registers — cryp_hal.h). Used by:
  *   - firmware/soldier/main.c  (encrypt path, gated #if FW2_CCM_ENABLED)
  *   - firmware/queen/main.c    (off the hot path: the Queen is a blind courier;
  *                               Queen_Parse_CCM_LoRa_Packet serves bench RX attestation)
- *   - firmware/test/test_ccm.c (host tests, libcrypto-backed HAL mock)
+ *   - firmware/test/test_ccm.c (host tests, AES-block mock per RM0461)
  *
  * Wire format (30 bytes on the air — rev2.1, founder decision 2026-07-03
  * [E.63 гейт (г)]; Queen prepends RSSI byte before forwarding the 31-byte
@@ -78,19 +78,10 @@
  *   — БАЙТ-У-БАЙТ як у rev1: gossip-байт у нонс НЕ входить (унікальність
  *   гарантує сам FC), тож nonce-математика і Redis replay-guard незмінні.
  *
- * CCM HAL invocation shape — WL-ІСТИНА (знахідка 2026-07-03):
- *   У STM32WLxx HAL НЕМАЄ HAL_CRYPEx_AESCCM_Encrypt/Decrypt (то API
- *   старших родин F4/F7/L4) — є лише двофазний флоу:
- *     1. Init: Algorithm=CRYP_AES_CCM + Init.B0 (форматований B0-блок,
- *        Build_CCM_B0 нижче) + Init.Header/HeaderSize (AAD) +
- *        DataWidthUnit/HeaderWidthUnit = BYTE + DataType = 8B
- *        (байтопотік без word-swap двозначностей; silicon-звірку
- *        DataType-комбінації робить ccm_selftest KAT на bench).
- *     2. Payload-фаза: HAL_CRYP_Encrypt/Decrypt (Size у БАЙТАХ — FW2_CCM_PLAINTEXT_LEN).
- *     3. Тег-фаза: HAL_CRYPEx_AESCCM_GenerateAuthTAG → перші 8 байт = MIC.
- *   На decrypt HAL тег НЕ звіряє — порівняння робить ВИКЛИКАЧ
- *   константним часом (Fw2_Ccm_Tag_Equal). Host-мок (hal_mock.h)
- *   віддзеркалює цей самий флоу і ВАЛІДУЄ B0 проти цього білдера.
+ * CCM HAL invocation shape — дім common/cryp_hal.h (Silken_Ccm_Run): двофазний WL-флоу
+ *   HAL_CRYP_Encrypt/Decrypt → HAL_CRYPEx_AESCCM_GenerateAuthTAG (AESCCM_Encrypt/Decrypt
+ *   старших родин F4/F7/L4 у STM32WLxx HAL НЕМАЄ). Тут — лише байти обох блоків NIST
+ *   SP 800-38C, які той прохід несе: B0 (Build_CCM_B0_From_Nonce) і B1 (Build_CCM_B1).
  *
  * Frame Counter persistence (RTC_BKP_DR15):
  *   DR15 packed = [FW2_FC_MAGIC:8 | frame_counter:24]
@@ -112,6 +103,7 @@
 #define FW2_CCM_MIC_LEN            8   /* tag */
 #define FW2_CCM_NONCE_LEN          12  /* DID + FC32 + 4 zero bytes */
 #define FW2_CCM_B0_LEN             16  /* NIST 800-38C B0: flags‖nonce‖Q */
+#define FW2_CCM_B1_MAX             (2 + FW2_CCM_AAD_LEN)  /* B1: [a]16 BE ‖ AAD */
 
 /* B0 flags (NIST SP 800-38C §A.2.1): Adata=1 (маємо AAD), M'=(t-2)/2 при
  * t=8, L'=q-1 при q=15-nonce_len=3 → 0x40 | 0x18 | 0x02 = 0x5A. Байт
@@ -201,7 +193,7 @@ static inline void Build_CCM_Nonce(uint32_t did, uint32_t frame_counter,
 
 /* B0-блок із ГОТОВОГО нонса (KAT-вектори носять nonce напряму):
  * [flags:1][nonce:12][Q:3 BE] — Q = довжина plaintext'а (FW2_CCM_PLAINTEXT_LEN).
- * Це єдине місце, де форматується B0; кремній і мок їдять той самий байт-ряд. */
+ * Це єдине місце, де форматується B0. */
 static inline void Build_CCM_B0_From_Nonce(const uint8_t nonce[FW2_CCM_NONCE_LEN],
                                            uint16_t payload_len,
                                            uint8_t b0[FW2_CCM_B0_LEN]) {
@@ -212,12 +204,15 @@ static inline void Build_CCM_B0_From_Nonce(const uint8_t nonce[FW2_CCM_NONCE_LEN
     b0[15] = (uint8_t)(payload_len);
 }
 
-/* Польовий шлях: B0 прямо з DID/FC (нонс той самий, що Build_CCM_Nonce). */
-static inline void Build_CCM_B0(uint32_t did, uint32_t frame_counter,
-                                uint8_t b0[FW2_CCM_B0_LEN]) {
-    uint8_t nonce[FW2_CCM_NONCE_LEN];
-    Build_CCM_Nonce(did, frame_counter, nonce);
-    Build_CCM_B0_From_Nonce(nonce, FW2_CCM_PLAINTEXT_LEN, b0);
+/* B1 — перший блок AAD: довжина [a]16 BE, далі самі байти (NIST SP 800-38C §A.2.2 для
+ * 0 < a < 2^16 − 2^8). Складає його ПРОГРАМА: HAL пише в DINR рівно Init.Header, а нулями
+ * до блока доповнює сам. Повертає довжину — вона і є Init.HeaderSize у байтах. */
+static inline uint8_t Build_CCM_B1(const uint8_t *aad, uint8_t aad_len,
+                                   uint8_t b1[FW2_CCM_B1_MAX]) {
+    b1[0] = 0x00;
+    b1[1] = aad_len;
+    memcpy(&b1[2], aad, aad_len);
+    return (uint8_t)(aad_len + 2u);
 }
 
 /* Константний час порівняння MIC (WL-флоу: decrypt НЕ звіряє тег сам —

@@ -3,27 +3,24 @@
  * downlink_ccm_open.h — HAL-половина downlink_ccm.h: відкрити адресний
  * командний кадр Rails → Солдат (docs/03_05 §2.5).
  *
- * Той самий двофазний WL-флоу, що аплінк (lora_ccm.h): B0 + HAL_CRYP_Decrypt
- * (Size у байтах) + HAL_CRYPEx_AESCCM_GenerateAuthTAG, а звірка тегу — тут,
- * константним часом (WL-HAL тег сам не звіряє). Відмінності від аплінку лише
- * дві: AAD 7 Б, а не 8 (перший на цьому шляху заголовок, не кратний слову, —
- * його атестує downlink-вектор самотесту, ccm_selftest.h), і байт напрямку
- * в нонсі.
+ * Той самий прохід, що й аплінк, — Silken_Ccm_Run (cryp_hal.h), а звірка тегу — тут,
+ * константним часом (WL-HAL тег сам не звіряє). Відмінності від аплінку лише дві: AAD
+ * 7 Б, а не 8 (блок B1 не кратний слову — його атестує downlink-вектор самотесту,
+ * ccm_selftest.h), і байт напрямку в нонсі.
  *
  * Header-only, `hcryp` інжектується (host — мок hal_mock.h, кремній —
  * глобальний &hcryp), як у ccm_selftest.h. Викликач включає HAL (або мок)
  * ДО цього файлу.
  *
- * ⚠️ Функція лишає CRYP у CCM-конфігурації з ключем викликача (вказівники
- * B0/Header вона сама обнуляє, width-unit'и повертає у WORD). Базову лінію
- * ECB відновлює викликач одразу після виклику — на Солдаті це
- * MX_CRYP_Restore_From_CCM() (firmware-скіл, гоча 1).
+ * ⚠️ Після неї CRYP лишається в CCM із ключем викликача: базову лінію ECB він відновлює
+ * одразу після виклику — на Солдаті це MX_CRYP_Init() (firmware-скіл, гоча 1).
  */
 #ifndef SILKEN_DOWNLINK_CCM_OPEN_H
 #define SILKEN_DOWNLINK_CCM_OPEN_H
 
 #include <string.h>
 
+#include "cryp_hal.h"
 #include "downlink_ccm.h"
 
 typedef enum {
@@ -54,47 +51,15 @@ static inline DlCcmResult Dl_Ccm_Open(CRYP_HandleTypeDef *hcryp, uint32_t key_w[
 
     const uint8_t body_len = Dl_Ccm_Body_Len(frame[0]);
 
-    /* Word-aligned плоть: CRYP HAL споживає uint32_t*, а кадр — байтовий буфер
-     * радіо без обіцянки вирівнювання. */
-    uint8_t  nonce[FW2_CCM_NONCE_LEN];
-    uint32_t b0_w[FW2_CCM_B0_LEN / 4];
-    uint32_t aad_w[(DL_CCM_AAD_LEN + 3u) / 4] = {0};
-    uint32_t ct_w[(DL_CCM_BODY_MAX + 3u) / 4] = {0};
-    uint32_t pt_w[(DL_CCM_BODY_MAX + 3u) / 4] = {0};
-    uint32_t tag_w[4]; /* WL HAL пише повний блок, MIC = перші 8 байт */
-
+    uint8_t nonce[FW2_CCM_NONCE_LEN];
+    uint8_t body[DL_CCM_BODY_MAX];
+    uint8_t mic[FW2_CCM_MIC_LEN];
     Build_DL_CCM_Nonce(Dl_Ccm_Frame_Did(frame), dlfc, nonce);
-    Build_CCM_B0_From_Nonce(nonce, body_len, (uint8_t *)b0_w);
-    memcpy(aad_w, frame, DL_CCM_AAD_LEN);
-    memcpy(ct_w, &frame[DL_CCM_AAD_LEN], body_len);
+    if (Silken_Ccm_Run(hcryp, key_w, 0, nonce, frame, DL_CCM_AAD_LEN,
+                       &frame[DL_CCM_AAD_LEN], body, body_len, mic) != HAL_OK) return DL_CCM_HAL_ERROR;
+    if (!Fw2_Ccm_Tag_Equal(mic, &frame[DL_CCM_AAD_LEN + body_len])) return DL_CCM_BAD_MIC;
 
-    hcryp->Init.KeySize         = CRYP_KEYSIZE_128B;
-    hcryp->Init.Algorithm       = CRYP_AES_CCM;
-    hcryp->Init.DataType        = CRYP_DATATYPE_8B;
-    hcryp->Init.pKey            = key_w;
-    hcryp->Init.B0              = b0_w;
-    hcryp->Init.Header          = aad_w;
-    hcryp->Init.HeaderSize      = DL_CCM_AAD_LEN;
-    hcryp->Init.DataWidthUnit   = CRYP_DATAWIDTHUNIT_BYTE;
-    hcryp->Init.HeaderWidthUnit = CRYP_HEADERWIDTHUNIT_BYTE;
-
-    int hal_ok = HAL_CRYP_Init(hcryp) == HAL_OK &&
-                 HAL_CRYP_Decrypt(hcryp, ct_w, body_len, pt_w, 1000) == HAL_OK &&
-                 HAL_CRYPEx_AESCCM_GenerateAuthTAG(hcryp, tag_w, 1000) == HAL_OK;
-
-    /* Жодного висячого вказівника на цей стек-фрейм (дзеркало гігієни
-     * Ccm_Run_Self_Test); ключ і ECB повертає викликач. */
-    hcryp->Init.B0              = NULL;
-    hcryp->Init.Header          = NULL;
-    hcryp->Init.HeaderSize      = 0;
-    hcryp->Init.DataWidthUnit   = CRYP_DATAWIDTHUNIT_WORD;
-    hcryp->Init.HeaderWidthUnit = CRYP_HEADERWIDTHUNIT_WORD;
-
-    if (!hal_ok) return DL_CCM_HAL_ERROR;
-    if (!Fw2_Ccm_Tag_Equal((const uint8_t *)tag_w,
-                           &frame[DL_CCM_AAD_LEN + body_len])) return DL_CCM_BAD_MIC;
-
-    memcpy(body_out, pt_w, body_len);
+    memcpy(body_out, body, body_len);
     *dlfc_out = dlfc;
     return DL_CCM_OK;
 }

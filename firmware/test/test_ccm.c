@@ -9,7 +9,7 @@
  *   1. Golden vector parity vs Rails Cryptography::LoraCcm
  *   2. RTC_BKP_DR15 Frame Counter pack/unpack with magic marker
  *   3. Cold-boot FC reseed (HRNG)
- *   4. B0-блок: голден-байти + мок-привратник проти кривого B0
+ *   4. Блоки B0 і B1: голден-байти + мок бачить кожну з чотирьох хиб звернення до CRYP
  *   5. Sensor payload pack/unpack roundtrip
  *   6. Soldier build → Queen parse roundtrip
  *   7. MIC tamper detection (кінцева звірка Fw2_Ccm_Tag_Equal)
@@ -19,12 +19,9 @@
  *  11. Panic flag inside encrypted payload (MIC covers it)
  *  12. mesh_ctrl bitfield roundtrip (TTL + fw_epoch_nibble)
  *
- * Мок = WL-true ДВОФАЗНИЙ флоу (hal_mock.h): HAL_CRYP_Encrypt/Decrypt
- * (payload) + HAL_CRYPEx_AESCCM_GenerateAuthTAG (тег), B0 валідується
- * проти lora_ccm.h::Build_CCM_B0 — F4-стильного AESCCM_Encrypt у WL-HAL
- * НЕ ІСНУЄ (знахідка 2026-07-03), тож і тести, і польовий код живуть
- * на одному real-API shape. Байт-рівність із OpenSSL = та сама
- * гарантія, що дає Rails-side spec; на bench лишається лише silicon
+ * Мок рахує як ЗАЛІЗО з тими самими словами в Init (hal_mock.h, за RM0461), а шифрують і
+ * розшифровують тести тим самим Silken_Ccm_Run, яким ходить поле (cryp_hal.h). Байт-рівність
+ * із golden = та сама гарантія, що дає Rails-side spec; на стенді лишається лише кремній
  * (ccm_selftest.h ганяє ці ж вектори через живий CRYP).
  */
 
@@ -32,6 +29,7 @@
 
 #include "hal_mock.h"
 #include "../common/lora_ccm.h"
+#include "../common/cryp_hal.h"
 #include "../common/fw_report.h"    /* [FW.66] байт 11 wire-rev2.2 — SEC.20-звіт */
 #include "../common/reset_cause.h"  /* [FW.59] коди diag[7..5] */
 #include <stdio.h>
@@ -72,111 +70,29 @@ static void Reset_Mock_State(void) {
     memset(&hcryp, 0, sizeof(hcryp));
 }
 
-/* CCM-конфіг у стилі MX_CRYP_Init_CCM обох main.c: B0 + AAD + BYTE-юніти.
- * Вказівники лишаються на буферах викликача — тримати їх живими до кінця
- * обох фаз (усі хелпери нижче так і роблять). */
-static void Cryp_Init_For_Ccm(uint32_t key_w[4], uint32_t b0_w[4], uint32_t aad_w[2]) {
-    hcryp.Init.KeySize         = CRYP_KEYSIZE_128B;
-    hcryp.Init.Algorithm       = CRYP_AES_CCM;
-    hcryp.Init.DataType        = CRYP_DATATYPE_8B;
-    hcryp.Init.pKey            = key_w;
-    hcryp.Init.B0              = b0_w;
-    hcryp.Init.Header          = aad_w;
-    hcryp.Init.HeaderSize      = FW2_CCM_AAD_LEN;
-    hcryp.Init.DataWidthUnit   = CRYP_DATAWIDTHUNIT_BYTE;
-    hcryp.Init.HeaderWidthUnit = CRYP_HEADERWIDTHUNIT_BYTE;
-    HAL_CRYP_Init(&hcryp);
-}
-
-/* ── [FW.2 (в)] Key-scoping mirror (двоключова модель) ──────────────────
- * Точні дзеркала CRYP-ініціалізаторів soldier/main.c CCM-ери: амбієнт-ECB
- * живе на cluster-plane (bcast), CCM-фаза явно бере session (aes) і
- * Restore повертає амбієнт. Тест нижче тримає контракт: липкий session
- * в амбієнті = downlink Королеви декриптувався б чужим ключем. */
-static uint32_t scoping_aes_key[4];   /* session (KEYL) */
-static uint32_t scoping_bcast_key[4]; /* cluster-plane (KEYB) */
-
-static void Scoping_MX_CRYP_Init(void) {
-    hcryp.Init.DataType = CRYP_DATATYPE_32B;
-    hcryp.Init.KeySize  = CRYP_KEYSIZE_128B;
-    hcryp.Init.pKey     = scoping_bcast_key;  /* FW2-гілка main.c */
-    hcryp.Init.Algorithm = CRYP_AES_ECB;
-    HAL_CRYP_Init(&hcryp);
-}
-
-static void Scoping_MX_CRYP_Init_CCM(uint32_t *b0_4w, uint32_t *aad_2w) {
-    hcryp.Init.Algorithm       = CRYP_AES_CCM;
-    hcryp.Init.DataType        = CRYP_DATATYPE_8B;
-    hcryp.Init.pKey            = scoping_aes_key;  /* session — явний, не успадкований */
-    hcryp.Init.B0              = b0_4w;
-    hcryp.Init.Header          = aad_2w;
-    hcryp.Init.HeaderSize      = FW2_CCM_AAD_LEN;
-    hcryp.Init.DataWidthUnit   = CRYP_DATAWIDTHUNIT_BYTE;
-    hcryp.Init.HeaderWidthUnit = CRYP_HEADERWIDTHUNIT_BYTE;
-    HAL_CRYP_Init(&hcryp);
-}
-
-static void Scoping_MX_CRYP_Restore_From_CCM(void) {
-    hcryp.Init.B0              = NULL;
-    hcryp.Init.Header          = NULL;
-    hcryp.Init.HeaderSize      = 0;
-    hcryp.Init.DataWidthUnit   = CRYP_DATAWIDTHUNIT_WORD;
-    hcryp.Init.HeaderWidthUnit = CRYP_HEADERWIDTHUNIT_WORD;
-    Scoping_MX_CRYP_Init();
-}
-
-/* Двофазний encrypt (payload → тег), дзеркало Soldier_Build_CCM_LoRa_Packet. */
+/* Польовий прохід, кадр — нарізно (AAD · ciphertext · MIC). */
 static int Ccm_Encrypt_TwoPhase(uint32_t key_w[4],
                                 const uint8_t nonce[FW2_CCM_NONCE_LEN],
                                 const uint8_t aad[FW2_CCM_AAD_LEN],
                                 const uint8_t pt[FW2_CCM_PLAINTEXT_LEN],
                                 uint8_t out_ct[FW2_CCM_PLAINTEXT_LEN],
                                 uint8_t out_mic[FW2_CCM_MIC_LEN]) {
-    uint32_t b0_w[FW2_CCM_B0_LEN / 4];
-    uint32_t aad_w[FW2_CCM_AAD_LEN / 4];
-    uint32_t pt_w[(FW2_CCM_PLAINTEXT_LEN + 3) / 4];
-    uint32_t ct_w[(FW2_CCM_PLAINTEXT_LEN + 3) / 4];
-    uint32_t tag_w[4];
-    Build_CCM_B0_From_Nonce(nonce, FW2_CCM_PLAINTEXT_LEN, (uint8_t *)b0_w);
-    memcpy(aad_w, aad, FW2_CCM_AAD_LEN);
-    memcpy(pt_w, pt, FW2_CCM_PLAINTEXT_LEN);
-    Cryp_Init_For_Ccm(key_w, b0_w, aad_w);
-    if (HAL_CRYP_Encrypt(&hcryp, pt_w, FW2_CCM_PLAINTEXT_LEN, ct_w, 1000) != HAL_OK)
-        return HAL_ERROR;
-    if (HAL_CRYPEx_AESCCM_GenerateAuthTAG(&hcryp, tag_w, 1000) != HAL_OK)
-        return HAL_ERROR;
-    memcpy(out_ct, ct_w, FW2_CCM_PLAINTEXT_LEN);
-    memcpy(out_mic, tag_w, FW2_CCM_MIC_LEN);
-    return HAL_OK;
+    return Silken_Ccm_Run(&hcryp, key_w, 1, nonce, aad, FW2_CCM_AAD_LEN,
+                          pt, out_ct, FW2_CCM_PLAINTEXT_LEN, out_mic);
 }
 
-/* Двофазний decrypt + caller-side MIC-звірка (дзеркало Queen_Parse_CCM):
- * HAL_OK ЛИШЕ якщо computed tag == wire MIC — тобто семантика «HAL_ERROR
- * на tamper» збережена для всіх tamper-тестів, але живе там, де на WL
- * насправді: у константній звірці викликача. */
+/* Розшифрування + звірка MIC викликачем (так само, як Queen_Parse_CCM_LoRa_Packet):
+ * HAL_OK ЛИШЕ якщо обчислений тег == wire MIC. */
 static int Ccm_Decrypt_TwoPhase(uint32_t key_w[4],
                                 const uint8_t nonce[FW2_CCM_NONCE_LEN],
                                 const uint8_t aad[FW2_CCM_AAD_LEN],
                                 const uint8_t ct[FW2_CCM_PLAINTEXT_LEN],
                                 const uint8_t mic[FW2_CCM_MIC_LEN],
                                 uint8_t out_pt[FW2_CCM_PLAINTEXT_LEN]) {
-    uint32_t b0_w[FW2_CCM_B0_LEN / 4];
-    uint32_t aad_w[FW2_CCM_AAD_LEN / 4];
-    uint32_t ct_w[(FW2_CCM_PLAINTEXT_LEN + 3) / 4];
-    uint32_t pt_w[(FW2_CCM_PLAINTEXT_LEN + 3) / 4];
-    uint32_t tag_w[4];
-    Build_CCM_B0_From_Nonce(nonce, FW2_CCM_PLAINTEXT_LEN, (uint8_t *)b0_w);
-    memcpy(aad_w, aad, FW2_CCM_AAD_LEN);
-    memcpy(ct_w, ct, FW2_CCM_PLAINTEXT_LEN);
-    Cryp_Init_For_Ccm(key_w, b0_w, aad_w);
-    if (HAL_CRYP_Decrypt(&hcryp, ct_w, FW2_CCM_PLAINTEXT_LEN, pt_w, 1000) != HAL_OK)
-        return HAL_ERROR;
-    if (HAL_CRYPEx_AESCCM_GenerateAuthTAG(&hcryp, tag_w, 1000) != HAL_OK)
-        return HAL_ERROR;
-    if (!Fw2_Ccm_Tag_Equal((const uint8_t *)tag_w, mic))
-        return HAL_ERROR;
-    memcpy(out_pt, pt_w, FW2_CCM_PLAINTEXT_LEN);
-    return HAL_OK;
+    uint8_t calc[FW2_CCM_MIC_LEN];
+    int status = Silken_Ccm_Run(&hcryp, key_w, 0, nonce, aad, FW2_CCM_AAD_LEN,
+                                ct, out_pt, FW2_CCM_PLAINTEXT_LEN, calc);
+    return status == HAL_OK && Fw2_Ccm_Tag_Equal(calc, mic) ? HAL_OK : HAL_ERROR;
 }
 
 /* ── tests ───────────────────────────────────────────────────────────── */
@@ -217,15 +133,16 @@ static int test_golden_vector_decrypt(void) {
     return 0;
 }
 
-static int test_b0_block_format(void) {
-    /* B0 = [0x5A][nonce:12][0x00 0x00 0x0C] — NIST 800-38C: Adata=1,
-     * t=8 → M'=3, q=3 → L'=2; Q(=12) big-endian у хвості. Байт-ряд
-     * зашитий у Build_CCM_B0* і валідується моком — розійтися з
-     * кремнієвим B0 тепер можна лише свідомо. */
+static int test_b0_and_b1_block_format(void) {
+    /* B0 = [0x5A][nonce:12][Q:3 BE] — NIST 800-38C: Adata=1, t=8 → M'=3, q=3 → L'=2.
+     * B1 = [a]16 BE ‖ AAD: без цієї довжини тег не зійшовся б ні з чиїм CCM. */
     uint8_t nonce[FW2_CCM_NONCE_LEN];
+    uint8_t aad[FW2_CCM_AAD_LEN];
     uint8_t b0[FW2_CCM_B0_LEN];
+    uint8_t b1[FW2_CCM_B1_MAX];
     Build_CCM_Nonce(G_DID, G_FC, nonce);
-    Build_CCM_B0(G_DID, G_FC, b0);
+    Build_CCM_AAD(G_DID, G_GOSSIP, G_FC, aad);
+    Build_CCM_B0_From_Nonce(nonce, FW2_CCM_PLAINTEXT_LEN, b0);
 
     ASSERT_EQ(b0[0], FW2_CCM_B0_FLAGS);
     ASSERT_EQ(b0[0], 0x5Au);
@@ -233,42 +150,86 @@ static int test_b0_block_format(void) {
     ASSERT_EQ(b0[13], 0x00);
     ASSERT_EQ(b0[14], 0x00);
     ASSERT_EQ(b0[15], FW2_CCM_PLAINTEXT_LEN);
-    printf("  test_b0_block_format                                       ✅\n");
+
+    ASSERT_EQ(Build_CCM_B1(aad, FW2_CCM_AAD_LEN, b1), FW2_CCM_AAD_LEN + 2);
+    ASSERT_EQ(b1[0], 0x00);
+    ASSERT_EQ(b1[1], FW2_CCM_AAD_LEN);
+    ASSERT_MEM_EQ(&b1[2], aad, FW2_CCM_AAD_LEN);
+    printf("  test_b0_and_b1_block_format                                ✅\n");
     return 0;
 }
 
-static int test_b0_gatekeeper_rejects_malformed(void) {
-    /* Мок-привратник: криві flags або Q ≠ Size → payload-фаза HAL_ERROR
-     * (ловить неправильно зібраний Init до bench-дня). Плюс порядок фаз:
-     * тег без payload-фази — теж помилка. */
-    uint32_t key_w[4] = {0};
-    uint32_t b0_w[FW2_CCM_B0_LEN / 4];
-    uint32_t aad_w[FW2_CCM_AAD_LEN / 4];
-    uint32_t pt_w[(FW2_CCM_PLAINTEXT_LEN + 3) / 4] = {0};
-    uint32_t ct_w[(FW2_CCM_PLAINTEXT_LEN + 3) / 4];
-    uint32_t tag_w[4];
-    uint8_t  nonce[FW2_CCM_NONCE_LEN];
-    uint8_t  aad[FW2_CCM_AAD_LEN];
-
+/* Сирий прохід HAL із навмисною хибою — лише для тесту самого мока нижче. */
+enum { MISWIRE_NONE, MISWIRE_KEY_BYTES, MISWIRE_B0_BYTES, MISWIRE_NO_B1_LENGTH, MISWIRE_TAIL_GARBAGE,
+       MISWIRE_32B_DATA, MISWIRE_NO_INIT };
+static int Miswired_Tag_Matches(int miswire) {
+    static const uint8_t KEY[16] = {0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0A,0x0B,0x0C,0x0D,0x0E,0x0F};
+    uint8_t  nonce[FW2_CCM_NONCE_LEN], aad[FW2_CCM_AAD_LEN], b0[FW2_CCM_B0_LEN];
+    uint8_t  good_ct[FW2_CCM_PLAINTEXT_LEN], good_mic[FW2_CCM_MIC_LEN];
+    uint32_t key_w[4], b0_w[4], b1_w[3] = {0}, in_w[4] = {0}, out_w[4], tag_w[4];
     Build_CCM_Nonce(G_DID, G_FC, nonce);
     Build_CCM_AAD(G_DID, G_GOSSIP, G_FC, aad);
-    memcpy(aad_w, aad, FW2_CCM_AAD_LEN);
+    Build_CCM_B0_From_Nonce(nonce, FW2_CCM_PLAINTEXT_LEN, b0);
+    Silken_Cryp_Words(key_w, KEY, 4u);
+    if (Silken_Ccm_Run(&hcryp, key_w, 1, nonce, aad, FW2_CCM_AAD_LEN, G_PT, good_ct,
+                       FW2_CCM_PLAINTEXT_LEN, good_mic) != HAL_OK) return -1;
+    hcryp.Init.DataType = CRYP_DATATYPE_32B;   /* чужа конфігурація, яку прохід мусить переписати */
+    HAL_CRYP_Init(&hcryp);
 
-    /* Криві flags (0x59 ≠ 0x5A). */
-    Build_CCM_B0_From_Nonce(nonce, FW2_CCM_PLAINTEXT_LEN, (uint8_t *)b0_w);
-    ((uint8_t *)b0_w)[0] = 0x59u;
-    Cryp_Init_For_Ccm(key_w, b0_w, aad_w);
-    ASSERT_EQ(HAL_CRYP_Encrypt(&hcryp, pt_w, FW2_CCM_PLAINTEXT_LEN, ct_w, 1000), HAL_ERROR);
+    if (miswire == MISWIRE_KEY_BYTES) memcpy(key_w, KEY, 16);
+    if (miswire == MISWIRE_B0_BYTES) memcpy(b0_w, b0, 16); else Silken_Cryp_Words(b0_w, b0, 4u);
+    uint32_t b1_len = FW2_CCM_AAD_LEN;
+    if (miswire == MISWIRE_NO_B1_LENGTH) memcpy(b1_w, aad, FW2_CCM_AAD_LEN);
+    else b1_len = Build_CCM_B1(aad, FW2_CCM_AAD_LEN, (uint8_t *)b1_w);
+    if (miswire == MISWIRE_TAIL_GARBAGE) memset(in_w, 0xA5, sizeof in_w);
+    memcpy(in_w, G_PT, FW2_CCM_PLAINTEXT_LEN);
 
-    /* Q-поле бреше про довжину. */
-    Build_CCM_B0_From_Nonce(nonce, FW2_CCM_PLAINTEXT_LEN, (uint8_t *)b0_w);
-    ((uint8_t *)b0_w)[15] = FW2_CCM_PLAINTEXT_LEN + 1;
-    Cryp_Init_For_Ccm(key_w, b0_w, aad_w);
-    ASSERT_EQ(HAL_CRYP_Encrypt(&hcryp, pt_w, FW2_CCM_PLAINTEXT_LEN, ct_w, 1000), HAL_ERROR);
+    hcryp.Init.Algorithm       = CRYP_AES_CCM;
+    hcryp.Init.KeySize         = CRYP_KEYSIZE_128B;
+    hcryp.Init.DataType        = miswire == MISWIRE_32B_DATA ? CRYP_DATATYPE_32B : CRYP_DATATYPE_8B;
+    hcryp.Init.pKey            = key_w;
+    hcryp.Init.B0              = b0_w;
+    hcryp.Init.Header          = b1_w;
+    hcryp.Init.HeaderSize      = b1_len;
+    hcryp.Init.DataWidthUnit   = CRYP_DATAWIDTHUNIT_BYTE;
+    hcryp.Init.HeaderWidthUnit = CRYP_HEADERWIDTHUNIT_BYTE;
+    if (miswire != MISWIRE_NO_INIT && HAL_CRYP_Init(&hcryp) != HAL_OK) return -1;
+    if (HAL_CRYP_Encrypt(&hcryp, in_w, FW2_CCM_PLAINTEXT_LEN, out_w, 1000) != HAL_OK) return -1;
+    if (HAL_CRYPEx_AESCCM_GenerateAuthTAG(&hcryp, tag_w, 1000) != HAL_OK) return -1;
+    return memcmp(tag_w, good_mic, FW2_CCM_MIC_LEN) == 0;
+}
 
-    /* Тег-фаза без payload-фази (провалена вище) = помилка порядку. */
+/* Мок зобовʼязаний бачити кожну з хиб, які до 2026-12-24 стояли в прошивці чи в самотесті
+ * зеленими (cryp_hal.h, шапка), і пропущений HAL_CRYP_Init: справне звернення сходиться,
+ * кожне з кривих — ні. */
+static int test_mock_sees_each_miswiring(void) {
+    ASSERT_EQ(Miswired_Tag_Matches(MISWIRE_NONE), 1);
+    ASSERT_EQ(Miswired_Tag_Matches(MISWIRE_KEY_BYTES), 0);
+    ASSERT_EQ(Miswired_Tag_Matches(MISWIRE_B0_BYTES), 0);
+    ASSERT_EQ(Miswired_Tag_Matches(MISWIRE_NO_B1_LENGTH), 0);
+    ASSERT_EQ(Miswired_Tag_Matches(MISWIRE_TAIL_GARBAGE), 0);
+    ASSERT_EQ(Miswired_Tag_Matches(MISWIRE_32B_DATA), 0);
+    ASSERT_EQ(Miswired_Tag_Matches(MISWIRE_NO_INIT), 0);
+
+    /* Тег без payload-фази = помилка порядку. */
+    uint32_t tag_w[4];
     ASSERT_EQ(HAL_CRYPEx_AESCCM_GenerateAuthTAG(&hcryp, tag_w, 1000), HAL_ERROR);
-    printf("  test_b0_gatekeeper_rejects_malformed                       ✅\n");
+    printf("  test_mock_sees_each_miswiring                              ✅\n");
+    return 0;
+}
+
+/* Хвіст останнього слова відкритого тексту — нулі, що б не лежало на стеку: на шифруванні HAL
+ * його не маскує, тож сміття дало б MIC, який сходиться раз на раз. Стек тут завжди брудний:
+ * сюїту зібрано з -ftrivial-auto-var-init=pattern (Makefile). */
+static int test_plaintext_tail_is_zeroed(void) {
+    uint32_t key_w[4] = {0};
+    uint8_t nonce[FW2_CCM_NONCE_LEN], aad[FW2_CCM_AAD_LEN];
+    uint8_t ct[FW2_CCM_PLAINTEXT_LEN], mic[FW2_CCM_MIC_LEN];
+    Build_CCM_Nonce(G_DID, G_FC, nonce);
+    Build_CCM_AAD(G_DID, G_GOSSIP, G_FC, aad);
+    ASSERT_EQ(Ccm_Encrypt_TwoPhase(key_w, nonce, aad, G_PT, ct, mic), HAL_OK);
+    ASSERT_MEM_EQ(mic, G_TAG, FW2_CCM_MIC_LEN);
+    printf("  test_plaintext_tail_is_zeroed                              ✅\n");
     return 0;
 }
 
@@ -759,45 +720,28 @@ static int test_panic_marshalling_ccm(void) {
 }
 
 static int test_two_key_scoping_contract(void) {
-    /* [FW.2 (в)] Контракт двоключової моделі (дзеркала Scoping_MX_* вгорі):
-     * амбієнт-ECB = cluster-plane (bcast), CCM-скоуп явно бере session,
-     * Restore повертає амбієнт + WORD-юніти + жодних висячих B0/Header.
-     * Функціональний доказ: session = golden-KAT ключ, bcast — інший;
-     * якби Init_CCM успадкував «липкий» амбієнт (клас регресії, який цей
-     * тест сторожує), CT/MIC розійшлися б із golden-вектором. */
-    memcpy(scoping_aes_key, G_ZERO_KEY, 16);                 /* session (KEYL) */
-    for (int i = 0; i < 4; i++) scoping_bcast_key[i] = 0xB0B0B0B0u; /* KEYB */
+    /* [FW.2 (в)] Контракт двоключової моделі: амбієнт-ECB = cluster-plane (KEYB), CCM-прохід
+     * явно бере session (KEYL) і не лишає по собі ні вказівників на свій стек, ні
+     * width-unit'ів BYTE. Функціональний доказ: session = golden-KAT ключ, bcast — інший;
+     * якби прохід успадкував «липкий» амбієнт, CT/MIC розійшлися б із golden-вектором. */
+    uint32_t aes_key[4] = {0};                                                 /* session = G_ZERO_KEY */
+    uint32_t bcast_key[4] = {0xB0B0B0B0u, 0xB0B0B0B0u, 0xB0B0B0B0u, 0xB0B0B0B0u};
+    hcryp.Init.pKey      = bcast_key;   /* амбієнт — як після MX_CRYP_Init */
+    hcryp.Init.Algorithm = CRYP_AES_ECB;
 
-    /* Boot-стан: амбієнт = bcast */
-    Scoping_MX_CRYP_Init();
-    ASSERT_EQ((void *)hcryp.Init.pKey, (void *)scoping_bcast_key);
-    ASSERT_EQ(hcryp.Init.Algorithm, CRYP_AES_ECB);
-
-    /* Фаза-4 CCM TX: session у скоупі */
     uint8_t nonce[FW2_CCM_NONCE_LEN], aad[FW2_CCM_AAD_LEN];
-    uint32_t b0_w[FW2_CCM_B0_LEN / 4], aad_w[FW2_CCM_AAD_LEN / 4];
-    uint32_t pt_w[(FW2_CCM_PLAINTEXT_LEN + 3) / 4], ct_w[(FW2_CCM_PLAINTEXT_LEN + 3) / 4];
-    uint32_t tag_w[4];
+    uint8_t ct[FW2_CCM_PLAINTEXT_LEN], mic[FW2_CCM_MIC_LEN];
     Build_CCM_Nonce(G_DID, G_FC, nonce);
     Build_CCM_AAD(G_DID, G_GOSSIP, G_FC, aad);
-    Build_CCM_B0_From_Nonce(nonce, FW2_CCM_PLAINTEXT_LEN, (uint8_t *)b0_w);
-    memcpy(aad_w, aad, FW2_CCM_AAD_LEN);
-    memcpy(pt_w, G_PT, FW2_CCM_PLAINTEXT_LEN);
+    ASSERT_EQ(Ccm_Encrypt_TwoPhase(aes_key, nonce, aad, G_PT, ct, mic), HAL_OK);
+    ASSERT_MEM_EQ(ct, G_CT, FW2_CCM_PLAINTEXT_LEN);   /* діяв session, не bcast */
+    ASSERT_MEM_EQ(mic, G_TAG, FW2_CCM_MIC_LEN);
 
-    Scoping_MX_CRYP_Init_CCM(b0_w, aad_w);
-    ASSERT_EQ((void *)hcryp.Init.pKey, (void *)scoping_aes_key);
-    ASSERT_EQ(HAL_CRYP_Encrypt(&hcryp, pt_w, FW2_CCM_PLAINTEXT_LEN, ct_w, 1000), HAL_OK);
-    ASSERT_EQ(HAL_CRYPEx_AESCCM_GenerateAuthTAG(&hcryp, tag_w, 1000), HAL_OK);
-    ASSERT_MEM_EQ(ct_w, G_CT, FW2_CCM_PLAINTEXT_LEN);  /* session діяв, не bcast */
-    ASSERT_MEM_EQ(tag_w, G_TAG, FW2_CCM_MIC_LEN);
-
-    /* Гігієна Restore: амбієнт знову cluster-plane, RX-вікно готове */
-    Scoping_MX_CRYP_Restore_From_CCM();
-    ASSERT_EQ((void *)hcryp.Init.pKey, (void *)scoping_bcast_key);
-    ASSERT_EQ(hcryp.Init.Algorithm, CRYP_AES_ECB);
-    ASSERT_EQ((void *)hcryp.Init.B0, NULL);
-    ASSERT_EQ((void *)hcryp.Init.Header, NULL);
+    ASSERT_EQ((void *)hcryp.Init.B0 == NULL, 1);
+    ASSERT_EQ((void *)hcryp.Init.Header == NULL, 1);
+    ASSERT_EQ(hcryp.Init.HeaderSize, 0u);
     ASSERT_EQ(hcryp.Init.DataWidthUnit, CRYP_DATAWIDTHUNIT_WORD);
+    ASSERT_EQ(hcryp.Init.HeaderWidthUnit, CRYP_HEADERWIDTHUNIT_WORD);
     printf("  test_two_key_scoping_contract                              ✅\n");
     return 0;
 }
@@ -817,8 +761,9 @@ int main(void) {
 
     RUN(test_golden_vector_encrypt);
     RUN(test_golden_vector_decrypt);
-    RUN(test_b0_block_format);
-    RUN(test_b0_gatekeeper_rejects_malformed);
+    RUN(test_b0_and_b1_block_format);
+    RUN(test_mock_sees_each_miswiring);
+    RUN(test_plaintext_tail_is_zeroed);
     RUN(test_fc_pack_unpack);
     RUN(test_fc_cold_boot_invalid_magic);
     RUN(test_fc_reseed_clamps_boundary);

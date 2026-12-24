@@ -1272,18 +1272,12 @@ firmware/test/
 
 ### 12.2 HAL Mock — Важливі деталі
 
-**AES Encrypt/Decrypt — прозорі stubs:**
+**AES Encrypt/Decrypt — два режими мока:**
 
-```c
-static inline int HAL_CRYP_Encrypt(CRYP_HandleTypeDef *h, uint32_t *in, uint16_t sz,
-                                    uint32_t *out, uint32_t to) {
-    (void)h; (void)to;
-    memcpy(out, in, sz * 4);  // Просто копіює — немає реального шифрування
-    return HAL_OK;
-}
-```
+- **дефолт — копія** (`memcpy`): CIFO, OTA-дедуп, пакування батча — структура, не крипта;
+- **`HAL_MOCK_SYM_ENABLED` · `HAL_MOCK_CCM_ENABLED` — блок AES за RM0461**: режим, розмір ключа й тип даних защіпає `HAL_CRYP_Init`, ключ, IV і B0 читаються словами, довжину AAD ніхто не додає. Сюїти `selftest` · `sym_selftest` · `ccm` · `downlink_ccm` ганяють на ньому той самий код, що летить у поле ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)).
 
-> ⚠️ **Наслідок:** Тести CIFO eviction, OTA dedup, batch packing, ECB restoration — всі перевіряють **структурну логіку**, але не криптографічну коректність. Реальне AES (128 LoRa / 256 CoAP) тестування потребує HIL з апаратним AES модулем.
+> ⚠️ **Стеля:** мок — наше прочитання RM0461, тож кремнію він не атестує — це робить самотест на платі (RUNBOOK 2.1).
 
 **HRNG Mock — завжди повертає 42:**
 
