@@ -94,10 +94,10 @@ servers:
 #    through Cloudflare: 521/525 (521 ALONE also means «no origin at all» — the anchor's HAProxy,
 #    measured 2026-09-02). `06_01 §TLS` even lists that symptom in its troubleshooting
 #    table — the shipped config is what produces it.
-#    ⛔ `ssl: true` (ACME / Let's Encrypt) does NOT fix this here, and the reason is structural:
-#    under Full (strict) Cloudflare reaches the origin over HTTPS ONLY, so an HTTP-01 challenge
-#    on :80 is never delivered. Grey-clouding the record for the first issuance works exactly
-#    ONCE and then renewals fail silently at 90 days — a landmine, not a solution. `ssl: true`
+#    ⛔ `ssl: true` (ACME / Let's Encrypt) is not the fix: issuance, and a renewal every 90 days,
+#    would travel through someone else's proxy, hang on a zone toggle and fail silently. (Until
+#    2026-12-24 this said «Full (strict) reaches the origin over HTTPS ONLY» — false: it follows the
+#    visitor's scheme. Ground and measurement: `06_01 §Сертифікат НА ORIGIN`.) `ssl: true`
 #    stays where INF.4 put it: the CF-LESS TLS-fallback runbook (`06_01 §TLS-fallback`).
 #    ✅ The path that works is a Cloudflare **Origin CA** certificate — free, 15 years, and
 #    accepted by Full (strict) by definition (CF trusts its own CA). Issue it for

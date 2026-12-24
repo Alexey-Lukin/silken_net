@@ -325,7 +325,7 @@ accessories:
 # is NOT HTTP-only (⚖️ founder 08-30 — it is the first render of the main path, so an HTTP
 # canopy would rehearse the deploy while skipping the link most likely to break), and there
 # is no `ssl: true` anywhere any more — a custom cert pair replaced it, which is a different
-# mechanism, not a different value (ACME is undeliverable under CF Full (strict)).
+# mechanism, not a different value (why not ACME: the base manifest's note above `proxy:`).
 # (An older revision read "no SSL on canopy (HTTP only for developer use)", describing a
 # dev-only slot that [OPS.37] had already superseded — same class, one wave earlier.)
 #

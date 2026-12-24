@@ -108,7 +108,7 @@ RSpec.describe "config/deploy.yml is accepted by Kamal itself" do # rubocop:disa
         proxy = config_for(destination).proxy
         expect(proxy.custom_ssl_certificate?).to be(true),
                                                  "#{slot}: proxy.ssl is not a custom cert pair — " \
-                                                 "ACME cannot work under Full (strict) (INF.4)"
+                                                 "Origin CA is the ratified one, not ACME (INF.4, 06_01 §Сертифікат НА ORIGIN)"
       end
     end
 
