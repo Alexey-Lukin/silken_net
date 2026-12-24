@@ -265,7 +265,8 @@ RSpec.describe CoapGate do
 
     # [ARCH.75 · ARCH.109] Мітка «прийшла по накази»: MAC свіжості не несе, тож живості вона не рухає.
     describe "мітка poll-а" do
-      let(:gateway) { create(:gateway, state: :faulty, last_seen_at: 3.hours.ago.change(usec: 0)) }
+      let(:silent_since) { 3.hours.ago.change(usec: 0) }
+      let(:gateway) { create(:gateway, state: :faulty, last_seen_at: silent_since) }
       let(:now) { Time.current.change(usec: 0) }
 
       before do
@@ -280,7 +281,7 @@ RSpec.describe CoapGate do
       end
 
       it "чинний HMAC ставить її моментом poll-а і не чіпає ні живості, ні стану" do
-        expect(receive_poll).to have_attributes(last_poll_at: now, last_seen_at: 3.hours.ago.change(usec: 0), state: "faulty")
+        expect(receive_poll).to have_attributes(last_poll_at: now, last_seen_at: silent_since, state: "faulty")
         # Рядок цитує P0 `sn-alert-gateway-faulty`: за ним черговий вирішує, їхати чи лікувати ключ.
         expect($stdout).to have_received(:puts).with(a_string_including("Poll #{gateway.uid}:"))
       end
