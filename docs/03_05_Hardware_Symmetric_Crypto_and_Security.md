@@ -410,7 +410,7 @@ static void MX_CRYP_Init(void)
 - Top-байт старого FC32-поля був **завжди 0x00** (лічильник 24-бітний) — 1 безкоштовний cleartext-байт в AAD.
 - **Ціна VPD-байта rev1→rev2:** 24 Б і 28 Б лежать у РІЗНИХ блоках (22..26 ⊥ 27..30), тож той байт коштував **+20.5 мс airtime** і був оплачений свідомо; у джоулях ціну рахує [`02_03 §9.6`](02_03_BQ25570_MPPT_Nano_Power).
 - Біти, які ще можна реклемувати без нового байта: `mesh_ctrl.ttl:4` тримає max 15 hop при потребі 0..5 (1 біт вільний), `diag` — `резерв:2` (wire-rev2.2), `vpd_index` — НЕ резерв: з wire-rev2.2 він несе лише VPD-індекс (HW.32), а SEC.20 contract-звіт (`[reverted:1|id7]`, єдиний сигнал відкату в CCM-ері) — байт 3 plaintext (`fw_report7`).
-- **RAM-ціна фліпа (статика за `arm-none-eabi-size` на hal_check-TU, 2026-12-24, rev2.2, лише `FW2_CCM_ENABLED=1`):** Soldier +48 Б — 2 693 з 8 192 TU-бюджету; Queen +860 Б — **20 849 проти бюджету 20 480** (ринг — 16 слотів по 40 Б замість 24: кадр 30 Б і мить прийому; CIFO — 50 по 36 замість 24). 🔴 **Тож за чинного бюджету фліп RAM-гейта на Королеві не пройде** — спершу поділ батча ([`03_02 §3`](03_02_Queen_Gateway_Firmware)), що може додати ще статики, і лише тоді присуд про бюджет. Бойовий білд (гейти 0) цієї ціни НЕ платить — ширини гейтовані, [FW.26]-гейт міряє бойовий `hal_check`.
+- **RAM-ціна фліпа (статика за `arm-none-eabi-size` на hal_check-TU, 2026-12-24, rev2.2, лише `FW2_CCM_ENABLED=1`):** Soldier +48 Б — 2 693 з 8 192 TU-бюджету; Queen +860 Б — 13 679 із 20 480 (ринг — 16 слотів по 40 Б замість 24: кадр 30 Б і мить прийому; CIFO — 50 по 36 замість 24). З усім гейтованим набором (`hal_check_ccm`) — 2 735 і 13 825. **RAM фліпу не тримає:** запас Королеви — 6 801 Б, і поділ батча ([`03_02 §3`](03_02_Queen_Gateway_Firmware)) бере свою статику з нього. ⊕ До зрізу того самого дня було 20 849 Б — понад бюджет: 7 КБ із них тримав буфер OTA на 8 КБ, хоч довшої за 792 Б кампанії не буває (`OTA_MAX_CHUNKS`, [`03_02 §5`](03_02_Queen_Gateway_Firmware)). Бойовий білд (гейти 0) ціни фліпу НЕ платить — ширини гейтовані; [FW.26]-гейт міряє обидва, `hal_check` і `hal_check_ccm`.
 
 **Розв'язана черга (wire-rev2, 2026-06-12):**
 
@@ -523,7 +523,7 @@ Duty cycle = T_airtime / T_period       (кадр 30B rev2.2, T_air = 226.3 мс
 
   Стеля 1% на цьому кадрі = мінімальний період 22.6 с.
 
-  Королева (16 Б по 164.9 мс, OTA-серія 8 КБ ≈ 123 с): ≤ 36 с у будь-яку
+  Королева (16 Б по 164.9 мс, рефлекс — блок на почутий кадр): ≤ 36 с у будь-яку
   годину тримає лімітер firmware/queen/tx_duty.h — FW.61, 03_02 §5.
 
   ⛔ Рядка «PANIC-бурст 5 хопів» тут БІЛЬШЕ НЕМА, і причин дві, кожна
@@ -1455,10 +1455,10 @@ Restore_ECB_Mode();  // три поля разом: ECB · CRYP_KEYSIZE_128B · 
 | Тест | Файл | Покриття |
 |------|------|---------|
 | AES-128-ECB (LoRa) і AES-256-CBC (CoAP) — NIST SP 800-38A [ARCH.42] | `firmware/test/test_sym_selftest.c` (мок блока AES за RM0461; той самий код — самотест на платі) | ✅ host / 🟡 bench silicon-confirm |
-| AES-256 CoAP batch encrypt + IV prepend [Queen only] | `firmware/test/test_queen_logic.c` | ✅ Часткове |
+| IV у конверті батча, перед шифротекстом [Queen only] | `firmware/test/test_queen_attest.c` (зсуви й збірка → backend-розбір); сам CBC — рядок вище | ✅ |
 | Load_AES_Key() Flash magic guard | `firmware/test/test_soldier_logic.c::test_load_key_unprovisioned_flash_error` | ✅ |
 | Emergency TX format | `firmware/test/test_soldier_logic.c` (`test_panic_*`) | ✅ |
-| HRNG fallback behavior | `firmware/test/test_encryption.c` (`test_coap_fallback_iv_*` — parity з OpenSSL) + `test_queen_logic.c` (`test_hrng_*`) | ✅ |
+| HRNG fallback behavior | `firmware/test/test_encryption.c` (`test_coap_fallback_iv_*` — parity з OpenSSL) + піни його викликів у `main.c` Королеви (ціль `queen`) | ✅ |
 | Key hardcoding detection | `app/services/security/weak_key_detector.rb` + boot guard | ✅ Backend |
 | **AES-128-CCM encrypt + MIC verify [FW.2 target]** | `firmware/test/test_ccm.c` (польовий прохід `Silken_Ccm_Run` на моку блока AES за RM0461 + tamper-bank + Phase-4/panic маршалінг e2e) + `test_ccm_selftest.c` (POST) + `spec/services/cryptography/lora_ccm_spec.rb` — KAT-parity з OpenSSL | ✅ host / 🟡 bench silicon-confirm |
 | **Queen RX-роутинг + 31B CoAP-запис (air+1) [FW.2]** | `firmware/test/test_queen_rx_route.c` (класифікація 16/30/шум, cleartext-DID, golden-звірка запису проти backend-контракту) + fmt-aware CIFO у `test_queen_logic.c` + RX size-guard у `test_soldier_logic.c` | ✅ host |
@@ -1477,7 +1477,7 @@ Restore_ECB_Mode();  // три поля разом: ECB · CRYP_KEYSIZE_128B · 
 | **Розмір ключа LoRa** | ✅ 128 біт | ARCH.42 — свідомий вибір (golden-standard LoRaWAN/Zigbee/BLE), **не** SE-constraint (SE050 вміє і 256; §3.7) |
 | **Розмір ключа CoAP** | ✅ 256 біт | Без змін |
 | **Апаратне прискорення** | ✅ STM32 AES Block | Без програмної крипто-бібліотеки; підтримує і 128B, і 256B через runtime re-init |
-| **CBC IV для CoAP** | ✅ HRNG-шлях у коді (host-тест із моком RNG; шуму справжнього HRNG на кремнії не міряли — стенд) + HMAC-fallback при відмові RNG (SEC.12) | Унікальний IV на кожен батч |
+| **CBC IV для CoAP** | ✅ HRNG-шлях у коді (виклик тримає пін цілі `queen`; шуму справжнього HRNG на кремнії не міряли — стенд) + HMAC-fallback при відмові RNG (SEC.12) | Унікальний IV на кожен батч |
 | **Зберігання ключа** | ✅ Protected Flash Sector (session `"KEYL"`, cluster control-plane `"KEYB"`, CoAP `"KEYC"`, L1-сім'я `"EDSK"`), RDP Level 1/2 — ціль, не поточний стан: кремнію ще немає; стенд палить лише L1 (RUNBOOK 1.4), а незворотний L2 — останній крок mass-deploy під pre-L2 hard-gate (RUNBOOK §1; SEC.2 🟡); розкладку слотів перевірено host-тестами й dry-run конвеєра, на кремнії не записувалась. SE050 Slot 0 (Гілка B, §3.7) ⚫ **RESERVED і НЕ використовується** — post-SEC.14 ключ лишається у Protected Flash в обох гілках |
 | **Унікальність ключа** | ✅ Двоключова модель (FW.2 (в), §3.1) | Session per-device: `HKDF(MASTER, uid, "silken-aes-128-lora-key")` — злам 1 вузла ≠ підробка телеметрії сусідів (CCM-ера; сьогодні, в ECB-ері, ключ один на кластер — §3.1); control-plane per-cluster: `HKDF(MASTER, "cluster:<id>", "silken-aes-128-broadcast-key")` — свідомий broadcast-структурний per-cluster секрет; CoAP per-gateway. Domain separation 03_06 §2 |
 | **ECB для LoRa** | 🟡 Transitional після ARCH.42 | AES-128-ECB → AES-128-CCM (target FW.2, 30B wire-rev2.2 packet + Frame Counter + 8B MIC) |

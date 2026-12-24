@@ -1414,9 +1414,10 @@ static uint64_t Ota_Hal_Read(void *io, uint32_t byte_off)
 
 static const FlashKvOps g_ota_flash_ops = { Ota_Hal_Read, Ota_Hal_Program, Ota_Hal_Erase };
 
-// Тіло forward-declared (вище) Write_OTA_Contract_To_Flash. На host-тестах
-// soldier-логіки натомість лінкується порожній hal_mock-стаб (main.c не
-// компілюється на хості) — реальний запис іде лише на MCU.
+// Тіло forward-declared (вище) Write_OTA_Contract_To_Flash — лише руки MCU: порядок
+// запису живе у flash_ota.h, і його судить host-тест (test_flash_ota).
+_Static_assert(OTA_BODY_MAX_BYTES <= sizeof ota_buffer,
+               "найдовше тіло, яке можна перепитати, мусить влазити в буфер збирання (ota_rerequest_wire.h)");
 _Static_assert(sizeof ota_buffer <= FLASH_PAGE_SIZE - OTA_CONTRACT_TRAILER_BYTES,
                "тіло OTA мусить лишати місце контрольному слову сторінки (flash_ota.h)");
 

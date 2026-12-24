@@ -14,21 +14,21 @@ module Ota
   # Слот палиться при DISPATCH (свідомо суворіше за Soldier APPLY-time):
   # обірвана кампанія перевипускається НОВИМ записом прошивки, не re-issue.
   class DeploymentDispatcherService
-    # [FW.60] Дзеркало Queen bitmap-стелі: OTA_MAX_CHUNKS=16 × 512 Б = 8 КБ
-    # збірки (docs/03_02 §5 Guard 3). Понад — Queen мовчки дропає ch≥16 і
-    # збірка зависає назавжди, тож відхиляємо кампанію ДО burn.
-    QUEEN_MAX_BYTECODE_CHUNKS = 16
+    # [FW.60 · FW.67] Дзеркало буфера збирання Королеви — `OTA_MAX_CHUNKS` чанків по 512 Б
+    # (firmware/queen/ota_window.h; пару тримає спека). Довшого тіла вона не тягне зовсім, і
+    # кампанія висіла б до сторожа, тож відхиляємо її ДО burn.
+    QUEEN_MAX_BYTECODE_CHUNKS = 2
 
     # [FW.67] Дзеркало стелі збирання Солдата: `ota_buffer[1024]` (firmware/soldier/main.c)
     # бере LoRa-чанк, лише коли offset + 11 ≤ 1024, — щонайбільше 93 чанки (тіло ≤ 1 019 Б).
-    # Понад — хвіст мовчки відкидається, збирання стає на 93 і печатку не перевіряють
-    # ніколи, а стеля Королеви цього не бачить (ECB-контракт на 3 019 Б — лише 6 CoAP-чанків).
+    # Понад — хвіст мовчки відкидається, збирання стає на 93 і печатку не перевіряють ніколи.
     SOLDIER_OTA_BUFFER_BYTES = 1024
     SOLDIER_MAX_LORA_CHUNKS = SOLDIER_OTA_BUFFER_BYTES / OtaPackagerService::LORA_MTU
     # [FW.67 · FW.66 S4] Третя стеля — покриття перезапиту 0x55: бітмапа зойку несе
     # `OTA_REQ_BITMAP_MAX_BYTES × 8` = 72 чанки (firmware/common/ota_rerequest_wire.h; пінить спека),
     # і в рої чанк із індексом ≥ 72, пропущений першим проходом, не добирається ніколи — збирання
-    # стає. Тож реальна стеля тіла — менша з двох (72), доки перезапит не сторінкують (драбина FW.67).
+    # стає. Тож реальна стеля тіла — ця (72), найнижча з трьох, доки перезапит не сторінкують
+    # (драбина FW.67); буфер Королеви розміряно рівно під неї.
     SOLDIER_REREQUEST_MAX_CHUNKS = 72
 
     SkippedCluster = Struct.new(:id, :name, :reason)
@@ -56,7 +56,7 @@ module Ota
       firmware.target_hardware_type == BioContractFirmware::OTA_HARDWARE_TYPE && firmware.tree_family_id.nil?
     end
 
-    # [FW.60] 16-чанк/8КБ-гейт: manifest дешевий (lazy-packages не
+    # [FW.60] Перша стеля — Королеви: manifest дешевий (lazy-packages не
     # матеріалізуються), total_chunks = чисті bytecode-чанки 0x99 —
     # трейлер печатки 0x9B живе поза Queen-bitmap'ом і стелі не їсть.
     # [FW.67] Друга й третя стелі — Солдата: lora_total_chunks того самого wire-потоку проти

@@ -69,16 +69,18 @@ static inline void Helium_Sos_Pack(uint8_t out[HELIUM_SOS_WIRE_LEN],
     out[11] = 0u; /* rsv — майбутні розширення хвостом */
 }
 
-/* Тригер канону: всі три умови РАЗОМ + пауза ретрансміту. */
+/* Тригер канону: всі три умови РАЗОМ + пауза ретрансміту. Час тут — різниця міток у цілих хвилинах, а
+ * вона буває майже на хвилину більша за справжній інтервал. Тож порівняння строге: крик не стає
+ * раніше порога, а запізнюється щонайбільше на хвилину. */
 static inline int Helium_Sos_Should_Fire(uint32_t min_since_uplink_ok,
                                          uint32_t min_since_last_sos,
                                          uint8_t buffer_fill_pct,
                                          int q2q_unavailable)
 {
-    return min_since_uplink_ok >= HELIUM_FALLBACK_THRESHOLD_MIN
+    return min_since_uplink_ok > HELIUM_FALLBACK_THRESHOLD_MIN
         && q2q_unavailable
         && buffer_fill_pct >= HELIUM_BUFFER_FILL_MIN_PCT
-        && min_since_last_sos >= HELIUM_SOS_REPEAT_MIN;
+        && min_since_last_sos > HELIUM_SOS_REPEAT_MIN;
 }
 
 /* Причина SOS: впав єдиний transitional-uplink (SIM7070G LTE-M), а коли буфер уже

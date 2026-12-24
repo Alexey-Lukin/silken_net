@@ -51,7 +51,12 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 # ворота з локальною тишею → мережа своєю розмовою, до DNS → спроби лише за неї, з перевіркою між ними →
 # лічильники · мітка першого флашу · тригер із лічбою провалів · вікно пса · дренаж рингу: мить прийому з кадром, службові кадри й
 # downlink сусідки — ДО рефлексу й кешу, рефлекс — лише за щойно почутим кадром із перших рук і в CCM-ері не за 16 Б ·
-# вуха після маяка вертає сам маяк, а не кожен оберт із простроченим тактом · час — лише через Queen_Time_Now.
+# вуха після маяка вертає сам маяк, а не кожен оберт із простроченим тактом · час — лише через Queen_Time_Now ·
+# дедуп наказу перед луною й виконанням · зібране тіло OTA відкриває вікно й лишає свій SHA-256 ·
+# блок печатки OTA лягає в трейлер, а вікно воскрешає лише той, що його довершив ·
+# тишу до SOS і паузу між криками лічать хвилинами аптайму, і він же їде в пульсі конверта ·
+# відмова HRNG: IV батча й nonce poll-у — з ключа (coap_iv.h, його судить test_encryption), а не з тіка ·
+# після CBC блок AES вертають у LoRa: режим, розмір і ключ, в обох спробах (що це стається одразу — пін цілі ccm).
 # Окремо: перед КОЖНОЮ розмовою з мережею годують пса, а рефлекс кличуть рівно з двох місць.
 # Викинув виклик, дав воротам мережеву тишу, поставив DNS перед мережею чи взяв ворота в «#if 0» або
 # багаторядковий коментар — червоне. Змінив такий рядок свідомо — онови послідовність тим самим комітом.
@@ -92,6 +97,16 @@ queen: $(BINDIR)/test_queen
 	        need("uint32_t last_flush_time = HAL_GetTick() - FLUSH_INTERVAL_MS;\nuint8_t flush_fails = 0;"); \
 	        need("if (Flush_Due(cache_count, flush_fails, HAL_GetTick() - last_flush_time, FLUSH_INTERVAL_MS + current_jitter)) {\nif (cache_count > 0 || ed25519_ready) {\nif (Flush_Cache_To_Rails()) flush_fails = 0u;\nelse if (flush_fails < 255u) flush_fails++;\nlast_flush_time = HAL_GetTick();"); \
 	        need("#endif\nreturn send_success;\n}"); \
+	        need("uint8_t was_duplicate = Cmd_Dedup_Check(djb2_hash(p, tok_len));\nCmd_Copy_Token(g_last_acked_cmd_token, p, tok_len);\nif (was_duplicate == 1) {\nreturn 1;\n}"); \
+	        need("} else if (inner_aligned > 0 && inner_payload[0] == OTA_MARKER) {\nif (Ota_Body_Accept(inner_payload, inner_aligned) == OTA_CHUNK_COMPLETED) {\ncurrent_ota_chunk_idx = 0;\nota_is_active = 1;\n(void)Ota_Sha_Persist(&queen_ota_sha_ops, NULL,\npending_ota_bytecode, pending_ota_size);\n}\n}"); \
+	        need("else if (inner_aligned >= 16 && inner_payload[0] == OTA_SEAL_MARKER) {\nif (Ota_Seal_Accept(inner_payload) &&\nOta_Late_Trailer_Resurrects(seal_segments_received,\nOTA_SEAL_ALL_RECEIVED,\nota_is_active, pending_ota_size,\nota_chunk_bitmap, ota_chunks_received)) {\nseal_broadcast_phase = 1;\ncurrent_seal_seg_idx = 0;\nota_is_active = 1;\n}\n}"); \
+	        need("const uint32_t uptime_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());\nuint8_t fill_pct = (uint8_t)(((uint32_t)cache_count * 100u) / CACHE_MAX_ENTRIES);\nif (Helium_Sos_Should_Fire(uptime_min - g_uplink_ok_min, uptime_min - g_helium_sos_min,\nfill_pct, 1)) {"); \
+	        need("if (queen_helium_lorawan_uplink(sos)) {\ng_helium_sos_min = uptime_min;\n}"); \
+	        need("if (send_success) {\ncoap_consec_fail = 0;\ng_uplink_ok_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());"); \
+	        need("Get_Current_Unix_Ts(), coap_flush_seq,\nQueen_Uptime_Minutes(&g_uptime, HAL_GetTick()),"); \
+	        need("static void Restore_ECB_Mode(void)\n{\nhcryp.Init.Algorithm = CRYP_AES_ECB;\nhcryp.Init.KeySize = CRYP_KEYSIZE_128B;\nhcryp.Init.pKey = aes_key;\nhcryp.Init.pInitVect = NULL;\nif (HAL_CRYP_Init(&hcryp) != HAL_OK) {\n__HAL_RCC_AES_FORCE_RESET();\n__HAL_RCC_AES_RELEASE_RESET();\nhcryp.Init.Algorithm = CRYP_AES_ECB;\nhcryp.Init.KeySize = CRYP_KEYSIZE_128B;\nhcryp.Init.pKey = aes_key;\nhcryp.Init.pInitVect = NULL;\nif (HAL_CRYP_Init(&hcryp) != HAL_OK) {\nNVIC_SystemReset();\n}\n}\n}"); \
+	        need("uint8_t hrng_ok = 1U;\nfor (uint8_t i = 0U; i < 4U; i++) {\nif (HAL_RNG_GenerateRandomNumber(&hrng, &batch_iv[i]) != HAL_OK) {\nhrng_ok = 0U;\nbreak;\n}\n}\nif (!hrng_ok) {\ncoap_fallback_iv((uint8_t *)batch_iv,\n(const uint8_t *)coap_key, sizeof(coap_key),\nHAL_GetTick(), djb2_hash(queen_uid, strlen(queen_uid)),\nqueen_unix_ts, coap_flush_seq);\n}"); \
+	        need("if (!ok) {\ncoap_poll_nonce_seq++;\ncoap_fallback_iv((uint8_t *)w, (const uint8_t *)coap_key, sizeof(coap_key),\nHAL_GetTick(), djb2_hash(queen_uid, strlen(queen_uid)),\nqueen_unix_ts, 0x80000000u | coap_poll_nonce_seq);\n}"); \
 	        exit bad }' ../queen/main.c
 
 # [SEC.42] Друга половина — носій ДИСЦИПЛІНИ календаря, якої host-тест не бачить (main.c хост
@@ -591,7 +606,8 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  c ~ /HAL_FLASH_Program\(/ { w++ } \
 	  END { if (n != 6 || w != 1) { print "FAIL [FW.70]: HAL_FLASH_Unlock — " n + 0 " (пʼять стирань і один запис), HAL_FLASH_Program — " w + 0 " (один): пін осліп"; bad = 1 } exit bad }' ../soldier/main.c ../queen/main.c ../common/flash_eccd.h
 
-$(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../queen/cmd_token.h ../queen/queen_uid.h ../queen/queen_time.h ../common/ota_seal_wire.h \
+$(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../queen/cmd_token.h ../queen/cmd_dedup.h ../queen/queen_uid.h ../queen/queen_time.h ../common/ota_seal_wire.h \
+                     ../queen/ota_window.h ../queen/rx_route.h ../common/ttl_byte.h ../common/wall_time.h \
                      ../queen/cifo_cache.h ../queen/lora_rx_ring.h ../common/lora_ccm.h \
                      ../queen/sim7070_init.h ../queen/sim7070_coap.h ../queen/at_engine.h \
                      ../queen/ota_rerequest_table.h ../common/ota_rerequest_wire.h ../queen/ota_sha_guard.h
@@ -619,7 +635,7 @@ $(BINDIR)/test_cad_sniff: test_cad_sniff.c ../common/cad_sniff.h ../common/wall_
 $(BINDIR)/test_lora_phy: test_lora_phy.c ../common/lora_phy.h ../common/lora_phy_apply.h
 	$(CC) $(CFLAGS) -I../extern/subghz-phy/radio_driver -o $@ test_lora_phy.c
 
-$(BINDIR)/test_tx_duty: test_tx_duty.c ../queen/tx_duty.h
+$(BINDIR)/test_tx_duty: test_tx_duty.c ../queen/tx_duty.h ../common/ota_rerequest_wire.h ../common/ota_seal_wire.h
 	$(CC) $(CFLAGS) -o $@ test_tx_duty.c
 
 $(BINDIR)/test_standby_wake: test_standby_wake.c ../common/standby_wake.h
@@ -640,7 +656,7 @@ $(BINDIR)/test_encryption: test_encryption.c hal_mock.h ../queen/coap_iv.h
 
 # [FW.3/FW.56/FW.60] AT-токенайзер + CoAP PDU + розмови з SIM7070G — pure, без OpenSSL.
 $(BINDIR)/test_at_engine: test_at_engine.c ../queen/at_engine.h ../queen/coap_pdu.h ../queen/sim7070_coap.h ../queen/sim7070_udp.h \
-                          ../queen/cifo_cache.h ../queen/rx_route.h ../common/lora_ccm.h ../common/queen_attest.h
+                          ../queen/cifo_cache.h ../queen/rx_route.h ../common/ota_rerequest_wire.h ../common/ota_seal_wire.h ../common/lora_ccm.h ../common/queen_attest.h
 	$(CC) $(CFLAGS) -o $@ test_at_engine.c
 
 # [FW.3] Кільце-вид поверх circular-DMA RX — гонки знімка/IRQ, overrun, wrap.
@@ -732,10 +748,10 @@ $(BINDIR)/test_downlink_ccm: test_downlink_ccm.c hal_mock.h ../common/cryp_hal.h
 
 # [FW.2] Queen RX route + 31B-запис — pure (golden-звірка проти KAT-констант).
 $(BINDIR)/test_queen_rx_route: test_queen_rx_route.c ../queen/rx_route.h ../queen/lora_rx_ring.h ../common/lora_ccm.h ../common/ccm_kat_vectors.h ../common/downlink_ccm.h \
-                              ../common/ota_seal_wire.h ../common/ttl_byte.h ../common/wall_time.h ../common/device_event.h
+                              ../common/ota_seal_wire.h ../common/ota_rerequest_wire.h ../common/ttl_byte.h ../common/wall_time.h ../common/device_event.h
 	$(CC) $(CFLAGS) -o $@ test_queen_rx_route.c
 
-$(BINDIR)/test_helium_sos: test_helium_sos.c ../queen/helium_sos.h
+$(BINDIR)/test_helium_sos: test_helium_sos.c ../queen/helium_sos.h ../queen/queen_time.h
 	$(CC) $(CFLAGS) -o $@ test_helium_sos.c
 
 $(BINDIR)/test_soft_timer: test_soft_timer.c ../queen/lorawan_glue/soft_timer.c ../queen/lorawan_glue/soft_timer.h ../queen/lorawan_glue/systime.c ../queen/lorawan_glue/systime.h

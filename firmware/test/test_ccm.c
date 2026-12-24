@@ -62,8 +62,6 @@
 
 /* hcryp instance (firmware code references &hcryp; declare it locally). */
 static CRYP_HandleTypeDef hcryp;
-static RTC_HandleTypeDef  hrtc;
-static RNG_HandleTypeDef  hrng;
 
 static void Reset_Mock_State(void) {
     _rtc_bkp_reset_all();
@@ -757,7 +755,6 @@ int main(void) {
     printf("════════════════════════════════════════════════════════════════════\n");
 
     Reset_Mock_State();
-    (void)hrtc; (void)hrng;
 
     RUN(test_golden_vector_encrypt);
     RUN(test_golden_vector_decrypt);

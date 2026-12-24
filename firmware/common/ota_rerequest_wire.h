@@ -31,6 +31,10 @@
 #define OTA_REQ_BITMAP_MAX_BYTES  9u
 #define OTA_REQ_PACKET_SIZE       16u
 #define OTA_REQ_BODY_CAP          (OTA_REQ_BITMAP_MAX_BYTES * 8u)   /* 72 чанки */
+/* [FW.67] Найдовше тіло контракту разом із CRC32: блока поза бітмапою рій не добирає ніколи.
+ * Це найвужча зі стель — буфер збирання Солдата й сторінка його контракту ширші, — тож Королева
+ * (ota_window.h) і диспетчер кампаній виводять свою звідси. */
+#define OTA_BODY_MAX_BYTES        (OTA_REQ_BODY_CAP * 11u)          /* 792 Б */
 #define OTA_REQ_SEAL_SENTINEL     0xFFFFu
 
 _Static_assert(OTA_REQ_HEADER_SIZE + OTA_REQ_BITMAP_MAX_BYTES == OTA_REQ_PACKET_SIZE,

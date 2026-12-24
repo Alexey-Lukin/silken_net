@@ -27,6 +27,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "../common/lora_ccm.h"
+#include "../common/ota_rerequest_wire.h"   /* OTA_REQ_BODY_CAP — блоків у найдовшій кампанії */
 #include "../common/ota_seal_wire.h"
 #include "../common/ttl_byte.h"
 #include "../common/wall_time.h"   /* маркер і магія маяка часу */
@@ -78,17 +79,16 @@ static inline uint8_t Queen_Reflex_In_Time(uint32_t heard_ms, uint32_t now_ms) {
  * (і маяк, що його переніс Провідник) розшифровуються тут чисто. Це не голос дерева: у кеші він
  * став би фантомним DID, який Rails лічить підробкою, а в CCM-ері — хибним LEGACY_DROPS.
  * Стелі: магію має лише маяк, а чанк і печатку видає заголовок, тож дерево, чий DID сам є чинним
- * заголовком (≈ одне з пʼяти мільйонів), пропало б; кадр ІНШОГО кластера після розшифрування —
+ * заголовком (≈ одне з двохсот мільйонів), пропало б; кадр ІНШОГО кластера після розшифрування —
  * шум, якого тут не впізнати (в ECB-ері він лягає в кеш фантомом). */
 #define OTA_MARKER            0x99    /* чанк тіла: [0x99][index:2][total:2][≤ 11 Б] */
-#define QUEEN_OTA_BLOCKS_MAX  745u    /* чанків у повному буфері збирання — звіряє _Static_assert у main.c */
 
 static inline uint8_t Queen_Rx_Is_Downlink(const uint8_t p[16]) {
     if (p[0] == SILKEN_BEACON_MARKER) return (uint8_t)(p[10] == SILKEN_BEACON_MAGIC_BYTE);
 
     const uint16_t idx   = (uint16_t)(((uint16_t)p[1] << 8) | p[2]);
     const uint16_t total = (uint16_t)(((uint16_t)p[3] << 8) | p[4]);
-    if (total == 0u || total > QUEEN_OTA_BLOCKS_MAX) return 0u;
+    if (total == 0u || total > OTA_REQ_BODY_CAP) return 0u;
     if (p[0] == OTA_MARKER)      return (uint8_t)(idx < total);
     if (p[0] == OTA_SEAL_MARKER) return (uint8_t)(idx >= 1u && idx <= OTA_SEAL_TRAILER_CHUNKS);
     return 0u;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * queen_time.h — [FW.20 · FW.46] UTC Королеви: мітка сервера плюс власний такт, доки мітка свіжа.
+ * queen_time.h — [FW.20 · FW.46] UTC Королеви: мітка сервера плюс власний такт, доки мітка свіжа;
+ * [ARCH.54 · ARCH.34] аптайм у хвилинах — для всього, що буває довшим за оберт тіка (внизу).
  *
  * Календаря в Королеви немає: час приносить poll, а між poll-ами його добирає HAL_GetTick. Без
  * межі на 49,7-й добі без сервера різниця тіків uint32 почалася б із нуля, і час стрибнув би на
@@ -13,7 +14,7 @@
  * як є, назад — лише дрібними кроками (SEC.42), тобто віддає місяцями. За +6 % голого MSI (DS13105
  * Rev 12, Table 63) наприкінці доби без сервера це 86 хв.
  *
- * Pure header (без HAL) — host-тест test_queen_logic.c.
+ * Pure header (без HAL) — host-тести test_queen_logic.c (UTC) і test_helium_sos.c (аптайм).
  */
 #ifndef QUEEN_TIME_H
 #define QUEEN_TIME_H
@@ -38,6 +39,26 @@ static inline uint32_t Queen_Time_Now(volatile uint32_t *server_ts, uint32_t ser
         return 0u;
     }
     return *server_ts + elapsed_ms / 1000u;
+}
+
+/* Королева живе без ребута місяцями, а різниця тіків на 49,7-й добі починається з нуля. Тут
+ * складаються прирости, тож обертів лічильник не знає: пульс у конверті несе справжній аптайм, а
+ * тиша без звʼязку, яку лічить SOS, не обривається. Питає щонайменше кожен оберт головного циклу.
+ * Різниця двох міток буває майже на хвилину більша за справжній інтервал, тож із порогом її
+ * порівнюють строго (Helium_Sos_Should_Fire). */
+typedef struct {
+    uint32_t minutes;
+    uint32_t residue_ms;   /* недоміряні мс між викликами */
+    uint32_t last_tick;    /* нуль — скид: перший виклик бере весь час від нього */
+} QueenUptime;
+
+static inline uint32_t Queen_Uptime_Minutes(QueenUptime *u, uint32_t now_tick)
+{
+    u->residue_ms += now_tick - u->last_tick;
+    u->last_tick   = now_tick;
+    u->minutes    += u->residue_ms / 60000u;
+    u->residue_ms %= 60000u;
+    return u->minutes;
 }
 
 #endif /* QUEEN_TIME_H */

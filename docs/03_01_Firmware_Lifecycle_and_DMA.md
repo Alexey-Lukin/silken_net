@@ -905,7 +905,7 @@ RTC Backup Domain не скидається при STOP2 та більшості
 | `incoming_lora_payload[256]` | `uint8_t` | 256 B | Вхідний LoRa буфер (volatile) |
 | `decrypted_rx_payload[256]` | `uint8_t` | 256 B | Розшифрований вхідний потік |
 | `ota_buffer[1024]` | `uint8_t` | 1024 B | OTA байт-код (assembly buffer) |
-| `ota_chunk_received[256]` | `uint8_t` | 256 B | OTA dedup — байт-прапорець на чанк (не біт); індексів 256, але тіло раніше впирається в `ota_buffer`: 1024 Б — це 93 чанки по 11 Б |
+| `ota_chunk_received[256]` | `uint8_t` | 256 B | OTA dedup — байт-прапорець на чанк (не біт); індексів 256, але тіло коротше: в `ota_buffer` влазить 93 чанки по 11 Б, а найдовша кампанія — 72 (бітмапа перезапиту, [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning)) |
 | **Всього** | | **~2 KB** | Лише перелічені змінні (аудіо-буферів з HW.30 немає); повну статику TU міряє CI-гейт [FW.26] (`firmware/scripts/check_ram_budget.sh --hal-objects`) |
 
 **Стек — окремо від статики:** перевірка печатки OTA бере пік ≈2.0 КБ (FW.23, статичний граф GCC, [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning)) — проти 12 КБ стек-резерву, чий One-Home до продового `.ld` — `firmware/sim/wle5_bench/stm32wle5.ld` (`__stack_reserve__`); ⊕ 2026-10-09: карта образу для mini (`hal_glue/boards/lora_e5/stm32wle5jc_soldier.ld`) несе його дзеркало, і рівність судить CI (крок FW.26), а ELF образу проходить той самий бюджет статики Солдата. Рахується поверх глибини місця виклику (RX-гілка головного циклу), а не від нуля. Окремий вимір — слід стеку прогону mruby-контракту ECB-ери від входу раннера: 2 896 Б (QEMU, FW.55, 2026-06-11).
@@ -1283,37 +1283,9 @@ firmware/test/
 
 > ⚠️ **Стеля:** мок — наше прочитання RM0461, тож кремнію він не атестує — це робить самотест на платі (RUNBOOK 2.1).
 
-**HRNG Mock — завжди повертає 42:**
-
-```c
-static inline int HAL_RNG_GenerateRandomNumber(RNG_HandleTypeDef *h, uint32_t *v) {
-    (void)h; *v = 42; return HAL_OK;
-}
-```
-
-> ⚠️ **Наслідок:** `test_hrng_iv_all_words_filled` перевіряє що `iv[i] == 42`, але не може перевірити що значення справді випадкове. Тест лише підтверджує, що HRNG викликається коректно.
-
-**ADC Mock — завжди повертає 3000:**
-
-```c
-static inline uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef *h) { (void)h; return 3000; }
-```
+**HRNG — без мока:** випадковості хост не судить. На відмову HRNG запасний IV батча й nonce poll-у виводить `coap_fallback_iv`: саму деривацію судить `test_encryption.c`, а її виклики в `main.c` Королеви тримають піни цілі `queen`.
 
 **Температура — без мока:** формулу датчика хост ганяє справжню — `Adc_Temp_C` у `firmware/common/adc_convert.h`, з VDDA параметром; golden-вектори виведено з фізики датчика, а не з формули (`test_soldier_logic`). ⛔ Мок `__LL_ADC_CALC_TEMPERATURE` не повертати: він ігнорував опорну напругу, тож тест на ньому довів би мок, а не формулу кадру (`main.c` хост не компілює — скіл `firmware` #19).
-
-**RadioDriver_t — struct з function pointers:**
-
-```c
-static RadioDriver_t Radio = {
-    .Init = radio_init_stub,         // no-op
-    .SetChannel = radio_set_channel_stub, // no-op
-    .Send = radio_send_stub,         // no-op (не записує payload нікуди)
-    .Rx = radio_rx_stub,             // no-op
-    .Sleep = radio_sleep_stub        // no-op
-};
-```
-
-> Цей підхід дозволяє компілювати `Radio.Send()` та `Radio.Rx()` без реального LoRa driver.
 
 ### 12.3 Makefile Деталі
 

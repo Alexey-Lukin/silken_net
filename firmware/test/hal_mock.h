@@ -17,18 +17,8 @@
 typedef int HAL_StatusTypeDef;
 #define HAL_OK   0
 #define HAL_ERROR 1
-#define HAL_TIMEOUT 3
 
-typedef struct { void* Instance; int dummy; } ADC_HandleTypeDef;
-typedef struct { int dummy; } IWDG_HandleTypeDef;
-typedef struct {
-    void* Instance;
-    int dummy;
-} RNG_HandleTypeDef;
 typedef struct { int dummy; } RTC_HandleTypeDef;
-typedef struct { int dummy; } SUBGHZ_HandleTypeDef;
-typedef struct { int dummy; } UART_HandleTypeDef;
-typedef struct { int dummy; } PWR_PVDTypeDef;
 
 typedef struct {
     void* Instance;
@@ -58,7 +48,6 @@ typedef struct {
 } CRYP_HandleTypeDef;
 
 /* ── Constants ─────────────────────────────────────────────────────── */
-#define RNG             ((void*)0x58001000UL) /* RNG peripheral base (mock) */
 #define CRYP_DATATYPE_32B   0
 #define CRYP_DATATYPE_8B    2   /* байтопотік — тип усіх наших режимів (cryp_hal.h) */
 #define HAL_CRYP_ERROR_NONE 0u
@@ -72,12 +61,6 @@ typedef struct {
 #define CRYP_DATAWIDTHUNIT_BYTE    0x00000001U
 #define CRYP_HEADERWIDTHUNIT_WORD  0x00000000U
 #define CRYP_HEADERWIDTHUNIT_BYTE  0x00000001U
-
-#define PWR_PVDLEVEL_7              7
-#define PWR_PVD_MODE_IT_RISING_FALLING 0
-#define PWR_STOPENTRY_WFI           0
-
-#define LL_ADC_RESOLUTION_12B 12
 
 /* RTC Backup Registers (STM32WLE5 supports DR0-DR19, 20 registers total) */
 #define RTC_BKP_DR0  0
@@ -102,16 +85,7 @@ typedef struct {
 #define RTC_BKP_DR18 18
 #define RTC_BKP_DR19 19
 
-/* ── Stub functions (no-ops) ───────────────────────────────────────── */
-static inline int  HAL_Init(void) { return HAL_OK; }
-static inline void SystemClock_Config(void) {}
-static inline void MX_GPIO_Init(void) {}
-static inline void MX_ADC_Init(void) {}
-static inline void MX_IWDG_Init(void) {}
-static inline void MX_RNG_Init(void) {}
-static inline void MX_RTC_Init(void) {}
-static inline void MX_SUBGHZ_Init(void) {}
-static inline void MX_USART1_UART_Init(void) {}
+/* ── Stub functions ────────────────────────────────────────────────── */
 static inline int  HAL_CRYP_Init(CRYP_HandleTypeDef *h) {
     h->CR.DataType  = h->Init.DataType;
     h->CR.KeySize   = h->Init.KeySize;
@@ -119,25 +93,7 @@ static inline int  HAL_CRYP_Init(CRYP_HandleTypeDef *h) {
     h->ErrorCode    = HAL_CRYP_ERROR_NONE;
     return HAL_OK;
 }
-static inline int  HAL_RNG_Init(RNG_HandleTypeDef *h) { (void)h; return HAL_OK; }
-static inline int  HAL_RNG_DeInit(RNG_HandleTypeDef *h) { (void)h; return HAL_OK; }
-
-/* RCC clock control stubs (for peripheral power management) */
-#define __HAL_RCC_CRYP_CLK_DISABLE() ((void)0)
-#define __HAL_RCC_CRYP_CLK_ENABLE()  ((void)0)
-/* RCC CRYP peripheral reset stubs (for FW.16 ECB restore recovery) */
-#define __HAL_RCC_CRYP_FORCE_RESET()   ((void)0)
-#define __HAL_RCC_CRYP_RELEASE_RESET() ((void)0)
-
-static inline void HAL_Delay(uint32_t ms) { (void)ms; }
 static inline uint32_t HAL_GetTick(void) { return 0; }
-
-static inline void HAL_PWR_ConfigPVD(PWR_PVDTypeDef *c) { (void)c; }
-static inline void HAL_PWR_EnablePVD(void) {}
-static inline void HAL_PWR_EnableBkUpAccess(void) {}
-static inline void HAL_SuspendTick(void) {}
-static inline void HAL_ResumeTick(void) {}
-static inline void HAL_PWREx_EnterSTOP2Mode(int m) { (void)m; }
 
 /* [FW.6] Functional RTC Backup Register mock — stores/retrieves values for testing state persistence */
 #define RTC_BKP_REGISTER_COUNT 20
@@ -155,16 +111,6 @@ static inline void HAL_RTCEx_BKUPWrite(RTC_HandleTypeDef *h, int r, uint32_t v) 
 static inline void _rtc_bkp_reset_all(void) {
     memset(_rtc_bkp_regs, 0, sizeof(_rtc_bkp_regs));
 }
-
-static inline void HAL_IWDG_Refresh(IWDG_HandleTypeDef *h) { (void)h; }
-
-static inline int HAL_RNG_GenerateRandomNumber(RNG_HandleTypeDef *h, uint32_t *v) { (void)h; *v = 42; return HAL_OK; }
-
-static inline int HAL_ADC_Start(ADC_HandleTypeDef *h) { (void)h; return HAL_OK; }
-static inline int HAL_ADC_Stop(ADC_HandleTypeDef *h) { (void)h; return HAL_OK; }
-static inline int HAL_ADC_PollForConversion(ADC_HandleTypeDef *h, uint32_t t) { (void)h; (void)t; return HAL_OK; }
-static inline uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef *h) { (void)h; return 3000; }
-static inline void HAL_ADCEx_Calibration_Start(ADC_HandleTypeDef *h) { (void)h; }
 
 /* ── [FW.2 · ARCH.42] AES за RM0461 ─────────────────────────────────────
  *
@@ -336,46 +282,6 @@ static inline int HAL_CRYP_Decrypt(CRYP_HandleTypeDef *h, uint32_t *in, uint16_t
     return HAL_OK;
 }
 #endif /* !HAL_MOCK_SYM_ENABLED */
-
-static inline int HAL_UART_Transmit(UART_HandleTypeDef *h, uint8_t *d, uint16_t s, uint32_t t) {
-    (void)h; (void)d; (void)s; (void)t; return HAL_OK;
-}
-static inline int HAL_UART_Receive(UART_HandleTypeDef *h, uint8_t *d, uint16_t s, uint32_t t) {
-    (void)h; (void)d; (void)s; (void)t; return HAL_TIMEOUT;
-}
-
-/* Radio driver stub */
-typedef struct {
-    void (*Init)(void*);
-    void (*SetChannel)(uint32_t);
-    void (*Send)(uint8_t*, uint8_t);
-    void (*Rx)(uint32_t);
-    void (*Sleep)(void);
-} RadioDriver_t;
-
-static inline void radio_init_stub(void* p) { (void)p; }
-static inline void radio_set_channel_stub(uint32_t f) { (void)f; }
-static inline void radio_send_stub(uint8_t *b, uint8_t s) { (void)b; (void)s; }
-static inline void radio_rx_stub(uint32_t t) { (void)t; }
-static inline void radio_sleep_stub(void) {}
-
-static RadioDriver_t Radio = {
-    .Init = radio_init_stub,
-    .SetChannel = radio_set_channel_stub,
-    .Send = radio_send_stub,
-    .Rx = radio_rx_stub,
-    .Sleep = radio_sleep_stub
-};
-
-/* System reset stub */
-static inline void NVIC_SystemReset(void) {}
-
-/* Interrupt-mask stubs */
-#define __disable_irq() ((void)0)
-#define __enable_irq()  ((void)0)
-
-/* Flash stubs for OTA */
-static inline void Write_OTA_Contract_To_Flash(const uint8_t* d, uint16_t s, uint32_t v) { (void)d; (void)s; (void)v; }
 
 /* ── [FW.1 + ARCH.42] Flash Key Region Mock ─────────────────────────── */
 /*
