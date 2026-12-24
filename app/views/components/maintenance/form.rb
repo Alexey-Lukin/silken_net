@@ -279,6 +279,12 @@ module Maintenance
       t(".performed_at_zone", zone: @site_time_zone.tzinfo.identifier)
     end
 
+    # Помилка про ціль живе на асоціації, а на формі ціль — це номер: без цього поле, у якому
+    # одрук, лишалось би єдиним непозначеним.
+    def field_error_messages(form, attribute)
+      super(form, attribute == :maintainable_id ? :maintainable : attribute)
+    end
+
     def field_container(form, attribute, label_text, &)
       div(class: "space-y-2") do
         form.label attribute, label_text, class: "text-mini uppercase tracking-widest text-gaia-label"

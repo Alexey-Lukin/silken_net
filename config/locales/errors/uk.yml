@@ -36,6 +36,7 @@ uk:
               not_found_in_organization: "— номера немає серед тривог вашої організації"
             maintainable:
               biomass_claim_needs_tree: "— заявка на вилучення біомаси подається лише на дерево"
+              required: "— не вказано або такого номера немає; перевірте тип і номер"
             photos:
               required_for_action_type: обов'язкові для типів 'repair' та 'installation' (Trust Protocol)
               required_for_biomass_claim: обовʼязкові для заявки на вилучення біомаси — підпис під нею незворотно оголошує дерево загиблим (Trust Protocol)

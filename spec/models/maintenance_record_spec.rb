@@ -110,8 +110,11 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(build(:maintenance_record, notes: "Short")).not_to be_valid
     end
 
-    it "rejects performed_at in the future" do
+    # Дерево поза ділянкою зони не має, але «майбутнє» судять і в нього.
+    it "rejects performed_at in the future, on a tree outside any site too" do
       expect(build(:maintenance_record, performed_at: 1.hour.from_now)).not_to be_valid
+      expect(build(:maintenance_record, maintainable: create(:tree, cluster: nil), performed_at: 1.hour.from_now))
+        .not_to be_valid
     end
 
     # -----------------------------------------------------------------------

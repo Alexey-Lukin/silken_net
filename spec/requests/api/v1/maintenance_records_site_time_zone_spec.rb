@@ -152,6 +152,40 @@ RSpec.describe "Maintenance record — site time zone [SEC.37]", type: :request 
     end
   end
 
+  # Візит щойно, за годинником ділянки. Без відомої цілі зони немає, і ті самі цифри, прочитані як UTC, —
+  # майбутнє: форма радила б зіпсувати правильний час, а хибний номер лишала б непозначеним.
+  describe "a new record rejected by the form" do
+    def submit(target_id, performed_at)
+      post "/maintenance_records", headers: headers.merge("Accept" => "text/html"), params: {
+        maintenance_record: { maintainable_type: "Tree", maintainable_id: target_id, action_type: "inspection",
+                              performed_at: performed_at, notes: "Routine inspection of the node completed." }
+      }
+      expect(response).to have_http_status(:unprocessable_content)
+      Nokogiri::HTML5(response.body)
+    end
+
+    def marked_fields(page) = page.css("[aria-invalid='true']").map { |field| field["name"] }
+
+    it "marks the unknown target and leaves the correct time alone" do
+      travel_to(Time.utc(2026, 5, 23, 12, 5, 0)) do
+        page = submit(tree.id + 1_000, "2026-05-23T21:00")
+
+        expect(marked_fields(page)).to eq([ "maintenance_record[maintainable_id]" ])
+        reason = page.at_css("##{page.at_css("[aria-invalid='true']")['aria-describedby']}").text
+        expect(reason).to include("no such number")
+      end
+    end
+
+    it "still refuses a future visit, and prints the limit by the clock of the site" do
+      travel_to(Time.utc(2026, 5, 23, 12, 5, 0)) do
+        page = submit(tree.id, "2026-05-23T21:30")
+
+        expect(marked_fields(page)).to eq([ "maintenance_record[performed_at]" ])
+        expect(page.css("[role='alert']").text).to include("2026-05-23 21:05:00 +0900")
+      end
+    end
+  end
+
   # Межа-день — доба ДІЛЯНКИ запису, як і час, що сторінка друкує: доти дата ставала північчю UTC, тож
   # `from=to=<день>` віддавав порожнечу, а будь-який діапазон мовчки губив останній день.
   describe "a day-only journal filter" do

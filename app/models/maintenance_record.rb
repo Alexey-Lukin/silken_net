@@ -94,7 +94,12 @@ class MaintenanceRecord < ApplicationRecord
   # --- ВАЛІДАЦІЇ ---
   validates :action_type, :performed_at, presence: true
   validates :notes, presence: true, length: { minimum: 10 }
-  validates :performed_at, comparison: { less_than_or_equal_to: -> { Time.current } }
+  # Без цілі немає зони: місцевий час прочитано як UTC, тобто як майбутнє. Такий запис однаково не
+  # пройде — ціль обовʼязкова, — а хибна помилка радила б зіпсувати правильний час. Межу друкуємо
+  # годинником ділянки, тим самим, що в полі.
+  validates :performed_at,
+            comparison: { less_than_or_equal_to: ->(visit) { Time.current.in_time_zone(visit.site_time_zone || Time.zone) } },
+            if: :maintainable
 
   # OpEx-метрики для юніт-економіки
   validates :labor_hours, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true

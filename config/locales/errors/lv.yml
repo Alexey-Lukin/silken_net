@@ -36,6 +36,7 @@ lv:
               not_found_in_organization: nav atrasts jūsu organizācijas brīdinājumos
             maintainable:
               biomass_claim_needs_tree: "— biomasas izņemšanas pieteikumu iesniedz tikai par koku"
+              required: "— nav norādīts vai šāda numura nav; pārbaudiet veidu un numuru"
             photos:
               required_for_action_type: nepieciešamas 'repair' un 'installation' darbību veidiem (Uzticības protokols)
               required_for_biomass_claim: nepieciešamas biomasas izņemšanas pieteikumam — tā apliecinājums neatgriezeniski pasludina koku par mirušu (Uzticības protokols)
