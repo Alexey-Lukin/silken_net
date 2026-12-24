@@ -11,8 +11,14 @@ export default class extends Controller {
   // I18N.1, і збільшувати його новим станом не можна.
   static values = { unmeasuredLabel: String, deceasedLabel: String, apiKey: String }
 
+  // Вигляд підганяємо РАЗ, коли всі вузли розмітки вже стали маркерами (вони приходять до `connect()`), і без анімації:
+  // Leaflet відкладає її на наступний кадр, тож підгонка на кожне дерево лишала останньою найпершу — і далекий ліс
+  // стояв за краєм екрана без жодного знаку.
   connect() {
     this.ensureMap()
+
+    const forest = this.markerLayer.getBounds()
+    if (forest.isValid()) this.map.fitBounds(forest, { padding: [40, 40], maxZoom: 16, animate: false })
   }
 
   // 🔴 [UI.11] Полотно НЕПРОЗОРЕ для морфу: сервер віддає його порожнім, тож idiomorph зніс би панелі Leaflet, а сам
@@ -62,7 +68,7 @@ export default class extends Controller {
     this.onThemeChange = (event) => this.tileLayer.setUrl(this.tileUrl(event.matches))
     this.themeQuery.addEventListener("change", this.onThemeChange)
 
-    this.markerLayer = L.layerGroup().addTo(this.map)
+    this.markerLayer = L.featureGroup().addTo(this.map)
     this.markers = {} // Банк пам'яті: DID -> Marker
 
     // Захист від багів рендерингу в прихованих вкладках
@@ -180,8 +186,9 @@ export default class extends Controller {
     const name = deceased ? `${did} — ${deceased}` : did
 
     if (this.markers[did]) {
-      // Якщо дерево вже на карті — просто оновлюємо його колір/іконку. Імʼя — окремо:
+      // Якщо дерево вже на карті — просто оновлюємо його місце й колір/іконку. Імʼя — окремо:
       // Leaflet переживає `setIcon` на тому самому елементі й `title` удруге не ставить.
+      this.markers[did].setLatLng([lat, lng])
       this.markers[did].setIcon(icon)
       this.markers[did].setPopupContent(popup)
       this.markers[did].getElement().title = name
@@ -192,10 +199,6 @@ export default class extends Controller {
       const marker = L.marker([lat, lng], { icon: icon, title: name }).bindPopup(popup)
       marker.addTo(this.markerLayer)
       this.markers[did] = marker
-
-      // Авто-масштабування, щоб охопити весь сектор
-      const group = new L.featureGroup(Object.values(this.markers))
-      this.map.fitBounds(group.getBounds(), { padding: [40, 40], maxZoom: 16 })
     }
   }
 

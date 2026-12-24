@@ -175,6 +175,47 @@ RSpec.describe "Dashboard in a real browser", :js do
     trees.each { |tree| expect(marker_named(tree.did)).to be_present }
   end
 
+  # Дві ділянки за десятки кілометрів: мапа показувала першу впритул, а друга лежала за краєм екрана — при написі
+  # «вузлів на мапі: 3». Третя точка вирішальна: на близькій до першої Leaflet ще анімує, на далекій уже ні.
+  it "opens on every plot of the organization, however far apart they are" do
+    cluster = create(:cluster, organization: organization)
+    [ [ 49.750, 31.470 ], [ 49.758, 31.470 ], [ 49.750, 32.300 ] ].each do |latitude, longitude|
+      create(:tree, cluster: cluster, latitude: latitude, longitude: longitude)
+    end
+
+    sign_in_as(user, password: password)
+    expect(page).to have_css(".custom-tree-marker", count: 3, visible: :all)
+    sleep 0.5 # анімація зуму стартує наступним кадром і триває чверть секунди
+
+    expect(markers_off_canvas).to be_empty
+  end
+
+  # Координати зсуває консоль чи нова привʼязка вузла: стрім везе свіжі, і маркер мусить стати на нове місце.
+  it "moves the marker when the node arrives with new coordinates" do
+    tree = create(:tree, cluster: create(:cluster, organization: organization))
+    sign_in_as(user, password: password)
+    before = marker_named(tree.did)["style"]
+
+    tree.update_columns(latitude: tree.latitude + 0.0005)
+    page.execute_script(<<~JS, Dashboard::MapNode.new(tree: tree.reload).call)
+      Turbo.renderStreamMessage(`<turbo-stream action="replace" target="map_node_#{tree.id}"><template>${arguments[0]}</template></turbo-stream>`)
+    JS
+
+    expect(page).to have_no_css(".custom-tree-marker[style='#{before}']", visible: :all)
+    expect(marker_named(tree.did)).to be_present
+  end
+
+  def markers_off_canvas
+    page.evaluate_script(<<~JS)
+      (() => {
+        const canvas = document.querySelector("#geospatial_map_canvas").getBoundingClientRect()
+        return [...document.querySelectorAll(".custom-tree-marker")].map((marker) => marker.getBoundingClientRect())
+          .filter(({ x, y }) => x < canvas.left || x > canvas.right || y < canvas.top || y > canvas.bottom)
+          .map(({ x, y }) => [Math.round(x), Math.round(y)])
+      })()
+    JS
+  end
+
   # Перечитана сторінка морфиться, а полотно для морфу непрозоре — тож свіжі вузли мають доїхати до маркерів повз нього:
   # змінений перемальовується, новий зʼявляється, а той, якого сервер уже не віддає, зникає.
   it "carries a re-read page onto the markers" do
