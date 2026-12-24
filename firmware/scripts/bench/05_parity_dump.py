@@ -29,6 +29,7 @@ import argparse
 import contextlib
 import difflib
 import io
+import itertools
 import re
 import sys
 import tempfile
@@ -122,19 +123,22 @@ def self_check() -> int:
     class Foreign:
         """Порт, що говорить без кінця, але не раннером: банер логера або потік без жодного \\n."""
         def __init__(self, chunk):
-            self.chunk = chunk
+            self.chunk, self.left = chunk, 9
 
         def read_until(self, *_):
+            self.left -= 1
+            assert self.left, "збирач не здається"
             return self.chunk
 
     # приєднання посеред попереднього раунду: його хвіст і COMPLETE — не наш раунд
     stream = ["C7 tail", "PARITY-COMPLETE", "PARITY-STACK 1", "PARITY-HEAP 1", "boot noise",
               "PARITY-BEGIN", "C1 x", "PARITY-BEGIN", "C1 a", "C2 b", "PARITY-COMPLETE",
               "PARITY-STACK 812", "PARITY-HEAP 4096"]  # другий BEGIN починає раунд наново
-    with contextlib.redirect_stdout(io.StringIO()):  # збирач друкує потік — гейтові він не потрібен
+    # між рядками — 40 с за строку 60: раунд, довший за строк, — живий, доки кожен рядок свій
+    with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(time, "monotonic", side_effect=itertools.count(0, 40)):
         cases, fit = collect_round(FakeSerial(stream), 60.0)
         silent = collect_round(FakeSerial(["PARITY-BEGIN", "C1 a"]), 60.0)  # тиша посеред раунду
-        foreign = [collect_round(Foreign(c), 0.05) for c in (b"#S,946684805,0,1,0,255,0,0,0\n", b"\xf8\x00C\xe0")]
+        foreign = [collect_round(Foreign(c), 60.0) for c in (b"#S,946684805,0,1,0,255,0,0,0\n", b"\xf8\x00C\xe0")]
         aborts = []
         for s in (["PARITY-BEGIN", "C1 a", "PARITY-ABORT hardfault"], ["PARITY-ABORT hardfault"]):
             try:

@@ -188,9 +188,9 @@ def judge(target, ser, args: argparse.Namespace) -> int:
 
 def self_check() -> int:
     class Ring:
-        """Плата й порт разом: байти з порту рухають позицію DMA; lose — скільки їх губиться на межі кільця."""
-        def __init__(self, lose: int = 0, dies: Exception | None = None):
-            self.pos, self.lose, self.dies = 0, lose, dies
+        """Плата й порт разом: байти з порту рухають позицію DMA; lose — скільки їх губиться на межі кільця, req — чий запит у DMAMUX."""
+        def __init__(self, lose: int = 0, dies: Exception | None = None, req: int = DMAREQ_USART1_RX):
+            self.pos, self.lose, self.dies, self.req = 0, lose, dies, req
             self.target = self
 
         def __enter__(self):
@@ -200,7 +200,7 @@ def self_check() -> int:
             pass
 
         def read32(self, addr: int) -> int:
-            return {DMA1_CCR1: CCR_EN | CCR_CIRC, DMAMUX1_C0CR: DMAREQ_USART1_RX, DMA1_CPAR1: USART1_RDR, DMA1_CMAR1: 0x20000100,
+            return {DMA1_CCR1: CCR_EN | CCR_CIRC, DMAMUX1_C0CR: self.req, DMA1_CPAR1: USART1_RDR, DMA1_CMAR1: 0x20000100,
                     0x20000400: self.pos // SIZE, DMA1_CNDTR1: SIZE - self.pos % SIZE}[addr]
 
         def write(self, data: bytes) -> None:
@@ -214,8 +214,11 @@ def self_check() -> int:
             pass
 
     def run(probe, port) -> tuple[int, str]:
+        def chosen(blocking=True, **_):
+            assert not blocking, "без зонда pyOCD чекав би його вічно"
+            return probe
         modules = {"serial": mock.Mock(Serial=mock.Mock(side_effect=[port])), "pyocd": mock.Mock(), "pyocd.core": mock.Mock(),
-                   "pyocd.core.helpers": mock.Mock(ConnectHelper=mock.Mock(session_with_chosen_probe=lambda **_: probe)),
+                   "pyocd.core.helpers": mock.Mock(ConnectHelper=mock.Mock(session_with_chosen_probe=chosen)),
                    "pyocd.core.exceptions": mock.Mock(Error=RuntimeError)}
         argv = ["06", "--port", "x", "--rounds", "1", "--addr-wraps", "0x20000400", "--addr-buf", "0x20000100"]
         with mock.patch.dict(sys.modules, modules), mock.patch.object(sys, "argv", argv), \
@@ -223,8 +226,9 @@ def self_check() -> int:
                 contextlib.redirect_stdout(io.StringIO()) as said:
             return main(), said.getvalue()
 
-    good, lossy = Ring(), Ring(lose=1)
-    for probe, port, code in ((good, good, 0), (lossy, lossy, 1), (None, good, 2), (good, OSError("could not open port x"), 2)):
+    good, lossy, doubled, alien = Ring(), Ring(lose=1), Ring(lose=-1), Ring(req=0x12)
+    for probe, port, code in ((good, good, 0), (lossy, lossy, 1), (doubled, doubled, 1), (alien, alien, 1), (None, good, 2),
+                              (good, OSError("could not open port x"), 2)):
         rc, said = run(probe, port)
         assert rc == code, (code, rc, said)
     # код 1 — лише знахідка: порт чи SWD, що обірвались посеред фази, вердикту не дають; termios.error — не OSError
@@ -232,7 +236,7 @@ def self_check() -> int:
         board = Ring(dies=dies)
         rc, said = run(board, board)
         assert rc == 2 and "це не кремній" in said, (dies, rc, said)
-    print("✅ self-check: фази на підставному кільці (ціле · губить межовий байт) і коди без зонда, порту чи SWD")
+    print("✅ self-check: фази на підставному кільці (ціле · губить чи подвоює межовий байт · чужий маршрут) і коди без зонда, порту чи SWD")
     return 0
 
 

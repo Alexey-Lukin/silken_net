@@ -181,7 +181,11 @@ def bench_day(regs, *argv: str) -> tuple[int, str]:
     session.__enter__.side_effect = [regs if isinstance(regs, Exception) else session]
     session.__exit__.return_value = False
     session.target.read32 = getattr(regs, "__getitem__", None)
-    helpers = mock.Mock(ConnectHelper=mock.Mock(session_with_chosen_probe=lambda **_: regs and session))
+
+    def chosen(blocking=True, **_):
+        assert not blocking, "без зонда pyOCD чекав би його вічно"
+        return regs and session
+    helpers = mock.Mock(ConnectHelper=mock.Mock(session_with_chosen_probe=chosen))
     with mock.patch.dict(sys.modules, {"pyocd": mock.Mock(), "pyocd.core": mock.Mock(), "pyocd.core.helpers": helpers,
                                        "pyocd.core.exceptions": mock.Mock(Error=RuntimeError)}), \
             mock.patch.object(sys, "argv", ["04", *argv]), contextlib.redirect_stdout(io.StringIO()) as said:

@@ -266,6 +266,7 @@ def self_check() -> int:
     assert rc == 1 and "жодного повного циклу" in said and "сплесків 2 — не цикл" in said, (rc, said)
     rc, said = bench_day(lambda t: board(t, 25.0), *null, "--mode", "cycle", "--wake-ua", "1000", "--seconds", "80")
     assert rc == 0 and "E_cycle ≈ 33.0" in said and "повних циклів 3" in said, (rc, said)      # 20 мА × 0.5 с × 3.3 В
+    assert "E вікна ≈ 112.9" in said, said                                    # три цикли й сон 67 мкА за 64.8 с — без старту
     assert bench_day(board, *null, "--mode", "floor", "--seconds", "15")[0] == 2                       # самий старт — відмова до виміру
     # повтор під тим самим імʼям виміру не стирає, а без PPK2 — і з --force; порожнього файла не лишається
     with tempfile.TemporaryDirectory() as tmp:
