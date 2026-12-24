@@ -26,6 +26,7 @@ en:
         hint: Required for repair and installation. JPEG/PNG/WebP/HEIC · max 20 MB · max 10 photos · up to 100 MB in total per save, the rest in the next edit
       ews_association: EWS Alert Association (Optional)
       ews_placeholder: ID of the threat being resolved
+      foreign_record_warning: You are editing someone else's record. Once saved, your name stands next to it, and only a third person can attest it — neither you nor the author.
       gps:
         heading: Intervention Coordinates
         latitude: Latitude
@@ -90,7 +91,7 @@ en:
     show:
       biomass_claim:
         action:
-          awaiting_attestation: Awaiting a second forester's signature — someone who did not do this work. The signature declares the tree dead.
+          awaiting_attestation: Awaiting a second forester's signature — someone who neither did this work nor edited the record. The signature declares the tree dead.
         heading: Biomass extraction claim
         yield_label: Biomass extracted (kg)
       cost:
@@ -130,6 +131,7 @@ en:
         attest: Attest
         attest_aria: 'Attest maintenance record #%{id}'
         attest_confirm: 'Attest record #%{id}? You are vouching for work you did not perform yourself.'
+        edited_by_you: You edited this record, so someone else has to attest it.
         new_record: "+ New Record"
         verify_confirm: 'STM32 acknowledged the pulse for record #%{id}?'
         verify_hardware: Verify Hardware →
@@ -138,6 +140,7 @@ en:
         attested: Attested by
         attested_outside_org: outside the owner organisation
         created: Created
+        edited_by: Edited by
         ews_alert: EWS Alert
         heading: Intervention Metadata
         not_attested: Not attested — self-reported

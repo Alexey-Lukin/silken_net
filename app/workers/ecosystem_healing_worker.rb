@@ -77,7 +77,9 @@ class EcosystemHealingWorker
         # [I18N.1] Ключ замість зашитої укр. прози з `.humanize`-токеном усередині:
         # тип дії у фразу НЕ інтерпольовано свідомо — його видно з самого запису
         # за `record_id`, а сирий enum у перекладеному реченні — окремий клас.
-        alert.resolve!(user: record.user, key: "maintenance_restored",
+        # Запис правив ще хтось — хто саме вписав тривогу, він не памʼятає, тож закриття без імені;
+        # до людей веде `record_id`.
+        alert.resolve!(user: (record.user if record.editors.none?), key: "maintenance_restored",
                        params: { record_id: record.id })
       end
     end

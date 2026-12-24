@@ -1349,6 +1349,36 @@ end
         expect(response.body).not_to include("/maintenance_records/#{record.id}/attest")
       end
 
+      # Кому підписувати, а кому ні, тримала лише модель: засвідчувач не бачив, що зміст писав ще й
+      # адмін, а в адміна кнопка просто зникала.
+      it "names the editor to the auditor, on the page and in JSON" do
+        edit({ notes: "Reworded by the administrator of the org." }, admin_headers)
+
+        get "/maintenance_records/#{record.id}", headers: auditor_headers.merge("Accept" => "text/html")
+        row = Nokogiri::HTML5(response.body).xpath("//span[starts-with(., '#{I18n.t('maintenance.show.metadata.edited_by')}')]/..")
+        expect(row.text).to include(admin.full_name)
+
+        get "/maintenance_records/#{record.id}", headers: auditor_headers, as: :json
+        expect(response.parsed_body["edited_by"].map { |u| u["full_name"] }).to eq([ admin.full_name ])
+      end
+
+      it "tells the editor why the attest button is gone, and warns before the edit" do
+        html = admin_headers.merge("Accept" => "text/html")
+        warning = ERB::Util.html_escape(I18n.t("maintenance.form.foreign_record_warning"))
+        reason = ERB::Util.html_escape(I18n.t("maintenance.show.header.edited_by_you"))
+
+        get "/maintenance_records/#{record.id}/edit", headers: html
+        expect(response.body).to include(warning)
+        get "/maintenance_records/#{record.id}/edit", headers: headers.merge("Accept" => "text/html")
+        expect(response.body).not_to include(warning)
+
+        edit({ notes: "Reworded by the administrator of the org." }, admin_headers)
+        get "/maintenance_records/#{record.id}", headers: html
+        expect(response.body).to include(reason)
+        get "/maintenance_records/#{record.id}", headers: auditor_headers.merge("Accept" => "text/html")
+        expect(response.body).not_to include(reason)
+      end
+
       # Дзеркало: `verify` змісту не торкається (свідчить залізо), порожня правка — теж.
       it "leaves the admin eligible after a verify and after an edit that changed nothing" do
         record.update_columns(performed_at: 3.hours.ago)

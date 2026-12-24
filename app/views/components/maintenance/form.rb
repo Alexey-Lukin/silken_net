@@ -241,6 +241,10 @@ module Maintenance
         # верифікації», тут «тип запису ще не обрано» — колізія значень.
         span(class: "text-micro text-gaia-text-muted font-mono") { @record.maintainable_type&.upcase || t(".header.type_pending") }
       end
+      # [E.20] Ціна правки чужого запису — до збереження, а не зниклою кнопкою після нього.
+      if @editing && @current_user && @current_user.id != @record.user_id
+        p(class: "text-micro text-status-warning-accent mb-4") { t(".foreign_record_warning") }
+      end
       hr(class: "border-gaia-border mb-6")
     end
 

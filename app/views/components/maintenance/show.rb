@@ -11,13 +11,14 @@ module Maintenance
     # Дефолт `nil` fail-CLOSED, як у `Navigation::Sidebar` (`04_04 §6.4`). Наслідок для
     # тестів: негативний приклад тут СЛІПИЙ до забутої проводки (без актора кнопки
     # сховані від усіх), тож проводку стереже позитивний request-пін, не компонентний.
-    def initialize(record:, photos:, pagy_photos:, current_user: nil, site_time_zone: nil)
+    def initialize(record:, photos:, pagy_photos:, current_user: nil, site_time_zone: nil, editors: [])
       @record         = record
       @user           = record.user
       @photos         = photos
       @pagy_photos    = pagy_photos
       @current_user   = current_user
       @site_time_zone = site_time_zone
+      @editors        = editors
     end
 
     def view_template
@@ -119,6 +120,8 @@ module Maintenance
                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong",
               data: { turbo_confirm: t(".header.attest_confirm", id: @record.id) }
             )
+          elsif edited_by_viewer?
+            p(class: "text-micro text-gaia-text-muted max-w-xs") { t(".header.edited_by_you") }
           end
         end
       end
@@ -132,6 +135,11 @@ module Maintenance
     # натисне.
     def attestable?
       @current_user.present? && !@record.testified_by?(@current_user) && !@record.attested?
+    end
+
+    # Кнопка, що зникла мовчки, читається як збій: редакторові кажемо, чому підписує не він.
+    def edited_by_viewer?
+      @current_user.present? && !@record.attested? && @record.edited_by_ids.include?(@current_user.id)
     end
 
     # «Не засвідчено» — це ІМʼЯ стану, не прочерк (ARCH.103: порожнеча мусить мати
@@ -295,6 +303,7 @@ module Maintenance
           # сире значення давало локалізований підпис із англійським токеном
           # у кожній із чотирьох мов. Дім деривації — `User::ROLE_LABEL_SCOPE`.
           meta_row(t(".metadata.role"), @user&.role_label&.upcase)
+          meta_row(t(".metadata.edited_by"), @editors.map(&:full_name).join(", ")) if @editors.any?
           meta_row(t(".metadata.target"), "#{@record.maintainable_type} // #{@record.maintainable&.display_identifier || '—'}")
           meta_row(t(".metadata.action"), @record.action_type_label.upcase)
           meta_row(t(".metadata.photos"), @pagy_photos.count.to_s)

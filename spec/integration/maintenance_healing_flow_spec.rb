@@ -32,16 +32,36 @@ RSpec.describe "Maintenance and ecosystem healing flow" do
       expect(tree.reload.status).to eq("removed")
     end
 
-    # Те саме правкою: тривогу вписали в уже поданий запис — її закрито, як і під час подання.
+    # Те саме правкою: тривогу вписали в уже поданий запис — її закрито, як і під час подання. Правив
+    # сам автор, тож під закриттям — він.
     it "heals an edited record the way it heals a created one" do
       alert = create(:ews_alert, cluster: cluster, tree: tree, status: :active)
       record = create(:maintenance_record, user: admin, maintainable: tree, action_type: :inspection)
       EcosystemHealingWorker.clear
 
-      record.update!(ews_alert: alert)
+      record.ews_alert = alert
+      record.record_editor(admin)
+      record.save!
       EcosystemHealingWorker.drain
 
       expect(alert.reload.status).to eq("resolved")
+      expect(alert.resolver).to eq(admin)
+    end
+
+    # Хто саме вписав тривогу, запис не памʼятає: імʼя автора під закриттям було б здогадом.
+    it "signs the closing with nobody's name once someone else edited the record" do
+      forester = create(:user, :forester, organization: organization)
+      alert = create(:ews_alert, cluster: cluster, tree: tree, status: :active)
+      record = create(:maintenance_record, user: forester, maintainable: tree)
+
+      record.ews_alert = alert
+      record.record_editor(admin)
+      record.save!
+      EcosystemHealingWorker.new.perform(record.id)
+
+      expect(alert.reload.status).to eq("resolved")
+      expect(alert.resolver).to be_nil
+      expect(alert.resolution_log.last["params"]["record_id"]).to eq(record.id)
     end
 
     it "resolves associated EWS alert" do

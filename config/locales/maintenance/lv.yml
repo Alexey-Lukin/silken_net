@@ -26,6 +26,7 @@ lv:
         hint: Nepieciešams remontam un uzstādīšanai. JPEG/PNG/WebP/HEIC · maks. 20 MB · maks. 10 fotogrāfijas · kopā līdz 100 MB vienā reizē, pārējās pievienojiet vēlāk, rediģējot ierakstu
       ews_association: EWS brīdinājuma asociācija (pēc izvēles)
       ews_placeholder: Atrisinātā draudu ID
+      foreign_record_warning: Jūs labojat cita cilvēka ierakstu. Pēc saglabāšanas tam blakus būs jūsu vārds, un apstiprināt to varēs tikai trešā persona — ne jūs, ne autors.
       gps:
         heading: Iejaukšanās koordinātas
         latitude: Platuma grādi
@@ -90,7 +91,7 @@ lv:
     show:
       biomass_claim:
         action:
-          awaiting_attestation: Gaida otra mežsarga parakstu — tāda, kas šo darbu nav veicis. Paraksts pasludinās koku par mirušu.
+          awaiting_attestation: Gaida otra mežsarga parakstu — tāda, kas šo darbu nav veicis un ierakstu nav labojis. Paraksts pasludinās koku par mirušu.
         heading: Biomasas izņemšanas pieteikums
         yield_label: Izņemtā biomasa (kg)
       cost:
@@ -130,6 +131,7 @@ lv:
         attest: Apstiprināt
         attest_aria: 'Apstiprināt apkopes ierakstu #%{id}'
         attest_confirm: 'Apstiprināt ierakstu #%{id}? Jūs galvojat par darbu, ko neveicāt pats.'
+        edited_by_you: Jūs labojāt šo ierakstu, tāpēc to jāapstiprina kādam citam.
         new_record: "+ Jauns ieraksts"
         verify_confirm: 'STM32 apstiprināja impulsu ierakstam #%{id}?'
         verify_hardware: Verificēt aparatūru →
@@ -138,6 +140,7 @@ lv:
         attested: Apstiprināja
         attested_outside_org: ārpus īpašnieka organizācijas
         created: Izveidots
+        edited_by: Laboja
         ews_alert: EWS brīdinājums
         heading: Iejaukšanās metadati
         not_attested: Nav apstiprināts — pašziņojums

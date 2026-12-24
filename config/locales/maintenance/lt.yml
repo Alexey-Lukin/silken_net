@@ -26,6 +26,7 @@ lt:
         hint: Reikalinga remontui ir montavimui. JPEG/PNG/WebP/HEIC · maks. 20 MB · maks. 10 nuotraukų · iš viso iki 100 MB vienu kartu, likusias pridėkite vėliau, redaguodami įrašą
       ews_association: EWS įspėjimo sąsaja (neprivaloma)
       ews_placeholder: Sprendžiamos grėsmės ID
+      foreign_record_warning: Taisote kito žmogaus įrašą. Išsaugojus šalia atsiras jūsų vardas, o patvirtinti jį galės tik trečias asmuo — nei jūs, nei autorius.
       gps:
         heading: Įsikišimo koordinatės
         latitude: Platuma
@@ -92,7 +93,7 @@ lt:
     show:
       biomass_claim:
         action:
-          awaiting_attestation: Laukia kito eigulio parašo — to, kuris šio darbo neatliko. Parašas paskelbs medį negyvu.
+          awaiting_attestation: Laukia kito eigulio parašo — to, kuris šio darbo neatliko ir įrašo netaisė. Parašas paskelbs medį negyvu.
         heading: Biomasės išgavimo paraiška
         yield_label: Išgauta biomasė (kg)
       cost:
@@ -132,6 +133,7 @@ lt:
         attest: Patvirtinti
         attest_aria: 'Patvirtinti priežiūros įrašą #%{id}'
         attest_confirm: 'Patvirtinti įrašą #%{id}? Jūs laiduojate už darbą, kurio pats neatlikote.'
+        edited_by_you: Taisėte šį įrašą, todėl jį turi patvirtinti kas nors kitas.
         new_record: "+ Naujas įrašas"
         verify_confirm: 'STM32 patvirtino impulsą įrašui #%{id}?'
         verify_hardware: Patikrinti aparatūrą →
@@ -140,6 +142,7 @@ lt:
         attested: Patvirtino
         attested_outside_org: už savininko organizacijos ribų
         created: Sukurta
+        edited_by: Taisė
         ews_alert: EWS įspėjimas
         heading: Įsikišimo metaduomenys
         not_attested: Nepatvirtinta — savarankiškas pranešimas

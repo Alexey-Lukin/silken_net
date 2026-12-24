@@ -177,7 +177,8 @@ module Api
               # `verify`/`edit`/видалення фото стоять за `authorize_record_mutation!`.
               component: Maintenance::Show.new(
                 record: @record, photos: @photos, pagy_photos: @pagy_photos,
-                current_user: current_user, site_time_zone: @record.site_time_zone
+                current_user: current_user, site_time_zone: @record.site_time_zone,
+                editors: @record.editors.to_a
               )
             )
           end

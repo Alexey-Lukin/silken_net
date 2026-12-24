@@ -313,6 +313,12 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
     actor.id == user_id || edited_by_ids.include?(actor.id)
   end
 
+  # Хто, крім автора, писав цей зміст. Засвідчувач мусить це бачити (сторінка, JSON), а закриття тривоги
+  # не сміє підписуватись автором, який її, може, і не вписував (`EcosystemHealingWorker`).
+  def editors
+    User.where(id: edited_by_ids - [ user_id ]).order(:id)
+  end
+
   # Кличе кожна ЛЮДСЬКА правка змісту — до збереження. `verify` не кличе: там свідчить залізо.
   def record_editor(actor)
     self.edited_by_ids |= [ actor.id ] if changed? || attachment_changes.any?
