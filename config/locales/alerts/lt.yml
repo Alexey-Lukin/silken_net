@@ -2,6 +2,7 @@
 lt:
   alerts:
     index:
+      clear_filter: Rodyti visus aktyvius
       filter_all: visi
       filter_critical: kritinis
       filter_low: žemas

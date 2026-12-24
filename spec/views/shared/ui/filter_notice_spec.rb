@@ -13,6 +13,12 @@ RSpec.describe Views::Shared::UI::FilterNotice do
     expect(Nokogiri::HTML.fragment(html).at_css("a")["href"]).to eq("/alerts")
   end
 
+  it "names what the unfiltered page really holds when it is not «all»" do
+    html = render_component(filters: { status: "resolved" }, clear_href: "/alerts", clear_label: "Show all active")
+
+    expect(Nokogiri::HTML.fragment(html).at_css("a").text).to eq("Show all active")
+  end
+
   it "stays silent on the full list" do
     expect(render_component(filters: {}, clear_href: "/alerts")).to be_empty
   end

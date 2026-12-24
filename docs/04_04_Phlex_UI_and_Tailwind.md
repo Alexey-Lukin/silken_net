@@ -646,7 +646,7 @@ render Views::Shared::UI::StatusBadge.new(status: "confirmed", class: "mt-2")
 | **StatusBadge** | `status_badge.rb` | `status:`, `id:`, `class:` | AASM стан → семантичний кольоровий бейдж (20+ станів) |
 | **StatCard** | `stat_card.rb` | `label:`, `value:`, `sub:`, `danger:`, `class:` | Картка метрики дашборду з опціональним danger-виділенням |
 | **Pagination** | `pagination.rb` | `pagy:`, `url_helper:`, `filters:` (дефолт `{}`) | Pagy-навігація prev/next. Список із фільтрами подає їх сюди (`filters:` від `BaseController#list_filters`) — вони їдуть у КОЖНЕ посилання сторінки; без них друга сторінка мовчки показує повний список. Лямбда `->(page:)` поруч із непорожніми фільтрами кидає [UI.7] |
-| **FilterNotice** | `filter_notice.rb` | `filters:`, `clear_href:` | Рядок «відфільтровано — показати всі» над списком; без активних фільтрів не рендериться. Пара до `Pagination(filters:)`: відфільтрована видача інакше невідрізнима від повної [UI.7] |
+| **FilterNotice** | `filter_notice.rb` | `filters:`, `clear_href:`, `clear_label:` (дефолт «показати всі»; `/alerts` каже «всі активні» — без фільтрів там лише вони) | Рядок «відфільтровано — показати всі» над списком; без активних фільтрів не рендериться. Пара до `Pagination(filters:)`: відфільтрована видача інакше невідрізнима від повної [UI.7] |
 | **EmptyState** | `empty_state.rb` | `title:`, `description:`, `icon:`, `colspan:`, `class:` | Плейсхолдер порожніх даних (grid або `<tr><td>` режим). `class:` зливається через `tokens()` поверх дефолтної коробки `p-20` — для споживача, чия коробка вже стоїть довкола (хроніка дерева бере `p-4`, §8.2) |
 | **ActionBadge** | `action_badge.rb` | `action:`, `metadata:`, `class:` | Бейдж дії журналу аудиту; дім міток `ActionBadge.label` — 3 transition-родини через дім стану СВОЄЇ родини + літерали з fail-open (§12.14) |
 | **PhotoCard** | `photo_card.rb` | `photo:`, `record:`, `editable:` | Картка ActiveStorage blob з hover-оверлеєм |
@@ -1492,7 +1492,7 @@ render Views::Shared::UI::Pagination.new(
 
 **Порядок списку — явний і повний:** унікальна колонка або сама є порядком (`uid`, `name`, `did`), або стоїть хвостом (`created_at: :desc, id: :desc`). Без цього PostgreSQL вільний переставити рядки між запитами, і рядок потрапляє на дві сторінки або на жодну.
 
-**Список із фільтрами** проводить їх трьома точками, і пропустити жодної не можна [UI.7]: контролер — `filters: list_filters(:status, :severity)` (перелік поіменний: чужий ключ запиту для маршрут-хелпера був би опцією, а не даними), сторінка — `FilterNotice` над списком і `Pagination` з тими самими фільтрами під ним:
+**Список із фільтрами** проводить їх трьома точками, і пропустити жодної не можна [UI.7]: контролер — `filters = list_filters(:status, :severity)`, і з того самого переліку читає сам ЗАПИТ, не з `params` (перелік поіменний: чужий ключ запиту для маршрут-хелпера був би опцією, а не даними; масив і половина складеного фільтра в нього не потрапляють, тож не фільтрують і не заявляють про себе), сторінка — `FilterNotice` над списком і `Pagination` з тими самими фільтрами під ним:
 
 ```ruby
 render Views::Shared::UI::FilterNotice.new(filters: @filters, clear_href: alerts_path)

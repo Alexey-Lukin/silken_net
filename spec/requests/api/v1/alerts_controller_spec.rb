@@ -275,6 +275,15 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       expect(Nokogiri::HTML(response.body).at_css("a[rel=next]")["href"]).to eq("/alerts?page=2&severity=critical")
     end
 
+    it "масив кластерів не звужує список і не каже, що звузив" do
+      neighbour = create(:ews_alert, :drought, cluster: create(:cluster, organization: organization))
+
+      get "/alerts?cluster_id[]=#{own_cluster.id}", headers: html_headers
+
+      expect(response.body).to include("/alerts/#{own_alert.id}", "/alerts/#{neighbour.id}")
+      expect(response.body).not_to include(I18n.t("ui.filter_notice.filtered"))
+    end
+
     # [ARCH.31] ЦІЛЬ посилання, і довести її може лише цей шар: компонентна спека
     # рендерить повз маршрутизатор І повз викликача, тож вона однаково зелена,
     # коли `Alerts::Index` забуде передати `linked:`. Доти `alert_path` не мав у

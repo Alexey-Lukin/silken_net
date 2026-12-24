@@ -24,7 +24,7 @@ module Alerts
 
       div(class: "space-y-6") do
         header_section
-        render Views::Shared::UI::FilterNotice.new(filters: @filters, clear_href: alerts_path)
+        render Views::Shared::UI::FilterNotice.new(filters: @filters, clear_href: alerts_path, clear_label: t(".clear_filter"))
         render_table
         render_pagination
       end

@@ -2,6 +2,7 @@
 en:
   alerts:
     index:
+      clear_filter: Show all active
       filter_all: all
       filter_critical: critical
       filter_low: low

@@ -206,6 +206,15 @@ RSpec.describe Api::V1::AuditLogsController, type: :request do
         .to eq("/audit_logs?limit=1&page=2&user_id=#{admin_user.id}")
     end
 
+    it "масив замість користувача не звужує журнал і не каже, що звузив" do
+      colleague_log = create(:audit_log, user: create(:user, organization: organization), organization: organization)
+
+      get "/audit_logs?user_id[]=#{admin_user.id}", headers: html_headers
+
+      expect(response.body).to include("/audit_logs/#{own_log.id}", "/audit_logs/#{colleague_log.id}")
+      expect(response.body).not_to include(I18n.t("ui.filter_notice.filtered"))
+    end
+
     it "renders HTML for show" do
       get "/audit_logs/#{own_log.id}", headers: html_headers
       expect(response).to have_http_status(:ok)

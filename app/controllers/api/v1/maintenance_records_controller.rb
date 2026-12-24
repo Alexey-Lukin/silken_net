@@ -21,19 +21,23 @@ module Api
                      .includes(:user, { maintainable: :cluster }, photos_attachments: :blob)
                      .order(performed_at: :desc, id: :desc)
 
-        if params[:maintainable_type].present? && params[:maintainable_id].present?
-          @records = @records.where(
-            maintainable_type: params[:maintainable_type],
-            maintainable_id: params[:maintainable_id]
-          )
+        # Запит, напис «відфільтровано» й посилання сторінок читають ОДИН перелік [UI.7]: масив і
+        # половина цілі (тип без номера) не фільтрують і не заявляють про себе.
+        filters = list_filters(:maintainable_type, :maintainable_id, :action_type, :verified,
+                               :pending_attestation, :from, :to)
+        target = filters.slice(:maintainable_type, :maintainable_id)
+        if target.size == 2
+          @records = @records.where(target)
+        else
+          filters = filters.except(*target.keys)
         end
 
-        @records = @records.where(action_type: params[:action_type]) if params[:action_type].present?
-        @records = @records.hardware_verified if params[:verified].present?
+        @records = @records.where(action_type: filters[:action_type]) if filters[:action_type]
+        @records = @records.hardware_verified if filters[:verified]
         # [E.20] Черга «чекає на засвідчення»: заявки на біомасу без другої пари
         # очей. Без неї застрягла заявка була видима лише в Sidekiq DeadSet, тобто
         # платформа адресувала оператора числом, а не лісника, який ще може підписати.
-        @records = @records.awaiting_attestation if params[:pending_attestation].present?
+        @records = @records.awaiting_attestation if filters[:pending_attestation]
 
         # [INPUT GUARD]: invalid ISO8601 dates passed to `where("performed_at >= ?")`
         # surface as `PG::InvalidDatetimeFormat` mid-query (HTTP 500). Parse and
@@ -73,8 +77,7 @@ module Api
               title: I18n.t("maintenance.index_title"),
               component: Maintenance::Index.new(
                 records: @records, pagy: @pagy,
-                filters: list_filters(:maintainable_type, :maintainable_id, :action_type, :verified,
-                                      :pending_attestation, :from, :to)
+                filters: filters
               )
             )
           end

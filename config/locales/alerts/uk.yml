@@ -2,6 +2,7 @@
 uk:
   alerts:
     index:
+      clear_filter: Показати всі активні
       filter_all: усі
       filter_critical: критичні
       filter_low: низькі

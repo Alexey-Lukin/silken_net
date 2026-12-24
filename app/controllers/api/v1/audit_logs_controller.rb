@@ -14,8 +14,9 @@ module Api
                   .recent.order(id: :desc)
 
         # Фільтрація
-        @logs = @logs.by_action(params[:action_type])
-        @logs = @logs.by_user(params[:user_id])
+        filters = list_filters(:user_id, :action_type)
+        @logs = @logs.by_action(filters[:action_type])
+        @logs = @logs.by_user(filters[:user_id])
 
         @pagy, @logs = pagy(@logs, limit: params.fetch(:limit, 50).to_i.clamp(1, 100))
 
@@ -31,7 +32,7 @@ module Api
               title: I18n.t("audit_logs.index_title"),
               component: AuditLogs::Index.new(
               logs: @logs, pagy: @pagy,
-              filters: list_filters(:user_id, :action_type)
+              filters: filters
             )
             )
           end

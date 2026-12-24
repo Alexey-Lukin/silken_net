@@ -132,6 +132,16 @@ RSpec.describe Alerts::Index do
       expect(doc.text).to include("Filtered view")
     end
 
+    # `/alerts` без фільтрів показує лише активні: «показати всі» з екрана закритих обіцяло б те,
+    # чого там немає.
+    it "promises only the active alerts behind the reset link" do
+      link = Nokogiri::HTML.fragment(
+        render_component(alerts: alerts, pagy: mock_pagy(count: 1), organization: org, filters: { status: "resolved" })
+      ).css("a[href='/alerts']").map { |a| a.text.strip }
+
+      expect(link).to include("Show all active")
+    end
+
     it "claims no filter on the full list" do
       expect(html).not_to include("Filtered view")
       expect(Nokogiri::HTML.fragment(html).css("a[aria-current]")).to be_empty

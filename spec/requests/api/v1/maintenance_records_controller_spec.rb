@@ -802,6 +802,25 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       end
     end
 
+    # Запит, напис і посилання читають один перелік: чого він не прийняв, те й не фільтрує.
+    describe "фільтр, якого перелік не приймає" do
+      let!(:cleaning) do
+        create(:maintenance_record, maintainable: own_tree, user: forester, action_type: :cleaning,
+                                    notes: "Cleaned the capsule window of the node.")
+      end
+
+      { "тип цілі без номера" => "maintainable_type=Gateway",
+        "масив типів дії" => "action_type[]=inspection",
+        "масив замість позначки" => "verified[]=1" }.each do |name, query|
+        it "#{name} не звужує список і не каже, що звузив" do
+          get "/maintenance_records?#{query}", headers: html_headers
+
+          expect(response.body).to include("/maintenance_records/#{record.id}", "/maintenance_records/#{cleaning.id}")
+          expect(response.body).not_to include(I18n.t("ui.filter_notice.filtered"))
+        end
+      end
+    end
+
     it "повний журнал фільтра не заявляє" do
       get "/maintenance_records", headers: html_headers
 

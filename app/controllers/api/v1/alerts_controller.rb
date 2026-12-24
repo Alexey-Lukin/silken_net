@@ -41,7 +41,8 @@ module Api
           @alerts = @alerts.where(severity: severity_param)
         end
 
-        @alerts = @alerts.where(cluster_id: params[:cluster_id]) if params[:cluster_id].present?
+        filters = list_filters(:status, :severity, :cluster_id)
+        @alerts = @alerts.where(cluster_id: filters[:cluster_id]) if filters[:cluster_id]
 
         @pagy, @alerts = pagy(@alerts)
 
@@ -58,7 +59,7 @@ module Api
               title: I18n.t("alerts.index_title"),
               component: Alerts::Index.new(alerts: @alerts, pagy: @pagy, organization: acting_organization!,
                                            current_user: current_user,
-                                           filters: list_filters(:status, :severity, :cluster_id))
+                                           filters: filters)
             )
           end
         end

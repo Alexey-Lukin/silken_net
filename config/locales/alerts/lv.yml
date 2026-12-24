@@ -2,6 +2,7 @@
 lv:
   alerts:
     index:
+      clear_filter: Rādīt visus aktīvos
       filter_all: visi
       filter_critical: kritisks
       filter_low: zems
