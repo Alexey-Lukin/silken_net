@@ -32,7 +32,7 @@ class ApplicationMailer < ActionMailer::Base
 
     FAILURE_REPORTED_AT[name] = now
     status = error.response&.status if error.is_a?(Net::SMTPError)
-    Sentry.capture_message("smtp: #{name}", level: :error, extra: { status: status, at: error.backtrace&.first })
+    Sentry.capture_message("smtp: #{name}", level: :error, fingerprint: [ "smtp", name ], extra: { status: status, at: error.backtrace&.first })
   end
 
   private

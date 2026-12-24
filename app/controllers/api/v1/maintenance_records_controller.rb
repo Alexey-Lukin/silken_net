@@ -388,7 +388,7 @@ module Api
         raise unless @record.persisted?
 
         Rails.logger.error "🛑 [ARCH.59] Запис ##{@record.id} збережено, але черга після коміту впала (#{e.class}: #{e.message})."
-        Sentry.capture_exception(e, extra: { maintenance_record_id: @record.id })
+        SilkenNet::SentryReport.capture(e, extra: { maintenance_record_id: @record.id })
         true
       end
 

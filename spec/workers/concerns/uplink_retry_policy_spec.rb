@@ -80,6 +80,27 @@ RSpec.describe UplinkRetryPolicy do
     end
   end
 
+  # Опції повторів їдуть у самій джобі, від того, хто її поставив, а батчі ставить демон анкера зі свого, старшого
+  # образу: його `retry: 3` складав батч у DeadSet за хвилину відмови, хоч воркер тут уже знав про 16 годин.
+  it "gives the whole window to a job that an older image has enqueued" do
+    job = { "class" => "UnpackTelemetryWorker", "jid" => SecureRandom.hex(12), "args" => [], "queue" => "uplink", "retry" => 3 }
+    falls = lambda do |payload|
+      Sidekiq::JobRetry.new(Sidekiq.default_configuration)
+                       .local(UnpackTelemetryWorker.new, payload, "uplink") { raise ActiveRecord::DatabaseConnectionError }
+    end
+
+    payload = Sidekiq.dump_json(job)
+    6.times do
+      expect { falls.call(payload) }.to raise_error(Sidekiq::JobRetry::Handled)
+      retried = Sidekiq::RetrySet.new.find_job(job["jid"])
+      payload = retried.value
+      retried.delete
+    end
+    expect(Sidekiq.load_json(payload)["retry_count"]).to eq(5) # лічильник із трьох помер би на четвертому падінні
+  ensure
+    Sidekiq::RetrySet.new.clear
+  end
+
   # Битий батч не мусить повторюватись щопʼять хвилин: коротка стеля — лише для бази, що не відповідає.
   it "does not repeat a broken batch at the pace of an outage" do
     broken, outage = [ RuntimeError.new, ActiveRecord::DatabaseConnectionError.new ].map { |error| schedule(UnpackTelemetryWorker, error).size }

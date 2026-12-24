@@ -313,6 +313,10 @@ class InsightGeneratorService < ApplicationService
     end
 
     true
+  # Не вада цього дерева: база, що зникла, і рядок, який щойно поклав паралельний прохід. Проковтнуті, вони лишали добу
+  # без дерева, а чанк — «успішним», і добір її вже не питав. Тож чанк падає, і повтор переписує добу начисто [ARCH.59].
+  rescue ActiveRecord::ConnectionNotEstablished, ActiveRecord::ConnectionFailed, ActiveRecord::RecordNotUnique
+    raise
   rescue StandardError => e
     Rails.logger.error "🛑 [Insight] Помилка для Дерева #{tree.did}: #{e.message}"
     false

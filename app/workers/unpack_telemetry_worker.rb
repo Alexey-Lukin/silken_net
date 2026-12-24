@@ -232,7 +232,7 @@ class UnpackTelemetryWorker
 
     Rails.logger.error "🛑 [Uplink] Крок після розпакування не вдався (#{e.class}: #{e.message}) — рядки в базі, " \
                        "ECB-батч не повторюємо."
-    Sentry.capture_exception(e)
+    SilkenNet::SentryReport.capture(e)
   end
 
   # [ARCH.41] Момент прийому з job-аргументів → `Time`. `nil` (bench/HIL/спеки,
@@ -299,6 +299,8 @@ class UnpackTelemetryWorker
       return :reject
     end
 
+    # Питання до бази — ДО claim: збій після нього робив повтор `:resumed`, і пульсу батча не ставив уже ніхто.
+    already_unpacked = QattEnvelope.where(sha256: QattEnvelopeSignature.sha256(payload)).where.not(unpacked_at: nil).exists?
     claim = claim_qatt_nonce(signature, gateway)
     case claim
     when :replay
@@ -312,7 +314,7 @@ class UnpackTelemetryWorker
       # нерозпакований конверт повтором НЕ вважається: так виглядає й ретрай після втрати Redis-nonce між
       # записом конверта і фіналізацією, а батч, який Королева вже звільнила з CIFO, втратити не можна —
       # канон обирає разову інфляцію, не безповоротну втрату (`03_05 §2.2`).
-      if QattEnvelope.where(sha256: QattEnvelopeSignature.sha256(payload)).where.not(unpacked_at: nil).exists?
+      if already_unpacked
         Rails.logger.warn "⚠️ [L1 QATT] #{gateway.uid}: REPLAY уже збереженого конверта заблоковано."
         SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "attest_replay" })
         return :reject
@@ -454,7 +456,7 @@ class UnpackTelemetryWorker
     # приїде за годину. ⛔ Ширше не ловити — решта збоїв тут наші й мусять летіти.
     Rails.logger.error "🛑 [L1 QATT] #{gateway.uid}: Redis відмовив, пульс не поставлено в чергу (#{e.class}: #{e.message}) — " \
                        "батч розпаковуємо далі."
-    Sentry.capture_exception(e, extra: { gateway_uid: gateway.uid })
+    SilkenNet::SentryReport.capture(e, extra: { gateway_uid: gateway.uid })
   end
 
   def decrypt_aes(payload, key)

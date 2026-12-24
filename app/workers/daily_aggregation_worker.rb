@@ -81,6 +81,6 @@ class DailyAggregationWorker
     # 🔴 Оркестратор звітної доби вже в черзі: виняток звідси повторив би джобу разом із ним, і два проходи однієї доби
     # пішли б паралельно. Повтору й не треба — наступний тік питає те саме вікно.
     Rails.logger.error "🛑 [Хронометрист] Добір пропущених діб не вдався (#{e.class}: #{e.message}) — перепитає наступний тік."
-    Sentry.capture_exception(e)
+    SilkenNet::SentryReport.capture(e)
   end
 end

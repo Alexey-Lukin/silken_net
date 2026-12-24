@@ -69,7 +69,7 @@ class PartitionMaintenanceWorker
     # gets paged BEFORE the partition window expires.
     SilkenNet::Metrics::PARTITION_MAINTENANCE_FAILURES_TOTAL.increment
     if defined?(Sentry)
-      Sentry.capture_exception(
+      SilkenNet::SentryReport.capture(
         e,
         tags: { worker: "PartitionMaintenanceWorker", severity: "critical" },
         extra: { tables: PARTITIONED_TABLES, months: months.map(&:to_s), created_so_far: created }

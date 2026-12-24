@@ -176,9 +176,11 @@ class Tree < ApplicationRecord
   # (bench/HIL) — «зараз». SQL монотонний (`GREATEST`), рядок у памʼяті — теж max старого й нового.
   def mark_seen!(voltage_mv = nil, at: nil)
     seen_at = at || Time.current
+    newest  = last_seen_at.nil? || last_seen_at <= seen_at # повтор батча буває старший на години [ARCH.59]
 
     sql = if voltage_mv
-      [ "last_seen_at = GREATEST(COALESCE(last_seen_at, ?), ?), latest_voltage_mv = ?", seen_at, seen_at, voltage_mv ]
+      [ "last_seen_at = GREATEST(COALESCE(last_seen_at, ?), ?), " \
+        "latest_voltage_mv = CASE WHEN last_seen_at > ? THEN latest_voltage_mv ELSE ? END", seen_at, seen_at, seen_at, voltage_mv ]
     else
       [ "last_seen_at = GREATEST(COALESCE(last_seen_at, ?), ?)", seen_at, seen_at ]
     end
@@ -187,7 +189,7 @@ class Tree < ApplicationRecord
 
     # Синхронізуємо in-memory стан без reload (як update_columns) для швидкодії на hot path
     self.last_seen_at = [ last_seen_at, seen_at ].compact.max
-    self.latest_voltage_mv = voltage_mv if voltage_mv
+    self.latest_voltage_mv = voltage_mv if voltage_mv && newest
     # [ВИПРАВЛЕНО: Broadcast Storm]: Видалено broadcast_map_update з hot path телеметрії.
     # mark_seen! викликається для КОЖНОГО пакету (мільйони на годину).
     # Мапа оновлюється через after_update_commit :broadcast_map_update лише при

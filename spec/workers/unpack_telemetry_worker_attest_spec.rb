@@ -166,7 +166,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       before do
         ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
         allow(TelemetryUnpackerService).to receive(:call).and_call_original
-        allow(Sentry).to receive(:capture_exception)
+        allow(SilkenNet::SentryReport).to receive(:capture)
         create(:actuator, :fire_siren, gateway: gateway)
       end
 
@@ -177,7 +177,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
 
         expect(TelemetryLog.count).to eq(1)
         expect(ActuatorCommand.sole.command_payload).to eq("ACTIVATE_SIREN")
-        expect(Sentry).to have_received(:capture_exception)
+        expect(SilkenNet::SentryReport).to have_received(:capture)
           .with(an_instance_of(RedisClient::CannotConnectError), extra: { gateway_uid: gateway.uid })
       end
 
@@ -550,14 +550,29 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         expect(TelemetryUnpackerService).to have_received(:call).once # другий прохід — повтор за "done"
       end
 
+      # Повтор тим самим jid приходить як `:resumed` і пульсу вже не ставить: збій бази МІЖ claim і пульсом губив його.
+      it "збій бази до розпакування пульсу батча не губить" do
+        refusals = 1
+        allow(QattEnvelope).to receive(:where).and_wrap_original do |where, **conditions|
+          raise ActiveRecord::ConnectionFailed, "server closed the connection" if (refusals -= 1) >= 0
+
+          where.call(**conditions)
+        end
+        allow(GatewayTelemetryWorker).to receive(:perform_async)
+
+        expect { perform_with_jid(worker_jid) }.to raise_error(ActiveRecord::ConnectionFailed)
+        perform_with_jid(worker_jid)
+        expect(GatewayTelemetryWorker).to have_received(:perform_async).once
+      end
+
       # Хай що впало, не лише база: `LOADING` після рестарту Redis — не обрив зʼєднання, і фолбек його не ловить.
       it "так само не повертає ECB-батча на повтор через будь-який інший збій хвоста, а CCM — повертає" do
         allow_any_instance_of(described_class).to receive(:finalize_qatt_nonce!)
           .and_raise(Redis::CommandError, "LOADING Redis is loading the dataset in memory")
-        allow(Sentry).to receive(:capture_exception)
+        allow(SilkenNet::SentryReport).to receive(:capture)
 
         expect { perform_with_jid(worker_jid) }.not_to raise_error
-        expect(Sentry).to have_received(:capture_exception).with(an_instance_of(Redis::CommandError))
+        expect(SilkenNet::SentryReport).to have_received(:capture).with(an_instance_of(Redis::CommandError))
 
         ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
         expect { perform_with_jid(worker_jid) }.to raise_error(Redis::CommandError)

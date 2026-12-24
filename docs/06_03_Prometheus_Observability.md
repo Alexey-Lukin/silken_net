@@ -112,6 +112,7 @@ Gem `sentry-sidekiq` автоматично додає Sentry middleware до Si
 - Будь-який **необроблений виняток** у будь-якому воркері автоматично надсилається до Sentry.
 - Кожна Sidekiq-задача отримує власну транзакцію Sentry з метаданими: `queue`, `class`, `jid`; `args` приходять як `[Filtered]` (SEC.23, §1.2).
 - Повторні спроби (retries) відстежуються як окремі події.
+- ПРОКОВТНУТУ помилку (код пішов далі) звітує лише `SilkenNet::SentryReport.capture` (`lib/silken_net/sentry_report.rb`). Список `excluded_exceptions` судить і явний `capture_exception`, ще й за всім ланцюгом причин, тож відмова бази чи Redis лишалась без події; дім шле її повідомленням — клас без тексту. Носій — `spec/lib/silken_net/sentry_report_spec.rb` [INF.17, 2026-12-24].
 
 **Активна Sentry-інструментація у воркерах:**
 

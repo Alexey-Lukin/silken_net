@@ -64,7 +64,7 @@ module CoapGate
     return if FAILURE_REPORTED_AT[name] && FAILURE_REPORTED_AT[name] > now - FAILURE_REPORT_INTERVAL
 
     FAILURE_REPORTED_AT[name] = now
-    Sentry.capture_message("coap: #{name}", level: :error, extra: { at: error.backtrace&.first })
+    Sentry.capture_message("coap: #{name}", level: :error, fingerprint: [ "coap", name ], extra: { at: error.backtrace&.first })
   end
 
   # Обробляє одну датаграму. Повертає CoAP-reply (String) для відправки, або

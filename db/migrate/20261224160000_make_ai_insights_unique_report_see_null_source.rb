@@ -33,7 +33,7 @@ class MakeAiInsightsUniqueReportSeeNullSource < ActiveRecord::Migration[8.1]
   private
 
   def replace_index(nulls_not_distinct:)
-    remove_index :ai_insights, name: INDEX_NAME, algorithm: :concurrently
+    remove_index :ai_insights, name: INDEX_NAME, algorithm: :concurrently, if_exists: true
     add_index :ai_insights, COLUMNS, unique: true, nulls_not_distinct: nulls_not_distinct, name: INDEX_NAME,
                                      algorithm: :concurrently
   end

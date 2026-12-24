@@ -53,6 +53,17 @@ RSpec.describe Gateway, type: :model do
       expect(gateway.ip_address).to eq("10.0.0.2")
     end
 
+    # Батч, що перечекав відмову бази, розпаковують через години після прийому, а свіжіші вже лягли.
+    it "does not let the address and voltage of an older batch overwrite fresher ones" do
+      gateway = create(:gateway, last_seen_at: nil)
+      gateway.mark_seen!(new_ip: "10.0.0.2", voltage_mv: 4100, at: 1.minute.ago)
+
+      gateway.mark_seen!(new_ip: "10.0.0.1", voltage_mv: 3300, at: 3.hours.ago)
+
+      expect(gateway).to have_attributes(ip_address: "10.0.0.2", latest_voltage_mv: 4100)
+      expect(gateway.reload).to have_attributes(ip_address: "10.0.0.2", latest_voltage_mv: 4100)
+    end
+
     it "updates latest_voltage_mv when provided" do
       gateway = create(:gateway)
 

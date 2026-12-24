@@ -825,6 +825,23 @@ RSpec.describe InsightGeneratorService, type: :service do
       expect(AiInsight.where(analyzable: tree_with_logs, target_date: date)).to exist
     end
 
+    # [ARCH.59] Проковтнута на одному дереві, відмова бази лишала чанк «успішним», а добу — недорахованою назавжди:
+    # кластерний рядок ліг, тож добір пропущених діб її вже не питав. Те саме — рядок, який поклав паралельний прохід.
+    it "fails the whole chunk when the database refuses a row, so that the retry writes the day anew" do
+      create(:telemetry_log, tree: tree,
+        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        acoustic_events: 0, growth_points: 10,
+        bio_status: :homeostasis, metabolism_s: 1000,
+        created_at: date.beginning_of_day + 12.hours)
+
+      [ ActiveRecord::ConnectionFailed, ActiveRecord::RecordNotUnique ].each do |refusal|
+        allow(AiInsight).to receive(:create!).and_call_original
+        allow(AiInsight).to receive(:create!).with(hash_including(analyzable: tree)).and_raise(refusal, "відмова")
+
+        expect { service.process_cluster_batch([ cluster.id ]) }.to raise_error(refusal)
+      end
+    end
+
     it "does not count trees whose day holds only panic rows (no measurement)" do
       # Panic rows carry no sensors (ARCH.102), so the day has stats but zero measured
       # rows → generate_for_tree returns false → @processed_count stays put. ⚠️ [FW.50]

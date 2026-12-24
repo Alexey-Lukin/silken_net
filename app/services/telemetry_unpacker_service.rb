@@ -229,7 +229,7 @@ class TelemetryUnpackerService < ApplicationService
     if @retry_cause
       raise @retry_cause if self.class.replay_safe? || @committed.zero?
 
-      Sentry.capture_exception(@retry_cause)
+      SilkenNet::SentryReport.capture(@retry_cause)
     end
 
     Summary.new(records: records, **envelope_tally)
@@ -241,7 +241,7 @@ class TelemetryUnpackerService < ApplicationService
     yield
   rescue StandardError => e
     Rails.logger.error "🛑 [Telemetry] Спостерігач конверта впав (#{e.class}: #{e.message}) — рядки вже в базі, батч не повторюємо."
-    Sentry.capture_exception(e)
+    SilkenNet::SentryReport.capture(e)
   end
 
   # [SEC.42 (б)] Спостереження, не вердикт — механізм і стеля в шапці `Telemetry::DeltaTCoverage`.
@@ -1261,15 +1261,14 @@ class TelemetryUnpackerService < ApplicationService
     #
     # Ловимо ЛИШЕ довкола dispatch: рядок уже закомічено, і збій сповіщення не робить його
     # провальним чанком. (Доти гард ще й не давав винятку винести зарахування балів у гаманець —
-    # гаманець знято зрізом W1, DOC-T.131.) ⚠️ `RecordInvalid`/`RecordNotUnique` Sentry відсіює
-    # конфігом (`excluded_exceptions`): їхній слід — лише цей лог.
+    # гаманець знято зрізом W1, DOC-T.131.)
     begin
       AlertDispatchService.analyze_and_trigger!(log, fw_report_id_mask: id_mask, received_at: @received_at)
     rescue StandardError => e
       Rails.logger.error "🛑 [Alert Dispatch] DID #{tree.did}: #{e.class}: #{e.message} — " \
                          "рядок закомічено; сповіщення кадру втрачено.\n" \
                          "#{Array(e.backtrace).first(5).join("\n")}"
-      Sentry.capture_exception(e, extra: { did: tree.did })
+      SilkenNet::SentryReport.capture(e, extra: { did: tree.did })
     end
     # ⊕ [DOC-T.131 · W1] Зарахування балів кадру в гаманець дерева (зважене породою, обрізане
     # відром E.64) знято разом із гаманцем: бали лишаються в `telemetry_logs.growth_points`,

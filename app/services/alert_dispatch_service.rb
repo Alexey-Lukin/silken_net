@@ -249,7 +249,7 @@ class AlertDispatchService
       # зовсім. Саме сповіщення дожене `AlertNotificationSweepWorker` за міткою `notification_pending`.
       Rails.logger.error "🛑 [EWS ALERT] #{alert_type} | #{tree.did}: колбек після коміту впав (#{e.class}: #{e.message}) — " \
                          "тривога активна, відповідь іде далі, сповіщення дожене свіп."
-      Sentry.capture_exception(e, extra: { did: tree.did })
+      SilkenNet::SentryReport.capture(e, extra: { did: tree.did })
     end
 
     # Встановлюємо "режим тиші" на 5 хвилин для цього типу тривоги — і на дублі теж:

@@ -675,7 +675,7 @@ end
       restore_broadcasts!(:alert_notify)
       allow(AlertNotificationWorker).to receive(:perform_async).and_raise(RedisClient::CannotConnectError, "redis down")
       allow(EmergencyResponseService).to receive(:call).and_call_original
-      allow(Sentry).to receive(:capture_exception)
+      allow(SilkenNet::SentryReport).to receive(:capture)
     end
 
     it "still issues the siren command and reports the failed notification" do
@@ -685,7 +685,7 @@ end
 
       expect(ActuatorCommand.last).to have_attributes(command_payload: "ACTIVATE_SIREN", ews_alert: active_fire.sole)
       expect(active_fire.sole.notification_pending).to be(true) # мітка для свіпу
-      expect(Sentry).to have_received(:capture_exception)
+      expect(SilkenNet::SentryReport).to have_received(:capture)
         .with(an_instance_of(RedisClient::CannotConnectError), extra: { did: tree.did })
     end
 

@@ -483,11 +483,11 @@ end
 
     # Повтору не буде, тож про загублений кадр мусить сказати хтось інший: доти це робив сам піднятий виняток.
     it "tells a human about the frame it dropped" do
-      allow(Sentry).to receive(:capture_exception)
+      allow(SilkenNet::SentryReport).to receive(:capture)
 
       described_class.call(frame(did_hex) + frame("0000BEEF"))
 
-      expect(Sentry).to have_received(:capture_exception)
+      expect(SilkenNet::SentryReport).to have_received(:capture)
         .with(an_instance_of(TelemetryUnpackerService::MissingLorenzSeedError).and(having_attributes(message: /SNET-0000BEEF/)))
     end
   end
@@ -2668,12 +2668,12 @@ end
     it "keeps the committed row when the dispatch raises; the failure is logged and reported" do
       allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_raise(StandardError, "dispatch down")
       allow(Rails.logger).to receive(:error).and_call_original
-      allow(Sentry).to receive(:capture_exception)
+      allow(SilkenNet::SentryReport).to receive(:capture)
 
       expect { described_class.call(gp_frame) }.to change(TelemetryLog, :count).by(1)
 
       expect(Rails.logger).to have_received(:error).with(/#{extracted_did}.*StandardError: dispatch down/)
-      expect(Sentry).to have_received(:capture_exception)
+      expect(SilkenNet::SentryReport).to have_received(:capture)
         .with(an_instance_of(StandardError), extra: { did: extracted_did })
     end
   end

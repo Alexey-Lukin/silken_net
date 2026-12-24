@@ -61,6 +61,17 @@ RSpec.describe Tree, type: :model do
       expect(tree.reload.last_seen_at).to be_within(1.second).of(received)
     end
 
+    # Батч, що перечекав відмову бази, розпаковують через години після прийому, а свіжіші кадри вже лягли.
+    it "does not let the voltage of an older frame overwrite a fresher one" do
+      tree = create(:tree)
+      tree.mark_seen!(4100, at: 1.minute.ago)
+
+      tree.mark_seen!(3300, at: 3.hours.ago)
+
+      expect(tree.latest_voltage_mv).to eq(4100)
+      expect(tree.reload.latest_voltage_mv).to eq(4100)
+    end
+
     it "updates latest_voltage_mv when provided" do
       tree = create(:tree)
 

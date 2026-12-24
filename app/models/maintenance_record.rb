@@ -409,7 +409,7 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
     update_column(:healing_pending, false)
   rescue StandardError => e
     Rails.logger.error "🛑 [ARCH.59] Зцілення запису ##{id} не поставлено (#{e.class}: #{e.message}) — дожене свіп."
-    Sentry.capture_exception(e, extra: { maintenance_record_id: id })
+    SilkenNet::SentryReport.capture(e, extra: { maintenance_record_id: id })
   end
 
   # [E.20] Дім питання «чи чекає заявка на біомасу підпису другого лісника», і він
@@ -523,7 +523,7 @@ end
     true
   rescue StandardError => e
     Rails.logger.error "🛑 [SEC.28] Сховище не прийняло фото запису обслуговування (#{e.class}: #{e.message}) — запис не збережено."
-    Sentry.capture_exception(e)
+    SilkenNet::SentryReport.capture(e)
     errors.add(:photos, :storage_unavailable)
     false
   end

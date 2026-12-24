@@ -82,14 +82,14 @@ RSpec.describe DailyAggregationWorker, type: :worker do
       # оркестратори пишуть ту саму добу паралельно, а унікальний індекс рядків із порожнім `model_source` не зводить.
       it "does not orchestrate the reporting day again because catching up failed" do
         allow(AiInsight).to receive(:where).and_raise(ActiveRecord::ConnectionFailed, "server closed the connection")
-        allow(Sentry).to receive(:capture_exception)
+        allow(SilkenNet::SentryReport).to receive(:capture)
 
         travel_to(Time.utc(2026, 12, 21, 1)) do
           expect { described_class.new.perform("2026-12-20") }.not_to raise_error
         end
 
         expect(orchestrated_days).to eq([ "2026-12-20" ])
-        expect(Sentry).to have_received(:capture_exception).with(an_instance_of(ActiveRecord::ConnectionFailed))
+        expect(SilkenNet::SentryReport).to have_received(:capture).with(an_instance_of(ActiveRecord::ConnectionFailed))
       end
 
       # Добирає лише тік доби звіту: перепрогін давньої доби руками чи з DeadSet не сміє запускати інших.

@@ -251,26 +251,28 @@ class Gateway < ApplicationRecord
   # Без мітки (bench/HIL) — «зараз». SQL монотонний (`GREATEST`), рядок у памʼяті — теж max.
   def mark_seen!(new_ip: nil, voltage_mv: nil, at: nil)
     seen_at = at || Time.current
+    # Повтор батча буває старший на години (`UplinkRetryPolicy`): його адреса й напруга свіжіших не затирають.
+    newest = last_seen_at.nil? || last_seen_at <= seen_at
 
     set_clauses = [ "last_seen_at = GREATEST(COALESCE(last_seen_at, ?), ?)" ]
     bind_values = [ seen_at, seen_at ]
 
     if new_ip.present?
-      set_clauses << "ip_address = ?"
-      bind_values << new_ip
+      set_clauses << "ip_address = CASE WHEN last_seen_at > ? THEN ip_address ELSE ? END"
+      bind_values.push(seen_at, new_ip)
     end
 
     if voltage_mv.present?
-      set_clauses << "latest_voltage_mv = ?"
-      bind_values << voltage_mv
+      set_clauses << "latest_voltage_mv = CASE WHEN last_seen_at > ? THEN latest_voltage_mv ELSE ? END"
+      bind_values.push(seen_at, voltage_mv)
     end
 
     self.class.where(id: id).update_all([ set_clauses.join(", "), *bind_values ])
 
     # Синхронізуємо in-memory стан без reload для швидкодії на hot path
     self.last_seen_at = [ last_seen_at, seen_at ].compact.max
-    self.ip_address = new_ip if new_ip.present?
-    self.latest_voltage_mv = voltage_mv if voltage_mv.present?
+    self.ip_address = new_ip if new_ip.present? && newest
+    self.latest_voltage_mv = voltage_mv if voltage_mv.present? && newest
   end
 
   # [ARCH.75 · ARCH.109] Почули САМЕ цю Королеву (чинний підпис або рядок, що ліг): штамп живості, а

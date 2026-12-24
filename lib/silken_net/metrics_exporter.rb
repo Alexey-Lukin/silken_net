@@ -41,7 +41,7 @@ module SilkenNet
     rescue SystemCallError, RuntimeError => e
       Rails.logger.error "📊 [MetricsExporter] не стартував (#{e.class}: #{e.message}) — " \
                          "процес продовжує без /metrics"
-      Sentry.capture_exception(e) if defined?(Sentry)
+      SilkenNet::SentryReport.capture(e) if defined?(Sentry)
       nil
     end
   end

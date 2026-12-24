@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# frozen_string_literal: true
+
+require "rails_helper"
+require "sentry/test_helper"
+
+# [INF.17] Подію ловить тестовий ТРАНСПОРТ, а не стаб виклику: стаб був би зелений і на формі, яку Sentry відкидає
+# ще до відправки, — так і жила діра.
+RSpec.describe SilkenNet::SentryReport do
+  include Sentry::TestHelper
+
+  before { setup_sentry_test }
+  after { teardown_sentry_test }
+
+  # Чому клієнта вертають руками — `coap_gate_spec`, той самий блок.
+  around do |example|
+    client = Sentry.get_current_client
+    example.run
+    Sentry.get_main_hub.bind_client(client)
+  end
+
+  # Генерований, а не літерал: подія несе рядки коду навколо кадрів стека.
+  let(:password) { SecureRandom.hex(8) }
+
+  def lost_database
+    raise PG::ConnectionBad, "server closed the connection unexpectedly"
+  rescue PG::ConnectionBad
+    begin
+      raise ActiveRecord::ConnectionFailed, "postgres://silken:#{password}@10.0.0.3/silken_net"
+    rescue ActiveRecord::ConnectionFailed => e
+      e
+    end
+  end
+
+  it "reaches a human even when the cause is on the exclusion list — by class, without the text" do
+    Sentry.capture_exception(lost_database)
+    expect(sentry_events).to be_empty # ліхтар: голий виклик справді мовчить
+
+    described_class.capture(lost_database, extra: { did: "SNET-1" })
+
+    expect(sentry_events.sole.message).to eq("ActiveRecord::ConnectionFailed")
+    expect(sentry_events.sole.extra).to eq(did: "SNET-1")
+    expect(sentry_events.sole.to_h.to_s).not_to include(password)
+  end
+
+  it "leaves every other error an exception with its own stack" do
+    described_class.capture(RuntimeError.new("битий кадр"))
+
+    expect(extract_sentry_exceptions(sentry_events.sole).map(&:type)).to eq([ "RuntimeError" ])
+  end
+
+  # Явний виклик у rescue каже «код пішов далі, скажіть людині» — і саме його список шуму глушив би мовчки.
+  it "is the only way app and lib report an error they have swallowed" do
+    home = Rails.root.join("lib/silken_net/sentry_report.rb")
+    bare = Rails.root.glob("{app,lib}/**/*").select { |path| path.file? && path != home }
+                .select { |path| path.binread.match?(/^[^#\n]*Sentry\.capture_exception/n) }
+
+    expect(home.read).to include("Sentry.capture_exception") # ліхтар: форма, яку шукаємо, існує
+    expect(bare.map { |path| path.relative_path_from(Rails.root).to_s }).to be_empty
+  end
+end

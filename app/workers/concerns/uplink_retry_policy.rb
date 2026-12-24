@@ -28,7 +28,11 @@ module UplinkRetryPolicy
 
   included do
     sidekiq_options retry_for: RETRY_WINDOW
-    sidekiq_retry_in do |count, error|
+    sidekiq_retry_in do |count, error, job|
+      # Опції їдуть у JSON від того, хто ПОСТАВИВ джобу, а батчі ставить демон анкера зі свого, закріпленого образу
+      # (`terraform/posture.auto.tfvars`): старший за цю політику, він клав `retry: 3`, і відмова бази губила батч за
+      # хвилину. Тож вікно дописуємо на першому ж падінні — Sidekiq зберігає той самий хеш.
+      job["retry_for"] ||= RETRY_WINDOW.to_i if job
       database_down = error.is_a?(ActiveRecord::ConnectionNotEstablished) || error.is_a?(ActiveRecord::ConnectionFailed)
       [ count**4 + 15, database_down ? DATABASE_DOWN_PAUSE_S : OTHER_ERROR_PAUSE_S ].min
     end
