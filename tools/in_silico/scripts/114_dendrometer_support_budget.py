@@ -6,7 +6,7 @@ unwrap margin through winter and outages), a table of sensors judged with their 
 verdict, the energy of a read, and how soon the bark passes the capsule along the tilted axis (00_07 HW.54, the leg
 «Р3(в) — дендрометр», its instrument plan of 2026-10-30; the sensor table and the tilt, 2026-11-16; TI's answer on the
 drift-linearity rows, the Infineon row and the screen rows, 2026-11-17; the session's block scale, 2026-12-09; the
-verdicts on both forms of the field, 2026-12-24).
+verdicts on both forms of the field and both readings of the coldest hour, 2026-12-24).
 
 WHY. The desk leg of 2026-10-26 (01_03 §4 ⊕, (в)) left the principle standing and named the weakest links: the scale's
 travel and geometry, the support's thermal path with PEEK in it («≈ 5–10× worse than < 0.3 µm/K of commercial frames» —
@@ -180,13 +180,17 @@ MODEL.
     binds on the hot hour nearer 25 °C with the larger coefficient and the colder reference; the bottom on the coldest
     hour). (2d) · (2e) keep the farther-element convention for the range; (2i) alone folds the split in. It answers
     which blocks the session can use and at what gap; the product's gap is not named (00_07 DOC-T.131, «Б2 — подання»).
-(2j) THE VERDICTS ON BOTH FORMS OF THE FIELD (2026-12-24). The tables of (2) and the verdicts (2c)–(2h) write the field at
-    ½·B_r, a sinusoidal magnetisation; alternating blocks magnetised through their thickness give (2/π)·B_r, 27 % more,
+(2j) THE VERDICTS ON THE SECOND READINGS THE TREE HOLDS (2026-12-24), two axes, every combination.
+    THE FORM OF THE FIELD. The tables of (2) and the verdicts (2c)–(2h) write the field at ½·B_r, a sinusoidal magnetisation; alternating blocks magnetised through their thickness give (2/π)·B_r, 27 % more,
     and (2i) judges its blocks on both. The session's blocks sit on the second (control 16); what
     a multipole tape gives is not read — the two forms are named readings, not a bracket. So a verdict stands only where
     both give it, «does not hold» and «holds» alike: a stronger field reaches farther AND leaves the range sooner. Every
     bound here is linear in prefactor·B_r, so the second pass is `judge` — the same functions, controls (9)–(14) included —
     on the families' B_r × 4/π (`square_wave_field`); `verdict_view` puts what the prose concludes from each side by side.
+    THE COLDEST HOUR. The adverse corner takes `81`'s capsule edge, on ERA5's air; `122` runs the same lump on MERRA-2's and
+    lands several kelvin lower. The recorded corner stays where its verdicts were ratified, and `judge` runs on `122`'s hour
+    beside it, (2i) included. `122`'s readings below −40 °C (its weaker still-air kernel, the days before its hourly record)
+    are printed and judged by nothing: no row of the table is specified there, so on them the sensor is out of its datasheet.
 (3) THE ENERGY OF A READ. The read rides the node's existing wake (cadence C): the sensor's wake and measure transitions
     once, then N two-channel samples at its active current, N from the VERDICT lane (the guaranteed drift — a scale
     designed to it puts the stronger field on the sensor; to 2026-11-15 N was the maximum over the typ ⊥ max lanes, kept
@@ -205,7 +209,7 @@ MODEL.
 INPUTS — each with its home: geometry, the anchor's α sections, the bearing's share and the green xylem's α (Sevanto et
 al. 2005, P. sylvestris, radial) from `103`'s cache; the flange's and the cambium's hottest hour from `78`'s; the
 capsule's sky-cooled cold edge from `81`'s (its clear sky is `79`'s; `79`'s two cloud forms against a satellite-derived
-sky — `120`); the B_r coefficients from 01_03 §4 ⊕ (в) (mirror below); the
+sky — `120`) and, on the colder named reading of the air, from `122`'s; the B_r coefficients from 01_03 §4 ⊕ (в) (mirror below); the
 radome's and the flange's dimensions from their CEMs; cadence C and the demand from `110`'s cache; E_CYCLE and the
 active buck from lib; the core's run current and VOUT from 02_03 §9.4 (mirrors below); air temperature from the ERA5
 hourly record `71` loads; the Hall sensors' rows from their datasheets (TI SLYS045C · SBASAF4 · SLYS053C, read
@@ -419,6 +423,7 @@ WOOD_SHARE = CACHE_DIR / "mechanical" / "anchor_wood_share.json"        # `103`
 FLANGE_HEAT = CACHE_DIR / "thermal" / "flange_cambium_heat.json"         # `78`
 PV_AUTONOMY = KINETICS_DIR / "winter_pv_autonomy.json"                   # `110`
 SKY_EDGE = CACHE_DIR / "thermal" / "capsule_cold_edge_sky.json"         # `81`
+SKY_EDGE_COLDER_AIR = CACHE_DIR / "thermal" / "capsule_cold_edge_second_reading.json"   # `122`
 RADOME_CEM = REPO_ROOT / "tools/cad/cem/radome.json"
 FLANGE_CEM = REPO_ROOT / "tools/cad/cem/cathode_flange.json"
 
@@ -1108,7 +1113,7 @@ def window_holds(t_mm: float, g_mm: float, lane: str, a: tuple, fam: str, p_floo
     return bool(np.any((need <= hi) & (lin_b >= lo) & (need <= lin_b)))
 
 
-def magnet_temperature(t_hots: dict, colds: dict, rows: dict, unwrap_floor_mm: float, two_month_floor_mm: float) -> dict:
+def magnet_temperature(t_hots: dict, colds: dict, rows: dict, unwrap_floor_mm: float, two_month_floor_mm: float, adverse_cold: str) -> dict:
     """(2c) on the verdict lane: thermal caps per family and corner, the need per grid cell, «holds» with and without the
     unwrap floor, the gap limit per family × thickness and the thickness limit at the realistic gap — each corner beside
     the isothermal solve; the class-spread sensitivity; the hot hour at which the t 2 mm scale on 3 mm breaks even;
@@ -1117,7 +1122,7 @@ def magnet_temperature(t_hots: dict, colds: dict, rows: dict, unwrap_floor_mm: f
                "kind": {"coefficient_end": 0, "t_ref_need_C": BR_REF_BAND_C[1], "t_ref_cap_C": BR_REF_BAND_C[1],
                         "hot": HOT_HOUR_78[0], "cold": "air_era5_min"},
                "adverse": {"coefficient_end": 1, "t_ref_need_C": BR_REF_BAND_C[0], "t_ref_cap_C": BR_REF_BAND_C[1],
-                           "hot": HOT_HOUR_78[1], "cold": "capsule_sky_edge_81"}}
+                           "hot": HOT_HOUR_78[1], "cold": adverse_cold}}
 
     def args(fam, corner, spread=0.0):
         c = corners[corner]
@@ -2566,9 +2571,9 @@ def session_blocks_field() -> dict:
     return {"br_T": bench.BR_T, "gap_mm": g, "exact_mT": exact, "on_each_form_mT": forms}
 
 
-def judge(t_hots: dict, colds: dict, rows: dict, floor_mm: float, two_month_mm: float, wall_mm: float, z81: dict, hours: dict) -> dict:
-    """(2c)–(2h) on the form of the field in force, each block held to its controls."""
-    mt = magnet_temperature(t_hots, colds, rows, floor_mm, two_month_mm)
+def judge(adverse_cold: str, t_hots: dict, colds: dict, rows: dict, floor_mm: float, two_month_mm: float, wall_mm: float, z81: dict, hours: dict) -> dict:
+    """(2c)–(2i) on the form of the field in force and one reading of the adverse corner's coldest hour, each block held to its controls."""
+    mt = magnet_temperature(t_hots, colds, rows, floor_mm, two_month_mm, adverse_cold)
     control_temperature(mt, rows, t_hots, colds, z81, hours)
     args = mt.pop("_args")
     st = sensor_table(args, t_hots, colds, floor_mm)
@@ -2580,11 +2585,13 @@ def judge(t_hots: dict, colds: dict, rows: dict, floor_mm: float, two_month_mm: 
     control_angle(ang, args, floor_mm)
     rch = package_reach(st, lin, wall_mm, args)
     control_reach(rch, st)
-    return {"args": args, "mt": mt, "st": st, "lin": lin, "scr": scr, "ang": ang, "rch": rch}
+    bscale = block_scale(args, floor_mm, two_month_mm, rch)
+    control_block_scale(bscale, args)
+    return {"mt": mt, "st": st, "lin": lin, "scr": scr, "ang": ang, "rch": rch, "bscale": bscale}
 
 
 def verdict_view(v: dict) -> dict:
-    """What the prose of (2c)–(2h) concludes from one pass, as data — the same fields for every pass, so «stands on both» is
+    """What the prose of (2c)–(2i) concludes from one pass, as data — the same fields for every pass, so «stands on both» is
     a comparison and not a sentence."""
     mt, lin, ang, rch = v["mt"], v["lin"], v["ang"], v["rch"]
     pairs = {f"{n} {p}": pr for n, r in v["st"].items() for p, pr in r["pairs"].items()}
@@ -2598,6 +2605,7 @@ def verdict_view(v: dict) -> dict:
         return {key: g for key, g in by.items() if any(x is not None for x in g.values())}
 
     return {
+        "period_cap_mm": mt["period_cap_mm"],
         "thickness_limit_mm_at_realistic_gap": mt["thickness_limit_mm_at_realistic_gap"],
         **{w: {k: {c: cell[w][c] for c in THERMAL} for k, cell in mt["cells"].items()} for w in ("holds", "holds_with_unwrap_floor")},
         "ferrite_gap_limit_mm_at_max_drift": mt["ferrite_isothermal"]["by_lane"][VERDICT_LANE]["gap_limit_mm"],
@@ -2617,7 +2625,8 @@ def verdict_view(v: dict) -> dict:
         **{w: rch[w] for w in ("held_at_3mm_but_unreachable", "no_reachable_gap_even_at_t10", "end_on_tilt_helps",
                                "linearity_3mm_reachable")},
         "end_on_tilt_margin_mm_REFeB": {f"{n} {p}": {c: None if b is None else b["margin_mm"] for c, b in e["end_on_tilt_REFeB"].items()}
-                                        for n, r in rch["rows"].items() for p, e in r["pairs"].items() if "end_on_tilt_REFeB" in e}}
+                                        for n, r in rch["rows"].items() for p, e in r["pairs"].items() if "end_on_tilt_REFeB" in e},
+        "session_gap_window_mm_t2": {ro: r["gap_window_mm"]["t2"] for ro, r in v["bscale"]["main_line"]["readings"].items()}}
 
 
 def members(verdict) -> set:
@@ -2872,19 +2881,30 @@ def main() -> int:
     # (2c) the magnet's temperature — the hot end binds the need, the cold end the cap
     z81 = json.loads(SKY_EDGE.read_text())
     t_hots = {k: z78["verdict"]["worst_cell"][k]["flange_max_C"] for k in HOT_HOUR_78}
-    colds = {"air_era5_min": float(np.min(hours["t_air"])), "capsule_sky_edge_81": z81["edges"]["deep"]["coldest_c"]}
+    z122 = json.loads(SKY_EDGE_COLDER_AIR.read_text())
+    assert z122["controls"]["deep_edge_of_81"]["reproduced"], "`122` no longer runs `81`'s lump — its edge is not the same quantity"
+    edges = {"capsule_sky_edge_81": z81["edges"]["deep"]["coldest_c"],
+             "capsule_sky_edge_122": z122["merra2_air_by_sky"]["formula_clear"]["coldest_C"]}
+    colds = {"air_era5_min": float(np.min(hours["t_air"])), **edges}
+    ks122 = z122["kernel_sensitivity"]
+    colder = {"kernel_scaled": ks122["merra2_air_by_sky"]["formula_clear"]["coldest_C"],
+              "days_before_the_hourly_record": min(x["capsule_C"] for x in z122["day_before_the_hourly_record"]["sweep"]),
+              "days_before_the_hourly_record_kernel_scaled": min(
+                  h["capsule_C"] for hits in ks122["days_before_the_hourly_record"]["below_requirement_at_air_minus_dew_K"].values() for h in hits)}
+    sensors_min_c = max(row["operating_C"][0] for row in SENSORS.values())
+    assert max(colder.values()) < sensors_min_c < min(edges.values()), "a reading of the coldest hour changed sides of the sensors' range — judge it"
     grid_rows = {**scale, **knob_rows}
     floor_mm = unwrap["period_required_mm_by_basis"][UNWRAP_FLOOR_BASIS]
     two_month_mm = unwrap["sensitivity_two_growing_months"]["period_required_mm"]
     pass_args = (t_hots, colds, grid_rows, floor_mm, two_month_mm, radome["wall_thickness_mm"], z81, hours)
-    base = judge(*pass_args)
+    passes = {edge: {"sinusoidal_half": judge(edge, *pass_args)} for edge in edges}
     with square_wave_field():
-        square = judge(*pass_args)
-    views = {"sinusoidal_half": verdict_view(base), "square_wave_2_over_pi": verdict_view(square)}
-    assert views["sinusoidal_half"] != views["square_wave_2_over_pi"], "the second pass is a copy of the first"
-    mt, st, lin, scr, ang, rch = (base[k] for k in ("mt", "st", "lin", "scr", "ang", "rch"))
-    bscale = block_scale(base["args"], floor_mm, two_month_mm, rch)
-    control_block_scale(bscale, base["args"])
+        for edge in edges:
+            passes[edge]["square_wave_2_over_pi"] = judge(edge, *pass_args)
+    views = {edge: {form: verdict_view(v) for form, v in by_form.items()} for edge, by_form in passes.items()}
+    (half, square), (half_122, square_122) = (tuple(v.values()) for v in views.values())
+    assert half != square and half != half_122 and square != square_122, "a second reading is a copy of the first"
+    mt, st, lin, scr, ang, rch, bscale = passes["capsule_sky_edge_81"]["sinusoidal_half"].values()
     blocks_field = session_blocks_field()
     hinge = {f"t{t:g}:g{GAP_REALISTIC_MM:g}": {c: mt["cells"][f"t{t:g}:g{GAP_REALISTIC_MM:g}"]["need_T"][f"REFeB_sintered:{c}"]
                                                for c in ("isothermal", "kind", "adverse")} for t in (1.0, 2.0)}
@@ -2894,7 +2914,7 @@ def main() -> int:
                    "t_hot_source": "78: the flange's hottest hour, sunlit, still air — α 0.5 (the ratified finish) ⊥ α 0.9 (a dark "
                                    "one); the scale's own temperature is not modelled",
                    "t_hot_shaded_alpha_0_5_C_78": z78["verdict"]["worst_cell"]["shaded_0.50"]["flange_max_C"],
-                   "t_cold_C": colds, "t_cold_at": z81["air"]["at"],
+                   "t_cold_C": {k: v for k, v in colds.items() if k != "capsule_sky_edge_122"}, "t_cold_at": z81["air"]["at"],
                    "t_cold_source": {"air_era5_min": "the ERA5 record's coldest air hour (71's loader)",
                                      "capsule_sky_edge_81": "81: the capsule under a clear sky, no sun, still air, the same hour — a "
                                                             "lump the capsule's size, not the scale; its clear sky is 79's (79's "
@@ -3072,11 +3092,16 @@ def main() -> int:
     print(f"  (2h) package reach: {rch['verdict']}")
     print(f"  (2i) session scale: {bscale['verdict']}")
     print(f"  (2j) the session's blocks, exact ⊥ on each form of the field: {blocks_field}")
-    print("       what (2/π)·B_r adds to (+) and takes from (−) the verdicts on ½·B_r; a set not named here is the same on both:")
-    for w, x in views["sinusoidal_half"].items():
-        x, y = members(x), members(views["square_wave_2_over_pi"][w])
-        if x != y:
-            print(f"      {w}: + {sorted(y - x) or '—'} · − {sorted(x - y) or '—'}")
+    print(f"       the coldest hour {edges} °C; below the rows' {sensors_min_c:g} °C, judged by nothing: {colder}")
+    for label, was, now in ((f"(2/π)·B_r against ½·B_r at {edges['capsule_sky_edge_81']} °C", half, square),
+                            (f"{edges['capsule_sky_edge_122']:.2f} °C on ½·B_r", half, half_122), ("the same hour on (2/π)·B_r", square, square_122)):
+        print(f"       {label} — what it adds to (+) and takes from (−) the verdicts; a set not named here does not move:")
+        for w in was.keys() - {"session_gap_window_mm_t2"}:   # windows move by numbers — printed below
+            x, y = members(was[w]), members(now[w])
+            if x != y:
+                print(f"         {w}: + {sorted(y - x) or '—'} · − {sorted(x - y) or '—'}")
+    print(f"       the session's windows at t 2 mm, {edges['capsule_sky_edge_81']} °C: {half['session_gap_window_mm_t2']}")
+    print(f"       the same at {edges['capsule_sky_edge_122']:.2f} °C: {half_122['session_gap_window_mm_t2']}")
     print(f"  (3) read energy: {json.dumps(energy, ensure_ascii=False)}")
     print(f"  (4) travel: {json.dumps(travel, ensure_ascii=False)}")
 
@@ -3160,7 +3185,12 @@ def main() -> int:
                     "the same functions and controls on (2/π)·B_r (a square-wave one — alternating blocks magnetised through their "
                     "thickness), as `sensor_session_block_scale` does for its blocks. Two named readings, not a bracket — what a "
                     "multipole tape gives is not read: a verdict stands only where both forms give it",
-            "session_blocks_field": blocks_field, "verdicts": views},
+            "session_blocks_field": blocks_field,
+            "coldest_hour": {"rule": "the adverse corner's coldest hour on both named readings of the capsule's sky edge — `81`'s, on ERA5's air (the "
+                                     "blocks above) ⊥ `122`'s, the same lump on MERRA-2's; `122`'s readings below the rows' own range are judged by "
+                                     "nothing: no drift row speaks there",
+                             "read_C": edges, "sensors_operating_min_C": sensors_min_c, "below_the_sensors_range_C": colder},
+            "verdicts": views},
         "unwrap": unwrap,
         "energy": energy,
         "travel": travel,

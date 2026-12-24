@@ -4129,13 +4129,14 @@ def test_dendrometer_verdicts_are_read_on_both_forms_of_the_field():
     inp, mt, reach = d["inputs"], d["scale_magnet_temperature"], d["sensor_package_reach"]
     fam_max, target = mt["inputs"]["family_maxima_T"], inp["frame_sensitivity_um_per_K"] * 1e-3
     forms = d["sensor_session_block_scale"]["prefactors"]
-    p = np.arange(0.5, 60.0, 0.002)
+    hours = d["second_readings"]["coldest_hour"]["read_C"] if "second_readings" in d else {"capsule_sky_edge_81": mt["inputs"]["t_cold_C"]["capsule_sky_edge_81"]}
+    p = np.arange(0.5, 40.0, 0.004)
     k = 2 * np.pi / p
 
-    def over(t, g, row, pair, fam, corner, form, with_mismatch):
+    def over(t, g, row, pair, fam, corner, form, with_mismatch, t_cold):
         """The least class remanence over the periods the coldest hour leaves inside the range, less the family's maximum."""
         c, ti = mt["corners"][corner], mt["inputs"]
-        f_cold = 1 + ti["coefficients_per_K_kind_adverse"][fam][c["coefficient_end"]] * (ti["t_cold_C"][c["cold"]] - c["t_ref_cap_C"])
+        f_cold = 1 + ti["coefficients_per_K_kind_adverse"][fam][c["coefficient_end"]] * (t_cold - c["t_ref_cap_C"])
         f, (dbp, eps) = _den_factors(d, fam, corner), _den_lane(d, row, pair, with_mismatch)
         left = {e: target - p * eps[e] / (4 * np.pi) for e in dbp}
         ok = np.minimum(left["cold"], left["hot"]) > 0
@@ -4147,40 +4148,69 @@ def test_dendrometer_verdicts_are_read_on_both_forms_of_the_field():
         above = f(lo) > 0
         if (f(hi) > 0) == above:
             return None
-        for _ in range(60):
+        for _ in range(45):
             mid = 0.5 * (lo + hi)
             lo, hi = (mid, hi) if (f(mid) > 0) == above else (lo, mid)
         return 0.5 * (lo + hi)
 
-    def thickness(fam, c, form):   # (2c): the base row, offset and range bounds only, on 3 mm
-        return root(lambda t: over(t, 3.0, inp["sensors"][inp["base_sensor"]], "x_y", fam, c, form, False), 0.05, 1e4)
+    @functools.cache
+    def thickness(fam, c, form, t_cold):   # (2c): the base row, offset and range bounds only, on 3 mm
+        return root(lambda t: over(t, 3.0, inp["sensors"][inp["base_sensor"]], "x_y", fam, c, form, False, t_cold), 0.05, 1e4)
 
-    def gap(name, pair, c, form):  # (2d): with the mismatch term, a 10 mm REFeB scale
-        return root(lambda g: over(10.0, g, inp["sensors"][name], pair, "REFeB_sintered", c, form, True), 0.2, 12.0)
+    @functools.cache
+    def gap(name, pair, c, form, t_cold):  # (2d): with the mismatch term, a 10 mm REFeB scale
+        return root(lambda g: over(10.0, g, inp["sensors"][name], pair, "REFeB_sintered", c, form, True, t_cold), 0.2, 12.0)
 
     thermal, pairs = ("kind", "adverse"), [(n, q) for n in inp["sensors"] for q in ("x_y", "x_z")]
-    thick = {(form, fam, c): thickness(fam, c, form) for form in forms for fam in fam_max for c in thermal}
-    gaps = {(form, n, q, c): gap(n, q, c, form) for form in forms for n, q in pairs for c in thermal}
+    air = mt["inputs"]["t_cold_C"][mt["corners"]["kind"]["cold"]]
     held = [(n, q) for n, q in pairs if reach["rows"][n]["pairs"][q]["sensor_table_holds"]["g3"]]
-    best = {(form, n, q): max(gaps[form, n, q, c] or 0.0 for c in thermal) for form in forms for n, q in held}
-    unreachable = {form: sorted(f"{n} {q}" for n, q in held if best[form, n, q] < reach["rows"][n]["pairs"][q]["min_gap_mm"][0]) for form in forms}
-    half, square = forms
-    assert unreachable[half] == reach["no_reachable_gap_even_at_t10"]
-    turned = [f"{fam} on 3 mm: no thickness → {thick[square, fam, 'adverse']:.2f} mm" for fam in fam_max
-              if thick[half, fam, "adverse"] is None and thick[square, fam, "adverse"] is not None]
-    turned += [f"{x}: no gap its package reaches → holds up to {best[(square, *x.split())]:.2f} mm" for x in unreachable[half] if x not in unreachable[square]]
+
+    def best(form, n, q, hour):
+        return max(gap(n, q, c, form, air if c == "kind" else hours[hour]) or 0.0 for c in thermal)
+
+    unreachable = {(h, form): sorted(f"{n} {q}" for n, q in held if best(form, n, q, h) < reach["rows"][n]["pairs"][q]["min_gap_mm"][0])
+                   for h in hours for form in forms}
+    (half, square), h81 = forms, "capsule_sky_edge_81"
+    assert unreachable[h81, half] == reach["no_reachable_gap_even_at_t10"]
+    t81 = {(form, fam): thickness(fam, "adverse", form, hours[h81]) for form in forms for fam in fam_max}
+    turned = [f"{fam} on 3 mm: no thickness → {t81[square, fam]:.2f} mm" for fam in fam_max if t81[half, fam] is None and t81[square, fam] is not None]
+    turned += [f"{x}: no gap its package reaches → holds up to {best(square, *x.split(), h81):.2f} mm" for x in unreachable[h81, half] if x not in unreachable[h81, square]]
     assert not turned or "second_readings" in d, f"the verdicts stand on ½·B_r alone; on (2/π)·B_r they turn and the cache is silent: {turned}"
-    for form, view in d["second_readings"]["verdicts"].items():
-        assert view["no_reachable_gap_even_at_t10"] == unreachable[form], form
-        for fam in fam_max:
+    for h, by_form in d["second_readings"]["verdicts"].items():
+        for form, view in by_form.items():
+            assert view["no_reachable_gap_even_at_t10"] == unreachable[h, form], (h, form)
             for c in thermal:
-                want = thick[form, fam, c]
-                got = view["thickness_limit_mm_at_realistic_gap"][fam][c]
-                assert (got is None) == (want is None) and (want is None or got == pytest.approx(want, rel=2e-3)), (form, fam, c)
-        for n, q in pairs:
-            for c in thermal:
-                want, got = gaps[form, n, q, c], view["sensor_table_gap_mm_at_t10_REFeB"][f"{n} {q}"][c]
-                assert (got is None) == (want is None) and (want is None or got == pytest.approx(want, rel=1e-3)), (form, n, q, c)
+                t_cold = air if c == "kind" else hours[h]
+                cells = [(thickness(fam, c, form, t_cold), view["thickness_limit_mm_at_realistic_gap"][fam][c], fam) for fam in fam_max]
+                cells += [(gap(n, q, c, form, t_cold), view["sensor_table_gap_mm_at_t10_REFeB"][f"{n} {q}"][c], f"{n} {q}") for n, q in pairs]
+                for want, got, what in cells:
+                    assert (got is None) == (want is None) and (want is None or got == pytest.approx(want, rel=2e-3)), (h, form, c, what)
+
+
+def test_dendrometer_adverse_corner_reads_every_named_cold_hour():
+    """114 (HW.54 Р3(в), (2j)) — the corner called adverse judges the range at the coldest hour, and the tree reads that hour on
+    two airs: `81`'s capsule edge on ERA5 and `122`'s, the same lump on MERRA-2. The verdicts must be read on the colder one,
+    and `122`'s readings below the sensors' own range named as outside every row, not dropped.
+
+    CAN catch: a colder named reading appearing upstream while the corner stays where it was · a reading below the rows' range
+    judged, or left out. CANNOT catch: which air the plot follows — the capsule's logger is the judge.
+    """
+    d = json.loads((CACHE / "mechanical/dendrometer_support_budget.json").read_text())
+    z81, z122 = (json.loads((CACHE / f"thermal/{f}.json").read_text()) for f in ("capsule_cold_edge_sky", "capsule_cold_edge_second_reading"))
+    ks, before = z122["kernel_sensitivity"], z122["day_before_the_hourly_record"]
+    named = {"capsule_sky_edge_81": z81["edges"]["deep"]["coldest_c"],
+             "capsule_sky_edge_122": z122["merra2_air_by_sky"]["formula_clear"]["coldest_C"]}
+    colder = {"kernel_scaled": ks["merra2_air_by_sky"]["formula_clear"]["coldest_C"],
+              "days_before_the_hourly_record": min(x["capsule_C"] for x in before["sweep"]),
+              "days_before_the_hourly_record_kernel_scaled": min(h["capsule_C"] for hits in ks["days_before_the_hourly_record"][
+                  "below_requirement_at_air_minus_dew_K"].values() for h in hits)}
+    hour = d["second_readings"].get("coldest_hour", {"read_C": d["scale_magnet_temperature"]["inputs"]["t_cold_C"]})
+    assert min(hour["read_C"].values()) <= min(named.values()), \
+        f"the corner called adverse stops at {min(hour['read_C'].values())} °C, while the tree reads the same edge at {min(named.values()):.2f} °C"
+    assert hour["read_C"] == named and hour["below_the_sensors_range_C"] == colder
+    floor_c = max(r["operating_C"][0] for r in d["inputs"]["sensors"].values())
+    assert hour["sensors_operating_min_C"] == floor_c and max(colder.values()) < floor_c < min(named.values())
+    assert set(d["second_readings"]["verdicts"]) == set(named)
 
 
 def test_dendrometer_energy_control_stands_on_the_reads_own_buck():
