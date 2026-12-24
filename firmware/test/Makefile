@@ -82,7 +82,7 @@ queen: $(BINDIR)/test_queen
 	        need("static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand, uint32_t heard_ms)\n{\nif (!first_hand || !Queen_Reflex_In_Time(heard_ms, HAL_GetTick())) return;"); \
 	        if (net != 5 || loc != 2) { print "FAIL [FW.56]: розмов із мережевими межами " net + 0 ", із локальними " loc + 0 " — має бути 5 (мережа · батч · подія · poll · OTA) і 2 (CSQ · ворота)"; bad = 1 } \
 	        need("const uint32_t quiet_since = HAL_GetTick();\nwhile (At_Keep_Waiting((const UartAtIo *)io, HAL_GetTick(), quiet_since)) {\n(void)Uart_Ring_Sync();\nif (Uart_Ring_Pop(&uart_rx_ring, b)) return 1;\n}\nreturn 0;"); \
-	        need("Sim7070_Init_Run(Queen_Init_Transact, NULL);\nTx_Duty_Init(&g_tx_duty);"); \
+	        need("Sim7070_Init_Run(Queen_Init_Transact, NULL);\nTx_Duty_Init(&g_tx_duty, HAL_GetTick());"); \
 	        need("UartAtIo io = { HAL_GetTick() + budget_ms, budget_ms };\nAt_Engine_Reset(&at_engine_state);\nUart_Rx_Drain_Stale();\nif (HAL_UART_Transmit(&huart1, (uint8_t*)command, strlen(command), 1000) != HAL_OK) return;"); \
 	        need("if (cbc_status != HAL_OK) {\ng_coap_fail_count++;\nreturn 0u;\n}"); \
 	        need("UartAtIo csq_io = AT_LIMITS_LOCAL(HAL_GetTick(), 1u);\nSim7070Io csq_m = { Uart_At_Source, Uart_At_Sink, &csq_io };\nUart_Rx_Drain_Stale();\n(void)Sim7070_Read_Csq(&csq_m, &at_engine_state, &g_last_csq);"); \
