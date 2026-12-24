@@ -23,7 +23,7 @@ module Security
     BATCH_RECORD_LEN = 31 # [DID:4][RSSI:1] + решта ефірного — запис батча Королеви (лог MIC-фейлу)
     DLFC_MAX         = 0xFFFF_FFFF
 
-    Finding = Data.define(:device_uid, :epoch, :key_version)
+    Finding = Data.define(:device_uid, :epoch, :key_version, :frame_counter)
 
     module_function
 
@@ -33,7 +33,9 @@ module Security
       key_record = HardwareKey.find_by!(device_uid: frame[:device_uid])
       (key_record.epoch..(key_record.epoch + ahead)).each do |epoch|
         each_version_key(frame[:device_uid], epoch, max_version, master_key) do |version, key_hex|
-          return Finding.new(device_uid: frame[:device_uid], epoch: epoch, key_version: version) if opens?(frame, key_hex)
+          next unless opens?(frame, key_hex)
+
+          return Finding.new(device_uid: frame[:device_uid], epoch: epoch, key_version: version, frame_counter: frame[:frame_counter])
         end
       end
       nil
@@ -41,11 +43,24 @@ module Security
 
     # Рядок → знайдена пара. Grace закривається: MIC уже довів, що вузол тримає
     # саме цей ключ, а попередній рядка — ключ давнішої, ніж вузол, точки.
+    # Вікно анти-повтору доведеної епохи — тією ж транзакцією: без нього кадри,
+    # прийняті між бекапом і аварією, пройшли б удруге (SEC.40).
+    # Доказ судиться проти рядка під локом: сесія прошивки тримає його, доки біжить
+    # CLI, і після неї на чипі вже вищий корінь, про який цей кадр не каже нічого.
     def repair!(finding, master_key: nil)
       key_record = HardwareKey.find_by!(device_uid: finding.device_uid)
       key_hex = key_hex_for(finding.device_uid, finding.epoch, finding.key_version, master_key)
-      key_record.update!(epoch: finding.epoch, key_version: finding.key_version,
-                         aes_key_hex: key_hex, previous_aes_key_hex: nil, rotated_at: Time.current)
+      key_record.with_lock do
+        if key_record.epoch > finding.epoch
+          raise "#{finding.device_uid} тим часом перепрошито (у рядку вже епоха #{key_record.epoch}): кадр-доказ застарів, " \
+                "рядка не чіпано. Якщо дерево й далі глухе — keys:probe_epoch зі свіжим записом"
+        end
+
+        key_record.update!(epoch: finding.epoch, key_version: finding.key_version,
+                           aes_key_hex: key_hex, previous_aes_key_hex: nil, rotated_at: Time.current)
+        CcmReplayWindow.fence_epoch!(device_uid: key_record.device_uid, key_epoch: finding.epoch,
+                                     frame_counter: finding.frame_counter)
+      end
       record_audit_trail!(
         action: "hardware_key_recovered",
         # Ключ без власника наш писач не створює (has_one … dependent: :destroy);

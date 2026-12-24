@@ -61,7 +61,7 @@ RSpec.describe Security::KeyEpochProbe, type: :service do
       create(:user, :super_admin, email_address: "oracle.executioner@system.silkennet.com",
                                   first_name: "Oracle", last_name: "Executioner")
       key_record.update!(previous_aes_key_hex: "CD" * 16)
-      finding = described_class::Finding.new(device_uid: tree.did, epoch: 2, key_version: 1)
+      finding = described_class::Finding.new(device_uid: tree.did, epoch: 2, key_version: 1, frame_counter: 77)
 
       expect { described_class.repair!(finding, master_key: master) }.to change { AuditLogWorker.jobs.size }.by(1)
 
@@ -73,12 +73,50 @@ RSpec.describe Security::KeyEpochProbe, type: :service do
     end
   end
 
+  # [SEC.40] Фенс (06_06 §5.8, крок 1б) йде раніше за ремонт і робить вікно епосі, яка ТОДІ в рядку, а ремонт
+  # переводить рядок на іншу. Кадри нової епохи, прийняті до аварії, без вікна пройшли б удруге.
+  describe ".repair! and the replay window" do
+    def repair_from_frame(epoch:, version:, fc:)
+      finding = described_class.probe(captured_record(device_key_hex(epoch: epoch, version: version), fc: fc), master_key: master)
+      described_class.repair!(finding, master_key: master)
+    end
+
+    def rejection(epoch, fc) = CcmReplayWindow.rejection(device_uid: tree.did, key_epoch: epoch, frame_counter: fc)
+
+    it "gives the proven epoch a floor at the frame that proved it" do
+      CcmReplayWindow.fence!(frames: 512)
+      repair_from_frame(epoch: 1, version: 0, fc: 420)
+
+      expect(rejection(1, 77)).to eq(:below_window)
+      expect(rejection(1, 421)).to be_nil
+    end
+
+    # Ратчет епохи не міняє, тож вікно вже є: підлога лише росте.
+    it "raises an existing floor to the proof frame and never lowers it" do
+      CcmReplayWindow.fence!(frames: 300)
+
+      repair_from_frame(epoch: 0, version: 3, fc: 100)
+      expect(rejection(0, 300)).to eq(:below_window)
+
+      repair_from_frame(epoch: 0, version: 3, fc: 420)
+      expect(rejection(0, 419)).to eq(:below_window)
+      expect(rejection(0, 421)).to be_nil
+    end
+
+    it "moves neither the row nor the window when either write fails" do
+      allow(CcmReplayWindow).to receive(:fence_epoch!).and_raise(ActiveRecord::StatementInvalid, "db down")
+
+      expect { repair_from_frame(epoch: 1, version: 0, fc: 420) }.to raise_error(ActiveRecord::StatementInvalid)
+      expect(key_record.reload.epoch).to eq(0)
+    end
+  end
+
   describe ".repair! for a tree without a cluster" do
     it "still repairs, writing the act into the global chain" do
       create(:user, :super_admin, email_address: "oracle.executioner@system.silkennet.com",
                                   first_name: "Oracle", last_name: "Executioner")
       tree.update!(cluster: nil)
-      finding = described_class::Finding.new(device_uid: tree.did, epoch: 1, key_version: 0)
+      finding = described_class::Finding.new(device_uid: tree.did, epoch: 1, key_version: 0, frame_counter: 77)
 
       described_class.repair!(finding, master_key: master)
 

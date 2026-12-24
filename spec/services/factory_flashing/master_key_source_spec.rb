@@ -25,6 +25,25 @@ RSpec.describe FactoryFlashing::MasterKeySource do
         .to raise_error(FactoryFlashing::MasterKeySource::UnavailableError, /blank/)
     end
 
+    # HKDF бере ключ побайтно: кожне з цих значень — ІНШИЙ корінь, під яким сесія дошила б плату до «completed».
+    {
+      "обрізок без двох символів" => ->(key) { key[0..-3] },
+      "пробіл у кінці"            => ->(key) { "#{key} " },
+      "перенос рядка"             => ->(key) { "#{key}\n" },
+      "верхній регістр"           => ->(key) { key.upcase },
+      "половина ключа"            => ->(key) { key[0, 32] }
+    }.each do |slip, spoil|
+      it "raises UnavailableError on a master key mangled in transit: #{slip}" do
+        mangled = spoil.call("#{SecureRandom.hex(31)}ff")
+        ENV["PROVISIONING_MASTER_KEY"] = mangled
+
+        expect { adapter.fetch_master_key }
+          .to raise_error(FactoryFlashing::MasterKeySource::UnavailableError, /64 lowercase hex/) { |error|
+            expect(error.message).not_to include(mangled[0, 16])
+          }
+      end
+    end
+
     it "raises UnavailableError when WeakKeyDetector flags the key" do
       ENV["PROVISIONING_MASTER_KEY"] = "00" * 32
       expect { adapter.fetch_master_key }

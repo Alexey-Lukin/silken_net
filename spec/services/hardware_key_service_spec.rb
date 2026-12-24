@@ -353,6 +353,102 @@ RSpec.describe HardwareKeyService, type: :service do
         described_class.rotate("NONEXISTENT-DID")
       }.to raise_error(RuntimeError, /не знайдено/)
     end
+
+    # Під відкритим grace `previous_aes_key_hex` — єдиний ключ, який пристрій тримає. Порада закрити
+    # його рукою стерла б цей ключ, тож відмова мусить називати те, що закриває grace насправді.
+    describe "the way out it names while a rotation is pending" do
+      def refusal_for(device_uid)
+        described_class.rotate(device_uid)
+        described_class.rotate(device_uid)
+      rescue HardwareKeyService::RotationPendingError => e
+        e.message
+      end
+
+      it "sends a Queen to the re-flash that delivers the rotated key" do
+        gateway = create(:gateway, cluster: cluster)
+        described_class.provision(gateway)
+
+        refusal = refusal_for(gateway.uid)
+        expect(refusal).to include("REFLASH_ACK=#{gateway.uid}")
+        expect(refusal).not_to include("вручну")
+        expect(refusal).to include("06_06 §5.8") # відкат бази міг забути прошивку, що вже була: тоді стенд зайвий
+      end
+
+      it "makes a tree wait for the first frame under the new key" do
+        open_ratchet_gate!
+
+        refusal = refusal_for(tree.did)
+        expect(refusal).to include("першого кадру новим ключем")
+        expect(refusal).not_to include("вручну")
+      end
+    end
+  end
+
+  # Ротація, сесія прошивки й ремонт епохи (06_06 §5.8) пишуть той самий рядок дерева, і кожне судить зі
+  # старого стану. Транзакційна фікстура ділить одне зʼєднання на всі потоки, і чекати на чужий лок у ній
+  # нікому, тож тут — два справжні; рядок ключа живе без дерева, і прибрати після себе треба лише його.
+  describe "two writers of one key row" do
+    self.use_transactional_tests = false
+
+    let(:did)  { "SNET-0FACADE5" }
+    let(:row)  { HardwareKey.find_by!(device_uid: did) }
+    let(:next_key) { SecureRandom.hex(16).upcase }
+
+    before do
+      open_ratchet_gate!
+      HardwareKey.create!(device_uid: did, aes_key_hex: original_key, lorenz_seed_hex: SecureRandom.hex(32).upcase)
+    end
+
+    after { HardwareKey.where(device_uid: did).delete_all }
+
+    # Пише рядок з іншого зʼєднання й комітить не раніше, ніж хтось став за ним у чергу.
+    def while_another_writes(attributes)
+      written = Concurrent::Event.new
+      other = Thread.new do
+        HardwareKey.connection_pool.with_connection do |connection|
+          HardwareKey.transaction do
+            HardwareKey.find_by!(device_uid: did).update!(attributes)
+            written.set
+            waiting = "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
+            500.times { connection.uncached { connection.select_value(waiting) } ? break : sleep(0.01) }
+          end
+        end
+      end
+      written.wait(5)
+      yield
+    ensure
+      other.join
+    end
+
+    it "the rotation waits, then refuses: the chip already holds the root of a new epoch" do
+      flashed = { epoch: 1, key_version: 0, aes_key_hex: next_key, previous_aes_key_hex: original_key }
+
+      while_another_writes(flashed) do
+        expect { described_class.new(Tree.new(did: did)).rotate! }.to raise_error(HardwareKeyService::RotationPendingError)
+      end
+      expect(row).to have_attributes(flashed)
+    end
+
+    it "the session waits, then re-provisions from the rotated row: no ratchet version survives the new epoch" do
+      session = FactoryFlashing::Session.new(session: ProvisioningSession.new(device_uid: did), device: Tree.new(did: did),
+                                             executor: instance_double(FactoryFlashing::Executor, dry_run?: false),
+                                             master_key_source: nil)
+
+      while_another_writes(key_version: 1, aes_key_hex: next_key, previous_aes_key_hex: original_key, downlink_frame_counter: 1) do
+        HardwareKey.transaction { session.send(:ensure_hardware_key) }
+      end
+      expect(row).to have_attributes(epoch: 1, key_version: 0, downlink_frame_counter: 0)
+    end
+
+    it "the epoch repair waits, then refuses: the frame it goes by is older than the root on the chip", :aggregate_failures do
+      flashed = { epoch: 100, key_version: 0, aes_key_hex: next_key, previous_aes_key_hex: nil }
+      proven = Security::KeyEpochProbe::Finding.new(device_uid: did, epoch: 1, key_version: 0, frame_counter: 77)
+
+      while_another_writes(flashed) do
+        expect { Security::KeyEpochProbe.repair!(proven) }.to raise_error(/перепрошито/)
+      end
+      expect(row).to have_attributes(flashed)
+    end
   end
 
   # =========================================================================

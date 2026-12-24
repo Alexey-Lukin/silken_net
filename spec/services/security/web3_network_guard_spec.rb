@@ -20,9 +20,15 @@ RSpec.describe Security::Web3NetworkGuard do
 
     # --- chain identity ---------------------------------------------------
 
-    it "flags a Sepolia testnet RPC on a mainnet slot" do
-      env = clean_env.merge("ALCHEMY_ETHEREUM_RPC_URL" => "https://eth-sepolia.g.alchemy.com/v2/key")
-      expect(described_class.violations(env)).to include(a_string_matching(/\[chain\].*TESTNET/))
+    # Обидва живі публічні тестнети Ethereum — з обох боків осі: без маркера той самий URL проходить на
+    # mainnet-слоті мовчки, а на testnet-слоті бут падає зі словом MAINNET.
+    %w[sepolia hoodi].each do |network|
+      it "knows #{network} for a testnet on either slot" do
+        env = clean_env.merge("ALCHEMY_ETHEREUM_RPC_URL" => "https://eth-#{network}.g.alchemy.com/v2/key")
+
+        expect(described_class.violations(env)).to include(a_string_matching(/\[chain\].*TESTNET/))
+        expect(described_class.violations(env.merge("WEB3_CHAIN_ENV" => "testnet"))).to be_empty
+      end
     end
 
     it "does not false-positive when a marker is glued inside an API-key token" do

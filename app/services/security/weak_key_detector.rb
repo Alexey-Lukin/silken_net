@@ -55,6 +55,9 @@ module Security
   module WeakKeyDetector
     module_function
 
+    # Коротший корінь перебирають офлайн з одного перехопленого кадру, хоч би яким випадковим він був.
+    MIN_BYTES = 32
+
     # Public entry point. Returns nil if `value` looks safe, or a
     # human-readable string naming the weakness pattern that matched.
     #
@@ -77,11 +80,15 @@ module Security
         end
       end
 
-      # [SEC.9] Generic low-entropy heuristic last (weakest signal).
+      # [SEC.9] Generic low-entropy heuristic after every specific reason (weaker signal).
       candidates.each do |bytes|
         reason = match_low_entropy(bytes)
         return decorate(reason, hint) if reason
       end
+
+      # Після всіх: у короткого плейсхолдера чи вектора причина точніша за довжину.
+      size = value.to_s.bytesize
+      return decorate("too short (#{size} bytes, a master needs at least #{MIN_BYTES})", hint) if size.between?(1, MIN_BYTES - 1)
 
       nil
     end

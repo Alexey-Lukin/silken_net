@@ -147,28 +147,6 @@ class HardwareKey < ApplicationRecord
     [ lorenz_seed_hex ].pack("H*")
   end
 
-  # [DEPRECATED]: Use HardwareKeyService.rotate(device_uid) instead.
-  # Service version runs the ratchet and opens the Grace the poll tract derives 0x9E from.
-  # This model method is kept for backward compatibility but logs a deprecation warning.
-  # Post-ARCH.42: rotate produces a key of the same length as the current one
-  # (16 bytes for Tree LoRa AES-128, 32 bytes for Gateway CoAP AES-256).
-  def rotate_key!
-    Rails.logger.warn "⚠️ [Deprecation] HardwareKey#rotate_key! called for #{device_uid}. " \
-                      "Use HardwareKeyService.rotate(device_uid) for full rotation (ratchet + Grace)."
-
-    # Match the existing key byte-length (Tree: 16 bytes / Gateway: 32 bytes)
-    byte_len = aes_key_hex.length / 2
-    new_key_hex = SecureRandom.hex(byte_len).upcase
-
-    update!(
-      previous_aes_key_hex: aes_key_hex,
-      aes_key_hex: new_key_hex,
-      rotated_at: Time.current
-    )
-
-    binary_key
-  end
-
   # [FW.17] Епоха ПОПЕРЕДНЬОГО ключа дерева під живим grace — для ключа анти-повтору
   # CCM (TelemetryUnpackerService). Grace дерева відкривається рівно двома шляхами:
   # ратчет — версія ≥ 1, та сама епоха; re-provision — версія 0, епоха попередня
@@ -177,11 +155,15 @@ class HardwareKey < ApplicationRecord
     key_version.zero? && epoch.positive? ? epoch - 1 : epoch
   end
 
-  # Метод для зачистки "хвостів" після успішної синхронізації.
+  # Закриває grace, який бачить ЦЕЙ екземпляр, і лише його: джоба тримає рядок від старту батча, а
+  # після наступної ротації `previous` у базі — уже ключ, яким вузол говорить. Судить пара (епоха,
+  # версія): сам ключ у SQL не порівняти, шифрування недетерміноване.
   def clear_grace_period!
     return if previous_aes_key_hex.blank?
+    return if self.class.where(id:, epoch:, key_version:).update_all(previous_aes_key_hex: nil).zero?
 
-    update_columns(previous_aes_key_hex: nil)
+    self.previous_aes_key_hex = nil
+    clear_attribute_changes([ :previous_aes_key_hex ])
     Rails.logger.info "✅ [KeyRotation] Синхронізація для #{device_uid} підтверджена. Резервний ключ видалено."
   end
 
@@ -226,7 +208,7 @@ class HardwareKey < ApplicationRecord
   private
 
   # Versioned cache key: includes updated_at to auto-invalidate on any change.
-  # After rotate_key! or update!, updated_at changes → new cache key →
+  # After update!, updated_at changes → new cache key →
   # stale binary key is never served from cache.
   def versioned_cache_key
     "#{device_uid}:v:#{updated_at.to_f}"

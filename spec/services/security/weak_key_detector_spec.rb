@@ -151,6 +151,20 @@ RSpec.describe Security::WeakKeyDetector do
       end
     end
 
+    context "with a value shorter than 32 bytes" do
+      # Корінь флоту, що перебирається офлайн з одного кадру: коротке значення слабке саме довжиною,
+      # хоч би яким випадковим воно було.
+      %w[x password a1b2c3d4 9f86d081884c7d659a2feaa0c55ad0].each do |short|
+        it "flags #{short.inspect} as too short" do
+          expect(described_class.detect(short)).to include("too short")
+        end
+      end
+
+      it "keeps the sharper reason when a short value is also a placeholder" do
+        expect(described_class.detect("changeme")).to include("placeholder")
+      end
+    end
+
     context "with edge cases" do
       it "returns nil for nil" do
         expect(described_class.detect(nil)).to be_nil

@@ -60,7 +60,7 @@ module Security
     # Testnet host/path markers, alnum-boundary-anchored so a mainnet URL can't
     # match by coincidence (a random API-key token never trips it).
     TESTNET_MARKER =
-      /(?<![a-z0-9])(?:amoy|mumbai|sepolia|goerli|holesky|ropsten|rinkeby|kovan|testnet|devnet)(?![a-z0-9])/i
+      /(?<![a-z0-9])(?:amoy|mumbai|sepolia|hoodi|goerli|holesky|ropsten|rinkeby|kovan|testnet|devnet)(?![a-z0-9])/i
 
     # Declared chain family of this deploy slot [OPS.37 — the `production` split].
     # `production` used to carry TWO claims at once — "hardened runtime" and "this is real

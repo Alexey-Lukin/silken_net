@@ -13,8 +13,8 @@
 #
 # Behaviour
 # ---------
-# * Production / canopy: raise on missing OR weak master key — fail fast at
-#   boot instead of silently deriving compromised child keys.
+# * Production / canopy: raise on a missing, weak or mis-shaped master key — fail
+#   fast at boot instead of silently deriving compromised or foreign child keys.
 # * Asset build: skip when `SECRET_KEY_BASE_DUMMY` is set — the Dockerfile's
 #   `assets:precompile` boots production without secrets on purpose; the runtime
 #   boot (no dummy flag) still enforces the check.
@@ -63,21 +63,14 @@ Rails.application.config.after_initialize do
     next
   end
 
-  master_key = ENV["PROVISIONING_MASTER_KEY"]
-  hint       = "PROVISIONING_MASTER_KEY"
-
-  if master_key.blank?
+  # Суддя — той самий, що на станції прошивки (є · не слабкий · форма рецепта): вона виводить із майстра ключі
+  # плат, сервер — печатку OTA, і на ключі, якого вона не візьме, вони розійшлися б коренями.
+  begin
+    FactoryFlashing::MasterKeySource::EnvAdapter.new.fetch_master_key
+  rescue FactoryFlashing::MasterKeySource::UnavailableError => e
     raise SecurityError,
-          "[SEC.9] #{hint} is not set. HardwareKeyService and OtaSealKeyService " \
-          "both require it to derive device keys via HKDF. See docs/03_06 §2 " \
-          "and docs/00_07 SEC.9."
-  end
-
-  if (reason = Security::WeakKeyDetector.detect(master_key, hint: hint))
-    raise SecurityError,
-          "[SEC.9] Refusing to boot: master key is weak — #{reason}. " \
-          "Generate a fresh value via `SecureRandom.hex(32)` (or hardware RNG) " \
-          "and store it in the secrets vault. See docs/03_05 §3.1а and " \
-          "docs/00_07 SEC.9 for the full rotation runbook."
+          "[SEC.9] Refusing to boot: #{e.message}. Every device key and the OTA seal derive from it via HKDF: a " \
+          "flashed fleet takes only the key it was flashed with (secrets vault), a first one is " \
+          "`SecureRandom.hex(32)` — docs/03_05 §3.1а, docs/06_04 §5.8."
   end
 end
