@@ -73,11 +73,12 @@ document.addEventListener("turbo:frame-load", ({ target }) => target.removeAttri
 // ── Жива сторінка доганяє пропущене ─────────────────────────────────────────────────────────────────────────────
 // Сигнал «перечитай себе» чує лише той, хто слухає саме зараз, і вдруге його не каже ніхто: Solid Cable приєднує
 // підписку до останнього повідомлення, «Назад» вертає сторінку з кешу, а сигнал посеред завантаження Turbo відкидає.
-// Тож сторінка памʼятає, що могла відстати, і перечитує себе, щойно вільна. Стеля: перше підключення довіряє щойно
-// відданій сторінці — тривога, що прийшла між її збиранням і підпискою, чекає наступного сигналу.
+// Тож сторінка памʼятає, що могла відстати, і перечитує себе, щойно вільна. Стеля: сторінці, про яку питали щойно, перше
+// підключення довіряє — тривога цих кількох секунд, між її збиранням і підпискою, чекає наступного сигналу.
 let behind = false
 let visiting = false
 let submitting = false
+let asked = performance.timeOrigin // коли про сторінку питали сервера
 
 // Лише там, де сервер уміє віддати сторінку наново цілком (`catch_up` на її стрімі): стрічки телеметрії й смуги OTA
 // він не памʼятає, а введене у форму морф стер би.
@@ -91,9 +92,11 @@ document.addEventListener("turbo:before-stream-render", ({ detail: { newStream }
   if (visiting && newStream.action === "refresh") behind = true
 })
 
-// Запит самої сторінки: принесе все, що сталося до нього.
-document.addEventListener("turbo:before-fetch-request", ({ target }) => {
+// Запит самої сторінки: принесе все, що сталося до нього. Відповідь, узята з передзавантаження під курсором
+// (`fetchRequest`), старша: про неї питали тоді, а не тепер.
+document.addEventListener("turbo:before-fetch-request", ({ target, detail: { fetchRequest } }) => {
   if (target === document.documentElement) behind = false
+  if (!fetchRequest) asked = Date.now()
 })
 
 document.addEventListener("turbo:visit", () => {
@@ -103,7 +106,8 @@ document.addEventListener("turbo:visit", () => {
 
 document.addEventListener("turbo:load", ({ detail: { timing } }) => {
   visiting = false
-  const fromCache = timing.visitStart && !timing.requestStart
+  // Сервера не питали: «Назад» узяв знімок Turbo, а вкладку, яку телефон вивантажив із памʼяті, браузер — зі свого диска.
+  const fromCache = timing.visitStart ? !timing.requestStart : !performance.getEntriesByType("navigation")[0].transferSize
   if (behind || fromCache) catchUp()
 })
 
@@ -158,13 +162,14 @@ document.addEventListener("turbo:before-fetch-response", async (event) => {
 addEventListener("online", () => { if (behind) catchUp() })
 
 // Та сама підписка підключилась удруге — отже, був час, коли сторінка не слухала: сон телефона, обрив, перезапуск
-// сервера. Памʼятаємо елементи, а не втрату атрибута: `connected` знімає й морф.
+// сервера. Те саме, коли перша запізнилась: телефон ліг у кишеню раніше, ніж підключився сокет.
+// Памʼятаємо елементи, а не втрату атрибута: `connected` знімає й морф.
 const heard = new WeakSet()
 new MutationObserver((records) => {
   for (const { target } of records) {
     if (!target.hasAttribute("connected")) continue
 
-    if (heard.has(target) || behind) catchUp()
+    if (heard.has(target) || behind || Date.now() - asked > 5000) catchUp()
     heard.add(target)
   }
 }).observe(document, { subtree: true, attributeFilter: ["connected"] })

@@ -59,6 +59,13 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     accept_confirm { within(row_of(alert)) { click_button(type: "submit") } }
   end
 
+  # Годинник сторінки йде вперед, а приклад не чекає.
+  def pass(time) = page.execute_script("const now = Date.now; Date.now = () => now() + #{time.in_milliseconds}")
+
+  def rereads
+    -> { page.evaluate_script("performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('/alerts')).length") }
+  end
+
   # Прокинувшись, екран мовчки лишався вчорашнім — і виглядав підключеним. Сигнал перед сном несучий: морф знімає
   # `connected` із живої підписки, тож «утратила атрибут» ознакою розриву не є.
   it "перечитує список тривог, коли телефон прокинувся" do
@@ -141,6 +148,65 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     expect(page).to have_css(row_of(missed))
   end
 
+  # Список відкрито, а сокет підключитись не встиг: телефон уже в кишені. Підписка на ньому перша, тож ознаки розриву немає.
+  it "перечитує сторінку, чия підписка запізнилась" do
+    subscriptions = Queue.new
+    allow_any_instance_of(Turbo::StreamsChannel).to receive(:subscribed).and_wrap_original do |subscribe|
+      subscriptions.pop
+      subscribe.call
+    end
+    visit_ok "/alerts"
+
+    missed = fire
+    pass(10.minutes)
+    subscriptions.close
+
+    expect(page).to have_css(row_of(missed))
+  end
+
+  # Посилання під курсором Turbo вантажить наперед і тримає до десяти секунд: сторінка нова, а дані — ні.
+  it "перечитує сторінку, що чекала під курсором" do
+    visit_ok "/clusters"
+    link = find("#sidebar-navigation a[href='/alerts']")
+    link.hover
+    wait_until("performance.getEntriesByType('resource').some(({ name }) => name.endsWith('/alerts'))")
+
+    missed = fire
+    pass(8.seconds)
+    link.click
+
+    expect(page).to have_css(row_of(missed))
+  end
+
+  # Вкладку, яку телефон вивантажив із памʼяті, браузер відновлює зі свого диска — і сервера не питає.
+  it "перечитує сторінку, яку браузер узяв із власного кешу" do
+    open_live "/alerts"
+    page.execute_script("window.open('about:blank')") # сторінку, що відкрила іншу, браузер живою в памʼяті не тримає
+    visit "about:blank"
+
+    missed = fire
+    page.go_back
+
+    expect(page).to have_css(row_of(missed))
+    expect(page.evaluate_script("performance.getEntriesByType('navigation')[0].transferSize")).to eq(0)
+  end
+
+  # Дзеркало трьох попередніх: сторінка, яку сервер щойно віддав, удруге себе не питає — чи її відкрили, чи на неї перейшли.
+  it "не перечитує щойно відданої сторінки" do
+    page.driver.browser.evaluate_on_new_document("Date.now = () => performance.timeOrigin + 4000")
+    open_live "/alerts"
+    sleep 0.5
+    expect(rereads.call).to eq(0)
+
+    pass(10.minutes)
+    find("#sidebar-navigation a[href='/clusters']").click
+    settle_on("/clusters")
+    find("#sidebar-navigation a[href='/alerts']").click
+    expect(page).to have_css("turbo-cable-stream-source[connected]", visible: :all)
+    sleep 0.5
+    expect(rereads.call).to eq(1) # сам перехід
+  end
+
   # Пожежі йдуть пачкою, а звʼязок повільний: друга приходить, поки сторінка дотягує першу, — і саме її сигнал Turbo
   # відкидав мовчки.
   it "не губить тривоги, що прийшла посеред перечитування" do
@@ -154,7 +220,6 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
 
     expect(page).to have_css(row_of(missed))
     # Наздогнала — і замовкла: інакше кожен екран перечитував би себе по колу.
-    rereads = -> { page.evaluate_script("performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('/alerts')).length") }
     expect { sleep 1 }.not_to change(&rereads)
   end
 
