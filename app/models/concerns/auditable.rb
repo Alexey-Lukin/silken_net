@@ -26,7 +26,7 @@ module Auditable
   # ⚠️ [SEC.18] Печатка ключем субʼєкта стоїть на `create!`, тобто ПІСЛЯ черги: цей
   # async-шлях везе ip/ua відкритим текстом в аргументах Sidekiq-джоби (Redis, а при
   # збої — retry/dead-набори). Сьогодні жоден виклик їх сюди не передає; request-
-  # контекст пише синхронним `AuditLog.create!` (обидва наявні писачі так і роблять).
+  # контекст пише синхронним `AuditLog.create!` (скіл `backend` #41).
   def record_audit_trail!(action:, organization_id:, auditable: self, user_id: nil,
                           ip_address: nil, user_agent: nil, metadata: {})
     actor_id = user_id || Auditable.system_actor_id

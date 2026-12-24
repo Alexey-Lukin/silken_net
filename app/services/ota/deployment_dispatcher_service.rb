@@ -38,9 +38,10 @@ module Ota
 
     def self.call(**kwargs) = new(**kwargs).call
 
-    def initialize(firmware:, organization:, cluster_id: nil, canary_percentage: 100)
+    def initialize(firmware:, organization:, actor:, cluster_id: nil, canary_percentage: 100)
       @firmware = firmware
       @organization = organization
+      @actor = actor
       @cluster_id = cluster_id
       @canary_percentage = canary_percentage.to_i.clamp(1, 100)
     end
@@ -82,6 +83,7 @@ module Ota
     # лишає когорту без таргета при спаленому hiwater).
     def plan_and_burn_hiwater!
       cohort_uids = []
+      burned_ids = []
       skipped = []
 
       Cluster.transaction do
@@ -124,10 +126,21 @@ module Ota
           cluster.gateways.where(uid: uids)
                  .update_all(pending_firmware_id: @firmware.id, ota_started_at: Time.current)
           cohort_uids.concat(uids)
+          burned_ids << cluster.id
         end
+
+        record_order!(burned_ids, cohort_uids.size) if burned_ids.any?
       end
 
       [ cohort_uids, skipped ]
+    end
+
+    # [ARCH.57] Слід наказу — у тій самій транзакції, що й спалення версії: дія незворотна й накриває ліс,
+    # тож рядок про неї мусить лягти разом із нею (скіл `backend` #41).
+    def record_order!(cluster_ids, gateways)
+      AuditLog.create!(user: @actor, organization: @organization, action: "firmware_deploy_ordered", auditable: @firmware,
+                       metadata: { firmware_version: @firmware.version, canary_percentage: @canary_percentage,
+                                   cluster_ids: cluster_ids, gateways: gateways })
     end
 
     # ⚖️ [FW.66 S4, 2026-10-10 — врізка `03_04 §7.3`] Ера контракту ⟷ ера Королев: ера Королеви —

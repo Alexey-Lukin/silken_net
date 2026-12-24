@@ -38,8 +38,9 @@ module Api
       # Оновлення конфігурації Організації (логотип, AI-чутливість)
       def update
         org = acting_organization!
+        org.assign_attributes(settings_params)
 
-        if org.update(settings_params)
+        if save_with_trail(org, action: "organization_settings_changed", organization: org)
           respond_to do |format|
             format.json do
               render json: {

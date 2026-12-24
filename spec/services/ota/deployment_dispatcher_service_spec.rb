@@ -7,6 +7,7 @@ RSpec.describe Ota::DeploymentDispatcherService do
   let(:organization) { create(:organization) }
   let(:cluster) { create(:cluster, organization: organization) }
   let(:firmware) { create(:bio_contract_firmware) }
+  let(:actor) { create(:user, :admin, organization: organization) }
 
   # ⚖️ [FW.66 S4] Гард ери читає останній пульс КОЖНОГО шлюзу когорти, і без пульсу відмовляє —
   # тож шлюз цієї спеки народжується з пульсом. Фабрика контракту — ECB, тож дефолтний пульс теж.
@@ -23,6 +24,7 @@ RSpec.describe Ota::DeploymentDispatcherService do
     described_class.call(
       firmware: fw,
       organization: organization,
+      actor: actor,
       cluster_id: cluster_id,
       canary_percentage: canary_percentage
     )
@@ -84,6 +86,37 @@ RSpec.describe Ota::DeploymentDispatcherService do
       expect { call_service }.to raise_error(SecurityError)
       expect(cluster.reload.ota_version_hiwater).to eq(0)
       gateways.each { |gw| expect(gw.reload.pending_firmware_id).to be_nil }
+    end
+  end
+
+  # [ARCH.57] Наказ незворотний, тож слід про нього стоїть і падає разом зі спаленням версії.
+  describe "the trail in the organization's journal" do
+    let!(:gateway) { queen(cluster: cluster) }
+
+    it "is one row for the whole campaign, naming only the clusters that got the order" do
+      second = create(:cluster, organization: organization)
+      queen(cluster: second)
+      create(:cluster, organization: organization) # без Королев — наказу не дістане
+
+      call_service(cluster_id: nil)
+
+      trail = AuditLog.sole
+      expect(trail).to have_attributes(action: "firmware_deploy_ordered", user_id: actor.id, auditable: firmware)
+      expect(trail.metadata).to include("cluster_ids" => [ cluster.id, second.id ], "gateways" => 2)
+    end
+
+    it "burns nothing when it cannot be written" do
+      allow(AuditLog).to receive(:create!).and_raise(ActiveRecord::StatementInvalid, "journal is down")
+
+      expect { call_service }.to raise_error(ActiveRecord::StatementInvalid)
+      expect(cluster.reload.ota_version_hiwater).to eq(0)
+      expect(gateway.reload.pending_firmware_id).to be_nil
+    end
+
+    it "is not written when nobody got the order" do
+      cluster.update!(ota_version_hiwater: firmware.id)
+
+      expect { call_service }.not_to change(AuditLog, :count)
     end
   end
 

@@ -40,6 +40,18 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       expect(gateway.reload.pending_firmware_id).to eq(firmware.id)
     end
 
+    # [ARCH.57] Наказ незворотний (версію для кластера спалено) і накриває ліс — журнал мусить казати, хто його дав.
+    it "writes into the organization's journal who ordered the campaign and how far it reached" do
+      post "/firmwares/#{firmware.id}/deploy",
+           params: { cluster_id: cluster.id, canary_percentage: 50 }, headers: headers, as: :json
+
+      trail = AuditLog.sole
+      expect(trail).to have_attributes(action: "firmware_deploy_ordered", user_id: admin.id,
+                                       organization_id: organization.id, auditable: firmware)
+      expect(trail.metadata).to eq("firmware_version" => "2.0.0", "canary_percentage" => 50,
+                                   "cluster_ids" => [ cluster.id ], "gateways" => 1)
+    end
+
     it "defaults canary_percentage to 100 when not specified" do
       post "/firmwares/#{firmware.id}/deploy",
            headers: headers, as: :json
@@ -347,6 +359,16 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       # Відповідь не повертає завантажений байткод: голий `@firmware` серіалізує
       # ВСІ колонки, тобто відсилав би до 40 МБ hex назад клієнтові.
       expect(response.parsed_body["firmware"]).not_to have_key("bytecode_payload")
+    end
+
+    # Каталог спільний, тож слід іде в системний ланцюг, а не в журнал однієї організації.
+    it "writes into the system journal who uploaded the contract" do
+      post "/firmwares",
+           params: { firmware: { version: "4.0.2", bytecode_payload: "DEADBEEF", wire_era: "ecb" } },
+           headers: headers, as: :json
+
+      expect(AuditLog.sole).to have_attributes(action: "firmware_uploaded", user_id: super_admin.id, organization_id: nil,
+                                               auditable: BioContractFirmware.find_by!(version: "4.0.2"))
     end
 
     # 🔴 Доти приймалось 200 або 500 — множина, що навіть не містила 422, який ця

@@ -131,7 +131,7 @@ module Api
           @firmware.bytecode_payload = hex_payload
         end
 
-        if @firmware.save
+        if save_with_trail(@firmware, action: "firmware_uploaded", organization: nil)
           respond_to do |format|
             format.json do
               # `only:` несучий: голий `@firmware` серіалізує ВСІ колонки, тобто
@@ -213,6 +213,7 @@ module Api
         result = Ota::DeploymentDispatcherService.call(
           firmware: @firmware,
           organization: acting_organization!,
+          actor: current_user,
           cluster_id: cluster_id,
           canary_percentage: canary_percentage
         )

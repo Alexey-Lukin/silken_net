@@ -130,6 +130,46 @@ RSpec.describe Api::V1::SettingsController, type: :request do
         .to be > response.body.index('id="flash_polite"')
     end
 
+    # [ARCH.57] На `billing_email` ідуть листи про критичні тривоги, тож «хто й коли змінив» мусить бути видно.
+    # У рядку — лише НАЗВИ полів: адреса — персональне, а журнал не переписується.
+    describe "the trail in the organization's journal" do
+      it "says who changed which fields, never the values" do
+        patch "/settings",
+              headers: admin_headers,
+              params: { organization: { name: organization.name, billing_email: "new@example.org", locale: "" } },
+              as: :json
+
+        trail = AuditLog.sole
+        expect(trail).to have_attributes(action: "organization_settings_changed", user_id: admin_user.id,
+                                         organization_id: organization.id, auditable: organization)
+        expect(trail.metadata).to eq("fields" => [ "billing_email" ])
+      end
+
+      it "names the logo too" do
+        patch "/settings",
+              headers: admin_headers,
+              params: { organization: { logo: Rack::Test::UploadedFile.new(StringIO.new("fake"), "image/png", original_filename: "l.png") } }
+
+        expect(AuditLog.sole.metadata).to eq("fields" => [ "logo" ])
+      end
+
+      it "is not written when nothing changed or nothing was saved" do
+        patch "/settings", headers: admin_headers, params: { organization: { name: organization.name } }, as: :json
+        patch "/settings", headers: admin_headers, params: { organization: { name: "" } }, as: :json
+
+        expect(AuditLog.count).to eq(0)
+      end
+
+      it "stands or falls with the change itself" do
+        allow(AuditLog).to receive(:create!).and_raise(ActiveRecord::StatementInvalid, "journal is down")
+
+        patch "/settings", headers: admin_headers, params: { organization: { name: "Без сліду" } }, as: :json
+
+        expect(response).to have_http_status(:internal_server_error)
+        expect(organization.reload.name).not_to eq("Без сліду")
+      end
+    end
+
     it "updates AI sensitivity" do
       patch "/settings",
             headers: admin_headers,

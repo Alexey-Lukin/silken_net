@@ -365,6 +365,21 @@ module Api
         switched || current_user.organization
       end
 
+      # [ARCH.57] Зберегти разом зі слідом «хто й що змінив» — однією транзакцією (скіл `backend` #41).
+      # У слід ідуть лише НАЗВИ полів: значення буває персональним, а рядок журналу не переписується.
+      # `organization: nil` — системний ланцюг, дім спільних довідників. Нічого не змінилось — сліду немає.
+      def save_with_trail(record, action:, organization:)
+        record.class.transaction do
+          saved = record.save
+          fields = record.saved_changes.keys.without("id", "created_at", "updated_at") + record.attachment_changes.keys
+          if saved && fields.any?
+            AuditLog.create!(user: current_user, organization: organization, action: action, auditable: record,
+                             ip_address: request.remote_ip, user_agent: request.user_agent, metadata: { fields: fields })
+          end
+          saved
+        end
+      end
+
       # JSON клієнти отримують 422 з машинно-читабельним кодом помилки.
       # HTML клієнти бачать стилізовану Phlex-сторінку всередині AuthLayout
       # (узгоджено з docs/04_04_Phlex_UI_and_Tailwind.md — UI лише через Phlex).

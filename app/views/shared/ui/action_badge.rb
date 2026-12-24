@@ -72,14 +72,19 @@ module Views
         # доти підрядкові CRUD-регекси клали 19 із 21 реальних значень у neutral,
         # бо писані під `user_deleted`-стиль, якого цей домен не має).
         LITERAL_STYLES = {
-          "acting_organization_switched" => :mutative,
-          "actuator_bulk_cancelled"      => :destructive,
-          "factory_flash"                => :creative,
-          "hardware_key_rotated"         => :mutative,
-          "maintenance_photo_purged"     => :destructive,
-          "stream_epoch_rotated"         => :mutative,
-          "system_parameter_changed"     => :mutative,
-          "user_role_changed"            => :mutative
+          "acting_organization_switched"  => :mutative,
+          "actuator_bulk_cancelled"       => :destructive,
+          "factory_flash"                 => :creative,
+          "firmware_deploy_ordered"       => :mutative,
+          "firmware_uploaded"             => :creative,
+          "hardware_key_rotated"          => :mutative,
+          "maintenance_photo_purged"      => :destructive,
+          "organization_settings_changed" => :mutative,
+          "stream_epoch_rotated"          => :mutative,
+          "system_parameter_changed"      => :mutative,
+          "tree_family_changed"           => :mutative,
+          "tree_family_created"           => :creative,
+          "user_role_changed"             => :mutative
         }.freeze
 
         DESTRUCTIVE_STATES = %w[failed cancelled].freeze

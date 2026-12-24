@@ -58,7 +58,7 @@ module Api
 
       def create
         @family = TreeFamily.new(family_params)
-        if @family.save
+        if save_with_trail(@family, action: "tree_family_created", organization: nil)
           respond_to do |format|
             format.json { render json: { data: TreeFamilyBlueprint.render_as_hash(@family, view: :show) }, status: :created }
             format.html { redirect_to tree_families_path, success: I18n.t("flash.tree_families.created") }
@@ -89,7 +89,8 @@ module Api
       end
 
       def update
-        if @family.update(family_params)
+        @family.assign_attributes(family_params)
+        if save_with_trail(@family, action: "tree_family_changed", organization: nil)
           respond_to do |format|
             format.json { render json: { data: TreeFamilyBlueprint.render_as_hash(@family, view: :show) } }
             format.html { redirect_to tree_family_path(@family), success: I18n.t("flash.tree_families.updated") }
