@@ -372,10 +372,11 @@ end
   end
 
   # Друга половина тієї ж форми: «з останнього випадку минуло менше N» істинне всі N секунд після ОДНОГО випадку. Доки
-  # `for` коротший, критичне правило будить чергового через мить, яка давно минула.
+  # `for` коротший, критичне правило будить чергового через мить, яка давно минула. Інформаційне нікого не будить, і
+  # поодинокий випадок для нього — вже сигнал.
   it "waits out its own window before paging about the last event" do
     rules = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
-    windows = rules.filter_map do |rule|
+    windows = rules.select { |rule| rule.dig("labels", "severity") == "critical" }.filter_map do |rule|
       models = rule.fetch("data").map { |datum| datum.fetch("model") }
       evaluator = models.filter_map { |model| model["conditions"]&.first&.fetch("evaluator") }.first
       next unless evaluator&.fetch("type") == "lt" && models.any? { |model| model["expr"].to_s.start_with?("time() - ") }
