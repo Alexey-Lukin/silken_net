@@ -117,12 +117,29 @@ RSpec.describe "Factory Flashing E2E (Rake trio)", :aggregate_failures do
     expect(AuditLog.where(action: "factory_flash").order(:id).last.metadata).to include("dry_run" => false)
   end
 
-  # CLI, що відповідає паспортом g1 і на все інше каже «гаразд»; семантику судить
+  # Сімʼя голосу лишається на чипі, а pubkey — лише в базі: після її відкату друк станції — єдине місце,
+  # звідки голос Королеви можна зареєструвати знову (06_06 §5.8). План нічого не шив, тож мовчить.
+  it "живий прогін Королеви друкує pubkey її голосу, план — ні" do
+    allow($stdout).to receive(:puts)
+    queen = create(:gateway)
+    invoke("factory:flash", queen.uid, "BATCH-Q", "A", operator.id.to_s, supervisor.id.to_s, "fw-e2e-1.0")
+    session = ProvisioningSession.order(:id).last
+    supervisor_credentials!
+    invoke("factory:approve", session.id.to_s)
+
+    expect { invoke("factory:execute", session.id.to_s) }.not_to output(/QATT pubkey/).to_stdout
+    registered = satisfy("carry the registered pubkey") do |text|
+      text[/QATT pubkey:\s+(\h{64})/, 1] == HardwareKey.find_by!(device_uid: queen.uid).ed25519_public_key_hex
+    end
+    with_fake_programmer { expect { invoke("factory:execute", session.id.to_s) }.to output(registered).to_stdout }
+  end
+
+  # CLI, що відповідає паспортом g1 і чистою сторінкою ключів, а на все інше каже «гаразд»; семантику судить
   # session_run_execute_path_spec, тут — лише що EXECUTE=1 доходить до живого прогону.
   def with_fake_programmer
     Dir.mktmpdir do |dir|
       exe = File.join(dir, "STM32_Programmer_CLI")
-      File.write(exe, "#!/bin/sh\necho '0x1FFF7590 : 0039002F 31385115 38323634'\n")
+      File.write(exe, "#!/bin/sh\necho '0x1FFF7590 : 0039002F 31385115 38323634'\necho '0x0803E000 : FFFFFFFF'\n")
       File.chmod(0o755, exe)
       path = ENV["PATH"]
       begin

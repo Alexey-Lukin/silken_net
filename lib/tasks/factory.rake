@@ -113,5 +113,9 @@ namespace :factory do
     if outcome.se_transcript
       puts "   ATCA stmts:   #{outcome.se_transcript.statements.size}"
     end
+    # Не секрет і єдина копія поза базою: сімʼя голосу лишилась на чипі, і після відкату бази без цього рядка
+    # підписів Королеви не звірити нічим (06_06 §5.8). План її не шив, а в рядку ще старий ключ.
+    voice = outcome.hardware_key.ed25519_public_key_hex unless dry_run
+    puts "   QATT pubkey:  #{voice} (збережи в протоколі станції)" if voice
   end
 end
