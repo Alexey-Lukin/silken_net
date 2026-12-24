@@ -36,7 +36,7 @@ RSpec.describe "Дротове дієслово не-GET сабміту", :js do
     browser.network.clear_traffic
 
     fill_in "organization[billing_email]", with: "ops@example.com"
-    click_button(type: "submit")
+    within("main") { click_button(type: "submit") }
 
     # Спершу дочекатись DOM-зміни, інакше трафік читається ДО відповіді
     # (стеля #2 у `feature_helper`).

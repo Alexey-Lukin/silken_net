@@ -38,7 +38,7 @@ RSpec.describe "Причина відмови видима у справжньо
     visit_ok "/tree_families/new"
 
     fill_in "tree_family[name]", with: ""
-    click_button(type: "submit")
+    within("main") { click_button(type: "submit") }
 
     # ⚠️ Роль і текст — ОДНЕ твердження, не два. `FlashMessages` тримає порожній
     # `role="alert"` у кожному дашборді за a11y-контрактом, тож окремий
@@ -55,7 +55,7 @@ RSpec.describe "Причина відмови видима у справжньо
     visit_ok "/settings"
 
     fill_in "organization[billing_email]", with: "not-an-email"
-    click_button(type: "submit")
+    within("main") { click_button(type: "submit") }
 
     expect(page).to have_css('[role="alert"]', text: "Billing email is invalid")
   end

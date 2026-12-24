@@ -170,6 +170,20 @@ RSpec.describe Navigation::Sidebar do
     end
   end
 
+  # Планшет ділять, тож вийти мусить уміти кожна роль. Меню одне на десктоп і мобільну шухляду — вихід є в обох.
+  describe "вихід" do
+    User.roles.each_key do |role|
+      it "дає його ролі #{role}" do
+        html = render_component(current_user: build_stubbed(:user, role.to_sym))
+        form = Nokogiri::HTML5.fragment(html).at_css('form[action="/logout"]')
+
+        expect(form).to be_present
+        expect(form.at_css('input[name="_method"]')["value"]).to eq("delete")
+        expect(form.at_css("button").text).to include(I18n.t("navigation.items.sign_out"))
+      end
+    end
+  end
+
   describe "icon rendering" do
     let(:html) { render_en }
 
