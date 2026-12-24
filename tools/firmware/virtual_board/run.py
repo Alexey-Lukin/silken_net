@@ -1,0 +1,400 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Віртуальна плата mini — прогнати ЗІБРАНІ образи Солдата на моделі STM32WLE5 (FW.70 · FW.46).
+
+  run.py --build firmware/build                       вирок: код 0 — усі сцени пройшли (так кличе CI)
+  run.py --build firmware/build --only cuts           одна сцена
+  run.py --build firmware/build --pty soldier_lora_e5 репетиція дня плати: друкує порт, на якому
+                                                      відповідає плата; bench-скрипти беруть його як --port
+
+⛔ Кремнію не атестує (docs/00_03 §3.5, принцип (1)): периферію написано за RM0461, errata й вендорним
+HAL. Зелене каже «наш образ робить те, чого вимагає довідник», а не «чип поведеться так само». Межі й
+рецепт нової сцени — README.md поруч.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as cf
+import contextlib
+import importlib.util
+import io
+import itertools
+import os
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+CMSIS = REPO / "firmware/extern/cmsis-device-wl/Include/stm32wle5xx.h"
+BENCH = REPO / "firmware/scripts/bench"
+CYCLE, SELFTEST, LOGGER, GATED = (f"soldier_lora_e5{x}" for x in ("_cycle", "_selftest", "", "_gated"))
+UTC0 = 1_798_848_000.0          # 2027-01-02: годинник «ноутбука» біля віртуальної плати
+CADENCE_S = 1800                # LOGC_CADENCE_S: вимір що 30 хв
+TEMP_CENTI, POT = 2140, 27518   # що показують датчики моделі без сценарію; журнал пише кроком 0.5 °C
+TEMP_C = "21.5"
+PERIPH = "ADC|AES|DBGMCU|EXTI|FLASH|GPIO|I2C|IWDG|PWR|RCC|RNG|RTC|SYSCFG|TAMP|USART"
+
+
+class ElfImage:
+    """Символи й байти .elf — рівно стільки, скільки треба сценам (без arm-none-eabi-nm)."""
+
+    def __init__(self, path: Path):
+        self.raw = bytearray(path.read_bytes())
+        shoff, = struct.unpack_from("<I", self.raw, 32)
+        phoff, = struct.unpack_from("<I", self.raw, 28)
+        phnum, _, shnum = struct.unpack_from("<HHH", self.raw, 44)
+        self.ph = [struct.unpack_from("<8I", self.raw, phoff + 32 * i) for i in range(phnum)]
+        sh = [struct.unpack_from("<10I", self.raw, shoff + 40 * i) for i in range(shnum)]
+        tab = next(s for s in sh if s[1] == 2)                       # SHT_SYMTAB
+        names = sh[tab[6]][4]
+        self.sym: dict[str, tuple[int, int]] = {}
+        for at in range(tab[4], tab[4] + tab[5], 16):
+            n, value, size = struct.unpack_from("<III", self.raw, at)
+            end = self.raw.index(0, names + n)
+            self.sym[self.raw[names + n:end].decode()] = (value, size)
+
+    def offset(self, addr: int) -> int:
+        """Адреса Flash → зміщення у файлі."""
+        return next(p[1] + addr - p[3] for p in self.ph if p[0] == 1 and p[3] <= addr < p[3] + p[4])
+
+
+class Board:
+    """Плата в окремому процесі: послідовний порт (read/write, як pyserial) і команди сценарію."""
+
+    timeout = 0.2
+
+    def __init__(self, exe: Path, elf: Path, *args: str):
+        self.p = subprocess.Popen([str(exe), str(elf), "-i", *args], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.t, self.rx = 0.0, b""
+        self.lost = self.halted = self.resets = self.violations = self.flash_ops = 0
+
+    def cmd(self, line: str) -> bytes:
+        assert self.p.stdin and self.p.stdout
+        self.p.stdin.write((line + "\n").encode())
+        self.p.stdin.flush()
+        out = b""
+        while True:
+            chunk = self.p.stdout.readline()
+            if not chunk:
+                self.halted = 1
+                return out
+            head, mark, tail = chunk.partition(b"\x01")
+            out += head
+            if mark:
+                f = tail.split()
+                self.t = float(f[0])
+                self.lost, self.halted, self.resets, self.violations, self.flash_ops = map(int, f[1:6])
+                return out
+
+    def run(self, seconds: float) -> None:
+        self.rx += self.cmd(f"run +{seconds:.6f}")
+
+    def read(self, n: int = 1) -> bytes:
+        if not self.rx:
+            self.run(self.timeout)
+        got, self.rx = self.rx[:n], self.rx[n:]
+        return got
+
+    def write(self, data: bytes) -> int:
+        self.rx += self.cmd("raw " + bytes(data).hex())
+        return len(data)
+
+    def flush(self) -> None:
+        pass
+
+    def word(self, elf: ElfImage, name: str) -> int:
+        """int32 з RAM за іменем символу — як `-r32` зонда."""
+        return struct.unpack("<i", bytes.fromhex(self.cmd(f"ram {elf.sym[name][0]:x} 4").split()[1].decode()))[0]
+
+    def close(self) -> str:
+        """Кінець прогону → журнал подій моделі."""
+        assert self.p.stdin and self.p.stderr
+        with contextlib.suppress(OSError):
+            self.p.stdin.close()
+        log = self.p.stderr.read().decode()
+        self.p.wait()
+        return log
+
+
+class Clock:
+    """Модуль `time` для bench-скрипта: годинник плати замість справжнього."""
+
+    def __init__(self, board: Board):
+        self.b = board
+
+    def time(self) -> float:
+        return UTC0 + self.b.t
+
+    def sleep(self, seconds: float) -> None:
+        self.b.run(seconds)
+
+    def __getattr__(self, name: str):
+        return getattr(time, name)
+
+
+def bench(name: str):
+    """Справжній bench-скрипт як модуль — сцени кличуть його код, а не копію."""
+    spec = importlib.util.spec_from_file_location("bench_" + name, BENCH / f"{name}.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def capture(b: Board) -> tuple[int, list[str], str]:
+    """Візит до плати: RST → 08_logger_readout.py → (код, рядки файла захоплення, що надрукував скрипт)."""
+    r = bench("08_logger_readout")
+    r.time = Clock(b)
+    b.rx = b""
+    b.rx += b.cmd("nrst")
+    file, said = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(said):
+        rc = r.capture(b, file, 120.0)
+    return rc, file.getvalue().splitlines(), said.getvalue()
+
+
+def rows(lines: list[str]) -> list[list[str]]:
+    return [x.split(",") for x in lines if x[:1].isdigit()]
+
+
+# ── сцени: кожна повертає перелік претензій (порожній — пройшла) ───────────────────────────────
+
+def scene_aes(d: Path, _: Path) -> list[str]:
+    """Блок AES моделі проти векторів ST — інакше решта сцен судила б нашу фантазію."""
+    r = subprocess.run([str(d / "aes_vectors")], capture_output=True, text=True)
+    return [] if r.returncode == 0 else ["модель AES розійшлась із векторами ST:\n" + r.stdout[-600:]]
+
+
+def scene_selftest(d: Path, build: Path) -> list[str]:
+    """Образ-самотест (RUNBOOK 2.1 · 2.2 · 2.2б): усі вектори сходяться, датчик відповідає."""
+    path = build / f"{SELFTEST}.elf"
+    elf, b, bad = ElfImage(path), Board(d / "vboard", path), []
+    b.run(1.5)                                   # раніше результату ще немає: POST біжить після старту
+    for name, want in (("g_ccm_selftest_failed", 0), ("g_sym_selftest_failed", 0), ("g_bme280_post_rc", 0),
+                       ("g_bme280_post_t_centi", TEMP_CENTI)):
+        if (got := b.word(elf, name)) != want:
+            bad.append(f"{name} = {got}, має бути {want}")
+    return bad + done(b)
+
+
+def scene_day(d: Path, build: Path) -> list[str]:
+    """Доба власного циклу логера: сон, пробудження, 48 вимірів, жодного порушення довідника."""
+    b = Board(d / "vboard", build / f"{CYCLE}.elf")
+    b.run(86400)
+    bad = [] if b.resets == 1 else [f"скидів за добу — {b.resets - 1}"]
+    rc, lines, said = capture(b)
+    return bad + judge_rows(rc, lines, said, 48) + done(b)
+
+
+def scene_cold(d: Path, build: Path) -> list[str]:
+    """Мороз: MSI відійшов на −8 % і на +6 % — консоль мусить відповідати."""
+    bad = []
+    for msi in ("0.92", "1.06"):
+        b = Board(d / "vboard", build / f"{CYCLE}.elf", "--msi", msi)
+        b.run(1.0)
+        for ask in ("S", "M"):
+            b.rx += b.cmd(f"send {ask}")
+            b.run(0.4)
+        text = b.rx.decode("ascii", "replace")
+        if text.count("#S,") < 2 or "#M," not in text:
+            bad.append(f"MSI × {msi}: консоль глуха — {text[-120:]!r}")
+        bad += done(b)
+    return bad
+
+
+def scene_bus(d: Path, build: Path) -> list[str]:
+    """Хибний BERR на шині датчика (ES0506 §2.7.2): жоден вимір не лишається без температури."""
+    bad = []
+    for every in ("97", "211"):
+        b = Board(d / "vboard", build / f"{CYCLE}.elf", "--berr", every)
+        b.run(86400)
+        rc, lines, said = capture(b)
+        bad += judge_rows(rc, lines, said, 48) + done(b)
+    return bad
+
+
+def scene_torn(d: Path, build: Path) -> list[str]:
+    """Порваний dw після давньої виправленої помилки (RM0461 §3.3.3): `#X`, а не вимір."""
+    path = build / f"{CYCLE}.elf"
+    b = Board(d / "vboard", path)
+    b.run(86400)
+    b.cmd(f"ecc1 {ElfImage(path).sym['main'][0] & ~1:x}")
+    b.cmd("ecc2 08034050")                       # десятий dw першої сторінки журналу
+    rc, lines, said = capture(b)
+    bad = judge_rows(rc, lines, said, 46)
+    if sum(x.startswith("#X,") for x in lines) != 1:
+        bad.append("порваний dw не названо `#X`")
+    return bad + done(b)
+
+
+def scene_cuts(d: Path, build: Path) -> list[str]:
+    """Обрив живлення на КОЖНІЙ операції Flash від відкриття сторінки: історія ціла, епох дві."""
+    bad = []
+    split = bench("08_logger_readout")
+    for op in range(5):
+        for part in ("0.1", "0.6"):
+            b = Board(d / "vboard", build / f"{CYCLE}.elf", "--seed", str(op + 3))
+            if op:                               # op = 0 рве першу ж операцію чистого журналу
+                b.run(2 * CADENCE_S + 120)
+            before = capture(b)[1] if op else []
+            b.cmd(f"cut {max(op - 1, 0)} {part}")
+            for _ in range(12):
+                b.run(CADENCE_S)
+                if b.lost:
+                    break
+            here = f"операція {op}, частка {part}"
+            if not b.lost:
+                bad.append(f"{here}: обриву не сталось")
+            b.cmd("por 3")
+            b.run(4 * CADENCE_S + 300)
+            rc, lines, said = capture(b)
+            if rc:
+                bad.append(f"{here}: зчитування — код {rc}: {said.strip()[-160:]}")
+            if gone := [x for x in map(tuple, rows(before)) if x not in set(map(tuple, rows(lines)))]:
+                bad.append(f"{here}: з історії зникло вимірів — {len(gone)}")
+            epochs = split.split_epochs(split.parse_capture("\n".join(lines))["dump"]["records"])
+            if len(epochs) > 2:
+                bad.append(f"{here}: епох живлення {len(epochs)}, а втрата одна")
+            bad += done(b)
+    return bad
+
+
+def scene_boot(d: Path, build: Path) -> list[str]:
+    """Образи без ключів: банер, вікно консолі, самоскид — і жодного порушення дорогою."""
+    bad = []
+    for image in (LOGGER, GATED):
+        b = Board(d / "vboard", build / f"{image}.elf")
+        b.run(7)                                 # вікно 5 с, самоскид, новий банер
+        if (n := b.rx.count(b"#S,")) != 2:
+            bad.append(f"{image}: банерів за 7 с — {n}, а не 2")
+        bad += done(b)
+    return bad
+
+
+def scene_control(d: Path, build: Path) -> list[str]:
+    """Контроль самої моделі: зіпсований образ МУСИТЬ бути видно. Обробник WUT не гасить WUTF."""
+    elf = ElfImage(build / f"{CYCLE}.elf")
+    start, size = elf.sym["HAL_RTCEx_WakeUpTimerIRQHandler"]
+    at = elf.offset(start & ~1)
+    hits = [i for i in range(at, at + size, 2) if struct.unpack_from("<H", elf.raw, i)[0] & 0xFFC0 == 0x65C0]
+    if len(hits) != 1:                           # str rX, [rY, #0x5c] — запис у RTC_SCR
+        return [f"у HAL_RTCEx_WakeUpTimerIRQHandler записів у SCR — {len(hits)}, а чекали один: онови контроль"]
+    struct.pack_into("<H", elf.raw, hits[0], 0xBF00)
+    with tempfile.NamedTemporaryFile(suffix=".elf") as f:
+        f.write(elf.raw)
+        f.flush()
+        b = Board(d / "vboard", Path(f.name))
+        b.run(120)
+        resets = b.resets
+        b.close()
+    return [] if resets > 1 else ["плата з невгашеним WUTF живе без укусу пса — модель осліпла"]
+
+
+def judge_rows(rc: int, lines: list[str], said: str, want: int) -> list[str]:
+    bad = [f"зчитування: код {rc}: {said.strip()[-200:]}"] if rc else []
+    got = rows(lines)
+    if len(got) != want:
+        bad.append(f"вимірів {len(got)}, а не {want}")
+    if na := sum(r[3] != TEMP_C for r in got):
+        bad.append(f"температура не {TEMP_C} у {na} вимірах")
+    if off := sum(r[2] == "NA" or abs(int(r[2]) - POT) > 60 for r in got):
+        bad.append(f"хід не ≈ {POT} у {off} вимірах")
+    if steps := {int(q[0]) - int(p[0]) for p, q in itertools.pairwise(got)} - {CADENCE_S, 2 * CADENCE_S, 3 * CADENCE_S}:
+        bad.append(f"крок між вимірами {sorted(steps)[:3]} с")
+    return bad
+
+
+def done(b: Board) -> list[str]:
+    """Спільний вирок кожної сцени: плата жива, довідника не порушено."""
+    halted, violations = b.halted, b.violations
+    log = b.close()
+    if halted:
+        return ["плата зупинилась: " + log.strip()[-300:]]
+    if not violations:
+        return []
+    kinds = sorted(set(re.findall(r"ПОРУШЕННЯ: (.*)", log)))
+    return [f"порушень довідника — {violations}: " + " · ".join(kinds[:4])]
+
+
+SCENES = {n[6:]: f for n, f in list(globals().items()) if n.startswith("scene_")}
+
+
+# ── збірка моделі ────────────────────────────────────────────────────────────────────────────────
+
+def compile_board(out: Path) -> None:
+    """bits.h — константи регістрів із вендорного CMSIS-заголовка (сам він на хості не компілюється)."""
+    out.mkdir(parents=True, exist_ok=True)
+    name = re.compile(rf"#define\s+((?:{PERIPH})_\w+)\s+(.*?)\s*(?:/\*.*)?$")
+    found = [m.groups() for m in map(name.match, CMSIS.read_text(encoding="utf-8", errors="replace").splitlines()) if m]
+    (out / "bits.h").write_text("".join(f"#define {a} {v}\n" for a, v in found if v))
+    cc = [os.environ.get("CC", "cc"), "-O2", "-std=gnu11", "-Wall", f"-I{out}", f"-I{HERE}"]
+    for exe, sources in (("vboard", ("vboard.c", "soc.c", "cpu.c")), ("aes_vectors", ("aes_vectors.c", "cpu.c"))):
+        subprocess.run([*cc, "-o", str(out / exe), *(str(HERE / s) for s in sources), "-lm"], check=True)
+
+
+def rehearse(exe: Path, elf: Path, extra: list[str]) -> int:
+    """Плата в реальному часі на псевдопорту. Кнопки — рядками в цей термінал: nrst · por 5 · temp -20 · pot 0.4."""
+    import pty
+    import select
+    import tty
+
+    master, slave = pty.openpty()
+    tty.setraw(slave)
+    b = Board(exe, elf, *extra)
+    print(f"порт: {os.ttyname(slave)}   (образ {elf.name}; RST — рядок «nrst» сюди; кінець — Ctrl-C)", flush=True)
+    start = time.monotonic()
+    try:
+        while not b.halted:
+            ready, _, _ = select.select([master, sys.stdin], [], [], 0.02)
+            if master in ready:
+                b.write(os.read(master, 200))
+            if sys.stdin in ready and (line := sys.stdin.readline().strip()):
+                b.rx += b.cmd(line)
+            if (behind := time.monotonic() - start - b.t) > 0:
+                b.run(behind)
+            if b.rx:
+                os.write(master, b.rx)
+                b.rx = b""
+    except KeyboardInterrupt:
+        pass
+    print(b.close()[-600:])
+    return 0
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    p.add_argument("--build", type=Path, required=True, help="тека збірки CMake з образами soldier_lora_e5*.elf")
+    p.add_argument("--only", choices=sorted(SCENES), action="append", help="лише ці сцени")
+    p.add_argument("--pty", metavar="ОБРАЗ", help="репетиція: плата з цим образом на псевдопорту")
+    args, extra = p.parse_known_args()
+    out = args.build / "virtual_board"
+    compile_board(out)
+    if args.pty:
+        return rehearse(out / "vboard", args.build / f"{args.pty}.elf", extra)
+    if extra:
+        p.error(f"невідомо: {extra}")
+    failed = 0
+    with cf.ProcessPoolExecutor() as pool:         # процеси, не потоки: сцени перехоплюють stdout bench-скрипта
+        jobs = {n: pool.submit(f, out, args.build) for n, f in SCENES.items() if not args.only or n in args.only}
+        for n, job in jobs.items():
+            try:
+                bad = job.result()
+            except Exception as e:                  # сцена впала — це теж вирок, а не тиша
+                bad = [f"сцена не добігла: {type(e).__name__}: {e}"]
+            failed += bool(bad)
+            print(("❌" if bad else "✅"), f"{n}: {(SCENES[n].__doc__ or '').splitlines()[0]}")
+            for line in bad:
+                print("     ·", line)
+    print("вирок:", f"сцен із претензіями — {failed}" if failed else "усі сцени пройшли; кремнію це не атестує")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+    sys.exit(main())

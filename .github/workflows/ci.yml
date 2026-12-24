@@ -345,6 +345,12 @@ jobs:
             -DSILKEN_WITH_HAL=ON
           cmake --build firmware/build --target hal_check hal_check_ccm lorawan_mac_check soldier_lora_e5 soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_radio soldier_lora_e5_cycle
 
+      - name: '[FW.70] Віртуальна плата mini — зібрані образи проти RM0461 (кремнію не атестує)'
+        # Ті самі .elf, що підуть у чип, на моделі STM32WLE5: самотест, доба сну, мороз, хибний BERR,
+        # порваний запис Flash, обрив живлення на кожній операції. Сцена `aes` звіряє модель із
+        # векторами ST, `control` псує образ і вимагає червоного. Межі — README поруч, docs/03_01 §12.8.
+        run: python3 tools/firmware/virtual_board/run.py --build firmware/build
+
       - name: '[SEC.21] Stack-canary flag gate — -fstack-protector-strong у ARM build-config'
         # Прапор мусить бути реально переданий крос-компілятору (attacker-reachable
         # LoRa-RX / AT-парсери інструментуються canary-prologue). Перевіряємо
