@@ -61,9 +61,8 @@ module Users
         h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".sections.access_privileges") }
         div(class: "space-y-4 font-mono text-compact") do
           access_item(t(".access.organization"), @user.organization&.name || t(".none"))
-          # Через предикат, а не рядкове порівняння: `role == "admin"` казало
-          # super_admin'ові, що його доступ обмежений (`User#admin_or_above?`).
-          access_item(t(".access.command_execution"), @user.admin_or_above? ? t(".access.full") : t(".access.limited"))
+          # Той самий предикат, що в гарді наказів (`authorize_forester!`): ступенів там немає, лише «можна» й «ні».
+          access_item(t(".access.command_execution"), @user.forest_commander? ? t(".access.full") : t(".none"))
           # [UI.17] Тут стояв `access_item(t(".access.encryption"), "AES-256-GCM")`.
           # Режим названо правильно — це дефолт AR-encryption, — але НЕ ПРО ЦЬОГО
           # СУБʼЄКТА: `User` шифрує лише `otp_secret`, а не рядок акаунта (повний

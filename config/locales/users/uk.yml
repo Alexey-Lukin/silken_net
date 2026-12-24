@@ -17,7 +17,6 @@ uk:
       access:
         command_execution: Виконання команд
         full: Повний
-        limited: Обмежений
         organization: Домашня організація
       activity:
         last_sync: Остання синхронізація

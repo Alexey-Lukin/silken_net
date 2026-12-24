@@ -6,7 +6,7 @@ require "rails_helper"
 RSpec.describe Users::Profile do
   # [TEST.12] Реальні незбережені записи, а не `OpenStruct`: мок оголошував
   # `role` рядком і сам вигадував `full_name`/`mfa_enabled?`, тож роле-предикат
-  # (`admin_or_above?`) у ньому не існував — і рядкове порівняння `role == "admin"`,
+  # (`forest_commander?`) у ньому не існував — і рядкове порівняння `role == "admin"`,
   # що казало super_admin'ові «доступ обмежений», сюїта виразити не могла.
   def mock_user(first_name: "Olena", last_name: "Kovalenko",
                 email_address: "olena@example.org", role: "admin",
@@ -89,18 +89,22 @@ RSpec.describe Users::Profile do
       expect(rendered).to include("None")
     end
 
-    it "shows Limited command execution for a non-admin role" do
-      rendered = render_component(user: mock_user(role: "forester"))
-      expect(rendered).to include("Limited")
+    # [UI.10] Екран каже про людину рівно те, що дозволяє гард наказів (`authorize_forester!`): лісник, якому пишуть
+    # «обмежений», під час аварії шукав би адміна, хоча «Стоп» від нього проходить.
+    it "shows Full command execution to every role the commands gate lets in" do
+      %w[forester admin super_admin].each do |role|
+        rendered = render_component(user: mock_user(role: role))
+
+        expect(rendered).to include("Full"), "#{role} may execute commands"
+        expect(rendered).not_to include("None"), "#{role} may execute commands"
+      end
     end
 
-    # [UI.10] Рядкове порівняння `role == "admin"` казало super_admin'ові, що
-    # його доступ обмежений — тобто екран стверджував про глядача те, що модель
-    # спростовує (`admin_or_above?`).
-    it "shows Full command execution for a super_admin, who is above admin" do
-      rendered = render_component(user: mock_user(role: "super_admin"))
-      expect(rendered).to include("Full")
-      expect(rendered).not_to include("Limited")
+    it "shows no command execution to a subscriber" do
+      rendered = render_component(user: mock_user(role: "subscriber"))
+
+      expect(rendered).to include("None")
+      expect(rendered).not_to include("Full")
     end
   end
 
