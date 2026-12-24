@@ -675,12 +675,22 @@ RSpec.describe Tracker::Dashboard do
       "немає назви" => "#### HW.9",
       "зайвий рівень" => "##### HW.9 — x",
       "бракує рівня" => "### HW.9 — x",
-      "немає пробілу" => "####HW.9 — x"
+      "немає пробілу" => "####HW.9 — x",
+      "відступ попереду, який Markdown однаково показує заголовком" => "   #### HW.9 — x"
     }.each do |axis, heading|
       it "називає нечитаний заголовок у секції реєстру: #{axis}" do
         expect(described_class.orphan_item_violations("## §03a · Firmware\n#{heading}\n- **P0** · 🤖\n"))
-          .to contain_exactly(a_string_including(heading, "не читає"))
+          .to contain_exactly(a_string_including(heading.strip, "не читає"))
       end
+    end
+
+    it "називає пункт із відступом і поза секціями реєстру" do
+      expect(described_class.orphan_item_violations("#{md}## 🗄️ Архів\n #### GHOST.1 — x\n"))
+        .to contain_exactly(a_string_matching(/GHOST\.1.*outside/))
+    end
+
+    it "мовчить про рядок із відступом у чотири пробіли — це код, а не заголовок" do
+      expect(described_class.orphan_item_violations("#{md}    #### HW.9 — приклад форми\n")).to be_empty
     end
 
     it "мовчить про `### ` поза секціями реєстру — там це не пункт" do
