@@ -989,8 +989,11 @@ end
                                 performed_at: 1.hour.ago, notes: "Routine inspection for attestation test.")
     end
 
+    # Версія змісту, яку клієнт щойно прочитав — без неї підпису не ставлять.
+    def seen = { content_version: record.reload.content_version }
+
     it "lets a second pair of eyes vouch for the record" do
-      patch "/maintenance_records/#{record.id}/attest", headers: auditor_headers, as: :json
+      patch "/maintenance_records/#{record.id}/attest", params: seen, headers: auditor_headers, as: :json
 
       expect(response).to have_http_status(:ok)
       expect(record.reload.attestor).to eq(auditor)
@@ -998,7 +1001,7 @@ end
     end
 
     it "refuses self-attestation with 403" do
-      patch "/maintenance_records/#{record.id}/attest", headers: headers, as: :json
+      patch "/maintenance_records/#{record.id}/attest", params: seen, headers: headers, as: :json
 
       expect(response).to have_http_status(:forbidden)
       expect(record.reload).not_to be_attested
@@ -1024,7 +1027,7 @@ end
       end
 
       def attest_as_admin
-        patch "/maintenance_records/#{record.id}/attest", headers: admin_headers, as: :json
+        patch "/maintenance_records/#{record.id}/attest", params: seen, headers: admin_headers, as: :json
       end
 
       it "does not let the admin turn an inspection into a biomass claim and sign it" do
@@ -1078,6 +1081,60 @@ end
       end
     end
 
+    # 🔴 [E.20] Підпис лягає на те, що засвідчувач БАЧИВ. Поля беруться з HTML його сторінки — інакше
+    # приклад червонів би через відсутній параметр, а не через підміну змісту.
+    describe "the signature covers the content the auditor saw" do
+      let(:html) { auditor_headers.merge("Accept" => "text/html") }
+      let(:neighbour) { create(:tree, cluster: own_cluster) }
+      let!(:claim) do
+        MaintenanceRecord.create!(
+          maintainable: own_tree, user: forester, action_type: :biomass_extraction, biomass_yield_kg: 12.0,
+          performed_at: 2.hours.ago, notes: "Biomass extraction awaiting an independent signature.",
+          photos: [ { io: StringIO.new("evidence"), filename: "e.jpg", content_type: "image/jpeg" } ]
+        )
+      end
+
+      def attest_form_fields
+        get "/maintenance_records/#{claim.id}", headers: html
+        form = Nokogiri::HTML5(response.body).at_css("form[action='/maintenance_records/#{claim.id}/attest']")
+        form.css("input[name]").to_h { |input| [ input["name"], input["value"] ] }
+      end
+
+      it "refuses a claim retargeted to another tree after the page was opened" do
+        fields = attest_form_fields
+        patch "/maintenance_records/#{claim.id}", params: { maintenance_record: { maintainable_id: neighbour.id } },
+                                                  headers: headers, as: :json
+        patch "/maintenance_records/#{claim.id}/attest", params: fields, headers: html
+
+        expect(neighbour.reload.status).to eq("active")
+        expect(claim.reload).not_to be_attested
+        expect(response).to redirect_to("/maintenance_records/#{claim.id}")
+        expect(flash[:error]).to eq(I18n.t("flash.maintenance.content_changed"))
+      end
+
+      it "signs when nothing changed since the page was opened" do
+        patch "/maintenance_records/#{claim.id}/attest", params: attest_form_fields, headers: html
+
+        expect(claim.reload.attestor).to eq(auditor)
+        expect(own_tree.reload.status).to eq("deceased")
+      end
+
+      it "gives a JSON client the version to send back, 409 on a stale one and 400 without it" do
+        get "/maintenance_records/#{claim.id}", headers: auditor_headers, as: :json
+        seen = response.parsed_body["content_version"]
+        claim.update!(notes: "Reworded after the auditor had read the record.")
+
+        patch "/maintenance_records/#{claim.id}/attest", params: { content_version: seen },
+                                                         headers: auditor_headers, as: :json
+        expect(response).to have_http_status(:conflict)
+        expect(response.parsed_body["error"]).to eq(I18n.t("flash.maintenance.content_changed"))
+
+        patch "/maintenance_records/#{claim.id}/attest", headers: auditor_headers, as: :json
+        expect(response).to have_http_status(:bad_request)
+        expect(claim.reload).not_to be_attested
+      end
+    end
+
     # Асоціативний скоуп `set_record` — чужий запис не матеріалізується взагалі.
     it "does not reach a record outside the acting organization" do
       other_user = create(:user, :forester, organization: other_organization)
@@ -1098,7 +1155,7 @@ end
       Prosopite.pause { record.attest!(auditor) }
       second = create(:user, :forester, organization: organization)
 
-      patch "/maintenance_records/#{record.id}/attest",
+      patch "/maintenance_records/#{record.id}/attest", params: seen,
             headers: { "Authorization" => "Bearer #{second.generate_token_for(:api_access)}" }, as: :json
 
       expect(response).to have_http_status(:conflict)

@@ -31,6 +31,8 @@ class MaintenanceRecordBlueprint < Blueprinter::Base
     # Показові поля заявки — лише на картці запису: у списку вони шум, а їхня
     # відсутність доти робила JSON-споживача сліпим рівно там само, де UI.
     fields :biomass_yield_kg
+    # [E.20] JSON-клієнт повертає її в `PATCH …/attest` — підпис лягає на зміст, який він бачив.
+    field(:content_version) { |r| r.content_version }
 
     field(:photo_urls) do |r|
       routes = Rails.application.routes.url_helpers

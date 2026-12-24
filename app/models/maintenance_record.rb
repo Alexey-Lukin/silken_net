@@ -291,11 +291,22 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
   # коли підписав» і є доказом, а застаріла вкладка (сторінка на Turbo не підписана)
   # доти мовчки його підміняла.
   class AlreadyAttested < StandardError; end
+  # [E.20] Зміст змінився, поки засвідчувач дивився на сторінку: підпис ліг би на те, чого він не бачив.
+  class ContentChanged < StandardError; end
+
+  # Версія змісту, яку сторінка віддає кнопкою «Засвідчити», а сервер звіряє під замком. Рухають її й
+  # фото, і `verify`, і фоновий аналіз кадру — тоді відмова зайва, але безпечна: сторінку відкрити ще раз.
+  def content_version
+    updated_at.utc.iso8601(6)
+  end
 
   # Ідемпотентно: повтор тим самим атестатором не зсуває `attested_at` — інакше
   # другий клік переписував би ЧАС засвідчення, тобто саме те, що робить запис
   # доказом. Дзеркало `EwsAlert#claim!`, і з тієї ж підстави.
-  def attest!(actor)
+  #
+  # `seen_version` — `content_version` сторінки, з якої підписують. Веб вимагає її завжди; без неї
+  # (консоль) звіряти нема з чим.
+  def attest!(actor, seen_version: nil)
     return true if attested_by_id == actor.id
     raise SelfAttestation if testified_by?(actor)
 
@@ -323,6 +334,7 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
       raise AlreadyAttested if attested?
       # Та сама перевірка вдруге: правка підписанта могла закомітитись, поки він тиснув кнопку.
       raise SelfAttestation if testified_by?(actor)
+      raise ContentChanged if seen_version && seen_version != content_version
 
       update!(attested_by_id: actor.id, attested_at: Time.current)
       maintainable.declare_deceased! if action_type_biomass_extraction? && !maintainable.deceased?

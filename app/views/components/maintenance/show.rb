@@ -114,6 +114,8 @@ module Maintenance
               t(".header.attest"),
               attest_maintenance_record_path(@record),
               method: :patch,
+              # [E.20] Підпис лягає на зміст ЦІЄЇ сторінки — сервер звіряє версію під замком.
+              params: { content_version: @record.content_version },
               aria: { label: t(".header.attest_aria", id: @record.id) },
               class: "px-4 py-2 border border-gaia-border-strong text-gaia-text-strong hover:border-gaia-primary " \
                      "transition-all uppercase text-mini tracking-widest " \

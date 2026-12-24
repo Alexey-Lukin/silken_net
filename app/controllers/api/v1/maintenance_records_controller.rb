@@ -317,7 +317,7 @@ module Api
       # Периметр тримають два інші: `authorize_forester!` (весь контролер) і
       # `set_record` через `organization_scoped_records`.
       def attest
-        @record.attest!(current_user)
+        @record.attest!(current_user, seen_version: params.require(:content_version))
 
         respond_to do |format|
           format.json do
@@ -336,9 +336,11 @@ module Api
           format.json { render json: { error: message }, status: :forbidden }
           format.html { redirect_to maintenance_record_path(@record), status: :see_other, error: message }
         end
-      rescue MaintenanceRecord::AlreadyAttested
-        # [SEC.37] 409, не 403: права в людини є — бракує стану, і підпис уже стоїть чужий.
-        message = I18n.t("flash.maintenance.already_attested")
+      rescue MaintenanceRecord::AlreadyAttested, MaintenanceRecord::ContentChanged => e
+        # [SEC.37] 409, не 403: права в людини є — бракує стану: підпис уже стоїть чужий або зміст
+        # змінився після того, як вона його відкрила. Редирект веде на сторінку вже з новим змістом.
+        key = e.is_a?(MaintenanceRecord::ContentChanged) ? "content_changed" : "already_attested"
+        message = I18n.t("flash.maintenance.#{key}")
 
         respond_to do |format|
           format.json { render json: { error: message }, status: :conflict }

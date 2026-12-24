@@ -32,6 +32,7 @@ en:
     maintenance:
       already_attested: This record has already been attested by someone else — a signature is never overwritten.
       attested: Attested by a second pair of eyes.
+      content_changed: The record changed after you opened it — no signature was placed. Review the new content and attest again.
       hardware_pulse_missing: No pulse from the unit after this maintenance yet — verification needs the hardware to report in first.
       hardware_verified: Hardware state verified. STM32 pulse acknowledged.
       idempotency_required: Idempotency-Key header is required for JSON maintenance-record submissions.

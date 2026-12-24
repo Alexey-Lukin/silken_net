@@ -32,6 +32,7 @@ lt:
     maintenance:
       already_attested: Šį įrašą jau patvirtino kitas asmuo — parašas neperrašomas.
       attested: Patvirtinta antrąja akių pora.
+      content_changed: Įrašas pakeistas po to, kai jį atvėrėte — parašas nepadėtas. Peržiūrėkite naują turinį ir patvirtinkite dar kartą.
       hardware_pulse_missing: Mazgas po šios priežiūros dar nepranešė — patikrinimui pirmiausia reikia impulso iš aparatūros.
       hardware_verified: Aparatūros būsena patikrinta. STM32 impulsas patvirtintas.
       idempotency_required: JSON priežiūros įrašų teikimui reikalinga Idempotency-Key antraštė.
