@@ -853,7 +853,7 @@ RSpec.describe MaintenanceRecord, type: :model do
 
     # 🔴 Час візиту вписує той самий технік, якого звірка й перевіряє: «учора» замість «сьогодні»
     # позичало кадр, переданий ще до ремонту, і вузол, що після нього замовк, діставав «підтвердило».
-    # Годинник, якого він не тримає, — мить, коли сервер прийняв цю заяву.
+    # Годинник, якого він не тримає, — серверний: поріг не раніший, ніж прийнято цю заяву.
     describe "a claimed visit time cannot borrow a pulse older than the claim" do
       let(:units) { [ create(:tree, last_seen_at: 40.minutes.ago), create(:gateway, last_seen_at: 40.minutes.ago) ] }
 
