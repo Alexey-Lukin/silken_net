@@ -570,7 +570,10 @@ call-site** усього inbound-тракту):
    будь-якої зміни стану; Queen, що не може його порахувати, запиту не шле.
    ⚠️ Свіжості MAC не дає: перехоплений справжній запит можна повторити —
    повтор нічого не підробляє, лише перевидає голову черги й освіжає мітку
-   gateways.last_poll_at (саме тому живості вона не доводить).
+   gateways.last_poll_at (саме тому живості вона не доводить). Виняток
+   [FW.68]: fw=<id> правдиве лише для того життя Королеви, в якому сказане,
+   тож його повтор закриває кампанію, повернену їй після ребуту (крок 2), —
+   решта дерев лишається без контракту, як і без повернення.
    Відповідь 2.05 несе власний тег [FW.60, ⚖️ 2026-10-09]: [IV:16][CBC][tag:16],
    tag = перші 16 Б HMAC-SHA256(K_rmac, "silken-reply-v1\n" m_hex "\n" ‖ конверт),
    K_rmac = HMAC-SHA256(KEYC, "silken-reply-mac-v1"), m_hex — тег ЦЬОГО запиту
@@ -588,16 +591,20 @@ call-site** усього inbound-тракту):
    (bitmap/трейлер незмінні). Курсор Queen-driven — Rails
    прогресу не веде; ребут → fw=0 → повторний hint → безпечний
    idempotent re-fetch (bitmap дедуплікує).
-   Так і ПІСЛЯ доставки [FW.68]: байти кампанії живуть лише в RAM Королеви,
+   Ребут ПІСЛЯ доставки [FW.68]: байти кампанії живуть лише в RAM Королеви,
    а дерева збирають її тиждень-два (03_01 §2.3.1), тож ребут посеред
-   роздачі губив би її для всіх, хто ще не зібрав. На fw=0 Rails повертає
-   чинну кампанію кластера, яку ця Королева вже раз зібрала
-   (recall_delivered_firmware!). Не повертає: старішої за hiwater, чужої
-   ери (⚖️ FW.66 S4, 03_05) і знятої сторожем ARCH.59 — там вирішує
-   людина. Пакунки, старші за добу, спершу прогріває сторож, і hint іде
-   наступним poll'ом. Ціна: дерева, що контракт уже мають, збирають його
-   вдруге й відкидають за припливом 0x15, а доки Королева його збирає
-   (≈ 3 флаші, стан updating), нова кампанія її оминає (04_02).
+   роздачі губив би її для всіх, хто ще не зібрав. Rails повертає чинну
+   кампанію кластера, яку ця Королева вже раз зібрала, на першому
+   ПІДПИСАНОМУ пульсі нового життя (§7; PendingQueueService
+   .recall_delivered_firmware!), а далі йде звичайний hint. Самому fw=0 він
+   не вірить: poll свіжості не несе (крок 1), і повтор перехопленого
+   відкривав би доставлену кампанію знову й знову. Не повертає: старішої за
+   hiwater, чужої ери (⚖️ FW.66 S4, 03_05; еру каже той самий пульс) і
+   знятої сторожем ARCH.59 — там вирішує людина. Пакунки, старші за добу,
+   спершу прогріває сторож, і hint іде наступним poll'ом. Ціна: дерева, що
+   контракт уже мають, збирають його вдруге й відкидають за припливом
+   0x15, а доки Королева його збирає (≈ 3 флаші, стан updating), нова
+   кампанія її оминає (04_02).
    Збирання повне (тіло й увесь
    трейлер) САМЕ цієї кампанії → delivered_id = fw_id, hint згасне
    (Ota_Campaign_Delivered: світанок прив'язує збирання до fw hint'а).
@@ -1281,7 +1288,7 @@ DID=0-псевдодерево у батчі: 16B-пакет маскував he
 - **Джерела в `main.c`:** `g_uptime_minutes` (sw-extended лічильник — `HAL_GetTick` вмирає на 49.7-й добі), `cache_count`, `lora_rx_drops` (сатурація u8), `g_coap_fail_count` (u8 по колу; недоставлені флаші, хоч би де обірвались — ворота, мережа, DNS чи сервер), `g_last_csq` (`Sim7070_Read_Csq` перед flush-розмовою; 0xFF до першого успіху → бекенд пише NULL), `flags` (CCM-ера / ARCH.35-ринг / **reset-cause**, §7.1).
 - **Empty-flush heartbeat:** порожній CIFO при таймерному тику → конверт без записів (`header+IV+sig`, ~97 Б LTE) — пульс за тихої години; гейт `ed25519_ready` (legacy-плата без сім'ї не палить DC даремно). Backend legально скипає unpack (ct=0 — лише під конвертом).
 - **Masking-attack закритий конструкцією:** health без валідного Ed25519 не існує (`UnpackTelemetryWorker` енкʼює пульс ЛИШЕ з `:attested`-гілки).
-- **Маршрутизація на сервері:** `enqueue_envelope_health` → `GatewayTelemetryWorker` (черга uplink) → `GatewayTelemetryLog` (нові колонки `uptime_min/cifo_fill/lora_rx_drops/coap_fail_count/health_flags`; `voltage_mv` — nullable до ADC-тракту, `temperature_c` — до датчика (DS18B20 по 1-Wire, HW.16), не брешемо нулями). `health_flags` біт-розкладка — One-Home `queen_attest.h` (bit0 CCM-ера · bit1 ring · **bit2/bit3 = legacy-drops/ccm-spoof — wire-видимість cutover-вікна FW.2 (а)**; модель-хелпери `legacy_drops_seen?`/`ccm_spoof_seen?`). Dead-man switch і алерти — [`06_08 §1.3`](06_08_Resilience_and_Failover_Policy).
+- **Маршрутизація на сервері:** `enqueue_envelope_health` → `GatewayTelemetryWorker` (черга uplink) → `GatewayTelemetryLog` (нові колонки `uptime_min/cifo_fill/lora_rx_drops/coap_fail_count/health_flags`; `voltage_mv` — nullable до ADC-тракту, `temperature_c` — до датчика (DS18B20 по 1-Wire, HW.16), не брешемо нулями). `health_flags` біт-розкладка — One-Home `queen_attest.h` (bit0 CCM-ера · bit1 ring · **bit2/bit3 = legacy-drops/ccm-spoof — wire-видимість cutover-вікна FW.2 (а)**; модель-хелпери `legacy_drops_seen?`/`ccm_spoof_seen?`). Dead-man switch і алерти — [`06_08 §1.3`](06_08_Resilience_and_Failover_Policy). Перший пульс після ребуту (`booted_since?`: старт за аптаймом пізніший за попередній пульс) повертає Королеві кампанію OTA, яку ребут стер із RAM, — §4а.
 - **Golden-парність чотирьох реалізацій:** Monocypher (`test_queen_attest.c`) ↔ OpenSSL ↔ RSpec (`unpack_telemetry_worker_attest_spec.rb`) ↔ HIL-симулятор (`lib/hil/queen_simulator.rb`) — байт-у-байт (клас mirror-drift, що вбив DID=0, закритий назавжди).
 
 ### 7.1 Reset-cause — чому Королева перевтілилась [FW.59]

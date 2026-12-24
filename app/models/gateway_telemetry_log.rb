@@ -180,12 +180,15 @@ class GatewayTelemetryLog < ApplicationRecord
     self.class.where(queen_uid: queen_uid).where("created_at > ?", created_at).none?
   end
 
-  # [FW.59] Пес чи HardFault поклали вузол ПІСЛЯ попереднього пульсу. Сама причина стоїть увесь boot,
-  # тож без переходу закрита людиною тривога верталась би кожним пульсом. Перехід — старт, пізніший за попередній
-  # пульс; порівняти аптайми замало: крешлуп, що встигає один пульс на boot, щоразу приносить той самий.
-  def reset_fault_since?(previous)
-    reset_fault? && (previous.nil? || created_at - uptime_min.to_i.minutes > previous.created_at)
+  # Королева стартувала ПІСЛЯ попереднього пульсу. Порівняти аптайми замало: крешлуп, що встигає один пульс на boot,
+  # щоразу приносить той самий.
+  def booted_since?(previous)
+    previous.nil? || created_at - uptime_min.to_i.minutes > previous.created_at
   end
+
+  # [FW.59] Пес чи HardFault поклали вузол ПІСЛЯ попереднього пульсу. Сама причина стоїть увесь boot,
+  # тож без переходу закрита людиною тривога верталась би кожним пульсом.
+  def reset_fault_since?(previous) = reset_fault? && booted_since?(previous)
 
   private
 

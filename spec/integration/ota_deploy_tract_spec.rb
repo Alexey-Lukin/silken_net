@@ -162,6 +162,20 @@ RSpec.describe "OTA deploy tract (FW.60 poll-ера)", type: :request do
     expect(gateway.firmware_version).not_to eq(firmware.version)
   end
 
+  # 🔴 [FW.68 · SEC.38] MAC свіжості не несе: перехоплений справжній poll можна слати знову байт у байт, скільки завгодно.
+  # Доставлена кампанія від цього не сміє відкриватись — інакше Королева стоїть у `updating`, і нові кампанії її оминають.
+  it "a replayed genuine fw=0 datagram does not reopen a delivered campaign" do
+    deploy!
+    captured = coap_get([ "poll", gateway.uid ], query: "fw=0", mid: 0x1001)
+    CoapGate.handle_datagram(data: captured, gateway_ip: "10.0.0.9")
+    poll(fw: firmware.id, mid: 0x1002)
+    campaign = %w[pending_firmware_id firmware_version ota_started_at state]
+
+    expect { CoapGate.handle_datagram(data: captured, gateway_ip: "10.6.6.6") }
+      .not_to(change { gateway.reload.attributes.slice(*campaign) }
+        .from("pending_firmware_id" => nil, "firmware_version" => firmware.version, "ota_started_at" => nil, "state" => "idle"))
+  end
+
   it "answers a duplicated datagram (same MID and same request) with byte-identical reply without re-derivation" do
     post "/firmwares/#{firmware.id}/deploy",
          params: { cluster_id: cluster.id }, headers: headers, as: :json
