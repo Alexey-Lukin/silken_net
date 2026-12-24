@@ -36,9 +36,10 @@ module Api
 
       # POST /api/v1/auth/m2m_token
       def create
-        did = params.require(:did)
-        timestamp = params.require(:timestamp)
-        signature = params.require(:signature)
+        params.require(%i[did timestamp signature])
+        did = text_param(:did)
+        timestamp = text_param(:timestamp)
+        signature = text_param(:signature)
 
         hardware_key = HardwareKey.find_by(device_uid: did)
 

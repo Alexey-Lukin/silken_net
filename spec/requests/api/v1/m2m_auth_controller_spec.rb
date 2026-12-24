@@ -159,6 +159,20 @@ RSpec.describe Api::V1::M2mAuthController, type: :request do
       end
     end
 
+    # Поле не рядком — помилка клієнта, а не збій: розбір часу й `pack` чужого типу не приймають.
+    [ [ :timestamp, [ "2026-05-23T14:00:00Z" ], :bad_request, "m2m_auth.invalid_timestamp" ],
+      [ :signature, [ "ab" ], :unauthorized, "m2m_auth.invalid_signature_format" ],
+      [ :signature, 5, :unauthorized, "m2m_auth.invalid_signature_format" ] ].each do |field, value, status, message|
+      it "names #{field} when it comes as #{value.class.name.downcase}" do
+        post "/api/v1/auth/m2m_token",
+             params: { did: gateway.uid, timestamp: timestamp, signature: signature }.merge(field => value),
+             as: :json
+
+        expect(response).to have_http_status(status)
+        expect(response.parsed_body["error"]).to eq(I18n.t(message))
+      end
+    end
+
     context "with M2M replay attack prevention" do
       it "rejects duplicate M2M auth with same signature" do
         # First request — succeeds

@@ -19,10 +19,6 @@ module Api
       # окремий крок — він і є спосіб дістати організацію.
       class NoActingOrganization < StandardError; end
 
-      # Чужий Accept і битий JSON: до обробника 500 вони доходять, але то помилка запиту, а не наша поломка, і
-      # сканер слав би їх у Sentry скільки схоче.
-      REQUEST_ERRORS = [ ActionController::UnknownFormat, ActionDispatch::Http::Parameters::ParseError ].freeze
-
       # Phlex components (DashboardLayout, AuthLayout) generate complete HTML documents,
       # so Rails must not wrap their output in application.html.erb.
       layout false
@@ -104,6 +100,10 @@ module Api
       # which is out of scope for a unit/request run. Mirrors the `defined?(dev-gem)`
       # env-conditional leave category (04_06 §B.4).
       rescue_from StandardError, with: :render_internal_server_error unless Rails.env.development?
+      # [SEC.30] Кривий запит — помилка того, хто його надіслав, а не наша поломка: Rails сам знає йому статус (400,
+      # чужий Accept — 406), а обробник вище відповів би 500 і кликав би людину на кожен рядок сканера.
+      rescue_from(ActionController::BadRequest, ActionController::UnknownFormat,
+                  ActionDispatch::Http::Parameters::ParseError) { |error| raise error }
       rescue_from NoActingOrganization, with: :render_no_organization
       rescue_from ActiveRecord::RecordNotFound, with: :render_not_found
       rescue_from ActionController::ParameterMissing, with: :render_parameter_missing
@@ -162,11 +162,20 @@ module Api
         }, status: :created
       end
 
+      # Рядкове поле входу. Масив чи вкладені поля під цим іменем рахуються порожніми, а нульовий байт — кривий запит:
+      # Postgres його не приймає.
+      def text_param(name)
+        value = params.slice(name).permit(name)[name].to_s
+        raise ActionController::BadRequest, "null byte in #{name}" if value.include?("\0")
+
+        value
+      end
+
       # [SEC.32] Чим лічити вхід: обліковий запис і мережа. Пошта — рядком, а не сирим параметром: масив у
       # `email[]` знаходив той самий запис, а лічильнику щоразу показував новий ключ. Тож і шукають людину за
       # `login_email`. Дайджест — бо ключ осідає в таблиці кешу.
       def login_email
-        params[:email].to_s
+        text_param(:email)
       end
 
       def login_account_key
@@ -496,8 +505,8 @@ module Api
       def render_forbidden
         respond_to do |format|
           format.json { render_forbidden_json }
-          # Відмову кличе `before_action`, тож без цього хвоста не-json/html запит діставав не 406,
-          # а 500 «збій ядра»: `UnknownFormat` ловив catch-all (`maintenance_record_photos#show`).
+          # Без цього хвоста не-json/html запит діставав би 406 «такого формату немає» замість справжньої
+          # причини (`maintenance_record_photos#show`).
           format.any { render_forbidden_json }
           format.html do
             render_dashboard(
@@ -544,8 +553,7 @@ module Api
           # «формат не підтримується» замість чесного 403/404/401. Хвіст мають
           # рендерери, досяжні з таких маршрутів; parameter_missing / validation_error
           # лишаються двоформатними, доки не зʼявиться не-json/html маршрут, що їх
-          # досягає. Відмова CSRF — теж: її кличе сам `rescue_from`, тож на `.jpg` там
-          # виходить 406, помилка запиту, а не 500.
+          # досягає. Відмова CSRF — теж: 406 на `.jpg` там каже про запит, а не про нас.
           format.any { render_forbidden_json }
           format.html do
             render_dashboard(
@@ -658,7 +666,7 @@ module Api
         # Логуємо детальну помилку в консоль/файл, але не показуємо її клієнту
         Rails.logger.fatal "🚨 [API CRITICAL] #{exception.message}\n#{exception.backtrace.first(5).join("\n")}"
         # `rescue_from` гасить виняток раніше за middleware Sentry, тож людині про 500 каже лише цей рядок.
-        SilkenNet::SentryReport.capture_once(exception) if REQUEST_ERRORS.none? { |kind| exception.is_a?(kind) }
+        SilkenNet::SentryReport.capture_once(exception)
         respond_to do |format|
           format.json { render json: { error: I18n.t("errors.api.internal") }, status: :internal_server_error }
           format.any { render json: { error: I18n.t("errors.api.internal") }, status: :internal_server_error }

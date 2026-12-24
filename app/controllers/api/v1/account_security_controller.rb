@@ -122,7 +122,8 @@ module Api
           return
         end
 
-        if params[:new_password].to_s.length < 12
+        new_password = text_param(:new_password)
+        if new_password.length < 12
           respond_to do |format|
             format.json { render json: { error: t("account_security.password.too_short_json") }, status: :unprocessable_content }
             format.html { render_password_error(t("account_security.password.too_short_flash")) }
@@ -130,7 +131,7 @@ module Api
           return
         end
 
-        if params[:new_password] != params[:new_password_confirmation]
+        if new_password != text_param(:new_password_confirmation)
           respond_to do |format|
             format.json { render json: { error: t("account_security.password.mismatch") }, status: :unprocessable_content }
             format.html { render_password_error(t("account_security.password.mismatch")) }
@@ -138,7 +139,7 @@ module Api
           return
         end
 
-        current_user.update!(password: params[:new_password])
+        current_user.update!(password: new_password)
 
         # [SEC.16] Вхід, що попросив, лишається: свіжий salt-stamp і цілий рядок. Решта гасне.
         # Bearer-запит власного входу не має, тож із ним гаснуть усі.

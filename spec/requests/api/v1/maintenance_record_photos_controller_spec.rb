@@ -85,7 +85,7 @@ RSpec.describe Api::V1::MaintenanceRecordPhotosController, type: :request do
     end
 
     # 🔴 По фото приходять і як по картинку (`Accept: image/*`, `.jpg`), а відмови знали лише json і html:
-    # на решті форматів `UnknownFormat` ставав 500 «збій ядра» замість 403 і 404.
+    # на решті форматів замість 403 і 404 виходить «такого формату немає».
     it "refuses with 403 and 404 in any requested format" do
       link = card["href"]
 
@@ -399,7 +399,7 @@ RSpec.describe Api::V1::MaintenanceRecordPhotosController, type: :request do
       expect(response.media_type).not_to eq("application/json")
     end
 
-    # Та сама вісь, що в показі, але дорожча: 500 «збій ядра» діставав і той, чиє фото щойно знищено
+    # Та сама вісь, що в показі, але дорожча: відмову діставав і той, чиє фото щойно знищено
     # незворотно.
     it "answers in any requested format, a finished purge included" do
       own     = create(:maintenance_record, :with_evidence, maintainable: own_tree, user: forester)

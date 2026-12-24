@@ -120,6 +120,18 @@ RSpec.describe Api::V1::PasswordsController, type: :request do
       expect(user.reload.authenticate("password12345")).to be_truthy
     end
 
+    # Вкладені поля ставали паролем `{"x" => …}`, якого людина не знає, а масив падав 500 аж у моделі.
+    [ { x: "new_password_123" }, [ "new_password_123" ] ].each do |password|
+      it "treats #{password.class.name.downcase} as an empty password, not as a new one" do
+        token = user.generate_token_for(:password_reset)
+
+        patch "/reset_password", params: { token: token, password: password, password_confirmation: password }, as: :json
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(user.reload.authenticate("password12345")).to be_truthy
+      end
+    end
+
     it "rejects mismatched password confirmation" do
       token = user.generate_token_for(:password_reset)
 

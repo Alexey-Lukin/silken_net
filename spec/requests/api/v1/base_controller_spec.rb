@@ -154,16 +154,65 @@ RSpec.describe Api::V1::BaseController, type: :request do
         expect(sentry_events.size).to eq(1)
       end
 
-      # Обидва доходять до того самого обробника, і сканер слав би їх у Sentry скільки схоче.
-      it "мовчить про помилку самого запиту — чужий Accept і битий JSON" do
-        get "/login", headers: { "Accept" => "image/png" }
-        expect(response).to have_http_status(:internal_server_error)
+      # Сканер слав би таке в Sentry скільки схоче. Чим на нього відповідають — «кривий запит на вході» нижче.
+      it "мовчить про кривий запит: битий JSON, чужий Accept, нульовий байт" do
+        answer_as_in_production
 
         post "/login", params: "{", headers: { "CONTENT_TYPE" => "application/json" }
-        expect(response).to have_http_status(:internal_server_error)
+        get "/login", headers: { "Accept" => "image/png" }
+        post "/login", params: { email: "a\u0000b@example.com" }
 
         expect(sentry_events).to be_empty
       end
+    end
+  end
+
+  # [SEC.30] Кривий запит — помилка того, хто його надіслав: 4xx, а не 500 «збій ядра».
+  describe "кривий запит на вході" do
+    before { answer_as_in_production }
+
+    it "тіло, якого не розібрати, дістає 400 — сторінкою чи JSON-ом, за Accept" do
+      json = { "CONTENT_TYPE" => "application/json", "ACCEPT" => "application/json" }
+
+      post "/login", params: "{", headers: json
+      expect([ response.status, response.parsed_body ]).to match([ 400, include("error") ])
+
+      post "/login", params: "{", headers: json.merge("ACCEPT" => "text/html")
+      expect([ response.status, response.body ]).to match([ 400, include("<html") ])
+    end
+
+    it "формат, якого сторінка не має, дістає 406" do
+      get "/login", headers: { "Accept" => "image/png" }
+
+      expect(response).to have_http_status(:not_acceptable)
+    end
+
+    # Нульового байта Postgres не приймає: пропущений на вході, він кидав ArgumentError із першого ж читання бази.
+    [ [ "/login", { email: "a\u0000b@example.com", password: "x" } ],
+      [ "/forgot_password", { email: "a\u0000b@example.com" } ],
+      [ "/api/v1/auth/m2m_token", { did: "SNET\u0000-Q", timestamp: "x", signature: "x" } ] ].each do |path, params|
+      it "нульовий байт у полі #{path} дістає 400" do
+        post path, params: params
+
+        expect(response).to have_http_status(:bad_request)
+      end
+    end
+
+    [ [ "a" ], { x: "a" } ].each do |token|
+      it "#{token.class.name.downcase} замість токена скидання — це недійсний токен" do
+        patch "/reset_password", params: { token: token }
+        expect(response).to redirect_to(forgot_password_path)
+
+        get "/reset_password", params: { token: token }
+        expect(response).to have_http_status(:ok)
+      end
+    end
+  end
+
+  # Штатну відповідь Rails на кривий запит у тестовому середовищі заступає сторінка налагодження.
+  def answer_as_in_production
+    allow(Rails.application).to receive(:env_config).and_wrap_original do |env_config|
+      env_config.call.merge("action_dispatch.show_detailed_exceptions" => false)
     end
   end
 

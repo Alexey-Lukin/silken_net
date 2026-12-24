@@ -43,14 +43,16 @@ module Api
       # GET /reset_password?token=xxx
       def edit
         respond_to do |format|
-          format.html { render_auth_page(title: I18n.t("passwords.reset_title"), component: Passwords::Reset.new(token: params[:token])) }
+          format.html { render_auth_page(title: I18n.t("passwords.reset_title"), component: Passwords::Reset.new(token: text_param(:token))) }
         end
       end
 
       # --- ВСТАНОВЛЕННЯ НОВОГО ПАРОЛЯ ---
       # PATCH /reset_password
       def update
-        user = User.find_by_token_for(:password_reset, params[:token])
+        token = text_param(:token)
+        password = text_param(:password)
+        user = User.find_by_token_for(:password_reset, token)
 
         if user.nil?
           respond_to do |format|
@@ -60,13 +62,13 @@ module Api
           return
         end
 
-        if params[:password].to_s.length < 12
+        if password.length < 12
           respond_to do |format|
             format.json { render json: { error: I18n.t("passwords.reset.too_short") }, status: :unprocessable_content }
             format.html do
               render_auth_page(
                 title: I18n.t("passwords.reset_title"),
-                component: Passwords::Reset.new(token: params[:token], flash_alert: I18n.t("passwords.reset.too_short")),
+                component: Passwords::Reset.new(token: token, flash_alert: I18n.t("passwords.reset.too_short")),
                 # [SEC.25] Дзеркалить статус JSON-гілки. Тут ціна найвища в дереві:
                 # без нього Turbo викидав відповідь, тобто людина, що скидає пароль,
                 # вводила закороткий і не бачила ЖОДНОЇ реакції — при тому, що
@@ -78,13 +80,13 @@ module Api
           return
         end
 
-        if params[:password] != params[:password_confirmation]
+        if password != text_param(:password_confirmation)
           respond_to do |format|
             format.json { render json: { error: I18n.t("passwords.reset.mismatch") }, status: :unprocessable_content }
             format.html do
               render_auth_page(
                 title: I18n.t("passwords.reset_title"),
-                component: Passwords::Reset.new(token: params[:token], flash_alert: I18n.t("passwords.reset.mismatch")),
+                component: Passwords::Reset.new(token: token, flash_alert: I18n.t("passwords.reset.mismatch")),
                 status: :unprocessable_content
               )
             end
@@ -92,7 +94,7 @@ module Api
           return
         end
 
-        user.update!(password: params[:password])
+        user.update!(password: password)
 
         # [SEC.16] Reset = НАЙБІЛЬШ компрометаційно-підозрілий шлях — гасимо ВСІ
         # входи (cookie стухли б і від нової солі; рядки входів нищимо явно).
