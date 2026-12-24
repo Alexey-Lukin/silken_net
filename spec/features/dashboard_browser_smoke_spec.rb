@@ -166,6 +166,48 @@ RSpec.describe "Dashboard in a real browser", :js do
     expect(marker_named(burning.did)).to have_css(".border-dashed", visible: :all)
   end
 
+  # Leaflet на будь-яку правку маркера вертає мапу до його відкритого попапа, а кожна тривога організації перечитує всі
+  # вузли разом: у пожежу роздивитись сусідню ділянку не давали. Веде мапу лише натискання; свіжі дані доїжджають у попап.
+  it "leaves the map where the person moved it, though a popup is still open" do
+    cluster = create(:cluster, organization: organization)
+    read, = [ 49.4600, 49.4400 ].map { |latitude| create(:tree, cluster: cluster, latitude: latitude, longitude: 32.0600) }
+    map = "Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller=map]'), 'map').map"
+    looking_at = lambda do
+      sleep 0.5 # Leaflet веде мапу чверть секунди
+      page.evaluate_script("#{map}.getCenter()")
+    end
+
+    sign_in_as(user, password: password)
+    marker_named(read.did).trigger(:click)
+    expect(page).to have_css(".leaflet-popup-content", text: read.did)
+    looking_at.call
+    page.execute_script("#{map}.panBy([3000, 0], { animate: false })")
+
+    expect do
+      create(:ews_alert, :fire, tree: read, cluster: cluster)
+      reread_page
+      expect(page).to have_css(".leaflet-popup-content", text: "Fire Detected", visible: :all)
+    end.not_to change(&looking_at)
+
+    expect { 2.times { marker_named("#{read.did} — Fire Detected").trigger(:click) } }.to change(&looking_at) # закрити й відкрити
+  end
+
+  # Сигнал несе всі вузли, а змінилось кілька: перемальовувати сотні іконок телефонові коштує десятої частки секунди.
+  it "repaints only the markers that changed" do
+    cluster = create(:cluster, organization: organization)
+    calm, burning = Array.new(2) { create(:tree, cluster: cluster) }
+
+    sign_in_as(user, password: password)
+    expect(page).to have_css(".custom-tree-marker", count: 2, visible: :all)
+    page.execute_script("document.querySelectorAll('.custom-tree-marker > *').forEach((icon) => { icon.dataset.untouched = '' })")
+
+    create(:ews_alert, :fire, tree: burning, cluster: cluster)
+    reread_page
+
+    expect(marker_named("#{burning.did} — Fire Detected")).to have_no_css("[data-untouched]", visible: :all)
+    expect(marker_named(calm.did)).to have_css("[data-untouched]", visible: :all)
+  end
+
   # Дерево помирає, поки мапа відкрита: броадкаст міняє вузол, а Leaflet лишає той самий
   # елемент маркера — і без окремого рядка імʼя для скрінрідера й далі казало б «живе».
   # Попап, який людина відкрила, жива заміна вузла теж не закриває.

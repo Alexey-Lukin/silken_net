@@ -134,6 +134,10 @@ export default class extends Controller {
 
     if (isNaN(lat) || isNaN(lng)) return
 
+    // Сигнал перечитує всі вузли разом, а змінилось кілька.
+    const drawn = JSON.stringify(data)
+    if (this.markers[did]?.drawn === drawn) return
+
     // Рід критичної тривоги → [знак, слово] зі сторінки.
     const threat = data.threat && (this.threatsValue[data.threat] ?? ["⚠", data.threat])
 
@@ -200,9 +204,13 @@ export default class extends Controller {
     if (this.markers[did]) {
       // Якщо дерево вже на карті — просто оновлюємо його місце й колір/іконку. Імʼя — окремо:
       // Leaflet переживає `setIcon` на тому самому елементі й `title` удруге не ставить.
+      // Мапу до попапа веде натискання, а не свіжі дані (`autoPan`): людина вже могла відвести її деінде.
+      const { options } = this.markers[did].getPopup()
+      options.autoPan = false
       this.markers[did].setLatLng([lat, lng])
       this.markers[did].setIcon(icon)
       this.markers[did].setPopupContent(popup)
+      options.autoPan = true
       this.markers[did].getElement().title = name
     } else {
       // Нове дерево — розміщуємо його. `title:` несучий, не декор: Leaflet дає
@@ -215,6 +223,7 @@ export default class extends Controller {
 
     // Поверх сусідів: на дрібному зумі маркери лягають один на одного, і тривога не сміє опинитись під спокійним.
     this.markers[did].setZIndexOffset(threat ? 1000 : 0)
+    this.markers[did].drawn = drawn
   }
 
   popupTemplate(did, stress, words, deceased) {
