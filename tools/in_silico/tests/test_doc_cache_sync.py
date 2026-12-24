@@ -4745,7 +4745,7 @@ def _second_readings114(d: dict) -> tuple[str, str, list]:
         f"both readings of the offset — and these refusals: by (2c)'s bounds no family holds 4 mm at either thermal corner; with the mismatch term "
         f"no TI row holds 3 mm, no row at all 4 mm, and with the unwrap floor no TI row even 0.2 mm; no screen row holds 3 or 4 mm; no angle sensor "
         f"reaches 3 mm, and the TLE5501 holds nowhere. **«Does not hold» that falls:** by (2c)'s bounds RECo₅ holds 3 mm too, from {th['RECo5']} "
-        f"(kind ⊥ adverse), REFeB from {th['REFeB_sintered']} and RE₂Co₁₇ from {th['RE2Co17']}, so the t 2 mm scale on 3 mm holds with both; the best "
+        f"(kind ⊥ adverse), REFeB from {th['REFeB_sintered']} and RE₂Co₁₇ from {th['RE2Co17']}, so the t 2 mm scale on 3 mm holds with the last two; the best "
         f"TI row of the sensor table holds **{_floor(ti[0]):.2f} mm** at t 10 mm (TMAG3001A1, X–Y) — past the wall's {wall:g} mm, under the "
         f"{_floor2(lo_gap(ti[1])):.2f} its package needs; ferrite at the maximum drift holds up to {_floor(fe[0]):.2f}–{_floor(fe[-1]):.2f} mm, at t 10 mm just the "
         f"wall; and the TLE493D-P3B6's X–Y holds 3 mm from {pair(*p3_t['REFeB_sintered'])} on REFeB and {pair(*p3_t['RE2Co17'])} on RE₂Co₁₇, and at "
