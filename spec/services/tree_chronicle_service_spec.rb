@@ -317,16 +317,17 @@ RSpec.describe TreeChronicleService do
 
     # Стеля джерела — твердження: обрізане, подане як повне, читається «тривог тоді не було».
     context "when a source holds more than the chronicle reads" do
-      it "says how many older records are not shown" do
-        create_list(:ews_alert, 32, tree: tree, cluster: cluster, status: :resolved)
+      # Одиниці різні: закрита тривога дає в хроніці ДВІ події, а сховане лічиться тривогами.
+      it "says how many older alerts are not shown, not how many of their events" do
+        create_list(:ews_alert, 32, tree: tree, cluster: cluster, status: :resolved, resolved_at: 1.hour.ago)
 
         result = described_class.call(tree: tree)
-        expect(result[:pagy].count).to eq(30)
+        expect(result[:pagy].count).to eq(60)
         expect(result[:older_not_shown]).to eq(2)
       end
 
       it "claims nothing hidden when the source ends exactly at its ceiling" do
-        create_list(:ews_alert, 30, tree: tree, cluster: cluster, status: :resolved)
+        create_list(:ews_alert, 30, tree: tree, cluster: cluster, status: :resolved, resolved_at: 1.hour.ago)
 
         expect(described_class.call(tree: tree)[:older_not_shown]).to eq(0)
       end

@@ -18,7 +18,7 @@
 #   result = TreeChronicleService.call(tree: tree, page: 1, per_page: 20)
 #   result[:entries]  # => Array<TreeChronicleService::Entry>
 #   result[:pagy]     # => Pagy instance
-#   result[:older_not_shown]  # => скільки старіших записів лишилось за стелями джерел
+#   result[:older_not_shown]  # => скільки старіших рядків джерел лишилось за їхніми стелями — рядків, не подій
 class TreeChronicleService < ApplicationService
   # Struct для одного запису хроніки
   Entry = Data.define(:date, :event_type, :icon, :title, :description, :severity, :source_type, :source_id)

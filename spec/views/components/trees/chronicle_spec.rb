@@ -52,13 +52,14 @@ RSpec.describe Trees::Chronicle do
 
     it "renders the total event count from pagy" do
       expect(html).to include("2 events")
-      expect(html).not_to include("Older records")
+      expect(html).not_to include("not shown")
     end
 
-    it "says so when older records are left out" do
+    # Число поруч — події, а це — тривоги, записи й звіти: безіменні «записи» читались би тими самими подіями.
+    it "says so when older sources are left out, and names what it counts" do
       truncated = render_component(tree: tree, entries: [ entry ], pagy: pagy, older_not_shown: 50)
 
-      expect(truncated).to include("Older records not shown: 50")
+      expect(truncated).to include("Older alerts, maintenance records and daily summaries not shown: 50")
     end
   end
 

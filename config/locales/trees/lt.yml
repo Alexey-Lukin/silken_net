@@ -16,7 +16,7 @@ lt:
         one: "%{count} įvykis"
         other: "%{count} įvykių"
       heading: Skaitmeninė kronika
-      older_not_shown: 'Senesnių įrašų nerodoma: %{count}'
+      older_not_shown: 'Senesnių įspėjimų, priežiūros įrašų ir dienos ataskaitų nerodoma: %{count}'
       templates:
         alert:
           fallback_description: Įjungtas įspėjimas

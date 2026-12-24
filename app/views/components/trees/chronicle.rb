@@ -19,8 +19,8 @@ module Trees
     # @param tree [Tree] дерево для відображення хроніки
     # @param entries [Array<TreeChronicleService::Entry>] записи хроніки (pre-loaded)
     # @param pagy [Pagy] пагінація
-    # @param older_not_shown [Integer] скільки старіших записів лишилось за стелями джерел; без дефолту — забута
-    #   проводка читалась би «показано все» [UI.4]
+    # @param older_not_shown [Integer] скільки старіших рядків джерел лишилось за їхніми стелями — рядків, не подій
+    #   (закрита тривога дає дві), тож напис називає одиницю; без дефолту — забута проводка читалась би «показано все» [UI.4]
     def initialize(tree:, entries:, pagy:, older_not_shown:)
       @tree = tree
       @entries = entries
