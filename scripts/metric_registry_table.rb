@@ -37,6 +37,7 @@ DOC = ROOT.join("docs/06_03_Prometheus_Observability.md")
 SECTIONS = { counter: "Counters", gauge: "Gauges", histogram: "Histograms" }.freeze
 HEADER = "| Metric | Ярус | Labels | Призначення |\n|---|---|---|---|\n"
 COLUMNS = 4
+CELL_BORDER = /(?<!\\)\|/ # `\|` у прозі — літера, а не межа комірки
 
 require_relative "../config/initializers/prometheus" unless defined?(SilkenNet::Metrics::REGISTRY)
 
@@ -69,7 +70,7 @@ end
 # `Labels | Призначення` як прозу, і другий прогін ЗАДВОЮВАВ колонку `Labels`.
 def existing_prose(doc)
   metric_rows(doc).to_h do |line|
-    [ line[/`(silkennet_[a-z0-9_]+)`/, 1], line.chomp.split("|", -1)[-2].to_s.strip ]
+    [ line[/`(silkennet_[a-z0-9_]+)`/, 1], line.chomp.split(CELL_BORDER, -1)[-2].to_s.strip ]
   end
 end
 
@@ -96,13 +97,14 @@ SECTIONS.each do |kind, label|
   end.join("\n")
 
   old_block = table_block(rebuilt, label)
-  rebuilt = rebuilt.sub(old_block, "#{HEADER}#{body}\n")
+  # Блоком, а не рядком: у рядку заміни бекслеш прози читався б як посилання на групу.
+  rebuilt = rebuilt.sub(old_block) { "#{HEADER}#{body}\n" }
 end
 
 # ⛔ Гард ідемпотентності: кожен рядок КАНОНІЧНИХ таблиць мусить мати рівно чотири
 # колонки. Без нього неідемпотентний екстрактор тихо доростає стовпчик за прогін, а
 # жоден гейт цього не бачить — вони судять першу колонку й другу.
-bad = metric_rows(rebuilt).reject { |l| l.chomp.split("|", -1).size == COLUMNS + 2 }
+bad = metric_rows(rebuilt).reject { |l| l.chomp.split(CELL_BORDER, -1).size == COLUMNS + 2 }
 raise "рядок не з #{COLUMNS} колонок (екстрактор зʼїхав):\n#{bad.first(3).join}" unless bad.empty?
 
 # ⛔ Гард ЗБЕРЕЖЕННЯ ПРОЗИ: кожен рядок, що НЕ є рядком канонічної таблиці, мусить
