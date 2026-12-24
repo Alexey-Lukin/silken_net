@@ -6,7 +6,8 @@
  * валідне; пара в одному dw; явний слот (пропуск не зсуває міток); розриви → якір;
  * кільце губить НАЙСТАРІШЕ; монтування після скиду; 180 діб на 18 сторінках без втрат;
  * заголовок сторінки з CRC-8 — напівстерта сторінка не монтується й не йде в дамп, брудна після
- * стирання — мертва, серія мертвих стирань не обертає 8-бітний seq;
+ * стирання — мертва, серія мертвих сторінок не обертає 8-бітний seq;
+ * одне хибне читання не міняє нічого, а мертва комірка не коштує жодного виміру;
  * якір BOOT лягає з першою парою старту, і петля скидів, коротша за каденс, Flash не торкається;
  * консоль (logger_console.h): виставлення часу судить перечитування, дамп = стан + записи.
  *
@@ -66,6 +67,7 @@ typedef struct {
     int      evictions;         /* стирань (і обірваних) сторінки з чинним заголовком — кільце губить найстаріше */
     int      fail_program_at;   /* -1 = ніколи; інакше відмова, починаючи з цього номера програмування */
     int      fail_program_n;    /* скільки програмувань поспіль відмовляють (за замовчуванням 1) */
+    int      fail_lands;        /* 1 = відмова бреше: dw ліг, а сказано «ні» */
     int      fail_erase_page;   /* -1 = ніколи */
     uint32_t fail_erase_mask;   /* біт p = відмовляє стирання сторінки p */
     int      dirty_erase_page;  /* -1 = ніколи; інакше стирання «вдається», але лишає нестертий dw */
@@ -78,6 +80,9 @@ typedef struct {
     uint64_t misread_as;
     uint32_t misread_every;     /* 0 = одне на прогін; інакше бреше раз на стільки читань, але не двічі на одному dw */
     uint32_t misread_x;         /* стан власного генератора: історія подій від брехні не залежить */
+    int      dead[MAX_PG];      /* dw сторінки, що не береться ніколи, хоч скільки її стирай; -1 = немає */
+    int      dead_n;            /* скільки їх поспіль від нього */
+    int      dead_how;          /* біт 0: мікросхема каже «ок» · біт 1: після спроби dw нечитабельний, а не стертий */
 } Mock;
 
 static Mock M;
@@ -90,6 +95,8 @@ static void mock_init(void)
     M.programs = 0; M.evictions = 0; M.fail_program_at = -1; M.fail_program_n = 1; M.fail_erase_page = -1; M.reprogram_errors = 0;
     M.fail_erase_mask = 0; M.dirty_erase_page = -1; M.pg = PG_DWS; M.die_in = -1; M.die_how = 0;
     M.reads = 0; M.misread_at = -1; M.misread_as = LOGJ_UNREADABLE_DW; M.misread_every = 0; M.misread_x = 1;
+    for (int p = 0; p < (int)MAX_PG; p++) M.dead[p] = -1;
+    M.dead_how = 0; M.dead_n = 1; M.fail_lands = 0;
 }
 static int m_dies(void) { return M.die_in >= 0 && M.die_in-- == 0; }
 static uint64_t m_read(void *io, uint32_t off)
@@ -108,13 +115,21 @@ static int m_program(void *io, uint32_t off, uint64_t v)
     uint64_t *cell = &M.mem[dw / M.pg][dw % M.pg];
     int n = M.programs++;
     if (*cell != UINT64_MAX) { M.reprogram_errors++; return 0; }
+    const int spot = M.dead[dw / M.pg], at = (int)(dw % M.pg);
+    if (spot >= 0 && at >= spot && at < spot + M.dead_n) {
+        if (M.dead_how & 2) *cell = LOGJ_UNREADABLE_DW;
+        if (m_dies()) longjmp(DIE, 1);
+        return M.dead_how & 1;
+    }
     if (m_dies()) {                                    /* порваний dw: ще стертий · ліг цілим · ECCD → 0 */
         if (M.die_how % 3u == 1u) *cell = v;
         if (M.die_how % 3u == 2u) *cell = LOGJ_UNREADABLE_DW;
         longjmp(DIE, 1);
     }
-    if (M.fail_program_at >= 0 && n >= M.fail_program_at && n < M.fail_program_at + M.fail_program_n)
-        return 0;                                      /* dw лишився стертим */
+    if (M.fail_program_at >= 0 && n >= M.fail_program_at && n < M.fail_program_at + M.fail_program_n) {
+        if (M.fail_lands) *cell = v;
+        return 0;                                      /* без fail_lands dw лишився стертим */
+    }
     *cell = v;
     return 1;
 }
@@ -349,25 +364,59 @@ TEST(test_mount_recovers_last_slot_so_replay_is_a_gap)
     ASSERT_EQ(D.anchors, 3);
 }
 
-TEST(test_mount_skips_hole_left_by_failed_program)
+/* Dw, що не взяв запису, пари не коштує: вона лягає в наступний, а монтування дірку переступає. */
+TEST(test_failed_program_moves_the_pair_on_and_mount_skips_the_hole)
 {
     mock_init();
     LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
     LogJ_Anchor(&j, T0, 1, LOGJ_REASON_BOOT, 1);
     LogJ_Record(&j, T0, 1, 0);
     M.fail_program_at = M.programs;                           /* наступне програмування — відмова */
-    ASSERT_EQ(LogJ_Record(&j, T0 + CAD_S, 2, 0), 0);
+    ASSERT_TRUE(LogJ_Record(&j, T0 + CAD_S, 2, 0));
     ASSERT_EQ(j.write_fail, 1);
     LogJ_Record(&j, T0 + 2 * CAD_S, 3, 0);
     LogJ_Record(&j, T0 + 3 * CAD_S, 4, 0);
     ASSERT_EQ(M.mem[0][2], UINT64_MAX);                       /* дірка */
     LogJ k; LogJ_Mount(&k, &OPS, NULL, PG_DWS, 4, CAD);
-    ASSERT_EQ(k.widx, 4);                                     /* за останнім непорожнім, не на дірці */
+    ASSERT_EQ(k.widx, 5);                                     /* за останнім непорожнім, не на дірці */
     LogJ_Anchor(&k, T0 + 5 * CAD_S, 1, LOGJ_REASON_BOOT, 1);
     ASSERT_EQ(M.reprogram_errors, 0);
     dump(&k);
-    ASSERT_EQ(D.n, 2);
-    ASSERT_EQ(D.t[0], T0 + 2 * CAD_S); ASSERT_EQ(D.r[1], 4);
+    ASSERT_EQ(D.n, 4);
+    for (int i = 0; i < 4; i++) { ASSERT_EQ(D.t[i], T0 + (uint32_t)i * CAD_S); ASSERT_EQ(D.r[i], i + 1); }
+}
+
+/* Мікросхема сказала «ні», а запис ліг: повторений, він дав би дві пари з однією міткою, а заголовок — обійдену сторінку. */
+TEST(test_a_write_that_landed_despite_a_refusal_is_not_repeated)
+{
+    mock_init();
+    LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
+    M.fail_program_at = 0; M.fail_program_n = 1000000; M.fail_lands = 1;
+    LogJ_Arm_Boot(&j, 1, 1);
+    const uint32_t n = PG_DWS * 2u + 100u;                    /* дві сторінки */
+    for (uint32_t i = 0; i < n; i++) ASSERT_TRUE(LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0));
+    dump(&j);
+    ASSERT_EQ(D.n, (int)n);
+    ASSERT_TRUE(has_run(0, n));
+    ASSERT_EQ(j.cur, 1); ASSERT_EQ(j.write_fail, 0);
+}
+
+/* Програмування не діє кілька годин і вертається само: гинуть виміри тих годин, а сторінка й сусідня з нею — ні. Повторам
+ * тому є межа: без неї перша ж пара перебрала б усі вільні dw, і кільце стерло б найстарішу сторінку завчасно. */
+TEST(test_a_program_outage_costs_its_hours_not_the_page)
+{
+    mock_init();
+    LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
+    LogJ_Arm_Boot(&j, 1, 1);
+    uint32_t i = 0;
+    for (; i < 40u; i++) LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
+    M.fail_program_at = M.programs; M.fail_program_n = 1000000;
+    for (; i < 52u; i++) LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
+    M.fail_program_at = -1;
+    for (; i < 90u; i++) LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
+    ASSERT_EQ(j.cur, 0); ASSERT_EQ(M.erases[1], 0);
+    dump(&j);
+    ASSERT_TRUE(has_run(0, 40)); ASSERT_TRUE(has_run(52, 90));
 }
 
 /* [FW.70] Скид посеред програмування лишає dw, що на WL читається з ECC double error і NMI;
@@ -562,7 +611,9 @@ TEST(test_sensor_failure_is_an_NA_row)
     ASSERT_EQ(D.r[1], 5);
 }
 
-TEST(test_header_program_failure_pauses_then_resumes_by_itself)
+/* Три відмови поспіль — заголовок двічі й останній dw тієї ж сторінки — це вже не комірка, а програмування: пауза. */
+#define NOTHING_TAKES 3
+TEST(test_program_failure_pauses_then_resumes_by_itself)
 {
     mock_init();
     LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
@@ -570,9 +621,9 @@ TEST(test_header_program_failure_pauses_then_resumes_by_itself)
     int n = (int)(PG_DWS - 2u) * 2;                           /* сторінка 0 рівно повна */
     for (int i = 0; i < n; i++) LogJ_Record(&j, T0 + (uint32_t)i * CAD_S, (uint16_t)i, 0);
     LogJ_Record(&j, T0 + (uint32_t)n * CAD_S, (uint16_t)n, 0);
-    M.fail_program_at = M.programs;                           /* заголовок сторінки 1 — відмова */
+    M.fail_program_at = M.programs; M.fail_program_n = NOTHING_TAKES;   /* відкрити сторінку 1 нічим */
     LogJ_Record(&j, T0 + (uint32_t)(n + 1) * CAD_S, (uint16_t)(n + 1), 0);
-    ASSERT_EQ(j.write_fail, 1);
+    ASSERT_EQ(j.write_fail, NOTHING_TAKES);
     ASSERT_TRUE(LogJ_Holding(&j));                            /* пауза видна, не мімікрує під тишу */
     for (int i = n + 2; i < n + 5; i++) LogJ_Record(&j, T0 + (uint32_t)i * CAD_S, (uint16_t)i, 0);
     ASSERT_TRUE(!LogJ_Holding(&j));
@@ -654,7 +705,7 @@ TEST(test_persistent_program_failure_backs_off_and_recovers_without_reset)
     M.fail_program_at = M.programs; M.fail_program_n = 1000000; /* глю зламано: програмування — ніколи */
     for (int e = i + 4 * 48; i < e; i++) LogJ_Record(&j, T0 + (uint32_t)i * CAD_S, (uint16_t)i, 0);
     int e1 = 0; for (unsigned p = 0; p < 18; p++) e1 += M.erases[p];
-    ASSERT_TRUE(e1 - e0 <= 9);                                /* ≈ 6 першої доби, далі одна на добу */
+    ASSERT_TRUE(e1 - e0 <= 18);                               /* ≈ 12 першої доби, далі дві на добу */
     ASSERT_EQ(M.erases[10], e1 - e0);                         /* і всі — тієї самої сторінки */
     ASSERT_TRUE(LogJ_Holding(&j));
     M.fail_program_at = -1;                                   /* відмова минула — скиду немає */
@@ -732,6 +783,67 @@ TEST(test_mount_picks_newest_across_seq_wrap)
     for (int q = 1; q < D.n; q++) ASSERT_EQ(D.t[q], D.t[q - 1] + CAD_S);
     ASSERT_EQ(D.r[0], (int)(PG_DWS - 2u) * 2);                /* найстаріша вціліла — сторінка 1 */
     ASSERT_EQ(D.r[D.n - 1], n - 1);
+}
+
+/* Комірка, що не береться ніколи, — будь-де в кільці, хоч мікросхема відмовляє, хоч каже «ок»: у тілі сторінки вона не
+ * коштує жодного виміру, на місці заголовка — самої сторінки, і кільце коротше на неї. */
+TEST(test_a_dead_cell_costs_no_measurement_wherever_it_sits)
+{
+    enum { DWS = 8, PAGES = 4, N = 400 };
+    for (int c = 0; c < PAGES * DWS; c++)
+        for (int how = 0; how < 4; how++)
+            for (uint32_t life = 50; life <= N; life += N - 50) {      /* зі скидами й без */
+                mock_init();
+                M.pg = DWS; M.dead[c / DWS] = c % DWS; M.dead_how = how;
+                LogJ j;
+                for (uint32_t i = 0; i < N; i++) {
+                    if (i % life == 0u) { LogJ_Mount(&j, &OPS, NULL, DWS, PAGES, CAD); LogJ_Arm_Boot(&j, 4, 1); }
+                    LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
+                }
+                LogJ_Mount(&j, &OPS, NULL, DWS, PAGES, CAD);
+                dump(&j);
+                /* повні сторінки, крім відкритої; на них — щонайбільше один якір старту й мертвий dw */
+                const uint32_t kept = 2u * ((c % DWS ? 3u : 2u) * (DWS - 1u) - 1u - (c % DWS != 0));
+                if (!has_run(N - kept, N)) printf(" [комірка %d, рід %d, життя %u: останній вимір %d із %d]", c, how, (unsigned)life, D.n ? D.r[D.n - 1] : -1, N - 1);
+                ASSERT_TRUE(has_run(N - kept, N));
+                ASSERT_EQ(M.reprogram_errors, 0);
+            }
+}
+
+/* Обійдена сторінка видна в дампі: номер `#P` перестрибує, а час рядків тече далі — ні сміття, ні нової епохи. */
+TEST(test_a_skipped_page_shows_as_a_jump_of_the_page_number)
+{
+    mock_init();
+    M.dead[2] = 0; M.dead_n = 32;                                      /* увесь рядок матриці — 32 dw (RM0461 §3.3.8) */
+    LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 5, CAD);
+    LogJ_Anchor(&j, T0, 1, LOGJ_REASON_BOOT, 1);
+    const uint32_t n = 3u * (PG_DWS - 1u) * 2u - 2u;                   /* сторінки 0 · 1 · 3 рівно повні */
+    for (uint32_t i = 0; i < n; i++) ASSERT_TRUE(LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0));
+    dump(&j);
+    ASSERT_EQ(D.n, (int)n);
+    ASSERT_TRUE(has_run(0, n));
+    ASSERT_EQ(D.corrupt, 0);
+    LogJIter it; LogJRec r; int page[4], pages = 0;
+    LogJ_Iter_Begin(&it, &j);
+    while (LogJ_Iter_Next(&it, &r)) if (r.kind == LOGJ_REC_ANCHOR && r.type == LOGJ_TYPE_PAGE && pages < 4) page[pages++] = r.tag;
+    ASSERT_EQ(pages, 3);
+    ASSERT_EQ(page[0], 0); ASSERT_EQ(page[1], 1); ASSERT_EQ(page[2], 3);
+}
+
+/* Одна відмова заголовка — ще не мертва комірка: сторінку стирають і пробують удруге, і кільця вона не вкорочує. */
+TEST(test_header_refused_once_costs_nothing)
+{
+    mock_init();
+    LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
+    LogJ_Anchor(&j, T0, 1, LOGJ_REASON_BOOT, 1);
+    const uint32_t n = (PG_DWS - 2u) * 2u;                             /* сторінка 0 рівно повна */
+    for (uint32_t i = 0; i < n + 1u; i++) LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
+    M.fail_program_at = M.programs;
+    ASSERT_TRUE(LogJ_Record(&j, T0 + (n + 1u) * CAD_S, (uint16_t)(n + 1u), 0));
+    ASSERT_EQ(j.cur, 1); ASSERT_EQ(j.seq, 1);
+    dump(&j);
+    ASSERT_TRUE(has_run(0, n + 2u));
+    ASSERT_EQ(M.reprogram_errors, 0);
 }
 
 /* Заголовок сторінки несе CRC-8: будь-яка зміна 1–3 біт — уже не заголовок (повний перебір,
@@ -976,6 +1088,25 @@ TEST(test_dead_erase_streak_never_erases_the_head)
     ASSERT_TRUE(D.n >= (int)(PG_DWS - 2u) * 2);
 }
 
+/* Те саме, коли сторінки навколо голови стираються, а заголовка не беруть: кожна з них теж рахується мертвою, інакше серія
+ * дійшла б до голови й стерла найновіше. */
+TEST(test_dead_headers_all_around_never_erase_the_head)
+{
+    mock_init();
+    M.dead[1] = M.dead[3] = 0; M.fail_erase_page = 2;
+    LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
+    LogJ_Anchor(&j, T0, 1, LOGJ_REASON_BOOT, 1);
+    uint32_t i = 0;
+    for (; j.widx < PG_DWS; i++) LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
+    const uint32_t full = i;
+    for (int c = 0; c < 100; c++, i++) LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
+    ASSERT_EQ(M.erases[0], 1);
+    ASSERT_TRUE(LogJ_Holding(&j));
+    LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
+    dump(&j);
+    ASSERT_TRUE(has_run(0, full));
+}
+
 /* Серія мертвих стирань скидається вдалим відкриттям: інакше дві короткі серії в різні дні
  * склались би в «мертві всі, крім голови», і журнал став би на паузу при живій наступній сторінці. */
 TEST(test_dead_run_resets_after_a_successful_open)
@@ -1010,7 +1141,7 @@ TEST(test_header_failure_mid_streak_still_rewinds_to_the_head)
     for (; j.widx < PG_DWS; i++) LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
     int e0 = M.erases[0];
     M.fail_erase_mask = 1u << 1;                              /* сторінка 1 мертва */
-    M.fail_program_at = M.programs;                           /* заголовок сторінки 2 не ляже */
+    M.fail_program_at = M.programs; M.fail_program_n = NOTHING_TAKES;   /* сторінку 2 відкрити нічим */
     for (int c = 0; c < 6 && !LogJ_Holding(&j); c++, i++) LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
     ASSERT_TRUE(LogJ_Holding(&j));
     ASSERT_EQ(j.cur, 1);                                      /* повернуто на мертву, не на голову */
@@ -1135,7 +1266,7 @@ TEST(test_header_failure_on_last_attempt_leaves_page_closed)
     int n = (int)(PG_DWS - 2u) * 2;
     for (int i = 0; i < n + 1; i++) LogJ_Record(&j, T0 + (uint32_t)i * CAD_S, (uint16_t)i, 0);
     M.fail_erase_page = 1;
-    M.fail_program_at = M.programs;                           /* перше програмування — заголовок сторінки 2 */
+    M.fail_program_at = M.programs; M.fail_program_n = NOTHING_TAKES;   /* і сторінку 2 відкрити нічим */
     ASSERT_EQ(LogJ_Record(&j, T0 + (uint32_t)(n + 1) * CAD_S, (uint16_t)(n + 1), 0), 0);
     ASSERT_EQ(j.open, 0);
     M.fail_erase_page = -1;
@@ -1312,15 +1443,15 @@ TEST(test_boot_anchor_gets_one_attempt_and_never_lands_late)
     mock_init();
     LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
     LogJ_Arm_Boot(&j, 3, 0);
-    M.fail_program_at = 0;                                /* перший заголовок не ляже → пауза */
+    M.fail_program_at = 0; M.fail_program_n = NOTHING_TAKES;   /* сторінки 0 відкрити нічим → пауза */
     ASSERT_EQ(LogJ_Record(&j, T0, 0, 0), 1);              /* половина A чекає разом із якорем */
     ASSERT_EQ(j.boot_pend, 1);
     ASSERT_EQ(M.erases[0], 0);
     ASSERT_EQ(LogJ_Record(&j, T0 + CAD_S, 1, 0), 0);
     ASSERT_EQ(j.boot_pend, 0);
-    ASSERT_EQ(M.erases[0], 1);
+    ASSERT_EQ(M.erases[0], 2);
     ASSERT_EQ(LogJ_Record(&j, T0 + 2u * CAD_S, 2, 0), 0); /* пауза тримає: тієї ж сторінки не стирає */
-    ASSERT_EQ(M.erases[0], 1);
+    ASSERT_EQ(M.erases[0], 2);
     for (int i = 3; i < 7; i++) LogJ_Record(&j, T0 + (uint32_t)i * CAD_S, (uint16_t)i, 0);
     uint16_t tags[8]; uint8_t tv[8];
     int n = resume_tags(&j, tags, tv, 8);
@@ -1454,14 +1585,14 @@ TEST(test_console_status_reports_the_pause_after_a_program_failure)
 {
     mock_init();
     LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
-    M.fail_program_at = 0;
+    M.fail_program_at = 0; M.fail_program_n = NOTHING_TAKES;
     LogJ_Arm_Boot(&j, 1, 1);
     LogJ_Record(&j, T0 - CAD_S, 1, 0);                      /* половина A — у RAM, разом із якорем */
     LogJ_Record(&j, T0, 1, 0);
     ASSERT_TRUE(LogJ_Holding(&j));
     console_init(T0, 1, 0);
     feed(&j, "S\n");
-    ASSERT_STR(OUT, "#S,1764000000,1,1,0,255,0,1,1,0\n");
+    ASSERT_STR(OUT, "#S,1764000000,1,1,0,255,0,3,1,0\n");
 }
 
 TEST(test_console_on_unmounted_journal_still_sets_the_clock)
@@ -1663,15 +1794,17 @@ TEST(test_cycle_season_on_ticks_keeps_the_journal_grid_without_a_gap_anchor)
  * Оракул знає лише те, що подали в LogJ_Record, і питає два: (1) дамп не бреше — кожен рядок
  * є поданим виміром, у поданому порядку, мітка в межах каденс/4, а в сусідів під одним якорем — різна; (2) без відмов Flash загублено
  * тільки дозволене — половину пари, що жила в RAM на мить скиду (за смерті посеред запису — всю
- * пару), і найстаріше, що затерло кільце, а кільце при тому тримає n − 1 сторінку. */
+ * пару), і найстаріше, що затерло кільце, а кільце при тому тримає n − 1 сторінку. Хибні читання й мертві комірки до цього
+ * переліку не додають нічого, крім сторінки, чий заголовок не береться. */
 #define RH_MAX 200     /* температура — номер виміру за модулем 200: рядок NA теж упізнаваний */
 typedef struct { uint32_t t; uint16_t r; int8_t c; uint8_t may_lose; } RhRec;
 static RhRec RH[RH_MAX];
 static uint32_t RH_X;
 static uint32_t rh(uint32_t n) { RH_X ^= RH_X << 13; RH_X ^= RH_X >> 17; RH_X ^= RH_X << 5; return RH_X % n; }
 
-/* Біди історії: операції, що відмовляють, · читання, що бреше раз на два десятки. */
-enum { RH_FAILS = 1, RH_MISREADS = 2 };
+/* Біди історії: операції, що відмовляють, · читання, що бреше раз на два десятки, · мертві комірки — щонайбільше одна на
+ * сторінку, і на місці заголовка — одна на кільце (дві мертві сторінки поспіль коштують пари — logj_room). */
+enum { RH_FAILS = 1, RH_MISREADS = 2, RH_DEAD = 4 };
 
 /* 0 = історія чесна; інакше — номер рядка, де оракул спіймав брехню чи зайву втрату. */
 static int rh_story(uint32_t seed, int woes)
@@ -1685,7 +1818,13 @@ static int rh_story(uint32_t seed, int woes)
     const uint32_t drift = rh(3) ? 0u : 1u + rh(CAD_S / 8u);  /* кожне пробудження запізнюється ще */
     static LogJ j;                       /* static — переживають longjmp */
     static uint32_t t;
-    static int n, ev, boot;
+    static int n, ev, boot, headless;
+    headless = 0;
+    if (woes & RH_DEAD) {
+        M.dead_how = (int)rh(4);
+        for (uint8_t p = 0; p < pages; p++) if (rh(2)) M.dead[p] = 1 + (int)rh(M.pg - 1u);
+        if (rh(2)) { M.dead[rh(pages)] = 0; headless = 1; }
+    }
     t = CLK_2000 + 2u + rh(1000); n = 0; boot = 0;
     LogJ_Mount(&j, &OPS, NULL, (uint16_t)M.pg, pages, CAD);
     LogJ_Arm_Boot(&j, 1, 0);
@@ -1703,7 +1842,7 @@ static int rh_story(uint32_t seed, int woes)
         }
         if (n >= RH_MAX) break;          /* longjmp вертається всередину кроку, повз умову циклу */
         const uint32_t what = rh(100);
-        if (flash_fails && rh(12) == 0u) { M.fail_program_at = M.programs + (int)rh(4); M.fail_program_n = 1 + (int)rh(3); }
+        if (flash_fails && rh(12) == 0u) { M.fail_program_at = M.programs + (int)rh(4); M.fail_program_n = 1 + (int)rh(3); M.fail_lands = (int)rh(2); }
         if (flash_fails) M.fail_erase_mask = rh(8) ? 0u : 1u << rh(pages);
         if (flash_fails) M.dirty_erase_page = rh(6) ? -1 : (int)rh(pages);
         if (what < 8u) { boot = 2; t += 1u + rh(CAD_S); continue; }                    /* скид, годинник іде */
@@ -1748,7 +1887,7 @@ static int rh_story(uint32_t seed, int woes)
     if (!flash_fails && evicted) {
         int whole = 0;
         for (uint8_t p = 0; p < pages; p++) whole += logj_page_ok(M.mem[p][0]);
-        if (whole < pages - 1) return __LINE__;
+        if (whole < pages - 1 - headless) return __LINE__;
     }
     return 0;
 }
@@ -1766,6 +1905,9 @@ TEST(test_random_histories_never_lie_and_lose_only_what_they_may)
         const int same = !memcmp(honest, M.mem, sizeof honest);
         if (misled || !same) printf(" [насіння %u, хибні читання: рядок %d, Flash %s]", (unsigned)seed, misled, same ? "та сама" : "інша");
         ASSERT_TRUE(!misled && same);
+        const int worn = rh_story(seed, RH_DEAD | RH_MISREADS);
+        if (worn) printf(" [насіння %u, мертві комірки й хибні читання]", (unsigned)seed);
+        ASSERT_EQ(worn, 0);
     }
 }
 
@@ -2012,8 +2154,8 @@ static int pilot_season_fixture(const char *story)
     const int no_bme = !strcmp(story, "no-bme"), pot_na = !strcmp(story, "pot-na"), dead = !strcmp(story, "dead-month"),
               dog = !strcmp(story, "dog-loop"), wet = !strcmp(story, "wet-port"),
               cell = !strcmp(story, "dying-cell"), gnd = !strcmp(story, "gnd-open"),
-              dark = !strcmp(story, "two-outages"), stops = !strcmp(story, "quartz-stops");
-    if (!no_bme && !pot_na && !dead && !dog && !wet && !cell && !gnd && !dark && !stops && strcmp(story, "good") && strcmp(story, "quartz")) return 2;
+              dark = !strcmp(story, "two-outages"), stops = !strcmp(story, "quartz-stops"), worn = !strcmp(story, "dead-cell");
+    if (!no_bme && !pot_na && !dead && !dog && !wet && !cell && !gnd && !dark && !stops && !worn && strcmp(story, "good") && strcmp(story, "quartz")) return 2;
     if (stops || !strcmp(story, "quartz")) CLK_SOURCE = SILKEN_RTC_LSE;
     const uint32_t t0 = CLK_2000 + 120u;
     uint32_t t = t0, n = 0;
@@ -2021,6 +2163,7 @@ static int pilot_season_fixture(const char *story)
     LogJ j;
     LogCy c;
     mock_init();
+    if (worn) M.dead[2] = 0;                                   /* третя сторінка ніколи не візьме заголовка */
     (void)LogJ_Mount(&j, &OPS, NULL, PG_DWS, MAX_PG, CAD);
     LogJ_Arm_Boot(&j, 1u /* SILKEN_RESET_POWER_ON */, Silken_Wall_Is_Utc(t));
     for (size_t v = 0; v < sizeof VISIT / sizeof VISIT[0]; v++) {
@@ -2135,7 +2278,9 @@ int main(int argc, char **argv)
     RUN(test_ring_drops_oldest_keeps_newest);
     RUN(test_mount_after_reset_resumes_mid_page);
     RUN(test_mount_recovers_last_slot_so_replay_is_a_gap);
-    RUN(test_mount_skips_hole_left_by_failed_program);
+    RUN(test_failed_program_moves_the_pair_on_and_mount_skips_the_hole);
+    RUN(test_a_write_that_landed_despite_a_refusal_is_not_repeated);
+    RUN(test_a_program_outage_costs_its_hours_not_the_page);
     RUN(test_unreadable_dw_is_corrupt_in_dump_and_never_reprogrammed);
     RUN(test_unreadable_page_header_is_not_mounted_and_is_erased_before_reuse);
     RUN(test_one_misread_anywhere_changes_nothing);
@@ -2145,7 +2290,7 @@ int main(int argc, char **argv)
     RUN(test_format_lines);
     RUN(test_corrupt_dword_is_reported_not_swallowed);
     RUN(test_sensor_failure_is_an_NA_row);
-    RUN(test_header_program_failure_pauses_then_resumes_by_itself);
+    RUN(test_program_failure_pauses_then_resumes_by_itself);
     RUN(test_resume_program_failure_keeps_timestamps_true);
     RUN(test_resume_double_failure_closes_page_and_dates_stay_true);
     RUN(test_resume_failure_after_rotation_erases_nothing_more);
@@ -2155,6 +2300,9 @@ int main(int argc, char **argv)
     RUN(test_header_failure_on_last_attempt_leaves_page_closed);
     RUN(test_stale_page_after_erase_failure_is_not_dumped);
     RUN(test_mount_picks_newest_across_seq_wrap);
+    RUN(test_a_dead_cell_costs_no_measurement_wherever_it_sits);
+    RUN(test_a_skipped_page_shows_as_a_jump_of_the_page_number);
+    RUN(test_header_refused_once_costs_nothing);
     RUN(test_page_header_crc_catches_every_1_to_3_bit_change);
     RUN(test_torn_erase_header_is_not_a_page);
     RUN(test_torn_erase_that_passes_crc_never_hides_the_ring);
@@ -2162,6 +2310,7 @@ int main(int argc, char **argv)
     RUN(test_torn_dw_with_page_nibble_is_corrupt_not_an_anchor);
     RUN(test_erase_that_leaves_a_dirty_dw_is_a_dead_page);
     RUN(test_dead_erase_streak_never_erases_the_head);
+    RUN(test_dead_headers_all_around_never_erase_the_head);
     RUN(test_dead_run_resets_after_a_successful_open);
     RUN(test_header_failure_mid_streak_still_rewinds_to_the_head);
     RUN(test_empty_journal_streak_rewinds_and_opens_page_0);
