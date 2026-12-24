@@ -157,6 +157,20 @@ RSpec.describe Gateway, type: :model do
       expect(gateway.reload).to be_faulty
       expect(gateway.last_seen_at).to be_within(5.seconds).of(Time.current)
     end
+
+    # Кличуть і з транзакції рядка телеметрії, тож повернення має власний savepoint. Без нього рядок комітив би
+    # Королеву «в строю» з відкритою тривогою мовчання, а свіп її вже не закрив би: він шукає лише `faulty`.
+    it "takes the state back together with the alert when closing it fails inside the row's transaction" do
+      gateway = create(:gateway, state: :faulty, last_seen_at: 3.hours.ago)
+      alert = create(:ews_alert, cluster: gateway.cluster, tree: nil, alert_type: :queen_offline, message_params: { uid: gateway.uid })
+      allow_any_instance_of(EwsAlert).to receive(:resolve!).and_raise(ActiveRecord::RecordInvalid)
+
+      described_class.transaction { gateway.heard! }
+
+      expect(gateway.reload).to be_faulty
+      expect(alert.reload).to be_status_active
+      expect(gateway.last_seen_at).to be_within(5.seconds).of(Time.current)
+    end
   end
 
   describe "#online?" do
