@@ -119,14 +119,15 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
         case $verb in
           enable)        touch "$ANCHOR/enabled/$unit"; [ -z "$now" ] || touch "$ANCHOR/active/$unit" ;;
           disable)       rm -f "$ANCHOR/enabled/$unit"; [ -z "$now" ] || rm -f "$ANCHOR/active/$unit" ;;
-          start|restart) touch "$ANCHOR/active/$unit" ;;
+          start|restart) touch "$ANCHOR/active/$unit"; [ "$unit" != coap-daemon ] || echo "$PIN" > "$ANCHOR/container" ;;
           stop)          rm -f "$ANCHOR/active/$unit" ;;
           is-enabled)    [ -e "$ANCHOR/enabled/$unit" ] ;;
           is-active)     [ -e "$ANCHOR/active/$unit" ] ;;
         esac
       SH
     end
-    # docker, у якому є лише образи з файлу: стягнути нового він не може.
+    # docker, у якому є лише образи з файлу: стягнути нового він не може, а образ, на якому стоїть контейнер демона, `rmi` без
+    # `-f` не віддає — так робить і справжній (прогнано на 20.10.24 із Debian 12).
     let(:docker) do
       <<~'SH'
         #!/bin/sh
@@ -134,7 +135,12 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
         case $1 in
           image)  grep -qxF "$last" "$ANCHOR/images" ;;
           images) grep "^$last:" "$ANCHOR/images" ;;
-          rmi)    grep -vxF "$last" "$ANCHOR/images" > "$ANCHOR/left"; mv "$ANCHOR/left" "$ANCHOR/images" ;;
+          rmi)    shift; refused=0
+                  for image in "$@"; do
+                    if grep -qxF "$image" "$ANCHOR/container"; then refused=1; continue; fi
+                    grep -vxF "$image" "$ANCHOR/images" > "$ANCHOR/left"; mv "$ANCHOR/left" "$ANCHOR/images"
+                  done
+                  exit $refused ;;
         esac
       SH
     end
@@ -147,16 +153,17 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
     end
 
     # Анкер на час прикладу; блок дістає `shell`, а `reset` — це «піднялось увімкнене, тоді побіг стартовий скрипт».
-    def on_an_anchor(enabled:, coap_env:, images: [ pin ])
+    def on_an_anchor(enabled:, coap_env:, images: [ pin ], container: nil)
       Dir.mktmpdir do |dir|
         FileUtils.mkdir_p(%w[bin enabled active].map { |name| "#{dir}/#{name}" })
         { "systemctl" => systemctl, "docker" => docker, "logger" => "#!/bin/sh\n" }
           .each { |name, body| File.write("#{dir}/bin/#{name}", body, perm: 0o755) }
         File.write("#{dir}/coap.env", coap_env)
         File.write("#{dir}/images", images.join("\n"))
+        File.write("#{dir}/container", "#{container}\n")
         FileUtils.touch(enabled.map { |unit| "#{dir}/enabled/#{unit}" })
 
-        env = { "ANCHOR" => dir, "PATH" => "#{dir}/bin:#{ENV.fetch("PATH")}", "APP_HOST_IP" => "10.0.0.3" }
+        env = { "ANCHOR" => dir, "PIN" => pin, "PATH" => "#{dir}/bin:#{ENV.fetch("PATH")}", "APP_HOST_IP" => "10.0.0.3" }
         yield dir, ->(shell) { system(env, "bash", "-ec", shell, exception: true) }
       end
     end
@@ -192,10 +199,15 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
       end
     end
 
-    # Диск анкера 20 ГБ, образ — понад гігабайт, і прибирати попередні піни більше нема кому.
-    it "drops the image an earlier pin left behind, and nothing else" do
+    # Диск анкера 20 ГБ, образ — понад гігабайт, і прибирати попередні піни більше нема кому. Останній із них живе ще одне
+    # завантаження: чи піднявся демон на новому, скрипт не знає, а відкат не мусить чекати на реєстр.
+    it "drops the images of earlier pins, the last of them only a boot later, and nothing else" do
+      oldest, last = %w[0000000 0000001].map { |sha| pin.sub("0000002", sha) }
       others = [ pin, "busybox:1.37" ]
-      on_an_anchor(enabled: %w[coap-daemon], coap_env: "REDIS_URL=redis://filled\n", images: [ pin.sub("0002", "0001"), *others ]) do |dir, shell|
+      on_an_anchor(enabled: %w[coap-daemon], coap_env: "REDIS_URL=redis://filled\n", images: [ oldest, last, *others ], container: last) do |dir, shell|
+        intake_after_reset(dir, shell)
+        expect(File.readlines("#{dir}/images", chomp: true)).to eq([ last, *others ])
+
         intake_after_reset(dir, shell)
         expect(File.readlines("#{dir}/images", chomp: true)).to eq(others)
       end

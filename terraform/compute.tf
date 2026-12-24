@@ -371,12 +371,15 @@ SYSTEMD_DAEMON
       if docker image inspect ${var.coap_daemon_image} > /dev/null 2>&1; then
         systemctl stop coap-relay 2>/dev/null || true
         systemctl enable coap-daemon
-        systemctl restart coap-daemon
-        logger -t ingress-anchor "CoAP daemon (PRIMARY) started on :5683; socat fallback stopped"
-        # Образи попередніх пінів інакше лишаються на диску назавжди. ⛔ Поіменно, а не `prune --filter until=`:
-        # той судить дату ЗБІРКИ і зніс би щойно стягнутий старий образ, доки в нього немає контейнера.
+        # Образи попередніх пінів інакше лишаються на диску назавжди. 🔑 Саме ДО restart: на останньому з них
+        # ще стоїть контейнер демона, тож без `-f` docker його не віддасть, і він доживе до наступного
+        # завантаження. Чи піднявся демон на новому, скрипт не знає, а відкат не мусить чекати на реєстр.
+        # ⛔ Поіменно, а не `prune --filter until=`: той судить дату ЗБІРКИ і зніс би щойно стягнутий старий
+        # образ, доки в нього немає контейнера.
         docker images --format '{{.Repository}}:{{.Tag}}' ${split(":", var.coap_daemon_image)[0]} \
           | grep -vxF ${var.coap_daemon_image} | xargs -r docker rmi || true
+        systemctl restart coap-daemon
+        logger -t ingress-anchor "CoAP daemon (PRIMARY) started on :5683; socat fallback stopped"
       else
         logger -t ingress-anchor "CoAP daemon NOT started: image ${var.coap_daemon_image} ABSENT after pull (unpinned tag, or registry refused) — coap.env is filled, so this is the image, not the secrets"
         # Демон минулого піна systemd уже підняв; де його не було, порт бере релей — якщо є куди.
