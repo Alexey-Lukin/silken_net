@@ -79,8 +79,9 @@ self.addEventListener('activate', (event) => {
 // 3. ПЕРЕХОПЛЕННЯ ТРАФІКУ (The Zero-Lag Protocol)
 // =========================================================================
 self.addEventListener('fetch', (event) => {
-  // Ловимо тільки POST-запити до нашого API створення записів обслуговування
-  if (event.request.method === 'POST' && event.request.url.includes('/maintenance_records')) {
+  // Ловимо лише створення запису. Адреса — точна: підпис, перевірка, правка й видалення фото теж приходять
+  // POST-ом (справжній метод їде в `_method`), а виконатись самі через години вони не сміють.
+  if (event.request.method === 'POST' && new URL(event.request.url).pathname === '/maintenance_records') {
     event.respondWith(handleOfflinePost(event.request));
   }
   // Решту не чіпаємо СВІДОМО: власного кешу цей worker не веде, тож будь-яка
@@ -207,6 +208,10 @@ async function flushQueue() {
         await deleteFromQueue(item.id);
         notifyClients("Офлайн-дані успішно завантажені в Матрицю.");
       }
+      // ⚠️ ОБОВʼЯЗОК ДО РЕЄСТРАЦІЇ [UI.18]: відмови (4xx) тут не бачить ніхто — рядок лежить у черзі
+      // назавжди, подія синхронізації вважається успішною, сторінка мовчить. А після нового входу
+      // відмова певна: у черзі їде старий `X-CSRF-Token`. Відмову позначити й показати, токен брати
+      // свіжий, чергу привʼязати до людини.
     } catch (err) {
       console.error('🛑 [Sync Error] Королева недоступна. Повтор пізніше.', err);
       throw err; // Прокидаємо помилку, щоб Service Worker спробував ще раз
