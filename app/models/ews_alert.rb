@@ -722,7 +722,7 @@ class EwsAlert < ApplicationRecord
     org = cluster&.organization
     return if org.nil?
 
-    Rails.cache.delete(org.alert_count_cache_key)
+    org.expire_unresolved_alert_count
   end
 
   # Окреме імʼя, а не `if:` на спільному методі — див. коментар біля декларацій:

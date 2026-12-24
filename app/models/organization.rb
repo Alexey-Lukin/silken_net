@@ -82,6 +82,18 @@ class Organization < ApplicationRecord
     end
   end
 
+  # [UI.11] Число для бейджа тривог, що стоїть на кожній сторінці. Строку кеш не має — живе, доки число чинне. Гасить його
+  # нове ПОКОЛІННЯ ключа, а не `delete`: сторінка, що порахувала до нової тривоги, а записала після неї, кладе застаріле
+  # число під мертвий ключ. Тому покоління читають ДО підрахунку.
+  def cached_unresolved_alert_count
+    generation = Rails.cache.fetch(alert_count_generation_key) { SecureRandom.hex(8) }
+    Rails.cache.fetch("#{alert_count_generation_key}/#{generation}") { ews_alerts.unresolved.count }
+  end
+
+  def expire_unresolved_alert_count
+    Rails.cache.write(alert_count_generation_key, SecureRandom.hex(8))
+  end
+
   # ⊕ [DOC-T.131 · W1] Дім ключа кешу прогнозу емісії Оракула (і його інвалідатор) знято разом
   # із прогнозом — урок «скоупінг має ТРИ половини: запит, ключ і ті, хто ключ скидає»
   # (`00_07` SEC.25) живе в backend-гочі #18.
@@ -111,13 +123,6 @@ class Organization < ApplicationRecord
   # Наслідок, названий чесно: після bump'а відкритий дашборд перестає діставати
   # живі вузли мапи мовчки, до наступної навігації. Відкликання це не послаблює
   # (стара адреса мертва для продюсерів однаково) — страждає лише живість.
-  # [UI.11] Дім ключа кешу бейджа тривог — ОДИН, бо його читає сайдбар
-  # (`BaseController#ews_alert_count_cached`), а гасить модель
-  # (`EwsAlert#bust_org_alert_count_cache`). Два рукописні рядки розійшлися б
-  # мовчки: бейдж просто лишався б застарілим, і жоден гейт цього не бачить —
-  # застарілий кеш не є помилкою.
-  def alert_count_cache_key = "ews_alert_count_unresolved/org/#{id}"
-
   TOMBSTONE_KINDS = %i[telemetry alerts].freeze
 
   # [SEC.25 Ф3] Відкликати всі раніше видані імена стрімів організації.
@@ -193,4 +198,8 @@ class Organization < ApplicationRecord
   def health_score
     health_coverage.average&.round(2)
   end
+
+  private
+
+  def alert_count_generation_key = "unresolved_alert_count/org/#{id}"
 end

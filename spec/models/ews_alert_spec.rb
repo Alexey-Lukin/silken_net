@@ -409,14 +409,13 @@ RSpec.describe EwsAlert, type: :model do
       # Колбеки біжать у порядку оголошення, а відмова Redis обриває решту ланцюга — тож гасіння кешу
       # бейджа (Solid Cache, без TTL) оголошено ДО постановки.
       it "still busts the organization badge cache when Redis refuses the enqueue" do
-        cluster = create(:cluster) # збережений: ключ кешу несе id організації
+        cluster = create(:cluster)
         alert = build(:ews_alert, :fire, cluster: cluster)
-        key = cluster.organization.alert_count_cache_key
-        Rails.cache.write(key, 7)
+        expect(cluster.organization.cached_unresolved_alert_count).to eq(0) # прогріває кеш
         allow(AlertNotificationWorker).to receive(:perform_async).and_raise(RedisClient::CannotConnectError)
 
         expect { alert.save! }.to raise_error(RedisClient::CannotConnectError)
-        expect(Rails.cache.read(key)).to be_nil
+        expect(cluster.organization.cached_unresolved_alert_count).to eq(1)
       end
 
       it "defaults to true in the database, so a row written past the callbacks stays visible to the sweep" do
