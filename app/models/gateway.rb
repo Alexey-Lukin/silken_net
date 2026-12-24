@@ -129,6 +129,10 @@ class Gateway < ApplicationRecord
   # IP адреса модему SIM7070G (Starlink/LTE)
   validates :ip_address, format: { with: Resolv::AddressRegex }, allow_blank: true
 
+  # Переведену в новому кластері ще не чув ніхто, а міткою живості судять, чи чують КЛАСТЕР: з чужою глухий здавався б
+  # чутним, і повістку діставало б кожне його дерево. Доти, доки не озветься, вона тут — щойно поставлена.
+  before_update(if: :will_save_change_to_cluster_id?) { self.last_seen_at = nil }
+
   # --- СКОУПИ (The Watchers) ---
   # [ВИПРАВЛЕНО]: Індексоване обчислення порогу (make_interval замість string-concat).
   #
@@ -207,6 +211,15 @@ class Gateway < ApplicationRecord
     where("last_seen_at IS NULL OR last_seen_at < CURRENT_TIMESTAMP - make_interval(secs => ?)", liveness_window_now_s)
   }
 
+  # Королеви, чия мовчанка за базою ще триває: `faulty`, тривога відкрита або закрита людиною, але без повернення. Дві
+  # останні бувають і без першого — шлюз тим часом узяли на обслуговування, — а кінчає всі три те саме: ефір
+  # (`GatewayStalenessSweepWorker.return_to_service!`).
+  scope :declared_silent, -> {
+    told = EwsAlert.where(alert_type: EwsAlert::COMMS_SILENCE_TYPES)
+                   .where("ews_alerts.cluster_id = gateways.cluster_id AND ews_alerts.message_params ->> 'uid' = gateways.uid")
+    faulty.or(where(told.unresolved.or(told.closed_without_end("returned_at")).arel.exists))
+  }
+
   scope :ready_for_commands, -> { idle.online }
 
   # [ARCH.75 · ARCH.109] Королева прийшла по накази: свіжий poll із чинним HMAC під її KEYC (пише `CoapGate`). ⛔ Живості
@@ -249,6 +262,7 @@ class Gateway < ApplicationRecord
   # [ARCH.59 лік 2] `at:` — момент ПРИЙОМУ пакета інтейком (job-аргумент), не виконання джоби:
   # штамп часом виконання «оживляв» шлюз заднім числом на беклозі черги й сліпив dead-man switch.
   # Без мітки (bench/HIL) — «зараз». SQL монотонний (`GREATEST`), рядок у памʼяті — теж max.
+  # ⛔ Приймальний тракт кличе `heard!`: голий штамп зсуває «останній голос» кластера, від якого той рахує.
   def mark_seen!(new_ip: nil, voltage_mv: nil, at: nil)
     seen_at = at || Time.current
     # Повтор батча буває старший на години (`UplinkRetryPolicy`): його адреса й напруга свіжіших не затирають.
@@ -283,9 +297,22 @@ class Gateway < ApplicationRecord
   # «чути» — `online?`, та сама, що в скоупі свіпу (батч, що перележав вікно в черзі, не повертає).
   # Стан питаємо в БАЗИ: рядок у памʼяті старший за батч, і свіп міг оголосити її мовчазною, доки той розпаковувався.
   def heard!(new_ip: nil, at: nil)
+    end_closed_silences!(at || Time.current)
     mark_seen!(new_ip: new_ip, at: at)
-    GatewayStalenessSweepWorker.return_to_service!(self) if self.class.faulty.exists?(id)
+    GatewayStalenessSweepWorker.return_to_service!(self) if self.class.declared_silent.exists?(id)
   end
+
+  # Тривогу про мовчанку людина закрила, коли кластера вже не чув ніхто, — кінчає мовчанку перший голос по тому, чий би
+  # він не був: замінену Королеву чує наступниця. Без цього дні, коли слухати не було кому, лягали деревам у тишу, і
+  # перший же пульс наступниці розсилав повістки на весь кластер. Поруч чула сусідка — кінцем лишається закриття.
+  # ДО штампа, бо від нього «останній голос» уже інший: збій посередині поверне батч на повтор, і той допише.
+  def end_closed_silences!(voice)
+    last_voice = self.class.where(cluster_id: cluster_id).maximum(:last_seen_at)
+    deaf_since = last_voice + LIVENESS_WINDOW_S if last_voice
+    EwsAlert.where(cluster_id: cluster_id, alert_type: EwsAlert::COMMS_SILENCE_TYPES, resolved_at: deaf_since..voice)
+            .silence_ended!("cluster_heard_at", voice)
+  end
+  private :end_closed_silences!
 
   # [ARCH.115] Те саме вікно, що в скоупах `online`/`offline` — і спільна константа тут
   # несуча, а не охайність: предикат і скоуп відповідають на ОДНЕ питання, тож

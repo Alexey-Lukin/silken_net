@@ -43,13 +43,11 @@ RSpec.describe "Листи про мовчанку за добами", type: :wo
     letters - before
   end
 
+  def close_queen_alerts = EwsAlert.unresolved.alert_type_queen_offline.find_each { |alert| alert.resolve!(user: forester) }
+
   def silent_week(living, close_every_evening:)
     Array.new(7) do
-      day { living.each { |gateway, trees| flush(gateway, trees) } }.tap do
-        next unless close_every_evening
-
-        EwsAlert.unresolved.alert_type_queen_offline.find_each { |alert| alert.resolve!(user: forester) }
-      end
+      day { living.each { |gateway, trees| flush(gateway, trees) } }.tap { close_queen_alerts if close_every_evening }
     end
   end
 
@@ -79,6 +77,82 @@ RSpec.describe "Листи про мовчанку за добами", type: :wo
       end
 
       expect(returned).to eq(per_day)
+    end
+  end
+
+  # Кластер довго не чув ніхто, а тоді озвалась Королева. Перший флаш несе 50 записів із 200, тож решта дерев діставала
+  # повістки одним проходом — за час, коли слухати їх не було кому.
+  describe "глухий кластер знову чути" do
+    let(:summons) { EwsAlert.alert_type_field_audit }
+
+    # Королеви замовкли разом, тривоги про них людина закрила за дві години, і минула ще доба з лишком.
+    def fall_silent_and_close(queens)
+      fleet(queens).tap do
+        time_passes(80.minutes)
+        GatewayStalenessSweepWorker.new.perform
+        time_passes(40.minutes)
+        close_queen_alerts
+        2.times { day { nil } }
+      end
+    end
+
+    { "флашем" => 50, "самим пульсом" => 0 }.each do |first_word, trees_in_it|
+      it "на місці замовклої Королеви озвалась інша — #{first_word}" do
+        ((_dead, (stolen, *living)),) = fall_silent_and_close(1)
+        heir = create(:gateway, cluster: cluster, last_seen_at: nil)
+
+        flush(heir, living.first(trees_in_it))
+        TreeStalenessSweepWorker.new.perform
+        expect(summons.count).to eq(0)
+
+        # Сторож не осліп: за поріг від першого слова наступниці питає про вкрадене.
+        day(step: 1.hour) { flush(heir, living) }
+        expect(summons.sole.tree_id).to eq(stolen)
+      end
+    end
+
+    # Мітку живості переведена здобула деінде: тут її ще не чув ніхто, тож до першого її слова кластер глухий.
+    { "щойно" => 1.minute, "вчора" => 1.day }.each do |heard_there, ago|
+      it "на місце замовклої перевели Королеву, яку інший кластер чув #{heard_there}" do
+        ((_dead, living),) = fall_silent_and_close(1)
+        heir = create(:gateway, last_seen_at: ago.ago)
+        heir.update!(cluster: cluster)
+
+        TreeStalenessSweepWorker.new.perform
+        expect(summons.count).to eq(0)
+
+        flush(heir, living.first(50))
+        TreeStalenessSweepWorker.new.perform
+        expect(summons.count).to eq(0)
+      end
+    end
+
+    it "лежав увесь стек, і мовчанку свіп помітив уже на старті" do
+      ((gateway, (stolen, *living)),) = fleet(1)
+      time_passes(30.hours)
+      GatewayStalenessSweepWorker.new.perform
+
+      flush(gateway, living.first(50))
+      TreeStalenessSweepWorker.new.perform
+      expect(summons.count).to eq(0)
+
+      day(step: 1.hour) { flush(gateway, living) }
+      expect(summons.sole.tree_id).to eq(stolen)
+    end
+
+    # Голос першої кінчає глухоту кластера, але не мовчанку другої: її дерев та не чує.
+    it "дві Королеви повернулись нарізно, з різницею мало не в поріг" do
+      (first, her_trees), (second, trees_of_second) = fall_silent_and_close(2)
+      day(step: 1.hour) { |hour| flush(first, her_trees) if hour.positive? }
+
+      3.times do
+        flush(first, her_trees)
+        flush(second, trees_of_second.first(50))
+        TreeStalenessSweepWorker.new.perform
+        time_passes(1.hour)
+      end
+
+      expect(summons.count).to eq(0)
     end
   end
 

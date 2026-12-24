@@ -511,6 +511,49 @@ end
     end
   end
 
+  # Стан прошивки повторюється кожним кадром, доки її не замінять: закриту людиною тривогу вертав би наступний — листом
+  # на кожне дерево кластера, що відкотився.
+  describe "a firmware state whose alert a person has closed" do
+    let(:forester) { create(:user, :forester) }
+
+    def frame(**overrides)
+      instance_double(TelemetryLog, {
+        tree: tree, bio_status_vm_error?: false, firmware_report_reverted?: false, reset_fault?: false,
+        firmware_report_contract_id: 42, voltage_mv: 3500, temperature_c: 25, panic?: false, bio_status_stress?: false
+      }.merge(overrides))
+    end
+
+    { "firmware_reverted" => :firmware_report_reverted?, "firmware_fault" => :bio_status_vm_error? }.each do |key, flag|
+      it "keeps quiet about #{key} for a day, then reminds" do
+        alerts = tree.ews_alerts.where(message_key: key)
+        described_class.analyze_and_trigger!(frame(flag => true))
+        alerts.sole.resolve!(user: forester)
+
+        expect { described_class.analyze_and_trigger!(frame(flag => true)) }.not_to change(alerts, :count)
+
+        alerts.sole.update!(resolved_at: 25.hours.ago)
+        expect { described_class.analyze_and_trigger!(frame(flag => true)) }.to change(alerts, :count).by(1)
+      end
+    end
+
+    it "speaks at once about another version burned the same day" do
+      described_class.analyze_and_trigger!(frame(firmware_report_reverted?: true))
+      tree.ews_alerts.sole.resolve!(user: forester)
+
+      expect { described_class.analyze_and_trigger!(frame(firmware_report_reverted?: true, firmware_report_contract_id: 43)) }
+        .to change { tree.ews_alerts.status_active.count }.by(1)
+    end
+
+    it "says nothing about a neighbour's tree" do
+      described_class.analyze_and_trigger!(frame(firmware_report_reverted?: true))
+      tree.ews_alerts.sole.resolve!(user: forester)
+      neighbour = create(:tree, cluster: cluster, tree_family: family)
+
+      expect { described_class.analyze_and_trigger!(frame(tree: neighbour, firmware_report_reverted?: true)) }
+        .to change(neighbour.ews_alerts, :count).by(1)
+    end
+  end
+
   # 🔴 Дедуп міряє СТАН, а пожежа — подія: тривога, яку взяли й не закрили місяць тому, ковтала новий вогонь на тому ж
   # дереві — ні листа, ні сирени. Рядки справжні: чи вогонь новий, судять кадри з БД.
   describe "a new fire on a tree whose old fire alert is still open" do

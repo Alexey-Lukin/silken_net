@@ -84,9 +84,10 @@ class GatewayTelemetryWorker
         health_flags: stats[:flags]
       )
 
-      # mark_seen! без voltage: пульс v2 напруги не несе (нема ADC);
-      # latest_voltage_mv лишається nil до залізного тракту — чесність.
-      gateway.mark_seen!(new_ip: stats[:ip_address], at: received_at)
+      # Пульс стає в чергу раніше, ніж батч доходить до власного `heard!`, тож першим голосом буває саме він: голий
+      # штамп зсунув би «останній голос» кластера, і кінця закритій мовчанці вже не дописав би ніхто.
+      # Напруги пульс v2 не несе (нема ADC) — latest_voltage_mv лишається nil до залізного тракту.
+      gateway.heard!(new_ip: stats[:ip_address], at: received_at)
 
       # 3. АНАЛІЗ (The Diagnostic Lens)
       check_system_health(gateway, log, previous)
@@ -104,7 +105,7 @@ class GatewayTelemetryWorker
   private
 
   def check_system_health(gateway, log, previous)
-    close_recovered_uplink(gateway, log)
+    close_recovered(gateway, log)
 
     # Формуємо вердикт для патрульного
     message_key, message_params = health_message_key(gateway, log, previous)
@@ -120,7 +121,10 @@ class GatewayTelemetryWorker
     # канальні ключі (лічильник провалених flush-розмов до НАШОГО CoAP —
     # не розрізняє, чий бік упав) мусять їхати власним типом. Класифікація типу —
     # `EwsAlert` enum.
-    return if standing_alerts(gateway, message_key).exists?
+    # Решта причин — стани, тож по закритті людиною вони ще й чекають добу; ребут — подія, і другий укус пса за ту добу
+    # зник би мовчки.
+    told = message_key == "gateway_reset_fault" ? alerts_about(gateway, message_key).unresolved : told_about(gateway, message_key, log)
+    return if told.exists?
 
     EwsAlert.create!(
       cluster_id: gateway.cluster_id,
@@ -132,33 +136,39 @@ class GatewayTelemetryWorker
     # Notification відбувається через EwsAlert.after_create_commit :dispatch_notifications!
   end
 
-  # Машинне закриття — біля писача: тривогу про канал спростовує той самий лічильник, що її підняв. Без цього
-  # закритий інцидент стояв би критичним до рук людини й ковтав би наступний. `resolve!` без `user:` — gap-E.
-  def close_recovered_uplink(gateway, log)
-    return unless log.uplink_recovered? && log.newest?
+  # Машинне закриття — біля писача: стан спростовує той самий вимір, що підняв тривогу. Без цього закритий інцидент
+  # стояв би критичним до рук людини й ковтав би наступний. `resolve!` без `user:` — gap-E.
+  def close_recovered(gateway, log)
+    return unless log.newest?
 
-    standing_alerts(gateway, "gateway_uplink_degraded").find_each do |alert|
-      alert.resolve!(key: "gateway_uplink_recovered",
-                     params: { uid: gateway.uid, fail_count: log.failed_flushes_last_day,
-                               seen_at: log.created_at.utc.iso8601 })
+    if log.uplink_recovered?
+      close_standing(gateway, log, "gateway_uplink_degraded", "gateway_uplink_recovered", fail_count: log.failed_flushes_last_day)
+    end
+    close_standing(gateway, log, "gateway_weak_signal", "gateway_signal_recovered", csq: log.cellular_signal_csq) if log.signal_recovered?
+  end
+
+  def close_standing(gateway, log, message_key, resolution_key, **measured)
+    alerts_about(gateway, message_key).unresolved.find_each do |alert|
+      alert.resolve!(key: resolution_key, params: { uid: gateway.uid, seen_at: log.created_at.utc.iso8601, **measured })
     end
   end
 
   # Про провали цієї доби вже сказано: «Королеви не чути» (довгий обрив і Є цими провалами) або сама тривога про
-  # канал — відкрита чи закрита людиною. Без другої половини закриття вертало б її наступним пульсом, з листом
-  # щогодини. Закрите машиною не рахується: ті провали з доби вже вийшли, ці — нові.
+  # канал. Закрите машиною тут не рахується: ті провали з доби вже вийшли, ці — нові.
   def failures_already_told?(gateway, log)
-    since  = log.created_at - 1.day
     silent = EwsAlert.comms_silence_of(gateway)
-    uplink = alerts_about(gateway, "gateway_uplink_degraded")
 
-    silent.unresolved.or(silent.where(resolved_at: since..)).exists? ||
-      uplink.unresolved.or(uplink.where(resolved_at: since..).where.not(resolved_by: nil)).exists?
+    silent.unresolved.or(silent.where(resolved_at: (log.created_at - 1.day)..)).exists? ||
+      told_about(gateway, "gateway_uplink_degraded", log).exists?
   end
 
-  # Відкриті тривоги саме цієї Королеви з саме цієї причини.
-  def standing_alerts(gateway, message_key) = alerts_about(gateway, message_key).unresolved
+  # Що про цей стан уже сказано: тривога стоїть або її щойно закрила людина.
+  def told_about(gateway, message_key, log)
+    alerts = alerts_about(gateway, message_key)
+    alerts.unresolved.or(alerts.closed_by_person_lately(log.created_at))
+  end
 
+  # Тривоги саме цієї Королеви з саме цієї причини.
   def alerts_about(gateway, message_key)
     EwsAlert.where(cluster_id: gateway.cluster_id, message_key: message_key)
             .where("message_params ->> 'uid' = ?", gateway.uid)

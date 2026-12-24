@@ -92,14 +92,14 @@ class HeliumSosWorker
   # СУСІДНЬОЇ — два незалежні свідчення про два пристрої зливались в одне, і
   # мовчазно. Дзеркало того самого фіксу в `GatewayStalenessSweepWorker` (там же
   # й резолвер звужено симетрично — інакше повернення однієї Королеви гасить
-  # алерт іншої). ⚠️ `?` у `where("… ? …")` Rails бере за bind-плейсхолдер, тому
-  # JSONB-стрілка йде окремим рядком-умовою.
+  # алерт іншої).
   # cluster_id завжди present (Gateway#belongs_to :cluster обов'язковий).
+  # Кричить вона, доки uplink-у немає, тож тривогу, яку людина закрила, наступний крик вертає за добу, а не одразу; новий
+  # обрив — після того, як Королева озвалась, — паузи не має. Не озивалась ніколи — обрив той самий від першого крику.
   def create_sos_alert(gateway, sos, reported_at)
-    return if EwsAlert.unresolved.alert_type_queen_uplink_lost
-                      .where(cluster_id: gateway.cluster_id)
-                      .where("message_params ->> 'uid' = ?", gateway.uid)
-                      .exists?
+    alerts = EwsAlert.comms_silence_of(gateway).alert_type_queen_uplink_lost
+    this_silence = alerts.where(created_at: gateway.last_seen_at..)
+    return if alerts.unresolved.or(this_silence.closed_by_person_lately).exists?
 
     reason = ERROR_CODES.fetch(sos[:error_code], "code_#{sos[:error_code]}")
     EwsAlert.create!(

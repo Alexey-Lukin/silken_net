@@ -17,7 +17,7 @@
 #   1. offline + робочий стан → report_fault! + EwsAlert(queen_offline)
 #      (критичний: кластер осліп); `faulty`, що далі
 #      мовчить без тривоги, → нагадування.
-#   2. faulty + знову online → recover! + resolve відповідного алерту
+#   2. знову online → resolve відповідного алерту, а з faulty ще й recover!
 #      (симетрія: тиша скінчилась — лісник не їде дарма).
 #   3. attest-lapse спостереження: QATT-Королева (є ed25519 pubkey), батчі
 #      ходять (online), а підписи зникли > ATTEST_LAPSE_HOURS — можлива
@@ -45,9 +45,6 @@ class GatewayStalenessSweepWorker
   # а не обіцянка, що за нього вона встигне.
   OTA_STUCK_MARGIN = 24.hours
 
-  # [ARCH.54] Нагадування про Королеву, що далі мовчить, коли тривогу про неї закрито. Без паузи новий лист ішов би
-  # за пʼять хвилин після кожного закриття. ⚠️ Доба — вибір машини (2026-12-24), не присуд founder-а (`06_08 §1.3`).
-  OFFLINE_REMINDER_INTERVAL = 24.hours
   # Ключ каже, ЩО саме сталось: Королева мовчить — чи приходить по накази, а жоден її батч себе не довів (`unproven?`).
   # Другий у парі — нагадування: не «замовкла», а «триває далі, і про це вже ніщо не каже»; нової мовчанки воно не
   # починає, тож сторож дерев його не лічить (`TreeStalenessSweepWorker#queen_silences_since`).
@@ -56,6 +53,8 @@ class GatewayStalenessSweepWorker
     unproven: %w[queen_unproven queen_still_unproven]
   }.freeze
   REMINDER_MESSAGE_KEYS = SILENCE_KEYS.values.map(&:last).freeze
+
+  UNDELIVERABLE_MESSAGE = "🛑 [ARCH.75] Королева недосяжна (faulty) — наказ не буде доставлено"
 
   def perform
     flagged   = flag_silent_gateways
@@ -70,7 +69,7 @@ class GatewayStalenessSweepWorker
     # safety-кроків вище — пакування не сміє їх затримати.
     warmed    = rewarm_ota_packages
 
-    SilkenNet::Metrics::GATEWAYS_FAULTY.set(Gateway.faulty.count)
+    publish_state
     SilkenNet::Metrics::GATEWAY_ATTEST_LAPSED.set(lapsed)
 
     Rails.logger.info(
@@ -79,14 +78,32 @@ class GatewayStalenessSweepWorker
     )
   end
 
+  # Ґейдж P0 «кластер осліп» — ряд на кластер: скільки Королев `faulty`, якщо його не чує жодна, і нуль, якщо чує хоч
+  # одна. Числа на весь флот замало: стану списання в шлюзу немає (ARCH.76), тож замінена Королева тримала б правило
+  # запаленим, і наступна справжня смерть міняла б число, а не стан, — без нового виклику.
+  # Ряди, які процес уже тримає, теж пише: кластер, з якого шлюзи забрали, інакше застиг би сліпим.
+  # Нульовий приріст лише народжує ряд переходів: інакше його народжував би перший обрив, одразу одиницею, і `increase()`
+  # правила мерехтіння того обриву не бачив би. ⛔ Не `init_label_set` — той пише нуль поверх числа.
+  def publish_state
+    gauge = SilkenNet::Metrics::GATEWAYS_FAULTY
+    faulty = Gateway.faulty.where.not(cluster_id: Gateway.online.select(:cluster_id)).group(:cluster_id).count
+    held = gauge.values.keys.map { |labels| labels[:cluster_id].to_i }
+
+    (Gateway.distinct.pluck(:cluster_id) | held).each do |cluster_id|
+      labels = { cluster_id: cluster_id.to_s }
+      gauge.set(faulty.fetch(cluster_id, 0), labels: labels)
+      SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL.increment(by: 0, labels: labels)
+    end
+  end
+
   # [ARCH.75] Нога (2) для ОДНІЄЇ Королеви в мить доказу, що її чути (`Gateway#heard!`); прохід лишається
   # підстраховкою. `reload` несучий: після `mark_seen!` рядок у памʼяті несе власну мітку незбереженою, і
   # `recover!` записав би її повз `GREATEST` — позаду новішої. Savepoint — бо кличуть і з транзакції рядка
   # телеметрії; rescue — бо хворий рядок шлюзу не сміє коштувати батча.
   def self.return_to_service!(gateway)
     gateway.reload.with_lock(requires_new: true) do
-      if gateway.faulty? && gateway.online?
-        gateway.recover!
+      if gateway.online?
+        gateway.recover! if gateway.faulty?
         new.send(:resolve_comms_alerts, gateway)
       end
     end
@@ -125,7 +142,7 @@ class GatewayStalenessSweepWorker
   # maintenance (людина вже знає) і last_seen_at IS NULL (шлюз зареєстрований,
   # але ще ніколи не виходив в ефір — «мовчання ненародженого» ≠ деградація;
   # стеля позначена: field-інсталяція без першого зв'язку лишається невидимою
-  # до першого mark_seen!).
+  # до першого mark_seen!, і переведена в інший кластер — теж).
   def flag_silent_gateways
     count = 0
     Gateway.offline.where.not(last_seen_at: nil)
@@ -133,7 +150,7 @@ class GatewayStalenessSweepWorker
       next if awaiting_our_database?(gateway)
       next unless flag_silence!(gateway)
 
-      SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL.increment
+      SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL.increment(labels: { cluster_id: gateway.cluster_id.to_s })
       count += 1
     rescue ActiveRecord::ActiveRecordError, AASM::InvalidTransition => e
       # Rescue НА ЗАПИС (дзеркало ніг 4 і 5): одна Королева не сміє обірвати прохід для решти.
@@ -143,11 +160,12 @@ class GatewayStalenessSweepWorker
   end
 
   # Перехід і тривога — ОДНА транзакція, і судять вони рядок, ПЕРЕЧИТАНИЙ під замком: пачка `find_each` старіша за
-  # прохід, і Королева, чий батч доїхав посеред нього (`Gateway#heard!`), діставала хибний лист «мовчить».
+  # прохід, і Королева, чий батч доїхав посеред нього (`Gateway#heard!`), діставала хибний лист «мовчить». Мітка, що тим
+  # часом зникла, — переїзд в інший кластер.
   # true — лише на переході: лічильник рахує нові мовчанки, не проходи.
   def flag_silence!(gateway)
     gateway.with_lock do
-      silent = !gateway.online? && !gateway.maintenance?
+      silent = gateway.last_seen_at && !gateway.online? && !gateway.maintenance?
       newly_silent = silent && gateway.may_report_fault?
       gateway.report_fault! if newly_silent
       create_offline_alert(gateway) if silent
@@ -304,7 +322,7 @@ class GatewayStalenessSweepWorker
     ActuatorCommand.pending.joins(actuator: :gateway).merge(dead).includes(actuator: :gateway).find_each do |command|
       next if awaiting_our_database?(command.actuator.gateway) # `fail!` незворотний, а мовчить тут наша база
 
-      command.fail!("🛑 [ARCH.75] Королева недосяжна (faulty) — наказ не буде доставлено")
+      fail_undeliverable!(command)
       ActuatorCommandWorker.broadcast_command_state_static(command)
       count += 1
     rescue ActiveRecord::ActiveRecordError, AASM::InvalidTransition => e
@@ -314,6 +332,14 @@ class GatewayStalenessSweepWorker
     end
 
     count
+  end
+
+  # Стелю актуатора могли знизити, доки наказ чекав: рядок, що не проходить власної валідації, на `fail!` кидав би
+  # щопроходу й лежав би в черзі вічно — рівно те, від чого ця нога (`ActuatorSafetySweepWorker#fail_lost_command!`).
+  def fail_undeliverable!(command)
+    command.fail!(UNDELIVERABLE_MESSAGE)
+  rescue ActiveRecord::RecordInvalid => e
+    command.force_close_unpersistable!(:failed, error: e, message: UNDELIVERABLE_MESSAGE)
   end
 
   def stuck_ota_scope
@@ -365,11 +391,10 @@ class GatewayStalenessSweepWorker
 
   def recover_returned_gateways
     count = 0
-    Gateway.online.faulty.includes(:cluster).find_each do |gateway|
-      # Та сама пара, що в ноги (1), і та сама транзакція: `recover!` без закриття тривоги вивів би шлюз
-      # зі скоупу цієї ноги, а рядок «мовчить» про живу Королеву стояв би далі й затемнював кластер.
+    Gateway.online.declared_silent.includes(:cluster).find_each do |gateway|
+      # Та сама пара, що в ноги (1), і та сама транзакція: стан і рядок про одну мовчанку знімаються разом.
       ActiveRecord::Base.transaction do
-        gateway.recover!
+        gateway.recover! if gateway.faulty?
         resolve_comms_alerts(gateway)
       end
       count += 1
@@ -398,7 +423,7 @@ class GatewayStalenessSweepWorker
     unproven = unproven?(gateway)
     first_key, reminder_key = SILENCE_KEYS.fetch(unproven ? :unproven : :silent)
     told = told_about_silence(gateway, [ first_key, reminder_key ], sos: !unproven)
-    return if told.unresolved.or(told.where(resolved_at: OFFLINE_REMINDER_INTERVAL.ago..)).exists?
+    return if told.unresolved.or(told.closed_by_person_lately).exists?
 
     reminder = told.exists?
     silent_for = Time.current - gateway.last_seen_at
@@ -451,15 +476,12 @@ class GatewayStalenessSweepWorker
   # від народження, а продового флоту не було; людський шлях
   # (`alerts_controller#resolve`) від цього не залежить узагалі.
   def resolve_comms_alerts(gateway)
-    returned_at = gateway.last_seen_at.utc.iso8601 # online ⇒ present
+    seen_at = gateway.last_seen_at # online ⇒ present
     EwsAlert.comms_silence_of(gateway).unresolved.find_each do |alert|
-      alert.resolve!(key: "gateway_returned", params: { uid: gateway.uid, seen_at: returned_at })
+      alert.resolve!(key: "gateway_returned", params: { uid: gateway.uid, seen_at: seen_at.utc.iso8601 })
     end
 
-    # Тривогу закрила людина, а Королева мовчала далі: кінець мовчанки дописуємо на той самий рядок — інакше його не
-    # знав би ніхто, і сторож дерев лічив би їм тишу за час, коли їх не було кому чути.
-    EwsAlert.comms_silence_of(gateway).where.not(resolved_by: nil).where("message_params -> 'returned_at' IS NULL")
-            .update_all([ "message_params = message_params || jsonb_build_object('returned_at', ?::text)", returned_at ])
+    EwsAlert.comms_silence_of(gateway).silence_ended!("returned_at", seen_at)
   end
 
   # QATT-джерело правди: HardwareKey#ed25519_public_key_hex (той самий

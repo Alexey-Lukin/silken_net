@@ -170,9 +170,13 @@ class GatewayTelemetryLog < ApplicationRecord
     return false if coap_fail_count.nil?
 
     unseen = pulses_of_the_day.each_cons(2).map { |earlier, later| later.booted_at - earlier.at }.max || 0
-    pulses_of_the_day.first.at <= created_at - 1.day + Gateway::LIVENESS_WINDOW_S.seconds &&
-      unseen <= Gateway::LIVENESS_WINDOW_S &&
-      failed_flushes_last_day < COAP_FAIL_ALERT_THRESHOLD / 2
+    watched_all_day? && unseen <= Gateway::LIVENESS_WINDOW_S && failed_flushes_last_day < COAP_FAIL_ALERT_THRESHOLD / 2
+  end
+
+  # Антена ожила: ціла доба під наглядом, і кожен її пульс приніс виміряний сигнал не нижче порога. ⛔ Не один добрий
+  # пульс — такий дає й квола антена. Невимір (модем не відповів · 99 — «невідомо» за 3GPP) не спростовує нічого.
+  def signal_recovered?
+    watched_all_day? && pulses_of_the_day.all? { |pulse| pulse.csq && pulse.csq != 99 && pulse.csq >= LOW_SIGNAL_THRESHOLD }
   end
 
   # Пульс, оброблений не за порядком, про «зараз» не каже: новіший уже в базі.
@@ -189,7 +193,7 @@ class GatewayTelemetryLog < ApplicationRecord
 
   private
 
-  Pulse = Data.define(:at, :booted_at, :failures)
+  Pulse = Data.define(:at, :booted_at, :failures, :csq)
   private_constant :Pulse
 
   # Приріст за одним boot, по колу. Понад пів кола — не приріст, а пульс не за порядком: стільки флашів за добу не
@@ -199,11 +203,16 @@ class GatewayTelemetryLog < ApplicationRecord
     step < COAP_FAIL_COUNTER_SPAN / 2 ? step : 0
   end
 
+  # Доба видна від самого початку: перший її пульс прийшов не пізніше за вікно живості.
+  def watched_all_day?
+    pulses_of_the_day.first.at <= created_at - 1.day + Gateway::LIVENESS_WINDOW_S.seconds
+  end
+
   # Пульси доби за порядком подій, останній — цей самий.
   def pulses_of_the_day
     @pulses_of_the_day ||= self.class.where(queen_uid: queen_uid, created_at: (created_at - 1.day)...created_at)
-                               .order(:created_at).pluck(:created_at, :uptime_min, :coap_fail_count)
-                               .push([ created_at, uptime_min, coap_fail_count ])
-                               .map { |at, uptime, failures| Pulse.new(at:, booted_at: at - uptime.to_i.minutes, failures: failures.to_i) }
+                               .order(:created_at).pluck(:created_at, :uptime_min, :coap_fail_count, :cellular_signal_csq)
+                               .push([ created_at, uptime_min, coap_fail_count, cellular_signal_csq ])
+                               .map { |at, uptime, failures, csq| Pulse.new(at:, booted_at: at - uptime.to_i.minutes, failures: failures.to_i, csq:) }
   end
 end

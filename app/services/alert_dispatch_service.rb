@@ -56,11 +56,7 @@ class AlertDispatchService
     # демонтовано [ARCH.102] разом із вимірювачем — сейсмічного каналу
     # на дроті не існує (див. actuator.rb / cluster.rb).
     if telemetry_log.bio_status_vm_error?
-      create_and_dispatch_alert!(
-        cluster: cluster, tree: tree,
-        alert_type: :firmware_fault,
-        message_key: "firmware_fault", message_params: { did: tree.did }
-      )
+      report_firmware_state!(tree, :firmware_fault, did: tree.did)
     end
 
     # 1б. [SEC.20] ВІДКАТ НА BASELINE (wire fw-report: reverted-біт) — вузол
@@ -73,16 +69,10 @@ class AlertDispatchService
     # у `create_and_dispatch_alert!`, не як виняток. Раннього `return` тут свідомо
     # немає: стан прошивки не сміє глушити пожежну гілку нижче.
     if telemetry_log.firmware_report_reverted?
-      create_and_dispatch_alert!(
-        cluster: cluster, tree: tree,
-        alert_type: :firmware_reverted,
-        message_key: "firmware_reverted",
-        # «re-issue лише вищою» — а вищою за ПОВНИЙ id, який дріт CCM не несе: голий залишок
-        # («2» замість 130) штовхав би оператора випустити версію, яку anti-rollback 0x15 відкине.
-        message_params: { did: tree.did,
-                          burned_version: TelemetryLog.contract_id_label(telemetry_log.firmware_report_contract_id,
-                                                                         fw_report_id_mask) }
-      )
+      # «re-issue лише вищою» — а вищою за ПОВНИЙ id, який дріт CCM не несе: голий залишок
+      # («2» замість 130) штовхав би оператора випустити версію, яку anti-rollback 0x15 відкине.
+      report_firmware_state!(tree, :firmware_reverted, did: tree.did,
+                             burned_version: TelemetryLog.contract_id_label(telemetry_log.firmware_report_contract_id, fw_report_id_mask))
     end
 
     # ⛔ [FW.50 · ARCH.99] Вердикту «втрата живлення» з поля напруги тут немає: поле — мВ VDDA,
@@ -177,6 +167,15 @@ class AlertDispatchService
     # 1) Дублюючим (подвійний enqueue)
     # 2) Небезпечним при виклику з InsightGeneratorService#perform (всередині transaction)
     alert
+  end
+
+  # Стан прошивки повторюється кожним кадром, доки її не замінять, тож тривогу, яку людина закрила, наступний кадр вертає
+  # за добу, а не одразу: інакше закриття кластера, що відкотився, коштувало б листа на кожне дерево. Параметри — частина
+  # питання: друга спалена версія за ту ж добу — вже новина. ⛔ Перехід ребуту сюди не водити: він одноразовий.
+  private_class_method def self.report_firmware_state!(tree, state, **params)
+    return if tree.ews_alerts.where(message_key: state).closed_by_person_lately.exists?([ "message_params @> ?", params.to_json ])
+
+    create_and_dispatch_alert!(cluster: tree.cluster, tree: tree, alert_type: state, message_key: state.to_s, message_params: params)
   end
 
   # `message_key` + `message_params` замість готового рядка: алерт народжується

@@ -5,7 +5,7 @@
 # він не рухає, — тож старіють РЯДКИ, а не годинник. Мітка, що старіє в житті, мусить старіти й тут; нова колонка чи
 # параметр часу в цих таблицях потребує рядка нижче, інакше історія мовчки судить стару мить.
 module FleetClock
-  ALERT_TIME_PARAMS = %w[last_seen_at last_poll_at returned_at].freeze
+  ALERT_TIME_PARAMS = %w[last_seen_at last_poll_at returned_at cluster_heard_at].freeze
 
   def time_passes(duration)
     seconds = duration.to_i

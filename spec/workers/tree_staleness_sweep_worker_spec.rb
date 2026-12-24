@@ -39,6 +39,67 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
         .not_to change { EwsAlert.alert_type_field_audit.count }
     end
 
+    # Закриття тиші не спростовує: без паузи нова критична з новим листом ішла б за пʼять хвилин після кожного, а
+    # виконавець, якого щойно призначили, лишався б на закритому рядку.
+    describe "повістку закрила людина, а дерево далі мовчить" do
+      include FleetClock
+
+      let(:summons) { EwsAlert.alert_type_field_audit }
+
+      def close_the_summons(by: create(:user, :forester)) = summons.unresolved.sole.resolve!(user: by)
+
+      it "нагадує за добу, а не наступним проходом — і знову лише раз" do
+        silent_tree
+        sweep
+        close_the_summons
+
+        time_passes(23.hours)
+        expect { described_class.new.perform }.not_to change(summons, :count)
+
+        time_passes(2.hours)
+        expect { 2.times { described_class.new.perform } }.to change(summons, :count).by(1)
+      end
+
+      # Пауза — про ту саму мовчанку: дерево озвалось і замовкло знову — це вже нове питання.
+      it "нової мовчанки пауза не ховає" do
+        SystemParameter.set(:tree_silence_threshold_hours, 6, value_type: "integer", category: "alerts")
+        tree = silent_tree(silent_for: 7.hours)
+        sweep
+        close_the_summons
+        tree.reload.mark_seen!
+        time_passes(7.hours)
+
+        expect { described_class.new.perform }.to change(summons, :count).by(1)
+      end
+
+      it "закрите машиною паузи не дає" do
+        silent_tree
+        sweep
+        close_the_summons(by: nil)
+
+        expect { described_class.new.perform }.to change(summons, :count).by(1)
+      end
+
+      it "повістка з іншої причини, закрита людиною, про тишу не казала нічого" do
+        tree = silent_tree
+        EwsAlert.escalate_field_audit!(cluster: cluster, tree: tree, message_key: "tamper_suspected")
+        close_the_summons
+
+        expect { sweep }.to change(summons, :count).by(1)
+      end
+
+      it "пауза одного дерева сусіда не глушить" do
+        silent_tree
+        sweep
+        close_the_summons
+        neighbour = silent_tree
+
+        described_class.new.perform
+
+        expect(summons.unresolved.sole.tree).to eq(neighbour)
+      end
+    end
+
     # Програна dedup-гонка (`escalate_field_audit!` → nil на RecordNotUnique/
     # RecordInvalid) НЕ рахується як флаг. Гонку двох одночасних проходів у
     # однопотоковому тесті не відтворити, тож пін іде по контракту колаборанта:
@@ -195,6 +256,36 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
       expect { described_class.new.perform }.to change(summons, :count).by(3)
     end
 
+    # 🔴 Відкритий рядок про Королеву, яку вже чути, ховав би це дерево «до тепер» — без кінця.
+    it "Королева повернулась на обслуговуванні — дерево, що замовкло ще до неї, за поріг повістку дістає" do
+      gateway = silent_queen(silent_for: 14.hours)
+      tree_heard_by(gateway)
+      gateway.enter_maintenance!
+      gateway.mark_seen!
+
+      expect { sweep }.not_to change(summons, :count)
+
+      time_passes(25.hours)
+      gateway.reload.heard!
+
+      expect { described_class.new.perform }.to change(summons, :count).by(1)
+    end
+
+    # Сусідка чує кластер, тож за кінець цієї мовчанки править лише власне повернення, — і дописати його мусить і цей прохід.
+    it "повернулась на обслуговуванні, а тривогу раніше закрила людина — тиша її дерев іде від повернення" do
+      gateway = silent_queen(silent_for: 2.hours)
+      tree_heard_by(gateway)
+      close_her_alert
+      gateway.enter_maintenance!
+      time_passes(22.hours)
+      gateway.reload.mark_seen!
+      queen(last_seen_at: 1.minute.ago)
+      described_class.new.perform
+      time_passes(1.hour)
+
+      expect { described_class.new.perform }.not_to change(summons, :count)
+    end
+
     # Мовчанка забирає з тиші дерева рівно себе: дві години нечутності відкладають повістку на дві години.
     it "дві години мовчанки відкладають повістку на той самий час, а не на добу" do
       gateway = silent_queen(silent_for: Gateway::LIVENESS_WINDOW_S.seconds + 61.seconds + 2.hours)
@@ -336,6 +427,55 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
       expect { sweep }.not_to change(summons, :count)
     end
 
+    # Рядок про мовчанку народжується тоді, коли її помітили, а не коли вона почалась: лежав увесь стек або шлюз довго
+    # стояв на обслуговуванні. Обидва приклади — перший прохід свіпу по довгій перерві.
+    describe "мовчанку помічено запізно" do
+      it "віднімається все одно від останнього доказу Королеви" do
+        gateway = queen(last_seen_at: 40.hours.ago)
+        tree_heard_by(gateway)
+        gateway_sweep
+        gateway.reload.heard!
+
+        expect { sweep }.not_to change(summons, :count)
+      end
+
+      # Його голос прийняв той самий шлюз, лише записали пізно: про іншу Королеву він не свідчить.
+      it "дерево з батча, записаного по довгій перерві, теж чекає повороту" do
+        gateway = queen(last_seen_at: 40.hours.ago)
+        gateway_sweep
+        create(:tree, cluster: cluster).update_columns(last_seen_at: 30.hours.ago)
+        gateway.reload.heard!
+
+        expect { sweep }.not_to change(summons, :count)
+      end
+
+      # Обидва рядки народив один прохід, тож порядок їхньої появи про порядок мовчанок не каже нічого.
+      it "дві мовчанки, помічені разом, накладаються за часом, а не за номером рядка" do
+        queen(last_seen_at: 3.hours.ago)
+        tree_heard_by(queen(last_seen_at: 40.hours.ago))
+        gateway_sweep
+        queen(last_seen_at: 1.minute.ago) # кластер чує третя
+
+        expect { sweep }.not_to change(summons, :count)
+      end
+    end
+
+    # Часу останнього доказу крик SOS не несе, тож його мовчанка лічиться від самого крику.
+    it "крик SOS пояснює тишу дерев так само, як тривога свіпу" do
+      gateway = queen(last_seen_at: 30.hours.ago)
+      tree_heard_by(gateway)
+      create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_uplink_lost,
+                         message_key: "queen_uplink_lost", message_params: { uid: gateway.uid }, created_at: 28.hours.ago)
+      gateway.heard!
+
+      expect { sweep }.not_to change(summons, :count)
+
+      time_passes(23.hours)
+      gateway.reload.heard!
+
+      expect { described_class.new.perform }.to change(summons, :count).by(1) # 2 год 20 хв до крику + 23
+    end
+
     # ⊕ [ARCH.123] Реєстр порожній з «П4 — договір NaaS» Р2 — продюсера немає, а гілку
     # лишено для детектора SILENCE-1. Тож ключ оголошено фікстурою: пін тримає саму гілку
     # глушника, а не ключ, якого вже немає.
@@ -441,6 +581,21 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
   end
 
   describe "метрики" do
+    # Правило P1 каже «повістки відкрито — виїхати слухати», тож ґейдж лічить самі повістки: у глухому кластері їх
+    # свідомо немає, а про нього вже кричить P0.
+    it "лічить відкриті повістки, а не всі мовчазні дерева" do
+      create(:gateway, cluster: cluster, state: :faulty, last_seen_at: 30.hours.ago)
+      3.times { silent_tree(silent_for: 30.hours) }
+      heard = create(:cluster)
+      create(:gateway, cluster: heard, last_seen_at: 1.minute.ago)
+      create(:tree, cluster: heard).update_columns(last_seen_at: 30.hours.ago)
+      EwsAlert.escalate_field_audit!(cluster: heard, tree: create(:tree, cluster: heard), message_key: "tamper_suspected")
+
+      sweep
+
+      expect(SilkenNet::Metrics::TREES_SILENT.get).to eq(1)
+    end
+
     it "ставить gauge флоту та інкрементить лічильник переходів" do
       silent_tree
       allow(SilkenNet::Metrics::TREE_SILENCE_TOTAL).to receive(:increment)

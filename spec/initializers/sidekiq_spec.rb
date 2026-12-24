@@ -64,6 +64,71 @@ RSpec.describe "Sidekiq initializer" do # rubocop:disable RSpec/DescribeClass
     end
   end
 
+  # [S2.4] Ґейджі живуть у памʼяті процесу, тож до першого проходу крону Grafana слала «відновлено» над мертвою
+  # Королевою — на кожному деплої, — а тоді той самий P0 наново.
+  describe "старт job-процесу" do
+    # Сюїта — не серверний процес, тож блок `configure_server` у ній не біг: ініціалізатор виконується наново з
+    # власним конфігом. Списки подій у гема спільні між усіма конфігами — звідси свої.
+    def first_scrape_of_a_process(queues:)
+      config = Sidekiq::Config.new(lifecycle_events: { startup: [] }, error_handlers: [ proc { } ])
+      config.logger = Logger.new(IO::NULL)
+      config.queues = queues
+      allow(Sidekiq).to receive(:configure_server).and_yield(config)
+      allow(Sidekiq).to receive(:configure_client)
+      silence_warnings { load Rails.root.join("config/initializers/sidekiq.rb") }
+
+      scrape = nil
+      allow(SilkenNet::MetricsExporter).to receive(:start) { scrape ||= Prometheus::Client::Formats::Text.marshal(SilkenNet::Metrics::REGISTRY) }
+      config[:lifecycle_events][:startup].each(&:call)
+      scrape
+    end
+
+    def zero_the_registry
+      metrics = SilkenNet::Metrics
+      [ metrics::TREES_SILENT, metrics::ETHEREUM_ANCHOR_STUCK_SENT_DEPTH, metrics::ETHEREUM_ANCHOR_MANUAL_REVIEW_DEPTH,
+        metrics::ANCHOR_MISSED_WEEKS, metrics::TREE_SWEEP_TIMESTAMP, metrics::ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP ].each { |gauge| gauge.set(0) }
+      metrics::GATEWAYS_FAULTY.set(0, labels: { cluster_id: gateway.cluster_id.to_s })
+    end
+
+    let(:gateway) { create(:gateway, state: :faulty, last_seen_at: 2.days.ago) }
+    let(:tree) { create(:tree, cluster: create(:cluster), last_seen_at: 2.days.ago) }
+    let(:blind_row) { "silkennet_gateways_faulty{cluster_id=\"#{gateway.cluster_id}\"}" }
+
+    before do
+      EwsAlert.escalate_field_audit!(cluster: tree.cluster, tree: tree, message_key: TreeStalenessSweepWorker::SILENCE_MESSAGE_KEY)
+      travel_to(10.days.ago) { create(:ethereum_anchor, :confirmed) }
+      create(:ethereum_anchor, :sent).update_column(:updated_at, 7.hours.ago)
+      create(:ethereum_anchor, :sent).update_column(:status, EthereumAnchor.statuses[:manual_review])
+      zero_the_registry
+    end
+
+    it "віддає стан бази вже першому скрейпу, а штампів свіжості не чіпає — проходу ще не було" do
+      expect(first_scrape_of_a_process(queues: %w[alerts web3_low])).to include(
+        "#{blind_row} 1.0", "silkennet_trees_silent 1.0", "silkennet_ethereum_anchor_stuck_sent_depth 1.0",
+        "silkennet_ethereum_anchor_manual_review_depth 1.0", "silkennet_anchor_missed_weeks 1.0",
+        "silkennet_tree_sweep_timestamp_seconds 0.0", "silkennet_ethereum_anchor_sample_timestamp_seconds 0.0"
+      )
+    end
+
+    # Інакше його народжував би перший обрив, одразу одиницею, — і `increase()` правила мерехтіння того обриву не бачив би.
+    it "ряд переходів кожного кластера зі шлюзами віддає нулем ще до першого обриву" do
+      expect(first_scrape_of_a_process(queues: %w[alerts web3_low]))
+        .to include("silkennet_gateways_offline_total{cluster_id=\"#{gateway.cluster_id}\"} 0.0")
+    end
+
+    # Знятий на старті ряд оновлює лише процес, чия черга ганяє його писача: в іншого він застиг би до рестарту.
+    it "чужого стану не знімає" do
+      expect(first_scrape_of_a_process(queues: %w[uplink web3_low]))
+        .to include("#{blind_row} 0.0", "silkennet_trees_silent 0.0", "silkennet_ethereum_anchor_stuck_sent_depth 1.0")
+    end
+
+    it "збій одного зрізу ні старту, ні решти не зупиняє" do
+      allow(Gateway).to receive(:faulty).and_raise(ActiveRecord::ConnectionNotEstablished, "db down")
+
+      expect(first_scrape_of_a_process(queues: %w[alerts web3_low])).to include("silkennet_trees_silent 1.0")
+    end
+  end
+
   # Клієнт капсул не має, тож тут стеля наша — і вона мусить покривати треди,
   # що кличуть `perform_async`, а не бути прибитим числом.
   describe "client Redis pool" do

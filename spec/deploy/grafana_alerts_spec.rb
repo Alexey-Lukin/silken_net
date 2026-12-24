@@ -322,7 +322,7 @@ end
   it "every alert-rule aggregation is split by the slot label" do
     yaml = YAML.safe_load(File.read(alerts_file), aliases: true)
     rules = yaml.fetch("groups").flat_map { |g| g.fetch("rules") }
-    agg = /(?<![a-zA-Z0-9_])(?:sum|max|min|count|avg)\s*(?:by\s*)?\(/
+    agg = /(?<![a-zA-Z0-9_])(?:sum|max|min|count|avg)\s*(?:(?:by|without)\s*)?\(/
 
     unsplit = rules.filter_map do |rule|
       exprs = rule.fetch("data").filter_map { |d| d.dig("model", "expr") }
@@ -483,6 +483,21 @@ end
 
     expect(advice).not_to include("в ефірі")
     expect(advice).to include("sn-alert-qatt-bad-signature", "НЕ доказ життя", "[L1 QATT]", "Poll SNET-Q-", "last_poll_at", "їдь")
+  end
+
+  # [ARCH.54] Обидва правила про мовчанку Королеви судять кожен кластер окремо: злита в одне число, друга смерть
+  # міняла б лише його, а не стан правила, і нового виклику не було б. Судимо саму агрегацію, а не перелік у `by (…)`:
+  # P0 його не має, тож судити було б нічого, а `without (cluster_id)` губить мітку так само.
+  it "keeps every cluster apart in both silent-Queen rules" do
+    rules = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
+
+    %w[sn-alert-gateway-faulty sn-alert-gateway-flapping].each do |uid|
+      rule = rules.find { |r| r["uid"] == uid }
+      expr = rule.fetch("data").filter_map { |d| d.dig("model", "expr") }.fetch(0)
+
+      expect(expr).not_to match(/\b(?:sum|max|min|avg|count)\b(?!\s*by \([^)]*\bcluster_id\b)/), "#{uid}: #{expr}"
+      expect(rule.dig("annotations", "summary")).to include("$labels.cluster_id"), uid
+    end
   end
 
   it "the INF.22 observability metrics are wired to an alert" do

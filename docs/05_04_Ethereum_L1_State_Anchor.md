@@ -415,7 +415,7 @@ Backstop, коли САМ поллер загинув до вичерпання 
 
 ### Observability
 
-- `silkennet_ethereum_anchor_stuck_sent_depth` (gauge) — рахує scope `stuck_sent` (НЕ весь `:sent` — здоровий anchor у вікні підтвердження давав би хибний щотижневий page). Семплить `EthereumAnchorSamplerWorker` (15-хв, freshness проти restart-обнулення in-process gauge). Alert `sn-alert-ethereum-anchor-stuck-sent` (P1, `min_over_time[2h] > 0`).
+- `silkennet_ethereum_anchor_stuck_sent_depth` (gauge) — рахує scope `stuck_sent` (НЕ весь `:sent` — здоровий anchor у вікні підтвердження давав би хибний щотижневий page). Семплить `EthereumAnchorSamplerWorker` (15-хв), а рестарт числа не обнуляє — job-процес знімає його ще до першого скрейпу ([`06_03 §2.9`](06_03_Prometheus_Observability)). Alert `sn-alert-ethereum-anchor-stuck-sent` (P1, `min_over_time[2h] > 0`).
 - `silkennet_ethereum_anchor_manual_review_depth` (gauge) — anchor, ескальований у `:manual_review` (термінальний, поза sweeper-ом → без gauge невидимий — лише 8-денний missed-weeks-лаг ловив би). Семплить той самий семплер. Alert `sn-alert-ethereum-anchor-manual-review` (P1).
 - `silkennet_ethereum_anchor_reverted_total` (counter) — детермінований contract-revert = аномалія. Alert `sn-alert-ethereum-anchor-reverted` (P2-info).
 - `silkennet_anchor_missed_weeks` (gauge) — скількох тижневих печаток бракує зараз (§2, S6.6). Семплить той самий семплер. Alert `sn-alert-anchor-stalled` (P1).

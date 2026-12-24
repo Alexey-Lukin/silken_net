@@ -49,6 +49,17 @@ Sidekiq.configure_server do |config|
   # Prometheus — in-process, тож money-path/telemetry-лічильники воркерів
   # web:80 фізично не бачить. Alloy скрейпить job:9394 другим таргетом.
   config.on(:startup) do
+    # [S2.4] Ґейджі стану живуть у памʼяті процесу: на рестарті безмітковий стає нулем, а ряд із міткою зникає, і до
+    # першого проходу крону Grafana читала б «відновлено» над мертвою Королевою — на кожному деплої, — а тоді слала б
+    # той самий P0 наново. Тому стан знімають із бази ДО першого скрейпу. ⛔ Штампів свіжості тут не ставити: вони
+    # свідчать про прохід, якого ще не було. Лише те, чию чергу цей процес слухає: чужого ряду в ньому вже ніхто не
+    # оновив би.
+    [ GatewayStalenessSweepWorker, TreeStalenessSweepWorker, EthereumAnchorSamplerWorker ].each do |writer|
+      writer.new.publish_state if config.queues.include?(writer.get_sidekiq_options["queue"])
+    rescue StandardError => e
+      Rails.logger.error "🛑 [S2.4] Стан #{writer} на старті не знято: #{e.message}"
+    end
+
     SilkenNet::MetricsExporter.start(port: ENV.fetch("METRICS_PORT", 9394).to_i)
   end
 end

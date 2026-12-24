@@ -132,7 +132,7 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
         travel(25.hours) { described_class.new.perform }
 
         expect(offline_alerts.count).to eq(2) # ліхтар: нагадування справді було
-        expect(SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL).not_to have_received(:increment)
+        expect(SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL).not_to have_received(:increment).with(labels: anything)
       end
     end
 
@@ -193,6 +193,21 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       sweep
 
       expect(serviced.reload.state).to eq("maintenance")
+      expect(EwsAlert.alert_type_queen_offline.count).to eq(1)
+    end
+
+    # Переїзд забуває голос, тож судити нема від чого, — а міряти «скільки мовчить» від порожньої мітки обірвало б прохід.
+    it "Королева, яку посеред проходу перевели в інший кластер, листа не дістає, а прохід іде далі" do
+      silent_gateway
+      moved = silent_gateway
+      allow(EwsAlert).to receive(:create!).and_wrap_original do |original, **attributes|
+        Gateway.find(moved.id).update!(cluster: create(:cluster))
+        original.call(**attributes)
+      end
+
+      sweep
+
+      expect(moved.reload).to have_attributes(state: "active", last_seen_at: nil)
       expect(EwsAlert.alert_type_queen_offline.count).to eq(1)
     end
 
@@ -426,7 +441,7 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       expect(alert.reload.message_params["returned_at"]).to eq(first_return)
     end
 
-    # Дзеркало пари «перехід + тривога»: `recover!` без закриття вивів би шлюз зі скоупу, а рядок «мовчить» лишився б.
+    # Дзеркало пари «перехід + тривога»: стан і рядок про одну мовчанку знімаються разом, тож збій лишає обидва.
     it "збій закриття тривоги лишає шлюз faulty — наступний прохід дотисне обидва" do
       gateway = silent_gateway
       sweep
@@ -436,6 +451,56 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       described_class.new.perform
 
       expect(gateway.reload.state).to eq("faulty")
+    end
+
+    # Обслуговування — стан, поставлений людиною, а «мовчить» — рядок про ефір: спростовує його лише ефір, за
+    # будь-якого стану. Доти рядок стояв над живою Королевою, доки його не закриє людина.
+    describe "шлюз тим часом узяли на обслуговування" do
+      let(:gateway) { silent_gateway }
+      let(:alert) { EwsAlert.alert_type_queen_offline.sole }
+
+      before do
+        gateway
+        sweep
+        gateway.reload.enter_maintenance!
+      end
+
+      it "озвався — тривогу закрито, а стан лишається людині" do
+        gateway.mark_seen!
+
+        described_class.new.perform
+
+        expect(alert).to have_attributes(status: "resolved", resolved_by: nil)
+        expect(gateway.reload.state).to eq("maintenance")
+      end
+
+      it "озвався вже в строю — теж" do
+        gateway.exit_maintenance!
+        gateway.mark_seen!
+
+        described_class.new.perform
+
+        expect(alert.status).to eq("resolved")
+        expect(gateway.reload.state).to eq("idle")
+      end
+
+      it "далі мовчить — тривога стоїть" do
+        described_class.new.perform
+
+        expect(alert.status).to eq("active")
+      end
+
+      # Однаковий `uid` в іншому кластері — не той рядок, що закриває її повернення, і щопроходу «повертати» її нема чого.
+      it "тривогу з іншого кластера повернення не чіпає" do
+        alert.update!(cluster: create(:cluster))
+        gateway.exit_maintenance!
+        gateway.mark_seen!
+
+        expect(Gateway.online.declared_silent).to be_empty
+        described_class.new.perform
+
+        expect(alert.status).to eq("active")
+      end
     end
 
     # [ARCH.34] Helium-SOS-алерт не мав резолвера ЖОДНОГО: HeliumSosWorker обіцяв
@@ -496,17 +561,112 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
   end
 
   describe "метрики" do
-    it "ставить gauge флоту та інкрементить лічильник переходів" do
+    it "лічить перехід і attest-lapse" do
       silent_gateway
       allow(SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL).to receive(:increment)
-      allow(SilkenNet::Metrics::GATEWAYS_FAULTY).to receive(:set).with(1)
       allow(SilkenNet::Metrics::GATEWAY_ATTEST_LAPSED).to receive(:set).with(0)
 
       sweep
 
-      expect(SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL).to have_received(:increment)
-      expect(SilkenNet::Metrics::GATEWAYS_FAULTY).to have_received(:set).with(1)
+      expect(SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL).to have_received(:increment).with(labels: { cluster_id: cluster.id.to_s })
       expect(SilkenNet::Metrics::GATEWAY_ATTEST_LAPSED).to have_received(:set).with(0)
+    end
+
+    # P0 «кластер осліп» судить кожен кластер окремо. Одне число на флот тримала б запаленим перша ж замінена Королева —
+    # списання для шлюзу немає (ARCH.76), — і наступна справжня смерть міняла б число, а не стан правила.
+    describe "ґейдж сліпих кластерів" do
+      # `fetch`, не `get`: той віддає нуль і за ряд, якого немає.
+      def blind(cluster) = SilkenNet::Metrics::GATEWAYS_FAULTY.values.fetch({ cluster_id: cluster.id.to_s })
+
+      it "замінена Королева поруч із живою мовчить, а кластер без жодної дістає власний ряд" do
+        silent_gateway
+        create(:gateway, cluster: cluster, last_seen_at: 1.minute.ago)
+        sweep
+        expect(blind(cluster)).to eq(0)
+
+        elsewhere = create(:cluster)
+        2.times { create(:gateway, cluster: elsewhere, state: :active, last_seen_at: 3.hours.ago) }
+        described_class.new.perform
+
+        expect([ blind(cluster), blind(elsewhere) ]).to eq([ 0, 2 ])
+      end
+
+      it "гасне, щойно Королева повернулась, і тоді, коли шлюзів у кластері вже немає" do
+        returning = silent_gateway
+        gone = create(:gateway, cluster: create(:cluster), state: :active, last_seen_at: 3.hours.ago)
+        sweep
+        expect([ blind(cluster), blind(gone.cluster) ]).to eq([ 1, 1 ])
+
+        returning.reload.mark_seen!
+        emptied = gone.cluster
+        gone.reload.update!(cluster: cluster, state: :maintenance)
+        described_class.new.perform
+
+        expect([ blind(cluster), blind(emptied) ]).to eq([ 0, 0 ])
+      end
+    end
+
+    # Правило й лічильник, який воно читає, — дві половини одного твердження: окрема Королева не дає більше за один
+    # перехід на вікно живості, тож вужче вікно правила не спрацювало б на ній ніколи.
+    describe "правило sn-alert-gateway-flapping" do
+      include FleetClock
+
+      let(:rule) do
+        YAML.safe_load(Rails.root.join("deploy/grafana/alerts/silkennet-alerts.yaml").read, aliases: true)
+            .fetch("groups").flat_map { |group| group.fetch("rules") }.find { |rule| rule["uid"] == "sn-alert-gateway-flapping" }
+      end
+      let(:models) { rule.fetch("data").map { |datum| datum.fetch("model") } }
+      let(:expr) { models.filter_map { |model| model["expr"] }.sole }
+      let(:threshold) { models.filter_map { |model| model.dig("conditions", 0, "evaluator", "params", 0) }.sole }
+      let(:window) { expr[/\[(\d+)[mh]\]/, 1].to_i.public_send(expr[/\[\d+m\]/] ? :minutes : :hours) }
+
+      # Найбільший приріст серед рядів, як його бачить `sum by (…)` правила: мітки, яких вираз не називає, злито.
+      def worst_increase
+        grouped = -> { SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL.values.each_with_object(Hash.new(0)) { |(labels, value), sums| sums[labels.slice(*kept_labels)] += value } }
+        before = grouped.call
+        yield
+        grouped.call.map { |labels, value| value - before[labels] }.max.to_i
+      end
+
+      def kept_labels = expr[/by \(([^)]+)\)/, 1].split(", ").map(&:to_sym)
+
+      it "говорить про Королеву, що губить кожен другий годинний флаш" do
+        gateway = create(:gateway, cluster: cluster, state: :active, last_seen_at: Time.current)
+
+        flickering = worst_increase do
+          (window / 2.hours).to_i.times do
+            time_passes(80.minutes)
+            described_class.new.perform
+            time_passes(40.minutes)
+            gateway.reload.heard!
+          end
+        end
+
+        expect(flickering).to be > threshold
+      end
+
+      # `increase()` дотягує приріст до країв вікна, тож два переходи читає як 2,00x: поріг «понад два» палав би вже на
+      # них, а текст правила обіцяє три.
+      it "мовчить про два обриви за вікно" do
+        two_transitions = 2 * window.to_f / (window - 2 * 15.seconds).to_f # скрейп кожні 15 с (`deploy/alloy/config.alloy`)
+
+        expect(two_transitions).to be_between(2.0001, threshold)
+      end
+
+      it "мовчить про три різні Королеви, що замовкли за одну пів години" do
+        3.times { create(:gateway, cluster: create(:cluster), state: :active, last_seen_at: 3.hours.ago) }
+
+        expect(worst_increase { sweep }).to be_between(1, threshold)
+      end
+
+      # Мітки `uid` бюджет серій не дає, тож спільний збій каналу росте так само, як мерехтіння: розвести їх може лише
+      # людина, за UID, — і опис мусить їй про це сказати.
+      it "говорить і про три Королеви ОДНОГО кластера, що замовкли по разу, — і опис їх мерехтінням не зве" do
+        3.times { silent_gateway }
+
+        expect(worst_increase { sweep }).to be > threshold
+        expect(rule.dig("annotations", "description")).to include("РІЗНІ UID по разу", "спільний збій")
+      end
     end
   end
 
@@ -790,6 +950,26 @@ describe "недоставні накази на мертвому шлюзі [AR
     gateway.report_fault! # уже мертва до початку проходу (напр. шлях HeliumSos)
 
     expect { sweep }.to change { command.reload.status }.from("issued").to("failed")
+  end
+
+  # Стелю актуатора знизили, доки наказ чекав: рядок не проходить власної валідації, і звичайний `fail!` щопроходу
+  # кидав би виняток, лишаючи його в черзі — без кінця, без сліду й із 409 для кожного наступного наказу.
+  it "гасить і наказ, довший за нинішню стелю актуатора, — зі слідом в аудиті й на екрані" do
+    create(:user, :super_admin, email_address: User::ORACLE_EXECUTIONER_EMAIL)
+    gateway = live_gateway
+    command = command_on(gateway)
+    command.actuator.update!(max_active_duration_s: command.duration_seconds - 1)
+    expect(command.reload).not_to be_valid
+    go_silent!(gateway)
+    AuditLogWorker.jobs.clear
+    allow(ActuatorCommandWorker).to receive(:broadcast_command_state_static)
+
+    expect { sweep }.to change { command.reload.status }.from("issued").to("failed")
+
+    expect(command.error_message).to include("Королева недосяжна")
+    expect(ActuatorCommandWorker).to have_received(:broadcast_command_state_static).with(command)
+    trail = AuditLogWorker.jobs.map { |job| job["args"].first }.find { |attrs| attrs["action"] == "actuator_to_failed" }
+    expect(trail["metadata"]).to include("from" => "issued", "reason" => "unpersistable")
   end
 
   # 🔴 Половина, без якої гейт нічого не доводить: свіп, що валить УСЕ підряд,

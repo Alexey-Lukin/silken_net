@@ -53,6 +53,38 @@ RSpec.describe HeliumSosWorker, type: :worker do
     }.not_to change { EwsAlert.alert_type_queen_uplink_lost.count }
   end
 
+  # Кричить вона, доки uplink-у немає, тож по закритті людиною наступний крик вертав би тривогу з новим листом.
+  describe "SOS закрила людина, а Королева кричить далі" do
+    let(:sos_alerts) { EwsAlert.alert_type_queen_uplink_lost }
+
+    before do
+      gateway.update_columns(last_seen_at: 3.hours.ago)
+      described_class.new.perform(gateway.helium_dev_eui, sos_payload)
+      sos_alerts.sole.resolve!(user: create(:user, :forester))
+    end
+
+    it "мовчить добу, а тоді нагадує" do
+      expect { described_class.new.perform(gateway.helium_dev_eui, sos_payload) }.not_to change(sos_alerts, :count)
+
+      sos_alerts.sole.update!(resolved_at: 25.hours.ago)
+      expect { described_class.new.perform(gateway.helium_dev_eui, sos_payload) }.to change(sos_alerts, :count).by(1)
+    end
+
+    # Саме така кричить найімовірніше: її поставили там, де власного uplink-у немає.
+    it "Королева, якої бекенд ще не чув, чекає ту саму добу" do
+      gateway.update_columns(last_seen_at: nil)
+
+      expect { described_class.new.perform(gateway.helium_dev_eui, sos_payload) }.not_to change(sos_alerts, :count)
+    end
+
+    it "озвалась і втратила звʼязок знову — нова подія, паузи не має" do
+      sos_alerts.sole.update_columns(created_at: 2.hours.ago)
+      gateway.update_columns(last_seen_at: 1.hour.ago)
+
+      expect { described_class.new.perform(gateway.helium_dev_eui, sos_payload) }.to change(sos_alerts, :count).by(1)
+    end
+  end
+
   # 🔴 [ARCH.54] Ідемпотентність вище й це — РІЗНІ питання, і кластерний ключ
   # відповідав на обидва однаково «мовчи». Дедуп мусить глушити повтор ТІЄЇ САМОЇ
   # Королеви, а не крик СУСІДНЬОЇ: два SOS про два пристрої є двома свідченнями.

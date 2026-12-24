@@ -37,14 +37,14 @@ class TreeStalenessSweepWorker
 
   def perform
     threshold = silence_threshold
-    # Кінець мовчанки Королеви пише лише її повернення в стрій, а цей прохід міг його випередити: без кінця дерева,
-    # яких вона ще не переслала, дістали б повістки всі разом.
-    Gateway.online.faulty.find_each { |gateway| GatewayStalenessSweepWorker.return_to_service!(gateway) }
+    # Кінець мовчанки Королеви пише лише її повернення, а цей прохід міг його випередити: без кінця дерева, яких вона ще
+    # не переслала, дістали б повістки всі разом.
+    Gateway.online.declared_silent.find_each { |gateway| GatewayStalenessSweepWorker.return_to_service!(gateway) }
 
     flagged   = escalate_silent_trees(threshold)
     resolved  = resolve_returned_trees(threshold)
 
-    SilkenNet::Metrics::TREES_SILENT.set(Tree.silent(threshold).count)
+    publish_state
     # [S2.4] Штамп ПІСЛЯ обох операцій: він свідчить не «воркер стартував», а
     # «прохід дійшов до кінця» — інакше падіння на середині лишало б свіжий
     # штамп над застиглим числом, тобто брехало б переконливіше за відсутність.
@@ -54,6 +54,12 @@ class TreeStalenessSweepWorker
       "🌳 [SILENCE-1] Tree staleness sweep: flagged=#{flagged} resolved=#{resolved} " \
       "(поріг #{threshold.in_hours.round} год)"
     )
+  end
+
+  # Ґейдж P1 каже рівно те, що обіцяє його правило: скільки повісток відкрито. Усіх мовчазних дерев він не лічить — у
+  # глухому кластері повісток свідомо немає, а про нього вже кричить P0.
+  def publish_state
+    SilkenNet::Metrics::TREES_SILENT.set(EwsAlert.unresolved.alert_type_field_audit.where(message_key: SILENCE_MESSAGE_KEY).count)
   end
 
   private
@@ -67,10 +73,9 @@ class TreeStalenessSweepWorker
     hours.hours
   end
 
-  # Мовчазні дерева без активної per-tree ескалації → field_audit. Анти-джойн
+  # Мовчазні дерева, про які людині ще не сказано, → field_audit. Анти-джойн
   # тримає прохід дешевим (дедуп-guard у escalate_field_audit! лишається — метод
-  # safe standalone); `.where.not(tree_id: nil)` у сабквері ОБОВ'ЯЗКОВИЙ — інакше
-  # cluster-level рядок (tree_id NULL) отруює NOT IN і скоуп порожніє.
+  # safe standalone).
   #
   # Dark-cluster suppression (анти-шторм, корельована тиша): gateway на кластер
   # один, дерев — тисячі. Queen падає → через поріг УВЕСЬ кластер «мовчазний» →
@@ -107,10 +112,11 @@ class TreeStalenessSweepWorker
     count
   end
 
+  # «Сказано» — повістка стоїть або її щойно закрила людина, а дерево відтоді не озивалось: нова мовчанка паузи не має.
   def silent_without_audit(threshold)
-    Tree.silent(threshold).where.not(
-      id: EwsAlert.unresolved.alert_type_field_audit.where.not(tree_id: nil).select(:tree_id)
-    )
+    audits = EwsAlert.alert_type_field_audit.where("ews_alerts.tree_id = trees.id")
+    this_silence = audits.where(message_key: SILENCE_MESSAGE_KEY).where("ews_alerts.created_at > trees.last_seen_at")
+    Tree.silent(threshold).where.not(audits.unresolved.or(this_silence.closed_by_person_lately).arel.exists)
   end
 
   # Скільки зі своєї тиші дерево було КОМУ чути: лише вона про нього й свідчить. Мовчанку Королеви віднімаємо, якщо
@@ -122,8 +128,8 @@ class TreeStalenessSweepWorker
   # цілий поріг — тиша, набрана до мовчанки, лишається з ними.
   def audible_silence(tree, silences)
     counted_until = tree.last_seen_at
-    inaudible = silences.sum do |from, to|
-      next 0 if from < tree.last_seen_at
+    inaudible = silences.sum do |from, to, told_at|
+      next 0 if told_at < tree.last_seen_at
 
       start = [ from, counted_until ].max
       counted_until = [ counted_until, to ].max
@@ -132,9 +138,12 @@ class TreeStalenessSweepWorker
     Time.current - tree.last_seen_at - inaudible
   end
 
-  # { кластер => [[від, до], …] } за тривогами про Королеву, найстаріші перші. Кінець — повернення: машина закриває
-  # рядок саме тоді, а після людського закриття його дописує `returned_at` (`GatewayStalenessSweepWorker`). Людина
-  # закрила, а Королева не повернулась — кінець тут закриття: цієї Королеви більше не чекають.
+  # { кластер => [[від, до, коли сказано], …] } за тривогами про Королеву, найстаріші перші. Кінець — повернення: машина
+  # закриває рядок саме тоді, а на закритий людиною його дописує `EwsAlert.silence_ended!` — власне повернення Королеви,
+  # а доти перший голос кластера. Не дописано — кінець тут закриття: її більше не чекають, а кластер далі чує інша.
+  # Початок — коли сплинуло вікно живості, а не коли народився рядок: лежав увесь стек — свіп помітив мовчанку вже на
+  # старті, і години до того лягли б деревам. Але «дерево озвалось пізніше» судить рядок: батч, що перечекав у повторах,
+  # пишеться після нього, і голос дерева в тому проміжку ще не свідчить про іншу Королеву.
   # ⛔ Нагадування не рахуються: мовчанку вже описує перша тривога, а нагадування про мертву Королеву стоїть, доки його
   # не закриють, і ховало б дерево сусідки, що замовкло незадовго до нього.
   # ⚠️ Стеля: котра Королева чула дерево, тут не питаємо, тож так само ховає й перша тривога: дерево сусідки, що замовкло
@@ -143,12 +152,14 @@ class TreeStalenessSweepWorker
     return {} if moment.nil?
 
     EwsAlert.where(alert_type: EwsAlert::COMMS_SILENCE_TYPES, created_at: moment..)
-            .where.not(message_key: GatewayStalenessSweepWorker::REMINDER_MESSAGE_KEYS).order(:created_at)
+            .where.not(message_key: GatewayStalenessSweepWorker::REMINDER_MESSAGE_KEYS)
             .pluck(:cluster_id, :message_params, :created_at, :resolved_at)
-            .each_with_object({}) do |(cluster_id, params, from, closed_at), silences|
-      returned_at = params["returned_at"]&.then { |iso| Time.zone.iso8601(iso) }
-      (silences[cluster_id] ||= []) << [ from, returned_at || closed_at || Time.current ]
-    end
+            .each_with_object({}) { |(cluster_id, params, told_at, closed_at), silences|
+      last_seen_at, returned_at, cluster_heard_at =
+        params.values_at("last_seen_at", "returned_at", "cluster_heard_at").map { |iso| Time.zone.iso8601(iso) if iso }
+      from = [ told_at, (last_seen_at + Gateway::LIVENESS_WINDOW_S if last_seen_at) ].compact.min
+      (silences[cluster_id] ||= []) << [ from, returned_at || cluster_heard_at || closed_at || Time.current, told_at ]
+    }.each_value { |rows| rows.sort_by!(&:first) }
   end
 
   # 🔴 [ARCH.110] Фільтр за `SILENCE_ASSERTING_KEYS` несучий, а не оптимізація.

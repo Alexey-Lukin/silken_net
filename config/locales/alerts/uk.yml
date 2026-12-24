@@ -59,6 +59,7 @@ uk:
       tree_silent: "🌳 Вузол %{did} мовчить ~%{silent_for_h} год (останній ефір %{last_seen_at}, поріг %{threshold_h} год). Мовчазне здоров’я і смерть/крадіжка нерозрізнимі до heartbeat — виїхати слухати."
     resolutions:
       gateway_returned: Королева %{uid} повернулась в ефір (%{seen_at}).
+      gateway_signal_recovered: 'Сигнал Королеви %{uid} відновився: за останню добу жодного пульсу нижче порога, останній CSQ — %{csq} (пульс %{seen_at}).'
       gateway_uplink_recovered: 'Канал Королеви %{uid} ожив: за останню добу провалених флашів — %{fail_count} (пульс %{seen_at}).'
       maintenance_restored: 'Відновлено обслуговуванням (запис #%{record_id}).'
       maintenance_withdrawn: 'Відкрито знову: запис #%{record_id} виправлено, і він більше не пояснює це закриття.'

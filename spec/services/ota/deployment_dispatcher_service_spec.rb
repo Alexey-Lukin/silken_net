@@ -432,6 +432,18 @@ RSpec.describe Ota::DeploymentDispatcherService do
 
       expect(call_service.skipped_clusters.map(&:reason)).to eq([ "no_era_pulse" ])
     end
+
+    # Між ділянками Королева часто їде через стенд, і старий пульс про прошивку, з якою її поставили тут, не каже нічого.
+    it "asks a Queen moved in from another cluster for a pulse sent from here" do
+      moved = queen(cluster: create(:cluster, organization: organization))
+      moved.update!(cluster: cluster)
+
+      expect(call_service.skipped_clusters.map(&:reason)).to eq([ "no_era_pulse" ])
+
+      moved.heard!
+      pulse!(moved)
+      expect(call_service.dispatched_gateways).to eq(1)
+    end
   end
 
   describe "targeting scope" do

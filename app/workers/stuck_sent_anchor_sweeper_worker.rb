@@ -19,8 +19,7 @@
 #
 # [дзеркало ARCH.55 StuckSentTransactionSweeperWorker (знято зрізом W1), L1-специфіка] EthereumAnchor
 # непартиційований → plain .reload, perform_async(id) (не tx_hash+created_at). Depth-gauge семплить `EthereumAnchorSamplerWorker` (15-хв,
-# freshness), НЕ цей hourly cron — in-process gauge обнуляється на restart, тож частіший
-# зріз дає осмисленіше alert-вікно.
+# freshness), НЕ цей hourly cron: у двогодинному вікні правила він лишав би одну-дві точки.
 class StuckSentAnchorSweeperWorker
   include Sidekiq::Job
 

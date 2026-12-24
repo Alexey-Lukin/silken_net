@@ -215,6 +215,18 @@ class EwsAlert < ApplicationRecord
     where(cluster_id: gateway.cluster_id, alert_type: COMMS_SILENCE_TYPES).where("message_params ->> 'uid' = ?", gateway.uid)
   end
 
+  # Закрила людина, а кінця мовчанки рядок ще не несе. Один дім на того, хто такі рядки шукає (`Gateway.declared_silent`),
+  # і того, хто їх дописує: ширший пошук «повертав» би Королеву кожним батчем без кінця.
+  def self.closed_without_end(param) = where.not(resolved_by: nil).where("message_params -> ? IS NULL", param)
+
+  # Дописує кінець мовчанки на рядки, які закрила людина: `returned_at` — озвалась сама Королева, `cluster_heard_at` —
+  # кластер почув хтось інший. Сам рядок цього вже не скаже, а сторож дерев лічив би їм тишу за час, коли їх не було кому
+  # чути. Раз на рядок: пізніший голос кінчає вже іншу мовчанку.
+  def self.silence_ended!(param, moment)
+    closed_without_end(param)
+      .update_all([ "message_params = message_params || jsonb_build_object(?::text, ?::text)", param, moment.utc.iso8601 ])
+  end
+
   # =========================================================================
   # ЖИТТЄВИЙ ЦИКЛ ТРИВОГИ (AASM State Machine)
   # =========================================================================
@@ -396,6 +408,13 @@ class EwsAlert < ApplicationRecord
       "resolution_log -> -1 -> 'params' ->> 'record_id' = ?", record.id.to_s
     )
   }
+
+  # Закрила людина менш ніж добу тому. СТАНУ закриття не міняє (тиша, квола антена, відкочена прошивка), тож його писач
+  # питає це поруч із відкритою тривогою: без паузи наступний прохід, пульс чи кадр вертав би її — новим листом і без
+  # виконавця. ⛔ Подій (пожежа, укус пса) сюди не водити: друга за добу зникла б мовчки.
+  # ⚠️ Доба — вибір машини (2026-12-24), не присуд founder-а (`06_08 §1.3`).
+  REMINDER_INTERVAL = 24.hours
+  scope :closed_by_person_lately, ->(now = Time.current) { where(resolved_at: (now - REMINDER_INTERVAL)..).where.not(resolved_by: nil) }
 
   # [ARCH.110] РЕЄСТР причин cluster-level Field-Audit, розділений ОДНИМ питанням:
   # чи цей алерт СТВЕРДЖУЄ, що кластера не чути.
@@ -692,6 +711,12 @@ class EwsAlert < ApplicationRecord
 
     gateway = named_gateway
     gateway.present? && !gateway.online?
+  end
+
+  # Те саме про дерево. Порога тут питати не треба: будь-який кадр, новіший за саму повістку, її вже спростував. Зняте з
+  # флоту мовчить законно — питання знято разом зі статусом.
+  def tree_still_silent?
+    message_key == TreeStalenessSweepWorker::SILENCE_MESSAGE_KEY && tree.active? && tree.last_seen_at < created_at
   end
 
   # Пожежа — подія: робота, виконана ДО неї, її не гасила. Мить — `occurred_at` (повторна тривога рухає її в тому

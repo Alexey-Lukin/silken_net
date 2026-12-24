@@ -92,8 +92,8 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-scrape-target-down | min by (slot, process) up{job="silken_net_scraper"} < 1 (5 таргетів: 3 production + 2 canopy; NoData→Alerting = Alloy впав) | critical | 5m |
 | sn-alert-rate-limit-store-errors | time() − rate_limit_store_error_timestamp < 10 хв — ліміт запитів і бан не діють (INF.22); поодинокий збій не будить, гасне саме | critical | 10m |
 | sn-alert-sidekiq-sample-stale | time() − sidekiq_sample_timestamp > 120 с у job-процесі — Redis черг не відповідає, правила про черги читають ЗАМЕРЗЛЕ (INF.22) | critical | 5m |
-| sn-alert-gateway-faulty | gateways_faulty > 0 (dead-man switch ARCH.54) | critical | 5m |
-| sn-alert-trees-silent | trees_silent > 0 (дерево замовкло — per-tree field_audit) | warning | 30m |
+| sn-alert-gateway-faulty | gateways_faulty > 0 — ряд на кластер, якого не чує жодна Королева (dead-man switch ARCH.54) | critical | 5m |
+| sn-alert-trees-silent | trees_silent > 0 (відкриті повістки «дерево мовчить» — per-tree field_audit) | warning | 30m |
 | sn-alert-sidekiq-latency | queue latency > 300s | warning | 5m |
 | sn-alert-sidekiq-deadset | sidekiq_dead_set_size > 0 | warning | 5m |
 | sn-alert-qatt-bad-signature | coap_packets_received (attest_bad_signature · attest_bad_stored_key · device_event_rejected) increase[1h] > 0 — підпис Королеви не пройшов або подію вузла відкинуто | warning | 5m |
@@ -104,7 +104,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-ethereum-anchor-sample-stale | time() − ethereum_anchor_sample_timestamp > 2h (три виміри якоря вище читають ЗАМЕРЗЛЕ значення) | warning | 30m |
 | sn-alert-ethereum-anchor-reverted | ethereum_anchor_reverted_total increase[1w] > 0 (storeStateRoot revert on-chain; ARCH.66) | info | 5m |
 | sn-alert-oracle-balance-warning | oracle_balance_ratio < 1.0 | info | 15m |
-| sn-alert-gateway-flapping | gateways_offline_total increase > 2 за 30хв (нестабільний зв'язок, ARCH.54) | info | 5m |
+| sn-alert-gateway-flapping | gateways_offline_total increase[8h] > 2.5, тобто ≥ 3 переходи в кластері (нестабільний зв'язок однієї Королеви або спільний збій кількох, ARCH.54) | info | 5m |
 | sn-alert-m2m-nonce-fallback | m2m_nonce_fallback increase[1h] > 0 (Redis→DB, S6.1) | info | 0m |
 | sn-alert-qatt-nonce-fallback | qatt_nonce_fallback increase[1h] > 0 (Redis→DB на батч-стрімі, S6.1) | info | 0m |
 | sn-alert-telemetry-volume-approaching | telemetry_processed increase[14d] > 14M (темп 30M/міс; scale-двигун ⚖️ E.37) | info | 1h |

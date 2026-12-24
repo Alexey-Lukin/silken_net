@@ -151,11 +151,86 @@ RSpec.describe Gateway, type: :model do
       expect(described_class.find(loaded_earlier.id)).to be_idle
     end
 
-    # Стан, поставлений людиною, сигналом не знімається.
-    it "leaves a gateway in maintenance where the human put it" do
+    # Сторож дерев віднімає від їхньої тиші мовчанку Королеви, а рядок, закритий людиною, сам її кінця не знає.
+    describe "the end of a silence whose alert a person has closed" do
+      let(:cluster) { create(:cluster) }
+      let(:dead) { create(:gateway, cluster: cluster, last_seen_at: 5.days.ago) }
+      let(:heir) { create(:gateway, cluster: cluster, last_seen_at: nil) }
+      let!(:alert) { closed_alert(dead, closed_at: 4.days.ago) }
+
+      def closed_alert(gateway, closed_at:)
+        create(:ews_alert, cluster: gateway.cluster, tree: nil, alert_type: :queen_offline, message_key: "queen_silent",
+                           message_params: { uid: gateway.uid }, status: :resolved, resolved_at: closed_at,
+                           resolver: create(:user, :forester))
+      end
+
+      def cluster_heard_at = alert.reload.message_params["cluster_heard_at"]
+
+      it "is the first voice of the deaf cluster, whoever speaks, by the moment it was received" do
+        received = 3.hours.ago.floor
+
+        heir.heard!(at: received)
+        heir.heard!
+
+        expect(cluster_heard_at).to eq(received.utc.iso8601)
+      end
+
+      it "is the first voice even when the silent Queen has left the cluster" do
+        dead.update!(cluster: create(:cluster))
+
+        expect { heir.heard! }.to change { cluster_heard_at }.from(nil)
+      end
+
+      # Її мітка — голос з іншого кластера: тут її ще не чув ніхто.
+      it "is the first voice of a Queen moved in from a cluster that heard her only yesterday" do
+        moved = create(:gateway, last_seen_at: 1.day.ago)
+        moved.update!(cluster: cluster)
+
+        expect { moved.heard! }.to change { cluster_heard_at }.from(nil)
+      end
+
+      it "stays the closure when a neighbour could hear the cluster then" do
+        create(:gateway, cluster: cluster, last_seen_at: 1.minute.ago)
+
+        expect { heir.heard! }.not_to change { cluster_heard_at }
+      end
+
+      # Повтор батча, прийнятого ще до мовчанки, — не голос: інакше справжнього першого слова рядок уже не взяв би.
+      it "is not a retried batch received before the silence began" do
+        expect { dead.heard!(at: 6.days.ago) }.not_to change { cluster_heard_at }
+      end
+
+      it "leaves another cluster and an alert closed by the machine alone" do
+        other = closed_alert(create(:gateway, last_seen_at: 5.days.ago), closed_at: 4.days.ago)
+        alert.update!(resolver: nil)
+
+        heir.heard!
+
+        expect([ cluster_heard_at, other.reload.message_params["cluster_heard_at"] ]).to eq([ nil, nil ])
+      end
+    end
+
+    # Стан, поставлений людиною, сигналом не знімається, а рядок «мовчить» — знімається: про ефір каже лише ефір.
+    it "leaves a gateway in maintenance where the human put it, but closes the alert that she is silent" do
       gateway = create(:gateway, state: :maintenance, last_seen_at: 3.hours.ago)
+      alert = create(:ews_alert, cluster: gateway.cluster, tree: nil, alert_type: :queen_offline, message_params: { uid: gateway.uid })
 
       expect { gateway.heard! }.not_to change { gateway.reload.state }
+      expect(alert.reload).to be_status_resolved
+    end
+
+    # Кластер далі чула сусідка, тож кінця закритій мовчанці інший голос не допише: лише власне повернення, за будь-якого стану.
+    it "writes her return on an alert a person has closed, even in maintenance" do
+      gateway = create(:gateway, state: :maintenance, last_seen_at: 1.day.ago)
+      create(:gateway, cluster: gateway.cluster, last_seen_at: 1.minute.ago)
+      alert = create(:ews_alert, cluster: gateway.cluster, tree: nil, alert_type: :queen_offline, message_params: { uid: gateway.uid },
+                                 status: :resolved, resolved_at: 20.hours.ago, resolver: create(:user, :forester))
+
+      gateway.heard!
+
+      expect(alert.reload.message_params["returned_at"]).to eq(gateway.last_seen_at.utc.iso8601)
+      expect(gateway.reload).to be_maintenance
+      expect(described_class.declared_silent).to be_empty # інакше її «повертав» би кожен батч
     end
 
     # Рядок у памʼяті несе свою мітку незбереженою, а `recover!` зберігає весь рядок.
@@ -181,7 +256,7 @@ RSpec.describe Gateway, type: :model do
     end
 
     # Кличуть і з транзакції рядка телеметрії, тож повернення має власний savepoint. Без нього рядок комітив би
-    # Королеву «в строю» з відкритою тривогою мовчання, а свіп її вже не закрив би: він шукає лише `faulty`.
+    # Королеву «в строю» з відкритою тривогою мовчання — половину пари, яку читачі стану й рядка бачать порізно.
     it "takes the state back together with the alert when closing it fails inside the row's transaction" do
       gateway = create(:gateway, state: :faulty, last_seen_at: 3.hours.ago)
       alert = create(:ews_alert, cluster: gateway.cluster, tree: nil, alert_type: :queen_offline, message_params: { uid: gateway.uid })
