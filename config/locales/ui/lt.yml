@@ -18,6 +18,8 @@ lt:
     filter_notice:
       clear: Rodyti visus
       filtered: Filtruotas rodinys
+    flash_messages:
+      submission_lost: Ryšys nutrūko — nežinoma, ar užklausa pasiekė serverį. Patikrinkite rezultatą ir, jei jo nėra, išsiųskite dar kartą.
     measurement:
       coverage: išmatuota %{measured} iš %{total}
       not_measured: Neišmatuota

@@ -18,6 +18,8 @@ lv:
     filter_notice:
       clear: Rādīt visus
       filtered: Filtrēts skats
+    flash_messages:
+      submission_lost: Savienojums pārtrūka — nav zināms, vai pieprasījums sasniedza serveri. Pārbaudiet rezultātu un, ja tā nav, nosūtiet vēlreiz.
     measurement:
       coverage: izmērīti %{measured} no %{total}
       not_measured: Nav izmērīts

@@ -10,6 +10,10 @@ RSpec.describe "Evidence gallery in a real browser", :js do
   let(:password)     { "evidence-gallery-pass-1" }
   let(:forester)     { create(:user, :forester, organization: organization, password: password) }
 
+  def delete_photo
+    accept_confirm { find("button[aria-label*='frame-0.png']", visible: :all).trigger(:click) }
+  end
+
   # Справжнє зображення: сторінка просить мініатюри, і VIPS на підробці віддав би 500.
   def open_record_with(photo_count)
     tree = create(:tree, cluster: create(:cluster, organization: organization))
@@ -21,6 +25,7 @@ RSpec.describe "Evidence gallery in a real browser", :js do
 
     sign_in_as(forester, password: password)
     visit_ok "/maintenance_records/#{record.id}"
+    record
   end
 
   # Відповідь на видалення кладеться у фрейм галереї. Доки за нуля фото його не було, Turbo
@@ -28,12 +33,48 @@ RSpec.describe "Evidence gallery in a real browser", :js do
   it "says there are no photos after the last one is deleted, instead of «Content missing»" do
     open_record_with(1)
 
-    accept_confirm { find("button[aria-label*='frame-0.png']", visible: :all).trigger(:click) }
+    delete_photo
 
     expect(page).to have_text(/no photos attached/i)
     expect(page).to have_no_text("Content missing")
     find("a", text: /attach evidence/i).click
     expect(page).to have_field("maintenance_record[photos][]", visible: :all)
+  end
+
+  # Відповідь на «×» міняє лише фрейм галереї, а плашки сторінки стоять поза ним: кадр лишався на місці,
+  # кнопка зникала, а причини не було ніде.
+  it "says inside the gallery why the photo stayed" do
+    record = open_record_with(1)
+    record.attest!(create(:user, :forester, organization: organization))
+
+    delete_photo
+
+    expect(page).to have_css("turbo-frame#maintenance_photos_#{record.id}", text: /this record is attested/i)
+  end
+
+  it "shows the login page, not «Content missing», once the session is gone" do
+    open_record_with(1)
+    forester.update!(password: "evidence-gallery-pass-2")
+
+    delete_photo
+
+    expect(page).to have_css("input[type=password]")
+    expect(page).to have_no_text("Content missing")
+  end
+
+  # 🔴 Запит не дійшов — Turbo лише пише в консоль і знову вмикає кнопку, тож людина або йшла, вважаючи дію
+  # виконаною, або тиснула наосліп.
+  it "says when a press never reached the server, and takes it back once one does" do
+    open_record_with(1)
+
+    offline do
+      delete_photo
+      expect(page).to have_css("#flash_assertive", text: /connection was lost/i)
+    end
+    delete_photo
+
+    expect(page).to have_text(/photo removed/i)
+    expect(page).to have_no_css("#flash_assertive", text: /connection was lost/i)
   end
 
   it "adds the remaining photos below the first six" do

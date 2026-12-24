@@ -11,7 +11,8 @@ module Maintenance
     # Дефолт `nil` fail-CLOSED, як у `Navigation::Sidebar` (`04_04 §6.4`). Наслідок для
     # тестів: негативний приклад тут СЛІПИЙ до забутої проводки (без актора кнопки
     # сховані від усіх), тож проводку стереже позитивний request-пін, не компонентний.
-    def initialize(record:, photos:, pagy_photos:, current_user: nil, site_time_zone: nil, editors: [])
+    def initialize(record:, photos:, pagy_photos:, current_user: nil, site_time_zone: nil, editors: [],
+                   gallery_notices: {})
       @record         = record
       @user           = record.user
       @photos         = photos
@@ -19,6 +20,7 @@ module Maintenance
       @current_user   = current_user
       @site_time_zone = site_time_zone
       @editors        = editors
+      @gallery_notices = gallery_notices
     end
 
     def view_template
@@ -205,7 +207,7 @@ module Maintenance
         # і без її фрейма Turbo пише на місці доказів «Content missing».
         # Дужки навколо компонента несучі: без них блок дістається `new`, а не `render`, і Phlex 3 його губить.
         render(Maintenance::PhotoGallery.new(
-          record: @record, photos: @photos, pagy: @pagy_photos, editable: mutable?
+          record: @record, photos: @photos, pagy: @pagy_photos, editable: mutable?, notices: @gallery_notices
         )) { render_no_photos_placeholder }
       end
     end

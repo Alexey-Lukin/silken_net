@@ -248,6 +248,23 @@ RSpec.describe Api::V1::MaintenanceRecordPhotosController, type: :request do
       end
     end
 
+    # Turbo бере з відповіді лише фрейм галереї, решту разом із плашками layout-а викидає — слово мусить
+    # їхати у фреймі. А звичайна сторінка каже його раз, у layout-і.
+    it "puts the answer inside the gallery frame for Turbo, and only in the layout otherwise" do
+      html = headers.merge("Accept" => "text/html")
+      answer = I18n.t("flash.maintenance.photo_not_found")
+      said_in_gallery = lambda do |extra|
+        get response.location, headers: html.merge(extra)
+        [ response.body.scan(answer).size, Nokogiri::HTML5(response.body).at_css("turbo-frame").text.include?(answer) ]
+      end
+
+      delete "/maintenance_records/#{record.id}/photos/0", headers: html
+      expect(said_in_gallery.call("Turbo-Frame" => "maintenance_photos_#{record.id}").last).to be(true)
+
+      delete "/maintenance_records/#{record.id}/photos/0", headers: html
+      expect(said_in_gallery.call({})).to eq([ 1, false ])
+    end
+
     # 🔴 Кадр уже знято і слід записано — впала лише постановка знищення файла. 500 казав би «збій ядра» про
     # виконану дію, а повторити її нічим: другий клік відповідає «фото не знайдено».
     it "answers a removal as done when the queue is down, and says so to Sentry" do

@@ -110,6 +110,12 @@ module Views
           div(class: "fixed inset-x-0 top-16 md:top-24 z-40 flex flex-col items-center gap-2 px-4 pointer-events-none") do
             REGIONS.each { |name, config| render_region(name, config) }
           end
+          # Єдине слово, якого сервер сказати не може: запит форми до нього не дійшов. Текст і тон готує
+          # він, а в assertive-регіон плашку кладе `application.js`. У знімок сторінки вона не йде: «Назад»
+          # оголошував би обрив, якого вже немає.
+          template(id: "submission_lost") do
+            div(data: { turbo_temporary: true }) { render_message("error", t("ui.flash_messages.submission_lost")) }
+          end
         end
 
         private
@@ -132,8 +138,7 @@ module Views
           end
         end
 
-        def render_message(kind)
-          text = @messages[kind]
+        def render_message(kind, text = @messages[kind])
           return if text.blank?
 
           div(class: tokens(

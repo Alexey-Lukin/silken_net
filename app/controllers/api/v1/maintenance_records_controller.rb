@@ -170,7 +170,10 @@ module Api
               component: Maintenance::Show.new(
                 record: @record, photos: @photos, pagy_photos: @pagy_photos,
                 current_user: current_user, site_time_zone: @record.site_time_zone,
-                editors: @record.editors.to_a
+                editors: @record.editors.to_a,
+                # Після «×» Turbo бере з цієї сторінки лише фрейм галереї, а flash layout-а губить. Поза
+                # фреймом його вже друкує layout — двічі не кажемо.
+                gallery_notices: turbo_frame_request? ? flash.to_hash : {}
               )
             )
           end

@@ -59,4 +59,32 @@ RSpec.describe "Причина відмови видима у справжньо
 
     expect(page).to have_css('[role="alert"]', text: "Billing email is invalid")
   end
+
+  # Відмови тут немає взагалі: запит не дійшов, і сервер про нього не знає.
+  it "каже, що форма не дійшла, і лишає введене" do
+    tree = create(:tree, cluster: create(:cluster, organization: organization))
+    sign_in_as(admin, password: password)
+    visit_ok "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{tree.id}"
+    fill_in "maintenance_record[notes]", with: "Bark intact, sensor head reseated."
+
+    offline do
+      click_button(type: "submit", match: :first)
+      expect(page).to have_css("#flash_assertive", text: /connection was lost/i)
+    end
+
+    expect(page).to have_field("maintenance_record[notes]", with: "Bark intact, sensor head reseated.")
+  end
+
+  # Дзеркало: про хроніку, що вантажиться сама, ніхто не просив — її збій не сміє забрати відкритої сторінки.
+  it "лишає сторінку на місці, коли впав фрейм, який вантажився сам" do
+    tree = create(:tree, cluster: create(:cluster, organization: organization))
+    allow(TreeChronicleService).to receive(:call).and_raise("chronicle is down")
+    sign_in_as(admin, password: password)
+    visit_ok "/trees/#{tree.id}"
+
+    page.execute_script("document.querySelector('turbo-frame#tree_chronicle').scrollIntoView()")
+
+    expect(page).to have_css("turbo-frame#tree_chronicle", text: /content missing/i)
+    expect(page).to have_current_path("/trees/#{tree.id}")
+  end
 end

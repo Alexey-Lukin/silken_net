@@ -81,6 +81,18 @@ module FeatureHelper
                                 "дашборд віддав #{page.status_code} — приклад далі міряв би сторінку помилки"
   end
 
+  # Звʼязок обривається для всього, що браузер шле всередині блоку.
+  def offline
+    network = lambda do |cut|
+      page.driver.browser.page.command("Network.emulateNetworkConditions", offline: cut, latency: 0,
+                                                                           downloadThroughput: -1, uploadThroughput: -1)
+    end
+    network.call(true)
+    yield
+  ensure
+    network.call(false)
+  end
+
   # [UI.3] Візит із перевіркою, що сторінка справді відкрилась. Прямий `visit` цього
   # не каже: гейтована сторінка від негейтованого актора віддає 403 на СВОЄМУ шляху,
   # тож `have_current_path` після неї зелений — саме так probe приладу контрасту
