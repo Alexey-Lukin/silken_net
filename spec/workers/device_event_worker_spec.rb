@@ -253,17 +253,20 @@ RSpec.describe DeviceEventWorker do
       expect(EwsAlert.count).to eq(0)
     end
 
-    # Конверт із повним кільцем Королеви: обрізаний у лозі підпису вже не пройшов би.
-    it "raises the alarm from the logged envelope once the key is registered" do
-      slots = Rails.root.join("firmware/common/device_event.h").read[/DEVENV_MAX_RECORDS\s+(\d+)u/, 1].to_i
-      full_ring = valid_payload(records: Array.new(slots) { |shot| record(tree, seq: shot + 1) })
-      key_record.update_columns(ed25519_public_key_hex: nil)
-      expect { perform(full_ring) }.to change { counted("device_event_rejected") }.by(1)
-      logged = nil
-      expect(Rails.logger).to have_received(:warn) { |line| logged = line[%r{[A-Za-z0-9+/]{90,}={0,2}}] }
+    # Конверт із повним кільцем Королеви: обрізаний у лозі підпису вже не пройшов би. Ключа немає зовсім — або
+    # зареєстрований пошкоджено: подія справжня в обох випадках.
+    [ nil, "zz" ].each do |broken_key|
+      it "raises the alarm from the logged envelope once the registered key (now #{broken_key.inspect}) is repaired" do
+        slots = Rails.root.join("firmware/common/device_event.h").read[/DEVENV_MAX_RECORDS\s+(\d+)u/, 1].to_i
+        full_ring = valid_payload(records: Array.new(slots) { |shot| record(tree, seq: shot + 1) })
+        key_record.update_columns(ed25519_public_key_hex: broken_key)
+        expect { perform(full_ring) }.to change { counted("device_event_rejected") }.by(1)
+        logged = nil
+        expect(Rails.logger).to have_received(:warn) { |line| logged = line[%r{[A-Za-z0-9+/]{90,}={0,2}}] }
 
-      key_record.update_columns(ed25519_public_key_hex: keypair[:public_key_hex])
-      expect { described_class.new.perform(logged, gateway.uid) }.to change(EwsAlert, :count).by(1)
+        key_record.update_columns(ed25519_public_key_hex: keypair[:public_key_hex])
+        expect { described_class.new.perform(logged, gateway.uid) }.to change(EwsAlert, :count).by(1)
+      end
     end
 
     # Наша помилка всередині диспетчу — не бита датаграма: ключ уже взято, тож конверт із логу не повторити, а ретрай

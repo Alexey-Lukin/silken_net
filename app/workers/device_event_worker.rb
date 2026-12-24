@@ -61,7 +61,8 @@ class DeviceEventWorker
   def perform(encoded_payload, gateway_uid)
     gateway = Gateway.find_by(uid: gateway_uid.to_s.strip.upcase)
     unless gateway
-      # Як у батчів: UID поза реєстром кладе будь-хто, тож лише мітка, без рядка в лозі й без правила.
+      # UID поза реєстром кладе будь-хто, тож мітка — без правила. Рядка тут немає свідомо: подія їде слідом за батчем
+      # того самого флашу, і Королеву, якої бракує в реєстрі, вже назвав він.
       SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "unknown_device" })
       return
     end

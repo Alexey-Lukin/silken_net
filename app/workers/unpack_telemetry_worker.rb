@@ -88,8 +88,9 @@ class UnpackTelemetryWorker
     Sentry.set_tags(gateway_uid: gateway_uid || "unknown")
 
     # 1. ДЕКОДУВАННЯ (Extraction)
-    # Отримуємо сирі байти, що прийшли через CoAP/UDP
-    binary_payload = Base64.strict_decode64(encoded_payload)
+    # Отримуємо сирі байти, що прийшли через CoAP/UDP. Декод нестрогий: бите не кидає, а спиняється на розшифруванні під
+    # його ж міткою. Ловити ArgumentError довкола всього `perform` не можна — він проковтнув би й нашу помилку.
+    binary_payload = Base64.decode64(encoded_payload)
 
     # 2. ІДЕНТИФІКАЦІЯ ШЛЮЗУ (The Queen Node)
     gateway = Gateway.find_by(uid: gateway_uid.to_s.strip.upcase)
@@ -110,6 +111,7 @@ class UnpackTelemetryWorker
 
     unless key_record
       Rails.logger.error "🚨 [Security] Відсутній HardwareKey для Королеви #{gateway.uid}!"
+      SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "decrypt_error" })
       return
     end
 
@@ -153,8 +155,7 @@ class UnpackTelemetryWorker
       # «успіхом». Виняток лишає батч у повторах: прапорець наздожене — той самий jid його дотисне, ні — DeadSet.
       # Доти рядків немає ні від кого, а Королева на вигляд здорова (живість і пульс уже стоять), тож кожна спроба
       # лічиться: мітку читає P0 `sn-alert-wire-era-mismatch`.
-      # ⛔ Не ArgumentError: його нижче ковтає гілка Base64. Непідписаному біту ери вірити не можна — там пасок
-      # стоїть у розборі (`TelemetryUnpackerService#process_chunk`).
+      # Непідписаному біту ери вірити не можна — там пасок стоїть у розборі (`TelemetryUnpackerService#process_chunk`).
       if gateway_attested &&
          envelope.getbyte(QATT_HEADER_LEN - 1).anybits?(GatewayTelemetryLog::HFLAG_CCM_ERA) != TelemetryUnpackerService.ccm_enabled?
         SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "wire_era_mismatch" })
@@ -224,8 +225,6 @@ class UnpackTelemetryWorker
     # [S2.4] Track successful CoAP packet processing for Prometheus
     SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "success" })
 
-  rescue ArgumentError => e
-    Rails.logger.warn "🛑 [Uplink] Корупція Base64 від #{sender_ip}: #{e.message}"
   rescue StandardError => e
     # [ВИПРАВЛЕНО: Broad Rescue Trace]: Додано перші 10 рядків трейсу для швидкої діагностики у продакшені
     backtrace_summary = e.backtrace.first(10).join("\n")
