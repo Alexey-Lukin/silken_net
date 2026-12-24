@@ -87,6 +87,13 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
     expect(idle.to_i).to be > Integer(budget) / 1000
   end
 
+  # [INF.17] На кожну сміттєву датаграму демон друкує рядок, а порт відкритий світові: журнал без стелі заповнює диск.
+  it "bounds the daemon's log on disk" do
+    run = REPO_ROOT.join("terraform/compute.tf").read[/^ExecStart=\/usr\/bin\/docker run .*?coap_listener$/m]
+
+    expect(run).to match(/--log-opt max-size=\d+m\b/).and match(/--log-opt max-file=\d\b/)
+  end
+
   # [INF.17] Хто бере UDP 5683 після перезавантаження анкера. Біжить сам блок вибору зі стартового скрипта — він виконується
   # на КОЖНОМУ завантаженні. Підставні systemctl і docker: справжні є лише на анкері.
   # 🔒 Стеля: рішення скрипта, а не поведінка systemd, docker чи socat.
@@ -108,11 +115,22 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
       SH
     end
     # docker, у якому є лише образи з файлу: стягнути нового він не може.
-    let(:docker) { "#!/bin/sh\n[ \"$1\" != image ] || grep -qxF \"$3\" \"$ANCHOR/images\"\n" }
+    let(:docker) do
+      <<~'SH'
+        #!/bin/sh
+        for last in "$@"; do :; done
+        case $1 in
+          image)  grep -qxF "$last" "$ANCHOR/images" ;;
+          images) grep "^$last:" "$ANCHOR/images" ;;
+          rmi)    grep -vxF "$last" "$ANCHOR/images" > "$ANCHOR/left"; mv "$ANCHOR/left" "$ANCHOR/images" ;;
+        esac
+      SH
+    end
     let(:pin) { "ghcr.io/alexey-lukin/silken_net:sha-0000002" }
     let(:startup_script) do
       REPO_ROOT.join("terraform/compute.tf").read[/^ *# Bring-up priority:.*?(?=^ *logger -t ingress-anchor "Anchor configured)/m]
                .gsub("${var.coap_daemon_image}", pin)
+               .gsub('${split(":", var.coap_daemon_image)[0]}', pin.split(":").first)
                .gsub("/etc/silkennet", "$ANCHOR")
     end
 
@@ -159,6 +177,15 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
 
         File.write("#{dir}/coap.env", "REDIS_URL=redis://filled\n")
         expect(intake_after_reset(dir, shell)).to eq(%w[coap-daemon])
+      end
+    end
+
+    # Диск анкера 20 ГБ, образ — понад гігабайт, і прибирати попередні піни більше нема кому.
+    it "drops the image an earlier pin left behind, and nothing else" do
+      others = [ pin, "busybox:1.37" ]
+      on_an_anchor(enabled: %w[coap-daemon], coap_env: "REDIS_URL=redis://filled\n", images: [ pin.sub("0002", "0001"), *others ]) do |dir, shell|
+        intake_after_reset(dir, shell)
+        expect(File.readlines("#{dir}/images", chomp: true)).to eq(others)
       end
     end
 

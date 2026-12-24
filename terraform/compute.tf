@@ -332,7 +332,9 @@ ExecStartPre=-/usr/bin/docker rm -f silkennet-coap
 # repeating it as the first CMD arg made the entrypoint re-exec itself (double
 # schema_migrations wait, tripled cold start). Pass only the daemon command.
 # Image comes from var.coap_daemon_image (INF.21) — pin sha-/semver for deploys.
+# Журнал із межею: на кожну сміттєву датаграму демон друкує рядок, а порт відкритий світові.
 ExecStart=/usr/bin/docker run --name silkennet-coap --network host \
+  --log-opt max-size=10m --log-opt max-file=3 \
   --env-file /etc/silkennet/coap.env \
   ${var.coap_daemon_image} \
   bundle exec ruby lib/daemons/coap_listener
@@ -371,6 +373,10 @@ SYSTEMD_DAEMON
         systemctl enable coap-daemon
         systemctl restart coap-daemon
         logger -t ingress-anchor "CoAP daemon (PRIMARY) started on :5683; socat fallback stopped"
+        # Образи попередніх пінів інакше лишаються на диску назавжди. ⛔ Поіменно, а не `prune --filter until=`:
+        # той судить дату ЗБІРКИ і зніс би щойно стягнутий старий образ, доки в нього немає контейнера.
+        docker images --format '{{.Repository}}:{{.Tag}}' ${split(":", var.coap_daemon_image)[0]} \
+          | grep -vxF ${var.coap_daemon_image} | xargs -r docker rmi || true
       else
         logger -t ingress-anchor "CoAP daemon NOT started: image ${var.coap_daemon_image} ABSENT after pull (unpinned tag, or registry refused) — coap.env is filled, so this is the image, not the secrets"
         # Демон минулого піна systemd уже підняв; де його не було, порт бере релей — якщо є куди.
