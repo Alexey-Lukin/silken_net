@@ -43,7 +43,9 @@ the day, where it has one.
 
 THE LUMP'S OWN SPREAD. `71` prices its still-air kernel at ×0.7 off its home geometry (its H_C_SENSITIVITY — ours, not
 a measured band) and prints the hot bound with it. The same factor is run here on the cold edge, where a weaker
-kernel makes the capsule COLDER, so every margin of the page is printed beside its ×0.7 reading.
+kernel makes the capsule COLDER, so every STILL-AIR margin of the page is printed beside its ×0.7 reading: the hourly
+runs, the two other readings of the dew column, and the days before the hourly record — under the formula sky as well as
+under the product's ratios. The runs with a wind do not take it: there the forced kernel holds the lump.
 
 DIRECTION. For a GIVEN air and a GIVEN clear-sky form, four choices put the capsule's TEMPERATURE below a real one:
 isolated from the bark, clear every hour, no sun, still air; with no heat capacity the minimum cannot be deeper than
@@ -86,9 +88,9 @@ CONTROLS that can fail (raise, never warn):
 
 CAN show: on MERRA-2 air under three skies and on ERA5 air under the formula sky — the coldest capsule hour and the
 air at it, hours and days below the EDLC floor, the longest spell, hours below the capsule requirement; the capsule at
-every daily minimum before the hourly record for a sweep of dew-point depressions; on the days that fall below the
-requirement — the sky emissivity the crossing needs against the formula's and the product's, the wind the daily file
-carries, the station's row.
+every daily minimum before the hourly record at both ends of a sweep of dew-point depressions — all of it on `71`'s
+still-air kernel as it is and at ×0.7; on the days that fall below the requirement with the kernel as it is — the sky
+emissivity the crossing needs against the formula's and the product's, the wind the daily file carries, the station's row.
 CANNOT show: which air reading is right for the plot (the capsule logger's first winter is the judge — 00_07 DOC-T.131, the leg «Б2 — подання»); the
 product's sky before 2001; the wind at MERRA-2's coldest hour (the daily file carries a mean; ERA5's hourly wind for
 those days is in the tree and not read here); the share k of the wind that reaches the trunk; sunlit runs on MERRA-2; the
@@ -143,15 +145,15 @@ HOURS_PER_YEAR = 8766.0                          # `81`'s
 
 @contextlib.contextmanager
 def kernel_scaled(scale: float):
-    """`71`'s sensitivity reading applied to `81`'s lump: `81`'s residual calls `71`'s two convection kernels by
-    attribute at call time, so they are scaled on the module and restored — control 7 holds both halves."""
-    natural, forced = S81.S71.h_natural, S81.S71.h_forced
+    """`71`'s sensitivity reading applied to `81`'s lump: `71` reads ×0.7 for its STILL-AIR kernel, so only the natural one
+    is scaled. `81`'s residual calls it by attribute at call time, so it is scaled on the module and restored — control 7
+    holds both halves."""
+    natural = S81.S71.h_natural
     S81.S71.h_natural = lambda *a, **k: scale * natural(*a, **k)
-    S81.S71.h_forced = lambda *a, **k: scale * forced(*a, **k)
     try:
         yield
     finally:
-        S81.S71.h_natural, S81.S71.h_forced = natural, forced
+        S81.S71.h_natural = natural
 
 
 def kelvin4(t_c):
@@ -323,13 +325,24 @@ def bisect(f, lo: float, hi: float) -> float:
     raise RuntimeError(f"bisection did not close in {BISECT_ITER} iterations")
 
 
-def days_before(edge121: dict, m2: dict, d_m: float) -> dict:
+def days_below(daily: dict, first_hourly_day: str, d_m: float) -> dict:
+    """Per end of the dew-point sweep: the days before the hourly record whose lump, under the formula sky in still air at
+    the day's minimum, sits below the requirement."""
+    days = sorted(d for d in daily if d < first_hourly_day)
+    air = np.array([daily[d]["T2M_MIN"] for d in days])
+    out = {}
+    for dd in (DEW_SWEEP_K[0], DEW_SWEEP_K[-1]):
+        t = deep_edge(air, air - dd, d_m)
+        out[f"{dd:g}"] = [{"day": days[i], "air_min_C": float(air[i]), "capsule_C": float(t[i])} for i in np.flatnonzero(t < REQUIREMENT_C)]
+    return out
+
+
+def days_before(edge121: dict, m2: dict, daily: dict, d_m: float) -> dict:
     """The capsule at every daily minimum the daily file carries before the hourly record. Control 4."""
     days = edge121["lowest_days"]
     if len(days) != 1 or not days[0] < m2["file_first_day"]:
         raise AssertionError(f"control 4: MERRA-2's lowest daily minimum ({days}) is not one day before the hourly record "
                              f"({m2['file_first_day']}) — the sweep is the wrong tool")
-    daily = load_merra2_daily()
     air = float(edge121["lowest_C"])
     if daily.get(days[0], {}).get("T2M_MIN") != air:
         raise AssertionError(f"control 4: the daily file reads {daily.get(days[0])} on {days[0]}, `121` caches {air}")
@@ -344,11 +357,7 @@ def days_before(edge121: dict, m2: dict, d_m: float) -> dict:
     sweep = [{"air_minus_dew_K": dd, "sky_emissivity": eps_formula(air, dd), "capsule_C": at(air, dd), "minus_air_K": at(air, dd) - air}
              for dd in DEW_SWEEP_K]
     before = sorted(d for d in daily if d < m2["file_first_day"])
-    air_b = np.array([daily[d]["T2M_MIN"] for d in before])
-    ends = {}
-    for dd in (DEW_SWEEP_K[0], DEW_SWEEP_K[-1]):
-        t = deep_edge(air_b, air_b - dd, d_m)
-        ends[f"{dd:g}"] = [{"day": before[i], "air_min_C": float(air_b[i]), "capsule_C": float(t[i])} for i in np.flatnonzero(t < REQUIREMENT_C)]
+    ends = days_below(daily, m2["file_first_day"], d_m)
 
     # what the same files say on the days the lump falls below the requirement at any end of the sweep
     coldest = np.argsort(m2["t_air"])[:COLDEST_HOURS]
@@ -433,17 +442,30 @@ def main() -> int:
     # the «dew/frost point» read three ways: over water (the run above), capped at the air, as a frost point over ice
     m = readings["merra2"]["capsule"]
     above = m2["t_dew"] > ta
+    dews = {"capped_at_air": np.minimum(m2["t_dew"], ta), "read_as_frost_point": S120.frost_point_as_dew_point(m2["t_dew"])}
     variants = {}
-    for key, td in (("capped_at_air", np.minimum(m2["t_dew"], ta)), ("read_as_frost_point", S120.frost_point_as_dew_point(m2["t_dew"]))):
+    for key, td in dews.items():
         s = summary(deep_edge(ta, td, d_m), time, ta)
         variants[key] = {"capsule": s, "coldest_shift_K": s["coldest_C"] - m["coldest_C"],
                          "hours_below_floor_shift": s["hours_below_floor"] - m["hours_below_floor"]}
 
-    out_day = days_before(d121["cold_edge"]["merra2_utc_day"], m2, d_m)
+    daily = load_merra2_daily()
+    out_day = days_before(d121["cold_edge"]["merra2_utc_day"], m2, daily, d_m)
 
     # the lump's own spread: `71`'s ×0.7 reading of its still-air kernel, run on the cold edge
     eps_prod = sky_cold["product_clear"]
+
+    def crossing(t_min: float) -> float:
+        """The air minus dew point at which a day below at the dry end only crosses — the sweep's ends are points, not a threshold."""
+        air = np.array([t_min])
+        return bisect(lambda dd: float(deep_edge(air, air - dd, d_m)[0]) - REQUIREMENT_C, DEW_SWEEP_K[0], DEW_SWEEP_K[-1])
+
     with kernel_scaled(KERNEL_SCALE):
+        k_below = days_below(daily, m2["file_first_day"], d_m)
+        k_wet, k_dry = ({h["day"]: h["air_min_C"] for h in hits} for hits in k_below.values())
+        k_joins = {day: crossing(t_min) for day, t_min in k_dry.items() if day not in k_wet}
+        k_hours = time[deep_edge(ta, m2["t_dew"], d_m) < REQUIREMENT_C]
+        k_dews = {key: summary(deep_edge(ta, td, d_m), time, ta) for key, td in dews.items()}
         k_skies = {"formula_clear": summary(deep_edge(ta, m2["t_dew"], d_m), time, ta),
                    "product_clear": summary(lump(ta, env4_flux(ta, m2["lw_clear"]), d_m), time, ta),
                    "product_all_sky": summary(lump(ta, env4_flux(ta, m2["lw_all"]), d_m), time, ta)}
@@ -466,6 +488,7 @@ def main() -> int:
     for dd, h in hits.items():
         print(f"    days of {every['first_day'][:4]}–{every['last_day'][:4]} with the capsule below {deg(REQUIREMENT_C, 0)} °C, air minus dew "
               f"{dd} K: {len(h)} — {', '.join(x['day'] for x in h)}")
+        print(f"      with the kernel × {KERNEL_SCALE}: {len(k_below[dd])} — {', '.join(x['day'] for x in k_below[dd])}")
     for day, x in out_day["days_below_the_requirement"].items():
         st = x["station"]
         print(f"    {day}: sky emissivity on the requirement {x['sky_emissivity_on_the_requirement']:.3f}; MERRA-2 wind "
@@ -473,9 +496,12 @@ def main() -> int:
 
     sweep_c = [s["capsule_C"] for s in out_day["sweep"]]
     in_window = ("stays above" if m["hours_below_requirement"] == 0 else f"is on {m['hours_below_requirement']} hours below")
-    n = [len(h) for h in hits.values()]
-    n_days = f"{n[-1]}" if n[0] == n[-1] else f"{min(n)} to {max(n)}"
-    named = ", ".join(sorted({x["day"] for h in hits.values() for x in h}))
+
+    def on_days(ends: dict) -> str:
+        n = [len(h) for h in ends.values()]
+        return (f"{n[-1]}" if n[0] == n[-1] else f"{min(n)} to {max(n)}") + f" ({', '.join(sorted({x['day'] for h in ends.values() for x in h}))})"
+
+    k_deepest = REQUIREMENT_C - min(h["capsule_C"] for hs in k_below.values() for h in hs)
     verdict = (f"On MERRA-2 air the capsule's deep edge (isolated, Brutsaert's clear sky, no sun, still air) bottoms at "
                f"{deg(m['coldest_C'], 2)} °C over {window[0][:4]}–{window[1][:4]} and {in_window} the capsule requirement of "
                f"{deg(REQUIREMENT_C, 0)} °C; under the product's clear-sky flux the same lump on the same air bottoms at "
@@ -483,11 +509,12 @@ def main() -> int:
                f"EDLC floor of {deg(EDLC_OPERATING_MIN_C, 0)} °C: {m['hours_below_floor']} hours (formula sky), "
                f"{skies['product_clear']['hours_below_floor']} (product's clear sky), {e['hours_below_floor']} (ERA5 air, formula sky). "
                f"Solved under the formula sky at the minimum of each of the {every['days']} days before the hourly record, the lump is "
-               f"below the requirement on {n_days} ({named}), by at most {REQUIREMENT_C - min(sweep_c):.2f} K; with the product's "
+               f"below the requirement on {on_days(hits)}, by at most {REQUIREMENT_C - min(sweep_c):.2f} K; with the product's "
                f"clear-sky ratios, or with a tenth of the daily-mean wind, the lump there is above the requirement. With `71`'s "
                f"×{KERNEL_SCALE:g} reading of the still-air kernel the formula-sky run on MERRA-2 air bottoms at "
                f"{deg(k_skies['formula_clear']['coldest_C'], 2)} °C with {k_skies['formula_clear']['hours_below_requirement']} hours below "
-               f"the requirement inside the hourly record, the product's clear-sky run at {deg(k_skies['product_clear']['coldest_C'], 2)} °C.")
+               f"the requirement inside the hourly record, the product's clear-sky run at {deg(k_skies['product_clear']['coldest_C'], 2)} °C; "
+               f"before the record the lump is then below it on {on_days(k_below)}, the deepest by {k_deepest:.2f} K.")
 
     result = {
         "script": "122_capsule_cold_edge_second_reading.py",
@@ -507,7 +534,10 @@ def main() -> int:
         "merra2_air_by_sky": skies,
         "sky_emissivity_on_merra2_coldest_hours": sky_cold,
         "merra2_dew": variants,
-        "kernel_sensitivity": {"scale": KERNEL_SCALE, "merra2_air_by_sky": k_skies, "era5_formula_clear": k_era5,
+        "kernel_sensitivity": {"scale": KERNEL_SCALE, "merra2_air_by_sky": k_skies, "era5_formula_clear": k_era5, "merra2_dew": k_dews,
+                               "days_below_the_requirement_inside_the_hourly_record": sorted({str(h)[:10] for h in k_hours}),
+                               "days_before_the_hourly_record": {"below_requirement_at_air_minus_dew_K": k_below,
+                                                                 "air_minus_dew_on_the_requirement_K": k_joins},
                                "capsule_at_product_clear_sky_emissivity_on_the_days_below_the_requirement_C": k_days},
         "day_before_the_hourly_record": out_day,
         "verdict": verdict,

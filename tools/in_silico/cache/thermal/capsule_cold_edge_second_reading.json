@@ -266,6 +266,67 @@
       "longest_spell_below_floor_h": 110,
       "hours_below_requirement": 0
     },
+    "merra2_dew": {
+      "capped_at_air": {
+        "coldest_C": -40.25408285260201,
+        "at": "2012-02-02T04",
+        "air_at_coldest_C": -33.15,
+        "minus_air_at_coldest_K": -7.104082852602012,
+        "hours_below_floor": 1342,
+        "days_below_floor": 142,
+        "longest_spell_below_floor_h": 116,
+        "hours_below_requirement": 3
+      },
+      "read_as_frost_point": {
+        "coldest_C": -40.49280481934548,
+        "at": "2012-02-02T04",
+        "air_at_coldest_C": -33.15,
+        "minus_air_at_coldest_K": -7.342804819345481,
+        "hours_below_floor": 1416,
+        "days_below_floor": 145,
+        "longest_spell_below_floor_h": 116,
+        "hours_below_requirement": 4
+      }
+    },
+    "days_below_the_requirement_inside_the_hourly_record": [
+      "2012-02-02"
+    ],
+    "days_before_the_hourly_record": {
+      "below_requirement_at_air_minus_dew_K": {
+        "-2": [
+          {
+            "day": "1997-12-16",
+            "air_min_C": -34.94,
+            "capsule_C": -41.88157853722572
+          },
+          {
+            "day": "1997-12-17",
+            "air_min_C": -34.61,
+            "capsule_C": -41.55044128060341
+          }
+        ],
+        "5": [
+          {
+            "day": "1997-12-16",
+            "air_min_C": -34.94,
+            "capsule_C": -42.454358907938
+          },
+          {
+            "day": "1997-12-17",
+            "air_min_C": -34.61,
+            "capsule_C": -42.126574412584304
+          },
+          {
+            "day": "1998-12-02",
+            "air_min_C": -33.04,
+            "capsule_C": -40.56404883503913
+          }
+        ]
+      },
+      "air_minus_dew_on_the_requirement_K": {
+        "1998-12-02": -1.67390021198662
+      }
+    },
     "capsule_at_product_clear_sky_emissivity_on_the_days_below_the_requirement_C": {
       "1997-12-16": {
         "lowest": -39.48332962632179,
@@ -449,5 +510,5 @@
       }
     }
   },
-  "verdict": "On MERRA-2 air the capsule's deep edge (isolated, Brutsaert's clear sky, no sun, still air) bottoms at −39.02 °C over 2001–2020 and stays above the capsule requirement of −40 °C; under the product's clear-sky flux the same lump on the same air bottoms at −36.01 °C, on ERA5 air under the formula at −33.45 °C. Below the EDLC floor of −25 °C: 1059 hours (formula sky), 660 (product's clear sky), 399 (ERA5 air, formula sky). Solved under the formula sky at the minimum of each of the 3653 days before the hourly record, the lump is below the requirement on 2 (1997-12-16, 1997-12-17), by at most 1.17 K; with the product's clear-sky ratios, or with a tenth of the daily-mean wind, the lump there is above the requirement. With `71`'s ×0.7 reading of the still-air kernel the formula-sky run on MERRA-2 air bottoms at −40.21 °C with 3 hours below the requirement inside the hourly record, the product's clear-sky run at −36.55 °C."
+  "verdict": "On MERRA-2 air the capsule's deep edge (isolated, Brutsaert's clear sky, no sun, still air) bottoms at −39.02 °C over 2001–2020 and stays above the capsule requirement of −40 °C; under the product's clear-sky flux the same lump on the same air bottoms at −36.01 °C, on ERA5 air under the formula at −33.45 °C. Below the EDLC floor of −25 °C: 1059 hours (formula sky), 660 (product's clear sky), 399 (ERA5 air, formula sky). Solved under the formula sky at the minimum of each of the 3653 days before the hourly record, the lump is below the requirement on 2 (1997-12-16, 1997-12-17), by at most 1.17 K; with the product's clear-sky ratios, or with a tenth of the daily-mean wind, the lump there is above the requirement. With `71`'s ×0.7 reading of the still-air kernel the formula-sky run on MERRA-2 air bottoms at −40.21 °C with 3 hours below the requirement inside the hourly record, the product's clear-sky run at −36.55 °C; before the record the lump is then below it on 2 to 3 (1997-12-16, 1997-12-17, 1998-12-02), the deepest by 2.45 K."
 }

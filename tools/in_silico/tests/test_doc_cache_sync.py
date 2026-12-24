@@ -5877,6 +5877,22 @@ def _cap122_paragraphs(d: dict) -> dict:
         by_day[h["day"]].append(req - h["capsule_C"])
     assert all(0 < a < b for a, b in by_day.values())
     worst = max(b for _, b in by_day.values())
+    assert "days_before_the_hourly_record" in ks, \
+        "the days before the hourly record carry no ×0.7 reading under the formula's sky — the page's deepest margin stands on the nominal kernel alone"
+    k_before = ks["days_before_the_hourly_record"]
+    k_wet, k_dry = ({h["day"]: req - h["capsule_C"] for h in k_before["below_requirement_at_air_minus_dew_K"][f"{dd:g}"]} for dd in (dews[0], dews[-1]))
+    joined = sorted(set(k_dry) - set(hit_days))
+    assert sorted(k_wet) == hit_days and set(hit_days) < set(k_dry) and len(joined) == 1, \
+        "with the scaled kernel the days below the requirement are no longer the nominal two and one more at the sweep's dry end — rewrite «days», «follows», the 02_03 ⊕ and the 02_02 ⊕"
+    assert all(by_day[x][0] < k_wet[x] < k_dry[x] and by_day[x][1] < k_dry[x] for x in hit_days)
+    joins_at = k_before["air_minus_dew_on_the_requirement_K"]
+    assert list(joins_at) == joined and dews[0] < joins_at[joined[0]] < own["lowest"], \
+        "the added day no longer crosses over the whole range MERRA-2 carries on its coldest hours — rewrite «days»"
+    k_worst = max(k_dry.values())
+    spells = sorted({x[:7] for x in (*k_dry, *ks["days_below_the_requirement_inside_the_hourly_record"])})
+    assert len(spells) == 3, "one scaled kernel over the whole record no longer crosses in three cold spells — rewrite «follows» and both ⊕"
+    k_frost = ks["merra2_dew"]["read_as_frost_point"]
+    assert k_frost["hours_below_requirement"] > 0
     span = f"{every['first_day'][:4]}–{every['last_day'][:4]}"
     listed = ", ".join(hit_days)
     d1, d2 = (those[k] for k in hit_days)
@@ -5951,11 +5967,15 @@ def _cap122_paragraphs(d: dict) -> dict:
         "days": (f"MERRA-2's lowest daily minimum of the {seasons} seasons `121` reads — {u(day['air_min_C'])} °C on {day['day']} — lies before "
                  f"the hourly record (POWER serves hourly values from {inputs['merra2_hourly_first_day'][:4]}), and so does CERES's sky. Solved "
                  f"under the formula's sky in still air at the minimum of each of the {every['days']} days of {span} the daily file carries, the "
-                 f"lump is below the requirement on {len(hit_days)} of them ({listed}), at both ends of a dew-point sweep from "
-                 f"{abs(dews[0]):.0f} K above the air to {dews[-1]:.0f} K below it — by {by_day[hit_days[0]][0]:.2f}–{by_day[hit_days[0]][1]:.2f} K "
-                 f"on the first and {by_day[hit_days[1]][0]:.2f}–{by_day[hit_days[1]][1]:.2f} K on the second. The sweep is ours; it spans what "
-                 f"MERRA-2 carries on its {own['hours']} coldest hours of {years} (from {abs(own['lowest']):.2f} K above the air to "
-                 f"{own['highest']:.2f} K below, median {own['median']:.2f} K below)."),
+                 f"lump with `71`'s kernels as they are is below the requirement on {len(hit_days)} of them ({listed}), at both ends of a "
+                 f"dew-point sweep from {abs(dews[0]):.0f} K above the air to {dews[-1]:.0f} K below it — by "
+                 f"{by_day[hit_days[0]][0]:.2f}–{by_day[hit_days[0]][1]:.2f} K on the first and {by_day[hit_days[1]][0]:.2f}–"
+                 f"{by_day[hit_days[1]][1]:.2f} K on the second. With the ×{scale:g} kernel those two are below it by "
+                 f"{k_wet[hit_days[0]]:.2f}–{k_dry[hit_days[0]]:.2f} K and {k_wet[hit_days[1]]:.2f}–{k_dry[hit_days[1]]:.2f} K, and a third joins "
+                 f"them — {joined[0]}, by {k_dry[joined[0]]:.2f} K at the sweep's dry end — wherever the dew point is less than "
+                 f"{_floor2(-joins_at[joined[0]]):.2f} K above the air. The sweep is ours; it spans what MERRA-2 carries on its {own['hours']} "
+                 f"coldest hours of {years} (from {abs(own['lowest']):.2f} K above the air to {own['highest']:.2f} K below, median "
+                 f"{own['median']:.2f} K below), and over that whole range the ×{scale:g} count is three."),
         "stands_on": (f"On those two days the lump sits ON the requirement at a sky ratio of {on_req[0]:.3f} and {on_req[1]:.3f}; the formula gives "
                       f"{form_eps[0]:.3f}–{form_eps[-1]:.3f} across the sweep at the lower minimum, and with CERES's clear-sky ratios of its coldest "
                       f"hours the same lump at those minima sits at {rng(prod)} °C — above the requirement, and still above it with the ×{scale:g} "
@@ -5971,7 +5991,9 @@ def _cap122_paragraphs(d: dict) -> dict:
                     f"as they are. On MERRA-2 air the hourly record keeps {margin_f:.2f} K under the formula's sky and {margin_p:.2f} and "
                     f"{margin_a:.2f} K under CERES's two skies — and the first does not survive `71`'s own reading of its kernel, which takes "
                     f"that run below the requirement. Before the hourly record the model's lower bound passes the requirement — by at most {worst:.2f} K — "
-                    f"on {len(hit_days)} days of {span}. That passing takes three readings at once — MERRA-2's air rather than ERA5's, Brutsaert's "
+                    f"on {len(hit_days)} days of {span}; with the ×{scale:g} kernel on {len(k_dry)}, the deepest by {k_worst:.2f} K, so one weakened "
+                    f"kernel over the whole record crosses it in three cold spells ({', '.join(spells)}). "
+                    f"That passing takes three readings at once — MERRA-2's air rather than ERA5's, Brutsaert's "
                     f"formula rather than CERES's computed flux, and air at the capsule stiller than {min(shares):.3f}–{max(shares):.3f} of the "
                     f"daily-mean 10 m wind — and none of them is a rare event or settled for the plot: the first two are each one of two readings "
                     f"of one quantity, and a clear sky and a low minimum are one weather, not two chances. Against them the same files set "
@@ -6002,7 +6024,8 @@ def _cap122_paragraphs(d: dict) -> dict:
                      f"two. Capped at the air, it moves the coldest capsule hour by {signed(capped['coldest_shift_K'], '+.3f')} K and the hours "
                      f"below the floor by {signed(capped['hours_below_floor_shift'], '+d')}; read as a frost point over ice (`120`'s conversion), "
                      f"by {signed(frost['coldest_shift_K'], '+.3f')} K and {signed(frost['hours_below_floor_shift'], '+d')}, still with no hour "
-                     f"below the requirement."),
+                     f"below the requirement with `71`'s kernels as they are; with the ×{scale:g} kernel that reading bottoms at "
+                     f"{u(k_frost['coldest_C'])} °C, {k_frost['hours_below_requirement']} hours below it."),
         "status_row": (f"| 122 | `capsule_cold_edge_second_reading` | **HW.37 — the capsule's deep cold edge on MERRA-2 air (2026-11-14):** ✅ ran; "
                        f"`81`'s isolated lump with no sun in still air, hourly over {years} on MERRA-2 air under three readings of the sky "
                        f"(Brutsaert's formula · CERES SYN1deg clear-sky · all-sky) and on ERA5 air, each beside `71`'s ×{scale:g} reading of its "
@@ -6035,8 +6058,17 @@ def _cap122_paragraphs(d: dict) -> dict:
                    f"наша, невиміряна). Ясне небо й низький мінімум — одна погода, а не два незалежні шанси. Станція (у місті, не на ділянці) має "
                    f"рядок лише за {hit_days[1]}: її найхолодніший строк ({u(st['min_C'], 1)} °C — похідний мінімум, стеля справжнього) на "
                    f"{above_mean:.1f} K вищий за добове середнє MERRA-2"),
+        "days_scaled": (f"«у {len(hit_days)} з них» і «щонайбільше на {worst:.2f} K» вище — з ядрами `71` як є. З тим самим множником ×{scale:g}, з яким "
+                        f"вище подано погодинний ряд, ті дві доби лежать нижче вимоги на {k_wet[hit_days[0]]:.2f}–{k_dry[hit_days[0]]:.2f} і "
+                        f"{k_wet[hit_days[1]]:.2f}–{k_dry[hit_days[1]]:.2f} K, і додається третя — {joined[0]}, на {k_dry[joined[0]]:.2f} K на сухому "
+                        f"кінці нашої розгортки вологості: вона перетинає вимогу всюди, де точка роси вища за повітря менш ніж на "
+                        f"{_floor2(-joins_at[joined[0]]):.2f} K, тобто на всій вологості, яку MERRA-2 несе у {own['hours']} своїх найхолодніших годинах. "
+                        f"Тож один послаблений множник на весь ряд дає три холодні хвилі нижче вимоги ({', '.join(spells)}), а найглибше — "
+                        f"{k_worst:.2f} K"),
     }
-    return {"en": en, "ua": ua}
+    envelope = (f"з множником ядра конвекції капсула у найхолодніші доби добового ряду лежить нижче {u(req, 0)} °C на "
+                f"{min(k_wet.values()):.2f}–{k_worst:.2f} K, а холодних хвиль, на яких стоїть перетин, за весь ряд три, а не дві")
+    return {"en": en, "ua": ua, "envelope": envelope}
 
 
 # Wording the builder does not build but `122`'s two pages stand on.
@@ -6593,7 +6625,8 @@ def test_capsule_second_reading_pages_are_built_from_the_cache():
     the four minima keep their order and the four hour counts theirs (every MERRA-2 run above ERA5, the all-sky one above
     `81`'s yearly count) · the formula's sky is below CERES's on EVERY one of the coldest hours and the all-sky ratio
     exceeds 1 · MERRA-2's own air-minus-dew range lies inside the sweep · a drier air makes the capsule colder · the days
-    below the requirement are the same TWO at both ends of the sweep · the sky ratio the crossing needs lies between the
+    below the requirement are the same TWO at both ends of the sweep, and with the scaled kernel those two and ONE more over
+    all of MERRA-2's own humidity · the sky ratio the crossing needs lies between the
     formula's and CERES's · with CERES's ratios (either kernel) and with `71`'s shares k of the daily-mean wind the lump is
     above the requirement on those days · the station carries exactly the second day, its coldest report is above
     MERRA-2's daily mean and its mean below MERRA-2's maximum · in days below −25 °C the station sits nearer MERRA-2 · `81`
@@ -6609,7 +6642,8 @@ def test_capsule_second_reading_pages_are_built_from_the_cache():
         where = status if name == "status_row" else summary
         assert text in where, f"`122`'s «{name}» paragraph is not on its page as the cache builds it:\n{text}"
     for name, text in built["ua"].items():
-        assert text in power, f"02_03 §12.1 ⊕ 2026-11-14 does not carry its «{name}» sentence as the cache builds it:\n{text}"
+        assert text in power, f"02_03 §12.1 does not carry its «{name}» sentence (⊕ 2026-11-14 · ⊕ 2026-12-24) as the cache builds it:\n{text}"
+    assert built["envelope"] in doc(BLIND_MATE), f"02_02 §2.1 ⊕ 2026-12-24 (the price of the envelope verdict) is not what the cache builds:\n{built['envelope']}"
     for rel, anchors in _CAP122_ANCHORS.items():
         for anchor in anchors:
             assert anchor in doc(rel), f"{rel} lost the wording `122`'s page stands on: «{anchor}»"
@@ -6621,7 +6655,8 @@ def test_capsule_second_reading_cache_is_whole():
     CAN catch: the window, the thresholds or the clock offset drifting from `121`'s · the regime and wind drifting from
     `81`'s deep edge · the floor or the requirement drifting from `81`'s · the kernel scale drifting from `71`'s · the day
     before the hourly record drifting from `121`'s floor · a capsule above the air on its coldest hour · hours below the
-    requirement that disagree with the coldest hour (both kernels) · the phrases of the verdict that carry a direction
+    requirement that disagree with the coldest hour (both kernels) · a still-air margin of the page with no ×0.7 reading beside
+    it, or one the weaker kernel does not deepen · the phrases of the verdict that carry a direction
     disagreeing with the numbers · a sky ratio outside (0, 1.2) · a day «below the requirement» whose capsule is not.
     CANNOT catch: a wrong MERRA-2 file — the counts are the script's own reading of it (its controls 3 and 5 hold them)."""
     d, d121, d81 = C(CAP_SECOND), C(COLD_EDGE), C(COLD)
@@ -6640,8 +6675,17 @@ def test_capsule_second_reading_cache_is_whole():
     for hits in every["below_requirement_at_air_minus_dew_K"].values():
         assert all(h["capsule_C"] < req < h["air_min_C"] and every["first_day"] <= h["day"] <= every["last_day"] for h in hits)
     ks = d["kernel_sensitivity"]
+    # the script's «THE LUMP'S OWN SPREAD»: every still-air margin beside its ×0.7 reading — the days before the hourly record
+    # under the formula's sky among them; a weaker kernel deepens every one of those crossings and drops none
+    nominal = every["below_requirement_at_air_minus_dew_K"]
+    assert "days_before_the_hourly_record" in ks, "the page's deepest margin has no ×0.7 reading beside it"
+    scaled = ks["days_before_the_hourly_record"]["below_requirement_at_air_minus_dew_K"]
+    assert nominal.keys() == scaled.keys() and set(ks["merra2_dew"]) == set(d["merra2_dew"])
+    for dd, hits in nominal.items():
+        deeper = {h["day"]: h["capsule_C"] for h in scaled[dd]}
+        assert all(deeper[h["day"]] < h["capsule_C"] for h in hits), dd
     runs = [*d["merra2_air_by_sky"].values(), d["readings"]["era5"]["capsule"], *(v["capsule"] for v in d["merra2_dew"].values()),
-            *ks["merra2_air_by_sky"].values(), ks["era5_formula_clear"]]
+            *ks["merra2_air_by_sky"].values(), ks["era5_formula_clear"], *ks["merra2_dew"].values()]
     for cap in runs:
         assert cap["minus_air_at_coldest_K"] < 0 and cap["hours_below_requirement"] <= cap["hours_below_floor"]
         assert (cap["coldest_C"] < req) == (cap["hours_below_requirement"] > 0)
