@@ -446,14 +446,13 @@ end
     writers = [ REPO_ROOT.join("config/initializers/rack_attack.rb"), *REPO_ROOT.glob("app/controllers/**/*.rb") ]
     counters = writers.flat_map { |path| path.read.scan(/Metrics::([A-Z0-9_]+)\s*\.increment/).flatten }.uniq
                       .map { |const| registry[/\b#{const} = REGISTRY\.counter\(\s*:(silkennet_\w+)/, 1] }
-    expect(counters).to include("silkennet_m2m_nonce_fallback_total"), "писача web-ролі не видно — регекс осліп"
+    expect(counters).to include("silkennet_helium_sos_received_total"), "писача web-ролі не видно — регекс осліп"
 
     exprs = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
                 .flat_map { |rule| rule.fetch("data").filter_map { |d| d.dig("model", "expr") } }
     counted = counters.select { |name| exprs.any? { |expr| expr.match?(/\b(?:increase|rate)\(#{name}\b/) } }
 
-    # Фолбек M2M-нонсу має ту саму хибу; його правило ще чекає ліку (`00_07` INF.22).
-    expect(counted - %w[silkennet_m2m_nonce_fallback_total]).to be_empty
+    expect(counted).to be_empty
   end
 
   # Друга половина тієї ж форми: «з останнього випадку минуло менше N» істинне всі N секунд після ОДНОГО випадку. Доки
@@ -523,9 +522,9 @@ end
   # ⊕ [DOC-T.131 · W1] Пін «лічильник revert-у грошової tx має правило» [SLASH-1] знято разом із
   # лічильником і правилом `sn-alert-money-tx-reverted`.
 
-  it "the S6.1 Redis→DB nonce-fallback counters are wired to an alert" do
+  it "the S6.1 Redis→DB nonce-fallback metrics are wired to an alert" do
     %w[
-      silkennet_m2m_nonce_fallback_total
+      silkennet_m2m_nonce_fallback_timestamp_seconds
       silkennet_qatt_nonce_fallback_total
     ].each do |name|
       expect(referenced).to include(name),

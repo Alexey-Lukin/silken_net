@@ -20,6 +20,7 @@ en:
     firmwares:
       deployment_dispatched: Evolution order for v%{version} queued — Queens will fetch it on their next post-flush poll.
       deployment_era_mismatch: 'OTA rejected: the contract''s wire era (ECB/CCM) does not match the cluster''s Queens, or a Queen has not yet sent the pulse the era is read from.'
+      deployment_foreign_master_key: 'OTA rejected: the cluster''s boards were flashed under a different master key than the one the server holds, so every Soldier would refuse the image. The platform administrator checks the server''s key; the same version can then be deployed again.'
       deployment_left_out: 'Queens left without the order: %{skipped} — %{list}. They will never receive this version — it takes a new firmware record, uploaded by the platform administrator.'
       deployment_no_targets: 'OTA rejected: no eligible gateways to deploy to.'
       deployment_not_for_every_soldier: 'OTA rejected: every Soldier in the cluster hears the contract, but this firmware is for other hardware or a single species, or names no hardware at all. It takes a new record for the Soldier, uploaded by the platform administrator.'
@@ -32,6 +33,7 @@ en:
       gateway_without_address: has never been online
       invalid_target_type: 'target_type must be one of: %{allowed}.'
       skip_reasons:
+        foreign_master_key: the cluster's boards were flashed under a different master key than the server's
         no_era_pulse: a Queen has not yet sent the pulse the era is read from
         no_gateways: no eligible Queens
         not_for_every_soldier: firmware not meant for every Soldier in the cluster

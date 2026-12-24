@@ -36,9 +36,10 @@ module Api
 
       # POST /api/v1/auth/m2m_token
       def create
-        did = params.require(:did)
-        timestamp = params.require(:timestamp)
-        signature = params.require(:signature)
+        params.require(%i[did timestamp signature])
+        did = text_param(:did)
+        timestamp = text_param(:timestamp)
+        signature = text_param(:signature)
 
         hardware_key = HardwareKey.find_by(device_uid: did)
 
@@ -111,9 +112,9 @@ module Api
           # не був SET NX первинного шляху — одночасний повтор підпису проходив, а збій
           # бази кешу відхилявся як «повтор». Тепер збій уже й Postgres — 503 з
           # поясненням: сховище впало, а не підпис бачили, тож шлюз повторить пізніше.
-          # [S6.19]: Counter живить Grafana-алерт sn-alert-m2m-nonce-fallback
+          # [S6.19]: Штамп живить Grafana-алерт sn-alert-m2m-nonce-fallback
           # (escalation-семантика multi-zone Upstash — дім: 04_03 §5.15).
-          SilkenNet::Metrics::M2M_NONCE_FALLBACK_TOTAL.increment
+          SilkenNet::Metrics::M2M_NONCE_FALLBACK_TIMESTAMP.set(Time.current.to_i)
           Rails.logger.warn "⚠️ [M2M Auth] Redis unavailable, falling back to DB-based nonce check: #{e.message}"
 
           begin

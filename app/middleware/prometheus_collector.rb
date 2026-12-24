@@ -88,7 +88,7 @@ class PrometheusCollector
     else
       false
     end
-  rescue IPAddr::InvalidAddressError
+  rescue IPAddr::Error
     false
   end
 

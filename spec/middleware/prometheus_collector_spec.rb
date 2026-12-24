@@ -96,6 +96,7 @@ RSpec.describe PrometheusCollector, type: :request do
         expect(scrape("10.0.0.2, 172.18.0.3")).to eq(403)
         expect(scrape("10.1.1.1, 10.0.0.2, 172.18.0.3")).to eq(403)
         expect(scrape("10.0.0.2, 172.18.0.3", "Forwarded" => "for=10.1.1.1")).to eq(403)
+        expect(scrape("${jndi:ldap://x}, 10.0.0.2, 172.18.0.3")).to eq(403)
       end
 
       it "refuses a visitor behind Cloudflare" do

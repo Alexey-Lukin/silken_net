@@ -133,7 +133,7 @@ Rack::Attack.safelist("allow-private-networks") do |request|
     IPAddr.new("192.168.0.0/16"),
     IPAddr.new("fc00::/7")
   ].any? { |range| range.include?(ip) }
-rescue IPAddr::InvalidAddressError
+rescue IPAddr::Error # не лише `InvalidAddressError`: де замість адреси сміття, Rack віддає nil, а на ньому клас інший
   false
 end
 

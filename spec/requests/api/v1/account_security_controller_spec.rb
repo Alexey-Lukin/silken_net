@@ -145,6 +145,18 @@ RSpec.describe Api::V1::AccountSecurityController, type: :request do
       expect(response.parsed_body["error"]).to include("12")
     end
 
+    # Дзеркало тих самих прикладів у `passwords_controller_spec`.
+    [ { x: "new_secure_pass_1" }, [ "new_secure_pass_1" ] ].each do |password|
+      it "treats #{password.class.name.downcase} as an empty password, not as a new one" do
+        patch "/account_security/password", headers: headers, params: {
+          current_password: "password12345", new_password: password, new_password_confirmation: password
+        }, as: :json
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(user.reload.authenticate("password12345")).to be_truthy
+      end
+    end
+
     it "rejects mismatched confirmation" do
       patch "/account_security/password", headers: headers, params: {
         current_password: "password12345",

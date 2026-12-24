@@ -446,6 +446,56 @@ RSpec.describe Ota::DeploymentDispatcherService do
     end
   end
 
+  # [SEC.3] Печатку підписує майстер сервера, а KPUB на плату поклала станція — від свого. Розійшлись — образ відкине
+  # кожен вузол, і видно це лише за сідом дерева, яке завод дошив.
+  describe "the server's master key against the one the boards were flashed with" do
+    let!(:gateway) { queen(cluster: cluster) }
+
+    def flashed_tree(master:, into: cluster, at: Time.current)
+      tree = create(:tree, cluster: into)
+      HardwareKeyService.provision(tree, master_key: master)
+      create(:provisioning_session, device_uid: tree.did, state: "completed", completed_at: at)
+    end
+
+    it "refuses before burning the version when the boards carry another master's seal key" do
+      flashed_tree(master: "the station's own master")
+
+      result = call_service
+
+      expect(result.dispatched?).to be(false)
+      expect(result.skipped_clusters.map(&:reason)).to eq([ "foreign_master_key" ])
+      expect(cluster.reload.ota_version_hiwater).to eq(0)
+      expect(gateway.reload.pending_firmware_id).to be_nil
+    end
+
+    it "judges by the board flashed last, so a finished rotation opens the way" do
+      flashed_tree(master: "the master before the rotation", at: 1.day.ago)
+      flashed_tree(master: ENV.fetch("PROVISIONING_MASTER_KEY"))
+
+      expect(call_service.dispatched_gateways).to eq(1)
+    end
+
+    # Ротація йде кластер за кластером: перешитий сусід не каже нічого про ліс, що досі тримає старий KPUB.
+    it "judges every cluster by its own boards" do
+      reflashed = create(:cluster, organization: organization)
+      queen(cluster: reflashed)
+      flashed_tree(master: "the master before the rotation", at: 1.day.ago)
+      flashed_tree(master: ENV.fetch("PROVISIONING_MASTER_KEY"), into: reflashed)
+
+      result = call_service(cluster_id: nil)
+
+      expect(result.dispatched_gateways).to eq(1)
+      expect(result.skipped_clusters.map(&:to_a)).to eq([ [ cluster.id, cluster.name, "foreign_master_key" ] ])
+    end
+
+    # Сід, якого завод не писав (db/seeds, стенд, поле), про майстра не каже нічого.
+    it "asks nothing where the factory has flashed no board yet" do
+      create(:hardware_key, device_uid: create(:tree, cluster: cluster).did, aes_key_hex: SecureRandom.hex(16).upcase)
+
+      expect(call_service.dispatched_gateways).to eq(1)
+    end
+  end
+
   describe "targeting scope" do
     it "whole-forest (nil cluster_id) covers every org cluster but never foreign orgs" do
       second_cluster = create(:cluster, organization: organization)

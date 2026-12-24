@@ -177,6 +177,11 @@ module SilkenNet
       ].join(", ")
     }
 
+    # [SEC.30] `Client-Ip`, що суперечить `X-Forwarded-For`, — помилка запиту, а не наша: котра з адрес справжня, Rails
+    # судити не береться. 🔴 Самого `rescue_from` тут замало: адресу питає layout (Propshaft), тож виняток летить і зі
+    # сторінки відмови, тобто вже з обробника.
+    config.action_dispatch.rescue_responses["ActionDispatch::RemoteIp::IpSpoofAttackError"] = :bad_request
+
     # Prepend a custom PostgreSQL bin path to PATH if configured via POSTGRES_BIN_PATH.
     # Useful when multiple PG versions are installed and the server version differs from
     # the default pg_dump/psql binaries in PATH (e.g. PG17 server, PG16 client in PATH).

@@ -59,8 +59,8 @@ module Api
 
         destroy_file_later
         # ⚠️ `format.any`, а не `format.json`, — у кожному `respond_to` цього контролера: по фото
-        # приходять і як по картинку (`Accept: image/*`, `.jpg`), а формат без гілки стає
-        # `UnknownFormat` → 500 «збій ядра», навіть коли фото вже знищено.
+        # приходять і як по картинку (`Accept: image/*`, `.jpg`), а формат без гілки стає 406 —
+        # відмовою, навіть коли фото вже знищено.
         respond_to do |format|
           format.any { render json: { message: I18n.t("flash.maintenance.photo_deleted") }, status: :ok }
           # 303, не 302 [UI.7]: `fetch` конвертує 301/302 у GET лише для POST, а

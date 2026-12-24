@@ -76,11 +76,9 @@ module LocaleSettable
   # Whitelist — єдина точка, що перетворює НЕДОВІРЕНИЙ рядок на локаль. Саме він
   # робить `?locale=../../etc/passwd` невидимим: невідоме значення не «падає в
   # помилку», а просто провалюється на наступний щабель.
+  # ⛔ Лише рівність: на битому UTF-8 із cookie кидають і `present?`, і `to_sym`.
   def supported_locale(candidate)
-    return nil unless candidate.is_a?(String) && candidate.present?
-
-    symbol = candidate.to_sym
-    symbol if I18n.available_locales.include?(symbol)
+    I18n.available_locales.find { |locale| locale.to_s == candidate }
   end
 
   # Точка розширення для контролерів, що мають автентифікованого користувача.

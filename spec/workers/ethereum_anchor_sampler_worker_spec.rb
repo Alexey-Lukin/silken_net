@@ -198,7 +198,7 @@ RSpec.describe EthereumAnchorSamplerWorker, type: :worker do
         expect(metrics::ORACLE_BALANCE).not_to have_received(:set)
         expect(metrics::ORACLE_BALANCE_RATIO).not_to have_received(:set)
         expect(metrics::TREASURY_CHECK_ERRORS_TOTAL)
-          .to have_received(:increment).with(labels: gas_labels.merge(error_type: "IOError"))
+          .to have_received(:increment).with(labels: gas_labels)
       end
 
       it "лишає висячий алерт про порожній гаманець активним" do
@@ -207,6 +207,48 @@ RSpec.describe EthereumAnchorSamplerWorker, type: :worker do
         described_class.new.perform
 
         expect(alert.reload.status).to eq("active")
+      end
+    end
+
+    # Правило каже «не виходить», а не «раз не вийшло»: три збої за годину. Рахуємо так, як рахує воно: приріст рядів за
+    # вікно, дотягнутий до країв вікна; ряд, якого на початку вікна не було, народжується одразу одиницею.
+    describe "правило sn-alert-treasury-check-errors" do
+      let(:counter) { metrics::TREASURY_CHECK_ERRORS_TOTAL.then { |c| c.class.new(c.name, docstring: c.docstring, labels: c.labels) } }
+      let(:models) do
+        YAML.safe_load(Rails.root.join("deploy/grafana/alerts/silkennet-alerts.yaml").read, aliases: true)
+            .fetch("groups").flat_map { |group| group.fetch("rules") }
+            .find { |rule| rule["uid"] == "sn-alert-treasury-check-errors" }.fetch("data").map { |datum| datum.fetch("model") }
+      end
+      let(:threshold_of_rule) { models.filter_map { |model| model.dig("conditions", 0, "evaluator", "params", 0) }.sole }
+      let(:window) { models.filter_map { |model| model["expr"] }.sole[/\[(\d+)h\]/, 1].to_i.hours }
+
+      before do
+        stub_const("SilkenNet::Metrics::TREASURY_CHECK_ERRORS_TOTAL", counter)
+        described_class.new.publish_state # старт job-процесу, ще до першого скрейпу
+      end
+
+      def fail_with(*errors)
+        errors.each do |error|
+          allow(client).to receive(:get_balance).and_raise(error)
+          described_class.new.perform
+        end
+      end
+
+      def increase_over
+        before = counter.values.dup
+        yield
+        growth = counter.values.sum { |labels, value| value - before.fetch(labels, 1) }
+        growth * window / (window - 2 * 15.seconds) # скрейп кожні 15 с (`deploy/alloy/config.alloy`)
+      end
+
+      it "мовчить про два збої, хоч би скільки їх було до того" do
+        fail_with(IOError)
+
+        expect(increase_over { fail_with(IOError, IOError) }).to be_between(2.0001, threshold_of_rule)
+      end
+
+      it "бачить кожен збій із першого, навіть коли щоразу падає інакше" do
+        expect(increase_over { fail_with(IOError, Timeout::Error, SocketError) }).to be > threshold_of_rule
       end
     end
 
@@ -224,7 +266,7 @@ RSpec.describe EthereumAnchorSamplerWorker, type: :worker do
 
       # Штамп глибин уже стоїть: газ іде ПІСЛЯ нього, тож його збій штампа не забирає.
       expect(metrics::ETHEREUM_ANCHOR_SAMPLE_TIMESTAMP).to have_received(:set)
-      expect(metrics::TREASURY_CHECK_ERRORS_TOTAL).not_to have_received(:increment)
+      expect(metrics::TREASURY_CHECK_ERRORS_TOTAL).not_to have_received(:increment).with(labels: gas_labels)
       expect(metrics::ORACLE_BALANCE).to have_received(:set).with(threshold / 10, labels: gas_labels)
     end
 

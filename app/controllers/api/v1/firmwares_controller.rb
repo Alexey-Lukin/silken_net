@@ -218,12 +218,14 @@ module Api
             end
           end
         else
-          # Нічого не затаргечено: не та прошивка / oversized-гейт [FW.60] / anti-rollback / нема цілей.
+          # Нічого не затаргечено: не та прошивка / oversized-гейт [FW.60] / чужий майстер / anti-rollback / нема цілей.
           reason_key =
             if result.skipped_clusters.any? { |sc| sc.reason == "not_for_every_soldier" }
               "deployment_not_for_every_soldier"
             elsif result.skipped_clusters.any? { |sc| sc.reason == "oversized_firmware" }
               "deployment_oversized"
+            elsif result.skipped_clusters.any? { |sc| sc.reason == "foreign_master_key" }
+              "deployment_foreign_master_key"
             elsif result.skipped_clusters.any? { |sc| sc.reason == "rollback" }
               "deployment_rejected_stale"
             elsif result.skipped_clusters.any? { |sc| %w[wire_era_mismatch no_era_pulse].include?(sc.reason) }

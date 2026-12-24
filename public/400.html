@@ -8,8 +8,8 @@
     <link rel="icon" href="/icon.png" type="image/png">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
     <!--
-      Статична сторінка 400. Її віддає сам Rails — `ActionDispatch::PublicExceptions` для збою,
-      що оминув усі `rescue_from` (зовні CSP-middleware, тож інлайн-скрипт живий), — тут немає ні asset-пайплайна,
+      Статична сторінка 400. Її віддає сам Rails — `ActionDispatch::PublicExceptions` для запиту, якого
+      не розібрати (зовні CSP-middleware, тож інлайн-скрипт живий), — тут немає ні asset-пайплайна,
       ні I18n, ні layout'у: кольори й тексти стоять ЛІТЕРАЛАМИ. Доми значень — `app/assets/tailwind/application.css`
       і `config/locales/errors/*.yml`; свідок рівності — `spec/quality/public_error_pages_spec.rb`.
       Жива сестра цієї сторінки — `Errors::Page`.
