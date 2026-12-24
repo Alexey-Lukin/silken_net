@@ -267,13 +267,14 @@ def scene_cuts(d: Path, build: Path) -> list[str]:
                 bad.append(f"{here}: обриву не сталось")
             torn.add(b.flash_ops - 1)            # справжній номер обірваної операції, не той, що просили
             b.cmd("por 3")
+            at_cut = len(rows(capture(b)[1]))    # лічба — від обриву, не від візиту: до № 7 лягають ще дві пари
             b.run(4 * CADENCE_S + 300)
             rc, lines, said = capture(b)
             if rc:
                 bad.append(f"{here}: зчитування — код {rc}: {said.strip()[-160:]}")
             if gone := [x for x in map(tuple, rows(before)) if x not in set(map(tuple, rows(lines)))]:
                 bad.append(f"{here}: з історії зникло вимірів — {len(gone)}")
-            if (fresh := len(rows(lines)) - len(rows(before))) < 4:              # чотири каденси по обриві — дві пари
+            if (fresh := len(rows(lines)) - at_cut) < 4:                         # чотири каденси по обриві — дві пари
                 bad.append(f"{here}: нових вимірів {fresh} — після обриву журнал не пише")
             epochs = split.split_epochs(split.parse_capture("\n".join(lines))["dump"]["records"])
             if len(epochs) > 2:
