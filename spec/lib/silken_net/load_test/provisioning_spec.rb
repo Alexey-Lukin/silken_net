@@ -37,6 +37,18 @@ RSpec.describe SilkenNet::LoadTest::Provisioning do
     expect(Organization.where("name LIKE 'loadtest-%'").count).to eq(1)
   end
 
+  # Коли воркер став, гарнес прибирає ліс, а батчі лишаються в черзі. Під сталим UID їх читала б Королева наступного
+  # прогону — ключем, якого для них ніколи не було: сплеск «шахрайства» і жодного рядка.
+  it "батч, що лишився в черзі від минулого прогону, Королеві нового не дістається" do
+    past = described_class.provision(trees: 1)
+    payload, _ip, uid = SilkenNet::LoadTest::DrainBench.send(:batch_jobs, past, 1, 1).sole
+    described_class.teardown(past)
+    described_class.provision(trees: 1)
+
+    expect { UnpackTelemetryWorker.new.perform(payload, "192.0.2.1", uid) }
+      .to change { SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.get(labels: { status: "unknown_device" }) }.by(1)
+  end
+
   it "ensure-ить поточну+наступну місячну партицію (drain пише created_at=now)" do
     described_class.ensure_partitions!
     [ Time.current, 1.month.from_now ].each do |t|

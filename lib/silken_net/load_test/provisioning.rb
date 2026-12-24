@@ -79,8 +79,10 @@ module SilkenNet
           [ org, cluster, family ]
         end
 
-        def provision_gateway(cluster, _tag)
-          uid = format("SNET-Q-%08X", DID_BASE)
+        def provision_gateway(cluster, tag)
+          # З мітки прогону, не сталий: батч, що лишився в черзі від минулого, мусить відпасти як невідоме джерело, а не
+          # дістатись новій Королеві, яка прочитає його своїм ключем у сміття.
+          uid = "SNET-Q-#{tag.upcase}"
           gateway = ::Gateway.create!(
             uid: uid, ip_address: "127.0.0.1", latitude: 49.4, longitude: 32.0,
             cluster: cluster, config_sleep_interval_s: 3600,
