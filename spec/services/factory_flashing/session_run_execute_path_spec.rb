@@ -12,7 +12,7 @@ require "rails_helper"
 # приймає будь-які аргументи (так прожив транскрипт без `-c` у кожному рядку);
 # форму виклику звірено з мануалом ST, решта — bench (00_07 SEC.3).
 #
-# Сценарії шима керуються ENV: FAKE_STM32_MODE = ok | verify_fail | rdp_fail;
+# Сценарії шима керуються ENV: FAKE_STM32_MODE = ok | verify_fail | rdp_fail | erase_fail;
 # FAKE_STM32_KEY_PAGE — перше слово стор. 124 у preflight (дефолт FFFFFFFF = чиста).
 RSpec.describe FactoryFlashing::Session, ".run", type: :service do
   let(:operator)   { create(:user, :super_admin) }
@@ -50,6 +50,10 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
         rdp_fail)
           case "$@" in
             *"-ob RDP="*) echo "Error: Target lost connection during option-bytes" >&2; exit 21;;
+          esac;;
+        erase_fail)
+          case "$@" in
+            *" -e "*) echo "Error: Target lost connection during erase" >&2; exit 5;;
           esac;;
       esac
       echo "FAKE-CLI OK: $1 $2"
@@ -357,6 +361,74 @@ end
       }.to raise_error(FactoryFlashing::Executor::CommandFailedError, /exit=21.*Target lost/i)
 
       expect(session.reload).to be_failed
+    end
+  end
+
+  # [FW.17] Провал ПІСЛЯ запису KEYL: плата вже живе під коренем нової епохи й передає під ним,
+  # тож відкочена епоха дала б повторові ТОЙ САМИЙ ключ зі скинутим якорем FC — повтор нонса CCM.
+  describe "повтор після провалу: ключ, що пішов на чип, удруге не шиється" do
+    def run_mode(mode)
+      ENV["FAKE_STM32_MODE"] = mode
+      described_class.run(session: make_session,
+                          executor: FactoryFlashing::Executor.new(dry_run: false, io: StringIO.new),
+                          master_key_source: master_key_source)
+    end
+
+    def flashed_keyl
+      flash_image(shim_invocations).values_at(*(0x0803E004..0x0803E010).step(4)).join.gsub("0x", "")
+    end
+
+    def key_row = HardwareKey.find_by(device_uid: tree.did)
+
+    %w[rdp_fail verify_fail].each do |mode|
+      it "re-provision, #{mode}: рядок лишає епоху чипа, а повтор бере наступну" do
+        HardwareKeyService.provision(tree, master_key: "master")
+
+        expect { run_mode(mode) }.to raise_error(FactoryFlashing::Executor::CommandFailedError)
+        first = flashed_keyl
+        expect(key_row).to have_attributes(epoch: 1, aes_key_hex: first)
+
+        run_mode("ok")
+        expect(flashed_keyl).not_to eq(first)
+        expect(key_row).to have_attributes(epoch: 2, aes_key_hex: flashed_keyl, previous_aes_key_hex: first)
+      end
+    end
+
+    it "перший провіжн: ключ чипа матеріалізується, а повтор — уже епоха 1" do
+      expect { run_mode("rdp_fail") }.to raise_error(FactoryFlashing::Executor::CommandFailedError)
+      first = flashed_keyl
+      expect(key_row).to have_attributes(epoch: 0, aes_key_hex: first)
+
+      run_mode("ok")
+      expect(flashed_keyl).not_to eq(first)
+      expect(key_row.epoch).to eq(1)
+    end
+
+    # Живий прогін мовчить, тож Ctrl-C — найімовірніший обрив, а `Interrupt` не StandardError.
+    it "Ctrl-C після запису — той самий провал" do
+      allow(FactoryFlashing::AuditTrail).to receive(:new).and_raise(Interrupt)
+
+      expect { run_mode("ok") }.to raise_error(Interrupt)
+      expect(key_row.aes_key_hex).to eq(flashed_keyl)
+      expect(ProvisioningSession.last).to be_failed
+    end
+
+    it "провал ДО запису ключів епохи не чіпає — на чипі досі старий" do
+      HardwareKeyService.provision(tree, master_key: "master")
+
+      expect { run_mode("erase_fail") }.to raise_error(FactoryFlashing::Executor::CommandFailedError)
+      expect(key_row).to have_attributes(epoch: 0, previous_aes_key_hex: nil)
+    end
+
+    # Виняток ПІСЛЯ коміту (збій сповіщення) — не провал прошивки: другий підйом епохи оглушив би вузол.
+    it "завершеної сесії не дошиває: епоха лишається та, що на чипі" do
+      HardwareKeyService.provision(tree, master_key: "master")
+      service = described_class.new(session: make_session, device: tree, master_key_source: master_key_source,
+                                    executor: FactoryFlashing::Executor.new(dry_run: false, io: StringIO.new))
+      service.run
+
+      service.send(:capture_failure, StandardError.new("redis down after commit"))
+      expect(key_row).to have_attributes(epoch: 1, aes_key_hex: flashed_keyl)
     end
   end
 end

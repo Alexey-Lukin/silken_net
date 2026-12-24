@@ -24,6 +24,8 @@
 # Everything runs inside one ActiveRecord::Base.transaction so a downstream
 # failure rolls back the HardwareKey + audit rows together. The chain-hashed
 # AuditLog stays intact because rolled-back rows never enter the chain.
+# One exception survives the rollback: a tree key whose Flash write was already
+# launched (#keep_flashed_tree_key!) — the chip holds it, so the row must too.
 module FactoryFlashing
   class Session
     Outcome = Struct.new(
@@ -97,7 +99,7 @@ module FactoryFlashing
           audit_log:        audit.audit_log
         )
       end
-    rescue StandardError => e
+    rescue StandardError, Interrupt => e # Ctrl-C посеред мовчазного прогону — теж провал
       capture_failure(e)
       raise
     end
@@ -167,6 +169,21 @@ module FactoryFlashing
                   previous_aes_key_hex: key.aes_key_hex, downlink_frame_counter: 0,
                   lorenz_seed_hex: @flash_lorenz_seed_hex, rotated_at: Time.current)
       key
+    end
+
+    # [FW.17 · transitional] Провал ПІСЛЯ запису KEYL: чип уже живе під коренем нової епохи, а
+    # транзакція її відкотила — повтор узяв би ту саму епоху, тобто ТОЙ САМИЙ ключ зі скинутим
+    # якорем FC (повтор нонса CCM, 03_05 §3.8). Тож у БД лягає те, що пішло на чип: з тієї самої
+    # епохи й master деривація дає той самий ключ, а повтор бере вже наступну. Код виходу `-w32`
+    # байдужий: CLI звіряє після запису, і «mismatch» не каже, що KEYL не ліг.
+    # Стеля: процес, убитий посеред прошивки (SIGKILL, живлення хоста), і база, що впала разом
+    # із ним, — епоху мала б резервувати закомічена мітка ДО першого `-e`, до фліпу FW.2
+    # → 00_07 FW.17.
+    def keep_flashed_tree_key!
+      return if @executor.dry_run? || !@device.is_a?(Tree)
+      return if @executor.results.none? { |r| r.command.include?(" -w32 #{CommandBuilder::FLASH_KEY_ADDR} ") }
+
+      ensure_hardware_key
     end
 
     # Залитий поточний KEYC і є доставкою ротованого ключа Королеві (SEC.3 —
@@ -301,7 +318,12 @@ module FactoryFlashing
     # відкат лишає на інстансі незбережені зміни, а такий запис `with_lock` брати відмовляється.
     def capture_failure(error)
       reason = "#{error.class}: #{error.message}".truncate(1000)
-      @session.reload.with_lock { @session.fail_with!(reason) if @session.may_fail_with? }
+      @session.reload.with_lock do
+        next unless @session.may_fail_with?
+
+        keep_flashed_tree_key!
+        @session.fail_with!(reason)
+      end
     rescue StandardError => persist_error
       Rails.logger.error "🚨 [SEC.3] Could not record session failure: #{persist_error.message}"
     end
