@@ -3,6 +3,8 @@
 
 require "spec_helper"
 require "kamal"
+require "open3"
+require "tmpdir"
 require_relative "../support/repo_root"
 
 # [INF.4] `config/deploy.yml` is the one deploy artefact NOTHING validated. YAML-parsing it
@@ -131,6 +133,42 @@ RSpec.describe "config/deploy.yml is accepted by Kamal itself" do # rubocop:disa
         pool = job.env(job.primary_host).clear.fetch("DB_POOL").to_i
         expect(pool).to be > conc, "#{slot}: DB_POOL=#{pool} does not exceed Sidekiq concurrency #{conc} — pool starvation"
       end
+    end
+  end
+
+  # 🔴 [INF.17] A host port is EXCLUSIVE, and Kamal starts a role's new container BEFORE it stops the old
+  # one (`Cli::App::Boot#run`), so a role that publishes a port dies on every run after the first: «port is
+  # already allocated» (measured 2026-12-24 with two containers) — and the roles queued behind it never
+  # boot. `coap` stood that way in front of `job`, invisible on canopy, where the role has no hosts.
+  # The hook is RUN here, in the env the gem itself builds, against a `kamal` that only prints its
+  # arguments: a bump that renames a KAMAL_* variable reds too.
+  # 🔒 Ceiling: this proves WHO gets stopped, not that the stop succeeds on the host.
+  describe "a role that publishes a host port is stopped before its successor starts [INF.17]" do
+    def roles_stopped_by_the_hook(destination, only: nil)
+      config = config_for(destination)
+      env = Kamal::Commands::Hook.new(config).env(hosts: config.app_hosts.join(","), roles: only, lock: "true")
+      hook = REPO_ROOT.join(".kamal/hooks/pre-app-boot")
+      return [] unless hook.exist?
+
+      Dir.mktmpdir do |bin|
+        File.write("#{bin}/kamal", %(#!/bin/sh\necho "$@"\n), perm: 0o755)
+        out, status = Open3.capture2e(env.merge("PATH" => "#{bin}:/usr/bin:/bin"), hook.to_s, unsetenv_others: true)
+        expect(status).to be_success, out
+        out[/^app stop .*--roles (\S+)/, 1].to_s.split(",")
+      end
+    end
+
+    KAMAL_DESTINATIONS.each do |slot, destination|
+      it "stops exactly the port holders on #{slot}" do
+        holders = config_for(destination).roles.select { |r| r.hosts.any? && r.option_args.include?("--publish") }
+
+        expect(roles_stopped_by_the_hook(destination)).to eq(holders.map(&:name))
+      end
+    end
+
+    # `kamal deploy --roles web` boots no coap, so stopping it there would leave it down for good.
+    it "leaves a role alone when the run does not boot it" do
+      expect(roles_stopped_by_the_hook(nil, only: "web,job")).to be_empty
     end
   end
 

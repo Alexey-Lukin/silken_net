@@ -332,7 +332,7 @@ REDIS_URL=rediss://default:password@endpoint.upstash.io:6379/0
 | `config/deploy.yml` | Production-конфіг (основний) |
 | `config/deploy.canopy.yml` | Canopy-перевизначення (`-d canopy`). **Hash-форма `servers:` з ВЛАСНОЮ `job:`-роллю** (⚖️ founder 2026-09-02, [`OPS.37`](00_07_Action_Plan_Tracker)): deep_merge = keys-union, тож роль, омітнута в overlay, успадкувалась би з base РАЗОМ із money-`env.secret` (production-scoped → present-empty → guard-crash, INF.22) — тому canopy декларує ті самі ІМЕНА сам, а `.kamal/secrets.canopy` ремапить кожне з `CANOPY_*`-двійника (B4); `coap:` нейтралізовано `hosts: []` + `allow_empty_roles: true` (deep_merge не вміє видаляти роль; другий `5683/udp`-publisher на спільному хості зіткнувся б із продовим дормантним fallback-ом); аліаси `canopy-*` дизʼюнктні з production-аліасами — з 2026-09-03 слот скрейпиться під ВЛАСНИМИ іменами зі `slot` на таргеті ([`OPS.37`](00_07_Action_Plan_Tracker)). Носії: `deploy_secret_scan` B3/B4 · `kamal_config_validity_spec` (merged `-c`⟷`DB_POOL`) · `alloy_scrape_topology_spec` (merged-конфіг). |
 | `.kamal/secrets-common` | Runtime секрети (читаються при деплої) |
-| `.kamal/hooks/` | Хуки ЖЦ: живі `pre-build` (крок ЗЕРО — чистий checkout + коміт на remote) і `post-deploy` (з 2026-09-03 кличе `governance:bootstrap` у одноразовому `web`-контейнері — OPS.38); решта `*.sample` |
+| `.kamal/hooks/` | Хуки ЖЦ: живі `pre-build` (крок ЗЕРО — чистий checkout + коміт на remote), `pre-app-boot` (з 2026-12-24 зупиняє старий `coap`, бо той тримає порт хоста — абзац нижче) і `post-deploy` (з 2026-09-03 кличе `governance:bootstrap` у одноразовому `web`-контейнері — OPS.38); решта `*.sample` |
 
 ### `config/deploy.yml` — Production
 
@@ -411,6 +411,10 @@ env:
     # DISABLE_SSL / CSP_ENFORCE — операторські тогли
 ```
 > **One-home:** це ілюстрація структури. **Повний інвентар ENV** (secret + clear, контракт-адреси, RPC, credentials) — лише [`06_04 §2.1`](06_04_Secrets_Checklist); не дублювати тут.
+
+> **🔌 Роль із портом хоста роллиться лише через хук [INF.17, 2026-12-24].** Kamal стартує новий контейнер ролі ДО зупинки старого, а один порт хоста двом контейнерам не дається. Тож `coap` (`5683/udp`, повз kamal-proxy) валив би кожен production-прогін після першого, зокрема повтор після невдалого: web уже новий, база мігрована, а `job`, що стоїть у черзі за `coap`, — на старому коді. `.kamal/hooks/pre-app-boot` зупиняє старий `coap` першим — у `deploy`, `redeploy` і `rollback`; на canopy цієї ролі немає, а прогін, звужений `--roles` без `coap`, його не чіпає.
+> **Ціна:** `coap` лежить, доки піднімається web. **Межа:** якщо web не піднявся, `coap` лежить до наступного вдалого деплою (`sn-alert-scrape-target-down` назве його за 5 хв). Поки інтейк веде демон анкера, це не коштує нічого; ⛔ якщо трафік несе fallback (`coap-relay`), спершу поверни `coap-daemon`, потім деплой.
+> *Виміряно локально:* відмова порту — двома контейнерами Docker; порядок ролей, вкладений виклик і замок — справжнім CLI kamal 2.13 із підставним SSH. *Не міряно:* живий деплой. Правило «роль, що роллиться, не тримає порт хоста без цього хука» судить `spec/deploy/kamal_config_validity_spec.rb`.
 
 > **🔴 Boot-time guard rationale:** Container injects ТІЛЬКИ ті secrets, що явно перелічені у `env: secret:`. Відсутність `PROVISIONING_MASTER_KEY` → `SecurityError` від `config/initializers/master_key_strength_check.rb` → Puma crash до accept. Відсутність `ALCHEMY_ETHEREUM_RPC_URL` → `StateAnchorService` падає при тижневому anchor TX → рядок `EthereumAnchor` лишається `:pending` без `nonce`: ретрай його відновить, а наступний понеділок запечатає вже поточний стан ([`05_04 §5`](05_04_Ethereum_L1_State_Anchor)). **Bind these in `.kamal/secrets-common` first**, потім додавай у `env: secret:` блок.
 

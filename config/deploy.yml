@@ -62,6 +62,10 @@ servers:
   # kamal-proxy is HTTP-only, so UDP bypasses it: the container publishes 5683/udp
   # directly on the host (NOT via boot.proxy.publish — that would park the port on
   # the proxy container with no listener behind it).
+  # ⚠️ [INF.17, 2026-12-24] The only ROLLING role that holds a host port — and a port is exclusive,
+  # while Kamal starts the new container before it stops the old one (option (а) of the alloy note
+  # below died of the same thing). `.kamal/hooks/pre-app-boot` stops the old one first; the price
+  # is written there.
   coap:
     hosts:
       - silken-net-app
@@ -373,7 +377,8 @@ aliases:
 #   (а) `options.publish` метрик-портів на ролях — 🔴 ЛАМАЄ РОЛЛІНГ: `Kamal::Cli::App::Boot#run`
 #       робить `start_new_version` ДО `stop_old_version`, тож ДРУГИЙ деплой падає на
 #       "port is already allocated", а `web` — gatekeeper, отже `close_barrier` валить ще й
-#       job/coap. Спробували 2026-08-29, відкотили того ж дня. (Аліас, на відміну від порту,
+#       job/coap. Спробували 2026-08-29, відкотили того ж дня. Роль `coap` свій порт мусить
+#       публікувати (UDP повз проксі) — її тримає `.kamal/hooks/pre-app-boot`. (Аліас, на відміну від порту,
 #       НЕ ексклюзивний: у роллінг-вікні обидві версії ділять його легально — виміряно живим
 #       експериментом, DNS віддає обидві IP і конвергує на вцілілій.)
 #   (б) `discovery.docker` по мітках Kamal — вимагає монтування docker-сокета, тобто грант,
