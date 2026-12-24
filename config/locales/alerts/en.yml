@@ -86,8 +86,8 @@ en:
           title: Domain tactics
         steps:
           acknowledge:
-            body: Confirm the alert is being handled. Resolving it records the operator and timestamp in the audit trail.
-            title: Acknowledge and resolve
+            body: 'Press “Take it” so that colleagues can see who is handling the alert. Close it only once the cause is gone: closing records the operator and the time in the alert itself.'
+            title: Take it
           field_audit:
             body: If the evidence is ambiguous, dispatch a field audit — physical inspection outranks any remote signal.
             cta: Log a field audit

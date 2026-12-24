@@ -86,8 +86,8 @@ lv:
           title: Domēna taktika
         steps:
           acknowledge:
-            body: Apstipriniet, ka brīdinājums tiek apstrādāts. Atrisināšana ieraksta operatoru un laiku audita žurnālā.
-            title: Apstiprināt un atrisināt
+            body: 'Nospiediet “Paņemt”, lai kolēģi redzētu, kurš ar to nodarbojas. Brīdinājumu aizveriet tikai tad, kad cēloņa vairs nav: aizvēršana ieraksta operatoru un laiku pašā brīdinājumā.'
+            title: Paņemt
           field_audit:
             body: Ja pierādījumi ir neviennozīmīgi — nosūtiet lauka auditu; fiziska pārbaude ir svarīgāka par jebkuru attālinātu signālu.
             cta: Reģistrēt lauka auditu

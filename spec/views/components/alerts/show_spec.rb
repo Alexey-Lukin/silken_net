@@ -47,6 +47,18 @@ RSpec.describe Alerts::Show do
       end
     end
 
+    # Перший крок велів ЗАКРИТИ тривогу й обіцяв запис у журналі аудиту. Закриття знімало єдиний рядок про інцидент,
+    # що триває, а журнал про нього не знає: оператор і час лежать у самій тривозі (`resolve!`).
+    I18n.available_locales.each do |locale|
+      it "asks to take the alert first and promises no audit-log entry [#{locale}]" do
+        step = I18n.t("alerts.show.sop.steps.acknowledge", locale: locale)
+
+        expect(step[:title]).to eq(I18n.t("alerts.show.assignment.claim", locale: locale)) # слово самої кнопки
+        expect(step[:body]).to include(step[:title])
+        expect(step[:body]).not_to match(/аудит|audit/i)
+      end
+    end
+
     # Порядок несе сенс (acknowledge → verify → field_audit) — ol, не ul,
     # і сама послідовність у константі, з якої рендер деривується.
     it "keeps the ratified operational order" do
