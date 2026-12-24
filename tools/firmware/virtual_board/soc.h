@@ -18,6 +18,7 @@ typedef struct {
   // ── середовище ──
   double lsi_hz;                    // справжня частота LSI цієї плати
   double lse_hz;                    // кварцу модуля; 0 — його немає чи він став
+  double lse_start_s;               // розгойдування кварцу до коливань, с
   int iwdg_stop_runs;               // option IWDG_STOP: 1 — пес іде в Stop
   double vdda;                      // В
   double temp_c;                    // °C біля рами
@@ -64,6 +65,7 @@ typedef struct {
   uint32_t fpg_addr;
   // RTC / TAMP (backup-домен)
   uint32_t bdcr, rtc_prer, rtc_wutr, rtc_cr, rtc_icsr_cfg, rtc_sr, bkp[20];
+  uint32_t tamp_cr1;
   uint64_t lse_t; // коли стане LSERDY; NEVER — кварц не стартує
   int rtc_unlock, rtc_wpkey;
   uint64_t cal_base_t;

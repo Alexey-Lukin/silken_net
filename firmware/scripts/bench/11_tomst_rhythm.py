@@ -13,7 +13,8 @@
 ktr_home_stand_sheet.md): якщо стовбур росте, а показ падає, масштаб відʼємний. Без нього друкуються самі ρ, вироку немає.
 Код виходу: 0 пройшов · 1 файли не ті · 2 не обчислено · 3 вирішує founder · 4 провал · 5 ще рано. На кварці додати
 --mounted <дата монтажу>: тоді судиться й рядок «годинник» критерію логера. Кварц це чи LSI, каже стовпчик `clock` CSV режиму
-`map` (плата називає джерело сама, в рядку `#S`); для CSV без нього — --clock lse.
+`map` (плата називає джерело сама, в рядку `#S`); для CSV без нього — --clock lse. Епоха без UTC після монтажу
+рахується як LSI: кварцу для UTC досить одного якоря, тож або він став, або якоря немає, і «пройшов» за рештою було б хибним.
 
 Файл TOMST (Lolly, `data_<серійний>_….csv`), рядок: номер;дата час;пояс;T1;-200;-200;показ;206;помилка; — роздільник дати
 крапка чи скісна, рік спереду чи ззаду, десятковий знак крапка чи кома, хвіст «;», «;0.0» чи нічого, CRLF чи LF. Час — UTC:
@@ -156,7 +157,7 @@ def parse_logger(text: str, scale: float) -> tuple[dict[int, tuple[float | None,
     if not {"utc_unix", "epoch", "reading", "temp_c"} <= set(rows.fieldnames or ()):
         raise BadFile("ряд логера: потрібен CSV режиму `map` скрипта 08_logger_readout.py")
     span: dict[str, list[int]] = {}
-    points, lost, edge = [], 0, 0
+    points, lost, edge, forced = [], 0, 0, 0
     for r in rows:
         if r["utc_unix"] == "NA":
             lost += 1
@@ -165,6 +166,7 @@ def parse_logger(text: str, scale: float) -> tuple[dict[int, tuple[float | None,
         lo_hi = span.setdefault(r["epoch"], [t, t])
         lo_hi[0], lo_hi[1] = min(lo_hi[0], t), max(lo_hi[1], t)
         edge += r["reading"] != "NA" and not TRACK[0] <= int(r["reading"]) <= TRACK[1]
+        forced += "@" in (r.get("map") or "")
         points.append((t, r["epoch"], None if r["reading"] == "NA" else int(r["reading"]) * scale,
                        None if r["temp_c"] == "NA" else float(r["temp_c"])))
     out, torn = {}, 0
@@ -175,17 +177,23 @@ def parse_logger(text: str, scale: float) -> tuple[dict[int, tuple[float | None,
             out[t] = (um, deg)
     return out, [f"логер: {n} вимірів {why}" for n, why in
                  ((lost, "без UTC — не враховано"), (torn, "там, де дві епохи накривають той самий час, — не враховано (звіт `map`)"),
-                  (edge, "на упорі доріжки — обрив проводу кінця доріжки чи шток поза ходом")) if n]
+                  (edge, "на упорі доріжки — обрив проводу кінця доріжки чи шток поза ходом"),
+                  (forced, "дістали UTC у межах LSI («@lsi», map --clock lsi) — кварц, імовірно, часом стояв")) if n]
 
 
 def logger_clock(text: str, named: str | None, since: float | None) -> str:
-    """Від чого йшов годинник логера від монтажу: `lse` · `lsi` · `both` — кварц став посеред ряду. Каже стовпчик `clock`;
-    --clock — лише для CSV без нього, а названий інакше — BadFile."""
-    said = {r["clock"] for r in csv.DictReader(text.splitlines())
-            if r.get("clock") and r["utc_unix"] != "NA" and float(r["utc_unix"]) >= (since or 0.0)}
+    """Від чого йшов годинник логера від монтажу: `lse` · `lsi` · `both` — не весь ряд доведено від кварцу. Каже стовпчик
+    `clock`; --clock — лише для CSV без нього, а названий інакше — BadFile."""
+    rows = list(csv.DictReader(text.splitlines()))
+    dated = [r for r in rows if r["utc_unix"] != "NA" and float(r["utc_unix"]) >= (since or 0.0)]
+    said = {r["clock"] for r in dated if r.get("clock")}
     if named and said - {named}:
         raise BadFile(f"--clock {named}, а ряд логера каже {' і '.join(sorted(said))}: прибери --clock")
-    return "both" if len(said) > 1 else said.pop() if said else named or "lsi"
+    said = said or {named or "lsi"}
+    first = min((int(r["epoch"]) for r in dated), default=0)
+    if any(r["utc_unix"] == "NA" and int(r["epoch"]) > first for r in rows):      # епоха без UTC — шапка
+        said.add("lsi")
+    return "both" if len(said) > 1 else said.pop()
 
 
 # ── рахунок ──────────────────────────────────────────────────────────────────
@@ -330,7 +338,7 @@ def clock_row(lags: dict[int, int | None], bad: dict[int, int | None], clock: st
                 "ряди температури не сходяться або їх немає")]
     worst = max(known, key=abs) * BIN / 3600
     whole = len(known) == len(mine)
-    word = ("вирішує founder: кварц став посеред ряду" if clock == "both" else
+    word = ("вирішує founder: кварц став посеред ряду або є епоха без UTC" if clock == "both" else
             "на LSI не судимо" if clock != "lse" else "не суджено: потрібна --mounted" if mounted is None else
             "ПРОВАЛ" if abs(worst) > CLOCK_FAIL_H else "вирішує founder" if abs(worst) > CLOCK_PASS_H else
             "пройшов" if whole else "вирішує founder: є тижні, де зсуву не доведено")
@@ -486,11 +494,23 @@ def selftest() -> int:
     def sourced(quartz) -> str:                   # CSV зі стовпчиком `clock`, як його пише режим `map`
         head, *body = sound.splitlines()
         return "\n".join([head + ",clock", *(f"{x},{'lse' if quartz(int(x.split(',')[0])) else 'lsi'}" for x in body)])
+    unsure = "кварц став посеред ряду або є епоха без UTC"
     for name, quartz, word in (("кварц — судимо без --clock", lambda t: True, "пройшов"), ("LSI — не судимо", lambda t: False, "на LSI не судимо"),
-                               ("кварц став у липні — founder", lambda t: t < july, "кварц став посеред ряду"),
+                               ("кварц став у липні — founder", lambda t: t < july, unsure),
                                ("LSI лише до монтажу — це кварц", lambda t: t > may, "пройшов")):
         got = clock_line(run(sourced(quartz), clock=None, mounted="2027-06-02" if "до монтажу" in name else "2027-04-24")[0])
         check(f"джерело годинника зі стовпчика CSV: {name}", got.endswith(word), got)
+    # один візит після відмови кварцу: епоха на LSI має один якір, тож UTC в неї немає — «пройшов» тут не сказати
+    def undated(epoch: int, clock: str = ",lsi", head: str = sourced(lambda t: True)) -> str:
+        return head + "\n" + "\n".join(f"NA,NA,{946684800 + 1800 * n},{epoch},none-lsi,30000,20.0{clock}" for n in range(1, 99))
+    for name, csv_text, word, named in (("епоха без UTC після датованої", undated(2), unsure, None),
+                                        ("епоха без UTC ДО датованої — домашня", undated(0), "пройшов", None),
+                                        ("те саме, а джерело назвав --clock", undated(2, "", sound), unsure, "lse")):
+        got = clock_line(run(csv_text, clock=named)[0])
+        check(f"джерело годинника: {name}", got.endswith(word), got)
+    forced = run(sourced(lambda t: True).replace(",linear,", ",piecewise@lsi,"), clock=None)[0]
+    check("UTC у межах LSI поверх кварцу — названо, а годинник суджено", any("@lsi" in x for x in forced)
+          and clock_line(forced).endswith("пройшов"), forced)
     try:
         clash: object = run(sourced(lambda t: True), clock="lsi")[1]
     except BadFile as e:

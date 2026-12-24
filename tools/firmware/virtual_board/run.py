@@ -289,6 +289,7 @@ def scene_boot(d: Path, build: Path) -> list[str]:
 
 def scene_quartz(d: Path, build: Path) -> list[str]:
     """Годинник від кварцу: доба на ньому; немає чи став — LSI, і журнал пише далі; після образу на LSI — сам на кварц."""
+    # Стеля: чи годують пса, доки чекають кварцу, звідси не видно — чекання ≤ ≈ 6 с, а вікно пса ≈ 31 с
     elf, r, bad = build / f"{QUARTZ}.elf", bench("08_logger_readout"), []
 
     def visit(b: Board, where: str, source: str, epochs: int, n: int) -> float:
@@ -312,8 +313,17 @@ def scene_quartz(d: Path, build: Path) -> list[str]:
         bad.append(f"доба на кварці: календар розійшовся з часом на {late:.0f} с")
     bad += done(b)
 
+    # Паспорт дає лише типові 2 с старту (DS13105 Table 60): повільнішому кварцу — увесь LSE_STARTUP_TIMEOUT
+    b = Board(d / "vboard", elf, "--lse-start", "4.5")
+    b.run(3700)
+    visit(b, "кварц стартує 4.6 с", "1", 1, 2)
+    bad += done(b)
+
     b = Board(d / "vboard", elf, "--lse", "none")
-    b.run(43200)
+    b.run(7.0)
+    if b"#S," not in b.rx:
+        bad.append("кварцу немає: за 7 с банера ще немає, а RUNBOOK 4.1 обіцяє ≈ 6")
+    b.run(43193)
     if (late := visit(b, "кварцу немає", "2", 1, 24)) > 10:      # 5.5 с марного чекання, далі LSI моделі — рівно 32 кГц
         bad.append(f"кварцу немає: календар на LSI розійшовся з часом на {late:.0f} с")
     b.run(3700)
@@ -326,6 +336,9 @@ def scene_quartz(d: Path, build: Path) -> list[str]:
     # Проба відмови зі стенда (RUNBOOK 4.1), ті самі слова в RCC_BDCR: LSEON = 0, тоді LSEBYP = 1
     b.cmd("nrst")
     b.run(1.0)                                                   # вікно консолі: до сплячої плати SWD не достукається
+    for name, at, want in (("RCC_BDCR", "58000090", "0000811b"), ("TAMP_CR1", "4000b000", "fffb0000")):
+        if (got := b.cmd(f"r32 {at}").split()[-1].decode()) != want:
+            bad.append(f"{name} на живому кварці = {got}, а не {want} (RUNBOOK 4.1)")
     b.cmd("w32 58000090 8118")
     b.run(0.01)
     b.cmd("w32 58000090 811c")
@@ -343,6 +356,43 @@ def scene_quartz(d: Path, build: Path) -> list[str]:
             bad.append(f"{stop}: скидів після відмови — {b.resets - 1}, а має вистачити одного укусу пса")
         visit(b, f"кварц став посеред доби {stop}", "2", 2, 48)
         bad += done(b)
+
+    # Просідання VDD: домен живий, кварц розгойдується наново. Чи стоїть доти LSERDY, довідник не каже — тож обидва.
+    # Епох дві: BOR — теж «живлення», і зчитувач ділить на ньому з обережності; цілість календаря судить відставання
+    for stop in ("lse 0 1", "lse 0"):
+        b = Board(d / "vboard", elf)
+        b.run(3700)
+        b.cmd(stop)
+        b.cmd("bor 2")
+        b.run(1.5)
+        b.cmd("lse 32768")
+        b.run(3700)
+        if (late := visit(b, f"просідання VDD, кварц ожив за 1.5 с ({stop})", "1", 2, 4)) > 10:
+            bad.append(f"просідання VDD ({stop}): календар відстав на {late:.0f} с")
+        bad += done(b)
+
+    # Кварц затнувся на 3 с уві сні: ні скиду, ні втрати стану — плата лише спізнюється
+    b = Board(d / "vboard", elf)
+    b.run(3700)
+    b.cmd("lse 0 1")
+    b.run(3.0)
+    b.cmd("lse 32768")
+    b.run(3700)
+    resets = b.resets - 1
+    late = visit(b, "кварц затнувся на 3 с", "1", 1, 4)
+    if resets or late > 8:                                       # 3 с, перший старт кварцу (≈ 2 с) і цілі секунди `#S`
+        bad.append(f"кварц затнувся на 3 с: скидів {resets}, календар відстав на {late:.0f} с")
+    bad += done(b)
+
+    # Чужий домен: RTC від кварцу, а замість календаря — двійковий лічильник (BIN = 01; так його лишає
+    # LoRaWAN-приклад Seeed), і плату прошито без зняття живлення. HAL_RTC_Init такого RTC не переставляє
+    b = Board(d / "vboard", elf)
+    b.run(3700)
+    for line in ("w32 40002824 ca", "w32 40002824 53", "w32 4000280c 180", "w32 4000280c 100", "nrst"):
+        b.cmd(line)
+    b.run(3700)
+    visit(b, "чужий домен без календаря", "1", 2, 4)
+    bad += done(b)
 
     b = Board(d / "vboard", build / f"{CYCLE}.elf")
     b.run(3700)

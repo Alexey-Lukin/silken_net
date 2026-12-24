@@ -124,8 +124,12 @@ static double rtc_sec_u(void) {
   return rtcclk_u() * (((S.rtc_prer >> 16) & 0x7F) + 1.0) *
          ((S.rtc_prer & 0x7FFF) + 1.0);
 }
+static int bin_only(void) { // «The time and date calendar BCD registers are
+                            // not functional» — §30.3.4, BIN = 01
+  return (S.rtc_icsr_cfg & RTC_ICSR_BIN) == RTC_ICSR_BIN_0;
+}
 static int64_t cal_now_s(uint64_t t, double *sub) {
-  if (S.rtc_init || !rtc_ck()) {
+  if (S.rtc_init || !rtc_ck() || bin_only()) {
     if (sub)
       *sub = 0;
     return S.cal_frozen_s;
@@ -194,7 +198,7 @@ shadow(double *sub) { // тінь: стара, доки не синхроніз�
   return S.shadow_s;
 }
 static void wut_plan(void) {
-  S.wut_next = NEVER;
+  S.wut_next = S.wut_left = NEVER;
   if (!(S.rtc_cr & RTC_CR_WUTE) || !rtc_ck() || S.rtc_init)
     return;
   uint32_t ck = S.rtc_cr & 7, n = (S.rtc_wutr & 0xFFFF) + 1;
@@ -213,21 +217,50 @@ static void rtc_reclock(int was, int64_t s) { // такт RTC зʼявився �
   if (was == rtc_ck())
     return;
   cal_rebase(s);
-  if (S.rsf_cleared && rtc_ck())
+  if (was) { // лічильник WUT стоїть, де стояв
+    if (S.wut_next != NEVER)
+      S.wut_left = S.wut_next - S.t;
+    S.wut_next = NEVER;
+    return;
+  }
+  if (S.rtc_init) { // INIT чекав на такт: INITF встає «around 2 RTCCLK cycles»
+    S.rtc_initf_t = S.t + (uint64_t)(2 * rtcclk_u()); // (§30.3.9)
+    return;                                           // решта — вихід з INIT
+  }
+  if (S.rsf_cleared)
     S.rsf_t = S.shadow_ok_t = S.t + (uint64_t)(2 * rtcclk_u());
-  wut_plan();
+  if (S.wut_left == NEVER)
+    wut_plan();
+  else {
+    S.wut_next = S.t + S.wut_left;
+    S.wut_left = NEVER;
+  }
 }
 // ── LSE ────────────────────────────────────────────────────────────────────
-// До LSERDY: 2 с розгойдування (DS13105 Table 60, tSU(LSE), типово) і 4096
-// тактів (RM0461 Table 49). Повторний старт рахуємо повним: чи він коротший,
-// довідник не каже. Кварц тут найважчий, якого паспорт ще дозволяє (Gmcritmax
-// 2.70 µA/V, Table 60), тож іде він лише на приводі LSEDRV = 11. З LSEBYP такт
-// чекають на OSC32_IN (§6.2.5), а модуль його не виводить: PC14 внутрішній.
+// До LSERDY: розгойдування (DS13105 Table 60, tSU(LSE): типово 2 с, найбільшого
+// паспорт не дає) і 4096 тактів (RM0461 Table 49). Повторний старт рахуємо
+// повним: чи він коротший, довідник не каже. Кварц тут найважчий, якого паспорт
+// ще дозволяє (Gmcritmax 2.70 µA/V, Table 60), тож іде він лише на приводі
+// LSEDRV = 11. З LSEBYP такт чекають на OSC32_IN (§6.2.5), а модуль його не
+// виводить: PC14 внутрішній.
 static void lse_start(void) {
   S.lse_t = S.env.lse_hz > 0 && !(S.bdcr & RCC_BDCR_LSEBYP) &&
                     (~S.bdcr & RCC_BDCR_LSEDRV) == 0
-                ? S.t + SEC(2.0 + 4096.0 / S.env.lse_hz)
+                ? S.t + SEC(S.env.lse_start_s + 4096.0 / S.env.lse_hz)
                 : NEVER;
+}
+// «The LSE failure detection (LSE clock stopped) event connected to the
+// internal tamper 3 … duly erases … the backup registers and other device
+// secrets» — ES0506 §2.6.4; секрети — ще й SRAM2 (RM0461 Table 2, Table 207).
+// Чи стежить він без LSECSS, не каже ніхто, тож беремо гірше: стежить завжди.
+// Порушення — бо в SRAM2 стек: чи пережив би це образ, вирішив би компілятор.
+// ITAMP3NOER (TAMP_CR3) модель не читає.
+static void lse_lost(void) {
+  if (!(S.tamp_cr1 & TAMP_CR1_ITAMP3E))
+    return;
+  memset(S.bkp, 0, sizeof S.bkp);
+  memset(S.sram + 0x8000, 0, 0x8000);
+  violation("LSE став за ITAMP3E = 1 — backup-регістри й SRAM2 стерто");
 }
 static void irq_lines(void) {
   // RTC WUT → IRQ3, РІВЕНЬ: доки WUTF стоїть, вихід з обробника веде в нього ж.
@@ -385,6 +418,8 @@ void soc_power_on(void) {
     S.rtc_cr = 0;
     S.rtc_sr = 0;
     S.rtc_icsr_cfg = 0;
+    S.tamp_cr1 = 0xFFFF0000u;
+    S.wut_left = NEVER;
     memset(S.bkp, 0, sizeof S.bkp);
     S.rtc_unlock = 0;
     S.cal_base_s = S.cal_frozen_s = 0;
@@ -1286,11 +1321,13 @@ static void rcc_wr(uint32_t o, uint32_t v) {
       memset(S.bkp, 0, sizeof S.bkp);
       S.rtc_unlock = 0;
       cal_rebase(0);
-      S.wut_next = NEVER;
+      S.wut_next = S.wut_left = NEVER;
       S.lse_t = NEVER; // «only affects the LSE oscillator, the RTC, the backup
                        // registers and» BDCR — §6.1.3
-      S.rtc_init = 0;  // ICSR теж: скидне значення 0x07 — без INIT, INITF і RSF
-      S.rsf_cleared = 1; // (§30.6.4)
+      S.rtc_init = 0;  // ICSR теж: скидне значення 0x07 — без INIT, INITF, RSF
+      S.rtc_icsr_cfg = 0; // і BIN (§30.6.4)
+      S.rsf_cleared = 1;
+      S.tamp_cr1 = 0xFFFF0000u; // внутрішні тампери знову ввімкнено (§31.6.1)
       S.rsf_t = S.shadow_ok_t = NEVER;
       soc_log("СКИД backup-домену");
       break;
@@ -1321,8 +1358,11 @@ static void rcc_wr(uint32_t o, uint32_t v) {
         lse_start();
       if (old & ~v & RCC_BDCR_LSEON) { // LSERDY «goes low after six LSE clock
         S.lse_t = NEVER; // cycles» (§6.4.30): мертвий кварц їх не дасть; живому
-        if (S.env.lse_hz > 0) // цих 0.2 мс не рахуємо
+        if (S.env.lse_hz > 0) { // цих 0.2 мс не рахуємо
           S.bdcr &= ~RCC_BDCR_LSERDY;
+          if (old & RCC_BDCR_LSERDY)
+            lse_lost();
+        }
       }
       rtc_reclock(was, s);
     }
@@ -1511,7 +1551,8 @@ static void rtc_wr(uint32_t o, uint32_t v) {
     if ((v & RTC_ICSR_INIT) && !S.rtc_init) {
       S.cal_frozen_s = cal_now_s(S.t, NULL);
       S.rtc_init = 1;
-      S.wut_left = S.wut_next == NEVER ? NEVER : S.wut_next - S.t;
+      if (S.wut_next != NEVER)
+        S.wut_left = S.wut_next - S.t;
       S.wut_next = NEVER;
       S.rtc_initf_t = rtc_ck() ? S.t + (uint64_t)(2 * rtcclk_u()) : NEVER;
     } else if (!(v & RTC_ICSR_INIT) && S.rtc_init) {
@@ -1528,6 +1569,7 @@ static void rtc_wr(uint32_t o, uint32_t v) {
                       (uint64_t)(ceil((double)S.wut_left / rtc_sec_u() - 1e-6) *
                                  rtc_sec_u())
                 : S.t + S.wut_left;
+      S.wut_left = NEVER;
     }
     if (!(v & RTC_ICSR_RSF))
       S.rsf_cleared = 1;
@@ -2123,6 +2165,8 @@ void soc_set_lsi(
 void soc_set_lse(double hz, int flag_stays) {
   int was = rtc_ck();
   int64_t s = cal_now_s(S.t, NULL);
+  if (hz <= 0 && S.env.lse_hz > 0 && (S.bdcr & RCC_BDCR_LSERDY))
+    lse_lost();
   S.env.lse_hz = hz;
   if (hz <= 0) {
     S.lse_t = NEVER;
@@ -2161,6 +2205,8 @@ static uint32_t mmio_rd(uint32_t a) {
   case 0x4000B000:
     if (o >= 0x100 && o < 0x150)
       return S.bkp[(o - 0x100) / 4];
+    if (o == 0)
+      return S.tamp_cr1;
     return S.reg[(a >> 2) & 0x1FFFF];
   case 0x40003000:
     return wd_rd(o);
@@ -2228,6 +2274,11 @@ static void mmio_wr(uint32_t a, uint32_t v) {
         violation("BKP%uR пишуть за DBP = 0", (o - 0x100) / 4);
       else
         S.bkp[(o - 0x100) / 4] = v;
+    } else if (o == 0) {
+      if (!(S.pwr[0] & PWR_CR1_DBP)) // §31.3.3: під замком і самі TAMP_*
+        violation("TAMP_CR1 пишуть за DBP = 0");
+      else
+        S.tamp_cr1 = v;
     } else
       S.reg[(a >> 2) & 0x1FFFF] = v;
     goto out;

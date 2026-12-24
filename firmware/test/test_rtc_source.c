@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
  * test_rtc_source.c — [FW.49 · FW.70] вибір джерела годинника логера (rtc_source.h) на підставному
- * backup-домені: RTCSEL міняє лише скид домену, а скид стирає календар і ознаку (RM0461 §6.1.3, §6.4.30).
+ * backup-домені: без LSECSS RTCSEL міняє лише скид домену, а скид стирає календар і ознаку (RM0461 §6.1.3,
+ * §6.4.30).
  *
  * Що ловить: зайвий скид домену (календар стерто там, де кварц живий чи відмову вже записано); відмову, якої
  * не запам'ятали; зміну RTCSEL без скиду; кварц, якого не спробували на платі після образу на LSI чи після
@@ -26,7 +27,7 @@ static int tests_failed = 0;
 
 /* Плата: домен (RTCSEL · ознака · котра епоха календаря) і кварц. */
 static struct { uint32_t rtcsel, mark; int epoch, crystal; char log[16]; } B;
-static int illegal;   /* запис RTCSEL без скиду домену: на кремнії не ліг би */
+static int illegal;   /* запис RTCSEL без скиду домену: без LSECSS на кремнії не ліг би */
 
 static void note(char c) { const size_t n = strlen(B.log); if (n + 1u < sizeof B.log) { B.log[n] = c; B.log[n + 1u] = '\0'; } }
 static void select_source(uint32_t rtcsel)

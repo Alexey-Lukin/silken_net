@@ -2,7 +2,7 @@
 // vboard.c — віртуальна плата mini: ELF у Flash, сценарій рядками, UART у
 // stdout, журнал подій у stderr.
 //   vboard <elf> [-s сценарій] [-f flash.bin] [-n] [-q] [-i] [--seed n] [--lsi
-//   Гц] [--lse Гц|none] [--msi частка]
+//   Гц] [--lse Гц|none] [--lse-start с] [--msi частка]
 //          [--freeze-iwdg] [--bme-always] [--wake с] [--berr n] [--optverr]
 //          [--eccr-blind] [-t правда]
 // Сценарій (час — секунди від старту; «+» — від поточної миті):
@@ -12,7 +12,8 @@
 //   cal <unix> — календар рукою · flash <elf> — перешити без зняття живлення ·
 //   cut <n> <частка> — обірвати n-ту від цієї миті операцію Flash ·
 //   ecc1|ecc2 <адреса> — помилка в dw ram <адреса> <байтів> · poke <адреса>
-//   <слово> · w32 <адреса> <слово> — як `-w32` зонда, і в регістри ·
+//   <слово> · w32 <адреса> <слово> · r32 <адреса> — як `-w32` і `-r32` зонда,
+//   і в регістри ·
 //   dumpflash <файл> · stat
 #include "soc.h"
 #include <stdlib.h>
@@ -94,6 +95,7 @@ int main(int argc, char **argv) {
   const char *elf = NULL, *script = NULL, *cov = NULL, *flash_in = NULL;
   S.env = (Env){.lsi_hz = 32000,
                 .lse_hz = 32768,
+                .lse_start_s = 2.0,
                 .iwdg_stop_runs = 1,
                 .vdda = 3.3,
                 .temp_c = 21.4,
@@ -136,6 +138,8 @@ int main(int argc, char **argv) {
       S.env.lsi_hz = atof(argv[++i]);
     else if (!strcmp(argv[i], "--lse")) // none — кварцу немає (atof → 0)
       S.env.lse_hz = atof(argv[++i]);
+    else if (!strcmp(argv[i], "--lse-start"))
+      S.env.lse_start_s = atof(argv[++i]);
     else if (!strcmp(argv[i], "--freeze-iwdg"))
       S.env.iwdg_stop_runs = 0;
     else if (!strcmp(argv[i], "--bme-always"))
@@ -261,6 +265,10 @@ int main(int argc, char **argv) {
       unsigned ad, x;
       sscanf(arg, "%x %x", &ad, &x);
       soc_write(&S.cpu, ad, x, 4);
+    } else if (!strcmp(w, "r32")) {
+      unsigned ad;
+      sscanf(arg, "%x", &ad);
+      printf("R32 %08x\n", soc_read(&S.cpu, ad, 4, 0));
     } else if (!strcmp(w, "ecc1")) {
       unsigned x;
       sscanf(arg, "%x", &x);

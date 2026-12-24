@@ -214,8 +214,16 @@ logger_readout: $(BINDIR)/test_logger_journal
 	@$(PYTHON) logger_readout_parity.py ./$(BINDIR)/test_logger_journal ../scripts/bench/08_logger_readout.py
 
 # [FW.49 · FW.70] від чого йде годинник логера — кварц чи LSI (rtc_source.h); руки судить віртуальна плата.
+# Далі — негативна збірка: блок гейтів логера в main.c мусить впасти на кожній забороненій парі й зібратись на дозволеній.
+LOGGER_GATES = sed -n '/^\#ifndef FW70_LOGGER_ENABLED/,/^\#if FW2_CCM_ENABLED || defined(BME280_SELFTEST)/p' ../soldier/main.c \
+	| sed '$$d' | $(CC) -E -x c -DFW70_LOGGER_ENABLED=1
 rtc_source: $(BINDIR)/test_rtc_source
 	@./$(BINDIR)/test_rtc_source
+	@$(LOGGER_GATES) -DFW70_LOGGER_CYCLE_ENABLED=1 -DFW70_LOGGER_LSE_ENABLED=1 - >/dev/null \
+	  || { echo "❌ гейти логера: кварц із циклом мусить збиратись"; exit 1; }
+	@for bad in '-DFW70_LOGGER_LSE_ENABLED=1' '-DFW70_LOGGER_CYCLE_ENABLED=1 -DFW54_STANDBY_ENABLED=1' '-DFW70_LOGGER_CYCLE_ENABLED=1 -UFW70_LOGGER_ENABLED'; do \
+	  if $(LOGGER_GATES) $$bad - >/dev/null 2>&1; then echo "❌ гейти логера: «$$bad» мусить падати на #error"; exit 1; fi; done
+	@echo "  гейти логера: заборонені пари не збираються"
 
 # [FW.70 · HW.54] стендовий скрипт KTR (scripts/bench/07_ktr_stand.py): його цикл `run` розмовляє
 # трубою з консоллю образу (`test_logger_journal --console-serve`); CSV звіряється з відданим швом measure.

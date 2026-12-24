@@ -39,13 +39,14 @@
   · один якір (або ближчі за 6 год) — сталий зсув лише з `--clock lse`; на LSI швидкість без
     другого якоря невідома, і UTC — `NA`.
   · джерело годинника кожна епоха бере з останнього поля `#S` своїх захоплень (0 — LSI, 1 — кварц, 2 — LSI
-    після відмови кварцу; firmware/common/rtc_source.h): `--clock` тоді не потрібен, а названий інакше — відмова.
-    Де поля немає (образ без власного циклу) — `--clock`, типово LSI.
+    після відмови кварцу; firmware/common/rtc_source.h), і `--clock` тоді не потрібен: `lse` поверх LSI — відмова,
+    а `lsi` поверх кварцу `map` приймає з попередженням і позначкою `@lsi` у стовпчику `map` — так дістає UTC ряд,
+    де кварц часом стояв (швидкість поза ±200 ppm). Поля немає в жодному файлі епохи — `--clock`, типово LSI.
 
     08_logger_readout.py --plan
     08_logger_readout.py capture --port /dev/cu.usbserial-XXX --out install.txt
-    08_logger_readout.py judge install.txt readout_1.txt … --clock lsi --mounted 2027-03-12T15:00+02:00
-    08_logger_readout.py map install.txt readout_1.txt … readout_N.txt [--clock lse] --out pilot.csv
+    08_logger_readout.py judge install.txt readout_1.txt … --mounted 2027-03-12T15:00+02:00
+    08_logger_readout.py map install.txt readout_1.txt … readout_N.txt --out pilot.csv
     08_logger_readout.py --selftest
 
 Стелі, названі вголос:
@@ -149,13 +150,13 @@ PLAN = """\
    ще раз не раніше ніж за 6 год (чи наступним візитом скоро): на LSI нова епоха без двох якорів часу не має.
    Тим самим візитом зчитати TOMST; з ним — час ноутбука, яким датовано обидва файли. У Lolly
    «Show micrometres» — щоразу однаково: файл одиниці не називає, а плутанина — множник 3.7.
-4. Мапа — ЗАВЖДИ всі файли від встановлення, у порядку часу (на LSE — ще --clock lse):
+4. Мапа — ЗАВЖДИ всі файли від встановлення, у порядку часу:
      08_logger_readout.py map install.txt readout_<дата1>.txt … readout_<датаN>.txt --out pilot.csv
    Зшиває виміри всіх візитів в один ряд; «РЯД ПОРВАНО» у звіті — між візитами кільце затерло спільне.
    Файли захоплень — частина даних пілота: без них журнал має лише секунди пристрою.
 5. Після кожного візиту — чи тримаються межі присуду 2026-12-23 (вирок — після 31 серпня 2027):
-     08_logger_readout.py judge <ті самі файли> --clock lsi|lse --mounted <дата>T<година>+02:00
-   (--clock — джерело RTC прошитого образу; пояс монтажу — +02:00 до 28 березня, +03:00 після).
+     08_logger_readout.py judge <ті самі файли> --mounted <дата>T<година>+02:00
+   (пояс монтажу — +02:00 до 28 березня, +03:00 після; кварц це чи LSI, каже сам файл).
 """
 
 
@@ -169,8 +170,9 @@ def _ints(fields: list[str]) -> list[int] | None:
 
 
 def parse_capture(text: str) -> dict:
-    """Текст захоплення → якорі [(секунди пристрою, UTC хоста)], джерело годинника (`lsi` · `lse` · None — поля немає)
-    і ОСТАННІЙ дамп {records, end (число з `#E` або None), bad (нерозібрані рядки)}."""
+    """Текст захоплення → якорі [(секунди пристрою, UTC хоста)], джерело годинника (`lsi` · `lse` — перше, яке файл
+    назвав: якорем іде перший `#S`; None — поля немає ніде) і ОСТАННІЙ дамп {records, end (число з `#E` або None),
+    bad (нерозібрані рядки)}."""
     anchors: list[tuple[int, float]] = []
     clocks: list[str | None] = []
     dumps: list[dict] = []
@@ -226,7 +228,7 @@ def parse_capture(text: str) -> dict:
             else:
                 cur["bad"] += 1
     full = [d for d in dumps if d["records"] or d["end"] is not None]
-    return {"anchors": anchors, "clock": clocks[0] if len(set(clocks)) == 1 else None,
+    return {"anchors": anchors, "clock": next((c for c in clocks if c), None),
             "dump": full[-1] if full else {"records": [], "end": None, "bad": 0, "pg": None}}
 
 
@@ -311,7 +313,9 @@ def make_map(anchors: list[tuple[int, float]], clock: str, guess: float | None =
         for rate in rates:
             if not lo <= rate <= hi:
                 return None, "none-rate", (f" (швидкість {rate * 100:+.3f} % поза межами {clock} — якорі "
-                                           f"суперечать, найімовірніше чужа епоха)"), None
+                                           f"суперечать, найімовірніше чужа епоха"
+                                           + ("; кварц, що часом стояв, дає те саме — тоді map --clock lsi)" if clock == "lse"
+                                              else ")")), None
         k = span / (last[0] - first[0])
         bend = max(abs(first[1] + (d - first[0]) * k - u) for d, u in nodes)
         note = (f", годинник пристрою {((last[0] - first[0]) / span - 1.0) * 100:+.4f} % проти хоста (вузлів "
@@ -438,11 +442,11 @@ def stitch(parsed: list[dict], report: list[str]) -> list[dict]:
 
 
 def clock_clash(texts: list[str], named: str | None) -> str:
-    """--clock проти поля `#S`: джерело каже сама плата, тож названий інакше — відмова, а не тихо зсунутий ряд."""
+    """--clock проти поля `#S`, яке каже сама плата: що суперечить, або ''. Чи це відмова, вирішує режим."""
     for n, t in enumerate(texts, 1):
         said = parse_capture(t)["clock"]
         if named and said and said != named:
-            return f"❌ --clock {named}, а рядок `#S` файла {n} каже {said}: прибери --clock — джерело кожної епохи дає сам файл"
+            return f"--clock {named}, а рядок `#S` файла {n} каже {said}"
     return ""
 
 
@@ -501,7 +505,7 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
     → чи скинувся календар після останнього запису."""
     base, reset_after = len(infos), False
     per_epoch: list[list[tuple[int, float]]] = [[] for _ in epochs]
-    said: list[set[str | None]] = [set() for _ in epochs]      # джерело годинника — за `#S` якорів епохи
+    said: list[set[str]] = [set() for _ in epochs]         # джерело годинника — за `#S` якорів епохи; мовчазні не рахуються
     last = epochs[-1]
     last_rec_s = max((r["s"] for r in last if r["kind"] in ("meas", "anchor")), default=None)
     for a in caps[-1]["anchors"][:1]:      # один якір на файл
@@ -509,7 +513,7 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
             report.append("дамп зчитування неповний — якір зчитування не призначено (повтори захоплення)")
         elif last_rec_s is None or a[0] >= last_rec_s - cad_s(last) // 4:
             per_epoch[-1].append(a)
-            said[-1].add(caps[-1]["clock"])
+            said[-1] |= {caps[-1]["clock"]} - {None}
         else:
             report.append(f"якір зчитування {a[0]} < останнього запису {last_rec_s}: календар скинувся "
                           f"після журналу — якір не належить жодній епосі дампа")
@@ -531,17 +535,21 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
                           f"ними; не призначено")
         else:
             per_epoch[hits[0]].append(a)
-            said[hits[0]].add(t["clock"])
+            said[hits[0]] |= {t["clock"]} - {None}
 
     for k, ep in enumerate(epochs):
         anc = per_epoch[k]
         if {"lsi", "lse"} <= said[k]:           # джерело міняє лише скид календаря, тобто нова епоха
             report.append(f"епоха {base + k}: захоплення називають різні джерела годинника — якорі не однієї епохи, не призначено")
             anc = []
-        ck = clock or (said[k].pop() if len(said[k]) == 1 else None) or "lsi"
+        src = said[k].pop() if len(said[k]) == 1 else None
+        ck = clock or src or "lsi"                 # чиї межі швидкості ставлять мапу
+        mark = f"@{ck}" if src and ck != src else ""       # межі назвав --clock поверх поля `#S`
+        if anc and not (clock or src):
+            report.append(f"епоха {base + k}: джерела годинника не каже жоден рядок `#S` — взято LSI; якщо це кварц — --clock lse")
         f, kind, note, bounds = make_map(anc, ck, guess)
         meas = [r for r in ep if r["kind"] == "meas"]
-        report.append(f"епоха {base + k}: вимірів {len(meas)}, якорів {len(anc)}, мапа {kind}{note}")
+        report.append(f"епоха {base + k}: вимірів {len(meas)}, якорів {len(anc)}, мапа {kind}{mark}{note}")
         infos.append({"n": len(meas), "anchors": [u for _, u in anc], "kind": kind, "seam": False, "clock": ck})
         cad = next((r["cad"] for r in ep if r.get("cad")), DEFAULT_CAD_MIN)
         for r in ep:
@@ -555,6 +563,7 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
                 utc = f(r["s"])
                 if bounds and not bounds[0] <= r["s"] <= bounds[1]:
                     how = kind + "-extrap"
+                how += mark
             elif r["tv"]:
                 utc, how = float(r["s"]), "device-utc"
             else:
@@ -564,7 +573,7 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
                 "utc_iso": "NA" if utc is None else
                 dt.datetime.fromtimestamp(round(utc), dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "board_s": r["s"], "epoch": base + k, "map": how,
-                "reading": r["reading"], "temp_c": r["temp"], "cad_s": 60 * cad, "clock": ck,
+                "reading": r["reading"], "temp_c": r["temp"], "cad_s": 60 * cad, "clock": src or ck,
             })
     return reset_after
 
@@ -709,10 +718,12 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None) -> 
 
     b = build(texts, clock)
     out = [f"— {m}" for m in b["report"]]
-    off = any(e["kind"] == "none-rate" and e["clock"] == "lse" for e in b["epochs"])
-    ran = {e["clock"] for e in b["epochs"][home(b):] if e["anchors"]}      # від чого йшов годинник на дереві
+    tree = b["epochs"][home(b):]                   # від монтажу
+    off = any(e["kind"] == "none-rate" and e["clock"] == "lse" for e in tree)
+    ran = {e["clock"] for e in tree if e["anchors"]}       # від чого йшов годинник на дереві
     if off:                                        # запис судимо й тоді — у смузі LSI
-        clock_line = "швидкість поза межами кварцу: або чужа епоха, або понад межу присуду — вирішує founder"
+        clock_line = ("швидкість поза межами кварцу (±200 ppm): чужа епоха — або кварц часом стояв, тоді map --clock lsi і суд "
+                      "11_tomst_rhythm.py; вирішує founder")
         clock = "lsi"
         b = build(texts, clock)
     elif ran == {"lse"}:
@@ -730,7 +741,7 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None) -> 
         return three if len(three) == 3 else []
 
     tries, edges = placed(b), False
-    if not tries and any(e["clock"] == "lsi" for e in b["epochs"]):   # епоха з одним якорем: обидва краї паспортної смуги LSI
+    if not tries:                                  # епоха LSI з одним якорем: обидва краї паспортної смуги
         sides = [placed(build(texts, clock, g)) for g in RATE_BOUNDS["lsi"]]
         tries, edges = (sides[0] + sides[1], True) if all(sides) else ([], False)
     early = not b["visits"] or max(b["visits"]) < mounted + 3 * 60 * DEFAULT_CAD_MIN
@@ -1119,10 +1130,42 @@ def selftest() -> int:
     seen = [src(install, "1"), src(cap(o + 2000, u0 + 9 * day, fell), "2"), src(cap(o + 39080, u0 + 9 * day + 36000, fell), "2")]
     rows, rep, _ = map_captures(seen)
     assert [(r["epoch"], r["map"].split("-")[0], r["clock"]) for r in rows] == [(0, "offset", "lse")] * 4 + [(1, "linear", "lsi")] * 2, (rows, rep)
-    # назване суперечить полю — відмова; згодне чи старий файл без поля — ні; два джерела в одній епосі — чужий якір
+    # назване суперечить полю — видно; згодне чи старий файл без поля — ні; два джерела в одній епосі — чужий якір
     assert "файла 2 каже lsi" in clock_clash(seen, "lse") and not clock_clash([seen[0], install], "lse") and not clock_clash([install], "lsi")
     rows, rep, _ = map_captures([seen[0], src(cap(o + 93700, ru(o + 93700), after), "0")])
     assert all(r["utc_unix"] == "NA" for r in rows) and any("різні джерела" in m for m in rep), (rows, rep)
+    # рядок `#S` без поля (обрізаний чи старий образ) не робить кварцу LSI: ні в одному файлі, ні в самому файлі
+    half = seen[0].replace(",1\n#H", "\n#H", 1)
+    assert parse_capture(half)["clock"] == "lse" and parse_capture(install)["clock"] is None, half
+    assert {r["clock"] for r in map_captures([half])[0]} == {"lse"}
+    for quiet in range(3):
+        verdict("na", [t if n == quiet else src(t, "1") for n, t in enumerate(cut)], M, E, "судить 11_tomst", clock=None)
+    # у файлі два джерела (кварц помер між натисканнями RST): якір — перший, тож і джерело його
+    both = src(install, "1").replace(",1\n", ",2\n").replace(",2\n", ",1\n", 1)
+    assert parse_capture(both)["clock"] == "lse", both
+    # джерела не каже жоден рядок — LSI, але вголос
+    assert any("взято LSI" in m for m in map_captures([install])[1]) and not any("взято LSI" in m for m in map_captures(seen)[1])
+    # межа кварцу ±200 ppm — з обох боків; за нею — без UTC, доки не названо --clock lsi: тоді UTC є, а в CSV — позначка
+    for ppm, how in ((190, "piecewise"), (-190, "piecewise"), (210, "none-rate"), (-210, "none-rate")):
+        rows, _, _ = map_captures([src(t, "1") for t in story(full, ppm * 1e-6, vis)])
+        assert {r["map"].split("-extrap")[0] for r in rows} == {how}, (ppm, {r["map"] for r in rows})
+    stood = [src(t, "1") for t in story(full, -400e-6, vis)]
+    rows, rep, _ = map_captures(stood, "lsi")
+    assert {(r["map"], r["clock"]) for r in rows} <= {("piecewise@lsi", "lse"), ("piecewise-extrap@lsi", "lse")} and any("@lsi" in m for m in rep), rep
+    assert not any("@" in r["map"] for r in map_captures([src(t, "0") for t in cut], "lsi")[0])
+    verdict("founder", stood, M, E, "(±200 ppm)", "map --clock lsi", clock=None)
+    # якорі епохи суперечать: на LSI рядок годинника про кварц мовчить, а домашня епоха кварцу дерева не судить
+    def life(*hosts: int) -> list[str]:            # епохи по 20 год, у кожній два візити; hosts — скільки це за годинником хоста
+        out, body, t = [], f"#P,0,{o + 1800},0,30\n", u0
+        for e, host in enumerate(hosts):
+            runs = [f"#R,0,1,{o + 1800},0,30\n" + "".join(f"{o + 1800 * k},0,{1000 * e + k},-1.5\n" for k in range(1, n + 1)) for n in (2, 40)]
+            out += [cap(o + 3700, t, body + runs[0]), cap(o + 72100, t + host, body + runs[1])]
+            body, t = body + runs[1], t + host + 2 * day
+        return out
+    for texts, code, m, says in ((life(68400, 136800, 68400), "0", u0 + 3600, "ішов від LSI — не судимо"),
+                                 (life(136800, 68400), "1", u0 + 136800 + 2 * day + 3600, "судить 11_tomst")):
+        lines, _ = judge([src(t, code) for t in texts], m, m + 9 * day, None)
+        assert any(says in ln for ln in lines) and any("суперечать" in ln for ln in lines), lines
     verdict("na", [src(t, "1") for t in cut], M, E, "TOMST", "годинник ще не суджено", clock=None)
     verdict("pass", [src(t, "2") for t in cut], M, E, "ішов від LSI — не судимо", clock=None)
     verdict("founder", [*(src(t, "1") for t in cut), src(swap(100, o + 1800 * 100 + 100, at(4905)), "2")], M, at(4905),
@@ -1173,9 +1216,13 @@ def main() -> int:
             print("❌ map: потрібен щонайменше один файл захоплення")
             return 1
         texts = [Path(f).read_text(encoding="ascii", errors="replace") for f in args.files]
-        if clash := clock_clash(texts, args.clock):
-            print(clash)
+        clash = clock_clash(texts, args.clock)
+        if clash and args.clock == "lse":          # сталий зсув від одного якоря на годиннику, що хибить на відсотки
+            print(f"❌ {clash}: прибери --clock — джерело кожної епохи дає сам файл")
             return 1
+        if clash:
+            print(f"⚠️  {clash}: UTC ставлю в межах LSI, у стовпчику `map` — «@lsi». Це для кварцу, що часом стояв; чи годинник "
+                  f"у межах присуду, каже лише 11_tomst_rhythm.py", file=sys.stderr)
         rows, report, whole = map_captures(texts, args.clock)
         if args.out:
             with open(args.out, "w", newline="") as fh:
@@ -1192,13 +1239,13 @@ def main() -> int:
         except ValueError:
             mounted = until = dt.datetime.min
         texts = [Path(f).read_text(encoding="ascii", errors="replace") for f in args.files]
-        known = args.clock or all(parse_capture(t)["clock"] for t in texts)
+        known = args.clock or any(parse_capture(t)["clock"] for t in texts)
         if not texts or not known or mounted.tzinfo is None or until.tzinfo is None or mounted >= until:
             print("❌ judge: потрібні файли захоплень, --clock lsi|lse (джерело RTC, якщо `#S` його не несе) і --mounted у формі "
                   "2027-03-12T15:00+02:00 (пояс обовʼязково: +02:00 до 28 березня, +03:00 після), раніше за --until")
             return 1
         if clash := clock_clash(texts, args.clock):
-            print(clash)
+            print(f"❌ {clash}: прибери --clock — джерело кожної епохи дає сам файл")
             return 1
         lines, verdict = judge(texts, mounted.timestamp(), until.timestamp(), args.clock)
         print("\n".join(lines))

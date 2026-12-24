@@ -20,8 +20,10 @@ firmware/scripts/bench/08_logger_readout.py. Власний `--selftest` скр�
      три петлі скидів —
      пес над мертвим WUT, мокрий порт, елемент, що помирає вже після вікна суду, — і дві втрати
      живлення між сусідніми візитами; на кварці — справний і той, що став посеред сезону;
-  5. джерело годинника скрипт бере з останнього поля `#S`, надрукованого прошивкою: без `--clock` судить, а
-     названий інакше — відмовляє з кодом 1.
+  5. джерело годинника скрипт бере з останнього поля `#S`, надрукованого прошивкою: без `--clock` судить, `lse`
+     поверх LSI відкидає, `lsi` поверх кварцу `map` приймає з позначкою;
+  6. наскрізь: `map` → CSV → 11_tomst_rhythm.py, і його рядок «годинник» каже те саме, що рядок `judge`, — зокрема
+     коли кварц став, а візит після того один (UTC тих вимірів немає), і коли кварц сумарно простояв 49 хв.
 
 Стеля: UART, скид і годинник тут змодельовано — залізо судить стенд (RUNBOOK §6, буліт «Журнал
 логера на кремнії»). Вимір, якого скид застав у RAM (перша половина пари), фікстура не моделює:
@@ -32,6 +34,7 @@ firmware/scripts/bench/08_logger_readout.py. Власний `--selftest` скр�
 
     logger_readout_parity.py <test_logger_journal> <08_logger_readout.py>
 """
+import datetime as dt
 import importlib.util
 import re
 import subprocess
@@ -106,28 +109,77 @@ def check_seasons(binary: str, readout) -> str | None:
 
 
 def check_clock_field(binary: str, script: str) -> str | None:
-    """CLI скрипта на справжніх рядках `#S`: джерело — з поля, суперечність — відмова."""
+    """CLI скрипта на справжніх рядках `#S`: джерело — з поля, суперечність — відмова або позначка."""
     with tempfile.TemporaryDirectory() as tmp:
-        files = []
-        for n, text in enumerate(season(binary, "quartz")):
-            files.append(Path(tmp) / f"{n}.txt")
-            files[-1].write_text(text)
+        def stored(story: str) -> list[Path]:
+            files = [Path(tmp) / f"{story}_{n}.txt" for n in range(4)]
+            for f, text in zip(files, season(binary, story), strict=True):
+                f.write_text(text)
+            return files
 
-        def run(*args: str) -> tuple[int, str]:
+        def run(files: list[Path], *args: str) -> tuple[int, str]:
             r = subprocess.run([sys.executable, script, args[0], *map(str, files), *args[1:]], capture_output=True, text=True)
             return r.returncode, r.stdout + r.stderr
 
+        quartz, lsi = stored("quartz"), stored("good")
         mounted = ("--mounted", "2026-02-04T02:40+00:00", "--until", "2026-07-22T00:00+00:00")
-        for want, says, args in ((0, ",lse\n", ("map",)), (0, ",lse\n", ("map", "--clock", "lse")), (1, "❌ --clock lsi", ("map", "--clock", "lsi")),
-                                 (2, "судить 11_tomst", ("judge", *mounted)), (1, "❌ --clock lsi", ("judge", "--clock", "lsi", *mounted))):
-            rc, out = run(*args)
+        for want, says, files, args in (
+                (0, ",lse\n", quartz, ("map",)), (0, ",lse\n", quartz, ("map", "--clock", "lse")),
+                (0, "⚠️  --clock lsi", quartz, ("map", "--clock", "lsi")), (0, "@lsi,", quartz, ("map", "--clock", "lsi")),
+                (1, "❌ --clock lse", lsi, ("map", "--clock", "lse")), (1, "❌ --clock lsi", quartz, ("judge", "--clock", "lsi", *mounted)),
+                (2, "судить 11_tomst", quartz, ("judge", *mounted))):
+            rc, out = run(files, *args)
             if rc != want or says not in out:
                 return f"{' '.join(args)}: код {rc}, чекав {want} і «{says}»\n{out[-600:]}"
-        for f in files:                          # старий образ: рядок без поля — джерело треба назвати
-            f.write_text(re.sub(r"(#S,.*),\d", r"\1", f.read_text()))
-        rc, out = run("judge", *mounted)
-        if rc != 1 or "--clock lsi|lse" not in out:
-            return f"judge на рядках без поля: код {rc}, а мав просити --clock\n{out[-600:]}"
+        # рядок без поля (старий образ чи обрізаний): в одному файлі — джерело кажуть решта, в усіх — його треба назвати
+        for files, want, says in ((quartz[1:2], 2, "судить 11_tomst"), (quartz, 1, "--clock lsi|lse")):
+            for f in files:
+                f.write_text(re.sub(r"(#S,\d+,\d,\d,\d,\d+,\d+,\d+,\d),\d", r"\1", f.read_text()))
+            rc, out = run(quartz, "judge", *mounted)
+            if rc != want or says not in out:
+                return f"judge, без поля файлів {len(files)}: код {rc}, чекав {want} і «{says}»\n{out[-600:]}"
+    return None
+
+
+STOOD_S = 2940                                 # кварц сумарно простояв 49 хв: понад ±200 ppm, але в межах години присуду
+
+
+def check_clock_chain(binary: str, script: str, readout) -> str | None:
+    """Консоль прошивки → `map` → CSV → 11_tomst_rhythm.py: рядок «годинник» обох скриптів — про одне й те саме.
+    За TOMST тут температура самого сезону в справжньому часі. Монтаж — 1 березня: на самому початку ряду рівна сходинка
+    модельної температури збігається сама з собою через 14 діб, і добу там не довести."""
+    mounted, until = 1772312400.0, U0 + 170 * 86400.0
+
+    def truth(texts: list[str], moved=lambda t: 0) -> str:
+        """Ряд, де UTC відомий точно, → файл TOMST."""
+        rows = [(int(r["utc_unix"]), r["temp_c"]) for r in readout.map_captures(texts)[0]]
+        return "".join(f"{n};{dt.datetime.fromtimestamp(t + moved(t), dt.timezone.utc):%Y.%m.%d %H:%M};4;{c};-200;-200;500;206;0;\n"
+                       for n, (t, c) in enumerate(rows))
+
+    quartz, stops, good = (season(binary, x) for x in ("quartz", "quartz-stops", "good"))
+    late = [re.sub(r"#H,([\d.]+)", lambda m: f"#H,{float(m.group(1)) + STOOD_S:.1f}", t) if n > 1 else t for n, t in enumerate(quartz)]
+    with tempfile.TemporaryDirectory() as tmp:
+        box = Path(tmp)
+        for name, texts, tomst, named, judged, clock in (
+                ("кварц", quartz, truth(quartz), (), "судить 11_tomst", "пройшов"),
+                ("кварц став, візит після того один", stops[:3], truth(quartz), (), "кварц став посеред ряду", "кварц став посеред ряду або є епоха без UTC"),
+                ("кварц став, візитів два", stops, truth(quartz), (), "кварц став посеред ряду", "кварц став посеред ряду або є епоха без UTC"),
+                ("LSI", good, truth(good), (), "ішов від LSI — не судимо", "на LSI не судимо"),
+                ("кварц простояв 49 хв", late, truth(quartz, lambda t: STOOD_S if t > U0 + 60 * 86400 else 0), ("--clock", "lsi"),
+                 "поза межами кварцу", "пройшов")):
+            files = [box / f"{n}.txt" for n in range(len(texts))]
+            for f, text in zip(files, texts, strict=True):
+                f.write_text(text)
+            (box / "data_1_0.csv").write_text(tomst)
+            said = next((x for x in readout.judge(texts, mounted, until, None)[0] if x.startswith("годинник: ")), "")
+            subprocess.run([sys.executable, script, "map", *map(str, files), "--out", str(box / "l.csv"), "--force", *named],
+                           capture_output=True, check=True)
+            out = subprocess.run([sys.executable, str(Path(script).with_name("11_tomst_rhythm.py")), "--logger", str(box / "l.csv"),
+                                  "--tomst", str(box / "data_1_0.csv"), "--mounted", "2026-03-01", "--start", "2026-03-01",
+                                  "--end", "2026-07-20", "--today", "2026-12-01"], capture_output=True, text=True).stdout
+            line = next((x for x in out.splitlines() if x.startswith("годинник логера: ")), out[-300:])
+            if judged not in said or not line.endswith(clock):
+                return f"ланцюг «{name}»: judge — «{said}», чекав «{judged}»; 11 — «{line}», чекав «{clock}»"
     return None
 
 
@@ -196,10 +248,10 @@ def main() -> int:
         if abs(float(row["utc_unix"]) - want_utc) > UTC_TOL_S:
             return fail(f"map: UTC виміру {s} — {row['utc_unix']}, чекав {want_utc:.0f} ± {UTC_TOL_S:.0f} с")
     # 4 — сезон кодом прошивки → вирок
-    if wrong := check_seasons(binary, readout) or check_clock_field(binary, script):
+    if wrong := check_seasons(binary, readout) or check_clock_field(binary, script) or check_clock_chain(binary, script, readout):
         return fail(wrong)
     print(f"✅ logger_readout parity: {len(written)} вимірів із консолі прошивки розібрано й відображено в UTC "
-          f"(два візити, одна епоха, лінійна мапа); вироки сезонів — як в історіях")
+          f"(два візити, одна епоха, лінійна мапа); вироки сезонів — як в історіях, годинник `judge` і 11_tomst — згодні")
     return 0
 
 

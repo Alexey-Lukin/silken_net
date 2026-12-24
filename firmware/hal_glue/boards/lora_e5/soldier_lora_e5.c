@@ -221,6 +221,9 @@ static void Rtc_Wipe(void)   // гасить і сам LSE (RM0461 §6.1.3)
 {
     __HAL_RCC_BACKUPRESET_FORCE();
     __HAL_RCC_BACKUPRESET_RELEASE();
+    // Скид домену вмикає внутрішній тампер LSE (§31.6.1), і зупинка кварцу через нього стирає DR0..DR19 (ES0506
+    // §2.6.4), а з ними SRAM2 (RM0461 Table 2), де в нас стек. Чи діє він без LSECSS, довідник не каже.
+    (void)HAL_RTCEx_DeactivateInternalTamper(&hrtc, RTC_INT_TAMPER_3);
 }
 
 /* RTC від `source`: 1 — календар іде. */
@@ -245,13 +248,15 @@ static uint8_t Rtc_Run_Lse(void)
     // паспорт не дає (docs/03_01, пін-мапа mini), а запас коштує ≈ 0.4 мкА (DS13105 Table 60).
     __HAL_RCC_LSEDRIVE_CONFIG(RCC_LSEDRIVE_HIGH);
     __HAL_RCC_LSE_CONFIG(RCC_LSE_ON_RTC_ONLY);
-    // Типовий старт — 2 с (там само), чекаємо до LSE_STARTUP_TIMEOUT; пес уже йде.
-    for (uint32_t n = LSE_STARTUP_TIMEOUT / 10u; __HAL_RCC_GET_FLAG(RCC_FLAG_LSERDY) == 0u; n--) {
-        if (n == 0u) return 0u;
+    // Типовий старт — 2 с (там само), чекаємо до LSE_STARTUP_TIMEOUT; пес уже йде. Хід питаємо весь цей строк, а не
+    // раз: після просідання живлення LSERDY може стояти, доки кварц лише розгойдується.
+    const uint32_t t0 = HAL_GetTick();
+    do {
         HAL_IWDG_Refresh(&hiwdg);
+        if (__HAL_RCC_GET_FLAG(RCC_FLAG_LSERDY) && Rtc_Run(RCC_RTCCLKSOURCE_LSE, 255u)) return 1u;   // 32 768 / 128 / 256 = 1 Гц
         HAL_Delay(10u);
-    }
-    return Rtc_Run(RCC_RTCCLKSOURCE_LSE, 255u);     // 32 768 Гц / 128 / 256 = 1 Гц
+    } while (HAL_GetTick() - t0 < LSE_STARTUP_TIMEOUT);
+    return 0u;
 }
 static void Rtc_Mark_Lse_Dead(void) { HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR17, SILKEN_RTC_LSE_DEAD_MAGIC); }
 static void Rtc_Run_Lsi(void) { if (!Rtc_Run(RCC_RTCCLKSOURCE_LSI, 249u)) Error_Handler(); }
@@ -275,7 +280,9 @@ static void MX_RTC_Init(void)
 #if FW70_LOGGER_LSE_ENABLED
     HAL_PWR_EnableBkUpAccess();
     __HAL_RCC_RTCAPB_CLK_ENABLE();                      // ознаку в DR17 читаємо ще до вибору джерела
-    Silken_Rtc_Start(Soldier_Rtc_Source(), &rtc_ops);
+    // Домен чужого образу може вести від кварцу лише двійковий лічильник, без календаря (RM0461 §30.3.4): HAL_RTC_Init
+    // такого не переставляє, тож він для нас — ще не кварц.
+    Silken_Rtc_Start(__HAL_RTC_GET_BINARY_MODE(&hrtc) == RTC_BINARY_NONE ? Soldier_Rtc_Source() : SILKEN_RTC_LSI, &rtc_ops);
 #else
     if (HAL_RTC_Init(&hrtc) != HAL_OK) Error_Handler();
 #endif
