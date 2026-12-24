@@ -11,9 +11,9 @@
  * Контекст сесії ЕФЕМЕРНИЙ (fresh join щоепізоду — legal 1.0.4; сесійні
  * ключі народжуються заново). Єдине, що LNS вимагає монотонним МІЖ
  * join'ами, — DevNonce: один u32 у Queen flash_kv (ключ 0x30) через
- * MIB_NVM_CTXS; без KV-біндінгу (до bench-mount) епізод чесно деградує —
- * перший join пройде, повторний після ребуту Helium може відкинути
- * (residual → 00_07 ARCH.34).
+ * MIB_NVM_CTXS. Без KV-біндінгу епізод деградує: MAC щоепізоду починає з
+ * нуля, тож кожен join несе той самий номер, і після першого прийнятого
+ * LNS відхиляє решту — і без ребуту теж (residual → 00_07 ARCH.34).
  *
  * IWDG всередині НЕ годуємо свідомо: deadline ≤ 20 с < вікно пса 26.6 с —
  * якщо цикл завис глибше за deadline, пес і МАЄ вкусити (канон 02_05 §6.1).
@@ -209,10 +209,17 @@ static void devnonce_restore( void )
     }
 }
 
+/* Єдиний писач журналу Королеви, тож ущільнює він сам: Put32 цього не робить, і на повній
+ * сторінці номер мовчки перестав би лягати — кожен новий епізод брав би з Flash старий, а
+ * LNS відхиляє такий join як повтор. Стирання лягає на ефір JoinRequest (SF12), до TxDone,
+ * тож RX-вікон не зсуває; решта викликів епізоду бачить уже збережене число й не пише. */
 static void devnonce_persist( void )
 {
+    uint32_t stored;
     const LoRaMacNvmData_t *nvm = nvm_ctx( );
     if ( nvm == NULL || g_kv == NULL ) return;
+    if ( FlashKv_Get32( g_kv, HELIUM_KV_KEY_DEVNONCE, &stored ) && stored == nvm->Crypto.DevNonce ) return;
+    if ( FlashKv_NeedsCompact( g_kv, 2u ) ) ( void )FlashKv_Compact( g_kv ); /* запас — на обидві спроби Put32 */
     ( void )FlashKv_Put32( g_kv, HELIUM_KV_KEY_DEVNONCE, nvm->Crypto.DevNonce );
 }
 

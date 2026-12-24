@@ -93,6 +93,8 @@ static uint32_t g_air_sent_ms;
 static uint32_t g_cur_freq;          /* останній SetChannel */
 static uint32_t g_last_tx_freq;      /* частота, на якій полетів останній кадр */
 static int      g_rx_at_last_tx;     /* g_rx_requested у мить останнього Send */
+static const FlashKv *g_watch_kv;    /* журнал, у якому номер мусить лежати до кінця JoinRequest'а */
+static int      g_nonce_late;        /* скільки JoinRequest'ів договорило раніше за запис */
 
 /* ── мок-LNS: server-половина рукостискання на нуль-ключах se-identity ──
  * Крипто — ті самі vendored cmac.c + lorawan_aes.c, що лінкує soft-se
@@ -327,6 +329,12 @@ const struct Radio_s Radio = {
 void Helium_Test_Pump_Radio( void )
 {
     if ( g_tx_pending && g_events != NULL && g_events->TxDone != NULL ) {
+        uint32_t stored = 0u;
+        if ( g_watch_kv != NULL && g_last_tx[0] == 0x00u &&
+             ( !FlashKv_Get32( g_watch_kv, 0x30u, &stored ) ||
+               stored != (uint32_t)( g_last_tx[17] | ( g_last_tx[18] << 8 ) ) ) ) {
+            g_nonce_late++;
+        }
         g_tx_pending = 0;
         g_events->TxDone( );
     }
@@ -419,6 +427,42 @@ static int test_devnonce_survives_reboot_via_kv(void) {
 
     ASSERT_TRUE( nonce_after > nonce_before );
     printf("  test_devnonce_survives_reboot_via_kv                       ✅\n");
+    return 0;
+}
+
+static int test_devnonce_outlives_full_journal_page(void) {
+    /* Put32 сам не ущільнює: на повній сторінці номер перестав би лягати, і кожен новий
+     * епізод брав би з Flash старий — LNS відхиляє такий join як повтор, а ребут повної
+     * сторінки не лікує. Епізодів — на дві сторінки, за одним записом на епізод; і щоразу
+     * номер лежить у Flash раніше, ніж JoinRequest договорив: далі — вікно обриву живлення. */
+    static FlashKv kv; /* Bind тримає вказівник назавжди */
+    memset( g_kv_mem, 0xFF, sizeof g_kv_mem );
+    ASSERT_TRUE( FlashKv_Mount( &kv, &g_kv_ops, NULL, KV_PAGE_DWS ) );
+    Helium_Mac_Bind_Nvm( &kv );
+    uint16_t prev = 0u, spent = 0u;
+    g_watch_kv   = &kv;
+    g_nonce_late = 0;
+
+    uint8_t sos[HELIUM_SOS_WIRE_LEN];
+    Helium_Sos_Pack( sos, 0xA1B2C3D4u, 0u, 4u, 49u, 0u );
+    for ( unsigned episode = 1; episode <= 2u * KV_PAGE_DWS + 1u; episode++ ) {
+        if ( episode == 2u * KV_PAGE_DWS + 1u ) { /* останній — після «ребуту» */
+            ASSERT_TRUE( FlashKv_Mount( &kv, &g_kv_ops, NULL, KV_PAGE_DWS ) );
+        }
+        ( void )Helium_Mac_SendSos( sos, 20000u );
+        uint16_t nonce = (uint16_t)( g_last_tx[17] | ( g_last_tx[18] << 8 ) );
+        if ( nonce <= prev ) {
+            fprintf( stderr, "FAIL епізод %u: DevNonce %u після %u — LNS його вже бачив\n",
+                     episode, nonce, prev );
+            return 1;
+        }
+        prev = nonce;
+        if ( episode == 1u ) spent = (uint16_t)( KV_PAGE_DWS - 2u - FlashKv_FreeSlots( &kv ) );
+    }
+    g_watch_kv = NULL;
+    ASSERT_EQ( g_nonce_late, 0 );
+    ASSERT_EQ( spent, 1u ); /* те саме число вдруге не пишеться */
+    printf("  test_devnonce_outlives_full_journal_page                   ✅\n");
     return 0;
 }
 
@@ -573,6 +617,7 @@ int main(void) {
     fails += test_episode_tx_real_join_request();
     fails += test_devnonce_monotonic_between_episodes();
     fails += test_devnonce_survives_reboot_via_kv();
+    fails += test_devnonce_outlives_full_journal_page();
     fails += test_mock_lns_full_join_and_uplink();
     fails += test_detour_power_under_queen_ceiling();
     fails += test_episode_air_bound_covers_what_flew();

@@ -736,7 +736,7 @@ if (Helium_Sos_Should_Fire(min_since_uplink_ok, min_since_last_sos,
 | HTTP Integration | Налаштувати webhook → `https://api.silkennet.com/api/v1/telemetry/helium` | Helium Console |
 | Rails endpoint | `POST /api/v1/telemetry/helium` → `HeliumSosWorker` (HMAC `X-Helium-Signature`) | ✅ Rails API (ARCH.34 backend-half, 2026-07-03) |
 | dev_eui-мапінг | `gateways.helium_dev_eui` (unique) + cross-check `queen_did` у кадрі проти hex-частини uid | ✅ Backend; повна `GatewayLoraWanCredentials` (AppKey, AR Encryption) — при живій Console-інтеграції (YAGNI зараз) |
-| OTAA join state | ✅ DevNonce survives reboot (сесія ефемерна — fresh join щоепізоду, FCntUp з нуля): MIB_NVM_CTXS → Queen `flash_kv` ключ 0x30 (сторінки 122-123, дзеркало Soldier-KV); mount + `Helium_Mac_Bind_Nvm` за гейтом `ARCH34_HELIUM_ENABLED`; носій static — Bind тримає вказівник назавжди (ASan-контракт) | `firmware/queen/main.c` |
+| OTAA join state | ✅ DevNonce survives reboot (сесія ефемерна — fresh join щоепізоду, FCntUp з нуля): MIB_NVM_CTXS → Queen `flash_kv` ключ 0x30 (сторінки 122-123, дзеркало Soldier-KV); повну сторінку ущільнює сам писач перед записом — `FlashKv_Put32` цього не робить, а іншої фази під це у Королеви немає (`devnonce_persist`, під ефіром JoinRequest); mount + `Helium_Mac_Bind_Nvm` за гейтом `ARCH34_HELIUM_ENABLED`; носій static — Bind тримає вказівник назавжди (ASan-контракт) | `firmware/queen/main.c` |
 
 ### Статус Helium Fallback
 
