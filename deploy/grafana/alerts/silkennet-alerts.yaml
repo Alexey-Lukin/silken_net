@@ -767,7 +767,9 @@ groups:
       # -----------------------------------------------------------------------
       # P1: Ethereum L1 anchor stalled — останній підтверджений стан старший за 8 днів.
       # `EthereumAnchorSamplerWorker` ставить ґейдж: повні тижні від останньої :confirmed
-      # понад добу запасу. Ґейдж, а не increase() лічильника: той множив розрив на ретраї
+      # понад добу запасу, а доки її немає — від першої спроби broadcast (перший рядок із
+      # nonce). Слот, де якір не активовано, такого рядка не має й мовчить.
+      # Ґейдж, а не increase() лічильника: той множив розрив на ретраї
       # джоби й щотижня додавав минулий удруге, тож число в тексті брехало (ARCH.66).
       # Finality-сигнал (не runtime). Один із 4 anchor-сигналів: цей каже, СКІЛЬКОХ печаток
       # бракує; stuck-sent / manual-review / reverted — ДЕ застрягла чинна.
@@ -804,8 +806,8 @@ groups:
         execErrState: Error
         for: 1h
         annotations:
-          summary: "Ethereum L1 anchor пропустив {{ $values.B.Value }} тижн(і) — останньому підтвердженому state-root понад 8 днів."
-          description: "Число — повні тижні понад добу запасу відтоді, як знято стан останнього CONFIRMED anchor'а (EthereumAnchorSamplerWorker, */15), не лічба спроб; заднім числом тижні не відтворюються, розрив накривають наступні печатки. State-root не запечатано на L1 (finality-деградація, не runtime-збій). Причини: RPC down / порожній ETH-баланс anchor-гаманця / контракт не задеплоєно / поллер не доводить до :confirmed. Один із 4 anchor-liveness сигналів (+ stuck-sent / manual-review / reverted). Звір EthereumAnchorWorker + EthereumAnchorConfirmationWorker логи + anchor-wallet баланс. 05_04 §5.1 / 06_08 §2.2."
+          summary: "Ethereum L1 anchor пропустив {{ $values.B.Value }} тижн(і) — підтвердженого state-root, свіжішого за 8 днів, немає."
+          description: "Число — повні тижні понад добу запасу відтоді, як знято стан останнього CONFIRMED anchor'а, а доки жодного немає — від першої спроби broadcast (EthereumAnchorSamplerWorker, */15); це не лічба спроб; заднім числом тижні не відтворюються, розрив накривають наступні печатки. State-root не запечатано на L1 (finality-деградація, не runtime-збій). Причини: RPC down / баланс anchor-гаманця нижчий за поріг або за резерв ETHEREUM_GAS_LIMIT × ETHEREUM_MAX_FEE_GWEI / storeStateRoot відкочується (газ, інтервал) / поллер не доводить до :confirmed / ENV якоря зникли з деплою. Слот, де якір до broadcast не доходив, сюди не потрапляє — він мовчить. Один із 4 anchor-liveness сигналів (+ stuck-sent / manual-review / reverted). Звір EthereumAnchorWorker + EthereumAnchorConfirmationWorker логи, error_message останніх рядків EthereumAnchor, anchor-wallet баланс. 05_04 §5.1 / 06_08 §2.2."
           runbook_url: "docs/05_04_Ethereum_L1_State_Anchor.md"
         labels:
           severity: warning
@@ -863,7 +865,7 @@ groups:
       # P1: Ethereum L1 anchor escalated to :manual_review — broadcast'нута «фінальна печатка»
       # не досягла :confirmed за poll-SLA (~3год), tx-доля ambiguous → людська звірка. [ARCH.66]
       # Термінальний стан поза sweeper-ом → без цього alert невидимий (лише 8-денний
-      # missed-weeks-лаг ловив би, і то з :confirmed-baseline). depth>0 = anchor чекає рішення.
+      # missed-weeks-лаг ловив би). depth>0 = anchor чекає рішення.
       # -----------------------------------------------------------------------
       - uid: sn-alert-ethereum-anchor-manual-review
         title: "🟠 Ethereum L1 anchor in :manual_review (unconfirmed seal)"

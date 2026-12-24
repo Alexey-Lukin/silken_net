@@ -73,8 +73,28 @@ RSpec.describe EthereumAnchorSamplerWorker, type: :worker do
       expect(missed_weeks_sampled).to eq(1)
     end
 
-    it "без жодної підтвердженої печатки розриву немає — міряти нема від чого" do
-      travel_to(1.month.ago) { create(:ethereum_anchor, :failed) }
+    # Стан знято 10 діб тому, а підтверджено щойно: на L1 лежить стара печатка, і лік від
+    # підтвердження сховав би це.
+    it "рахує від миті, коли стан ЗНЯТО, а не коли його підтверджено" do
+      travel_to(10.days.ago) { create(:ethereum_anchor, :sent) }.confirm!(1, 1)
+
+      expect(missed_weeks_sampled).to eq(1)
+    end
+
+    # 🔴 [ARCH.66, 2026-12-24] Обидва перші якорі canopy відкотились, а ґейдж мовчав: без
+    # підтвердженої печатки йому «нема від чого міряти». Є — від першої спроби broadcast.
+    it "доки не підтверджено жодної, рахує від першої спроби, а перша печатка розрив закриває" do
+      travel_to(22.days.ago) { create(:ethereum_anchor, :failed, nonce: 0) }
+      travel_to(15.days.ago) { create(:ethereum_anchor, :failed, nonce: 1) }
+      expect(missed_weeks_sampled).to eq(3)
+
+      create(:ethereum_anchor, :confirmed, nonce: 2)
+      expect(missed_weeks_sampled).to eq(0)
+    end
+
+    # Без ключа, контракту чи газу рядок до `nonce` не доходить.
+    it "мовчить на слоті, де якір жодного разу не дійшов до broadcast" do
+      travel_to(1.month.ago) { [ create(:ethereum_anchor), create(:ethereum_anchor, :failed) ] }
 
       expect(missed_weeks_sampled).to eq(0)
     end

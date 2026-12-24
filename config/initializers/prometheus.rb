@@ -411,10 +411,12 @@ module SilkenNet
     # [S6.6] Ґейдж, а не лічильник, і це несуче [ARCH.66, 2026-12-24]: питання алерту —
     # «скількох печаток бракує зараз». Лічильник у тілі тижневої джоби відповідав на інше: шість
     # спроб множили розрив на шість, а кожен наступний тиждень додавав минулі удруге.
+    # Доки не підтверджено жодної печатки, лік іде від першої спроби broadcast: з нулем правило
+    # мовчало, коли обидва перші якорі canopy відкотились.
     # Пише `EthereumAnchorSamplerWorker` разом із глибинами нижче — свіжість стереже їхній штамп.
     ANCHOR_MISSED_WEEKS = REGISTRY.gauge(
       :silkennet_anchor_missed_weeks,
-      docstring: "Weekly L1 seals missing right now: whole weeks past a one-day grace since the newest confirmed anchor was taken (0 = on schedule, or no anchor confirmed yet)"
+      docstring: "Weekly L1 seals missing right now: whole weeks past a one-day grace since the newest confirmed anchor was taken, or since the first broadcast attempt while none is confirmed (0 = on schedule, or nothing broadcast yet)"
     )
 
     # [ARCH.66] Anchor confirmation-lifecycle видимість. stuck_sent_depth закриває сліпу пляму
@@ -431,7 +433,7 @@ module SilkenNet
     )
     # [ARCH.66] Anchor у :manual_review = «фінальна печатка» broadcast'нута, але не досягла
     # :confirmed за poll-SLA (людська звірка на etherscan). Термінальний, поза sweeper-ом
-    # → без цього gauge невидимий (лише 8-денний missed-weeks-лаг ловив би, і то з :confirmed-baseline).
+    # → без цього gauge невидимий (лише 8-денний missed-weeks-лаг ловив би).
     ETHEREUM_ANCHOR_MANUAL_REVIEW_DEPTH = REGISTRY.gauge(
       :silkennet_ethereum_anchor_manual_review_depth,
       docstring: "Count of EthereumAnchor rows escalated to :manual_review (unconfirmed seal awaiting human check, ARCH.66)"

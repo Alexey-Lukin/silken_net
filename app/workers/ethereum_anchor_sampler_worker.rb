@@ -60,13 +60,16 @@ class EthereumAnchorSamplerWorker
   # [S6.6] Скількох тижневих печаток бракує НА ЦЮ МИТЬ: повні тижні понад добу запасу на
   # ретраї й фіналізацію. Вік — від `created_at` останньої :confirmed, тобто миті, коли стан
   # ЗНЯТО, а не підтверджено: дослана тижнем пізніше печатка запечатує старий стан. Лише
-  # :confirmed — завислий :sent розриву не маскує [ARCH.66]; а доки не підтверджено жодної,
-  # міряти розрив нема від чого.
+  # :confirmed — завислий :sent розриву не маскує [ARCH.66].
+  # Доки не підтверджено жодної — від першого рядка з `nonce`, тобто від першої спроби broadcast:
+  # доти тут стояв нуль, і правило мовчало, коли обидва перші якорі canopy відкотились. Слот без
+  # ключа, контракту чи газу такого рядка не має й мовчить.
   def missed_weeks
-    last_seal = EthereumAnchor.status_confirmed.maximum(:created_at)
-    return 0 if last_seal.nil?
+    since = EthereumAnchor.status_confirmed.maximum(:created_at) ||
+            EthereumAnchor.where.not(nonce: nil).minimum(:created_at)
+    return 0 if since.nil?
 
-    [ ((1.day.ago - last_seal) / 1.week).floor, 0 ].max
+    [ ((1.day.ago - since) / 1.week).floor, 0 ].max
   end
 
   # Газ гаманця якоря: ґейджі балансу, алерт нижче порогу, закриття алерту на

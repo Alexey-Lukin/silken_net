@@ -1316,7 +1316,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 - `etherscan_url` — рендерить лінк через `Web3::Explorer` (`:ethereum`-родина) або `nil` без `tx_hash`. 🔴 **Хост залежить від ОГОЛОШЕНОЇ родини чейну слоту** (`WEB3_CHAIN_ENV` — [`04_02 §8`](04_02_Business_Logic_and_Services)): `etherscan.io` на mainnet, `sepolia.etherscan.io` на testnet [INF.27]. Ціна хибного хоста не косметична — саме цей лінк їде АУДИТОРОВІ як референс якоря в `Mrv::LineageReportService`, тож на testnet-слоті «transaction not found» читалось би як «якоря не існує», а не як «не той чейн»
 - `confirm!(block_number, gas_used)` / `mark_failed!(reason)` / `escalate_to_review!(reason)` [ARCH.66] — гардовані переходи (`with_lock`, idempotent, plain enum): `confirm!`/`mark_failed!` з `:sent` **або** `:manual_review` (останнє = гардований операторський вихід із manual_review після etherscan-звірки, без raw `update_column`); `escalate!` лише з `:sent`
 
-**Використовується:** `Ethereum::StateAnchorService#anchor_to_l1!` (записує до TX), `EthereumAnchorWorker`, `EthereumAnchorConfirmationWorker` (confirm/fail/escalate), `StuckSentAnchorSweeperWorker` (re-arm) [ARCH.66], `EthereumAnchorSamplerWorker` (глибини `stuck_sent` · `manual_review`, тижні від останнього `:confirmed`).
+**Використовується:** `Ethereum::StateAnchorService#anchor_to_l1!` (записує до TX), `EthereumAnchorWorker`, `EthereumAnchorConfirmationWorker` (confirm/fail/escalate), `StuckSentAnchorSweeperWorker` (re-arm) [ARCH.66], `EthereumAnchorSamplerWorker` (глибини `stuck_sent` · `manual_review`, тижні від останнього `:confirmed`, а доки його немає — від першої спроби broadcast).
 
 ---
 

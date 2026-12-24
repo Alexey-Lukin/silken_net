@@ -327,7 +327,7 @@ end
 
 | Metric | Ярус | Labels | Призначення |
 |---|---|---|---|
-| `silkennet_anchor_missed_weeks` | алертна | — | Скількох тижневих печаток L1 бракує на цю мить: повні тижні понад добу запасу від `created_at` останньої `:confirmed` (0 — за розкладом або жодної ще не підтверджено); пише `EthereumAnchorSamplerWorker`, свіжість — штамп `…_ethereum_anchor_sample_timestamp_seconds`, споживач `sn-alert-anchor-stalled`. ⊕ 2026-12-24 [ARCH.66]: доти — лічильник `…_missed_weeks_total` у тілі тижневої джоби, і ретраї множили розрив |
+| `silkennet_anchor_missed_weeks` | алертна | — | Скількох тижневих печаток L1 бракує на цю мить: повні тижні понад добу запасу від `created_at` останньої `:confirmed`, а доки жодної не підтверджено — від першої спроби broadcast (0 — за розкладом або якір до broadcast ще не доходив); пише `EthereumAnchorSamplerWorker`, свіжість — штамп `…_ethereum_anchor_sample_timestamp_seconds`, споживач `sn-alert-anchor-stalled`. ⊕ 2026-12-24 [ARCH.66]: доти — лічильник `…_missed_weeks_total` у тілі тижневої джоби, і ретраї множили розрив |
 | `silkennet_cluster_tree_count_drift` | алертна | `cluster_id` | Live active-tree COUNT minus the denormalized active_trees_count (absent = no drift recorded since process start; reset to 0 by the next in-sync pass; nonzero means the displayed tree count is wrong) — ряд лише з розбіжністю, скидання — у ⊕ 2026-12-09 §2.9 |
 | `silkennet_db_pool_connections` | алертна | `database` | Number of active (checked out) database connections |
 | `silkennet_db_pool_idle` | алертна | `database` | Number of idle database connections in the pool |
