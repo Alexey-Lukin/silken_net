@@ -28,6 +28,7 @@ lt:
               evidence_type_is_final: negalima keisti į tipą be nuotraukų įrodymo — kartu nukristų remonto ar įrengimo nuotraukų užraktas; klaidą taisykite nauju įrašu
             base:
               attested_record_frozen: Patvirtinto įrašo keisti negalima — klaidą taisykite nauju įrašu.
+              changed_meanwhile: Įrašas pakeistas, kol jį taisėte — niekas neišsaugota. Atverkite jį iš naujo ir pakartokite taisymą.
               decommissioning_is_final: 'Išmontavimo veiksmas ir taikinys nekeičiami: įrašas paaiškina, kodėl medis pašalintas iš parko. Klaidą paaiškinkite nauju įrašu — medžio į parką jis negrąžins.'
               decommissioning_needs_new_record: 'Išmontavimas teikiamas tik nauju įrašu, savo vardu: jis per kelias sekundes pašalina medį iš parko, ir to atšaukti negalima.'
             ews_alert_id:

@@ -114,8 +114,10 @@ class MaintenanceRecord < ApplicationRecord
   # `save`, і виняток, що не переживає reload, робить запис невиправно
   # невалідним після першого ж `find` [ARCH.91].
   validate :photos_required_for_critical_actions
-  # Виняток каже «у платформи немає камери»; щойно тип міняє людина, запис уже її свідчення.
-  before_validation -> { self.system_generated = false }, on: :update, if: :action_type_changed?
+  # Виняток каже «цей вузол змонтувала платформа, а камери в неї немає»; щойно дію чи ціль міняє людина,
+  # запис уже її свідчення.
+  before_validation -> { self.system_generated = false }, on: :update,
+                    if: -> { action_type_changed? || maintainable_id_changed? || maintainable_type_changed? }
   # [E.20, ⚖️ founder 2026-08-24] Заявка на вилучення біомаси веде до
   # `declare_deceased!` (термінальний, незворотний) — тож вона мусить приходити
   # з доказом ВІД ДВЕРЕЙ, а не ловитись за три ланки звідси.
@@ -160,6 +162,8 @@ class MaintenanceRecord < ApplicationRecord
   # підписаним не є. ⚠️ Звʼязку «цей запис виправляє N» немає — новий стоїть поруч.
   WRITABLE_AFTER_ATTESTATION = %w[hardware_verified].freeze
   validate :attested_record_is_frozen, on: :update
+  # Односторонні двері вище судять дію й ціль, які правка ПРОЧИТАЛА, тож рядок мусить бути ще той самий.
+  validate :judged_row_is_current, on: :update
 
   # Тип вкладень — тільки зображення, max 20 МБ кожне, max 10 фото на запис
   # [I18N.4] `message:` тут СВІДОМО немає: `active_storage_validations` везе власні
@@ -201,8 +205,9 @@ HEALING_INPUTS = %w[action_type maintainable_type maintainable_id ews_alert_id].
 before_save -> { self.healing_pending = true }, if: -> { new_record? || changed.intersect?(HEALING_INPUTS) }
 before_update :keep_every_editor, if: :edited_by_ids_changed?
 # [UI.7] Позначка «залізо підтвердило» сказана про конкретний вузол і час роботи: змінилось щось із
-# них — звірку проходять наново (`verify`).
-before_update -> { self.hardware_verified = false },
+# них — звірку проходять наново (`verify`). `will_change!` пише її й тоді, коли в памʼяті вже `false`:
+# звірка могла закомітитись після того, як правка прочитала рядок.
+before_update -> { self.hardware_verified = false; hardware_verified_will_change! },
               if: -> { changed.intersect?(%w[performed_at maintainable_type maintainable_id]) }
 after_commit :trigger_ecosystem_healing!, on: %i[create update], if: :healing_pending?
 
@@ -585,18 +590,31 @@ end
     end
   end
 
-  # Підпис питають у БАЗИ під замком рядка, а не в памʼяті запиту: правка, що прочитала рядок до
-  # підпису й зберігає після нього (суми великих фото рахуються секунди), лягла б під чужий підпис.
-  # Замок тримається до коміту — валідації біжать усередині транзакції `save`.
-  def attested_record_is_frozen
-    return if (changed - WRITABLE_AFTER_ATTESTATION).empty? && !attachment_changes.key?("photos")
-    return if self.class.lock.where(id: id).pick(:attested_by_id).nil?
+  # Стан рядка питають у БАЗИ під замком, а не в памʼяті запиту: між читанням і збереженням правки (суми
+  # великих фото рахуються секунди) лягає чужий підпис чи чужа правка. Замок тримається до коміту —
+  # валідації біжать усередині транзакції `save`.
+  def locked_row(*columns)
+    self.class.lock.where(id: id).pick(*columns)
+  end
 
-    errors.add(:base, :attested_record_frozen)
+  def testimony_edited?
+    (changed - WRITABLE_AFTER_ATTESTATION).any? || attachment_changes.key?("photos")
+  end
+
+  def attested_record_is_frozen
+    errors.add(:base, :attested_record_frozen) if testimony_edited? && locked_row(:attested_by_id)
+  end
+
+  def judged_row_is_current
+    return unless testimony_edited?
+    return if locked_row(:action_type, :maintainable_type, :maintainable_id) ==
+              [ action_type_was, maintainable_type_was, maintainable_id_was ]
+
+    errors.add(:base, :changed_meanwhile)
   end
 
   # Дві одночасні правки не затирають одна одній редактора — інакше перший знову міг би підписати.
   def keep_every_editor
-    self.edited_by_ids |= self.class.lock.where(id: id).pick(:edited_by_ids)
+    self.edited_by_ids |= locked_row(:edited_by_ids)
   end
 end

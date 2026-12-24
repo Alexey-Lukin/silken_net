@@ -28,6 +28,7 @@ lv:
               evidence_type_is_final: nevar mainīt uz veidu bez foto pierādījuma — līdz ar to nokristu remonta vai uzstādīšanas fotogrāfiju slēdzene; kļūdu labojiet ar jaunu ierakstu
             base:
               attested_record_frozen: Apstiprinātu ierakstu nevar mainīt — kļūdu labojiet ar jaunu ierakstu.
+              changed_meanwhile: Ieraksts mainīts, kamēr to labojāt — nekas nav saglabāts. Atveriet to no jauna un atkārtojiet labojumu.
               decommissioning_is_final: 'Demontāžas darbība un mērķis nemainās: ieraksts paskaidro, kāpēc koks izņemts no flotes. Kļūdu paskaidrojiet ar jaunu ierakstu — koku flotē tas neatgriezīs.'
               decommissioning_needs_new_record: 'Demontāžu iesniedz tikai ar jaunu ierakstu, savā vārdā: tā dažās sekundēs izņem koku no flotes, un to nevar atsaukt.'
             ews_alert_id:

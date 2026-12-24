@@ -512,6 +512,20 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       expect(record.reload.hardware_verified).to be false
     end
 
+    # Час виправили, поки звірка вже тримала старий: пульс, що підтверджував учорашню роботу, про
+    # сьогоднішню не каже нічого — а позначка поверталась на щойно виправлений запис.
+    it "judges the moment that is in the record now, not the one it had read" do
+      own_tree.update!(last_seen_at: 10.minutes.ago)
+      allow_any_instance_of(described_class).to receive(:authorize_record_mutation!) do
+        Prosopite.pause { MaintenanceRecord.find(record.id).update!(performed_at: 1.minute.ago) }
+      end
+
+      patch "/maintenance_records/#{record.id}/verify", headers: headers, as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(record.reload.hardware_verified).to be false
+    end
+
     it "refuses verification over HTML with the reason in the error flash" do
       own_tree.update!(last_seen_at: nil)
       patch "/maintenance_records/#{record.id}/verify",

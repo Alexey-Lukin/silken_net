@@ -28,6 +28,7 @@ en:
               evidence_type_is_final: cannot be changed to a type without photo evidence — the lock on the repair or installation photos would fall with it; correct a mistake with a new record
             base:
               attested_record_frozen: An attested record cannot be changed — correct a mistake with a new record.
+              changed_meanwhile: The record changed while you were editing it — nothing was saved. Open it again and repeat the edit.
               decommissioning_is_final: 'A decommissioning keeps its action and target: the record explains why the tree left the fleet. Explain a mistake with a new record — it will not bring the tree back.'
               decommissioning_needs_new_record: 'A decommissioning is filed only as a new record, under your own name: it removes the tree from the fleet within seconds and cannot be undone.'
             ews_alert_id:

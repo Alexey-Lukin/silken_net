@@ -330,6 +330,14 @@ RSpec.describe MaintenanceRecord, type: :model do
           expect(described_class.find(record.id).tap { |r| r.update(action_type: :repair) }.errors[:photos]).to be_present
         end
 
+        # «Платформа змонтувала» сказано про той вузол, який вона провізіонувала, а не про сусіда.
+        it "stops exempting it once a person points it at another tree" do
+          record = create(:maintenance_record, :installation, system_generated: true)
+
+          expect(record.update(maintainable: create(:tree))).to be false
+          expect(record.errors[:photos]).to be_present
+        end
+
         # Замок питає про фото, яке ВЖЕ є: додане людиною до монтажу платформи — такий самий доказ.
         it "locks a photo attached to it" do
           expect(create(:maintenance_record, :installation, :with_evidence, system_generated: true)).to be_evidence_locked
@@ -1016,10 +1024,48 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(other.reload.hardware_verified).to be(false)
     end
 
+    # Звірка закомітилась, поки правка ще тримала рядок без позначки: у памʼяті знімати нічого, а в базі є.
+    it "drops a flag set after the edit had read the record" do
+      visit = create(:maintenance_record, performed_at: 26.hours.ago)
+      stale = described_class.find(visit.id)
+      visit.update!(hardware_verified: true)
+      stale.update!(performed_at: 1.minute.ago)
+
+      expect(visit.reload.hardware_verified).to be(false)
+    end
+
     it "keeps it through an edit of anything else" do
       record.update!(notes: "Reworded, the visit stays the same.")
 
       expect(record.reload.hardware_verified).to be(true)
+    end
+  end
+
+  # 🔴 Двері нижче судять тип і ціль, які правка ПРОЧИТАЛА. Поки вона рахувала суми фото, запис міг
+  # стати «Ремонтом» — і «Огляд → Очищення» зі старої копії мовчки знімав би з нього замок доказу.
+  describe "an edit of a row that moved in the meantime" do
+    let(:record) { create(:maintenance_record) }
+    let!(:stale) { described_class.find(record.id) }
+
+    it "is refused when the type changed, and the evidence stays locked" do
+      record.photos = [ { io: StringIO.new("after"), filename: "after.jpg", content_type: "image/jpeg" } ]
+      record.update!(action_type: :repair)
+
+      expect(stale.update(action_type: :cleaning)).to be false
+      expect(stale.errors).to be_of_kind(:base, :changed_meanwhile)
+      expect(record.reload).to be_evidence_locked
+    end
+
+    it "is refused when the target changed — the notes were about another tree" do
+      record.update!(maintainable: create(:tree))
+
+      expect(stale.update(notes: "Written while looking at the first tree.")).to be false
+    end
+
+    it "passes once the record is read again" do
+      record.update!(maintainable: create(:tree))
+
+      expect(stale.reload.update(notes: "Written after opening the record again.")).to be true
     end
   end
 

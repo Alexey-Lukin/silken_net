@@ -290,8 +290,17 @@ module Api
       # що вписує GPS руками, — другим кліком.
       # Guard-гілка контролера → `{ error: }` РЯДОК (не `errors:` масив —
       # контракт §25a: ключ відповіді сам називає гілку).
+      #
+      # 🔒 Звірка й запис — під одним замком і зі свіжого рядка: правка часу чи цілі, що лягла між ними,
+      # дістала б позначку про роботу, якої в записі вже немає.
       def verify
-        unless @record.hardware_pulse_confirmed?
+        outcome = @record.with_lock do
+          next :no_pulse unless @record.hardware_pulse_confirmed?
+
+          @record.update(hardware_verified: true) ? :verified : :invalid
+        end
+
+        if outcome == :no_pulse
           message = I18n.t("flash.maintenance.hardware_pulse_missing",
                            minutes: (MaintenanceRecord::QUEEN_HOLD_S / 60.0).ceil)
           respond_to do |format|
@@ -301,7 +310,7 @@ module Api
           return
         end
 
-        if @record.update(hardware_verified: true)
+        if outcome == :verified
           respond_to do |format|
             format.json do
               render json: {
