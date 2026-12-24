@@ -91,7 +91,14 @@
 # коштував пункту чотири місяці відкладання. Ratchet виконано так само, як два
 # попередні розширення: периметр поміряно ПЕРЕД внесенням.
 #
+# 🔑 Палітру й колір у дужках гейт судить за ФОРМОЮ під будь-якою утилітою: перелік носіїв
+# щоразу відставав від Tailwind (`border-l-`, `ring-offset-`, `scrollbar-thumb-`). Рукописними
+# лишились родини палітри — їх звіряє з темою встановленого Tailwind спека діалектів — і носії
+# `white`/`black`.
+#
 # 🔴 ЩО ЛИШАЄТЬСЯ ЗА СТЕЛЕЮ (гейт судить КЛАСИ в СИРОМУ ТЕКСТІ файла):
+#   · `white`/`black` під утилітою поза переліком `carriers` — без переліку ці слова
+#     ловились би в прозі й іменах файлів;
 #   · інлайн `style:` із кольором — класу не має взагалі, тож не існує тут за
 #     побудовою (живих екземплярів у дереві нуль, `00_07` UI.1);
 #   · клас, зібраний інтерполяцією чи взятий із константи/БД;
@@ -176,20 +183,16 @@ namespace :gaia do
       Pathname.new(p).directory? ? Pathname.glob("#{p}/**/*.rb") : [ Pathname.new(p) ]
     end
 
-    # 🔴 ПОВНА палітра Tailwind, а не її підмножина. Доти перелічувались лише
-    # пʼять НЕЙТРАЛЬНИХ родин, тож `bg-red-500` не існував для гейта — а сира
-    # хроматика саме на сигнальних поверхнях і живе (LED тривоги, severity-рамка).
-    # Дві родини мають синоніми (`gray`/`grey` не є Tailwind-класом, але
-    # `rebeccapurple` тощо ловить іменований перелік нижче).
+    # 🔴 ПОВНА палітра Tailwind, а не її підмножина: сира хроматика саме на сигнальних
+    # поверхнях і живе (LED тривоги, severity-рамка). Повноту переліку проти теми
+    # встановленого Tailwind тримає `gaia_lint_dialect_coverage_spec`.
     palette = "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|" \
-              "emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose"
+              "emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|" \
+              "mauve|olive|mist|taupe"
 
-    # 🔴 УСІ носії кольору, а не чотири. `divide-`/`decoration-`/`stroke-`/`fill-`
-    # були відсутні цілком, і кожен має живих носіїв у дереві (`divide-emerald-900`
-    # ×21, `stroke-red-600` на severity-дузі `trees/show`). Той самий перелік
-    # обслуговує й arbitrary-гілку — межа була штучна.
+    # Носії `white`/`black` — і лише їх.
     carriers = "bg|text|border|from|via|to|ring|fill|stroke|shadow|outline|" \
-               "decoration|divide|accent|caret|placeholder"
+               "decoration|divide|accent|caret|placeholder|scrollbar"
 
     # Іменовані CSS-кольори (CSS Color 4) — третій діалект, яким сирий колір
     # заходить у дужках повз hex-тест. Живі носії: `shadow-[0_0_8px_red]` на
@@ -230,13 +233,16 @@ namespace :gaia do
 
     # Patterns that indicate a class slipped past gaia-token migration.
     raw_patterns = [
-      # Один патерн замість чотирьох: носій × родина × шкала. Шкала — рівно 2–3
-      # цифри (Tailwind має 50…950), тож `stroke-[3]` та `border-2` не зачіпає.
-      /\b((?:#{carriers})-(?:white|black|(?:#{palette})-\d{2,3}))\b/,
-      # [UI.3 (б)] Arbitrary-значення, що НЕСЕ колір. Дужка без кольору — законна утиліта.
+      # Будь-яка утиліта × родина × шкала. Шкала — рівно 2–3 цифри (Tailwind має
+      # 50…950), тож `stroke-[3]` та `border-2` не зачіпає.
+      /\b([a-z][a-z-]*-(?:#{palette})-\d{2,3})\b/,
+      # Між носієм і кольором буває уточнення: `border-x-black`, `ring-offset-white`.
+      /\b((?:#{carriers})(?:-[a-z]+)*-(?:white|black))\b/,
+      # [UI.3 (б)] Arbitrary-значення, що НЕСЕ колір, — за утилітою чи у формі
+      # `[властивість:…]`. Дужка без кольору — законна утиліта.
       # ⚠️ Дужка з `url(` виключена свідомо: там колірне слово є частиною ШЛЯХУ,
       # а не значенням (`bg-[url('…transparenttextures.com…')]`).
-      /(\b(?:#{carriers})-\[(?![^\]]*url\()[^\]]*(?:#{colour_in_brackets})[^\]]*\])/
+      /((?:\b[a-z][a-z-]*-\[|\[[a-z-]+:)(?![^\]]*url\()[^\]]*(?:#{colour_in_brackets})[^\]]*\])/
     ]
 
     # Decorative / brand allowlist — these are intentional and not migrated.
