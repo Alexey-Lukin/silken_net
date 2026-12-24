@@ -189,6 +189,9 @@ static inline void Torn_Judge(Torn *t, uint8_t fresh, const LogJ *j, FlashKv *kv
     else if (code != 0u && !torn_fault(t->odd_cause)) { t->odd++; t->odd_cause = (uint8_t)code; }
     const uint32_t note = t->lost ? 0u : torn_fault(t->odd_cause) ? TORN_MAGIC + t->odd_cause : old;
     if (note != old) (void)torn_put(kv, TORN_KV_OLD, note);       /* регістри зітре вимкнення, а це — лише стирання */
+    /* Порожньо геть усе, хоч регістри памʼятають записи: історія зникла — або сторінки стерто під повторний прогін, а
+     * живлення ще не знімали. Вирок сказано, і писати далі не можна: на чистих сховищах прогін після POR почнеться наново. */
+    if (!fresh && old == 0u && s->last_n == 0u && s->kv == 0u) t->tears = TORN_TARGET;
     t->nmi += *nmi;
 }
 

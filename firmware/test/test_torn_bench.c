@@ -218,6 +218,7 @@ static void test_a_broken_store_is_no_pass(void)
                 (kv ? &K : &J)->flaw = flaw;
                 (kv ? &K : &J)->from = from;
                 ASSERT_ENDS(verdict(), "LOST");
+                ASSERT_TRUE((kv ? G.s.last_n : G.s.kv) > 10000u);   /* друге сховище прогін і тоді перевіряє до кінця */
             }
 }
 
@@ -399,6 +400,26 @@ static void test_a_loss_at_a_power_cut_stays_a_loss(void)
     }
 }
 
+/* Пункти 1–2 ранбука вдруге тим самим образом: сторінки стерто й прошито посеред прогону, а живлення знято аж потім.
+ * Регістри праві — зникло все, і стенд каже це одразу. Але нічого більше не пише, тож після POR здорова плата починає
+ * наново, а не дістає LOST за власні записи без давнього. */
+static void test_pages_erased_mid_run_end_it_at_once(void)
+{
+    blank(501);
+    start(0);
+    go_on(57);
+    series();
+    memset(J.dw, 0xFF, sizeof J.dw); memset(J.ghost, 0, sizeof J.ghost);
+    memset(K.dw, 0xFF, sizeof K.dw); memset(K.ghost, 0, sizeof K.ghost);
+    G.cause = SILKEN_RESET_PIN;
+    start(0);
+    if (!strstr(G.row, ",END,")) { go_on(G.regs.tears + 5u); series(); }   /* стенд, що пише далі, псує сховища сам */
+    power_cut();
+    start(0);
+    ASSERT_EQ(G.regs.lost, 0);
+    ASSERT_ENDS(finish(), "PASS");
+}
+
 static void test_another_build_starts_its_own_run(void)
 {
     blank(71);
@@ -491,6 +512,7 @@ int main(void)
     RUN(test_both_stores_must_show_an_unreadable_dw);
     RUN(test_a_power_cut_restarts_the_count_not_the_history);
     RUN(test_a_loss_at_a_power_cut_stays_a_loss);
+    RUN(test_pages_erased_mid_run_end_it_at_once);
     RUN(test_another_build_starts_its_own_run);
     RUN(test_rst_after_the_end_repeats_the_verdict);
     RUN(test_the_clock_outlives_the_pages);

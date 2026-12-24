@@ -378,6 +378,19 @@ def scene_storm_control(d: Path, build: Path) -> list[str]:
     if int(was[1]) < 9 or torn_rows(b)[0][1] != "0":
         bad.append(f"інша збірка продовжила чужу лічбу: {was} → {torn_rows(b)[:1]}")
     b.close()
+
+    b = Board(d / "vboard", path)                          # сторінки стерто посеред прогону, живлення знято аж потім
+    b.run(5)
+    for word in range(0x08034000, 0x0803E000, 4):
+        b.cmd(f"poke {word:x} ffffffff")
+    b.cmd("nrst")
+    b.run(3)
+    ended, b.rx = torn_rows(b)[-1], b""
+    b.cmd("por 5")
+    b.run(1)
+    if ended[-1] != "LOST" or (first := torn_rows(b)[0])[1] != "0" or first[lost:odd + 1] != ["0", "0"]:
+        bad.append(f"стерто посеред прогону: {','.join(ended)} → після POR {','.join(torn_rows(b)[0])}")
+    b.close()
     return bad
 
 
