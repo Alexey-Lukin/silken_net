@@ -634,82 +634,6 @@ TEST(test_did_sweep_never_zero_and_deterministic) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * 8. OnRxDone BOUNDARY TESTS
- * ════════════════════════════════════════════════════════════════════ */
-
-/* Extracted OnRxDone size validation logic (from soldier/main.c).
- * [FIX: AUDIT] Old code: size < 255 (off-by-one, rejected valid 255-byte packets).
- * Fixed: size > 0 && size <= BUFFER_SIZE. */
-#define RX_BUFFER_SIZE 256
-static uint8_t  test_rx_buffer[RX_BUFFER_SIZE];
-static uint16_t test_rx_size = 0;
-static uint8_t  test_rx_flag = 0;
-
-static void Test_OnRxDone(uint8_t *payload, uint16_t size)
-{
-    if (size > 0 && size <= RX_BUFFER_SIZE) {
-        memcpy(test_rx_buffer, payload, size);
-        test_rx_size = size;
-        test_rx_flag = 1;
-    }
-}
-
-static void reset_rx(void)
-{
-    memset(test_rx_buffer, 0, sizeof(test_rx_buffer));
-    test_rx_size = 0;
-    test_rx_flag = 0;
-}
-
-TEST(test_onrxdone_normal_16) {
-    reset_rx();
-    uint8_t pkt[16];
-    memset(pkt, 0xAA, 16);
-    Test_OnRxDone(pkt, 16);
-    ASSERT_EQ(test_rx_flag, 1);
-    ASSERT_EQ(test_rx_size, 16);
-    ASSERT_EQ(test_rx_buffer[0], 0xAA);
-}
-
-TEST(test_onrxdone_size_255_accepted) {
-    /* [FIX: AUDIT] Old code rejected size=255 (off-by-one: size < 255). */
-    reset_rx();
-    uint8_t pkt[256];
-    memset(pkt, 0xBB, 256);
-    Test_OnRxDone(pkt, 255);
-    ASSERT_EQ(test_rx_flag, 1);
-    ASSERT_EQ(test_rx_size, 255);
-}
-
-TEST(test_onrxdone_size_256_accepted) {
-    /* Size 256 = buffer maximum, should be accepted. */
-    reset_rx();
-    uint8_t pkt[256];
-    memset(pkt, 0xCC, 256);
-    Test_OnRxDone(pkt, 256);
-    ASSERT_EQ(test_rx_flag, 1);
-    ASSERT_EQ(test_rx_size, 256);
-}
-
-TEST(test_onrxdone_size_257_rejected) {
-    /* Size > buffer → must be rejected to prevent overflow. */
-    reset_rx();
-    uint8_t pkt[260];
-    memset(pkt, 0xDD, 260);
-    Test_OnRxDone(pkt, 257);
-    ASSERT_EQ(test_rx_flag, 0);
-    ASSERT_EQ(test_rx_size, 0);
-}
-
-TEST(test_onrxdone_size_zero_rejected) {
-    /* Size 0 = empty packet, should be rejected. */
-    reset_rx();
-    uint8_t pkt[1] = {0xFF};
-    Test_OnRxDone(pkt, 0);
-    ASSERT_EQ(test_rx_flag, 0);
-}
-
-/* ════════════════════════════════════════════════════════════════════
  * FW.6: LORENZ STATE PERSISTENCE (RTC Backup DR16-DR19)
  * ════════════════════════════════════════════════════════════════════ */
 
@@ -1904,27 +1828,6 @@ TEST(test_rereq_did_endian_consistent) {
     Ota_Req_Build_Body(did, total, chunks, 1, out);
     ASSERT_EQ(out[1], 0xCA); ASSERT_EQ(out[2], 0xFE);
     ASSERT_EQ(out[3], 0xBA); ASSERT_EQ(out[4], 0xBE);
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * [FW.2] RX size-guard — freeze-contract воріт ДО декрипту
- * ════════════════════════════════════════════════════════════════════
- * Дзеркало ungated-гейта Фази 4.5 (main.c): усі легальні кадри Солдата =
- * рівно 16B ECB; 30B CCM-кадр сусіда, прогнаний ECB'ом, мав ~1/256 шанс
- * хибно зійтися на 0x99/0x9B і отруїти ota_buffer/печатку. Guard стоїть
- * ПЕРЕД HAL_CRYP_Decrypt — сюди й дзеркалимо принцип: не-16 → нуль дії. */
-static uint8_t Test_Soldier_Rx_Size_Accepted(uint16_t size)
-{
-    return (size == 16u) ? 1u : 0u;
-}
-
-TEST(test_fw2_rx_guard_accepts_only_16) {
-    ASSERT_EQ(Test_Soldier_Rx_Size_Accepted(16), 1);
-    ASSERT_EQ(Test_Soldier_Rx_Size_Accepted(30), 0);  /* CCM-кадр сусіда (rev2.1) */
-    ASSERT_EQ(Test_Soldier_Rx_Size_Accepted(0), 0);
-    ASSERT_EQ(Test_Soldier_Rx_Size_Accepted(6), 0);   /* MIN_OTA-край */
-    ASSERT_EQ(Test_Soldier_Rx_Size_Accepted(32), 0);
-    ASSERT_EQ(Test_Soldier_Rx_Size_Accepted(255), 0);
 }
 
 TEST(test_rereq_bitmap_capped_at_72_chunks) {
@@ -4796,13 +4699,6 @@ int main(void)
     RUN(test_panic_flag_set_in_emergency_payload);
     RUN(test_normal_payload_panic_flag_clear);
 
-    printf("\n  OnRxDone Boundary:\n");
-    RUN(test_onrxdone_normal_16);
-    RUN(test_onrxdone_size_255_accepted);
-    RUN(test_onrxdone_size_256_accepted);
-    RUN(test_onrxdone_size_257_rejected);
-    RUN(test_onrxdone_size_zero_rejected);
-
     printf("\n  Lorenz State Persistence (FW.6):\n");
     RUN(test_float_pack_positive);
     RUN(test_float_pack_negative);
@@ -4916,9 +4812,6 @@ int main(void)
     RUN(test_rereq_no_missing_returns_zero);
     RUN(test_rereq_total_zero_skipped);
     RUN(test_rereq_did_endian_consistent);
-
-    printf("\n  FW.2 RX size-guard (до декрипту):\n");
-    RUN(test_fw2_rx_guard_accepts_only_16);
     RUN(test_rereq_bitmap_capped_at_72_chunks);
     RUN(test_rereq_chunk_71_set_72_unset);
     RUN(test_rereq_silence_needs_an_open_assembly_and_a_heard_queen);

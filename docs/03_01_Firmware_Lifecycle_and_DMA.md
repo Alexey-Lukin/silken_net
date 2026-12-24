@@ -986,7 +986,7 @@ Init → Radio.Init → Radio.SetChannel → Lora_Phy_Apply_Tx/Rx [FW.61] → Ra
 
 | Callback | Тригер | Дія | Пріоритет |
 |----------|--------|-----|-----------|
-| `OnRxDone(payload, size, rssi, snr)` | LoRa RX complete (SX1262) | `memcpy` → volatile buffer, RSSI clamp [-128,127], `lora_rx_flag = 1` | Апаратний |
+| `OnRxDone(payload, size, rssi, snr)` | LoRa RX complete (SX1262) | кадр у межах буфера (1–256 Б) → `memcpy` у volatile-буфер, довжина, `lora_rx_flag = 1` — останнім (`rssi`/`snr` Солдат не читає) | Апаратний |
 | `HAL_PWR_PVDCallback()` | VDD < 2.2 В (VPVD1; VDD живить первинний елемент — через LDO 3.3 В чи напряму, §1.4) | **[ARCH.21]** BKUPWrite packed DR0 (усі 6 полів одним пакувальником `soldier_dr0.h`: panic · contract_open · reset_cause · canary · vm_err_streak · acoustic) + DR1 (`0` — «не виміряно», FW.49) + DR16-DR19 (Lorenz state + magic — лише ECB-збірка, FW.66 (Б) · S5), `MX_SUBGHZ_Init` → Radio.Standby → Radio.Sleep (PVD будить і зі STOP2 раніше, ніж блок пробудження поверне SPI радіо — гоча `firmware` #33; `Set_Sleep` радіо приймає лише зі Standby — RM0461 Rev 11 §4.8.3), кома: STOP2 через sleep-on-exit, кінець — скид на підйомі VDD (за `FW54_STANDBY_ENABLED` — Standby, вихід лише через WUT); спад — за PVDO ([`FW.69`](00_07_Action_Plan_Tracker)) | пріоритет 0 — найвищий налаштовний, не NMI |
 | `HardFault_Handler` | апаратний fault | **[FW.59]** магія в `soldier_fault_marker` (`.noinit` — RAM поза зоною обнулення; розміщення стереже `ASSERT` лінкер-карти образу mini) → `NVIC_SystemReset`; наступний boot декодує `HARDFAULT` (маркер ∧ `SFTRSTF`) у `diag[7..5]` CCM-кадру. Доти Солдат падав у вендорний `Default_Handler` (вічний цикл), і через ≈ 32 с кусав пес — HardFault читався б як `iwdg` (MemManage під `SEC21_MPU_ENABLED` досі йде туди — тіло MemManage є рішенням SEC.21; NMI має власний обробник, рядок нижче) | фіксований (−1) |
 | `NMI_Handler` | ECC double error внутрішньої Flash (`FLASH_ECCR.ECCD`) · інші джерела NMI | **[FW.70]** будь-який NMI під час перевіреного читання `Silken_Flash_Read_Dw` → прапорець, гасіння, повернення, і читання віддає такий dw як 0 (`common/flash_eccd.h`, §2.3; той самий обробник в образі Королеви); поза ним (сирий вказівник, вибірка інструкції) — петля до пса, як у вендорного `Default_Handler` | фіксований (−2) |
@@ -1192,14 +1192,13 @@ make -C firmware/test asan        # ASan+UBSan dynamic memory-safety lane (TEST.
 | Payload Packing | Всі поля, signed temp, max/zero, pack-unpack roundtrip, reserved=0 |
 | DID Derivation | [FW.54 Вісь 2] golden-вектори g1-g4 (freeze-contract з `DidDerivation`-дзеркалом), avalanche, нуль-неможливість + детермінізм на LCG-sweep |
 | Mesh Dedup | 3-slot cache (FW.21), eviction, pingpong scenario, relay decisions (OK/echo/known/ttl_zero) |
-| OTA Assembly (Soldier) | Multi-chunk, duplicate ignore, buffer overflow, total mismatch, bitmap |
-| CRC32 | ISO 3309 known value (`0xCBF43926`), bit flip detection, OTA verify/corrupted |
+| OTA Assembly (Soldier) | Справжній `firmware/soldier/ota_assembly.h` разом зі станом: тіло й печатка в будь-якому порядку, дублікати, чанк поза буфером чи картою, чужа кампанія, повтор старої версії, чистий стан після відмови |
+| CRC32 | Відоме значення ISO 3309 (`0xCBF43926`) на спільному `Silken_Crc32_Step`; псування — у збиранні OTA |
 | Bio-Contract Byte | All statuses, clamping, full 256-combination roundtrip, `0x60`=VM error |
 | Panic Payload | DID, acoustic=0xFF marker, TTL=5, zero fields; **[FW.29]** PANIC_FLAG_BIT встановлений у panic, відсутній у звичайному пакеті |
-| OnRxDone Boundary | Normal 16B, 255B accepted, 256B accepted, 257B rejected, 0B rejected |
+| Прийом (`OnRxDone`, ворота 16 Б) | Текст `main.c`, не приклад: межі буфера, прапорець — останнім, кадр не на 16 Б не розшифровується (піни цілі `soldier`) |
 | Lorenz State Persistence (FW.6) | RTC DR16-DR19, magic marker, NaN/Inf guard, cold boot |
 | Acoustic Saturating Increment (FW.22) | Нуль, нормальний приріст, 254→255, 255 залишається 255, насичення, atomic snapshot |
-| RSSI Clamping | Нормальні, edge ±128, overflow proof |
 | EMA Filter (FW.21) | Cold start, smoothing (α=0.2), convergence, noise rejection, warmup flag, count saturation, zero inputs, overflow max, RTC save/load, cold boot |
 | ADC→mV (FW.50) | VDDA recovery, вікно живого МК 1.8–3.9 В і загортання 16 біт, div-by-zero guard, сентинел температури й °C за зміряною VDDA (helper `common/adc_convert.h`) |
 | [решта] | Lorenz state + mesh + misc |
