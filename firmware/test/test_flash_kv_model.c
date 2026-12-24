@@ -70,7 +70,7 @@ static Fault landed_at(int n)                 { Fault f = NONE; f.landed = n; re
 static Dw      flash[2 * DWS];
 static Fault   fault;
 static int     op, rd, dead, boots;
-static int     late_nmi, nmi;       /* NMI запізнюється: нуль дістає не порваний dw, а наступне читання */
+static int     late_nmi, nmi;       /* NMI запізнюється: нулем стає й наступне читання; 2 — а порваний dw віддає свій вміст */
 static uint16_t margin;             /* скільки вільних dw кличе ущільнення; 0 — сторінку пишуть до останнього */
 static uint8_t erases[OPS];         /* котрі операції цього старту — стирання */
 
@@ -79,7 +79,7 @@ static uint64_t flash_read(void *io, uint32_t off)
     (void)io;
     const Dw *d = &flash[off / 8u];
     const int unreadable = d->trace == UNREADABLE || (d->trace == FADES && boots > d->born + 1) || (d->trace == WAKES && boots == d->born + 1);
-    uint64_t v = (d->trace == GHOST || d->trace == DEAD) ? ERASED : unreadable ? 0u : d->v;
+    uint64_t v = (d->trace == GHOST || d->trace == DEAD) ? ERASED : unreadable && late_nmi < 2 ? 0u : d->v;
     if (nmi) v = 0u;
     nmi = late_nmi && unreadable;
     return rd++ == fault.misread ? fault.as : v;
@@ -225,7 +225,7 @@ static int how(const Plan *p, int n, int i)   { return p->erase[n] ? MASK[i] : i
 static void test_a_cut_at_any_operation(void)
 {
     for (margin = 0; margin < 2u; margin++)
-        for (late_nmi = 0; late_nmi < 2; late_nmi++) {
+        for (late_nmi = 0; late_nmi < 3; late_nmi++) {
             const Plan p = plan_of(NONE, PUTS, -1);
             ASSERT_TRUE(!broken && kv.seq > 2u && p.ops < OPS);    /* у житті, що перебирають, кілька ущільнень */
             for (int n = 0; n < p.ops; n++)
