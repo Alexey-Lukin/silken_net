@@ -27,6 +27,7 @@
 # [INF.27, 2026-09-01 — виняток за $PROGRAM_NAME свідомо ВІДХИЛЕНО для `bin/coap_load`, бо його
 #  --drain провіжнить дерева й ганяє справжніх воркерів. Цей симулятор воркерів не ганяє — лише
 #  читає засіяні дерева й шле CoAP, — тож для нього виняток окремо не судився; over-refuse той самий.]
+$stdout.sync = true # перед завантаженням — підстава в lib/daemons/coap_listener
 require_relative "../config/environment"
 
 # --- КОНСТАНТИ СИМУЛЯЦІЇ ---
@@ -47,8 +48,6 @@ WAKE_GAP_RANGE = (SilkenNet::Attractor::DELTA_T_FAST_S..SilkenNet::Attractor::DE
 # firewall `allow_internal`), а не публічне імʼя. Дефолт лишає локальний сценарій незмінним.
 COAP_HOST = ENV.fetch("SIMULATOR_COAP_URL", "coap://127.0.0.1:5683")
 COAP_TIMEOUT = 2
-
-$stdout.sync = true
 
 puts ""
 puts "🌲🌲🌲  SILKEN FOREST SIMULATOR — Digital Twin  🌲🌲🌲"
