@@ -536,7 +536,9 @@ rb_dark() {
 # `project_02c_purchase_runbook`: дім переріс робочу стелю `--audit`).
 # 2026-12-20: 190 → 191 — журнал-двійник `log_founder_rodovid` (абзац родоводу, виселений з `user_life_context`:
 # старт-член core стояв над стелею старту `--package`).
-CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-191}
+# 2026-12-24: 191 → 192 — `feedback_contact_ladder`: порядок звʼязку з людьми поза проєктом (докази → лист → дзвінок),
+# слово founder-а того ж дня.
+CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-192}
 
 # Index reach — DERIVED, never a constant, and the reason is a correction to an
 # earlier draft of this very block. Reach and corpus size count different
