@@ -326,6 +326,17 @@ def scene_quartz(d: Path, build: Path) -> list[str]:
         bad.append(f"доба на кварці: календар розійшовся з часом на {late:.0f} с")
     bad += done(b)
 
+    # Скиди живому кварцу часу не коштують: мокрий порт чи зайвий RST інакше виводив би годинник за ±200 ppm зчитувача
+    b = Board(d / "vboard", elf)
+    b.run(3700)
+    for _ in range(300):
+        b.cmd("nrst")
+        b.run(0.7)
+    b.run(3700)
+    if (late := visit(b, "300 скидів поспіль", "1", 1, 4)) > 5:
+        bad.append(f"300 скидів поспіль: календар відстав на {late:.0f} с")
+    bad += done(b)
+
     # Паспорт дає лише типові 2 с старту (DS13105 Table 60): повільнішому кварцу — увесь LSE_STARTUP_TIMEOUT
     b = Board(d / "vboard", elf, "--lse-start", "4.5")
     b.run(3700)

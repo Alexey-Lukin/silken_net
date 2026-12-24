@@ -228,6 +228,16 @@ static void Rtc_Wipe(void)   // гасить і сам LSE (RM0461 §6.1.3)
     (void)HAL_RTCEx_DeactivateInternalTamper(&hrtc, RTC_INT_TAMPER_3);
 }
 
+/* 1 — календар іде. HAL чекає такту RTC, лише доки рік у календарі 00, тож хід судимо самі: погашений RSF вертає
+ * копія календаря, а її робить кожен такт RTC (§30.3.10). */
+static uint8_t Rtc_Ticks(void)
+{
+    __HAL_RTC_WRITEPROTECTION_DISABLE(&hrtc);
+    const uint8_t ticks = HAL_RTC_WaitForSynchro(&hrtc) == HAL_OK;
+    __HAL_RTC_WRITEPROTECTION_ENABLE(&hrtc);
+    return ticks;
+}
+
 /* RTC від `source`: 1 — календар іде. */
 static uint8_t Rtc_Run(uint32_t source, uint32_t synch_prediv)
 {
@@ -235,17 +245,14 @@ static uint8_t Rtc_Run(uint32_t source, uint32_t synch_prediv)
     __HAL_RCC_RTC_CONFIG(source);
     __HAL_RCC_RTC_ENABLE();
     hrtc.Init.SynchPrediv = synch_prediv;
-    if (HAL_RTC_Init(&hrtc) != HAL_OK) return 0u;
-    // HAL чекає такту RTC, лише доки рік у календарі 00, тож хід судимо самі: погашений RSF вертає копія
-    // календаря, а її робить кожен такт RTC (§30.3.10).
-    __HAL_RTC_WRITEPROTECTION_DISABLE(&hrtc);
-    const uint8_t ticks = HAL_RTC_WaitForSynchro(&hrtc) == HAL_OK;
-    __HAL_RTC_WRITEPROTECTION_ENABLE(&hrtc);
-    return ticks;
+    return HAL_RTC_Init(&hrtc) == HAL_OK && Rtc_Ticks();
 }
 
 static uint8_t Rtc_Run_Lse(void)
 {
+    // RTC, що вже йде від кварцу, HAL_RTC_Init не чіпає: за року 00 він входить в INIT на кожному старті, а той починає
+    // секунду наново (§30.3.9), і зайві скиди виводили б живий кварц за ±200 ppm зчитувача.
+    const uint8_t kept = READ_BIT(RCC->BDCR, RCC_BDCR_RTCSEL | RCC_BDCR_RTCEN) == (RCC_RTCCLKSOURCE_LSE | RCC_BDCR_RTCEN);
     // Привід — до LSEON, бо за LSEON = 1 його можна лише зменшити (§6.2.5), і найвищий: CL і ESR кварцу модуля
     // паспорт не дає (docs/03_01, пін-мапа mini), а запас коштує ≈ 0.4 мкА (DS13105 Table 60).
     __HAL_RCC_LSEDRIVE_CONFIG(RCC_LSEDRIVE_HIGH);
@@ -255,7 +262,8 @@ static uint8_t Rtc_Run_Lse(void)
     const uint32_t t0 = HAL_GetTick();
     do {
         HAL_IWDG_Refresh(&hiwdg);
-        if (__HAL_RCC_GET_FLAG(RCC_FLAG_LSERDY) && Rtc_Run(RCC_RTCCLKSOURCE_LSE, 255u)) return 1u;   // 32 768 / 128 / 256 = 1 Гц
+        if (__HAL_RCC_GET_FLAG(RCC_FLAG_LSERDY) &&
+            (kept ? Rtc_Ticks() : Rtc_Run(RCC_RTCCLKSOURCE_LSE, 255u))) return 1u;   // 32 768 / 128 / 256 = 1 Гц
         HAL_Delay(10u);
     } while (HAL_GetTick() - t0 < LSE_STARTUP_TIMEOUT);
     return 0u;
