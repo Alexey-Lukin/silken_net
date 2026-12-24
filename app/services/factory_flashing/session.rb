@@ -63,6 +63,10 @@ module FactoryFlashing
       preflight!
 
       ActiveRecord::Base.transaction do
+        # Одне схвалення — один прогін: `preflight!` судив стан у памʼяті, а другий процес
+        # тієї самої сесії чекає тут, доки перший не закомітить, і мусить побачити його підсумок.
+        @session.lock!
+        ensure_startable!
         @session.start!
         # [FW.54] Wrong-board guard ПЕРЕД будь-якою деривацією/записом:
         # connect + SWD-read UID → live-звірка паспорта плати (dry-run: skip).
@@ -100,8 +104,12 @@ module FactoryFlashing
 
     private
 
-    def preflight!
+    def ensure_startable!
       raise PreflightError, "session must be supervisor_approved (got #{@session.state})" unless @session.may_start?
+    end
+
+    def preflight!
+      ensure_startable!
       raise PreflightError, "device #{@session.device_uid} not found" if @device.nil?
       # Surface UnavailableError / NotImplementedError early so we never enter
       # the transaction with a missing or rejected master key. The result is
@@ -288,10 +296,12 @@ module FactoryFlashing
       SecureElementProvisioner.new(session: @session, ota_seal_pub_hex: tree_ota_seal_pub).provision
     end
 
+    # Стан судить РЯДОК під замком, а не інстанс: після відкату той ще тримає `active`, і без
+    # перечитування провал другого прогону ліг би поверх `completed` першого. `reload` окремо —
+    # відкат лишає на інстансі незбережені зміни, а такий запис `with_lock` брати відмовляється.
     def capture_failure(error)
-      return if @session.failed?
       reason = "#{error.class}: #{error.message}".truncate(1000)
-      @session.fail_with!(reason) if @session.may_fail_with?
+      @session.reload.with_lock { @session.fail_with!(reason) if @session.may_fail_with? }
     rescue StandardError => persist_error
       Rails.logger.error "🚨 [SEC.3] Could not record session failure: #{persist_error.message}"
     end

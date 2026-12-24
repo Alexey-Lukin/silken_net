@@ -313,6 +313,30 @@ end
       }.not_to(change { session.reload.error_message })
     end
 
+    # Так виглядає інстанс після СПРАВЖНЬОГО відкату: `active` у пам'яті, та ще й незбережене
+    # (AR повертає атрибути як зміни). Точка збереження транзакційної фікстури цього не робить,
+    # тож стан виставлено руками — інакше приклад був би зелений про світ, якого в проді немає.
+    def roll_back_in_memory!
+      session.assign_attributes(state: "active", started_at: Time.current)
+    end
+
+    it "records the failure on an instance the rollback left dirty" do
+      roll_back_in_memory!
+
+      build_service.send(:capture_failure, StandardError.new("target lost"))
+
+      expect(ProvisioningSession.find(session.id)).to have_attributes(state: "failed", error_message: /target lost/)
+    end
+
+    it "never overwrites a completed session with a failure" do
+      ProvisioningSession.find(session.id).tap(&:start!).complete!
+      roll_back_in_memory!
+
+      build_service.send(:capture_failure, StandardError.new("second run lost the target"))
+
+      expect(ProvisioningSession.find(session.id)).to have_attributes(state: "completed", error_message: nil)
+    end
+
     it "logs (does not re-raise) when persisting the failure itself raises" do
       service = build_service
       allow(session).to receive(:may_fail_with?).and_return(true)

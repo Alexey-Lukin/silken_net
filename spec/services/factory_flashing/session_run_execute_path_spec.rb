@@ -117,6 +117,31 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
     end
   end
 
+  # [SEC.3] Одне схвалення — один прогін. Живий прогін мовчить до кінця, тож другий запуск
+  # тієї самої сесії з іншого вікна імовірний: його інстанс прочитано до коміту першого.
+  describe "друга спроба тієї самої сесії" do
+    def run_live(session)
+      described_class.run(session: session,
+                          executor: FactoryFlashing::Executor.new(dry_run: false, io: StringIO.new),
+                          master_key_source: master_key_source)
+    end
+
+    let(:session) { make_session }
+    let!(:stale)  { ProvisioningSession.find(session.id) }
+
+    before { run_live(session) }
+
+    it "не шиє плату вдруге й не чіпає completed" do
+      flashed = shim_invocations.size
+      ENV["FAKE_STM32_MODE"] = "rdp_fail" # на L1 друга серія впала б — і переписала б підсумок
+
+      expect { run_live(stale) }.to raise_error(described_class::PreflightError, /got completed/)
+
+      expect(shim_invocations.size).to eq(flashed)
+      expect(session.reload).to be_completed
+    end
+  end
+
   # [SEC.3] Залитий поточний KEYC — єдина доставка ротованого ключа Королеві,
   # тож Dual-Key Grace шлюзу закриває сесія, а не uplink (CBC без MAC ключа не
   # підтверджує — HardwareKey#coap_binary_key).
