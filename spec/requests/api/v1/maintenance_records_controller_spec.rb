@@ -1739,11 +1739,38 @@ describe "PATCH /maintenance_records/:id — фото при правці фор
 
     def filenames = inspection.reload.photos.blobs.order(:id).pluck(:filename)
 
+    # Що прийняло сховище. Файлу, про який база не знає, не знайде вже ніхто, а в ньому GPS техніка.
+    def uploaded_keys
+      keys = []
+      allow(ActiveStorage::Blob.service).to receive(:upload).and_wrap_original do |upload, key, *args, **options|
+        keys << key
+        upload.call(key, *args, **options)
+      end
+      yield
+      keys
+    end
+
     it "дописує кожен кадр один раз, а новий поруч із ним — теж" do
       add_frames(self, frame("after", "after.jpg"), frame("detail", "detail.jpg"))
-      expect(add_frames(self, frame("after", "after.jpg"), frame("late", "late.jpg"))).to have_http_status(:see_other)
+      keys = uploaded_keys do
+        expect(add_frames(self, frame("after", "after.jpg"), frame("late", "late.jpg"))).to have_http_status(:see_other)
+      end
 
       expect(filenames).to eq(%w[before.jpg after.jpg detail.jpg late.jpg])
+      expect(keys).to eq([ ActiveStorage::Blob.find_by!(filename: "late.jpg").key ])
+    end
+
+    # Адмін надіслав наявний кадр і нічого не змінив — засвідчити запис він іще може.
+    it "самих повторів не вантажить і в редактори за них не записує" do
+      admin = create(:user, :admin, organization: organization)
+      keys = uploaded_keys do
+        patch "/maintenance_records/#{inspection.id}", params: { maintenance_record: { photos: [ frame("before", "before.jpg") ] } },
+              headers: { "Authorization" => "Bearer #{admin.generate_token_for(:api_access)}", "Accept" => "text/html" }
+      end
+
+      expect(response).to have_http_status(:see_other)
+      expect(keys).to be_empty
+      expect(inspection.reload.testified_by?(admin)).to be(false)
     end
 
     # Перший запит ще вантажить — у базі його кадрів немає, звірка до збереження їх не бачить.

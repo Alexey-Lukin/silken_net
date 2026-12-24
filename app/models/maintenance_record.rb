@@ -413,7 +413,12 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
     self.photos = present + files
     known = present.map(&:checksum)
     fresh = files.zip(attachment_changes["photos"].blobs.last(files.size)).reject { |_, blob| known.include?(blob.checksum) }
-    self.photos = present + fresh.map(&:first) if fresh.size < files.size
+    return if fresh.size == files.size
+
+    # Перше присвоєння знімаємо цілком: друге успадкувало б його чергу вантаження, і відкинуті повтори
+    # лягли б у сховище файлами без рядка. Самі повтори — не правка: змін не лишаємо.
+    attachment_changes.delete("photos")
+    self.photos = present + fresh.map(&:first) if fresh.any?
   end
 
   # 🔴 [SEC.28] Збереження з форми: фото — у сховище ДО рядка. Гем вантажить його після коміту, тож
