@@ -37,4 +37,13 @@ RSpec.describe "config/environments/production.rb" do # rubocop:disable RSpec/De
       expect(smtp("SMTP_USER_NAME" => "token", "SMTP_AUTHENTICATION" => "login")[:authentication]).to eq(:login)
     end
   end
+
+  # [S2.4] Форматер будує майстер Puma (`preload_app!`), а рядки пишуть воркери: номер, узятий раз, у всіх був би
+  # майстрів, і рядки завислого воркера від рядків здорового було б не відрізнити.
+  it "stamps a log line with the process that wrote it, not the one that built the logger" do
+    formatter = production_config.logger.formatter
+    allow(Process).to receive(:pid).and_return(4242) # так само номер міняє fork
+
+    expect(JSON.parse(formatter.call("WARN", Time.current, nil, "рядок"))).to include("pid" => 4242, "message" => "рядок")
+  end
 end

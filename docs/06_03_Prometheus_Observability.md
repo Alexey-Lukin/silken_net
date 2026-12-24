@@ -486,7 +486,7 @@ resource "google_logging_project_exclusion" "exclude_info_logs" {
 
 - **Кореляція з Sentry:** `sentry_trace_id` / `sentry_span_id` — можна знайти будь-який запит між Cloud Logging та Sentry.
 - **Opt-out:** `RAILS_LOG_JSON=false` вимикає JSON-форматування (зручно в dev/CI).
-- **PID мемоізація:** `Process.pid` кешується один раз — уникається системний виклик при кожному лог-записі.
+- **`pid`** — процес, що писав рядок, а не майстер Puma, який збудував форматер: так розводять рядки двох воркерів. Номер — з простору контейнера, тож звіряти його з `/proc` усередині, а не з `docker top` на хості.
 - **Вартість:** INFO/DEBUG логи як і раніше виключаються Cloud Logging cost-exclusion фільтром (тільки WARNING+ зберігається).
 
 ---

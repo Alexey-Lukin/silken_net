@@ -67,11 +67,11 @@ Rails.application.configure do
   # Compatible with Cloud Logging cost exclusion (severity field used for filtering).
   if ENV["RAILS_LOG_JSON"] != "false"
     json_logger = ActiveSupport::Logger.new(STDOUT)
-    current_pid = Process.pid
     # 🎰 [INF.27] `service` is constant across both deploys and `severity`/`pid` say nothing
     # about origin — so until this field existed, canopy and production log lines were
-    # INDISTINGUISHABLE in Cloud Logging / Loki. Hoisted out of the proc like `pid`: the slot
-    # cannot change inside a process, and re-reading ENV per log line is a hot-path cost.
+    # INDISTINGUISHABLE in Cloud Logging / Loki. Hoisted out of the proc: the slot cannot
+    # change inside a process, and re-reading ENV per log line is a hot-path cost. `pid` stays
+    # inside: Puma's master builds this formatter and forked workers inherit it (Ruby caches the number).
     current_slot = SilkenNet::DeploymentSlot.current
     json_logger.formatter = proc do |severity, timestamp, progname, msg|
       payload = {
@@ -80,7 +80,7 @@ Rails.application.configure do
         message: msg.is_a?(String) ? msg : msg.inspect,
         service: "silken_net",
         slot: current_slot,
-        pid: current_pid
+        pid: Process.pid
       }
       # Sentry trace correlation (if available)
       if defined?(Sentry) && (scope = Sentry.get_current_scope)
