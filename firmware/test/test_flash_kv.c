@@ -758,6 +758,7 @@ typedef struct {
     int      flagged, above, lies;
 } FcNode;
 static void fc_boot(FcNode *n) {
+    memset(&kv, 0, sizeof kv);                                                     /* скид: .bss у нулях */
     n->mounted = (uint8_t)FlashKv_Mount(&kv, &mock_ops, &flash, MOCK_PAGE_DWS);
     n->cache = n->mounted ? Fc_Hiwater_Load(&kv) : 0u;
 }
@@ -811,6 +812,19 @@ TEST(test_fw2_guard_flags_every_frame_past_the_boundary) {
         ASSERT_EQ(n.lies, 0);
         ASSERT_EQ(n.flagged, 1000);
     }
+}
+
+/* Монтування не вдалось, а далі Flash пише. Кричить саме незмонтований журнал, не відмова запису: без
+ * перевірки mounted сторожа поклала б межу на місце заголовка сторінки й замовкла. У Standby журнал монтує
+ * наступний старт. */
+TEST(test_fw2_guard_unmounted_journal_cries_and_is_not_written) {
+    FcNode n = fc_life(0, 0, 0u, 1000, 0, 1);
+    ASSERT_EQ(n.mounted, 0);
+    ASSERT_EQ(n.flagged, 1000);
+    ASSERT_EQ(flash.program_count, 0);
+    n = fc_life(1, 0, 0u, 1000, 0, 1);
+    ASSERT_EQ(n.flagged, 1);
+    ASSERT_EQ(n.lies, 0);
 }
 
 TEST(test_fw2_guard_falls_silent_once_the_flash_writes_again) {
@@ -895,9 +909,12 @@ TEST(test_sec20_hiwater_survives_vbat_loss) {
 TEST(test_sec20_degraded_unmounted_allows) {
     /* KV не змонтований (Flash мертвий) → degraded-allow: оновлення дорожче
      * за теоретичний replay на вже-мертвому Flash (дзеркало fc_hiwater). */
+    fresh_mount();
     ASSERT_TRUE(Ota_Version_Is_Fresh(&kv, 0, 1u));
     ASSERT_TRUE(Ota_Version_Is_Fresh(&kv, 0, 0u));
-    Ota_Version_Commit(&kv, 0, 5u); /* no-op, не читає/не пише Flash */
+    const int programs = flash.program_count;
+    Ota_Version_Commit(&kv, 0, 5u);
+    ASSERT_EQ(flash.program_count, programs); /* no-op: у незмонтований журнал не пишемо */
 }
 
 TEST(test_sec20_heal_only_raises) {
@@ -997,6 +1014,7 @@ int main(void)
     printf("\n— [FW.2 I-HW] Сторожа межі перед пакуванням —\n");
     RUN(test_fw2_guard_healthy_node_never_cries);
     RUN(test_fw2_guard_flags_every_frame_past_the_boundary);
+    RUN(test_fw2_guard_unmounted_journal_cries_and_is_not_written);
     RUN(test_fw2_guard_falls_silent_once_the_flash_writes_again);
     RUN(test_fw2_guard_at_the_epoch_edge_spends_no_flash);
 
