@@ -443,16 +443,18 @@ resource "google_project_service" "logging" {
   service = "logging.googleapis.com"
 }
 
-# Фільтр вартості: виключає INFO та DEBUG (лише WARNING+ потрапляє до Cloud Logging)
+# Фільтр вартості: виключає INFO та DEBUG журналів VM (з них до Cloud Logging іде лише WARNING+)
 resource "google_logging_project_exclusion" "exclude_info_logs" {
   name    = "silken-net-exclude-info-debug"
-  filter  = "severity < WARNING"
+  filter  = "resource.type=\"gce_instance\" AND severity < WARNING"
 }
 ```
 
 Сервісний акаунт GCP (`google_service_account.deploy`) має право `logging-write` — Rails та Sidekiq можуть писати логи до Cloud Logging.
 
 ### 3.2 Що потрапляє до Cloud Logging
+
+Таблиця — про журнали VM. Решту проєкту фільтр не чіпає: очікування замків, тимчасові файли, чекпойнти й зʼєднання Cloud SQL (`database.tf`), журнали фаєрвола, потоків і NAT (`vpc.tf`) ідуть цілком, хоч і пишуться нижче `WARNING`. До 2026-12-24 фільтр був без `resource.type` і відкидав їх усі. Звірено за документацією GCP, не на живому стеку; приймання після підйому — `gcloud logging read 'resource.type="cloudsql_database"' --freshness=1d` віддає рядки.
 
 | Severity | Потрапляє до Cloud Logging | Приклади |
 |----------|--------------------------|---------|
@@ -484,7 +486,7 @@ resource "google_logging_project_exclusion" "exclude_info_logs" {
 - **Кореляція з Sentry:** `sentry_trace_id` / `sentry_span_id` — можна знайти будь-який запит між Cloud Logging та Sentry.
 - **Opt-out:** `RAILS_LOG_JSON=false` вимикає JSON-форматування (зручно в dev/CI).
 - **PID мемоізація:** `Process.pid` кешується один раз — уникається системний виклик при кожному лог-записі.
-- **Вартість:** INFO/DEBUG логи як і раніше виключаються Cloud Logging cost-exclusion фільтром (тільки WARNING+ зберігається).
+- **Вартість:** INFO/DEBUG журналів VM як і раніше виключає cost-exclusion фільтр Cloud Logging (§3.2).
 
 ---
 
@@ -602,7 +604,7 @@ resource "google_logging_project_exclusion" "exclude_info_logs" {
 1. **Prometheus-client інтегрований** — повний реєстр метрик визначено (кількість — §2.8), `/metrics` endpoint працює з IP-захистом + Basic Auth.
 2. **Sentry SDK встановлений і налаштований** — zero-noise конфігурація (набір виключень — SSOT `config/initializers/sentry.rb`), автоматична Sidekiq-інтеграція, PII-scrubbing.
 3. **Інструментація в бізнес-логіці** — всі критичні операції (телеметрія, OTA, EWS, CoAP, тижневий якір) мають Prometheus-лічильники.
-4. **GCP Cloud Logging** — cost-control фільтр (WARNING+) заведено в terraform; доставку логів контейнерів не виміряно (Частина III).
+4. **GCP Cloud Logging** — cost-control фільтр (журнали VM — лише WARNING+) заведено в terraform; доставку логів контейнерів не виміряно (Частина III).
 5. **Structured JSON logging** — активовано у production: `severity`, `timestamp`, `message` (у web-рядках — із `request_id` у дужках), `service`, `slot`, `pid`, а за активного спану — `sentry_trace_id` і `sentry_span_id`.
 6. **Grafana Alloy** — Kamal accessory скрейпить `/metrics` кожні 15s, пушить у Grafana Cloud через remote_write.
 

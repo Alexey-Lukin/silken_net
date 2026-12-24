@@ -1409,7 +1409,7 @@ ruby scripts/audit_deploy_secret_scope.rb    # exit 0 — імен, що озб�
 #   coap_daemon_image      = "<пін із кроку 0>"
 #   duty_cycle_review_by   = ""
 #   db_activation_policy   лишається "NEVER"
-terraform -chdir=terraform plan     # очікувано: обидві VM → RUNNING і startup-script анкера з новим піном; у Cloud SQL — нічого
+terraform -chdir=terraform plan     # очікувано: обидві VM → RUNNING і startup-script анкера з новим піном; у Cloud SQL — нічого (фільтр логів `exclude_info_logs` — якщо його правку 2026-12-24 ще не застосовано)
 terraform -chdir=terraform apply
 gcloud compute instances list --project silkennet --format='value(name,status)'    # обидві RUNNING; apply упав на нестачі ресурсів зони — повторити, далі не йти
 ```
@@ -1511,7 +1511,7 @@ gh workflow run terraform_drift.yml     # після push; план читати
 
 Обидва ризики вирішені в `terraform/compute.tf` (`startup-script` Ingress Anchor):
 - **conntrack**: `nf_conntrack_max=2000000`, `nf_conntrack_udp_timeout=30s` — 2M entries замість 65K дефолт. ⚠️ `nf_conntrack` — МОДУЛЬ: на свіжому буті він ще не завантажений, `sysctl` на відсутньому ключі виходить 1, і під `set -e` скрипт помирає на першому рядку (виміряно 2026-08-31/09-02) → `modprobe nf_conntrack` + `/etc/modules-load.d/` стоять ПЕРЕД sysctl.
-- **UDP rate limit**: `iptables` hashlimit 100 pkt/s per IP + burst 200; DROP з LOG (max 10/хв у Cloud Logging). Налаштування зберігаються через `/etc/sysctl.conf` та `iptables-persistent`.
+- **UDP rate limit**: `iptables` hashlimit 100 pkt/s per IP + burst 200; DROP з LOG (max 10/хв, у журналі ядра анкера: агента, що ніс би його в Cloud Logging, на хості немає). Налаштування зберігаються через `/etc/sysctl.conf` та `iptables-persistent`.
 
 ### 🟡 Ризик-3: IP Exhaustion при Динамічних IP Шлюзів
 

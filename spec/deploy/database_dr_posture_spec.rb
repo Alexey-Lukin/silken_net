@@ -88,4 +88,14 @@ RSpec.describe "Cloud SQL DR posture (terraform/database.tf ↔ 06_06)" do # rub
                        "#{instances} compute instance(s) declared, #{guarded} guarded — an unguarded VM " \
                        "is removable with one `gcloud compute instances delete`"
   end
+
+  # [INF.22] Фільтр вартості писано проти журналів застосунку на VM, а нижче WARNING пишуть і ті, які цей модуль вмикає
+  # сам: очікування замків і тимчасові файли (`database_flags` вище), фаєрвол, потоки й NAT (`vpc.tf`).
+  # 🔒 Стеля: судить фільтр у дереві, а не те, що доходить у Cloud Logging.
+  it "keeps the log cost filter to the VMs, off the logs this module switches on itself" do
+    filter = File.read(REPO_ROOT.join("terraform/main.tf"))[/^  filter\s*=\s*"((?:\\.|[^"\\])*)"$/, 1]
+
+    expect(database_tf).to match(/name\s*=\s*"log_lock_waits"\n\s*value\s*=\s*"on"/)
+    expect(filter.delete("\\").split(" AND ")).to contain_exactly('resource.type="gce_instance"', "severity < WARNING")
+  end
 end
