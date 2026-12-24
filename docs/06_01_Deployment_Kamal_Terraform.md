@@ -988,7 +988,7 @@ GitHub Secrets **Batch A** (pre-infra: `GCP_PROJECT_ID`, `POSTGRES_PASSWORD`,
 `PROVISIONING_MASTER_KEY`, `ACTIVE_RECORD_ENCRYPTION_*`×3
 (`db:encryption:init`; boot-critical [SEC.22] — verify-secrets гейтить) — SA-JSON
 `GCP_SA_KEY` більше НЕ потрібен: CI keyless через WIF, INF.22) → `terraform/posture.auto.tfvars`: `iap_admin_members`
-(твій e-mail) + [INF.21] `coap_daemon_image` = іммутабельний `sha-<commit>` →
+(твій e-mail) + [INF.21] `coap_daemon_image` = іммутабельний `sha-<7 hex>` (іншої форми валідація не пустить) →
 `terraform init && plan && apply` (⛔ **apply — ЗАВЖДИ локально твоїм ADC, не лише перший**:
 ⚖️ founder 2026-08-29 [INF.22] — джобу `terraform` знято з обох deploy-воркфлоу, бо CI-apply
 вимагав би видати deploy-SA чотири GCP-адмін-ролі, тобто god-credential проти самої мети
@@ -1315,7 +1315,7 @@ Puma dual-stack (PUMA-IPV6-1) — `kamal app exec -i "curl -sf -o /dev/null -w '
 ⏱️ [INF.22] Перший release-run **зависне ~10 хв PENDING ×2** (environment wait-timer,
 per-job: перед `verify-secrets` і перед `deploy`) — це НЕ зависання, НЕ скасовуй run;
 вікно = навмисний solo-approval-substitute ([`06_04 §1`](06_04_Secrets_Checklist)).
-`gh workflow run deploy-production.yml --ref <тег>` (реліз від release-please цього воркфлоу не запускає; тег — `v0.12.0` або новіший: у давніших немає джоби `posture`, яка не пускає деплой у зупинений стек) → повтор Фази 4 → `RAILS_ALLOWED_HOSTS=
+`gh workflow run deploy-production.yml --ref <тег>` (реліз від release-please цього воркфлоу не запускає; тег — НОВІШИЙ за `v0.12.0`: маніфест їде з тегом, а в `v0.12.0` production чекає на здоровий web ще 30 с (`deploy_timeout`, нижче в цій фазі); у давніших немає й джоби `posture`, яка не пускає деплой у зупинений стек) → повтор Фази 4 → `RAILS_ALLOWED_HOSTS=
 silkennet.app,canopy.silkennet.app,api.silkennet.com` у env.clear (S6.18 — ТРИ легітимні
 хости: app = Cloudflare-HTTPS, canopy = стейджинговий рендер того самого шляху,
 api = анкор-шлях). 🔴 **Канон-пара тут була ДВОМА хостами до 2026-08-31, і третій бракував

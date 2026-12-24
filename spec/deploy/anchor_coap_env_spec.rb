@@ -81,7 +81,7 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
   # [INF.21] Тег, якого в реєстрі немає, мовчить аж до `docker pull` на анкері, тобто після apply і reset. Тож валідація
   # пускає лише форму, яку дзеркало ставить на кожен образ, і сентинел дефолту.
   # 🔒 Стеля: судить регекс, а не реєстр — образ саме з цим sha міг і не збиратись.
-  it "refuses at plan time every image tag the mirror does not publish" do
+  it "refuses at plan time any image tag but the one the mirror puts on every build" do
     variable = REPO_ROOT.join("terraform/variables.tf").read[/^variable "coap_daemon_image" \{.*?^\}/m]
     pattern  = variable[/can\(regex\("([^"]+)"/, 1].to_s
     accepted = %w[sha-6677616 PIN_ME v0.12.0 0.12.0 latest sha-main].select { |tag| "ghcr.io/alexey-lukin/silken_net:#{tag}".match?(pattern) }
