@@ -3,6 +3,7 @@
 
 require "rails_helper"
 require "sidekiq/job_retry"
+require "sentry/test_helper"
 
 RSpec.describe EthereumAnchorConfirmationWorker, type: :worker do
   let(:anchor) { create(:ethereum_anchor, :sent) }
@@ -28,33 +29,63 @@ RSpec.describe EthereumAnchorConfirmationWorker, type: :worker do
       expect(described_class.sidekiq_retry_in_block.call(5, StandardError.new)).to eq(180)
     end
 
-    # Від першого поллу до останнього. Розклад складає сам Sidekiq: до кожної паузи він додає `rand(10 × номер повтору)`,
-    # тож «повторів × 180 с» — не горизонт. `share` — яку частку джитера взяти.
-    def horizon(share)
-      retrier = Sidekiq::JobRetry.new(Sidekiq.default_configuration)
-      allow(retrier).to receive(:rand) { |limit| limit * share }
-      job = described_class.get_sidekiq_options.merge("class" => described_class.name, "jid" => SecureRandom.hex(12), "args" => [ -1 ])
-      payload = Sidekiq.dump_json(job)
-      elapsed = 0
-
-      freeze_time do
-        loop do
-          expect { retrier.local(described_class.new, payload, "web3_low") { raise "ще зарано" } }.to raise_error(Sidekiq::JobRetry::Handled)
-          return elapsed unless (retried = Sidekiq::RetrySet.new.find_job(job["jid"]))
-
-          elapsed += retried.at - Time.current
-          payload = retried.value
-          retried.delete
-        end
-      end
-    ensure
-      [ Sidekiq::RetrySet, Sidekiq::DeadSet ].each { |set| set.new.clear }
-    end
-
     # «≈ 3 год» стоїть у каноні, алерті й у подані про стелю fee, а поріг свіпера мусить лишатись вищим за живий поллер.
     it "polls for about three hours, and never as long as the sweeper waits before it calls the poller dead" do
-      expect(horizon(0.5)).to be_within(15.minutes).of(3.hours)
-      expect(horizon(1)).to be < EthereumAnchor::STUCK_SENT_THRESHOLD
+      expect(attempts(jitter: 0.5).last.first).to be_within(15.minutes).of(3.hours)
+      expect(attempts(jitter: 1).last.first).to be < EthereumAnchor::STUCK_SENT_THRESHOLD
+    end
+  end
+
+  # Спроби поллера, що так і не дочекався: пари [секунда від першого поллу, тіло джоби]. Розклад складає сам Sidekiq: до
+  # кожної паузи він додає `rand(10 × номер повтору)`, тож «повторів × 180 с» — не горизонт. `jitter` — його частка.
+  def attempts(jitter: 0.5)
+    retrier = Sidekiq::JobRetry.new(Sidekiq.default_configuration)
+    allow(retrier).to receive(:rand) { |limit| limit * jitter }
+    described_class.perform_async(-1)
+    job = described_class.jobs.last
+    seen = [ [ 0, Sidekiq.dump_json(job) ] ]
+
+    freeze_time do
+      loop do
+        expect { retrier.local(described_class.new, seen.last.last, "web3_low") { raise "ще зарано" } }.to raise_error(Sidekiq::JobRetry::Handled)
+        return seen unless (retried = Sidekiq::RetrySet.new.find_job(job["jid"]))
+
+        seen << [ seen.last.first + (retried.at - Time.current), retried.value ]
+        retried.delete
+      end
+    end
+  ensure
+    [ Sidekiq::RetrySet, Sidekiq::DeadSet ].each { |set| set.new.clear }
+  end
+
+  # Чекання фіналізації — виняток, а Sentry бере кожен: здорова печатка (кілька блоків до включення й 64 згори, ≈ 15 хв)
+  # щотижня давала пʼять «помилок», невідрізненних від застряглої. Подію ловить тестовий ТРАНСПОРТ, шлях — справжній.
+  describe "what the wait costs in Sentry" do
+    include Sentry::TestHelper
+
+    before { setup_sentry_test }
+    after { teardown_sentry_test }
+
+    # Чому клієнта вертають руками — `coap_gate_spec`, той самий блок.
+    around do |example|
+      client = Sentry.get_current_client
+      example.run
+      Sentry.get_main_hub.bind_client(client)
+    end
+
+    def events_after(wait)
+      allow(mock_client).to receive(:eth_get_transaction_receipt).and_return({ "result" => nil })
+      attempts.take_while { |at, _job| at <= wait }.each do |_at, job|
+        described_class.new.perform(anchor.id)
+      rescue RuntimeError => e
+        Sentry::Sidekiq::ErrorHandler.new.call(e, { context: "Job raised exception", job: Sidekiq.load_json(job) }, Sidekiq.default_configuration)
+      end
+      sentry_events.size
+    end
+
+    it "keeps silent while a healthy seal finalizes, and speaks within the hour about one that does not" do
+      expect(events_after(15.minutes)).to eq(0)
+      expect(events_after(1.hour)).to be_positive
     end
   end
 
