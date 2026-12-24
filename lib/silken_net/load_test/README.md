@@ -94,7 +94,9 @@ bin/coap_load --arrival --trees 200 --lambda 5 --batches 300    # sustainable-λ
    чергою й забрали б частину стелі.
 4. **Kernel UDP counters** — на АНКЕРІ, де слухає демон: `nstat -az | grep -i Udp`,
    `RcvbufErrors`, до й після флуду; з іншої машини звіт гарнеса каже `null`. На самому анкері він
-   читає їх, бо loopback ховає NIC-ring-drop, а demon ковтає Redis-fail (PERF.1).
+   читає їх сам; loopback при цьому ховає NIC-ring-drop. ⚠️ Понад 100 датаграм/с з однієї адреси
+   анкер відкидає ще до слухача (`iptables`, `terraform/compute.tf`), і в цей лічильник вони не
+   йдуть: вищий `--rps` міряє його правило, а не інтейк.
 5. **DB-пули під час дренажу** — з job-процесу: `silkennet_db_pool_waiting` і
    `silkennet_db_pool_connections` по трьох базах (панелі Grafana «DB Pool»),
    сталий `waiting > 0` = насичення. Сам гарнес їх не друкує: дренажить інший процес.
