@@ -77,7 +77,12 @@
   подвійні серії з різними мітками. ⚠️ Залишок названо: canopy не може «не оголосити»
   успадкований accessory (deep_merge = keys-UNION), тож `kamal setup -d canopy` підняв би
   його — Фаза 3 свідомо каже `kamal deploy -d canopy` (той accessories не чіпає,
-  `boot_accessories: false`). Носій — `alloy_scrape_topology_spec` §«the ONE-Alloy invariant».
+  `boot_accessories: false`). 🔴 **Заборона чинна, поки машина ОДНА.** Розведуть слоти на дві — canopy
+  МУСИТЬ перевизначити `accessories.alloy` тим самим комітом, що перецілює базу: успадкований accessory
+  приносить і свій ХОСТ, а kamal бере замок на кожному хості маніфесту (`Cli::Base#ensure_run_directory`),
+  тож деплой canopy ходив би по SSH на production. І замінюють агента `reboot`-ом, не `boot`-ом: той
+  пропускає навіть ЗУПИНЕНИЙ контейнер (`docker ps -a`). Кроки — `06_01` Фаза 5, сторож —
+  `kamal_config_validity_spec` «two slots on two machines». Носій — `alloy_scrape_topology_spec` §«the ONE-Alloy invariant».
 9. 🔴 **`BOOT_CRITICAL` — це єдине місце, де порожній секрет стає ГУЧНИМ; ланцюг `secrets-common`
   + workflow-`env:` доводить лише, що ІМʼЯ резолвиться** [INF.4, 2026-08-31]. Виміряний
   інстанс — пара `TLS_ORIGIN_{CERT,KEY}_PEM`: `secrets-common` її оголошує, тож
@@ -189,10 +194,12 @@
   маніфестах → перший же запит крізь CF дав би **521/525**. ⚠️ **521 має й ДРУГУ причину, виміряну 2026-09-02, коли пара вже була заведена: анкер БЕЗ HAProxy** (startup-script помер на sysctl → whiptail → dpkg-interrupted; три ланки — `06_01` крок 10) — тож 521 читай спершу як «origin не існує», і лише потім як «сертифікат». ⊕ Рефлекс оцінки ЧУЖОГО числа (план CF, 2026-09-01): величина, чиї циркулюючі версії розходяться на три порядки («ліміти Free»: 100 ⊥ 100 000), є фольклором, а не виміром — присуд виносить ВІДСУТНІСТЬ механізму (WS-стелі як категорії в доках CF немає), а не порівняння з профілем. ✅ **Сертифікатну діру закрито 2026-08-31:**
   `proxy:` живий в обох, пара Origin CA стоїть у базовому маніфесті, canopy успадковує `ssl:`
   deep-merge-ом (вайлдкард `*.silkennet.app` покриває обидва слоти), обидва секрети заведено.
-  ⚠️ Час минулий тут несучий — механізм лишається чинним застереженням, стан ні. ⛔ **Let's Encrypt не лік і це структурно:** під
-  `Full (strict)` CF ходить на origin ЛИШЕ по HTTPS, тож HTTP-01 не доставляється; сірий
-  хмарник спрацює один раз, а поновлення тихо впаде через 90 днів — `ssl: true` лишається
-  шляхом TLS-fallback БЕЗ CF. ✅ Лік — **Cloudflare Origin CA** (15 років, `Full (strict)`
+  ⚠️ Час минулий тут несучий — механізм лишається чинним застереженням, стан ні. ⛔ **Let's Encrypt не лік:** видача й
+  поновлення раз на 90 днів ішли б крізь чужий проксі й ламались мовчки — `ssl: true` лишається
+  шляхом TLS-fallback БЕЗ CF. 🔴 **`Full (strict)` НЕ означає «CF ходить на origin лише по HTTPS»** —
+  так тут стояло до 2026-12-24, і це хибне: режим іде схемою запиту відвідувача, тож `http://` приходить
+  на :80 (виміряно: 522 від краю при зупиненому стеку; `Always Use HTTPS` вимкнено). Маршрут і фаєрвол
+  анкера рахуй на ОБИДВА порти. ✅ Лік — **Cloudflare Origin CA** (15 років, `Full (strict)`
   приймає за визначенням), один wildcard `silkennet.app` + `*.silkennet.app` на обидва слоти;
   kamal 2.12 бере пару як **імена kamal-секретів** у `proxy.ssl.{certificate_pem,private_key_pem}`,
   не шляхи. Ланцюг пари (`.kamal/secrets-common` + `env:` обох воркфлоу) записано над `proxy.ssl` у
@@ -228,7 +235,7 @@
   (`bin/forest_simulator` = емулятор Королеви, ключі з БД слоту) — з будь-якого контейнера canopy
   (web АБО job — роль жива з 2026-09-03) на `ingress_private_ip` через `SIMULATOR_COAP_URL`. → `06_01 §DEPLOY-DAY` Фаза 1/4 · 00_07 `INF.17`.
 18. 🔴 **`${VAR}` в `env.clear` = ПОРОЖНІЙ рядок у контейнері, не значення** [S2.4/DEPLOY-1 Ф4, виміряно на canopy 2026-09-02]. Kamal не інтерполює `env.clear` — він емітить `--env VAR="${VAR}"` усередині `docker run`, який виконує ЧЕРЕЗ SSH, тож розгортає ВІДДАЛЕНИЙ shell на хості, де змінної нема. Так `RELEASE_VERSION` приїжджав `""`, Sentry відкидав release на кожній події, а маніфест, обидва воркфлоу й канон казали «CI-set». Значення з shell, що деплоїть, іде лише ERB-ом (`<%= ENV[...] %>`); версію контейнера Kamal дає сам (`KAMAL_VERSION`, `KAMAL_CONTAINER_NAME`, `KAMAL_HOST`) — читай її, не обіцяй свою. Носій — `spec/deploy/kamal_config_validity_spec.rb` («жодного `${` в env.clear»). ⊕ Той самий рід, що present-but-empty вище: `.presence` на читачі обовʼязковий, бо порожнє «є» істинне.
-19. 🔴 **`egress-policy: block` живе ЛИШЕ на трьох джобах `deploy.yml`, і allowlist там ВИМІРЯНА, не написана** [OPS.36, 2026-09-02]: StepSecurity дає рекомендовану політику per-job із baseline реальних прогонів (сторінка insights прогону → Recommendations), і саме вона стоїть у воркфлоу з поясненням кожного імені. Новий endpoint валить крок ГУЧНО — лік = рядок в allowlist, ніколи відкат в `audit`. Production фліпає після ВЛАСНОГО першого деплою (правило INF.10). ⚠️ Агент harden-runner уміє не дописати baseline (`TimeoutError` до `agent.api.stepsecurity.io`) — «Insights not generated» на сторінці прогону означає рівно це, не «ще рахує». → `06_07 §1a`.
+19. 🔴 **`egress-policy: block` живе ЛИШЕ на трьох джобах `deploy.yml`, і allowlist там ВИМІРЯНА, не написана** [OPS.36, 2026-09-02]: StepSecurity дає рекомендовану політику per-job із baseline реальних прогонів (сторінка insights прогону → Recommendations), і саме вона стоїть у воркфлоу з поясненням кожного імені. Новий endpoint валить крок ГУЧНО — лік = рядок в allowlist, ніколи відкат в `audit`. Production фліпає після ВЛАСНОГО першого деплою (правило INF.10). ⚠️ Агент harden-runner уміє не дописати baseline (`TimeoutError` до `agent.api.stepsecurity.io`) — «Insights not generated» на сторінці прогону означає рівно це, не «ще рахує». ⊕ 2026-12-24: одне імʼя не з baseline, а з виміру редиректу — `release-assets.githubusercontent.com`: Ruby у джобі рівно з `.ruby-version`, а образ раннера тримає лише останній патч серії. → `06_07 §1a`.
 20. **Секрети One-Home: канонічний дім — `config/deploy.yml env.secret`; повний
   інвентар + checklist — `06_04`.** CI-гейт `verify-secrets`. ⚠️ **Але «env.secret» — не весь
   ланцюг:** kamal-секретами є й `registry.password`, `proxy.ssl.{certificate_pem,private_key_pem}`,
@@ -293,7 +300,7 @@
   глобальний `env.secret` успадковують УСІ ролі (включно з `coap`), тож набір живе ЛИШЕ в
   `servers.job.env.secret`, ніколи в глобальному блоці (`scripts/deploy_secret_scan.rb`
   інваріант B). legacy `ORACLE_PRIVATE_KEY` **RETIRED** (guard-tripwire). Web/coap keyless
-  (⊕ з W1 гард не вимагає ключа й від job — ключ якоря RUNTIME: читає його лише власний воркер, гард судить формат, коли ключ є; доти — `signer_process: Sidekiq.server?` — ⚠️ **це вірно про КЛЮЧІ й хибно як узагальнення
+  (⊕ з W1 гард не вимагає ключа й від job: відсутній пропускає, присутній судить за форматом. 🔴 Але в Kamal-контейнері імʼя з `env.secret` відсутнім НЕ буває — незадане доїжджає порожнім, і порожнє гард відкидає, — тож у `verify-secrets` ключ якоря boot-critical з 2026-12-24 (`06_04 §1.4`). «Lazy» перевіряй на `""`, не на `nil`; носій — `web3_env_loudness_spec`, і судить він лише цей гард; доти — `signer_process: Sidekiq.server?` — ⚠️ **це вірно про КЛЮЧІ й хибно як узагальнення
   з 2026-09-01:** гард тепер рахує ТРИ процес-класи, і presence **АДРЕС** скоуплена пер-змінною
   (`web:` у `SILENT_ADDRESS_ENVS`), тож web-контейнер вимагає `web: true`-членів `SILENT_ADDRESS_ENVS` (`SILENT_RPC_ENVS` знято зрізом W1).
   Дім — [`04_02 §Web3NetworkGuard`](../../../docs/04_02_Business_Logic_and_Services.md)).
