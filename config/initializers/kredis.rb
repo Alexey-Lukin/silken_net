@@ -21,7 +21,7 @@
 # 🔴 The second axis is the one that bites silently: `Kredis.clear_all` branches
 # on this value. With no namespace the gem calls `FLUSHDB`; with one it deletes
 # only `<namespace>:*`. On a shared keyspace an unnamespaced `clear_all` would
-# wipe the Sidekiq queues and the Rack::Attack counters along with our locks.
+# wipe the Sidekiq queues and the Rack::Attack counters along with our nonces.
 # ⛔ Do not "simplify" this away because the keys look readable without it.
 #
 # Sidekiq deliberately gets NO namespace: it cannot have one (Sidekiq 7+ raises

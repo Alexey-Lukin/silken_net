@@ -26,7 +26,7 @@
 #
 #   bin/rails gaia:lint_tokens                          # the HARD default — see
 #                                                       # `default_scopes` below
-#   LINT_SCOPE=app/views/components/wallets/ \
+#   LINT_SCOPE=app/views/components/clusters/ \
 #     bin/rails gaia:lint_tokens                        # any subtree, on demand
 #
 # ⚠️ The default is a LIST since 2026-08-19 (UI.1) and its members live in
@@ -122,7 +122,7 @@
 require "pathname"
 
 namespace :gaia do
-  desc "Find raw Tailwind colour utilities in shared Phlex primitives (compliance check)"
+  desc "Find raw Tailwind colour utilities in the Phlex view layer (compliance check)"
   task :lint_tokens do
     # [UI.1] Стара назва (`COMPONENTS=`) відмовляє ГУЧНО, а не ігнорується.
     # Мовчазний скип був би найгіршим із можливих виходів: дефолт — існуючий
@@ -131,7 +131,7 @@ namespace :gaia do
     # зелений вердикт про НЕ ТУ множину.
     if ENV["COMPONENTS"]
       abort "✗ gaia:lint_tokens — `COMPONENTS=` перейменовано на `LINT_SCOPE=`. " \
-            "Стара назва брехала: дефолт — `shared/` плюс поіменні чисті домени, а не `components/` цілком."
+            "Стара назва брехала: дефолт — `shared/`, `layouts/` і домени `components/`, а не самі `components/`."
     end
 
     # [UI.1] Дефолт — СПИСОК, бо ratchet доменний: каталог заходить сюди в мить,
@@ -309,7 +309,7 @@ namespace :gaia do
     # closing. Same shape as the `expect(scanned_files.size).to be > N` floor every
     # spec/quality gate carries.
     if scanned.zero?
-      abort "✗ gaia:lint_tokens — НУЛЬ файлів прочитано (scope: #{ENV['LINT_SCOPE'] || 'app/views/shared/'}). " \
+      abort "✗ gaia:lint_tokens — НУЛЬ файлів прочитано (scope: #{ENV['LINT_SCOPE'] || 'дефолтний перелік'}). " \
             "Вердикту немає: перевірка не бігла. LINT_SCOPE= бере ОДИН шлях."
     end
 

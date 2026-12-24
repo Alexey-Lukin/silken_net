@@ -87,7 +87,8 @@ module Hil
         vcap_range:     (3500..4400)
       },
       stress: {
-        # Slow EBFC charging + low vcap → β collapses, Z dips below z_min.
+        # Cold crown, long gap between wake-ups. Nothing here pulls Z below z_min by
+        # itself — `#synthesize` forces the band.
         temp_range:     (-10..5),
         delta_t_range:  (110..180),
         vcap_range:     (2800..3200)

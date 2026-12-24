@@ -279,7 +279,7 @@ module DocsLinter
 
   # [ARCH.11] REJECTED VOCABULARY — `bio_potential` as a ROUTING metric (HARD).
   # The ADR rejected it on a MECHANISM, not on taste: routing traffic through the
-  # healthiest tree loads it with ~90% of relaying → drains its ionistor → it fails to
+  # healthiest tree loads it with ~90% of relaying → drains its cell → it fails to
   # send its OWN telemetry → it GOES SILENT → and silence is the tree's ONLY energy
   # channel, so `Tree.silent` reads a HEALTHY tree as dead.
   # ⛔ Do NOT restore the link "its Z-attractor falls → classifies a healthy tree as

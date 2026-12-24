@@ -1,29 +1,30 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Kredis Redis configuration — used for distributed locks (Web3 nonce management).
+# Kredis Redis configuration — one-time codes against replay (M2M login, QATT envelopes).
 #
 # 🔴 ONE LOGICAL DATABASE. This file used to derive `/1` from REDIS_URL, on the
 # assumption that numbered Redis databases isolate Kredis from the Sidekiq
 # queues. Upstash — our managed Redis — exposes exactly one: `SELECT 1` answers
 # `ERR Only 0th database is supported!` (measured against our own instance
-# 2026-08-30). The derive did not degrade there, it RAISED: every Kredis call is
-# a money-path lock or an anti-replay nonce, so the whole /ready probe 503'd.
+# 2026-08-30). The derive did not degrade there, it RAISED, so the whole /ready
+# probe 503'd.
 #
 # What replaced the isolation: a key namespace (`config/initializers/kredis.rb`
 # sets `Kredis.global_namespace`), which also stops `Kredis.clear_all` from
 # FLUSHDB-ing the shared keyspace. Read that file before touching this one.
 #
 # ⚠️ The ORIGINAL ground for separating them stands and is NOT solved by a
-# prefix: a telemetry queue flood can still evict Web3 nonce locks under an
-# eviction policy, which is exactly the EVM nonce-collision / double-spend risk
-# the split was built for. A prefix separates NAMES, never memory pressure. Two
-# live mitigations: the canopy database runs with eviction OFF (verified in the console
+# prefix: a telemetry queue flood can still evict a replay nonce under an eviction
+# policy, and an evicted nonce lets a captured M2M login in a second time (a replayed
+# QATT envelope is still refused by the `qatt_envelopes` table).
+# A prefix separates NAMES, never memory pressure. Two live mitigations: the canopy
+# database runs with eviction OFF (verified in the console
 # 2026-09-01; the production database does not exist yet — the check belongs to its
 # CREATION, one instance at a time, never one sweep) (🔴 and NOTHING
 # VERIFIES THAT — the property is load-bearing and held by a vendor-console dropdown alone:
 # Upstash sits outside terraform, `terraform.tfvars.example` only mentions it in a comment,
 # no runtime probe reads it, no gate asserts it. So a policy change made in the console, or a
-# database recreated with defaults, silently reopens the exact nonce-collision the split was
-# built for — and the first symptom would be a double-spend, not a red build. Named here
+# database recreated with defaults, silently reopens exactly that — and the first symptom
+# would be an accepted replay, not a red build. Named here
 # because this file is where the reader stands; a detector would need Upstash's API and is
 # not built [INF.22]), and
 # `KREDIS_REDIS_URL` below still points Kredis at a SEPARATE instance whenever

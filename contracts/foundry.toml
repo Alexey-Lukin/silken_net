@@ -6,7 +6,7 @@ out = "out"
 libs = ["node_modules"]
 solc_version = "0.8.38"
 evm_version = "cancun"
-optimizer = true   # stays ON — disabling it makes OZ's P256.sol fail to compile (stack too deep)
+optimizer = true   # stays ON — .gas-snapshot and the anchor's gas limit were measured with it
 optimizer_runs = 200
 via_ir = false
 # forge ≥ 1.8.0 runs each top-level call as its own tx by default (isolate). Kept OFF so

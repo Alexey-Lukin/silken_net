@@ -94,7 +94,7 @@ class DashboardLayout < ApplicationComponent
       # Turbo page-refresh = morph, а не reload. Це умова, за якої
       # `broadcast_refresh_to` придатний як транспорт живих оновлень:
       # інакше сторінка кластера перезавантажувалась би цілком і скидала
-      # скрол на кожну тривогу (тротл — 5 с). ⚠️ `data-turbo-permanent` для
+      # скрол на кожну тривогу. ⚠️ `data-turbo-permanent` для
       # клієнтського стану тут НЕ вживається: на Leaflet-полотні його пробували
       # й зняли (`dashboard/map.rb` — атрибут спрацьовує на БУДЬ-якому Turbo-
       # рендері, не лише morph, і зносить серверний контент, вкладений усередину
@@ -254,10 +254,6 @@ class DashboardLayout < ApplicationComponent
   # самий компонент без атрибута й лишався свіжим — саме ця розбіжність між
   # viewport'ами й довела, що атрибут тут успадкований, а не обраний (єдиний
   # коментар був «so it survives navigations»).
-  #
-  # ⚠️ Що це НЕ лікує: бейдж кешується на 1 хвилину (`ews_alert_count_cached`) при
-  # тротлі броадкасту 5 с, тож «живим» він від цього не став — звʼязуюче обмеження
-  # тепер TTL кешу, і це окремий пункт `00_07` UI.11.
   def render_desktop_sidebar
     div(class: "hidden md:block", id: "sidebar-navigation") do
       render Navigation::Sidebar.new(

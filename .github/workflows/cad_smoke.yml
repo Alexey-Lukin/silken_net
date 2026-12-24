@@ -10,9 +10,10 @@ permissions:
 # Two gates split by whether they need a render:
 #   • logic  (ubuntu) — the whole xUnit suite is PicoGK-runtime-free (CEM parse, gyroid/mate SDF math,
 #     connectivity flood-fill — no Library.Go / display). Cheap + fast → the HARD regression gate.
-#   • render (macos) — Library.Go voxelisation needs a display; first-party PicoGK = macOS/Win64. Builds
-#     the golden metrics for every CEM (verify exit-code = gate) + publishes metrics/SBOM artifacts.
-# Local-verify (`dotnet run -- verify`) stays the PRIMARY developer gate; CI mirrors it.
+#   • render (macos) — Library.Go voxelisation needs a display; first-party PicoGK = macOS/Win64. The
+#     BUILD is the gate here: `verify` is best-effort (no window server → SIGSEGV) and covers only the
+#     CEMs its loop lists. Publishes metrics/SBOM artifacts.
+# Local-verify (`dotnet run -- verify`) stays the PRIMARY developer gate.
 # Home of that policy: tools/cad/README.md (NOT 00_07 HW.1 — that item is the anchor
 # CAD-to-factory route and carries no statement about which gate is primary).
 #   • schematic (ubuntu) — the Soldier's schematic written by code (HW.56, tools/pcb/soldier_schematic):

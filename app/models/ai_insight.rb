@@ -28,9 +28,10 @@ class AiInsight < ApplicationRecord
   # --- ТИПИ ІНСАЙТІВ (Ретроспектива та Прогноз) ---
   enum :insight_type, {
     daily_health_summary: 0,  # [РЕАЛЬНІСТЬ]: Вчорашній звіт (база для D-MRV)
+    # Прогнозів застосунок не пише: `InsightGeneratorService` створює лише `daily_health_summary`.
     drought_probability: 1,   # [ПРОГНОЗ]: Ймовірність посухи
-    carbon_yield_forecast: 2, # [ПРОГНОЗ]: Емісія токенів
-    biodiversity_trend: 3     # [ПРОГНОЗ]: Стабільність Атрактора Лоренца
+    carbon_yield_forecast: 2, # [ПРОГНОЗ]: Емісія токена, знятого зрізом W1
+    biodiversity_trend: 3     # [ПРОГНОЗ]: Тренд фауни за звуком (`03_03 §10.5`)
   }
 
   # [I18N.1] Людська назва РОДУ інсайту — дзеркало `User::ROLE_LABEL_SCOPE`.

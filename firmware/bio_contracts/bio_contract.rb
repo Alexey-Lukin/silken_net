@@ -103,9 +103,9 @@ module SilkenNet
 
     # Sole evaluation entry-point. Returns [payload_byte, x, y, z] —
     # C-side persists the trajectory tail back to RTC DR16-DR18.
-    # [FW.8] z_min/z_max — смуга, ЧИННА на пристрої: C-міст передає глобалки,
-    # які міняє лише парсер 0x9A і boot-restore з Flash-KV — обидва під
-    # FW8_PARSER_ENABLED, тож у бойовій збірці тут завжди дефолти нижче.
+    # z_min/z_max — смуга, ЧИННА на пристрої: C-міст передає заводські константи,
+    # рівні дефолтам нижче, а іншої смуги Солдат не приймає й не тримає — видачу
+    # 0x9A знято [FW.66].
     def self.evaluate_and_pack(x_prev, y_prev, z_prev, temp, acoustic, delta_t_s = Attractor::BASELINE_DELTA_T_S, vcap_mv = Attractor::NOMINAL_VCAP_MV, z_min = CRITICAL_Z_MIN, z_max = CRITICAL_Z_MAX)
       _ = vcap_mv  # [E.63] vcap прибрано з винагороди (FW.50 raw-ADC); reserved
       z_val, x_final, y_final, z_final = Attractor.calculate_z_axis(x_prev, y_prev, z_prev, temp, acoustic)

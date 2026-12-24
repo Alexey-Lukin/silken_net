@@ -14,8 +14,13 @@ class StatusBadgePreview < Lookbook::Preview
   # із моделлю.
 
   # @label Interactive
-  # @param status select { choices: [pending, processing, sent, confirmed, failed, issued, acknowledged, active, resolved, ignored, triggered, paid, expired, draft, fulfilled, cancelled, idle, updating, maintenance, faulty, dormant, removed, deceased, offline, maintenance_needed] }
+  # @param status select :status_names
   def interactive(status: "pending")
     render Views::Shared::UI::StatusBadge.new(status: status)
   end
+
+  private
+
+  # Перелік — з реєстру: рукописний показував стани, яких у ньому немає, і не знав `manual_review`.
+  def status_names = Views::Shared::UI::StatusBadge::STYLES.keys
 end

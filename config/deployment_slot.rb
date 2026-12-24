@@ -5,8 +5,8 @@
 # 🎰 DEPLOYMENT SLOT — "which deploy am I", NOT "which Rails env am I"
 # =============================================================================
 # [INF.27] Both slots run `RAILS_ENV=production`, and canopy does so ON PURPOSE:
-# it wants the hardened runtime (`WEB3_STRICT_MODE`, fail-closed guards, no
-# stubs). So `Rails.env` cannot answer "which deploy is this" — it answers
+# it wants the hardened runtime (`WEB3_STRICT_MODE`, fail-closed guards).
+# So `Rails.env` cannot answer "which deploy is this" — it answers
 # "production" on both — and every surface that NAMES, NAMESPACES or TAGS a
 # shared external resource with `Rails.env` stamps the same string twice.
 #
