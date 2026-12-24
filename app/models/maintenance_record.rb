@@ -91,7 +91,7 @@ class MaintenanceRecord < ApplicationRecord
     self.class.action_type_label(action_type)
   end
 
-  # Імена людей запису — автора, редакторів, засвідчувача — для екранів власника заліза (`User#name_for`).
+  # Імена автора й редакторів запису — для екранів власника заліза (`User#name_for`).
   def name_of(person) = person&.name_for(maintainable&.cluster&.organization_id)
   def technician_name = name_of(user)
 

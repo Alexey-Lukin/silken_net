@@ -155,7 +155,9 @@ module Maintenance
       # була б мертвим кодом із виглядом обачності (її й спіймала гілкова
       # підлога покриття). Якщо інваріант колись зламають, чесніше впасти
       # гучно, ніж намалювати правдоподібний напівряд.
-      label = "#{person_name(@record.attestor)} — #{site_moment(@record.attested_at)}"
+      # `full_name`, не `name_of`: під незворотним підписом мусить стояти людина, хай і поштою, а не «Невідомий»
+      # (`00_07` SEC.36).
+      label = "#{@record.attestor.full_name} — #{site_moment(@record.attested_at)}"
       return label unless @record.attested_outside_owner_organization?
 
       # [E.20] Ратифікована незалежність — акаунт У організації власника плюс

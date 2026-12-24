@@ -1685,17 +1685,15 @@ end
         expect(response.parsed_body["edited_by"].map { |u| u["full_name"] }).to eq([ admin.full_name ])
       end
 
-      it "never prints the address of a nameless editor or attestor from another organization" do
+      it "never prints the address of a nameless editor from another organization" do
         outsider = create(:user, :super_admin, organization: other_organization, first_name: nil, last_name: nil)
-        record.update_columns(edited_by_ids: [ outsider.id ], attested_by_id: outsider.id, attested_at: Time.current)
+        record.update_columns(edited_by_ids: [ outsider.id ])
 
         get "/maintenance_records/#{record.id}", headers: auditor_headers.merge("Accept" => "text/html")
-        page = Nokogiri::HTML5(response.body)
-        people = %w[edited_by attested].map do |row|
-          page.at_xpath("//span[starts-with(., '#{I18n.t("maintenance.show.metadata.#{row}")}')]/following-sibling::span").text
-        end
+        label = I18n.t("maintenance.show.metadata.edited_by")
 
-        expect(people).to match([ "Unknown", start_with("Unknown — ") ])
+        expect(Nokogiri::HTML5(response.body).at_xpath("//span[starts-with(., '#{label}')]/following-sibling::span").text).to eq("Unknown")
+        expect(response.body).not_to include(outsider.email_address)
       end
 
       it "tells the editor why the attest button is gone, and warns before the edit" do
