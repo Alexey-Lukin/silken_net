@@ -3724,6 +3724,11 @@ CHECKS += [
      lambda d: d["energy"]["hall_read_vstor_uJ"], 0.0),
     ("dendrometer read share of E_CYCLE → 114", SUMMARY, rf"\*\*{N} %\*\* of E_CYCLE", DEN,
      lambda d: d["energy"]["hall_read_share_of_E_cycle_pct"], 0.0),
+    *[(f"dendrometer 2 mm encoder read, {what} {k} → 114", SUMMARY, rf"at its power-up would cost {rx}", DEN, lambda d, f=f, k=k: d["energy"][f][k], 0.0)
+      for what, f, k, rx in (
+        ("mJ", "encoder_2mm_read_vstor_mJ", "typ", rf"{N}–[\d.]+ mJ"), ("mJ", "encoder_2mm_read_vstor_mJ", "max", rf"[\d.]+–{N} mJ"),
+        ("% of E_CYCLE", "encoder_2mm_share_of_E_cycle_pct", "typ", rf"[\d.–]+ mJ \({N}–[\d.]+ %\)"),
+        ("% of E_CYCLE", "encoder_2mm_share_of_E_cycle_pct", "max", rf"[\d.–]+ mJ \([\d.]+–{N} %\)"))],
     ("dendrometer flange top to dome top, fast rate → 114", SUMMARY, rf"to the dome's top in \*\*{N}–[\d.]+ years\*\*", DEN,
      lambda d: d["travel"]["outer_bark_flange_top_to_dome_top_yr_fast_slow"][0], 0.0),
     ("dendrometer flange top to dome top, slow rate → 114", SUMMARY, rf"to the dome's top in \*\*[\d.]+–{N} years\*\*", DEN,

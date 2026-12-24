@@ -3584,6 +3584,15 @@ def _den_factors(d, fam, corner):
             "cold": 1 + a * (d["sensor_table"]["branch_binds_at_C"]["cold"] - c["t_ref_need_C"])}
 
 
+def _den_read_j(inp, i_a, t_s):
+    """What a read costs VSTOR: the part's current beside the core's, for the read's time, through the buck — off the cache's inputs."""
+    return (i_a + inp["core_run_A"]) * inp["v_out"] * t_s / inp["eta_buck_active"]
+
+
+def _den_hall_j(inp, row, n):
+    return _den_read_j(inp, row["i_active_A"], n * (row["t_conv_one_ch_s"] + row["t_add_ch_s"]) + sum(row["t_wake_s"]))
+
+
 def _den_lane(d, row, pair, with_mismatch=True):
     """The pair's guaranteed offset and mismatch drift per kelvin, per branch, off the row's raw datasheet fields."""
     b = "x" if pair == "x_y" else "z"
@@ -4272,8 +4281,7 @@ def test_dendrometer_limits_print_the_read_they_ask_for():
     def one_read(row, pair, p, field_t, got, what):
         noise = p / (2 * math.pi) * max(row["noise_T"][ax] for ax in ("x", "x" if pair == "x_y" else "z")) / field_t * 1e3
         n = max(1, math.ceil((noise / inp["noise_target_um"]) ** 2))
-        joules = (row["i_active_A"] + inp["core_run_A"]) * inp["v_out"] * (n * (row["t_conv_one_ch_s"] + row["t_add_ch_s"]) + sum(row["t_wake_s"])) / inp["eta_buck_active"]
-        share = 100 * joules / inp["e_cycle_J"]
+        share = 100 * _den_hall_j(inp, row, n) / inp["e_cycle_J"]
         assert got, f"{what}: {field_t * 1e3:.2f} mT on the sensor, {noise:.1f} µm in one read, {n} reads and {share:.0f} % of E_CYCLE for 1 µm — called held without a word"
         assert (got["field_mT"], got["one_read_noise_um"], got["read_share_of_E_cycle_pct"]) == pytest.approx((field_t * 1e3, noise, share), rel=1e-9), what
         assert got["samples_for_1um"] == n, what
@@ -4311,21 +4319,35 @@ def test_dendrometer_limits_print_the_read_they_ask_for():
 
 
 def test_dendrometer_energy_control_stands_on_the_reads_own_buck():
-    """114's control (5) promises to catch «a buck applied the wrong way», so the efficiency must enter in ONE place, and the
-    control must go through it: with that division turned into a multiplication the script has to stop at control (5).
+    """114's control (5) promises to catch «a buck applied the wrong way» because every read goes through the function it judges.
+    So the efficiency is named three times — the import, the division in `vstor_j`, the input's record — the control stops when
+    that division is a multiplication, and every read the cache prices, the encoder's too, is the closed form of its inputs.
 
-    CAN catch: a read priced past the shared function · a control that divides by η on its own. CANNOT catch: a wrong η or a
-    wrong sensor current.
+    CAN catch: a read priced past the shared function, with the efficiency on the wrong side or left out · a control that divides
+    by η on its own. CANNOT catch: a wrong η or a wrong current or timing row.
     """
     import types
     path = REPO / "tools/in_silico/scripts/114_dendrometer_support_budget.py"
     src = path.read_text()
-    assert src.count("/ ETA_BUCK_ACTIVE") == 1, "the buck enters in more than one place — control (5) judges only its own"
+    assert src.count("ETA_BUCK_ACTIVE") == 3 and src.count("/ ETA_BUCK_ACTIVE") == 1, \
+        "the buck's efficiency enters somewhere besides `vstor_j` — control (5) does not judge that read"
     flipped = types.ModuleType("s114_flipped")
     flipped.__file__ = str(path)
     exec(compile(src.replace("/ ETA_BUCK_ACTIVE", "* ETA_BUCK_ACTIVE"), str(path), "exec"), flipped.__dict__)
     with pytest.raises(AssertionError):
         flipped.control_energy()
+    d = json.loads((CACHE / "mechanical/dendrometer_support_budget.json").read_text())
+    inp, e, enc = d["inputs"], d["energy"], d["inputs"]["encoder_2mm"]
+    base, old = inp["sensors"][inp["base_sensor"]], e["convention_to_2026_11_15"]
+    priced = [(e["hall_read_vstor_uJ"] * 1e-6, _den_hall_j(inp, base, e["samples_verdict_lane"]), 5e-8, "the base row"),
+              (old["hall_read_vstor_uJ"] * 1e-6, _den_hall_j(inp, base, old["samples_worst_lane"]), 5e-8, "the old convention")]
+    priced += [(e["encoder_2mm_read_vstor_mJ"][k] * 1e-3, _den_read_j(inp, i, enc["t_power_up_s"]), 5e-7, f"the encoder, {k}") for k, i in enc["i_supply_A"].items()]
+    priced += [(e["encoder_2mm_share_of_E_cycle_pct"][k] / 100 * inp["e_cycle_J"], _den_read_j(inp, i, enc["t_power_up_s"]), 5e-5 * inp["e_cycle_J"], f"the encoder's share, {k}")
+               for k, i in enc["i_supply_A"].items()]
+    priced += [(pr["read"]["vstor_uJ"] * 1e-6, _den_hall_j(inp, inp["sensors"][n], pr["read"]["samples"]), 5e-8, f"{n} {q}")
+               for n, r in d["sensor_table"]["rows"].items() for q, pr in r["pairs"].items()]
+    for got, want, rounding, what in priced:
+        assert got == pytest.approx(want, abs=rounding * 1.001), what
 
 
 def test_dendrometer_travel_carries_the_install_tilt():
