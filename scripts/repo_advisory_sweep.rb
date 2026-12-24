@@ -31,7 +31,7 @@
 # із власним оператором («>= 3.2.0» — парсити число, не поле) · вільний текст у діапазоні (не
 # «поза діапазоном», а «не розібрано») · платформний суфікс версії в локу · кома як «АБО»: перелік
 # точних версій, кілька верхніх меж чи кілька виправлених — по одній на гілку випуску. І форми
-# рядка пакета: екосистема порожня чи «gem», імʼя з великої літери чи порожнє.
+# рядка пакета: екосистема порожня чи «gem», імʼя з великої літери, порожнє чи невідоме локу.
 #
 #   ruby scripts/repo_advisory_sweep.rb                 # чинний Gemfile.lock
 #   ruby scripts/repo_advisory_sweep.rb <lock>          # будь-який лок (кеш відповідей — у tmp)
@@ -104,13 +104,16 @@ def in_range?(version, range, patched)
   v >= fixed.max ? false : :unparsed
 end
 
-# Екосистему й імʼя пакета мейнтейнер пише від руки (порожньо, «gem», «Rack»), тож рядок відкидає
-# лише НАЗВАНЕ чуже: невпізнане написання мусить дійти до розбору, а не зникнути зі звіту.
+# Екосистему й імʼя пакета мейнтейнер пише від руки (порожньо, «gem», «Rack», «com-protobuf»), тож
+# рядок відкидає лише НАЗВАНЕ чуже — інша екосистема чи інший гем того самого лока: невпізнане
+# написання мусить дійти до розбору, а не зникнути зі звіту.
 FOREIGN_ECOSYSTEMS = %w[actions c++ composer erlang go maven npm nuget pecl pip pub rust swift].freeze
 
-def about_gem?(package, gem)
+def about_gem?(package, gem, locked)
+  return false if FOREIGN_ECOSYSTEMS.include?(package["ecosystem"].to_s.downcase)
+
   name = package["name"].to_s
-  !FOREIGN_ECOSYSTEMS.include?(package["ecosystem"].to_s.downcase) && (name.empty? || name.casecmp?(gem))
+  name.casecmp?(gem) || locked.none? { |other| name.casecmp?(other) }
 end
 
 def cached(key)
@@ -183,12 +186,13 @@ def sweep(lock_text)
       next if adv["state"] && adv["state"] != "published"
 
       Array(adv["vulnerabilities"]).each do |vul|
-        next unless about_gem?(vul["package"] || {}, gem)
+        next unless about_gem?(vul["package"] || {}, gem, specs.keys)
 
         verdict = in_range?(version, vul["vulnerable_version_range"], vul["patched_versions"])
         next unless verdict
 
-        hits << { gem:, version:, ghsa: adv["ghsa_id"], severity: adv["severity"], unparsed: verdict == :unparsed,
+        hits << { gem:, version:, package: vul.dig("package", "name").to_s,
+                  ghsa: adv["ghsa_id"], severity: adv["severity"], unparsed: verdict == :unparsed,
                   range: vul["vulnerable_version_range"], patched: vul["patched_versions"],
                   published: adv["published_at"].to_s[0, 10], summary: adv["summary"].to_s[0, 90] }
       end
@@ -213,7 +217,8 @@ def report(label, lock_text)
       "НЕ ПЕРЕВІРЕНО — запит до глобальної бази впав"
     end
     db = "ДІАПАЗОН НЕ РОЗІБРАНО — читай очима · #{db}" if h[:unparsed]
-    puts "  #{h[:gem]} #{h[:version]} · #{h[:ghsa]} (#{h[:severity]}) · #{h[:range]} → #{h[:patched]} · #{h[:published]} · #{db}"
+    typed = " (у рядку — «#{h[:package]}»)" unless h[:package].casecmp?(h[:gem])
+    puts "  #{h[:gem]} #{h[:version]}#{typed} · #{h[:ghsa]} (#{h[:severity]}) · #{h[:range]} → #{h[:patched]} · #{h[:published]} · #{db}"
     puts "    #{h[:summary]}"
   end
   return hits if failed.empty? && unknown.empty? && endpoint_ok
@@ -249,10 +254,12 @@ def selftest!
       [ true, :unparsed, false ],
     "рядок пакета, писаний від руки, — наш" =>
       [ [ "", "activestorage" ], [ "gem", "Rack" ], [ "rubygems", "" ], [ "rubygems", "puma" ] ].zip(%w[activestorage rack rexml puma])
-        .all? { |(eco, name), gem| about_gem?({ "ecosystem" => eco, "name" => name }, gem) },
-    "чужа екосистема чи інший гем того самого репо — ні" =>
-      [ [ "npm", "trix" ], [ "npm", "" ], [ "rubygems", "actionview" ] ]
-        .none? { |eco, name| about_gem?({ "ecosystem" => eco, "name" => name }, "trix") },
+        .all? { |(eco, name), gem| about_gem?({ "ecosystem" => eco, "name" => name }, gem, [ gem ]) },
+    "імʼя, якого немає в жодного гема лока, — для очей (google-protobuf)" =>
+      about_gem?({ "ecosystem" => "rubygems", "name" => "com-protobuf" }, "google-protobuf", %w[google-protobuf rack]),
+    "чужа екосистема чи інший гем лока — ні" =>
+      [ [ "npm", "trix" ], [ "npm", "" ], [ "rubygems", "ActionView" ] ]
+        .none? { |eco, name| about_gem?({ "ecosystem" => eco, "name" => name }, "trix", %w[trix actionview]) },
     "переїхале репо — кандидат github.io (sidekiq-scheduler, 12-13)" =>
       repo_candidates(%w[https://github.com/moove-it/sidekiq-scheduler https://sidekiq-scheduler.github.io/sidekiq-scheduler/]) ==
       %w[moove-it/sidekiq-scheduler sidekiq-scheduler/sidekiq-scheduler]
