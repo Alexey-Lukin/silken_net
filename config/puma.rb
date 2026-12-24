@@ -29,7 +29,7 @@
 # 1. Threads — per-worker thread pool
 # ---------------------------------------------------------------------------
 # Each Puma worker runs this many threads. Threads share the GVL but improve
-# throughput during IO waits (database queries, Web3 RPC calls, Redis).
+# throughput during IO waits (database queries, Redis).
 # Keep low (3–5) to limit GVL contention and per-process connection usage.
 #
 # The database.yml pool size must be >= this value. See database.yml for the
@@ -107,42 +107,20 @@ workers ENV.fetch("WEB_CONCURRENCY", default_workers)
 preload_app!
 
 # ---------------------------------------------------------------------------
-# 4. Worker timeout — Web3 RPC stall protection
+# 4. Worker timeout — a watchdog for a hung PROCESS, not a request timeout
 # ---------------------------------------------------------------------------
-# If a worker doesn't respond to the master's heartbeat within this many
-# seconds, the master kills it with SIGKILL and spawns a replacement.
-#
-# Web3 RPC calls (Alchemy, Infura, Polygon) can hang indefinitely when a
-# node is overloaded or the network partitions. 60s is generous enough for
-# legitimate long-running requests (telemetry batch inserts, AI Lorenz
-# analysis) but ruthlessly kills truly stuck workers.
-#
-# Thruster buffers slow clients upstream, so Puma workers never block on
-# client socket reads — this timeout targets purely server-side execution.
+# A worker checks in with the master from its own thread; one that stays silent for
+# this many seconds gets SIGKILL and is replaced. A slow request does not trip it —
+# the check-in thread keeps running — so a limit on an outgoing call belongs to the
+# client that makes it. SIGKILL leaves no backtrace: to see what hangs, send
+# `kill -PWR` while the worker is still alive (06_05, SIGPWR runbook).
 worker_timeout ENV.fetch("PUMA_WORKER_TIMEOUT", 60)
-
-# ---------------------------------------------------------------------------
-# 4b. Forced-shutdown debugging — backtrace dump on SIGKILL (Puma 8.0+)
-# ---------------------------------------------------------------------------
-# When `worker_timeout` fires (60s above), Puma SIGKILLs the worker. With
-# `shutdown_debug on_force: true` Puma writes the backtraces of ALL threads
-# to STDERR right before kill. This is the only way to learn which Web3 RPC
-# call (or DB query) hung the worker.
-#
-# `on_force: true` means dumps happen ONLY on forced shutdown — graceful
-# Kamal phased restarts stay quiet (no log spam). Without `on_force` Puma
-# would dump on every restart, drowning real incidents.
-#
-# Backtraces flow through Rails structured-JSON logger (`06_03 §3.3`) into
-# GCP Cloud Logging, where the `sentry_trace_id` field correlates them with
-# Sentry events. PUMA-DBG-1 in `06_05`. (F-3)
-shutdown_debug on_force: true
 
 # ---------------------------------------------------------------------------
 # 5. Port
 # ---------------------------------------------------------------------------
-# Thruster listens on PORT (default 80 in production Docker) and reverse-
-# proxies to Puma on port 3000. In development, Puma listens directly.
+# Thruster listens on HTTP_PORT (default 80) and proxies to Puma on TARGET_PORT
+# (default 3000), which it hands over as PORT. In development, Puma listens directly.
 port ENV.fetch("PORT", 3000)
 
 # ---------------------------------------------------------------------------
@@ -190,9 +168,9 @@ cluster do
     #
     # 🔴 This used to call `Kredis.clear_all`, which is NOT what its name says:
     # the gem branches on `Kredis.namespace` and, when unset, issues a plain
-    # **FLUSHDB** — on the store that holds the live Web3 nonce locks and the
-    # mint circuit-breaker flags. The comment here said "clear cached
-    # connections"; the code was written to empty the database.
+    # **FLUSHDB** — on the store that holds the QATT and M2M anti-replay nonces.
+    # The comment here said "clear cached connections"; the code was written to
+    # empty the database.
     #
     # ⚠️ It was LATENT, not live, and the distinction is the honest half: the gem
     # iterates `connections.each_value`, i.e. only ALREADY-CACHED connections, and
@@ -212,7 +190,7 @@ end
 # Allow puma to be restarted by `bin/rails restart` command.
 plugin :tmp_restart
 
-# Background jobs: all 32 workers use Sidekiq directly (separate process).
+# Background jobs: every worker uses Sidekiq directly (separate process).
 # ActiveJob (mailer deliver_later) is also routed to Sidekiq via
 # config.active_job.queue_adapter = :sidekiq in production.rb.
 # No in-process job supervisor needed — Puma focuses purely on HTTP.

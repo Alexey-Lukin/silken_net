@@ -8,8 +8,8 @@
 
 ## ✅ Статус
 
-- **Поточний TRL:** TRL 6 — конфігурація відповідає SSOT; IO-bound пул, cluster hooks і graceful shutdown **зашиті**; спеки на `config/puma.rb` немає, перевірка — §Валідація. ⚠️ **Верифікація на живому трафіку судиться не тут:** дім факту «чи слот обслуговує» — [`06_01 §Статус`](06_01_Deployment_Kamal_Terraform), і читати треба ЙОГО, а не цитату звідси — ця цитата протухала двічі, обидва рази в бік БІДНОСТІ. Production verification → [`00_07`](00_07_Action_Plan_Tracker) S1.1.
-- **Версія:** Puma 8.x; точну тримає `Gemfile.lock`
+- **Поточний TRL:** TRL 6 — конфігурація відповідає SSOT; IO-bound пул, cluster hooks і graceful shutdown **зашиті й покриті host-тестами**. ⚠️ **Верифікація на живому трафіку судиться не тут:** дім факту «чи слот обслуговує» — [`06_01 §Статус`](06_01_Deployment_Kamal_Terraform), і читати треба ЙОГО, а не цитату звідси — ця цитата протухала двічі, обидва рази в бік БІДНОСТІ. Production verification → [`00_07`](00_07_Action_Plan_Tracker) S1.1.
+- **Версія:** Puma 8, точна — у `Gemfile.lock`
 - **Конфігураційний SSOT:** `config/puma.rb`
 - **Runtime-архітектура:** `Cloudflare (TLS, HTTP/2) → kamal-proxy (origin-TLS) → Thruster (gzip, статика, буферизація) → Puma (clustered, preload_app!) → Rails 8.1` — Thruster TLS НЕ термінує і HTTP/2 не дає: обидва живуть на плечі Cloudflare, origin-TLS — у kamal-proxy ([`06_01 §TLS`](06_01_Deployment_Kamal_Terraform))
 - **Puma middleware:** немає — `MarkWeb3RequestsAsIoBound` знято 2026-08-14 ([ARCH.80]; обґрунтування було мертве на обох шляхах)
@@ -83,16 +83,15 @@ preload_app!
 
 > Пума 8.0+ вмикає preload за замовчуванням у clustered mode. Рядок лишається для явного фіксування наміру.
 
-### 4. Worker timeout та forced-shutdown debug
+### 4. Worker timeout
 
 ```ruby
 worker_timeout ENV.fetch("PUMA_WORKER_TIMEOUT", 60)
-shutdown_debug on_force: true
 ```
 
-**Worker timeout:** сторож ПРОЦЕСУ, не таймаут запиту: майстер шле SIGKILL воркеру, що 60 с не відмітився, а від повільного чи завислого запиту це не захищає (документація `worker_timeout` у Puma). RPC і розпакування телеметрії у веб-процесі не біжать — вони в Sidekiq.
+Сторож завислого **процесу**, а не таймаут запиту: воркер звітує майстрові окремим потоком, і той, хто мовчить 60 с, дістає SIGKILL і заміну. Повільний запит його не спускає, тож межу вихідного виклику тримає клієнт, що цей виклик робить.
 
-**`shutdown_debug on_force: true`:** ⚠️ сьогодні не друкує нічого. Дамп стеків іде, лише коли вичерпано `force_shutdown_after`, а його ми не задаємо (дефолт Puma −1: чекати без ліміту); SIGKILL за `worker_timeout` шле майстер, і дампу перед ним немає. `on_force:` при цьому не знімати: без нього дамп ішов би на кожному деплої. Стеки живого процесу знімає `kill -PWR` (Runbooks нижче) — голим текстом у stdout контейнера; чи доходить stdout у Cloud Logging, не виміряно ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.127).
+⛔ `shutdown_debug on_force: true` тут не ставити саме: Puma друкує стеки лише після вичерпаного `force_shutdown_after`, а його дефолт — чекати вічно, і SIGKILL від майстра дампу не лишає. Рядок стояв до 2026-12-24 і не надрукував би нічого; носій — `spec/config/puma_config_spec.rb`. Стеки живого завислого воркера дає `kill -PWR` (runbook нижче).
 
 ### 5. Port
 
@@ -100,7 +99,7 @@ shutdown_debug on_force: true
 port ENV.fetch("PORT", 3000)
 ```
 
-Thruster слухає `HTTP_PORT` (дефолт 80) і проксіює на `TARGET_PORT` (дефолт 3000), сам виставляючи Puma `PORT` у це значення. Puma 8.0+ за замовчуванням bind'иться на `tcp://[::]:3000` (dual-stack IPv4+IPv6) якщо доступний non-loopback IPv6 інтерфейс. `IPV6_V6ONLY=0` на Linux = `[::]:3000` приймає і v4, і v6.
+Thruster слухає `HTTP_PORT` (дефолт 80) і проксує до Puma на `TARGET_PORT` (дефолт 3000), який сам передає їй як `PORT`. Puma 8.0+ за замовчуванням bind'иться на `tcp://[::]:3000` (dual-stack IPv4+IPv6) якщо доступний non-loopback IPv6 інтерфейс. `IPV6_V6ONLY=0` на Linux = `[::]:3000` приймає і v4, і v6.
 
 Після першого Kamal-деплою на canopy перевірити **відповіддю, не переліком сокетів** (з ноутбука — через `gcloud compute ssh` + `docker exec`, бо `kamal app exec` звідти падає на OS Login: [`06_01 §Kamal`](06_01_Deployment_Kamal_Terraform)):
 
@@ -125,7 +124,7 @@ end
 `cluster do … end` — DSL Puma 8 — явно фіксує що хуки виконуються **лише** в clustered mode. В single mode (`workers 0`, dev) хуки no-op.
 
 - **`before_fork`:** відключає всі ActiveRecord connection pools та Sidekiq Redis pool у master перед fork. Без цього — stale file descriptors у forked workers → socket hijacking. ⚠️ Виняток у цьому хуку Puma друкує в stdout разом із повідомленням, а `URI::InvalidURIError` несе ВЕСЬ URL із креденшелами (виміряно 2026-09-02 на скаліченому `REDIS_URL`); скраб Sentry (`sentry.rb`) на stdout не поширюється → ротація [`06_04 §5`](06_04_Secrets_Checklist).
-- **`before_worker_boot`:** re-establish ActiveRecord connections + `Kredis.connections.clear` у кожному worker після fork. 🔴 **НЕ `Kredis.clear_all` — це не синонім, а FLUSHDB** ([INF.22], 2026-08-30): гем гілкується на наявність namespace і без нього спорожняє базу — ту саму, що тримає черги Sidekiq, нонси анти-повтору (QATT, M2M) і лічильники Rack::Attack. Чистити треба кеш ЗʼЄДНАНЬ (`connections`), а не сховище. ⚠️ **Дефект (`clear_all` у `config/puma.rb` до [INF.22]) був ЛАТЕНТНИЙ, і це записано навмисно:** `clear_all` ітерує `connections.each_value`, тобто лише ВЖЕ закешовані зʼєднання, а майстер Puma на буті Kredis не торкається — успадкований хеш порожній, отже викликів до Redis було нуль. Озброївся б у день, коли щось прочитає Kredis-ключ у майстрі або ввімкнуть `fork_worker`. **Перша редакція цього рядка стверджувала, що воно «вимивало» локи на кожному деплої — це домисел, а не вимір** (гілку `flushdb` у гемі прочитали, досяжність не перевірили); поправка лишається тут, бо саме такий вигляд має підстава, вигадана заднім числом під правильний висновок.
+- **`before_worker_boot`:** re-establish ActiveRecord connections + `Kredis.connections.clear` у кожному worker після fork. 🔴 **НЕ `Kredis.clear_all` — це не синонім, а FLUSHDB** ([INF.22], 2026-08-30): гем гілкується на наявність namespace і без нього спорожняє базу — ту саму, що тримає одноразові коди анти-повтору QATT і M2M. Чистити треба кеш ЗʼЄДНАНЬ (`connections`), а не сховище. ⚠️ **Дефект (`clear_all` у `config/puma.rb` до [INF.22]) був ЛАТЕНТНИЙ, і це записано навмисно:** `clear_all` ітерує `connections.each_value`, тобто лише ВЖЕ закешовані зʼєднання, а майстер Puma на буті Kredis не торкається — успадкований хеш порожній, отже викликів до Redis було нуль. Озброївся б у день, коли щось прочитає Kredis-ключ у майстрі або ввімкнуть `fork_worker`. **Перша редакція цього рядка стверджувала, що воно «вимивало» локи на кожному деплої — це домисел, а не вимір** (гілку `flushdb` у гемі прочитали, досяжність не перевірили); поправка лишається тут, бо саме такий вигляд має підстава, вигадана заднім числом під правильний висновок.
 
 ---
 
@@ -170,11 +169,14 @@ env["rack.response_finished"] << ->(_env, _status, _headers, _error) {
 Puma 8.0+ підтримує `kill -PWR <puma_pid>` на Linux для негайного дампу backtraces всіх threads у лог (без зупинки worker).
 
 ```bash
-# На app-хості (вхід — IAP-ssh: 06_01 §Kamal). Завислий запит живе у ВОРКЕРІ Puma, тож сигнал іде воркерам, не майстрові.
-# Нижче — production; для canopy: grep web-canopy
-C=$(sudo docker ps --format "{{.Names}}" | grep '^silken_net-web-' | grep -v canopy | head -1)
-sudo docker exec "$C" pkill -PWR -f "puma: cluster worker"   # чи є pkill в образі — не перевірено
-sudo docker logs --since 1m "$C"   # не --tail 200: дамп усіх потоків може бути довший
+# Команда для Kamal-хосту при підозрі на завислий воркер:
+sudo docker exec silken_net-web-1 sh -c '
+  PID=$(pgrep -f "puma .*cluster" | head -1)
+  [ -z "$PID" ] && PID=$(pgrep -f "puma" | head -1)
+  echo "Puma master PID: $PID"
+  kill -PWR "$PID"
+'
+sudo docker logs silken_net-web-1 --tail 200
 ```
 
 > PID 1 у контейнері — Thruster, Puma — child. Сигнал майстрові друкує лише потоки майстра: запитів серед них немає. Дамп іде в stdout контейнера. RPC якоря біжить у job-контейнері (Sidekiq), і цей дамп його не покаже — там стеки друкує `kill -TTIN` процесу Sidekiq.
@@ -199,7 +201,7 @@ kamal app exec -i "grep -i ':0BB8 ' /proc/net/tcp6"   # 0x0BB8 = 3000; zero-depe
 | Endpoint | Перевіряє | Код | Роль |
 |---|---|---|---|
 | `GET /up` | процес живий (Rails `rails/health#show`, без залежностей) | 200 | **liveness** — рестарт-сигнал оркестратора (Kamal proxy / k8s) |
-| `GET /ready` | DB (primary) + Sidekiq Redis + Kredis (нонси анти-повтору QATT і M2M) round-trip (`ReadinessController`) — два різні КЛІЄНТИ, одна база | 200 `ready` / 503 `not_ready` | **readiness** — оркестратор гейтить трафік, поки залежність недоступна (мають відповісти обидва клієнти Redis) |
+| `GET /ready` | DB (primary) + Sidekiq Redis + Kredis (одноразові коди QATT і M2M) round-trip (`ReadinessController`) — два різні КЛІЄНТИ, одна база | 200 `ready` / 503 `not_ready` | **readiness** — оркестратор гейтить трафік, поки залежність недоступна (обидва клієнти Redis мають відповісти) |
 
 Обидва неавтентифіковані й виключені (production.rb) з `force_ssl`-redirect + host-authorization + Rack::Attack throttle — внутрішні HTTP/IP-проби працюють, часті проби не ловлять 429. Canopy вже гейтить cutover на `/ready` (`config/deploy.canopy.yml`); production стоїть на дефолтному `/up`, і фліп на `/ready` — лише після першого деплою, що дав `/ready→200`: раніше холодний старт віддає 503 і Kamal відкочує деплой ([`06_01 §DEPLOY-DAY`](06_01_Deployment_Kamal_Terraform) Фаза 5). Багатий human-dashboard лишається admin-only `Api::V1::SystemHealthController` (CoAP / Sidekiq / DB; [`04_03 §4`](04_03_REST_API_v1_Reference)).
 
@@ -223,9 +225,8 @@ RAILS_ENV=production bundle exec ruby -e '
   puts "workers: #{opts[:workers]}"
   puts "threads: #{opts[:min_threads]}/#{opts[:max_threads]}"
   puts "max_io_threads: #{opts[:max_io_threads]}"
-  puts "shutdown_debug: #{opts[:shutdown_debug].inspect}"
   puts "before_fork hooks: #{opts[:before_fork]&.size || 0}"
   puts "before_worker_boot hooks: #{opts[:before_worker_boot]&.size || 0}"
 '
-# Очікується: workers=2, threads=3/3, max_io_threads=16, shutdown_debug=:on_force
+# Очікується: workers=2, threads=3/3, max_io_threads=16
 ```
