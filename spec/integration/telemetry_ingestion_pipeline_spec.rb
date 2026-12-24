@@ -80,10 +80,11 @@ RSpec.describe "Telemetry ingestion pipeline end-to-end" do
     end
   end
 
-  # [ARCH.75] Один годинний флаш не доїхав → дві години тиші проти вікна живості 77 хв → свіп оголосив Королеву
-  # мовчазною. Наступний її батч і приносить пожежу, а стан зняв би лише свіп за ≤ 5 хв. Аварійний протокол тут
-  # СПРАВЖНІЙ: доти пін стабив диспетчер і питав лише `online?`, тож відмови за станом не бачив.
-  describe "the first fire after a missed flush" do
+  # [ARCH.75] Довгий обрив LTE — від чотирьох невдалих флашів поспіль (повтори за паузою, 03_02 §2) — перевалив вікно
+  # живості 77 хв, і свіп оголосив Королеву мовчазною. Наступний її батч і приносить пожежу, а стан зняв би лише свіп
+  # за ≤ 5 хв. Аварійний протокол тут СПРАВЖНІЙ: доти пін стабив диспетчер і питав лише `online?`, тож відмови за
+  # станом не бачив.
+  describe "the first fire after an outage longer than the liveness window" do
     let(:gateway) { create(:gateway, cluster: cluster, state: :active, last_seen_at: 2.hours.ago) }
     let(:queen_key) { create(:hardware_key, device_uid: gateway.uid).binary_key }
 
