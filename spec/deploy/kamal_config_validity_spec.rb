@@ -3,7 +3,6 @@
 
 require "spec_helper"
 require "kamal"
-require "open3"
 require "tmpdir"
 require_relative "../support/repo_root"
 
@@ -158,22 +157,30 @@ RSpec.describe "config/deploy.yml is accepted by Kamal itself" do # rubocop:disa
   # one (`Cli::App::Boot#run`), so a role that publishes a port dies on every run after the first: «port is
   # already allocated» (measured 2026-12-24 with two containers) — and the roles queued behind it never
   # boot. `coap` stood that way in front of `job`, invisible on canopy, where the role has no hosts.
-  # The hook is RUN here, in the env the gem itself builds, against a `kamal` that only prints its
-  # arguments: a bump that renames a KAMAL_* variable reds too.
-  # 🔒 Ceiling: this proves WHO gets stopped, not that the stop succeeds on the host.
+  # The hook is RUN here by Kamal's own `run_hook`, the way `app boot` runs it, against a `kamal` that
+  # only records its call — so the variables it reads are the gem's, and a bump that renames one reds.
+  # 🔒 Ceiling: this proves WHO gets stopped, not that the stop succeeds: Kamal swallows a failed `docker stop`.
   describe "a role that publishes a host port is stopped before its successor starts [INF.17]" do
     def roles_stopped_by_the_hook(destination, only: nil)
-      config = config_for(destination)
-      env = Kamal::Commands::Hook.new(config).env(hosts: config.app_hosts.join(","), roles: only, lock: "true")
-      hook = REPO_ROOT.join(".kamal/hooks/pre-app-boot")
-      return [] unless hook.exist?
+      cli_class = Kamal::Cli::App # loads the gem's KAMAL first, so the stub below is what stays
+      stub_const("KAMAL", Kamal::Commander.new)
+      KAMAL.configure(config_file: REPO_ROOT.join("config/deploy.yml"), destination: destination)
+      KAMAL.verbosity = :error
+      KAMAL.holding_lock = true
+      KAMAL.specific_roles = only
+      cli = cli_class.new
+      allow(cli).to receive_messages(command: "app", subcommand: "boot")
 
+      path = ENV.fetch("PATH")
       Dir.mktmpdir do |bin|
-        File.write("#{bin}/kamal", %(#!/bin/sh\necho "$@"\n), perm: 0o755)
-        out, status = Open3.capture2e(env.merge("PATH" => "#{bin}:/usr/bin:/bin"), hook.to_s, unsetenv_others: true)
-        expect(status).to be_success, out
-        out[/^app stop .*--roles (\S+)/, 1].to_s.split(",")
+        File.write("#{bin}/kamal", %(#!/bin/sh\necho "lock=$KAMAL_LOCK $*" > "#{bin}/call"\n), perm: 0o755)
+        ENV["PATH"] = "#{bin}:#{path}"
+        cli.send(:run_hook, "pre-app-boot", hosts: KAMAL.app_hosts.join(","))
+        call = File.exist?("#{bin}/call") ? File.read("#{bin}/call") : ""
+        call[/\Alock=true app stop .*--roles (\S+)/, 1].to_s.split(",")
       end
+    ensure
+      ENV["PATH"] = path if path
     end
 
     KAMAL_DESTINATIONS.each do |slot, destination|
@@ -186,7 +193,7 @@ RSpec.describe "config/deploy.yml is accepted by Kamal itself" do # rubocop:disa
 
     # `kamal deploy --roles web` boots no coap, so stopping it there would leave it down for good.
     it "leaves a role alone when the run does not boot it" do
-      expect(roles_stopped_by_the_hook(nil, only: "web,job")).to be_empty
+      expect(roles_stopped_by_the_hook(nil, only: %w[web job])).to be_empty
     end
   end
 

@@ -9,15 +9,19 @@
 # database already migrated, and `job`, queued behind coap, still on the old code.
 #
 # PRICE: coap is down from here until its own turn, after web is healthy. ⚠️ If web does not come up,
-# coap STAYS down until the next successful deploy (`sn-alert-scrape-target-down` names it after 5 min).
+# coap STAYS down until the next successful deploy or until someone starts it by hand (the command is in
+# docs/06_01 §Kamal). `sn-alert-scrape-target-down` names the gap after 5 min, but only once its
+# `slot=production` silence is lifted (Фаза 5).
 # That costs nothing while the intake is the daemon on the Ingress Anchor and this role is its dormant
-# fallback; it is an intake hole if you deploy while `coap-relay` carries the traffic (docs/06_01 §Kamal).
+# fallback; it is an intake hole if you deploy while `coap-relay` carries the traffic.
 #
 # Three things it relies on, read in kamal 2.13 (`Cli::Base#run_hook`, `Commander#reset`):
 #   * KAMAL_DESTINATION is set only for a destination run — canopy boots no coap, nothing to stop there;
 #   * KAMAL_ROLES is set only when the run is narrowed — `--roles web` would stop coap and never start it;
 #   * KAMAL_LOCK=true — the nested call sees the deploy lock as already held, neither waits nor releases.
-# A failure here aborts the deploy before the first container is touched, which is the safe side.
+# What a failure here means: no SSH or a broken config aborts the deploy before any role boots (coap may
+# be down by then). A failed `docker stop` aborts nothing — Kamal swallows it (`Cli::App#stop`,
+# `raise_on_non_zero_exit: false`) — and the deploy dies on the port, as it did before this hook.
 # The rule itself — no booted role may hold a host port unless this hook stops it — is judged by
 # spec/deploy/kamal_config_validity_spec.rb. No SPDX tag on purpose, as in post-deploy.
 
