@@ -45,10 +45,14 @@ lv:
       target_type_mismatch: target_type neatbilst programmaparatūras aparatūras tipam (%{expected}).
       uploaded: Jaunā evolūcija v%{version} augšupielādēta Okeānā.
     maintenance:
+      alert_left_open:
+        later_fire: 'Brīdinājums paliek atvērts: ugunsgrēks saņemts jau pēc šī apmeklējuma. Aizveriet to paši, kad pārliecināsieties, ka nekas nedeg, vai ar ierakstu par vēlāku darbu.'
+        silence: 'Brīdinājums paliek atvērts: mezgls joprojām klusē, un ieraksts klusumu neatspēko. To aizvērs pirmais mezgla signāls — vai jūs paši, kad jautājums ir atrisināts.'
       already_attested: Šo ierakstu jau apstiprinājusi cita persona — parakstu nepārraksta.
       already_filed: Šī veidlapa jau ir iesniegta — šeit ir tās ieraksts. Citu apmeklējumu iesniedziet ar jaunu veidlapu.
       attested: Apstiprināts ar otru acu pāri.
       content_changed: Ieraksts mainīts pēc tā atvēršanas — paraksts nav uzlikts. Pārskatiet jauno saturu un apstipriniet vēlreiz.
+      ecosystem_updated: Ekosistēma atjaunināta.
       hardware_pulse_missing: 'Pagaidām nav ar ko apstiprināt: tiek ieskaitīts tikai impulss, kas saņemts pēc darba un pēc šī ieraksta pēdējām izmaiņām, tāpēc sagaidiet nākamo mezgla ziņojumu. Kokam tas tiek ieskaitīts ne agrāk kā %{minutes} min pēc abiem: līdz tam Karaliene varēja nodot kadru, kas pārraidīts vēl pirms darba.'
       hardware_verified: Aparatūras stāvoklis verificēts. STM32 impulss apstiprināts.
       idempotency_required: Apkopes ierakstu iesniegšanai caur API nepieciešama Idempotency-Key galvene.
@@ -57,7 +61,7 @@ lv:
       photo_deleted: Fotogrāfija noņemta no pierādījumu matricas.
       photo_evidence_locked: Šī fotogrāfija ir remonta vai uzstādīšanas ieraksta pierādījums, tāpēc to nevar dzēst. Tā vietā pievienojiet labotu kadru.
       photo_not_found: Fotogrāfija nav atrasta.
-      record_created: Dziedināšanas ieraksts saglabāts. Ekosistēma atjaunināta.
+      record_created: Dziedināšanas ieraksts saglabāts.
       record_updated: Ieraksts atjaunināts.
       self_attestation: Nevar apstiprināt ierakstu, ko pats iesniedzāt vai labojāt — otrs acu pāris ir visa jēga.
     organizations:

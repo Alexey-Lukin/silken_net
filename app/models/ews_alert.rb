@@ -729,6 +729,19 @@ class EwsAlert < ApplicationRecord
     alert_type_fire_detected? && occurred_at.beginning_of_minute > moment
   end
 
+  # Чому запис обслуговування цієї тривоги НЕ закриє; nil — закриє. Питають двоє: воркер, що закриває, і відповідь
+  # лісникові, яка летить раніше за нього. Тиші папір не спростовує: запис «модем мертвий, замовили» закривав би єдину
+  # правдиву тривогу — її закриє сигнал вузла або людина. «Демонтаж» самого дерева знімає питання його тиші: статус
+  # воркер міняє кроком раніше. Липневий візит, у який вписали тривогу, серпневого вогню не гасив.
+  # @return [Symbol, nil] `:silence` · `:later_fire` — ключі `flash.maintenance.alert_left_open`
+  def outlasts(record)
+    return if status_resolved?
+    return :later_fire if fire_started_after?(record.performed_at)
+
+    taken_down = record.action_type_decommissioning? && record.maintainable == tree
+    :silence if queen_still_silent? || (tree_still_silent? && !taken_down)
+  end
+
   # Чи потребує цей інцидент негайного втручання актуаторів?
   def actionable?
     severity_critical? && (alert_type_fire_detected? || alert_type_severe_drought?)

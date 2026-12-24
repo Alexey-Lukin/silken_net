@@ -45,10 +45,14 @@ en:
       target_type_mismatch: target_type does not match the firmware hardware type (%{expected}).
       uploaded: New evolution v%{version} uploaded to the Ocean.
     maintenance:
+      alert_left_open:
+        later_fire: 'The alert stays open: the fire was received after this visit. Close it yourself once you are sure nothing is burning, or with a record of later work.'
+        silence: 'The alert stays open: the unit is still silent, and a record does not disprove silence. The first signal from the unit will close it — or you can, once the matter is settled.'
       already_attested: This record has already been attested by someone else — a signature is never overwritten.
       already_filed: This form has already been submitted — here is its record. File another visit from a new form.
       attested: Attested by a second pair of eyes.
       content_changed: The record changed after you opened it — no signature was placed. Review the new content and attest again.
+      ecosystem_updated: Ecosystem updated.
       hardware_pulse_missing: 'No pulse to confirm this yet: only one received after the work and after the last change of this record counts, so wait for the unit to report in again. For a tree it counts no earlier than %{minutes} min after both: until then the Queen may still deliver a frame sent before the work.'
       hardware_verified: Hardware state verified. STM32 pulse acknowledged.
       idempotency_required: Idempotency-Key header is required to submit maintenance records through the API.
@@ -57,7 +61,7 @@ en:
       photo_deleted: Photo removed from the Evidence Matrix.
       photo_evidence_locked: This photo is evidence for a repair or installation record and cannot be deleted. Add a corrected frame instead.
       photo_not_found: Photo not found.
-      record_created: Healing record committed. Ecosystem updated.
+      record_created: Healing record committed.
       record_updated: Record updated.
       self_attestation: You cannot attest a record you filed or edited — a second pair of eyes is the whole point.
     organizations:

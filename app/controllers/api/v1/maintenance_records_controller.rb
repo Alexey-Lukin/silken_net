@@ -121,14 +121,15 @@ module Api
         assign_performed_at!(@record, performed_at)
 
         if linked_alert_within_organization?(@record) && save_record
+          message = outcome_message("record_created", otherwise: "ecosystem_updated")
           respond_to do |format|
             format.json do
               render json: {
-                message: I18n.t("flash.maintenance.record_created"),
+                message: message,
                 record: MaintenanceRecordBlueprint.render_as_hash(@record, view: :show)
               }, status: :created
             end
-            format.html { redirect_to maintenance_record_path(@record), success: I18n.t("flash.maintenance.record_created") }
+            format.html { redirect_to maintenance_record_path(@record), success: message }
           end
         else
           respond_to do |format|
@@ -246,14 +247,15 @@ module Api
         @record.record_editor(current_user)
 
         if linked && save_record
+          message = outcome_message("record_updated")
           respond_to do |format|
             format.json do
               render json: {
-                message: I18n.t("flash.maintenance.record_updated"),
+                message: message,
                 record: MaintenanceRecordBlueprint.render_as_hash(@record, view: :show)
               }
             end
-            format.html { redirect_to maintenance_record_path(@record), status: :see_other, success: I18n.t("flash.maintenance.record_updated") }
+            format.html { redirect_to maintenance_record_path(@record), status: :see_other, success: message }
           end
         else
           respond_to do |format|
@@ -379,6 +381,14 @@ module Api
       # ⛔ Без ключа не шукаємо: порожній він у кожного машинного запису.
       def already_filed
         current_user.maintenance_records.find_by(submission_key: submission_key) if submission_key
+      end
+
+      # Тривогу закриває воркер, уже після цієї відповіді, тож чи закриє — питаємо того самого, кого й він. Лишену
+      # відкритою називаємо тут: інакше про неї знає тільки його лог.
+      def outcome_message(done, otherwise: nil)
+        reason = @record.ews_alert&.outlasts(@record)
+        tail = reason ? "alert_left_open.#{reason}" : otherwise
+        [ done, tail ].compact.map { |key| I18n.t("flash.maintenance.#{key}") }.join(" ")
       end
 
       # `200`, а не `201`: цим запитом не створено нічого. І не `202`, як в `actuators#execute`, — там
