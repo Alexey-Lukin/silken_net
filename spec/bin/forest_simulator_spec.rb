@@ -62,4 +62,13 @@ RSpec.describe "bin/forest_simulator" do # rubocop:disable RSpec/DescribeClass
       expect(sent).to be_empty
     end
   end
+
+  # Під відкритою ротацією сервер знімає шар попереднім ключем: новий до справжньої Королеви доїжджає лише на стенді.
+  it "шифрує батч ключем, який Королева тримає зараз" do
+    plant
+    queen.hardware_key.update!(previous_aes_key_hex: SecureRandom.hex(32).upcase)
+
+    expect { one_turn }.to output.to_stdout
+    expect { land_sent_batch }.to change(TelemetryLog, :count).by(1)
+  end
 end

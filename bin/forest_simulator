@@ -92,8 +92,6 @@ loop do
     next
   end
 
-  hw_key = gateway.hardware_key
-
   # 2. ВИБІР СОЛДАТІВ — активні дерева її кластера, теж лише сідові: кремнієвий паспорт пишуть обидва творці
   # справжніх дерев, завод і форма.
   # [E.64] `includes(:hardware_key)` — не оптимізація «про запас»: кожне дерево тепер
@@ -150,7 +148,7 @@ loop do
     next
   end
 
-  final_payload = SilkenNet::LoadTest::TelemetryBatchFactory.encrypt(batch_data, hw_key.binary_key)
+  final_payload = SilkenNet::LoadTest::TelemetryBatchFactory.encrypt(batch_data, gateway.hardware_key.coap_binary_key)
 
   puts "   🔐 Зашифровано: #{batch_data.bytesize}б → #{final_payload.bytesize}б (IV:16 + CT)"
 

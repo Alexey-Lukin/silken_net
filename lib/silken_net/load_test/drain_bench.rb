@@ -41,7 +41,7 @@ module SilkenNet
         # Насипати `batches` валідних encrypted-батчів проти provisioned Королеви.
         # Дерева повторюються між батчами (red-team #6: Lorenz-continuation теплішає). Повертає число enqueued job'ів.
         def enqueue_backlog(result, batches:, batch_size: 45)
-          key  = result.gateway.hardware_key.binary_key
+          key  = result.gateway.hardware_key.coap_binary_key
           dids = result.trees.map { |t| t.did.delete_prefix("SNET-").to_i(16) }
           ip   = result.gateway.ip_address
           uid  = result.gateway.uid
@@ -97,7 +97,7 @@ module SilkenNet
         def run_arrival(result, batches:, lambda_per_s:, batch_size: 45, timeout: 300)
           raise ArgumentError, "lambda_per_s має бути > 0" unless lambda_per_s.positive?
 
-          key  = result.gateway.hardware_key.binary_key
+          key  = result.gateway.hardware_key.coap_binary_key
           dids = result.trees.map { |t| t.did.delete_prefix("SNET-").to_i(16) }
           interval = 1.0 / lambda_per_s
           depths = []

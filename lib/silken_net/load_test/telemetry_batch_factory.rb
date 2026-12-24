@@ -72,7 +72,7 @@ module SilkenNet
         iv + cipher.update(plaintext + ("\x00".b * pad)) + cipher.final
       end
 
-      # Готовий encrypted батч provisioned Королеви (key = binary_key 32B).
+      # Готовий encrypted батч provisioned Королеви (key = `HardwareKey#coap_binary_key`, 32B).
       def encrypted_batch(key:, dids:, **chunk_opts)
         encrypt(plaintext_batch(dids, **chunk_opts), key)
       end
