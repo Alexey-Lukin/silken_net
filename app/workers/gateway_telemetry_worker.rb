@@ -84,9 +84,10 @@ class GatewayTelemetryWorker
         health_flags: stats[:flags]
       )
 
-      # mark_seen! без voltage: пульс v2 напруги не несе (нема ADC);
-      # latest_voltage_mv лишається nil до залізного тракту — чесність.
-      gateway.mark_seen!(new_ip: stats[:ip_address], at: received_at)
+      # Пульс стає в чергу раніше, ніж батч доходить до власного `heard!`, тож першим голосом буває саме він: голий
+      # штамп зсунув би «останній голос» кластера, і кінця закритій мовчанці вже не дописав би ніхто.
+      # Напруги пульс v2 не несе (нема ADC) — latest_voltage_mv лишається nil до залізного тракту.
+      gateway.heard!(new_ip: stats[:ip_address], at: received_at)
 
       # 3. АНАЛІЗ (The Diagnostic Lens)
       check_system_health(gateway, log, previous)

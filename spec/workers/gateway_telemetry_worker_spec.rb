@@ -79,6 +79,23 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
       expect(GatewayTelemetryLog.last.created_at).to eq(received)
     end
 
+    # Пульс стає в чергу раніше, ніж батч доходить до `heard!`, і сусідній тред устигає першим. Голий штамп зсунув би
+    # «останній голос» кластера, і кінця закритій людиною мовчанці вже не дописав би ніхто — далі повістки на весь кластер.
+    it "speaks for the Queen as the batch does: ends the closed silence of the cluster and returns her to service" do
+      dead = create(:gateway, cluster: cluster, last_seen_at: 5.days.ago)
+      closed = create(:ews_alert, cluster: cluster, tree: nil, alert_type: :queen_offline, message_key: "queen_silent",
+                                  message_params: { uid: dead.uid }, status: :resolved, resolved_at: 4.days.ago,
+                                  resolver: create(:user, :forester))
+      gateway.update_columns(last_seen_at: 6.days.ago, state: Gateway.states[:faulty])
+      received = 1.minute.ago.floor
+
+      described_class.new.perform(gateway.uid, valid_stats, received.utc.iso8601(6))
+      gateway.reload.heard!(at: received)
+
+      expect(closed.reload.message_params["cluster_heard_at"]).to eq(received.utc.iso8601)
+      expect(gateway.reload.state).to eq("idle")
+    end
+
     it "falls back to now on a malformed receive moment" do
       gateway.update_columns(last_seen_at: 1.hour.ago)
 
