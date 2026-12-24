@@ -138,6 +138,17 @@ RSpec.describe SilkenNet::LoadTest::DrainBench do
                     drain_tail_s: 3.5, rows_landed: 12, rows_expected: 12)
     end
 
+    it "хвоста не називає, коли лягло не все: останній рядок тоді старший за останню подачу" do
+      run_worker(service: 1)
+      allow(UnpackTelemetryWorker).to receive(:perform_one).and_wrap_original do |original|
+        original.call
+        worker[:done_at] = 1.day.from_now # наступний батч узяв і завис
+      end
+
+      expect(described_class.run_arrival(forest, batches: 4, lambda_per_s: 1))
+        .to include(drain_tail_s: nil, rows_landed: 2, rows_expected: 8)
+    end
+
     it "відмовляє на непозитивному темпі ще до постановки" do
       expect { described_class.run_arrival(forest, batches: 1, lambda_per_s: 0) }
         .to raise_error(ArgumentError, /lambda_per_s/)

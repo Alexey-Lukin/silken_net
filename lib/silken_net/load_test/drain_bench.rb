@@ -80,7 +80,9 @@ module SilkenNet
           {
             mode: :arrival, lambda_per_s: lambda_per_s, achieved_lambda: achieved.round(2), batches: batches,
             backlog_trajectory: depths, backlog_diverged: diverging?(depths),
-            drain_tail_s: (finished_at - pushed_at).round(3), rows_landed: landed, rows_expected: expected
+            # Лягло не все — хвоста немає: останній рядок міг лягти ще до останньої подачі.
+            drain_tail_s: ((finished_at - pushed_at).round(3) if landed >= expected),
+            rows_landed: landed, rows_expected: expected
           }
         end
 
