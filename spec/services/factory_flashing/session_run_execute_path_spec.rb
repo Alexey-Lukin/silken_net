@@ -231,6 +231,16 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       expect(fresh.reload).to be_supervisor_approved
     end
 
+    # KEYL Королеви — кластерний KEYB: епохи в неї немає, тож і платити нічим, а мертвий прогін закрити треба.
+    it "у Королеви закривається без епохи" do
+      queen = create(:gateway)
+      stuck = make_session(device_uid: queen.uid, state: "active", started_at: 1.hour.ago)
+
+      expect(live_service(make_session(device_uid: queen.uid)).run.session).to be_completed
+      expect(stuck.reload).to be_failed
+      expect(HardwareKey.find_by!(device_uid: queen.uid).epoch).to eq(0)
+    end
+
     it "план і чужа плата обірваного прогону не чіпають" do
       described_class.run(session: make_session, master_key_source: master_key_source,
                           executor: FactoryFlashing::Executor.new(io: StringIO.new))
@@ -259,6 +269,7 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       expect { live_service(session).run }.to raise_error(FactoryFlashing::Executor::CommandFailedError)
 
       expect(session.reload).to be_failed
+      expect { live_service(session).run }.to raise_error(described_class::PreflightError, /got failed\) — схвалення діє на один прогін/)
     end
 
     it "не план: dry-run лишає сесію схваленою, і вона ж іде вживу" do

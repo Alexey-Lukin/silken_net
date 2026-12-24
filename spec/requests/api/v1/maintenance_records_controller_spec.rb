@@ -404,6 +404,19 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       expect(record.healing_pending).to be(true)
     end
 
+    # Дзеркало: рядка ще немає — «збережено» було б брехнею, і лісник мусить подати вдруге.
+    it "does not claim success when nothing was written yet" do
+      allow_any_instance_of(MaintenanceRecord).to receive(:save_with_evidence).and_raise(RedisClient::CannotConnectError)
+
+      post "/maintenance_records", headers: html_headers, params: {
+        maintenance_record: { maintainable_type: "Tree", maintainable_id: own_tree.id, action_type: "inspection",
+                              performed_at: 1.hour.ago.iso8601, notes: "Sensor pod reseated after the storm." }
+      }
+
+      expect(response).to have_http_status(:internal_server_error)
+      expect(MaintenanceRecord.count).to eq(0)
+    end
+
     it "answers an edit the same way" do
       record = create(:maintenance_record, user: forester, maintainable: own_tree)
 

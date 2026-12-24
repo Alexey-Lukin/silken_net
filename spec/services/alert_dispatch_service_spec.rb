@@ -632,6 +632,17 @@ end
       expect(old_fire.reload.message_key).to eq("fire_recurred")
     end
 
+    # Людина закрила тривогу між відмовою дубля й нашим читанням: добирати нічого, наступний кадр відкриє нову.
+    it "leaves alone a fire that was closed a moment ago" do
+      old_fire.resolve!
+      allow(EwsAlert).to receive(:create!).and_raise(ActiveRecord::RecordNotUnique, "дубль")
+
+      described_class.analyze_and_trigger!(frame(80))
+
+      expect(EmergencyResponseService).not_to have_received(:call)
+      expect(old_fire.reload.status).to eq("resolved")
+    end
+
     # Липневу тривогу взяв один, а горить у серпні: колеги бачили б чужого виконавця, а `claim!` діставав би 409.
     it "takes the old assignee off — the new fire has not been claimed by anyone" do
       july = create(:user, :forester, organization: cluster.organization)

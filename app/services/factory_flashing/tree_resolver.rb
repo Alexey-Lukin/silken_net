@@ -52,7 +52,7 @@ module FactoryFlashing
 
     # Наявний пристрій — дерево або Королева (її KEYL теж KEYB кластера). Без env re-flash як був.
     def self.guard_reprovision!(device, cluster_id: nil)
-      name = ->(record, id = record&.id) { "«#{record&.name || 'немає такого'}» (##{id})" }
+      name = ->(record, id = record.id) { "«#{record&.name || 'немає такого'}» (##{id})" }
 
       if device.is_a?(Tree) && (device.removed? || device.deceased?)
         raise PlacementError,

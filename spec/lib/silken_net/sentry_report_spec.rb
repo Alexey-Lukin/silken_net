@@ -43,6 +43,13 @@ RSpec.describe SilkenNet::SentryReport do
     expect(sentry_events.sole.to_h.to_s).not_to include(password)
   end
 
+  # Без DSN (dev, test) SDK не ініціалізовано: звіт мовчить, а не валить того, хто проковтнув помилку.
+  it "stays silent where Sentry is not configured at all" do
+    allow(Sentry).to receive(:configuration).and_return(nil)
+
+    expect { described_class.capture(RuntimeError.new("битий кадр")) }.not_to raise_error
+  end
+
   it "leaves every other error an exception with its own stack" do
     described_class.capture(RuntimeError.new("битий кадр"))
 

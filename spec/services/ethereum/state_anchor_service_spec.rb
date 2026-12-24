@@ -526,6 +526,14 @@ RSpec.describe Ethereum::StateAnchorService do
                 level: :error, fingerprint: [ "audit-chain", organization.id.to_s, "1", "0" ])
       end
 
+      it "names the system chain by its own word, not by an empty organization" do
+        allow(AuditLog).to receive(:broken_chains).and_return([ { organization_id: nil, rows: [ 5 ], rows_total: 1, lost_heads: 0 } ])
+
+        described_class.new.anchor_to_l1!
+
+        expect(Sentry).to have_received(:capture_message).with(/системний ланцюг, рядки 5/, hash_including(level: :error))
+      end
+
       # Події з одного місця коду Sentry зводить за стеком, хоч би текст і різнився: другий розрив заходив би у старе,
       # вже заглушене повідомлення.
       it "opens a new Sentry issue for every new break" do
