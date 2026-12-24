@@ -194,6 +194,7 @@ RSpec.describe "Theme: одна шафа, і нею є середовище", :j
       b = block(css, "@media print")
       expect(b).to be_present, "блоку print немає в джерелі"
       expect(b).to include('header[role="banner"]')
+      expect(b).to include("#flash_assertive") # `fixed` — друкувалась би на кожному аркуші
       expect(b).to include("display: none !important")
       expect(b).to include("box-shadow: none !important")
     end
