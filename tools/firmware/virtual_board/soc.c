@@ -111,12 +111,14 @@ static int rtc_ck(void) { // чи тактується RTC
     return 0;
   if (rtc_src() == 2)
     return lsi_on();
-  if (rtc_src() == 1)
-    return (S.bdcr & RCC_BDCR_LSERDY) != 0;
+  if (rtc_src() == 1) // «the LSE crystal output clock signal is not released
+                      // until this bit is set» (§6.2.5); без коливань — нічого
+    return S.env.lse_hz > 0 && (S.bdcr & RCC_BDCR_LSERDY);
   return 0;
 }
 static double rtcclk_u(void) {
-  return rtc_src() == 1 ? (double)U_HZ / 32768.0 : lsi_u();
+  return rtc_src() == 1 && S.env.lse_hz > 0 ? (double)U_HZ / S.env.lse_hz
+                                            : lsi_u();
 }
 static double rtc_sec_u(void) {
   return rtcclk_u() * (((S.rtc_prer >> 16) & 0x7F) + 1.0) *
@@ -206,6 +208,26 @@ static void wut_plan(void) {
   } else
     per = (double)n * rtcclk_u() * (double)(16 >> ck);
   S.wut_next = S.t + (uint64_t)per;
+}
+static void rtc_reclock(int was, int64_t s) { // такт RTC зʼявився чи зник
+  if (was == rtc_ck())
+    return;
+  cal_rebase(s);
+  if (S.rsf_cleared && rtc_ck())
+    S.rsf_t = S.shadow_ok_t = S.t + (uint64_t)(2 * rtcclk_u());
+  wut_plan();
+}
+// ── LSE ────────────────────────────────────────────────────────────────────
+// До LSERDY: 2 с розгойдування (DS13105 Table 60, tSU(LSE), типово) і 4096
+// тактів (RM0461 Table 49). Повторний старт рахуємо повним: чи він коротший,
+// довідник не каже. Кварц тут найважчий, якого паспорт ще дозволяє (Gmcritmax
+// 2.70 µA/V, Table 60), тож іде він лише на приводі LSEDRV = 11. З LSEBYP такт
+// чекають на OSC32_IN (§6.2.5), а модуль його не виводить: PC14 внутрішній.
+static void lse_start(void) {
+  S.lse_t = S.env.lse_hz > 0 && !(S.bdcr & RCC_BDCR_LSEBYP) &&
+                    (~S.bdcr & RCC_BDCR_LSEDRV) == 0
+                ? S.t + SEC(2.0 + 4096.0 / S.env.lse_hz)
+                : NEVER;
 }
 static void irq_lines(void) {
   // RTC WUT → IRQ3, РІВЕНЬ: доки WUTF стоїть, вихід з обробника веде в нього ж.
@@ -357,6 +379,7 @@ void soc_power_on(void) {
     }
   if (!S.env.vbat_separate) {
     S.bdcr = 0;
+    S.lse_t = NEVER;
     S.rtc_prer = 0x007F00FF;
     S.rtc_wutr = 0xFFFF;
     S.rtc_cr = 0;
@@ -1264,26 +1287,44 @@ static void rcc_wr(uint32_t o, uint32_t v) {
       S.rtc_unlock = 0;
       cal_rebase(0);
       S.wut_next = NEVER;
+      S.lse_t = NEVER; // «only affects the LSE oscillator, the RTC, the backup
+                       // registers and» BDCR — §6.1.3
+      S.rtc_init = 0;  // ICSR теж: скидне значення 0x07 — без INIT, INITF і RSF
+      S.rsf_cleared = 1; // (§30.6.4)
+      S.rsf_t = S.shadow_ok_t = NEVER;
       soc_log("СКИД backup-домену");
       break;
     }
     {
       int was = rtc_ck();
       int64_t s = cal_now_s(S.t, NULL);
+      uint32_t old = S.bdcr;
       if ((S.bdcr & RCC_BDCR_RTCSEL) && ((v ^ S.bdcr) & RCC_BDCR_RTCSEL)) {
         violation("RTCSEL міняють без BDRST");
         v = (v & ~RCC_BDCR_RTCSEL) | (S.bdcr & RCC_BDCR_RTCSEL);
       }
-      S.bdcr = v & ~(RCC_BDCR_LSERDY | RCC_BDCR_LSESYSRDY);
-      if (v & RCC_BDCR_LSEON)
-        S.bdcr |= RCC_BDCR_LSERDY;
-      if (was != rtc_ck()) {
-        cal_rebase(s);
-        if (S.rsf_cleared && rtc_ck()) {
-          S.rsf_t = S.shadow_ok_t = S.t + (uint64_t)(2 * rtcclk_u());
-        }
-        wut_plan();
+      if ((old & v & RCC_BDCR_LSEON) &&
+          (v & RCC_BDCR_LSEDRV) > (old & RCC_BDCR_LSEDRV)) {
+        // §6.2.5: «the drive capability can not be increased if LSEON = 1»
+        violation("LSEDRV піднімають за LSEON = 1 — привід лишився старий");
+        v = (v & ~RCC_BDCR_LSEDRV) | (old & RCC_BDCR_LSEDRV);
       }
+      if (((v ^ old) & RCC_BDCR_LSEBYP) &&
+          (old & (RCC_BDCR_LSEON | RCC_BDCR_LSERDY))) {
+        // §6.4.30: «only when the external 32 kHz oscillator is disabled»
+        violation("LSEBYP пишуть за живого LSE — пропав");
+        v ^= RCC_BDCR_LSEBYP;
+      }
+      S.bdcr = (v & ~(RCC_BDCR_LSERDY | RCC_BDCR_LSESYSRDY)) |
+               (old & RCC_BDCR_LSERDY);
+      if (v & ~old & RCC_BDCR_LSEON)
+        lse_start();
+      if (old & ~v & RCC_BDCR_LSEON) { // LSERDY «goes low after six LSE clock
+        S.lse_t = NEVER; // cycles» (§6.4.30): мертвий кварц їх не дасть; живому
+        if (S.env.lse_hz > 0) // цих 0.2 мс не рахуємо
+          S.bdcr &= ~RCC_BDCR_LSERDY;
+      }
+      rtc_reclock(was, s);
     }
     break;
   case 0x94:
@@ -1478,7 +1519,8 @@ static void rtc_wr(uint32_t o, uint32_t v) {
       S.cal_base_s = S.cal_frozen_s;
       S.cal_base_t = S.t + (uint64_t)(4 * rtcclk_u());
       S.rsf_cleared = 1;
-      S.rsf_t = S.shadow_ok_t = S.t + (uint64_t)(6 * rtcclk_u());
+      S.rsf_t = S.shadow_ok_t =
+          rtc_ck() ? S.t + (uint64_t)(6 * rtcclk_u()) : NEVER;
       if (S.wut_left != NEVER)
         S.wut_next =
             (S.rtc_cr & 4)
@@ -1511,9 +1553,11 @@ static void rtc_wr(uint32_t o, uint32_t v) {
     S.rtc_cr = v;
     if ((was & RTC_CR_WUTE) && !(v & RTC_CR_WUTE))
       S.wutwf_t =
-          S.t +
-          (uint64_t)(((was & 4) ? 129.0 : (double)(16 >> (was & 3)) + 1.0) *
-                     rtcclk_u());
+          rtc_ck()
+              ? S.t + (uint64_t)(((was & 4) ? 129.0
+                                            : (double)(16 >> (was & 3)) + 1.0) *
+                                 rtcclk_u())
+              : NEVER;
     if ((was ^ v) & RTC_CR_WUTE)
       wut_plan();
     break;
@@ -2074,6 +2118,29 @@ void soc_set_lsi(
     S.wd_deadline = S.t + (uint64_t)((double)dl * k);
   sched();
 }
+// Кварц став (0) чи знову йде. Чи гасне LSERDY, коли коливання зникли, RM0461
+// не каже (§6.4.30 знає лише LSEON = 0), тож сценарій пробує обидва випадки.
+void soc_set_lse(double hz, int flag_stays) {
+  int was = rtc_ck();
+  int64_t s = cal_now_s(S.t, NULL);
+  S.env.lse_hz = hz;
+  if (hz <= 0) {
+    S.lse_t = NEVER;
+    if (!flag_stays)
+      S.bdcr &= ~RCC_BDCR_LSERDY;
+  } else if ((S.bdcr & (RCC_BDCR_LSEON | RCC_BDCR_LSERDY)) == RCC_BDCR_LSEON)
+    lse_start();
+  rtc_reclock(was, s);
+  sched();
+  soc_log("LSE: %.1f Гц", hz);
+}
+// Рука сценарію, не чипа: рік ≠ 00 ставить INITS (§30.6.4), і HAL далі не
+// входить в INIT, тобто не чекає такту RTC.
+void soc_set_calendar(int64_t unix_s) {
+  cal_rebase(unix_s - 946684800);
+  wut_plan();
+  sched();
+}
 
 static uint64_t mut;
 static uint64_t soc_mut_bump(void) {
@@ -2411,6 +2478,7 @@ static void sched(void) {
   uint64_t n = NEVER;
   MIN_EV(S.wut_next);
   MIN_EV(S.wd_deadline);
+  MIN_EV(S.lse_t);
   MIN_EV(S.u_tx_done);
   if (S.rx_h != S.rx_t)
     MIN_EV(S.rx_next);
@@ -2421,6 +2489,14 @@ static void sched(void) {
   S.next_ev = n;
 }
 static void events(int in_stop) {
+  if (S.t >= S.lse_t) {
+    int was = rtc_ck();
+    int64_t s = cal_now_s(S.t, NULL);
+    S.lse_t = NEVER;
+    S.bdcr |= RCC_BDCR_LSERDY;
+    rtc_reclock(was, s);
+    mut++;
+  }
   if (S.t >= S.wut_next) {
     S.rtc_sr |= RTC_SR_WUTF;
     S.n_wut++;

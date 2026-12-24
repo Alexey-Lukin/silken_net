@@ -38,6 +38,9 @@
     суперечать (найімовірніше, чужа епоха) і `NA`;
   · один якір (або ближчі за 6 год) — сталий зсув лише з `--clock lse`; на LSI швидкість без
     другого якоря невідома, і UTC — `NA`.
+  · джерело годинника кожна епоха бере з останнього поля `#S` своїх захоплень (0 — LSI, 1 — кварц, 2 — LSI
+    після відмови кварцу; firmware/common/rtc_source.h): `--clock` тоді не потрібен, а названий інакше — відмова.
+    Де поля немає (образ без власного циклу) — `--clock`, типово LSI.
 
     08_logger_readout.py --plan
     08_logger_readout.py capture --port /dev/cu.usbserial-XXX --out install.txt
@@ -103,6 +106,7 @@ ANCHOR_AGREE_S = 2.0
 # Межі швидкості годинника пристрою проти хоста: LSI 29.5–34 кГц (DS13105) при подільниках образу
 # mini на 32 кГц (soldier_lora_e5.c MX_RTC_Init) · LSE — запас понад допуск кварцу.
 RATE_BOUNDS = {"lsi": (29.5 / 32.0 - 1.0, 34.0 / 32.0 - 1.0), "lse": (-200e-6, 200e-6)}
+CLOCK_OF = {"0": "lsi", "1": "lse", "2": "lsi"}  # останнє поле `#S` — коди firmware/common/rtc_source.h
 # Межі провалу логера пілота — ⚖️ founder 2026-12-23 (docs/01_03 §4 ⊕ «П3 — критерій провалу логера й
 # дати монтажу пілота»). Правити там, не тут. Мороз — `[вибір]` машини, логера не судить.
 JUDGE_UNTIL = "2027-09-01T00:00:00+03:00"        # «до 31 серпня 2027» включно, за Києвом
@@ -110,7 +114,7 @@ REC_PASS, REC_FAIL = 0.90, 0.75
 GAP_PASS_D, GAP_FAIL_D = 7.0, 21.0
 FROST_MIN_H = 100.0
 LSI_WANDER = 0.01        # хід LSI між візитами, частка (стеля в шапці: «≈ 1 % різниці частот»)
-FIELDS = ("utc_unix", "utc_iso", "board_s", "epoch", "map", "reading", "temp_c")
+FIELDS = ("utc_unix", "utc_iso", "board_s", "epoch", "map", "reading", "temp_c", "clock")
 # Форми рядка дампа — LogJ_Format (firmware/common/logger_journal.h): показ — ціле або NA,
 # температура — пів-градуси, `#X` — 16 hex. Рядок поза формою — битий, не вимір.
 READING = re.compile(r"NA|\d{1,5}")
@@ -165,9 +169,10 @@ def _ints(fields: list[str]) -> list[int] | None:
 
 
 def parse_capture(text: str) -> dict:
-    """Текст захоплення → якорі [(секунди пристрою, UTC хоста)] і ОСТАННІЙ дамп
-    {records, end (число з `#E` або None), bad (нерозібрані рядки)}."""
+    """Текст захоплення → якорі [(секунди пристрою, UTC хоста)], джерело годинника (`lsi` · `lse` · None — поля немає)
+    і ОСТАННІЙ дамп {records, end (число з `#E` або None), bad (нерозібрані рядки)}."""
     anchors: list[tuple[int, float]] = []
+    clocks: list[str | None] = []
     dumps: list[dict] = []
     cur: dict | None = None
     pending_s: int | None = None
@@ -181,6 +186,7 @@ def parse_capture(text: str) -> dict:
         if p[0] == "#S":
             v = _ints(p[1:2])
             pending_s = v[0] if v else None
+            clocks.append(CLOCK_OF.get(p[9]) if len(p) > 9 else None)
             cur = {"records": [], "end": None, "bad": 0, "pg": None}   # банер і `D` починають рядком стану
             dumps.append(cur)
         elif p[0] == "#H" and len(p) == 2 and pending_s is not None:
@@ -220,7 +226,8 @@ def parse_capture(text: str) -> dict:
             else:
                 cur["bad"] += 1
     full = [d for d in dumps if d["records"] or d["end"] is not None]
-    return {"anchors": anchors, "dump": full[-1] if full else {"records": [], "end": None, "bad": 0, "pg": None}}
+    return {"anchors": anchors, "clock": clocks[0] if len(set(clocks)) == 1 else None,
+            "dump": full[-1] if full else {"records": [], "end": None, "bad": 0, "pg": None}}
 
 
 def dump_whole(d: dict) -> bool:
@@ -430,15 +437,24 @@ def stitch(parsed: list[dict], report: list[str]) -> list[dict]:
     return groups
 
 
-def map_captures(texts: list[str], clock: str = "lsi") -> tuple[list[dict], list[str], bool]:
+def clock_clash(texts: list[str], named: str | None) -> str:
+    """--clock проти поля `#S`: джерело каже сама плата, тож названий інакше — відмова, а не тихо зсунутий ряд."""
+    for n, t in enumerate(texts, 1):
+        said = parse_capture(t)["clock"]
+        if named and said and said != named:
+            return f"❌ --clock {named}, а рядок `#S` файла {n} каже {said}: прибери --clock — джерело кожної епохи дає сам файл"
+    return ""
+
+
+def map_captures(texts: list[str], clock: str | None = None) -> tuple[list[dict], list[str], bool]:
     """Тексти захоплень у порядку часу → (рядки CSV з усіх візитів, звіт, чи останній дамп
     цілий і ряд без розриву)."""
     b = build(texts, clock)
     return b["rows"], b["report"], b["whole"]
 
 
-def build(texts: list[str], clock: str, guess: float | None = None) -> dict:
-    """Зшитий і відображений ряд: rows · report · whole · epochs (по епосі: вимірів, UTC якорів, мапа, чи
+def build(texts: list[str], clock: str | None, guess: float | None = None) -> dict:
+    """Зшитий і відображений ряд: rows · report · whole · epochs (по епосі: вимірів, UTC якорів, мапа, джерело, чи
     стоїть перед нею розрив ряду) · visits (UTC візитів, чий дамп цілий, а якорі згодні) · reset_after
     (календар скинувся після останнього запису журналу) · boots (якорі BOOT: код скиду, UTC або None)."""
     parsed = [parse_capture(t) for t in texts]
@@ -474,17 +490,18 @@ def build(texts: list[str], clock: str, guess: float | None = None) -> dict:
         report.append(f"рядків #X (нечитабельний dw): {corrupt}")
     if garbage:
         report.append(f"вимірів зі сміттєвого dw без #X (час потім вернувся назад): {garbage} — відкинуто")
-    return {"rows": rows, "report": report, "clock": clock, "whole": whole and len(groups) == 1, "epochs": infos,
+    return {"rows": rows, "report": report, "whole": whole and len(groups) == 1, "epochs": infos,
             "visits": [t["anchors"][0][1] for t in parsed if t["anchors"] and dump_whole(t["dump"])],
             "reset_after": reset_after, "boots": boots}
 
 
-def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clock: str, guess: float | None,
+def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clock: str | None, guess: float | None,
                rows: list[dict], report: list[str], infos: list[dict], boots: list[tuple[int, float | None]]) -> bool:
     """Один зшитий ряд: якорі файлів → епохи → рядки з UTC (дописує в rows, report, infos, boots).
     → чи скинувся календар після останнього запису."""
     base, reset_after = len(infos), False
     per_epoch: list[list[tuple[int, float]]] = [[] for _ in epochs]
+    said: list[set[str | None]] = [set() for _ in epochs]      # джерело годинника — за `#S` якорів епохи
     last = epochs[-1]
     last_rec_s = max((r["s"] for r in last if r["kind"] in ("meas", "anchor")), default=None)
     for a in caps[-1]["anchors"][:1]:      # один якір на файл
@@ -492,6 +509,7 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
             report.append("дамп зчитування неповний — якір зчитування не призначено (повтори захоплення)")
         elif last_rec_s is None or a[0] >= last_rec_s - cad_s(last) // 4:
             per_epoch[-1].append(a)
+            said[-1].add(caps[-1]["clock"])
         else:
             report.append(f"якір зчитування {a[0]} < останнього запису {last_rec_s}: календар скинувся "
                           f"після журналу — якір не належить жодній епосі дампа")
@@ -513,13 +531,18 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
                           f"ними; не призначено")
         else:
             per_epoch[hits[0]].append(a)
+            said[hits[0]].add(t["clock"])
 
     for k, ep in enumerate(epochs):
         anc = per_epoch[k]
-        f, kind, note, bounds = make_map(anc, clock, guess)
+        if {"lsi", "lse"} <= said[k]:           # джерело міняє лише скид календаря, тобто нова епоха
+            report.append(f"епоха {base + k}: захоплення називають різні джерела годинника — якорі не однієї епохи, не призначено")
+            anc = []
+        ck = clock or (said[k].pop() if len(said[k]) == 1 else None) or "lsi"
+        f, kind, note, bounds = make_map(anc, ck, guess)
         meas = [r for r in ep if r["kind"] == "meas"]
         report.append(f"епоха {base + k}: вимірів {len(meas)}, якорів {len(anc)}, мапа {kind}{note}")
-        infos.append({"n": len(meas), "anchors": [u for _, u in anc], "kind": kind, "seam": False})
+        infos.append({"n": len(meas), "anchors": [u for _, u in anc], "kind": kind, "seam": False, "clock": ck})
         cad = next((r["cad"] for r in ep if r.get("cad")), DEFAULT_CAD_MIN)
         for r in ep:
             cad = r.get("cad") or cad              # каденс може змінитись посеред епохи (перепрошивка)
@@ -541,7 +564,7 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
                 "utc_iso": "NA" if utc is None else
                 dt.datetime.fromtimestamp(round(utc), dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "board_s": r["s"], "epoch": base + k, "map": how,
-                "reading": r["reading"], "temp_c": r["temp"], "cad_s": 60 * cad,
+                "reading": r["reading"], "temp_c": r["temp"], "cad_s": 60 * cad, "clock": ck,
             })
     return reset_after
 
@@ -614,7 +637,7 @@ def record(b: dict, mounted: float, until: float) -> dict:
     def err(r: dict) -> float:
         """Невпевненість UTC рядка: ≈ 1 % ходу LSI на відстань до найближчого якоря його епохи; на кварці — ні."""
         near = min((abs(int(r["utc_unix"]) - u) for u in b["epochs"][r["epoch"]]["anchors"]), default=0.0)
-        return LSI_WANDER * near if b["clock"] == "lsi" else 0.0
+        return LSI_WANDER * near if b["epochs"][r["epoch"]]["clock"] == "lsi" else 0.0
 
     def pace(r: dict) -> float:
         """Секунд UTC на секунду пристрою в епосі рядка."""
@@ -668,28 +691,36 @@ def record(b: dict, mounted: float, until: float) -> dict:
             "stopped": not inside or tail > 3 * inside[-1]["cad_s"] + err(inside[-1])}
 
 
-def judge(texts: list[str], mounted: float, until: float, clock: str) -> tuple[list[str], str]:
+def judge(texts: list[str], mounted: float, until: float, clock: str | None) -> tuple[list[str], str]:
     """Захоплення всіх візитів + UTC монтажу → (рядки звіту, підсумок: pass · fail · founder · interim · na).
     Рахує лише те, що видно з файлів; де доказу немає — каже, чого бракує."""
     def day(t: float) -> str:
         return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%d")
 
+    def home(b: dict) -> int:
+        """Епоха живлення, що пережила монтаж."""
+        return max((r["epoch"] for r in b["rows"] if r["utc_unix"] != "NA" and int(r["utc_unix"]) <= mounted), default=0)
+
     def usable(b: dict) -> bool:
         """Викидає виміри без UTC, зняті певно ДО монтажу; → чи решта вся з UTC."""
-        done = max((r["epoch"] for r in b["rows"] if r["utc_unix"] != "NA" and int(r["utc_unix"]) <= mounted), default=0)
+        done = home(b)
         b["rows"] = [r for r in b["rows"] if r["utc_unix"] != "NA" or r["epoch"] >= done]
         return bool(b["rows"]) and all(r["utc_unix"] != "NA" for r in b["rows"])
 
     b = build(texts, clock)
     out = [f"— {m}" for m in b["report"]]
-    off = clock == "lse" and any(e["kind"] == "none-rate" for e in b["epochs"])
+    off = any(e["kind"] == "none-rate" and e["clock"] == "lse" for e in b["epochs"])
+    ran = {e["clock"] for e in b["epochs"][home(b):] if e["anchors"]}      # від чого йшов годинник на дереві
     if off:                                        # запис судимо й тоді — у смузі LSI
         clock_line = "швидкість поза межами кварцу: або чужа епоха, або понад межу присуду — вирішує founder"
-        b = build(texts, "lsi")
-    elif clock == "lse":
-        clock_line = "судить 11_tomst_rhythm.py --clock lse --mounted <дата> (CSV режиму map + файли TOMST)"
+        clock = "lsi"
+        b = build(texts, clock)
+    elif ran == {"lse"}:
+        clock_line = "судить 11_tomst_rhythm.py --mounted <дата> (CSV режиму map + файли TOMST)"
+    elif "lse" in ran:
+        clock_line = "кварц став посеред ряду, далі годинник ішов від LSI — вирішує founder"
     else:
-        clock_line = "образ на LSI — не судимо (присуд — лише кварц)"
+        clock_line = "годинник ішов від LSI — не судимо (присуд — лише кварц)"
 
     def placed(x: dict) -> list[dict]:
         """Збірка як є, а з епохами без якоря — три її прочитання; [] — UTC решти не дістати."""
@@ -699,8 +730,8 @@ def judge(texts: list[str], mounted: float, until: float, clock: str) -> tuple[l
         return three if len(three) == 3 else []
 
     tries, edges = placed(b), False
-    if not tries and (clock == "lsi" or off):      # епоха з одним якорем: обидва краї паспортної смуги LSI
-        sides = [placed(build(texts, "lsi", g)) for g in RATE_BOUNDS["lsi"]]
+    if not tries and any(e["clock"] == "lsi" for e in b["epochs"]):   # епоха з одним якорем: обидва краї паспортної смуги LSI
+        sides = [placed(build(texts, clock, g)) for g in RATE_BOUNDS["lsi"]]
         tries, edges = (sides[0] + sides[1], True) if all(sides) else ([], False)
     early = not b["visits"] or max(b["visits"]) < mounted + 3 * 60 * DEFAULT_CAD_MIN
     if early or not tries:
@@ -763,7 +794,7 @@ def judge(texts: list[str], mounted: float, until: float, clock: str) -> tuple[l
                              f"не провал"), "interim"
     elif rec == "founder" or human or off:
         end_line, verdict = "вирішує founder — рядки вище", "founder"
-    elif clock == "lse":
+    elif "lse" in ran:
         end_line, verdict = "запис і елемент пройшли; годинник ще не суджено", "na"
     else:
         end_line, verdict = "запис і елемент пройшли", "pass"
@@ -793,6 +824,9 @@ def capture(ser, fh, wait_s: float) -> int:
                 fh.flush()
                 print(f"— якір: {line}")
                 if not sent_d:
+                    if line.split(",")[9:] == ["2"]:
+                        print("⚠️  кварц не став — годинник іде від LSI, його похибка — відсотки; знову кварц пробують "
+                              "лише після зняття живлення")
                     ser.write(b"D\n")
                     sent_d = True
                     deadline = time.time() + wait_s
@@ -913,7 +947,7 @@ def selftest() -> int:
     def at(k: float, rate: float = 0.0) -> float:
         return u0 + 1800 * k / (1 + rate)
 
-    def verdict(want: str, files: list[str], m: float, u: float, *says: str, clock: str = "lsi") -> list[str]:
+    def verdict(want: str, files: list[str], m: float, u: float, *says: str, clock: str | None = "lsi") -> list[str]:
         lines, got = judge(files, m, u, clock)
         assert got == want and all(any(x in ln for ln in lines) for x in says), (want, got, says, lines)
         assert lines[-1].startswith("ЛОГЕР: "), lines
@@ -1073,11 +1107,36 @@ def selftest() -> int:
     assert not whole and any("обрізаний" in m for m in rep), rep
     _, _, whole = map_captures([cap(o + 93700, u0, after + f"{o + 9000},0,3x,NA\n#X,00ff\n", n=9)])
     assert not whole
+    # джерело годинника — з останнього поля `#S`: кожна епоха судиться за своїм, `--clock` не потрібен
+    def src(text: str, code: str) -> str:
+        return re.sub(r"(#S,.*)", rf"\1,{code}", text)
+
+    for code, how in (("0", ("none-lsi", "lsi")), ("1", ("offset", "lse")), ("2", ("none-lsi", "lsi")), ("7", ("none-lsi", "lsi"))):
+        rows, _, _ = map_captures([src(cap(o + 93700, u0 + 90000, after), code)])
+        assert {(r["map"], r["clock"]) for r in rows} == {how}, (code, rows)
+    # кварц став між візитами: перша епоха на ньому з одним якорем, друга — на LSI, що спішить на 3 %
+    fell = after + f"#R,0,4,{o + 5},0,30\n{o + 5},0,40001,-2.0\n{o + 1805},0,40002,-2.0\n"
+    seen = [src(install, "1"), src(cap(o + 2000, u0 + 9 * day, fell), "2"), src(cap(o + 39080, u0 + 9 * day + 36000, fell), "2")]
+    rows, rep, _ = map_captures(seen)
+    assert [(r["epoch"], r["map"].split("-")[0], r["clock"]) for r in rows] == [(0, "offset", "lse")] * 4 + [(1, "linear", "lsi")] * 2, (rows, rep)
+    # назване суперечить полю — відмова; згодне чи старий файл без поля — ні; два джерела в одній епосі — чужий якір
+    assert "файла 2 каже lsi" in clock_clash(seen, "lse") and not clock_clash([seen[0], install], "lse") and not clock_clash([install], "lsi")
+    rows, rep, _ = map_captures([seen[0], src(cap(o + 93700, ru(o + 93700), after), "0")])
+    assert all(r["utc_unix"] == "NA" for r in rows) and any("різні джерела" in m for m in rep), (rows, rep)
+    verdict("na", [src(t, "1") for t in cut], M, E, "TOMST", "годинник ще не суджено", clock=None)
+    verdict("pass", [src(t, "2") for t in cut], M, E, "ішов від LSI — не судимо", clock=None)
+    verdict("founder", [*(src(t, "1") for t in cut), src(swap(100, o + 1800 * 100 + 100, at(4905)), "2")], M, at(4905),
+            "кварц став посеред ряду", "обох країв LSI", clock=None)
+    # на кварці край перерви відомий точно: ті самі 21.2 доби, що на LSI ще не провал, тут — провал
+    verdict("fail", [src(t, "1") for t in died], M, E, "перерва 21.2 доби", clock=None)
+    # домашня епоха на LSI, на дереві — кварц: годинник судимо за тим, від чого він ішов після монтажу
+    before = src(cap(o + 1800 * 8 + 100, u0 - 5 * day, home), "0")
+    verdict("na", [before, *(src(t, "1") for t in clean)], M, E, "TOMST", clock=None)
     # прапорець «час виставлено»: UTC календаря — лише без якоря
     rows, _, _ = map_captures(["#S,1,0,1,1,0,2,0,0\n" + f"{u0},1,5,NA\n#E,1\n"])
     assert rows[0]["map"] == "device-utc" and rows[0]["utc_unix"] == str(u0), rows
     print("✅ selftest: мапа й extrap, шов візитів і розрив, межі присуду, доказ якоря парою, межі епох, гейт швидкості, візит із двох "
-          "захоплень, обрізаний дамп")
+          "захоплень, обрізаний дамп, джерело годинника з `#S`")
     return 0
 
 
@@ -1091,7 +1150,7 @@ def main() -> int:
     p.add_argument("--baud", type=int, default=115200)
     p.add_argument("--wait", type=float, default=120.0, help="capture: секунд на банер і на дамп")
     p.add_argument("--clock", choices=("lsi", "lse"),
-                   help="джерело RTC образу: map — типово lsi; judge — назвати треба (lse дозволяє сталий зсув від одного якоря)")
+                   help="джерело RTC, якщо рядок `#S` його не несе: map — типово lsi; judge — назвати треба (lse дозволяє сталий зсув від одного якоря)")
     p.add_argument("--mounted", help="judge: мить монтажу з поясом, напр. 2027-03-12T15:00+02:00")
     p.add_argument("--until", default=JUDGE_UNTIL, help="judge: кінець вікна суду (типово — з присуду)")
     p.add_argument("--out")
@@ -1114,7 +1173,10 @@ def main() -> int:
             print("❌ map: потрібен щонайменше один файл захоплення")
             return 1
         texts = [Path(f).read_text(encoding="ascii", errors="replace") for f in args.files]
-        rows, report, whole = map_captures(texts, args.clock or "lsi")
+        if clash := clock_clash(texts, args.clock):
+            print(clash)
+            return 1
+        rows, report, whole = map_captures(texts, args.clock)
         if args.out:
             with open(args.out, "w", newline="") as fh:
                 write_csv(fh, rows)
@@ -1129,11 +1191,15 @@ def main() -> int:
             mounted, until = (dt.datetime.fromisoformat(x or "") for x in (args.mounted, args.until))
         except ValueError:
             mounted = until = dt.datetime.min
-        if not args.files or not args.clock or mounted.tzinfo is None or until.tzinfo is None or mounted >= until:
-            print("❌ judge: потрібні файли захоплень, --clock lsi|lse (джерело RTC прошитого образу) і --mounted у формі "
+        texts = [Path(f).read_text(encoding="ascii", errors="replace") for f in args.files]
+        known = args.clock or all(parse_capture(t)["clock"] for t in texts)
+        if not texts or not known or mounted.tzinfo is None or until.tzinfo is None or mounted >= until:
+            print("❌ judge: потрібні файли захоплень, --clock lsi|lse (джерело RTC, якщо `#S` його не несе) і --mounted у формі "
                   "2027-03-12T15:00+02:00 (пояс обовʼязково: +02:00 до 28 березня, +03:00 після), раніше за --until")
             return 1
-        texts = [Path(f).read_text(encoding="ascii", errors="replace") for f in args.files]
+        if clash := clock_clash(texts, args.clock):
+            print(clash)
+            return 1
         lines, verdict = judge(texts, mounted.timestamp(), until.timestamp(), args.clock)
         print("\n".join(lines))
         return {"pass": 0, "founder": 3, "fail": 4, "interim": 5}.get(verdict, 2)

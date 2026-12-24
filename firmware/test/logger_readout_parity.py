@@ -19,14 +19,16 @@ firmware/scripts/bench/08_logger_readout.py. Власний `--selftest` скр�
      логер, мовчазний BME280, датчик із пропусками чи обірваною землею, місяць без запису, а також
      три петлі скидів —
      пес над мертвим WUT, мокрий порт, елемент, що помирає вже після вікна суду, — і дві втрати
-     живлення між сусідніми візитами.
+     живлення між сусідніми візитами; на кварці — справний і той, що став посеред сезону;
+  5. джерело годинника скрипт бере з останнього поля `#S`, надрукованого прошивкою: без `--clock` судить, а
+     названий інакше — відмовляє з кодом 1.
 
 Стеля: UART, скид і годинник тут змодельовано — залізо судить стенд (RUNBOOK §6, буліт «Журнал
 логера на кремнії»). Вимір, якого скид застав у RAM (перша половина пари), фікстура не моделює:
 кількість вимірів перед кожним візитом парна (сезон п. 4 цього не тримає — там скид губить пару, як
 на платі). Межі присуду п. 4 не звіряє по краях — це самотест скрипта; тут — що між прошивкою й
-вироком нічого не загубилось і не вигадалось. З рядка `#S` зчитувач бере лише секунди — решти
-його полів ця перевірка не судить. Потребує Python ≥ 3.10.
+вироком нічого не загубилось і не вигадалось. З рядка `#S` зчитувач бере лише секунди й джерело
+годинника — решти його полів ця перевірка не судить. Потребує Python ≥ 3.10.
 
     logger_readout_parity.py <test_logger_journal> <08_logger_readout.py>
 """
@@ -34,6 +36,8 @@ import importlib.util
 import re
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 RATE = 0.02            # годинник пристрою спішить на 2 % — у межах LSI зчитувача
 U0 = 1_770_000_000.0   # UTC хоста в мить першого банера
@@ -53,6 +57,7 @@ def fail(msg: str) -> int:
 
 def season(binary: str, story: str) -> list[str]:
     """Сезон історії → тексти захоплень у порядку візитів, з UTC хоста після кожного `#S`."""
+    rate = 0.0 if story.startswith("quartz") else RATE
     out = subprocess.run([binary, "--pilot-season", story], capture_output=True, text=True, check=True).stdout
     texts: list[list[str]] = []
     now0: int | None = None
@@ -66,7 +71,7 @@ def season(binary: str, story: str) -> list[str]:
         else:
             texts[-1].append(line)
             if line.startswith("#S,"):
-                texts[-1].append(f"#H,{U0 + (now - now0) / (1.0 + RATE):.1f}")
+                texts[-1].append(f"#H,{U0 + (now - now0) / (1.0 + rate):.1f}")
     return ["\n".join(t) + "\n" for t in texts]
 
 
@@ -87,14 +92,42 @@ def check_seasons(binary: str, readout) -> str | None:
         ("two-outages", "founder", (r"запис: 97\.\d %, найдовша перерва 2\.0…4\.0 доби(?!.*швидкість годинника однієї)",
                                     r"є епоха живлення без якоря.*— пройшов",
                                     r"скидались: 2 ")),
+        ("quartz", "na", (r"запис: (?:99\.\d|100\.0) %", r"годинник: судить 11_tomst", r"годинник ще не суджено")),
+        ("quartz-stops", "founder", (r"запис: (?:99\.\d|100\.0) %", r"годинник: кварц став посеред ряду", r"скидались: 1 .*ПЕС 1 ")),
     ):
-        lines, got = readout.judge(season(binary, story), mounted, until, "lsi")
+        lines, got = readout.judge(season(binary, story), mounted, until, None)
         text = "\n".join(lines)
         if got != want:
             return f"сезон «{story}»: вирок {got}, чекав {want}\n{text}"
         missing = [p for p in says if not re.search(p, text, re.S)]
         if missing:
             return f"сезон «{story}»: у звіті немає {missing}\n{text}"
+    return None
+
+
+def check_clock_field(binary: str, script: str) -> str | None:
+    """CLI скрипта на справжніх рядках `#S`: джерело — з поля, суперечність — відмова."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = []
+        for n, text in enumerate(season(binary, "quartz")):
+            files.append(Path(tmp) / f"{n}.txt")
+            files[-1].write_text(text)
+
+        def run(*args: str) -> tuple[int, str]:
+            r = subprocess.run([sys.executable, script, args[0], *map(str, files), *args[1:]], capture_output=True, text=True)
+            return r.returncode, r.stdout + r.stderr
+
+        mounted = ("--mounted", "2026-02-04T02:40+00:00", "--until", "2026-07-22T00:00+00:00")
+        for want, says, args in ((0, ",lse\n", ("map",)), (0, ",lse\n", ("map", "--clock", "lse")), (1, "❌ --clock lsi", ("map", "--clock", "lsi")),
+                                 (2, "судить 11_tomst", ("judge", *mounted)), (1, "❌ --clock lsi", ("judge", "--clock", "lsi", *mounted))):
+            rc, out = run(*args)
+            if rc != want or says not in out:
+                return f"{' '.join(args)}: код {rc}, чекав {want} і «{says}»\n{out[-600:]}"
+        for f in files:                          # старий образ: рядок без поля — джерело треба назвати
+            f.write_text(re.sub(r"(#S,.*),\d", r"\1", f.read_text()))
+        rc, out = run("judge", *mounted)
+        if rc != 1 or "--clock lsi|lse" not in out:
+            return f"judge на рядках без поля: код {rc}, а мав просити --clock\n{out[-600:]}"
     return None
 
 
@@ -148,7 +181,7 @@ def main() -> int:
                         f"записано {want[diff] if diff < len(want) else '—'}")
 
     # 3 — два візити → одна епоха, лінійна мапа, UTC у межах якоря
-    rows, report, whole = readout.map_captures([texts["install"], texts["readout"]], clock="lsi")
+    rows, report, whole = readout.map_captures([texts["install"], texts["readout"]])
     if not whole or len(rows) != len(written):
         return fail(f"map: дамп цілий={whole}, рядків {len(rows)} проти {len(written)} записаних")
     bad_report = [ln for ln in report if "не призначено" in ln or "розходяться" in ln or "обрізаний" in ln]
@@ -163,7 +196,7 @@ def main() -> int:
         if abs(float(row["utc_unix"]) - want_utc) > UTC_TOL_S:
             return fail(f"map: UTC виміру {s} — {row['utc_unix']}, чекав {want_utc:.0f} ± {UTC_TOL_S:.0f} с")
     # 4 — сезон кодом прошивки → вирок
-    if wrong := check_seasons(binary, readout):
+    if wrong := check_seasons(binary, readout) or check_clock_field(binary, script):
         return fail(wrong)
     print(f"✅ logger_readout parity: {len(written)} вимірів із консолі прошивки розібрано й відображено в UTC "
           f"(два візити, одна епоха, лінійна мапа); вироки сезонів — як в історіях")

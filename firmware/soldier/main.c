@@ -1270,12 +1270,20 @@ static void MX_CRYP_Init(void); // Ініціалізація шифруванн
 #endif
 // [FW.70 · SEC.15] Власний цикл логера на таймері пробудження RTC. ⚖️ founder 2026-12-23 «Писати за
 // гейтом»: код є до плати, гейт у 0, доки стенд не доведе пробудження (03_01 §1.10; RUNBOOK §6,
-// «Журнал логера на кремнії»). Лінкує його лише образ-доказ soldier_lora_e5_cycle.
+// «Журнал логера на кремнії»). Лінкують його лише образи-докази soldier_lora_e5_cycle і …_cycle_lse.
 #ifndef FW70_LOGGER_CYCLE_ENABLED
 #define FW70_LOGGER_CYCLE_ENABLED 0
 #endif
 #if FW70_LOGGER_CYCLE_ENABLED && (!FW70_LOGGER_ENABLED || FW54_STANDBY_ENABLED)
 #error "[FW.70] цикл логера живе лише в образі логера і лише в STOP2: половина пари вимірів — у RAM"
+#endif
+// [FW.49 · FW.70] Годинник логера від кварцу (LSE), а не від LSI: рішення — rtc_source.h, руки — MX_RTC_Init
+// плати. Котрий поїде на дерево, скаже стенд; лінкує це лише образ-доказ soldier_lora_e5_cycle_lse.
+#ifndef FW70_LOGGER_LSE_ENABLED
+#define FW70_LOGGER_LSE_ENABLED 0
+#endif
+#if FW70_LOGGER_LSE_ENABLED && !FW70_LOGGER_CYCLE_ENABLED
+#error "[FW.70] кварц — лише з власним циклом логера: зміна джерела стирає DR0..DR19, а в Солдата там база delta_t і лічильник кадрів"
 #endif
 #if FW2_CCM_ENABLED || defined(BME280_SELFTEST) || FW70_LOGGER_ENABLED
 #define BME280_GLUE_ENABLED 1
@@ -1449,6 +1457,17 @@ void Write_OTA_Contract_To_Flash(const uint8_t *data, uint16_t size, uint32_t ve
 // обох гейтів — над виразом гейта BME280 (вище), бо той читає гейт логера.
 #if FW70_LOGGER_ENABLED
 #include "../common/logger_journal.h"
+#if FW70_LOGGER_CYCLE_ENABLED
+#include "../common/rtc_source.h"
+// [FW.49] Від чого йдуть секунди журналу — останнє поле `#S`. Читаємо самі регістри, не RAM: ознаку відмови
+// кварцу (DR17 — мапа 03_01 §2) міг лишити й інший образ на цій платі.
+static uint8_t Soldier_Rtc_Source(void)
+{
+    return Silken_Rtc_Source(READ_BIT(RCC->BDCR, RCC_BDCR_RTCSEL) >> RCC_BDCR_RTCSEL_Pos,
+                             HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR17));
+}
+#define LOGC_CLOCK_SOURCE Soldier_Rtc_Source
+#endif
 #include "../common/logger_console.h"
 #include "../common/pot_dendro.h"
 #include "../common/logger_measure.h"   // шов датчики → вимір → запис; каденс і число сторінок

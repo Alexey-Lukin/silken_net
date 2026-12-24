@@ -2,15 +2,18 @@
 // vboard.c — віртуальна плата mini: ELF у Flash, сценарій рядками, UART у
 // stdout, журнал подій у stderr.
 //   vboard <elf> [-s сценарій] [-f flash.bin] [-n] [-q] [-i] [--seed n] [--lsi
-//   Гц] [--msi частка]
+//   Гц] [--lse Гц|none] [--msi частка]
 //          [--freeze-iwdg] [--bme-always] [--wake с] [--berr n] [--optverr]
 //          [--eccr-blind] [-t правда]
 // Сценарій (час — секунди від старту; «+» — від поточної миті):
 //   run <с> · send <текст> · raw <hex> · nrst · por <с> · bor <с> (резервний
 //   домен живий) temp <°C> · pot <0..1> · potdis 0|1 · vdda <В> · bme 0|1 · lsi
-//   <Гц> cut <n> <частка> — обірвати n-ту від цієї миті операцію Flash ·
+//   <Гц> · lse <Гц> [1] — 0: кварц став, 1 — а LSERDY лишився стояти ·
+//   cal <unix> — календар рукою · flash <elf> — перешити без зняття живлення ·
+//   cut <n> <частка> — обірвати n-ту від цієї миті операцію Flash ·
 //   ecc1|ecc2 <адреса> — помилка в dw ram <адреса> <байтів> · poke <адреса>
-//   <слово> · dumpflash <файл> · stat
+//   <слово> · w32 <адреса> <слово> — як `-w32` зонда, і в регістри ·
+//   dumpflash <файл> · stat
 #include "soc.h"
 #include <stdlib.h>
 #include <string.h>
@@ -90,6 +93,7 @@ static void stat_line(const char *w) {
 int main(int argc, char **argv) {
   const char *elf = NULL, *script = NULL, *cov = NULL, *flash_in = NULL;
   S.env = (Env){.lsi_hz = 32000,
+                .lse_hz = 32768,
                 .iwdg_stop_runs = 1,
                 .vdda = 3.3,
                 .temp_c = 21.4,
@@ -130,6 +134,8 @@ int main(int argc, char **argv) {
       S.env.seed = (unsigned)atoi(argv[++i]);
     else if (!strcmp(argv[i], "--lsi"))
       S.env.lsi_hz = atof(argv[++i]);
+    else if (!strcmp(argv[i], "--lse")) // none — кварцу немає (atof → 0)
+      S.env.lse_hz = atof(argv[++i]);
     else if (!strcmp(argv[i], "--freeze-iwdg"))
       S.env.iwdg_stop_runs = 0;
     else if (!strcmp(argv[i], "--bme-always"))
@@ -210,7 +216,15 @@ int main(int argc, char **argv) {
       S.env.bme_present = (int)a;
     else if (!strcmp(w, "lsi"))
       soc_set_lsi(a);
-    else if (!strcmp(w, "potdis"))
+    else if (!strcmp(w, "lse"))
+      soc_set_lse(a, (int)b);
+    else if (!strcmp(w, "cal"))
+      soc_set_calendar((int64_t)a);
+    else if (!strcmp(w, "flash")) {
+      if (load_elf(arg))
+        return 2;
+      soc_reset(2);
+    } else if (!strcmp(w, "potdis"))
       S.env.pot_connected = !(int)a;
     else if (!strcmp(w, "raw")) {
       char t[256];
@@ -243,6 +257,10 @@ int main(int argc, char **argv) {
       unsigned ad, x;
       sscanf(arg, "%x %x", &ad, &x);
       memcpy(S.sram + (ad - 0x20000000u), &x, 4);
+    } else if (!strcmp(w, "w32")) {
+      unsigned ad, x;
+      sscanf(arg, "%x %x", &ad, &x);
+      soc_write(&S.cpu, ad, x, 4);
     } else if (!strcmp(w, "ecc1")) {
       unsigned x;
       sscanf(arg, "%x", &x);

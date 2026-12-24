@@ -12,7 +12,7 @@ STM32WLE5: інтерпретатор Cortex-M4 і периферія, якої 
 ## Вирок (так кличе CI)
 
 ```bash
-cmake --build firmware/build --target soldier_lora_e5 soldier_lora_e5_cycle soldier_lora_e5_selftest soldier_lora_e5_gated
+cmake --build firmware/build --target soldier_lora_e5 soldier_lora_e5_cycle soldier_lora_e5_cycle_lse soldier_lora_e5_selftest soldier_lora_e5_gated
 python3 tools/firmware/virtual_board/run.py --build firmware/build            # код 0 — усі сцени пройшли
 python3 tools/firmware/virtual_board/run.py --build firmware/build --only day # одна сцена
 ```
@@ -30,17 +30,19 @@ python3 tools/firmware/virtual_board/run.py --build firmware/build --only day # 
 2. У другому — справжній скрипт із цим портом, наприклад
    `python3 firmware/scripts/bench/08_logger_readout.py capture --port /dev/ttys… …` (аргументи — `--help` скрипта).
 3. Кнопки й погода — рядками в перший термінал: `nrst` (RST) · `por 5` (зняти живлення на 5 с) ·
-   `temp -20` · `pot 0.4` (хід, частка доріжки) · `bme 0` (датчик відпав). Кінець — Ctrl-C.
+   `temp -20` · `pot 0.4` (хід, частка доріжки) · `bme 0` (датчик відпав) · `lse 0` (кварц став) · `w32 <адреса>
+   <слово>` (як `-w32` зонда). Плату без кварцу дає прапорець `--lse none`. Кінець — Ctrl-C.
 
 Усі команди сценарію й прапорці — шапка [`vboard.c`](vboard.c).
 
 ## Що модель уміє й чого ні
 
 - **Є:** ядро й система команд Thumb-2 без FPU · NVIC, SysTick, NMI, HardFault · RCC з тактами ядра периферії ·
-  PWR (Stop 2, Standby) · RTC/WUT/TAMP · IWDG · Flash із ECC і обривами запису · I2C2 з BME280 · АЦП із
-  потенціометром · USART2 · RNG · AES (ECB, CBC, CTR, CCM) · GPIO з перевіркою альтернативних функцій.
-- **Немає:** радіо SUBGHZ, DMA, PLL, HSE, LSE, точної тривалості інструкцій, струму. Звернення, якого модель не
-  знає, друкується в журнал, а не ковтається.
+  PWR (Stop 2, Standby) · RTC/WUT/TAMP від LSI чи від кварцу (LSE: час старту, привід, «став») · IWDG · Flash із
+  ECC і обривами запису · I2C2 з BME280 · АЦП із потенціометром · USART2 · RNG · AES (ECB, CBC, CTR, CCM) · GPIO з
+  перевіркою альтернативних функцій.
+- **Немає:** радіо SUBGHZ, DMA, PLL, HSE, сторожа кварцу (LSECSS), точної тривалості інструкцій, струму. Звернення,
+  якого модель не знає, друкується в журнал, а не ковтається.
 - **Порушення** — дія, якої довідник не дозволяє (сон з увімкненим I2C, запис дільника поза INIT, замало тактів
   очікування Flash): модель її виконує, лічить і називає параграф.
 

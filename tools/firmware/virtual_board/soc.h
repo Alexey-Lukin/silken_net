@@ -17,6 +17,7 @@
 typedef struct {
   // ── середовище ──
   double lsi_hz;                    // справжня частота LSI цієї плати
+  double lse_hz;                    // кварцу модуля; 0 — його немає чи він став
   int iwdg_stop_runs;               // option IWDG_STOP: 1 — пес іде в Stop
   double vdda;                      // В
   double temp_c;                    // °C біля рами
@@ -63,6 +64,7 @@ typedef struct {
   uint32_t fpg_addr;
   // RTC / TAMP (backup-домен)
   uint32_t bdcr, rtc_prer, rtc_wutr, rtc_cr, rtc_icsr_cfg, rtc_sr, bkp[20];
+  uint64_t lse_t; // коли стане LSERDY; NEVER — кварц не стартує
   int rtc_unlock, rtc_wpkey;
   uint64_t cal_base_t;
   int64_t cal_base_s; // календар: секунди від 2000-01-01 у мить cal_base_t
@@ -153,6 +155,8 @@ double soc_seconds(void);
 const char *soc_cause_name(int c);
 int64_t soc_calendar_unix(void);
 void soc_set_lsi(double hz);
+void soc_set_lse(double hz, int flag_stays);
+void soc_set_calendar(int64_t unix_s);
 extern double soc_force_wake;
 extern FILE *soc_truth;
 #endif

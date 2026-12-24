@@ -18,14 +18,17 @@
  * (гілка SILKEN_REAL_RADIO нижче, конфігурація — radio/radio_conf.h). Не для прошивки.
  * ⊕ [FW.70 ⚖️ 2026-12-23] Пʼятий — soldier_lora_e5_cycle: логер із власним циклом на таймері
  * пробудження (FW70_LOGGER_CYCLE_ENABLED). На кремнії не бігло — приймає його RUNBOOK §6, крок (8).
+ * ⊕ [FW.49 · FW.70, 2026-12-24] Шостий — soldier_lora_e5_cycle_lse: той самий логер, а RTC — від кварцу
+ * модуля (FW70_LOGGER_LSE_ENABLED), із відступом на LSI. На кремнії не бігло — RUNBOOK 4.1–4.3.
  *
  * Межі першого зрізу — свідомі, не дефекти:
  *  · такт — MSI 48 МГц без LSE: клок-дерево вузла з LSE — board-freeze, а армінг WUT —
  *    функція SEC.15, не ця нога;
  *  · RTC — на LSI: календар і backup-регістри DR живуть, точність LSI — відсотки, для
  *    POST байдуже. ⚠️ Джерело RTC живе в backup-домені: перший образ із LSE на тій самій
- *    платі змінить його, і HAL при цьому скидає домен разом із DR0..DR19;
- *  · WUT не армиться (крім пʼятого образу): після POST цикл засинає в STOP2 без джерела пробудження, і IWDG
+ *    платі змінить його, і HAL при цьому скидає домен разом із DR0..DR19 (шостий образ робить це сам — руки
+ *    rtc_source.h нижче);
+ *  · WUT не армиться (крім пʼятого й шостого образів): після POST цикл засинає в STOP2 без джерела пробудження, і IWDG
  *    (≈ 32 с) перезапускає плату, якщо option byte IWDG_STOP його не заморозив
  *    (RUNBOOK 1.2). Результат POST переживає скид лише з option-бітом SRAM_RST = 1
  *    (RUNBOOK 1.2) — його читають SWD-ом у режимі під скидом, до startup (RUNBOOK 2.1);
@@ -41,7 +44,7 @@
  * ⊕ [FW.70 ⚖️ 2026-11-25] Образ — носій логера П3: журнал на сторінках 104-121 (тому FLASH
  * лінкер-карти кінчається перед сторінкою 104), консоль UART на старті, MPU-розкладка
  * логера (діє, коли MPU увімкнено — SEC.21; прошивані образи сьогодні без MPU), драйвер датчика
- * дендрометра з виміром у консолі (M). Цикл запису на період WUT — за гейтом, пʼятий образ вище.
+ * дендрометра з виміром у консолі (M). Цикл запису на період WUT — за гейтом, пʼятий і шостий образи вище.
  */
 /* [HW.32] Ключ живлення BME280 на стенді — PB10 (D10, J1-11): вільний на mini, суто цифровий
  * і не JTAG-пін, тож після скиду це вхід без підтяжки, і pull-down 1 МΩ макетки тримає ключ
@@ -211,6 +214,51 @@ static void MX_RNG_Init(void)
     if (HAL_RNG_Init(&hrng) != HAL_OK) Error_Handler();
 }
 
+#if FW70_LOGGER_LSE_ENABLED
+/* [FW.49 · FW.70] Руки rtc_source.h: порядок і правила — там. Error_Handler — лише за мертвого LSI: журнал
+ * мусить писати, хоч би що сталося з кварцом. */
+static void Rtc_Wipe(void)   // гасить і сам LSE (RM0461 §6.1.3)
+{
+    __HAL_RCC_BACKUPRESET_FORCE();
+    __HAL_RCC_BACKUPRESET_RELEASE();
+}
+
+/* RTC від `source`: 1 — календар іде. */
+static uint8_t Rtc_Run(uint32_t source, uint32_t synch_prediv)
+{
+    // Не HAL_RCCEx_PeriphCLKConfig: міняючи джерело, він сам скидає домен, повертає LSEON і чекає LSERDY.
+    __HAL_RCC_RTC_CONFIG(source);
+    __HAL_RCC_RTC_ENABLE();
+    hrtc.Init.SynchPrediv = synch_prediv;
+    if (HAL_RTC_Init(&hrtc) != HAL_OK) return 0u;
+    // HAL чекає такту RTC, лише доки рік у календарі 00, тож хід судимо самі: погашений RSF вертає копія
+    // календаря, а її робить кожен такт RTC (§30.3.10).
+    __HAL_RTC_WRITEPROTECTION_DISABLE(&hrtc);
+    const uint8_t ticks = HAL_RTC_WaitForSynchro(&hrtc) == HAL_OK;
+    __HAL_RTC_WRITEPROTECTION_ENABLE(&hrtc);
+    return ticks;
+}
+
+static uint8_t Rtc_Run_Lse(void)
+{
+    // Привід — до LSEON, бо за LSEON = 1 його можна лише зменшити (§6.2.5), і найвищий: CL і ESR кварцу модуля
+    // паспорт не дає (docs/03_01, пін-мапа mini), а запас коштує ≈ 0.4 мкА (DS13105 Table 60).
+    __HAL_RCC_LSEDRIVE_CONFIG(RCC_LSEDRIVE_HIGH);
+    __HAL_RCC_LSE_CONFIG(RCC_LSE_ON_RTC_ONLY);
+    // Типовий старт — 2 с (там само), чекаємо до LSE_STARTUP_TIMEOUT; пес уже йде.
+    for (uint32_t n = LSE_STARTUP_TIMEOUT / 10u; __HAL_RCC_GET_FLAG(RCC_FLAG_LSERDY) == 0u; n--) {
+        if (n == 0u) return 0u;
+        HAL_IWDG_Refresh(&hiwdg);
+        HAL_Delay(10u);
+    }
+    return Rtc_Run(RCC_RTCCLKSOURCE_LSE, 255u);     // 32 768 Гц / 128 / 256 = 1 Гц
+}
+static void Rtc_Mark_Lse_Dead(void) { HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR17, SILKEN_RTC_LSE_DEAD_MAGIC); }
+static void Rtc_Run_Lsi(void) { if (!Rtc_Run(RCC_RTCCLKSOURCE_LSI, 249u)) Error_Handler(); }
+static const SilkenRtcOps rtc_ops = {
+    .wipe = Rtc_Wipe, .run_lse = Rtc_Run_Lse, .mark_dead = Rtc_Mark_Lse_Dead, .run_lsi = Rtc_Run_Lsi };
+#endif
+
 static void MX_RTC_Init(void)
 {
     hrtc.Instance            = RTC;
@@ -224,7 +272,13 @@ static void MX_RTC_Init(void)
     hrtc.Init.OutPutPullUp   = RTC_OUTPUT_PULLUP_NONE;
     hrtc.Init.BinMode        = RTC_BINARY_NONE;         // календар BCD — Wall_Seconds_Now
     hrtc.Init.BinMixBcdU     = RTC_BINARY_MIX_BCDU_0;
+#if FW70_LOGGER_LSE_ENABLED
+    HAL_PWR_EnableBkUpAccess();
+    __HAL_RCC_RTCAPB_CLK_ENABLE();                      // ознаку в DR17 читаємо ще до вибору джерела
+    Silken_Rtc_Start(Soldier_Rtc_Source(), &rtc_ops);
+#else
     if (HAL_RTC_Init(&hrtc) != HAL_OK) Error_Handler();
+#endif
 }
 
 #ifndef SILKEN_REAL_RADIO
@@ -339,6 +393,7 @@ void HAL_RNG_MspDeInit(RNG_HandleTypeDef *h)
     __HAL_RCC_RNG_CLK_DISABLE();
 }
 
+#if !FW70_LOGGER_LSE_ENABLED   // з кварцом джерело вибирають руки rtc_source.h вище
 void HAL_RTC_MspInit(RTC_HandleTypeDef *h)
 {
     (void)h;
@@ -349,6 +404,7 @@ void HAL_RTC_MspInit(RTC_HandleTypeDef *h)
     __HAL_RCC_RTC_ENABLE();
     __HAL_RCC_RTCAPB_CLK_ENABLE();
 }
+#endif
 
 /* ── Переривання, яких main.c не визначає ────────────────────────────────── */
 void SysTick_Handler(void) { HAL_IncTick(); }               // без нього HAL-таймаути не спливають

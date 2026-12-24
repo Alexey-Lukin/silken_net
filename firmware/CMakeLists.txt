@@ -240,7 +240,7 @@ if(CMAKE_CROSSCOMPILING)
     # лінкують, тож посилання без дефініції (клас link-бомби ARCH.26) бачить лише цей
     # таргет. Рукописна плата hal_glue/boards/lora_e5/ (тіла MX_* і MSP, заглушка
     # радіо, newlib _sbrk) + вендорний startup і system + модулі WL-HAL, яких торкається
-    # цикл. Образів пʼять — спільне в foreach нижче, різниця — набір дефайнів після нього. Межі зрізу (MSI без LSE, RTC на LSI, WUT — лише в образі циклу логера, радіо-заглушка) —
+    # цикл. Образів шість — спільне в foreach нижче, різниця — набір дефайнів після нього. Межі зрізу (MSI без LSE, RTC на LSI — крім образу з кварцом, WUT — лише в образах циклу логера, радіо-заглушка) —
     # шапка soldier_lora_e5.c і docs/03_01 §12.4. ⚠️ Локально на darwin-тулчейні лінк
     # просить libssp (скіл firmware #7 (4)); CI-тулчейн її має.
     if(NOT DEFINED SILKEN_MRUBY_ARM_LIB)
@@ -294,8 +294,10 @@ if(CMAKE_CROSSCOMPILING)
     #  · soldier_lora_e5_cycle — пʼятий (⚖️ 2026-12-23 «Писати за гейтом»): логер із власним циклом на
     #    таймері пробудження (FW70_LOGGER_CYCLE_ENABLED). Доказ лінку, доки стенд не доведе
     #    пробудження: після вікна консолі він назад не повертається — на стенд KTR його не шити.
-    # Лінкер-карта одна на всі пʼять (FLASH 208 КБ під журналом), тож переповнення будь-якого валить лінк.
-    foreach(_img soldier_lora_e5 soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_radio soldier_lora_e5_cycle)
+    #  · soldier_lora_e5_cycle_lse — шостий (FW.49): той самий цикл, а RTC — від кварцу модуля, із відступом на LSI
+    #    (FW70_LOGGER_LSE_ENABLED, common/rtc_source.h). Доказ лінку; котрий із двох поїде на дерево, скаже стенд.
+    # Лінкер-карта одна на всі шість (FLASH 208 КБ під журналом), тож переповнення будь-якого валить лінк.
+    foreach(_img soldier_lora_e5 soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_radio soldier_lora_e5_cycle soldier_lora_e5_cycle_lse)
       add_executable(${_img} ${SOLDIER_LORA_E5_SRC})
       target_include_directories(${_img} PRIVATE
         hal_glue common
@@ -327,6 +329,7 @@ if(CMAKE_CROSSCOMPILING)
     target_compile_definitions(soldier_lora_e5_selftest PRIVATE CCM_SELFTEST BME280_SELFTEST)
     target_compile_definitions(soldier_lora_e5_gated PRIVATE FW70_LOGGER_ENABLED=1 ${SILKEN_GATED_DEFS})
     target_compile_definitions(soldier_lora_e5_cycle PRIVATE FW70_LOGGER_ENABLED=1 FW70_LOGGER_CYCLE_ENABLED=1)
+    target_compile_definitions(soldier_lora_e5_cycle_lse PRIVATE FW70_LOGGER_ENABLED=1 FW70_LOGGER_CYCLE_ENABLED=1 FW70_LOGGER_LSE_ENABLED=1)
     # [FW.70 ⚖️ founder 2026-11-29] soldier_lora_e5_radio — образ-доказ лінку зі СПРАВЖНІМ SubGHz-
     # драйвером замість заглушки: без логера й без POST-ів, щоб число було ціною самого драйвера.
     # Не для прошивки: факти модуля звірені лише за столом (hal_glue/boards/lora_e5/radio/radio_conf.h),

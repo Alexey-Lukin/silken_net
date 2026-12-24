@@ -11,8 +11,9 @@
 
 --um-per-reading — мкм РОСТУ СТОВБУРА на одиницю показу `reading`, ЗІ ЗНАКОМ, зі стенда KTR (docs/protocols/hardware/
 ktr_home_stand_sheet.md): якщо стовбур росте, а показ падає, масштаб відʼємний. Без нього друкуються самі ρ, вироку немає.
-Код виходу: 0 пройшов · 1 файли не ті · 2 не обчислено · 3 вирішує founder · 4 провал · 5 ще рано. На кварці додати --clock lse і
---mounted <дата монтажу>: тоді судиться й рядок «годинник» критерію логера.
+Код виходу: 0 пройшов · 1 файли не ті · 2 не обчислено · 3 вирішує founder · 4 провал · 5 ще рано. На кварці додати
+--mounted <дата монтажу>: тоді судиться й рядок «годинник» критерію логера. Кварц це чи LSI, каже стовпчик `clock` CSV режиму
+`map` (плата називає джерело сама, в рядку `#S`); для CSV без нього — --clock lse.
 
 Файл TOMST (Lolly, `data_<серійний>_….csv`), рядок: номер;дата час;пояс;T1;-200;-200;показ;206;помилка; — роздільник дати
 крапка чи скісна, рік спереду чи ззаду, десятковий знак крапка чи кома, хвіст «;», «;0.0» чи нічого, CRLF чи LF. Час — UTC:
@@ -177,6 +178,16 @@ def parse_logger(text: str, scale: float) -> tuple[dict[int, tuple[float | None,
                   (edge, "на упорі доріжки — обрив проводу кінця доріжки чи шток поза ходом")) if n]
 
 
+def logger_clock(text: str, named: str | None, since: float | None) -> str:
+    """Від чого йшов годинник логера від монтажу: `lse` · `lsi` · `both` — кварц став посеред ряду. Каже стовпчик `clock`;
+    --clock — лише для CSV без нього, а названий інакше — BadFile."""
+    said = {r["clock"] for r in csv.DictReader(text.splitlines())
+            if r.get("clock") and r["utc_unix"] != "NA" and float(r["utc_unix"]) >= (since or 0.0)}
+    if named and said - {named}:
+        raise BadFile(f"--clock {named}, а ряд логера каже {' і '.join(sorted(said))}: прибери --clock")
+    return "both" if len(said) > 1 else said.pop() if said else named or "lsi"
+
+
 # ── рахунок ──────────────────────────────────────────────────────────────────
 
 def pearson(a: list[float], b: list[float]) -> float | None:
@@ -319,13 +330,14 @@ def clock_row(lags: dict[int, int | None], bad: dict[int, int | None], clock: st
                 "ряди температури не сходяться або їх немає")]
     worst = max(known, key=abs) * BIN / 3600
     whole = len(known) == len(mine)
-    word = ("на LSI не судимо" if clock != "lse" else "не суджено: потрібна --mounted" if mounted is None else
+    word = ("вирішує founder: кварц став посеред ряду" if clock == "both" else
+            "на LSI не судимо" if clock != "lse" else "не суджено: потрібна --mounted" if mounted is None else
             "ПРОВАЛ" if abs(worst) > CLOCK_FAIL_H else "вирішує founder" if abs(worst) > CLOCK_PASS_H else
             "пройшов" if whole else "вирішує founder: є тижні, де зсуву не доведено")
     return [*out, f"годинник логера: найгірший тиждень {worst:+.1f} год (доведено тижнів {len(known)} із {len(mine)}) — {word}"]
 
 
-def report(logger_text: str, tomst_texts: list[str], scale: float | None, clock: str, start: str, end: str,
+def report(logger_text: str, tomst_texts: list[str], scale: float | None, clock: str | None, start: str, end: str,
            unit: str | None = None, mounted: str | None = None, today: str | None = None) -> tuple[list[str], str]:
     tomst, out = parse_tomst(tomst_texts, unit)
     logger, notes = parse_logger(logger_text, scale or 1.0)
@@ -339,6 +351,7 @@ def report(logger_text: str, tomst_texts: list[str], scale: float | None, clock:
     lags = week_lags(logger, tomst)
     bad = wrong_days(logger, tomst, lags)
     since = dt.datetime.fromisoformat(mounted + "T00:00:00+03:00").timestamp() if mounted else None
+    clock = logger_clock(logger_text, clock, since)
     out += clock_row(lags, bad, clock, since, b.timestamp() + 86400)
     lags = {w: None if w in bad else v for w, v in lags.items()}
     stop = sum(1 for t, v in tomst.items() if not 0 < v[0] < TOMST_TOP_UM and first <= (t + TZ) // BIN < first + days * PER_DAY)
@@ -469,6 +482,20 @@ def selftest() -> int:
               and any("цілі доби" in x for x in lines), lines)
     check("на LSI годинник не судимо", "на LSI не судимо" in clock_line(run(sound)[0]))
     check("без дати монтажу годинник не судимо", "потрібна --mounted" in clock_line(run(sound, clock="lse", mounted=None)[0]))
+
+    def sourced(quartz) -> str:                   # CSV зі стовпчиком `clock`, як його пише режим `map`
+        head, *body = sound.splitlines()
+        return "\n".join([head + ",clock", *(f"{x},{'lse' if quartz(int(x.split(',')[0])) else 'lsi'}" for x in body)])
+    for name, quartz, word in (("кварц — судимо без --clock", lambda t: True, "пройшов"), ("LSI — не судимо", lambda t: False, "на LSI не судимо"),
+                               ("кварц став у липні — founder", lambda t: t < july, "кварц став посеред ряду"),
+                               ("LSI лише до монтажу — це кварц", lambda t: t > may, "пройшов")):
+        got = clock_line(run(sourced(quartz), clock=None, mounted="2027-06-02" if "до монтажу" in name else "2027-04-24")[0])
+        check(f"джерело годинника зі стовпчика CSV: {name}", got.endswith(word), got)
+    try:
+        clash: object = run(sourced(lambda t: True), clock="lsi")[1]
+    except BadFile as e:
+        clash = str(e)
+    check("--clock суперечить стовпчику CSV — відмова", "прибери --clock" in str(clash), clash)
     other = season(random.Random(99), "2027-04-24", 130)[1]
     alien = as_logger(stem, [(t, c if t < july else 18 + (o - 18) * math.sin(t)) for (t, c), (_, o) in zip(temp, other, strict=True)], k, 2.5)
     lines, v = run(alien, clock="lse")
@@ -621,7 +648,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tomst", nargs="+", help="усі файли data_*.csv ОДНОГО приладу TOMST")
     p.add_argument("--um-per-reading", type=float, help="мкм росту на одиницю показу, зі знаком (стенд KTR)")
     p.add_argument("--tomst-unit", choices=("raw", "um"), help="одиниця показу, якщо діапазон файла її не каже (Lolly: «Show micrometres»)")
-    p.add_argument("--clock", choices=("lsi", "lse"), default="lsi", help="джерело RTC образу логера")
+    p.add_argument("--clock", choices=("lsi", "lse"), help="джерело RTC образу логера — лише для CSV без стовпчика `clock`")
     p.add_argument("--start", default=SEASON[0], help="перша доба вікна (типово — з присуду)")
     p.add_argument("--end", default=SEASON[1], help="остання доба вікна (типово — з присуду)")
     p.add_argument("--mounted", help="день монтажу, РРРР-ММ-ДД: від нього судиться годинник на кварці")

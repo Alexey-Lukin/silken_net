@@ -32,7 +32,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 CMSIS = REPO / "firmware/extern/cmsis-device-wl/Include/stm32wle5xx.h"
 BENCH = REPO / "firmware/scripts/bench"
-CYCLE, SELFTEST, LOGGER, GATED = (f"soldier_lora_e5{x}" for x in ("_cycle", "_selftest", "", "_gated"))
+CYCLE, SELFTEST, LOGGER, GATED, QUARTZ = (f"soldier_lora_e5{x}" for x in ("_cycle", "_selftest", "", "_gated", "_cycle_lse"))
 UTC0 = 1_798_848_000.0          # 2027-01-02: годинник «ноутбука» біля віртуальної плати
 CADENCE_S = 1800                # LOGC_CADENCE_S: вимір що 30 хв
 TEMP_CENTI, POT = 2140, 27518   # що показують датчики моделі без сценарію; журнал пише кроком 0.5 °C
@@ -285,6 +285,73 @@ def scene_boot(d: Path, build: Path) -> list[str]:
             bad.append(f"{image}: банерів за 7 с — {n}, а не 2")
         bad += done(b)
     return bad
+
+
+def scene_quartz(d: Path, build: Path) -> list[str]:
+    """Годинник від кварцу: доба на ньому; немає чи став — LSI, і журнал пише далі; після образу на LSI — сам на кварц."""
+    elf, r, bad = build / f"{QUARTZ}.elf", bench("08_logger_readout"), []
+
+    def visit(b: Board, where: str, source: str, epochs: int, n: int) -> float:
+        """Візит: останнє поле `#S`, епохи й виміри дампа → на скільки календар відстав від старту плати, с."""
+        rc, lines, said = capture(b)
+        status = [x.split(",") for x in lines if x.startswith("#S,")]
+        if not status:
+            bad.append(f"{where}: консоль мовчить (код {rc})")
+            return 0.0
+        got = (status[-1][-1], len(r.split_epochs(r.parse_capture("\n".join(lines))["dump"]["records"])), len(rows(lines)))
+        if rc or got != (source, epochs, n):
+            bad.append(f"{where}: (джерело, епох, вимірів) = {got}, а не {(source, epochs, n)}; код {rc} {said.strip()[-120:]}")
+        if ("кварц не став" in said) != (source == "2"):
+            bad.append(f"{where}: `capture` про відмову кварцу " + ("мовчить" if source == "2" else "каже даремно"))
+        return b.t - (int(status[-1][1]) - r.CAL0)
+
+    # LSI на верхньому краї паспорта (DS13105 Table 64): календар від нього втік би за добу на 1.5 год
+    b = Board(d / "vboard", elf, "--lsi", "34000")
+    b.run(86400)
+    if (late := visit(b, "доба на кварці", "1", 1, 48)) > 5:
+        bad.append(f"доба на кварці: календар розійшовся з часом на {late:.0f} с")
+    bad += done(b)
+
+    b = Board(d / "vboard", elf, "--lse", "none")
+    b.run(43200)
+    if (late := visit(b, "кварцу немає", "2", 1, 24)) > 10:      # 5.5 с марного чекання, далі LSI моделі — рівно 32 кГц
+        bad.append(f"кварцу немає: календар на LSI розійшовся з часом на {late:.0f} с")
+    b.run(3700)
+    visit(b, "кварцу немає, другий скид", "2", 1, 26)            # календаря не стерто: епоха та сама
+    b.cmd("lse 32768")
+    visit(b, "кварц ожив, живлення не знімали", "2", 1, 26)
+    b.cmd("por 5")
+    b.run(3700)
+    visit(b, "після зняття живлення", "1", 2, 28)
+    # Проба відмови зі стенда (RUNBOOK 4.1), ті самі слова в RCC_BDCR: LSEON = 0, тоді LSEBYP = 1
+    b.cmd("nrst")
+    b.run(1.0)                                                   # вікно консолі: до сплячої плати SWD не достукається
+    b.cmd("w32 58000090 8118")
+    b.run(0.01)
+    b.cmd("w32 58000090 811c")
+    visit(b, "кварц погашено через SWD", "2", 2, 28)
+    bad += done(b)
+
+    # Чи гасне LSERDY мертвого кварцу, довідник не каже — тож обидва; `cal` — рік ≠ 00, де HAL такту не чекає
+    for stop in (("lse 0",), ("lse 0 1",), ("cal 1009843200", "lse 0 1")):
+        b = Board(d / "vboard", elf)
+        b.run(43200)
+        for line in stop:
+            b.cmd(line)
+        b.run(43200)
+        if b.resets != 2:
+            bad.append(f"{stop}: скидів після відмови — {b.resets - 1}, а має вистачити одного укусу пса")
+        visit(b, f"кварц став посеред доби {stop}", "2", 2, 48)
+        bad += done(b)
+
+    b = Board(d / "vboard", build / f"{CYCLE}.elf")
+    b.run(3700)
+    visit(b, "образ на LSI", "0", 1, 2)
+    b.run(3700)
+    b.cmd(f"flash {elf}")
+    b.run(3700)
+    visit(b, "перша прошивка кварцу поверх LSI", "1", 2, 6)
+    return bad + done(b)
 
 
 def scene_control(d: Path, build: Path) -> list[str]:

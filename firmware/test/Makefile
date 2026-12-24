@@ -34,9 +34,9 @@ MONOCYPHER_SRC = ../extern/monocypher/src
 MONOCYPHER_C   = $(MONOCYPHER_SRC)/monocypher.c $(MONOCYPHER_SRC)/optional/monocypher-ed25519.c
 MONOCYPHER_INC = -I$(MONOCYPHER_SRC) -I$(MONOCYPHER_SRC)/optional
 
-.PHONY: all queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm bench_selfcheck pot_dendro ota_sha_guard pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty coverage size-check asan clean standby_wake
+.PHONY: all queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm bench_selfcheck pot_dendro ota_sha_guard pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty coverage size-check asan clean standby_wake rtc_source
 
-all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm bench_selfcheck pot_dendro ota_sha_guard pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty standby_wake
+all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm bench_selfcheck pot_dendro ota_sha_guard pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty standby_wake rtc_source
 # Склад списку судиться в обидва боки: кожне слово має правило, і кожне правило сюїти
 # (`імʼя: $(BINDIR)/test_…`) стоїть у списку. Без цього друкарська помилка тиха: те саме слово
 # стоїть у .PHONY, тож make бачить законну порожню ціль (мовчки, exit 0), і сюїта просто перестає
@@ -212,6 +212,10 @@ PYTHON ?= python3
 logger_readout: $(BINDIR)/test_logger_journal
 	@$(PYTHON) ../scripts/bench/08_logger_readout.py --selftest
 	@$(PYTHON) logger_readout_parity.py ./$(BINDIR)/test_logger_journal ../scripts/bench/08_logger_readout.py
+
+# [FW.49 · FW.70] від чого йде годинник логера — кварц чи LSI (rtc_source.h); руки судить віртуальна плата.
+rtc_source: $(BINDIR)/test_rtc_source
+	@./$(BINDIR)/test_rtc_source
 
 # [FW.70 · HW.54] стендовий скрипт KTR (scripts/bench/07_ktr_stand.py): його цикл `run` розмовляє
 # трубою з консоллю образу (`test_logger_journal --console-serve`); CSV звіряється з відданим швом measure.
@@ -603,8 +607,11 @@ $(BINDIR)/test_ds18b20: test_ds18b20.c ../common/ds18b20.h
 	$(CC) $(CFLAGS) -I../common -o $@ test_ds18b20.c
 
 # [FW.52-г] OTA contract blob writer — RAM-мок + magic-LAST power-cut safety.
-$(BINDIR)/test_logger_journal: test_logger_journal.c ../common/logger_journal.h ../common/logger_console.h ../common/logger_cycle.h ../common/logger_measure.h ../common/logger_run.h ../common/wut.h ../common/pot_dendro.h ../common/bme280.h ../common/wall_time.h
+$(BINDIR)/test_logger_journal: test_logger_journal.c ../common/logger_journal.h ../common/logger_console.h ../common/logger_cycle.h ../common/logger_measure.h ../common/logger_run.h ../common/rtc_source.h ../common/wut.h ../common/pot_dendro.h ../common/bme280.h ../common/wall_time.h
 	$(CC) $(CFLAGS) -o $@ test_logger_journal.c -lm
+
+$(BINDIR)/test_rtc_source: test_rtc_source.c ../common/rtc_source.h
+	$(CC) $(CFLAGS) -o $@ test_rtc_source.c
 
 $(BINDIR)/test_pot_dendro: test_pot_dendro.c ../common/pot_dendro.h ../common/logger_journal.h
 	$(CC) $(CFLAGS) -o $@ test_pot_dendro.c
@@ -717,7 +724,7 @@ clean:
 	      $(BINDIR)/test_key_ratchet $(BINDIR)/test_soldier_cmd_queue \
 	      $(BINDIR)/test_bme280 $(BINDIR)/test_ds18b20 $(BINDIR)/test_audio_model \
 	      $(BINDIR)/test_tdma_schedule $(BINDIR)/test_cad_sniff \
-	      $(BINDIR)/test_lora_phy $(BINDIR)/test_tx_duty $(BINDIR)/test_standby_wake \
+	      $(BINDIR)/test_lora_phy $(BINDIR)/test_tx_duty $(BINDIR)/test_standby_wake $(BINDIR)/test_rtc_source \
 	      *.gcno *.gcda *.gcov coverage_raw.txt
 	rm -rf $(BINDIR)/*.dSYM
 

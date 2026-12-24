@@ -19,6 +19,10 @@
 #include <stdint.h>
 
 #include "../common/logger_journal.h"
+#include "../common/rtc_source.h"
+static uint8_t CLK_SOURCE;   /* від чого йде годинник — останнє поле `#S`, як в образі з власним циклом */
+static uint8_t c_source(void) { return CLK_SOURCE; }
+#define LOGC_CLOCK_SOURCE c_source
 #include "../common/logger_console.h"
 #include "../common/logger_cycle.h"
 #include "../common/logger_measure.h"
@@ -1211,7 +1215,17 @@ TEST(test_console_crlf_and_blank_lines_frame_one_command)
     LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
     console_init(T0, 1, 0);
     ASSERT_EQ(feed(&j, "S\r\n\r\n\nq\n"), 1);
-    ASSERT_STR(OUT, "#S,1764000000,1,1,0,255,0,0,0\nOK,Q\n");
+    ASSERT_STR(OUT, "#S,1764000000,1,1,0,255,0,0,0,0\nOK,Q\n");
+}
+
+TEST(test_console_status_ends_with_the_clock_source)
+{
+    mock_init();
+    LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
+    console_init(T0, 1, 0);
+    for (CLK_SOURCE = SILKEN_RTC_LSI; CLK_SOURCE <= SILKEN_RTC_LSE_DEAD; CLK_SOURCE++) feed(&j, "S\n");
+    CLK_SOURCE = SILKEN_RTC_LSI;
+    ASSERT_STR(OUT, "#S,1764000000,1,1,0,255,0,0,0,0\n#S,1764000000,1,1,0,255,0,0,0,1\n#S,1764000000,1,1,0,255,0,0,0,2\n");
 }
 
 TEST(test_console_time_set_writes_boot_then_time_anchor)
@@ -1224,7 +1238,7 @@ TEST(test_console_time_set_writes_boot_then_time_anchor)
     ASSERT_STR(OUT, "OK,T,1764000000,1\n");
     console_init(CLK, 1, 0);
     feed(&j, "D\n");
-    ASSERT_STR(OUT, "#S,1764000000,1,1,1,0,3,0,0\n"
+    ASSERT_STR(OUT, "#S,1764000000,1,1,1,0,3,0,0,0\n"
                     "#P,0,946684877,0,30\n#R,0,1,946684877,0,30\n#R,1,0,1764000000,1,30\n#E,3\n");
 }
 
@@ -1263,7 +1277,7 @@ TEST(test_console_dump_is_status_then_every_record_then_count)
     LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
     LogJ_Arm_Boot(&j, 1, 1);
     for (int i = 0; i < 5; i++) LogJ_Record(&j, T0 + (uint32_t)i * CAD_S, (uint16_t)(100 + i), 0);
-    char want[1024] = "#S,1764009000,1,1,1,0,4,0,0\n", b[LOGJ_FORMAT_CAP];
+    char want[1024] = "#S,1764009000,1,1,1,0,4,0,0,0\n", b[LOGJ_FORMAT_CAP];
     LogJIter it; LogJRec r; int rows = 0;
     LogJ_Iter_Begin(&it, &j);
     while (LogJ_Iter_Next(&it, &r)) { LogJ_Format(b, sizeof b, &r); strcat(want, b); rows++; }
@@ -1285,7 +1299,7 @@ TEST(test_console_status_reports_the_pause_after_a_program_failure)
     ASSERT_TRUE(LogJ_Holding(&j));
     console_init(T0, 1, 0);
     feed(&j, "S\n");
-    ASSERT_STR(OUT, "#S,1764000000,1,1,0,255,0,1,1\n");
+    ASSERT_STR(OUT, "#S,1764000000,1,1,0,255,0,1,1,0\n");
 }
 
 TEST(test_console_on_unmounted_journal_still_sets_the_clock)
@@ -1294,7 +1308,7 @@ TEST(test_console_on_unmounted_journal_still_sets_the_clock)
     LogJ j; ASSERT_EQ(LogJ_Mount(&j, &OPS, NULL, PG_DWS, 1, CAD), -1);
     console_init(CLK_2000, 1, 0);
     feed(&j, "T1764000000\nD\n");
-    ASSERT_STR(OUT, "OK,T,1764000000,0\n#S,1764000000,1,0,0,0,0,0,0\n#E,0\n");
+    ASSERT_STR(OUT, "OK,T,1764000000,0\n#S,1764000000,1,0,0,0,0,0,0,0\n#E,0\n");
     ASSERT_EQ(M.programs, 0);
 }
 
@@ -1794,8 +1808,9 @@ static int pilot_season_fixture(const char *story)
     const int no_bme = !strcmp(story, "no-bme"), pot_na = !strcmp(story, "pot-na"), dead = !strcmp(story, "dead-month"),
               dog = !strcmp(story, "dog-loop"), wet = !strcmp(story, "wet-port"),
               cell = !strcmp(story, "dying-cell"), gnd = !strcmp(story, "gnd-open"),
-              dark = !strcmp(story, "two-outages");
-    if (!no_bme && !pot_na && !dead && !dog && !wet && !cell && !gnd && !dark && strcmp(story, "good")) return 2;
+              dark = !strcmp(story, "two-outages"), stops = !strcmp(story, "quartz-stops");
+    if (!no_bme && !pot_na && !dead && !dog && !wet && !cell && !gnd && !dark && !stops && strcmp(story, "good") && strcmp(story, "quartz")) return 2;
+    if (stops || !strcmp(story, "quartz")) CLK_SOURCE = SILKEN_RTC_LSE;
     const uint32_t t0 = CLK_2000 + 120u;
     uint32_t t = t0, n = 0;
     uint32_t off = 0, outages = 0;                             /* годинник пристрою = t − off */
@@ -1815,6 +1830,13 @@ static int pilot_season_fixture(const char *story)
                 off = t - (CLK_2000 + 2u);
                 (void)LogJ_Mount(&j, &OPS, NULL, PG_DWS, MAX_PG, CAD);
                 LogJ_Arm_Boot(&j, 1u, 0u);
+                LogCy_Init(&c, CAD_S);
+            }
+            if (stops && CLK_SOURCE == SILKEN_RTC_LSE && day >= 60u) { /* кварц став: пес, скид домену, LSI — календар з нуля */
+                CLK_SOURCE = SILKEN_RTC_LSE_DEAD;
+                off = t - (CLK_2000 + 6u);
+                (void)LogJ_Mount(&j, &OPS, NULL, PG_DWS, MAX_PG, CAD);
+                LogJ_Arm_Boot(&j, 4u /* SILKEN_RESET_IWDG */, 0u);
                 LogCy_Init(&c, CAD_S);
             }
             /* Петля скидів: цикл доходить до першого виміру — і знову скид. dog — WUT мертвий, а пес живий
@@ -1952,6 +1974,7 @@ int main(int argc, char **argv)
     RUN(test_unmounted_journal_ignores_boot_arming);
     printf("\n[FW.70] logger_console — консоль логера П3\n");
     RUN(test_console_crlf_and_blank_lines_frame_one_command);
+    RUN(test_console_status_ends_with_the_clock_source);
     RUN(test_console_time_set_writes_boot_then_time_anchor);
     RUN(test_console_time_set_is_judged_by_the_reread);
     RUN(test_console_malformed_lines_answer_question_mark_and_write_nothing);
