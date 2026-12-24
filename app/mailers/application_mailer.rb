@@ -11,7 +11,8 @@ class ApplicationMailer < ActionMailer::Base
   # винятком туди не йде теж. Список винятків судить лише ВИНЯТКИ, тож шлемо повідомлення й кидаємо далі: повтори
   # лишаються, і щойно SMTP оживе, лист піде.
   # `is_a?(Class)`: `MailDeliveryJob` кличе той самий обробник удруге, вже на класі, — удруге не звітуємо.
-  rescue_from "Net::OpenTimeout", "Net::ReadTimeout", "Errno::ECONNREFUSED", "Errno::ECONNRESET", "Net::SMTPError" do |error|
+  rescue_from "Net::OpenTimeout", "Net::ReadTimeout", "Errno::ECONNREFUSED", "Errno::ECONNRESET", "Errno::EHOSTUNREACH",
+              "Errno::ETIMEDOUT", "SocketError", "EOFError", "OpenSSL::SSL::SSLError", "Net::SMTPError" do |error|
     unless is_a?(Class)
       Rails.logger.error "📮 [ARCH.60] SMTP (#{error.class}): лист #{self.class.name}##{action_name} не пішов, повтор за Sidekiq."
       ApplicationMailer.report_failure(error)

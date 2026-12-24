@@ -37,15 +37,24 @@ class EmergencyResponseService
     ]
   }.freeze
 
-  def self.call(ews_alert)
+  # @param since [Time] від якої миті лічити вікна релевантності: подія тривоги, а для кадру, що добирає незроблене, —
+  #   його власний прийом (`AlertDispatchService.repeat_fire_alarm!`)
+  def self.call(ews_alert, since: nil)
     cluster = ews_alert.cluster
     return unless cluster
+
+    since ||= ews_alert.occurred_at
 
     protocol = PROTOCOLS[ews_alert.alert_type.to_sym]
     if protocol.nil?
       Rails.logger.info "ℹ️ [Emergency] Тип тривоги #{ews_alert.alert_type} обробляється лише сповіщенням людей."
       return
     end
+
+    # Зроблені кроки тривога памʼятає сама: крок, що спізнився, обірвався чи не мав живого шлюзу, лишається незробленим,
+    # і його добирає наступний гарячий кадр.
+    steps = protocol.reject { |step| ews_alert.answered_steps.include?(step[:device_type]) }
+    return if steps.empty?
 
     # Знаходимо всі актуатори сектора (Кластера) — ОДНИМ запитом, із розкладкою за
     # типом у памʼяті. Виграш не в кроках протоколу (їх одиниці, і росту там не
@@ -75,10 +84,10 @@ class EmergencyResponseService
     by_device_type = cluster_actuators.select { available?(_1) }.group_by(&:device_type)
     waiting = waiting_orders(cluster_actuators, ews_alert)
 
-    protocol.each do |step|
+    steps.each do |step|
       # Вікно релевантності лічимо від ПОДІЇ, не від запису наказу (прочитання машини, `04_02 §7`): кадр, що перечекав
       # відмову бази, вмикав би сирену через години після вогню.
-      deadline = ews_alert.occurred_at + step[:relevance]
+      deadline = since + step[:relevance]
       if deadline.past?
         report_step_too_late(ews_alert, step)
         next
@@ -94,13 +103,12 @@ class EmergencyResponseService
       # ключується на ТИПІ пристрою, не на актуаторі: актуатора може не бути взагалі.
       if serving.empty?
         report_step_unserved(ews_alert, step[:device_type], cluster_actuators)
+        # Заліза цього роду в кластері немає — добирати нічого; а мовчазний шлюз до наступного кадру може озватись.
+        ews_alert.answer_step!(step[:device_type]) if cluster_actuators.none? { _1.device_type == step[:device_type] }
         next
       end
 
-      dispatch_commands(
-        serving, step[:payload],
-        duration: step[:duration], deadline: deadline, alert: ews_alert, waiting: waiting
-      )
+      dispatch_commands(serving, step, deadline: deadline, alert: ews_alert, waiting: waiting)
     end
   end
 
@@ -146,21 +154,23 @@ class EmergencyResponseService
   private_class_method def self.fit?(actuator) = actuator.idle? || actuator.active?
   private_class_method def self.available?(actuator) = fit?(actuator) && actuator.gateway.reachable?
 
-  private_class_method def self.dispatch_commands(actuators, command_code, duration:, deadline:, alert:, waiting:)
-    return if actuators.empty?
+  private_class_method def self.dispatch_commands(actuators, step, deadline:, alert:, waiting:)
+    command_code, device_type = step.values_at(:payload, :device_type)
 
     # Розбиваємо тривалість на серії по `ActuatorCommand::MAX_DURATION_S` —
     # протокольна стеля ОДНОГО наказу (дім — модель).
-    chunks = duration_chunks(duration)
+    chunks = duration_chunks(step[:duration])
 
     # [ARCH.75] Придатність питаємо ДО запису. `insert_all` нижче обходить валідації,
     # тож «команду не видано» і «в БД лежить невалідний рядок» — різні речі, і лише
     # перша з них чесна. Відсіяний актуатор дістає власний гучний алерт; сусіди по
     # кластеру, які доставку витримують, свої накази отримують.
     deliverable = actuators.select { |actuator| deliverable?(actuator, chunks.max, alert) }
+    return if deliverable.empty?
+
     # Кому цей самий крок уже чекає в черзі, копії не пишемо — ПІСЛЯ `deliverable?`, щоб відмова лишала слід.
     deliverable = deliverable.reject { |a| renewed?(waiting.fetch([ a.id, command_code ], []), chunks.size, deadline) }
-    return if deliverable.empty?
+    return alert.answer_step!(device_type) if deliverable.empty?
 
     now = Time.current
     # 📈 Денормалізація: organization_id для broadcast без N+1
@@ -197,9 +207,14 @@ class EmergencyResponseService
       # команди (:issued) вже в .pending — Королева забере їх власним poll'ом
       # (Downlink::PendingQueueService, CMD найпріоритетніший). Push-ретраї
       # в CGNAT-діру fail!'или б сирену ДО першого poll'а.
-      ActuatorCommand.insert_all(attrs)
+      # Накази й позначка «зроблено» — разом: одне без другого дало б або глухий крок, або його копію.
+      ActuatorCommand.transaction(requires_new: true) do
+        ActuatorCommand.insert_all(attrs)
+        alert.answer_step!(device_type)
+      end
     rescue StandardError => e
-      Rails.logger.error "🛑 [Emergency Error] Масове створення наказів провалене: #{e.message}"
+      Rails.logger.error "🛑 [Emergency Error] Масове створення наказів провалене: #{e.message} — крок добере наступний гарячий кадр."
+      SilkenNet::SentryReport.capture(e, extra: { ews_alert_id: alert.id })
       return
     end
 

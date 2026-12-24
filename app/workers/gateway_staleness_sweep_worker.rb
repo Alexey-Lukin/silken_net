@@ -172,7 +172,7 @@ class GatewayStalenessSweepWorker
 
   def database_down?(error_class)
     error = error_class.to_s.safe_constantize
-    [ ActiveRecord::ConnectionNotEstablished, ActiveRecord::ConnectionFailed ].any? { |down| error && error <= down }
+    [ ActiveRecord::ConnectionNotEstablished, ActiveRecord::QueryAborted ].any? { |down| error && error <= down }
   end
 
   def received_lately?(iso)

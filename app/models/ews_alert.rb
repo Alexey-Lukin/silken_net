@@ -636,6 +636,15 @@ class EwsAlert < ApplicationRecord
     crossed_at ? Time.zone.iso8601(crossed_at) : created_at
   end
 
+  # [ARCH.75] Які кроки аварійного протоколу за цю подію вже зроблено — роди пристроїв. Без цього сліду крок, що
+  # спізнився чи обірвався, не відрізнити від зробленого. Нова пожежа в тому самому рядку пише параметри наново, тож
+  # починає з порожнього переліку.
+  def answered_steps = Array(message_params.to_h.symbolize_keys[:answered])
+
+  def answer_step!(device_type)
+    update_column(:message_params, message_params.to_h.symbolize_keys.merge(answered: answered_steps | [ device_type ]))
+  end
+
   # Тривога каже «Королеви не чути», і це досі правда. Шлюзу вже немає → питання зняте, і тривога
   # закривається як звичайна.
   def queen_still_silent?

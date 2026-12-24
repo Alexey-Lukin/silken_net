@@ -149,24 +149,31 @@ class GatewayTelemetryLog < ApplicationRecord
         cellular_signal_csq < LOW_SIGNAL_THRESHOLD)
   end
 
-  # Провалені flush-розмови за останню добу — ті, що видно: boot, молодший за добу, рахує від нуля, старший — від
-  # найстарішого пульсу доби. Без жодного (Королева мовчала довше) приріст невідомо за який час, тож судити нема що.
+  # Провалені flush-розмови за останню добу — ті, що видно: сума приростів між сусідніми пульсами, а на новому boot
+  # лічильник пішов від нуля. Перший пульс доби — точка відліку: за який час набігло те, що він приніс, невідомо, хіба
+  # що його boot сам молодший за добу.
   # ⚠️ Стеля: насичений лічильник (`COAP_FAIL_COUNTER_MAX`) стоїть, і провалів за ним уже не видно — ні нових, ні
   # того, що їх немає (`uplink_recovered?`); знімає її лише ребут.
   def failed_flushes_last_day
-    return coap_fail_count.to_i if booted_within_a_day?
+    first = pulses_of_the_day.first
+    seen_from_zero = first.booted_at > created_at - 1.day ? first.failures : 0
 
-    oldest_pulse_of_the_day ? coap_fail_count.to_i - oldest_pulse_of_the_day.coap_fail_count.to_i : 0
+    seen_from_zero + pulses_of_the_day.each_cons(2).sum do |earlier, later|
+      later.booted_at > earlier.at ? later.failures : [ later.failures - earlier.failures, 0 ].max
+    end
   end
 
   # Канал ожив: ціла доба під наглядом, а провалів менше за пів порога. ⛔ Не «жодного»: один зрив на добу тримав би
   # тривогу відкритою без кінця, і наступна деградація лягла б під неї без листа. ⛔ І не раніше за добу: нуль через
   # двадцять хвилин після ребута чи години мовчанки не спростовує нічого.
+  # Ребут нагляду не обриває, коли попередній boot замовк щойно; довша тиша перед ним — провали, яких не бачив ніхто.
+  # 🔴 Доти будь-який boot, молодший за добу, відмовляв — і Королева, що ребутиться щодня, тривоги не позбувалась ніколи.
   def uplink_recovered?
-    return false if coap_fail_count.nil? || coap_fail_count >= COAP_FAIL_COUNTER_MAX || booted_within_a_day?
+    return false if coap_fail_count.nil? || coap_fail_count >= COAP_FAIL_COUNTER_MAX
 
-    watched_since = oldest_pulse_of_the_day&.created_at
-    watched_since.present? && watched_since <= created_at - 1.day + Gateway::LIVENESS_WINDOW_S.seconds &&
+    unseen = pulses_of_the_day.each_cons(2).map { |earlier, later| later.booted_at - earlier.at }.max || 0
+    pulses_of_the_day.first.at <= created_at - 1.day + Gateway::LIVENESS_WINDOW_S.seconds &&
+      unseen <= Gateway::LIVENESS_WINDOW_S &&
       failed_flushes_last_day < COAP_FAIL_ALERT_THRESHOLD / 2
   end
 
@@ -184,10 +191,14 @@ class GatewayTelemetryLog < ApplicationRecord
 
   private
 
-  def booted_within_a_day? = uptime_min.to_i.minutes <= 1.day
+  Pulse = Data.define(:at, :booted_at, :failures)
+  private_constant :Pulse
 
-  def oldest_pulse_of_the_day
-    @oldest_pulse_of_the_day ||= self.class.where(queen_uid: queen_uid, created_at: (created_at - 1.day)...created_at)
-                                     .order(:created_at).first
+  # Пульси доби за порядком подій, останній — цей самий.
+  def pulses_of_the_day
+    @pulses_of_the_day ||= self.class.where(queen_uid: queen_uid, created_at: (created_at - 1.day)...created_at)
+                               .order(:created_at).pluck(:created_at, :uptime_min, :coap_fail_count)
+                               .push([ created_at, uptime_min, coap_fail_count ])
+                               .map { |at, uptime, failures| Pulse.new(at:, booted_at: at - uptime.to_i.minutes, failures: failures.to_i) }
   end
 end

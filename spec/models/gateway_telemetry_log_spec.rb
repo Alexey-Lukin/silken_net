@@ -336,6 +336,14 @@ RSpec.describe GatewayTelemetryLog, type: :model do
         expect(pulse(ago: 0.hours, uptime: 1.hour, failures: 11).failed_flushes_last_day).to eq(11)
       end
 
+      it "adds up the failures of every boot of the day, not only of the last one" do
+        pulse(ago: 20.hours, uptime: 5.days, failures: 3)
+        pulse(ago: 12.hours, uptime: 5.days + 8.hours, failures: 9)
+        pulse(ago: 6.hours, uptime: 2.hours, failures: 4)
+
+        expect(pulse(ago: 0.hours, uptime: 1.hour, failures: 2).failed_flushes_last_day).to eq(6 + 4 + 2)
+      end
+
       # За який час набігло, невідомо: «за добу» було б вигадкою.
       it "claims nothing on an old boot nobody heard for a day" do
         pulse(ago: 3.days, uptime: 2.days, failures: 0)
@@ -368,6 +376,20 @@ RSpec.describe GatewayTelemetryLog, type: :model do
       it "refuses right after a reboot, however long the Queen has been heard" do
         pulse(ago: 23.5.hours, uptime: 5.days, failures: 0)
         pulse(ago: 1.hour, uptime: 6.days, failures: 12)
+
+        expect(pulse(ago: 0.hours, uptime: 20.minutes, failures: 0)).not_to be_uplink_recovered
+      end
+
+      # Доти boot, молодший за добу, відмовляв завжди: тривога стояла роками й ковтала кожну нову деградацію.
+      it "recovers on a Queen that reboots every day, once the day itself was clean" do
+        24.downto(1) { |hour| pulse(ago: hour.hours, uptime: (24 - hour).hours + 30.minutes, failures: 0) }
+
+        expect(pulse(ago: 0.hours, uptime: 20.minutes, failures: 0)).to be_uplink_recovered
+      end
+
+      it "refuses when the previous boot had been silent for hours before the reboot" do
+        pulse(ago: 23.5.hours, uptime: 5.days, failures: 0)
+        pulse(ago: 10.hours, uptime: 5.days + 13.5.hours, failures: 0)
 
         expect(pulse(ago: 0.hours, uptime: 20.minutes, failures: 0)).not_to be_uplink_recovered
       end

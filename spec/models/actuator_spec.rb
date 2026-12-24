@@ -183,13 +183,13 @@ RSpec.describe Actuator, type: :model do
       end
     end
 
-    it "touches the gateway last_seen_at" do
-      gateway  = create(:gateway, last_seen_at: 10.minutes.ago)
+    # [ARCH.54] Луна наказу приходить poll-ом, а живість доводить лише підписаний батч: Королева без чинного підпису
+    # «поверталась» від кожної луни, а за годину сторож слав про неї новий лист.
+    it "does not take the echo for a sign of life of the gateway" do
+      gateway  = create(:gateway, last_seen_at: 3.hours.ago)
       actuator = create(:actuator, gateway: gateway, state: :idle)
 
-      actuator.mark_active!
-
-      expect(gateway.reload.last_seen_at).to be_within(2.seconds).of(Time.current)
+      expect { actuator.mark_active! }.not_to(change { gateway.reload.last_seen_at })
     end
   end
 

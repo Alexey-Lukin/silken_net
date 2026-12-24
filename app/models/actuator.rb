@@ -92,7 +92,8 @@ class Actuator < ApplicationRecord
         self.last_activated_at = Time.current
       end
       after do
-        gateway.touch(:last_seen_at)
+        # ⛔ [ARCH.54] Не `gateway.touch(:last_seen_at)`: луна приходить poll-ом, а живість доводить лише підписаний батч
+        # (`Gateway#heard!`) — інакше Королева без чинного підпису «поверталась» і через годину «мовкла» знову.
         Rails.logger.info "⚙️ [ACTUATOR] #{name} на шлюзі #{gateway.uid} АКТИВОВАНО."
       end
       transitions from: :idle, to: :active

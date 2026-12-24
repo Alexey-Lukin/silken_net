@@ -533,13 +533,16 @@ end
       I18n.with_locale(:en) { expect(old_fire.message).to include("78", Time.current.in_time_zone(old_fire.cluster.time_zone).strftime("%d.%m.%y")) }
     end
 
+    # Протокол і тут кличуть — добрати кроки, яких за цей вогонь ще не зроблено; зроблених він не повторює
+    # (`emergency_response_flow_spec`). Листа й нового оголошення немає.
     it "treats continuous burning as the same fire" do
       old_fire.update_columns(created_at: 3.hours.ago)
       frame(78, at: 1.hour.ago)
 
       described_class.analyze_and_trigger!(frame(80))
 
-      expect(EmergencyResponseService).not_to have_received(:call)
+      expect(AlertNotificationWorker).not_to have_received(:perform_async)
+      expect(EmergencyResponseService).to have_received(:call).with(old_fire, since: be_within(2.seconds).of(Time.current)).once
       expect(old_fire.reload.message_key).to eq("fire_detected")
     end
 
@@ -551,7 +554,8 @@ end
 
       described_class.analyze_and_trigger!(frame(80))
 
-      expect(EmergencyResponseService).not_to have_received(:call)
+      expect(old_fire.reload.message_key).to eq("fire_detected")
+      expect(AlertNotificationWorker).not_to have_received(:perform_async)
     end
 
     it "calls again when nothing was measured recently — silence is not proof of the same fire" do
@@ -573,8 +577,8 @@ end
 
       it "announces it on the next hot frame after the database blinked on the record" do
         blinking = true
-        allow_any_instance_of(EwsAlert).to receive(:save!).and_wrap_original do |original, *args|
-          blinking ? raise(ActiveRecord::ConnectionNotEstablished, "blink") : original.call(*args)
+        allow_any_instance_of(EwsAlert).to receive(:update!).and_wrap_original do |original, *args, **attrs|
+          blinking ? raise(ActiveRecord::ConnectionNotEstablished, "blink") : original.call(*args, **attrs)
         end
         expect { described_class.analyze_and_trigger!(frame(78)) }.to raise_error(ActiveRecord::ConnectionNotEstablished)
 
@@ -585,12 +589,12 @@ end
         expect(AlertNotificationWorker).to have_received(:perform_async).with(old_fire.id).once
       end
 
-      # «Сказано» пишеться останнім: інакше вогонь лишився б оголошеним, а сирени не замовив би вже ніхто.
-      it "asks for the siren again when the protocol itself fell" do
+      # Рядок уже каже про новий вогонь, а сирени ще не замовлено: її просить наступний гарячий кадр, лист — свіп.
+      it "asks for the siren again when the protocol itself fell, and leaves the letter to the sweep" do
         calls = 0
         allow(EmergencyResponseService).to receive(:call) { raise "protocol down" if (calls += 1) == 1 }
         expect { described_class.analyze_and_trigger!(frame(78)) }.to raise_error("protocol down")
-        expect(old_fire.reload.message_key).to eq("fire_detected")
+        expect(old_fire.reload).to have_attributes(message_key: "fire_recurred", notification_pending: true)
 
         next_hot_frame
 
@@ -605,7 +609,27 @@ end
 
       travel(6.minutes) { described_class.analyze_and_trigger!(frame(81, at: Time.current)) }
 
-      expect(EmergencyResponseService).to have_received(:call).once
+      expect(AlertNotificationWorker).to have_received(:perform_async).once
+    end
+
+    # Після відмови бази батчі лягають не за порядком: холодний кадр, прийнятий ДО вогню, лягає після нього — і читався
+    # перервою. Другий лист, а лісника, що вже взяв тривогу, знято.
+    it "does not take a cold frame received before the fire for its interruption" do
+      heat_at = 40.minutes.ago.change(usec: 0)
+      old_fire.update_columns(created_at: 30.minutes.ago, message_params: { crossed_at: heat_at.utc.iso8601 })
+      cold_received = lambda do |moment|
+        sha = QattEnvelope.record!(envelope: SecureRandom.bytes(100), gateway: create(:gateway, cluster: cluster),
+                                   public_key_hex: "ab" * 32, received_at: moment)
+        create(:telemetry_log, tree: tree, temperature_c: 20, created_at: 20.minutes.ago, qatt_envelope_sha256: sha)
+      end
+
+      cold_received[heat_at - 1.hour]
+      described_class.analyze_and_trigger!(frame(81))
+      expect(old_fire.reload.message_key).to eq("fire_detected")
+
+      cold_received[heat_at + 1.minute] # ліхтар: такий самий кадр, прийнятий ПІСЛЯ початку вогню, — перерва
+      travel(6.minutes) { described_class.analyze_and_trigger!(frame(82, at: Time.current)) }
+      expect(old_fire.reload.message_key).to eq("fire_recurred")
     end
 
     # Липневу тривогу взяв один, а горить у серпні: колеги бачили б чужого виконавця, а `claim!` діставав би 409.

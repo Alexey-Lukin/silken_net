@@ -94,8 +94,8 @@ RSpec.describe EmergencyResponseService do
     it "no-op'ає без жодного запису й без винятку" do
       alert = create(:ews_alert, :drought, cluster: cluster, tree: tree)
       expect {
-        described_class.send(:dispatch_commands, [], "OPEN_VALVE",
-                             duration: 3600, deadline: 1.hour.from_now, alert: alert, waiting: {})
+        described_class.send(:dispatch_commands, [], { device_type: "water_valve", payload: "OPEN_VALVE", duration: 3600 },
+                             deadline: 1.hour.from_now, alert: alert, waiting: {})
       }.not_to change(ActuatorCommand, :count)
     end
   end
@@ -512,7 +512,8 @@ RSpec.describe EmergencyResponseService do
         described_class.call(fire)
 
         travel_to(16.minutes.from_now) do
-          fire.update!(message_key: "fire_recurred", message_params: fire.message_params.merge(crossed_at: Time.current.utc.iso8601))
+          fire.update!(message_key: "fire_recurred",
+                       message_params: { temperature_c: 78, fire_limit: 60, crossed_at: Time.current.utc.iso8601 })
           described_class.call(fire)
         end
 

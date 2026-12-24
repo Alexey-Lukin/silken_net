@@ -70,6 +70,94 @@ RSpec.describe "Emergency response and actuator command flow" do
     end
   end
 
+  # 🔴 [ARCH.75] «Про цей вогонь уже сказано» забирало сирену в пожежі, що горить ЗАРАЗ: крок, який спізнився чи обірвався,
+  # не відрізнявся від зробленого, і всі наступні гарячі кадри читались дублями.
+  describe "a protocol step the first frame of the fire could not make" do
+    let!(:tree)    { create(:tree, cluster: cluster, tree_family: tree_family) }
+    let!(:gateway) { create(:gateway, :online, cluster: cluster) }
+
+    before do
+      create(:actuator, :water_valve, gateway: gateway)
+      create(:actuator, :fire_siren, gateway: gateway)
+      Prosopite.pause if defined?(Prosopite) # історія з кількох кадрів, а не один запит
+    end
+
+    after { Prosopite.resume if defined?(Prosopite) }
+
+    def hot_frame(received_at: Time.current)
+      AlertDispatchService.analyze_and_trigger!(create(:telemetry_log, tree: tree, temperature_c: 80), received_at: received_at)
+    end
+
+    # Тиша типу — 5 хв.
+    def next_hot_frame = travel(6.minutes) { hot_frame }
+
+    def orders = ActuatorCommand.group(:command_payload).count
+
+    it "is made by the next hot frame when the first one had waited for the database past the siren's window" do
+      hot_frame(received_at: 20.minutes.ago)
+      expect(orders).to eq("OPEN_VALVE" => 4)
+
+      ActuatorCommand.find_each { |order| order.update_columns(status: :confirmed) } # клапан Королева вже забрала
+      next_hot_frame
+
+      expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
+      expect(EwsAlert.where(message_key: "emergency_response_too_late").count).to eq(1)
+      expect(AlertNotificationWorker).to have_received(:perform_async).with(tree.ews_alerts.alert_type_fire_detected.sole.id).once
+    end
+
+    it "is made by the next hot frame when the database fell between the alert and the orders" do
+      allow(Actuator).to receive(:joins).and_raise(ActiveRecord::ConnectionFailed, "server closed the connection")
+      expect { hot_frame }.to raise_error(ActiveRecord::ConnectionFailed)
+      expect(tree.ews_alerts.alert_type_fire_detected.count).to eq(1)
+
+      allow(Actuator).to receive(:joins).and_call_original
+      next_hot_frame
+
+      expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
+    end
+
+    it "is made by the next hot frame when the orders themselves were not written — and a human hears of it" do
+      allow(SilkenNet::SentryReport).to receive(:capture)
+      allow(ActuatorCommand).to receive(:insert_all).and_raise(ActiveRecord::StatementInvalid, "boom")
+      hot_frame
+      expect(SilkenNet::SentryReport).to have_received(:capture).twice # сирена й клапан
+
+      allow(ActuatorCommand).to receive(:insert_all).and_call_original
+      next_hot_frame
+
+      expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
+    end
+
+    it "is made by the next hot frame once the gateway that was silent is heard again" do
+      gateway.update_columns(last_seen_at: 3.hours.ago)
+      hot_frame
+      expect(ActuatorCommand.count).to eq(0)
+
+      gateway.update_columns(last_seen_at: Time.current)
+      next_hot_frame
+
+      expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
+    end
+
+    # Сирени в кластері немає зовсім: добирати нічого, і закритий людиною слід наступний кадр не вертає.
+    it "is not asked for again when the cluster has no such hardware at all" do
+      Actuator.device_type_fire_siren.destroy_all
+      hot_frame
+      EwsAlert.find_by!(message_key: "emergency_response_no_actuator").resolve!
+
+      next_hot_frame
+
+      expect(EwsAlert.unresolved.where(message_key: "emergency_response_no_actuator")).to be_empty
+    end
+
+    it "is not made twice: what the Queen has already taken stays taken" do
+      hot_frame
+      ActuatorCommand.find_each { |order| order.update_columns(status: :confirmed) }
+
+      expect { next_hot_frame }.not_to change(ActuatorCommand, :count)
+    end
+  end
+
   describe "ActuatorCommand lifecycle" do
     let!(:gateway) { create(:gateway, :online, cluster: cluster) }
     let!(:actuator) { create(:actuator, :water_valve, gateway: gateway) }

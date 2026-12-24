@@ -185,10 +185,15 @@ class TelemetryLog < ApplicationRecord
   # старий сказали, був ВИМІРЯНИЙ кадр, холодніший за поріг, або дві доби не виміряли нічого: помилка в цей бік коштує
   # зайвого листа, в інший — тиші. 🔴 Судимо стан від оголошення, а не перехід від попереднього кадру: перехід дає ОДНУ
   # спробу, і збій бази саме на ньому лишав новий вогонь без листа й сирени до кінця горіння — наступний кадр був уже
-  # гарячим після гарячого. ⚠️ `announced_at` — годинник ОБРОБКИ: мітка рядка — його вставка, часу прийому він не несе.
-  def heat_interrupted_since?(announced_at, limit)
+  # гарячим після гарячого. ⚠️ `announced_at` — годинник ОБРОБКИ: мітка рядка — його вставка.
+  #
+  # @param burning_since [Time] прийом кадру, з якого вогонь почався: після відмови бази батчі лягають не за порядком, і
+  #   холодний кадр, прийнятий РАНІШЕ, вогню не переривав. Час прийому знає конверт; рядок без нього судимо за вставкою.
+  def heat_interrupted_since?(announced_at, limit, burning_since:)
     measured = TelemetryLog.where(tree_id: tree_id, created_at: announced_at..created_at).where.not(temperature_c: nil)
-    return true if measured.where(temperature_c: ...limit).exists?
+    before_the_fire = QattEnvelope.where("qatt_envelopes.sha256 = telemetry_logs.qatt_envelope_sha256")
+                                  .where(received_at: ...burning_since)
+    return true if measured.where(temperature_c: ...limit).where.not(before_the_fire.arel.exists).exists?
 
     [ announced_at, *measured.order(:created_at).pluck(:created_at) ]
       .each_cons(2).any? { |earlier, later| later - earlier > PREVIOUS_FRAME_WINDOW }
