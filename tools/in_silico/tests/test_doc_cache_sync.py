@@ -8203,7 +8203,7 @@ def _phase114(d: dict) -> str:
             f"between the two channels, it takes as zero, because no row of the datasheet gives it — the guaranteed ±{aerr:g}° of angle error over temperature carries the raw offset "
             f"and mismatch too and cannot be parted. A phase error of one channel moves the reading by up to itself, so a drift of about "
             f"**{ours['phase_drift_that_spends_it_deg']:.3f} ⊥ {ti['phase_drift_that_spends_it_deg']:.3f}°** over the {ours['branch_K']:.0f} K from 25 °C to the hot hour spends what is left: a chip this "
-            f"model passes can still fail the bench's criterion Б on its phase, and that is a member missing here, not a broken sensor.")
+            f"model passes can still overrun the frames on its phase alone. That member is missing here and is the calibration sheet's criterion Б to judge; a refusal on it is not a broken sensor.")
 
 
 def _reads114(d: dict) -> tuple[str, str]:

@@ -4252,7 +4252,7 @@ def test_dendrometer_adverse_corner_reads_every_named_cold_hour():
 
 def test_dendrometer_session_scale_prints_what_the_gap_leaves_for_the_phase():
     """114 (HW.54, (2i)) — the sum rule has two members, the offset and the axes' mismatch; the drift of the phase between the two
-    channels, which no Hall row prints and the bench judges at full weight, is taken as zero. So the main line must print
+    channels, which no Hall row prints, is taken as zero. So the main line must print
     what it leaves of the frames at the realistic gap and the phase drift that spends it.
 
     CAN catch: a remainder that is not the least over the corner inputs, the forms of the field and the branches · a phase

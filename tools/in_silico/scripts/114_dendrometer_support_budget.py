@@ -269,7 +269,7 @@ WHAT IT CANNOT SEE.
       (it stops before Tables 12–13), so (2c) prints the need a class must reach, cell by cell. The base sensor's
       mismatch drift is a typical total with no ΔT (its per-kelvin figure stands on our linear spread), and its offset
       drift is one row for both ranges. (2d) cannot see: the drift of the PHASE between a pair's two channels (their non-orthogonality) — no Hall row prints it,
-      so the sum here, in (2e) and in (2i) takes it as zero, while the bench judges it: a phase error of one channel moves
+      so the sum here, in (2e) and in (2i) takes it as zero and leaves it to the calibration sheet's criterion Б: a phase error of one channel moves
       the atan2 by up to itself, (P/2π)·δφ′; the one guaranteed row that covers it, the TMAG3001's angle error over
       temperature, carries the raw offset and mismatch too and cannot be parted ((2i) prints what the main line leaves for
       it); a guaranteed column is a bound over the population, not a unit;
