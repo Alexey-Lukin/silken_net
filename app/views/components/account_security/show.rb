@@ -38,7 +38,7 @@ module AccountSecurity
 
     # --- MFA СЕКЦІЯ ---
     # ✅ [S6.21] Toggle ПОВЕРНУВСЯ 2026-08-20 разом із verify-on-login — рівно як
-    # interim і обіцяв. Увімкнення веде в setup-флоу (секрет → QR → verify), а не
+    # interim і обіцяв. Увімкнення веде в setup-флоу (секрет → QR → пароль і verify), а не
     # піднімає прапорець сліпо; вимкнення тримає step-up (current_password).
     def render_mfa_section
       div(class: "p-6 border border-gaia-border bg-gaia-surface space-y-6") do

@@ -71,6 +71,7 @@ module Navigation
             nav_item(:org_settings,     settings_path,                "cpu",       min_role: :admin)
             nav_item(:audit_log,        audit_logs_path,              "eye",       min_role: :admin)
             nav_item(:system_health,    system_health_path,           "activity",  min_role: :admin)
+            render_sign_out
           end
         end
 
@@ -150,23 +151,36 @@ module Navigation
           active ? nav_item_active_classes : nav_item_inactive_classes
         )
       ) do
-        div(class: "flex items-center gap-3 min-w-0") do
-          span(
-            class: tokens(
-              "w-4 h-4 shrink-0",
-              "text-gaia-primary-strong": active,
-              "text-gaia-text-subtle group-hover:text-gaia-primary-strong": !active
-            ),
-            aria_hidden: "true"
-          ) { render_icon(icon) }
-          span(class: "truncate") { label }
-        end
+        render_item_face(icon, label, active: active)
 
         if badge&.positive?
           span(class: "bg-status-danger text-status-danger-text text-micro px-1.5 py-0.5 rounded-sm shrink-0") { badge }
         elsif pulse
           div(class: "h-1 w-1 rounded-full bg-gaia-primary animate-ping", aria_hidden: "true")
         end
+      end
+    end
+
+    # Вихід — дія, а не сторінка, тож форма, а не посилання; і без `min_role`: планшет ділять люди всіх ролей.
+    def render_sign_out
+      button_to(
+        logout_path,
+        method: :delete,
+        class: tokens(nav_item_base_classes, nav_item_inactive_classes, "w-full text-left cursor-pointer")
+      ) { render_item_face("exit", t("navigation.items.sign_out")) }
+    end
+
+    def render_item_face(icon, label, active: false)
+      span(class: "flex items-center gap-3 min-w-0") do
+        span(
+          class: tokens(
+            "w-4 h-4 shrink-0",
+            "text-gaia-primary-strong": active,
+            "text-gaia-text-subtle group-hover:text-gaia-primary-strong": !active
+          ),
+          aria_hidden: "true"
+        ) { render_icon(icon) }
+        span(class: "truncate") { label }
       end
     end
 
@@ -207,7 +221,7 @@ module Navigation
       "eye" => "⊙", "bank" => "⬢", "zap" => "⚡", "users" => "◈",
       "radio" => "📡", "cpu" => "⚙", "activity" => "〰", "tree" => "🌳",
       "clipboard" => "▤", "book" => "📖", "shield" => "🛡",
-      "swords" => "⚔", "trophy" => "🏆"
+      "swords" => "⚔", "trophy" => "🏆", "exit" => "←"
     }.freeze
 
     def render_icon(name)

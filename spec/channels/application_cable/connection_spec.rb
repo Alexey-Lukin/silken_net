@@ -15,50 +15,41 @@ require "rails_helper"
 #     однаково. Рядковий доступ у коді тримається на вимірі серіалізатора,
 #     не на цьому прикладі.
 RSpec.describe ApplicationCable::Connection do
-  # Два субʼєкти навмисно. Те, що тут перевіряється, — це ВИБІР користувача за
-  # вмістом cookie, а односубʼєктна фікстура не відрізняє «того, кого просили»
-  # від «першого в таблиці»: мутація `find_by(id:)` → `User.first` лишилась би
-  # зеленою. З двома вона червоніє.
-  let!(:other_user) { create(:user) }
   let!(:user) { create(:user) }
+  # Два входи навмисно. Те, що тут перевіряється, — це ВИБІР рядка за вмістом
+  # cookie, а односубʼєктна фікстура не відрізняє «того, кого просили» від
+  # «першого в таблиці»: мутація `find_by(id:)` → `Session.first` лишилась би
+  # зеленою. З двома вона червоніє.
+  let!(:phone) { create(:session, user: user) }
+  let!(:laptop) { create(:session, user: user) }
 
   # `TestCookies#[]=` бере `options.symbolize_keys[:value]`, коли їй дають Hash,
   # тож сесію треба класти саме обгорнутою — інакше вона мовчки стає `nil`, і
   # кожен приклад «доводив» би відмову з порожнього cookie.
-  def stamp_session(user_id: user.id, ps: user.password_salt.to_s.last(10), session_id: "sid-laptop")
+  def stamp_session(login: laptop, ps: user.session_salt_stamp)
     cookies.encrypted[Rails.application.config.session_options[:key]] = {
-      value: { "user_id" => user_id, "ps" => ps, "session_id" => session_id }
+      value: { "login_id" => login.id, "ps" => ps }
     }
   end
 
   describe "#connect" do
-    it "identifies the user carried by the session cookie" do
+    it "identifies the login carried by the session cookie" do
       stamp_session
 
       connect
 
-      expect(connection.current_user).to eq(user)
+      expect(connection.login).to eq(laptop)
     end
 
-    it "carries the session id, so revocation can target ONE device" do
-      stamp_session(session_id: "sid-phone")
-
+    # 🔴 Розходження імен каналу тут — не помилка, а ТИША: відкликання летіло б у канал, якого ніхто не слухає. Тому адресу
+    # бере саме зʼєднання, а broadcast робить вхід.
+    it "is closed by the end of ITS login, without a reconnect" do
+      stamp_session
       connect
+      channel = "action_cable/#{connection.connection_identifier}"
 
-      expect(connection.session_id).to eq("sid-phone")
-    end
-
-    # Це і є причина, чому `identified_by` несе ДВА ідентифікатори: без
-    # `session_id` відкликання било б по всіх сесіях акаунта одразу.
-    it "builds a connection identifier that distinguishes two devices of one user" do
-      stamp_session(session_id: "sid-laptop")
-      connect
-      laptop = connection.connection_identifier
-
-      stamp_session(session_id: "sid-phone")
-      connect
-
-      expect(connection.connection_identifier).not_to eq(laptop)
+      expect { phone.destroy! }.not_to have_broadcasted_to(channel)
+      expect { laptop.destroy! }.to have_broadcasted_to(channel).with(type: "disconnect", reconnect: false)
     end
 
     it "rejects a connection with no session cookie at all" do
@@ -71,22 +62,9 @@ RSpec.describe ApplicationCable::Connection do
       expect { connect }.to have_rejected_connection
     end
 
-    it "rejects a session pointing at a user that no longer exists" do
-      stamp_session(user_id: user.id)
-      user.destroy!
-
-      expect { connect }.to have_rejected_connection
-    end
-
-    # ⚠️ Пінить рівно те, що каже назва: у користувача З паролем порожній стемп
-    # не проходить. НЕ доводить ширшого — для користувача БЕЗ пароля
-    # `password_salt` дорівнює `nil`, обидва боки згортаються в `""`, і
-    # порівняння стає істинним (виміряно). Форма fail-open, дзеркально та сама в
-    # `base_controller`; сьогодні недосяжна (щоб мати `session["user_id"]`, треба
-    # пройти логін паролем), тому поведінку тут свідомо НЕ розводимо з дзеркалом
-    # — розходження двох перевірок коштувало б дорожче. Стан → `00_07` SEC.16.
-    it "rejects a session with a blank salt stamp" do
-      stamp_session(ps: "")
+    it "rejects a login that has ended" do
+      stamp_session
+      laptop.destroy!
 
       expect { connect }.to have_rejected_connection
     end

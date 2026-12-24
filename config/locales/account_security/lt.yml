@@ -12,10 +12,10 @@ lt:
       already_enabled: MFA jau įjungta.
       confirm_label: Dabartinis kodas iš programos
       invalid_code: Kodas nesutapo. Patikrinkite programą ir bandykite dar kartą.
-      scan_hint: Nuskenuokite QR kodą autentifikatoriaus programa ir įveskite dabartinį kodą aktyvavimui.
+      scan_hint: Nuskenuokite QR kodą autentifikatoriaus programa, tada įveskite paskyros slaptažodį ir dabartinį kodą aktyvavimui.
       secret_label: Paslaptis rankiniam įvedimui
       title: Autentifikatoriaus prijungimas
-      use_setup_flow: MFA įjungimas vyksta per sąrankos eigą (paslaptis + kodo patikra).
+      use_setup_flow: MFA įjungimas vyksta per sąrankos eigą (paslaptis + paskyros slaptažodis + kodo patikra).
     password:
       current_invalid: Dabartinis slaptažodis neteisingas.
       mismatch: Slaptažodžiai nesutampa.

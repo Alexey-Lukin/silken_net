@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # frozen_string_literal: true
 
+# Вхід. Cookie несе лише вказівник на цей рядок [SEC.16]: рядка немає — немає й входу, хоч би в кого лишилась копія cookie.
 class Session < ApplicationRecord
   # --- ЗВ'ЯЗКИ ---
   belongs_to :user
@@ -13,6 +14,8 @@ class Session < ApplicationRecord
   after_create :track_user_activity
   # [СИНХРОНІЗОВАНО]: after_touch — це наш єдиний центр оновлення активності
   after_touch :track_user_activity
+  # Зʼєднання звіряє вхід лише в мить підключення, тож відкритий сокет сам кінця входу не помітить.
+  after_destroy_commit :close_sockets
 
   # --- СКОУПИ ---
   scope :stale, -> { where("updated_at < ?", 30.days.ago) }
@@ -21,6 +24,20 @@ class Session < ApplicationRecord
   }
 
   # --- МЕТОДИ ---
+
+  # Вхід, який несе cookie (сесія Rack або її розшифрований хеш, ключі рядкові), чи nil. Двері — `BaseController`,
+  # `LocalesController`, `ApplicationCable::Connection`, маршрут `/sidekiq` — спільного предка не мають, тож звірка живе
+  # тут одна. Сіль гасить усі входи разом зі зміною пароля, рядок — саме цей.
+  def self.from_cookie(data)
+    login = find_by(id: data["login_id"]) if data["login_id"]
+    login if login && login.user.session_salt_matches?(data["ps"])
+  end
+
+  # `reconnect: false` свідомо: дефолт гема — `true`, а перепідключений сокет підписався б на ті самі імена, бо вони
+  # лежать у ще не перезавантаженому DOM. Новий сокет підніме наступна сторінка.
+  def close_sockets
+    ActionCable.server.remote_connections.where(login: self).disconnect(reconnect: false)
+  end
 
   def mobile_app?
     user_agent.to_s.match?(/SilkenNetMobile/i)

@@ -300,8 +300,8 @@ RSpec.describe Api::V1::BaseController, type: :request do
     # ПРОГРІВАЄ кеш, і без гасіння друге віддало б старе число — тобто зняття
     # `after_commit`-гасильника червонить приклад поіменно.
     #
-    # ⚠️ Ключ навмисно НЕ пишеться тут рукою: він має один дім
-    # (`Organization#alert_count_cache_key`), і пін, що знав би власну копію
+    # ⚠️ Ключ навмисно НЕ пишеться тут рукою: читання й гасіння мають один дім
+    # (`Organization#cached_unresolved_alert_count`), і пін, що знав би власну копію
     # рядка, лишався б зеленим при розходженні читача з гасильником.
     it "оновлює бейдж ОДРАЗУ після появи тривоги, не чекаючи TTL" do
       expect(count_for(user_a)).to eq(1) # прогріває кеш
@@ -323,6 +323,21 @@ RSpec.describe Api::V1::BaseController, type: :request do
       alert.update!(status: :resolved)
 
       expect(count_for(user_a)).to eq(0)
+    end
+
+    # 🔴 Гасіння на записі саме по собі не рятує сторінку, що порахувала тривоги ДО нової, а число поклала ПІСЛЯ неї:
+    # строку в кеша немає, тож бейдж казав би старе число до наступної події організації.
+    it "не застрягає на числі сторінки, яку тривога випередила між підрахунком і записом" do
+      cluster = create(:cluster, organization: org_a)
+      storm = -> { create(:ews_alert, cluster: cluster, status: :active) }
+      allow(Rails.cache).to receive(:fetch).and_wrap_original do |fetch, *key, &block|
+        fetch.call(*key) do
+          block.call.tap { |value| storm, alert = nil, storm if value.is_a?(Integer); alert&.call }
+        end
+      end
+
+      expect(count_for(user_a)).to eq(1) # порахувала до тривоги
+      expect(count_for(user_a)).to eq(2)
     end
 
     it "returns zero for a viewer without an organization (fail-closed, not a global sum)" do

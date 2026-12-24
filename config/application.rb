@@ -133,6 +133,11 @@ module SilkenNet
     # `spec/security/unmounted_engine_surface_spec.rb`.
     config.active_storage.draw_routes = false
 
+    # [SEC.25] Писач Solid Cable асинхронний (`config/cable.yml`), а `rails runner` завершується
+    # одразу за своїм кодом, тож незлита черга гинула б разом із процесом. Саме так оператор замикає
+    # людину з живого слота — і її відкрита вкладка тягла б телеметрію далі.
+    runner { at_exit { ActionCable.server.pubsub.shutdown } }
+
     # Use RSpec and FactoryBot for generators
     config.generators do |g|
       g.test_framework :rspec

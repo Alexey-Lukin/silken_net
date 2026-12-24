@@ -228,7 +228,8 @@ An assurance case is credible because it states what is **not** yet fully closed
   verify-on-login.** `sessions#create` refuses a session after the password for an `mfa_enabled?`
   account (pending marker, 5-min TTL, JSON gets `401 mfa_required`), the second factor is verified with
   anti-replay (`otp_last_used_at`), recovery codes are consumed exactly once and rotate behind a
-  step-up. The secret is AR-encrypted at rest. Residual honestly out of scope: WebAuthn/hardware-key
+  step-up; turning MFA on asks for the account password too, so an unattended session cannot lock
+  its owner out. The secret is AR-encrypted at rest. Residual honestly out of scope: WebAuthn/hardware-key
   is deferred until the first B2B client demands it — TOTP shares the secret with the phone, so a
   phishing-proof factor remains unclaimed.
 - **Pre-mainnet.** No PRODUCTION deployment of the application has run yet (infrastructure provisioned 2026-08-31); the staging slot `canopy` has deployed through `kamal deploy` since 2026-09-02 on testnet twins, so the deploy-time guards (`verify-secrets`, force_ssl,

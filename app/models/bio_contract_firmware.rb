@@ -49,7 +49,8 @@ class BioContractFirmware < ApplicationRecord
   belongs_to :tree_family, optional: true
 
   # --- ВАЛІДАЦІЇ ---
-  validates :version, presence: true, uniqueness: true
+  # Межа довжини — бо версія їде у flash, тобто в cookie сесії (дзеркало `Organization#name`).
+  validates :version, presence: true, uniqueness: true, length: { maximum: 120 }
 
   # Строга HEX-валідація (Case-insensitive)
   validates :bytecode_payload, presence: true, format: {

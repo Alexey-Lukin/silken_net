@@ -44,7 +44,7 @@ module Api
       # ✅ [S6.21] Другий фактор ЖИВИЙ: акаунт із `mfa_enabled?` після пароля НЕ
       # дістає сесії — лише pending-мітку з TTL і редирект на `/login/mfa`
       # (`MfaChallengesController`), де TOTP/recovery і завершує вхід. Сесія
-      # (`session[:user_id]`) не існує до другого фактора — «наполовину зайшов»
+      # (`session[:login_id]`) не існує до другого фактора — «наполовину зайшов»
       # не є станом.
       def create
         user = User.find_by(email_address: params[:email])
@@ -74,17 +74,10 @@ module Api
 
       # --- ВИХІД (Logout) ---
       def destroy
-        # Видаляємо фізичний запис сесії, якщо він існує
-        current_session&.destroy
+        # Токен Bearer гасить лише зміна пароля чи строк, тож «Вихід успішний» було б про нього неправдою — відмова чесніша.
+        return render_forbidden unless current_login
 
-        # [SEC.16] `reset_session`, а НЕ `session[:user_id] = nil`: у cookie живуть
-        # ТРИ ключі, і зняття одного лишає два. Доступу вони не дають
-        # (`authenticate_user!` вимагає `:user_id`), тож це не діра, а залишковий
-        # слід — і найгірший із трьох саме `:acting_org_id`: на спільному пристрої
-        # в браузері лишалась організація, в контексті якої працював попередній
-        # оператор. Дзеркалить `establish_session`, який робить те саме на вході
-        # проти session-fixation — вихід мусить бути симетричним входу.
-        reset_session
+        end_login
 
         # 🔴 [I18N.3] Дзеркало входу: тут актор ЗНИКАЄ, тож прощання не сміє їхати
         # мовою щойно знятого акаунта — сторінка логіну вже рендериться без нього.
@@ -107,20 +100,15 @@ module Api
 
       private
 
-      def current_session
-        return unless current_user
-
-        current_user.sessions.order(created_at: :desc).first
-      end
-
       # [S6.21] `establish_session` + `render_api_login_success` живуть на предку
       # (`BaseController`) — точка входу одна на три шляхи, копій не заводимо.
 
       # [S6.21] Пароль пройдено, сесії ще НЕМА: pending-мітка + челендж. Мітка
       # ставиться в ЧИСТУ сесію (reset проти fixation ДО неї — інакше pending
-      # їхав би в cookie, зафіксованому атакером до входу).
+      # їхав би в cookie, зафіксованому атакером до входу). Чинний вхід цього браузера
+      # завершується теж ТУТ: на другому факторі вказівника на нього вже немає.
       def redirect_to_mfa_challenge(user)
-        reset_session
+        end_login
         session[:mfa_pending_user_id] = user.id
         session[:mfa_pending_at] = Time.current.to_i
 

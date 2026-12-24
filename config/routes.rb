@@ -32,8 +32,7 @@ Rails.application.routes.draw do
   # решта ізоляції (`04_03 §3`). ⛔ Не повертати `admin_or_above?` сюди: тут
   # потрібен САМЕ платформенний периметр, і збіг формул був би випадковим.
   mount Sidekiq::Web => "/sidekiq", :constraints => lambda { |req|
-    user = User.find_by(id: req.session[:user_id])
-    user&.session_salt_matches?(req.session[:ps]) && user.super_admin?
+    Session.from_cookie(req.session)&.user&.super_admin?
   }
 
   # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::

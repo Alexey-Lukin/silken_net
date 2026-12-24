@@ -843,7 +843,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 | Поле | Тип | Опис |
 |------|-----|------|
-| `version` | string | Унікальна версія |
+| `version` | string | Унікальна версія, ≤ 120 символів (їде в cookie сесії разом із повідомленням) |
 | `bytecode_payload` | string | HEX-рядок (≤ MAX_BYTECODE_SIZE = 512 KB) |
 | `target_hardware_type` | string | Цільова архітектура апаратури |
 | `is_active` | boolean | Активна версія |
@@ -948,7 +948,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 | Поле | Тип | Опис |
 |------|-----|------|
-| `name` | string | Унікальна назва |
+| `name` | string | Унікальна назва, ≤ 120 символів: при перемиканні вона їде в cookie сесії (межа 4 КБ) |
 | `billing_email` | string | Нормалізований (lowercase) |
 | ⚫ *знято* | `crypto_public_address` (+ унікальний індекс) і `hadron_kyc_status` — адреса бенефіціара custodial-мінту та її KYC, ⚫ знято зрізом W1 (DOC-T.131, 2026-12-04) (Q1: читав лише мінт) |
 | `data_region` | string | `eu-west / eu-central / us-east / us-west / ap-southeast` (GDPR sharding) |
@@ -964,6 +964,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `health_score` | Тонка подача над ним: `average&.round(2)`, **nullable**. ⚠️ Доти цей метод мав ДВА взаємовиключні дефолти на дві форми «нічого» — `1.0` на порожню організацію й `0.0` на всі-NULL кластери, тобто вигадані числа, призначені задом наперед |
 | `total_clusters` | `clusters.size` — **не `.count`**, див. нижче |
 | `cached_trees_count` | 1 год кеш `organization_#{id}_trees_count` |
+| `cached_unresolved_alert_count` ⊕ `expire_unresolved_alert_count` | Число для бейджа тривог [UI.11]: кеш без строку, гасить його запис тривоги (`EwsAlert` after_commit) новим поколінням ключа — сторінка, що порахувала до тривоги, а записала після, лягає під мертвий ключ |
 | `under_threat?` | `ews_alerts.unresolved.critical.exists?` |
 | `rotate_stream_epoch!` | [SEC.25 Ф3] Відкликати всі видані імена стрімів організації: bump `stream_epoch` → tombstone у покинуту адресу → слід ARCH.57. Ручний ops-важіль (рецепт — [`06_04 §5.9`](06_04_Secrets_Checklist)); автотригера немає свідомо, бо членство в цьому дереві незмінне |
 | `broadcast_stream_tombstone!(epoch)` | Повторно штовхнути минулу епоху на перезавантаження — **штатна** дія, не crash-recovery: tombstone доїжджає лише до підключених у ту мить сокетів ([`04_04 §8.1`](04_04_Phlex_UI_and_Tailwind)) |
@@ -974,7 +975,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 ### `User` — Суб'єкт Системи
 
-**Включає:** `HasArgon2Password`, `Auditable` ([ARCH.57] `after_update_commit if: :saved_change_to_role?` → `user_role_changed` chain-only — model-layer ловить і console-шлях, role-контролера не існує)
+**Включає:** `HasArgon2Password`, `Auditable` ([ARCH.57] `after_update_commit if: :saved_change_to_role?` → `user_role_changed` chain-only — model-layer ловить і console-шлях, role-контролера не існує). З тієї ж причини на моделі стоїть і хук на зміну пароля: він рве відкриті вебсокети всіх входів людини (`Session#close_sockets`)
 
 **Ролі (RBAC):**
 
@@ -1001,7 +1002,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `password_digest` | string | Argon2id хеш |
 | `role` | enum | subscriber/forester/admin/super_admin |
 | `first_name` / `last_name` | string | ПІБ — PII. **[SEC.18]** Обидва (+ `recovery_codes`) скрабляться з логів через `filter_parameters` (`config/initializers/filter_parameter_logging.rb`; Sentry реюзить той самий список); schema-parity гейт `spec/initializers/filter_parameter_logging_spec.rb` — кожна нова string/text-колонка `users`/`organizations` мусить бути класифікована: filtered-PII або явний allow-list |
-| `otp_required_for_login` | boolean | ✅ **[S6.21] МЕХАНІЗМ з 2026-08-20:** шлях входу ЧИТАЄ прапорець — `sessions#create` на `mfa_enabled?` кладе pending-мітку (TTL 5 хв) і шле на `/login/mfa` (`MfaChallengesController`), сесія не існує до TOTP/recovery. Піднімається ЛИШЕ setup-флоу (`MfaSetupsController`: провижн → QR → verify свіжого коду + rotation recovery-набору); toggle-enable шле туди (409 `mfa_setup_required`), disable тримає step-up. Наскрізний носій — `spec/requests/api/v1/mfa_flow_spec.rb` (анти-replay · одноразовість recovery · TTL) |
+| `otp_required_for_login` | boolean | ✅ **[S6.21] МЕХАНІЗМ з 2026-08-20:** шлях входу ЧИТАЄ прапорець — `sessions#create` на `mfa_enabled?` кладе pending-мітку (TTL 5 хв) і шле на `/login/mfa` (`MfaChallengesController`), сесія не існує до TOTP/recovery. Піднімається ЛИШЕ setup-флоу (`MfaSetupsController`: провижн → QR → пароль + verify свіжого коду + rotation recovery-набору); toggle-enable шле туди (409 `mfa_setup_required`), disable тримає step-up. Наскрізний носій — `spec/requests/api/v1/mfa_flow_spec.rb` (анти-replay · одноразовість recovery · TTL) |
 | `otp_secret` | string | **[S6.21]** TOTP-секрет (RFC 6238) — AR-encrypted (прецедент `hardware_keys`, SEC.22); ротується кожним стартом setup-флоу до активації |
 | `otp_last_used_at` | datetime | **[S6.21]** Мітка останнього успішного TOTP — ROTP `after:` відкидає replay того самого коду всередині 30-с вікна |
 | `recovery_codes` | text | JSON масив 10 одноразових кодів |
@@ -1016,13 +1017,15 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 ---
 
-### `Session` — Нативний Токен Rails 8
+### `Session` — Вхід
 
 **Асоціації:** `belongs_to :user`
 
+**Рядок і Є входом** [SEC.16, 2026-12-24]: cookie несе лише його id, і всі двері питають `Session.from_cookie` ([`04_03 §1.2`](04_03_REST_API_v1_Reference)). Знищений рядок гасить вхід на наступному запиті й одразу рве його вебсокети (`after_destroy_commit :close_sockets`). 🔴 Наслідок для майбутнього строку зберігання: вік рядка ≠ бездіяльність (жоден запит `updated_at` не рухає), тож прибирання «старих» рядків було б виходом тому, хто щойно працює.
+
 **Ключові поля:** `ip_address`, `user_agent`, `updated_at` (оновлюється `after_touch`).
 
-**Методи:** `mobile_app?` (regex `SilkenNetMobile` — ⚠️ **заготовка без контракту**: нуль прод-викликачів, а UA-рядок мусить збігтися з оболонкою, форма якої ще не обрана — [`00_07`](00_07_Action_Plan_Tracker) UI.18), `touch_activity!`.
+**Методи:** `Session.from_cookie(data)`, `close_sockets`, `mobile_app?` (regex `SilkenNetMobile` — ⚠️ **заготовка без контракту**: нуль прод-викликачів, а UA-рядок мусить збігтися з оболонкою, форма якої ще не обрана — [`00_07`](00_07_Action_Plan_Tracker) UI.18), `touch_activity!`.
 
 **Scopes:** `stale` (> 30 днів), `active_in_field` (foresters за 24 год).
 

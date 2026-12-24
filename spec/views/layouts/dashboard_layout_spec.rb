@@ -59,7 +59,7 @@ RSpec.describe DashboardLayout do
   # [UI.6] Індикатор робочого контексту. Він же — єдиний канал підтвердження
   # перемикання: цей layout `flash` не рендерить, і `switch` його не ставить.
   describe "індикатор робочого контексту" do
-    let(:acting_org) { OpenStruct.new(id: 7, name: "GreenFund Ltd") }
+    let(:acting_org) { build_stubbed(:organization, name: "GreenFund Ltd") }
 
     it "показує super_admin, у чиєму контексті він працює" do
       html = render_layout(user: mock_user(super_admin: true), acting_organization: acting_org)

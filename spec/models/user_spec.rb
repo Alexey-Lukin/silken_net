@@ -433,6 +433,49 @@ RSpec.describe User, type: :model do
     end
   end
 
+  # Два входи в одну мить. Зʼєднання справжні й окремі: транзакційні фікстури ділять одне на всі потоки, і гонка там
+  # неможлива на будь-якій реалізації. Тому без транзакції — і з прибиранням за собою.
+  describe "one-time codes under two sign-ins at once" do
+    self.use_transactional_tests = false
+
+    let!(:user) { create(:user, organization: nil, otp_secret: ROTP::Base32.random) }
+
+    after { described_class.where(id: user.id).delete_all }
+
+    def at_once(*codes)
+      barrier = Concurrent::CyclicBarrier.new(codes.size)
+      codes.map { |code|
+        Thread.new do
+          described_class.connection_pool.with_connection do
+            rival = described_class.find(user.id)
+            barrier.wait(5)
+            yield rival, code
+          end
+        end
+      }.map(&:value)
+    end
+
+    it "accepts one TOTP code once" do
+      code = ROTP::TOTP.new(user.otp_secret).now
+
+      expect(at_once(code, code) { |rival, c| rival.verify_totp!(c) }).to contain_exactly(true, false)
+    end
+
+    it "accepts one recovery code once" do
+      code = user.generate_recovery_codes!.first
+
+      expect(at_once(code, code) { |rival, c| rival.consume_recovery_code!(c) }).to contain_exactly(true, false)
+    end
+
+    it "burns both of two different recovery codes" do
+      codes = user.generate_recovery_codes!.first(2)
+
+      at_once(*codes) { |rival, c| rival.consume_recovery_code!(c) }
+
+      expect(user.reload.parsed_recovery_codes).not_to include(*codes)
+    end
+  end
+
   # --- АСОЦІАЦІЇ ---
 
   describe "associations" do
@@ -525,10 +568,21 @@ RSpec.describe User, type: :model do
     end
   end
 
-  # [SEC.16] Дім салт-стемпа сесії. Звіряльників ЧОТИРИ і спільного предка в них
-  # немає (`BaseController` · `LocalesController` під сестрою · ActionCable
-  # `Connection` · route-constraint `/sidekiq`), тож єдине місце, яке бачать усі, —
-  # ця модель, і єдине місце, де цю поведінку можна пінити один раз, — теж вона.
+  # Сокет звіряють лише в мить підключення, тож зміну пароля він сам не помітить. Шлях тут — консольний: рядків входу він не
+  # нищить, на відміну від трьох у застосунку.
+  describe "open sockets on a password change" do
+    let(:user) { create(:user) }
+    let!(:login) { create(:session, user: user) }
+    let(:channel) { "action_cable/#{login.to_gid_param}" }
+
+    it "closes them, and only for a password change" do
+      expect { user.update!(first_name: "Olena") }.not_to have_broadcasted_to(channel)
+      expect { user.update!(password: "brand-new-password-123") }
+        .to have_broadcasted_to(channel).with(type: "disconnect", reconnect: false)
+    end
+  end
+
+  # [SEC.16] Дім салт-стемпа сесії; звіряє його `Session.from_cookie`.
   describe "#session_salt_matches? (cookie ⟷ чинний пароль)" do
     let(:user) { create(:user) }
 
@@ -550,7 +604,7 @@ RSpec.describe User, type: :model do
     # 🔴 Ядро пункту, і воно НЕ про досяжність: попередня форма звірки
     # (`session[:ps].to_s == user.password_salt.to_s.last(10)`) для користувача
     # без `password_digest` згортала ОБИДВА боки в `""`, тобто повертала true —
-    # fail-OPEN, синхронно в усіх чотирьох звіряльниках. Сьогодні такого
+    # fail-OPEN. Сьогодні такого
     # користувача створити не можна (`password can't be blank`), тому пін іде
     # через стаб: він стереже не наявний шлях, а ФОРМУ. ⚠️ Тригером тут доти
     # звався «перший passwordless/OAuth-вхід» — той тригер НЕ НАСТАНЕ (ARCH.69:

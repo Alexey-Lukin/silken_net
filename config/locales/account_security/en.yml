@@ -12,10 +12,10 @@ en:
       already_enabled: MFA is already enabled.
       confirm_label: Current code from the app
       invalid_code: The code did not match. Check the app and try again.
-      scan_hint: Scan the QR code with your authenticator app, then enter the current code to activate.
+      scan_hint: Scan the QR code with your authenticator app, then enter your account password and the current code to activate.
       secret_label: Manual entry secret
       title: Connect Authenticator
-      use_setup_flow: Enabling MFA goes through the setup flow (secret + code verification).
+      use_setup_flow: Enabling MFA goes through the setup flow (secret + account password + code verification).
     password:
       current_invalid: Current password is incorrect.
       mismatch: Passwords do not match.

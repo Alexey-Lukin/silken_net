@@ -96,7 +96,7 @@ module Api
             format.html { redirect_to account_security_path, status: :see_other, security: t("account_security.mfa.disabled") }
           end
         else
-          # [S6.21] Увімкнення йде ЛИШЕ setup-флоу (секрет + verify свіжого коду):
+          # [S6.21] Увімкнення йде ЛИШЕ setup-флоу (секрет + пароль і verify свіжого коду):
           # сліпе підняття прапорця тут було б поверненням заявки без механізму —
           # рівно того, що 501-гейт і закривав до появи verify-on-login.
           respond_to do |format|
@@ -140,22 +140,10 @@ module Api
 
         current_user.update!(password: params[:new_password])
 
-        # [SEC.16] Свіжий salt-stamp для ПОТОЧНОЇ cookie-сесії — ініціатор зміни
-        # лишається залогіненим; всі інші cookie гаснуть самі (stale salt у
-        # authenticate_user!). Звірка user_id: Bearer-запит із ЧУЖИМ cookie-jar
-        # не має штампувати чужу сесію.
-        if session[:user_id].to_s == current_user.id.to_s
-          session[:ps] = current_user.session_salt_stamp
-        end
-
-        # [SECURITY] Revoke every other Rails session — a password change is a
-        # security event; lingering sessions on other devices should not retain
-        # access. We keep the row backing the current request so the user is
-        # not bounced out of the dashboard mid-flow.
-        keep_id = session_record_id_for_current_request
-        scope = current_user.sessions
-        scope = scope.where.not(id: keep_id) if keep_id
-        scope.destroy_all
+        # [SEC.16] Вхід, що попросив, лишається: свіжий salt-stamp і цілий рядок. Решта гасне.
+        # Bearer-запит власного входу не має, тож із ним гаснуть усі.
+        session[:ps] = current_user.session_salt_stamp if current_login
+        current_user.sessions.where.not(id: current_login&.id).destroy_all
 
         respond_to do |format|
           format.json { render json: { message: t("account_security.password.updated_json") }, status: :ok }
@@ -168,7 +156,7 @@ module Api
       # ✅ [S6.21] 501-гейт «mfa_not_implemented» ЗНЯТО 2026-08-20 разом із появою
       # verify-on-login (`MfaChallengesController`) — рівно так, як його контракт
       # і вимагав. Увімкнення тепер має механізм і йде setup-флоу
-      # (`MfaSetupsController`: секрет → QR → verify → прапорець), тож enable-гілка
+      # (`MfaSetupsController`: секрет → QR → пароль і verify → прапорець), тож enable-гілка
       # `toggle_mfa` шле туди, а не піднімає прапорець сліпо.
 
       # [SEC.25] Один дім посадки для валідаційних відмов форми пароля: та сама
@@ -199,16 +187,6 @@ module Api
           ),
           status: :unprocessable_content
         )
-      end
-
-      # We don't track the current-request Session id directly. Approximate by
-      # the most recent row matching the request's IP+user-agent, falling back
-      # to the newest row. Returns nil when the user has zero session rows
-      # (e.g. pure Bearer-token clients).
-      def session_record_id_for_current_request
-        scope = current_user.sessions
-        match = scope.find_by(ip_address: request.remote_ip, user_agent: request.user_agent.presence)
-        (match || scope.order(created_at: :desc).first)&.id
       end
     end
   end

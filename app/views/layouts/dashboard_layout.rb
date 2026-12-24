@@ -186,7 +186,8 @@ class DashboardLayout < ApplicationComponent
     # рівно те розходження, яке UI.5 робив неможливим.
     return unless @current_user&.super_admin?
 
-    current = @acting_organization&.name || t("navigation.top_bar.context_none")
+    # Назва з бази, а не з памʼяті: після відмови в налаштуваннях обʼєкт несе ще не збережену — чужу — назву.
+    current = @acting_organization&.name_in_database || t("navigation.top_bar.context_none")
 
     a(
       href: organizations_path,

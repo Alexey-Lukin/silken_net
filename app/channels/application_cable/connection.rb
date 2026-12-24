@@ -45,12 +45,10 @@
 # `reject_unauthorized_connection`, а не пройде тихо.
 module ApplicationCable
   class Connection < ActionCable::Connection::Base
-    # `session_id` тут не косметика: cookie-сесія несе стабільний per-browser
-    # ідентифікатор (`CookieStore#write_session` кладе `session_data["session_id"]`),
-    # тож пара «користувач + сесія» дає відкликання ОКРЕМОГО пристрою, а не всіх
-    # сесій акаунта. Без нього перемикання контексту на ноутбуці рвало б стрім
-    # і на телефоні.
-    identified_by :current_user, :session_id
+    # Ідентичність — рядок входу (`Session`): знищений рядок рве сокет (`Session#close_sockets`), тож відкликання діє на
+    # ОДИН пристрій. Ідентифікований самим користувачем, він рвався б на всіх: перемикання контексту на ноутбуці гасило б
+    # стрім і на телефоні.
+    identified_by :login
 
     # ⚠️ Цей метод робить cookie носієм ідентичності на сокеті — а отже НЕСУЧОЮ
     # стає перевірка, якої тут не видно: `allow_request_origin?` в
@@ -63,9 +61,7 @@ module ApplicationCable
     # означає, що `disable_request_forgery_protection = true` чи широкий
     # `allowed_request_origins` перестали бути нешкідливим послабленням.
     def connect
-      data = session_data
-      self.current_user = verified_user(data)
-      self.session_id = data["session_id"]
+      self.login = Session.from_cookie(session_data) || reject_unauthorized_connection
     end
 
     private
@@ -85,17 +81,6 @@ module ApplicationCable
       # Серіалізатор cookie — `:json`, тож ключі СЕСІЇ рядкові, не символьні.
       def session_data
         cookies.encrypted[Rails.application.config.session_options[:key]] || {}
-      end
-
-      # Дзеркало `Api::V1::BaseController#authenticate_user!` [SEC.16]: cookie
-      # salt-bound, тож зміна пароля гасить викрадену сесію одразу. Розходження
-      # цих двох перевірок означало б, що вебсокет переживає ревокацію, яку HTTP
-      # уже застосував — тобто рівно ту дірку, від якої стемп і зроблено.
-      def verified_user(data)
-        user = User.find_by(id: data["user_id"])
-        reject_unauthorized_connection unless user&.session_salt_matches?(data["ps"])
-
-        user
       end
   end
 end

@@ -59,11 +59,9 @@ module Api
       # Гість лишається гостем: анонімний перемикач і далі працює (він і має —
       # перемикач стоїть на сторінці входу), просто нічого не персистить.
       #
-      # ⚠️ Guard дзеркалить [SEC.16] з `Api::V1::BaseController#authenticate_user!`
-      # (`session[:ps]` = хвіст `password_salt`), а не просто вірить `session[:user_id]`:
+      # ⚠️ Користувача дає `Session.from_cookie` [SEC.16], а не голий вказівник із сесії:
       # цей контролер успадковує `ApplicationController` — СЕСТРУ, не предка
-      # `BaseController`, — тож власного `current_user` тут немає, і послабити
-      # перевірку було б тихим обходом salt-прив'язки.
+      # `BaseController`, — тож власного `current_user` тут немає.
       #
       # `update_column` свідомо: значення вже провалідоване проти
       # `I18n.available_locales` вище, а мовна вподоба не мусить ані запускати
@@ -77,25 +75,11 @@ module Api
       # Наслідок конкретний: людина з `users.locale = "uk"` на новому пристрої
       # діставала б `flash[:error]` про невалідну локаль АНГЛІЙСЬКОЮ.
       def locale_account
-        salt_verified_user
-      end
-
-      # Один дім salt-звіреного lookup'а в цьому контролері — його читають ОБИДВА
-      # споживачі (hook вище + писач нижче).
-      #
-      # ⚠️ Мемоізації тут НЕМАЄ свідомо, і це виміряно, а не вгадано: `resolve_locale`
-      # оцінює щаблі ЛІНИВО, а на `POST /locale` перший щабель (`params[:locale]`)
-      # відповідає завжди — тож hook до цього методу просто не доходить, і виклик
-      # лишається рівно один на запит по кожному досяжному шляху. Мемо-гілка
-      # `defined?` була б недосяжна за побудовою (спіймано branch-coverage, не оком),
-      # тобто мертвим кодом, який виглядає як дбайливість.
-      def salt_verified_user
-        user = User.find_by(id: session[:user_id]) if session[:user_id].present?
-        user if user&.session_salt_matches?(session[:ps])
+        Session.from_cookie(session)&.user
       end
 
       def remember_choice_for_signed_in_user(locale)
-        user = salt_verified_user
+        user = locale_account
         return if user.nil? || user.locale == locale.to_s
 
         user.update_column(:locale, locale.to_s)

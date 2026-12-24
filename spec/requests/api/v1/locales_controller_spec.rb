@@ -86,9 +86,8 @@ RSpec.describe Api::V1::LocalesController, type: :request do
         expect(user.reload.locale).to be_nil
       end
 
-      # Guard дзеркалить [SEC.16]: сам по собі `session[:user_id]` не є доказом —
-      # salt-stamp гасне при зміні пароля. Без цієї перевірки запис у БД став би
-      # тихим обходом salt-прив'язки.
+      # [SEC.16] Вказівник на вхід сам по собі не доказ — salt-stamp гасне при зміні
+      # пароля. Без цієї перевірки запис у БД став би тихим обходом salt-прив'язки.
       it "does not persist when the session salt-stamp no longer matches" do
         sign_in!
         user.update!(password: "brand-new-password-123", password_confirmation: "brand-new-password-123")

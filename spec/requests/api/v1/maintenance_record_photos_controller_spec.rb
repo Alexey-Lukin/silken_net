@@ -66,9 +66,8 @@ RSpec.describe Api::V1::MaintenanceRecordPhotosController, type: :request do
       expect(Vips::Image.new_from_buffer(response.body, "").width).to eq(200)
     end
 
-    # 🔴 Сховище сесії має `expire_after`, тож cookie їде з КОЖНОЮ відповіддю, що читала сесію, — станом на
-    # мить запиту. Мініатюра, чия відповідь дійшла після «Вийти», повертала вхід, а після перемикання
-    # super_admin-а — попередню організацію. Вхід тут саме cookie: Bearer сесії не читає.
+    # Мініатюр на сторінці до шести, і кожна йде своїм запитом: cookie її запізнілої відповіді повертав би вхід після
+    # «Вийти». Тримає це сховище сесії (`session_store_spec`). Вхід тут саме cookie: Bearer сесії не читає.
     it "reads the session without writing it back, so a late thumbnail cannot undo a logout" do
       thumbnail = card.at_css("img")["src"]
       sign_in_via_form(forester, password: "password12345")

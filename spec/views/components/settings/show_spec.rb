@@ -23,6 +23,7 @@ RSpec.describe Settings::Show do
       created_at: created_at,
       updated_at: updated_at
     )
+    org.clear_changes_information # контролер передає запис із бази, тож ці поля — збережені
     error_messages.each { |m| org.errors.add(:base, m) }
     # Блоб без БД не збудувати — стаб іде через RSpec-API, тож `verify_partial_doubles`
     # звіряє, що `logo` на моделі взагалі існує (`OpenStruct` цього не робив).

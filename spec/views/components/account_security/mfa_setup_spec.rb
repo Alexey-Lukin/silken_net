@@ -27,6 +27,14 @@ RSpec.describe AccountSecurity::MfaSetup do
       expect(html).not_to include("<img")
     end
 
+    # Коробка QR міряє себе по вмісту (`w-fit`), тож вектор без власного розміру — це 0×0: код у розмітці є, на екрані немає.
+    it "gives the QR a size of its own, so it is visible" do
+      qr = Nokogiri::HTML5.fragment(html).at_css("svg")
+
+      expect(qr["width"].to_i).to be > 100
+      expect(qr["height"]).to eq(qr["width"])
+    end
+
     it "shows the manual-entry secret grouped by four" do
       expect(html).to match(/[A-Z2-7]{4} [A-Z2-7]{4}/)
     end
@@ -34,6 +42,14 @@ RSpec.describe AccountSecurity::MfaSetup do
     it "submits the confirmation code via PATCH to the setup path" do
       expect(html).to include('action="/account_security/mfa_setup"')
       expect(html).to include('name="otp_code"')
+    end
+
+    it "asks for the account password in the same form" do
+      form = Nokogiri::HTML5.fragment(html).at_css('form[action="/account_security/mfa_setup"]')
+      field = form.at_css('input[type="password"][name="current_password"]')
+
+      expect(field).to be_present
+      expect(form.at_css("label[for='#{field['id']}']").text).to eq(I18n.t("account_security.show.password.current_label"))
     end
 
     it "labels the flow in the viewer's locale (uk)" do

@@ -67,6 +67,30 @@ RSpec.describe Api::V1::SettingsController, type: :request do
       expect(organization.billing_email).to eq("new@example.org")
     end
 
+    # Довга назва валила б перемикання в цю організацію (`organizations_controller_spec`), тож зупиняє її запис.
+    it "відмовляє назві, довшій за дозволену" do
+      patch "/settings", headers: admin_headers, params: { organization: { name: "Л" * 1100 } }, as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(organization.reload.name.length).to be < 1100
+    end
+
+    # Форма й шапка тримають той самий обʼєкт, тож відхилена назва світилась у шапці робочим контекстом — іменем іншого,
+    # справжнього клану.
+    it "лишає в шапці справжній контекст, коли назву відхилено" do
+      super_admin = create(:user, :super_admin, organization: organization)
+      taken = create(:organization)
+
+      patch "/settings",
+            headers: { "Authorization" => "Bearer #{super_admin.generate_token_for(:api_access)}", "Accept" => "text/html" },
+            params: { organization: { name: taken.name } }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      page = Nokogiri::HTML5(response.body)
+      expect(page.at_css("header a[href='/organizations']").text).to include(organization.name)
+      expect(page.at_css("input[name='organization[name]']")["value"]).to eq(taken.name) # форма тримає введене
+    end
+
     # [UI.7] Вантаж тут НЕ вигаданий: `Settings::Show` малює «не обрано» як
     # `option(value: "")`, а форма рукописна, тож браузер серіалізує КОЖЕН
     # іменований контрол — отже `organization[locale]=""` їде на дріт при
@@ -138,6 +162,18 @@ RSpec.describe Api::V1::SettingsController, type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(organization.reload.ai_sensitivity).to eq(0.85)
+    end
+
+    # Картка контактів каже, куди листи йдуть ЗАРАЗ, тож відхилена адреса читалась на ній чинною. Поле форми лишає введене.
+    it "keeps the stored contact on the card when a new one is refused" do
+      patch "/settings", headers: admin_headers.merge("Accept" => "text/html"),
+                         params: { organization: { billing_email: "зіпсовано" } }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      page = Nokogiri::HTML5(response.body)
+      label = page.css("p").find { |p| p.text == I18n.t("settings.show.vault.billing") }
+      expect(label.next_element.text).to eq(organization.billing_email)
+      expect(page.at_css('input[name="organization[billing_email]"]')["value"]).to eq("зіпсовано")
     end
 
     it "returns 403 for non-admin users" do

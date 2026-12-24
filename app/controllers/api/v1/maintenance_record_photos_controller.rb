@@ -26,12 +26,7 @@ module Api
       # (`draw_routes`, `config/application.rb`). Періметр той самий, що в сторінки запису, —
       # лісник своєї організації. Оригінал їде з EXIF свідомо (⚖️ 2026-08-20), мініатюра
       # (`?variant=thumb`) — без метаданих.
-      #
-      # 🔴 Сесію цей екшен читає, але назад не пише — форма гема (`ActiveStorage::DisableSession`).
-      # Cookie в нас їде з кожною відповіддю, що читала сесію (`expire_after`), а мініатюр на сторінці
-      # до шести: запізніла повертала вхід після «Вийти» й попередню організацію після перемикання.
       def show
-        request.session_options[:skip] = true
         file = params[:variant] == "thumb" ? @photo.variant(:thumb).processed : @photo.blob
 
         send_data file.download,

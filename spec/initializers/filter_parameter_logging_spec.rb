@@ -137,6 +137,20 @@ RSpec.describe "filter_parameter_logging initializer" do # rubocop:disable RSpec
     end
   end
 
+  # 🔴 Фільтр судить імʼя ПАРАМЕТРА, а паритет нижче звіряє імена КОЛОНОК: поле `recovery_code` проти колонки
+  # `recovery_codes` він не бачив, і чинний код другого фактора лягав у лог відкритим текстом.
+  describe "fields of the sign-in forms [S6.21]" do
+    { Sessions::New => %w[email password], Sessions::MfaChallenge => %w[otp_code recovery_code] }.each do |form, fields|
+      it "filters everything a person types into #{form}" do
+        html = ApplicationController.renderer.render(form.new, layout: false)
+        typed = Nokogiri::HTML5(html).css("input[name]:not([type=hidden]):not([type=submit])").pluck("name")
+
+        expect(typed).to match_array(fields)
+        expect(filter.filter(typed.index_with("probe"))).to eq(typed.index_with("[FILTERED]"))
+      end
+    end
+  end
+
   # [SEC.18] Schema-parity: example-based тести вище не ловлять НОВУ PII-колонку.
   # Кожна string/text-колонка PII-таблиць мусить бути КЛАСИФІКОВАНА: або
   # редагується filter_parameters, або свідомо внесена в allow-list нижче.

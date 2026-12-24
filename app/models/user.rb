@@ -27,6 +27,10 @@ class User < ApplicationRecord
   include Auditable
   after_update_commit :record_role_change_audit, if: :saved_change_to_role?
 
+  # Нова сіль гасить cookie на наступному запиті, а відкритий сокет наступного запиту не має. Хук — на моделі, бо пароль
+  # міняють і з консолі, коли людину замикають зовні.
+  after_update_commit :close_sockets, if: :saved_change_to_password_digest?
+
   # --- НОРМАЛІЗАЦІЯ ТА ВАЛІДАЦІЯ ---
   normalizes :email_address, with: ->(e) { e.strip.downcase }
   validates :email_address, presence: true, uniqueness: true, format: { with: URI::MailTo::EMAIL_REGEXP }
@@ -136,17 +140,12 @@ class User < ApplicationRecord
   # Хвіст `password_salt`, яким cookie-сесія прив'язується до чинного пароля:
   # зміна пароля рухає сіль → украдений cookie гасне, не чекаючи своїх 14 днів.
   #
-  # 🔴 **Дім тут — на МОДЕЛІ — обраний периметром, а не смаком: звіряльників
-  # ЧОТИРИ, і спільного предка в них немає за побудовою** — `BaseController`,
-  # `LocalesController` (успадковує сестру `ApplicationController`),
-  # `ApplicationCable::Connection` (ActionCable, не ActionController) і
-  # route-constraint `/sidekiq` у `config/routes.rb`. Єдине, що бачать усі
-  # чотири, — сам `User`.
+  # Звіряє її `Session.from_cookie` — один дім на всі двері, що пускають за cookie.
   #
   # ⚠️ **`&.` тут НЕ оборонний рефлекс, а дискримінатор.** Попередня форма
   # `password_salt.to_s.last(10)` для користувача без `password_digest` давала
   # `""`, і порожній стемп сесії згортався в `""` теж — тобто перевірка
-  # ставала **істинною**, fail-OPEN, синхронно в усіх чотирьох місцях. Пускача
+  # ставала **істинною**, fail-OPEN. Пускача
   # в цієї форми більше немає: акаунт без `password_digest` не народжується —
   # валідація вимагає пароля безумовно, а єдиний, хто його занулює
   # (`Gdpr::AnonymizeUserService`), тим самим записом ставить tombstone-пошту.
@@ -281,18 +280,18 @@ class User < ApplicationRecord
   # самого (перехопленого) коду всередині 30-с вікна — успіх персистить мітку.
   # ±1 крок дрейфу (drift 30 с) — годинник телефона не зобовʼязаний збігатись
   # із серверним до секунди.
+  # Замок перечитує рядок: інакше той самий код, надісланий двома запитами разом, відчиняв би двічі.
   def verify_totp!(code)
-    return false if otp_secret.blank?
+    with_lock do
+      next false if otp_secret.blank?
 
-    timestep = ROTP::TOTP.new(otp_secret).verify(
-      code.to_s.gsub(/\s+/, ""),
-      drift_behind: 30, drift_ahead: 30,
-      after: otp_last_used_at&.to_i
-    )
-    return false unless timestep
-
-    update!(otp_last_used_at: Time.zone.at(timestep))
-    true
+      timestep = ROTP::TOTP.new(otp_secret).verify(
+        code.to_s.gsub(/\s+/, ""),
+        drift_behind: 30, drift_ahead: 30,
+        after: otp_last_used_at&.to_i
+      )
+      timestep ? update!(otp_last_used_at: Time.zone.at(timestep)) : false
+    end
   end
 
   # Кількість невикористаних recovery codes
@@ -300,14 +299,13 @@ class User < ApplicationRecord
     parsed_recovery_codes.size
   end
 
-  # Перевірка recovery code (одноразового використання)
+  # Перевірка recovery code (одноразового використання). Набір пишеться цілком, тож без замка паралельний вхід чи ротація
+  # повертали б у нього вже використаний код.
   def consume_recovery_code!(code)
-    codes = parsed_recovery_codes
-    return false unless codes.include?(code)
-
-    codes.delete(code)
-    update!(recovery_codes: codes.to_json)
-    true
+    with_lock do
+      codes = parsed_recovery_codes
+      codes.delete(code) ? update!(recovery_codes: codes.to_json) : false
+    end
   end
 
   # Генерація нового набору recovery codes (10 штук)
@@ -330,6 +328,10 @@ class User < ApplicationRecord
   end
 
   private
+
+  def close_sockets
+    sessions.each(&:close_sockets)
+  end
 
   # [ARCH.57] Актор = система (oracle_executioner): ІНІЦІАТОРА на model-рівні не
   # видно, суб'єкт зміни = auditable. ⚠️ Тут доти стояло «Current-патерн не

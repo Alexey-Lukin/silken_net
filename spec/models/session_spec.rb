@@ -66,6 +66,39 @@ RSpec.describe Session, type: :model do
   end
 
   # =========================================================================
+  # LOGIN [SEC.16]
+  # =========================================================================
+  # Одна звірка на всі двері, що пускають за cookie, тож і пін її відмов один.
+  describe ".from_cookie" do
+    let(:user) { create(:user) }
+    let!(:login) { create(:session, user: user) }
+    let(:cookie) { { "login_id" => login.id, "ps" => user.session_salt_stamp } }
+
+    it "returns the login the cookie points at" do
+      create(:session, user: user)
+
+      expect(described_class.from_cookie(cookie)).to eq(login)
+    end
+
+    it "returns nothing once that login has ended" do
+      login.destroy!
+
+      expect(described_class.from_cookie(cookie)).to be_nil
+    end
+
+    it "returns nothing once the password has changed" do
+      stale = cookie
+      user.update!(password: "brand-new-password-123")
+
+      expect(described_class.from_cookie(stale)).to be_nil
+    end
+
+    it "returns nothing for a visitor" do
+      expect(described_class.from_cookie({})).to be_nil
+    end
+  end
+
+  # =========================================================================
   # INSTANCE METHODS
   # =========================================================================
   describe "#mobile_app?" do

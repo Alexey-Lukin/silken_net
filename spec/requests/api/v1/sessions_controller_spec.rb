@@ -74,87 +74,122 @@ RSpec.describe Api::V1::SessionsController, type: :request do
       expect(response.body).not_to include("Access Denied")
     end
 
-    it "resets session before establishing new one (session fixation protection)" do
-      # First login to establish a session
-      post "/login", params: { email: user.email_address, password: "password12345" }, as: :json
-      expect(response).to have_http_status(:created)
-      first_token = response.parsed_body["token"]
+    # [SEC.16] Планшет спільний, і другий лісник входить поверх першого, не натиснувши «Вийти». Для першого це такий самий
+    # кінець входу: інакше скопійований cookie відчиняв би далі, а відкриті вкладки тягли б його стрічку.
+    describe "over a live login in the same browser" do
+      let(:next_forester) { create(:user, organization: organization, password: "password12345") }
+      let(:cookie_name) { Rails.application.config.session_options[:key] }
 
-      # Second login should reset the old session and create a new one
-      expect {
-        post "/login", params: { email: user.email_address, password: "password12345" }, as: :json
-      }.to change(user.sessions, :count).by(1)
-      expect(response).to have_http_status(:created)
-      expect(response.parsed_body["token"]).not_to eq(first_token)
+      before { sign_in_via_form(user, password: "password12345") }
+
+      def reopen_with(copied)
+        cookies[cookie_name] = copied
+        get "/account_security"
+      end
+
+      it "ends the previous login" do
+        copied = cookies[cookie_name]
+
+        sign_in_via_form(next_forester, password: "password12345")
+
+        reopen_with(copied)
+        expect(response).to have_http_status(:unauthorized)
+      end
+
+      # Після пароля браузер уже втратив вказівник на попередній вхід, тож на другому факторі завершувати було б нікому.
+      it "ends it already at the password when a second factor is still due" do
+        next_forester.update!(otp_secret: ROTP::Base32.random, otp_required_for_login: true)
+        copied = cookies[cookie_name]
+
+        post "/login", params: { email: next_forester.email_address, password: "password12345" }
+
+        expect(response).to redirect_to("/login/mfa")
+        reopen_with(copied)
+        expect(response).to have_http_status(:unauthorized)
+      end
+
+      it "replaces the row of a person who signs in again instead of piling up another" do
+        expect { sign_in_via_form(user, password: "password12345") }.not_to change(user.sessions, :count)
+      end
+
+      it "leaves it alone when the password is wrong" do
+        post "/login", params: { email: next_forester.email_address, password: "wrong" }
+
+        get "/account_security"
+        expect(response).to have_http_status(:ok)
+      end
     end
   end
 
   describe "DELETE /logout" do
-    let(:api_token) { user.generate_token_for(:api_access) }
-    let(:headers) { { "Authorization" => "Bearer #{api_token}" } }
+    context "with a browser login" do
+      before { sign_in_via_form(user, password: "password12345") }
 
-    it "logs out the user and returns success message" do
-      delete "/logout", headers: headers, as: :json
+      it "answers a JSON client with a message" do
+        delete "/logout", as: :json
 
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body["message"]).to be_present
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["message"]).to be_present
+      end
+
+      # 🔴 Вихід приходить `button_to`-ом (DELETE), а `fetch` зберігає метод на 301/302 — тобто на 302 браузер
+      # перевидавав би DELETE на `/login`, де є лише GET, уже ПІСЛЯ того, як вхід знято. [UI.7]
+      it "redirects the browser to the login page with 303 See Other, not 302" do
+        delete "/logout"
+
+        expect(response).to have_http_status(:see_other)
+        expect(response).to redirect_to(login_path)
+      end
+
+      # [SEC.16] Вихід СИМЕТРИЧНИЙ входу: `establish_session` робить `reset_session` проти session-fixation. Знятий сам
+      # лише вказівник на вхід лишив би на спільному пристрої організацію попереднього оператора.
+      it "clears the WHOLE session, not just the login pointer" do
+        expect(session[:ps]).to be_present
+
+        delete "/logout"
+
+        expect(session[:login_id]).to be_nil
+        expect(session[:ps]).to be_nil
+        expect(session[:acting_org_id]).to be_nil
+      end
+
+      it "ends this login and leaves a newer one on another device alone" do
+        own = user.sessions.sole
+        phone = user.sessions.create!(ip_address: "10.0.0.2", user_agent: "Phone/1.0")
+
+        delete "/logout"
+
+        expect(user.sessions.reload).to eq([ phone ])
+        expect(Session.exists?(own.id)).to be(false)
+      end
+
+      # Cookie лишається в того, хто його скопіював, тож вихід мусить діяти на сервері.
+      it "makes a cookie copied before the logout useless" do
+        copied = cookies[Rails.application.config.session_options[:key]]
+
+        delete "/logout"
+        cookies[Rails.application.config.session_options[:key]] = copied
+        get "/account_security"
+
+        expect(response).to have_http_status(:unauthorized)
+      end
     end
 
-    # 🔴 HTML-гілка logout'а доти не мала прикладу взагалі. Вихід приходить
-    # `button_to`-ом (DELETE), а `fetch` зберігає метод на 301/302 — тобто на 302
-    # браузер перевидавав би DELETE на `/login`, де є лише GET, уже ПІСЛЯ
-    # того, як сесію знято. [UI.7]
-    it "redirects the browser with 303 See Other, not 302" do
-      delete "/logout", headers: headers.merge("Accept" => "text/html")
+    # Токен гасне зі зміною пароля, не з виходом, — тож «успішно» було б неправдою про токен, який і далі відчиняє.
+    it "refuses a Bearer client instead of claiming a logout it cannot do" do
+      headers = { "Authorization" => "Bearer #{user.generate_token_for(:api_access)}" }
 
-      expect(response).to have_http_status(:see_other)
-      expect(response).to redirect_to(login_path)
+      delete "/logout", headers: headers, as: :json
+      expect(response).to have_http_status(:forbidden)
+
+      get "/users/me", headers: headers, as: :json
+      expect(response).to have_http_status(:ok)
     end
 
     it "returns 401 without authentication" do
       delete "/logout", as: :json
 
       expect(response).to have_http_status(:unauthorized)
-    end
-
-    # 🔴 [SEC.16] Вихід мусить бути СИМЕТРИЧНИЙ входу: `establish_session` робить
-    # `reset_session` проти session-fixation, а логаут доти знімав рівно ОДИН
-    # ключ із трьох (`:user_id`), лишаючи в cookie `:ps` і `:acting_org_id`.
-    # Доступу це не давало, але на спільному пристрої в браузері лишалась
-    # організація попереднього оператора. Пін цілить у `:acting_org_id` навмисно
-    # — саме він переживав вихід найдовше (гинув аж на НАСТУПНОМУ логіні), і
-    # саме на ньому мутація `reset_session` → `session[:user_id] = nil` червоніє.
-    it "clears the WHOLE session on logout, not just :user_id" do
-      post "/login", params: { email: user.email_address, password: "password12345" }
-      expect(session[:ps]).to be_present
-
-      delete "/logout", headers: { "Accept" => "text/html" }
-
-      expect(session[:user_id]).to be_nil
-      expect(session[:ps]).to be_nil
-      expect(session[:acting_org_id]).to be_nil
-    end
-
-    # Назва обіцяє ЗНИЩЕННЯ рядка, а не код відповіді: `:ok` переживає й
-    # повністю знятий `current_session&.destroy`.
-    it "destroys the current session record when session exists" do
-      post "/login", params: { email: user.email_address, password: "password12345" }, as: :json
-      token = response.parsed_body["token"]
-
-      expect do
-        delete "/logout", headers: { "Authorization" => "Bearer #{token}" }, as: :json
-      end.to change { user.sessions.count }.by(-1)
-
-      expect(response).to have_http_status(:ok)
-    end
-
-    it "redirects to login page for HTML format" do
-      delete "/logout",
-        headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
-
-      # Назва обіцяла «login page», а твердження приймало будь-який 3xx у будь-яку
-      # адресу — тобто саме те, що назва обіцяє, ніхто не перевіряв [UI.7].
-      expect(response).to redirect_to(login_path)
     end
   end
 
@@ -170,8 +205,7 @@ RSpec.describe Api::V1::SessionsController, type: :request do
     # 🔴 Обидва приклади доти ходили через HTTP і читали статус — а `signed_in?`
     # на тому шляху не викликається ЖОДНОГО разу: рішення про 401 ухвалює
     # `authenticate_user!`, який від цього хелпера не залежить. Тобто повністю
-    # інвертований `signed_in?` лишав би блок зеленим. Форму взято в чесного
-    # сусіда нижче (`#current_session` з nil-юзером) — прямий виклик.
+    # інвертований `signed_in?` лишав би блок зеленим. Тому виклик прямий.
     it "returns true when user is authenticated" do
       controller = described_class.new
       allow(controller).to receive(:current_user).and_return(user)
@@ -184,31 +218,6 @@ RSpec.describe Api::V1::SessionsController, type: :request do
       allow(controller).to receive(:current_user).and_return(nil)
 
       expect(controller.send(:signed_in?)).to be(false)
-    end
-  end
-
-  describe "#current_session" do
-    it "returns nil when current_user is nil" do
-      controller = described_class.new
-      allow(controller).to receive(:current_user).and_return(nil)
-      result = controller.send(:current_session)
-      expect(result).to be_nil
-    end
-
-    # 🔴 Тіло цього приклада було ПОБАЙТОВО таким самим, як у «destroys the
-    # current session record» вище — одне слабке тіло під двома різними
-    # обіцянками, і жодна не перевірялась. Тут предметом є САМЕ ПОРЯДОК, тож
-    # сесій мусить бути дві: на одній `order(created_at: :desc)` не відрізнити
-    # від `:asc` і від відсутності сортування взагалі.
-    it "returns the most recent session when current_user exists" do
-      older  = user.sessions.create!(user_agent: "old", ip_address: "10.0.0.1", created_at: 2.days.ago)
-      newest = user.sessions.create!(user_agent: "new", ip_address: "10.0.0.2", created_at: 1.minute.ago)
-
-      controller = described_class.new
-      allow(controller).to receive(:current_user).and_return(user)
-
-      expect(controller.send(:current_session)).to eq(newest)
-      expect(controller.send(:current_session)).not_to eq(older)
     end
   end
 
