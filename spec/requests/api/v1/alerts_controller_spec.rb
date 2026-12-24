@@ -424,6 +424,15 @@ RSpec.describe Api::V1::AlertsController, type: :request do
         expect(place.text).not_to include("Coordinates")
       end
 
+      # [SEC.36, ⚖️ 2026-10-24] У чужий домен центр кластера їде з чотирма знаками — рівно з тими, що друкує сторінка.
+      it "центр ділянки не точніший за чотири знаки — ні на сторінці, ні в посиланні на мапу" do
+        own_cluster.update!(geojson_polygon: { "type" => "Polygon", "coordinates" => [ [ [ 31.0, 49.0 ], [ 32.12345, 49.0 ], [ 32.12345, 50.98765 ], [ 31.0, 50.98765 ], [ 31.0, 49.0 ] ] ] })
+        place = place_of(create(:ews_alert, cluster: own_cluster, tree: nil))
+
+        expect(place.at_css("a[href*='google']")["href"]).to eq("https://www.google.com/maps?q=49.9938,31.5617")
+        expect(place.text).to include("49.9938, 31.5617")
+      end
+
       it "без жодної точки каже це словами й на мапу не веде" do
         place = place_of(create(:ews_alert, cluster: own_cluster, tree: nil))
 

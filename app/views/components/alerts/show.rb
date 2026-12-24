@@ -57,11 +57,14 @@ module Alerts
       end
     end
 
+    # [SEC.36] До пристрою їдуть, тож йому потрібен метр; центр ділянки в чужий домен їде з тими самими чотирма
+    # знаками, що й зі сторінки сектора (⚖️ 2026-10-24).
     def location_point
-      point = @alert.coordinates&.map { |degrees| degrees.round(5) }
+      device = @alert.located_device
+      point = @alert.coordinates&.map { |degrees| degrees.round(device ? 5 : 4) }
       return p(class: "text-gaia-text-muted") { t(".location.unknown") } unless point
 
-      location_row(@alert.located_device ? t(".location.coordinates") : t(".location.sector_centre")) { plain point.join(", ") }
+      location_row(device ? t(".location.coordinates") : t(".location.sector_centre")) { plain point.join(", ") }
       a(
         href: "https://www.google.com/maps?q=#{point.join(",")}",
         target: "_blank", rel: "noopener noreferrer", class: cta_classes
