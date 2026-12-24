@@ -32,6 +32,7 @@ lv:
       entropy_pre_stress: "🎲 PIRMSSTRESA SIGNĀLS: klastera %{cluster_name} Z sadalījuma entropija nokritusies līdz %{entropy_score} (slieksnis: %{threshold}). %{sample_count} mērījumu analīze pēdējās 24 stundās norāda uz koku atbilžu homogenizāciju — iespējams meža stresa sākums."
       fire_detected: "🔥 KATASTROFA: Temperatūra %{temperature_c}°C (slieksnis: %{fire_limit}). Ugunsgrēka risks!"
       fire_recurred: "🔥 ATKAL KATASTROFA: Temperatūra %{temperature_c}°C (slieksnis: %{fire_limit}) — slieksnis atkal pārsniegts %{crossed_at}, bet iepriekšējais šī mezgla brīdinājums vēl nav aizvērts. Ugunsgrēka risks!"
+      fire_reported_late: "🔥 KATASTROFA, ZIŅA NOKAVĒJĀS: Temperatūra %{temperature_c}°C (slieksnis: %{fire_limit}) ne vēlāk kā %{crossed_at}. Jaunāks šī mezgla mērījums jau ir zem sliekšņa, tāpēc sirēna un laistīšana nav pasūtītas: pārbaudiet vietu."
       firmware_fault: "⚙️ PROGRAMMAPARATŪRAS KĻŪME: mruby VM kļūda / ierīce nav nodrošināta — nepieciešams re-flash/OTA. DID: %{did}"
       firmware_reverted: "⏮️ PROGRAMMAPARATŪRA ATGRIEZTA: mezgls uz embedded bāzes, OTA versija %{burned_version} sadedzināta — atkārtota izdošana tikai ar augstāku versiju. DID: %{did}"
       fraud_telemetry_detected: "⚠️ DCI NESAKRITĪBA: ierīces un servera Lorenca stāvoklis nesakrita par %{target_date}. Tas ir signāls pārbaudei, nevis krāpšanas spriedums."

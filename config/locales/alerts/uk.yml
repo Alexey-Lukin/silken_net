@@ -32,6 +32,7 @@ uk:
       entropy_pre_stress: "🎲 ПЕРЕДСТРЕСОВИЙ СИГНАЛ: Ентропія Z-розподілу кластера %{cluster_name} знизилась до %{entropy_score} (поріг: %{threshold}). Аналіз %{sample_count} вимірювань за останні 24 години вказує на гомогенізацію відповідей дерев — можливий початок лісового стресу."
       fire_detected: "🔥 КАТАСТРОФА: Температура %{temperature_c}°C (поріг: %{fire_limit}). Ризик пожежі!"
       fire_recurred: "🔥 КАТАСТРОФА ЗНОВУ: Температура %{temperature_c}°C (поріг: %{fire_limit}) — новий перетин порога %{crossed_at}, а попередню тривогу цього вузла ще не закрито. Ризик пожежі!"
+      fire_reported_late: "🔥 КАТАСТРОФА, ЗВІСТКА СПІЗНИЛАСЬ: Температура %{temperature_c}°C (поріг: %{fire_limit}) не пізніше %{crossed_at}. Новіший вимір цього вузла вже нижчий за поріг, тож сирени й поливу не замовлено: перевірте ділянку."
       firmware_fault: "⚙️ ЗБІЙ ПРОШИВКИ: mruby VM error / device unprovisioned — потрібен re-flash/OTA. DID: %{did}"
       firmware_reverted: "⏮️ ВІДКАТ ПРОШИВКИ: вузол на embedded baseline, OTA-версія %{burned_version} спалена — re-issue лише вищою версією. DID: %{did}"
       fraud_telemetry_detected: "⚠️ DCI-РОЗБІЖНІСТЬ: стан Лоренца пристрою й сервера не збігся за %{target_date}. Це сигнал для перевірки, а не вирок про фрод."

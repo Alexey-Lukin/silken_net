@@ -15,7 +15,10 @@ class AlertDispatchService
   # `fw_report_id_mask` — ширина contract-id на дроті ери запису (TelemetryUnpackerService): на CCM
   # це лише залишок за модулем 128, і алерт мусить так його й назвати (FW.65).
   # `received_at` — момент ПРИЙОМУ батча; без нього (bench/HIL) — «зараз».
-  def self.analyze_and_trigger!(telemetry_log, fw_report_id_mask: TelemetryLog::FW_REPORT_ID_MASK, received_at: nil)
+  # [FW.2 · ARCH.35] `frame` — місце CCM-кадру в порядку пристрою, [епоха ключа, номер]; `overtaken` — новіший кадр дерева
+  # вже прийнято, тож цей каже лише про минуле. ECB-кадр номера не має.
+  def self.analyze_and_trigger!(telemetry_log, fw_report_id_mask: TelemetryLog::FW_REPORT_ID_MASK, received_at: nil,
+                                frame: nil, overtaken: false)
     tree = telemetry_log.tree
     cluster = tree.cluster
     family = tree.tree_family
@@ -36,7 +39,9 @@ class AlertDispatchService
     # тишею від `vm_error` того ж кадру (OTA, що валить і mruby, і C-код), він не повторився б
     # ніколи, тоді як `vm_error` повторюється щокадру. Що відкритий `firmware_fault` дерева
     # ковтає перехід і так — ціна, названа у врізці 04_02.
-    if telemetry_log.reset_fault? && telemetry_log.reset_cause_changed_since_previous_frame?
+    # [FW.2] Обігнаний кадр про збій, який несе й найновіший, мовчить: про нього вже сказав той.
+    if telemetry_log.reset_fault? && telemetry_log.reset_cause_changed_since_previous_frame? &&
+       !(overtaken && tree.latest_telemetry_log.reset_cause == telemetry_log.reset_cause)
       create_and_dispatch_alert!(
         cluster: cluster, tree: tree,
         alert_type: :firmware_fault,
@@ -52,10 +57,11 @@ class AlertDispatchService
     # PANIC_FLAG з HW.30 писача не має (гілка 2б нижче лише логує).
     # Сенсорна половина кадру (temp/vcap) виміряна ДО mruby і жива —
     # термоаналіз продовжуємо, зламаний лише Лоренц-статус.
+    # ⛔ [FW.2] Стан прошивки (тут і у відкаті нижче) каже останній кадр: обігнаний знає лише те, що було до ремонту.
     # ⛔ Сейсмічної гілки тут НЕМАЄ: вердикт `seismic_anomaly`
     # демонтовано [ARCH.102] разом із вимірювачем — сейсмічного каналу
     # на дроті не існує (див. actuator.rb / cluster.rb).
-    if telemetry_log.bio_status_vm_error?
+    if telemetry_log.bio_status_vm_error? && !overtaken
       report_firmware_state!(tree, :firmware_fault, did: tree.did)
     end
 
@@ -68,7 +74,7 @@ class AlertDispatchService
     # доки телеметрія несе reverted (стан, не подія — кадр щоциклу) — як ДЕДУП
     # у `create_and_dispatch_alert!`, не як виняток. Раннього `return` тут свідомо
     # немає: стан прошивки не сміє глушити пожежну гілку нижче.
-    if telemetry_log.firmware_report_reverted?
+    if telemetry_log.firmware_report_reverted? && !overtaken
       # «re-issue лише вищою» — а вищою за ПОВНИЙ id, який дріт CCM не несе: голий залишок
       # («2» замість 130) штовхав би оператора випустити версію, яку anti-rollback 0x15 відкине.
       report_firmware_state!(tree, :firmware_reverted, did: tree.did,
@@ -89,13 +95,29 @@ class AlertDispatchService
     if telemetry_log.temperature_c && telemetry_log.temperature_c >= fire_limit
       # Час ПРИЙОМУ, не обробки: батч, що перечекав відмову бази, інакше датував би вогонь годинами пізніше, а
       # протокол лічив би від тієї мітки свої вікна (`EwsAlert#occurred_at`).
+      crossed_at = received_at || Time.current
+      cooled = false
+      # 🔴 [FW.2 · ARCH.35] Обігнаний гарячий кадр — вогонь часу обриву: людина мусить про нього дізнатись, а сирени він не
+      # вмикає, якщо найновіший кадр дерева вже холодний (без температури той вогню не гасить). Часу виміру кадр не несе, та
+      # горіло не пізніше, ніж ліг новіший; після відмови бази власний прийом буває й раніший.
+      if overtaken
+        newest = tree.latest_telemetry_log
+        cooled = newest.temperature_c.present? && newest.temperature_c < fire_limit
+        crossed_at = [ crossed_at, newest.created_at ].min
+      end
       heat = { temperature_c: telemetry_log.temperature_c, fire_limit: fire_limit,
-               crossed_at: (received_at || Time.current).utc.iso8601 }
+               crossed_at: crossed_at.utc.iso8601, frame: frame }.compact
+
+      # Бэклог везе той самий вогонь кадр за кадром, і тривогу про нього могли вже закрити: сказане не повторюємо.
+      told = tree.ews_alerts.alert_type_fire_detected.latest_first.first if overtaken
+      return if told && !new_fire?(telemetry_log, told, heat)
+
       create_and_dispatch_alert!(
         cluster: cluster, tree: tree,
         alert_type: :fire_detected,
-        message_key: "fire_detected", message_params: heat,
-        on_duplicate: -> { repeat_fire_alarm!(telemetry_log, heat) }
+        message_key: cooled ? "fire_reported_late" : "fire_detected", message_params: heat,
+        on_duplicate: -> { repeat_fire_alarm!(telemetry_log, heat, cooled: cooled) },
+        respond: !cooled
       )
       return
     end
@@ -181,9 +203,10 @@ class AlertDispatchService
   # `message_key` + `message_params` замість готового рядка: алерт народжується
   # у воркері, де локалі глядача не існує, тож фраза мусить збиратись у момент
   # показу (дім механізму — `EwsAlert#message`, ключі — `alerts.messages.*`).
-  # `on_duplicate` — що зробити, коли активна тривога цього типу вже стоїть, а тиша минула.
+  # `on_duplicate` — що зробити, коли активна тривога цього типу вже стоїть, а тиша минула. `respond` — чи кликати
+  # аварійний протокол; кроки, яких не кликали, лишаються за наступним живим кадром.
   private_class_method def self.create_and_dispatch_alert!(cluster:, tree:, alert_type:, message_key:, message_params: {},
-                                                           on_duplicate: nil)
+                                                           on_duplicate: nil, respond: true)
     # --- ⚡ [ОПТИМІЗАЦІЯ]: SILENCE FILTER ---
     # Rails.cache замість SQL .exists?, щоб не "вбити" Postgres на кожній тривозі.
     # ⚠️ Прод-стор тут Solid Cache (PostgreSQL), НЕ Redis — заголовок казав інакше.
@@ -263,7 +286,7 @@ class AlertDispatchService
     Rails.logger.warn "🚨 [EWS ALERT] #{alert_type} | #{tree.did}"
 
     if defined?(EmergencyResponseService)
-      EmergencyResponseService.call(alert)
+      EmergencyResponseService.call(alert) if respond
       # Кроки лишились — тиші не ставимо: свіжий кадр за хвилину після спізнілого мусить їх добрати.
       Rails.cache.delete(silence_key) if EmergencyResponseService.unfinished?(alert)
     end
@@ -282,26 +305,27 @@ class AlertDispatchService
   # Взяв стару тривогу один, а горить удруге — виконавця знімаємо: нову ще не взяв ніхто.
   # ⚠️ Ціна: капсула, що коливається довкола порога, кличе на кожному перетині — рівно як і без відкритої тривоги.
   # @return [Symbol, nil] `:unfinished`, коли кроки протоколу ще лишились
-  private_class_method def self.repeat_fire_alarm!(telemetry_log, heat)
+  private_class_method def self.repeat_fire_alarm!(telemetry_log, heat, cooled:)
     alert = telemetry_log.tree.ews_alerts.status_active.find_by(alert_type: :fire_detected) # один активний — індекс бази
     return if alert.nil?
 
     # Судимо й пишемо під замком: два кадри з різних батчів інакше обидва оголосили б той самий новий вогонь.
     new_fire = alert.with_lock do
-      next false unless telemetry_log.heat_interrupted_since?(alert.announced_at, heat[:fire_limit], burning_since: alert.occurred_at)
+      next false unless new_fire?(telemetry_log, alert, heat)
 
       # Спершу запис, далі дії: обірваний лист дожене свіп за міткою `notification_pending`, обірваний протокол —
       # наступний гарячий кадр, бо зроблені кроки тривога памʼятає сама (`EwsAlert#answered_steps`).
-      alert.update!(message_key: "fire_recurred", notification_pending: true, assigned_to_id: nil, assigned_at: nil,
+      alert.update!(message_key: cooled ? "fire_reported_late" : "fire_recurred",
+                    notification_pending: true, assigned_to_id: nil, assigned_at: nil,
                     message_params: { **heat, announced_at: Time.current.utc.iso8601(6) })
     end
 
     if new_fire
       Rails.logger.warn "🔥 [EWS ALERT] fire_detected | #{telemetry_log.tree.did}: новий перетин порога при незакритій тривозі " \
-                        "##{alert.id} — протокол і сповіщення йдуть удруге."
-      EmergencyResponseService.call(alert)
+                        "##{alert.id} — #{cooled ? 'звістка спізнилась, йде лише сповіщення' : 'протокол і сповіщення йдуть удруге'}."
+      EmergencyResponseService.call(alert) unless cooled
       alert.dispatch_notifications!
-    else
+    elsif !cooled
       # Той самий вогонь, але горить він ЗАРАЗ. Крок, що спізнився (кадр перечекав відмову бази) чи обірвався на
       # півдорозі, добирає цей кадр — від власного прийому. Доти він читався дублем, і сирени не було до кінця горіння.
       # Кадр, старший за саму тривогу, вікна не вкорочує.
@@ -309,5 +333,20 @@ class AlertDispatchService
     end
 
     :unfinished if EmergencyResponseService.unfinished?(alert)
+  end
+
+  # Чи каже цей кадр про вогонь, про який ще не сказано. `told` — остання тривога, з бази: кадр, з яким її оголосили, лежить
+  # у параметрах. Кадр, старший за той, — про вогонь, сказаний разом із ним; новіший судять кадри МІЖ ними. Інша епоха
+  # ключа лічить спочатку, тож там, як і на ECB, судить вставка. Закрита тривога відповідає лише за те, що горіло до закриття.
+  private_class_method def self.new_fire?(telemetry_log, told, heat)
+    told_frame = told.message_params["frame"]
+    if told_frame && heat[:frame]
+      return false if (told_frame <=> heat[:frame]) >= 0
+
+      since_frame = told_frame.last if told_frame.first == heat[:frame].first
+    end
+    return true if told.resolved_at && told.resolved_at < Time.zone.iso8601(heat[:crossed_at])
+
+    telemetry_log.heat_interrupted_since?(told.announced_at, heat[:fire_limit], burning_since: told.occurred_at, since_frame:)
   end
 end

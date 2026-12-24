@@ -112,6 +112,16 @@ class TelemetryLog < ApplicationRecord
   # формули й бали (жоден писач не оновлює їх після INSERT).
   attr_readonly :raw_record, :leaf_version, :qatt_envelope_sha256, :ema_delta_t_s, :growth_points
 
+  # --- ПОРЯДОК ПРИСТРОЮ ---
+  # [FW.2 · ARCH.35] Рядки лягають у порядку ПРИЙОМУ, а бэклог кільця Королеви приходить після живих кадрів, тож «що було
+  # раніше» на CCM каже лише номер кадру — байти 5..7 запису ефіру (`[DID:4][gossip:1][FC:3 BE]`). ECB-рядок номера не
+  # має, там порядок — прийом. ⚠️ Нова епоха ключа лічить спочатку, а епохи рядок не несе: порівнюй номери лише поруч у
+  # часі або з кадром, чию епоху знаєш.
+  FRAME_COUNTER_SQL = "(get_byte(telemetry_logs.raw_record, 5) * 65536 + get_byte(telemetry_logs.raw_record, 6) * 256 " \
+                      "+ get_byte(telemetry_logs.raw_record, 7))"
+
+  def frame_counter = raw_record && ("\x00".b + raw_record.byteslice(5, 3)).unpack1("N")
+
   # --- ПОРОГИ АНАЛІТИКИ ---
   # ⛔ [ARCH.84] `ACOUSTIC_CALM_MAX` (20) і `HEALTHY_TEMP_MAX_C` (50) знято разом
   # із `healthy?` — обидва були bootstrap-числами того самого коміту 2026-03-02,
@@ -138,8 +148,16 @@ class TelemetryLog < ApplicationRecord
   # проходяться всі, як і доти. Дешевший план потребує іншої форми — денормалізованого
   # вказівника на Дереві (дзеркало `latest_stress_index`) — окреме рішення з власною
   # ціною (старіння писача); заводити лише при виміряному болі, не превентивно.
+  #
+  # [FW.2 · ARCH.35] «Останній» на CCM — кадр, якого не обігнав новіший: вершина вікна повтору (`CcmReplayWindow#top_fc`).
+  # Вершини минулих епох ключа лягли раніше, тож серед вершин судить вставка, як і на ECB. ⛔ Підзапит — лише про ці
+  # дерева: без межі Postgres хешує вікна всього флоту на кожен конверт.
   scope :latest_per_tree, ->(tree_ids) {
-    where(tree_id: tree_ids).select("DISTINCT ON (tree_id) *").order(:tree_id, created_at: :desc)
+    tops = CcmReplayWindow.joins("JOIN trees ON trees.did = ccm_replay_windows.device_uid")
+                          .where(trees: { id: tree_ids }).select("trees.id, ccm_replay_windows.top_fc")
+    where(tree_id: tree_ids)
+      .where("telemetry_logs.raw_record IS NULL OR (telemetry_logs.tree_id, #{FRAME_COUNTER_SQL}) IN (?)", tops)
+      .select("DISTINCT ON (tree_id) *").order(:tree_id, created_at: :desc)
   }
 
   # ⊕ [DOC-T.131 · W1] One-Home звертання за ВІДОМИМ рядком (`.partition_pruned`, секундне вікно
@@ -172,12 +190,16 @@ class TelemetryLog < ApplicationRecord
   # CCM-кадр після фліпу, що вже несе збій, — перехід). Дерево в стані збою платить цей запит
   # КОЖНИМ кадром, тож спершу закрите вікно (зрізає партиції разом із default, скіл
   # telemetry-pipeline #6), а безмежний пошук — лише коли у вікні попередника немає.
+  # [FW.2] «Попередній» — за номером кадру (причину несе лише CCM): за прийомом старий кадр зі старою
+  # причиною, що ліг після живого, робив би наступний живий «новим» збоєм.
   PREVIOUS_FRAME_WINDOW = 2.days
 
   def reset_cause_changed_since_previous_frame?
-    earlier = TelemetryLog.where(tree_id: tree_id).order(created_at: :desc)
-    recent  = earlier.where(created_at: (created_at - PREVIOUS_FRAME_WINDOW)...created_at)
-    previous = recent.exists? ? recent.pick(:reset_cause) : earlier.where(created_at: ...created_at).pick(:reset_cause)
+    earlier = TelemetryLog.where(tree_id: tree_id, created_at: ...created_at)
+                          .where("#{FRAME_COUNTER_SQL} < ?", frame_counter)
+                          .order(Arel.sql("#{FRAME_COUNTER_SQL} DESC"), created_at: :desc)
+    recent  = earlier.where(created_at: (created_at - PREVIOUS_FRAME_WINDOW)..)
+    previous = recent.exists? ? recent.pick(:reset_cause) : earlier.pick(:reset_cause)
     previous != reset_cause
   end
 
@@ -189,13 +211,24 @@ class TelemetryLog < ApplicationRecord
   #
   # @param burning_since [Time] прийом кадру, з якого вогонь почався: після відмови бази батчі лягають не за порядком, і
   #   холодний кадр, прийнятий РАНІШЕ, вогню не переривав. Час прийому знає конверт; рядок без нього судимо за вставкою.
-  def heat_interrupted_since?(announced_at, limit, burning_since:)
-    measured = TelemetryLog.where(tree_id: tree_id, created_at: announced_at..created_at).where.not(temperature_c: nil)
-    before_the_fire = QattEnvelope.where("qatt_envelopes.sha256 = telemetry_logs.qatt_envelope_sha256")
-                                  .where(received_at: ...burning_since)
-    return true if measured.where(temperature_c: ...limit).where.not(before_the_fire.arel.exists).exists?
+  # @param since_frame [Integer, nil] номер кадру, з яким про вогонь сказали, — лише тієї самої епохи ключа. Тоді судить
+  #   номер: холодний кадр бэклогу лягає після вогню, хоч виміряний до нього, а холодний, новіший за гарячий кадр бэклогу,
+  #   ліг ще до оголошення.
+  def heat_interrupted_since?(announced_at, limit, burning_since:, since_frame: nil)
+    measured = TelemetryLog.where(tree_id: tree_id).where.not(temperature_c: nil)
+    if since_frame
+      measured = measured.where(created_at: burning_since..created_at)
+                         .where("#{FRAME_COUNTER_SQL} BETWEEN ? AND ?", since_frame + 1, frame_counter)
+      cold = measured.where(temperature_c: ...limit)
+    else
+      measured = measured.where(created_at: announced_at..created_at)
+      before_the_fire = QattEnvelope.where("qatt_envelopes.sha256 = telemetry_logs.qatt_envelope_sha256")
+                                    .where(received_at: ...burning_since)
+      cold = measured.where(temperature_c: ...limit).where.not(before_the_fire.arel.exists)
+    end
+    return true if cold.exists?
 
-    [ announced_at, *measured.order(:created_at).pluck(:created_at) ]
+    [ announced_at, *measured.where(created_at: announced_at..).order(:created_at).pluck(:created_at) ]
       .each_cons(2).any? { |earlier, later| later - earlier > PREVIOUS_FRAME_WINDOW }
   end
 

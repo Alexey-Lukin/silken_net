@@ -382,6 +382,13 @@ RSpec.describe TreeChronicleService do
       expect(first).to eq("Alert triggered")
     end
 
+    # Вогонь часу обриву переписує рядок старої тривоги іншим ключем — перший вогонь і тоді має власний день.
+    it "keeps the first fire on its own day when the row now tells about a late one" do
+      alert.update_columns(message_key: "fire_reported_late")
+
+      expect(entries(:alert).map(&:date)).to eq([ second_fire, first_fire ])
+    end
+
     it "counts the duration from the fire that was put out" do
       alert.update_columns(status: "resolved", resolved_at: second_fire + 2.hours)
 

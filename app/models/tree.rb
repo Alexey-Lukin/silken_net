@@ -255,8 +255,10 @@ class Tree < ApplicationRecord
   # рядок на КОЖНЕ дерево набору» має власний дім — `TelemetryLog.latest_per_tree`
   # (один `DISTINCT ON` на батч). ⚠️ Мемоїзація тут розрахована на життя одного
   # запиту; на довгоживучому обʼєкті вона застаріє мовчки.
+  # [FW.2] Хто останній, каже той самий дім. Другий пошук — коли рядка з вершиною вікна повтору немає: після відкату бази
+  # вікна бувають новіші за рядки (`06_06 §5.8`).
   def latest_telemetry_log
-    @latest_telemetry_log ||= telemetry_logs.order(created_at: :desc).first
+    @latest_telemetry_log ||= TelemetryLog.latest_per_tree(id).first || telemetry_logs.order(created_at: :desc).first
   end
 
   # ⚡ [ГЕОПРОСТОРОВА МАТРИЦЯ]: Трансляція вузла в Stimulus контролер.
