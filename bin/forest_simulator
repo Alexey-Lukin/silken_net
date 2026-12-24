@@ -65,15 +65,6 @@ puts "📦 Розмір: #{BATCH_SIZE_RANGE} дерев / батч"
 puts "=" * 56
 puts ""
 
-# Кешуємо останню активну firmware для дерев (1 запит)
-latest_firmware_id = BioContractFirmware.active
-                                        .where(target_hardware_type: "Tree")
-                                        .order(id: :desc)
-                                        .pick(:id) || 0
-
-puts "🔧 Актуальна прошивка: #{latest_firmware_id.zero? ? 'не знайдено' : "##{latest_firmware_id}"}"
-puts ""
-
 # [E.64] Модель Солдата — ОДИН дім, `lib/hil/soldier_node.rb` (там і повна врізка про
 # те, чому `rand` тут був не «спрощенням», а спростуванням DCI за побудовою, і три
 # оголошені стелі емуляції). Тут — лише виклик; оберт самого скрипта ганяє `spec/bin/forest_simulator_spec.rb`.
@@ -134,7 +125,7 @@ loop do
     batch_data << SilkenNet::LoadTest::TelemetryBatchFactory.chunk(
       did_int: did_int, rssi: rssi, voltage_mv: voltage, temperature_c: temperature,
       acoustic: acoustic, metabolism_s: metabolism, growth_points: reading.growth_points,
-      ttl: ttl, bio_status: reading.bio_status, firmware_id: latest_firmware_id
+      ttl: ttl, bio_status: reading.bio_status
     )
 
     puts "   🌳 #{tree.did} | #{voltage}mV #{temperature}°C | " \

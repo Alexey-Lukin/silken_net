@@ -71,4 +71,14 @@ RSpec.describe "bin/forest_simulator" do # rubocop:disable RSpec/DescribeClass
     expect { one_turn }.to output.to_stdout
     expect { land_sent_batch }.to change(TelemetryLog, :count).by(1)
   end
+
+  it "звітує заводську базу без OTA, а не номер найновішого релізу" do
+    create(:bio_contract_firmware, :active, :for_tree)
+    plant
+
+    expect { one_turn }.to output.to_stdout
+    land_sent_batch
+
+    expect(TelemetryLog.sole).to have_attributes("firmware_report_semantic?": true, firmware_report_contract_id: 0)
+  end
 end
