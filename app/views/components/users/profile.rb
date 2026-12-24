@@ -45,7 +45,7 @@ module Users
           end
 
           div(class: "text-center md:text-left") do
-            h2(class: "text-4xl font-extralight text-gaia-text-strong tracking-tighter") { "#{@user.first_name} #{@user.last_name}" }
+            h2(class: "text-4xl font-extralight text-gaia-text-strong tracking-tighter") { @user.full_name }
             p(class: "text-gaia-text-subtle font-mono text-xs uppercase tracking-widest mt-2") { @user.email_address }
             div(class: "mt-6 flex justify-center md:justify-start gap-4") do
               badge(t(".role", role: @user.role_label.upcase))

@@ -49,7 +49,7 @@ module Api
           end
           format.html do
             render_dashboard(
-              title: I18n.t("users.show_title", name: @user.first_name),
+              title: I18n.t("users.show_title", name: @user.full_name),
               component: Users::Profile.new(
                 user: @user,
                 current_user: current_user,
@@ -72,7 +72,7 @@ module Api
           end
           format.html do
             render_dashboard(
-              title: I18n.t("users.show_title", name: @user.first_name),
+              title: I18n.t("users.show_title", name: @user.full_name),
               component: Users::Profile.new(
                 user: @user,
                 current_user: current_user,

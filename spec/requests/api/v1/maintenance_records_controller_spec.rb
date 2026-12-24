@@ -1028,6 +1028,20 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       end
     end
 
+    # Стирання акаунта знімає імена, а доказ лишається за людиною: порожній виконавець читався б як «ніхто».
+    it "still names the technician in the journal and on the record after the account is erased" do
+      Gdpr::AnonymizeUserService.call(record.user)
+      erased = "erased-#{record.user_id}@#{Gdpr::AnonymizeUserService::TOMBSTONE_DOMAIN}"
+      auditor = create(:user, :forester, organization: organization)
+      auditor_headers = { "Authorization" => "Bearer #{auditor.generate_token_for(:api_access)}", "Accept" => "text/html" }
+
+      get "/maintenance_records", headers: auditor_headers
+      expect(Nokogiri::HTML5(response.body).at_css("tbody tr td").text).to eq(erased)
+
+      get "/maintenance_records/#{record.id}", headers: auditor_headers
+      expect(response.body).to include(erased)
+    end
+
     it "renders HTML for show" do
       get "/maintenance_records/#{record.id}", headers: html_headers
       expect(response).to have_http_status(:ok)

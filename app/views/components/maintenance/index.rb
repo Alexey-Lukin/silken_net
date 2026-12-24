@@ -110,7 +110,7 @@ module Maintenance
 
     def render_row(record)
       tr(class: "hover:bg-gaia-surface-sunken transition-colors group") do
-        td(class: "p-4 text-gaia-text-strong") { "#{record.user&.first_name} #{record.user&.last_name}" }
+        td(class: "p-4 text-gaia-text-strong") { record.user&.full_name }
         td(class: "p-4 text-gaia-primary-strong text-tiny") do
           "#{record.maintainable_type} // #{record.maintainable&.display_identifier || '—'}"
         end
