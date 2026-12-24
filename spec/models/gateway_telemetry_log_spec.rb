@@ -429,7 +429,10 @@ RSpec.describe GatewayTelemetryLog, type: :model do
       expect(after_reset.reset_fault_since?(before_reset)).to be true
       expect(after_reset.reset_fault_since?(nil)).to be true
       expect(later.reset_fault_since?(after_reset)).to be false
-      expect(pulse(ago: 0.hours, uptime: 20.minutes, flags: 0x20).reset_fault_since?(later)).to be false # штатний power-on
+
+      power_on = pulse(ago: 0.hours, uptime: 20.minutes, flags: 0x20)
+      expect(power_on.reset_fault_since?(later)).to be false # живлення повернулось — не збій…
+      expect(power_on.booted_since?(later)).to be true       # …але теж ребут
     end
 
     # 🔴 Крешлуп, що встигає один пульс на boot, щоразу приносить той самий аптайм — «менший за попередній» його не бачив.

@@ -88,7 +88,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-fraud-detected | fraud rate > 0/s, лише підписані батчі (`attested="true"`) | critical | 2m |
 | sn-alert-wire-era-mismatch | coap_packets_received (wire_era_mismatch) increase[2h] > 0 — підписані батчі не тієї ери, що TELEMETRY_CCM_ENABLED: жоден не розпаковано | critical | 0m |
 | sn-alert-oracle-balance-critical | oracle_balance_ratio < 0.2 | critical | 5m |
-| sn-alert-panic-replay | panic replay > 0.1/s | critical | 2m |
+| sn-alert-panic-replay | panic replay > 0/s, лише підписані батчі (`attested="true"`) | critical | 2m |
 | sn-alert-scrape-target-down | min by (slot, process) up{job="silken_net_scraper"} < 1 (5 таргетів: 3 production + 2 canopy; NoData→Alerting = Alloy впав) | critical | 5m |
 | sn-alert-rate-limit-store-errors | time() − rate_limit_store_error_timestamp < 10 хв — ліміт запитів і бан не діють (INF.22); поодинокий збій не будить, гасне саме | critical | 10m |
 | sn-alert-sidekiq-sample-stale | time() − sidekiq_sample_timestamp > 120 с у job-процесі — Redis черг не відповідає, правила про черги читають ЗАМЕРЗЛЕ (INF.22) | critical | 5m |
@@ -97,7 +97,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-sidekiq-latency | queue latency > 300s | warning | 5m |
 | sn-alert-sidekiq-deadset | sidekiq_dead_set_size > 0 | warning | 5m |
 | sn-alert-qatt-bad-signature | coap_packets_received (attest_bad_signature · attest_bad_stored_key · device_event_rejected) increase[1h] > 0 — підпис Королеви не пройшов або подію вузла відкинуто | warning | 5m |
-| sn-alert-unattested-rejects | fraud + ccm_mic_fail (`attested="false"`) increase[1h] > 0 — відхилені кадри непідписаного батча, джерела не доведено | warning | 5m |
+| sn-alert-unattested-rejects | fraud + ccm_mic_fail + panic_replay (`attested="false"`) increase[1h] > 0 — відхилені кадри непідписаного батча, джерела не доведено | warning | 5m |
 | sn-alert-anchor-stalled | anchor_missed_weeks > 0 (скількох тижневих печаток бракує зараз; 1 з 4 anchor-сигналів ARCH.66) | warning | 1h |
 | sn-alert-ethereum-anchor-stuck-sent | ethereum_anchor_stuck_sent_depth min_over_time[2h] > 0 (:sent не досяг :confirmed; ARCH.66) | warning | 1h |
 | sn-alert-ethereum-anchor-manual-review | ethereum_anchor_manual_review_depth > 0 (seal чекає людської звірки; ARCH.66) | warning | 1h |

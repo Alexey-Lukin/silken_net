@@ -15,7 +15,7 @@ module Api
         org = acting_organization!
 
         # [ARCH.84] Одне читання покриття на обидві гілки формату — і скаляр, і підстава
-        # під ним. `health_score` тепер nullable: `null` = не виміряно, ⊥ виміряний 0.0.
+        # під ним. Ключ відповіді `health_score` буває `null`: не виміряно, ⊥ виміряний 0.0.
         health = org.health_coverage
 
         @summary = {

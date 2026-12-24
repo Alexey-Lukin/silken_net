@@ -63,12 +63,14 @@ module SilkenNet
     )
 
     # [SEC.10] Panic packets rejected as replay (Frame Counter nonce collision).
-    # Сторожовий пес панічного каналу — кожен сплеск тут означає або
-    # legitimate retransmission (LoRa mesh duplicate) або replay-attack.
-    # Grafana alert при різкому стрибку → можливий attacker injection.
+    # Сторожовий пес панічного каналу: відмова в підписаному батчі — replay в ефірі Королеви або дубль того самого кадру,
+    # і лише її читає P0 (`attested` — біля fraud-лічильника вище): ECB не автентифікований, тож непідписаний
+    # перехоплений батч одним перевернутим бітом стає «панікою», яку сторонній повторює скільки завгодно.
     PANIC_REPLAY_REJECTED_TOTAL = REGISTRY.counter(
       :silkennet_panic_replay_rejected_total,
-      docstring: "Panic packets rejected as replay via SEC.10 Frame Counter nonce (Postgres unique-insert, SEC.39)"
+      docstring: "Panic packets rejected as replay via SEC.10 Frame Counter nonce (Postgres unique-insert, SEC.39); " \
+                 "attested=true means the batch carried a valid Queen signature",
+      labels: [ :attested ]
     )
 
     # [FW.2] AES-128-CCM packet decrypted and MIC verified successfully.
@@ -160,8 +162,9 @@ module SilkenNet
                  "attested=true means the batch carried a valid Queen signature",
       labels: [ :attested ]
     )
-    # Мітку читають правила, тож обидві серії стоять із нуля від старту процесу (чому — біля COAP_PACKETS_RECEIVED_TOTAL).
-    [ TELEMETRY_FRAUD_DETECTED_TOTAL, TELEMETRY_CCM_MIC_FAIL_TOTAL ].each do |counter|
+    # Мітку читають правила, тож обидві серії кожного лічильника стоять із нуля від старту процесу (чому — біля
+    # COAP_PACKETS_RECEIVED_TOTAL).
+    [ TELEMETRY_FRAUD_DETECTED_TOTAL, TELEMETRY_CCM_MIC_FAIL_TOTAL, PANIC_REPLAY_REJECTED_TOTAL ].each do |counter|
       [ true, false ].each { |attested| counter.init_label_set({ attested: attested }) }
     end
 

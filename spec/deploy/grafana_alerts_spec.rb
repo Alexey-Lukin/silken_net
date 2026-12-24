@@ -427,7 +427,8 @@ end
     # Те саме для пари «P0 ⊥ warning» над відхиленими кадрами: котрий із рядів котре правило читає, судить
     # `unpack_telemetry_worker_attest_spec` справжнім батчем.
     it "sees the very first rejected frame, whether the batch was signed or not" do
-      counters = [ fresh_metrics::TELEMETRY_FRAUD_DETECTED_TOTAL, fresh_metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL ]
+      counters = [ fresh_metrics::TELEMETRY_FRAUD_DETECTED_TOTAL, fresh_metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL,
+                   fresh_metrics::PANIC_REPLAY_REJECTED_TOTAL ]
 
       expect(counters.map(&:values)).to all(eq({ attested: "true" } => 0.0, { attested: "false" } => 0.0))
     end

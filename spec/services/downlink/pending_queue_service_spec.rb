@@ -631,6 +631,115 @@ RSpec.describe Downlink::PendingQueueService do
     end
   end
 
+  # 🔴 [FW.68] Кампанія живе лише в RAM Королеви, а дерева збирають її тижнями: мовчання сервера після ребуту посеред
+  # роздачі лишило б на старому контракті всіх, хто ще не зібрав. Кампанію видає справжній диспетчер, ребут приносить
+  # пульс, як у тракті, а кожен poll, як у демона, читає рядок шлюзу наново.
+  describe "Королева ребутнулась посеред роздачі" do
+    let(:firmware) { create(:bio_contract_firmware, bytecode_payload: "AB" * 64) }
+
+    before { pulse(uptime: 5000, ago: 1.hour) } # живе давно; ера — звідси ж, без пульсу диспетчер відмовить
+
+    def pulse(uptime:, ago: 0.seconds, flags: 0)
+      GatewayTelemetryWorker.new.perform(gateway.uid, { "uptime_min" => uptime, "cifo_fill" => 0, "flags" => flags },
+                                         ago.ago.utc.iso8601(6))
+    end
+
+    def dispatch!(version)
+      Ota::DeploymentDispatcherService.call(firmware: version, organization: organization,
+                                            actor: create(:user, organization: organization))
+    end
+
+    def says(fw) = decrypt_inner(described_class.poll_reply(gateway: Gateway.find(gateway.id), query: { "fw" => fw.to_s }))
+
+    def deliver!(version)
+      dispatch!(version)
+      says(version.id)
+      expect(gateway.reload).to have_attributes(pending_firmware_id: nil, firmware_version: version.version)
+    end
+
+    it "після доставки й ребуту знову дістає hint тієї самої кампанії, а chunk-сервер — її пакунки" do
+      deliver!(firmware)
+      pulse(uptime: 0)
+
+      expect(says(0).unpack("CN")).to eq([ 0x9F, firmware.id ])
+      chunk = described_class.ota_chunk_reply(gateway: Gateway.find(gateway.id), query: { "v" => firmware.id.to_s, "ch" => "0" })
+      expect(decrypt_inner(chunk).getbyte(0)).to eq(0x99)
+    end
+
+    it "зібрала вдруге — кампанія знову закрита" do
+      deliver!(firmware)
+      pulse(uptime: 0)
+      says(0)
+      expect(gateway.reload).to have_attributes(pending_firmware_id: firmware.id, state: "updating", firmware_version: nil)
+
+      says(firmware.id)
+      expect(gateway.reload).to have_attributes(pending_firmware_id: nil, state: "idle", firmware_version: firmware.version)
+    end
+
+    # `fw=0` каже й повтор перехопленого poll-а, і Королева, чий ключ підпису після перешивки розійшовся з реєстром:
+    # поллити вона може, а пульсу від неї немає — її останній лишився від минулого життя.
+    it "сам `fw=0`, без пульсу нового життя, доставленої кампанії не відкриває" do
+      deliver!(firmware)
+      pulse(uptime: 5060)
+
+      expect { says(0) }.not_to(change { gateway.reload.attributes.except("last_poll_at") })
+    end
+
+    it "Королеві, що кампанії не несла, нічого не починає" do
+      cluster.update_column(:ota_version_hiwater, firmware.id) # канарка дісталась сусідці
+      pulse(uptime: 0)
+
+      expect(says(0).bytes).to all(eq(0))
+      expect(gateway.reload.pending_firmware_id).to be_nil
+    end
+
+    it "старішої за чинну в кластері не повертає" do
+      deliver!(firmware)
+      cluster.update_column(:ota_version_hiwater, create(:bio_contract_firmware).id)
+      pulse(uptime: 0)
+
+      expect(says(0).bytes).to all(eq(0))
+    end
+
+    # Тривога сторожа каже людині «кампанію знято, цієї версії не повторити» — і машина не сміє цього скасувати. Королева
+    # тут по повернену кампанію так і не прийшла: вік їй лічить якір, поставлений поверненням.
+    it "кампанії, яку зняв сторож ARCH.59, наступний ребут не повертає" do
+      deliver!(firmware)
+      pulse(uptime: 0)
+
+      travel(GatewayStalenessSweepWorker::OTA_STUCK_MARGIN + 1.minute) do
+        GatewayStalenessSweepWorker.new.perform
+        expect(EwsAlert.where(message_key: "queen_ota_stuck").count).to eq(1)
+        pulse(uptime: 0)
+
+        expect(says(0).bytes).to all(eq(0))
+        expect(gateway.reload.pending_firmware_id).to be_nil
+      end
+    end
+
+    # ⚖️ [FW.66 S4 (б)] «Жодного OTA в кластер посеред cutover'а»: перешивка Королеви під іншу еру — теж ребут. Запізнілий
+    # пульс попереднього життя, оброблений після нового, ери їй не вертає.
+    it "контракту чужої ери не повертає, хоч у якому порядку оброблено пульси" do
+      deliver!(firmware)
+      pulse(uptime: 0, flags: GatewayTelemetryLog::HFLAG_CCM_ERA)
+      expect(gateway.reload.pending_firmware_id).to be_nil
+
+      pulse(uptime: 0, ago: 30.minutes)
+      expect(gateway.reload.pending_firmware_id).to be_nil
+    end
+
+    # Диспетчер — інший процес: наказ, що ліг між читанням рядка й записом, старшою кампанією не перетирається.
+    it "не перетирає новішої кампанії, яку диспетчер поклав тієї ж миті" do
+      deliver!(firmware)
+      already_read = Gateway.find(gateway.id).tap(&:cluster)
+      dispatch!(newer = create(:bio_contract_firmware, bytecode_payload: "CD" * 64))
+
+      described_class.recall_delivered_firmware!(already_read)
+
+      expect(gateway.reload.pending_firmware_id).to eq(newer.id)
+    end
+  end
+
   # [FW.60 case 4, тріаж `04_06 §B.4` 2026-09-09] `gateways.pending_firmware_id` — голий
   # bigint без FK (structure.sql). Виміряно: `app/`+`lib/` не мають ЖОДНОГО
   # `destroy`/`delete`/`delete_all` на BioContractFirmware, а `resources

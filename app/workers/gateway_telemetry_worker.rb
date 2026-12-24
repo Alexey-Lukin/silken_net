@@ -89,6 +89,9 @@ class GatewayTelemetryWorker
       # Напруги пульс v2 не несе (нема ADC) — latest_voltage_mv лишається nil до залізного тракту.
       gateway.heard!(new_ip: stats[:ip_address], at: received_at)
 
+      # [FW.68] Ребут стер із RAM Королеви контракт, який її дерева ще збирають.
+      Downlink::PendingQueueService.recall_delivered_firmware!(gateway) if log.booted_since?(previous)
+
       # 3. АНАЛІЗ (The Diagnostic Lens)
       check_system_health(gateway, log, previous)
     end
