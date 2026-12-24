@@ -560,7 +560,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 27 | GET | `/trees/:id/chronicle` | `trees#chronicle` | 🔑 Auth | Цифровий життєпис дерева (HTML Turbo Frame / JSON) |
 | 28 | GET | `/trees/:id/telemetry` | `telemetry#tree_history` | 🔑 Auth | Телеметрія дерева |
 | **🧬 Біологічні Константи** | | | | | |
-| 29 | GET | `/tree_families` | `tree_families#index` | 👑 Admin | Список порід дерев |
+| 29 | GET | `/tree_families` | `tree_families#index` | 👑 Admin | Список порід дерев. Довідник спільний, `trees_count` — ні: живі дерева породи в організації запиту; усю платформу лічить лише super_admin поза контекстом |
 | 30 | GET | `/tree_families/:id` | `tree_families#show` | 👑 Admin | Деталі породи |
 | 31 | GET | `/tree_families/new` | `tree_families#new` | 👑👑 SuperAdmin | Форма нової породи |
 | 32 | POST | `/tree_families` | `tree_families#create` | 👑👑 SuperAdmin | Створити породу |

@@ -7,13 +7,13 @@ require "rails_helper"
 # а блоб і ключ, якого не друкує жодна сторінка, ВІДСУТНІ — поодинці кожна зелена при зламаній парі.
 RSpec.describe TreeFamilyBlueprint, type: :model do
   let(:family) do
-    build(:tree_family, id: 11, name: "Scots Pine", scientific_name: "Pinus sylvestris", trees_count: 4,
+    build(:tree_family, id: 11, name: "Scots Pine", scientific_name: "Pinus sylvestris", trees_count: 9,
                         biological_properties: { "bark_thickness" => 12, "foliage_density" => 0.6,
                                                  "fire_resistance_rating" => 55, "sap_flow_index" => 0.3 })
   end
 
   describe ":index view" do
-    subject(:parsed) { JSON.parse(described_class.render(family, view: :index)) }
+    subject(:parsed) { JSON.parse(described_class.render(family, view: :index, populations: { 11 => 4 })) }
 
     it "carries exactly what the index page prints" do
       expect(parsed).to eq("id" => 11, "name" => "Scots Pine",

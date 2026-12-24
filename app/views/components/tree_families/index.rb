@@ -8,8 +8,10 @@ module TreeFamilies
     # `authorize_super_admin!, only:` — тобто гард сидить ГЛИБШЕ за саму сторінку, і
     # доти обидві кнопки бачив admin, дістаючи на клік сирий JSON-блоб 403.
     # Дефолт `nil` fail-CLOSED, як і в `Navigation::Sidebar` (04_04 §6.4).
-    def initialize(families:, pagy:, current_user: nil)
+    # @param populations [Hash{Integer => Integer}] живі дерева породи в лісі глядача, за id породи
+    def initialize(families:, populations:, pagy:, current_user: nil)
       @families = families
+      @populations = populations
       @pagy = pagy
       @current_user = current_user
     end
@@ -66,7 +68,7 @@ module TreeFamilies
             span(class: "text-mini italic text-gaia-text-muted") { family.scientific_name }
           end
         end
-        td(class: "p-4 text-gaia-text-subtle") { t(".soldiers_count", count: family.trees_count) }
+        td(class: "p-4 text-gaia-text-subtle") { t(".soldiers_count", count: @populations.fetch(family.id, 0)) }
         td(class: "p-4 text-right space-x-4") do
           a(href: tree_family_path(family), class: "text-gaia-text-muted hover:text-gaia-text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong") do
             plain t(".audit")

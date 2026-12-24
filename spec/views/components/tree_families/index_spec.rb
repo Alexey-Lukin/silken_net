@@ -6,12 +6,16 @@ require "rails_helper"
 RSpec.describe TreeFamilies::Index do
   # [TEST.12] Реальний незбережений TreeFamily: `model_name`/`to_key`/`to_param`
   # справжні (рукописні дозволяли `dom_id` розійтися з рендереним).
-  def mock_family(id: 1, name: "Oak", scientific_name: "Quercus robur", trees_count: 120)
-    TreeFamily.new(id: id, name: name, scientific_name: scientific_name, trees_count: trees_count)
+  def mock_family(id: 1, name: "Oak", scientific_name: "Quercus robur")
+    TreeFamily.new(id: id, name: name, scientific_name: scientific_name)
+  end
+
+  def render_component(populations: { 1 => 120, 2 => 55 }, **options)
+    super
   end
 
   let(:family)   { mock_family }
-  let(:families) { [ family, mock_family(id: 2, name: "Pine", scientific_name: "Pinus sylvestris", trees_count: 55) ] }
+  let(:families) { [ family, mock_family(id: 2, name: "Pine", scientific_name: "Pinus sylvestris") ] }
 
   # [UI.6] «Define DNA»/«Edit» ведуть в екшени під `authorize_super_admin!, only:`,
   # тож дефолтний актор цих прикладів — super_admin: вони пінять ПОВНОТУ сторінки.
