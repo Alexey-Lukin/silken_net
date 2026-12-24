@@ -874,7 +874,32 @@ TEST(test_flush_trigger_pauses_after_failures) {
     /* таймер паузи не чекає — і на 10-хв каденсі, коротшому за неї (FW.64) */
     ASSERT_TRUE(Flush_Due(1, 7, hour + 1u, hour));
     ASSERT_TRUE(Flush_Due(1, 7, 600001u, 600000u));
-    ASSERT_FALSE(Flush_Due((uint8_t)(full - 1), 1, 16u * 60000u, hour)); /* пауза — не тригер */
+}
+
+TEST(test_flush_failure_retries_on_the_pause_not_on_the_hour) {
+    /* Рідкий кластер (кеш до тригера не доростає) і навіть порожній кеш — пульс: невдалий флаш
+     * повторюється за паузою, а не за годину. Година чекання зверху давала з ОДНІЄЇ діри LTE
+     * дві години тиші — довше за вікно живості на сервері. */
+    const uint32_t hour = 3600000u;
+    static const uint8_t counts[] = { 0, 5, CACHE_MAX_ENTRIES - FLUSH_HEADROOM - 1u };
+    for (unsigned i = 0; i < sizeof counts; i++) {
+        ASSERT_FALSE(Flush_Due(counts[i], 0, 60000u, hour));      /* доставлено — чекаємо таймера */
+        ASSERT_FALSE(Flush_Due(counts[i], 1, 59999u, hour));
+        ASSERT_TRUE(Flush_Due(counts[i], 1, 60000u, hour));
+        ASSERT_FALSE(Flush_Due(counts[i], 9, 16u * 60000u - 1u, hour));
+        ASSERT_TRUE(Flush_Due(counts[i], 9, 16u * 60000u, hour));
+    }
+}
+
+TEST(test_flush_first_after_boot_waits_only_the_jitter) {
+    /* На старті main.c ставить кінець «минулого» флашу на інтервал назад (пін — ціль queen). */
+    const uint32_t interval = 3600000u, jitter = 41000u;
+    static const uint32_t boot[] = { 9000u, 0xFFFFF000u };        /* другий — тік переповниться за секунди */
+    for (unsigned i = 0; i < sizeof boot / sizeof boot[0]; i++) {
+        const uint32_t last_flush = boot[i] - interval;
+        ASSERT_FALSE(Flush_Due(1, 0, (uint32_t)(boot[i] + jitter - last_flush), interval + jitter));
+        ASSERT_TRUE(Flush_Due(1, 0, (uint32_t)(boot[i] + jitter + 1u - last_flush), interval + jitter));
+    }
 }
 
 /* [FW.2] Витіснення пише ту саму довжину й fmt, що й вставка: CCM-голос, що
@@ -2945,6 +2970,8 @@ int main(void)
     RUN(test_cache_uid_zero);
     RUN(test_cifo_count_tracks_inserts_through_flush);
     RUN(test_flush_trigger_pauses_after_failures);
+    RUN(test_flush_failure_retries_on_the_pause_not_on_the_hour);
+    RUN(test_flush_first_after_boot_waits_only_the_jitter);
     RUN(test_fw2_ccm_evict_writes_full_tail_and_fmt);
     RUN(test_cifo_spill_hook_sees_victim_before_overwrite);
 

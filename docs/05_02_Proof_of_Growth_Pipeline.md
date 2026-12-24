@@ -189,9 +189,10 @@ end
 #### CoAP Batch Flush
 
 ```
-Інтервал: FLUSH_INTERVAL_MS = 3_600_000 (1 година) + jitter 0–60 с
-Примусовий: cache_count >= CACHE_MAX_ENTRIES - FLUSH_HEADROOM (5 вільних слотів);
-            після невдалого флашу — з паузою 1…16 хв (03_02 §2)
+Інтервал: FLUSH_INTERVAL_MS = 3_600_000 (1 година) + jitter 0–60 с;
+          перший після старту — лише jitter
+Примусовий: cache_count >= CACHE_MAX_ENTRIES - FLUSH_HEADROOM (5 вільних слотів)
+Повтор недоставленого: через 1…16 хв, за будь-якого наповнення (03_02 §2)
 
 Binary batch format: [DID:4][RSSI:1][Payload:16] × N entries
 Транспорт: CoAP PUT /telemetry/batch/<QUEEN_UID>
