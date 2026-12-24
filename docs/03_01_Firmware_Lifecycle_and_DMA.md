@@ -1283,37 +1283,9 @@ firmware/test/
 
 > ⚠️ **Стеля:** мок — наше прочитання RM0461, тож кремнію він не атестує — це робить самотест на платі (RUNBOOK 2.1).
 
-**HRNG Mock — завжди повертає 42:**
-
-```c
-static inline int HAL_RNG_GenerateRandomNumber(RNG_HandleTypeDef *h, uint32_t *v) {
-    (void)h; *v = 42; return HAL_OK;
-}
-```
-
-> ⚠️ **Наслідок:** випадковості мок не судить, відмови HRNG — теж. Запасний IV батча й nonce poll-у виводить справжній `coap_fallback_iv` (`test_encryption.c`), а його виклики в `main.c` Королеви тримають піни цілі `queen`.
-
-**ADC Mock — завжди повертає 3000:**
-
-```c
-static inline uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef *h) { (void)h; return 3000; }
-```
+**HRNG — без мока:** випадковості хост не судить. На відмову HRNG запасний IV батча й nonce poll-у виводить `coap_fallback_iv`: саму деривацію судить `test_encryption.c`, а її виклики в `main.c` Королеви тримають піни цілі `queen`.
 
 **Температура — без мока:** формулу датчика хост ганяє справжню — `Adc_Temp_C` у `firmware/common/adc_convert.h`, з VDDA параметром; golden-вектори виведено з фізики датчика, а не з формули (`test_soldier_logic`). ⛔ Мок `__LL_ADC_CALC_TEMPERATURE` не повертати: він ігнорував опорну напругу, тож тест на ньому довів би мок, а не формулу кадру (`main.c` хост не компілює — скіл `firmware` #19).
-
-**RadioDriver_t — struct з function pointers:**
-
-```c
-static RadioDriver_t Radio = {
-    .Init = radio_init_stub,         // no-op
-    .SetChannel = radio_set_channel_stub, // no-op
-    .Send = radio_send_stub,         // no-op (не записує payload нікуди)
-    .Rx = radio_rx_stub,             // no-op
-    .Sleep = radio_sleep_stub        // no-op
-};
-```
-
-> Цей підхід дозволяє компілювати `Radio.Send()` та `Radio.Rx()` без реального LoRa driver.
 
 ### 12.3 Makefile Деталі
 
