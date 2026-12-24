@@ -4672,6 +4672,101 @@ def test_dendrometer_sensor_table_documents_follow_the_cache():
     assert rch["rows"]["TMAG5273A1"]["pairs"]["x_y"]["reach_3mm"] == "tolerance"
 
 
+# ── the same leg, 2026-12-24: the verdicts of (2c)–(2h) on both forms of the field (114 `second_readings`) ⟷ SUMMARY's (2j)
+# paragraph and the markers beside the sentences the stronger form turns.
+def _second_readings114(d: dict) -> tuple[str, list]:
+    """SUMMARY's (2j) paragraph and its markers, built from the cache. Every set and direction is asserted first, so a re-run
+    that turns one reds with the reason; a thickness is rounded UP and a gap DOWN, the side that keeps «holds» true."""
+    half, sq = (d["second_readings"]["verdicts"][f] for f in ("sinusoidal_half", "square_wave_2_over_pi"))
+    kinds, p3, ts = ("kind", "adverse"), f"{_P3} x_y", ("1", "2", "3", "5", "10")
+    form = d["sensor_session_block_scale"]["prefactors"]
+    ratio = form["square_wave_2_over_pi"] / form["sinusoidal_half"]
+    lo_gap = lambda key: d[_RCH]["rows"][key.split()[0]]["pairs"][key.split()[1]]["min_gap_mm"][0]  # noqa: E731
+    blocks = d["second_readings"]["session_blocks_field"]
+    on, exact = blocks["on_each_form_mT"], blocks["exact_mT"]
+    assert abs(exact / on["square_wave_2_over_pi"] - 1) < 0.01 < abs(exact / on["sinusoidal_half"] - 1), "the session's blocks no longer sit on the square-wave form"
+    # what stands on both
+    main = {f"TMAG3001A1 x_y {c}:offset_{o}:mismatch_raw" for c in kinds for o in ("best_fit", "ti_total_drift")}
+    for v in (half, sq):
+        assert main <= {*v["linearity_best_fit_ours_holds_3mm_REFeB_with_unwrap_floor"], *v["linearity_ti_holds_3mm_REFeB_with_unwrap_floor"]}, \
+            "the dendrometer's main line no longer holds 3 mm on both forms of the field — not a rewrite: ⚖️ 01_03 §4 (в) (е) goes back to the founder"
+        assert not any(v["holds"][f"t{t}:g4"][c] for t in ts for c in kinds)
+        held = v["sensor_table_t_min_mm_where_held"]
+        assert held and all(k.startswith(p3) and k.endswith(":g3") for k in held)
+        assert list(v["sensor_table_gap_mm_at_t10_REFeB_with_unwrap_floor"]) == [p3]
+        ang = v["angle_holds_REFeB_with_unwrap_floor"]
+        assert not v["screen_rows_holding"] and not ang["3mm"] and not any(h.startswith(_TLE) for by in ang.values() for h in by)
+    # «does not hold» that falls
+    lim, lim0 = sq["thickness_limit_mm_at_realistic_gap"], half["thickness_limit_mm_at_realistic_gap"]
+    assert all(lim0["RECo5"][c] is None and not half["holds"]["t2:g3"][c] and set(sq["holds"]["t2:g3"][c]) == {"REFeB_sintered", "RE2Co17"} for c in kinds)
+    gaps = sq["sensor_table_gap_mm_at_t10_REFeB"]
+    ti = max((g["adverse"], key) for key, g in gaps.items() if not key.startswith(_P3))
+    wall = json.loads((REPO / "tools/cad/cem/radome.json").read_text())["wall_thickness_mm"]
+    assert ti[1] == "TMAG3001A1 x_y" and max(g["adverse"] for k, g in half["sensor_table_gap_mm_at_t10_REFeB"].items() if not k.startswith(_P3)) < wall < ti[0]
+    assert all(max(g.values()) < lo_gap(key) for key, g in gaps.items() if not key.startswith(_P3)), "a TI row now holds a gap its package reaches on the stronger form"
+    fe = [sq["ferrite_gap_limit_mm_at_max_drift"][f"t{t}"] for t in ts]
+    assert half["ferrite_gap_limit_mm_at_max_drift"]["t10"] < wall <= fe[-1] < wall + 0.01 and fe[-2] < wall
+    p3_t = {f: [_ceil(sq["sensor_table_t_min_mm_where_held"][f"{p3} {f}:{c}:g3"]) for c in kinds] for f in ("REFeB_sintered", "RE2Co17")}
+    edge, tilt = sq["sensor_table_gap_mm_at_t10_REFeB_band_at_the_edge"][p3], sq["end_on_tilt_margin_mm_REFeB"][p3]
+    assert half["no_reachable_gap_even_at_t10"] == [p3] and not sq["no_reachable_gap_even_at_t10"] and sq["end_on_tilt_helps"] == [p3]
+    p3_lo, p3_hi = d[_RCH]["rows"][_P3]["pairs"]["x_y"]["min_gap_mm"]
+    assert p3_lo < min(gaps[p3].values()) and max(gaps[p3].values()) < p3_hi and max(edge.values()) < 3.0 and min(tilt.values()) > 0
+    # «holds» that falls: a (2c) thickness limit on 3 mm sits ON the period cap, i.e. it fills the range at the coldest hour on ½·B_r
+    base = d[_ST]["rows"][d["inputs"]["base_sensor"]]["pairs"]["x_y"]
+    assert all(base["cells"][f"{f}:{c}:g3"]["offset_only"]["p_mm"] == pytest.approx(base["caps_mm"][f"{f}:{c}"]["offset_only"], rel=1e-9)
+               for f in ("REFeB_sintered", "RE2Co17") for c in kinds)
+    # … and which families the unwrap floor leaves on the wall
+    left = lambda v, f: [t for t in ts if all(f in v["holds_with_unwrap_floor"][f"t{t}:g2"][c] for c in kinds)]  # noqa: E731
+    assert [left(half, f) for f in _ST_FAMS] == [["1", "2", "3"], [*ts], ["2", "3", "5", "10"]]
+    assert all(set(v["holds_with_unwrap_floor"][f"t{t}:g2"]["kind"]) == set(v["holds_with_unwrap_floor"][f"t{t}:g2"]["adverse"]) for v in (half, sq) for t in ts)
+    n = {k: (len(half[k]), len(sq[k])) for k in ("linearity_holds_3mm_REFeB", "linearity_ti_holds_3mm_REFeB")}
+    own = [len(v["angle_holds_REFeB_with_unwrap_floor"]["own_min_gap"]) for v in (half, sq)]
+    joined = set(sq["angle_holds_REFeB_with_unwrap_floor"]["own_min_gap"]) - set(half["angle_holds_REFeB_with_unwrap_floor"]["own_min_gap"])
+    assert all(b == a + 1 for a, b in (*n.values(), own)) and joined == {f"{_TMAG} adverse:size_limit:spread_band_ends"}
+    pair = lambda x, y: f"**{x:.2f} ⊥ {y:.2f} mm**"  # noqa: E731
+    th = {f: pair(*(_ceil(lim[f][c]) for c in kinds)) for f in _ST_FAMS}
+    para = (
+        f"**The same verdicts on a square-wave field (2026-12-24, `second_readings`, [`00_07`](../../../00_07_Action_Plan_Tracker.md) HW.54).** (2j) "
+        f"The paragraphs above on the scale, all but the session's, take its field at ½·B_r, a sinusoidal magnetisation. Alternating blocks "
+        f"magnetised through their thickness give (2/π)·B_r, ×{ratio:.2f} of it — every remanence printed above as needed falls to ×{1 / ratio:.3f}. "
+        f"The session's blocks sit on that second form: their exact field at {blocks['gap_mm']:g} mm is {exact:.1f} mT (`10_dendro_cal.py`), where the two "
+        f"give {on['sinusoidal_half']:.1f} and {on['square_wave_2_over_pi']:.1f}; what a multipole tape gives is not read. So a verdict stands only where both "
+        f"forms give it, and the same functions and controls, run on the stronger one, sort them in three. **Stand on both:** the main line — the TMAG3001A1's X–Y holds 3 mm with its mismatch left raw and the unwrap floor in, on "
+        f"both readings of the offset — and these refusals: by (2c)'s bounds no family holds 4 mm at either thermal corner; with the mismatch term "
+        f"no TI row holds 3 mm, no row at all 4 mm, and with the unwrap floor no TI row even 0.2 mm; no screen row holds 3 or 4 mm; no angle sensor "
+        f"reaches 3 mm, and the TLE5501 holds nowhere. **«Does not hold» that falls:** by (2c)'s bounds RECo₅ holds 3 mm too, from {th['RECo5']} "
+        f"(kind ⊥ adverse), REFeB from {th['REFeB_sintered']} and RE₂Co₁₇ from {th['RE2Co17']}, so the t 2 mm scale on 3 mm holds with both; the best "
+        f"TI row of the sensor table holds **{_floor(ti[0]):.2f} mm** at t 10 mm (TMAG3001A1, X–Y) — past the wall's {wall:g} mm, under the "
+        f"{_floor2(lo_gap(ti[1])):.2f} its package needs; ferrite at the maximum drift holds up to {_floor(fe[0]):.2f}–{_floor(fe[-1]):.2f} mm, at t 10 mm just the "
+        f"wall; and the TLE493D-P3B6's X–Y holds 3 mm from {pair(*p3_t['REFeB_sintered'])} on REFeB and {pair(*p3_t['RE2Co17'])} on RE₂Co₁₇, and at "
+        f"t 10 mm up to **{_floor(gaps[p3]['kind']):.2f} ⊥ {_floor(gaps[p3]['adverse']):.2f} mm** — inside the {_floor2(p3_lo):.2f}–{p3_hi:.2f} mm its package needs edge-on, clear of the "
+        f"end-on corner by {_floor2(min(tilt.values())):.2f} mm at least. That is a gap on paper: on a scale 10 mm thick, on the linear reading of Infineon's band "
+        f"(reached at the window's edge it holds {_floor(edge['kind']):.2f} ⊥ {_floor(edge['adverse']):.2f} mm), with nothing left for a board or a holder. **«Holds» that falls:** on the "
+        f"wall's own 2 mm the cross-season unwrap floor leaves REFeB only at t {' · '.join(left(sq, 'REFeB_sintered'))} mm, RE₂Co₁₇ at t {' · '.join(left(sq, 'RE2Co17'))} and RECo₅ at "
+        f"t {' · '.join(left(sq, 'RECo5'))} — on ½·B_r it took out REFeB alone, at t 5 and 10; and a scale built exactly to a thickness (2c) prints for 3 mm would put "
+        f"×{ratio:.2f} the range on the sensor at the coldest hour. So a scale is chosen between the two forms, never off one, and its own amplitude at "
+        f"+25 °C decides. The linear compensation's counts ({n['linearity_holds_3mm_REFeB'][1]} of {d[_LIN]['cells_total']} · {n['linearity_ti_holds_3mm_REFeB'][1]} of "
+        f"{_lin_ti(d)['cells_total']}) and the angle rows' ({own[1]} of {d[_ANG]['cells_total']}, the TMAG6180 at the adverse corner too) each gain one cell.")
+    here = "«The same verdicts on a square-wave field» below"
+    marks = [
+        f"there (isothermal ⊥ kind ⊥ adverse). [⊕ 2026-12-24: on ½·B_r — a square-wave field brings RECo₅ and the t 2 mm scale back on 3 mm; {here}.]",
+        f"under the radome's own 2.0 mm wall [⊕ 2026-12-24: on a square-wave field past the wall, still under every TI package's reach — {here}]",
+        f"at least [⊕ 2026-12-24: on ½·B_r; on a square-wave field it holds up to {_floor(gaps[p3]['kind']):.2f} mm, inside the package's interval — {here}]"]
+    return para, marks
+
+
+def test_dendrometer_verdicts_carry_both_forms_of_the_field():
+    """SUMMARY's (2j) paragraph is what `_second_readings114` builds from the cache, and each sentence the stronger form turns
+    carries its marker. CAN catch: a re-run that moves a figure or a membership while the prose stays · a verdict of (2c), (2d)
+    or (2h) losing its condition. CANNOT catch: the 01_03 §4 mirrors of those sentences — a dated ⊕ there is the founder's
+    file's, pinned nowhere until it lands."""
+    para, marks = _second_readings114(json.loads((CACHE / DEN).read_text()))
+    text = (REPO / SUMMARY).read_text()
+    assert para in text, f"SUMMARY's (2j) paragraph is not what the cache builds:\n{para}"
+    for mark in marks:
+        assert mark in text, f"a sentence the square-wave field turns lost its condition:\n{mark}"
+
+
 # ── HW.54 Р3(б)(4) the stem-face cover rules rehearsed before the logger (117, 2026-11-10) ⟷ SUMMARY §«Can the Stem-Face
 # Cover Rules Judge a Winter at All?», the sheet's §6 marker and 00_07 HW.54. Shares are cached at 4 decimals and printed in
 # per cent at 2 (or 1), pinned EXACTLY; the draft rewrite is a rejected reading, so no sheet rule mirrors it.

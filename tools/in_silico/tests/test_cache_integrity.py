@@ -4,6 +4,7 @@ Verify integrity of committed in-silico cache files.
 
 Runs without conda env — uses only stdlib + json. Safe for CI.
 """
+import functools
 import itertools
 import json
 import math
@@ -3571,6 +3572,34 @@ def _den_base(d):
             "sens_mismatch_drift": {p: r["mismatch"][p]["hot"][0] for p in ("x_y", "x_z")}}
 
 
+def _den_factors(d, fam, corner):
+    """The weakest unit's B_r where each branch binds, over B_r at its reference: the hot branch at the hottest hour, the
+    cold one at 25 °C, where its band's field is weakest."""
+    mt = d["scale_magnet_temperature"]
+    c, inp = mt["corners"][corner], mt["inputs"]
+    if c is None:
+        return {"hot": 1.0, "cold": 1.0}
+    a = inp["coefficients_per_K_kind_adverse"][fam][c["coefficient_end"]]
+    return {"hot": 1 + a * (inp["t_hot_C"][c["hot"]] - c["t_ref_need_C"]),
+            "cold": 1 + a * (d["sensor_table"]["branch_binds_at_C"]["cold"] - c["t_ref_need_C"])}
+
+
+def _den_lane(d, row, pair, with_mismatch=True):
+    """The pair's guaranteed offset and mismatch drift per kelvin, per branch, off the row's raw datasheet fields."""
+    b = "x" if pair == "x_y" else "z"
+    sp = row.get("branch_span_K", d["inputs"]["branch_span_K"])   # a band that ends short of +125 °C spreads over its own span
+    dbp, eps = {}, {}
+    for br in ("cold", "hot"):
+        if row["offset_basis"] == "per_K":
+            oa, ob = row["offset_T_per_K"]["x"][br][1], row["offset_T_per_K"][b][br][1]
+        else:
+            oa, ob = row["offset_T_total"]["x"][br][1] / sp[br], row["offset_T_total"][b][br][1] / sp[br]
+        dbp[br] = math.hypot(oa, ob)
+        m = row["mismatch"][pair][br][1] if row["mismatch"][pair][br][1] is not None else row["mismatch"][pair][br][0]
+        eps[br] = (m if row["mismatch_basis"] == "per_K" else m / sp[br]) if with_mismatch else 0.0
+    return dbp, eps
+
+
 def test_dendrometer_budget_is_self_consistent():
     """114 (HW.54 Р3(в)) — the cache's derived fields against the fields they derive from, so a hand edit or a partial
     re-run cannot leave a doc pin agreeing with one half of the record.
@@ -3787,36 +3816,12 @@ def test_dendrometer_sensor_table_holds_the_sum_rule():
     whether a minimum over the period was missed (the script's control 10 holds it against a brute force), or the
     idealised field form.
     """
-    import math
     d = json.loads((CACHE / "mechanical/dendrometer_support_budget.json").read_text())
     mt, st, sensors = d["scale_magnet_temperature"], d["sensor_table"], d["inputs"]["sensors"]
-    inp, span = mt["inputs"], d["inputs"]["branch_span_K"]
     target = d["inputs"]["frame_sensitivity_um_per_K"] * 1e-3
-    maxima = inp["family_maxima_T"]
+    maxima = mt["inputs"]["family_maxima_T"]
     assert st["branch_binds_at_C"]["cold"] == 25.0
-
-    def factors(fam, corner):
-        c = mt["corners"][corner]
-        if c is None:
-            return {"hot": 1.0, "cold": 1.0}
-        a = inp["coefficients_per_K_kind_adverse"][fam][c["coefficient_end"]]
-        # each branch where its band's field is weakest: the hot one at the hottest hour, the cold one at 25 °C
-        return {"hot": 1 + a * (inp["t_hot_C"][c["hot"]] - c["t_ref_need_C"]),
-                "cold": 1 + a * (st["branch_binds_at_C"]["cold"] - c["t_ref_need_C"])}
-
-    def lane(row, pair, with_mismatch=True):
-        b = "x" if pair == "x_y" else "z"
-        sp = row.get("branch_span_K", span)   # a row whose band ends short of +125 °C spreads its totals over its own span
-        dbp, eps = {}, {}
-        for br in ("cold", "hot"):
-            if row["offset_basis"] == "per_K":
-                oa, ob = row["offset_T_per_K"]["x"][br][1], row["offset_T_per_K"][b][br][1]
-            else:
-                oa, ob = row["offset_T_total"]["x"][br][1] / sp[br], row["offset_T_total"][b][br][1] / sp[br]
-            dbp[br] = math.hypot(oa, ob)
-            m = row["mismatch"][pair][br][1] if row["mismatch"][pair][br][1] is not None else row["mismatch"][pair][br][0]
-            eps[br] = (m if row["mismatch_basis"] == "per_K" else m / sp[br]) if with_mismatch else 0.0
-        return dbp, eps
+    factors, lane = functools.partial(_den_factors, d), functools.partial(_den_lane, d)
 
     def need(p, t, g, ln, f):
         dbp, eps = ln
@@ -4110,6 +4115,72 @@ def test_dendrometer_package_reach_is_recomputed():
     assert sorted(unreach) == rch["held_at_3mm_but_unreachable"] and sorted(reach_lin) == rch["linearity_3mm_reachable"]
     assert sorted(reach_ti) == rch["linearity_ti_total_drift_3mm_reachable_on_every_mismatch_reading"]
     assert sorted(reach_ti_floor) == rch["linearity_ti_total_drift_3mm_reachable_on_every_mismatch_reading_with_unwrap_floor"]
+
+
+def test_dendrometer_verdicts_are_read_on_both_forms_of_the_field():
+    """114 (HW.54 Р3(в), (2j)) — what (2c), (2d) and (2h) conclude, recomputed here on the two forms of the field (2i) judges
+    its blocks on (½·B_r ⊥ (2/π)·B_r), off the raw rows by the sum rule and a scan of the period — not by the script's solver.
+
+    CAN catch: a verdict stated on one form while the other turns it and the cache does not say so · a second pass that copies
+    the first, or whose prefactor reached one bound and not the other · a lever, a thickness limit or a reach verdict off its
+    own reading. CANNOT catch: which form a real scale has (the session measures its amplitude), a value transcribed wrong.
+    """
+    d = json.loads((CACHE / "mechanical/dendrometer_support_budget.json").read_text())
+    inp, mt, reach = d["inputs"], d["scale_magnet_temperature"], d["sensor_package_reach"]
+    fam_max, target = mt["inputs"]["family_maxima_T"], inp["frame_sensitivity_um_per_K"] * 1e-3
+    forms = d["sensor_session_block_scale"]["prefactors"]
+    p = np.arange(0.5, 60.0, 0.002)
+    k = 2 * np.pi / p
+
+    def over(t, g, row, pair, fam, corner, form, with_mismatch):
+        """The least class remanence over the periods the coldest hour leaves inside the range, less the family's maximum."""
+        c, ti = mt["corners"][corner], mt["inputs"]
+        f_cold = 1 + ti["coefficients_per_K_kind_adverse"][fam][c["coefficient_end"]] * (ti["t_cold_C"][c["cold"]] - c["t_ref_cap_C"])
+        f, (dbp, eps) = _den_factors(d, fam, corner), _den_lane(d, row, pair, with_mismatch)
+        left = {e: target - p * eps[e] / (4 * np.pi) for e in dbp}
+        ok = np.minimum(left["cold"], left["hot"]) > 0
+        at_ref = np.max([np.where(ok, p * dbp[e] / (2 * np.pi * np.where(ok, left[e], 1.0) * f[e]), np.inf) for e in dbp], axis=0)
+        need = at_ref / (forms[form] * (1 - np.exp(-k * t)) * np.exp(-k * g))
+        return float(np.min(np.where(at_ref * f_cold <= row["verdict_range_T"], need, np.inf))) - fam_max[fam]
+
+    def root(f, lo, hi):   # the crossing of a monotone f, None where it keeps its sign
+        above = f(lo) > 0
+        if (f(hi) > 0) == above:
+            return None
+        for _ in range(60):
+            mid = 0.5 * (lo + hi)
+            lo, hi = (mid, hi) if (f(mid) > 0) == above else (lo, mid)
+        return 0.5 * (lo + hi)
+
+    def thickness(fam, c, form):   # (2c): the base row, offset and range bounds only, on 3 mm
+        return root(lambda t: over(t, 3.0, inp["sensors"][inp["base_sensor"]], "x_y", fam, c, form, False), 0.05, 1e4)
+
+    def gap(name, pair, c, form):  # (2d): with the mismatch term, a 10 mm REFeB scale
+        return root(lambda g: over(10.0, g, inp["sensors"][name], pair, "REFeB_sintered", c, form, True), 0.2, 12.0)
+
+    thermal, pairs = ("kind", "adverse"), [(n, q) for n in inp["sensors"] for q in ("x_y", "x_z")]
+    thick = {(form, fam, c): thickness(fam, c, form) for form in forms for fam in fam_max for c in thermal}
+    gaps = {(form, n, q, c): gap(n, q, c, form) for form in forms for n, q in pairs for c in thermal}
+    held = [(n, q) for n, q in pairs if reach["rows"][n]["pairs"][q]["sensor_table_holds"]["g3"]]
+    best = {(form, n, q): max(gaps[form, n, q, c] or 0.0 for c in thermal) for form in forms for n, q in held}
+    unreachable = {form: sorted(f"{n} {q}" for n, q in held if best[form, n, q] < reach["rows"][n]["pairs"][q]["min_gap_mm"][0]) for form in forms}
+    half, square = forms
+    assert unreachable[half] == reach["no_reachable_gap_even_at_t10"]
+    turned = [f"{fam} on 3 mm: no thickness → {thick[square, fam, 'adverse']:.2f} mm" for fam in fam_max
+              if thick[half, fam, "adverse"] is None and thick[square, fam, "adverse"] is not None]
+    turned += [f"{x}: no gap its package reaches → holds up to {best[(square, *x.split())]:.2f} mm" for x in unreachable[half] if x not in unreachable[square]]
+    assert not turned or "second_readings" in d, f"the verdicts stand on ½·B_r alone; on (2/π)·B_r they turn and the cache is silent: {turned}"
+    for form, view in d["second_readings"]["verdicts"].items():
+        assert view["no_reachable_gap_even_at_t10"] == unreachable[form], form
+        for fam in fam_max:
+            for c in thermal:
+                want = thick[form, fam, c]
+                got = view["thickness_limit_mm_at_realistic_gap"][fam][c]
+                assert (got is None) == (want is None) and (want is None or got == pytest.approx(want, rel=2e-3)), (form, fam, c)
+        for n, q in pairs:
+            for c in thermal:
+                want, got = gaps[form, n, q, c], view["sensor_table_gap_mm_at_t10_REFeB"][f"{n} {q}"][c]
+                assert (got is None) == (want is None) and (want is None or got == pytest.approx(want, rel=1e-3)), (form, n, q, c)
 
 
 def test_dendrometer_energy_control_stands_on_the_reads_own_buck():

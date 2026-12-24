@@ -5,7 +5,8 @@ artefact per fixation point, the magnetic scale behind the capsule wall (its per
 unwrap margin through winter and outages), a table of sensors judged with their offset AND axis-mismatch drift in one
 verdict, the energy of a read, and how soon the bark passes the capsule along the tilted axis (00_07 HW.54, the leg
 «Р3(в) — дендрометр», its instrument plan of 2026-10-30; the sensor table and the tilt, 2026-11-16; TI's answer on the
-drift-linearity rows, the Infineon row and the screen rows, 2026-11-17; the session's block scale, 2026-12-09).
+drift-linearity rows, the Infineon row and the screen rows, 2026-11-17; the session's block scale, 2026-12-09; the
+verdicts on both forms of the field, 2026-12-24).
 
 WHY. The desk leg of 2026-10-26 (01_03 §4 ⊕, (в)) left the principle standing and named the weakest links: the scale's
 travel and geometry, the support's thermal path with PEEK in it («≈ 5–10× worse than < 0.3 µm/K of commercial frames» —
@@ -179,6 +180,13 @@ MODEL.
     binds on the hot hour nearer 25 °C with the larger coefficient and the colder reference; the bottom on the coldest
     hour). (2d) · (2e) keep the farther-element convention for the range; (2i) alone folds the split in. It answers
     which blocks the session can use and at what gap; the product's gap is not named (00_07 DOC-T.131, «Б2 — подання»).
+(2j) THE VERDICTS ON BOTH FORMS OF THE FIELD (2026-12-24). The tables of (2) and the verdicts (2c)–(2h) write the field at
+    ½·B_r, a sinusoidal magnetisation; alternating blocks magnetised through their thickness give (2/π)·B_r, 27 % more,
+    and (2i) judges its blocks on both. The session's blocks sit on the second (control 16); what
+    a multipole tape gives is not read — the two forms are named readings, not a bracket. So a verdict stands only where
+    both give it, «does not hold» and «holds» alike: a stronger field reaches farther AND leaves the range sooner. Every
+    bound here is linear in prefactor·B_r, so the second pass is `judge` — the same functions, controls (9)–(14) included —
+    on the families' B_r × 4/π (`square_wave_field`); `verdict_view` puts what the prose concludes from each side by side.
 (3) THE ENERGY OF A READ. The read rides the node's existing wake (cadence C): the sensor's wake and measure transitions
     once, then N two-channel samples at its active current, N from the VERDICT lane (the guaranteed drift — a scale
     designed to it puts the stronger field on the sensor; to 2026-11-15 N was the maximum over the typ ⊥ max lanes, kept
@@ -222,7 +230,8 @@ WHAT IT CANNOT SEE.
       sensitivity per ppm/K, the green-wood bracket in the collection is wide) — the anchor term's sign rests on it: the
       gyroid exceeds it by 0.7 ppm/K, the bonded Zone-1 composite by 1.5, the Zone-3 composite by 1.9. The design terms are nulled, not zero: their sign is the
       scale's and the holder's material, still open.
-  (4) The field is an idealisation (finite width, pole-pitch errors, a ferromagnetic neighbour); the magnet is not
+  (4) The field is an idealisation (finite width, pole-pitch errors, a ferromagnetic neighbour) in two forms, and which of
+      them a real scale is nearer to is the session's amplitude to say ((2j) prints both); the magnet is not
       chosen, so (2) gives the remanence a scale NEEDS, not one a product has; the families it is held against are a
       mirror of the canon's desk (specified minima per family, ferrite typical), not a product's datasheet, and «meets»
       says only that some class of the family reaches the need — not its corrosion or whether a scale of that class and
@@ -263,9 +272,8 @@ WHAT IT CANNOT SEE.
       and the TMAG6180 measure the error from a line set symmetric to it — then a common shift of the zero is bounded by
       no reading at all); the members a row does not print (the TLE5501's mismatch and orthogonality drift, the TAS2141's
       offset drift, none of the TMAG6180's guaranteed); the error's dependence on the field inside the row's band (the
-      TMAG6180's row is printed at 30 mT only, and B_r swings about 10 % over the hours); the field form's prefactor (½·B_r;
-      an ideal alternating magnetisation's fundamental is (2/π)·B_r, 27 % stronger — conservative for saturation,
-      optimistic for the field maximum); the die's position where a primary does not print it, and a holder's clearance
+      TMAG6180's row is printed at 30 mT only, and B_r swings about 10 % over the hours); the die's position where a primary
+      does not print it, and a holder's clearance
       (zero taken); a scale turned on edge behind the wall, whose field would lie in the plane of a FLAT package (not
       modelled); a real scale's harmonics; hysteresis under the daily swings' reversals (inside the TLE5501's limit, apart
       elsewhere); the read's energy.
@@ -381,11 +389,16 @@ CONTROLS (each says what it CAN and CANNOT catch).
       and at least one main-line window is open (a flipped branch that empties every window reds). CAN catch
       a bound off its field, a prefactor applied to one side only, a band end swapped; CANNOT a vendor band transcribed
       wrong (the constant cites its page) or the idealised field form.
+ (16) The form of the field: the session's sixteen blocks in the bench script's EXACT field (charged faces, finite length
+      and width — `10_dendro_cal.py`) sit on the square-wave form within 1 %. CAN catch what the controls above say they
+      cannot — a slip in the idealised form itself: its exponent, its (1 − e^{−kt}) or the prefactor; CANNOT what a
+      multipole tape gives, nor the blocks' spread.
 
 Run:  python tools/in_silico/scripts/114_dendrometer_support_budget.py      # a few seconds
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import itertools
 import json
@@ -1137,7 +1150,7 @@ def magnet_temperature(t_hots: dict, colds: dict, rows: dict, unwrap_floor_mm: f
         def f(t_hot):
             a[3] = t_hot
             return need_at_ref(2.0, GAP_REALISTIC_MM, VERDICT_LANE, tuple(a))[0] - MAGNET_FAMILIES_BR_T["REFeB_sintered"][1]
-        return float(brentq(f, -20.0, 150.0, xtol=1e-9))
+        return None if f(150.0) < 0 else float(brentq(f, -20.0, 150.0, xtol=1e-9))   # None: no hour up to 150 °C breaks it
 
     fer_max = MAGNET_FAMILIES_BR_T["ferrite_sintered_typical"][1]
     iso = (0.0, 20.0, 20.0, 20.0, 20.0, 0.0)
@@ -1244,6 +1257,8 @@ def control_temperature(mt: dict, rows: dict, t_hots: dict, colds: dict, z81: di
     for key in fe[lane]["holds_with_unwrap_floor"]:   # the floor never admits a ferrite cell its gap limit refuses
         assert rows[key]["g_mm"] <= fe[lane]["gap_limit_mm"][f"t{rows[key]['t_mm']:g}"], key
     for corner, t_be in mt["hot_hour_C_at_which_t2_on_3mm_REFeB_breaks_even"].items():
+        if t_be is None:
+            continue
         a = list(args("REFeB_sintered", corner))
         a[3] = t_be
         assert abs(need_at_ref(2.0, GAP_REALISTIC_MM, lane, tuple(a))[0] - MAGNET_FAMILIES_BR_T["REFeB_sintered"][1]) < 1e-9
@@ -2122,7 +2137,8 @@ def package_reach(st: dict, lin: dict, wall_mm: float, args) -> dict:
                            for n, r in out.items() for p, e in r["pairs"].items() if n in ("TMAG5273A1", "TMAG5170A1",
                                                                                          "TMAG3001A1", "TLE493D-P3B6_comp"))
                + f"; the sensor table's 3 mm holds that the package cannot reach: {held_unreach or 'none'}"
-               + (f" — edge-on, none of them reaches any gap it holds even on a 10 mm scale ({', '.join(no_gap)}), and "
+               + (f" — edge-on, none of them reaches any gap it holds even on a 10 mm scale with the field at ½·B_r ({', '.join(no_gap)}; on "
+                  "(2/π)·B_r — `second_readings`), and "
                   f"tilted end-on {'some angle helps (' + ', '.join(tilt_helps) + ')' if tilt_helps else 'no angle helps'}; "
                   "a tilt towards the leaded side (the lead form is not dimensioned) and a band reading flatter than "
                   "linear are not excluded" if no_gap else "")
@@ -2523,6 +2539,94 @@ def control_sensor_table(st: dict, args, mt: dict, t_hots: dict, colds: dict) ->
     assert min(t_hots.values()) > BRANCH_SPLIT_C > max(colds.values())
 
 
+# ── (2j) the verdicts on both forms of the field ──
+THERMAL = ("kind", "adverse")
+
+
+@contextlib.contextmanager
+def square_wave_field():
+    """The families' B_r × (2/π)/½ for one pass: every bound of (2c)–(2h) takes the field as prefactor·B_r·geometry, so this
+    IS the square-wave form, read through functions and controls that go on writing ½·B_r."""
+    sinusoidal = dict(MAGNET_FAMILIES_BR_T)
+    ratio = BLOCK_PREFACTORS["square_wave_2_over_pi"] / BLOCK_PREFACTORS["sinusoidal_half"]
+    MAGNET_FAMILIES_BR_T.update({f: (ratio * lo, ratio * hi) for f, (lo, hi) in sinusoidal.items()})
+    try:
+        yield
+    finally:
+        MAGNET_FAMILIES_BR_T.update(sinusoidal)
+
+
+def session_blocks_field() -> dict:
+    """Control 16 — see the docstring's CONTROLS: Y's amplitude over the session's blocks at the design gap, exact ⊥ on each form."""
+    bench = _load("dendro_cal", "../../../firmware/scripts/bench/10_dendro_cal.py")
+    p, t, g = bench.PERIOD_MM, bench.BLOCK[2], bench.GAP_MM
+    assert (p, t, g) == (BLOCK_PERIOD_MM, BLOCK_THICKNESS_MM[0], GAP_REALISTIC_MM), "the bench's blocks are not (2i)'s first cell"
+    exact, forms = bench.abreast(0.0)[1], {k: 1e3 * pf * bench.BR_T * block_geom(p, t, g) for k, pf in BLOCK_PREFACTORS.items()}
+    assert abs(exact / forms["square_wave_2_over_pi"] - 1) < 0.01 < abs(exact / forms["sinusoidal_half"] - 1), (exact, forms)
+    return {"br_T": bench.BR_T, "gap_mm": g, "exact_mT": exact, "on_each_form_mT": forms}
+
+
+def judge(t_hots: dict, colds: dict, rows: dict, floor_mm: float, two_month_mm: float, wall_mm: float, z81: dict, hours: dict) -> dict:
+    """(2c)–(2h) on the form of the field in force, each block held to its controls."""
+    mt = magnet_temperature(t_hots, colds, rows, floor_mm, two_month_mm)
+    control_temperature(mt, rows, t_hots, colds, z81, hours)
+    args = mt.pop("_args")
+    st = sensor_table(args, t_hots, colds, floor_mm)
+    control_sensor_table(st, args, mt, t_hots, colds)
+    lin = linearity_reading(args, floor_mm)
+    scr = screen_rows(args, t_hots, colds)
+    control_linearity_and_screen(lin, scr, st, args)
+    ang = angle_rows(args, t_hots, colds, floor_mm, wall_mm)
+    control_angle(ang, args, floor_mm)
+    rch = package_reach(st, lin, wall_mm, args)
+    control_reach(rch, st)
+    return {"args": args, "mt": mt, "st": st, "lin": lin, "scr": scr, "ang": ang, "rch": rch}
+
+
+def verdict_view(v: dict) -> dict:
+    """What the prose of (2c)–(2h) concludes from one pass, as data — the same fields for every pass, so «stands on both» is
+    a comparison and not a sentence."""
+    mt, lin, ang, rch = v["mt"], v["lin"], v["ang"], v["rch"]
+    pairs = {f"{n} {p}": pr for n, r in v["st"].items() for p, pr in r["pairs"].items()}
+
+    def held(variant):
+        return {f"{key} {k}": c[variant]["t_min_mm"] for key, pr in pairs.items() for k, c in pr["cells"].items()
+                if c[variant]["t_min_mm"] is not None}
+
+    def gaps(pick):
+        by = {key: {c: pick(pr["levers"][f"REFeB_sintered:{c}"]) for c in THERMAL} for key, pr in pairs.items()}
+        return {key: g for key, g in by.items() if any(x is not None for x in g.values())}
+
+    return {
+        "thickness_limit_mm_at_realistic_gap": mt["thickness_limit_mm_at_realistic_gap"],
+        **{w: {k: {c: cell[w][c] for c in THERMAL} for k, cell in mt["cells"].items()} for w in ("holds", "holds_with_unwrap_floor")},
+        "ferrite_gap_limit_mm_at_max_drift": mt["ferrite_isothermal"]["by_lane"][VERDICT_LANE]["gap_limit_mm"],
+        "sensor_table_t_min_mm_where_held": held("with_mismatch"),
+        "sensor_table_t_min_mm_where_held_with_unwrap_floor": held("with_mismatch_and_unwrap_floor"),
+        "sensor_table_gap_mm_at_t10_REFeB": gaps(lambda lv: lv["gap_limit_mm_at_t10"]["with_mismatch"]),
+        "sensor_table_gap_mm_at_t10_REFeB_with_unwrap_floor": gaps(lambda lv: lv["gap_limit_mm_at_t10"]["with_mismatch_and_unwrap_floor"]),
+        "sensor_table_gap_mm_at_t10_REFeB_band_at_the_edge": gaps(
+            lambda lv: lv.get("band_reached_at_the_window_edge", {}).get("gap_limit_mm_at_t10_with_mismatch")),
+        "linearity_holds_3mm_REFeB": lin["holds_3mm_REFeB"],
+        "linearity_best_fit_ours_holds_3mm_REFeB_with_unwrap_floor": lin["best_fit_full_scale_ours"]["holds_3mm_REFeB_with_unwrap_floor"],
+        "linearity_ti_holds_3mm_REFeB": lin["ti_total_drift_reading"]["holds_3mm_REFeB"],
+        "linearity_ti_holds_3mm_REFeB_with_unwrap_floor": lin["ti_total_drift_reading"]["holds_3mm_REFeB_with_unwrap_floor"],
+        "screen_rows_holding": sorted(f"{n} {p}" for n, r in v["scr"].items() for p, pr in r["pairs"].items() if pr["holds_any_cell"]),
+        "angle_holds_REFeB_with_unwrap_floor": {g: ang[k] for g, k in (("3mm", "holds_3mm_REFeB_with_floor"), ("4mm", "holds_4mm_REFeB_with_floor"),
+                                                                       ("own_min_gap", "holds_at_own_min_gap_REFeB_with_floor"))},
+        **{w: rch[w] for w in ("held_at_3mm_but_unreachable", "no_reachable_gap_even_at_t10", "end_on_tilt_helps",
+                               "linearity_3mm_reachable")},
+        "end_on_tilt_margin_mm_REFeB": {f"{n} {p}": {c: None if b is None else b["margin_mm"] for c, b in e["end_on_tilt_REFeB"].items()}
+                                        for n, r in rch["rows"].items() for p, e in r["pairs"].items() if "end_on_tilt_REFeB" in e}}
+
+
+def members(verdict) -> set:
+    """A verdict's set, flat: a list's items, or a dict's keys down to the lists or numbers it holds (None = not held)."""
+    if isinstance(verdict, dict):
+        return {f"{k} {m}".strip() for k, v in verdict.items() if v is not None for m in (members(v) if isinstance(v, dict | list) else ("",))}
+    return set(verdict)
+
+
 def energy_j(i_a: float, v: float, t_s: float) -> float:
     return i_a * v * t_s
 
@@ -2771,20 +2875,17 @@ def main() -> int:
     colds = {"air_era5_min": float(np.min(hours["t_air"])), "capsule_sky_edge_81": z81["edges"]["deep"]["coldest_c"]}
     grid_rows = {**scale, **knob_rows}
     floor_mm = unwrap["period_required_mm_by_basis"][UNWRAP_FLOOR_BASIS]
-    mt = magnet_temperature(t_hots, colds, grid_rows, floor_mm, unwrap["sensitivity_two_growing_months"]["period_required_mm"])
-    control_temperature(mt, grid_rows, t_hots, colds, z81, hours)
-    st = sensor_table(mt["_args"], t_hots, colds, floor_mm)
-    control_sensor_table(st, mt["_args"], mt, t_hots, colds)
-    lin = linearity_reading(mt["_args"], floor_mm)
-    scr = screen_rows(mt["_args"], t_hots, colds)
-    control_linearity_and_screen(lin, scr, st, mt["_args"])
-    ang = angle_rows(mt["_args"], t_hots, colds, floor_mm, radome["wall_thickness_mm"])
-    control_angle(ang, mt["_args"], floor_mm)
-    rch = package_reach(st, lin, radome["wall_thickness_mm"], mt["_args"])
-    control_reach(rch, st)
-    bscale = block_scale(mt["_args"], floor_mm, unwrap["sensitivity_two_growing_months"]["period_required_mm"], rch)
-    control_block_scale(bscale, mt["_args"])
-    mt.pop("_args")
+    two_month_mm = unwrap["sensitivity_two_growing_months"]["period_required_mm"]
+    pass_args = (t_hots, colds, grid_rows, floor_mm, two_month_mm, radome["wall_thickness_mm"], z81, hours)
+    base = judge(*pass_args)
+    with square_wave_field():
+        square = judge(*pass_args)
+    views = {"sinusoidal_half": verdict_view(base), "square_wave_2_over_pi": verdict_view(square)}
+    assert views["sinusoidal_half"] != views["square_wave_2_over_pi"], "the second pass is a copy of the first"
+    mt, st, lin, scr, ang, rch = (base[k] for k in ("mt", "st", "lin", "scr", "ang", "rch"))
+    bscale = block_scale(base["args"], floor_mm, two_month_mm, rch)
+    control_block_scale(bscale, base["args"])
+    blocks_field = session_blocks_field()
     hinge = {f"t{t:g}:g{GAP_REALISTIC_MM:g}": {c: mt["cells"][f"t{t:g}:g{GAP_REALISTIC_MM:g}"]["need_T"][f"REFeB_sintered:{c}"]
                                                for c in ("isothermal", "kind", "adverse")} for t in (1.0, 2.0)}
     magnet_t = {
@@ -2970,6 +3071,12 @@ def main() -> int:
                 print(f"        {c}: {mk} alone caps P at {blk['cap_mm']:.1f} mm{' (rejected)' if blk.get('rejected') else ''}")
     print(f"  (2h) package reach: {rch['verdict']}")
     print(f"  (2i) session scale: {bscale['verdict']}")
+    print(f"  (2j) the session's blocks, exact ⊥ on each form of the field: {blocks_field}")
+    print("       what (2/π)·B_r adds to (+) and takes from (−) the verdicts on ½·B_r; a set not named here is the same on both:")
+    for w, x in views["sinusoidal_half"].items():
+        x, y = members(x), members(views["square_wave_2_over_pi"][w])
+        if x != y:
+            print(f"      {w}: + {sorted(y - x) or '—'} · − {sorted(x - y) or '—'}")
     print(f"  (3) read energy: {json.dumps(energy, ensure_ascii=False)}")
     print(f"  (4) travel: {json.dumps(travel, ensure_ascii=False)}")
 
@@ -3048,6 +3155,12 @@ def main() -> int:
         "sensor_angle": ang,
         "sensor_package_reach": rch,
         "sensor_session_block_scale": bscale,
+        "second_readings": {
+            "rule": "the blocks above take the field at ½·B_r (a sinusoidal magnetisation); `verdicts` puts what they conclude beside "
+                    "the same functions and controls on (2/π)·B_r (a square-wave one — alternating blocks magnetised through their "
+                    "thickness), as `sensor_session_block_scale` does for its blocks. Two named readings, not a bracket — what a "
+                    "multipole tape gives is not read: a verdict stands only where both forms give it",
+            "session_blocks_field": blocks_field, "verdicts": views},
         "unwrap": unwrap,
         "energy": energy,
         "travel": travel,
