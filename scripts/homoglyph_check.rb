@@ -20,7 +20,7 @@
 #     100% precision. The legitimate hybrids this corpus writes on purpose
 #     (`callerів`, `guardами`, `legalізовано`, `specмапу`) are excluded by
 #     construction, because their Latin part is a whole English STEM, and a whole
-#     stem always carries a letter that has no Cyrillic look-alike.
+#     stem carries a letter that has no Cyrillic look-alike.
 #   · Cyrillic-inside-Latin: **0 hits** across docs, skills, app, lib, config,
 #     spec, contracts, subgraph, workflows, terraform and firmware. The
 #     extension is therefore free (measure the perimeter's price BEFORE
@@ -34,6 +34,9 @@
 #   · a TWO-letter word (`WORD` starts at three): in this corpus such a mix is a
 #     character class glued across alphabets, not a typo, bar the tracker heading —
 #     and an unreadable ID there is red in `tracker:check` already;
+#   · the reverse price: an ABBREVIATION made of look-alikes only (`API`, `OTA`) with a
+#     Cyrillic ending glued on reads as a typo and reds with the wrong advice — write the
+#     ending after a hyphen. The corpus had no such word when this was measured;
 #   · homoglyphs outside the Latin/Cyrillic pair (Greek ο, fullwidth forms);
 #   · anything inside a fenced code block — deliberately NOT excluded, because
 #     the mirror direction is at its most dangerous exactly there;
@@ -78,7 +81,7 @@ GLOBS = %w[
 EXCLUDE = %r{/(node_modules|extern|vendor)/|\A\.claude/worktrees/}
 
 # A word is CORRUPT when EVERY letter of one alphabet in it is a look-alike from the
-# other — a whole foreign stem (`callerів`) always carries one that is not. No count
+# other — a whole foreign stem (`callerів`) carries one that is not. No count
 # threshold: a short or evenly mixed word is just as deaf to its own name. When both
 # readings fit, the rarer letters are the strays.
 def diagnose(word)
