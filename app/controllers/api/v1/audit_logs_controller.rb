@@ -31,9 +31,7 @@ module Api
               title: I18n.t("audit_logs.index_title"),
               component: AuditLogs::Index.new(
               logs: @logs, pagy: @pagy,
-              # Фільтри проводяться у в'ю ЯВНО: інакше пагінація губить їх на
-              # другій сторінці, а відфільтрована видача невідрізнима від повної.
-              filters: { user_id: params[:user_id].presence, action_type: params[:action_type].presence }
+              filters: list_filters(:user_id, :action_type)
             )
             )
           end

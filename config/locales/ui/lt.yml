@@ -15,6 +15,9 @@ lt:
         actuator_command: Komanda → %{state}
         blockchain_tx: Sandoris → %{state}
         naas_contract: Sutartis → %{state}
+    filter_notice:
+      clear: Rodyti visus
+      filtered: Filtruotas rodinys
     measurement:
       coverage: išmatuota %{measured} iš %{total}
       not_measured: Neišmatuota

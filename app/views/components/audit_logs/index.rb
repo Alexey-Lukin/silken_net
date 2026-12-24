@@ -11,35 +11,25 @@ module AuditLogs
     def initialize(logs:, pagy:, filters: {})
       @logs    = logs
       @pagy    = pagy
-      @filters = filters.compact
+      @filters = filters
     end
 
     def view_template
       div(class: "space-y-6") do
         header_section
-        filter_notice
+        render Views::Shared::UI::FilterNotice.new(filters: @filters, clear_href: audit_logs_path)
         audit_table
+        # `limit` — не фільтр, але від нього залежить, ЩО таке друга сторінка: з дефолтними
+        # пʼятдесятьма замість десяти рядки 11–50 не потрапили б на жодну.
         render Views::Shared::UI::Pagination.new(
           pagy: @pagy,
-          url_helper: ->(page:) { audit_logs_path(**@filters, page: page) }
+          filters: @filters,
+          url_helper: ->(**query) { audit_logs_path(**query, limit: @pagy.limit) }
         )
       end
     end
 
     private
-
-    def filter_notice
-      return if @filters.empty?
-
-      div(class: "flex items-center gap-3 border border-gaia-border bg-gaia-surface-sunken px-4 py-2") do
-        span(class: "text-mini uppercase tracking-widest text-gaia-text-muted") { t(".filtered") }
-        a(
-          href: audit_logs_path,
-          class: "text-mini uppercase tracking-widest text-gaia-primary-strong hover:text-gaia-text-strong " \
-                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong"
-        ) { t(".clear_filter") }
-      end
-    end
 
     def header_section
       div(class: "flex justify-between items-end mb-4") do

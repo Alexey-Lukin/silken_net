@@ -32,6 +32,26 @@ RSpec.describe Views::Shared::UI::Pagination do
     end
   end
 
+  # [UI.7] Фільтр мусить пережити перехід на сусідню сторінку: інакше «критичні» на
+  # другій сторінці мовчки стають «усіма», і екран про підміну не каже.
+  describe "with active filters" do
+    let(:pagy) { mock_pagy(count: 30, page: 2) }
+
+    it "carries every filter into both links" do
+      html = render_component(pagy: pagy, filters: { severity: "critical", cluster_id: "7" },
+                              url_helper: ->(**query) { "/items?#{query.to_query}" })
+
+      hrefs = Nokogiri::HTML.fragment(html).css("a").map { |link| link["href"] }
+      expect(hrefs).to eq([ "/items?cluster_id=7&page=1&severity=critical",
+                            "/items?cluster_id=7&page=3&severity=critical" ])
+    end
+
+    it "refuses a page-only lambda beside filters instead of dropping them" do
+      expect { render_component(pagy: pagy, filters: { severity: "critical" }, url_helper: url_helper) }
+        .to raise_error(ArgumentError, /severity/)
+    end
+  end
+
   describe "with the first page" do
     let(:pagy) { OpenStruct.new(page: 1, last: 5, previous: nil, next: 2) }
     let(:html) { render_component(pagy: pagy, url_helper: url_helper) }

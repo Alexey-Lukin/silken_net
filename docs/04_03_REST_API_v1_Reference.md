@@ -573,7 +573,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 53 | GET | `/firmwares/inventory` | `firmwares#inventory` | 👑 Admin | Статистика версій на пристроях |
 | 54 | POST | `/firmwares/:id/deploy` | `firmwares#deploy` | 👑 Admin | Запустити OTA-оновлення |
 | **⚠️ Тривоги та Обслуговування** | | | | | |
-| 55 | GET | `/alerts` | `alerts#index` | 🔑 Auth | Список EWS-тривог |
+| 55 | GET | `/alerts` | `alerts#index` | 🔑 Auth | Список EWS-тривог. Query: `?status=`, `?severity=`, `?cluster_id=` (§5.12) |
 | 56 | GET | `/alerts/:id` | `alerts#show` | 🔑 Auth | Деталі EWS-тривоги (з cluster, tree, coordinates, actionable?) |
 | 57 | PATCH | `/alerts/:id/resolve` | `alerts#resolve` | 🌿 Forester | Закрити тривогу (403 на доказі Категорії A знято зрізом W2 разом із замком доказу). **409** на вже закритій (гонка подвійного кліку — броадкаст тротлений 5 с, тож оператор не бачить оновлення й тисне вдруге). Доти цей шлях кидав `AASM::InvalidTransition` у catch-all і віддавав **500**; `if @alert.resolve!` обіцяв булеву гілку, якої метод не має — він завершується `true` або кидає [SEC.25, 2026-07-30] |
 | 58 | PATCH | `/alerts/:id/claim` | `alerts#claim` | 🌿 Forester | [E.20] Узяти тривогу на себе («хто зараз на гачку» — окремо від `resolved_by`, «хто закрив»). Претензія ЛИШЕ на нічию: **409** якщо її вже взяв інший, **409** якщо тривогу закрито. Повтор ВЛАСНОЇ претензії — no-op: `assigned_at` НЕ зсувається, бо саме `assigned_at − created_at` міряє приєднання лісника до інциденту (вироку, що читав різницю як сигнал Категорії A, з W2 немає — [`05_05 §2`](05_05_Slashing_and_Risk_Policy)) |
@@ -599,7 +599,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 80 | GET | `/settings` | `settings#show` | 👑 Admin | Налаштування організації |
 | 81 | PATCH | `/settings` | `settings#update` | 👑 Admin | Оновити налаштування |
 | **👁️ Аудит** | | | | | |
-| 82 | GET | `/audit_logs` | `audit_logs#index` | 👑 Admin | Журнал дій (AuditLog). Query: `?user_id=`, `?action_type=`, `?limit=` (1..100, default 50). ⚠️ HTML-гілка мусить **проводити активні фільтри у в'ю** (`filters:`): інакше пагінація губить їх на сторінці 2, тихо повертаючи повний журнал, а відфільтрована видача візуально невідрізнима від повної — порожній результат читається як «журнал порожній» ([UI.7]). Вхід із UI — «View logs» у [`Users::Index`](04_04_Phlex_UI_and_Tailwind); аудиторії збігаються (обидві сторони `admin_or_above?`), тож роле-гейт на лінку не потрібен. |
+| 82 | GET | `/audit_logs` | `audit_logs#index` | 👑 Admin | Журнал дій (AuditLog). Query: `?user_id=`, `?action_type=`, `?limit=` (1..100, default 50). ⚠️ HTML-гілка мусить **проводити активні фільтри у в'ю** (`filters:`): інакше пагінація губить їх на сторінці 2, тихо повертаючи повний журнал, а відфільтрована видача візуально невідрізнима від повної — порожній результат читається як «журнал порожній» ([UI.7]). Те саме вʼяже кожен список із фільтрами — `/alerts` і `/maintenance_records`; форма одна, [`04_04`](04_04_Phlex_UI_and_Tailwind) «Пагінація (Pagy)». Вхід із UI — «View logs» у [`Users::Index`](04_04_Phlex_UI_and_Tailwind); аудиторії збігаються (обидві сторони `admin_or_above?`), тож роле-гейт на лінку не потрібен. |
 | 83 | GET | `/audit_logs/:id` | `audit_logs#show` | 👑 Admin | Деталі події аудиту |
 | **⚡ Ініціація Пристроїв** | | | | | |
 | 84 | GET | `/provisioning/new` | `provisioning#new` | 🌿 Forester | Форма реєстрації пристрою |

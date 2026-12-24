@@ -15,6 +15,9 @@ uk:
         actuator_command: Наказ → %{state}
         blockchain_tx: Транзакція → %{state}
         naas_contract: Контракт → %{state}
+    filter_notice:
+      clear: Показати всі
+      filtered: Відфільтрований перелік
     measurement:
       coverage: виміряно %{measured} з %{total}
       not_measured: Не виміряно

@@ -15,6 +15,9 @@ lv:
         actuator_command: Komanda → %{state}
         blockchain_tx: Darījums → %{state}
         naas_contract: Līgums → %{state}
+    filter_notice:
+      clear: Rādīt visus
+      filtered: Filtrēts skats
     measurement:
       coverage: izmērīti %{measured} no %{total}
       not_measured: Nav izmērīts

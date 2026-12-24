@@ -57,7 +57,8 @@ module Api
             render_dashboard(
               title: I18n.t("alerts.index_title"),
               component: Alerts::Index.new(alerts: @alerts, pagy: @pagy, organization: acting_organization!,
-                                           current_user: current_user)
+                                           current_user: current_user,
+                                           filters: list_filters(:status, :severity, :cluster_id))
             )
           end
         end

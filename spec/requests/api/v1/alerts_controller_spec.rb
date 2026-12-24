@@ -252,6 +252,16 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       expect(response.content_type).to include("text/html")
     end
 
+    # [UI.7] Проводку фільтра в посилання тримає лише цей шар: компонент дістає його готовим.
+    # Чужий ключ запиту (`script_name`) для маршрут-хелпера був би опцією, тож їхати не сміє.
+    it "друга сторінка лишається під тим самим фільтром" do
+      create_list(:ews_alert, 21, :fire, cluster: own_cluster, tree: nil)
+
+      get "/alerts", params: { severity: "critical", script_name: "/evil" }, headers: html_headers
+
+      expect(Nokogiri::HTML(response.body).at_css("a[rel=next]")["href"]).to eq("/alerts?page=2&severity=critical")
+    end
+
     # [ARCH.31] ЦІЛЬ посилання, і довести її може лише цей шар: компонентна спека
     # рендерить повз маршрутизатор І повз викликача, тож вона однаково зелена,
     # коли `Alerts::Index` забуде передати `linked:`. Доти `alert_path` не мав у

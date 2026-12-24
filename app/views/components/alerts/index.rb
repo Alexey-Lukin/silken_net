@@ -10,11 +10,12 @@ module Alerts
     # [UI.6] `current_user` тут транзитний — сам список його не вживає, але веде далі
     # в `Alerts::Row`, де від нього залежить видимість «Acknowledge». Проводка мусить
     # пройти ОБИДВА щаблі: контролер → Index → Row.
-    def initialize(alerts:, pagy:, organization: nil, current_user: nil)
+    def initialize(alerts:, pagy:, organization: nil, current_user: nil, filters: {})
       @alerts = alerts
       @pagy = pagy
       @organization = organization
       @current_user = current_user
+      @filters = filters
     end
 
     def view_template
@@ -23,6 +24,7 @@ module Alerts
 
       div(class: "space-y-6") do
         header_section
+        render Views::Shared::UI::FilterNotice.new(filters: @filters, clear_href: alerts_path)
         render_table
         render_pagination
       end
@@ -71,7 +73,8 @@ module Alerts
     def render_pagination
       render Views::Shared::UI::Pagination.new(
         pagy: @pagy,
-        url_helper: ->(page:) { alerts_path(page: page) },
+        filters: @filters,
+        url_helper: ->(**query) { alerts_path(**query) },
         sticky_mobile: true
       )
     end
@@ -89,6 +92,7 @@ module Alerts
           FILTER_SEVERITIES.each do |s|
             a(
               href: alerts_path(severity: s),
+              aria_current: (@filters[:severity] == s ? "true" : nil),
               class: filter_link_classes
             ) { t("alerts.index.filter_#{s}") }
           end
@@ -99,6 +103,7 @@ module Alerts
     def filter_link_classes
       "px-2 py-0.5 border border-gaia-border text-mini uppercase text-gaia-text-muted " \
         "hover:border-gaia-primary hover:text-gaia-primary-strong " \
+        "aria-[current=true]:underline aria-[current=true]:underline-offset-4 " \
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong transition-all"
     end
   end

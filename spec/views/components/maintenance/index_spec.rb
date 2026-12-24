@@ -57,9 +57,9 @@ RSpec.describe Maintenance::Index do
     r
   end
 
-  def render_component(records:, pagy:)
+  def render_component(records:, pagy:, **options)
     ApplicationController.renderer.render(
-      component_class.new(records: records, pagy: pagy),
+      component_class.new(records: records, pagy: pagy, **options),
       layout: false
     )
   end
@@ -117,6 +117,35 @@ RSpec.describe Maintenance::Index do
 
     it "renders Register Intervention link" do
       expect(html).to include("Register Intervention")
+    end
+  end
+
+  # [UI.7] Черга «чекають засвідчення» на другій сторінці ставала повним журналом.
+  describe "active filter" do
+    def filtered(filters)
+      Nokogiri::HTML.fragment(render_component(records: [ record ], pagy: mock_pagy(count: 120), filters: filters))
+    end
+
+    it "travels with the page link and is named on the page" do
+      doc = filtered(pending_attestation: "1")
+
+      expect(doc.at_css("a[rel=next]")["href"]).to eq("/maintenance_records?page=2&pending_attestation=1")
+      expect(doc.css("a[aria-current]").map { |link| link["href"] })
+        .to eq([ "/maintenance_records?pending_attestation=1" ])
+      expect(doc.text).to include("Filtered view")
+    end
+
+    it "marks exactly the chosen action type" do
+      expect(filtered(action_type: "repair").css("a[aria-current]").map { |link| link["href"] })
+        .to eq([ "/maintenance_records?action_type=repair" ])
+    end
+
+    it "keeps the full journal free of filter claims" do
+      doc = filtered({})
+
+      expect(doc.at_css("a[rel=next]")["href"]).to eq("/maintenance_records?page=2")
+      expect(doc.css("a[aria-current]")).to be_empty
+      expect(doc.text).not_to include("Filtered view")
     end
   end
 

@@ -195,6 +195,17 @@ RSpec.describe Api::V1::AuditLogsController, type: :request do
       expect(response.content_type).to include("text/html")
     end
 
+    # [UI.7] `limit` не фільтр, але від нього залежить, що таке друга сторінка: з дефолтними
+    # 50 замість 1 посилання повело б повз усі рядки між ними.
+    it "посилання сторінки несе і фільтр, і розмір сторінки" do
+      create(:audit_log, user: admin_user, organization: organization)
+
+      get "/audit_logs", params: { user_id: admin_user.id, limit: 1 }, headers: html_headers
+
+      expect(Nokogiri::HTML(response.body).at_css("a[rel=next]")["href"])
+        .to eq("/audit_logs?limit=1&page=2&user_id=#{admin_user.id}")
+    end
+
     it "renders HTML for show" do
       get "/audit_logs/#{own_log.id}", headers: html_headers
       expect(response).to have_http_status(:ok)

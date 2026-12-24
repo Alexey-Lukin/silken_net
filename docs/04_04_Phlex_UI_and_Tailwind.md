@@ -643,7 +643,8 @@ render Views::Shared::UI::StatusBadge.new(status: "confirmed", class: "mt-2")
 | **ErrorSummary** | `error_summary.rb` | `messages:`, `title:` | Зведення причин відмови для форми, що перемалювалась на 422 (`role="alert"`). ⚠️ **Третій жанр повідомлення, не дубль двох інших:** `FlashMessages` несе те, що пережило редирект, `flash_alert:`/`password_error:` в auth-компонентах — ОДНУ наперед відому помилку сабміту, а це — СПИСОК причин від моделі, з якими людина лишається у формі. ⚠️ Рендер **умовний** (дзеркально до `FlashMessages`): відповідь на 422 є повним рендером, вузол приходить новим разом із текстом, і `role="alert"` AT озвучує саме так — порожня коробка тут чутності не додала б. ⚠️ Заголовок — параметр: `provisioning/new` називає інший АКТ («ініціалізація не вдалася»), бо більшість причин там не з валідації моделі, а з guard-клауз контролера [SEC.25] |
 | **StatusBadge** | `status_badge.rb` | `status:`, `id:`, `class:` | AASM стан → семантичний кольоровий бейдж (20+ станів) |
 | **StatCard** | `stat_card.rb` | `label:`, `value:`, `sub:`, `danger:`, `class:` | Картка метрики дашборду з опціональним danger-виділенням |
-| **Pagination** | `pagination.rb` | `pagy:`, `url_helper:` | Pagy-навігація prev/next |
+| **Pagination** | `pagination.rb` | `pagy:`, `url_helper:`, `filters:` (дефолт `{}`) | Pagy-навігація prev/next. Список із фільтрами подає їх сюди (`filters:` від `BaseController#list_filters`) — вони їдуть у КОЖНЕ посилання сторінки; без них друга сторінка мовчки показує повний список. Лямбда `->(page:)` поруч із непорожніми фільтрами кидає [UI.7] |
+| **FilterNotice** | `filter_notice.rb` | `filters:`, `clear_href:` | Рядок «відфільтровано — показати всі» над списком; без активних фільтрів не рендериться. Пара до `Pagination(filters:)`: відфільтрована видача інакше невідрізнима від повної [UI.7] |
 | **EmptyState** | `empty_state.rb` | `title:`, `description:`, `icon:`, `colspan:`, `class:` | Плейсхолдер порожніх даних (grid або `<tr><td>` режим). `class:` зливається через `tokens()` поверх дефолтної коробки `p-20` — для споживача, чия коробка вже стоїть довкола (хроніка дерева бере `p-4`, §8.2) |
 | **ActionBadge** | `action_badge.rb` | `action:`, `metadata:`, `class:` | Бейдж дії журналу аудиту; дім міток `ActionBadge.label` — 3 transition-родини через дім стану СВОЄЇ родини + літерали з fail-open (§12.14) |
 | **PhotoCard** | `photo_card.rb` | `photo:`, `record:`, `editable:` | Картка ActiveStorage blob з hover-оверлеєм |
@@ -831,16 +832,16 @@ render Views::Shared::Web3::Address.new(address: nil, fallback: "NOT_PROVISIONED
 
 | Простір імен | Компоненти | Ключові Props |
 |---|---|---|
-| `Alerts` | `Index`, `Row`, `Show` | `alert:` + **`current_user:`** (fail-closed `nil`, УСІ три листки — актор несучий за UI.5/UI.6, тож мовчання про нього тут дефект, а не стислість); `Index` бере ще `alerts:`/`pagy:`/`organization:` [DOC-T.79]. (`Badge` знято — UI без жодного рендерера); `Show` [ARCH.31] = table-обгортка Row (голий `<tr>` поза table браузер викидав) + SOP-панель: три операційні кроки (acknowledge → звірка незалежного свідка → Field-Audit) і чесний плейсхолдер доменної тактики (постачальника немає — UNI.12 §🗄️ 2026-10-12). ⛔ Формального content-слота (`yield` чи іменований параметр) для доменної тактики свідомо НЕМАЄ до першого реального SOP-тексту каналом UNI.12 (канал знято 2026-10-12; джерело тексту — настанови ДСНС, ⚖️ 2026-10-12, врізка під таблицею) — ⚖️ founder 2026-08-21 ([`00_07`](00_07_Action_Plan_Tracker) ARCH.31): порожній контракт стверджував би готову форму, а хардкоджений плейсхолдер чесно каже «контенту ще немає»; перший контент вставляється правкою файлу — свідома форма, не борг, і сигнал до перегляду — сам SOP-текст, не бажання «підготуватись» |
+| `Alerts` | `Index`, `Row`, `Show` | `alert:` + **`current_user:`** (fail-closed `nil`, УСІ три листки — актор несучий за UI.5/UI.6, тож мовчання про нього тут дефект, а не стислість); `Index` бере ще `alerts:`/`pagy:`/`organization:`/`filters:` [DOC-T.79]. (`Badge` знято — UI без жодного рендерера); `Show` [ARCH.31] = table-обгортка Row (голий `<tr>` поза table браузер викидав) + SOP-панель: три операційні кроки (acknowledge → звірка незалежного свідка → Field-Audit) і чесний плейсхолдер доменної тактики (постачальника немає — UNI.12 §🗄️ 2026-10-12). ⛔ Формального content-слота (`yield` чи іменований параметр) для доменної тактики свідомо НЕМАЄ до першого реального SOP-тексту каналом UNI.12 (канал знято 2026-10-12; джерело тексту — настанови ДСНС, ⚖️ 2026-10-12, врізка під таблицею) — ⚖️ founder 2026-08-21 ([`00_07`](00_07_Action_Plan_Tracker) ARCH.31): порожній контракт стверджував би готову форму, а хардкоджений плейсхолдер чесно каже «контенту ще немає»; перший контент вставляється правкою файлу — свідома форма, не борг, і сигнал до перегляду — сам SOP-текст, не бажання «підготуватись» |
 | `Clusters` | `Grid`, `Item`, `Show` | `cluster:` · **`Show` бере ще `gateways:`, `recent_alerts:` і пару покриття `health_measured:`/`health_total:` (⊕ `cluster_emission:` знято зрізом W1) — усі БЕЗ дефолту** (⊕ `active_contract:` знято з договором NaaS, ARCH.123) [DOC-T.79] [ARCH.84]: `nil`-дефолт на парі зробив би забуту проводку невідрізнимою від «виміряно повністю», бо `measurement_coverage` мовчить в обох випадках (той самий вибір, що `Gateways::Index#latest_logs`, PERF.1). ⚠️ Колонка props гейтом `component_doc_sync` **не покрита за його оголошеною стелею** («class names only, never props»), тож звіряється очима при кожній правці конструктора |
 | `Gateways` | `Index`, `Show` | `gateway:` |
 | `Actuators` | `Index`, `Show`, `Card`, `CommandStatusBadge`, `CommandStatusFrame`, `CommandStatusFrameStub` | `actuator:`, `command:` · **`CommandStatusFrame`/`CommandStatusFrameStub` = пара класу 2 «viewer-driven pull» [I18N.2]** (`command_id:`+`src:` у стаба): id фрейма НАВМИСНО ≠ id бейджа всередині (`command_status_frame_{id}` обгортає `command_status_{id}`) — збіг дав би дубль id у DOM, а ціллю броадкасту мусить бути саме ФРЕЙМ, бо `src` несе він. ⚠️ Відхилення від прецеденту гаманця свідоме: там сторінка теж ставить `src` (lazy-load дорогого балансу), тут — НІ, бо дані вже в `@commands`, а рядків до 20, тобто двадцять GET на перше відкриття заради того, що вже в пам'яті. Стаб рендерить рядкову кістку зі спільним `Views::Shared::UI::Skeleton::BONE`, а не сам компонент: місце бейджа рядкове, а компонент рендерить блок · `Card` і `Index` беруть останню команду ПАРАМЕТРОМ (`last_command:` / `last_commands:` = мапа `actuator_id ⇒ команда`, яку збирає контролер із преloaded асоціації). Доти `Card` мала фолбек `@actuator.commands.last` у конструкторі — порушення §6.4, що ще й віддавало РІЗНУ «останню команду» на двох сторінках: на `index` асоціація преloaded, тож `.last` брав останній у порядку БД, а на `show` летів окремий `ORDER BY id DESC`. Фікстура спеки навмисно вибухає на `commands` — повернення фолбека червонить кожен приклад |
-| `Maintenance` | `Index`, `Show`, `Form`, `PhotoGallery`, `PhotosPage` | `record:`, `photos:` + **`current_user:`** (fail-closed `nil` — `Form` і `Show`, UI.5/UI.6); `Index` бере `records:`/`pagy:` [DOC-T.79] |
+| `Maintenance` | `Index`, `Show`, `Form`, `PhotoGallery`, `PhotosPage` | `record:`, `photos:` + **`current_user:`** (fail-closed `nil` — `Form` і `Show`, UI.5/UI.6); `Index` бере `records:`/`pagy:`/`filters:` [DOC-T.79] |
 | `Reports` | `Index` | `organization:` · `summary:` (⊕ `CarbonAbsorption` знято зрізом W1; `FinancialSummary` — з договором NaaS, ARCH.123) |
 | `TreeFamilies` | `Index`, `Show`, `Form` | `family:` + **`current_user:`** (fail-closed `nil` — `Index`, UI.5/UI.6); `Index` бере ще `families:`/`pagy:` [DOC-T.79] |
 | `Organizations` | `Index`, `Show` | `organization:` · `Index` додатково `acting_organization:` — перемикач контексту [UI.6]: окрема колонка дії (мутуючий POST під заголовком «Audit» брехав би скрін-рідеру), `aria-current`-маркер замість кнопки на поточному рядку, `button_to` іде звичайним Turbo-візитом (`data: { turbo: "false" }` знято разом із причиною, UI.11 — врізка ⚙️ у «Навігації» вище). Роле-предиката тут НЕМА свідомо: гард контролера класовий, тож дія не глибша за сторінку |
 | `Users` | `Index`, `Profile` | `user:` · `Profile` додатково **`current_user:`** (fail-closed `nil`): панель безпеки — лише на власному профілі [SEC.36] |
-| `AuditLogs` | `Index`, `Show` | `log:` |
+| `AuditLogs` | `Index`, `Show` | `log:`; `Index` — `logs:`/`pagy:`/`filters:` |
 | `SystemHealth` | `Show` | `health:` |
 | `Provisioning` | `New` | `clusters:`, `families:`, `device:` (дефолт `nil`) [DOC-T.79], `values:` (дефолт `{}`) — надіслані параметри: відмова повертає введене, а не перші рядки списків; саме параметри, бо в ранніх гілках контролера пристрою ще немає. Невибраний сектор і вид дерева — «оберіть», ніколи не перший рядок. (`Success` знято — мертвий компонент, нуль рендерерів; історія його `@device.did`-бага лишається в §11) |
 | `AccountSecurity` | `Show`, `MfaSetup`, `RecoveryCodes` | `Show` — `user:` + `password_error:` + `erasure_error:` (два слоти помилок, а не один: відмова стирання мусить зʼявитись У СВОЇЙ формі — спільний слот показав би її над полями зміни пароля, тобто в секції, якої людина не чіпала [SEC.18]); `MfaSetup` — `user:` + `error:` (422 verify-коду на місці; QR — інлайн-SVG rqrcode з нашого ж `otp_provisioning_uri`, CSP-чистий); `RecoveryCodes` — `codes:` (одноразовий reveal recovery-набору після активації/ротації — session-маркер знімається контролером ДО рендеру, тож компонент бачить набір рівно раз) [S6.21] |
@@ -1480,6 +1481,17 @@ end
 render Views::Shared::UI::Pagination.new(
   pagy: @pagy,
   url_helper: ->(page:) { helpers.cluster_trees_path(@cluster, page: page) }
+)
+```
+
+**Список із фільтрами** проводить їх трьома точками, і пропустити жодної не можна [UI.7]: контролер — `filters: list_filters(:status, :severity)` (перелік поіменний: чужий ключ запиту для маршрут-хелпера був би опцією, а не даними), сторінка — `FilterNotice` над списком і `Pagination` з тими самими фільтрами під ним:
+
+```ruby
+render Views::Shared::UI::FilterNotice.new(filters: @filters, clear_href: alerts_path)
+render Views::Shared::UI::Pagination.new(
+  pagy: @pagy,
+  filters: @filters,
+  url_helper: ->(**query) { alerts_path(**query) }
 )
 ```
 
@@ -2435,7 +2447,8 @@ Pair the responsive table with `Views::Shared::UI::Pagination.new(sticky_mobile:
 ```ruby
 render Views::Shared::UI::Pagination.new(
   pagy: @pagy,
-  url_helper: ->(page:) { alerts_path(page: page) },
+  filters: @filters,
+  url_helper: ->(**query) { alerts_path(**query) },
   sticky_mobile: true   # adds `gaia-pagination-sticky` CSS class
 )
 ```

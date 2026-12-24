@@ -7,15 +7,19 @@ module Views
       class Pagination < ApplicationComponent
         # @param pagy [Pagy] pagination metadata (must respond to :last, :previous, :next, :page)
         # @param url_helper [#call] lambda that builds page URL, e.g. ->(page:) { path(page: page) }
+        # @param filters [Hash] active filters of the list, carried into EVERY page link. A
+        #   filtered list passes `->(**query) { path(**query) }`; a `->(page:)` lambda beside
+        #   non-empty filters raises instead of silently paging the unfiltered list.
         # @param sticky_mobile [Boolean] when true the nav becomes sticky-bottom on mobile,
         #   honouring iOS safe-area-inset (CSS class `gaia-pagination-sticky` in application.css).
         # @param compact_mobile [Boolean] when true the indicator switches to a compact
         #   "X / Y" form on narrow viewports so prev/next buttons stay reachable.
-        def initialize(pagy:, url_helper:, sticky_mobile: false, compact_mobile: true)
+        def initialize(pagy:, url_helper:, filters: {}, sticky_mobile: false, compact_mobile: true)
           raise ArgumentError, "pagy must respond to :page" unless pagy.respond_to?(:page)
 
           @pagy = pagy
           @url_helper = url_helper
+          @filters = filters
           @sticky_mobile = sticky_mobile
           @compact_mobile = compact_mobile
         end
@@ -36,10 +40,12 @@ module Views
 
         private
 
+        def page_url(page) = @url_helper.call(**@filters, page: page)
+
         def render_previous
           if @pagy.previous
             a(
-              href: @url_helper.call(page: @pagy.previous),
+              href: page_url(@pagy.previous),
               class: page_link_classes,
               rel: "prev"
             ) { t("pagination.previous") }
@@ -52,7 +58,7 @@ module Views
         def render_next
           if @pagy.next
             a(
-              href: @url_helper.call(page: @pagy.next),
+              href: page_url(@pagy.next),
               class: page_link_classes,
               rel: "next"
             ) { t("pagination.next") }

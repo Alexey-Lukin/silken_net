@@ -741,6 +741,23 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       expect(response.content_type).to include("text/html")
     end
 
+    # [UI.7] Проводка контролера: сторінка знає про КОЖЕН фільтр, який він приймає, — і про
+    # той, що кнопки не має.
+    %w[action_type=inspection verified=1 pending_attestation=1 from=2026-05-23 to=2026-05-23
+       maintainable_type=Tree&maintainable_id=1].each do |query|
+      it "передає сторінці активний фільтр «#{query}»" do
+        get "/maintenance_records?#{query}", headers: html_headers
+
+        expect(response.body).to include(I18n.t("ui.filter_notice.filtered"))
+      end
+    end
+
+    it "повний журнал фільтра не заявляє" do
+      get "/maintenance_records", headers: html_headers
+
+      expect(response.body).not_to include(I18n.t("ui.filter_notice.filtered"))
+    end
+
     it "renders HTML for show" do
       get "/maintenance_records/#{record.id}", headers: html_headers
       expect(response).to have_http_status(:ok)

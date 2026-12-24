@@ -119,6 +119,23 @@ RSpec.describe Alerts::Index do
     it "renders pagination links" do
       expect(html).to include("page=")
     end
+
+    # [UI.7] Доти «Далі» вело на `/alerts?page=2`: критичні ставали всіма, закриті — активними.
+    it "carries the active filters into the page link and marks the chosen chip" do
+      doc = Nokogiri::HTML.fragment(
+        render_component(alerts: alerts, pagy: mock_pagy(count: 63), organization: org,
+                         filters: { status: "resolved", severity: "critical" })
+      )
+
+      expect(doc.at_css("a[rel=next]")["href"]).to eq("/alerts?page=2&severity=critical&status=resolved")
+      expect(doc.css("a[aria-current]").map { |link| link.text.strip }).to eq([ "critical" ])
+      expect(doc.text).to include("Filtered view")
+    end
+
+    it "claims no filter on the full list" do
+      expect(html).not_to include("Filtered view")
+      expect(Nokogiri::HTML.fragment(html).css("a[aria-current]")).to be_empty
+    end
   end
 
   # 🔴 [UI.6] Докстрінг компонента сам називає це проводкою в ДВА щаблі:

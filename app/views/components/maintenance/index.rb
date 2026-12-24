@@ -3,19 +3,25 @@
 
 module Maintenance
   class Index < ApplicationComponent
-    def initialize(records:, pagy:)
+    # Активний фільтр позначає підкреслення, а не колір: кнопки вже різного кольору.
+    ACTIVE_FILTER = "aria-[current=true]:underline aria-[current=true]:underline-offset-4"
+
+    def initialize(records:, pagy:, filters: {})
       @records = records
       @pagy    = pagy
+      @filters = filters
     end
 
     def view_template
       div(class: "space-y-8") do
         header_section
         filter_bar
+        render Views::Shared::UI::FilterNotice.new(filters: @filters, clear_href: maintenance_records_path)
         records_table
         render Views::Shared::UI::Pagination.new(
           pagy: @pagy,
-          url_helper: ->(page:) { maintenance_records_path(page: page) }
+          filters: @filters,
+          url_helper: ->(**query) { maintenance_records_path(**query) }
         )
       end
     end
@@ -43,6 +49,7 @@ module Maintenance
         action_types.each do |type|
           a(
             href: maintenance_records_path(action_type: type),
+            aria_current: (@filters[:action_type] == type ? "true" : nil),
             # 🔴 [I18N.1] Три роди вжитку в ОДНОМУ циклі, і плутати їх коштує по-різному:
             # `type` у `href` лишається СИРИМ enum'ом (це значення параметра — мітка
             # зламала б фільтр), а в `aria_label` і в тексті кнопки їде МІТКА, бо це показ.
@@ -55,10 +62,12 @@ module Maintenance
         # взагалі, і застрягла заявка була видима лише ops-у як число в DeadSet.
         a(
           href: maintenance_records_path(pending_attestation: "1"),
+          aria_current: (@filters.key?(:pending_attestation) ? "true" : nil),
           class: filter_pending_classes
         ) { t(".filter.pending_attestation") }
         a(
           href: maintenance_records_path(verified: "1"),
+          aria_current: (@filters.key?(:verified) ? "true" : nil),
           class: filter_verified_classes
         ) { t(".filter.verified") }
         a(
@@ -194,7 +203,7 @@ module Maintenance
 
     def filter_pending_classes
       "px-3 py-1 border border-status-warning-accent text-mini uppercase text-status-warning-accent " \
-        "hover:bg-status-warning/10 " \
+        "hover:bg-status-warning/10 #{ACTIVE_FILTER} " \
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong " \
         "transition-all font-mono"
     end
@@ -208,14 +217,14 @@ module Maintenance
 
     def filter_link_classes
       "px-3 py-1 border border-gaia-border text-mini uppercase text-gaia-text-muted " \
-        "hover:border-gaia-primary-strong hover:text-gaia-primary-strong " \
+        "hover:border-gaia-primary-strong hover:text-gaia-primary-strong #{ACTIVE_FILTER} " \
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong " \
         "transition-all font-mono"
     end
 
     def filter_verified_classes
       "px-3 py-1 border border-gaia-border-strong text-mini uppercase text-gaia-primary-strong " \
-        "hover:bg-gaia-primary/10 " \
+        "hover:bg-gaia-primary/10 #{ACTIVE_FILTER} " \
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong " \
         "transition-all font-mono"
     end

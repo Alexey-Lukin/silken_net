@@ -15,6 +15,9 @@ en:
         actuator_command: Command → %{state}
         blockchain_tx: Transaction → %{state}
         naas_contract: Contract → %{state}
+    filter_notice:
+      clear: Show all
+      filtered: Filtered view
     measurement:
       coverage: "%{measured} of %{total} measured"
       not_measured: Not measured

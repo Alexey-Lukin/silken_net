@@ -71,7 +71,11 @@ module Api
           format.html do
             render_dashboard(
               title: I18n.t("maintenance.index_title"),
-              component: Maintenance::Index.new(records: @records, pagy: @pagy)
+              component: Maintenance::Index.new(
+                records: @records, pagy: @pagy,
+                filters: list_filters(:maintainable_type, :maintainable_id, :action_type, :verified,
+                                      :pending_attestation, :from, :to)
+              )
             )
           end
         end

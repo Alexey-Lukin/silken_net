@@ -617,6 +617,15 @@ module Api
         { page: pagy.page, limit: pagy.limit, count: pagy.count, pages: pagy.last }
       end
 
+      # 5а. АКТИВНІ ФІЛЬТРИ СПИСКУ — сторінці їх віддають ЯВНО: вона проводить їх у посилання
+      # сторінок (`Pagination`) і каже, що список відфільтровано (`FilterNotice`). Без цього
+      # друга сторінка мовчки показує повний список [UI.7].
+      # 🔴 Перелік поіменний, не весь рядок запиту: для маршрут-хелпера чужий ключ — не дані,
+      # а опція (`script_name`, `anchor`, `format`), тобто відвідувач правив би адресу посилання.
+      def list_filters(*keys)
+        params.slice(*keys).permit(*keys).to_h.symbolize_keys.compact_blank
+      end
+
       # 6. EWS ALERT COUNT (pre-computed for Sidebar — Rule 3: Zero DB queries in views)
       # Скоуп організації тримають ОБА шари: і запит, і ключ кешу. Раніше не тримав
       # жоден — `EwsAlert.unresolved.count` під глобальним ключем показував бейджем
