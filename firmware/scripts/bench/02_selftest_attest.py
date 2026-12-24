@@ -17,12 +17,13 @@ Host-сторона (test_ccm_selftest/test_sym_selftest) ганяє ті сам
     02_selftest_attest.py --self-check                 # перевірити парсер на еталонному виводі
 
 Значення глобала: -1 = startup відпрацював, а POST ні (плата не дійшла до нього),
-0 = PASS, N > 0 = N KAT-векторів упало. Збірку без -DCCM_SELFTEST видає відсутність
-символу в .elf, не значення.
+0 = PASS, N > 0 = N KAT-векторів упало; поза −1…100 (у --bme — rc поза −4…1) — не результат, а
+залишок завантажувача CubeProgrammer: його код лежить за тими самими адресами, доки плату після
+прошивки не перезапустили. Збірку без -DCCM_SELFTEST видає відсутність символу в .elf, не значення.
 
 Код виходу скрипта — не значення глобала: 0 = PASS (або явний --plan) · 1 = FAIL · 2 = інструмент (без
 --elf, nm чи CLI не знайдено чи не запустився, nm не прочитав --elf, CLI не підключився, вивід не розпарсився) · 3 = вердикту немає (POST не біг,
-символу немає в .elf, SRAM_RST = 0). CLI — зі змінної STM32_PROGRAMMER_CLI, як у 00 і 01,
+у SRAM не результат POST, символу немає в .elf, SRAM_RST = 0). CLI — зі змінної STM32_PROGRAMMER_CLI, як у 00 і 01,
 інакше STM32_Programmer_CLI з PATH.
 
 POST BME280 (`#if defined(BME280_SELFTEST)`, образ-самотест mini несе його разом із CCM_SELFTEST)
@@ -33,7 +34,7 @@ POST BME280 (`#if defined(BME280_SELFTEST)`, образ-самотест mini н
 Чому mode=UR, а не HOTPLUG: Солдат майже весь час у STOP2, а DBG_STOP прошивка не
 вмикає — у сні SWD до нього не достукається. SRAM переживає скид (лише з SRAM_RST = 1 — нижче), а UR зупиняє ядро
 на векторі скиду ДО startup, тож читаємо значення, яке POST лишив у попередньому
-прогоні. Тому: живлення → дати завантажитись (POST іде першим у main) → скрипт.
+прогоні. Тому: прошивка → RST → ≥ 5 с (POST іде першим у main) → скрипт.
 
 SRAM переживає скид ЛИШЕ з option-бітом SRAM_RST = 1 (FLASH_OPTR біт 25; 0 — «SRAM1 and
 SRAM2 are erased when a system reset occurs», а скид під UR — системний). З нулем вердикт
@@ -59,7 +60,8 @@ PLAN = """\
    (не логер soldier_lora_e5 — у ньому POST-ів немає, FW.70), кроки збірки — RUNBOOK 2.1
    (повний .elf плати вузла — board-freeze, 00_07 FW.46).
 2. firmware/scripts/bench/00_flash.sh --elf soldier.elf --execute
-3. Дати платі завантажитись: POST іде в main() до головного циклу.
+3. Натиснути RST, зачекати ≥ 5 с: POST іде в main() до головного циклу, а доти за адресами глобалів
+   лежить код завантажувача CubeProgrammer (скрипт відповість кодом 3).
 4. 02_selftest_attest.py --elf soldier.elf  — ТОЙ САМИЙ .elf, що щойно прошито: скрипт не звіряє
    образ на платі з --elf, тож за адресами самотесту на прошитому логері прочитав би чужу SRAM
    → читання обох глобалів через SWD
@@ -77,6 +79,7 @@ BME_SYMBOLS = ("g_bme280_post_rc", "g_bme280_post_t_centi", "g_bme280_post_p_pa"
                "g_bme280_post_rh_q10", "g_bme280_post_vpd")
 BME_RC = {1: "POST не біг", -1: "NACK / збій шини", -2: "chip-id ≠ 0x60 — не BME280",
           -3: "конверсія не скінчилась у бюджет", -4: "конверсії не було (скид-патерн)"}
+LEFTOVER = "у SRAM не результат POST, а залишок завантажувача CubeProgrammer: RST, ≥ 5 с і повторити"
 PROGRAMMER = os.environ.get("STM32_PROGRAMMER_CLI") or "STM32_Programmer_CLI"
 FLASH_OPTR = 0x58004020           # stm32wle5xx.h: FLASH_REG_BASE + OPTR (0x20)
 OPTR_SRAM_RST = 1 << 25           # FLASH_OPTR_SRAM_RST: 1 — SRAM1+2 НЕ стираються системним скидом
@@ -108,6 +111,8 @@ def r32_word(stdout: str, addr: int) -> int | None:
 
 
 def verdict(values: dict[str, int]) -> tuple[int, str]:
+    if any(not -1 <= v <= 100 for v in values.values()):   # векторів у наборах — одиниці
+        return 3, f"{values}: {LEFTOVER}"
     if any(v == -1 for v in values.values()):
         return 3, "POST не виконувався — startup відпрацював, а до POST у main() плата не дійшла"
     failed = {k: v for k, v in values.items() if v != 0}
@@ -118,10 +123,12 @@ def verdict(values: dict[str, int]) -> tuple[int, str]:
 
 def verdict_bme(v: dict[str, int]) -> tuple[int, str]:
     rc = v["g_bme280_post_rc"]
+    if not -4 <= rc <= 1:
+        return 3, f"rc {rc}: {LEFTOVER}"
     if rc == 1:
         return 3, "POST BME280 не виконувався — плата не дійшла до нього в main()"
     if rc != 0:
-        return 1, f"FAIL: rc {rc} ({BME_RC.get(rc, 'невідомий код')}) — шина, ключ PB10, адреса, живлення VDD/VDDIO"
+        return 1, f"FAIL: rc {rc} ({BME_RC[rc]}) — шина, ключ PB10, адреса, живлення VDD/VDDIO"
     t, p_hpa = v["g_bme280_post_t_centi"] / 100, v["g_bme280_post_p_pa"] / 100
     rh, idx = v["g_bme280_post_rh_q10"] / 1024, v["g_bme280_post_vpd"]
     shown = f"t {t:.2f} °C · P {p_hpa:.1f} гПа · RH {rh:.1f} % · vpd_index {idx}"
@@ -142,6 +149,10 @@ def self_check() -> int:
     assert verdict({"a": 0, "b": 0})[0] == 0
     assert verdict({"a": 0, "b": 2})[0] == 1
     assert verdict({"a": -1, "b": 0})[0] == 3
+    for junk in (248645314, -1302659069):       # слова завантажувача CubeProgrammer за адресами глобалів
+        assert verdict({"a": junk, "b": 0})[0] == verdict({"a": 0, "b": junk})[0] == 3
+    assert verdict({"a": 100, "b": 0})[0] == 1
+    assert verdict({"a": 101, "b": 0})[0] == verdict({"a": -2, "b": 0})[0] == 3
     assert sram_survives_reset(0x3FFFF0AA)      # заводське FLASH_OPTR (RM0461 §3.8.7, 02_01 §7)
     assert not sram_survives_reset(0x3DFFF0AA)  # те саме з SRAM_RST = 0
     assert sram_survives_reset(r32_word("0x58004020 : BFFFF0AA", FLASH_OPTR))  # біт 31 → int32 < 0
@@ -150,6 +161,8 @@ def self_check() -> int:
     assert verdict_bme(ok)[0] == 0
     assert verdict_bme({**ok, "g_bme280_post_rc": 1})[0] == 3
     assert verdict_bme({**ok, "g_bme280_post_rc": -2})[0] == 1
+    assert verdict_bme({**ok, "g_bme280_post_rc": -4})[0] == 1
+    assert verdict_bme({**ok, "g_bme280_post_rc": 111888})[0] == verdict_bme({**ok, "g_bme280_post_rc": -5})[0] == 3
     assert verdict_bme({**ok, "g_bme280_post_vpd": 0})[0] == 1
     assert verdict_bme({**ok, "g_bme280_post_p_pa": 0})[0] == 1
     print("✅ self-check: парсер nm/-r32 і обидва вердикти")

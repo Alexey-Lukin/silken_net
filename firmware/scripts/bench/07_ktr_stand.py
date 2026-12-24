@@ -128,7 +128,8 @@ def run(ser, writer, fh, args, rows: list[dict]) -> int:
             ser.write(b"M\n")
             next_send = now + args.interval
         if not warned and now - last_m > max(SILENCE_S, 2.5 * args.interval):
-            print("⚠️  плата мовчить — натисни RST (плата з ключами після вікна консоль закриває)")
+            print("⚠️  плата мовчить — натисни RST (плата з ключами після вікна консоль закриває); двічі не допомогло, "
+                  "а перед цим стирали сторінки через SWD — зніми живлення повністю")
             warned = True
         buf += ser.read(256)
         while b"\n" in buf:
