@@ -31,6 +31,17 @@ RSpec.describe InsightGeneratorOrchestratorWorker, type: :worker do
         expect(enqueued_cluster_ids).to include(cluster.id)
       end
 
+      # [ARCH.100] Занулення мовчазних кластерів — вердикт за добу ЗВІТУ: перепрогін давньої доби сьогоднішнього
+      # стресу не стирає.
+      it "does not wipe the live stress of other clusters when it computes a past day" do
+        elsewhere = create(:tree, cluster: create(:cluster), status: :active)
+        elsewhere.update_column(:latest_stress_index, 0.42)
+
+        described_class.new.perform(date.to_s)
+
+        expect(elsewhere.reload.latest_stress_index.to_f).to eq(0.42)
+      end
+
       # Дата доби — несучий аргумент чанка: колбек, що доти ніс її окремо, знято разом
       # із `Sidekiq::Batch` (⚖️ 2026-12-17, ARCH.59), тож вона живе лише тут.
       it "passes the target date to every chunk" do

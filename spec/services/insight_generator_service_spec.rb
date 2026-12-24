@@ -103,6 +103,21 @@ RSpec.describe InsightGeneratorService, type: :service do
       expect(dark_tree.reload.latest_stress_index).to be_nil
     end
 
+    # [ARCH.100] Колонка — стрес за добу ЗВІТУ. Перепрогін давньої доби (Retry з DeadSet, наздоганяння
+    # пропущеного тіку) пише інсайти тієї доби, а сьогоднішнього маркера не рухає — ні вимірами, ні занулюванням.
+    it "leaves the live stress column alone when it computes a past day" do
+      past = date - 2
+      quiet = create(:tree, cluster: cluster, status: :active)
+      elsewhere = create(:tree, cluster: create(:cluster), status: :active)
+      [ tree, quiet, elsewhere ].each { |t| t.update_column(:latest_stress_index, 0.42) }
+      create(:telemetry_log, tree: tree, created_at: past.beginning_of_day + 12.hours)
+
+      described_class.call(past)
+
+      expect(AiInsight.where(analyzable: tree, target_date: past)).to exist
+      expect([ tree, quiet, elsewhere ].map { |t| t.reload.latest_stress_index.to_f }).to all(eq(0.42))
+    end
+
     # ⊥ Гілка «вже порожнє»: мовчазне дерево, чий стрес уже `nil`, ПОВТОРНОГО
     # запису не отримує. Гард не косметичний — без нього кожне мовчазне дерево
     # діставало б `UPDATE` щоночі назавжди, а знаменник тут 10¹² (`00_01 §1.1`).

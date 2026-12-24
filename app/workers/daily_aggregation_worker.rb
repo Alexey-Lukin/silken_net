@@ -5,15 +5,25 @@ class DailyAggregationWorker
   include Sidekiq::Job
 
   # Пріоритет "low". Дедуплікації на рівні черги немає (⚖️ 2026-12-17, ARCH.59 — Sidekiq
-  # Pro/Ent не купуємо): повторний прохід переписує ту саму добу — її якорить
-  # `AiInsight.reporting_date` (ARCH.100), а звіт тримає унікальний індекс `ai_insights`.
+  # Pro/Ent не купуємо): повторний прохід переписує ту саму добу — вона їде аргументом джоби,
+  # а звіт тримає унікальний індекс `ai_insights`.
   sidekiq_options queue: "low", retry: 3
+
+  # Скільки діб перед звітною тік перевіряє на пропуск. sidekiq-scheduler пропущеного тіку не повторює:
+  # о 01:00 лежав Redis чи машина — і доба лишалась без інсайтів, доки її не помітить людина.
+  CATCH_UP_DAYS = 7
 
   def perform(date_string = nil)
     # 1. ВИЗНАЧЕННЯ ЦІЛЬОВОЇ ДАТИ (The Project Pulse)
-    # [ARCH.100] Якір доби — з One-Home `AiInsight.reporting_date`: цей воркер ПИШЕ добу,
-    # якою потім читають перерахунок здоровʼя кластера й показ, тож розходження тут коштує найдорожче.
-    target_date = date_string.present? ? Date.parse(date_string) : AiInsight.reporting_date
+    # [ARCH.100] Якір доби — з One-Home `AiInsight.reporting_date`, і рахує його лише ТІК: він аргументу не несе, тож
+    # першим ділом, ще до бази, ставить себе ж із явною добою. Доти добу рахував кожен повтор наново, і Retry з
+    # DeadSet після півночі UTC звітував успіх за іншу добу, а доба збою лишалась порожньою.
+    if date_string.blank?
+      self.class.perform_async(AiInsight.reporting_date.to_s)
+      return
+    end
+
+    target_date = Date.parse(date_string)
 
     Rails.logger.info "🕒 [Хронометрист] Початок великої агрегації за #{target_date}..."
 
@@ -40,12 +50,13 @@ class DailyAggregationWorker
       # алерти тиші дерев приходять раніше за цей крон (sweeper кожні 5 хв, поріг 24 год).
     end
 
+    # Лише з доби звіту: перепрогін давньої доби (руками чи з DeadSet) не запускає інших.
+    enqueue_missed_days(target_date) if target_date == AiInsight.reporting_date
+
   rescue Date::Error => e
-    # ⚠️ Рядок доти казав «Невірний формат дати: #{date_string}» і робив ДВА
-    # мовчазні припущення. Перше: деталь винятку не біндилась узагалі, тож
-    # причина парс-збою гинула. Друге, гірше: провина приписувалась `date_string`,
-    # а cron кличе воркер БЕЗ аргументу (`config/sidekiq.yml`) — тоді він `nil`,
-    # лог друкує порожнечу, і читач шукає дефект у вході, якого не було.
+    # ⚠️ Рядок доти казав «Невірний формат дати: #{date_string}» і робив
+    # мовчазне припущення: деталь винятку не біндилась узагалі, тож
+    # причина парс-збою гинула.
     Rails.logger.error "🛑 [Хронометрист] Невірний формат дати (аргумент: #{date_string.inspect}): #{e.message}"
   rescue StandardError => e
     # Ми не використовуємо raise тут, якщо не хочемо, щоб Sidekiq нескінченно
@@ -53,5 +64,18 @@ class DailyAggregationWorker
     # Але для критичних збоїв — raise необхідний.
     Rails.logger.error "🛑 [Хронометрист] Критичний збій циклу агрегації: #{e.message}"
     raise e
+  end
+
+  private
+
+  # Доба без кластерного інсайту — пропущена або темна; яка з двох, розсудить її власна джоба (є телеметрія чи ні).
+  # Кластерний рядок, а не деревний: їх на добу стільки, скільки кластерів. ⚠️ Стелі: добу, з якої доїхала лише
+  # частина чанків, це вважає зробленою (решта — у DeadSet), а темну перепитує щоночі, доки вона у вікні.
+  def enqueue_missed_days(reporting_date)
+    days = ((reporting_date - CATCH_UP_DAYS)...reporting_date).to_a
+    done = AiInsight.where(analyzable_type: "Cluster", insight_type: :daily_health_summary, target_date: days)
+                    .distinct.pluck(:target_date)
+
+    (days - done).each { |day| self.class.perform_async(day.to_s) }
   end
 end

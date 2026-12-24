@@ -8,6 +8,8 @@ RSpec.describe DailyAggregationWorker, type: :worker do
     allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to)
   end
 
+  def orchestrated_days = InsightGeneratorOrchestratorWorker.jobs.map { |job| job["args"].first }
+
   describe "#perform" do
     context "when telemetry data exists" do
       before do
@@ -26,26 +28,50 @@ RSpec.describe DailyAggregationWorker, type: :worker do
         expect(InsightGeneratorOrchestratorWorker.jobs.first["args"]).to eq([ "2026-03-06" ])
       end
 
-      it "uses yesterday UTC when no date provided" do
-        # Створюємо лог за вчора
-        tree = create(:tree, status: :active)
-        yesterday = Time.current.utc.to_date - 1
-        create(:telemetry_log, tree: tree,
-          temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
-          acoustic_events: 0, growth_points: 10,
-          bio_status: :homeostasis, metabolism_s: 1000,
-          created_at: yesterday.beginning_of_day + 12.hours)
+      # Тік аргументу не несе, тож добу він мусить ЗАФІКСУВАТИ: доти її рахував кожен повтор наново, і Retry
+      # з DeadSet після півночі UTC звітував успіх за іншу добу, а доба збою лишалась порожньою.
+      it "pins the day at the tick, so a retry past midnight still computes that day" do
+        create(:telemetry_log, tree: create(:tree, status: :active), created_at: Time.utc(2026, 12, 20, 12))
 
-        described_class.new.perform
+        travel_to(Time.utc(2026, 12, 21, 1)) { described_class.new.perform }
+        expect(described_class.jobs.map { |job| job["args"] }).to eq([ [ "2026-12-20" ] ])
 
-        expect(InsightGeneratorOrchestratorWorker.jobs.size).to eq(1)
-        expect(InsightGeneratorOrchestratorWorker.jobs.first["args"]).to eq([ yesterday.to_s ])
+        travel_to(Time.utc(2026, 12, 22, 7)) { described_class.drain }
+        expect(orchestrated_days).to eq([ "2026-12-20" ])
       end
 
       it "does not directly chain ClusterHealthCheckWorker (handled by batch callback)" do
         described_class.new.perform("2026-03-06")
 
         expect(ClusterHealthCheckWorker.jobs).to be_empty
+      end
+    end
+
+    # О 01:00 лежав Redis чи сама машина — тіку не було, і доби не наздоганяв ніхто: sidekiq-scheduler пропущеного
+    # не повторює.
+    context "when an earlier tick was missed" do
+      let(:tree) { create(:tree, status: :active) }
+
+      before do
+        [ 18, 19, 20 ].each { |day| create(:telemetry_log, tree: tree, created_at: Time.utc(2026, 12, day, 12)) }
+        create(:ai_insight, analyzable: tree.cluster, insight_type: :daily_health_summary, target_date: Date.new(2026, 12, 19))
+      end
+
+      it "picks up the days that have telemetry and no insight, after the reporting day itself" do
+        travel_to(Time.utc(2026, 12, 21, 1)) do
+          described_class.new.perform
+          described_class.drain
+        end
+
+        expect(orchestrated_days).to eq([ "2026-12-20", "2026-12-18" ])
+      end
+
+      # Добирає лише тік доби звіту: перепрогін давньої доби руками чи з DeadSet не сміє запускати інших.
+      it "does not start catching up from a re-run of an old day" do
+        travel_to(Time.utc(2026, 12, 21, 1)) { described_class.new.perform("2026-12-19") }
+
+        expect(orchestrated_days).to eq([ "2026-12-19" ])
+        expect(described_class.jobs).to be_empty
       end
     end
 

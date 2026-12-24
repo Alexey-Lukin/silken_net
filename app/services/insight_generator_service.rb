@@ -7,7 +7,14 @@ class InsightGeneratorService < ApplicationService
     @start_time = date.beginning_of_day
     @end_time = date.end_of_day
     @processed_count = 0
+    @reporting_day = date == AiInsight.reporting_date
   end
+
+  # [ARCH.100] `trees.latest_stress_index` — ОДНА колонка «стрес за добу звіту», як `clusters.health_index`
+  # (той самий гард — `GenerateClusterInsightWorker#recalculate_cluster_health!`). Перепрогін давньої доби —
+  # Retry з DeadSet чи наздоганяння пропущеного тіку — пише інсайти тієї доби, а колонки не рухає: інакше
+  # маркер на мапі відкочувався б на позаминулу добу. Один раз на прохід, щоб північ посередині його не розколола.
+  def reporting_day? = @reporting_day
 
   # Синхронний режим: обробляє ВСІ кластери в одному процесі.
   # Підходить для малих датасетів або прямого виклику через InsightGeneratorService.call(date).
@@ -72,7 +79,7 @@ class InsightGeneratorService < ApplicationService
       AiInsight.where(target_date: @date, insight_type: :daily_health_summary).delete_all
 
       # [ARCH.84] Дерева поза обробленими кластерами — теж вердикт за цю добу.
-      self.class.reset_stress_outside(processed_cluster_ids)
+      self.class.reset_stress_outside(processed_cluster_ids) if reporting_day?
 
       unless processed_cluster_ids.empty?
         Cluster.where(id: processed_cluster_ids).find_each do |cluster|
@@ -222,7 +229,7 @@ class InsightGeneratorService < ApplicationService
         # [ARCH.84] `update_column` колбеків не пускає, тож броадкаст явний —
         # інакше маркер лишався б учорашнім кольором до перезавантаження.
         # Гард `unless nil?` уже означає «значення змінилось», тож зайвих не буде.
-        unless tree.latest_stress_index.nil?
+        if reporting_day? && !tree.latest_stress_index.nil?
           tree.update_column(:latest_stress_index, nil)
           tree.broadcast_map_update
         end
@@ -289,9 +296,11 @@ class InsightGeneratorService < ApplicationService
     # `after_update_commit`, тож чесний колір стресу не доїжджав до відкритого
     # дашборда ЖОДНОГО разу. Фаєримо лише на РЕАЛЬНІЙ зміні — прогін щоденний, а
     # дерево, чий стрес не зрушив, перемальовувати нема за чим.
-    stress_changed = tree.latest_stress_index != stress_index
-    tree.update_column(:latest_stress_index, stress_index)
-    tree.broadcast_map_update if stress_changed
+    if reporting_day?
+      stress_changed = tree.latest_stress_index != stress_index
+      tree.update_column(:latest_stress_index, stress_index)
+      tree.broadcast_map_update if stress_changed
+    end
 
     # ⚡ [ВИПРАВЛЕНО]:
     # Ми більше не "вбиваємо" дерево миттєво. Створюємо критичну тривогу для перевірки.
