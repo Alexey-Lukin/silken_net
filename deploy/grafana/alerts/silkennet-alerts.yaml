@@ -851,7 +851,7 @@ groups:
         for: 1h
         annotations:
           summary: "Ethereum L1 anchor завис у :sent (sustained понад 6-год stuck-поріг) — state-root не досяг :confirmed."
-          description: "storeStateRoot broadcast приземлився, але receipt-poll не довів anchor до :confirmed >6h. Причини: Alchemy RPC down / base-fee >100 Gwei cap (tx не включається) / поллер загинув (OOM). StuckSentAnchorSweeperWorker (:40) re-arm'ить poll; якщо тримається — звір anchor tx на etherscan + ETHEREUM_MAX_FEE_GWEI. Завислий :sent блокує наступний тижневий seal через double-anchor guard (ARCH.66). 05_04 / 06_08 §2.2."
+          description: "storeStateRoot broadcast приземлився, але receipt-poll не довів anchor до :confirmed >6h. Причини: Alchemy RPC down / base-fee вища за стелю ETHEREUM_MAX_FEE_GWEI (дефолт 100 Gwei, canopy — 10; tx не включається) / поллер загинув (OOM). StuckSentAnchorSweeperWorker (:40) re-arm'ить poll; якщо тримається — звір anchor tx на etherscan + ETHEREUM_MAX_FEE_GWEI. Завислий :sent блокує наступний тижневий seal через double-anchor guard (ARCH.66). 05_04 / 06_08 §2.2."
           runbook_url: "docs/05_04_Ethereum_L1_State_Anchor.md"
         labels:
           severity: warning

@@ -38,17 +38,23 @@ module Ethereum
       }
     ].to_json
 
-    # [BLOCKER-3] Gas safety caps для L1 Ethereum транзакцій.
-    # storeStateRoot(bytes32) потребує ~45,000 gas (1 SSTORE + event).
-    # 100,000 — безпечна верхня межа з запасом.
-    DEFAULT_GAS_LIMIT = 100_000
+    # [BLOCKER-3] Ліміт газу `storeStateRoot` — за ПЕРШИМ записом: він пише шість нових слотів, і
+    # доки не ліг, кожна спроба знову перша.
+    # 🔴 [ARCH.66, 2026-12-24] Доти стояло 100 000 на здогаді «1 SSTORE + event ≈ 45k» — обидва
+    # перші якорі canopy відкотились `out of gas` рівно на ліміті. Виміряно `eth_estimateGas`:
+    # 687 620 на Sepolia (Glamsterdam, EIP-8037: новий слот ≈ 110k), 160 443 за чинними правилами
+    # mainnet, які та сама вилка замінить; усі числа — `05_04 §4`. Зайвий ліміт газу не коштує, але
+    # гаманець мусить тримати резерв `ліміт × ETHEREUM_MAX_FEE_GWEI`
+    # (`Web3::KeySigner#assert_gas_reserve!`).
+    DEFAULT_GAS_LIMIT = 900_000
 
     # ⊕ [ARCH.62] Константи fee (100 Gwei cap / 2 Gwei tip) переїхали у
     # `Web3::FeePolicy` разом із присвоєнням — тримати їх тут означало б другий
     # дім для тих самих чисел. Імена ENV не змінились.
 
     # [BLOCKER-4] Мінімальний баланс ETH на oracle-гаманці для виконання L1 транзакції.
-    # 0.01 ETH достатньо для ~3-5 storeStateRoot транзакцій при нормальних gas цінах.
+    # 0.01 ETH — операторська шкала витрати (ціна кількох якорів), а не резерв однієї транзакції:
+    # той залежить від ліміту й стелі fee, і його судить `Web3::KeySigner#assert_gas_reserve!`.
     # [INF.22] Default value — fallback if SystemParameter not seeded yet.
     DEFAULT_MIN_ANCHOR_BALANCE_ETH = 0.01
 
@@ -306,7 +312,7 @@ module Ethereum
       # дефолти 100/2), тож поведінка L1 не змінилась. Абзац вище лишається як
       # ІСТОРІЯ дефекту: він пояснює, ЧОМУ kwarg'и були оголошенням без механізму.
       # `gas_limit` лишається ТУТ свідомо — він властивість ЦЬОГО виклику
-      # (~45k на `storeStateRoot`), а не мережі.
+      # (`DEFAULT_GAS_LIMIT`), а не мережі.
 
       tx_hash = signer.transact(
         client, contract, "storeStateRoot", root_bytes,

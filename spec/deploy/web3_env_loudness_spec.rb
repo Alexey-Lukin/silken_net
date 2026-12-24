@@ -165,6 +165,17 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
       expect(guard.violations(clear, signer_process: true, web_process: false).grep(/\[address\]|\[chain\]/)).to be_empty
     end
 
+    # [ARCH.66] The anchor transaction needs `gas limit × fee cap` sitting on the wallet
+    # (`Web3::KeySigner#assert_gas_reserve!`). While that reserve fits under the operator
+    # threshold, `ratio ≥ 1` also means "the anchor will go"; above it the dashboard says OK and
+    # the anchor does not. ⚠️ Canopy only: production still inherits the 100 Gwei default (0.09 ETH).
+    it "keeps canopy's anchor reserve under the wallet threshold that pages" do
+      cap_wei = role_clear("canopy", "job").fetch("ETHEREUM_MAX_FEE_GWEI").to_i * Web3::FeePolicy::GWEI
+      service = Ethereum::StateAnchorService
+
+      expect(service::DEFAULT_GAS_LIMIT * cap_wei).to be_between(1, service::DEFAULT_MIN_ANCHOR_BALANCE_ETH * 10**18)
+    end
+
     it "resolves non-empty role envs (the parser is not judging an empty hash)" do
       aggregate_failures do
         expect(role_clear(nil, "coap").size).to be > 10

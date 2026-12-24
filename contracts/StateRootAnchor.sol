@@ -15,7 +15,8 @@ import "@openzeppelin/contracts/access/AccessControl.sol";
  *      Один раз на тиждень EthereumAnchorWorker → StateAnchorService викликає
  *      storeStateRoot(bytes32), записуючи незмінний proof of state в Ethereum L1.
  *
- *      Gas-ефективність: тільки 1 SSTORE (bytes32) на тиждень.
+ *      Газ: один виклик на тиждень, шість слотів сховища (перший запис — усі нові, далі
+ *      чотири оновлення і два нові); виміряна ціна й ліміт — docs/05_04 §4.
  *
  * [BLOCKER-1] Контракт створено для заміни захардкодженого ABI в Ruby-сервісі.
  * @custom:security-contact security@silkennet.com

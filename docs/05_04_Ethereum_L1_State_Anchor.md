@@ -254,7 +254,7 @@ root_bytes = "0x#{state_root}"   # 64-char hex → 0x-prefixed bytes32
        │
 signer.transact(client, contract, "storeStateRoot", root_bytes,
                 nonce: anchor.nonce, legacy: false,
-                gas_limit: DEFAULT_GAS_LIMIT)          # 100_000 (ENV-overridable)
+                gas_limit: DEFAULT_GAS_LIMIT)          # 900_000 (ENV-overridable)
        │
        ▼
 anchor.update!(status: :sent, tx_hash:)
@@ -278,7 +278,7 @@ return anchor   # EthereumAnchor (:sent → поллер доведе до :conf
 | `ETHEREUM_ANCHOR_CONTRACT` | Адреса `StateRootAnchor` контракту на Mainnet | — (required) |
 | `ETHEREUM_MAX_FEE_GWEI` | Gas fee cap (Gwei) — читає `Web3::FeePolicy`, не цей сервіс [ARCH.62] | `100` |
 | `ETHEREUM_PRIORITY_FEE_GWEI` | Validator tip (Gwei) — там само | `2` |
-| `ETHEREUM_GAS_LIMIT` | Gas limit для `storeStateRoot` | `100_000` |
+| `ETHEREUM_GAS_LIMIT` | Gas limit для `storeStateRoot` — за виміром першого запису (↓ «Газ») | `900_000` |
 
 > ⚠️ **Безпека:** `ETHEREUM_ANCHOR_PRIVATE_KEY` ніколи не повинен потрапляти в Git. Шлях один — deploy-ENV: `Web3::OracleSigner` читає його `ENV.fetch` без credentials-гілки, а образ і не несе `credentials.yml.enc` (SEC.22, [`06_04 §5.7`](06_04_Secrets_Checklist)).
 
@@ -315,9 +315,18 @@ return anchor   # EthereumAnchor (:sent → поллер доведе до :conf
 **Тип транзакції:** EIP-1559 (`legacy: false`)  
 **Метод контракту:** `storeStateRoot(bytes32 root)` — nonpayable  
 **View метод:** `getRootAtIndex(uint256 index)` — повертає (root, timestamp) для ISO 14064 / Verra VCS compliance  
-**Gas:** `DEFAULT_GAS_LIMIT = 100_000` (safety cap), `storeStateRoot` потребує ~50,000 gas (2 SSTORE + event)
+**Газ:** `DEFAULT_GAS_LIMIT = 900_000` — за першим записом, таблиця нижче
 **Мінімальний інтервал:** `MIN_ANCHOR_INTERVAL = 6 days` — захист від спаму при компрометованому oracle
 **block.timestamp:** Може відрізнятись від реального часу до ~12 секунд (Ethereum PoS). Для compliance-звітності використовуйте `EthereumAnchor.anchored_at`.
+
+**Газ `storeStateRoot` — виміряно 2026-12-24** (`eth_estimateGas`; mainnet — той самий байткод через override стану). Виклик пише шість слотів: перший запис — усі нові, далі чотири оновлення і два нові. Ліміт беруть за ПЕРШИМ записом за дорожчими правилами: доки він не ліг, кожна спроба знову перша, а Glamsterdam прийде й на mainnet.
+
+| Правила | Перший запис | Наступні |
+|---------|--------------|----------|
+| Sepolia — Glamsterdam з 2026-10-06 (EIP-8037: новий слот ≈ 110 тис. газу, від ліміту блока не залежить) | 687 620 | 292 832 |
+| Ethereum mainnet — чинні (новий слот ≈ 22 тис.; дати Glamsterdam ще не призначено) | 160 443 | 91 771 |
+
+🔴 **[ARCH.66] Доти ліміт стояв 100 000 на здогаді «~50k, 2 SSTORE», і обидва перші якорі canopy відкотились `out of gas`** (Sepolia, `gasUsed = gasLimit`, `status 0x0`): 2026-09-07 `0x81fe8794a14abe8f62806e8f61591152e4436ad4ef41b9e7956da8888779c799` і 2026-09-14 `0xc9b29dbe3281e7ae0c96b767417dfedbdc43f31c9a6210c465607f705eaede81`. Зайвий ліміт газу не коштує, але на гаманці мусить лежати резерв `ліміт × ETHEREUM_MAX_FEE_GWEI` (`Web3::KeySigner#assert_gas_reserve!`): 0.09 ETH на дефолтних 100 Gwei. Canopy запінено на 10 Gwei (`config/deploy.canopy.yml`) — резерв 0.009 ETH, під операторським порогом 0.01.
 
 ---
 
@@ -459,6 +468,7 @@ Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 | `updates EthereumAnchor to sent with tx_hash on success` | Persistence BLOCKER-2 |
 | `raises and sets status: failed if ETH balance too low` | Balance guard BLOCKER-4 |
 | `puts the ENV fee-cap on the client attributes the gem actually reads` | Gas management BLOCKER-3 — пін на АТРИБУТИ, не на kwargʼи [SEC.17] |
+| `gives storeStateRoot a gas limit that covers the FIRST write` | Дефолтний ліміт газу не нижчий за виміряну ціну першого запису (§4) |
 | `stores all state_root components for independent verification` | BLOCKER-6 |
 | `connects to Alchemy Ethereum RPC` | Правильний RPC endpoint |
 | `calls storeStateRoot with a 0x-prefixed bytes32 root` | Формат bytes32 аргументу |
@@ -594,7 +604,7 @@ ETHEREUM_ANCHOR_CONTRACT=0x...
 # Gas management (опціональні; значення за замовчуванням — безпечні для більшості умов)
 ETHEREUM_MAX_FEE_GWEI=100        # Default: 100 Gwei cap
 ETHEREUM_PRIORITY_FEE_GWEI=2     # Default: 2 Gwei (validator tip)
-ETHEREUM_GAS_LIMIT=100000        # Default: 100_000 (storeStateRoot ~45k gas)
+ETHEREUM_GAS_LIMIT=900000        # Default: 900_000 (перший запис — до 687 620 газу, §4)
 ```
 
 ### Рекомендовані перевірки перед деплоєм
@@ -603,7 +613,7 @@ ETHEREUM_GAS_LIMIT=100000        # Default: 100_000 (storeStateRoot ~45k gas)
 # 1. Переконатись, що всі ENV встановлені:
 bin/rails runner "ENV.fetch('ALCHEMY_ETHEREUM_RPC_URL'); ENV.fetch('ETHEREUM_ANCHOR_PRIVATE_KEY'); ENV.fetch('ETHEREUM_ANCHOR_CONTRACT'); puts 'OK'"
 
-# 2. Перевірити баланс oracle-гаманця (> 0.01 ETH):
+# 2. Перевірити баланс oracle-гаманця (≥ ліміт × ETHEREUM_MAX_FEE_GWEI — 0.09 ETH на дефолтах, §4):
 # Через Alchemy Dashboard або etherscan.io
 
 # 3. Запустити тести:
@@ -762,7 +772,7 @@ aderyn . --skip-update-check -o aderyn-report.sarif            # aderyn.toml
 
 ### Anchor-транспорт: baseline direct-L1; AVS відхилено; довготривала тривкість (far-horizon)
 
-**Baseline (чинний, лишається).** State root пишеться напряму в Ethereum L1 — найвища децентралізація/immutability + золотий стандарт для аудиторів. Вартість у 2026 неістотна: `storeStateRoot` ~50k gas при gas ~0.05–0.5 gwei → **порядок кількох доларів на рік** (52 tx), а не «$5–15/tx» старої оцінки (та стояла на 40–100 gwei — режимі, якого більше немає). 100-Gwei cap = worst-case стеля від рідкого спайку (він лише відкладе включення — weekly+retry це терпить), не робоча ціна.
+**Baseline (чинний, лишається).** State root пишеться напряму в Ethereum L1 — найвища децентралізація/immutability + золотий стандарт для аудиторів. Вартість неістотна: 52 якорі — ≈ 4.8 млн газу на рік за чинними правилами mainnet і ≈ 15.6 млн за Glamsterdam (§4), тобто при base fee ≈ 0.1 Gwei і нашій чайовій 2 Gwei **≈ 0.01 і ≈ 0.03 ETH на рік** (переміряно 2026-12-24; доти — «~50k gas»), а не «$5–15/tx» старої оцінки (та стояла на 40–100 gwei — режимі, якого більше немає). 100-Gwei cap = worst-case стеля від рідкого спайку (він лише відкладе включення — weekly+retry це терпить), не робоча ціна.
 
 **EigenLayer AVS — відхилено (won't-do, 2026-07-19).** Розглядався як дешевша L1-альтернатива для weekly-запису; присуд — не робити, за трьома незалежними осями:
 - **Economics зникла.** Стара теза «дешевший AVS» стояла на 40–100 gwei; у 2026 direct-L1 = копійки/рік → оптимізувати нічого.

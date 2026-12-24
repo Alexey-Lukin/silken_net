@@ -222,6 +222,12 @@ env:
     # ⛔ Never "fill" ETHEREUM_ANCHOR_CONTRACT with the Amoy StateRootAnchor: a well-formed
     # address on the WRONG chain is the silent class INF.27 Q2 names, and it would ride straight
     # into an MRV lineage report (Mrv::LineageReportService reads it from the web container).
+    # [ARCH.66, 2026-12-24] Fee cap pinned for this slot. The anchor transaction needs `gas limit ×
+    # cap` sitting on the wallet (`Web3::KeySigner#assert_gas_reserve!`): at the code default of
+    # 100 Gwei that is 0.09 ETH, and the Sepolia wallet held 0.0114. 10 Gwei makes it 0.009 — under
+    # the 0.01 ETH operator threshold, so the balance alert still speaks before the anchor stops
+    # (pin: `web3_env_loudness_spec`). Sepolia base fee that day: 0.011 Gwei.
+    ETHEREUM_MAX_FEE_GWEI: "10"
 
 # 🔴 CANOPY НЕ ПЕРЕВИЗНАЧАЄ ACCESSORY `alloy` — І ЦЕ ПРИСУД, А НЕ ПРОПУСК [⚖️ founder 2026-08-31].
 # Тут стояв override `accessories.alloy.env.clear.DEPLOYMENT_SLOT: canopy`, заведений проти

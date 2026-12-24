@@ -219,7 +219,8 @@ RSpec.describe Ethereum::StateAnchorService do
       allow(ENV).to receive(:fetch).with("ETHEREUM_ANCHOR_CONTRACT").and_return("0x" + "cd" * 20)
       allow(ENV).to receive(:fetch).with("ETHEREUM_MAX_FEE_GWEI", anything).and_return(100)
       allow(ENV).to receive(:fetch).with("ETHEREUM_PRIORITY_FEE_GWEI", anything).and_return(2)
-      allow(ENV).to receive(:fetch).with("ETHEREUM_GAS_LIMIT", anything).and_return(100_000)
+      # Дефолт сервісу, а не власне число: `.env` машини приклади не судить.
+      allow(ENV).to receive(:fetch).with("ETHEREUM_GAS_LIMIT", anything) { |_key, default| default }
 
       # [BLOCKER-4] Mock balance check — sufficient balance by default
 
@@ -290,13 +291,27 @@ RSpec.describe Ethereum::StateAnchorService do
         expect(mock_client).to have_received(:max_fee_per_gas=).with(100 * (10**9)).twice
         expect(mock_client).to have_received(:max_priority_fee_per_gas=).with(2 * (10**9)).twice
         expect(mock_client).to have_received(:transact) do |_contract, _method, _root, **opts|
-          expect(opts[:gas_limit]).to eq(100_000)
           expect(opts[:legacy]).to be false
           # ⛔ fee-kwargʼи більше НЕ їдуть: kwarg, якого приймач не читає, є
           # оголошенням без механізму — рівно те, що тут і зламалось.
           expect(opts).not_to include(:max_fee_per_gas)
           expect(opts).not_to include(:max_priority_fee_per_gas)
         end
+      end
+    end
+
+    # 🔴 [ARCH.66, 2026-12-24] Доти фікстура підставляла 100_000 замість дефолту сервісу, а приклад
+    # пінив те саме число: зелена спека над лімітом, на якому обидва перші якорі canopy згоріли
+    # `out of gas` (Sepolia, 2026-09-07 і 09-14: `gasUsed == gasLimit`, `status 0x0`). Число тут —
+    # `eth_estimateGas` ПЕРШОГО запису за дорожчими з двох виміряних правил (`05_04 §4`): доки він
+    # не ліг, кожна спроба знову перша.
+    it "gives storeStateRoot a gas limit that covers the FIRST write" do
+      allow(mock_client).to receive(:transact).and_return("0x" + "aa" * 32)
+
+      described_class.new.anchor_to_l1!
+
+      expect(mock_client).to have_received(:transact) do |_contract, _method, _root, **opts|
+        expect(opts[:gas_limit]).to be >= 687_620
       end
     end
 
