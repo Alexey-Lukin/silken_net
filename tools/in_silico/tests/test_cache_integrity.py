@@ -4206,29 +4206,36 @@ def test_dendrometer_verdicts_are_read_on_both_forms_of_the_field():
 
 
 def test_dendrometer_adverse_corner_reads_every_named_cold_hour():
-    """114 (HW.54 Р3(в), (2j)) — the corner called adverse judges the range at the coldest hour, and the tree reads that hour on
-    two airs: `81`'s capsule edge on ERA5 and `122`'s, the same lump on MERRA-2. The verdicts must be read on the colder one,
-    and `122`'s readings below the sensors' own range named as outside every row, not dropped.
+    """114 (HW.54 Р3(в), (2j)) — the corner called adverse judges the range at the coldest hour, and the tree reads that hour many
+    ways: `81`'s capsule edge on ERA5's air, `122`'s on MERRA-2's — per sky, dew column, kernel and day. So the second pass must
+    stand at the coldest of them the sensors are still specified for, and the colder ones be named as outside every row. The
+    readings are walked off `122`'s cache, not listed here: a list by hand is how a colder one gets missed.
 
     CAN catch: a colder named reading appearing upstream while the corner stays where it was · a reading below the rows' range
     judged, or left out. CANNOT catch: which air the plot follows — the capsule's logger is the judge.
     """
     d = json.loads((CACHE / "mechanical/dendrometer_support_budget.json").read_text())
     z81, z122 = (json.loads((CACHE / f"thermal/{f}.json").read_text()) for f in ("capsule_cold_edge_sky", "capsule_cold_edge_second_reading"))
-    ks, before = z122["kernel_sensitivity"], z122["day_before_the_hourly_record"]
-    named = {"capsule_sky_edge_81": z81["edges"]["deep"]["coldest_c"],
-             "capsule_sky_edge_122": z122["merra2_air_by_sky"]["formula_clear"]["coldest_C"]}
-    colder = {"kernel_scaled": ks["merra2_air_by_sky"]["formula_clear"]["coldest_C"],
-              "days_before_the_hourly_record": min(x["capsule_C"] for x in before["sweep"]),
-              "days_before_the_hourly_record_kernel_scaled": min(h["capsule_C"] for hits in ks["days_before_the_hourly_record"][
-                  "below_requirement_at_air_minus_dew_K"].values() for h in hits)}
-    hour = d["second_readings"].get("coldest_hour", {"read_C": d["scale_magnet_temperature"]["inputs"]["t_cold_C"]})
-    assert min(hour["read_C"].values()) <= min(named.values()), \
-        f"the corner called adverse stops at {min(hour['read_C'].values())} °C, while the tree reads the same edge at {min(named.values()):.2f} °C"
-    assert hour["read_C"] == named and hour["below_the_sensors_range_C"] == colder
-    floor_c = max(r["operating_C"][0] for r in d["inputs"]["sensors"].values())
-    assert hour["sensors_operating_min_C"] == floor_c and max(colder.values()) < floor_c < min(named.values())
-    assert set(d["second_readings"]["verdicts"]) == set(named)
+
+    def capsule(node, path=()):   # every capsule temperature by path; the air's own summaries and the requirement are not one
+        if isinstance(node, dict):
+            for k, v in node.items():
+                yield from capsule(v, (*path, k))
+        elif isinstance(node, list):
+            for v in node:
+                yield from capsule(v, path)
+        elif not {"air", "model"} & set(path) and (path[-1] == "coldest_C" or any(k.startswith("capsule_") and k.endswith("_C") for k in path)):
+            yield path, node
+
+    read = list(capsule(z122))
+    coldest = min(z81["edges"]["deep"]["coldest_c"], *(t for _, t in read))
+    hour, floor_c = d["second_readings"]["coldest_hour"], max(r["operating_C"][0] for r in d["inputs"]["sensors"].values())
+    judged = min(hour["read_C"].values())
+    assert judged == pytest.approx(max(coldest, floor_c), abs=1e-12), \
+        f"the corner called adverse stops at {judged:.2f} °C, while the tree reads the same edge down to {coldest:.2f} °C and the sensors are specified to {floor_c:g} °C"
+    assert hour["sensors_operating_min_C"] == floor_c and set(d["second_readings"]["verdicts"]) == set(hour["read_C"])
+    named = hour["named_by_122_C"].values()
+    assert {t for path, t in read if path[-1] == "coldest_C"} <= set(named) and min(named) == min(t for _, t in read), "a reading of the coldest hour is not among the named"
 
 
 def test_dendrometer_session_scale_prints_what_the_gap_leaves_for_the_phase():

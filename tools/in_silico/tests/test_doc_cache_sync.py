@@ -4677,7 +4677,7 @@ def test_dendrometer_sensor_table_documents_follow_the_cache():
     assert rch["rows"]["TMAG5273A1"]["pairs"]["x_y"]["reach_3mm"] == "tolerance"
 
 
-# ── the same leg, 2026-12-24: the verdicts of (2c)–(2i) on both forms of the field and both readings of the coldest hour (114
+# ── the same leg, 2026-12-24: the verdicts of (2c)–(2i) on both forms of the field and at the coldest hour the rows speak for (114
 # `second_readings`) ⟷ SUMMARY's two (2j) paragraphs and the markers beside the sentences a second reading turns.
 def _held(verdict) -> set:
     """A verdict's set, flat: a list's items, or a dict's keys down to the lists or numbers it holds (None = not held)."""
@@ -4690,7 +4690,7 @@ def _second_readings114(d: dict) -> tuple[str, str, list]:
     """SUMMARY's two (2j) paragraphs and their markers, built from the cache. Every set and direction is asserted first, so a re-run
     that turns one reds with the reason; a thickness is rounded UP and a gap DOWN, the side that keeps «holds» true."""
     (half, sq), (half_m2, sq_m2) = ((v["sinusoidal_half"], v["square_wave_2_over_pi"]) for v in (
-        d["second_readings"]["verdicts"][h] for h in ("capsule_sky_edge_81", "capsule_sky_edge_122")))
+        d["second_readings"]["verdicts"][h] for h in ("capsule_sky_edge_81", "coldest_named_hour")))
     kinds, p3, ts = ("kind", "adverse"), f"{_P3} x_y", ("1", "2", "3", "5", "10")
     form = d["sensor_session_block_scale"]["prefactors"]
     ratio = form["square_wave_2_over_pi"] / form["sinusoidal_half"]
@@ -4763,35 +4763,41 @@ def _second_readings114(d: dict) -> tuple[str, str, list]:
         f"×{ratio:.2f} the range on the sensor at the coldest hour. So a scale is chosen between the two forms, never off one, and its own amplitude at "
         f"+25 °C decides. The linear compensation's counts ({n['linearity_holds_3mm_REFeB'][1]} of {d[_LIN]['cells_total']} · {n['linearity_ti_holds_3mm_REFeB'][1]} of "
         f"{_lin_ti(d)['cells_total']}) and the angle rows' ({own[1]} of {d[_ANG]['cells_total']}, the TMAG6180 at the adverse corner too) each gain one cell.")
-    # the second axis: the same edge on MERRA-2's air
+    # the second axis: the coldest hour the rows still speak for
     hour, sets = d["second_readings"]["coldest_hour"], half.keys() - {"session_gap_window_mm_t2"}
-    era5, merra2 = (hour["read_C"][f"capsule_sky_edge_{n_}"] for n_ in (81, 122))
+    era5, end, read = hour["read_C"]["capsule_sky_edge_81"], hour["read_C"]["coldest_named_hour"], hour["named_by_122_C"]
     assert {w: _held(half[w]) - _held(half_m2[w]) for w in sets if _held(half[w]) != _held(half_m2[w])} == {"holds_with_unwrap_floor": {"t3:g2 adverse REFeB_sintered"}} \
         and all(_held(half_m2[w]) <= _held(half[w]) for w in sets) and all(_held(sq[w]) == _held(sq_m2[w]) for w in sets), \
         "the colder hour moves another verdict than the one the page names — rewrite the second (2j) paragraph"
     grow = [b["thickness_limit_mm_at_realistic_gap"][f]["adverse"] - a["thickness_limit_mm_at_realistic_gap"][f]["adverse"]
             for a, b in ((half, half_m2), (sq, sq_m2)) for f in _ST_FAMS if a["thickness_limit_mm_at_realistic_gap"][f]["adverse"]]
-    assert min(grow) > 0 and max(grow) < 0.02
+    assert min(grow) > 0 and max(grow) < 0.03
     win, win_m2 = (v["session_gap_window_mm_t2"]["best_fit"] for v in (half, half_m2))
     assert all(v["session_gap_window_mm_t2"][ro]["N38"][0] <= 3.0 <= v["session_gap_window_mm_t2"][ro]["N38"][1] for v in (half_m2, sq_m2) for ro in ("best_fit", "ti_total_drift"))
     assert all(0 < win_m2[g][0] - win[g][0] < 0.01 for g in win) and 0.02 < win_m2["N45"][0] - 3.0 < 0.03 and 0.0 < win_m2["44H"][0] - 3.0 < 0.02
     cap = [v["period_cap_mm"]["REFeB_sintered"]["adverse"] for v in (half, half_m2)]
-    lim_m2, out = half_m2["thickness_limit_mm_at_realistic_gap"], hour["below_the_sensors_range_C"]
-    assert max(out.values()) < hour["sensors_operating_min_C"] < merra2
+    lim_m2, days = half_m2["thickness_limit_mm_at_realistic_gap"], ("days_before_the_hourly_record", "days_before_the_hourly_record:kernel_scaled")
+    # the readings stand on both sides of the rows' end, so the pass stands AT it; the page names them by what puts them where they are
+    assert end == hour["sensors_operating_min_C"] == -40.0 and {k for k, t in read.items() if t < end} == {
+        "formula_clear:kernel_scaled", "dew_capped_at_air:kernel_scaled", "dew_read_as_frost_point:kernel_scaled", *days}, \
+        "`122`'s readings changed sides of the sensors' range — rewrite the second (2j) paragraph"
+    assert min(t for k, t in read.items() if k not in days) == read["dew_read_as_frost_point:kernel_scaled"]
     t_c = lambda x, nd=2: f"{x:.{nd}f}".replace("-", "−")  # noqa: E731
     second = (
-        f"**… and on the colder reading of the coldest hour (2026-12-24, `second_readings.coldest_hour`).** The adverse corner above takes the capsule's sky edge "
-        f"from `81`, on ERA5's air: {t_c(era5)} °C. `122` runs the same lump on MERRA-2's and bottoms at **{t_c(merra2)} °C**. The magnet is stronger "
-        f"there still, so REFeB's period cap shrinks from {_floor(cap[0]):.2f} to **{_floor(cap[1]):.2f} mm** and (2c)'s thickness limits on 3 mm rise by less than "
-        f"0.02 mm (REFeB from {_ceil(lim_m2['REFeB_sintered']['adverse']):.2f} mm, RE₂Co₁₇ from {_ceil(lim_m2['RE2Co17']['adverse']):.2f}). One verdict moves: on ½·B_r the unwrap floor takes REFeB off "
-        f"the wall's 2 mm at t 3 mm too, not only at t 5 and 10; on the square-wave field none does. The session's N38 keeps 3 mm on both readings of the offset — the "
-        f"bottom of its window rises by less than 0.01 mm — while N45 then needs up to three hundredths of a millimetre beyond 3 mm. `122` reads deeper still — "
-        f"**{t_c(out['kernel_scaled'])} °C** on `71`'s ×0.7 still-air kernel, **{t_c(out['days_before_the_hourly_record'])} °C** on the coldest day before its hourly record, "
-        f"**{t_c(out['days_before_the_hourly_record_kernel_scaled'])} °C** with both — and that is below the {t_c(hour['sensors_operating_min_C'], 0)} °C every row of the table is specified to: "
-        f"on those readings the sensor is out of its datasheet, and nothing in this section speaks for it.")
+        f"**… and at the coldest hour the rows still speak for (2026-12-24, `second_readings.coldest_hour`).** The adverse corner above takes the capsule's sky "
+        f"edge from `81`, on ERA5's air: {t_c(era5)} °C. `122` runs the same lump on MERRA-2's and reads it colder: **{t_c(read['formula_clear'])} °C** under the same "
+        f"sky, {t_c(read['dew_read_as_frost_point'])} °C if the air's dew column is a frost point, and past {t_c(end, 0)} °C on each of two further readings — "
+        f"**{t_c(read['formula_clear:kernel_scaled'])} to {t_c(read['dew_read_as_frost_point:kernel_scaled'])} °C** on `71`'s ×0.7 still-air kernel, "
+        f"**{t_c(read[days[0]])} °C** on the coldest day before its hourly record, **{t_c(read[days[1]])} °C** with both. They stand on both sides of {t_c(end, 0)} °C, "
+        f"the end every row of the table is specified to, so the verdicts are run again AT that end: no reading inside the range is colder, whichever is right. The "
+        f"magnet is stronger there still, so REFeB's period cap shrinks from {_floor(cap[0]):.2f} to **{_floor(cap[1]):.2f} mm** and (2c)'s thickness limits on 3 mm rise "
+        f"by less than 0.03 mm (REFeB from {_ceil(lim_m2['REFeB_sintered']['adverse']):.2f} mm, RE₂Co₁₇ from {_ceil(lim_m2['RE2Co17']['adverse']):.2f}). One verdict moves: "
+        f"on ½·B_r the unwrap floor takes REFeB off the wall's 2 mm at t 3 mm too, not only at t 5 and 10; on the square-wave field none does. The session's N38 keeps "
+        f"3 mm on both readings of the offset — the bottom of its window rises by less than 0.01 mm — while N45 then needs up to three hundredths of a millimetre "
+        f"beyond 3 mm. On the readings below {t_c(end, 0)} °C the sensor is out of its datasheet, and nothing in this section speaks for it.")
     here = "«The same verdicts on a square-wave field» below"
     marks = [
-        f"in that same hour (**{t_c(era5)} °C**) [⊕ 2026-12-24: on MERRA-2's air the same edge is {t_c(merra2)} °C, `122` — below]",
+        f"in that same hour (**{t_c(era5)} °C**) [⊕ 2026-12-24: on MERRA-2's air `122` reads the same edge at {t_c(read['formula_clear'])} °C and colder — below]",
         f"even its weakest class puts more than the range on the sensor at the cold end there [⊕ 2026-12-24: at t 3 mm too on that colder edge, and more families on a square-wave field — {here}]",
         f"there (isothermal ⊥ kind ⊥ adverse). [⊕ 2026-12-24: on ½·B_r — a square-wave field brings RECo₅ and the t 2 mm scale back on 3 mm; {here}.]",
         f"under the radome's own 2.0 mm wall [⊕ 2026-12-24: on a square-wave field past the wall, still under every TI package's reach — {here}]",
