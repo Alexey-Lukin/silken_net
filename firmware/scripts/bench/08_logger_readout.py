@@ -463,10 +463,13 @@ def stitch(parsed: list[dict], report: list[str]) -> list[dict]:
     """Дампи візитів → ряди без повторів: кільце старе затирає, тож виміри, яких в останньому дампі
     вже немає, беруть із попередніх файлів. Немає спільного виміру — ряд порвано вголос."""
     # У битому дампі міг загубитись рядок `#P`, і тоді виміри носять номер попередньої сторінки. Номер беремо з цілого дампа, де
-    # ті самі виміри є (повтор візиту, наступний візит), — інакше вони ляжуть у ряд удруге.
-    page = {meas_key(r)[1:]: r["pg"] for t in parsed if dump_whole(t["dump"]) for r in t["dump"]["records"] if r["kind"] == "meas"}
+    # ті самі виміри є (повтор візиту, наступний візит), — інакше вони ляжуть у ряд удруге. Номера, який цілий дамп підтверджує, не
+    # чіпаємо: такий самий вимір буває й в іншій епосі.
+    whole = [r for t in parsed if dump_whole(t["dump"]) for r in t["dump"]["records"] if r["kind"] == "meas"]
+    sure, page = {meas_key(r) for r in whole}, {meas_key(r)[1:]: r["pg"] for r in whole}
     for r in (r for t in parsed if not dump_whole(t["dump"]) for r in t["dump"]["records"] if r["kind"] == "meas"):
-        r["pg"] = page.get(meas_key(r)[1:], r["pg"])
+        if meas_key(r) not in sure:
+            r["pg"] = page.get(meas_key(r)[1:], r["pg"])
 
     def last(g: dict) -> float:
         return max((parsed[n]["anchors"][0][1] for n in g["files"] if parsed[n]["anchors"]), default=0.0)
@@ -1335,6 +1338,12 @@ def selftest() -> int:
         files = [*whole[:n], cracked, *whole[n:]]
         assert len(map_captures(files)[0]) == 4800, (n, q, len(map_captures(files)[0]))
         verdict("pass", files, M, E, "вимірів 4753, пропущено 0", "дожив")
+    # битий файл, а перший вимір двох епох той самий (шток на упорі): номера, який цілий дамп підтверджує, не чіпаємо
+    two = "".join(f"#R,0,1,{o + 1800},0,30\n#P,{q},{o + 1800},0,30\n{o + 1800},0,500,-1.5\n" + "".join(
+        f"{o + 1800 * k},0,{100 * q + k},-1.5\n" for k in range(2, 5)) for q in (1, 2))
+    again = cap(o + 7300, u0, two)
+    rows, rep, _ = map_captures([again.replace(f"{o + 7200},0,204,-1.5\n", ""), again])
+    assert [r["epoch"] for r in rows] == [0] * 4 + [1] * 4, (rows, rep)
     # якір без пари в дампі (одразу після першого запису — вимір ще в RAM) або без дампа — не призначено
     for early in (cap(o + 1900, u0, f"#P,0,{o + 1800},0,30\n#R,0,1,{o + 1800},0,30\n"), cap(o + 100, u0)):
         rows, rep, _ = map_captures([early, cap(o + 93700, ru(o + 93700), after)])
