@@ -93,7 +93,10 @@ class UnpackTelemetryWorker
     binary_payload = Base64.decode64(encoded_payload)
 
     # 2. ІДЕНТИФІКАЦІЯ ШЛЮЗУ (The Queen Node)
-    gateway = Gateway.find_by(uid: gateway_uid.to_s.strip.upcase)
+    # Форму UID судить і демон, але він — окремий образ на анкері, і старіший кладе в чергу все, що прийшло в датаграмі.
+    # Нульового байта Postgres не приймає: така джоба падала б у повторах 16 годин, а прислати їх може будь-хто.
+    uid = gateway_uid.to_s.strip.upcase
+    gateway = Gateway.find_by(uid: uid) if uid.match?(CoapServerPdu::GATEWAY_UID)
 
     unless gateway
       Rails.logger.warn "⚠️ [Uplink] Невідоме джерело: UID=#{gateway_uid.inspect}, IP=#{sender_ip}. Скидання з'єднання."
