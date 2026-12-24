@@ -31,6 +31,7 @@ lv:
           one: "%{count} aktīvs mezgls"
           other: "%{count} aktīvi mezgli"
         heading: Karavīru flote komandā
+        shown: redzami %{shown} no %{total}
       header:
         heartbeat: Sirdsdarbība
       labels:

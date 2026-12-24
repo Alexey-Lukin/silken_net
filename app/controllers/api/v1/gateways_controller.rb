@@ -4,6 +4,10 @@
 module Api
   module V1
     class GatewaysController < BaseController
+      # Стеля сітки вузлів на сторінці шлюзу. Екран її оголошує [UI.4]: розмір зрізаної
+      # вибірки, поданий як кількість активних, — вигаданий вимір.
+      NODE_GRID_LIMIT = 200
+
       # GET /gateways
       def index
         # [PERF.1 (а)] Преload `:latest_gateway_telemetry_log` знято: щоб узяти по
@@ -52,20 +56,25 @@ module Api
           format.json { render json: GatewayBlueprint.render_as_hash(@gateway) }
           format.html do
             @latest_log = @gateway.latest_gateway_telemetry_log
-            # [UI.3] Три властивості цього рядка несучі, і жодна не косметична.
-            # `includes` — бо сітка кличе `under_threat?` на КОЖЕН вузол (до 200
-            # EXISTS'ів на рендер). `.to_a` — бо компонент спершу лічить, а потім
+            # [UI.3] Чотири властивості цього рядка несучі, і жодна не косметична.
+            # `includes` — бо сітка кличе `under_threat?` на КОЖЕН вузол (до стелі
+            # EXISTS'ів на рендер). `order` — бо без нього `limit` лишає в сітці
+            # ВИПАДКОВУ підмножину. `.to_a` — бо компонент спершу лічить, а потім
             # ітерує ту саму колекцію: на relation це COUNT + SELECT, на масиві
             # один SELECT. І саме масив робить правдивим докстрінг компонента,
             # який роками ЗАЯВЛЯВ `Array<Tree> pre-loaded`, отримуючи relation.
-            @active_soldiers = @gateway.trees.where(status: :active)
-                                       .includes(:unresolved_ews_alerts).limit(200).to_a
+            active_trees = @gateway.trees.where(status: :active)
+            @active_soldiers = active_trees.includes(:unresolved_ews_alerts)
+                                           .order(:id).limit(NODE_GRID_LIMIT).to_a
+            # COUNT — лише впершись у стелю: нижче неї показане й ціле рівні за побудовою.
+            active_total = @active_soldiers.size < NODE_GRID_LIMIT ? @active_soldiers.size : active_trees.count
             render_dashboard(
               title: I18n.t("gateways.show_title", uid: @gateway.uid),
               component: Gateways::Show.new(
                 gateway: @gateway,
                 latest_log: @latest_log,
-                active_soldiers: @active_soldiers
+                active_soldiers: @active_soldiers,
+                active_total: active_total
               )
             )
           end

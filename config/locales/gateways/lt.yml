@@ -32,6 +32,7 @@ lt:
           one: "%{count} aktyvus mazgas"
           other: "%{count} aktyvių mazgų"
         heading: Karių flotilė komandoje
+        shown: rodoma %{shown} iš %{total}
       header:
         heartbeat: Širdies plakimas
       labels:

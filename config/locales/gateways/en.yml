@@ -31,6 +31,7 @@ en:
           one: "%{count} Active node"
           other: "%{count} Active nodes"
         heading: Soldier Fleet Under Command
+        shown: "%{shown} of %{total} shown"
       header:
         heartbeat: Heartbeat
       labels:

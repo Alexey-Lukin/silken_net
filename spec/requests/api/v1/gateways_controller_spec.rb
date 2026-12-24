@@ -150,6 +150,15 @@ RSpec.describe Api::V1::GatewaysController, type: :request do
       soldiers.each { |tree| expect(response.body).to include(tree.did) }
     end
 
+    it "counts the whole fleet when the grid hits its ceiling" do
+      stub_const("#{described_class}::NODE_GRID_LIMIT", 2)
+      Prosopite.pause { create_list(:tree, 3, cluster: own_cluster, status: :active) }
+
+      get "/gateways/#{own_gateway.id}", headers: html_headers
+
+      expect(response.body).to include("3 Active nodes", "2 of 3 shown")
+    end
+
     # Пін на ІМʼЯ стріму, а не на скоуп — і різницю варто тримати в голові.
     # Скоуп цього сайту доведений сусіднім прикладом («returns 404 for a gateway
     # from another organization»), і доведений ТРАНЗИТИВНО: org-скоуплений `find`

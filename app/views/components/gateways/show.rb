@@ -6,13 +6,15 @@ module Gateways
     # All data must be pre-loaded in the controller — no fallback queries.
     # @param gateway [Gateway] must respond to :uid, :state, :last_seen_at
     # @param latest_log [GatewayTelemetryLog, nil] pre-loaded latest telemetry
-    # @param active_soldiers [Array<Tree>] pre-loaded active soldiers
-    def initialize(gateway:, latest_log:, active_soldiers:)
+    # @param active_soldiers [Array<Tree>] pre-loaded active soldiers — перші з них, до стелі сітки
+    # @param active_total [Integer] скільки активних Є: розмір зрізаної сітки їх не міряє [UI.4]
+    def initialize(gateway:, latest_log:, active_soldiers:, active_total:)
       raise ArgumentError, "gateway must respond to :uid" unless gateway.respond_to?(:uid)
 
       @gateway = gateway
       @latest_log = latest_log
       @active_soldiers = active_soldiers
+      @active_total = active_total
     end
 
     def view_template
@@ -100,9 +102,12 @@ module Gateways
       div(class: "p-6 border border-gaia-border bg-gaia-surface-sunken") do
         div(class: "flex justify-between items-center mb-6") do
           h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".fleet.heading") }
-          # `.size`, не `.count`: наступний рядок ітерує ту саму колекцію, тож на
-          # relation це був COUNT плюс SELECT. `.size` не перепитує БД ніколи.
-          span(class: "text-tiny font-mono text-gaia-primary-strong") { t(".fleet.active_nodes", count: @active_soldiers.size) }
+          div(class: "text-right font-mono") do
+            p(class: "text-tiny text-gaia-primary-strong") { t(".fleet.active_nodes", count: @active_total) }
+            if @active_soldiers.size < @active_total
+              p(class: "text-micro text-gaia-text-muted") { t(".fleet.shown", shown: @active_soldiers.size, total: @active_total) }
+            end
+          end
         end
 
         # Маленька сітка солдатів у реальному часі

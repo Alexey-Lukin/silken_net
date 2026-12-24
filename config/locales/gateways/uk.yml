@@ -33,6 +33,7 @@ uk:
           one: "%{count} Активний вузол"
           other: "%{count} Активних вузлів"
         heading: Флот солдатів під командою
+        shown: у сітці %{shown} з %{total}
       header:
         heartbeat: Пульс
       labels:

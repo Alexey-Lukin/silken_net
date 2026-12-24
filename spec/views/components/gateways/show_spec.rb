@@ -9,6 +9,11 @@ RSpec.describe Gateways::Show do
   let(:active_soldiers) { [ mock_soldier ] }
   let(:html) { render_component(gateway: gateway, latest_log: latest_log, active_soldiers: active_soldiers) }
 
+  # Сітка без зрізу — звичайний випадок цього файлу; зріз має власні приклади нижче.
+  def render_component(active_soldiers:, active_total: active_soldiers.size, **options)
+    super
+  end
+
   def mock_gateway(uid: "SNET-Q-AAB01234", state: "active", ip_address: "192.168.1.42",
                    last_seen_at: 1.minute.ago, cluster_name: "Carpathian-Alpha",
                    sleep_interval: 120, firmware_version: "2.1.0",
@@ -60,7 +65,7 @@ RSpec.describe Gateways::Show do
   describe "argument validation" do
     it "raises ArgumentError if gateway does not respond to :uid" do
       expect {
-        component_class.new(gateway: Object.new, latest_log: nil, active_soldiers: [])
+        component_class.new(gateway: Object.new, latest_log: nil, active_soldiers: [], active_total: 0)
       }.to raise_error(ArgumentError, /uid/)
     end
   end
@@ -232,6 +237,16 @@ RSpec.describe Gateways::Show do
       rendered = render_component(gateway: gateway, latest_log: latest_log, active_soldiers: soldiers)
       expect(rendered).to include("border-status-danger-accent")
       expect(rendered).to include("animate-pulse")
+    end
+
+    # [UI.4] Зріз сітки, поданий як кількість, — вигаданий вимір: список шлюзів на тому
+    # самому кластері друкував би 350, а сторінка — 200.
+    it "names the cut instead of passing it off as the fleet size" do
+      rendered = render_component(gateway: gateway, latest_log: latest_log, active_soldiers: active_soldiers,
+                                  active_total: 350)
+
+      expect(rendered).to include("350 Active nodes", "1 of 350 shown")
+      expect(html).not_to include("shown")
     end
 
     it "handles empty soldier list" do
