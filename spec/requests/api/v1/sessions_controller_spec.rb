@@ -279,9 +279,9 @@ RSpec.describe Api::V1::SessionsController, type: :request do
       Prosopite.resume if defined?(Prosopite)
     end
 
-    # 🔴 [SEC.32] Ліміт боронить обліковий запис, тож ключ — він: адресу перебірник міняє безкоштовно, а
-    # контора за одним NAT ділить її з людьми, які паролі знають.
-    describe "за обліковим записом, а не за адресою" do
+    # 🔴 [SEC.32] Ліміт боронить обліковий запис, тож він у ключі: контора за одним NAT ділить адресу з людьми, які
+    # паролі знають. Мережа поруч із ним — щоб лічильник людини не вичерпали чужі.
+    describe "за парою «обліковий запис + мережа»" do
       before { Prosopite.pause if defined?(Prosopite) }
       after { Prosopite.resume if defined?(Prosopite) }
 
@@ -295,10 +295,12 @@ RSpec.describe Api::V1::SessionsController, type: :request do
         expect(response).to have_http_status(:too_many_requests)
       end
 
-      it "спиняє перебір одного запису з багатьох мереж" do
-        31.times { |i| try_login("198.51.100.#{i + 1}", email: "nobody@example.com") }
+      # Стеля на запис з усіх мереж разом була б важелем у чужих руках: шість мереж — це один орендований сервер, а
+      # тримати нею людину за дверима міг би кожен, хто знає її пошту.
+      it "не дає чужим мережам замкнути людину" do
+        40.times { |i| try_login("198.51.100.#{i + 1}") }
 
-        expect(response).to have_http_status(:too_many_requests)
+        expect(try_login("203.0.113.9", password: "password12345")).to eq(302)
       end
 
       it "впускає десятьох людей з однієї адреси за хвилину" do
