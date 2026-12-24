@@ -251,7 +251,9 @@ static uint8_t Rtc_Run(uint32_t source, uint32_t synch_prediv)
 static uint8_t Rtc_Run_Lse(void)
 {
     // RTC, що вже йде від кварцу, HAL_RTC_Init не чіпає: за року 00 він входить в INIT на кожному старті, а той починає
-    // секунду наново (§30.3.9), і зайві скиди виводили б живий кварц за ±200 ppm зчитувача.
+    // секунду наново (§30.3.9), і зайві скиди виводили б живий кварц за ±200 ppm зчитувача. Стеля: дільника й формату
+    // годин чужого домену на кварці теж не звіряємо — читати їх звідси не дає гейт SEC.42, — тож після чужого образу
+    // перший старт — із POR (RUNBOOK 4.1).
     const uint8_t kept = READ_BIT(RCC->BDCR, RCC_BDCR_RTCSEL | RCC_BDCR_RTCEN) == (RCC_RTCCLKSOURCE_LSE | RCC_BDCR_RTCEN);
     // Привід — до LSEON, бо за LSEON = 1 його можна лише зменшити (§6.2.5), і найвищий: CL і ESR кварцу модуля
     // паспорт не дає (docs/03_01, пін-мапа mini), а запас коштує ≈ 0.4 мкА (DS13105 Table 60).
@@ -290,8 +292,8 @@ static void MX_RTC_Init(void)
 #if FW70_LOGGER_LSE_ENABLED
     HAL_PWR_EnableBkUpAccess();
     __HAL_RCC_RTCAPB_CLK_ENABLE();                      // ознаку в DR17 читаємо ще до вибору джерела
-    // Домен чужого образу може вести від кварцу лише двійковий лічильник, без календаря (RM0461 §30.3.4): HAL_RTC_Init
-    // такого не переставляє, тож він для нас — ще не кварц.
+    // Домен чужого образу може вести від кварцу лише двійковий лічильник, без календаря (RM0461 §30.3.4), а RTC, що вже
+    // йде від кварцу, старт не переставляє — тож такий для нас ще не кварц.
     Silken_Rtc_Start(__HAL_RTC_GET_BINARY_MODE(&hrtc) == RTC_BINARY_NONE ? Soldier_Rtc_Source() : SILKEN_RTC_LSI, &rtc_ops);
 #else
     if (HAL_RTC_Init(&hrtc) != HAL_OK) Error_Handler();
