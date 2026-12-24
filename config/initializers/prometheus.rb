@@ -383,6 +383,11 @@ module SilkenNet
       docstring: "Total CoAP UDP packets received by the telemetry daemon",
       labels: [ :status ]
     )
+    # [L1 QATT] Ці дві серії читає `sn-alert-qatt-bad-signature`, тож вони мусять існувати з нуля: мітка народжується
+    # першим інкрементом одразу з 1, і `increase()` ПЕРШОЇ підробки не бачив би — а вона зазвичай і єдина.
+    %w[attest_bad_signature attest_bad_stored_key].each do |status|
+      COAP_PACKETS_RECEIVED_TOTAL.init_label_set({ status: status })
+    end
 
     # Lorenz attractor computation duration (BigDecimal, 250 iterations)
     LORENZ_COMPUTATION_DURATION = REGISTRY.histogram(

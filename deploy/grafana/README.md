@@ -92,6 +92,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-trees-silent | trees_silent > 0 (дерево замовкло — per-tree field_audit) | warning | 30m |
 | sn-alert-sidekiq-latency | queue latency > 300s | warning | 5m |
 | sn-alert-sidekiq-deadset | sidekiq_dead_set_size > 0 | warning | 5m |
+| sn-alert-qatt-bad-signature | coap_packets_received (attest_bad_signature · attest_bad_stored_key) increase[1h] > 0 — підпис Королеви не пройшов | warning | 5m |
 | sn-alert-anchor-stalled | anchor_missed_weeks > 0 (скількох тижневих печаток бракує зараз; 1 з 4 anchor-сигналів ARCH.66) | warning | 1h |
 | sn-alert-ethereum-anchor-stuck-sent | ethereum_anchor_stuck_sent_depth min_over_time[2h] > 0 (:sent не досяг :confirmed; ARCH.66) | warning | 1h |
 | sn-alert-ethereum-anchor-manual-review | ethereum_anchor_manual_review_depth > 0 (seal чекає людської звірки; ARCH.66) | warning | 1h |

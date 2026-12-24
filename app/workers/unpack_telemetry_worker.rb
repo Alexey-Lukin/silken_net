@@ -273,8 +273,8 @@ class UnpackTelemetryWorker
     )
 
     unless valid
-      # Невалідний підпис при зареєстрованому ключі = підробка/пошкодження —
-      # подія безпеки, Grafana-алерт на цей лейбл.
+      # Невалідний підпис при зареєстрованому ключі = підробка, пошкодження або ключ, що
+      # розійшовся з реєстром, — подія безпеки; лейбл читає `sn-alert-qatt-bad-signature`.
       Rails.logger.error "🚨 [L1 QATT] #{gateway.uid}: НЕВАЛІДНИЙ Ed25519-підпис батча (можлива підробка)."
       SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "attest_bad_signature" })
       return :reject
@@ -306,7 +306,7 @@ class UnpackTelemetryWorker
     :attested
   rescue Ed25519Crypto::SigningService::SigningError => e
     # Малформлений ЗБЕРЕЖЕНИЙ pubkey (наша misprovisioning-помилка, не атака:
-    # sig з дроту завжди рівно 64 байти) → не караємо телеметрію, L0 + алерт.
+    # sig з дроту завжди рівно 64 байти) → не караємо телеметрію, L0 + те саме правило алерту.
     Rails.logger.error "🚨 [L1 QATT] #{gateway.uid}: битий збережений pubkey: #{e.message}"
     SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "attest_bad_stored_key" })
     :unverified

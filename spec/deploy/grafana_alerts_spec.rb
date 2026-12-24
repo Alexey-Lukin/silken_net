@@ -132,8 +132,8 @@ it "no expression reads a raw datasource query — only a reduce may" do
   # писачами (p0 7 · p1 14 · p2 12) — свідома зміна популяції, не колапс парсера; підлога = живий
   # лік. Відтворити: `ruby -ryaml -e 'puts YAML.load_file("deploy/grafana/alerts/silkennet-alerts.yaml")["groups"].sum { |g| g["rules"].size }'`.
   # ⊕ [⚖️ founder 2026-12-13 «Зняти все троє», INF.22] 33 → 32: `sn-alert-rpc-errors` пішов разом зі
-  # своїм рядом — свідома зміна популяції, не колапс парсера.
-  expect(rules.size).to be >= 32, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
+  # своїм рядом — свідома зміна популяції, не колапс парсера. ⊕ [2026-12-24] 32 → 33: `sn-alert-qatt-bad-signature`.
+  expect(rules.size).to be >= 33, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
 
   offenders = rules.filter_map do |rule|
     data = rule.fetch("data")
@@ -279,6 +279,38 @@ end
 
   # ⊕ [DOC-T.131 · W1] Пін caller-фільтра `sn-alert-telemetry-unpruned-lookups` знято разом із правилом,
   # метрикою і хелпером `partition_pruned`.
+
+  # 🔴 Фільтр мітки ⟷ мітки, які ПИШЕ код (`06_03 §2.9`: перше правило з таким фільтром заводить і пін). Парність
+  # нижче бачить лише ІМʼЯ метрики, тож друкарська помилка в ЗНАЧЕННІ мітки дала б правило, що мовчить від
+  # народження. Популяція деривується з воркера, присуд поіменний: новий `attest_*`-статус червонить, доки його
+  # не віднесуть до однієї з груп.
+  describe "the rejected-signature rule [L1 QATT, 03_05 §2.2]" do
+    let(:expr) do
+      rules = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
+      rule = rules.find { |r| r["uid"] == "sn-alert-qatt-bad-signature" }
+      rule.fetch("data").filter_map { |d| d.dig("model", "expr") }.join
+    end
+    let(:paged) { %w[attest_bad_signature attest_bad_stored_key] }
+
+    it "filters on exactly the attest statuses that promise an alert" do
+      counted_only = %w[attest_rejected attest_no_pubkey attest_unknown_version attest_replay]
+      written = REPO_ROOT.join("app/workers/unpack_telemetry_worker.rb").read.scan(/status: "(attest_[a-z_]+)"/).flatten.uniq
+
+      expect(written).to match_array(paged + counted_only)
+      expect(written.grep(/\A(?:#{expr[/status=~"([^"]+)"/, 1]})\z/)).to match_array(paged)
+    end
+
+    # Серія з міткою народжується першим же інкрементом — одразу зі значенням 1, тож `increase()` ПЕРШОЇ підробки
+    # не бачить, а вона зазвичай і єдина. Ініціалізатор виконується начисто: у повній сюїті спільний реєстр уже
+    # забруднений чужими інкрементами, і пін був би зелений без нуля.
+    it "sees the very first forgery — its series exist at zero from process start" do
+      sandbox = Module.new
+      sandbox.module_eval(REPO_ROOT.join("config/initializers/prometheus.rb").read)
+
+      expect(sandbox::SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.values)
+        .to eq(paged.to_h { |status| [ { status: status }, 0.0 ] })
+    end
+  end
 
   it "the INF.22 observability metrics are wired to an alert" do
     %w[
