@@ -668,6 +668,28 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       expect(response.body).not_to include("Validation Errors")
     end
 
+    # [SEC.27] Round-trip файла: цей multipart — єдиний шлях фото у сховище, тож форма без
+    # `enctype` губила б його мовчки — поїхало б саме імʼя. `repair` без фото не зберігається,
+    # тобто збережений запис і є доказом, що кадр доїхав.
+    it "stores the photo that arrives with the form" do
+      get "/maintenance_records/new", headers: html_headers
+      form = Nokogiri::HTML5(response.body).at_css("form:has(input[type=file])")
+      photo = Rack::Test::UploadedFile.new(StringIO.new("field photo"), "image/jpeg", original_filename: "field.jpg")
+
+      expect(form["enctype"]).to eq("multipart/form-data")
+      expect {
+        post form["action"], headers: html_headers, params: {
+          "maintenance_record[maintainable_type]" => "Tree",
+          "maintenance_record[maintainable_id]" => own_tree.id,
+          "maintenance_record[action_type]" => "repair",
+          "maintenance_record[performed_at]" => 1.hour.ago.iso8601,
+          "maintenance_record[notes]" => "Sensor pod reseated after the storm.",
+          form.at_css("input[type=file]")["name"] => photo
+        }
+      }.to change(MaintenanceRecord, :count).by(1)
+      expect(MaintenanceRecord.last.photos.blobs.pluck(:filename)).to eq([ "field.jpg" ])
+    end
+
     # [E.20] Round-trip лінка з SOP-панелі тривоги. Компонентна спека доводить, що
     # `Alerts::Show` будує ЦЕЙ query — вона рендерить повз маршрутизатор і повз
     # контролер, тож не бачить, чи параметри взагалі доїжджають у форму. Пін

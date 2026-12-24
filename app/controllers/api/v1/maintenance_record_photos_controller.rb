@@ -22,9 +22,10 @@ module Api
       # того, як щось незворотне почалось.
       before_action :guard_evidence_purge!, except: :show
 
-      # 🔴 [SEC.18 · DPIA M7] Двері до байтів фото — під входом, а не публічна адреса Active Storage.
-      # Періметр той самий, що в сторінки запису, — лісник своєї організації. Оригінал їде з EXIF
-      # свідомо (⚖️ 2026-08-20), мініатюра (`?variant=thumb`) — без метаданих.
+      # 🔴 [SEC.18 · DPIA M7] Єдині двері до байтів фото: маршрути Active Storage вимкнено
+      # (`draw_routes`, `config/application.rb`). Періметр той самий, що в сторінки запису, —
+      # лісник своєї організації. Оригінал їде з EXIF свідомо (⚖️ 2026-08-20), мініатюра
+      # (`?variant=thumb`) — без метаданих.
       def show
         file = params[:variant] == "thumb" ? @photo.variant(:thumb).processed : @photo.blob
 

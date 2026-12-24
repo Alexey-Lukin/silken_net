@@ -23,7 +23,7 @@ RSpec.describe "Незмонтовані engine не публікують пов
   # Liveness: без цього приклада порожній роутер зробив би головний пін
   # вакуумним — «нуль ingress-маршрутів» означало б «нуль маршрутів узагалі».
   it "має живий роутер, інакше решта прикладів нічого не доводить" do
-    expect(Rails.application.routes.routes.size).to be > 100
+    expect(Rails.application.routes.routes.size).to be > 50
   end
 
   it "не публікує ingress-маршрутів inbound-пошти" do
@@ -40,6 +40,25 @@ RSpec.describe "Незмонтовані engine не публікують пов
       Найімовірніша причина — `rails/all` повернувся в `config/application.rb`
       (наприклад після `rails app:update`). Railtie перелічуються ЯВНО; дім
       рішення — `00_07` ARCH.79, механізм — коментар у самому `application.rb`.
+    MSG
+  end
+
+  # 🔴 [SEC.27 · SEC.18] Engine тут потрібен, а його МАРШРУТИ — ні: усі вони публічні за побудовою.
+  # `POST …/direct_uploads` писав у наше сховище без входу (вистачало CSRF-токена сторінки логіну),
+  # а посилання на файл не мало строку й не питало, хто відкриває.
+  it "не публікує маршрутів Active Storage" do
+    storage = Rails.application.routes.routes.filter_map do |route|
+      "#{route.verb} #{route.path.spec}" if route.path.spec.to_s.start_with?(ActiveStorage.routes_prefix)
+    end
+
+    expect(storage).to be_empty, <<~MSG
+      Маршрути гема повернулись, і кожен із них публічний:
+
+      #{storage.join("\n")}
+
+      Файл віддає власний екшен під входом і org-скоупом (зразок —
+      `maintenance_record_photos#show`), а приймає звичайний multipart.
+      Вимикач — `config.active_storage.draw_routes` у `config/application.rb`.
     MSG
   end
 

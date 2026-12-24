@@ -158,12 +158,13 @@ module Maintenance
               t(".evidence.hint")
             end
 
-            # Direct upload — файли йдуть напряму на S3, не через Rails
+            # Без `direct_upload:` — той шлях писав у сховище ДО валідацій і без входу [SEC.27].
+            # ⚠️ Уся форма їде одним запитом, а Cloudflare Free ріже тіло на 100 МБ (413): більше
+            # додають наступною правкою запису — фото лише дописуються.
             field_container(f, :photos, t(".evidence.attach_photos")) do |aria|
               f.file_field :photos,
                 multiple: true,
                 accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
-                direct_upload: true,
                 class: "w-full bg-gaia-input-bg border border-gaia-input-border text-gaia-input-text p-3 font-mono text-xs " \
                        "file:mr-3 file:border file:border-gaia-border file:bg-gaia-surface-sunken " \
                        "file:text-gaia-primary-strong file:text-mini file:uppercase file:px-3 file:py-1 " \

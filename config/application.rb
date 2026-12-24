@@ -119,6 +119,14 @@ module SilkenNet
       ActiveStorage::Engine.config.active_storage.variable_content_types -
       %w[image/bmp image/vnd.adobe.photoshop image/vnd.microsoft.icon]
 
+    # 🔴 [SEC.27 · SEC.18] Маршрутів гема немає: усі його контролери публічні за побудовою.
+    # `direct_uploads` писав у наше сховище без входу, а посилання на оригінал фото (EXIF із GPS
+    # техніка) не мало строку й не питало, хто відкриває. Файл приходить multipart-ом разом із
+    # формою — тож валідації вкладень біжать ДО запису у сховище, — а віддає його власний екшен
+    # під входом і org-скоупом (`maintenance_record_photos#show`). Носій —
+    # `spec/security/unmounted_engine_surface_spec.rb`.
+    config.active_storage.draw_routes = false
+
     # Use RSpec and FactoryBot for generators
     config.generators do |g|
       g.test_framework :rspec

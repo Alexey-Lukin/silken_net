@@ -107,6 +107,7 @@ Authorization: Bearer <token>
 |---|---|---|
 | `/login` | GET, POST | Форма та обробка входу |
 | `/logout` | DELETE | Вихід |
+| `/login/mfa` | GET, POST | [S6.21] Другий фактор — лише під pending-міткою пройденого пароля |
 | `/forgot_password` | GET, POST | Запит скидання пароля |
 | `/reset_password` | GET, PATCH | Форма та обробка нового пароля |
 | `/api/v1/telemetry/helium` | POST | **[ARCH.77 машинний контур]** [ARCH.34 L3] Helium SOS webhook (HMAC-SHA256 через `X-Helium-Signature`, ENV `HELIUM_WEBHOOK_SECRET`; той самий SEC.5-патерн: dev-пропуск з warn, `WEB3_STRICT_MODE=true` → fail-fast) → `HeliumSosWorker` → `EwsAlert(queen_uplink_lost)`. Wire 12B — [`06_08 §1.2`](06_08_Resilience_and_Failover_Policy) |
@@ -115,7 +116,7 @@ Authorization: Bearer <token>
 | `/up` | GET | Liveness — Rails `rails/health#show` (процес живий, без перевірки залежностей) |
 | `/ready` | GET | Readiness — `ReadinessController` (root-level); DB + Redis (Sidekiq + Kredis) round-trip → 200 `ready` / 503 `not_ready` (ops/семантика: [`06_05`](06_05_Puma_Configuration)) |
 
-> 🧱 **Ця таблиця ВИЧЕРПНА, і тримає її явний перелік railtie [ARCH.79].** `rails/all` вантажить десять railtie пакетом, і три з них ніхто не вмикав рішенням — `action_mailbox/engine` публікував **14** ingress-маршрутів (Postmark/SendGrid/Mandrill/Mailgun/Relay + `rails/conductor`) плюс модель `InboundEmail`, що пише блоб у НАШЕ сховище на кожен вхідний лист, при повній відсутності `app/mailboxes/`; `action_text/engine` — при нулі `has_rich_text`; `rails/test_unit/railtie` — при сюїті на RSpec. Відтоді `config/application.rb` перелічує railtie поіменно (порядок збережено — він несучий: argon2id мусить зайти до vips), і зміряно прямо: **161 → 147 маршрутів**, тобто зникло рівно 14. 🔴 **Клас окремий і найтихіший: поверхня, що існує без рішення когось її створити** — її не бачить ані аудит «чи всі наші ендпоінти захищені» (вона не наша), ані аудит мертвого коду (коду нема). Носій проти повернення (`rails app:update` переписує `application.rb` мовчки) — `spec/security/unmounted_engine_surface_spec.rb`, і він пінить ПОВЕРХНЮ, а не текст конфігу; ⚠️ його названа стеля — судить завантаження engine, ніколи Gemfile.
+> 🧱 **Ця таблиця ВИЧЕРПНА, і тримає її явний перелік railtie [ARCH.79].** `rails/all` вантажить десять railtie пакетом, і три з них ніхто не вмикав рішенням — `action_mailbox/engine` публікував **14** ingress-маршрутів (Postmark/SendGrid/Mandrill/Mailgun/Relay + `rails/conductor`) плюс модель `InboundEmail`, що пише блоб у НАШЕ сховище на кожен вхідний лист, при повній відсутності `app/mailboxes/`; `action_text/engine` — при нулі `has_rich_text`; `rails/test_unit/railtie` — при сюїті на RSpec. Відтоді `config/application.rb` перелічує railtie поіменно (порядок збережено — він несучий: argon2id мусить зайти до vips), і зміряно прямо: **161 → 147 маршрутів**, тобто зникло рівно 14. 🔴 **Клас окремий і найтихіший: поверхня, що існує без рішення когось її створити** — її не бачить ані аудит «чи всі наші ендпоінти захищені» (вона не наша), ані аудит мертвого коду (коду нема). Носій проти повернення (`rails app:update` переписує `application.rb` мовчки) — `spec/security/unmounted_engine_surface_spec.rb`, і він пінить ПОВЕРХНЮ, а не текст конфігу; ⚠️ його названа стеля — судить завантаження engine, ніколи Gemfile. ⊕ [SEC.27 · SEC.18, 2026-12-24] Active Storage вантажиться, але маршрутів не малює (`config.active_storage.draw_routes = false`): усі девʼять були публічні — `direct_uploads` писав у наше сховище без входу, а посилання на файл не мало строку. Файл приходить multipart-ом разом із формою, а віддає його власний екшен під входом (рядок 69a у §4); той самий носій стереже й це.
 
 
 #### 1.3а Машинний вхід = ДВА зняття, не одне [SEC.30]
@@ -1129,7 +1130,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | `maintenance_record[parts_cost]` | Decimal | Вартість запчастин |
 | `maintenance_record[latitude]` | Float | GPS широта |
 | `maintenance_record[longitude]` | Float | GPS довгота |
-| `maintenance_record[photos][]` | File | Фото (масив файлів). Опційно для більшості типів; **обовʼязково** для `repair`/`installation` (Evidence Protocol) і для `biomass_extraction` ([E.20] — заявка йде в зовнішній реєстр незворотно) → інакше **422** |
+| `maintenance_record[photos][]` | File | Фото (масив файлів). Опційно для більшості типів; **обовʼязково** для `repair`/`installation` (Evidence Protocol) і для `biomass_extraction` ([E.20] — заявка йде в зовнішній реєстр незворотно) → інакше **422**. ⚠️ Уся форма — один запит, а Cloudflare Free ріже тіло на 100 МБ (**413**): решту кадрів додають наступною правкою, вони лише дописуються |
 | `maintenance_record[ews_alert_id]` | Integer | Прив'язка до EWS-тривоги (опційно) |
 
 ⛔ **`hardware_verified` СВІДОМО не приймається** [UI.7] — прапорець «залізо підтвердило» має ЄДИНОГО легітимного писача, екшен `verify`, гейтований `#hardware_pulse_confirmed?` (вузол вийшов в ефір ПІСЛЯ `performed_at`). Клієнтський ключ робив його самоатестацією другого кліку. ⚠️ Рядок у цій таблиці жив довше за саму можливість — довідник обіцяв параметр, якого `permit` не приймає.
