@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdint.h>
 
+#include "../common/ota_rerequest_wire.h"   /* скільки блоків у найдовшій кампанії */
 #include "../queen/tx_duty.h"
 
 static int g_tests_run = 0;
@@ -228,15 +229,23 @@ static void test_air_is_closed_for_an_hour_after_start(void)
     ASSERT_EQ(Tx_Duty_Allows(&l, t0 + 65u * MIN_MS, AIR16, TX_DUTY_BULK), 1);
 }
 
-/* Ціна, яку платить OTA: серія 8 КБ (745 кадрів тіла + 4 печатки) при
- * безперервному попиті закінчується не раніше ніж за три години — чотири
- * годинні порції по 196 кадрів. Верхня межа — невакуумність: кільце з
- * 5-хв кошиків додає до кожної порції ≤ 5 хв, не більше. */
-static void test_ota_series_is_paced_over_hours(void)
+/* Хвиля найдовшої кампанії — тіло й печатка поспіль — лімітера не торкається. */
+static void test_longest_campaign_is_not_paced(void)
 {
     TxDutyLedger l;
     ledger_empty_at(&l, 11u);
-    const unsigned frames = 745u + 4u;
+    ASSERT_EQ(send_greedy(&l, 11u, TX_DUTY_BULK, OTA_REQ_BODY_CAP + OTA_SEAL_TRAILER_CHUNKS),
+              OTA_REQ_BODY_CAP + OTA_SEAL_TRAILER_CHUNKS);
+}
+
+/* Ціна лімітера: попит, довший за бюджет (борги рою, FW.68), розтягується. 749 блоків
+ * поспіль закінчуються не раніше ніж за три години — чотири годинні порції по 196.
+ * Верхня межа — невакуумність: кільце з 5-хв кошиків додає до кожної порції ≤ 5 хв. */
+static void test_sustained_demand_is_paced_over_hours(void)
+{
+    TxDutyLedger l;
+    ledger_empty_at(&l, 11u);
+    const unsigned frames = 749u;
     unsigned sent = 0u;
     uint32_t done_s = 0u;
     for (uint32_t s = 0; s < 6u * 3600u && sent < frames; s++) {
@@ -263,7 +272,8 @@ int main(void)
     printf("test_sliding_hour_never_exceeds_budget\n"); test_sliding_hour_never_exceeds_budget();
     printf("test_reset_does_not_open_a_second_budget\n");   test_reset_does_not_open_a_second_budget();
     printf("test_air_is_closed_for_an_hour_after_start\n"); test_air_is_closed_for_an_hour_after_start();
-    printf("test_ota_series_is_paced_over_hours\n");    test_ota_series_is_paced_over_hours();
+    printf("test_longest_campaign_is_not_paced\n");        test_longest_campaign_is_not_paced();
+    printf("test_sustained_demand_is_paced_over_hours\n"); test_sustained_demand_is_paced_over_hours();
 
     printf("──────────────────────────────────────────────────────────\n");
     printf("PASS: %d  FAIL: %d\n", g_tests_run - g_tests_failed, g_tests_failed);

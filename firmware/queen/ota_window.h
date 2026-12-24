@@ -4,9 +4,19 @@
 
 #include <stdint.h>
 #include <string.h>
+#include "../common/ota_rerequest_wire.h"   /* OTA_BODY_MAX_BYTES */
 #include "../common/ota_seal_wire.h"   /* OTA_SEAL_ALL_RECEIVED — повна маска трейлера */
 #include "../common/silken_crc.h"
-#include "rx_route.h"                  /* OTA_MARKER · QUEEN_OTA_BLOCKS_MAX */
+#include "rx_route.h"                  /* OTA_MARKER */
+
+// Скільки CoAP-чанків тіла тримає Королева — рівно на найдовшу кампанію, яку рій здатен добрати
+// (OTA_BODY_MAX_BYTES), і ні чанка більше: ширший буфер — мертва статика, якої під CCM бюджет не
+// вміщує (03_05 §2.1). Дзеркало в Rails — QUEEN_MAX_BYTECODE_CHUNKS; пару тримає спека диспетчера.
+#define MAX_OTA_CHUNK_PAYLOAD 512u   // байт тіла в чанку — дзеркало OtaChunkable::CHUNK_SIZE
+#define OTA_MAX_CHUNKS        2u
+_Static_assert(OTA_MAX_CHUNKS == (OTA_BODY_MAX_BYTES + MAX_OTA_CHUNK_PAYLOAD - 1u) / MAX_OTA_CHUNK_PAYLOAD,
+               "OTA_MAX_CHUNKS — рівно під найдовше тіло (ota_rerequest_wire.h)");
+_Static_assert(OTA_MAX_CHUNKS <= 16u, "мапа прийнятих чанків — uint16_t");
 
 // = =========================================================================
 // 🕯️ Ota_Late_Trailer_Resurrects — воскресіння OTA-вікна запізнілою печаткою
@@ -84,13 +94,14 @@ static inline uint16_t Ota_Fetch_Next_Missing(uint16_t from, uint16_t fetch_tota
 {
     if (fetch_total <= trailer_n) return fetch_total;
     const uint16_t body_n = (uint16_t)(fetch_total - trailer_n);
+    /* тіло, що не вміститься в буфер, не тягнемо зовсім: такої кампанії диспетчер не видає, а
+     * тягнути те, що не ляже, крутилось би щофлашу до сторожа ARCH.59 */
+    if (body_n > OTA_MAX_CHUNKS) return fetch_total;
     if (from >= fetch_total) from = 0;
     for (uint16_t k = 0; k < fetch_total; k++) {
         const uint16_t i = (uint16_t)((from + k) % fetch_total);
         if (i < body_n) {
-            /* поза 16-бітною мапою (стеля OTA_MAX_CHUNKS) — не тягнемо: такої кампанії
-             * диспетчер не видає, а тягнути безкінечно те, що не ляже, гірше */
-            if (!body_complete && i < 16u && !(body_bitmap & (uint16_t)(1u << i))) return i;
+            if (!body_complete && !(body_bitmap & (uint16_t)(1u << i))) return i;
         } else {
             const uint16_t s = (uint16_t)(i - body_n);
             if (s < 8u && !(seal_mask & (uint8_t)(1u << s))) return i;
@@ -127,12 +138,8 @@ static inline uint8_t Ota_Campaign_Delivered(uint32_t assembly_fw, uint32_t fetc
 #define OTA_COAP_HEADER_SIZE  7      // [0x99][index:2][total:2][len:2]
 #define OTA_CRC_SIZE          2      // CRC16-CCITT у хвості чанка
 #define OTA_COAP_MIN_FRAME    (OTA_COAP_HEADER_SIZE + 1 + OTA_CRC_SIZE)
-#define MAX_OTA_CHUNK_PAYLOAD 512    // байт тіла в чанку — дзеркало OtaChunkable::CHUNK_SIZE
-#define OTA_MAX_CHUNKS        16     // 8192 / 512; біт на чанк у ota_chunk_bitmap
 
-static uint8_t  pending_ota_bytecode[8192];
-_Static_assert((sizeof(pending_ota_bytecode) + 10u) / 11u == QUEEN_OTA_BLOCKS_MAX,
-               "стеля чанків тіла в rx_route.h — місткість цього буфера");
+static uint8_t  pending_ota_bytecode[OTA_MAX_CHUNKS * MAX_OTA_CHUNK_PAYLOAD];
 static uint16_t pending_ota_size = 0;           // найдальший зібраний байт
 static uint16_t ota_total_expected_chunks = 0;  // total із заголовка чанка
 static uint16_t ota_chunks_received = 0;
@@ -157,8 +164,7 @@ static inline OtaChunkOutcome Ota_Body_Accept(const uint8_t *frame, uint16_t ava
     const uint16_t index = (uint16_t)(((uint16_t)frame[1] << 8) | frame[2]);
     const uint16_t total = (uint16_t)(((uint16_t)frame[3] << 8) | frame[4]);
     const uint16_t len   = (uint16_t)(((uint16_t)frame[5] << 8) | frame[6]);
-    if (total == 0u) return OTA_CHUNK_REJECTED;
-    if (index >= OTA_MAX_CHUNKS) return OTA_CHUNK_REJECTED;
+    if (total > OTA_MAX_CHUNKS || index >= total) return OTA_CHUNK_REJECTED;   // і total = 0
     if (len == 0u || len > MAX_OTA_CHUNK_PAYLOAD) return OTA_CHUNK_REJECTED;
 
     const uint32_t crc_at = (uint32_t)OTA_COAP_HEADER_SIZE + len;

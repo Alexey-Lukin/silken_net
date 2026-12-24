@@ -206,7 +206,8 @@ static int test_neighbor_queen_downlink_is_not_a_tree(void) {
 
     /* чанк тіла — межі індексу й total */
     static const struct { uint16_t idx, total; uint8_t is; } body[] = {
-        { 0, 1, 1 }, { 67, 68, 1 }, { 744, 745, 1 }, { 68, 68, 0 }, { 0, 0, 0 }, { 0, 746, 0 },
+        { 0, 1, 1 }, { 67, 68, 1 }, { OTA_REQ_BODY_CAP - 1u, OTA_REQ_BODY_CAP, 1 },
+        { 68, 68, 0 }, { 0, 0, 0 }, { 0, OTA_REQ_BODY_CAP + 1u, 0 },
     };
     for (unsigned i = 0; i < sizeof body / sizeof body[0]; i++) {
         memset(p, 0xA5, sizeof p);
@@ -243,7 +244,7 @@ static int test_own_tree_with_a_marker_did_stays_a_tree(void) {
     const uint8_t tree[16] = { 0x31, 0, 1, 0, 0x0C, 0xE4, 21, 0, 0x1C, 0x20, SILKEN_BEACON_MAGIC_BYTE, 3, 0x80, 1, 0, 0 };
     ASSERT_EQ(Queen_Rx_Is_Downlink(tree), 0);
     /* названа стеля: DID, що сам є чинним заголовком чанка */
-    const uint8_t ceiling[16] = { OTA_MARKER, 0, 0, 1, 0x0C, 0xE4, 21, 0, 0x1C, 0x20, 0x1F, 3, 0x80, 1, 0, 0 };
+    const uint8_t ceiling[16] = { OTA_MARKER, 0, 0, 0, 0x0C, 0xE4, 21, 0, 0x1C, 0x20, 0x1F, 3, 0x80, 1, 0, 0 };
     ASSERT_EQ(Queen_Rx_Is_Downlink(ceiling), 1);
     printf("  test_own_tree_with_a_marker_did_stays_a_tree               ✅\n");
     return 0;

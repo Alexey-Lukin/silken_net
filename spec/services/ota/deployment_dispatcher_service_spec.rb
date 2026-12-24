@@ -268,12 +268,12 @@ RSpec.describe Ota::DeploymentDispatcherService do
     end
   end
 
-  describe "oversized-firmware gate (FW.60 — дзеркало Queen OTA_MAX_CHUNKS=16)" do
+  describe "oversized-firmware gate (FW.60 · FW.67 — стелі збирання Королеви й Солдата)" do
     let!(:gateway) { queen(cluster: cluster) }
-    let(:oversized) { create(:bio_contract_firmware, bytecode_payload: "01" * 9_000) } # 9 КБ binary ≥ 18 чанків
+    let(:oversized) { create(:bio_contract_firmware, bytecode_payload: "01" * 9_000) } # понад усі стелі
 
     # Оператор дізнається стелю з повідомлення: доти воно казало 93 чанки, а гейт відмовляв уже понад 72.
-    it "names in every locale the Soldier ceiling the gate enforces" do
+    it "names in every locale the ceiling the gate enforces" do
       ceiling = [ described_class::SOLDIER_MAX_LORA_CHUNKS, described_class::SOLDIER_REREQUEST_MAX_CHUNKS ].min
 
       I18n.available_locales.each do |locale|
@@ -291,18 +291,21 @@ RSpec.describe Ota::DeploymentDispatcherService do
       expect(oversized.reload.is_active).to be(false)
     end
 
-    it "passes a firmware that fits the 16-chunk assembly ceiling" do
-      expect(call_service.dispatched?).to be(true)
+    # [FW.2 · FW.67] Буфер Королеви розміряно рівно під найдовше тіло, яке рій здатен перепитати.
+    # Тож стеля на чанк нижча відмовляла б чинним кампаніям, а вища — знову статика, якої немає.
+    it "dispatches the longest body the swarm can re-request — the Queen holds it whole" do
+      bytes = (described_class::SOLDIER_REREQUEST_MAX_CHUNKS * OtaPackagerService::LORA_MTU) -
+              OtaPackagerService::LORA_CRC32_BYTES
+
+      expect(call_service(fw: create(:bio_contract_firmware, bytecode_payload: "01" * bytes)).dispatched?).to be(true)
     end
 
-    # [FW.67] 2 КБ влазить у стелю Королеви (4 CoAP-чанки), але не в ota_buffer Солдата
-    # (183 LoRa-чанки > 93) — збирання стало б на 93, і кампанія палила б hiwater даремно.
-    it "rejects a campaign that fits the Queen but not the Soldier assembly ceiling" do
-      too_big_for_soldier = create(:bio_contract_firmware, bytecode_payload: "01" * 2_000)
-      result = call_service(fw: too_big_for_soldier)
+    it "mirrors the Queen's assembly buffer — both numbers are read off firmware/queen/ota_window.h" do
+      window = Rails.root.join("firmware/queen/ota_window.h").read
+      define = ->(name) { window[/^#define\s+#{name}\s+(\d+)u/, 1].to_i }
 
-      expect(result.skipped_clusters.map(&:reason)).to eq([ "oversized_firmware" ])
-      expect(cluster.reload.ota_version_hiwater).to eq(0)
+      expect(described_class::QUEEN_MAX_BYTECODE_CHUNKS).to eq(define.call("OTA_MAX_CHUNKS"))
+      expect(OtaChunkable::CHUNK_SIZE).to eq(define.call("MAX_OTA_CHUNK_PAYLOAD"))
     end
 
     # [FW.67] Стеля перезапиту 0x55 (72 чанки) — гейт, а не лише пін: у рої чанк понад неї,

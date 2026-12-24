@@ -707,7 +707,7 @@ if (mrb) {
 **Процес оновлення:**
 1. Rails завантажує новий контракт своєї ери — `bio_contract.rb` (ECB) чи `ccm_contract.rb` (CCM), обидва поверх `metabolic_core.rb` — компілює `mrbc` → байт-код (ера — колонка `wire_era`, гард диспетчера звіряє її з пульсом Королев, §8.2; контракт ECB-ери в стелі OTA не влазить і OTA не доставляється — [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning))
 2. `OtaPackagerService` різбиває на 512-байтні CoAP-чанки `[0x99][idx:2][total:2][len:2][bytecode][crc16:2]`; Королева тягне їх сама (`GET ota/<uid>?v=&ch=` — poll-fetch [FW.60], [`03_02 §4а`](03_02_Queen_Gateway_Firmware))
-3. Queen збирає chunks у `pending_ota_bytecode[8192]` (bitmap-дедуп)
+3. Queen збирає chunks у `pending_ota_bytecode[1024]` (bitmap-дедуп)
 4. Queen передає chunks Soldier через LoRa Reflex Shot — по одному на щойно почуту телеметрію з перших рук ([`03_02 §5`](03_02_Queen_Gateway_Firmware))
 5. Soldier збирає chunks у `ota_buffer`, за ними — 7 блоків печатки `[0x9B]` (FW.23); APPLY лише після CRC32 (ISO 3309) → KPUB → `RITE` → Ed25519 → свіжість версії SEC.20 ([`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning))
 6. При успіху — записує у Flash (`0x0803F000`) разом із контрольним словом сторінки, перечитує, за невдачі повторює до двох разів ([`03_01 §2.3`](03_01_Firmware_Lifecycle_and_DMA), SEC.20), виконує `NVIC_SystemReset()`

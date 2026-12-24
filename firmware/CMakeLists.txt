@@ -131,14 +131,13 @@ if(CMAKE_CROSSCOMPILING)
     # Раніше цей код НЕ бачив залізного HAL ніколи (гейт вирізав його і з
     # compile-lane) — саме так пережив рев'ю неіснуючий у WL
     # HAL_CRYPEx_AESCCM_Encrypt (знахідка 2026-07-03). Окремий таргет, щоб
-    # [FW.26] RAM-гейт міряв БОЙОВИЙ hal_check (гейти 0), не фліпнутий.
+    # [FW.26] RAM-гейт міряв обидва образи нарізно: бойовий (гейти 0) і фліпнутий.
     # + ARCH34_HELIUM_ENABLED=1: Queen KV-mount/Bind_Nvm-обв'язка (гейтована
     # гілка ARCH.34, HAL_FLASH_*) бачить WL-HAL цією ж лінзою.
     # + ARCH35_RING_ENABLED=1: гейтована ARCH.35 flash-ring-обв'язка (6 #if-блоків
     # у main.c, W25Q32 SPI) теж крос-компілюється цією лінзою — інакше дрейф
     # flash_ring.h API від stale call-sites = compile-fail лише при фліпі на bench
-    # (queen_hal_check.c #include'ить main.c цілком; OBJECT-lib = compile-only, тож
-    # RAM-гейт [FW.26] на БОЙОВОМУ hal_check не зачеплено).
+    # (queen_hal_check.c #include'ить main.c цілком; OBJECT-lib = compile-only).
     # + SEC21_MPU_ENABLED=1: гейтований Silken_Mpu_Apply (MPU->RBAR/RASR/CTRL,
     # CMSIS core) компілюється обабіч; реальний MemManage-trap — bench.
     # + ARCH26_CAD_ENABLED=1: гейтована CAD-гілка Солдата (ARCH.26 L3 —

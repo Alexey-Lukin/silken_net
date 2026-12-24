@@ -23,7 +23,7 @@ lv:
       deployment_left_out: 'Bez rīkojuma palika Queen vārtejas: %{skipped} — %{list}. Šo versiju tās vairs nesaņems — nepieciešams jauns programmaparatūras ieraksts, to augšupielādē platformas administrators.'
       deployment_no_targets: 'OTA noraidīta: nav piemērotu vārteju izvietošanai.'
       deployment_not_for_every_soldier: 'OTA noraidīta: līgumu dzird katrs klastera Soldier, bet šī programmaparatūra ir citai aparatūrai vai vienai sugai, vai arī tās tips nav norādīts. Nepieciešams jauns ieraksts priekš Soldier — to augšupielādē platformas administrators.'
-      deployment_oversized: 'OTA noraidīta: programmaparatūra pārsniedz montāžas griestus — Queen (16 gabali x 512 B = 8 KB) vai Soldier (72 LoRa gabali, aptuveni 0,8 KB).'
+      deployment_oversized: 'OTA noraidīta: programmaparatūra pārsniedz montāžas griestus — 72 LoRa gabali, aptuveni 0,8 KB.'
       deployment_reached: 'Rīkojumu saņēma vārtejas: %{gateways}.'
       deployment_rejected_stale: 'OTA noraidīta: versija nepārsniedz klastera augstākā ūdens atzīmi (anti-rollback). Nepieciešams jauns programmaparatūras ieraksts — to augšupielādē platformas administrators.'
       deployment_skipped: 'Izlaisti klasteri: %{skipped} — %{list}.'

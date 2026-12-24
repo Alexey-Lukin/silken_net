@@ -39,6 +39,7 @@ static uint32_t aes_key[4] = {0};  /* AES-128 LoRa (ARCH.42 Variant B) */
 #define EDGE_SLOT_PAYLOAD_MAX (FW2_CCM_AIR_PACKET_LEN - 4u)
 #include "../queen/cifo_cache.h"
 #include "../queen/cmd_dedup.h"    /* кільце дедупу наказів і DJB2 — те саме, що в main.c */
+#include "../common/ota_rerequest_wire.h"   /* OTA_REQ_BODY_CAP — звідси стеля тіла */
 #include "../queen/ota_window.h"   /* збирання тіла OTA разом із буфером — те саме, що в main.c */
 #include "../queen/queen_uid.h"    /* ім'я Королеви зі стор. 127 — читач із main.c */
 #include "../queen/queen_time.h"   /* UTC Королеви — те саме, що читають маяк і конверт */
@@ -1369,13 +1370,61 @@ TEST(test_ota_assembly_full_512_chunk) {
     ASSERT_EQ(pending_ota_bytecode[511], 0xFF);
 }
 
-TEST(test_ota_assembly_bounds_overflow) {
-    /* chunk_index too large → offset + payload would exceed 8192 buffer */
+/* [FW.67 · FW.2] Стеля тіла — дротова: зойк 0x55 називає не більш як OTA_REQ_BODY_CAP блоків. Найдовша
+ * кампанія мусить лягти в буфер цілою, а більшої не буває — тож і місця під неї не тримають. */
+#define LONGEST_BODY_BYTES   (OTA_REQ_BODY_CAP * 11u)
+#define LONGEST_BODY_CHUNKS  ((LONGEST_BODY_BYTES + MAX_OTA_CHUNK_PAYLOAD - 1u) / MAX_OTA_CHUNK_PAYLOAD)
+
+TEST(test_ota_longest_campaign_is_held_whole) {
+    static uint8_t body[LONGEST_BODY_BYTES], pkt[528], out[LONGEST_BODY_BYTES];
+    for (uint16_t i = 0; i < sizeof(body); i++) body[i] = (uint8_t)(i * 7u + 3u);
+    ota_assembly_reset();
+
+    for (uint16_t c = 0; c < LONGEST_BODY_CHUNKS; c++) {
+        const uint16_t at  = (uint16_t)(c * MAX_OTA_CHUNK_PAYLOAD);
+        const uint16_t len = (uint16_t)(sizeof(body) - at > MAX_OTA_CHUNK_PAYLOAD ? MAX_OTA_CHUNK_PAYLOAD : sizeof(body) - at);
+        ASSERT_EQ(Ota_Fetch_Next_Missing(c, LONGEST_BODY_CHUNKS + OTA_SEAL_TRAILER_CHUNKS, OTA_SEAL_TRAILER_CHUNKS,
+                                         0, ota_chunk_bitmap, 0), c);
+        ASSERT_TRUE(Build_CoAP_OTA_Frame(c, LONGEST_BODY_CHUNKS, &body[at], len, pkt, sizeof(pkt)) != 0);
+        ASSERT_EQ(Ota_Body_Accept(pkt, sizeof(pkt)),
+                  c + 1u == LONGEST_BODY_CHUNKS ? OTA_CHUNK_COMPLETED : OTA_CHUNK_STORED);
+    }
+    ASSERT_EQ(pending_ota_size, sizeof(body));
+
+    for (uint16_t i = 0; i < OTA_REQ_BODY_CAP; i++) {
+        uint8_t block[16];
+        ASSERT_EQ(Queen_Ota_Body_Block(i, block), 1);
+        memcpy(&out[i * 11u], &block[5], 11);
+    }
+    ASSERT_EQ(memcmp(out, body, sizeof(body)), 0);
+}
+
+TEST(test_ota_body_over_the_ceiling_is_refused_before_a_byte_lands) {
+    const uint16_t over = LONGEST_BODY_CHUNKS + 1u;
+    const uint16_t fetch_total = (uint16_t)(over + OTA_SEAL_TRAILER_CHUNKS);
+    uint8_t data[4] = {1, 2, 3, 4};
+    uint8_t pkt[48];
+    ota_assembly_reset();
+
+    /* за хінтом: нічого не тягнути, ні тіла, ні печатки — інакше фетч крутився б до сторожа */
+    ASSERT_EQ(Ota_Fetch_Next_Missing(0, fetch_total, OTA_SEAL_TRAILER_CHUNKS, 0, 0u, 0u), fetch_total);
+    /* за кадром: уже перший чанк такого тіла буфера не торкається */
+    Build_CoAP_OTA_Frame(0, over, data, 4, pkt, sizeof(pkt));
+    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_REJECTED);
+    ASSERT_EQ(pending_ota_size, 0);
+    ASSERT_EQ(pending_ota_bytecode[0], 0);
+}
+
+TEST(test_ota_assembly_index_beyond_total_rejected) {
+    /* total чесний, індекс бреше: перший байт поза буфером і дірка перед «останнім» чанком */
     ota_assembly_reset();
     uint8_t data[4] = {1, 2, 3, 4};
     uint8_t pkt[48];
-    Build_CoAP_OTA_Frame(16, 32, data, 4, pkt, sizeof(pkt));  /* idx=16 → offset 8192 */
-    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_REJECTED);  /* Must reject: overflow */
+    Build_CoAP_OTA_Frame(LONGEST_BODY_CHUNKS, LONGEST_BODY_CHUNKS, data, 4, pkt, sizeof(pkt));
+    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_REJECTED);
+    Build_CoAP_OTA_Frame(1, 1, data, 4, pkt, sizeof(pkt));
+    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_REJECTED);
+    ASSERT_EQ(pending_ota_size, 0);
 }
 
 /* [FW.53] CRC16 від бекенду тепер ПЕРЕВІРЯЄТЬСЯ: біт, що
@@ -1410,11 +1459,11 @@ TEST(test_ota_assembly_lying_len_rejected) {
 
 TEST(test_ota_assembly_zero_total_chunks) {
     ota_assembly_reset();
+    uint8_t data[4] = {1, 2, 3, 4};
     uint8_t pkt[32];
-    memset(pkt, 0, sizeof(pkt));
-    pkt[0] = 0x99;
-    pkt[3] = 0x00; pkt[4] = 0x00;  /* total_chunks = 0 */
-    ASSERT_EQ(Ota_Body_Accept(pkt, 32), OTA_CHUNK_REJECTED);  /* Must reject */
+    Build_CoAP_OTA_Frame(0, 0, data, 4, pkt, sizeof(pkt));   /* решта кадру чинна, CRC збігається */
+    ASSERT_EQ(Ota_Body_Accept(pkt, 32), OTA_CHUNK_REJECTED);
+    ASSERT_EQ(pending_ota_size, 0);
 }
 
 TEST(test_ota_assembly_too_small_aligned) {
@@ -1513,17 +1562,6 @@ TEST(test_ota_assembly_duplicate_chunk_ignored) {
     for (uint8_t i = 0; i < 10; i++) data[i] = (uint8_t)(0xB0 + i);
     Build_CoAP_OTA_Frame(1, 2, data, 10, pkt, sizeof(pkt));
     ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_COMPLETED);   /* Now truly all chunks received */
-}
-
-TEST(test_ota_assembly_chunk_index_above_max) {
-    /* [FIX: AUDIT] chunk_index >= OTA_MAX_CHUNKS (16) повинен бути відхилений */
-    ota_assembly_reset();
-    uint8_t pkt[48];
-    memset(pkt, 0, sizeof(pkt));
-    pkt[0] = 0x99;
-    pkt[1] = 0x00; pkt[2] = 0x10;  /* index = 16 = OTA_MAX_CHUNKS */
-    pkt[3] = 0x00; pkt[4] = 0x20;  /* total = 32 */
-    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_REJECTED);  /* Must reject */
 }
 
 TEST(test_ota_assembly_bitmap_reset_after_complete) {
@@ -2882,7 +2920,9 @@ int main(void)
     RUN(test_ota_assembly_two_chunks);
     RUN(test_ota_assembly_full_512_chunk);
     RUN(test_ota_assembly_duplicate_after_complete_keeps_size);
-    RUN(test_ota_assembly_bounds_overflow);
+    RUN(test_ota_longest_campaign_is_held_whole);
+    RUN(test_ota_body_over_the_ceiling_is_refused_before_a_byte_lands);
+    RUN(test_ota_assembly_index_beyond_total_rejected);
     RUN(test_ota_assembly_zero_total_chunks);
     RUN(test_ota_assembly_too_small_aligned);
     RUN(test_ota_assembly_below_min_frame);
@@ -2891,7 +2931,6 @@ int main(void)
     RUN(test_ota_assembly_zero_pad_tail_ignored);
     RUN(test_ota_assembly_size_tracking);
     RUN(test_ota_assembly_duplicate_chunk_ignored);
-    RUN(test_ota_assembly_chunk_index_above_max);
     RUN(test_ota_assembly_bitmap_reset_after_complete);
 
     printf("\n  RSSI Clamp:\n");

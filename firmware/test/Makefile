@@ -622,7 +622,7 @@ $(BINDIR)/test_cad_sniff: test_cad_sniff.c ../common/cad_sniff.h ../common/wall_
 $(BINDIR)/test_lora_phy: test_lora_phy.c ../common/lora_phy.h ../common/lora_phy_apply.h
 	$(CC) $(CFLAGS) -I../extern/subghz-phy/radio_driver -o $@ test_lora_phy.c
 
-$(BINDIR)/test_tx_duty: test_tx_duty.c ../queen/tx_duty.h
+$(BINDIR)/test_tx_duty: test_tx_duty.c ../queen/tx_duty.h ../common/ota_rerequest_wire.h ../common/ota_seal_wire.h
 	$(CC) $(CFLAGS) -o $@ test_tx_duty.c
 
 $(BINDIR)/test_standby_wake: test_standby_wake.c ../common/standby_wake.h
@@ -643,7 +643,7 @@ $(BINDIR)/test_encryption: test_encryption.c hal_mock.h ../queen/coap_iv.h
 
 # [FW.3/FW.56/FW.60] AT-токенайзер + CoAP PDU + розмови з SIM7070G — pure, без OpenSSL.
 $(BINDIR)/test_at_engine: test_at_engine.c ../queen/at_engine.h ../queen/coap_pdu.h ../queen/sim7070_coap.h ../queen/sim7070_udp.h \
-                          ../queen/cifo_cache.h ../queen/rx_route.h ../common/lora_ccm.h ../common/queen_attest.h
+                          ../queen/cifo_cache.h ../queen/rx_route.h ../common/ota_rerequest_wire.h ../common/ota_seal_wire.h ../common/lora_ccm.h ../common/queen_attest.h
 	$(CC) $(CFLAGS) -o $@ test_at_engine.c
 
 # [FW.3] Кільце-вид поверх circular-DMA RX — гонки знімка/IRQ, overrun, wrap.
@@ -731,7 +731,7 @@ $(BINDIR)/test_downlink_ccm: test_downlink_ccm.c hal_mock.h ../common/cryp_hal.h
 
 # [FW.2] Queen RX route + 31B-запис — pure (golden-звірка проти KAT-констант).
 $(BINDIR)/test_queen_rx_route: test_queen_rx_route.c ../queen/rx_route.h ../queen/lora_rx_ring.h ../common/lora_ccm.h ../common/ccm_kat_vectors.h ../common/downlink_ccm.h \
-                              ../common/ota_seal_wire.h ../common/ttl_byte.h ../common/wall_time.h ../common/device_event.h
+                              ../common/ota_seal_wire.h ../common/ota_rerequest_wire.h ../common/ttl_byte.h ../common/wall_time.h ../common/device_event.h
 	$(CC) $(CFLAGS) -o $@ test_queen_rx_route.c
 
 $(BINDIR)/test_helium_sos: test_helium_sos.c ../queen/helium_sos.h

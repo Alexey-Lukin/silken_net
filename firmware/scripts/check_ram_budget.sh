@@ -14,7 +14,9 @@
 #   1) --hal-objects <cmake-build-dir>  — РЕАЛЬНІ ARM-статики обох main.c
 #      (compile-lane FW.46 .obj; працює ВЖЕ, до повного .elf). Per-TU бюджети:
 #      Soldier 8192,
-#      Queen  20480 (CIFO + OTA 8К + модемні буфери; скільки зайнято, друкує сам гейт).
+#      Queen  20480 (CIFO + конверт батча + модемні буфери; скільки зайнято, друкує сам гейт).
+#      Обидва образи: hal_check — бойовий, hal_check_ccm — з усіма гейтами (SILKEN_GATED_DEFS).
+#      Бюджет один, тож фліп FW.2 не дізнається в свій день, що статика в нього не влазить.
 #   2) ELF-режим (після HAL-link): бюджет per-target — soldier 14800 (леджер),
 #      queen 40960 (без mruby/arena; стек+heap модема).
 #   Нема інструмента/артефактів → чесний skip (exit 0), як інші bench-гейти.
@@ -59,14 +61,16 @@ fail=0
 
 if [[ "${1:-}" == "--hal-objects" ]]; then
     build_dir="${2:?--hal-objects потребує cmake-build-dir}"
-    s_obj="$build_dir/CMakeFiles/hal_check.dir/hal_glue/soldier_hal_check.c.obj"
-    q_obj="$build_dir/CMakeFiles/hal_check.dir/hal_glue/queen_hal_check.c.obj"
-    if [[ ! -f "$s_obj" || ! -f "$q_obj" ]]; then
-        echo "[FW.26] hal_check .obj не знайдено у ${build_dir} — спершу збудуй таргет hal_check."
-        exit 1
-    fi
-    check_one "$s_obj" "$SOLDIER_TU_BUDGET" "soldier(main.c TU)"
-    check_one "$q_obj" "$QUEEN_TU_BUDGET" "queen(main.c TU)"
+    for lane in hal_check hal_check_ccm; do
+        s_obj="$build_dir/CMakeFiles/$lane.dir/hal_glue/soldier_hal_check.c.obj"
+        q_obj="$build_dir/CMakeFiles/$lane.dir/hal_glue/queen_hal_check.c.obj"
+        if [[ ! -f "$s_obj" || ! -f "$q_obj" ]]; then
+            echo "[FW.26] $lane .obj не знайдено у ${build_dir} — спершу збудуй таргет $lane."
+            exit 1
+        fi
+        check_one "$s_obj" "$SOLDIER_TU_BUDGET" "soldier(main.c TU, $lane)"
+        check_one "$q_obj" "$QUEEN_TU_BUDGET" "queen(main.c TU, $lane)"
+    done
     if [[ $fail -eq 0 ]]; then
         echo "[FW.26] ✅ ARM static-RAM у леджері"
     fi

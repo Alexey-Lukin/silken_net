@@ -121,13 +121,13 @@
 | `FLUSH_JITTER_MAX_MS` | `60 000` | main.c | Макс. jitter (60 сек) |
 | `RNG_FALLBACK_XOR_MASK` | `0xA5A5A5A5UL` | main.c | XOR-маска при відмові HRNG (jitter) |
 | `FLUSH_HEADROOM` | `5` | `queen/cifo_cache.h` | Слоти до примусового flush |
-| `OTA_MAX_CHUNKS` | `16` | `queen/ota_window.h` | Макс. CoAP-чанків (bitmap 16 біт) |
+| `OTA_MAX_CHUNKS` | `2` | `queen/ota_window.h` | CoAP-чанків тіла в буфері збирання — рівно під найдовшу кампанію (`OTA_BODY_MAX_BYTES`, рядок нижче), рівність тримає `_Static_assert`; Rails-дзеркало — `QUEEN_MAX_BYTECODE_CHUNKS`, пару тримає спека диспетчера |
 | `CACHE_MAX_ENTRIES` | `50` | `queen/cifo_cache.h` | Місткість CIFO EdgeCache |
 | `CMD_DEDUP_SIZE` | `16` | `queen/cmd_dedup.h` | Розмір кільцевого буфера dedup |
 | `UUID_STR_LEN` | `36` | main.c | Довжина UUID рядка (8-4-4-4-12) |
 | `CMD_DECRYPT_BUF_SIZE` | `544` | main.c | Буфер decrypt CoAP команд/OTA. **Деривація:** `5` конверта часу `0x9C` + `7` заголовка (`OTA_COAP_HEADER_SIZE`) + `512` payload + `2` CRC = 526, з AES-вирівнюванням — `528`, плюс `16` запасу. Міняючи будь-який доданок, перерахуй суму тут, а не підганяй її |
 | `OTA_MARKER` | `0x99` | `queen/rx_route.h` | Маркер OTA-пакета |
-| `QUEEN_OTA_BLOCKS_MAX` | `745` | `queen/rx_route.h` | Чанків тіла в повному буфері збирання (`(8192 + 10) / 11`, звіряє `_Static_assert` у `queen/ota_window.h`): заголовок із більшим `total` — не чанк сусідньої Королеви (§5а.3) |
+| `OTA_REQ_BODY_CAP` | `72` | `common/ota_rerequest_wire.h` | LoRa-блоків у найдовшій кампанії: більше не називає бітмапа зойку `0x55` (§5.1.3), а решта стель тіла ширші ([`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning)). Звідси `OTA_BODY_MAX_BYTES` = 792 Б разом із CRC32 і буфер Королеви; заголовок із більшим `total` — не чанк сусідньої Королеви (§5а.3) |
 | `QUEEN_TIME_MAX_AGE_MS` | `86 400 000` | `queen/queen_time.h` | [FW.46] Скільки мітка сервера живе без підтвердження (1 доба, [transitional]); далі — «часу не знаю» (§5а.1) |
 | `QUEEN_REFLEX_MAX_AGE_MS` | `300` | `queen/rx_route.h` | [FW.68] Найстарший кадр рингу, за яким рефлекс ще має сенс: вухо Солдата ≈ 500 мс мінус ефір відповіді 165 мс із запасом (§5) |
 | `OTA_HEADER_SIZE` | `5` | main.c | Маркер + idx:2 + total:2 |
@@ -276,7 +276,7 @@ Buffer size: binary_batch_buffer[2048] — достатньо з запасом
 
 > **[FW.2, INERT]** CCM-ера: запис = **31 Б** (air+1, rev2.2; розкладка — 📐 [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security) cross-ref; білдер `firmware/queen/rx_route.h`, golden-звірений), 50 × 31 = 1550 ≤ 2048 — запас лишається. Батч ОДНОРІДНИЙ (Rails тримає один stride): 16B-телеметрія не-прошитих Солдатів дропається з лічильником, health-запис DID=0 не пакується (фліп-гейти → [`00_07`](00_07_Action_Plan_Tracker) FW.2).
 >
-> **[FW.56] Межу ставить не буфер, а модем.** PDU їде одним `AT+CASEND` зі стелею `SIM7070_CASEND_MAX` = 1459 Б (§4). Найбільший підписаний PDU (повний кеш, UID на 31 символ): **ECB — 1207 Б, влазить; CCM — 1703 Б, не влазить**: за мануалом — не більше 41 запису (1431 Б, а 42 — уже 1463). Практична межа може бути нижча: TinyGSM бачив на двох партіях SIM7080 1360 і 1318 Б вільного TCP-буфера, а це 38 і 37 записів; нашу скаже `AT+CASEND=<cid>` на модемі (RUNBOOK 5.2). Тож фліп FW.2 потребує поділу батча: інакше розмова відмовляє, слоти живуть, і uplink більшого кластера стоїть — разом із health-пульсом і poll-ом, що йдуть після доставки, а в лічильниках це виглядає як мережевий провал. Робота ця — ДО фліпу. ⚠️ Обірвати пакування на останньому записі, що влазить, — не лік: вставка бере перший вільний слот (§2), тож ті самі хвостові слоти лишались би невідправленими щофлашу. ⚠️ На поділ гейта немає: host-пін `test_batch_against_casend_ceiling` (`firmware/test/test_at_engine.c`) тримає саме ці числа й лишиться зеленим. RAM-гейт фліп спинить, але з іншої причини: статика Королеви в CCM-ері більша за бюджет ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)).
+> **[FW.56] Межу ставить не буфер, а модем.** PDU їде одним `AT+CASEND` зі стелею `SIM7070_CASEND_MAX` = 1459 Б (§4). Найбільший підписаний PDU (повний кеш, UID на 31 символ): **ECB — 1207 Б, влазить; CCM — 1703 Б, не влазить**: за мануалом — не більше 41 запису (1431 Б, а 42 — уже 1463). Практична межа може бути нижча: TinyGSM бачив на двох партіях SIM7080 1360 і 1318 Б вільного TCP-буфера, а це 38 і 37 записів; нашу скаже `AT+CASEND=<cid>` на модемі (RUNBOOK 5.2). Тож фліп FW.2 потребує поділу батча: інакше розмова відмовляє, слоти живуть, і uplink більшого кластера стоїть — разом із health-пульсом і poll-ом, що йдуть після доставки, а в лічильниках це виглядає як мережевий провал. Робота ця — ДО фліпу. ⚠️ Обірвати пакування на останньому записі, що влазить, — не лік: вставка бере перший вільний слот (§2), тож ті самі хвостові слоти лишались би невідправленими щофлашу. ⚠️ На поділ гейта немає: host-пін `test_batch_against_casend_ceiling` (`firmware/test/test_at_engine.c`) тримає саме ці числа й лишиться зеленим. RAM-гейт фліпу теж не спинить: статика Королеви в CCM-ері в бюджет уміщається ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)).
 
 **RSSI інверсія:** `(uint8_t)(-(int16_t)rssi)` — `int16_t` cast запобігає UB при rssi == −128 (мінімум int8_t).
 
@@ -686,22 +686,22 @@ if (current_ota_chunk_idx >= total_chunks):     ← тіло відлунало
 
 Солдат пише в Flash лише після обох брам — Ed25519-печатка кластера і версія > high-water (SEC.20) — [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning).
 
-> 🔴 **Рефлекс ПЕЙСИТЬСЯ робочим циклом ([`00_07`](00_07_Action_Plan_Tracker) FW.61):** умови НКЕК для SRD 868 дають < 1 % — ≤ 36 с передавання на годину ([`certification_roadmap`](protocols/legal/certification_roadmap.md) §2), а серія 8 КБ — це ≈ 123 с ефіру. Тож кожен P2P-кадр Королеви (маяк · CMD · OTA-чанк · печатка · re-request) питає лімітер `firmware/queen/tx_duty.h` ДО `Send` і списує свій ефір після, а епізод LoRaWAN-детуру — стелею свого ефіру, бо смуга в них одна ([`02_05 §6.1`](02_05_Queen_Hardware_and_Starlink), ARCH.34): журнал з 13 п'ятихвилинних кошиків тримає стелю для будь-якого ковзного годинного вікна, маяк часу має резерв 3,6 с, решту ділять OTA, CMD і епізод LoRaWAN-детуру. Коли ефір вичерпано, чанк просто не стріляє — курсор не рухається, і той самий чанк піде на наступному uplink'у; re-request обривається, і решту пропусків Солдат перепросить наступним зойком. Ціна: серія 8 КБ при безперервному попиті закінчується не раніше ніж за ~3 год (чотири порції по 32,4 с); реальний темп задають uplink'и Солдатів. 🔴 **Перші 65 хв після старту Королева в ефірі мовчить** — ні маяка, ні OTA, ні команд; слухає й доповідає серверу, як завжди. Журнал живе в RAM, і скільки ефіру пішло до скиду, невідомо, тож старт вважає витраченим увесь бюджет: інакше poll за хвилину-дві після старту (§2) відкривав би другий бюджет у тій самій годині, а Королеві, яку скидає раз на кілька хвилин, — щоразу новий. Стелі (детур списується стелею ефіру епізоду, а не виміряним ефіром, тож епізод, що здався до uplink'у, списує й ефір кадру, якого не було · годинне вікно звірено з текстом EN 300 220-1 V3.1.1 2026-10-01, ковзне — суворіше, не мʼякше — [`certification_roadmap`](protocols/legal/certification_roadmap.md) §2.3) — шапка `tx_duty.h`.
+> 🔴 **Рефлекс ПЕЙСИТЬСЯ робочим циклом ([`00_07`](00_07_Action_Plan_Tracker) FW.61):** умови НКЕК для SRD 868 дають < 1 % — ≤ 36 с передавання на годину ([`certification_roadmap`](protocols/legal/certification_roadmap.md) §2), а рефлекс віддає блок за кожну щойно почуту телеметрію, тож від ≈ 220 таких кадрів на годину самі відповіді переступають стелю. Тож кожен P2P-кадр Королеви (маяк · CMD · OTA-чанк · печатка · re-request) питає лімітер `firmware/queen/tx_duty.h` ДО `Send` і списує свій ефір після, а епізод LoRaWAN-детуру — стелею свого ефіру, бо смуга в них одна ([`02_05 §6.1`](02_05_Queen_Hardware_and_Starlink), ARCH.34): журнал з 13 п'ятихвилинних кошиків тримає стелю для будь-якого ковзного годинного вікна, маяк часу має резерв 3,6 с, решту ділять OTA, CMD і епізод LoRaWAN-детуру. Коли ефір вичерпано, чанк просто не стріляє — курсор не рухається, і той самий чанк піде на наступному uplink'у; re-request обривається, і решту пропусків Солдат перепросить наступним зойком. Ціна: хвиля кампанії (≤ 79 блоків ≈ 13 с) у годину вкладається, а попит понад 196 блоків на годину — борги рою — чекає наступної; реальний темп задають uplink'и Солдатів. 🔴 **Перші 65 хв після старту Королева в ефірі мовчить** — ні маяка, ні OTA, ні команд; слухає й доповідає серверу, як завжди. Журнал живе в RAM, і скільки ефіру пішло до скиду, невідомо, тож старт вважає витраченим увесь бюджет: інакше poll за хвилину-дві після старту (§2) відкривав би другий бюджет у тій самій годині, а Королеві, яку скидає раз на кілька хвилин, — щоразу новий. Стелі (детур списується стелею ефіру епізоду, а не виміряним ефіром, тож епізод, що здався до uplink'у, списує й ефір кадру, якого не було · годинне вікно звірено з текстом EN 300 220-1 V3.1.1 2026-10-01, ковзне — суворіше, не мʼякше — [`certification_roadmap`](protocols/legal/certification_roadmap.md) §2.3) — шапка `tx_duty.h`.
 
 **Математика LoRa чанків:**
 - Корисне навантаження: 11 байт (16 − 5 байт заголовка)
-- Кампанія — щонайбільше 72 LoRa-чанки (≤ 792 Б разом із CRC32): довшу відхиляє `Ota::DeploymentDispatcherService` (FW.67); 745 чанків на 8192 Б — місткість буфера Королеви, не кампанії
+- Кампанія — щонайбільше 72 LoRa-чанки (≤ 792 Б разом із CRC32): довшу відхиляє `Ota::DeploymentDispatcherService` (FW.67), і буфер Королеви — рівно під неї: 2 CoAP-чанки, 1 КБ
 - На кожну свою телеметрію Солдат отримує **один** послідовний чанк; на hello й інші службові кадри — жодного («За ким рефлексу немає» ↑)
 - Після останнього чанка тіла йде фаза печатки (7 трейлер-блоків 0x9B), і лише тоді вікно закривається; без зібраного трейлера — одразу
 
 ### OTA Assembly (CoAP Downlink від Rails → RAM)
 
-> ✅ **[FW.60] Inbound-тракт WIRED (2026-07-12):** `Handle_CoAP_Command` живе — перший call-site = poll-цикл `Queen_Poll_Downlink` (§4а; push із Rails фізично не долітав — CGNAT). OTA-чанки прибувають як відповіді Queen-driven fetch'а `GET ota/<uid>?v=&ch=` (сира CARECV-нога — конверт ≤560 Б у NMI-лінію не влазить), кампанію анонсує hint `[0x9F]` у poll-відповіді. Стеля збірки 16×512 = 8 КБ (Guard 3) тепер **enforce'иться Rails-боком ДО burn** (`Ota::DeploymentDispatcherService` oversized-гейт — [`04_02`](04_02_Business_Logic_and_Services)). Bench-residual (жива розмова + verbatim модем-поведінка) — [`00_07` FW.60](00_07_Action_Plan_Tracker).
+> ✅ **[FW.60] Inbound-тракт WIRED (2026-07-12):** `Handle_CoAP_Command` живе — перший call-site = poll-цикл `Queen_Poll_Downlink` (§4а; push із Rails фізично не долітав — CGNAT). OTA-чанки прибувають як відповіді Queen-driven fetch'а `GET ota/<uid>?v=&ch=` (сира CARECV-нога — конверт ≤560 Б у NMI-лінію не влазить), кампанію анонсує hint `[0x9F]` у poll-відповіді. Стеля збирання (`OTA_MAX_CHUNKS`, Guard 2) **enforce'иться Rails-боком ДО burn** (`Ota::DeploymentDispatcherService` oversized-гейт — [`04_02`](04_02_Business_Logic_and_Services)). Bench-residual (жива розмова + verbatim модем-поведінка) — [`00_07` FW.60](00_07_Action_Plan_Tracker).
 
 **Два типи OTA-чанків — важливо не плутати:**
 | Тип | Джерело | Розмір payload | Макс чанків | Ліміт |
 |-----|---------|----------------|-------------|-------|
-| **CoAP downlink** (Rails → Queen) | `Handle_CoAP_Command` ← Queen-driven fetch §4а (CARECV-нога, [FW.60]) | ≤512 байт | 16 | `OTA_MAX_CHUNKS` (bitmap; Rails-дзеркало = oversized-гейт dispatcher'а, поруч зі стелею Солдата — FW.67) |
+| **CoAP downlink** (Rails → Queen) | `Handle_CoAP_Command` ← Queen-driven fetch §4а (CARECV-нога, [FW.60]) | ≤512 байт | 2 | `OTA_MAX_CHUNKS` (виведено з рядка нижче; Rails-дзеркало = oversized-гейт dispatcher'а — FW.67) |
 | **LoRa Reflex Shot** (Queen → Soldier) | Main loop | 11 байт | ≤72 | `(pending_ota_size+10)/11`; довшу кампанію відхиляє диспетчер (стеля Солдата, FW.67) |
 
 ```
@@ -746,8 +746,9 @@ Guard 1: if (aligned < OTA_COAP_MIN_FRAME=10) → return  [header 7 + 1 байт
   payload_len  = (cmd_decrypt_buf[5] << 8) | cmd_decrypt_buf[6]  (big-endian)
   ota_total_expected_chunks = total_chunks  ← оновлюється з кожним чанком
 
-Guard 2: if (total_chunks == 0) → return  [invalid header]
-Guard 3: if (chunk_index >= OTA_MAX_CHUNKS=16) → return  [bitmap overflow]
+Guard 2: if (total_chunks > OTA_MAX_CHUNKS=2) → return  [тіло не вміститься — не кладемо й першого чанка;
+                                                          фетч такої кампанії не тягне зовсім, §4а]
+Guard 3: if (chunk_index >= total_chunks) → return  [індекс бреше; сюди ж total_chunks == 0]
 Guard 4: if (payload_len == 0 OR payload_len > MAX_OTA_CHUNK_PAYLOAD=512) → return
 Guard 5: if (OTA_COAP_HEADER_SIZE + payload_len + OTA_CRC_SIZE > aligned) → return
          [len бреше за межі дешифрованого]
@@ -758,9 +759,9 @@ Guard 5: if (OTA_COAP_HEADER_SIZE + payload_len + OTA_CRC_SIZE > aligned) → re
   if (expected_crc != received_crc) → return
   // Дзеркало OtaPackagerService.crc16_ccitt — байт-у-байт
 
-  offset = (uint32_t)chunk_index * MAX_OTA_CHUNK_PAYLOAD  (0, 512, 1024, ...)
+  offset = (uint32_t)chunk_index * MAX_OTA_CHUNK_PAYLOAD  (0, 512)
 
-Guard 6: if (offset + payload_len > sizeof(pending_ota_bytecode)=8192) → return
+Guard 6: if (offset + payload_len > sizeof(pending_ota_bytecode)=1024) → return
 
 ─── Нова кампанія — НЕ тут ───────────────────────────────────────────────
   Світанок (pending_ota_size = 0 та решта стану: менша нова прошивка не
@@ -803,8 +804,8 @@ Guard 6: if (offset + payload_len > sizeof(pending_ota_bytecode)=8192) → retur
 | `OTA_COAP_MIN_FRAME` | 10 | `7+1+2` | Мінімальний валідний CoAP-кадр |
 | `AES_BLOCK_SIZE` | 16 | — | Розмір AES-блоку |
 | `MAX_OTA_CHUNK_PAYLOAD` | 512 | — | Макс. байткод в одному CoAP-чанку |
-| `OTA_MAX_CHUNKS` | 16 | `8192/512` | Макс. CoAP-чанків (bitmap обмеження) |
-| `pending_ota_bytecode` | 8192 B | — | RAM-буфер збірки прошивки (wire-потік: bytecode+pad+CRC32) |
+| `OTA_MAX_CHUNKS` | 2 | `⌈792/512⌉` | CoAP-чанків у найдовшій кампанії (`OTA_BODY_MAX_BYTES`) |
+| `pending_ota_bytecode` | 1024 B | `2×512` | RAM-буфер збірки прошивки (wire-потік: bytecode+pad+CRC32) |
 
 ---
 
@@ -883,7 +884,7 @@ Soldier мав би передбачити закінчення broadcast (на�
 
 - TDMA не реалізована → 100 Soldier'ів одночасно відправляли б ACK → collision storm.
 - Поточний `Trigger_Emergency_LoRa_TX()` має `random_jitter % 500ms` (FW.10) — для broadcast-ACK довелось би розширити цей jitter до пропорційного до кількості сусідніх вузлів, що знову вимагає координації.
-- ACK-bitmap-aggregation потребує Queen RAM (`union_bitmap[ceil(OTA_MAX_CHUNKS/8)] = 2 байти` × до 100 unique DIDs у CIFO cache). Це окрема структура поза CIFO.
+- ACK-bitmap-aggregation потребує Queen RAM (`union_bitmap[ceil(OTA_REQ_BODY_CAP/8)] = 9 байтів` × до 100 unique DIDs у CIFO cache). Це окрема структура поза CIFO.
 
 #### 5.1.3 Дизайн B: Magic Re-Request (Soldier-initiated vector OTA) — ✅ Реалізовано (2026-05-02)
 
@@ -1084,12 +1085,12 @@ Soldier — gossip-uplift (3-hop reach)
 | `0x56` | byte 10 = `'S'` (0x53) | `SYNC_REQ_MAGIC_BYTE`, panic sync |
 | `0x57` | byte 10 = `'E'` (0x45) | device-event; магія — анти-DID-колізія (`firmware/common/device_event.h`) |
 | `0x55` | **магії НЕМА** | OTA re-request: у коді немає ані `#define`, ані перевірки — розрізнення тримається на тому, що магія є в СУСІДІВ |
-| `0x99` | заголовок: `idx` < `total` ≤ `QUEEN_OTA_BLOCKS_MAX` | чанк тіла від ІНШОЇ Королеви кластера — повз рефлекс і кеш (`Queen_Rx_Is_Downlink`, нижче) |
+| `0x99` | заголовок: `idx` < `total` ≤ `OTA_REQ_BODY_CAP` | чанк тіла від ІНШОЇ Королеви кластера — повз рефлекс і кеш (`Queen_Rx_Is_Downlink`, нижче) |
 | `0x9B` | заголовок: seg 1..7 (1..6 печатка, 7 version), `total` — як у чанка | від іншої Королеви — так само; OTA dual-gate trailer (Ed25519, [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning)) |
 | `0x9C` | byte 10 = `'B'` (0x42) на LoRa-беконі | маяк іншої Королеви чи Провідника — так само; CoAP-лег конверта магії не несе |
 | `0x9E` | довжина за опкодом (17 Б; `0x9D` з HW.30 і `0x9A` з FW.66 — RETIRED, байти не перевикористовуються) | адресна команда під CCM сесійним ключем цілі (§5б, [`03_05 §2.5`](03_05_Hardware_Symmetric_Crypto_and_Security)) — Королева ключа не має й перевіряє лише структуру |
 
-> **Кадри іншої Королеви того самого кластера** ([`00_07`](00_07_Action_Plan_Tracker) FW.68, 2026-12-24): KEYB, канал, sync word та IQ у них спільні, тож маяк, чанк і печатка сусідки розшифровуються чисто. Доти код їх не розрізняв, хоч ця таблиця й казала, що розрізняє: кожен маяк ставав новим фантомним DID у батчі (Rails лічить такі підробкою, і будився алерт підробки телеметрії), а в CCM-ері — хибним `LEGACY_DROPS`. Межа: чанк і печатка магії не мають, їх видає лише заголовок, тож дерево, чий DID сам є чинним заголовком (≈ одне з пʼяти мільйонів), пропало б, а кадр ІНШОГО кластера після розшифрування — шум, якого не впізнати: до фліпу FW.2 він лягає в кеш фантомом.
+> **Кадри іншої Королеви того самого кластера** ([`00_07`](00_07_Action_Plan_Tracker) FW.68, 2026-12-24): KEYB, канал, sync word та IQ у них спільні, тож маяк, чанк і печатка сусідки розшифровуються чисто. Доти код їх не розрізняв, хоч ця таблиця й казала, що розрізняє: кожен маяк ставав новим фантомним DID у батчі (Rails лічить такі підробкою, і будився алерт підробки телеметрії), а в CCM-ері — хибним `LEGACY_DROPS`. Межа: чанк і печатка магії не мають, їх видає лише заголовок, тож дерево, чий DID сам є чинним заголовком (≈ одне з двохсот мільйонів), пропало б, а кадр ІНШОГО кластера після розшифрування — шум, якого не впізнати: до фліпу FW.2 він лягає в кеш фантомом.
 
 > ⚠️ **Дезамбігвація uplink-трійки `0x55`/`0x56`/`0x57` асиметрична, і це не оздоба.** Магію мають лише двоє; `0x55` розпізнається як «маркер збігся, магії сусідів немає». Той самий клас колізії названо в коді: старший байт DID може випадково дорівнювати маркеру (`StatusByte 0x45 × DID-старший 0x57 = 1/256`), і знімає його не магія, а майбутня wire-rev3-адресація разом з рештою control-опкодів.
 
@@ -1351,7 +1352,7 @@ Per-channel режими (LoRa **AES-128** ECB→CCM · CoAP **AES-256-CBC**) �
 | `binary_batch_buffer[2048]` | `uint8_t` | 2048 B | Бінарний буфер перед шифруванням |
 | `batch_attest_buffer[QATT_BUFFER_SIZE]` | `uint8_t static` | 2192 B | **static** конверт батча: [prefix-зона][header][IV][ct][sig] — розкладка One-Home `common/queen_attest.h` (замінив `encrypted_batch_buffer[2064]`, L1 QATT) |
 | `ed25519_secret[64]` + `ed25519_pub[32]` | `uint8_t` | 97 B | [L1 QATT] голос Королеви (деривується при boot з EDSK-сім'ї; +`ed25519_ready` 1 B) |
-| `pending_ota_bytecode[8192]` | `uint8_t` | 8192 B | RAM-буфер збірки OTA від Rails |
+| `pending_ota_bytecode[1024]` | `uint8_t` | 1024 B | RAM-буфер збірки OTA від Rails — рівно під найдовшу кампанію (`OTA_MAX_CHUNKS`, §0) |
 | `at_engine_state` | `AtEngine` | ~168 B | [FW.3] AT-токенайзер (лінія `AT_LINE_MAX` + стан) |
 | `uart_rx_buf[512]` + `uart_rx_ring` + `hdma_usart1_rx` | `uint8_t` + `UartRxRing` + DMA handle | ~632 B | **[FW.3]** circular-DMA вухо модема: кільце + вид консьюмера (`queen/uart_rx_ring.h`) + HAL-handle; `uart_rx_wraps` — у скалярах |
 | `coap_pdu_buf` | `uint8_t static` | sizeof(batch_attest_buffer)+64 | [FW.56] CoAP PDU (заголовок+Uri-Path+батч; static у `Flush_Cache_To_Rails`) |
@@ -1367,7 +1368,7 @@ Per-channel режими (LoRa **AES-128** ECB→CCM · CoAP **AES-256-CBC**) �
 | `ota_total_expected_chunks` | `uint16_t` | 2 B | Очікуваний total від header |
 | `pending_ota_size` | `uint16_t` | 2 B | Реальний зібраний розмір байткоду |
 | Scalar variables | misc | ~24 B | `cache_count`, `current_rssi`, `lora_rx_head`, `lora_rx_tail`, `lora_rx_drops`, `ota_is_active`, `current_ota_chunk_idx`, `cmd_dedup_idx`, `cmd_dedup_used` |
-| **Разом** | | **≈ 17.6 KB** | Сума рядків вище, ≈ 27 % з 64 KB SRAM; повну статику `main.c` міряє CI-гейт [FW.26] (`firmware/scripts/check_ram_budget.sh --hal-objects`, бюджет 20 480 Б) |
+| **Разом** | | **≈ 10.7 KB** | Сума рядків вище, ≈ 17 % з 64 KB SRAM; повну статику `main.c` міряє CI-гейт [FW.26] (`firmware/scripts/check_ram_budget.sh --hal-objects`, бюджет 20 480 Б) |
 
 ---
 

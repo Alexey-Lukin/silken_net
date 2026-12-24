@@ -204,7 +204,7 @@ URI-Path: third segment = queen_uid (Flash-provisioned або "UNPROV-{HEX}") �
 #### OTA Downlink
 
 ```
-Rails → CoAP downlink → queen RAM assembly (pending_ota_bytecode[8192])
+Rails → CoAP downlink → queen RAM assembly (pending_ota_bytecode[1024])
 Queen → LoRa broadcast (рефлекторний постріл на щойно почуту телеметрію з перших рук, 03_02 §5):
   Chunk size: 11 bytes payload + 5 bytes header = 16 bytes (1 AES block)
   Format: [0x99][index:2][total:2][bytecode:11]; за тілом — 7 блоків печатки [0x9B] (FW.23, 03_06 §4)
