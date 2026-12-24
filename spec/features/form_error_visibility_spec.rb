@@ -75,6 +75,23 @@ RSpec.describe "Причина відмови видима у справжньо
     expect(page).to have_field("maintenance_record[notes]", with: "Bark intact, sensor head reseated.")
   end
 
+  # «Назад» малює сторінку зі знімка Turbo, сервера не питаючи: плашка про давню дію зʼявлялась знову — і знову
+  # перебивала скрінрідер. Регіон при цьому мусить лишитись: порожній він теж частина контракту.
+  it "не оголошує давню дію вдруге після «Назад»" do
+    alert = create(:ews_alert, cluster: create(:cluster, organization: organization), tree: nil)
+    sign_in_as(admin, password: password)
+    visit_ok "/alerts/#{alert.id}"
+    click_button("Take it")
+    expect(page).to have_css("#flash_polite", text: /is now yours/i)
+
+    page.execute_script("Turbo.visit('/clusters')")
+    expect(page).to have_current_path("/clusters")
+    page.go_back
+
+    expect(page).to have_current_path("/alerts/#{alert.id}")
+    expect(page).to have_css("#flash_polite", visible: :all, exact_text: "")
+  end
+
   # Дзеркало: про хроніку, що вантажиться сама, ніхто не просив — її збій не сміє забрати відкритої сторінки.
   it "лишає сторінку на місці, коли впав фрейм, який вантажився сам" do
     tree = create(:tree, cluster: create(:cluster, organization: organization))

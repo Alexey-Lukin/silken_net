@@ -48,14 +48,15 @@ module Maintenance
     private
 
     # Плашки сторінки стоять поза фреймом, а відповідь на «×» міняє лише його: без цього кадр лишався на
-    # місці, а причини не було ніде. Склад, гучність і тон категорій — з дому flash.
+    # місці, а причини не було ніде. Склад, гучність і тон категорій — з дому flash; звідти ж `turbo_temporary`.
     def render_notices
       Views::Shared::UI::FlashMessages::REGIONS.each_value do |region|
         region[:kinds].each do |kind|
           next if @notices[kind].blank?
 
-          p(role: region[:role], class: tokens("p-3 border text-tiny uppercase tracking-widest",
-                                               Views::Shared::UI::FlashMessages::TONES.fetch(kind))) { @notices[kind] }
+          p(role: region[:role], data: { turbo_temporary: true },
+            class: tokens("p-3 border text-tiny uppercase tracking-widest",
+                          Views::Shared::UI::FlashMessages::TONES.fetch(kind))) { @notices[kind] }
         end
       end
     end
