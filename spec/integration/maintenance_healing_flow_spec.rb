@@ -126,6 +126,28 @@ RSpec.describe "Maintenance and ecosystem healing flow" do
         expect(fire.reload.status).to eq("resolved")
         expect(overheat.reload.status).to eq("resolved")
       end
+
+      # Те саме, коли новішу вписали в сам запис: він пояснює обидві. Зцілення перепитує на кожній правці, і
+      # вдруге новіша вже закрита — судити за самим «активна» означало б відкрити стару.
+      it "leaves it closed when the corrected number is that newer alert, however often it is asked" do
+        newer = create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: 2.hours.ago)
+
+        correct(ews_alert: newer)
+        expect(newer.reload.status).to eq("resolved")
+        expect(fire.reload.status).to eq("resolved")
+
+        correct(performed_at: 30.minutes.ago)
+        expect(fire.reload.status).to eq("resolved")
+      end
+
+      # Навпаки не читається: запис про давнішу пожежу про новішу не каже нічого, а закрив її він.
+      it "opens the newer one again once the record turns out to be about the older" do
+        older = create(:ews_alert, :fire, cluster: cluster, tree: tree, status: :resolved, created_at: 1.day.ago)
+
+        correct(ews_alert: older, performed_at: 5.hours.ago)
+
+        expect(fire.reload.status).to eq("active")
+      end
     end
 
     # Хто саме вписав тривогу, запис не памʼятає: імʼя автора під закриттям було б здогадом.

@@ -640,14 +640,15 @@ class EwsAlert < ApplicationRecord
     Gateway.find_by(uid: uid) if uid.present?
   end
 
-  # Чи стоїть уже інша активна тривога про те саме: повертати стару поруч із нею нічого, а унікальність двох
-  # і не пустить. Тривога дерева унікальна за деревом (кластер міг змінитись), решта — за ключем у кластері;
-  # `uid` — бо дві його Королеви кричать тим самим ключем.
-  def superseded?
-    same = self.class.status_active.where(alert_type: alert_type, tree_id: tree_id)
+  # Чи каже вже те саме інша тривога — активна (повертати стару поруч нічого, а унікальність двох і не
+  # пустить) або новіша `named`, яку тепер називає запис: пояснивши її, він пояснює й стару, і це не міняється
+  # від того, що новішу він уже закрив. Тривога дерева унікальна за деревом (кластер міг змінитись), решта —
+  # за ключем у кластері; `uid` — бо дві його Королеви кричать тим самим ключем.
+  def superseded?(named = nil)
+    same = self.class.where.not(id: id).where(alert_type: alert_type, tree_id: tree_id)
     same = same.where(cluster_id: cluster_id, message_key: message_key)
                .where("message_params ->> 'uid' IS NOT DISTINCT FROM ?", message_params["uid"]) unless tree_id
-    same.exists?
+    same.status_active.or(same.where(id: named, created_at: created_at..)).exists?
   end
 
   # Коли це СТАЛОСЬ, а не коли ми записали: пожежа несе час ПРИЙОМУ кадру (`crossed_at`), решта — народження рядка. Від
