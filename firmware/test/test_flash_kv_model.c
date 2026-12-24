@@ -5,7 +5,7 @@
  * test_flash_kv.c тримає сценарії з іменами, стенд обривів — випадкову бурю; тут повний перебір. Сторінка мала й
  * ущільнюється що кілька записів, тож біди можна перебрати всі: обрив будь-якої операції (програмування лишає
  * один із пʼяти слідів, стирання — будь-яку підмножину dw), другий обрив на відновленні, хибне читання, операція,
- * що лягла попри «ні», мертва комірка, відмова на зіпсованих сторінках.
+ * що лягла попри «ні», мертва комірка, відмова на зіпсованих сторінках, FINI, що згодом не читається.
  *
  * Оракул. Підтверджене — те, про що Put32 сказав 1. Після будь-якої біди Mount вдається, а Get32 віддає
  * підтверджене або новіше, яке встигли спробувати; старішого — ніколи.
@@ -46,12 +46,13 @@ typedef enum {
     WHOLE,
     GHOST,          /* читається стертим, а запису не бере */
     UNREADABLE,     /* ECCD → 0 (flash_eccd.h) */
+    FADES,          /* ліг, та з другого старту вже не читається */
     DEAD            /* GHOST, якого не лікує й стирання */
 } Trace;
-typedef struct { uint64_t v; uint8_t trace; } Dw;
+typedef struct { uint64_t v; uint8_t trace, born; } Dw;
 
 /* Що лишає обірване програмування; обірване стирання — маска dw, що вціліли, і їхній слід (KEPT · TORN · STUCK). */
-enum { NOTHING, GHOSTLY, BROKEN, SPOILT, LANDED, HOWS };
+enum { NOTHING, GHOSTLY, BROKEN, SPOILT, LANDED, FADING, HOWS = FADING };
 enum { KEPT = 0, TORN = 1 << DWS, STUCK = 2 << DWS, MASKS = 3 << DWS };
 
 /* Біда одного старту: номер операції чи читання; -1 — немає. */
@@ -64,7 +65,7 @@ static Fault landed_at(int n)                 { Fault f = NONE; f.landed = n; re
 
 static Dw      flash[2 * DWS];
 static Fault   fault;
-static int     op, rd, dead;
+static int     op, rd, dead, boots;
 static int     late_nmi, nmi;       /* NMI запізнюється: нуль дістає не порваний dw, а наступне читання */
 static uint8_t erases[OPS];         /* котрі операції цього старту — стирання */
 
@@ -72,7 +73,7 @@ static uint64_t flash_read(void *io, uint32_t off)
 {
     (void)io;
     const Dw *d = &flash[off / 8u];
-    const int unreadable = d->trace == UNREADABLE;
+    const int unreadable = d->trace == UNREADABLE || (d->trace == FADES && boots > d->born + 1);
     uint64_t v = (d->trace == GHOST || d->trace == DEAD) ? ERASED : unreadable ? 0u : d->v;
     if (nmi) v = 0u;
     nmi = late_nmi && unreadable;
@@ -92,6 +93,7 @@ static int flash_program(void *io, uint32_t off, uint64_t v)
     d->v = (dead && fault.how == SPOILT) ? v | UNDONE : v;
     if (dead && fault.how == GHOSTLY) d->trace = GHOST;
     if (dead && fault.how == BROKEN)  d->trace = UNREADABLE;
+    if (dead && fault.how == FADING)  { d->trace = FADES; d->born = (uint8_t)boots; }
     return !dead && n != fault.landed;
 }
 
@@ -147,6 +149,7 @@ static void life(Fault f, int puts)
 {
     fault = f;
     op = rd = dead = nmi = 0;
+    boots++;
     if (!FlashKv_Mount(&kv, &flash_ops, NULL, DWS) && !dead) broken = "не змонтувалось";
     if (broken) return;
     judge();
@@ -162,9 +165,10 @@ static void life(Fault f, int puts)
 /* Свіжий вузол: журнал уже відформатовано, записів немає. */
 static void factory(void)
 {
-    for (int i = 0; i < 2 * DWS; i++) flash[i] = (Dw){ ERASED, WHOLE };
+    for (int i = 0; i < 2 * DWS; i++) flash[i] = (Dw){ ERASED, WHOLE, 0 };
     memset(sure, 0, sizeof sure);
     memset(tried, 0, sizeof tried);
+    boots = 0;
     broken = NULL;
     fault = NONE;
     op = rd = dead = nmi = 0;
@@ -307,6 +311,14 @@ static void test_one_refusal_on_ruined_pages_still_mounts(void)
         }
 }
 
+/* FINI ліг не до кінця: на першому старті читається, далі — ні. */
+static void test_a_fini_that_fades_costs_nothing(void)
+{
+    const Plan p = plan_of(NONE, PUTS, -1);
+    for (int n = 0; n < p.ops; n++)
+        for (int puts = 0; puts < 2 && !p.erase[n]; puts++) ASSERT_TRUE(survives(cut_at(NONE, n, FADING), PUTS, NONE, puts));
+}
+
 int main(void)
 {
     printf("\n[ARCH.28] Flash-KV — модель сторінки: кожна біда на кожній операції\n");
@@ -317,6 +329,7 @@ int main(void)
     RUN(test_a_dead_cell_stops_nothing_but_a_header);
     RUN(test_compaction_after_a_cut_succeeds_at_once);
     RUN(test_one_refusal_on_ruined_pages_still_mounts);
+    RUN(test_a_fini_that_fades_costs_nothing);
     printf("\n  %d passed, %d failed\n\n", tests_passed, tests_failed);
     return tests_failed ? 1 : 0;
 }
