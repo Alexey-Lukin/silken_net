@@ -159,7 +159,7 @@ end
 # пʼяти вкладках сидить один запис, і перечитують вони разом.
 # ---------------------------------------------------------------------------
 Rack::Attack.throttle("req/ip", limit: 300, period: 5.minutes) do |request|
-  request.network unless request.signed_in_key || request.path.start_with?("/assets", "/up", "/ready")
+  request.network unless request.signed_in_key || request.path.start_with?("/assets", "/up")
 end
 
 Rack::Attack.throttle("req/session", limit: 3000, period: 5.minutes, &:signed_in_key)

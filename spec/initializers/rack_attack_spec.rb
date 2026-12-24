@@ -148,6 +148,18 @@ RSpec.describe "Rack::Attack", type: :request do
       end
     end
 
+    # Кожен /ready ходить у базу й двічі в Redis, тож без ліміту це найдорожчі двері, відчинені чужим. Проба
+    # kamal-proxy приходить із приватної адреси, і її звільняє safelist, а не виняток за шляхом.
+    it "throttles strangers on /ready, but never the proxy's own probe" do
+      allow(SilkenNet::HealthProbes).to receive_messages(database_reachable?: true, redis_reachable?: true)
+
+      301.times { get "/ready", headers: { "REMOTE_ADDR" => "172.18.0.5" } }
+      expect(response).to have_http_status(:ok)
+
+      301.times { get "/ready", headers: { "REMOTE_ADDR" => "1.2.3.7" } }
+      expect(response).to have_http_status(:too_many_requests)
+    end
+
     it "does not throttle requests to /assets or /up" do
       301.times do
         get "/up", headers: { "REMOTE_ADDR" => "1.2.3.6" }

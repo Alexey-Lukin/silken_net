@@ -610,7 +610,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 110 | POST | `/locale` | `locales#update` | 🌐 Public | Переключення локалі: cookie (**рік**, `expires:` ЯВНО — `cookies.permanent` дало б 20 років, тобто retention обирав би дефолт фреймворку проти заявленого в `b2c_tos_privacy`) + `I18n.locale` на поточний запит; значення валідується проти `available_locales` — перелік НЕ дублюється тут (він росте, [`04_04 §12.2`](04_04_Phlex_UI_and_Tailwind)). Залогіненому ще й **персиститься** в `users.locale` (guard дзеркалить [SEC.16] salt-stamp) — і причин ДВІ: пошта рендериться в Sidekiq, куди cookie не доїжджає, а від [I18N.3] колонка ще й є третім щаблем веб-резолву ([`04_04 §12.4`](04_04_Phlex_UI_and_Tailwind)), тобто переживає зміну пристрою. Редірект `back` |
 | **🩺 Health-проби (без автентифікації)** | | | | | |
 | — | GET | `/up` | `rails/health#show` | 🌐 Public | **Liveness** — процес живий (без перевірки залежностей). Виключено з `force_ssl`/host-auth redirect + Rack::Attack throttle. |
-| — | GET | `/ready` | `readiness#show` | 🌐 Public | **Readiness** — DB + Redis (Sidekiq + Kredis) round-trip → 200 `ready` / 503 `not_ready` (ops: [`06_05`](06_05_Puma_Configuration)). Ті самі виключення, що `/up`. |
+| — | GET | `/ready` | `readiness#show` | 🌐 Public | **Readiness** — DB + Redis (Sidekiq + Kredis) round-trip → 200 `ready` / 503 `not_ready` (ops: [`06_05`](06_05_Puma_Configuration)). Виключення з `force_ssl`/host-auth ті самі, що в `/up`, а загальний ліміт на чужого діє: проба приходить із приватної адреси. |
 
 > 🔌 **[UI.8] JSON-only за ПРИЗНАЧЕННЯМ — не «зачинені двері».** Частина маршрутів цієї
 > таблиці свідомо не має UI-входу, і свіп «право без переходу» мусить їх ПРОПУСКАТИ, а не
