@@ -47,8 +47,10 @@ THROTTLE_PATH_REGISTRY = {
   # браузерне (корінь), запис — машинний (`/api/v1`). Обидві адреси перелічені
   # явно, бо ліміт стереже РЕСУРС; розвівши їх, ми подвоїли б стелю на ту саму
   # поверхню, і жоден приклад не почервонів би.
+  # `/trees/1-x/…` — нечисловий id: роутер його приймає, а база зводить до того самого
+  # дерева, тож `\d+` у правилі лишав цей запис шляху без ліміту.
   "telemetry/uid" => {
-    paths: %w[/trees/1/telemetry /gateways/1/telemetry /telemetry/live
+    paths: %w[/trees/1/telemetry /trees/1-x/telemetry /gateways/1/telemetry /telemetry/live
               /provisioning/register /api/v1/gateways/1/telemetry],
     verbs: nil
   },

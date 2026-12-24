@@ -171,10 +171,13 @@ end
 # інших шляхів жодного подвоєння не існує; група накриває їхні `/api/v1`-форми
 # як мертві дзеркала (404 → лише fail2ban-шум від сканерів).
 #
+# 🔴 [SEC.29] `[^/]+`, а не `\d+`: роутер приймає будь-який `:id`, а база зводить його
+# до числа, тож `/trees/1-x/telemetry` віддавав те саме дерево повз ліміт.
+#
 # Allows bursts (60 req/min) but blocks sustained spamming.
 # Discriminator: Gateway UID (from "X-Gateway-UID" header) or IP.
 # ---------------------------------------------------------------------------
-TELEMETRY_PATH_PATTERN = %r{\A(?:/api/v1)?/(trees/\d+/telemetry|gateways/\d+/telemetry|telemetry/live|provisioning/register)}
+TELEMETRY_PATH_PATTERN = %r{\A(?:/api/v1)?/((?:trees|gateways)/[^/]+/telemetry|telemetry/live|provisioning/register)}
 
 Rack::Attack.throttle("telemetry/uid", limit: 60, period: 1.minute) do |request|
   if request.path.match?(TELEMETRY_PATH_PATTERN)
