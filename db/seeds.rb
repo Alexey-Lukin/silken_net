@@ -47,12 +47,14 @@ puts "🔥 Очищення старого світу (Кенозис)..."
 # Порядок враховує залежності (Foreign Keys) — від листя до кореня.
 # ⛔ Перелік мусить накривати УСІ AR-моделі дерева, а не лише ті, що сід сіє:
 # `delete_all` не бачить рядка, записаного кимось іншим, і той рядок валить не
-# себе, а КОРІНЬ (носій — `spec/db/seeds_kenosis_spec.rb`). Позиції, чия підстава не очевидна:
+# себе, а КОРІНЬ (носій і складу, і порядку — `spec/db/seeds_kenosis_spec.rb`).
+# Позиції, чия підстава не очевидна:
 #   · `ProvisioningSession` — `operator_id`/`supervisor_id` це FK на `users`, тож
 #     будь-який прогін `factory:flash` робив наступний `db:seed` фатальним на
 #     `User.delete_all` (тому стоїть у листі, ПЕРЕД користувачами);
 #   · `QattEnvelope` — на нього посилається `TelemetryLog`, а сам він тримає FK на `gateways`,
 #     тож місце рівно між ними;
+#   · `BioContractFirmware` — прошивка однієї породи (її приймає JSON API) тримає FK на `tree_families`;
 #   · `CcmReplayWindow` · `ReplayNonce` — FK не мають, але DID сіду сталі: переживши пересів,
 #     вони відкидали б чесні кадри нового лісу як повтор;
 #   · `EthereumAnchor` — FK не має в жоден бік, позиція вільна.
@@ -63,9 +65,9 @@ puts "🔥 Очищення старого світу (Кенозис)..."
   CcmReplayWindow, ReplayNonce,
   DeviceCalibration,
   Actuator, HardwareKey,
-  Tree, TinyMlModel, TreeFamily,
+  Tree, TinyMlModel, BioContractFirmware, TreeFamily,
   Gateway,
-  BioContractFirmware, EthereumAnchor,
+  EthereumAnchor,
   SystemParameter,
   Cluster, User, Organization
 ].each do |model|
