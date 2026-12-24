@@ -645,12 +645,7 @@ static uint64_t Soldier_KvReadDw(void *io, uint32_t byte_off)
 static int Soldier_KvProgramDw(void *io, uint32_t byte_off, uint64_t v)
 {
     (void)io;
-    HAL_FLASH_Unlock();
-    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_SR_ERRORS);   // чужий слід не валить цю операцію (гоча firmware #30)
-    HAL_StatusTypeDef st = HAL_FLASH_Program(FLASH_TYPEPROGRAM_DOUBLEWORD,
-                                             FLASH_KV_BASE_ADDR + byte_off, v);
-    HAL_FLASH_Lock();
-    return st == HAL_OK;
+    return Silken_Flash_Program_Dw(FLASH_KV_BASE_ADDR + byte_off, v);
 }
 
 static int Soldier_KvErasePage(void *io, uint8_t page)
@@ -1411,12 +1406,7 @@ static int Ota_Hal_Erase(void *io, uint8_t page)
 static int Ota_Hal_Program(void *io, uint32_t byte_off, uint64_t v)
 {
     (void)io;
-    HAL_FLASH_Unlock();
-    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_SR_ERRORS);
-    HAL_StatusTypeDef st = HAL_FLASH_Program(FLASH_TYPEPROGRAM_DOUBLEWORD,
-                                             MRUBY_CONTRACT_FLASH_ADDR + byte_off, v);
-    HAL_FLASH_Lock();
-    return (st == HAL_OK) ? 1 : 0;
+    return Silken_Flash_Program_Dw(MRUBY_CONTRACT_FLASH_ADDR + byte_off, v);
 }
 
 static uint64_t Ota_Hal_Read(void *io, uint32_t byte_off)
@@ -1509,12 +1499,7 @@ static int Logger_ProgramDw(void *io, uint32_t byte_off, uint64_t v)
 {
     (void)io;
     if (byte_off >= LOGGER_JOURNAL_PAGES * FLASH_PAGE_SIZE) return 0;
-    HAL_FLASH_Unlock();
-    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_SR_ERRORS);
-    HAL_StatusTypeDef st = HAL_FLASH_Program(FLASH_TYPEPROGRAM_DOUBLEWORD,
-                                             LOGGER_JOURNAL_BASE_ADDR + byte_off, v);
-    HAL_FLASH_Lock();
-    return st == HAL_OK;
+    return Silken_Flash_Program_Dw(LOGGER_JOURNAL_BASE_ADDR + byte_off, v);
 }
 
 static int Logger_ErasePage(void *io, uint8_t page)

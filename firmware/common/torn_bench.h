@@ -39,7 +39,7 @@ typedef struct {
     uint32_t kv_ok;     /* останнє значення KV, чий запис повернувся */
     uint32_t unread;    /* обривів, що лишили нечитабельний dw (ECCD → 0) */
     uint32_t garbage;   /* обривів, що лишили сміття без ECCD: рядок, який бреше */
-    uint32_t lost;      /* звірок, де підтвердженого не знайшли: має бути 0 */
+    uint32_t lost;      /* звірок, де підтвердженого не знайшли чи сховище стало: має бути 0 */
     uint32_t nmi;       /* повернень NMI_Handler за весь прогін */
 } Torn;
 
@@ -110,6 +110,8 @@ static inline void Torn_Judge(Torn *t, const LogJ *j, const FlashKv *kv, TornSca
     if (t->tears & 1u) {
         if (kv->write_idx > 0u &&
             kv->ops->read_dw(kv->io, ((uint32_t)kv->active * kv->page_dws + kv->write_idx - 1u) * 8u) == 0u) t->unread++;
+        /* Повна сторінка на старті — ущільнення мертве: справне тримає запас. Нічого не «втрачено», бо нічого й не пишеться. */
+        if (FlashKv_FreeSlots(kv) == 0u) t->lost++;
     } else {
         uint8_t tail = torn_tail(j);
         if (tail == 1u) t->unread++;

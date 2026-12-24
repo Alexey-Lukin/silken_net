@@ -35,7 +35,7 @@ static int tests_failed = 0;
 enum { PAGES = 18, DWS = 256 };
 enum { HONEST, FORGETS_JOURNAL, FORGETS_KV };   /* зіпсована мікросхема губить і попередній, підтверджений dw */
 
-typedef struct { uint64_t dw[PAGES * DWS]; int kv; } Chip;
+typedef struct { uint64_t dw[PAGES * DWS]; uint8_t ghost[PAGES * DWS]; int kv; } Chip;   /* ghost: читається стертим, запису не бере */
 static Chip     journal_chip, kv_chip;
 static int      fuse, dead, flaw;
 static uint32_t rnd_state;
@@ -50,10 +50,10 @@ static int chip_program(void *io, uint32_t off, uint64_t v)
     Chip *c = io;
     uint64_t *d = &c->dw[off / 8u];
     if (dead) return 0;
-    if (*d != UINT64_MAX) return 0;             /* PROGERR: удруге не пишуть */
+    if (*d != UINT64_MAX || c->ghost[off / 8u]) return 0;   /* PROGERR: удруге не пишуть; ES0506 Rev 5 §2.2.2 */
     if (!dies()) { *d = v; return 1; }
     switch (rnd() % 4u) {
-    case 0:  break;                             /* читається стертим */
+    case 0:  c->ghost[off / 8u] = rnd() & 1u; break;   /* читається стертим, і чи візьме запис — невідомо */
     case 1:  *d = 0u; break;                    /* ECCD → 0 */
     case 2:  *d = v | rnd64(); break;           /* недописаний, ECC «зійшовся» */
     default: *d = v;                            /* дописаний, а відповіді вже немає */
@@ -66,7 +66,7 @@ static int chip_erase(void *io, uint8_t page)
     Chip *c = io;
     uint64_t *d = &c->dw[(uint32_t)page * DWS];
     if (dead) return 0;
-    if (!dies()) { memset(d, 0xFF, DWS * 8u); return 1; }
+    if (!dies()) { memset(d, 0xFF, DWS * 8u); memset(&c->ghost[(uint32_t)page * DWS], 0, DWS); return 1; }
     switch (rnd() % 3u) {
     case 0:  break;
     case 1:  for (int i = 0; i < DWS; i++) d[i] = rnd() % 4u ? d[i] | rnd64() : 0u; break;
@@ -74,6 +74,8 @@ static int chip_erase(void *io, uint8_t page)
     }
     return 0;
 }
+static void blank(Chip *c, int kv) { memset(c->dw, 0xFF, sizeof c->dw); memset(c->ghost, 0, sizeof c->ghost); c->kv = kv; }
+
 static const LogJOps    journal_ops = { chip_read, chip_program, chip_erase };
 static const FlashKvOps kv_ops      = { chip_read, chip_program, chip_erase };
 
@@ -85,8 +87,8 @@ static Torn storm(uint32_t seed, uint32_t tears, uint32_t por, int chip_flaw, To
     Torn regs = {0};
     LogJ j;
     FlashKv kv;
-    memset(&journal_chip, 0xFF, sizeof journal_chip); journal_chip.kv = 0;
-    memset(&kv_chip, 0xFF, sizeof kv_chip);           kv_chip.kv = 1;
+    blank(&journal_chip, 0);
+    blank(&kv_chip, 1);
     rnd_state = seed; flaw = chip_flaw;
     uint32_t lost = 0;
     for (uint32_t i = 0; i <= tears; i++) {
@@ -138,7 +140,7 @@ static void test_a_lying_row_is_counted_as_a_lie(void)
 {
     LogJ j;
     TornScan s;
-    memset(&journal_chip, 0xFF, sizeof journal_chip);
+    blank(&journal_chip, 0);
     fuse = 1 << 30; dead = 0; flaw = HONEST;
     LogJ_Mount(&j, &journal_ops, &journal_chip, DWS, PAGES, TORN_CAD_MIN);
     for (uint32_t n = 1; n <= 40; n++) LogJ_Record(&j, Torn_Time(n), Torn_Reading(n), Torn_Temp(n));

@@ -51,6 +51,9 @@ typedef struct {
     int      erase_count[2];
     int      program_count;
     int      die_after_programs; /* -1 = ніколи; інакше відмова після N */
+    int      ghost, liar;        /* dw на сторінці 0: читається стертим, а запису не бере · приймає, та пише інше; -1 = немає */
+    int      blind;              /* стільки перших читань заголовків віддають 0 (запізнілий NMI) */
+    int      erase_dead;         /* 1 = стирання відмовляє */
 } MockFlash;
 
 static void mock_init(MockFlash *f)
@@ -59,12 +62,15 @@ static void mock_init(MockFlash *f)
     f->erase_count[0] = f->erase_count[1] = 0;
     f->program_count = 0;
     f->die_after_programs = -1;
+    f->ghost = f->liar = -1;
+    f->blind = f->erase_dead = 0;
 }
 
 static uint64_t mock_read(void *io, uint32_t byte_off)
 {
     MockFlash *f = (MockFlash *)io;
     uint32_t dw = byte_off / 8u;
+    if (dw % MOCK_PAGE_DWS == 0u && f->blind > 0) { f->blind--; return 0; }
     return f->mem[dw / MOCK_PAGE_DWS][dw % MOCK_PAGE_DWS];
 }
 
@@ -75,6 +81,8 @@ static int mock_program(void *io, uint32_t byte_off, uint64_t v)
     if (f->die_after_programs > 0) f->die_after_programs--;
     uint32_t dw = byte_off / 8u;
     if (f->mem[dw / MOCK_PAGE_DWS][dw % MOCK_PAGE_DWS] != 0xFFFFFFFFFFFFFFFFull) return 0; /* PROGERR: удруге не пишуть */
+    if ((int)dw == f->ghost) return 0;                        /* ES0506 Rev 5 §2.2.2 */
+    if ((int)dw == f->liar) { f->liar = -1; v &= ~1ull << 40; }
     f->mem[dw / MOCK_PAGE_DWS][dw % MOCK_PAGE_DWS] = v;
     f->program_count++;
     return 1;
@@ -83,6 +91,7 @@ static int mock_program(void *io, uint32_t byte_off, uint64_t v)
 static int mock_erase(void *io, uint8_t page)
 {
     MockFlash *f = (MockFlash *)io;
+    if (f->die_after_programs == 0 || f->erase_dead) return 0; /* живлення зникло · стирання відмовило */
     memset(f->mem[page], 0xFF, sizeof f->mem[page]);
     f->erase_count[page]++;
     return 1;
@@ -298,6 +307,92 @@ TEST(test_failed_put_does_not_block_the_next_one) {
     ASSERT_TRUE(FlashKv_Put32(&kv, 0x14, 2u));
     uint32_t v = 0;
     ASSERT_TRUE(FlashKv_Get32(&kv, 0x14, &v));
+    ASSERT_EQ(v, 2u);
+}
+
+/* Дірка посередині — слід відмови чи обриву, що читається стертим. Старт не сміє стати на неї: усе новіше
+ * за нею зникло б. */
+TEST(test_a_hole_does_not_hide_newer_records) {
+    fresh_mount();
+    ASSERT_TRUE(FlashKv_Put32(&kv, 0x14, 1u));
+    kv.write_idx++;
+    ASSERT_TRUE(FlashKv_Put32(&kv, 0x14, 2u));
+    uint16_t end = kv.write_idx;
+    FlashKv kv2;
+    ASSERT_TRUE(FlashKv_Mount(&kv2, &mock_ops, &flash, MOCK_PAGE_DWS));
+    uint32_t v = 0;
+    ASSERT_TRUE(FlashKv_Get32(&kv2, 0x14, &v));
+    ASSERT_EQ(v, 2u);
+    ASSERT_EQ(kv2.write_idx, end);
+}
+
+/* Dw, що читається стертим, а запису не бере, — і dw, що «прийняв», та записав інше: HAL_OK не доказ. */
+TEST(test_put_checks_what_it_wrote_and_tries_the_next_slot) {
+    fresh_mount();
+    flash.ghost = kv.write_idx;
+    ASSERT_TRUE(FlashKv_Put32(&kv, 0x14, 5u));
+    flash.liar = kv.write_idx;
+    ASSERT_TRUE(FlashKv_Put32(&kv, 0x14, 6u));
+    FlashKv kv2;
+    ASSERT_TRUE(FlashKv_Mount(&kv2, &mock_ops, &flash, MOCK_PAGE_DWS));
+    uint32_t v = 0;
+    ASSERT_TRUE(FlashKv_Get32(&kv2, 0x14, &v));
+    ASSERT_EQ(v, 6u);
+}
+
+/* Одне хибне читання заголовка — не «перше життя» і не привід стати на стару сторінку. */
+TEST(test_one_blind_header_read_costs_nothing) {
+    uint32_t v = 0;
+    FlashKv kv2;
+    fresh_mount();
+    ASSERT_TRUE(FlashKv_Put32(&kv, 0x14, 7u));
+    flash.blind = 2;                            /* обидва заголовки раз прочитались нулем */
+    ASSERT_TRUE(FlashKv_Mount(&kv2, &mock_ops, &flash, MOCK_PAGE_DWS));
+    ASSERT_TRUE(FlashKv_Get32(&kv2, 0x14, &v));
+    ASSERT_EQ(v, 7u);
+
+    flash.erase_dead = 1;                       /* дві валідні сторінки: нова голова, стара не стерлась */
+    ASSERT_TRUE(FlashKv_Compact(&kv2));
+    ASSERT_TRUE(FlashKv_Put32(&kv2, 0x14, 8u));
+    flash.blind = 2;
+    ASSERT_TRUE(FlashKv_Mount(&kv, &mock_ops, &flash, MOCK_PAGE_DWS));
+    ASSERT_TRUE(FlashKv_Get32(&kv, 0x14, &v));
+    ASSERT_EQ(v, 8u);
+}
+
+/* Стара сторінка не стерлась: записи далі мусять іти туди, куди дивиться старт. */
+TEST(test_dead_erase_after_compact_loses_no_later_record) {
+    fresh_mount();
+    ASSERT_TRUE(FlashKv_Put32(&kv, 0x14, 1u));
+    flash.erase_dead = 1;
+    ASSERT_TRUE(FlashKv_Compact(&kv));
+    ASSERT_TRUE(FlashKv_Put32(&kv, 0x14, 2u));
+    FlashKv kv2;
+    ASSERT_TRUE(FlashKv_Mount(&kv2, &mock_ops, &flash, MOCK_PAGE_DWS)); /* і старт через неї не здається */
+    uint32_t v = 0;
+    ASSERT_TRUE(FlashKv_Get32(&kv2, 0x14, &v));
+    ASSERT_EQ(v, 2u);
+}
+
+/* Ущільнення, що відмовило посередині, пробує ще раз на стертій сторінці; не вдалось двічі — стара ціла. */
+TEST(test_compact_retries_on_a_bad_slot) {
+    uint32_t v = 0;
+    fresh_mount();
+    ASSERT_TRUE(FlashKv_Put32(&kv, 0x11, 1u));
+    ASSERT_TRUE(FlashKv_Compact(&kv));          /* голова — сторінка 1, далі будуємо на сторінці 0 */
+    ASSERT_TRUE(FlashKv_Put32(&kv, 0x11, 2u));
+    flash.liar = 2;                             /* перша спроба: запис ліг хибно */
+    ASSERT_TRUE(FlashKv_Compact(&kv));
+    ASSERT_EQ(kv.active, 0);
+    ASSERT_TRUE(FlashKv_Get32(&kv, 0x11, &v));
+    ASSERT_EQ(v, 2u);
+
+    ASSERT_TRUE(FlashKv_Compact(&kv));
+    flash.ghost = 1;                            /* FINI не лягає ніколи */
+    ASSERT_FALSE(FlashKv_Compact(&kv));
+    FlashKv kv2;
+    ASSERT_TRUE(FlashKv_Mount(&kv2, &mock_ops, &flash, MOCK_PAGE_DWS));
+    ASSERT_TRUE(FlashKv_Get32(&kv2, 0x11, &v));
     ASSERT_EQ(v, 2u);
 }
 
@@ -768,6 +863,11 @@ int main(void)
     RUN(test_torn_record_skipped_scan_continues);
     RUN(test_powercut_during_put_record_invisible);
     RUN(test_failed_put_does_not_block_the_next_one);
+    RUN(test_a_hole_does_not_hide_newer_records);
+    RUN(test_put_checks_what_it_wrote_and_tries_the_next_slot);
+    RUN(test_one_blind_header_read_costs_nothing);
+    RUN(test_dead_erase_after_compact_loses_no_later_record);
+    RUN(test_compact_retries_on_a_bad_slot);
     RUN(test_unreadable_record_skipped_cursor_moves_past);
     RUN(test_unreadable_compact_fini_page_not_authoritative);
 

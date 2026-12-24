@@ -125,6 +125,14 @@ void NMI_Handler(void)
     for (;;) { }
 }
 
+static inline void Silken_Flash_Dcache_Reset(void)
+{
+    if (READ_BIT(FLASH->ACR, FLASH_ACR_DCEN) == 0U) return;
+    __HAL_FLASH_DATA_CACHE_DISABLE();
+    __HAL_FLASH_DATA_CACHE_RESET();
+    __HAL_FLASH_DATA_CACHE_ENABLE();
+}
+
 /* Прочитати dw внутрішньої Flash; 0 — якщо під час читання прийшов NMI чи став ECCD. */
 static inline uint64_t Silken_Flash_Read_Dw(uint32_t addr)
 {
@@ -143,12 +151,22 @@ static inline uint64_t Silken_Flash_Read_Dw(uint32_t addr)
     silken_flash_reading = 0u;
     if (silken_flash_eccd == 0u) return ((uint64_t)hi << 32) | lo;
     silken_flash_eccd_hits++;
-    if (READ_BIT(FLASH->ACR, FLASH_ACR_DCEN) != 0U) {
-        __HAL_FLASH_DATA_CACHE_DISABLE();
-        __HAL_FLASH_DATA_CACHE_RESET();
-        __HAL_FLASH_DATA_CACHE_ENABLE();
-    }
+    Silken_Flash_Dcache_Reset();
     return 0u;
+}
+
+/* Запрограмувати dw — ЄДИНИЙ шлях запису обох образів. Прапорці помилок гасяться ДО операції: застарілий HAL читає як
+ * провал цієї й не виконує її (гоча firmware #30). Кеш даних скидається ПІСЛЯ: запис оновлює і комірку, і рядок кешу
+ * (RM0461 §3.3.8), тож перечитування без скиду віддало б бажане, а не записане, — а на перечитуванні стоять
+ * Flash-KV, сторінка контракту й SHA Королеви. Стирання кеш скидає сам HAL. 1 = HAL_OK. */
+static inline int Silken_Flash_Program_Dw(uint32_t addr, uint64_t v)
+{
+    HAL_FLASH_Unlock();
+    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_SR_ERRORS);
+    HAL_StatusTypeDef st = HAL_FLASH_Program(FLASH_TYPEPROGRAM_DOUBLEWORD, addr, v);
+    HAL_FLASH_Lock();
+    Silken_Flash_Dcache_Reset();
+    return st == HAL_OK;
 }
 
 #endif /* SILKEN_FLASH_ECCD_H */
