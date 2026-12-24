@@ -132,10 +132,12 @@ module Telemetry
     # ⚠️ Лік — НЕ вигаданий backfill, а ВИМІР: коли історія є, показуємо, коли саме
     # був останній прийнятий запис і від якої Королеви. Це не стрічка, і воно себе
     # стрічкою не видає. Порожнеча лишається порожнечею рівно тоді, коли вона правдива.
+    # ⛔ Про порт і канал — ані слова: їх тут ніхто не питає, а «слухає» над мертвим демоном
+    # відправляло б шукати вину в Королевах. Стан приймача каже `system_health`.
     # 🔑 `t()` тут ЛЕГАЛЬНИЙ, на відміну від `Telemetry::BatchSummary`: цей компонент
     # рендериться в ЗАПИТІ, де `LocaleSettable` уже відпрацював (`04_04 §8.1а`).
     def idle_notice
-      return p(class: "italic tracking-widest text-mini") { t(".awaiting") } if @last_record.nil?
+      return p(class: "italic tracking-widest text-mini") { t(".nobody_heard") } if @last_record.nil?
 
       p(class: "italic tracking-widest text-mini") do
         plain t(".idle_since", gateway: @last_record.queen_uid.presence || Telemetry::BatchSummary::UNKNOWN_RELAY)
@@ -200,21 +202,9 @@ module Telemetry
     end
 
     def header_section
-      div(class: "flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 border-b border-gaia-border pb-4") do
-        div do
-          h3(class: "text-tiny uppercase tracking-[0.5em] text-gaia-text-muted flex items-center gap-2") do
-            plain t(".header_eyebrow")
-          end
-          h2(class: "text-2xl font-light text-gaia-text mt-2") { t(".header_title") }
-        end
-
-        div(class: "flex items-center gap-3 bg-gaia-surface-sunken px-4 py-2 border border-gaia-border") do
-          div(class: "relative flex h-2 w-2", aria_hidden: "true") do
-            span(class: "animate-ping absolute inline-flex h-full w-full rounded-full bg-gaia-primary-strong opacity-75")
-            span(class: "relative inline-flex rounded-full h-2 w-2 bg-gaia-primary-strong")
-          end
-          span(class: "font-mono text-mini text-gaia-primary-strong uppercase tracking-widest") { t(".carrier_label") }
-        end
+      div(class: "border-b border-gaia-border pb-4") do
+        h3(class: "text-tiny uppercase tracking-[0.5em] text-gaia-text-muted") { t(".header_eyebrow") }
+        h2(class: "text-2xl font-light text-gaia-text mt-2") { t(".header_title") }
       end
     end
   end
