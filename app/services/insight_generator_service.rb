@@ -266,7 +266,7 @@ class InsightGeneratorService < ApplicationService
       stress_index = apply_weather_confounder(stress_index, stats.avg_vpd&.to_f)
     end
 
-    summary = is_fraud ? "🚨 КРИТИЧНО: Виявлено фрод-телеметрію (аномальне відхилення від кластера)." : generate_summary(stats.max_status.to_i, stats.avg_temp&.to_f)
+    summary = is_fraud ? "🚨 КРИТИЧНО: Виявлено фрод-телеметрію (аномальне відхилення від кластера)." : generate_summary(stats.max_status.to_i, stats.avg_temp&.to_f, stats.avg_z)
 
     AiInsight.create!(
       analyzable: tree,
@@ -286,7 +286,7 @@ class InsightGeneratorService < ApplicationService
         # [FW.66 · wire-rev2.2] CCM-рядок акустики не везе (NULL) — `.to_i` зробив би з нього
         # виміряний нуль, той самий клас, що `avg_z` рядком нижче (backend #64).
         max_acoustic: stats.max_acoustic&.to_i,
-        avg_vcap: stats.avg_vcap.to_i,
+        avg_vcap: stats.avg_vcap&.to_i,
         avg_vpd: stats.avg_vpd&.to_f&.round(3) # nil доки firmware не шле VPD (HW.32)
       }
     )
@@ -520,7 +520,7 @@ class InsightGeneratorService < ApplicationService
     summary = if fraud_trees > 0
                 "⚠️ Сектор #{cluster.name}: Виявлено #{fraud_trees} вузлів із фрод-телеметрією."
     else
-                "Сектор #{cluster.name}: Оброблено #{measured_trees} вузлів. Стан стабільний."
+                "Сектор #{cluster.name}: Оброблено #{measured_trees} вузлів."
     end
 
     AiInsight.create!(
@@ -541,9 +541,13 @@ class InsightGeneratorService < ApplicationService
     stats&.measured_rows.to_i.positive?
   end
 
-  def generate_summary(status, temp)
+  def generate_summary(status, temp, z)
+    return "ЗБІЙ ПРОШИВКИ: пристрій не зміг порахувати біостатус (mruby VM error) — потрібен re-flash/OTA." if status == 3
+    # [FW.66 (Б)] CCM-рядок Z не має, а код 0 там — лише «контракт відпрацював»: речення нижче твердили б про
+    # положення, якого за добу ніхто не рахував.
+    return "Z за добу не рахувався: ні про його положення, ні про стан дерева цей запис нічого не каже." if z.nil?
+
     case status
-    when 3 then "ЗБІЙ ПРОШИВКИ: пристрій не зміг порахувати біостатус (mruby VM error) — потрібен re-flash/OTA."
     # ⛔ Рядок називає СТАН, не причину: атрактор класифікує положення Z відносно
     # обвідної (03_04 §4.2) і про світ за цим сигналом не свідчить. Доти тут стояли
     # «хвороба або шкідники» (класу «комаха» в TinyML немає взагалі) та «реагує на

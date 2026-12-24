@@ -876,7 +876,7 @@ AiInsight.create!(
   insight_type: :daily_health_summary,
   target_date: AiInsight.reporting_date,
   stress_index: nil, # [E.64 (Б)] кластерне середнє без виміряного стресу свідків — `nil`
-  summary: "Сектор #{cherkasy_forest.name}: Оброблено #{cherkasy_measured_trees} вузлів. Стан стабільний.",
+  summary: "Сектор #{cherkasy_forest.name}: Оброблено #{cherkasy_measured_trees} вузлів.",
   reasoning: {
     avg_z: 28.5, max_temp: 24.0, source: "ClusterHealthCheckWorker",
     measured_trees: cherkasy_measured_trees, total_trees: cherkasy_forest.trees.active.count

@@ -609,7 +609,7 @@ RSpec.describe InsightGeneratorService, type: :service do
       # ⊥ Дзеркало інертності на агрегаті: різке одноосьове відхилення не сміє
       # долетіти до кластерного summary словом «фрод». Позитивна половина гілки
       # `fraud_count > 0` живе в describe «фрод-хвіст лишається задротованим».
-      it "каже «Стан стабільний», а не «фрод», навіть при різкому відхиленні" do
+      it "каже, скількох вузлів оброблено, а не «фрод», навіть при різкому відхиленні" do
         create(:telemetry_log, tree: normal_tree,
           temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
           acoustic_events: 0, growth_points: 10,
@@ -630,8 +630,9 @@ RSpec.describe InsightGeneratorService, type: :service do
           target_date: date
         )
         expect(cluster_insight).to be_present
-        expect(cluster_insight.summary).to include("Стан стабільний")
-        expect(cluster_insight.summary).not_to include("фрод")
+        # Без «стан стабільний»: стресу не виміряно в жодного з двох, тож вердикту немає.
+        expect(cluster_insight.stress_index).to be_nil
+        expect(cluster_insight.summary).to eq("Сектор #{cluster.name}: Оброблено 2 вузлів.")
       end
     end
   end
@@ -711,7 +712,7 @@ RSpec.describe InsightGeneratorService, type: :service do
   describe "a day of live frames without temperature (FW.50 sentinel)" do
     it "still writes the insight, with average_temperature NULL and no fabricated temperature in the summary" do
       create(:telemetry_log, tree: tree,
-        temperature_c: nil, voltage_mv: 3300, z_value: nil,
+        temperature_c: nil, voltage_mv: 3300, z_value: 1.5,
         acoustic_events: 0, growth_points: 10,
         bio_status: :stress, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -740,6 +741,36 @@ RSpec.describe InsightGeneratorService, type: :service do
       insight = AiInsight.find_by(analyzable: tree, insight_type: :daily_health_summary, target_date: date)
       expect(insight.reasoning.fetch("avg_z")).to be_nil
     end
+
+    # Код 0 тут — «контракт відпрацював», 1 і 2 — резерв: де стоїть Z, не знає ні вузол, ні сервер.
+    %i[homeostasis stress anomaly].each do |status|
+      it "claims nothing about the position of Z on a #{status} day" do
+        create(:telemetry_log, tree: tree, z_value: nil, bio_status: status, created_at: date.beginning_of_day + 12.hours)
+
+        described_class.call(date)
+
+        summary = AiInsight.find_by(analyzable: tree, insight_type: :daily_health_summary, target_date: date).summary
+        expect(summary).to start_with("Z за добу не рахувався")
+        expect(summary).not_to match(/у межах|нижче критичного|за обвідну/)
+      end
+    end
+
+    it "still names a firmware fault, which needs no Z" do
+      create(:telemetry_log, tree: tree, z_value: nil, bio_status: :vm_error, created_at: date.beginning_of_day + 12.hours)
+
+      described_class.call(date)
+
+      expect(AiInsight.find_by(analyzable: tree, target_date: date).summary).to include("ЗБІЙ ПРОШИВКИ")
+    end
+  end
+
+  # Нуль мВ живий MCU виміряти не може, і розпакувальник пише його NULL — тож доба без жодного виміру шини не браунаут.
+  it "keeps avg_vcap nil for a day whose supply was never measured" do
+    create(:telemetry_log, tree: tree, voltage_mv: nil, created_at: date.beginning_of_day + 12.hours)
+
+    described_class.call(date)
+
+    expect(AiInsight.find_by(analyzable: tree, target_date: date).reasoning.fetch("avg_vcap")).to be_nil
   end
 
   # 🔴 [ARCH.102 · E.64 (Б)] Стеля евристики — несуча властивість, не побічний ефект:
