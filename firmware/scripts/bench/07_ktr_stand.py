@@ -13,16 +13,17 @@
     07_ktr_stand.py --plan
     caffeinate -i python3 firmware/scripts/bench/07_ktr_stand.py --port /dev/cu.usbserial-XXX --interval 10 --minutes 60 --out noise.csv
     … --interval 2 --count 5 --out step_0.5_туди.csv         # caffeinate -i: на батареї Mac інакше засинає за кілька хвилин
-    … --interval 2 --count 15 --compare tree_set_2.csv --out visit_<дата>.csv     # візит: чи дроти ті самі, що в день монтажу
+    … --interval 2 --count 45 --compare tree_set_2.csv --out visit_<дата>.csv     # візит: чи дроти ті самі, що в день монтажу
 
 Підсумок у кінці (і на Ctrl-C): рядки, рядки з кодом ≠ 0, вікна, середнє показу й σ ВСЕРЕДИНІ
 вікон після віднімання тренду кожного (присуд founder-а 2026-11-26, аркуш §1 А) — у відліках, поруч 2σ у мкм за масштабом
 продавця; офіційний масштаб дає прохід під індикатором (аркуш §3 крок 3: головка штовхає шток, зсув міряє індикатор 1МИГЦ).
 ✅ — лише коли рядки є і всі з кодом 0: час, що минув, сам нічого не доводить. Чи пройшов датчик, каже аркуш, не галочка.
 
---compare (без --port — двох готових файлів) судить дроти, не стовбур: збудження проти файла дня монтажу й крок показу, поки
-ворушать кабель; код 4 — не ті самі. Стелі: кілька зайвих Ом у «землі» зсувають показ на десятки мкм, а збудження — на десяті
-частки відсотка, тож видно їх лише кроком; дріт, обірваний зовсім і тихий, може не показати нічого.
+--compare (без --port — двох готових файлів) судить дроти, не стовбур: збудження проти файла дня монтажу, крок показу за прогін,
+скид плати, календар і температуру; код 4 — не ті самі. Чи ворушив хтось кабель, скрипт не знає. Стелі: кілька зайвих Ом у
+«землі» зсувають показ на десятки мкм, а збудження — на десяті частки відсотка, тож видно їх лише кроком; дріт, обірваний
+зовсім і тихий, може не показати нічого.
 
 Залежність: pyserial — RUNBOOK §0, рядок «Python» (Python 3.9 теж — пряму рахує сам скрипт)
 Суха репетиція циклу проти консолі образу: `make -C firmware/test ktr_stand`
@@ -32,7 +33,9 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
+import io
 import math
 import statistics
 import sys
@@ -43,9 +46,12 @@ from pathlib import Path
 FIELDS = ("host_unix", "segment", "board_s", "reading", "rc", "exc_sum", "wiper_sum", "t_centi")
 SILENCE_S = 20.0   # стільки без жодного `#M` — підказати RST (плата з ключами закриває консоль)
 SELLER_UM = 10_000 / 65_520   # мкм на відлік: 10 мм ходу на всю доріжку — слова продавця, не вимір
+CAL0 = 946684800              # 2000-01-01: звідси йде календар плати після втрати живлення
 # --compare, `[вибір]` машини 2026-12-24, на дереві не звірено. Збудження — R / (R + 330 + ключ): тепло дає до ≈ 0.9 % (оцінка на
-# 40 К), 2 % — це ≈ 28 зайвих Ом у дроті «D0». Крок: за 2 с стовбур не рушить, а 3σ різниці на межі проходу стенда — ≈ 70 відліків.
-EXC_TOL, STEP_MAX = 0.02, 100
+# 40 К), 2 % — це ≈ 28 зайвих Ом у дроті «D0». Крок: та сама межа, що в проби «натиснув — відпустив» аркуша рами (≈ 20 мкм); шум
+# на межі проходу стенда дає 3σ різниці ≈ 70, 1 Ом у «землі» — 30–60. Гнеться й рама: 7 мкм на 1 Н уздовж штока (аркуш рами §3), а
+# вниз за кабель біля датчика — 70–95 відліків на кожні 100 г (та сама формула, плече більше), тож напевно «дріт» — лише понад 1000.
+EXC_TOL, STEP_MAX = 0.02, 130
 
 PLAN = """\
 — план домашнього стенда KTR (аркуш docs/protocols/hardware/ktr_home_stand_sheet.md) —
@@ -63,9 +69,10 @@ PLAN = """\
    (сходинки — stair_<n>_<туди|назад>.csv, замикання — close.csv: імена — аркуш §3 крок 3)
    (показ індикатора — у журнал сеансу поруч з іменем CSV; перевірки петлі — аркуш §3 крок 3 (г))
 7. Морозилка, без індикатора, фіксатор — у закритому пакеті: --interval 30 --minutes <кімната + морозилка + кімната> --out freezer.csv
-8. Візит до дерева, одразу після `08_logger_readout.py capture`: --interval 2 --count 15 --compare tree_set_2.csv --out visit_<дата>.csv
-   і кнопка на шнурі. Поки біжить, легко поворушити кабель біля датчика, біля затиску й біля коробки; рами не тягти. Усі рядки
-   порівняння з ✅ — дроти ті самі. tree_set_2.csv — останній файл дня монтажу (аркуш рами §4, крок 8): берегти весь сезон.
+8. Візит до дерева, коли раму вже поміряно (`08_logger_readout.py --plan`, п. 3): --interval 2 --count 45 --compare tree_set_2.csv
+   --out visit_<дата>.csv і кнопка на шнурі. Перші 10 с не чіпати, тоді по 20 с легко ворушити кабель біля датчика, біля затиску й
+   біля коробки. Усі рядки з ✅ — дроти ті самі; ⚠️ — що робити, каже сам рядок. tree_set_2.csv — останній файл дня монтажу
+   (аркуш рами §4, крок 8): берегти весь сезон.
 """
 
 
@@ -126,9 +133,12 @@ def summary(rows: list[dict]) -> str:
 
 
 def load(path: str) -> list[dict]:
-    """CSV цього скрипта → рядки, як у памʼяті."""
-    with open(path, newline="") as fh:
-        return [{k: None if r[k] == "NA" else float(r[k]) if k == "host_unix" else int(r[k]) for k in FIELDS} for r in csv.DictReader(fh)]
+    """CSV цього скрипта → рядки, як у памʼяті. Скрипт пише рядок цілим, тож файл без кінця рядка обрізано: останній — повз рахунок."""
+    text = Path(path).read_text()
+    if not text.endswith("\n"):
+        text = text[:text.rfind("\n") + 1]
+        print(f"— {path}: останній рядок недописано, його не враховано")
+    return [{k: None if r[k] == "NA" else float(r[k]) if k == "host_unix" else int(r[k]) for k in FIELDS} for r in csv.DictReader(text.splitlines())]
 
 
 def compare(ref: list[dict], now: list[dict]) -> tuple[list[str], int]:
@@ -139,12 +149,22 @@ def compare(ref: list[dict], now: list[dict]) -> tuple[list[str], int]:
     usual = statistics.median(base)
     worst = max((r["exc_sum"] for r in fine), key=lambda e: abs(e - usual))
     step = max(abs(fine[n]["reading"] - fine[n - 1]["reading"]) for n in range(1, len(fine)))
+    windows, cold = len({r["segment"] for r in now}), sum(r["t_centi"] is None for r in now)
+    zeroed = min(r["board_s"] for r in now) < CAL0 + 3600      # від нуля минуло менш як годину: живлення зникало щойно
     checks = (
         (abs(worst - usual) <= EXC_TOL * usual, f"збудження проти дня монтажу: {(worst / usual - 1) * 100:+.1f} % (межа ±{EXC_TOL * 100:.0f} %)",
          "контакт у дроті «D0», «A4» чи GND: оглянути пайку й кабель, повторити"),
-        (step <= STEP_MAX, f"найбільший крок показу, поки ворушили кабель: {step} відліків (межа {STEP_MAX})",
-         "скаче й вертається — дріт у тому місці; зсунувся й лишився — зачеплено раму; записати, від якої миті ряду не вірити"),
-        (len(fine) == len(now), f"рядків із кодом ≠ 0: {len(now) - len(fine)}", "коди — таблиця в ktr_home_stand_sheet §3, крок 1"))
+        (step <= STEP_MAX, f"найбільший крок показу за прогін: {step} відліків (межа {STEP_MAX})",
+         "понад 1000 — дріт там, де ворушив; менше — повторити, другою рукою тримаючи кабель біля корпусу датчика: стрибок лишився — "
+         "дріт, зник — гнулась рама; показ не вернувся — зачеплено раму. Годину записати"),
+        (len(fine) == len(now), f"рядків із кодом ≠ 0: {len(now) - len(fine)}", "коди — таблиця в ktr_home_stand_sheet §3, крок 1"),
+        (windows == 1, f"вікон консолі за прогін: {windows}",
+         "плата стартувала знову: кнопку натиснуто двічі — повторити; ні — відходить живлення чи жила кнопки там, де ворушив"),
+        (not zeroed, f"календар плати: {'щойно почався з нуля' if zeroed else 'іде'}",
+         "живлення зникало: щойно міняли елемент — так і має бути; ні — контакт тримача, «+» чи «−»: знайти, годину записати, і ще один "
+         "capture не раніше ніж за 45 хв"),
+        (not cold or all(r["t_centi"] is None for r in ref), f"рядків без температури: {cold}",
+         "у день монтажу вона була: дріт датчика температури — оглянути, повторити"))
     return [f"✅ {said}" if ok else f"⚠️  {said} — {do}" for ok, said, do in checks], 0 if all(ok for ok, _, _ in checks) else 4
 
 
@@ -207,25 +227,45 @@ def run(ser, writer, fh, args, rows: list[dict]) -> int:
 
 
 def selftest() -> int:
-    """--compare: обидві межі з обох боків, збійний рядок, порожні файли, CSV туди й назад."""
+    """--compare: межі збудження й кроку з обох боків, збійний рядок, скид, календар, температура, порожній і обрізаний файл, CSV туди й назад."""
     def rows(*pairs: tuple) -> list[dict]:
-        return [{"host_unix": n + 0.5, "segment": 1, "board_s": n, "reading": v, "rc": -2 if v is None else 0, "exc_sum": e,
-                 "wiper_sum": 1, "t_centi": None} for n, (v, e) in enumerate(pairs)]
+        return [{"host_unix": n + 0.5, "segment": 1, "board_s": CAL0 + 86400 + n, "reading": v, "rc": -2 if v is None else 0, "exc_sum": e,
+                 "wiper_sum": 1, "t_centi": 512} for n, (v, e) in enumerate(pairs)]
 
     ref = rows((30000, 780000), (9000, 780100), (30000, 779900), (None, 0))    # у день монтажу датчик ще сунуть: показ скаче
     calm = [(31000 + n % 3, 781000 - 200 * (n % 2)) for n in range(15)]
-    for more, code, says in (([], 0, "✅ збудження проти дня монтажу: +0.1 %"), ([], 0, "✅ найбільший крок показу, поки ворушили кабель: 2 відліків"),
+    for more, code, says in (([], 0, "✅ збудження проти дня монтажу: +0.1 %"), ([], 0, "✅ найбільший крок показу за прогін: 2 відліків"),
                              ([(31000, 764400)], 0, "-2.0 %"), ([(31000, 764399)], 4, "⚠️  збудження"), ([(31000, 795600)], 0, "+2.0 %"),
-                             ([(31000, 795601)], 4, "«D0»"), ([(31102, 781000)], 0, " 100 відліків"), ([(31103, 781000)], 4, "⚠️  найбільший крок"),
+                             ([(31000, 795601)], 4, "«D0»"), ([(31132, 781000)], 0, " 130 відліків"), ([(31133, 781000)], 4, "⚠️  найбільший крок"),
                              ([(None, 0)], 4, "⚠️  рядків із кодом ≠ 0: 1")):
         out, got = compare(ref, rows(*calm, *more))
         assert got == code and any(says in x for x in out) and sum("⚠️" in x for x in out) == (code == 4), (more, code, says, out)
     assert compare(rows((None, 0)), rows(*calm))[1] == compare(ref, rows((31000, 781000)))[1] == 3
+    # від ворушіння відпало живлення, кнопка чи термометр: показ і збудження при цьому ті самі
+    def late(**change) -> list[dict]:
+        return [dict(r, **change) if n > 6 else r for n, r in enumerate(rows(*calm))]
+    for now, bad in ((late(segment=2), ["вікон консолі за прогін: 2"]), (late(t_centi=None), ["рядків без температури: 8"]),
+                     (late(segment=2, board_s=CAL0 + 5), ["вікон консолі за прогін: 2", "календар плати: щойно почався з нуля"]),
+                     ([dict(r, board_s=CAL0 + 3599 + n) for n, r in enumerate(rows(*calm))], ["календар плати: щойно"]),
+                     ([dict(r, board_s=CAL0 + 3600 + n) for n, r in enumerate(rows(*calm))], [])):
+        out, got = compare(ref, now)
+        seen = [x for x in out if "⚠️" in x]
+        assert got == (4 if bad else 0) and len(seen) == len(bad) == sum(any(b in x for x in seen) for b in bad), (bad, out)
+    assert compare([dict(r, t_centi=None) for r in ref], late(t_centi=None))[1] == 0      # температури не було й у день монтажу
     with tempfile.TemporaryDirectory() as tmp:
-        with open(Path(tmp) / "x.csv", "w", newline="") as fh:
+        file = Path(tmp) / "x.csv"
+        with open(file, "w", newline="") as fh:
             csv.writer(fh).writerows([FIELDS, *(["NA" if r[k] is None else r[k] for k in FIELDS] for r in ref)])
-        assert load(f"{tmp}/x.csv") == ref, load(f"{tmp}/x.csv")
-    print("✅ selftest: порівняння візиту з днем монтажу — межі збудження й кроку, збійний рядок, порожній файл, CSV туди й назад")
+        assert load(str(file)) == ref, load(str(file))
+        whole = file.read_bytes()
+        for cut in (2, 4, 9):                          # без кінця рядка · без кінця числа · без трьох полів
+            file.write_bytes(whole[:-cut])
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                got = load(str(file))
+            assert got == ref[:-1] and "недописано" in said.getvalue(), (cut, got)
+    print("✅ selftest: порівняння візиту з днем монтажу — межі збудження й кроку, збійний рядок, скид плати, календар, температура, "
+          "порожній і обрізаний файл, CSV туди й назад")
     return 0
 
 
@@ -251,7 +291,7 @@ def main() -> int:
     try:                                  # файл дня монтажу читаємо ДО плати: інакше про нього дізнались би вже після прогону
         ref = load(args.compare) if args.compare else None
         ready = load(args.out) if not args.port else None
-    except (OSError, KeyError, ValueError) as e:
+    except (OSError, KeyError, TypeError, ValueError) as e:
         print(f"❌ --compare: не прочитано CSV цього скрипта — {type(e).__name__}: {e}")
         return 1
     if ready is not None:
