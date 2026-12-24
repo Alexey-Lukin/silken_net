@@ -44,6 +44,24 @@ RSpec.describe "bin/forest_simulator" do # rubocop:disable RSpec/DescribeClass
       expect(sent).to be_empty
     end
 
+    # Форма ключа атестації не питає, а прошивка реєструє його в базі тієї машини, де шиють плату, — тож у базі слоту
+    # справжня Королева стоїть без нього.
+    describe "Королева, яку завели формою", type: :request do
+      it "теж не його, хоч ключа атестації ще немає" do
+        cluster  = create(:cluster)
+        forester = create(:user, :forester, organization: cluster.organization)
+        post "/provisioning/register", as: :json,
+             headers: { "Authorization" => "Bearer #{forester.generate_token_for(:api_access)}" },
+             params: { provisioning: { hardware_uid: "SNET-Q-AA11BB22", device_type: "gateway", cluster_id: cluster.id,
+                                       latitude: 49.4285, longitude: 32.0620 } }
+        plant(cluster: cluster)
+
+        expect(HardwareKey.find_by!(device_uid: "SNET-Q-AA11BB22").ed25519_public_key_hex).to be_nil
+        expect { one_turn }.to output(/Немає жодної сідової Королеви/).to_stdout
+        expect(sent).to be_empty
+      end
+    end
+
     it "не пише рядків дерева з кремнієвим паспортом, хоч воно й стоїть у кластері сідової Королеви" do
       seeded = plant
       plant(silicon_uid_hex: "0039002F3138511538323634")
