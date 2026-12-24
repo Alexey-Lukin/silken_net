@@ -55,6 +55,8 @@ uk:
       no_organization_title: Доступ заборонено
       not_found: "%{model} не знайдено в матриці лісу."
       not_found_title: Не знайдено
+      stale_page: Ця сторінка застаріла. Оновіть її й повторіть дію.
+      stale_page_title: Сторінка застаріла
       unauthorized: Необхідна автентифікація. Брама закрита.
       validation_failed: Цитадель відхилила ці значення. Поверніться до форми й виправте їх.
       validation_failed_title: Перевірку не пройдено

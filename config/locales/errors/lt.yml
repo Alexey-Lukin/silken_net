@@ -55,6 +55,8 @@ lt:
       no_organization_title: Prieiga uždrausta
       not_found: "%{model} nerastas miško matricoje."
       not_found_title: Nerasta
+      stale_page: Šis puslapis paseno. Įkelkite jį iš naujo ir bandykite dar kartą.
+      stale_page_title: Puslapis paseno
       unauthorized: Reikalinga autentifikacija. Vartai uždaryti.
       validation_failed: Citadelė atmetė šias reikšmes. Grįžkite į formą ir jas pataisykite.
       validation_failed_title: Patikra nepavyko

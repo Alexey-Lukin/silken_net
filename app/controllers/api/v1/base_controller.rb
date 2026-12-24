@@ -99,6 +99,7 @@ module Api
       rescue_from NoActingOrganization, with: :render_no_organization
       rescue_from ActiveRecord::RecordNotFound, with: :render_not_found
       rescue_from ActionController::ParameterMissing, with: :render_parameter_missing
+      rescue_from ActionController::InvalidAuthenticityToken, with: :render_unverified_request
       rescue_from Pundit::NotAuthorizedError, with: :render_forbidden_pundit
 
       # ⚠️ `ActiveModel::ValidationError` тут БУВ і знятий свідомо: його кидає лише
@@ -534,6 +535,30 @@ module Api
         end
       end
 
+      # [SEC.30] Відмова CSRF — помилка запиту, а не наша поломка. Доти її ковтав catch-all, і
+      # людина з формою, старшою за сесію, та JSON-клієнт без токена діставали 500 «збій ядра».
+      # 422 — статус, який їй дає сам Rails. Шаблон — auth: виняток летить ДО `authenticate_user!`,
+      # тож `current_user` тут ще немає.
+      def render_unverified_request(_exception)
+        respond_to do |format|
+          format.json do
+            render json: { error: I18n.t("errors.api.stale_page"), code: "csrf_token" },
+                   status: :unprocessable_content
+          end
+          format.html do
+            render_auth_page(
+              title: I18n.t("errors.api.stale_page_title"),
+              component: Errors::Page.new(
+                heading: I18n.t("errors.api.stale_page_title"),
+                message: I18n.t("errors.api.stale_page"),
+                tone: :warning
+              ),
+              status: :unprocessable_content
+            )
+          end
+        end
+      end
+
       def render_validation_error(record)
         respond_to do |format|
           format.json { render json: { errors: record.errors.full_messages }, status: :unprocessable_content }
@@ -559,8 +584,8 @@ module Api
 
       # [SEC.25] 🔴 ЄДИНИЙ із трьох, що йде в AUTH-шаблон, і це не смак: тут catch-all
       # для всієї поверхні застосунку, включно зі шляхами, де `current_user` ще НЕ
-      # присвоєний (CSRF-виняток летить із `handle_unverified_request`, тобто ДО
-      # `authenticate_user!`), і зі сценарієм «помилка зродилась усередині спроби щось
+      # присвоєний (вхід, скидання пароля, усе до `authenticate_user!`), і зі сценарієм
+      # «помилка зродилась усередині спроби щось
       # відрендерити». `AuthLayout` не залежить ні від користувача, ні від сайдбара, ні
       # від бейджа — останній рубіж тримаємо максимально тонким.
       def render_internal_server_error(exception)

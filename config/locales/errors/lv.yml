@@ -55,6 +55,8 @@ lv:
       no_organization_title: Piekļuve liegta
       not_found: "%{model} nav atrasts meža matricā."
       not_found_title: Nav atrasts
+      stale_page: Šī lapa ir novecojusi. Atsvaidziniet to un mēģiniet vēlreiz.
+      stale_page_title: Lapa ir novecojusi
       unauthorized: Nepieciešama autentifikācija. Vārti ir slēgti.
       validation_failed: Citadele noraidīja šīs vērtības. Atgriezieties formā un izlabojiet tās.
       validation_failed_title: Pārbaude neizdevās

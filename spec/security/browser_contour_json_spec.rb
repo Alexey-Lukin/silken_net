@@ -291,7 +291,7 @@ RSpec.describe "Браузерний контур: голий render json", type
 
       expect(under).to be_empty, <<~MSG
         Машинні дії, з яких CSRF НЕ знято: #{under.join('; ')}.
-        Такий вхід падає `InvalidAuthenticityToken` → 500 ще ДО HMAC/Ed25519-перевірки,
+        Такий вхід падає `InvalidAuthenticityToken` → 422 ще ДО HMAC/Ed25519-перевірки,
         і сюїта цього НЕ бачить, бо test.rb вимикає allow_forgery_protection.
       MSG
     end

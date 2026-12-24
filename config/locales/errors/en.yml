@@ -55,6 +55,8 @@ en:
       no_organization_title: Access Denied
       not_found: "%{model} not found in the forest matrix."
       not_found_title: Not Found
+      stale_page: This page is out of date. Reload it and try again.
+      stale_page_title: Page Expired
       unauthorized: Authentication required. The Gate is closed.
       validation_failed: The Citadel rejected these values. Return to the form and correct them.
       validation_failed_title: Validation Failed

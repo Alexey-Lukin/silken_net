@@ -80,7 +80,7 @@ API підтримує **два паралельні механізми** авт
 Authorization: Bearer <token>
 ```
 
-- Токен генерується при успішному POST `/login` (поле `token` у відповіді).
+- Токен генерується при успішному POST `/login` у форматі JSON (поле `token` у відповіді); сам запит несе CSRF-токен сторінки входу (§5.1) — окремого входу для зовнішнього API-клієнта немає.
 - Реалізація: `User.find_by_token_for(:api_access, token)` — Rails 8 `generates_token_for`. ⚠️ **[SEC.16] Purposes ДВА, і резолвер пробує обидва:** `:api_access` (людина) ⊥ `:m2m_access` (машина, §1.4). Вони ізольовані криптографічно — токен одного не резолвиться іншим, — і саме цим `authenticate_user!` знає, кого автентифікував; наслідок для scope тримає allowlist у §1.4.
 - Токен має термін дії 30 днів.
 - **Обмеження на вхід:** rate limit — 5 спроб за 1 хвилину (HTTP 429 при перевищенні).
@@ -123,7 +123,7 @@ Authorization: Bearer <token>
 
 > 🧱 **Інваріант: `skip_before_action :authenticate_user!` без `skip_forgery_protection` робить машинний ендпоінт мертвим у production.**
 
-`protect_from_forgery with: :exception` оголошено в `Api::V1::BaseController`, тож `verify_authenticity_token` лишається в ланцюгу навіть тоді, коли автентифікацію знято, а `handle_unverified_request` пропускає **лише** Bearer. Машинний клієнт свій доказ несе в заголовку (HMAC) або в тілі (Ed25519), отже запит падає `InvalidAuthenticityToken` → `rescue_from StandardError` → **500, ще до власного крипто-гарда**. Симптом читається як «інтеграція не працює», а не як помилка авторизації.
+`protect_from_forgery with: :exception` оголошено в `Api::V1::BaseController`, тож `verify_authenticity_token` лишається в ланцюгу навіть тоді, коли автентифікацію знято, а `handle_unverified_request` пропускає **лише** Bearer. Машинний клієнт свій доказ несе в заголовку (HMAC) або в тілі (Ed25519), отже запит гине на `InvalidAuthenticityToken` **ще до власного крипто-гарда**. ⊕ З 2026-12-24 ця відмова має власний рендерер — **422** `code: "csrf_token"` (HTML: «сторінка застаріла»); доти її ковтав `rescue_from StandardError`, і симптом читався як 500 «збій сервера», а не як відмова авторизації.
 
 Правило походить із того, **що саме стереже CSRF** — ambient authority, тобто повноваження, які браузер додає до запиту САМ (cookie). Машинний вхід її не має за побудовою: доказ там явний і в кожному запиті. Дзеркально — там, де ambient authority є, захист лишається, тому зняття мусить бути **вужчим за контролер**, якщо в ньому є хоч одна cookie-досяжна дія (`m2m_auth`: `skip_forgery_protection only: :create`, бо `refresh` іде через `authenticate_user!`, який приймає й сесію).
 
@@ -223,6 +223,7 @@ POST /api/v1/auth/m2m_token
 | 400 Bad Request | `error` | `"Відсутній обов'язковий параметр: provisioning"` |
 | 409 Conflict | `error` | `"Пристрій з UID ... вже зареєстрований в системі."` |
 | 422 Unprocessable | `errors` | `["Name can't be blank", ...]` |
+| 422 Unprocessable (CSRF) | `error` + `code: "csrf_token"` | `"Ця сторінка застаріла. Оновіть її й повторіть дію."` |
 | 429 Too Many Requests | `error` | `"Забагато спроб входу. Спробуйте через хвилину."` |
 | 500 Internal Server Error | `error` | `"Збій у ядрі Океану. Повідомте Архітектора."` |
 
@@ -654,7 +655,9 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 
 ### 5.1 POST `/login` — Вхід та отримання Bearer Token
 
-**Призначення:** Першочерговий ендпоінт для API-клієнтів та прошивки Gateway.
+**Призначення:** Вхід людини — форма (HTML) або JSON зі сторінки того ж сайту.
+
+⚠️ Запит мусить нести CSRF-токен сторінки входу разом із її сесійним cookie (`X-CSRF-Token` чи `authenticity_token`); без них — **422** `code: "csrf_token"`, ще до перевірки пароля. Захист несучий: вхід ставить cookie, тож без нього чужий сайт заводив би браузер жертви в чужий акаунт. Тобто зовнішній API-клієнт мусив би спершу взяти сторінку входу заради токена й cookie — окремого входу для нього сьогодні немає; прошивка ходить §5.15.
 
 **Request Body (JSON або form-data):**
 

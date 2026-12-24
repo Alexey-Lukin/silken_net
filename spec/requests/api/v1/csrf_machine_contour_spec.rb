@@ -80,7 +80,36 @@ RSpec.describe "CSRF на машинному контурі", type: :request do
       # `handle_unverified_request` пропускає лише Bearer; тут його нема, тож
       # запит гине на CSRF ще до `authenticate_user!`. Саме це й означає, що
       # зняття НЕ накрило `refresh`.
-      expect(response).to have_http_status(:internal_server_error)
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+  end
+
+  # 🔴 Відмова CSRF — помилка ЗАПИТУ. Доти її ковтав `rescue_from StandardError`, тож клієнт без
+  # токена й людина з формою, старшою за сесію, діставали 500 «збій ядра» і рядок CRITICAL у логу.
+  describe "браузерний контур: відмова CSRF не вдає збій сервера" do
+    let(:password) { "correct-horse-battery" }
+    let(:user) { create(:user, organization: create(:organization), password: password, password_confirmation: password) }
+    let(:credentials) { { email: user.email_address, password: password } }
+
+    it "JSON-вхід без токена сторінки — 422 із кодом, із токеном — Bearer" do
+      post "/login", params: credentials, as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("csrf_token")
+
+      get "/login"
+      token = Nokogiri::HTML5(response.body).at_css("meta[name=csrf-token]")["content"]
+      post "/login", params: credentials, headers: { "X-CSRF-Token" => token }, as: :json
+
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body["token"]).to be_present
+    end
+
+    it "застаріла форма веде людину назад на сторінку, а не до «збою ядра»" do
+      post "/login", params: credentials.merge(authenticity_token: "stale")
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include(I18n.t("errors.api.stale_page"))
     end
   end
 end
