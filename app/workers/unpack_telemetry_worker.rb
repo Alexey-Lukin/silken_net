@@ -47,8 +47,11 @@ class UnpackTelemetryWorker
   # в межах TTL; replay ПІСЛЯ вікна — задокументований residual (03_05 §2.2),
   # строго кращий за «replay будь-коли» на L0. ⊕ [S8b] Для атестованого батча з даними його
   # закрито назавжди — розпакований конверт лежить у `qatt_envelopes` (`verify_qatt_envelope`);
-  # лишається для heartbeat, який не зберігається.
+  # лишається для heartbeat, який не зберігається, — але живості такий повтор не рухає (`QATT_PROOF_MAX_AGE`).
   QATT_NONCE_TTL  = 30.days
+  # [ARCH.109] Підписаний час, старший за це, про «зараз» не свідчить (`stale_signed_time?`). Доба запасу — щоб повтор
+  # не проліз у мить, коли nonce уже сплив: годинник Королеви може трохи бігти вперед.
+  QATT_PROOF_MAX_AGE = QATT_NONCE_TTL - 1.day
   # [SEC.39] Скоуп фолбеку в `ReplayNonce` — коли Redis-шлях недоступний.
   QATT_FALLBACK_SCOPE = "qatt_fallback"
   # Finalize-маркер двофазного nonce: батч розпаковано, будь-який повтор
@@ -110,7 +113,8 @@ class UnpackTelemetryWorker
     # [L1 QATT] Підписаний конверт детектиться за residue довжини й
     # верифікується ДО decrypt. :reject = drop без retry (підпис не «одужає»);
     # :unverified = конверт є, але pubkey не зареєстровано → обробка як L0
-    # (суворість нічого не дає, поки L0 приймається беззастережно) + метрика.
+    # (суворість нічого не дає, поки L0 приймається беззастережно) + метрика;
+    # :stale = підпис чинний, а час у ньому старий → рядки атестовані, живості немає.
     gateway_attested = false
     qatt_envelope_sha256 = nil
     if qatt_envelope?(binary_payload)
@@ -121,12 +125,12 @@ class UnpackTelemetryWorker
         return
       end
 
-      gateway_attested = (verdict == :attested)
+      gateway_attested = verdict.in?(%i[attested stale])
       # 🔴 [ARCH.109 · UI.7] Живість і IP (модеми Starlink/LTE його міняють) — лише за ДОКАЗОМ, що почули
       # саме цю Королеву: чинний підпис тут або, для L0, рядок, що ліг (нижче). ⛔ Не вище: доти штамп стояв
       # до перевірки, і три байти від будь-кого «оживляли» мертвий шлюз — гасили сторож тиші (`queen_offline`)
       # і сходились за «залізо підтвердило» (`MaintenanceRecord#hardware_pulse_confirmed?`).
-      gateway.mark_seen!(new_ip: sender_ip, at: @received_at) if gateway_attested
+      gateway.mark_seen!(new_ip: sender_ip, at: @received_at) if verdict == :attested
       binary_payload = binary_payload.byteslice(
         QATT_HEADER_LEN, binary_payload.bytesize - QATT_HEADER_LEN - QATT_SIG_LEN
       )
@@ -246,9 +250,9 @@ class UnpackTelemetryWorker
 
   # [L1 QATT] Верифікація Ed25519-підпису батча проти зареєстрованого при
   # provisioning pubkey шлюзу (HardwareKey.ed25519_public_key_hex — той самий
-  # ключ, що в M2M-auth). Повертає :attested / :unverified (обробити як L0) /
-  # :reject (drop). ts/seq з header'а — observability (Queen без RTC: ts=0
-  # легітимний «ще не синхронізовано», 03_02 §5а) — НЕ основний anti-replay.
+  # ключ, що в M2M-auth). Повертає :attested / :stale (підпис чинний, час старий) /
+  # :unverified (обробити як L0) / :reject (drop). seq з header'а — observability;
+  # ts судить лише живість (`stale_signed_time?`), основним anti-replay він НЕ є.
   def verify_qatt_envelope(payload, gateway, key_record)
     unless key_record.ed25519_public_key_hex.present?
       Rails.logger.warn "⚠️ [L1 QATT] #{gateway.uid}: підписаний батч, але pubkey не зареєстровано — обробка як L0."
@@ -300,6 +304,12 @@ class UnpackTelemetryWorker
     end
 
     _ver, unix_ts, flush_seq = payload.unpack("CNN")
+    if stale_signed_time?(unix_ts)
+      Rails.logger.warn "⚠️ [L1 QATT] #{gateway.uid}: підпис чинний, але підписаний час старий (ts=#{unix_ts}) — " \
+                        "повтор після строку nonce або годинник Королеви; живості не доводить."
+      return :stale
+    end
+
     gateway.update_column(:last_attested_at, Time.current)
     enqueue_envelope_health(gateway, payload)
     Rails.logger.info "🛡️ [L1 QATT] #{gateway.uid}: батч атестовано (ts=#{unix_ts}, seq=#{flush_seq})."
@@ -310,6 +320,18 @@ class UnpackTelemetryWorker
     Rails.logger.error "🚨 [L1 QATT] #{gateway.uid}: битий збережений pubkey: #{e.message}"
     SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "attest_bad_stored_key" })
     :unverified
+  end
+
+  # 🔴 [ARCH.109] Чи підписаний час уже не свідчить про «зараз». Heartbeat не зберігається, тож перехоплений і повторений
+  # після QATT_NONCE_TTL він проходить перевірку вдруге — і знову «оживляв» би мертву Королеву. Судимо проти моменту
+  # ПРИЙОМУ. Час вона бере з кожної нашої poll-відповіді, тож чесна сюди не потрапляє.
+  # ⛔ Разом зі штампом не йдуть ані `last_attested_at`, ані пульс: перший черговий читає як ознаку живого підпису, а
+  # другий штампує живість сам (`GatewayTelemetryWorker`).
+  # ⚠️ Стеля: ts = 0 («ще не чула нашого часу», 03_02 §5а) лишається доказом — інакше перший флаш після ребуту мовчав би, —
+  # тож heartbeat із нулем, перехоплений одразу після ребуту, після строку пройде. Так само пройде й той, який до нас не
+  # пропустили: nonce він не витратив, і в межах строку його можна віддати будь-коли.
+  def stale_signed_time?(unix_ts)
+    unix_ts.positive? && Time.zone.at(unix_ts) < (@received_at || Time.current) - QATT_PROOF_MAX_AGE
   end
 
   # [L1 QATT] Anti-replay: SHA256(sig) як природний nonce (підпис детермінований

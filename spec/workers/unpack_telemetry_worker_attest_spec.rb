@@ -39,7 +39,8 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
   # Підписаний конверт v2 РІВНО як Flush_Cache_To_Rails ([ARCH.54]):
   # [ver:1][ts:4 BE][seq:4 BE][health:8][IV][ct][sig:64];
   # message = TAG ‖ uid_len ‖ uid ‖ <усе без хвостового sig>.
-  # Health-дефолти = golden-входи C-дзеркала (test_queen_attest.c).
+  # Health-дефолти = golden-входи C-дзеркала (test_queen_attest.c); `ts` — поточний, бо старий живості не доводить
+  # [ARCH.109], і golden-час KAT передає сам.
   def golden_health
     { uptime_min: 5310, cifo_fill: 42, lora_rx_drops: 3,
       coap_fail: 1, csq: 17, flags: 0 }
@@ -51,7 +52,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       h[:cifo_fill], h[:lora_rx_drops], h[:coap_fail], h[:csq], h[:flags] ].pack("C8")
   end
 
-  def build_signed_payload(seed_hex:, uid:, iv_ct:, ts: 1_750_000_000, seq: 7,
+  def build_signed_payload(seed_hex:, uid:, iv_ct:, ts: Time.current.to_i, seq: 7,
                            version: 0x02, health: golden_health)
     header = [ version, ts, seq ].pack("CNN") + pack_health(health || golden_health)
     body = header + iv_ct
@@ -81,7 +82,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
 
     it "produces the byte-identical envelope signature" do
       payload = build_signed_payload(
-        seed_hex: golden_seed_hex, uid: golden_uid, iv_ct: golden_iv + golden_ct
+        seed_hex: golden_seed_hex, uid: golden_uid, iv_ct: golden_iv + golden_ct, ts: 1_750_000_000
       )
       expect(payload.byteslice(-64, 64).unpack1("H*")).to eq(golden_sig_hex)
       # residue-дискримінатор: підписаний ≡ 1 (mod 16), legacy ≡ 0
@@ -243,6 +244,64 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       expect(gateway.reload).to have_attributes(last_seen_at: received, ip_address: "10.0.0.9")
     end
 
+    # Повтор несе чинний підпис, але вчорашнього голосу: штамп мусить стояти ПІСЛЯ nonce, а не після самої перевірки.
+    it "повтор підписаного батча не штампує живості й не переписує IP" do
+      described_class.new.perform(encoded, "10.0.0.1", gateway.uid)
+      silent_since = 1.day.ago.change(usec: 0)
+      gateway.update_column(:last_seen_at, silent_since)
+
+      described_class.new.perform(encoded, "203.0.113.7", gateway.uid)
+
+      expect(gateway.reload).to have_attributes(last_seen_at: silent_since, ip_address: "10.0.0.1")
+    end
+
+    # 🔴 [ARCH.109] Nonce живе QATT_NONCE_TTL, а heartbeat не зберігається, тож перехоплений і повторений після строку він
+    # проходить перевірку вдруге. Про «зараз» каже лише підписаний час — старий живості не доводить.
+    describe "старий підписаний час" do
+      let(:silent_since) { 40.days.ago.change(usec: 0) }
+
+      def heartbeat(ts)
+        Base64.strict_encode64(
+          build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: OpenSSL::Random.random_bytes(16), ts: ts.to_i)
+        )
+      end
+
+      # Дверей двоє: сам воркер і пульс, бо `GatewayTelemetryWorker` штампує живість власним `mark_seen!`.
+      it "не оживляє Королеви жодними дверима: ні штампом, ні IP, ні пульсом, ні last_attested_at" do
+        gateway.update_column(:last_seen_at, silent_since)
+
+        described_class.new.perform(heartbeat(31.days.ago), "203.0.113.7", gateway.uid, Time.current.utc.iso8601)
+        GatewayTelemetryWorker.drain
+
+        expect(gateway.reload).to have_attributes(last_seen_at: silent_since, ip_address: "10.0.0.1", last_attested_at: nil)
+        expect(GatewayTelemetryLog.count).to eq(0)
+      end
+
+      # Межа — строк nonce мінус доба; нуль («Королева ще не чула нашого часу», 03_02 §5а) старим не є.
+      it "судить межу з обох боків, а нуль лишає доказом" do
+        limit = described_class::QATT_NONCE_TTL - 1.day
+        revived = [ 0, (limit - 1.hour).ago, (limit + 1.hour).ago ].map do |ts|
+          gateway.update_column(:last_seen_at, silent_since)
+          described_class.new.perform(heartbeat(ts), "10.0.0.1", gateway.uid)
+          gateway.reload.last_seen_at > silent_since
+        end
+
+        expect(revived).to eq([ true, true, false ])
+      end
+
+      # Підпис при цьому чинний: рядки батча лишаються атестованими, з доказом-конвертом.
+      it "батча не відкидає — рядки йдуть як атестовані" do
+        old = build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: iv_ct, ts: 31.days.ago.to_i)
+        gateway.update_column(:last_seen_at, silent_since)
+
+        described_class.new.perform(Base64.strict_encode64(old), "10.0.0.1", gateway.uid)
+
+        expect(TelemetryUnpackerService).to have_received(:call)
+          .with(anything, gateway.id, hash_including(gateway_attested: true, qatt_envelope_sha256: Digest::SHA256.digest(old)))
+        expect(gateway.reload.last_seen_at).to eq(silent_since)
+      end
+    end
+
     it "відкидає replay того самого підписаного батча (nonce)" do
       described_class.new.perform(encoded, "10.0.0.1", gateway.uid)
       described_class.new.perform(encoded, "10.0.0.1", gateway.uid)
@@ -370,6 +429,19 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       it "не ставить last_attested_at" do
         described_class.new.perform(encoded, "10.0.0.1", gateway.uid)
         expect(gateway.reload.last_attested_at).to be_nil
+      end
+
+      # 🔴 [ARCH.109] Без ключа звірити нема з чим, тож сюди доходять будь-які байти потрібної довжини. Доказом живості
+      # лишається рядок — а зі сміття він не лягає.
+      it "не штампує живості й не переписує IP самим фактом конверта" do
+        allow(TelemetryUnpackerService).to receive(:call).and_call_original
+        silent_since = 1.day.ago.change(usec: 0)
+        gateway.update_column(:last_seen_at, silent_since)
+        junk = OpenSSL::Random.random_bytes(described_class::QATT_MIN_SIZE + 16)
+
+        described_class.new.perform(Base64.strict_encode64(junk), "203.0.113.7", gateway.uid)
+
+        expect(gateway.reload).to have_attributes(last_seen_at: silent_since, ip_address: "10.0.0.1")
       end
     end
 
