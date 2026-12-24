@@ -502,6 +502,67 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
           .not_to have_received(:increment).with(labels: { status: "attest_replay" })
       end
 
+      # Пульс стає в чергу ДО розпакування, тож кожен повтор батча ставив його знову: десяток однакових рядків, і
+      # години старий із них ставав «останнім» для гарда ери OTA.
+      it "повтор батча не множить пульсу Королеви" do
+        unpacker_raises_once!
+        allow(GatewayTelemetryWorker).to receive(:perform_async)
+
+        expect { perform_with_jid(worker_jid) }.to raise_error(ActiveRecord::ConnectionTimeoutError)
+        perform_with_jid(worker_jid)
+
+        expect(GatewayTelemetryWorker).to have_received(:perform_async).once
+      end
+
+      # Порядок несучий: повтор приходить уже як `:resumed` і пульсу не ставить, тож він мусить стати в чергу ДО
+      # першого запису в базу після claim.
+      it "збій запису одразу після claim не лишає батч без пульсу" do
+        allow(GatewayTelemetryWorker).to receive(:perform_async)
+        failures = [ true ]
+        allow_any_instance_of(Gateway).to receive(:update_column).and_wrap_original do |write, *args|
+          raise ActiveRecord::ConnectionFailed, "server closed the connection" if failures.shift
+
+          write.call(*args)
+        end
+
+        expect { perform_with_jid(worker_jid) }.to raise_error(ActiveRecord::ConnectionFailed)
+        perform_with_jid(worker_jid)
+
+        expect(GatewayTelemetryWorker).to have_received(:perform_async).once
+        expect(gateway.reload.last_attested_at).to be_present
+      end
+
+      # Рядки вже лягли, а ECB дедупу не має: повтор заради позначки конверта подвоїв би їх. Nonce однаково стає
+      # "done", тож чужий повтор цей батч не відчинить. На CCM повтор законний — кадри відкине вікно.
+      it "збій бази ПІСЛЯ розпакування ECB-батча не повертає його на повтор" do
+        unpacked = false
+        allow(TelemetryUnpackerService).to receive(:call) { unpacked = true; committed_summary }
+        allow(QattEnvelope).to receive(:where).and_wrap_original do |where, **conditions|
+          raise ActiveRecord::ConnectionFailed, "server closed the connection" if unpacked
+
+          where.call(**conditions)
+        end
+
+        expect { perform_with_jid(worker_jid) }.not_to raise_error
+
+        unpacked = false
+        perform_with_jid(worker_jid)
+        expect(TelemetryUnpackerService).to have_received(:call).once # другий прохід — повтор за "done"
+      end
+
+      # Хай що впало, не лише база: `LOADING` після рестарту Redis — не обрив зʼєднання, і фолбек його не ловить.
+      it "так само не повертає ECB-батча на повтор через будь-який інший збій хвоста, а CCM — повертає" do
+        allow_any_instance_of(described_class).to receive(:finalize_qatt_nonce!)
+          .and_raise(Redis::CommandError, "LOADING Redis is loading the dataset in memory")
+        allow(Sentry).to receive(:capture_exception)
+
+        expect { perform_with_jid(worker_jid) }.not_to raise_error
+        expect(Sentry).to have_received(:capture_exception).with(an_instance_of(Redis::CommandError))
+
+        ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
+        expect { perform_with_jid(worker_jid) }.to raise_error(Redis::CommandError)
+      end
+
       # 🔴 Справжній розпакувальник, не стаб: «crash mid-unpack» вище виймає виняток ЗОВНІ, а збій бази народжується
       # в чанку, де його ловив broad rescue. Джоба рапортувала успіх, nonce ставав "done", і кадр, якого Королева
       # вже не тримає, не ліг би ніколи — ні ретраєм (його немає), ні повторною доставкою (відмова як replay).

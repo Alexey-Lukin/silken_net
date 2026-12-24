@@ -170,6 +170,12 @@ class TelemetryUnpackerService < ApplicationService
 
   EMPTY_SUMMARY = Summary.new(records: 0, committed: 0, statuses: {}, panics: 0).freeze
 
+  # [ARCH.45] Чи повтор батча, з якого вже лягли рядки, нічого не подвоїть: CCM-кадр відкине вікно повтору (SEC.40),
+  # ECB дедупу кадрів не має. Питають двоє: цикл нижче і хвіст `UnpackTelemetryWorker` після розпакування.
+  def self.replay_safe? = ccm_enabled?
+
+  def self.ccm_enabled? = ENV["TELEMETRY_CCM_ENABLED"].to_s.downcase == "true"
+
   def perform
     return EMPTY_SUMMARY if @binary_batch.blank?
 
@@ -186,7 +192,7 @@ class TelemetryUnpackerService < ApplicationService
     @previous_ccm_frames = ccm_enabled? ? preload_previous_ccm_frames : {}
     @ccm_ema_frames = Hash.new { |h, tree_id| h[tree_id] = [] }
     @coma_traces = []
-    @db_failure = nil
+    @retry_cause = nil
 
     @committed  = 0
     @statuses   = Hash.new(0)
@@ -205,23 +211,36 @@ class TelemetryUnpackerService < ApplicationService
       end
     end
 
-    # [FW.49] Першим: збій сусіднього спостерігача не сміє з'їсти сліди, яких ретрай уже не поверне
-    # (закомічений CCM-рядок на ретраї відкине вікно повтору).
-    observe_coma_traces
-    observe_delta_t_coverage
-    observe_ema_recurrence
+    # Спостерігачі — після запису рядків, тож збій одного не сміє ні з'їсти слідів сусіда, ні повернути батч на
+    # повтор: на ECB він подвоїв би рядки.
+    observing { observe_coma_traces }
+    observing { observe_delta_t_coverage }
+    observing { observe_ema_recurrence }
 
     # 🔴 [ARCH.45] Збій БАЗИ — не битий кадр: проковтнутий у чанку, він робив джобу «успішною», QATT-nonce ставав
     # "done", і кадри, яких Королева вже не тримає, зникали. Тож піднімаємо його після циклу — Sidekiq-ретрай
     # дотисне батч. На CCM це безпечно завжди (кадр, що ліг, відкине вікно повтору); на ECB дедупу кадрів немає,
-    # тож лише доки не ліг жоден рядок. ⚠️ Стеля: ECB-кадри, загублені посеред частково записаного батча,
-    # лишаються втратою в лозі — ретрай подвоїв би решту й крокнув би ланцюг Лоренца вдруге.
-    raise @db_failure if @db_failure && (ccm_enabled? || @committed.zero?)
+    # тож лише доки не ліг жоден рядок (`replay_safe?`): ретрай подвоїв би решту й крокнув би ланцюг Лоренца вдруге — і на повторах
+    # `UplinkRetryPolicy` до 14 разів. Те саме — для дерева без зерна (`MissingLorenzSeedError`).
+    # ⚠️ Стеля: кадри, загублені посеред частково записаного ECB-батча, не вертаються. Повтору не буде, тож людині
+    # про них каже Sentry — доти це робив сам піднятий виняток.
+    if @retry_cause
+      raise @retry_cause if self.class.replay_safe? || @committed.zero?
+
+      Sentry.capture_exception(@retry_cause)
+    end
 
     Summary.new(records: records, **envelope_tally)
   end
 
   private
+
+  def observing
+    yield
+  rescue StandardError => e
+    Rails.logger.error "🛑 [Telemetry] Спостерігач конверта впав (#{e.class}: #{e.message}) — рядки вже в базі, батч не повторюємо."
+    Sentry.capture_exception(e)
+  end
 
   # [SEC.42 (б)] Спостереження, не вердикт — механізм і стеля в шапці `Telemetry::DeltaTCoverage`.
   def observe_delta_t_coverage
@@ -478,14 +497,12 @@ class TelemetryUnpackerService < ApplicationService
     # 5. ФІКСАЦІЯ ТА ЕКОНОМІЧНИЙ ВІДГУК
     commit_telemetry(tree, log_attributes)
 
-  rescue MissingLorenzSeedError
-    # [SEC.11] Provisioning pre-condition — must propagate so the caller
-    # (UnpackTelemetryWorker) retries or alerts operators.
-    raise
   rescue StandardError => e
+    # Причини, які ретрай може вилікувати: база (повернеться) і зерно (дерево допровіжинять, SEC.11). Чи кликати
+    # його, вирішує `perform` після циклу: виняток звідси забирав би кадри сусідів.
     # ⚖️ [SEC.39, founder 2026-10-24] Паніка — виняток: збій бази на ній лишається гучною втратою в лозі. Її nonce
     # береться ДО рядка, тож ретрай прочитав би власний кадр повтором.
-    @db_failure ||= e if e.is_a?(ActiveRecord::AdapterError) && !panic
+    @retry_cause ||= e if !panic && (e.is_a?(ActiveRecord::AdapterError) || e.is_a?(MissingLorenzSeedError))
     # [BROAD RESCUE]: Додано логування стеку викликів для дебагу в продакшені
     trace = e.backtrace.first(5).join("\n")
     Rails.logger.error "🛑 [Telemetry Error] DID #{hex_did || 'UNKNOWN'}: #{e.message}\n#{trace}"
@@ -640,7 +657,7 @@ class TelemetryUnpackerService < ApplicationService
     commit_telemetry(tree, log_attributes)
 
   rescue StandardError => e
-    @db_failure ||= e if e.is_a?(ActiveRecord::AdapterError)
+    @retry_cause ||= e if e.is_a?(ActiveRecord::AdapterError)
     trace = e.backtrace.first(5).join("\n")
     Rails.logger.error "🛑 [CCM Telemetry Error] DID #{hex_did || 'UNKNOWN'}: #{e.message}\n#{trace}"
   end
@@ -754,9 +771,7 @@ class TelemetryUnpackerService < ApplicationService
     SilkenNet::Metrics::TELEMETRY_CCM_FC_REPLAY_REJECTED_TOTAL.increment
   end
 
-  def ccm_enabled?
-    ENV["TELEMETRY_CCM_ENABLED"].to_s.downcase == "true"
-  end
+  def ccm_enabled? = self.class.ccm_enabled?
 
   def active_chunk_size
     ccm_enabled? ? CCM_CHUNK_SIZE : ECB_CHUNK_SIZE

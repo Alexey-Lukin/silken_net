@@ -450,6 +450,45 @@ end
     end
   end
 
+  # 🔴 [SEC.11 · ARCH.45] Дерево в реєстрі без зерна (factory:flash створив, сесія не дійшла; ключ знищено) — дефект
+  # ОДНОГО вузла. Доти його виняток летів крізь цикл: кадри до нього вже лежали в базі, після — не лягали ніколи, а
+  # кожен повтор джоби клав перші ще раз (бали, листя якоря, ланцюг Лоренца) — на 16-годинних повторах до 14 разів.
+  describe "a tree without a seed inside an ECB batch" do
+    def frame(hex) = build_chunk(hex, -70, 3500, 25, 5, 100, 0, 3)
+
+    before do
+      create(:tree, did: "SNET-0000BEEF") # у реєстрі є, ключа немає
+      last = create(:tree, did: "SNET-0000CAFE")
+      create(:hardware_key, device_uid: last.did, aes_key_hex: SecureRandom.hex(16).upcase)
+    end
+
+    it "costs that tree its frame, not the frames after it — and asks for no retry" do
+      summary = nil
+      expect { summary = described_class.call(frame(did_hex) + frame("0000BEEF") + frame("0000CAFE")) }
+        .to change(TelemetryLog, :count).by(2)
+
+      expect(summary).to have_attributes(records: 3, committed: 2)
+      expect(TelemetryLog.joins(:tree).pluck("trees.did")).to contain_exactly(extracted_did, "SNET-0000CAFE")
+    end
+
+    # Повтору не буде, тож про загублений кадр мусить сказати хтось інший: доти це робив сам піднятий виняток.
+    it "tells a human about the frame it dropped" do
+      allow(Sentry).to receive(:capture_exception)
+
+      described_class.call(frame(did_hex) + frame("0000BEEF"))
+
+      expect(Sentry).to have_received(:capture_exception)
+        .with(an_instance_of(TelemetryUnpackerService::MissingLorenzSeedError).and(having_attributes(message: /SNET-0000BEEF/)))
+    end
+  end
+
+  # Спостерігачі біжать ПІСЛЯ запису рядків: їхній збій не сміє повертати батч на повтор — ECB подвоїв би рядки.
+  it "does not send a written batch back for a retry because a gauge failed" do
+    allow(Telemetry::DeltaTCoverage).to receive(:ratio).and_raise(ZeroDivisionError, "прилад")
+
+    expect(described_class.call(build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3))).to have_attributes(committed: 1)
+  end
+
   describe "edge cases from coverage enhancement" do
     let(:organization) { create(:organization) }
     let(:cluster) { create(:cluster, organization: organization) }

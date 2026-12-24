@@ -181,7 +181,7 @@ class UnpackTelemetryWorker
                                             received_at: @received_at)
     # [ARCH.109] L0: підпису немає, тож доказ — закомічений рядок. Час уже проштампував розпакувальник
     # (першим рядком, до сповіщень кадру); тут — IP і рядок у памʼяті, який читає зведення нижче.
-    gateway.heard!(new_ip: sender_ip, at: @received_at) if !gateway_attested && summary.committed.positive?
+    after_unpack { gateway.heard!(new_ip: sender_ip, at: @received_at) } if !gateway_attested && summary.committed.positive?
 
     # ⚡ [СИНХРОНІЗАЦІЯ]: Трансляція ЗВЕДЕННЯ конверта в Матрицю (UI).
     # 🔴 [UI.16] Виклик СТОЯВ ТУТ ВИЩЕ — перед розпакуванням, — і саме тому [UI.4]
@@ -200,10 +200,10 @@ class UnpackTelemetryWorker
     # збій бази: той `TelemetryUnpackerService#perform` піднімає сам, і nonce лишається за цією джобою — ретрай
     # тим самим jid дотисне батч (`:resumed`), а не прочитається повтором.
     if qatt_envelope_sha256 && summary.committed.positive?
-      QattEnvelope.where(sha256: qatt_envelope_sha256).update_all(unpacked_at: Time.current)
+      after_unpack { QattEnvelope.where(sha256: qatt_envelope_sha256).update_all(unpacked_at: Time.current) }
     end
     # [L1 QATT] Фаза 2: батч розпаковано — nonce стає незворотним ("done").
-    finalize_qatt_nonce! if @qatt_nonce_digest
+    after_unpack { finalize_qatt_nonce! } if @qatt_nonce_digest
 
     # [S2.4] Track successful CoAP packet processing for Prometheus
     SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "success" })
@@ -220,6 +220,20 @@ class UnpackTelemetryWorker
   end
 
   private
+
+  # [ARCH.45] Кроки ПІСЛЯ розпакування: рядки вже лягли, тож повертати батч на повтор заради позначки чи IP можна
+  # лише там, де повтор їх не подвоїть (та сама підстава, що в `finalize_qatt_nonce_fallback!`). На ECB збій тут, хай
+  # який, лишає слід, а не повтор. Ціна: конверт без позначки читається «нерозпакованим», і після строку nonce його
+  # чужий повтор ліг би ще раз.
+  def after_unpack
+    yield
+  rescue StandardError => e
+    raise if TelemetryUnpackerService.replay_safe?
+
+    Rails.logger.error "🛑 [Uplink] Крок після розпакування не вдався (#{e.class}: #{e.message}) — рядки в базі, " \
+                       "ECB-батч не повторюємо."
+    Sentry.capture_exception(e)
+  end
 
   # [ARCH.41] Момент прийому з job-аргументів → `Time`. `nil` (bench/HIL/спеки,
   # що кличуть воркер напряму) означає «прийом = зараз».
@@ -285,7 +299,8 @@ class UnpackTelemetryWorker
       return :reject
     end
 
-    case claim_qatt_nonce(signature, gateway)
+    claim = claim_qatt_nonce(signature, gateway)
+    case claim
     when :replay
       return :reject
     when :resumed
@@ -311,8 +326,10 @@ class UnpackTelemetryWorker
       return :stale
     end
 
+    # Пульс — один на батч: на повторі тим самим jid він уже в черзі. Першим після claim, бо збій запису нижче
+    # лишив би батч без нього — повтор прийде вже як `:resumed`.
+    enqueue_envelope_health(gateway, payload) unless claim == :resumed
     gateway.update_column(:last_attested_at, Time.current)
-    enqueue_envelope_health(gateway, payload)
     Rails.logger.info "🛡️ [L1 QATT] #{gateway.uid}: батч атестовано (ts=#{unix_ts}, seq=#{flush_seq})."
     :attested
   rescue Ed25519Crypto::SigningService::SigningError => e

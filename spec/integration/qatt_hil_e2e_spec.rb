@@ -166,8 +166,8 @@ RSpec.describe "QATT HIL end-to-end" do
     expect(gateway.reload.last_attested_at).to be_present
     expect(TelemetryUnpackerService).to have_received(:call).twice
     # [ARCH.54] Пульс енкʼюється у :attested-гілці (до unpack) — crash в
-    # unpack'у НЕ губить його; resume не дублює батч, пульс іде щопроходу.
-    expect(GatewayTelemetryWorker.jobs.size).to eq(2)
+    # unpack'у НЕ губить його; resume не дублює ні батча, ні пульсу.
+    expect(GatewayTelemetryWorker.jobs.size).to eq(1)
   end
 
   it "keeps the legacy (unsigned) path at L0 untouched" do

@@ -388,6 +388,18 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       expect(gateway.last_seen_at).to be_within(5.seconds).of(Time.current)
     end
 
+    # Штамп часу вже ліг разом із першим рядком, тут — лише IP: заради нього батч, що вже в базі, повторювати не можна,
+    # ECB подвоїв би рядки. CCM повтор переживе — кадри відкине вікно, тож там збій летить, як і летів.
+    it "does not repeat a written ECB batch when the IP write fails, and does repeat a CCM one" do
+      encoded = Base64.strict_encode64(encrypt_payload("IP_WRITE_FAILS", key_record.binary_key))
+      allow_any_instance_of(Gateway).to receive(:heard!).and_raise(ActiveRecord::ConnectionFailed, "server closed the connection")
+
+      expect { described_class.new.perform(encoded, "10.0.0.9", gateway.uid) }.not_to raise_error
+
+      ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
+      expect { described_class.new.perform(encoded, "10.0.0.9", gateway.uid) }.to raise_error(ActiveRecord::ConnectionFailed)
+    end
+
     # [ARCH.59 лік 2] Живість — моментом ПРИЙОМУ (job-аргумент), не виконання джоби: інакше
     # беклог черги «оживляв» шлюз заднім числом.
     it "stamps last_seen_at with the receive moment, not the job's execution time" do
