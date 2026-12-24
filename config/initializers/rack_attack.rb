@@ -126,6 +126,11 @@ rescue IPAddr::InvalidAddressError
 end
 
 class Rack::Attack::Request
+  # Лічать мережу, а не повну адресу: одна /64 — один клієнт, хоч би скільки адрес у ній він перебрав.
+  def network
+    SilkenNet::ClientNetwork.of(ip)
+  end
+
   # Хто ввійшов, того рахуємо за сесією, а не за адресою, яку він ділить з усією конторою. Сіль у ключі — бо
   # відкликана cookie несе той самий user_id; дайджест — бо ключ осідає в Redis. Cookie підписана, тож чужого
   # ключа собі не вигадати. Сесію вже розібрано вище в стеку.
@@ -142,7 +147,7 @@ end
 # пʼяти вкладках сидить один запис, і перечитують вони разом.
 # ---------------------------------------------------------------------------
 Rack::Attack.throttle("req/ip", limit: 300, period: 5.minutes) do |request|
-  request.ip unless request.signed_in_key || request.path.start_with?("/assets", "/up", "/ready")
+  request.network unless request.signed_in_key || request.path.start_with?("/assets", "/up", "/ready")
 end
 
 Rack::Attack.throttle("req/session", limit: 3000, period: 5.minutes, &:signed_in_key)
@@ -176,7 +181,7 @@ TELEMETRY_PATH_PATTERN = %r{\A(?:/api/v1)?/((?:trees|gateways)/[^/]+/telemetry|t
 
 Rack::Attack.throttle("telemetry/uid", limit: 60, period: 1.minute) do |request|
   if request.path.match?(TELEMETRY_PATH_PATTERN)
-    request.env["HTTP_X_GATEWAY_UID"].presence || request.signed_in_key || request.ip
+    request.env["HTTP_X_GATEWAY_UID"].presence || request.signed_in_key || request.network
   end
 end
 
@@ -194,7 +199,7 @@ end
 Rack::Attack.throttle("logins/ip", limit: 10, period: 1.minute) do |request|
   if request.path.match?(%r{\A/(login|forgot_password|reset_password)(\.|\z)}) &&
      (request.post? || request.patch?)
-    request.ip
+    request.network
   end
 end
 
@@ -210,7 +215,7 @@ end
 # ---------------------------------------------------------------------------
 Rack::Attack.throttle("account_security/session", limit: 10, period: 1.minute) do |request|
   if request.path.start_with?("/account_security") && !request.get? && !request.head?
-    request.signed_in_key || request.ip
+    request.signed_in_key || request.network
   end
 end
 
@@ -224,7 +229,7 @@ end
 # весь шлях, який саме́ ж і декларує захищати.
 Rack::Attack.throttle("m2m_auth/ip", limit: 15, period: 1.minute) do |request|
   if request.path.start_with?("/api/v1/auth/m2m_token") && request.post?
-    request.ip
+    request.network
   end
 end
 
@@ -236,7 +241,7 @@ end
 # ---------------------------------------------------------------------------
 Rack::Attack.throttle("helium_sos/ip", limit: 30, period: 1.minute) do |request|
   if request.path.start_with?("/api/v1/telemetry/helium") && request.post?
-    request.ip
+    request.network
   end
 end
 
@@ -260,9 +265,8 @@ FAIL2BAN_FINDTIME     = 5.minutes.to_i
 FAIL2BAN_BANTIME      = 30.minutes.to_i
 
 Rack::Attack.blocklist("fail2ban/scanners") do |request|
-  ip = request.ip
-  ban_key   = "#{FAIL2BAN_CACHE_PREFIX}ban:#{ip}"
-  count_key = "#{FAIL2BAN_CACHE_PREFIX}count:#{ip}"
+  ban_key   = "#{FAIL2BAN_CACHE_PREFIX}ban:#{request.network}"
+  count_key = "#{FAIL2BAN_CACHE_PREFIX}count:#{request.network}"
   store     = Rack::Attack.cache.store
 
   # Already banned?
@@ -292,7 +296,7 @@ module RackAttackFailCounter
       request = ActionDispatch::Request.new(env)
 
       if status == 404 || (status == 401 && attempt?(request))
-        count_key = "#{FAIL2BAN_CACHE_PREFIX}count:#{request.ip}"
+        count_key = "#{FAIL2BAN_CACHE_PREFIX}count:#{SilkenNet::ClientNetwork.of(request.ip)}"
         store = Rack::Attack.cache.store
 
         # Atomic increment — avoids race conditions under concurrent requests.

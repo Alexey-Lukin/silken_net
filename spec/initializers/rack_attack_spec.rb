@@ -218,14 +218,8 @@ RSpec.describe "Rack::Attack", type: :request do
   # LOGIN THROTTLE (10 req / 1 min)
   # -----------------------------------------------------------------------
   describe "login throttle (logins/ip)" do
-    # 🔴 [SEC.32] На POST-шляхах `logins/ip` НЕДОСЯЖНИЙ: контролерний `rate_limit`
-    # відповідає раніше (5/хв на `/login`, 3/5хв на `/forgot_password` проти 10),
-    # тож будь-який приклад, що ганяє POST'и на `/login`, міряє КОНТРОЛЕР — хай
-    # би як він називався. Живий шлях правила один: `PATCH /reset_password`
-    # (`passwords#update`, де контролерний ліміт стоїть `only: :create`).
-    # Тому тут пін на саму МЕЖУ між двома механізмами, а поведінку самого
-    # throttle'а тримає приклад нижче. Заступників у критерію досяжності
-    # (§configuration) ДВА, не один: Fail2Ban і контролерний ліміт.
+    # [SEC.32] Обмежувачів тут два, і лічать вони різне: контролерний — обліковий запис, крайовий — мережу. Тож
+    # один запис спиняє контролер, а багатьох людей з однієї мережі — край. Кожна межа має свій приклад.
     it "тримає контролерний ліміт /login НИЖЧЕ за поріг logins/ip" do
       6.times do
         post "/login",
@@ -234,12 +228,18 @@ RSpec.describe "Rack::Attack", type: :request do
       end
 
       # 6 < 11, тож Rack::Attack тут спрацювати не може за побудовою: 429 на
-      # шостому запиті доводить, що відповів КОНТРОЛЕР. Підніми той ліміт вище 10
-      # (або зніми його) — приклад почервоніє, і це саме той момент, коли
-      # `logins/ip` на цьому шляху стає досяжним і потребує власного приклада.
-      # Форму цієї відповіді (HTML-сторінка, не JSON-блоб) пінить
-      # `spec/requests/api/v1/sessions_controller_spec.rb` [SEC.25].
+      # шостому запиті доводить, що відповів КОНТРОЛЕР. Форму цієї відповіді
+      # (HTML-сторінка, не JSON-блоб) пінить `sessions_controller_spec` [SEC.25].
       expect(response).to have_http_status(:too_many_requests)
+    end
+
+    it "stops the eleventh sign-in a minute from one network, whoever it is for" do
+      11.times do |i|
+        post "/login", params: { email: "person-#{i}@example.com", password: "wrong" }, headers: { "REMOTE_ADDR" => "9.8.7.11" }
+      end
+
+      expect(response).to have_http_status(:too_many_requests)
+      expect(JSON.parse(response.body)).to eq("error" => "Rate limit exceeded")
     end
 
     # 🔴 [SEC.29] Фінальний крок ланцюга зареєстровано як **PATCH** (`routes.rb`), а
@@ -365,6 +365,13 @@ RSpec.describe "Rack::Attack", type: :request do
       expect(JSON.parse(response.body)).to eq("error" => "Forbidden")
     end
 
+    # Одна /64 — один клієнт: адресу в ній міняють щозапиту.
+    it "bans the whole IPv6 /64 a scanner rotates through" do
+      (FAIL2BAN_MAXRETRY + 1).times { |i| visit("/wp-login.php", "2001:db8:6:6::#{(i + 1).to_s(16)}") }
+
+      expect(response).to have_http_status(:forbidden)
+    end
+
     it "bans an address that probes for paths that do not exist" do
       (FAIL2BAN_MAXRETRY + 1).times { visit("/wp-login.php", "6.6.6.7") }
 
@@ -440,18 +447,26 @@ RSpec.describe "Rack::Attack", type: :request do
     # другий — Rails-нативний `rate_limit` У КОНТРОЛЕРІ, і він не має жодної з
     # трьох ознак вище (порогу бану немає, статус на невдалій спробі байдужий),
     # тобто критерій відсіював би його завжди. Заступає він за іншим правилом:
-    # менший ліміт на тому самому шляху відповідає РАНІШЕ. У дереві таких лімітів
-    # рівно два (`sessions#create` 5/хв, `passwords#create` 3/5хв — обидва в
-    # auth-ланцюзі), тож із десяти інших throttle'ів жоден не зачеплений, а
-    # вердикт «`logins/ip` досяжний» правдивий лише на ОДНОМУ з трьох його шляхів
-    # (`PATCH /reset_password`). Класифікуючи наступний throttle, питай не лише
-    # «чи годує він Fail2Ban», а «який ЩЕ механізм на цьому шляху відповість
-    # раніше» — носій цієї межі стоїть у describe `logins/ip` вище.
+    # менший ліміт на тому самому шляху відповідає РАНІШЕ. Класифікуючи наступний
+    # throttle, питай не лише «чи годує він Fail2Ban», а «який ЩЕ механізм на цьому
+    # шляху відповість раніше і чи лічить він те саме» — перелік бери прогоном
+    # `grep -rn rate_limit app/controllers/`.
     # 🔴 `helium_sos/ip` доданий 2026-08-03 після adversarial-проходу: він підпадає
     # під усі три умови (30 ≥ 15, IP-keyed, невдалий HMAC → 401), а список без
     # нього суперечив власній назві «every» — рівно той розрив назви й твердження,
     # який цей пункт і полює.
     let(:shadowed_by_fail2ban) { %w[m2m_auth/ip helium_sos/ip] }
+
+    # Кожне правило, що лічить адресу, мусить лічити мережу: з повною адресою IPv6 воно не спрацює ніколи.
+    it "never keys a rule by a full IPv6 address" do
+      env = { "REMOTE_ADDR" => "2001:db8:1:2:aaaa::1", "rack.input" => StringIO.new, "REQUEST_METHOD" => "POST" }
+      paths = %w[/login /telemetry/live /account_security/password /api/v1/auth/m2m_token /api/v1/telemetry/helium]
+      keys = paths.flat_map do |path|
+        Rack::Attack.throttles.values.filter_map { |rule| rule.block.call(Rack::Attack::Request.new(env.merge("PATH_INFO" => path))) }
+      end
+
+      expect(keys.uniq).to eq([ "2001:db8:1:2::" ])
+    end
 
     it "registers all expected throttle rules" do
       # Order doesn't matter — `contain_exactly` is set-equality.

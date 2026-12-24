@@ -278,5 +278,46 @@ RSpec.describe Api::V1::SessionsController, type: :request do
     ensure
       Prosopite.resume if defined?(Prosopite)
     end
+
+    # 🔴 [SEC.32] Ліміт боронить обліковий запис, тож ключ — він: адресу перебірник міняє безкоштовно, а
+    # контора за одним NAT ділить її з людьми, які паролі знають.
+    describe "за обліковим записом, а не за адресою" do
+      before { Prosopite.pause if defined?(Prosopite) }
+      after { Prosopite.resume if defined?(Prosopite) }
+
+      def try_login(from, email: user.email_address, password: "wrong")
+        post "/login", params: { email: email, password: password }, headers: { "REMOTE_ADDR" => from }
+      end
+
+      it "спиняє перебір, що міняє адресу всередині однієї IPv6-мережі" do
+        6.times { |i| try_login("2001:db8:1:2::#{i + 1}") }
+
+        expect(response).to have_http_status(:too_many_requests)
+      end
+
+      it "спиняє перебір одного запису з багатьох мереж" do
+        31.times { |i| try_login("198.51.100.#{i + 1}", email: "nobody@example.com") }
+
+        expect(response).to have_http_status(:too_many_requests)
+      end
+
+      it "впускає десятьох людей з однієї адреси за хвилину" do
+        people = create_list(:user, 10, organization: organization, password: "password12345")
+
+        codes = people.map { |person| try_login("203.0.113.9", email: person.email_address, password: "password12345") }
+
+        expect(codes).to all(eq(302))
+      end
+
+      # Масив у параметрі знаходив той самий запис, а лічильнику щоразу показував новий ключ.
+      it "не дає обійти лічильник іншим записом тієї самої пошти" do
+        5.times { try_login("203.0.113.10") }
+        try_login("203.0.113.10", email: " #{user.email_address.upcase} ")
+        expect(response).to have_http_status(:too_many_requests)
+
+        try_login("203.0.113.11", email: [ user.email_address, "шум" ], password: "password12345")
+        expect(response).to have_http_status(:unauthorized)
+      end
+    end
   end
 end

@@ -7,8 +7,8 @@ module Api
       # Дозволяємо доступ без автентифікації для скидання пароля
       skip_before_action :authenticate_user!, only: [ :new, :create, :edit, :update ]
 
-      # Захист від перебору: обмеження кількості спроб запиту скидання
-      rate_limit to: 3, within: 5.minutes, only: :create, with: -> {
+      # Щоб чужу скриньку не засипали листами, звідки б не просили: ключ — пошта, не адреса [SEC.32].
+      rate_limit to: 3, within: 5.minutes, only: :create, by: :login_account_key, with: -> {
         respond_to do |format|
           format.json { render json: { error: I18n.t("passwords.rate_limited") }, status: :too_many_requests }
           format.html { redirect_to forgot_password_path, error: I18n.t("passwords.rate_limited") }
@@ -26,7 +26,7 @@ module Api
       # --- ВІДПРАВКА EMAIL ДЛЯ СКИДАННЯ ---
       # POST /forgot_password
       def create
-        user = User.find_by(email_address: params[:email])
+        user = User.find_by(email_address: login_email)
 
         # Завжди показуємо однакову відповідь (захист від enumeration)
         if user.present?

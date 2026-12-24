@@ -151,6 +151,21 @@ module Api
         }, status: :created
       end
 
+      # [SEC.32] Чим лічити вхід: обліковий запис і мережа. Пошта — рядком, а не сирим параметром: масив у
+      # `email[]` знаходив той самий запис, а лічильнику щоразу показував новий ключ. Тож і шукають людину за
+      # `login_email`. Дайджест — бо ключ осідає в таблиці кешу.
+      def login_email
+        params[:email].to_s
+      end
+
+      def login_account_key
+        Digest::SHA256.hexdigest(User.normalize_value_for(:email_address, login_email))
+      end
+
+      def client_network
+        SilkenNet::ClientNetwork.of(request.remote_ip)
+      end
+
       # 0. CSRF BYPASS FOR BEARER TOKEN REQUESTS
       # Bearer-token API requests are immune to CSRF by design: browsers never
       # auto-attach Authorization headers in cross-origin requests (unlike cookies).
