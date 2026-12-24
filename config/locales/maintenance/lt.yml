@@ -23,7 +23,7 @@ lt:
       evidence:
         attach_photos: Pridėti nuotraukas
         heading: Įrodymų protokolas // Nuotraukos
-        hint: Reikalinga remontui ir montavimui. JPEG/PNG/WebP/HEIC · maks. 20 MB · maks. 10 nuotraukų
+        hint: Reikalinga remontui ir montavimui. JPEG/PNG/WebP/HEIC · maks. 20 MB · maks. 10 nuotraukų · iš viso iki 100 MB vienu kartu, likusias pridėkite vėliau, redaguodami įrašą
       ews_association: EWS įspėjimo sąsaja (neprivaloma)
       ews_placeholder: Sprendžiamos grėsmės ID
       gps:

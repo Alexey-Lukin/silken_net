@@ -23,7 +23,7 @@ lv:
       evidence:
         attach_photos: Pievienot fotogrāfijas
         heading: Pierādījumu protokols // Fotogrāfijas
-        hint: Nepieciešams remontam un uzstādīšanai. JPEG/PNG/WebP/HEIC · maks. 20 MB · maks. 10 fotogrāfijas
+        hint: Nepieciešams remontam un uzstādīšanai. JPEG/PNG/WebP/HEIC · maks. 20 MB · maks. 10 fotogrāfijas · kopā līdz 100 MB vienā reizē, pārējās pievienojiet vēlāk, rediģējot ierakstu
       ews_association: EWS brīdinājuma asociācija (pēc izvēles)
       ews_placeholder: Atrisinātā draudu ID
       gps:

@@ -119,6 +119,17 @@ RSpec.describe Maintenance::Form do
       expect(uk_html).not_to include(">Repair</option>")
     end
 
+    # 🔴 Валідація пропускає 10 фото по 20 МБ, а Cloudflare ріже запит на 100 МБ: без цього рядка людина
+    # дістає чужу сторінку 413 замість форми, яку щойно заповнила.
+    it "names the one-request photo ceiling in every locale" do
+      hints = I18n.available_locales.index_with do |locale|
+        page = I18n.with_locale(locale) { render_component(record: record) }
+        Nokogiri::HTML5.fragment(page).at_css("#photo_upload_section").text
+      end
+
+      expect(hints.reject { |_locale, text| text.match?(/\b100 (MB|МБ)/) }.keys).to be_empty
+    end
+
     it "renders the performed_at datetime field" do
       expect(html).to include('name="maintenance_record[performed_at]"')
     end

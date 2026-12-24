@@ -23,7 +23,7 @@ en:
       evidence:
         attach_photos: Attach Photos
         heading: Evidence Protocol // Photos
-        hint: Required for repair and installation. JPEG/PNG/WebP/HEIC · max 20 MB · max 10 photos
+        hint: Required for repair and installation. JPEG/PNG/WebP/HEIC · max 20 MB · max 10 photos · up to 100 MB in total per save, the rest in the next edit
       ews_association: EWS Alert Association (Optional)
       ews_placeholder: ID of the threat being resolved
       gps:
