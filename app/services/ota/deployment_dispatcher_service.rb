@@ -139,12 +139,14 @@ module Ota
     # Королеви останній пульс «свіжий» вічно, і одна списана з ECB закривала б CCM-кампанії всьому кластеру.
     # ⚠️ Ціна: ECB-Королева, що мовчить лише тимчасово, теж не голосує — це вікно тримає правило чекліста
     # фліпу («жодного OTA в кластер посеред cutover'а»). До спалення hiwater, тож відмова версії не палить.
+    # Без мітки живості — переведена з іншого кластера: дорогою могла побувати на стенді, тож її старий пульс когорті не
+    # доказ, доки вона не озветься тут.
     def era_rejection(cluster, cohort_uids)
       queens = cluster.gateways
       seen = queens.online.or(queens.polling).or(queens.where(uid: cohort_uids)).pluck(:uid, :last_seen_at).to_h
       pulses = GatewayTelemetryLog.latest_per_gateway(seen.keys)
                                   .select { |uid, pulse| era_pulse_fresh?(pulse, seen[uid]) }
-      return "no_era_pulse" unless cohort_uids.all? { |uid| pulses.key?(uid) }
+      return "no_era_pulse" unless cohort_uids.all? { |uid| seen[uid] && pulses.key?(uid) }
       return "wire_era_mismatch" unless pulses.each_value.all? { |pulse| pulse.ccm_era? == @firmware.wire_era_ccm? }
 
       nil
