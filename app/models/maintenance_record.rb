@@ -91,6 +91,10 @@ class MaintenanceRecord < ApplicationRecord
     self.class.action_type_label(action_type)
   end
 
+  # Рік, набраний двома цифрами, приходить як 0026, а журнал друкує той самий «24.12.26». Межа стала:
+  # валідації біжать на кожне збереження, і ковзна зробила б старі записи незасвідчуваними.
+  EARLIEST_VISIT = Time.utc(2000)
+
   # --- ВАЛІДАЦІЇ ---
   validates :action_type, :performed_at, presence: true
   validates :notes, presence: true, length: { minimum: 10 }
@@ -98,7 +102,8 @@ class MaintenanceRecord < ApplicationRecord
   # пройде — ціль обовʼязкова, — а хибна помилка радила б зіпсувати правильний час. Межу друкуємо
   # годинником ділянки, тим самим, що в полі.
   validates :performed_at,
-            comparison: { less_than_or_equal_to: ->(visit) { Time.current.in_time_zone(visit.site_time_zone || Time.zone) } },
+            comparison: { greater_than_or_equal_to: EARLIEST_VISIT,
+                          less_than_or_equal_to: ->(visit) { Time.current.in_time_zone(visit.site_time_zone || Time.zone) } },
             if: :maintainable
 
   # OpEx-метрики для юніт-економіки
@@ -455,6 +460,11 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
   # валідацій не питає, тож писач мусить мати змогу спитати ТЕ САМЕ до запису
   # (та сама підстава, що `Actuator#can_sustain?`).
   #
+  # 🔴 Але сам `performed_at` вписує той технік, якого звірка й судить: «учора» замість «сьогодні»
+  # позичало кадр, переданий до ремонту. Тож пульс мусить бути пізніший і за `updated_at` — мить, коли
+  # цю заяву прийняв СЕРВЕР. Не `created_at`: старий запис переписали б на вчора. Ціна — після правки
+  # нотаток чи фото незвіреного запису чекають на наступний кадр.
+  #
   # 🔴 `last_seen_at` дерева — мить ПРИЙОМУ кадру сервером, а часу передачі кадр не несе: Королева
   # тримає його до флашу. Тож дереву рахується лише пульс, пізніший за роботу на найдовше таке
   # тримання; шлюз штампується власним флашем і затримки не має. ⚠️ Стеля: обрив звʼязку Королеви
@@ -466,7 +476,8 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
     return false if performed_at.blank?
 
     pulse = maintainable&.last_seen_at
-    pulse.present? && pulse > performed_at + (maintainable.is_a?(Tree) ? QUEEN_HOLD_S : 0)
+    claimed_at = [ performed_at, updated_at ].compact.max
+    pulse.present? && pulse > claimed_at + (maintainable.is_a?(Tree) ? QUEEN_HOLD_S : 0)
   end
 
   # ⚖️ [SEC.37, founder 2026-10-25] Дім питання «у якій зоні читати й друкувати момент цього

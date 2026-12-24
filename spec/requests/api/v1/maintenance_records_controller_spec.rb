@@ -491,15 +491,15 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
   end
 
   describe "PATCH /maintenance_records/:id/verify" do
-    let(:record) do
-      MaintenanceRecord.create!(
-        maintainable: own_tree,
-        user: forester,
-        action_type: :inspection,
-        performed_at: 3.hours.ago,
-        notes: "Checking all sensor connectors for corrosion damage."
-      )
+    # Запис подано в мить візиту: пульс звіряють і з часом роботи, і з часом подання.
+    def file_visit(user, notes)
+      travel_to(3.hours.ago) do
+        MaintenanceRecord.create!(maintainable: own_tree, user: user, action_type: :inspection,
+                                  performed_at: Time.current, notes: notes)
+      end
     end
+
+    let(:record) { file_visit(forester, "Checking all sensor connectors for corrosion damage.") }
 
     it "marks the record as hardware_verified when the unit pulsed AFTER the maintenance" do
       # [UI.7] Пульс ПІСЛЯ performed_at — єдиний канал, якого технік не контролює.
@@ -537,6 +537,22 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(record.reload.hardware_verified).to be false
+    end
+
+    # 🔴 Останній кадр вузла — до ремонту, а в записі стоїть учора: технік сам переставив поріг, за яким
+    # його звіряють, і мертвий вузол діставав «залізо підтвердило».
+    it "refuses a dead unit whose visit was dated a day back" do
+      own_tree.update!(last_seen_at: 40.minutes.ago)
+      post "/maintenance_records", headers: idempotent(headers), as: :json, params: {
+        maintenance_record: { maintainable_type: "Tree", maintainable_id: own_tree.id, action_type: "inspection",
+                              performed_at: 1.day.ago.iso8601, notes: "Radio module replaced on the node." }
+      }
+      filed = MaintenanceRecord.find(response.parsed_body["record"]["id"])
+
+      patch "/maintenance_records/#{filed.id}/verify", headers: headers, as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(filed.reload.hardware_verified).to be false
     end
 
     it "refuses verification over HTML with the reason in the error flash" do
@@ -606,14 +622,8 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
     end
 
     it "lets admins override and verify any record in their org" do
-      other_forester = create(:user, :forester, organization: organization)
-      other_record = MaintenanceRecord.create!(
-        maintainable: own_tree,
-        user: other_forester,
-        action_type: :inspection,
-        performed_at: 3.hours.ago,
-        notes: "Routine inspection that needs admin verification override."
-      )
+      other_record = file_visit(create(:user, :forester, organization: organization),
+                                "Routine inspection that needs admin verification override.")
 
       admin = create(:user, :admin, organization: organization)
       admin_headers = { "Authorization" => "Bearer #{admin.generate_token_for(:api_access)}" }
@@ -1433,9 +1443,10 @@ end
 
       # Дзеркало: `verify` змісту не торкається (свідчить залізо), порожня правка — теж.
       it "leaves the admin eligible after a verify and after an edit that changed nothing" do
-        record.update_columns(performed_at: 3.hours.ago)
+        record.update_columns(performed_at: 3.hours.ago, updated_at: 3.hours.ago)
         own_tree.update!(last_seen_at: 1.minute.ago)
         patch "/maintenance_records/#{record.id}/verify", headers: admin_headers, as: :json
+        expect(record.reload.hardware_verified).to be(true)
         edit({ notes: record.notes }, admin_headers)
         attest_as_admin
 

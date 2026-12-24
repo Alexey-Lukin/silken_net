@@ -110,6 +110,14 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(build(:maintenance_record, notes: "Short")).not_to be_valid
     end
 
+    # Рік двома цифрами: `datetime-local` віддає 0026, а журнал друкує той самий «24.12.26».
+    it "rejects a year typed with two digits" do
+      record = build(:maintenance_record, performed_at: Time.utc(26, 12, 24, 12))
+
+      expect(record).not_to be_valid
+      expect(record.errors).to be_of_kind(:performed_at, :greater_than_or_equal_to)
+    end
+
     # Дерево поза ділянкою зони не має, але «майбутнє» судять і в нього.
     it "rejects performed_at in the future, on a tree outside any site too" do
       expect(build(:maintenance_record, performed_at: 1.hour.from_now)).not_to be_valid
@@ -790,12 +798,17 @@ RSpec.describe MaintenanceRecord, type: :model do
   end
 
   describe "#hardware_pulse_confirmed?" do
-    let(:record) { create(:maintenance_record, performed_at: 3.hours.ago) }
+    # Запис подано в мить візиту; скільки минуло відтоді — задає приклад.
+    def visit(ago, maintainable: create(:tree))
+      travel_to(ago.ago) { create(:maintenance_record, maintainable: maintainable, performed_at: Time.current) }
+    end
+
+    let(:record) { visit(3.hours) }
 
     # 🔴 `last_seen_at` — мить, коли СЕРВЕР прийняв кадр, а Королева тримає кадри дерев до годинного
     # флашу. Кадр, переданий до ремонту, приходив після нього й «підтверджував» вузол, який мовчить.
     it "refuses a frame the Queen may have been holding since before the visit" do
-      record.update_columns(performed_at: 30.minutes.ago)
+      record = visit(30.minutes)
       record.maintainable.update!(last_seen_at: 10.minutes.ago)
 
       expect(record.hardware_pulse_confirmed?).to be false
@@ -805,8 +818,35 @@ RSpec.describe MaintenanceRecord, type: :model do
     it "takes a gateway's pulse as it is" do
       gateway = create(:gateway, last_seen_at: 10.minutes.ago)
 
-      expect(create(:maintenance_record, maintainable: gateway, performed_at: 30.minutes.ago)
-        .hardware_pulse_confirmed?).to be true
+      expect(visit(30.minutes, maintainable: gateway).hardware_pulse_confirmed?).to be true
+    end
+
+    # 🔴 Час візиту вписує той самий технік, якого звірка й перевіряє: «учора» замість «сьогодні»
+    # позичало кадр, переданий ще до ремонту, і вузол, що після нього замовк, діставав «підтвердило».
+    # Годинник, якого він не тримає, — мить, коли сервер прийняв цю заяву.
+    describe "a claimed visit time cannot borrow a pulse older than the claim" do
+      let(:units) { [ create(:tree, last_seen_at: 40.minutes.ago), create(:gateway, last_seen_at: 40.minutes.ago) ] }
+
+      it "refuses a backdated new record" do
+        records = units.map { |unit| create(:maintenance_record, maintainable: unit, performed_at: 1.day.ago) }
+
+        expect(records.map(&:hardware_pulse_confirmed?)).to eq([ false, false ])
+      end
+
+      it "refuses an old record whose time was rewritten today" do
+        records = units.map { |unit| visit(5.days, maintainable: unit) }
+        records.each { |record| record.update!(performed_at: 1.day.ago) }
+
+        expect(records.map { |record| record.reload.hardware_pulse_confirmed? }).to eq([ false, false ])
+      end
+
+      # Кадр, переданий до ремонту, Королева віддає й після подання: затримка лягає поверх обох моментів.
+      it "keeps the Queen's hold on top of the claim, too" do
+        record = travel_to(30.minutes.ago) { create(:maintenance_record, performed_at: 1.day.ago) }
+        record.maintainable.update!(last_seen_at: 10.minutes.ago)
+
+        expect(record.hardware_pulse_confirmed?).to be false
+      end
     end
 
     it "confirms when the unit pulsed after the maintenance" do
