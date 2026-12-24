@@ -313,16 +313,24 @@ def scene_storm_control(d: Path, build: Path) -> list[str]:
     def patch(name: str, code: str = "47702000") -> list[str]:      # початок функції: movs r0, #0 · bx lr
         return [f"poke {elf.sym[name][0] & ~1:x} {code}"]
 
-    def expect(what: str, col: int, code: str, cmds: list[str], at_boot: bool = False) -> None:
+    def phase(b: Board) -> int:                            # третій байт DR9 (Torn.phase)
+        return int(b.cmd("r32 4000b124").split()[-1], 16) >> 16 & 0xFF
+
+    def expect(what: str, col: int, code: str, cmds: list[str], at: str = "") -> None:
         """Плата доходить до четвертого рядка здоровою, дістає cmds — і за 60 с мусить поскаржитись полем col."""
         b = Board(d / "vboard", path)
         while len(torn_rows(b)) < 4 and b.t < 10:
             b.run(0.02)
-        if at_boot:                                        # 10 мс від укусу: пес уже йде, а до сховищ старт іще не дійшов
+        if at == "boot":                                   # 10 мс від укусу: пес уже йде, а до сховищ старт іще не дійшов
             bites = b.resets
             while b.resets == bites and b.t < 10:
                 b.run(0.002)
             b.run(0.01)
+        if at == "series":                                 # наступна серія щойно підтвердила перший запис
+            while phase(b) > 1 and b.t < 10:
+                b.run(0.002)
+            while phase(b) < 2 and b.t < 10:
+                b.run(0.0003)
         clean = torn_rows(b)[-1]
         for line in cmds:
             b.cmd(line)
@@ -340,7 +348,8 @@ def scene_storm_control(d: Path, build: Path) -> list[str]:
     expect("перша сторінка журналу зникла", lost, "", ["poke 8034000 0", "poke 8034004 0"])
     expect("запис журналу падає в HardFault", odd, "6", patch("Logger_ProgramDw", "de00de00"))     # udf
     expect("натиснуто RST", odd, "2", ["nrst"])
-    expect("старт завис на NMI поза читанням", odd, "4", ["w32 e000ed04 80000000"], at_boot=True)
+    expect("старт завис на NMI поза читанням", odd, "4", ["w32 e000ed04 80000000"], at="boot")
+    expect("серія зависла, щойно почавши писати", lost, "", ["w32 e000ed04 80000000"], at="series")
 
     b = Board(d / "vboard", path)                          # збій, а тоді вимкнення: регістрів немає, памʼятає Flash-KV
     b.run(5)

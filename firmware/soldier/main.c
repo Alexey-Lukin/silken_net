@@ -1728,7 +1728,7 @@ __attribute__((noreturn)) static void Torn_Run(Torn *t, uint8_t fresh, uint8_t r
     while (t->tears >= TORN_TARGET) Logger_Boot(0u, reset_cause);
 
     // Строк випадковий, а рахує його LSI: фаза укусу не залежить від фази запису. Найкоротша серія вміщує два
-    // стирання (по 24.5 мс — DS13105 Table 66) і за найшвидшого LSI, інакше й справне сховище не встигло б нічого записати.
+    // стирання (по 24.5 мс — DS13105 Table 66) і за найшвидшого LSI, інакше й справне сховище не встигло б записати свого мінімуму (TORN_WROTE).
     uint32_t r = 0, n = t->n_ok;
     (void)HAL_RNG_GenerateRandomNumber(&hrng, &r);
     LogJ_Arm_Boot(&logger_journal, reset_cause, 0u);

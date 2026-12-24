@@ -145,17 +145,19 @@ static void start(int hang)
     G.row[Torn_Format(G.row, &t, &G.s)] = '\0';
 }
 
-/* Серія запису до укусу: 64–192 мс. */
-static void series(void)
+/* Серія запису до укусу: 64–192 мс. Після stall підтверджених записів ядро зависає, і будить його той самий пес. */
+static void series_with(uint32_t stall)
 {
     Torn t = G.regs;
     uint32_t n = t.n_ok;
+    const uint32_t enough = (t.tears & 1u) ? t.kv_ok + stall : t.n_ok + 2u * stall;
     LogJ_Arm_Boot(&G.j, G.cause, 0u);
     t.phase = TORN_ARMED;
     save(&G.regs, &t);
     fuse = 64000 + (int32_t)(rnd() % 128000u);
-    while (!dead) { (void)dies(STEP_US); Torn_Step(&t, &n, &G.j, &G.kv, save, &G.regs); }
+    while (!dead && ((t.tears & 1u) ? t.kv_ok : t.n_ok) < enough) { (void)dies(STEP_US); Torn_Step(&t, &n, &G.j, &G.kv, save, &G.regs); }
 }
+static void series(void) { series_with(1000000u); }
 
 static void power_cut(void) { memset(&G.regs, 0, sizeof G.regs); G.cause = SILKEN_RESET_POWER_ON; }
 static void go_on(uint32_t tears) { while (G.regs.tears < tears) { series(); start(0); } }
@@ -263,6 +265,21 @@ static void test_only_the_dogs_bite_counts(void)
         ASSERT_EQ(G.regs.odd, 1);
         ASSERT_EQ(G.regs.odd_cause, SILKEN_RESET_IWDG);
     }
+}
+
+/* Серія зависла, щойно почавши писати: рве її той самий пес, а обриву запису в ній немає. */
+static void test_a_series_that_stalls_early_is_no_tear(void)
+{
+    for (uint32_t at = 50; at < 52; at++)                   /* журнал · Flash-KV */
+        for (uint32_t wrote = 1; wrote < 32; wrote += 10) {
+            blank(at * 40u + wrote);
+            start(0);
+            go_on(at);
+            series_with(wrote);
+            start(0);
+            ASSERT_EQ(G.regs.lost, 1);
+            ASSERT_ENDS(finish(), "LOST");
+        }
 }
 
 /* Один чужий скид на рядку at; IWDG — старт, що завис. */
@@ -451,6 +468,7 @@ int main(void)
     RUN(test_a_broken_store_is_no_pass);
     RUN(test_a_lost_record_is_a_loss_however_old);
     RUN(test_only_the_dogs_bite_counts);
+    RUN(test_a_series_that_stalls_early_is_no_tear);
     RUN(test_a_button_does_not_hide_an_earlier_fault);
     RUN(test_a_fault_before_a_power_cut_stays_a_fault);
     RUN(test_both_stores_must_show_an_unreadable_dw);
