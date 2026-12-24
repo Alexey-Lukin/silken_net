@@ -98,7 +98,7 @@ module AccountSecurity
 
     def qr_svg
       RQRCode::QRCode.new(@user.otp_provisioning_uri).as_svg(
-        module_size: 4, color: "000", use_path: true, viewbox: true
+        module_size: 4, color: "000", use_path: true
       )
     end
   end

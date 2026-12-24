@@ -27,6 +27,14 @@ RSpec.describe AccountSecurity::MfaSetup do
       expect(html).not_to include("<img")
     end
 
+    # Коробка QR міряє себе по вмісту (`w-fit`), тож вектор без власного розміру — це 0×0: код у розмітці є, на екрані немає.
+    it "gives the QR a size of its own, so it is visible" do
+      qr = Nokogiri::HTML5.fragment(html).at_css("svg")
+
+      expect(qr["width"].to_i).to be > 100
+      expect(qr["height"]).to eq(qr["width"])
+    end
+
     it "shows the manual-entry secret grouped by four" do
       expect(html).to match(/[A-Z2-7]{4} [A-Z2-7]{4}/)
     end
