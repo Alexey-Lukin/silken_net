@@ -78,6 +78,15 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
     expect(coap_env_vars & forbidden).to be_empty
   end
 
+  # [INF.17] Кінця потоку UDP не має, тож без `-T` socat лишає по процесу на кожну пару адреса:порт, яку будь-коли бачив.
+  # Нижня межа — розмова самої Королеви: коротший строк обривав би відповідь, на яку вона ще чекає.
+  it "frees the relay's process once a conversation is over, and not before the Queen gives up on it" do
+    idle   = REPO_ROOT.join("terraform/compute.tf").read[/^ExecStart=.*socat -T (\d+) UDP4-LISTEN:/, 1]
+    budget = REPO_ROOT.join("firmware/queen/sim7070_coap.h").read[/#define COAP_CONV_BUDGET_MS\s+(\d+)u/, 1]
+
+    expect(idle.to_i).to be > Integer(budget) / 1000
+  end
+
   # [INF.17] Хто бере UDP 5683 після перезавантаження анкера. Біжить сам блок вибору зі стартового скрипта — він виконується
   # на КОЖНОМУ завантаженні. Підставні systemctl і docker: справжні є лише на анкері.
   # 🔒 Стеля: рішення скрипта, а не поведінка systemd, docker чи socat.

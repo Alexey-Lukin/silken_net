@@ -229,6 +229,11 @@ HAPROXY_CFG
     # UDP4 relay. We use a systemd service for reliability instead of nohup.
     # The unit file is always created so that updating APP_HOST_IP via metadata
     # and resetting the instance immediately activates the relay.
+    # `-T`: кінця потоку UDP не має, тож без цього строку fork лишає по живому процесу на кожну
+    # пару адреса:порт, а на межі процесів юніта socat виходить цілком (виміряно на версії
+    # Debian 12). Строк — трохи довший за розмову Королеви (COAP_CONV_BUDGET_MS прошивки): що
+    # він коротший, то більше чужих портів за секунду релей витримує. ⛔ `max-children` не
+    # додавати: одна чужа адреса зайняла б усі місця й закрила релей для Королев.
 
     cat > /etc/systemd/system/coap-relay.service << SYSTEMD_UNIT
 [Unit]
@@ -237,7 +242,7 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/socat UDP4-LISTEN:5683,reuseaddr,fork UDP4:$APP_HOST_IP:5683
+ExecStart=/usr/bin/socat -T 20 UDP4-LISTEN:5683,reuseaddr,fork UDP4:$APP_HOST_IP:5683
 Restart=always
 RestartSec=5
 
