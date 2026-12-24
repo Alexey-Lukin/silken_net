@@ -112,7 +112,7 @@ module FeatureHelper
       next request.abort unless status
 
       request.respond(responseCode: status, responseHeaders: { "Content-Type" => "text/html" }.merge(headers),
-                      body: "<!doctype html><title>edge</title><h1>edge</h1>")
+                      body: "<!doctype html><title>edge</title><h1 id=\"edge\">edge</h1>")
     end
   end
 

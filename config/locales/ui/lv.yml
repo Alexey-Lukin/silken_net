@@ -26,7 +26,7 @@ lv:
     flash_messages:
       refresh_lost: Lapu neizdevās atjaunināt — redzamie dati var būt novecojuši.
       submission_lost: Savienojums pārtrūka — nav zināms, vai pieprasījums sasniedza serveri. Pārbaudiet rezultātu un, ja tā nav, nosūtiet vēlreiz.
-      submission_refused: Pārāk daudz pieprasījumu īsā laikā — šis netika pieņemts. Pagaidiet dažas minūtes un nosūtiet vēlreiz.
+      submission_refused: No šejienes nāca pārāk daudz pieprasījumu — šis netika pieņemts. Nosūtiet to vēlreiz vēlāk.
     measurement:
       coverage: izmērīti %{measured} no %{total}
       not_measured: Nav izmērīts

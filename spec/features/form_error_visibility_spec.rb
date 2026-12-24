@@ -123,7 +123,9 @@ RSpec.describe "Причина відмови видима у справжньо
 
   # На чужу сторінку Turbo перезавантажував форму разом з уведеним, а на JSON — мовчав: людина або писала все наново, або
   # тиснула ще й ще. Ліміт просить повторити згодом, отже форма мусить дочекатись; проксі не знає, чи дійшов запит до сервера.
-  [ [ 429, { "Retry-After" => "60" }, /too many requests/i ],
+  # Бан триває куди довше за ліміт, тож строку слово не називає.
+  [ [ 429, { "Retry-After" => "60" }, /too many requests came from here.*send it again later/i ],
+    [ 403, { "Retry-After" => "1800" }, /too many requests came from here.*send it again later/i ],
     [ 504, {}, /not known whether the request got through/i ] ].each do |status, headers, word|
     it "лишає введене й каже, що сталося, коли замість застосунку відповів край (#{status})" do
       tree = create(:tree, cluster: create(:cluster, organization: organization))
@@ -165,25 +167,31 @@ RSpec.describe "Причина відмови видима у справжньо
 
     page.execute_script("document.querySelector('turbo-frame#tree_chronicle').scrollIntoView()")
 
-    expect(page).to have_css("turbo-frame#tree_chronicle", text: /content missing/i)
+    expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+    expect(page).to have_no_text(/content missing/i)
     expect(page).to have_current_path("/trees/#{tree.id}")
   end
 
   # А от гортання всередині тієї самої хроніки — уже натискання людини, і відповідь мусить дійти до неї.
-  it "показує вхід, коли хроніку гортають із протухлою сесією" do
-    tree = create(:tree, cluster: create(:cluster, organization: organization))
-    # Двадцять одна подія — одною більше за сторінку; самих робіт хроніка бере не більш як двадцять.
-    create(:ews_alert, cluster: tree.cluster, tree: tree)
-    create_list(:maintenance_record, 20, maintainable: tree, user: admin)
-    sign_in_as(admin, password: password)
-    visit_ok "/trees/#{tree.id}"
-    page.execute_script("document.querySelector('turbo-frame#tree_chronicle').scrollIntoView()")
-    following = find("turbo-frame#tree_chronicle a[rel=next]")
-    admin.update!(password: "form-error-visible-2")
+  {
+    "вхід, коли хроніку гортають із протухлою сесією" => [ -> { admin.update!(password: "form-error-visible-2") }, "input[type=password]" ],
+    "помилку, коли хроніку гортають, а сервер мовчить" => [ -> { edge_answers("GET", 502) }, "#edge" ]
+  }.each do |answer, (happens, shown)|
+    it "показує #{answer}" do
+      tree = create(:tree, cluster: create(:cluster, organization: organization))
+      # Двадцять одна подія — одною більше за сторінку; самих робіт хроніка бере не більш як двадцять.
+      create(:ews_alert, cluster: tree.cluster, tree: tree)
+      create_list(:maintenance_record, 20, maintainable: tree, user: admin)
+      sign_in_as(admin, password: password)
+      visit_ok "/trees/#{tree.id}"
+      page.execute_script("document.querySelector('turbo-frame#tree_chronicle').scrollIntoView()")
+      following = find("turbo-frame#tree_chronicle a[rel=next]")
+      instance_exec(&happens)
 
-    following.click
+      following.click
 
-    expect(page).to have_css("input[type=password]")
-    expect(page).to have_no_text(/content missing/i)
+      expect(page).to have_css(shown)
+      expect(page).to have_no_text(/content missing/i)
+    end
   end
 end

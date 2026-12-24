@@ -26,7 +26,7 @@ lt:
     flash_messages:
       refresh_lost: Nepavyko atnaujinti puslapio — matomi duomenys gali būti pasenę.
       submission_lost: Ryšys nutrūko — nežinoma, ar užklausa pasiekė serverį. Patikrinkite rezultatą ir, jei jo nėra, išsiųskite dar kartą.
-      submission_refused: Per daug užklausų per trumpą laiką — ši nepriimta. Palaukite kelias minutes ir išsiųskite dar kartą.
+      submission_refused: Iš čia atėjo per daug užklausų — ši nepriimta. Išsiųskite ją dar kartą vėliau.
     measurement:
       coverage: išmatuota %{measured} iš %{total}
       not_measured: Neišmatuota

@@ -236,16 +236,18 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
       expect(page).to have_css(row_of(missed))
     end
 
-    # У пожежу кожна тривога змушує перечитатись кожен екран контори, і разом вони впираються в ліміт запитів. На його
-    # відповідь Turbo перезавантажував вкладку, і замість списку стояв рядок JSON.
-    it "не міняє списку на відмову ліміту запитів" do
-      known = fire
-      open_live "/alerts"
-      edge_answers("GET", 429, "Content-Type" => "application/json")
-      signal
+    # У пожежу кожна тривога змушує перечитатись кожен екран контори, і разом вони впираються в ліміт запитів; бан адреси —
+    # та сама відмова з іншим статусом. На неї Turbo міняв список на чужу сторінку або на рядок JSON.
+    { 429 => "application/json", 403 => "text/html" }.each do |status, type|
+      it "не міняє списку на відмову ліміту запитів (#{status})" do
+        known = fire
+        open_live "/alerts"
+        edge_answers("GET", status, "Content-Type" => type, "Retry-After" => "1800")
+        signal
 
-      expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
-      expect(page).to have_css(row_of(known))
+        expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+        expect(page).to have_css(row_of(known))
+      end
     end
 
     # Дзеркало: про перехід людина просила сама, тож помилку бачить як помилку, а не старий список під плашкою.
@@ -272,10 +274,14 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
       expect(page.status_code).to eq(200)
     end
 
-    # Стан наказу приходить заглушкою, яку сторінка дотягує сама: невдалий дотяг лишав вічний пульс без жодного слова.
+    # Стан наказу приходить заглушкою, яку сторінка дотягує сама: невдалий дотяг лишав вічний пульс без жодного слова або
+    # англійське «Content missing». Наступного броадкасту в наказу, що скінчився, вже не буде.
     {
       "обірвався звʼязок"                   => ->(*) { edge_answers("GET", nil) },
-      "звʼязок обірвався посеред відповіді" => ->(path) { next_answer_in_pieces(path) { raise IOError } }
+      "звʼязок обірвався посеред відповіді" => ->(path) { next_answer_in_pieces(path) { raise IOError } },
+      "відмовив ліміт запитів"              => ->(*) { edge_answers("GET", 429, "Content-Type" => "application/json", "Retry-After" => "60") },
+      "проксі не дочекався сервера"         => ->(*) { edge_answers("GET", 502) },
+      "сесія дожила свого строку"           => ->(*) { page.driver.browser.cookies.clear }
     }.each do |reason, happens|
       it "каже й про комірку, що не довантажилась: #{reason}" do
         command = create(:actuator_command, actuator: create(:actuator, gateway: create(:gateway, cluster: cluster)))
@@ -286,6 +292,7 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
 
         # Комірок дві — у картці й у журналі, — а слово одне.
         expect(page).to have_css("#flash_assertive > div", text: /could not be refreshed/i, count: 1)
+        expect(page).to have_no_text(/content missing/i)
       end
     end
 

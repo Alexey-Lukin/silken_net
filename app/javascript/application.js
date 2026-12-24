@@ -26,8 +26,8 @@ function say(template) {
   document.getElementById("flash_assertive").append(notice)
 }
 
-// Формі відповів не застосунок, а край перед ним: проксі не дочекався сервера або ліміт запитів просить повторити
-// згодом (`Retry-After`). Сторінка там чужа — Turbo на неї міняє нашу або перезавантажує її, і введене зникає.
+// Відповів не застосунок, а край перед ним: проксі не дочекався сервера або ліміт запитів чи бан адреси просить
+// повторити згодом (`Retry-After`). Сторінка там чужа — Turbo на неї міняє нашу або перезавантажує її, і введене зникає.
 function edgeAnswer(response) {
   if (response?.statusCode > 500) return "submission_lost"
   if (response?.header("Retry-After")) return "submission_refused"
@@ -57,10 +57,10 @@ document.addEventListener("turbo:submit-end", async ({ detail: { error, fetchRes
 })
 
 // На дію у фреймі сервер буває відповідає сторінкою без нього — протухла сесія, застаріла форма, 500.
-// Turbo стирав вміст фрейма й писав «Content missing»; показуємо саму сторінку. Фрейм, що вантажиться
-// сам (`loading`), не чіпаємо: про нього ніхто не просив, і відкритої сторінки він забирати не сміє.
+// Turbo стирав вміст фрейма й писав «Content missing»; показуємо саму сторінку. А про фрейм, що вантажиться
+// сам (`loading`), ніхто не просив: відкритої сторінки він забирати не сміє, тож про нього лише кажемо.
 document.addEventListener("turbo:frame-missing", (event) => {
-  if (event.target.hasAttribute("loading")) return
+  if (event.target.hasAttribute("loading")) return refreshLost(event)
 
   event.preventDefault()
   event.detail.visit(event.detail.response)
@@ -129,9 +129,9 @@ function refreshLost(event) {
     const visit = Turbo.navigator.currentVisit
     if (!visit?.isPageRefresh) return
 
-    event.preventDefault()
     visit.fail() // без цього візит лишився б початим, і кожен наступний сигнал Turbo відкидав би
   }
+  event.preventDefault()
   behind = true
   if (!notice?.isConnected) say("refresh_lost")
 }
@@ -141,8 +141,8 @@ document.addEventListener("turbo:fetch-request-error", (event) => {
 })
 
 document.addEventListener("turbo:before-fetch-response", (event) => {
-  const { serverError, statusCode } = event.detail.fetchResponse
-  if (event.target === document.documentElement && (serverError || statusCode === 429)) refreshLost(event)
+  const { target, detail: { fetchResponse } } = event
+  if (target.matches("html, turbo-frame[loading]") && (fetchResponse.serverError || edgeAnswer(fetchResponse))) refreshLost(event)
 })
 
 // Обрив посеред тіла — те саме. А перехід, про який просили, кінчаємо так, як Turbo кінчає його на обриві до
