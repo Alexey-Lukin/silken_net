@@ -128,7 +128,8 @@ soldier: $(BINDIR)/test_soldier
 # вирок зі стиранням · запис біта · межа · застосування OTA · рятівник PVD · [SEC.21] слід канарки й
 # постріл 0x57 одразу за джитером із негайним записом залишку · [FW.1 · FW.2 (в)] ключі на старті: порядок (KEYB — після
 # KEYL, бо відступає на нього; MX_CRYP_Init — після всіх і на KEYB) і тіла завантажувачів, тобто котрий слот і що робить порожній
-# (сам читач — flash_keys.h, його судить тест) · [FW.23 · FW.27-B] кадр OTA веде у збирання (ota_assembly.h, судить тест),
+# (сам читач — flash_keys.h, його судить тест) · [FW.30] доба холодного старту — з календаря, синку і його віку, стан —
+# float32, як RTC · [FW.23 · FW.27-B] кадр OTA веде у збирання (ota_assembly.h, судить тест),
 # а APPLY — запис, приплив, скид саме в цьому порядку; зойк — між кінцем прийому й сном · [FW.2 I-HW] сторожа межі FC одразу
 # перед пакуванням обох CCM-кадрів, телеметрії й паніки (третій кадр приходить сюди разом зі своєю). Тож «#if 0», «if (0)» чи
 # перестановка всередині червоніють; вимкнений цілком блок разом із якорями — ні. Змінив такий рядок
@@ -172,6 +173,7 @@ soldier: $(BINDIR)/test_soldier
 	        need(1, "Radio.Standby();\nuint8_t req_payload[OTA_REQ_PACKET_SIZE] = {0};\nif (Soldier_Ota_Silent_Wakeup(tree_did, req_payload)) {\nuint8_t encrypted_req[OTA_REQ_PACKET_SIZE] = {0};\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)req_payload, 4,\n(uint32_t*)encrypted_req, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_req, OTA_REQ_PACKET_SIZE,\nLORA_PHY_PREAMBLE_SYMBOLS));\n}\n}\nphase5_kenosis:"); \
 	        need(1, "Load_AES_Key();\nLoad_Broadcast_Key();\n#if !FW2_CCM_ENABLED\nLoad_Lorenz_Seed();\n#endif\nLoad_Ota_Seal_Pubkey();\nLoad_Node_Role();\nMX_CRYP_Init();"); \
 	        need(1, "static void MX_CRYP_Init(void)\n{\nhcryp.Instance = AES;\n(void)Silken_Ecb128_Init(&hcryp, bcast_key);\n}"); \
+	        need(1, "static void Derive_Cold_Start_State(float *x0, float *y0, float *z0)\n{\nconst uint32_t epoch_day = Silken_Cold_Start_Epoch_Day(Wall_Seconds_Now(), soldier_unix_ts,\nHAL_GetTick() - soldier_unix_ts_local_tick);\ndouble dx = 0.0, dy = 0.0, dz = 0.0;\nSilken_Derive_Initial_State(lorenz_seed, epoch_day, &dx, &dy, &dz);\n*x0 = (float)dx;\n*y0 = (float)dy;\n*z0 = (float)dz;\n}"); \
 	        need(1, "static void Load_AES_Key(void)\n{\nif (!Flash_Key_Read((const uint32_t *)FLASH_KEY_ADDR, FLASH_KEY_MAGIC, aes_key, FLASH_KEY_WORDS)) Error_Handler();\n}"); \
 	        need(1, "static void Load_Broadcast_Key(void)\n{\nbcast_key_is_fallback = Flash_Key_Read_Or((const uint32_t *)FLASH_BCAST_KEY_ADDR, FLASH_BCAST_KEY_MAGIC, aes_key,\nbcast_key, FLASH_BCAST_KEY_WORDS);\n}"); \
 	        need(1, "static void Load_Lorenz_Seed(void)\n{\nlorenz_seed_valid = Flash_Key_Read_Bytes((const uint32_t *)FLASH_SEED_ADDR, FLASH_SEED_MAGIC,\nlorenz_seed, FLASH_SEED_WORDS);\n}"); \
@@ -751,7 +753,7 @@ $(BINDIR)/test_soldier_cmd_queue: test_soldier_cmd_queue.c ../queen/soldier_cmd_
 # libcrypto on host; firmware MCU side runs the same primitives via
 # pure-C silken_sha256.h (FW.30; no mbedTLS). Same standard primitives →
 # byte-identical (x0, y0, z0) for the same (K_seed, epoch_day) tuple.
-$(BINDIR)/test_seed_derivation: test_seed_derivation.c ../common/lorenz_seed.h ../common/silken_sha256.h
+$(BINDIR)/test_seed_derivation: test_seed_derivation.c ../common/lorenz_seed.h ../common/wall_time.h ../common/silken_sha256.h
 	$(CC) $(CFLAGS) $(OPENSSL_CFLAGS) -o $@ test_seed_derivation.c $(OPENSSL_LIBS) -lm
 
 # [FW.2] AES-128-CCM packet roundtrip — links libcrypto for the mock HAL.

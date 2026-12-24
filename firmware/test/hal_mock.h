@@ -283,27 +283,6 @@ static inline int HAL_CRYP_Decrypt(CRYP_HandleTypeDef *h, uint32_t *in, uint16_t
 }
 #endif /* !HAL_MOCK_SYM_ENABLED */
 
-/* ── [SEC.11 / FW.30] RTC Date/Time Mock for cold-start derivation ── */
-typedef struct { uint8_t Hours; uint8_t Minutes; uint8_t Seconds; } RTC_TimeTypeDef;
-typedef struct { uint8_t Date; uint8_t Month; uint8_t Year; /* years since 2000 */ } RTC_DateTypeDef;
-#define RTC_FORMAT_BIN 0
-
-/* Mock date: 2026-05-02 → Year=26, Month=5, Date=2 */
-static uint8_t _mock_rtc_year  = 26;
-static uint8_t _mock_rtc_month = 5;
-static uint8_t _mock_rtc_date  = 2;
-
-static inline int HAL_RTC_GetTime(RTC_HandleTypeDef *h, RTC_TimeTypeDef *t, int fmt) {
-    (void)h; (void)fmt;
-    t->Hours = 12; t->Minutes = 0; t->Seconds = 0;
-    return HAL_OK;
-}
-static inline int HAL_RTC_GetDate(RTC_HandleTypeDef *h, RTC_DateTypeDef *d, int fmt) {
-    (void)h; (void)fmt;
-    d->Year = _mock_rtc_year; d->Month = _mock_rtc_month; d->Date = _mock_rtc_date;
-    return HAL_OK;
-}
-
 /* ── [ARCH.42] ECB/CBC-мок ──────────────────────────────────────
  * Справжній AES через EVP, слова — за правилами блока «AES за RM0461» вище:
  * ключ і IV числами, дані за DATATYPE (sz — у 32-бітних словах, як у STM32 HAL).

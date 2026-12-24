@@ -277,11 +277,9 @@ static inline float uint32_to_float(uint32_t u) {
 #define BEACON_AUTH_FLAG          SILKEN_BEACON_AUTH_FLAG
 #define BEACON_TTL_MASK           0x7F
 
-// [FW.20-S1] Солдатські UTC-секунди як єдине джерело істини + локальний tick
-// останньої синхронізації для розрахунку дрейфу. Використовується
-// Derive_Cold_Start_State() для детермінованого epoch_day (точно як у
-// бекенді SilkenNet::SeedDerivation). Без синхронізованого значення
-// фолбек на застарілу RTC-date-апроксимацію.
+// [FW.20-S1] UTC останнього маяка в RAM + локальний tick тієї миті. Сам час несе календар
+// (Wall_Calendar_Set); звідси беруть «чи чули Королеву» і запасну добу холодного старту,
+// коли календар утратив UTC (Silken_Cold_Start_Epoch_Day).
 volatile uint32_t soldier_unix_ts            = 0;
 volatile uint32_t soldier_unix_ts_local_tick = 0;
 
@@ -3331,15 +3329,9 @@ static void Load_Node_Role(void)
 // parity проти OpenSSL доведено у test_seed_derivation.c. mbedTLS для FW.30
 // більше не потрібен (TODO закрито).
 //
-// epoch_day, пріоритетно:
-//   1. soldier_unix_ts — UTC від Queen-маяка (FW.20), drift-компенсований
-//      локальними тіками → збіг з backend-кандидатами today/yesterday (ARCH.41).
-//      Саме цей шлях обіцяв коментар біля soldier_unix_ts, але стара
-//      реалізація його ігнорувала.
-//   2. Фолбек до першого маяка: RTC-календар через days_from_civil (точна
-//      громадянська арифметика). RTC-default після VBAT-loss = 2000-01-01 →
-//      epoch_day 10957 — бекенд тримає його кандидатом
-//      FIRMWARE_RTC_DEFAULT_EPOCH_DAY у ARCH.41 time-sync recovery.
+// Котру добу брати — календаря, останнього синку чи RTC-default — вирішує
+// Silken_Cold_Start_Epoch_Day (lorenz_seed.h).
+
 // [FW.49 S1] Єдине джерело wall-секунд: free-running RTC-календар (LSE йде
 // у STOP2, на відміну від замороженого SysTick). До першого time-sync
 // календар біжить від RTC-default 2000-01-01 — дельтам (delta_t) цього
@@ -3420,26 +3412,8 @@ static void Wall_Calendar_Set(uint32_t unix_ts)
 #if !FW2_CCM_ENABLED  // [FW.66 S4] CCM-збірка Лоренца не рахує — знос ланцюга K_seed: S5
 static void Derive_Cold_Start_State(float *x0, float *y0, float *z0)
 {
-    uint64_t epoch_day;
-    uint32_t wall_now = Wall_Seconds_Now();
-
-    if (wall_now != 0u && (Silken_Wall_Is_Utc(wall_now) || soldier_unix_ts == 0u)) {
-        // Календар — головний timebase (sync пише його у Wall_Calendar_Set).
-        // Незсинхований 2000-default дає epoch_day 10957+ — рівно той
-        // кандидат, який бекенд тримає у Mitigation A (ARCH.41 recovery).
-        epoch_day = Silken_Epoch_Day_From_Unix(wall_now);
-    } else if (soldier_unix_ts != 0u) {
-        // Синк ліг, а календар відтоді втратив UTC (скид backup-домену без втрати SRAM) — legacy
-        // tick-екстраполяція (заморожена у STOP2 — відома вада; сервер
-        // тримає кандидатів, 03_04 Mitigation A).
-        uint32_t now_ts = soldier_unix_ts +
-            ((HAL_GetTick() - soldier_unix_ts_local_tick) / 1000u);
-        epoch_day = Silken_Epoch_Day_From_Unix(now_ts);
-    } else {
-        // Календар нечитабельний і синку не було: RTC-default кандидат —
-        // бекенд упізнає його серед epoch_day-кандидатів recovery.
-        epoch_day = 10957u; // 2000-01-01 (FIRMWARE_RTC_DEFAULT_EPOCH_DAY)
-    }
+    const uint32_t epoch_day = Silken_Cold_Start_Epoch_Day(Wall_Seconds_Now(), soldier_unix_ts,
+                                                           HAL_GetTick() - soldier_unix_ts_local_tick);
 
     double dx = 0.0, dy = 0.0, dz = 0.0;
     Silken_Derive_Initial_State(lorenz_seed, epoch_day, &dx, &dy, &dz);

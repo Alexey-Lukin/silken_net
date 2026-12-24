@@ -21,6 +21,7 @@
 #include "../common/mpu_regions.h" /* [SEC.21] MPU region-math (draft, pure-half) */
 #include "../common/device_event.h" /* [SEC.21] uplink 0x57 device-event пакувальник */
 #include "../common/flash_keys.h" /* слоти ключів Protected Flash і їхній читач — ті самі, що в обох main.c */
+#include "../common/lorenz_seed.h" /* [FW.30] доба й деривація холодного старту; parity з OpenSSL — test_seed_derivation.c */
 #include "../soldier/ota_assembly.h" /* збирання OTA разом зі станом — той самий код, що в main.c */
 
 /* ════════════════════════════════════════════════════════════════════
@@ -30,9 +31,6 @@
 #define MESH_DID_CACHE_SIZE        3  /* [FW.21] 3 slots; DR8/DR9/DR11 mesh, DR10/DR12 EMA */
 #define PANIC_FLAG_BIT             0x80  /* [FW.29] Bit 7 of StatusByte: panic flag */
 
-/* [SEC.11 / FW.30] K_seed (same as in soldier/main.c) */
-static uint8_t lorenz_seed[32] = {0};
-
 /* Lorenz state persistence */
 #define LORENZ_STATE_MAGIC 0x4C5A5354UL  /* "LZST" */
 static RTC_HandleTypeDef hrtc;
@@ -40,44 +38,6 @@ static RTC_HandleTypeDef hrtc;
 /* ════════════════════════════════════════════════════════════════════
  * EXTRACTED PURE-LOGIC FUNCTIONS
  * ════════════════════════════════════════════════════════════════════ */
-
-/* ---------- [SEC.11 / FW.30] Derive Cold-Start Lorenz State ----------
- * [FW.30] Knuth-плейсхолдер замінено shared-header контрактом
- * (HMAC-SHA256 + signed-unit-float + civil days) — той самий код, що й у
- * production main.c. Parity vs OpenSSL — у test_seed_derivation.c. */
-#include "../common/lorenz_seed.h"
-
-/* [FW.20] Дзеркала RAM-глобалів main.c: UTC від Queen-маяка + tick синхронізації. */
-static volatile uint32_t soldier_unix_ts            = 0;
-static volatile uint32_t soldier_unix_ts_local_tick = 0;
-
-static void Derive_Cold_Start_State(float *x0, float *y0, float *z0)
-{
-    uint64_t epoch_day;
-
-    if (soldier_unix_ts != 0u) {
-        uint32_t now_ts = soldier_unix_ts +
-            ((HAL_GetTick() - soldier_unix_ts_local_tick) / 1000u);
-        epoch_day = Silken_Epoch_Day_From_Unix(now_ts);
-    } else {
-        RTC_TimeTypeDef sTime = {0};
-        RTC_DateTypeDef sDate = {0};
-        HAL_RTC_GetTime(&hrtc, &sTime, RTC_FORMAT_BIN);
-        HAL_RTC_GetDate(&hrtc, &sDate, RTC_FORMAT_BIN);
-
-        int32_t days = Silken_Days_From_Civil((int32_t)sDate.Year + 2000,
-                                              (uint32_t)sDate.Month,
-                                              (uint32_t)sDate.Date);
-        epoch_day = (days > 0) ? (uint64_t)days : 0u;
-    }
-
-    double dx = 0.0, dy = 0.0, dz = 0.0;
-    Silken_Derive_Initial_State(lorenz_seed, epoch_day, &dx, &dy, &dz);
-
-    *x0 = (float)dx;
-    *y0 = (float)dy;
-    *z0 = (float)dz;
-}
 
 /* ---------- Payload packing (Phase 2) ---------- */
 static void Pack_Soldier_Payload(
@@ -1646,62 +1606,6 @@ TEST(test_load_seed_empty_slot_leaves_the_seed_alone) {
  * [SEC.11 / FW.30] COLD-START DERIVATION TESTS
  * ════════════════════════════════════════════════════════════════════ */
 
-TEST(test_cold_start_state_in_unit_band) {
-    /* With a valid seed, cold-start produces (x,y,z) ∈ [-1, +1] */
-    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_124(FLASH_SEED_ADDR), FLASH_SEED_MAGIC, lorenz_seed, FLASH_SEED_WORDS), 1);
-
-    float x0 = 0.0f, y0 = 0.0f, z0 = 0.0f;
-    Derive_Cold_Start_State(&x0, &y0, &z0);
-
-    ASSERT_TRUE(x0 >= -1.0f && x0 <= 1.0f);
-    ASSERT_TRUE(y0 >= -1.0f && y0 <= 1.0f);
-    ASSERT_TRUE(z0 >= -1.0f && z0 <= 1.0f);
-}
-
-TEST(test_cold_start_state_deterministic) {
-    /* Same seed + same date → identical output */
-    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_124(FLASH_SEED_ADDR), FLASH_SEED_MAGIC, lorenz_seed, FLASH_SEED_WORDS), 1);
-
-    float x1, y1, z1, x2, y2, z2;
-    Derive_Cold_Start_State(&x1, &y1, &z1);
-    Derive_Cold_Start_State(&x2, &y2, &z2);
-
-    ASSERT_TRUE(x1 == x2 && y1 == y2 && z1 == z2);
-}
-
-TEST(test_cold_start_state_changes_with_date) {
-    /* Different dates → different coordinates */
-    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_124(FLASH_SEED_ADDR), FLASH_SEED_MAGIC, lorenz_seed, FLASH_SEED_WORDS), 1);
-
-    _mock_rtc_date = 2;  /* May 2 */
-    _mock_rtc_month = 5;
-    float x1, y1, z1;
-    Derive_Cold_Start_State(&x1, &y1, &z1);
-
-    _mock_rtc_date = 15;  /* May 15 — 13 days difference */
-    float x2, y2, z2;
-    Derive_Cold_Start_State(&x2, &y2, &z2);
-
-    /* Reset to default */
-    _mock_rtc_date = 2;
-    _mock_rtc_month = 5;
-
-    ASSERT_TRUE(x1 != x2 || y1 != y2 || z1 != z2);
-}
-
-TEST(test_cold_start_state_changes_with_seed) {
-    /* Different seeds → different coordinates */
-    float x1, y1, z1, x2, y2, z2;
-
-    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_124(FLASH_SEED_ADDR), FLASH_SEED_MAGIC, lorenz_seed, FLASH_SEED_WORDS), 1);
-    Derive_Cold_Start_State(&x1, &y1, &z1);
-
-    lorenz_seed[0] ^= 0xFF;
-    Derive_Cold_Start_State(&x2, &y2, &z2);
-
-    ASSERT_TRUE(x1 != x2 || y1 != y2 || z1 != z2);
-}
-
 /* [FW.30] Civil-days KAT: точна громадянська арифметика
  * (з високосними) замість старого approx_days (Y*365+M*30). RTC-default
  * 2000-01-01 → 10957 = бекендів FIRMWARE_RTC_DEFAULT_EPOCH_DAY (ARCH.41). */
@@ -1719,31 +1623,26 @@ TEST(test_epoch_day_from_unix_boundaries) {
     ASSERT_EQ(Silken_Epoch_Day_From_Unix(946771200u), 10958u);  /* Північ наступного дня */
 }
 
-/* [FW.20 × FW.30] Beacon-пріоритет: коли Солдат чув Королеву, epoch_day
- * походить з UTC (точний збіг з backend-кандидатами today/yesterday), а не
- * з RTC-календаря. Старий код обіцяв це коментарем, але ігнорував unix_ts. */
-TEST(test_cold_start_prefers_beacon_unix_ts_over_rtc) {
-    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_124(FLASH_SEED_ADDR), FLASH_SEED_MAGIC, lorenz_seed, FLASH_SEED_WORDS), 1);
+/* [FW.20 × FW.30 × FW.49] Котру добу бере холодний старт. Сама деривація з неї — test_seed_derivation.c
+ * (межі, ротація за добою, parity з OpenSSL); що main.c дає сюди саме календар, синк і вік синку — пін
+ * цілі soldier. */
+TEST(test_cold_start_day_comes_from_the_calendar_first) {
+    const uint32_t sync = 20610u * 86400u;                        /* маяк опівночі 2026-06-06 */
+    /* Календар несе UTC і йде крізь сон, а тік у сні стоїть: по чотирьох добах сну правий календар. */
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(sync + 4u * 86400u, sync, 0u), 20614u);
+    /* Маяка ще не чули — лік від 2000-01-01, кандидат бекенду 10957 і далі. */
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(946684800u + 100u, 0u, 0u), 10957u);
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(946684800u + 3u * 86400u, 0u, 5000u), 10960u);
+}
 
-    /* RTC-фолбек (unix_ts = 0): мок-дата 2026-05-02 */
-    soldier_unix_ts = 0;
-    float xr, yr, zr;
-    Derive_Cold_Start_State(&xr, &yr, &zr);
-
-    /* Beacon-шлях: UTC-секунди (epoch_day 20610) — інша епоха ніж RTC-fallback */
-    soldier_unix_ts            = 1780747200u;
-    soldier_unix_ts_local_tick = 0;
-    float xb, yb, zb;
-    Derive_Cold_Start_State(&xb, &yb, &zb);
-
-    ASSERT_TRUE(xb != xr || yb != yr || zb != zr);
-
-    /* Beacon-шлях має дорівнювати прямій деривації з epoch_day = ts/86400 */
-    double dx, dy, dz;
-    Silken_Derive_Initial_State(lorenz_seed, 1780747200u / 86400u, &dx, &dy, &dz);
-    ASSERT_TRUE(xb == (float)dx && yb == (float)dy && zb == (float)dz);
-
-    soldier_unix_ts = 0;  /* Не отруюємо наступні тести */
+TEST(test_cold_start_day_falls_back_to_the_last_sync) {
+    const uint32_t sync = 20610u * 86400u;                        /* північ 2026-06-06 */
+    /* Календар утратив UTC (скид backup-домену), а синк у RAM живий: доба синку плюс його вік. */
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(946684800u + 100u, sync, 0u), 20610u);
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(946684800u + 100u, sync, 86399999u), 20610u);
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(946684800u + 100u, sync, 86400000u), 20611u);
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(0u, sync, 0u), 20610u);  /* календаря не прочитано */
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(0u, 0u, 0u), 10957u);    /* нічого не знаємо — RTC-default */
 }
 
 TEST(test_lorenz_c_mirror_stays_finite) {
@@ -5097,13 +4996,10 @@ int main(void)
     RUN(test_load_seed_empty_slot_leaves_the_seed_alone);
 
     printf("\n  Cold-Start Lorenz Derivation (SEC.11 / FW.30):\n");
-    RUN(test_cold_start_state_in_unit_band);
-    RUN(test_cold_start_state_deterministic);
-    RUN(test_cold_start_state_changes_with_date);
-    RUN(test_cold_start_state_changes_with_seed);
     RUN(test_days_from_civil_known_dates);
     RUN(test_epoch_day_from_unix_boundaries);
-    RUN(test_cold_start_prefers_beacon_unix_ts_over_rtc);
+    RUN(test_cold_start_day_comes_from_the_calendar_first);
+    RUN(test_cold_start_day_falls_back_to_the_last_sync);
 
     printf("\n  C-Bridge 7-Arg Signature (FW.30):\n");
     RUN(test_lorenz_c_mirror_stays_finite);
