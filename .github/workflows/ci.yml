@@ -262,8 +262,15 @@ jobs:
   firmware_test:
     needs: changes
     if: ${{ needs.changes.outputs.firmware == 'true' || needs.changes.outputs.ci == 'true' }}
+    # Три смуги паралельно: кожна перебудовує ту саму сюїту по-своєму. Послідовно вони перейшли
+    # спільні 5 хв, і 2026-12-25 прогін скасувало на смузі покриття без жодного впалого тесту.
+    # Смуга впреться у стелю — ділити її, а не знімати тест.
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [host, asan, coverage]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
 
     steps:
       - name: Harden runner (egress audit)
@@ -275,7 +282,7 @@ jobs:
 
       - name: Init host-test submodules (monocypher + LoRaWAN MAC + radio.h)
         # Вибірково — CMSIS/mruby цьому job не потрібні (вони живуть у
-        # firmware_arm_build з recursive checkout); тримаємо 5-хв бюджет.
+        # firmware_arm_build з recursive checkout).
         # stm32-mw-lorawan + subghz-phy — для helium_mac_smoke (ARCH.34):
         # справжній MAC-стек лінкується host'ом проти Semtech radio.h.
         run: git submodule update --init firmware/extern/monocypher firmware/extern/stm32-mw-lorawan firmware/extern/subghz-phy
@@ -283,21 +290,33 @@ jobs:
         run: echo "setup complete — every step below carries the verdict (OPS.47)"
 
       - name: '[FW.25] Log-mel tables match the contract (stdlib, no conda)'
+        if: ${{ matrix.lane == 'host' }}
         # Drift gate: the committed firmware/common/logmel_*.h must equal a fresh
         # regen from the contract (docs/03_03 §3.4). Pure-stdlib — no conda here;
         # the heavy librosa≡stdlib parity runs in ml_smoke.yml.
         run: python3 tools/ml/scripts/check_firmware_tables.py
 
       - name: '[FW.46] Bytecode mirror stamps match their contract sources (stdlib)'
+        if: ${{ matrix.lane == 'host' }}
         # Light drift gate: sha256(sources) == the stamp inside each committed
         # *_bytecode.h (ECB lorenz_ · CCM ccm_, FW.66 S4). No mruby build — the deep mrbc regen-diff
         # runs in the firmware_arm_build job. docs/03_01 §12.4.
         run: python3 tools/firmware/check_bytecode.py
 
       - name: Run firmware host-based tests
+        if: ${{ matrix.lane == 'host' }}
         run: make -C firmware/test
 
+      - name: '[FW.26] Static RAM budget gate (host build placeholder)'
+        # Host gcc build size як placeholder gate доки arm-none-eabi
+        # cross-compile pipeline не активний. Той самий 50 KB threshold;
+        # ловить регресії розмірів у статичних буферах ще до lab build.
+        # Лише у смузі host: інструментовані бінарники сусідніх смуг роздувають .bss.
+        if: ${{ matrix.lane == 'host' }}
+        run: make -C firmware/test size-check
+
       - name: '[TEST.5] Firmware host ASan+UBSan memory-safety lane'
+        if: ${{ matrix.lane == 'asan' }}
         # Динамічна пара до статичного cppcheck (firmware_lint): уся host-сюїта
         # перебудовується й проганяється під AddressSanitizer + UBSanitizer
         # (heap/stack/global overflow, UAF/UAR, double-free, signed-overflow,
@@ -307,17 +326,10 @@ jobs:
         # ідіом, що й coverage-lane.
         run: make -C firmware/test asan
 
-      - name: '[FW.26] Static RAM budget gate (host build placeholder)'
-        # Host gcc build size як placeholder gate доки arm-none-eabi
-        # cross-compile pipeline не активний. Той самий 50 KB threshold;
-        # ловить регресії розмірів у статичних буферах ще до lab build.
-        run: make -C firmware/test size-check
-
       - name: '[TEST.1] Firmware host coverage lane (visibility, non-gating)'
+        if: ${{ matrix.lane == 'coverage' }}
         # gcov-звіт по owned common/queen модулях — видимість дір, БЕЗ порога:
-        # host-лейн міряє дзеркала логіки, не main.c (04_06 §B.1.1). ОСТАННІМ
-        # кроком: лишає інструментовані -O0 бінарники (coverage-лічильники
-        # роздули б .bss → хибний фейл size-check'а, якби йшов перед ним).
+        # host-лейн міряє дзеркала логіки, не main.c (04_06 §B.1.1).
         run: make -C firmware/test coverage
 
   firmware_arm_build:
