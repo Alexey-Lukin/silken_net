@@ -7,10 +7,17 @@
  *   2. Доставка/дроп — consumed-біт (1→0, без erase) → durable, mount
  *      ніколи не воскрешає вже-підтверджене.
  *   3. Сирітський слот (power-cut між даними і used-бітом) НЕ перезаписується
- *      (NOR AND-ить байти) — Append tombstone'ить його (used+consumed), а
+ *      (NOR AND-ить байти) — Append tombstone'ить його (consumed, ПОТІМ used:
+ *      обрив між ними лишає слот невидимим, і наступний Append повторить), а
  *      прогулянки Read_Tail/Consume ходять по бітмапах і перестрибують.
  *   4. Erase сектора — тільки на вході head'а у нього; до того старі дані
  *      лежать неторкані (запас ретенції, не корупція).
+ *   5. Сектор дійсний лише з магією: вона гасне ДО стирання й лягає ПІСЛЯ seq.
+ *      Інакше обрив посеред стирання чи заголовка лишив би під нею чуже: сектор із
+ *      завеликим seq ставав би головою, і найновіші записи йшли б під стирання як
+ *      найстаріші, а напівстертий consumed-бітмап воскрешав би списане. Модель — як у
+ *      журналі логера: обірване стирання лишає сектор у будь-якому стані; що лишає
+ *      W25Q32, скаже стенд.
  */
 #include "flash_ring.h"
 
@@ -202,7 +209,10 @@ int FlashRing_Append(FlashRing *r, const uint8_t rec[FLASH_RING_RECORD_SIZE])
 
         if (r->head_slot == 0u) {
             /* Свіжий сектор: erase + заголовок нової генерації —
-             * слоти цілинні за побудовою. */
+             * слоти цілинні за побудовою. Магія — перша й остання (інваріант 5). */
+            const uint32_t base = sector_base(r, r->head_sector) + FLASH_RING_HDR_OFF;
+            static const uint8_t dead[2] = { 0u, 0u };
+            if (!r->ops->program(r->io, base, dead, sizeof(dead))) return 0;
             if (!r->ops->erase_sector(r->io, r->head_sector)) return 0;
             uint32_t seq = r->head_seq + 1u;
             uint8_t hdr[FLASH_RING_HDR_SIZE] = {
@@ -212,8 +222,8 @@ int FlashRing_Append(FlashRing *r, const uint8_t rec[FLASH_RING_RECORD_SIZE])
                 (uint8_t)(seq & 0xFFu), (uint8_t)(seq >> 8),
                 (uint8_t)(seq >> 16),   (uint8_t)(seq >> 24)
             };
-            if (!r->ops->program(r->io, sector_base(r, r->head_sector), hdr,
-                                 sizeof(hdr)))
+            if (!r->ops->program(r->io, base + 4u, &hdr[4], 4u) ||
+                !r->ops->program(r->io, base, hdr, 4u))
                 return 0;
             r->head_seq = seq;
             /* tail порожнього ring'а слідує за head'ом у новий сектор. */
@@ -235,10 +245,11 @@ int FlashRing_Append(FlashRing *r, const uint8_t rec[FLASH_RING_RECORD_SIZE])
         }
         if (virgin) break;
 
-        /* Сирота: жертвуємо слотом durable. */
-        if (!program_bit(r, r->head_sector, FLASH_RING_USED_OFF, r->head_slot))
-            return 0;
+        /* Сирота: жертвуємо слотом durable. used раніше за consumed зробив би
+         * порвані байти недоставленим записом (інваріант 3). */
         if (!program_bit(r, r->head_sector, FLASH_RING_CONS_OFF, r->head_slot))
+            return 0;
+        if (!program_bit(r, r->head_sector, FLASH_RING_USED_OFF, r->head_slot))
             return 0;
         r->head_slot++;
     }

@@ -100,7 +100,10 @@ the guard that enforces it.
   contract (FW.23, since 2026-10-06; the earlier symmetric K_ota HMAC key sat on every node).
   Canon [`03_05 §3.1`](03_05_Hardware_Symmetric_Crypto_and_Security.md), [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning.md).
 - **Replay protection** — CCM Frame Counter + a backend sliding replay window per (DID, key epoch) in Postgres with no expiry (SEC.40, since 2026-10-05; before that a 25 h cache window); for the interim panic path,
-  a monotonic panic counter + an atomic Postgres unique-insert nonce (SEC.10 · SEC.39). Canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md),
+  a monotonic panic counter + an atomic Postgres unique-insert nonce (SEC.10 · SEC.39). Honest residual: the window
+  rejects a frame it has already accepted or one older than itself; a recording of a genuine frame that never reached
+  the server (wiped in the Queen's cache, lost in an uplink outage) is admitted as backlog, with no alert, so an old
+  reading can pass for the current one ([`03_02 §2`](03_02_Queen_Gateway_Firmware.md)). Canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md),
   [`05_02`](05_02_Proof_of_Growth_Pipeline.md).
 - **Sanity bounds + DCI** — `TelemetryUnpackerService#valid_sensor_data?` rejects out-of-range ADC/temp;
   on the ECB path `check_z_divergence!` counts a device whose categorical status disagrees with the

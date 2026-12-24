@@ -46,7 +46,10 @@ static int tests_failed = 0;
 typedef struct {
     uint8_t mem[MOCK_SECTORS * FLASH_RING_SECTOR_SIZE];
     int     fail_program_after; /* -1 = вимкнено; 0 = наступний гине */
+    uint32_t torn_bytes;        /* скільки байтів програми, що гине, встигло лягти */
     int     fail_erase_after;
+    uint32_t torn_erase_off;    /* стирання, що гине, встигло підняти в 0xFF лише */
+    uint32_t torn_erase_len;    /* ці байти сектора, решта лишилась старою */
 } MockFlash;
 
 static int mock_read(void *io, uint32_t addr, uint8_t *buf, uint32_t len)
@@ -59,16 +62,21 @@ static int mock_read(void *io, uint32_t addr, uint8_t *buf, uint32_t len)
 static int mock_program(void *io, uint32_t addr, const uint8_t *buf, uint32_t len)
 {
     MockFlash *m = (MockFlash *)io;
-    if (m->fail_program_after == 0) return 0; /* power-cut: нічого не лягло */
+    int cut = (m->fail_program_after == 0);
+    if (cut && len > m->torn_bytes) len = m->torn_bytes;
     if (m->fail_program_after > 0) m->fail_program_after--;
     for (uint32_t i = 0; i < len; i++) m->mem[addr + i] &= buf[i]; /* NOR 1→0 */
-    return 1;
+    return !cut;
 }
 
 static int mock_erase(void *io, uint16_t sector)
 {
     MockFlash *m = (MockFlash *)io;
-    if (m->fail_erase_after == 0) return 0;
+    if (m->fail_erase_after == 0) {
+        memset(m->mem + (uint32_t)sector * FLASH_RING_SECTOR_SIZE + m->torn_erase_off, 0xFF,
+               m->torn_erase_len);
+        return 0;
+    }
     if (m->fail_erase_after > 0) m->fail_erase_after--;
     memset(m->mem + (uint32_t)sector * FLASH_RING_SECTOR_SIZE, 0xFF,
            FLASH_RING_SECTOR_SIZE);
@@ -81,7 +89,10 @@ static void mock_init(MockFlash *m)
 {
     memset(m->mem, 0xFF, sizeof(m->mem)); /* цілинний/стертий флеш */
     m->fail_program_after = -1;
+    m->torn_bytes         = 0;
     m->fail_erase_after   = -1;
+    m->torn_erase_off     = 0;
+    m->torn_erase_len     = 0;
 }
 
 /* Детермінований 21-байтний запис: усі байти = f(seed). */
@@ -292,6 +303,47 @@ TEST(test_powercut_before_used_bit_hides_slot) {
     ASSERT_REC(&r2, 1, 3);
 }
 
+TEST(test_second_cut_inside_tombstone_keeps_torn_slot_hidden) {
+    /* Перший обрив лишає дані без used-біта, другий — надгробок на півдорозі. Порваний слот
+     * мусить лишитись невидимим: у ECB-ері запис нічим не захищений, і недописані байти
+     * (0xFF у статусі — біт паніки) поїхали б на сервер телеметрією справжнього дерева. */
+    MockFlash m; mock_init(&m);
+    FlashRing r;
+    ASSERT_TRUE(FlashRing_Mount(&r, &mock_ops, &m, MOCK_SECTORS));
+    uint8_t rec[FLASH_RING_RECORD_SIZE];
+    make_rec(rec, 1);
+    ASSERT_TRUE(FlashRing_Append(&r, rec));
+    m.fail_program_after = 1;                 /* дані лягли, used-біт — ні */
+    make_rec(rec, 2);
+    ASSERT_FALSE(FlashRing_Append(&r, rec));
+    m.fail_program_after = -1;
+
+    ASSERT_TRUE(FlashRing_Mount(&r, &mock_ops, &m, MOCK_SECTORS));
+    m.fail_program_after = 1;                 /* ліг лише перший біт надгробка */
+    make_rec(rec, 3);
+    ASSERT_FALSE(FlashRing_Append(&r, rec));
+    m.fail_program_after = -1;
+
+    ASSERT_TRUE(FlashRing_Mount(&r, &mock_ops, &m, MOCK_SECTORS));
+    ASSERT_EQ(FlashRing_Count(&r), 1);
+    ASSERT_TRUE(FlashRing_Append(&r, rec));   /* надгробок дописано, запис — у наступному слоті */
+    ASSERT_EQ(FlashRing_Count(&r), 2);
+    ASSERT_REC(&r, 0, 1);
+    ASSERT_REC(&r, 1, 3);
+
+    /* Голова після старту — перший слот без used-біта. Надгробок без нього лишив би її на
+     * порваному слоті: прийнятий запис за ним не читався б, а наступний Append гасив би його
+     * як сироту. */
+    ASSERT_TRUE(FlashRing_Mount(&r, &mock_ops, &m, MOCK_SECTORS));
+    ASSERT_REC(&r, 1, 3);
+    make_rec(rec, 4);
+    ASSERT_TRUE(FlashRing_Append(&r, rec));
+    ASSERT_EQ(FlashRing_Count(&r), 3);
+    ASSERT_REC(&r, 0, 1);
+    ASSERT_REC(&r, 1, 3);
+    ASSERT_REC(&r, 2, 4);
+}
+
 TEST(test_erase_fail_refuses_append_state_intact) {
     MockFlash m; mock_init(&m);
     FlashRing r;
@@ -346,6 +398,79 @@ TEST(test_powercut_on_new_sector_header_refuses) {
     ASSERT_REC(&r, 0, 1);
 }
 
+TEST(test_cut_inside_sector_header_never_crowns_it) {
+    /* Обрив на кожному байті кожної програми, що відкриває новий сектор. Дійсним
+     * сектор робить магія: лягла раніше за номер — і він стає головою з недописаним номером,
+     * наступний запис дає йому номер 0, а після старту найновіші записи йдуть під стирання
+     * як найстаріші. */
+    for (int op = 0; op < 3; op++) {   /* гасіння старої магії · номер · магія */
+        for (uint32_t torn = 0; torn < FLASH_RING_HDR_SIZE; torn++) {
+            MockFlash m; mock_init(&m);
+            FlashRing r;
+            ASSERT_TRUE(FlashRing_Mount(&r, &mock_ops, &m, MOCK_SECTORS));
+            uint8_t rec[FLASH_RING_RECORD_SIZE];
+            for (uint16_t i = 0; i < FLASH_RING_SLOTS_PER_SECTOR; i++) {
+                make_rec(rec, (uint8_t)i);
+                ASSERT_TRUE(FlashRing_Append(&r, rec));
+            }
+            m.fail_program_after = op;
+            m.torn_bytes = torn;
+            make_rec(rec, 0xC0);
+            ASSERT_FALSE(FlashRing_Append(&r, rec));
+            m.fail_program_after = -1;
+
+            for (uint8_t k = 1; k <= 2; k++) {   /* два старти, на кожному — прийнятий запис */
+                ASSERT_TRUE(FlashRing_Mount(&r, &mock_ops, &m, MOCK_SECTORS));
+                make_rec(rec, (uint8_t)(0xC0u + k));
+                ASSERT_TRUE(FlashRing_Append(&r, rec));
+            }
+            ASSERT_TRUE(FlashRing_Mount(&r, &mock_ops, &m, MOCK_SECTORS));
+            ASSERT_EQ(FlashRing_Count(&r), FLASH_RING_SLOTS_PER_SECTOR + 2u);
+            ASSERT_REC(&r, 0, 0);
+            ASSERT_REC(&r, FLASH_RING_SLOTS_PER_SECTOR, 0xC1);
+            ASSERT_REC(&r, FLASH_RING_SLOTS_PER_SECTOR + 1u, 0xC2);
+        }
+    }
+}
+
+TEST(test_cut_inside_erase_never_revives_sector) {
+    /* Обірване стирання лишає сектор у будь-якому стані (та сама модель, що в журналі логера).
+     * Під живою магією повернуті одиниці в consumed-бітмапі воскрешають списане, а в номері —
+     * роблять найстаріший сектор головою, і наступний запис стирає справжню історію. */
+    static const uint32_t raised[][2] = {
+        { FLASH_RING_CONS_OFF, FLASH_RING_BMP_BYTES },
+        { 4u, 4u } /* seq */
+    };
+    const uint32_t cap  = (uint32_t)MOCK_SECTORS * FLASH_RING_SLOTS_PER_SECTOR;
+    const uint32_t left = cap - FLASH_RING_SLOTS_PER_SECTOR;
+    for (unsigned t = 0; t < sizeof(raised) / sizeof(raised[0]); t++) {
+        MockFlash m; mock_init(&m);
+        FlashRing r;
+        ASSERT_TRUE(FlashRing_Mount(&r, &mock_ops, &m, MOCK_SECTORS));
+        uint8_t rec[FLASH_RING_RECORD_SIZE];
+        for (uint32_t i = 0; i < cap; i++) {
+            make_rec(rec, (uint8_t)(i & 0xFFu));
+            ASSERT_TRUE(FlashRing_Append(&r, rec));
+        }
+        /* Повний ring: найстаріший сектор списано, і живлення зникає в його стиранні. */
+        m.fail_erase_after = 0;
+        m.torn_erase_off   = raised[t][0];
+        m.torn_erase_len   = raised[t][1];
+        make_rec(rec, 0xE0);
+        ASSERT_FALSE(FlashRing_Append(&r, rec));
+        m.fail_erase_after = -1;
+
+        ASSERT_TRUE(FlashRing_Mount(&r, &mock_ops, &m, MOCK_SECTORS));
+        ASSERT_EQ(FlashRing_Count(&r), left);
+        make_rec(rec, 0xE1);
+        ASSERT_TRUE(FlashRing_Append(&r, rec));
+        ASSERT_TRUE(FlashRing_Mount(&r, &mock_ops, &m, MOCK_SECTORS));
+        ASSERT_EQ(FlashRing_Count(&r), left + 1u);
+        ASSERT_REC(&r, 0, (uint8_t)(FLASH_RING_SLOTS_PER_SECTOR & 0xFFu));
+        ASSERT_REC(&r, left, 0xE1);
+    }
+}
+
 TEST(test_powercut_on_data_write_refuses) {
     /* Посеред сектора (head_slot>0): probe-цілинність ок, але program самих
      * ДАНИХ гине → Append відмовляє ще ДО used-біта (інваріант порядку 1):
@@ -388,9 +513,12 @@ int main(void)
 
     printf("\n— Power-cut —\n");
     RUN(test_powercut_before_used_bit_hides_slot);
+    RUN(test_second_cut_inside_tombstone_keeps_torn_slot_hidden);
     RUN(test_erase_fail_refuses_append_state_intact);
     RUN(test_powercut_mid_consume_redelivers_not_loses);
     RUN(test_powercut_on_new_sector_header_refuses);
+    RUN(test_cut_inside_sector_header_never_crowns_it);
+    RUN(test_cut_inside_erase_never_revives_sector);
     RUN(test_powercut_on_data_write_refuses);
 
     printf("\n════════════════════════════════════════════════════════════════════\n");

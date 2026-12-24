@@ -366,7 +366,8 @@ uint8_t cache_count = 0;
 // 🟡 СТАТУС: ВИМКНЕНО (ARCH35_RING_ENABLED 0) — W25Q32 ще не в Queen BOM
 // (02_05 §2.1 row 16 «Заплановано») і SPI-периферія не розведена; фліп =
 // board-freeze (.ioc: MX_SPI1_Init + CS-пін) + bench; збірка при фліпі:
-// + ../common/flash_ring.c (як test_flash_ring). Драйвер слотує
+// + ../common/flash_ring.c (як test_flash_ring). ⛔ У поле — лише разом із CCM: бэклог їде
+// після живих кадрів, а порядок серверові дає тільки FC (02_05 §2.1). Драйвер слотує
 // 21-байтний wire-запис батча БІТОВО як Flush_Cache_To_Rails — спіл/дрейн
 // не перекодовують. Семантика at-least-once: power-cut може повторити
 // доставку (бекенд толерує дубль), але не губить.
@@ -1954,6 +1955,7 @@ uint8_t Flush_Cache_To_Rails(void)
         // send_success — power-cut дає дубль, не втрату); (2) drain-refill:
         // тягнемо найстаріші недоставлені у звільнені слоти CIFO — наступний
         // flush повезе їх існуючою машинерією (FW.51-семантика збережена).
+        // Слоти — за зростанням, як записи: на цьому стоїть вибір жертви (Cifo_Pick_Victim).
         if (queen_ring_mounted) {
             if (ring_inflight > 0u) {
                 (void)FlashRing_Consume(&queen_ring, ring_inflight);
