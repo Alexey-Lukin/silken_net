@@ -127,7 +127,9 @@ MODEL.
     a rival definition — the datasheet prints none, the two answers of the case name two bases (the nominal
     sensitivity, then the total drift), and the residual TI's reading leaves is far below the sensor's own noise — so a
     consumer takes the adverse one until the bench measures the residual. The offset's «from 25 °C» (k = 1) cells are a
-    control since that answer: TI's line does not pass through 25 °C; the counts name them apart.
+    control since that answer: TI's line does not pass through 25 °C; the counts name them apart. «Holds» here and in (2i) is
+    the drift rule's word alone; TI's reading lets a cell go on holding where the field is nearly gone, so beside its limits
+    stands one read's noise there and what averaging it to `NOISE_TARGET_UM` costs (since 2026-12-24).
 (2f) SCREEN ROWS (2026-11-17). `SCREEN_ROWS` — sensors whose primary gives the two drift bounds but whose read rows are
     settings-dependent (Melexis MLX90395, Allegro ALS31313) — are judged by the same sum rule, offset and mismatch, on
     every family, corner and gap, without levers or a read; each total is derived from the datasheet's own columns by
@@ -181,7 +183,8 @@ MODEL.
     hour). (2d) · (2e) keep the farther-element convention for the range; (2i) alone folds the split in. It answers
     which blocks the session can use and at what gap; the product's gap is not named (00_07 DOC-T.131, «Б2 — подання»).
     For a grade that holds the realistic gap it prints what the main line LEAVES of the frames there, and the drift of the
-    phase between the two channels that spends it — the member the sum rule does not have.
+    phase between the two channels that spends it — the member the sum rule does not have; and one read's noise at each
+    window's top and at the realistic gap, on the weakest block in the hottest hour.
 (2j) THE VERDICTS ON THE SECOND READINGS THE TREE HOLDS (2026-12-24), two axes, every combination.
     THE FORM OF THE FIELD. The tables of (2) and the verdicts (2c)–(2h) write the field at ½·B_r, a sinusoidal magnetisation; alternating blocks magnetised through their thickness give (2/π)·B_r, 27 % more,
     and (2i) judges its blocks on both. The session's blocks sit on the second (control 16); what
@@ -305,7 +308,8 @@ WHAT IT CANNOT SEE.
       it either: IEC 60404-8-1:2023 §5.2, ≥ 5 mm in all three directions); the blocks' thickness tolerance (±0.1 mm per the
       vendor — on a carrier it moves the gap block by block) and every other member of the bench's gap stack (the plate's
       thickness, a spacer, the edge-on mount); the X element's depth in a FLAT package (not printed — the X–Z split is taken
-      zero); the corners' inputs combined only at their declared ends; the read's energy.
+      zero); the corners' inputs combined only at their declared ends; a read's noise as a bound — a window's top is where the
+      DRIFT rule stops, not where a read is still worth taking (the noise there is printed, not judged).
   (5) Whether a scale and a probe can travel 16–100 mm past a flush capsule without a visit — the geometry (01_04
       §5.5); (4) says only when the problem starts.
   (6) Separating reversible shrinkage (TWD) from growth — the zero-growth method's job, not priced here.
@@ -1524,6 +1528,24 @@ def sensor_table(args, t_hots: dict, colds: dict, unwrap_floor_mm: float) -> dic
     return out
 
 
+def read_at(row: dict, pair: str, p_mm: float, field_t: float) -> dict:
+    """One read at a field: its noise — the noisier axis of the pair over the field — and what averaging it down to
+    `NOISE_TARGET_UM` costs. The drift rule that calls a cell held sees neither."""
+    noise = p_mm / (2 * math.pi) * max(row["noise_T"][ax] for ax in PAIR_AXES[pair]) / field_t * 1e3
+    n = max(1, math.ceil((noise / NOISE_TARGET_UM) ** 2))
+    return {"p_mm": p_mm, "field_mT": field_t * 1e3, "one_read_noise_um": noise, "samples_for_1um": n,
+            "read_share_of_E_cycle_pct": 100 * read_j(row, n) / E_CYCLE}
+
+
+def read_at_limit(row: dict, pair: str, t_mm: float | None, g_mm: float | None, lane: dict, a: tuple, b_r: float) -> dict | None:
+    """One read where a cell stops holding: the class `b_r` at the period the sum rule reads that cell at, in the hour its field
+    is weakest; None where nothing holds."""
+    if t_mm is None or g_mm is None:
+        return None
+    p = need_lane(t_mm, g_mm, lane, a)[1]
+    return read_at(row, pair, p, field_amplitude_t(b_r * min(edge_factors(a).values()), p, t_mm, g_mm))
+
+
 LIN_READINGS = {"raw": None, "from_25C": 1.0, "best_fit": 2.0}   # per member: the guaranteed per-kelvin row as read
 # (no compensation) ⊥ a linear compensation whose residual changes by at most k·LIN from 25 °C (TI: a best-fit line,
 # «typically referenced to the 25 °C point» — two different lines, so both are read)
@@ -1602,10 +1624,15 @@ def linearity_reading(args, floor_mm: float) -> dict:
                                     "t_min_mm_with_unwrap_floor": _t_lim_safe(g, ln, a, b_max, floor_mm),
                                     "need_T_at_infinite_thickness": None if math.isinf(n_inf) else n_inf,
                                     "p_mm_at_infinite_thickness": p_inf}
-                        out[f"{c}:offset_{ro}:mismatch_{rm}"] = {
-                            "edge_distance_K": d_t, "eps_per_K": ln["eps"], "dbp_T_per_K": ln["dbp"], "cells": cells,
-                            "gap_limit_mm_at_t10_REFeB": gap_limit_lane(LEVER_T_MM, ln, args("REFeB_sintered", c),
-                                                                        MAGNET_FAMILIES_BR_T["REFeB_sintered"][1])}
+                        a, b_max = args("REFeB_sintered", c), MAGNET_FAMILIES_BR_T["REFeB_sintered"][1]
+                        g10 = gap_limit_lane(LEVER_T_MM, ln, a, b_max)
+                        block = {"edge_distance_K": d_t, "eps_per_K": ln["eps"], "dbp_T_per_K": ln["dbp"], "cells": cells,
+                                 "gap_limit_mm_at_t10_REFeB": g10}
+                        if ro == "ti_total_drift":   # the reading whose limits reach the weak field
+                            block["one_read_at_its_limits_REFeB"] = {
+                                "t_min_on_3mm": read_at_limit(row, pair, cells["REFeB_sintered:g3"]["t_min_mm"], GAP_REALISTIC_MM, ln, a, b_max),
+                                "gap_limit_at_t10": read_at_limit(row, pair, LEVER_T_MM, g10, ln, a, b_max)}
+                        out[f"{c}:offset_{ro}:mismatch_{rm}"] = block
             pairs[pair] = out
         lin = row["drift_linearity"]
         rows[name] = {"mismatch_drift_lin": lin["mismatch"],
@@ -2322,8 +2349,15 @@ def block_scale(args, floor_mm: float, two_month_mm: float, rch: dict) -> dict:
         return {"um_per_K": least * 1e3, "corner_input": ck, "prefactor": pk, "branch": e, "branch_K": span,
                 "phase_drift_that_spends_it_deg_per_K": per_k, "phase_drift_that_spends_it_deg": per_k * span}
 
+    # the batch's weakest block in the hottest hour, on the weaker form of the field
+    weakest = min(BLOCK_PREFACTORS.values()) * min(min(edge_factors(a).values()) for a in combos.values())
+
+    def block_read(t, grade, g):
+        return read_at(row, "x_y", p, weakest * BLOCK_GRADES_BR_T[grade][0] * block_geom(p, t, g))
+
     for ro, r in main.items():
         r["left_at_realistic_gap"] = {tk: {g: left(ro, float(tk[1:]), BLOCK_GRADES_BR_T[g][0]) for g, on in held[tk].items() if ro in on} for tk in tks}
+        r["read_at_the_window_top"] = {tk: {g: block_read(float(tk[1:]), g, w[1]) for g, w in r["gap_window_mm"][tk].items() if w} for tk in tks}
 
     def fmt(win):   # printed narrower: the bottom up, the top down
         return "none" if win is None else f"{_ceil2(win[0]):.2f}–{_floor2(win[1]):.2f} mm"
@@ -2345,6 +2379,9 @@ def block_scale(args, floor_mm: float, two_month_mm: float, rch: dict) -> dict:
                            "drift between the channels of " + " ⊥ ".join(f"{main[ro]['left_at_realistic_gap'][tk][g]['phase_drift_that_spends_it_deg']:.3f}°" for ro in main)
                            + " over the binding branch — no row of the datasheet gives that drift"
                            for tk in tks for g, v in held[tk].items() if len(v) == len(main))
+               + f"; the windows hold by the drift alone — at the t {BLOCK_THICKNESS_MM[0]:g} mm tops one read carries "
+               + " ⊥ ".join(" · ".join(f"{x['one_read_noise_um']:.1f}" for x in main[ro]["read_at_the_window_top"][t0].values()) for ro in main)
+               + f" µm ({' · '.join(BLOCK_GRADES_BR_T)}; our bound ⊥ TI's reading)"
                + f"; the edge-on package's floor behind the wall is {reach_xy[0]:.2f}–{reach_xy[1]:.2f} mm (to the farther "
                  f"element); P clears the unwrap floor {floor_mm:g} mm {'yes' if p >= floor_mm else 'no'}, the two-month "
                  f"basis {two_month_mm:g} mm {'yes' if p >= two_month_mm else 'no'}")
@@ -2353,6 +2390,7 @@ def block_scale(args, floor_mm: float, two_month_mm: float, rch: dict) -> dict:
             "element_split_mm": split, "unwrap_floor_mm": floor_mm, "clears_unwrap_floor": p >= floor_mm,
             "two_month_unwrap_period_mm": two_month_mm, "clears_two_month_unwrap_period": p >= two_month_mm,
             "edge_on_package_floor_mm_x_y": reach_xy,
+            "read_at_realistic_gap": {g: block_read(BLOCK_THICKNESS_MM[0], g, GAP_REALISTIC_MM) for g in BLOCK_GRADES_BR_T},
             "phase_between_the_channels": {
                 "in_the_sum": False, "weight": "(P/2π)·δφ′ — a phase error of one channel moves the atan2 by up to itself",
                 "why": "no Hall row prints its drift; the guaranteed angle error over temperature carries the raw offset and mismatch too",

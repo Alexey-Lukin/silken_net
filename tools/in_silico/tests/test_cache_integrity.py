@@ -4250,6 +4250,57 @@ def test_dendrometer_session_scale_prints_what_the_gap_leaves_for_the_phase():
     assert main["readings"]["best_fit"]["left_at_realistic_gap"]["t2"]["N38"]["um_per_K"] < main["readings"]["ti_total_drift"]["left_at_realistic_gap"]["t2"]["N38"]["um_per_K"]
 
 
+def test_dendrometer_limits_print_the_read_they_ask_for():
+    """114 (HW.54, (2i) · (2e)) — «holds» there is the drift rule's word alone, and the limits on TI's reading of the offset sit where
+    the field is almost gone: beside each such limit stands one read's noise and what averaging it to the noise target costs.
+
+    CAN catch: a limit left without its read · a noise that is not (P/2π)·σ/B on the weakest unit in its weakest hour · a sample
+    count or a share of E_CYCLE off that noise and the row's own timing. CANNOT catch: a noise row transcribed wrong.
+    """
+    d = json.loads((CACHE / "mechanical/dendrometer_support_budget.json").read_text())
+    inp, b, lin = d["inputs"], d["sensor_session_block_scale"], d["sensor_drift_linearity"]["rows"]
+
+    def one_read(row, pair, p, field_t, got, what):
+        noise = p / (2 * math.pi) * max(row["noise_T"][ax] for ax in ("x", "x" if pair == "x_y" else "z")) / field_t * 1e3
+        n = max(1, math.ceil((noise / inp["noise_target_um"]) ** 2))
+        joules = (row["i_active_A"] + inp["core_run_A"]) * inp["v_out"] * (n * (row["t_conv_one_ch_s"] + row["t_add_ch_s"]) + sum(row["t_wake_s"])) / inp["eta_buck_active"]
+        share = 100 * joules / inp["e_cycle_J"]
+        assert got, f"{what}: {field_t * 1e3:.2f} mT on the sensor, {noise:.1f} µm in one read, {n} reads and {share:.0f} % of E_CYCLE for 1 µm — called held without a word"
+        assert (got["field_mT"], got["one_read_noise_um"], got["read_share_of_E_cycle_pct"]) == pytest.approx((field_t * 1e3, noise, share), rel=1e-9), what
+        assert got["samples_for_1um"] == n, what
+
+    row, p, k, ml = inp["sensors"][b["row"]], b["period_mm"], 2 * math.pi / b["period_mm"], b["main_line"]
+    f_weak = min(1 + al * (t - ref) for al, ref, _c, hot, _cold, _s in ml["corner_inputs"].values() for t in (hot, 25.0))
+    geom = lambda t, g: (1 - math.exp(-k * t)) * math.exp(-k * g)  # noqa: E731
+    for ro in ("ti_total_drift", "best_fit"):   # TI's reading first: its tops are the ones that reach the weak field
+        r = ml["readings"][ro]
+        for tk, by_grade in r["gap_window_mm"].items():
+            for grade, win in by_grade.items():
+                if win is not None:
+                    field = min(b["prefactors"].values()) * b["grades_br_T"][grade][0] * f_weak * geom(float(tk[1:]), win[1])
+                    one_read(row, "x_y", p, field, r.get("read_at_the_window_top", {}).get(tk, {}).get(grade), f"{grade} {tk}, the top {win[1]:.2f} mm on {ro}")
+    for grade, (lo, _hi) in b["grades_br_T"].items():
+        one_read(row, "x_y", p, min(b["prefactors"].values()) * lo * f_weak * geom(b["thickness_mm"][0], b["realistic_gap_mm"]), b["read_at_realistic_gap"][grade], grade)
+    b_max, seen = d["scale_magnet_temperature"]["inputs"]["family_maxima_T"]["REFeB_sintered"], 0
+    for name, r in lin.items():
+        for pair, blocks in r["pairs"].items():
+            for key, blk in blocks.items():
+                if ":offset_ti_total_drift:" not in key:
+                    continue
+                f = _den_factors(d, "REFeB_sintered", key.split(":")[0])
+                for limit, t, g in (("t_min_on_3mm", blk["cells"]["REFeB_sintered:g3"]["t_min_mm"], 3.0), ("gap_limit_at_t10", 10.0, blk["gap_limit_mm_at_t10_REFeB"])):
+                    got = blk["one_read_at_its_limits_REFeB"][limit]
+                    assert (got is None) == (None in (t, g)), (name, pair, key, limit)
+                    if got is None:
+                        continue
+                    kk, target, seen = 2 * math.pi / got["p_mm"], inp["frame_sensitivity_um_per_K"] * 1e-3, seen + 1
+                    g_ = 0.5 * (1 - math.exp(-kk * t)) * math.exp(-kk * g)
+                    need = max(got["p_mm"] * blk["dbp_T_per_K"][e] / (2 * math.pi * (target - got["p_mm"] * blk["eps_per_K"][e] / (4 * math.pi)) * f[e]) for e in f) / g_
+                    assert need <= b_max * (1 + 1e-9) and (t <= 0.05 or need == pytest.approx(b_max, rel=1e-6)), (name, pair, key, limit)   # the period is the limit's own
+                    one_read(inp["sensors"][name], pair, got["p_mm"], b_max * min(f.values()) * g_, got, f"{name} {pair} {key} {limit}")
+    assert seen > 0
+
+
 def test_dendrometer_energy_control_stands_on_the_reads_own_buck():
     """114's control (5) promises to catch «a buck applied the wrong way», so the efficiency must enter in ONE place, and the
     control must go through it: with that division turned into a multiplication the script has to stop at control (5).

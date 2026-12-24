@@ -15294,7 +15294,23 @@
                   "p_mm_at_infinite_thickness": 8.021087625498083
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 9.128232432466058
+              "gap_limit_mm_at_t10_REFeB": 9.128232432466058,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 6.1478476635722235,
+                  "field_mT": 1.6073836293564732,
+                  "one_read_noise_um": 10.6527500500557,
+                  "samples_for_1um": 114,
+                  "read_share_of_E_cycle_pct": 21.689522952295235
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 9.770493363268653,
+                  "field_mT": 1.9508669434772248,
+                  "one_read_noise_um": 13.949126877758312,
+                  "samples_for_1um": 195,
+                  "read_share_of_E_cycle_pct": 37.091188118811885
+                }
+              }
             },
             "kind:offset_ti_total_drift:mismatch_from_25C": {
               "edge_distance_K": {
@@ -15347,7 +15363,23 @@
                   "p_mm_at_infinite_thickness": 5.4826846568151115
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 5.918747017695882
+              "gap_limit_mm_at_t10_REFeB": 5.918747017695882,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 4.70511126988101,
+                  "field_mT": 0.8139610364523362,
+                  "one_read_noise_um": 16.099947602036064,
+                  "samples_for_1um": 260,
+                  "read_share_of_E_cycle_pct": 49.450549054905494
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 5.899889095900251,
+                  "field_mT": 1.2671318771260895,
+                  "one_read_noise_um": 12.968215289582336,
+                  "samples_for_1um": 169,
+                  "read_share_of_E_cycle_pct": 32.147443744374435
+                }
+              }
             },
             "kind:offset_ti_total_drift:mismatch_best_fit": {
               "edge_distance_K": {
@@ -15400,7 +15432,23 @@
                   "p_mm_at_infinite_thickness": 3.0769603900055285
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 3.287507146581511
+              "gap_limit_mm_at_t10_REFeB": 3.287507146581511,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 2.9051790221692344,
+                  "field_mT": 0.5774797481729466,
+                  "one_read_noise_um": 14.011812638693916,
+                  "samples_for_1um": 197,
+                  "read_share_of_E_cycle_pct": 37.471476147614766
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 2.997427909367102,
+                  "field_mT": 0.7038435939884221,
+                  "one_read_noise_um": 11.861258335245255,
+                  "samples_for_1um": 141,
+                  "read_share_of_E_cycle_pct": 26.82341134113412
+                }
+              }
             },
             "adverse:offset_raw:mismatch_raw": {
               "edge_distance_K": {
@@ -15930,7 +15978,23 @@
                   "p_mm_at_infinite_thickness": 8.021087625588217
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 9.56731476437422
+              "gap_limit_mm_at_t10_REFeB": 9.56731476437422,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 6.14784748052894,
+                  "field_mT": 1.5592083770853955,
+                  "one_read_noise_um": 10.981890413056584,
+                  "samples_for_1um": 121,
+                  "read_share_of_E_cycle_pct": 23.020531053105312
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 9.847610270222782,
+                  "field_mT": 1.497171435460939,
+                  "one_read_noise_um": 18.319663842740894,
+                  "samples_for_1um": 336,
+                  "read_share_of_E_cycle_pct": 63.901494149414944
+                }
+              }
             },
             "adverse:offset_ti_total_drift:mismatch_from_25C": {
               "edge_distance_K": {
@@ -15983,7 +16047,23 @@
                   "p_mm_at_infinite_thickness": 6.93450630696227
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 8.043760547946952
+              "gap_limit_mm_at_t10_REFeB": 8.043760547946952,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 5.588156129660515,
+                  "field_mT": 1.2586126949123315,
+                  "one_read_noise_um": 12.366152671109967,
+                  "samples_for_1um": 153,
+                  "read_share_of_E_cycle_pct": 29.105139513951396
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 8.050634270030603,
+                  "field_mT": 1.2603506570839818,
+                  "one_read_noise_um": 17.790857693632,
+                  "samples_for_1um": 317,
+                  "read_share_of_E_cycle_pct": 60.28875787578758
+                }
+              }
             },
             "adverse:offset_ti_total_drift:mismatch_best_fit": {
               "edge_distance_K": {
@@ -16036,7 +16116,23 @@
                   "p_mm_at_infinite_thickness": 4.022137693463487
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 4.46994500302965
+              "gap_limit_mm_at_t10_REFeB": 4.46994500302965,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 3.6519132211423586,
+                  "field_mT": 0.38388474527753846,
+                  "one_read_noise_um": 26.495845017693522,
+                  "samples_for_1um": 703,
+                  "read_share_of_E_cycle_pct": 133.68434743474347
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 4.090969053779486,
+                  "field_mT": 0.7007362691908453,
+                  "one_read_noise_um": 16.26034582838743,
+                  "samples_for_1um": 265,
+                  "read_share_of_E_cycle_pct": 50.401269126912695
+                }
+              }
             }
           },
           "x_z": {
@@ -16568,7 +16664,23 @@
                   "p_mm_at_infinite_thickness": 4.833219482661558
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 5.178043358049983
+              "gap_limit_mm_at_t10_REFeB": 5.178043358049983,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 4.256788479540607,
+                  "field_mT": 0.5879503172805882,
+                  "one_read_noise_um": 20.16506479426481,
+                  "samples_for_1um": 407,
+                  "read_share_of_E_cycle_pct": 77.4017191719172
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 5.0543486468457886,
+                  "field_mT": 1.1085920813777868,
+                  "one_read_noise_um": 12.698476052140524,
+                  "samples_for_1um": 162,
+                  "read_share_of_E_cycle_pct": 30.81643564356436
+                }
+              }
             },
             "kind:offset_ti_total_drift:mismatch_from_25C": {
               "edge_distance_K": {
@@ -16621,7 +16733,23 @@
                   "p_mm_at_infinite_thickness": 5.4826846568151115
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 5.918747017695882
+              "gap_limit_mm_at_t10_REFeB": 5.918747017695882,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 4.70511126988101,
+                  "field_mT": 0.8139610364523362,
+                  "one_read_noise_um": 16.099947602036064,
+                  "samples_for_1um": 260,
+                  "read_share_of_E_cycle_pct": 49.450549054905494
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 5.899889095900251,
+                  "field_mT": 1.2671318771260895,
+                  "one_read_noise_um": 12.968215289582336,
+                  "samples_for_1um": 169,
+                  "read_share_of_E_cycle_pct": 32.147443744374435
+                }
+              }
             },
             "kind:offset_ti_total_drift:mismatch_best_fit": {
               "edge_distance_K": {
@@ -16674,7 +16802,23 @@
                   "p_mm_at_infinite_thickness": 3.0769603900055285
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 3.287507146581511
+              "gap_limit_mm_at_t10_REFeB": 3.287507146581511,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 2.9051790221692344,
+                  "field_mT": 0.5774797481729466,
+                  "one_read_noise_um": 14.011812638693916,
+                  "samples_for_1um": 197,
+                  "read_share_of_E_cycle_pct": 37.471476147614766
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 2.997427909367102,
+                  "field_mT": 0.7038435939884221,
+                  "one_read_noise_um": 11.861258335245255,
+                  "samples_for_1um": 141,
+                  "read_share_of_E_cycle_pct": 26.82341134113412
+                }
+              }
             },
             "adverse:offset_raw:mismatch_raw": {
               "edge_distance_K": {
@@ -17204,7 +17348,23 @@
                   "p_mm_at_infinite_thickness": 4.833219485843928
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 5.405031662196663
+              "gap_limit_mm_at_t10_REFeB": 5.405031662196663,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 4.256788445744498,
+                  "field_mT": 0.5703287473743212,
+                  "one_read_noise_um": 20.788108970878998,
+                  "samples_for_1um": 433,
+                  "read_share_of_E_cycle_pct": 82.34546354635464
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 5.0875406221126065,
+                  "field_mT": 0.8473198528615781,
+                  "one_read_noise_um": 16.723173215487627,
+                  "samples_for_1um": 280,
+                  "read_share_of_E_cycle_pct": 53.25342934293429
+                }
+              }
             },
             "adverse:offset_ti_total_drift:mismatch_from_25C": {
               "edge_distance_K": {
@@ -17257,7 +17417,23 @@
                   "p_mm_at_infinite_thickness": 6.93450630696227
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 8.043760547946952
+              "gap_limit_mm_at_t10_REFeB": 8.043760547946952,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 5.588156129660515,
+                  "field_mT": 1.2586126949123315,
+                  "one_read_noise_um": 12.366152671109967,
+                  "samples_for_1um": 153,
+                  "read_share_of_E_cycle_pct": 29.105139513951396
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 8.050634270030603,
+                  "field_mT": 1.2603506570839818,
+                  "one_read_noise_um": 17.790857693632,
+                  "samples_for_1um": 317,
+                  "read_share_of_E_cycle_pct": 60.28875787578758
+                }
+              }
             },
             "adverse:offset_ti_total_drift:mismatch_best_fit": {
               "edge_distance_K": {
@@ -17310,7 +17486,23 @@
                   "p_mm_at_infinite_thickness": 4.022137693463487
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 4.46994500302965
+              "gap_limit_mm_at_t10_REFeB": 4.46994500302965,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 3.6519132211423586,
+                  "field_mT": 0.38388474527753846,
+                  "one_read_noise_um": 26.495845017693522,
+                  "samples_for_1um": 703,
+                  "read_share_of_E_cycle_pct": 133.68434743474347
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 4.090969053779486,
+                  "field_mT": 0.7007362691908453,
+                  "one_read_noise_um": 16.26034582838743,
+                  "samples_for_1um": 265,
+                  "read_share_of_E_cycle_pct": 50.401269126912695
+                }
+              }
             }
           }
         }
@@ -17859,7 +18051,23 @@
                   "p_mm_at_infinite_thickness": 6.1801822683815795
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 6.804927173871872
+              "gap_limit_mm_at_t10_REFeB": 6.804927173871872,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 5.149535341528098,
+                  "field_mT": 1.0539021165992182,
+                  "one_read_noise_um": 15.553133281015679,
+                  "samples_for_1um": 242,
+                  "read_share_of_E_cycle_pct": 46.02795679567957
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 6.877073779423228,
+                  "field_mT": 1.3808113489127807,
+                  "one_read_noise_um": 15.853292151236591,
+                  "samples_for_1um": 252,
+                  "read_share_of_E_cycle_pct": 47.92939693969397
+                }
+              }
             },
             "kind:offset_ti_total_drift:mismatch_from_25C": {
               "edge_distance_K": {
@@ -17912,7 +18120,23 @@
                   "p_mm_at_infinite_thickness": 2.9068932524015265
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 3.1348893944416254
+              "gap_limit_mm_at_t10_REFeB": 3.1348893944416254,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 2.7683826106460963,
+                  "field_mT": 0.5666570518540102,
+                  "one_read_noise_um": 15.550914805079879,
+                  "samples_for_1um": 242,
+                  "read_share_of_E_cycle_pct": 46.02795679567957
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 2.81698026274392,
+                  "field_mT": 0.6362119567142401,
+                  "one_read_noise_um": 14.09392981934714,
+                  "samples_for_1um": 199,
+                  "read_share_of_E_cycle_pct": 37.85176417641764
+                }
+              }
             },
             "kind:offset_ti_total_drift:mismatch_best_fit": {
               "edge_distance_K": {
@@ -17965,7 +18189,17 @@
                   "p_mm_at_infinite_thickness": 1.5426598874976745
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 1.7238734371770732
+              "gap_limit_mm_at_t10_REFeB": 1.7238734371770732,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": null,
+                "gap_limit_at_t10": {
+                  "p_mm": 1.4270092214569774,
+                  "field_mT": 0.3498524988822438,
+                  "one_read_noise_um": 12.983504314430498,
+                  "samples_for_1um": 169,
+                  "read_share_of_E_cycle_pct": 32.147443744374435
+                }
+              }
             },
             "adverse:offset_raw:mismatch_raw": {
               "edge_distance_K": {
@@ -18495,7 +18729,23 @@
                   "p_mm_at_infinite_thickness": 6.180182268218437
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 7.113846171514628
+              "gap_limit_mm_at_t10_REFeB": 7.113846171514628,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 5.149535265091588,
+                  "field_mT": 1.022315404680689,
+                  "one_read_noise_um": 16.03368174465387,
+                  "samples_for_1um": 258,
+                  "read_share_of_E_cycle_pct": 49.07026102610261
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 6.925449490548548,
+                  "field_mT": 1.0569566250572602,
+                  "one_read_noise_um": 20.856475912516043,
+                  "samples_for_1um": 435,
+                  "read_share_of_E_cycle_pct": 82.72575157515752
+                }
+              }
             },
             "adverse:offset_ti_total_drift:mismatch_from_25C": {
               "edge_distance_K": {
@@ -18548,7 +18798,23 @@
                   "p_mm_at_infinite_thickness": 3.808851114961659
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 4.262707250881506
+              "gap_limit_mm_at_t10_REFeB": 4.262707250881506,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 3.4853704691135228,
+                  "field_mT": 0.36864315603925263,
+                  "one_read_noise_um": 30.09489961109546,
+                  "samples_for_1um": 906,
+                  "read_share_of_E_cycle_pct": 172.2835823582358
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 3.8447605673222176,
+                  "field_mT": 0.6334439796510869,
+                  "one_read_noise_um": 19.3201820192903,
+                  "samples_for_1um": 374,
+                  "read_share_of_E_cycle_pct": 71.12696669666965
+                }
+              }
             },
             "adverse:offset_ti_total_drift:mismatch_best_fit": {
               "edge_distance_K": {
@@ -18601,7 +18867,17 @@
                   "p_mm_at_infinite_thickness": 2.060564171610615
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 2.344866226494438
+              "gap_limit_mm_at_t10_REFeB": 2.344866226494438,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": null,
+                "gap_limit_at_t10": {
+                  "p_mm": 1.9478405918456196,
+                  "field_mT": 0.34845031127614295,
+                  "one_read_noise_um": 17.79355325652702,
+                  "samples_for_1um": 317,
+                  "read_share_of_E_cycle_pct": 60.28875787578758
+                }
+              }
             }
           },
           "x_z": {
@@ -19133,7 +19409,23 @@
                   "p_mm_at_infinite_thickness": 4.235855261918111
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 4.555554839405836
+              "gap_limit_mm_at_t10_REFeB": 4.555554839405836,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 3.8173748245055363,
+                  "field_mT": 0.4918572975407116,
+                  "one_read_noise_um": 24.70448546732499,
+                  "samples_for_1um": 611,
+                  "read_share_of_E_cycle_pct": 116.19109810981098
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 4.324743412391155,
+                  "field_mT": 0.9245287291406943,
+                  "one_read_noise_um": 14.889841061530015,
+                  "samples_for_1um": 222,
+                  "read_share_of_E_cycle_pct": 42.22507650765076
+                }
+              }
             },
             "kind:offset_ti_total_drift:mismatch_from_25C": {
               "edge_distance_K": {
@@ -19186,7 +19478,17 @@
                   "p_mm_at_infinite_thickness": 2.6843431553347594
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 2.902950724340306
+              "gap_limit_mm_at_t10_REFeB": 2.902950724340306,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": null,
+                "gap_limit_at_t10": {
+                  "p_mm": 2.5801983186341335,
+                  "field_mT": 0.5891410241874009,
+                  "one_read_noise_um": 13.940679725518311,
+                  "samples_for_1um": 195,
+                  "read_share_of_E_cycle_pct": 37.091188118811885
+                }
+              }
             },
             "kind:offset_ti_total_drift:mismatch_best_fit": {
               "edge_distance_K": {
@@ -19239,7 +19541,17 @@
                   "p_mm_at_infinite_thickness": 1.4178916913401474
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 1.5947350699838074
+              "gap_limit_mm_at_t10_REFeB": 1.5947350699838074,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": null,
+                "gap_limit_at_t10": {
+                  "p_mm": 1.3067044539685402,
+                  "field_mT": 0.32364444728088093,
+                  "one_read_noise_um": 12.851663283986445,
+                  "samples_for_1um": 166,
+                  "read_share_of_E_cycle_pct": 31.577011701170115
+                }
+              }
             },
             "adverse:offset_raw:mismatch_raw": {
               "edge_distance_K": {
@@ -19769,7 +20081,23 @@
                   "p_mm_at_infinite_thickness": 4.235855262031577
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 4.7497424142523474
+              "gap_limit_mm_at_t10_REFeB": 4.7497424142523474,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 3.814959784177261,
+                  "field_mT": 0.37945592783430443,
+                  "one_read_noise_um": 32.002120025582094,
+                  "samples_for_1um": 1025,
+                  "read_share_of_E_cycle_pct": 194.9107200720072
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 4.35162419423773,
+                  "field_mT": 0.7058173832004404,
+                  "one_read_noise_um": 19.624977153461206,
+                  "samples_for_1um": 386,
+                  "read_share_of_E_cycle_pct": 73.40869486948695
+                }
+              }
             },
             "adverse:offset_ti_total_drift:mismatch_from_25C": {
               "edge_distance_K": {
@@ -19822,7 +20150,23 @@
                   "p_mm_at_infinite_thickness": 3.5282094113916402
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 3.947513046619033
+              "gap_limit_mm_at_t10_REFeB": 3.947513046619033,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": {
+                  "p_mm": 3.262359637460704,
+                  "field_mT": 0.37609085917816554,
+                  "one_read_noise_um": 27.611448126123385,
+                  "samples_for_1um": 763,
+                  "read_share_of_E_cycle_pct": 145.09298829882988
+                },
+                "gap_limit_at_t10": {
+                  "p_mm": 3.5216360394788904,
+                  "field_mT": 0.5866057811212356,
+                  "one_read_noise_um": 19.109453111161663,
+                  "samples_for_1um": 366,
+                  "read_share_of_E_cycle_pct": 69.60581458145815
+                }
+              }
             },
             "adverse:offset_ti_total_drift:mismatch_best_fit": {
               "edge_distance_K": {
@@ -19875,7 +20219,17 @@
                   "p_mm_at_infinite_thickness": 1.897277459410322
                 }
               },
-              "gap_limit_mm_at_t10_REFeB": 2.1692967984499725
+              "gap_limit_mm_at_t10_REFeB": 2.1692967984499725,
+              "one_read_at_its_limits_REFeB": {
+                "t_min_on_3mm": null,
+                "gap_limit_at_t10": {
+                  "p_mm": 1.7836459818344195,
+                  "field_mT": 0.322360453873225,
+                  "one_read_noise_um": 17.6123386925485,
+                  "samples_for_1um": 311,
+                  "read_share_of_E_cycle_pct": 59.14789378937893
+                }
+              }
             }
           }
         }
@@ -25684,6 +26038,29 @@
       2.373,
       2.403
     ],
+    "read_at_realistic_gap": {
+      "N38": {
+        "p_mm": 8.0,
+        "field_mT": 43.31834541232237,
+        "one_read_noise_um": 0.5143708011185275,
+        "samples_for_1um": 1,
+        "read_share_of_E_cycle_pct": 0.20324932493249329
+      },
+      "N45": {
+        "p_mm": 8.0,
+        "field_mT": 46.869029462512735,
+        "one_read_noise_um": 0.4754033161853056,
+        "samples_for_1um": 1,
+        "read_share_of_E_cycle_pct": 0.20324932493249329
+      },
+      "44H": {
+        "p_mm": 8.0,
+        "field_mT": 46.869029462512735,
+        "one_read_noise_um": 0.4754033161853056,
+        "samples_for_1um": 1,
+        "read_share_of_E_cycle_pct": 0.20324932493249329
+      }
+    },
     "phase_between_the_channels": {
       "in_the_sum": false,
       "weight": "(P/2π)·δφ′ — a phase error of one channel moves the atan2 by up to itself",
@@ -34770,6 +35147,77 @@
             },
             "t3": {},
             "t4": {}
+          },
+          "read_at_the_window_top": {
+            "t2": {
+              "N38": {
+                "p_mm": 8.0,
+                "field_mT": 39.70245225549595,
+                "one_read_noise_um": 0.561217022300705,
+                "samples_for_1um": 1,
+                "read_share_of_E_cycle_pct": 0.20324932493249329
+              },
+              "N45": {
+                "p_mm": 8.0,
+                "field_mT": 39.70245225549596,
+                "one_read_noise_um": 0.5612170223007048,
+                "samples_for_1um": 1,
+                "read_share_of_E_cycle_pct": 0.20324932493249329
+              },
+              "44H": {
+                "p_mm": 8.0,
+                "field_mT": 39.70245225549596,
+                "one_read_noise_um": 0.5612170223007048,
+                "samples_for_1um": 1,
+                "read_share_of_E_cycle_pct": 0.20324932493249329
+              }
+            },
+            "t3": {
+              "N38": {
+                "p_mm": 8.0,
+                "field_mT": 39.70245225549595,
+                "one_read_noise_um": 0.561217022300705,
+                "samples_for_1um": 1,
+                "read_share_of_E_cycle_pct": 0.20324932493249329
+              },
+              "N45": {
+                "p_mm": 8.0,
+                "field_mT": 39.702452255495956,
+                "one_read_noise_um": 0.5612170223007049,
+                "samples_for_1um": 1,
+                "read_share_of_E_cycle_pct": 0.20324932493249329
+              },
+              "44H": {
+                "p_mm": 8.0,
+                "field_mT": 39.702452255495956,
+                "one_read_noise_um": 0.5612170223007049,
+                "samples_for_1um": 1,
+                "read_share_of_E_cycle_pct": 0.20324932493249329
+              }
+            },
+            "t4": {
+              "N38": {
+                "p_mm": 8.0,
+                "field_mT": 39.70245225549594,
+                "one_read_noise_um": 0.5612170223007051,
+                "samples_for_1um": 1,
+                "read_share_of_E_cycle_pct": 0.20324932493249329
+              },
+              "N45": {
+                "p_mm": 8.0,
+                "field_mT": 39.70245225549595,
+                "one_read_noise_um": 0.561217022300705,
+                "samples_for_1um": 1,
+                "read_share_of_E_cycle_pct": 0.20324932493249329
+              },
+              "44H": {
+                "p_mm": 8.0,
+                "field_mT": 39.70245225549595,
+                "one_read_noise_um": 0.561217022300705,
+                "samples_for_1um": 1,
+                "read_share_of_E_cycle_pct": 0.20324932493249329
+              }
+            }
           }
         },
         "ti_total_drift": {
@@ -35453,6 +35901,77 @@
             },
             "t3": {},
             "t4": {}
+          },
+          "read_at_the_window_top": {
+            "t2": {
+              "N38": {
+                "p_mm": 8.0,
+                "field_mT": 0.8385157916360748,
+                "one_read_noise_um": 26.572775677116706,
+                "samples_for_1um": 707,
+                "read_share_of_E_cycle_pct": 134.44492349234923
+              },
+              "N45": {
+                "p_mm": 8.0,
+                "field_mT": 0.8385157916360746,
+                "one_read_noise_um": 26.572775677116713,
+                "samples_for_1um": 707,
+                "read_share_of_E_cycle_pct": 134.44492349234923
+              },
+              "44H": {
+                "p_mm": 8.0,
+                "field_mT": 0.8385157916360746,
+                "one_read_noise_um": 26.572775677116713,
+                "samples_for_1um": 707,
+                "read_share_of_E_cycle_pct": 134.44492349234923
+              }
+            },
+            "t3": {
+              "N38": {
+                "p_mm": 8.0,
+                "field_mT": 0.838515791636074,
+                "one_read_noise_um": 26.57277567711673,
+                "samples_for_1um": 707,
+                "read_share_of_E_cycle_pct": 134.44492349234923
+              },
+              "N45": {
+                "p_mm": 8.0,
+                "field_mT": 0.8385157916360753,
+                "one_read_noise_um": 26.57277567711669,
+                "samples_for_1um": 707,
+                "read_share_of_E_cycle_pct": 134.44492349234923
+              },
+              "44H": {
+                "p_mm": 8.0,
+                "field_mT": 0.8385157916360753,
+                "one_read_noise_um": 26.57277567711669,
+                "samples_for_1um": 707,
+                "read_share_of_E_cycle_pct": 134.44492349234923
+              }
+            },
+            "t4": {
+              "N38": {
+                "p_mm": 8.0,
+                "field_mT": 0.8385157916360746,
+                "one_read_noise_um": 26.572775677116713,
+                "samples_for_1um": 707,
+                "read_share_of_E_cycle_pct": 134.44492349234923
+              },
+              "N45": {
+                "p_mm": 8.0,
+                "field_mT": 0.8385157916360744,
+                "one_read_noise_um": 26.57277567711672,
+                "samples_for_1um": 707,
+                "read_share_of_E_cycle_pct": 134.44492349234923
+              },
+              "44H": {
+                "p_mm": 8.0,
+                "field_mT": 0.8385157916360744,
+                "one_read_noise_um": 26.57277567711672,
+                "samples_for_1um": 707,
+                "read_share_of_E_cycle_pct": 134.44492349234923
+              }
+            }
           }
         }
       },
@@ -35484,7 +36003,7 @@
         }
       }
     },
-    "verdict": "blocks 4 mm wide (P 8 mm) on TMAG3001A1 X–Y edge-on — the gap to the pair's farther element, the nearer one 0.1 mm closer and judged against the range — the mismatch on its guaranteed raw row, over every combination of the corners' inputs and both prefactors: the period cap is at least 9.17 mm ⊥ 11.71 mm (our adverse bound ⊥ TI's reading); at t 2 mm the gap window on our bound is N38 2.92–3.11 mm · N45 3.02–3.21 mm · 44H 3.01–3.21 mm, on TI's reading N38 2.92–8.02 mm · N45 3.02–8.12 mm · 44H 3.01–8.12 mm; 3 mm held on both readings by: t2 — N38; t3 — none; t4 — none; what is left of the frames there: t2 N38 0.008 ⊥ 0.094 µm/K, spent by a phase drift between the channels of 0.010° ⊥ 0.119° over the binding branch — no row of the datasheet gives that drift; the edge-on package's floor behind the wall is 2.37–2.40 mm (to the farther element); P clears the unwrap floor 6.9 mm yes, the two-month basis 9.4 mm no",
+    "verdict": "blocks 4 mm wide (P 8 mm) on TMAG3001A1 X–Y edge-on — the gap to the pair's farther element, the nearer one 0.1 mm closer and judged against the range — the mismatch on its guaranteed raw row, over every combination of the corners' inputs and both prefactors: the period cap is at least 9.17 mm ⊥ 11.71 mm (our adverse bound ⊥ TI's reading); at t 2 mm the gap window on our bound is N38 2.92–3.11 mm · N45 3.02–3.21 mm · 44H 3.01–3.21 mm, on TI's reading N38 2.92–8.02 mm · N45 3.02–8.12 mm · 44H 3.01–8.12 mm; 3 mm held on both readings by: t2 — N38; t3 — none; t4 — none; what is left of the frames there: t2 N38 0.008 ⊥ 0.094 µm/K, spent by a phase drift between the channels of 0.010° ⊥ 0.119° over the binding branch — no row of the datasheet gives that drift; the windows hold by the drift alone — at the t 2 mm tops one read carries 0.6 · 0.6 · 0.6 ⊥ 26.6 · 26.6 · 26.6 µm (N38 · N45 · 44H; our bound ⊥ TI's reading); the edge-on package's floor behind the wall is 2.37–2.40 mm (to the farther element); P clears the unwrap floor 6.9 mm yes, the two-month basis 9.4 mm no",
     "reading": "the gap is measured to the pair's FARTHER element ((2h)'s convention); per lane the B_r window at the realistic gap is [the weakest unit's need there, the strongest unit's field cap at the nearer element], both at the corner's reference temperatures; a grade band [lo, hi] holds a gap when lo ≥ the need and hi ≤ the cap; `gap_window_mm` is that set solved. A window exists exactly when P ≤ `cap_lane_mm` at the spread (hi/lo)·e^{2πδ/P} − 1 (δ the element split) — the zero-spread cap is necessary, not sufficient. The main line is met over every combination of the corners' inputs; the named lanes are the two corners only"
   },
   "second_readings": {

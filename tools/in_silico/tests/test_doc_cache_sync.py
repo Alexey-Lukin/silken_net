@@ -8090,6 +8090,27 @@ def _phase114(d: dict) -> str:
             f"model passes can still fail the bench's criterion Б on its phase, and that is a member missing here, not a broken sensor.")
 
 
+def _reads114(d: dict) -> tuple[str, str]:
+    """SUMMARY (2i) and (2e): what «holds» there leaves out — one read's noise where the drift rule stops. Ranges round outward."""
+    b, lin = d["sensor_session_block_scale"], d[_LIN]["rows"]
+    ours, ti = (b["main_line"]["readings"][ro]["read_at_the_window_top"]["t2"] for ro in ("best_fit", "ti_total_drift"))
+    here = b["read_at_realistic_gap"]
+    assert {*ours} == {*ti} == {*here} and all(max(x["one_read_noise_um"] for x in y.values()) - min(x["one_read_noise_um"] for x in y.values()) < 0.05 for y in (ours, ti, here))
+    assert all(x["samples_for_1um"] == 1 for y in (ours, here) for x in y.values())
+    top, n38 = ti["N38"], here["N38"]
+    assert top["read_share_of_E_cycle_pct"] > 100, "averaging a read at TI's tops to 1 µm no longer costs more than a cycle — rewrite the sentence"
+    session = (f"Those windows hold by the drift alone: a read's noise is no bound of theirs. On the weakest block, in the hottest hour and on ½·B_r, one read carries "
+               f"**{n38['one_read_noise_um']:.1f} µm** at {b['realistic_gap_mm']:g} mm and {ours['N38']['one_read_noise_um']:.1f} at our bound's tops, but **{top['one_read_noise_um']:.0f} µm** at the "
+               f"tops on TI's reading, where the sensor sees {top['field_mT']:.2f} mT: averaging that to {d['inputs']['noise_target_um']:g} µm would take {top['samples_for_1um']} reads, "
+               f"{top['read_share_of_E_cycle_pct']:.0f} % of E_CYCLE. So those tops say where the drift rule stops, not where a scale can stand.")
+    at = [x for r in lin.values() for bl in r["pairs"].values() for blk in bl.values() for x in blk.get("one_read_at_its_limits_REFeB", {}).values() if x]
+    noise, field = [x["one_read_noise_um"] for x in at], [x["field_mT"] for x in at]
+    assert min(noise) > 10
+    limits = (f"[⊕ 2026-12-24: «holds» is the drift rule's word alone. At the limits this reading sets (`one_read_at_its_limits_REFeB`) the field is "
+              f"{_floor(min(field), 1):.1f}–{_ceil(max(field), 1):.1f} mT and one read carries {_floor(min(noise), 0):.0f}–{_ceil(max(noise), 0):.0f} µm, so a scale stands well inside them.]")
+    return session, limits
+
+
 def test_session_block_scale_set_sentences_recompose_from_the_cache():
     """The SET and DIRECTION sentences of SUMMARY's 2026-12-09 paragraph «The session's scale» (114 (2i)) and of its ⊕ marker
     in 01_03 §4 (в) (е) — a numeric pin never sees «alone», «neither», «the same», «beyond», «a mixed input», so each is
@@ -8141,6 +8162,9 @@ def test_session_block_scale_set_sentences_recompose_from_the_cache():
     assert "under both prefactors together, hold 3 mm on neither reading at t 3 or 4 mm, for any of the three grades" in text
     assert _phase114(d) in text, f"SUMMARY (2i) does not say what 3 mm leaves for the phase as the cache has it:\n{_phase114(d)}"
     assert "the drift of the phase between a pair's two channels (no row prints it; what the session's scale leaves for it — below)" in text
+    for said in _reads114(d):
+        assert said in text, f"SUMMARY calls a limit held without the read it asks for, as the cache has it:\n{said}"
+    assert "a read's noise as a bound (printed beside the tops, not judged)" in text
     # 01_03 §4 (в) (е), the ⊕ 2026-12-09 marker after the 2026-11-21 submission — the same sets in Ukrainian
     assert "тримають обома префакторами на обох прочитаннях зміщення лише в марці N38, а на нашій несприятливій межі" in canon
     assert "(на прочитанні TI верх — за кілька міліметрів); N45 · 44H — менш як за дві соті міліметра далі за 3 мм" in canon
