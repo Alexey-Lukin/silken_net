@@ -9,7 +9,7 @@ require_relative "../support/repo_root"
 # 🔴 Чому це не «ще один пін», а носій відсутньої половини: заборона існувала від
 # народження `lib/tasks/governance.rake` («Production must NOT call it under any
 # circumstance») і від 2026-09-01 має код — але НУЛЬ гейтів. Видалення блоку не
-# червонило б нічого, а сам файл починається з `delete_all` по 23 моделях (27 до зрізу W1).
+# червонило б нічого, а сам файл починається з `delete_all` по всіх моделях.
 #
 # ⛔ Ціна асиметрична, і саме тому носій стоїть тут, а не в рунбуку: у Rails 8.1
 # `db:schema:load` оголошено `task load: [:load_config, :check_protected_environments]`

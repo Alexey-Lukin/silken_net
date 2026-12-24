@@ -12,7 +12,7 @@
 # 🔴 Чому саме тут, а не в рунбуку: захищена НЕ ТА половина. `db:schema:load`
 # оголошено як `task load: [:load_config, :check_protected_environments]` і на
 # продовій базі воно впаде саме; `db:seed` — як `task seed: :load_config`, тобто
-# без гарда взагалі. Отже `delete_all` по 23 моделях нижче пройшов би на живій
+# без гарда взагалі. Отже `delete_all` по всіх моделях нижче пройшов би на живій
 # базі без єдиного запитання. Носій мусить стояти в місці ДІЇ.
 #
 # Слот, а не `Rails.env`: canopy біжить із `RAILS_ENV=production` свідомо
@@ -22,7 +22,7 @@ if SilkenNet::DeploymentSlot.current == "production"
   abort <<~MSG
     ⛔ `db:seed` заблоковано на слоті `production`.
 
-    Цей файл починається з `delete_all` по 23 моделях і сіє ДЕМО-дані
+    Цей файл починається з `delete_all` по всіх моделях і сіє ДЕМО-дані
     (~150 дерев, користувачів із відомим паролем, живі сесії, ланки в SHA-256
     аудит-ланцюгу).
 
@@ -47,15 +47,20 @@ puts "🔥 Очищення старого світу (Кенозис)..."
 # Порядок враховує залежності (Foreign Keys) — від листя до кореня.
 # ⛔ Перелік мусить накривати УСІ AR-моделі дерева, а не лише ті, що сід сіє:
 # `delete_all` не бачить рядка, записаного кимось іншим, і той рядок валить не
-# себе, а КОРІНЬ. Три позиції з нижчезазначеною підставою:
+# себе, а КОРІНЬ (носій — `spec/db/seeds_kenosis_spec.rb`). Позиції, чия підстава не очевидна:
 #   · `ProvisioningSession` — `operator_id`/`supervisor_id` це FK на `users`, тож
 #     будь-який прогін `factory:flash` робив наступний `db:seed` фатальним на
 #     `User.delete_all` (тому стоїть у листі, ПЕРЕД користувачами);
+#   · `QattEnvelope` — на нього посилається `TelemetryLog`, а сам він тримає FK на `gateways`,
+#     тож місце рівно між ними;
+#   · `CcmReplayWindow` · `ReplayNonce` — FK не мають, але DID сіду сталі: переживши пересів,
+#     вони відкидали б чесні кадри нового лісу як повтор;
 #   · `EthereumAnchor` — FK не має в жоден бік, позиція вільна.
 [
   AuditLog, Session, ProvisioningSession,
   ActuatorCommand, MaintenanceRecord,
-  TelemetryLog, GatewayTelemetryLog, AiInsight, EwsAlert,
+  TelemetryLog, GatewayTelemetryLog, QattEnvelope, AiInsight, EwsAlert,
+  CcmReplayWindow, ReplayNonce,
   DeviceCalibration,
   Actuator, HardwareKey,
   Tree, TinyMlModel, TreeFamily,
