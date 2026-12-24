@@ -480,7 +480,7 @@ module DocsLinter
   # 00_06 (this standard cites them as examples), 00_07 (tracker may reference an
   # old baseline in a "migrate-from" note).
   # [SSOT anti-drift] The capsule-end Ø — the radome/dome Ø29.8, derived from the board-outline target at the
-  # root 2026-09-30 (home 02_01 §3.5, which also records the root's next move; 25 frozen before). The dome crosses several domain docs (capsule / pogo /
+  # root 2026-09-30 (home 02_01 §3.5 — a record since Б2 took the flange; 25 frozen before). The dome crosses several domain docs (capsule / pogo /
   # economics / RF), so each legitimately cites it — and a re-freeze must collapse the OLD range to the new single
   # value in ALL of them at once (the 7-doc manual grep-sweep that motivated this guard). A SUPERSEDED range
   # reappearing next to its part keyword = freeze-drift. Heuristic mirrors the RTC guard: a range pattern AND a

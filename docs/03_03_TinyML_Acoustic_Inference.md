@@ -388,8 +388,7 @@ static inline uint8_t Run_Inference(const float* buffer, float* confidence);
 > ⚠️ **Таблиця = рання оцінка TFLM-2D-CNN-класу (Path-A мова, fallback — §4.3), не landed-вимір** (борг №6,
 > `tools/ml/docs/baseline_model_program.md`): приземлений baseline FW.4 — per-frame
 > **FC 40→16→5** (§4.1), Conv1D-шарів у ньому нема; 972 B Flash / 76 B стеку ⇒ реальна
-> латентність на порядок менша за рядки нижче. Тримаємо консервативний envelope свідомо
-> (той самий принцип, що [`02_01 §2`](02_01_Hardware_Architecture_and_BOM) для ~200 мс);
+> латентність на порядок менша за рядки нижче. Тримаємо консервативний envelope свідомо;
 > точне число — лише bench (клас C).
 
 | Крок | Час |

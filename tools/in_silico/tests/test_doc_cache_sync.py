@@ -7101,7 +7101,7 @@ _LETTER_EXIT_PINS = (
 
 
 # ── HW.54 what the rising bark passes on the radome (119, 2026-11-13) ⟷ SUMMARY §«What Does the Rising Bark Pass on the
-# Radome…», canon ⊕ in 01_04 §5.5 / §3.1 · 02_01 §5.3 / §3.4 · 01_03 §4 (б), and the ratified verdict in 01_04 §5.5 C (⚖️ 2026-11-13). Tables of
+# Radome…», canon ⊕ in 01_04 §5.5 / §3.1 · 02_01 §3.4 (§5.3 keeps the words and the budget's margin) · 01_03 §4 (б), and the ratified verdict in 01_04 §5.5 C (⚖️ 2026-11-13). Tables of
 # outward-rounded spans have too many cells for one pin apiece, so every row and every sentence that carries a number is
 # REBUILT from the cache here and must be found verbatim (in-silico §When Modifying #5 ⊕); requirements round UP, floors
 # and «outlives while below» round DOWN, ranges are already outward in the cache.
@@ -7138,9 +7138,6 @@ _OG_LABEL = {"radome_rim": "radome's rim (the joint with the flange)", "vent_hol
 _OG_REF_EN = {"flange_top": "the flange's top", "deep_edge": "the seat's deep edge", "mid_seat": "the seat's mid-line",
           "shallow_edge": "the seat's shallow edge"}
 _OG_DECK_EN = {"rf_deck_alt_low": "the named-alternative row", "rf_deck_bom_high": "the BOM's high row"}
-_OG_REF_UA = {"flange_top": "верху фланця", "deep_edge": "глибокого краю посадки", "mid_seat": "середньої лінії посадки",
-          "shallow_edge": "мілкого краю посадки"}
-_OG_DECK_UA = {"rf_deck_alt_low": "названа альтернатива", "rf_deck_bom_high": "верхній ряд BOM"}
 _OG_COUNT_EN, _OG_COUNT_UA = {2: "two", 3: "three", 4: "four"}, {2: "двох", 3: "трьох", 4: "чотирьох"}
 
 
@@ -7226,24 +7223,21 @@ def _overgrowth_doc_lines(d):
     air = tm["after_life_deck_in_air"]
     air_cells = [c.split(":") for c in air["cells"]]
     air_en = "; ".join(f"{_OG_DECK_EN[c[2]]} from {_OG_REF_EN[c[0]]}, {tm['after_life'][':'.join(c)]['deck_over_surface_mm']:.2f} mm over the surface" for c in air_cells)
-    air_ua = "; ".join(f"{_OG_DECK_UA[c[2]]} від {_OG_REF_UA[c[0]]}, {tm['after_life'][':'.join(c)]['deck_over_surface_mm']:.2f} мм над корою" for c in air_cells)
     closed = tm["after_life_closed"]
     ca, ca_te = closed["change_as_they_stand_dB"], te["after_life_closed"]["change_as_they_stand_dB"]
     out = [tm["after_life"][c]["crown_over_surface_mm"] for end in st["slow"].values() for c in end]
     crown_en = (f"the crown still {_og_down(min(out)):.2f}–{_og_up(max(out)):.2f} mm out of it" if min(out) > 0
                 else f"the crown out of it or at most {_og_up(-min(out)):.2f} mm under it")
-    crown_ua = (f"корона ще на {_og_down(min(out)):.2f}–{_og_up(max(out)):.2f} мм над корою" if min(out) > 0
-                else f"корона над корою або щонайбільше на {_og_up(-min(out)):.2f} мм під нею")
     alt20, alt80 = atm["by_depth_mm"]["20"]["front_as_they_stand_minus_overgrown_dB"], atm["by_depth_mm"]["80"]["front_as_they_stand_minus_overgrown_dB"]
     c114 = m["crown_top_yr_fast_slow_114"]
     # the crown's pit on the closed cells themselves (the deck's two references), not over the four install references
     pit_cells = [-tm["after_life"][c]["crown_over_surface_mm"] for c in closed["cells"]]
     pit_rng = [_og_down(min(pit_cells), 1), _og_up(max(pit_cells), 1)]
 
-    def at_end(blk, ua_=False):     # a least crossing ON the grid's last point is the grid's, not the curve's minimum
+    def at_end(blk):     # a least crossing ON the grid's last point is the grid's, not the curve's minimum
         if blk["least_crossing_at"]["depth_mm"] != -i["axis_mm"]["deck_over_surface_from"]:
             return ""
-        return ", на краю сітки" if ua_ else ", at the grid's end"
+        return ", at the grid's end"
     # the slow end hangs on the deck's two references — one point of the axis; where it turns back into a deck in air
     sr = d["slow_end_deck_references"]
     assert sr["deck_over_surface_after_life_at_that_limit_mm"] > 0 and sr["deck_in_air_from_the_mid_line_below_tilt_deg"] is not None, \
@@ -7253,11 +7247,6 @@ def _overgrowth_doc_lines(d):
                f"(the bark on the axis {-sr['axis_bark_at_canon_limit_on_the_deep_edge_mm']:.2f} mm below the flange's top) the BOM's high row stays "
                f"{_og_down(sr['deck_over_surface_after_life_at_that_limit_mm']):.2f} mm in air at the slow end, and so it does from the mid-line at an "
                f"install angle below {sr['deck_in_air_from_the_mid_line_below_tilt_deg']:.1f}°")
-    flip_ua = (f"; обидві його опори стоять на осі за {sr['references_apart_on_the_axis_mm']:.2f} мм одна від одної, за плейсхолдера фланця "
-               f"{al['flange_thickness_placeholder_mm']:.1f} мм і точки {i['tilt_deg']:g}°: за межі канону «смуга над корою», дотриманої на глибокому краї "
-               f"(кора на осі на {-sr['axis_bark_at_canon_limit_on_the_deep_edge_mm']:.2f} мм нижче верху фланця), верхній ряд BOM лишається на "
-               f"{_og_down(sr['deck_over_surface_after_life_at_that_limit_mm']):.2f} мм у повітрі, і так само від середньої лінії за кута монтажу "
-               f"менше {sr['deck_in_air_from_the_mid_line_below_tilt_deg']:.1f}°")
     f = {
      "u": f"{_og_down(u_lo * 100, 1):.1f}–{_og_up(u_hi * 100, 1):.1f} %",
      "seat": f"`114` puts the live bark at the flange seat in {_og_pair(seat)} years on the thin contact",
@@ -7311,28 +7300,6 @@ def _overgrowth_doc_lines(d):
      "codit_marks": (f"обід (стик радома з фланцем) — на рівні верху фланця; нижній край отвору вента — {h(vent):.2f} мм над ним, {ts(vent)} року; "
                      f"RF-дек — {h('rf_deck_alt_low'):g} мм (названа альтернатива) і {h('rf_deck_bom_low'):g}–{h('rf_deck_bom_high'):g} мм (ряди BOM): {ts('rf_deck_alt_low')} і "
                      f"{ts('rf_deck_bom_low')} … {ts('rf_deck_bom_high')} року; верх корони — {h('crown_top'):.1f} мм, {ts('crown_top')} року"),
-     "bom_deck": (f"дек стоїть {h('rf_deck_alt_low'):g} (названа альтернатива) і {h('rf_deck_bom_low'):g}–{h('rf_deck_bom_high'):g} мм (ряди BOM) над верхом фланця, і за нерухомої капсули з корою на верху фланця в день монтажу "
-                  f"кора доходить до нього за {ts('rf_deck_alt_low')} і {ts('rf_deck_bom_low')} … {ts('rf_deck_bom_high')} року"),
-     "bom_change": (f"зсунутий на {_og_span(closed['change_against_install_day_dB'])} дБ для E вздовж стовбура і на "
-                    f"{_og_span(te['after_life_closed']['change_against_install_day_dB'])} дБ для горизонтального E; зі стовбуром як є сприятливий край — "
-                    f"{_og_db(ca[1])} дБ ({_og_db(ca_te[1])} — горизонтальне), на шаруватому стовбурі, а край вище — на однорідному, тож це два стовбури, "
-                    f"а не один у двох прочитаннях; слабкий той самий"),
-     "bom_slow": (f"дек у ямі на всіх {n_slow} клітинках — стан, якого модель не має ({crown_ua}){flip_ua}" if not air["cells"] else
-                   f"дек у ямі на {len(st['slow']['pit'])} із {n_slow} клітинок — стан, якого модель не має ({crown_ua}), — і ще в повітрі на {len(st['slow']['deck in air'])} ({air_ua}): "
-                   f"там фронт зсунутий на {_og_span(air['change_against_install_day_dB'])} дБ, а індикатор ближнього поля падає з {_og_rng(air['install_day_efficiency_2d'], 2)} до {_og_rng(air['efficiency_2d'], 2)}"),
-     "bom_weakest": (f"{_og_db(deep_tm['front']['same_current_dB'])} дБ у фронті й {_og_db(deep_tm['rule_angle']['same_current_dB'])} дБ на ±50° проти фронту вільного джерела (E вздовж стовбура; "
-                     f"{_og_db(deep_te['front']['same_current_dB'])} і {_og_db(deep_te['rule_angle']['same_current_dB'])} — горизонтальне)"),
-     "bom_rule": ((f"для E вздовж стовбура тримається на всіх {gtm['cells']} клітинках сітки (найменший перетин −3 дБ — {gtm['least_crossing_3dB_deg']:.1f}°{at_end(gtm, True)}), "
-                   if gtm['cells_beyond_3dB_at_the_rule_angle'] == 0 else
-                   f"для E вздовж стовбура не тримається на {gtm['cells_beyond_3dB_at_the_rule_angle']} із {gtm['cells']} клітинок (найменший перетин −3 дБ — {gtm['least_crossing_3dB_deg']:.1f}°{at_end(gtm, True)}), ")
-                  + f"а для горизонтального E — ні на {gte['cells_beyond_3dB_at_the_rule_angle']} із {gte['cells']}"),
-     "bom_grid": f"сітки {i['axis_mm']['step']:g} мм до глибини {dkey} мм",
-     "bom_rule_alt": (f"на {atm['cells_beyond_3dB_at_the_rule_angle']} із {atm['cells']} клітинок для E вздовж стовбура (найменший перетин — {atm['least_crossing_3dB_deg']:.1f}°{at_end(atm, True)}) "
-                      f"і на {ate['cells_beyond_3dB_at_the_rule_angle']} із {ate['cells']} для горизонтального"),
-     "bom_indicator": (f"{_og_rng(tm['deck_in_air'][hi]['efficiency_2d'], 2)} на верхньому ряді BOM, {_og_rng(tm['deck_in_air'][lo]['efficiency_2d'], 2)} на названій альтернативі, "
-                       f"{_og_rng(tm['deck_in_air']['0.5']['efficiency_2d'], 2)} за 0.5 мм до поверхні"),
-     "bom_side": (f"той самий індикатор — {tm['deck_in_air'][lo]['efficiency_2d'][0]:.2f}–{tm['deck_in_air'][hi]['efficiency_2d'][1]:.2f} проти "
-                  f"{tm['deck_in_air']['12.85']['efficiency_2d'][0]:.2f}–{tm['deck_in_air']['16.85']['efficiency_2d'][1]:.2f}"),
      "vent_h": f"його нижній край стоїть {h(vent):.2f} мм над верхом фланця",
      "vent_yr": f"поверхня кори доходить до нього за {ts(vent)} року від верху фланця і за {ts(vent, 'mid_seat')} року від середньої лінії посадки",
      "ebfc_marks": (f"нижній край отвору вента — {h(vent):.2f} мм, RF-дек — {h('rf_deck_alt_low'):g} мм (названа альтернатива) і "
@@ -7368,7 +7335,7 @@ def test_bark_overgrowth_documents_follow_the_cache():
     for line in [x for block in rows.values() for x in block] + [v for k, v in f.items() if k != "u"]:
         assert line in summary, f"SUMMARY no longer carries: {line}"
     assert f"by a share U — {f['u']} over its air-dry bark readings" in summary
-    homes = {"codit_": CODIT, "bom_": HW_BOM, "vent_": HW_BOM, "ebfc_": EBFC, "leg_": CODIT}
+    homes = {"codit_": CODIT, "vent_": HW_BOM, "ebfc_": EBFC, "leg_": CODIT}
     for key, line in ua.items():
         path = next(p for prefix, p in homes.items() if key.startswith(prefix))
         assert line in doc(path), f"{path} no longer carries: {line}"
