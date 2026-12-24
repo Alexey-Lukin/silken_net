@@ -32,7 +32,7 @@ lv:
               decommissioning_is_final: 'Demontāžas darbība un mērķis nemainās: ieraksts paskaidro, kāpēc koks izņemts no flotes. Kļūdu paskaidrojiet ar jaunu ierakstu — koku flotē tas neatgriezīs.'
               decommissioning_needs_new_record: 'Demontāžu iesniedz tikai ar jaunu ierakstu, savā vārdā: tā dažās sekundēs izņem koku no flotes, un to nevar atsaukt.'
             ews_alert_id:
-              about_another_target: "— par citu koku vai klasteri; pārbaudiet numuru, citādi ieraksts aizvērtu svešu"
+              about_another_target: "— par citu koku, vārteju vai klasteri; pārbaudiet numuru, citādi ieraksts aizvērtu svešu"
               not_found_in_organization: nav atrasts jūsu organizācijas brīdinājumos
             maintainable:
               biomass_claim_needs_tree: "— biomasas izņemšanas pieteikumu iesniedz tikai par koku"

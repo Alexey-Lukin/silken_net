@@ -525,6 +525,22 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(record_on(gateway, create(:ews_alert, cluster: cluster, tree: neighbour))).to be_valid
     end
 
+    # Тривога про шлюз дерева не має, а сам шлюз називає `uid` у параметрах: огляд Королеви Б гасив
+    # HardFault Королеви А, бо кластер у них один.
+    it "holds a gateway's alert to the gateway it names" do
+      faulty, healthy = create_list(:gateway, 2, cluster: cluster)
+      fault = create(:ews_alert, cluster: cluster, tree: nil, alert_type: :firmware_fault,
+                                 message_key: "gateway_reset_fault", message_params: { uid: faulty.uid, cause: "iwdg" })
+
+      expect(record_on(faulty, fault)).to be_valid
+      expect(record_on(healthy, fault)).not_to be_valid
+      expect(record_on(tree, fault)).not_to be_valid
+
+      # Королеву замінили: її тривогу закриває запис про ту, що стала на її місце.
+      faulty.destroy!
+      expect(record_on(healthy, fault)).to be_valid
+    end
+
     # Дерево переїхало в інший кластер уже після візиту: старий запис мусить лишатись виправним.
     it "judges the pair only when the pair changes" do
       record = record_on(tree, create(:ews_alert, :fire, cluster: cluster, tree: nil)).tap(&:save!)

@@ -191,6 +191,47 @@ RSpec.describe EcosystemHealingWorker, type: :worker do
       end
     end
 
+    # 🔥 Пожежа — подія: робота, виконана до неї, її не гасила. Тривога вузла одна, і повторний перетин
+    # переписує її ж рядок, тож липневий запис, у який вписали тривогу, закривав би серпневий вогонь.
+    context "when the alert is a fire" do
+      let(:tree) { create(:tree) }
+
+      def close_with(alert, performed_at:)
+        record = create(:maintenance_record, maintainable: tree, ews_alert: alert, performed_at: performed_at)
+        described_class.new.perform(record.id)
+        alert.reload.status
+      end
+
+      it "leaves a fire that crossed the threshold again after the visit" do
+        fire = create(:ews_alert, :fire, cluster: tree.cluster, tree: tree, created_at: 40.days.ago)
+        fire.update!(message_key: "fire_recurred",
+                     message_params: fire.message_params.merge("crossed_at" => 2.hours.ago.utc.iso8601))
+
+        expect(close_with(fire, performed_at: 30.days.ago)).to eq("active")
+        expect(close_with(fire, performed_at: 1.hour.ago)).to eq("resolved")
+      end
+
+      it "leaves a first fire that started after the visit" do
+        fire = create(:ews_alert, :fire, cluster: tree.cluster, tree: tree, created_at: 2.hours.ago)
+
+        expect(close_with(fire, performed_at: 1.day.ago)).to eq("active")
+      end
+
+      # Поле часу має точність хвилини: візит тієї ж хвилини пожежу закриває.
+      it "closes a fire of the same minute" do
+        moment = 2.hours.ago.beginning_of_minute
+        fire = create(:ews_alert, :fire, cluster: tree.cluster, tree: tree, created_at: moment + 40.seconds)
+
+        expect(close_with(fire, performed_at: moment)).to eq("resolved")
+      end
+
+      it "asks no such question about any other alert" do
+        drought = create(:ews_alert, :drought, cluster: tree.cluster, tree: tree, created_at: 2.hours.ago)
+
+        expect(close_with(drought, performed_at: 1.day.ago)).to eq("resolved")
+      end
+    end
+
     context "when alert is already resolved" do
       it "does not re-resolve" do
         tree = create(:tree)

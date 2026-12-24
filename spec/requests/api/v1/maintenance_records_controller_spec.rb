@@ -989,7 +989,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       }.not_to change(MaintenanceRecord, :count)
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["errors"].join).to include("another tree or cluster")
+      expect(response.parsed_body["errors"].join).to include("another tree, gateway or cluster")
     end
 
     it "rejects an ews_alert_id belonging to another organization" do

@@ -146,7 +146,8 @@ class MaintenanceRecord < ApplicationRecord
   # не засвідчувалась би ніколи.
   validate :biomass_claim_targets_a_tree
   # Привʼязана тривога закривається сама (`EcosystemHealingWorker`), а номер її вводять руками: тривога
-  # дерева — лише для цього дерева чи шлюзу її кластера, кластерна — для цілі того самого кластера.
+  # дерева — лише для цього дерева чи шлюзу її кластера; тривога, що називає шлюз (`uid` у параметрах), —
+  # лише для нього, поки він є; решта кластерних — для цілі того самого кластера.
   # Судиться, коли пара міняється: дерево, перенесене згодом, не робить старі записи невиправними.
   validate :alert_is_about_the_target,
            if: -> { ews_alert_id_changed? || maintainable_id_changed? || maintainable_type_changed? }
@@ -579,6 +580,8 @@ end
 
     same = if ews_alert.tree_id && maintainable.is_a?(Tree)
       ews_alert.tree_id == maintainable.id
+    elsif (named = Gateway.find_by(uid: ews_alert.message_params["uid"]))
+      named == maintainable
     else
       ews_alert.cluster_id == maintainable.cluster_id
     end

@@ -626,6 +626,15 @@ class EwsAlert < ApplicationRecord
     gateway.present? && !gateway.online?
   end
 
+  # Пожежа — подія: робота, виконана ДО неї, її не гасила. Мить — останній перетин порога (`crossed_at`
+  # повторної тривоги, той самий рядок) або поява тривоги; до хвилини — точніше поля «Виконано о» не буває.
+  def fire_started_after?(moment)
+    return false unless alert_type_fire_detected?
+
+    crossed_at = message_params["crossed_at"]
+    (crossed_at ? Time.zone.iso8601(crossed_at) : created_at).beginning_of_minute > moment
+  end
+
   # Чи потребує цей інцидент негайного втручання актуаторів?
   def actionable?
     severity_critical? && (alert_type_fire_detected? || alert_type_severe_drought?)
