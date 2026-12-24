@@ -4,7 +4,6 @@ lt:
     event_row:
       maintenance: "🔧 %{action}: atliko %{user}"
       system_pulse: "● Aptiktas sistemos impulsas"
-      system_user: Sistema
       threat: "⚠ Grėsmė: %{type} %{cluster}"
       unknown_cluster: Nežinomas
     home:

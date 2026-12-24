@@ -105,11 +105,12 @@ RSpec.describe Dashboard::EventRow do
     end
   end
 
-  describe "MaintenanceRecord with no user or action" do
-    let(:event) { MaintenanceRecord.new(performed_at: 1.minute.ago) }
+  # Без імені — людина, чий акаунт стерто: підпис «Система» приписав би її роботу платформі.
+  describe "MaintenanceRecord by a person without a name" do
+    let(:event) { MaintenanceRecord.new(action_type: "inspection", user: User.new, performed_at: 1.minute.ago) }
 
-    it "renders the maintenance summary with the System fallback user" do
-      expect(render_component(event: event)).to include("by System")
+    it "calls the author unknown, never the platform" do
+      expect(render_component(event: event)).to include("Inspection: by Unknown")
     end
   end
 end

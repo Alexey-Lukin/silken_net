@@ -254,15 +254,16 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         expect(maintenance_feed).to be_empty
       end
 
-      # Стирання за GDPR знімає з людини організацію, а її візити лишаються свідченням про дерева клієнта.
-      it "keeps the visits of an author whose account was erased" do
+      # Стирання за GDPR знімає з людини організацію й імʼя, а її візити лишаються свідченням про дерева клієнта —
+      # і лишаються роботою людини, не платформи.
+      it "keeps the visits of an author whose account was erased, and does not sign them by the platform" do
         author = create(:user, organization: organization)
         create(:maintenance_record, maintainable: create(:tree, cluster: cluster), user: author)
-        author.update_columns(organization_id: nil, first_name: nil)
+        Prosopite.pause { Gdpr::AnonymizeUserService.call(author) }
 
         get "/dashboard", headers: headers
 
-        expect(maintenance_feed).to contain_exactly(/Inspection.*System/)
+        expect(maintenance_feed).to contain_exactly("🔧 Inspection: by Unknown")
       end
 
       def maintenance_feed = Nokogiri::HTML5(response.body).css("span").map(&:text).grep(/\A🔧/)

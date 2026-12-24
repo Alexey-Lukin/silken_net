@@ -24,7 +24,11 @@ module Dashboard
       # різновид промаху: фраза виглядає локалізованою, а всередині англійський
       # токен. Мітку бере той самий TextFormatter, що й `Alerts::Row`.
       when EwsAlert then t(".threat", type: TreeChronicle::TextFormatter.alert_title(@event), cluster: @event.cluster&.name || t(".unknown_cluster"))
-      when MaintenanceRecord then t(".maintenance", action: @event.action_type_label, user: @event.user&.first_name || t(".system_user"))
+      # Без імені — стертий акаунт, і робота лишається людини, не «Системи». ⛔ Не `full_name`: він падає на адресу, а
+      # автор буває з чужої організації (скіл `backend` #27).
+      when MaintenanceRecord
+        t(".maintenance", action: @event.action_type_label,
+                          user: @event.user.first_name || t("trees.chronicle.templates.maintenance.unknown_technician"))
       else t(".system_pulse")
       end
     end
