@@ -1087,7 +1087,7 @@ Soldier — gossip-uplift (3-hop reach)
 |-------|--------|----------|--------|--------|-----------|
 | CMD_TIME_SYNC envelope | `0x9C` | Rails→Queen (CoAP, доставка = poll §4а [FW.60]) | `[0x9C][unix_ts_be:4][inner_payload]` | 5+N байт | FW.20 §1, `app/workers/concerns/coap_encryption.rb` |
 | Time Beacon | `0x9C` + magic `'B'` | Queen→Soldier (LoRa ECB) | `[0x9C][ts:4][TDMA:4 →§5а.2а][AUTH\|TTL][magic 'B'][PAD:5]` | 16 байт | FW.20 §2 |
-| SYNC_REQUEST | `0x56` + magic `'S'` | Soldier→Queen (LoRa ECB) | `[0x56][DID:4][secs_since_sync:4][PANIC_TTL][magic 'S' = 0x53][vcap_mv:2 BE][PAD:3]` | 16 байт | FW.20-S2 §3, `firmware/soldier/main.c:Build_Time_Sync_Request_Payload` |
+| SYNC_REQUEST | `0x56` + magic `'S'` | Soldier→Queen (LoRa ECB) | `[0x56][DID:4][secs_since_sync:4][PANIC_TTL][magic 'S' = 0x53][vcap_mv:2 BE][PAD:3]` | 16 байт | FW.20-S2 §3, `firmware/common/wall_time.h:Build_Time_Sync_Request_Payload` |
 | Gossip ts_lsb (freeze) | — | Soldier→Soldier (piggyback у telemetry) | 21B ECB: plaintext byte 14 = `(soldier_unix_ts & 0xFFu)`, valid коли `StatusByte & PANIC_FLAG_BIT == 0`. **CCM wire-rev2: AAD byte 4** (cleartext навмисно — сусід читає без per-Soldier ключа, бекенд автентифікує MIC'ом; [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security) wire-budget ledger) | 1 байт задарма обома форматами | FW.20-S2 §5 |
 
 #### 5а.2а TDMA слот-розкладка маяка — байти 5..8 (ARCH.26 L2) — 📐 wire-дім
@@ -1136,14 +1136,16 @@ Soldier — gossip-uplift (3-hop reach)
 #define BEACON_RELAY_MIN_TTL             2u         // TTL=1 не релеїться
 #define BEACON_RELAY_MAX_HOP_DELAY_SEC   3600UL     // sanity cap
 
-#define SYNC_REQ_MARKER                  0x56       // Soldier→Queen sync request
-#define SYNC_REQ_MAGIC_BYTE              0x53       // 'S' magic у byte 10
+// firmware/common/wall_time.h — спільно з Королевою
+#define SYNC_REQ_MARKER                  0x56u      // Soldier→Queen sync request
+#define SYNC_REQ_MAGIC_BYTE              0x53u      // 'S' magic у byte 10
 
 // [FW.20-S2 4/5] Anti-storm журнал поколінь (firmware/common/beacon_dedup.h)
 #define FW20_DEDUP_KV_KEY                0x20u      // Flash-KV: [gen_hi:24|window:8]
 #define FW20_DEDUP_GEN_SECONDS           900u       // такт покоління = період маяка
 #define FW20_DEDUP_WINDOW_BITS           8u         // 2 год — глибше за max hop-delay
 #define FW20_MESH_RELAY_ENABLED          0          // фліп = bench Flash-KV HAL
+// firmware/common/wall_time.h
 // Wall-кванти Солдата = ПРОБУДЖЕННЯ (2026-06-11): HAL_GetTick мертвий у
 // STOP2 — tick-пороги розтягувались у ~6-15× wall (та сама пастка, що
 // FW.27-B). Цикл 26-32 с (IWDG-вікно) → пробудження і є годинник.
@@ -1169,7 +1171,7 @@ Soldier — gossip-uplift (3-hop reach)
 | Queen beacon plaintext | `Build_Time_Beacon_Plaintext` byte 9 = 0x82 (auth=1 \| TTL=2 — регресійна точка) | `firmware/test/test_queen_logic.c` |
 | Queen: вік мітки сервера | `Queen_Time_Now` — 60 діб без сервера через переповнення тіка: рівно до доби, далі «часу не знаю», стара мітка не воскресає | `firmware/test/test_queen_logic.c` |
 | Soldier beacon RX | authoritative/relay/legacy byte9 → flag | `firmware/test/test_soldier_logic.c` |
-| Soldier drift-monitor | `Soldier_Should_Request_Time_Sync` cold-boot/grace/cooldown/payload layout | `firmware/test/test_soldier_logic.c` |
+| Soldier drift-monitor | вузол пробудження за пробудженням: hello в grace, перший зойк, cooldown, поріг тиші (`Soldier_Grace_Hello` · `Soldier_Should_Request_Time_Sync`) і кадр `0x56` байт у байт; місця виклику в `main.c` — піни цілі `soldier` | `firmware/test/test_soldier_logic.c` |
 | Soldier mesh-relay (per-hop drift) | `Soldier_Try_Relay_Time_Beacon` всі drop-reasons + happy + boundary (NULL-dedup = legacy auth-гейт) | `firmware/test/test_soldier_logic.c` |
 | Soldier mesh-relay anti-storm (4/5) | журнал поколінь: auth=0 unlock, подвійний маяк у такті, пінг-понг при TTL=4, out-of-order у вікні, stale-відмова, DUPLICATE-останнім | `firmware/test/test_soldier_logic.c` |
 | Журнал 0x20 persistence | roundtrip/window-slide/big-jump/wear-дисципліна/program-fail/garbage/compact — поверх реального Flash-KV з power-cut | `firmware/test/test_flash_kv.c` |

@@ -109,12 +109,9 @@
 #include "../common/ota_rerequest_wire.h"
 #include "ota_rerequest_table.h"
 
-// [ARCH.41-C / FW.20-S2] SYNC_REQ — зойк «Королево, час!» (дзеркало
-// soldier/main.c freeze-contract): [0x56][DID:4][secs_since_sync:4][TTL]
-// ['S'][vcap_mv:2][pad:3]. Шлеться у cold-boot grace-вікні (hello) або
-// сторожовим псом дрейфу. Відповідь — негайна перемотка маяка.
-#define SYNC_REQ_MARKER            0x56
-#define SYNC_REQ_MAGIC_BYTE        0x53  /* 'S' */
+// [ARCH.41-C / FW.20-S2] SYNC_REQ (0x56) — зойк «Королево, час!»: розкладка й маркери —
+// ../common/wall_time.h (через rx_route.h), спільні із Солдатом. Шлеться у cold-boot
+// grace-вікні (hello) або сторожовим псом дрейфу. Відповідь — негайна перемотка маяка.
 
 // [FW.2] Гейт CCM-тракту Королеви (RX air-кадр + air+1-батч). Живе ТУТ (не біля
 // freeze-contract секції внизу), бо ринг/CIFO/flush вище споживають його.

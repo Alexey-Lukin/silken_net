@@ -3620,166 +3620,62 @@ TEST(test_fw20s2_legacy_beacon_byte9_zero_clears_flag) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [FW.20-S2] Drift-monitor + Panic Time-Sync Request
+ * [FW.20-S2 · ARCH.41-C] Зойк 0x56: hello холодного старту й сторож тиші (wall_time.h)
  * ════════════════════════════════════════════════════════════════════
- * Дзеркало логіки з firmware/soldier/main.c:
- *   - Soldier_Should_Request_Time_Sync() — wall-кванти = пробудження
- *   - Soldier_Seconds_Since_Last_Sync()
- *   - Build_Time_Sync_Request_Payload(out, did, secs_since_sync, vcap_mv)
- * Кенозис тесту: відтворюємо «Солдат не чув Королеви 13 годин» і перевіряємо,
- * що сторожовий пес часу подає голос (з cooldown'ом проти спаму ефіру).
- */
-#define FW20S2_SYNC_REQ_MARKER            0x56
-#define FW20S2_SYNC_REQ_MAGIC_BYTE        0x53  /* 'S' */
-#define FW20S2_SYNC_REQ_PACKET_SIZE       16
-/* Wall-кванти = ПРОБУДЖЕННЯ (tick мертвий у STOP2 — дзеркало main.c). */
-#define FW20S2_DRIFT_THRESHOLD_WAKEUPS    1440u  /* ≈12 год при циклі 26-32 с */
-#define FW20S2_REQUEST_COOLDOWN_WAKEUPS   120u   /* ≈1 год */
-#define FW20S2_COLD_BOOT_GRACE_WAKEUPS    20u    /* ≈10 хв */
-#define FW20S2_NOMINAL_CYCLE_S            30u
-#define FW20S2_PANIC_TTL                  5
+ * Що main.c рахує пробудження, шле hello ЗАМІСТЬ телеметрії, а зойк — ПОВЕРХ неї, — піни цілі
+ * soldier; що Королева впізнає кадр за маркером і магією — пін цілі queen. */
 
-/* Test-local mirrors of firmware globals (Soldier-side).
- * Reuse existing test_soldier_unix_ts defined earlier (FW.20-S1 beacon RX). */
-static uint16_t test_wakeups_since_boot         = 0;
-static uint16_t test_wakeups_since_sync         = 0;
-static uint16_t test_wakeups_since_sync_request = 0;
-static uint8_t  test_sync_request_ever          = 0;
+/* Вузол, який щопробудження робить те саме, що main.c: рахує, тоді шле hello або питає сторожа. */
+typedef struct {
+    uint32_t sync_ts;
+    uint16_t since_boot, since_sync, since_request;
+    uint8_t  requested_ever;
+} SyncNode;
+typedef enum { SYNC_NODE_QUIET, SYNC_NODE_HELLO, SYNC_NODE_REQUEST } SyncNodeVoice;
+static SyncNodeVoice sync_node_wake(SyncNode *n) {
+    n->since_boot++; n->since_sync++; n->since_request++;
+    if (Soldier_Grace_Hello(n->sync_ts, n->since_boot)) return SYNC_NODE_HELLO;
+    if (!Soldier_Should_Request_Time_Sync(n->sync_ts, n->since_boot, n->since_sync,
+                                          n->requested_ever, n->since_request)) return SYNC_NODE_QUIET;
+    n->since_request = 0; n->requested_ever = 1;
+    return SYNC_NODE_REQUEST;
+}
 
-static uint8_t Test_Should_Request_Time_Sync(void) {
-    if (test_sync_request_ever &&
-        test_wakeups_since_sync_request < FW20S2_REQUEST_COOLDOWN_WAKEUPS) return 0;
-    if (test_soldier_unix_ts == 0) {
-        return (test_wakeups_since_boot >= FW20S2_COLD_BOOT_GRACE_WAKEUPS) ? 1 : 0;
+TEST(test_fw20s2_cold_boot_says_hello_then_requests_by_cooldown) {
+    /* Маяка не чути від народження: hello 19 пробуджень, на 20-му — перший зойк (без cooldown'а),
+     * далі зойк раз на 120 пробуджень, а між ними телеметрія йде сама. */
+    SyncNode n = {0};
+    for (int w = 1; w < 20; w++) ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_HELLO);
+    ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_REQUEST);
+    for (int round = 0; round < 3; round++) {
+        for (int w = 1; w < 120; w++) ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_QUIET);
+        ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_REQUEST);
     }
-    return (test_wakeups_since_sync >= FW20S2_DRIFT_THRESHOLD_WAKEUPS) ? 1 : 0;
 }
 
-static uint32_t Test_Seconds_Since_Last_Sync(void) {
-    if (test_soldier_unix_ts == 0) return 0;
-    return (uint32_t)test_wakeups_since_sync * FW20S2_NOMINAL_CYCLE_S;
+TEST(test_fw20s2_silence_past_threshold_wakes_the_watchdog) {
+    /* Маяк чули — hello більше не буде; сторож гавкає рівно на порозі тиші, тоді тримає cooldown. */
+    SyncNode n = { .sync_ts = 1714000000u, .since_boot = 3 };
+    for (int w = 1; w < 1440; w++) ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_QUIET);
+    ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_REQUEST);
+    for (int w = 1; w < 120; w++) ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_QUIET);
+    ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_REQUEST);
+    n.since_sync = 0;                                             /* маяк почуто (Silken_Beacon_Commit) */
+    for (int w = 1; w < 1440; w++) ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_QUIET);
 }
 
-static void Test_Build_Time_Sync_Request_Payload(uint8_t* out, uint32_t did,
-                                                   uint32_t secs_since_sync,
-                                                   uint16_t vcap_mv) {
-    out[0]  = FW20S2_SYNC_REQ_MARKER;
-    out[1]  = (uint8_t)(did >> 24);
-    out[2]  = (uint8_t)(did >> 16);
-    out[3]  = (uint8_t)(did >> 8);
-    out[4]  = (uint8_t)(did & 0xFFu);
-    out[5]  = (uint8_t)(secs_since_sync >> 24);
-    out[6]  = (uint8_t)(secs_since_sync >> 16);
-    out[7]  = (uint8_t)(secs_since_sync >> 8);
-    out[8]  = (uint8_t)(secs_since_sync & 0xFFu);
-    out[9]  = FW20S2_PANIC_TTL;
-    out[10] = FW20S2_SYNC_REQ_MAGIC_BYTE;
-    out[11] = (uint8_t)(vcap_mv >> 8);   /* [ARCH.41-C] мВ VDDA у hello */
-    out[12] = (uint8_t)(vcap_mv & 0xFFu);
-    for (uint8_t i = 13; i < FW20S2_SYNC_REQ_PACKET_SIZE; i++) out[i] = 0;
-}
-
-static void Test_FW20S2_Reset(void) {
-    test_soldier_unix_ts            = 0;
-    test_soldier_unix_ts_local_tick = 0;
-    test_wakeups_since_boot         = 0;
-    test_wakeups_since_sync         = 0;
-    test_wakeups_since_sync_request = 0;
-    test_sync_request_ever          = 0;
-}
-
-TEST(test_fw20s2_drift_cold_boot_grace_no_request) {
-    /* Cold-boot, 2 пробудження (≈1 хв) — ще у grace (20 пробуджень ≈10 хв). */
-    Test_FW20S2_Reset();
-    test_wakeups_since_boot = 2;
-    ASSERT_EQ(Test_Should_Request_Time_Sync(), 0);
-}
-
-TEST(test_fw20s2_drift_cold_boot_after_grace_requests) {
-    /* Cold-boot, 22 пробудження (≈11 хв) — grace вийшов, beacon не прилетів. */
-    Test_FW20S2_Reset();
-    test_wakeups_since_boot = 22;
-    ASSERT_EQ(Test_Should_Request_Time_Sync(), 1);
-}
-
-TEST(test_fw20s2_drift_recently_synced_no_request) {
-    /* Beacon ≈1 год тому (120 пробуджень) — далеко від ≈12-год порогу (1440). */
-    Test_FW20S2_Reset();
-    test_soldier_unix_ts    = 1714000000u;
-    test_wakeups_since_sync = 120;
-    ASSERT_EQ(Test_Should_Request_Time_Sync(), 0);
-}
-
-TEST(test_fw20s2_drift_past_threshold_triggers_request) {
-    /* Тиша ≈13 год (1560 пробуджень) — поза порогом. Сторожовий пес гавкає. */
-    Test_FW20S2_Reset();
-    test_soldier_unix_ts    = 1714000000u;
-    test_wakeups_since_sync = 1560;
-    ASSERT_EQ(Test_Should_Request_Time_Sync(), 1);
-}
-
-TEST(test_fw20s2_drift_cooldown_suppresses_repeat_request) {
-    /* Уже просили ≈30 хв тому (60 пробуджень), дрейф досі великий — мовчимо
-     * до ≈1 год (120). */
-    Test_FW20S2_Reset();
-    test_soldier_unix_ts            = 1714000000u;
-    test_wakeups_since_sync         = 1560;
-    test_sync_request_ever          = 1;
-    test_wakeups_since_sync_request = 60;
-    ASSERT_EQ(Test_Should_Request_Time_Sync(), 0);
-
-    /* 130 пробуджень від попереднього зойку — понад cooldown, знову можна. */
-    test_wakeups_since_sync_request = 130;
-    ASSERT_EQ(Test_Should_Request_Time_Sync(), 1);
-}
-
-TEST(test_fw20s2_seconds_since_sync_zero_when_never_synced) {
-    Test_FW20S2_Reset();
-    test_wakeups_since_sync = 999;
-    ASSERT_EQ(Test_Seconds_Since_Last_Sync(), 0u);
-}
-
-TEST(test_fw20s2_seconds_since_sync_computed_warm) {
-    /* 1560 пробуджень × 30 с номіналу = 46 800 с (≈13 год) — масштаб для
-     * Grafana-алерту, точність ±20% за циклом 26-32 с. */
-    Test_FW20S2_Reset();
-    test_soldier_unix_ts    = 1714000000u;
-    test_wakeups_since_sync = 1560;
-    ASSERT_EQ(Test_Seconds_Since_Last_Sync(), 46800u);
+TEST(test_fw20s2_seconds_since_sync_on_the_wire) {
+    ASSERT_EQ(Soldier_Seconds_Since_Last_Sync(0u, 999u), 0u);     /* ніколи не чули — нуль, не тиша від старту */
+    ASSERT_EQ(Soldier_Seconds_Since_Last_Sync(1714000000u, 1560u), 46800u);
+    ASSERT_EQ(Soldier_Seconds_Since_Last_Sync(1714000000u, 0xFFFFu), 1966050u);  /* сатурований лічильник, не wrap */
 }
 
 TEST(test_fw20s2_sync_req_payload_layout) {
-    uint8_t p[FW20S2_SYNC_REQ_PACKET_SIZE];
-    Test_Build_Time_Sync_Request_Payload(p, 0xCAFEBABEu, 47000u, 4321u);
-    ASSERT_EQ(p[0], FW20S2_SYNC_REQ_MARKER);
-    /* DID big-endian */
-    ASSERT_EQ(p[1], 0xCAu);
-    ASSERT_EQ(p[2], 0xFEu);
-    ASSERT_EQ(p[3], 0xBAu);
-    ASSERT_EQ(p[4], 0xBEu);
-    /* secs_since_sync big-endian: 47000 = 0x0000B798 */
-    ASSERT_EQ(p[5], 0x00u);
-    ASSERT_EQ(p[6], 0x00u);
-    ASSERT_EQ(p[7], 0xB7u);
-    ASSERT_EQ(p[8], 0x98u);
-    ASSERT_EQ(p[9], FW20S2_PANIC_TTL);
-    ASSERT_EQ(p[10], FW20S2_SYNC_REQ_MAGIC_BYTE);
-    /* [ARCH.41-C] vcap_mv big-endian: 4321 = 0x10E1 */
-    ASSERT_EQ(p[11], 0x10u);
-    ASSERT_EQ(p[12], 0xE1u);
-    /* PAD bytes 13..15 must be zeroed */
-    for (int i = 13; i < FW20S2_SYNC_REQ_PACKET_SIZE; i++) ASSERT_EQ(p[i], 0u);
-}
-
-TEST(test_fw20s2_sync_req_marker_disambiguation_from_ota_req) {
-    /* OTA_REQ використовує 0x55 + magic 'R' (FW.27-B); SYNC_REQ — 0x56 + 'S'.
-     * Жоден байт-у-байт overlap'у — маркер І магія різні. */
-    uint8_t p[FW20S2_SYNC_REQ_PACKET_SIZE];
-    Test_Build_Time_Sync_Request_Payload(p, 0xDEADBEEFu, 0u, 3300u);
-    ASSERT_TRUE(p[0] != 0x55u);              /* НЕ OTA_REQ_MARKER */
-    ASSERT_TRUE(p[10] != 'R');               /* НЕ FW.27-B magic */
-    ASSERT_EQ(p[0], 0x56u);
-    ASSERT_EQ(p[10], 'S');
+    static const uint8_t want[16] = { 0x56, 0xCA,0xFE,0xBA,0xBE, 0x00,0x00,0xB7,0x98, 5, 'S', 0x10,0xE1, 0,0,0 };
+    uint8_t p[SYNC_REQ_PACKET_SIZE];
+    memset(p, 0xEE, sizeof(p));                                   /* буфер main.c — сирий стек */
+    Build_Time_Sync_Request_Payload(p, 0xCAFEBABEu, 47000u, 5u, 4321u);
+    ASSERT_EQ(memcmp(p, want, sizeof(want)), 0);
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -5152,15 +5048,10 @@ int main(void)
     RUN(test_fw20s2_legacy_beacon_byte9_zero_clears_flag);
 
     printf("\n  Drift-Monitor + Panic Sync Request (FW.20-S2):\n");
-    RUN(test_fw20s2_drift_cold_boot_grace_no_request);
-    RUN(test_fw20s2_drift_cold_boot_after_grace_requests);
-    RUN(test_fw20s2_drift_recently_synced_no_request);
-    RUN(test_fw20s2_drift_past_threshold_triggers_request);
-    RUN(test_fw20s2_drift_cooldown_suppresses_repeat_request);
-    RUN(test_fw20s2_seconds_since_sync_zero_when_never_synced);
-    RUN(test_fw20s2_seconds_since_sync_computed_warm);
+    RUN(test_fw20s2_cold_boot_says_hello_then_requests_by_cooldown);
+    RUN(test_fw20s2_silence_past_threshold_wakes_the_watchdog);
+    RUN(test_fw20s2_seconds_since_sync_on_the_wire);
     RUN(test_fw20s2_sync_req_payload_layout);
-    RUN(test_fw20s2_sync_req_marker_disambiguation_from_ota_req);
 
     printf("\n  Mesh-Relay Per-Hop Drift Compensation (FW.20-S2):\n");
     RUN(test_fw20s2_relay_happy_path_with_drift_compensation);

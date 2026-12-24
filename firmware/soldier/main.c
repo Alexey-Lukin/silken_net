@@ -594,30 +594,12 @@ static void FW17_Restore_Key_Version(uint32_t did)
 // з опкодом 0x56, щоб Королева повторила beacon. Cooldown (≈1 год
 // пробуджень) запобігає спаму при тривалій тиші Королеви.
 //
-// SSOT для опкодів: 03_01 §4.5а Downlink Opcode Map. 0x56 — uplink-діапазон
-// поряд з 0x55 (FW.27-B OTA Re-Request); 0x9C beacon — downlink і не
-// перетинається. Магія 'S' у байті 10 — миттєва дезамбігвація з 0x55 magic 'R'.
+// Wire, пороги й рішення — ../common/wall_time.h (One-Home з Королевою й host-тестами).
 //
 // Вшито у hot path обабіч ФАЗИ 4: cold-boot hello (ARCH.41-C — 0x56 ЗАМІСТЬ
 // телеметрії у grace-вікні, щоциклово) та warm-зойк watchdog'а (0x56 ПОВЕРХ
 // телеметрії, cooldown-гейт). Mesh-relay маяка між Солдатами — RX-гілка
 // Сценарію 0 за гейтом FW20_MESH_RELAY_ENABLED (фліп = bench Flash-KV HAL).
-#define SYNC_REQ_MARKER                  0x56       // [FW.20-S2] Uplink: «Королево, час!»
-#define SYNC_REQ_MAGIC_BYTE              0x53       // [FW.20-S2] 'S' = sync — у байті 10
-#define SYNC_REQ_PACKET_SIZE             16         // Один AES-128-ECB блок (post-ARCH.42)
-// Час-пороги — у ПРОБУДЖЕННЯХ, не мілісекундах: HAL_GetTick заморожений у
-// STOP2, tick-різниця міряла лише active-час (~2-5 с/цикл) і розтягувала
-// інтервали у ~6-15× wall (та сама пастка, що FW.27-B тиша). Цикл 26-32 с
-// (IWDG-вікно) → пробудження і є wall-квант Солдата. ⚠️ Правдиві ці пороги лише там, де
-// SRAM живе між пробудженнями І цикл ≈ 30 с, — такого режиму немає: цикл IWDG — це скид
-// (лічильники обнуляються щоразу), а WUT/STOP2 і Standby мають інший каденс; переведення
-// на wall-мітки — 00_07 FW.54.
-#define TIME_SYNC_DRIFT_THRESHOLD_WAKEUPS 1440u     // ≈12 год без beacon'а → панікуємо
-#define TIME_SYNC_REQUEST_COOLDOWN_WAKEUPS 120u     // ≈1 год між повторними зойками
-#define TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS  20u      // ≈10 хв після boot перш ніж панікувати
-                                                    // (Soldier ще чекає першого beacon'а)
-#define SOLDIER_NOMINAL_CYCLE_S          30u        // номінал циклу для wire-конверсії wakeups→сек
-#define TIME_SYNC_REQ_PAD_BYTES          5          // [11..15] — резерв під майбутні поля
 
 // Wall-кванти Солдата (SRAM: переживають STOP2, гинуть з VBAT — і це
 // правильно: cold-boot перезапускає grace). Сатуруються, не обертаються.
@@ -625,76 +607,6 @@ uint16_t wakeups_since_boot         = 0; // [ARCH.41-C] grace-вікно cold-bo
 uint16_t wakeups_since_sync         = 0; // тиша від останнього beacon'а (drift-watchdog)
 uint16_t wakeups_since_sync_request = 0; // cooldown зойків 0x56
 uint8_t  sync_request_ever          = 0; // 0 = ще не просили (перший зойк без cooldown)
-
-// Чи варто Солдату просити re-broadcast beacon'а? (wall-кванти = пробудження)
-// Інваріанти:
-//   1. Якщо ще не отримували жодного beacon'а (soldier_unix_ts == 0):
-//      - Перші TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS — терпимо тишу,
-//        Королева могла ще не вийти на TX-вікно.
-//      - Після grace — просимо.
-//   2. Якщо отримували beacon, але тиша вже ≈12 год пробуджень → просимо.
-//   3. Cooldown: якщо вже просили <≈1 год пробуджень тому — не спамимо ефір.
-// Повертає 1 (треба просити) або 0 (мовчати).
-static uint8_t Soldier_Should_Request_Time_Sync(void)
-{
-    // Cooldown guard: перше прохання (sync_request_ever == 0) проходить завжди.
-    if (sync_request_ever &&
-        wakeups_since_sync_request < TIME_SYNC_REQUEST_COOLDOWN_WAKEUPS) {
-        return 0;
-    }
-
-    if (soldier_unix_ts == 0) {
-        // Cold-boot: ще ніколи не чули beacon'а. Дочекаємося grace.
-        return (wakeups_since_boot >= TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS) ? 1 : 0;
-    }
-
-    // Warm: тиша від останнього beacon'а у пробудженнях.
-    return (wakeups_since_sync >= TIME_SYNC_DRIFT_THRESHOLD_WAKEUPS) ? 1 : 0;
-}
-
-// Приблизні секунди тиші від останнього beacon'а (0 якщо ще не чули) —
-// wire-поле 0x56 для масштабу дрейфу у Grafana: wakeups × номінал циклу.
-// Точність ±20% (цикл 26-32 с) — для алерту «не чув Королеву Y годин» досить.
-static uint32_t Soldier_Seconds_Since_Last_Sync(void)
-{
-    if (soldier_unix_ts == 0) return 0;
-    return (uint32_t)wakeups_since_sync * SOLDIER_NOMINAL_CYCLE_S;
-}
-
-// Збираємо 16-байтний uplink-плейн «панічний sync-запит» / cold-boot hello
-// (ARCH.41-C — той самий wire, hello шле secs_since_sync=0). Wire-формат:
-//
-//   Byte 0     : SYNC_REQ_MARKER (0x56)
-//   Byte 1..4  : DID big-endian
-//   Byte 5..8  : secs_since_sync big-endian (uint32; 0 = ніколи не чули)
-//   Byte 9     : TTL (PANIC_TTL=5 — пакет повинен пробитися через mesh)
-//   Byte 10    : SYNC_REQ_MAGIC_BYTE ('S' = 0x53) — миттєва дезамбігвація
-//                від 0x55 OTA_REQ (де байт 10 не визначений)
-//   Byte 11..12: vcap_mv big-endian [ARCH.41-C] — мВ VDDA у hello
-//                (бекенд бачить шину й коли телеметрія відкладена; що вона
-//                каже про запас елемента, залежить від тракту — 03_01 §1.4)
-//   Byte 13..15: PAD = 0 (резерв під майбутні поля: pkt_seq, last_known_ts, ...)
-//
-// Перед TX обгортаємо в AES-128-ECB як звичайний LoRa-пакет (post-ARCH.42).
-static void Build_Time_Sync_Request_Payload(uint8_t* out, uint32_t did,
-                                              uint32_t secs_since_sync,
-                                              uint16_t vcap_mv)
-{
-    out[0]  = SYNC_REQ_MARKER;
-    out[1]  = (uint8_t)(did >> 24);
-    out[2]  = (uint8_t)(did >> 16);
-    out[3]  = (uint8_t)(did >> 8);
-    out[4]  = (uint8_t)(did & 0xFFu);
-    out[5]  = (uint8_t)(secs_since_sync >> 24);
-    out[6]  = (uint8_t)(secs_since_sync >> 16);
-    out[7]  = (uint8_t)(secs_since_sync >> 8);
-    out[8]  = (uint8_t)(secs_since_sync & 0xFFu);
-    out[9]  = PANIC_TTL;
-    out[10] = SYNC_REQ_MAGIC_BYTE;
-    out[11] = (uint8_t)(vcap_mv >> 8);
-    out[12] = (uint8_t)(vcap_mv & 0xFFu);
-    for (uint8_t i = 13; i < SYNC_REQ_PACKET_SIZE; i++) out[i] = 0;
-}
 
 // =========================================================================
 // [ARCH.41-B] Sentinel «час невідомий» в acoustic-байті
@@ -2309,8 +2221,7 @@ int main(void)
     uint8_t time_uncertain = (soldier_unix_ts == 0u) ? 1u : 0u;
     // Grace — у пробудженнях (tick мертвий у STOP2: 10 хв tick-grace тривали б
     // ~1-2 год wall, відкладаючи телеметрію у стільки ж разів).
-    uint8_t grace_hello = (time_uncertain &&
-                           wakeups_since_boot < TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS) ? 1u : 0u;
+    uint8_t grace_hello = Soldier_Grace_Hello(soldier_unix_ts, wakeups_since_boot);
     // [FW.10] Морозна відмова від TX — ОДНЕ рішення пробудження на двох споживачів: Фаза 4
     // падає по ньому в Кенозис, а SENSE не будить BME280 для кадру, що не полетить (HW.32).
     // Входи — temp і vcap вище; після цього рядка їх ніхто не пише.
@@ -2578,7 +2489,7 @@ int main(void)
     if (grace_hello) {
         uint8_t hello_plain[SYNC_REQ_PACKET_SIZE];
         Build_Time_Sync_Request_Payload(hello_plain, tree_did,
-                                        0u /* ніколи не чули */, vcap_voltage);
+                                        0u /* ніколи не чули */, PANIC_TTL, vcap_voltage);
         HAL_CRYP_Encrypt(&hcryp, (uint32_t*)hello_plain, 4, (uint32_t*)encrypted_payload, 1000);
         HAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));
         // Cooldown НЕ чіпаємо: grace-hello летить КОЖНЕ пробудження навмисно
@@ -2644,11 +2555,12 @@ int main(void)
         // ⚠️ Ціна форми «поверх»: коли Королева стріляє у відповідь на телеметрію (хвиля OTA, борг,
         // команда), зойк гине під її пострілом разом із ним, а повтор — аж за cooldown'ом. Переставити
         // зойк наперед не можна: тоді телеметрію накрив би маяк-відповідь.
-        if (Soldier_Should_Request_Time_Sync()) {
+        if (Soldier_Should_Request_Time_Sync(soldier_unix_ts, wakeups_since_boot, wakeups_since_sync,
+                                             sync_request_ever, wakeups_since_sync_request)) {
             uint8_t sync_plain[SYNC_REQ_PACKET_SIZE];
             Build_Time_Sync_Request_Payload(sync_plain, tree_did,
-                                            Soldier_Seconds_Since_Last_Sync(),
-                                            vcap_voltage);
+                                            Soldier_Seconds_Since_Last_Sync(soldier_unix_ts, wakeups_since_sync),
+                                            PANIC_TTL, vcap_voltage);
             // Телеметрія вже відлетіла цілком (Send вище дочекався свого ефіру).
             HAL_CRYP_Encrypt(&hcryp, (uint32_t*)sync_plain, 4, (uint32_t*)encrypted_payload, 1000);
             HAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));

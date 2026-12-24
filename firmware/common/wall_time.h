@@ -192,6 +192,89 @@ static inline SilkenBeaconRx Silken_Beacon_Receive(const SilkenCalendarOps *ops,
 }
 
 /*
+ * [FW.20-S2 · ARCH.41-C] Зойк Солдата «Королево, час!» — uplink 0x56, один wire на два випадки: hello
+ * холодного старту (ЗАМІСТЬ телеметрії, щопробудження, доки маяка не чули) і сторож тиші (ПОВЕРХ
+ * телеметрії, з cooldown'ом). Королева відповідає маяком. SSOT опкодів — 03_01 §4.5а.
+ *
+ *   Byte 0     : SYNC_REQ_MARKER (0x56)
+ *   Byte 1..4  : DID big-endian
+ *   Byte 5..8  : secs_since_sync big-endian (uint32; 0 = ніколи не чули)
+ *   Byte 9     : TTL (PANIC_TTL — пакет повинен пробитися через mesh)
+ *   Byte 10    : SYNC_REQ_MAGIC_BYTE ('S' = 0x53): маркер — це й старший байт чийогось DID, тож
+ *                Королева впізнає зойк лише за обома
+ *   Byte 11..12: vcap_mv big-endian [ARCH.41-C] — мВ VDDA у hello
+ *                (бекенд бачить шину й коли телеметрія відкладена; що вона
+ *                каже про запас елемента, залежить від тракту — 03_01 §1.4)
+ *   Byte 13..15: PAD = 0 (резерв під майбутні поля: pkt_seq, last_known_ts, ...)
+ */
+#define SYNC_REQ_MARKER                  0x56u
+#define SYNC_REQ_MAGIC_BYTE              0x53u
+#define SYNC_REQ_PACKET_SIZE             16u   /* Один AES-128-ECB блок (post-ARCH.42) */
+
+/* Час-пороги — у ПРОБУДЖЕННЯХ, не мілісекундах: HAL_GetTick заморожений у
+ * STOP2, tick-різниця міряла лише active-час (~2-5 с/цикл) і розтягувала
+ * інтервали у ~6-15× wall (та сама пастка, що FW.27-B тиша). Цикл 26-32 с
+ * (IWDG-вікно) → пробудження і є wall-квант Солдата. ⚠️ Правдиві ці пороги лише там, де
+ * SRAM живе між пробудженнями І цикл ≈ 30 с, — такого режиму немає: цикл IWDG — це скид
+ * (лічильники обнуляються щоразу), а WUT/STOP2 і Standby мають інший каденс; переведення
+ * на wall-мітки — 00_07 FW.54. */
+#define TIME_SYNC_DRIFT_THRESHOLD_WAKEUPS  1440u   /* ≈12 год без beacon'а → панікуємо */
+#define TIME_SYNC_REQUEST_COOLDOWN_WAKEUPS 120u    /* ≈1 год між повторними зойками */
+#define TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS  20u     /* ≈10 хв після boot перш ніж панікувати */
+#define SOLDIER_NOMINAL_CYCLE_S            30u     /* номінал циклу для wire-конверсії wakeups→сек */
+
+/* Grace холодного старту: маяка ще не чули (sync_ts == 0), і вікно не вийшло — летить hello. */
+static inline uint8_t Soldier_Grace_Hello(uint32_t sync_ts, uint16_t since_boot)
+{
+    return (uint8_t)(sync_ts == 0u && since_boot < TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS);
+}
+
+/* Чи варто Солдату просити re-broadcast beacon'а? (wall-кванти = пробудження) 1 — просити.
+ *   1. Ще не чули жодного beacon'а: перші TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS терпимо тишу
+ *      (замість телеметрії йде hello), після grace — просимо.
+ *   2. Чули, але тиша вже ≈12 год пробуджень → просимо.
+ *   3. Cooldown: просили <≈1 год пробуджень тому — не спамимо ефір; перше прохання
+ *      (requested_ever == 0) проходить завжди. */
+static inline uint8_t Soldier_Should_Request_Time_Sync(uint32_t sync_ts, uint16_t since_boot,
+                                                       uint16_t since_sync, uint8_t requested_ever,
+                                                       uint16_t since_request)
+{
+    if (requested_ever && since_request < TIME_SYNC_REQUEST_COOLDOWN_WAKEUPS) return 0u;
+    if (sync_ts == 0u) return (uint8_t)(since_boot >= TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS);
+    return (uint8_t)(since_sync >= TIME_SYNC_DRIFT_THRESHOLD_WAKEUPS);
+}
+
+/* Приблизні секунди тиші від останнього beacon'а (0 якщо ще не чули) —
+ * wire-поле 0x56 для масштабу дрейфу у Grafana: wakeups × номінал циклу.
+ * Точність ±20% (цикл 26-32 с) — для алерту «не чув Королеву Y годин» досить. */
+static inline uint32_t Soldier_Seconds_Since_Last_Sync(uint32_t sync_ts, uint16_t since_sync)
+{
+    if (sync_ts == 0u) return 0u;
+    return (uint32_t)since_sync * SOLDIER_NOMINAL_CYCLE_S;
+}
+
+/* Перед TX плейн обгортають в AES-128-ECB як звичайний LoRa-пакет (post-ARCH.42). */
+static inline void Build_Time_Sync_Request_Payload(uint8_t out[SYNC_REQ_PACKET_SIZE], uint32_t did,
+                                                   uint32_t secs_since_sync, uint8_t ttl,
+                                                   uint16_t vcap_mv)
+{
+    out[0]  = SYNC_REQ_MARKER;
+    out[1]  = (uint8_t)(did >> 24);
+    out[2]  = (uint8_t)(did >> 16);
+    out[3]  = (uint8_t)(did >> 8);
+    out[4]  = (uint8_t)(did & 0xFFu);
+    out[5]  = (uint8_t)(secs_since_sync >> 24);
+    out[6]  = (uint8_t)(secs_since_sync >> 16);
+    out[7]  = (uint8_t)(secs_since_sync >> 8);
+    out[8]  = (uint8_t)(secs_since_sync & 0xFFu);
+    out[9]  = ttl;
+    out[10] = SYNC_REQ_MAGIC_BYTE;
+    out[11] = (uint8_t)(vcap_mv >> 8);
+    out[12] = (uint8_t)(vcap_mv & 0xFFu);
+    for (uint8_t i = 13; i < SYNC_REQ_PACKET_SIZE; i++) out[i] = 0;
+}
+
+/*
  * [FW.49 S1] Чи несе wall-значення справжній UTC? Незсинхований календар
  * біжить від RTC-default 2000-01-01 (946684800) — щоб перетнути цей поріг
  * (2020-09) без time-sync, вузол мусив би пропрацювати ~20 років. Дельтам
