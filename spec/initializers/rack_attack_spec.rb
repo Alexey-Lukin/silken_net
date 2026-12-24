@@ -451,21 +451,28 @@ RSpec.describe "Rack::Attack", type: :request do
   # THROTTLED RESPONSE FORMAT
   # -----------------------------------------------------------------------
   describe "throttled response" do
+    # Вікно — хвилина, тож на її 13-й секунді лишається 47: ціле вікно, віддане замість решти, тут видно.
+    before { travel_to Time.zone.local(2027, 1, 1, 12, 0, 13) }
+
     def refused_login(ip, **headers)
       11.times { |i| post "/login", params: { email: "person-#{i}@example.com", password: "wrong" }, headers: { "REMOTE_ADDR" => ip }.merge(headers) }
     end
 
-    def page_refresh
-      Nokogiri::HTML5(response.body).at_css('meta[http-equiv="refresh"]')["content"]
+    def ban(ip)
+      (FAIL2BAN_MAXRETRY + 1).times { get "/wp-login.php", headers: { "REMOTE_ADDR" => ip, "Accept" => "text/html" } }
     end
 
-    it "returns JSON with error message and Retry-After header" do
+    def page = Nokogiri::HTML5(response.body)
+
+    def page_refresh = page.at_css('meta[http-equiv="refresh"]')["content"]
+
+    it "returns JSON with error message and the seconds left in the window" do
       refused_login("2.3.4.5", "Accept" => "application/json")
 
       expect(response).to have_http_status(:too_many_requests)
       expect(response.media_type).to eq("application/json")
       expect(JSON.parse(response.body)).to eq("error" => "Rate limit exceeded")
-      expect(response.headers["Retry-After"].to_i).to be_between(1, 60)
+      expect(response.headers["Retry-After"]).to eq("47")
     end
 
     # 🔴 На не-HTML відповідь Turbo перезавантажує вкладку цілком: замість списку тривог — голий JSON без скрипта й
@@ -475,15 +482,42 @@ RSpec.describe "Rack::Attack", type: :request do
 
       expect(response).to have_http_status(:too_many_requests)
       expect(response.media_type).to eq("text/html")
-      expect(page_refresh).to eq(response.headers["Retry-After"])
+      expect([ page_refresh, response.headers["Retry-After"] ]).to eq(%w[47 47])
     end
 
-    it "does the same for a banned network" do
-      (FAIL2BAN_MAXRETRY + 1).times { get "/wp-login.php", headers: { "REMOTE_ADDR" => "2.3.4.7", "Accept" => "text/html" } }
+    # Вкладка натрапляє на бан будь-якої миті, а не на його початку: строк від миті запиту тримав би її мертвою ще
+    # пів години після кінця.
+    it "brings a banned tab back within a minute of the end, wherever in the ban it started" do
+      ban("2.3.4.7")
+      travel 29.minutes
+      get "/login", headers: { "REMOTE_ADDR" => "2.3.4.7", "Accept" => "text/html" }
 
       expect(response).to have_http_status(:forbidden)
       expect(response.media_type).to eq("text/html")
-      expect(page_refresh).to eq(response.headers["Retry-After"])
+      expect(page_refresh.to_i).to be_between(1, 60)
+
+      travel page_refresh.to_i.seconds
+      get "/login", headers: { "REMOTE_ADDR" => "2.3.4.7", "Accept" => "text/html" }
+      expect(response).to have_http_status(:ok)
+    end
+
+    # Чий це екран, край не знає: запис людини ще не прочитано.
+    it "explains itself in every language of the app" do
+      refusals = [ -> { refused_login("2.3.4.8", "Accept" => "text/html") }, -> { ban("2.3.4.9") } ]
+      refusals.each do |refuse|
+        refuse.call
+        texts = page.css("p").to_h { |paragraph| [ paragraph["lang"], paragraph.text ] }
+
+        expect(texts.keys).to match_array(I18n.available_locales.map(&:to_s))
+        expect(texts.values.uniq.size).to eq(I18n.available_locales.size)
+      end
+    end
+
+    # Без власної іконки браузер іде по /favicon.ico, а це 404 — лічильник бану тієї самої контори.
+    it "brings its own icon" do
+      refused_login("2.3.4.10", "Accept" => "text/html")
+
+      expect(Rails.public_path.join(page.at_css('link[rel="icon"]')["href"].delete_prefix("/"))).to exist
     end
   end
 

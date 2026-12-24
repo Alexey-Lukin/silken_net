@@ -70,6 +70,9 @@ lv:
       unauthorized: Nepieciešama autentifikācija. Vārti ir slēgti.
       validation_failed: Citadele noraidīja šīs vērtības. Atgriezieties formā un izlabojiet tās.
       validation_failed_title: Pārbaude neizdevās
+    edge:
+      banned: No šejienes nāca pārāk daudz noraidītu pieprasījumu, tāpēc piekļuve ir slēgta uz laiku līdz pusstundai. Lapa atsvaidzināsies pati.
+      throttled: Pārāk daudz pieprasījumu īsā laikā. Lapa atsvaidzināsies pati.
     messages:
       accepted: "— nepieciešama piekrišana"
       blank: "— nepieciešama vērtība"

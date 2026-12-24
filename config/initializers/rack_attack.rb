@@ -339,8 +339,9 @@ Rails.application.config.middleware.insert_after Rack::Attack, RackAttackFailCou
 # 7. REFUSAL — a ready string, no rendering: the limit stands exactly where CPU is dearest
 #
 # 🔴 Браузерові — сторінка, решті — JSON. На не-HTML відповідь Turbo перезавантажує вкладку цілком, і замість списку
-# тривог на екрані лишився б голий JSON: без скрипта й сокета він уже не оновиться. Сторінка вертається сама, щойно
-# мине строк. Текст англійський, як у `public/404.html`: до застосунку з його мовами запит не дійшов.
+# тривог на екрані лишився б голий JSON: без скрипта й сокета він уже не оновиться. Сторінка вертається сама. Текст —
+# усіма мовами застосунку одразу: чий це екран, край не знає. Іконка своя, бо без неї браузер іде по /favicon.ico, а
+# той 404 годує бан.
 # ---------------------------------------------------------------------------
 RACK_ATTACK_REFUSAL = lambda do |request, status:, error:, notice:, retry_after:|
   html = request.get_header("HTTP_ACCEPT").to_s.include?("text/html")
@@ -349,11 +350,15 @@ RACK_ATTACK_REFUSAL = lambda do |request, status:, error:, notice:, retry_after:
     <html lang="en">
       <head>
         <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="color-scheme" content="light dark">
         <meta http-equiv="refresh" content="#{retry_after}">
-        <title>#{error}</title>
+        <link rel="icon" href="/icon.png">
+        <title>Silken Net // #{status}</title>
       </head>
-      <body><p>#{notice} This page will reload by itself.</p></body>
+      <body>
+        #{I18n.available_locales.map { |locale| %(<p lang="#{locale}">#{I18n.t(notice, scope: "errors.edge", locale: locale)}</p>) }.join}
+      </body>
     </html>
   HTML
 
@@ -372,19 +377,14 @@ Rack::Attack.throttled_responder = lambda do |request|
     request,
     status: 429,
     error: "Rate limit exceeded",
-    notice: "Too many requests came from here in a short time.",
+    notice: :throttled,
     retry_after: window[:period] - window[:epoch_time] % window[:period] # до кінця вікна, а не на ціле вікно
   )
 end
 
+# Вкладка натрапляє на бан будь-якої миті, а не на його початку, тож перепитує щохвилини; читання бану не подовжує.
 Rack::Attack.blocklisted_responder = lambda do |request|
-  RACK_ATTACK_REFUSAL.call(
-    request,
-    status: 403,
-    error: "Forbidden",
-    notice: "Too many refused requests came from this network, so it is locked out for half an hour.",
-    retry_after: FAIL2BAN_BANTIME
-  )
+  RACK_ATTACK_REFUSAL.call(request, status: 403, error: "Forbidden", notice: :banned, retry_after: 1.minute.to_i)
 end
 
 # ---------------------------------------------------------------------------
