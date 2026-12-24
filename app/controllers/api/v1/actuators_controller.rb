@@ -171,16 +171,13 @@ module Api
 
         # Команда автоматично диспетчеризується через after_commit :dispatch_to_edge!
 
+        # Механіка відкладеного запису й пастка Rack-арності живуть у `IdempotentRequest` — тут лишається
+        # лише ЩО кешуємо. До розвилки форматів: запит axios Rails веде в `format.html`, а ключ він назвав.
+        response_body = { command_id: @command.id, status: "accepted" }
+        remember_idempotent_response!(response_body)
+
         respond_to do |format|
-          format.json do
-            response_body = { command_id: @command.id, status: "accepted" }
-
-            # Механіка відкладеного запису й пастка Rack-арності живуть у
-            # `IdempotentRequest` — тут лишається лише ЩО кешуємо.
-            remember_idempotent_response!(response_body)
-
-            render json: response_body, status: :accepted
-          end
+          format.json { render json: response_body, status: :accepted }
           format.turbo_stream do
             # ⛔ Без `.call`: картка ховає «Аварійну зупинку», коли не має view-контексту
             # (шлях воркерного броадкасту), тож перше ж натискання STOP забирало кнопку.

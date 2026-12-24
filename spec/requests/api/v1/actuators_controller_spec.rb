@@ -397,6 +397,22 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
         expect(response.parsed_body["command_id"]).to eq(first_command_id)
       end
 
+      # Ключ вимагали від кожного, а памʼятали лише в JSON-гілці: запит axios Rails читає як HTML, тож повтор
+      # після виконання наказу рушив би залізо вдруге — попри ключ.
+      it "remembers the key of a client whose Accept Rails reads as HTML, too" do
+        order = { action_payload: "OPEN_VALVE", duration_seconds: 30 }
+        sent = headers.merge("Idempotency-Key" => SecureRandom.uuid, "Accept" => "application/json, text/plain, */*")
+
+        post "/actuators/#{own_actuator.id}/execute", params: order, headers: sent
+        Array(request.env["rack.response_finished"]).each { |cb| cb.call(request.env, response.status, response.headers, nil) }
+        own_actuator.commands.update_all(status: :confirmed) # виконано — 409 уже не стримує
+
+        expect { post "/actuators/#{own_actuator.id}/execute", params: order, headers: sent }
+          .not_to change(ActuatorCommand, :count)
+        expect(response).to have_http_status(:accepted)
+        expect(response.parsed_body["command_id"]).to eq(own_actuator.commands.sole.id)
+      end
+
       it "writes idempotency cache via rack.response_finished callback" do
         idempotency_key = SecureRandom.uuid
         cache_key = "idempotency:actuator:#{own_actuator.id}:#{Digest::SHA256.hexdigest(idempotency_key)}"
