@@ -60,7 +60,7 @@
 #      no carrier at all — the tracker leg named only the .dockerignore half.
 #
 # Surfaces (post-OPS.37 — the Akash SDL is gone; the Kamal chain is the primary runtime):
-#   config/deploy.yml · config/deploy.canopy.yml · .kamal/secrets-common ·
+#   config/deploy.yml · config/deploy.canopy.yml · .kamal/secrets* ·
 #   terraform/compute.tf COAP_ENV heredoc · .dockerignore · .gitignore.
 #   ⚠️ Every subject here must appear in BOTH triggers — the `alloy` path-filter in ci.yml and
 #   the pattern in .githooks/pre-push — or the gate does not run on the diff it guards (four of
@@ -325,6 +325,9 @@ end
 configs = { KAMAL_BASE => YAML.safe_load_file(KAMAL_BASE), KAMAL_CANOPY => YAML.safe_load_file(KAMAL_CANOPY) }
 
 configs.each do |file, cfg|
+  # Kamal рендерить маніфест через ERB, а тут він читається сирим: `<%= ENV["…"] %>` у clear дав би ключ підпису
+  # всім ролям під будь-яким іменем.
+  failures << "#{file}: an ERB tag — Kamal renders it, this scan reads it raw; a secret goes through env.secret" if File.read(file).include?("<%")
   env_blocks(cfg).each do |scope, clear, secret_names|
     clear.each do |var, value|
       str = value.to_s

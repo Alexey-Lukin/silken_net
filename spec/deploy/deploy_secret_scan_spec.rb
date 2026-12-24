@@ -125,6 +125,13 @@ RSpec.describe "deploy_secret_scan: every form Kamal accepts" do # rubocop:disab
     expect(said).to include(".kamal/secrets: a secrets file this scan does not read")
   end
 
+  # Kamal рендерить маніфест через ERB: така змінна в clear несла б ключ підпису всім ролям під будь-яким іменем.
+  it "refuses an ERB tag: Kamal renders the manifest, the scan reads it raw" do
+    clean, said = scan_manifest { |cfg| cfg["env"]["clear"]["ANCHOR_SIGNER"] = '<%= ENV["ETHEREUM_ANCHOR_PRIVATE_KEY"] %>' }
+    expect(clean).to be(false)
+    expect(said).to include("config/deploy.yml: an ERB tag")
+  end
+
   it "refuses a line it cannot read instead of skipping it" do
     aggregate_failures do
       [ "x_token=a-real-value", "export X_TOKEN", "X_TOKEN" ].each do |line|
