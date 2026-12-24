@@ -46,7 +46,7 @@ class Organization < ApplicationRecord
   has_one_attached :logo
   validates :logo,
             content_type: { in: LOGO_CONTENT_TYPES },
-            size: { less_than: 5.megabytes }
+            size: { between: (1.byte)..(5.megabytes) }
 
   # --- НОРМАЛІЗАЦІЯ ---
   normalizes :billing_email, with: ->(e) { e.strip.downcase }

@@ -14,13 +14,16 @@ module Maintenance
     # і саме таку залежність правило UI.5/UI.6 і забороняє.
     # @param site_time_zone [ActiveSupport::TimeZone, nil] зона ділянки цілі [SEC.37] — подає
     #   контролер (компонент запитів не робить); `nil` — ціль ще невідома
-    def initialize(record:, existing_photos: [], photos_pagy: nil, current_user: nil, site_time_zone: nil)
+    # @param submission_key [String, nil] ключ відхиленого подання; щойно відкрита форма родить власний
+    def initialize(record:, existing_photos: [], photos_pagy: nil, current_user: nil, site_time_zone: nil,
+                   submission_key: nil)
       @record = record
       @editing = @record.persisted?
       @existing_photos = existing_photos
       @photos_pagy = photos_pagy
       @current_user = current_user
       @site_time_zone = site_time_zone
+      @submission_key = submission_key.presence || SecureRandom.uuid
     end
 
     def view_template
@@ -33,6 +36,8 @@ module Maintenance
           class: "space-y-8 p-8 border border-gaia-border bg-gaia-surface shadow-sm dark:shadow-none"
         ) do |f|
           render_form_header
+          # За ним сервер упізнає друге натискання тієї самої форми (`maintenance_records#create`).
+          input(type: "hidden", name: "submission_key", value: @submission_key) unless @editing
 
           # [SEC.25] Зведення стоїть ПЕРЕД полями. Доти воно рендерилось останнім —
           # нижче кнопки «Update», тобто причина відмови лежала за межами екрана
@@ -176,8 +181,8 @@ module Maintenance
           end
 
           # ⛔ Поля `hardware_verified` тут НЕ буде [UI.7]. Прапорець ставиться
-          # виключно екшеном `verify`, і лише коли вузол вийшов в ефір ПІСЛЯ
-          # `performed_at` (`MaintenanceRecord#hardware_pulse_confirmed?`). Чекбокс
+          # виключно екшеном `verify`, і лише коли вузол вийшов в ефір після роботи
+          # й подання (`MaintenanceRecord#hardware_pulse_confirmed?`). Чекбокс
           # у формі редагування давав тому самому технікові поставити «залізо
           # підтвердило» власною рукою — тобто рівно ту самоатестацію, проти якої
           # предикат і будували.
@@ -258,9 +263,10 @@ module Maintenance
     # ⚖️ [SEC.37, founder 2026-10-25] Цифри поля — час ДІЛЯНКИ: сервер прочитає їх у тій самій
     # зоні. Без відомої ділянки «зараз» не підставляється — будь-яка зона тут дала б тихий зсув
     # на різницю зон; уже вписаний момент (422 без цілі) друкується в зоні, у якій його прочитали.
+    # «Зараз» — лише щойно відкритій формі: у відхиленій друге натискання подало б його за час візиту.
     def performed_at_site_value
       zone = @site_time_zone || Time.zone
-      moment = @record.performed_at || (Time.current if @site_time_zone)
+      moment = @record.performed_at || (Time.current if @site_time_zone && @record.errors.empty?)
       moment&.in_time_zone(zone)&.strftime(MaintenanceRecord::SITE_TIME_INPUT_FORMAT)
     end
 
@@ -277,6 +283,12 @@ module Maintenance
       return t(".performed_at_zone_unknown") unless @site_time_zone
 
       t(".performed_at_zone", zone: @site_time_zone.tzinfo.identifier)
+    end
+
+    # Помилка про ціль живе на асоціації, а на формі ціль — це номер: без цього поле, у якому
+    # одрук, лишалось би єдиним непозначеним.
+    def field_error_messages(form, attribute)
+      super(form, attribute == :maintainable_id ? :maintainable : attribute)
     end
 
     def field_container(form, attribute, label_text, &)

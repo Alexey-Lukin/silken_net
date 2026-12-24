@@ -86,6 +86,16 @@ RSpec.describe Maintenance::Form do
       expect(orphans.map { |l| l.text.strip }).to be_empty
     end
 
+    # За ключем сервер упізнає друге натискання тієї самої форми; правці він ні до чого.
+    it "carries a submission key of its own, unlike the edit form" do
+      keys = Array.new(2) do
+        Nokogiri::HTML5.fragment(render_component(record: record)).at_css("input[type=hidden][name=submission_key]")["value"]
+      end
+
+      expect(keys.uniq.size).to eq(2)
+      expect(render_component(record: create(:maintenance_record))).not_to include("submission_key")
+    end
+
     it "renders the form action URL for new record" do
       expect(html).to include("/maintenance_records")
     end

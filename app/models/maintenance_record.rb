@@ -91,22 +91,33 @@ class MaintenanceRecord < ApplicationRecord
     self.class.action_type_label(action_type)
   end
 
+  # Рік, набраний двома цифрами, приходить як 0026, а журнал друкує той самий «24.12.26». Межа стала:
+  # валідації біжать на кожне збереження, і ковзна зробила б старі записи незасвідчуваними.
+  EARLIEST_VISIT = Time.utc(2000)
+
   # --- ВАЛІДАЦІЇ ---
   validates :action_type, :performed_at, presence: true
   validates :notes, presence: true, length: { minimum: 10 }
-  validates :performed_at, comparison: { less_than_or_equal_to: -> { Time.current } }
+  # Без цілі немає зони: місцевий час прочитано як UTC, тобто як майбутнє. Такий запис однаково не
+  # пройде — ціль обовʼязкова, — а хибна помилка радила б зіпсувати правильний час. Межу друкуємо
+  # годинником ділянки, тим самим, що в полі.
+  validates :performed_at,
+            comparison: { greater_than_or_equal_to: EARLIEST_VISIT,
+                          less_than_or_equal_to: ->(visit) { Time.current.in_time_zone(visit.site_time_zone || Time.zone) } },
+            allow_nil: true, if: :maintainable
 
-  # OpEx-метрики для юніт-економіки
-  validates :labor_hours, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
-  validates :parts_cost,  numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
+  # OpEx-метрики для юніт-економіки. Верхня межа трьох чисел — розмір колонки: понад неї база відмовляє
+  # вже після вантаження фото, і замість помилки біля поля була б 500 із втраченою формою. Біомасу форма
+  # приймає за будь-якого типу дії, тож і межа не залежить від нього.
+  validates :labor_hours, numericality: { greater_than_or_equal_to: 0, less_than: 1_000_000 }, allow_nil: true
+  validates :parts_cost,  numericality: { greater_than_or_equal_to: 0, less_than: 100_000_000 }, allow_nil: true
+  validates :biomass_yield_kg, numericality: { less_than: 100_000_000 }, allow_nil: true
 
   # Hardware State Sync
   validates :hardware_verified, inclusion: { in: [ true, false ] }
 
   # Afterlife Economy: biomass yield is mandatory for extraction records (D-MRV proof)
-  validates :biomass_yield_kg, presence: true,
-            numericality: { greater_than: 0 },
-            if: :action_type_biomass_extraction?
+  validates :biomass_yield_kg, comparison: { greater_than: 0 }, if: :action_type_biomass_extraction?
 
   # Evidence Protocol: фото обов'язкові при монтажі та ремонті.
   # Виняток для системних записів несе КОЛОНКА `system_generated`, а не
@@ -168,14 +179,16 @@ class MaintenanceRecord < ApplicationRecord
 
   # Тип вкладень — тільки зображення, max 20 МБ кожне, max 10 фото на запис
   # [I18N.4] `message:` тут СВІДОМО немає: `active_storage_validations` везе власні
-  # i18n-ключі (`errors.messages.content_type_invalid` / `file_size_not_less_than` /
+  # i18n-ключі (`errors.messages.content_type_invalid` / `file_size_not_between` /
   # `limit_out_of_range`) у 17 локалях, включно з `uk`. Зашитий рядок їх ПЕРЕКРИВАВ —
   # тобто англієць бачив українську, — і заразом губив числа: гемове повідомлення
   # несе `%{max}` і `%{file_size}`, наше не несло. `lv`/`lt` гем не має, тож вони
   # перекриті в `config/locales/errors/{lv,lt}.yml`.
+  # Нижня межа розміру — бо телефон віддає й порожній файл (памʼять повна, кадр ще в хмарі), і той
+  # виконував би вимогу фото. ⚠️ Стеля: битий вміст ненульового розміру проходить.
   validates :photos,
             content_type: { in: %w[image/jpeg image/png image/webp image/heic image/heif] },
-            size: { less_than: 20.megabytes },
+            size: { between: (1.byte)..(20.megabytes) },
             limit: { max: 10 }
 
   # --- СКОУПИ ---
@@ -391,6 +404,23 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
     attested_by_id.present?
   end
 
+  # Правка кадри лише ДОДАЄ [SEC.37], і той самий файл — один раз: друге натискання після загубленої
+  # відповіді зʼїдало б ліміт повторами, а з ремонту, монтажу й біомаси їх уже не зняти. Суму вмісту блоб
+  # рахує на присвоєнні. Присвоєння «наявні + нові», не `attach`: той на незміненому записі зберігає
+  # одразу, повз облік редактора.
+  def add_photos(files)
+    present = photos.blobs.to_a
+    self.photos = present + files
+    known = present.map(&:checksum)
+    fresh = files.zip(attachment_changes["photos"].blobs.last(files.size)).reject { |_, blob| known.include?(blob.checksum) }
+    return if fresh.size == files.size
+
+    # Перше присвоєння знімаємо цілком: друге успадкувало б його чергу вантаження, і відкинуті повтори
+    # лягли б у сховище файлами без рядка. Самі повтори — не правка: змін не лишаємо.
+    attachment_changes.delete("photos")
+    self.photos = present + fresh.map(&:first) if fresh.any?
+  end
+
   # 🔴 [SEC.28] Збереження з форми: фото — у сховище ДО рядка. Гем вантажить його після коміту, тож
   # збій сховища лишав запис із вкладенням без файлу: вимогу фото виконано, а замок доказу не дає
   # прибрати порожнечу. Спершу валідації — неперевірене у сховище не пишуть [SEC.27]; збій — помилка
@@ -450,6 +480,12 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
   # валідацій не питає, тож писач мусить мати змогу спитати ТЕ САМЕ до запису
   # (та сама підстава, що `Actuator#can_sustain?`).
   #
+  # 🔴 Але сам `performed_at` вписує той технік, якого звірка й судить: «учора» замість «сьогодні»
+  # позичало кадр, переданий до ремонту. Тож пульс мусить бути пізніший і за `updated_at`: його ставить
+  # СЕРВЕР, і не раніше, ніж прийняв цю заяву. Не `created_at`: старий запис переписали б на вчора. Ціна —
+  # звірку до наступного кадру відсуває все, що рухає рядок: правка нотаток, фото, підпис, а щойно поданому
+  # запису з фото — ще й фоновий аналіз цих фото.
+  #
   # 🔴 `last_seen_at` дерева — мить ПРИЙОМУ кадру сервером, а часу передачі кадр не несе: Королева
   # тримає його до флашу. Тож дереву рахується лише пульс, пізніший за роботу на найдовше таке
   # тримання; шлюз штампується власним флашем і затримки не має. ⚠️ Стеля: обрив звʼязку Королеви
@@ -461,15 +497,18 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
     return false if performed_at.blank?
 
     pulse = maintainable&.last_seen_at
-    pulse.present? && pulse > performed_at + (maintainable.is_a?(Tree) ? QUEEN_HOLD_S : 0)
+    claimed_at = [ performed_at, updated_at ].compact.max
+    pulse.present? && pulse > claimed_at + (maintainable.is_a?(Tree) ? QUEEN_HOLD_S : 0)
   end
 
   # ⚖️ [SEC.37, founder 2026-10-25] Дім питання «у якій зоні читати й друкувати момент цього
   # запису» — зона ДІЛЯНКИ цілі. Зберігається завжди абсолютний момент; зона рухає лише
   # введення й показ. `nil` — ціль ще невідома (порожня форма нового запису) або без ділянки:
   # тоді «зараз» не підставляють, бо будь-яка підстановка була б тихим зсувом на різницю зон.
+  # Поки нової цілі правка не знайшла, зона — тієї, що в базі: форму відкрито в ній, у ній же цифри
+  # й мусять повернутись на 422, інакше друге натискання прочитає UTC як час ділянки.
   def site_time_zone
-    zone = maintainable&.cluster&.time_zone
+    zone = (maintainable || stored_maintainable)&.cluster&.time_zone
     ActiveSupport::TimeZone[zone] if zone
   end
 
@@ -607,6 +646,10 @@ end
     self.class.lock.where(id: id).pick(*columns)
   end
 
+  def stored_maintainable
+    maintainable_type_was&.constantize&.find_by(id: maintainable_id_was)
+  end
+
   def testimony_edited?
     (changed - WRITABLE_AFTER_ATTESTATION).any? || attachment_changes.key?("photos")
   end
@@ -618,9 +661,15 @@ end
   def judged_row_is_current
     return unless testimony_edited?
     return if locked_row(:action_type, :maintainable_type, :maintainable_id) ==
-              [ action_type_was, maintainable_type_was, maintainable_id_was ]
+              [ action_type_was, maintainable_type_was, maintainable_id_was ] && !photos_landed_meanwhile?
 
     errors.add(:base, :changed_meanwhile)
+  end
+
+  # Ті самі кадри доїхали іншим запитом, поки цей вантажив свої, — повтор, якого `add_photos` ще не бачив.
+  def photos_landed_meanwhile?
+    added = attachment_changes["photos"].try(:blobs).to_a.select(&:new_record?)
+    added.any? && photos_blobs.exists?(checksum: added.map(&:checksum))
   end
 
   # Дві одночасні правки не затирають одна одній редактора — інакше перший знову міг би підписати.

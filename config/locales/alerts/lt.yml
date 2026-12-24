@@ -61,6 +61,7 @@ lt:
       gateway_returned: Šliuzas %{uid} vėl eteryje (%{seen_at}).
       gateway_uplink_recovered: 'Šliuzo %{uid} ryšys aukštyn atsigavo: per paskutinę parą nepavykusių flush pokalbių — %{fail_count} (pulsas %{seen_at}).'
       maintenance_restored: 'Atkurta atlikus priežiūrą (įrašas #%{record_id}).'
+      maintenance_withdrawn: 'Vėl atidaryta: įrašas #%{record_id} pataisytas ir nebepaaiškina šio uždarymo.'
       non_fire_peril: FIRMS gaisrų palydovas nevertina ne gaisro pavojaus — Field Audit (C kat.); tikro sausros orakulo dar nėra.
       obscured_critical_fire: Kritinis gaisro įspėjimas uždengtas (debesys/laja) — neatidėliotinas Field Audit vietoj 48 val. orbitinio bandymo (gyvybės sauga).
       operator_closed: Uždarė operatorius.

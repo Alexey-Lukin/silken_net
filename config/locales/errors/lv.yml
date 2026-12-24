@@ -36,6 +36,7 @@ lv:
               not_found_in_organization: nav atrasts jūsu organizācijas brīdinājumos
             maintainable:
               biomass_claim_needs_tree: "— biomasas izņemšanas pieteikumu iesniedz tikai par koku"
+              required: "— nav norādīts vai šāda numura nav; pārbaudiet veidu un numuru"
             photos:
               required_for_action_type: nepieciešamas 'repair' un 'installation' darbību veidiem (Uzticības protokols)
               required_for_biomass_claim: nepieciešamas biomasas izņemšanas pieteikumam — tā apliecinājums neatgriezeniski pasludina koku par mirušu (Uzticības protokols)
@@ -83,7 +84,7 @@ lv:
       equal_to: "— tieši %{count}"
       even: "— nepieciešams pāra skaitlis"
       exclusion: "— rezervēta vērtība"
-      file_size_not_less_than: faila izmēram jābūt mazākam par %{max} (pašreizējais izmērs %{file_size})
+      file_size_not_between: faila izmēram jābūt no %{min} līdz %{max} (pašreizējais izmērs %{file_size})
       greater_than: "— vairāk nekā %{count}"
       greater_than_or_equal_to: "— ne mazāk kā %{count}"
       inclusion: "— vērtība ārpus saraksta"

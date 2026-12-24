@@ -940,6 +940,46 @@ RSpec.describe EwsAlert, type: :model do
         alert.reopen!
         expect(alert.reload).to be_active
       end
+
+      # Свіпи тиші читають ці мітки як «людина вже відповіла».
+      it "takes the closing marks off, and keeps the trace" do
+        alert = create(:ews_alert, cluster: cluster, tree: tree)
+        alert.resolve!(user: create(:user), notes: "Closed by mistake.")
+        alert.reopen!
+
+        expect(alert.reload).to have_attributes(resolved_at: nil, resolver: nil)
+        expect(alert.resolution_texts).to eq([ "Closed by mistake." ])
+      end
+    end
+
+    describe "#superseded?" do
+      it "sees an active alert about the same tree, and only it" do
+        old = create(:ews_alert, :fire, cluster: cluster, tree: tree, status: :resolved)
+        create(:ews_alert, cluster: cluster, tree: tree, alert_type: :hardware_fault)
+        create(:ews_alert, :fire, cluster: cluster, tree: create(:tree, cluster: cluster))
+
+        expect(old).not_to be_superseded
+        create(:ews_alert, :fire, cluster: cluster, tree: tree)
+        expect(old).to be_superseded
+      end
+
+      # Унікальність тривоги дерева про кластер не питає: дерево могли перенести, поки стара лежала закритою.
+      it "sees it after the tree moved to another cluster" do
+        old = create(:ews_alert, :fire, cluster: cluster, tree: tree, status: :resolved)
+        create(:ews_alert, :fire, cluster: create(:cluster), tree: tree)
+
+        expect(old).to be_superseded
+      end
+
+      # Тривога про шлюз дерева не має: дві Королеви одного кластера розрізняє лише `uid`.
+      it "does not take another Queen's alert for the same one" do
+        old, = %w[SNET-Q-0000000A SNET-Q-0000000B].zip(%i[resolved active]).map do |uid, status|
+          create(:ews_alert, cluster: cluster, tree: nil, alert_type: :firmware_fault, status: status,
+                             message_key: "gateway_reset_fault", message_params: { uid: uid, cause: "iwdg" })
+        end
+
+        expect(old).not_to be_superseded
+      end
     end
 
     describe "may_ query methods" do

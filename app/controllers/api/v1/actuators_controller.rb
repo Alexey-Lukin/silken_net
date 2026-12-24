@@ -92,10 +92,8 @@ module Api
       end
 
       # --- ПРЯМЕ ВИКОНАННЯ КОМАНДИ ---
-      # [IDEMPOTENCY FIX]: POST /actuators/:id/execute requires Idempotency-Key header
-      # for JSON requests. This prevents duplicate physical actuations caused by network retries
-      # (e.g., a forester's mobile client in a forest with poor connectivity).
-      # Протокол цілком — `IdempotentRequest` (один дім на обидва майданчики).
+      # Ключ повтору обовʼязковий для кожного клієнта, крім форми дашборда: повтор запиту, чия відповідь
+      # загубилась, рушив би залізо вдруге. Протокол — `IdempotentRequest` (один дім на обидва майданчики).
       def execute
         # Скоуп — сам АКТУАТОР: об'єкт існує до запиту, тож він і є стабільною
         # координатою. `202 Accepted` на повторі — бо наказ виконується
@@ -173,16 +171,13 @@ module Api
 
         # Команда автоматично диспетчеризується через after_commit :dispatch_to_edge!
 
+        # Механіка відкладеного запису й пастка Rack-арності живуть у `IdempotentRequest` — тут лишається
+        # лише ЩО кешуємо. До розвилки форматів: запит axios Rails веде в `format.html`, а ключ він назвав.
+        response_body = { command_id: @command.id, status: "accepted" }
+        remember_idempotent_response!(response_body)
+
         respond_to do |format|
-          format.json do
-            response_body = { command_id: @command.id, status: "accepted" }
-
-            # Механіка відкладеного запису й пастка Rack-арності живуть у
-            # `IdempotentRequest` — тут лишається лише ЩО кешуємо.
-            remember_idempotent_response!(response_body)
-
-            render json: response_body, status: :accepted
-          end
+          format.json { render json: response_body, status: :accepted }
           format.turbo_stream do
             # ⛔ Без `.call`: картка ховає «Аварійну зупинку», коли не має view-контексту
             # (шлях воркерного броадкасту), тож перше ж натискання STOP забирало кнопку.

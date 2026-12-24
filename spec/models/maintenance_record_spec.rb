@@ -82,6 +82,20 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(record).not_to be_valid
     end
 
+    # Памʼять телефона повна або кадр ще в хмарі — файл на нуль байтів. Із назвою .jpg він виконував вимогу
+    # фото для ремонту, а замок доказу не давав прибрати порожнечу.
+    it "does not take an empty file for a photo" do
+      repair = build(:maintenance_record, :repair,
+                     photos: [ { io: StringIO.new(""), filename: "evidence.jpg", content_type: "image/jpeg" } ])
+
+      expect(repair).not_to be_valid
+      expect(repair.errors).to be_of_kind(:photos, :file_size_not_between)
+      I18n.available_locales.each do |locale|
+        message = I18n.with_locale(locale) { repair.tap(&:valid?).errors[:photos].join }
+        expect(message).not_to include("Translation missing"), locale.to_s
+      end
+    end
+
     it "caps the number of photos per record" do
       11.times { attach_photo(content_type: "image/jpeg") }
       expect(record).not_to be_valid
@@ -98,8 +112,12 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(build(:maintenance_record, action_type: nil)).not_to be_valid
     end
 
-    it "requires performed_at" do
-      expect(build(:maintenance_record, performed_at: nil)).not_to be_valid
+    # Порівняння з межами саме додає «порожнє»: біля поля стояло б те саме речення двічі.
+    it "requires performed_at, and says so once" do
+      record = build(:maintenance_record, performed_at: nil)
+
+      expect(record).not_to be_valid
+      expect(record.errors[:performed_at]).to eq([ "can't be blank" ])
     end
 
     it "requires notes" do
@@ -110,8 +128,19 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(build(:maintenance_record, notes: "Short")).not_to be_valid
     end
 
-    it "rejects performed_at in the future" do
+    # Рік двома цифрами: `datetime-local` віддає 0026, а журнал друкує той самий «24.12.26».
+    it "rejects a year typed with two digits" do
+      record = build(:maintenance_record, performed_at: Time.utc(26, 12, 24, 12))
+
+      expect(record).not_to be_valid
+      expect(record.errors).to be_of_kind(:performed_at, :greater_than_or_equal_to)
+    end
+
+    # Дерево поза ділянкою зони не має, але «майбутнє» судять і в нього.
+    it "rejects performed_at in the future, on a tree outside any site too" do
       expect(build(:maintenance_record, performed_at: 1.hour.from_now)).not_to be_valid
+      expect(build(:maintenance_record, maintainable: create(:tree, cluster: nil), performed_at: 1.hour.from_now))
+        .not_to be_valid
     end
 
     # -----------------------------------------------------------------------
@@ -154,6 +183,18 @@ RSpec.describe MaintenanceRecord, type: :model do
         record = build(:maintenance_record, parts_cost: -10)
         expect(record).not_to be_valid
         expect(record.errors[:parts_cost]).to be_present
+      end
+    end
+
+    # Стеля числа — розмір колонки. Понад неї база відмовляла вже після вантаження фото, і замість помилки
+    # біля поля лісник бачив 500. Друге число переповнює її лише після округлення.
+    { labor_hours: [ 999_999.99, 999_999.996 ], parts_cost: [ 99_999_999.99, 99_999_999.996 ],
+      biomass_yield_kg: [ 99_999_999.99, 99_999_999.996 ] }.each do |field, (largest, too_large)|
+      it "keeps #{field} within its column, whatever the action type" do
+        record = create(:maintenance_record, field => largest)
+
+        expect(record.update(field => too_large)).to be false
+        expect(record.errors).to be_of_kind(field, :less_than)
       end
     end
 
@@ -787,12 +828,17 @@ RSpec.describe MaintenanceRecord, type: :model do
   end
 
   describe "#hardware_pulse_confirmed?" do
-    let(:record) { create(:maintenance_record, performed_at: 3.hours.ago) }
+    # Запис подано в мить візиту; скільки минуло відтоді — задає приклад.
+    def visit(ago, maintainable: create(:tree))
+      travel_to(ago.ago) { create(:maintenance_record, maintainable: maintainable, performed_at: Time.current) }
+    end
+
+    let(:record) { visit(3.hours) }
 
     # 🔴 `last_seen_at` — мить, коли СЕРВЕР прийняв кадр, а Королева тримає кадри дерев до годинного
     # флашу. Кадр, переданий до ремонту, приходив після нього й «підтверджував» вузол, який мовчить.
     it "refuses a frame the Queen may have been holding since before the visit" do
-      record.update_columns(performed_at: 30.minutes.ago)
+      record = visit(30.minutes)
       record.maintainable.update!(last_seen_at: 10.minutes.ago)
 
       expect(record.hardware_pulse_confirmed?).to be false
@@ -802,8 +848,35 @@ RSpec.describe MaintenanceRecord, type: :model do
     it "takes a gateway's pulse as it is" do
       gateway = create(:gateway, last_seen_at: 10.minutes.ago)
 
-      expect(create(:maintenance_record, maintainable: gateway, performed_at: 30.minutes.ago)
-        .hardware_pulse_confirmed?).to be true
+      expect(visit(30.minutes, maintainable: gateway).hardware_pulse_confirmed?).to be true
+    end
+
+    # 🔴 Час візиту вписує той самий технік, якого звірка й перевіряє: «учора» замість «сьогодні»
+    # позичало кадр, переданий ще до ремонту, і вузол, що після нього замовк, діставав «підтвердило».
+    # Годинник, якого він не тримає, — серверний: поріг не раніший, ніж прийнято цю заяву.
+    describe "a claimed visit time cannot borrow a pulse older than the claim" do
+      let(:units) { [ create(:tree, last_seen_at: 40.minutes.ago), create(:gateway, last_seen_at: 40.minutes.ago) ] }
+
+      it "refuses a backdated new record" do
+        records = units.map { |unit| create(:maintenance_record, maintainable: unit, performed_at: 1.day.ago) }
+
+        expect(records.map(&:hardware_pulse_confirmed?)).to eq([ false, false ])
+      end
+
+      it "refuses an old record whose time was rewritten today" do
+        records = units.map { |unit| visit(5.days, maintainable: unit) }
+        records.each { |record| record.update!(performed_at: 1.day.ago) }
+
+        expect(records.map { |record| record.reload.hardware_pulse_confirmed? }).to eq([ false, false ])
+      end
+
+      # Кадр, переданий до ремонту, Королева віддає й після подання: затримка лягає поверх обох моментів.
+      it "keeps the Queen's hold on top of the claim, too" do
+        record = travel_to(30.minutes.ago) { create(:maintenance_record, performed_at: 1.day.ago) }
+        record.maintainable.update!(last_seen_at: 10.minutes.ago)
+
+        expect(record.hardware_pulse_confirmed?).to be false
+      end
     end
 
     it "confirms when the unit pulsed after the maintenance" do

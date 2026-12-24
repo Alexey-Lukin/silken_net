@@ -130,7 +130,7 @@ end
 
 ### 7. `rack.response_finished` — відкладений запис кешу після flush (Puma 7.0+)
 
-Протокол `Idempotency-Key` має один дім — concern `IdempotentRequest` (`app/controllers/concerns/idempotent_request.rb`); його підключають `actuators#execute` і `maintenance_records#create`, і новий майданчик теж підключає concern, а не копіює лямбду. Запис відповіді в Solid Cache (PostgreSQL, 24 год) стоїть у `rack.response_finished` callback (Puma 7.0+):
+Протокол `Idempotency-Key` має один дім — concern `IdempotentRequest` (`app/controllers/concerns/idempotent_request.rb`); його підключають `actuators#execute` і `maintenance_records#create`, і новий майданчик теж підключає concern, а не копіює лямбду. Відповідь у Solid Cache (PostgreSQL, 24 год) кладе лише перший, у `rack.response_finished` callback (Puma 7.0+); другий памʼятає ключ у самому рядку запису, бо кеш дізнається про нього вже після відповіді ([`04_03 §5.11`](04_03_REST_API_v1_Reference)):
 
 ```ruby
 env["rack.response_finished"] << ->(_env, _status, _headers, _error) {

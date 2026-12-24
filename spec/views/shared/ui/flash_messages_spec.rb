@@ -31,9 +31,17 @@ RSpec.describe Views::Shared::UI::FlashMessages do
       expect(html).to include('id="flash_polite"')
     end
 
-    it "не малює жодної рамки повідомлення" do
-      expect(html).not_to include("border-status-danger")
+    it "не кладе в регіони нічого" do
+      expect(Nokogiri::HTML5.fragment(html).css("[role] > *")).to be_empty
     end
+  end
+
+  # Запит форми не дійшов — сказати про це може лише сторінка: плашку готує сервер, показує `application.js`.
+  it "готує плашку про обрив поза регіонами, з тоном помилки й мовою глядача" do
+    html = I18n.with_locale(:uk) { render_component }
+    lost = Nokogiri::HTML5.fragment(html).at_css("template#submission_lost")
+
+    expect(lost.inner_html).to include("border-status-danger", I18n.t("ui.flash_messages.submission_lost", locale: :uk))
   end
 
   describe "розподіл категорій по регіонах" do

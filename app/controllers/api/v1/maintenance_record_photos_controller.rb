@@ -57,7 +57,7 @@ module Api
         end
         return refuse_evidence_purge unless removed
 
-        @photo.blob.purge_later # async — не блокуємо запит, S3 deletion в Sidekiq
+        destroy_file_later
         # ⚠️ `format.any`, а не `format.json`, — у кожному `respond_to` цього контролера: по фото
         # приходять і як по картинку (`Accept: image/*`, `.jpg`), а формат без гілки стає
         # `UnknownFormat` → 500 «збій ядра», навіть коли фото вже знищено.
@@ -76,6 +76,15 @@ module Api
       end
 
       private
+
+      # Кадр уже знято, і слід каже «знищено»: 500 від мовчазного Redis повідомив би про збій виконаної дії,
+      # яку й повторити нічим. Файл дожене `UnattachedBlobSweepWorker`.
+      def destroy_file_later
+        @photo.blob.purge_later
+      rescue RedisClient::Error => e
+        Rails.logger.error "🛑 [SEC.28] Знищення файла ##{@photo.blob_id} не поставлено (#{e.class}: #{e.message}) — дожене свіп."
+        SilkenNet::SentryReport.capture(e, extra: { blob_id: @photo.blob_id })
+      end
 
       # [SEC.28] ⚖️ Присуд founder: доказ не має СТРОКУ зберігання — він має ГАРД
       # (форма з ратифікованої доктрини гаманця, `Wallet#guard_mrv_evidence!`, — гаманець знято зрізом W1). Умова

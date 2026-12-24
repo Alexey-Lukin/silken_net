@@ -64,6 +64,92 @@ RSpec.describe "Maintenance and ecosystem healing flow" do
       expect(fire.reload.status).to eq("resolved")
     end
 
+    # 🔴 Лісник приїхав на перегрів, а вписав номер пожежі: її закрито «Відновлено обслуговуванням». Виправлений
+    # номер закривав і перегрів, а пожежа так і лишалась закритою — у списку активних її вже не було.
+    describe "an alert closed by a mistake the edit takes back" do
+      let(:visit_time) { 1.hour.ago }
+      let!(:fire) { create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: 3.hours.ago) }
+      let!(:overheat) { create(:ews_alert, cluster: cluster, tree: tree, alert_type: :hardware_fault) }
+      let!(:record) do
+        create(:maintenance_record, user: admin, maintainable: tree, ews_alert: fire, performed_at: visit_time)
+          .tap { EcosystemHealingWorker.drain }
+      end
+
+      # Валідатори фото питають вкладення на кожному збереженні: кілька правок в одному прикладі детектор
+      # читає як N+1. Воркер — уже під ним.
+      def correct(**attributes)
+        Prosopite.pause do
+          record.reload.assign_attributes(attributes)
+          record.record_editor(admin)
+          record.save!
+        end
+        EcosystemHealingWorker.drain
+      end
+
+      it "opens it again once the number is corrected, and closes the right one" do
+        expect(fire.reload.status).to eq("resolved")
+
+        correct(ews_alert: overheat)
+
+        expect(fire.reload).to have_attributes(status: "active", resolved_at: nil, resolver: nil)
+        expect(overheat.reload.status).to eq("resolved")
+      end
+
+      it "opens it again once the visit turns out to be older than the fire" do
+        correct(performed_at: 1.day.ago)
+
+        expect(fire.reload.status).to eq("active")
+      end
+
+      it "keeps it closed through an edit that leaves the reason standing" do
+        correct(performed_at: 2.hours.ago)
+
+        expect(fire.reload.status).to eq("resolved")
+      end
+
+      it "does not touch a closing that a person made since" do
+        correct(ews_alert: overheat)
+        fire.reload.resolve!(user: admin, notes: "Looked at the site, no fire.")
+
+        correct(performed_at: 2.hours.ago)
+
+        expect(fire.reload).to have_attributes(status: "resolved", resolver: admin)
+      end
+
+      # Унікальність двох активних про те саме не пустить — і відкотила б разом із собою закриття правильної.
+      it "leaves it closed when a newer alert already says the same, and still closes the right one" do
+        newer = create(:ews_alert, :fire, cluster: cluster, tree: tree)
+
+        correct(ews_alert: overheat)
+
+        expect(newer.reload.status).to eq("active")
+        expect(fire.reload.status).to eq("resolved")
+        expect(overheat.reload.status).to eq("resolved")
+      end
+
+      # Те саме, коли новішу вписали в сам запис: він пояснює обидві. Зцілення перепитує на кожній правці, і
+      # вдруге новіша вже закрита — судити за самим «активна» означало б відкрити стару.
+      it "leaves it closed when the corrected number is that newer alert, however often it is asked" do
+        newer = create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: 2.hours.ago)
+
+        correct(ews_alert: newer)
+        expect(newer.reload.status).to eq("resolved")
+        expect(fire.reload.status).to eq("resolved")
+
+        correct(performed_at: 30.minutes.ago)
+        expect(fire.reload.status).to eq("resolved")
+      end
+
+      # Навпаки не читається: запис про давнішу пожежу про новішу не каже нічого, а закрив її він.
+      it "opens the newer one again once the record turns out to be about the older" do
+        older = create(:ews_alert, :fire, cluster: cluster, tree: tree, status: :resolved, created_at: 1.day.ago)
+
+        correct(ews_alert: older, performed_at: 5.hours.ago)
+
+        expect(fire.reload.status).to eq("active")
+      end
+    end
+
     # Хто саме вписав тривогу, запис не памʼятає: імʼя автора під закриттям було б здогадом.
     it "signs the closing with nobody's name once someone else edited the record" do
       forester = create(:user, :forester, organization: organization)

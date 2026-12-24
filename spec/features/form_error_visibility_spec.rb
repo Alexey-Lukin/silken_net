@@ -13,8 +13,8 @@ require "rails_helper"
 # які він ковтав мовчки. Тобто пін на тіло відповіді лишається зеленим і тоді,
 # коли на екрані не змінюється НІЧОГО.
 #
-# ⚠️ Тому тут рівно два приклади — по одному на МЕХАНІЗМ сабміту, а не по одному
-# на форму. Їх у дереві два, і вони ламаються незалежно:
+# ⚠️ Тому на відмову форми тут рівно два приклади — по одному на МЕХАНІЗМ сабміту, а не по
+# одному на форму. Їх у дереві два, і вони ламаються незалежно:
 #   * `form_with` — Rails будує форму й CSRF сам (`TreeFamilies::Form`);
 #   * рукописна `form(...)` з hidden `_method` + рукописним токеном
 #     (`Settings::Show`) — форма, чий клас уже стріляв в UI.7, коли токена
@@ -58,5 +58,51 @@ RSpec.describe "Причина відмови видима у справжньо
     within("main") { click_button(type: "submit") }
 
     expect(page).to have_css('[role="alert"]', text: "Billing email is invalid")
+  end
+
+  # Відмови тут немає взагалі: запит не дійшов, і сервер про нього не знає.
+  it "каже, що форма не дійшла, і лишає введене" do
+    tree = create(:tree, cluster: create(:cluster, organization: organization))
+    sign_in_as(admin, password: password)
+    visit_ok "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{tree.id}"
+    fill_in "maintenance_record[notes]", with: "Bark intact, sensor head reseated."
+
+    offline do
+      within("main") { click_button(type: "submit") }
+      expect(page).to have_css("#flash_assertive", text: /connection was lost/i)
+    end
+
+    expect(page).to have_field("maintenance_record[notes]", with: "Bark intact, sensor head reseated.")
+  end
+
+  # Дзеркало: про хроніку, що вантажиться сама, ніхто не просив — її збій не сміє забрати відкритої сторінки.
+  it "лишає сторінку на місці, коли впав фрейм, який вантажився сам" do
+    tree = create(:tree, cluster: create(:cluster, organization: organization))
+    allow(TreeChronicleService).to receive(:call).and_raise("chronicle is down")
+    sign_in_as(admin, password: password)
+    visit_ok "/trees/#{tree.id}"
+
+    page.execute_script("document.querySelector('turbo-frame#tree_chronicle').scrollIntoView()")
+
+    expect(page).to have_css("turbo-frame#tree_chronicle", text: /content missing/i)
+    expect(page).to have_current_path("/trees/#{tree.id}")
+  end
+
+  # А от гортання всередині тієї самої хроніки — уже натискання людини, і відповідь мусить дійти до неї.
+  it "показує вхід, коли хроніку гортають із протухлою сесією" do
+    tree = create(:tree, cluster: create(:cluster, organization: organization))
+    # Двадцять одна подія — одною більше за сторінку; самих робіт хроніка бере не більш як двадцять.
+    create(:ews_alert, cluster: tree.cluster, tree: tree)
+    create_list(:maintenance_record, 20, maintainable: tree, user: admin)
+    sign_in_as(admin, password: password)
+    visit_ok "/trees/#{tree.id}"
+    page.execute_script("document.querySelector('turbo-frame#tree_chronicle').scrollIntoView()")
+    following = find("turbo-frame#tree_chronicle a[rel=next]")
+    admin.update!(password: "form-error-visible-2")
+
+    following.click
+
+    expect(page).to have_css("input[type=password]")
+    expect(page).to have_no_text(/content missing/i)
   end
 end

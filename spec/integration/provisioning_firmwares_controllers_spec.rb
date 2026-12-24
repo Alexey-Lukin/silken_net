@@ -335,7 +335,7 @@ RSpec.describe "Provisioning, firmwares, and controller CRUD flows" do
              headers: {
                "Authorization" => "Bearer #{forester_token}",
                "Accept" => "application/json",
-               # [E.20] JSON-гілка `create` вимагає ключ ідемпотентності
+               # [E.20] від Bearer-клієнта `create` вимагає ключ ідемпотентності
                "Idempotency-Key" => SecureRandom.uuid
              }
       }.to change(MaintenanceRecord, :count).by(1)

@@ -134,7 +134,7 @@ RSpec.describe "Controller coverage — uncovered paths" do
     end
 
     describe "POST /maintenance_records — validation error" do
-      # [E.20] JSON-гілка `create` вимагає `Idempotency-Key` і віддає 400 РАНІШЕ
+      # [E.20] Bearer-клієнтові без `Idempotency-Key` `create` віддає 400 РАНІШЕ
       # за валідацію, тож без нього обидва приклади нижче доводили б формат
       # запиту замість валідації моделі, яку називають їхні імена.
       let(:idem_headers) { forester_headers.merge("Idempotency-Key" => SecureRandom.uuid) }
@@ -194,9 +194,9 @@ RSpec.describe "Controller coverage — uncovered paths" do
 
     describe "PATCH /maintenance_records/:id/verify" do
       it "verifies hardware state successfully" do
-        # [UI.7] verify тепер звіряє пульс заліза: вузол мусив вийти в ефір
-        # ПІСЛЯ performed_at, інакше guard віддає 422 ще до update.
-        maintenance_record.update_columns(performed_at: 3.hours.ago)
+        # [UI.7] verify звіряє пульс заліза: вузол мусив вийти в ефір після роботи й після
+        # подання запису, інакше guard віддає 422 ще до update.
+        maintenance_record.update_columns(performed_at: 3.hours.ago, updated_at: 3.hours.ago)
         tree.update!(last_seen_at: 10.minutes.ago)
         patch "/maintenance_records/#{maintenance_record.id}/verify",
               headers: forester_headers
@@ -212,7 +212,7 @@ RSpec.describe "Controller coverage — uncovered paths" do
         # update, мок не стріляє, а гілка «update fails» лишається невідвіданою
         # при зеленому статус-піні. Тому пін несе ПРЕДМЕТ: guard-гілка відповідає
         # `error:`-рядком, цільова — `errors:`-масивом.
-        maintenance_record.update_columns(performed_at: 3.hours.ago)
+        maintenance_record.update_columns(performed_at: 3.hours.ago, updated_at: 3.hours.ago)
         tree.update!(last_seen_at: 10.minutes.ago)
         allow_any_instance_of(MaintenanceRecord).to receive(:update).and_return(false)
         allow_any_instance_of(MaintenanceRecord).to receive(:errors).and_return(

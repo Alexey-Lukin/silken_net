@@ -44,11 +44,12 @@ lt:
       uploaded: Nauja evoliucija v%{version} įkelta į Vandenyną.
     maintenance:
       already_attested: Šį įrašą jau patvirtino kitas asmuo — parašas neperrašomas.
+      already_filed: Ši forma jau pateikta — štai jos įrašas. Kitą apsilankymą teikite nauja forma.
       attested: Patvirtinta antrąja akių pora.
       content_changed: Įrašas pakeistas po to, kai jį atvėrėte — parašas nepadėtas. Peržiūrėkite naują turinį ir patvirtinkite dar kartą.
-      hardware_pulse_missing: 'Mazgas po šios priežiūros dar nepranešė — patikrinimui pirmiausia reikia impulso iš aparatūros. Medžiui jis įskaitomas ne anksčiau kaip po %{minutes} min. nuo darbo: iki tol Karalienė galėjo perduoti kadrą, išsiųstą dar prieš jį.'
+      hardware_pulse_missing: 'Kol kas nėra kuo patvirtinti: įskaitomas tik impulsas, gautas po darbo ir po paskutinio šio įrašo pakeitimo, tad palaukite kito mazgo pranešimo. Medžiui jis įskaitomas ne anksčiau kaip po %{minutes} min. nuo abiejų: iki tol Karalienė galėjo perduoti kadrą, išsiųstą dar prieš darbą.'
       hardware_verified: Aparatūros būsena patikrinta. STM32 impulsas patvirtintas.
-      idempotency_required: JSON priežiūros įrašų teikimui reikalinga Idempotency-Key antraštė.
+      idempotency_required: Priežiūros įrašų teikimui per API reikalinga Idempotency-Key antraštė.
       invalid_date: 'Neteisinga ISO8601 data: %{value}.'
       photo_attested_locked: Įrašas patvirtintas, todėl jo nuotraukos yra pasirašyto liudijimo dalis ir jų ištrinti negalima. Klaidą taisykite nauju įrašu.
       photo_deleted: Nuotrauka pašalinta iš įrodymų matricos.

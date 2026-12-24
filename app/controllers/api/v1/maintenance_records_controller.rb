@@ -101,40 +101,26 @@ module Api
       end
 
       # --- ФІКСАЦІЯ ЗЦІЛЕННЯ ---
-      # [`UI.18` HARD-gate] `Idempotency-Key` — передумова offline-черги польового
-      # клієнта (реф перецілено з E.20 2026-08-24: черга потрібна лісникові Моделі A,
-      # гільдія тут ні до чого):
-      # без неї повтор запиту, чия відповідь загубилась у дорозі, створює ДРУГИЙ
-      # запис про те саме втручання — журнал дерева свідчив би про два втручання там,
-      # де було одне, тобто дубль тут не косметичний.
-      # Форма взята з `actuators#execute` (єдиний наявний носій патерну), з ОДНІЄЮ
-      # свідомою розбіжністю, яку не треба «уніфікувати»: там повтор віддає `202
-      # Accepted`, бо наказ виконується асинхронно й на момент відповіді ще не
-      # завершений; тут робота вже ЗАВЕРШЕНА, тож повтор віддає `200 OK` з тим
-      # самим тілом. `201 Created` віддавати не можна — цим запитом не створено
-      # нічого.
+      # 🔴 [UI.18] Повтор подання, чия відповідь загубилась, не створює ДРУГОГО запису про те саме
+      # втручання: журнал свідчив би про два там, де було одне, а видалити зайвий нічим. Ключ подання
+      # живе в рядку запису, скоуп — автор: іншої стабільної координати до збереження немає.
+      # Шукаємо ДО збереження — фото їдуть у сховище раніше за рядок, і самий індекс залив би їх
+      # удруге. Індекс — на гонку: повтор, що прийшов під час вантаження, тут ще нічого не знаходить.
       def create
-        # Скоуп — КОРИСТУВАЧ, а не запис: у момент перевірки запису ще не існує,
-        # тож єдина стабільна координата це автор. Заразом це відсікає колізію
-        # ключів між двома лісниками.
-        return if handle_idempotency!(
-          scope: "maintenance_record:#{current_user.id}",
-          error: I18n.t("flash.maintenance.idempotency_required"),
-          replay_status: :ok
-        )
+        return if refuse_missing_idempotency_key!(I18n.t("flash.maintenance.idempotency_required"))
+
+        if (filed = already_filed)
+          return render_already_filed(filed)
+        end
 
         attrs = maintenance_params
         performed_at = attrs.delete(:performed_at)
         @record = current_user.maintenance_records.build(attrs)
+        @record.submission_key = submission_key
         verify_maintainable_within_organization!(@record)
         assign_performed_at!(@record, performed_at)
 
         if linked_alert_within_organization?(@record) && save_record
-          remember_idempotent_response!(
-            message: I18n.t("flash.maintenance.record_created"),
-            record: MaintenanceRecordBlueprint.render_as_hash(@record, view: :show)
-          )
-
           respond_to do |format|
             format.json do
               render json: {
@@ -156,7 +142,8 @@ module Api
                   # persists anything (AR validation/callback failure = no DB write),
                   # so it is never `persisted?` here — no photos can exist yet.
                   existing_photos: [],
-                  site_time_zone: @record.site_time_zone
+                  site_time_zone: @record.site_time_zone,
+                  submission_key: params[:submission_key].to_s
                 ),
                 # [SEC.25] Дзеркалить статус JSON-гілки: на `200` без редиректу Turbo
                 # відповідь викидає, тож лісник у полі, чий запис не пройшов валідацію
@@ -166,6 +153,8 @@ module Api
             end
           end
         end
+      rescue ActiveRecord::RecordNotUnique
+        render_already_filed(already_filed || raise)
       end
 
       # --- ДЕТАЛІ ЗАПИСУ ---
@@ -181,7 +170,10 @@ module Api
               component: Maintenance::Show.new(
                 record: @record, photos: @photos, pagy_photos: @pagy_photos,
                 current_user: current_user, site_time_zone: @record.site_time_zone,
-                editors: @record.editors.to_a
+                editors: @record.editors.to_a,
+                # Після «×» Turbo бере з цієї сторінки лише фрейм галереї, а flash layout-а губить. Поза
+                # фреймом його вже друкує layout — двічі не кажемо.
+                gallery_notices: turbo_frame_request? ? flash.to_hash : {}
               )
             )
           end
@@ -250,9 +242,7 @@ module Api
         verify_maintainable_within_organization!(@record)
         assign_performed_at!(@record, performed_at) if performed_at_given && performed_at != printed
         linked = linked_alert_within_organization?(@record)
-        # Присвоєння «наявні + нові», не `attach`: той на незміненому записі зберігає одразу, повз
-        # облік редактора нижче.
-        @record.photos = @record.photos.blobs.to_a + new_photos if linked && new_photos.any?
+        @record.add_photos(new_photos) if linked && new_photos.any?
         @record.record_editor(current_user)
 
         if linked && save_record
@@ -377,6 +367,32 @@ module Api
       end
 
       private
+
+      # Ключ форми — приховане поле, один на всі її натискання; він старший за заголовок, який посередник
+      # ставив би на кожен запит окремо (`service-worker.js`). Зберігаємо хеш: ключ — довільний рядок
+      # клієнта, а індекс Postgres довгого не бере.
+      def submission_key
+        key = params[:submission_key].presence || request.headers["Idempotency-Key"].presence
+        Digest::SHA256.hexdigest(key.to_s) if key
+      end
+
+      # ⛔ Без ключа не шукаємо: порожній він у кожного машинного запису.
+      def already_filed
+        current_user.maintenance_records.find_by(submission_key: submission_key) if submission_key
+      end
+
+      # `200`, а не `201`: цим запитом не створено нічого. І не `202`, як в `actuators#execute`, — там
+      # наказ ще виконується, а тут робота вже завершена.
+      def render_already_filed(record)
+        message = I18n.t("flash.maintenance.already_filed")
+
+        respond_to do |format|
+          format.json do
+            render json: { message: message, record: MaintenanceRecordBlueprint.render_as_hash(record, view: :show) }
+          end
+          format.html { redirect_to maintenance_record_path(record), status: :see_other, success: message }
+        end
+      end
 
       # Рядок уже закомічено, а впала черга після нього: аналіз і дзеркало кадру гем ставить у
       # `after_commit` вкладення, повз нашу мітку зцілення. 500 тут означав би другий запис про ту
@@ -517,8 +533,9 @@ module Api
 
       # ⚖️ [SEC.37, founder 2026-10-25] Час без зони читається в зоні ДІЛЯНКИ цілі — і лише
       # після IDOR-гарда: зону мусить дати перевірена ціль, а не та, яку назвав клієнт. Рядок
-      # зі зсувом (`Z`, `+03:00`) абсолютний за будь-якої зони. Без ділянки (запис тоді однаково
-      # не пройде валідацію) — зона застосунку, тож 422-форма повертає ті самі цифри, що вписали.
+      # зі зсувом (`Z`, `+03:00`) абсолютний за будь-якої зони. Без ділянки (новий запис із невідомою
+      # ціллю, який однаково не пройде валідацію) — зона застосунку, тож 422-форма повертає ті самі
+      # цифри, що вписали.
       # 🔴 Каст — ЯВНИЙ, усередині блоку: присвоєння AR лише запамʼятовує рядок і парсить його
       # ліниво, при першому читанні (валідація) — тобто вже поза `use_zone`, в UTC.
       def assign_performed_at!(record, raw)

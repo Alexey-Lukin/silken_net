@@ -231,7 +231,10 @@ class EwsAlert < ApplicationRecord
       transitions from: :active, to: :ignored
     end
 
+    # Мітки закриття йдуть разом із ним: свіпи тиші читають `resolved_at`/`resolved_by` як «людина вже
+    # відповіла». Чим і коли закривали, памʼятає `resolution_log`.
     event :reopen do
+      before { self.resolved_at = self.resolver = nil }
       transitions from: [ :resolved, :ignored ], to: :active
     end
   end
@@ -383,6 +386,15 @@ class EwsAlert < ApplicationRecord
   scope :latest_first, -> {
     order(Arel.sql("COALESCE((ews_alerts.message_params ->> 'announced_at')::timestamptz AT TIME ZONE 'UTC', " \
                    "ews_alerts.created_at) DESC, ews_alerts.id DESC"))
+  }
+
+  # Закриті саме цим записом обслуговування. Судить ОСТАННІЙ запис журналу: тривога, яку відтоді закрила
+  # людина, — вже її. Межа часу — під індекс `resolved_at`.
+  scope :closed_by_maintenance, ->(record) {
+    status_resolved.where(resolved_at: record.created_at..).where(
+      "resolution_log -> -1 ->> 'key' = 'maintenance_restored' AND " \
+      "resolution_log -> -1 -> 'params' ->> 'record_id' = ?", record.id.to_s
+    )
   }
 
   # [ARCH.110] РЕЄСТР причин cluster-level Field-Audit, розділений ОДНИМ питанням:
@@ -632,6 +644,17 @@ class EwsAlert < ApplicationRecord
   def named_gateway
     uid = message_params["uid"]
     Gateway.find_by(uid: uid) if uid.present?
+  end
+
+  # Чи каже вже те саме інша тривога — активна (повертати стару поруч нічого, а унікальність двох і не
+  # пустить) або новіша `named`, яку тепер називає запис: пояснивши її, він пояснює й стару, і це не міняється
+  # від того, що новішу він уже закрив. Тривога дерева унікальна за деревом (кластер міг змінитись), решта —
+  # за ключем у кластері; `uid` — бо дві його Королеви кричать тим самим ключем.
+  def superseded?(named = nil)
+    same = self.class.where.not(id: id).where(alert_type: alert_type, tree_id: tree_id)
+    same = same.where(cluster_id: cluster_id, message_key: message_key)
+               .where("message_params ->> 'uid' IS NOT DISTINCT FROM ?", message_params["uid"]) unless tree_id
+    same.status_active.or(same.where(id: named, created_at: created_at..)).exists?
   end
 
   # Коли це СТАЛОСЬ, а не коли ми записали: пожежа несе час ПРИЙОМУ кадру (`crossed_at`), решта — народження рядка. Від

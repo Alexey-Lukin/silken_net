@@ -23,6 +23,8 @@ en:
     filter_notice:
       clear: Show all
       filtered: Filtered view
+    flash_messages:
+      submission_lost: The connection was lost — it is not known whether the request got through. Check the result and, if it is not there, send it again.
     measurement:
       coverage: "%{measured} of %{total} measured"
       not_measured: Not measured

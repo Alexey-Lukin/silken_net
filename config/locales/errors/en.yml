@@ -36,6 +36,7 @@ en:
               not_found_in_organization: was not found among your organization's alerts
             maintainable:
               biomass_claim_needs_tree: must be a tree — a biomass-extraction claim cannot be filed on a gateway
+              required: is blank or no such number exists — check the type and the number
             photos:
               required_for_action_type: required for 'repair' and 'installation' action types (Trust Protocol)
               required_for_biomass_claim: required for a biomass-extraction claim — its attestation irreversibly declares the tree dead (Trust Protocol)

@@ -23,6 +23,8 @@ uk:
     filter_notice:
       clear: Показати всі
       filtered: Відфільтрований перелік
+    flash_messages:
+      submission_lost: Зв'язок обірвався — невідомо, чи запит дійшов. Перевірте результат і, якщо його немає, надішліть ще раз.
     measurement:
       coverage: виміряно %{measured} з %{total}
       not_measured: Не виміряно

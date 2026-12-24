@@ -8,11 +8,13 @@ module Maintenance
   class PhotoGallery < ApplicationComponent
     PHOTOS_PER_PAGE = 6
 
-    def initialize(record:, photos:, pagy:, editable: false)
+    # @param notices [Hash] flash запиту, чия відповідь лягає лише у фрейм галереї
+    def initialize(record:, photos:, pagy:, editable: false, notices: {})
       @record   = record
       @photos   = photos
       @pagy     = pagy
       @editable = editable
+      @notices  = notices
     end
 
     # Шапка — ВСЕРЕДИНІ фрейма: видалення кадру перемальовує його цілком, тож лічильник не
@@ -22,6 +24,7 @@ module Maintenance
       turbo_frame_tag(self.class.frame_dom_id(@record.id)) do
         div(class: "space-y-3") do
           render_header
+          render_notices
 
           if @photos.any?
             render Maintenance::PhotosPage.new(record: @record, photos: @photos, pagy: @pagy, editable: @editable)
@@ -43,6 +46,19 @@ module Maintenance
     def self.grid_dom_id(page) = "photos_grid_page_#{page}"
 
     private
+
+    # Плашки сторінки стоять поза фреймом, а відповідь на «×» міняє лише його: без цього кадр лишався на
+    # місці, а причини не було ніде. Склад, гучність і тон категорій — з дому flash.
+    def render_notices
+      Views::Shared::UI::FlashMessages::REGIONS.each_value do |region|
+        region[:kinds].each do |kind|
+          next if @notices[kind].blank?
+
+          p(role: region[:role], class: tokens("p-3 border text-tiny uppercase tracking-widest",
+                                               Views::Shared::UI::FlashMessages::TONES.fetch(kind))) { @notices[kind] }
+        end
+      end
+    end
 
     def render_header
       div(class: "text-mini uppercase tracking-widest text-gaia-text-muted") do

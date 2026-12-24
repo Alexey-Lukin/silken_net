@@ -210,7 +210,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
   # є ознакою ПРОВЕНАНСУ, а не полем форми: щойно воно потрапить у permit-список,
   # будь-який лісник зніме з себе вимогу фотодоказів одним ключем у payload'і.
   describe "POST /maintenance_records (Evidence Protocol не обходиться payload'ом)" do
-    # [E.20] JSON-гілка `create` вимагає `Idempotency-Key` (400 без нього), тож
+    # [E.20] `create` вимагає від Bearer-клієнта `Idempotency-Key` (400 без нього), тож
     # приклади нижче мусять його нести — інакше вони перестають доводити те, що
     # заявлено їхніми іменами, і мовчки стають тестами на 400.
     let(:idem_headers) { idempotent(headers) }
@@ -263,10 +263,9 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
 
     # =========================================================================
     # [UI.18 HARD-gate] Ідемпотентність — передумова offline-черги польового клієнта.
-    # Небезпека, заради якої це існує, не «подвійний клік»: service worker ставить
-    # у чергу запит, чия ВІДПОВІДЬ загубилась, хоча сервер його вже виконав, — і
-    # флаш створює ДРУГИЙ запис про те саме втручання. На записах обслуговування
-    # рахується `critical_unmaintained?` у слешинг-тракті.
+    # Небезпека, заради якої це існує, не «подвійний клік»: клієнт повторює запит,
+    # чия ВІДПОВІДЬ загубилась, хоча сервер його вже виконав, — і в журналі ДВА
+    # записи про те саме втручання. Браузерна половина — «pressed twice» нижче.
     # =========================================================================
     context "with idempotency key" do
       let(:valid_params) do
@@ -287,20 +286,39 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
         expect(response.parsed_body["error"]).to include("Idempotency-Key")
       end
 
-      # 🔴 Ліхтар периметра: гард НАВМИСНО не накриває браузерний контур — форма
-      # дашборда заголовка не шле й слати не може. Без цього прикладу звуження
-      # гарда до `request.format.json?` було б недоведеним, і наступний прохід
-      # «уніфікував» би його на всі формати, зламавши живу сторінку.
-      it "does NOT demand the key on the browser (HTML) contour" do
+      # Ні `Accept`, ні тіло клієнта не видають: `*/*` — дефолт curl і fetch, запит axios чи зовсім без
+      # `Accept` Rails читає як HTML, а фото їдуть multipart-ом — точнісінько як із форми дашборда.
+      { "JSON under */*" => [ :json, "*/*" ],
+        "JSON under axios defaults" => [ :json, "application/json, text/plain, */*" ],
+        "a multipart form with a photo under */*" => [ :multipart, "*/*" ],
+        "a multipart form with a photo under axios defaults" => [ :multipart, "application/json, text/plain, */*" ],
+        "a multipart form with a photo and no Accept" => [ :multipart, nil ] }.each do |name, (body, accept)|
+        it "demands it from a client that sends #{name}" do
+          photo = Rack::Test::UploadedFile.new(StringIO.new("field photo"), "image/jpeg", original_filename: "field.jpg")
+          sent = headers.merge("Accept" => accept)
+          params = valid_params.deep_merge(maintenance_record: { photos: [ photo ] })
+          params, sent = valid_params.to_json, sent.merge("Content-Type" => "application/json") if body == :json
+
+          expect { post "/maintenance_records", params: params, headers: sent }.not_to change(MaintenanceRecord, :count)
+          expect(response).to have_http_status(:bad_request)
+        end
+      end
+
+      # 🔴 Ліхтар периметра: гард НАВМИСНО не накриває дашборд — він ходить сесією, його форма
+      # заголовка слати не може, а ключ везе прихованим полем. Без цього прикладу виняток
+      # був би недоведеним, і наступний прохід «уніфікував» би гард на всіх, зламавши
+      # живу сторінку.
+      it "does NOT demand the key from the dashboard, which comes with a session" do
+        sign_in_via_form(forester, password: "password12345")
+
         expect {
-          post "/maintenance_records", params: valid_params,
-               headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
+          post "/maintenance_records", params: valid_params, headers: { "Accept" => "text/html" }
         }.to change(MaintenanceRecord, :count).by(1)
 
         expect(response).to have_http_status(:see_other).or have_http_status(:found)
       end
 
-      it "replays the original response and creates NO second record on a repeat" do
+      it "answers a repeat with the record already filed and creates NO second one" do
         key = SecureRandom.uuid
 
         expect {
@@ -310,8 +328,6 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
 
         expect(response).to have_http_status(:created)
         first_id = response.parsed_body["record"]["id"]
-
-        flush_response_finished!
 
         expect {
           post "/maintenance_records", params: valid_params,
@@ -325,35 +341,64 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
         expect(response.parsed_body["record"]["id"]).to eq(first_id)
       end
 
-      it "writes the idempotency cache under a USER-scoped key" do
+      # 🔴 Найімовірніший повтор: фото ще вантажаться, а звʼязок уже впав. Ключ, який памʼятали лише після
+      # відповіді, тут нічого не знав. Повтор закомічується першим, а перше подання приходить на зайняте.
+      it "files one record when the repeat lands while the first is still uploading" do
         key = SecureRandom.uuid
-        cache_key = idempotency_cache_key_for("maintenance_record:#{forester.id}", key)
+        submit = lambda do |client|
+          client.post "/maintenance_records", params: valid_params, headers: idempotent(headers, key: key), as: :json
+          client.response
+        end
+        repeat = nil
+        uploading = true
+        allow_any_instance_of(MaintenanceRecord).to receive(:save_with_evidence).and_wrap_original do |save|
+          if uploading
+            uploading = false
+            repeat = submit.call(open_session)
+          end
+          save.call
+        end
 
-        post "/maintenance_records", params: valid_params,
-             headers: idempotent(headers, key: key), as: :json
-        expect(response).to have_http_status(:created)
+        first = nil
+        expect { first = submit.call(self) }.to change(MaintenanceRecord, :count).by(1)
 
-        # Ліхтар: механізм відкладеного запису мусить бути ЗАРЕЄСТРОВАНИЙ, інакше
-        # приклад нижче був би зелений на кеші, записаному будь-чим іншим.
-        expect(flush_response_finished!).to be_present
-
-        cached = Rails.cache.read(cache_key)
-        expect(cached).to be_present
-        expect(cached[:record][:id]).to eq(response.parsed_body["record"]["id"])
+        expect(repeat).to have_http_status(:created)
+        expect(first).to have_http_status(:ok)
+        expect(first.parsed_body["record"]["id"]).to eq(repeat.parsed_body["record"]["id"])
       end
 
-      it "does not cache a FAILED save — a rejected record stays retryable" do
+      # Телефон без мережі довше за добу повторює те, що насправді виконалось.
+      it "still knows the key two days later" do
         key = SecureRandom.uuid
-        invalid = valid_params.deep_dup
-        invalid[:maintenance_record][:notes] = ""
+        post "/maintenance_records", params: valid_params, headers: idempotent(headers, key: key), as: :json
+        travel 2.days do
+          expect {
+            post "/maintenance_records", params: valid_params, headers: idempotent(headers, key: key), as: :json
+          }.not_to change(MaintenanceRecord, :count)
+        end
+        expect(response).to have_http_status(:ok)
+      end
 
-        post "/maintenance_records", params: invalid,
+      it "keeps a rejected submission retryable under the same key" do
+        key = SecureRandom.uuid
+        post "/maintenance_records", params: valid_params.deep_merge(maintenance_record: { notes: "" }),
              headers: idempotent(headers, key: key), as: :json
         expect(response).to have_http_status(:unprocessable_content)
+        post "/maintenance_records", params: valid_params, headers: idempotent(headers, key: key), as: :json
 
-        flush_response_finished!
+        expect(response).to have_http_status(:created)
+      end
 
-        expect(Rails.cache.read("idempotency:maintenance_record:#{forester.id}:#{Digest::SHA256.hexdigest(key)}")).to be_nil
+      it "takes the same key of another forester for another submission" do
+        key = SecureRandom.uuid
+        colleague = create(:user, :forester, organization: organization)
+        post "/maintenance_records", params: valid_params, headers: idempotent(headers, key: key), as: :json
+        post "/maintenance_records", params: valid_params, as: :json, headers: idempotent(
+          { "Authorization" => "Bearer #{colleague.generate_token_for(:api_access)}" }, key: key
+        )
+
+        expect(response).to have_http_status(:created)
+        expect(MaintenanceRecord.last.user).to eq(colleague)
       end
 
       it "creates separate records for different keys" do
@@ -367,19 +412,74 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
     end
   end
 
+  # 🔴 Відповідь загубилась, кнопка знову жива, лісник тисне вдруге — і журнал казав про два візити, а
+  # видалити зайвий нічим. Поля беруться з HTML форми: ключ мусить народитись у ній, а не в прикладі.
+  describe "the browser form pressed twice" do
+    let(:html_headers) { { "Accept" => "text/html" } }
+    let(:form) do
+      get "/maintenance_records/new", headers: html_headers
+      opened_form(response.body)
+    end
+
+    def opened_form(html)
+      Nokogiri::HTML5(html).at_css("form:has(input[type=file])").css("input[type=hidden][name]")
+                           .to_h { |field| [ field["name"], field["value"] ] }
+    end
+
+    def photo = Rack::Test::UploadedFile.new(StringIO.new("field photo"), "image/jpeg", original_filename: "field.jpg")
+
+    def press(form, **typed)
+      visit = { maintainable_type: "Tree", maintainable_id: own_tree.id, action_type: "repair",
+                performed_at: 1.hour.ago.iso8601, notes: "Sensor pod reseated after the storm.", photos: [ photo ], **typed }
+      post "/maintenance_records", headers: html_headers, params: form.except("maintenance_record[photos][]").merge(maintenance_record: visit)
+    end
+
+    before { sign_in_via_form(forester, password: "password12345") }
+
+    it "files one visit, uploads its photo once and shows the record already filed" do
+      allow(ActiveStorage::Blob.service).to receive(:upload).and_call_original
+
+      expect {
+        press(form)
+        press(form)
+      }.to change(MaintenanceRecord, :count).by(1)
+
+      expect(response).to redirect_to("/maintenance_records/#{MaintenanceRecord.last.id}")
+      expect(flash[:success]).to eq(I18n.t("flash.maintenance.already_filed"))
+      expect(ActiveStorage::Blob.service).to have_received(:upload).once
+    end
+
+    # Перше натискання могло ще вантажити фото, коли друге відхилили: новий ключ у поверненій формі
+    # робив би третє натискання іншим поданням.
+    it "gets its own key back with a rejection" do
+      press(form, notes: "")
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(opened_form(response.body)["submission_key"]).to eq(form["submission_key"])
+    end
+
+    it "files another visit from another form" do
+      press(form)
+      get "/maintenance_records/new", headers: html_headers
+
+      expect { press(opened_form(response.body)) }.to change(MaintenanceRecord, :count).by(1)
+    end
+  end
+
   # 🔴 Redis відмовив у мить подання: рядок уже закомічено, тож 500 означав би другий запис про ту
   # саму роботу. З фото черг дві — зцілення ставимо ми, аналіз і дзеркало кадру ставить гем.
   #
   # Сервіс — Mirror, як у production (`production_mirror`), а не Disk сюїти: він кладе файл в основне
   # сховище й тут же ставить джобу дзеркала, тож мовчання Redis прилітає ще з ВАНТАЖЕННЯ, до рядка.
   describe "a queue outage does not hide a saved record from the forester" do
-    let(:html_headers) { headers.merge("Accept" => "text/html") }
+    let(:html_headers) { { "Accept" => "text/html" } }
 
     def photo(name = "f.jpg", bytes = "field photo")
       Rack::Test::UploadedFile.new(StringIO.new(bytes), "image/jpeg", original_filename: name)
     end
 
     before do
+      sign_in_via_form(forester, password: "password12345")
       disk = ActiveStorage::Blob.service
       mirror = ActiveStorage::Service::MirrorService.new(primary: disk, mirrors: [ disk ])
       allow_any_instance_of(ActiveStorage::Blob).to receive(:service).and_return(mirror)
@@ -431,7 +531,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
   # 🔴 Гем вантажить файл ПІСЛЯ коміту рядка, тож збій сховища лишав «Ремонт» із вкладенням без файлу:
   # вимогу фото виконано, замок доказу не дає прибрати порожнечу, а лісник бачить 500 і подає вдруге.
   describe "the photo reaches the storage before the record exists" do
-    let(:html_headers) { headers.merge("Accept" => "text/html") }
+    let(:html_headers) { { "Accept" => "text/html" } }
     let(:service) { ActiveStorage::Blob.service }
     let(:repair) do
       { maintainable_type: "Tree", maintainable_id: own_tree.id, action_type: "repair",
@@ -445,6 +545,8 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
     def submit(attributes)
       post "/maintenance_records", params: { maintenance_record: attributes }, headers: html_headers
     end
+
+    before { sign_in_via_form(forester, password: "password12345") }
 
     it "files no record when the storage is down, and says why" do
       allow(service).to receive(:upload).and_raise(Errno::ECONNREFUSED)
@@ -479,6 +581,20 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       expect(MaintenanceRecord.last.photos.first.download).to eq("field photo")
     end
 
+    # Штрихкод у «Вартості деталей»: валідації його пропускали, фото вже лежали у сховищі, а INSERT падав —
+    # лісник бачив «збій ядра», і нотатки з візиту зникали.
+    it "gives the form back when a number does not fit, with everything typed and nothing uploaded" do
+      allow(service).to receive(:upload).and_call_original
+
+      expect { submit(repair.merge(photos: [ photo ], parts_cost: "4820012345678")) }.not_to change(MaintenanceRecord, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      page = Nokogiri::HTML5(response.body)
+      expect(page.at_css("input[name='maintenance_record[parts_cost]']")["aria-invalid"]).to eq("true")
+      expect(page.at_css("textarea[name='maintenance_record[notes]']").text).to include(repair[:notes])
+      expect(service).not_to have_received(:upload)
+    end
+
     # Порядок несучий: валідації — ПЕРЕД сховищем, інакше туди писали б неперевірені файли [SEC.27].
     it "sends nothing to the storage from a record that does not validate" do
       allow(service).to receive(:upload).and_call_original
@@ -491,15 +607,15 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
   end
 
   describe "PATCH /maintenance_records/:id/verify" do
-    let(:record) do
-      MaintenanceRecord.create!(
-        maintainable: own_tree,
-        user: forester,
-        action_type: :inspection,
-        performed_at: 3.hours.ago,
-        notes: "Checking all sensor connectors for corrosion damage."
-      )
+    # Запис подано в мить візиту: пульс звіряють і з часом роботи, і з часом подання.
+    def file_visit(user, notes)
+      travel_to(3.hours.ago) do
+        MaintenanceRecord.create!(maintainable: own_tree, user: user, action_type: :inspection,
+                                  performed_at: Time.current, notes: notes)
+      end
     end
+
+    let(:record) { file_visit(forester, "Checking all sensor connectors for corrosion damage.") }
 
     it "marks the record as hardware_verified when the unit pulsed AFTER the maintenance" do
       # [UI.7] Пульс ПІСЛЯ performed_at — єдиний канал, якого технік не контролює.
@@ -537,6 +653,22 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(record.reload.hardware_verified).to be false
+    end
+
+    # 🔴 Останній кадр вузла — до ремонту, а в записі стоїть учора: технік сам переставив поріг, за яким
+    # його звіряють, і мертвий вузол діставав «залізо підтвердило».
+    it "refuses a dead unit whose visit was dated a day back" do
+      own_tree.update!(last_seen_at: 40.minutes.ago)
+      post "/maintenance_records", headers: idempotent(headers), as: :json, params: {
+        maintenance_record: { maintainable_type: "Tree", maintainable_id: own_tree.id, action_type: "inspection",
+                              performed_at: 1.day.ago.iso8601, notes: "Radio module replaced on the node." }
+      }
+      filed = MaintenanceRecord.find(response.parsed_body["record"]["id"])
+
+      patch "/maintenance_records/#{filed.id}/verify", headers: headers, as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(filed.reload.hardware_verified).to be false
     end
 
     it "refuses verification over HTML with the reason in the error flash" do
@@ -606,14 +738,8 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
     end
 
     it "lets admins override and verify any record in their org" do
-      other_forester = create(:user, :forester, organization: organization)
-      other_record = MaintenanceRecord.create!(
-        maintainable: own_tree,
-        user: other_forester,
-        action_type: :inspection,
-        performed_at: 3.hours.ago,
-        notes: "Routine inspection that needs admin verification override."
-      )
+      other_record = file_visit(create(:user, :forester, organization: organization),
+                                "Routine inspection that needs admin verification override.")
 
       admin = create(:user, :admin, organization: organization)
       admin_headers = { "Authorization" => "Bearer #{admin.generate_token_for(:api_access)}" }
@@ -784,9 +910,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
   end
 
   context "with format.html responses" do
-    let(:html_headers) do
-      { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
-    end
+    let(:html_headers) { { "Accept" => "text/html" } }
 
     let!(:record) do
       MaintenanceRecord.create!(
@@ -797,6 +921,8 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
         notes: "Routine inspection for HTML format test."
       )
     end
+
+    before { sign_in_via_form(forester, password: "password12345") }
 
     it "renders HTML for index" do
       get "/maintenance_records", headers: html_headers
@@ -850,6 +976,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
 
       def form_after(method, path, alert_id)
         public_send(method, path, headers: html_headers, params: {
+          submission_key: "the same form",
           maintenance_record: {
             maintainable_type: "Tree", maintainable_id: own_tree.id, ews_alert_id: alert_id,
             action_type: "inspection", performed_at: "2026-05-23T10:00", latitude: "49.4285",
@@ -880,11 +1007,14 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       end
 
       it "не відрізняє чужу тривогу від неіснуючої" do
-        absent, foreign = [ absent_id, foreign_id ].map do |id|
-          page = form_after(:post, "/maintenance_records", id)
-          # Лише значення поля: заміна номера по всій сторінці зачепила б і «150.00» за номера 15.
-          page.at_css("input[name='maintenance_record[ews_alert_id]']")["value"] = "N"
-          page.at_css("main").to_html
+        # Два окремі подання одним рядком детектор читає як N+1 — кожне шукає своє раз.
+        absent, foreign = Prosopite.pause do
+          [ absent_id, foreign_id ].map do |id|
+            page = form_after(:post, "/maintenance_records", id)
+            # Лише значення поля: заміна номера по всій сторінці зачепила б і «150.00» за номера 15.
+            page.at_css("input[name='maintenance_record[ews_alert_id]']")["value"] = "N"
+            page.at_css("main").to_html
+          end
         end
 
         expect(foreign).to eq(absent)
@@ -988,7 +1118,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
     end
 
     # ⚠️ [E.20] Три IDOR-приклади нижче НЕСУТЬ `Idempotency-Key` НАВМИСНО, і знімати
-    # його не можна: JSON-гілка `create` без нього віддає 400 РАНІШЕ за IDOR-гард,
+    # його не можна: Bearer-клієнтові без нього `create` віддає 400 РАНІШЕ за IDOR-гард,
     # тож приклад лишився б зеленим, довівши помилку формату замість відмови
     # доступу — тобто пін із назвою про безпеку перестав би стерегти безпеку.
     it "rejects creating a record against another organization's tree (IDOR)" do
@@ -1433,9 +1563,10 @@ end
 
       # Дзеркало: `verify` змісту не торкається (свідчить залізо), порожня правка — теж.
       it "leaves the admin eligible after a verify and after an edit that changed nothing" do
-        record.update_columns(performed_at: 3.hours.ago)
+        record.update_columns(performed_at: 3.hours.ago, updated_at: 3.hours.ago)
         own_tree.update!(last_seen_at: 1.minute.ago)
         patch "/maintenance_records/#{record.id}/verify", headers: admin_headers, as: :json
+        expect(record.reload.hardware_verified).to be(true)
         edit({ notes: record.notes }, admin_headers)
         attest_as_admin
 
@@ -1605,6 +1736,72 @@ describe "PATCH /maintenance_records/:id — фото при правці фор
 
     expect(response).to have_http_status(:see_other)
     expect(inspection.reload.photos.blobs.pluck(:filename)).to contain_exactly("before.jpg", "after.jpg")
+  end
+
+  # 🔴 Відповідь загубилась, лісник тисне «Оновити» вдруге: ті самі кадри лягали ще раз і зʼїдали ліміт, а
+  # з ремонту, монтажу й біомаси зайвий уже не зняти.
+  describe "та сама правка з тими самими файлами вдруге" do
+    def frame(bytes, name) = Rack::Test::UploadedFile.new(StringIO.new(bytes), "image/jpeg", original_filename: name)
+
+    def add_frames(client, *frames)
+      client.patch "/maintenance_records/#{inspection.id}", headers: html_headers,
+                   params: { maintenance_record: { photos: frames } }
+      client.response
+    end
+
+    def filenames = inspection.reload.photos.blobs.order(:id).pluck(:filename)
+
+    # Що прийняло сховище. Файлу, про який база не знає, не знайде вже ніхто, а в ньому GPS техніка.
+    def uploaded_keys
+      keys = []
+      allow(ActiveStorage::Blob.service).to receive(:upload).and_wrap_original do |upload, key, *args, **options|
+        keys << key
+        upload.call(key, *args, **options)
+      end
+      yield
+      keys
+    end
+
+    it "дописує кожен кадр один раз, а новий поруч із ним — теж" do
+      add_frames(self, frame("after", "after.jpg"), frame("detail", "detail.jpg"))
+      keys = uploaded_keys do
+        expect(add_frames(self, frame("after", "after.jpg"), frame("late", "late.jpg"))).to have_http_status(:see_other)
+      end
+
+      expect(filenames).to eq(%w[before.jpg after.jpg detail.jpg late.jpg])
+      expect(keys).to eq([ ActiveStorage::Blob.find_by!(filename: "late.jpg").key ])
+    end
+
+    # Адмін надіслав наявний кадр і нічого не змінив — засвідчити запис він іще може.
+    it "самих повторів не вантажить і в редактори за них не записує" do
+      admin = create(:user, :admin, organization: organization)
+      keys = uploaded_keys do
+        patch "/maintenance_records/#{inspection.id}", params: { maintenance_record: { photos: [ frame("before", "before.jpg") ] } },
+              headers: { "Authorization" => "Bearer #{admin.generate_token_for(:api_access)}", "Accept" => "text/html" }
+      end
+
+      expect(response).to have_http_status(:see_other)
+      expect(keys).to be_empty
+      expect(inspection.reload.testified_by?(admin)).to be(false)
+    end
+
+    # Перший запит ще вантажить — у базі його кадрів немає, звірка до збереження їх не бачить.
+    it "не дописує їх і тоді, коли перша правка доїхала посеред другої" do
+      uploading = true
+      allow_any_instance_of(MaintenanceRecord).to receive(:save_with_evidence).and_wrap_original do |save|
+        if uploading
+          uploading = false
+          add_frames(open_session, frame("after", "after.jpg"))
+        end
+        save.call
+      end
+
+      add_frames(self, frame("after", "after.jpg"))
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include(I18n.t("activerecord.errors.models.maintenance_record.attributes.base.changed_meanwhile"))
+      expect(filenames).to eq(%w[before.jpg after.jpg])
+    end
   end
 end
 end
