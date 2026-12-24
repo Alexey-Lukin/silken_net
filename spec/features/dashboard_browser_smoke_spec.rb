@@ -203,7 +203,7 @@ RSpec.describe "Dashboard in a real browser", :js do
     expect(page).to have_css(".custom-tree-marker", count: 2, visible: :all)
 
     page.execute_script("Turbo.visit('/clusters')")
-    expect(page).to have_current_path("/clusters")
+    settle_on("/clusters")
     page.go_back
 
     expect(page).to have_css(".leaflet-pane", visible: :all)

@@ -52,7 +52,7 @@ RSpec.describe "Evidence gallery in a real browser", :js do
     expect(page).to have_css("turbo-frame#maintenance_photos_#{record.id}", text: /this record is attested/i)
 
     page.execute_script("Turbo.visit('/clusters')")
-    expect(page).to have_current_path("/clusters")
+    settle_on("/clusters")
     page.go_back
     expect(page).to have_css("turbo-frame#maintenance_photos_#{record.id}")
     expect(page).to have_no_text(/this record is attested/i)

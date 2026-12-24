@@ -27,7 +27,7 @@ RSpec.describe "Запасні коди: «Назад» їх не вертає",
     expect(page).to have_button(I18n.t("account_security.show.mfa.disable_button"))
     page.go_back
 
-    expect(page).to have_current_path("/account_security/mfa_recovery_codes")
+    settle_on("/account_security/mfa_recovery_codes")
     codes.each { |code| expect(page).to have_no_text(code) }
   end
 end

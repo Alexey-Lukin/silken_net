@@ -75,7 +75,7 @@ RSpec.describe "Причина відмови видима у справжньо
     expect(page).to have_field("maintenance_record[notes]", with: "Bark intact, sensor head reseated.")
 
     find("#sidebar-navigation a[href='/clusters']").click
-    expect(page).to have_current_path("/clusters")
+    settle_on("/clusters")
     page.go_back
     expect(page).to have_field("maintenance_record[notes]", with: "Bark intact, sensor head reseated.")
     expect(page).to have_no_css("#flash_assertive", text: /connection was lost/i)
@@ -132,10 +132,10 @@ RSpec.describe "Причина відмови видима у справжньо
     expect(page).to have_css("#flash_polite", text: /is now yours/i)
 
     page.execute_script("Turbo.visit('/clusters')")
-    expect(page).to have_current_path("/clusters")
+    settle_on("/clusters")
     page.go_back
 
-    expect(page).to have_current_path("/alerts/#{alert.id}")
+    settle_on("/alerts/#{alert.id}")
     expect(page).to have_css("#flash_polite", visible: :all, exact_text: "")
   end
 

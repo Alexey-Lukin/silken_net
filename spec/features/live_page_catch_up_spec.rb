@@ -133,7 +133,7 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     read = fire
     open_live "/alerts"
     find("a[href='/alerts/#{read.id}']").click
-    expect(page).to have_current_path("/alerts/#{read.id}")
+    settle_on("/alerts/#{read.id}")
 
     missed = fire
     page.go_back
