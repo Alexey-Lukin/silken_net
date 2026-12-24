@@ -35,7 +35,7 @@ Slots, the body sliding in its brackets and stacks of shims absorb what is left 
 | micrometer head | stem Ø9.5 × 9.5 mm, of which ≈ 4.9 smooth, then thread; the nut comes off by hand | caliper; the split from a photo |
 | indicator | the stem leaves the rear (black) half | photo — as drawn |
 
-Open: the thread of the small tip — a 4 mm flag sits under it, and the photo shows about 5.6 mm of thread, so barely 1.6 mm would hold; the rod's diameter and whether it turns (step 3 of the stand branches on that); the cable's diameter and length.
+Open (limits — `ktr_home_stand_sheet`, «Вже зараз»): the rod's friction, isolation from the wires, diameter, and whether it turns (step 3 branches on that); the cable; the thread of the small tip, which on the tree gives way to a wide flat foot, Ø9–10 (the machine's proposal, 2026-12-24; the frame takes a `reach` of 52–60 mm). On the stand a 4 mm flag sits under it: of ≈ 5.6 mm of thread barely 1.6 would hold, so use a longer screw.
 
 Why a cheek and not a third SK support: the support is 14 mm long and the stem 9.5, so nothing would hold it. The head pushes the sensor's rod and is pushed back into its nut, and it only moves the rod — the indicator does the measuring — so the cheek carries no accuracy.
 
