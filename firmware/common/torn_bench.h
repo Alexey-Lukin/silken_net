@@ -7,16 +7,24 @@
  * випадковий, рахує його LSI, тож укус не привʼязаний до фази запису. Ядро під час програмування стоїть (код — у тій самій
  * Flash), тому обробник переривання чи програмний скид у вікно не влучили б ніколи, а пес — окреме залізо.
  *
- * Коло. Старт → монтування обох сховищ → звірка (Torn_Judge) → рядок `#T` → пес на 50–180 мс → запис без
- * упину (Torn_Step), доки не вкусить. Парний обрив — журнал, непарний — Flash-KV з ущільненням.
+ * Коло. Старт (Torn_Start: чий це скид) → монтування обох сховищ → звірка (Torn_Judge) → рядок `#T` → пес на
+ * 64–192 мс → запис без упину (Torn_Step), доки не вкусить. Парна серія — журнал, непарна — Flash-KV з ущільненням.
  *
  * Звідки правда. Вимір несе власний номер: час — n × каденс, показ і температура — функції n. Тож кожен рядок
- * журналу сам каже, чи він правдивий, а підтверджений (запис повернувся до укусу) мусить знайтись після нього.
- * Те саме в KV: значення — підтверджене або наступне за ним (обрив між записом і підтвердженням).
+ * журналу сам каже, чи він правдивий. Номер, чий запис не повернувся до укусу, пишеться знову, тому підтверджені
+ * йдуть поспіль, і звірка судить усю історію, а не лише останній: скид посеред операції робить сумнівним вміст Flash, а
+ * не самого обірваного dw (RM0461 §3.3.6). У KV значення — підтверджене або наступне за ним, а давній запис, зроблений
+ * раз до першого обриву, береже лише ущільнення.
  *
- * Стелі: рве СКИД, не втрата живлення — напруга тут не сповзає (USB посеред прогону висмикують руками, стан тоді
- * починається з нуля, сховища — ні); «сміття» в KV ловить crc16, і окремо його тут не лічать; знос — ≈ 1 стирання кожної
- * сторінки журналу на 9 обривів, тож плату дерева на це не беруть.
+ * PASS стверджує все разом: у кожній серії сховище щось записало · на кожному старті все підтверджене на місці ·
+ * кожен скид — укус пса посеред запису, а не кнопка, збій чи старт, що завис · порваний dw читався нечитабельним в обох
+ * сховищах. Чого бракує, каже інше слово (Torn_Format).
+ *
+ * Стелі: рве СКИД, не втрата живлення — напруга тут не сповзає. USB посеред прогону висмикують руками: лічба тоді
+ * починається з нуля, а знайдену доти втрату памʼятає сама Flash-KV. Чого після вимкнення не знає ніхто, крім рядка на
+ * екрані, — чи не зникло все разом (порожні сховища — як на чистій платі) і чи дожили найновіші записи; тому останній
+ * вимір і значення KV людина звіряє сама. «Сміття» в KV ловить crc16, і окремо його тут не лічать; старт, що завис ще
+ * до пса, видно лише з тиші; плату дерева на це не беруть — сторінки зношуються.
  *
  * One-Home: образ стенда й host-тест (`make -C firmware/test torn_bench`) компілюють цей самий код. Кроки — RUNBOOK §6.
  */
@@ -25,29 +33,39 @@
 
 #include "flash_kv.h"
 #include "logger_journal.h"
+#include "reset_cause.h"
 
-#define TORN_MAGIC   0x544F524Eu   /* "TORN": лічильники пережили скид; інакше плату щойно ввімкнули */
+#define TORN_MAGIC   0x544F524Eu   /* "TORN" */
 #define TORN_TARGET  400u
 #define TORN_KV_KEY  0xF0u         /* поза реєстром 03_01 §2.3.1: лише стенд, сторінки після нього стирають */
-#define TORN_CAD_MIN 30u
+#define TORN_KV_OLD  0xF1u         /* там само; давній запис: TORN_MAGIC, а після першої втрати — 0 */
+#define TORN_CAD_MIN 1u            /* найменший: час n × каденс у u32 вистачає довше, ніж служать сторінки */
+
+enum { TORN_BOOT, TORN_ARMED, TORN_WROTE };   /* старт іще йде · пес озброєний · серія щось записала */
 
 /* Стан між скидами: вісім слів, у прошивці — регістри RTC. */
 typedef struct {
-    uint32_t magic;
-    uint32_t tears;     /* обривів пережито */
-    uint32_t n_ok;      /* останній вимір, чия пара записалась до кінця */
-    uint32_t kv_ok;     /* останнє значення KV, чий запис повернувся */
-    uint32_t unread;    /* обривів, що лишили нечитабельний dw (ECCD → 0) */
-    uint32_t garbage;   /* обривів, що лишили сміття без ECCD: рядок, який бреше */
-    uint32_t lost;      /* звірок, де підтвердженого не знайшли чи сховище стало: має бути 0 */
-    uint32_t nmi;       /* повернень NMI_Handler за весь прогін */
+    uint32_t build;       /* чий прогін (Torn_Build): регістри переживають і перепрошивку */
+    uint16_t tears;       /* обривів звірено — номер рядка; парний — далі пише журнал, непарний — KV */
+    uint8_t  phase;
+    uint8_t  odd_cause;   /* код останнього чужого скиду (reset_cause.h) */
+    uint32_t n_ok;        /* останній вимір, чия пара записалась до кінця */
+    uint32_t kv_ok;       /* останнє значення KV, чий запис повернувся */
+    uint16_t unread[2];   /* обривів, що лишили нечитабельний dw (ECCD → 0): журнал · KV */
+    uint16_t garbage;     /* обривів, що лишили в журналі сміття без ECCD: рядок, який бреше */
+    uint16_t odd;         /* скидів, що не укус пса посеред запису */
+    uint32_t lost;        /* звірок, де зникло підтверджене, і серій, що нічого не записали: має бути 0 */
+    uint32_t nmi;         /* повернень NMI_Handler за весь прогін */
 } Torn;
+_Static_assert(sizeof(Torn) == 32u, "[FW.70] стан стенда — рівно вісім регістрів");
 
-/* Що звірка побачила в журналі цього старту. */
+/* Що звірка побачила на цьому старті. */
 typedef struct {
-    uint32_t good, lies, unread, junk;   /* виміри правдиві · хибні · `#X` нулем · `#X` іншим сміттям */
-    uint32_t last_n;
-    uint8_t  found;                      /* підтверджений n_ok на місці */
+    uint32_t last_n;      /* останній правдивий вимір журналу; 0 — жодного */
+    uint32_t run;         /* скільки їх поспіль, від last_n назад */
+    uint32_t lies;        /* рядків виміру, що брешуть */
+    uint32_t broken;      /* рядків `#X` */
+    uint32_t kv;          /* значення KV; 0 — немає */
 } TornScan;
 
 static inline uint32_t Torn_Time(uint32_t n)    { return n * TORN_CAD_MIN * 60u; }
@@ -60,23 +78,44 @@ static inline int torn_true(const LogJRec *r)
     return Torn_Time(n) == r->t_s && r->reading == Torn_Reading(n) && r->temp == Torn_Temp(n);
 }
 
-static inline void Torn_Scan(const LogJ *j, uint32_t n_ok, TornScan *s)
+/* Відбиток образу, FNV-1a по словах: інша збірка починає свій прогін, а не друкує вирок попередньої. */
+static inline uint32_t Torn_Build(const uint32_t *image, uint32_t words)
+{
+    uint32_t h = TORN_MAGIC;
+    for (uint32_t i = 0; i < words; i++) h = (h ^ image[i]) * 16777619u;
+    return h | 1u;                       /* нуль — регістри після ввімкнення */
+}
+
+/* Перша дія старту, ще до пса: старт, що зависне далі, лишить у регістрах TORN_BOOT, і наступний, кого пес таки
+ * розбудить, прочитає це як чужий скид. 1 — цей прогін іще не писав: за еталон беруть, що є. */
+static inline uint8_t Torn_Start(Torn *t, uint32_t build, uint8_t cause)
+{
+    if (t->build != build) { *t = (Torn){ .build = build }; return 1u; }
+    if (t->tears >= TORN_TARGET) return 0u;                       /* вирок сказано: RST лише друкує його знову */
+    const uint8_t fresh = t->tears == 0u && t->phase == TORN_BOOT;
+    if (cause != SILKEN_RESET_IWDG || t->phase == TORN_BOOT) { t->odd++; t->odd_cause = cause; }
+    else if (t->phase == TORN_ARMED) t->lost++;                   /* уся серія — і жодного підтвердженого запису */
+    t->phase = TORN_BOOT;
+    return fresh;
+}
+
+static inline void Torn_Scan(const LogJ *j, const FlashKv *kv, TornScan *s)
 {
     LogJIter it;
     LogJRec  r;
+    uint32_t first = 1u;
     *s = (TornScan){0};
     LogJ_Iter_Begin(&it, j);
     while (LogJ_Iter_Next(&it, &r)) {
-        if (r.kind == LOGJ_REC_CORRUPT) {
-            if (r.raw == LOGJ_UNREADABLE_DW) s->unread++; else s->junk++;
-        } else if (r.kind == LOGJ_REC_MEAS) {
-            if (!torn_true(&r)) { s->lies++; continue; }
-            uint32_t n = r.t_s / Torn_Time(1u);
-            s->good++;
-            if (n > s->last_n) s->last_n = n;
-            if (n == n_ok) s->found = 1u;
-        }
+        if (r.kind == LOGJ_REC_CORRUPT) { s->broken++; continue; }
+        if (r.kind != LOGJ_REC_MEAS) continue;
+        if (!torn_true(&r)) { s->lies++; continue; }
+        const uint32_t n = r.t_s / Torn_Time(1u);
+        if (n > s->last_n + 1u) first = n;                        /* пропуск: поспіль — лише звідси */
+        if (n > s->last_n) s->last_n = n;
     }
+    s->run = s->last_n + 1u - first;
+    (void)FlashKv_Get32(kv, TORN_KV_KEY, &s->kv);
 }
 
 /* Останній зайнятий dw журналу — саме його й писали, коли вкусив пес: 0 — цілий, 1 — нечитабельний, 2 — сміття. */
@@ -94,56 +133,79 @@ static inline uint8_t torn_tail(const LogJ *j)
     return (torn_true(&a) && torn_true(&b)) ? 0u : 2u;
 }
 
-/* Звірка після скиду. Обидва сховища вже змонтовано; NMI додає викликач — його лічильник росте й на цих читаннях. */
-static inline void Torn_Judge(Torn *t, const LogJ *j, const FlashKv *kv, TornScan *s)
+static inline uint8_t torn_kv_tail(const FlashKv *kv)
 {
-    uint32_t v = 0u;
-    int      have_kv = FlashKv_Get32(kv, TORN_KV_KEY, &v);
-    if (t->magic != TORN_MAGIC) {          /* щойно ввімкнули: лічба нова, а сховища — які є */
-        *t = (Torn){ .magic = TORN_MAGIC };
-        Torn_Scan(j, 0u, s);
-        t->n_ok  = s->last_n;
-        t->kv_ok = have_kv ? v : 0u;
-        return;
-    }
-    Torn_Scan(j, t->n_ok, s);
-    if (t->tears & 1u) {
-        if (kv->write_idx > 0u &&
-            kv->ops->read_dw(kv->io, ((uint32_t)kv->active * kv->page_dws + kv->write_idx - 1u) * 8u) == 0u) t->unread++;
-        /* Повна сторінка на старті — ущільнення мертве: справне тримає запас. Нічого не «втрачено», бо нічого й не пишеться. */
-        if (FlashKv_FreeSlots(kv) == 0u) t->lost++;
+    if (kv->write_idx == 0u) return 0u;
+    return kv->ops->read_dw(kv->io, ((uint32_t)kv->active * kv->page_dws + kv->write_idx - 1u) * 8u) == 0u;
+}
+
+/* Чи все підтверджене в журналі на місці. Кільце тримає всі сторінки, крім тієї, яку саме стирає; пів сторінки
+ * запасу — на якорі стартів і порвані dw. */
+static inline int torn_whole(const LogJ *j, uint32_t n_ok, const TornScan *s)
+{
+    const uint32_t kept = LOGJ_GUARANTEED_MEAS(j->n_pages, j->page_dws) - j->page_dws;
+    return s->last_n >= n_ok && s->run >= s->last_n - n_ok + (n_ok < kept ? n_ok : kept);
+}
+
+static inline int torn_put(FlashKv *kv, uint8_t key, uint32_t v)
+{
+    if (FlashKv_NeedsCompact(kv, 8u)) (void)FlashKv_Compact(kv);
+    return FlashKv_Put32(kv, key, v);
+}
+
+/* Звірка після скиду. Обидва сховища вже змонтовано; *nmi росте й на цих читаннях, тож додається наприкінці. */
+static inline void Torn_Judge(Torn *t, uint8_t fresh, const LogJ *j, FlashKv *kv, const volatile uint32_t *nmi, TornScan *s)
+{
+    uint32_t old = 0u;
+    Torn_Scan(j, kv, s);
+    if (t->tears >= TORN_TARGET) return;
+    if (fresh) {
+        /* Останнє прочитане міг порвати саме цей скид, тож підтвердженим беремо те, що перед ним. KV пишуть лише
+         * після журналу: порожній журнал при живому KV — теж утрата. */
+        t->n_ok  = s->last_n > 2u ? s->last_n - 2u : (s->kv != 0u);
+        t->kv_ok = s->kv ? s->kv - 1u : 0u;
+        if (s->last_n == 0u && s->kv == 0u) (void)torn_put(kv, TORN_KV_OLD, TORN_MAGIC);
     } else {
-        uint8_t tail = torn_tail(j);
-        if (tail == 1u) t->unread++;
+        const uint8_t store = t->tears & 1u;
+        const uint8_t tail  = store ? torn_kv_tail(kv) : torn_tail(j);
+        if (tail == 1u) t->unread[store]++;
         if (tail == 2u) t->garbage++;
+        t->tears++;
     }
-    if (t->n_ok != 0u && !s->found) t->lost++;
-    if (t->kv_ok != 0u && (!have_kv || (v != t->kv_ok && v != t->kv_ok + 1u))) t->lost++;
-    if (s->last_n > t->n_ok) t->n_ok = s->last_n;
-    if (have_kv) t->kv_ok = v;
-    t->tears++;
+    (void)FlashKv_Get32(kv, TORN_KV_OLD, &old);
+    if (old != TORN_MAGIC || s->kv - t->kv_ok > 1u || !torn_whole(j, t->n_ok, s)) t->lost++;
+    if (t->lost != 0u && old == TORN_MAGIC) (void)torn_put(kv, TORN_KV_OLD, 0u);   /* зняте живлення втрати не прощає */
+    t->nmi += *nmi;
 }
 
 /* Один запис. save кладе стан у регістри, щойно запис підтверджено, — після укусу він і є правдою. */
 static inline void Torn_Step(Torn *t, uint32_t *n, LogJ *j, FlashKv *kv, void (*save)(void *io, const Torn *t), void *io)
 {
     if (t->tears & 1u) {
-        if (FlashKv_NeedsCompact(kv, 8u)) (void)FlashKv_Compact(kv);
-        if (FlashKv_Put32(kv, TORN_KV_KEY, t->kv_ok + 1u)) { t->kv_ok++; save(io, t); }
-        return;
+        if (!torn_put(kv, TORN_KV_KEY, t->kv_ok + 1u)) return;
+        t->kv_ok++;
+    } else {
+        ++*n;
+        if (!LogJ_Record(j, Torn_Time(*n), Torn_Reading(*n), Torn_Temp(*n))) { *n = t->n_ok; return; }
+        if (j->pend) return;
+        t->n_ok = *n;
     }
-    ++*n;
-    if (LogJ_Record(j, Torn_Time(*n), Torn_Reading(*n), Torn_Temp(*n)) && !j->pend) { t->n_ok = *n; save(io, t); }
+    t->phase = TORN_WROTE;
+    save(io, t);
 }
 
-/* «#T,<обривів>,<нечитабельних>,<сміття>,<втрат>,<NMI>,<правдивих у кільці>,<хибних>,<#X>[,END,<вирок>]\n».
- * PASS — підтвердженого не зникло, а порваний dw справді читався нечитабельним, і старт це пережив; NO-ECCD — жоден
- * обрив такого dw не дав. Нечитабельні при нулі NMI — теж PASS: ECCD погасило саме читання (flash_eccd.h), число записати. */
-#define TORN_FORMAT_CAP 112u
+/* «#T,<рядок>,<нечитабельних: журнал>,<KV>,<сміття>,<втрат>,<чужих скидів>,<код останнього>,<NMI>,<останній вимір>,
+ *  <поспіль>,<значення KV>,<хибних рядків>,<#X>[,END,<вирок>]\n». Що каже кожне слово людині — RUNBOOK §6, крок (6).
+ * Нечитабельні при нулі NMI — теж PASS: ECCD погасило саме читання (flash_eccd.h). */
+#define TORN_FORMAT_CAP 160u
 static inline size_t Torn_Format(char *o, const Torn *t, const TornScan *s)
 {
-    const uint32_t f[] = { t->tears, t->unread, t->garbage, t->lost, t->nmi, s->good, s->lies, s->unread + s->junk };
-    const char *end = t->tears < TORN_TARGET ? "" : t->lost ? ",END,LOST" : t->unread ? ",END,PASS" : ",END,NO-ECCD";
+    const uint32_t f[] = { t->tears, t->unread[0], t->unread[1], t->garbage, t->lost, t->odd, t->odd_cause, t->nmi,
+                           s->last_n, s->run, s->kv, s->lies, s->broken };
+    const char *end = t->tears < TORN_TARGET ? ""
+                    : t->lost ? ",END,LOST"
+                    : t->odd ? ",END,RESET"
+                    : t->unread[0] && t->unread[1] ? ",END,PASS" : ",END,NO-ECCD";
     size_t n = 0;
     o[n++] = '#'; o[n++] = 'T';
     for (size_t i = 0; i < sizeof f / sizeof f[0]; i++) { o[n++] = ','; n += logj_u32(o + n, f[i]); }

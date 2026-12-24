@@ -278,17 +278,83 @@ def scene_cuts(d: Path, build: Path) -> list[str]:
     return bad
 
 
+def torn_rows(b: Board) -> list[list[str]]:
+    """Рядки стенда обривів полями: 1 — номер, 5 — втрат, 6 — чужих скидів, 7 — код останнього (Torn_Format)."""
+    return [x.split(",") for x in b.rx.decode("ascii", "replace").split("\n")[:-1] if x.startswith("#T,")]
+
+
 def scene_storm(d: Path, build: Path) -> list[str]:
-    """Стенд обривів (RUNBOOK §6, крок 6): пес рве запис 400 разів поспіль — підтвердженого не зникло."""
-    b, bad = Board(d / "vboard", build / f"{TORN}.elf"), []
-    while b",END," not in b.rx and b.t < 600 and not b.halted:
-        b.run(20)
-    said = [x for x in b.rx.decode("ascii", "replace").splitlines() if x.startswith("#T,")]
-    if [x.split(",")[1] for x in said] != [str(i) for i in range(401)]:
-        bad.append(f"обриви йдуть не поспіль: рядків {len(said)}, останній — {said[-1:]}")
-    elif not said[-1].endswith(",END,PASS"):
-        bad.append(f"вирок стенда: {said[-1]}")
-    return bad + done(b)
+    """Стенд обривів (RUNBOOK §6, крок 6): пес рве запис 400 разів поспіль — вирок PASS, і так на кількох насіннях."""
+    def run(seed: str) -> list[str]:
+        b, bad = Board(d / "vboard", build / f"{TORN}.elf", "--seed", seed), []
+        while b",END," not in b.rx and b.t < 600 and not b.halted:
+            b.run(20)
+        said = torn_rows(b)
+        if [x[1] for x in said] != [str(i) for i in range(401)]:
+            bad.append(f"обриви йдуть не поспіль: рядків {len(said)}, останній — {said[-1:]}")
+        elif said[-1][-1] != "PASS":
+            bad.append("вирок стенда: " + ",".join(said[-1]))
+        b.cmd("nrst")
+        b.run(1)
+        if torn_rows(b)[-1] != said[-1]:
+            bad.append("RST після кінця змінив вирок: " + ",".join(torn_rows(b)[-1]))
+        return [f"насіння {seed}: {x}" for x in bad + done(b)]
+
+    with cf.ThreadPoolExecutor() as pool:
+        return [x for bad in pool.map(run, ("1", "2", "3")) for x in bad]
+
+
+def scene_storm_control(d: Path, build: Path) -> list[str]:
+    """Контроль стенда обривів: зіпсоване сховище, чужий скид, завислий старт — рядок мусить це назвати."""
+    path = build / f"{TORN}.elf"
+    elf, bad = ElfImage(path), []
+    lost, odd = 5, 6
+
+    def patch(name: str, code: str = "47702000") -> list[str]:      # початок функції: movs r0, #0 · bx lr
+        return [f"poke {elf.sym[name][0] & ~1:x} {code}"]
+
+    def expect(what: str, col: int, code: str, cmds: list[str], at_boot: bool = False) -> None:
+        """Плата доходить до четвертого рядка здоровою, дістає cmds — і за 60 с мусить поскаржитись полем col."""
+        b = Board(d / "vboard", path)
+        while len(torn_rows(b)) < 4 and b.t < 10:
+            b.run(0.02)
+        if at_boot:                                        # 10 мс від укусу: пес уже йде, а до сховищ старт іще не дійшов
+            bites = b.resets
+            while b.resets == bites and b.t < 10:
+                b.run(0.002)
+            b.run(0.01)
+        clean = torn_rows(b)[-1]
+        for line in cmds:
+            b.cmd(line)
+        end = b.t + 60
+        while (said := torn_rows(b)[-1])[col] == "0" and b.t < end and not b.halted:
+            b.run(0.5)
+        if clean[lost] + clean[odd] != "00" or said[col] == "0" or (code and said[7] != code):
+            bad.append(f"{what}: до — {','.join(clean)}, після — {','.join(said)}")
+        b.close()
+
+    expect("журнал не пише", lost, "", patch("Logger_ProgramDw"))
+    expect("журнал не стирає", lost, "", patch("Logger_ErasePage"))
+    expect("KV не пише", lost, "", patch("Soldier_KvProgramDw"))
+    expect("KV не стирає", lost, "", patch("Soldier_KvErasePage"))
+    expect("перша сторінка журналу зникла", lost, "", ["poke 8034000 0", "poke 8034004 0"])
+    expect("запис журналу падає в HardFault", odd, "6", patch("Logger_ProgramDw", "de00de00"))     # udf
+    expect("натиснуто RST", odd, "2", ["nrst"])
+    expect("старт завис на NMI поза читанням", odd, "4", ["w32 e000ed04 80000000"], at_boot=True)
+
+    b = Board(d / "vboard", path)                          # прошито інший образ без зняття живлення: лічба — його
+    b.run(5)
+    elf.raw[elf.offset(elf.sym["Logger_Measure"][0] & ~1)] ^= 1
+    with tempfile.NamedTemporaryFile(suffix=".elf") as f:
+        f.write(elf.raw)
+        f.flush()
+        was, b.rx = torn_rows(b)[-1], b""
+        b.cmd(f"flash {f.name}")
+        b.run(1)
+    if int(was[1]) < 9 or torn_rows(b)[0][1] != "0":
+        bad.append(f"інша збірка продовжила чужу лічбу: {was} → {torn_rows(b)[:1]}")
+    b.close()
+    return bad
 
 
 def scene_boot(d: Path, build: Path) -> list[str]:
