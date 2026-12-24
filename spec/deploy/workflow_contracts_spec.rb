@@ -57,12 +57,13 @@ RSpec.describe "workflow step contracts" do # rubocop:disable RSpec/DescribeClas
     end
     uploads = jobs.flat_map do |label, steps|
       gate = steps.index { |step| step.dig("with", "exit-code").to_s == "1" || step.dig("with", "fail-on") } or next []
-      steps.drop(gate).select { |step| step["uses"].to_s.include?("upload-sarif") }.map { |step| [ label, step["if"].to_s ] }
+      steps.drop(gate).select { |step| step["uses"].to_s.include?("upload-sarif") }
+           .map { |step| [ label, step["if"], "always() && hashFiles('#{step.dig('with', 'sarif_file')}') != ''" ] }
     end
 
     aggregate_failures do
       expect(uploads.map(&:first)).to include("iac_scan.yml · scan", "solidity_audit.yml · slither")
-      expect(uploads.reject { |_label, condition| condition.include?("always()") }).to be_empty
+      expect(uploads.reject { |_label, condition, wanted| condition == wanted }).to be_empty
     end
   end
 

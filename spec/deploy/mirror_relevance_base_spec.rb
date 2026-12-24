@@ -64,9 +64,13 @@ RSpec.describe "GHCR mirror relevance base [INF.17]" do # rubocop:disable RSpec/
   end
 
   # Зелений PR-прогін ручиться лише за діф свого PR; вердикт про дерево main несе тільки push-прогін.
+  # Дослівно, бо `||` на місці `&&` лишає обидва порівняння в умові, а дзеркало будить і червоний прогін.
   it "wakes after CI only for a green PUSH run" do
-    expect(changes.fetch("if")).to include("github.event.workflow_run.conclusion == 'success'")
-      .and include("github.event.workflow_run.event == 'push'")
+    expect(changes.fetch("if")).to eq(
+      "github.event_name == 'workflow_dispatch' || github.event_name == 'release' || " \
+      "(github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && " \
+      "github.event.workflow_run.event == 'push')"
+    )
   end
 
   it "reads a real decide script (non-vacuity)" do
