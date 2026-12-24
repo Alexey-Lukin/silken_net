@@ -463,5 +463,31 @@ RSpec.describe "Dashboard in a real browser", :js do
 
       expect(page).to have_no_css("#mobile-nav-drawer[open]", visible: :all)
     end
+
+    # «Назад» міняє адресу раніше, ніж Turbo оголошує візит, тож за самою адресою це «та сама сторінка»: відкрита шухляда
+    # їхала в кеш і з «Вперед» верталась відкритою, але вже не модальною — без підкладки й Escape, а бургер її не брав.
+    it "closes on the Back button, so that after Forward the burger opens it again" do
+      page.current_window.resize_to(390, 844)
+      sign_in_as(user, password: password)
+      page.execute_script("Turbo.visit('/clusters')")
+      expect(page).to have_css("h1", text: /#{clusters_title}/i)
+      open_drawer
+
+      page.go_back
+      expect(page).to have_no_css("h1", text: /#{clusters_title}/i)
+      page.go_forward
+      expect(page).to have_css("h1", text: /#{clusters_title}/i)
+
+      open_drawer
+    ensure
+      page.current_window.resize_to(1440, 900)
+    end
+
+    def clusters_title = Regexp.escape(I18n.t("clusters.index_title"))
+
+    def open_drawer
+      find("button[aria-controls='mobile-nav-drawer']").trigger(:click)
+      expect(page).to have_css("#mobile-nav-drawer:modal")
+    end
   end
 end
