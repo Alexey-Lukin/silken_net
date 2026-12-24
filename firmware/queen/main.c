@@ -1289,20 +1289,12 @@ static void Restore_ECB_Mode(void)
 {
     // Post-ARCH.42 (2026-05-23): restore LoRa context — CRYP_KEYSIZE_128B + aes_key (16 bytes).
     // Без цього restore LoRa decrypt буде ламатися (KeySize залишилось 256B + coap_key з CBC сесії).
-    hcryp.Init.Algorithm = CRYP_AES_ECB;
-    hcryp.Init.KeySize   = CRYP_KEYSIZE_128B;
-    hcryp.Init.pKey      = aes_key;
-    hcryp.Init.pInitVect = NULL;
-    if (HAL_CRYP_Init(&hcryp) != HAL_OK) {
+    if (Silken_Ecb128_Init(&hcryp, aes_key) != HAL_OK) {
         // [FW.46] RCC-блок криптоядра на WL зветься AES, не CRYP (F4-стиль
         // __HAL_RCC_CRYP_* у WL-HAL не існує — зловив HAL compile-lane).
         __HAL_RCC_AES_FORCE_RESET();
         __HAL_RCC_AES_RELEASE_RESET();
-        hcryp.Init.Algorithm = CRYP_AES_ECB;
-        hcryp.Init.KeySize   = CRYP_KEYSIZE_128B;
-        hcryp.Init.pKey      = aes_key;
-        hcryp.Init.pInitVect = NULL;
-        if (HAL_CRYP_Init(&hcryp) != HAL_OK) {
+        if (Silken_Ecb128_Init(&hcryp, aes_key) != HAL_OK) {
             NVIC_SystemReset();
         }
     }
@@ -2484,19 +2476,13 @@ static void Load_Ed25519_Seed(void)
 static void MX_CRYP_Init(void)
 {
   hcryp.Instance = AES;
-  hcryp.Init.DataType = SILKEN_CRYP_DATATYPE;   // байтопотік, як OpenSSL на сервері — cryp_hal.h
-  // Post-ARCH.42 Variant B (2026-05-23): LoRa-канал на AES-128 (вибір; SE = SE050 — 03_05 §3.7).
-  // CoAP-канал (Queen→Rails) залишається AES-256-CBC — динамічна re-init в
-  // Flush_Cache_To_Rails на CRYP_KEYSIZE_256B + coap_key, потім restore назад.
-  hcryp.Init.KeySize = CRYP_KEYSIZE_128B;
-  hcryp.Init.pKey = aes_key;              // LoRa AES-128 (4 × uint32_t = 16 bytes)
-  // ECB для LoRa-трафіку між Королевою та Солдатами (одиночні 16-байтні блоки).
-  // Батч до сервера шифрується CBC динамічно в Flush_Cache_To_Rails (з coap_key),
-  // команди від сервера дешифруються CBC динамічно в Handle_CoAP_Command (з coap_key),
-  // після чого CRYP відновлюється до ECB + KeySize_128B + aes_key (SEC.8 Restoration).
+  // ECB для LoRa-трафіку між Королевою та Солдатами (одиночні 16-байтні блоки) —
+  // AES-128 (вибір; SE = SE050 — 03_05 §3.7). CoAP-канал — AES-256-CBC: батч до
+  // сервера шифрується динамічно в Flush_Cache_To_Rails (з coap_key), команди від
+  // сервера дешифруються динамічно в Handle_CoAP_Command (з coap_key), після чого
+  // CRYP відновлюється до ECB + KeySize_128B + aes_key (SEC.8 Restoration).
   // FW.2 target — AES-128-CCM: кадр 30 Б, у hot path Королева його не розшифровує (блок нижче).
-  hcryp.Init.Algorithm = CRYP_AES_ECB;
-  HAL_CRYP_Init(&hcryp);
+  (void)Silken_Ecb128_Init(&hcryp, aes_key);
 }
 
 // ============================================================================

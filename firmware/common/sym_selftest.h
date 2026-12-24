@@ -9,8 +9,8 @@
  *
  * НАВІЩО: бекенд розшифровує OpenSSL-ом, а Солдат і Королева між собою зійшлися б і на
  * хибному порядку байтів (обидві помиляються однаково) — розходження побачив би лише
- * Rails. KAT міряє БОЙОВУ конфігурацію: ECB — амбієнтний DataType з MX_CRYP_Init
- * (SILKEN_CRYP_DATATYPE), CBC — той самий Silken_Cbc256_Run, яким Королева пакує конверт
+ * Rails. KAT міряє БОЙОВУ конфігурацію: ECB — той самий Silken_Ecb128_Init, що в MX_CRYP_Init
+ * обох прошивок, CBC — той самий Silken_Cbc256_Run, яким Королева пакує конверт
  * CoAP. Правила порядку байтів — cryp_hal.h. FAIL на платі за зеленого host — або наше
  * звернення до CRYP не таке, як у RM0461 (мок писали ми ж), або HAL, або кремній; ⛔ DataType
  * навмання не перемикай — RUNBOOK 2.1.
@@ -36,11 +36,7 @@ static inline int Sym_Kat_Ecb128(CRYP_HandleTypeDef *hcryp) {
     Silken_Cryp_Words(key_w, SYM_ECB128_KEY, 4u);
     memcpy(pt_w, SYM_ECB128_PT, 16);
 
-    hcryp->Init.Algorithm = CRYP_AES_ECB;
-    hcryp->Init.KeySize   = CRYP_KEYSIZE_128B;
-    hcryp->Init.pKey      = key_w;
-    hcryp->Init.pInitVect = NULL;
-    if (HAL_CRYP_Init(hcryp) != HAL_OK) return 0;
+    if (Silken_Ecb128_Init(hcryp, key_w) != HAL_OK) return 0;
 
     if (HAL_CRYP_Encrypt(hcryp, pt_w, 4, ct_w, 1000) != HAL_OK) return 0;
     if (memcmp(ct_w, SYM_ECB128_CT, 16) != 0) return 0;

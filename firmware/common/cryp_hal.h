@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * cryp_hal.h — [FW.2 · ARCH.42 · FW.17] як НАШІ байти лягають у блок AES у CCM і CBC.
+ * cryp_hal.h — [FW.2 · ARCH.42 · FW.17] як НАШІ байти лягають у блок AES у CCM, CBC і ECB.
  *
  * Один прохід CCM і один прохід CBC — ними ходять усі: аплінк Солдата, відкриття адресної
  * команди (downlink_ccm_open.h), розбір Королеви, конверт CoAP в обидва боки і їхні вектори
- * самотесту. Тому POST на платі міряє той самий код, що летить у поле. (ECB LoRa — без IV і
- * без заголовка — кличе HAL прямо: від нього тут лише тип даних.)
+ * самотесту. Тому POST на платі міряє той самий код, що летить у поле. ECB LoRa — без IV і без
+ * заголовка, тож блоки HAL шифрує прямо, а конфігурацію під них ставить Silken_Ecb128_Init: вона
+ * одна в MX_CRYP_Init обох прошивок, у Restore_ECB_Mode Королеви й у самотесті.
  *
  * Правила (RM0461 розділ 21; те саме — шапка вендорського stm32wlxx_hal_cryp.c і приклади ST:
  * STM32CubeWL CRYP_AESModes для NUCLEO-WL55JC, STM32CubeL5 CRYP_GCM_GMAC_CCM_Modes):
@@ -44,8 +45,8 @@
 
 #include "lora_ccm.h"
 
-/* Тип даних УСІХ режимів — п. 2 шапки. Його ставить MX_CRYP_Init обох прошивок. ⚠️ Солдат і
- * Королева мусять мати один: образ із 32B ECB-кадру образу з 8B не прочитає — шити разом. */
+/* Тип даних УСІХ режимів — п. 2 шапки. ⚠️ Солдат і Королева мусять мати один: образ із 32B
+ * ECB-кадру образу з 8B не прочитає — шити разом. */
 #define SILKEN_CRYP_DATATYPE CRYP_DATATYPE_8B
 
 /* На БЛОК. Блок AES рахує за одиниці мкс, а тайм-аут HAL діє на кожен блок окремо: із секундами
@@ -66,6 +67,19 @@ static inline HAL_StatusTypeDef Silken_Cryp_Verdict(CRYP_HandleTypeDef *hcryp, H
     if (status == HAL_OK && hcryp->ErrorCode == HAL_CRYP_ERROR_NONE) return HAL_OK;
     __HAL_CRYP_DISABLE(hcryp);
     return HAL_ERROR;
+}
+
+/* Базова лінія LoRa: AES-128-ECB ключем виклику. Ставить усе, що лишає по собі прохід CBC: сам
+ * режим без розміру й ключа — це 256-бітний ключ CoAP у LoRa (width-unit'и й вказівники CCM той
+ * прохід вертає сам). Size в ECB-викликах HAL — у словах. */
+// cppcheck-suppress shadowVariable
+static inline HAL_StatusTypeDef Silken_Ecb128_Init(CRYP_HandleTypeDef *hcryp, uint32_t key_w[4]) {
+    hcryp->Init.DataType  = SILKEN_CRYP_DATATYPE;
+    hcryp->Init.Algorithm = CRYP_AES_ECB;
+    hcryp->Init.KeySize   = CRYP_KEYSIZE_128B;
+    hcryp->Init.pKey      = key_w;
+    hcryp->Init.pInitVect = NULL;
+    return HAL_CRYP_Init(hcryp);
 }
 
 /* AES-256-CBC магістралі CoAP. iv — 16 байт рівно в тому порядку, в якому вони їдуть на

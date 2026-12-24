@@ -107,13 +107,9 @@ uint32_t aes_key[8] = {0xXXXXXXXX, 0xXXXXXXXX, 0xXXXXXXXX, 0xXXXXXXXX,
 **Файли:** `firmware/soldier/main.c` (MX_CRYP_Init), `firmware/queen/main.c` (MX_CRYP_Init)
 
 ```c
-// Soldier MX_CRYP_Init() — поточний стан (ARCH.42 transitional):
-hcryp.Init.KeySize   = CRYP_KEYSIZE_128B;     // ARCH.42 — AES-128 LoRa (вибір; SE = SE050 — §3.7)
-hcryp.Init.Algorithm = CRYP_AES_ECB;          // ECB transitional — TARGET: CRYP_AES_CCM після FW.2
-
-// Queen MX_CRYP_Init() — поточний стан:
-hcryp.Init.KeySize   = CRYP_KEYSIZE_128B;     // LoRa-канал з Soldiers (128-бітний ключ кластера, один на всі вузли)
-hcryp.Init.Algorithm = CRYP_AES_ECB;          // ECB transitional — TARGET: CRYP_AES_CCM
+// MX_CRYP_Init() обох вузлів — поточний стан (ARCH.42 transitional), одна Silken_Ecb128_Init (common/cryp_hal.h):
+hcryp->Init.KeySize   = CRYP_KEYSIZE_128B;    // ARCH.42 — AES-128 LoRa (вибір; SE = SE050 — §3.7); ключ кластера, один на всі вузли
+hcryp->Init.Algorithm = CRYP_AES_ECB;         // ECB transitional — TARGET: CRYP_AES_CCM після FW.2
 
 // CoAP до Rails — Queen залишається на AES-256-CBC, окремий init context (HardwareKey Gateway-row).
 ```
@@ -354,13 +350,11 @@ if (HAL_CRYP_Init(&hcryp) != HAL_OK) {
 static void MX_CRYP_Init(void)
 {
   hcryp.Instance = AES;
-  hcryp.Init.DataType    = SILKEN_CRYP_DATATYPE; // = 8B: байтопотік, як в OpenSSL на сервері (common/cryp_hal.h)
-  hcryp.Init.KeySize     = CRYP_KEYSIZE_128B;    // ARCH.42 (2026-05-23): AES-128 LoRa (SE = SE050 — §3.7)
-  hcryp.Init.pKey        = bcast_key;            // KEYB — амбієнт обох ер (§3.1); session aes_key живе лише всередині CCM-проходу
-  hcryp.Init.Algorithm   = CRYP_AES_ECB;         // ECB transitional — TARGET: CRYP_AES_CCM після FW.2 30B-packet rollout (wire-rev2.2)
-  HAL_CRYP_Init(&hcryp);
+  (void)Silken_Ecb128_Init(&hcryp, bcast_key);   // KEYB — амбієнт обох ер (§3.1); session aes_key живе лише всередині CCM-проходу
 }
 ```
+
+`Silken_Ecb128_Init` (`firmware/common/cryp_hal.h`) — одна базова лінія LoRa на обидва вузли: режим, розмір ключа, тип даних, ключ і порожній IV. Її ж кличуть `Restore_ECB_Mode()` Королеви й ECB-вектор самотесту, тож на платі й на host-і судять саме її.
 
 ### 1.2 Queen — `firmware/queen/main.c` (MX_CRYP_Init для LoRa) + динамічне переключення на CBC AES-256 для CoAP
 
@@ -368,12 +362,8 @@ static void MX_CRYP_Init(void)
 static void MX_CRYP_Init(void)
 {
   hcryp.Instance = AES;
-  hcryp.Init.DataType    = SILKEN_CRYP_DATATYPE; // = 8B: байтопотік, як в OpenSSL на сервері (common/cryp_hal.h)
-  hcryp.Init.KeySize     = CRYP_KEYSIZE_128B;    // ARCH.42 — LoRa-сесія за замовчуванням AES-128
-  hcryp.Init.pKey        = aes_key;              // Ключ кластера (значення KEYB), один на всі вузли; на час CoAP flush — coap_key[8] (AES-256)
-  hcryp.Init.Algorithm   = CRYP_AES_ECB;         // ECB transitional — TARGET: CRYP_AES_CCM
+  (void)Silken_Ecb128_Init(&hcryp, aes_key);     // Ключ кластера (значення KEYB), один на всі вузли; на час CoAP flush — coap_key[8] (AES-256)
   // Примітка: для CoAP batch flush та downlink Queen ДИНАМІЧНО переключається на CRYP_KEYSIZE_256B + CRYP_AES_CBC + coap_key[8] + HRNG IV; після CoAP операції — restore назад до CRYP_KEYSIZE_128B/ECB/LoRa-key (SEC.8 ECB Restoration з force-reset RCC).
-  HAL_CRYP_Init(&hcryp);
 }
 ```
 

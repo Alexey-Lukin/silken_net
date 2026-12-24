@@ -1929,14 +1929,14 @@ int main(void)
   // [FW.46 · FW.2, 2026-10-09] POST — ДО завантаження ключів: KAT-и ставлять власні ключі,
   // а Load_AES_Key на порожній сторінці ключа (плата без конвеєра RUNBOOK 1.3) кличе
   // Error_Handler → скид, і POST не виконався б ніколи. MX_CRYP_Init тут лише дає
-  // периферію (Instance, DataType); амбієнтний ключ ще нульовий — KAT його не читає.
+  // периферію (Instance); амбієнтний ключ ще нульовий — KAT його не читає.
   MX_CRYP_Init();
   // [FW.2] POST: бенч-атестація CCM-двигуна на реальному кремнії. Результат у
   // g_ccm_selftest_failed (читати через SWD): 0 → кремній == OpenSSL == backend
   // → дозволено flip FW2_CCM_ENABLED; >0 → CCM не вмикати, де шукати — RUNBOOK 2.1.
   // KAT-вектори: firmware/common/ccm_kat_vectors.h (єдине джерело, спільне з host).
   g_ccm_selftest_failed = Ccm_Run_Self_Test(&hcryp, NULL);
-  MX_CRYP_Init(); // бойова конфігурація ECB ПЕРЕД sym-KAT — саме її він і міряє
+  MX_CRYP_Init(); // ECB назад після CCM-KAT, як у полі; sym-KAT ставить ту саму Silken_Ecb128_Init
   // [ARCH.42] POST транзитних шляхів: ECB-128 (LoRa) + CBC-256 (CoAP)
   // проти NIST SP 800-38A. FAIL = байти НЕ ті, що в OpenSSL, і бекенд бачив би
   // сміття. Після POST відновлюємо бойовий ECB-контекст.
@@ -3689,15 +3689,11 @@ static void Derive_Cold_Start_State(float *x0, float *y0, float *z0)
 static void MX_CRYP_Init(void)
 {
   hcryp.Instance = AES;
-  hcryp.Init.DataType = SILKEN_CRYP_DATATYPE;   // байтопотік, як OpenSSL на сервері — cryp_hal.h
-  hcryp.Init.KeySize = CRYP_KEYSIZE_128B; // ARCH.42 Variant B — AES-128 LoRa (вибір; SE = SE050 — 03_05 §3.7)
   // [FW.2 гейт (в)] Амбієнтний ECB обох ер = cluster-plane (KEYB): RX-decrypt
   // downlink'а Королеви + TX 0x55/0x56, а в ECB-ері — і телеметрія. Session
   // (aes_key) живе ЛИШЕ всередині CCM-проходу (Silken_Ccm_Run), і цей Init
   // повертає сюди після нього. 03_05 §3.1.
-  hcryp.Init.pKey = bcast_key;
-  hcryp.Init.Algorithm = CRYP_AES_ECB;    // ECB transitional → TARGET: CRYP_AES_CCM (FW.2)
-  HAL_CRYP_Init(&hcryp);
+  (void)Silken_Ecb128_Init(&hcryp, bcast_key);
 }
 
 // ============================================================================

@@ -351,12 +351,9 @@ static uint8_t batch_attest_buffer[QATT_BUFFER_SIZE];  ← static (не стек
 
 ```c
 // [FIX: CRITICAL — ECB Restoration] — дім: Restore_ECB_Mode() у queen/main.c
-hcryp.Init.Algorithm = CRYP_AES_ECB;
-hcryp.Init.KeySize   = CRYP_KEYSIZE_128B;  // CBC-сесія лишила 256-бітний coap_key
-hcryp.Init.pKey      = aes_key;            // LoRa-ключ Королеви
-hcryp.Init.pInitVect = NULL;
-HAL_CRYP_Init(&hcryp);                     // відмова → RCC-reset AES → retry → NVIC_SystemReset
-// Без усіх трьох полів — всі наступні LoRa decrypt дають сміття
+Silken_Ecb128_Init(&hcryp, aes_key);   // відмова → RCC-reset AES → retry → NVIC_SystemReset
+// Режим, розмір ключа й сам ключ — разом (common/cryp_hal.h): CBC-сесія лишила 256-бітний
+// coap_key, і без котрогось із трьох усі наступні LoRa decrypt дають сміття
 ```
 
 > **[FW.3] Порядок:** restore тепер стоїть **одразу після** шифрування,
@@ -1449,7 +1446,7 @@ make -C firmware/test at_engine   # [FW.3/FW.56] AT-двигун + CoAP PDU + р
 | OTA Assembly (CoAP→RAM) | На справжньому `queen/ota_window.h`: один і два чанки, найдовша кампанія цілою, дубль — за бітмапом і після завершення; відмова до запису — тіло понад стелю, індекс поза `total`, CRC16, брехливий `len`, куций кадр. Маркер `0x99` і відкриття вікна живуть у `main.c` — їх тримає пін цілі `queen` |
 | RSSI Clamp | Normal, edge values, overflow proof, int16→int8 truncation demo |
 | Пульс QATT-v2 (ARCH.54) | health-блок у header, empty-flush heartbeat, CSQ-читання, golden-парність 4 реалізацій |
-| ECB назад після CBC | Піни тексту `main.c`: `Restore_ECB_Mode()` одразу за кожним проходом CBC (ціль `ccm`) і саме її тіло — режим, розмір і ключ LoRa в обох спробах, скид блоку, тоді MCU (ціль `queen`) |
+| ECB назад після CBC | Піни тексту `main.c`: `Restore_ECB_Mode()` одразу за кожним проходом CBC (ціль `ccm`) і саме її тіло — базова лінія LoRa ключем кластера в обох спробах, скид блоку, тоді MCU (ціль `queen`); саму базову лінію `Silken_Ecb128_Init` судить `sym_selftest`, зокрема з блока, що стоїть у CBC-256 |
 | Відмова HRNG | IV батча й nonce poll-у — з ключа, а не з тіка: деривацію судить `test_encryption.c`, виклики в `main.c` — піни цілі `queen` |
 | **[FW.3] AT-токенайзер** (`test_at_engine.c`) | Фінали OK/ERROR/`+CME ERROR: n`, echo, порожні лінії, truncation довгих URC, анти-кейс «BROKEN» (підстроковий "OK" старої impl), транзакції: URC-до-OK і URC-після-OK, тиша→timeout, шумові лінії |
 | **[FW.56] CoAP PDU** (`test_at_engine.c`) | Golden-розкладка CON PUT (опції Uri-Path + extended-length для UID), розбір чужої відповіді з ноти SIM7020 (`60457233…` → ACK 2.05 MID 0x7233), reject 4.xx/RST/чужий MID/куций PDU |

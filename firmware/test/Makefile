@@ -56,7 +56,8 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 # блок печатки OTA лягає в трейлер, а вікно воскрешає лише той, що його довершив ·
 # тишу до SOS і паузу між криками лічать хвилинами аптайму, і він же їде в пульсі конверта ·
 # відмова HRNG: IV батча й nonce poll-у — з ключа (coap_iv.h, його судить test_encryption), а не з тіка ·
-# після CBC блок AES вертають у LoRa: режим, розмір і ключ, в обох спробах (що це стається одразу — пін цілі ccm) ·
+# блок AES стоїть у LoRa з ключем кластера — на старті й після CBC, в обох спробах (саму конфігурацію судить
+# sym_selftest, що вертають її одразу — пін цілі ccm) ·
 # ключі на старті — до CRYP, і тіло кожного завантажувача (сам читач слота — flash_keys.h, його судить тест).
 # Окремо: перед КОЖНОЮ розмовою з мережею годують пса, а рефлекс кличуть рівно з двох місць.
 # Викинув виклик, дав воротам мережеву тишу, поставив DNS перед мережею чи взяв ворота в «#if 0» або
@@ -105,9 +106,10 @@ queen: $(BINDIR)/test_queen
 	        need("if (queen_helium_lorawan_uplink(sos)) {\ng_helium_sos_min = uptime_min;\n}"); \
 	        need("if (send_success) {\ncoap_consec_fail = 0;\ng_uplink_ok_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());"); \
 	        need("Get_Current_Unix_Ts(), coap_flush_seq,\nQueen_Uptime_Minutes(&g_uptime, HAL_GetTick()),"); \
-	        need("static void Restore_ECB_Mode(void)\n{\nhcryp.Init.Algorithm = CRYP_AES_ECB;\nhcryp.Init.KeySize = CRYP_KEYSIZE_128B;\nhcryp.Init.pKey = aes_key;\nhcryp.Init.pInitVect = NULL;\nif (HAL_CRYP_Init(&hcryp) != HAL_OK) {\n__HAL_RCC_AES_FORCE_RESET();\n__HAL_RCC_AES_RELEASE_RESET();\nhcryp.Init.Algorithm = CRYP_AES_ECB;\nhcryp.Init.KeySize = CRYP_KEYSIZE_128B;\nhcryp.Init.pKey = aes_key;\nhcryp.Init.pInitVect = NULL;\nif (HAL_CRYP_Init(&hcryp) != HAL_OK) {\nNVIC_SystemReset();\n}\n}\n}"); \
+	        need("static void Restore_ECB_Mode(void)\n{\nif (Silken_Ecb128_Init(&hcryp, aes_key) != HAL_OK) {\n__HAL_RCC_AES_FORCE_RESET();\n__HAL_RCC_AES_RELEASE_RESET();\nif (Silken_Ecb128_Init(&hcryp, aes_key) != HAL_OK) {\nNVIC_SystemReset();\n}\n}\n}"); \
 	        need("uint8_t hrng_ok = 1U;\nfor (uint8_t i = 0U; i < 4U; i++) {\nif (HAL_RNG_GenerateRandomNumber(&hrng, &batch_iv[i]) != HAL_OK) {\nhrng_ok = 0U;\nbreak;\n}\n}\nif (!hrng_ok) {\ncoap_fallback_iv((uint8_t *)batch_iv,\n(const uint8_t *)coap_key, sizeof(coap_key),\nHAL_GetTick(), djb2_hash(queen_uid, strlen(queen_uid)),\nqueen_unix_ts, coap_flush_seq);\n}"); \
 	        need("if (!ok) {\ncoap_poll_nonce_seq++;\ncoap_fallback_iv((uint8_t *)w, (const uint8_t *)coap_key, sizeof(coap_key),\nHAL_GetTick(), djb2_hash(queen_uid, strlen(queen_uid)),\nqueen_unix_ts, 0x80000000u | coap_poll_nonce_seq);\n}"); \
+	        need("static void MX_CRYP_Init(void)\n{\nhcryp.Instance = AES;\n(void)Silken_Ecb128_Init(&hcryp, aes_key);\n}"); \
 	        need("Load_AES_Key();\nLoad_CoAP_Key();\nLoad_Ed25519_Seed();\nMX_CRYP_Init();"); \
 	        need("static void Load_AES_Key(void)\n{\nif (!Flash_Key_Read((const uint32_t *)FLASH_KEY_ADDR, FLASH_KEY_MAGIC, aes_key, FLASH_KEY_WORDS)) Error_Handler();\n}"); \
 	        need("static void Load_CoAP_Key(void)\n{\n(void)Flash_Key_Read((const uint32_t *)FLASH_COAP_KEY_ADDR, FLASH_COAP_KEY_MAGIC, coap_key, FLASH_COAP_KEY_WORDS);\n}"); \
@@ -125,7 +127,7 @@ soldier: $(BINDIR)/test_soldier
 # послідовності СУСІДНІХ рядків коду дослівно, від рядка-якоря до якоря: відновлення DR0 до запису вікна ·
 # вирок зі стиранням · запис біта · межа · застосування OTA · рятівник PVD · [SEC.21] слід канарки й
 # постріл 0x57 одразу за джитером із негайним записом залишку · [FW.1 · FW.2 (в)] ключі на старті: порядок (KEYB — після
-# KEYL, бо відступає на нього; MX_CRYP_Init — після всіх) і тіла завантажувачів, тобто котрий слот і що робить порожній
+# KEYL, бо відступає на нього; MX_CRYP_Init — після всіх і на KEYB) і тіла завантажувачів, тобто котрий слот і що робить порожній
 # (сам читач — flash_keys.h, його судить тест) · [FW.2 I-HW] сторожа межі FC одразу
 # перед пакуванням обох CCM-кадрів, телеметрії й паніки (третій кадр приходить сюди разом зі своєю). Тож «#if 0», «if (0)» чи
 # перестановка всередині червоніють; вимкнений цілком блок разом із якорями — ні. Змінив такий рядок
@@ -166,6 +168,7 @@ soldier: $(BINDIR)/test_soldier
 	        need(1, "HAL_Delay(random_jitter % TX_JITTER_MAX_MS);\n}\nif (canary_evt_shots > 0u) {\nuint8_t evt_plain[DEVICE_EVT_PACKET_SIZE];\nDevice_Event_Build(evt_plain, tree_did, DEVICE_EVT_CANARY_TRIP, 0u,\n(uint16_t)(CANARY_SHOTS_FULL + 1u - canary_evt_shots),\nvcap_voltage);\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)evt_plain, 4, (uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));\ncanary_evt_shots--;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());\n}\nif (has_mesh_relay) {"); \
 	        need(1, "wakeups_since_sync_request = 0;\nsync_request_ever = 1;\n}\n}\nif (vcap_voltage > VCAP_LISTEN_THRESHOLD) {"); \
 	        need(1, "Load_AES_Key();\nLoad_Broadcast_Key();\n#if !FW2_CCM_ENABLED\nLoad_Lorenz_Seed();\n#endif\nLoad_Ota_Seal_Pubkey();\nLoad_Node_Role();\nMX_CRYP_Init();"); \
+	        need(1, "static void MX_CRYP_Init(void)\n{\nhcryp.Instance = AES;\n(void)Silken_Ecb128_Init(&hcryp, bcast_key);\n}"); \
 	        need(1, "static void Load_AES_Key(void)\n{\nif (!Flash_Key_Read((const uint32_t *)FLASH_KEY_ADDR, FLASH_KEY_MAGIC, aes_key, FLASH_KEY_WORDS)) Error_Handler();\n}"); \
 	        need(1, "static void Load_Broadcast_Key(void)\n{\nbcast_key_is_fallback = Flash_Key_Read_Or((const uint32_t *)FLASH_BCAST_KEY_ADDR, FLASH_BCAST_KEY_MAGIC, aes_key,\nbcast_key, FLASH_BCAST_KEY_WORDS);\n}"); \
 	        need(1, "static void Load_Lorenz_Seed(void)\n{\nlorenz_seed_valid = Flash_Key_Read_Bytes((const uint32_t *)FLASH_SEED_ADDR, FLASH_SEED_MAGIC,\nlorenz_seed, FLASH_SEED_WORDS);\n}"); \
@@ -664,7 +667,7 @@ $(BINDIR)/test_logmel: test_logmel.c ../common/logmel.c ../common/logmel.h \
                        ../common/logmel_mel_bank.h ../common/logmel_golden_vectors.h
 	$(CC) $(CFLAGS) -I../common -o $@ test_logmel.c ../common/logmel.c -lm
 
-$(BINDIR)/test_encryption: test_encryption.c hal_mock.h ../queen/coap_iv.h
+$(BINDIR)/test_encryption: test_encryption.c ../queen/coap_iv.h ../common/silken_sha256.h
 	$(CC) $(CFLAGS) $(OPENSSL_CFLAGS) -o $@ test_encryption.c $(OPENSSL_LIBS)
 
 # [FW.3/FW.56/FW.60] AT-токенайзер + CoAP PDU + розмови з SIM7070G — pure, без OpenSSL.

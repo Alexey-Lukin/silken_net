@@ -1150,14 +1150,10 @@ Soldier↔Queen LoRa = **AES-128** (ECB transitional → CCM FW.2), Queen↔Rail
 Функції `Flush_Cache_To_Rails()` та `Handle_CoAP_Command()` перемикають `hcryp` на CBC для роботи з server-bound трафіком. Після завершення **обов'язково** відновлюють ECB:
 
 ```c
-hcryp.Init.Algorithm = CRYP_AES_ECB;
-hcryp.Init.KeySize   = CRYP_KEYSIZE_128B;  // CoAP-сесія лишила 256-бітний coap_key
-hcryp.Init.pKey      = aes_key;            // LoRa-ключ Королеви
-hcryp.Init.pInitVect = NULL;
-HAL_CRYP_Init(&hcryp);                     // відмова → RCC-reset AES → retry → NVIC_SystemReset
+Restore_ECB_Mode();   // Silken_Ecb128_Init(&hcryp, aes_key); відмова → RCC-reset AES → retry → NVIC_SystemReset
 ```
 
-Без цього відновлення всі наступні LoRa-пакети від Soldiers будуть розшифровані неправильно до наступного ребуту Queen — і відновити треба ВСІ три поля: сам режим без `KeySize`/`pKey` лишив би 256-бітний CoAP-ключ. Дім — `Restore_ECB_Mode()` у `firmware/queen/main.c`.
+Без цього відновлення всі наступні LoRa-пакети від Soldiers будуть розшифровані неправильно до наступного ребуту Queen — і відновити треба ВСІ поля: сам режим без `KeySize`/`pKey` лишив би 256-бітний CoAP-ключ. Тому конфігурацію ставить одна функція — та сама, що в `MX_CRYP_Init` обох вузлів (`firmware/common/cryp_hal.h`); дім відновлення — `Restore_ECB_Mode()` у `firmware/queen/main.c`.
 
 **CoAP batch-IV — дім [`03_05 §4`](03_05_Hardware_Symmetric_Crypto_and_Security) (механіка) + [`03_05 §HRNG Fallback`](03_05_Hardware_Symmetric_Crypto_and_Security) (присуд), тут НЕ дублюється.**
 

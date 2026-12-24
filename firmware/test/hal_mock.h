@@ -283,39 +283,6 @@ static inline int HAL_CRYP_Decrypt(CRYP_HandleTypeDef *h, uint32_t *in, uint16_t
 }
 #endif /* !HAL_MOCK_SYM_ENABLED */
 
-/* ── [FW.1 + ARCH.42] Flash Key Region Mock ─────────────────────────── */
-/*
- * Simulates the Protected Flash Sector at FLASH_KEY_ADDR (0x0803E000).
- * Post-ARCH.42 layout (LoRa AES-128, 16 bytes):
- *   [magic:4][key[0]:4][key[1]:4][key[2]:4][key[3]:4] = 5 × uint32_t = 20 bytes
- * Pre-ARCH.42 layout was 9 × uint32_t = 36 bytes (AES-256).
- *
- * Mock allocates 9 words for backward-compat (test fixtures provide uint32_t[8]
- * keys, але Load_AES_Key читає лише перші FLASH_KEY_WORDS=4 слова).
- *
- * Tests set _mock_flash_key_region[] directly, then call Load_AES_Key()
- * which reads from (const uint32_t *)FLASH_KEY_ADDR.
- * The FLASH_KEY_ADDR macro is redefined below to point to this array.
- */
-#define MOCK_FLASH_KEY_REGION_WORDS  9  /* 1 magic + up to 8 key words (Load_AES_Key reads first 4) */
-static uint32_t _mock_flash_key_region[MOCK_FLASH_KEY_REGION_WORDS] = {0};
-
-static inline void _mock_flash_key_reset(void) {
-    memset(_mock_flash_key_region, 0xFF, sizeof(_mock_flash_key_region));
-}
-
-/* Write a valid provisioned key into the mock Flash region */
-static inline void _mock_flash_key_provision(uint32_t magic, const uint32_t key[8]) {
-    _mock_flash_key_region[0] = magic;
-    for (int i = 0; i < 8; i++) {
-        _mock_flash_key_region[1 + i] = key[i];
-    }
-}
-
-/* Error_Handler mock — trackable for tests */
-static int _mock_error_handler_called = 0;
-static inline void _mock_error_handler_reset(void) { _mock_error_handler_called = 0; }
-
 /* ── [SEC.11 / FW.30] RTC Date/Time Mock for cold-start derivation ── */
 typedef struct { uint8_t Hours; uint8_t Minutes; uint8_t Seconds; } RTC_TimeTypeDef;
 typedef struct { uint8_t Date; uint8_t Month; uint8_t Year; /* years since 2000 */ } RTC_DateTypeDef;
