@@ -212,7 +212,7 @@ normalize_identifier :device_uid  # HardwareKey
 | Поле | Тип | Опис |
 |------|-----|------|
 | `name` | string | Унікальна назва (напр. "Сосна Звичайна") |
-| `scientific_name` | string | Латинська назва (nullable, для міжнародних контрактів) |
+| `scientific_name` | string | Латинська назва (nullable, для міжнародних контрактів); унікальна, коли заповнена — порожній рядок форми зберігається як NULL |
 | `biological_properties` | jsonb | `bark_thickness`, `foliage_density`, `fire_resistance_rating` (`sap_flow_index` знято [ARCH.102] ⚖️ 08-20 — споживача не існувало; `optimal_z_target` [FW.66] — разом із родинною смугою; історичні ключі в jsonb нешкідливі) |
 
 **Ключові методи:**

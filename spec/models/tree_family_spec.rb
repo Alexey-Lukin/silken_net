@@ -68,6 +68,17 @@ RSpec.describe TreeFamily, type: :model do
         expect(duplicate.errors[:scientific_name]).to include("has already been taken")
       end
 
+      # Форма шле незаповнене поле порожнім рядком, не `nil`, — і його бачили зайнятим і
+      # валідація, і частковий унікальний індекс.
+      it "treats a blank Latin name as absent, not as taken" do
+        first = create(:tree_family, scientific_name: "")
+        second = build(:tree_family, scientific_name: "   ")
+
+        expect(first.reload.scientific_name).to be_nil
+        expect(second).to be_valid
+        expect { second.save! }.to change(described_class, :count).by(1)
+      end
+
       it "allows multiple nil values (partial unique index)" do
         create(:tree_family, scientific_name: nil)
         second = build(:tree_family, scientific_name: nil)

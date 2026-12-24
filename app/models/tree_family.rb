@@ -9,7 +9,10 @@ class TreeFamily < ApplicationRecord
   # --- ВАЛІДАЦІЇ ---
   validates :name, presence: true, uniqueness: true
 
-  # Латинська назва — для глобального аудиту й міжнародних контрактів
+  # Латинська назва — для глобального аудиту й міжнародних контрактів. Форма шле незаповнене
+  # поле як `""`, а для `allow_nil` і для унікального індексу (`IS NOT NULL`) це значення:
+  # другий вид без латини діставав «вже використовується» на порожньому полі.
+  normalizes :scientific_name, with: ->(name) { name.strip.presence }
   validates :scientific_name, uniqueness: true, allow_nil: true
 
   # --- JSONB PROPERTIES (The TinyML Support) ---
