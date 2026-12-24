@@ -241,14 +241,27 @@ RSpec.describe DeviceEventWorker do
       expect(EwsAlert.count).to eq(0)
     end
 
+    # Конверт із повним кільцем Королеви: обрізаний у лозі підпису вже не пройшов би.
     it "raises the alarm from the logged envelope once the key is registered" do
+      slots = Rails.root.join("firmware/common/device_event.h").read[/DEVENV_MAX_RECORDS\s+(\d+)u/, 1].to_i
+      full_ring = valid_payload(records: Array.new(slots) { |shot| record(tree, seq: shot + 1) })
       key_record.update_columns(ed25519_public_key_hex: nil)
-      expect { perform(valid_payload) }.to change { counted("device_event_rejected") }.by(1)
+      expect { perform(full_ring) }.to change { counted("device_event_rejected") }.by(1)
       logged = nil
       expect(Rails.logger).to have_received(:warn) { |line| logged = line[%r{[A-Za-z0-9+/]{90,}={0,2}}] }
 
       key_record.update_columns(ed25519_public_key_hex: keypair[:public_key_hex])
       expect { described_class.new.perform(logged, gateway.uid) }.to change(EwsAlert, :count).by(1)
+    end
+
+    # Наша помилка всередині диспетчу — не бита датаграма: ключ уже взято, тож конверт із логу не повторити, а ретрай
+    # тим самим jid подію дотисне.
+    it "lets our own failure past the signature retry instead of passing it off as a bad envelope" do
+      allow(EwsAlert).to receive(:create!).and_raise(ArgumentError, "'x' is not a valid severity")
+
+      expect do
+        expect { perform(valid_payload) }.to raise_error(ArgumentError)
+      end.to change { counted("device_event_rejected") }.by(0)
     end
 
     # UID поза реєстром кладе будь-хто, тож він лічиться як у батчів і чергового не кличе; повтор — теж, як у батчів.

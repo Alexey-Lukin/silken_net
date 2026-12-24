@@ -63,7 +63,9 @@ class DeviceEventWorker
       return
     end
 
-    payload = Base64.strict_decode64(encoded_payload)
+    # Нестрогий декод: бите не кидає ArgumentError, а падає на довжині чи підписі. Ловити той довкола всього `perform` не
+    # можна — він проковтнув би й нашу помилку в диспетчі, вже по взятому ключу.
+    payload = Base64.decode64(encoded_payload)
     raise Rejected, "конверт закороткий" if payload.bytesize < DEVENV_HEADER_LEN + DEVENV_SIG_LEN
     raise Rejected, "невідома версія конверта 0x#{payload.getbyte(0).to_s(16)}" unless payload.getbyte(0) == DEVENV_VERSION
 
@@ -87,11 +89,11 @@ class DeviceEventWorker
 
     dispatch_records(body, gateway)
     finalize_nonce!
-  rescue Rejected, ArgumentError, Ed25519Crypto::SigningService::SigningError => e
+  rescue Rejected, Ed25519Crypto::SigningService::SigningError => e
     # 🔴 Королева стерла подію вже за 2.04, тож вдруге вона не прийде, а канарка могла кричати справді — наприклад, коли
     # Королеву перепрошито, а реєстр ще зі старим ключем (`SigningError` — пошкоджено сам зареєстрований). Тому конверт
-    # лишається в лозі цілим: по ремонті ключа його ставлять у чергу тими самими аргументами. Обрізано лише від сміття:
-    # чесний — до 132 символів.
+    # лишається в лозі цілим: по ремонті ключа його ставлять у чергу тими самими аргументами. Обрізано лише від сміття —
+    # конверт із повним кільцем Королеви вміщається.
     Rails.logger.warn "🛑 [SEC.21] device-event від #{gateway_uid.inspect} відкинуто: #{e.message}. " \
                       "Конверт: #{encoded_payload.to_s.first(200)}"
     SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "device_event_rejected" })
