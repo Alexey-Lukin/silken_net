@@ -515,6 +515,28 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         expect(QattEnvelope.sole.unpacked_at).to be_present
       end
 
+      # Рядки лягли, а джоба впала ПІСЛЯ них: ретраю лишаються самі дублі. Лічений за проходом, конверт ставав би
+      # «нерозпакованим» назавжди, і довговічний блок повтору [S8b] на ньому не діяв би.
+      it "ретрай, якому лишились самі дублі, все одно позначає конверт розпакованим" do
+        ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
+        tree_key = create(:hardware_key, device_uid: create(:tree, did: "SNET-0000ABCD").did, aes_key_hex: SecureRandom.hex(16).upcase)
+        frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
+                                dt: 100, status: 0, ttl: 3, fc: 7)
+        batch = Base64.strict_encode64(
+          build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: encrypt_body(frame, key_record.binary_key))
+        )
+        outage = true
+        allow(TelemetryUnpackerService).to receive(:call).and_wrap_original do |unpack, *args, **attrs|
+          unpack.call(*args, **attrs).tap { raise ActiveRecord::ConnectionFailed, "server closed the connection" if outage }
+        end
+
+        expect { perform_with_jid(worker_jid, batch) }.to raise_error(ActiveRecord::ConnectionFailed)
+        outage = false
+
+        expect { perform_with_jid(worker_jid, batch) }.not_to change(TelemetryLog, :count).from(1)
+        expect(QattEnvelope.sole.unpacked_at).to be_present
+      end
+
       it "in-flight claim чужим jid → reject як replay (CoAP-ретрансміт без подвійного unpack)" do
         unpacker_raises_once!
         allow(SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL).to receive(:increment)

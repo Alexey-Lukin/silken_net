@@ -131,6 +131,8 @@ class TelemetryUnpackerService < ApplicationService
   # старів би тільки в бік ЗАНИЖЕННЯ — тобто зведення тихо казало б «усе гаразд».
   # Тому інкремент стоїть в ОДНОМУ місці — `commit_telemetry`, поруч із
   # `TELEMETRY_PROCESSED_TOTAL`, який має рівно ту саму семантику.
+  # ⊕ [ARCH.45] `committed` — рядки КОНВЕРТА, а не проходу: на ретраї атестованого батча їх лічить база
+  # (`envelope_tally`), бо кадри попередньої спроби — не втрата.
   # [UI.16 / I18N.1] Дім мітки СТАНУ конверта. Значення виробляє цей сервіс (не enum
   # моделі), тож за формою вибору `04_04 §12.14` скоуп живе поруч із виробником, а не
   # в компоненті-рендерері. Мітку питає СТОРІНКА і публікує CSS-властивістю; payload
@@ -184,10 +186,11 @@ class TelemetryUnpackerService < ApplicationService
     @coma_traces = []
     @db_failure = nil
 
-    @committed = 0
-    @statuses  = Hash.new(0)
-    @panics    = 0
-    records    = 0
+    @committed  = 0
+    @statuses   = Hash.new(0)
+    @panics     = 0
+    @duplicates = 0
+    records     = 0
 
     chunks.each do |chunk|
       next if chunk.bytesize < chunk_size
@@ -213,7 +216,7 @@ class TelemetryUnpackerService < ApplicationService
     # лишаються втратою в лозі — ретрай подвоїв би решту й крокнув би ланцюг Лоренца вдруге.
     raise @db_failure if @db_failure && (ccm_enabled? || @committed.zero?)
 
-    Summary.new(records: records, committed: @committed, statuses: @statuses.dup, panics: @panics)
+    Summary.new(records: records, **envelope_tally)
   end
 
   private
@@ -745,6 +748,7 @@ class TelemetryUnpackerService < ApplicationService
   # [FW.17] Епоха — та, чий ключ пройшов MIC: кадр grace після re-provision судить вікно
   # старої епохи, тож FC нової епохи, що збігся з FC старої, не є повтором.
   def reject_ccm_replay!(frame, reason)
+    @duplicates += 1 if reason == :duplicate
     what = reason == :below_window ? "нижче вікна анти-повтору" : "уже прийнятий"
     Rails.logger.warn "🛡️ [SEC.40] DID #{frame[:device_uid]} e#{frame[:key_epoch]}: " \
                       "frame_counter=#{frame[:frame_counter]} #{what} — кадр відкинуто."
@@ -890,6 +894,21 @@ class TelemetryUnpackerService < ApplicationService
     @committed += 1
     @statuses[attributes[:bio_status]] += 1
     @panics += 1 if attributes[:panic]
+  end
+
+  # [UI.16 · ARCH.45] На ретраї кадри, що лягли з попередньої спроби, вікно повтору відкидає дублями, і стрічка казала
+  # б лісгоспові про втрату, якої не було. Тож, щойно дублі є, атестований конверт зводиться з ВЛАСНИХ рядків у базі —
+  # чиї вони, каже хеш конверта на рядку; звичайний батч цього запиту не платить.
+  # ⚠️ Стеля: непідписаний батч хеша не несе, тож дублі його ретраю лишаються в `dropped`.
+  def envelope_tally
+    if @duplicates.zero? || @qatt_envelope_sha256.nil?
+      return { committed: @committed, statuses: @statuses.dup, panics: @panics }
+    end
+
+    # Доба запасу під межею — на розбіжність годинників демона й job-процесу; раніше за прийом рядок лягти не міг.
+    rows = TelemetryLog.where(tree_id: @trees_cache.values.map(&:id), qatt_envelope_sha256: @qatt_envelope_sha256,
+                              created_at: ((@received_at || Time.current) - 1.day)..).pluck(:bio_status, :panic)
+    { committed: rows.size, statuses: rows.map { |status, _panic| status.to_sym }.tally, panics: rows.count(&:last) }
   end
 
   def interpret_status(code)

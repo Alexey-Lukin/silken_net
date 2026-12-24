@@ -826,6 +826,56 @@ end
         expect(summary(records: 5, committed: 4, statuses: { homeostasis: 3, stress: 1 }, panics: 1).state)
           .to eq(:panic)
       end
+
+      # 🔴 [ARCH.45] Кадри, що лягли з ПЕРШОЇ спроби, на ретраї відкидає вікно повтору. Лічені втратою, вони казали б
+      # лісгоспові «−2» про записи, які вже в базі, і ховали б їхні статуси.
+      describe "атестований конверт із дублями" do
+        let(:relay) { create(:gateway, cluster: cluster) }
+        let(:soldier) { create(:tree, did: "SNET-0000AD01", cluster: cluster) }
+        let(:soldier_key) { create(:hardware_key, device_uid: soldier.did, aes_key_hex: SecureRandom.hex(16).upcase) }
+        let(:envelope_sha) do
+          QattEnvelope.record!(envelope: OpenSSL::Random.random_bytes(113), gateway: relay, public_key_hex: "ab" * 32, received_at: Time.current)
+        end
+
+        before { ENV["TELEMETRY_CCM_ENABLED"] = "true" } # cleanup: глобальний ENV-snapshot у rails_helper
+
+        def frame(counter, status: 0)
+          build_ccm_chunk(did_hex: "0000AD01", key: soldier_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
+                          dt: 100, status: status, ttl: 3, fc: counter)
+        end
+
+        def unpack(frames)
+          described_class.call(frames.join, relay.id, gateway_attested: true, qatt_envelope_sha256: envelope_sha)
+        end
+
+        it "ретрай лічить рядки обох спроб — разом зі статусами першої" do
+          batch = [ frame(11), frame(12, status: 3 << 5), frame(13) ]
+          outage = true
+          allow(CcmReplayWindow).to receive(:admit!).and_wrap_original do |admit, **args|
+            raise ActiveRecord::ConnectionFailed, "server closed the connection" if outage && args[:frame_counter] == 13
+
+            admit.call(**args)
+          end
+
+          expect { unpack(batch) }.to raise_error(ActiveRecord::ConnectionFailed)
+          outage = false
+
+          expect(unpack(batch)).to have_attributes(records: 3, committed: 3, dropped: 0, state: :attention,
+                                                   statuses: { homeostasis: 2, vm_error: 1 })
+        end
+
+        # Дзеркало: дубль, якого цей конверт не клав, лишається непринятим — інакше повтор виглядав би новим флашем.
+        it "дубль усередині того самого конверта лишається відкинутим" do
+          expect(unpack([ frame(21), frame(21), frame(22) ])).to have_attributes(records: 3, committed: 2, dropped: 1, state: :partial)
+        end
+
+        # Названа стеля: без хеша конверта чужих рядків від своїх не відрізнити, тож лічиться лише цей прохід.
+        it "непідписаний батч своїх дублів не впізнає — вони лишаються в dropped" do
+          described_class.call(frame(31), relay.id)
+
+          expect(described_class.call([ frame(31), frame(32) ].join, relay.id)).to have_attributes(committed: 1, dropped: 1)
+        end
+      end
     end
 
     describe "check_z_divergence!" do
