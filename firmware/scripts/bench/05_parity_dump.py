@@ -31,8 +31,10 @@ import difflib
 import io
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 GOLDEN = REPO / "firmware" / "build-sim" / "host.txt"
@@ -148,6 +150,22 @@ def self_check() -> int:
     assert judge(["C1 a", "C2 X"], ["C1 a", "C2 Y"], g) == 2      # раунди різні — транспорт
     assert judge(["C1 a", "C2 \ufffd"], ["C1 a", "C2 \ufffd"], g) == 2  # битий байт — транспорт
     assert judge(["C1 a"], None, g) == 2 and judge([], [], []) == 2       # без другого раунду · порожня множина
+
+    def cli(port) -> tuple[int, str]:
+        """main() на підставному pyserial: port — відкритий порт або виняток, з яким він не відкрився."""
+        def serial(*_, **__):
+            if isinstance(port, OSError):
+                raise port
+            return contextlib.nullcontext(port)
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as said:
+            golden = Path(tmp) / "host.txt"
+            golden.write_text("PARITY-BEGIN\nC1 a\nC2 b\nPARITY-COMPLETE\n")
+            with mock.patch.dict(sys.modules, serial=mock.Mock(Serial=serial)), \
+                    mock.patch.object(sys, "argv", ["05", "--port", "x", "--golden", str(golden)]):
+                return main(), said.getvalue()
+
+    rc, said = cli(FakeSerial(["PARITY-BEGIN", "C1 a", "C2 X", "PARITY-COMPLETE", "PARITY-STACK 1", "PARITY-HEAP 1"] * 2))
+    assert rc == 1 and {"-C2 b", "+C2 X"} <= set(said.splitlines()), (rc, said)  # diff — рядками, його несуть у 00_07
     print("✅ self-check: збирач раунду (шум · тиша · чужа розмова · ABORT) і вердикт (зокрема порожня множина)")
     return 0
 
@@ -203,9 +221,7 @@ def main() -> int:
     if code == 1:
         print(f"❌ КРЕМНІЙ ≠ host: два раунди однакові між собою й розходяться з голденом ({len(cases)} ↔ {len(golden)} ліній) — "
               f"це знахідка рівня FW.7/FW.19, неси diff у 00_07:")
-        sys.stdout.writelines(difflib.unified_diff(
-            golden, cases, "host_golden", "wle5_silicon", lineterm=""))
-        print()
+        print("\n".join(difflib.unified_diff(golden, cases, "host_golden", "wle5_silicon", lineterm="")))
         return 1
 
     fit_note = ("; " + ", ".join(fit)) if fit else ""
