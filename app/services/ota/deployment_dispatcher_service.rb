@@ -127,11 +127,14 @@ module Ota
 
     # ⚖️ [FW.66 S4, 2026-10-10 — врізка `03_04 §7.3`] Ера контракту ⟷ ера Королев: ера Королеви —
     # прапорець її останнього СВІЖОГО пульсу (`ccm_era?`). Пульс потрібен від кожного шлюзу КОГОРТИ
-    # (без нього — відмова, fail-closed), а розбіжність судиться по ВСІХ Королевах кластера з пульсом:
+    # (без нього — відмова, fail-closed), а розбіжність судиться ще й по Королевах кластера, що зараз В ЕФІРІ:
     # печатка й KEYB — на кластер, тож кампанію чує кожен Солдат, що чує будь-яку Королеву когорти.
-    # До спалення hiwater, тож відмова версії не палить. Печатку OTA це не змінює.
+    # 🔴 Мовчазна голосу не має: свіжість пульсу міряється від `last_seen_at` того самого шлюзу, тож у мертвої
+    # Королеви останній пульс «свіжий» вічно, і одна списана з ECB закривала б CCM-кампанії всьому кластеру.
+    # ⚠️ Ціна: ECB-Королева, що мовчить лише тимчасово, теж не голосує — це вікно тримає правило чекліста
+    # фліпу («жодного OTA в кластер посеред cutover'а»). До спалення hiwater, тож відмова версії не палить.
     def era_rejection(cluster, cohort_uids)
-      seen = cluster.gateways.pluck(:uid, :last_seen_at).to_h
+      seen = cluster.gateways.online.or(cluster.gateways.where(uid: cohort_uids)).pluck(:uid, :last_seen_at).to_h
       pulses = GatewayTelemetryLog.latest_per_gateway(seen.keys)
                                   .select { |uid, pulse| era_pulse_fresh?(pulse, seen[uid]) }
       return "no_era_pulse" unless cohort_uids.all? { |uid| pulses.key?(uid) }

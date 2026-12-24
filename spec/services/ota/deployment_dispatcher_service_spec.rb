@@ -283,6 +283,25 @@ RSpec.describe Ota::DeploymentDispatcherService do
       expect(call_service(canary_percentage: 25).skipped_clusters.map(&:reason)).to eq([ "wire_era_mismatch" ])
     end
 
+    # Свіжість пульсу міряється від `last_seen_at` ТОГО Ж шлюзу, тож у мертвої Королеви останній пульс «свіжий»
+    # вічно — без межі «в ефірі зараз» одна списана ECB-Королева закривала б кластеру OTA назавжди.
+    it "does not let a dead Queen's last pulse veto the campaign" do
+      dead = create(:gateway, cluster: cluster, state: :faulty, last_seen_at: 3.hours.ago)
+      pulse!(dead, at: 3.hours.ago) # ECB, свіжий відносно власного last_seen_at
+      queen(cluster: cluster, ccm: true)
+
+      expect(call_service(fw: ccm_firmware).dispatched_gateways).to eq(1)
+    end
+
+    # Дзеркало: `faulty`, яку вже чути, OTA не отримує, але її Солдати кампанію чують — вона голосує.
+    it "still counts a Queen outside the cohort that is on the air" do
+      heard = create(:gateway, cluster: cluster, state: :faulty, last_seen_at: Time.current)
+      pulse!(heard) # ECB
+      queen(cluster: cluster, ccm: true)
+
+      expect(call_service(fw: ccm_firmware).skipped_clusters.map(&:reason)).to eq([ "wire_era_mismatch" ])
+    end
+
     # Пульс пишеться лише з підписаного конверта, а `last_seen_at` рухає й непідписаний батч, з якого ліг рядок.
     it "treats a pulse older than the liveness window before last_seen_at as no pulse" do
       gw = create(:gateway, cluster: cluster)
