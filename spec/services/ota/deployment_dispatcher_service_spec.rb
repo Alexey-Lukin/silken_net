@@ -169,6 +169,15 @@ RSpec.describe Ota::DeploymentDispatcherService do
     let!(:gateway) { queen(cluster: cluster) }
     let(:oversized) { create(:bio_contract_firmware, bytecode_payload: "01" * 9_000) } # 9 КБ binary ≥ 18 чанків
 
+    # Оператор дізнається стелю з повідомлення: доти воно казало 93 чанки, а гейт відмовляв уже понад 72.
+    it "names in every locale the Soldier ceiling the gate enforces" do
+      ceiling = [ described_class::SOLDIER_MAX_LORA_CHUNKS, described_class::SOLDIER_REREQUEST_MAX_CHUNKS ].min
+
+      I18n.available_locales.each do |locale|
+        expect(I18n.t("flash.firmwares.deployment_oversized", locale: locale)).to match(/\b#{ceiling} LoRa/), locale.to_s
+      end
+    end
+
     it "rejects the campaign BEFORE burning hiwater or targeting gateways" do
       result = call_service(fw: oversized)
 
