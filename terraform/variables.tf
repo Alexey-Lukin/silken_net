@@ -18,6 +18,9 @@ variable "project_id" {
 # `00_07` Фаза −1). Changing this variable does not "move the stack": it silently splits it
 # across regions and puts a cross-region RTT on every Rack::Attack throttle check (the hot
 # path). Nothing goes red — the ceiling is recorded in `config/initializers/rack_attack.rb`.
+# ⛔ І в наявному стані його не міняють узагалі: ключі boot-дисків привʼязані до регіону й
+# несуть `prevent_destroy`, Cloud SQL пішов би під заміну разом із бекапами, а сам стан лежить
+# у бакеті того ж регіону. Переїзд — новий стан: docs/06_06 §5.3.
 variable "region" {
   description = "GCP region for all resources"
   type        = string

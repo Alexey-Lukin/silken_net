@@ -100,7 +100,7 @@
 | Zone failure (1 зона GCP) | 0 | ~хвилини (REGIONAL auto-failover) — ⚠️ **лише за REGIONAL; чинний деплой ZONAL, тож тут RTO = час ручного відновлення з бекапа**, див. врізку нижче |
 | Data corruption / bad migration | ≤ 5 хв (PITR WAL) | ≤ 1 год (PITR restore + redeploy) |
 | Instance loss | ≤ 5 хв (PITR) | ≤ 1 год |
-| Region loss (вся `europe-west1`) | ≤ 24 год (останній snapshot, якщо WAL у тому ж регіоні) | ≤ 4 год (restore у новий регіон + `terraform apply` + redeploy) |
+| Region loss (вся `europe-west1`) | ≤ 24 год (останній snapshot, якщо WAL у тому ж регіоні) | ≤ 4 год — ціль, не вимір: §5.3 не проганявся (новий стан з імпортом + restore + redeploy) |
 | On-chain state (корені якоря) | 0 (immutable) | N/A |
 
 > ⊕ **2026-12-04 — W1** (⚖️ «П4 — W1», [`01_03 §4`](01_03_Node_Rulings)): мінт, гаманець і рядки грошових транзакцій знято, тож токен-балансів, які БД проєктувала з ланцюга, більше немає. БД-втрата бʼє по **записах дерев, телеметрії й аналітиці**; ланцюг тримає лише корені тижневого якоря — він доводить цілісність відновленого, але вмісту не відновлює.
@@ -143,8 +143,16 @@ gcloud storage cp 'gs://silken-net-terraform-state/terraform/state/default.tfsta
 ```
 
 ### 5.3 Region loss (full rebuild)
-1. `terraform apply` у новому регіоні (`region` і `zone` міняються в коміченому `terraform/posture.auto.tfvars`: він перебиває дефолти `variables.tf`) — підніме Cloud SQL + Ingress Anchor + **app-хост** (`silken-net-app`; без нього крок 4 не має куди їхати — [OPS.37] 2026-08-30).
-2. Restore Cloud SQL з backup у новий регіон (`gcloud sql backups restore`).
+
+⛔ **Змінити `region` і зробити `terraform apply` у наявному стані не можна** — так цей крок і читався до 2026-12-24. (а) Стану не прочитати: бакет `silken-net-terraform-state` і ключ, яким він зашифрований, лежать у тому ж `europe-west1`. (б) Навіть із копією стану план обірветься: keyring дисків привʼязаний до регіону, а обидва ключі в ньому несуть `prevent_destroy` (`terraform/kms.tf`); за ними — `deletion_protection` на Cloud SQL і обох VM. (в) А зняти захисти означає ЗАМІНИТИ Cloud SQL, тобто знести інстанс, із чиїх бекапів бере базу крок 2. Тож стан новий, а старий інстанс не чіпають, доки крок 2 не відновив базу. Рецепт складено з коду й документації GCP, не проганявся ([`00_07`](00_07_Action_Plan_Tracker) DR.1).
+
+1. **Нова інфра з нового стану:**
+   - бакет і ключ стану в живому регіоні — `terraform/bootstrap.sh` з іншими `REGION` і `BUCKET_NAME` (старе імʼя зайняте); те саме імʼя бакета — у `backend "gcs"` (`terraform/main.tf`) і в `deploy_tf_state` (`terraform/iam.tf`); тоді `terraform init -reconfigure`;
+   - `region` і `zone` — у коміченому `terraform/posture.auto.tfvars`: він перебиває дефолти `variables.tf`;
+   - два імені старого регіону зайняті, тож нові ресурси дістають інші: інстанс `silken-db` (`terraform/database.tf`) і діапазон підмережі `10.0.0.0/20` (`terraform/vpc.tf` — в одній VPC підмережі не перетинаються);
+   - що регіону не має, втрату пережило, тож його імпортують (`terraform import`), інакше `apply` упреться в «already exists»: VPC, правила фаєрвола, `silken-net-private-ip` і пірінг Service Networking, сервісний акаунт, кастомна роль, WIF-пул із провайдером, фільтр логів; бюджет не впреться, а задвоїться;
+   - `terraform plan` без жодного `destroy` → `terraform apply`: Cloud SQL + Ingress Anchor + **app-хост** (`silken-net-app`; без нього крок 4 не має куди їхати — [OPS.37] 2026-08-30).
+2. Відновити базу з бекапу старого інстансу в новий: `gcloud sql backups restore <BACKUP_ID> --backup-instance=silken-db --restore-instance=<новий>` — дані нового інстансу він перезаписує. Бекапи лежать поза регіоном (мультирегіон — дефолт, `location` у `database.tf` не задано), журнали PITR — ні.
 3. Відновити секрети ([`06_04`](06_04_Secrets_Checklist)) + master-ключі (§4) у GitHub Secrets. Окремо заповнити `/etc/silkennet/coap.env` нового анкера: terraform кладе туди заглушки, і доки вони стоять, CoAP-демон не стартує (`PROVISIONING_MASTER_KEY` туди не вписувати). ⛔ У `.kamal/secrets-common` значень не вписувати: файл у git і тримає лише мапу імен `$VAR`.
 4. У `config/deploy.yml` замінити прибите до старого регіону — `POSTGRES_HOST`, `registry.server`, `--zone` у `ssh.proxy_command`, — а в `.github/workflows/deploy-production.yml` і `deploy.yml` — хост реєстру `europe-west1-docker.pkg.dev`; далі `kamal deploy` (production).
 5. ~~Backend re-індексує on-chain стан (баланси з Polygon)~~ — ⚫ знято зрізом W1: балансів немає; звір відновлене з останнім підтвердженим коренем якоря ([`05_04`](05_04_Ethereum_L1_State_Anchor)).
