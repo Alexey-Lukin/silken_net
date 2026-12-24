@@ -678,7 +678,7 @@ $(BINDIR)/test_rtc_source: test_rtc_source.c ../common/rtc_source.h
 $(BINDIR)/test_pot_dendro: test_pot_dendro.c ../common/pot_dendro.h ../common/logger_journal.h
 	$(CC) $(CFLAGS) -o $@ test_pot_dendro.c
 
-$(BINDIR)/test_torn_bench: test_torn_bench.c ../common/torn_bench.h ../common/logger_journal.h ../common/flash_kv.c ../common/flash_kv.h ../common/silken_crc.h
+$(BINDIR)/test_torn_bench: test_torn_bench.c ../common/torn_bench.h ../common/logger_journal.h ../common/reset_cause.h ../common/flash_kv.c ../common/flash_kv.h ../common/silken_crc.h
 	$(CC) $(CFLAGS) -I../common -o $@ test_torn_bench.c ../common/flash_kv.c
 
 $(BINDIR)/test_flash_ota: test_flash_ota.c ../common/flash_ota.c ../common/flash_ota.h ../common/flash_kv.h

@@ -257,10 +257,10 @@ int main(int argc, char **argv) {
       }
       S.b_on = 0;
       soc_reset(1);
-    } else if (!strcmp(w, "poke")) {
+    } else if (!strcmp(w, "poke")) { // у Flash — теж повз саму операцію: так псують живий образ чи журнал
       unsigned ad, x;
       sscanf(arg, "%x %x", &ad, &x);
-      memcpy(S.sram + (ad - 0x20000000u), &x, 4);
+      memcpy(ad < 0x20000000u ? S.flash + (ad - 0x08000000u) : S.sram + (ad - 0x20000000u), &x, 4);
     } else if (!strcmp(w, "w32")) {
       unsigned ad, x;
       sscanf(arg, "%x %x", &ad, &x);
