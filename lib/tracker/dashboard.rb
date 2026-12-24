@@ -467,8 +467,9 @@ DOC_SECTION_REF   = %r{(\d\d_\d\d)(?:_[A-Za-z][A-Za-z0-9_]*)?(?:\.md)?`?\s*((?:�
     #
     # Судить РЯДОК, а не ID: заголовок, якого регекс ID не читає (кирилична літера, `⊕` попереду,
     # `###`), випадає і з `parse`, і з будь-якої звірки тим самим регексом. Тож у секції реєстру
-    # кожен заголовок, глибший за `## `, мусить прочитатись парсером. Відступ до трьох пробілів
-    # Markdown однаково показує заголовком, а парсер його не бачить.
+    # парсер мусить прочитати кожен заголовок, крім самої `## `-секції. `## ID — назва` — не
+    # секція, а пункт, якому бракує ґраток: останнього в секції не назвав би ніхто. Відступ до
+    # трьох пробілів Markdown однаково показує заголовком, а парсер його не бачить.
     def self.orphan_item_violations(markdown = File.read(DEFAULT_PATH))
       in_registry = false
       in_fence = false
@@ -476,10 +477,10 @@ DOC_SECTION_REF   = %r{(\d\d_\d\d)(?:_[A-Za-z][A-Za-z0-9_]*)?(?:\.md)?`?\s*((?:�
         in_fence = !in_fence if line.lstrip.start_with?("```")
         next if in_fence
 
-        if line.start_with?("## ")
+        if line.start_with?("## ") && !line.sub("##", "####").match?(ITEM_HEAD)
           in_registry = line.match?(REGISTRY_SECTION) && !line.match?(SKIP_SECTION)
         elsif in_registry
-          next if line.match?(ITEM_HEAD) || !line.match?(/\A {0,3}\#{3,6}/)
+          next if line.match?(ITEM_HEAD) || !line.match?(/\A {0,3}#/)
 
           bad << "«#{line.strip[0, 60]}» — парсер не читає заголовка (форма `#### ID — назва`) → invisible to every tracker gate"
         elsif line.match?(/\A {0,3}\#{4} /)
