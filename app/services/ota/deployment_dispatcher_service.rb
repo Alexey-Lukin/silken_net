@@ -106,9 +106,7 @@ module Ota
 
       Cluster.transaction do
         clusters = target_clusters.lock.order(:id).to_a
-        # Одним запитом на весь ліс, а не по одному на кластер: кнопка `/firmwares` розгортає саме так.
-        deployable = Gateway.ota_deployable.where(cluster_id: clusters.map(&:id)).order(:id)
-                            .pluck(:cluster_id, :uid).group_by(&:first).transform_values { |rows| rows.map(&:last) }
+        fleet = fleet_snapshot(clusters.map(&:id))
 
         clusters.each do |cluster|
           if cluster.ota_version_hiwater >= @firmware.id
@@ -116,7 +114,8 @@ module Ota
             next
           end
 
-          uids = canary_cohort(deployable.fetch(cluster.id, []))
+          deployable, left_out = fleet.fetch(cluster.id, []).partition(&:deployable)
+          uids = canary_cohort(deployable.map(&:uid))
           if uids.empty?
             skipped << SkippedCluster.new(cluster.id, cluster.name, "no_gateways")
             next
@@ -145,24 +144,26 @@ module Ota
                  .update_all(pending_firmware_id: @firmware.id, ota_started_at: Time.current)
           cohort_uids.concat(uids)
           burned_ids << cluster.id
+          unfit.concat(left_out) # версію кластера спалено, тож саме її вони вже не дістануть
         end
 
-        if burned_ids.any?
-          unfit = unfit_gateways(burned_ids, cohort_uids)
-          record_order!(burned_ids, cohort_uids.size)
-        end
+        record_order!(burned_ids, cohort_uids.size) if burned_ids.any?
       end
 
-      [ cohort_uids, skipped, unfit ]
+      [ cohort_uids, skipped, unfit.map { |gateway| skipped_gateway(gateway) } ]
     end
 
-    # Версію цих кластерів щойно спалено, тож саме її відсіяні шлюзи вже не дістануть. Когорту виключено
-    # поіменно: poll міг устигнути перевести її в `updating`, і отримувач прочитався б відсіяним.
-    def unfit_gateways(cluster_ids, cohort_uids)
-      Gateway.where(cluster_id: cluster_ids).where.not(uid: cohort_uids).where.not(id: Gateway.ota_deployable).order(:id)
-             .pluck(:uid, :cluster_id, :state).map do |uid, cluster_id, state|
-        SkippedGateway.new(uid, cluster_id, state.in?(%w[idle active]) ? "no_address" : state)
-      end
+    # Шлюзи всього лісу ОДНИМ запитом — і придатні, і ні. Доки кампанія пакується, стан шлюзу рухають poll і пульс:
+    # за двома запитами той, хто повернувся в стрій між ними, не потрапив би ні в когорту, ні у відсіяні.
+    def fleet_snapshot(cluster_ids)
+      deployable = Gateway.arel_table[:id].in(Gateway.ota_deployable.select(:id).arel).as("deployable")
+
+      Gateway.where(cluster_id: cluster_ids).order(:id).select(:cluster_id, :uid, :state, deployable).group_by(&:cluster_id)
+    end
+
+    # У робочому стані відсіяти могла лише адреса.
+    def skipped_gateway(gateway)
+      SkippedGateway.new(gateway.uid, gateway.cluster_id, gateway.state.in?(%w[idle active]) ? "no_address" : gateway.state)
     end
 
     # [ARCH.57] Слід наказу — у тій самій транзакції, що й спалення версії: дія незворотна й накриває ліс,

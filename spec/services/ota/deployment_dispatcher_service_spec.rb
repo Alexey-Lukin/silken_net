@@ -197,6 +197,20 @@ RSpec.describe Ota::DeploymentDispatcherService do
         expect(result.skipped_gateways).to eq([])
       end
 
+      # Дзеркало: Королева дотягла попередню кампанію, доки ця пакувалась. У когорту вона вже не потрапила, тож мовчати
+      # про неї не можна, хоч зараз вона й справна.
+      it "names a gateway that returned to service while the campaign was being packaged" do
+        queen(cluster: cluster)
+        returned = queen(cluster: cluster, state: :updating)
+        allow(Ota::PackageStore).to receive(:warm!) { returned.update_columns(state: :idle) }
+
+        result = call_service
+
+        expect(result.dispatched_gateways).to eq(1)
+        expect(result.skipped_gateways.map(&:to_h))
+          .to eq([ { uid: returned.uid, cluster_id: cluster.id, reason: "updating" } ])
+      end
+
       it "never names the healthy rest of a canary" do
         Array.new(4) { queen(cluster: cluster) }
 
