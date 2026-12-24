@@ -22,6 +22,33 @@ RSpec.describe SilkenNet::MetricsExporter do
     server&.stop(true)
   end
 
+  # [S2.4] Пул Puma описує лише web: там за скрейпом стоїть сервер, який приймає відвідувачів. Експортер — теж
+  # Puma, з одним власним потоком, і панель не сміє видавати його за пул процесу.
+  describe "the Puma pool gauges" do
+    def pool_on(server)
+      Net::HTTP.get(URI("http://127.0.0.1:#{server.connected_ports.first}/metrics"))[/^silkennet_puma_max_threads (\S+)$/, 1].to_f
+    ensure
+      server.stop(true)
+    end
+
+    before { SilkenNet::Metrics::PUMA_MAX_THREADS.set(0) }
+
+    it "show the server that answers the scrape in the web role" do
+      web = Puma::Server.new(->(env) { PrometheusCollector.new(described_class::NOT_FOUND).call(env) }, nil, min_threads: 3, max_threads: 3)
+      web.add_tcp_listener("127.0.0.1", 0)
+      web.run
+
+      expect(pool_on(web)).to eq(3)
+    end
+
+    it "stay silent in the job and coap processes, in the gauge and in the log" do
+      allow(Rails.logger).to receive(:warn)
+
+      expect(pool_on(described_class.start(port: 0, host: "127.0.0.1"))).to eq(0)
+      expect(Rails.logger).not_to have_received(:warn).with(/Puma stats/)
+    end
+  end
+
   it "returns nil instead of raising when the port is already taken" do
     blocker = TCPServer.new("127.0.0.1", 0)
     taken_port = blocker.addr[1]

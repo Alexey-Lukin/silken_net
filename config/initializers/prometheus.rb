@@ -612,7 +612,7 @@ module SilkenNet
     # [06_03 §2.9 Process / runtime health] Ruby VM, GC, memory + Puma pool.
     # Refreshed on each scrape (sample_process_runtime!) — gives prod visibility
     # into memory leaks, GC pressure, and thread/worker saturation that business
-    # metrics cannot. Pure Ruby stdlib (GC.stat / Thread.list / /proc / Puma.stats),
+    # metrics cannot. Pure Ruby stdlib (GC.stat / Thread.list / /proc / Puma::Server),
     # no extra gems (consistent with §"Чому prometheus-client").
     # -----------------------------------------------------------------------
     PROCESS_RESIDENT_MEMORY_BYTES = REGISTRY.gauge(
@@ -712,34 +712,19 @@ module SilkenNet
       0
     end
 
-    # Puma thread-pool stats (web process only). Handles single + clustered modes.
-    # No-op when Puma is absent or stats unparseable (e.g. the Sidekiq process).
+    # Пул того сервера Puma, що відповідає на скрейп. ⛔ Не `Puma.stats`: після fork дані є лише в майстра, і воркер
+    # віддає порожній перелік — нулі саме тоді, коли всі потоки зайняті.
+    # ⚠️ Стеля: у кластері видно одного випадкового воркера, а не суму (06_03 §2.9, стеля (а)).
+    # У job і coap сервер — сам експортер з одним власним потоком, тож про пул процесу він не каже нічого.
     def self.sample_puma_pool!
-      return unless defined?(::Puma) && ::Puma.respond_to?(:stats)
+      server = ::Puma::Server.current if defined?(::Puma::Server)
+      return if server.nil? || server.app.is_a?(PrometheusCollector)
 
-      raw = ::Puma.stats
-      stats = raw.is_a?(String) ? JSON.parse(raw) : raw
-      return unless stats.is_a?(Hash)
-
-      if (workers = stats["worker_status"])
-        running = capacity = backlog = max = 0
-        workers.each do |w|
-          ls = w["last_status"] || {}
-          running  += ls["running"].to_i
-          capacity += ls["pool_capacity"].to_i
-          backlog  += ls["backlog"].to_i
-          max      += ls["max_threads"].to_i
-        end
-        PUMA_RUNNING_THREADS.set(running)
-        PUMA_POOL_CAPACITY.set(capacity)
-        PUMA_BACKLOG.set(backlog)
-        PUMA_MAX_THREADS.set(max)
-      else
-        PUMA_RUNNING_THREADS.set(stats["running"].to_i)
-        PUMA_POOL_CAPACITY.set(stats["pool_capacity"].to_i)
-        PUMA_BACKLOG.set(stats["backlog"].to_i)
-        PUMA_MAX_THREADS.set(stats["max_threads"].to_i)
-      end
+      stats = server.stats
+      PUMA_RUNNING_THREADS.set(stats[:running].to_i)
+      PUMA_POOL_CAPACITY.set(stats[:pool_capacity].to_i)
+      PUMA_BACKLOG.set(stats[:backlog].to_i)
+      PUMA_MAX_THREADS.set(stats[:max_threads].to_i)
     rescue StandardError => e
       Rails.logger.warn "⚠️ [Prometheus] Puma stats sampling failed: #{e.message}"
     end
