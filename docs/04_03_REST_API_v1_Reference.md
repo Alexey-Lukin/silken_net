@@ -321,8 +321,8 @@ POST /api/v1/auth/m2m_token
 |---|---|---|
 | `subscriber` | Читач (роль за замовчуванням) | Читання даних своєї організації — рядки 🔑 Auth у §4 |
 | `forester` | Лісник | + Provisioning, Actuators, Maintenance Records, Oracle Visions. Метод `forest_commander?` (User) охоплює `forester` + `admin` + `super_admin` |
-| `admin` | Адміністратор організації | + Firmwares, TreeFamilies (лише читання; зміни — `super_admin`), Settings, AuditLogs, SystemHealth, Users |
-| `super_admin` | Суперадміністратор | + Organizations (реєстр усіх організацій) + перемикання acting-організації + системний аудит-ланцюг. **Дані бачить рівно тієї організації, в контексті якої працює** — як і всі. |
+| `admin` | Адміністратор організації | + Firmwares (каталог, інвентар, розгортання у власному лісі; завантаження — `super_admin`), TreeFamilies (лише читання; зміни — `super_admin`), Settings, AuditLogs, SystemHealth, Users |
+| `super_admin` | Суперадміністратор | + Organizations (реєстр усіх організацій) + перемикання acting-організації + системний аудит-ланцюг + зміни спільних довідників (породи дерев, каталог прошивок). **Дані бачить рівно тієї організації, в контексті якої працює** — як і всі. |
 
 Формула «`admin` ∪ `super_admin`» має ОДИН дім — `User#admin_or_above?`. Її читають три
 споживачі: `authorize_admin!` (`BaseController`), приватні предикати `ApplicationPolicy`
@@ -408,7 +408,9 @@ webhook'и, обидва auth-шляхи, `m2m_auth`, платформені) �
 `tree_families`. **Читач такого ресурсу
 `acting_organization!` кликати НЕ повинен** — зразок форми: `tree_families#index`
 (`pagy(TreeFamily.alphabetical)`), так само `system_health`, обидва під
-`authorize_admin!`.
+`authorize_admin!`. **Писач спільного довідника — лише `super_admin`**, бо `admin` є роллю однієї
+організації, а радіус тут глобальний (підстава — скіл `backend` #84):
+породи дерев і завантаження прошивки. Розгортання прошивки — дія у власному лісі, воно лишається адмінові.
 
 ⚖️ **ПРИСУД founder'а 2026-08-13: третього, «першокласного» платформеного стану НЕ
 заводимо** — ні явного токена, ні перемикання В платформу. Причина виміряна: обидві
@@ -566,8 +568,8 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 49 | GET | `/actuator_commands/:id` | `actuators#command_status` | 🌿 Forester | Статус команди актуатора. Скоупиться через `actuator → gateway → cluster` до org caller-а (404 для чужої команди). Повертає `id`, `actuator_id`, `status`, `priority`, `command_payload`, `duration_seconds`, `issued_at`, `sent_at`, `executed_at`, `error_message`, `expires_at`. |
 | **🚀 Прошивка (OTA)** | | | | | |
 | 50 | GET | `/firmwares` | `firmwares#index` | 👑 Admin | Список версій прошивки |
-| 51 | GET | `/firmwares/new` | `firmwares#new` | 👑 Admin | Форма завантаження прошивки |
-| 52 | POST | `/firmwares` | `firmwares#create` | 👑 Admin | Завантажити нову прошивку |
+| 51 | GET | `/firmwares/new` | `firmwares#new` | 👑👑 SuperAdmin | Форма завантаження прошивки |
+| 52 | POST | `/firmwares` | `firmwares#create` | 👑👑 SuperAdmin | Завантажити нову прошивку |
 | 53 | GET | `/firmwares/inventory` | `firmwares#inventory` | 👑 Admin | Статистика версій на пристроях |
 | 54 | POST | `/firmwares/:id/deploy` | `firmwares#deploy` | 👑 Admin | Запустити OTA-оновлення |
 | **⚠️ Тривоги та Обслуговування** | | | | | |
@@ -1033,7 +1035,7 @@ HTML-відповідь (кнопка на `/firmwares`, завжди весь �
 
 ### 5.8 POST `/firmwares` — Завантаження Нової Прошивки
 
-**Доступ:** Роль `admin`.  
+**Доступ:** Роль `super_admin` — каталог спільний для всіх організацій (§3.1).  
 **Content-Type:** `multipart/form-data`
 
 | Параметр | Тип | Опис |

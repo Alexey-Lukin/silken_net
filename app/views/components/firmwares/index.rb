@@ -3,11 +3,14 @@
 
 module Firmwares
   class Index < ApplicationComponent
-    def initialize(firmwares:, inventory_stats:, pagy:, active_ota_gateways: [])
+    # `current_user` — лише для видимості завантаження: сторінку читає admin, а `new`/`create` стоять під
+    # `authorize_super_admin!`. Дефолт `nil` fail-CLOSED (04_04 §6.4).
+    def initialize(firmwares:, inventory_stats:, pagy:, active_ota_gateways: [], current_user: nil)
       @firmwares = firmwares
       @inventory_stats = inventory_stats
       @pagy = pagy
       @active_ota_gateways = active_ota_gateways
+      @current_user = current_user
     end
 
     def view_template
@@ -83,11 +86,12 @@ module Firmwares
         div(class: "flex justify-between items-end") do
           h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".registry_title") }
 
-          # Кнопка переходу до порталу завантаження
-          a(
-            href: new_firmware_path,
-            class: "text-tiny border border-gaia-primary-strong px-4 py-1 text-gaia-primary-strong hover:bg-gaia-primary hover:text-gaia-primary-text transition-all uppercase tracking-widest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong"
-          ) { t(".upload") }
+          if @current_user&.super_admin?
+            a(
+              href: new_firmware_path,
+              class: "text-tiny border border-gaia-primary-strong px-4 py-1 text-gaia-primary-strong hover:bg-gaia-primary hover:text-gaia-primary-text transition-all uppercase tracking-widest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong"
+            ) { t(".upload") }
+          end
         end
 
         div(class: "overflow-x-auto w-full border border-gaia-border bg-gaia-surface") do

@@ -4,8 +4,10 @@
 module Api
   module V1
     class FirmwaresController < BaseController
-      # Тільки Адміни мають право втручатися в еволюцію коду
+      # Адмін розгортає прошивку у ВЛАСНОМУ лісі, а завантажує її лише платформа: каталог спільний для
+      # всіх організацій, тож завантажене одним адміном розгортав би в себе адмін будь-якої іншої.
       before_action :authorize_admin!
+      before_action :authorize_super_admin!, only: [ :new, :create ]
 
       # Максимальний розмір прошивки (20 МБ) для захисту від перевантаження RAM
       MAX_FIRMWARE_SIZE = 20.megabytes
@@ -76,7 +78,8 @@ module Api
                 firmwares: @firmwares,
                 inventory_stats: @inventory_stats,
                 pagy: @pagy,
-                active_ota_gateways: @active_ota_gateways
+                active_ota_gateways: @active_ota_gateways,
+                current_user: current_user
               )
             )
           end

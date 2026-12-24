@@ -36,8 +36,13 @@ RSpec.describe Firmwares::Index do
       expect(html).to include("Available Binary Evolutions")
     end
 
-    it "renders the upload new firmware link" do
-      expect(html).to include("+ Inject New Code")
+    # Каталог спільний: `new`/`create` — лише super_admin. Без актора посилання немає ні в кого.
+    it "renders the upload link for super_admin and hides it by default" do
+      platform = render_component(firmwares: firmwares, inventory_stats: mock_inventory_stats,
+                                  pagy: mock_pagy(count: 2, last: 1), current_user: build_stubbed(:user, :super_admin))
+
+      expect(platform).to include("+ Inject New Code")
+      expect(html).not_to include("+ Inject New Code")
     end
 
     it "renders table column headers" do
@@ -154,7 +159,10 @@ RSpec.describe Firmwares::Index do
   end
 
   describe "accessibility" do
-    let(:html) { render_component(firmwares: [ mock_firmware ], inventory_stats: mock_inventory_stats, pagy: mock_pagy(last: 1)) }
+    let(:html) do
+      render_component(firmwares: [ mock_firmware ], inventory_stats: mock_inventory_stats, pagy: mock_pagy(last: 1),
+                       current_user: build_stubbed(:user, :super_admin))
+    end
 
     it "renders table with role=table" do
       expect(html).to include('role="table"')

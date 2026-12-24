@@ -254,6 +254,9 @@ RSpec.describe "Controller coverage — uncovered paths" do
   # 3. FIRMWARES CONTROLLER
   # ==========================================================================
   describe "FirmwaresController" do
+    # Каталог прошивок спільний для всіх організацій — завантажує в нього лише super_admin.
+    let(:admin) { create(:user, :super_admin, organization: organization, password: "password12345") }
+
     describe "POST /firmwares — with binary_file upload" do
       it "creates firmware from binary file upload" do
         # Create a small binary file for upload

@@ -6,6 +6,7 @@ require "rails_helper"
 RSpec.describe Api::V1::FirmwaresController, type: :request do
   let(:organization) { create(:organization) }
   let(:admin) { create(:user, :admin, organization: organization) }
+  let(:super_admin) { create(:user, :super_admin, organization: organization) }
   let(:api_token) { admin.generate_token_for(:api_access) }
   let(:headers) { { "Authorization" => "Bearer #{api_token}" } }
 
@@ -137,6 +138,30 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
     end
   end
 
+  # ⚖️ [ARCH.61, founder 2026-09-05] Каталог прошивок спільний для всіх організацій, а `admin` — роль однієї:
+  # завантажене ним бачив і міг розгорнути адмін будь-якої іншої. Розгортання — дія у власному лісі — його.
+  describe "who may feed the shared catalogue" do
+    let(:upload) { { firmware: { version: "6.6.6", bytecode_payload: "DEADBEEF", wire_era: "ecb" } } }
+
+    it "refuses an organization admin at both doors, and nothing lands in the catalogue" do
+      expect { post "/firmwares", params: upload, headers: headers, as: :json }.not_to change(BioContractFirmware, :count)
+      expect(response).to have_http_status(:forbidden)
+
+      get "/firmwares/new", headers: headers.merge("Accept" => "text/html")
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it "shows the upload link to super_admin only, on the same page the admin reads" do
+      get "/firmwares", headers: { "Authorization" => "Bearer #{super_admin.generate_token_for(:api_access)}",
+                                   "Accept" => "text/html" }
+      expect(response.body).to include(%(href="/firmwares/new"))
+
+      get "/firmwares", headers: headers.merge("Accept" => "text/html")
+      expect(response.body).to include(I18n.t("firmwares.index.registry_title"))
+      expect(response.body).not_to include(%(href="/firmwares/new"))
+    end
+  end
+
   describe "GET /firmwares (index)" do
     let!(:firmware) do
       BioContractFirmware.create!(version: "3.0.0", bytecode_payload: "AABBCCDD", wire_era: "ecb")
@@ -236,6 +261,8 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
   end
 
   describe "GET /firmwares/new" do
+    let(:api_token) { super_admin.generate_token_for(:api_access) }
+
     # 🔴 Доти цей приклад приймав як успіх і 200, і 500 — і саме це ховало те, що
     # сторінка віддавала рівно 500 і не рендерила форми ВЗАГАЛІ: `form_with(model:)`
     # виводив неіснуючий `bio_contract_firmwares_path`. Тобто завантажити прошивку
@@ -253,6 +280,8 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
   end
 
   describe "POST /firmwares (create)" do
+    let(:api_token) { super_admin.generate_token_for(:api_access) }
+
     # 🔴 Round-trip форма⟷контролер: склад полів зішкрібається з ЖИВОЇ розмітки, а не
     # друкується тут. Рукописний список пінив би те, що надрукував автор, і рівно цей
     # дрейф прожив непоміченим: форма слала `firmware[target_hardware]` і

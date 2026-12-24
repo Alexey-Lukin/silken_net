@@ -57,7 +57,9 @@ require Rails.root.join("spec/support/contrast_registry")
 RSpec.describe "[UI.3] Кореневі текстові токени тримають AA в обох темах", :js do
   let(:organization) { create(:organization) }
   let(:password)     { "contrast-root-pass-1" }
-  let!(:user) { create(:user, :admin, organization: organization, password: password) }
+  # Super_admin: форму завантаження прошивки адмін не відкриє — замість неї `Errors::Page` НА ТОМУ Ж ШЛЯХУ,
+  # тобто мовчазний нуль пар при зеленому піні на шлях.
+  let!(:user) { create(:user, :super_admin, organization: organization, password: password) }
   let!(:cluster) { create(:cluster, organization: organization) }
   let!(:tree)    { create(:tree, cluster: cluster) }
 
@@ -66,9 +68,6 @@ RSpec.describe "[UI.3] Кореневі текстові токени трима
   # ⚠️ Шляхи звірені з `routes.rb`, а не вигадані: індекс дерев ВКЛАДЕНИЙ у
   # кластер, окремого `/trees` не існує — а промах туди дав би не помилку, а
   # числа сторінки 404.
-  # ⚠️ Форма взята `firmwares`, а не `tree_families`: друга гейтована
-  # `authorize_super_admin!`, тож для цього актора віддала б `Errors::Page` НА
-  # ТОМУ Ж ШЛЯХУ — тобто мовчазний нуль пар при зеленому піні на шлях.
   def pages
     ContrastRegistry.paths_for(:root_tokens, cluster: cluster, tree: tree)
   end
