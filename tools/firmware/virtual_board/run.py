@@ -209,13 +209,23 @@ def scene_cold(d: Path, build: Path) -> list[str]:
 
 
 def scene_bus(d: Path, build: Path) -> list[str]:
-    """Хибний BERR на шині датчика (ES0506 §2.7.2): жоден вимір не лишається без температури."""
+    """Хибний BERR на шині датчика (ES0506 §2.7.2): збій минає, датчик не зависає."""
     bad = []
-    for every in ("97", "211"):
+    for every in ("97", "211"):                  # один збій на вимір: повтор мусить дати температуру
         b = Board(d / "vboard", build / f"{CYCLE}.elf", "--berr", every)
         b.run(86400)
         rc, lines, said = capture(b)
         bad += judge_rows(rc, lines, said, 48) + done(b)
+    # Обидві спроби невдалі, а живлення датчика постійне, як на стенді: такий вимір губиться, але
+    # шину мусять відпустити — інакше датчик тримав би SDA, і без температури лишились би всі наступні.
+    b = Board(d / "vboard", build / f"{CYCLE}.elf", "--berr", "40", "--bme-always")
+    b.run(86400)
+    log_at = b.violations
+    rc, lines, said = capture(b)
+    if rc or log_at:
+        bad.append(f"постійне живлення: код {rc}, порушень {log_at}")
+    if "SDA тримають" in b.close():
+        bad.append("постійне живлення: після двох збоїв поспіль датчик лишився тримати SDA")
     return bad
 
 

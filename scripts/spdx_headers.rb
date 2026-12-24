@@ -256,7 +256,7 @@ module SpdxHeaders
     [ "db/",        %w[.rb .yml],                    AGPL ],
     [ "config/",    %w[.rb .yml .yaml],              AGPL ],
     [ "firmware/",  [ ".c", ".h", ".rb", ".py", ".sh", ".cmake", ".ld" ], AGPL ],
-    [ "tools/",     %w[.py .rb .sh .cs .yml],        AGPL ],
+    [ "tools/",     %w[.py .rb .sh .cs .yml .c .h],  AGPL ],
     [ "terraform/", %w[.tf .sh],                     AGPL ],
     [ "deploy/",    %w[.rb .sh .yaml],               AGPL ],
     [ "bin/",       %w[.sh],                         AGPL ]
