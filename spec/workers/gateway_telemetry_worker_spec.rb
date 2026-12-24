@@ -69,13 +69,14 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
     end
 
     # [ARCH.59 лік 2] Живість штампується моментом ПРИЙОМУ конверта, не виконання джоби.
-    it "stamps last_seen_at with the envelope's receive moment" do
+    it "stamps last_seen_at and dates the pulse row with the envelope's receive moment" do
       received = 4.minutes.ago.utc.change(usec: 0)
       gateway.update_columns(last_seen_at: 1.hour.ago)
 
       described_class.new.perform(gateway.uid, valid_stats, received.iso8601)
 
       expect(gateway.reload.last_seen_at).to be_within(1.second).of(received)
+      expect(GatewayTelemetryLog.last.created_at).to eq(received)
     end
 
     it "falls back to now on a malformed receive moment" do
@@ -119,6 +120,93 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
         }.to change(EwsAlert, :count).by(1)
 
         I18n.with_locale(:uk) { expect(EwsAlert.last.message).to include("провалених") }
+      end
+
+      # 🔴 Лічильник прошивки лише росте, тож сума за аптайм тримала критичну тривогу до ребута: кожне закриття
+      # вертало її — з листом — наступним пульсом. Поріг судить те, що додалось МІЖ пульсами.
+      describe "the failure counter is judged by growth, not by its lifetime sum" do
+        let(:degraded) { EwsAlert.where(message_key: "gateway_uplink_degraded") }
+
+        def pulse(uptime_min, coap_fail_count, at: nil, **overrides)
+          stats = valid_stats.merge("uptime_min" => uptime_min, "coap_fail_count" => coap_fail_count,
+                                    **overrides.stringify_keys)
+          described_class.new.perform(gateway.uid, stats, at&.utc&.iso8601)
+        end
+
+        it "does not come back after closing while the counter stands still" do
+          pulse(600, 12)
+          degraded.sole.resolve!
+
+          expect { pulse(660, 12) }.not_to change(EwsAlert, :count)
+        end
+
+        it "raises on growth between two pulses and says how much was added" do
+          pulse(600, 40)
+          degraded.sole.resolve!
+
+          expect { pulse(660, 52) }.to change { degraded.unresolved.count }.by(1)
+          expect(degraded.unresolved.sole.message_params["fail_count"]).to eq(12)
+        end
+
+        it "counts from zero after a reboot" do
+          pulse(600, 5)
+
+          expect { pulse(20, 11) }.to change(degraded, :count).by(1)
+        end
+
+        # Машинне закриття: спростовує той самий лічильник, і наступний інцидент не впирається в старий рядок.
+        it "closes its own alert once a pulse adds no failures, leaving resolved_by NULL" do
+          pulse(600, 12)
+
+          pulse(660, 12)
+
+          expect(degraded.sole).to have_attributes(status: "resolved", resolved_by: nil)
+          expect(degraded.sole.resolution_log.last["key"]).to eq("gateway_uplink_recovered")
+        end
+
+        it "does not close the alert of another Queen of the same cluster" do
+          other = create(:ews_alert, cluster: cluster, tree: nil, alert_type: :comms_fault, severity: :critical,
+                                     message_key: "gateway_uplink_degraded", message_params: { uid: "SNET-Q-0000BEEF" })
+
+          pulse(600, 0)
+
+          expect(other.reload.status).to eq("active")
+        end
+
+        # Ретрай того самого пульсу (Redis упав після коміту) не сміє прочитати себе «попереднім» і закрити
+        # тривогу, яку щойно підняв: приріст рахується за моментом ПРИЙОМУ.
+        it "keeps the alert when Sidekiq retries the very same pulse" do
+          received = 5.minutes.ago
+          pulse(600, 0, at: received - 1.hour)
+          pulse(660, 12, at: received)
+
+          pulse(660, 12, at: received)
+
+          expect(degraded.sole.status).to eq("active")
+        end
+
+        # Беклог: пульси обробляються не за порядком. Старіший аптайм ребутом не є — він просто старіший.
+        it "does not read an older pulse processed late as a reboot" do
+          received = 5.minutes.ago
+          pulse(540, 12, at: received - 2.hours)
+          degraded.sole.resolve!
+
+          pulse(660, 12, at: received)
+          pulse(600, 12, at: received - 1.hour)
+
+          expect(degraded.unresolved).to be_empty
+        end
+
+        # Подія ⊥ стан: приріст видно лише на цьому пульсі, а квола антена повториться й наступним.
+        it "comes first when a weak signal shares the pulse, and the weak signal follows on the next one" do
+          pulse(600, 0)
+
+          pulse(660, 12, cellular_signal_csq: 2)
+          expect(EwsAlert.unresolved.pluck(:message_key)).to eq(%w[gateway_uplink_degraded])
+
+          pulse(720, 12, cellular_signal_csq: 2)
+          expect(EwsAlert.unresolved.pluck(:message_key)).to eq(%w[gateway_weak_signal])
+        end
       end
 
       # [SLASH-1 2026-09-04] Тип виводиться з ключа, і це НЕ косметика: клас атрибуції несе
@@ -230,13 +318,26 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
         }.not_to change(EwsAlert, :count)
       end
 
-      # 🔴 ПОРЯДОК гілок є присудом, і цей приклад — його єдиний сторож.
-      # `coap_fail_count` насичується за аптайм і далі не спадає, тож нижче за
-      # нього reset-гілка не спрацювала б ЖОДНОГО разу на кволому лінку —
-      # тобто перестановка ланцюга не зламала б нічого видимого, лише мовчки
-      # осліпила б новий сигнал.
-      it "збій прошивки перебиває залиплий uplink-лічильник (інакше він ховає причину)" do
-        stats = valid_stats.merge("flags" => 0xC0, "coap_fail_count" => 99) # hardfault + залиплий uplink
+      # Причина ребуту стоїть увесь boot, тож без переходу закрита тривога верталась би кожним пульсом.
+      it "закрита тривога про ребут не вертається наступним пульсом того самого boot" do
+        described_class.new.perform(gateway.uid, valid_stats.merge("uptime_min" => 20, "flags" => 0x80))
+        EwsAlert.last.resolve!
+
+        expect {
+          described_class.new.perform(gateway.uid, valid_stats.merge("uptime_min" => 80, "flags" => 0x80))
+        }.not_to change(EwsAlert, :count)
+
+        # Наступний укус пса — новий boot, тобто нова подія.
+        expect {
+          described_class.new.perform(gateway.uid, valid_stats.merge("uptime_min" => 15, "flags" => 0x80))
+        }.to change(EwsAlert, :count).by(1)
+      end
+
+      # 🔴 ПОРЯДОК гілок є присудом, і цей приклад — його єдиний сторож: провали
+      # флашу правдоподібно породжує сам збій прошивки, тож симптом над причиною
+      # мовчки ховав би її.
+      it "збій прошивки перебиває провали флашу (інакше симптом ховає причину)" do
+        stats = valid_stats.merge("flags" => 0xC0, "coap_fail_count" => 99) # hardfault + провали флашу
 
         described_class.new.perform(gateway.uid, stats)
 

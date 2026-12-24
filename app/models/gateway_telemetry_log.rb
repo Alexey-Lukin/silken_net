@@ -20,9 +20,12 @@ class GatewayTelemetryLog < ApplicationRecord
   # Плакування графіту — ризик ЗАРЯДУ при T < 0 °C (§4а.1), не розряду.
   # Hardware: DS18B20+ поз. 23 + відсічка заряду поз. 24 (гілку не обрано) — HW.16.
   LOW_TEMPERATURE_THRESHOLD = -20   # °C: нижче — ризик відмови LiFePO4 / brownout
-  # [ARCH.54] Стільки провалених flush-розмов у пульсі = LTE/Starlink
-  # деградує системно (лічильник сатурований, скидається power-cycle'ом).
+  # [ARCH.54] Стільки провалених flush-розмов МІЖ ДВОМА ПУЛЬСАМИ = LTE/Starlink деградує системно.
+  # ⛔ Не сума за аптайм: лічильник прошивки лише росте, тож один десятихвилинний простій тримав би його за
+  # порогом до ребута, і кожне закриття тривоги вертало б її — з листом — за годину (`failed_flushes_since`).
   COAP_FAIL_ALERT_THRESHOLD = 10
+  # Стеля лічильника (`g_coap_fail_count`, u8): далі він стоїть, тож «не росте» на ньому не свідчить нічого.
+  COAP_FAIL_COUNTER_MAX = 255
 
   # [ARCH.54] health_flags бітфілд (wire-дім: queen_attest.h QATT_HFLAG_*)
   HFLAG_CCM_ERA      = 0x01
@@ -58,7 +61,6 @@ class GatewayTelemetryLog < ApplicationRecord
   scope :overheated, -> { where("temperature_c > ?", OVERHEAT_THRESHOLD) }
   scope :freezing, -> { where("temperature_c < ?", LOW_TEMPERATURE_THRESHOLD) }
   scope :weak_signal, -> { where("cellular_signal_csq < ? AND cellular_signal_csq != 99", LOW_SIGNAL_THRESHOLD) }
-  scope :uplink_degraded, -> { where("coap_fail_count >= ?", COAP_FAIL_ALERT_THRESHOLD) }
 
   # [PERF.1 (а)] «Останній пульс на КОЖЕН шлюз набору» — і форма тут ІНША, ніж у
   # дзеркального `TelemetryLog.latest_per_tree`, попри дослівно те саме питання.
@@ -136,16 +138,37 @@ class GatewayTelemetryLog < ApplicationRecord
   # Використовується GatewayTelemetryWorker для ініціації EwsAlert.
   # Nil-safe: пульс v2 не несе напруги/температури (nil = «не виміряно»,
   # НЕ «нуль») — кожен критерій перевіряє власне поле незалежно.
+  # ⛔ Лише те, що каже ОДИН рядок. Лічильник провалів і причина ребуту стоять увесь boot, тож
+  # рядок не знає, чи це сталося щойно, — їх судять проти попереднього пульсу (методи нижче).
   def critical_fault?
     (voltage_mv.present? && voltage_mv < LOW_BATTERY_THRESHOLD) ||
       (temperature_c.present? && temperature_c > OVERHEAT_THRESHOLD) ||
       (temperature_c.present? && temperature_c < LOW_TEMPERATURE_THRESHOLD) ||
       (cellular_signal_csq.present? && cellular_signal_csq != 99 &&
-        cellular_signal_csq < LOW_SIGNAL_THRESHOLD) ||
-      coap_fail_count.to_i >= COAP_FAIL_ALERT_THRESHOLD ||
-      # [FW.59] Пес чи HardFault поклали вузол. Причина стала на весь boot, тож
-      # предикат «липкий» до наступного штатного ребута — рівно як сусідній
-      # насичений `coap_fail_count`; дедуп по ТИПУ не дає повторів.
-      reset_fault?
+        cellular_signal_csq < LOW_SIGNAL_THRESHOLD)
+  end
+
+  # Новий boot: аптайм чи лічильник менші за попередні — обидва в межах одного boot лише ростуть.
+  # Без попереднього пульсу база теж нуль: рахуємо від старту.
+  def rebooted_since?(previous)
+    previous.nil? || uptime_min.to_i < previous.uptime_min.to_i ||
+      coap_fail_count.to_i < previous.coap_fail_count.to_i
+  end
+
+  # ⚠️ Стеля: провали, розкидані по одному-два на пульс, порога не дають — дані тоді доїжджають із
+  # запізненням, а тишу, довшу за вікно живості, ловить dead-man switch.
+  def failed_flushes_since(previous)
+    coap_fail_count.to_i - (rebooted_since?(previous) ? 0 : previous.coap_fail_count.to_i)
+  end
+
+  # Канал більше не губить флаші: цей пульс доїхав, а лічильник не зрушив.
+  def uplink_recovered_since?(previous)
+    coap_fail_count.present? && coap_fail_count < COAP_FAIL_COUNTER_MAX && failed_flushes_since(previous).zero?
+  end
+
+  # [FW.59] Пес чи HardFault поклали вузол ПІСЛЯ попереднього пульсу. Сама причина стоїть увесь boot,
+  # тож без переходу закрита людиною тривога верталась би кожним пульсом.
+  def reset_fault_since?(previous)
+    reset_fault? && (rebooted_since?(previous) || reset_cause != previous.reset_cause)
   end
 end

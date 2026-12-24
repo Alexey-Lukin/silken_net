@@ -301,15 +301,40 @@ RSpec.describe GatewayTelemetryLog, type: :model do
       expect(build(:gateway_telemetry_log, health_flags: 0x40).reset_fault?).to be false
       expect(build(:gateway_telemetry_log, health_flags: 0x60).reset_fault?).to be false
     end
+  end
 
-    it "raises critical_fault? on a firmware reset even when every other metric is clean" do
-      log = build(:gateway_telemetry_log, :watchdog_reset,
-                  voltage_mv: 4200, temperature_c: 25.0, cellular_signal_csq: 20,
-                  coap_fail_count: 0)
-      expect(log.critical_fault?).to be true
+  # Лічильник провалів і причина ребуту стоять увесь boot, тож один рядок не знає, чи це сталося щойно.
+  describe "judging a pulse against the previous one" do
+    def pulse(uptime_min, coap_fail_count, **attributes)
+      build(:gateway_telemetry_log, uptime_min: uptime_min, coap_fail_count: coap_fail_count, **attributes)
+    end
 
-      log.health_flags = 0x20 # штатний power-on — тривоги не піднімає
-      expect(log.critical_fault?).to be false
+    it "counts only the failures added since the previous pulse of the same boot" do
+      expect(pulse(660, 12).failed_flushes_since(pulse(600, 12))).to eq(0)
+      expect(pulse(660, 15).failed_flushes_since(pulse(600, 12))).to eq(3)
+    end
+
+    it "counts from zero after a reboot and on the first pulse ever seen" do
+      expect(pulse(20, 11).failed_flushes_since(pulse(600, 200))).to eq(11)
+      expect(pulse(700, 11).failed_flushes_since(pulse(600, 200))).to eq(11) # аптайм уже переріс, лічильник — ні
+      expect(pulse(600, 12).failed_flushes_since(nil)).to eq(12)
+    end
+
+    it "calls the uplink recovered only on a counter that stood still below its ceiling" do
+      expect(pulse(660, 12).uplink_recovered_since?(pulse(600, 12))).to be true
+      expect(pulse(660, 13).uplink_recovered_since?(pulse(600, 12))).to be false
+      # Насичений лічильник стоїть завжди, тож про канал не свідчить.
+      expect(pulse(660, 255).uplink_recovered_since?(pulse(600, 255))).to be false
+      expect(pulse(660, nil).uplink_recovered_since?(pulse(600, nil))).to be false
+    end
+
+    it "sees a firmware reset once — on the pulse after the boot, not on every pulse of it" do
+      after_reset = pulse(20, 0, health_flags: 0x80)
+
+      expect(after_reset.reset_fault_since?(pulse(600, 0, health_flags: 0x80))).to be true   # той самий код, новий boot
+      expect(pulse(700, 0, health_flags: 0x80).reset_fault_since?(pulse(600, 0, health_flags: 0x20))).to be true
+      expect(pulse(80, 0, health_flags: 0x80).reset_fault_since?(after_reset)).to be false
+      expect(pulse(20, 0, health_flags: 0x20).reset_fault_since?(pulse(600, 0))).to be false # штатний power-on
     end
   end
 

@@ -63,12 +63,18 @@ class GatewayTelemetryWorker
       return
     end
 
+    received_at = parse_received_at(received_at_iso) || Time.current
+
     # 2. ТРАНЗАКЦІЙНІСТЬ (The Integrity Loop)
     # [P0 FIX]: Sidekiq job НЕ повинен ставитись в чергу всередині транзакції.
     # EwsAlert.after_create_commit :dispatch_notifications! — enqueue після commit.
     ActiveRecord::Base.transaction do
+      # Рядок датується моментом ПРИЙОМУ, і попередній пульс шукаємо за ним же: ретрай не прочитає
+      # «попереднім» самого себе, а пульс, оброблений не за порядком, не здасться ребутом.
+      previous = gateway.gateway_telemetry_logs.where(created_at: ...received_at).recent.first
       log = gateway.gateway_telemetry_logs.create!(
         gateway_id: gateway.id,
+        created_at: received_at,
         uptime_min: stats[:uptime_min],
         cifo_fill: stats[:cifo_fill],
         lora_rx_drops: stats[:lora_rx_drops],
@@ -79,10 +85,10 @@ class GatewayTelemetryWorker
 
       # mark_seen! без voltage: пульс v2 напруги не несе (нема ADC);
       # latest_voltage_mv лишається nil до залізного тракту — чесність.
-      gateway.mark_seen!(new_ip: stats[:ip_address], at: parse_received_at(received_at_iso))
+      gateway.mark_seen!(new_ip: stats[:ip_address], at: received_at)
 
       # 3. АНАЛІЗ (The Diagnostic Lens)
-      check_system_health(gateway, log)
+      check_system_health(gateway, log, previous)
     end
 
     Rails.logger.info "👑 [Gateway] #{gateway.uid} Pulse: up=#{stats[:uptime_min]}min, " \
@@ -96,12 +102,12 @@ class GatewayTelemetryWorker
 
   private
 
-  def check_system_health(gateway, log)
-    # Використовуємо метод моделі для визначення деградації заліза
-    return unless log.critical_fault?
+  def check_system_health(gateway, log, previous)
+    close_recovered_uplink(gateway, log, previous)
 
     # Формуємо вердикт для патрульного
-    message_key, message_params = health_message_key(gateway, log)
+    message_key, message_params = health_message_key(gateway, log, previous)
+    return if message_key.nil?
 
     # Анти-спам: активний cluster-level system_fault вже кличе патрульного —
     # кожен наступний пульс не повинен плодити дублікати (log-створення
@@ -132,32 +138,46 @@ class GatewayTelemetryWorker
     # Notification відбувається через EwsAlert.after_create_commit :dispatch_notifications!
   end
 
+  # Машинне закриття — біля писача: тривогу про канал спростовує той самий лічильник, що її підняв. Без цього
+  # закритий інцидент стояв би критичним до рук людини й ковтав би наступний. `resolve!` без `user:` — gap-E.
+  def close_recovered_uplink(gateway, log, previous)
+    return unless log.uplink_recovered_since?(previous)
+
+    standing_alerts(gateway, "gateway_uplink_degraded").find_each do |alert|
+      alert.resolve!(key: "gateway_uplink_recovered",
+                     params: { uid: gateway.uid, seen_at: log.created_at.utc.iso8601 })
+    end
+  end
+
+  # Відкриті тривоги саме цієї Королеви з саме цієї причини.
+  def standing_alerts(gateway, message_key)
+    EwsAlert.unresolved.where(cluster_id: gateway.cluster_id, message_key: message_key)
+            .where("message_params ->> 'uid' = ?", gateway.uid)
+  end
+
   # Повертає пару [ключ, параметри] замість готового рядка: гілка обирає, ЩО
   # сталося, а не якими словами це сказати (дім фраз — `alerts.messages.*`).
   #
   # 🔴 Ланцюг ОДНОВЕРДИКТНИЙ за побудовою (так було завжди — перша гілка, що
   # збіглась, глушить решту), тож ПОРЯДОК тут є присудом, а не смаком.
-  # [FW.59] стоїть ПЕРШИМ, і підстава вимірювана: `coap_fail_count` — насичений
-  # лічильник за аптайм, який на кволому лінку доходить до 10 і далі не спадає
-  # ніколи, тож нижче за нього нова гілка не спрацювала б ЖОДНОГО разу.
-  # ⊕ Друга половина підстави: збій прошивки правдоподібно ПОРОДЖУЄ провали
-  # флешу, тож ставити симптом над причиною = та сама інверсія, за яку ми вже
-  # платили. ⚠️ Ціна вголос: доки причина ребута тримається (а вона стала на
-  # весь boot), живий сигнал кволої антени цього шлюзу окремим алертом не
-  # приїде — його видно в самому рядку пульсу (`cellular_signal_csq`).
-  def health_message_key(gateway, log)
-    if log.reset_fault?
+  # [FW.59] стоїть ПЕРШИМ: збій прошивки правдоподібно ПОРОДЖУЄ провали флешу, тож
+  # ставити симптом над причиною = та сама інверсія, за яку ми вже платили.
+  # 🔴 Далі — ПОДІЇ перед СТАНАМИ: ребут і провали флашу видно лише на пульсі одразу після
+  # них, а квола антена чи перегрів повторяться й наступним. Навпаки — подія, що збіглась зі
+  # стоячим станом, зникала б назавжди. `nil` — пульс здоровий.
+  def health_message_key(gateway, log, previous = nil)
+    if log.reset_fault_since?(previous)
       [ "gateway_reset_fault", { uid: gateway.uid, cause: log.reset_cause } ]
+    elsif (failed = log.failed_flushes_since(previous)) >= GatewayTelemetryLog::COAP_FAIL_ALERT_THRESHOLD
+      [ "gateway_uplink_degraded", { uid: gateway.uid, fail_count: failed } ]
     elsif log.cellular_signal_csq.present? &&
        log.cellular_signal_csq < GatewayTelemetryLog::LOW_SIGNAL_THRESHOLD
       [ "gateway_weak_signal", { uid: gateway.uid, csq: log.cellular_signal_csq } ]
-    elsif log.coap_fail_count.to_i >= GatewayTelemetryLog::COAP_FAIL_ALERT_THRESHOLD
-      [ "gateway_uplink_degraded", { uid: gateway.uid, fail_count: log.coap_fail_count } ]
     elsif log.temperature_c.present? && log.temperature_c > GatewayTelemetryLog::OVERHEAT_THRESHOLD
       [ "gateway_overheat", { uid: gateway.uid, temperature_c: log.temperature_c } ]
     elsif log.temperature_c.present? && log.temperature_c < GatewayTelemetryLog::LOW_TEMPERATURE_THRESHOLD
       [ "gateway_freezing", { uid: gateway.uid, temperature_c: log.temperature_c } ]
-    else
+    elsif log.critical_fault?
       [ "gateway_hardware_fault", { uid: gateway.uid } ]
     end
   end

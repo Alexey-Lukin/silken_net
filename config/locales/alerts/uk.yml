@@ -35,7 +35,7 @@ uk:
       gateway_hardware_fault: "🛠️ Апаратний збій Королеви %{uid}. Потрібен огляд."
       gateway_overheat: "🔥 ПЕРЕГРІВ: Королева %{uid} (%{temperature_c}°C). Ризик деградації SIM7070G."
       gateway_reset_fault: "⚙️ ЗБІЙ ПРОШИВКИ ШЛЮЗУ: Королева %{uid} перезавантажилась через %{cause} — завис або впав наш код. Потрібен re-flash/OTA; вина НЕ операторська."
-      gateway_uplink_degraded: "📵 UPLINK: Королева %{uid} накопичила %{fail_count} провалених flush-розмов — LTE/Starlink деградує, телеметрія тримається на retry."
+      gateway_uplink_degraded: "📵 UPLINK: Королева %{uid} — %{fail_count} провалених flush-розмов після попереднього пульсу. LTE/Starlink деградує, телеметрія тримається на retry."
       gateway_weak_signal: "📡 ЗВ’ЯЗОК: Слабкий сигнал на %{uid} (CSQ: %{csq}). Ризик втрати батчів."
       hardware_decay: 'Hardware Decay: Вузол %{did} вимагає заміни.'
       hydrological_stress: "💧 ПОСУХА: Гідрологічний стрес."
@@ -53,6 +53,7 @@ uk:
       tree_silent: "🌳 Вузол %{did} мовчить ~%{silent_for_h} год (останній ефір %{last_seen_at}, поріг %{threshold_h} год). Мовчазне здоров’я і смерть/крадіжка нерозрізнимі до heartbeat — виїхати слухати."
     resolutions:
       gateway_returned: Королева %{uid} повернулась в ефір (%{seen_at}).
+      gateway_uplink_recovered: Канал Королеви %{uid} більше не губить флаші (пульс %{seen_at}).
       maintenance_restored: 'Відновлено обслуговуванням (запис #%{record_id}).'
       non_fire_peril: FIRMS fire-супутник не верифікує не-пожежний перил — Field Audit (Кат-C); реального drought-оракула ще немає.
       obscured_critical_fire: Критичний fire-алерт затемнений (хмара/кронопокрив) — негайний Field Audit замість 48h orbital retry (life-safety).

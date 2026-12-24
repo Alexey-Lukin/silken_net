@@ -34,7 +34,8 @@ module Hil
   #   :healthy         — nominal CSQ / clean counters
   #   :weak_signal     — CSQ < LOW_SIGNAL_THRESHOLD (5) → EwsAlert
   #   :no_signal       — CSQ not read (0xFF wire → nil; no alert by spec)
-  #   :uplink_degraded — coap_fail_count ≥ COAP_FAIL_ALERT_THRESHOLD → EwsAlert
+  #   :uplink_degraded — coap_fail_count grew by ≥ COAP_FAIL_ALERT_THRESHOLD since the previous
+  #                      pulse → EwsAlert; a second identical pulse closes it (no growth)
   #   :cifo_filling    — increasing cifo_fill, otherwise healthy
   #
   # Deliberately an INDEPENDENT (fourth) implementation of the envelope:
@@ -52,7 +53,7 @@ module Hil
     DEFAULT_COAP_TIMEOUT = 2
 
     # Scenario presets — values picked to flip the corresponding
-    # GatewayTelemetryLog#critical_fault? branch (v2 pulse fields).
+    # GatewayTelemetryWorker#health_message_key branch (v2 pulse fields).
     SCENARIOS = {
       healthy:         { cellular_signal_csq: 22,  lora_rx_drops: 0,  coap_fail_count: 0 },
       weak_signal:     { cellular_signal_csq: 3,   lora_rx_drops: 0,  coap_fail_count: 0 },

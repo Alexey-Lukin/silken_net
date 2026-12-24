@@ -35,7 +35,7 @@ en:
       gateway_hardware_fault: "🛠️ Hardware fault on Queen %{uid}. Inspection required."
       gateway_overheat: "🔥 OVERHEAT: Queen %{uid} (%{temperature_c}°C). Risk of SIM7070G degradation."
       gateway_reset_fault: "⚙️ GATEWAY FIRMWARE FAULT: Queen %{uid} rebooted via %{cause} — our own code hung or crashed. Re-flash/OTA required; NOT the operator's fault."
-      gateway_uplink_degraded: "📵 UPLINK: Queen %{uid} accumulated %{fail_count} failed flush conversations — LTE/Starlink is degrading, telemetry is holding on retry."
+      gateway_uplink_degraded: "📵 UPLINK: Queen %{uid} — %{fail_count} failed flush conversations since the previous pulse. LTE/Starlink is degrading, telemetry is holding on retry."
       gateway_weak_signal: "📡 LINK: Weak signal on %{uid} (CSQ: %{csq}). Risk of batch loss."
       hardware_decay: 'Hardware Decay: node %{did} requires replacement.'
       hydrological_stress: "💧 DROUGHT: Hydrological stress."
@@ -53,6 +53,7 @@ en:
       tree_silent: "🌳 Node %{did} has been silent for ~%{silent_for_h} h (last transmission %{last_seen_at}, threshold %{threshold_h} h). Silent health and death/theft are indistinguishable until a heartbeat — go and listen."
     resolutions:
       gateway_returned: Queen %{uid} is back on the air (%{seen_at}).
+      gateway_uplink_recovered: The uplink of Queen %{uid} no longer loses flushes (pulse at %{seen_at}).
       maintenance_restored: 'Restored by maintenance (record #%{record_id}).'
       non_fire_peril: The FIRMS fire satellite does not adjudicate a non-fire peril — Field Audit (Cat-C); no real drought oracle exists yet.
       obscured_critical_fire: Critical fire alert obscured (cloud/canopy) — immediate Field Audit instead of the 48h orbital retry (life-safety).
