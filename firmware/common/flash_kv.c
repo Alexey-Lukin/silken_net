@@ -22,6 +22,9 @@
  *   I4. Одне хибне читання — не вирок, хоч би що ним прочиталось: kv_read
  *       читає двічі, а розійшлось — судить третє. Нуль замість справного dw
  *       дає, зокрема, запізнілий NMI чужого порваного (flash_eccd.h).
+ * Стеля: мертвий dw ЗАГОЛОВКА (0 чи 1) спиняє ущільнення на свою сторінку —
+ * журнал заповнюється й замовкає, підтверджене ціле, а кожна спроба коштує двох
+ * стирань. Так само — пара мертвих dw поспіль у тілі; поодинокий записи оминають.
  */
 #include <string.h>
 
@@ -117,6 +120,18 @@ static int kv_program(const FlashKv *kv, uint8_t page, uint16_t dw_idx, uint64_t
     return kv_read(kv, page, dw_idx) == dw;
 }
 
+/* Дописати елемент. Курсор рухається й на відмові (як logj_put журналу логера): dw міг лишитись недописаним, а
+ * вдруге на WL його не програмують — PROGERR, і кожен наступний запис падав би в те саме місце. Одна повторна
+ * спроба — у наступному слоті. */
+static int kv_append(const FlashKv *kv, uint8_t page, uint16_t *idx, uint8_t key, uint32_t value)
+{
+    const uint64_t rec = kv_pack_rec(key, value);
+    for (uint8_t attempt = 0; attempt < 2u && *idx < kv->page_dws; attempt++) {
+        if (kv_program(kv, page, (*idx)++, rec)) return 1;
+    }
+    return 0;
+}
+
 /* Стан сторінки: 0 = не авторитетна, 1 = повна валідна (SKV1+FINI). */
 static int kv_page_valid(const FlashKv *kv, uint8_t page, uint16_t *seq)
 {
@@ -202,14 +217,7 @@ int FlashKv_Put32(FlashKv *kv, uint8_t key, uint32_t val)
 {
     if (!kv) return 0;
     if (key < FLASH_KV_KEY_MIN || key > FLASH_KV_KEY_MAX) return 0;
-    /* Курсор рухається й на відмові (як logj_put журналу): dw міг лишитись недописаним, а вдруге на WL
-     * його не програмують — PROGERR, і кожен наступний запис падав би в те саме місце до скиду. Одна
-     * повторна спроба — у наступному слоті; повна сторінка — 0, спершу Compact. */
-    const uint64_t rec = kv_pack_rec(key, val);
-    for (uint8_t attempt = 0; attempt < 2u && kv->write_idx < kv->page_dws; attempt++) {
-        if (kv_program(kv, kv->active, kv->write_idx++, rec)) return 1;
-    }
-    return 0;
+    return kv_append(kv, kv->active, &kv->write_idx, key, val);   /* повна сторінка — 0, спершу Compact */
 }
 
 uint16_t FlashKv_FreeSlots(const FlashKv *kv)
@@ -243,7 +251,7 @@ static int kv_build_page(const FlashKv *kv, uint8_t dst, uint16_t new_seq, uint1
         if (!kv_unpack_rec(kv_read(kv, kv->active, (uint16_t)(i - 1u)), &k, &v)) continue;
         if (seen[k >> 3] & (uint8_t)(1u << (k & 7u))) continue;
         seen[k >> 3] |= (uint8_t)(1u << (k & 7u));
-        if (!kv_program(kv, dst, (*dst_idx)++, kv_pack_rec(k, v))) return 0;
+        if (!kv_append(kv, dst, dst_idx, k, v)) return 0;
     }
     /* I2: FINI останнім — лише тепер нова сторінка авторитетна. */
     return kv_program(kv, dst, 1, kv_pack_hdr(KV_FINI_MAGIC, new_seq));
@@ -256,9 +264,10 @@ int FlashKv_Compact(FlashKv *kv)
     const uint16_t new_seq = (uint16_t)(kv->seq + 1u);
     uint16_t       dst_idx = KV_HDR_DWS;
 
-    /* Дві спроби: відмова посеред побудови лишає на dst недописане, і без стирання туди вже не написати. */
-    for (uint8_t attempt = 0; attempt < 2u; attempt++) {
-        if (!kv_page_blank(kv, dst)) (void)kv->ops->erase_page(kv->io, dst);
+    /* Перша спроба — без стирання: ціль зазвичай уже чиста. Далі — завжди зі стиранням: недописане вдруге не
+     * програмують, а dw, який лише читається стертим (слід обірваного стирання), рятує тільки воно. */
+    for (uint8_t attempt = 0; attempt < 3u; attempt++) {
+        if (attempt) (void)kv->ops->erase_page(kv->io, dst);
         if (!kv_page_blank(kv, dst) || !kv_build_page(kv, dst, new_seq, &dst_idx)) continue;
         /* I3: RAM — на нову сторінку ДО стирання старої: інакше, відмов воно, записи йшли б туди, куди Mount
          * уже не дивиться. */
@@ -268,6 +277,5 @@ int FlashKv_Compact(FlashKv *kv)
         (void)kv->ops->erase_page(kv->io, old);
         return 1;
     }
-    (void)kv->ops->erase_page(kv->io, dst);   /* недобудова з FINI, що ліг попри «відмову», стала б головою на старті */
     return 0;
 }

@@ -5,7 +5,7 @@
  * test_flash_kv.c тримає сценарії з іменами, стенд обривів — випадкову бурю; тут повний перебір. Сторінка мала й
  * ущільнюється що кілька записів, тож біди можна перебрати всі: обрив будь-якої операції (програмування лишає
  * один із пʼяти слідів, стирання — будь-яку підмножину dw), другий обрив на відновленні, хибне читання, операція,
- * що лягла попри «ні».
+ * що лягла попри «ні», мертва комірка.
  *
  * Оракул. Підтверджене — те, про що Put32 сказав 1. Після будь-якої біди Mount вдається, а Get32 віддає
  * підтверджене або новіше, яке встигли спробувати; старішого — ніколи.
@@ -258,6 +258,35 @@ static void test_a_landed_write_is_not_a_refusal(void)
     }
 }
 
+/* Мертва комірка тіла не коштує нічого. Мертвий заголовок спиняє ущільнення на свою сторінку — стеля шапки
+ * flash_kv.c: журнал замовкає, а підтверджене ціле. */
+static void test_a_dead_cell_stops_nothing_but_a_header(void)
+{
+    for (int c = 2; c < 2 * DWS; c++) {
+        factory();
+        flash[c].trace = DEAD;
+        life(NONE, 4 * PUTS);
+        life(NONE, 0);
+        if (broken || (c % DWS >= 2 && compact_no)) printf(" комірка %d: %s, відмов запису %d, ущільнення %d", c, broken ? broken : "ціле", put_no, compact_no);
+        ASSERT_TRUE(!broken);
+        if (c % DWS >= 2) ASSERT_TRUE(put_no == 0 && compact_no == 0);
+        else              ASSERT_TRUE(compact_no > 0);
+    }
+}
+
+/* Після обриву стирання dw може читатись стертим, а запису не брати: ущільнення стирає сторінку вдруге й не
+ * відкладається. */
+static void test_compaction_after_a_cut_succeeds_at_once(void)
+{
+    const Plan p = plan_of(NONE, PUTS, -1);
+    for (int n = 0; n < p.ops; n++)
+        for (int h = 0; h < (p.erase[n] ? (int)MASKS : (int)HOWS); h++) {
+            ASSERT_TRUE(survives(cut_at(NONE, n, h), PUTS, NONE, FEW));
+            if (compact_no) printf(" обрив %d/%x: відмов ущільнення %d", n, h, compact_no);
+            ASSERT_TRUE(compact_no == 0);
+        }
+}
+
 int main(void)
 {
     printf("\n[ARCH.28] Flash-KV — модель сторінки: кожна біда на кожній операції\n");
@@ -265,6 +294,8 @@ int main(void)
     RUN(test_a_second_cut_during_recovery);
     RUN(test_one_misread_anywhere);
     RUN(test_a_landed_write_is_not_a_refusal);
+    RUN(test_a_dead_cell_stops_nothing_but_a_header);
+    RUN(test_compaction_after_a_cut_succeeds_at_once);
     printf("\n  %d passed, %d failed\n\n", tests_passed, tests_failed);
     return tests_failed ? 1 : 0;
 }
