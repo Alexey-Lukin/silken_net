@@ -333,6 +333,28 @@ RSpec.describe Mrv::LineageReportService do
     end
   end
 
+  # Не той номер організації, переплутаний період, якір ще не підтверджено — усе це порожній файл, а код виходу 0
+  # читався б як доведене свідчення.
+  it "бандл без жодного вікна — відмова, бо доводити нема чого" do
+    create(:telemetry_log, tree: tree, created_at: 2.hours.ago)
+    anchor = anchor_confirmed!(status: :failed)
+    unsealed = bundle
+    anchor.update!(status: :confirmed)
+
+    [ unsealed, bundle(create(:organization)), bundle.tap { |b| b["anchors"][0]["windows"] = [] } ].each do |empty|
+      expect(run_lineage_verifier(empty)).to match([ false, a_string_including("жодного вікна") ])
+    end
+  end
+
+  # Вікно, чиє листя зніс ретеншн, — розбіжність, тобто лічба (ARCH.70), але мовчати про неї верифікатор не сміє.
+  it "вікно без листя проходить, і верифікатор каже, що до якоря не доведено нічого" do
+    log = create(:telemetry_log, tree: tree, created_at: 2.hours.ago)
+    anchor_confirmed!
+    log.delete
+
+    expect(run_lineage_verifier(bundle)).to match([ true, a_string_including("subroot_diverged=1", "ЖОДНЕ вікно не збіглося") ])
+  end
+
   # Битої дати верифікатор не читає — і каже це, а не падає трасою.
   it "якір без дати чи з битою датою — відмова з причиною, а не виняток" do
     create(:telemetry_log, tree: tree, created_at: 2.hours.ago)

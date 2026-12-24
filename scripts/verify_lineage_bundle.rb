@@ -56,7 +56,8 @@
 # НЕЗАЛЕЖНИМ джерелом (канон проєкту / офіційний сайт), не з цим файлом.
 #
 # Usage: ruby scripts/verify_lineage_bundle.rb bundle.json
-# Exit: 0 = всі перевірки пройшли; 1 = будь-яка відмова, крім розбіжності субкореня вікна (вона лічиться).
+# Exit: 0 = всі перевірки пройшли; 1 = будь-яка відмова, крім розбіжності субкореня вікна (вона лічиться);
+# бандл без жодного вікна — теж відмова.
 #
 
 require "json"
@@ -202,6 +203,11 @@ bundle.fetch("anchors").each do |anchor|
   end
 rescue ArgumentError, TypeError => e
   failures << "якір ##{anchor['id']}: #{e.message}"
+end
+# Розбіжне вікно — лічба (ARCH.70), а жодного вікна — це файл, у якому доводити нема чого: ✓ над ним
+# читалось би як свідчення.
+if bundle["anchors"].all? { |a| a["windows"].empty? }
+  failures << "у бандлі немає жодного вікна: не та організація чи період, або якоря ще не підтверджено"
 end
 
 # 7. Конверти QATT: секція несе рівно ті, на які посилається v2-листя
@@ -353,7 +359,7 @@ if v2_payloads.any?
   end
 end
 
-if anchored_windows.zero? && total_leaves.positive?
+if anchored_windows.zero?
   puts "   ⚠️  ЖОДНЕ вікно не збіглося з якорем — ланцюг листя до on-chain кореня НЕ доведено."
 end
 
