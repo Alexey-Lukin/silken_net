@@ -116,6 +116,10 @@ end
 
 # ---------------------------------------------------------------------------
 # 2. SAFELIST — never throttle/ban trusted traffic
+#
+# ⚠️ `request.ip` is the visitor only while kamal-proxy forwards X-Forwarded-For
+# (`proxy.forward_headers` in config/deploy.yml); without it every visitor carries
+# the anchor's private IP, and the second rule below exempts the whole internet.
 # ---------------------------------------------------------------------------
 Rack::Attack.safelist("allow-localhost") do |request|
   ip = request.ip

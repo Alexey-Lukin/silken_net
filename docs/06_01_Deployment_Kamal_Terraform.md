@@ -800,6 +800,13 @@ Kamal 2.12 бере обидві половини як **імена kamal-сек
       `X-Forwarded-Proto: https`, Rails з `assume_ssl` це поважає.
 - [ ] **`DISABLE_SSL` не встановлений** у деплой-конфізі (інакше Rails сам не форсуватиме HTTPS —
       false sense of security).
+- [x] **Адреса відвідувача доходить до застосунку — `proxy.forward_headers: true` у базовому маніфесті**
+      (2026-12-24; canopy успадковує). Без нього kamal-proxy, термінуючи TLS, відкидає `X-Forwarded-For`
+      від Cloudflare, і кожен запит приходить із приватної адреси анкера: Rack::Attack її пропускає,
+      `/metrics` пускає, а ліміт входу стає спільним на всіх. Виміряно крізь kamal-proxy v0.10.5.
+      ⚠️ Заголовок чесний лише за Cloudflare: `allow-web` (§Firewall) пускає `0.0.0.0/0`, тож прямий запит
+      на анкер пише його сам і знову обходить ліміти — звуження до діапазонів Cloudflare чекає ⚖️, бо
+      на цей прямий шлях спирається TLS-fallback вище.
 
 **Verification commands (виконати після deploy):**
 
@@ -826,6 +833,10 @@ curl -sI https://silkennet.app/ | grep -i "cf-ray\|server"
 # 5. Origin server вже НЕ доступний напряму по HTTP (security perimeter)
 # Знайти origin: dig +short silkennet.app, потім перевірити що direct hit blocked WAF/IP rules
 # або повертає Cloudflare 403
+# ⚠️ Поки `allow-web` = 0.0.0.0/0, прямий запит ПРОЙДЕ — це відомий стан, а не збій перевірки.
+# Заразом — що застосунок бачить відвідувача, а не анкер (`proxy.forward_headers`):
+curl -s -o /dev/null -w '%{http_code}\n' https://silkennet.app/metrics
+# Очікуємо: 403; 200 = кожен запит іде з приватної адреси, і обмежувачі не діють
 
 # 6. WebSocket / Turbo Stream підключення (важливо для Hotwire)
 # Браузер DevTools → Network → WS → ws://… → має бути wss://
@@ -1433,6 +1444,7 @@ gcloud compute ssh silken-net-app --tunnel-through-iap --zone europe-west1-d --p
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://canopy.silkennet.app/up       # 200
 curl -s -o /dev/null -w '%{http_code}\n' https://canopy.silkennet.app/ready    # 200
+curl -s -o /dev/null -w '%{http_code}\n' https://canopy.silkennet.app/metrics  # 403 — застосунок бачить адресу відвідувача (§TLS); 200 — обмежувачі не діють
 gcloud compute ssh silken-net-app --tunnel-through-iap --zone europe-west1-d --project silkennet \
   --command 'C=$(sudo docker ps --format "{{.Names}}" | grep web-canopy | head -1); sudo docker ps --filter status=running --format "{{.Names}}" | grep -c job-canopy; sudo docker inspect -f "{{.RestartCount}}" "$C"; sudo docker exec -i "$C" bin/rails runner "m = Time.current.utc.strftime(%(y%Ym%m)); puts %(Session: #{Session.count} · TelemetryLog: #{TelemetryLog.count}); %w[telemetry_logs gateway_telemetry_logs].each { |t| puts [t, ActiveRecord::Base.connection.select_value(%(SELECT count(*) FROM #{t}_default)), ActiveRecord::Base.connection.table_exists?(%(#{t}_#{m}))].join(%( · )) }"'
 # очікувано: 1 (job-роль працює) · 0 (цей web-контейнер не перезапускався) · Session і TelemetryLog — не нулі (сесії сід пише ОСТАННІМИ — це свідок його кінця) · два рядки «<таблиця> · 0 · true» (`blockchain_transactions` знято зрізом W1)

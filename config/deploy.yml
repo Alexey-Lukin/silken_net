@@ -132,6 +132,18 @@ proxy:
   #    Let's Encrypt identity) — it is the host kamal-proxy routes on. The cert identity comes
   #    from the Origin CA blob above, which is why one wildcard cert serves both slots.
   host: silkennet.app
+  # 🔴 [INF.4] THE VISITOR'S ADDRESS REACHES RAILS ONLY BECAUSE OF THIS LINE. Once kamal-proxy
+  #    terminates TLS it drops the incoming X-Forwarded-For (`--forward-headers` defaults to `!tls`),
+  #    and the anchor's HAProxy is `mode tcp` — so without it every request comes from the anchor's
+  #    private IP. Private is exactly what Rack::Attack safelists and `/metrics` admits: no throttle,
+  #    ban or metrics gate stops anybody, while the /login `rate_limit` becomes one bucket for the
+  #    whole platform. Measured 2026-12-24 through the pinned proxy; canopy inherits it by deep_merge.
+  #    Pinned by `spec/deploy/kamal_config_validity_spec.rb`.
+  # ⚠️ The header is as honest as the path: Cloudflare appends the real visitor, but a request sent
+  #    straight to the anchor writes its own, and `allow_web` (terraform/vpc.tf) still admits
+  #    0.0.0.0/0. Narrowing it to Cloudflare is the founder's call — the ratified TLS-fallback
+  #    (06_01 §TLS) rides on that direct path.
+  forward_headers: true
   # ⏸️ INF.10 — readiness-gated cutover, DELIBERATELY still commented. kamal-proxy's default
   #    healthcheck is `/up` (liveness), which is what bring-up needs; `/ready`
   #    (ReadinessController: DB SELECT 1 + Redis PING) holds the cutover until deps are up.

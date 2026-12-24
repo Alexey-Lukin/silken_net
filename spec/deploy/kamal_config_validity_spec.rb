@@ -104,6 +104,19 @@ RSpec.describe "config/deploy.yml is accepted by Kamal itself" do # rubocop:disa
     end
   end
 
+  # 🔴 [INF.4] A TLS-terminating kamal-proxy DROPS the incoming X-Forwarded-For unless told otherwise
+  # (`--forward-headers` defaults to `!tls`), and the anchor's HAProxy is `mode tcp` — so the app saw the
+  # anchor's private address for EVERY visitor. Measured 2026-12-24 through the pinned proxy (v0.10.5) with
+  # Thruster and this app behind it: a public `/metrics` answered 200, fail2ban never fired (the private
+  # safelist wins first), and five wrong logins from one visitor gave the next one a 429.
+  describe "the visitor's address reaches the app [INF.4]" do
+    KAMAL_DESTINATIONS.each do |slot, destination|
+      it "makes the TLS-terminating proxy forward X-Forwarded-For on #{slot}" do
+        expect(config_for(destination).role("web").proxy.deploy_options).to include("forward-headers": true)
+      end
+    end
+  end
+
   # [OPS.37 review 2026-09-02] `-c N` on the job `cmd:` and `DB_POOL` in its env are ONE
   # decision — the pool must exceed Sidekiq concurrency (06_05) — and it lived in a comment:
   # drop canopy's `cmd:` override and deep_merge inherits the base command, i.e. concurrency
