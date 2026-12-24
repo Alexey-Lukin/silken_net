@@ -65,11 +65,13 @@ module Ethereum
     # [INF.22] Default value — fallback if SystemParameter not seeded yet.
     DEFAULT_MIN_ANCHOR_BALANCE_ETH = 0.01
 
-    # One-Home порога газу гаманця якоря: гард перед відправкою нижче і
-    # `EthereumAnchorSamplerWorker` читають одне число, а не кожен свій дефолт.
+    # One-Home порога газу гаманця якоря: гард перед відправкою нижче, `EthereumAnchorSamplerWorker` і
+    # зонд `treasury:balances` читають одне число, а не кожен свій дефолт.
+    # Рядок, який консольний `set` створив без `value_type`, приходить текстом, і модель його не судить. ⛔ Не `.to_f`:
+    # нуль замість нечитабельного порога закрив би тривогу про газ як «відновлено» і зняв гард перед відправкою.
     def self.min_balance_wei
-      min_eth = (SystemParameter.current(:oracle_min_balance_eth, default: DEFAULT_MIN_ANCHOR_BALANCE_ETH) || DEFAULT_MIN_ANCHOR_BALANCE_ETH).to_f
-      (min_eth * (10**18)).to_i
+      raw = SystemParameter.current(:oracle_min_balance_eth, default: DEFAULT_MIN_ANCHOR_BALANCE_ETH)
+      ((Float(raw, exception: false) || DEFAULT_MIN_ANCHOR_BALANCE_ETH) * (10**18)).to_i
     end
 
     # [ARCH.66 companion] Node-помилки, що доводять: tx під нашим nonce уже досяг мережі (mined

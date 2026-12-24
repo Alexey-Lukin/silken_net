@@ -30,8 +30,7 @@ class EthereumAnchorSamplerWorker
   WALLET = {
     network: "ethereum", signer: "anchor",
     env_rpc_key: "ALCHEMY_ETHEREUM_RPC_URL", role: :anchor,
-    min_balance: Ethereum::StateAnchorService::DEFAULT_MIN_ANCHOR_BALANCE_ETH,
-    currency: "ETH", decimals: 18, param_key: "oracle_min_balance_eth"
+    currency: "ETH", decimals: 18
   }.freeze
   GAS_LABELS = WALLET.slice(:network, :signer).freeze
   RPC_TIMEOUT = 10

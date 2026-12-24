@@ -40,7 +40,7 @@ class SystemParameter < ApplicationRecord
   validates :category, presence: true, inclusion: { in: CATEGORIES }
   validates :source, presence: true, inclusion: { in: SOURCES }
 
-  validate :value_within_bounds, if: -> { min_value.present? || max_value.present? }
+  validate :value_within_bounds
 
   after_commit :invalidate_cache
 
@@ -55,7 +55,7 @@ class SystemParameter < ApplicationRecord
   #
   #   SystemParameter.current(:tree_silence_threshold_hours, default: 24)
   #
-  # Returns the typed value or the default if the key is not found.
+  # Returns the typed value, or the default if the key is not found or its numeric value is unreadable.
   # Cache TTL: 24 hours (invalidated on update via after_commit).
   #
   # NB: `Rails.cache.fetch(cache_key) { … }` (single round-trip) замість
@@ -70,8 +70,8 @@ class SystemParameter < ApplicationRecord
     cache_key = cache_key_for(key)
 
     cached = Rails.cache.fetch(cache_key, expires_in: CACHE_TTL) do
-      record = find_by(key: key)
-      record ? record.typed_value : MISS_SENTINEL
+      typed = find_by(key: key)&.typed_value
+      typed.nil? ? MISS_SENTINEL : typed
     end
 
     cached == MISS_SENTINEL ? default : cached
@@ -99,12 +99,12 @@ class SystemParameter < ApplicationRecord
     record
   end
 
-  # Returns the value coerced to the declared value_type.
+  # Returns the value coerced to the declared value_type; nil — a numeric value that is not a number.
   def typed_value
     case value_type
-    when "integer" then value.to_i
-    when "float" then value.to_f
-    when "decimal" then BigDecimal(value)
+    when "integer" then number&.to_i
+    when "float" then number&.to_f
+    when "decimal" then number
     when "boolean" then ActiveModel::Type::Boolean.new.cast(value)
     when "json" then JSON.parse(value)
     else value
@@ -124,22 +124,23 @@ class SystemParameter < ApplicationRecord
     )
   end
 
-  def value_within_bounds
-    # `return` усередині `begin…end` у контексті ПРИСВОЄННЯ читається так, ніби
-    # він віддає значення змінній, — насправді він виходить із методу. Розводимо
-    # два наміри явно: rescue дає `nil`, вихід стоїть окремим рядком.
-    numeric = begin
-      BigDecimal(value)
-    rescue ArgumentError, TypeError
-      nil
-    end
-    return if numeric.nil?
+  # Одна читанка на межі й на читача: `to_f` бачив у «0,05» нуль, а межі — «не число» і мовчки пропускали.
+  def number
+    parsed = BigDecimal(value, exception: false)
+    parsed if parsed&.finite?
+  end
 
-    if min_value.present? && numeric < min_value
+  def value_within_bounds
+    if number.nil?
+      errors.add(:value, "must be a number (decimal point, no spaces)") if value_type.in?(%w[integer float decimal])
+      return
+    end
+
+    if min_value.present? && number < min_value
       errors.add(:value, "must be >= #{min_value}")
     end
 
-    if max_value.present? && numeric > max_value
+    if max_value.present? && number > max_value
       errors.add(:value, "must be <= #{max_value}")
     end
   end

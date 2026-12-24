@@ -1360,7 +1360,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `updated_by_id` | bigint | FK → User (хто оновив) |
 
 **Публічний API:**
-- `SystemParameter.current(:tree_silence_threshold_hours, default: 24)` — кешований lookup (TTL 24h), повертає typed value або default. 🔴 Міняти значення — ЛИШЕ через модель (`update!`): кеш гасить `after_commit :invalidate_cache`, а raw-SQL лишає кешоване значення — і кешований ПРОМАХ (`MISS_SENTINEL`) — до 24 год (урок фліпу kill-switch INS.1, §🗄️ [`00_07`](00_07_Action_Plan_Tracker))
+- `SystemParameter.current(:tree_silence_threshold_hours, default: 24)` — кешований lookup (TTL 24h), повертає typed value або default (default — і тоді, коли значення числового типу не читається як число). 🔴 Міняти значення — ЛИШЕ через модель (`update!`): кеш гасить `after_commit :invalidate_cache`, а raw-SQL лишає кешоване значення — і кешований ПРОМАХ (`MISS_SENTINEL`) — до 24 год (урок фліпу kill-switch INS.1, §🗄️ [`00_07`](00_07_Action_Plan_Tracker))
 - `SystemParameter.current_values(tree_silence_threshold_hours: 24, oracle_min_balance_eth: 0.01)` — batch lookup кількох параметрів
 - `SystemParameter.set("tree_silence_threshold_hours", "48", updated_by: admin, source: "admin")` — оновлення з аудит-трейлом: окрім row-колонок (`updated_by`/`source`), **[ARCH.57]** value-мутація (`after_update_commit if: :saved_change_to_value?`, концерн `Auditable`) пише tamper-evident рядок `system_parameter_changed` у **глобальний (org=nil) hash-ланцюг** AuditLog; bootstrap-create (seeds) свідомо не аудитується
 
@@ -1369,7 +1369,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 - `value` — presence
 - `value_type` — presence, inclusion
 - `category`, `source` — presence, inclusion
-- `value_within_bounds` — custom validation при наявності `min_value`/`max_value`
+- `value_within_bounds` — для `integer`/`float`/`decimal` значення, що не читається як число («0,05», «5 000»), — помилка й без меж; самі межі — за наявності `min_value`/`max_value`. ⚠️ Стеля: рядок, який консольний `set` створив без `value_type`, — `string`, і його модель не судить, тож читач числа бере його `Float(…, exception: false)` із падінням на дефолт (`Ethereum::StateAnchorService.min_balance_wei`, `TreeStalenessSweepWorker`)
 
 **Кешування:** `after_commit :invalidate_cache`. Ключ: `"system_parameter:#{key}"`. TTL: 24 години.
 
