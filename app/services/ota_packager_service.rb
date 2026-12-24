@@ -27,7 +27,7 @@ class OtaPackagerService
   end
 
   # Class-level CRC16-CCITT (XMODEM polynomial 0x1021, init 0xFFFF)
-  # Mirrored on firmware/queen/main.c:verify_crc16(). Exposed as class method so
+  # Mirrored by Silken_Crc16_Ccitt (firmware/common/silken_crc.h). Exposed as class method so
   # FactoryFlashing::FlashKvImage (журнал Flash-KV) може кликати без інстансу сервісу.
   def self.crc16_ccitt(data)
     crc = 0xFFFF
@@ -152,7 +152,7 @@ class OtaPackagerService
         # [FW.53] Заголовок несе ЯВНИЙ len (uint16 BE):
         # Queen більше не вгадує довжину з CBC zero-padding (стара формула
         # обрізала 1..16 байт кожного чанка). Дзеркало парсера —
-        # firmware/queen/main.c Handle_CoAP_Command (0x99 branch).
+        # Ota_Body_Accept (firmware/queen/ota_window.h).
         header = [
           CMD_OTA_BYTECODE, # OTA Marker (0x99)
           index,            # Chunk Index   (uint16 big-endian)

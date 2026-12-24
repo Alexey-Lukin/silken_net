@@ -26,8 +26,6 @@
 #include "../common/flash_eccd.h"
 // [HRNG-IV] Pure, host-testable CoAP-batch fallback-IV derivation (coap_fallback_iv)
 #include "coap_iv.h"
-// [FW.53] CRC16-CCITT One-Home — перевірка CoAP-OTA чанків від Rails
-#include "../common/silken_crc.h"
 // [SEC.21] Сів вартової канарки (One-Home з host-тестами Солдата).
 #include "../common/stack_canary.h"
 // [SEC.21] MPU NX-stack/RO-code розкладка (draft; той самий чип/мапа).
@@ -50,7 +48,7 @@
 #include "sim7070_udp.h"
 
 #include "uart_rx_ring.h"
-#include "ota_window.h"   // [FW.52б] воскресіння OTA-вікна запізнілою печаткою
+#include "ota_window.h"   // [FW.52б · FW.53 · FW.60] збирання тіла OTA, курсор фетчу, воскресіння вікна
 // [FW.52] Персистований SHA-256 останньої прийнятої OTA — cross-check на
 // Magic Re-Request, коли ota_is_active=0 і буфер МІГ бути перезаписаний.
 #include "ota_sha_guard.h"
@@ -83,19 +81,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-// OTA Downlink Constants (CoAP → Queen RAM assembly). OTA_MARKER (0x99) — у rx_route.h.
+// OTA: CoAP-чанк, його межі й буфер збирання — ota_window.h; OTA_MARKER (0x99) — rx_route.h.
 #define OTA_HEADER_SIZE       5      // LoRa-шар (Queen→Soldier): [0x99][index:2][total:2]
-#define OTA_CRC_SIZE          2      // CRC16-CCITT в кінці CoAP-чанка
 #define AES_BLOCK_SIZE        16     // AES block size (128-bit fixed; рівне для AES-128 і AES-256)
-#define MAX_OTA_CHUNK_PAYLOAD 512    // Максимальний розмір байткоду в одному CoAP-чанку
-// [FW.53] CoAP-шар (Rails→Queen) отримав явний len:
-//   [0x99][index:2 BE][total:2 BE][len:2 BE][bytecode:len][crc16:2 BE]
-// Стара довжино-вгадувальна формула (inner_aligned - 16 - 7) при zero-padding
-// 0..15 байт СИСТЕМАТИЧНО обрізала 1..16 байт кожного чанка (повний 512B →
-// 500B) — збірка була зламана by construction. Явний len + CRC16-перевірка
-// (раніше CRC16 від бекенду взагалі ігнорувався!) закривають клас помилок.
-#define OTA_COAP_HEADER_SIZE  7      // [0x99][index:2][total:2][len:2]
-#define OTA_COAP_MIN_FRAME    (OTA_COAP_HEADER_SIZE + 1 + OTA_CRC_SIZE)  // 10
 
 // [FW.60] Poll-після-флашу (LwM2M Queue-Mode): Королева сама питає свій
 // downlink одразу після send_success — push із Rails фізично не долітає
@@ -142,7 +130,6 @@
 #define FLUSH_INTERVAL_MS     3600000   // Інтервал скидання кешу (1 година)
 #define FLUSH_JITTER_MAX_MS   60000    // Максимальний джиттер для десинхронізації (0-60 секунд)
 #define RNG_FALLBACK_XOR_MASK 0xA5A5A5A5UL // XOR-маска для fallback-ентропії при відмові HRNG
-#define OTA_MAX_CHUNKS        16        // 8192 / 512 = максимальна кількість OTA-чанків
 
 // [PLAN 2.4] Queen UID — read from dedicated Flash region instead of hardcoding.
 // This allows unified firmware binary to be flashed on any Queen node.
@@ -506,21 +493,9 @@ uint8_t binary_batch_buffer[2048];
 // =========================================================================
 // === 1.6. ДЕДУПЛІКАЦІЯ КОМАНД АКТУАТОРІВ (Idempotency Ring Buffer) ===
 // =========================================================================
-// [СИНХРОНІЗОВАНО з Rails]: ActuatorCommand.idempotency_token (UUID)
-// Формат CoAP команди від сервера: CMD:<ACTION>:<DURATION>:<ACTUATOR_ID>:<UUID>
-// Королева зберігає DJB2-хеші останніх N токенів у кільцевому буфері, щоб не
-// виконати вдруге наказ, який Rails видав знову, не дочекавшись луни `?cmd=`.
-// ⚠️ Лише до ребуту: кільце — звичайна RAM і гине разом із токеном луни, тож наказ,
-// виконаний перед скидом і ще не підтверджений, прийде як новий. Виконавця ще
-// немає; вимога до нього — 03_02 §6 «Ребут».
-//
-// Бюджет RAM: 16 × 4 = 64 байти (хеші) + 2 байти (індекси) + 96 байт (буфер) = 162 байти
-#define CMD_DEDUP_SIZE 16             // Місткість кільцевого буфера хешів
+// Кільце хешів токенів і сам хеш — cmd_dedup.h (той самий код, що в host-тесті).
+#include "cmd_dedup.h"
 #define UUID_STR_LEN   36            // Довжина UUID рядка (8-4-4-4-12 з дефісами)
-
-uint32_t cmd_dedup_ring[CMD_DEDUP_SIZE]; // Кільцевий буфер DJB2-хешів
-uint8_t  cmd_dedup_idx  = 0;            // Поточна позиція запису
-uint8_t  cmd_dedup_used = 0;            // Кількість заповнених слотів (≤ CMD_DEDUP_SIZE)
 
 // Єдиний буфер для дешифровки вхідних CoAP-команд (розділяємо з LoRa тільки поза ISR)
 // 544 байти: достатньо для CMD-команд (≤96 байт) та OTA-чанків (≤528 байт = 5 конверт часу + 7 заголовок + 512 payload + 2 CRC + padding)
@@ -573,21 +548,9 @@ static void Uptime_Minutes_Tick(void)
 static uint8_t g_coap_fail_count = 0;   // недоставлені флаші, хоч би де обірвались
 static uint8_t g_last_csq = QATT_CSQ_NOT_READ; // AT+CSQ перед flush; 0xFF до першого читання
 
-// Динамічний RAM-буфер для збирання OTA-байткоду з Rails через Handle_CoAP_Command.
-// Королева отримує 512-байтні чанки від сервера і складає їх сюди.
-// Після прийому всіх чанків — автоматично запускає LoRa-бродкаст на Солдатів.
-uint8_t pending_ota_bytecode[8192];
-_Static_assert((sizeof(pending_ota_bytecode) + 10u) / 11u == QUEEN_OTA_BLOCKS_MAX,
-               "стеля чанків тіла в rx_route.h — місткість цього буфера");
-uint16_t pending_ota_size = 0;
-
-// Стан збирання OTA-чанків від бекенду (CoAP downlink → RAM assembly)
-uint16_t ota_total_expected_chunks = 0;  // Загальна кількість чанків (з заголовка пакета)
-uint16_t ota_chunks_received = 0;        // Скільки чанків вже отримано
-
 // [FW.60] RAM-стан фетч-кампанії (гине з ребутом — СВІДОМО: fw=0 у першому
 // poll'і чесно каже Rails «я нічого не пам'ятаю» → повторний hint → безпечний
-// idempotent re-fetch; 0x99-гілка — Ota_Body_Is_Duplicate — і маска трейлера
+// idempotent re-fetch; Ota_Body_Is_Duplicate і маска трейлера
 // дедуплікують повтори, зокрема й після завершення тіла).
 static uint32_t g_ota_delivered_fw_id = 0; // повністю зібраний contract-id (їде в poll ?fw=)
 static uint32_t g_ota_assembly_fw_id  = 0; // чия кампанія в буфері збирання (ставить світанок)
@@ -605,11 +568,6 @@ static uint16_t g_ota_fetch_next_ch   = 0; // курсор послідовно�
 // [FW.61] Журнал ефіру P2P-кадрів за останню годину (tx_duty.h).
 static TxDutyLedger g_tx_duty;
 static uint8_t  g_ota_fetch_pending   = 0;
-// [FIX: AUDIT] Бітова карта для захисту від дублікатів OTA-чанків.
-// Без неї повторна доставка чанка (ACK loss) збільшує ota_chunks_received
-// і може спровокувати передчасну активацію бродкасту з неповними даними.
-// 16 біт достатньо для 8192/512 = 16 максимальних чанків.
-uint16_t ota_chunk_bitmap = 0;
 
 // [FW.23] Сховище Ed25519-печатки OTA. Backend підписує кожну прошивку над
 // (bytecode || version_id || total_chunks) приватним ключем кластера (seed — HKDF-SHA256
@@ -807,8 +765,6 @@ static void Queen_Apply_Lora_Baseline(void);
 static void Radio_Reinit_RawLoRa_868MHz(void);
 static int queen_helium_lorawan_uplink(const uint8_t sos_frame[HELIUM_SOS_WIRE_LEN]);
 // [СИНХРОНІЗОВАНО з Rails]: Обробка вхідних CoAP-команд від сервера
-static uint32_t djb2_hash(const char* str, uint8_t len);
-uint8_t Cmd_Dedup_Check(uint32_t hash);
 int Handle_CoAP_Command(uint8_t* payload, uint16_t len);
 static void Queen_Poll_Downlink(void);
 static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand, uint32_t heard_ms);
@@ -2008,40 +1964,6 @@ uint8_t Flush_Cache_To_Rails(void)
 }
 
 // =========================================================================
-// 🛡️ ДЕДУПЛІКАЦІЯ КОМАНД АКТУАТОРІВ (Idempotency)
-// =========================================================================
-// [СИНХРОНІЗОВАНО з Rails]: Downlink::PendingQueueService видає в poll-відповідь payload:
-//   CMD:<ACTION>:<DURATION>:<ACTUATOR_ID>:<IDEMPOTENCY_TOKEN>
-// Загубилась відповідь 2.05 — наказ без луни `?cmd=` лишається в черзі й прийде
-// наступним poll'ом із тим самим токеном; повтор гасить цей кільцевий буфер — до
-// ребуту (03_02 §6 «Ребут»).
-
-// DJB2 хеш — швидкий, 0 алокацій, достатня ентропія для 16-слотного буфера.
-// Колізія UUID практично неможлива при 2^32 просторі та ≤16 активних записах.
-static uint32_t djb2_hash(const char* str, uint8_t len)
-{
-    uint32_t h = 5381;
-    for (uint8_t i = 0; i < len && str[i] != '\0'; i++) {
-        h = ((h << 5) + h) + (uint8_t)str[i]; // h * 33 + c
-    }
-    return h;
-}
-
-// Перевіряє наявність хешу в кільцевому буфері та зберігає новий.
-// Повертає: 0 = новий (виконувати), 1 = дублікат (ігнорувати)
-uint8_t Cmd_Dedup_Check(uint32_t hash)
-{
-    uint8_t count = cmd_dedup_used < CMD_DEDUP_SIZE ? cmd_dedup_used : CMD_DEDUP_SIZE;
-    for (uint8_t i = 0; i < count; i++) {
-        if (cmd_dedup_ring[i] == hash) return 1;
-    }
-    cmd_dedup_ring[cmd_dedup_idx] = hash;
-    cmd_dedup_idx = (cmd_dedup_idx + 1) % CMD_DEDUP_SIZE;
-    if (cmd_dedup_used < CMD_DEDUP_SIZE) cmd_dedup_used++;
-    return 0;
-}
-
-// =========================================================================
 // ОБРОБКА CoAP-КОМАНД ВІД СЕРВЕРА (Downlink)
 // =========================================================================
 // [СИНХРОНІЗОВАНО з Rails]: Downlink::PendingQueueService формує payload poll-відповіді:
@@ -2148,82 +2070,9 @@ int Handle_CoAP_Command(uint8_t* payload, uint16_t len)
         // (Логіка виконання залежить від конкретного пристрою: клапан, сирена тощо)
 
     } else if (inner_aligned > 0 && inner_payload[0] == OTA_MARKER) {
-        // ── Гілка OTA Downlink: збирання прошивки від Rails у RAM ─────
-        // Архітектурний міст: Backend CoAP downlink → pending_ota_bytecode[] → LoRa broadcast
-        //
-        // [FW.53] Формат дешифрованого пакета (after FW.20 envelope strip):
-        //   [0x99][chunk_index:2 BE][total_chunks:2 BE][len:2 BE][bytecode:len][crc16:2 BE]
-        // Явний len замість вгадування довжини з CBC zero-padding (стара формула
-        // обрізала 1..16 байт КОЖНОГО чанка), CRC16 від бекенду тепер
-        // ПЕРЕВІРЯЄТЬСЯ (раніше — німо ігнорувався).
-        //
-        // Після збирання всіх чанків — встановлюємо ota_is_active = 1,
-        // і головний цикл автоматично починає LoRa-бродкаст на Солдатів.
-
-        // [MISRA C] Мінімальна довжина: header(7) + 1 байт коду + crc16(2) = 10
-        if (inner_aligned < OTA_COAP_MIN_FRAME) return 1;
-
-        // Витягуємо chunk_index, total_chunks, payload_len (big-endian)
-        uint16_t chunk_index  = ((uint16_t)inner_payload[1] << 8) | inner_payload[2];
-        uint16_t total_chunks = ((uint16_t)inner_payload[3] << 8) | inner_payload[4];
-        uint16_t payload_len  = ((uint16_t)inner_payload[5] << 8) | inner_payload[6];
-
-        // [MISRA C] Захист від невалідних заголовків
-        if (total_chunks == 0) return 1;
-
-        // [FIX: AUDIT] Захист від chunk_index >= OTA_MAX_CHUNKS (переповнення bitmap)
-        if (chunk_index >= OTA_MAX_CHUNKS) return 1;
-
-        // Брехливий або порожній len: межі диктує бекендів MAX_OTA_CHUNK_PAYLOAD,
-        // а повний кадр (header + len + crc) мусить вміститись у дешифроване.
-        if (payload_len == 0 || payload_len > MAX_OTA_CHUNK_PAYLOAD) return 1;
-        uint32_t frame_len = (uint32_t)OTA_COAP_HEADER_SIZE + payload_len + OTA_CRC_SIZE;
-        if (frame_len > inner_aligned) return 1;
-
-        // CRC16-CCITT над header+bytecode проти хвостових 2 байтів (BE) —
-        // дзеркало OtaPackagerService.crc16_ccitt. Біт, що збрехав у LTE/Starlink
-        // транзиті, вмирає тут, а не у Flash Солдата.
-        uint16_t expected_crc = Silken_Crc16_Ccitt(inner_payload,
-                                                   (uint16_t)(OTA_COAP_HEADER_SIZE + payload_len));
-        uint16_t received_crc = ((uint16_t)inner_payload[OTA_COAP_HEADER_SIZE + payload_len] << 8)
-                              | inner_payload[OTA_COAP_HEADER_SIZE + payload_len + 1];
-        if (expected_crc != received_crc) return 1;
-
-        // Обчислюємо зсув у RAM-буфері
-        uint32_t offset = (uint32_t)chunk_index * (uint32_t)MAX_OTA_CHUNK_PAYLOAD;
-
-        // [MISRA C] Перевірка меж буфера: запобігаємо переповненню від зловмисних пакетів
-        if (offset + payload_len > sizeof(pending_ota_bytecode)) return 1;
-
-        // [FIX: AUDIT CRITICAL · FW.60] Дедуплікація OTA-чанків — і після завершення тіла:
-        // тоді мапу й лічильник обнулено, тож пакет тієї ж кампанії (повторний фетч) інакше
-        // читався б як світанок і стирав зібране. Світанок нової кампанії (FW.53: розмір з
-        // нуля, щоб менша прошивка не успадкувала хвостів старої) — лише зміна fw у хінті,
-        // Queen_Ota_Campaign_Dawn; кожна кампанія приходить після свого hint'а.
-        uint16_t chunk_bit = (uint16_t)(1U << chunk_index);
-        if (Ota_Body_Is_Duplicate(pending_ota_size, ota_chunk_bitmap, ota_chunks_received,
-                                  chunk_bit)) {
-            return 1;
-        }
-
-        // Копіюємо байткод у відповідну позицію RAM-буфера
-        memcpy(pending_ota_bytecode + offset, &inner_payload[OTA_COAP_HEADER_SIZE], payload_len);
-
-        // Оновлюємо стан збирання
-        ota_total_expected_chunks = total_chunks;
-        ota_chunk_bitmap |= chunk_bit;  // Маркуємо чанк як отриманий
-        ota_chunks_received++;
-
-        // Відстежуємо максимальний розмір зібраного байткоду
-        if (offset + payload_len > pending_ota_size) {
-            pending_ota_size = (uint16_t)(offset + payload_len);
-        }
-
-        // ── Перевірка завершення збирання: усі чанки отримано? ────────
-        if (ota_chunks_received >= ota_total_expected_chunks) {
-            ota_chunks_received = 0;
-            ota_total_expected_chunks = 0;
-            ota_chunk_bitmap = 0;
+        // ── Гілка OTA Downlink: чанк тіла від Rails → буфер збирання (ota_window.h) ──
+        // Зібране тіло саме запускає LoRa-бродкаст на Солдатів.
+        if (Ota_Body_Accept(inner_payload, inner_aligned) == OTA_CHUNK_COMPLETED) {
             current_ota_chunk_idx = 0;
             ota_is_active = 1;  // 🚀 Запускаємо бродкаст на ліс!
 
@@ -2334,25 +2183,6 @@ static void Queen_Ota_Campaign_Dawn(uint32_t fw_id)
     seal_broadcast_phase      = 0;
     current_seal_seg_idx      = 0;
     Ota_Rr_Clear(&g_ota_rr);
-}
-
-// [FW.27 · FW.68] Один LoRa-блок тіла кампанії: [0x99][idx:2 BE][total:2 BE][≤ 11 Б
-// байткоду]. Його стріляють і глобальний курсор, і адресний борг — одна розкладка.
-// 0 — індекс поза зібраним буфером.
-static uint8_t Queen_Ota_Body_Block(uint16_t idx, uint8_t out[16])
-{
-    const uint16_t total  = (uint16_t)((pending_ota_size + 10u) / 11u);
-    const uint32_t offset = (uint32_t)idx * 11u;
-    if (idx >= total || offset >= pending_ota_size) return 0;
-    memset(out, 0, 16);
-    out[0] = OTA_MARKER;
-    out[1] = (uint8_t)(idx >> 8);
-    out[2] = (uint8_t)(idx & 0xFFu);
-    out[3] = (uint8_t)(total >> 8);
-    out[4] = (uint8_t)(total & 0xFFu);
-    const uint8_t n = (pending_ota_size - offset > 11u) ? 11u : (uint8_t)(pending_ota_size - offset);
-    memcpy(&out[5], &pending_ota_bytecode[offset], n);
-    return 1;
 }
 
 // =========================================================================

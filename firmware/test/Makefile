@@ -51,7 +51,8 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 # ворота з локальною тишею → мережа своєю розмовою, до DNS → спроби лише за неї, з перевіркою між ними →
 # лічильники · мітка першого флашу · тригер із лічбою провалів · вікно пса · дренаж рингу: мить прийому з кадром, службові кадри й
 # downlink сусідки — ДО рефлексу й кешу, рефлекс — лише за щойно почутим кадром із перших рук і в CCM-ері не за 16 Б ·
-# вуха після маяка вертає сам маяк, а не кожен оберт із простроченим тактом · час — лише через Queen_Time_Now.
+# вуха після маяка вертає сам маяк, а не кожен оберт із простроченим тактом · час — лише через Queen_Time_Now ·
+# дедуп наказу перед луною й виконанням · зібране тіло OTA відкриває вікно й лишає свій SHA-256.
 # Окремо: перед КОЖНОЮ розмовою з мережею годують пса, а рефлекс кличуть рівно з двох місць.
 # Викинув виклик, дав воротам мережеву тишу, поставив DNS перед мережею чи взяв ворота в «#if 0» або
 # багаторядковий коментар — червоне. Змінив такий рядок свідомо — онови послідовність тим самим комітом.
@@ -92,6 +93,8 @@ queen: $(BINDIR)/test_queen
 	        need("uint32_t last_flush_time = HAL_GetTick() - FLUSH_INTERVAL_MS;\nuint8_t flush_fails = 0;"); \
 	        need("if (Flush_Due(cache_count, flush_fails, HAL_GetTick() - last_flush_time, FLUSH_INTERVAL_MS + current_jitter)) {\nif (cache_count > 0 || ed25519_ready) {\nif (Flush_Cache_To_Rails()) flush_fails = 0u;\nelse if (flush_fails < 255u) flush_fails++;\nlast_flush_time = HAL_GetTick();"); \
 	        need("#endif\nreturn send_success;\n}"); \
+	        need("uint8_t was_duplicate = Cmd_Dedup_Check(djb2_hash(p, tok_len));\nCmd_Copy_Token(g_last_acked_cmd_token, p, tok_len);\nif (was_duplicate == 1) {\nreturn 1;\n}"); \
+	        need("} else if (inner_aligned > 0 && inner_payload[0] == OTA_MARKER) {\nif (Ota_Body_Accept(inner_payload, inner_aligned) == OTA_CHUNK_COMPLETED) {\ncurrent_ota_chunk_idx = 0;\nota_is_active = 1;\n(void)Ota_Sha_Persist(&queen_ota_sha_ops, NULL,\npending_ota_bytecode, pending_ota_size);\n}\n}"); \
 	        exit bad }' ../queen/main.c
 
 # [SEC.42] Друга половина — носій ДИСЦИПЛІНИ календаря, якої host-тест не бачить (main.c хост
@@ -590,7 +593,8 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  c ~ /HAL_FLASH_Program\(/ { w++ } \
 	  END { if (n != 6 || w != 1) { print "FAIL [FW.70]: HAL_FLASH_Unlock — " n + 0 " (пʼять стирань і один запис), HAL_FLASH_Program — " w + 0 " (один): пін осліп"; bad = 1 } exit bad }' ../soldier/main.c ../queen/main.c ../common/flash_eccd.h
 
-$(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../queen/cmd_token.h ../queen/queen_uid.h ../queen/queen_time.h ../common/ota_seal_wire.h \
+$(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../queen/cmd_token.h ../queen/cmd_dedup.h ../queen/queen_uid.h ../queen/queen_time.h ../common/ota_seal_wire.h \
+                     ../queen/ota_window.h ../queen/rx_route.h ../common/ttl_byte.h ../common/wall_time.h \
                      ../queen/cifo_cache.h ../queen/lora_rx_ring.h ../common/lora_ccm.h \
                      ../queen/sim7070_init.h ../queen/sim7070_coap.h ../queen/at_engine.h \
                      ../queen/ota_rerequest_table.h ../common/ota_rerequest_wire.h ../queen/ota_sha_guard.h

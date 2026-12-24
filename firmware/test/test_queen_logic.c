@@ -2,9 +2,12 @@
 /*
  * test_queen_logic.c — Comprehensive host-based unit tests for Queen firmware.
  *
- * Extracts pure-logic functions from firmware/queen/main.c and tests on x86.
  * Covers: CIFO cache, DJB2 hash, dedup ring, batch packing, OTA chunking,
  * RSSI handling, and all edge cases from the firmware audit.
+ *
+ * The included ../queen and ../common headers are the code main.c compiles; a
+ * firmware function TYPED in this file is a copy, so breaking its original reds
+ * nothing here — extract it into a header before you edit it (firmware gotcha #19).
  *
  * Build: make -C firmware/test
  */
@@ -16,7 +19,6 @@
 #include "hal_mock.h"
 
 /* ── Constants (from queen/main.c) ──────────────────────────────────── */
-#define CMD_DEDUP_SIZE        16
 #define UUID_STR_LEN          36
 #define CMD_DECRYPT_BUF_SIZE  544
 
@@ -36,7 +38,8 @@ static uint32_t aes_key[4] = {0};  /* AES-128 LoRa (ARCH.42 Variant B) */
  * збірка тестувала і ECB16, і CCM_AIR; у main.c ширина гейтована. */
 #define EDGE_SLOT_PAYLOAD_MAX (FW2_CCM_AIR_PACKET_LEN - 4u)
 #include "../queen/cifo_cache.h"
-#include "../queen/ota_window.h"   /* рішення про дубль тіла — те саме, що в main.c */
+#include "../queen/cmd_dedup.h"    /* кільце дедупу наказів і DJB2 — те саме, що в main.c */
+#include "../queen/ota_window.h"   /* збирання тіла OTA разом із буфером — те саме, що в main.c */
 #include "../queen/queen_uid.h"    /* ім'я Королеви зі стор. 127 — читач із main.c */
 #include "../queen/queen_time.h"   /* UTC Королеви — те саме, що читають маяк і конверт */
 
@@ -44,20 +47,7 @@ static uint32_t aes_key[4] = {0};  /* AES-128 LoRa (ARCH.42 Variant B) */
 static EdgeCache forest_cache[CACHE_MAX_ENTRIES];
 static uint8_t   cache_count = 0;
 
-static uint32_t cmd_dedup_ring[CMD_DEDUP_SIZE];
-static uint8_t  cmd_dedup_idx  = 0;
-static uint8_t  cmd_dedup_used = 0;
-
 static uint8_t binary_batch_buffer[2048];
-
-/* OTA globals (matching queen/main.c dynamic buffer structure) */
-static uint8_t pending_ota_bytecode[8192];
-static uint16_t pending_ota_size = 0;
-static uint16_t ota_total_expected_chunks = 0;
-static uint16_t ota_chunks_received = 0;
-// [FIX: AUDIT] Бітова карта для захисту від дублікатів OTA-чанків
-static uint16_t ota_chunk_bitmap = 0;
-#define OTA_MAX_CHUNKS 16
 
 /* Reference test data for OTA chunking tests (was hardcoded in pending_ota_bytecode) */
 static const uint8_t ota_test_data[] = {
@@ -113,29 +103,6 @@ static void Load_AES_Key(void)
     for (int i = 0; i < FLASH_KEY_WORDS; i++) {
         aes_key[i] = flash_ptr[1 + i];
     }
-}
-
-/* DJB2 hash — identical to queen/main.c */
-static uint32_t djb2_hash(const char* str, uint8_t len)
-{
-    uint32_t h = 5381;
-    for (uint8_t i = 0; i < len && str[i] != '\0'; i++) {
-        h = ((h << 5) + h) + (uint8_t)str[i];
-    }
-    return h;
-}
-
-/* Command dedup ring — identical to queen/main.c */
-static uint8_t Cmd_Dedup_Check(uint32_t hash)
-{
-    uint8_t count = cmd_dedup_used < CMD_DEDUP_SIZE ? cmd_dedup_used : CMD_DEDUP_SIZE;
-    for (uint8_t i = 0; i < count; i++) {
-        if (cmd_dedup_ring[i] == hash) return 1;
-    }
-    cmd_dedup_ring[cmd_dedup_idx] = hash;
-    cmd_dedup_idx = (cmd_dedup_idx + 1) % CMD_DEDUP_SIZE;
-    if (cmd_dedup_used < CMD_DEDUP_SIZE) cmd_dedup_used++;
-    return 0;
 }
 
 /* [FW.63] cmd= echo token — the locator + copy now live in the pure header
@@ -211,103 +178,6 @@ static uint8_t Flush_Cache_Sim(uint8_t send_ok)
         }
     }
     cache_count -= cleared;
-    return 1;
-}
-
-/* OTA chunk builder — extracted from queen main loop.
- * Returns bytes_to_copy (0 if offset out of bounds). */
-static uint8_t Build_OTA_Chunk(uint16_t chunk_idx, uint8_t* ota_chunk)
-{
-    uint16_t total_chunks = (pending_ota_size + 10) / 11;
-    if (chunk_idx >= total_chunks) return 0;
-
-    memset(ota_chunk, 0, 16);
-    ota_chunk[0] = 0x99;
-    ota_chunk[1] = (uint8_t)(chunk_idx >> 8);
-    ota_chunk[2] = (uint8_t)(chunk_idx & 0xFF);
-    ota_chunk[3] = (uint8_t)(total_chunks >> 8);
-    ota_chunk[4] = (uint8_t)(total_chunks & 0xFF);
-
-    uint16_t offset = chunk_idx * 11;
-    /* [FIX: AUDIT] Bounds check to prevent read past pending_ota_bytecode */
-    if (offset >= pending_ota_size) return 0;
-    uint8_t bytes_to_copy = (pending_ota_size - offset > 11) ? 11 : (uint8_t)(pending_ota_size - offset);
-    memcpy(&ota_chunk[5], &pending_ota_bytecode[offset], bytes_to_copy);
-    return bytes_to_copy;
-}
-
-/* OTA assembly — extracted from Handle_CoAP_Command OTA downlink branch.
- * [FW.53] Wire-формат CoAP-чанка отримав ЯВНИЙ len + CRC16:
- *   [0x99][index:2 BE][total:2 BE][len:2 BE][bytecode:len][crc16:2 BE]
- * Стара формула payload_len = (aligned-16-7) при zero-padding 0..15 СИСТЕМАТИЧНО
- * обрізала 1..16 байт (повний 512B чанк → 500B), а CRC16 від бекенду взагалі
- * не перевірявся. Дзеркало queen/main.c; CRC16 — спільний common/silken_crc.h.
- * Returns 1 on success, 0 on bounds/validation/CRC failure, 2 — дублікат. */
-#include "../common/silken_crc.h"
-
-#define OTA_COAP_HEADER_SIZE  7
-#define OTA_CRC_SIZE          2
-#define OTA_COAP_MIN_FRAME    (OTA_COAP_HEADER_SIZE + 1 + OTA_CRC_SIZE)  /* 10 */
-#define MAX_OTA_CHUNK_PAYLOAD 512
-
-static uint8_t ota_is_active_flag = 0;
-static uint16_t current_ota_chunk_idx_test = 0;
-
-static uint8_t Assemble_OTA_Chunk(uint8_t* decrypted, uint16_t aligned)
-{
-    if (decrypted[0] != 0x99) return 0;
-    if (aligned < OTA_COAP_MIN_FRAME) return 0;
-
-    uint16_t chunk_index  = ((uint16_t)decrypted[1] << 8) | decrypted[2];
-    uint16_t total_chunks = ((uint16_t)decrypted[3] << 8) | decrypted[4];
-    uint16_t payload_len  = ((uint16_t)decrypted[5] << 8) | decrypted[6];
-
-    if (total_chunks == 0) return 0;
-    /* [FIX: AUDIT] Захист від chunk_index >= OTA_MAX_CHUNKS */
-    if (chunk_index >= OTA_MAX_CHUNKS) return 0;
-
-    /* Брехливий/порожній len: межі + повний кадр у дешифрованому */
-    if (payload_len == 0 || payload_len > MAX_OTA_CHUNK_PAYLOAD) return 0;
-    uint32_t frame_len = (uint32_t)OTA_COAP_HEADER_SIZE + payload_len + OTA_CRC_SIZE;
-    if (frame_len > aligned) return 0;
-
-    /* CRC16-CCITT над header+bytecode проти хвостових 2 байтів (BE) */
-    uint16_t expected_crc = Silken_Crc16_Ccitt(decrypted,
-                                               (uint16_t)(OTA_COAP_HEADER_SIZE + payload_len));
-    uint16_t received_crc = ((uint16_t)decrypted[OTA_COAP_HEADER_SIZE + payload_len] << 8)
-                          | decrypted[OTA_COAP_HEADER_SIZE + payload_len + 1];
-    if (expected_crc != received_crc) return 0;
-
-    uint32_t offset = (uint32_t)chunk_index * 512U;
-
-    if (offset + payload_len > sizeof(pending_ota_bytecode)) return 0;
-
-    /* [FIX: AUDIT · FW.60] Дедуп — тим самим рішенням, що queen/main.c: і бітмап, і
-     * пакет тієї ж кампанії після завершення тіла. Свіжий розмір нової кампанії (FW.53)
-     * дає світанок на зміні fw у хінті — тут його імітує ota_assembly_reset(). */
-    uint16_t chunk_bit = (uint16_t)(1U << chunk_index);
-    if (Ota_Body_Is_Duplicate(pending_ota_size, ota_chunk_bitmap, ota_chunks_received,
-                              chunk_bit)) {
-        return 2; /* Дублікат — ігноруємо */
-    }
-
-    memcpy(pending_ota_bytecode + offset, &decrypted[OTA_COAP_HEADER_SIZE], payload_len);
-
-    ota_total_expected_chunks = total_chunks;
-    ota_chunk_bitmap |= chunk_bit;
-    ota_chunks_received++;
-
-    if (offset + payload_len > pending_ota_size) {
-        pending_ota_size = (uint16_t)(offset + payload_len);
-    }
-
-    if (ota_chunks_received >= ota_total_expected_chunks) {
-        ota_chunks_received = 0;
-        ota_total_expected_chunks = 0;
-        ota_chunk_bitmap = 0;
-        current_ota_chunk_idx_test = 0;
-        ota_is_active_flag = 1;
-    }
     return 1;
 }
 
@@ -1388,30 +1258,33 @@ TEST(test_fw51_fail_then_dedup_refreshes_then_success) {
 TEST(test_ota_chunk_first) {
     ota_test_init();
     uint8_t chunk[16];
-    uint8_t copied = Build_OTA_Chunk(0, chunk);
+    ASSERT_EQ(Queen_Ota_Body_Block(0, chunk), 1);
     ASSERT_EQ(chunk[0], 0x99);
-    ASSERT_EQ(copied, 11);
-    ASSERT_EQ(chunk[5], 0x52);
-    ASSERT_EQ(chunk[6], 0x49);
+    ASSERT_EQ(memcmp(&chunk[5], ota_test_data, 11), 0);
 }
 
 TEST(test_ota_chunk_last) {
     ota_test_init();
+    /* 39 Б: у четвертому блоці — 6 Б тіла, решта — нулі, а не сміття викликача */
+    static const uint8_t zero[5] = {0};
     uint8_t chunk[16];
-    uint8_t copied = Build_OTA_Chunk(3, chunk);
-    ASSERT_EQ(copied, 6);
+    memset(chunk, 0xEE, sizeof(chunk));
+    ASSERT_EQ(Queen_Ota_Body_Block(3, chunk), 1);
+    ASSERT_EQ(memcmp(&chunk[5], &ota_test_data[33], 6), 0);
+    ASSERT_EQ(memcmp(&chunk[11], zero, 5), 0);
 }
 
 TEST(test_ota_out_of_range) {
     ota_test_init();
     uint8_t chunk[16];
-    ASSERT_EQ(Build_OTA_Chunk(100, chunk), 0);
+    ASSERT_EQ(Queen_Ota_Body_Block(4, chunk), 0);   /* перший поза зібраним */
+    ASSERT_EQ(Queen_Ota_Body_Block(100, chunk), 0);
 }
 
 TEST(test_ota_total_header) {
     ota_test_init();
     uint8_t chunk[16];
-    Build_OTA_Chunk(0, chunk);
+    Queen_Ota_Body_Block(0, chunk);
     uint16_t total = ((uint16_t)chunk[3] << 8) | chunk[4];
     ASSERT_EQ(total, (pending_ota_size + 10) / 11);
 }
@@ -1419,7 +1292,7 @@ TEST(test_ota_total_header) {
 TEST(test_ota_index_header) {
     ota_test_init();
     uint8_t chunk[16];
-    Build_OTA_Chunk(2, chunk);
+    Queen_Ota_Body_Block(2, chunk);
     uint16_t idx = ((uint16_t)chunk[1] << 8) | chunk[2];
     ASSERT_EQ(idx, 2);
 }
@@ -1428,15 +1301,12 @@ TEST(test_ota_reassemble_all) {
     ota_test_init();
     uint16_t total_chunks = (pending_ota_size + 10) / 11;
     uint8_t reassembled[1024] = {0};
-    uint16_t total_bytes = 0;
 
     for (uint16_t i = 0; i < total_chunks; i++) {
         uint8_t chunk[16];
-        uint8_t copied = Build_OTA_Chunk(i, chunk);
-        memcpy(&reassembled[i * 11], &chunk[5], copied);
-        total_bytes += copied;
+        ASSERT_EQ(Queen_Ota_Body_Block(i, chunk), 1);
+        memcpy(&reassembled[i * 11], &chunk[5], 11);
     }
-    ASSERT_EQ(total_bytes, pending_ota_size);
     ASSERT_EQ(memcmp(reassembled, pending_ota_bytecode, pending_ota_size), 0);
 }
 
@@ -1447,7 +1317,6 @@ TEST(test_ota_reassemble_all) {
 TEST(test_ota_assembly_single_chunk) {
     /* Single-chunk OTA: явний len=10, payload A0..A9, CRC16 валідний */
     ota_assembly_reset();
-    ota_is_active_flag = 0;
     uint8_t data[10];
     for (uint8_t i = 0; i < 10; i++) data[i] = (uint8_t)(0xA0 + i);
 
@@ -1455,35 +1324,29 @@ TEST(test_ota_assembly_single_chunk) {
     uint16_t frame = Build_CoAP_OTA_Frame(0, 1, data, 10, pkt, sizeof(pkt));
     ASSERT_TRUE(frame == 19);  /* 7 + 10 + 2 */
     /* aligned = 32 (2 AES blocks, zero-pad хвіст) — len-поле каже правду */
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 32), 1);
+    ASSERT_EQ(Ota_Body_Accept(pkt, 32), OTA_CHUNK_COMPLETED);
     ASSERT_EQ(pending_ota_size, 10);
     ASSERT_EQ(pending_ota_bytecode[0], 0xA0);
     ASSERT_EQ(pending_ota_bytecode[9], 0xA9);
-    /* All chunks received → broadcast activated */
-    ASSERT_EQ(ota_is_active_flag, 1);
 }
 
 TEST(test_ota_assembly_two_chunks) {
     /* Two-chunk OTA: по 25 байт, len явний */
     ota_assembly_reset();
-    ota_is_active_flag = 0;
     uint8_t data[25];
     uint8_t pkt[48];
 
     /* Chunk 0 */
     for (uint8_t i = 0; i < 25; i++) data[i] = (uint8_t)(0x10 + i);
     ASSERT_TRUE(Build_CoAP_OTA_Frame(0, 2, data, 25, pkt, sizeof(pkt)) == 34);
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 48), 1);
-    ASSERT_EQ(ota_is_active_flag, 0);  /* Not all chunks yet */
+    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_STORED);  /* Not all chunks yet */
     ASSERT_EQ(ota_chunks_received, 1);
 
     /* Chunk 1 → offset = 1 * 512 = 512 */
     for (uint8_t i = 0; i < 25; i++) data[i] = (uint8_t)(0x50 + i);
     ASSERT_TRUE(Build_CoAP_OTA_Frame(1, 2, data, 25, pkt, sizeof(pkt)) == 34);
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 48), 1);
-    /* All chunks received → broadcast activated */
-    ASSERT_EQ(ota_is_active_flag, 1);
-    ASSERT_EQ(ota_chunks_received, 0);  /* Reset after activation */
+    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_COMPLETED);
+    ASSERT_EQ(ota_chunks_received, 0);  /* Reset after completion */
     ASSERT_EQ(pending_ota_bytecode[0], 0x10);    /* Chunk 0 data at offset 0 */
     ASSERT_EQ(pending_ota_bytecode[512], 0x50);  /* Chunk 1 data at offset 512 */
 }
@@ -1493,19 +1356,17 @@ TEST(test_ota_assembly_full_512_chunk) {
      * (aligned-16-7) обрізала його до 500 байт. Тепер len каже 512 — і всі
      * 512 лягають у RAM. frame = 7+512+2 = 521 → CBC-pad до 528. */
     ota_assembly_reset();
-    ota_is_active_flag = 0;
     static uint8_t data[512];
     for (uint16_t i = 0; i < 512; i++) data[i] = (uint8_t)(i & 0xFF);
 
     static uint8_t pkt[528];
     ASSERT_TRUE(Build_CoAP_OTA_Frame(0, 1, data, 512, pkt, sizeof(pkt)) == 521);
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 528), 1);
+    ASSERT_EQ(Ota_Body_Accept(pkt, 528), OTA_CHUNK_COMPLETED);
     ASSERT_EQ(pending_ota_size, 512);
     ASSERT_EQ(pending_ota_bytecode[0], 0x00);
     ASSERT_EQ(pending_ota_bytecode[255], 0xFF);
     ASSERT_EQ(pending_ota_bytecode[500], (uint8_t)(500 & 0xFF));  /* Не обрізано на 500! */
     ASSERT_EQ(pending_ota_bytecode[511], 0xFF);
-    ASSERT_EQ(ota_is_active_flag, 1);
 }
 
 TEST(test_ota_assembly_bounds_overflow) {
@@ -1514,7 +1375,7 @@ TEST(test_ota_assembly_bounds_overflow) {
     uint8_t data[4] = {1, 2, 3, 4};
     uint8_t pkt[48];
     Build_CoAP_OTA_Frame(16, 32, data, 4, pkt, sizeof(pkt));  /* idx=16 → offset 8192 */
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 48), 0);  /* Must reject: overflow */
+    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_REJECTED);  /* Must reject: overflow */
 }
 
 /* [FW.53] CRC16 від бекенду тепер ПЕРЕВІРЯЄТЬСЯ: біт, що
@@ -1527,7 +1388,7 @@ TEST(test_ota_assembly_crc16_mismatch_rejected) {
     Build_CoAP_OTA_Frame(0, 1, data, 10, pkt, sizeof(pkt));
 
     pkt[8] ^= 0xFF;  /* Біт-фліп у payload після підрахунку CRC */
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 32), 0);
+    ASSERT_EQ(Ota_Body_Accept(pkt, 32), OTA_CHUNK_REJECTED);
     ASSERT_EQ(ota_chunks_received, 0);
     ASSERT_EQ(pending_ota_size, 0);
 }
@@ -1541,18 +1402,10 @@ TEST(test_ota_assembly_lying_len_rejected) {
     Build_CoAP_OTA_Frame(0, 1, data, 10, pkt, sizeof(pkt));
 
     pkt[5] = 0x00; pkt[6] = 100;  /* len=100, але aligned лише 32 */
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 32), 0);
+    ASSERT_EQ(Ota_Body_Accept(pkt, 32), OTA_CHUNK_REJECTED);
 
     pkt[5] = 0x00; pkt[6] = 0;    /* len=0 — порожній чанк заборонено */
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 32), 0);
-}
-
-TEST(test_ota_assembly_invalid_marker) {
-    ota_assembly_reset();
-    uint8_t pkt[32];
-    memset(pkt, 0, sizeof(pkt));
-    pkt[0] = 0x42;  /* Wrong marker */
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 32), 0);
+    ASSERT_EQ(Ota_Body_Accept(pkt, 32), OTA_CHUNK_REJECTED);
 }
 
 TEST(test_ota_assembly_zero_total_chunks) {
@@ -1561,7 +1414,7 @@ TEST(test_ota_assembly_zero_total_chunks) {
     memset(pkt, 0, sizeof(pkt));
     pkt[0] = 0x99;
     pkt[3] = 0x00; pkt[4] = 0x00;  /* total_chunks = 0 */
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 32), 0);  /* Must reject */
+    ASSERT_EQ(Ota_Body_Accept(pkt, 32), OTA_CHUNK_REJECTED);  /* Must reject */
 }
 
 TEST(test_ota_assembly_too_small_aligned) {
@@ -1569,7 +1422,7 @@ TEST(test_ota_assembly_too_small_aligned) {
     uint8_t pkt[5];
     memset(pkt, 0, sizeof(pkt));
     pkt[0] = 0x99;
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 5), 0);  /* aligned < 6 → reject */
+    ASSERT_EQ(Ota_Body_Accept(pkt, 5), OTA_CHUNK_REJECTED);  /* aligned < 6 → reject */
 }
 
 TEST(test_ota_assembly_below_min_frame) {
@@ -1578,18 +1431,17 @@ TEST(test_ota_assembly_below_min_frame) {
     uint8_t pkt[9];
     memset(pkt, 0, sizeof(pkt));
     pkt[0] = 0x99;
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 9), 0);  /* aligned < 10 → reject */
+    ASSERT_EQ(Ota_Body_Accept(pkt, 9), OTA_CHUNK_REJECTED);  /* aligned < 10 → reject */
 }
 
 TEST(test_ota_assembly_zero_pad_tail_ignored) {
     /* CBC zero-pad хвіст після кадру не псує payload: len-поле — істина.
      * frame 7+5+2 = 14 → у дешифрованому aligned=16 лежать 2 нульові байти. */
     ota_assembly_reset();
-    ota_is_active_flag = 0;
     uint8_t data[5] = {0xDE, 0xAD, 0xBE, 0xEF, 0x42};
     uint8_t pkt[16];
     ASSERT_TRUE(Build_CoAP_OTA_Frame(0, 1, data, 5, pkt, sizeof(pkt)) == 14);
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 16), 1);
+    ASSERT_EQ(Ota_Body_Accept(pkt, 16), OTA_CHUNK_COMPLETED);
     ASSERT_EQ(pending_ota_size, 5);            /* РІВНО len, без хвостів */
     ASSERT_EQ(pending_ota_bytecode[4], 0x42);
 }
@@ -1597,23 +1449,21 @@ TEST(test_ota_assembly_zero_pad_tail_ignored) {
 TEST(test_ota_assembly_size_tracking) {
     /* Verify pending_ota_size tracks the maximum written position */
     ota_assembly_reset();
-    ota_is_active_flag = 0;
     uint8_t data[25];
     uint8_t pkt[48];
 
     /* Chunk 1 arrives first (out of order), offset = 512 */
     for (uint8_t i = 0; i < 25; i++) data[i] = (uint8_t)(0x10 + i);
     Build_CoAP_OTA_Frame(1, 2, data, 25, pkt, sizeof(pkt));
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 48), 1);
+    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_STORED);
     /* offset=512, payload_len=25 → pending_ota_size = 537 */
     ASSERT_EQ(pending_ota_size, 537);
 
     /* Chunk 0 arrives second, offset = 0 */
     Build_CoAP_OTA_Frame(0, 2, data, 25, pkt, sizeof(pkt));
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 48), 1);
+    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_COMPLETED);
     /* offset=0, payload_len=25 → 25 < 537, so pending_ota_size stays 537 */
     ASSERT_EQ(pending_ota_size, 537);
-    ASSERT_EQ(ota_is_active_flag, 1);  /* All chunks received */
 }
 
 /* [FW.53 · FW.60] Після повної збірки пакет тієї ж кампанії (повторний фетч курсора)
@@ -1624,22 +1474,20 @@ TEST(test_ota_assembly_size_tracking) {
  * глобалів main.c) — ARM compile-lane, без виконання. */
 TEST(test_ota_assembly_duplicate_after_complete_keeps_size) {
     ota_assembly_reset();
-    ota_is_active_flag = 0;
     uint8_t data[25];
     for (uint8_t i = 0; i < 25; i++) data[i] = (uint8_t)(0x10 + i);
     uint8_t pkt[48];
 
     /* Кампанія A: 2 чанки → pending_ota_size = 537 (бачимо з size_tracking) */
     Build_CoAP_OTA_Frame(1, 2, data, 25, pkt, sizeof(pkt));
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 48), 1);
+    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_STORED);
     Build_CoAP_OTA_Frame(0, 2, data, 25, pkt, sizeof(pkt));
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 48), 1);
+    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_COMPLETED);
     ASSERT_EQ(pending_ota_size, 537);
-    ASSERT_EQ(ota_is_active_flag, 1);    /* Збірка A завершена, bitmap очищено */
 
     /* Повторний фетч пакета A після завершення — дубль: зібране ціле */
     Build_CoAP_OTA_Frame(1, 2, data, 25, pkt, sizeof(pkt));
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 48), 2);
+    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_DUPLICATE);
     ASSERT_EQ(pending_ota_size, 537);
 }
 
@@ -1648,27 +1496,23 @@ TEST(test_ota_assembly_duplicate_chunk_ignored) {
      * Без bitmap: 2 chunks expected, chunk 0 arrives twice → chunks_received=2
      * → premature activation з неповними даними (chunk 1 missing). */
     ota_assembly_reset();
-    ota_is_active_flag = 0;
     uint8_t data[10];
     uint8_t pkt[48];
 
     /* Chunk 0 — перший раз */
     for (uint8_t i = 0; i < 10; i++) data[i] = (uint8_t)(0xA0 + i);
     Build_CoAP_OTA_Frame(0, 2, data, 10, pkt, sizeof(pkt));
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 48), 1);
+    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_STORED);
     ASSERT_EQ(ota_chunks_received, 1);
-    ASSERT_EQ(ota_is_active_flag, 0);
 
-    /* Chunk 0 — дублікат (ACK loss retransmit) */
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 48), 2);  /* Must return 2 = duplicate */
+    /* Chunk 0 — дублікат (ACK loss retransmit): тіло не «зібране» з діркою */
+    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_DUPLICATE);
     ASSERT_EQ(ota_chunks_received, 1);  /* Counter NOT inflated */
-    ASSERT_EQ(ota_is_active_flag, 0);   /* Premature activation prevented */
 
     /* Chunk 1 — нормальний */
     for (uint8_t i = 0; i < 10; i++) data[i] = (uint8_t)(0xB0 + i);
     Build_CoAP_OTA_Frame(1, 2, data, 10, pkt, sizeof(pkt));
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 48), 1);
-    ASSERT_EQ(ota_is_active_flag, 1);   /* Now truly all chunks received */
+    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_COMPLETED);   /* Now truly all chunks received */
 }
 
 TEST(test_ota_assembly_chunk_index_above_max) {
@@ -1679,19 +1523,16 @@ TEST(test_ota_assembly_chunk_index_above_max) {
     pkt[0] = 0x99;
     pkt[1] = 0x00; pkt[2] = 0x10;  /* index = 16 = OTA_MAX_CHUNKS */
     pkt[3] = 0x00; pkt[4] = 0x20;  /* total = 32 */
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 48), 0);  /* Must reject */
+    ASSERT_EQ(Ota_Body_Accept(pkt, 48), OTA_CHUNK_REJECTED);  /* Must reject */
 }
 
 TEST(test_ota_assembly_bitmap_reset_after_complete) {
     /* Після збірки бітмап і лічильник обнулено — це і є мітка «тіло зібране» (Ota_Body_Complete); наступну кампанію починає світанок за хінтом */
     ota_assembly_reset();
-    ota_is_active_flag = 0;
     uint8_t data[4] = {0xCA, 0xFE, 0xBA, 0xBE};
     uint8_t pkt[32];
     Build_CoAP_OTA_Frame(0, 1, data, 4, pkt, sizeof(pkt));
-    ASSERT_EQ(Assemble_OTA_Chunk(pkt, 32), 1);
-    ASSERT_EQ(ota_is_active_flag, 1);
-    /* Bitmap should be reset */
+    ASSERT_EQ(Ota_Body_Accept(pkt, 32), OTA_CHUNK_COMPLETED);
     ASSERT_EQ(ota_chunk_bitmap, 0);
 }
 
@@ -1699,12 +1540,15 @@ TEST(test_ota_assembly_bitmap_reset_after_complete) {
  * 6. RSSI CLAMP TESTS
  * ════════════════════════════════════════════════════════════════════ */
 
-/* Extracted RSSI clamping logic matching OnRxDone fix */
+/* Затискання живе в LoRa_Rx_Accept (queen/lora_rx_ring.h) — судимо його через кадр. */
 static int8_t Clamp_RSSI(int16_t rssi)
 {
-    if (rssi < -128) rssi = -128;
-    if (rssi > 127) rssi = 127;
-    return (int8_t)rssi;
+    uint8_t pkt[16] = {0};
+    int8_t  stored = 0;
+    reset_lora_rx_ring();
+    Simulate_OnRxDone(pkt, 16, rssi, 0);
+    (void)Ring_Pop16(pkt, &stored, &snr_sink);
+    return stored;
 }
 
 TEST(test_rssi_clamp_normal) {
@@ -3039,7 +2883,6 @@ int main(void)
     RUN(test_ota_assembly_full_512_chunk);
     RUN(test_ota_assembly_duplicate_after_complete_keeps_size);
     RUN(test_ota_assembly_bounds_overflow);
-    RUN(test_ota_assembly_invalid_marker);
     RUN(test_ota_assembly_zero_total_chunks);
     RUN(test_ota_assembly_too_small_aligned);
     RUN(test_ota_assembly_below_min_frame);

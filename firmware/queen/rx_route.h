@@ -81,7 +81,7 @@ static inline uint8_t Queen_Reflex_In_Time(uint32_t heard_ms, uint32_t now_ms) {
  * заголовком (≈ одне з пʼяти мільйонів), пропало б; кадр ІНШОГО кластера після розшифрування —
  * шум, якого тут не впізнати (в ECB-ері він лягає в кеш фантомом). */
 #define OTA_MARKER            0x99    /* чанк тіла: [0x99][index:2][total:2][≤ 11 Б] */
-#define QUEEN_OTA_BLOCKS_MAX  745u    /* чанків у повному буфері збирання — звіряє _Static_assert у main.c */
+#define QUEEN_OTA_BLOCKS_MAX  745u    /* чанків у повному буфері збирання — звіряє _Static_assert в ota_window.h */
 
 static inline uint8_t Queen_Rx_Is_Downlink(const uint8_t p[16]) {
     if (p[0] == SILKEN_BEACON_MARKER) return (uint8_t)(p[10] == SILKEN_BEACON_MAGIC_BYTE);
