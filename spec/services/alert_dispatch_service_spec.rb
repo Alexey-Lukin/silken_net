@@ -511,6 +511,51 @@ end
     end
   end
 
+  # 🔴 [ARCH.59 лік 3 · ARCH.75] Колбеки алерту біжать ПІСЛЯ його коміту, і постановка сповіщення йде в Redis. Її збій
+  # виносив виняток повз аварійну відповідь, а наступний кадр — уже дубль: сирену й клапан не замовляв ніхто,
+  # доки тривогу не закриє людина. Лист дожене `AlertNotificationSweepWorker`, відповіді не доганяв ніхто.
+  describe "an alert committed while Redis refuses its notification" do
+    let(:gateway) { create(:gateway, :online, cluster: cluster) }
+    let(:active_fire) { tree.ews_alerts.status_active.alert_type_fire_detected }
+
+    before do
+      create(:actuator, :fire_siren, gateway: gateway, state: :idle)
+      restore_broadcasts!(:alert_notify)
+      allow(AlertNotificationWorker).to receive(:perform_async).and_raise(RedisClient::CannotConnectError, "redis down")
+      allow(EmergencyResponseService).to receive(:call).and_call_original
+      allow(Sentry).to receive(:capture_exception)
+    end
+
+    it "still issues the siren command and reports the failed notification" do
+      log = create(:telemetry_log, tree: tree, temperature_c: 95)
+
+      expect { described_class.analyze_and_trigger!(log) }.to change(ActuatorCommand, :count).by(1)
+
+      expect(ActuatorCommand.last).to have_attributes(command_payload: "ACTIVATE_SIREN", ews_alert: active_fire.sole)
+      expect(active_fire.sole.notification_pending).to be(true) # мітка для свіпу
+      expect(Sentry).to have_received(:capture_exception)
+        .with(an_instance_of(RedisClient::CannotConnectError), extra: { did: tree.did })
+    end
+
+    # Стан прошивки не сміє глушити вогонь — і винятком теж: гілка пожежі стоїть за ним у тому ж кадрі.
+    it "still reaches the fire branch when the firmware alert before it lost its notification" do
+      reverted = TelemetryLog::FW_REPORT_SEMANTIC_BIT | TelemetryLog::FW_REPORT_REVERTED_BIT | 5
+      log = create(:telemetry_log, tree: tree, temperature_c: 95, firmware_version_id: reverted)
+
+      expect { described_class.analyze_and_trigger!(log) }.to change(ActuatorCommand, :count).by(1)
+      expect(active_fire.count).to eq(1)
+    end
+
+    # Другий кінець дискримінатора: рядка немає — тривоги немає, і збій летить гучно.
+    it "re-raises when the alert itself never landed" do
+      allow(EwsAlert).to receive(:create!).and_raise(ActiveRecord::ConnectionFailed, "server closed the connection")
+      log = create(:telemetry_log, tree: tree, temperature_c: 95)
+
+      expect { described_class.analyze_and_trigger!(log) }.to raise_error(ActiveRecord::ConnectionFailed)
+      expect(EmergencyResponseService).not_to have_received(:call)
+    end
+  end
+
   describe "rate limiting (SEC.10)" do
     it "suppresses critical alerts after MAX_ALERTS_PER_DID_PER_WINDOW" do
       target_tree = create(:tree, cluster: cluster, tree_family: family)

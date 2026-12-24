@@ -216,19 +216,31 @@ class AlertDispatchService
     # кредит уже закоміченого рядка. Форма — прецедент `EwsAlert.escalate_field_audit!`:
     # SAVEPOINT (ковтання `RecordNotUnique` не отруїть транзакцію викликача) + вузьке
     # `:taken`. Rescue обіймає лише `create!`: `RecordNotUnique` з побічних дій нижче — не дедуп.
-    alert = begin
+    alert = nil
+    begin
       EwsAlert.transaction(requires_new: true) do
+        # Блок `create!` віддає запис ДО збереження — після збою колбека його інакше нізвідки взяти.
         EwsAlert.create!(
           cluster: cluster, tree: tree, severity: :critical,
           alert_type: alert_type, message_key: message_key, message_params: message_params
-        )
+        ) { |record| alert = record }
       end
     rescue ActiveRecord::RecordNotUnique
-      nil
+      alert = nil
     rescue ActiveRecord::RecordInvalid => e
       raise unless e.record.errors.of_kind?(:alert_type, :taken)
 
-      nil
+      alert = nil
+    rescue StandardError => e
+      raise unless alert&.persisted?
+
+      # 🔴 [ARCH.75] Рядок закомічено — впав КОЛБЕК після нього (постановка сповіщення ходить у Redis). ⛔ Не
+      # перекидати: наступний кадр уже дубль, тож аварійної відповіді не замовив би ніхто, доки тривогу не
+      # закриє людина, а гілки нижче за викликачем (стан прошивки стоїть ПЕРЕД пожежею) кадр не побачив би
+      # зовсім. Саме сповіщення дожене `AlertNotificationSweepWorker` за міткою `notification_pending`.
+      Rails.logger.error "🛑 [EWS ALERT] #{alert_type} | #{tree.did}: колбек після коміту впав (#{e.class}: #{e.message}) — " \
+                         "тривога активна, відповідь іде далі, сповіщення дожене свіп."
+      Sentry.capture_exception(e, extra: { did: tree.did })
     end
 
     # Встановлюємо "режим тиші" на 5 хвилин для цього типу тривоги — і на дублі теж:
