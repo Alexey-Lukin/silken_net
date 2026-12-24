@@ -246,23 +246,26 @@ def scene_torn(d: Path, build: Path) -> list[str]:
 
 
 def scene_cuts(d: Path, build: Path) -> list[str]:
-    """Обрив живлення на КОЖНІЙ операції Flash від відкриття сторінки: історія ціла, епох дві."""
-    bad = []
+    """Обрив живлення на КОЖНІЙ операції Flash від відкриття сторінки: історія ціла, епох дві, журнал пише далі."""
+    bad, torn = [], set()
     split = bench("08_logger_readout")
-    for op in range(5):
-        for part in ("0.1", "0.6"):
-            b = Board(d / "vboard", build / f"{CYCLE}.elf", "--seed", str(op + 3))
-            if op:                               # op = 0 рве першу ж операцію чистого журналу
+    # Частка обірваного запису: 0.1 — dw ще стертий, 0.6 — ліг цілим, 0.3 — недописаний, і за одних насінь він читається
+    # помилкою ECC, а за інших — сміттям без неї
+    for op in range(8):                          # 0 стирання · 1 заголовок · 2 якір старту · 3 пара; з 4-ї — після візиту
+        for part, seed in (("0.1", op + 3), ("0.3", 1), ("0.3", 4), ("0.3", 8), ("0.6", op + 3)):
+            b = Board(d / "vboard", build / f"{CYCLE}.elf", "--seed", str(seed))
+            if op > 3:
                 b.run(2 * CADENCE_S + 120)
-            before = capture(b)[1] if op else []
-            b.cmd(f"cut {max(op - 1, 0)} {part}")
+            before = capture(b)[1] if op > 3 else []
+            b.cmd(f"cut {op - 4 if op > 3 else op} {part}")
             for _ in range(12):
                 b.run(CADENCE_S)
                 if b.lost:
                     break
-            here = f"операція {op}, частка {part}"
+            here = f"операція {op}, частка {part}, насіння {seed}"
             if not b.lost:
                 bad.append(f"{here}: обриву не сталось")
+            torn.add(b.flash_ops - 1)            # справжній номер обірваної операції, не той, що просили
             b.cmd("por 3")
             b.run(4 * CADENCE_S + 300)
             rc, lines, said = capture(b)
@@ -270,10 +273,14 @@ def scene_cuts(d: Path, build: Path) -> list[str]:
                 bad.append(f"{here}: зчитування — код {rc}: {said.strip()[-160:]}")
             if gone := [x for x in map(tuple, rows(before)) if x not in set(map(tuple, rows(lines)))]:
                 bad.append(f"{here}: з історії зникло вимірів — {len(gone)}")
+            if (fresh := len(rows(lines)) - len(rows(before))) < 4:              # чотири каденси по обриві — дві пари
+                bad.append(f"{here}: нових вимірів {fresh} — після обриву журнал не пише")
             epochs = split.split_epochs(split.parse_capture("\n".join(lines))["dump"]["records"])
             if len(epochs) > 2:
                 bad.append(f"{here}: епох живлення {len(epochs)}, а втрата одна")
             bad += done(b)
+    if torn != set(range(8)):
+        bad.append(f"обірвано операції Flash № {sorted(torn)}, а не кожну від 0 до 7")
     return bad
 
 
