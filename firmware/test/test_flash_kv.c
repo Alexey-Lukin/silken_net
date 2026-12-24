@@ -445,6 +445,20 @@ TEST(test_wear_one_erase_per_compact_per_page) {
     ASSERT_EQ((flash.erase_count[0] - e0) + (flash.erase_count[1] - e1), 10);
 }
 
+/* Справний старт не стирає й не пише, котра сторінка не була б головою: у Standby (FW.54) старт — кожне пробудження. */
+TEST(test_wear_a_healthy_boot_costs_nothing) {
+    fresh_mount();
+    ASSERT_TRUE(FlashKv_Put32(&kv, 0x55, 5u));
+    for (int head = 0; head < 2; head++) {
+        const MockFlash before = flash;
+        FlashKv kv2;
+        ASSERT_TRUE(FlashKv_Mount(&kv2, &mock_ops, &flash, MOCK_PAGE_DWS));
+        ASSERT_EQ(kv2.active, head);
+        ASSERT_EQ(memcmp(&before, &flash, sizeof flash), 0);
+        ASSERT_TRUE(FlashKv_Compact(&kv));
+    }
+}
+
 /* ════════════════════════════════════════════════════════════════════
  * 6. [FW.2 TRL-7] FC high-water поверх KV (fc_hiwater.h, ключ 0x14)
  *
@@ -874,6 +888,7 @@ int main(void)
 
     printf("\n— Wear —\n");
     RUN(test_wear_one_erase_per_compact_per_page);
+    RUN(test_wear_a_healthy_boot_costs_nothing);
 
     printf("\n— [FW.2 TRL-7] FC high-water поверх KV (0x14) —\n");
     RUN(test_fw2_load_empty_kv_no_floor);

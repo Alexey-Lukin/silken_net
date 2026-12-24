@@ -181,7 +181,8 @@ int FlashKv_Mount(FlashKv *kv, const FlashKvOps *ops, void *io, uint16_t page_dw
     } else if (v0 || v1) {
         kv->active = (uint8_t)(v1 ? 1 : 0);
         kv->seq = v1 ? seq1 : seq0;
-        /* Сусідка без FINI = обірваний compact → прибрати недобудову. */
+        /* Сусідка без FINI = обірваний compact → прибрати недобудову. Чистої не чіпати: у Standby (FW.54) старт —
+         * кожне пробудження. */
         uint8_t other = (uint8_t)(1u - kv->active);
         if (kv_read(kv, other, 0) != KV_ERASED_DW) (void)kv->ops->erase_page(kv->io, other);
     } else {
