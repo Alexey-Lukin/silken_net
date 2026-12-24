@@ -55,7 +55,7 @@
 |---|---|
 | [`00_06 §2`](../../00_06_SSOT_Documentation_Standard.md) | One-Home реєстрація цього concern'у (дзеркала → правити в домі) |
 | [`00_07`](../../00_07_Action_Plan_Tracker.md) | §00b BIZ.*/UNI.* — **дім стану** кожного артефакта (що зроблено, що 👤/⚖️) |
-| [`00_04`](../../00_04_Nature_as_a_Service_Contracts.md) | Договірний шар: межі для будь-якого договору (§1.1, §3), відкриті юр-передумови (§8) |
+| [`00_04`](../../00_04_Nature_as_a_Service_Contracts.md) | Договірний шар: межі, що пережили зняту модель (§1.1, §3), відкриті юр-передумови (§8) |
 | [`00_01 §8`](../../00_01_Vision_Mission_and_Roadmap.md) | IP-постава (defensive-publication, ліцензійна матриця) + ™/юр-review-канали (§4) |
 | [`../outreach/legal_business_outreach.md`](../outreach/legal_business_outreach.md) | Dispatch-карта: пакет → людина → що просимо → що розблокує |
 | [`business/business_registry.md`](../business/business_registry.md) | Сусідній реєстр — ринок/комерція (SLA · реєстри · страхування · стандарти) |
