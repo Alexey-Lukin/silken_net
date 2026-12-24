@@ -258,9 +258,10 @@ module Maintenance
     # ⚖️ [SEC.37, founder 2026-10-25] Цифри поля — час ДІЛЯНКИ: сервер прочитає їх у тій самій
     # зоні. Без відомої ділянки «зараз» не підставляється — будь-яка зона тут дала б тихий зсув
     # на різницю зон; уже вписаний момент (422 без цілі) друкується в зоні, у якій його прочитали.
+    # «Зараз» — лише щойно відкритій формі: у відхиленій друге натискання подало б його за час візиту.
     def performed_at_site_value
       zone = @site_time_zone || Time.zone
-      moment = @record.performed_at || (Time.current if @site_time_zone)
+      moment = @record.performed_at || (Time.current if @site_time_zone && @record.errors.empty?)
       moment&.in_time_zone(zone)&.strftime(MaintenanceRecord::SITE_TIME_INPUT_FORMAT)
     end
 

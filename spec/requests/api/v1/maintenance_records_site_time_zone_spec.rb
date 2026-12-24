@@ -113,7 +113,7 @@ RSpec.describe "Maintenance record — site time zone [SEC.37]", type: :request 
 
   # Одрук у номері цілі повертає форму. Лісник виправляє номер, часу не чіпає, а сервер читає цифри поля
   # в зоні ділянки, — тож форма мусить віддати рівно ті, які дістала: надруковані в UTC рухали б візит.
-  describe "an edit whose new target is unknown" do
+  describe "an edit returned by the form" do
     let(:record) do
       create(:maintenance_record, user: forester, maintainable: tree, performed_at: Time.utc(2026, 5, 20, 3, 0, 37))
     end
@@ -140,6 +140,13 @@ RSpec.describe "Maintenance record — site time zone [SEC.37]", type: :request 
         edit({ maintainable_type: "Tree", maintainable_id: tree.id }, returned_digits(page))
         expect(record.reload.performed_at).to eq(Time.utc(2026, 5, 20, 3, 0, 37))
       end
+    end
+
+    it "does not answer a cleared time with the current moment" do
+      page = edit({ maintainable_id: tree.id }, "")
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(returned_digits(page)).to be_blank
     end
 
     # Дзеркало: цифри, які людина змінила, читаються й друкуються в тій самій зоні.
@@ -174,6 +181,15 @@ RSpec.describe "Maintenance record — site time zone [SEC.37]", type: :request 
         reason = page.at_css("##{page.at_css("[aria-invalid='true']")['aria-describedby']}").text
         expect(reason).to include("no such number")
       end
+    end
+
+    # «Зараз» — підказка щойно відкритій формі. У відхиленій воно ставало б часом візиту вже за другим
+    # натисканням: лісник бачить заповнене поле й подає вечірню мить замість ранкової роботи.
+    it "leaves a forgotten time empty instead of filling in the moment of the second press" do
+      page = submit(tree.id, "")
+
+      expect(marked_fields(page)).to eq([ "maintenance_record[performed_at]" ])
+      expect(page.at_css("input[name='maintenance_record[performed_at]']")["value"]).to be_blank
     end
 
     it "still refuses a future visit, and prints the limit by the clock of the site" do
