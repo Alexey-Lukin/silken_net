@@ -85,6 +85,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 |----|------|----------|-------|
 | sn-alert-partition-maintenance-failed | partition maintenance failures > 0 за 24h | critical | 0m |
 | sn-alert-fraud-detected | fraud rate > 0/s, лише підписані батчі (`attested="true"`) | critical | 2m |
+| sn-alert-wire-era-mismatch | coap_packets_received (wire_era_mismatch) increase[2h] > 0 — підписані батчі не тієї ери, що TELEMETRY_CCM_ENABLED: жоден не розпаковано | critical | 0m |
 | sn-alert-oracle-balance-critical | oracle_balance_ratio < 0.2 | critical | 5m |
 | sn-alert-panic-replay | panic replay > 0.1/s | critical | 2m |
 | sn-alert-scrape-target-down | min by (slot, process) up{job="silken_net_scraper"} < 1 (5 таргетів: 3 production + 2 canopy; NoData→Alerting = Alloy впав) | critical | 5m |

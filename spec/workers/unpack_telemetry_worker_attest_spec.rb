@@ -64,6 +64,20 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
     body + [ sig_hex ].pack("H*")
   end
 
+  def alert_rule(uid)
+    YAML.safe_load(Rails.root.join("deploy/grafana/alerts/silkennet-alerts.yaml").read, aliases: true)
+        .fetch("groups").flat_map { |group| group.fetch("rules") }.find { |rule| rule["uid"] == uid }
+  end
+
+  # Очима правила: селектор — з yaml, приріст — зі справжнього реєстру.
+  def seen_by(uid)
+    expr = alert_rule(uid).fetch("data").filter_map { |datum| datum.dig("model", "expr") }.join
+    expr.scan(/(silkennet_\w+)(?:\{([^}]*)\})?/).sum do |name, matchers|
+      wanted = matchers.to_s.scan(/(\w+)="([^"]*)"/).to_h.transform_keys(&:to_sym)
+      SilkenNet::Metrics::REGISTRY.get(name.to_sym).values.sum { |labels, value| wanted <= labels ? value : 0 }
+    end
+  end
+
   describe "golden-KAT parity (дзеркало firmware/test/test_queen_attest.c)" do
     # "SILKEN-NET-L1-QATT-GOLDEN-SEED!!" — ASCII-байти C-масиву GOLDEN_SEED
     let(:golden_seed_hex) { "SILKEN-NET-L1-QATT-GOLDEN-SEED!!".unpack1("H*") }
@@ -763,6 +777,9 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, health: ccm_health,
                            iv_ct: encrypt_body(frame, key_record.binary_key))
     end
+    let(:ecb_batch) do
+      build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: encrypt_body("ECB_BATCH", key_record.binary_key))
+    end
 
     before { allow(TelemetryUnpackerService).to receive(:call).and_call_original }
 
@@ -783,30 +800,23 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       expect(GatewayTelemetryWorker).to have_received(:perform_async).once
     end
 
-    it "у зворотний бік так само: ECB-батч за ввімкненого прапорця чекає, а не падає на MIC" do
-      ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
-      ecb_batch = build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid,
-                                       iv_ct: encrypt_body("ECB_BATCH", key_record.binary_key))
+    # Королева при цьому здорова на вигляд: підпис вона довела, живість і пульс є. А рядків немає ні від кого, разом із
+    # пожежами, і DeadSet скаже про це лише за вікном повторів — тож дзвонить перша ж спроба.
+    it "в обидва боки будить чергового одразу" do
+      expect(alert_rule("sn-alert-wire-era-mismatch").dig("labels", "severity")).to eq("critical")
 
-      expect { perform_as("b" * 24, ecb_batch) }.to raise_error(described_class::WireEraMismatchError)
+      { "false" => ccm_batch, "true" => ecb_batch }.each do |flag, batch|
+        ENV["TELEMETRY_CCM_ENABLED"] = flag # cleanup: глобальний ENV-snapshot у rails_helper
+        expect { expect { perform_as(SecureRandom.hex(12), batch) }.to raise_error(described_class::WireEraMismatchError) }
+          .to change { seen_by("sn-alert-wire-era-mismatch") }.by(1)
+      end
     end
   end
 
   # 🔴 [ARCH.109 · S2.4] Порт інтейку відкритий світові, а UID їде відкритим текстом: 48 випадкових байтів під ним
   # розшифровуються в шум. Черговий прокидається лише від того, що сказала сама Королева, — від підписаного батча.
-  # Судимо очима правила: селектор — з yaml, приріст — зі справжнього реєстру.
   describe "хто може розбудити чергового" do
     before { allow(TelemetryUnpackerService).to receive(:call).and_call_original }
-
-    def seen_by(uid)
-      rules = YAML.safe_load(Rails.root.join("deploy/grafana/alerts/silkennet-alerts.yaml").read, aliases: true)
-                  .fetch("groups").flat_map { |group| group.fetch("rules") }
-      expr = rules.find { |rule| rule["uid"] == uid }.fetch("data").filter_map { |datum| datum.dig("model", "expr") }.join
-      expr.scan(/(silkennet_\w+)(?:\{([^}]*)\})?/).sum do |name, matchers|
-        wanted = matchers.to_s.scan(/(\w+)="([^"]*)"/).to_h.transform_keys(&:to_sym)
-        SilkenNet::Metrics::REGISTRY.get(name.to_sym).values.sum { |labels, value| wanted <= labels ? value : 0 }
-      end
-    end
 
     def deliver(payload)
       described_class.new.perform(Base64.strict_encode64(payload), "203.0.113.7", gateway.uid)

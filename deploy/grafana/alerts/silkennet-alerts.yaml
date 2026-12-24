@@ -262,6 +262,56 @@ groups:
           team: security
 
       # -----------------------------------------------------------------------
+      # P0: Підписаний батч не тієї ери, що TELEMETRY_CCM_ENABLED [FW.2, 03_05 §2.2]
+      # Такого батча воркер не розпаковує, а лишає в повторах, тож fraud і MIC мовчать, а
+      # Королеви на вигляд здорові: підпис чинний, пульс є. Рядків — і пожеж — при цьому
+      # немає ні від кого, і DeadSet скаже про це лише за вікном повторів. Наслідок той
+      # самий, що в `sn-alert-gateway-faulty` (кластер осліп), тільки на весь флот.
+      # ⚠️ P0 стороннім кнопки не дає: еру судять лише в чинно підписаному батчі.
+      # ⚠️ Вікно запиту — довше за найдовшу паузу повтору (`UplinkRetryPolicy`): коротше
+      # гасило б і запалювало правило щогодини, доки батчі чекають.
+      # -----------------------------------------------------------------------
+      - uid: sn-alert-wire-era-mismatch
+        title: "🔴 Signed batches of the wrong wire era (fleet telemetry not unpacked)"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 7200, to: 0 }
+            datasourceUid: ${DATASOURCE_UID}
+            model:
+              expr: 'sum by (slot) (increase(silkennet_coap_packets_received_total{status="wire_era_mismatch"}[2h]))'
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              refId: B
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              refId: C
+              expression: B
+              conditions:
+                - evaluator: { params: [0], type: gt }
+                  operator: { type: and }
+                  query: { params: [B] }
+                  reducer: { params: [], type: last }
+        noDataState: OK
+        execErrState: Error
+        for: 0m
+        annotations:
+          summary: "Батчі не тієї ери, що TELEMETRY_CCM_ENABLED: {{ $values.B.Value | printf \"%.0f\" }} спроб за 2h, і жоден кадр із них не ліг — зокрема пожежний."
+          description: "Підписаний заголовок Королеви каже одну еру (ECB чи CCM), а TELEMETRY_CCM_ENABLED job-процесу — іншу, тож батч не розпаковано: ні рядків, ні тривог про пожежу, хоча Королеви на звʼязку й last_attested_at свіжий. Якщо фліпу FW.2 зараз немає — прапорець загубив чи змінив деплой: поверни його в env job-ролі й перезапусти її. Якщо фліп чи відкат іде — прапорець один на всі кластери, а прошивка частини Королев ще іншої ери: доведи до однієї. Батчі не втрачено: вони чекають у повторах (UplinkRetryPolicy) і за годину з лишком після ліку ляжуть самі; хто пересидів вікно, той у DeadSet — повторити поіменно (06_06 §5.1). Котра Королева — рядок «ера підписаного батча розійшлась» у лозі job-процесу. 03_05 §2.2 / FW.2."
+          runbook_url: "docs/03_05_Hardware_Symmetric_Crypto_and_Security.md"
+        labels:
+          severity: critical
+          component: telemetry
+          team: ops
+
+      # -----------------------------------------------------------------------
       # P0: Oracle balance ratio критично низький
       # Назва «Oracle wallet» — словник коду, а не сирота W1: `Web3::OracleSigner`,
       # `silkennet_oracle_balance*`, `EwsAlert` `oracle_balance_low`, `rake treasury:balances`.

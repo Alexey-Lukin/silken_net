@@ -150,11 +150,14 @@ class UnpackTelemetryWorker
 
       # 🔴 [FW.2] Прапорець ери один на всі кластери, а біт ери (останній байт header'а) підписаний разом із батчем, тож
       # чужої розкладки не вгадуємо: ECB-розбір CCM-батча дає вигадані рядки й пожежі, а решта кадрів зникає за
-      # «успіхом». Виняток лишає батч у повторах: прапорець наздожене — той самий jid його дотисне, ні — DeadSet і його
-      # правило. ⛔ Не ArgumentError: його нижче ковтає гілка Base64. Непідписаному біту ери вірити не можна — там пасок
+      # «успіхом». Виняток лишає батч у повторах: прапорець наздожене — той самий jid його дотисне, ні — DeadSet.
+      # Доти рядків немає ні від кого, а Королева на вигляд здорова (живість і пульс уже стоять), тож кожна спроба
+      # лічиться: мітку читає P0 `sn-alert-wire-era-mismatch`.
+      # ⛔ Не ArgumentError: його нижче ковтає гілка Base64. Непідписаному біту ери вірити не можна — там пасок
       # стоїть у розборі (`TelemetryUnpackerService#process_chunk`).
       if gateway_attested &&
          envelope.getbyte(QATT_HEADER_LEN - 1).anybits?(GatewayTelemetryLog::HFLAG_CCM_ERA) != TelemetryUnpackerService.ccm_enabled?
+        SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "wire_era_mismatch" })
         raise WireEraMismatchError, "#{gateway.uid}: ера підписаного батча розійшлась із TELEMETRY_CCM_ENABLED"
       end
 

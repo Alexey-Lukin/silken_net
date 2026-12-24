@@ -174,8 +174,8 @@ it "no expression reads a raw datasource query — only a reduce may" do
   # лік. Відтворити: `ruby -ryaml -e 'puts YAML.load_file("deploy/grafana/alerts/silkennet-alerts.yaml")["groups"].sum { |g| g["rules"].size }'`.
   # ⊕ [⚖️ founder 2026-12-13 «Зняти все троє», INF.22] 33 → 32: `sn-alert-rpc-errors` пішов разом зі
   # своїм рядом — свідома зміна популяції, не колапс парсера. ⊕ [2026-12-24] 32 → 33: `sn-alert-qatt-bad-signature`.
-  # ⊕ 33 → 34: `sn-alert-unattested-rejects`.
-  expect(rules.size).to be >= 34, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
+  # ⊕ 33 → 34: `sn-alert-unattested-rejects`. ⊕ 34 → 35: `sn-alert-wire-era-mismatch`.
+  expect(rules.size).to be >= 35, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
 
   offenders = rules.filter_map do |rule|
     data = rule.fetch("data")
@@ -324,24 +324,27 @@ end
 
   # 🔴 Фільтр мітки ⟷ мітки, які ПИШЕ код (`06_03 §2.9`: перше правило з таким фільтром заводить і пін). Парність
   # нижче бачить лише ІМʼЯ метрики, тож друкарська помилка в ЗНАЧЕННІ мітки дала б правило, що мовчить від
-  # народження. Популяція деривується з воркера, присуд поіменний: новий `attest_*`-статус червонить, доки його
-  # не віднесуть до однієї з груп.
-  describe "the rejected-signature rule [L1 QATT, 03_05 §2.2]" do
-    let(:expr) do
-      rules = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
-      rule = rules.find { |r| r["uid"] == "sn-alert-qatt-bad-signature" }
-      rule.fetch("data").filter_map { |d| d.dig("model", "expr") }.join
+  # народження. Популяція деривується з воркерів, присуд поіменний: новий статус червонить, доки його не віднесуть
+  # до правила або до тих, що лише лічаться.
+  describe "the uplink status rules [L1 QATT · FW.2, 03_05 §2.2]" do
+    let(:alerting) do
+      { "sn-alert-qatt-bad-signature" => %w[attest_bad_signature attest_bad_stored_key device_event_rejected],
+        "sn-alert-wire-era-mismatch" => %w[wire_era_mismatch] }
     end
-    let(:paged) { %w[attest_bad_signature attest_bad_stored_key device_event_rejected] }
+    let(:paged) { alerting.values.flatten }
 
-    it "filters on exactly the attest and device-event statuses that promise an alert" do
-      counted_only = %w[attest_rejected attest_no_pubkey attest_unknown_version attest_replay]
+    it "each filter on exactly the statuses that promise their alert" do
+      counted_only = %w[success unknown_device decrypt_error attest_rejected attest_no_pubkey attest_unknown_version attest_replay]
       written = %w[unpack_telemetry_worker device_event_worker].flat_map { |worker|
-        REPO_ROOT.join("app/workers/#{worker}.rb").read.scan(/status: "((?:attest|device_event)_[a-z_]+)"/)
+        REPO_ROOT.join("app/workers/#{worker}.rb").read.scan(/status: "([a-z_]+)"/)
       }.flatten.uniq
+      rules = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
 
       expect(written).to match_array(paged + counted_only)
-      expect(written.grep(/\A(?:#{expr[/status=~"([^"]+)"/, 1]})\z/)).to match_array(paged)
+      alerting.each do |uid, statuses|
+        expr = rules.find { |r| r["uid"] == uid }.fetch("data").filter_map { |d| d.dig("model", "expr") }.join
+        expect(written.grep(/\A(?:#{expr[/status=~?"([^"]+)"/, 1]})\z/)).to match_array(statuses), uid
+      end
     end
 
     # Серія з міткою народжується першим же інкрементом — одразу зі значенням 1, тож `increase()` ПЕРШОЇ підробки

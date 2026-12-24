@@ -391,7 +391,8 @@ module SilkenNet
     # CoAP UDP packets received by the daemon. Status values split by owner
     # process and never overlap: daemon-level (coap container — enqueued /
     # malformed / unknown_route / oversized) vs worker-level (job container —
-    # success / decrypt_error / unknown_device / attest_* / device_event_rejected). The exhaustive
+    # success / decrypt_error / unknown_device / attest_* / device_event_rejected / wire_era_mismatch —
+    # the last one counts attempts, not packets: the batch waits in the retries). The exhaustive
     # list lives at the call sites (CoapGate + UnpackTelemetryWorker + DeviceEventWorker);
     # sum by (status) across scrape targets is the honest full picture.
     # 🔴 `oversized` IS A BOUNDARY COUNTER, AND MISREADING IT COSTS AN INVESTIGATION [INF.17]:
@@ -405,9 +406,10 @@ module SilkenNet
       docstring: "Total CoAP UDP packets received by the telemetry daemon",
       labels: [ :status ]
     )
-    # [L1 QATT · SEC.21] Ці серії читає `sn-alert-qatt-bad-signature`, тож вони мусять існувати з нуля: мітка народжується
-    # першим інкрементом одразу з 1, і `increase()` ПЕРШОЇ відмови не бачив би — а вона зазвичай і єдина.
-    %w[attest_bad_signature attest_bad_stored_key device_event_rejected].each do |status|
+    # [L1 QATT · SEC.21 · FW.2] Ці серії читають правила (`sn-alert-qatt-bad-signature`, `sn-alert-wire-era-mismatch`), тож
+    # вони мусять існувати з нуля: мітка народжується першим інкрементом одразу з 1, і `increase()` ПЕРШОЇ відмови не
+    # бачив би — а вона зазвичай і єдина.
+    %w[attest_bad_signature attest_bad_stored_key device_event_rejected wire_era_mismatch].each do |status|
       COAP_PACKETS_RECEIVED_TOTAL.init_label_set({ status: status })
     end
 
