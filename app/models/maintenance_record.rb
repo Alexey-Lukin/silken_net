@@ -143,6 +143,11 @@ class MaintenanceRecord < ApplicationRecord
   # Підпис під заявкою оголошує мертвим ДЕРЕВО; шлюз такого стану не має, і заявка на нього
   # не засвідчувалась би ніколи.
   validate :biomass_claim_targets_a_tree
+  # Привʼязана тривога закривається сама (`EcosystemHealingWorker`), а номер її вводять руками: тривога
+  # дерева — лише для цього дерева чи шлюзу її кластера, кластерна — для цілі того самого кластера.
+  # Судиться, коли пара міняється: дерево, перенесене згодом, не робить старі записи невиправними.
+  validate :alert_is_about_the_target,
+           if: -> { ews_alert_id_changed? || maintainable_id_changed? || maintainable_type_changed? }
   # «Демонтаж» дерева виконується за секунди й відкату не має (`removed`), тож його дія й ціль —
   # єдине пояснення, чому дерево знято з флоту: помилку в них виправляє новий запис.
   validate :tree_decommissioning_is_final, on: :update
@@ -548,6 +553,17 @@ end
     return if maintainable.nil? || maintainable.is_a?(Tree)
 
     errors.add(:maintainable, :biomass_claim_needs_tree)
+  end
+
+  def alert_is_about_the_target
+    return if ews_alert.nil? || maintainable.nil?
+
+    same = if ews_alert.tree_id && maintainable.is_a?(Tree)
+      ews_alert.tree_id == maintainable.id
+    else
+      ews_alert.cluster_id == maintainable.cluster_id
+    end
+    errors.add(:ews_alert_id, :about_another_target) unless same
   end
 
   def tree_decommissioning_is_final

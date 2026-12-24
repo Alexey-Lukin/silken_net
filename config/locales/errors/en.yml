@@ -29,6 +29,8 @@ en:
             base:
               attested_record_frozen: An attested record cannot be changed — correct a mistake with a new record.
               decommissioning_is_final: The decommissioning has already removed the tree from the fleet, so this record's action and target cannot change — correct a mistake with a new record.
+            ews_alert_id:
+              about_another_target: belongs to another tree or cluster — check the number, or this record would close someone else's alert
             maintainable:
               biomass_claim_needs_tree: must be a tree — a biomass-extraction claim cannot be filed on a gateway
             photos:

@@ -489,6 +489,43 @@ RSpec.describe MaintenanceRecord, type: :model do
     end
   end
 
+  # 🔴 Привʼязана тривога закривається сама, а номер вводять руками: одна хибна цифра гасила як
+  # «Відновлено» пожежу на дереві, куди ніхто не їздив.
+  describe "the alert must be about the target" do
+    let(:cluster) { create(:cluster) }
+    let(:tree) { create(:tree, cluster: cluster) }
+    let(:neighbour) { create(:tree, cluster: cluster) }
+    let(:other_cluster) { create(:cluster, organization: cluster.organization) }
+
+    def record_on(target, alert) = build(:maintenance_record, maintainable: target, ews_alert: alert)
+
+    it "refuses the alert of another tree and the cluster-level alert of another cluster" do
+      expect(record_on(tree, create(:ews_alert, cluster: cluster, tree: neighbour))).not_to be_valid
+      expect(record_on(tree, create(:ews_alert, cluster: other_cluster, tree: nil))).not_to be_valid
+
+      gateway = create(:gateway, cluster: other_cluster)
+      record = record_on(gateway, create(:ews_alert, cluster: cluster, tree: tree))
+      expect(record).not_to be_valid
+      expect(record.errors).to be_of_kind(:ews_alert_id, :about_another_target)
+    end
+
+    it "accepts the tree's own alert, the cluster's alert, and a tree alert on the cluster's gateway" do
+      gateway = create(:gateway, cluster: cluster)
+
+      expect(record_on(tree, create(:ews_alert, cluster: cluster, tree: tree))).to be_valid
+      expect(record_on(tree, create(:ews_alert, :fire, cluster: cluster, tree: nil))).to be_valid
+      expect(record_on(gateway, create(:ews_alert, cluster: cluster, tree: neighbour))).to be_valid
+    end
+
+    # Дерево переїхало в інший кластер уже після візиту: старий запис мусить лишатись виправним.
+    it "judges the pair only when the pair changes" do
+      record = record_on(tree, create(:ews_alert, :fire, cluster: cluster, tree: nil)).tap(&:save!)
+      tree.update!(cluster: other_cluster)
+
+      expect(described_class.find(record.id).update(notes: "Reworded after the tree moved.")).to be true
+    end
+  end
+
   # «Демонтаж» дерева виконується за секунди й назад не відкочується. Правка, що переводить його на
   # інше дерево чи іншу дію, стирала б єдине пояснення, чому перше дерево знято з флоту.
   describe "a decommissioning of a tree is final" do

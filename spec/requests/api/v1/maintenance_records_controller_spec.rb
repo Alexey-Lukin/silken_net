@@ -869,6 +869,24 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
     # forester in org A must not be able to silence org B's ews alert by
     # attaching it to a maintenance record on their OWN (org A) tree.
     # =========================================================================
+    # Своя організація, але інше дерево: це не чужі права, а хибна цифра — тож 422 із причиною.
+    it "refuses to close the fire of a tree nobody visited" do
+      burning = create(:tree, cluster: create(:cluster, organization: organization))
+      fire = create(:ews_alert, :fire, cluster: burning.cluster, tree: burning)
+
+      expect {
+        post "/maintenance_records", headers: idempotent(headers), as: :json, params: {
+          maintenance_record: {
+            maintainable_type: "Tree", maintainable_id: own_tree.id, ews_alert_id: fire.id,
+            action_type: :inspection, performed_at: 1.hour.ago, notes: "Routine inspection of the node."
+          }
+        }
+      }.not_to change(MaintenanceRecord, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["errors"].join).to include("another tree or cluster")
+    end
+
     it "rejects an ews_alert_id belonging to another organization" do
       foreign_alert = create(:ews_alert, cluster: other_cluster, tree: other_tree)
 

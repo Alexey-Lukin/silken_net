@@ -3,6 +3,7 @@ lv:
   activerecord:
     attributes:
       maintenance_record:
+        ews_alert_id: Brīdinājums
         maintainable: Mērķis
         user: Izpildītājs
   attributes:

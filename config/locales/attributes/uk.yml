@@ -3,6 +3,7 @@ uk:
   activerecord:
     attributes:
       maintenance_record:
+        ews_alert_id: Тривога
         maintainable: Ціль
         user: Виконавець
   attributes:

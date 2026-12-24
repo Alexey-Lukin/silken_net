@@ -3,6 +3,7 @@ en:
   activerecord:
     attributes:
       maintenance_record:
+        ews_alert_id: Alert
         maintainable: Target
         user: Performer
   attributes:

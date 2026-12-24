@@ -29,6 +29,8 @@ lt:
             base:
               attested_record_frozen: Patvirtinto įrašo keisti negalima — klaidą taisykite nauju įrašu.
               decommissioning_is_final: Išmontavimas jau pašalino medį iš parko, todėl šio įrašo veiksmo ir taikinio keisti negalima — klaidą taisykite nauju įrašu.
+            ews_alert_id:
+              about_another_target: "— apie kitą medį ar klasterį; patikrinkite numerį, kitaip įrašas uždarytų svetimą"
             maintainable:
               biomass_claim_needs_tree: "— biomasės išgavimo paraiška teikiama tik medžiui"
             photos:

@@ -3,6 +3,7 @@ lt:
   activerecord:
     attributes:
       maintenance_record:
+        ews_alert_id: Įspėjimas
         maintainable: Taikinys
         user: Vykdytojas
   attributes:
