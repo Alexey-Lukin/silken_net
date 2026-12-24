@@ -83,7 +83,12 @@ RSpec.describe "ENV.fetch-without-default reaches runtime on every surface (INF.
     named = blocks.compact.flat_map do |env|
       kind == :clear ? (env["clear"] || {}).keys : Array(env["secret"])
     end
-    (named + extras).grep(/\A[A-Z][A-Z0-9_]{2,}\z/).uniq
+    # Плоский env, tags і аліас «ІМʼЯ:ДЖЕРЕЛО» Kamal теж приймає, а цей читач — ні: мовчки відкинуте імʼя
+    # лишило б ланцюг секрету несудженим, тож незнайома форма валить приклад і вчить читача.
+    foreign = blocks.compact.flat_map { |env| env.keys - %w[clear secret] } + (named + extras).grep_v(/\A[A-Z][A-Z0-9_]{2,}\z/)
+    raise "config/deploy.yml: форма env, якої ця спека не читає — #{foreign.inspect}" if foreign.any?
+
+    (named + extras).uniq
   end
 
 

@@ -65,8 +65,7 @@
 #   script itself), so a reader dutifully "restoring equality" would delete live trigger paths.
 #   The heredoc's PRESENCE contract lives in
 #   spec/deploy/anchor_coap_env_spec.rb (which names must/mustn't be there); only the FORM OF
-#   VALUES is judged here — deliberately two predicates, one grammar (borrowed byte-for-byte
-#   from that spec so the heredoc never gets a second, divergent parser).
+#   VALUES is judged here — deliberately two predicates over one heredoc, found the same way.
 #
 # ⚠️ Declared vacuum: invariant A over YAML env.clear currently has ZERO subjects (no
 # secret-named var lives in a clear block). It is a standing guardrail against a future
@@ -155,6 +154,8 @@
 # All restored byte-identically (`cmp`); the gate was GREEN before and after each.
 # SUBJECT_FLOOR proved itself organically the same day: a z-after-(.*) parser bug collapsed the
 # set to 0 and the floor, not a human, caught the would-be green over an empty set.
+# Форми запису секрету (аліас, плоский env, tags, `export`, пробіли, «ІМʼЯ: значення») доводять не рядки
+# тут, а прогін: spec/deploy/deploy_secret_scan_spec.rb.
 
 require "yaml"
 
@@ -277,24 +278,37 @@ bare_url_subjects = 0
 
 # --- readers -----------------------------------------------------------------
 
-# → [[scope_label, clear_hash, secret_names], ...] for every env block a Kamal config declares.
-def env_blocks(cfg)
-  blocks = [ [ "env", cfg.dig("env", "clear") || {}, Array(cfg.dig("env", "secret")) ] ]
-  # A hash-form role may carry its own env block; the array form (bare host list) carries none.
-  servers = cfg["servers"]
-  servers.each { |role, spec| blocks << [ "servers.#{role}", spec.dig("env", "clear") || {}, Array(spec.dig("env", "secret")) ] if spec.is_a?(Hash) } if servers.is_a?(Hash)
-  (cfg["accessories"] || {}).each { |name, spec| blocks << [ "accessories.#{name}", spec.dig("env", "clear") || {}, Array(spec.dig("env", "secret")) ] if spec.is_a?(Hash) }
-  blocks
+# → [[scope_label, clear_hash, secret_names], ...] — кожен env маніфеста в кожній формі, яку приймає
+# Kamal::Configuration::Env: {clear, secret, tags}; плоский хеш (увесь — clear); мітка з тими самими двома
+# формами; секрет «ІМʼЯ:ДЖЕРЕЛО», де судимо обидві половини, бо під аліасом ключ підпису дістали б усі ролі.
+def env_scopes(label, env)
+  env = {} unless env.is_a?(Hash)
+  clear   = (env.keys & %w[clear secret tags]).empty? ? env : env["clear"] || {}
+  secrets = Array(env["secret"]).flat_map { |name| name.to_s.split(":", 2) }
+  [ [ label, clear, secrets ] ] + (env["tags"] || {}).flat_map { |tag, spec| env_scopes("#{label}.tags.#{tag}", spec) }
 end
 
+def env_blocks(cfg)
+  # A hash-form role may carry its own env block; the array form (bare host list) carries none.
+  own = %w[servers accessories].flat_map do |kind|
+    cfg[kind].is_a?(Hash) ? cfg[kind].map { |name, spec| [ "#{kind}.#{name}", spec ] } : []
+  end
+  env_scopes("env", cfg["env"]) + own.flat_map { |label, spec| spec.is_a?(Hash) ? env_scopes(label, spec["env"]) : [] }
+end
+
+# Форми Dotenv, яким Kamal читає обидва файли секретів: необовʼязковий `export`, пробіли довкола «=»,
+# «ІМʼЯ: значення». Рядок поза цією граматикою вертається як [nil, рядок] і є знахідкою: мовчки
+# пропущений, він проніс би своє значення повз інваріант A.
+ASSIGNMENT = /\A\s*(?:export\s+)?([A-Z][A-Z0-9_]*)(?:\s*=|:\s)(.*)\z/
+
 def dotenv_pairs(text)
-  text.lines.filter_map do |l|
-    m = l.chomp.match(/\A\s*([A-Z][A-Z0-9_]*)=(.*)\z/) or next
-    [ m[1], m[2].strip ]
+  text.lines(chomp: true).reject { |l| l.strip.empty? || l.lstrip.start_with?("#") }.map do |l|
+    m = l.match(ASSIGNMENT)
+    m ? [ m[1], m[2].strip ] : [ nil, l.strip ]
   end
 end
 
-# Grammar lifted verbatim from spec/deploy/anchor_coap_env_spec.rb — one heredoc, one parser.
+# The heredoc is located exactly as in spec/deploy/anchor_coap_env_spec.rb.
 def anchor_coap_pairs
   lines  = File.read(ANCHOR_TF).lines
   start  = lines.index { |l| l.include?("<< 'COAP_ENV'") } or raise "coap.env heredoc start not found"
@@ -400,6 +414,10 @@ end
   [ SECRETS_CANOPY, dotenv_pairs(File.read(SECRETS_CANOPY)), :shell ],
   [ ANCHOR_TF,      anchor_coap_pairs,                       :interp ] ].each do |file, pairs, form|
   pairs.each do |var, value|
+    if var.nil?
+      failures << "#{file}: unreadable line '#{value[0, 12]}…' — write NAME=reference; a line this scan cannot read is a line it cannot clear"
+      next
+    end
     # D — present-but-empty (both forms).
     if value.empty?
       failures << "#{file}: #{var}= is present-but-empty — B1 silences autodetect/derive; omit the line or give it a value"
