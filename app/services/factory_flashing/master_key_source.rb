@@ -34,6 +34,9 @@ module FactoryFlashing
 
     class EnvAdapter < Base
       ENV_NAME = "PROVISIONING_MASTER_KEY"
+      # Форма рецепта `SecureRandom.hex(32)` (03_05 §3.1а). HKDF бере ключ побайтно, тож обрізок, пробіл,
+      # перенос рядка чи інший регістр — це ІНШИЙ корінь: плата дошилась би до «completed» і не чула б флоту.
+      KEY_FORMAT = /\A[0-9a-f]{64}\z/
 
       def fetch_master_key
         value = ENV[ENV_NAME]
@@ -41,6 +44,11 @@ module FactoryFlashing
 
         weakness = Security::WeakKeyDetector.detect(value, hint: ENV_NAME)
         raise UnavailableError, "#{ENV_NAME} rejected: #{weakness}" if weakness
+
+        unless value.match?(KEY_FORMAT)
+          raise UnavailableError, "#{ENV_NAME} rejected: #{value.length} characters, expected exactly 64 lowercase hex " \
+                                  "(SecureRandom.hex(32)) — truncated, re-cased or padded in transit"
+        end
 
         value
       end
