@@ -61,7 +61,7 @@ module Alerts
           if @tree_href
             a(href: @tree_href, class: tokens("underline underline-offset-4", alert_link_classes)) { @alert.tree.did }
           else
-            plain @alert.tree&.did || "System"
+            plain @alert.tree&.did || @alert.message_params["uid"] || "System"
           end
         end
         td(class: "p-4 text-gaia-text-subtle", data_label: t("alerts.table.message")) do

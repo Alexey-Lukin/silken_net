@@ -616,20 +616,23 @@ class EwsAlert < ApplicationRecord
     end
   end
 
-  # [ВИПРАВЛЕНО]: Навігація в тумані.
-  # Якщо дерево втратило GPS, ми фокусуємо патруль на центрі сили кластера.
-  # nil-safe: cluster — optional (одиноке дерево / тестова інсталяція). Без
-  # `cluster&.geo_center` друга гілка крашне NoMethodError при cluster == nil.
+  # Пристрій, до якого їхати: дерево, про яке тривога, а в тривоги про шлюз — той, кого вона називає. Без координат
+  # обох лишається центр ділянки, і видати його за місце пристрою — послати людей на кілометри вбік.
+  def located_device
+    [ tree, named_gateway ].find { |device| device&.geolocated? }
+  end
+
+  # Кластер опційний (одиноке дерево / тестова інсталяція), тож і центру може не бути.
   def coordinates
-    if tree&.latitude.present? && tree.longitude.present?
-      [ tree.latitude, tree.longitude ]
+    if (device = located_device)
+      [ device.latitude, device.longitude ]
     elsif (center = cluster&.geo_center)
       [ center[:lat], center[:lng] ]
     end
     # 🔴 [ARCH.82] `nil`, а не `[0.0, 0.0]`. Нульова точка стояла тут «щоб не
     # ламати Leaflet.js», але це не відсутність координати — це ВИГАДАНА
-    # географія: (0,0) — Гвінейська затока. Обидва джерела законно порожні
-    # (`trees.latitude`/`longitude` nullable — тому й існує скоуп `geolocated`;
+    # географія: (0,0) — Гвінейська затока. Усі джерела законно порожні
+    # (`latitude`/`longitude` дерева й шлюза nullable — тому й існує скоуп `geolocated`;
     # `geo_center` деривується з опційного полігона), тож стан досяжний.
     #
     # Ціна не косметична: координати віддає `AlertBlueprint` — це точка, куди
@@ -640,10 +643,22 @@ class EwsAlert < ApplicationRecord
   end
 
   # Шлюз, який тривога називає сама (`uid` у параметрах — FK на нього вона не несе), доки він є. Один дім
-  # на трьох читачів: тиша нижче, ціль запису обслуговування і кнопка «польовий аудит».
+  # на всіх читачів: точка вище, тиша нижче, ціль запису обслуговування і кнопка «польовий аудит».
   def named_gateway
+    return @named_gateway if defined?(@named_gateway)
+
     uid = message_params["uid"]
     Gateway.find_by(uid: uid) if uid.present?
+  end
+
+  # Екран питає шлюз у кожного рядка (точка в `AlertBlueprint`), тож дістає їх одним запитом наперед. Памʼятає шлюз лише
+  # такий рядок: решта читачів судить його стан зараз.
+  attr_writer :named_gateway
+
+  def self.preload_named_gateways(alerts)
+    named = alerts.select { |alert| alert.message_params["uid"].present? }
+    gateways = Gateway.where(uid: named.map { |alert| alert.message_params["uid"] }).index_by(&:uid)
+    named.each { |alert| alert.named_gateway = gateways[alert.message_params["uid"]] }
   end
 
   # Чи каже вже те саме інша тривога — активна (повертати стару поруч нічого, а унікальність двох і не

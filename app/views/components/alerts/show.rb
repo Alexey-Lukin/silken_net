@@ -30,12 +30,54 @@ module Alerts
     def view_template
       div(class: "space-y-8") do
         alert_table
+        location_panel
         assignment_panel
         sop_panel
       end
     end
 
     private
+
+    # Куди їхати. Точку й підпис дає та сама модель, що й листу: центр ділянки за місце вузла не видаємо.
+    def location_panel
+      section(aria_labelledby: "location-heading",
+              class: "border border-gaia-border bg-gaia-surface p-6 space-y-3") do
+        h3(id: "location-heading", class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".location.title") }
+
+        div(class: "space-y-2 text-compact font-mono text-gaia-text") do
+          location_row(t(".location.sector")) { inline_link(cluster_path(@alert.cluster), @alert.cluster.name) }
+          if @alert.tree
+            location_row(t(".location.node")) { inline_link(tree_path(@alert.tree), @alert.tree.did) }
+          elsif @named_gateway
+            location_row(t(".location.node")) { inline_link(gateway_path(@named_gateway), @named_gateway.uid) }
+          end
+          location_point
+        end
+      end
+    end
+
+    def location_point
+      point = @alert.coordinates&.map { |degrees| degrees.to_f.round(5) }
+      return p(class: "text-gaia-text-muted") { t(".location.unknown") } unless point
+
+      location_row(@alert.located_device ? t(".location.coordinates") : t(".location.sector_centre")) { plain point.join(", ") }
+      a(
+        href: "https://www.google.com/maps?q=#{point.join(",")}",
+        target: "_blank", rel: "noopener noreferrer", class: cta_classes
+      ) { t(".location.open_map") }
+    end
+
+    def location_row(label, &)
+      p do
+        span(class: "text-gaia-text-muted") { "#{label}: " }
+        span(&)
+      end
+    end
+
+    def inline_link(href, label)
+      a(href: href, class: "text-gaia-primary-strong underline underline-offset-4 hover:text-gaia-text-strong transition-colors " \
+                           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong") { label }
+    end
 
     # [E.20] «Хто зараз на гачку». Доти сторінка вміла показати лише «хто закрив»
     # (`resolver`), тобто адресата в неї не було взагалі — а Field-Audit саме

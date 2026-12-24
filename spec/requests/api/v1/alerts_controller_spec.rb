@@ -128,6 +128,19 @@ RSpec.describe Api::V1::AlertsController, type: :request do
     end
   end
 
+  # Список питає координати кожного рядка, тож шлюзи мусять приїхати одним запитом (Prosopite стереже кожен приклад).
+  it "віддає в списку точку названої Королеви, а не центр ділянки" do
+    queens = create_list(:gateway, 2, cluster: own_cluster, latitude: 49.1, longitude: 31.1)
+    alerts = queens.map do |queen|
+      create(:ews_alert, cluster: own_cluster, tree: nil, alert_type: :queen_offline, message_params: { "uid" => queen.uid })
+    end
+
+    get "/alerts", headers: headers, as: :json
+
+    rows = response.parsed_body["data"].select { |row| alerts.map(&:id).include?(row["id"]) }
+    expect(rows.map { |row| row["coordinates"].map(&:to_f) }).to eq([ [ 49.1, 31.1 ] ] * 2)
+  end
+
   # 🔒 [SEC.36, ⚖️ founder 2026-11-04] Контракт відповіді — `AlertBlueprint`. Доти п'ять
   # JSON-гілок віддавали сирий `EwsAlert`, з `resolution_log` (нотатки оператора) і
   # `message_params` блобом. Пін — РІВНІСТЬ набору ключів: оголошені Є і сирі колонки
@@ -336,6 +349,49 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       get "/alerts/#{alert.id}", headers: html_headers
 
       expect(response.body).to include("maintainable_id=#{gateway.id}&maintainable_type=Gateway")
+    end
+
+    # Лист і JSON точку вже мали, а людина на сторінці тривоги читала «виряджайте польовий аудит» — без слова, куди.
+    describe "куди їхати" do
+      let(:polygon) { { "type" => "Polygon", "coordinates" => [ [ [ 31.0, 49.0 ], [ 32.0, 49.0 ], [ 32.0, 50.0 ], [ 31.0, 50.0 ] ] ] } }
+
+      def place_of(alert)
+        get "/alerts/#{alert.id}", headers: html_headers
+        Nokogiri::HTML5(response.body).at_css("section[aria-labelledby='location-heading']")
+      end
+
+      it "точка дерева — з посиланням на мапу, на саме дерево й на його сектор" do
+        tree = create(:tree, cluster: own_cluster, latitude: 49.41123, longitude: 31.82456)
+        place = place_of(create(:ews_alert, :fire, cluster: own_cluster, tree: tree))
+
+        expect(place.text).to include("Coordinates", "49.41123, 31.82456")
+        expect(place.css("a").map { |link| link["href"] })
+          .to include("https://www.google.com/maps?q=49.41123,31.82456", "/trees/#{tree.id}", "/clusters/#{own_cluster.id}")
+      end
+
+      it "точка Королеви, яку тривога називає, — з посиланням на неї" do
+        own_cluster.update!(geojson_polygon: polygon)
+        queen = create(:gateway, cluster: own_cluster, latitude: 49.41123, longitude: 31.82456)
+        place = place_of(create(:ews_alert, cluster: own_cluster, tree: nil, alert_type: :queen_offline, message_params: { "uid" => queen.uid }))
+
+        expect(place.text).to include("Coordinates", "49.41123, 31.82456")
+        expect(place.css("a").map { |link| link["href"] }).to include("/gateways/#{queen.id}")
+      end
+
+      it "центр ділянки — під власним імʼям, а не як місце події" do
+        own_cluster.update!(geojson_polygon: polygon)
+        place = place_of(create(:ews_alert, cluster: own_cluster, tree: nil))
+
+        expect(place.text).to include("Sector centre", "49.5, 31.5")
+        expect(place.text).not_to include("Coordinates")
+      end
+
+      it "без жодної точки каже це словами й на мапу не веде" do
+        place = place_of(create(:ews_alert, cluster: own_cluster, tree: nil))
+
+        expect(place.text).to include("No coordinates yet")
+        expect(place.at_css("a[href*='google']")).to be_nil
+      end
     end
 
     # Дзеркало піна `telemetry_controller_spec` / `dashboard_controller_spec`:

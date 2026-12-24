@@ -7,7 +7,7 @@ require "rails_helper"
 RSpec.describe Alerts::Show do
   # Реальний незбережений запис [TEST.12]: message рендериться через
   # message_key-читач, тож фікстура подає ключ, а не прозу.
-  let(:cluster) { Cluster.new(name: "Sector-7") }
+  let(:cluster) { Cluster.new(id: 7, name: "Sector-7") }
   # `id` присвоєно навмисно: CTA нижче несе його в query-рядку, а на записі без
   # id Rails мовчки викидає nil-параметр — пін став би зеленим на порожньому.
   let(:alert) { build_alert(id: 42) }

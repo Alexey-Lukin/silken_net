@@ -86,6 +86,14 @@ lt:
         since: nuo %{at}
         title: Atsakingas
         unassigned: Įspėjimo dar niekas nepaėmė
+      location:
+        coordinates: Koordinatės
+        node: Mazgas
+        open_map: Atidaryti žemėlapyje →
+        sector: Sektorius
+        sector_centre: Sektoriaus centras (mazgas neturi koordinačių)
+        title: Kur
+        unknown: 'Koordinačių dar nėra: žemėlapyje nepažymėtas nei mazgas, nei sektorius.'
       sop:
         domain:
           pending: 'Platforma nepateikia šio įspėjimo tipo srities taktikos: ji bus parengta pagal galiojančias civilinės saugos gaires; šio tipo tekstas dar neparašytas.'

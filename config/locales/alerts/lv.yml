@@ -86,6 +86,14 @@ lv:
         since: kopš %{at}
         title: Atbildīgais
         unassigned: Brīdinājumu vēl neviens nav paņēmis
+      location:
+        coordinates: Koordinātas
+        node: Mezgls
+        open_map: Atvērt kartē →
+        sector: Sektors
+        sector_centre: Sektora centrs (mezglam nav koordinātu)
+        title: Kur
+        unknown: 'Koordinātu vēl nav: kartē nav ne mezgla, ne sektora.'
       sop:
         domain:
           pending: 'Platforma nesniedz domēna taktiku šim brīdinājuma veidam: to izstrādās pēc spēkā esošajām civilās aizsardzības vadlīnijām; šim veidam teksts vēl nav uzrakstīts.'

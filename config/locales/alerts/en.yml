@@ -86,6 +86,14 @@ en:
         since: since %{at}
         title: Assignee
         unassigned: Nobody has taken this alert yet
+      location:
+        coordinates: Coordinates
+        node: Node
+        open_map: Open on the map →
+        sector: Sector
+        sector_centre: Sector centre (the node has no position)
+        title: Where
+        unknown: 'No coordinates yet: neither the node nor the sector is mapped.'
       sop:
         domain:
           pending: 'The platform does not provide domain tactics for this alert type: they will be derived from current civil-protection guidance; the text for this type is not written yet.'

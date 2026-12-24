@@ -4,17 +4,17 @@
     усіх мовах, а в YAML parity-гейт вимагав би копію в КОЖНІЙ локалі каталогу
     (`04_04 §12.14`).
     Адресат — `billing_email`, за яким акаунта може не бути, тож лист сам каже, ЩО горить
-    і де: вузол, координати, посилання. Центр кластера має власний підпис — видати його за
-    місце дерева означало б послати людей не туди. Час — події, не рядка (`occurred_at`), у зоні ДІЛЯНКИ [SEC.37]. -%>
+    і де: вузол (дерево або названа Королева), координати, посилання. Центр кластера має власний
+    підпис — видати його за місце вузла означало б послати людей не туди. Час — події, не рядка (`occurred_at`), у зоні ДІЛЯНКИ [SEC.37]. -%>
 <%= t(".heading") %>
 
 <%= t(".type", value: TreeChronicle::TextFormatter.alert_title(@alert)) %>
 <%= t(".cluster", value: @cluster.name) %>
-<% if (tree = @alert.tree) -%>
-<%= t(".node", value: tree.did) %>
+<% if (node = @alert.tree || @alert.named_gateway) -%>
+<%= t(".node", value: node.display_identifier) %>
 <% end -%>
 <% if (point = @alert.coordinates&.map { |degrees| degrees.to_f.round(5) }&.join(", ")) -%>
-<% if tree&.geolocated? -%>
+<% if @alert.located_device -%>
 <%= t(".coordinates", value: point) %>
 <% else -%>
 <%= t(".cluster_center", value: point) %>
