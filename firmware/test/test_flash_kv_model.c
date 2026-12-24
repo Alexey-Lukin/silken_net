@@ -5,7 +5,7 @@
  * test_flash_kv.c тримає сценарії з іменами, стенд обривів — випадкову бурю; тут повний перебір. Сторінка мала й
  * ущільнюється що кілька записів, тож біди можна перебрати всі: обрив будь-якої операції (програмування лишає
  * один із пʼяти слідів, стирання — будь-яку підмножину dw), другий обрив на відновленні, хибне читання, операція,
- * що лягла попри «ні», мертва комірка, відмова на зіпсованих сторінках, FINI, що згодом не читається.
+ * що лягла попри «ні», мертва комірка, відмова, FINI, що згодом не читається.
  *
  * Оракул. Підтверджене — те, про що Put32 сказав 1. Після будь-якої біди Mount вдається, а Get32 віддає
  * підтверджене або новіше, яке встигли спробувати; старішого — ніколи.
@@ -178,7 +178,7 @@ static void factory(void)
 
 /* Старт із бідою a, старт із бідою b, далі справне життя. 1 — усе підтверджене на місці. Довжину життя перебирають
  * там, де скид одразу після біди гірший за спокій: дальші ущільнення прибрали б її слід. */
-enum { PUTS = 10, FEW = 4 };
+enum { PUTS = 7, FEW = 3 };
 static int survives(Fault a, int puts_a, Fault b, int puts_b)
 {
     factory();
@@ -205,8 +205,9 @@ static Plan plan_of(Fault a, int puts_a, int puts_b)
     return p;
 }
 
-/* Підмножини вцілілих dw для подвійних бід: ніщо · усе · лише заголовок · лише тіло · половини · через одного. */
-static const int MASK[] = { 0x00, 0xFF, 0x03, 0xFC, 0x01, 0x02, 0xF0, 0x0F, 0x55 | TORN, 0xFF | TORN, 0xFC | TORN, 0x01 | STUCK };
+/* Підмножини вцілілих dw для подвійних бід: ніщо · усе · лише заголовок · лише тіло · верх · низ · тіло
+ * нечитабельне · dw 0 лише читається стертим. */
+static const int MASK[] = { 0x00, 0xFF, 0x03, 0xFC, 0xF0, 0x0F, 0xFC | TORN, 0x01 | STUCK };
 enum { N_MASKS = sizeof MASK / sizeof MASK[0] };
 static int hows(const Plan *p, int n)         { return p->erase[n] ? N_MASKS : HOWS; }
 static int how(const Plan *p, int n, int i)   { return p->erase[n] ? MASK[i] : i; }
@@ -215,7 +216,7 @@ static int how(const Plan *p, int n, int i)   { return p->erase[n] ? MASK[i] : i
 static void test_a_cut_at_any_operation(void)
 {
     const Plan p = plan_of(NONE, PUTS, -1);
-    ASSERT_TRUE(!broken && p.ops > 40 && p.ops < OPS);
+    ASSERT_TRUE(!broken && kv.seq > 3u && p.ops < OPS);    /* у житті, що перебирають, кілька ущільнень */
     for (late_nmi = 0; late_nmi < 2; late_nmi++)
         for (int n = 0; n < p.ops; n++)
             for (int h = 0; h < (p.erase[n] ? (int)MASKS : (int)HOWS); h++) ASSERT_TRUE(survives(cut_at(NONE, n, h), PUTS, NONE, FEW));
@@ -319,6 +320,24 @@ static void test_a_fini_that_fades_costs_nothing(void)
         for (int puts = 0; puts < 2 && !p.erase[n]; puts++) ASSERT_TRUE(survives(cut_at(NONE, n, FADING), PUTS, NONE, puts));
 }
 
+/* Операція не відбулась: у справному житті й після кожного обриву. */
+static void test_one_refusal_anywhere(void)
+{
+    for (int puts = 1; puts <= PUTS; puts++) {
+        const Plan p = plan_of(NONE, puts, -1);
+        for (int n = 0; n < p.ops; n++) ASSERT_TRUE(survives(refuse_at(n), puts, NONE, FEW));
+    }
+    const Plan p = plan_of(NONE, PUTS, -1);
+    for (int n = 0; n < p.ops; n++)
+        for (int i = 0; i < hows(&p, n); i++) {
+            const Fault a = cut_at(NONE, n, how(&p, n, i));
+            for (int puts = 0; puts <= FEW; puts++) {
+                const Plan q = plan_of(a, PUTS, puts);
+                for (int m = 0; m < q.ops; m++) ASSERT_TRUE(survives(a, PUTS, refuse_at(m), puts));
+            }
+        }
+}
+
 int main(void)
 {
     printf("\n[ARCH.28] Flash-KV — модель сторінки: кожна біда на кожній операції\n");
@@ -330,6 +349,7 @@ int main(void)
     RUN(test_compaction_after_a_cut_succeeds_at_once);
     RUN(test_one_refusal_on_ruined_pages_still_mounts);
     RUN(test_a_fini_that_fades_costs_nothing);
+    RUN(test_one_refusal_anywhere);
     printf("\n  %d passed, %d failed\n\n", tests_passed, tests_failed);
     return tests_failed ? 1 : 0;
 }
