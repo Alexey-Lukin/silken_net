@@ -239,9 +239,7 @@ module Api
         verify_maintainable_within_organization!(@record)
         assign_performed_at!(@record, performed_at) if performed_at_given && performed_at != printed
         linked = linked_alert_within_organization?(@record)
-        # Присвоєння «наявні + нові», не `attach`: той на незміненому записі зберігає одразу, повз
-        # облік редактора нижче.
-        @record.photos = @record.photos.blobs.to_a + new_photos if linked && new_photos.any?
+        @record.add_photos(new_photos) if linked && new_photos.any?
         @record.record_editor(current_user)
 
         if linked && save_record

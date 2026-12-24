@@ -401,6 +401,18 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
     attested_by_id.present?
   end
 
+  # Правка кадри лише ДОДАЄ [SEC.37], і той самий файл — один раз: друге натискання після загубленої
+  # відповіді зʼїдало б ліміт повторами, а з ремонту, монтажу й біомаси їх уже не зняти. Суму вмісту блоб
+  # рахує на присвоєнні. Присвоєння «наявні + нові», не `attach`: той на незміненому записі зберігає
+  # одразу, повз облік редактора.
+  def add_photos(files)
+    present = photos.blobs.to_a
+    self.photos = present + files
+    known = present.map(&:checksum)
+    fresh = files.zip(attachment_changes["photos"].blobs.last(files.size)).reject { |_, blob| known.include?(blob.checksum) }
+    self.photos = present + fresh.map(&:first) if fresh.size < files.size
+  end
+
   # 🔴 [SEC.28] Збереження з форми: фото — у сховище ДО рядка. Гем вантажить його після коміту, тож
   # збій сховища лишав запис із вкладенням без файлу: вимогу фото виконано, а замок доказу не дає
   # прибрати порожнечу. Спершу валідації — неперевірене у сховище не пишуть [SEC.27]; збій — помилка
@@ -640,9 +652,15 @@ end
   def judged_row_is_current
     return unless testimony_edited?
     return if locked_row(:action_type, :maintainable_type, :maintainable_id) ==
-              [ action_type_was, maintainable_type_was, maintainable_id_was ]
+              [ action_type_was, maintainable_type_was, maintainable_id_was ] && !photos_landed_meanwhile?
 
     errors.add(:base, :changed_meanwhile)
+  end
+
+  # Ті самі кадри доїхали іншим запитом, поки цей вантажив свої, — повтор, якого `add_photos` ще не бачив.
+  def photos_landed_meanwhile?
+    added = attachment_changes["photos"].try(:blobs).to_a.select(&:new_record?)
+    added.any? && photos_blobs.exists?(checksum: added.map(&:checksum))
   end
 
   # Дві одночасні правки не затирають одна одній редактора — інакше перший знову міг би підписати.

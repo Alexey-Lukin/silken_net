@@ -1711,5 +1711,44 @@ describe "PATCH /maintenance_records/:id — фото при правці фор
     expect(response).to have_http_status(:see_other)
     expect(inspection.reload.photos.blobs.pluck(:filename)).to contain_exactly("before.jpg", "after.jpg")
   end
+
+  # 🔴 Відповідь загубилась, лісник тисне «Оновити» вдруге: ті самі кадри лягали ще раз і зʼїдали ліміт, а
+  # з ремонту, монтажу й біомаси зайвий уже не зняти.
+  describe "та сама правка з тими самими файлами вдруге" do
+    def frame(bytes, name) = Rack::Test::UploadedFile.new(StringIO.new(bytes), "image/jpeg", original_filename: name)
+
+    def add_frames(client, *frames)
+      client.patch "/maintenance_records/#{inspection.id}", headers: html_headers,
+                   params: { maintenance_record: { photos: frames } }
+      client.response
+    end
+
+    def filenames = inspection.reload.photos.blobs.order(:id).pluck(:filename)
+
+    it "дописує кожен кадр один раз, а новий поруч із ним — теж" do
+      add_frames(self, frame("after", "after.jpg"), frame("detail", "detail.jpg"))
+      expect(add_frames(self, frame("after", "after.jpg"), frame("late", "late.jpg"))).to have_http_status(:see_other)
+
+      expect(filenames).to eq(%w[before.jpg after.jpg detail.jpg late.jpg])
+    end
+
+    # Перший запит ще вантажить — у базі його кадрів немає, звірка до збереження їх не бачить.
+    it "не дописує їх і тоді, коли перша правка доїхала посеред другої" do
+      uploading = true
+      allow_any_instance_of(MaintenanceRecord).to receive(:save_with_evidence).and_wrap_original do |save|
+        if uploading
+          uploading = false
+          add_frames(open_session, frame("after", "after.jpg"))
+        end
+        save.call
+      end
+
+      add_frames(self, frame("after", "after.jpg"))
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include(I18n.t("activerecord.errors.models.maintenance_record.attributes.base.changed_meanwhile"))
+      expect(filenames).to eq(%w[before.jpg after.jpg])
+    end
+  end
 end
 end
