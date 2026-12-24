@@ -16,10 +16,10 @@ RSpec.describe SilkenNet::LorenzValidationService do
       expect(described_class.pearson([ 1, 2, 3, 4 ], [ 8, 6, 4, 2 ])).to be_within(1e-9).of(-1.0)
     end
 
-    it "is 0.0 for degenerate input (zero variance, empty, length mismatch)" do
+    # Стала — виміряна відсутність звʼязку, і критерію ≥ 0.6 вона не проходить; порожнеча — не вимір.
+    it "is 0.0 for a constant series and nil for an empty one" do
       expect(described_class.pearson([ 5, 5, 5 ], [ 1, 2, 3 ])).to eq(0.0)
-      expect(described_class.pearson([], [])).to eq(0.0)
-      expect(described_class.pearson([ 1, 2 ], [ 1, 2, 3 ])).to eq(0.0)
+      expect(described_class.pearson([], [])).to be_nil
     end
   end
 
@@ -37,6 +37,30 @@ RSpec.describe SilkenNet::LorenzValidationService do
     end
   end
 
+  # ⛔ Прилад першою запустить людина в полі: пропуск, прочитаний здоровʼям, нулем чи «детектор не помилився», — це
+  # «пройшов» там, де ніхто не міряв (05_05 §8.4).
+  describe "a series that was not measured" do
+    %i[pearson spearman cohens_kappa binary_metrics].each do |statistic|
+      it "is refused by .#{statistic}, naming the gap" do
+        expect { described_class.public_send(statistic, [ 1, 2, 3 ], [ 1, nil, 3 ]) }
+          .to raise_error(ArgumentError, /\[1\]/)
+        expect { described_class.public_send(statistic, [ nil, 2, 3 ], [ 1, 2, 3 ]) }
+          .to raise_error(ArgumentError, /\[0\]/)
+      end
+
+      it "is refused by .#{statistic} when the pair differs in length" do
+        expect { described_class.public_send(statistic, [ 1, 2 ], [ 1, 2, 3 ]) }.to raise_error(ArgumentError, /2 і 3/)
+      end
+    end
+
+    # Чужий CSV: порожня клітинка в лапках і «NA» — рядки, не `nil`, а `"NA".to_f` дорівнює нулю.
+    it "is refused by .spearman when the gap came as text" do
+      [ "", "NA" ].each do |gap|
+        expect { described_class.spearman([ 1, 2, 3 ], [ "1.5", gap, "3" ]) }.to raise_error(ArgumentError)
+      end
+    end
+  end
+
   describe ".cohens_kappa" do
     it "is 1.0 for identical raters across multiple labels" do
       a = %i[homeostasis stress anomaly homeostasis]
@@ -49,16 +73,11 @@ RSpec.describe SilkenNet::LorenzValidationService do
       expect(described_class.cohens_kappa(a, b)).to be < 1.0
     end
 
-    it "returns 1.0 for a single shared label (degenerate, no chance to disagree)" do
-      expect(described_class.cohens_kappa(%i[x x], %i[x x])).to eq(1.0)
-    end
-
-    it "returns 0.0 for empty rater arrays" do
-      expect(described_class.cohens_kappa([], [])).to eq(0.0)
-    end
-
-    it "returns 0.0 when rater sizes mismatch (refuses to compute)" do
-      expect(described_class.cohens_kappa([ :a, :b ], [ :a ])).to eq(0.0)
+    # κ ≈ 0 — ОЧІКУВАНЕ значення негативного контролю, а ненульове читається дефектом (05_05 §8.4): ні 1.0 на суцільно
+    # здоровій ділянці, ні 0.0 на порожній прилад сказати не сміє.
+    it "has no value where there was no chance to disagree" do
+      expect(described_class.cohens_kappa(%i[x x], %i[x x])).to be_nil
+      expect(described_class.cohens_kappa([], [])).to be_nil
     end
   end
 
@@ -73,11 +92,11 @@ RSpec.describe SilkenNet::LorenzValidationService do
       expect(m[:tpr]).to be_within(1e-4).of(0.5)        # tp / (tp + fn)
     end
 
-    it "returns 0.0 rates when the denominator is zero (all-negative or all-positive ground truth)" do
-      m = described_class.binary_metrics([ true, false ], [ false, false ])
-      expect(m[:tpr]).to eq(0.0)
-      m2 = described_class.binary_metrics([ true, false ], [ true, true ])
-      expect(m2[:fpr]).to eq(0.0)
+    # Критерій — FPR < 5%: без жодного здорового дерева 0.0 читалось би «пройшов».
+    it "has no rate where nothing could be counted" do
+      expect(described_class.binary_metrics([ true, false ], [ false, false ])[:tpr]).to be_nil
+      expect(described_class.binary_metrics([ true, false ], [ true, true ])[:fpr]).to be_nil
+      expect(described_class.binary_metrics([ false, false ], [ true, false ])[:precision]).to be_nil
     end
   end
 
@@ -136,6 +155,17 @@ RSpec.describe SilkenNet::LorenzValidationService do
       expect(r[:spearman_z_vs_decline]).to eq(0.0)
     end
 
+    # Перший зразок ряд має, котрийсь далі — ні: `nil.to_f` малював кореляцію з пропуску.
+    it "refuses a descriptive series with a gap in any sample, not only in the first" do
+      samples = [
+        { stress_index: 0.1, ground_truth_decline: 1, z_value: 5, sap_flow: 9 },
+        { stress_index: 0.5, ground_truth_decline: 5, z_value: 5, sap_flow: nil }
+      ]
+
+      expect { described_class.report(samples) }
+        .to raise_error(described_class::MissingSampleKeyError, /sample\[1\].*sap_flow/m)
+    end
+
     it "omits the z_vs_sap block for samples that carry only stress_index" do
       samples = [ { stress_index: 0.1, ground_truth_decline: 1 } ]
       r = described_class.report(samples)
@@ -144,10 +174,8 @@ RSpec.describe SilkenNet::LorenzValidationService do
       expect(r).not_to have_key(:spearman_sap_vs_decline)
     end
 
-    it "omits the z_vs_sap block for empty samples (safe-navigation on first)" do
-      r = described_class.report([])
-      expect(r[:n]).to eq(0)
-      expect(r).not_to have_key(:spearman_z_vs_decline)
+    it "claims no correlation over an empty set" do
+      expect(described_class.report([])).to eq(n: 0, spearman_stress_vs_decline: nil)
     end
   end
 end
