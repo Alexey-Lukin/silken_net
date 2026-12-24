@@ -2659,6 +2659,23 @@ int main(void)
         HAL_Delay(random_jitter % TX_JITTER_MAX_MS);
     }
 
+    // [SEC.21] Слід канарки → ефір: 0x57, по одному пострілу на пробудження, всього 3 (LoRa губить
+    // кадри). ПЕРШИМ кадром: на hello Королева одразу відповідає маяком, на телеметрію — рефлексом,
+    // і кадр услід за ними летів би їй у власну передачу (half-duplex — гинули б обидва), а після
+    // канарки час вузла стерто, тож перші пробудження — саме hello. На 0x57 вона не відповідає:
+    // читає сама (транзишн-ключ, дзеркало 0x55/0x56) → ring → Rails.
+    if (canary_evt_shots > 0u) {
+        uint8_t evt_plain[DEVICE_EVT_PACKET_SIZE];
+        Device_Event_Build(evt_plain, tree_did, DEVICE_EVT_CANARY_TRIP, 0u,          // arg — резерв (PC/LR-фрагмент)
+                           (uint16_t)(CANARY_SHOTS_FULL + 1u - canary_evt_shots),    // seq — котрий із трьох
+                           vcap_voltage);
+        HAL_CRYP_Encrypt(&hcryp, (uint32_t*)evt_plain, 4, (uint32_t*)encrypted_payload, 1000);
+        HAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));
+        canary_evt_shots--;
+        // Одразу, не у Фазі 5: скид у вусі нижче інакше повертав би вистрілений постріл.
+        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());
+    }
+
     // 1. Якщо у нас є чужий зашифрований пакет (Mesh), спочатку відправляємо його
     if (has_mesh_relay) {
         // [FW.61] Чужий кадр відлітає цілком (16 Б @ SF9 ≈ 165 мс + запас) —
@@ -2740,6 +2757,9 @@ int main(void)
         // середньому раз на ~12 год — впритул до порога watchdog'а. У grace-
         // вікні сюди не потрапляємо (гілка hello вище), а після нього при
         // німому часі зойк і є rate-limited продовженням hello.
+        // ⚠️ Ціна форми «поверх»: коли Королева стріляє у відповідь на телеметрію (хвиля OTA, борг,
+        // команда), зойк гине під її пострілом разом із ним, а повтор — аж за cooldown'ом. Переставити
+        // зойк наперед не можна: тоді телеметрію накрив би маяк-відповідь.
         if (Soldier_Should_Request_Time_Sync()) {
             uint8_t sync_plain[SYNC_REQ_PACKET_SIZE];
             Build_Time_Sync_Request_Payload(sync_plain, tree_did,
@@ -2751,22 +2771,6 @@ int main(void)
             wakeups_since_sync_request = 0; // мітка зойка — cooldown пішов
             sync_request_ever = 1;
         }
-    }
-
-    // [SEC.21] Слід канарки → ефір: 0x57 ПОВЕРХ телеметрії (патерн
-    // drift-watchdog'а 0x56), по одному пострілу на пробудження, всього 3 (LoRa
-    // губить кадри). Королева читає кадр сама (транзишн-ключ, дзеркало 0x55/0x56) → ring → Rails.
-    if (canary_evt_shots > 0u) {
-        uint8_t evt_plain[DEVICE_EVT_PACKET_SIZE];
-        Device_Event_Build(evt_plain, tree_did, DEVICE_EVT_CANARY_TRIP, 0u,          // arg — резерв (PC/LR-фрагмент)
-                           (uint16_t)(CANARY_SHOTS_FULL + 1u - canary_evt_shots),    // seq — котрий із трьох
-                           vcap_voltage);
-        // Попередній кадр уже відлетів цілком (кожен Send дочікує свого ефіру).
-        HAL_CRYP_Encrypt(&hcryp, (uint32_t*)evt_plain, 4, (uint32_t*)encrypted_payload, 1000);
-        HAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));
-        canary_evt_shots--;
-        // Одразу, не у Фазі 5: скид у вусі нижче інакше повертав би вистрілений постріл.
-        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());
     }
 
     // =========================================================================

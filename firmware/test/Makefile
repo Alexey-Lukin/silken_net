@@ -88,7 +88,8 @@ soldier: $(BINDIR)/test_soldier
 # вхід у байткод — між Soldier_Contract_Window(1u) і (0u), пряма лінія без виходу посередині; (2) Q —
 # послідовності СУСІДНІХ рядків коду дослівно, від рядка-якоря до якоря: відновлення DR0 до запису вікна ·
 # вирок зі стиранням · запис біта · межа · застосування OTA · рятівник PVD · [SEC.21] слід канарки й
-# постріл 0x57 із негайним записом залишку. Тож «#if 0», «if (0)» чи
+# постріл 0x57 із негайним записом залишку — ПЕРШИМ кадром пробудження, а між кадрами, на які Королева
+# відповідає, і вухом нічого не летить: її відповідь накрила б (half-duplex). Тож «#if 0», «if (0)» чи
 # перестановка всередині червоніють; вимкнений цілком блок разом із якорями — ні. Змінив такий рядок
 # свідомо — онови послідовність тим самим комітом.
 # Стеля: текст. Що біт переживає скид, каже RM0461 §2.3 (SRAM «Retained» за SRAM_RST = 1); сам біт — стенд (RUNBOOK 2.5).
@@ -115,7 +116,8 @@ soldier: $(BINDIR)/test_soldier
 	        need(1, ".contract_open = contract_window_open,"); need(1, ".vm_err_streak = ota_vm_error_streak,"); \
 	        need(3, "ota_vm_error_streak = 0;"); \
 	        need(1, "SET_BIT(PWR->CR1, PWR_CR1_DBP);\nTAMP->BKP0R |= CANARY_SHOTS_DR0_BITS;\nNVIC_SystemReset();"); need(1, ".canary_shots = canary_evt_shots,"); \
-	        need(1, "if (canary_evt_shots > 0u) {\nuint8_t evt_plain[DEVICE_EVT_PACKET_SIZE];\nDevice_Event_Build(evt_plain, tree_did, DEVICE_EVT_CANARY_TRIP, 0u,\n(uint16_t)(CANARY_SHOTS_FULL + 1u - canary_evt_shots),\nvcap_voltage);\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)evt_plain, 4, (uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));\ncanary_evt_shots--;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());\n}"); \
+	        need(1, "HAL_Delay(random_jitter % TX_JITTER_MAX_MS);\n}\nif (canary_evt_shots > 0u) {\nuint8_t evt_plain[DEVICE_EVT_PACKET_SIZE];\nDevice_Event_Build(evt_plain, tree_did, DEVICE_EVT_CANARY_TRIP, 0u,\n(uint16_t)(CANARY_SHOTS_FULL + 1u - canary_evt_shots),\nvcap_voltage);\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)evt_plain, 4, (uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));\ncanary_evt_shots--;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());\n}\nif (has_mesh_relay) {"); \
+	        need(1, "wakeups_since_sync_request = 0;\nsync_request_ever = 1;\n}\n}\nif (vcap_voltage > VCAP_LISTEN_THRESHOLD) {"); \
 	        exit bad }' ../soldier/main.c
 
 ota_seal: $(BINDIR)/test_ota_seal

@@ -277,7 +277,7 @@ Mac USB-C ── FT232RL: RX→TX2 · TX→RX2 · GND→GND     (VCC — пор�
 │  Phase 2: Bit-Pack (lora_payload[16])                   │
 │  Phase 3: mruby Lorenz Attractor (bio-contract)         │
 │  Phase 4: AES-128-ECB Encrypt → Radio.Send [ARCH.42]   │
-│      [optional] Mesh Relay TX first                     │
+│      [optional] 0x57 first, then Mesh Relay TX          │
 │  Phase 4.5: RX Window (only if Vcap > 2800 mV)         │
 │      Scenario A: OTA (0x99 marker) → Flash write        │
 │      Scenario B: Mesh relay (16 bytes, TTL > 0)         │
@@ -459,7 +459,10 @@ if (Flash_Contract_Boot_Usable(&g_ota_flash_ops, 0, FLASH_PAGE_SIZE, &silken_fla
 HAL_RNG_GenerateRandomNumber(&hrng, &random_jitter);
 HAL_Delay(random_jitter % TX_JITTER_MAX_MS);
 
-// Mesh Relay (відправляємо чужий пакет першим)
+// [SEC.21] Слід канарки — 0x57 першим кадром пробудження (чому — врізка ↓)
+if (canary_evt_shots > 0u) { /* Device_Event_Build → AES → Lora_Phy_Send; залишок одразу в DR0 */ }
+
+// Mesh Relay (чужий пакет — перед власним)
 if (has_mesh_relay) {
     HAL_Delay(Lora_Phy_Send(mesh_relay_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));
     has_mesh_relay = 0;
@@ -471,6 +474,8 @@ HAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));
 ```
 
 > 🔴 **Кожен `Send` дочікує свого ефіру, перш ніж радіо дістане наступну команду** ([`00_07`](00_07_Action_Plan_Tracker) FW.61): `Lora_Phy_Send` повертає ефір кадру + запас, і саме стільки чекає Фаза 4 — інакше прийом Фази 4.5 обірвав би телеметрію за мікросекунди після старту. 🔴 **І слухає вузол лише через `Lora_Phy_Listen`:** у чипа один параметр довжини на передачу й прийом, драйвер лишає там довжину власного кадру, тож голий `Radio.Rx` після 16-байтного маяка брав би лише кадри до 16 Б (знайдено 2026-12-24). Механізм, носії й стеля — дім профілю [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security) (врізка під airtime-таблицею).
+
+> 🔴 **Кадр услід за кадром, на який Королева відповідає, гине разом із її відповіддю** ([`00_07`](00_07_Action_Plan_Tracker) SEC.21): на hello вона одразу шле маяк, на телеметрію — рефлекс ([`03_02 §5`](03_02_Queen_Gateway_Firmware)), а LoRa напівдуплексна. Тож порядок пробудження: `0x57` — першим (на нього Королева не відповідає), тоді чужий кадр, тоді hello або телеметрія — і вухо; зойк `0x55` — вже після вуха. Після скиду від канарки перші пробудження завжди hello, тож постріл, що летів би за ним, Королева не почула б жодного з трьох разів. Виняток із названою ціною — дрейфовий `0x56` поверх телеметрії ([`03_02 §5а.1`](03_02_Queen_Gateway_Firmware) ③). Порядок пінить `make -C firmware/test soldier`.
 
 **Mesh Relay:** Якщо `has_mesh_relay == 1`, Soldier відправляє чужий зашифрований пакет (зі зменшеним TTL) перед власним. Це забезпечує ретрансляцію для дерев поза прямою видимістю Queen.
 
