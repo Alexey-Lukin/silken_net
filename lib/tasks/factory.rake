@@ -69,8 +69,8 @@ namespace :factory do
            "#{' (Tree створено)' if device.previously_new_record?}"
     end
     if device.is_a?(Tree) && tree_family_id.present? && tree_family_id.to_i != device.tree_family_id
-      warn "⚠️ TREE_FAMILY_ID=#{tree_family_id} не застосовано: порода дерева в базі — " \
-           "«#{device.tree_family.name}» (##{device.tree_family_id}), і міняє її поле, а не прошивка"
+      warn "⚠️ TREE_FAMILY_ID=#{tree_family_id} не застосовано: порода лишається з бази — " \
+           "«#{device.tree_family.name}» (##{device.tree_family_id})"
     end
     puts "✅ Session ##{session.id} created (state=pending). Next: rake factory:approve[#{session.id}]"
   end
@@ -90,7 +90,8 @@ namespace :factory do
       abort "Approval rejected: #{e.message}"
     end
 
-    puts "✅ Session ##{session.id} approved by supervisor ##{session.supervisor_id} (password + TOTP). Next: rake factory:execute[#{session.id}]"
+    puts "✅ Session ##{session.id} approved by supervisor ##{session.supervisor_id} (password + TOTP). Next: EXECUTE=1 rake factory:execute[#{session.id}] " \
+         "(without EXECUTE=1 it only prints the plan and spends no approval)"
   end
 
   desc "Execute a supervisor-approved session (dry-run unless EXECUTE=1). Args: session_id. Production burns RDP L2 outside this pipeline (SEC.2, 03_05 §3.6: RDP_LEVEL=0 here → self-test → WRP → L2). Re-flashing an already-provisioned board without a silicon passport (a Queen) needs REFLASH_ACK=<device_uid> — the key-page erase is irreversible. A station with several ST-LINK probes needs STLINK_SN=<probe serial>: every line reconnects, and only the first checks the board's passport."
@@ -101,7 +102,11 @@ namespace :factory do
     executor = FactoryFlashing::Executor.new(dry_run: dry_run)
     outcome  = FactoryFlashing::Session.run(session: session, executor: executor)
 
-    puts "✅ Session ##{outcome.session.id} completed (gilka=#{outcome.session.gilka}, dry_run=#{dry_run})"
+    if dry_run
+      puts "📝 Session ##{session.id}: plan only, approval not spent. Flash: EXECUTE=1 rake factory:execute[#{session.id}]"
+    else
+      puts "✅ Session ##{session.id} completed (gilka=#{session.gilka})"
+    end
     puts "   HardwareKey:  ##{outcome.hardware_key.id}"
     puts "   AuditLog:     ##{outcome.audit_log.id}"
     puts "   Commands:     #{outcome.transcript.size}"

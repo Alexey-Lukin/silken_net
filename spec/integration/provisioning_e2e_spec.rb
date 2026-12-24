@@ -334,7 +334,7 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
     def register(overrides = {}, **request)
       post "/provisioning/register",
            params: { provisioning: { hardware_uid: uid, device_type: "tree", cluster_id: cluster.id, family_id: tree_family.id,
-                                     latitude: 49.4285, longitude: 32.0620 }.merge(overrides) },
+                                     latitude: 49.4285, longitude: 32.0620 }.merge(overrides).compact },
            headers: headers.merge(request.fetch(:headers, {})), **request.except(:headers)
     end
 
@@ -389,12 +389,14 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
       expect(factory_tree.reload.longitude).to be_nil
     end
 
-    it "refuses an unselected species instead of keeping the batch default" do
-      flash_board!
+    { "empty" => "", "absent from the payload" => nil }.each do |kind, family_id|
+      it "refuses a species that is #{kind} instead of keeping the batch default" do
+        flash_board!
 
-      expect { register({ family_id: "" }, as: :json) }.not_to change(MaintenanceRecord, :count)
-      expect(response).to have_http_status(:unprocessable_content)
-      expect(factory_tree.reload).to have_attributes(latitude: nil, tree_family: batch_family)
+        expect { register({ family_id: family_id }, as: :json) }.not_to change(MaintenanceRecord, :count)
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(factory_tree.reload).to have_attributes(latitude: nil, tree_family: batch_family)
+      end
     end
 
     it "redirects the browser to the tree, like any other registration" do

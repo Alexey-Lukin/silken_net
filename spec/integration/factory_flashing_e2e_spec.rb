@@ -93,16 +93,13 @@ RSpec.describe "Factory Flashing E2E (Rake trio)", :aggregate_failures do
 
     supervisor_credentials!
     invoke("factory:approve", session.id.to_s)
-    expect(session.reload.state).to eq("supervisor_approved")
 
+    # Без EXECUTE=1 — план: схвалення лишається, і та сама сесія йде вживу.
     expect {
       invoke("factory:execute", session.id.to_s)
     }.to change(HardwareKey, :count).by(1)
        .and change(AuditLog.where(action: "factory_flash"), :count).by(1)
-
-    session.reload
-    expect(session.state).to eq("completed")
-    expect(session.error_message).to be_nil
+    expect(session.reload).to have_attributes(state: "supervisor_approved", error_message: nil)
 
     hw_key = HardwareKey.find_by!(device_uid: "SNET-80B12004")
     expect(hw_key.aes_key_hex.length).to eq(32) # 16-byte LoRa key for Tree
@@ -114,6 +111,29 @@ RSpec.describe "Factory Flashing E2E (Rake trio)", :aggregate_failures do
 
     # [FW.54] AuditLog несе кремнієвий паспорт поряд з DID
     expect(AuditLog.where(action: "factory_flash").order(:id).last.metadata["silicon_uid_hex"]).to eq(g1_uid)
+
+    with_fake_programmer { invoke("factory:execute", session.id.to_s) }
+    expect(session.reload).to have_attributes(state: "completed", error_message: nil)
+    expect(AuditLog.where(action: "factory_flash").order(:id).last.metadata).to include("dry_run" => false)
+  end
+
+  # CLI, що відповідає паспортом g1 і на все інше каже «гаразд»; семантику судить
+  # session_run_execute_path_spec, тут — лише що EXECUTE=1 доходить до живого прогону.
+  def with_fake_programmer
+    Dir.mktmpdir do |dir|
+      exe = File.join(dir, "STM32_Programmer_CLI")
+      File.write(exe, "#!/bin/sh\necho '0x1FFF7590 : 0039002F 31385115 38323634'\n")
+      File.chmod(0o755, exe)
+      path = ENV["PATH"]
+      begin
+        ENV["PATH"]    = "#{dir}#{File::PATH_SEPARATOR}#{path}"
+        ENV["EXECUTE"] = "1"
+        yield
+      ensure
+        ENV["PATH"] = path
+        ENV.delete("EXECUTE")
+      end
+    end
   end
 
   # [SEC.3] Дерево й сесія — одна транзакція: відхилена сесія не лишає дерева-привида, яке
@@ -162,6 +182,26 @@ RSpec.describe "Factory Flashing E2E (Rake trio)", :aggregate_failures do
       invoke("factory:flash", g1_uid, "BATCH-RE", "A", operator.id.to_s, supervisor.id.to_s, "fw-e2e-1.0")
     }.to change(ProvisioningSession, :count).by(1)
      .and output(/TREE_FAMILY_ID=\d+ не застосовано.*«#{Regexp.escape(tree.tree_family.name)}»/).to_stderr
+  end
+
+  it "TREE_FAMILY_ID збігся з породою в базі → rake мовчить" do
+    allow($stdout).to receive(:puts)
+    ENV["TREE_FAMILY_ID"] = tree.tree_family_id.to_s
+
+    expect {
+      invoke("factory:flash", g1_uid, "BATCH-RE", "A", operator.id.to_s, supervisor.id.to_s, "fw-e2e-1.0")
+    }.not_to output.to_stderr
+  end
+
+  # Підказка після схвалення мусить вести до прошивки, а не до плану, який її лише друкує.
+  it "після схвалення підказує команду живого прогону" do
+    allow($stdout).to receive(:puts)
+    invoke("factory:flash", tree.did, "BATCH-RE", "A", operator.id.to_s, supervisor.id.to_s, "fw-e2e-1.0")
+    session = ProvisioningSession.order(:id).last
+    supervisor_credentials!
+
+    expect { invoke("factory:approve", session.id.to_s) }
+      .to output(/Next: EXECUTE=1 rake factory:execute\[#{session.id}\]/).to_stdout
   end
 
   it "рядок пристрою каже, у якому він кластері і в якому стані" do
