@@ -11,7 +11,7 @@
   map      УСІ файли захоплень у порядку часу → один CSV вимірів з UTC: кільце тримає ≈ 180 діб
            на каденсі 30 хв, тож старіші виміри зшивають із попередніх візитів за спільною парою.
 
-  judge    ті самі файли + мить монтажу → межі ⚖️ 2026-12-23: запис (частка міток на сітці пристрою,
+  judge    ті самі файли + мить, коли на дереві став датчик, → межі ⚖️ 2026-12-23: запис (частка міток на сітці пристрою,
            найдовша перерва) і елемент; датчик і мороз — окремими рядками. Код: 0 пройшов ·
            2 не обчислено · 3 вирішує founder · 4 провал · 5 ще рано.
 
@@ -46,7 +46,7 @@
 
     08_logger_readout.py --plan
     08_logger_readout.py capture --port /dev/cu.usbserial-XXX --out install.txt
-    08_logger_readout.py judge install.txt readout_1.txt … --mounted 2027-03-12T15:00+02:00
+    08_logger_readout.py judge install.txt mount_1.txt mount_2.txt readout_1.txt … --mounted 2027-04-17T15:00+03:00
     08_logger_readout.py map install.txt readout_1.txt … readout_N.txt --out pilot.csv
     08_logger_readout.py --selftest
 
@@ -172,22 +172,27 @@ PLAN = """\
       точний час (на LSI кожен 1 % ходу — 6 год за 25 діб). Годину записати, і не раніше ніж за 45 хв — ще один capture, з першою
       парою нової епохи: інакше на LSI без часу лишиться й вона. Елемент сів, і г не йде, — міняти одразу. Запасний — у
       пластиковому футлярі, ⛔ не разом із ключами й свердлами; кришку відкривати лише всуху.
-   Коли. Перше — за 2–4 тижні відтоді, як став датчик: доти UTC тримається на одному якорі, і елемент, що сяде раніше, забере
-   час усього ряду. Тому того дня — два захоплення: mount_1.txt, поки нічого не чіпав, і mount_2.txt через 45 хв після останнього
+   є. Плату міняти запасною — теж лише ПІСЛЯ г: тишу старої доводить тільки її цілий файл (мовчить — дати свіжий елемент і ще раз). З
+      нової — capture не раніше ніж за 45 хв. День записати; файла, знятого зі старої вже потім удома, до списку п. 4 не давати.
+   Коли. Монтаж — два виїзди (⚖️ founder 2026-12-24): спершу отвори, стрижень і TOMST — без логера, потім рама, датчик і
+   коробка; встигне коробка — усе одним днем. Перше зчитування — за 2–4 тижні відтоді, як став датчик: доти UTC
+   тримається на одному якорі, і елемент, що сяде раніше, забере час усього ряду. Тому в день датчика — два захоплення:
+   mount_1.txt — ДО рами, щойно коробка біля дерева (мовчить — датчика не ставити), і mount_2.txt через 45 хв після останнього
    натискання кнопки (пара лягає в журнал на 31-й хвилині); install.txt зняти щонайменше за 6 год до них.
    ⛔ Далі — не рідше ніж раз на 5 місяців: кільце тримає ≈ 180 діб і затирає НАЙСТАРІШЕ, тобто початок росту; частіше —
    точніший час (на LSI — помітно).
 4. Ще біля дерева, до відʼїзду — чи тримаються межі присуду 2026-12-23 (вирок — після 31 серпня 2027). Файли — ЗАВЖДИ всі, у
    порядку часу:
-     08_logger_readout.py judge install.txt mount_1.txt mount_2.txt readout_<дата1>.txt … --mounted <дата>T<година>+02:00
-   (година — коли датчик уже стояв, після останньої кнопки: бланк «Монтаж»; пояс — +02:00 до 28 березня, +03:00 після; кварц це
-   чи LSI, каже сам файл).
+     08_logger_readout.py judge install.txt mount_1.txt mount_2.txt readout_<дата1>.txt … --mounted <дата>T<година>+03:00
+   (--mounted — день, коли став ДАТЧИК, другий виїзд, і година після останньої кнопки: бланк «Монтаж»; день отворів додав би тижні
+   «перерви»; пояс — +02:00 до 28 березня, +03:00 після; кварц це чи LSI, каже сам файл).
    Добре: «запис … пройшов», «живлення не зникало» (міняв елемент — «скидались: 1»), «без показу 0», «показ не стрибає»,
    слів «на упорі» немає; «ЛОГЕР: проміжно» — норма до осені.
 5. Того ж вечора — дві копії: файли захоплень, visit_….csv, файл TOMST і фото бланка — у теку пілота й листом собі. Логера й TOMST
    не стирати, доки не прочитано обидві. Тоді мапа, з тими самими файлами:
      08_logger_readout.py map install.txt mount_1.txt mount_2.txt readout_<дата1>.txt … readout_<датаN>.txt --out pilot.csv
-   «РЯД ПОРВАНО» у звіті — між візитами кільце затерло спільне. Без файлів захоплень журнал має лише секунди пристрою.
+   «РЯД ПОРВАНО» у звіті — між візитами кільце затерло спільне або міняли плату. Без файлів захоплень журнал має лише секунди
+   пристрою.
    Датчик стоїть ≥ 3 тижні — проба проти TOMST:
      11_tomst_rhythm.py --logger pilot.csv --tomst data_*.csv --um-per-reading <мкм на відлік зі стенда, ЗІ ЗНАКОМ: ≈ 0.15, не 6.5> \\
        --start <день після монтажу> --end <день перед візитом>
@@ -785,7 +790,8 @@ def record(b: dict, mounted: float, until: float) -> dict:
     # Пропуски — на сітці ПРИСТРОЮ (секунди журналу): повільний LSI дає менше міток на добу UTC, і лік за
     # UTC карав би справний логер; на краях вікна — темп епохи, між епохами — UTC. Дробом, без округлення
     # кожного проміжку: петля скидів раз на 1.2 каденсу інакше виглядала б цілим рядом.
-    missing, tail, gaps = 0.0, end - mounted, []     # перерва: (секунд, від коли, невпевненість, на розриві ряду)
+    missing, tail, gaps = 0.0, end - mounted, []     # перерва: (секунд, від коли, невпевненість, чому це не логер — або '')
+    ring = "на розриві ряду: виміри затерло кільце чи міняли плату"
 
     def torn(a: int, z: int) -> float | None:
         """Розрив ряду між епохами a і z → до якої миті попередній ряд доведено; None — розриву немає."""
@@ -795,7 +801,7 @@ def record(b: dict, mounted: float, until: float) -> dict:
         """Тиша після виміру x, від since до till, куди дістає цілий дамп: дописує перерву, → пропущених міток. Дві не лічаться:
         незакрита пара живе в RAM, і в дампі її немає й у справного логера."""
         if till >= since:
-            gaps.append((till - since, since, err(x), False))
+            gaps.append((till - since, since, err(x), ""))
         return max(0.0, (till - since) / (x["cad_s"] * pace(x)) - 2.0)
 
     for n in range(1, len(inside)):
@@ -806,24 +812,25 @@ def record(b: dict, mounted: float, until: float) -> dict:
         if till is None:
             missing += max(0.0, (y["board_s"] - x["board_s"] if same else utc) / y["cad_s"] - 1.0)
             # у межах епохи перерву міряє сам годинник пристрою — хибить лише його хід за час перерви
-            gaps.append((utc, t0, min(err(x) + err(y), LSI_WANDER * utc) if same else err(x) + err(y), False))
+            gaps.append((utc, t0, min(err(x) + err(y), LSI_WANDER * utc) if same else err(x) + err(y), ""))
         else:
             missing += quiet(x, t0, till)
-            gaps.append((t0 + utc - max(t0, till), max(t0, till), err(x) + err(y), True))
+            gaps.append((t0 + utc - max(t0, till), max(t0, till), err(x) + err(y), ring))
     if inside:
         first, last = inside[0], inside[-1]
         head, tail = int(first["utc_unix"]) - mounted, end - int(last["utc_unix"])
         till = float("-inf") if home < 0 else torn(home, first["epoch"])      # невідомий початок журналу — це кільце, не логер
         if till is None:
             missing += max(0.0, head / (first["cad_s"] * pace(first)) - 1.0)
-            gaps.append((head, mounted, err(first), False))
+            gaps.append((head, mounted, err(first), ""))
         else:
             if till > mounted:                     # плата замовкла ще до монтажу
                 missing += quiet([r for r in rows if r["epoch"] <= home][-1], mounted, till)
-            gaps.append((head - max(0.0, till - mounted), max(mounted, till), err(first), True))
+            gaps.append((head - max(0.0, till - mounted), max(mounted, till), err(first), ring if home >= 0 else
+                         "журнал починається вже після --mounted: початок затерло кільце, або це день отворів, а не датчика"))
         missing += quiet(last, int(last["utc_unix"]), end)
     else:
-        gaps.append((tail, mounted, 0.0, False))
+        gaps.append((tail, mounted, 0.0, ""))
     share = len(inside) / (len(inside) + missing) if inside else 0.0
     day, final = 86400.0, end >= until
     # перерва понад межу — вирок одразу; частка до кінця вікна ще може вирівнятись
@@ -914,7 +921,7 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None, jum
     out.append(f"запис: {span([x['share'] * 100 for x in res], ' %')}, найдовша перерва "
                f"{span([x['gap'][0] / 86400 for x in res], ' доби')} від {day(r['gap'][1])}"
                + (f" (± {r['gap'][2] / 86400:.1f} — хід LSI)" if r["gap"][2] > 4320 else "")
-               + (" — на розриві ряду: виміри затерло кільце чи міняли плату, логера за це не судимо" if r["gap"][3] else "")
+               + (f" — {r['gap'][3]}; логера за це не судимо" if r["gap"][3] else "")
                + (" — швидкість годинника однієї епохи невідома, пораховано по всій смузі LSI" if swept else "")
                + (" — є епоха живлення без якоря: темряви відомо скільки, не відомо де, тож пораховано для крайніх місць і "
                   "рівного поділу" if squeezed else "")
@@ -1009,7 +1016,7 @@ def capture(ser, fh, wait_s: float, jump: int = JUMP) -> int:
                 meas = [r for r in d["records"] if r["kind"] == "meas"]
                 if meas:
                     print(f"— файл цілий: вимірів {len(meas)}, останній показ {meas[-1]['reading']}, температура {meas[-1]['temp']} °C")
-                # без «⚠️»: вільний шток теж стоїть на упорі, а за «⚠️» у mount_1.txt аркуш рами велить не свердлити
+                # без «⚠️»: вільний шток теж стоїть на упорі, а за «⚠️» у mount_1.txt датчика не ставлять
                 if meas and meas[-1]["reading"] != "NA" and not TRACK_EDGE[0] <= int(meas[-1]["reading"]) <= TRACK_EDGE[1]:
                     print("— показ на упорі: датчик уже на дереві — щуп відійшов від кори або обірвано дріт, оглянути, не їхати; "
                           "шток ще ні на що не спирається — норма")
@@ -1272,6 +1279,8 @@ def selftest() -> int:
     verdict("founder", [cap(o + 1800 * 40 + 100, ru(o + 1800 * 40 + 100), cut[0].split("\n", 4)[-1].rsplit("#E", 1)[0]), ring],
             ru(o + 1800 * 45), ru(o + 1800 * 6299), "затерло кільце", clock="lse")
     verdict("founder", [ring], ru(o + 1800 * 45), ru(o + 1800 * 6299), "затерло кільце", clock="lse")
+    # --mounted — день отворів, а логер увімкнено за 24 доби: рядок каже, де шукати помилку, замість «пройшов» чи «провал»
+    verdict("founder", cut, at(1) - 24 * day, E, "перерва 24.0 доби", "це день отворів, а не датчика; логера за це не судимо")
     # каденс змінено посеред епохи: рядок несе каденс свого якоря
     mix = "".join(f"{o + 3600 * n},0,{n},-1.5\n" for n in range(1, 1201)) + f"#R,2,0,{o + 4321800},0,30\n" + "".join(
         f"{o + 4320000 + 1800 * n},0,{n},-1.5\n" for n in range(1, 2401))
@@ -1518,7 +1527,7 @@ def main() -> int:
     p.add_argument("--wait", type=float, default=120.0, help="capture: секунд на банер і на дамп")
     p.add_argument("--clock", choices=("lsi", "lse"),
                    help="джерело RTC, якщо рядок `#S` його не несе: map — типово lsi; judge — назвати треба (lse дозволяє сталий зсув від одного якоря)")
-    p.add_argument("--mounted", help="judge: мить монтажу з поясом, напр. 2027-03-12T15:00+02:00")
+    p.add_argument("--mounted", help="judge: мить, коли на дереві став датчик (не день отворів), з поясом, напр. 2027-04-17T15:00+03:00")
     p.add_argument("--until", default=JUDGE_UNTIL, help="judge: кінець вікна суду (типово — з присуду)")
     p.add_argument("--jump", type=int, default=JUMP,
                    help="capture · judge: межа кроку між сусідніми показами, відліків (підстава й застереження — у коді)")
@@ -1568,7 +1577,7 @@ def main() -> int:
         known = args.clock or any(parse_capture(t)["clock"] for t in texts)
         if not texts or not known or mounted.tzinfo is None or until.tzinfo is None or mounted >= until:
             print("❌ judge: потрібні файли захоплень, --clock lsi|lse (джерело RTC, якщо `#S` його не несе) і --mounted у формі "
-                  "2027-03-12T15:00+02:00 (пояс обовʼязково: +02:00 до 28 березня, +03:00 після), раніше за --until")
+                  "2027-04-17T15:00+03:00 — коли став датчик (пояс обовʼязково: +02:00 до 28 березня, +03:00 після), раніше за --until")
             return 1
         if clash := clock_clash(texts, args.clock):
             print(f"❌ {clash}: прибери --clock — джерело кожної епохи дає сам файл")
