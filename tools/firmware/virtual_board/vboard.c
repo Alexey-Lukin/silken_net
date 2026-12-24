@@ -11,6 +11,7 @@
 //   <Гц> · lse <Гц> [1] — 0: кварц став, 1 — а LSERDY лишився стояти ·
 //   cal <unix> — календар рукою · flash <elf> — перешити без зняття живлення ·
 //   cut <n> <частка> — обірвати n-ту від цієї миті операцію Flash ·
+//   dead <адреса> [1] — dw, що запису не бере ніколи; 1 — а каже, що взяв ·
 //   ecc1|ecc2 <адреса> — помилка в dw ram <адреса> <байтів> · poke <адреса>
 //   <слово> · w32 <адреса> <слово> · r32 <адреса> — як `-w32` і `-r32` зонда,
 //   і в регістри ·
@@ -269,6 +270,10 @@ int main(int argc, char **argv) {
       unsigned ad;
       sscanf(arg, "%x", &ad);
       printf("R32 %08x\n", soc_read(&S.cpu, ad, 4, 0));
+    } else if (!strcmp(w, "dead")) {
+      unsigned x, lies = 0;
+      sscanf(arg, "%x %u", &x, &lies);
+      S.dead_dw[(x - 0x08000000u) / 8] = lies ? 2 : 1;
     } else if (!strcmp(w, "ecc1")) {
       unsigned x;
       sscanf(arg, "%x", &x);

@@ -41,7 +41,7 @@ python3 tools/firmware/virtual_board/run.py --build firmware/build --only day # 
 
 - **Є:** ядро й система команд Thumb-2 без FPU · NVIC, SysTick, NMI, HardFault · RCC з тактами ядра периферії ·
   PWR (Stop 2, Standby) · RTC/WUT/TAMP від LSI чи від кварцу (LSE: час старту, привід, «став») · IWDG · Flash із
-  ECC і обривами запису (живлення — командою `cut`, скид — псом, чий строк припав на саму операцію) · I2C2 з BME280 · АЦП із потенціометром · USART2 · RNG · AES (ECB, CBC, CTR, CCM) · GPIO з
+  ECC, обривами запису (живлення — командою `cut`, скид — псом, чий строк припав на саму операцію) і мертвою коміркою (`dead`) · I2C2 з BME280 · АЦП із потенціометром · USART2 · RNG · AES (ECB, CBC, CTR, CCM) · GPIO з
   перевіркою альтернативних функцій.
 - **Немає:** радіо SUBGHZ, DMA, PLL, HSE, сторожа кварцу (LSECSS), точної тривалості інструкцій, струму. Звернення,
   якого модель не знає, друкується в журнал, а не ковтається.

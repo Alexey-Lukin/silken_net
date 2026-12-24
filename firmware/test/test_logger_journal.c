@@ -830,6 +830,21 @@ TEST(test_a_skipped_page_shows_as_a_jump_of_the_page_number)
     ASSERT_EQ(page[0], 0); ASSERT_EQ(page[1], 1); ASSERT_EQ(page[2], 3);
 }
 
+/* Стеля: дві сторінки без заголовка поспіль коштують однієї пари — за виклик пробують дві, — а журнал іде далі третьою. */
+TEST(test_two_dead_pages_in_a_row_cost_one_pair)
+{
+    mock_init();
+    M.dead[2] = M.dead[3] = 0;
+    LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 8, CAD);
+    LogJ_Anchor(&j, T0, 1, LOGJ_REASON_BOOT, 1);
+    const uint32_t full = 2u * (PG_DWS - 1u) * 2u - 2u;                /* сторінки 0 і 1 рівно повні */
+    for (uint32_t i = 0; i < full + 100u; i++) LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
+    ASSERT_EQ(j.cur, 4);
+    dump(&j);
+    ASSERT_EQ(D.n, (int)full + 98);
+    ASSERT_TRUE(has_run(0, full)); ASSERT_TRUE(has_run(full + 2u, full + 100u));
+}
+
 /* Одна відмова заголовка — ще не мертва комірка: сторінку стирають і пробують удруге, і кільця вона не вкорочує. */
 TEST(test_header_refused_once_costs_nothing)
 {
@@ -1865,7 +1880,8 @@ static int rh_story(uint32_t seed, int woes)
         RH[n] = (RhRec){ t + late, (rh(15) == 0u) ? (uint16_t)LOGJ_READING_NONE : (uint16_t)(100 + n),
                          (int8_t)(n - 80), 0 };
         n++;
-        if (rh(25) == 0u) { M.die_in = (int)rh(3); M.die_how = rh(1000); }
+        /* з мертвим заголовком відкриття — до девʼяти операцій: обидва стирання, проба, наступна сторінка */
+        if (rh(25) == 0u) { M.die_in = (int)rh(woes & RH_DEAD ? 9u : 3u); M.die_how = rh(1000); }
         (void)LogJ_Record(&j, RH[n - 1].t, RH[n - 1].r, RH[n - 1].c);
         M.die_in = -1;
     }
@@ -2302,6 +2318,7 @@ int main(int argc, char **argv)
     RUN(test_mount_picks_newest_across_seq_wrap);
     RUN(test_a_dead_cell_costs_no_measurement_wherever_it_sits);
     RUN(test_a_skipped_page_shows_as_a_jump_of_the_page_number);
+    RUN(test_two_dead_pages_in_a_row_cost_one_pair);
     RUN(test_header_refused_once_costs_nothing);
     RUN(test_page_header_crc_catches_every_1_to_3_bit_change);
     RUN(test_torn_erase_header_is_not_a_page);

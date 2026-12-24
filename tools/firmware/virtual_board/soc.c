@@ -1142,6 +1142,11 @@ static void flash_program(uint32_t off, uint32_t lo, uint32_t hi) {
     violation("PROGERR: dw %08x не стертий (%08x%08x)", off, ohi, olo);
     return;
   }
+  if (S.dead_dw[off / 8] == 1) { // стертий на вигляд, та не для блока запису:
+                                 // прапорець той самий (RM0461 §3.3.8)
+    S.fsr |= FLASH_SR_PROGERR;
+    return;
+  }
   S.n_dw++;
   double f = op_done(US(82)); // <0.2 — стертий, <0.5 — ECC-помилка, інакше цілий
   if (f < 1) {
@@ -1165,7 +1170,9 @@ static void flash_program(uint32_t off, uint32_t lo, uint32_t hi) {
   }
   memcpy(S.flash + off, &lo, 4);
   memcpy(S.flash + off + 4, &hi, 4);
-  S.ecc_bad[off / 8] = S.ecc_one[off / 8] = 0;
+  S.ecc_bad[off / 8] = S.dead_dw[off / 8]; // прапорця «лягло не те» §3.3.8 не
+                                           // має — скаже лише читання
+  S.ecc_one[off / 8] = 0;
   S.fsr |= (S.fcr & FLASH_CR_EOPIE) ? FLASH_SR_EOP : 0;
 }
 static void flash_erase(uint32_t pg) {

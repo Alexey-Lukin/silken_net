@@ -47,6 +47,8 @@ typedef struct {
   uint8_t flash[256 * 1024];
   uint8_t ecc_bad[256 * 1024 / 8]; // 1 — double error на dw
   uint8_t ecc_one[256 * 1024 / 8]; // 1 — однобітна, виправлена (ECCC)
+  uint8_t dead_dw[256 * 1024 / 8]; // сценарій: 1 — запису не бере, 2 — каже
+                                   // «ок», а лягає не те; стирання не лікує
   uint64_t n_ecc_hidden; // подвійних помилок, яких ніхто не побачив: ECCR був
                          // зайнятий
   uint32_t page_erases[128];

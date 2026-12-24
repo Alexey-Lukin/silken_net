@@ -248,6 +248,22 @@ def scene_torn(d: Path, build: Path) -> list[str]:
     return bad + done(b)
 
 
+def scene_dead_cell(d: Path, build: Path) -> list[str]:
+    """Мертва комірка на місці заголовка сторінки журналу: образ обходить сторінку, ряд цілий, і зчитувач це каже."""
+    bad = []
+    for cell, here in (("8034800", "запису не бере"), ("8034800 1", "каже «ок», а лягло не те")):   # dw 0 другої сторінки журналу
+        b = Board(d / "vboard", build / f"{CYCLE}.elf")
+        b.cmd(f"dead {cell}")
+        b.run(12 * 86400)                        # перша сторінка повна на одинадцяту добу
+        rc, lines, said = capture(b)
+        report = bench("08_logger_readout").map_captures(["\n".join(lines) + "\n"])[1]
+        claims = judge_rows(rc, lines, said, 12 * 48) + done(b)
+        if not any("журнал обійшов: 1 " in x for x in report):
+            claims.append(f"зчитувач обійденої сторінки не назвав: {report}")
+        bad += [f"{here}: {x}" for x in claims]
+    return bad
+
+
 def scene_cuts(d: Path, build: Path) -> list[str]:
     """Обрив живлення на КОЖНІЙ операції Flash від відкриття сторінки: історія ціла, епох дві, журнал пише далі."""
     bad, torn = [], set()
