@@ -69,8 +69,10 @@ class Board:
     timeout = 0.2
 
     def __init__(self, exe: Path, elf: Path, *args: str):
+        # Не pipe: журнал подій читають аж у close(), і повний pipe спинив би плату посеред сцени
+        self.log = tempfile.TemporaryFile()      # noqa: SIM115 — живе довше за цей метод
         self.p = subprocess.Popen([str(exe), str(elf), "-i", *args], stdin=subprocess.PIPE,
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                  stdout=subprocess.PIPE, stderr=self.log)
         self.t, self.rx = 0.0, b""
         self.lost = self.halted = self.resets = self.violations = self.flash_ops = 0
 
@@ -114,12 +116,13 @@ class Board:
 
     def close(self) -> str:
         """Кінець прогону → журнал подій моделі."""
-        assert self.p.stdin and self.p.stderr
+        assert self.p.stdin
         with contextlib.suppress(OSError):
             self.p.stdin.close()
-        log = self.p.stderr.read().decode()
         self.p.wait()
-        return log
+        with self.log as log:
+            log.seek(0)
+            return log.read().decode()
 
 
 class Clock:
