@@ -160,6 +160,7 @@ Sentry.init do |config|
     "ActionController::InvalidCrossOriginRequest",
     "ActionController::ParameterMissing",
     "ActionDispatch::Http::Parameters::ParseError",
+    "ActionDispatch::RemoteIp::IpSpoofAttackError",
     "ActiveRecord::RecordNotFound",
     "ActiveRecord::RecordInvalid",
     "ActiveRecord::RecordNotUnique",

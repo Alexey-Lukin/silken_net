@@ -225,7 +225,7 @@ POST /api/v1/auth/m2m_token
 | 403 Forbidden | `error` | `"Недостатньо прав для цієї еволюції."` |
 | 404 Not Found | `error` | `"Tree не знайдено в матриці лісу."` |
 | 400 Bad Request | `error` | `"Відсутній обов'язковий параметр: provisioning"` |
-| 400 Bad Request (кривий запит) | `status` + `error` | `{"status":400,"error":"Bad Request"}` — тіло не розібрати або в полі входу нульовий байт; відповідає сам Rails, у Sentry воно не йде |
+| 400 Bad Request (кривий запит) | `status` + `error` | `{"status":400,"error":"Bad Request"}` — тіло не розібрати, у полі входу нульовий байт або `Client-Ip` суперечить `X-Forwarded-For` (котра з адрес справжня, Rails не судить, а за нею лічать входи); відповідає сам Rails, у Sentry воно не йде |
 | 409 Conflict | `error` | `"Пристрій з UID ... вже зареєстрований в системі."` |
 | 409 Conflict (контекст, §3.1) | `error` + `code: "context_changed"` | `"Цю сторінку відкрито для іншої організації, а зараз ви працюєте в «...»."` |
 | 422 Unprocessable | `errors` | `["Name can't be blank", ...]` |

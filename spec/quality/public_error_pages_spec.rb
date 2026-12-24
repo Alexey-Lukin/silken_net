@@ -5,7 +5,8 @@ require "rails_helper"
 
 # Статичні сторінки помилок `public/*.html` — єдина поверхня UI, що несе бренд-кольори й
 # людський текст ЛІТЕРАЛАМИ: Rails віддає їх повз asset-пайплайн, I18n і layout
-# (`PublicExceptions` — для збою, що оминув усі `rescue_from`; `allow_browser` — для 406).
+# (`PublicExceptions` — для збою, що оминув усі `rescue_from`, і для кривого запиту, якого `BaseController` повертає
+# Rails; `allow_browser` — для 406).
 # Форма та сама, що в `SilkenNet::Brand` (`brand_spec.rb`): дзеркало без свідка гниє мовчки.
 #
 # Осі, кожна з власною ціною промаху:

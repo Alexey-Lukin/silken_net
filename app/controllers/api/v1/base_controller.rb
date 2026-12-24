@@ -103,7 +103,8 @@ module Api
       # [SEC.30] Кривий запит — помилка того, хто його надіслав, а не наша поломка: Rails сам знає йому статус (400,
       # чужий Accept — 406), а обробник вище відповів би 500 і кликав би людину на кожен рядок сканера.
       rescue_from(ActionController::BadRequest, ActionController::UnknownFormat,
-                  ActionDispatch::Http::Parameters::ParseError) { |error| raise error }
+                  ActionDispatch::Http::Parameters::ParseError,
+                  ActionDispatch::RemoteIp::IpSpoofAttackError) { |error| raise error }
       rescue_from NoActingOrganization, with: :render_no_organization
       rescue_from ActiveRecord::RecordNotFound, with: :render_not_found
       rescue_from ActionController::ParameterMissing, with: :render_parameter_missing

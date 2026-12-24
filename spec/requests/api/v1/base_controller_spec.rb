@@ -155,12 +155,13 @@ RSpec.describe Api::V1::BaseController, type: :request do
       end
 
       # Сканер слав би таке в Sentry скільки схоче. Чим на нього відповідають — «кривий запит на вході» нижче.
-      it "мовчить про кривий запит: битий JSON, чужий Accept, нульовий байт" do
+      it "мовчить про кривий запит: битий JSON, чужий Accept, нульовий байт, суперечливі адреси" do
         answer_as_in_production
 
         post "/login", params: "{", headers: { "CONTENT_TYPE" => "application/json" }
         get "/login", headers: { "Accept" => "image/png" }
         post "/login", params: { email: "a\u0000b@example.com" }
+        get "/login", headers: conflicting_addresses
 
         expect(sentry_events).to be_empty
       end
@@ -194,6 +195,24 @@ RSpec.describe Api::V1::BaseController, type: :request do
       expect([ response.status, response.body ]).to match([ 200, include('lang="uk"') ])
     end
 
+    # Котра з адрес справжня, Rails не судить, а за нею лічать входи.
+    it "адреси, що суперечать одна одній, дістають 400" do
+      get "/login", headers: conflicting_addresses
+      expect(response).to have_http_status(:bad_request)
+
+      post "/login", params: { email: "a@example.com", password: "x" }, headers: conflicting_addresses
+      expect(response).to have_http_status(:bad_request)
+    end
+
+    # 🔴 Адресу питає сам layout, тож тут виняток летить із обробника відмови CSRF, куди `rescue_from` уже не дивиться.
+    it "дістають вони 400 і без токена сторінки" do
+      allow_any_instance_of(Api::V1::SessionsController).to receive(:protect_against_forgery?).and_return(true)
+
+      post "/login", headers: conflicting_addresses
+
+      expect(response).to have_http_status(:bad_request)
+    end
+
     # Нульового байта Postgres не приймає: пропущений на вході, він кидав ArgumentError із першого ж читання бази.
     [ [ "/login", { email: "a\u0000b@example.com", password: "x" } ],
       [ "/forgot_password", { email: "a\u0000b@example.com" } ],
@@ -215,6 +234,9 @@ RSpec.describe Api::V1::BaseController, type: :request do
       end
     end
   end
+
+  # `Client-Ip` пише не наш проксі, а сам відвідувач або проксі його контори.
+  def conflicting_addresses = { "Client-Ip" => "10.1.2.3", "X-Forwarded-For" => "203.0.113.9" }
 
   # Штатну відповідь Rails на кривий запит у тестовому середовищі заступає сторінка налагодження.
   def answer_as_in_production
