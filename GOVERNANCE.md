@@ -52,7 +52,7 @@ is of course free to fork.
 Silken Net is a fully free/open-source project (AGPL-3.0-or-later code,
 CERN-OHL-S-2.0 hardware, CC-BY-SA-4.0 docs). All source, history, issues, pull
 requests and releases are public on GitHub, the documentation is mirrored to the
-wiki, and the smart contracts/telemetry live on public chains. **Nothing required
+wiki, and the smart contracts are in this repository. **Nothing required
 to continue the project is held in a private silo.**
 
 Consequently, if the sole maintainer dies, is incapacitated, or otherwise stops
