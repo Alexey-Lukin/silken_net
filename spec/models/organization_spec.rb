@@ -105,15 +105,15 @@ RSpec.describe Organization, type: :model do
     end
   end
 
-  describe "#health_score" do
+  describe "#health_coverage" do
     # [ARCH.84] Доти: «returns 1.0 when organization has no clusters» — вигадане
     # ідеальне здоров'я на структурну порожнечу, тоді як та сама організація з
     # НЕВИМІРЯНИМИ кластерами діставала 0.0. Два вигадані числа, призначені навпаки.
-    it "returns nil when there is nothing to measure, and says so through coverage" do
-      org = create(:organization)
+    it "has no average when there is nothing to measure, and says so" do
+      coverage = create(:organization).health_coverage
 
-      expect(org.health_score).to be_nil
-      expect(org.health_coverage).to be_no_clusters
+      expect(coverage.average).to be_nil
+      expect(coverage).to be_no_clusters
     end
 
     it "distinguishes «nothing to measure» from «clusters exist but none measured»" do
@@ -142,12 +142,13 @@ RSpec.describe Organization, type: :model do
       expect([ coverage.measured, coverage.total ]).to eq([ 1, 2 ])
     end
 
-    it "calculates average of denormalized health_index" do
+    it "averages the denormalized health_index of its own clusters" do
       organization = create(:organization)
       create(:cluster, organization: organization, health_index: 0.8)
       create(:cluster, organization: organization, health_index: 0.6)
+      create(:cluster, health_index: 0.1)
 
-      expect(organization.health_score).to eq(0.7)
+      expect(organization.health_coverage.average).to be_within(1e-9).of(0.7)
     end
   end
 

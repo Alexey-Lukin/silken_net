@@ -38,7 +38,7 @@ module Reports
         # замовкав, тобто незрячий діставав підпис без величини (виміряно рендером).
         render Views::Shared::UI::StatCard.new(
           label: t(".hero.health_score"),
-          value: @summary[:health_score] || t("ui.measurement.not_measured"),
+          value: measured_percent(@summary[:health_score], precision: 1),
           sub: measurement_coverage(@summary[:clusters_measured], @summary[:clusters_total]) ||
             t(".hero.health_score_sub")
         )

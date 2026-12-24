@@ -170,7 +170,7 @@ class Cluster < ApplicationRecord
     row = scope.pick(Arel.sql("AVG(clusters.health_index), COUNT(clusters.health_index), COUNT(*)"))
 
     # ⚠️ Середнє віддаємо СИРИМ: округлення — подача, і в кожного споживача вона своя
-    # (картка портфеля показує один знак після коми, `Organization#health_score` — два).
+    # (дашборд друкує цілий відсоток, картка звіту — з десятою, обидва — `measured_percent`).
     # Округливши тут, дім тихо зрізав би точність, якої в'ю ще потребує: спіймано
     # прикладом «87.3%», що перетворився на «87.0%».
     HealthCoverage.new(

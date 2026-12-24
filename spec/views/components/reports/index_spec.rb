@@ -21,7 +21,8 @@ RSpec.describe Reports::Index do
   # Детектор механічний і дешевий: **звір МНОЖИНУ ключів фікстури з тією, що
   # будує контролер** — правило «бери значення з рядка контролера» стосувалось
   # ЗНАЧЕНЬ і про повноту набору мовчало.
-  def build_summary(monitored_trees: 300, health_score: 0.88,
+  # Середнє — з хвостом, як його віддає `AVG`: рівне 0.88 не бачило, що картка друкує сімнадцять цифр.
+  def build_summary(monitored_trees: 300, health_score: 0.8733333333333334,
                     total_clusters: 7, under_threat: false,
                     clusters_measured: 5, clusters_total: 7)
     {
@@ -87,6 +88,11 @@ RSpec.describe Reports::Index do
     # проходила непоміченою.
     it "renders the values, not just their labels" do
       expect(html).to include("300")
+    end
+
+    it "prints the average health as a percentage, not as a raw fraction" do
+      expect(html).to include("Health Score: 87.3%")
+      expect(html).not_to include("0.87333")
     end
   end
 
