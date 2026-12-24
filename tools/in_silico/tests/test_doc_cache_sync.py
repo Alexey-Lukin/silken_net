@@ -3724,6 +3724,11 @@ CHECKS += [
      lambda d: d["energy"]["hall_read_vstor_uJ"], 0.0),
     ("dendrometer read share of E_CYCLE → 114", SUMMARY, rf"\*\*{N} %\*\* of E_CYCLE", DEN,
      lambda d: d["energy"]["hall_read_share_of_E_cycle_pct"], 0.0),
+    *[(f"dendrometer 2 mm encoder read, {what} {k} → 114", SUMMARY, rf"at its power-up would cost {rx}", DEN, lambda d, f=f, k=k: d["energy"][f][k], 0.0)
+      for what, f, k, rx in (
+        ("mJ", "encoder_2mm_read_vstor_mJ", "typ", rf"{N}–[\d.]+ mJ"), ("mJ", "encoder_2mm_read_vstor_mJ", "max", rf"[\d.]+–{N} mJ"),
+        ("% of E_CYCLE", "encoder_2mm_share_of_E_cycle_pct", "typ", rf"[\d.–]+ mJ \({N}–[\d.]+ %\)"),
+        ("% of E_CYCLE", "encoder_2mm_share_of_E_cycle_pct", "max", rf"[\d.–]+ mJ \([\d.]+–{N} %\)"))],
     ("dendrometer flange top to dome top, fast rate → 114", SUMMARY, rf"to the dome's top in \*\*{N}–[\d.]+ years\*\*", DEN,
      lambda d: d["travel"]["outer_bark_flange_top_to_dome_top_yr_fast_slow"][0], 0.0),
     ("dendrometer flange top to dome top, slow rate → 114", SUMMARY, rf"to the dome's top in \*\*[\d.]+–{N} years\*\*", DEN,
@@ -4670,6 +4675,192 @@ def test_dendrometer_sensor_table_documents_follow_the_cache():
     assert rch["end_on_tilt_helps"] == [] and _rch_tilt_deficit(d) > 0
     assert all(b["beta_deg"] == 90 for b in rch["rows"][_P3]["pairs"]["x_y"]["end_on_tilt_REFeB"].values())
     assert rch["rows"]["TMAG5273A1"]["pairs"]["x_y"]["reach_3mm"] == "tolerance"
+
+
+# ── the same leg, 2026-12-24: the verdicts of (2c)–(2i) on both forms of the field and at the coldest hour the rows speak for (114
+# `second_readings`) ⟷ SUMMARY's two (2j) paragraphs and the markers beside the sentences a second reading turns.
+# Every verdict of the passes that turns, as the first (2j) paragraph names it — by the regex of its path in the cache's `turned`. A path no
+# line here matches is a verdict that changed sides without a word on the page.
+_TURNS_NAMED = (
+    r"mt (cells t\d+:g3 holds|thickness_limit_mm_at_realistic_gap|hot_hour_C_at_which_t2_on_3mm_REFeB_breaks_even)",   # 3 mm by (2c)'s bounds
+    r"mt cells t(5|10):g4 holds\w* isothermal REFeB_sintered$",                              # 4 mm, isothermally alone
+    r"mt cells t1:g2 holds\w* \w+ RECo5$",                                                  # the wall, RECo₅ at t 1 mm
+    r"mt cells t\d+:g(2|1\.5) holds_with_unwrap_floor",                                     # the wall and 1.5 mm with the unwrap floor
+    r"mt ferrite_isothermal by_lane 80mT:max holds_with_unwrap_floor",
+    r"st \S+ pairs \w+ cells \S+ offset_only",                                              # the table's two offset-only columns
+    r"st TLE493D-P3B6_comp pairs x_y cells RE2Co17:\w+:g3 with_mismatch",
+    r"rch (rows TLE493D-P3B6_comp pairs x_y|no_reachable_gap_even_at_t10|end_on_tilt_helps)",
+    r"(lin|rch) .*holds_3mm_REFeB",                                                         # the counts, each with its one cell
+    r"ang holds_at_own_min_gap_REFeB_with_floor",
+    r"lin rows \S+ pairs \w+ \S+ cells", r"ang rows",                                       # «cells of other families and gaps»
+    r"lin rows \S+ pairs \w+ \S+ one_read_at_its_limits_REFeB",
+    r"st \S+ pairs \w+ levers .*mismatch_scale_to_hold",
+)
+
+
+def _second_readings114(d: dict) -> tuple[str, str, list]:
+    """SUMMARY's two (2j) paragraphs and their markers, built from the cache. Every set and direction is asserted first, so a re-run
+    that turns one reds with the reason; a thickness is rounded UP and a gap DOWN, the side that keeps «holds» true."""
+    (half, sq), (half_m2, sq_m2) = ((v["sinusoidal_half"], v["square_wave_2_over_pi"]) for v in (
+        d["second_readings"]["verdicts"][h] for h in ("capsule_sky_edge_81", "coldest_named_hour")))
+    kinds, p3, ts = ("kind", "adverse"), f"{_P3} x_y", ("1", "2", "3", "5", "10")
+    turns = d["second_readings"]["turned"]
+    square = {side: set(turns["square_wave_against_half"][side]) for side in ("adds", "takes")}
+    unnamed = sorted(x for side in square.values() for x in side if not any(re.match(rx, x) for rx in _TURNS_NAMED))
+    assert not unnamed, f"verdicts that change sides on a square-wave field without a word in the (2j) paragraph: {unnamed}"
+    form = d["sensor_session_block_scale"]["prefactors"]
+    ratio = form["square_wave_2_over_pi"] / form["sinusoidal_half"]
+    lo_gap = lambda key: d[_RCH]["rows"][key.split()[0]]["pairs"][key.split()[1]]["min_gap_mm"][0]  # noqa: E731
+    blocks = d["second_readings"]["session_blocks_field"]
+    on, exact = blocks["on_each_form_mT"], blocks["exact_mT"]
+    assert abs(exact / on["square_wave_2_over_pi"] - 1) < 0.01 < abs(exact / on["sinusoidal_half"] - 1), "the session's blocks no longer sit on the square-wave form"
+    # what stands on both
+    main = {f"TMAG3001A1 x_y {c}:offset_{o}:mismatch_raw" for c in kinds for o in ("best_fit", "ti_total_drift")}
+    for v in (half, sq, half_m2, sq_m2):
+        assert main <= {*v["linearity_best_fit_ours_holds_3mm_REFeB_with_unwrap_floor"], *v["linearity_ti_holds_3mm_REFeB_with_unwrap_floor"]}, \
+            "the dendrometer's main line no longer holds 3 mm on both forms of the field — not a rewrite: ⚖️ 01_03 §4 (в) (е) goes back to the founder"
+        assert not any(v["holds"][f"t{t}:g4"][c] for t in ts for c in kinds)
+        held = v["sensor_table_t_min_mm_where_held"]
+        assert held and all(k.startswith(p3) and k.endswith(":g3") for k in held)
+        assert list(v["sensor_table_gap_mm_at_t10_REFeB_with_unwrap_floor"]) == [p3]
+        ang = v["angle_holds_REFeB_with_unwrap_floor"]
+        assert not v["screen_rows_holding"] and not ang["3mm"] and not any(h.startswith(_TLE) for by in ang.values() for h in by)
+    # «does not hold» that falls
+    lim, lim0 = sq["thickness_limit_mm_at_realistic_gap"], half["thickness_limit_mm_at_realistic_gap"]
+    assert all(lim0["RECo5"][c] is None and not half["holds"]["t2:g3"][c] and set(sq["holds"]["t2:g3"][c]) == {"REFeB_sintered", "RE2Co17"} for c in kinds)
+    key = "hot_hour_C_at_which_t2_on_3mm_REFeB_breaks_even"
+    assert sq[key]["kind"] is None and sq[key]["adverse"] > max(d["scale_magnet_temperature"]["inputs"]["t_hot_C"].values()) + 50
+    assert [t for t in ts if sq["holds"][f"t{t}:g4"]["isothermal"]] == ["5", "10"] and not any(half["holds"][f"t{t}:g4"]["isothermal"] for t in ts)
+    assert [half["holds"]["t1:g2"][c].count("RECo5") for c in kinds] == [0, 0] and all("RECo5" in sq["holds"]["t1:g2"][c] for c in kinds)
+    # the sensor table's offset-only columns, the adverse corner they print: what each «—» becomes
+    off0, off = (v["sensor_table_t_min_mm_where_held_offset_only"] for v in (half, sq))
+    cell = lambda n, f, g, c="adverse", q="x_y": off.get(f"{n} {q} {f}:{c}:g{g}")  # noqa: E731
+    fell = {(k.split()[0], *k.split()[2].split(":")[::2]) for k in off.keys() - off0.keys() if ":adverse:" in k}
+    assert fell == {(n, "RECo5", "g3") for n in ("TMAG5273A1", "TMAG5170A2_300mT", "TMAG3001A1")} | {(n, "RECo5", "g4") for n in ("TMAG5273A2", "TMAG3001A2")} \
+        | {("TMAG5170A2_300mT", "RE2Co17", "g4")}, "the offset-only columns lose other «—» than the (2j) paragraph names"
+    assert all(cell(n, f, 3, q=q) is not None for n in d[_ST]["rows"] for f in _ST_FAMS for q in ("x_y", "x_z"))
+    assert all(off[k] == pytest.approx(off[k.replace(" x_y ", " x_z ")], abs=1e-6) for k in off.keys() - off0.keys() if " x_y " in k), "the X–Y and X–Z offset-only limits part"
+    iso4 = cell("TMAG5273A1", "REFeB_sintered", 4, "isothermal")
+    gaps = sq["sensor_table_gap_mm_at_t10_REFeB"]
+    ti = max((g["adverse"], key) for key, g in gaps.items() if not key.startswith(_P3))
+    wall = json.loads((REPO / "tools/cad/cem/radome.json").read_text())["wall_thickness_mm"]
+    assert ti[1] == "TMAG3001A1 x_y" and max(g["adverse"] for k, g in half["sensor_table_gap_mm_at_t10_REFeB"].items() if not k.startswith(_P3)) < wall < ti[0]
+    assert all(max(g.values()) < lo_gap(key) for key, g in gaps.items() if not key.startswith(_P3)), "a TI row now holds a gap its package reaches on the stronger form"
+    fe = [sq["ferrite_gap_limit_mm_at_max_drift"][f"t{t}"] for t in ts]
+    assert half["ferrite_gap_limit_mm_at_max_drift"]["t10"] < wall <= fe[-1] < wall + 0.01 and fe[-2] < wall
+    assert {x.split()[-1] for x in square["adds"] if x.startswith("mt ferrite")} == {"t2:g1.5", "t3:g1.5", "t10:g2"}
+    p3_t = {f: [_ceil(sq["sensor_table_t_min_mm_where_held"][f"{p3} {f}:{c}:g3"]) for c in kinds] for f in ("REFeB_sintered", "RE2Co17")}
+    edge, tilt = sq["sensor_table_gap_mm_at_t10_REFeB_band_at_the_edge"][p3], sq["end_on_tilt_margin_mm_REFeB"][p3]
+    assert half["no_reachable_gap_even_at_t10"] == [p3] and not sq["no_reachable_gap_even_at_t10"] and sq["end_on_tilt_helps"] == [p3]
+    p3_lo, p3_hi = d[_RCH]["rows"][_P3]["pairs"]["x_y"]["min_gap_mm"]
+    near, mid, far = ([sq["t_min_mm_at_the_package_gap_REFeB"][p3][end][c] for c in kinds] for end in ("favourable_end", "middle", "other_end"))
+    assert None not in near + mid and far == [None, None] and all(x[c] is None for x in half["t_min_mm_at_the_package_gap_REFeB"][p3].values() for c in kinds)
+    assert p3_lo < min(gaps[p3].values()) and max(gaps[p3].values()) < p3_hi and max(edge.values()) < 3.0 and min(tilt.values()) > 0
+    # «holds» that falls: a (2c) thickness limit on 3 mm sits ON the period cap, i.e. it fills the range at the coldest hour on ½·B_r
+    base = d[_ST]["rows"][d["inputs"]["base_sensor"]]["pairs"]["x_y"]
+    assert all(base["cells"][f"{f}:{c}:g3"]["offset_only"]["p_mm"] == pytest.approx(base["caps_mm"][f"{f}:{c}"]["offset_only"], rel=1e-9)
+               for f in ("REFeB_sintered", "RE2Co17") for c in kinds)
+    # … and which families the unwrap floor leaves on the wall
+    left = lambda v, f: [t for t in ts if all(f in v["holds_with_unwrap_floor"][f"t{t}:g2"][c] for c in kinds)]  # noqa: E731
+    assert [left(half, f) for f in _ST_FAMS] == [["1", "2", "3"], [*ts], ["2", "3", "5", "10"]]
+    assert all(set(v["holds_with_unwrap_floor"][f"t{t}:g2"]["kind"]) == set(v["holds_with_unwrap_floor"][f"t{t}:g2"]["adverse"]) for v in (half, sq) for t in ts)
+    assert all(sq["holds_with_unwrap_floor"]["t1:g1.5"][c] == ["RECo5"] and not any(sq["holds_with_unwrap_floor"][f"t{t}:g1.5"][c] for t in ts[1:]) for c in kinds)
+    n = {k: (len(half[k]), len(sq[k])) for k in ("linearity_holds_3mm_REFeB", "linearity_ti_holds_3mm_REFeB")}
+    assert set(sq["linearity_holds_3mm_REFeB"]) - set(half["linearity_holds_3mm_REFeB"]) == {"TMAG3001A1 x_z adverse:offset_from_25C:mismatch_raw"}
+    assert set(sq["linearity_ti_holds_3mm_REFeB"]) - set(half["linearity_ti_holds_3mm_REFeB"]) == {"TMAG3001A2 x_z kind:offset_ti_total_drift:mismatch_from_25C"}
+    own = [len(v["angle_holds_REFeB_with_unwrap_floor"]["own_min_gap"]) for v in (half, sq)]
+    joined = set(sq["angle_holds_REFeB_with_unwrap_floor"]["own_min_gap"]) - set(half["angle_holds_REFeB_with_unwrap_floor"]["own_min_gap"])
+    assert all(b == a + 1 for a, b in (*n.values(), own)) and joined == {f"{_TMAG} adverse:size_limit:spread_band_ends"}
+    pair = lambda x, y: f"**{x:.2f} ⊥ {y:.2f} mm**"  # noqa: E731
+    th = {f: pair(*(_ceil(lim[f][c]) for c in kinds)) for f in _ST_FAMS}
+    para = (
+        f"**The same verdicts on a square-wave field (2026-12-24, `second_readings`, [`00_07`](../../../00_07_Action_Plan_Tracker.md) HW.54).** (2j) "
+        f"The paragraphs above on the scale, all but the session's, take its field at ½·B_r, a sinusoidal magnetisation. Alternating blocks "
+        f"magnetised through their thickness give (2/π)·B_r, ×{ratio:.2f} of it — every remanence printed above as needed falls to ×{1 / ratio:.3f}. "
+        f"The session's blocks sit on that second form: their exact field at {blocks['gap_mm']:g} mm is {exact:.1f} mT (`10_dendro_cal.py`), where the two "
+        f"give {on['sinusoidal_half']:.1f} and {on['square_wave_2_over_pi']:.1f}; what a multipole tape gives is not read. So a verdict stands only where both "
+        f"forms give it, and the same functions and controls, run on the stronger one, sort them in three. **Stand on both:** the main line — the TMAG3001A1's X–Y holds 3 mm with its mismatch left raw and the unwrap floor in, on "
+        f"both readings of the offset — and these refusals: by (2c)'s bounds no family holds 4 mm at either thermal corner; with the mismatch term "
+        f"no TI row holds 3 mm, no row at all 4 mm, and with the unwrap floor no TI row even 0.2 mm; no screen row holds 3 or 4 mm; no angle sensor "
+        f"reaches 3 mm, and the TLE5501 holds nowhere. **«Does not hold» that falls:** by (2c)'s bounds RECo₅ holds 3 mm too, from {th['RECo5']} "
+        f"(kind ⊥ adverse), REFeB from {th['REFeB_sintered']} and RE₂Co₁₇ from {th['RE2Co17']}, so the t 2 mm scale on 3 mm holds with the last two, and no hot hour "
+        f"of the record takes it back; isothermally — not at a thermal corner — REFeB holds 4 mm from **{_ceil(iso4):.2f} mm**, that is at t 5 and 10; and RECo₅ holds the "
+        f"wall at t 1 mm too. The sensor table's two offset-only columns lose their «—» with them: on 3 mm every one, RECo₅ holding from {_ceil(cell('TMAG3001A1', 'RECo5', 3)):.2f} · "
+        f"{_ceil(cell('TMAG5273A1', 'RECo5', 3)):.2f} · {_ceil(cell('TMAG5170A2_300mT', 'RECo5', 3)):.2f} mm (TMAG3001A1 · TMAG5273A1 · TMAG5170A2 at ±300 mT), and on 4 mm RECo₅ from "
+        f"{_ceil(cell('TMAG3001A2', 'RECo5', 4)):.2f} · {_ceil(cell('TMAG5273A2', 'RECo5', 4)):.2f} (TMAG3001A2 · TMAG5273A2) and RE₂Co₁₇ from {_ceil(cell('TMAG5170A2_300mT', 'RE2Co17', 4)):.2f} "
+        f"(±300 mT) — with the mismatch left out, so none of them is a verdict. With it in, the best "
+        f"TI row of the sensor table holds **{_floor(ti[0]):.2f} mm** at t 10 mm (TMAG3001A1, X–Y) — past the wall's {wall:g} mm, under the "
+        f"{_floor2(lo_gap(ti[1])):.2f} its package needs; ferrite at the maximum drift holds up to {_floor(fe[0]):.2f}–{_floor(fe[-1]):.2f} mm, at t 10 mm just the "
+        f"wall, the unwrap floor included; and the TLE493D-P3B6's X–Y holds 3 mm from {pair(*p3_t['REFeB_sintered'])} on REFeB and {pair(*p3_t['RE2Co17'])} on RE₂Co₁₇, and at "
+        f"t 10 mm up to **{_floor(gaps[p3]['kind']):.2f} ⊥ {_floor(gaps[p3]['adverse']):.2f} mm** — inside the {_floor2(p3_lo):.2f}–{p3_hi:.2f} mm its package needs edge-on, clear of the "
+        f"end-on corner by {_floor2(min(tilt.values())):.2f} mm at least. At its package's own gap it needs a REFeB scale of {pair(*map(_ceil, near))} at the drawing's favourable end and "
+        f"{pair(*map(_ceil, mid))} in the middle, and holds the other end at no thickness — on the linear reading of Infineon's band only (reached at the window's "
+        f"edge it holds {_floor(edge['kind']):.2f} ⊥ {_floor(edge['adverse']):.2f} mm), with nothing left for a board or a holder. **«Holds» that falls:** on the "
+        f"wall's own 2 mm the cross-season unwrap floor leaves REFeB only at t {' · '.join(left(sq, 'REFeB_sintered'))} mm, RE₂Co₁₇ at t {' · '.join(left(sq, 'RE2Co17'))} and RECo₅ at "
+        f"t {' · '.join(left(sq, 'RECo5'))} — on ½·B_r it took out REFeB alone, at t 5 and 10 — and at 1.5 mm, under the wall, RECo₅ alone at t 1 mm; and a scale built exactly to a thickness (2c) prints for 3 mm would put "
+        f"×{ratio:.2f} the range on the sensor at the coldest hour. So a scale is chosen between the two forms, never off one, and its own amplitude at "
+        f"+25 °C decides. The linear compensation's counts gain one cell each — {n['linearity_holds_3mm_REFeB'][1]} of {d[_LIN]['cells_total']} (the TMAG3001A1's X–Z with its "
+        f"mismatch raw, on the offset's control line through 25 °C) and {n['linearity_ti_holds_3mm_REFeB'][1]} of {_lin_ti(d)['cells_total']} (the A2's X–Z, no unwrap floor) — and so do the "
+        f"angle rows', {own[1]} of {d[_ANG]['cells_total']} (the TMAG6180 at the adverse corner too). Every verdict that changes sides is listed by name in the cache "
+        f"(`second_readings.turned`: {len(square['adds'])} limits, flags and names appear, {len(square['takes'])} go), the cells of other families and gaps that no sentence here states with them.")
+    # the second axis: the coldest hour the rows still speak for
+    hour = d["second_readings"]["coldest_hour"]
+    era5, end, read = hour["read_C"]["capsule_sky_edge_81"], hour["read_C"]["coldest_named_hour"], hour["named_by_122_C"]
+    assert turns["coldest_hour_on_half"] == {"adds": [], "takes": ["mt cells t3:g2 holds_with_unwrap_floor adverse REFeB_sintered"]} \
+        and turns["coldest_hour_on_square_wave"] == {"adds": [], "takes": []}, \
+        "the colder hour moves another verdict than the one the page names — rewrite the second (2j) paragraph"
+    grow = [b["thickness_limit_mm_at_realistic_gap"][f]["adverse"] - a["thickness_limit_mm_at_realistic_gap"][f]["adverse"]
+            for a, b in ((half, half_m2), (sq, sq_m2)) for f in _ST_FAMS if a["thickness_limit_mm_at_realistic_gap"][f]["adverse"]]
+    assert min(grow) > 0 and max(grow) < 0.03
+    win, win_m2 = (v["session_gap_window_mm_t2"]["best_fit"] for v in (half, half_m2))
+    assert all(v["session_gap_window_mm_t2"][ro]["N38"][0] <= 3.0 <= v["session_gap_window_mm_t2"][ro]["N38"][1] for v in (half_m2, sq_m2) for ro in ("best_fit", "ti_total_drift"))
+    assert all(0 < win_m2[g][0] - win[g][0] < 0.01 for g in win) and 0.02 < win_m2["N45"][0] - 3.0 < 0.03 and 0.0 < win_m2["44H"][0] - 3.0 < 0.02
+    cap = [v["period_cap_mm"]["REFeB_sintered"]["adverse"] for v in (half, half_m2)]
+    lim_m2, days = half_m2["thickness_limit_mm_at_realistic_gap"], ("days_before_the_hourly_record", "days_before_the_hourly_record:kernel_scaled")
+    # the readings stand on both sides of the rows' end, so the pass stands AT it; the page names them by what puts them where they are
+    assert end == hour["sensors_operating_min_C"] == -40.0 and {k for k, t in read.items() if t < end} == {
+        "formula_clear:kernel_scaled", "dew_capped_at_air:kernel_scaled", "dew_read_as_frost_point:kernel_scaled", *days}, \
+        "`122`'s readings changed sides of the sensors' range — rewrite the second (2j) paragraph"
+    assert min(t for k, t in read.items() if k not in days) == read["dew_read_as_frost_point:kernel_scaled"]
+    t_c = lambda x, nd=2: f"{x:.{nd}f}".replace("-", "−")  # noqa: E731
+    second = (
+        f"**… and at the coldest hour the rows still speak for (2026-12-24, `second_readings.coldest_hour`).** The adverse corner above takes the capsule's sky "
+        f"edge from `81`, on ERA5's air: {t_c(era5)} °C. `122` runs the same lump on MERRA-2's and reads it colder: **{t_c(read['formula_clear'])} °C** under the same "
+        f"sky, {t_c(read['dew_read_as_frost_point'])} °C if the air's dew column is a frost point, and past {t_c(end, 0)} °C on each of two further readings — "
+        f"**{t_c(read['formula_clear:kernel_scaled'])} to {t_c(read['dew_read_as_frost_point:kernel_scaled'])} °C** on `71`'s ×0.7 still-air kernel, "
+        f"**{t_c(read[days[0]])} °C** on the coldest day before its hourly record, **{t_c(read[days[1]])} °C** with both. They stand on both sides of {t_c(end, 0)} °C, "
+        f"the end every row of the table is specified to, so the verdicts are run again AT that end: no reading inside the range is colder, whichever is right. The "
+        f"magnet is stronger there still, so REFeB's period cap shrinks from {_floor(cap[0]):.2f} to **{_floor(cap[1]):.2f} mm** and (2c)'s thickness limits on 3 mm rise "
+        f"by less than 0.03 mm (REFeB from {_ceil(lim_m2['REFeB_sintered']['adverse']):.2f} mm, RE₂Co₁₇ from {_ceil(lim_m2['RE2Co17']['adverse']):.2f}). One verdict moves: "
+        f"on ½·B_r the unwrap floor takes REFeB off the wall's 2 mm at t 3 mm too, not only at t 5 and 10; on the square-wave field none does. The session's N38 keeps "
+        f"3 mm on both readings of the offset — the bottom of its window rises by less than 0.01 mm — while N45 then needs up to three hundredths of a millimetre "
+        f"beyond 3 mm. On the readings below {t_c(end, 0)} °C the sensor is out of its datasheet, and nothing in this section speaks for it.")
+    here = "«The same verdicts on a square-wave field» below"
+    marks = [
+        f"in that same hour (**{t_c(era5)} °C**) [⊕ 2026-12-24: on MERRA-2's air `122` reads the same edge at {t_c(read['formula_clear'])} °C and colder — below]",
+        f"even its weakest class puts more than the range on the sensor at the cold end there [⊕ 2026-12-24: at t 3 mm too on that colder edge, and more families on a square-wave field — {here}]",
+        f"under any family's 1.42 T [⊕ 2026-12-24: on ½·B_r — on a square-wave field RE₂Co₁₇ reaches the 3 mm need from t 2 mm and RECo₅ from t 3, and REFeB the 4 mm one at t 5 and 10; {here}]",
+        f"at 4 mm no family holds any computed thickness [⊕ 2026-12-24: on ½·B_r; on a square-wave field REFeB does at t 5 and 10, isothermally alone — {here}]",
+        f"a control holds every corner to it) [⊕ 2026-12-24: the two offset-only columns are on ½·B_r; on a square-wave field no «—» is left on 3 mm and fewer on 4 — {here}]",
+        f"and not the wall's 2 mm [⊕ 2026-12-24: on ½·B_r; on a square-wave field just the wall, at t 10 mm — {here}]",
+        f"there (isothermal ⊥ kind ⊥ adverse). [⊕ 2026-12-24: on ½·B_r — a square-wave field brings RECo₅ and the t 2 mm scale back on 3 mm; {here}.]",
+        f"under the radome's own 2.0 mm wall [⊕ 2026-12-24: on a square-wave field past the wall, still under every TI package's reach — {here}]",
+        f"at least [⊕ 2026-12-24: on ½·B_r; on a square-wave field it holds up to {_floor(gaps[p3]['kind']):.2f} mm, inside the package's interval — {here}]"]
+    return para, second, marks
+
+
+def test_dendrometer_verdicts_carry_the_second_readings():
+    """SUMMARY's two (2j) paragraphs are what `_second_readings114` builds from the cache, and each sentence a second reading
+    turns carries its marker. CAN catch: a re-run that moves a figure or a membership while the prose stays · a verdict that changes
+    sides without a word in the first paragraph (`_TURNS_NAMED` over the cache's whole-pass `turned`) · a verdict of (2c), (2d) or
+    (2h) losing its condition. CANNOT catch: a sentence that states a cell the paragraph names only as a group · the 01_03 §4 mirrors
+    of those sentences — a dated ⊕ there is the founder's file's, pinned nowhere until it lands."""
+    *paras, marks = _second_readings114(json.loads((CACHE / DEN).read_text()))
+    text = (REPO / SUMMARY).read_text()
+    for para in paras:
+        assert para in text, f"SUMMARY's (2j) paragraph is not what the cache builds:\n{para}"
+    for mark in marks:
+        assert mark in text, f"a sentence a second reading turns lost its condition:\n{mark}"
 
 
 # ── HW.54 Р3(б)(4) the stem-face cover rules rehearsed before the logger (117, 2026-11-10) ⟷ SUMMARY §«Can the Stem-Face
@@ -5877,6 +6068,22 @@ def _cap122_paragraphs(d: dict) -> dict:
         by_day[h["day"]].append(req - h["capsule_C"])
     assert all(0 < a < b for a, b in by_day.values())
     worst = max(b for _, b in by_day.values())
+    assert "days_before_the_hourly_record" in ks, \
+        "the days before the hourly record carry no ×0.7 reading under the formula's sky — the page's deepest margin stands on the nominal kernel alone"
+    k_before = ks["days_before_the_hourly_record"]
+    k_wet, k_dry = ({h["day"]: req - h["capsule_C"] for h in k_before["below_requirement_at_air_minus_dew_K"][f"{dd:g}"]} for dd in (dews[0], dews[-1]))
+    joined = sorted(set(k_dry) - set(hit_days))
+    assert sorted(k_wet) == hit_days and set(hit_days) < set(k_dry) and len(joined) == 1, \
+        "with the scaled kernel the days below the requirement are no longer the nominal two and one more at the sweep's dry end — rewrite «days», «follows», the 02_03 ⊕ and the 02_02 ⊕"
+    assert all(by_day[x][0] < k_wet[x] < k_dry[x] and by_day[x][1] < k_dry[x] for x in hit_days)
+    joins_at = k_before["air_minus_dew_on_the_requirement_K"]
+    assert list(joins_at) == joined and dews[0] < joins_at[joined[0]] < own["lowest"], \
+        "the added day no longer crosses over the whole range MERRA-2 carries on its coldest hours — rewrite «days»"
+    k_worst = max(k_dry.values())
+    spells = sorted({x[:7] for x in (*k_dry, *ks["days_below_the_requirement_inside_the_hourly_record"])})
+    assert len(spells) == 3, "one scaled kernel over the whole record no longer crosses in three cold spells — rewrite «follows» and both ⊕"
+    k_frost, k_capped = ks["merra2_dew"]["read_as_frost_point"], ks["merra2_dew"]["capped_at_air"]
+    assert min(k_frost["hours_below_requirement"], k_capped["hours_below_requirement"]) > 0
     span = f"{every['first_day'][:4]}–{every['last_day'][:4]}"
     listed = ", ".join(hit_days)
     d1, d2 = (those[k] for k in hit_days)
@@ -5885,12 +6092,22 @@ def _cap122_paragraphs(d: dict) -> dict:
     form_eps = sorted(x["sky_emissivity"] for x in sweep)
     assert form_eps[-1] < min(on_req) and max(on_req) < pc["lowest"], "the sky ratio the crossing needs is no longer between the formula's and CERES's"
     prod = [v for x in (d1, d2) for v in x["capsule_at_product_clear_sky_emissivity_C"].values()]
-    kprod_d = ks["capsule_at_product_clear_sky_emissivity_on_the_days_below_the_requirement_C"]
-    assert sorted(kprod_d) == hit_days
-    kprod = [v for dd in hit_days for v in kprod_d[dd].values()]
-    assert all(v > req for v in prod + kprod), "with CERES's clear-sky ratios the lump is no longer above the requirement on those days (either kernel)"
+    k_lift = k_before["back_on_the_requirement"]
+    kprod = [v for dd in hit_days for v in k_lift[dd]["capsule_at_product_clear_sky_emissivity_C"].values()]
+    third = k_lift[joined[0]]
+    kprod_3 = list(third["capsule_at_product_clear_sky_emissivity_C"].values())
+    assert all(v > req for v in prod + kprod + kprod_3), "with CERES's clear-sky ratios the lump is no longer above the requirement on those days (either kernel)"
+    k_on_req = [k_lift[dd]["sky_emissivity_on_the_requirement"] for dd in hit_days]
+    assert max(on_req) < min(k_on_req) and max(k_on_req) < pc["lowest"] and form_eps[-1] < third["sky_emissivity_on_the_requirement"] < min(on_req), \
+        "a weaker kernel no longer needs a warmer sky short of CERES's, or the third day left its place between the formula's sky and theirs — rewrite «stands_on»"
     shares = [v for x in (d1, d2) for v in x["that_wind_as_a_share_of_the_daily_mean_10m_wind"].values()]
     assert max(shares) < 0.1
+    assert [v for dd in hit_days for v in k_lift[dd]["that_wind_as_a_share_of_the_daily_mean_10m_wind"].values()] == pytest.approx(shares, rel=1e-6), \
+        "the ×0.7 factor now moves the wind that lifts the two days — «whichever kernel is read» is wrong"
+    (share_3,), (u_3,) = (third[k].values() for k in ("that_wind_as_a_share_of_the_daily_mean_10m_wind", "wind_at_the_capsule_on_the_requirement_m_s"))
+    wind_3 = u_3 / share_3
+    assert share_3 < min(shares), "the third day no longer needs stiller air than the two — rewrite «stands_on» and «follows»"
+    share_3 = math.ceil(share_3 * 1000) / 1000   # «stiller than»: rounded up, the side that keeps it true
     winds = [x["merra2"]["wind_10m_mean_m_s"] for x in (d1, d2)]
     k_caps = {k: [v for x in (d1, d2) for v in x["capsule_with_a_share_of_the_daily_mean_wind_C"][k].values()] for k in ("k=0.1", "k=0.3")}
     assert all(v > req for vals in k_caps.values() for v in vals), "with `71`'s shares k of the daily-mean wind the lump is no longer above the requirement"
@@ -5951,16 +6168,24 @@ def _cap122_paragraphs(d: dict) -> dict:
         "days": (f"MERRA-2's lowest daily minimum of the {seasons} seasons `121` reads — {u(day['air_min_C'])} °C on {day['day']} — lies before "
                  f"the hourly record (POWER serves hourly values from {inputs['merra2_hourly_first_day'][:4]}), and so does CERES's sky. Solved "
                  f"under the formula's sky in still air at the minimum of each of the {every['days']} days of {span} the daily file carries, the "
-                 f"lump is below the requirement on {len(hit_days)} of them ({listed}), at both ends of a dew-point sweep from "
-                 f"{abs(dews[0]):.0f} K above the air to {dews[-1]:.0f} K below it — by {by_day[hit_days[0]][0]:.2f}–{by_day[hit_days[0]][1]:.2f} K "
-                 f"on the first and {by_day[hit_days[1]][0]:.2f}–{by_day[hit_days[1]][1]:.2f} K on the second. The sweep is ours; it spans what "
-                 f"MERRA-2 carries on its {own['hours']} coldest hours of {years} (from {abs(own['lowest']):.2f} K above the air to "
-                 f"{own['highest']:.2f} K below, median {own['median']:.2f} K below)."),
-        "stands_on": (f"On those two days the lump sits ON the requirement at a sky ratio of {on_req[0]:.3f} and {on_req[1]:.3f}; the formula gives "
-                      f"{form_eps[0]:.3f}–{form_eps[-1]:.3f} across the sweep at the lower minimum, and with CERES's clear-sky ratios of its coldest "
-                      f"hours the same lump at those minima sits at {rng(prod)} °C — above the requirement, and still above it with the ×{scale:g} "
-                      f"kernel ({rng(kprod)} °C). Still air is the other half: the lump needs a wind at the capsule of {min(shares):.3f}–"
-                      f"{max(shares):.3f} of the daily-mean 10 m wind the daily file carries for those days ({winds[0]:.2f} and {winds[1]:.2f} m/s); "
+                 f"lump with `71`'s kernels as they are is below the requirement on {len(hit_days)} of them ({listed}), at both ends of a "
+                 f"dew-point sweep from {abs(dews[0]):.0f} K above the air to {dews[-1]:.0f} K below it — by "
+                 f"{by_day[hit_days[0]][0]:.2f}–{by_day[hit_days[0]][1]:.2f} K on the first and {by_day[hit_days[1]][0]:.2f}–"
+                 f"{by_day[hit_days[1]][1]:.2f} K on the second. With the ×{scale:g} kernel those two are below it by "
+                 f"{k_wet[hit_days[0]]:.2f}–{k_dry[hit_days[0]]:.2f} K and {k_wet[hit_days[1]]:.2f}–{k_dry[hit_days[1]]:.2f} K, and a third joins "
+                 f"them — {joined[0]}, by {k_dry[joined[0]]:.2f} K at the sweep's dry end — wherever the dew point is less than "
+                 f"{_floor2(-joins_at[joined[0]]):.2f} K above the air. The sweep is ours; it spans what MERRA-2 carries on its {own['hours']} "
+                 f"coldest hours of {years} (from {abs(own['lowest']):.2f} K above the air to {own['highest']:.2f} K below, median "
+                 f"{own['median']:.2f} K below), and over that whole range the ×{scale:g} count is three."),
+        "stands_on": (f"On those two days the lump sits ON the requirement at a sky ratio of {on_req[0]:.3f} and {on_req[1]:.3f}, with the ×{scale:g} "
+                      f"kernel at {k_on_req[0]:.3f} and {k_on_req[1]:.3f}, and on the third day, which only that kernel brings below, at "
+                      f"{third['sky_emissivity_on_the_requirement']:.3f}; the formula gives {form_eps[0]:.3f}–{form_eps[-1]:.3f} across the sweep at the lower "
+                      f"minimum, and CERES's lowest clear-sky ratio on its coldest hours is {pc['lowest']:.3f} — {_floor2(pc['lowest'] - max(on_req)):.2f} above "
+                      f"what the crossing needs with the kernel as it is, but only {_floor2(pc['lowest'] - max(k_on_req)):.2f} with the scaled one. With CERES's "
+                      f"clear-sky ratios of its coldest hours the same lump at those minima sits at {rng(prod)} °C — above the requirement, and still above "
+                      f"it with the ×{scale:g} kernel ({rng(kprod)} °C, the third day {rng(kprod_3)} °C). Still air is the other half: the lump needs a wind "
+                      f"at the capsule of {min(shares):.3f}–{max(shares):.3f} of the daily-mean 10 m wind the daily file carries for those days "
+                      f"({winds[0]:.2f} and {winds[1]:.2f} m/s), whichever kernel is read, and on the third day at most {share_3:.3f} of {wind_3:.2f} m/s; "
                       f"with `71`'s share k = 0.1 of it the lump sits at {rng(k_caps['k=0.1'])} °C, with k = 0.3 at {rng(k_caps['k=0.3'])} °C — k is "
                       f"ours and unmeasured, and a daily mean is not the wind at the coldest hour. The station has no row for {hit_days[0]}; for "
                       f"{hit_days[1]} it carries a mean of {st['mean_from_reports']} reports of {u(st['mean_C'], 1)} °C, a reported maximum of "
@@ -5971,9 +6196,12 @@ def _cap122_paragraphs(d: dict) -> dict:
                     f"as they are. On MERRA-2 air the hourly record keeps {margin_f:.2f} K under the formula's sky and {margin_p:.2f} and "
                     f"{margin_a:.2f} K under CERES's two skies — and the first does not survive `71`'s own reading of its kernel, which takes "
                     f"that run below the requirement. Before the hourly record the model's lower bound passes the requirement — by at most {worst:.2f} K — "
-                    f"on {len(hit_days)} days of {span}. That passing takes three readings at once — MERRA-2's air rather than ERA5's, Brutsaert's "
+                    f"on {len(hit_days)} days of {span}; with the ×{scale:g} kernel on {len(k_dry)}, the deepest by {k_worst:.2f} K, so one weakened "
+                    f"kernel over the whole record crosses it in three cold spells ({', '.join(spells)}). "
+                    f"That passing takes three readings at once — MERRA-2's air rather than ERA5's, Brutsaert's "
                     f"formula rather than CERES's computed flux, and air at the capsule stiller than {min(shares):.3f}–{max(shares):.3f} of the "
-                    f"daily-mean 10 m wind — and none of them is a rare event or settled for the plot: the first two are each one of two readings "
+                    f"daily-mean 10 m wind on the two days of {hit_days[0][:4]} and than {share_3:.3f} of it on the third — and none of them is a rare "
+                    f"event or settled for the plot: the first two are each one of two readings "
                     f"of one quantity, and a clear sky and a low minimum are one weather, not two chances. Against them the same files set "
                     f"CERES's ratios, `71`'s k (ours, unmeasured) and, on {hit_days[1]}, a town station whose coldest report is "
                     f"{above_mean:.1f} K above MERRA-2's daily mean. The hours below the EDLC floor do not share that reassurance: per year of the "
@@ -6002,7 +6230,8 @@ def _cap122_paragraphs(d: dict) -> dict:
                      f"two. Capped at the air, it moves the coldest capsule hour by {signed(capped['coldest_shift_K'], '+.3f')} K and the hours "
                      f"below the floor by {signed(capped['hours_below_floor_shift'], '+d')}; read as a frost point over ice (`120`'s conversion), "
                      f"by {signed(frost['coldest_shift_K'], '+.3f')} K and {signed(frost['hours_below_floor_shift'], '+d')}, still with no hour "
-                     f"below the requirement."),
+                     f"below the requirement with `71`'s kernels as they are; with the ×{scale:g} kernel the two bottom at {u(k_capped['coldest_C'])} and "
+                     f"{u(k_frost['coldest_C'])} °C, {k_capped['hours_below_requirement']} and {k_frost['hours_below_requirement']} hours below it."),
         "status_row": (f"| 122 | `capsule_cold_edge_second_reading` | **HW.37 — the capsule's deep cold edge on MERRA-2 air (2026-11-14):** ✅ ran; "
                        f"`81`'s isolated lump with no sun in still air, hourly over {years} on MERRA-2 air under three readings of the sky "
                        f"(Brutsaert's formula · CERES SYN1deg clear-sky · all-sky) and on ERA5 air, each beside `71`'s ×{scale:g} reading of its "
@@ -6035,8 +6264,26 @@ def _cap122_paragraphs(d: dict) -> dict:
                    f"наша, невиміряна). Ясне небо й низький мінімум — одна погода, а не два незалежні шанси. Станція (у місті, не на ділянці) має "
                    f"рядок лише за {hit_days[1]}: її найхолодніший строк ({u(st['min_C'], 1)} °C — похідний мінімум, стеля справжнього) на "
                    f"{above_mean:.1f} K вищий за добове середнє MERRA-2"),
+        "days_scaled": (f"«у {len(hit_days)} з них» і «щонайбільше на {worst:.2f} K» вище — з ядрами `71` як є. З тим самим множником ×{scale:g}, з яким "
+                        f"вище подано погодинний ряд, ті дві доби лежать нижче вимоги на {k_wet[hit_days[0]]:.2f}–{k_dry[hit_days[0]]:.2f} і "
+                        f"{k_wet[hit_days[1]]:.2f}–{k_dry[hit_days[1]]:.2f} K, і додається третя — {joined[0]}, на {k_dry[joined[0]]:.2f} K на сухому "
+                        f"кінці нашої розгортки вологості: вона перетинає вимогу всюди, де точка роси вища за повітря менш ніж на "
+                        f"{_floor2(-joins_at[joined[0]]):.2f} K, тобто на всій вологості, яку MERRA-2 несе у {own['hours']} своїх найхолодніших годинах, але "
+                        f"лише за повітря біля капсули, тихішого за {share_3:.3f} добового середнього вітру ({wind_3:.2f} м/с); для двох перших частка "
+                        f"вітру вище від множника не залежить. "
+                        f"Тож один послаблений множник на весь ряд дає три холодні хвилі нижче вимоги ({', '.join(spells)}), а найглибше — "
+                        f"{k_worst:.2f} K"),
     }
-    return {"en": en, "ua": ua}
+    # the depth wave by wave: the deepest one is not the other two
+    inside = [req - x["coldest_C"] for x in (kf, k_capped, k_frost)]
+    assert all(x["at"][:7] == spells[2] for x in (kf, k_capped, k_frost)) and {x[:7] for x in hit_days} == {spells[0]} and joined[0][:7] == spells[1]
+    assert max(k_dry[joined[0]], *inside) < 1.0 < min(k_wet.values()), \
+        "the two shallow waves are no longer inside the «частки кельвіна чи кельвін» the verdict's price names, or the deep one is — rewrite the 02_02 ⊕"
+    month = lambda x: f"{x[5:]}.{x[:4]}"  # noqa: E731
+    envelope = (f"з множником ядра конвекції на весь ряд перетин стоїть на трьох холодних хвилях, а не на двох, і глибини в них різні: у {month(spells[0])} "
+                f"капсула лежить нижче {u(req, 0)} °C на {min(k_wet.values()):.2f}–{k_worst:.2f} K, у {month(spells[1])} — щонайбільше на "
+                f"{k_dry[joined[0]]:.2f} K, у {month(spells[2])} — на {min(inside):.2f}–{max(inside):.2f} K за прочитанням колонки роси")
+    return {"en": en, "ua": ua, "envelope": envelope}
 
 
 # Wording the builder does not build but `122`'s two pages stand on.
@@ -6593,9 +6840,12 @@ def test_capsule_second_reading_pages_are_built_from_the_cache():
     the four minima keep their order and the four hour counts theirs (every MERRA-2 run above ERA5, the all-sky one above
     `81`'s yearly count) · the formula's sky is below CERES's on EVERY one of the coldest hours and the all-sky ratio
     exceeds 1 · MERRA-2's own air-minus-dew range lies inside the sweep · a drier air makes the capsule colder · the days
-    below the requirement are the same TWO at both ends of the sweep · the sky ratio the crossing needs lies between the
-    formula's and CERES's · with CERES's ratios (either kernel) and with `71`'s shares k of the daily-mean wind the lump is
-    above the requirement on those days · the station carries exactly the second day, its coldest report is above
+    below the requirement are the same TWO at both ends of the sweep, and with the scaled kernel those two and ONE more over
+    all of MERRA-2's own humidity · the sky ratio the crossing needs lies between the
+    formula's and CERES's on every one of those days, with either kernel · the scaled kernel leaves the wind the two days
+    need where it was, and the third needs stiller air · with CERES's ratios (either kernel) and with `71`'s shares k of the
+    daily-mean wind the lump is above the requirement on those days · of the three cold spells only the first is deeper than
+    the envelope's price names · the station carries exactly the second day, its coldest report is above
     MERRA-2's daily mean and its mean below MERRA-2's maximum · in days below −25 °C the station sits nearer MERRA-2 · `81`
     has no run below the requirement and its windy clear-sky runs are warmer than its calm one · read as a frost point the
     capsule is colder · every control the cache records passed · the plain-word sentences being reworded away
@@ -6609,7 +6859,8 @@ def test_capsule_second_reading_pages_are_built_from_the_cache():
         where = status if name == "status_row" else summary
         assert text in where, f"`122`'s «{name}» paragraph is not on its page as the cache builds it:\n{text}"
     for name, text in built["ua"].items():
-        assert text in power, f"02_03 §12.1 ⊕ 2026-11-14 does not carry its «{name}» sentence as the cache builds it:\n{text}"
+        assert text in power, f"02_03 §12.1 does not carry its «{name}» sentence (⊕ 2026-11-14 · ⊕ 2026-12-24) as the cache builds it:\n{text}"
+    assert built["envelope"] in doc(BLIND_MATE), f"02_02 §2.1 ⊕ 2026-12-24 (the price of the envelope verdict) is not what the cache builds:\n{built['envelope']}"
     for rel, anchors in _CAP122_ANCHORS.items():
         for anchor in anchors:
             assert anchor in doc(rel), f"{rel} lost the wording `122`'s page stands on: «{anchor}»"
@@ -6621,7 +6872,8 @@ def test_capsule_second_reading_cache_is_whole():
     CAN catch: the window, the thresholds or the clock offset drifting from `121`'s · the regime and wind drifting from
     `81`'s deep edge · the floor or the requirement drifting from `81`'s · the kernel scale drifting from `71`'s · the day
     before the hourly record drifting from `121`'s floor · a capsule above the air on its coldest hour · hours below the
-    requirement that disagree with the coldest hour (both kernels) · the phrases of the verdict that carry a direction
+    requirement that disagree with the coldest hour (both kernels) · a still-air margin of the page with no ×0.7 reading beside
+    it, or one the weaker kernel does not deepen · the phrases of the verdict that carry a direction
     disagreeing with the numbers · a sky ratio outside (0, 1.2) · a day «below the requirement» whose capsule is not.
     CANNOT catch: a wrong MERRA-2 file — the counts are the script's own reading of it (its controls 3 and 5 hold them)."""
     d, d121, d81 = C(CAP_SECOND), C(COLD_EDGE), C(COLD)
@@ -6640,8 +6892,22 @@ def test_capsule_second_reading_cache_is_whole():
     for hits in every["below_requirement_at_air_minus_dew_K"].values():
         assert all(h["capsule_C"] < req < h["air_min_C"] and every["first_day"] <= h["day"] <= every["last_day"] for h in hits)
     ks = d["kernel_sensitivity"]
+    # the script's «THE LUMP'S OWN SPREAD»: every still-air margin beside its ×0.7 reading — the days before the hourly record
+    # under the formula's sky among them; a weaker kernel deepens every one of those crossings and drops none
+    nominal = every["below_requirement_at_air_minus_dew_K"]
+    assert "days_before_the_hourly_record" in ks, "the page's deepest margin has no ×0.7 reading beside it"
+    scaled = ks["days_before_the_hourly_record"]["below_requirement_at_air_minus_dew_K"]
+    assert nominal.keys() == scaled.keys() and set(ks["merra2_dew"]) == set(d["merra2_dew"])
+    for dd, hits in nominal.items():
+        deeper = {h["day"]: h["capsule_C"] for h in scaled[dd]}
+        assert all(deeper[h["day"]] < h["capsule_C"] for h in hits), dd
+    # … and so are the sky ratio and the wind that would lift such a day back onto the requirement, on every day either kernel names
+    lift, k_lift = day["days_below_the_requirement"], ks["days_before_the_hourly_record"].get("back_on_the_requirement", {})
+    assert sorted(k_lift) == sorted({h["day"] for hits in scaled.values() for h in hits}), \
+        "what lifts a day back onto the requirement is read on the nominal kernel alone — the days the ×0.7 one brings below have no sky ratio and no wind beside them"
+    assert all(k_lift[x]["sky_emissivity_on_the_requirement"] > lift[x]["sky_emissivity_on_the_requirement"] for x in lift), "a weaker kernel needs a warmer sky"
     runs = [*d["merra2_air_by_sky"].values(), d["readings"]["era5"]["capsule"], *(v["capsule"] for v in d["merra2_dew"].values()),
-            *ks["merra2_air_by_sky"].values(), ks["era5_formula_clear"]]
+            *ks["merra2_air_by_sky"].values(), ks["era5_formula_clear"], *ks["merra2_dew"].values()]
     for cap in runs:
         assert cap["minus_air_at_coldest_K"] < 0 and cap["hours_below_requirement"] <= cap["hours_below_floor"]
         assert (cap["coldest_C"] < req) == (cap["hours_below_requirement"] > 0)
@@ -6718,8 +6984,34 @@ def _quoted_list_after(text: str, key_regex: str) -> list[str]:
     return []
 
 
+def _firmware_inputs() -> set[str]:
+    """Files of the firmware tree the scripts open at RUN time, off their own string literals (prose names a file in backticks)."""
+    return {m for path in (REPO / "tools/in_silico/scripts").glob("*.py")
+            for m in re.findall(r'"(?:\.\./)*(firmware/[\w./-]+)"', path.read_text(encoding="utf-8"))}
+
+
+def test_caches_built_on_the_firmware_tree_are_fresh():
+    """Two caches stand on files outside this tree, read by their scripts at run time: `114`'s control 16 runs the bench script's exact
+    field of the session's blocks (SUMMARY quotes it), `107` takes the radio's carrier from the firmware's PHY header.
+
+    CAN catch: the blocks' remanence, sizes, gap or field formula moving under `114`'s amplitude · the carrier moving under `107`'s
+    cache · a script that opens a third such file with no row here. CANNOT catch: such a file named by a path built in pieces.
+    """
+    import importlib.util
+    bench_py, phy_h = "firmware/scripts/bench/10_dendro_cal.py", "firmware/common/lora_phy.h"
+    assert _firmware_inputs() == {bench_py, phy_h}, "a script opens a firmware file whose cache nothing here holds to it — add its row"
+    spec = importlib.util.spec_from_file_location("bench_dendro_cal", REPO / bench_py)
+    bench = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bench)
+    blocks = C(DEN)["second_readings"]["session_blocks_field"]
+    assert (blocks["br_T"], blocks["gap_mm"]) == (bench.BR_T, bench.GAP_MM) and blocks["exact_mT"] == pytest.approx(bench.abreast(0.0)[1], rel=1e-9), \
+        f"the bench's block field moved: B_r {bench.BR_T} T at {bench.GAP_MM} mm gives {bench.abreast(0.0)[1]:.2f} mT, the cache keeps {blocks} — re-run `114`"
+    carrier = re.search(r"#define\s+LORA_PHY_FREQ_HZ\s+(\d+)u", (REPO / phy_h).read_text(encoding="utf-8"))
+    assert C("radio/stem_radio_shadow.json")["frequency_Hz"] == float(carrier.group(1)), "the firmware's carrier moved under `107`'s cache — re-run `107`, then `119`"
+
+
 def _doc_targets() -> set[str]:
-    """Every doc THIS FILE reads — CHECKS rows plus the doc↔code pins.
+    """Every doc THIS FILE reads — CHECKS rows plus the doc↔code pins — and the firmware files whose caches it holds to them.
 
     ⛔ Not `{row[1] for row in CHECKS}`: on 2026-09-21 this file grew a pin that reads a doc no
     CHECKS row names (`ebfc_chem_rfq.md`, the order sheet), so a CHECKS-only perimeter would have
@@ -6729,7 +7021,7 @@ def _doc_targets() -> set[str]:
     did not read — three letters and five sheets sat outside both workflow lists while the guard stayed green.
     """
     return ({row[1] for row in CHECKS} | {p[1] for p in _PRESS_FIT_PINS} | {p[1] for p in _DATE_PINS}
-            | {p[1] for p in _LETTER_EXIT_PINS} | _sap_mirror_docs())
+            | {p[1] for p in _LETTER_EXIT_PINS} | _sap_mirror_docs() | _firmware_inputs())
 
 
 def test_every_doc_target_triggers_this_guard():
@@ -6761,7 +7053,7 @@ def test_every_doc_target_triggers_this_guard():
         if not any(fnmatch.fnmatchcase(target, p) for p in patterns)
     ]
     assert not missing, (
-        f"doc targets outside {WORKFLOW} — their pins cannot fire on a change to the doc alone:\n  "
+        f"targets outside {WORKFLOW} — their pins cannot fire on a change to that file alone:\n  "
         + "\n  ".join(missing))
 
 
@@ -7897,6 +8189,44 @@ def test_no_module_name_is_rebound_with_another_definition(module):
     assert not rebound, f"{module}: top-level names bound twice with different definitions — {rebound}"
 
 
+def _phase114(d: dict) -> str:
+    """SUMMARY (2i): what 3 mm leaves of the frames for the member the sum does not have — the phase between the channels."""
+    b = d["sensor_session_block_scale"]
+    ours, ti = (b["main_line"]["readings"][ro]["left_at_realistic_gap"] for ro in ("best_fit", "ti_total_drift"))
+    assert all({g for tk in x for g in x[tk]} == {"N38"} and x["t2"] for x in (ours, ti)), "another grade holds the realistic gap — rewrite «What 3 mm leaves»"
+    ours, ti = ours["t2"]["N38"], ti["t2"]["N38"]
+    assert ours["branch"] == ti["branch"] == "hot" and ours["branch_K"] == ti["branch_K"] and 0 < ours["um_per_K"] < 0.1 * d["inputs"]["frame_sensitivity_um_per_K"]
+    aerr = b["phase_between_the_channels"]["guaranteed_angle_error_over_T_deg_x_y"]
+    assert not b["phase_between_the_channels"]["in_the_sum"] and aerr > 10 * ti["phase_drift_that_spends_it_deg"]
+    return (f"**What 3 mm leaves (2026-12-24)** is thin: over the same combinations N38 leaves **{_floor(ours['um_per_K'], 3):.3f} ⊥ {_floor(ti['um_per_K'], 3):.3f} µm/K** of the "
+            f"frames' {d['inputs']['frame_sensitivity_um_per_K']:g} (our bound ⊥ TI's reading). The sum has two members, the offset and the axes' mismatch; the third, the drift of the phase "
+            f"between the two channels, it takes as zero, because no row of the datasheet gives it — the guaranteed ±{aerr:g}° of angle error over temperature carries the raw offset "
+            f"and mismatch too and cannot be parted. A phase error of one channel moves the reading by up to itself, so a drift of about "
+            f"**{ours['phase_drift_that_spends_it_deg']:.3f} ⊥ {ti['phase_drift_that_spends_it_deg']:.3f}°** over the {ours['branch_K']:.0f} K from 25 °C to the hot hour spends what is left: a chip this "
+            f"model passes can still overrun the frames on its phase alone. That member is missing here and is the calibration sheet's criterion Б to judge; a refusal on it is not a broken sensor.")
+
+
+def _reads114(d: dict) -> tuple[str, str]:
+    """SUMMARY (2i) and (2e): what «holds» there leaves out — one read's noise where the drift rule stops. Ranges round outward."""
+    b, lin = d["sensor_session_block_scale"], d[_LIN]["rows"]
+    ours, ti = (b["main_line"]["readings"][ro]["read_at_the_window_top"]["t2"] for ro in ("best_fit", "ti_total_drift"))
+    here = b["read_at_realistic_gap"]
+    assert {*ours} == {*ti} == {*here} and all(max(x["one_read_noise_um"] for x in y.values()) - min(x["one_read_noise_um"] for x in y.values()) < 0.05 for y in (ours, ti, here))
+    assert all(x["samples_for_1um"] == 1 for y in (ours, here) for x in y.values())
+    top, n38 = ti["N38"], here["N38"]
+    assert top["read_share_of_E_cycle_pct"] > 100, "averaging a read at TI's tops to 1 µm no longer costs more than a cycle — rewrite the sentence"
+    session = (f"Those windows hold by the drift alone: a read's noise is no bound of theirs. On the weakest block, in the hottest hour and on ½·B_r, one read carries "
+               f"**{n38['one_read_noise_um']:.1f} µm** at {b['realistic_gap_mm']:g} mm and {ours['N38']['one_read_noise_um']:.1f} at our bound's tops, but **{top['one_read_noise_um']:.0f} µm** at the "
+               f"tops on TI's reading, where the sensor sees {top['field_mT']:.2f} mT: averaging that to {d['inputs']['noise_target_um']:g} µm would take {top['samples_for_1um']} reads, "
+               f"{top['read_share_of_E_cycle_pct']:.0f} % of E_CYCLE. So those tops say where the drift rule stops, not where a scale can stand.")
+    at = [x for r in lin.values() for bl in r["pairs"].values() for blk in bl.values() for x in blk.get("one_read_at_its_limits_REFeB", {}).values() if x]
+    noise, field = [x["one_read_noise_um"] for x in at], [x["field_mT"] for x in at]
+    assert min(noise) > 10
+    limits = (f"[⊕ 2026-12-24: «holds» is the drift rule's word alone. At the limits this reading sets (`one_read_at_its_limits_REFeB`) the field is "
+              f"{_floor(min(field), 1):.1f}–{_ceil(max(field), 1):.1f} mT and one read carries {_floor(min(noise), 0):.0f}–{_ceil(max(noise), 0):.0f} µm, so a scale stands well inside them.]")
+    return session, limits
+
+
 def test_session_block_scale_set_sentences_recompose_from_the_cache():
     """The SET and DIRECTION sentences of SUMMARY's 2026-12-09 paragraph «The session's scale» (114 (2i)) and of its ⊕ marker
     in 01_03 §4 (в) (е) — a numeric pin never sees «alone», «neither», «the same», «beyond», «a mixed input», so each is
@@ -7946,6 +8276,11 @@ def test_session_block_scale_set_sentences_recompose_from_the_cache():
     # «Thicker blocks …, under both prefactors together, hold 3 mm on neither reading at t 3 or 4 mm, for any of the three grades»
     assert all(not held[tk][g] for tk in ("t3", "t4") for g in ("N38", "N45", "44H"))
     assert "under both prefactors together, hold 3 mm on neither reading at t 3 or 4 mm, for any of the three grades" in text
+    assert _phase114(d) in text, f"SUMMARY (2i) does not say what 3 mm leaves for the phase as the cache has it:\n{_phase114(d)}"
+    assert "the drift of the phase between a pair's two channels (no row prints it; what the session's scale leaves for it — below)" in text
+    for said in _reads114(d):
+        assert said in text, f"SUMMARY calls a limit held without the read it asks for, as the cache has it:\n{said}"
+    assert "a read's noise as a bound (printed beside the tops, not judged)" in text
     # 01_03 §4 (в) (е), the ⊕ 2026-12-09 marker after the 2026-11-21 submission — the same sets in Ukrainian
     assert "тримають обома префакторами на обох прочитаннях зміщення лише в марці N38, а на нашій несприятливій межі" in canon
     assert "(на прочитанні TI верх — за кілька міліметрів); N45 · 44H — менш як за дві соті міліметра далі за 3 мм" in canon

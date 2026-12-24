@@ -5,7 +5,8 @@ artefact per fixation point, the magnetic scale behind the capsule wall (its per
 unwrap margin through winter and outages), a table of sensors judged with their offset AND axis-mismatch drift in one
 verdict, the energy of a read, and how soon the bark passes the capsule along the tilted axis (00_07 HW.54, the leg
 «Р3(в) — дендрометр», its instrument plan of 2026-10-30; the sensor table and the tilt, 2026-11-16; TI's answer on the
-drift-linearity rows, the Infineon row and the screen rows, 2026-11-17; the session's block scale, 2026-12-09).
+drift-linearity rows, the Infineon row and the screen rows, 2026-11-17; the session's block scale, 2026-12-09; the
+verdicts on both forms of the field and at both ends of the coldest hour's readings, 2026-12-24).
 
 WHY. The desk leg of 2026-10-26 (01_03 §4 ⊕, (в)) left the principle standing and named the weakest links: the scale's
 travel and geometry, the support's thermal path with PEEK in it («≈ 5–10× worse than < 0.3 µm/K of commercial frames» —
@@ -126,7 +127,9 @@ MODEL.
     a rival definition — the datasheet prints none, the two answers of the case name two bases (the nominal
     sensitivity, then the total drift), and the residual TI's reading leaves is far below the sensor's own noise — so a
     consumer takes the adverse one until the bench measures the residual. The offset's «from 25 °C» (k = 1) cells are a
-    control since that answer: TI's line does not pass through 25 °C; the counts name them apart.
+    control since that answer: TI's line does not pass through 25 °C; the counts name them apart. «Holds» here and in (2i) is
+    the drift rule's word alone; TI's reading lets a cell go on holding where the field is nearly gone, so beside its limits
+    stands one read's noise there and what averaging it to `NOISE_TARGET_UM` costs (since 2026-12-24).
 (2f) SCREEN ROWS (2026-11-17). `SCREEN_ROWS` — sensors whose primary gives the two drift bounds but whose read rows are
     settings-dependent (Melexis MLX90395, Allegro ALS31313) — are judged by the same sum rule, offset and mismatch, on
     every family, corner and gap, without levers or a read; each total is derived from the datasheet's own columns by
@@ -158,7 +161,8 @@ MODEL.
     sensor-location figures and outlines, as an interval over the drawings' tolerances, with a holder's clearance zero;
     per row and pair it prints whether 3 · 4 mm are reachable (yes ⊥ no ⊥ within tolerance), which of (2d)'s and (2e)'s
     3 mm holds sit at a gap the package cannot reach, the best gap a 10 mm scale holds against the interval, what 3 mm
-    leaves for a holder, and — for an X–Y pair that holds 3 mm — the package tilted end-on by β (`end_on_tilt`): the
+    leaves for a holder, and — for an X–Y pair that holds 3 mm — the thickness it needs at the package's own gaps (the
+    interval's favourable end, its middle, its other end) and the package tilted end-on by β (`end_on_tilt`): the
     off-plane axis reads the normal component as sin β, its offset term grows by 1/sin β, and the gap shrinks to the top-
     end corner; the largest margin over β.
 (2i) THE SESSION SCALE (2026-12-09). No serial multipole REFeB tape with a period at or above the unwrap floor was found
@@ -179,6 +183,24 @@ MODEL.
     binds on the hot hour nearer 25 °C with the larger coefficient and the colder reference; the bottom on the coldest
     hour). (2d) · (2e) keep the farther-element convention for the range; (2i) alone folds the split in. It answers
     which blocks the session can use and at what gap; the product's gap is not named (00_07 DOC-T.131, «Б2 — подання»).
+    For a grade that holds the realistic gap it prints what the main line LEAVES of the frames there, and the drift of the
+    phase between the two channels that spends it — the member the sum rule does not have; and one read's noise at each
+    window's top and at the realistic gap, on the weakest block in the hottest hour.
+(2j) THE VERDICTS ON THE SECOND READINGS THE TREE HOLDS (2026-12-24), two axes, every combination.
+    THE FORM OF THE FIELD. The tables of (2) and the verdicts (2c)–(2h) write the field at ½·B_r, a sinusoidal magnetisation; alternating blocks magnetised through their thickness give (2/π)·B_r, 27 % more,
+    and (2i) judges its blocks on both. The session's blocks sit on the second (control 16); what
+    a multipole tape gives is not read — the two forms are named readings, not a bracket. So a verdict stands only where
+    both give it, «does not hold» and «holds» alike: a stronger field reaches farther AND leaves the range sooner. Every
+    bound here is linear in prefactor·B_r, so the second pass is `judge` — the same functions, controls (9)–(14) included —
+    on the families' B_r × 4/π (`square_wave_field`). `verdict_view` puts the numbers the prose quotes from each side by side;
+    what TURNS is read off the whole passes (`turned`: every limit that appears or goes, flag that flips, name that joins or
+    leaves a list), so no verdict changes sides unlisted.
+    THE COLDEST HOUR. The adverse corner takes `81`'s capsule edge, on ERA5's air; `122` runs the same lump on MERRA-2's and
+    reads it colder — how much is one number per sky, reading of the dew column, still-air kernel and day, and they stand on
+    both sides of −40 °C, the end every row of the table is specified to. The recorded corner stays where its verdicts were
+    ratified, and `judge` runs beside it, (2i) included, at the coldest of those readings held at that end
+    (`deep_edge_readings`): no reading the rows still speak for is colder, whichever is right. The ones below the end are
+    printed and judged by nothing: on them the sensor is out of its datasheet.
 (3) THE ENERGY OF A READ. The read rides the node's existing wake (cadence C): the sensor's wake and measure transitions
     once, then N two-channel samples at its active current, N from the VERDICT lane (the guaranteed drift — a scale
     designed to it puts the stronger field on the sensor; to 2026-11-15 N was the maximum over the typ ⊥ max lanes, kept
@@ -197,7 +219,7 @@ MODEL.
 INPUTS — each with its home: geometry, the anchor's α sections, the bearing's share and the green xylem's α (Sevanto et
 al. 2005, P. sylvestris, radial) from `103`'s cache; the flange's and the cambium's hottest hour from `78`'s; the
 capsule's sky-cooled cold edge from `81`'s (its clear sky is `79`'s; `79`'s two cloud forms against a satellite-derived
-sky — `120`); the B_r coefficients from 01_03 §4 ⊕ (в) (mirror below); the
+sky — `120`) and, on the colder named reading of the air, every reading of it in `122`'s; the B_r coefficients from 01_03 §4 ⊕ (в) (mirror below); the
 radome's and the flange's dimensions from their CEMs; cadence C and the demand from `110`'s cache; E_CYCLE and the
 active buck from lib; the core's run current and VOUT from 02_03 §9.4 (mirrors below); air temperature from the ERA5
 hourly record `71` loads; the Hall sensors' rows from their datasheets (TI SLYS045C · SBASAF4 · SLYS053C, read
@@ -207,7 +229,7 @@ definition of the drift-linearity rows (case CS3699089, 2026-11-17 — `DRIFT_LI
 their primaries (Infineon TLE5501 Rev. 1.0, TI TMAG6180-Q1 SLYS037A, TDK's TAS series catalog of November 2017, NXP
 KMZ60 Rev. 2 Fig. 11 off the page image; MultiDimension TMR3004 · TMR3005 read and named a gap), read 2026-11-17; the encoder's, the frames' temperature sensitivity and the growth rates from the primaries the 2026-10-26
 collection read (provenance: handoff `2026-10-26_r3v_dendrometer.json`); the frost swing, the daily swing and the radial
-rate's ends from 01_03 §4 ⊕ (в).
+rate's ends from 01_03 §4 ⊕ (в); the session blocks' exact field from the bench script (firmware/scripts/bench/10_dendro_cal.py).
 
 WHAT IT CANNOT SEE.
   (1) Where the anchor is held — an axis of named points; a hold shared between bearing, tie and bond is priced only as
@@ -222,7 +244,8 @@ WHAT IT CANNOT SEE.
       sensitivity per ppm/K, the green-wood bracket in the collection is wide) — the anchor term's sign rests on it: the
       gyroid exceeds it by 0.7 ppm/K, the bonded Zone-1 composite by 1.5, the Zone-3 composite by 1.9. The design terms are nulled, not zero: their sign is the
       scale's and the holder's material, still open.
-  (4) The field is an idealisation (finite width, pole-pitch errors, a ferromagnetic neighbour); the magnet is not
+  (4) The field is an idealisation (finite width, pole-pitch errors, a ferromagnetic neighbour) in two forms, and which of
+      them a real scale is nearer to is the session's amplitude to say ((2j) prints both); the magnet is not
       chosen, so (2) gives the remanence a scale NEEDS, not one a product has; the families it is held against are a
       mirror of the canon's desk (specified minima per family, ferrite typical), not a product's datasheet, and «meets»
       says only that some class of the family reaches the need — not its corrosion or whether a scale of that class and
@@ -245,7 +268,11 @@ WHAT IT CANNOT SEE.
       preview, which says only that «new and high-performance grades of REFeB and RE₂Co₁₇ sintered magnets» were added
       (it stops before Tables 12–13), so (2c) prints the need a class must reach, cell by cell. The base sensor's
       mismatch drift is a typical total with no ΔT (its per-kelvin figure stands on our linear spread), and its offset
-      drift is one row for both ranges. (2d) cannot see: a guaranteed column is a bound over the population, not a unit;
+      drift is one row for both ranges. (2d) cannot see: the drift of the PHASE between a pair's two channels (their non-orthogonality) — no Hall row prints it,
+      so the sum here, in (2e) and in (2i) takes it as zero and leaves it to the calibration sheet's criterion Б: a phase error of one channel moves
+      the atan2 by up to itself, (P/2π)·δφ′; the one guaranteed row that covers it, the TMAG3001's angle error over
+      temperature, carries the raw offset and mismatch too and cannot be parted ((2i) prints what the main line leaves for
+      it); a guaranteed column is a bound over the population, not a unit;
       noise, current and timing rows the datasheet gives only at another range or supply (each row's `assumed`); the
       sensors not in the table (`SENSOR_GAPS`); the cyclic terms at the scale's own phase (the sum is at the worst phase);
       a drift given as a BAND over a span spread linearly over it (our assumption, `branch_span_K`) — the band may be
@@ -263,9 +290,8 @@ WHAT IT CANNOT SEE.
       and the TMAG6180 measure the error from a line set symmetric to it — then a common shift of the zero is bounded by
       no reading at all); the members a row does not print (the TLE5501's mismatch and orthogonality drift, the TAS2141's
       offset drift, none of the TMAG6180's guaranteed); the error's dependence on the field inside the row's band (the
-      TMAG6180's row is printed at 30 mT only, and B_r swings about 10 % over the hours); the field form's prefactor (½·B_r;
-      an ideal alternating magnetisation's fundamental is (2/π)·B_r, 27 % stronger — conservative for saturation,
-      optimistic for the field maximum); the die's position where a primary does not print it, and a holder's clearance
+      TMAG6180's row is printed at 30 mT only, and B_r swings about 10 % over the hours); the die's position where a primary
+      does not print it, and a holder's clearance
       (zero taken); a scale turned on edge behind the wall, whose field would lie in the plane of a FLAT package (not
       modelled); a real scale's harmonics; hysteresis under the daily swings' reversals (inside the TLE5501's limit, apart
       elsewhere); the read's energy.
@@ -287,7 +313,8 @@ WHAT IT CANNOT SEE.
       it either: IEC 60404-8-1:2023 §5.2, ≥ 5 mm in all three directions); the blocks' thickness tolerance (±0.1 mm per the
       vendor — on a carrier it moves the gap block by block) and every other member of the bench's gap stack (the plate's
       thickness, a spacer, the edge-on mount); the X element's depth in a FLAT package (not printed — the X–Z split is taken
-      zero); the corners' inputs combined only at their declared ends; the read's energy.
+      zero); the corners' inputs combined only at their declared ends; a read's noise as a bound — a window's top is where the
+      DRIFT rule stops, not where a read is still worth taking (the noise there is printed, not judged).
   (5) Whether a scale and a probe can travel 16–100 mm past a flush capsule without a visit — the geometry (01_04
       §5.5); (4) says only when the problem starts.
   (6) Separating reversible shrinkage (TWD) from growth — the zero-growth method's job, not priced here.
@@ -307,8 +334,8 @@ CONTROLS (each says what it CAN and CANNOT catch).
   (4) Field: for a very thick scale the scanned P* equals 2πg within the scan's step, and at the needed B_r the field
       equals P·√2·δB/(2π·target) by a separate route; CAN catch a slip in the exponent, its factor or the (1 − e^{−kt})
       term in either function, CANNOT an error in the idealised field form itself.
-  (5) Energy: the same function and buck give lib's E_CYCLE from 02_03 §9.4's members; CAN catch a buck applied the
-      wrong way or lib drifting from §9.4, CANNOT a wrong sensor current.
+  (5) Energy: `vstor_j`, the one place the buck enters, gives lib's E_CYCLE from 02_03 §9.4's members; CAN catch a buck
+      applied the wrong way — every read here goes through it — or lib drifting from §9.4, CANNOT a wrong sensor current.
   (6) The ERA5 record has `110`'s hour count; CAN catch a truncated or a different file, CANNOT a shifted clock.
   (7) Monotone support: every anchor section's α exceeds α_w, so |A| grows with depth and the crossing is unique —
       asserted, not assumed; and |A| at the solved crossing equals 0.3 µm/K; CAN catch a wrong slope or bookkeeping in
@@ -341,8 +368,8 @@ CONTROLS (each says what it CAN and CANNOT catch).
       edge it is applied at. CAN catch a dropped or mis-weighted mismatch term, a branch judged at the wrong temperature
       in one route only, a search that missed the minimum; CANNOT a datasheet value transcribed wrong (the row's comment
       cites the section; the read is the control) or the idealised field form.
- (11) The read: the base row's verdict-lane read in (2d) is (3)'s; CAN catch the two drifting apart, CANNOT a wrong
-      current or timing row.
+ (11) The read: the base row's verdict-lane read in (2d) is (3)'s; CAN catch the two sample counts drifting apart, CANNOT
+      a wrong current or timing row.
  (12) Linearity and screen: each (2e) reading's per-kelvin drifts, mismatch AND offset, equal the row's raw
       row or k·LIN over the edge distance from the corner's own hours; each (2e) and screen cell's infinite-thickness need IS the sum rule at its period and «no thickness» is
       exactly a need above the family's maximum; the floor never lowers a limit; the both-raw reading agrees with the table's verdict both ways; «from 25 °C» never needs
@@ -381,11 +408,16 @@ CONTROLS (each says what it CAN and CANNOT catch).
       and at least one main-line window is open (a flipped branch that empties every window reds). CAN catch
       a bound off its field, a prefactor applied to one side only, a band end swapped; CANNOT a vendor band transcribed
       wrong (the constant cites its page) or the idealised field form.
+ (16) The form of the field: the session's sixteen blocks in the bench script's EXACT field (charged faces, finite length
+      and width — `10_dendro_cal.py`) sit on the square-wave form within 1 %. CAN catch what the controls above say they
+      cannot — a slip in the idealised form itself: its exponent, its (1 − e^{−kt}) or the prefactor; CANNOT what a
+      multipole tape gives, nor the blocks' spread.
 
 Run:  python tools/in_silico/scripts/114_dendrometer_support_budget.py      # a few seconds
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import itertools
 import json
@@ -406,6 +438,7 @@ WOOD_SHARE = CACHE_DIR / "mechanical" / "anchor_wood_share.json"        # `103`
 FLANGE_HEAT = CACHE_DIR / "thermal" / "flange_cambium_heat.json"         # `78`
 PV_AUTONOMY = KINETICS_DIR / "winter_pv_autonomy.json"                   # `110`
 SKY_EDGE = CACHE_DIR / "thermal" / "capsule_cold_edge_sky.json"         # `81`
+SKY_EDGE_COLDER_AIR = CACHE_DIR / "thermal" / "capsule_cold_edge_second_reading.json"   # `122`
 RADOME_CEM = REPO_ROOT / "tools/cad/cem/radome.json"
 FLANGE_CEM = REPO_ROOT / "tools/cad/cem/cathode_flange.json"
 
@@ -1095,7 +1128,7 @@ def window_holds(t_mm: float, g_mm: float, lane: str, a: tuple, fam: str, p_floo
     return bool(np.any((need <= hi) & (lin_b >= lo) & (need <= lin_b)))
 
 
-def magnet_temperature(t_hots: dict, colds: dict, rows: dict, unwrap_floor_mm: float, two_month_floor_mm: float) -> dict:
+def magnet_temperature(t_hots: dict, colds: dict, rows: dict, unwrap_floor_mm: float, two_month_floor_mm: float, adverse_cold: str) -> dict:
     """(2c) on the verdict lane: thermal caps per family and corner, the need per grid cell, «holds» with and without the
     unwrap floor, the gap limit per family × thickness and the thickness limit at the realistic gap — each corner beside
     the isothermal solve; the class-spread sensitivity; the hot hour at which the t 2 mm scale on 3 mm breaks even;
@@ -1104,7 +1137,7 @@ def magnet_temperature(t_hots: dict, colds: dict, rows: dict, unwrap_floor_mm: f
                "kind": {"coefficient_end": 0, "t_ref_need_C": BR_REF_BAND_C[1], "t_ref_cap_C": BR_REF_BAND_C[1],
                         "hot": HOT_HOUR_78[0], "cold": "air_era5_min"},
                "adverse": {"coefficient_end": 1, "t_ref_need_C": BR_REF_BAND_C[0], "t_ref_cap_C": BR_REF_BAND_C[1],
-                           "hot": HOT_HOUR_78[1], "cold": "capsule_sky_edge_81"}}
+                           "hot": HOT_HOUR_78[1], "cold": adverse_cold}}
 
     def args(fam, corner, spread=0.0):
         c = corners[corner]
@@ -1137,7 +1170,7 @@ def magnet_temperature(t_hots: dict, colds: dict, rows: dict, unwrap_floor_mm: f
         def f(t_hot):
             a[3] = t_hot
             return need_at_ref(2.0, GAP_REALISTIC_MM, VERDICT_LANE, tuple(a))[0] - MAGNET_FAMILIES_BR_T["REFeB_sintered"][1]
-        return float(brentq(f, -20.0, 150.0, xtol=1e-9))
+        return None if f(150.0) < 0 else float(brentq(f, -20.0, 150.0, xtol=1e-9))   # None: no hour up to 150 °C breaks it
 
     fer_max = MAGNET_FAMILIES_BR_T["ferrite_sintered_typical"][1]
     iso = (0.0, 20.0, 20.0, 20.0, 20.0, 0.0)
@@ -1244,6 +1277,8 @@ def control_temperature(mt: dict, rows: dict, t_hots: dict, colds: dict, z81: di
     for key in fe[lane]["holds_with_unwrap_floor"]:   # the floor never admits a ferrite cell its gap limit refuses
         assert rows[key]["g_mm"] <= fe[lane]["gap_limit_mm"][f"t{rows[key]['t_mm']:g}"], key
     for corner, t_be in mt["hot_hour_C_at_which_t2_on_3mm_REFeB_breaks_even"].items():
+        if t_be is None:
+            continue
         a = list(args("REFeB_sintered", corner))
         a[3] = t_be
         assert abs(need_at_ref(2.0, GAP_REALISTIC_MM, lane, tuple(a))[0] - MAGNET_FAMILIES_BR_T["REFeB_sintered"][1]) < 1e-9
@@ -1473,8 +1508,7 @@ def sensor_table(args, t_hots: dict, colds: dict, unwrap_floor_mm: float) -> dic
             sig = max(row["noise_T"][ax] for ax in PAIR_AXES[pair])
             noise_um = sig * FRAME_UM_PER_K / min(pk["guaranteed"]["dbp_T_per_K"].values())
             n = max(1, math.ceil((noise_um / NOISE_TARGET_UM) ** 2))
-            e = energy_j(row["i_active_A"] + I_CORE_RUN_A, V_OUT,
-                         n * (row["t_conv_one_ch_s"] + row["t_add_ch_s"]) + sum(row["t_wake_s"])) / ETA_BUCK_ACTIVE
+            e = read_j(row, n)
             # lifetime drifts (typical, where given): a STEP over the life, not per kelvin — the offset step at the
             # sensor's full range (the smallest it can be) at the offset-only adverse REFeB cap, and the cyclic peak the
             # per-axis sensitivity drift makes if the two axes drift apart (our reading: no mismatch lifetime row)
@@ -1497,6 +1531,24 @@ def sensor_table(args, t_hots: dict, colds: dict, unwrap_floor_mm: float) -> dic
                      "offset_basis": row["offset_basis"], "mismatch_basis": row["mismatch_basis"],
                      "assumed": row["assumed"], "pairs": pairs}
     return out
+
+
+def read_at(row: dict, pair: str, p_mm: float, field_t: float) -> dict:
+    """One read at a field: its noise — the noisier axis of the pair over the field — and what averaging it down to
+    `NOISE_TARGET_UM` costs. The drift rule that calls a cell held sees neither."""
+    noise = p_mm / (2 * math.pi) * max(row["noise_T"][ax] for ax in PAIR_AXES[pair]) / field_t * 1e3
+    n = max(1, math.ceil((noise / NOISE_TARGET_UM) ** 2))
+    return {"p_mm": p_mm, "field_mT": field_t * 1e3, "one_read_noise_um": noise, "samples_for_1um": n,
+            "read_share_of_E_cycle_pct": 100 * read_j(row, n) / E_CYCLE}
+
+
+def read_at_limit(row: dict, pair: str, t_mm: float | None, g_mm: float | None, lane: dict, a: tuple, b_r: float) -> dict | None:
+    """One read where a cell stops holding: the class `b_r` at the period the sum rule reads that cell at, in the hour its field
+    is weakest; None where nothing holds."""
+    if t_mm is None or g_mm is None:
+        return None
+    p = need_lane(t_mm, g_mm, lane, a)[1]
+    return read_at(row, pair, p, field_amplitude_t(b_r * min(edge_factors(a).values()), p, t_mm, g_mm))
 
 
 LIN_READINGS = {"raw": None, "from_25C": 1.0, "best_fit": 2.0}   # per member: the guaranteed per-kelvin row as read
@@ -1577,10 +1629,15 @@ def linearity_reading(args, floor_mm: float) -> dict:
                                     "t_min_mm_with_unwrap_floor": _t_lim_safe(g, ln, a, b_max, floor_mm),
                                     "need_T_at_infinite_thickness": None if math.isinf(n_inf) else n_inf,
                                     "p_mm_at_infinite_thickness": p_inf}
-                        out[f"{c}:offset_{ro}:mismatch_{rm}"] = {
-                            "edge_distance_K": d_t, "eps_per_K": ln["eps"], "dbp_T_per_K": ln["dbp"], "cells": cells,
-                            "gap_limit_mm_at_t10_REFeB": gap_limit_lane(LEVER_T_MM, ln, args("REFeB_sintered", c),
-                                                                        MAGNET_FAMILIES_BR_T["REFeB_sintered"][1])}
+                        a, b_max = args("REFeB_sintered", c), MAGNET_FAMILIES_BR_T["REFeB_sintered"][1]
+                        g10 = gap_limit_lane(LEVER_T_MM, ln, a, b_max)
+                        block = {"edge_distance_K": d_t, "eps_per_K": ln["eps"], "dbp_T_per_K": ln["dbp"], "cells": cells,
+                                 "gap_limit_mm_at_t10_REFeB": g10}
+                        if ro == "ti_total_drift":   # the reading whose limits reach the weak field
+                            block["one_read_at_its_limits_REFeB"] = {
+                                "t_min_on_3mm": read_at_limit(row, pair, cells["REFeB_sintered:g3"]["t_min_mm"], GAP_REALISTIC_MM, ln, a, b_max),
+                                "gap_limit_at_t10": read_at_limit(row, pair, LEVER_T_MM, g10, ln, a, b_max)}
+                        out[f"{c}:offset_{ro}:mismatch_{rm}"] = block
             pairs[pair] = out
         lin = row["drift_linearity"]
         rows[name] = {"mismatch_drift_lin": lin["mismatch"],
@@ -2074,6 +2131,10 @@ def package_reach(st: dict, lin: dict, wall_mm: float, args) -> dict:
                      "sensor_table_best_gap_t10_reachable": reach(fav, lo, hi),
                      "sensor_table_best_gap_t10_edge_reading_mm": max((e or 0.0) for e in edge) if edge else None}
             if pair == "x_y" and holds["g3"]:
+                ln, b_max = make_lane(SENSORS[name], pair, 1, True), MAGNET_FAMILIES_BR_T["REFeB_sintered"][1]
+                entry["t_min_mm_at_the_package_gap_REFeB"] = {
+                    end: {"gap_mm": g, **{c: thickness_limit_lane(g, ln, args("REFeB_sintered", c), b_max) for c in ("kind", "adverse")}}
+                    for end, g in (("favourable_end", lo), ("middle", (lo + hi) / 2), ("other_end", hi))}
                 entry["end_on_tilt_REFeB"] = end_on_tilt(SENSORS[name], pair, pk, args, wall_mm)
             if name in lin["rows"]:
                 lp_all = lin["rows"][name]["pairs"][pair]
@@ -2123,7 +2184,8 @@ def package_reach(st: dict, lin: dict, wall_mm: float, args) -> dict:
                            for n, r in out.items() for p, e in r["pairs"].items() if n in ("TMAG5273A1", "TMAG5170A1",
                                                                                          "TMAG3001A1", "TLE493D-P3B6_comp"))
                + f"; the sensor table's 3 mm holds that the package cannot reach: {held_unreach or 'none'}"
-               + (f" — edge-on, none of them reaches any gap it holds even on a 10 mm scale ({', '.join(no_gap)}), and "
+               + (f" — edge-on, none of them reaches any gap it holds even on a 10 mm scale with the field at ½·B_r ({', '.join(no_gap)}; on "
+                  "(2/π)·B_r — `second_readings`), and "
                   f"tilted end-on {'some angle helps (' + ', '.join(tilt_helps) + ')' if tilt_helps else 'no angle helps'}; "
                   "a tilt towards the leaded side (the lead form is not dimensioned) and a band reading flatter than "
                   "linear are not excluded" if no_gap else "")
@@ -2281,6 +2343,31 @@ def block_scale(args, floor_mm: float, two_month_mm: float, rch: dict) -> dict:
                      and w[0] <= GAP_REALISTIC_MM <= w[1]] for g in BLOCK_GRADES_BR_T} for tk in tks}
     reach_xy = rch["rows"][BLOCK_ROW]["pairs"]["x_y"]["min_gap_mm"]
 
+    def left(ro, t, lo):
+        """What the main line leaves of the frames' 0.3 µm/K at the realistic gap on a batch's weakest block — the least over the
+        corner inputs, the forms of the field and the branches — and the phase drift between the channels that spends it."""
+        (k_off, basis), terms = OFFSET_LIN_READINGS[ro], []
+        for ck, a in combos.items():
+            *_, t_hot, t_cold, _s = a
+            d_t = {"cold": BRANCH_SPLIT_C - t_cold, "hot": t_hot - BRANCH_SPLIT_C}
+            f, ln = edge_factors(a), lin_lane(row, "x_y", k_off, None, d_t, basis)
+            terms += [(TARGET_MM - p / (2 * math.pi) * (ln["dbp"][e] / (pf * lo * f[e] * block_geom(p, t, GAP_REALISTIC_MM)) + ln["eps"][e] / 2),
+                       ck, pk, e, d_t[e]) for pk, pf in BLOCK_PREFACTORS.items() for e in d_t]
+        least, ck, pk, e, span = min(terms)
+        per_k = math.degrees(least * 2 * math.pi / p)
+        return {"um_per_K": least * 1e3, "corner_input": ck, "prefactor": pk, "branch": e, "branch_K": span,
+                "phase_drift_that_spends_it_deg_per_K": per_k, "phase_drift_that_spends_it_deg": per_k * span}
+
+    # the batch's weakest block in the hottest hour, on the weaker form of the field
+    weakest = min(BLOCK_PREFACTORS.values()) * min(min(edge_factors(a).values()) for a in combos.values())
+
+    def block_read(t, grade, g):
+        return read_at(row, "x_y", p, weakest * BLOCK_GRADES_BR_T[grade][0] * block_geom(p, t, g))
+
+    for ro, r in main.items():
+        r["left_at_realistic_gap"] = {tk: {g: left(ro, float(tk[1:]), BLOCK_GRADES_BR_T[g][0]) for g, on in held[tk].items() if ro in on} for tk in tks}
+        r["read_at_the_window_top"] = {tk: {g: block_read(float(tk[1:]), g, w[1]) for g, w in r["gap_window_mm"][tk].items() if w} for tk in tks}
+
     def fmt(win):   # printed narrower: the bottom up, the top down
         return "none" if win is None else f"{_ceil2(win[0]):.2f}–{_floor2(win[1]):.2f} mm"
 
@@ -2296,6 +2383,14 @@ def block_scale(args, floor_mm: float, two_month_mm: float, rch: dict) -> dict:
                + f"; {GAP_REALISTIC_MM:g} mm held on both readings by: "
                + "; ".join(f"{tk} — " + (", ".join(g for g, v in held[tk].items() if len(v) == len(main)) or "none")
                            for tk in tks)
+               + "; what is left of the frames there: "
+               + "; ".join(f"{tk} {g} " + " ⊥ ".join(f"{main[ro]['left_at_realistic_gap'][tk][g]['um_per_K']:.3f}" for ro in main) + " µm/K, spent by a phase "
+                           "drift between the channels of " + " ⊥ ".join(f"{main[ro]['left_at_realistic_gap'][tk][g]['phase_drift_that_spends_it_deg']:.3f}°" for ro in main)
+                           + " over the binding branch — no row of the datasheet gives that drift"
+                           for tk in tks for g, v in held[tk].items() if len(v) == len(main))
+               + f"; the windows hold by the drift alone — at the t {BLOCK_THICKNESS_MM[0]:g} mm tops one read carries "
+               + " ⊥ ".join(" · ".join(f"{x['one_read_noise_um']:.1f}" for x in main[ro]["read_at_the_window_top"][t0].values()) for ro in main)
+               + f" µm ({' · '.join(BLOCK_GRADES_BR_T)}; our bound ⊥ TI's reading)"
                + f"; the edge-on package's floor behind the wall is {reach_xy[0]:.2f}–{reach_xy[1]:.2f} mm (to the farther "
                  f"element); P clears the unwrap floor {floor_mm:g} mm {'yes' if p >= floor_mm else 'no'}, the two-month "
                  f"basis {two_month_mm:g} mm {'yes' if p >= two_month_mm else 'no'}")
@@ -2304,6 +2399,11 @@ def block_scale(args, floor_mm: float, two_month_mm: float, rch: dict) -> dict:
             "element_split_mm": split, "unwrap_floor_mm": floor_mm, "clears_unwrap_floor": p >= floor_mm,
             "two_month_unwrap_period_mm": two_month_mm, "clears_two_month_unwrap_period": p >= two_month_mm,
             "edge_on_package_floor_mm_x_y": reach_xy,
+            "read_at_realistic_gap": {g: block_read(BLOCK_THICKNESS_MM[0], g, GAP_REALISTIC_MM) for g in BLOCK_GRADES_BR_T},
+            "phase_between_the_channels": {
+                "in_the_sum": False, "weight": "(P/2π)·δφ′ — a phase error of one channel moves the atan2 by up to itself",
+                "why": "no Hall row prints its drift; the guaranteed angle error over temperature carries the raw offset and mismatch too",
+                "guaranteed_angle_error_over_T_deg_x_y": row["angle_error_over_T_deg"]["x_y"]},
             "iec_minima_size_validity": "IEC 60404-8-1:2023 §5.2 — class minima only for magnets ≥ 5 mm in all three "
                                         "directions; a 4 mm-wide block 2–4 mm thick is below it on two — moot here (the "
                                         "bands are a vendor's), but no class guarantee backs them either",
@@ -2524,8 +2624,131 @@ def control_sensor_table(st: dict, args, mt: dict, t_hots: dict, colds: dict) ->
     assert min(t_hots.values()) > BRANCH_SPLIT_C > max(colds.values())
 
 
+# ── (2j) the verdicts on both forms of the field ──
+@contextlib.contextmanager
+def square_wave_field():
+    """The families' B_r × (2/π)/½ for one pass: every bound of (2c)–(2h) takes the field as prefactor·B_r·geometry, so this
+    IS the square-wave form, read through functions and controls that go on writing ½·B_r."""
+    sinusoidal = dict(MAGNET_FAMILIES_BR_T)
+    ratio = BLOCK_PREFACTORS["square_wave_2_over_pi"] / BLOCK_PREFACTORS["sinusoidal_half"]
+    MAGNET_FAMILIES_BR_T.update({f: (ratio * lo, ratio * hi) for f, (lo, hi) in sinusoidal.items()})
+    try:
+        yield
+    finally:
+        MAGNET_FAMILIES_BR_T.update(sinusoidal)
+
+
+def session_blocks_field() -> dict:
+    """Control 16 — see the docstring's CONTROLS: Y's amplitude over the session's blocks at the design gap, exact ⊥ on each form."""
+    bench = _load("dendro_cal", "../../../firmware/scripts/bench/10_dendro_cal.py")
+    p, t, g = bench.PERIOD_MM, bench.BLOCK[2], bench.GAP_MM
+    assert (p, t, g) == (BLOCK_PERIOD_MM, BLOCK_THICKNESS_MM[0], GAP_REALISTIC_MM), "the bench's blocks are not (2i)'s first cell"
+    exact, forms = bench.abreast(0.0)[1], {k: 1e3 * pf * bench.BR_T * block_geom(p, t, g) for k, pf in BLOCK_PREFACTORS.items()}
+    assert abs(exact / forms["square_wave_2_over_pi"] - 1) < 0.01 < abs(exact / forms["sinusoidal_half"] - 1), (exact, forms)
+    return {"br_T": bench.BR_T, "gap_mm": g, "exact_mT": exact, "on_each_form_mT": forms}
+
+
+def deep_edge_readings(z122: dict) -> dict:
+    """What `122` reads for the capsule's deep edge, whole: per sky, per reading of the dew column and on ERA5's air inside its hourly
+    record, and on the days before it — each on `71`'s still-air kernel as it is and scaled."""
+    ks, sweep = z122["kernel_sensitivity"], z122["day_before_the_hourly_record"]["sweep"]
+    as_is = {**z122["merra2_air_by_sky"], **{f"dew_{k}": v["capsule"] for k, v in z122["merra2_dew"].items()}, "era5": z122["readings"]["era5"]["capsule"]}
+    scaled = {**ks["merra2_air_by_sky"], **{f"dew_{k}": v for k, v in ks["merra2_dew"].items()}, "era5": ks["era5_formula_clear"]}
+    hits = ks["days_before_the_hourly_record"]["below_requirement_at_air_minus_dew_K"].values()
+    return {**{k: v["coldest_C"] for k, v in as_is.items()}, **{f"{k}:kernel_scaled": v["coldest_C"] for k, v in scaled.items()},
+            "days_before_the_hourly_record": min(x["capsule_C"] for x in sweep),
+            "days_before_the_hourly_record:kernel_scaled": min(h["capsule_C"] for hs in hits for h in hs)}
+
+
+def judge(adverse_cold: str, t_hots: dict, colds: dict, rows: dict, floor_mm: float, two_month_mm: float, wall_mm: float, z81: dict, hours: dict) -> dict:
+    """(2c)–(2i) on the form of the field in force and one reading of the adverse corner's coldest hour, each block held to its controls."""
+    mt = magnet_temperature(t_hots, colds, rows, floor_mm, two_month_mm, adverse_cold)
+    control_temperature(mt, rows, t_hots, colds, z81, hours)
+    args = mt.pop("_args")
+    st = sensor_table(args, t_hots, colds, floor_mm)
+    control_sensor_table(st, args, mt, t_hots, colds)
+    lin = linearity_reading(args, floor_mm)
+    scr = screen_rows(args, t_hots, colds)
+    control_linearity_and_screen(lin, scr, st, args)
+    ang = angle_rows(args, t_hots, colds, floor_mm, wall_mm)
+    control_angle(ang, args, floor_mm)
+    rch = package_reach(st, lin, wall_mm, args)
+    control_reach(rch, st)
+    bscale = block_scale(args, floor_mm, two_month_mm, rch)
+    control_block_scale(bscale, args)
+    return {"mt": mt, "st": st, "lin": lin, "scr": scr, "ang": ang, "rch": rch, "bscale": bscale}
+
+
+def verdict_view(v: dict) -> dict:
+    """The numbers and sets the prose of (2c)–(2i) quotes from one pass — the same fields for every pass. Not a list of what a pass
+    concludes: that is `turned`'s, over the pass whole."""
+    mt, lin, ang, rch = v["mt"], v["lin"], v["ang"], v["rch"]
+    pairs = {f"{n} {p}": pr for n, r in v["st"].items() for p, pr in r["pairs"].items()}
+
+    def limits(variant):
+        return {f"{key} {k}": c[variant]["t_min_mm"] for key, pr in pairs.items() for k, c in pr["cells"].items()
+                if c[variant]["t_min_mm"] is not None}
+
+    def gaps(pick):
+        by = {key: {c: pick(pr["levers"][f"REFeB_sintered:{c}"]) for c in ("kind", "adverse")} for key, pr in pairs.items()}
+        return {key: g for key, g in by.items() if any(x is not None for x in g.values())}
+
+    return {
+        "period_cap_mm": mt["period_cap_mm"],
+        "thickness_limit_mm_at_realistic_gap": mt["thickness_limit_mm_at_realistic_gap"],
+        "hot_hour_C_at_which_t2_on_3mm_REFeB_breaks_even": mt["hot_hour_C_at_which_t2_on_3mm_REFeB_breaks_even"],
+        **{w: {k: cell[w] for k, cell in mt["cells"].items()} for w in ("holds", "holds_with_unwrap_floor")},
+        "ferrite_gap_limit_mm_at_max_drift": mt["ferrite_isothermal"]["by_lane"][VERDICT_LANE]["gap_limit_mm"],
+        "sensor_table_t_min_mm_where_held": limits("with_mismatch"),
+        "sensor_table_t_min_mm_where_held_offset_only": limits("offset_only"),
+        "sensor_table_gap_mm_at_t10_REFeB": gaps(lambda lv: lv["gap_limit_mm_at_t10"]["with_mismatch"]),
+        "sensor_table_gap_mm_at_t10_REFeB_with_unwrap_floor": gaps(lambda lv: lv["gap_limit_mm_at_t10"]["with_mismatch_and_unwrap_floor"]),
+        "sensor_table_gap_mm_at_t10_REFeB_band_at_the_edge": gaps(
+            lambda lv: lv.get("band_reached_at_the_window_edge", {}).get("gap_limit_mm_at_t10_with_mismatch")),
+        "linearity_holds_3mm_REFeB": lin["holds_3mm_REFeB"],
+        "linearity_best_fit_ours_holds_3mm_REFeB_with_unwrap_floor": lin["best_fit_full_scale_ours"]["holds_3mm_REFeB_with_unwrap_floor"],
+        "linearity_ti_holds_3mm_REFeB": lin["ti_total_drift_reading"]["holds_3mm_REFeB"],
+        "linearity_ti_holds_3mm_REFeB_with_unwrap_floor": lin["ti_total_drift_reading"]["holds_3mm_REFeB_with_unwrap_floor"],
+        "screen_rows_holding": sorted(f"{n} {p}" for n, r in v["scr"].items() for p, pr in r["pairs"].items() if pr["holds_any_cell"]),
+        "angle_holds_REFeB_with_unwrap_floor": {g: ang[k] for g, k in (("3mm", "holds_3mm_REFeB_with_floor"), ("4mm", "holds_4mm_REFeB_with_floor"),
+                                                                       ("own_min_gap", "holds_at_own_min_gap_REFeB_with_floor"))},
+        **{w: rch[w] for w in ("no_reachable_gap_even_at_t10", "end_on_tilt_helps")},
+        "t_min_mm_at_the_package_gap_REFeB": {f"{n} {p}": e["t_min_mm_at_the_package_gap_REFeB"] for n, r in rch["rows"].items()
+                                              for p, e in r["pairs"].items() if "t_min_mm_at_the_package_gap_REFeB" in e},
+        "end_on_tilt_margin_mm_REFeB": {f"{n} {p}": {c: None if b is None else b["margin_mm"] for c, b in e["end_on_tilt_REFeB"].items()}
+                                        for n, r in rch["rows"].items() for p, e in r["pairs"].items() if "end_on_tilt_REFeB" in e},
+        "session_gap_window_mm_t2": {ro: r["gap_window_mm"]["t2"] for ro, r in v["bscale"]["main_line"]["readings"].items()}}
+
+
+def held(node, path: str = "") -> set:
+    """Every «holds» of a pass, flat, by path: a limit or a window that exists, a flag that is true, a name in a list. A period
+    («p_…») is where a verdict was read, not one."""
+    if isinstance(node, dict):
+        return {x for k, v in node.items() if not str(k).startswith("p_") for x in held(v, f"{path} {k}")}
+    if isinstance(node, list | tuple) and all(isinstance(x, str) for x in node):
+        return {f"{path} {x}".strip() for x in node}
+    return set() if node is None or node is False or isinstance(node, str) else {path.strip()}
+
+
+def turned(was: dict, now: dict) -> dict:
+    """What stands in the pass `now` and not in `was`, and the reverse — both passes whole."""
+    a, b = held(was), held(now)
+    return {"adds": sorted(b - a), "takes": sorted(a - b)}
+
+
 def energy_j(i_a: float, v: float, t_s: float) -> float:
     return i_a * v * t_s
+
+
+def vstor_j(load_j: float) -> float:
+    """What a load costs VSTOR through the active buck — the ONE place its efficiency enters, so control (5) judges the reads' own path."""
+    return load_j / ETA_BUCK_ACTIVE
+
+
+def read_j(row: dict, n: int) -> float:
+    """A Hall read of n two-channel samples, the core awake throughout, from VSTOR."""
+    return vstor_j(energy_j(row["i_active_A"] + I_CORE_RUN_A, V_OUT,
+                            n * (row["t_conv_one_ch_s"] + row["t_add_ch_s"]) + sum(row["t_wake_s"])))
 
 
 def control_closure_and_impulses(sections) -> None:
@@ -2591,7 +2814,7 @@ def control_field() -> None:
 
 def control_energy() -> None:
     members = sum(energy_j(i, V_OUT, t) for i, t in CYCLE_MEMBERS_J.values()) + E_RADIO_RX_TCXO_J
-    assert abs(members / ETA_BUCK_ACTIVE - E_CYCLE) < 0.02e-3, (members / ETA_BUCK_ACTIVE, E_CYCLE)
+    assert abs(vstor_j(members) - E_CYCLE) < 0.02e-3, (vstor_j(members), E_CYCLE)
 
 
 def temperature_spans(hours: dict) -> dict:
@@ -2758,23 +2981,27 @@ def main() -> int:
     # (2c) the magnet's temperature — the hot end binds the need, the cold end the cap
     z81 = json.loads(SKY_EDGE.read_text())
     t_hots = {k: z78["verdict"]["worst_cell"][k]["flange_max_C"] for k in HOT_HOUR_78}
-    colds = {"air_era5_min": float(np.min(hours["t_air"])), "capsule_sky_edge_81": z81["edges"]["deep"]["coldest_c"]}
+    z122 = json.loads(SKY_EDGE_COLDER_AIR.read_text())
+    assert z122["controls"]["deep_edge_of_81"]["reproduced"], "`122` no longer runs `81`'s lump — its edge is not the same quantity"
+    named_122, sensors_min_c = deep_edge_readings(z122), max(row["operating_C"][0] for row in SENSORS.values())
+    edges = {"capsule_sky_edge_81": z81["edges"]["deep"]["coldest_c"], "coldest_named_hour": max(min(named_122.values()), sensors_min_c)}
+    colds = {"air_era5_min": float(np.min(hours["t_air"])), **edges}
     grid_rows = {**scale, **knob_rows}
     floor_mm = unwrap["period_required_mm_by_basis"][UNWRAP_FLOOR_BASIS]
-    mt = magnet_temperature(t_hots, colds, grid_rows, floor_mm, unwrap["sensitivity_two_growing_months"]["period_required_mm"])
-    control_temperature(mt, grid_rows, t_hots, colds, z81, hours)
-    st = sensor_table(mt["_args"], t_hots, colds, floor_mm)
-    control_sensor_table(st, mt["_args"], mt, t_hots, colds)
-    lin = linearity_reading(mt["_args"], floor_mm)
-    scr = screen_rows(mt["_args"], t_hots, colds)
-    control_linearity_and_screen(lin, scr, st, mt["_args"])
-    ang = angle_rows(mt["_args"], t_hots, colds, floor_mm, radome["wall_thickness_mm"])
-    control_angle(ang, mt["_args"], floor_mm)
-    rch = package_reach(st, lin, radome["wall_thickness_mm"], mt["_args"])
-    control_reach(rch, st)
-    bscale = block_scale(mt["_args"], floor_mm, unwrap["sensitivity_two_growing_months"]["period_required_mm"], rch)
-    control_block_scale(bscale, mt["_args"])
-    mt.pop("_args")
+    two_month_mm = unwrap["sensitivity_two_growing_months"]["period_required_mm"]
+    pass_args = (t_hots, colds, grid_rows, floor_mm, two_month_mm, radome["wall_thickness_mm"], z81, hours)
+    passes = {edge: {"sinusoidal_half": judge(edge, *pass_args)} for edge in edges}
+    with square_wave_field():
+        for edge in edges:
+            passes[edge]["square_wave_2_over_pi"] = judge(edge, *pass_args)
+    views = {edge: {form: verdict_view(v) for form, v in by_form.items()} for edge, by_form in passes.items()}
+    (half, square), (half_cold, square_cold) = (tuple(v.values()) for v in views.values())
+    assert half != square and half != half_cold and square != square_cold, "a second reading is a copy of the first"
+    (p_half, p_square), (p_half_cold, p_square_cold) = (tuple(v.values()) for v in passes.values())
+    turns = {"square_wave_against_half": turned(p_half, p_square), "coldest_hour_on_half": turned(p_half, p_half_cold),
+             "coldest_hour_on_square_wave": turned(p_square, p_square_cold)}
+    mt, st, lin, scr, ang, rch, bscale = p_half.values()
+    blocks_field = session_blocks_field()
     hinge = {f"t{t:g}:g{GAP_REALISTIC_MM:g}": {c: mt["cells"][f"t{t:g}:g{GAP_REALISTIC_MM:g}"]["need_T"][f"REFeB_sintered:{c}"]
                                                for c in ("isothermal", "kind", "adverse")} for t in (1.0, 2.0)}
     magnet_t = {
@@ -2783,7 +3010,7 @@ def main() -> int:
                    "t_hot_source": "78: the flange's hottest hour, sunlit, still air — α 0.5 (the ratified finish) ⊥ α 0.9 (a dark "
                                    "one); the scale's own temperature is not modelled",
                    "t_hot_shaded_alpha_0_5_C_78": z78["verdict"]["worst_cell"]["shaded_0.50"]["flange_max_C"],
-                   "t_cold_C": colds, "t_cold_at": z81["air"]["at"],
+                   "t_cold_C": {k: v for k, v in colds.items() if k != "coldest_named_hour"}, "t_cold_at": z81["air"]["at"],
                    "t_cold_source": {"air_era5_min": "the ERA5 record's coldest air hour (71's loader)",
                                      "capsule_sky_edge_81": "81: the capsule under a clear sky, no sun, still air, the same hour — a "
                                                             "lump the capsule's size, not the scale; its clear sky is 79's (79's "
@@ -2812,16 +3039,13 @@ def main() -> int:
     demand = {k: v["nominal"] for k, v in z110["inputs"]["demand_uw"].items()}
     br = SENSORS[BASE_SENSOR]
     t_sample = br["t_conv_one_ch_s"] + br["t_add_ch_s"]
-    t_wake = sum(br["t_wake_s"])
     # N from the VERDICT lane (the guaranteed drift — the field a scale designed to the verdict puts on the sensor);
     # until 2026-11-15 N was the maximum over the typ ⊥ max lanes, i.e. at a scale designed to the typical drift —
     # kept beside, reproducible (`convention_to_2026_11_15`)
     n_verdict = max(v["two_channel_samples_for_1um_at_needed_b_r"][VERDICT_LANE.split(":")[1]] for v in scale.values())
     n_old = max(n for v in scale.values() for n in v["two_channel_samples_for_1um_at_needed_b_r"].values())
-    e_hall, e_old = (energy_j(br["i_active_A"] + I_CORE_RUN_A, V_OUT, n * t_sample + t_wake) / ETA_BUCK_ACTIVE
-                     for n in (n_verdict, n_old))
-    e_enc = {k: energy_j(i + I_CORE_RUN_A, V_OUT, ENCODER_2MM["t_power_up_s"]) / ETA_BUCK_ACTIVE
-             for k, i in ENCODER_2MM["i_supply_A"].items()}
+    e_hall, e_old = (read_j(br, n) for n in (n_verdict, n_old))
+    e_enc = {k: vstor_j(energy_j(i + I_CORE_RUN_A, V_OUT, ENCODER_2MM["t_power_up_s"])) for k, i in ENCODER_2MM["i_supply_A"].items()}
     energy = {"cadence_c_s": cad, "demand_uW_110_nominal": demand,
               "two_channel_sample_s": round(t_sample, 6), "samples_verdict_lane": n_verdict,
               "samples_from": f"the verdict lane ({VERDICT_LANE}) of the base row {BASE_SENSOR}",
@@ -2963,6 +3187,12 @@ def main() -> int:
                 print(f"        {c}: {mk} alone caps P at {blk['cap_mm']:.1f} mm{' (rejected)' if blk.get('rejected') else ''}")
     print(f"  (2h) package reach: {rch['verdict']}")
     print(f"  (2i) session scale: {bscale['verdict']}")
+    print(f"  (2j) the session's blocks, exact ⊥ on each form of the field: {blocks_field}")
+    print(f"       the coldest hour {edges} °C; `122`'s readings (below the rows' {sensors_min_c:g} °C — judged by nothing): {named_122}")
+    for label, t in turns.items():
+        print(f"       {label}: {len(t['adds'])} limits, flags and names of the pass appear, {len(t['takes'])} go — each listed in the cache (`second_readings.turned`)")
+    print(f"       the session's windows at t 2 mm, {edges['capsule_sky_edge_81']} °C: {half['session_gap_window_mm_t2']}")
+    print(f"       the same at {edges['coldest_named_hour']:g} °C: {half_cold['session_gap_window_mm_t2']}")
     print(f"  (3) read energy: {json.dumps(energy, ensure_ascii=False)}")
     print(f"  (4) travel: {json.dumps(travel, ensure_ascii=False)}")
 
@@ -3041,6 +3271,18 @@ def main() -> int:
         "sensor_angle": ang,
         "sensor_package_reach": rch,
         "sensor_session_block_scale": bscale,
+        "second_readings": {
+            "rule": "the blocks above take the field at ½·B_r (a sinusoidal magnetisation); `verdicts` puts the numbers they conclude with beside "
+                    "the same functions and controls on (2/π)·B_r (a square-wave one — alternating blocks magnetised through their "
+                    "thickness), as `sensor_session_block_scale` does for its blocks. Two named readings, not a bracket — what a "
+                    "multipole tape gives is not read: a verdict stands only where both forms give it, and `turned` lists every one they do not both give",
+            "session_blocks_field": blocks_field,
+            "coldest_hour": {"rule": "the adverse corner's coldest hour at `81`'s capsule edge, on ERA5's air (the blocks above) ⊥ at the coldest reading "
+                                     "`122` gives the same lump on MERRA-2's, held at the end the rows are specified to; its readings below "
+                                     "that end are judged by nothing: no drift row speaks there",
+                             "read_C": edges, "sensors_operating_min_C": sensors_min_c, "named_by_122_C": named_122},
+            "verdicts": views,
+            "turned": turns},
         "unwrap": unwrap,
         "energy": energy,
         "travel": travel,

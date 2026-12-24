@@ -4,6 +4,7 @@ Verify integrity of committed in-silico cache files.
 
 Runs without conda env — uses only stdlib + json. Safe for CI.
 """
+import functools
 import itertools
 import json
 import math
@@ -3571,6 +3572,43 @@ def _den_base(d):
             "sens_mismatch_drift": {p: r["mismatch"][p]["hot"][0] for p in ("x_y", "x_z")}}
 
 
+def _den_factors(d, fam, corner):
+    """The weakest unit's B_r where each branch binds, over B_r at its reference: the hot branch at the hottest hour, the
+    cold one at 25 °C, where its band's field is weakest."""
+    mt = d["scale_magnet_temperature"]
+    c, inp = mt["corners"][corner], mt["inputs"]
+    if c is None:
+        return {"hot": 1.0, "cold": 1.0}
+    a = inp["coefficients_per_K_kind_adverse"][fam][c["coefficient_end"]]
+    return {"hot": 1 + a * (inp["t_hot_C"][c["hot"]] - c["t_ref_need_C"]),
+            "cold": 1 + a * (d["sensor_table"]["branch_binds_at_C"]["cold"] - c["t_ref_need_C"])}
+
+
+def _den_read_j(inp, i_a, t_s):
+    """What a read costs VSTOR: the part's current beside the core's, for the read's time, through the buck — off the cache's inputs."""
+    return (i_a + inp["core_run_A"]) * inp["v_out"] * t_s / inp["eta_buck_active"]
+
+
+def _den_hall_j(inp, row, n):
+    return _den_read_j(inp, row["i_active_A"], n * (row["t_conv_one_ch_s"] + row["t_add_ch_s"]) + sum(row["t_wake_s"]))
+
+
+def _den_lane(d, row, pair, with_mismatch=True):
+    """The pair's guaranteed offset and mismatch drift per kelvin, per branch, off the row's raw datasheet fields."""
+    b = "x" if pair == "x_y" else "z"
+    sp = row.get("branch_span_K", d["inputs"]["branch_span_K"])   # a band that ends short of +125 °C spreads over its own span
+    dbp, eps = {}, {}
+    for br in ("cold", "hot"):
+        if row["offset_basis"] == "per_K":
+            oa, ob = row["offset_T_per_K"]["x"][br][1], row["offset_T_per_K"][b][br][1]
+        else:
+            oa, ob = row["offset_T_total"]["x"][br][1] / sp[br], row["offset_T_total"][b][br][1] / sp[br]
+        dbp[br] = math.hypot(oa, ob)
+        m = row["mismatch"][pair][br][1] if row["mismatch"][pair][br][1] is not None else row["mismatch"][pair][br][0]
+        eps[br] = (m if row["mismatch_basis"] == "per_K" else m / sp[br]) if with_mismatch else 0.0
+    return dbp, eps
+
+
 def test_dendrometer_budget_is_self_consistent():
     """114 (HW.54 Р3(в)) — the cache's derived fields against the fields they derive from, so a hand edit or a partial
     re-run cannot leave a doc pin agreeing with one half of the record.
@@ -3787,36 +3825,12 @@ def test_dendrometer_sensor_table_holds_the_sum_rule():
     whether a minimum over the period was missed (the script's control 10 holds it against a brute force), or the
     idealised field form.
     """
-    import math
     d = json.loads((CACHE / "mechanical/dendrometer_support_budget.json").read_text())
     mt, st, sensors = d["scale_magnet_temperature"], d["sensor_table"], d["inputs"]["sensors"]
-    inp, span = mt["inputs"], d["inputs"]["branch_span_K"]
     target = d["inputs"]["frame_sensitivity_um_per_K"] * 1e-3
-    maxima = inp["family_maxima_T"]
+    maxima = mt["inputs"]["family_maxima_T"]
     assert st["branch_binds_at_C"]["cold"] == 25.0
-
-    def factors(fam, corner):
-        c = mt["corners"][corner]
-        if c is None:
-            return {"hot": 1.0, "cold": 1.0}
-        a = inp["coefficients_per_K_kind_adverse"][fam][c["coefficient_end"]]
-        # each branch where its band's field is weakest: the hot one at the hottest hour, the cold one at 25 °C
-        return {"hot": 1 + a * (inp["t_hot_C"][c["hot"]] - c["t_ref_need_C"]),
-                "cold": 1 + a * (st["branch_binds_at_C"]["cold"] - c["t_ref_need_C"])}
-
-    def lane(row, pair, with_mismatch=True):
-        b = "x" if pair == "x_y" else "z"
-        sp = row.get("branch_span_K", span)   # a row whose band ends short of +125 °C spreads its totals over its own span
-        dbp, eps = {}, {}
-        for br in ("cold", "hot"):
-            if row["offset_basis"] == "per_K":
-                oa, ob = row["offset_T_per_K"]["x"][br][1], row["offset_T_per_K"][b][br][1]
-            else:
-                oa, ob = row["offset_T_total"]["x"][br][1] / sp[br], row["offset_T_total"][b][br][1] / sp[br]
-            dbp[br] = math.hypot(oa, ob)
-            m = row["mismatch"][pair][br][1] if row["mismatch"][pair][br][1] is not None else row["mismatch"][pair][br][0]
-            eps[br] = (m if row["mismatch_basis"] == "per_K" else m / sp[br]) if with_mismatch else 0.0
-        return dbp, eps
+    factors, lane = functools.partial(_den_factors, d), functools.partial(_den_lane, d)
 
     def need(p, t, g, ln, f):
         dbp, eps = ln
@@ -4110,6 +4124,249 @@ def test_dendrometer_package_reach_is_recomputed():
     assert sorted(unreach) == rch["held_at_3mm_but_unreachable"] and sorted(reach_lin) == rch["linearity_3mm_reachable"]
     assert sorted(reach_ti) == rch["linearity_ti_total_drift_3mm_reachable_on_every_mismatch_reading"]
     assert sorted(reach_ti_floor) == rch["linearity_ti_total_drift_3mm_reachable_on_every_mismatch_reading_with_unwrap_floor"]
+
+
+def test_dendrometer_verdicts_are_read_on_both_forms_of_the_field():
+    """114 (HW.54 Р3(в), (2j)) — what (2c), (2d) and (2h) conclude, recomputed here on the two forms of the field (2i) judges
+    its blocks on (½·B_r ⊥ (2/π)·B_r), off the raw rows by the sum rule and a scan of the period — not by the script's solver.
+
+    CAN catch: a verdict stated on one form while the other turns it and the cache does not say so — in the lists the prose quotes or
+    in `turned`, the list of everything that differs · a second pass that copies the first, or whose prefactor reached one bound
+    and not the other · a lever, a thickness limit or a reach verdict off its own reading. CANNOT catch: which form a real
+    scale has (the session measures its amplitude), a value transcribed wrong.
+    """
+    d = json.loads((CACHE / "mechanical/dendrometer_support_budget.json").read_text())
+    inp, mt, reach = d["inputs"], d["scale_magnet_temperature"], d["sensor_package_reach"]
+    fam_max, target = mt["inputs"]["family_maxima_T"], inp["frame_sensitivity_um_per_K"] * 1e-3
+    forms = d["sensor_session_block_scale"]["prefactors"]
+    hours = d["second_readings"]["coldest_hour"]["read_C"] if "second_readings" in d else {"capsule_sky_edge_81": mt["inputs"]["t_cold_C"]["capsule_sky_edge_81"]}
+    p = np.arange(0.5, 40.0, 0.004)
+    k = 2 * np.pi / p
+
+    def over(t, g, row, pair, fam, corner, form, with_mismatch, t_cold):
+        """The least class remanence over the periods the coldest hour leaves inside the range, less the family's maximum."""
+        c, ti = mt["corners"][corner], mt["inputs"]
+        f_cold = 1.0 if c is None else 1 + ti["coefficients_per_K_kind_adverse"][fam][c["coefficient_end"]] * (t_cold - c["t_ref_cap_C"])
+        f, (dbp, eps) = _den_factors(d, fam, corner), _den_lane(d, row, pair, with_mismatch)
+        left = {e: target - p * eps[e] / (4 * np.pi) for e in dbp}
+        ok = np.minimum(left["cold"], left["hot"]) > 0
+        at_ref = np.max([np.where(ok, p * dbp[e] / (2 * np.pi * np.where(ok, left[e], 1.0) * f[e]), np.inf) for e in dbp], axis=0)
+        need = at_ref / (forms[form] * (1 - np.exp(-k * t)) * np.exp(-k * g))
+        return float(np.min(np.where(at_ref * f_cold <= row["verdict_range_T"], need, np.inf))) - fam_max[fam]
+
+    def root(f, lo, hi):   # the crossing of a monotone f, None where it keeps its sign
+        above = f(lo) > 0
+        if (f(hi) > 0) == above:
+            return None
+        for _ in range(45):
+            mid = 0.5 * (lo + hi)
+            lo, hi = (mid, hi) if (f(mid) > 0) == above else (lo, mid)
+        return 0.5 * (lo + hi)
+
+    @functools.cache
+    def offset_only(name, pair, fam, g, c, form, t_cold):   # (2d)'s offset-only columns: the offset and range bounds alone
+        return root(lambda t: over(t, g, inp["sensors"][name], pair, fam, c, form, False, t_cold), 0.05, 1e4)
+
+    def thickness(fam, c, form, t_cold):   # (2c): the base row on 3 mm
+        return offset_only(inp["base_sensor"], "x_y", fam, 3.0, c, form, t_cold)
+
+    @functools.cache
+    def gap(name, pair, c, form, t_cold):  # (2d): with the mismatch term, a 10 mm REFeB scale
+        return root(lambda g: over(10.0, g, inp["sensors"][name], pair, "REFeB_sintered", c, form, True, t_cold), 0.2, 12.0)
+
+    @functools.cache
+    def thickness_at_the_package(name, pair, g, c, form, t_cold):   # (2h): the same sum rule, at a gap the package reaches
+        return root(lambda t: over(t, g, inp["sensors"][name], pair, "REFeB_sintered", c, form, True, t_cold), 0.05, 1e4)
+
+    thermal, pairs = ("kind", "adverse"), [(n, q) for n in inp["sensors"] for q in ("x_y", "x_z")]
+    air = mt["inputs"]["t_cold_C"][mt["corners"]["kind"]["cold"]]
+    held = [(n, q) for n, q in pairs if reach["rows"][n]["pairs"][q]["sensor_table_holds"]["g3"]]
+
+    def best(form, n, q, hour):
+        return max(gap(n, q, c, form, air if c == "kind" else hours[hour]) or 0.0 for c in thermal)
+
+    unreachable = {(h, form): sorted(f"{n} {q}" for n, q in held if best(form, n, q, h) < reach["rows"][n]["pairs"][q]["min_gap_mm"][0])
+                   for h in hours for form in forms}
+    (half, square), h81 = forms, "capsule_sky_edge_81"
+    assert unreachable[h81, half] == reach["no_reachable_gap_even_at_t10"]
+    t81 = {(form, fam): thickness(fam, "adverse", form, hours[h81]) for form in forms for fam in fam_max}
+    turned = [f"{fam} on 3 mm: no thickness → {t81[square, fam]:.2f} mm" for fam in fam_max if t81[half, fam] is None and t81[square, fam] is not None]
+    turned += [f"{x}: no gap its package reaches → holds up to {best(square, *x.split(), h81):.2f} mm" for x in unreachable[h81, half] if x not in unreachable[h81, square]]
+    assert not turned or "second_readings" in d, f"the verdicts stand on ½·B_r alone; on (2/π)·B_r they turn and the cache is silent: {turned}"
+    # the whole table's offset-only cells, the isothermal corner among them: what the stronger form begins to hold is what `turned` lists
+    begins = {f"st {n} pairs {q} cells {f}:{c}:g{g:g} offset_only t_min_mm" for n, q in pairs for f in fam_max for g in (3.0, 4.0)
+              for c, t_cold in (("isothermal", None), ("kind", air), ("adverse", hours[h81]))
+              if offset_only(n, q, f, g, c, half, t_cold) is None and offset_only(n, q, f, g, c, square, t_cold) is not None}
+    listed = d["second_readings"].get("turned", {}).get("square_wave_against_half", {}).get("adds", [])
+    silent = sorted(begins - set(listed))
+    assert not silent, f"{len(silent)} offset-only cells begin to hold on (2/π)·B_r and the cache does not list them: {silent[:3]} …"
+    assert begins == {x for x in listed if x.startswith("st ") and " offset_only " in x}
+    for h, by_form in d["second_readings"]["verdicts"].items():
+        for form, view in by_form.items():
+            assert view["no_reachable_gap_even_at_t10"] == unreachable[h, form], (h, form)
+            for c in thermal:
+                t_cold = air if c == "kind" else hours[h]
+                cells = [(thickness(fam, c, form, t_cold), view["thickness_limit_mm_at_realistic_gap"][fam][c], fam) for fam in fam_max]
+                cells += [(gap(n, q, c, form, t_cold), view["sensor_table_gap_mm_at_t10_REFeB"][f"{n} {q}"][c], f"{n} {q}") for n, q in pairs]
+                for n, q in held:   # the package's own interval: its favourable end, its middle, its other end
+                    lo, hi = reach["rows"][n]["pairs"][q]["min_gap_mm"]
+                    ends = view["t_min_mm_at_the_package_gap_REFeB"][f"{n} {q}"].values()
+                    assert [x["gap_mm"] for x in ends] == pytest.approx([lo, (lo + hi) / 2, hi], rel=1e-12)
+                    cells += [(thickness_at_the_package(n, q, x["gap_mm"], c, form, t_cold), x[c], f"{n} {q} at {x['gap_mm']:.3f} mm") for x in ends]
+                for want, got, what in cells:
+                    assert (got is None) == (want is None) and (want is None or got == pytest.approx(want, rel=2e-3)), (h, form, c, what)
+
+
+def test_dendrometer_adverse_corner_reads_every_named_cold_hour():
+    """114 (HW.54 Р3(в), (2j)) — the corner called adverse judges the range at the coldest hour, and the tree reads that hour many
+    ways: `81`'s capsule edge on ERA5's air, `122`'s on MERRA-2's — per sky, dew column, kernel and day. So the second pass must
+    stand at the coldest of them the sensors are still specified for, and the colder ones be named as outside every row. The
+    readings are walked off `122`'s cache, not listed here: a list by hand is how a colder one gets missed.
+
+    CAN catch: a colder named reading appearing upstream while the corner stays where it was · a reading below the rows' range
+    judged, or left out. CANNOT catch: which air the plot follows — the capsule's logger is the judge.
+    """
+    d = json.loads((CACHE / "mechanical/dendrometer_support_budget.json").read_text())
+    z81, z122 = (json.loads((CACHE / f"thermal/{f}.json").read_text()) for f in ("capsule_cold_edge_sky", "capsule_cold_edge_second_reading"))
+
+    def capsule(node, path=()):   # every capsule temperature by path; the air's own summaries and the requirement are not one
+        if isinstance(node, dict):
+            for k, v in node.items():
+                yield from capsule(v, (*path, k))
+        elif isinstance(node, list):
+            for v in node:
+                yield from capsule(v, path)
+        elif not {"air", "model"} & set(path) and (path[-1] == "coldest_C" or any(k.startswith("capsule_") and k.endswith("_C") for k in path)):
+            yield path, node
+
+    read = list(capsule(z122))
+    coldest = min(z81["edges"]["deep"]["coldest_c"], *(t for _, t in read))
+    hour, floor_c = d["second_readings"]["coldest_hour"], max(r["operating_C"][0] for r in d["inputs"]["sensors"].values())
+    judged = min(hour["read_C"].values())
+    assert judged == pytest.approx(max(coldest, floor_c), abs=1e-12), \
+        f"the corner called adverse stops at {judged:.2f} °C, while the tree reads the same edge down to {coldest:.2f} °C and the sensors are specified to {floor_c:g} °C"
+    assert hour["sensors_operating_min_C"] == floor_c and set(d["second_readings"]["verdicts"]) == set(hour["read_C"])
+    named = hour["named_by_122_C"].values()
+    assert {t for path, t in read if path[-1] == "coldest_C"} <= set(named) and min(named) == min(t for _, t in read), "a reading of the coldest hour is not among the named"
+
+
+def test_dendrometer_session_scale_prints_what_the_gap_leaves_for_the_phase():
+    """114 (HW.54, (2i)) — the sum rule has two members, the offset and the axes' mismatch; the drift of the phase between the two
+    channels, which no Hall row prints, is taken as zero. So the main line must print
+    what it leaves of the frames at the realistic gap and the phase drift that spends it.
+
+    CAN catch: a remainder that is not the least over the corner inputs, the forms of the field and the branches · a phase
+    allowance off its weight (P/2π)·δφ′ or spread over another branch · a held grade left without one. CANNOT catch: the
+    chip's own phase drift — the bench measures it.
+    """
+    d = json.loads((CACHE / "mechanical/dendrometer_support_budget.json").read_text())
+    b, target = d["sensor_session_block_scale"], d["inputs"]["frame_sensitivity_um_per_K"] * 1e-3
+    row, p, g = d["inputs"]["sensors"][b["row"]], b["period_mm"], b["realistic_gap_mm"]
+    k, main = 2 * math.pi / p, b["main_line"]
+    pct = dict(row["drift_linearity"]["offset_pct_of_range_by_range_T"])[row["verdict_range_T"]]
+    l_off = {"best_fit": pct * row["verdict_range_T"],
+             "ti_total_drift": pct * max(v[1] for ax in row["offset_T_per_K"].values() for v in ax.values()) * (row["operating_C"][1] - row["operating_C"][0])}
+    for tk, by_grade in main["held_at_realistic_gap_by_reading"].items():
+        geom = (1 - math.exp(-k * float(tk[1:]))) * math.exp(-k * g)
+        for grade, readings in by_grade.items():
+            for ro in readings:
+                left = {}
+                for ck, (alpha, ref, _cap, hot, cold, _s) in main["corner_inputs"].items():
+                    for e, t_far, t_weak in (("hot", hot, hot), ("cold", cold, 25.0)):   # the branch's end ⊥ the hour its field is weakest at
+                        off = math.sqrt(2) * 2 * l_off[ro] / abs(t_far - 25.0)
+                        for form, pf in b["prefactors"].items():
+                            field = pf * b["grades_br_T"][grade][0] * (1 + alpha * (t_weak - ref)) * geom
+                            left[ck, e, form, abs(t_far - 25.0)] = target - p / (2 * math.pi) * (off / field + row["mismatch"]["x_y"][e][1] / 2)
+                at, least = min(left.items(), key=lambda kv: kv[1])
+                got = main["readings"][ro].get("left_at_realistic_gap", {}).get(tk, {}).get(grade)
+                assert got, (f"{grade} at {tk} holds {g:g} mm with {least * 1e3:.3f} µm/K to spare ({ro}), a phase drift of "
+                             f"{math.degrees(least * k) * at[3]:.3f}° over {at[3]:.1f} K spends it, and the cache says neither")
+                assert got["um_per_K"] == pytest.approx(least * 1e3, rel=1e-9) and got["branch"] == at[1] and got["branch_K"] == pytest.approx(at[3], rel=1e-12)
+                assert got["phase_drift_that_spends_it_deg_per_K"] * math.pi / 180 * p / (2 * math.pi) == pytest.approx(least, rel=1e-9)
+                assert got["phase_drift_that_spends_it_deg"] == pytest.approx(got["phase_drift_that_spends_it_deg_per_K"] * got["branch_K"], rel=1e-12)
+    assert main["readings"]["best_fit"]["left_at_realistic_gap"]["t2"]["N38"]["um_per_K"] < main["readings"]["ti_total_drift"]["left_at_realistic_gap"]["t2"]["N38"]["um_per_K"]
+
+
+def test_dendrometer_limits_print_the_read_they_ask_for():
+    """114 (HW.54, (2i) · (2e)) — «holds» there is the drift rule's word alone, and the limits on TI's reading of the offset sit where
+    the field is almost gone: beside each such limit stands one read's noise and what averaging it to the noise target costs.
+
+    CAN catch: a limit left without its read · a noise that is not (P/2π)·σ/B on the weakest unit in its weakest hour · a sample
+    count or a share of E_CYCLE off that noise and the row's own timing. CANNOT catch: a noise row transcribed wrong.
+    """
+    d = json.loads((CACHE / "mechanical/dendrometer_support_budget.json").read_text())
+    inp, b, lin = d["inputs"], d["sensor_session_block_scale"], d["sensor_drift_linearity"]["rows"]
+
+    def one_read(row, pair, p, field_t, got, what):
+        noise = p / (2 * math.pi) * max(row["noise_T"][ax] for ax in ("x", "x" if pair == "x_y" else "z")) / field_t * 1e3
+        n = max(1, math.ceil((noise / inp["noise_target_um"]) ** 2))
+        share = 100 * _den_hall_j(inp, row, n) / inp["e_cycle_J"]
+        assert got, f"{what}: {field_t * 1e3:.2f} mT on the sensor, {noise:.1f} µm in one read, {n} reads and {share:.0f} % of E_CYCLE for 1 µm — called held without a word"
+        assert (got["field_mT"], got["one_read_noise_um"], got["read_share_of_E_cycle_pct"]) == pytest.approx((field_t * 1e3, noise, share), rel=1e-9), what
+        assert got["samples_for_1um"] == n, what
+
+    row, p, k, ml = inp["sensors"][b["row"]], b["period_mm"], 2 * math.pi / b["period_mm"], b["main_line"]
+    f_weak = min(1 + al * (t - ref) for al, ref, _c, hot, _cold, _s in ml["corner_inputs"].values() for t in (hot, 25.0))
+    geom = lambda t, g: (1 - math.exp(-k * t)) * math.exp(-k * g)  # noqa: E731
+    for ro in ("ti_total_drift", "best_fit"):   # TI's reading first: its tops are the ones that reach the weak field
+        r = ml["readings"][ro]
+        for tk, by_grade in r["gap_window_mm"].items():
+            for grade, win in by_grade.items():
+                if win is not None:
+                    field = min(b["prefactors"].values()) * b["grades_br_T"][grade][0] * f_weak * geom(float(tk[1:]), win[1])
+                    one_read(row, "x_y", p, field, r.get("read_at_the_window_top", {}).get(tk, {}).get(grade), f"{grade} {tk}, the top {win[1]:.2f} mm on {ro}")
+    for grade, (lo, _hi) in b["grades_br_T"].items():
+        one_read(row, "x_y", p, min(b["prefactors"].values()) * lo * f_weak * geom(b["thickness_mm"][0], b["realistic_gap_mm"]), b["read_at_realistic_gap"][grade], grade)
+    b_max, seen = d["scale_magnet_temperature"]["inputs"]["family_maxima_T"]["REFeB_sintered"], 0
+    for name, r in lin.items():
+        for pair, blocks in r["pairs"].items():
+            for key, blk in blocks.items():
+                if ":offset_ti_total_drift:" not in key:
+                    continue
+                f = _den_factors(d, "REFeB_sintered", key.split(":")[0])
+                for limit, t, g in (("t_min_on_3mm", blk["cells"]["REFeB_sintered:g3"]["t_min_mm"], 3.0), ("gap_limit_at_t10", 10.0, blk["gap_limit_mm_at_t10_REFeB"])):
+                    got = blk["one_read_at_its_limits_REFeB"][limit]
+                    assert (got is None) == (None in (t, g)), (name, pair, key, limit)
+                    if got is None:
+                        continue
+                    kk, target, seen = 2 * math.pi / got["p_mm"], inp["frame_sensitivity_um_per_K"] * 1e-3, seen + 1
+                    g_ = 0.5 * (1 - math.exp(-kk * t)) * math.exp(-kk * g)
+                    need = max(got["p_mm"] * blk["dbp_T_per_K"][e] / (2 * math.pi * (target - got["p_mm"] * blk["eps_per_K"][e] / (4 * math.pi)) * f[e]) for e in f) / g_
+                    assert need <= b_max * (1 + 1e-9) and (t <= 0.05 or need == pytest.approx(b_max, rel=1e-6)), (name, pair, key, limit)   # the period is the limit's own
+                    one_read(inp["sensors"][name], pair, got["p_mm"], b_max * min(f.values()) * g_, got, f"{name} {pair} {key} {limit}")
+    assert seen > 0
+
+
+def test_dendrometer_energy_control_stands_on_the_reads_own_buck():
+    """114's control (5) promises to catch «a buck applied the wrong way» because every read goes through the function it judges.
+    So the efficiency is named three times — the import, the division in `vstor_j`, the input's record — the control stops when
+    that division is a multiplication, and every read the cache prices, the encoder's too, is the closed form of its inputs.
+
+    CAN catch: a read priced past the shared function, with the efficiency on the wrong side or left out · a control that divides
+    by η on its own. CANNOT catch: a wrong η or a wrong current or timing row.
+    """
+    import types
+    path = REPO / "tools/in_silico/scripts/114_dendrometer_support_budget.py"
+    src = path.read_text()
+    assert src.count("ETA_BUCK_ACTIVE") == 3 and src.count("/ ETA_BUCK_ACTIVE") == 1, \
+        "the buck's efficiency enters somewhere besides `vstor_j` — control (5) does not judge that read"
+    flipped = types.ModuleType("s114_flipped")
+    flipped.__file__ = str(path)
+    exec(compile(src.replace("/ ETA_BUCK_ACTIVE", "* ETA_BUCK_ACTIVE"), str(path), "exec"), flipped.__dict__)
+    with pytest.raises(AssertionError):
+        flipped.control_energy()
+    d = json.loads((CACHE / "mechanical/dendrometer_support_budget.json").read_text())
+    inp, e, enc = d["inputs"], d["energy"], d["inputs"]["encoder_2mm"]
+    base, old = inp["sensors"][inp["base_sensor"]], e["convention_to_2026_11_15"]
+    priced = [(e["hall_read_vstor_uJ"] * 1e-6, _den_hall_j(inp, base, e["samples_verdict_lane"]), 5e-8, "the base row"),
+              (old["hall_read_vstor_uJ"] * 1e-6, _den_hall_j(inp, base, old["samples_worst_lane"]), 5e-8, "the old convention")]
+    priced += [(e["encoder_2mm_read_vstor_mJ"][k] * 1e-3, _den_read_j(inp, i, enc["t_power_up_s"]), 5e-7, f"the encoder, {k}") for k, i in enc["i_supply_A"].items()]
+    priced += [(e["encoder_2mm_share_of_E_cycle_pct"][k] / 100 * inp["e_cycle_J"], _den_read_j(inp, i, enc["t_power_up_s"]), 5e-5 * inp["e_cycle_J"], f"the encoder's share, {k}")
+               for k, i in enc["i_supply_A"].items()]
+    priced += [(pr["read"]["vstor_uJ"] * 1e-6, _den_hall_j(inp, inp["sensors"][n], pr["read"]["samples"]), 5e-8, f"{n} {q}")
+               for n, r in d["sensor_table"]["rows"].items() for q, pr in r["pairs"].items()]
+    for got, want, rounding, what in priced:
+        assert got == pytest.approx(want, abs=rounding * 1.001), what
 
 
 def test_dendrometer_travel_carries_the_install_tilt():
