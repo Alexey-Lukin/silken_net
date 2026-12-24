@@ -73,6 +73,11 @@ typedef struct {
     uint32_t pg;                /* dw на сторінку — геометрія, з якою змонтовано журнал */
     int      die_in;            /* -1 = ніколи; 0 = чип гине на наступній операції Flash (longjmp у DIE) */
     uint32_t die_how;           /* що лишає по собі обірвана операція */
+    int      reads;
+    int      misread_at;        /* -1 = ніколи; інакше читання з цим номером бреше: віддає misread_as */
+    uint64_t misread_as;
+    uint32_t misread_every;     /* 0 = одне на прогін; інакше бреше раз на стільки читань, але не двічі на одному dw */
+    uint32_t misread_x;         /* стан власного генератора: історія подій від брехні не залежить */
 } Mock;
 
 static Mock M;
@@ -84,12 +89,18 @@ static void mock_init(void)
     memset(M.erases, 0, sizeof M.erases);
     M.programs = 0; M.evictions = 0; M.fail_program_at = -1; M.fail_program_n = 1; M.fail_erase_page = -1; M.reprogram_errors = 0;
     M.fail_erase_mask = 0; M.dirty_erase_page = -1; M.pg = PG_DWS; M.die_in = -1; M.die_how = 0;
+    M.reads = 0; M.misread_at = -1; M.misread_as = LOGJ_UNREADABLE_DW; M.misread_every = 0; M.misread_x = 1;
 }
 static int m_dies(void) { return M.die_in >= 0 && M.die_in-- == 0; }
 static uint64_t m_read(void *io, uint32_t off)
 {
     (void)io; uint32_t dw = off / 8u;
-    return M.mem[dw / M.pg][dw % M.pg];
+    if (M.reads++ != M.misread_at) return M.mem[dw / M.pg][dw % M.pg];
+    if (M.misread_every) {
+        M.misread_x ^= M.misread_x << 13; M.misread_x ^= M.misread_x >> 17; M.misread_x ^= M.misread_x << 5;
+        M.misread_at = M.reads + 2 + (int)(M.misread_x % M.misread_every);
+    }
+    return M.misread_as;
 }
 static int m_program(void *io, uint32_t off, uint64_t v)
 {
@@ -409,6 +420,35 @@ TEST(test_unreadable_page_header_is_not_mounted_and_is_erased_before_reuse)
     ASSERT_EQ(LogJ_Type(M.mem[1][0]), LOGJ_TYPE_PAGE);
     ASSERT_EQ(logj_page_seq(M.mem[1][0]), 0);                 /* 0xFF + 1 */
     ASSERT_EQ(M.reprogram_errors, 0);
+}
+
+/* Одне хибне читання будь-де в житті журналу — на монтуванні, після стирання, у дампі — не міняє нічого: Flash байт у байт
+ * та сама, дамп той самий. Нуль замість справного dw міг би дати запізнілий NMI чужого порваного (common/flash_eccd.h); 0xFF і чинний
+ * заголовок чужої сторінки — про запас. */
+TEST(test_one_misread_anywhere_changes_nothing)
+{
+    static uint64_t mem[MAX_PG][PG_DWS];
+    static Dump honest;
+    const uint64_t as[3] = { LOGJ_UNREADABLE_DW, UINT64_MAX, LogJ_Pack_Page(1u, CAD, 77u, T0) };
+    for (int r = -1, reads = 0; r < reads; r++)
+        for (int k = 0; k < 3; k++) {
+            mock_init();
+            M.pg = 8u; M.misread_at = r; M.misread_as = as[k];
+            LogJ j;
+            uint32_t i = 0;
+            for (int boot = 0; boot < 6; boot++) {              /* кільце обертається двічі, голова — щоразу на іншому dw */
+                LogJ_Mount(&j, &OPS, NULL, 8u, 4, CAD);
+                LogJ_Arm_Boot(&j, 4, 1);
+                for (int n = 0; n < 18; n++, i++) LogJ_Record(&j, T0 + i * CAD_S, (uint16_t)i, 0);
+            }
+            LogJ_Mount(&j, &OPS, NULL, 8u, 4, CAD);
+            dump(&j);
+            if (r < 0) { reads = M.reads; memcpy(mem, M.mem, sizeof mem); honest = D; continue; }
+            const int same = !memcmp(mem, M.mem, sizeof mem) && D.n == honest.n && D.anchors == honest.anchors && !D.corrupt
+                          && !memcmp(D.t, honest.t, (size_t)D.n * sizeof D.t[0]) && !memcmp(D.r, honest.r, (size_t)D.n * sizeof D.r[0]);
+            if (!same) printf(" [читання %d із %d, замість нього №%d: вимірів %d, а було %d]", r, reads, k, D.n, honest.n);
+            ASSERT_TRUE(same);
+        }
 }
 
 /* Живлення зникло в мить, коли лягав заголовок нової сторінки. Він дописався й прочитався цілим, але вмісту після
@@ -1630,11 +1670,16 @@ static RhRec RH[RH_MAX];
 static uint32_t RH_X;
 static uint32_t rh(uint32_t n) { RH_X ^= RH_X << 13; RH_X ^= RH_X >> 17; RH_X ^= RH_X << 5; return RH_X % n; }
 
+/* Біди історії: операції, що відмовляють, · читання, що бреше раз на два десятки. */
+enum { RH_FAILS = 1, RH_MISREADS = 2 };
+
 /* 0 = історія чесна; інакше — номер рядка, де оракул спіймав брехню чи зайву втрату. */
-static int rh_story(uint32_t seed, int flash_fails)
+static int rh_story(uint32_t seed, int woes)
 {
+    const int flash_fails = woes & RH_FAILS;
     RH_X = seed * 2654435761u + 1u;
     mock_init();
+    if (woes & RH_MISREADS) { M.misread_every = 40u; M.misread_x = seed; M.misread_at = 0; }
     M.pg = 6u + rh(20);
     const uint8_t pages = (uint8_t)(3u + rh(4));
     const uint32_t drift = rh(3) ? 0u : 1u + rh(CAD_S / 8u);  /* кожне пробудження запізнюється ще */
@@ -1711,9 +1756,16 @@ static int rh_story(uint32_t seed, int flash_fails)
 TEST(test_random_histories_never_lie_and_lose_only_what_they_may)
 {
     for (uint32_t seed = 1; seed <= 6000u; seed++) {
-        const int line = rh_story(seed, seed % 3u == 0u);
+        const int line = rh_story(seed, seed % 3u == 0u ? RH_FAILS : 0);
         if (line) printf(" [насіння %u]", (unsigned)seed);
         ASSERT_EQ(line, 0);
+        if (seed % 3u == 0u) continue;
+        static uint64_t honest[MAX_PG][PG_DWS];
+        memcpy(honest, M.mem, sizeof honest);
+        const int misled = rh_story(seed, RH_MISREADS);          /* та сама історія, читання брешуть: ні втрат, ні іншої Flash */
+        const int same = !memcmp(honest, M.mem, sizeof honest);
+        if (misled || !same) printf(" [насіння %u, хибні читання: рядок %d, Flash %s]", (unsigned)seed, misled, same ? "та сама" : "інша");
+        ASSERT_TRUE(!misled && same);
     }
 }
 
@@ -2086,6 +2138,7 @@ int main(int argc, char **argv)
     RUN(test_mount_skips_hole_left_by_failed_program);
     RUN(test_unreadable_dw_is_corrupt_in_dump_and_never_reprogrammed);
     RUN(test_unreadable_page_header_is_not_mounted_and_is_erased_before_reuse);
+    RUN(test_one_misread_anywhere_changes_nothing);
     RUN(test_header_written_at_the_cut_is_written_again);
     RUN(test_erase_failure_moves_to_next_page);
     RUN(test_time_set_anchor_marks_validity);
