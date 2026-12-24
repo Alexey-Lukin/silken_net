@@ -348,6 +348,15 @@ RSpec.describe Clusters::Show do
     end
   end
 
+  # [SEC.37] Обидві панелі сторінки — у зоні цього кластера (у фікстурі Europe/Kyiv).
+  it "dates both the gateways and the alerts in the cluster's own zone" do
+    queen = mock_gateway.tap { |gateway| gateway.last_seen_at = Time.utc(2026, 12, 23, 22, 5) }
+    alert = mock_alert.tap { |record| record.created_at = Time.utc(2026, 12, 24, 9, 0) }
+    out = render_component(cluster: cluster, gateways: [ queen ], recent_alerts: [ alert ])
+
+    expect(out).to include("24.12.26 // 00:05:00 EET", "24.12.26 // 11:00 EET")
+  end
+
   describe "gateway row last_seen_at fallback" do
     # 🔴 Пін доти читав `include("—")` по ДОКУМЕНТУ, а риска є фолбеком і в
     # сусідніх поверхнях сторінки — тобто він не відрізняв «шлюз без часу» від

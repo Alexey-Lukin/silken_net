@@ -102,6 +102,12 @@ RSpec.describe Gateways::Index do
     end
   end
 
+  it "dates the last contact in the site zone [SEC.37]" do
+    gw = mock_gateway(last_seen_at: Time.utc(2026, 12, 23, 22, 5)).tap { |g| g.cluster.time_zone = "Europe/Kyiv" }
+
+    expect(render_component(gateways: [ gw ], pagy: pagy, online_count: 0)).to include("24.12.26 // 00:05 EET")
+  end
+
   describe "connection LED" do
     it "shows green LED for recently seen gateway" do
       rendered = render_component(

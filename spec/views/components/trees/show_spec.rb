@@ -115,6 +115,14 @@ RSpec.describe Trees::Show do
       expect(rendered).to include("10.06.25 // 14:30:00 UTC")
     end
 
+    it "dates the uplink in the site zone [SEC.37]" do
+      tree.cluster.time_zone = "Europe/Kyiv"
+      log = build_latest_log(created_at: Time.utc(2025, 6, 10, 22, 30))
+
+      expect(render_component(tree: tree, latest_log: log, maintenance_history: maintenance_history))
+        .to include("11.06.25 // 01:30:00 EEST")
+    end
+
     it "shows SILENT when no latest_log" do
       rendered = render_component(tree: tree, latest_log: nil, maintenance_history: maintenance_history)
       expect(rendered).to include("SILENT")

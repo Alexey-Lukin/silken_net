@@ -16,10 +16,7 @@ RSpec.describe Telemetry::BatchSummary do
     Gateway.new(uid: uid, ip_address: ip_address)
   end
 
-  # Дробова частина ненульова СВІДОМО: комірка друкує `%L`, і на рівній секунді
-  # пін не відрізнив би формат із мілісекундами від формату без них. Мікросекунди
-  # йдуть ОКРЕМИМ аргументом, не дробовою секундою (Float-форма зрізає до 122).
-  def stamp = Time.zone.local(2024, 6, 15, 10, 30, 45, 123_000)
+  def stamp = Time.utc(2024, 6, 15, 10, 30, 45)
 
   def summary(records: 12, committed: 12, statuses: { homeostasis: 12 }, panics: 0)
     TelemetryUnpackerService::Summary.new(
@@ -65,6 +62,14 @@ RSpec.describe Telemetry::BatchSummary do
       # за побудовою — компонент його не приймає в конструкторі взагалі.
       expect(described_class.instance_method(:initialize).parameters.map(&:last))
         .to contain_exactly(:gateway, :summary, :timestamp)
+    end
+
+    # [SEC.37] Час рядка — ділянки Королеви, не UTC застосунку.
+    it "друкує час конверта в зоні ділянки" do
+      queen = relay.tap { |gateway| gateway.cluster = Cluster.new(time_zone: "Europe/Kyiv") }
+
+      expect(render_component(gateway: queen, summary: summary, timestamp: stamp)).to include("15.06.24 // 13:30:45 EEST")
+      expect(render_component(gateway: relay, summary: summary, timestamp: stamp)).to include("15.06.24 // 10:30:45 UTC")
     end
 
     it "показує ВТРАЧЕНІ записи окремим числом — різниця «прийшло ⊥ прийнято» не має бути тихою" do

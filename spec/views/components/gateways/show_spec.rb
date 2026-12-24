@@ -100,6 +100,12 @@ RSpec.describe Gateways::Show do
       expect(rendered).to include("15.03.25 // 14:30:00 UTC")
     end
 
+    it "shows the heartbeat in the site zone [SEC.37]" do
+      gw = mock_gateway(last_seen_at: Time.utc(2025, 3, 15, 23, 30)).tap { |g| g.cluster.time_zone = "Europe/Kyiv" }
+      expect(render_component(gateway: gw, latest_log: latest_log, active_soldiers: active_soldiers))
+        .to include("16.03.25 // 01:30:00 EET")
+    end
+
     it "shows SILENT when last_seen_at is nil" do
       gw = mock_gateway(last_seen_at: nil)
       rendered = render_component(gateway: gw, latest_log: latest_log, active_soldiers: active_soldiers)

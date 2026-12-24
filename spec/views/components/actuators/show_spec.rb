@@ -168,6 +168,14 @@ RSpec.describe Actuators::Show do
       expect(html).to include("15.03.24 // 14:30:45")
     end
 
+    it "prints both moments of a command in the site zone [SEC.37]" do
+      actuator = build_actuator.tap { |a| a.gateway.cluster = Cluster.new(time_zone: "Europe/Kyiv") }
+      command = build_command(executed_at: Time.utc(2024, 3, 15, 22, 30, 45), completed_at: Time.utc(2024, 3, 15, 22, 31, 15))
+
+      expect(render_component(actuator: actuator, commands: [ command ]))
+        .to include("16.03.24 // 00:30:45 EET", "16.03.24 // 00:31:15 EET")
+    end
+
     it "displays --- when executed_at is nil" do
       html = render_component(actuator: build_actuator, commands: [ build_command(executed_at: nil) ])
       expect(html).to include("---")
