@@ -49,14 +49,32 @@ RSpec.describe "config/deploy.yml is accepted by Kamal itself" do # rubocop:disa
     end
   end
 
-  # These examples run the kamal of Gemfile.lock; a deploy runs the one its workflow installs. 2.13 refused
-  # our canopy accessory port while 2.12 took it, so a pin left behind judges a config with the wrong judge.
-  %w[deploy.yml deploy-production.yml].each do |workflow|
-    it "judges with the kamal minor that #{workflow} installs" do
-      pinned = REPO_ROOT.join(".github/workflows", workflow).read.scan(/gem install kamal -v '~> ([\d.]+)'/).flatten
-      locked = Gem::Version.new(Kamal::VERSION)
+  # [OPS.22] These examples judge with the kamal of Gemfile.lock, so a deploy must run that one: 2.13 refused
+  # our canopy accessory port while 2.12 took it. Until 2026-12-24 both workflows ran `gem install kamal -v
+  # '~> 2.13.0'` — any newer patch and the newest of every dependency, past the lock and its release-age
+  # quarantine, in the job that holds every deploy secret.
+  # 🔒 Ceiling: judges the step as written; that it yields the lock's 25 gems was measured once, locally.
+  describe "a deploy runs the kamal these examples judge with [OPS.22]" do
+    %w[deploy.yml deploy-production.yml].each do |workflow|
+      it "takes it from Gemfile.lock, with no secret in the installing step, in #{workflow}" do
+        steps   = YAML.safe_load(REPO_ROOT.join(".github/workflows", workflow).read, aliases: true).dig("jobs", "deploy", "steps")
+        install = steps.find { |step| step["name"] == "Install Kamal" }
+        ruby    = steps.find { |step| step["uses"].to_s.start_with?("ruby/setup-ruby@") }
 
-      expect(pinned.map { |v| Gem::Requirement.new("~> #{v}").satisfied_by?(locked) }).to eq([ true ])
+        aggregate_failures do
+          expect(install["run"].lines.map(&:strip))
+            .to include("bundle config set --local only deploy", "bundle config set --local frozen true", "bundle install",
+                        'echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"')
+          expect(install.keys).to contain_exactly("name", "run")
+          expect(ruby["with"].to_h).not_to include("ruby-version")
+          expect(steps.filter_map { |step| step["run"] }.grep(/\bgem install\b/)).to be_empty
+        end
+      end
+    end
+
+    # An empty or misspelt group installs nothing and still exits 0; a second gem in it is one more passenger.
+    it "keeps kamal alone in the group that step installs" do
+      expect(Bundler.definition.dependencies_for([ :deploy ]).map(&:name)).to eq([ "kamal" ])
     end
   end
 

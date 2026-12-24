@@ -285,13 +285,18 @@ jobs:
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
 
+      # No `ruby-version`: Bundler refuses any Ruby but the one Gemfile names, so `.ruby-version` decides.
       - name: Set up Ruby
         uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
-        with:
-          ruby-version: "3.3"
 
+      # [OPS.22, 2026-12-24] Kamal comes from Gemfile.lock, never from `gem install` — the full rationale is
+      # in the sibling step of `deploy.yml`. ⛔ No secret belongs in this step.
       - name: Install Kamal
-        run: gem install kamal -v '~> 2.13.0'
+        run: |
+          bundle config set --local only deploy
+          bundle config set --local frozen true
+          bundle install
+          echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
 
       # [INF.20 move 5] OS Login authenticates by a public key held in the ACCOUNT PROFILE, not
       # by instance metadata. Removing the old SSH-key step got half of this right: dropping the

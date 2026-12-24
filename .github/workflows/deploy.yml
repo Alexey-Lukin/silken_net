@@ -355,6 +355,9 @@ jobs:
       # import (oslogin), the IAP tunnel `kamal` rides (tunnel.cloudproxy.app) and the Artifact
       # Registry push/pull (europe-west1-docker.pkg.dev). A NEW endpoint fails the step that
       # needed it — LOUD by design; the fix is a line here, never a fallback to `audit`.
+      # ⊕ 2026-12-24: `release-assets.githubusercontent.com` is the one name NOT from the baseline. Ruby is
+      # now pinned to `.ruby-version`; runner images keep only the newest patch of a series, and once ours
+      # is not there setup-ruby downloads it — a github.com release that redirects to this host (curl).
       # Production stays `audit` until its own first real deploy has produced its baseline.
       - name: Harden runner (egress block)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -370,6 +373,7 @@ jobs:
             oslogin.googleapis.com:443
             production.cloudfront.docker.com:443
             registry-1.docker.io:443
+            release-assets.githubusercontent.com:443
             rubygems.org:443
             sts.googleapis.com:443
             tunnel.cloudproxy.app:443
@@ -392,13 +396,26 @@ jobs:
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
 
+      # No `ruby-version`: Bundler refuses any Ruby but the one Gemfile names, so `.ruby-version` decides.
       - name: Set up Ruby
         uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
-        with:
-          ruby-version: "3.3"
 
+      # [OPS.22, 2026-12-24] Kamal comes from Gemfile.lock — Bundler's `deploy` group, kamal and what it
+      # needs, nothing else. The former `gem install kamal -v '~> 2.13.0'` took any newer patch and the
+      # newest of every dependency, past the lock and past its release-age quarantine, in the one job that
+      # holds every deploy secret. `bin/` on PATH makes each `kamal` below, and the ones the hooks call,
+      # our own binstub: exactly the locked versions. A bare RubyGems `kamal` takes the newest gem it finds
+      # instead (measured: the bigdecimal 4.0.1 that ships with Ruby over our 3.3.1).
+      # The settings land in `.bundle/` (gitignored), so the pre-build hook still sees a clean checkout.
+      # ⛔ No secret belongs in this step: it runs third-party install code. (The job's own GCP login is
+      # within its reach regardless — what guards that is the lock.) Pinned by
+      # spec/deploy/kamal_config_validity_spec.rb. ⚠️ Measured locally only — no deploy has run it yet.
       - name: Install Kamal
-        run: gem install kamal -v '~> 2.13.0'
+        run: |
+          bundle config set --local only deploy
+          bundle config set --local frozen true
+          bundle install
+          echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
 
       # [INF.20 move 5] OS Login authenticates by a public key held in the ACCOUNT PROFILE —
       # not by instance metadata (which `enable-oslogin=TRUE` ignores outright). Removing the

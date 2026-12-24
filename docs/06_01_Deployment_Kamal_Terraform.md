@@ -903,7 +903,7 @@ IAP-тунелю, без якого `kamal deploy` **фізично не дос�
 # Обовʼязкові — деплой без них не стартує:
 gcloud --version      # + gsutil у комплекті; macOS: brew install --cask google-cloud-sdk
 terraform --version   # ≥1.15
-kamal version
+bin/kamal version     # = Gemfile.lock; ту саму ставлять обидва deploy-воркфлоу (група `deploy`)
 docker --version      # + buildx з linux/amd64 (builder.arch = amd64, машина arm64 → емуляція)
 gh --version          # авторизований, scope repo
 forge --version       # Фази 2t/2

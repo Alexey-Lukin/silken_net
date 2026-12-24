@@ -16,7 +16,10 @@ gem "google-cloud-storage", require: false   # Active Storage: Google Cloud Stor
 gem "httpx"
 gem "image_processing"
 gem "importmap-rails"
-gem "kamal", require: false
+# [OPS.22] Власна група, бо deploy-воркфлоу ставлять ЛИШЕ її — з Gemfile.lock, а не `gem install` повз
+# нього й карантин свіжих версій (крок «Install Kamal»). ⛔ У `BUNDLE_WITHOUT` Dockerfile-а групу не
+# додавати: `config/boot.rb` вимагає dotenv, а в production-образ той приходить лише залежністю kamal.
+gem "kamal", require: false, group: :deploy
 gem "kredis"
 gem "oj"
 gem "pagy"
