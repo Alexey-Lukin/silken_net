@@ -63,8 +63,8 @@ module SilkenNet
     )
 
     # [SEC.10] Panic packets rejected as replay (Frame Counter nonce collision).
-    # Сторожовий пес панічного каналу: сплеск у підписаних батчах — LoRa mesh duplicate або replay в ефірі Королеви,
-    # і лише його читає P0 (`attested` — біля fraud-лічильника вище): ECB не автентифікований, тож непідписаний
+    # Сторожовий пес панічного каналу: відмова в підписаному батчі — replay в ефірі Королеви або дубль того самого кадру,
+    # і лише її читає P0 (`attested` — біля fraud-лічильника вище): ECB не автентифікований, тож непідписаний
     # перехоплений батч одним перевернутим бітом стає «панікою», яку сторонній повторює скільки завгодно.
     PANIC_REPLAY_REJECTED_TOTAL = REGISTRY.counter(
       :silkennet_panic_replay_rejected_total,

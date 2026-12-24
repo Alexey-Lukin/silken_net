@@ -78,6 +78,20 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
     end
   end
 
+  # Скількох відмов у вікні досить, щоб правило запалило: `rate` ділить приріст на вікно, `increase` — ні, а поріг судить
+  # те, що вийшло. Правило, чий лічильник росте, а порогу не дістає, не будить нікого.
+  def rejects_to_fire(uid)
+    models = alert_rule(uid).fetch("data").map { |datum| datum.fetch("model") }
+    window_s = models.filter_map { |model| model["expr"] }.sole[/\Arate\(.*\[(\d+)m\]\)\z/, 1].to_i * 60
+
+    case models.filter_map { |model| model.dig("conditions", 0, "evaluator") }.sole.values_at("type", "params")
+    in [ "gt", [ threshold ] ] then (threshold * [ window_s, 1 ].max).floor + 1
+    end
+  end
+
+  def fire(uid) = change { seen_by(uid) }.by_at_least(rejects_to_fire(uid))
+  def spare(uid) = change { seen_by(uid) }.by(0)
+
   describe "golden-KAT parity (дзеркало firmware/test/test_queen_attest.c)" do
     # "SILKEN-NET-L1-QATT-GOLDEN-SEED!!" — ASCII-байти C-масиву GOLDEN_SEED
     let(:golden_seed_hex) { "SILKEN-NET-L1-QATT-GOLDEN-SEED!!".unpack1("H*") }
@@ -830,8 +844,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
 
     it "випадкові байти під відомим UID — warning, а не P0, і рядка в стрічці організації немає" do
       expect { deliver(OpenSSL::Random.random_bytes(48)) }
-        .to change { seen_by("sn-alert-fraud-detected") }.by(0)
-        .and change { seen_by("sn-alert-unattested-rejects") }.by(1)
+        .to spare("sn-alert-fraud-detected").and fire("sn-alert-unattested-rejects")
       expect(Turbo::StreamsChannel).not_to have_received(:broadcast_prepend_to)
     end
 
@@ -839,8 +852,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       stranger = build_chunk("FFFFFFFF", -70, 3500, 25, 0, 100, 10, 3)
 
       expect { deliver(signed(encrypt_body(stranger, key_record.binary_key))) }
-        .to change { seen_by("sn-alert-fraud-detected") }.by(1)
-        .and change { seen_by("sn-alert-unattested-rejects") }.by(0)
+        .to fire("sn-alert-fraud-detected").and spare("sn-alert-unattested-rejects")
       expect(Turbo::StreamsChannel).to have_received(:broadcast_prepend_to)
     end
 
@@ -869,10 +881,8 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       tampered = encrypt_body(frame, key_record.binary_key)
       tampered.setbyte(5, tampered.getbyte(5) ^ 0x01)
 
-      expect { deliver(tampered) }
-        .to change { seen_by("sn-alert-ccm-mic-fail") }.by(0)
-        .and change { seen_by("sn-alert-unattested-rejects") }.by(1)
-      expect { deliver(signed(tampered, health: ccm_health)) }.to change { seen_by("sn-alert-ccm-mic-fail") }.by(1)
+      expect { deliver(tampered) }.to spare("sn-alert-ccm-mic-fail").and fire("sn-alert-unattested-rejects")
+      expect { deliver(signed(tampered, health: ccm_health)) }.to fire("sn-alert-ccm-mic-fail")
     end
 
     # ECB: байт статусу першого запису — останній у першому блоці, тож біт IV перевертає рівно його, і звичайний кадр стає
@@ -884,13 +894,9 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       expect { deliver(forged) }.to change { TelemetryLog.where(panic: true).count }.by(1)
       allow(Rails.logger).to receive(:warn)
 
-      expect { deliver(forged) }
-        .to change { seen_by("sn-alert-panic-replay") }.by(0)
-        .and change { seen_by("sn-alert-unattested-rejects") }.by(1)
+      expect { deliver(forged) }.to spare("sn-alert-panic-replay").and fire("sn-alert-unattested-rejects")
       expect(Rails.logger).to have_received(:warn).with(a_string_including("SNET-0000ABCD", "· Королева #{gateway.uid}"))
-      expect { deliver(signed(forged)) }
-        .to change { seen_by("sn-alert-panic-replay") }.by(1)
-        .and change { seen_by("sn-alert-unattested-rejects") }.by(0)
+      expect { deliver(signed(forged)) }.to fire("sn-alert-panic-replay").and spare("sn-alert-unattested-rejects")
     end
   end
 

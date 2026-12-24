@@ -380,9 +380,13 @@ groups:
           team: ops
 
       # -----------------------------------------------------------------------
-      # P0: Panic replay attack spike
+      # P0: Panic replay — повтор panic-кадру
       # ⚠️ Лише кадри ПІДПИСАНОГО батча (`attested`), як у sn-alert-fraud-detected: непідписаний
       # перехоплений батч стає «панікою» від одного біта, і повторювати його може будь-хто.
+      # Поріг `gt 0`, а не частота: Королева тримає один запис на DID, тож повтори одного дерева
+      # дають одну відмову на флаш, і частотного порогу вони не дістали б ніколи. База нульова,
+      # доки в Солдата немає писача паніки (HW.30); з ним поодинокий дубль — буденність, і поріг
+      # треба переглянути.
       # -----------------------------------------------------------------------
       - uid: sn-alert-panic-replay
         title: "🔴 Panic packet replay attack detected"
@@ -408,7 +412,7 @@ groups:
               refId: C
               expression: B
               conditions:
-                - evaluator: { params: [0.1], type: gt }
+                - evaluator: { params: [0], type: gt }
                   operator: { type: and }
                   query: { params: [B] }
                   reducer: { params: [], type: last }
@@ -417,7 +421,7 @@ groups:
         for: 2m
         annotations:
           summary: "Panic replay rate = {{ $values.B.Value | printf \"%.4f\" }}/s. Можливий forged panic packet injection."
-          description: "SEC.10 Frame Counter nonce (атомарна unique-вставка в Postgres, SEC.39) відхиляє дублікати. Батчі ПІДПИСАНІ, тож повтори чула сама Королева в ефірі, а не порт інтейку (непідписані — warning sn-alert-unattested-rejects). Різкий стрибок означає одне з ДВОХ: attacker (replay forged panic-кадрів; з HW.30 у Солдата немає писача паніки, тож будь-який panic-кадр — аномалія прошивки або підробка, алерту він не піднімає) або LoRa mesh duplicate storm. Збій сховища сюди більше не потрапляє — він гучна втрата кадру в лозі чанка (00_07 SEC.39). Звір DID pattern."
+          description: "SEC.10 Frame Counter nonce (атомарна unique-вставка в Postgres, SEC.39) відхиляє дублікати. Батчі ПІДПИСАНІ, тож кадр принесла сама Королева, а не стороння датаграма (непідписані — warning sn-alert-unattested-rejects). Досить одного повтору: з HW.30 у Солдата немає писача паніки, тож будь-який panic-кадр — аномалія прошивки або підробка (сам він алерту не піднімає), а повтор означає одне з ДВОХ: хтось шле записаний кадр у її ефір знову або той самий кадр доїхав двічі — сусід переслав, чи Королева повторила флаш, на який не дістала відповіді. Збій сховища сюди більше не потрапляє — він гучна втрата кадру в лозі чанка (00_07 SEC.39). Звір DID pattern."
           runbook_url: "docs/03_05_Hardware_Symmetric_Crypto_and_Security.md#21-soldier--queen-lora-uplink-aes-128-ecb-transitional--aes-128-ccm-target"
         labels:
           severity: critical
