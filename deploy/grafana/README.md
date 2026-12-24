@@ -100,7 +100,6 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-ethereum-anchor-sample-stale | time() − ethereum_anchor_sample_timestamp > 2h (три виміри якоря вище читають ЗАМЕРЗЛЕ значення) | warning | 30m |
 | sn-alert-ethereum-anchor-reverted | ethereum_anchor_reverted_total increase[1w] > 0 (storeStateRoot revert on-chain; ARCH.66) | info | 5m |
 | sn-alert-oracle-balance-warning | oracle_balance_ratio < 1.0 | info | 15m |
-| sn-alert-db-pool-saturation | db_pool_waiting > 5 | info | 2m |
 | sn-alert-gateway-flapping | gateways_offline_total increase > 2 за 30хв (нестабільний зв'язок, ARCH.54) | info | 5m |
 | sn-alert-m2m-nonce-fallback | m2m_nonce_fallback increase[1h] > 0 (Redis→DB, S6.1) | info | 0m |
 | sn-alert-qatt-nonce-fallback | qatt_nonce_fallback increase[1h] > 0 (Redis→DB на батч-стрімі, S6.1) | info | 0m |

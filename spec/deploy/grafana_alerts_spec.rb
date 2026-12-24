@@ -228,8 +228,9 @@ it "no expression reads a raw datasource query — only a reduce may" do
   # писачами (p0 7 · p1 14 · p2 12) — свідома зміна популяції, не колапс парсера; підлога = живий
   # лік. Відтворити: `ruby -ryaml -e 'puts YAML.load_file("deploy/grafana/alerts/silkennet-alerts.yaml")["groups"].sum { |g| g["rules"].size }'`.
   # ⊕ [⚖️ founder 2026-12-13 «Зняти все троє», INF.22] 33 → 32: `sn-alert-rpc-errors` пішов разом зі
-  # своїм рядом — свідома зміна популяції, не колапс парсера. ⊕ [2026-12-24] 32 → 33: `sn-alert-qatt-bad-signature`.
-  expect(rules.size).to be >= 33, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
+  # своїм рядом — свідома зміна популяції, не колапс парсера. ⊕ [2026-12-24] 32 → 33: `sn-alert-qatt-bad-signature`;
+  # того ж дня 33 → 32: `sn-alert-db-pool-saturation`, яке не могло спрацювати.
+  expect(rules.size).to be >= 32, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
 
   offenders = rules.filter_map do |rule|
     data = rule.fetch("data")
@@ -283,6 +284,8 @@ end
   # (Cloud SQL — ОДИН інстанс на обидва слоти, бюджет зʼєднань спільний, тож насичення з боку
   # canopy Є продовим ризиком; мітка `database` не розводить — це `primary`/`cache`/`cable`
   # в обох).
+  # ⊕ 2026-12-24: цієї першої підстави більше немає — правило знято: у кожній ролі тредів менше, ніж зʼєднань у
+  # пулі, тож у черзі, яку воно міряло, не буває нікого. Присуд стоїть на другій.
   # 🔴 ДРУГА підстава цього ⛔ у первісній формі ПОМЕРЛА 2026-08-31 і ОЖИЛА в іншій 2026-09-03.
   # Стояло «фільтр зробив би смерть canopy-Alloy невидимою» — canopy-Alloy НЕ ІСНУЄ: контейнер
   # один на два слоти (`Kamal::Configuration::Accessory#service_name` не несе destination),

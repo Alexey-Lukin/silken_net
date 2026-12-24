@@ -1222,48 +1222,6 @@ groups:
           team: ops
 
       # -----------------------------------------------------------------------
-      # P2: DB pool saturation warning
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-db-pool-saturation
-        title: "ℹ️ Database connection pool saturation"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 300, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: silkennet_db_pool_waiting
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [5], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 2m
-        annotations:
-          summary: "{{ $values.B.Value | printf \"%.0f\" }} threads чекають на DB connection ({{ $labels.database }})."
-          description: "Connection pool вичерпаний. Sidekiq concurrency=15 + pessimistic locks можуть спричинити деадлок. Розгляни збільшення pool size або зменшення Sidekiq concurrency."
-        labels:
-          severity: info
-          component: database
-          team: backend
-
-      # -----------------------------------------------------------------------
       # P2: Gateway offline↔online flapping (ARCH.54). silkennet_gateways_offline_total
       # інкрементується РІВНО РАЗ на кожен справжній online→faulty перехід
       # (report_fault!) — один стабільний збій інкрементує лічильник один раз і
