@@ -10,6 +10,15 @@ document.addEventListener("change", (event) => {
   if (event.target.matches("[data-autosubmit]")) event.target.form.requestSubmit()
 })
 
+// Файли, більші за одне збереження, спиняє сам браузер, до відправлення: край перед застосунком їх не пропустить, і
+// форма пропала б разом з уведеним. Межа й слова — у розмітці поля.
+document.addEventListener("change", ({ target }) => {
+  if (!target.matches("[data-max-bytes]")) return
+
+  const bytes = Array.from(target.files).reduce((sum, file) => sum + file.size, 0)
+  target.setCustomValidity(bytes > target.dataset.maxBytes ? target.dataset.tooLarge : "")
+})
+
 // Слова, яких сервер сказати не може: він про обрив не знає. Текст і тон готує він (`FlashMessages`), тут — показ.
 let notice
 function say(template) {

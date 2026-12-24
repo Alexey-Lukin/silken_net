@@ -1,6 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 module Maintenance
   class Form < ApplicationComponent
+    # Уся форма їде одним запитом, а Cloudflare Free ріже тіло на 100 МБ; лишок — на поля й обгортку. Його сторінку 413
+    # людина не побачила б: Turbo на неї перезавантажує форму разом з уведеним. Тож зайве спиняє браузер
+    # (`application.js`), а решту фото додають наступною правкою — вони лише дописуються.
+    PHOTO_BYTES_PER_SAVE = 99_000_000
+
     # @param record [MaintenanceRecord] the record to edit/create
     # @param existing_photos [Array<ActiveStorage::Blob>] pre-loaded first page of photos (max 6, eager-load in controller)
     # @param photos_pagy [Pagy, nil] пагінація ВСІХ фото запису: розмір першої сторінки — не їх
@@ -167,12 +172,11 @@ module Maintenance
             end
 
             # Без `direct_upload:` — той шлях писав у сховище ДО валідацій і без входу [SEC.27].
-            # ⚠️ Уся форма їде одним запитом, а Cloudflare Free ріже тіло на 100 МБ (413): більше
-            # додають наступною правкою запису — фото лише дописуються.
             field_container(f, :photos, t(".evidence.attach_photos")) do |aria|
               f.file_field :photos,
                 multiple: true,
                 accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
+                data: { max_bytes: PHOTO_BYTES_PER_SAVE, too_large: t(".evidence.too_large") },
                 class: "w-full bg-gaia-input-bg border border-gaia-input-border text-gaia-input-text p-3 font-mono text-xs " \
                        "file:mr-3 file:border file:border-gaia-border file:bg-gaia-surface-sunken " \
                        "file:text-gaia-primary-strong file:text-mini file:uppercase file:px-3 file:py-1 " \

@@ -24,6 +24,7 @@ en:
         attach_photos: Attach Photos
         heading: Evidence Protocol // Photos
         hint: Required for repair and installation. JPEG/PNG/WebP/HEIC · max 20 MB · max 10 photos · up to 100 MB in total per save, the rest in the next edit
+        too_large: Together these photos are over 100 MB — that is too much for one save. Choose some of them and add the rest in the next edit.
       ews_association: EWS Alert Association (Optional)
       ews_placeholder: ID of the threat being resolved
       foreign_record_warning: You are editing someone else's record. Once saved, your name stands next to it, and only a third person can attest it — neither you nor the author.
