@@ -2,23 +2,38 @@
 /*
  * flash_kv.c — [ARCH.28 шлях A] імплементація журнального KV (див. flash_kv.h).
  *
- * Інваріанти, на яких стоїть відновлення після power-cut:
+ * Інваріанти, на яких стоїть відновлення після power-cut; кожен судить модель
+ * сторінки — firmware/test/test_flash_kv_model.c:
  *   I1. Елемент — один dw. Обірване програмування лишає dw, що читається
  *       стертим, сміттям (його ловить crc16 і мовчки скіпає) або з ECC double
  *       error — тоді на WL NMI, і перевірене читання віддає 0
  *       (common/flash_eccd.h), а 0 не є ні записом, ні заголовком, ні стертим.
  *       Курсор запису стає ЗА останнім нестертим dw: дірка посередині (dw, що
  *       після обриву чи відмови читається 0xFF…FF) не ховає новіших записів.
- *       Такий dw на WL може виглядати стертим, а запису не приймати (ES0506
- *       Rev 5 §2.2.2) чи прийняти хибно — тож записане перечитують (kv_program).
+ *       Такий dw на WL може виглядати стертим, а запису не приймати чи прийняти
+ *       хибно: наш висновок з RM0461 §3.3.8 (програмуються 72 біти разом з ECC,
+ *       а нестертий dw дає PROGERR); судить стенд обривів. Тож чи запис ліг, каже
+ *       лише перечитане, не HAL (kv_program).
  *   I2. FINI-заголовок програмиться ОСТАННІМ — сторінка без FINI ніколи
  *       не стає авторитетною.
- *   I3. Стара сторінка стирається лише ПІСЛЯ FINI нової — у найгіршому
- *       разі живуть дві повні валідні: виграє вища seq, нижча стирається
- *       при Mount. Відмова цього стирання голови не міняє: RAM стає на нову
- *       сторінку ДО нього, а Mount через сусідку не здається.
- *   I4. Одне хибне читання заголовка не вирок: невалідну сторінку Mount
- *       перечитує, перш ніж форматувати журнал чи стати на стару.
+ *   I3. Стара сторінка стирається лише ПІСЛЯ FINI нової. Обрив того стирання
+ *       може лишити валідні заголовки на обох: ціла тоді лише та, чия seq
+ *       вища, — вона й виграє. Відмова стирання голови не міняє: RAM стає на
+ *       нову сторінку ДО нього, а Mount через сусідку не здається.
+ *   I4. Одне хибне читання — не вирок: kv_read читає двічі, а розійшлось —
+ *       судить третє. Нуль замість справного dw міг би дати запізнілий NMI чужого
+ *       порваного: це припущення, судить його стенд обривів (стелі flash_eccd.h).
+ *       Глю, віддаючи нуль, скидає кеш даних, — тож повтор іде у Flash. Сміття
+ *       без ECC-помилки повтор узяв би з кешу тим самим (RM0461 §3.3.5); звідки
+ *       йому взятись у справному dw, не знаємо.
+ * Стелі:
+ *   · мертвий dw ЗАГОЛОВКА (0 чи 1) спиняє ущільнення на свою сторінку: журнал
+ *     заповнюється й замовкає, підтверджене ціле, а кожна спроба коштує двох
+ *     стирань. Так само — пара мертвих dw поспіль у тілі; поодинокий оминають;
+ *   · FINI, який обрив лишив читатись через раз (чи буває таке, кремній не
+ *     міряно): Mount, заставши дві валідні, одразу переносить журнал на свіжу
+ *     сторінку, та другий обрив посеред перенесення губить усе. На першому
+ *     форматі другої валідної немає, тож немає й перенесення.
  */
 #include <string.h>
 
@@ -96,16 +111,34 @@ static uint32_t kv_off(const FlashKv *kv, uint8_t page, uint16_t dw_idx)
     return ((uint32_t)page * kv->page_dws + dw_idx) * 8u;
 }
 
+/* I4: двічі однаково — так і є, розійшлось — судить третє. */
 static uint64_t kv_read(const FlashKv *kv, uint8_t page, uint16_t dw_idx)
 {
-    return kv->ops->read_dw(kv->io, kv_off(kv, page, dw_idx));
+    const uint32_t off = kv_off(kv, page, dw_idx);
+    const uint64_t dw = kv->ops->read_dw(kv->io, off);
+    return kv->ops->read_dw(kv->io, off) == dw ? dw : kv->ops->read_dw(kv->io, off);
 }
 
-/* Запрограмувати й перечитати. HAL_OK сам не доказ: dw, який лише читався стертим, міг лягти хибно. Кеш даних
- * після запису скидає глю: інакше перечитування віддало б бажане, а не записане (RM0461 §3.3.8). */
+/* Запрограмувати. Відповідь HAL — не доказ ні в той бік, ні в той: dw, який лише читався стертим, міг лягти
+ * хибно, а FINI, що ліг попри «ні», стерли б — і обрив того стирання лишив би заголовок із вищою seq над
+ * напівстертим тілом. Кеш даних після запису скидає глю: інакше перечитування віддало б бажане, а не записане
+ * (RM0461 §3.3.8). */
 static int kv_program(const FlashKv *kv, uint8_t page, uint16_t dw_idx, uint64_t dw)
 {
-    return kv->ops->program_dw(kv->io, kv_off(kv, page, dw_idx), dw) && kv_read(kv, page, dw_idx) == dw;
+    (void)kv->ops->program_dw(kv->io, kv_off(kv, page, dw_idx), dw);
+    return kv_read(kv, page, dw_idx) == dw;
+}
+
+/* Дописати елемент. Курсор рухається й на відмові (як logj_put журналу логера): dw міг лишитись недописаним, а
+ * вдруге на WL його не програмують — PROGERR, і кожен наступний запис падав би в те саме місце. Одна повторна
+ * спроба — у наступному слоті. */
+static int kv_append(const FlashKv *kv, uint8_t page, uint16_t *idx, uint8_t key, uint32_t value)
+{
+    const uint64_t rec = kv_pack_rec(key, value);
+    for (uint8_t attempt = 0; attempt < 2u && *idx < kv->page_dws; attempt++) {
+        if (kv_program(kv, page, (*idx)++, rec)) return 1;
+    }
+    return 0;
 }
 
 /* Стан сторінки: 0 = не авторитетна, 1 = повна валідна (SKV1+FINI). */
@@ -130,13 +163,6 @@ static uint16_t kv_scan_write_idx(const FlashKv *kv, uint8_t page)
 
 /* ── API ────────────────────────────────────────────────────────────── */
 
-static int kv_format_page(FlashKv *kv, uint8_t page, uint16_t seq)
-{
-    return kv->ops->erase_page(kv->io, page) &&
-           kv_program(kv, page, 0, kv_pack_hdr(KV_PAGE_MAGIC, seq)) &&
-           kv_program(kv, page, 1, kv_pack_hdr(KV_FINI_MAGIC, seq));
-}
-
 int FlashKv_Mount(FlashKv *kv, const FlashKvOps *ops, void *io, uint16_t page_dws)
 {
     if (!kv || !ops || page_dws <= KV_HDR_DWS) return 0;
@@ -145,34 +171,34 @@ int FlashKv_Mount(FlashKv *kv, const FlashKvOps *ops, void *io, uint16_t page_dw
     kv->page_dws = page_dws;
 
     uint16_t seq0 = 0, seq1 = 0;
-    int v0 = kv_page_valid(kv, 0, &seq0);
-    int v1 = kv_page_valid(kv, 1, &seq1);
-    /* I4. Спершу сторінка 1: запізнілий NMI від читання недобудови на сторінці 0 падає саме на неї. */
-    if (!v1) v1 = kv_page_valid(kv, 1, &seq1);
-    if (!v0) v0 = kv_page_valid(kv, 0, &seq0);
+    const int v0 = kv_page_valid(kv, 0, &seq0);
+    const int v1 = kv_page_valid(kv, 1, &seq1);
 
     if (v0 && v1) {
         /* Power-cut після FINI нової, до erase старої: вища seq виграє.
          * (u16-wrap тут не страшний: 10k endurance ≪ 65535 поколінь.) */
-        uint8_t newer = (uint8_t)((seq1 > seq0) ? 1 : 0);
-        (void)kv->ops->erase_page(kv->io, (uint8_t)(1u - newer));
-        kv->active = newer;
-        kv->seq = newer ? seq1 : seq0;
+        kv->active = (uint8_t)((seq1 > seq0) ? 1 : 0);
+        kv->seq = kv->active ? seq1 : seq0;
     } else if (v0 || v1) {
         kv->active = (uint8_t)(v1 ? 1 : 0);
         kv->seq = v1 ? seq1 : seq0;
-        /* Сусідка без FINI = обірваний compact → прибрати недобудову. */
+        /* Сусідка без FINI = обірваний compact → прибрати недобудову: прочитайся її FINI згодом, вища seq поховала
+         * б усе, записане відтоді. Чистої не чіпати: у Standby (FW.54) старт — кожне пробудження. */
         uint8_t other = (uint8_t)(1u - kv->active);
         if (kv_read(kv, other, 0) != KV_ERASED_DW) (void)kv->ops->erase_page(kv->io, other);
     } else {
-        /* Перше життя (або подвійна руїна): формат із нуля. */
-        if (!kv_format_page(kv, 0, 1u)) return 0;
-        if (!kv->ops->erase_page(kv->io, 1)) return 0;
-        kv->active = 0;
-        kv->seq = 1u;
+        /* Перше життя (або подвійна руїна): формат сторінки 0 — те саме ущільнення, лише порожнього, — з його
+         * повторами: одна відмова не сміє лишити вузол без журналу до скиду. */
+        kv->active = 1;
+        kv->seq = 0;
+        kv->write_idx = KV_HDR_DWS;
+        return FlashKv_Compact(kv);
     }
 
     kv->write_idx = kv_scan_write_idx(kv, kv->active);
+    /* Обрив застав дві валідні — може, і посеред самого FINI, а тоді він читається через раз. Доки читається,
+     * перенести журнал на стару сторінку: ущільнення стирає спершу її, тоді сумнівну. */
+    if (v0 && v1) (void)FlashKv_Compact(kv);
     return 1;
 }
 
@@ -196,14 +222,7 @@ int FlashKv_Put32(FlashKv *kv, uint8_t key, uint32_t val)
 {
     if (!kv) return 0;
     if (key < FLASH_KV_KEY_MIN || key > FLASH_KV_KEY_MAX) return 0;
-    /* Курсор рухається й на відмові (як logj_put журналу): dw міг лишитись недописаним, а вдруге на WL
-     * його не програмують — PROGERR, і кожен наступний запис падав би в те саме місце до скиду. Одна
-     * повторна спроба — у наступному слоті; повна сторінка — 0, спершу Compact. */
-    const uint64_t rec = kv_pack_rec(key, val);
-    for (uint8_t attempt = 0; attempt < 2u && kv->write_idx < kv->page_dws; attempt++) {
-        if (kv_program(kv, kv->active, kv->write_idx++, rec)) return 1;
-    }
-    return 0;
+    return kv_append(kv, kv->active, &kv->write_idx, key, val);   /* повна сторінка — 0, спершу Compact */
 }
 
 uint16_t FlashKv_FreeSlots(const FlashKv *kv)
@@ -237,7 +256,7 @@ static int kv_build_page(const FlashKv *kv, uint8_t dst, uint16_t new_seq, uint1
         if (!kv_unpack_rec(kv_read(kv, kv->active, (uint16_t)(i - 1u)), &k, &v)) continue;
         if (seen[k >> 3] & (uint8_t)(1u << (k & 7u))) continue;
         seen[k >> 3] |= (uint8_t)(1u << (k & 7u));
-        if (!kv_program(kv, dst, (*dst_idx)++, kv_pack_rec(k, v))) return 0;
+        if (!kv_append(kv, dst, dst_idx, k, v)) return 0;
     }
     /* I2: FINI останнім — лише тепер нова сторінка авторитетна. */
     return kv_program(kv, dst, 1, kv_pack_hdr(KV_FINI_MAGIC, new_seq));
@@ -250,9 +269,10 @@ int FlashKv_Compact(FlashKv *kv)
     const uint16_t new_seq = (uint16_t)(kv->seq + 1u);
     uint16_t       dst_idx = KV_HDR_DWS;
 
-    /* Дві спроби: відмова посеред побудови лишає на dst недописане, і без стирання туди вже не написати. */
-    for (uint8_t attempt = 0; attempt < 2u; attempt++) {
-        if (!kv_page_blank(kv, dst)) (void)kv->ops->erase_page(kv->io, dst);
+    /* Перша спроба — без стирання: ціль зазвичай уже чиста. Далі — завжди зі стиранням: недописане вдруге не
+     * програмують, а dw, який лише читається стертим (слід обірваного стирання), рятує тільки воно. */
+    for (uint8_t attempt = 0; attempt < 3u; attempt++) {
+        if (attempt) (void)kv->ops->erase_page(kv->io, dst);
         if (!kv_page_blank(kv, dst) || !kv_build_page(kv, dst, new_seq, &dst_idx)) continue;
         /* I3: RAM — на нову сторінку ДО стирання старої: інакше, відмов воно, записи йшли б туди, куди Mount
          * уже не дивиться. */
@@ -262,6 +282,5 @@ int FlashKv_Compact(FlashKv *kv)
         (void)kv->ops->erase_page(kv->io, old);
         return 1;
     }
-    (void)kv->ops->erase_page(kv->io, dst);   /* недобудова з FINI, що ліг попри «відмову», стала б головою на старті */
     return 0;
 }

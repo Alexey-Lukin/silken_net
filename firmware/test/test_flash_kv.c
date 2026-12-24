@@ -3,9 +3,9 @@
  * test_flash_kv.c — [ARCH.28/FW.54] host-тести журнального Flash-KV.
  *
  * RAM-мок двох 2КБ-сторінок + fault-injection (program/erase «помирає»
- * після N операцій = power-cut). Доводить інваріанти I1-I3 (flash_kv.c):
- * елемент в одному dw (порваний відкидається), FINI-останнім, стара сторінка
- * живе до FINI нової.
+ * після N операцій = power-cut): сценарії з іменами на інваріанти I1–I4
+ * (flash_kv.c) і споживачі журналу. Повний перебір бід —
+ * test_flash_kv_model.c, та сама ціль.
  *
  * Build: make -C firmware/test flash_kv
  */
@@ -52,7 +52,7 @@ typedef struct {
     int      program_count;
     int      die_after_programs; /* -1 = ніколи; інакше відмова після N */
     int      ghost, liar;        /* dw на сторінці 0: читається стертим, а запису не бере · приймає, та пише інше; -1 = немає */
-    int      blind;              /* стільки перших читань заголовків віддають 0 (запізнілий NMI) */
+    int      blind;              /* біт сторінки: наступне читання її заголовка віддасть 0 (запізнілий NMI) */
     int      erase_dead;         /* 1 = стирання відмовляє */
 } MockFlash;
 
@@ -70,7 +70,8 @@ static uint64_t mock_read(void *io, uint32_t byte_off)
 {
     MockFlash *f = (MockFlash *)io;
     uint32_t dw = byte_off / 8u;
-    if (dw % MOCK_PAGE_DWS == 0u && f->blind > 0) { f->blind--; return 0; }
+    int bit = 1 << (dw / MOCK_PAGE_DWS);
+    if (dw % MOCK_PAGE_DWS == 0u && (f->blind & bit)) { f->blind &= ~bit; return 0; }
     return f->mem[dw / MOCK_PAGE_DWS][dw % MOCK_PAGE_DWS];
 }
 
@@ -81,7 +82,7 @@ static int mock_program(void *io, uint32_t byte_off, uint64_t v)
     if (f->die_after_programs > 0) f->die_after_programs--;
     uint32_t dw = byte_off / 8u;
     if (f->mem[dw / MOCK_PAGE_DWS][dw % MOCK_PAGE_DWS] != 0xFFFFFFFFFFFFFFFFull) return 0; /* PROGERR: удруге не пишуть */
-    if ((int)dw == f->ghost) return 0;                        /* ES0506 Rev 5 §2.2.2 */
+    if ((int)dw == f->ghost) return 0;                        /* лише читається стертим — flash_kv.c, I1 */
     if ((int)dw == f->liar) { f->liar = -1; v &= ~1ull << 40; }
     f->mem[dw / MOCK_PAGE_DWS][dw % MOCK_PAGE_DWS] = v;
     f->program_count++;
@@ -221,7 +222,7 @@ TEST(test_compact_erases_old_generation) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * 3. POWER-CUT (інваріанти I1-I3)
+ * 3. POWER-CUT (інваріанти I1–I4)
  * ════════════════════════════════════════════════════════════════════ */
 TEST(test_powercut_midcopy_old_page_authoritative) {
     fresh_mount();
@@ -253,15 +254,17 @@ TEST(test_powercut_after_fini_before_erase) {
     uint64_t snapshot[2][MOCK_PAGE_DWS];
     memcpy(snapshot, flash.mem, sizeof snapshot);
     ASSERT_TRUE(FlashKv_Compact(&kv));
+    ASSERT_TRUE(FlashKv_Put32(&kv, 0x33, 334u)); /* новіше — лише на свіжій */
     /* повертаємо стару сторінку з могили — наче erase не відбувся */
     memcpy(flash.mem[0], snapshot[0], sizeof flash.mem[0]);
+    const int e0 = flash.erase_count[0];
 
     FlashKv kv2;
     ASSERT_TRUE(FlashKv_Mount(&kv2, &mock_ops, &flash, MOCK_PAGE_DWS));
     uint32_t v = 0;
     ASSERT_TRUE(FlashKv_Get32(&kv2, 0x33, &v)); /* вища seq виграла */
-    ASSERT_EQ(v, 333u);
-    ASSERT_TRUE(flash.erase_count[0] >= 1);     /* нижчу прибрано */
+    ASSERT_EQ(v, 334u);
+    ASSERT_EQ(flash.erase_count[0], e0 + 1);     /* нижчу прибрано */
 }
 
 TEST(test_torn_record_skipped_scan_continues) {
@@ -346,7 +349,7 @@ TEST(test_one_blind_header_read_costs_nothing) {
     FlashKv kv2;
     fresh_mount();
     ASSERT_TRUE(FlashKv_Put32(&kv, 0x14, 7u));
-    flash.blind = 2;                            /* обидва заголовки раз прочитались нулем */
+    flash.blind = 3;                            /* обидва заголовки раз прочитались нулем */
     ASSERT_TRUE(FlashKv_Mount(&kv2, &mock_ops, &flash, MOCK_PAGE_DWS));
     ASSERT_TRUE(FlashKv_Get32(&kv2, 0x14, &v));
     ASSERT_EQ(v, 7u);
@@ -354,7 +357,7 @@ TEST(test_one_blind_header_read_costs_nothing) {
     flash.erase_dead = 1;                       /* дві валідні сторінки: нова голова, стара не стерлась */
     ASSERT_TRUE(FlashKv_Compact(&kv2));
     ASSERT_TRUE(FlashKv_Put32(&kv2, 0x14, 8u));
-    flash.blind = 2;
+    flash.blind = 3;
     ASSERT_TRUE(FlashKv_Mount(&kv, &mock_ops, &flash, MOCK_PAGE_DWS));
     ASSERT_TRUE(FlashKv_Get32(&kv, 0x14, &v));
     ASSERT_EQ(v, 8u);
@@ -374,14 +377,15 @@ TEST(test_dead_erase_after_compact_loses_no_later_record) {
     ASSERT_EQ(v, 2u);
 }
 
-/* Ущільнення, що відмовило посередині, пробує ще раз на стертій сторінці; не вдалось двічі — стара ціла. */
-TEST(test_compact_retries_on_a_bad_slot) {
+/* Заголовок ліг хибно, а оминути його наступним слотом, як запис, не можна: ущільнення стирає сторінку й пробує ще.
+ * Не вдалось тричі — стара ціла. */
+TEST(test_compact_retries_on_a_bad_header) {
     uint32_t v = 0;
     fresh_mount();
     ASSERT_TRUE(FlashKv_Put32(&kv, 0x11, 1u));
     ASSERT_TRUE(FlashKv_Compact(&kv));          /* голова — сторінка 1, далі будуємо на сторінці 0 */
     ASSERT_TRUE(FlashKv_Put32(&kv, 0x11, 2u));
-    flash.liar = 2;                             /* перша спроба: запис ліг хибно */
+    flash.liar = 0;                             /* перша спроба: SKV1 сторінки 0 ліг хибно */
     ASSERT_TRUE(FlashKv_Compact(&kv));
     ASSERT_EQ(kv.active, 0);
     ASSERT_TRUE(FlashKv_Get32(&kv, 0x11, &v));
@@ -442,6 +446,20 @@ TEST(test_wear_one_erase_per_compact_per_page) {
     for (int i = 0; i < 10; i++) ASSERT_TRUE(FlashKv_Compact(&kv));
     /* 10 компактів = по 10 erase на кожну сторінку сумарно (ping-pong) */
     ASSERT_EQ((flash.erase_count[0] - e0) + (flash.erase_count[1] - e1), 10);
+}
+
+/* Справний старт не стирає й не пише, котра сторінка не була б головою: у Standby (FW.54) старт — кожне пробудження. */
+TEST(test_wear_a_healthy_boot_costs_nothing) {
+    fresh_mount();
+    ASSERT_TRUE(FlashKv_Put32(&kv, 0x55, 5u));
+    for (int head = 0; head < 2; head++) {
+        const MockFlash before = flash;
+        FlashKv kv2;
+        ASSERT_TRUE(FlashKv_Mount(&kv2, &mock_ops, &flash, MOCK_PAGE_DWS));
+        ASSERT_EQ(kv2.active, head);
+        ASSERT_EQ(memcmp(&before, &flash, sizeof flash), 0);
+        ASSERT_TRUE(FlashKv_Compact(&kv));
+    }
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -962,7 +980,7 @@ int main(void)
     RUN(test_compact_collapses_duplicates);
     RUN(test_compact_erases_old_generation);
 
-    printf("\n— Power-cut (I1-I3) —\n");
+    printf("\n— Power-cut (I1–I4) —\n");
     RUN(test_powercut_midcopy_old_page_authoritative);
     RUN(test_powercut_after_fini_before_erase);
     RUN(test_torn_record_skipped_scan_continues);
@@ -972,12 +990,13 @@ int main(void)
     RUN(test_put_checks_what_it_wrote_and_tries_the_next_slot);
     RUN(test_one_blind_header_read_costs_nothing);
     RUN(test_dead_erase_after_compact_loses_no_later_record);
-    RUN(test_compact_retries_on_a_bad_slot);
+    RUN(test_compact_retries_on_a_bad_header);
     RUN(test_unreadable_record_skipped_cursor_moves_past);
     RUN(test_unreadable_compact_fini_page_not_authoritative);
 
     printf("\n— Wear —\n");
     RUN(test_wear_one_erase_per_compact_per_page);
+    RUN(test_wear_a_healthy_boot_costs_nothing);
 
     printf("\n— [FW.2 TRL-7] FC high-water поверх KV (0x14) —\n");
     RUN(test_fw2_load_empty_kv_no_floor);

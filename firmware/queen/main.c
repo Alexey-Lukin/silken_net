@@ -1008,9 +1008,9 @@ int main(void)
 #endif
 
 #if ARCH34_HELIUM_ENABLED
-  // [ARCH.34] KV під DevNonce ДО першого SOS-епізоду. Невдача (обидві
-  // сторінки биті) → adapter без NVM: номер повторюється щоепізоду, і без
-  // ребуту теж, тож після першого join мережа відхилятиме решту.
+  // [ARCH.34] KV під DevNonce ДО першого SOS-епізоду. Невдача (журналу немає, а
+  // свіжий не ліг і з третьої спроби) → adapter без NVM: номер повторюється
+  // щоепізоду, і без ребуту теж, тож після першого join мережа відхилятиме решту.
   if (FlashKv_Mount(&queen_kv, &queen_kv_ops, NULL, FLASH_KV_PAGE_DWS)) {
       Helium_Mac_Bind_Nvm(&queen_kv);
   }

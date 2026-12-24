@@ -50,7 +50,7 @@ static int chip_program(void *io, uint32_t off, uint64_t v)
     Chip *c = io;
     uint64_t *d = &c->dw[off / 8u];
     if (dead) return 0;
-    if (*d != UINT64_MAX || c->ghost[off / 8u]) return 0;   /* PROGERR: удруге не пишуть; ES0506 Rev 5 §2.2.2 */
+    if (*d != UINT64_MAX || c->ghost[off / 8u]) return 0;   /* PROGERR: удруге не пишуть; ghost — flash_kv.c, I1 */
     if (!dies()) { *d = v; return 1; }
     switch (rnd() % 4u) {
     case 0:  c->ghost[off / 8u] = rnd() & 1u; break;   /* читається стертим, і чи візьме запис — невідомо */
