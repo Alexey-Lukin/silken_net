@@ -43,7 +43,7 @@ en:
       content_changed: The record changed after you opened it — no signature was placed. Review the new content and attest again.
       hardware_pulse_missing: 'No pulse to confirm this yet: only one received after the work and after the last change of this record counts, so wait for the unit to report in again. For a tree it counts no earlier than %{minutes} min after both: until then the Queen may still deliver a frame sent before the work.'
       hardware_verified: Hardware state verified. STM32 pulse acknowledged.
-      idempotency_required: Idempotency-Key header is required for JSON maintenance-record submissions.
+      idempotency_required: Idempotency-Key header is required to submit maintenance records through the API.
       invalid_date: 'Invalid ISO8601 date: %{value}.'
       photo_attested_locked: This record is attested, so its photos are part of the signed testimony and cannot be deleted. Correct a mistake with a new record.
       photo_deleted: Photo removed from the Evidence Matrix.

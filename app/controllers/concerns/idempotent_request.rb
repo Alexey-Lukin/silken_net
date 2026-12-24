@@ -33,7 +33,7 @@ module IdempotentRequest
     @idempotency_key = request.headers["Idempotency-Key"]
     @idempotency_scope = scope
 
-    if request.format.json? && @idempotency_key.blank?
+    if @idempotency_key.blank? && !browser_form?
       render json: { error: error }, status: :bad_request
       return true
     end
@@ -57,6 +57,12 @@ module IdempotentRequest
     request.env["rack.response_finished"] << lambda { |_env, _status, _headers, _error|
       Rails.cache.write(key, body, expires_in: IDEMPOTENCY_TTL)
     }
+  end
+
+  # Форма дашборда заголовка слати не може; решта клієнтів — може, отже мусить. Впізнається вона, а не
+  # вони: `Accept` curl, fetch і axios не звужують, тож «просить JSON» пропускало JSON-тіло й multipart.
+  def browser_form?
+    request.format.html? && request.content_mime_type != :json
   end
 
   def idempotency_cache_key

@@ -287,10 +287,25 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
         expect(response.parsed_body["error"]).to include("Idempotency-Key")
       end
 
+      # Впізнавати клієнта за самим `Accept` замало: `*/*` — дефолт curl і fetch, а фото їдуть multipart-ом.
+      { "JSON under */*" => [ :json, "*/*" ],
+        "JSON under axios defaults" => [ :json, "application/json, text/plain, */*" ],
+        "a multipart form with a photo under */*" => [ :multipart, "*/*" ] }.each do |name, (body, accept)|
+        it "demands it from a client that sends #{name}" do
+          photo = Rack::Test::UploadedFile.new(StringIO.new("field photo"), "image/jpeg", original_filename: "field.jpg")
+          sent = headers.merge("Accept" => accept)
+          params = valid_params.deep_merge(maintenance_record: { photos: [ photo ] })
+          params, sent = valid_params.to_json, sent.merge("Content-Type" => "application/json") if body == :json
+
+          expect { post "/maintenance_records", params: params, headers: sent }.not_to change(MaintenanceRecord, :count)
+          expect(response).to have_http_status(:bad_request)
+        end
+      end
+
       # 🔴 Ліхтар периметра: гард НАВМИСНО не накриває браузерний контур — форма
-      # дашборда заголовка не шле й слати не може. Без цього прикладу звуження
-      # гарда до `request.format.json?` було б недоведеним, і наступний прохід
-      # «уніфікував» би його на всі формати, зламавши живу сторінку.
+      # дашборда заголовка не шле й слати не може. Без цього прикладу виняток для
+      # неї був би недоведеним, і наступний прохід «уніфікував» би гард на всі
+      # формати, зламавши живу сторінку.
       it "does NOT demand the key on the browser (HTML) contour" do
         expect {
           post "/maintenance_records", params: valid_params,

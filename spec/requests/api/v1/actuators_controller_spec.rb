@@ -356,6 +356,20 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
         expect(response.parsed_body["error"]).to include("Idempotency-Key")
       end
 
+      # Клієнта впізнавали за `Accept`, а curl, fetch і axios його не звужують: наказ у JSON без ключа
+      # виконувався, і повтор після його завершення рушив би залізо вдруге.
+      [ "*/*", "application/json, text/plain, */*" ].each do |accept|
+        it "demands the key from a client that sends JSON under Accept «#{accept}»" do
+          expect {
+            post "/actuators/#{own_actuator.id}/execute",
+                 params: { action_payload: "OPEN_VALVE", duration_seconds: 30 }.to_json,
+                 headers: headers.merge("Content-Type" => "application/json", "Accept" => accept)
+          }.not_to change(ActuatorCommand, :count)
+
+          expect(response).to have_http_status(:bad_request)
+        end
+      end
+
       it "returns cached response on duplicate request with same Idempotency-Key" do
         idempotency_key = SecureRandom.uuid
 
