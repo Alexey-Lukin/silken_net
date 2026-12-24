@@ -35,7 +35,7 @@ require_relative "../support/repo_root"
 # (cross-tree step) + `00_06 §3`. ⛔ Do not "tidy" it into the quality-spec block of the `test`
 # job: that move looks like consolidation and silently re-creates the blindness.
 #
-# 🔒 DECLARED CEILINGS — read both before trusting a green.
+# 🔒 DECLARED CEILINGS of the RuboCop half — read both before trusting a green.
 # (A) This judges COVERAGE of the rubocop target set, never the converse. A filter entry
 #     matching files rubocop ignores (`db/**`, `spec/**` fixtures) is not flagged, and that is
 #     deliberate: those entries exist for the `test` job, not for `lint`, and demanding a
@@ -56,13 +56,11 @@ RSpec.describe "the ci.yml `ruby` filter covers every RuboCop target [OPS.28]" d
     File.fnmatch?(pattern, path, File::FNM_PATHNAME | File::FNM_EXTGLOB)
   end
 
-  let(:filter_patterns) do
+  let(:filters) do
     workflow = YAML.safe_load(File.read(REPO_ROOT.join(".github/workflows/ci.yml")), aliases: true)
-    filters  = workflow.dig("jobs", "changes", "steps")
-                       .filter_map { |step| step.dig("with", "filters") }
-                       .first
-    YAML.safe_load(filters).fetch("ruby")
+    YAML.safe_load(workflow.dig("jobs", "changes", "steps").filter_map { |step| step.dig("with", "filters") }.first)
   end
+  let(:filter_patterns) { filters.fetch("ruby") }
 
   let(:rubocop_targets) do
     out, status = Open3.capture2("bin/rubocop", "--list-target-files", chdir: REPO_ROOT.to_s)
@@ -90,6 +88,64 @@ RSpec.describe "the ci.yml `ruby` filter covers every RuboCop target [OPS.28]" d
       # свідома зміна популяції; підлога лишається нижче живого ліку, як і була.
       expect(rubocop_targets.size).to be > 890
       expect(rubocop_targets).to include("config.ru")
+    end
+  end
+
+  # Друга половина того самого класу: джоба `test` — це ще й спеки, що звіряють бекенд із файлами інших
+  # дерев (прошивка, terraform, доки). Не будить файл `test` — діф, що міняє лише його, проходить повз
+  # свого єдиного сторожа, і `CI passed` зелений. Спеки смуги Docs не судяться: там власний, ширший фільтр.
+  #
+  # 🔒 Стеля: шлях видно лише тоді, коли його записано в спеці одним літералом. Те, що спека читає через
+  # `scripts/` чи `lib/`, невидиме, тож такі входи додають у фільтр руками.
+  describe "files read by specs that run only in the `test` job" do
+    # Ці спеки лише називають шляхи рядками — класифікують їх чи кладуть у тимчасове дерево.
+    let(:mention_only) do
+      %w[spec/lib/spdx_headers_spec.rb spec/lib/sbom_submodules_spec.rb spec/lib/offering_lexicon_check_spec.rb
+         spec/lib/wiki_link_normalizer_spec.rb]
+    end
+    let(:tracked) { Open3.capture2("git", "ls-files", "-z", chdir: REPO_ROOT.to_s).first.split("\0") }
+    let(:docs_lane) do
+      YAML.safe_load(File.read(REPO_ROOT.join(".github/workflows/docs.yml")), aliases: true)
+          .dig("jobs", "docs_check", "steps").filter_map { |step| step["run"] }.join("\n").scan(%r{spec/\S+_spec\.rb})
+    end
+    let(:test_only) do
+      (tracked.grep(%r{\Aspec/.+_spec\.rb\z}) - docs_lane - mention_only).to_h do |path|
+        [ path, File.readlines(REPO_ROOT.join(path)).reject { |line| line.lstrip.start_with?("#") }.join ]
+      end
+    end
+    let(:asleep) do
+      waking = filter_patterns + filters.fetch("ci")
+      tracked.reject { |path| waking.any? { |pattern| self.class.matches?(pattern, path) } }
+    end
+
+    def literals(code) = code.scan(/"([^"\n]+)"|'([^'\n]+)'/).flatten.compact + code.scan(/%w\[([^\]]*)\]/).flatten.flat_map(&:split)
+
+    it "leaves none of them outside the filter that starts the job" do
+      missed = test_only.filter_map do |spec, code|
+        globs, names = literals(code).uniq.partition { |text| text.include?("*") && text.include?("/") }
+        hit = (names & asleep) + asleep.select { |path| globs.any? { |glob| self.class.matches?(glob, path) } }
+        "#{spec} ← #{hit.uniq.join(', ')}" if hit.any?
+      end
+      expect(missed).to be_empty,
+                        "a diff touching only these files does not start `test`, so the spec that reads them stays " \
+                        "silent — add the exact path to the `ruby` filter in ci.yml:\n#{missed.join("\n")}"
+    end
+
+    it "sees every such path: no spec assembles one from parts" do
+      assembled = test_only.flat_map do |spec, code|
+        code.scan(/(?:Rails\.root|REPO_ROOT)\.join\(\s*"([^"]+)"\s*,/).flatten
+            .select { |dir| asleep.any? { |path| path.start_with?("#{dir}/") } }.map { |dir| "#{spec} ← #{dir}/…" }
+      end
+      expect(assembled).to be_empty, "write the whole path in one literal, or the example above cannot see it: #{assembled.inspect}"
+    end
+
+    it "judges a live population" do
+      aggregate_failures do
+        expect(docs_lane.size).to be > 10
+        expect(test_only.size).to be > 300
+        expect(tracked).to include(*mention_only)
+        expect(asleep).to include("docs/00_07_Action_Plan_Tracker.md").and include("firmware/common/lorenz_seed.h")
+      end
     end
   end
 

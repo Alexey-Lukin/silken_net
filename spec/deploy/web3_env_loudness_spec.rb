@@ -107,8 +107,8 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
   it "calls no secret lazy that the guard refuses when it arrives empty" do
     guard   = Security::Web3NetworkGuard
     booting = { "ETHEREUM_ANCHOR_CONTRACT" => "0x#{'ab' * 20}" }
-    lazy = %w[deploy.yml deploy-production.yml].to_h do |workflow|
-      [ workflow, Rails.root.join(".github/workflows", workflow).read[/^\s*RUNTIME="([^"]+)"/, 1].to_s.split ]
+    lazy = %w[.github/workflows/deploy.yml .github/workflows/deploy-production.yml].to_h do |workflow|
+      [ File.basename(workflow), Rails.root.join(workflow).read[/^\s*RUNTIME="([^"]+)"/, 1].to_s.split ]
     end
 
     aggregate_failures do

@@ -26,7 +26,8 @@ jobs:
   changes:
     # Per-area change detection so the heavy jobs below run ONLY when relevant:
     # a Ruby-only change skips the 25-min firmware ARM build; a firmware-only
-    # change skips the 15-min RSpec suite. A change to ci.yml itself or to the
+    # change skips the 15-min RSpec suite unless a parity spec reads that file.
+    # A change to ci.yml itself or to the
     # shared composite action flips `ci` true → the whole matrix self-validates
     # (same self-test posture as solidity_audit re-running on its own edits).
     runs-on: ubuntu-latest
@@ -146,6 +147,33 @@ jobs:
               # чіпали ці файли, цю смугу й так запускали.
               - '.github/workflows/deploy.yml'
               - '.github/workflows/deploy-production.yml'
+              # Файли інших дерев, які звіряють спеки, що біжать лише в `test`: діф, який чіпає тільки такий
+              # файл, інакше минав би свого єдиного сторожа. Точні шляхи, не теки, — щоб решта firmware-C і
+              # проза доків сюїти не тягли. Носій — `ruby_filter_perimeter_spec`; `.gitmodules`, conda-lock й
+              # environment читаються через `scripts/`, їх він не бачить.
+              # ⛔ Без `docs/00_07`: він міняється майже щокоміту, а живий трекер судить `tracker:check` у docs.yml.
+              - '.github/workflows/mirror-ghcr.yml'
+              - '.githooks/pre-push'
+              - '.gitmodules'
+              - 'public/**'
+              - 'terraform/posture.auto.tfvars'
+              - 'terraform/variables.tf'
+              - 'docs/04_01_Data_Models_and_Entities.md'
+              - 'docs/04_02_Business_Logic_and_Services.md'
+              - 'docs/04_03_REST_API_v1_Reference.md'
+              - 'firmware/common/adc_convert.h'
+              - 'firmware/common/ccm_bytecode.h'
+              - 'firmware/common/ema_filter.h'
+              - 'firmware/common/lora_ccm.h'
+              - 'firmware/common/ota_rerequest_wire.h'
+              - 'firmware/common/reset_cause.h'
+              - 'firmware/queen/main.c'
+              - 'firmware/queen/sim7070_coap.h'
+              - 'firmware/soldier/main.c'
+              - 'firmware/test/test_ccm.c'
+              - 'firmware/test/test_soldier_logic.c'
+              - 'tools/in_silico/conda-lock.yml'
+              - 'tools/in_silico/environment.yml'
               - 'Gemfile'
               - 'Gemfile.lock'
               - '.ruby-version'
