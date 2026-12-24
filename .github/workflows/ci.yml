@@ -412,22 +412,27 @@ jobs:
         # векторами ST, `control` псує образ і вимагає червоного. Межі — README поруч, docs/03_01 §12.8.
         run: python3 tools/firmware/virtual_board/run.py --build firmware/build
 
-      - name: '[SEC.21] Stack-canary flag gate — -fstack-protector-strong у ARM build-config'
+      - name: '[SEC.21] Stack-canary flag gate — -fstack-protector-strong у команді кожного нашого .c'
         # Прапор мусить бути реально переданий крос-компілятору (attacker-reachable
-        # LoRa-RX / AT-парсери інструментуються canary-prologue). Перевіряємо
-        # build-config (Ninja/CMakeCache), а не canary-символ у .o: -strong
-        # інструментує лише функції з addressable-locals, тож nm-на-.o дає
-        # false-fail; видалення прапора з toolchain-файлу → нема в build-config →
-        # gate падає (guard-lens тримається).
+        # LoRa-RX / AT-парсери інструментуються canary-prologue). Судимо команди
+        # компіляції наших файлів, а не згадку прапора десь у теці збірки: рядок C++
+        # несе його завжди (мову вмикає CMSIS-DSP), хоч C++-файлів у прошивці немає.
+        # І не canary-символ у .o: -strong інструментує лише функції з
+        # addressable-locals, тож nm-на-.o дає false-fail.
         # ⛔ І НЕ будувати тут «size-delta gate» (мовляв, канарка мусить додати
         # байтів): такого гейта ніколи не існувало — CMake-таргет `size` лише
         # ДРУКУЄ розміри, порогу не має й нічим не червоніє. Альтернативу
         # виміряно й відкинуто; вона повертається тим, що звучить строгіше за
-        # grep по build-config.
+        # звірку прапора.
         run: |
-          grep -rq 'fstack-protector-strong' firmware/build \
-            || { echo "❌ SEC.21: -fstack-protector-strong не в ARM build-config"; exit 1; }
-          echo "✅ SEC.21: canary-прапор активний у ARM-компіляції"
+          ruby -rjson -e '
+            own  = JSON.parse(File.read("firmware/build/compile_commands.json"))
+                       .select { |unit| unit["file"] =~ %r{/firmware/(common|soldier|queen|hal_glue)/.*\.c\z} }
+            bare = own.reject { |unit| (unit["command"].split & %w[-fstack-protector-strong -fno-stack-protector]) == %w[-fstack-protector-strong] }
+            abort "❌ SEC.21: у командах збірки немає жодного нашого .c — гейт судив би порожнечу" if own.empty?
+            abort "❌ SEC.21: без канарки компілюються: #{bare.map { |unit| unit["file"] }.uniq.join(", ")}" if bare.any?
+            puts "✅ SEC.21: canary-прапор у команді кожного нашого .c (#{own.size})"
+          '
 
       - name: '[SEC.21] Fielded-canary gate — власні __stack_chk_fail/__stack_chk_guard в обох TU'
         # Обидва main.c мусять нести власний handler (reset+слід) і guard-сів

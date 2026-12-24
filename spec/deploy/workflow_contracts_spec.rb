@@ -2,6 +2,8 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "fileutils"
+require "json"
 require "open3"
 require "tmpdir"
 require "yaml"
@@ -12,16 +14,19 @@ require_relative "../support/repo_root"
 RSpec.describe "workflow step contracts" do # rubocop:disable RSpec/DescribeClass
   def workflow(name) = YAML.safe_load(File.read(REPO_ROOT.join(".github/workflows/#{name}")), aliases: true)
 
-  # GitHub виконує `run:` як `bash -e`. Повертає [чи пройшов, що крок записав у вихід і надрукував].
-  def run_step(script, bins: {})
-    Dir.mktmpdir do |dir|
-      bins.each do |name, body|
-        File.write(File.join(dir, name), "#!/usr/bin/env bash\n#{body}\n")
-        File.chmod(0o755, File.join(dir, name))
+  # GitHub виконує `run:` як `bash -e` у робочій теці. Повертає [чи пройшов, що крок записав у вихід і надрукував].
+  def run_step(script, bins: {}, files: {}, env: {})
+    Dir.mktmpdir do |root|
+      work = File.join(root, "work")
+      bins.to_h { |name, body| [ "bin/#{name}", "#!/usr/bin/env bash\n#{body}\n" ] }
+          .merge(files.transform_keys { |path| "work/#{path}" }, "out" => "").each do |path, body|
+        FileUtils.mkdir_p(File.join(root, File.dirname(path)))
+        File.write(File.join(root, path), body, perm: 0o755)
       end
-      out = File.join(dir, "out")
-      File.write(out, "")
-      said, status = Open3.capture2e({ "PATH" => "#{dir}:#{ENV.fetch('PATH')}", "GITHUB_OUTPUT" => out }, "bash", "-e", "-c", script)
+      FileUtils.mkdir_p(work)
+      out = File.join(root, "out")
+      env = { "PATH" => "#{root}/bin:#{ENV.fetch('PATH')}", "GITHUB_OUTPUT" => out, **env }
+      said, status = Open3.capture2e(env, "bash", "-e", "-c", script, chdir: work)
       [ status.success?, File.read(out) + said ]
     end
   end
@@ -85,10 +90,34 @@ RSpec.describe "workflow step contracts" do # rubocop:disable RSpec/DescribeClas
           "release upload") [ "$3" = v9.9.9 ] && [ -f "$4" ] && echo "attached $4" ;;
         esac
       SH
-      script = attach["steps"].filter_map { |step| step["run"] }.join("\n")
-      passed, said = run_step("cd \"$(mktemp -d)\"; GITHUB_RUN_ID=42 GITHUB_REF_NAME=v9.9.9\n#{script}", bins: { "gh" => gh })
+      passed, said = run_step(attach["steps"].filter_map { |step| step["run"] }.join("\n"),
+                              bins: { "gh" => gh }, env: { "GITHUB_RUN_ID" => "42", "GITHUB_REF_NAME" => "v9.9.9" })
       expect(passed).to be(true), said
       expect(said).to include("attached sbom/silken_net.cdx.json")
+    end
+  end
+
+  describe "CI · Code — гейт канарки стека [SEC.21]" do
+    let(:gate) do
+      workflow("ci.yml").dig("jobs", "firmware_arm_build", "steps").find { |step| step["name"].to_s.include?("Stack-canary flag gate") }.fetch("run")
+    end
+
+    # Прапор у рядку C++ стоїть завжди: мову вмикає CMSIS-DSP, хоч C++-файлів у прошивці немає.
+    def build(flags, file: "/w/firmware/hal_glue/soldier_hal_check.c")
+      { "firmware/build/CMakeCache.txt" => "CMAKE_CXX_FLAGS:STRING=-fstack-protector-strong\n",
+        "firmware/build/compile_commands.json" => JSON.dump([ { file:, command: "arm-none-eabi-gcc #{flags} -c #{file}" } ]) }
+    end
+
+    it "judges the commands that compile our own C, not any mention of the flag" do
+      verdicts = {
+        "прапор у команді"         => build("-O2 -fstack-protector-strong"),
+        "лише в рядку C++"         => build("-O2"),
+        "скасовано тією ж командою" => build("-fstack-protector-strong -fno-stack-protector"),
+        "жодного нашого файлу"     => build("-fstack-protector-strong", file: "/w/firmware/extern/mruby/src/vm.c")
+      }.transform_values { |files| run_step(gate, files:).first }
+
+      expect(verdicts).to eq("прапор у команді" => true, "лише в рядку C++" => false,
+                             "скасовано тією ж командою" => false, "жодного нашого файлу" => false)
     end
   end
 
