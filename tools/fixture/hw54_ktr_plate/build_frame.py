@@ -89,9 +89,10 @@ def faults(parts: list) -> list:
         wide, middle = b.notch(p[0], STRAP_X, 0.0, 1)
         if abs(wide - GROOVE) > 0.05 or abs(middle) > 0.05:
             bad.append("рама: паз під стрижень не той завширшки чи не на осі")
+    bad += b.skewed(mine, {"рама": b.area([(x, y, 0) for x, y in OUTLINE]) - math.pi * GROOVE**2 / 8, "накладка": STRAP[0] * STRAP[1]})      # мінус півколо паза
     if any(not b.passes(s, STRAP[1] / 2 + side * STRAP_Y, STRAP[0] / 2, 4.0) for s in mine["накладка"] for side in (-1, 1)):
         bad.append("накладка: гвинт М4 не проходить")
-    return bad + [f"{name}: проріз вужчий за товщину листа" for name, part in parts if min(b.least(part), GROOVE if name == "рама" else T) < T - 0.05]
+    return list(dict.fromkeys(bad + [f"{name}: проріз вужчий за товщину листа" for name, part in parts if min(b.least(part), GROOVE if name == "рама" else T) < T - 0.05]))
 
 
 def place(u: dict) -> dict:
@@ -207,7 +208,7 @@ def check() -> int:
     bad = [(u, j) for u in [NOMINAL, *every] if (j := judge(u, cuts))]
     ok(f"та сама рама складається на всіх {len(every)} кутах діапазонів", not bad, f"{len(bad)} не склалось, перший: {bad[0]}" if bad else "")
     wrong = faults(parts)
-    ok("аркуш: " + ", ".join(f"{k} × {n}" for k, n in KIT.items()) + f" — габарит, паз під стрижень, М4 крізь кожну накладку, проріз не вужчий за {T:.0f} мм", not wrong, "; ".join(wrong))
+    ok("аркуш: " + ", ".join(f"{k} × {n}" for k, n in KIT.items()) + f" — габарит, площа, паз під стрижень, М4 крізь кожну накладку, проріз не вужчий за {T:.0f} мм", not wrong, "; ".join(wrong))
     thin = min(b.web(p) for _, p in parts)
     ok("перемички між прорізами й до краю ≥ товщини листа", thin >= T - 0.05, f"найтонша {thin:.1f}")
     kg, twist, droop = load()
@@ -218,7 +219,7 @@ def check() -> int:
        f"накладка {bend:.0f}, щоки {cheek:.0f} МПа з {YIELD_MPA:.0f}; розрахунок щік чинний лише для паза до 30 і щік від ±20")
     ok("отвори кожуха й кабелю — поза скобами й гофром", all(y + 2.5 < D - 20.5 for _, y in (*COVER, CABLE)))
     wrong = b.unlike(DXF.read_text(encoding="utf-8") if DXF.exists() else "", parts)
-    ok(f"{DXF.relative_to(b.HERE)}, прочитаний назад: ті самі замкнені контури, у міліметрах, дуги в той самий бік", not wrong, "; ".join(wrong))
+    ok(f"{DXF.relative_to(b.HERE)}, прочитаний назад: R12, шар CUT, ті самі замкнені контури, у міліметрах, дуги в той самий бік", not wrong, "; ".join(wrong))
     if not all(results):
         print("\n  вад не підсаджую: спершу полагодити те, що вже червоне")
         return 1
@@ -242,6 +243,7 @@ def check() -> int:
     flaw("отвори накладки Ø3", "М4 не проходить", lambda: bent("накладка", lambda p: [p[0], *(hole((c[0][0] + c[1][0]) / 2, c[0][1], 3.0) for c in p[1:])]))
     flaw("отвір під кабель Ø3 у листі 4 мм", "вужчий за товщину", lambda: bent("рама", lambda p: [*p[:-1], hole((p[-1][0][0] + p[-1][1][0]) / 2, p[-1][0][1], 3.0)]))
     flaw("паз у контурі 6 мм, а рахували 5", "паз під стрижень", lambda: bent("рама", lambda p: [[(x, PRONG + math.copysign(3.0, y - PRONG) if abs(y - PRONG) == GROOVE / 2 else y, r) for x, y, r in p[0]], *p[1:]]))
+    flaw("кінець паза вигнуто назустріч стрижню", "рама: площа", lambda: bent("рама", lambda p: [[(x, y, -r) for x, y, r in p[0]], *p[1:]]))
     flaw("запис DXF: дуги навиворіт", "файл: точка чи дуга", lambda: b.unlike(b.garbled(parts, lambda x, y, r: (x, y, -r)), parts))
     for path, text in ((DXF, b.dxf(sheet())), (SVG, svg())):
         ok(f"{path.relative_to(b.HERE)} ≡ коду", path.exists() and path.read_text(encoding="utf-8") == text)
