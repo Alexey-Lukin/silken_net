@@ -198,6 +198,26 @@ RSpec.describe Ota::DeploymentDispatcherService do
     end
   end
 
+  # Іншого OTA-шляху, ніж бродкаст Королеви на всіх Солдатів, що її чують, немає: прошивку «для Королеви» він
+  # роздавав деревам, а версію палив назавжди.
+  describe "whom the firmware is for" do
+    let!(:gateway) { queen(cluster: cluster) }
+
+    { "the Queen herself" => { target_hardware_type: "Gateway" },
+      "hardware nobody named" => { target_hardware_type: nil },
+      "a single species" => { target_hardware_type: "Tree", tree_family_id: :a_family } }.each do |whom, attrs|
+      it "refuses a firmware for #{whom} before burning the version" do
+        attrs = attrs.merge(tree_family_id: create(:tree_family).id) if attrs.key?(:tree_family_id)
+        result = call_service(fw: create(:bio_contract_firmware, **attrs))
+
+        expect(result.dispatched?).to be(false)
+        expect(result.skipped_clusters.map(&:reason)).to eq([ "not_for_every_soldier" ])
+        expect(cluster.reload.ota_version_hiwater).to eq(0)
+        expect(gateway.reload.pending_firmware_id).to be_nil
+      end
+    end
+  end
+
   describe "oversized-firmware gate (FW.60 — дзеркало Queen OTA_MAX_CHUNKS=16)" do
     let!(:gateway) { queen(cluster: cluster) }
     let(:oversized) { create(:bio_contract_firmware, bytecode_payload: "01" * 9_000) } # 9 КБ binary ≥ 18 чанків

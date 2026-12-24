@@ -13,9 +13,8 @@ module Api
       # Межа файлу — межа моделі (hex удвічі довший за бінар): більшого вона не прийме, тож і читати його в памʼять нічого.
       MAX_FIRMWARE_SIZE = BioContractFirmware::MAX_BYTECODE_SIZE / 2
 
-      # Allow-list of canonical target hardware classes — matches the docs
-      # (04_03 §5.7). Its only consumer is `Ota::DeploymentDispatcherService`,
-      # reached from `#deploy` in this controller.
+      # Значення `target_type` — запобіжника від плутанини в `#deploy` (04_03 §5.7). Чи прошивку взагалі є кому
+      # доставити, судить диспетчер — за типом самої прошивки.
       DEPLOY_TARGET_TYPES = %w[Tree Gateway].freeze
 
       # Flash їде в cookie-сесії (межа 4 КБ, понад — `CookieOverflow` замість сторінки), а назва
@@ -218,9 +217,11 @@ module Api
             end
           end
         else
-          # Нічого не затаргечено: oversized-гейт [FW.60] / anti-rollback / нема цілей.
+          # Нічого не затаргечено: не та прошивка / oversized-гейт [FW.60] / anti-rollback / нема цілей.
           reason_key =
-            if result.skipped_clusters.any? { |sc| sc.reason == "oversized_firmware" }
+            if result.skipped_clusters.any? { |sc| sc.reason == "not_for_every_soldier" }
+              "deployment_not_for_every_soldier"
+            elsif result.skipped_clusters.any? { |sc| sc.reason == "oversized_firmware" }
               "deployment_oversized"
             elsif result.skipped_clusters.any? { |sc| sc.reason == "rollback" }
               "deployment_rejected_stale"

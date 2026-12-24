@@ -8,7 +8,6 @@ en:
       era_ecb: ECB — Lorenz, calculate_state
       era_label: Wire era (contract entry point)
       submit: COMMIT EVOLUTION
-      target_gateway: Queen (Gateway)
       target_label: Target Hardware Architecture
       target_tree: Soldier (Tree)
       version_label: Evolution Version

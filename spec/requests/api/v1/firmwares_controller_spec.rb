@@ -12,14 +12,14 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
 
   describe "POST /firmwares/:id/deploy" do
     let!(:firmware) do
-      BioContractFirmware.create!(version: "2.0.0", bytecode_payload: "AABBCCDD", wire_era: "ecb")
+      create(:bio_contract_firmware, version: "2.0.0")
     end
     let(:cluster) { create(:cluster, organization: organization) }
     # ⚖️ [FW.66 S4] Ера Королеви читається з її пульсу; без пульсу диспетчер відмовляє.
     let!(:gateway) { create(:gateway, cluster: cluster).tap { |gw| create(:gateway_telemetry_log, gateway: gw) } }
 
     it "rejects a contract of the other wire era with 422 and names the reason" do
-      ccm = BioContractFirmware.create!(version: "2.1.0", bytecode_payload: "AABBCCDD", wire_era: "ccm")
+      ccm = create(:bio_contract_firmware, version: "2.1.0", wire_era: "ccm")
 
       post "/firmwares/#{ccm.id}/deploy", params: { cluster_id: cluster.id }, headers: headers, as: :json
 
@@ -105,6 +105,18 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       expect(reasons).to eq(cluster.id => "rollback", empty_cluster.id => "no_gateways")
     end
 
+    # Саму Королеву OTA не оновлює: прошивку з її типом бродкаст роздав би деревам.
+    it "refuses a firmware that is not for the Soldiers and says why" do
+      queen_firmware = create(:bio_contract_firmware, :for_gateway)
+
+      post "/firmwares/#{queen_firmware.id}/deploy", params: { cluster_id: cluster.id }, headers: headers, as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["error"]).to eq(I18n.t("flash.firmwares.deployment_not_for_every_soldier"))
+      expect(response.parsed_body["skipped_clusters"].sole["reason"]).to eq("not_for_every_soldier")
+      expect(gateway.reload.pending_firmware_id).to be_nil
+    end
+
     # =========================================================================
     # INPUT GUARDS: the guards live in the controller (params + authz);
     # the dispatcher re-scopes tenancy as belt-and-suspenders.
@@ -118,8 +130,6 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
     end
 
     it "rejects target_type contradicting the firmware hardware type with 400" do
-      firmware.update!(target_hardware_type: "Tree")
-
       post "/firmwares/#{firmware.id}/deploy",
            params: { target_type: "Gateway", cluster_id: cluster.id }, headers: headers, as: :json
 
@@ -128,8 +138,6 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
     end
 
     it "accepts a matching target_type and reports the cluster target" do
-      firmware.update!(target_hardware_type: "Tree")
-
       post "/firmwares/#{firmware.id}/deploy",
            params: { target_type: "Tree", cluster_id: cluster.id, canary_percentage: 25 },
            headers: headers, as: :json
@@ -176,7 +184,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
 
   describe "GET /firmwares (index)" do
     let!(:firmware) do
-      BioContractFirmware.create!(version: "3.0.0", bytecode_payload: "AABBCCDD", wire_era: "ecb")
+      create(:bio_contract_firmware, version: "3.0.0")
     end
 
     it "returns firmware list as JSON" do
@@ -433,7 +441,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
 
   describe "POST /firmwares/:id/deploy (HTML format)" do
     let!(:firmware) do
-      BioContractFirmware.create!(version: "5.0.0", bytecode_payload: "AABBCCDD", wire_era: "ecb")
+      create(:bio_contract_firmware, version: "5.0.0")
     end
     let(:cluster) { create(:cluster, organization: organization) }
 
@@ -550,7 +558,8 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       reasons = Rails.root.join("app/services/ota/deployment_dispatcher_service.rb").read
                      .scan(/SkippedCluster\.new\([^)]*, "(\w+)"\)|return "(\w+)"/).flatten.compact
 
-      expect(reasons).to include("rollback", "no_gateways", "oversized_firmware", "wire_era_mismatch", "no_era_pulse")
+      expect(reasons).to include("rollback", "no_gateways", "oversized_firmware", "wire_era_mismatch", "no_era_pulse",
+                                 "not_for_every_soldier")
       missing = I18n.available_locales.product(reasons).reject { |l, r| I18n.exists?("flash.firmwares.skip_reasons.#{r}", l) }
       expect(missing).to be_empty
     end

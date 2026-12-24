@@ -8,7 +8,6 @@ uk:
       era_ecb: ECB — Лоренц, calculate_state
       era_label: Ера дроту (точка входу контракту)
       submit: ЗАФІКСУВАТИ ЕВОЛЮЦІЮ
-      target_gateway: Королева (шлюз)
       target_label: Цільова архітектура обладнання
       target_tree: Солдат (дерево)
       version_label: Версія еволюції

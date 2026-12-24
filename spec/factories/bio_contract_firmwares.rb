@@ -7,7 +7,7 @@ FactoryBot.define do
     bytecode_payload { "AABBCCDD" }
     wire_era { "ecb" }
     is_active { false }
-    target_hardware_type { nil }
+    target_hardware_type { "Tree" } # те, що шле форма; без типу диспетчер не розгортає
     tree_family { nil }
     compatible_hardware_versions { [] }
 

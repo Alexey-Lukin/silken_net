@@ -30,13 +30,10 @@ module Firmwares
 
           # Колонка `target_hardware` не існує — форма роками слала ключ, якого модель
           # не має, тож кожен сабміт помирав на `ActiveModel::UnknownAttributeError`.
-          # Значення беруться з allow-list моделі: рукописний перелік розійшовся б із
-          # нею мовчки, як розійшлися MCU-мітки. Без `include_blank` свідомо — прошивка
-          # без типу не гаситься релізом свого класу (`deploy_globally!` фільтрує по
-          # ньому, а SQL NULL не дорівнює жодному значенню).
+          # Варіант один — той, що OTA вміє доставити: прошивку «для Королеви» диспетчер не розгорне.
+          # Без `include_blank` свідомо: без типу він її не розгорне теж.
           field_container(f, :target_hardware_type, t(".target_label")) do |aria|
-            f.select :target_hardware_type,
-                     BioContractFirmware::HARDWARE_TYPES.map { |type| [ t(".target_#{type.downcase}"), type ] },
+            f.select :target_hardware_type, [ [ t(".target_tree"), BioContractFirmware::OTA_HARDWARE_TYPE ] ],
                      {}, class: input_classes, **aria
           end
 

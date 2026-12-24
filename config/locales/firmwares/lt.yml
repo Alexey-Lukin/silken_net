@@ -8,7 +8,6 @@ lt:
       era_ecb: ECB — Lorenz, calculate_state
       era_label: Ryšio era (kontrakto įėjimo taškas)
       submit: PATVIRTINTI EVOLIUCIJĄ
-      target_gateway: Queen (šliuzas)
       target_label: Tikslinė aparatūros architektūra
       target_tree: Soldier (medis)
       version_label: Evoliucijos versija

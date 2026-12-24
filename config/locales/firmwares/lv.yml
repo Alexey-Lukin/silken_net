@@ -8,7 +8,6 @@ lv:
       era_ecb: ECB — Lorenz, calculate_state
       era_label: Sakaru ēra (līguma ieejas punkts)
       submit: APSTIPRINĀT EVOLŪCIJU
-      target_gateway: Queen (vārteja)
       target_label: Mērķa aparatūras arhitektūra
       target_tree: Soldier (koks)
       version_label: Evolūcijas versija

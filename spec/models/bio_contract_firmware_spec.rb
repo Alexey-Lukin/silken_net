@@ -342,7 +342,7 @@ RSpec.describe BioContractFirmware, type: :model do
 
     it "treats untyped (nil) firmware as its own kenosis lane — it neither kills nor is killed by typed releases" do
       tree_fw = create(:bio_contract_firmware, :active, :for_tree)
-      untyped_fw = create(:bio_contract_firmware)
+      untyped_fw = create(:bio_contract_firmware, target_hardware_type: nil)
 
       untyped_fw.deploy_globally!(percentage: 100)
 

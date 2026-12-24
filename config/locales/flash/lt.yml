@@ -21,6 +21,7 @@ lt:
       deployment_dispatched: Diegimo užsakymas v%{version} įtrauktas į eilę — Queen šliuzai jį paims kitame poll užklausime.
       deployment_era_mismatch: 'OTA atmesta: kontrakto ryšio era (ECB/CCM) nesutampa su klasterio Queen era, arba Queen dar neatsiuntė pulso, iš kurio skaitoma era.'
       deployment_no_targets: 'OTA atmesta: nėra tinkamų šliuzų diegimui.'
+      deployment_not_for_every_soldier: 'OTA atmesta: kontraktą girdi kiekvienas klasterio Soldier, o ši mikroprograminė įranga skirta kitai aparatūrai arba vienai rūšiai, arba jos tipas nenurodytas. Įkelkite naują įrašą, skirtą Soldier.'
       deployment_oversized: 'OTA atmesta: mikroprograminė įranga viršija surinkimo lubas — Queen (16 gabalų x 512 B = 8 KB) arba Soldier (72 LoRa gabalai, apie 0,8 KB).'
       deployment_rejected_stale: 'OTA atmesta: versija neviršija klasterio aukščiausios žymos (anti-rollback). Sukurkite naują mikroprograminės įrangos įrašą.'
       deployment_skipped: 'Užsakymą gavo šliuzų: %{gateways}; praleista klasterių: %{skipped} — %{list}.'
@@ -30,6 +31,7 @@ lt:
       skip_reasons:
         no_era_pulse: Queen dar neatsiuntė pulso, iš kurio skaitoma era
         no_gateways: nėra tinkamų Queen šliuzų
+        not_for_every_soldier: mikroprograminė įranga skirta ne kiekvienam klasterio Soldier
         oversized_firmware: mikroprograminė įranga viršija surinkimo lubas
         rollback: versija ne aukštesnė už jau išsiųstą
         wire_era_mismatch: kontrakto era nesutampa su Queen era

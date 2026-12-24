@@ -21,6 +21,7 @@ lv:
       deployment_dispatched: Izvietošanas rīkojums v%{version} ierindots — Queen vārtejas to paņems nākamajā poll pieprasījumā.
       deployment_era_mismatch: 'OTA noraidīta: līguma sakaru ēra (ECB/CCM) nesakrīt ar klastera Queen ēru, vai Queen vēl nav nosūtījusi pulsu, no kura nolasa ēru.'
       deployment_no_targets: 'OTA noraidīta: nav piemērotu vārteju izvietošanai.'
+      deployment_not_for_every_soldier: 'OTA noraidīta: līgumu dzird katrs klastera Soldier, bet šī programmaparatūra ir citai aparatūrai vai vienai sugai, vai arī tās tips nav norādīts. Augšupielādējiet jaunu ierakstu priekš Soldier.'
       deployment_oversized: 'OTA noraidīta: programmaparatūra pārsniedz montāžas griestus — Queen (16 gabali x 512 B = 8 KB) vai Soldier (72 LoRa gabali, aptuveni 0,8 KB).'
       deployment_rejected_stale: 'OTA noraidīta: versija nepārsniedz klastera augstākā ūdens atzīmi (anti-rollback). Izveidojiet jaunu programmaparatūras ierakstu.'
       deployment_skipped: 'Rīkojumu saņēma vārtejas: %{gateways}; izlaisti klasteri: %{skipped} — %{list}.'
@@ -30,6 +31,7 @@ lv:
       skip_reasons:
         no_era_pulse: Queen vēl nav nosūtījusi pulsu, no kura nolasa ēru
         no_gateways: nav piemērotu Queen vārteju
+        not_for_every_soldier: programmaparatūra nav paredzēta katram klastera Soldier
         oversized_firmware: programmaparatūra pārsniedz montāžas griestus
         rollback: versija nav augstāka par jau nosūtīto
         wire_era_mismatch: līguma ēra nesakrīt ar Queen ēru

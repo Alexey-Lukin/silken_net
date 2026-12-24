@@ -331,6 +331,7 @@ puts "💾 Завантаження прошивки BioContract..."
 firmware = BioContractFirmware.create!(
   version: "v2.1.0-silken",
   bytecode_payload: SecureRandom.hex(256),
+  target_hardware_type: "Tree",
   wire_era: "ecb",
   is_active: true
 )

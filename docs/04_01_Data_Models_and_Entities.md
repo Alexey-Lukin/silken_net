@@ -845,10 +845,10 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 |------|-----|------|
 | `version` | string | Унікальна версія |
 | `bytecode_payload` | string | HEX-рядок (≤ MAX_BYTECODE_SIZE = 512 KB) |
-| `target_hardware_type` | string | Цільова архітектура апаратури |
+| `target_hardware_type` | string | Цільова архітектура апаратури: `Tree` · `Gateway` · не названо. Розгортається лише `Tree` (`OTA_HARDWARE_TYPE`): іншого OTA-шляху, ніж бродкаст Королеви Солдатам, немає, тож решту диспетчер відхиляє |
 | `is_active` | boolean | Активна версія |
 | `rollout_percentage` | integer | Phased diffusion (0-100) |
-| `tree_family_id` | bigint | Специфічна порода (optional) |
+| `tree_family_id` | bigint | Специфічна порода (optional). ⚠️ Розгорнути такий контракт нічим: OTA адресує кластер, а не породу, і диспетчер його відхиляє |
 | `wire_era` | string (enum, NOT NULL, без дефолту) | **[FW.66 S4]** Ера дроту, під яку зібрано байткод: `ecb` (міст кличе `calculate_state`, 9 аргументів) · `ccm` (власна точка входу, 14 байт plaintext). C-міст OTA не оновлює, тож контракт чужої ери на вузлі — три `vm_error`, відкат і спалена версія; `Ota::DeploymentDispatcherService` звіряє еру з пульсом Королев кластера. Дефолту немає свідомо — ера є властивістю байткоду (⚖️ 2026-10-10, врізка [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)). ⚠️ `deploy_globally!` гасить інші активні контракти того ж `target_hardware_type` без огляду на еру — латентно, доки Rails одноерний (`TELEMETRY_CCM_ENABLED`), і живе з першим шляхом «дві ери під одним Rails» |
 
 **Методи:** `binary_payload`, `payload_size`, `binary_sha256`, `verify_integrity!`, `deploy_globally!(percentage:)`, `chunks(512)`.
