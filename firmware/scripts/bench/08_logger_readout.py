@@ -439,6 +439,11 @@ def merge(old: list[dict], new: list[dict], at: list[tuple[int, int]]) -> list[d
 def stitch(parsed: list[dict], report: list[str]) -> list[dict]:
     """Дампи візитів → ряди без повторів: кільце старе затирає, тож виміри, яких в останньому дампі
     вже немає, беруть із попередніх файлів. Немає спільного виміру — ряд порвано вголос."""
+    # У битому дампі міг загубитись рядок `#P`, і тоді виміри носять номер попередньої сторінки. Номер беремо з цілого дампа, де
+    # ті самі виміри є (повтор візиту, наступний візит), — інакше вони ляжуть у ряд удруге.
+    page = {meas_key(r)[1:]: r["pg"] for t in parsed if dump_whole(t["dump"]) for r in t["dump"]["records"] if r["kind"] == "meas"}
+    for r in (r for t in parsed if not dump_whole(t["dump"]) for r in t["dump"]["records"] if r["kind"] == "meas"):
+        r["pg"] = page.get(meas_key(r)[1:], r["pg"])
     groups: list[dict] = []
     for n, t in enumerate(parsed):
         records = t["dump"]["records"]
@@ -1283,6 +1288,15 @@ def selftest() -> int:
     verdict("pass", story(full, 0.0, vis, "NA"), M, E, "є в 0 із", "мороз не суджено")
     verdict("pass", story(full, 0.0, vis, "3.0"), M, E, "мороз: 0 год")
     assert not any("не суджено" in x for x in verdict("pass", story(full, 0.0, vis), M, E, "мороз: 2376 год"))
+    # захоплення без одного рядка `#P`, повторене цілим: founder віддає обидва файли, і жоден вимір не лягає двічі
+    def pages(k: int) -> str:
+        return "".join(page(q, 1 + 400 * q, min(400, k - 400 * q)) for q in range(k // 400 + 1) if k > 400 * q)
+    whole = [cap(o + 1800 * k + 100, at(k + 100 / 1800), pages(k)) for k in vis]
+    for n, q in ((1, 0), (2, 7)):
+        cracked = whole[n].replace(f"#P,{q},{o + 1800 * (1 + 400 * q)},0,30\n", "", 1)
+        files = [*whole[:n], cracked, *whole[n:]]
+        assert len(map_captures(files)[0]) == 4800, (n, q, len(map_captures(files)[0]))
+        verdict("pass", files, M, E, "вимірів 4753, пропущено 0", "дожив")
     # якір без пари в дампі (одразу після першого запису — вимір ще в RAM) або без дампа — не призначено
     for early in (cap(o + 1900, u0, f"#P,0,{o + 1800},0,30\n#R,0,1,{o + 1800},0,30\n"), cap(o + 100, u0)):
         rows, rep, _ = map_captures([early, cap(o + 93700, ru(o + 93700), after)])
