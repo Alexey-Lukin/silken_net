@@ -53,7 +53,8 @@
 # OPTIONAL --live: best-effort `gh api …/branches/main/protection/
 # required_status_checks`; asserts each :required label ∈ contexts. Skips
 # gracefully if `gh` is unauthenticated / errors (this path is for local/manual
-# runs, NOT CI — CI's default token can't read protection). A successful query
+# runs, NOT CI — CI's default token can't read protection), and the closing line
+# then says the protection was NOT checked. A successful query
 # that is MISSING a :required label is real drift → exit 1.
 #
 # Pure Ruby (yaml/json/open3 stdlib, no Rails). Sibling tripwire-style curated
@@ -360,7 +361,8 @@ module WorkflowGatePerimeter
     { errors:, advisories:, pr_workflows:, classified: }
   end
 
-  # Best-effort branch-protection cross-check. Returns { notes:, violations: }.
+  # Best-effort branch-protection cross-check. Returns { verified:, notes:, violations: };
+  # `verified` is true only when the API answered — a skip is not a verdict.
   # Graceful skip when `gh` errors (unauth / no protection / offline); a
   # SUCCESSFUL query missing a :required label is genuine drift → violation.
   def live_check(root: ROOT, perimeter: PERIMETER)
@@ -369,11 +371,12 @@ module WorkflowGatePerimeter
       Open3.capture2e("gh", "api",
                       "repos/:owner/:repo/branches/main/protection/required_status_checks")
     rescue Errno::ENOENT
-      return { notes: [ "--live: `gh` CLI not found — skipped (local/manual path)." ], violations: [] }
+      return { verified: false, notes: [ "--live: `gh` CLI not found — skipped (local/manual path)." ], violations: [] }
     end
 
     unless status.success?
-      return { notes: [ "--live: gh api unavailable/unauthenticated — skipped " \
+      return { verified: false,
+               notes: [ "--live: gh api unavailable/unauthenticated — skipped " \
                         "(#{out.lines.first&.strip}). This path is for local/manual runs, not CI." ],
                violations: [] }
     end
@@ -397,7 +400,7 @@ module WorkflowGatePerimeter
                       "the gate is not actually enforced."
       end
     end
-    { notes:, violations: }
+    { verified: true, notes:, violations: }
   end
 end
 
@@ -420,11 +423,13 @@ if __FILE__ == $PROGRAM_NAME
   end
 
   live_violations = []
+  live_tail = ""
   if live
     lr = WorkflowGatePerimeter.live_check
     puts "\nbranch-protection cross-check (--live):"
     (lr[:notes] + lr[:violations]).each { |n| puts "  · #{n}" }
     live_violations = lr[:violations]
+    live_tail = lr[:verified] ? " (+ live branch-protection verified)" : " (branch protection NOT checked — see --live above)"
   end
 
   # (d)+(e) prose-claim consistency — no token needed, so these DO run in CI.
@@ -441,8 +446,7 @@ if __FILE__ == $PROGRAM_NAME
 
   if result[:errors].empty? && live_violations.empty? && claim_violations.empty?
     puts "\nworkflow_gate_perimeter ✓ — perimeter sound: every PR-gate classified, " \
-         "no dead entry, every :required aggregate present" \
-         "#{live ? " (+ live branch-protection verified)" : ""}."
+         "no dead entry, every :required aggregate present#{live_tail}."
     exit 0
   else
     warn "\nworkflow_gate_perimeter ✗ — gate-perimeter drift (OPS.14 / DOC-T.51):"

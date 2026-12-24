@@ -92,6 +92,20 @@ jobs:
             echo "::warning::Фаза ∅ posture is TERMINATED but its review date '${review:-<none>}' has passed, is unset or malformed — deploying into a stopped VM WILL fail. Re-ask: raise the stack (RUNNING + apply) or move duty_cycle_review_by."
           fi
           echo "deploy=true" >> "$GITHUB_OUTPUT"
+      # Реліз і dispatch вердикту CI не несуть, а PR-чеки release-PR судять лише CHANGELOG і маніфест.
+      # Тож питаємо самі про той коміт, який веземо, і лише push-прогін: він один судить усе дерево
+      # (ci.yml, джоба `changes`). Немає зеленого чи мовчить API — стоп, а не деплой наосліп.
+      - name: Refuse a commit CI has not passed
+        if: ${{ steps.decide.outputs.deploy != 'false' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          run=$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&event=push&status=success&per_page=1" -q '.workflow_runs[0].id') || run=""
+          if ! [[ "$run" =~ ^[0-9]+$ ]]; then
+            echo "::error::No green CI · Code push run for ${GITHUB_SHA} (or the API is silent) — production ships only a commit CI has passed. CI still running: wait. Displaced from the queue (cancelled): re-run that CI run. Red: ship a fixed commit. Then re-run this job."
+            exit 1
+          fi
+          echo "CI · Code run ${run} is green on ${GITHUB_SHA}."
 
   verify-secrets:
     name: Verify Required Secrets [SEC.11]

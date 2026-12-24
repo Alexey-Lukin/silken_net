@@ -160,10 +160,27 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      # Attach to the release only on a real release — a scheduled run has no tag.
-      # `gh release upload` needs no action pin.
+  # Окрема джоба, бо запис у реліз потрібен лише цьому кроку, а у `sbom` біжить чужий сканер. Розкладний
+  # прогін тегу не має, тож лише на реліз; реліз, створений GITHUB_TOKEN, цього воркфлоу не будить
+  # (00_07 DEPLOY-1).
+  attach:
+    name: Attach SBOM to the release
+    needs: sbom
+    if: ${{ github.event_name == 'release' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # gh release upload
+      actions: read # gh run download
+    steps:
+      - name: Harden runner (egress audit)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - name: Attach to release
-        if: ${{ github.event_name == 'release' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" sbom/silken_net.cdx.json --clobber
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" -n sbom-cyclonedx -D sbom
+          gh release upload "$GITHUB_REF_NAME" sbom/silken_net.cdx.json --clobber

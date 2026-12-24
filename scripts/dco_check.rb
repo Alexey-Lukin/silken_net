@@ -20,7 +20,7 @@
 # Ruby is SHA-pin-free, locally runnable, and unit-testable — the same trade
 # the repo already made for its other standalone guards.
 #
-# 🔴 THE NON-OBVIOUS PART — why bot authors are exempt (verified, not assumed):
+# 🔴 THE NON-OBVIOUS PART — why two bots are exempt (verified, not assumed):
 # Dependabot DOES sign its commits, but with a MISMATCHED identity —
 #   author     dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>
 #   sign-off   Signed-off-by: dependabot[bot] <support@github.com>
@@ -29,17 +29,21 @@
 # one — you certify YOUR OWN contribution) fails EVERY Dependabot PR. This repo
 # runs weekly Dependabot across five ecosystems, so that would have jammed the
 # whole dependency queue on day one. Resolution: keep the strict author-match
-# for humans, exempt `[bot]` authors explicitly. Bots do not hold copyright, so
-# there is no origin to certify — the exemption is principled, not a workaround.
+# for everyone, exempt exactly the two bots that open pull requests here, by address.
+# Bots do not hold copyright, so there is no origin to certify — the exemption is
+# principled, not a workaround. A CODING agent is not one of them: its commits are
+# somebody's change, and CONTRIBUTING.md puts that sign-off on the human who directs
+# it, never on the agent.
 #
 # Scope note: this gates PULL REQUESTS. The maintainer's authorized direct
 # pushes to `main` never pass through a PR and are not checked — DCO governs
 # INBOUND contribution, which is what UNI.20 is about.
 #
 # Declared ceiling — what a green run does NOT claim. The sentence enforced here
-# is exactly one: "every non-bot commit in range carries a Signed-off-by whose
-# EMAIL equals the commit's own author or committer". Everything else the DCO
-# stands for rests on the contributor, not on this script:
+# is exactly one: "every commit in range that is not from those two bots carries a
+# Signed-off-by whose EMAIL equals the commit's own author or committer". An author
+# address is self-declared, so faking a bot's takes the same lie as faking a sign-off.
+# Everything else the DCO stands for rests on the contributor, not on this script:
 #   · It cannot see WHO TYPED THE COMMAND. A git object holds tree, parents,
 #     author, committer and message; no field distinguishes a person from
 #     tooling running under their identity. `CONTRIBUTING.md` therefore states
@@ -66,12 +70,14 @@ module DcoCheck
 
   module_function
 
-  # A GitHub bot identity — `dependabot[bot]`, `github-actions[bot]`, … The
-  # `[bot]` suffix is GitHub's own convention for App identities, so matching it
-  # needs no per-bot allowlist to maintain (a list would rot; the suffix will not).
-  def bot_author?(name, email)
-    "#{name} #{email}".match?(/\[bot\]/i)
-  end
+  # Список, а не суфікс `[bot]`: суфікс несе і кодовий агент, і кожен, хто дописав його собі в імʼя. Старіє
+  # список у гучний бік — PR нового бота просто почервоніє.
+  EXEMPT_BOTS = %w[
+    49699333+dependabot[bot]@users.noreply.github.com
+    41898282+github-actions[bot]@users.noreply.github.com
+  ].freeze
+
+  def bot_author?(email) = EXEMPT_BOTS.include?(email.to_s.downcase)
 
   # Every `Signed-off-by:` trailer as [name, email] pairs. Deliberately scans the
   # whole message, not just the trailer block: `git commit -s` appends to the end,
@@ -88,7 +94,7 @@ module DcoCheck
   # the author OR the committer — the practical standard, tolerant of a rebase that
   # rewrites the committer while the author (the actual contributor) is preserved.
   def verdict(commit)
-    return nil if bot_author?(commit[:author_name], commit[:author_email])
+    return nil if bot_author?(commit[:author_email])
 
     signed = signoffs(commit[:body])
     short  = commit[:sha][0, 8]
@@ -122,8 +128,8 @@ module DcoCheck
 
   def audit(range = DEFAULT_RANGE)
     all = commits(range)
-    { range:, checked: all.reject { |c| bot_author?(c[:author_name], c[:author_email]) },
-      skipped: all.select { |c| bot_author?(c[:author_name], c[:author_email]) },
+    { range:, checked: all.reject { |c| bot_author?(c[:author_email]) },
+      skipped: all.select { |c| bot_author?(c[:author_email]) },
       violations: all.filter_map { |c| verdict(c) } }
   end
 end

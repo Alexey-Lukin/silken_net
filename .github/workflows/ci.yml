@@ -4,9 +4,10 @@ permissions:
   contents: read
 
 # Cancel a superseded run when a new commit is pushed to the SAME PR — only the
-# latest revision needs validating. main pushes are NOT cancelled (the group key
-# is the ref, and cancel-in-progress is gated to PRs), so every commit that lands
-# on main still gets a full, independent CI run.
+# latest revision needs validating. A RUNNING main push is never cancelled, but the
+# group queues one pending run, so a newer push displaces the waiting one. Nothing
+# escapes judgement: the `changes` job diffs from the last GREEN run on main, so the
+# run that displaced it judges the displaced commits too.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -25,22 +26,24 @@ jobs:
   changes:
     # Per-area change detection so the heavy jobs below run ONLY when relevant:
     # a Ruby-only change skips the 25-min firmware ARM build; a firmware-only
-    # change skips the 15-min RSpec suite. A change to ci.yml itself or to the
-    # shared composite action flips `ci` true → the whole matrix self-validates
-    # (same self-test posture as solidity_audit re-running on its own edits).
+    # change skips the 15-min RSpec suite unless a parity spec reads that file.
+    # A change to ci.yml itself or to the shared composite action flips `ci` true →
+    # the whole matrix self-validates (same self-test posture as solidity_audit
+    # re-running on its own edits).
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
-      firmware: ${{ steps.filter.outputs.firmware }}
-      ruby: ${{ steps.filter.outputs.ruby }}
-      js: ${{ steps.filter.outputs.js }}
-      python: ${{ steps.filter.outputs.python }}
-      alloy: ${{ steps.filter.outputs.alloy }}
-      ci: ${{ steps.filter.outputs.ci }}
-      workflows: ${{ steps.filter.outputs.workflows }}
-      terraform: ${{ steps.filter.outputs.terraform }}
-      docker: ${{ steps.filter.outputs.docker }}
-      shell: ${{ steps.filter.outputs.shell }}
+      # Порожній вихід = фільтр не біг, бо немає бази діфу: тоді судимо все.
+      firmware: ${{ steps.filter.outputs.firmware || 'true' }}
+      ruby: ${{ steps.filter.outputs.ruby || 'true' }}
+      js: ${{ steps.filter.outputs.js || 'true' }}
+      python: ${{ steps.filter.outputs.python || 'true' }}
+      alloy: ${{ steps.filter.outputs.alloy || 'true' }}
+      ci: ${{ steps.filter.outputs.ci || 'true' }}
+      workflows: ${{ steps.filter.outputs.workflows || 'true' }}
+      terraform: ${{ steps.filter.outputs.terraform || 'true' }}
+      docker: ${{ steps.filter.outputs.docker || 'true' }}
+      shell: ${{ steps.filter.outputs.shell || 'true' }}
     steps:
       - name: Harden runner (egress audit)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -48,10 +51,28 @@ jobs:
           egress-policy: audit
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Діф пуша судимо від голови останнього зеленого прогону, а не від попереднього пуша: дзеркало
+      # GHCR і canopy-деплой читають зелений прогін як вердикт про все дерево, тож червоний чи
+      # витіснений із черги коміт мусить судити той прогін, що йде за ним.
+      - name: Find the head of the last green CI run on main
+        id: base
+        if: ${{ github.event_name == 'push' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" \
+            -q '.workflow_runs[0].head_sha') || sha=""
+          if [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No green CI run on main to diff from (none yet, or the API is silent) — judging the whole tree."
+          fi
       - name: Detect changed areas
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
+        if: ${{ github.event_name != 'push' || steps.base.outputs.sha != '' }}
         with:
+          base: ${{ steps.base.outputs.sha }}
           filters: |
             ci:
               - '.github/workflows/ci.yml'
@@ -83,12 +104,13 @@ jobs:
               # `docs.yml`» (його фільтр УЖЕ має `scripts/**`) їх не покривав.
               # 💰 Ціна прийнята ВИМІРЯНОЮ, не оціненою: 10.4хв раннера (`test` 6.0 ·
               # `feature-test` 2.9 · решта по 0.5), ≈6хв настінних — вони паралельні — на ≤4.2%
-              # комітів (58/1393 за 30д; 111/3157 за 90д). «≤» чесна СТЕЛЯ: CI фільтрує за дифом
-              # ПУША, а пуш батчить коміти. ⊕ Заразом зникає розходження з
+              # комітів (58/1393 за 30д; 111/3157 за 90д). «≤» чесна СТЕЛЯ, поки main зелений: діф
+              # від останнього зеленого прогону батчить коміти. ⊕ Заразом зникає розходження з
               # `spec/quality/brakeman_stance_parity_spec.rb`, яка пінить `app lib scripts config`.
               # ⚠️ `scripts/**` без `*.rb` — свідомо: тека на 100% Ruby (виміряно), тож звуження
               # нічого не купує, а розходження з rubocop-периметром повертає. Решта — точкові
-              # `*.rb`-глоби, щоб зміна firmware-C чи проза доків НЕ тягла Rails-сюїту.
+              # `*.rb`-глоби й поіменні входи спек (нижче): тека цілком тягла б Rails-сюїту на кожну
+              # зміну firmware-C чи прозу доків.
               # 🛡 Носій паритету — `spec/quality/ruby_filter_perimeter_spec.rb` (мутація:
               # зняття будь-якого рядка червонить ПОІМЕННО списком незакритих файлів).
               # ⊕ `.kamal/**` [INF.27, 2026-09-02]: `spec/deploy/kamal_secrets_parse_spec.rb` судить
@@ -126,10 +148,39 @@ jobs:
               # чіпали ці файли, цю смугу й так запускали.
               - '.github/workflows/deploy.yml'
               - '.github/workflows/deploy-production.yml'
+              # Файли інших дерев, які звіряють спеки, що біжать лише в `test`: діф, який чіпає тільки такий
+              # файл, інакше минав би свого єдиного сторожа. Носій — `ruby_filter_perimeter_spec`;
+              # `.gitmodules`, conda-lock й environment читаються через `scripts/`, їх він не бачить. Трекера
+              # й решти доків тут немає: спеки, що їх читають, біжать у смузі Docs.
+              - '.github/workflows/mirror-ghcr.yml'
+              - '.githooks/pre-push'
+              - '.gitmodules'
+              - 'public/**'
+              - 'terraform/posture.auto.tfvars'
+              - 'terraform/variables.tf'
+              - 'docs/04_01_Data_Models_and_Entities.md'
+              - 'docs/04_02_Business_Logic_and_Services.md'
+              - 'docs/04_03_REST_API_v1_Reference.md'
+              - 'deploy/grafana/alerts/silkennet-alerts.yaml'
+              - 'firmware/common/adc_convert.h'
+              - 'firmware/common/ccm_bytecode.h'
+              - 'firmware/common/device_event.h'
+              - 'firmware/common/ema_filter.h'
+              - 'firmware/common/lora_ccm.h'
+              - 'firmware/common/ota_rerequest_wire.h'
+              - 'firmware/common/reset_cause.h'
+              - 'firmware/queen/main.c'
+              - 'firmware/queen/sim7070_coap.h'
+              - 'firmware/soldier/main.c'
+              - 'firmware/test/test_ccm.c'
+              - 'firmware/test/test_soldier_logic.c'
+              - 'tools/in_silico/conda-lock.yml'
+              - 'tools/in_silico/environment.yml'
               - 'Gemfile'
               - 'Gemfile.lock'
               - '.ruby-version'
               - 'Rakefile'
+              - '.rspec'
               - '.rubocop.yml'
               - '.rubocop_todo.yml'
             shell:
@@ -364,22 +415,27 @@ jobs:
         # векторами ST, `control` псує образ і вимагає червоного. Межі — README поруч, docs/03_01 §12.8.
         run: python3 tools/firmware/virtual_board/run.py --build firmware/build
 
-      - name: '[SEC.21] Stack-canary flag gate — -fstack-protector-strong у ARM build-config'
+      - name: '[SEC.21] Stack-canary flag gate — -fstack-protector-strong у команді кожного нашого .c'
         # Прапор мусить бути реально переданий крос-компілятору (attacker-reachable
-        # LoRa-RX / AT-парсери інструментуються canary-prologue). Перевіряємо
-        # build-config (Ninja/CMakeCache), а не canary-символ у .o: -strong
-        # інструментує лише функції з addressable-locals, тож nm-на-.o дає
-        # false-fail; видалення прапора з toolchain-файлу → нема в build-config →
-        # gate падає (guard-lens тримається).
+        # LoRa-RX / AT-парсери інструментуються canary-prologue). Судимо команди
+        # компіляції наших файлів, а не згадку прапора десь у теці збірки: рядок C++
+        # несе його завжди (мову вмикає CMSIS-DSP), хоч C++-файлів у прошивці немає.
+        # І не canary-символ у .o: -strong інструментує лише функції з
+        # addressable-locals, тож nm-на-.o дає false-fail.
         # ⛔ І НЕ будувати тут «size-delta gate» (мовляв, канарка мусить додати
         # байтів): такого гейта ніколи не існувало — CMake-таргет `size` лише
         # ДРУКУЄ розміри, порогу не має й нічим не червоніє. Альтернативу
         # виміряно й відкинуто; вона повертається тим, що звучить строгіше за
-        # grep по build-config.
+        # звірку прапора.
         run: |
-          grep -rq 'fstack-protector-strong' firmware/build \
-            || { echo "❌ SEC.21: -fstack-protector-strong не в ARM build-config"; exit 1; }
-          echo "✅ SEC.21: canary-прапор активний у ARM-компіляції"
+          ruby -rjson -e '
+            own  = JSON.parse(File.read("firmware/build/compile_commands.json"))
+                       .select { |unit| unit["file"] =~ %r{/firmware/(common|soldier|queen|hal_glue)/.*\.c\z} }
+            bare = own.reject { |unit| (unit["command"].split & %w[-fstack-protector-strong -fno-stack-protector]) == %w[-fstack-protector-strong] }
+            abort "❌ SEC.21: у командах збірки немає жодного нашого .c — гейт судив би порожнечу" if own.empty?
+            abort "❌ SEC.21: без канарки компілюються: #{bare.map { |unit| unit["file"] }.uniq.join(", ")}" if bare.any?
+            puts "✅ SEC.21: canary-прапор у команді кожного нашого .c (#{own.size})"
+          '
 
       - name: '[SEC.21] Fielded-canary gate — власні __stack_chk_fail/__stack_chk_guard в обох TU'
         # Обидва main.c мусять нести власний handler (reset+слід) і guard-сів

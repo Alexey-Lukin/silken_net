@@ -128,7 +128,8 @@ jobs:
       - name: Unit-test the doc linters (engine + ToC)
         # Pure-function specs (spec_helper, no Rails/DB). COVERAGE=0 skips the
         # whole-suite minimum_coverage gate — a subset run measures ≈0% overall.
-        run: COVERAGE=0 bin/rspec spec/lib/docs_linter_spec.rb spec/lib/docs_toc_spec.rb spec/lib/doc_relative_link_check_spec.rb
+        # Дві спеки трекера читають ще й живі доки, а з доків джобу `test` будять лише названі в ci.yml.
+        run: COVERAGE=0 bin/rspec spec/lib/docs_linter_spec.rb spec/lib/docs_toc_spec.rb spec/lib/doc_relative_link_check_spec.rb spec/lib/tracker/dashboard_spec.rb spec/quality/tracker_id_range_split_spec.rb
 
       - name: Cross-tree gates (specs whose INPUT lives outside app/lib/spec)
         # [DOC-T.75, присуд founder 2026-08-14 · розширено DOC-T.76 2026-08-15]
@@ -166,7 +167,7 @@ jobs:
         # тобто PR, що ВИДАЛЯЄ alert-правило (єдиного споживача метрики), не
         # запускав рівно той гейт, який це стереже. Гейт був би зелений не тому,
         # що дерево здорове, а тому, що він не біг.
-        run: COVERAGE=0 bin/rspec spec/quality/claude_prose_path_refs_spec.rb spec/quality/skill_gotcha_numbering_spec.rb spec/quality/structure_sql_pg_portability_spec.rb spec/quality/no_future_dated_claims_spec.rb spec/lib/workflow_gate_perimeter_spec.rb spec/deploy/terraform_workflow_var_parity_spec.rb spec/deploy/coap_host_consistency_spec.rb spec/deploy/env_fetch_declaration_spec.rb spec/deploy/alloy_scrape_topology_spec.rb spec/deploy/anchor_coap_env_spec.rb spec/deploy/database_dr_posture_spec.rb spec/deploy/grafana_alerts_spec.rb spec/quality/metric_registry_doc_sync_spec.rb spec/quality/vendored_component_inventory_spec.rb spec/deploy/deployment_slot_axis_spec.rb spec/deploy/kamal_config_validity_spec.rb spec/quality/ruby_filter_perimeter_spec.rb spec/deploy/deploy_workflow_parity_spec.rb
+        run: COVERAGE=0 bin/rspec spec/quality/claude_prose_path_refs_spec.rb spec/quality/skill_gotcha_numbering_spec.rb spec/quality/structure_sql_pg_portability_spec.rb spec/quality/no_future_dated_claims_spec.rb spec/lib/workflow_gate_perimeter_spec.rb spec/deploy/terraform_workflow_var_parity_spec.rb spec/deploy/coap_host_consistency_spec.rb spec/deploy/env_fetch_declaration_spec.rb spec/deploy/alloy_scrape_topology_spec.rb spec/deploy/anchor_coap_env_spec.rb spec/deploy/database_dr_posture_spec.rb spec/deploy/grafana_alerts_spec.rb spec/quality/metric_registry_doc_sync_spec.rb spec/quality/vendored_component_inventory_spec.rb spec/deploy/deployment_slot_axis_spec.rb spec/deploy/kamal_config_validity_spec.rb spec/quality/ruby_filter_perimeter_spec.rb spec/deploy/deploy_workflow_parity_spec.rb spec/deploy/deploy_secret_scan_spec.rb spec/deploy/workflow_contracts_spec.rb
 
       - name: 04_01 model↔code sync (replaces the §12 manual drift-register invariants)
         # Pure Ruby, no Rails — model files ⟷ `### `Model`` headings, concerns,

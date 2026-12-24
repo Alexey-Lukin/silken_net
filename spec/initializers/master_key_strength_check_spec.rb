@@ -36,8 +36,8 @@ RSpec.describe "master_key_strength_check initializer" do # rubocop:disable RSpe
   it "is asked for in the same form by verify-secrets of both deploy workflows" do
     form = FactoryFlashing::MasterKeySource::EnvAdapter::KEY_FORMAT.source.sub("\\A", "^").sub("\\z", "$")
 
-    %w[deploy.yml deploy-production.yml].each do |workflow|
-      asked = Rails.root.join(".github/workflows", workflow).read[/"\$PROVISIONING_MASTER_KEY" =~ (\S+)/, 1]
+    %w[.github/workflows/deploy.yml .github/workflows/deploy-production.yml].each do |workflow|
+      asked = Rails.root.join(workflow).read[/"\$PROVISIONING_MASTER_KEY" =~ (\S+)/, 1]
       expect(asked).to eq(form), "#{workflow}: #{asked.inspect} замість #{form}"
     end
   end

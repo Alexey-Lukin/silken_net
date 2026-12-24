@@ -50,6 +50,7 @@ on:
       - '**/Dockerfile.*'
       - '**/*.dockerfile'
       - 'terraform/**'
+      - '.trivyignore'
       - '.github/workflows/iac_scan.yml'
   workflow_dispatch:
 
@@ -75,9 +76,16 @@ jobs:
         id: filter
         with:
           filters: |
+            # Той самий перелік, що й `push.paths` вище: вужчий пропускав би скан саме того файлу, заради
+            # якого воркфлоу прокинувся, а на PR вирішує лише він. `.trivyignore` міняє вердикт, не код.
             iac:
+              - '**/*.tf'
+              - '**/*.tfvars'
+              - '**/Dockerfile'
+              - '**/Dockerfile.*'
+              - '**/*.dockerfile'
               - 'terraform/**'
-              - 'Dockerfile'
+              - '.trivyignore'
               - '.github/workflows/iac_scan.yml'
 
   scan:
@@ -116,7 +124,10 @@ jobs:
           skip-dirs: deploy/grafana,firmware/extern
           exit-code: '1' # HARD gate — baseline triaged to 0 open findings.
 
+      # `always()` — бо на знахідці сканер вище падає, а її імʼя є лише у файлі; `hashFiles` — щоб крах до
+      # запису файлу не читався як збій завантаження.
       - name: Upload SARIF to code-scanning
+        if: always() && hashFiles('trivy-iac.sarif') != ''
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           sarif_file: trivy-iac.sarif

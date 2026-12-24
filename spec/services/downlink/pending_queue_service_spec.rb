@@ -846,21 +846,20 @@ RSpec.describe Downlink::PendingQueueService do
   # спроба чи ще одна команда воріт розтягують його мовчки, а на цій константі стоять запас
   # сирени й вікно живості `Gateway.liveness_window_for`.
   it "FLUSH_SESSION_BUDGET_S вміщує найдовший флаш прошивки Королеви" do
-    commands = queen_source("main.c").scan(/AT_LIMITS_LOCAL\(HAL_GetTick\(\), (\d+)u\)/).flatten.map(&:to_i)
-    conversations = queen_source("main.c").scan("AT_LIMITS_NET(HAL_GetTick())").size
+    main_c = Rails.root.join("firmware/queen/main.c").read
+    commands = main_c.scan(/AT_LIMITS_LOCAL\(HAL_GetTick\(\), (\d+)u\)/).flatten.map(&:to_i)
+    conversations = main_c.scan("AT_LIMITS_NET(HAL_GetTick())").size
     # Арифметика нижче знає саме цю форму: CSQ і ворота; мережа й подія — по разу, батч · poll · OTA — циклами.
     expect([ commands.size, conversations ]).to eq([ 2, 5 ])
 
     loops = %w[COAP_MAX_RETRIES QUEEN_POLL_MAX_PER_FLUSH QUEEN_OTA_FETCH_PER_FLUSH].sum { |name| queen_define(name) }
-    longest_ms = (commands.sum * queen_define("AT_INIT_BUDGET_MS", "sim7070_coap.h")) +
-                 ((2 + loops) * queen_define("COAP_CONV_BUDGET_MS", "sim7070_coap.h"))
+    longest_ms = (commands.sum * queen_define("AT_INIT_BUDGET_MS", "firmware/queen/sim7070_coap.h")) +
+                 ((2 + loops) * queen_define("COAP_CONV_BUDGET_MS", "firmware/queen/sim7070_coap.h"))
 
     expect(longest_ms).to be <= described_class::FLUSH_SESSION_BUDGET_S * 1000
   end
 
-  def queen_source(file) = Rails.root.join("firmware/queen", file).read
-
-  def queen_define(name, file = "main.c")
-    queen_source(file)[/^#define\s+#{name}\s+(\d+)u?\b/, 1]&.to_i || raise("#{name} не знайдено у firmware/queen/#{file}")
+  def queen_define(name, path = "firmware/queen/main.c")
+    Rails.root.join(path).read[/^#define\s+#{name}\s+(\d+)u?\b/, 1]&.to_i || raise("#{name} не знайдено у #{path}")
   end
 end

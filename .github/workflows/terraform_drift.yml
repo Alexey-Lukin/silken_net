@@ -121,7 +121,8 @@ jobs:
           # (setup-terraform#328). Disabling it makes `$?` the real terraform code.
           terraform_wrapper: false
 
-      # -detailed-exitcode: 0 = no drift, 2 = drift (expected alert), 1 = error.
+      # -detailed-exitcode: 0 = no drift, 2 = drift (expected alert). Усе інше — плану не було: 1 — помилка,
+      # 11 Terraform навмисно лишає для власного краху, 137 і 143 — процес убито.
       # -lock=false keeps this read-only so it never blocks a concurrent apply.
       - name: Terraform plan (detailed-exitcode)
         id: plan
@@ -133,10 +134,10 @@ jobs:
           code=$?
           set -e
           echo "exitcode=$code" >> "$GITHUB_OUTPUT"
-          if [ "$code" -eq 1 ]; then
-            echo "::error::terraform plan errored (exit 1) — see log above."
-            exit 1
-          fi
+          case "$code" in
+            0|2) ;;
+            *) echo "::error::terraform plan did not finish (exit $code) — drift was NOT measured, see log above."; exit 1 ;;
+          esac
 
       - name: Flag drift
         if: steps.guard.outputs.configured == 'true' && steps.plan.outputs.exitcode == '2'

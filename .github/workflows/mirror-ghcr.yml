@@ -57,7 +57,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'release' ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     outputs:
       build: ${{ steps.decide.outputs.build }}
     steps:
@@ -82,6 +82,12 @@ jobs:
           # rebuild costs one full build, a missed one costs a live commit its `sha-` tag.
           if [ "${{ github.event_name }}" != "workflow_run" ]; then
             echo "build=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # Збірка нижче бере вершину main (GITHUB_SHA), а CI судив HEAD_SHA; пішов main уперед —
+          # вершину опублікує її власний зелений CI.
+          if [ "$GITHUB_SHA" != "$HEAD_SHA" ]; then
+            echo "::notice::main has moved on to ${GITHUB_SHA} since CI judged ${HEAD_SHA} — the tip waits for its own CI."
+            echo "build=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           # 🔴 [2026-09-03, INF.17] The base of the diff is NOT one commit. `commits/${HEAD_SHA}`
           # lists the files of the push's LAST commit only, so a multi-commit push ending in a

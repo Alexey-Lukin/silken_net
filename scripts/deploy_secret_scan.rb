@@ -7,6 +7,9 @@
 #   A. No real secret LITERAL committed on any env surface — a secret-named var must stay a
 #      REQUIRED_SECRET_NOT_SET placeholder, a shell reference ($VAR), or a ${terraform} interp.
 #      A committed key on a PUBLIC repo is an irreversible leak.
+#      In the two secrets files EVERY line is judged, and verbatim (`references` below): it reads the
+#      variable of its own name, the overlay — that name's CANOPY_* twin. A foreign name on the right is
+#      an alias, and B judges NAMES: a signing key renamed there would reach every role unseen.
 #   B. The money-signing set is JOB-ONLY — never on the internet-facing web/coap surface,
 #      and never in the GLOBAL env.secret. Security::Web3NetworkGuard enforces PRESENCE in the
 #      signer process at runtime; this is the CI gate on PLACEMENT.
@@ -37,6 +40,7 @@
 #      parser-executed proof is spec/deploy/kamal_secrets_parse_spec.rb — a text gate cannot be it.
 #   B5. No bare `${VAR:-…}` / `${VAR:=…}` in either shell-form secrets file (the anchor heredoc is
 #      terraform-interpolated and exempt). The same defect delivered RAILS_MASTER_KEY as `<key>:-}`.
+#      Carried by A's verbatim rule.
 #      REDIS_URL first (2026-08-31: canopy talking to PRODUCTION Redis); the RPC quartet
 #      ALCHEMY_POLYGON / ALCHEMY_ETHEREUM / SOLANA / CELO joined 2026-09-02 [INF.27 move (2)]
 #      (Solana and Celo left with their rails — DOC-T.131 · W5; two RPC names remain):
@@ -56,7 +60,7 @@
 #      no carrier at all — the tracker leg named only the .dockerignore half.
 #
 # Surfaces (post-OPS.37 — the Akash SDL is gone; the Kamal chain is the primary runtime):
-#   config/deploy.yml · config/deploy.canopy.yml · .kamal/secrets-common ·
+#   config/deploy.yml · config/deploy.canopy.yml · .kamal/secrets* ·
 #   terraform/compute.tf COAP_ENV heredoc · .dockerignore · .gitignore.
 #   ⚠️ Every subject here must appear in BOTH triggers — the `alloy` path-filter in ci.yml and
 #   the pattern in .githooks/pre-push — or the gate does not run on the diff it guards (four of
@@ -65,8 +69,7 @@
 #   script itself), so a reader dutifully "restoring equality" would delete live trigger paths.
 #   The heredoc's PRESENCE contract lives in
 #   spec/deploy/anchor_coap_env_spec.rb (which names must/mustn't be there); only the FORM OF
-#   VALUES is judged here — deliberately two predicates, one grammar (borrowed byte-for-byte
-#   from that spec so the heredoc never gets a second, divergent parser).
+#   VALUES is judged here — deliberately two predicates over one heredoc, found the same way.
 #
 # ⚠️ Declared vacuum: invariant A over YAML env.clear currently has ZERO subjects (no
 # secret-named var lives in a clear block). It is a standing guardrail against a future
@@ -128,8 +131,8 @@
 # Both restored byte-identically (`cmp`); GREEN before and after.
 # ⊕ 2026-09-02 (second pass, after the first canopy boot): B4's accepted FORM changed and B5 was
 # born, both mutated on the live files:
-#   B5/bare-default  REDIS_URL restored to ${CANOPY_REDIS_URL:-…}          → RED naming B5
-#   A/literal-printf RAILS_MASTER_KEY → $(printf '%s' "deadbeef")           → RED naming A (LOUD_REF admits markers and master.key only)
+#   B5/bare-default  REDIS_URL restored to ${CANOPY_REDIS_URL:-…}          → RED naming the form
+#   A/literal-printf RAILS_MASTER_KEY → $(printf '%s' "deadbeef")           → RED naming A
 #   B4/rpc-absent    SOLANA_RPC_URL remap deleted (re-run on the new form) → RED naming the inheritance
 # All restored byte-identically (`cmp`); GREEN before and after.
 # ⊕ [DOC-T.131 · W5] 2026-11-30, after the Solana cut took the member both B4/rpc-absent rows
@@ -155,6 +158,8 @@
 # All restored byte-identically (`cmp`); the gate was GREEN before and after each.
 # SUBJECT_FLOOR proved itself organically the same day: a z-after-(.*) parser bug collapsed the
 # set to 0 and the floor, not a human, caught the would-be green over an empty set.
+# Форми запису секрету (аліас, плоский env, tags, `export`, пробіли, «ІМʼЯ: значення») доводять не рядки
+# тут, а прогін: spec/deploy/deploy_secret_scan_spec.rb.
 
 require "yaml"
 
@@ -206,13 +211,13 @@ def keyed_url_value?(value)
 
   tail.split(%r{[/?&=.]}).any? { |seg| seg.length >= KEY_MIN_LEN && seg.match?(OPAQUE_TOKEN) }
 end
-SHELL_REF   = /\A\$\{?[A-Z][A-Z0-9_]*/  # $VAR / ${VAR} — NOT bare ${VAR:-default}, see B5
-# The ONLY command-substitution form invariant A accepts: a real-shell evaluation of a bash
-# default whose fallback is a loud marker or the gitignored master.key file — never a literal.
-LOUD_REF    = /\A\$\(printf '%s' "\\\$\{[A-Z][A-Z0-9_]*:-(?:[A-Z][A-Z0-9_]*_NOT_SET|\$\(cat config\/master\.key 2>\/dev\/null\))\}"\)\z/
-# B5 — bash default/alternate syntax outside a `$( )`: Dotenv reads `${NAME` and leaves the
-# rest as literal text, so the container gets `<value>:-…}` (measured on the first canopy boot).
-DOTENV_MANGLED = /(?<!\\)\$\{[A-Z][A-Z0-9_]*:[-=+?]/
+# Єдині значення, які рядок файлу секретів сміє нести. Звіряється дослівно, тож окремої граматики для аліаса,
+# хвоста після посилання й голого bash-дефолту [B5] не треба: усе, чого тут немає, — знахідка.
+def references(file, var)
+  return [ "$#{var}", "${#{var}}" ] unless file == SECRETS_CANOPY
+
+  [ %q[$(printf '%s' "\${TWIN:-TWIN_NOT_SET}")].gsub("TWIN", "CANOPY_#{var}") ]
+end
 INTERP      = /\A\$\{[^}]+\}\z/         # ${terraform.interpolation} / "${RELEASE_VERSION}"
 
 # Measured 2026-08-29: 25 in .kamal/secrets-common + 6 in the COAP_ENV heredoc = 31; 2026-09-02
@@ -277,24 +282,37 @@ bare_url_subjects = 0
 
 # --- readers -----------------------------------------------------------------
 
-# → [[scope_label, clear_hash, secret_names], ...] for every env block a Kamal config declares.
-def env_blocks(cfg)
-  blocks = [ [ "env", cfg.dig("env", "clear") || {}, Array(cfg.dig("env", "secret")) ] ]
-  # A hash-form role may carry its own env block; the array form (bare host list) carries none.
-  servers = cfg["servers"]
-  servers.each { |role, spec| blocks << [ "servers.#{role}", spec.dig("env", "clear") || {}, Array(spec.dig("env", "secret")) ] if spec.is_a?(Hash) } if servers.is_a?(Hash)
-  (cfg["accessories"] || {}).each { |name, spec| blocks << [ "accessories.#{name}", spec.dig("env", "clear") || {}, Array(spec.dig("env", "secret")) ] if spec.is_a?(Hash) }
-  blocks
+# → [[scope_label, clear_hash, secret_names], ...] — кожен env маніфеста в кожній формі, яку приймає
+# Kamal::Configuration::Env: {clear, secret, tags}; плоский хеш (увесь — clear); мітка з тими самими двома
+# формами; секрет «ІМʼЯ:ДЖЕРЕЛО», де судимо обидві половини, бо під аліасом ключ підпису дістали б усі ролі.
+def env_scopes(label, env)
+  env = {} unless env.is_a?(Hash)
+  clear   = (env.keys & %w[clear secret tags]).empty? ? env : env["clear"] || {}
+  secrets = Array(env["secret"]).flat_map { |name| name.to_s.split(":", 2) }
+  [ [ label, clear, secrets ] ] + (env["tags"] || {}).flat_map { |tag, spec| env_scopes("#{label}.tags.#{tag}", spec) }
 end
 
+def env_blocks(cfg)
+  # A hash-form role may carry its own env block; the array form (bare host list) carries none.
+  own = %w[servers accessories].flat_map do |kind|
+    cfg[kind].is_a?(Hash) ? cfg[kind].map { |name, spec| [ "#{kind}.#{name}", spec ] } : []
+  end
+  env_scopes("env", cfg["env"]) + own.flat_map { |label, spec| spec.is_a?(Hash) ? env_scopes(label, spec["env"]) : [] }
+end
+
+# Форми Dotenv, яким Kamal читає обидва файли секретів: необовʼязковий `export`, пробіли довкола «=»,
+# «ІМʼЯ: значення». Рядок поза цією граматикою вертається як [nil, рядок] і є знахідкою: мовчки
+# пропущений, він проніс би своє значення повз інваріант A.
+ASSIGNMENT = /\A\s*(?:export\s+)?([A-Z][A-Z0-9_]*)(?:\s*=|:\s)(.*)\z/
+
 def dotenv_pairs(text)
-  text.lines.filter_map do |l|
-    m = l.chomp.match(/\A\s*([A-Z][A-Z0-9_]*)=(.*)\z/) or next
-    [ m[1], m[2].strip ]
+  text.lines(chomp: true).reject { |l| l.strip.empty? || l.lstrip.start_with?("#") }.map do |l|
+    m = l.match(ASSIGNMENT)
+    m ? [ m[1], m[2].strip ] : [ nil, l.strip ]
   end
 end
 
-# Grammar lifted verbatim from spec/deploy/anchor_coap_env_spec.rb — one heredoc, one parser.
+# The heredoc is located exactly as in spec/deploy/anchor_coap_env_spec.rb.
 def anchor_coap_pairs
   lines  = File.read(ANCHOR_TF).lines
   start  = lines.index { |l| l.include?("<< 'COAP_ENV'") } or raise "coap.env heredoc start not found"
@@ -307,6 +325,9 @@ end
 configs = { KAMAL_BASE => YAML.safe_load_file(KAMAL_BASE), KAMAL_CANOPY => YAML.safe_load_file(KAMAL_CANOPY) }
 
 configs.each do |file, cfg|
+  # Kamal рендерить маніфест через ERB, а тут він читається сирим: `<%= ENV["…"] %>` у clear дав би ключ підпису
+  # всім ролям під будь-яким іменем.
+  failures << "#{file}: an ERB tag — Kamal renders it, this scan reads it raw; a secret goes through env.secret" if File.read(file).include?("<%")
   env_blocks(cfg).each do |scope, clear, secret_names|
     clear.each do |var, value|
       str = value.to_s
@@ -400,22 +421,32 @@ end
   [ SECRETS_CANOPY, dotenv_pairs(File.read(SECRETS_CANOPY)), :shell ],
   [ ANCHOR_TF,      anchor_coap_pairs,                       :interp ] ].each do |file, pairs, form|
   pairs.each do |var, value|
+    if var.nil?
+      failures << "#{file}: unreadable line '#{value[0, 12]}…' — write NAME=reference; a line this scan cannot read is a line it cannot clear"
+      next
+    end
     # D — present-but-empty (both forms).
     if value.empty?
       failures << "#{file}: #{var}= is present-but-empty — B1 silences autodetect/derive; omit the line or give it a value"
       next
     end
-    # B5 — bare bash default syntax is not Dotenv (both shell-form files are parsed by Kamal::Secrets).
-    failures << "#{file}: #{var} uses bare ${…:-…} — Kamal's Dotenv parser delivers '<value>:-…}'; write $(printf '%s' \"\\${VAR:-MARKER}\") (spec/deploy/kamal_secrets_parse_spec.rb)" if form == :shell && value =~ DOTENV_MANGLED
     # B2 — retired name as a structural key (never a grep: the name appears in prose here).
     RETIRED_NAMES.each { |name, why| failures << "#{file}: retired #{name} declared — #{why}" if var == name }
-    next unless var =~ SECRET_NAME
-
-    secret_subjects += 1
-    ok = form == :shell ? (value =~ SHELL_REF || value =~ LOUD_REF) : (value == PLACEHOLDER || value =~ INTERP)
-    expected = form == :shell ? "a shell reference ($VAR) or the loud form $(printf '%s' \"\\${VAR:-MARKER_NOT_SET}\")" : "#{PLACEHOLDER} / ${terraform interpolation}"
-    failures << "#{file}: #{var} carries a non-reference literal '#{value[0, 12]}…' — must be #{expected}" unless ok
+    secret_subjects += 1 if var =~ SECRET_NAME
+    # A — у файлах секретів секретом є кожен рядок, у heredoc анкера — лише названий секретом.
+    if form == :shell
+      allowed = references(file, var)
+      failures << "#{file}: #{var} must be exactly #{allowed.join(' or ')} (got '#{value[0, 12]}…') — another name hides the secret from invariant B, anything past the reference is a committed literal" unless allowed.include?(value)
+    elsif var =~ SECRET_NAME && value != PLACEHOLDER && value !~ INTERP
+      failures << "#{file}: #{var} carries a non-reference literal '#{value[0, 12]}…' — must be #{PLACEHOLDER} / ${terraform interpolation}"
+    end
   end
+end
+
+# Production-прогін Kamal читає ще й голий `.kamal/secrets`: файл, якого цей скан не бачить, проніс би все,
+# що судиться вище.
+(Dir[".kamal/secrets*"] - [ SECRETS_FILE, SECRETS_CANOPY ]).each do |file|
+  failures << "#{file}: a secrets file this scan does not read — keep the line in #{SECRETS_FILE} or #{SECRETS_CANOPY}, or teach the scan the file"
 end
 
 # Lantern on our own subject set — a broken text parse returns [] and prints ✓ otherwise.
@@ -438,14 +469,9 @@ CANOPY_REMAPS = %w[
   REDIS_URL ALCHEMY_ETHEREUM_RPC_URL
   ETHEREUM_ANCHOR_PRIVATE_KEY
 ].freeze
-canopy_pairs = dotenv_pairs(File.read(SECRETS_CANOPY)).to_h
-CANOPY_REMAPS.each do |name|
-  value = canopy_pairs[name]
-  if value.nil?
-    failures << "#{SECRETS_CANOPY}: no #{name} remap — canopy inherits secrets-common's $#{name} (the PRODUCTION value) on a local destination run"
-  elsif value !~ /\$\{?CANOPY_#{name}\b/ || value =~ /\$\{?#{name}\b/
-    failures << "#{SECRETS_CANOPY}: #{name} must reference $CANOPY_#{name} and never fall back to $#{name} (got '#{value[0, 40]}')"
-  end
+# The FORM of each remap is A's (`references`); what is left to judge here is that the remap exists.
+(CANOPY_REMAPS - dotenv_pairs(File.read(SECRETS_CANOPY)).map(&:first)).each do |name|
+  failures << "#{SECRETS_CANOPY}: no #{name} remap — canopy inherits secrets-common's $#{name} (the PRODUCTION value) on a local destination run"
 end
 
 # --- C: .dockerignore --------------------------------------------------------
