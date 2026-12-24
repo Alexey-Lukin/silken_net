@@ -126,7 +126,7 @@ module Api
         verify_maintainable_within_organization!(@record)
         assign_performed_at!(@record, performed_at)
 
-        if save_record
+        if linked_alert_within_organization?(@record) && save_record
           remember_idempotent_response!(
             message: I18n.t("flash.maintenance.record_created"),
             record: MaintenanceRecordBlueprint.render_as_hash(@record, view: :show)
@@ -245,12 +245,13 @@ module Api
         @record.assign_attributes(attrs)
         verify_maintainable_within_organization!(@record)
         assign_performed_at!(@record, performed_at) if performed_at_given && performed_at != printed
+        linked = linked_alert_within_organization?(@record)
         # Присвоєння «наявні + нові», не `attach`: той на незміненому записі зберігає одразу, повз
         # облік редактора нижче.
-        @record.photos = @record.photos.blobs.to_a + new_photos if new_photos.any?
+        @record.photos = @record.photos.blobs.to_a + new_photos if linked && new_photos.any?
         @record.record_editor(current_user)
 
-        if save_record
+        if linked && save_record
           respond_to do |format|
             format.json do
               render json: {
@@ -467,7 +468,8 @@ module Api
       # mass-assignment — без перевірки форестер org-A подавав би
       # decommissioning/biomass_extraction на дерево org-B (→ EcosystemHealingWorker
       # ретайрить/оголошує мертвим чуже дерево) або гасив би
-      # чужу ews-тривогу. Дзеркало organization_scoped_records, застосоване ДО save.
+      # чужу ews-тривогу (її половина — `linked_alert_within_organization?`).
+      # Дзеркало organization_scoped_records, застосоване ДО save.
       def verify_maintainable_within_organization!(record)
         # [SEC.36-B] Чужий тип відсікається ДО `record.maintainable`: коли allowlist
         # стояв ПІСЛЯ нього, пара «422 на неіснуючий id ⊥ 404 на існуючий» була
@@ -483,11 +485,18 @@ module Api
         return if target.nil?
 
         raise ActiveRecord::RecordNotFound unless acting_organization!.clusters.exists?(id: target.cluster_id)
+      end
 
-        if record.ews_alert_id.present? &&
-           !acting_organization!.ews_alerts.exists?(id: record.ews_alert_id)
-          raise ActiveRecord::RecordNotFound
-        end
+      # Номер тривоги лісник вписує й руками, з паперового бланка: одрук вертає форму з усім
+      # введеним і поміткою біля поля, а не 404 на її місці. 🔴 Чужа й неіснуюча тривога дають
+      # ТУ САМУ відповідь — різниця була б оракулом існування. Решту помилок збирає `validate`:
+      # `save` після відмови не кличеться, бо він стер би цю.
+      def linked_alert_within_organization?(record)
+        return true if record.ews_alert_id.blank? || acting_organization!.ews_alerts.exists?(id: record.ews_alert_id)
+
+        record.validate
+        record.errors.add(:ews_alert_id, :not_found_in_organization)
+        false
       end
 
       # ⚖️ [SEC.37, founder 2026-10-25] Час без зони читається в зоні ДІЛЯНКИ цілі — і лише

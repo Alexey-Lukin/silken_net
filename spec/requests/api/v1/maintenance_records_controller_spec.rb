@@ -769,6 +769,53 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       expect(response.body).not_to include(I18n.t("ui.filter_notice.filtered"))
     end
 
+    # Одрук у номері тривоги доти міняв форму на «не знайдено в матриці лісу»: нотатки й
+    # координати зникали. Чужа тривога мусить дати ДОСЛІВНО таку саму відповідь — інакше форма
+    # каже, які номери існують у чужих організаціях.
+    describe "номер тривоги, якої в організації немає" do
+      let(:absent_id)   { foreign_id + 1000 }
+      let(:foreign_id)  { create(:ews_alert, cluster: other_cluster, tree: other_tree).id }
+      let(:field_error) { I18n.t("activerecord.errors.models.maintenance_record.attributes.ews_alert_id.not_found_in_organization") }
+
+      def form_after(method, path, alert_id)
+        public_send(method, path, headers: html_headers, params: {
+          maintenance_record: {
+            maintainable_type: "Tree", maintainable_id: own_tree.id, ews_alert_id: alert_id,
+            action_type: "inspection", performed_at: "2026-05-23T10:00", latitude: "49.4285",
+            notes: "Bark intact, sensor head reseated on the north side."
+          }
+        })
+        expect(response).to have_http_status(:unprocessable_content)
+        Nokogiri::HTML5(response.body)
+      end
+
+      it "повертає форму з усім введеним і поміткою біля поля" do
+        page = nil
+        expect { page = form_after(:post, "/maintenance_records", absent_id) }.not_to change(MaintenanceRecord, :count)
+
+        field = page.at_css("input[name='maintenance_record[ews_alert_id]']")
+        expect(field["value"]).to eq(absent_id.to_s)
+        expect(page.at_css("##{field['aria-describedby']}").text).to include(field_error)
+        expect(page.at_css("textarea[name='maintenance_record[notes]']").text).to include("Bark intact, sensor head reseated")
+        expect(page.at_css("input[name='maintenance_record[latitude]']")["value"]).to eq("49.4285")
+      end
+
+      it "не відрізняє чужу тривогу від неіснуючої" do
+        absent, foreign = [ absent_id, foreign_id ].map do |id|
+          form_after(:post, "/maintenance_records", id).at_css("main").to_html.gsub(id.to_s, "N")
+        end
+
+        expect(foreign).to eq(absent)
+      end
+
+      it "тримає ту саму відповідь і в правці, а запису не міняє" do
+        page = form_after(:patch, "/maintenance_records/#{record.id}", absent_id)
+
+        expect(page.text).to include(field_error)
+        expect(record.reload).to have_attributes(ews_alert_id: nil, notes: "Routine inspection for HTML format test.")
+      end
+    end
+
     it "renders HTML for show" do
       get "/maintenance_records/#{record.id}", headers: html_headers
       expect(response).to have_http_status(:ok)
@@ -927,7 +974,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
           }
         }
       }.not_to change(MaintenanceRecord, :count)
-      expect(response).to have_http_status(:not_found)
+      expect(response).to have_http_status(:unprocessable_content)
     end
   end
 
@@ -1052,7 +1099,7 @@ describe "PATCH /maintenance_records/:id — переприв'язка до чу
           params: { maintenance_record: { ews_alert_id: foreign_alert.id } },
           headers: headers, as: :json
 
-    expect(response).to have_http_status(:not_found)
+    expect(response).to have_http_status(:unprocessable_content)
     expect(plain.reload.ews_alert_id).to be_nil
   end
 

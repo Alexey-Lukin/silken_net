@@ -18,6 +18,7 @@ en:
     data_region: Data region
     did: DID
     email_address: Email address
+    ews_alert_id: EWS alert
     fire_resistance_rating: Fire resistance rating
     foliage_density: Foliage density
     hardware_verified: Hardware verification

@@ -31,6 +31,7 @@ lv:
               decommissioning_is_final: Demontāža jau izņēma koku no flotes, tāpēc šī ieraksta darbību un mērķi mainīt nevar — kļūdu labojiet ar jaunu ierakstu.
             ews_alert_id:
               about_another_target: "— par citu koku vai klasteri; pārbaudiet numuru, citādi ieraksts aizvērtu svešu"
+              not_found_in_organization: nav atrasts jūsu organizācijas brīdinājumos
             maintainable:
               biomass_claim_needs_tree: "— biomasas izņemšanas pieteikumu iesniedz tikai par koku"
             photos:

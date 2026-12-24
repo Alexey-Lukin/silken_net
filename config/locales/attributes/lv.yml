@@ -18,6 +18,7 @@ lv:
     data_region: Datu reģions
     did: DID
     email_address: E-pasta adrese
+    ews_alert_id: EWS brīdinājums
     fire_resistance_rating: Ugunsizturības reitings
     foliage_density: Lapotnes blīvums
     hardware_verified: Aparatūras verifikācija
