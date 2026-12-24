@@ -66,6 +66,32 @@ RSpec.describe DailyAggregationWorker, type: :worker do
         expect(orchestrated_days).to eq([ "2026-12-20", "2026-12-18" ])
       end
 
+      # Вікно — тиждень: доба, що випала за нього, чекає руки, а та, що стоїть на його краю, — ще ні.
+      it "looks a whole week back, and not further" do
+        [ 12, 13 ].each { |day| create(:telemetry_log, tree: tree, created_at: Time.utc(2026, 12, day, 12)) }
+
+        travel_to(Time.utc(2026, 12, 21, 1)) do
+          described_class.new.perform
+          described_class.drain
+        end
+
+        expect(orchestrated_days).to contain_exactly("2026-12-20", "2026-12-18", "2026-12-13")
+      end
+
+      # 🔴 Добір іде ПІСЛЯ оркестратора звітної доби, тож виняток звідси повторював би джобу разом із ним: два
+      # оркестратори пишуть ту саму добу паралельно, а унікальний індекс рядків із порожнім `model_source` не зводить.
+      it "does not orchestrate the reporting day again because catching up failed" do
+        allow(AiInsight).to receive(:where).and_raise(ActiveRecord::ConnectionFailed, "server closed the connection")
+        allow(Sentry).to receive(:capture_exception)
+
+        travel_to(Time.utc(2026, 12, 21, 1)) do
+          expect { described_class.new.perform("2026-12-20") }.not_to raise_error
+        end
+
+        expect(orchestrated_days).to eq([ "2026-12-20" ])
+        expect(Sentry).to have_received(:capture_exception).with(an_instance_of(ActiveRecord::ConnectionFailed))
+      end
+
       # Добирає лише тік доби звіту: перепрогін давньої доби руками чи з DeadSet не сміє запускати інших.
       it "does not start catching up from a re-run of an old day" do
         travel_to(Time.utc(2026, 12, 21, 1)) { described_class.new.perform("2026-12-19") }

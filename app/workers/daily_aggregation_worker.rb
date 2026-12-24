@@ -5,8 +5,8 @@ class DailyAggregationWorker
   include Sidekiq::Job
 
   # Пріоритет "low". Дедуплікації на рівні черги немає (⚖️ 2026-12-17, ARCH.59 — Sidekiq
-  # Pro/Ent не купуємо): повторний прохід переписує ту саму добу — вона їде аргументом джоби,
-  # а звіт тримає унікальний індекс `ai_insights`.
+  # Pro/Ent не купуємо): ПОСЛІДОВНИЙ повторний прохід переписує ту саму добу — вона їде аргументом
+  # джоби. Паралельного твердо не стримує ніщо — стеля `InsightGeneratorService#process_cluster_batch`.
   sidekiq_options queue: "low", retry: 3
 
   # Скільки діб перед звітною тік перевіряє на пропуск. sidekiq-scheduler пропущеного тіку не повторює:
@@ -77,5 +77,10 @@ class DailyAggregationWorker
                     .distinct.pluck(:target_date)
 
     (days - done).each { |day| self.class.perform_async(day.to_s) }
+  rescue StandardError => e
+    # 🔴 Оркестратор звітної доби вже в черзі: виняток звідси повторив би джобу разом із ним, і два проходи однієї доби
+    # пішли б паралельно. Повтору й не треба — наступний тік питає те саме вікно.
+    Rails.logger.error "🛑 [Хронометрист] Добір пропущених діб не вдався (#{e.class}: #{e.message}) — перепитає наступний тік."
+    Sentry.capture_exception(e)
   end
 end

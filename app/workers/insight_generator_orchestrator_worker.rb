@@ -20,7 +20,8 @@ class InsightGeneratorOrchestratorWorker
 
   # Дедуплікації на рівні черги немає (⚖️ 2026-12-17, ARCH.59 — Sidekiq Pro/Ent не
   # купуємо): запис іде за ключем `AiInsight.reporting_date` (One-Home доби, ARCH.100),
-  # тож повторний прохід переписує ту саму добу, а не створює другу.
+  # тож ПОСЛІДОВНИЙ повторний прохід переписує ту саму добу, а не створює другу
+  # (паралельний — стеля `InsightGeneratorService#process_cluster_batch`).
   sidekiq_options queue: "low", retry: 3
 
   # [МАСШТАБ]: Кількість кластерів в одному GenerateClusterInsightWorker.
