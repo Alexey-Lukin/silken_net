@@ -41,6 +41,33 @@ module Ota
 
     def self.call(**kwargs) = new(**kwargs).call
 
+    # Вада самої прошивки — та сама для кожного кластера, тож судиться раз і до спалення версії. Цей самий вирок читає
+    # таблиця прошивок: кнопка розгортання на такій завжди вела б у відмову.
+    def self.firmware_rejection(firmware)
+      return "not_for_every_soldier" unless for_every_soldier?(firmware)
+      return "oversized_firmware" unless fits_assembly?(firmware)
+
+      nil
+    end
+
+    # Контракт чує кожен Солдат, що чує Королеву, — адресувати одну породу чи саму Королеву OTA не вміє:
+    # така прошивка дісталась би не тим деревам, а лічильник розбіжності й далі звіряв би їх зі старою.
+    private_class_method def self.for_every_soldier?(firmware)
+      firmware.target_hardware_type == BioContractFirmware::OTA_HARDWARE_TYPE && firmware.tree_family_id.nil?
+    end
+
+    # [FW.60] 16-чанк/8КБ-гейт: manifest дешевий (lazy-packages не
+    # матеріалізуються), total_chunks = чисті bytecode-чанки 0x99 —
+    # трейлер печатки 0x9B живе поза Queen-bitmap'ом і стелі не їсть.
+    # [FW.67] Друга й третя стелі — Солдата: lora_total_chunks того самого wire-потоку проти
+    # `ota_buffer` (93) і проти бітмапи перезапиту 0x55 (72).
+    private_class_method def self.fits_assembly?(firmware)
+      manifest = OtaPackagerService.prepare(firmware, chunk_size: OtaChunkable::CHUNK_SIZE)[:manifest]
+
+      manifest[:total_chunks] <= QUEEN_MAX_BYTECODE_CHUNKS &&
+        manifest[:lora_total_chunks] <= [ SOLDIER_MAX_LORA_CHUNKS, SOLDIER_REREQUEST_MAX_CHUNKS ].min
+    end
+
     def initialize(firmware:, organization:, actor:, cluster_id: nil, canary_percentage: 100)
       @firmware = firmware
       @organization = organization
@@ -50,7 +77,7 @@ module Ota
     end
 
     def call
-      if (reason = firmware_rejection)
+      if (reason = self.class.firmware_rejection(@firmware))
         skipped = target_clusters.map { |c| SkippedCluster.new(c.id, c.name, reason) }
         return Result.new(dispatched_gateways: 0, skipped_clusters: skipped, skipped_gateways: [])
       end
@@ -65,34 +92,6 @@ module Ota
     end
 
     private
-
-    # Вади самої прошивки — ті самі для кожного кластера, тож судяться раз і до спалення версії.
-    def firmware_rejection
-      return "not_for_every_soldier" unless for_every_soldier?
-      return "oversized_firmware" unless fits_assembly?
-
-      nil
-    end
-
-    # Контракт чує кожен Солдат, що чує Королеву, — адресувати одну породу чи саму Королеву OTA не вміє:
-    # така прошивка дісталась би не тим деревам, а лічильник розбіжності й далі звіряв би їх зі старою.
-    def for_every_soldier?
-      @firmware.target_hardware_type == BioContractFirmware::OTA_HARDWARE_TYPE && @firmware.tree_family_id.nil?
-    end
-
-    # [FW.60] 16-чанк/8КБ-гейт: manifest дешевий (lazy-packages не
-    # матеріалізуються), total_chunks = чисті bytecode-чанки 0x99 —
-    # трейлер печатки 0x9B живе поза Queen-bitmap'ом і стелі не їсть.
-    # [FW.67] Друга й третя стелі — Солдата: lora_total_chunks того самого wire-потоку проти
-    # `ota_buffer` (93) і проти бітмапи перезапиту 0x55 (72).
-    def fits_assembly?
-      manifest = OtaPackagerService.prepare(
-        @firmware, chunk_size: OtaChunkable::CHUNK_SIZE
-      )[:manifest]
-
-      manifest[:total_chunks] <= QUEEN_MAX_BYTECODE_CHUNKS &&
-        manifest[:lora_total_chunks] <= [ SOLDIER_MAX_LORA_CHUNKS, SOLDIER_REREQUEST_MAX_CHUNKS ].min
-    end
 
     # У одній транзакції: lock цільових кластерів → відсів rollback/порожніх →
     # canary-когорта per-cluster → hiwater-бамп + pending_firmware_id-таргет

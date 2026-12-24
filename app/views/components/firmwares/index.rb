@@ -128,6 +128,9 @@ module Firmwares
         td(class: "p-4 text-gaia-text-muted font-mono text-tiny") { moment_label(firmware.created_at) }
 
         td(class: "p-4 text-right") do
+          if (reason = Ota::DeploymentDispatcherService.firmware_rejection(firmware))
+            next span(class: "text-gaia-text-muted font-mono text-tiny") { t("flash.firmwares.skip_reasons.#{reason}") }
+          end
           next unless @organization
 
           # [UI.7] `button_to`, не рукописна `<form>`.

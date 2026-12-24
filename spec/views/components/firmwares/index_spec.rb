@@ -79,6 +79,22 @@ RSpec.describe Firmwares::Index do
       expect(html).not_to include("Order Evolution →")
     end
 
+    # Таку прошивку диспетчер відхилить завжди, тож кнопка вела б просто у відмову. Ні породи, ні стелі збирання рядок не
+    # показує — тому на місці кнопки стоїть причина.
+    { "for the Queen herself" => [ { target_hardware_type: "Gateway" }, "not_for_every_soldier" ],
+      "for hardware nobody named" => [ { target_hardware_type: nil }, "not_for_every_soldier" ],
+      "for a single species" => [ { tree_family_id: 7 }, "not_for_every_soldier" ],
+      "above the assembly ceiling" => [ { bytecode_payload: "01" * 800 }, "oversized_firmware" ] }.each do |which, (attrs, reason)|
+      it "gives the reason instead of the deploy button to a firmware #{which}" do
+        rendered = render_component(firmwares: [ build_stubbed(:bio_contract_firmware, **attrs) ], inventory_stats: mock_inventory_stats,
+                                    pagy: mock_pagy(last: 1), organization: build_stubbed(:organization))
+        command = Nokogiri::HTML5.fragment(rendered).css("tbody td").last
+
+        expect(command.at_css("form")).to be_nil
+        expect(command.text.strip).to eq(I18n.t("flash.firmwares.skip_reasons.#{reason}"))
+      end
+    end
+
     # Прошивка, завантажена без бінара (лише `bytecode_payload`), хеша не має —
     # доти цю гілку покривав мок, що НЕ оголошував поля взагалі й тому віддавав nil.
     it "displays N/A when binary_sha256 is missing" do
