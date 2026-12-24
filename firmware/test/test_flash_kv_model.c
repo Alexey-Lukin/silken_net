@@ -151,6 +151,7 @@ static void life(Fault f, int puts)
     fault = f;
     op = rd = dead = nmi = 0;
     boots++;
+    memset(&kv, 0, sizeof kv);   /* скид: .bss у нулях — поле, якого Mount не виставив, не сміє вціліти з минулого життя */
     if (!FlashKv_Mount(&kv, &flash_ops, NULL, DWS) && !dead) broken = "не змонтувалось";
     if (broken) return;
     judge();
