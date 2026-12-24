@@ -330,6 +330,18 @@ TEST(test_second_cut_inside_tombstone_keeps_torn_slot_hidden) {
     ASSERT_EQ(FlashRing_Count(&r), 2);
     ASSERT_REC(&r, 0, 1);
     ASSERT_REC(&r, 1, 3);
+
+    /* Голова після старту — перший слот без used-біта. Надгробок без нього лишив би її на
+     * порваному слоті: прийнятий запис за ним не читався б, а наступний Append гасив би його
+     * як сироту. */
+    ASSERT_TRUE(FlashRing_Mount(&r, &mock_ops, &m, MOCK_SECTORS));
+    ASSERT_REC(&r, 1, 3);
+    make_rec(rec, 4);
+    ASSERT_TRUE(FlashRing_Append(&r, rec));
+    ASSERT_EQ(FlashRing_Count(&r), 3);
+    ASSERT_REC(&r, 0, 1);
+    ASSERT_REC(&r, 1, 3);
+    ASSERT_REC(&r, 2, 4);
 }
 
 TEST(test_erase_fail_refuses_append_state_intact) {
