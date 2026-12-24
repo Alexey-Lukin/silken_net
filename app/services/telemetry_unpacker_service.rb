@@ -437,17 +437,15 @@ class TelemetryUnpackerService < ApplicationService
     # emergency TX. Тут ми ловимо повторюваний nonce атомарною unique-вставкою
     # у Postgres (`panic_replayed?` → `ReplayNonce`, SEC.39). [HW.30] Писача паніки в
     # Солдата більше немає, тож БУДЬ-ЯКИЙ panic-кадр — аномалія прошивки або
-    # підробка; сторожа лишається tripwire'ом, а сплеск відмов видає шторм
-    # повторів (`sn-alert-panic-replay`). Поза-panic пакети нічого не платять
-    # (counter-перевірка пропускається).
+    # підробка; сторожа лишається tripwire'ом, а сплеск відмов у підписаних батчах
+    # видає шторм повторів (`sn-alert-panic-replay`). Поза-panic пакети нічого не
+    # платять (counter-перевірка пропускається).
     if panic
       panic_counter = pad_data[2..3].to_s.unpack1("n").to_i
       if panic_counter.positive? && panic_replayed?(hex_did, panic_counter)
-        Rails.logger.warn(
-          "🛡️ [SEC.10] Panic replay rejected for #{hex_did}: counter=#{panic_counter} " \
-          "already seen within #{PANIC_NONCE_TTL.inspect} window."
-        )
-        SilkenNet::Metrics::PANIC_REPLAY_REJECTED_TOTAL.increment
+        distrust "🛡️ [SEC.10] Panic replay rejected for #{hex_did}: counter=#{panic_counter} " \
+                 "already seen within #{PANIC_NONCE_TTL.inspect} window.",
+                 SilkenNet::Metrics::PANIC_REPLAY_REJECTED_TOTAL
         return
       end
     end

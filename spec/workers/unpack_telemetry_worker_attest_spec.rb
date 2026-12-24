@@ -874,6 +874,24 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         .and change { seen_by("sn-alert-unattested-rejects") }.by(1)
       expect { deliver(signed(tampered, health: ccm_health)) }.to change { seen_by("sn-alert-ccm-mic-fail") }.by(1)
     end
+
+    # ECB: байт статусу першого запису — останній у першому блоці, тож біт IV перевертає рівно його, і звичайний кадр стає
+    # «панікою», чий лічильник — байт часу для сусідів. Далі досить повторювати той самий батч.
+    it "повтор перехопленого батча, перетвореного на паніку, — не P0; той самий повтор у підписаному — P0" do
+      create(:hardware_key, device_uid: create(:tree, did: "SNET-0000ABCD", cluster: cluster).did, aes_key_hex: SecureRandom.hex(16).upcase)
+      forged = encrypt_body(build_chunk("0000ABCD", -70, 3500, 25, 0, 100, 10, 3, "\x00\x00\x5A\x00".b), key_record.binary_key)
+      forged.setbyte(15, forged.getbyte(15) ^ TelemetryUnpackerService::PANIC_FLAG_BIT)
+      expect { deliver(forged) }.to change { TelemetryLog.where(panic: true).count }.by(1)
+      allow(Rails.logger).to receive(:warn)
+
+      expect { deliver(forged) }
+        .to change { seen_by("sn-alert-panic-replay") }.by(0)
+        .and change { seen_by("sn-alert-unattested-rejects") }.by(1)
+      expect(Rails.logger).to have_received(:warn).with(a_string_including("SNET-0000ABCD", "· Королева #{gateway.uid}"))
+      expect { deliver(signed(forged)) }
+        .to change { seen_by("sn-alert-panic-replay") }.by(1)
+        .and change { seen_by("sn-alert-unattested-rejects") }.by(0)
+    end
   end
 
   describe "#perform з legacy-батчем (L0, незмінна поведінка)" do

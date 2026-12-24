@@ -381,6 +381,8 @@ groups:
 
       # -----------------------------------------------------------------------
       # P0: Panic replay attack spike
+      # ⚠️ Лише кадри ПІДПИСАНОГО батча (`attested`), як у sn-alert-fraud-detected: непідписаний
+      # перехоплений батч стає «панікою» від одного біта, і повторювати його може будь-хто.
       # -----------------------------------------------------------------------
       - uid: sn-alert-panic-replay
         title: "🔴 Panic packet replay attack detected"
@@ -390,7 +392,7 @@ groups:
             relativeTimeRange: { from: 300, to: 0 }
             datasourceUid: ${DATASOURCE_UID}
             model:
-              expr: "rate(silkennet_panic_replay_rejected_total[5m])"
+              expr: 'rate(silkennet_panic_replay_rejected_total{attested="true"}[5m])'
               refId: A
           - refId: B
             datasourceUid: "__expr__"
@@ -415,7 +417,7 @@ groups:
         for: 2m
         annotations:
           summary: "Panic replay rate = {{ $values.B.Value | printf \"%.4f\" }}/s. Можливий forged panic packet injection."
-          description: "SEC.10 Frame Counter nonce (атомарна unique-вставка в Postgres, SEC.39) відхиляє дублікати. Різкий стрибок означає одне з ДВОХ: attacker (replay forged panic-кадрів; з HW.30 у Солдата немає писача паніки, тож будь-який panic-кадр — аномалія прошивки або підробка, алерту він не піднімає) або LoRa mesh duplicate storm. Збій сховища сюди більше не потрапляє — він гучна втрата кадру в лозі чанка (00_07 SEC.39). Звір DID pattern."
+          description: "SEC.10 Frame Counter nonce (атомарна unique-вставка в Postgres, SEC.39) відхиляє дублікати. Батчі ПІДПИСАНІ, тож повтори чула сама Королева в ефірі, а не порт інтейку (непідписані — warning sn-alert-unattested-rejects). Різкий стрибок означає одне з ДВОХ: attacker (replay forged panic-кадрів; з HW.30 у Солдата немає писача паніки, тож будь-який panic-кадр — аномалія прошивки або підробка, алерту він не піднімає) або LoRa mesh duplicate storm. Збій сховища сюди більше не потрапляє — він гучна втрата кадру в лозі чанка (00_07 SEC.39). Звір DID pattern."
           runbook_url: "docs/03_05_Hardware_Symmetric_Crypto_and_Security.md#21-soldier--queen-lora-uplink-aes-128-ecb-transitional--aes-128-ccm-target"
         labels:
           severity: critical
@@ -1174,8 +1176,8 @@ groups:
           team: security
 
       # -----------------------------------------------------------------------
-      # P1: Відхилені кадри НЕПІДПИСАНОГО батча [ARCH.109] — близнюк двох P0
-      # (`sn-alert-fraud-detected` · `sn-alert-ccm-mic-fail`) для `attested="false"`.
+      # P1: Відхилені кадри НЕПІДПИСАНОГО батча [ARCH.109] — близнюк трьох P0
+      # (`sn-alert-fraud-detected` · `sn-alert-ccm-mic-fail` · `sn-alert-panic-replay`) для `attested="false"`.
       # ⚠️ Не P0 з тієї самої підстави, що сусід вище. Ціна: Королева без зареєстрованого
       # ключа підпису P0 не будить — чужий вузол у її ефірі видно лише тут.
       # -----------------------------------------------------------------------
@@ -1187,7 +1189,7 @@ groups:
             relativeTimeRange: { from: 3600, to: 0 }
             datasourceUid: ${DATASOURCE_UID}
             model:
-              expr: 'sum by (slot) (increase(silkennet_telemetry_fraud_detected_total{attested="false"}[1h])) + sum by (slot) (increase(silkennet_telemetry_ccm_mic_fail_total{attested="false"}[1h]))'
+              expr: 'sum by (slot) (increase(silkennet_telemetry_fraud_detected_total{attested="false"}[1h])) + sum by (slot) (increase(silkennet_telemetry_ccm_mic_fail_total{attested="false"}[1h])) + sum by (slot) (increase(silkennet_panic_replay_rejected_total{attested="false"}[1h]))'
               refId: A
           - refId: B
             datasourceUid: "__expr__"
@@ -1212,7 +1214,7 @@ groups:
         for: 5m
         annotations:
           summary: "{{ $values.B.Value | printf \"%.0f\" }} кадрів непідписаних батчів відхилено за 1h — джерела не доведено."
-          description: "Батч без чинного підпису Королеви, а в ньому шум, невідомий DID, MIC, що не сходиться, або бали поза смугою прошивки (такий кадр лягає). (1) Сторонній: UID їде відкритим текстом, тож такий батч кладе будь-хто. (2) Наша Королева говорить без підпису — ключ не прошито, не зареєстровано (attest_no_pubkey) чи зареєстрований пошкоджено (attest_bad_stored_key): тоді причина та сама, що в P0 sn-alert-fraud-detected або sn-alert-ccm-mic-fail, але P0 за неї не буде, доки ключ не зареєстровано (HardwareKey#register_attestation_key!). Розводить їх gateways.last_attested_at: свіжий — справжні батчі цієї Королеви підписані, отже (1). Котрий кадр і чий — рядок самого кадру в лозі job-процесу: DID, причина і наприкінці «· Королева <UID>». 03_05 §2.2."
+          description: "Батч без чинного підпису Королеви, а в ньому шум, невідомий DID, MIC, що не сходиться, повтор панічного кадру або бали поза смугою прошивки (такий кадр лягає). (1) Сторонній: UID їде відкритим текстом, тож такий батч кладе будь-хто. (2) Наша Королева говорить без підпису — ключ не прошито, не зареєстровано (attest_no_pubkey) чи зареєстрований пошкоджено (attest_bad_stored_key): тоді причина та сама, що в P0 sn-alert-fraud-detected, sn-alert-ccm-mic-fail або sn-alert-panic-replay, але P0 за неї не буде, доки ключ не зареєстровано (HardwareKey#register_attestation_key!). Розводить їх gateways.last_attested_at: свіжий — справжні батчі цієї Королеви підписані, отже (1). Котрий кадр і чий — рядок самого кадру в лозі job-процесу: DID, причина і наприкінці «· Королева <UID>». 03_05 §2.2."
           runbook_url: "docs/03_05_Hardware_Symmetric_Crypto_and_Security.md"
         labels:
           severity: warning
