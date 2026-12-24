@@ -834,7 +834,7 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 | **Тригер** | Sidekiq cron: щодня 01:00 UTC |
 | **Вхід** | `date_string` (String ISO8601). Без нього — лише тік крону: до бази не ходить, ставить себе ж із `AiInsight.reporting_date` і виходить |
 | **Сервіси** | `InsightGeneratorOrchestratorWorker.perform_async(target_date.to_s)`; прохід доби звіту ще й ставить у чергу доби з останніх `CATCH_UP_DAYS` = 7, за які немає кластерного інсайту, — пропущений тік (о 01:00 лежав Redis чи машина) sidekiq-scheduler не повторює. Збій добору джоби не валить: повтор поставив би другий оркестратор звітної доби, а те саме вікно перепитає наступний тік |
-| **Side Effects** | → `InsightGeneratorOrchestratorWorker` (чанки; кожен чанк після своїх інсайтів перераховує здоровʼя своїх кластерів — картка `GenerateClusterInsightWorker`); cron 02:00 UTC (`ClusterHealthCheckWorker`) — запасний. При відсутності телеметрії — лише WARN-лог; повістку `global_blackout` знято (⚖️ «П4 — договір NaaS» Р2, [`01_03 §4`](01_03_Node_Rulings)): машинного резолвера в неї не було, тож вона глушила тишу дерев кластера, доки її не закриє людина. |
+| **Side Effects** | → `InsightGeneratorOrchestratorWorker` (чанки; кожен чанк після своїх інсайтів перераховує здоровʼя своїх кластерів — картка `GenerateClusterInsightWorker`); cron 02:00 UTC (`ClusterHealthCheckWorker`) — запасний. Доба без жодного кадру йде тим самим шляхом: оркестратор кладе деревам «не виміряно», пише WARN і чанків не ставить; повістку `global_blackout` знято (⚖️ «П4 — договір NaaS» Р2, [`01_03 §4`](01_03_Node_Rulings)): машинного резолвера в неї не було, тож вона глушила тишу дерев кластера, доки її не закриє людина. |
 
 > ⚫ **[S6.8] Будня межа повістки блекауту — без предмета:** повістку `global_blackout` знято (⚖️ «П4 — договір NaaS» Р2, [`01_03 §4`](01_03_Node_Rulings)); тіло — тег `pre-naas-cut-2026-12-21`.
 
@@ -844,9 +844,9 @@ Internal-admin сервіси конвеєра прошивки/провіжин
 |----------|----------|
 | **Черга** | `low` |
 | **Retry** | 3; дедуплікації на рівні черги немає (⚖️ 2026-12-17, §11 DOC-R.10) — повтор переписує ту саму добу (`AiInsight.reporting_date`) |
-| **Тригер** | `DailyAggregationWorker` (після перевірки наявності телеметрії) |
+| **Тригер** | `DailyAggregationWorker` — за кожну добу, і за темну теж |
 | **Вхід** | `date_string` (String ISO8601, опціонально — default вчора UTC) |
-| **Що робить** | Визначає кластери з даними за день через `InsightGeneratorService#cluster_baselines` (один SQL-запит). Розбиває кластери на чанки по `CLUSTER_BATCH_SIZE = 100` та enqueue `GenerateClusterInsightWorker` для кожного чанку. Ідемпотентність — на рівні child-воркерів (per-cluster delete+insert). |
+| **Що робить** | Визначає кластери з даними за день через `InsightGeneratorService#cluster_baselines` (один SQL-запит). За добу звіту зануляє стрес дерев поза ними (`reset_stress_outside`), а порожня множина на цьому й кінчає прохід. Розбиває кластери на чанки по `CLUSTER_BATCH_SIZE = 100` та enqueue `GenerateClusterInsightWorker` для кожного чанку. Ідемпотентність — на рівні child-воркерів (per-cluster delete+insert). |
 | **Side Effects** | N × `GenerateClusterInsightWorker`. Кроку «після всіх чанків» немає (⚖️ 2026-12-17 — Sidekiq Pro з його `Batch` не купуємо, §11 DOC-R.10): порядок «після інсайтів доби» тримає сам чанк (картка нижче), cron `ClusterHealthCheckWorker` — запасний. |
 
 #### `GenerateClusterInsightWorker`

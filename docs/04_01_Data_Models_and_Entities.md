@@ -318,7 +318,7 @@ dormant ──reactivate──► active
 > | Хто мовчить | Механізм | Чому окремо |
 > |---|---|---|
 > | дерево в кластері, що має дані | `InsightGeneratorService#process_cluster_trees` — явний `nil` замість `next` | цикл уже обходить кожне дерево кластера; додається лише запис |
-> | кластер, що замовк ЦІЛКОМ | `InsightGeneratorService.reset_stress_outside(cluster_ids)` — один set-based `UPDATE` | обидва шляхи писача (синхронний і шардований) беруть `cluster_baselines.keys`, тобто мовчазний кластер не відвідується ВЗАГАЛІ |
+> | кластер, що замовк ЦІЛКОМ | `InsightGeneratorService.reset_stress_outside(cluster_ids)` — один set-based `UPDATE` | обидва шляхи писача (синхронний і шардований) беруть `cluster_baselines.keys`, тобто мовчазний кластер не відвідується ВЗАГАЛІ. Доба, за яку не прийшло жодного кадру нізвідки, — той самий випадок із порожнім переліком, тож `DailyAggregationWorker` ставить оркестратор і за неї |
 >
 > ⚠️ Другий механізм враховує `cluster_id IS NULL` **явно**: `belongs_to :cluster,
 > optional: true`, а `NOT IN` такі рядки мовчки виключає (та сама сліпота, що
@@ -731,7 +731,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 >
 > 🔒 **Носій інваріанта — `spec/quality/partition_key_discipline_spec.rb`** (mutation-verified у два плечі: незадекларований `.reload` і незапрунене id-звертання червонять поіменно). До нього правило трималось лише на пам'яті автора й було порушене щонайменше тричі. Стеля гейта чесно названа в його шапці — зокрема він НЕ бачить preload асоціацій і НЕ читає прози.
 >
-> **Інвентар читачів за PK:** після зрізу W1 — порожній (мінт-воркери й `MintingRollbackService` знято). `DailyAggregationWorker` читає набір за межею `created_at: day_range` — 1-2 партиції.
+> **Інвентар читачів за PK:** після зрізу W1 — порожній (мінт-воркери й `MintingRollbackService` знято). Добова агрегація (`InsightGeneratorService`) читає набір за межею `created_at` однієї доби — 1-2 партиції.
 >
 > **Observability:** лічильники `silkennet_telemetry_log_unpruned_lookups_total` і `silkennet_blockchain_transaction_unpruned_lookups_total` разом із правилами `sn-alert-telemetry-unpruned-lookups` / `sn-alert-blockchain-tx-unpruned-lookups` знято зрізом W1 — писачів не лишилось.
 >

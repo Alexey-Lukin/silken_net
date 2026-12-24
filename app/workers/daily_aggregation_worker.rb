@@ -32,23 +32,9 @@ class DailyAggregationWorker
     # запускаємо оркестратор чанків. Кожен чанк після своїх інсайтів перераховує здоровʼя
     # своїх кластерів (GenerateClusterInsightWorker); cron 02:00 UTC (ClusterHealthCheckWorker) — запасний.
     #
-    # Перевіряємо наявність телеметрії перед запуском оркестратора.
-    # EDGE CASE: якщо телеметрія існує, але всі дерева неактивні —
-    # оркестратор побачить порожній cluster_baselines і поверне nil, не поставивши чанків.
-    has_telemetry = TelemetryLog.where(created_at: target_date.beginning_of_day..target_date.end_of_day).exists?
-
-    if has_telemetry
-      InsightGeneratorOrchestratorWorker.perform_async(target_date.to_s)
-
-      Rails.logger.info "✅ [Хронометрист] Дані є за #{target_date}. Батч-агрегацію запущено."
-    else
-      Rails.logger.warn "⚠️ [Хронометрист] За #{target_date} не знайдено даних для агрегації. Ланцюг аудиту зупинено."
-      # ⊕ [ARCH.123] Повістку `global_blackout` знято (⚖️ founder 2026-12-20, «П4 — договір
-      # NaaS» Р2, `01_03 §4`): машинного резолвера в неї не було, тож вона глушила тишу
-      # дерев кластера, доки її не закриє людина, — глушник, що переживав власну причину.
-      # Темний кластер глушить пара Королеви (`queen_offline`/`queen_uplink_lost`), а
-      # алерти тиші дерев приходять раніше за цей крон (sweeper кожні 5 хв, поріг 24 год).
-    end
+    # За темну добу — теж: «не виміряно» деревам кладе саме оркестратор [ARCH.84], а порожню множину кластерів він
+    # розбирає сам. Гейт на наявність телеметрії лишав би їм стрес останньої живої доби, доки темрява триває.
+    InsightGeneratorOrchestratorWorker.perform_async(target_date.to_s)
 
     # Лише з доби звіту: перепрогін давньої доби (руками чи з DeadSet) не запускає інших.
     enqueue_missed_days(target_date) if target_date == AiInsight.reporting_date
@@ -68,7 +54,7 @@ class DailyAggregationWorker
 
   private
 
-  # Доба без кластерного інсайту — пропущена або темна; яка з двох, розсудить її власна джоба (є телеметрія чи ні).
+  # Доба без кластерного інсайту — пропущена або темна; яка з двох, розсудить її оркестратор.
   # Кластерний рядок, а не деревний: їх на добу стільки, скільки кластерів. ⚠️ Стелі: добу, з якої доїхала лише
   # частина чанків, це вважає зробленою (решта — у DeadSet), а темну перепитує щоночі, доки вона у вікні.
   def enqueue_missed_days(reporting_date)

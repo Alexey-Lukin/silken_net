@@ -57,17 +57,9 @@ RSpec.describe DailyAggregationWorker, type: :worker do
         create(:ai_insight, analyzable: tree.cluster, insight_type: :daily_health_summary, target_date: Date.new(2026, 12, 19))
       end
 
-      it "picks up the days that have telemetry and no insight, after the reporting day itself" do
-        travel_to(Time.utc(2026, 12, 21, 1)) do
-          described_class.new.perform
-          described_class.drain
-        end
-
-        expect(orchestrated_days).to eq([ "2026-12-20", "2026-12-18" ])
-      end
-
-      # Вікно — тиждень: доба, що випала за нього, чекає руки, а та, що стоїть на його краю, — ще ні.
-      it "looks a whole week back, and not further" do
+      # Вікно — тиждень: доба, що випала за нього, чекає руки, а та, що стоїть на його краю, — ще ні. Темну від
+      # пропущеної відрізняє вже оркестратор: чанк дістає лише доба з телеметрією.
+      it "picks up the days of the past week that have no insight, after the reporting day itself" do
         [ 12, 13 ].each { |day| create(:telemetry_log, tree: tree, created_at: Time.utc(2026, 12, day, 12)) }
 
         travel_to(Time.utc(2026, 12, 21, 1)) do
@@ -75,7 +67,10 @@ RSpec.describe DailyAggregationWorker, type: :worker do
           described_class.drain
         end
 
-        expect(orchestrated_days).to contain_exactly("2026-12-20", "2026-12-18", "2026-12-13")
+        expect(orchestrated_days).to eq([ "2026-12-20", *(13..18).map { |day| "2026-12-#{day}" } ])
+
+        InsightGeneratorOrchestratorWorker.drain
+        expect(GenerateClusterInsightWorker.jobs.map { |job| job["args"].last }).to eq([ "2026-12-20", "2026-12-13", "2026-12-18" ])
       end
 
       # 🔴 Добір іде ПІСЛЯ оркестратора звітної доби, тож виняток звідси повторював би джобу разом із ним: два
@@ -102,10 +97,19 @@ RSpec.describe DailyAggregationWorker, type: :worker do
     end
 
     context "when no telemetry data available" do
-      it "does not enqueue InsightGeneratorOrchestratorWorker" do
-        described_class.new.perform("2026-03-06")
+      # Єдина Королева лягла — за добу жодного кадру ніде. Без цього проходу дерева тримали б стрес останньої живої
+      # доби весь час темряви: і сторінка дерева, і колір на мапі.
+      it "clears the stress of the last live day" do
+        tree = create(:tree, status: :active)
+        tree.update_column(:latest_stress_index, 0.42)
 
-        expect(InsightGeneratorOrchestratorWorker.jobs).to be_empty
+        travel_to(Time.utc(2026, 12, 21, 1)) do
+          described_class.new.perform("2026-12-20")
+          InsightGeneratorOrchestratorWorker.drain
+        end
+
+        expect(tree.reload.latest_stress_index).to be_nil
+        expect(GenerateClusterInsightWorker.jobs).to be_empty
       end
 
       # ⊕ [ARCH.123] Повістку `global_blackout` знято («П4 — договір NaaS» Р2, ⚖️ founder
@@ -143,12 +147,10 @@ RSpec.describe DailyAggregationWorker, type: :worker do
         expect(Rails.logger).to have_received(:error).with(/"not-a-date"/)
       end
 
-      it "re-raises StandardError for Sidekiq retry" do
-        allow(TelemetryLog).to receive(:where).and_raise(StandardError, "DB connection lost")
+      it "re-raises a refused enqueue, so Sidekiq repeats the day" do
+        allow(InsightGeneratorOrchestratorWorker).to receive(:perform_async).and_raise(RedisClient::CannotConnectError)
 
-        expect {
-          described_class.new.perform("2026-03-06")
-        }.to raise_error(StandardError, "DB connection lost")
+        expect { described_class.new.perform("2026-03-06") }.to raise_error(RedisClient::CannotConnectError)
       end
     end
   end
