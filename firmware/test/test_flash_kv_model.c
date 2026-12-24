@@ -4,14 +4,14 @@
  *
  * test_flash_kv.c тримає сценарії з іменами, стенд обривів — випадкову бурю; тут повний перебір. Сторінка мала й
  * ущільнюється що кілька записів, тож біди можна перебрати всі: обрив будь-якої операції (програмування лишає
- * один із пʼяти слідів, стирання — будь-яку підмножину dw), другий обрив на відновленні, хибне читання, операція,
- * що лягла попри «ні», мертва комірка, відмова, FINI, що згодом не читається.
+ * один із пʼяти слідів, стирання — будь-яку підмножину dw, цілих чи зіпсованих), другий обрив на відновленні, хибне
+ * читання, операція, що лягла попри «ні», мертва комірка, відмова, FINI, що читається через раз.
  *
  * Оракул. Підтверджене — те, про що Put32 сказав 1. Після будь-якої біди Mount вдається, а Get32 віддає
  * підтверджене або новіше, яке встигли спробувати; старішого — ніколи.
  *
  * Мутація, що вбиває кожен інваріант flash_kv.c (найвужчий тест, який червоніє):
- *   I1  курсор стає на перший стертий dw, а не за останній зайнятий → test_a_second_cut_during_recovery
+ *   I1  курсор стає на перший стертий dw, а не за останній зайнятий → test_a_cut_at_any_operation
  *   I2  FINI програмується до записів                               → test_a_cut_at_any_operation
  *   I3  стару сторінку стирають до побудови нової                   → test_a_cut_at_any_operation
  *   I4  kv_read вірить першому читанню                              → test_one_misread_anywhere
@@ -32,6 +32,7 @@ static int tests_failed = 0;
 #define RUN(name) do { \
     int _f = tests_failed; \
     late_nmi = 0; \
+    margin = 1; \
     printf("  %-58s", #name); \
     name(); \
     if (tests_failed == _f) { printf(" ✅\n"); tests_passed++; } \
@@ -42,19 +43,21 @@ static int tests_failed = 0;
 enum { DWS = 8, OPS = 256 };
 #define ERASED UINT64_MAX
 #define UNDONE 0x0000FF0000000000ull    /* біти, яких обрив не встиг запрограмувати: ключ цілий, значення — ні */
+#define SEQGONE 0x00000000FFFF0000ull   /* у заголовка стерлось саме поле seq: магія ціла, а seq — найвища */
 
 typedef enum {
     WHOLE,
     GHOST,          /* читається стертим, а запису не бере */
     UNREADABLE,     /* ECCD → 0 (flash_eccd.h) */
     FADES,          /* ліг, та з другого старту вже не читається */
+    WAKES,          /* навпаки: на першому старті не читається, далі — так */
     DEAD            /* GHOST, якого не лікує й стирання */
 } Trace;
 typedef struct { uint64_t v; uint8_t trace, born; } Dw;
 
-/* Що лишає обірване програмування; обірване стирання — маска dw, що вціліли, і їхній слід (KEPT · TORN · STUCK). */
-enum { NOTHING, GHOSTLY, BROKEN, SPOILT, LANDED, FADING, HOWS = FADING };
-enum { KEPT = 0, TORN = 1 << DWS, STUCK = 2 << DWS, MASKS = 3 << DWS };
+/* Що лишає обірване програмування; обірване стирання — маска dw, що вціліли, і їхній слід (KEPT · TORN · STUCK · JUNK). */
+enum { NOTHING, GHOSTLY, BROKEN, SPOILT, LANDED, FADING, WAKING, HOWS = FADING };
+enum { KEPT = 0, TORN = 1 << DWS, STUCK = 2 << DWS, JUNK = 3 << DWS, MASKS = 4 << DWS };
 
 /* Біда одного старту: номер операції чи читання; -1 — немає. */
 typedef struct { int cut, how, refuse, landed, misread; uint64_t as; } Fault;
@@ -68,13 +71,14 @@ static Dw      flash[2 * DWS];
 static Fault   fault;
 static int     op, rd, dead, boots;
 static int     late_nmi, nmi;       /* NMI запізнюється: нуль дістає не порваний dw, а наступне читання */
+static uint16_t margin;             /* скільки вільних dw кличе ущільнення; 0 — сторінку пишуть до останнього */
 static uint8_t erases[OPS];         /* котрі операції цього старту — стирання */
 
 static uint64_t flash_read(void *io, uint32_t off)
 {
     (void)io;
     const Dw *d = &flash[off / 8u];
-    const int unreadable = d->trace == UNREADABLE || (d->trace == FADES && boots > d->born + 1);
+    const int unreadable = d->trace == UNREADABLE || (d->trace == FADES && boots > d->born + 1) || (d->trace == WAKES && boots == d->born + 1);
     uint64_t v = (d->trace == GHOST || d->trace == DEAD) ? ERASED : unreadable ? 0u : d->v;
     if (nmi) v = 0u;
     nmi = late_nmi && unreadable;
@@ -94,7 +98,7 @@ static int flash_program(void *io, uint32_t off, uint64_t v)
     d->v = (dead && fault.how == SPOILT) ? v | UNDONE : v;
     if (dead && fault.how == GHOSTLY) d->trace = GHOST;
     if (dead && fault.how == BROKEN)  d->trace = UNREADABLE;
-    if (dead && fault.how == FADING)  { d->trace = FADES; d->born = (uint8_t)boots; }
+    if (dead && fault.how >= FADING)  { d->trace = fault.how == FADING ? FADES : WAKES; d->born = (uint8_t)boots; }
     return !dead && n != fault.landed;
 }
 
@@ -109,8 +113,11 @@ static int flash_erase(void *io, uint8_t page)
     for (int i = 0; i < DWS; i++) {
         Dw *d = &flash[page * DWS + i];
         if (dead && (fault.how >> i & 1)) {
-            if (d->v != ERASED && fault.how & TORN)  d->trace = UNREADABLE;
-            if (d->v != ERASED && fault.how & STUCK) d->trace = GHOST;
+            const int left = fault.how >> DWS << DWS;
+            if (d->v == ERASED) continue;
+            if (left == TORN)  d->trace = UNREADABLE;
+            if (left == STUCK) d->trace = GHOST;
+            if (left == JUNK)  d->v |= i < 2 ? SEQGONE : UNDONE;
             continue;
         }
         d->v = ERASED;
@@ -159,7 +166,7 @@ static void life(Fault f, int puts)
     for (int i = 0; i < puts && !dead; i++) {
         put(OFTEN);
         if (i % 3 == 0) put(RARE);
-        if (!dead && FlashKv_NeedsCompact(&kv, 1u) && !FlashKv_Compact(&kv) && !dead) compact_no++;
+        if (!dead && FlashKv_NeedsCompact(&kv, margin) && !FlashKv_Compact(&kv) && !dead) compact_no++;
     }
     judge();
 }
@@ -217,11 +224,13 @@ static int how(const Plan *p, int n, int i)   { return p->erase[n] ? MASK[i] : i
 /* ── Біди ── */
 static void test_a_cut_at_any_operation(void)
 {
-    const Plan p = plan_of(NONE, PUTS, -1);
-    ASSERT_TRUE(!broken && kv.seq > 3u && p.ops < OPS);    /* у житті, що перебирають, кілька ущільнень */
-    for (late_nmi = 0; late_nmi < 2; late_nmi++)
-        for (int n = 0; n < p.ops; n++)
-            for (int h = 0; h < (p.erase[n] ? (int)MASKS : (int)HOWS); h++) ASSERT_TRUE(survives(cut_at(NONE, n, h), PUTS, NONE, FEW));
+    for (margin = 0; margin < 2u; margin++)
+        for (late_nmi = 0; late_nmi < 2; late_nmi++) {
+            const Plan p = plan_of(NONE, PUTS, -1);
+            ASSERT_TRUE(!broken && kv.seq > 2u && p.ops < OPS);    /* у житті, що перебирають, кілька ущільнень */
+            for (int n = 0; n < p.ops; n++)
+                for (int h = 0; h < (p.erase[n] ? (int)MASKS : (int)HOWS); h++) ASSERT_TRUE(survives(cut_at(NONE, n, h), PUTS, NONE, FEW));
+        }
 }
 
 static void test_a_second_cut_during_recovery(void)
@@ -314,14 +323,15 @@ static void test_one_refusal_on_ruined_pages_still_mounts(void)
         }
 }
 
-/* FINI ліг не до кінця: на першому старті читається, далі — ні. Перенести журнал мусить сам старт, тож другий прохід
- * дає після нього один запис без ущільнення: воно перенесло б журнал замість старту й сховало б, що той не зробив нічого. */
-static void test_a_fini_that_fades_costs_nothing(void)
+/* FINI читається через раз: на першому старті так, далі — ні, або навпаки. Рятує сам старт: переносить журнал на свіжу
+ * сторінку — чи прибирає недобудову, поки її FINI мовчить. Тож другий прохід дає після нього один запис без ущільнення:
+ * воно зробило б те саме замість старту й сховало б, що той не зробив нічого. */
+static void a_fini_that_flickers(int how)
 {
     const Plan p = plan_of(NONE, PUTS, -1);
     for (int n = 0; n < p.ops; n++) {
         if (p.erase[n]) continue;
-        const Fault a = cut_at(NONE, n, FADING);
+        const Fault a = cut_at(NONE, n, how);
         for (int puts = 0; puts < 2; puts++) ASSERT_TRUE(survives(a, PUTS, NONE, puts));
         factory();
         life(a, PUTS);
@@ -332,6 +342,8 @@ static void test_a_fini_that_fades_costs_nothing(void)
         ASSERT_TRUE(!broken);
     }
 }
+static void test_a_fini_that_fades_costs_nothing(void) { a_fini_that_flickers(FADING); }
+static void test_a_fini_that_wakes_costs_nothing(void) { a_fini_that_flickers(WAKING); }
 
 /* Операція не відбулась: у справному житті й після кожного обриву. */
 static void test_one_refusal_anywhere(void)
@@ -362,6 +374,7 @@ int main(void)
     RUN(test_compaction_after_a_cut_succeeds_at_once);
     RUN(test_one_refusal_on_ruined_pages_still_mounts);
     RUN(test_a_fini_that_fades_costs_nothing);
+    RUN(test_a_fini_that_wakes_costs_nothing);
     RUN(test_one_refusal_anywhere);
     printf("\n  %d passed, %d failed\n\n", tests_passed, tests_failed);
     return tests_failed ? 1 : 0;
