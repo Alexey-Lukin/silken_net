@@ -86,6 +86,13 @@ RSpec.describe Web3::NodeAnswer do
       [ "already known", "transaction already imported", "upstream request timeout" ]
         .each { |message| expect(described_class.first_send_refused?(rpc(message))).to be(false), message }
     end
+
+    # Шлюз над кількома вузлами зліплює їхні відповіді: один кадр узяв, другий — ні. Кадр полетів.
+    it "lets «already known» win over any refusal in the same answer" do
+      [ "nonce too low", "replacement transaction underpriced", "insufficient funds for gas * price + value" ].each do |refusal|
+        expect(described_class.first_send_refused?(rpc("all upstreams failed: [#{refusal}, already known]"))).to be(false), refusal
+      end
+    end
   end
 
   describe ".answered?" do

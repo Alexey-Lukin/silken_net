@@ -63,11 +63,12 @@ module Web3
     # множини — tx під ним ще в мемпулі, і наступна з того самого ключа стане в чергу за нею.
     NONCE_SPENT = /nonce too low/i
 
-    # [ARCH.66] Слот nonce зайняла ІНША tx, у блоці чи в мемпулі. Решта `ALREADY_SUBMITTED` —
-    # «already known / imported» — про САМЕ ЦЕЙ кадр: він у вузла є.
+    # [ARCH.66] Дві половини `ALREADY_SUBMITTED` на першій відправці кажуть протилежне: слот nonce зайняла
+    # ІНША tx, у блоці чи в мемпулі, ⊥ САМЕ ЦЕЙ кадр у вузла вже є.
     SLOT_TAKEN = /#{NONCE_SPENT}|replacement transaction underpriced/i
+    FRAME_HELD = /already known|already imported/i
 
-    ALREADY_SUBMITTED = /#{SLOT_TAKEN}|already known|already imported/i
+    ALREADY_SUBMITTED = /#{SLOT_TAKEN}|#{FRAME_HELD}/i
 
     # Найближча причина цього роду — транспорт, не відповідь (`Net::*Timeout < Timeout::Error`,
     # `Errno::* < SystemCallError`; `RpcError < IOError` перевіряється ДО цього переліку).
@@ -88,9 +89,11 @@ module Web3
     end
 
     # Відповідь на ПЕРШУ відправку кадру: вузол його не взяв, у мережі нічого немає. ⛔ Лише на
-    # першу: на повторі слот тримає, можливо, наша ж попередня tx.
+    # першу: на повторі слот тримає, можливо, наша ж попередня tx. `FRAME_HELD` домінує: шлюз над
+    # кількома вузлами зліплює їхні відповіді, і одного «already known» досить — кадр полетів.
     def first_send_refused?(error)
-      rejected?(error) || SLOT_TAKEN.match?(error.message.to_s)
+      text = error.message.to_s
+      (REJECTED.match?(text) || SLOT_TAKEN.match?(text)) && !FRAME_HELD.match?(text)
     end
 
     def already_submitted?(error)
