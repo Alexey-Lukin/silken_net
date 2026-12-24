@@ -82,6 +82,16 @@ RSpec.describe SilkenNet::SentryReport do
 
       expect(sentry_events.size).to eq(3)
     end
+
+    # Нитка гема (писач Solid Cable, пул Solid Cache) нашого рядка в стеку не має.
+    it "tells the faults of gem threads apart, though none of them has a line of ours" do
+      cable, cache = %w[solid_cable/message.rb:9 solid_cache/entry.rb:40].map do |frame|
+        RuntimeError.new("збій").tap { |e| e.set_backtrace([ "/gems/pg/lib/pg.rb:1:in 'exec'", "/gems/#{frame}:in 'x'" ]) }
+      end
+
+      [ cable, cache, cable ].each { |error| described_class.capture_once(error) }
+      expect(sentry_events.size).to eq(2)
+    end
   end
 
   # Solid Cable, Solid Cache і пул ActiveRecord віддають проковтнуте в `Rails.error`.

@@ -11,7 +11,7 @@ module SilkenNet
   # ⛔ У повідомленні — лише клас: текст такої помилки буває URL-ом із паролем.
   module SentryReport
     REPEAT_INTERVAL = 1.hour
-    REPORTED_AT = {} # [клас помилки, рядок нашого коду] => Time
+    REPORTED_AT = {} # [клас помилки, місце] => Time
 
     module_function
 
@@ -23,9 +23,10 @@ module SilkenNet
 
     # Для місць, куди та сама помилка приходить із кожним запитом чи пакетом: мертва база за годину вичерпала б
     # квоту подій, і Sentry оглух би до решти. Місце — рядок НАШОГО коду: перший кадр у таких помилок спільний
-    # (драйвер), і друга вада сховалась би за першою. Гонка двох потоків коштує зайвої події, не пропущеної.
+    # (драйвер), і друга вада сховалась би за першою. Нитка гема нашого рядка не має, тож там місце — весь стек.
+    # Гонка двох потоків коштує зайвої події, не пропущеної.
     def capture_once(error)
-      key = [ error.class.name, Rails.backtrace_cleaner.clean(error.backtrace.to_a).first ]
+      key = [ error.class.name, Rails.backtrace_cleaner.clean(error.backtrace.to_a).first || error.backtrace ]
       now = Time.current
       return if REPORTED_AT[key] && REPORTED_AT[key] > now - REPEAT_INTERVAL
 
