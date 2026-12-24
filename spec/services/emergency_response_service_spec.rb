@@ -217,6 +217,58 @@ RSpec.describe EmergencyResponseService do
       expect(raised.message_params).to include("actuator_id" => behind_maintenance.id)
     end
 
+    # 🔴 Дві Королеви, одна мовчить: крок обслужено, тож позначено зробленим, і пристрою за мовчазною наказу вже не
+    # замовить ніхто. Без цього сліду він лишався без наказу мовчки.
+    it "names the actuator behind a silent gateway when the step is served elsewhere" do
+      silent = create(:gateway, :offline, cluster: cluster)
+      behind_silence = create(:actuator, :water_valve, gateway: silent, state: :idle)
+      served = create(:actuator, :water_valve, gateway: gateway, state: :idle)
+
+      described_class.call(alert)
+
+      expect(ActuatorCommand.where(ews_alert: alert).distinct.pluck(:actuator_id)).to eq([ served.id ])
+      raised = EwsAlert.alert_type_emergency_response_undeliverable
+      expect(raised.pluck(:message_key, Arel.sql("message_params ->> 'actuator_id'")))
+        .to eq([ [ "emergency_response_gateway_silent", behind_silence.id.to_s ] ])
+      expect(alert.reload.answered_steps).to eq([ "water_valve" ])
+    end
+
+    # Обслуговування лишається власною причиною й тоді, коли шлюз при цьому мовчить: біля нього може стояти людина.
+    it "keeps naming maintenance when the serviced gateway is silent too" do
+      serviced = create(:gateway, :offline, cluster: cluster, state: :maintenance)
+      create(:actuator, :water_valve, gateway: serviced, state: :idle)
+      create(:actuator, :water_valve, gateway: gateway, state: :idle)
+
+      described_class.call(alert)
+
+      expect(EwsAlert.alert_type_emergency_response_undeliverable.pluck(:message_key))
+        .to eq([ "emergency_response_gateway_maintenance" ])
+    end
+
+    # Наказу не дістав ніхто, а одна з причин мине сама: крок лишається незробленим, доки мовчазна Королева не озветься.
+    it "leaves the step open for a silent gateway when everyone in reach was refused" do
+      create(:actuator, :water_valve, gateway: gateway, state: :idle, max_active_duration_s: 120)
+      silent = create(:gateway, :offline, cluster: cluster)
+      valve = create(:actuator, :water_valve, gateway: silent, state: :idle)
+
+      described_class.call(alert)
+      expect(alert.reload.answered_steps).to eq([])
+
+      silent.update_columns(last_seen_at: Time.current)
+      expect { described_class.call(alert) }.to change(ActuatorCommand.where(actuator: valve), :count).by(2)
+    end
+
+    # Лист про обслуговування обіцяє, що відповідь сама не повториться, — тиша такого шлюзу обіцянки не скасовує.
+    it "closes that step when the silent gateway is under maintenance" do
+      create(:actuator, :water_valve, gateway: gateway, state: :idle, max_active_duration_s: 120)
+      serviced = create(:gateway, :offline, cluster: cluster, state: :maintenance)
+      create(:actuator, :water_valve, gateway: serviced, state: :idle)
+
+      described_class.call(alert)
+
+      expect(alert.reload.answered_steps).to eq([ "water_valve" ])
+    end
+
     # ⊕ [ARCH.75, ⚖️ founder 2026-10-24] І `faulty`, що ще в межах вікна живості
     # (`available?` його пропускає): втрату звʼязку оголошено, тож наказ лише чекав би
     # прибиральника. Власний ключ — бо й причина інша.
