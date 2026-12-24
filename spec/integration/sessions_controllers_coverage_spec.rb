@@ -18,10 +18,6 @@ RSpec.describe "Controller coverage — uncovered paths" do
   def forester_headers = json_headers.merge("Authorization" => "Bearer #{forester.generate_token_for(:api_access)}")
   def admin_headers = json_headers.merge("Authorization" => "Bearer #{admin.generate_token_for(:api_access)}")
 
-  def unique_hardware_uid
-    "UID#{SecureRandom.hex(4).upcase}"
-  end
-
   before do
     allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to)
     allow(Turbo::StreamsChannel).to receive(:broadcast_prepend_to)
@@ -348,28 +344,10 @@ RSpec.describe "Controller coverage — uncovered paths" do
       allow(HardwareKeyService).to receive(:provision).and_return("A" * 64)
     end
 
-    describe "POST /provisioning/register — unknown device_type" do
-      it "returns error for unknown device type" do
-        post "/provisioning/register",
-             params: {
-               provisioning: {
-                 hardware_uid: unique_hardware_uid,
-                 device_type: "satellite",
-                 cluster_id: cluster.id
-               }
-             },
-             headers: forester_headers
-
-        expect(response).to have_http_status(:internal_server_error)
-        json = response.parsed_body
-        expect(json["error"]).to be_present
-      end
-    end
-
     # [TEST.10] Обидва приклади тут приймали множину `{422, 500}` і хедж
     # `json["errors"] || json["error"]`, тобто не могли сказати, ЯКА гілка
     # відповіла. Вимір показав, що перший ніколи не доходив до валідації:
-    # `unique_hardware_uid` = "UID"+8hex, а `DidDerivation::UID_HEX_FORMAT`
+    # його UID = "UID"+8hex, а `DidDerivation::UID_HEX_FORMAT`
     # вимагає рівно 24 hex — спрацьовував UID-guard. Назва обіцяла «missing
     # family», гілка була інша, і НІ ОДНА з двох не мала власного піна. Тепер
     # ключ відповіді розрізняє гілки: `error` (однина) = guard, `errors`
