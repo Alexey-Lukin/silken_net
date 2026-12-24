@@ -81,9 +81,10 @@ class Tree < ApplicationRecord
       transitions from: [ :active, :dormant ], to: :removed
     end
 
-    # Біологічна смерть дерева
+    # Біологічна смерть дерева. `:removed` тут несучий: «зняли обладнання» ≠ «дерево померло»
+    # (⚖️ E.20), тож заявка на біомасу з дерева, чий вузол уже зняли, мусить лишатись підписуваною.
     event :declare_deceased do
-      transitions from: [ :active, :dormant ], to: :deceased
+      transitions from: [ :active, :dormant, :removed ], to: :deceased
     end
   end
 

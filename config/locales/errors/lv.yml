@@ -27,6 +27,8 @@ lv:
               biomass_claim_is_final: nevar mainīt pēc biomasas izņemšanas pieteikuma iesniegšanas — līdz ar to nokristu pierādījumu slēdzene
             base:
               attested_record_frozen: Apstiprinātu ierakstu nevar mainīt — kļūdu labojiet ar jaunu ierakstu.
+            maintainable:
+              biomass_claim_needs_tree: "— biomasas izņemšanas pieteikumu iesniedz tikai par koku"
             photos:
               required_for_action_type: nepieciešamas 'repair' un 'installation' darbību veidiem (Uzticības protokols)
               required_for_biomass_claim: nepieciešamas biomasas izņemšanas pieteikumam — tā apliecinājums neatgriezeniski pasludina koku par mirušu (Uzticības protokols)

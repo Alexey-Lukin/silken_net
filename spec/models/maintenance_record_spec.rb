@@ -710,6 +710,20 @@ RSpec.describe MaintenanceRecord, type: :model do
         .to change { tree.reload.status }.from("active").to("deceased")
     end
 
+    # Той самий день: обладнання з мертвого дерева зняли («Демонтаж» одразу робить його
+    # `removed`), а деревину вилучили. Без виходу `removed → deceased` заявка не підписувалась
+    # ніколи: тип назад не міняється, і кожен клік давав 500.
+    it "declares a tree deceased after its equipment was already decommissioned" do
+      tree = create(:tree, status: :active)
+      biomass = create(:maintenance_record, :biomass_extraction, :with_evidence,
+                       user: author, maintainable: tree)
+      tree.decommission!
+
+      expect { described_class.find(biomass.id).attest!(auditor) }
+        .to change { tree.reload.status }.from("removed").to("deceased")
+      expect(biomass.reload).to be_attested
+    end
+
     it "leaves a non-biomass target alive" do
       tree = create(:tree, status: :active)
       inspection = create(:maintenance_record, user: author, maintainable: tree,
@@ -799,6 +813,17 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(record.update(action_type: :inspection)).to be false
       expect(record.errors[:action_type]).to be_present
       expect(record.reload.action_type).to eq("biomass_extraction")
+    end
+
+    # Підпис під заявкою оголошує дерево мертвим, а шлюз померти не може: доти `attest!` на
+    # такій заявці падав `NoMethodError`, тобто теж 500 без виходу.
+    it "refuses a biomass claim whose target is not a tree — filed or retargeted" do
+      on_gateway = build(:maintenance_record, :biomass_extraction, :with_evidence, maintainable: create(:gateway))
+      claim = create(:maintenance_record, :biomass_extraction, :with_evidence)
+
+      expect(on_gateway).not_to be_valid
+      expect(on_gateway.errors).to be_of_kind(:maintainable, :biomass_claim_needs_tree)
+      expect(claim.update(maintainable: create(:gateway))).to be false
     end
 
     # Дзеркало: інші типи лишаються редагованими — правило вузьке за наміром.

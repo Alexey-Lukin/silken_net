@@ -136,6 +136,9 @@ class MaintenanceRecord < ApplicationRecord
   # якого гейт і будувався. `action_type` клієнт-керований (`maintenance_params`),
   # `attr_readonly` на ньому немає, політики теж — тож єдиний носій правила тут.
   validate :biomass_claim_is_one_way
+  # Підпис під заявкою оголошує мертвим ДЕРЕВО; шлюз такого стану не має, і заявка на нього
+  # не засвідчувалась би ніколи.
+  validate :biomass_claim_targets_a_tree
   # 🔒 [SEC.37, ⚖️ founder 2026-10-24] Засвідчений запис НЕЗМІННИЙ: помилку виправляє
   # НОВИЙ запис, не правка під чужим підписом. Форма fail-closed — перелічено те, що
   # після підпису ще ПИШЕТЬСЯ, тож нова колонка замерзає сама. Писач винятку —
@@ -454,6 +457,13 @@ end
     return unless action_type_was == "biomass_extraction"
 
     errors.add(:action_type, :biomass_claim_is_final)
+  end
+
+  def biomass_claim_targets_a_tree
+    return unless action_type_biomass_extraction?
+    return if maintainable.nil? || maintainable.is_a?(Tree)
+
+    errors.add(:maintainable, :biomass_claim_needs_tree)
   end
 
   def attested_record_is_frozen
