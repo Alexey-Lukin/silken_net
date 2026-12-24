@@ -307,8 +307,8 @@ CONTROLS (each says what it CAN and CANNOT catch).
   (4) Field: for a very thick scale the scanned P* equals 2πg within the scan's step, and at the needed B_r the field
       equals P·√2·δB/(2π·target) by a separate route; CAN catch a slip in the exponent, its factor or the (1 − e^{−kt})
       term in either function, CANNOT an error in the idealised field form itself.
-  (5) Energy: the same function and buck give lib's E_CYCLE from 02_03 §9.4's members; CAN catch a buck applied the
-      wrong way or lib drifting from §9.4, CANNOT a wrong sensor current.
+  (5) Energy: `vstor_j`, the one place the buck enters, gives lib's E_CYCLE from 02_03 §9.4's members; CAN catch a buck
+      applied the wrong way — every read here goes through it — or lib drifting from §9.4, CANNOT a wrong sensor current.
   (6) The ERA5 record has `110`'s hour count; CAN catch a truncated or a different file, CANNOT a shifted clock.
   (7) Monotone support: every anchor section's α exceeds α_w, so |A| grows with depth and the crossing is unique —
       asserted, not assumed; and |A| at the solved crossing equals 0.3 µm/K; CAN catch a wrong slope or bookkeeping in
@@ -341,8 +341,8 @@ CONTROLS (each says what it CAN and CANNOT catch).
       edge it is applied at. CAN catch a dropped or mis-weighted mismatch term, a branch judged at the wrong temperature
       in one route only, a search that missed the minimum; CANNOT a datasheet value transcribed wrong (the row's comment
       cites the section; the read is the control) or the idealised field form.
- (11) The read: the base row's verdict-lane read in (2d) is (3)'s; CAN catch the two drifting apart, CANNOT a wrong
-      current or timing row.
+ (11) The read: the base row's verdict-lane read in (2d) is (3)'s; CAN catch the two sample counts drifting apart, CANNOT
+      a wrong current or timing row.
  (12) Linearity and screen: each (2e) reading's per-kelvin drifts, mismatch AND offset, equal the row's raw
       row or k·LIN over the edge distance from the corner's own hours; each (2e) and screen cell's infinite-thickness need IS the sum rule at its period and «no thickness» is
       exactly a need above the family's maximum; the floor never lowers a limit; the both-raw reading agrees with the table's verdict both ways; «from 25 °C» never needs
@@ -1473,8 +1473,7 @@ def sensor_table(args, t_hots: dict, colds: dict, unwrap_floor_mm: float) -> dic
             sig = max(row["noise_T"][ax] for ax in PAIR_AXES[pair])
             noise_um = sig * FRAME_UM_PER_K / min(pk["guaranteed"]["dbp_T_per_K"].values())
             n = max(1, math.ceil((noise_um / NOISE_TARGET_UM) ** 2))
-            e = energy_j(row["i_active_A"] + I_CORE_RUN_A, V_OUT,
-                         n * (row["t_conv_one_ch_s"] + row["t_add_ch_s"]) + sum(row["t_wake_s"])) / ETA_BUCK_ACTIVE
+            e = read_j(row, n)
             # lifetime drifts (typical, where given): a STEP over the life, not per kelvin — the offset step at the
             # sensor's full range (the smallest it can be) at the offset-only adverse REFeB cap, and the cyclic peak the
             # per-axis sensitivity drift makes if the two axes drift apart (our reading: no mismatch lifetime row)
@@ -2528,6 +2527,17 @@ def energy_j(i_a: float, v: float, t_s: float) -> float:
     return i_a * v * t_s
 
 
+def vstor_j(load_j: float) -> float:
+    """What a load costs VSTOR through the active buck — the ONE place its efficiency enters, so control (5) judges the reads' own path."""
+    return load_j / ETA_BUCK_ACTIVE
+
+
+def read_j(row: dict, n: int) -> float:
+    """A Hall read of n two-channel samples, the core awake throughout, from VSTOR."""
+    return vstor_j(energy_j(row["i_active_A"] + I_CORE_RUN_A, V_OUT,
+                            n * (row["t_conv_one_ch_s"] + row["t_add_ch_s"]) + sum(row["t_wake_s"])))
+
+
 def control_closure_and_impulses(sections) -> None:
     one = [(a, b, 9e-6) for a, b, _ in sections]
     zero = [(a, b, 0.0) for a, b, _ in sections]
@@ -2591,7 +2601,7 @@ def control_field() -> None:
 
 def control_energy() -> None:
     members = sum(energy_j(i, V_OUT, t) for i, t in CYCLE_MEMBERS_J.values()) + E_RADIO_RX_TCXO_J
-    assert abs(members / ETA_BUCK_ACTIVE - E_CYCLE) < 0.02e-3, (members / ETA_BUCK_ACTIVE, E_CYCLE)
+    assert abs(vstor_j(members) - E_CYCLE) < 0.02e-3, (vstor_j(members), E_CYCLE)
 
 
 def temperature_spans(hours: dict) -> dict:
@@ -2812,16 +2822,13 @@ def main() -> int:
     demand = {k: v["nominal"] for k, v in z110["inputs"]["demand_uw"].items()}
     br = SENSORS[BASE_SENSOR]
     t_sample = br["t_conv_one_ch_s"] + br["t_add_ch_s"]
-    t_wake = sum(br["t_wake_s"])
     # N from the VERDICT lane (the guaranteed drift — the field a scale designed to the verdict puts on the sensor);
     # until 2026-11-15 N was the maximum over the typ ⊥ max lanes, i.e. at a scale designed to the typical drift —
     # kept beside, reproducible (`convention_to_2026_11_15`)
     n_verdict = max(v["two_channel_samples_for_1um_at_needed_b_r"][VERDICT_LANE.split(":")[1]] for v in scale.values())
     n_old = max(n for v in scale.values() for n in v["two_channel_samples_for_1um_at_needed_b_r"].values())
-    e_hall, e_old = (energy_j(br["i_active_A"] + I_CORE_RUN_A, V_OUT, n * t_sample + t_wake) / ETA_BUCK_ACTIVE
-                     for n in (n_verdict, n_old))
-    e_enc = {k: energy_j(i + I_CORE_RUN_A, V_OUT, ENCODER_2MM["t_power_up_s"]) / ETA_BUCK_ACTIVE
-             for k, i in ENCODER_2MM["i_supply_A"].items()}
+    e_hall, e_old = (read_j(br, n) for n in (n_verdict, n_old))
+    e_enc = {k: vstor_j(energy_j(i + I_CORE_RUN_A, V_OUT, ENCODER_2MM["t_power_up_s"])) for k, i in ENCODER_2MM["i_supply_A"].items()}
     energy = {"cadence_c_s": cad, "demand_uW_110_nominal": demand,
               "two_channel_sample_s": round(t_sample, 6), "samples_verdict_lane": n_verdict,
               "samples_from": f"the verdict lane ({VERDICT_LANE}) of the base row {BASE_SENSOR}",

@@ -4112,6 +4112,24 @@ def test_dendrometer_package_reach_is_recomputed():
     assert sorted(reach_ti_floor) == rch["linearity_ti_total_drift_3mm_reachable_on_every_mismatch_reading_with_unwrap_floor"]
 
 
+def test_dendrometer_energy_control_stands_on_the_reads_own_buck():
+    """114's control (5) promises to catch «a buck applied the wrong way», so the efficiency must enter in ONE place, and the
+    control must go through it: with that division turned into a multiplication the script has to stop at control (5).
+
+    CAN catch: a read priced past the shared function · a control that divides by η on its own. CANNOT catch: a wrong η or a
+    wrong sensor current.
+    """
+    import types
+    path = REPO / "tools/in_silico/scripts/114_dendrometer_support_budget.py"
+    src = path.read_text()
+    assert src.count("/ ETA_BUCK_ACTIVE") == 1, "the buck enters in more than one place — control (5) judges only its own"
+    flipped = types.ModuleType("s114_flipped")
+    flipped.__file__ = str(path)
+    exec(compile(src.replace("/ ETA_BUCK_ACTIVE", "* ETA_BUCK_ACTIVE"), str(path), "exec"), flipped.__dict__)
+    with pytest.raises(AssertionError):
+        flipped.control_energy()
+
+
 def test_dendrometer_travel_carries_the_install_tilt():
     """114 (HW.54 Р3(в), (4)) — the travel block along the TILTED axis, rebuilt from `78`'s raw facing spread, the flange
     and radome CEMs: θ = asin(spread/Ø), the install-day bark over the flange's top along the axis (spread/cos θ apart
