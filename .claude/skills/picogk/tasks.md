@@ -1,48 +1,49 @@
 # PicoGK — task recipes (the bodies)
 
 > **Companion file of the `picogk` skill. Open it before you START any CAD task** — a part, a drawing,
-> a render, a resolution run, `verify`, an assembly audit, a submodule bump. Each recipe carries its live
+> a vendor pack, a build-record, a render, a resolution run, `verify`. Each recipe carries its live
 > verdicts and traps inline; the numbered gotchas they cite (`gotcha #N`) are in [`gotchas.md`](gotchas.md).
 >
 > ⛔ **Not numbered, on purpose:** a second numbered series in this skill would make every bare
 > `picogk #N` citation ambiguous (the `deploy` split paid exactly that). Cite a recipe by its bold name —
 > `picogk` `tasks.md` «Local-verify».
 
-- **Add a part**: write `cem/<name>.json` (with a `kind`) + a generator in
-  `src/SilkenCad/` + wire the `build`/`verify` switch in `Program.cs`; give every numeric field a declared
-  ground in `tools/cad/cem/_provenance.json` (gotcha #13 — HARD in `docs.yml`); `dotnet run -- verify`.
-- **Change anchor geometry**: Retired — the `anchor_zone1` gyroid (Ø, period, `wallParam`, topology, the wire field and its pins) left with Б2; its manifests stay only as data for in-silico 58 · 77; body at tag `pre-b2-cut-2026-12-04`.
-- **Move a ROOT dimension (dome/flange Ø — applied 2026-09-30, `00_07` HW.33; the flat crown and the rim boss followed the same shape)**: the value is a DERIVED number now (`radome.json` `dome_diameter_mm` = board-contour target + 2 × collar (the SLM print-floor default, the ground since 2026-10-01 — model `73` (live), `02_02 §4.4` (now at tag `pre-b2-cut-2026-12-04`)) + 2 × rim boss, chain in `_provenance.json`, class `derived`), so a move starts at the TARGET (`02_01 §3.5`, `ruby tools/firmware/board_area_budget.rb`), not at the field. Then the carrier inventory of gotcha #21, in its order: CEM + provenance → `Cem.cs` defaults (flange = dome, pinned equal) → xUnit pins with typed radii → `dotnet test` → `52`/`71` rerun → `pytest tests/test_doc_cache_sync.py` names the canon sentences → value-grep the tree (live ⊥ dated) → vendor letters → skill rows / READMEs → `draw cem/cathode_flange.json` + copy the SVG into `docs/images/cad/` (gallery SHA pin) → `board_area_budget.rb --assert` (target → dome → ceiling → fill ≤ 70 %). ⚠️ Every levers-before-the-freeze verdict (`02_02 §3.5`, now at tag `pre-b2-cut-2026-12-04` — the gland window's live home is `02_02 §3.2`: gland fill · thinner cord) is RE-JUDGED by the move, not skipped — the 09-30 pass kept 80 % as a delegated verdict with its price written in canon. ⛔ `draw radome` stays refused on the grounds of the `draw radome` leg (`00_07` HW.17 since 2026-12-08 — moved there when HW.1 went to §🗄️) — the socket the collar leg (HW.33) would reshape (the collar and the bayonet left with Б2, so the socket now waits on the radome's mount, `00_07` DOC-T.131 «Б2 — подання»), the BME280 pocket floor (`00_07` HW.29) AND the pocket gasket gap (`pocket_gasket_gap_mm`, `00_07` HW.32) all leave placeholder — the live list is the `draw radome` leg of `00_07` HW.17 (moved from HW.1 on 2026-12-08), mirrored by the deferral note in `radome.json` (it points at HW.17 and carries the same mark on ground (1) since 2026-12-12) — or the floor prints as loud absence (gotcha #11), a form not chosen; the PNG renders are display-gated (gotcha #20) and lag.
-- **Welded bus wire**: Retired — the wire, its liner and the F3/F4 stack audits left with `AxialStack` (Б2); body at tag `pre-b2-cut-2026-12-04`.
-- **Graded gyroid**: Retired — the own graded SDF (`GradedCartesianGyroid` · `ZonedGyroid`) left with the anode (Б2); the LatticeLibrary «re-check by `git ls-remote`, never by age» rule lives in `tools/cad/README.md` and the `dependency-update` gotchas; body at tag `pre-b2-cut-2026-12-04`.
-- **Mechanical-lock barbs**: Retired — frozen with the lock since Б2 (`MechanicalLock.cs` stays, not developed; the integrated `build --lock` body left with the anode); body at tag `pre-b2-cut-2026-12-04`.
-  Kept lesson (no other home): a cut that removes material must not END on the plane where the body it trims ends — a ring cut topped at that plane left a 0.02 mm burr; run the cut on past it.
-- **Connectivity / verification**: Retired — the ARCH.25 connectivity audit of the lattice (`Connectivity.cs`) left with the anode (Б2); body at tag `pre-b2-cut-2026-12-04`.
-- **Cell shape by height**: Retired — the `cellshape` probe and its caches left with the anode (Б2); body at tag `pre-b2-cut-2026-12-04`.
-- **Topology-convergence ladder**: Retired — the `converge` verb and its caches left with the anode (Б2); body at tag `pre-b2-cut-2026-12-04`.
-  Kept lesson (no other home): when a committed cache must carry the canon's rows, a pin that recomputes them catches a run at foreign settings, while a richer filename only separates the files — the old cache goes on lying at its old address.
-- **Capsule-end assembly**: Retired — frozen with the flange↔radome assembly since Б2 (`Assembly.cs` stays, not developed); radome state → `tools/cad/README.md` «Radome / Деталь 4 (shipped)» + «Deferred»; body at tag `pre-b2-cut-2026-12-04`.
-- **Full axial stack**: Retired — the four-zone press-fit stack audit in `AxialStack.cs` (anode → sleeve → flange → radome) left with Б2; body at tag `pre-b2-cut-2026-12-04`. Two lessons stay, because they hold for the live parts: 🔑 **`BasePipe`/`BaseCylinder` Z-origin = `[0, L]` from the frame** (grows along +localZ, verified in LEAP `Frames.cs` — NOT centred), so any lift of a body (`Radome.cs`, `TiCoin.cs`, the frozen `Zone2Sleeve.cs`) is absolute; and **pin a detector with the value HANDED IN, never read from the default** — a pin asserting a placeholder stays outside would cement the defect.
+- **Add a part**: a record in `Cem.cs` (a key with no property evaporates — gotcha #0b) · `cem/<name>.json` with a `kind` ·
+  a generator in `src/SilkenCad/` (a solid from `voxConstruct`, thin features by `BoolAdd` — gotcha #9) · the kind in EVERY
+  switch of `Program.cs`: `Build`, `Verify`, `ConstructVoxels` (render/section) and, if it is drawn, `Draw`, plus its line in
+  `Help()` · a `Resolution.Features` overload and its row in `ResolutionTests` · a declared ground for every number in
+  `tools/cad/cem/_provenance.json` (gotcha #13 — HARD in `docs.yml`) · a row in `scripts/cem_canon_sync.rb` for each
+  dimension canon states. Then «Local-verify».
+- **Move a capsule dimension (dome Ø, crown, rim)**: ⚫ the chain this recipe used to follow (dome = board-contour target +
+  2 × collar + 2 × rim boss) is a RECORD since Б2 — the collar and the bayonet left with the flange, HW.9 dropped the root
+  package on 2026-12-14 («no root move»), and `ruby tools/firmware/board_area_budget.rb --assert` pins canon `02_01 §3.5` as a
+  mirror, not the current node (its own header). What sets the next capsule is the leg «Б2 — подання» (`00_07` DOC-T.131).
+  When it moves: the carrier inventory of gotcha #21, in its order, with the readers taken from the tree and never from a list;
+  and every verdict taken as a lever under the old size (gland fill, cord — `02_02 §3.2`) is RE-JUDGED by the move, not carried over.
+  The radome as built — `tools/cad/README.md` «Radome / Деталь 4 (shipped)».
+  ⛔ `draw radome` stays refused until the LAST of its three inputs lands — the mount (DOC-T.131), the BME280 pocket floor
+  (HW.29), the gasket gap (HW.32); the live list is the `draw radome` leg of `00_07` HW.17, mirrored in `radome.json`.
 - **Generate an engineering drawing (`Drawing.cs` / `draw`, SHIPPED)**: `draw <cem>` emits
   **SVG (human) + DXF via netDxf (factory, opens in AutoCAD/Fusion)** — no PDF (scoped in research, never
   built); ⚠️ read gotcha #11 BEFORE touching notes/tolerances — pure-managed, no Library.Go,
   consuming the CEM `ToleranceSpec`/`NotesSpec` (zero hard-coded eng-text; `DrawingStandard` ISO/ASME
   param). Drawing carries fits, GD&T datums, post-process + coating-restriction notes, lattice-spec.
-  ⊕ **A sheet that LEAVES for a vendor: `draw <cem> --vendor`** (→ `out/vendor/`; `ti_coin` and, since 2026-11-07, `mechanical_lock` — on a part sheet `extra` is PROJECTED line by line, not dropped; every other
-  kind refuses until its notes are marked for the part-RFQ — 🔗 leg of `00_07` HW.1, gotcha #17 ⊕; ⊕ 2026-12-08: HW.1 is in §🗄️ and that leg left with it — the anchor part-RFQ will not come, so no leg applies the part form to the anchor kinds; for the radome, the `draw radome` leg of HW.17 names the vendor form as its own open step). Writing or editing a coupon note, mark what is ours — refs, verdict
+  ⊕ **A sheet that LEAVES for a vendor: `draw <cem> --vendor`** (→ `out/vendor/`; open for `ti_coin` and, since 2026-11-07, `mechanical_lock` — on a part sheet `extra` is PROJECTED line by line, not dropped; every other
+  kind refuses until its notes are marked — for the radome that is a step of the `draw radome` leg, `00_07` HW.17). Writing or editing a coupon note, mark what is ours — refs, verdict
   provenance, status, bake-off rationale, our-side tests — as `[[span]]`, or `[[full||vendor]]` where the cut would
   break the sentence; then READ the rendered vendor sheet whole, not the field you edited (gotcha #17, #11 ⊕) — `draw --vendor`
   prints every changed note as ours → vendor plus each dropped `extra` line, and that list is what the founder reads before
   dispatch. ⚠️ A cut can turn our REMARK into an ORDER («NOT SPECIFIED in canon» → «NOT SPECIFIED, vendor declares»):
   read each vendor sentence against the letter it rides with, not only against the marker list.
-  ⊕ **The coupon dispatch pack, rebuilt on the day of dispatch** (HW.24; first run 2026-11-05 — the next one is the
-  PO after the quotes): `git submodule status` (no `+`) → the letter's edits committed → `CAD_REV=$(git rev-parse --short HEAD)`
+  ⊕ **The coupon dispatch pack, rebuilt on the day of dispatch** (first run 2026-11-05; the first
+  PO went 2026-11-18 and its 55 coupons arrived 2026-12-04 — the next pack is the next coupon order, `00_07` HW.3):
+  `git submodule status tools/cad/extern` (no `+` and no `-` — gotcha #17) → the letter's edits committed → `CAD_REV=$(git rev-parse --short HEAD)`
   → `build` + `draw <cem> --vendor` for EVERY `cem/ti_coin*.json` (the coin manifests share one geometry, so the STLs are
   one disc and the alloy lives in the notes) → STL bbox ≡ manifest, and the manifest SHA in the title block of EVERY
   sheet against ITS manifest, not one representative → one archive, one entry per alloy, `unzip -t` → the ours → vendor
   notes list `draw --vendor` prints goes to the founder beside the diff, before «шли». ⊕ The PO pack carries ALL alloys' sheets and STLs (⚖️ founder 2026-11-07), and the three paragraphs to paste into the PO — identification · item-2 hydrogen · «Drawings and STL files» — live in `anchor_alloy_rfq` §5a; a NEW addressee gets the letter without the replacement paragraph, its attachments being new already. ⊕ **A PRINT-ONLY request rides with sheets whose notes describe the WHOLE chain** (2026-11-17, `00_07` HW.24, the second wave after the chain-split verdict in `anchor_alloy_rfq`): `draw --vendor` still prints HIP · EAAE · the bake · SEM as a factory obligation, which contradicts «printing, stress relief and support removal only». ⚖️ founder (а): the LETTER carries one scope sentence in its geometry line (the exact sentence — the second-wave copy region of `anchor_alloy_rfq`); a print-only vendor variant of the sheet was the rejected alternative (manifest edits, hours). ⚠️ The sheet still prints HIP for Ta as «NOT APPLIED» but the letter's chain paragraph said HIP «for all alloys» — a correction followed on 2026-11-18: read the letter's chain paragraph against EACH alloy's sheet, not only against the scope sentence. Before it, grep each sheet's
   SVG text for every numeric field of the kind's manifest (gotcha #11 ⊕ — the loop radii); traps of the stamp and the
-  submodule — gotcha #17 ⊕.
+  submodule — gotcha #17.
   ⊕ **A BATCH fact enters a coupon manifest as a scoped EXCEPTION, never as a change of the requirement** (2026-11-22,
   `00_07` HW.24 — the first 4V order was accepted from Grade 23 (ELI) powder): every `ti_coin*.json` sheet rides in
   every PO pack (above), so the requirement sentence is what the NEXT vendor quotes against, and an exception named
@@ -50,13 +51,8 @@
   covers that order only. Write only what the vendor's document certifies: a powder-lot certificate describes the
   lot at release, not reused feed nor the printed part (the printed coupons' oxygen is an open leg of `00_07` HW.1 — since 2026-12-08 of HW.3, the build-record leg, moved there when HW.1 went to §🗄️).
   Our rationale («so it still serves as the control») goes inside `[[…]]` — the adversary caught both on the first draft.
-  ⚠️ **«Lamé-µm, NOT a blind ISO-286 lookup» is the canon REQUIREMENT (`01_01 §4.2`, now at tag `pre-b2-cut-2026-12-04`), and the shipped band
-  does not meet it yet** — `zone2_sleeve.json`'s 5–34 µm is an ISO 286 H7/r6 read (`tools/in_silico/lib/constants.py`),
-  which Lamé merely consumes to get a contact pressure. The verdict is taken — no table class, the band is
-  solved from the Lamé window (⚖️ 2026-09-18, `01_01 §4.2`, body at tag `pre-b2-cut-2026-12-04`; the second step left `00_07` HW.3 with the anchor on 2026-12-13 and its inputs are closed, without a subject or paused — the P2 verdict of 2026-12-08, `00_07` HW.3). **Do not read this bullet as
-  «the drawing carries Lamé µm» — it carries what the CEM says, and the CEM's `fit` says NO TABLE CLASS: the
-  5–34 µm is an H7/r6 read kept as the working input, its MIN lies below that window's floor, and the number
-  would have moved with that second step, which left with the anchor.**
+  ⚠️ **The sleeve sheet's 5–34 µm is an ISO 286 H7/r6 read, not a Lamé result** — its `fit` says NO TABLE CLASS, and the
+  step that would have moved the number left with the anchor (Б2). The part is frozen: do not quote the band as a decision.
   ⛔ **Shipped kinds are NOT listed here** — read `Program.Draw`'s `switch`; phasing and the kinds deliberately
   NOT drawn, each with its ground, live in `tools/cad/docs/drawings_program.md §7`. A kind is meant to carry the
   shipped-CEM DXF round-trip and, if published, a gallery pin — check per kind rather than trusting this
@@ -65,7 +61,7 @@
   reader (⛔ test COUNTS quoted nowhere — the roster is `DrawingTests.cs`).
   NORM (why a drawing is derived from the CEM, what it must carry, the loud-absence rule) = canon [`01_02 §6`](../../../docs/01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md);
   research + phase roster = `tools/cad/docs/drawings_program.md`.
-  ⊕ **A milled PRISMATIC part is not a shipped form** (2026-12-18, the home-stand fixture of `00_07` HW.54): the shipped kinds are bodies of revolution drawn front + side, while a Ukrainian CNC shop asks, for turning and milling, for a drawing in three views per ЄСКД (ESKD), axonometry welcome, sections as needed — DXF is what it wants only for laser-cut sheet. Before building a new kind for a one-off part, ask whether the shop's own design department drafts from a dimensioned sketch (the leg «фіксатор домашнього стенда KTR» of HW.54 carried that question). ⊕ 2026-12-23: answered another way — ⚖️ a laser-cut steel plate (DXF from us) carrying catalogue shaft supports SK8/SK6 instead of a milled body (`ktr_home_stand_sheet` §2; the micrometer head stands in a cheek of the same sheet, on its own nut); the same evening the tree frame went the same way (`pilot_frame_sheet` §3). Both files come from plain Python, no CEM and no PicoGK — `tools/fixture/hw54_ktr_plate/` (its README: what to measure, what to tell the shop). Two things that pair taught: a dimension nobody has measured goes in as a RANGE that a slot or a shim absorbs, and the check walks its corners — ⊕ the same evening the parts in hand fell OUTSIDE two of those ranges (the rod sits ≈ 3 mm off the body's middle, the head's stem is 9.5 mm long against a 14 mm support), so a range taken from other sellers' drawings licenses the file, never the order; and a hand beam estimate of a clamped sheet joint came out 2–3× below a finite-element run — before cutting a part that is squeezed, have the joint computed, not guessed. For a one-off bench fixture ask FIRST whether its precision is only the relative position of clamps: then a plate with holes can give it, with no three-view drawing — but only together with alignment before tightening: hole clearance alone came to ≈ 3.4° against a 3.3° limit there.
+  ⊕ **A milled PRISMATIC part is not a shipped form** (2026-12-18, `00_07` HW.54): the shipped kinds are bodies of revolution drawn front + side, while a Ukrainian CNC shop asks, for turning and milling, for three views per ЄСКД (ESKD), sections as needed — DXF is what it wants only for laser-cut sheet. Before building a new kind for a one-off part, ask whether the shop's own design department drafts from a dimensioned sketch, and whether the part's precision is only the relative position of clamps — then a laser-cut plate gives it (⚖️ 2026-12-23). That craft is NOT here: `tools/fixture/hw54_ktr_plate/README.md`, plain Python, no CEM.
   🔴 **`docs/images/cad/*.drawing.svg` is a SECOND artefact and nothing re-runs the gallery for you** — the
   push only REFUSES a sheet that names other manifest bytes than the commit ships (`scripts/cad_gallery_freshness.rb`
   in `.githooks/pre-push`, since 2026-10-04); redrawing stays yours. It
@@ -86,16 +82,43 @@
   which runs `Program.Draw` itself. Measured: unwiring ONE case reds only that row while every pin that calls
   `Drawing.X` directly stays green. 🔑 A test that hands the emitter a value of its own making proves the
   emitter, never the wiring — so adding a kind means passing `cemSha256:` to BOTH halves.
-- **Render / section for presentation (`render`/`section`, SHIPPED)**: `render <cem>` = a PicoGK native-viewer
-  screenshot (gold Ti-metallic material); `section <cem>` = a −X cutaway, for the inside `ColorFloat` alpha can't
-  show (`section radome` · `section ti_coin`). Display-gated (gotcha #10); output → `out/*.png` (native TGA →
-  `sips`). The presentation gallery `docs/images/cad/` is NOT SSOT (`tools/cad/scripts/render_gallery.sh`
-  rebuilds it) — ⚠️ but **not-SSOT is not a licence to lag**, and the PNGs there have no pin at all, so a stale render is invisible to everything.
-- **Measure apparent stiffness**: Retired — the voxel-FE verb `fea` (sweep · fit · ladder · traction · periodic · dilate) left with the anode (Б2); body at tag `pre-b2-cut-2026-12-04`.
+- **Build-record of a printed batch** (`build-record`; live leg — `00_07` HW.3, norm and ceilings — `01_02 §6`): cut it from the
+  revision the vendor's sheet was drawn from, never from HEAD — a manifest edited after dispatch gives a `cem_sha256` that no
+  sheet the vendor holds carries (2026-12-07, `abec9e48e` · `85af55088`). In a clean worktree at that revision, submodules
+  initialised («Local-verify»): `CAD_REV=$(git rev-parse HEAD) dotnet run --project src/SilkenCad -- build-record cem/<a>.json … > <batch>.json`,
+  then compare each `cem_sha256` with the hash in the footer of the SENT sheet. The vendor half is typed from the order's papers,
+  one `builds[]` entry per build × powder lot; batch and build numbers, the lot and the certificate are the vendor's operational
+  facts, so the filled file stays out of this public repo (`legal-business §Межі #3`).
+- **Render / section for presentation (`render`/`section`, SHIPPED)**: `render cem/<x>.json` writes `out/<name>.tga` (the PicoGK
+  viewer's native frame — never PNG, whatever `help` prints), `section cem/<x>.json` writes `out/<name>_section.tga`, a −X cutaway for
+  the inside `ColorFloat` alpha can't show. Display-gated (gotcha #10). PNG appears only in `docs/images/cad/`, through
+  `tools/cad/scripts/render_gallery.sh` — ⚠️ whose last loop converts EVERY `out/*.tga`, so delete stray frames first or a private
+  section lands in the public gallery. The gallery is NOT SSOT, but **not-SSOT is not a licence to lag**: the PNGs have no pin at
+  all, so a stale render is invisible to everything (gotcha #20).
 - **Check resolution adequacy** — every declared thickness/gap against the voxel its own assembly asks for, `2·voxel` represented / `4·voxel` volume-honest. Hard carrier `ResolutionTests`, operator line inside `verify`. 🔑 Walks the PARSED RECORD TREE: a composite manifest declares a handful of numbers and inherits dozens of `Cem.cs` defaults written for a PART voxel — that inheritance is the defect class, not a detail.
-- **Local-verify** (`export PATH="$HOME/.dotnet:$PATH"` first — the SDK is NOT on PATH, so «dotnet is not installed» is never a finding without it): `dotnet build SilkenCad.sln` (0W/0E) → `dotnet run --project src/SilkenCad
-  -- verify cem/<x>.json` (metrics.json + exit 0/1) → `dotnet run -- draw cem/<x>.json` (SVG+DXF → out/)
-  → `dotnet test`. CI = enterprise 2-job `cad_smoke.yml` (logic = Linux pure-xUnit hard [incl. draw/DXF]
-  + render = macOS build-hard + verify best-effort, Library.Go 139 headless — gotcha #3).
-  🔴 **`dotnet run` builds DEBUG by default, and on a compute-heavy verb that is a real tax — measured, not assumed** (×4.1 on the voxel-FE verb before Б2: **73 s at `-c Release` against 298 s in Debug**, same machine), while the Release run reproduced the committed numbers **bit for bit** — so the config is a cost axis and not a numeric one. 🔑 **Where it actually bites is the ESTIMATE, not the run: a cost quoted from a probe carries the probe's BUILD CONFIG inside it, invisibly — when you price a long run from a short one, say which config you measured.** ⊕ For a run of hours: `nohup caffeinate -i` (a sleeping Mac stops it), and run the binary from a COPY (`cp -R src/SilkenCad/bin/Release/net10.0/. out/<name>_bin/`) — a parallel agent's `dotnet build` in this tree would otherwise swap the DLLs under a live process. Redirect stdout to a durable log, or a crash at hour six leaves nothing.
-- **Update a submodule**: `git -C tools/cad/extern/<repo> pull` + re-pin the gitlink (vendored LEAP source, kept out of owned code).
+- **Local-verify** (from `tools/cad`; `export DOTNET_ROOT=$HOME/.dotnet PATH="$HOME/.dotnet:$PATH"` in EVERY Bash call — the SDK is NOT on
+  PATH, so «dotnet is not installed» is never a finding without it): `dotnet build SilkenCad.sln` → `dotnet test SilkenCad.sln` →
+  `dotnet run --project src/SilkenCad -- verify cem/<x>.json` (writes `out/<name>.metrics.json`; exit 0 OK · 1 failed · 2 refused) →
+  `dotnet run --project src/SilkenCad -- draw cem/<x>.json` (SVG + DXF → `out/`). Seconds each. ⛔ Without `--project` the command dies
+  («Couldn't find a project to run»); `dotnet run -- <verb>` elsewhere in this skill is shorthand for this form.
+  **Build verdict: 0 errors, and every warning names `SilkenCad.Leap`** — a clean build prints the vendored source's own (`CS0618`
+  obsolete PicoGK API · `CS8669` nullable annotations), an incremental one prints none; our projects build with warnings as errors. So the verdict is «no warning outside `SilkenCad.Leap`», never «0W».
+  ⚠️ **In a fresh worktree `tools/cad/extern/*` are EMPTY** and the build dies with `CS0246 … 'Leap71'` — not gotcha #6: run
+  `git submodule update --init tools/cad/extern/LEAP71_ShapeKernel tools/cad/extern/LEAP71_LatticeLibrary` first (such a worktree is then
+  removed only with `--force`). A symlink to another checkout builds too, but `git status` fails until it is gone.
+  ⊕ `dotnet run` builds DEBUG: on the removed voxel-FE `-c Release` was ×4.1 faster with bit-identical numbers — if a heavy verb returns,
+  quote its cost WITH the config, and run an hours-long job from a COPY of the binary (a parallel build swaps the DLLs under it).
+  CI — `cad_smoke.yml`: `logic` (Linux, the whole xUnit suite, hard) · `render` (macOS: build hard, `verify` best-effort — gotcha #3) ·
+  `schematic` (KiCad over `tools/pcb/soldier_schematic` — not this skill). A red `CAD passed` names its job: read which one before looking here.
+- **Bump PicoGK, ShapeKernel or LatticeLibrary**: `dependency-update`, row «.NET CAD» — changelog, a diff of `runtimes/`, `probe`, the bytes
+  of `metrics.json`. ⛔ Not `git pull`: after `git submodule update` the checkout is a detached HEAD and `pull` refuses. The move is
+  `git -C tools/cad/extern/<repo> fetch` + `checkout <sha>` → «Local-verify» → `git add tools/cad/extern/<repo>`; the pinned SHAs are also
+  named in the header of `tools/cad/src/SilkenCad.Leap/SilkenCad.Leap.csproj` — move that line too.
+- **Retired with Б2** (bodies at tag `pre-b2-cut-2026-12-04`): change anchor geometry · welded bus wire · graded gyroid ·
+  mechanical-lock barbs · connectivity · cell shape by height · topology-convergence ladder · capsule-end assembly · full axial
+  stack · apparent stiffness (`fea`). ⚠️ The lock, the sleeve and the flange are FROZEN, not dead: in-silico scripts and their tests
+  still read those manifests at runtime, so an edit there reds or shifts a model. Four lessons without another home: a cut that removes material runs PAST the plane
+  where the body it trims ends (topped at that plane, a ring cut left a 0.02 mm burr) · when a committed cache must carry canon's
+  rows, a pin that RECOMPUTES them catches a run at foreign settings, a richer filename only separates the files ·
+  `BasePipe`/`BaseCylinder` grow `[0, L]` along +localZ from the frame, NOT centred, so every lift of a body is absolute ·
+  pin a detector with the value HANDED IN, never read from the default — a pin that asserts a placeholder stays put cements the defect.

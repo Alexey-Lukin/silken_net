@@ -1,6 +1,6 @@
 ---
 name: in-silico
-description: "Use when working on the silken_net in-silico surface (tools/in_silico/, silken_md conda env) — the anchor-mechanics series left after Б2 (pogo Z-stack, O-ring, bus wire, coaxiality, wood share, PTFE-GDL membrane breakthrough, EDLC aging + Kirkendall; its purely-anchor half was cut by Б2), the capsule thermal envelope and cambium heat/frost, the stem's radio shadow at 868 MHz and bark overgrowth, winter PV autonomy, snow and frost, the stem-face logger, the point dendrometer's support budget, wind and field-strain campaigns, and the synthetic sap recipe (roster: `ls scripts/`). Operational playbook: the script dependency graph, the critical rules (rules.md) and the when-modifying discipline (modifying.md) behind one-line indexes, the citation (DOI-verify) rules, the conda-lock env and the cache-is-SSOT discipline; routes to 00_03 §3.6 + the protocols/ebfc/in_silico canon, does not restate results. Examples: \"порахуй Z-stack tolerance\", \"онови Arrhenius aging модель\", \"press-fit Lamé для Zone1↔2\", \"how cold does the capsule get on a clear winter night\", \"does the stem shadow the 868 MHz link\", \"winter PV autonomy for this aperture\", \"verify a literature constant against Crossref\". ⛔ The EBFC chemistry half (DFT, MD, the enzyme-kinetics scripts, Стаття 1) is cut from the product and deleted from this tree (⚖️ founder 2026-11-22, 01_03 §4; bodies at tag pre-reroot-2026-11-22): no new chemistry runs."
+description: "Use when working on the silken_net in-silico models (tools/in_silico/, conda env silken_md): the point dendrometer's support, magnetic scale and sensor budget (114 · 130), the capsule's hot and cold edge and the winter sky, the stem's radio shadow at 868 MHz and bark overgrowth, winter PV with snow and frost, the stem-face light logger, wind and install season, the synthetic sap recipe — and the anchor-mechanics records kept since Б2 (pogo Z-stack, O-ring, bus wire and liner, wood share, PTFE-GDL membrane, EDLC aging). Roster: `ls scripts/`. Examples: \"add a sensor row to 114\", \"how cold does the capsule get on a clear winter night\", \"does the stem shadow the 868 MHz link\", \"winter PV autonomy for this aperture\", \"порахуй зазор шкали для цього магніту\", \"онови Arrhenius aging модель\", \"which docs quote this cache\", \"verify a literature constant against Crossref\". Operational playbook: who reads whose cache and what to re-run, the critical rules (rules.md) and the when-modifying discipline (modifying.md) behind one-line indexes, the DOI-verify rules, the conda-lock env, cache-is-SSOT; routes to 00_03 §3.6 + the protocols/ebfc/in_silico canon, does not restate results. ⛔ No new chemistry runs: the EBFC half (DFT, MD, enzyme kinetics, Стаття 1) is cut (⚖️ founder 2026-11-22, 01_03 §4; bodies at tag pre-reroot-2026-11-22), and the three-zone anchor is cut by Б2 (tag pre-b2-cut-2026-12-04)."
 ---
 
 # In-Silico Pipeline (anchor mechanics · capsule · radio · PV · dendrometer)
@@ -8,37 +8,37 @@ description: "Use when working on the silken_net in-silico surface (tools/in_sil
 ## Critical Rules
 
 **Bodies live in `rules.md` — open it before declaring an anchor dimension,
-or quoting a literature constant or a source.** #2–#6 · #8 · #16 · #19–#35 except #24: retired DFT/MD gotchas (bodies at tag `pre-reroot-2026-11-22`) · #36–#46: citation rules (→ §Paper Citations) · #47 on: rules appended later, any group. Below is one generated line per rule: the line is the CARRIER; the
+or quoting a literature constant or a source.** #2–#6 · #8 · #16 · #18–#35 except #24: retired DFT/MD gotchas (bodies at tag `pre-reroot-2026-11-22`) · #36–#46: citation rules (→ §Citations) · #47 on: rules appended later, any group. Below is one generated line per rule: the line is the CARRIER; the
 mechanism, the incident and the bounds are in the companion. Numbering is append-only — cite
 `in-silico §Critical Rules #N` (the section name disambiguates from §When Modifying).
 
 <!-- INSILICO-RULES-INDEX:AUTO — generated from rules.md by `ruby scripts/guard_craft_index.rb --write`; edit rules THERE, never here -->
 
-0. `conda env list` in a non-interactive shell answers about ITSELF, not about the machine — ask the FILESYSTEM
+0. Run every script with the env's own interpreter, `~/miniforge3/envs/silken_md/bin/python` — the shell's `python3` is conda `base`, which has no numpy
 1. Shared lib is SSOT — every SHARED or canon-mirrored constant, every cache root and `banner()` come from `lib/` and are never redefined locally
 2. Retired — DFT/MD: a SMILES fix cascades into every downstream MD run that uses that ligand; body at tag `pre-reroot-2026-11-22`
 3. Retired — DFT: never run two heavy jobs on the same CPU; body at tag `pre-reroot-2026-11-22`
 4. Retired — DFT: no density_fit() for the heavy metals Os and Ce; body at tag `pre-reroot-2026-11-22`
 5. Retired — DFT: level_shift for open-shell transition metals that oscillate; body at tag `pre-reroot-2026-11-22`
 6. Retired — MD: the NVT ramp of the production MD runs (`12` · `14` · `15`); body at tag `pre-reroot-2026-11-22`
-7. MD trajectories are gitignored — commit only the JSON/PNG summaries
+7. Run artefacts are gitignored (`cache/runs/`, logs, trajectories) — commit only the JSON/PNG summaries under `cache/`
 8. Retired — MD: the CI smoke went NaN from box size, not RNG; the smoke left with the chemistry stack on 2026-12-09 (`00_07` DOC-T.131, Б1 / Р2); body at tag `pre-reroot-2026-11-22`
 9. Declaring an anchor dimension: name the REFERENT, not the number — and if canon gives a RANGE, say which end you took and why
 10. A literature constant can be the right NUMBER in the wrong ROLE and of the wrong FORM — and the two errors compound silently
 11. A part that enters a stack budget is judged on EVERY axis the envelope constrains, not on the axis the script was built for
 12. Two scripts that model ONE physical part describe the same hardware only if they cite the same part number — each can agree with its own document while the pair describes two different parts
 13. A THIRD-PARTY instrument writes "I did not measure this" with the SAME value it writes measurements — and nothing in our tree can see it, because the sentinel lives in that tool's code
-14. A converged SCF certifies a STATIONARY POINT, not the ground state — the Newton rescue in `dft_singlepoint` converges from wherever the failed SCF stopped, and on an open shell that can be a spin-contaminated state the cache records as `converged: true`
+14. A solver's `converged` flag certifies its stopping criterion, not the state you wanted — record a physical check beside the flag, and when one point moves far more than its control, read its log before its science
 15. A model of how a load TRAVELS between two parts is a list of paths before it is a number — inventory every coupling canon already defines between the two ends, and every load that does not depend on the one you set out to price, before computing any of them
 16. Retired — Chemistry: a reduced-cofactor SMILES is a tautomer claim the formula cannot check; body at tag `pre-reroot-2026-11-22`
-17. A coupling taken as half the difference of two SCF solutions is a coupling only if the two states are CHARGE-LOCALISED and their difference clears the SCF tolerance — both halves fail silently, and the rate they feed is squared in the first and meaningless in the second
-18. A converged GEOMETRY certifies a STATIONARY POINT, not a minimum — and a symmetric start has no gradient out of its symmetry plane, so it converges to the symmetric stationary point, which only a Hessian classifies
+17. A result taken as the DIFFERENCE of two solver runs is a result only if it clears the tolerance both were converged to — print the ratio into the cache beside it
+18. Retired — DFT: a converged geometry is a stationary point, not a minimum, until a Hessian says so; body at tag `pre-reroot-2026-11-22`
 19. Retired — DFT: PySCF has no SDD basis, so take lanl2dz and stuttgart_rsc; body at tag `pre-reroot-2026-11-22`
 20. Retired — DFT: PySCF does not run wb97x-d, so use plain wb97x; body at tag `pre-reroot-2026-11-22`
 21. Retired — DFT: ωB97X Koopmans orbital energies are not redox potentials; body at tag `pre-reroot-2026-11-22`
 22. Retired — DFT: the composite adiabatic ΔSCF protocol of the cascade; body at tag `pre-reroot-2026-11-22`
 23. Retired — DFT: Cl on the Os complex never meets the GAU displacement criterion; body at tag `pre-reroot-2026-11-22`
-24. A PySCF version gap far above the SCF tolerance on a metal-in-PCM cache is a different Hamiltonian, not numerics — read every release in between before naming a cause
+24. A re-run gap far above the solver tolerance after a library bump is a different METHOD, not numerics — read every release in between before naming a cause
 25. Retired — DFT: optimise geometry only through the shared dft_optimize wrapper; body at tag `pre-reroot-2026-11-22`
 26. Retired — DFT: spin parity follows the electron count of the molecule; body at tag `pre-reroot-2026-11-22`
 27. Retired — DFT: never put H⁺ or H₃O⁺ into the PCM continuum; body at tag `pre-reroot-2026-11-22`
@@ -61,7 +61,7 @@ mechanism, the incident and the bounds are in the companion. Numbering is append
 44. A DATA attribution with no DOI and no artifact in the tree is an ASSUMPTION and is labelled one
 45. The same question for an INSTRUMENT: a canon number that cites a script must have its run in the tree — ask «where are its script and its cache?»
 46. Check each reference for the error classes already caught here — a wrong year, a wrong lead author, a result credited to the wrong group
-47. A single-SCF coupling is resolved only to the orbital gradient the SCF stopped at — |g| / t_ij is its resolution, and a run that reproduces bit for bit reproduces its STOPPING POINT, not the minimum
+47. A number read from ONE converged run is resolved only to the residual that run stopped at — a bit-for-bit re-run reproduces the stopping point, not the answer
 48. A vendor datasheet's rating is a TABLE of points, not one point — transcribe every row of its Life/Performance block and carry them all into the model, or write beside the constant why one row is THE input, because a single typed point is a silent default that can make the bracket's «conservative» end optimistic
 
 <!-- /INSILICO-RULES-INDEX -->
@@ -70,6 +70,7 @@ mechanism, the incident and the bounds are in the companion. Numbering is append
 
 **Bodies live in `modifying.md` — open it before editing a script, a shared constant, a cache or a doc
 that quotes one.** One generated line per item below, numbering append-only — cite `in-silico §When Modifying #N`.
+Open a body by its NUMBER, never the whole file (three times the one-read ceiling): ``awk -v n='43.' '/^[0-9]+[a-z]?\. /{p=($1==n)} p' .claude/skills/in-silico/modifying.md``.
 🔴 **Citing a number as the GROUND of a choice is a claim about its BODY — open it first:** a line below is the rule's
 head, compressed, and what the rule forbids is in the body (instance — head of `modifying.md`).
 
@@ -77,7 +78,7 @@ head, compressed, and what the rule forbids is in the body (instance — head of
 
 1. Retired — Chemistry: adding a ligand is a five-step chain ending in downstream MD; body at tag `pre-reroot-2026-11-22`
 2. Change a SHARED or canon-mirrored constant only in `tools/in_silico/lib/constants.py`, then find every cached JSON that used it — a coefficient private to one script's model changes in that script
-3. After any change run the in-silico tests, commit, then update every SSOT doc that quotes the result
+3. After any change re-run what reads it and move every doc that quotes it in the SAME commit — the doc↔cache pins run on every push that touches `docs/` or `tools/in_silico/`
 4. Drift-proof comments/constants — never hardcode a mirror of another script's result; LOAD it from that script's cache JSON at runtime
 5. A cache PROSE field (`verdict`, notes) is what docs quote — build every factual clause from the computed data, never type it
 6. Its numeric twin: a cache NUMBER rounded for display is OUTPUT — never compute FROM that row
@@ -93,20 +94,20 @@ head, compressed, and what the rule forbids is in the body (instance — head of
 16. Verify a doc value against its cache — the cache JSON is ground truth, and any computed number in a doc must match it
 17. One cache per model — a cache written by several scripts silently reverts a verdict depending on run order
 18. Post-recompute drift sweep: grep BOTH the new and the old value, because stale copies lag in four places
-19. Re-gen a committed artifact after editing its generator, and `git status` it before the commit
+19. Re-gen a committed artifact after editing its generator, and before renaming a cache key grep every reader of it — no gate re-runs a generator
 20. Script-list One-Home: README = inventory (what + cost), SUMMARY = results, PIPELINE_STATUS = per-script status and volatile counts
 21. Don't `git add -A` a still-warm background-compute output
 21a. An overnight SCF needs `caffeinate -i`, or macOS idle-sleep kills it — and the loss is silent
 22. Retired — DFT: what a new DFT script imports and how it runs its SCF; body at tag `pre-reroot-2026-11-22`
 23. Retired — MD: what a new MD script imports and how it protonates and ramps; body at tag `pre-reroot-2026-11-22`
-24. New script — the number is a shared namespace (take the next free N from `ls scripts/`, never a remembered range), and the lattice's elastic knockdown is not this half's to compute
+24. New script — its number is one above the highest EVER used, never a hole left by a cut script: canon, SUMMARY and the tags still cite those numbers
 25. A model-feeding FORMULA can be wrong, not just a stale mirror
 26. In a stochastic pipeline the noise floor measured from REFERENCE replicates under-estimates the pipeline's own scatter — and the cheapest independent estimate sits where the perturbation does NOT act
-27. A cluster BUILDER can orient a ligand by a quantity that is not the bond it must form — the accident holds only for the ligand it was tuned on, and CORRECTING it is where the real damage happens
-28. A number you derive to CHECK a claim inherits an idealization, and the idealization — not the arithmetic — is what must be justified. Both instances below were MINE, both were arithmetically right, and one of them shipped into canon before I caught it
+27. A constructor has as many free parameters as it has un-scored degrees of freedom — gate the thing it builds, and after correcting an accident re-ask what else was standing on it
+28. A number you derive to CHECK a claim inherits an idealization, and the idealization — not the arithmetic — is what must be justified
 29. Retired — Paper: the SI manifest generator is re-rendered last after every edit; body at tag `pre-reroot-2026-11-22`
 30. A seasonal crossing counted as «the first run ≥ threshold from 1 January» calls a winter thaw spring — make the crossing SUSTAINED and declare that rule as ours, on BOTH edges
-31. A pin over a numeric GENERATOR holds only in the environment that wrote its reference — and this pipeline now runs in THREE: the recorded osx-arm64 env writes the files, the lock pinned a DIFFERENT RDKit on linux-64 than on osx-arm64 (until the chemistry stack left it, 2026-12-09), and CI runs the linux-64 one
+31. A pin over a numeric GENERATOR holds only in the environment that wrote its reference — files are written by the recorded osx-arm64 env, the lock is another build of it, and CI runs the lock on linux-64
 32. A count against a threshold on QUANTIZED input has ties — and an iterative solver's tolerance decides them silently: return the degenerate root EXACTLY, and keep a control that equates the no-forcing run with its input
 33. A cross-check that changes TWO things at once and AGREES may be two effects cancelling — before calling it robustness, look for the intermediate tier, which may already sit in another script's cache
 34. An overnight run of NEW code is rehearsed before it is launched — every write target with a stubbed SCF, the geometry check BEFORE the SCF, and an adversary on the RUN PATH, not only on the record — and a chained link stays editable only until it STARTS, so fix inside that window and freeze what the run reads
@@ -121,10 +122,10 @@ head, compressed, and what the rule forbids is in the body (instance — head of
 43. A threshold quoted in a one-sided sentence is rounded toward the side that keeps the sentence TRUE, and the sentence is written so that side is the conservative one; and the statistic behind a physical «never» is checked for what it can SEE before it becomes the claim
 44. A cap on a SERIES route is its WEAKEST link, and so is what follows from ONE part's limit («how far before it yields»); a link's give-way threshold needs THAT link's own compliance, or it comes out an order of magnitude low
 45. «Conservative», «overstates», «the adverse end» is a claim about the DIRECTION of an error, and it needs a ground of its own — check that it does not rest on the datum you excluded, or on the input's extremes standing in for the output's
-46. A sign claim over N cells that share one functional, one continuum, one reference convention and one relativistic treatment is ONE claim, not N — set its smallest margin against every shared term of known sign, the ones your own limits paragraph names included, before calling the sign robust
+46. N cells that share an input are ONE claim, not N — before calling a sign robust, set its smallest margin against every shared term of known sign, the ones your own limits paragraph names included
 47. A design or precision table's degrees of freedom are an analysis READING, not a given — estimate the spread per contrast (robust if the arms differ) ⊥ pooled over the arms that measure the SAME quantity (licensed by a one-spread assumption the model already makes): publish both, and pool only across one quantity
 48. A bound is about PHASES and bounds stiffness, not response
-49. A physicality flag certifies only what it was written to test — record the window, the picks and ⟨S²⟩ beside t_ij, or the flag IS the record
+49. Retired — DFT: a diabatisation's physicality flag certifies only what it was written to test; body at tag `pre-reroot-2026-11-22`
 50. A NECESSARY threshold is a minimum over the WHOLE band of EVERY input — «nominal» is not «favourable», and the band belongs to the PHYSICAL event the model asks about
 51. A threshold computed on an AREA is a claim about whatever that area IS — a housing's face bounds a cell behind it, it is not one; take the part's envelope from its CEM, publish the threshold per NAMED area, and call an outline an upper bound on active area
 52. Two thresholds a model prints at the SAME pinned value of a shared input are COUPLED — accepting one at its limit spends the other's headroom; a submission that picks one names the coupling in its price, never as a side note «no change proposed»
@@ -132,27 +133,38 @@ head, compressed, and what the rule forbids is in the body (instance — head of
 54. A verdict read off a GRID of an input is a claim about its points, not a threshold — solve the crossing or put the grid in the sentence; a fix tends to write a new grid quantifier
 55. A factor that cancels in a RELATIVE reading does not cancel in ABSOLUTE bounds on the same field — and two such bounds bind at OPPOSITE extremes of it — a verdict that skips them says «isothermal», its estimate names every input
 56. A stochastic acceptance test is judged over SEEDS, never on one noise draw
-57. A sequence you will order is a pinned FILE, never memory
+57. What a human will paste into an irreversible order is a pinned FILE in the tree, never «the base plus the substitutions from memory»
 58. Before you edit a script, grep `00_07` for a leg deferred to ITS next edit — your edit is the event that leg waits for
 59. A sensor whose two channels sit at DIFFERENT distances from the source is judged per bound on the channel that binds it — the range on the NEARER, the sum rule on the FARTHER — and one gap for both widens every window by the split
+60. Cutting a script is a campaign of its own — list its readers, pins, orphan artefacts and every comment that names it as living BEFORE the delete
+61. Before a FULL re-run of the live caches the numpy/scipy bump of `00_07` OPS.22 goes first (⚖️ founder 2026-09-21) — one baseline, not two
 
 <!-- /INSILICO-MODIFYING-INDEX -->
 
-## SSOT Documents — Read These First
+## SSOT Documents — Open the Section You Touch
 
-> ⛔ **The EBFC chemistry is cut from the product and the critical path (⚖️ founder 2026-11-22 — `01_03 §4`, first paragraph), and its half of this pipeline is not in the tree** — the DFT scripts, the MD scripts (the last of them, the CI smoke `01`, left on 2026-12-09 — `00_07` DOC-T.131, Б1 / Р2), the enzyme-kinetics scripts (`lib/kinetics` stays for `57`), their caches, the L1/L3 pages and the Стаття 1 paper (which will not be published, ⚖️ founder 2026-11-22 — `00_02 §2.1`); bodies at tag `pre-reroot-2026-11-22`. From the verdict itself: the one event that returns the EBFC to the candidates is a published demonstration of years of continuous operation of an enzymatic electrode. Operational reading (the machine’s, not the founder’s words): do not start a new chemistry run or quote a former pipeline number as a property of the product. `57` (PTFE-GDL membrane breakthrough) stays as a subject of the anchor block until the open verdict on which anchor parts keep a role without the cell (`00_07` HW.54); its O₂-budget half prices the cut cathode.
+> ⛔ **The EBFC chemistry is cut from the product and the critical path (⚖️ founder 2026-11-22 — `01_03 §4`, first paragraph), and its half of this pipeline is not in the tree** — the DFT scripts, the MD scripts (the last of them, the CI smoke `01`, left on 2026-12-09 — `00_07` DOC-T.131, Б1 / Р2), the enzyme-kinetics scripts (`lib/kinetics` stays for `57`), their caches, the L1/L3 pages and the Стаття 1 paper (which will not be published, ⚖️ founder 2026-11-22 — `00_02 §2.1`); bodies at tag `pre-reroot-2026-11-22`. From the verdict itself: the one event that returns the EBFC to the candidates is a published demonstration of years of continuous operation of an enzymatic electrode. Operational reading (the machine’s, not the founder’s words): do not start a new chemistry run or quote a former pipeline number as a property of the product. `57` (PTFE-GDL membrane breakthrough) stays until the capsule-mounting submission decides the membrane's fate (`00_07` DOC-T.131, leg «Б2 — подання»): the Б2 ruling of 2026-11-24 chose the rod and left the membrane open (`01_03 §2.2`). Its O₂-budget half prices the cut cathode.
 
 | Document | What it covers |
 |----------|---------------|
 | `docs/00_03_TRL_Matrix_HIL_and_Beyond.md §3.6` | In-silico as HIL and its TRL boundary (the chemistry pipeline spec, `01_03 §3.4`, was cut with the chemistry — body at tag `pre-reroot-2026-11-22`) |
-| `docs/protocols/ebfc/in_silico/PIPELINE_STATUS.md` | Per-script status of the live half |
-| `docs/protocols/ebfc/in_silico/SUMMARY.md` | All results of the live half in one page |
+| `docs/protocols/ebfc/in_silico/PIPELINE_STATUS.md` | Per-script status, one table row per script — open the row, not the page |
+| `docs/protocols/ebfc/in_silico/SUMMARY.md` | Results, one section per model — ``grep -n '^## ' <file>`` first, then that section: the page is six times the one-read ceiling |
 | `docs/01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md §2.1` | Synthetic xylem sap — the RATIFIED recipe point and pH setpoint; owner-script `67`, doc↔cache pinned, and every salt concentration in `docs/protocols/` held to the live point by `test_sap_recipe_mirrors_match_the_live_point` — a moved point reds every letter that still carries the old one. ⚠️ число одразу після назви солі пін читає як мМ, хоч би яка стояла одиниця — іншу одиницю пиши лише в дужках ПІСЛЯ мМ-форми (`KNO₃ 0.0049 mM (4.9 µM)`; спіймано до коміту 6e4046902). |
-| `docs/00_07_Action_Plan_Tracker.md` | Open work: HW.54 (the witness pilot) · HW.3 (the corrosion test and the sap; its Kirkendall calibration of `51` left with the 2026-12-13 narrowing) / HW.33 (anchor mechanics, row below) · HW.43 — archived 2026-12-19 («джин у рядку», founder verdict; trigger: a named consumer of stem strain; its `79` → `102` cache leg moved to HW.6, the preserved-forms pins leg to DOC-T.131) · DOC-T.131 (the reroot campaign) |
-| `02_02 §2.2` / `02_02 §3.5` · `01_02 §2.2` · `00_07` HW.3 / HW.33 (HW.43 — §🗄️ since 2026-12-19) | Anchor-mechanics canon (records since Б2, bodies at tags `pre-b2-cut-2026-12-04` and `pre-canon-cut-2026-12-24`; `01_01` is a remainder since Б2 step 2b — its bodies at tag `pre-b2-cut-2026-12-04`, the bus model's numbers in `SUMMARY.md` HW.34 + HW.43) + the open-work items: `51` → EDLC aging (its Kirkendall calibration left HW.3 on 2026-12-13) · `55`/`68` → the bus wire and its liner (`SUMMARY.md` HW.34; no open item of its own since HW.34 went to the archive on 2026-12-13 — the model lives by Б2's П2 until the dendrometer model is rewritten for the rod, `01_03 §4`; the stale prose of `55`'s cache rides DOC-T.131's code wave, and HW.8.10 named `55` among the scripts its number moved — ⊕ 2026-12-14: that leg left with the narrowing of HW.8 (D-6), body at `git show e1ae7ae16^:docs/00_07_Action_Plan_Tracker.md`) · `52` → the Z-stack and the O-ring gland (`02_02 §3.5`, HW.33 — a record since Б2: its header names the live readers and the legs that no longer act on it); `50`/`56` (the Zone1↔2 band) and `59` (contact-part endurance) were cut by Б2 |
+| `docs/00_07_Action_Plan_Tracker.md` | Open work — found by the script's number, never from a roster here: ``grep -nF '`114`' docs/00_07_Action_Plan_Tracker.md``. Two legs move this tree as a whole: DOC-T.131 («Б2 — застосування, що лишилось», «Б2 — подання») and OPS.22 (the numpy/scipy bump) |
+| `SUMMARY.md` §HW.34 · §HW.43 · §HW.33 | The anchor-mechanics RECORDS. The parts are out of the product (⚖️ Б2, `01_03 §4`): `02_02 §2.2` · `§3.5` · `§4.4` and `01_01` are tombstones, the numbers live in the caches and in `SUMMARY.md`; which of these scripts may still be touched — the next section |
 | `tools/in_silico/README.md` | Setup, quickstart, script inventory |
 
-## Paper Citations (DOI-verify)
+## Which models still speak for the product
+
+Place a script here BEFORE you re-run, extend or quote it (rulings — `01_03 §4` ⊕ «Б2 — застосування», П2; state — `00_07`):
+
+- **Live:** `114` · `130` (the dendrometer; `114`'s support half still stands on the anchor and waits for its rewrite for the rod) · `71` · `81` · `121` · `122` (the capsule's envelope) · `120` with the night-sky half of `79` · `107` (radio shadow) · `74` (install season) · `67` (sap).
+- **Hybrid branch only** (element + PV — the 🌿 legs of `00_07` HW.54): `110` · `111` · `115` · `117` · `118` · `124` · `125`.
+- **Kept only until `114` is rewritten for the rod, then cut** (П2): `55` · `68` · `77` · `82` · `86` · `87` · `90` · `102` · `103`. Do not extend them and do not add a reader; the cut itself — §When Modifying #60.
+- **Frozen or a record — do not re-run for the product:** `52` (its header names the live readers) · `58` (a retired procedure) · `73` · `88` (collar, O-ring) · `78`, the flange half of `79`, `119` (they stand on the removed flange, until the capsule's mounting is submitted) · `57` (above) · `63` and the EDLC half of `51` (no EDLC in the node; `51`'s Arrhenius kernel is live, `01_02 §2`) · `62` · `98` · `123` (wind; HW.43 archived 2026-12-19, returns with a named consumer of stem strain).
+
+## Citations (DOI-verify)
 
 Founder fully delegates citations/Zotero («все на тобі», no Zotero in his workflow) → **Crossref IS the arbiter; verify every DOI end-to-end.**
 
@@ -160,15 +172,16 @@ The rules are Critical Rules #36–#46 above (bodies in `rules.md`); cite them b
 
 ## Script Dependency Graph
 
-Edges only — `A → B` means B reads A's cache, imports A, or loads A's ligand. The roster is `ls scripts/`
-and per-script status is `PIPELINE_STATUS`; a change re-runs everything downstream of it (§When Modifying #15).
+Edges only — `A → B` means B reads A's cache or imports A. The roster is `ls scripts/` and per-script status is
+`PIPELINE_STATUS`. A change re-runs everything LIVE downstream of it (§When Modifying #15); the frozen and the records
+stay as they are (§When Modifying #37), and a FULL re-run waits for the numpy/scipy bump (§When Modifying #61).
 
 ```
-L4 (CPU, seconds):
+Membrane (CPU, seconds):
   lib/kinetics · lib J_MAX_25C → 57 (the PTFE-GDL membrane's O₂ budget)
 
 Anchor mechanics (CPU):
-  lib/mechanics → 51 · 55 · 77      lib/beam_contact (ONE contact solver) → 55 · 68 — a solver change re-runs BOTH
+  lib/mechanics → 51 · 55 · 77 · 102 · 103      lib/beam_contact (ONE contact solver) → 55 · 68 — a solver change re-runs BOTH
   tools/cad/cem → 52 (o_ring of cathode_flange + radome; refuses a mismatch — ⊕ since 2026-09-22 also the
      radome's `bell_radius_mm`, the SAME field that DRIVES the CAD crown, so the two machine halves share one
      number instead of each typing it) · 55 (spans read at runtime)
@@ -215,6 +228,16 @@ Anchor mechanics (CPU):
      rehearsed on ERA5 before the logger: the rules as written, a rejected draft, and since 2026-11-15 the rewritten rules
      on a perfect logger); a change to 79's loaders or REFLECT_ENDS, 110's irradiance, 115's ice saturation or cover
      model, or 124's base, run or miss functions, or a re-run of 124, re-runs 117
+  115 (importlib: cover_readings, and through it 110's irradiance, 79's weather, sun, faces, snow and REFLECT_ENDS, 71's
+     geometry; pv_face_snow_frost_azimuth.json — a control) → 118 (kinetics/stem_face_cover_power.json); a re-run of 115 re-runs 118
+  79 (importlib: simulate · column_table · load_weather · sky_emissivity and the frost thresholds, and through it 78's layers,
+     58's T_PHLOEM and 71's data header — 79's CACHE is not read) · data/power_cherkasy_longwave → 120
+     (thermal/sky_longwave_product.json)
+  data/station_cherkasy · data/era5_cherkasy (hourly, daily mean) · data/power_cherkasy_longwave → 121
+     (thermal/cold_edge_station.json) — no script upstream
+  81 (importlib: solve · t_env4 · stats, and through it 79 and 71; capsule_cold_edge_sky.json) · 120 (importlib:
+     frost_point_as_dew_point) · 121 (importlib: load_era5 and its data paths; cold_edge_station.json) → 122
+     (thermal/capsule_cold_edge_second_reading.json); a re-run of 81 or 121, or a change to 71's kernels or 79's sky, re-runs 122
   118 (importlib: episodes_runs, DIP, and through it 115 — cover_readings — 110 — irradiance — 79 and 71; kinetics/stem_face_cover_power.json —
      its cover-free day counts, a control) · data/power_cherkasy_shortwave (the CERES SYN1deg short-wave components, hourly) ·
      data/power_cherkasy_longwave (its MERRA-2 air and humidity columns — the second air) · 120 (importlib: frost_point_as_dew_point) → 124
@@ -230,7 +253,9 @@ Anchor mechanics (CPU):
      `Radome.VentZMm`'s closed form — pinned from the C# side, RadomeTests; cathode flange: its placeholder thickness)
      → 119 (radio/bark_overgrowth_consumers.json — the marks the rising bark passes on the radome, the radio under the
      surface, the pit, the allowance); a re-run of 107, 114, 78 or 52, or a change to either CEM, re-runs 119
-  73 → 52 (collar_wall_inversion.json: the lug-root capacity the rim-clamp requirement is checked against)
+  52 ⟷ 73 — a LOOP: 73 asserts its socket pocket against z_stack_tolerance.json `applied_gland`, 52 reads 73's lug-root
+     capacity (collar_wall_inversion.json — the rim-clamp requirement is checked against it) · tools/cad/cem → 73 (radome,
+     cathode_flange); after a change to either CEM run 52 → 73 → 52
   52 (importlib: POGO_TRAVEL · POGO_WIN; z_stack_tolerance.json `rim_datum_creep` · `applied_gland` rim cavity) · 55 (importlib: MU_SWEEP · D_BUS · INFINITE_LIFE_SF; bus_mechanical.json `interference_window.cold_press_fit`, the liner wall's ceiling) · 86 (importlib: soderberg; coaxiality_allocation.json, the seam k it carries the ceiling onto) · 77 (anchor_torque_path.json:
      the depth span) · tools/cad/cem (radome envelope) → 87 (pogo_sway_transfer.json)
   52 (z_stack_tolerance.json: squeeze window, groove, `rim_datum_creep`) · 73 (collar_wall_inversion.json: lug-root rows) · 87
@@ -256,9 +281,10 @@ Anchor mechanics (CPU):
      carries 74's dew point; 79's cache is control 1, 71's control 3) — a change to 71's lump or 79's sky re-runs 81
   52 · 71 (importlib: POGO constants · the hourly capsule temperature, checked against 71's cache) · 82 → 90 (the pogo
      gap's thermal travel; radome CEM pocket floor) — a change to 52's chain, 71's lump or lib's CTEs re-runs 90
-  71 → 98 (importlib: 71's hourly loader — the ERA5 10 m wind, fixed UTC+3; the field strain campaign's length replayed
+  71 · 74 → 98 (importlib: 71's hourly loader — the ERA5 10 m wind, fixed UTC+3 · 74's loader — the site humidity against
+     the LiFePO4 sheet; the field strain campaign's length replayed
      year by year per start month and its battery trips, power figures read in the two TreeMMoSys primaries) — a change to
-     71's loader or the ERA5 file re-runs 98
+     either loader or the ERA5 files re-runs 98
   52 · 71 · 73 · 81 → 82 (caches only: 73's socket band Ø · 52's collar chain and print floor · 71's capsule requirement ·
      81's cold edge; tools/cad/cem → 82, the slot clearance) — a change to any of the four caches re-runs 82
   52 (z_stack_tolerance.json: the RF-deck rows over the flange) · tools/cad/cem (cathode_flange's thickness) ·
