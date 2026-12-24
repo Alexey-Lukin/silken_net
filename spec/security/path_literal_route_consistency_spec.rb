@@ -59,8 +59,8 @@ THROTTLE_PATH_REGISTRY = {
   # Правило матчить ПРЕФІКСОМ, тож накриває сімʼю підшляхів: базовий — GET-сторінка,
   # а мутації, заради яких throttle і стоїть, живуть глибше. Перелічуємо саме їх.
   "account_security/ip" => {
-    paths: %w[/account_security/password /account_security/mfa],
-    verbs: %w[PATCH DELETE]
+    paths: %w[/account_security/password /account_security/erase /account_security/mfa_recovery_codes],
+    verbs: %w[POST PATCH DELETE]
   },
   # `/refresh` — окремий POST-маршрут ТІЄЇ САМОЇ Ed25519/DID-поверхні, тобто рівно
   # те, від чого правило й ставили. Доти реєстр його не знав, і фікс `==`→префікс
@@ -148,6 +148,19 @@ RSpec.describe "path literals vs router", type: :request do
         end
       end
     end
+  end
+
+  # 🔴 Префіксне правило боронить СІМʼЮ шляхів, тож повноту сімʼї судить роутер, а не реєстр:
+  # `POST …/mfa_recovery_codes` (той самий `current_password`) приїхав через місяць після правила,
+  # і воно його не бачило, а реєстр, що називав лише два шляхи, лишався зеленим.
+  it "account_security/ip бачить кожен записуючий маршрут під своїм префіксом" do
+    writes = Rails.application.routes.routes.filter_map do |route|
+      path = route.path.spec.to_s.delete_suffix("(.:format)")
+      [ route.verb, path ] if path.start_with?("/account_security") && route.verb != "GET"
+    end
+
+    expect(writes).not_to be_empty
+    expect(writes.reject { |verb, path| rule_fires?("account_security/ip", path, verb) }).to be_empty
   end
 
   # Та сама вісь, але з боку роутера: шлях існує, правило матчить його регексом —

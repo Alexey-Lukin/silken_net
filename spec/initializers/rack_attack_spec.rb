@@ -222,8 +222,8 @@ RSpec.describe "Rack::Attack", type: :request do
     # 🔴 [SEC.29] Фінальний крок ланцюга зареєстровано як **PATCH** (`routes.rb`), а
     # правило доти читало лише `request.post?` — тобто єдиний крок, що реально
     # МІНЯЄ пароль, не лімітувався взагалі. Пін саме на дієслові: сусідній
-    # `account_security`-throttle цю вісь уже знає (його список — `%w[PATCH DELETE]`),
-    # тож розходження сиділо в межах одного файла.
+    # `account_security`-throttle цю вісь уже знав, тож розходження сиділо в межах
+    # одного файла.
     #
     # ⚠️ Цей приклад — не дублікат гейта `spec/security/path_literal_route_consistency`:
     # той доводить, що ШЛЯХ живий, а цей — що ПРАВИЛО на нього реагує. Перший
@@ -260,10 +260,10 @@ RSpec.describe "Rack::Attack", type: :request do
       expect(response).to have_http_status(:too_many_requests)
     end
 
-    # Друге дієслово списку — і воно не церемоніальне: `%w[PATCH DELETE]` живе
-    # в одному рядку, тож приклад лише на PATCH лишався б зеленим, якби DELETE
-    # звідти випав, — а єдина DELETE-дія цього периметра НЕЗВОРОТНА (стирання
-    # акаунта), тобто саме та, де перебір `current_password` коштує найдорожче.
+    # Друге дієслово — і воно не церемоніальне: єдина DELETE-дія цього периметра
+    # НЕЗВОРОТНА (стирання акаунта), тобто саме та, де перебір `current_password`
+    # коштує найдорожче. Решту записуючих маршрутів префікса бере з роутера
+    # `spec/security/path_literal_route_consistency_spec.rb`.
     it "throttles account-erasure DELETEs on the same rule" do
       11.times do
         delete "/account_security/erase",
