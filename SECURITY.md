@@ -13,9 +13,8 @@ issues within **14 days**.
 ## Support period
 
 Security updates for a released version are provided for **at least five years**
-from the date that version is made available. For field-deployed anchor nodes we
-intend to track the physical service life of the hardware rather than that
-minimum — the anchor is designed for a 20–25 year deployment.
+from the date that version is made available. For field-deployed nodes we intend to
+track the physical service life of the hardware rather than that minimum.
 
 Five years is the floor set for products with digital elements by the EU Cyber
 Resilience Act (Regulation (EU) 2024/2847, Art. 13(8)). SilkenNet has **not been

@@ -6,12 +6,13 @@
 
 Зафіксувати повний алгоритм роботи вузла **Queen** (шлюз-агрегатор на базі STM32WLE5JC + модем SIM7070G) — від прийому зашифрованого LoRa-пакета від Солдата до відправки бінарного батча на Rails-бекенд через CoAP/UDP. Документ визначає механізм дедуплікації пакетів (CIFO EdgeCache), алгоритм евікції, логіку OTA-бродкасту та повний цикл взаємодії з GSM-модемом.
 
-> **Критична залежність:** Королева є єдиною точкою виходу ZK-пакетів у Proof of Growth Pipeline (05_02). Втрата пакетів телеметрії на рівні Королеви → ZK-proof не формується → мінтинг SCC блокується → токеноміка руйнується.
+> **Критична залежність:** Королева — єдиний вихід телеметрії з лісу: втрачений на ній кадр не потрапить ні в `TelemetryLog`, ні в лист тижневого якоря ([`05_02`](05_02_Proof_of_Growth_Pipeline)).
 
 ---
 
 ## ✅ Статус
 
+- ⚖️ **Пілотові Королева не потрібна** — він логер без радіо, а власного шлюзу до першого радіо-кадру не будуємо; код і присуди про шлюз лишаються (founder 2026-11-29, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П3 — радіо»).
 - **Поточний TRL:** TRL 4 (⚖️ founder 2026-11-03, 6→4 — [`00_03 §1`](00_03_TRL_Matrix_HIL_and_Beyond)) — логіку шлюзу написано й перевірено host-тестами (`make -C firmware/test queen`); тіла board-freeze Королеви порожні (у compile-lane `queen_hal_check.c` на їхньому місці — порожні заглушки), а на кремнії вона ще не працювала. Відкрите → пункти [`00_07`](00_07_Action_Plan_Tracker), чий meta-рядок веде `→ 03_02`, у будь-якій секції: здебільшого §03a, а також HW.41 (§02b; uplink першого деплою — init і PDP, §4), SEC.38 (§03b) і ARCH.54 (§06).
 
 ---
@@ -24,7 +25,7 @@
 | [`02_05` — Queen Hardware and Starlink](02_05_Queen_Hardware_and_Starlink) | Hardware Queen, SIM7070G, Starlink/Helium |
 | [`03_05` — Hardware Symmetric Crypto and Security](03_05_Hardware_Symmetric_Crypto_and_Security) | AES режими, ключі (§3.1), HRNG IV |
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | `UnpackTelemetryWorker` (батч [IV:16][CBC ciphertext]) |
-| [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) | Втрата пакетів Queen → ZK-proof/мінтинг |
+| [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) | Шлях кадру після Королеви: розпакування, `TelemetryLog`, лист якоря |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | **Відкриті блокери** (SSOT) — ростера тут не ведемо (перелік ID згнив, пропускаючи більшість живих пунктів): пункти, чий meta-рядок веде `→ 03_02`, у будь-якій секції — здебільшого [`00_07 §03a`](00_07_Action_Plan_Tracker), а також HW.41 (§02b, uplink першого деплою), SEC.38 (§03b) і ARCH.54 (§06) |
 
 ## 📑 Зміст
@@ -61,7 +62,7 @@
 ║    HAL_Init → SystemClock_Config → MX_GPIO_Init                         ║
 ║    MX_USART1_UART_Init (115200 baud → SIM7070G)                         ║
 ║    MX_SUBGHZ_Init → MX_CRYP_Init (AES-128-ECB, LoRa channel)                         ║
-║    Radio.Init → Radio.SetChannel(868 MHz)                                ║
+║    Radio.Init → Radio.SetChannel(868.2 MHz)                              ║
 ║    memset(forest_cache) → memset(cmd_dedup_ring)                         ║
 ║    Sim7070_Init_Run(...)  ← таблиця init sim7070_init.h (§4; LTE only)   ║
 ║    Radio.Rx(LORA_RX_INFINITE)  ← Відкриваємо вуха                      ║
@@ -170,7 +171,7 @@ void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)
 **Параметри прийому:**
 | Параметр | Значення | Опис |
 |----------|----------|------|
-| Частота | 868 MHz | Регіон ЄС/Україна |
+| Частота | 868.2 MHz | Регіон ЄС/Україна |
 | Розмір пакета | 16 байт | Повний AES-блок (block size = 128 bit; key size = AES-128 post-ARCH.42 LoRa) |
 | Таймаут RX | `LORA_RX_INFINITE = 0xFFFFFF` | Нескінченне очікування |
 | UART baud | 115200 | SIM7070G модем |
@@ -197,7 +198,7 @@ void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)
 
 Слот `EdgeCache` (`uid` · `payload` · `rssi` · `snr` · `is_active` · `fmt`), формати, гейтована ширина payload і вся логіка дедуп/вставки/витіснення — pure-заголовок **`firmware/queen/cifo_cache.h`**, який компілюють і `main.c`, і host-тести. `main.c` тримає лише масив `forest_cache[CACHE_MAX_ENTRIES]`, лічильник `cache_count` (тригер флашу й `fill_pct` health-блоку QATT) і ARCH.35-хук спілу. ⛔ Не повертати рукописну копію структури чи функції в тест: копія вже раз розійшлась із прошивкою так, що сюїта зеленіла, поки прошивка не рахувала вставок. RAM-розміри — леджер [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security).
 
-> **[FW.2, INERT за `FW2_CCM_ENABLED`]** У CCM-ері слот несе опаковий air-хвіст `air − 4` (rev2.1 = 26 Б — Королева НЕ розшифровує, інверсія довіри [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)) + `fmt`-тег (`EDGE_FMT_ECB16|EDGE_FMT_CCM_AIR`); `len`-тегований RX-ринг приймає 16 | air (rev2.1 = 30). bio_status для евікції видно лише в ECB16-слотах (у CCM ті байти — шифртекст; офсет-колізія — firmware-скіл gotcha #7); CCM-записи евіктяться за RSSI/SNR — свідома стеля сліпого кур'єра, довгий лік = ARCH.35-ринг. RAM-ціна фліпа — леджер [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security) (One-Home чисел).
+> **[FW.2, INERT за `FW2_CCM_ENABLED`]** У CCM-ері слот несе опаковий air-хвіст `air − 4` (rev2.2 = 26 Б — Королева НЕ розшифровує, інверсія довіри [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)) + `fmt`-тег (`EDGE_FMT_ECB16|EDGE_FMT_CCM_AIR`); `len`-тегований RX-ринг приймає 16 | air (rev2.2 = 30). bio_status для евікції видно лише в ECB16-слотах (у CCM ті байти — шифртекст; офсет-колізія — firmware-скіл gotcha #7); CCM-записи евіктяться за RSSI/SNR — свідома стеля сліпого кур'єра, довгий лік = ARCH.35-ринг. RAM-ціна фліпа — леджер [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security) (One-Home чисел).
 
 ### Алгоритм `Process_And_Cache_Data(uid, payload, rssi, snr, fmt)` → `Cifo_Upsert`
 
@@ -274,7 +275,7 @@ evict_idx = (best_evict_idx >= 0) ? best_evict_idx : fallback_idx
 Buffer size: binary_batch_buffer[2048] — достатньо з запасом
 ```
 
-> **[FW.2, INERT]** CCM-ера: запис = **31 Б** (air+1, rev2.1; розкладка — 📐 [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security) cross-ref; білдер `firmware/queen/rx_route.h`, golden-звірений), 50 × 31 = 1550 ≤ 2048 — запас лишається. Батч ОДНОРІДНИЙ (Rails тримає один stride): 16B-телеметрія не-прошитих Солдатів дропається з лічильником, health-запис DID=0 не пакується (фліп-гейти → [`00_07`](00_07_Action_Plan_Tracker) FW.2).
+> **[FW.2, INERT]** CCM-ера: запис = **31 Б** (air+1, rev2.2; розкладка — 📐 [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security) cross-ref; білдер `firmware/queen/rx_route.h`, golden-звірений), 50 × 31 = 1550 ≤ 2048 — запас лишається. Батч ОДНОРІДНИЙ (Rails тримає один stride): 16B-телеметрія не-прошитих Солдатів дропається з лічильником, health-запис DID=0 не пакується (фліп-гейти → [`00_07`](00_07_Action_Plan_Tracker) FW.2).
 
 **RSSI інверсія:** `(uint8_t)(-(int16_t)rssi)` — `int16_t` cast запобігає UB при rssi == −128 (мінімум int8_t).
 
@@ -1277,7 +1278,7 @@ Per-channel режими (LoRa **AES-128** ECB→CCM · CoAP **AES-256-CBC**) �
 
 | Змінна | Тип | Розмір | Призначення |
 |--------|-----|--------|-------------|
-| `aes_key[4]` | `uint32_t` | 16 B | **AES-128 LoRa ключ** (per-Soldier HKDF; CIFO key-cache) [post-ARCH.42] |
+| `aes_key[4]` | `uint32_t` | 16 B | **AES-128 LoRa-ключ кластера** — один на всі вузли (значення KEYB) [post-ARCH.42] |
 | `coap_key[8]` | `uint32_t` | 32 B | **AES-256 CoAP ключ** Queen (для batch flush до Rails; окремий MX_CRYP re-init під час CoAP-сесії) |
 | `forest_cache[50]` | `EdgeCache` | 1150 B | CIFO EdgeCache (50 × 23 байти, після **[E.8]** додано `snr` 1 байт) |
 | `binary_batch_buffer[2048]` | `uint8_t` | 2048 B | Бінарний буфер перед шифруванням |

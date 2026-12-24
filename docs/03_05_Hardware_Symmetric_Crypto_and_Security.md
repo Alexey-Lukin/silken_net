@@ -17,7 +17,7 @@
 ## ✅ Статус
 
 - **Поточний TRL:** TRL 4 (⚖️ founder 2026-11-03, 6→4 — [`00_03 §1`](00_03_TRL_Matrix_HIL_and_Beyond)) — апаратне шифрування налаштовано в коді, host-тести проходять; на кремнії CRYP не атестовано (CCM — за гейтом FW.2, клас C)
-- **Архітектурне рішення ARCH.42 (2026-05-23):** Варіант B — LoRa-канал переведено на **AES-128-CCM** (ARCH.42 LoRa-вибір; SE = SE050 — §3.7 [⊕ ⚖️ 2026-12-09: сімейство SE відкрито, SE05x — кандидат]); CoAP-магістраль залишається на **AES-256-CBC**. Глобальний SSOT-патч виконано.
+- **Архітектурне рішення ARCH.42 (2026-05-23):** Варіант B — LoRa-канал на AES-128, CoAP-магістраль залишається на **AES-256-CBC**. Сьогодні кадр Солдата — 16 байтів **AES-128-ECB** під ключем кластера, одним на всі вузли; ціль — 30 байтів **AES-128-CCM** ключем пристрою, за прапорцем `FW2_CCM_ENABLED`, що до фліпу FW.2 стоїть у 0 (§2.1, §3.1). SE = SE050 — §3.7 [⊕ ⚖️ 2026-12-09: сімейство SE відкрито, SE05x — кандидат]. Глобальний SSOT-патч виконано.
 - **Відкрите:** ECB→AES-128-CCM (FW.2), MAC/MIC, ротація ключів → [`00_07`](00_07_Action_Plan_Tracker) (SEC.*).
 
 ---
@@ -111,7 +111,7 @@ hcryp.Init.KeySize   = CRYP_KEYSIZE_128B;     // ARCH.42 — AES-128 LoRa (ви�
 hcryp.Init.Algorithm = CRYP_AES_ECB;          // ECB transitional — TARGET: CRYP_AES_CCM після FW.2
 
 // Queen MX_CRYP_Init() — поточний стан:
-hcryp.Init.KeySize   = CRYP_KEYSIZE_128B;     // LoRa-канал з Soldiers (per-device 128-bit key)
+hcryp.Init.KeySize   = CRYP_KEYSIZE_128B;     // LoRa-канал з Soldiers (128-бітний ключ кластера, один на всі вузли)
 hcryp.Init.Algorithm = CRYP_AES_ECB;          // ECB transitional — TARGET: CRYP_AES_CCM
 
 // CoAP до Rails — Queen залишається на AES-256-CBC, окремий init context (HardwareKey Gateway-row).
@@ -263,12 +263,12 @@ MX_CRYP_Init();   // ECB + амбієнтний ключ назад: прохі�
 **Ризики:**
 
 1. **Bit-flip Attack:** Адверсар може змінити один або кілька бітів у зашифрованому пакеті. В режимі ECB (без дифузії між блоками) це призводить до **передбачуваних** змін у відповідних позиціях дешифрованого тексту. Наприклад, перевернути bit 7 байту 7 → змінити кількість акустичних подій → фальшивий сигнал пилки.
-2. **Injection Attack:** Будь-який пристрій у зоні LoRa може відправити підроблений пакет з довільним DID та сенсорними даними. Queen розшифрує та кешує його без перевірки джерела.
+2. **Injection Attack:** Будь-хто з ключем кластера (в ECB-ері він один на всі вузли) може відправити підроблений пакет з довільним DID та сенсорними даними; без ключа — лише сміття або повтор записаного. Queen розшифрує та кешує його без перевірки джерела.
 3. **Відсутній захист від маніпуляцій з payload:** AES-ECB **не автентифікує** — він лише шифрує. Без MAC (наприклад, AES-GCM або HMAC-SHA256) Queen не може відрізнити легітимний пакет від підробленого.
 
 **Необхідна дія:**
 
-- **Рекомендоване рішення (після ARCH.42 Варіант B):** Перейти на **AES-128-CCM** з 30-байтним пакетом (wire-rev2.1) — вирішує §ECB Mode та §MAC/MIC одночасно (див. §ECB Mode вище для повної специфікації формату з Frame Counter + MIC).
+- **Рекомендоване рішення (після ARCH.42 Варіант B):** Перейти на **AES-128-CCM** з 30-байтним пакетом (wire-rev2.2) — вирішує §ECB Mode та §MAC/MIC одночасно (див. §ECB Mode вище для повної специфікації формату з Frame Counter + MIC).
 - Альтернатива: **AES-128-GCM** (надає одночасно конфіденційність + автентифікацію + nonce).
 - Або: додати **HMAC-SHA256 MIC** (4 байти суфіксу) до кожного LoRa-пакету, скоротивши сенсорний payload до 12 корисних байтів.
 - LoRaWAN-нативний вибір: **AES-128-CMAC** (стандарт LoRaWAN MAC layer) — спрощує bridging до Helium/Sigfox/Things Network (ARCH.34).
@@ -359,7 +359,7 @@ static void MX_CRYP_Init(void)
   hcryp.Init.DataType    = SILKEN_CRYP_DATATYPE; // = 8B: байтопотік, як в OpenSSL на сервері (common/cryp_hal.h)
   hcryp.Init.KeySize     = CRYP_KEYSIZE_128B;    // ARCH.42 (2026-05-23): AES-128 LoRa (SE = SE050 — §3.7)
   hcryp.Init.pKey        = bcast_key;            // KEYB — амбієнт обох ер (§3.1); session aes_key живе лише всередині CCM-проходу
-  hcryp.Init.Algorithm   = CRYP_AES_ECB;         // ECB transitional — TARGET: CRYP_AES_CCM після FW.2 30B-packet rollout (wire-rev2.1)
+  hcryp.Init.Algorithm   = CRYP_AES_ECB;         // ECB transitional — TARGET: CRYP_AES_CCM після FW.2 30B-packet rollout (wire-rev2.2)
   HAL_CRYP_Init(&hcryp);
 }
 ```
@@ -371,8 +371,8 @@ static void MX_CRYP_Init(void)
 {
   hcryp.Instance = AES;
   hcryp.Init.DataType    = SILKEN_CRYP_DATATYPE; // = 8B: байтопотік, як в OpenSSL на сервері (common/cryp_hal.h)
-  hcryp.Init.KeySize     = CRYP_KEYSIZE_128B;    // ARCH.42 — LoRa-сесія за замовчуванням AES-128 (per-Soldier key lookup)
-  hcryp.Init.pKey        = aes_key;              // Per-Soldier HKDF-derived 128-bit LoRa key (CIFO cache); during CoAP flush — пересувається на coap_key[8] (AES-256)
+  hcryp.Init.KeySize     = CRYP_KEYSIZE_128B;    // ARCH.42 — LoRa-сесія за замовчуванням AES-128
+  hcryp.Init.pKey        = aes_key;              // Ключ кластера (значення KEYB), один на всі вузли; на час CoAP flush — coap_key[8] (AES-256)
   hcryp.Init.Algorithm   = CRYP_AES_ECB;         // ECB transitional — TARGET: CRYP_AES_CCM
   // Примітка: для CoAP batch flush та downlink Queen ДИНАМІЧНО переключається на CRYP_KEYSIZE_256B + CRYP_AES_CBC + coap_key[8] + HRNG IV; після CoAP операції — restore назад до CRYP_KEYSIZE_128B/ECB/LoRa-key (SEC.8 ECB Restoration з force-reset RCC).
   HAL_CRYP_Init(&hcryp);
@@ -449,7 +449,7 @@ static void MX_CRYP_Init(void)
 **Відкриті спостереження (НЕ розв'язано rev2 — кандидати наступної ревізії/ARCH.26):**
 - ✅ **Розвʼязано wire-rev2.2 (⚖️ founder 2026-10-08, черга ↑).** **Гілка (Б) змінила бюджет rev3 (⚖️ founder 2026-10-05, [`00_07` — FW.66](00_07_Action_Plan_Tracker)) — а ноги, що чекають пакета, писались до неї.** `device_z` (bytes 16..17) стає резервом wire-ревізії, тож пакет rev3 ділить на два байти більше без жодної ціни в ефірі (резерв усередині наявного кадру; скине реалізація поле чи лишить — ефір той самий, бо 28 і 30 Б лежать в одному символьному блоці), а заборона мультиплексувати сам `device_z` пішла разом із числовою DCI FW.31. Претендентів, які досі ділять біти й парність FC, — reset-cause FW.59 (3 біти) · `V_OC` [`HW.19`](00_07_Action_Plan_Tracker) (слот без писача, ⚖️ 2026-10-01) · VPD ⊥ SEC.20-звіт у байті 19 ([`HW.32`](00_07_Action_Plan_Tracker)) — тепер зважують на більшому бюджеті: мультиплекс за парністю FC перестає бути єдиною формою без нового байта, а чи вистачить місця кожному без нього, вирішать ширини полів, яких ще ніхто не обрав. Кандидат DLFC-echo (останній пункт) втратив названого споживача. Найближча нагода для пакета — wire-ревізія реалізації (Б), нога [`00_07` — FW.66](00_07_Action_Plan_Tracker), остання запланована до фліпу: найімовірніше, вона і є «CCM-wire-фіналом», на який чекає FW.59 (ототожнення наше — у присуді FW.66 його немає). Слоти при цьому лишаються ⚖️ FW.59 (founder 07-20: «НЕ приймаємо зараз»), тож пакет подають founder-у ДО цієї ревізії, а не обирають у ній машинно. ⚠️ «rev3» у цьому ledger ⊥ «wire-rev3» [`00_07` — ARCH.43](00_07_Action_Plan_Tracker) (mesh-адресація; так її звуть [`00_00`](00_00_SSOT_Index) і коментар `firmware/queen/main.c`) — два різні пакети під одним токеном, а ревізія (Б) власного імені ще не має: розвести назви — частина тієї ж ревізії. ⊕ Пакет подано й ратифіковано 2026-10-08 — розвʼязана черга wire-rev2.2 ↑.
 - **Mesh-relay TTL у шифртексті:** ретранслятор НЕ може декрементувати `mesh_ctrl.ttl` (encrypted+MIC, per-Soldier ключ). Спадок rev1-freeze, rev2 не погіршує: relay CCM-телеметрії = opaque store-and-forward, дедуп — за cleartext DID (`recent_mesh_dids`). Чесне рішення (TTL у AAD? hop-лічильник Queen-side?) — mesh-вісь ARCH.43 (wire-rev3; рандеву ARCH.26 — її передумова).
-- **Climate frame (HW.32 сирі RH/тиск):** окремий періодичний кадр (НЕ per-cycle поле) — Queen маршрутизує за довжиною (16B control / air-телеметрія (30B rev2.1) / інша довжина = climate). Формат проєктувати при HW.32.
+- **Climate frame (HW.32 сирі RH/тиск):** окремий періодичний кадр (НЕ per-cycle поле) — Queen маршрутизує за довжиною (16B control / air-телеметрія (30B rev2.2) / інша довжина = climate). Формат проєктувати при HW.32.
 - **E.63 EMA-delta_t — ✅ РОЗВ'ЯЗАНО rev2.1 (founder 2026-07-03, друге читання; було «на фліп-дні» V3+):** wire несе ОБИДВА — raw dT (bytes 12..13, діагностика/server-EMA — [`03_01 §13.6`](03_01_Firmware_Lifecycle_and_DMA)) + **EMA-delta_t (bytes 20..21, контракт «wire = вхід GP»)** → точний stateless recompute можливий конструкцією, observational до bench-калібрування (⊕ 2026-10-11: «observational» знято присудом «утримання» GP FW.66 (Б) — [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)). Чому переглянуто V3+: носій ≠ форма (поле інваріантне до порогів/m()); самоцінність для калібрування (польовий розподіл recharge-кривих); airtime нуль; «на фліп-дні» ламало дисципліну ревізії нижче. Якщо bench покаже мертвий сигнал — поле деградує в діагностично-резервне (прецедент vpd_index). Гейт (г) фліп-чекліста ✅.
 - ✅ **Розвʼязано wire-rev2.2 ↑ — `reset_cause` у diag.** **FW.59 reset-cause / crash-forensics (кандидат наступної ревізії):** Soldier потребує 3-біт cause на дроті (Королевину половину ✅ відвантажено 2026-09-08 — era-invariant health-flags **bits5..7**, розкладка §2.2, механіка [`03_02 §7.1`](03_02_Queen_Gateway_Firmware); ⚠️ **не** bits4..7: bit4 несе бронь `QATT_HFLAG_CANARY` [SEC.21], і наїзд на неї тепер помилка компіляції). Consec-лічильник на дріт **не їде** — вісім кодів причини вичерпують поле; для Soldier це той самий розрахунок. Слот-кандидати з headroom вище: реклемований `mesh_ctrl.ttl`-біт / 31-й байт (⚠️ НЕ airtime-free: +20.5 мс, новий символьний блок — бюджетні факти вище); `vpd_index` кандидатом НЕ є — його до HW.32 несе SEC.20-звіт відкату. ⊕ З HW.30 (2026-09-29) без писача лишились `diag[7..1]` (`thr_invalid` · fauna-біти) і байт `acoustic_events` (завжди 0, крім сентинела часу `0xFE`) — їхню долю вирішують тут же. Рішення при CCM-wire-фіналі → [`00_07` — FW.59](00_07_Action_Plan_Tracker).
 - ✅ **Розвʼязано wire-rev2.2 ↑ — `voc_mv` у байтах 16..17 і `voc_attempt` у diag, без мультиплексу; відступ від форми, названої в цьому пункті, ратифіковано разом із пакетом.** **HW.19 `V_OC` EBFC — рідкісний діагностичний сигнал (~раз на добу): delivery-контракт ⚖️ РАТИФІКОВАНО founder 2026-10-01 (закритим списком «одне так», за рекомендацією), [`00_07` — HW.19](00_07_Action_Plan_Tracker) — `V_OC` їде полем rev3 цього кадру в слоті без писача (`acoustic_events` · `diag[7..1]`, мультиплекс за парністю FC — та сама форма, що кандидат байта 19 нижче), а не 31-м байтом; `0x57` відкинуто.** Слот і ширину поля обирає пакет rev3 разом зі слотом FW.59 — за дисципліною ревізії нижче; далі firmware-запис і Rails-розпаковка (`voc_mv`). Фізика відліку — гіпотеза до стенда ([`02_03 §12.4.2`](02_03_BQ25570_MPPT_Nano_Power)). Кандидати з ціною в ефірі (`ruby tools/firmware/lora_airtime.rb pl=<Б>` на цьому профілі): **(а) окремий рідкісний CCM-кадр під сесійним KEYL** — Королева маршрутизує за довжиною, як climate-кадр вище, і його можна ділити з ним; розкладку не спроєктовано, тож ціна — блоком: 13..17 Б = 164.9 мс, 18..21 Б = 185.3 мс за кадр, раз на добу; довіра та сама, що в телеметрії (Королева сліпа). **(б) device-event `0x57` (§2.2а)** — 16 Б = 164.9 мс × 3 постріли; запис Шару 2 несе лише `did · code · seq` (без `arg`), тож знадобилась би ревізія конверта Queen→Rails. **(в) поле rev3 цього кадру** — 31-й байт коштує +20.5 мс на КОЖНОМУ кадрі (≈ 0.49 с на добу при 1 TX/год і більше на щільнішій каденції) заради сигналу раз на добу; слот без писача — нуль ефіру. **Підстава:** нуль ефіру й довіра телеметрії (сесійний KEYL, Королева сліпа); `0x57` — канал на cluster-KEYB із L1-довірою «НІКОЛИ не money-path», а `V_OC` годує виключення зі slashing-підрахунку [⊕ 2026-12-03: те саме — підрахунку немає з W2]: сусід по кластеру чи Королева могли б підробити його для чужого DID. **Ціна:** конкуренція з FW.59 за ті самі слоти; лише CCM-ера (ECB-ера `V_OC` не доставляє); рішення їде пакетом rev3. **Найслабша ланка:** фізика відліку — гіпотеза до стенда, тож присуд може бути передчасним; а якщо FW.59 забере вільні біти, лишається окремий кадр (а) — 164.9–185.3 мс раз на добу.
@@ -517,7 +517,7 @@ payload_symbols = 8 + max(ceil((8×PL − 4×SF + 28 + 16×CRC − 20×IH) / (4�
 **Duty cycle бюджет (EU868, смуга 868.0–868.6 МГц — «g1» старої редакції ERC 70-03: 1% duty cycle; чинні умови в Україні — постанова НКЕК № 361, [`certification_roadmap`](protocols/legal/certification_roadmap.md) §2):**
 
 ```
-Duty cycle = T_airtime / T_period       (кадр 30B rev2.1, T_air = 226.3 мс)
+Duty cycle = T_airtime / T_period       (кадр 30B rev2.2, T_air = 226.3 мс)
 
   1 TX / годину:                 0.0063% ✅ (159× запас)
   1 TX / 10 хв (stress mode):     0.038% ✅  (27× запас)
@@ -540,7 +540,7 @@ Duty cycle = T_airtime / T_period       (кадр 30B rev2.1, T_air = 226.3 мс
 
 **Енергетичний вплив — дім числа [`02_03 §9.6`](02_03_BQ25570_MPPT_Nano_Power), не тут.** Ця сторінка віддає airtime; у струм і джоулі його переводить енергобюджет, і там же живуть `E_TX` та робоча точка `H`. ⚠️ Частки EDLC за один постріл там НЕМАЄ, і заводити її як ЧИСЛО не варто: рішення несе не вона, а добовий баланс Сценарію C.
 
-**Висновок:** перехід з ECB-кадру 16B на CCM 30B (wire-rev2.1) коштує **+61.4 мс airtime (+37 %)** — 164.9 → 226.3 мс; у джоулях це рахує [`02_03 §9.6`](02_03_BQ25570_MPPT_Nano_Power). Зміна key size 256→128 (ARCH.42) airtime **не змінює** взагалі (block size = 128 біт в обох; різниця лише в кількості раундів 14→10). Duty cycle лишається з двопорядковим запасом (вище). **LoRa airtime budget верифіковано: AES-128-CCM 28B (wire-rev2) схвалено founder'ом 2026-06-12**, і поправка моделі 2026-09-11 цього висновку не зачепила — `+2 B` під EMA у rev2.1 і далі коштують нуль, бо 28B і 30B лежать в одному символьному блоці (27..30, таблиця вище). ✅ ⚠️ Числа поза таблицею на цій сторінці стоять у кількох місцях — цей абзац, duty-cycle-блок, примітка airtime вгорі, bullet-и ledger'а про headroom і ціну VPD-байта, символьна квантизація, врізка «Ефірний час — не лише ціна кадру», рядок «Кадр» ⚖️-таблиці §2.5 і «48-символьний блок» у присуді (г) flip-checklist'а, — і ЖОДНЕ з них `--check-canon` не читає. Змінюючи профіль, перечитай усі; гейт стереже лише таблицю.
+**Висновок:** перехід з ECB-кадру 16B на CCM 30B (wire-rev2.2) коштує **+61.4 мс airtime (+37 %)** — 164.9 → 226.3 мс; у джоулях це рахує [`02_03 §9.6`](02_03_BQ25570_MPPT_Nano_Power). Зміна key size 256→128 (ARCH.42) airtime **не змінює** взагалі (block size = 128 біт в обох; різниця лише в кількості раундів 14→10). Duty cycle лишається з двопорядковим запасом (вище). **LoRa airtime budget верифіковано: AES-128-CCM 28B (wire-rev2) схвалено founder'ом 2026-06-12**, і поправка моделі 2026-09-11 цього висновку не зачепила — `+2 B` під EMA у rev2.1 і далі коштують нуль, бо 28B і 30B лежать в одному символьному блоці (27..30, таблиця вище). ✅ ⚠️ Числа поза таблицею на цій сторінці стоять у кількох місцях — цей абзац, duty-cycle-блок, примітка airtime вгорі, bullet-и ledger'а про headroom і ціну VPD-байта, символьна квантизація, врізка «Ефірний час — не лише ціна кадру», рядок «Кадр» ⚖️-таблиці §2.5 і «48-символьний блок» у присуді (г) flip-checklist'а, — і ЖОДНЕ з них `--check-canon` не читає. Змінюючи профіль, перечитай усі; гейт стереже лише таблицю.
 
 **Альтернативні рішення (якщо `CRYP_AES_CCM` не підтвердиться при STM32WLE5JC bench-тестуванні):**
 - **AES-128-GCM** — аналогічно CCM; апаратно підтримано тим самим блоком (RM0461 Rev 11 §21.1).
@@ -553,7 +553,7 @@ Duty cycle = T_airtime / T_period       (кадр 30B rev2.1, T_air = 226.3 мс
 **Блокує:** Hardware Security Audit, захист від replay-атак на LoRa-мережу.
 
 **Поточний режим (transitional після ARCH.42, 2026-05-23):** AES-128-ECB · **Розмір:** 16 байт = 1 AES-блок · **IV:** відсутній
-**Цільовий режим (FW.2):** AES-128-CCM · **Розмір:** 30 байтів (wire-rev2.1: header 8B + ciphertext 14B + MIC 8B) — див. §ECB Mode
+**Цільовий режим (FW.2):** AES-128-CCM · **Розмір:** 30 байтів (wire-rev2.2: header 8B + ciphertext 14B + MIC 8B) — див. §ECB Mode
 
 ```
 +--------+--------+--------+--------+--------+--------+--------+--------+
@@ -602,7 +602,7 @@ Duty cycle = T_airtime / T_period       (кадр 30B rev2.1, T_air = 226.3 мс
 
 **Backend-сторона:** `TelemetryUnpackerService` детектує panic через `status_byte & PANIC_FLAG_BIT`, читає counter з `pad_data[2..3].unpack1("n")`, виконує атомарну unique-вставку в Postgres (`ReplayNonce.claim!`, scope `panic`, digest `{hex_did}:{counter}`, TTL 25 годин; ⚖️ [SEC.39](00_07_Action_Plan_Tracker) 2026-10-24 — доти `Rails.cache.write(unless_exist:)` на Solid Cache, що не є SET NX). Збій сховища — raise у чанковий `rescue`: гучна втрата кадру в лозі, НЕ «повтор» і не метрика нижче. При replay → log warning + Prometheus metric `silkennet_panic_replay_rejected_total` increment + early return (TelemetryLog не створюється, AlertDispatchService не викликається). Counter==0 (legacy firmware без SEC.10) пропускає перевірку — rate-limit на AlertDispatchService рівні залишається активним. ⊕ **З HW.30 (2026-09-29) не-повторений panic-кадр алерту не піднімає:** писача PANIC_FLAG у Солдата немає, тож такий кадр — аномалія прошивки чи підробка, і `AlertDispatchService` пише лише warn-лог; nonce-сторожа лишилась tripwire'ом (`sn-alert-panic-replay`).
 
-**Не закриває повністю SEC.10:** counter не криптографічно прив'язаний до payload (немає MIC). Bit-flip атака на encrypted byte 10 може створити фальшивий panic flag, але новий counter буде передбачуваний (sequence) → backend-nonce (атомарна unique-вставка, SEC.39) зловить повторення; injection unique-counter packet з валідним AES-блоком майже неможливий (атакеру треба знати per-device LoRa AES-128 key — тоді він уже виграв партію). Повний захист — FW.2 CCM з MIC, ця імплементація — мінімальний life-safety fix до того.
+**Не закриває повністю SEC.10:** counter не криптографічно прив'язаний до payload (немає MIC). Bit-flip атака на encrypted byte 10 може створити фальшивий panic flag, але новий counter буде передбачуваний (sequence) → backend-nonce (атомарна unique-вставка, SEC.39) зловить повторення; injection unique-counter packet з валідним AES-блоком майже неможливий (атакеру треба знати кластерний LoRa-ключ AES-128 — тоді він уже виграв партію). Повний захист — FW.2 CCM з MIC, ця імплементація — мінімальний life-safety fix до того.
 
 **Шифрування (однаковий алгоритм для обох типів пакетів):**
 ```c
@@ -645,19 +645,20 @@ Legacy (L0):    [IV:16][Encrypted Data: N×16]                  довжина %
 +------------------+------------------+------------------+-----+------------------+
 ```
 
-> **[FW.2] CCM-ера батча (INERT за гейтами):** після фліпа записи стають **31-байтними** (air+1, rev2.1) (розкладка — 📐 §2.1 cross-ref для backend, One-Home; білдер `firmware/queen/rx_route.h`) — Королева НЕ розшифровує (сліпий кур'єр, §2.1), MIC верифікує Rails per-DID; один stride на весь батч. Queen-health DID=0 у CCM-батч не пакується (фліп-гейт — [`00_07`](00_07_Action_Plan_Tracker) FW.2). CBC-конверт + L1 QATT-підпис поверх — незмінні.
+> **[FW.2] CCM-ера батча (INERT за гейтами):** після фліпа записи стають **31-байтними** (air+1, rev2.2) (розкладка — 📐 §2.1 cross-ref для backend, One-Home; білдер `firmware/queen/rx_route.h`) — Королева НЕ розшифровує (сліпий кур'єр, §2.1), MIC верифікує Rails per-DID; один stride на весь батч. Queen-health DID=0 у CCM-батч не пакується (фліп-гейт — [`00_07`](00_07_Action_Plan_Tracker) FW.2). CBC-конверт + L1 QATT-підпис поверх — незмінні.
 
 **Кожен "Encrypted Block" містить один або кілька 21-байтних записів телеметрії** (вирівняних padding нулями до кратного 16; розкладка запису — [`03_01 §8`](03_01_Firmware_Lifecycle_and_DMA) One-Home):
 
 ```
 21-byte Telemetry Record (Queen→Rails, у батчі перед AES-256-CBC):
 +--------+--------+--------+--------+--------+-----------------------------------+
-| DID[0] | DID[1] | DID[2] | DID[3] |  RSSI  |   16-байтний ECB-payload block     |
+| DID[0] | DID[1] | DID[2] | DID[3] |  RSSI  |   16-байтний payload (відкритий)  |
 +--------+--------+--------+--------+--------+-----------------------------------+
   bytes 0..3 : DID (Device ID, big-endian)
   byte 4     : RSSI (Queen додає при LoRa-RX — Soldier його НЕ передає)
-  bytes 5..20: непрозорий 16-байтний блок телеметрії (розкладка = normal-telemetry
-               діаграма §2.2 вище + 03_01 §8 One-Home; поля UID/BioStat/Hash
+  bytes 5..20: розшифрований 16-байтний payload — ECB-шар зняла Королева, непрозорий
+               він лише в CCM-ері (розкладка = normal-telemetry діаграма §2.1
+               вище + 03_01 §8 One-Home; поля UID/BioStat/Hash
                з попередньої чорнетки в коді НЕ існують)
 ```
 
@@ -796,7 +797,7 @@ CMD:<ACTION>:<DURATION>:<ACTUATOR_ID>:<IDEMPOTENCY_TOKEN>
 
 | Параметр | Session KEYL (Tree) | Control-plane KEYB (Tree RX + Queen) | CoAP-ключ (Queen only) |
 |----------|---------------------|--------------------------------------|------------------------|
-| **Носій wire** | телеметрія + panic (30B CCM uplink rev2.1) + з 2026-09-29 адресна команда `0x9E` (downlink CCM, §2.5; `0x9A` RETIRED — FW.66, `0x9D` виведено — HW.30) | кластерний downlink-broadcast (`0x99/0x9B/0x9C`) + uplink-запити `0x55/0x56/0x57` (16B ECB) | CoAP batch/downlink (AES-256-CBC) |
+| **Носій wire** | телеметрія + panic (30B CCM uplink rev2.2) + з 2026-09-29 адресна команда `0x9E` (downlink CCM, §2.5; `0x9A` RETIRED — FW.66, `0x9D` виведено — HW.30) | кластерний downlink-broadcast (`0x99/0x9B/0x9C`) + uplink-запити `0x55/0x56/0x57` (16B ECB) | CoAP batch/downlink (AES-256-CBC) |
 | **Тип зберігання** | Protected Flash стор. 124, magic `"KEYL"` = `0x4B45594C` | Tree: стор. 125, magic `"KEYB"` = `0x4B455942` (`FLASH_BCAST_KEY_ADDR` = `FLASH_OTA_KEY_ADDR`+40 — за KPUB-блоком, dw-align); **Queen: її KEYL-слот несе KEYB-значення** (єдиний LoRa-ключ Королеви) | Protected Flash (окремий slot), magic `"KEYC"` = `0x4B455943` |
 | **Розмір** | **128 біт (16 байт)** — ARCH.42 | 128 біт (16 байт) | 256 біт (32 байти) |
 | **Захист** | RDP Level 1/2 — див. §3.3 | Те саме | Те саме |
@@ -1368,7 +1369,7 @@ SOLDIER (STM32WLE5CC)
 ──────────────────────────────────────────────────────
 Phase 2: Pack Payload
   lora_payload[16] = [DID:4][Vcap:2][Temp:1][Acoustic:1]
-                     [ΔT:2][Growth:1][TTL:1][FW:2][PAD:2]
+                     [ΔT:2][Growth:1][TTL:1][FwRep:2][Gossip:1][PAD:1]
 
 Phase 4: Encrypt & TX
   HAL_CRYP_Encrypt(ECB, lora_payload, 4 words, encrypted_payload)
@@ -1383,7 +1384,7 @@ Main Loop: RX & Decrypt
   Process_And_Cache_Data(DID, decrypted_payload, rssi)
 
 CIFO Cache (50 entries max)
-  [DID | Vcap | Temp | Acoustic | ΔT | Growth | RSSI | FW]
+  [DID | Vcap | Temp | Acoustic | ΔT | Growth | RSSI | FwRep]
 
 Flush_Cache_To_Rails():
   1. Pack to binary_batch_buffer (50 × 21 bytes = 1050 bytes)
@@ -1421,7 +1422,7 @@ Handle_CoAP_Command():
 |-------|----------|-------|----------------------|-----------|---------|---------|
 | **Soldier → Queen** (LoRa, 16B) | AES-128 | ECB | (ECB-ера: єдиний спільний) | ❌ Відсутній | ❌ Відсутній | ⚠️ Replay вразливість |
 | **EwsAlert / Panic → Queen** (LoRa, 16B) | AES-128 | ECB | (ECB-ера: єдиний спільний) | ❌ Відсутній | ❌ Відсутній | ⚠️ Критичні пакети без автентифікації; з HW.30 викликача немає (транспорт лишено для HW.52) |
-| **Soldier → Queen** (LoRa, 30B rev2.1 — target FW.2, INERT за `FW2_CCM_ENABLED`) | AES-128 | CCM | **KEYL session (per-device)** | ✅ Nonce = DID‖FC24 (DR15 + Flash high-water) | ✅ 8B MIC (64-bit) | wire-rev2 §2.1; integration authored 2026-07-03, фліп = bench-атестація |
+| **Soldier → Queen** (LoRa, 30B rev2.2 — target FW.2, INERT за `FW2_CCM_ENABLED`) | AES-128 | CCM | **KEYL session (per-device)** | ✅ Nonce = DID‖FC24 (DR15 + Flash high-water) | ✅ 8B MIC (64-bit) | wire-rev2 §2.1; integration authored 2026-07-03, фліп = bench-атестація |
 | **Soldier → Queen** (`0x55`/`0x56` control-запити, 16B) | AES-128 | ECB | **KEYB cluster** (Королева читає сама) | ❌ Відсутній | ❌ Відсутній | control-plane; лишається ECB і в CCM-еру |
 | **Queen → Rails** (CoAP Batch) | AES-256 | CBC | KEYC (per-gateway) | ✅ HRNG (128-bit) | 🟡 **Ed25519 batch-sig (L1 QATT, §2.2)** — detached, encrypt-then-sign; legacy L0 без підпису приймається | IV prepend; sig хвостом |
 | **Rails → Queen** (CoAP Command) | AES-256 | CBC | KEYC (per-gateway); тег — підключ `K_rmac = HMAC-SHA256(KEYC, "silken-reply-mac-v1")` | ✅ Від Backend | ✅ **HMAC-SHA256, 128 біт** хвостом над конвертом, прив'язаний до тегу `m=` свого запиту (FW.60 ⚖️ делеговано 2026-10-09) | IV в перших 16 байтах, тег — в останніх; чужий тег Королева читає як транспортний збій (лічильник SWD); свіжість — nonce `n=` у запиті; тегу не несуть статусні відповіді без тіла — 4.xx на poll/фетч і 2.04/2.xx на PUT батча й подій (підроблена 2.04 звільняє CIFO), а для CON/NON-відповідей MID не звіряється ([`03_02 §4а`](03_02_Queen_Gateway_Firmware)); транспорт = poll-після-флашу [FW.60] ([`03_02 §4а`](03_02_Queen_Gateway_Firmware)) |
@@ -1572,7 +1573,7 @@ HAL_CRYP_Init(&hcryp);
 
 ### 10.5 Висновок
 
-> **Наше поточне рішення** — 30-байтний LoRa packet (wire-rev2.1) з AES-128-CCM + 8-байтним MIC + Hash Ratchet rotation — це ідеальна **інженерна точка паритету** (Sweet Spot) для фізичної реальності поля:
+> **Наше поточне рішення** — 30-байтний LoRa packet (wire-rev2.2) з AES-128-CCM + 8-байтним MIC + Hash Ratchet rotation — це ідеальна **інженерна точка паритету** (Sweet Spot) для фізичної реальності поля:
 >
 > ```
 > [Абсолютна теорія: PQC + Ed25519 на кожен пакет + Arithmetic] ─── Несумісно з EBFC-живленням та 64KB SRAM

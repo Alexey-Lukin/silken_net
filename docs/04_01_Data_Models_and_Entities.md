@@ -202,7 +202,7 @@ normalize_identifier :device_uid  # HardwareKey
 
 ### `TreeFamily` — Генетичний Шаблон
 
-**Призначення:** Вид дерева (порода). Містить біологічні константи для Атрактора Лоренца та TinyML.
+**Призначення:** Вид дерева (порода). Містить властивості породи — товщину кори, щільність крони, вогнестійкість; порогів Лоренца немає.
 
 **Асоціації:**
 - `has_many :trees, dependent: :restrict_with_error` — захист: не можна видалити, поки є живі носії геному
@@ -247,7 +247,7 @@ normalize_identifier :device_uid  # HardwareKey
 | `tree_family` | `belongs_to, counter_cache` | Геном (порода) |
 | `tiny_ml_model` | `belongs_to, optional` | Активна ML-модель |
 | ⚫ *знято* | — | `wallet` (`has_one`, вуглецевий гаманець) — знято зрізом W1 разом із моделлю `Wallet` (§6) |
-| `hardware_key` | `has_one` via `did/device_uid` | AES-256 ключ |
+| `hardware_key` | `has_one` via `did/device_uid` | AES-128 ключ |
 | `device_calibration` | `has_one, dependent: :destroy` | Офсети датчиків |
 | `telemetry_logs` | `has_many, dependent: :delete_all` | Сирі пакети з поля |
 | `ews_alerts` | `has_many, dependent: :delete_all` | Тривоги |
@@ -679,7 +679,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `growth_points` | numeric | Нараховані бали зростання кадру (коефіцієнт породи й відро E.64 — зняті зрізом W1 разом із гаманцем). **[FW.66 (Б) · S8b]** `attr_readonly` (поле листа v2); на CCM-рядку — 0 або формула v2 від `ema_delta_t_s` × масштаб, і CHECK `telemetry_logs_leaf_version_shape` тримає їх цілими й не NULL |
 | `metabolism_s` | integer | `delta_t`, с — за задумом час перезаряду комірки, зонд її стану ([`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)); імʼя історичне |
 | `rssi` | integer | RSSI LoRa-каналу (дБм) |
-| `sap_flow` | numeric | ⚠️ **Колонка без ЖОДНОГО писача** — поля немає в жодному wire-форматі, тож у проді вона структурно `NULL` [ARCH.102]. Два читачі (sap-терм стресу, ML-фіча `sap_deviation`) знято — вимірювача не існує. 🔴 **А ТРЕТІЙ живий і донині, і саме він робить порожньою цілу сторінку** [ARCH.103, виміряно 2026-08-17]: `OracleVisionsController#calculate_expected_yield` бере `sap_flow` через мапу `TelemetryLog.latest_per_tree`, тож `next if sap_index.nil?` спрацьовує на КОЖНОМУ дереві — покриття прогнозу структурно `0 з N`, а «Projected 24h Emission» є константою `0.0`. Число при цьому НЕ бреше (покриття їде поруч), тож читач лишений свідомо з названою умовою оживлення. ⚖️ **Умова оживлення — вимірювач сокоруху в BOM + wire-ревізія з рядком `sap_flow` у ledger [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)** (founder 2026-10-09, за рекомендацією [ARCH.102]). Підстава: колишня умова «поле `sap_flow` у wire-форматі (bench, [`02_04`](02_04_Bench_Build_Guide))» не перевірена — у [`02_04`](02_04_Bench_Build_Guide) сокоруху немає, wire-rev2.2 лишила поле поза пакетом, а вимірювача в BOM немає, і єдиний запланований вимір сокоруху — закупний (ще не куплений) еталонний прилад, не поле Солдата ([`05_05 §8.3`](05_05_Slashing_and_Risk_Policy)); тож такої події в плані немає. Найслабша ланка: якщо прогноз-шар [ARCH.103] дістане вимірювач іншим шляхом (еталонний прилад → API), умова «BOM + wire» стане завузькою. Окремої ціни для умови подання не називало — його ціна про місце пункту ([`00_07`](00_07_Action_Plan_Tracker) ARCH.102). ⚠️ **Урок про свіп:** попереднє «читачі знято» було чесним виміром за ІМЕНЕМ колонки; цей сайт заходить за спільним ВХОДОМ (мапа `tree_id → log`), тобто імені моделі поруч не має. Прецедент маркування — `tamper_detected` нижче |
+| `sap_flow` | numeric | ⚠️ **Колонка без ЖОДНОГО писача й читача** — поля немає в жодному wire-форматі, тож у проді вона структурно `NULL` [ARCH.102]. Читачів знято, бо вимірювача не існує: sap-терм стресу, ML-фічу `sap_deviation` і прогноз емісії на 24 год [ARCH.103] — останній зрізом W1 разом із мінтом. ⚖️ **Умова оживлення — вимірювач сокоруху в BOM + wire-ревізія з рядком `sap_flow` у ledger [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)** (founder 2026-10-09, за рекомендацією [ARCH.102]). Підстава: колишня умова «поле `sap_flow` у wire-форматі (bench, [`02_04`](02_04_Bench_Build_Guide))» не перевірена — у [`02_04`](02_04_Bench_Build_Guide) сокоруху немає, wire-rev2.2 лишила поле поза пакетом, а вимірювача в BOM немає, і єдиний запланований вимір сокоруху — закупний (ще не куплений) еталонний прилад, не поле Солдата ([`05_05 §8.3`](05_05_Slashing_and_Risk_Policy)); тож такої події в плані немає. Найслабша ланка: якщо прогноз-шар [ARCH.103] дістане вимірювач іншим шляхом (еталонний прилад → API), умова «BOM + wire» стане завузькою. Окремої ціни для умови подання не називало — його ціна про місце пункту ([`00_07`](00_07_Action_Plan_Tracker) ARCH.102). ⚠️ **Урок про свіп:** перше «читачі знято» було чесним виміром за ІМЕНЕМ колонки, а прогноз заходив за спільним ВХОДОМ (мапа `tree_id → log`), тобто імені моделі поруч не мав. Прецедент маркування — `tamper_detected` нижче |
 | `humidity` | numeric | **[HW.32]** Відносна вологість повітря (% RH, BME280) — climate frame, nullable |
 | `pressure` | numeric | **[HW.32]** Атмосферний тиск (hPa, BME280) — nullable; барометр → раннє попередження про шторм |
 | `vpd` | numeric | **[HW.32]** Vapor Pressure Deficit (kPa) — прямий confounder сокоруху (False-Slashing guard, [`05_05 §6/§7`](05_05_Slashing_and_Risk_Policy)). Hot-path: device шле VPD-індекс; nullable. ⚠️ НЕ входить у Lorenz-Z (DCI-guard) |
@@ -1195,7 +1195,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `ip_address` · `user_agent` | string | IP і UA ініціатора — **ШИФРОТЕКСТ** під ключем субʼєкта [SEC.18 форма B]; відкритий текст віддають лише `readable_ip_address`/`readable_user_agent` (`nil` після знищення ключа). Стелі довжини немає свідомо — шифротекст довший за 45 |
 | `metadata` | jsonb | Контекст дії |
 | `chain_hash` | string | SHA-256 попереднього запису + payload (blockchain-ланцюг). Ланцюгів стільки, скільки `organization_id` (NULL — системний); голова — останній за `id` у межах організації, і `AuditLog.chain_heads` віддає голови всіх одним `DISTINCT ON` — їх запечатує тижневий L1-якір [ARCH.122] |
-| `l1_anchor_tx_hash` | string | ⚠️ **Не задротовано** [ARCH.103]: нуль посилань у `app/`/`lib/`, навіть `AuditLogBlueprint` його не віддає. Залишок ПЕР-РЯДКОВОЇ архітектури якорення, витісненої АГРЕГАТНОЮ: `Ethereum::StateAnchorService` бере лише ОСТАННІЙ `chain_hash` як інгредієнт leaf0, і tx-хеш назад у рядок не пише ніколи. Leaf-рівневий proof (ARCH.12) дістав лише `TelemetryLog`, дзеркала для `AuditLog` немає |
+| `l1_anchor_tx_hash` | string | ⚠️ **Не задротовано** [ARCH.103]: нуль посилань у `app/`/`lib/`, навіть `AuditLogBlueprint` його не віддає. Залишок ПЕР-РЯДКОВОЇ архітектури якорення, витісненої АГРЕГАТНОЮ: `Ethereum::StateAnchorService` бере корінь голів усіх ланцюгів [ARCH.122] як інгредієнт leaf0, і tx-хеш назад у рядок не пише ніколи. Leaf-рівневий proof (ARCH.12) дістав лише `TelemetryLog`, дзеркала для `AuditLog` немає |
 
 **Класові методи:**
 
@@ -1272,7 +1272,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 ### `EthereumAnchor` — Аудит-Трейл L1 Anchoring
 
-**Призначення:** Персистентний журнал щотижневих операцій фіналізації стану SilkenNet в Ethereum Mainnet. Зберігає `state_root`, `tx_hash`, компоненти для незалежної верифікації (BLOCKER-2, BLOCKER-6), а також `block_number`/`gas_used` **після підтвердження** ([ARCH.66] — поллер доводить `:sent`→`:confirmed`; до того обидва NULL).
+**Призначення:** Персистентний журнал щотижневих операцій фіналізації стану SilkenNet в Ethereum L1 (mainnet-контракту ще немає — [`05_04`](05_04_Ethereum_L1_State_Anchor)). Зберігає `state_root`, `tx_hash`, компоненти для незалежної верифікації (BLOCKER-2, BLOCKER-6), а також `block_number`/`gas_used` **після підтвердження** ([ARCH.66] — поллер доводить `:sent`→`:confirmed`; до того обидва NULL).
 
 **Ключові поля:**
 

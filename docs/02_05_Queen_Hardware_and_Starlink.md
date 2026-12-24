@@ -16,6 +16,7 @@
 
 ## ✅ Статус
 
+- ⚖️ **Пілотові Королева не потрібна** — він логер без радіо, а власного шлюзу до першого радіо-кадру не будуємо; код і присуди про шлюз лишаються (founder 2026-11-29, [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell) ⊕ «П3 — радіо»).
 - **Поточний TRL:** TRL 3 (⚖️ founder 2026-11-05, 5→3 — [`00_03 §1`](00_03_TRL_Matrix_HIL_and_Beyond)) — архітектура на папері; host/CI-прошивка Королеви — TRL модуля 03, не цього заліза; схем, прототипу й HAL-лінкованого `.elf` ще немає ([`00_07`](00_07_Action_Plan_Tracker) HW.9 · FW.46); Phase 2.5: Starlink DTC Київстару відкритий IoT-пристроям лише для ТЕСТУВАННЯ (80 кбіт/с), а чи реєструється в ньому Cat-M/NB-IoT-модем SIM7070G, первинка не каже (§Starlink DTC, звірено 2026-10-01); фазою першого деплою Phase 2.5 лишається до відповіді оператора (⚖️ 2026-10-01, §6)
 - **Відкриті пункти сторінки** → [`00_07`](00_07_Action_Plan_Tracker), секція §02b; поза нею — ARCH.34 (Helium-детур) і ARCH.35 (Flash-ring W25Q32), що ведуть сюди meta-рядком, і ARCH.24 (регуляторика).
 
@@ -578,7 +579,7 @@ Starlink Mini — компактний термінал LEO-супутника �
 ## 📶 5. Топологія Uplink
 
 ```
-[Ліс: 1–5000 дерев у радіусі 3–5 км]
+[Ліс: ~100 (стеля ~200) дерев у прямій видимості, 150–200 м]
            │ LoRa 868 МГц
            │ 16-байтні пакети (AES-128-ECB, post-ARCH.42)
            ▼
@@ -605,7 +606,7 @@ Starlink Mini — компактний термінал LEO-супутника �
            │
            ▼
 [coap://api.silkennet.com:5683]
-           │ POST /telemetry/batch/<queen_uid>
+           │ PUT /telemetry/batch/<queen_uid>
            ▼
 [Rails API → TelemetryUnpackerService → PostgreSQL]
 ```
@@ -639,7 +640,7 @@ Starlink Mini — компактний термінал LEO-супутника �
 
 **Рішення:** [Helium Network](https://www.helium.com/) — найбільша у світі децентралізована мережа **LoRaWAN**. Сотні тисяч hotspot-ів у 180+ країнах, встановлених звичайними людьми на балконах та дахах.
 
-> ⚠️ **Архітектурне уточнення (post-ARCH.42):** Helium працює на протоколі **LoRaWAN MAC-layer**, а Soldier використовує **raw LoRa P2P** (фізичний рівень) з **AES-128-ECB** (ARCH.42; transitional, 16B wire) → AES-128-CCM (FW.2 target, 30B wire-rev2.1). Helium hotspot **не прийме** прямий пакет з Soldier — для валідного uplink потрібен LoRaWAN frame з DevEUI/AppEUI/AppKey, FCntUp counter, MIC та OTAA/ABP join state. Однак LoRaWAN нативно використовує саме AES-128 (AppSKey/NwkSKey), тому ARCH.42 спрощує future Helium bridging — той самий ключ-розмір. Helium fallback архітектурно **переноситься з Soldier на Queen**.
+> ⚠️ **Архітектурне уточнення (post-ARCH.42):** Helium працює на протоколі **LoRaWAN MAC-layer**, а Soldier використовує **raw LoRa P2P** (фізичний рівень) з **AES-128-ECB** (ARCH.42; transitional, 16B wire) → AES-128-CCM (FW.2 target, 30B wire-rev2.2). Helium hotspot **не прийме** прямий пакет з Soldier — для валідного uplink потрібен LoRaWAN frame з DevEUI/AppEUI/AppKey, FCntUp counter, MIC та OTAA/ABP join state. Однак LoRaWAN нативно використовує саме AES-128 (AppSKey/NwkSKey), тому ARCH.42 спрощує future Helium bridging — той самий ключ-розмір. Helium fallback архітектурно **переноситься з Soldier на Queen**.
 
 ### Архітектура Helium Fallback (правильна)
 

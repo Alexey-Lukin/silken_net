@@ -70,94 +70,18 @@
 
 ## Повна Архітектурна Схема
 
-> ⊕ **[DOC-T.131 · W5, 2026-11-30] Схема нижче малює конвеєр ДО зрізу W5** і не перемальовується: ноги peaq · IoTeX/W3bstream · Chainlink · Solana · Celo · The Graph · Filecoin знято, а живий шлях сьогодні — Солдат → Королева → CoAP-інтейк → `TelemetryUnpackerService` → `Wallet#credit_telemetry!` → `lock_and_mint!` → `MintCarbonCoinWorker` (PATH 2) → Polygon, плюс тижневий якір L1 [⊕ 2026-12-04: гаманець і мінт знято зрізом W1 (⚖️ «П4 — W1», [`01_03 §4`](01_03_EBFC_Enzymatic_Bio_Fuel_Cell)) — живий шлях закінчується записом `TelemetryLog`, листя якого засвідчує тижневий якір L1; кроки A–F і зарахування в гаманець зі схеми вирізано, а її фірмварна половина малює залізо до перекорінення і не перемальовується до кроку 3]. Сам грошовий шлях ріжеться блоками далі (W3 → W1), а що лишиться продуктом — ⚖️-нога «фасад проєкту» DOC-T.131 (⊕ 2026-12-01: присуджено — «Свідок без токена», токенна економіка йде з місії й фасаду; присуд — [`00_01 §1`](00_01_Vision_Mission_and_Roadmap)); перемальовувати до того — робота, яку W1 зітре.
+Шлях кадру в нинішній ECB-ері, крок за кроком; CCM-ера — там, де вона міняє крок. На кремнії він ще не проходив: прошивка там не працювала ([`03_01`](03_01_Firmware_Lifecycle_and_DMA), ✅ Статус), а сервер приймав лише кадри емулятора.
 
-```
-╔══════════════════════════════════════════════════════════════════════╗
-║  L1/L2: FIRMWARE (STM32WLE5CC/JC)                                   ║
-║                                                                      ║
-║  [EBFC Аноду → BQ25570 MPPT → 0.47F EDLC Суперконденсатор]         ║
-║       │ >500 mV in-silico, окиснення глюкози соку                   ║
-║       ▼                                                              ║
-║  [STM32WLE5CC SOLDIER]                                               ║
-║   ФАЗА 1: SENSE                                                      ║
-║     ADC → Vcap (мВ), Temp (°C), IWDG heartbeat                      ║
-║     Звуку немає: пʼєзо зрізано [HW.30] → acoustic_events = 0         ║
-║     delta_t_seconds = RTC wall − база не-EXTI циклу [FW.49]          ║
-║                                                                      ║
-║   ФАЗА 2: mruby BioContract (on-device Lorenz) [SEC.11 + FW.6]      ║
-║     ЄДИНА сигнатура: calculate_state(x,y,z,t,a,m,v,zmin,zmax)       ║
-║       A) Warm continuation (RTC DR19 == "LZST"): (x,y,z) ← DR16-18   ║
-║       B) Cold start (DR19 ≠ MAGIC, після VBAT loss):                 ║
-║          K_seed (Flash) + epoch_day = unix_ts/86400                  ║
-║          digest = HMAC-SHA256(K_seed, "init|" || epoch_day_be)       ║
-║          (x₀,y₀,z₀) = bytes_to_signed_unit_floats(digest[0..23])    ║
-║          ↳ identifier-as-key антипатерн (raw DID seed) ВИДАЛЕНО      ║
-║     250 ітерацій Lorenz Euler → (x_final,y_final,z_final) → DR16-18  ║
-║     bio_contract.rb :: BioContract.evaluate_and_pack → status_byte  ║
-║     status_byte = [PanicFlag:1 | bio_status:2 | growth_points:5]    ║
-║                    [FW.29 PANIC_FLAG_BIT | FW.29-PACK status bits 6..5 | gp bits 4..0]║
-║                                                                      ║
-║   ФАЗА 3: PACK + ENCRYPT                                             ║
-║     Payload [16 bytes]: DID(N) Vcap(n) Temp(c) Acoustic(C)          ║
-║                          Metabolism(n) StatusByte(C) TTL(C) Pad(a4) ║
-║     AES-128-ECB hardware (CRYP module) → encrypted_payload[16]      ║
-║     [post-ARCH.42; FW.2 target: AES-128-CCM 30B wire-rev2.1 з MIC]  ║
-║     Prefix: DID[4] + RSSI_inverted[1] = L2 header (21 bytes total)  ║
-║                                                                      ║
-║   ФАЗА 4: LoRa TX / MESH RELAY                                       ║
-║     Radio.Send(21 bytes) @ 868 MHz                                   ║
-║     TTL-based multi-hop → anti-pingpong (seen-set cache 8 DIDs)     ║
-║     Emergency TX (PANIC_TTL=5): з HW.30 без пускача, транспорт є    ║
-║                                                                      ║
-║  [STM32WLE5JC QUEEN + SIM7070G]                                      ║
-║   LoRa RX (LORA_RX_INFINITE) → OnRxDone ISR → lora_rx_flag=1       ║
-║   HAL_CRYP_Decrypt → decrypted_payload[16]                          ║
-║   Process_And_Cache_Data → forest_cache[50] (CIFO EdgeCache)        ║
-║   OTA Broadcast: рефлекторний постріл в ефір після кожного RX       ║
-║   Queen health: ПІДПИСАНИЙ QATT-v2 header конверта [ARCH.54]        ║
-║     → enqueue_envelope_health (⛔ DID=0-запис МЕРТВИЙ обабіч)       ║
-║   Flush_Cache_To_Rails (кожну ~1 год + jitter):                     ║
-║     binary_batch_buffer[2048] → CoAP PUT /telemetry/batch/<QUEEN_UID>║
-║     via SIM7070G (LTE-M / Starlink Direct-to-Cell)                  ║
-╚══════════════════════════════════════════════════════════════════════╝
-        │ CoAP/UDP → port 5683 (lib/daemons/coap_listener)
-        ▼
-╔══════════════════════════════════════════════════════════════════════╗
-║  L5: BACKEND (Rails 8.1 + Sidekiq)                                  ║
-║                                                                      ║
-║  [UnpackTelemetryWorker] queue: uplink (prio 1)                     ║
-║    Base64 decode → AES-256-CBC decrypt (Gateway CoAP key, 32B)      ║
-║    → unwrap batch → AES-128-ECB decrypt per record (Tree LoRa key)  ║
-║    CCM: поточний ключ, під grace — попередній; суддя — MIC (§3.8)   ║
-║    Gateway.find_by(uid:) → mark_seen!(new_ip:, at: прийом)          ║
-║    ▼                                                                 ║
-║  [TelemetryUnpackerService]                                          ║
-║    Chunk: [DID:4][RSSI:1][Payload:16] = 21 bytes                    ║
-║    Format: "N n c C n C C a4" (unpack)                              ║
-║    [SEC.10] panic? = (status_byte & 0x80); якщо panic +              ║
-║      panic_counter = pad_data[2..3].unpack1("n") > 0:                 ║
-║      ReplayNonce.claim!(panic, DID:CTR) [SEC.39: Postgres]          ║
-║      → replay → log+metric+RETURN (no log, no AlertDispatch)         ║
-║    DeviceCalibration: normalize ADC → фізичні одиниці               ║
-║    SilkenNet::Attractor.calculate_z_from_state(x_prev,y_prev,z_prev, ║
-║      temp, acust, delta_t_s, vcap_mv) → z_value [SEC.11 sole API]   ║
-║      ├─ warm: (x_prev,y_prev,z_prev) ← prev TelemetryLog.lorenz_state║
-║      └─ cold: SeedDerivation.initial_state(K_seed, epoch_day) ║
-║              + telemetry_log.cold_start_flag = true                  ║
-║    persist tail → telemetry_log.lorenz_state_x/y/z (mirror RTC)     ║
-║    growth_points = (status_byte & 0x1F) * 2 (×2 upscale, FW.29-PACK)║
-║      CCM [FW.66 (Б)]: 2×expected_homeostasis_gp(ema), рахує сервер; ║
-║      заява ≠ перерахунок → 0 балів кадру (утримання GP, 03_04 §7.3) ║
-║    bio_status = (status_byte >> 5) & 0x03 (bits 6..5, FW.29-PACK)   ║
-║    AlertDispatchService.analyze_and_trigger!(log)  [ізольовано,     ║
-║      ARCH.121: виняток → лог + Sentry, запис іде далі]              ║
-║    → TelemetryLog (бали кадру; лист — §E.60) ──► тижневий якір L1   ║
-║                                                                      ║
-║  (кроки A–F і зарахування в гаманець — ⚫ знято зрізами W5 і W1;     ║
-║   тіла — теги pre-web3-cut-2026-11-30 · pre-w1-cut-2026-12-04)       ║
-╚══════════════════════════════════════════════════════════════════════╝
-```
+1. **Солдат, вимір** (`firmware/soldier/main.c`): VDDA й температура з АЦП, `delta_t` — із календаря RTC; `calculate_state` (`firmware/bio_contracts/bio_contract.rb`) рахує Лоренца й віддає байт статусу з балами кадру.
+2. **Солдат, кадр:** 16 байтів AES-128-ECB під ключем кластера → `Lora_Phy_Send`; у CCM-ері, за `FW2_CCM_ENABLED`, — 30 байтів AES-128-CCM ключем пристрою (розкладка обох — [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)).
+3. **Королева, прийом** (`firmware/queen/main.c`): ECB-шар знімає вона (`HAL_CRYP_Decrypt`), і `Process_And_Cache_Data` кладе відкритий payload у CIFO; у CCM-ері кадр лягає туди зашифрованим.
+4. **Королева, флаш** (`Flush_Cache_To_Rails`, раз на ~1 год + jitter або коли кеш майже повний): записи `[DID:4][RSSI:1][payload:16]` → AES-256-CBC ключем Королеви → підпис QATT-v2, коли прошито ключ підпису → CoAP `PUT /telemetry/batch/<QUEEN_UID>`.
+5. **Інтейк:** `lib/daemons/coap_listener` → `CoapGate.handle_datagram` ставить `UnpackTelemetryWorker` у чергу `uplink`, і лише тоді відповідає 2.04; запасний вхід — HTTP, `TelemetryController#gateway_uplink`.
+6. **Конверт** (`UnpackTelemetryWorker`): шлюз за UID, перевірка підпису Королеви, розшифрування AES-256-CBC → `TelemetryUnpackerService`.
+7. **Кадр у батчі** (`TelemetryUnpackerService#process_chunk`): сервер лише розпаковує поля — ECB-шар уже зняла Королева; далі межі значень, дерево за DID, калібрування, звірка Z (`check_z_divergence!`) і бали кадру з байта статусу. У CCM-ері (`process_ccm_chunk`, за `TELEMETRY_CCM_ENABLED`) сервер сам розшифровує кожен запис, звіряє MIC і рахує бали з EMA.
+8. **База** (`commit_telemetry`): рядок `TelemetryLog` — в одній транзакції; тривоги (`AlertDispatchService.analyze_and_trigger!`) — уже після коміту, тож їхній збій рядка не чіпає.
+9. **Доба** (`DailyAggregationWorker`, 01:00 UTC → `InsightGeneratorOrchestratorWorker` → `GenerateClusterInsightWorker`): добовий `AiInsight` дерева й кластера — єдиний, хто сьогодні читає бали кадру.
+10. **Тиждень** (`EthereumAnchorWorker`, понеділок 03:00 UTC → `Ethereum::StateAnchorService`): листя рядків (`Mrv::TelemetryLeaf`, §E.60) сходиться в корінь для контракту `StateRootAnchor`; лист v1 нинішніх кадрів балів не несе, підтверджених якорів ще немає ([`05_04`](05_04_Ethereum_L1_State_Anchor)).
 
 ---
 
@@ -174,7 +98,7 @@
 | `vcap_voltage` | ADC → VREFINT канал | uint16 (мВ, 0–5000; ⚠️ сирий до FW.50 — [`03_01 §1.4`](03_01_Firmware_Lifecycle_and_DMA)) |
 | `internal_temp` | ADC → внутрішній датчик | int8 (°C, −45..90) |
 | `acoustic_events` | з HW.30 джерела немає — завжди 0: пʼєзо зрізано ([`02_01 §6`](02_01_Hardware_Architecture_and_BOM)); байт лишається, доля слота — [`00_07` FW.59](00_07_Action_Plan_Tracker) | uint8 (0–255) |
-| `delta_t_seconds` | wall-секунди RTC-календаря мінус база останнього не-EXTI циклу (`Silken_Wake_Delta_Seconds`, [`03_01 §1.4`](03_01_Firmware_Lifecycle_and_DMA)); п'єзо-кадр — сентинел «не виміряно» (з HW.30 таких кадрів немає — пʼєзо зрізано) | uint32 (перезаряд EBFC) |
+| `delta_t_seconds` | wall-секунди RTC-календаря мінус база останнього не-EXTI циклу (`Silken_Wake_Delta_Seconds`, [`03_01 §1.4`](03_01_Firmware_Lifecycle_and_DMA)); п'єзо-кадр — сентинел «не виміряно» (з HW.30 таких кадрів немає — пʼєзо зрізано) | uint32 (с — період пробудження, ⚖️ Б4) |
 
 > **[SEC.11]** `chaos_seed = HAL_RNG_GenerateRandomNumber()` як вхід Лоренца — **видалено** (hard cutover). Початкова точка `(x₀, y₀, z₀)` тепер деривується з per-device `K_seed` (Flash) через `HMAC-SHA256(K_seed, "init|" || epoch_day_be)` лише при cold-start після VBAT loss; у норму FW.6 RTC continuation (DR16-DR18 magic `"LZST"`) пропускає re-init. HRNG залишається лише для AES IV jitter, mesh anti-pingpong та CoAP nonce. Деталі — [`03_06 §3`](03_06_Factory_Flashing_and_Key_Provisioning).
 
@@ -234,24 +158,9 @@ end
 
 ---
 
-**21-байтний пакет (binary packet format):**
-```
-Байти  Поле               Тип    Опис
-0–3    DID (L2 header)    uint32 Апаратний ідентифікатор (SNET-XXXXXXXX raw)
-4      RSSI (інвертований) uint8  -RSSI (positive byte)
-────── L3 Payload (16 bytes, AES-128-ECB encrypted post-ARCH.42) ─────
-5–6    Vcap               uint16 Напруга суперконденсатора (мВ)
-7      Temperature         int8  Температура (зі знаком)
-8      Acoustic_events    uint8  Кількість акустичних подій (з HW.30 — завжди 0)
-9–10   Metabolism_s       uint16 Час зарядки EBFC δt (секунди)
-11     StatusByte         uint8  [7]PanicFlag | [6:5]bio_status | [4:0]growth_points (FW.29-PACK)
-12     Mesh TTL           uint8  Initial=5 → decrements on each hop
-13–14  Firmware version   uint16 firmware_version_id (перші 2 байти Pad-поля: Pad[0]<<8|Pad[1])
-15–16  Reserved pad       uint16 Pad[2:3] (нулі, зарезервовано)
-```
+**Запис у батчі Королеви — 21 байт:** `[DID:4][RSSI:1][payload:16]`; DID і RSSI дописує Королева, а побайтова розкладка payload — дім [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security).
 
 **Шифрування:** **AES-128-ECB** апаратним модулем `CRYP` (`CRYP_KEYSIZE_128B`, post-ARCH.42 Variant B) → `HAL_CRYP_Encrypt`. **FW.2 target:** AES-128-CCM (30B wire-rev2.2 packet з 8-byte MIC + Frame Counter + SEC.20-звіт/voc_mv/diag/vpd, апаратно проходом `Silken_Ccm_Run`, `firmware/common/cryp_hal.h`; розкладка — [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)).
-Заголовок [DID:4][RSSI:1] передається відкрито; payload[16] зашифровано.
 
 #### Фаза 4 — LoRa TX + Mesh
 

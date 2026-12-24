@@ -1,5 +1,7 @@
 # SilkenNet CAD Gallery — presentation visuals
 
+⛔ **FROZEN since B2** (founder 2026-11-24, [`01_03 §4`](../../01_03_EBFC_Enzymatic_Bio_Fuel_Cell.md)): everything here except the `ti_coin` test coupon shows the three-zone anchor, which is no longer in the product — do not order from these sheets. The dendrometer support is now a thin titanium rod; the pilot's frame drawing is [`tools/fixture/hw54_ktr_plate/frame.svg`](../../../tools/fixture/hw54_ktr_plate/frame.svg).
+
 Published snapshots from the `tools/cad` Code-as-CAD generators (PicoGK / CEM-native). **NOT SSOT** —
 the source of truth is `tools/cad/cem/*.json` + the `.cs` generators; these are regenerable visuals for
 fundraising / README / presentations. Rebuild with **`tools/cad/scripts/render_gallery.sh`**.

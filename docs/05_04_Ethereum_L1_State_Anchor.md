@@ -453,7 +453,6 @@ Web3::RpcConnectionPool.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 | Тест | Що перевіряє |
 |------|-------------|
 | `returns a 64-character SHA256 hex string` | Формат `state_root` |
-| `does NOT move the root when wallet balances change` | баланс гаманця корінь не рухає [DOC-T.131] |
 | `incorporates chain_hash from latest AuditLog` | AuditLog chain_hash впливає на результат |
 | `uses GENESIS fallback when no AuditLog exists` | Порожній AuditLog → `"GENESIS"` fallback |
 | `creates EthereumAnchor with status: pending before TX` | Crash recovery: запис до TX |
@@ -565,9 +564,7 @@ L5  Rails Backend  ← Telemetry, Services, Workers (04_xx)
 
 ### Висхідні (Requires — повинні завершитись до 03:00 UTC)
 
-| Модуль | Воркер | Час | Що надає |
-|--------|--------|-----|---------|
-| 05_02 Proof of Growth | `DailyAggregationWorker` | 01:00 UTC | Оновлені `AuditLog.chain_hash` за добу |
+Висхідних воркерів немає: кількість активних дерев, голови ланцюгів `AuditLog` і листя телеметрії якір читає сам, одним знімком бази (§3).
 
 > ⊕ **[DOC-T.131] Від 02:00-воркерів слешингу якір більше не залежить:** leaf0 не несе SCC-supply (§3); самого `BurnCarbonTokensWorker` з W2 немає.
 

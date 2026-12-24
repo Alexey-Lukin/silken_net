@@ -341,7 +341,7 @@ org.rotate_stream_epoch!   # bump → tombstone у покинуту адресу
 org.broadcast_stream_tombstone!(org.stream_epoch - 1)   # ідемпотентно, епохи не рухає
 ```
 
-**Крок 4: Post-incident.** Слід уже в ланцюгу (`action: "stream_epoch_rotated"`, metadata `from`/`to`) — звірити з `AuditLog.verify_chain_integrity(org.id)`. ⚠️ Якщо витік стосувався **record-form стріму**, епоха його НЕ накриває — але спершу з'ясуй, ЩО саме витекло, бо з чотирьох таких адрес дані несе одна. `[cluster, :alerts]` — чистий сигнал без payload'а, `[actuator, :commands]` — заглушка, чий `src` ре-авторизується org-скоупленим `find`, `ota_channel_{uid}` — прогрес поверх `uid`, який уже в самому імені; реальний вміст (суми SCC, tx-хеші) тече лише `[wallet, :transactions]`. Для нього важіль тепер є, і він **вужчий за `secret_key_base`** — ротація `TURBO_SIGNED_STREAM_KEY` (нижче), яка знецінює всі видані імена стрімів, не чіпаючи сесій, `api_access`, CSRF і ActiveStorage.
+**Крок 4: Post-incident.** Слід уже в ланцюгу (`action: "stream_epoch_rotated"`, metadata `from`/`to`) — звірити з `AuditLog.verify_chain_integrity(org.id)`. ⚠️ Якщо витік стосувався **record-form стріму**, епоха його НЕ накриває — але спершу з'ясуй, ЩО саме витекло, бо даних не несе жодна з трьох таких адрес: `[cluster, :alerts]` — чистий сигнал без payload'а, `[actuator, :commands]` — заглушка, чий `src` ре-авторизується org-скоупленим `find`, `ota_channel_{uid}` — прогрес поверх `uid`, який уже в самому імені. Важіль для них є, і він **вужчий за `secret_key_base`** — ротація `TURBO_SIGNED_STREAM_KEY` (нижче), яка знецінює всі видані імена стрімів, не чіпаючи сесій, `api_access`, CSRF і ActiveStorage.
 
 **Крок 4б: ротація stream-ключа** (коли витекла record-form адреса, або коли невідомо, що саме витекло).
 
