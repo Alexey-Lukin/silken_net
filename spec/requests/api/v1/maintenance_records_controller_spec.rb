@@ -839,6 +839,14 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
         expect(page.at_css("input[name='maintenance_record[latitude]']")["value"]).to eq("49.4285")
       end
 
+      # Імʼя поля стає підметом повного речення («Тривога …»), тож українське «не знайдено»
+      # з ним не узгоджувалось.
+      it "називає помилку українською узгодженим реченням" do
+        page = form_after(:post, "/maintenance_records?locale=uk", absent_id)
+
+        expect(page.css("[role='alert']").text).to include("Тривога — номера немає серед тривог")
+      end
+
       it "не відрізняє чужу тривогу від неіснуючої" do
         absent, foreign = [ absent_id, foreign_id ].map do |id|
           page = form_after(:post, "/maintenance_records", id)
