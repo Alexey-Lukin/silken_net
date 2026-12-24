@@ -201,7 +201,7 @@ RSpec.describe "Factory Flashing E2E (Rake trio)", :aggregate_failures do
     supervisor_credentials!
 
     expect { invoke("factory:approve", session.id.to_s) }
-      .to output(/Next: EXECUTE=1 rake factory:execute\[#{session.id}\]/).to_stdout
+      .to output(/Next: EXECUTE=1 rake 'factory:execute\[#{session.id}\]'/).to_stdout
   end
 
   it "рядок пристрою каже, у якому він кластері і в якому стані" do

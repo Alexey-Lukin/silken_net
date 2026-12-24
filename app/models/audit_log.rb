@@ -204,6 +204,7 @@ class AuditLog < ApplicationRecord
     ].join("|")
   end
 
+  # ⚠️ Стеля: Float від 1e15 і −0.0 JSONB переписує інакше, тож рядок із ним читався б порваним вічно; писачі Float не кладуть.
   def self.deep_sorted(value)
     case value
     when Hash then value.sort_by { |key, _| key.to_s }.to_h.transform_values { |nested| deep_sorted(nested) }

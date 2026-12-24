@@ -168,6 +168,19 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       expect(free_for_others?).to be(true)
     end
 
+    # Прозорий reconnect, поки CLI читав плату: далі прогін ішов би іншою сесією бази, без замка, і мовчки.
+    it "зник до заявки — прогін стає, плати не стерто, схвалення ціле" do
+      service = live_service(session)
+      allow(service).to receive(:read_board!).and_wrap_original do |original|
+        original.call
+        ActiveRecord::Base.connection.execute("SELECT pg_advisory_unlock(#{key})")
+      end
+
+      expect { service.run }.to raise_error(SessionAdvisoryLock::Lost)
+      expect(shim_invocations.grep(/ -e | -w32 /)).to be_empty
+      expect(session.reload).to be_supervisor_approved
+    end
+
     it "знімається й після успішного прогону" do
       live_service(session).run
 
@@ -205,6 +218,19 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       expect(flash_image(shim_invocations)[0x0803E004]).to eq("0x#{key.aes_key_hex[0, 8]}")
     end
 
+    # Під RDP L1 (так шиє дефолт) чип на читання Flash відповідає помилкою, тож наступна сесія до стирання не доходить.
+    # Епоху обірваного прогону вона мусить сплатити й тоді: інакше ключа, з яким чип живе, у базі немає.
+    it "закривається й тоді, коли плати не прочитати" do
+      HardwareKeyService.provision(tree, master_key: "master")
+      ENV["FAKE_STM32_MODE"] = "no_probe"
+      fresh = make_session
+
+      expect { live_service(fresh).run }.to raise_error(FactoryFlashing::Executor::CommandFailedError)
+      expect(dead.reload).to be_failed
+      expect(HardwareKey.find_by!(device_uid: tree.did).epoch).to eq(1)
+      expect(fresh.reload).to be_supervisor_approved
+    end
+
     it "план і чужа плата обірваного прогону не чіпають" do
       described_class.run(session: make_session, master_key_source: master_key_source,
                           executor: FactoryFlashing::Executor.new(io: StringIO.new))
@@ -223,7 +249,7 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       live_service(session).run
       flashed = shim_invocations.grep(/ -e | -w32 /).size
 
-      expect { live_service(stale).run }.to raise_error(described_class::PreflightError, /got completed/)
+      expect { live_service(stale).run }.to raise_error(described_class::PreflightError, /got completed\) — плату вже прошито/)
       expect(shim_invocations.grep(/ -e | -w32 /).size).to eq(flashed)
       expect(session.reload).to be_completed
     end
@@ -250,6 +276,7 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       "адаптер ще не написано"     => -> { live_service(session, source: keyless(NotImplementedError)) },
       "серійник зонда хибний"      => -> { live_service(session, probe_sn: "X;rm") },
       "зонда з таким серійником немає" => -> { ENV["FAKE_STM32_MODE"] = "no_probe"; live_service(session, probe_sn: "066DFF") },
+      "дерево без кластера"        => -> { tree.update_columns(cluster_id: nil); live_service(session) },
       "на джизі чужа плата"        => -> { tree.update!(silicon_uid_hex: "AAAAAAAABBBBBBBBCCCCCCCC"); live_service(session) }
     }.each do |reason, build|
       it "не відмова до стирання: #{reason}" do

@@ -124,15 +124,29 @@ RSpec.describe FactoryFlashing::Executor do
       }
     end
 
-    # CLI може відлунити дані у stderr (verify, помилка аргументу) — маскується кожне 8-hex-слово.
-    it "masks hex words the CLI echoes into stderr" do
+    # CubeProgrammer 2.24.0 пише помилку у STDOUT, фарбованою, а stderr лишає порожнім. Решти stdout — вмісту Flash —
+    # у відмові бути не сміє.
+    it "names the reason in the CLI's own words, wherever the CLI has put them" do
+      allow(described_class).to receive(:programmer_available?).and_return(true)
+      bad = instance_double(Process::Status, success?: false, exitstatus: 1)
+      stdout = "0x0803E000 : 4B45594C 01234567\n\e[31mError: No debug probe detected.\e[0m\n4C 53 01 02\n"
+      allow(Open3).to receive(:capture3).and_return([ stdout, "", bad ])
+
+      expect { executor.run([ "STM32_Programmer_CLI -c port=SWD mode=UR -r32 0x0803E000 4" ]) }
+        .to raise_error(described_class::CommandFailedError) { |error|
+          expect(error.message).to end_with("— Error: No debug probe detected.")
+        }
+    end
+
+    # CLI може відлунити дані у словах про помилку (verify, помилка аргументу) — маскується кожне 8-hex-слово.
+    it "masks hex words the CLI echoes" do
       allow(described_class).to receive(:programmer_available?).and_return(true)
       bad = instance_double(Process::Status, success?: false, exitstatus: 7)
       allow(Open3).to receive(:capture3).and_return([ "", "Error: expected 0x01234567, found 89ABCDEF", bad ])
 
       expect { executor.run([ "STM32_Programmer_CLI -c port=SWD mode=UR -w32 0x0803E000 0x4B45594C" ]) }
         .to raise_error(described_class::CommandFailedError) { |error|
-          expect(error.message).to include("stderr=Error: expected <hex>, found <hex>")
+          expect(error.message).to include("— Error: expected <hex>, found <hex>")
         }
     end
 

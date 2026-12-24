@@ -72,7 +72,7 @@ namespace :factory do
       warn "⚠️ TREE_FAMILY_ID=#{tree_family_id} не застосовано: порода лишається з бази — " \
            "«#{device.tree_family.name}» (##{device.tree_family_id})"
     end
-    puts "✅ Session ##{session.id} created (state=pending). Next: rake factory:approve[#{session.id}]"
+    puts "✅ Session ##{session.id} created (state=pending). Next: rake 'factory:approve[#{session.id}]'"
   end
 
   desc "Supervisor authenticates + approves a pending session. Args: session_id. Requires SUPERVISOR_PASSWORD + SUPERVISOR_OTP env (the supervisor's OWN password and current TOTP code — 2-Person Rule, SEC.3); a supervisor without MFA cannot approve."
@@ -90,8 +90,8 @@ namespace :factory do
       abort "Approval rejected: #{e.message}"
     end
 
-    puts "✅ Session ##{session.id} approved by supervisor ##{session.supervisor_id} (password + TOTP). Next: EXECUTE=1 rake factory:execute[#{session.id}] " \
-         "(without EXECUTE=1 it only prints the plan and spends no approval)"
+    puts "✅ Session ##{session.id} approved by supervisor ##{session.supervisor_id} (password + TOTP). Next: EXECUTE=1 rake 'factory:execute[#{session.id}]' " \
+         "(without EXECUTE=1 it touches no board and spends no approval)"
   end
 
   desc "Execute a supervisor-approved session (dry-run unless EXECUTE=1). Args: session_id. Production burns RDP L2 outside this pipeline (SEC.2, 03_05 §3.6: RDP_LEVEL=0 here → self-test → WRP → L2). Re-flashing an already-provisioned board without a silicon passport (a Queen) needs REFLASH_ACK=<device_uid> — the key-page erase is irreversible. A station with several ST-LINK probes needs STLINK_SN=<probe serial>: every line reconnects, and only the first checks the board's passport."
@@ -103,7 +103,7 @@ namespace :factory do
     outcome  = FactoryFlashing::Session.run(session: session, executor: executor)
 
     if dry_run
-      puts "📝 Session ##{session.id}: plan only, approval not spent. Flash: EXECUTE=1 rake factory:execute[#{session.id}]"
+      puts "📝 Session ##{session.id}: plan only, approval not spent. Flash: EXECUTE=1 rake 'factory:execute[#{session.id}]'"
     else
       puts "✅ Session ##{session.id} completed (gilka=#{session.gilka})"
     end

@@ -60,6 +60,10 @@ module FactoryFlashing
               "помітить ніхто. DID виводиться з UID чипа, тож для лісу потрібна інша плата"
       end
 
+      if device.cluster.nil?
+        raise PlacementError, "#{device.display_identifier} без кластера: ключів (KEYB · KPUB) вивести нема звідки"
+      end
+
       if cluster_id.present? && (wanted = Cluster.find_by(id: cluster_id)) != device.cluster
         raise PlacementError,
               "#{device.display_identifier}: кластер у базі — #{name[device.cluster]}, а CLUSTER_ID — " \

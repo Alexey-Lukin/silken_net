@@ -509,18 +509,36 @@ RSpec.describe Ethereum::StateAnchorService do
         allow(Sentry).to receive(:capture_message)
       end
 
-      def sealed_with(heads, at:, **attrs)
-        create(:ethereum_anchor, :confirmed, anchored_at: at, **attrs,
-                                             subtree_roots: [ { "kind" => "aggregate", "root" => "ab" * 32, "chain_heads" => heads } ])
+      def sealed_with(heads, at:)
+        chains = EthereumAnchor.chain_heads_root(heads)
+        leaf0 = Digest::SHA256.hexdigest(EthereumAnchor.aggregate_payload(active_tree_count: 1, chain_hash: chains, anchored_at: at))
+        create(:ethereum_anchor, :confirmed, anchored_at: at, active_tree_count: 1, chain_hash: chains, state_root: MerkleTree.root([ leaf0 ]),
+                                             subtree_roots: [ { "kind" => "aggregate", "root" => leaf0, "chain_heads" => heads } ])
       end
 
-      it "names the chain and the row in the text of the report — and seals all the same" do
+      it "names the chain and the row in the report — and seals all the same" do
         log = AuditLog.create!(user: user, organization: organization, action: "priv")
         AuditLog.where(id: log.id).update_all(action: "harmless")
 
         expect(described_class.new.anchor_to_l1!).to be_status_sent
         expect(Sentry).to have_received(:capture_message)
-          .with(/організація #{organization.id}, рядки #{log.id} \(усього 1\)/, level: :error)
+          .with(/організація #{organization.id}, рядки #{log.id} \(усього 1\)/,
+                level: :error, fingerprint: [ "audit-chain", organization.id.to_s, "1", "0" ])
+      end
+
+      # Події з одного місця коду Sentry зводить за стеком, хоч би текст і різнився: другий розрив заходив би у старе,
+      # вже заглушене повідомлення.
+      it "opens a new Sentry issue for every new break" do
+        fingerprints = []
+        allow(Sentry).to receive(:capture_message) { |_text, fingerprint:, **| fingerprints << fingerprint }
+
+        Array.new(2) { AuditLog.create!(user: user, organization: organization, action: "priv") }.each do |row|
+          AuditLog.where(id: row.id).update_all(action: "harmless")
+          described_class.new.send(:report_broken_audit_chains)
+        end
+
+        expect(fingerprints.size).to eq(2)
+        expect(fingerprints.uniq).to eq(fingerprints)
       end
 
       it "speaks before the broadcast, so a failed one does not swallow the report" do
@@ -529,7 +547,7 @@ RSpec.describe Ethereum::StateAnchorService do
         allow(mock_client).to receive(:transact).and_raise(IOError, "вузол мовчить")
 
         expect { described_class.new.anchor_to_l1! }.to raise_error(StandardError)
-        expect(Sentry).to have_received(:capture_message).with(/порвано/, level: :error)
+        expect(Sentry).to have_received(:capture_message).with(/порвано/, hash_including(level: :error))
       end
 
       # Підроблену голову наступна печатка вже запечатала: звірка лише з останньою мовчала б від другого тижня.
@@ -541,7 +559,18 @@ RSpec.describe Ethereum::StateAnchorService do
         described_class.new.anchor_to_l1!
 
         expect(Sentry).to have_received(:capture_message)
-          .with(/організація #{organization.id}, рядки — .* запечатаних голів, яких у журналі вже немає, — 1/, level: :error)
+          .with(/організація #{organization.id}, рядки — .* запечатаних голів, яких у журналі вже немає, — 1/, hash_including(level: :error))
+      end
+
+      # Голови лежать у тій самій базі, що й журнал. Хто переписав обидва, того видає корінь: він — у L1.
+      it "does not take sealed heads on trust when their own anchor no longer adds up" do
+        AuditLog.create!(user: user, organization: organization, action: "priv")
+        anchor = sealed_with([ [ organization.id, "de" * 32 ] ], at: 8.days.ago)
+        anchor.update_columns(subtree_roots: [ anchor.subtree_roots.first.merge("chain_heads" => AuditLog.chain_heads) ])
+
+        described_class.new.anchor_to_l1!
+
+        expect(Sentry).to have_received(:capture_message).with(/Якір ##{anchor.id} не збігається/, hash_including(level: :error)).once
       end
 
       it "does not take a head for sealed when its anchor never confirmed" do
@@ -832,6 +861,19 @@ RSpec.describe Ethereum::StateAnchorService do
 
         expect(free_mid_broadcast).to be(false)
         expect(run_lock_free_for_another_session?).to be(true)
+      end
+
+      # Прозорий reconnect посеред прогону: запити йдуть далі іншою сесією, а лока вже немає — і мовчки.
+      it "stops before the row and before the broadcast once the lock is gone" do
+        allow(mock_client).to receive(:transact)
+        allow(AuditLog).to receive(:broken_chains) do
+          ActiveRecord::Base.connection.execute("SELECT pg_advisory_unlock(#{described_class::RUN_LOCK_KEY})")
+          []
+        end
+
+        expect { described_class.new.anchor_to_l1! }.to raise_error(SessionAdvisoryLock::Lost)
+        expect(EthereumAnchor.count).to eq(0)
+        expect(mock_client).not_to have_received(:transact)
       end
 
       it "releases the lock when the run raises, so next week's run is not shut out" do

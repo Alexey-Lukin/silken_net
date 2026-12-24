@@ -100,10 +100,7 @@ module Ethereum
     # реєструє кожен тік у Redis один раз на всі процеси — це про тіки, не про дублі джоба.
     # Сесійний, не транзакційний: намір мусить закомітитись ДО broadcast (гоча web3 #10), а
     # `generate_state_root` відкриває власну REPEATABLE READ транзакцію. TTL немає — лок живе, доки
-    # жива сесія-власник; коли вмирає процес, Postgres знімає лок одразу, а після краху VM чи
-    # напіввідкритого TCP — лише за keepalive (дефолт ОС — години).
-    # ⚠️ Стеля: прозорий reconnect ActiveRecord посеред прогону лишив би живий потік без лока —
-    # слід лишає лише `false` від unlock (`release_run_lock`).
+    # жива сесія-власник (`SessionAdvisoryLock`, там і обидві його діри).
     RUN_LOCK_KEY = Zlib.crc32("silkennet:ethereum_anchor:run")
 
     # [ARCH.66] Лок зайнятий — КИДАЄМО, а не поступаємося мовчки: власником буває й вмираючий
@@ -177,32 +174,14 @@ module Ethereum
     #   прийме (`defer_until_accepted`).
     # @raise [RunInProgress] лок прогону тримає інша сесія — нічого не записано, повторить ретрай.
     def anchor_to_l1!
-      connection = ActiveRecord::Base.connection
-      unless connection.select_value("SELECT pg_try_advisory_lock(#{RUN_LOCK_KEY})")
-        raise RunInProgress, "Лок прогону якоря тримає інша сесія (живий чи вмираючий прогін) — " \
-                             "нічого не записано, ретрай Sidekiq повторить спробу."
-      end
-
-      begin
-        anchor_under_run_lock!
-      ensure
-        release_run_lock(connection)
-      end
+      busy = RunInProgress.new("Лок прогону якоря тримає інша сесія (живий чи вмираючий прогін) — " \
+                               "нічого не записано, ретрай Sidekiq повторить спробу.")
+      SessionAdvisoryLock.hold(RUN_LOCK_KEY, busy: busy) { |lock| anchor_under_run_lock!(lock) }
     end
 
     private
 
-    # Помилка зняття не мусить сховати власний результат прогону. `false` означає, що сесію підмінив
-    # reconnect: стара сесія мертва, її лок Postgres уже зняв, а прогін ішов без лока від тієї миті.
-    def release_run_lock(connection)
-      return if connection.select_value("SELECT pg_advisory_unlock(#{RUN_LOCK_KEY})")
-
-      Rails.logger.warn "⚓ [Ethereum L1] pg_advisory_unlock повернув false — сесію прогону підмінив reconnect."
-    rescue StandardError => e
-      Rails.logger.error "⚓ [Ethereum L1] Не вдалося зняти лок прогону: #{e.message}"
-    end
-
-    def anchor_under_run_lock!
+    def anchor_under_run_lock!(lock)
       # [DOUBLE-ANCHOR GUARD] Незакінчений anchor (`in_flight`; хто до нього належить — у моделі)
       # означає, що попередня TX може бути в мемпулі Ethereum. Створення нового state_root
       # призведе до подвійного якорення (два state_root за один тиждень на L1).
@@ -233,6 +212,7 @@ module Ethereum
         report_broken_audit_chains
         root_data = generate_state_root
         state_root = root_data[:state_root]
+        lock.verify!
 
         # [BLOCKER-2] Створюємо запис до відправлення TX для crash recovery.
         # Послідовний перезапуск ловить in_flight-guard вище, паралельний сюди не доходить — його
@@ -299,6 +279,7 @@ module Ethereum
       # on-chain запис (обидва майнились би; контракт revert'нув би дубль, але спалений gas +
       # брехливий :failed). Новий anchor → get_nonce (pending-tag) + persist; resume → nonce уже є,
       # get_nonce НЕ кликається → same-nonce re-broadcast (node: replace / already-known / nonce-too-low).
+      lock.verify!
       anchor.update!(nonce: client.get_nonce(signer.address)) if anchor.nonce.nil?
 
       # 🔴 [SEC.17] FEE ЇДЕ АТРИБУТАМИ КЛІЄНТА, НЕ KWARG'АМИ — і це не стиль.
@@ -393,7 +374,7 @@ module Ethereum
         return anchor unless Web3::NodeAnswer.nonce_spent?(e) &&
                              anchor.created_at <= EthereumAnchor::MIN_ANCHOR_INTERVAL.ago
 
-        return anchor_under_run_lock!
+        return anchor_under_run_lock!(lock)
       end
       raise "Ethereum L1 RPC Error: #{e.message}"
     rescue Web3::NodeAnswer::Transport => e
@@ -417,17 +398,26 @@ module Ethereum
     # порваний журнал ліг би в L1 як справний. Печатки розрив НЕ спиняє: один зіпсований рядок не сміє
     # позбавити її всю телеметрію, — а каже про нього Sentry. Відмова самої звірки печатки теж не коштує.
     # 🔴 Голови — УСІХ підтверджених якорів, не останнього: підроблену наступна печатка взяла б за нову
-    # базу, і вже за тиждень звірка мовчала б. Ланцюг і рядки — в ТЕКСТІ: за текстом Sentry групує, і
-    # новий розрив під старим повідомленням ніхто б не побачив.
+    # базу, і вже за тиждень звірка мовчала б. А самі голови лежать у тій самій базі, тож спершу їх судить корінь їхнього
+    # якоря (він — в L1): переписані разом із журналом, вони перестають його давати.
+    # Ланцюг і лічба — у `fingerprint`: події з одного місця коду Sentry зводить за стеком, не за текстом, і новий розрив
+    # заходив би мовчки у старе, вже заглушене повідомлення.
     def report_broken_audit_chains
-      sealed = EthereumAnchor.status_confirmed.pluck(:subtree_roots).flat_map { |roots| roots.first["chain_heads"] || [] }.uniq
+      confirmed = EthereumAnchor.status_confirmed.where(root_version: 1).order(:id).to_a
+      confirmed.reject(&:verify_state_root).each do |anchor|
+        Rails.logger.error "🛑 [ARCH.66] Складові якоря ##{anchor.id} не дають його кореня. Печатка йде далі."
+        Sentry.capture_message("Якір ##{anchor.id} не збігається зі своїми складовими", level: :error,
+                               fingerprint: [ "anchor-components", anchor.id.to_s ])
+      end
+      sealed = confirmed.flat_map { |anchor| Array(anchor.subtree_roots).first.to_h["chain_heads"] || [] }.uniq
 
       AuditLog.broken_chains(sealed_heads: sealed).each do |chain|
         message = "Журнал аудиту порвано: #{chain[:organization_id] ? "організація #{chain[:organization_id]}" : "системний ланцюг"}, " \
                   "рядки #{chain[:rows].join(", ").presence || "—"} (усього #{chain[:rows_total]}), " \
                   "запечатаних голів, яких у журналі вже немає, — #{chain[:lost_heads]}"
         Rails.logger.error "🛑 [ARCH.66] #{message}. Печатка йде далі."
-        Sentry.capture_message(message, level: :error)
+        Sentry.capture_message(message, level: :error,
+                               fingerprint: [ "audit-chain", *chain.values_at(:organization_id, :rows_total, :lost_heads) ].map(&:to_s))
       end
     rescue ActiveRecord::ConnectionNotEstablished, ActiveRecord::ConnectionFailed
       raise # лок прогону жив у тому зʼєднанні: далі йти без нього не можна

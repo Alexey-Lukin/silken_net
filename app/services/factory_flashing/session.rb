@@ -75,12 +75,13 @@ module FactoryFlashing
       preflight!
       return plan if @executor.dry_run?
 
-      with_device_lock do
+      with_device_lock do |lock|
         # Сигнал приймає лише очікування на CLI (Executor), а все, що пише в базу, дороблюється до
         # кінця: другий Ctrl-C влучав якраз у запис про перший, і ключ чипа до бази не доходив.
         Thread.handle_interrupt(SignalException => :never) do
+          close_dead_runs! # до плати: закриттю вона не потрібна, а чип під RDP L1 на читання відповідає помилкою
           read_board!
-          close_dead_runs!
+          lock.verify!
           claim!
           flash_claimed_board
         end
@@ -99,30 +100,10 @@ module FactoryFlashing
     # й шила б той самий KEYL. Замок сесійний, не рядковий: він тримає разом заявку, прошивку, відкат
     # і запис після нього, рядка дерева чи Королеви не блокує (телеметрія пише туди далі), а з мертвим
     # процесом його знімає сам Postgres. Відмова — ДО заявки, тож схвалення другої сесії ціле.
-    def with_device_lock
-      key = self.class.device_lock_key(@session.device_uid)
-      ActiveRecord::Base.with_connection do |connection|
-        unless connection.select_value("SELECT pg_try_advisory_lock(#{key})")
-          raise PreflightError, "плату #{@session.device_uid} зараз шиє інший прогін — дочекайся його кінця; " \
-                                "схвалення цієї сесії не витрачено"
-        end
-
-        begin
-          yield
-        ensure
-          release_device_lock(connection, key)
-        end
-      end
-    end
-
-    # Помилка зняття не мусить сховати підсумок прогону. `false` — з'єднання підмінив reconnect: старе
-    # мертве, замок Postgres уже зняв, і від тієї миті прогін ішов без нього.
-    def release_device_lock(connection, key)
-      return if connection.select_value("SELECT pg_advisory_unlock(#{key})")
-
-      Rails.logger.warn "🏭 [SEC.3] Замок плати #{@session.device_uid} зник посеред прогону — з'єднання підмінив reconnect."
-    rescue StandardError => e
-      Rails.logger.error "🏭 [SEC.3] Не вдалося зняти замок плати #{@session.device_uid}: #{e.message}"
+    def with_device_lock(&)
+      busy = PreflightError.new("плату #{@session.device_uid} зараз шиє інший прогін — дочекайся його кінця (якщо " \
+                                "його компʼютер згас, замок спаде сам за півтори хвилини); схвалення цієї сесії не витрачено")
+      SessionAdvisoryLock.hold(self.class.device_lock_key(@session.device_uid), busy: busy, &)
     end
 
     # Читання, не запис: паспорт плати й перше слово сторінки ключів. Усе, що відмовляє тут (немає CLI
@@ -161,6 +142,7 @@ module FactoryFlashing
       way_out = case @session.state
       when "pending" then "спершу rake factory:approve"
       when "active"  then "переконайся, що її прогін не живий; далі нова сесія (rake factory:flash), обірвану вона закриє"
+      when "completed" then "плату вже прошито, перешивати її не треба"
       else "схвалення діє на один прогін, далі нова сесія (rake factory:flash)"
       end
       raise PreflightError, "session must be supervisor_approved (got #{@session.state}) — #{way_out}"

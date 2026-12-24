@@ -65,18 +65,25 @@ module FactoryFlashing
       result.status = status.exitstatus || LAUNCHED
       return if status.success?
 
-      raise CommandFailedError,
-            "exit=#{status.exitstatus} cmd=#{self.class.redact(command)} stderr=#{result.stderr.strip.gsub(HEX_DATA, '<hex>')}"
+      raise CommandFailedError, "exit=#{status.exitstatus} cmd=#{self.class.redact(command)} — #{self.class.reason(result)}"
     end
 
     # Дані `-w32` — це ключі, виведені зі справжнього master key. Друк обох режимів і
     # повідомлення помилки (Session персистить його в `provisioning_sessions.
     # error_message`) несуть лише адресу й кількість слів — позиційно, до наступної
     # опції, тож формат слова (`0x`/`0X`/без префікса) редакції не обходить. У
-    # stderr CLI дані можуть відлунювати (verify, помилка аргументу) — там маскується
-    # кожне число з `0x`, хоч би й один байт («byte = 0x4C instead of 0x53»), і кожне
-    # 8-hex-слово без префікса; адреси теж — адресу несе редагована команда.
-    HEX_DATA = /0[xX]\h+|\h{8}/
+    # словах CLI про помилку дані можуть відлунювати (verify, помилка аргументу) — там маскується
+    # кожне число з `0x`, хоч би й один байт («byte = 0x4C instead of 0x53»), кожне
+    # 8-hex-слово без префікса і рядок байтів («4C 53»); адреси теж — адресу несе редагована команда.
+    HEX_DATA = /0[xX]\h+|\h{8}|\b\h{2}(?:\s+\h{2})+\b/
+
+    # Причина — словами самого CLI. Він пише помилки у STDOUT, а stderr лишає порожнім (2.24.0), і доти провал не казав
+    # нічого, крім коду виходу. Зі stdout — лише рядки «Error»: решта виводу — вміст Flash.
+    def self.reason(result)
+      errors = result.stdout.gsub(UidReadout::ANSI, "").lines.grep(/error/i)
+      [ *errors, *result.stderr.lines ].map(&:strip).reject(&:empty?).join(" · ").gsub(HEX_DATA, "<hex>").presence ||
+        "причини CLI не назвав"
+    end
 
     def self.redact(command)
       command.gsub(/(-w32\s+\S+)((?:\s+(?!-)\S+)+)/) { "#{$1} <#{$2.split.size} words>" }
