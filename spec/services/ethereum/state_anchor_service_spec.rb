@@ -808,11 +808,17 @@ RSpec.describe Ethereum::StateAnchorService do
                      password: base[:password], dbname: base[:database] }.compact)
       end
 
+      # Лок знімаємо самі: по `close` Postgres віддає його, лише коли вийде бекенд, і наступний приклад заставав би його зайнятим.
+      def leave(conn)
+        conn&.exec("SELECT pg_advisory_unlock_all()")
+        conn&.close
+      end
+
       def run_lock_free_for_another_session?
         conn = other_session
         conn.exec("SELECT pg_try_advisory_lock(#{described_class::RUN_LOCK_KEY})").getvalue(0, 0) == "t"
       ensure
-        conn&.close
+        leave(conn)
       end
 
       it "RAISES while another session holds the lock — no row, no RPC, and Sidekiq retries" do
@@ -827,7 +833,7 @@ RSpec.describe Ethereum::StateAnchorService do
         expect(mock_client).not_to have_received(:get_balance)
         expect(mock_client).not_to have_received(:transact)
       ensure
-        holder&.close
+        leave(holder)
       end
 
       context "when releasing the lock misbehaves" do
