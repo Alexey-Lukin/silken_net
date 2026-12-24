@@ -13,6 +13,7 @@ RSpec.describe "Запасні коди: «Назад» їх не вертає",
     sign_in_as(user, password: password)
     visit_ok "/account_security"
     click_button I18n.t("account_security.show.mfa.enable_button")
+    expect(page).to have_field("otp_code")
     fill_in "current_password", with: password
     fill_in "otp_code", with: ROTP::TOTP.new(user.reload.otp_secret).now
     click_button I18n.t("account_security.mfa_setup.activate")
@@ -21,8 +22,9 @@ RSpec.describe "Запасні коди: «Назад» їх не вертає",
     codes = user.reload.parsed_recovery_codes
     codes.each { |code| expect(page).to have_text(code) }
 
+    # Чекаємо ВМІСТУ, а не адреси: адресу Turbo міняє раніше, ніж малює сторінку, і «Назад» до знімка пішов би на сервер.
     click_link I18n.t("account_security.recovery_codes.done")
-    expect(page).to have_current_path("/account_security")
+    expect(page).to have_button(I18n.t("account_security.show.mfa.disable_button"))
     page.go_back
 
     expect(page).to have_current_path("/account_security/mfa_recovery_codes")
