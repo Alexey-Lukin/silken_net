@@ -680,7 +680,7 @@ Starlink Mini — компактний термінал LEO-супутника �
 ### Умови активації Fallback
 
 Queen переходить у Helium режим, коли всі три умови справджуються разом (тракт за гейтом `ARCH34_HELIUM_ENABLED`, сьогодні він `0` — SOS в ефір не йде):
-1. Власний Starlink/LTE-M uplink мовчить — жодного підтвердженого флашу — **≥ 2× каденс флашу** (`L1 → L2` exhausted): константа `HELIUM_FALLBACK_THRESHOLD_MIN` виводиться з `FLUSH_INTERVAL_MS` + jitter у `queen/main.c` (122 хв при 60 хв + 1), не задається числом. ⚖️ founder 2026-09-10 ([`00_07` ARCH.34](00_07_Action_Plan_Tracker)): доти в коді стояло 30 хв < каденс, тобто «тиша» була штатним станом другої половини кожної години, і SOS летів би на здоровій Королеві при N ≈ 45–160 Солдатів
+1. Власний Starlink/LTE-M uplink мовчить — жодного підтвердженого флашу — **≥ 2× каденс флашу** (`L1 → L2` exhausted): константа `HELIUM_FALLBACK_THRESHOLD_MIN` виводиться з `FLUSH_INTERVAL_MS` + jitter у `queen/main.c` (122 хв при 60 хв + 1), не задається числом. Тишу й паузу між криками лічать хвилинами аптайму (`Queen_Uptime_Minutes`, `queen/queen_time.h`): різниця тіків на 49,7-й добі без звʼязку почалась би з нуля. ⚖️ founder 2026-09-10 ([`00_07` ARCH.34](00_07_Action_Plan_Tracker)): доти в коді стояло 30 хв < каденс, тобто «тиша» була штатним станом другої половини кожної години, і SOS летів би на здоровій Королеві при N ≈ 45–160 Солдатів
 2. Queen-to-Queen LoRa backhaul (SF12) не знаходить online-сусіда у радіусі 5–15 км. Сьогодні ця умова справджується завжди: Q2Q у прошивці немає ([`00_07`](00_07_Action_Plan_Tracker) ARCH.10)
 3. CIFO + Flash Ring Buffer fill > 50% (загроза втрати даних, якщо все ще нема uplink). ⚠️ **Ця третя умова у Trigger дому ([`06_08 §1.2`](06_08_Resilience_and_Failover_Policy)) ВІДСУТНЯ, і розходження несуче в обидва боки:** читач [`06_08 §1.2`](06_08_Resilience_and_Failover_Policy) чекає спрацювання L3 від самих лише «Starlink/LTE down + Q2Q недоступний», а тут воно ще й гейтоване заповненням. ⊕ Арифметика гейта має власну стелю: `fill_pct = cache_count * 100 / CACHE_MAX_ENTRIES` при `CACHE_MAX_ENTRIES = 50`, а CIFO дедуплікує за UID — отже **при менш ніж 25 РІЗНИХ Солдатах у кеші поріг 50 % недосяжний за побудовою (25 × 100 / 50 = 50 % уже стріляє)**, і SOS не стрельне ніколи. Для пілотних кластерів це означає, що умова 3 не є запобіжником, а глушником.
 
@@ -688,14 +688,15 @@ Queen переходить у Helium режим, коли всі три умов
 // firmware/queen/main.c + queen/helium_sos.h — SHIPPED (owned-обв'язка, 2026-07-04).
 // Константи/предикат/wire-pack — pure у helium_sos.h (host-тести test_helium_sos.c);
 // SOS-only 12B про СЕБЕ (wire 📐 — 06_08 §1.2), лямбда-агрегат відкинуто 2026-07-03.
+const uint32_t uptime_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());
 uint8_t fill_pct = (uint8_t)(((uint32_t)cache_count * 100u) / CACHE_MAX_ENTRIES);
-if (Helium_Sos_Should_Fire(min_since_uplink_ok, min_since_last_sos,
+if (Helium_Sos_Should_Fire(uptime_min - g_uplink_ok_min, uptime_min - g_helium_sos_min,
                            fill_pct, /*q2q_unavailable=*/1)) {
     uint32_t did = Helium_Did_From_Uid(queen_uid); // 0 (UNPROV) не кричить
     if (did != 0u) {
         uint8_t sos[HELIUM_SOS_WIRE_LEN];
         Helium_Sos_Pack(sos, did, 0u /*vcap: ADC-канал = board-freeze*/,
-                        Helium_Sos_Error_Code(fill_pct), g_uptime_minutes, 0u);
+                        Helium_Sos_Error_Code(fill_pct), uptime_min, 0u);
         queen_helium_lorawan_uplink(sos); // ВСЯ hard-rule обв'язка всередині:
         // pre-IWDG → [гейт ARCH34_HELIUM_ENABLED] Helium_Mac_SendSos(sos, 20000)
         // → Radio_Reinit_RawLoRa_868MHz() → Restore_ECB_Mode() → бюджет-вирок

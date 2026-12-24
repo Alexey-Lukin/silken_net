@@ -8,11 +8,12 @@
  * (spec/workers/helium_sos_worker_spec.rb#sos_payload: did=0xA1B2C3D4,
  * vcap=11800, err=1, uptime=5310, flags=0 → unpack "N n C C3 C"):
  * ті самі октети, які HeliumSosWorker#decode_sos розбере на бекенді.
- * Решта — тригер-таблиця канону 02_05 §6.1, бюджет сліпоти (wrap-safe)
- * і DID-парсер uid-рядка.
+ * Решта — тригер-таблиця канону 02_05 §6.1, його годинник за обертом тіка,
+ * бюджет сліпоти (wrap-safe) і DID-парсер uid-рядка.
  */
 
 #include "../queen/helium_sos.h"
+#include "../queen/queen_time.h"   /* аптайм у хвилинах — ним лічать тишу й паузу */
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -96,6 +97,53 @@ static int test_should_fire_canon_gates(void) {
     return 0;
 }
 
+/* Кеш повний, доставка раз на каденс флашу — востаннє на хвилині last_ok (0 — ні разу від старту), далі
+ * звʼязку немає. Мітки — як у main.c, крок циклу хвилині не кратний, а судить справжній час, без
+ * обертів: кожен крик стає на свою хвилину — ані раніше, ані мовчки пізніше. */
+static int sos_keeps_true_time(uint32_t last_ok, uint32_t days)
+{
+    QueenUptime uptime = { 0 };
+    uint32_t uplink_ok_min = 0u, sos_min = 0u;
+    uint64_t due = HELIUM_FALLBACK_THRESHOLD_MIN;
+
+    for (uint64_t ms = 35000u; ms < (uint64_t)days * 86400000u; ms += 7919u) {
+        const uint64_t true_min = ms / 60000u;
+        const uint32_t now = Queen_Uptime_Minutes(&uptime, (uint32_t)ms);
+        ASSERT_EQ(now, true_min);
+
+        if (true_min <= last_ok && (last_ok - true_min) % HELIUM_FLUSH_CADENCE_MIN == 0u) {
+            uplink_ok_min = now;
+            due = true_min + HELIUM_FALLBACK_THRESHOLD_MIN;
+        }
+        if (Helium_Sos_Should_Fire(now - uplink_ok_min, now - sos_min, 100u, 1)) {
+            ASSERT_EQ(true_min, due);
+            sos_min = now;
+            due += HELIUM_SOS_REPEAT_MIN;
+        }
+        ASSERT_EQ(true_min <= due, 1);
+    }
+    return 0;
+}
+
+static int test_dead_uplink_cries_past_the_tick_wrap(void) {
+    /* Різниця тіків uint32 на 49,7-й добі тиші почалась би з нуля, і крик мовчав би 144 хв замість 30. */
+    if (sos_keeps_true_time(0u, 120u)) return 1;
+    /* Пауза — той самий оберт, лічений від старту: Королева, що оглухла за дві години до нього,
+     * закричала б на 20 хв пізніше. */
+    if (sos_keeps_true_time(71441u, 60u)) return 1;
+    printf("  test_dead_uplink_cries_past_the_tick_wrap                  ✅\n");
+    return 0;
+}
+
+static int test_uptime_counts_a_long_turn(void) {
+    /* Оберт циклу з флашем і його повторами триває хвилини — лічаться всі, а не одна. */
+    QueenUptime uptime = { 0 };
+    ASSERT_EQ(Queen_Uptime_Minutes(&uptime, 10u * 60000u + 30000u), 10u);
+    ASSERT_EQ(Queen_Uptime_Minutes(&uptime, 11u * 60000u), 11u);
+    printf("  test_uptime_counts_a_long_turn                             ✅\n");
+    return 0;
+}
+
 static int test_error_code_at_trigger(void) {
     /* Причину питають лише ПІСЛЯ тригера, тож судимо її на заповненнях, на яких він стріляє:
      * доти обидва брали один поріг 50 %, і lte_down був недосяжний. */
@@ -144,6 +192,8 @@ int main(void) {
     fails += test_pack_backend_fixture();
     fails += test_pack_uptime_saturates_u24();
     fails += test_should_fire_canon_gates();
+    fails += test_dead_uplink_cries_past_the_tick_wrap();
+    fails += test_uptime_counts_a_long_turn();
     fails += test_error_code_at_trigger();
     fails += test_blind_budget_wrap_safe();
     fails += test_did_from_uid();

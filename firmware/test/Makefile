@@ -52,7 +52,8 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 # лічильники · мітка першого флашу · тригер із лічбою провалів · вікно пса · дренаж рингу: мить прийому з кадром, службові кадри й
 # downlink сусідки — ДО рефлексу й кешу, рефлекс — лише за щойно почутим кадром із перших рук і в CCM-ері не за 16 Б ·
 # вуха після маяка вертає сам маяк, а не кожен оберт із простроченим тактом · час — лише через Queen_Time_Now ·
-# дедуп наказу перед луною й виконанням · зібране тіло OTA відкриває вікно й лишає свій SHA-256.
+# дедуп наказу перед луною й виконанням · зібране тіло OTA відкриває вікно й лишає свій SHA-256 ·
+# тишу до SOS і паузу між криками лічать хвилинами аптайму, і він же їде в пульсі конверта.
 # Окремо: перед КОЖНОЮ розмовою з мережею годують пса, а рефлекс кличуть рівно з двох місць.
 # Викинув виклик, дав воротам мережеву тишу, поставив DNS перед мережею чи взяв ворота в «#if 0» або
 # багаторядковий коментар — червоне. Змінив такий рядок свідомо — онови послідовність тим самим комітом.
@@ -95,6 +96,10 @@ queen: $(BINDIR)/test_queen
 	        need("#endif\nreturn send_success;\n}"); \
 	        need("uint8_t was_duplicate = Cmd_Dedup_Check(djb2_hash(p, tok_len));\nCmd_Copy_Token(g_last_acked_cmd_token, p, tok_len);\nif (was_duplicate == 1) {\nreturn 1;\n}"); \
 	        need("} else if (inner_aligned > 0 && inner_payload[0] == OTA_MARKER) {\nif (Ota_Body_Accept(inner_payload, inner_aligned) == OTA_CHUNK_COMPLETED) {\ncurrent_ota_chunk_idx = 0;\nota_is_active = 1;\n(void)Ota_Sha_Persist(&queen_ota_sha_ops, NULL,\npending_ota_bytecode, pending_ota_size);\n}\n}"); \
+	        need("const uint32_t uptime_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());\nuint8_t fill_pct = (uint8_t)(((uint32_t)cache_count * 100u) / CACHE_MAX_ENTRIES);\nif (Helium_Sos_Should_Fire(uptime_min - g_uplink_ok_min, uptime_min - g_helium_sos_min,\nfill_pct, 1)) {"); \
+	        need("if (queen_helium_lorawan_uplink(sos)) {\ng_helium_sos_min = uptime_min;\n}"); \
+	        need("if (send_success) {\ncoap_consec_fail = 0;\ng_uplink_ok_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());"); \
+	        need("Get_Current_Unix_Ts(), coap_flush_seq,\nQueen_Uptime_Minutes(&g_uptime, HAL_GetTick()),"); \
 	        exit bad }' ../queen/main.c
 
 # [SEC.42] Друга половина — носій ДИСЦИПЛІНИ календаря, якої host-тест не бачить (main.c хост
@@ -734,7 +739,7 @@ $(BINDIR)/test_queen_rx_route: test_queen_rx_route.c ../queen/rx_route.h ../quee
                               ../common/ota_seal_wire.h ../common/ota_rerequest_wire.h ../common/ttl_byte.h ../common/wall_time.h ../common/device_event.h
 	$(CC) $(CFLAGS) -o $@ test_queen_rx_route.c
 
-$(BINDIR)/test_helium_sos: test_helium_sos.c ../queen/helium_sos.h
+$(BINDIR)/test_helium_sos: test_helium_sos.c ../queen/helium_sos.h ../queen/queen_time.h
 	$(CC) $(CFLAGS) -o $@ test_helium_sos.c
 
 $(BINDIR)/test_soft_timer: test_soft_timer.c ../queen/lorawan_glue/soft_timer.c ../queen/lorawan_glue/soft_timer.h ../queen/lorawan_glue/systime.c ../queen/lorawan_glue/systime.h

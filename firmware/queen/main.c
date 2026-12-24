@@ -62,7 +62,7 @@
 // [FW.60] Токен CMD-конверта = ОСТАННЄ поле; локатор pure, host-тестований.
 #include "cmd_token.h"
 #include "queen_uid.h"   // [SEC.3] ім'я Королеви зі стор. 127 — читач, який кличе й host-тест
-#include "queen_time.h"  // [FW.20 · FW.46] UTC: мітка сервера + власний такт, доки мітка свіжа
+#include "queen_time.h"  // [FW.20 · FW.46] UTC: мітка сервера + власний такт, доки мітка свіжа; аптайм у хвилинах
 // [L1 QATT] Розкладка підписаного батч-конверта (pure, host-tested) — 03_05 §2.2
 #include "../common/queen_attest.h"
 // [FW.59] Декодер RCC_CSR → 3-бітна причина ребута (pure, host-tested) — 03_02 §7
@@ -524,23 +524,8 @@ static uint32_t coap_flush_seq = 0;
 // дата-плейн, їв CIFO-слот, ламав CCM-stride і брехав полями — бекенд
 // читав uptime як напругу, cache_count як CSQ).
 //
-// uptime: sw-extended лічильник хвилин — HAL_GetTick сам умирає на 49.7
-// добі; тут modular-дельта тіків складається у u32-хвилини (стеля wire
-// u24 ≈ 31.9 років — клемп у Qatt_Write_Header).
-static uint32_t g_uptime_minutes    = 0;
-static uint32_t g_uptime_ms_residue = 0;  // недоміряні мс між викликами
-static uint32_t g_uptime_last_tick  = 0;
-
-static void Uptime_Minutes_Tick(void)
-{
-    uint32_t now = HAL_GetTick();
-    g_uptime_ms_residue += (uint32_t)(now - g_uptime_last_tick); // wrap-safe
-    g_uptime_last_tick = now;
-    if (g_uptime_ms_residue >= 60000u) {
-        g_uptime_minutes    += g_uptime_ms_residue / 60000u;
-        g_uptime_ms_residue %= 60000u;
-    }
-}
+// Аптайм — хвилинами, а не тіком (queen_time.h); стеля wire u24 ≈ 31.9 років — клемп у Qatt_Write_Header.
+static QueenUptime g_uptime;
 
 // Слід відмов каналу (u8 на дроті): по колу, а не до стелі — Королева живе без ребута місяцями, і на стелі
 // сервер не бачив би ні нових провалів, ні одужання. Приріст між пульсами він бере за модулем 256
@@ -637,8 +622,10 @@ _Static_assert(HELIUM_FALLBACK_THRESHOLD_MIN * 60000u > FLUSH_INTERVAL_MS + FLUS
 #define ARCH34_HELIUM_ENABLED  0   // 🟡 фліп після bench OTAA (compile-lane = hal_check_ccm)
 #endif
 
-static uint32_t g_last_uplink_ok_tick;   // останній ПІДТВЕРДЖЕНИЙ CoAP-flush
-static uint32_t g_last_helium_sos_tick;  // пауза SOS-ретрансміту
+// Хвилини аптайму, а не тіки: тиша без звʼязку буває довшою за оберт тіка (queen_time.h). Нуль — старт:
+// Королева, що ні разу не доповілась, теж має право кричати, а пауза коротша за поріг тиші.
+static uint32_t g_uplink_ok_min;    // остання ПІДТВЕРДЖЕНА доставка
+static uint32_t g_helium_sos_min;   // останній SOS
 
 // [ARCH.34] File-scope: Semtech-драйвер тримає ОДИН static-вказівник на
 // events-таблицю — LoRaWAN-епізод перебіндює його на MAC'ову, і повернення
@@ -994,12 +981,6 @@ int main(void)
   uint8_t  flush_fails = 0;                   // флашів поспіль без доставки → пауза (Flush_Due)
   uint32_t last_beacon_time = HAL_GetTick();  // [FW.20-Q2] позначка для періодичного маяка
 
-  // [ARCH.34] SOS-годинники: uplink «щойно був ok» (відлік порога тиші від boot —
-  // Королева, що ні разу не доповілась, теж має право кричати), а от штучної
-  // паузи ретрансміту на старті нема (wrap-safe віднімання дає рівно поріг).
-  g_last_uplink_ok_tick  = HAL_GetTick();
-  g_last_helium_sos_tick = HAL_GetTick() - HELIUM_SOS_REPEAT_MIN * 60000u;
-
   // [FIX: Thundering Herd] Джиттер для десинхронізації скидання кешу.
   // Після одночасного перезавантаження (blackout) кожна Королева отримує
   // випадкове зміщення (0 — FLUSH_JITTER_MAX_MS), розмазуючи трафік по часу.
@@ -1209,7 +1190,6 @@ int main(void)
     // Солдатськими окулярами (uptime→voltage, cache→CSQ). Порожній кеш при
     // таймерному тику = empty-flush heartbeat (лише для QATT-Королеви:
     // legacy-конверт без підпису не несе health — пульс без цінності).
-    Uptime_Minutes_Tick();
     if (Flush_Due(cache_count, flush_fails, HAL_GetTick() - last_flush_time, FLUSH_INTERVAL_MS + current_jitter)) {
         if (cache_count > 0 || ed25519_ready) {
             if (Flush_Cache_To_Rails()) flush_fails = 0u;
@@ -1247,10 +1227,9 @@ int main(void)
     // дедуплікований CIFO (стеля: кластер < 25 Солдатів не набере 50% —
     // чесний fill дасть ARCH.35-ринг, він append-only; → 00_07 ARCH.34).
     {
-        uint32_t now_tick = HAL_GetTick();
-        uint8_t  fill_pct = (uint8_t)(((uint32_t)cache_count * 100u) / CACHE_MAX_ENTRIES);
-        if (Helium_Sos_Should_Fire((uint32_t)(now_tick - g_last_uplink_ok_tick) / 60000u,
-                                   (uint32_t)(now_tick - g_last_helium_sos_tick) / 60000u,
+        const uint32_t uptime_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());
+        uint8_t fill_pct = (uint8_t)(((uint32_t)cache_count * 100u) / CACHE_MAX_ENTRIES);
+        if (Helium_Sos_Should_Fire(uptime_min - g_uplink_ok_min, uptime_min - g_helium_sos_min,
                                    fill_pct, /*q2q_unavailable=*/1)) {
             uint32_t did = Helium_Did_From_Uid(queen_uid);
             if (did != 0u) { // UNPROV-сміття не кричить: бекенд дропне cross-check'ом
@@ -1258,12 +1237,12 @@ int main(void)
                 // vcap_mv=0 — чесне «не виміряно»: власного ADC-каналу батареї
                 // Королева ще не має (board-freeze); flags=0 (rsv).
                 Helium_Sos_Pack(sos, did, 0u, Helium_Sos_Error_Code(fill_pct),
-                                g_uptime_minutes, 0u);
+                                uptime_min, 0u);
                 // Відмова лімітера смуги — не пауза SOS: крик повториться,
                 // щойно ковзне вікно звільнить ефір.
                 // cppcheck-suppress knownConditionTrueFalse // при ARCH34=0 завжди 1; при 1 лімітер може відмовити
                 if (queen_helium_lorawan_uplink(sos)) {
-                    g_last_helium_sos_tick = HAL_GetTick();
+                    g_helium_sos_min = uptime_min;
                 }
             }
         }
@@ -1718,7 +1697,6 @@ uint8_t Flush_Cache_To_Rails(void)
     const uint8_t *coap_payload = batch_attest_buffer + QATT_IV_OFFSET;
     uint16_t total_size         = (uint16_t)(QATT_IV_LEN + padded_size);
     if (ed25519_ready) {
-        Uptime_Minutes_Tick();
         uint8_t health_flags = 0u;
 #if FW2_CCM_ENABLED
         health_flags |= QATT_HFLAG_CCM_ERA;
@@ -1738,7 +1716,7 @@ uint8_t Flush_Cache_To_Rails(void)
         health_flags |= Qatt_Health_Reset_Bits(g_reset_cause);
         Qatt_Write_Header(batch_attest_buffer + QATT_HDR_OFFSET,
                           Get_Current_Unix_Ts(), coap_flush_seq,
-                          g_uptime_minutes,
+                          Queen_Uptime_Minutes(&g_uptime, HAL_GetTick()),
                           cache_count,
                           (lora_rx_drops > 255u) ? 255u : (uint8_t)lora_rx_drops,
                           g_coap_fail_count,
@@ -1894,7 +1872,7 @@ uint8_t Flush_Cache_To_Rails(void)
     if (send_success) {
         coap_consec_fail = 0;   // [FW.58] стрік «N ПІДРЯД» скидається живим uplink'ом
         // [ARCH.34] Живий uplink — SOS-годинник назад на нуль.
-        g_last_uplink_ok_tick = HAL_GetTick();
+        g_uplink_ok_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());
         uint8_t cleared = 0;
         for (int i = 0; i < CACHE_MAX_ENTRIES && cleared < packed_count; i++) {
             if (forest_cache[i].is_active) {
