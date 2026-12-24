@@ -237,6 +237,7 @@ env:
     ETHEREUM_MAX_FEE_GWEI: "10"
 
 # 🔴 CANOPY НЕ ПЕРЕВИЗНАЧАЄ ACCESSORY `alloy` — І ЦЕ ПРИСУД, А НЕ ПРОПУСК [⚖️ founder 2026-08-31].
+# ⊕ 2026-12-24: стоїть, поки обидва слоти на ОДНІЙ машині; на двох перевизначення потрібне — 06_01 Фаза 5, крок 4.
 # Тут стояв override `accessories.alloy.env.clear.DEPLOYMENT_SLOT: canopy`, заведений проти
 # хибної мітки — і він її СТВОРЮВАВ, а не лікував. Механізм, звірений із джерелом kamal 2.12:
 #   • `Kamal::Configuration::Accessory#service_name` = `"#{config.service}-#{name}"`, а

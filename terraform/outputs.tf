@@ -64,9 +64,9 @@ output "vpc_name" {
 # deploy runbook feeds to the Anchor:
 #   gcloud compute instances add-metadata silken-net-ingress \
 #     --metadata app-host-ip=$(terraform output -raw app_host_ip) --zone <zone>
-# and the value that replaces the 192.168.0.1 placeholder in config/deploy.yml.
+# config/deploy.yml does NOT take it: `hosts:` names the instance (the IAP tunnel resolves by name).
 output "app_host_ip" {
-  description = "Private IP of the Kamal app host (web+job+coap) — feeds the Anchor's app-host-ip metadata and config/deploy.yml servers"
+  description = "Private IP of the Kamal app host (web+job+coap) — feeds the Anchor's app-host-ip metadata"
   value       = google_compute_instance.app.network_interface[0].network_ip
 }
 

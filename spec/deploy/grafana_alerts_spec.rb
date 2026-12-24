@@ -61,7 +61,7 @@ RSpec.describe "Grafana alert rules ↔ Prometheus registry consistency" do # ru
     rules = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
     url = rules.find { |rule| rule["uid"] == "sn-alert-sidekiq-deadset" }.dig("annotations", "runbook_url")
 
-    expect(REPO_ROOT.join(url[/\A[^#]+/]).read.include?("DeadSet")).to be(true), url
+    expect(REPO_ROOT.join(url[/\A[^#]+/]).read.include?("Actioning DeadSet")).to be(true), url
   end
 
   # [ARCH.59 · 2026-11-04] Grafana повертає `for` нормалізованою Go-тривалістю — `75m`

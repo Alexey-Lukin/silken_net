@@ -73,9 +73,13 @@ RSpec.describe "Deployment-slot axis reaches the Rails roles (INF.27)" do # rubo
       expect(base.dig("accessories", "alloy", "env", "clear", "DEPLOYMENT_SLOT")).to eq("production")
       # Scoped to `alloy` since 2026-09-03: canopy legitimately declares its OWN Redis accessory
       # [INF.28], which the base manifest never names — that is a second container, not a relabel.
-      expect(canopy.dig("accessories", "alloy")).to be_nil,
-                                                   "canopy re-declared the Alloy accessory: with one shared container that " \
-                                                   "cannot create a per-slot agent, it can only mislabel production's series"
+      # On TWO machines the verdict turns over: without its own override canopy inherits production's
+      # agent together with its host (06_01 Фаза 5, step 4), so there the override is required.
+      base_web    = base.dig("servers", "web", "hosts")
+      one_machine = (canopy.dig("servers", "web", "hosts") || base_web) == base_web
+      expect(canopy.dig("accessories", "alloy").nil?).to be(one_machine),
+                                                         "one machine — one shared Alloy, and a canopy override can only mislabel " \
+                                                         "production's series; two machines — canopy must declare its own (06_01 Фаза 5)"
     end
 
     # ⚠️ `present` first, THEN `differs`. Written as a bare `not_to eq` this example survived

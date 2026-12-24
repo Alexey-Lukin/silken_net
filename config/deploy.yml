@@ -7,7 +7,7 @@ service: silken_net
 # after `terraform apply` (matches `terraform output artifact_registry_url`). [INF.15]
 image: silkennet/silken-net/silken_net
 
-# Deploy to these servers (host IP from Terraform). Rails + Sidekiq run here via Kamal on GCP;
+# Deploy to these servers (instance names from Terraform). Rails + Sidekiq run here via Kamal on GCP;
 # the Ingress Anchor (e2-small) stays a separate machine carrying the PRIMARY CoAP daemon.
 # [OPS.37] The host is `google_compute_instance.app` (terraform/compute.tf) since 2026-08-30;
 # `hosts:` carries the INSTANCE NAME, never its IP: the IAP tunnel resolves %h by name, and an

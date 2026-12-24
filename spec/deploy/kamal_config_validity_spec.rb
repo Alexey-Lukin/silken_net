@@ -229,7 +229,8 @@ RSpec.describe "config/deploy.yml is accepted by Kamal itself" do # rubocop:disa
 
       expect(targets).to all(match(/\A\S+\z/))
       expect(targets.uniq.size).to be >= machines.size,
-                                   "#{machines.inspect} serve the web, the anchor sends every name to #{targets.uniq.inspect} (06_01 Фаза 5, step 3)"
+                                   "#{machines.inspect} serve the web, the anchor sends every name to #{targets.uniq.inspect} (06_01 Фаза 5, step 3; " \
+                                   "only the spelling given there is read — another valid HAProxy form counts as the default backend)"
     end
 
     # An accessory the canopy manifest does not override is inherited together with its HOST, and Kamal
