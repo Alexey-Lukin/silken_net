@@ -254,15 +254,17 @@ TEST(test_powercut_after_fini_before_erase) {
     uint64_t snapshot[2][MOCK_PAGE_DWS];
     memcpy(snapshot, flash.mem, sizeof snapshot);
     ASSERT_TRUE(FlashKv_Compact(&kv));
+    ASSERT_TRUE(FlashKv_Put32(&kv, 0x33, 334u)); /* новіше — лише на свіжій */
     /* повертаємо стару сторінку з могили — наче erase не відбувся */
     memcpy(flash.mem[0], snapshot[0], sizeof flash.mem[0]);
+    const int e0 = flash.erase_count[0];
 
     FlashKv kv2;
     ASSERT_TRUE(FlashKv_Mount(&kv2, &mock_ops, &flash, MOCK_PAGE_DWS));
     uint32_t v = 0;
     ASSERT_TRUE(FlashKv_Get32(&kv2, 0x33, &v)); /* вища seq виграла */
-    ASSERT_EQ(v, 333u);
-    ASSERT_TRUE(flash.erase_count[0] >= 1);     /* нижчу прибрано */
+    ASSERT_EQ(v, 334u);
+    ASSERT_EQ(flash.erase_count[0], e0 + 1);     /* нижчу прибрано */
 }
 
 TEST(test_torn_record_skipped_scan_continues) {
@@ -375,14 +377,15 @@ TEST(test_dead_erase_after_compact_loses_no_later_record) {
     ASSERT_EQ(v, 2u);
 }
 
-/* Ущільнення, що відмовило посередині, пробує ще раз на стертій сторінці; не вдалось двічі — стара ціла. */
-TEST(test_compact_retries_on_a_bad_slot) {
+/* Заголовок ліг хибно, а оминути його наступним слотом, як запис, не можна: ущільнення стирає сторінку й пробує ще.
+ * Не вдалось тричі — стара ціла. */
+TEST(test_compact_retries_on_a_bad_header) {
     uint32_t v = 0;
     fresh_mount();
     ASSERT_TRUE(FlashKv_Put32(&kv, 0x11, 1u));
     ASSERT_TRUE(FlashKv_Compact(&kv));          /* голова — сторінка 1, далі будуємо на сторінці 0 */
     ASSERT_TRUE(FlashKv_Put32(&kv, 0x11, 2u));
-    flash.liar = 2;                             /* перша спроба: запис ліг хибно */
+    flash.liar = 0;                             /* перша спроба: SKV1 сторінки 0 ліг хибно */
     ASSERT_TRUE(FlashKv_Compact(&kv));
     ASSERT_EQ(kv.active, 0);
     ASSERT_TRUE(FlashKv_Get32(&kv, 0x11, &v));
@@ -882,7 +885,7 @@ int main(void)
     RUN(test_put_checks_what_it_wrote_and_tries_the_next_slot);
     RUN(test_one_blind_header_read_costs_nothing);
     RUN(test_dead_erase_after_compact_loses_no_later_record);
-    RUN(test_compact_retries_on_a_bad_slot);
+    RUN(test_compact_retries_on_a_bad_header);
     RUN(test_unreadable_record_skipped_cursor_moves_past);
     RUN(test_unreadable_compact_fini_page_not_authoritative);
 
