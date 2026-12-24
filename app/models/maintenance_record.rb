@@ -468,8 +468,10 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
   # запису» — зона ДІЛЯНКИ цілі. Зберігається завжди абсолютний момент; зона рухає лише
   # введення й показ. `nil` — ціль ще невідома (порожня форма нового запису) або без ділянки:
   # тоді «зараз» не підставляють, бо будь-яка підстановка була б тихим зсувом на різницю зон.
+  # Поки нової цілі правка не знайшла, зона — тієї, що в базі: форму відкрито в ній, у ній же цифри
+  # й мусять повернутись на 422, інакше друге натискання прочитає UTC як час ділянки.
   def site_time_zone
-    zone = maintainable&.cluster&.time_zone
+    zone = (maintainable || stored_maintainable)&.cluster&.time_zone
     ActiveSupport::TimeZone[zone] if zone
   end
 
@@ -605,6 +607,10 @@ end
   # валідації біжать усередині транзакції `save`.
   def locked_row(*columns)
     self.class.lock.where(id: id).pick(*columns)
+  end
+
+  def stored_maintainable
+    maintainable_type_was&.constantize&.find_by(id: maintainable_id_was)
   end
 
   def testimony_edited?

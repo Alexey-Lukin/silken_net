@@ -111,6 +111,47 @@ RSpec.describe "Maintenance record — site time zone [SEC.37]", type: :request 
     expect(record.reload.performed_at).to eq(Time.utc(2026, 5, 20, 3, 0, 0))
   end
 
+  # Одрук у номері цілі повертає форму. Лісник виправляє номер, часу не чіпає, а сервер читає цифри поля
+  # в зоні ділянки, — тож форма мусить віддати рівно ті, які дістала: надруковані в UTC рухали б візит.
+  describe "an edit whose new target is unknown" do
+    let(:record) do
+      create(:maintenance_record, user: forester, maintainable: tree, performed_at: Time.utc(2026, 5, 20, 3, 0, 37))
+    end
+
+    def edit(target, performed_at)
+      patch "/maintenance_records/#{record.id}", headers: headers.merge("Accept" => "text/html"),
+                                                 params: { maintenance_record: { **target, performed_at: performed_at } }
+      Nokogiri::HTML5(response.body)
+    end
+
+    def returned_digits(page) = page.at_css("input[name='maintenance_record[performed_at]']")["value"]
+
+    { "a number nobody has" => ->(tree) { { maintainable_id: tree.id + 1_000 } },
+      "a blank number" => ->(_tree) { { maintainable_id: "" } },
+      "a gateway under the tree's number" => ->(tree) { { maintainable_type: "Gateway", maintainable_id: tree.id } }
+    }.each do |name, typo|
+      it "keeps the moment through #{name} and the corrected edit" do
+        page = edit(typo.call(tree), "2026-05-20T12:00")
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(returned_digits(page)).to eq("2026-05-20T12:00")
+        expect(page.text).to include("Asia/Tokyo")
+
+        edit({ maintainable_type: "Tree", maintainable_id: tree.id }, returned_digits(page))
+        expect(record.reload.performed_at).to eq(Time.utc(2026, 5, 20, 3, 0, 37))
+      end
+    end
+
+    # Дзеркало: цифри, які людина змінила, читаються й друкуються в тій самій зоні.
+    it "returns changed digits as typed, too" do
+      digits = returned_digits(edit({ maintainable_id: tree.id + 1_000 }, "2026-05-20T11:00"))
+      expect(digits).to eq("2026-05-20T11:00")
+
+      edit({ maintainable_id: tree.id }, digits)
+      expect(record.reload.performed_at).to eq(Time.utc(2026, 5, 20, 2, 0, 0))
+    end
+  end
+
   # Межа-день — доба ДІЛЯНКИ запису, як і час, що сторінка друкує: доти дата ставала північчю UTC, тож
   # `from=to=<день>` віддавав порожнечу, а будь-який діапазон мовчки губив останній день.
   describe "a day-only journal filter" do
