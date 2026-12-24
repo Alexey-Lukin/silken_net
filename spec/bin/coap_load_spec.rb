@@ -9,7 +9,7 @@ RSpec.describe "bin/coap_load" do # rubocop:disable RSpec/DescribeClass
 
   def run_cli(*argv)
     stub_const("ARGV", argv)
-    Module.new.module_eval(script.read, script.to_s, 1)
+    Module.new { def self.warn(*) = nil }.module_eval(script.read, script.to_s, 1)
   rescue SystemExit
     nil
   end
