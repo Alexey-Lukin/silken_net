@@ -1162,7 +1162,7 @@ groups:
         for: 5m
         annotations:
           summary: "{{ $values.B.Value | printf \"%.0f\" }} звітів про втрачений FC high-water за 1h — nonce-гарантія деградована."
-          description: "Soldier звітує, що Flash відмовляє писати high-water Frame Counter: після перезавантаження пристрій не знає, на якому FC зупинився, тож монотонність — а з нею anti-replay — більше не гарантована апаратно. Це ПРИЧИНА, а sn-alert-ccm-fc-replay побачить лише наслідок, і то пізніше. Конкретний DID — у warn-лозі (патерн FW.22). Деградована Flash не лікується софтом: вузол на заміну. FW.2 I-HW / 03_05 §3.1."
+          description: "Soldier звітує, що Flash відмовляє писати high-water Frame Counter (запис не ліг або журнал не змонтовано): після перезавантаження пристрій не знає, на якому FC зупинився, тож монотонність — а з нею anti-replay — більше не гарантована апаратно. Це ПРИЧИНА, а sn-alert-ccm-fc-replay побачить лише наслідок, і то пізніше. Конкретний DID — у warn-лозі (патерн FW.22). Деградована Flash не лікується софтом: вузол на заміну. FW.2 I-HW / 03_05 §3.1."
           runbook_url: "docs/03_05_Hardware_Symmetric_Crypto_and_Security.md"
         labels:
           severity: warning

@@ -3127,7 +3127,7 @@ TEST(test_ota_finalize_rejects_a_trailer_stitched_from_two_seals) {
  * [SEC.10] Frame Counter anti-replay для panic packets
  * ════════════════════════════════════════════════════════════════════
  * Розкладка DR0 — справжній пакувальник прошивки (common/soldier_dr0.h, ним
- * пишуть усі чотири писачі DR0 у main.c); помічники нижче лише звужують
+ * пишуть усі писачі DR0 у main.c); помічники нижче лише звужують
  * його до полів, про які питає кожен тест. Доти тут жили три наскладені
  * копії ВИРАЗУ слова DR0 з main.c — і доводили копію, не прошивку (гоча
  * firmware #19). Послідовність записів PVD (Simulate_PVD_Brownout_Save нижче)
@@ -3500,22 +3500,22 @@ TEST(test_sec20_report_ccm7_squeeze) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [SEC.21] Stack-canary: guard-сів (common/stack_canary.h) + DR0[10]-слід
+ * [SEC.21] Stack-canary: guard-сів (common/stack_canary.h) + залишок пострілів у DR0
  * ════════════════════════════════════════════════════════════════════
  * Pure-half канарки: derivation guard'а (I-CG: ніколи не нуль, LSB=0x00)
  * + пакування canary-сліду в DR0 без затирання money-path сусідів.
  * Сам __stack_chk_fail/NVIC_SystemReset — ARM-only, host спостерігає
  * лише «що лягло в DR0 перед перевтіленням».
  */
-/* Той самий пакувальник, що в усіх чотирьох писачів DR0 main.c (soldier_dr0.h). */
-static uint32_t Pack_DR0_Canary(uint16_t panic_counter, uint8_t canary,
+/* Той самий пакувальник, що в усіх писачів DR0 main.c (soldier_dr0.h). */
+static uint32_t Pack_DR0_Canary(uint16_t panic_counter, uint8_t shots,
                                 uint8_t streak, uint8_t acoustic) {
-    SoldierDr0 s = { .panic_counter = panic_counter, .canary_tripped = canary,
+    SoldierDr0 s = { .panic_counter = panic_counter, .canary_shots = shots,
                      .vm_err_streak = streak, .acoustic_events = acoustic };
     return Soldier_Dr0_Pack(&s);
 }
 static uint8_t Unpack_DR0_Canary(uint32_t dr0) {
-    return Soldier_Dr0_Unpack(dr0).canary_tripped;
+    return Soldier_Dr0_Unpack(dr0).canary_shots;
 }
 
 TEST(test_sec21_guard_derive_hrng_nonzero_null_lsb) {
@@ -3545,30 +3545,69 @@ TEST(test_sec21_guard_derive_lsb_only_entropy_still_nonzero) {
     ASSERT_EQ(g, CANARY_GUARD_LAST_RESORT);
 }
 
-TEST(test_sec21_canary_bit_dr0_roundtrip_fields_intact) {
-    /* Слід у DR0[10] живе поруч з panic/streak/acoustic, нікого не чіпає. */
-    uint32_t dr0 = Pack_DR0_Canary(0xBEEF, 1, 2, 0x7A);
-    ASSERT_EQ(Unpack_DR0_Canary(dr0), 1);
-    ASSERT_EQ(Unpack_DR0_Counter(dr0), 0xBEEF);
-    ASSERT_EQ(Unpack_DR0_Streak(dr0), 2);
-    ASSERT_EQ(Unpack_DR0_Acoustic(dr0), 0x7A);
+TEST(test_sec21_canary_shots_dr0_roundtrip_fields_intact) {
+    /* Залишок (біти 10 і 15) живе поруч з panic/streak/acoustic, нікого не чіпає. */
+    for (uint8_t left = 0; left <= CANARY_SHOTS_FULL; left++) {
+        uint32_t dr0 = Pack_DR0_Canary(0xBEEF, left, 2, 0x7A);
+        ASSERT_EQ(Unpack_DR0_Canary(dr0), left);
+        ASSERT_EQ(dr0 & ~CANARY_SHOTS_DR0_BITS, Pack_DR0_Canary(0xBEEF, 0, 2, 0x7A));
+        ASSERT_EQ(Unpack_DR0_Counter(dr0), 0xBEEF);
+        ASSERT_EQ(Unpack_DR0_Streak(dr0), 2);
+        ASSERT_EQ(Unpack_DR0_Acoustic(dr0), 0x7A);
+    }
 }
 
-TEST(test_sec21_canary_bit_no_overlap) {
-    /* Runtime-двійник _Static_assert'а soldier_dr0.h: маска сліду не перетинає сусідів. */
-    uint32_t canary_field = (uint32_t)CANARY_TRIP_MASK << CANARY_TRIP_DR0_SHIFT;
-    ASSERT_EQ(canary_field & ((uint32_t)PANIC_COUNTER_MASK << PANIC_COUNTER_DR0_SHIFT), 0u);
-    ASSERT_EQ(canary_field & ((uint32_t)OTA_VM_ERR_STREAK_MASK << OTA_VM_ERR_STREAK_DR0_SHIFT), 0u);
-    ASSERT_EQ(canary_field & 0xFFu, 0u);
+TEST(test_sec21_canary_trip_is_three_shots_over_any_remainder) {
+    /* __stack_chk_fail поля не читає, лише АБО-ить свої біти в регістр: з будь-якого залишку — три. */
+    for (uint8_t left = 0; left <= CANARY_SHOTS_FULL; left++) {
+        uint32_t tripped = Pack_DR0_Canary(0x1234, left, 1, 0x05) | CANARY_SHOTS_DR0_BITS;
+        ASSERT_EQ(tripped, Pack_DR0_Canary(0x1234, CANARY_SHOTS_FULL, 1, 0x05));
+    }
 }
 
-TEST(test_sec21_canary_preserved_through_dr0_writeback) {
-    /* Sticky-контракт: слід переживає повний write-back цикл (Phase 5 / PVD /
-     * panic / fallback-reset) — жоден site не сміє його загубити. */
-    uint32_t before = Pack_DR0_Canary(0x1234, 1, 0, 0x05);
-    uint8_t restored = Unpack_DR0_Canary(before);
-    uint32_t after = Pack_DR0_Canary(0x1235, restored, 1, 0x06);
-    ASSERT_EQ(Unpack_DR0_Canary(after), 1);
+/* Вузол, у якого кожне пробудження — скид (Standby, укус пса): RAM народжується з DR0. Пакувальник —
+ * справжній; рядки пострілу модель повторює, а тримає їх awk-пін цілі `soldier`. dies — скид після
+ * пострілу, до Фази 5. */
+typedef struct { uint32_t dr0; int sent; uint16_t seq[8]; } Sec21Node;
+static void sec21_wake(Sec21Node *n, int transmits, int dies) {
+    SoldierDr0 ram = Soldier_Dr0_Unpack(n->dr0);
+    if (transmits && ram.canary_shots > 0u) {
+        n->seq[n->sent++ & 7] = (uint16_t)(CANARY_SHOTS_FULL + 1u - ram.canary_shots);
+        ram.canary_shots--;
+        n->dr0 = Soldier_Dr0_Pack(&ram);
+    }
+    if (!dies) n->dr0 = Soldier_Dr0_Pack(&ram);
+}
+
+TEST(test_sec21_one_trip_is_three_shots_when_every_wake_is_a_reset) {
+    const uint32_t quiet = Pack_DR0_Canary(0xBEEF, 0, 2, 0x7A);
+    Sec21Node n = { .dr0 = quiet };
+    for (int i = 0; i < 5; i++) sec21_wake(&n, 1, 0);
+    ASSERT_EQ(n.sent, 0);                                   /* немає сліду — немає кадру (холодний старт: DR0 = 0) */
+    n.dr0 |= CANARY_SHOTS_DR0_BITS;
+    for (int i = 0; i < 10; i++) sec21_wake(&n, i != 1, 0);  /* друге пробудження відкладено морозом */
+    ASSERT_EQ(n.sent, 3);
+    ASSERT_EQ(n.seq[0], 1); ASSERT_EQ(n.seq[1], 2); ASSERT_EQ(n.seq[2], 3);
+    ASSERT_EQ(n.dr0, quiet);                                /* слід погас, сусідні поля цілі */
+}
+
+TEST(test_sec21_second_trip_reloads_all_three_shots) {
+    Sec21Node n = { .dr0 = CANARY_SHOTS_DR0_BITS };
+    sec21_wake(&n, 1, 0);
+    n.dr0 |= CANARY_SHOTS_DR0_BITS;                          /* посеред першої трійки */
+    for (int i = 0; i < 6; i++) sec21_wake(&n, 1, 0);
+    ASSERT_EQ(n.sent, 1 + 3);
+    n.dr0 |= CANARY_SHOTS_DR0_BITS;                          /* після того, як слід погас */
+    for (int i = 0; i < 6; i++) sec21_wake(&n, 1, 0);
+    ASSERT_EQ(n.sent, 1 + 3 + 3);
+    ASSERT_EQ(n.dr0, 0u);
+}
+
+TEST(test_sec21_reset_after_the_shot_does_not_give_it_back) {
+    Sec21Node n = { .dr0 = CANARY_SHOTS_DR0_BITS };
+    for (int i = 0; i < 10; i++) sec21_wake(&n, 1, 1);
+    ASSERT_EQ(n.sent, 3);
+    ASSERT_EQ(n.dr0, 0u);
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -3583,11 +3622,11 @@ TEST(test_sec21_canary_preserved_through_dr0_writeback) {
  */
 TEST(test_fw59_dr0_reset_cause_roundtrip_neighbours_intact) {
     SoldierDr0 in = { .panic_counter = 0xBEEF, .reset_cause = SILKEN_RESET_HARDFAULT,
-                      .canary_tripped = 1, .vm_err_streak = 2, .acoustic_events = 0x7A };
+                      .canary_shots = 2, .vm_err_streak = 2, .acoustic_events = 0x7A };
     SoldierDr0 out = Soldier_Dr0_Unpack(Soldier_Dr0_Pack(&in));
     ASSERT_EQ(out.reset_cause, SILKEN_RESET_HARDFAULT);
     ASSERT_EQ(out.panic_counter, 0xBEEF);
-    ASSERT_EQ(out.canary_tripped, 1);
+    ASSERT_EQ(out.canary_shots, 2);
     ASSERT_EQ(out.vm_err_streak, 2);
     ASSERT_EQ(out.acoustic_events, 0x7A);
 }
@@ -3596,25 +3635,27 @@ TEST(test_sec20_contract_window_sits_in_bit_14_neighbours_intact) {
     SoldierDr0 only = { .contract_open = 1 };
     ASSERT_EQ(Soldier_Dr0_Pack(&only), 0x00004000u);
     SoldierDr0 in = { .panic_counter = 0xBEEF, .contract_open = 1, .reset_cause = SILKEN_RESET_IWDG,
-                      .canary_tripped = 1, .vm_err_streak = 2, .acoustic_events = 0x7A };
+                      .canary_shots = 1, .vm_err_streak = 2, .acoustic_events = 0x7A };
     SoldierDr0 out = Soldier_Dr0_Unpack(Soldier_Dr0_Pack(&in));
     ASSERT_EQ(out.contract_open, 1);
     ASSERT_EQ(out.panic_counter, 0xBEEF);
     ASSERT_EQ(out.reset_cause, SILKEN_RESET_IWDG);
-    ASSERT_EQ(out.canary_tripped, 1);
+    ASSERT_EQ(out.canary_shots, 1);
     ASSERT_EQ(out.vm_err_streak, 2);
     ASSERT_EQ(out.acoustic_events, 0x7A);
     in.contract_open = 0;
     ASSERT_EQ(Soldier_Dr0_Unpack(Soldier_Dr0_Pack(&in)).contract_open, 0);
 }
 
-TEST(test_fw59_dr0_cause_sits_in_bits_13_11_reserve_untouched) {
+TEST(test_fw59_dr0_cause_in_bits_13_11_and_no_spare_bit_left) {
     SoldierDr0 only_cause = { .reset_cause = SILKEN_RESET_CAUSE_MAX };
     ASSERT_EQ(Soldier_Dr0_Pack(&only_cause), 0x00003800u);
-    /* Усі поля в максимумі — резерв [15] лишається нулем. */
-    SoldierDr0 full = { .panic_counter = 0xFFFF, .contract_open = 0xFF, .reset_cause = 0x07, .canary_tripped = 0xFF,
+    SoldierDr0 only_canary = { .canary_shots = CANARY_SHOTS_FULL };
+    ASSERT_EQ(Soldier_Dr0_Pack(&only_canary), 0x00008400u);
+    /* Усі поля в максимумі заповнюють слово цілком: новому полю місця немає, спершу реклемація. */
+    SoldierDr0 full = { .panic_counter = 0xFFFF, .contract_open = 0xFF, .reset_cause = 0x07, .canary_shots = 0xFF,
                         .vm_err_streak = 0xFF, .acoustic_events = 0xFF };
-    ASSERT_EQ(Soldier_Dr0_Pack(&full) & 0x0000C000u, 0x00004000u);
+    ASSERT_EQ(Soldier_Dr0_Pack(&full), 0xFFFFFFFFu);
 }
 
 TEST(test_fw59_dr0_out_of_range_cause_is_unknown_not_aliased) {
@@ -5589,11 +5630,13 @@ int main(void)
     RUN(test_sec21_guard_derive_hrng_dead_falls_back);
     RUN(test_sec21_guard_derive_total_silence_last_resort);
     RUN(test_sec21_guard_derive_lsb_only_entropy_still_nonzero);
-    RUN(test_sec21_canary_bit_dr0_roundtrip_fields_intact);
-    RUN(test_sec21_canary_bit_no_overlap);
-    RUN(test_sec21_canary_preserved_through_dr0_writeback);
+    RUN(test_sec21_canary_shots_dr0_roundtrip_fields_intact);
+    RUN(test_sec21_canary_trip_is_three_shots_over_any_remainder);
+    RUN(test_sec21_one_trip_is_three_shots_when_every_wake_is_a_reset);
+    RUN(test_sec21_second_trip_reloads_all_three_shots);
+    RUN(test_sec21_reset_after_the_shot_does_not_give_it_back);
     RUN(test_fw59_dr0_reset_cause_roundtrip_neighbours_intact);
-    RUN(test_fw59_dr0_cause_sits_in_bits_13_11_reserve_untouched);
+    RUN(test_fw59_dr0_cause_in_bits_13_11_and_no_spare_bit_left);
     RUN(test_fw59_dr0_out_of_range_cause_is_unknown_not_aliased);
     RUN(test_fw59_real_reset_decodes_csr_not_dr0);
     RUN(test_fw59_standby_wake_carries_persisted_cause_ignoring_csr);

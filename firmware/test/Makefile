@@ -87,16 +87,27 @@ soldier: $(BINDIR)/test_soldier
 # [SEC.20] Вікно контракту в main.c (contract_guard.h), якого host не компілює. Дві половини: (1) кожен
 # вхід у байткод — між Soldier_Contract_Window(1u) і (0u), пряма лінія без виходу посередині; (2) Q —
 # послідовності СУСІДНІХ рядків коду дослівно, від рядка-якоря до якоря: відновлення DR0 до запису вікна ·
-# вирок зі стиранням · запис біта · межа · застосування OTA · рятівник PVD. Тож «#if 0», «if (0)» чи
+# вирок зі стиранням · запис біта · межа · застосування OTA · рятівник PVD · [SEC.21] слід канарки й
+# постріл 0x57 одразу за джитером із негайним записом залишку · [FW.2 I-HW] сторожа межі FC одразу
+# перед пакуванням обох CCM-кадрів, телеметрії й паніки (третій кадр приходить сюди разом зі своєю). Тож «#if 0», «if (0)» чи
 # перестановка всередині червоніють; вимкнений цілком блок разом із якорями — ні. Змінив такий рядок
 # свідомо — онови послідовність тим самим комітом.
+# [SEC.21] Чого послідовності не бачать, тримають два переліки. tx — УСІ кадри файла за порядком, із мітками перед 0x57
+# і перед вухом: кадр услід за hello чи телеметрією гине під відповіддю Королеви (half-duplex), тож новий чи переставлений
+# червонить. np — рядки, що міняють залишок пострілів: перезарядка будь-де повернула б слід, який не гасне. Стеля tx:
+# виклику функції, яка сама передає (така одна — паніка, без викликача), він не бачить.
 # Стеля: текст. Що біт переживає скид, каже RM0461 §2.3 (SRAM «Retained» за SRAM_RST = 1); сам біт — стенд (RUNBOOK 2.5).
 	@awk 'function need(n, s,   k, p, r) { r = all; k = 0; while ((p = index(r, "\n" s "\n")) > 0) { k++; r = substr(r, p + length(s) + 1) } \
-	    if (k != n) { print "FAIL [SEC.20]: у main.c " k " (очікувано " n ") входжень рядків «" s "»"; bad = 1 } } \
+	    if (k != n) { print "FAIL [SEC.20 · SEC.21 · FW.2]: у main.c " k " (очікувано " n ") входжень рядків «" s "»"; bad = 1 } } \
 	  BEGIN { all = "\n" } \
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
 	  c == "" { next } \
 	  { all = all c "\n" } \
+	  c ~ /Soldier_Build_CCM_LoRa_Packet\(/ { nccm++ } \
+	  c == "if (canary_evt_shots > 0u) {" { tx = tx " | 0x57:" } \
+	  c == "if (vcap_voltage > VCAP_LISTEN_THRESHOLD) {" { tx = tx " | вухо:" } \
+	  match(c, /Lora_Phy_Send\([^,]*/) { tx = tx " " substr(c, RSTART + 14, RLENGTH - 14) } \
+	  c ~ /canary_evt_shots *(=[^=]|[-+|&^]=|\+\+|--)|(\+\+|--|&)canary_evt_shots/ { np++ } \
 	  c == "Soldier_Contract_Window(1u);" { if (w) { print "FAIL [SEC.20]: вікно контракту відкрито двічі, рядок " NR; bad = 1 } w = 1; no++; next } \
 	  c == "Soldier_Contract_Window(0u);" { if (w) nc++; else nf++; w = 0; next } \
 	  c ~ /(mrb_load_irep|mrb_funcall_argv|mrb_funcall|mrb_full_gc)\(/ { nv++; if (!w) { print "FAIL [SEC.20]: байткод контракту поза вікном DR0[14] — його зависання старт не полічить, рядок " NR ": " c; bad = 1 } } \
@@ -106,13 +117,23 @@ soldier: $(BINDIR)/test_soldier
 	        if (nv != 4) { print "FAIL [SEC.20]: входів у байткод " nv + 0 ", очікувано 4 (load · ccm_state · calculate_state · full_gc) — новий мусить стати у вікно"; bad = 1 } \
 	        if (nw != 2) { print "FAIL [SEC.20]: писачів біта вікна чи рухів лічильника повз contract_guard.h — " nw + 0 ", має бути 2 (вікно й рятівник PVD)"; bad = 1 } \
 	        need(1, "static void Soldier_Contract_Window(uint8_t open)\n{\ncontract_window_open = open;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());\n}"); \
-	        need(1, "{\nconst SoldierDr0 dr0 = Soldier_Dr0_Unpack(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR0));\nacoustic_events = dr0.acoustic_events;\npanic_frame_counter = dr0.panic_counter;\nota_vm_error_streak = dr0.vm_err_streak;\ncanary_tripped = dr0.canary_tripped;\nif (canary_tripped) canary_evt_shots = 3u;\nsoldier_reset_cause = Silken_Reset_Cause_Resolve(boot_from_standby, boot_rcc_csr,\nboot_fault_marker, dr0.reset_cause);\nContract_Boot_Count(dr0.contract_open, boot_from_standby, soldier_reset_cause, &ota_vm_error_streak);\nif (panic_frame_counter == 0) {\nuint32_t r = 0;\nif (HAL_RNG_GenerateRandomNumber(&hrng, &r) == HAL_OK) {\npanic_frame_counter = (uint16_t)((r & PANIC_COUNTER_MASK) | 0x0001u);\n} else {\npanic_frame_counter = (uint16_t)((HAL_GetTick() & PANIC_COUNTER_MASK) | 0x0001u);\n}\n}\n}\nSoldier_Contract_Window(0u);\nlast_wakeup_timestamp = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR1);"); \
+	        need(1, "{\nconst SoldierDr0 dr0 = Soldier_Dr0_Unpack(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR0));\nacoustic_events = dr0.acoustic_events;\npanic_frame_counter = dr0.panic_counter;\nota_vm_error_streak = dr0.vm_err_streak;\ncanary_evt_shots = dr0.canary_shots;\nsoldier_reset_cause = Silken_Reset_Cause_Resolve(boot_from_standby, boot_rcc_csr,\nboot_fault_marker, dr0.reset_cause);\nContract_Boot_Count(dr0.contract_open, boot_from_standby, soldier_reset_cause, &ota_vm_error_streak);\nif (panic_frame_counter == 0) {\nuint32_t r = 0;\nif (HAL_RNG_GenerateRandomNumber(&hrng, &r) == HAL_OK) {\npanic_frame_counter = (uint16_t)((r & PANIC_COUNTER_MASK) | 0x0001u);\n} else {\npanic_frame_counter = (uint16_t)((HAL_GetTick() & PANIC_COUNTER_MASK) | 0x0001u);\n}\n}\n}\nSoldier_Contract_Window(0u);\nlast_wakeup_timestamp = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR1);"); \
 	        need(1, "&live_contract_version);\nif (Contract_Fail_Verdict((uint8_t)contract_live, &ota_vm_error_streak)) {\n(void)Ota_Hal_Erase((void *)0, OTA_CONTRACT_PAGE);\ncontract_live = 0;\nlive_contract_version = 0u;\n}\nif (contract_live) {"); \
 	        need(1, "if (mrb->exc) mrb->exc = NULL;\nContract_Fail_Add(&ota_vm_error_streak);\nif (Contract_Fail_Verdict((uint8_t)(current_contract_bytecode == (uint8_t*)MRUBY_CONTRACT_FLASH_ADDR), &ota_vm_error_streak)) {\nOta_Hal_Erase((void *)0, OTA_CONTRACT_PAGE);\nSoldier_Contract_Window(0u);\nNVIC_SystemReset();"); \
 	        need(1, "void Write_OTA_Contract_To_Flash(const uint8_t *data, uint16_t size, uint32_t version)\n{\nota_vm_error_streak = 0;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());\n(void)Flash_Contract_Install(&g_ota_flash_ops, (void *)0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits,\ndata, size, version, Ota_Write_May_Try, (void *)0);\n}"); \
 	        need(1, "if (pvd_coma) return;\ncontract_window_open = 0u;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());"); \
 	        need(1, ".contract_open = contract_window_open,"); need(1, ".vm_err_streak = ota_vm_error_streak,"); \
 	        need(3, "ota_vm_error_streak = 0;"); \
+	        need(1, "SET_BIT(PWR->CR1, PWR_CR1_DBP);\nTAMP->BKP0R |= CANARY_SHOTS_DR0_BITS;\nNVIC_SystemReset();"); need(1, ".canary_shots = canary_evt_shots,"); \
+	        need(1, "HAL_Delay(random_jitter % TX_JITTER_MAX_MS);\n}\nif (canary_evt_shots > 0u) {\nuint8_t evt_plain[DEVICE_EVT_PACKET_SIZE];\nDevice_Event_Build(evt_plain, tree_did, DEVICE_EVT_CANARY_TRIP, 0u,\n(uint16_t)(CANARY_SHOTS_FULL + 1u - canary_evt_shots),\nvcap_voltage);\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)evt_plain, 4, (uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));\ncanary_evt_shots--;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());\n}\nif (has_mesh_relay) {"); \
+	        need(1, "wakeups_since_sync_request = 0;\nsync_request_ever = 1;\n}\n}\nif (vcap_voltage > VCAP_LISTEN_THRESHOLD) {"); \
+	        want = " | 0x57: encrypted_payload mesh_relay_payload encrypted_payload ccm_air encrypted_payload encrypted_payload | вухо: encrypted_payload encrypted_req panic_air encrypted_panic"; \
+	        if (tx != want) { print "FAIL [SEC.21]: кадри Солдата за порядком main.c —" tx "; пін знає —" want ". Між hello чи телеметрією і вухом нового не став: він гине під відповіддю Королеви (гоча firmware #20)"; bad = 1 } \
+	        if (np != 3) { print "FAIL [SEC.21]: залишок пострілів 0x57 міняють рядків " np + 0 ", має бути 3 (оголошення · відновлення з DR0 · сам постріл)"; bad = 1 } \
+	        if (nccm != 4) { print "FAIL [FW.2]: Soldier_Build_CCM_LoRa_Packet у main.c — рядків " nccm + 0 ", пін знає чотири (прототип, телеметрія, паніка, тіло): новий кадр мусить мати Fc_Hiwater_Guard перед пакуванням"; bad = 1 } \
+	        need(1, "uint8_t ccm_pt[FW2_CCM_PLAINTEXT_LEN];\nconst uint8_t fc_degraded = (grace_hello || tx_deferred) ? 0u\n: Fc_Hiwater_Guard(&soldier_kv, soldier_kv_mounted, Load_Frame_Counter() + 1u, &fc_hiwater_cache);\nPack_CCM_Sensor_Payload(vcap_voltage, (int8_t)lora_payload[6],"); \
+	        need(1, "Pack_FW2_Diag(soldier_reset_cause, time_uncertain,\n0u , fc_degraded),"); \
+	        need(1, "const uint8_t fc_degraded = Fc_Hiwater_Guard(&soldier_kv, soldier_kv_mounted,\nLoad_Frame_Counter() + 1u, &fc_hiwater_cache);\nPack_CCM_Panic_Payload(Fw_Report_To_Ccm7(fw_contract_report), panic_mesh_ctrl,\nPack_FW2_Diag(soldier_reset_cause,\n(soldier_unix_ts == 0u) ? 1u : 0u,\n0u , fc_degraded),\npanic_pt);\nint panic_built = Soldier_Build_CCM_LoRa_Packet(tree_did, panic_pt,"); \
 	        exit bad }' ../soldier/main.c
 
 ota_seal: $(BINDIR)/test_ota_seal
