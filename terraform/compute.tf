@@ -430,6 +430,9 @@ SYSTEMD_DAEMON
 # so `config/deploy.yml` pointed its three roles at a placeholder IP and
 # `06_01` had to carry "⚠️ ще НЕ провіжений" in its own architecture diagram.
 #
+# ⊕ [⚖️ founder 2026-09-03] ANSWERED since the paragraph below was written: the host stays
+# shared until production's first render, then the NEW machine is PRODUCTION's — a second
+# resource shaped like this one, plus an anchor route (docs/06_01 Фаза 5).
 # ⛔ THIS RESOURCE DOES NOT ANSWER THE CANOPY QUESTION, and that silence is
 # deliberate. Whether canopy gets its OWN host (and its own keys) is an OPEN ⚖️
 # in OPS.37 — canopy mapped the SAME mainnet RPC secrets as production until 2026-09-02 (B4 now

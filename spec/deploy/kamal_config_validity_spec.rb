@@ -172,6 +172,37 @@ RSpec.describe "config/deploy.yml is accepted by Kamal itself" do # rubocop:disa
     end
   end
 
+  # 🔴 [OPS.37 · 06_01 Фаза 5] Both slots share one machine until production's first render, then production
+  # gets its own (⚖️ 2026-09-03). The anchor stays the only public address, and its HAProxy sends all of 443
+  # to ONE backend — so the slot it does not point at goes dark behind a green `kamal deploy`, whose
+  # healthcheck is internal. Alloy likewise reaches only the docker network of its own machine.
+  # Green while the manifests name one host; RED the moment they name two. The cure is the route and the
+  # agent (steps in Фаза 5), not this example. Mutation 2026-12-24: production's roles on a second host →
+  # both red; plus an SNI route to a second backend and an agent there → green.
+  # 🔒 Ceiling: reads the anchor's heredoc as text — not the live HAProxy, not the metadata it fills in.
+  describe "every machine the manifests name is reachable and observed [OPS.37]" do
+    let(:configs) { KAMAL_DESTINATIONS.transform_values { |destination| config_for(destination) } }
+
+    it "is routed to by the anchor: a 443 backend per web host, told apart by SNI" do
+      haproxy  = REPO_ROOT.join("terraform/compute.tf").read[/<< HAPROXY_CFG\n(.*?)\nHAPROXY_CFG$/m, 1]
+      backends = haproxy.scan(/^\s*server \S+ (\S+):443\b/).uniq
+      by_sni   = configs.values.map { |config| config.raw_config.dig("proxy", "host") }.select do |name|
+        haproxy.match?(/req\.ssl_sni\b[^\n]*(?<![\w.-])#{Regexp.escape(name)}(?![\w.-])/)
+      end
+      web_hosts = configs.values.flat_map(&:proxy_hosts).uniq
+
+      expect(backends.size).to be >= [ web_hosts.size, 1 ].max,
+                               "#{web_hosts.inspect} serve the web, the anchor routes 443 to #{backends.size} — 06_01 Фаза 5, step 3"
+      expect(by_sni.size).to be >= web_hosts.size - 1, "443 has several backends and no SNI rule choosing between them"
+    end
+
+    it "carries its own Alloy" do
+      agents = configs.values.flat_map(&:accessories).select { |accessory| accessory.name.start_with?("alloy") }
+
+      expect(configs.values.flat_map(&:app_hosts).uniq - agents.flat_map(&:hosts)).to be_empty
+    end
+  end
+
   # ⚠️ Size pin: every example above is vacuous if the destination map is emptied or renamed,
   # and "no error raised" is the shape that goes green loudest on an empty set.
   it "judges both destinations, and both manifests exist" do

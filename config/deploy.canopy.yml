@@ -22,9 +22,13 @@
 # lever against while production does not exist on this host: Фаза ∅ already stops canopy
 # alone, because canopy is all that runs here. So splitting now would burn ≈$59/mo for a
 # lever with no load, across a stretch the owner expects to be long.
-# ⚠️ Price of deferring, said out loud because deferral has no red: production-deploy day
-# gains one `terraform apply` plus a re-point of this manifest's host — on the day that is
-# already the densest. That cost was accepted knowingly.
+# ⚠️ Price of deferring, said out loud: the split lands on production-deploy day, already the
+# densest one. It was accepted knowingly — for the two moves counted here then (a `terraform
+# apply` and a re-point). ⊕ 2026-12-24: there are FOUR — the second VM; production's hosts in
+# config/deploy.yml (this manifest names its own machine and stays); an SNI route on the anchor,
+# whose HAProxy sends all of 443 to one backend; an Alloy per machine. Without the last two a slot
+# goes dark behind a green deploy. Steps: docs/06_01 Фаза 5. And the deferral has a red now:
+# `spec/deploy/kamal_config_validity_spec.rb` fails the moment the manifests name two hosts.
 # ⛔ Do NOT re-open this as "should canopy get its own VM" — it was measured and answered.
 # The live question is the MIRROR: when production arrives, the new machine is PRODUCTION's.
 # Whether canopy gets its own keys and a job role is SETTLED (⚖️ founder 2026-09-02 — the
