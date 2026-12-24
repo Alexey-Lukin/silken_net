@@ -100,7 +100,7 @@ module Organizations
 
     def render_performance_hero
       div(class: "grid grid-cols-1 gap-6") do
-        render Views::Shared::UI::StatCard.new(label: t(".performance.biological_assets"), value: @performance[:total_trees], sub: t(".performance.biological_assets_sub"))
+        render Views::Shared::UI::StatCard.new(label: t(".performance.biological_assets"), value: @performance[:monitored_trees], sub: t(".performance.biological_assets_sub"))
       end
     end
 

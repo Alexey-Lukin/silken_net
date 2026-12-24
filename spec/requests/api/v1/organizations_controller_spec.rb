@@ -68,10 +68,16 @@ RSpec.describe Api::V1::OrganizationsController, type: :request do
     let(:super_admin) { create(:user, :super_admin, organization: organization) }
     let(:headers) { { "Authorization" => "Bearer #{super_admin.generate_token_for(:api_access)}" } }
 
-    it "uses cached_trees_count for performance" do
+    # Знятих і загиблих це число не лічить, тож зветься як у `/reports`, а не «усього».
+    it "counts under monitored_trees only the trees still standing watch" do
+      cluster = create(:cluster, organization: organization)
+      create(:tree, cluster: cluster)
+      create(:tree, cluster: cluster).decommission!
+
       get "/organizations/#{organization.id}", headers: headers, as: :json
+
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body["performance"]["total_trees"]).to be_a(Integer)
+      expect(response.parsed_body["performance"]).to eq("monitored_trees" => 1)
     end
 
     # [SEC.36 ⚖️ 2026-11-04] super_admin бачить цю сторінку для БУДЬ-ЯКОГО тенанта, а
