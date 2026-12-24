@@ -831,6 +831,8 @@ groups:
       # ⛔ Правило не лише грошове: той самий лічильник пише семплер якоря для пари
       # ethereum/anchor (як і ґейджі правил `sn-alert-oracle-balance-*`) — зріз грошового
       # шляху ні цього правила, ні тих не зносить.
+      # Семплер читає баланс чотири рази на годину; говоримо на трьох збоях. Поріг 2,5, а не 2:
+      # `increase()` дотягує приріст до країв вікна, і два збої читались би як 2,02.
       # -----------------------------------------------------------------------
       - uid: sn-alert-treasury-check-errors
         title: "🛑 Treasury balance probe failing (cannot read)"
@@ -856,7 +858,7 @@ groups:
               refId: C
               expression: B
               conditions:
-                - evaluator: { params: [2], type: gt }
+                - evaluator: { params: [2.5], type: gt }
                   operator: { type: and }
                   query: { params: [B] }
                   reducer: { params: [], type: last }
@@ -864,7 +866,7 @@ groups:
         execErrState: Error
         for: 15m
         annotations:
-          summary: "{{ $labels.network }}/{{ $labels.signer }} — проба балансу впала {{ $values.B.Value }} разів за годину."
+          summary: "{{ $labels.network }}/{{ $labels.signer }} — проба балансу впала {{ $values.B.Value | printf \"%.0f\" }} рази за годину."
           description: "[INF.26] «НЕ ЗМОГЛИ ПРОЧИТАТИ» — окремий стан від «оракул порожній», і саме тому має власний канал. Доти RPC-збій писав ratio=0.0 у silkennet_oracle_balance_ratio, тобто один таймаут пейджив ДВОМА balance-правилами на гаманці, який міг бути повний (підміна виміру: показник хибний через ПРИЛАД). Тепер ratio при збої не оновлюється взагалі — а щоб та тиша не була сліпою, гучним є цей лічильник. ⚠️ Наслідок для читача: якщо горить ЦЕЙ алерт, balance-gauge показує ОСТАННЄ ВІДОМЕ значення, не поточне. Дії: перевірити RPC-ендпоінт мережі та ліміти провайдера."
         labels:
           severity: critical

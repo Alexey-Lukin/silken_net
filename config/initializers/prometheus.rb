@@ -365,11 +365,12 @@ module SilkenNet
     # ⊕ [DOC-T.131 · W5] `PAYOUT_FLOAT_BALANCE` (SEC.22 — флоат USDC Solana-платника, діагностичний
     # ярус) і SLO-пара Solana-виплат знято разом із Solana-ногою.
 
-    # Treasury monitor errors (network unreachable, RPC timeout)
+    # Treasury monitor errors (network unreachable, RPC timeout). Клас помилки — у лозі, не в мітці: перелік класів
+    # відкритий, тож нулем їхніх рядів не народити, і першого збою кожного нового класу правило не бачило б.
     TREASURY_CHECK_ERRORS_TOTAL = REGISTRY.counter(
       :silkennet_treasury_check_errors_total,
       docstring: "Total treasury monitoring RPC errors",
-      labels: [ :network, :signer, :error_type ]
+      labels: [ :network, :signer ]
     )
 
     # -----------------------------------------------------------------------

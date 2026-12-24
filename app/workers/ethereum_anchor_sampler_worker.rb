@@ -43,7 +43,10 @@ class EthereumAnchorSamplerWorker
     sample_gas
   end
 
+  # Нульовий приріст лише народжує ряд збоїв читання: інакше його народжував би перший збій, одразу одиницею, і
+  # `increase()` правила того збою не бачив би.
   def publish_state
+    SilkenNet::Metrics::TREASURY_CHECK_ERRORS_TOTAL.increment(by: 0, labels: GAS_LABELS)
     SilkenNet::Metrics::ETHEREUM_ANCHOR_STUCK_SENT_DEPTH.set(EthereumAnchor.stuck_sent.count)
     SilkenNet::Metrics::ETHEREUM_ANCHOR_MANUAL_REVIEW_DEPTH.set(EthereumAnchor.status_manual_review.count)
     SilkenNet::Metrics::ANCHOR_MISSED_WEEKS.set(missed_weeks)
@@ -113,8 +116,8 @@ class EthereumAnchorSamplerWorker
       Web3::RpcConnectionPool.client_for(WALLET[:env_rpc_key]).get_balance(address)
     end
   rescue StandardError => e
-    SilkenNet::Metrics::TREASURY_CHECK_ERRORS_TOTAL.increment(labels: GAS_LABELS.merge(error_type: e.class.name))
-    Rails.logger.error "🛑 [ARCH.66] Газ гаманця якоря не прочитано: #{e.message}"
+    SilkenNet::Metrics::TREASURY_CHECK_ERRORS_TOTAL.increment(labels: GAS_LABELS)
+    Rails.logger.error "🛑 [ARCH.66] Газ гаманця якоря не прочитано: #{e.class}: #{e.message}"
     nil
   end
 
