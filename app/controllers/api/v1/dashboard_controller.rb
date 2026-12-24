@@ -125,11 +125,12 @@ module Api
 
         # Збираємо мікс з останніх алертів та обслуговувань (scoped to organization);
         # грошові транзакції — третій домен стрічки — знято зрізом W1 (DOC-T.131).
+        # Обслуговування — за ЦІЛЛЮ, як журнал: роботу на залізі організації подає й людина з іншої домівки
+        # (super_admin, що перемкнувся, заводський оператор), а стертий за GDPR автор домівки не має зовсім.
         [
           org.ews_alerts.includes(:cluster).latest_first.limit(3),
-          MaintenanceRecord.joins(:user)
+          MaintenanceRecord.where(maintainable: [ org.trees, org.gateways ])
                            .includes(:user)
-                           .where(users: { organization_id: org.id })
                            .order(performed_at: :desc, id: :desc).limit(3)
         ].flatten.sort_by { |event| Dashboard::EventRow.moment_of(event) }.reverse.first(8)
       end

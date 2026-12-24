@@ -212,6 +212,34 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         expect(threats.first).to include("Fire Detected")
       end
 
+      # Роботу на дереві чи шлюзі подає й людина з іншої домівки — super_admin, що перемкнувся, чи заводський
+      # оператор: стрічка належить власникові заліза, а не домівці виконавця.
+      it "shows a visit to the owner of the tree or gateway, not to the home organization of its author" do
+        visitor = create(:user, :super_admin, organization: create(:organization), first_name: "Orest")
+        create(:maintenance_record, maintainable: create(:tree, cluster: cluster), user: visitor, action_type: :cleaning)
+        create(:maintenance_record, maintainable: create(:gateway, cluster: cluster), user: visitor)
+
+        get "/dashboard", headers: headers
+        expect(maintenance_feed).to contain_exactly(/Cleaning.*Orest/, /Inspection.*Orest/)
+
+        colleague = create(:user, organization: visitor.organization)
+        get "/dashboard", headers: { "Authorization" => "Bearer #{colleague.generate_token_for(:api_access)}" }
+        expect(maintenance_feed).to be_empty
+      end
+
+      # Стирання за GDPR знімає з людини організацію — і доти забирало зі стрічки клієнта всі її візити.
+      it "keeps the visits of an author whose account was erased" do
+        author = create(:user, organization: organization)
+        create(:maintenance_record, maintainable: create(:tree, cluster: cluster), user: author)
+        author.update_columns(organization_id: nil, first_name: nil)
+
+        get "/dashboard", headers: headers
+
+        expect(maintenance_feed).to contain_exactly(/Inspection.*System/)
+      end
+
+      def maintenance_feed = Nokogiri::HTML5(response.body).css("span").map(&:text).grep(/\A🔧/)
+
       # Візит записують і через тиждень після роботи: стрічка каже, коли його зроблено, а не коли подано.
       it "orders a visit by the moment of the work, not by its submission" do
         tree = create(:tree, cluster: cluster)
