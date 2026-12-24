@@ -509,28 +509,54 @@ RSpec.describe Ethereum::StateAnchorService do
         allow(Sentry).to receive(:capture_message)
       end
 
-      it "reports a torn chain — and seals all the same" do
+      def sealed_with(heads, at:, **attrs)
+        create(:ethereum_anchor, :confirmed, anchored_at: at, **attrs,
+                                             subtree_roots: [ { "kind" => "aggregate", "root" => "ab" * 32, "chain_heads" => heads } ])
+      end
+
+      it "names the chain and the row in the text of the report — and seals all the same" do
         log = AuditLog.create!(user: user, organization: organization, action: "priv")
         AuditLog.where(id: log.id).update_all(action: "harmless")
 
         expect(described_class.new.anchor_to_l1!).to be_status_sent
         expect(Sentry).to have_received(:capture_message)
-          .with("Журнал аудиту порвано", level: :error, extra: { broken: [ { organization_id: organization.id, broken_at: log.id } ] })
+          .with(/організація #{organization.id}, рядки #{log.id} \(усього 1\)/, level: :error)
       end
 
-      it "compares the journal with the heads the last confirmed anchor sealed" do
+      it "speaks before the broadcast, so a failed one does not swallow the report" do
+        log = AuditLog.create!(user: user, organization: organization, action: "priv")
+        AuditLog.where(id: log.id).update_all(action: "harmless")
+        allow(mock_client).to receive(:transact).and_raise(IOError, "вузол мовчить")
+
+        expect { described_class.new.anchor_to_l1! }.to raise_error(StandardError)
+        expect(Sentry).to have_received(:capture_message).with(/порвано/, level: :error)
+      end
+
+      # Підроблену голову наступна печатка вже запечатала: звірка лише з останньою мовчала б від другого тижня.
+      it "compares the journal with the heads of EVERY confirmed anchor, not only of the last one" do
         AuditLog.create!(user: user, organization: organization, action: "priv")
-        create(:ethereum_anchor, :confirmed, anchored_at: 8.days.ago,
-                                             subtree_roots: [ { "kind" => "aggregate", "root" => "ab" * 32, "chain_heads" => [ [ organization.id, "de" * 32 ] ] } ])
+        sealed_with([ [ organization.id, "de" * 32 ] ], at: 15.days.ago)
+        sealed_with(AuditLog.chain_heads, at: 8.days.ago)
 
         described_class.new.anchor_to_l1!
 
         expect(Sentry).to have_received(:capture_message)
-          .with("Журнал аудиту порвано", level: :error, extra: { broken: [ { organization_id: organization.id, broken_at: "sealed_head" } ] })
+          .with(/організація #{organization.id}, рядки — .* запечатаних голів, яких у журналі вже немає, — 1/, level: :error)
       end
 
-      it "says nothing while the journal holds" do
+      it "does not take a head for sealed when its anchor never confirmed" do
         AuditLog.create!(user: user, organization: organization, action: "priv")
+        create(:ethereum_anchor, :failed, anchored_at: 8.days.ago,
+                                          subtree_roots: [ { "kind" => "aggregate", "root" => "ab" * 32, "chain_heads" => [ [ organization.id, "de" * 32 ] ] } ])
+
+        described_class.new.anchor_to_l1!
+
+        expect(Sentry).not_to have_received(:capture_message)
+      end
+
+      it "says nothing while the journal still holds the heads it was sealed with" do
+        AuditLog.create!(user: user, organization: organization, action: "priv")
+        sealed_with(AuditLog.chain_heads, at: 8.days.ago)
 
         described_class.new.anchor_to_l1!
 
@@ -542,6 +568,13 @@ RSpec.describe Ethereum::StateAnchorService do
 
         expect(described_class.new.anchor_to_l1!).to be_status_sent
         expect(Sentry).to have_received(:capture_message).with(/не звірено \(ActiveRecord::QueryCanceled\)/, level: :error)
+      end
+
+      it "stops when the connection that holds the run lock is gone" do
+        allow(AuditLog).to receive(:broken_chains).and_raise(ActiveRecord::ConnectionFailed)
+
+        expect { described_class.new.anchor_to_l1! }.to raise_error(ActiveRecord::ConnectionFailed)
+        expect(mock_client).not_to have_received(:transact)
       end
     end
 

@@ -416,13 +416,21 @@ module Ethereum
     # [ARCH.66] Голови ланцюгів `generate_state_root` читає, не перераховуючи, тож без цієї звірки
     # порваний журнал ліг би в L1 як справний. Печатки розрив НЕ спиняє: один зіпсований рядок не сміє
     # позбавити її всю телеметрію, — а каже про нього Sentry. Відмова самої звірки печатки теж не коштує.
+    # 🔴 Голови — УСІХ підтверджених якорів, не останнього: підроблену наступна печатка взяла б за нову
+    # базу, і вже за тиждень звірка мовчала б. Ланцюг і рядки — в ТЕКСТІ: за текстом Sentry групує, і
+    # новий розрив під старим повідомленням ніхто б не побачив.
     def report_broken_audit_chains
-      sealed = EthereumAnchor.status_confirmed.order(anchored_at: :desc, id: :desc).first
-      broken = AuditLog.broken_chains(sealed_heads: sealed&.subtree_roots&.first&.dig("chain_heads") || [])
-      return if broken.empty?
+      sealed = EthereumAnchor.status_confirmed.pluck(:subtree_roots).flat_map { |roots| roots.first["chain_heads"] || [] }.uniq
 
-      Rails.logger.error "🛑 [ARCH.66] Журнал аудиту порвано, печатка йде далі: #{broken.inspect}"
-      Sentry.capture_message("Журнал аудиту порвано", level: :error, extra: { broken: broken })
+      AuditLog.broken_chains(sealed_heads: sealed).each do |chain|
+        message = "Журнал аудиту порвано: #{chain[:organization_id] ? "організація #{chain[:organization_id]}" : "системний ланцюг"}, " \
+                  "рядки #{chain[:rows].join(", ").presence || "—"} (усього #{chain[:rows_total]}), " \
+                  "запечатаних голів, яких у журналі вже немає, — #{chain[:lost_heads]}"
+        Rails.logger.error "🛑 [ARCH.66] #{message}. Печатка йде далі."
+        Sentry.capture_message(message, level: :error)
+      end
+    rescue ActiveRecord::ConnectionNotEstablished, ActiveRecord::ConnectionFailed
+      raise # лок прогону жив у тому зʼєднанні: далі йти без нього не можна
     rescue StandardError => e
       Rails.logger.error "🛑 [ARCH.66] Журнал аудиту не звірено: #{e.class}"
       Sentry.capture_message("Журнал аудиту не звірено (#{e.class})", level: :error)

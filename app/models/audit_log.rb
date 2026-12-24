@@ -8,6 +8,9 @@ class AuditLog < ApplicationRecord
   # Генезис-хеш для першого запису в ланцюзі організації
   GENESIS_HASH = "GENESIS"
 
+  # Скільки порваних рядків ланцюга називає звіт; решта — числом.
+  BROKEN_ROWS_LIMIT = 20
+
   # --- ЗВ'ЯЗКИ ---
   belongs_to :user
   # [ARCH.57] nil = ГЛОБАЛЬНИЙ системний ланцюг (org-less привілейовані дії:
@@ -136,18 +139,30 @@ class AuditLog < ApplicationRecord
     { valid: true, verified_count: count }
   end
 
-  # [ARCH.66] Порвані ланцюги: рядок, чий хеш не сходиться, — або голова, яку вже запечатав якір, а в
-  # журналі її немає. Друге ловить хвіст, переписаний РАЗОМ із хешами: сам собі він не суперечить.
-  # ⛔ Стеля: так само переписаних рядків, новіших за останню печатку, не видно нікому.
+  # [ARCH.66] Порвані ланцюги — ПЕРЕЛІКОМ рядків, а не першим збоєм: журнал append-only, полагодити рядок
+  # нічим, і звіт, що спиняється на ньому, про кожен наступний мовчав би. Три ознаки: хеш рядка не
+  # сходиться з попереднім збереженим · хешу немає зовсім · голови, яку вже запечатав якір, у журналі
+  # немає (так видно хвіст, переписаний РАЗОМ із хешами, — сам собі він не суперечить).
+  # ⛔ Стеля: так само переписаних рядків, яких не запечатав жоден якір, не видно нікому.
   def self.broken_chains(sealed_heads: [])
-    torn = distinct.pluck(:organization_id).filter_map do |org|
-      verdict = verify_chain_integrity(org)
-      { organization_id: org, broken_at: verdict[:broken_at] } unless verdict[:valid]
-    end
-    lost = sealed_heads.reject { |org, head| exists?(organization_id: org, chain_hash: head) }
+    torn = distinct.pluck(:organization_id).index_with { |org| torn_rows(org) }.reject { |_org, ids| ids.empty? }
+    known = where(chain_hash: sealed_heads.map(&:last)).pluck(:organization_id, :chain_hash).to_set
+    lost = sealed_heads.reject { |head| known.include?(head) }.group_by(&:first).transform_values(&:size)
 
-    torn + lost.map { |org, _head| { organization_id: org, broken_at: "sealed_head" } }
+    (torn.keys | lost.keys).map do |org|
+      { organization_id: org, rows: torn.fetch(org, []).first(BROKEN_ROWS_LIMIT),
+        rows_total: torn.fetch(org, []).size, lost_heads: lost.fetch(org, 0) }
+    end
   end
+
+  def self.torn_rows(organization_id)
+    previous_hash = GENESIS_HASH
+    where(organization_id: organization_id).find_each.with_object([]) do |log, torn|
+      torn << log.id if log.chain_hash != Digest::SHA256.hexdigest("#{previous_hash}|#{log.chain_payload}")
+      previous_hash = log.chain_hash || GENESIS_HASH # дзеркало писача: після рядка без хешу він рахує від нуля
+    end
+  end
+  private_class_method :torn_rows
 
   # Канонічний payload для chain hash — детермінований рядок з бізнес-полів.
   # [ARCH.57] created_at/ip_address/user_agent У ЛАНЦЮЗІ: без них timestamp/actor-tamper
@@ -171,10 +186,10 @@ class AuditLog < ApplicationRecord
   # --- ПРИВАТНІ МЕТОДИ ---
 
   def self.chain_payload_from_row(row)
-    # Сортуємо ключі metadata для детермінованого хешу,
-    # бо PostgreSQL JSONB не гарантує порядок ключів
+    # Сортуємо ключі metadata для детермінованого хешу — на КОЖНОМУ рівні: JSONB переставляє й вкладені,
+    # і рядок із ними після читання дав би інший хеш, тобто вічне «порвано». Пласкі хеші не змінились.
     meta = row["metadata"]
-    meta_str = meta.is_a?(Hash) ? meta.sort_by { |k, _| k.to_s }.to_h.to_json : meta.to_s
+    meta_str = meta.is_a?(Hash) ? deep_sorted(meta).to_json : meta.to_s
 
     [
       row["organization_id"],
@@ -188,6 +203,15 @@ class AuditLog < ApplicationRecord
       row["user_agent"].to_s
     ].join("|")
   end
+
+  def self.deep_sorted(value)
+    case value
+    when Hash then value.sort_by { |key, _| key.to_s }.to_h.transform_values { |nested| deep_sorted(nested) }
+    when Array then value.map { |nested| deep_sorted(nested) }
+    else value
+    end
+  end
+  private_class_method :deep_sorted
 
   # [ARCH.57] Канонічна форма timestamp'а для хешу: UTC + мікросекунди (iso8601(6)
   # ТРІМИТЬ ns → µs — та сама операція, що PG timestamp(6)-серіалізація, тож значення

@@ -79,32 +79,55 @@ RSpec.describe AuditLog, type: :model do
     # [ARCH.66] Перелік для звірки перед печаткою. Порвати ланцюг можна двома способами: рядком, що не
     # сходиться, і хвостом, переписаним РАЗОМ із хешами, — той сам собі не суперечить.
     describe ".broken_chains" do
+      def write(action, org: organization, **attrs)
+        described_class.create!(user: user, organization: org, action: action, **attrs)
+      end
+
+      def broken(org, rows: [], lost_heads: 0)
+        { organization_id: org&.id, rows: rows, rows_total: rows.size, lost_heads: lost_heads }
+      end
+
       it "is empty while every chain holds, the system one included" do
-        described_class.create!(user: user, organization: organization, action: "priv")
-        described_class.create!(user: user, organization: nil, action: "system_row")
+        write("priv")
+        write("system_row", org: nil)
 
         expect(described_class.broken_chains(sealed_heads: described_class.chain_heads)).to eq([])
       end
 
-      it "names the chain and the row that does not hold, and leaves its neighbour out" do
+      it "names EVERY torn row, not only the first — an append-only journal never gets the first one repaired" do
         neighbour = create(:organization)
-        described_class.create!(user: create(:user, organization: neighbour), organization: neighbour, action: "priv")
-        log = described_class.create!(user: user, organization: organization, action: "priv")
-        described_class.where(id: log.id).update_all(action: "harmless")
+        write("priv", org: neighbour)
+        first, _intact, second, _last = Array.new(4) { |i| write("priv_#{i}") }
+        described_class.where(id: [ first.id, second.id ]).update_all(action: "harmless")
 
-        expect(described_class.broken_chains).to eq([ { organization_id: organization.id, broken_at: log.id } ])
+        expect(described_class.broken_chains).to eq([ broken(organization, rows: [ first.id, second.id ]) ])
+      end
+
+      it "calls a row without a hash torn, and the honest row after it — not" do
+        write("before")
+        bare = write("no_hash")
+        described_class.where(id: bare.id).update_all(chain_hash: nil)
+        write("after")
+
+        expect(described_class.broken_chains).to eq([ broken(organization, rows: [ bare.id ]) ])
       end
 
       it "finds a tail rewritten together with its hash by the head an anchor has sealed" do
-        log = described_class.create!(user: user, organization: organization, action: "priv")
+        log = write("priv")
         sealed = described_class.chain_heads
         described_class.where(id: log.id).update_all(action: "harmless")
         forged = Digest::SHA256.hexdigest("#{described_class::GENESIS_HASH}|#{log.reload.chain_payload}")
         described_class.where(id: log.id).update_all(chain_hash: forged)
 
         expect(described_class.verify_chain_integrity(organization.id)[:valid]).to be true
-        expect(described_class.broken_chains(sealed_heads: sealed))
-          .to eq([ { organization_id: organization.id, broken_at: "sealed_head" } ])
+        expect(described_class.broken_chains(sealed_heads: sealed)).to eq([ broken(organization, lost_heads: 1) ])
+      end
+
+      # JSONB повертає вкладені ключі у власному порядку, тож хеш мусить не залежати від нього на жодному рівні.
+      it "holds for nested metadata after a round-trip through the database" do
+        write("nested", metadata: { "change" => { "to" => 2, "from" => 1, "list" => [ { "b" => 1, "a" => 2 } ] } })
+
+        expect(described_class.broken_chains).to eq([])
       end
     end
 
