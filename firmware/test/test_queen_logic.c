@@ -386,6 +386,12 @@ TEST(test_djb2_null_terminator_mid_len) {
     ASSERT_EQ(h1, h2);
 }
 
+TEST(test_djb2_stops_at_len) {
+    /* Конверт, що ліг рівно в AES-блоки, кінцевого нуля не має: за токеном — рештки минулого
+     * розшифрування. Увійди вони в хеш, повтор того самого наказу став би новим і виконався б удруге. */
+    ASSERT_EQ(djb2_hash("a1b2c3d4:решта", 8), djb2_hash("a1b2c3d4", 8));
+}
+
 TEST(test_djb2_uuid_format) {
     const char* uuid = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
     uint32_t h = djb2_hash(uuid, UUID_STR_LEN);
@@ -2828,6 +2834,7 @@ int main(void)
     RUN(test_djb2_known_value);
     RUN(test_djb2_empty_string);
     RUN(test_djb2_null_terminator_mid_len);
+    RUN(test_djb2_stops_at_len);
     RUN(test_djb2_uuid_format);
     RUN(test_djb2_single_char_diff);
 
