@@ -1480,13 +1480,13 @@ config.lookbook.preview_paths = [ root.join("spec/components/previews").to_s ]
 ```ruby
 # Controller
 def index
-  @pagy, @trees = pagy(Tree.includes(:cluster, :tree_family).active, limit: 20)
+  @pagy, @trees = pagy(@cluster.trees.includes(:tree_family).order(:did), limit: 20)
 end
 
 # View
 render Views::Shared::UI::Pagination.new(
   pagy: @pagy,
-  url_helper: ->(page:) { helpers.cluster_trees_path(@cluster, page: page) }
+  url_helper: ->(page:) { cluster_trees_path(@cluster, page: page) }
 )
 ```
 
@@ -1511,14 +1511,14 @@ render Views::Shared::UI::Pagination.new(
 # ✅ Good — eager load everything the view needs
 def index
   @pagy, @logs = pagy(
-    AuditLog.includes(:user).order(created_at: :desc),
-    items: 20
+    AuditLog.includes(:user).order(created_at: :desc, id: :desc),
+    limit: 20
   )
 end
 
 # ❌ Bad — N+1 when the view calls log.user.full_name
 def index
-  @pagy, @logs = pagy(AuditLog.order(created_at: :desc), items: 20)
+  @pagy, @logs = pagy(AuditLog.order(created_at: :desc, id: :desc), limit: 20)
 end
 ```
 
